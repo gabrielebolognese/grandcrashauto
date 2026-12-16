@@ -13,10 +13,14 @@ import type { HeroActionId, HeroCameraFn, HeroPower, HeroState, IHero } from '..
 import { CELL, RAMP } from '../../fx/textures';
 import { Carry, bodyOf, type CarryEnd } from './Carry';
 import { HP } from './config';
+import { floorOf } from './crash';
 import { nearestOnBoxes } from './geo';
 import { Ride, type RideEnd } from './Ride';
 import type { PuppetSystem } from './Puppet';
+import { SHIP_STRINGS, type PuppetStrings } from './Strings';
 import type { PuppetTargetSpec } from './types';
+import { ShipLift, type ShipAimKind, type ShipEnd } from './ShipLift';
+import { type ShipInfoLike, nearestOnShip, realShip, shipDims, shipOfCollider, shipsOf } from './shipLink';
 
 /**
  * H05 · the ki hero's side of HERO VS PLANES (owner T8): a HeroPower (priority 10: it sees FIRE / ALT / E before
@@ -48,9 +52,21 @@ const _m = new THREE.Matrix4();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
+/** Which of T7's ship hooks this build has (status / the video maker). */
+function shipsApi(ctx: GameContext): string {
+  const s = shipsOf(ctx);
+  if (!s) return 'none';
+  return ['list', s.grab ? 'grab' : '', s.split ? 'split' : '', s.damage ? 'damage' : '', s.ram ? 'ram' : ''].filter(Boolean).join(' ');
+}
+
 export class HeroLink {
   readonly carry: Carry;
   readonly ride: Ride;
+  /** Slice D: ships (T7's SH01–SH03) lifted, carried, snapped, thrown. */
+  readonly ships: ShipLift;
+  /** The ship he dashes to (E on a crosshair ship), '' = none; the hull's sweeps stay ignored for shipIgnoreT s. */
+  private dashShip = '';
+  private shipIgnoreT = 0;
   hero: IHero | null = null;
   private removePower: (() => void) | null = null;
   /** The plane he dashes to (E on a crosshair plane), and for how long. */
@@ -58,6 +74,12 @@ export class HeroLink {
   private dashT = 0;
   /** G picked this puppet (holding its course on the strings), waiting for a target. */
   pickedId = -1;
+  /** Slice D: G picked this ship (it sails on, on the strings), waiting for the coast it rams; '' = none. */
+  pickedShip = '';
+  /** Ship puppets: the strings from his hand (picked: ≤ 60 s, ramming: shown 25 s while it steams at the coast). */
+  private readonly shipPups = Array.from({ length: SHIP_STRINGS }, () => ({ id: '', name: '', t: 0, ram: false, flash: 0 }));
+  private readonly sHand = new THREE.Vector3();
+  private readonly sEnd = new THREE.Vector3();
   /** Pad: L3 with nothing in the sights arms the pick (s left): FIRE picks the plane in the sights. */
   private armT = 0;
   /** Sky id the hero's sweeps keep ignoring after he let go / jumped off (s left); he cannot land back on it meanwhile. */
@@ -73,7 +95,9 @@ export class HeroLink {
   private readonly camPos = new THREE.Vector3();
   private camInit = false;
   private readonly camRel = new THREE.Vector3();
-  private camKind: '' | 'carry' | 'ride' | 'throw' = '';
+  private camKind: '' | 'carry' | 'ride' | 'throw' | 'ship' | 'shipThrow' = '';
+  /** Ship throw cam: the thrown slot (−1 = none), real seconds left. */
+  private shipThrowI = -1;
   private labelT = 0;
   private streakT = 0;
   private hintRide = 0;
@@ -87,15 +111,18 @@ export class HeroLink {
   /** Ride punches: one per 0.45 s (FIRE auto-repeats at 8 / s). */
   private punchT = 0;
   private readonly rayGroups = groups(G.PLAYER, G.WORLD | G.PARKED | G.PLANE | G.PROP | G.NPC);
-  /** The sky plane the crosshair ray skips (the one he holds). */
+  /** The sky plane / ship the crosshair ray skips (the one he holds). */
   private skipSky = -1;
+  private skipShip = '';
   private readonly raySkip = (col: RAPIER_T.Collider): boolean => {
     const t = this.ctx.physics.tagOf(col.handle);
     if (!t) return true;
     if (t.kind === 'water' || t.kind === 'debris') return false;
+    if (this.skipShip && shipOfCollider(this.ctx, col.handle) === this.skipShip) return false;
     return !(t.kind === 'plane' && this.skipSky >= 0 && (t.data as { sky?: number } | undefined)?.sky === this.skipSky);
   };
-  stats = { picks: 0, sends: 0, dashes: 0 };
+  private hintShip = 0;
+  stats = { picks: 0, sends: 0, dashes: 0, ships: 0 };
 
   private readonly power: HeroPower = {
     id: 'heroPlanes',
@@ -114,10 +141,12 @@ export class HeroLink {
   ) {
     this.carry = new Carry(ctx, (why, p) => this.carryEnded(why, p));
     this.ride = new Ride(ctx, () => this.hero && this.onRideStart(this.hero), (why, id) => this.rideEnded(why, id), (scale, s) => this.beat(scale, s));
+    this.ships = new ShipLift(ctx, (why, name) => this.shipEnded(why, name), (pos, water, slot) => this.shipImpacted(pos, water, slot));
     // phone: SEND while a picked puppet waits for its target (the crosshair's), above the puppet cam button
     this.sendBtn = ctx.ui.addButton({
       id: 'heroPlanes.send', slot: 'context', label: 'SEND', icon: '🪄', modes: ['hero'], priority: 40,
-      visible: () => this.pickedId >= 0, onPress: () => this.toast(this.send()),
+      visible: () => this.pickedId >= 0 || !!this.pickedShip,
+      onPress: () => this.toast(this.pickedId < 0 && this.pickedShip && this.hero ? this.sendShip(this.hero) : this.send()),
     });
   }
 
@@ -152,6 +181,7 @@ export class HeroLink {
   }
 
   dispose(): void {
+    this.ships.clear();
     for (const f of this.offs) f();
     this.offs = [];
     this.hero?.camCycleHook?.(null);
@@ -175,6 +205,7 @@ export class HeroLink {
   /** Feature fixed step (the hero may be gone: thrown planes still need their impact). */
   fixedUpdate(dt: number): void {
     this.carry.stepThrown(dt);
+    this.ships.stepThrown(dt);
   }
 
   /** Feature postStep: the rider's pose from the body the plane's interpolator just captured. */
@@ -184,7 +215,8 @@ export class HeroLink {
   }
 
   /** Feature update (every frame while the world simulates): beats, the picked puppet's validity. */
-  frame(realDt: number): void {
+  frame(realDt: number, dt = realDt): void {
+    this.ships.frame(dt, realDt);
     if (this.slowT >= 0) {
       this.slowT -= realDt;
       if (this.slowT < 0) this.releaseSlow();
@@ -199,6 +231,7 @@ export class HeroLink {
   shift(dx: number, dz: number): void {
     this.carry.shift(dx, dz);
     this.ride.shift(dx, dz);
+    this.ships.shift(dx, dz);
     this.camPos.x -= dx;
     this.camPos.z -= dz;
   }
@@ -211,6 +244,18 @@ export class HeroLink {
       this.ignoreT -= dt;
       if (this.ignoreT <= 0 && !this.carry.active && !this.ride.active) hero.ignoreSky?.(-1);
     }
+    if (this.shipIgnoreT > 0) {
+      this.shipIgnoreT -= dt;
+      if (this.shipIgnoreT <= 0 && !this.ships.active) hero.ignoreShip?.('');
+    }
+    if (this.ships.active) {
+      const st = this.ctx.input.state;
+      this.ships.dive = this.cmdDive || (this.ctx.input.enabled !== false && st.down > 0.5);
+      if (this.cmdDive) this.steerDrag(hero);
+      this.ships.step(hero, dt);
+      return;
+    }
+    if (this.dashShip) this.stepDashShip(hero, dt);
     if (this.carry.active) {
       const st = this.ctx.input.state;
       this.carry.setDive(this.cmdDive || (this.ctx.input.enabled !== false && st.down > 0.5));
@@ -238,11 +283,14 @@ export class HeroLink {
     this.labelT -= realDt;
     if (this.labelT <= 0) {
       this.labelT = 0.2;
-      if (this.carry.active) hero.grabLabel?.('THROW', '🫴');
+      if (this.carry.active || this.ships.active) hero.grabLabel?.('THROW', '🫴');
       else if (this.ride.active) hero.grabLabel?.('LIFT', '✊');
       else if (this.planeInReach(hero, false) || this.crosshairPlane(hero, HP.grab.dashRange) >= 0) hero.grabLabel?.('GRAB', '✊');
+      else if (shipsOf(this.ctx)?.grab && (this.shipInReach(hero, 1.5) || this.crosshairShip(hero, HP.ships.dashRange))) hero.grabLabel?.('GRAB', '⚓');
       else hero.grabLabel?.(null);
     }
+    // both arms up under the keel while he holds a ship
+    if (this.ships.active && this.ships.gripPoint(_a)) hero.aimArms?.(_a);
     // arms toward the grip while holding
     if (this.carry.active && this.carry.plane) {
       const p = this.carry.plane;
@@ -314,7 +362,14 @@ export class HeroLink {
         if (phase !== 'press') return false;
         return this.grabPress(hero);
       case 'fire':
-        if (phase !== 'press') return this.carry.active || this.ride.active;
+        if (phase !== 'press') return this.carry.active || this.ride.active || this.ships.active;
+        if (this.ships.active) {
+          if (this.swallowT <= 0) {
+            this.toast(this.throwShipAim(hero));
+            this.swallowT = 0.35;
+          }
+          return true;
+        }
         if (this.carry.active) {
           this.toast(this.throwAim(hero));
           this.swallowT = 0.35;
@@ -334,8 +389,13 @@ export class HeroLink {
           this.swallowT = 0.35;
           return true;
         }
+        if (this.pickedShip) {
+          this.toast(this.sendShip(hero));
+          this.swallowT = 0.35;
+          return true;
+        }
         if (this.armT > 0) {
-          // pad flow: FIRE picks the plane in the sights
+          // pad flow: FIRE picks the plane (else the ship) in the sights
           const id = this.pickCone(hero);
           if (id >= 0) {
             this.armT = 0;
@@ -343,9 +403,21 @@ export class HeroLink {
             this.swallowT = 0.35;
             return true;
           }
+          const sid = shipsOf(this.ctx)?.ram ? this.pickShipCone(hero) : '';
+          if (sid) {
+            this.armT = 0;
+            this.toast(this.pickShip(hero, sid));
+            this.swallowT = 0.35;
+            return true;
+          }
         }
         return false;
       case 'alt':
+        if (this.ships.active) {
+          if (phase === 'press') this.ships.snapT = 0;
+          else this.ships.snapT = -1;
+          return true;
+        }
         if (!this.carry.active) return false;
         if (phase === 'press') this.carry.snapT = 0;
         else this.carry.snapT = -1;
@@ -371,6 +443,12 @@ export class HeroLink {
 
   private reset(): void {
     const hero = this.hero;
+    // the held ship falls; thrown ones fly on to their impact (the feature step flies them)
+    if (this.ships.active) this.ships.drop(hero ?? undefined);
+    this.dashShip = '';
+    this.shipThrowI = -1;
+    hero?.ignoreShip?.('');
+    hero?.pose?.(null);
     if (this.carry.active) this.carry.drop();
     if (hero && this.ride.active) this.ride.leave(hero, 'reset', false);
     this.dashId = -1;
@@ -378,6 +456,7 @@ export class HeroLink {
     hero?.flyTo?.(null);
     // a picked puppet keeps its last command (it holds its course) and flies on
     this.pickedId = -1;
+    this.pickedShip = '';
     this.throwP = null;
     if (hero) {
       hero.limit?.('heroPlanes.carry', null);
@@ -392,6 +471,10 @@ export class HeroLink {
 
   // ─────────────────────────────── E ───────────────────────────────
   private grabPress(hero: IHero): boolean {
+    if (this.ships.active) {
+      this.toast(this.throwShipAim(hero));
+      return true;
+    }
     if (this.carry.active) {
       this.toast(this.throwAim(hero));
       return true;
@@ -407,7 +490,35 @@ export class HeroLink {
       this.toast(this.grabPlane(hero, near));
       return true;
     }
+    // a ship's hull within reach (T7's ships, once they can be held): lift it
+    const canLift = !!shipsOf(this.ctx)?.grab;
+    const ship = canLift ? this.shipInReach(hero, 1) : null;
+    if (ship) {
+      this.toast(this.grabShip(hero, ship));
+      return true;
+    }
     const id = this.crosshairPlane(hero, HP.grab.dashRange);
+    if (id < 0 && canLift) {
+      const sid = this.crosshairShip(hero, HP.ships.dashRange);
+      if (sid) {
+        const info = realShip(this.ctx, sid);
+        if (info) {
+          const heavy = this.ships.tooHeavy(hero, info);
+          if (heavy) {
+            this.toast(heavy);
+            return true;
+          }
+        }
+        this.dashShip = sid;
+        this.dashId = -1;
+        this.dashT = HP.grab.dashS + 4;
+        this.stats.dashes++;
+        hero.fovPunch?.(8);
+        hero.shake?.(0.3);
+        this.ctx.events.emit('heroAction', { kind: 'dash', position: hero.state.position, power: 1 });
+        return true;
+      }
+    }
     if (id >= 0) {
       // a far flight may still be data: real now
       try {
@@ -416,6 +527,7 @@ export class HeroLink {
         /* sky gone */
       }
       this.dashId = id;
+      this.dashShip = '';
       this.dashT = HP.grab.dashS;
       this.stats.dashes++;
       hero.fovPunch?.(8);
@@ -457,6 +569,253 @@ export class HeroLink {
     const t = hero.target;
     if (!t || t.kind !== 'plane' || !t.locked || typeof t.ref !== 'number' || t.distance > range) return -1;
     return t.ref;
+  }
+
+  // ─────────────────────────────── ships (slice D) ───────────────────────────────
+  /** The nearest real ship whose hull comes within reach × k of the hero (SH01's REUSED info: use it at once). */
+  private shipInReach(hero: IHero, k: number): ShipInfoLike | null {
+    const ships = shipsOf(this.ctx);
+    if (!ships) return null;
+    let list: readonly ShipInfoLike[];
+    try {
+      list = ships.list();
+    } catch {
+      return null;
+    }
+    const hp = hero.state.position;
+    const reach = HP.ships.reach * k;
+    let best: ShipInfoLike | null = null;
+    let bd = reach;
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      const vis = sh.visual;
+      if (!vis || !sh.body) continue;
+      const root = vis.root;
+      const d = shipDims(vis);
+      const R = Math.max(d.L, d.B, d.H) * 0.6 + reach;
+      if (root.position.distanceToSquared(hp) > R * R) continue;
+      _a.subVectors(hp, root.position).applyQuaternion(_qi.copy(root.quaternion).invert());
+      const dist = nearestOnShip(vis, _a, _b);
+      if (dist < bd) {
+        bd = dist;
+        best = sh;
+      }
+    }
+    return best;
+  }
+
+  /** The ship under the crosshair (its collider on the hero's ray, else the real ship nearest the view within 3° + its
+   *  size) within range: its id, '' = none. */
+  private crosshairShip(hero: IHero, range: number): string {
+    const ctx = this.ctx;
+    const ships = shipsOf(ctx);
+    if (!ships) return '';
+    const t = hero.target;
+    if (t && typeof t.ref === 'number' && t.kind !== 'plane' && t.distance <= range) {
+      const id = shipOfCollider(ctx, t.ref);
+      if (id) return id;
+    }
+    let list: readonly ShipInfoLike[];
+    try {
+      list = ships.list();
+    } catch {
+      return '';
+    }
+    const cam = ctx.engine.camera;
+    cam.getWorldDirection(_f);
+    let best = '';
+    let bc = -1;
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      const vis = sh.visual;
+      if (!vis || !sh.body) continue;
+      _a.subVectors(vis.root.position, cam.position);
+      const d = _a.length();
+      if (d < 1 || d > range + 150) continue;
+      const c = _a.dot(_f) / d;
+      const cosMax = Math.cos(Math.min(0.5, 3 * DEG + Math.atan((shipDims(vis).L * 0.5) / d) * 0.6));
+      if (c > cosMax && c > bc) {
+        bc = c;
+        best = sh.id;
+      }
+    }
+    return best;
+  }
+
+  /** The nearest ship of any tier (ABSOLUTE positions) within range m of the hero, else null (REUSED info). */
+  private nearestShip(hero: IHero, range: number): ShipInfoLike | null {
+    const ships = shipsOf(this.ctx);
+    if (!ships) return null;
+    let list: readonly ShipInfoLike[];
+    try {
+      list = ships.list();
+    } catch {
+      return null;
+    }
+    const off = this.ctx.origin.offset;
+    const hx = hero.state.position.x + off.x, hz = hero.state.position.z + off.z;
+    let best: ShipInfoLike | null = null;
+    let bd = range * range;
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      const d = (sh.ax - hx) * (sh.ax - hx) + (sh.az - hz) * (sh.az - hz);
+      if (d < bd) {
+        bd = d;
+        best = sh;
+      }
+    }
+    return best;
+  }
+
+  private grabShip(hero: IHero, info: ShipInfoLike): string {
+    const r = this.ships.grab(hero, info);
+    if (r.startsWith('error')) return r;
+    (hero.state as HeroState).grabbing = true;
+    this.dashShip = '';
+    this.dashId = -1;
+    this.shipIgnoreT = 0;
+    hero.flyTo?.(null);
+    hero.fovPunch?.(9);
+    hero.shake?.(0.8);
+    hero.pose?.('raiseOrb', false);
+    this.beat(0.3, 0.35);
+    const d = this.ships.dims;
+    // the plunge: he dives in beside the hull, the lift starts under the keel
+    if (this.ships.phase === 'lift') {
+      const wy = this.ships.waterY;
+      _c.copy(hero.state.position);
+      if (wy === wy) _c.y = wy;
+      try {
+        this.ctx.fx.splash?.({ position: _c, velocity: _v.set(0, -30, 0), size: 4 });
+      } catch {
+        /* fx gone */
+      }
+    }
+    this.ctx.events.emit('heroAction', { kind: 'shipGrab', position: hero.state.position, size: d?.L, power: Math.min(1, (d?.massT ?? 1000) / 150000) });
+    this.startCam(hero, 'ship');
+    if (this.hintShip++ < 2) {
+      const dev = this.ctx.input.lastDevice;
+      this.ctx.events.emit('toast', {
+        text: dev === 'touch' ? '⚓ Holding a ship · THROW throws it where you aim · DOWN slams it in · hold ⚡ snaps it in two'
+          : dev === 'gamepad' ? '⚓ Holding a ship · BRAKE / FIRE throws it where you aim · DOWN slams it in · hold ALT snaps it'
+            : '⚓ Holding a ship · E / click throws it where you aim · Ctrl slams it in · hold right mouse: snap it in two',
+        ms: 4200,
+      });
+    }
+    return r;
+  }
+
+  /** Dash to a crosshair ship: fly at its hull (the point nearest him), grab when it is in reach. */
+  private stepDashShip(hero: IHero, dt: number): void {
+    this.dashT -= dt;
+    const info = realShip(this.ctx, this.dashShip);
+    if (!info || this.dashT <= 0) {
+      this.dashShip = '';
+      hero.flyTo?.(null);
+      if (this.dashT <= 0) this.toast('error: could not reach the ship');
+      return;
+    }
+    const near = this.shipInReach(hero, 1);
+    if (near && near.id === this.dashShip) {
+      this.toast(this.grabShip(hero, near));
+      return;
+    }
+    const vis = info.visual!;
+    const root = vis.root;
+    _a.subVectors(hero.state.position, root.position).applyQuaternion(_qi.copy(root.quaternion).invert());
+    nearestOnShip(vis, _a, _b);
+    _b.applyQuaternion(root.quaternion).add(root.position);
+    hero.flyTo?.(_b, HP.grab.dashSpeed * Math.sqrt(hero.powerScale()), 6, null);
+  }
+
+  /** Throw the held ship at the crosshair: its hit within 3 km bends the arc onto it. */
+  private throwShipAim(hero: IHero): string {
+    const cam = this.ctx.engine.camera;
+    cam.getWorldDirection(_f);
+    let target: THREE.Vector3 | null = null;
+    let kind: ShipAimKind = 'ground';
+    this.skipShip = this.ships.id;
+    const k = this.aimRay(-1, HP.ships.assist, _b);
+    this.skipShip = '';
+    if (k) {
+      target = _b;
+      kind = k === 'building' ? 'building' : 'ground';
+    }
+    return this.doShipThrow(hero, _f, target, target ? 1 : 0, kind);
+  }
+
+  private doShipThrow(hero: IHero, aim: THREE.Vector3, target: THREE.Vector3 | null, k: number, kind: ShipAimKind, force = false): string {
+    const d = this.ships.dims;
+    hero.handPosition(_c);
+    const r = this.ships.throw(hero, aim, target, k, kind, force);
+    if (r.startsWith('error')) return r;
+    hero.strike?.('uppercut');
+    hero.fovPunch?.(12);
+    hero.shake?.(0.9);
+    this.beat(0.35, 0.45);
+    this.ctx.events.emit('heroAction', { kind: 'shipThrow', position: _c, size: d?.L, power: 1 });
+    this.shipThrowI = this.ships.lastThrown;
+    this.throwT = 4.5;
+    this.startCam(hero, 'shipThrow');
+    return r;
+  }
+
+  private shipEnded(why: ShipEnd, name: string): void {
+    const hero = this.hero;
+    const at = this.ships.tearAt;
+    if (why === 'snap') {
+      // the tear: a slow-motion beat, a bang, steel and steam from midships (whether or not it came apart)
+      this.beat(0.25, 1.1);
+      hero?.shake?.(1);
+      hero?.fovPunch?.(14);
+      this.ctx.events.emit('heroAction', { kind: 'shipSnap', position: at, size: this.ships.dims?.L, power: 1 });
+      try {
+        const k = kitOf(this.ctx);
+        _v.set(0, 0, 0);
+        this.ctx.fx.debrisBurst?.({ position: at, velocity: _v, count: 60, size: 1.4, kind: 'metal' });
+        this.ctx.fx.debrisBurst?.({ position: at, velocity: _v, count: 30, size: 1.1, kind: 'panel' });
+        this.ctx.fx.steam?.(at, 8);
+        this.ctx.fx.mist?.(at, _v, 14);
+        k?.flash(at.x, at.y, at.z, 3200, 6, 420, 0, 1, 0.8, 0.6);
+      } catch (err) {
+        reportError('[heroPlanes] ship snap fx failed', err);
+      }
+      // the fallback (no split): he still holds what is left
+      if (this.ships.active) {
+        this.toast(shipsOf(this.ctx)?.split ? '💥 It held: the hull cracked' : '💥 Hull cracked (ships split in two once T7\'s sinking lands)');
+        return;
+      }
+      this.toast(`💥 ${name} snapped in two`);
+    }
+    if (!hero) return;
+    (hero.state as HeroState).grabbing = false;
+    hero.aimArms?.(null);
+    hero.pose?.(null);
+    this.shipIgnoreT = 1.5;
+    this.cmdDive = false;
+    hero.flyTo?.(null);
+    if (this.camKind === 'ship') this.stopCam(hero);
+    if (why === 'slam') {
+      hero.shake?.(0.7);
+      hero.fovPunch?.(10);
+      this.ctx.events.emit('heroAction', { kind: 'drag', position: hero.state.position, size: this.ships.dims?.L, power: 1 });
+      this.shipThrowI = this.ships.lastThrown;
+      this.throwT = 3.5;
+      this.startCam(hero, 'shipThrow');
+    } else if (why === 'lost') this.toast(`⚓ ${name} came apart in your hands`);
+  }
+
+  private shipImpacted(pos: THREE.Vector3, water: boolean, slot: number): void {
+    if (this.camKind === 'shipThrow' && slot >= 0 && slot === this.shipThrowI) {
+      this.beat(0.3, 1.3);
+      this.throwT = Math.max(this.throwT, 3);
+    }
+    const hero = this.hero;
+    if (hero?.active) {
+      const d = hero.state.position.distanceTo(pos);
+      hero.shake?.(Math.min(1, 300 / Math.max(60, d)));
+    }
+    this.ctx.events.emit('heroAction', { kind: 'shipSmash', position: pos, size: water ? 1 : 0, power: 1 });
   }
 
   private grabPlane(hero: IHero, p: SkyPlane, at?: THREE.Vector3): string {
@@ -647,8 +1006,16 @@ export class HeroLink {
   // ─────────────────────────────── PUPPET (G) ───────────────────────────────
   private puppetPress(hero: IHero): string {
     if (this.pickedId >= 0) return this.send();
+    if (this.pickedShip) return this.sendShip(hero);
+    // the crosshair right on a hull: that ship (once T7's helm can steer it)
+    const canRam = !!shipsOf(this.ctx)?.ram;
+    const t = hero.target;
+    const direct = canRam && t && typeof t.ref === 'number' && t.kind !== 'plane' ? shipOfCollider(this.ctx, t.ref) : '';
+    if (direct) return this.pickShip(hero, direct);
     const id = this.pickCone(hero);
     if (id >= 0) return this.pick(hero, id);
+    const sid = canRam ? this.pickShipCone(hero) : '';
+    if (sid) return this.pickShip(hero, sid);
     // a pad: arm the pick first (FIRE takes the plane in the sights); a second L3 opens the map
     if (this.ctx.input.lastDevice === 'gamepad' && this.armT <= 0) {
       this.armT = 6;
@@ -668,6 +1035,182 @@ export class HeroLink {
     hero.fovPunch?.(5);
     const dev = this.ctx.input.lastDevice;
     return `🪄 ${p?.name.split(' · ')[0] ?? 'Plane'} on the strings · aim at what it crashes into, ${dev === 'touch' ? 'tap 🪄 SEND' : dev === 'gamepad' ? 'FIRE / L3 sends it' : 'G / click sends it'}`;
+  }
+
+  // ─────────────────────────────── PUPPET ships (slice D: T7's helm rams them into a coast) ───────────────────────────────
+  /** The ship (any tier) nearest the crosshair inside the pick cone (6° + its size) within 10 km; '' = none. */
+  private pickShipCone(hero: IHero): string {
+    const ctx = this.ctx;
+    const ships = shipsOf(ctx);
+    if (!ships) return '';
+    let list: readonly ShipInfoLike[];
+    try {
+      list = ships.list();
+    } catch {
+      return '';
+    }
+    const cam = ctx.engine.camera;
+    cam.getWorldDirection(_f);
+    const off = ctx.origin.offset;
+    let best = '';
+    let bc = -1;
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      if (sh.visual) _a.copy(sh.visual.root.position);
+      else {
+        _a.set(sh.ax - off.x, 0, sh.az - off.z);
+        _a.y = skySurface(ctx, _a.x, _a.z) + 10;
+      }
+      _a.sub(cam.position);
+      const d = _a.length();
+      if (d < 5 || d > HP.puppet.pickRange) continue;
+      const half = sh.visual ? shipDims(sh.visual).L * 0.5 : 60;
+      const c = _a.dot(_f) / d;
+      if (c > Math.cos(Math.min(0.6, HP.puppet.pickCone * DEG + Math.atan(half / d))) && c > bc) {
+        bc = c;
+        best = sh.id;
+      }
+    }
+    void hero;
+    return best;
+  }
+
+  private shipName(id: string): string {
+    try {
+      return shipsOf(this.ctx)?.get(id)?.name || `ship ${id}`;
+    } catch {
+      return `ship ${id}`;
+    }
+  }
+
+  /** A free ship-string slot (the oldest when all are taken). */
+  private shipSlot(id: string): (typeof this.shipPups)[number] {
+    let k = 0;
+    for (let i = 0; i < this.shipPups.length; i++) {
+      const p = this.shipPups[i];
+      if (p.id === id) return p;
+      if (!p.id) k = i;
+      else if (this.shipPups[k].id && p.t > this.shipPups[k].t) k = i;
+    }
+    return this.shipPups[k];
+  }
+
+  /** G on a ship: the strings take it (it sails on); G / FIRE / 🪄 SEND sends it ramming the crosshair's coast. */
+  private pickShip(hero: IHero, id: string): string {
+    const name = this.shipName(id);
+    if (!shipsOf(this.ctx)?.ram) return `error: ${name} on the strings needs T7's ship helm (coming): throw it instead (E on it)`;
+    if (this.pickedShip && this.pickedShip !== id) {
+      for (const p of this.shipPups) if (p.id === this.pickedShip && !p.ram) p.id = '';
+    }
+    this.pickedShip = id;
+    const sl = this.shipSlot(id);
+    sl.id = id;
+    sl.name = name;
+    sl.t = 0;
+    sl.ram = false;
+    sl.flash = 1;
+    hero.fovPunch?.(5);
+    this.ctx.events.emit('heroAction', { kind: 'puppet', position: hero.state.position, power: 0.8 });
+    const dev = this.ctx.input.lastDevice;
+    return `🪄 ${name} on the strings · aim at a coast (a beach, the harbour, a town), ${dev === 'touch' ? 'tap 🪄 SEND' : dev === 'gamepad' ? 'FIRE / L3 sends it' : 'G / click sends it'} ramming`;
+  }
+
+  /** Send the picked ship at the crosshair's coast / place (T7's helm at flank speed, beaching on arrival). */
+  sendShip(hero: IHero): string {
+    const id = this.pickedShip;
+    if (!id) return 'error: no ship on the strings (G on a ship first)';
+    const t = this.crosshairTarget(hero, -1);
+    if (!t) return 'error: aim at a coast or a place for it to ram';
+    this.pickedShip = '';
+    return this.rammingShip(id, t.ax, t.az, t.name);
+  }
+
+  /** Any mode (map card, `puppet ship …`): ship `id` rams the ABSOLUTE point (ax, az). Report text. */
+  rammingShip(id: string, ax: number, az: number, where: string): string {
+    const ships = shipsOf(this.ctx);
+    const name = this.shipName(id);
+    if (!ships) return 'error: no ships in this world yet';
+    // TODO(H05-b): T7's SH02 helm (`ships.ram`, asked 2026-12-16)
+    if (!ships.ram) return `error: ramming needs T7's ship helm (coming with SH02): ${name} sails on`;
+    let ok = false;
+    try {
+      ok = ships.ram(id, ax, az);
+    } catch (err) {
+      reportError('[heroPlanes] ships.ram failed', err);
+    }
+    if (!ok) return `error: ${name} will not answer the helm`;
+    const sl = this.shipSlot(id);
+    sl.id = id;
+    sl.name = name;
+    sl.t = 0;
+    sl.ram = true;
+    sl.flash = 1;
+    this.stats.ships++;
+    this.ctx.events.emit('heroAction', { kind: 'puppet', position: this.hero?.state.position ?? this.ctx.control.handoff().position, power: 1 });
+    return `🪄 ${name} rams ${where} at flank speed`;
+  }
+
+  /** The map flow for a ship: pick the place / spot it rams. */
+  pickShipTargetFor(id: string, name: string): boolean {
+    const M = this.ctx.features.map;
+    if (!M) return false;
+    return M.pickTarget(
+      ['place', 'ground'],
+      (t) => {
+        if (t) this.toast(this.rammingShip(id, t.ax, t.az, t.name));
+      },
+      { title: `Pick where ${name} rams`, icon: '🪄', hint: this.ctx.input.lastDevice === 'touch' ? 'Tap a coast, a beach, a town' : undefined },
+    );
+  }
+
+  /** PuppetSystem.update, before the strings are written: one violet string per puppeted ship from his hand. */
+  shipStringsFrame(strings: PuppetStrings, realDt: number): void {
+    const hero = this.hero;
+    const handOk = !!hero?.active;
+    if (handOk) hero!.handPosition(this.sHand);
+    for (let k = 0; k < this.shipPups.length; k++) {
+      const sp = this.shipPups[k];
+      if (!sp.id) {
+        strings.shipString(k, null, null, 0);
+        continue;
+      }
+      sp.t += realDt;
+      sp.flash = Math.max(0, sp.flash - realDt / 0.6);
+      const life = sp.ram ? 25 : 60;
+      if (sp.t > life || !this.shipEnd(sp.id, this.sEnd)) {
+        if (this.pickedShip === sp.id) this.pickedShip = '';
+        sp.id = '';
+        strings.shipString(k, null, null, 0);
+        continue;
+      }
+      if (!handOk) {
+        strings.shipString(k, null, null, 0);
+        continue;
+      }
+      strings.shipString(k, this.sHand, this.sEnd, Math.min(1, (life - sp.t) / 2.5), sp.flash);
+    }
+  }
+
+  /** Where a ship string ends: the real hull's deck centre (rendered), else its far position on the water. */
+  private shipEnd(id: string, out: THREE.Vector3): boolean {
+    const ships = shipsOf(this.ctx);
+    if (!ships) return false;
+    let info: ShipInfoLike | null = null;
+    try {
+      info = ships.get(id);
+    } catch {
+      info = null;
+    }
+    if (!info) return false;
+    if (info.visual) {
+      const d = shipDims(info.visual);
+      out.set(0, d.y1 * 0.6, 0).applyQuaternion(info.visual.root.quaternion).add(info.visual.root.position);
+      return true;
+    }
+    const off = this.ctx.origin.offset;
+    out.set(info.ax - off.x, 0, info.az - off.z);
+    out.y = skySurface(this.ctx, out.x, out.z) + 12;
+    return true;
   }
 
   /** The plane nearest the crosshair inside the pick cone (6°) and range (10 km), any tier; −1 = none. */
@@ -755,7 +1298,7 @@ export class HeroLink {
   }
 
   // ─────────────────────────────── cameras ───────────────────────────────
-  private startCam(hero: IHero, kind: 'carry' | 'ride' | 'throw'): void {
+  private startCam(hero: IHero, kind: 'carry' | 'ride' | 'throw' | 'ship' | 'shipThrow'): void {
     this.camKind = kind;
     this.camInit = false;
     hero.cameraOverride(this.camFn);
@@ -773,6 +1316,8 @@ export class HeroLink {
       if (this.camKind === 'carry') return this.carryCam(hero, dt, out);
       if (this.camKind === 'ride') return this.rideCam(hero, dt, out);
       if (this.camKind === 'throw') return this.throwCam(hero, dt, out);
+      if (this.camKind === 'ship') return this.shipCam(hero, dt, out);
+      if (this.camKind === 'shipThrow') return this.shipThrowCam(hero, dt, out);
     } catch (err) {
       reportError('[heroPlanes] camera failed', err);
     }
@@ -880,6 +1425,74 @@ export class HeroLink {
     return true;
   }
 
+  /** Holding a ship: far enough back that the whole hull and the hero under it fit; looks along his aim. */
+  private shipCam(hero: IHero, dt: number, out: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number }): boolean {
+    const sl = this.ships;
+    const hold = sl.hold;
+    if (!sl.active || !hold || !sl.dims) {
+      this.camKind = '';
+      return false;
+    }
+    const d = sl.dims;
+    const s = hero.state;
+    const L = Math.max(12, d.L, d.B * 1.5);
+    hero.centerOf?.(_c) ?? hero.handPosition(_c);
+    _a.lerpVectors(_c, hold.visual.root.position, 0.45);
+    const cp = Math.cos(s.pitch);
+    _f.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
+    _v.copy(_f).multiplyScalar(-(L * 0.62 + 30));
+    _v.y += L * 0.1 + 8;
+    if (!this.camInit) {
+      this.camRel.copy(_v);
+      this.camInit = true;
+    } else this.camRel.lerp(_v, 1 - Math.exp(-dt * 3));
+    out.position.copy(_a).add(this.camRel);
+    this.floorClamp(out.position, 2.5);
+    _e.set(s.pitch - 0.1, s.yaw + Math.PI, 0, 'YXZ');
+    out.quaternion.setFromEuler(_e);
+    out.fov = 62 + Math.min(12, s.speed / 15);
+    return true;
+  }
+
+  /** A thrown ship: from behind him toward it, held through the impact (slow motion when it lands). */
+  private shipThrowCam(hero: IHero, dt: number, out: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number }): boolean {
+    const i = this.shipThrowI;
+    this.throwT -= dt;
+    const inp = this.ctx.input.state;
+    if (i < 0 || this.throwT <= 0 || Math.abs(inp.lookX) + Math.abs(inp.lookY) > 6) {
+      this.camKind = '';
+      this.shipThrowI = -1;
+      return false;
+    }
+    const th = this.ships.thrown[i];
+    const at = th.pos;
+    const L = th.dims?.L ?? 60;
+    hero.centerOf?.(_c) ?? hero.handPosition(_c);
+    _f.subVectors(at, _c);
+    const dd = _f.length();
+    if (dd < 1) return true;
+    _f.multiplyScalar(1 / dd);
+    _v.copy(_f).multiplyScalar(-(18 + L * 0.25));
+    _v.y += 6 + L * 0.06;
+    if (!this.camInit) {
+      this.camPos.copy(_c).add(_v);
+      this.camInit = true;
+    } else this.camPos.lerp(_a.copy(_c).add(_v), 1 - Math.exp(-dt * 4));
+    out.position.copy(this.camPos);
+    this.floorClamp(out.position, 2);
+    _a.lerpVectors(_c, at, 0.75);
+    _m.lookAt(out.position, _a, UP);
+    out.quaternion.setFromRotationMatrix(_m);
+    out.fov = 56;
+    return true;
+  }
+
+  /** Above the ground AND the sea (the ship cams sit low over the water). */
+  private floorClamp(p: THREE.Vector3, m: number): void {
+    const f = floorOf(this.ctx, p.x, p.z);
+    if (p.y < f.y + m) p.y = f.y + m;
+  }
+
   private groundClamp(p: THREE.Vector3): void {
     try {
       const g = this.ctx.world.groundHeightAt(p.x, p.z);
@@ -970,7 +1583,7 @@ export class HeroLink {
     switch (sub) {
       case 'grab': {
         const what = rest || 'nearest plane';
-        if (what.includes('ship')) return 'error: no ships to grab yet (SH01–SH05 pending) · hero grab nearest plane';
+        if (what.includes('ship')) return this.grabShipCommand(hero, what);
         const id = what === 'nearest plane' || what === 'plane' || what === 'nearest' ? this.nearestPlaneId(hero, 20000) : Number(what.replace(/^#/, ''));
         if (!Number.isFinite(id) || id < 0) return 'error: no plane in the sky within 20 km (traffic lists them)';
         const p = ctx.skyTraffic?.pin(id, 120) ?? null;
@@ -984,6 +1597,16 @@ export class HeroLink {
         return this.grabPlane(hero, p, _a);
       }
       case 'throw': {
+        if (this.ships.active) {
+          const sw = args[1] === 'at' ? phrase(args, 2) : phrase(args, 1);
+          if (!sw.length) return this.throwShipAim(hero);
+          const sname = hero.lookWords?.(sw, _b) ?? null;
+          if (!sname) return `error: nothing called "${sw.join(' ')}" to throw it at`;
+          _f.subVectors(_b, hero.state.position).normalize();
+          const st = hero.aimNow?.();
+          // a named target always connects (any range: a lob of at most 14 s)
+          return `${this.doShipThrow(hero, _f, _b, 1, st?.kind === 'building' ? 'building' : 'ground', true)} → ${sname}`;
+        }
         if (!this.carry.active) return 'error: holding nothing (hero grab nearest plane)';
         const words = args[1] === 'at' ? phrase(args, 2) : phrase(args, 1);
         if (!words.length) return this.throwAim(hero);
@@ -995,12 +1618,19 @@ export class HeroLink {
         // a named target always connects (any range: a lob of ≤ 14 s)
         return `${this.doThrow(hero, _f, _b, 1, kind, -1, true)} → ${name}`;
       }
-      case 'drag': {
-        if (!this.carry.active) return 'error: holding nothing (hero grab nearest plane)';
+      case 'drag':
+      case 'slam': {
+        if (sub === 'slam' && !this.ships.active) return null; // H01's slam
+        if (!this.carry.active && !this.ships.active) return 'error: holding nothing (hero grab nearest plane)';
         this.cmdDive = true;
-        return '⬇ dragging it into the ground';
+        return this.ships.active ? '⬇ slamming it into the ground' : '⬇ dragging it into the ground';
       }
       case 'snap': {
+        if (this.ships.active) {
+          if (this.ships.phase === 'lift') return 'error: still lifting it out of the sea (wait a moment)';
+          this.ships.snap(hero);
+          return this.ships.active ? '💥 cracked it (it held together)' : '💥 snapped in two';
+        }
         if (!this.carry.active) return 'error: holding nothing (hero grab nearest plane)';
         this.carry.snap(hero);
         return '💥 snapped in half';
@@ -1009,6 +1639,10 @@ export class HeroLink {
         return this.ride.active ? this.lift(hero) : 'error: not riding a plane (hero ride wing left)';
       case 'release':
       case 'drop': {
+        if (this.ships.active) {
+          this.ships.drop(hero);
+          return 'let go: it falls';
+        }
         if (this.carry.active) {
           this.carry.drop();
           return 'let go: it falls';
@@ -1061,6 +1695,52 @@ export class HeroLink {
     }
   }
 
+  /** `hero grab nearest ship` / `hero grab ship <id>`: blink beside its hull at the waterline and lift it (the command
+   *  powers up to Violet when it is too heavy: one line for the video maker). */
+  private grabShipCommand(hero: IHero, what: string): string {
+    const ctx = this.ctx;
+    const ships = shipsOf(ctx);
+    if (!ships) return 'error: no ships in this world yet (T7\'s fleet, SH01)';
+    const m = /ship\s+#?(\S+)/.exec(what);
+    const want = m && m[1] !== 'nearest' ? m[1] : '';
+    let info: ShipInfoLike | null = null;
+    try {
+      info = want ? ships.get(want) : this.nearestShip(hero, 30000);
+    } catch {
+      info = null;
+    }
+    if (!info) return want ? `error: no ship ${want} ("ships" lists them)` : 'error: no ship within 30 km ("ships" lists them, "ship spawn tanker" makes one)';
+    const off = ctx.origin.offset;
+    if (!info.visual || !info.body) {
+      // still far (data): blink next to it; the fleet makes it real near the camera, then grab again
+      _a.set(info.ax - off.x - 160, 40, info.az - off.z);
+      const f = floorOf(ctx, _a.x, _a.z);
+      _a.y = f.y + 40;
+      hero.teleport(_a);
+      _b.set(info.ax - off.x, f.y + 10, info.az - off.z);
+      hero.look?.(_b);
+      return `⚓ blinked beside ${info.name} (it is still far): hero grab nearest ship again in a second`;
+    }
+    const id = info.id;
+    if (this.ships.tooHeavy(hero, info)) {
+      hero.command(['form', 'violet'], 'hero form violet');
+      info = realShip(ctx, id);
+      if (!info) return 'error: the ship is gone';
+      const heavy = this.ships.tooHeavy(hero, info);
+      if (heavy) return heavy;
+    }
+    if (this.carry.active) this.carry.drop();
+    if (this.ride.active) this.ride.leave(hero, 'teleport', false);
+    // beside the hull at the waterline, abeam the centre of mass
+    const vis = info.visual!;
+    const d = shipDims(vis);
+    const root = vis.root;
+    _a.set(d.x1 + 3, vis.waterlineY + 1, 0).applyQuaternion(root.quaternion).add(root.position);
+    hero.teleport(_a, _v.set(0, 0, 0));
+    hero.look?.(root.position);
+    return this.grabShip(hero, info);
+  }
+
   private nearestPlaneId(hero: IHero, range: number): number {
     const sky = this.ctx.missiles?.sky;
     if (!sky?.length) return -1;
@@ -1086,7 +1766,12 @@ export class HeroLink {
     out.riding = r.active && r.plane ? { id: r.id, part: r.part, piece: !!r.piece, crouch: r.crouch, speed: Math.round(r.vel.length()) } : null;
     out.puppets = this.sys.puppets();
     out.puppetPick = this.pickedId >= 0 ? this.pickedId : null;
+    out.shipPick = this.pickedShip || null;
+    out.shipPuppets = this.shipPups.filter((p) => !!p.id).map((p) => ({ id: p.id, name: p.name, ramming: p.ram, age: Math.round(p.t) }));
     out.planes = { ...c.stats, ...r.stats, ...this.stats };
+    const sl = this.ships;
+    out.ship = sl.active ? { id: sl.id, name: sl.name, type: sl.type, phase: sl.phase, tonnes: Math.round(sl.dims?.massT ?? 0), speed: Math.round(sl.vel.length()), snapping: sl.snapT >= 0 } : null;
+    out.ships = { ...sl.stats, thrown: sl.thrown.filter((t) => !!t.hold).length, api: shipsApi(this.ctx) };
   }
 
   private toast(r: string): void {

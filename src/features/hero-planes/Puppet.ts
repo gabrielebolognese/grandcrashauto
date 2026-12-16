@@ -127,7 +127,10 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
         this.link.shift(delta.x, delta.z);
       }),
       ev.on('stateChanged', ({ to }) => {
-        if (to === 'menu' || to === 'title' || to === 'garage') this.releaseAll(true);
+        if (to === 'menu' || to === 'title' || to === 'garage') {
+          this.releaseAll(true);
+          this.link.ships.clear();
+        }
       }),
     );
   }
@@ -146,7 +149,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     const ctx = this.ctx;
     const rdt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     this.clock += rdt;
-    this.link.frame(rdt);
+    this.link.frame(rdt, dt);
     const C = HP.strings;
     let live = 0;
     let flying = 0;
@@ -197,6 +200,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
     // the strings face the final camera of this frame
     this.anchorOk = live > 0 && this.readAnchor(this.anchor);
     this.tetherFrame();
+    this.link.shipStringsFrame(this.strings, rdt);
     this.strings.update(this.slots, this.anchorOk ? this.anchor : null, this.clock);
   }
 

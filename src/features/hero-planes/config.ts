@@ -118,6 +118,57 @@ export const HP = defineFeatureConfig('heroPlanes', {
     /** Speed lines / wind streaks per second at 250 m/s (0 = off). */
     streaks: 90,
   },
+  ships: {
+    /** Slice D (T7's ships): what the hero's ki lifts by form (t): base · Gold; Blue / Violet lift any ship. */
+    capBase: 600,
+    capGold: 20000,
+    /** E grabs a ship whose hull is within this (m); else the one under the crosshair within dashRange (he dashes). */
+    reach: 40,
+    dashRange: 1500,
+    /** Per type: lift speed out of the sea (m/s up, × √form), carry speed cap (m/s, × form), turn cap (deg/s), throw
+     * speed (m/s, × √form). Unknown types (mega ships) blend by mass between speedboat and tanker. */
+    types: {
+      jetski: { lift: 35, carry: 250, turn: 120, throw: 150 },
+      speedboat: { lift: 30, carry: 220, turn: 90, throw: 130 },
+      trawler: { lift: 12, carry: 140, turn: 45, throw: 100 },
+      yacht: { lift: 9, carry: 90, turn: 25, throw: 85 },
+      ferry: { lift: 6.5, carry: 60, turn: 16, throw: 70 },
+      liner: { lift: 5, carry: 50, turn: 13, throw: 65 },
+      container: { lift: 4.5, carry: 45, turn: 12, throw: 62 },
+      tanker: { lift: 4, carry: 40, turn: 10, throw: 60 },
+      carrier: { lift: 4.5, carry: 45, turn: 12, throw: 62 },
+    },
+    /** The lift ends when the keel is this far above the water (m) + clearK × length. */
+    clear: 8,
+    clearK: 0.03,
+    /** His hands are this far above his pelvis (m): the keel rests there. */
+    hands: 1.9,
+    /** Water pours off the hull for drainS + length × drainK seconds after it leaves the sea; particles/s at 100 m. */
+    drainS: 3,
+    drainK: 0.018,
+    drainRate: 150,
+    /** Tray sway: tilt per m/s² of his acceleration (rad), max tilt (rad); the balancing wobble (deg). */
+    sway: 0.018,
+    swayMax: 0.16,
+    wobble: 1.2,
+    /** Tumble of a thrown ship (rad/s at 100 m length; shorter hulls spin faster). */
+    tumble: 0.22,
+    /** Throw aim assist: a target under the crosshair within this (m) bends the arc onto it; the flight lasts 1.2–9 s. */
+    assist: 3000,
+    /** Analytic impact of a thrown ship: D01 'impact' radius = clamp(rBase + length × rK, rBase, rMax) (m). */
+    rBase: 8,
+    rK: 0.1,
+    rMax: 40,
+    /** A land impact faster than this (m/s) breaks a hull longer than splitMinL (m) in two (SH03 split when it exists). */
+    splitSpeed: 30,
+    splitMinL: 50,
+    /** DOWN while holding: let go this high above contact (m) and it slams in. */
+    letGo: 6,
+    /** ALT held this long (s) = snap it in half. */
+    snapHold: 1,
+    /** A thrown ship is released (falls on its own) after this (s) without an impact. */
+    maxFlight: 25,
+  },
   strings: {
     /** A string is drawn up to this length (m); beyond, only the wingtip trails show the strings' pull. */
     visible: 3000,

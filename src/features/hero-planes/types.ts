@@ -84,7 +84,10 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   | 'blastHit' | 'charge' | 'beam' | 'beamEnd' | 'beamHit' | 'pound'
   // H05 slices A/B: drag it down (let go above the ground) · snap it in half · a thrown / dragged plane's analytic
   // impact · an engine punched off its pylon · a wing / the tail torn off
-  | 'drag' | 'snap' | 'planeSmash' | 'enginePunch' | 'wingBreak';
+  | 'drag' | 'snap' | 'planeSmash' | 'enginePunch' | 'wingBreak'
+  // H05 slice D (ships): he takes a ship (size = length m, power = mass share) · throws it · tears it in two · a thrown /
+  // snapped ship lands (size 1 = on the sea)
+  | 'shipGrab' | 'shipThrow' | 'shipSnap' | 'shipSmash';
 
 declare module '../../game/features' {
   interface FeatureMap {

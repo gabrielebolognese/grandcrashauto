@@ -150,6 +150,8 @@ export interface IHero {
   bodyFrame?(q: THREE.Quaternion | null, yaw?: number, lean?: number): void;
   /** Ignore this sky plane's colliders in the hero's sweeps (carried / ridden / just left); -1 = none. */
   ignoreSky?(id: number): void;
+  /** H05 slice D: ignore this ship's colliders in the hero's sweeps (held / just thrown); '' = none. */
+  ignoreShip?(id: string): void;
   /** The phone's r3 button text (GRAB / THROW / SLAM…); null = the default. */
   grabLabel?(label: string | null, icon?: string): void;
   /** The hero's own camera cycle (C) is suspended while this returns true (H05: C toggles the puppet cam instead). */

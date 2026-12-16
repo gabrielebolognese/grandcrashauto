@@ -19,7 +19,7 @@ export const HERO_DOC =
   'hero look <nearest plane|nearest car|place|x y z> · hero punch [nearest car|nearest person] · hero cam chase|far|shoulder|front|orbit · ' +
   'hero form base|gold|blue|violet · hero burst · hero blink · hero slam [from <agl>] · ' +
   'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · ' +
-  'hero grab [nearest plane|<id>] · hero throw [at <target>] · hero drag down · hero snap · hero ride [wing left|wing right|tail] · ' +
+  'hero grab [nearest plane|<id>|nearest ship|ship <id>] · hero throw [at <target>] · hero drag down · hero slam (holding a ship) · hero snap · hero ride [wing left|wing right|tail] · ' +
   'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · hero status';
 
 /** The number after `key` in args (NaN = absent). */

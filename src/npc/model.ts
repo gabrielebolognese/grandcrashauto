@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BONE, MIRROR, PIVOTS } from './rig';
+import { len3, len2 } from '../core/math';
 
 /**
  * Original low-poly pedestrian meshes, generated in code. One mesh contains every optional part (hairstyles, hats,
@@ -125,7 +126,7 @@ class GeoBuilder {
       }
     }
     for (let v = v0; v < this.vcount; v++) {
-      const l = Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1;
+      const l = len3(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1;
       N[v * 3] /= l;
       N[v * 3 + 1] /= l;
       N[v * 3 + 2] /= l;
@@ -740,7 +741,7 @@ function buildBody(hd: boolean): THREE.BufferGeometry {
       const row: number[] = [];
       for (const th of angles) {
         const x = r.rx * Math.sin(th) * (Math.abs(th) > 0 ? 0.97 : 1), z = (r.cz ?? 0) + r.rz * Math.cos(th);
-        const nl = Math.hypot(x / (r.rx * r.rx), (z - (r.cz ?? 0)) / (r.rz * r.rz));
+        const nl = len2(x / (r.rx * r.rx), (z - (r.cz ?? 0)) / (r.rz * r.rz));
         const nx = x / (r.rx * r.rx) / nl, nz = (z - (r.cz ?? 0)) / (r.rz * r.rz) / nl;
         row.push(B.vtx(x + nx * 0.0035, r.y + 0.004, z + nz * 0.0035, r.b0, r.b1 ?? r.b0, r.w ?? 1));
       }

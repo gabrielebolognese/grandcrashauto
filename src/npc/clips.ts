@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BONE, HIP_H, LIE_H, MIRROR, NUM_BONES, PARENT, PIVOTS } from './rig';
+import { len2 } from '../core/math';
 
 /**
  * Procedural animation clips for the pedestrian rig, authored in code and baked into a float texture
@@ -234,7 +235,7 @@ function solveLegIK(p: Pose): void {
     const hz = p.root[2] - HIP_DROP * sin(pr);
     const dy = ay - hy;
     const dz = az - hz;
-    let D = Math.hypot(dy, dz);
+    let D = len2(dy, dz);
     D = Math.min(L1 + L2 - 1e-4, Math.max(Math.abs(L1 - L2) + 1e-3, D));
     const cosK = (L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2);
     const k = Math.PI - Math.acos(Math.max(-1, Math.min(1, cosK)));

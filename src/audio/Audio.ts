@@ -237,6 +237,35 @@ export class Audio implements IAudio {
         s.heroPunch(e.position, 1, true);
         this.later(e.position, (p) => this.sfx?.heavyCrash(p, 0.9));
       }
+      // H05 slice D: ships (size = hull length m; shipSmash size 1 = on the sea)
+      else if (e.kind === 'shipGrab') {
+        const sz = Math.min(1, Math.max(0, (e.size ?? 100) / 400));
+        s.heroPunch(e.position, 1, true);
+        s.kiString('take', 0.9);
+        this.later(e.position, (p) => {
+          this.sfx?.structCrack(p, 'metal', sz, 0.8, 30 + 60 * sz, 5000);
+          this.sfx?.waterRoar(p, 0.4 + 0.5 * sz);
+        });
+      } else if (e.kind === 'shipThrow') {
+        s.heroCrack(e.position, 1);
+        s.kiString('snap', 0.7);
+      } else if (e.kind === 'shipSnap') {
+        const sz = Math.min(1, Math.max(0.3, (e.size ?? 150) / 400));
+        this.later(e.position, (p) => {
+          this.sfx?.structCrack(p, 'metal', sz, 1.1, 40, 7000);
+          this.sfx?.tear(p, 1);
+        });
+      } else if (e.kind === 'shipSmash') {
+        this.later(
+          e.position,
+          (p) => {
+            if (e.size === 1) this.sfx?.waterRoar(p, 1);
+            else this.sfx?.heavyCrash(p, 1);
+            this.sfx?.subRumble(p, 3, 0.9, 80, 9000);
+          },
+          9000,
+        );
+      }
     });
     ev.on('heroBoom', (e) => this.live()?.sonicBoom(e.position, Math.min(1.3, e.speed / 343)));
     ev.on('heroLand', (e) => {

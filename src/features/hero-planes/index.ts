@@ -12,6 +12,7 @@ import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { gatherMarkers } from '../../ui/map/live';
 import { HP } from './config';
 import { PuppetSystem } from './Puppet';
+import { shipsOf } from './shipLink';
 import type { PuppetTargetSpec } from './types';
 import './types';
 
@@ -69,6 +70,25 @@ registerMapAction({
   },
 });
 
+// ─────────────────────────────── U02 · the ship card (slice D: T7's helm rams it into a coast) ───────────────────────────────
+registerMapAction({
+  id: 'ship.puppet',
+  label: 'Puppet: ram a coast',
+  icon: '🪄',
+  targets: ['ship'],
+  feature: NAME,
+  order: 15,
+  tone: 'mint',
+  keepOpen: true,
+  toast: 'none',
+  doc: 'violet ki strings take that ship: pick the coast / place it rams at flank speed (it beaches there)',
+  when: (_t, ctx) => !!sys && !!shipsOf(ctx)?.ram,
+  run: (t, ctx) => {
+    if (!sys || !t.id) return 'error: which ship?';
+    return sys.link.pickShipTargetFor(t.id, t.name) ? `🪄 pick where ${t.name} rams` : (ctx.features.map ? 'error: the map cannot pick now' : 'error: no map');
+  },
+});
+
 // ─────────────────────────────── god menu (Chaos → Puppet strings) ───────────────────────────────
 registerGodItem({
   id: 'heroPlanes.pick', tab: 'chaos', section: 'Puppet strings', label: 'Puppet a plane (pick it on the map)', icon: '🪄', feature: NAME, kind: 'button',
@@ -115,6 +135,14 @@ registerGodItem({
   command: 'hero grab nearest plane',
 });
 registerGodItem({
+  id: 'heroPlanes.ship', tab: 'chaos', section: 'Puppet strings', label: 'Kestrel lifts the nearest ship out of the sea', icon: '⚓', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) toast(ctx, ctx.commands.exec('hero grab nearest ship'));
+  },
+  command: 'hero grab nearest ship',
+});
+registerGodItem({
   id: 'heroPlanes.release', tab: 'chaos', section: 'Puppet strings', label: 'Let go of every puppet', icon: '✂️', feature: NAME, kind: 'button',
   onPress: () => {
     const ctx = gctx();
@@ -127,16 +155,17 @@ registerGodItem({
 registerCodex({
   id: 'H05',
   title: 'Hero vs planes & ships',
-  pitch: 'Grab a jumbo, ride its wing, punch through it, or puppet any plane into any target.',
+  pitch: 'Grab a jumbo, ride its wing, punch through it, puppet any plane into any target, lift a tanker out of the sea and throw it.',
   category: 'Hero',
   feature: NAME,
   controls: {
     pc:
       'As Kestrel: E grabs a plane within 30 m (or dashes to the one under the crosshair, ≤ 800 m) · holding: WASD / mouse swing it, Ctrl drags it down into the ground, E or left click throws it where you aim, hold right mouse 1 s snaps it in half · ' +
       'land on a plane (or E just above it) to RIDE: WASD walk, Ctrl crouch, click punches what you face (an engine off its pylon, a wing off, the roof = punch through), Q stomps through, E lifts it, Space jumps off · ' +
-      'G on a plane picks it (violet strings), aim at a building / the ground / another plane, G sends it · C plane cam ↔ hero cam · any mode: N map → plane → 🪄 Puppet',
-    pad: 'BRAKE grab / throw · DOWN while holding = drag it down · ALT hold = snap · FIRE on a wing = punch · HORN (L3) picks the plane in your sights, FIRE / L3 sends it to the crosshair · CAM toggles the puppet cam',
-    phone: 'GRAB (r3, reads THROW while holding, LIFT on a wing) · DOWN drags it down · hold ⚡ snaps it · FIRE punches on a wing · POWER long-press picks the plane in your sights (none: the map), 🪄 SEND throws it at the crosshair · 🎥 / ↩ switches cameras',
+      'G on a plane picks it (violet strings), aim at a building / the ground / another plane, G sends it · C plane cam ↔ hero cam · any mode: N map → plane → 🪄 Puppet · ' +
+      'SHIPS: E on a hull lifts it out of the sea (base form ≤ 600 t, 1 Gold ≤ 20 kt, 2 / 3 any ship), E / click throws it, hold right mouse snaps it in two, Ctrl slams it in · G on a ship + G at a coast = it rams it (map → ship → 🪄)',
+    pad: 'BRAKE grab / throw (planes and ships) · DOWN while holding = drag / slam it down · ALT hold = snap · FIRE on a wing = punch · HORN (L3) picks the plane or ship in your sights, FIRE / L3 sends it to the crosshair · CAM toggles the puppet cam',
+    phone: 'GRAB (r3, reads THROW while holding, LIFT on a wing; ⚓ near a ship) · DOWN drags / slams it down · hold ⚡ snaps it · FIRE punches on a wing · POWER long-press picks the plane or ship in your sights (none: the map), 🪄 SEND throws it at the crosshair · 🎥 / ↩ switches cameras',
   },
   actions: ['hero.grab', 'weapon.fire', 'weapon.alt', 'hero.puppet', 'heroPlanes.cam'],
   tryIt: 'sunset; hero at downtown agl 600; wait 1.5; hero ride wing left; wait 2; hero punch engine 1',
@@ -145,6 +174,7 @@ registerCodex({
 // ─────────────────────────────── video maker: puppet ───────────────────────────────
 const DOC =
   'puppet nearest [type] to <target> [cam off] · puppet <plane id> to <target> · puppet spawn <type> to <target> [in <s>] [from <n|ne|e|…|deg>] · ' +
+  'puppet ship <id|nearest> to <target> (T7\'s helm rams it there at flank speed) · ' +
   'targets: a place (downtown, airport, a tower, places), "x z" absolute, me (whatever you control, live), here, plane <id> (a mid-air), ship <id> · ' +
   'puppet list · puppet release [id] · puppet cam on|off · puppet pick [id] (the map flow) · ' +
   'violet strings take the plane: it turns, holds height until the glide slope reaches 14°, dives at 1.3 × cruise and slams in (towers at 60 % height, the tallest building near a place); the camera rides behind it, cuts wide 1.5 s before impact in slow motion and holds on the fireball';
@@ -219,6 +249,30 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
     return sys.release(Number.isFinite(id) ? id : undefined);
   }
   if (verb === 'cam' || verb === 'camera') return sys.setCam(w[1] !== 'off');
+  if (verb === 'ship') {
+    // puppet ship <id|nearest> to <target>: T7's helm rams it there at flank speed
+    const toS = w.findIndex((x) => x === 'to' || x === 'into' || x === 'at' || x === 'on');
+    if (toS < 0) return 'error: puppet ship <id | nearest> to <place | here | x z>';
+    const tgt = parseTarget(w.slice(toS + 1), ctx);
+    if (typeof tgt === 'string') return tgt;
+    const ships = shipsOf(ctx);
+    if (!ships) return 'error: no ships in this world yet';
+    let sid = w[1] && w[1] !== 'to' && w[1] !== 'nearest' ? w[1].replace(/^#/, '') : '';
+    if (!sid) {
+      const o = ctx.origin.offset;
+      const me = ctx.control.handoff().position;
+      let bd = Infinity;
+      for (const sh of ships.list()) {
+        const d = (sh.ax - me.x - o.x) ** 2 + (sh.az - me.z - o.z) ** 2;
+        if (d < bd) {
+          bd = d;
+          sid = sh.id;
+        }
+      }
+      if (!sid) return 'error: no ship anywhere ("ship spawn tanker" makes one)';
+    }
+    return sys.link.rammingShip(sid, tgt.ax, tgt.az, tgt.name);
+  }
   if (verb === 'pick' || verb === 'map') {
     const id = Number(w[1]);
     const ok = Number.isFinite(id) ? sys.pickTargetFor(id) : sys.pickPlane();

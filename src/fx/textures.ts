@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { len2 } from '../core/math';
 
 /**
  * Procedural fx textures, generated once at init (no downloads):
@@ -207,7 +208,7 @@ PAINTERS[CELL.SPARK] = (u, v, o) => {
   o[0] = sat(w * w * along * 1.4);
 };
 PAINTERS[CELL.DUST] = (u, v, o) => {
-  const r = Math.hypot(u, v);
+  const r = len2(u, v);
   const n = fbm(u * 2.4 + 1, v * 2.4 + 2, 505);
   const n2 = fbm(u * 5 + 7, v * 5 + 3, 506, 3);
   o[1] = sstep(1.0, 0.2, r + (n - 0.5) * 0.6) * (0.55 + 0.45 * n2);
@@ -255,7 +256,7 @@ PAINTERS[CELL.SHARD] = (u, v, o) => {
   // highlight along the left edge
   const ex = SHARD_PTS[2][0] - SHARD_PTS[0][0];
   const ey = SHARD_PTS[2][1] - SHARD_PTS[0][1];
-  const len = Math.hypot(ex, ey);
+  const len = len2(ex, ey);
   const d = Math.abs((u - SHARD_PTS[0][0]) * ey - (v - SHARD_PTS[0][1]) * ex) / len;
   o[0] = 0.45 + 0.55 * Math.exp(-d * 14);
   o[1] = 0.92;
@@ -267,14 +268,14 @@ PAINTERS[CELL.GLOW] = (u, v, o) => {
   o[0] = sat(1 - Math.sqrt(r2) * 0.45);
 };
 PAINTERS[CELL.RING] = (u, v, o) => {
-  const r = Math.hypot(u, v);
+  const r = len2(u, v);
   const rim = Math.exp(-(((r - 0.8) / 0.07) ** 2));
   const inner = 0.28 * Math.exp(-(((r - 0.72) / 0.2) ** 2));
   o[1] = sat(rim + inner) * (1 - sstep(0.9, 1.0, r));
   o[0] = 1;
 };
 PAINTERS[CELL.SCORCH] = (u, v, o) => {
-  const r = Math.hypot(u, v);
+  const r = len2(u, v);
   const ca = u / (r + 1e-6);
   const sa = v / (r + 1e-6);
   const edge = fbm(ca * 1.8 + 3, sa * 1.8 + 3, 1010);
@@ -294,7 +295,7 @@ PAINTERS[CELL.STAR] = (u, v, o) => {
   o[0] = sat(core * 1.3 + 0.2);
 };
 PAINTERS[CELL.BILLOW] = (u, v, o) => {
-  const r = Math.hypot(u, v);
+  const r = len2(u, v);
   const n = fbm(u * 2.3 + 4, v * 2.3 + 8, 1212);
   const t = fbm(u * 3.6 - 2, v * 3.6 + 1, 1213);
   o[1] = sstep(1.0, 0.58, r + (n - 0.5) * 0.55);
@@ -303,7 +304,7 @@ PAINTERS[CELL.BILLOW] = (u, v, o) => {
 PAINTERS[CELL.WISP] = (u, v, o) => {
   const n = fbm(u * 2 + 9, v * 2 + 1, 1313);
   const n2 = fbm(u * 4.5 + 2, v * 4.5 + 6, 1314, 3);
-  const d = Math.hypot(u * 0.85, v * 1.2);
+  const d = len2(u * 0.85, v * 1.2);
   o[1] = sstep(1.0, 0.05, d + (n - 0.5) * 0.7) * (0.6 + 0.4 * n2);
   o[0] = 0.75 + 0.25 * n2;
 };
@@ -322,7 +323,7 @@ PAINTERS[CELL.LEAF] = (u, v, o) => {
   o[1] = 1;
 };
 PAINTERS[CELL.DROP] = (u, v, o) => {
-  const r = Math.hypot(u, v);
+  const r = len2(u, v);
   o[1] = sstep(0.9, 0.55, r);
   o[0] = 0.62 + 0.38 * Math.exp(-((u + 0.3) ** 2 + (v - 0.3) ** 2) * 18);
 };

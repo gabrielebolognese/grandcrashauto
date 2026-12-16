@@ -23,7 +23,11 @@ const V_SLOT = V_FLASH_A + 4;
 /** After the slots: the carry tether (hand → grip) and its grip flash. */
 const V_TETHER = V_SLOT * MAX_SLOTS;
 const V_TFLASH = V_TETHER + STRING_N * 2;
-const V_TOTAL = V_TFLASH + 4;
+/** Then H05 slice D's ship strings (hand → a puppeted ship) with an end flash each. */
+export const SHIP_STRINGS = 3;
+const V_SHIPS = V_TFLASH + 4;
+const V_SHIP = STRING_N * 2 + 4;
+const V_TOTAL = V_SHIPS + V_SHIP * SHIP_STRINGS;
 
 const VERT = /* glsl */ `
 attribute vec4 aCol;
@@ -76,6 +80,12 @@ export class PuppetStrings {
   private readonly tTo = new THREE.Vector3();
   private tAlpha = 0;
   private tClean = true;
+  /** Ship strings (slice D): from / to (LOCAL), alpha (0 = none), end flash, written this frame. */
+  private readonly shFrom: THREE.Vector3[] = [];
+  private readonly shTo: THREE.Vector3[] = [];
+  private readonly shAlpha = new Float32Array(SHIP_STRINGS);
+  private readonly shFlash = new Float32Array(SHIP_STRINGS);
+  private readonly shClean = new Uint8Array(SHIP_STRINGS).fill(1);
 
   constructor(private readonly ctx: GameContext) {
     const geo = new THREE.BufferGeometry();
@@ -105,6 +115,19 @@ export class PuppetStrings {
     {
       const c = [-1, -1, 1, -1, 1, 1, -1, 1];
       for (let j = 0; j < 8; j++) this.uv[V_TFLASH * 2 + j] = c[j];
+    }
+    for (let k = 0; k < SHIP_STRINGS; k++) {
+      const v0 = V_SHIPS + k * V_SHIP;
+      strip(v0, STRING_N);
+      quad(v0 + STRING_N * 2);
+      for (let i = 0; i < STRING_N; i++) {
+        this.uv[(v0 + i * 2) * 2 + 1] = -1;
+        this.uv[(v0 + i * 2 + 1) * 2 + 1] = 1;
+      }
+      const c = [-1, -1, 1, -1, 1, 1, -1, 1];
+      for (let j = 0; j < 8; j++) this.uv[(v0 + STRING_N * 2) * 2 + j] = c[j];
+      this.shFrom.push(new THREE.Vector3());
+      this.shTo.push(new THREE.Vector3());
     }
     for (let k = 0; k < MAX_SLOTS; k++) {
       const b = k * V_SLOT;
@@ -159,6 +182,19 @@ export class PuppetStrings {
     this.tAlpha = Math.min(1.5, alpha);
   }
 
+  /** A ship string this frame (hand → ship, LOCAL); alpha 0 = none; flash 0..1 at the ship end. Call before update(). */
+  shipString(i: number, from: THREE.Vector3 | null, to: THREE.Vector3 | null, alpha: number, flash = 0): void {
+    if (i < 0 || i >= SHIP_STRINGS) return;
+    if (!from || !to || alpha <= 0) {
+      this.shAlpha[i] = 0;
+      return;
+    }
+    this.shFrom[i].copy(from);
+    this.shTo[i].copy(to);
+    this.shAlpha[i] = Math.min(1.5, alpha);
+    this.shFlash[i] = Math.max(0, Math.min(1, flash));
+  }
+
   /**
    * Rewrite the live slots (after the camera is final this frame). anchor = where strings start (null = no string,
    * only trails / flashes). time = a running clock (s) for the shimmer.
@@ -209,11 +245,57 @@ export class PuppetStrings {
         this.colAttr.needsUpdate = true;
       }
     }
+    // ship strings (slice D)
+    let dirty = false;
+    for (let k = 0; k < SHIP_STRINGS; k++) {
+      const v0 = V_SHIPS + k * V_SHIP;
+      if (this.shAlpha[k] > 0) {
+        this.writeShipString(k, v0, time);
+        this.shClean[k] = 0;
+        any = true;
+      } else if (!this.shClean[k]) {
+        this.collapse(v0, V_SHIP);
+        this.shClean[k] = 1;
+        dirty = true;
+      }
+    }
     this.mesh.visible = any;
-    if (any) {
+    if (any || dirty) {
       this.posAttr.needsUpdate = true;
       this.colAttr.needsUpdate = true;
     }
+  }
+
+  /** A long violet string to a puppeted ship: sagging, shimmering, a flash where it holds the hull. */
+  private writeShipString(k: number, v0: number, time: number): void {
+    const C = HP.strings;
+    const a = this.shFrom[k], e = this.shTo[k];
+    const dx = e.x - a.x, dy = e.y - a.y, dz = e.z - a.z;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const fade = Math.min(1, Math.max(0, (C.visible * 1.5 - len) / (C.visible * 0.2))) * this.shAlpha[k];
+    if (fade <= 0 || len < 0.5) {
+      this.collapse(v0, V_SHIP);
+      return;
+    }
+    const sag = Math.min(len * 0.035, 80);
+    const amp = Math.min(len * 0.004, 5) + this.shFlash[k] * Math.min(len * 0.03, 18);
+    const sp = this.sp, sw = this.sw, sa = this.sa;
+    for (let i = 0; i < STRING_N; i++) {
+      const u = i / (STRING_N - 1);
+      const bell = Math.sin(Math.PI * u);
+      const x = a.x + dx * u;
+      const z = a.z + dz * u;
+      const y = a.y + dy * u - sag * 4 * u * (1 - u) + amp * Math.sin(u * 9 - time * 7 + k) * bell;
+      sp[i * 3] = x;
+      sp[i * 3 + 1] = y;
+      sp[i * 3 + 2] = z;
+      sw[i] = this.halfWidth(x, y, z) * (1.4 - 0.4 * u);
+      sa[i] = fade * (0.8 + 0.2 * Math.sin(time * 11 + u * 17 + k * 2));
+    }
+    const G = C.glow;
+    this.writeStrand(v0, STRING_N, STRING_N, 0.62 * G, 0.36 * G, 1.0 * G);
+    const r = Math.max(2, this.halfWidth(e.x, e.y, e.z) * 14) * (1 + this.shFlash[k] * 2);
+    this.writeQuad(v0 + STRING_N * 2, e.x, e.y, e.z, r * (0.9 + 0.12 * Math.sin(time * 9 + k)), 0.8 * G, 0.55 * G, 1.0 * G, fade * (0.55 + 0.45 * this.shFlash[k]));
   }
 
   private writeTether(time: number): void {

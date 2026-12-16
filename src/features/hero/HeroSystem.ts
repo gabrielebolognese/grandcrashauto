@@ -280,6 +280,9 @@ export class HeroSystem implements FeatureSystem, IHero {
   ignoreSky(id: number): void {
     this.ctl.ignoreSky = id;
   }
+  ignoreShip(id: string): void {
+    this.ctl.ignoreShip = id;
+  }
   grabLabel(label: string | null, icon?: string): void {
     const text = `${label ?? 'SLAM'}|${icon ?? '✊'}`;
     if (text === this.grabText) return;

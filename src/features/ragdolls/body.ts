@@ -1,5 +1,6 @@
 import { BONE, PIVOTS } from '../../npc/rig';
 import { ARM_B } from '../../npc/clips';
+import { len3 } from '../../core/math';
 
 /**
  * C03 · the 13-particle body (scale 1, model space of the pedestrian rig: +X = the person's LEFT, +Y up, +Z forward).
@@ -60,7 +61,7 @@ export const REST = new Float32Array(NP * 3);
 export const P_BONE = Int8Array.of(BONE.ULegL, BONE.ULegR, BONE.UArmL, BONE.UArmR, BONE.Head, BONE.LArmL, BONE.LArmL, BONE.LArmR, BONE.LArmR, BONE.LLegL, BONE.FootL, BONE.LLegR, BONE.FootR);
 
 function dist(i: number, j: number): number {
-  return Math.hypot(REST[i * 3] - REST[j * 3], REST[i * 3 + 1] - REST[j * 3 + 1], REST[i * 3 + 2] - REST[j * 3 + 2]);
+  return len3(REST[i * 3] - REST[j * 3], REST[i * 3 + 1] - REST[j * 3 + 1], REST[i * 3 + 2] - REST[j * 3 + 2]);
 }
 
 /** Distance sticks: limbs (8) + head to both shoulders (2). [i, j] pairs and rest lengths (scale 1). */

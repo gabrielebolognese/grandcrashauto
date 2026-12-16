@@ -115,6 +115,131 @@ export function splash(kit: FxKit, pos: THREE.Vector3, vel: THREE.Vector3, size:
   foam(kit, pos.x, waterY, pos.z, 2.2 * S, CONFIG.fx.water.foamLife);
 }
 
+/**
+ * F09 · a water WALL: something long slams into the sea (a ship belly-flop, a jumbo's wings digging in). Spray
+ * curtains rise on both sides of the line `center ± axis × halfLen` (axis = unit, horizontal; halfLen 0 = a ring of
+ * radius halfWidth), `height` m tall, flung outward, hang and fall back as droplets + rolling mist; splash rings and
+ * foam along the footprint. vel = the impactor's velocity (the wall leans with it). H05 ships use it first.
+ */
+export function waterWall(
+  kit: FxKit, center: THREE.Vector3, axis: THREE.Vector3, halfLen: number, halfWidth: number, vel: THREE.Vector3, height: number, waterY: number,
+): void {
+  const { s, wind } = kit;
+  const g = kit.gravity;
+  const now = kit.time;
+  const h = Math.min(160, Math.max(6, height));
+  const vUp = Math.sqrt(2 * Math.abs(g) * h * 1.25);
+  const air = Math.max(1.5, (vUp * 2) / Math.abs(g));
+  const ring = halfLen < 0.5;
+  const perim = ring ? 6.283 * halfWidth : 4 * halfLen + 2 * halfWidth;
+  const cs = kit.q * Math.min(3.5, 0.5 + perim / 120);
+  const cap = Math.floor(kit.main.capacity * 0.3);
+  const ax = ring ? 1 : axis.x, az = ring ? 0 : axis.z;
+  // perpendicular (horizontal) of the axis
+  const px = -az, pz = ax;
+  const hx = vel.x * 0.18, hz = vel.z * 0.18;
+  const S = Math.min(4, 0.8 + h / 40);
+  const sheet = (out: number, t: number, side: number, upK: number) => {
+    // a point on the footprint edge and its outward direction
+    let x: number, z: number, ox: number, oz: number;
+    if (ring) {
+      const a = t * 6.283;
+      ox = Math.cos(a);
+      oz = Math.sin(a);
+      x = center.x + ox * halfWidth;
+      z = center.z + oz * halfWidth;
+    } else {
+      const along = (t * 2 - 1) * halfLen;
+      // the ends curl round: outward blends toward the axis near the bow / stern
+      const endK = Math.max(0, Math.abs(along) / Math.max(1, halfLen) - 0.8) * 5;
+      ox = px * side * (1 - endK * 0.6) + ax * Math.sign(along) * endK * 0.6;
+      oz = pz * side * (1 - endK * 0.6) + az * Math.sign(along) * endK * 0.6;
+      const ol = Math.sqrt(ox * ox + oz * oz) || 1;
+      ox /= ol;
+      oz /= ol;
+      x = center.x + ax * along + px * side * halfWidth;
+      z = center.z + az * along + pz * side * halfWidth;
+    }
+    s.reset();
+    s.x = x + ox * rnd(0, 2);
+    s.y = waterY + 0.2;
+    s.z = z + oz * rnd(0, 2);
+    s.vx = hx + ox * vUp * out;
+    s.vy = vUp * upK;
+    s.vz = hz + oz * vUp * out;
+    return s;
+  };
+  // the curtain: tall sheets
+  const nWall = count(90, cs, cap);
+  for (let i = 0; i < nWall; i++) {
+    sheet(rnd(0.12, 0.32), Math.random(), i & 1 ? 1 : -1, rnd(0.55, 1.0));
+    s.air(0.35, wind, g);
+    s.floor = waterY - 0.3;
+    s.life = air * rnd(0.8, 1.05) + 0.6;
+    s.delay = rnd(0, 0.12);
+    s.size0 = rnd(1.2, 2.2) * S;
+    s.size1 = rnd(5, 9) * S;
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.4;
+    s.turb = 0.08 * S;
+    s.cell = pick(CELL.WISP, CELL.DUST);
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // droplets thrown far out of the curtain
+  const nDrop = count(70, cs, cap);
+  for (let i = 0; i < nDrop; i++) {
+    sheet(rnd(0.3, 0.65), Math.random(), i & 1 ? 1 : -1, rnd(0.35, 0.8));
+    s.air(0.2, wind, g);
+    s.floor = waterY - 0.1;
+    s.life = air * 0.8 + 0.5;
+    s.delay = rnd(0, 0.2);
+    s.size0 = s.size1 = rnd(0.25, 0.6) * Math.sqrt(S);
+    s.rot = rnd(0, 6.28);
+    s.cell = CELL.DROP;
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // the mist the falling curtain leaves on the water (rolls out, lingers)
+  const nMist = count(26, cs, cap);
+  for (let i = 0; i < nMist; i++) {
+    sheet(rnd(0.05, 0.14), Math.random(), i & 1 ? 1 : -1, rnd(0.04, 0.12));
+    s.y = waterY + rnd(1, 4) * S;
+    s.air(0.9, wind, 0.15);
+    s.floor = waterY;
+    s.life = rnd(5, 8);
+    s.delay = rnd(0.8, 2.2);
+    s.size0 = 2.5 * S;
+    s.size1 = rnd(9, 15) * S;
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.15;
+    s.cell = pick(CELL.SMOKE_A, CELL.WISP);
+    s.ramp = RAMP.MIST;
+    kit.main.emit(s, now);
+  }
+  // splash rings racing out + foam on the footprint
+  const nRing = ring ? 3 : Math.min(8, 2 + Math.round(halfLen / 40));
+  for (let i = 0; i < nRing; i++) {
+    const t = nRing > 1 ? i / (nRing - 1) : 0.5;
+    const along = ring ? 0 : (t * 2 - 1) * halfLen * 0.85;
+    s.reset();
+    s.x = center.x + ax * along;
+    s.y = waterY + 0.06;
+    s.z = center.z + az * along;
+    s.floor = waterY + 0.06;
+    s.stretch = -1;
+    s.cell = CELL.RING;
+    s.ramp = RAMP.FOAM;
+    s.size0 = halfWidth * 0.8 + 2;
+    s.size1 = halfWidth * 3 + h * 1.6;
+    s.life = rnd(2.4, 3.4);
+    s.delay = ring ? i * 0.35 : rnd(0, 0.25);
+    s.rot = rnd(0, 6.28);
+    kit.main.emit(s, now);
+    foam(kit, s.x, waterY, s.z, halfWidth * 1.6 + 6, CONFIG.fx.water.foamLife * 1.5);
+  }
+}
+
 export function foam(kit: FxKit, x: number, y: number, z: number, size: number, life: number): void {
   const { s } = kit;
   s.reset();

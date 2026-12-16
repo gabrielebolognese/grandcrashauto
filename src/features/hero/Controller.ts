@@ -155,6 +155,8 @@ export class HeroController {
   external = false;
   /** H05: this sky plane's colliders are ignored by the sweeps (carried / ridden / just left), -1 = none. */
   ignoreSky = -1;
+  /** H05 slice D: this ship's colliders are ignored by the sweeps (held over his head / just thrown), '' = none. */
+  ignoreShip = '';
   private readonly keep = (col: RAPIER_T.Collider): boolean => {
     const h = col.handle;
     for (let i = 0; i < 8; i++) if (this.thru[i] === h) return false;
@@ -162,6 +164,7 @@ export class HeroController {
     if (!t) return true;
     const k = t.kind;
     if (k === 'plane' && this.ignoreSky >= 0 && (t.data as { sky?: number } | undefined)?.sky === this.ignoreSky) return false;
+    if (this.ignoreShip && String((t.data as { ship?: unknown } | undefined)?.ship ?? '') === this.ignoreShip) return false;
     return k !== 'water' && k !== 'npc' && k !== 'debris' && k !== 'prop';
   };
 

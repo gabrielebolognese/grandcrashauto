@@ -4,7 +4,7 @@ import { CONFIG } from '../config';
 import { G as GRP, RAPIER, groups } from '../core/Physics';
 import { blastSpeed } from '../features/ragdolls/config';
 import type { RagdollReturn, RagdollSource } from '../features/ragdolls/types';
-import { approach, clamp, dampAngle, smoothstep } from '../core/math';
+import { approach, clamp, dampAngle, smoothstep, len3, len2 } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { ControlState } from '../core/Input';
 import type { AvatarHandle, GameContext, IWalker } from '../game/contracts';
@@ -106,7 +106,7 @@ export class Walker implements IWalker {
     const rb = c.parent();
     if (!rb || !rb.isDynamic()) return true;
     const v = rb.linvel();
-    const rel = Math.hypot(v.x - this.wv.x, v.y - this.wv.y, v.z - this.wv.z);
+    const rel = len3(v.x - this.wv.x, v.y - this.wv.y, v.z - this.wv.z);
     if (rel < 6.5) return true;
     this.ragHitV.set(v.x, v.y, v.z);
     this.ragHit = true;
@@ -443,7 +443,7 @@ export class Walker implements IWalker {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     let mx = -fz * inp.moveX + fx * inp.moveY;
     let mz = fx * inp.moveX + fz * inp.moveY;
-    const ml = Math.hypot(mx, mz);
+    const ml = len2(mx, mz);
     if (ml > 1) {
       mx /= ml;
       mz /= ml;
@@ -459,7 +459,7 @@ export class Walker implements IWalker {
       if (onFloor && support > W.minSupport) {
         this.floating = false;
         const speed = inp.run ? W.run : W.walk;
-        const lat = Math.hypot(g.x, g.z);
+        const lat = len2(g.x, g.z);
         const slide = Math.max(0, lat - W.friction * support);
         const k = slide > 0.5 ? 0.35 : 1;
         this.v.x = approach(this.v.x, mx * speed * k, W.accel * dt);
@@ -666,7 +666,7 @@ export class Walker implements IWalker {
       if (window) {
         if (Math.sign(s.x) !== side) return;
         d = Math.abs(s.z - this.p.z) + (maxX - Math.abs(s.x)) * 4;
-      } else d = Math.hypot(s.x - this.p.x, s.z - this.p.z);
+      } else d = len2(s.x - this.p.x, s.z - this.p.z);
       if (d < bestD) {
         bestD = d;
         best = i;
@@ -754,7 +754,7 @@ export class Walker implements IWalker {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     let mx = -fz * inp.moveX + fx * inp.moveY;
     let mz = fx * inp.moveX + fz * inp.moveY;
-    const ml = Math.hypot(mx, mz);
+    const ml = len2(mx, mz);
     if (ml > 1) {
       mx /= ml;
       mz /= ml;
@@ -780,7 +780,7 @@ export class Walker implements IWalker {
         wv.z = approach(wv.z, mz * speed, W.accel * dt);
       }
       // buildings / props in the way (knee-high ray)
-      const hs = Math.hypot(wv.x, wv.z);
+      const hs = len2(wv.x, wv.z);
       if (hs > 0.05) {
         const o = _v.set(wp.x, wp.y + 0.5, wp.z);
         const d = _v2.set(wv.x / hs, 0, wv.z / hs);
@@ -928,7 +928,7 @@ export class Walker implements IWalker {
     }
     if (!this.ragHit) return;
     const v = this.ragHitV;
-    const sp = Math.hypot(v.x, v.z);
+    const sp = len2(v.x, v.z);
     this.toRagdoll(v.x * 0.95, Math.max(v.y, 0) + Math.min(9, 2.5 + sp * 0.17), v.z * 0.95, 'car', 0.5);
     this.ctx.events.emit('npcHit', { position: _v.set(this.wp.x, this.wp.y + 0.9, this.wp.z), speed: sp });
   }
@@ -937,7 +937,7 @@ export class Walker implements IWalker {
   private onBlast(pos: THREE.Vector3, radius: number): void {
     if ((this.mode !== 'ground' && this.mode !== 'fall') || this.ragId >= 0 || !this.ctx.ragdolls) return;
     const dx = this.wp.x - pos.x, dy = this.wp.y + 0.9 - pos.y, dz = this.wp.z - pos.z;
-    const d = Math.hypot(dx, dy, dz);
+    const d = len3(dx, dy, dz);
     if (d < 1.5 || d > radius * 1.1) return;
     const f = Math.pow(Math.max(0, 1 - d / (radius * 1.1)), 0.7);
     const sp = blastSpeed(radius) * f + 3;
@@ -995,7 +995,7 @@ export class Walker implements IWalker {
       vx = this.wv.x;
       vz = this.wv.z;
     }
-    const sp = Math.hypot(vx, vz);
+    const sp = len2(vx, vz);
     if (this.mode === 'cabin' && this.seat >= 0) {
       this.bodyYaw = 0;
       a.play('sit', 0.25);
@@ -1120,7 +1120,7 @@ export class Walker implements IWalker {
       const show = this.firstPerson && this.seat < 0 && this.ragId < 0 && !(this.mode === 'ground' && this.landStage > 0);
       hand.root.visible = show;
       if (show) {
-        const sp = this.mode === 'cabin' ? Math.hypot(this.v.x, this.v.z) : Math.hypot(this.wv.x, this.wv.z);
+        const sp = this.mode === 'cabin' ? len2(this.v.x, this.v.z) : len2(this.wv.x, this.wv.z);
         const runK = clamp((sp - W.walk * 1.05) / (W.walk * 0.5), 0, 1);
         const night = GLOBAL_UNIFORMS.uNight.value;
         const fill = this.mode === 'cabin' ? 0.1 + 0.6 * smoothstep(0.12, 0.6, night) : 0.22 * night;
@@ -1141,7 +1141,7 @@ export class Walker implements IWalker {
   /** Walk cycle for the bob and the hand: steps of ~0.9 m, at most ~5.5 steps a second. */
   private updateBob(dt: number): void {
     const cabin = this.mode === 'cabin';
-    const sp = cabin ? Math.hypot(this.v.x, this.v.z) : Math.hypot(this.wv.x, this.wv.z);
+    const sp = cabin ? len2(this.v.x, this.v.z) : len2(this.wv.x, this.wv.z);
     const grounded = cabin ? this.seat < 0 && !this.floating && !this.stumbling : this.mode === 'ground' && this.onGround && this.landStage === 0;
     const want = grounded ? clamp(sp / 2.2, 0, 1) : 0;
     this.bobK += (want - this.bobK) * Math.min(1, dt * 6);

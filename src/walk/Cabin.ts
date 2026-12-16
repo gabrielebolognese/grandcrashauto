@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import { approach, clamp, dampAngle, smoothstep } from '../core/math';
+import { approach, clamp, dampAngle, smoothstep, len2 } from '../core/math';
 import { Rng } from '../core/rng';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { AvatarGroupHandle, GameContext } from '../game/contracts';
@@ -321,7 +321,7 @@ export class CabinPeople {
     }
     const g = sf.gApp;
     const support = -g.y;
-    const lat = Math.hypot(g.x, g.z);
+    const lat = len2(g.x, g.z);
     const normal = support > W.minSupport && lat < W.friction * support * 0.9;
     const c = this.chain(p.sec);
     const floorY = cab.floorY;
@@ -513,7 +513,7 @@ export class CabinPeople {
     // sustained terror: a spin / a dive keeps the belted ones braced, with the odd scream
     const s0 = this.secs[1] ?? this.secs[0];
     const g = s0?.gApp;
-    const wild = !!g && (-g.y < CONFIG.walk.minSupport + 2 || Math.hypot(g.x, g.z) > 7);
+    const wild = !!g && (-g.y < CONFIG.walk.minSupport + 2 || len2(g.x, g.z) > 7);
     if (wild && !planes.crashed && this.t - this.screamT > 3.5) {
       this.screamT = this.t;
       const first = this.people.find((p) => p.seat >= 0);
