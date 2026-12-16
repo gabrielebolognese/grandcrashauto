@@ -4,7 +4,7 @@ export default async function (page, h) {
   const say = async (label, js) => console.log(`\n===== ${label}\n` + (await h.game(js)));
   await say('fly', 'return gca.do("fly airliner")');
   await h.wait(3000);
-  await page.keyboard.press('KeyK');
+  await page.keyboard.press('F4'); // U01: agent freeze is F4 (K = slow-mo)
   await h.wait(300);
   await page.keyboard.press('KeyD');
   await h.wait(600);
@@ -13,7 +13,7 @@ export default async function (page, h) {
   await h.wait(2500);
   await say('after "." (+1 s)', 'return gca.state()');
   await h.shot('01-step');
-  await page.keyboard.press('KeyK');
+  await page.keyboard.press('F4'); // U01: agent freeze is F4 (K = slow-mo)
   await say('heading', 'return gca.do("heading 180; alt 200")');
   await h.wait(5000);
   await say('turning', 'return gca.state()');

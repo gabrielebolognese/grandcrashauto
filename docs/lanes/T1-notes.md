@@ -51,9 +51,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   HEALTH-18 (2026-12-16) = the part-4 baseline: GREEN apart from budget drift (see the log's Watch line).
   HEALTH-30: the smoke screenshots ARE worth the one look: they caught F01's faceted fireball dome (T8 softened
   the rim in parallel; T1 hook in src/fx/blast/FireballMesh.ts = near-camera fade). Check `git log main` before fixing
-  another lane's look: it may already be in flight. Quick static checks that paid off: the
-  endpoint node one-liner (version chain, §13 vs fragments, every registerAgentCommand name/alias in endpoint.md),
-  `git diff --numstat` of the shared files (add-only), feature CSS selector prefixes + duplicate `@keyframes`.
+  another lane's look: it may already be in flight. Static checks are ONE command now (HEALTH-62):
+  `node scripts/health.mjs --static --since <previous health run's main hash>` (endpoint version chain, §13 vs
+  fragments, every registerAgentCommand name/alias in endpoint.md or a fragment, per-feature Codex/command/fragment,
+  feature CSS scoping, duplicate `@keyframes`, shared-file removed lines, new backdrop-filter / light constructors).
+  It is the seed of Z11's `scripts/health.mjs` (`--quick/--full` steps still to build). Last runs: HEALTH-62 =
+  main 8026ef0 (v77); next run: `--since 8026ef0`.
+  HEALTH-62: F03's shot label sat under the EXPLODE / RESET button (T1 hook in director.css: bottom-left);
+  smoke's desktop `06-reset` frame is taken 1.2 s after R and SwiftShader may still be mid-fade: trust the final
+  `info.car.exploded`, not that frame.
 - **U01 one control scheme** (2026-12-16):
   - `src/core/padMap.ts`: final logical table (+ `BECOME` View+Y, `AGAIN` View+X), `PAD_BUTTONS`, chord constants,
     `padLabel` (used by `keys`: "RB (FIRE)"). `src/core/Input.ts` `pollGamepad(dt)`: physical → logical states
@@ -118,9 +124,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- U01 leftovers: generic touch move stick for hero / other part-4 modes (foot reuses WalkControls; the hero lane may
-  bring its own); TopBar 💥 label in part-4 modes; plane / foot phone layouts were reasoned from CSS only (the one
+- U01 leftovers: TopBar 💥 label in part-4 modes; plane / foot phone layouts were reasoned from CSS only (the one
   smoke run showed car phone 844×390 + desktop: clean); `scripts/scenarios/u01.mjs` not written (build-don't-test).
+  Done: every mode but car / plane / foot borrows WalkControls (stick + look surface, walker buttons hidden while
+  `!walker.active`); opt-out `ctx.ui.setMoveStick?.(mode, false)` (editor-like modes must call it: the look surface
+  eats canvas taps and the first desktop click = pointer lock).
 - When G01 / G11 / F03 / G03 / G04 land they register `god.menu` (Tab, GOD, slot god), `god.codex` (F1, Slash,
   CODEX), director (O, DIRECTOR, chip), BECOME (View+Y), AGAIN + U: nothing to change in core (fallback toasts stop
   by themselves because the keys / pad buttons become claimed).
@@ -133,3 +141,5 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-30: desktop smoke heap 188 → 225 MB in 12 lands (no forced GC: Z08 should measure after `gc()`),
   phone draw calls 104 → 116, phone triangles back to 362k (still > the 300k budget, Z07).
 - Endpoint §13 intro says the god menu is not in yet: remove that paragraph when G01 (T2) lands.
+- From HEALTH-62: shader programs 67 → 75 desktop in 29 lands (Z02 warm-up must compile the new feature materials),
+  desktop triangles 388k → 423k, phone 362k → 405k (Z03 / Z07: airports, fleet, W02 spires?), bodies flat (271).

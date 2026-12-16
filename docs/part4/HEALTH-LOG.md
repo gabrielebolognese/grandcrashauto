@@ -18,6 +18,37 @@ GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under W
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
 
+## 2026-12-16 07:34 UTC · HEALTH-62 · main 8026ef0 (endpoint v77) · YELLOW
+Lands since HEALTH-30 (29): traffic sounds (T8), S02 airports ×4 (T5), P01 jets ×3 + jet blast + weapon blast fix
+(T7), W02 biome rings ×2 (T3), F03 director ×5 (T2), fireball engulf (T8), V01 fleet ×2 (T6), F04 meteors ×3 (T4),
+lightning trees ×3 (T3/T4), U01 controls ×2 (T1), weapon sounds (T8). v78 (W03 biome files, T3) and v79 (U02 map,
+T2) landed during the run: statically checked (add-only config in their own section, scoped CSS), not smoked.
+- Checks: typecheck ok · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 · console errors 0
+  (SwiftShader "GPU stall due to ReadPixels" only) · error overlay empty (no duplicate bindings / slots / commands /
+  ids after U01's pad table + 7 new features) · endpoint ok (v77 = changelog head, v1–v77 contiguous, §13 = the 21
+  fragments) · registry ok (15 features, each with Codex + commands + state + fragment; F05 extends E03's
+  `lightning`) · shared files add-only (widened unions for the jets) · feature CSS scoped (`f03-` `jet-` `wr-`), no new
+  `backdrop-filter`, no runtime lights (S02's airport "lights" are point sprites), no duplicate `@keyframes` ·
+  originShift handled by every new feature that caches world positions (director, airports, fleet, meteors; W02 and
+  the jets compute absolute positions per call).
+- Perf desktop: 120 calls (+5 vs baseline) · 423k tris (+10 %; HEALTH-30: 388k) · 271 bodies (+74) · 212 MB (+35) ·
+  75 programs (+11; HEALTH-30: 67). Phone: 121 calls (116) · 405k tris (362k) · 275 bodies · 212 MB · 77 programs (68).
+  Load 16 s desktop / 15 s phone (HEALTH-30: 32 / 21 s; less contention).
+- Broke: (1) F03 (T2): the director's shot label ("🎬 ORBIT") sat at the centre of the bottom letterbox bar, right
+  under / inside the EXPLODE / RESET button on desktop and phone (`.smoke/T1-health62/desktop-05-wreck.png`,
+  `mobile-05-wreck.png`; repro `?autostart`, X). (2) `scripts/scenarios/agent2.mjs` still froze the agent with K
+  (U01 moved the freeze to F4, K = slow-mo; T1's own breakage). (3) P01's `reheat` alias was not in endpoint.md (T7).
+- Action: (1) label moved to the bottom-left of the bar, mirroring the take slate (marked T1 hook in
+  `src/features/director/director.css`). (2) agent2 presses F4. (3) P01 fragment lists `ab`, `reheat`. New:
+  `node scripts/health.mjs --static --since <rev>` runs every static check of this entry in seconds (no browser).
+- Not a bug: the desktop `06-reset` frame still shows the director's wide shot of the wreck: SwiftShader had not
+  finished the reset fade 1.2 s after R (same as HEALTH-30); the final state is reset and the director cancels its
+  shot on `carReset` (the phone run's frame shows the reset car).
+- Watch: shader programs 67 → 75 in 29 lands (each one is a first-use compile hitch: Z02's warm-up must cover the
+  new feature materials) · phone triangles 405k vs the 300k budget (Z07) · desktop triangles +35k since HEALTH-30
+  (Z03 audit: airports / fleet / spires?) · bodies stable (271) · no scenarios for S02 / P01 / W02 / F03 / V01 / F04
+  / U01 (build-don't-test) · the director is on by default: every car explosion now cuts to a letterboxed wide shot.
+
 ## 2026-12-16 06:50 UTC · HEALTH-30 · main b0f7888 (endpoint v45) · YELLOW
 Lands since HEALTH-18 (12): R04 ×2 (v34–35, T5), F08-b (T2), engine stall (T6), avionics blackout (T7), camera blast
 push (T2), feature state (T1), F05 ×2 (T4), F01 tiered blasts (T8, v43), smoke Chrome flags (T1).

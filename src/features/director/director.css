@@ -37,11 +37,12 @@
 }
 
 /* the shot's name, slate-style in the bottom bar */
+/* T1 hook (HEALTH-62): bottom-LEFT (mirrors the take slate), the centre of the bar is the EXPLODE / RESET button */
 .f03-label {
   position: absolute;
-  left: 50%;
-  bottom: 2.6%;
-  transform: translate(-50%, 50%);
+  left: max(3.5%, calc(env(safe-area-inset-left, 0px) + 10px));
+  bottom: max(2.6%, env(safe-area-inset-bottom, 0px));
+  transform: translateY(50%);
   color: rgba(255, 244, 224, 0.82);
   font: 700 11px/1 var(--font, system-ui, sans-serif);
   letter-spacing: 0.24em;

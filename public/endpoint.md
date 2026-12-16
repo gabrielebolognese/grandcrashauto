@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 82 · 2026-12-16
+Endpoint version: 83 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -975,7 +975,7 @@ next to the jumbo:
 | `fly viper` · `fly hammerhead agl 300 speed 900 kmh` · `fly wraith agl 40 speed 1300 kmh over sea heading w` | start in the air (aliases: `fighter`, `striker`, `stealth`) |
 | `switch wraith` | swap to another jet mid-air (same place and heading) |
 | `runway viper` | lined up on the start airport's runway, engines at 60 % (full throttle = afterburner take-off) |
-| `afterburner on` · `afterburner off` | light / cut the afterburner (alias `ab`) |
+| `afterburner on` · `afterburner off` | light / cut the afterburner (aliases `ab`, `reheat`) |
 | `speedbrake 2` · `speedbrake off` | speed brake out for 2 s / in |
 | `hook down` · `hook up` | the tail hook (carrier traps come with SH05) |
 | `become plane.viper` · `spawn jet.hammerhead` | Become a jet in the air · park one at the crosshair (drive up, F to board) |
@@ -1427,6 +1427,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v83 · 2026-12-16:** When the director camera films a shot, its name (e.g. ORBIT) now sits in the bottom-left of the letterbox instead of under the EXPLODE / RESET button, on desktop and phone. Try it: X to blow up the car with the director on (O).
 
 - **v82 · 2026-12-16:** Airports 3–12 km away now show their parked jumbos, airliners and jets, and they cook off if you hit them from afar (meteor, missile, nuke). Open the map (N), tap any airport pin and press 🛫 Take off here (F / pad RB) to start on its runway into the wind; Tab → World → Airports picks the plane.
 

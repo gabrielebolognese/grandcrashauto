@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+/**
+ * Z11 · integration health (T1). For now: the STATIC checks of a HEALTH-N task, no browser, a few seconds.
+ *
+ *   node scripts/health.mjs --static [--since <rev>]     (rev = the previous health run's main hash, e.g. e17a28f)
+ *
+ * Checks (exit 1 when one FAILs; WARN lines are drift to note in docs/part4/HEALTH-LOG.md):
+ *  - endpoint: "Endpoint version" = changelog head, v1..vN contiguous + newest first, §13 block = the fragments
+ *    (public/endpoint/features/*.md, sorted, as land.mjs compiles them)
+ *  - commands: every registerAgentCommand name / alias in src (not _template) appears in public/endpoint.md
+ *  - registry: every src/features/<name> has ids, a Codex entry, an agent command or state, a fragment per id
+ *  - since <rev>: shared files add-only (removed lines listed), new backdrop-filter, runtime lights, feature CSS
+ *    selectors without the feature's prefix, duplicate @keyframes names (whole tree)
+ * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
+ */
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, resolve, dirname, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const opt = (n, d) => (args.indexOf('--' + n) >= 0 ? args[args.indexOf('--' + n) + 1] : d);
+if (!args.includes('--static')) {
+  console.log('usage: node scripts/health.mjs --static [--since <rev>]');
+  process.exit(2);
+}
+const since = opt('since', null);
+let fails = 0;
+const ok = (m) => console.log('  ok    ' + m);
+const warn = (m) => console.log('  WARN  ' + m);
+const fail = (m) => (fails++, console.log('  FAIL  ' + m));
+const rel = (p) => relative(root, p).replace(/\\/g, '/');
+const walk = (d, re, out = []) => {
+  for (const f of readdirSync(d)) {
+    const p = join(d, f);
+    if (statSync(p).isDirectory()) walk(p, re, out);
+    else if (re.test(f)) out.push(p);
+  }
+  return out;
+};
+const git = (a) => spawnSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 }).stdout || '';
+
+// ── endpoint ──
+console.log('endpoint');
+const ep = readFileSync(join(root, 'public/endpoint.md'), 'utf8');
+const ver = Number((/^Endpoint version:\s*(\d+)/m.exec(ep) || [])[1] || 0);
+const clAt = ep.search(/^## Changelog/m);
+const vs = clAt < 0 ? [] : [...ep.slice(clAt).matchAll(/^- \*\*v(\d+) · /gm)].map((m) => Number(m[1]));
+if (vs[0] === ver) ok(`version ${ver} = changelog head`);
+else fail(`version ${ver} but changelog head v${vs[0]}`);
+const seen = new Set(vs);
+const missing = [];
+for (let v = 1; v <= ver; v++) if (!seen.has(v)) missing.push(v);
+const dupes = vs.filter((v, i) => vs.indexOf(v) !== i);
+const order = vs.some((v, i) => i > 0 && v >= vs[i - 1]);
+if (!missing.length && !dupes.length && !order) ok(`changelog v1–v${ver} contiguous, newest first`);
+else fail(`changelog: missing [${missing.join(',')}] dupes [${dupes.join(',')}]${order ? ' · not newest-first' : ''}`);
+const fragDir = join(root, 'public/endpoint/features');
+const fragFiles = existsSync(fragDir) ? readdirSync(fragDir).filter((f) => f.endsWith('.md')).sort() : [];
+const body = fragFiles.map((f) => readFileSync(join(fragDir, f), 'utf8').trim()).filter(Boolean).join('\n\n');
+const B = '<!-- features:begin -->';
+const E = '<!-- features:end -->';
+const cur = ep.includes(B) ? ep.slice(ep.indexOf(B) + B.length, ep.indexOf(E)).trim() : '';
+if (cur === body.trim()) ok(`§13 = the ${fragFiles.length} fragments`);
+else warn(`§13 differs from the ${fragFiles.length} fragments (fine if a fragment changed since the last land: land.mjs regenerates it)`);
+
+// ── commands ──
+console.log('commands');
+const src = walk(join(root, 'src'), /\.tsx?$/).filter((p) => !p.includes('_template'));
+const texts = src.map((p) => [rel(p), readFileSync(p, 'utf8')]);
+const names = new Map();
+for (const [f, s] of texts) {
+  const consts = new Map([...s.matchAll(/const\s+([A-Z_]+)\s*=\s*['"]([^'"]+)['"]/g)].map((m) => [m[1], m[2]]));
+  for (const m of s.matchAll(/registerAgentCommand\(\s*(?:(['"`])([^'"`]+)\1|([A-Z_]+)\s*,)/g)) {
+    const n = m[2] ?? consts.get(m[3]);
+    if (n) names.set(n, f);
+    // aliases of THIS call: look until the next registerAgentCommand
+    const rest = s.slice(m.index + 10);
+    const end = rest.indexOf('registerAgentCommand(');
+    const a = /aliases:\s*\[([^\]]*)\]/.exec(end >= 0 ? rest.slice(0, end) : rest);
+    if (a) for (const x of a[1].matchAll(/(['"`])([^'"`]+)\1/g)) names.set(x[2], f + ' (alias)');
+  }
+}
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const docs = ep + '\n' + body; // fragments count: land.mjs compiles them into §13
+const undoc = [...names].filter(([n, f]) => !f.includes('featureTest') && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
+if (!undoc.length) ok(`${names.size} registered command names / aliases all in endpoint.md`);
+else for (const [n, f] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
+
+// ── registry (per feature folder) ──
+console.log('registry');
+const featRoot = join(root, 'src/features');
+for (const name of readdirSync(featRoot).filter((n) => !n.startsWith('_') && statSync(join(featRoot, n)).isDirectory())) {
+  const t = walk(join(featRoot, name), /\.ts$/).map((p) => readFileSync(p, 'utf8')).join('\n');
+  const ids = [...t.matchAll(/ids:\s*\[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1]));
+  const lack = [];
+  if (!ids.length) lack.push('ids');
+  if (!/registerCodex\(/.test(t)) lack.push('Codex');
+  if (!/registerAgentCommand\(|registerAgentState\(|install\w*Commands\(/.test(t)) lack.push('command/state');
+  for (const id of ids) if (!fragFiles.some((f) => f === id + '.md' || f.startsWith(id + '-'))) lack.push(`fragment ${id}.md`);
+  if (lack.length) warn(`${name} (${ids.join(',') || '?'}) lacks ${lack.join(', ')}`);
+  else ok(`${name} (${ids.join(',')})`);
+}
+
+// ── keyframes (whole tree) ──
+const kf = new Map();
+for (const p of walk(join(root, 'src'), /\.(css|ts)$/)) {
+  if (p.includes('_template')) continue;
+  for (const m of readFileSync(p, 'utf8').matchAll(/@keyframes\s+([\w-]+)/g)) kf.set(m[1], [...(kf.get(m[1]) ?? []), rel(p)]);
+}
+const kdup = [...kf].filter(([, f]) => f.length > 1);
+console.log('css');
+if (!kdup.length) ok(`${kf.size} @keyframes names, no duplicates`);
+else for (const [k, f] of kdup) fail(`@keyframes ${k} defined twice: ${f.join(' · ')}`);
+for (const p of walk(featRoot, /\.css$/)) {
+  const css = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const bad = [];
+  for (const m of css.matchAll(/(^|[{}])\s*([^{}]+)\{/g)) {
+    const sels = m[2].split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('@') && !/^(from|to|[\d.]+%)$/.test(x));
+    // scoped = starts with a class / attribute / #ui-root.<class> (a feature class), not a bare element or :root
+    for (const s of sels) if (!/^(\.|\[data-feature|#ui-root\.)/.test(s)) bad.push(s);
+  }
+  if (bad.length) warn(`${rel(p)}: unscoped selectors ${bad.slice(0, 4).join(' | ')}`);
+}
+
+// ── since <rev> ──
+if (since) {
+  console.log(`since ${since}`);
+  const shared = ['src/config.ts', 'src/game/contracts.ts', 'src/core/events.ts', 'src/world/types.ts', 'src/plane/types.ts'];
+  const removed = git(['diff', '-U0', `${since}..HEAD`, '--', ...shared]).split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---'));
+  if (!removed.length) ok('shared files add-only');
+  else warn(`shared files: ${removed.length} removed/changed lines (check they only widen):\n        ` + removed.slice(0, 12).map((l) => l.slice(0, 140)).join('\n        '));
+  const added = git(['diff', '-U0', `${since}..HEAD`, '--', 'src']).split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++'));
+  const bf = added.filter((l) => /backdrop-filter\s*:/.test(l));
+  if (bf.length) warn(`new backdrop-filter (over the canvas = GPU read-back):\n        ${bf.slice(0, 6).join('\n        ')}`);
+  else ok('no new backdrop-filter');
+  const lights = added.filter((l) => /new (THREE\.)?(PointLight|SpotLight|DirectionalLight|HemisphereLight|AmbientLight|RectAreaLight)\(/.test(l));
+  if (lights.length) warn(`new lights (must be pooled at init, never added at runtime):\n        ${lights.slice(0, 6).join('\n        ')}`);
+  else ok('no new light constructors');
+  const files = git(['diff', '--name-only', `${since}..HEAD`]).split('\n').filter(Boolean);
+  console.log(`  info  ${files.length} files changed, ${git(['rev-list', '--count', `${since}..HEAD`]).trim()} commits`);
+}
+
+console.log(fails ? `\n${fails} FAIL` : '\nstatic checks: no FAIL');
+process.exit(fails ? 1 : 0);
