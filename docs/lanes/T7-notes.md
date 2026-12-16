@@ -634,6 +634,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     then the normal body grab. Only colliders whose tag data has a `prop` key (isPropTag) are toppled.
   - Commands: `grab cow|sheep|pig|horse|chicken|animal|tree|sign`, `gravitygun farm` (+ god item "8 cows").
 
+- **P05 helicopters** `src/features/heli/` (feature `heli`, postVehicle; camera = second feature `helicam`, postCamera
+  order −2; `ctx.features.heli` = HeliApi in `types.ts`; mode `'heli'` augmented there; events `heli.crash |
+  bladeStrike | spinOut | partLost`). Mantis AH-6 / Atlas CH-9 / Skyline 4.
+  - `models.ts`: GeoBuilder + superellipse `loft()` / `slabYZ` / `slabXZ` / `sphere`; ONE mesh per heli on the shared
+    plane program (`createPlaneMaterials`): rotors / tail rotor / chin turret (+ barrel = composed yaw·pitch axis-angle)
+    / searchlight / camera ball / Atlas ramp are plane-shader SURFACES (`SURF`), blades = VAR.blades (hidden by
+    uFlags.w under the blur disc or when shed), shed stubs VAR.damaged(1), tail rotor VAR.intact(2), boom VAR.intact(3)
+    (stub damaged(3)). HeliModel carries colliders (≤ 8 cuboids per part), mounts (X01), eye, door, boomCut, inertia.
+  - `visual.ts`: per-instance plane materials + rotor blur discs (one shared ShaderMaterial program, `discMaterial()`
+    warmed) + planes' glow program (nav / strobe / beacon / landing) + Skyline "SKYLINE NEWS 4" canvas decal.
+  - `Heli.ts`: one dynamic body (setAdditionalMassProperties, density-0 colliders tagged kind 'misc' data {heli, part},
+    groups PLAYER when flown / PLANE otherwise). Arcade model per fixed step (spec formula lift, PD attitude ζ 0.8 ω 4.2,
+    yaw-rate pedals, heading follows the flight path > 15 m/s, drag from the top speed, an arcade push along the stick
+    `cyclicAccel` 9, dash). Assist: vertical-speed controller → collective (hold after 1 s), drift cancel (tilt + push),
+    landing flare (sink ≤ 1.2 + 0.55·agl). Ground = a WORLD|PARKED|PLANE ray every 2nd step + waterAt. D01 destructible
+    (hp ∞, onHit → part by collider handle else nearest box; blasts spread to rotor / tail). Parts: tail → spin-out,
+    engine → autorotation (rpm ODE + assist flare), rotor → shed, cabin → explode. Blade strike = 8 rays per rotor per
+    step (STRIKE_GROUPS without NPC / DEBRIS). Crash rules in post() (Δv > 18, touchdown > 6, dunk), armed after 0.6 s.
+  - `Blades.ts`: 8 pooled blade bodies (DEBRIS, no PLAYER/PLANE) + 1 InstancedMesh; 2 rays per blade per step for 2 s →
+    D01 impact (sliceDamage 320) + `npcs.ragdollHit` every 3rd step.
+  - `HeliSystem.ts`: playables (`heli.<type>`), others (parked 'none' / pilotless 'hover' / wrecks, cap `maxOthers` 4;
+    helipad helis `pad` not counted), boarding (foot: context FLY IT + T7 hook in footPlayable.interact; car: PlaneSystem
+    `heliBoard` = HELI_BOARD candidate like SHIP_BOARD), X01 host 'heli' (+ `atgm` def in defs.ts, prefer heliGun) +
+    target source 'helis', downwash (dust / spraySheet ring + applyRadialImpulse PROP|DEBRIS + ragdollHit when very
+    low), sound (one rotor voice), HUD, Atlas cargo (ALT with the ramp down: fleet car / god.crate / god.crate-tnt),
+    helipads (home CityData + `airports.loaded` remote, ABSOLUTE), heli→heli swap removes the airframe just left,
+    leaving in the air = the next controllable starts under the skids.
+  - `NewsCam.ts` (the surprise): Skyline G → gimbal camera locked on the crosshair hit (bodies tracked live) else the
+    latest news within 5 km, slow zoom, DOM broadcast (LIVE bug, lower third, ticker fed by skytraffic.down /
+    planeExplosion / damage.destroyed / blast huge+ / heli.crash / collapse.fall with registry place names, rate
+    limited). `Searchlight.ts`: additive cone + ground pool, X01 hitscan 15 Hz, night only (`searchlight on` forces).
+  - Commands `heli …`, `collective`, `cyclic`, `yaw` (override: planes fall back to `hold yaw`), `hover`, `dash`,
+    `tailrotor off [boom]`, `rotor strike`, `ramp`, `cargo [n]` (alias airdrop; `drop` is neon's), `newscam on|off
+    [last|<place>]`, `searchlight`; agent state `heli` (incl. `log` for the acceptance numbers); Codex P05; god World →
+    Helicopters + Chaos → Helicopters; fragment `public/endpoint/features/P05.md`.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -706,6 +742,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- P05 open (never flown in a browser: build-don't-test; the one smoke run booted to driving with no heli errors): tune
+  CONFIG.features.heli (attOmega / yawGain / cyclicAccel / drift gains / downwashShove, crash thresholds), the models'
+  proportions (models.ts stations), disc look (visual.ts DISC_FS), NEWS CAM zoom speed (NewsCam.update `push`, 0.45
+  ease) and slew scale. Not built: LODs (one mesh, ≤ 6k tris), sound for more than one heli, `scripts/scenarios/
+  p05.mjs` (lead rule), the camera rig's own 'heli' preset (T2) — HeliCam drives it. Atlas has no real tail: its
+  "tailRotor" part = aft-rotor sync (spin-out), "tailBoom" = aft pylon (a debris chunk flies, nothing hides).
 - X07 open (never seen in a browser: build-don't-test): tune CONFIG.features.gravitygun (omega / zeta by mass, beam look
   in GravityGun.curve, punch numbers; X07-b animalRate / animalMaxV / animalSpin / animalImpactV / ripKick, tree masses
   in Uproot SHAPE). Not built: biome tree models (B03 foliage keys) and D01-registered destructibles without a Rapier

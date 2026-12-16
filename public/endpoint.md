@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 553 · 2026-12-16
+Endpoint version: 554 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7410,6 +7410,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v554 · 2026-12-16:** Parked helicopters on far helipads now wait for the ground to load instead of falling through; NEWS CAM ticker is rate-limited during huge chains. Try: heli mantis agl 120 over city; tailrotor off.
 
 - **v553 · 2026-12-16:** Developer notes for the draw-call audit (no gameplay change).
 

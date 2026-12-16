@@ -76,12 +76,13 @@ export class NewsCam {
       this.add(`sky:${e.flightNo}`, `${e.flightNo} to ${e.dest} down · ${e.pax} on board`, e.ax - o.x, 0, e.az - o.z, 60, true);
     });
     ev.on('planeExplosion', (e) => {
-      if (e.replay || e.kind === 'secondary') return;
+      if (e.replay || e.kind === 'secondary' || this.busy()) return;
       const where = this.where(e.position);
       const txt = e.kind === 'nuke' ? `NUCLEAR BLAST over ${where}` : e.kind === 'missile' ? `Jet shot down ${where === 'open country' ? 'over' : 'near'} ${where}` : `Airliner down over ${where}`;
       this.add(`plane:${e.kind}`, txt, e.position.x, e.position.y, e.position.z, Math.max(30, e.radius * 2));
     });
     ev.on('damage.destroyed', (e) => {
+      if (this.busy()) return;
       const k = e.kind;
       let txt = '';
       if (k === 'building') txt = e.size > 35 ? 'Tower collapses in' : 'Building destroyed in';
@@ -94,13 +95,17 @@ export class NewsCam {
       this.add(`dmg:${k}`, `${txt} ${this.where(e.position)}`, e.position.x, e.position.y, e.position.z, Math.max(25, e.size * 1.5));
     });
     ev.on('blast', (e) => {
-      if (e.tier !== 'huge' && e.tier !== 'nuke') return;
+      if ((e.tier !== 'huge' && e.tier !== 'nuke') || this.busy()) return;
       const where = this.where(e.position);
       this.add(`blast:${e.tier}`, e.tier === 'nuke' ? `NUCLEAR BLAST over ${where}` : `Massive explosion rocks ${where}`, e.position.x, e.position.y, e.position.z, Math.max(40, e.radius * 1.5));
     });
-    ev.on('heli.crash', (e) => this.add('heli', `Helicopter down ${this.where(e.position) === 'open country' ? 'in' : 'near'} ${this.where(e.position)}`, e.position.x, e.position.y, e.position.z, 30));
+    ev.on('heli.crash', (e) => {
+      if (this.busy()) return;
+      const w = this.where(e.position);
+      this.add('heli', `Helicopter down ${w === 'open country' ? 'in' : 'near'} ${w}`, e.position.x, e.position.y, e.position.z, 30);
+    });
     ev.on('collapse.fall', (e) => {
-      if (e.height < 30) return;
+      if (e.height < 30 || this.busy()) return;
       this.add('collapse', `Tower collapses in ${this.where(e.position)}`, e.position.x, e.position.y, e.position.z, Math.max(40, e.height));
     });
     ev.on('originShift', ({ delta }) => {
@@ -111,6 +116,11 @@ export class NewsCam {
       this.target.x -= delta.x;
       this.target.z -= delta.z;
     });
+  }
+
+  /** Rate limit: a chain of 200 blasts doesn't flood the ticker (nor scan the places for each). */
+  private busy(): boolean {
+    return this.evBudget > 6;
   }
 
   /** A news item (merged with the same kind within 8 s: "(×3)"). */

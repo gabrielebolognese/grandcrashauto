@@ -219,6 +219,7 @@ export class Heli {
   /** Re-tag membership when the pilot changes (player ↔ pilotless). */
   setPilot(p: HeliPilot): void {
     this.pilot = p;
+    if (p !== 'none') this.freeze(false);
     const w = this.host.ctx.physics.world;
     const g = this.groups();
     for (const h of this.colliders) w.getCollider(h)?.setCollisionGroups(g);
@@ -854,9 +855,41 @@ export class Heli {
     this.strikeArmed = 0;
   }
 
-  /** Wake a parked heli: engines on, the pilot in. */
-  airborneState(): boolean {
-    return !this.grounded && this.agl > 1.5;
+  /** Parked far from you: a Fixed body (the ground under it may not have colliders yet). */
+  frozen = false;
+
+  freeze(on: boolean): void {
+    const body = this.body;
+    if (!body || on === this.frozen) return;
+    this.frozen = on;
+    body.setBodyType(on ? RAPIER.RigidBodyType.Fixed : RAPIER.RigidBodyType.Dynamic, true);
+    if (!on) {
+      _rv.x = _rv.y = _rv.z = 0;
+      body.setLinvel(_rv, true);
+      body.setAngvel(_rv, true);
+      this.age = 0;
+    }
+  }
+
+  /** Is there a solid collider within `reach` m under the skids? (wake check for a frozen parked heli) */
+  hasGroundCollider(reach = 4): boolean {
+    const ctx = this.host.ctx;
+    const p = this.pos;
+    RO.x = p.x;
+    RO.y = p.y;
+    RO.z = p.z;
+    RD.x = 0;
+    RD.y = -1;
+    RD.z = 0;
+    const R = ray();
+    R.origin = RO;
+    R.dir = RD;
+    try {
+      const hit = ctx.physics.world.castRay(R, -this.model.bottomY + reach, true, undefined, GROUND_GROUPS, undefined, this.body ?? undefined);
+      return !!hit;
+    } catch {
+      return false;
+    }
   }
 
   dispose(): void {

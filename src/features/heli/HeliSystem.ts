@@ -96,6 +96,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
   private pads = new Map<string, Heli>();
   private padT = 1;
   private padGone = new Map<string, number>();
+  private freezeT = 0;
   /** X01 targets (one per heli, reused) */
   private targets = new Map<number, WeaponTarget>();
   private remotePads = new Map<string, { ax: number; ay: number; az: number; yaw: number; kind: string }[]>();
@@ -690,6 +691,11 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
       this.padT = 2;
       this.padCheck();
     }
+    this.freezeT -= dt;
+    if (this.freezeT <= 0) {
+      this.freezeT = 0.5;
+      this.freezeCheck();
+    }
     // sound: yours, else the nearest turning rotor
     this.soundUpdate(dt);
     // HUD
@@ -983,6 +989,21 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
     return 'error: no cargo to drop (crates / fleet missing)';
   }
 
+  /**
+   * Parked helis far from you are Fixed bodies (terrain / airport colliders stream only near the player: a dynamic one
+   * would fall through); within 300 m of the focus they wake as soon as a ray finds a collider under the skids.
+   */
+  private freezeCheck(): void {
+    const f = this.ctx.control.active.focus ?? this.ctx.engine.camera.position;
+    for (const h of this.helis) {
+      if (h.pilot !== 'none' || h.crashed || h === this.playerHeli || h === this.pending) continue;
+      const d2 = (h.pos.x - f.x) ** 2 + (h.pos.z - f.z) ** 2;
+      if (h.frozen) {
+        if (d2 < 300 * 300 && h.hasGroundCollider()) h.freeze(false);
+      } else if (d2 > 450 * 450 && h.speed < 0.5) h.freeze(true);
+    }
+  }
+
   /** Park a heli on every known helipad within 2.5 km (home airport: Mantis; remote ones by kind). */
   private padCheck(): void {
     const ctx = this.ctx;
@@ -1000,6 +1021,7 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
       if (d2 > R2 || d2 < 120 * 120) return;
       _a.set(x, y + 1, z);
       const h = this.spawnOther(type, _a, yaw, false, undefined, true);
+      if (!h.hasGroundCollider()) h.freeze(true);
       this.pads.set(key, h);
       this.padGone.delete(key);
     };
