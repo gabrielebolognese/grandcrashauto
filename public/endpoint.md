@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 250 · 2026-12-16
+Endpoint version: 251 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3249,6 +3249,8 @@ the piece that holds it after a fall).
 | `fly jumbo target giant <id \| nearest>` | homing crash into it (aims at 60 % of its height) |
 
 Kinds for `<kind>`: titan, neon, mushroom, crystal, bone, sentinel, berg, monolith (or a biome key).
+`titan …` is an alias of `giant …` (e.g. `titan fell nearest e`); the 4 km titan trees of the far north (B16) have
+their own `titans …` commands.
 Events: `giantFall { id, kind, position, height, dirX, dirZ }`, `giantImpact { position, length, energy }`.
 `gca.json().features.giants` → `{ horizon, on, overrideKm, ring, giants: { sites, near, mid, far, culled, glow, colliders, falling, fallen, drawCalls, tris } }`.
 D03 also emits its own `collapse.fall` / `collapse.impact` / `collapse.boom` for giant falls (`collapse` command stats).
@@ -3516,6 +3518,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v251 · 2026-12-16:** Typing 'titan fell nearest e' fells the nearest horizon giant again (alias of 'giant'); the far-north titan trees keep their own 'titans …' commands. Fixes the health check (undocumented alias).
 
 - **v250 · 2026-12-16:** The ground can now be wounded for real: felled giants dig a trench as long as their trunk and land in it, and the new crater / trench commands cut real terrain you can drive into (tiles and colliders change; Restore destruction heals it). Try: crater 70 28, then gas 4.
 

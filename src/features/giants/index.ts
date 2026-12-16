@@ -176,7 +176,9 @@ function giantCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 registerAgentCommand('giants', giantsCmd, 'giants [n] · the n nearest giants (titan trees, mushrooms, crystal colossi, bone giants, granite sentinels, bergs, monoliths): id, kind, biome, distance, bearing, height, state (standing / falling / fallen / shattered)', { feature: NAME });
-registerAgentCommand('giant', giantCmd, 'giant fell <id | nearest | kind> [n|e|s|w] · fell a giant (default: away from you): the notch blows out, the trunk drops onto its stump and hinges over (D03: 10–20 s, the tip of a tall one goes supersonic), lands in pieces in the trench it digs, crushes what it lands on and knocks over every giant in its path (dominoes) · giant go <id | nearest | kind> [agl N] · fly in front of it · giant info <id>', { feature: NAME, aliases: ['giantfell'] });
+// Alias 'titan' is deliberate (T1 ASK-T1-mxq1f8bt, settled in v243): B16's titan trees own `titans …` (T4,
+// src/features/biome-titans) and B16.md documents `titan` alone = this alias. Don't drop it, don't add a 'titan' command.
+registerAgentCommand('giant', giantCmd, 'giant fell <id | nearest | kind> [n|e|s|w] · fell a giant (default: away from you): the notch blows out, the trunk drops onto its stump and hinges over (D03: 10–20 s, the tip of a tall one goes supersonic), lands in pieces in the trench it digs, crushes what it lands on and knocks over every giant in its path (dominoes) · giant go <id | nearest | kind> [agl N] · fly in front of it · giant info <id> · alias: titan', { feature: NAME, aliases: ['titan'] });
 
 // ─────────────────────────────── Teleport → the nearest giants ───────────────────────────────
 

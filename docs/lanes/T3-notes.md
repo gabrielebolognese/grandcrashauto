@@ -296,6 +296,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hay / bushes pop, fences shatter). Fire (kind 'fire') chars instead of felling / flattening.
 
 ## Decisions
+- **`titan` command (settled, don't reopen):** `titan` = alias of W04's `giant` (src/features/giants/index.ts);
+  B16's titan trees (T4) own `titans …`. T1 (ASK-T1-mxq1f8bt) asked to KEEP the alias (B16.md documents it). The
+  `giantfell` rename of v250 is gone (undocumented → health FAIL). If the runner hands you ASK-T2-mxq10xbe or
+  ASK-T1-mxq0vpce (the old "titan duplicate" asks): they are resolved, close with
+  `node scripts/lanes/task.mjs done --nothing "resolved by T4 v243"`. `node scripts/health.mjs --static` FAILs on
+  any duplicate or undocumented command name / alias: run it before landing a new command.
 - O01: one ocean grid moves between bodies (sea ↔ the largest lake within 3 km, seas first) instead of one grid per
   body; other lakes keep their polygons. Body ids are strings ('sea' for every sea: all at level 0). Rivers render as
   strips at W01's level (≤ ~8 m) — W01's level function has ≤ 0.2 % slope, so "rapids" are mostly the seeded gorge
