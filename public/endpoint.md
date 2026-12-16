@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 52 · 2026-12-16
+Endpoint version: 53 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1067,6 +1067,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v53 · 2026-12-16:** Missile locks on a Wraith take 3x longer and a lit afterburner glows hot to seekers; the jets' speed brake now really slows you (about 9 m/s² at 900 km/h); breaking Mach 1 below 200 m drops a beat of slow motion with a camera jolt. Try: fly wraith agl 60 speed 1100 kmh over sea, then afterburner on.
 
 - **v52 · 2026-12-16:** The world now has 5 distance rings (realistic → dramatic → uncanny → fantasy → absurd) and 27 biome regions chosen by distance and direction; the Halcyon Sea's far shores are already the dramatic ring. Each new biome gets a title card, and a broken line of glowing rock spires you can topple marks every border from 12 km out. Try Tab → Teleport → Biomes, or the commands biome go violet / biome list / ring.
 

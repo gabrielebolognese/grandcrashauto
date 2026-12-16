@@ -1678,6 +1678,17 @@ export class PlaneSystem implements IPlaneSystem {
     if (!this.machOver && mach >= 1) {
       this.machOver = true;
       ctx.events.emit('sonicBoom', { position: s.position.clone(), velocity: s.velocity.clone() });
+      ctx.events.emit('toast', { text: '💥 MACH 1', ms: 1100 });
+      if (s.altitudeAgl < 200) {
+        // breaking the sound barrier on the deck: a heartbeat of slow motion and a hard camera jolt
+        ctx.game.slowMo(0.35, 0.9);
+        try {
+          ctx.cameraRig.shake(0.4, 0.6);
+        } catch {
+          /* camera */
+        }
+        ctx.events.emit('vibrate', { pattern: [60, 40, 90] });
+      }
     } else if (this.machOver && mach < 0.96) this.machOver = false;
     // rooster tail: below 60 m above 1000 km/h — dust over land, a spray sheet over water (30 Hz)
     if (!s.onGround && s.altitudeAgl < 60 && s.airspeedKmh > 1000) {
@@ -2119,7 +2130,8 @@ export class PlaneSystem implements IPlaneSystem {
         ok++;
         sp += e.st.spool;
       }
-      const a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0, this.ab);
+      let a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0, this.ab);
+      if (a > 0 && this.speedBrake > 0) a *= 1 - this.speedBrake; // P01: the speed push never fights the speed brake
       if (a !== 0) {
         const v = body.linvel();
         const V = Math.hypot(v.x, v.y, v.z);

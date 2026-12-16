@@ -1287,7 +1287,7 @@ export const CONFIG = {
       pitchRateDeg: 24, gammaK: 1.2, bankK: 3.5, pitchRateK: 7, rollRateK: 12,
       rotatePitchDeg: 11, rotateRateDeg: 9, brakeDecel: 5, steerDeg: 45, suspension: [0.3, 0.3, 1.1], turbulence: 0.5,
       jet: {
-        abMul: 1.6, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        abMul: 1.6, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.08, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
         qnMax: [1.6, 6, 2.4], dryAccel: 9, abAccel: 7, stealth: { lockTime: 1, detectKm: 20 },
         hardpoints: [
           { name: 'gun', part: 'fuselageFwd', local: [0.55, 0.35, 2.4], store: 'cannon20' },
@@ -1308,7 +1308,7 @@ export const CONFIG = {
       pitchRateDeg: 17, gammaK: 1.0, bankK: 2.8, pitchRateK: 6, rollRateK: 9,
       rotatePitchDeg: 10, rotateRateDeg: 7, brakeDecel: 4.5, steerDeg: 45, suspension: [0.36, 0.3, 1.1], turbulence: 0.45,
       jet: {
-        abMul: 1.65, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        abMul: 1.65, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.08, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
         qnMax: [1.5, 4.5, 2.2], dryAccel: 8, abAccel: 7, stealth: { lockTime: 1, detectKm: 20 },
         hardpoints: [
           { name: 'gun', part: 'fuselageFwd', local: [0.95, 0.2, 4.0], store: 'cannon30' },
@@ -1333,7 +1333,7 @@ export const CONFIG = {
       pitchRateDeg: 28, gammaK: 1.2, bankK: 3.2, pitchRateK: 7, rollRateK: 11,
       rotatePitchDeg: 11, rotateRateDeg: 8, brakeDecel: 4.5, steerDeg: 45, suspension: [0.34, 0.3, 1.1], turbulence: 0.4,
       jet: {
-        abMul: 1.55, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.035, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
+        abMul: 1.55, dryTopFrac: 0.62, ceiling: 12000, speedBrakeCd: 0.08, assistBankDeg: 0, assistPitchDeg: 0, captureBankDeg: 75, levelRateDeg: 120,
         qnMax: [1.6, 5.5, 2.4], dryAccel: 10, abAccel: 4, stealth: { lockTime: 3, detectKm: 3 },
         hardpoints: [
           { name: 'gun', part: 'fuselageFwd', local: [0.75, 0.15, 3.6], store: 'cannon25' },

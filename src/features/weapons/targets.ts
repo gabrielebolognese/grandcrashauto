@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import { jetCfg } from '../../plane/FlightModel';
 import { missileSystem } from './compat';
 import type { TargetKind, TargetSource, WeaponTarget } from './types';
 
@@ -111,11 +112,17 @@ export function playerSource(ctx: GameContext): TargetSource {
     collect(center, radius, out) {
       if (ctx.game.state !== 'driving') return;
       const mode = ctx.game.mode as string;
+      t.stealth = 0;
+      t.heat = 0.6;
       if (mode === 'plane' && ctx.planes.active && !ctx.walker.active) {
         t.kind = 'plane';
         t.pos.copy(ctx.planes.state.position);
         t.vel.copy(ctx.planes.state.velocity);
         t.radius = Math.max(8, (ctx.planes.visual?.dims.span ?? 30) * 0.5);
+        // P01: the Wraith takes 3× longer to lock (stealth 2/3); a lit afterburner is a bright heat source
+        const J = jetCfg(ctx.planes.currentType ?? null);
+        if (J) t.stealth = 1 - 1 / Math.max(1, J.stealth.lockTime);
+        if ((ctx.planes.state.afterburner ?? 0) > 0.08) t.heat = 1;
       } else if (ctx.walker.active && ctx.walker.focus) {
         t.kind = 'person';
         t.pos.copy(ctx.walker.focus);

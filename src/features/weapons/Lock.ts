@@ -76,7 +76,8 @@ export class Lock {
       return;
     }
     if (c && c === L.target) {
-      L.progress = Math.min(1, L.progress + dt / Math.max(0.05, spec.time));
+      // stealthy targets (P01 Wraith: stealth 2/3) take 1 / (1 − stealth) times longer to lock
+      L.progress = Math.min(1, L.progress + (dt * (1 - Math.min(0.95, c.stealth))) / Math.max(0.05, spec.time));
       if (L.progress >= 1 && !L.locked) {
         L.locked = true;
         this.ctx.events.emit('vibrate', { pattern: 25 });
