@@ -397,9 +397,12 @@ export class Spawner implements FeatureSystem, SpawnApi {
       words = hit ? `at the crosshair, ${Math.round(dist)} m away` : `${Math.round(dist)} m ahead (nothing under the crosshair)`;
     } else {
       dist = a.ahead ?? (toward ? (air ? SPAWN.oncomingDistAir : SPAWN.oncomingDist) : clamp(SPAWN.frontMin + foot * 1.5, SPAWN.frontMin, SPAWN.frontMax));
+      // flying: "in front" = in the air ahead of you at your height, far enough to see it coming (you fly into it)
+      if (me.airborne && !air && a.ahead === undefined && !sky) dist = Math.max(dist, 120, me.speed * 2.4);
       T.copy(me.pos).addScaledVector(me.fwd, dist);
       T.y = groundAt(ctx, T.x, T.z);
     }
+    const midAir = me.airborne && how === 'front' && !air && !sky;
     let form: Formation = a.formation ?? 'auto';
     if (n === 1 && form === 'auto') form = 'grid';
     // rings: around you (front, no explicit distance) and every ONCOMING ring closes in on you from all sides
@@ -467,6 +470,11 @@ export class Spawner implements FeatureSystem, SpawnApi {
         startH = skyH + rnd() * stagger;
         y = g + startH;
         itemHow = 'sky';
+      } else if (midAir && me.pos.y - g > 25) {
+        // at your altitude (a little spread in height for a grid / scatter), falling: crates, cars, flak blasts
+        y = me.pos.y + (n > 1 ? (rnd() - 0.5) * Math.min(30, foot * 4) : 0);
+        startH = y - g;
+        itemHow = 'sky';
       }
       let vx = 0;
       let vy = sky && !air ? -SPAWN.skyDropSpeed : 0;
@@ -484,6 +492,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
     }
     let report = n > 1 && !centreOnMe ? `in a ${L.formation === 'line' && toward ? 'wall' : L.formation} ${words}` : words;
     if (sky && !air) report += `, falling from ${Math.round(skyH)}${stagger ? `–${Math.round(skyH + stagger)}` : ''} m`;
+    else if (midAir) report += ', in the air at your height';
     if (toward) report += `, coming at you at ${Math.round(speed * 3.6)} km/h`;
     else if (moving) report += `, moving at ${Math.round(speed * 3.6)} km/h`;
     return {
@@ -591,18 +600,20 @@ export class Spawner implements FeatureSystem, SpawnApi {
 
   // ─────────────────────────────── where ───────────────────────────────
   /** The controllable's pose (LOCAL): position, heading, forward, airborne (> 25 m above the ground). */
-  private pose(): { pos: THREE.Vector3; yaw: number; fwd: THREE.Vector3; airborne: boolean } {
+  private pose(): { pos: THREE.Vector3; yaw: number; fwd: THREE.Vector3; airborne: boolean; speed: number } {
     const { ctx } = this;
     const pos = new THREE.Vector3();
     const fwd = new THREE.Vector3();
     let yaw = 0;
     let airborne = false;
+    let speed = 0;
     const st = ctx.game.state;
     if (st === 'driving' || st === 'paused') {
       const h = ctx.control.handoff();
       pos.copy(h.position);
       yaw = h.yaw;
       airborne = !h.grounded && h.agl > 25;
+      speed = Math.hypot(h.velocity.x, h.velocity.z);
     } else {
       const cam = ctx.engine.camera;
       cam.getWorldPosition(pos);
@@ -611,7 +622,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
       pos.y = groundAt(ctx, pos.x, pos.z);
     }
     fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
-    return { pos, yaw, fwd, airborne };
+    return { pos, yaw, fwd, airborne, speed };
   }
 
   private cameraYaw(): number {
