@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 199 · 2026-12-16
+Endpoint version: 200 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2907,6 +2907,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v200 · 2026-12-16:** Planes taken by the 🪄 Puppet strings while landing or parked now retract their gear and landing lights once they are airborne.
 
 - **v199 · 2026-12-16:** Map (N) → tap any plane in the sky → 🪄 Puppet → tap what it crashes into (a place, a spot, another plane): violet ki strings fly it in while the camera rides behind it, with a wide slow-motion shot at impact. Also god menu → Chaos → Puppet strings, or the command puppet spawn jumbo to downtown.
 

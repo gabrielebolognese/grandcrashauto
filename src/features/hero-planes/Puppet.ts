@@ -674,6 +674,16 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       this.impact(s, p, 'ground', px, py, pz);
       return;
     }
+    // airborne on the strings: gear, flaps and landing lights up (a plane on approach / ripped off the apron)
+    if (p.gearShown > 0 && s.lift <= 0 && py - s.groundY > 30) {
+      p.gearShown = 0;
+      try {
+        p.visual.setControls({ aileron: 0, elevator: 0, rudder: 0, flaps: 0, gear: 0 });
+        if (p.type !== 'wraith') p.visual.setLights({ nav: true, strobe: true, beacon: true, landing: false });
+      } catch {
+        /* disposed */
+      }
+    }
     // ── where to fly ──
     const glide = Math.atan2(py - ay, Math.max(1, dh));
     const glideMin = H.glideDeg * DEG;
