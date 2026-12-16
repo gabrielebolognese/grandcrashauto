@@ -7,6 +7,7 @@ import type { FxKit } from '../../fx/kit';
 import { CELL, RAMP } from '../../fx/textures';
 import type { GameContext } from '../../game/contracts';
 import { len2, len3 } from '../../npc/nogc';
+import type { DebrisLook } from '../damage/types';
 import { HERO } from './config';
 
 const rr = (a: number, b: number) => a + Math.random() * (b - a);
@@ -22,6 +23,21 @@ const _cp = { x: 0, y: 0, z: 0 };
 const _bt = { x: 0, y: 0, z: 0 };
 const _bw = { x: 0, y: 0, z: 0 };
 const DUST = new Float32Array(3);
+/** D04 makes a bowl + rim from this crater radius (m); below it only a scorch (types.ts header): we draw our own. */
+const D04_MIN_RC = 2.5;
+/** An impact point further than this (m) from D04's ground (a roof, a ship deck, a rubble heap) gets no D04 crater. */
+const D04_GROUND_TOL = 2;
+export type HeroCraterKind = 'crater' | 'dirt' | 'molten';
+export interface HeroCraterOpts {
+  kind?: HeroCraterKind;
+  /** Molten heat 0..1 (glowing cracks cooling over a minute). */
+  heat?: number;
+  fire?: boolean;
+  /** Rim height (m); default clamp(0.12 rc, 0.2, 12) like D04. */
+  rim?: number;
+  depth?: number;
+  source: string;
+}
 /** Ki colours (linear-ish rgb) per form: base teal-white, gold, blue, violet. */
 export const KI = {
   base: [0.55, 1.0, 0.95],
@@ -29,6 +45,20 @@ export const KI = {
   blue: [0.45, 0.75, 1.0],
   violet: [0.78, 0.5, 1.0],
 } as const;
+
+/**
+ * True when D04 would put a crater AT this impact point: its ground (`groundHeightNear`: street, terrain, viaduct
+ * deck) is within 2 m of it. A roof, a ship deck, a rubble heap or a car roof is not: D04 would dig the street below.
+ */
+export function onCraterGround(ctx: GameContext, at: THREE.Vector3): boolean {
+  try {
+    const w = ctx.world;
+    const g = w.groundHeightNear ? w.groundHeightNear(at.x, at.y, at.z) : w.groundHeightAt(at.x, at.z);
+    return Number.isFinite(g) && Math.abs(at.y - g) <= D04_GROUND_TOL;
+  } catch {
+    return false;
+  }
+}
 
 function kit(ctx: GameContext): FxKit | null {
   const k = (ctx.fx as unknown as { particleKit?: FxKit | null }).particleKit;
@@ -141,7 +171,8 @@ class VapourCone {
 
 /**
  * H01 · the hero's effects, all through the fx GPU particle pools (0 extra draw calls) + ONE pooled vapour-cone mesh:
- * take-off dust ring + crack, superhero-landing crater (scorch, chips, dust wall, rubble rim, ring push, F02 wave),
+ * take-off dust ring + crack, superhero-landing crater (D04 bowl + rim / molten floor, else scorch + rubble rim; chips,
+ * ground chunks, dust wall, ring push, F02 wave),
  * smash-through bursts, punch impacts, ki flares, and the surprise: speed draws the world (dust + leaves torn up,
  * parked cars rocked, trees knocked over, people bowled over) under a hero above 200 m/s.
  */
@@ -158,6 +189,8 @@ export class HeroFx {
   /** Horizontal radius around the centre the push skips (H03: the hammered body lies there). */
   private pushInner = 0;
   private pushed = 0;
+  /** The last landing's D04 crater: radius / rim (m), kind; rc 0 = none (particle decals). `hero status` + the landing shot. */
+  readonly lastCrater = { rc: 0, rim: 0, kind: '' as '' | HeroCraterKind | 'mark' };
   private readonly pushFn = (col: RAPIER_T.Collider): boolean => {
     const ctx = this.ctx;
     if (this.pushed >= 24) return false;
@@ -312,11 +345,43 @@ export class HeroFx {
   }
 
   /**
-   * Superhero landing: crater, dust wall, chips, rubble rim, ring push of radius 10 + v / 8, D01 + F02.
-   * o.damage false = no D01 (H03 applies its own) · o.spare = horizontal radius (m) the pushes / knocks skip (the
-   * hammered car or person lies there) · o.decal false = no scorch decals (D04 drew the crater).
+   * A D04 crater under a hero impact (`ctx.craters.add`, LOCAL `at` on the surface hit), only where D04's ground IS that
+   * point (`onCraterGround`) and rc ≥ 2.5 m. Returns the rim height (m): > 0 = a bowl with a drivable rim (a real
+   * terrain bowl when D04 cuts it), 0 = drawn without a rim (a dusty dent, a scorch on a bridge deck), −1 = nothing
+   * (no D04, water, too small, a roof: draw your own).
    */
-  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown, o?: { damage?: boolean; source?: string; spare?: number; decal?: boolean }): void {
+  crater(at: THREE.Vector3, rc: number, o: HeroCraterOpts): number {
+    const cr = this.ctx.craters;
+    if (!cr || !(rc >= D04_MIN_RC) || !onCraterGround(this.ctx, at)) return -1;
+    const kind = o.kind ?? 'crater';
+    const rim = kind === 'dirt' ? 0 : o.rim ?? Math.min(12, Math.max(0.2, 0.12 * rc));
+    let id = -1;
+    try {
+      id = cr.add({ position: at, radius: rc, kind, rim: kind === 'dirt' ? undefined : rim, depth: o.depth, fire: o.fire, heat: o.heat, source: o.source });
+    } catch (err) {
+      reportError('[hero] craters.add failed', err);
+    }
+    if (id < 0) return -1;
+    // the lowest ground well below the impact = a bridge / viaduct deck: D04 only scorched it
+    const deck = this.ground(at.x, at.z) < at.y - D04_GROUND_TOL;
+    const lc = this.lastCrater;
+    lc.rc = rc;
+    lc.kind = deck ? 'mark' : kind;
+    lc.rim = deck ? 0 : rim;
+    return lc.rim;
+  }
+
+  /**
+   * Superhero landing: a D04 crater (a dusty dent below 2 × landSpeed; above it a blasted bowl with a drivable rim, a
+   * real terrain bowl on open ground from rc 20; molten past ~Mach 1.3 or with `o.heat`), D01, the dust wall, chips,
+   * chunks of ground thrown out of the bowl, a ring push of radius 10 + v / 8, people knocked, an F02 wave. Without
+   * D04 (or on a roof / ship deck): scorch decals, and a rubble rim when fast.
+   * o.damage false = no D01 (H03 applies its own) · o.spare = horizontal radius (m) the pushes / knocks skip (the
+   * hammered car or person lies there) · o.decal false = no scorch decals (the caller's D04 crater) · o.crater false =
+   * no D04 crater here (the caller made one) · o.effect = H04 effect size (crater × effect^0.3) · o.heat = molten 0..1.
+   * Returns the D04 rim height (m) like `crater()` (−1 = no D04 crater).
+   */
+  landing(at: THREE.Vector3, n: THREE.Vector3, speed: number, sourceRef: unknown, o?: { damage?: boolean; source?: string; spare?: number; decal?: boolean; crater?: boolean; effect?: number; heat?: number }): number {
     const ctx = this.ctx;
     const v = Math.max(0, speed);
     const R = 10 + v / 8;
@@ -331,8 +396,21 @@ export class HeroFx {
         reportError('[hero] landing damage failed', err);
       }
     }
+    // D04 (D01 'impact' never auto-craters): hops leave a dusty dent (no rim to litter the streets with kickers),
+    // real landings a bowl with a drivable rim, dives past ~Mach 1.3 (or Violet ki) a molten floor that glows and cools
+    let rim = -1;
+    if (o?.crater !== false) {
+      const rc = crater * Math.pow(Math.max(1, o?.effect ?? 1), 0.3);
+      const fast = v >= 2 * HERO.landSpeed;
+      const heat = Math.min(1, Math.max(0, (v - 450) / 450) + (fast ? Math.max(0, o?.heat ?? 0) : 0));
+      const kind: HeroCraterKind = heat > 0.05 ? 'molten' : fast ? 'crater' : 'dirt';
+      rim = this.crater(at, rc, { kind, heat: kind === 'molten' ? heat : undefined, fire: heat > 0.5 && rc >= 12, source: o?.source ?? 'hero.land' });
+      if (rim < 0) this.lastCrater.rc = 0;
+    }
     const spare = Math.max(0, o?.spare ?? 0);
     this.ringPush(at, R, Math.min(26, 5 + v / 18), 0.55, spare);
+    // after the push (its 24-body budget is for the cars and props already there)
+    if (o?.crater !== false) this.ejecta(at, this.lastCrater.rc > 0 && rim >= 0 ? this.lastCrater.rc : crater, v);
     try {
       ctx.npcs.ragdollBlast?.(at, R, Math.min(28, 8 + v / 16));
       const rag = ctx.ragdolls;
@@ -349,8 +427,8 @@ export class HeroFx {
         reportError('[hero] landing wave failed', err);
       }
     }
-    if (v > 260) {
-      // a rim of rubble heaps around the bigger craters (D01 rubble, drivable)
+    if (v > 260 && rim < 0 && Math.abs(at.y - this.ground(at.x, at.z)) < D04_GROUND_TOL) {
+      // no D04 rim: heaps of rubble round the bigger craters (D01 rubble, drivable); never under a roof / deck
       const piles = v > 600 ? 6 : 4;
       try {
         for (let i = 0; i < piles; i++) {
@@ -363,10 +441,10 @@ export class HeroFx {
         reportError('[hero] rubble rim failed', err);
       }
     }
-    if (!k) return;
+    if (!k) return rim;
     const s = k.s;
-    // scorch / crack decal
-    for (let i = 0; i < 2 && o?.decal !== false; i++) {
+    // scorch / crack decal (D04 drew the crater: none)
+    for (let i = 0; i < 2 && o?.decal !== false && rim < 0; i++) {
       s.reset();
       s.x = at.x;
       s.y = at.y + 0.05 + i * 0.02;
@@ -445,6 +523,40 @@ export class HeroFx {
     k.glow.emit(s, k.time);
     k.flash(at.x, at.y + 1.5, at.z, 800 + v * 6, 5, 20 + R, 0, 0.75, 0.95, 1);
     this.chips(at, Math.min(40, 10 + Math.round(v / 12)), 8 + Math.min(30, v / 14), col);
+    return rim;
+  }
+
+  /**
+   * Chunks of the ground torn out of the bowl (D01 debris: real bodies that bounce off cars and settle; over the
+   * pool's cap they become fx fragments): 3 bursts at 0.45 rc thrown outward over the rim. Off on low quality.
+   */
+  private ejecta(at: THREE.Vector3, rc: number, v: number): void {
+    const dmg = this.ctx.damage;
+    const q = this.ctx.quality.level;
+    if (!dmg || q === 'low' || v < 120) return;
+    let look: DebrisLook = 'concrete';
+    try {
+      const m = this.ctx.world.surfaceAt(at.x, at.z);
+      look = m === 'grass' || m === 'dirt' || m === 'sand' || m === 'foliage' || m === 'gravel' ? 'dirt' : m === 'rock' || m === 'snow' ? 'stone' : 'concrete';
+    } catch {
+      /* keep concrete */
+    }
+    const per = Math.min(q === 'high' ? 5 : 3, 1 + Math.round(v / 150));
+    const size = Math.min(1.1, 0.35 + rc * 0.035);
+    const out = 5 + Math.min(14, v / 40);
+    const up = 5 + Math.min(12, v / 50);
+    const a0 = rr(0, TAU);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const a = a0 + (i / 3) * TAU;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        _c.set(at.x + ca * rc * 0.45, at.y + 0.4 + size, at.z + sa * rc * 0.45);
+        _b.set(ca * out, up, sa * out);
+        dmg.debris.burst(_c, { count: per, size, look, speed: 4 + Math.min(10, v / 60), velocity: _b });
+      }
+    } catch (err) {
+      reportError('[hero] landing ejecta failed', err);
+    }
   }
 
   /** Smash through a wall / car / plane: chips + dust + a flash at the hole. */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 377 · 2026-12-16
+Endpoint version: 378 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2653,10 +2653,15 @@ Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet ×
   boom carpet).
 - **Smash through**: faster than 60 m/s he goes THROUGH walls, towers, cars and planes (D01 impact radius 3 + v/40,
   dust + chips at the hole) keeping 70 % of his speed. He never tunnels into terrain, even at 1500 m/s.
-- **Superhero landing**: hitting the ground faster than 40 m/s = a crater (scorch, chips, a dust wall racing outward,
-  a rubble rim when fast), **cars flipped in a ring of 10 + v/8 m**, the crowd ragdolled outward, an F02 shockwave;
-  above 160 m/s slow-mo + **a 1.5 s low hero shot from in front of him** (look input or C ends it). Ctrl / DOWN near
-  the ground (or a roof) eases him down softly instead.
+- **Superhero landing**: hitting the ground faster than 40 m/s leaves **a real D04 crater** of radius 1.6 + v/28 m
+  (≤ 26, × form): under 80 m/s a dusty dent; faster **a blasted bowl with a drivable rim** (12 % of the radius high:
+  hit it in a car and you jump), ejecta rays and **chunks of asphalt / soil thrown out over the rim** (real debris);
+  **from rc 20 on open terrain a REAL hole** cut into the ground (a dive at ~520 m/s+); **past ~Mach 1.3 (450 m/s) or
+  in Violet form the floor is molten**: glowing cracks that cool over a minute, burning debris in big ones. Rain fills
+  them. Plus a dust wall racing outward, **cars flipped in a ring of 10 + v/8 m**, the crowd ragdolled outward, an
+  F02 shockwave; above 160 m/s slow-mo + **a 1.5 s low hero shot from in front of him** (the lens peeks over the new
+  rim; look input or C ends it). On a roof or a ship deck: scorch + cracks only (the street below is spared). Ctrl /
+  DOWN near the ground (or a roof) eases him down softly instead.
 - **Punch** (FIRE: the X01 weapon "Ki fists", Kestrel's first weapon): a target within 3.5 m and 70° = jab, jab, kick
   (hit-stop, a ki ring). People fly as ragdolls at 25 m/s, **cars take mass × 22 m/s and roll down the street**
   (traffic wakes up first), buildings / props take a D01 impact. Something within 45 m in front: he **lunges** to it
@@ -2688,13 +2693,16 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 | `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
 | `hero form gold` · `blue` · `violet` · `base` | forms (speed × 1.6 / 2.4 / 3.6) |
 | `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · ground pound / dive slam (H02) |
-| `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, smashes, punches, maxSpeed }` |
+| `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, lastCrater, smashes, punches, maxSpeed }` (`lastCrater` = `{ kind: dirt\|crater\|molten\|mark, r, rim }` of the last landing, null = none) |
 
 `gca.json().features.hero` = the same object (`mode` is `air` after take-off, `ground` after landing; `speed` > 343
 during a dash). Commands typed while a teleport warp runs wait for it to land.
 
 **Scene "Meteor hero":** `day; hero at downtown agl 1500; wait 3; hero fly to park speed 420; wait 6; hero land; wait 8`
 (dive, boom + vapour cone, landing crater with cars flipped in a ring).
+**Scene "Molten meteor":** `day; farms go; wait 3; hero; wait 1; hero form violet; hero slam from 1500; wait 8`
+(farmland: a Violet dive at several hundred m/s, the ground is cut into a 25–33 m bowl with a glowing molten floor, chunks of soil
+fly over the rim, he stands in the hole; `teleport downtown` instead of `farms go` = a 4 m rim kicker across the street).
 **Scene "Car bowling":** `day; teleport downtown; hero; wait 1; hero punch nearest car; wait 1.5; hero punch nearest car; wait 4`.
 
 ### H02 · Ki blasts & Nova Beam
@@ -2728,7 +2736,8 @@ the first second, from the ground or the air.
     every 30 m. **A beam fired straight up at night lights the clouds from below.**
 - **Ground pound** (Q / pad SPECIAL1 / phone SLAM, also E with nothing to grab): one fist into the street, a shock
   ring races out (F02) and **every car within 25 m flips like a pancake** (9 m/s up + outward + a roll), people are
-  thrown 18 m/s, props topple, a crater. **In the air = a dive slam**: he dives into a superhero landing and pounds
+  thrown 18 m/s, props topple, and his fist leaves a **D04 crater round his feet** (3.9 m, bigger by form, molten in
+  Violet; **pound the same spot again and it grows**, up to 2×). **In the air = a dive slam**: he dives into a superhero landing and pounds
   on impact with a ring of **25 + height / 10 m (max 70)**; above 45 m a beat of slow-mo.
 
 Controls: PC left mouse / J blast (hold = 8/s) · right mouse / I hold = charge, release = fire, mouse sweeps · Q pound
@@ -5240,6 +5249,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v378 · 2026-12-16:** Kestrel's superhero landings now leave real D04 craters: a dusty dent for hops, a bowl with a drivable rim for real landings (chunks of ground fly out), a real hole in open country and a glowing molten floor past Mach 1.3 or in Violet form; the ground pound (Q) leaves one too. Try: farms go; hero; hero form violet; hero slam from 1500
 
 - **v377 · 2026-12-16:** Every crater now holds a glowing lava lake. Tab → Chaos → Volcano → Crater dive: a jumbo noses into it (orange shimmering air, blistering paint, engine fires, a lava crown splash) and 3–6 s later the volcano erupts and spits the burning wreck back out; also Volcano elevator (skim the rim) and Car on the crater rim. Command: craterdive jumbo nearest 450.
 

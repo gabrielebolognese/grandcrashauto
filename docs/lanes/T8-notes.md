@@ -321,6 +321,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     cars when low). Command flights > 200 m/s launch with `dash(1.2, false)` (5× accel, no velocity jump); any stick /
     key input cancels a command flight (not a lunge). `body.holdClip` = a held pose (orb gather until H07).
 
+- **H01 landings → D04 craters** (2026-12-16, ask ASK-T6-mxq8ckry). `HeroFx.crater(at, rc, o)` = THE hero → D04 call:
+  only when `onCraterGround(ctx, at)` (D04's `groundHeightNear` within 2 m of the impact; a roof / ship deck would
+  dig the street below) and rc ≥ 2.5; returns rim (> 0), 0 (rimless dent / deck scorch), −1 (nothing: draw your own).
+  `landing()` makes it unless `o.crater === false` (H03 passes false: its hammer makes its own, now with the same
+  ground guard): rc = 1.6 + v/28 (≤ 26) × effect^0.3; kind dirt < 2 × landSpeed, crater above, molten from 450 m/s
+  (heat (v−450)/450) or `o.heat` (HeroSystem: Violet 0.6), fire when heat > 0.5 & rc ≥ 12. D04 drew it → no particle
+  scorch + no rubble piles (rubble only without D04 and on the lowest ground). `ejecta()` = 3 D01 debris bursts thrown
+  over the rim (v ≥ 120, not low). landingShot lifts the lens over the rim profile. `hero status.lastCrater`.
+  H02's standing pound leaves a D04 crater too (`poundCrater`, rc 3.4 + 0.5 × powerScale, molten in Violet).
+
 - **H02 ki blasts & Nova Beam** (2026-12-16, task H02, landed v261+). `src/features/hero-beams/` (feature `heroBeams`,
   postCamera order −1.5, `ctx.features.heroBeams` = HeroBeamsApi) = a HeroPower of H01.
   - `BeamsSystem.ts`: blasts (SoA ≤ 48, CPU flight in the FEATURE fixedUpdate so they fly on after Become, one ray per

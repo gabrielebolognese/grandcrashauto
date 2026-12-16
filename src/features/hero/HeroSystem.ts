@@ -801,12 +801,13 @@ export class HeroSystem implements FeatureSystem, IHero {
         ctx.fx.splash?.({ position: ev.landAt, velocity: _v.set(0, -sp, 0), size: Math.min(14, 2 + sp / 30) });
         this.cam.shake(Math.min(0.8, sp / 250));
       } else if (sp > HERO.landSpeed) {
-        this.fxs.landing(ev.landAt, ev.landNormal, sp, this);
+        // D04 crater under him (Violet ki melts the floor of every real landing, like H03's hammer-fist)
+        const rim = this.fxs.landing(ev.landAt, ev.landNormal, sp, this, { effect: this.effectScale(), heat: this.form === 'violet' ? 0.6 : 0 });
         this.cam.shake(Math.min(1, 0.4 + sp / 500));
         this.cam.punch(Math.min(12, 4 + sp / 60));
         if (sp > 160) {
           ctx.game.slowMo(0.3, Math.min(1.4, 0.6 + sp / 900));
-          this.landingShot(ev.landAt);
+          this.landingShot(ev.landAt, rim > 0 ? this.fxs.lastCrater.rc : 0, Math.max(0, rim));
         }
         this.stats.landings++;
         this.lastLand.speed = sp;
@@ -993,13 +994,20 @@ export class HeroSystem implements FeatureSystem, IHero {
    * The superhero-landing shot: for 1.5 s (real) the camera sits low in front of Kestrel, looking up at him in the
    * crater while the dust wall races out behind; any look input or C ends it.
    */
-  private landingShot(at: THREE.Vector3): void {
+  private landingShot(at: THREE.Vector3, rc = 0, rim = 0): void {
     if (this.cam.override || this.cam.mode !== 'chase') return;
     const yaw = this.body.bodyYaw;
     const side = Math.random() < 0.5 ? 1 : -1;
     const camAt = this.landCamAt.set(at.x + Math.sin(yaw) * 5.2 + Math.cos(yaw) * 2.2 * side, at.y + 0.5, at.z + Math.cos(yaw) * 5.2 - Math.sin(yaw) * 2.2 * side);
     const g = this.ctl.floorAt(camAt.x, camAt.z);
     if (camAt.y < g + 0.4) camAt.y = g + 0.4;
+    if (rc > 0 && rim > 0) {
+      // the D04 rim rising round him (inner wall 0.82 → crest 0.97–1.03 → outer foot 1.6 rc): the lens peeks over it
+      const dx = camAt.x - at.x, dz = camAt.z - at.z;
+      const rho = Math.sqrt(dx * dx + dz * dz) / rc;
+      const h = rho <= 0.82 || rho >= 1.6 ? 0 : rho < 0.97 ? (rho - 0.82) / 0.15 : rho <= 1.03 ? 1 : (1.6 - rho) / 0.57;
+      if (camAt.y < g + h * rim + 0.45) camAt.y = g + h * rim + 0.45;
+    }
     const look = new THREE.Vector3();
     const m = new THREE.Matrix4();
     let t = 0;

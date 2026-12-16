@@ -10,6 +10,7 @@ import { skyGround, skySurface } from '../../missiles/ground';
 import { len3 } from '../../npc/nogc';
 import { phrase } from '../hero/agent';
 import { rotateToward } from '../hero/Controller';
+import { onCraterGround } from '../hero/HeroFx';
 import { breakAt, nearestPart, planeOfCollider, skyPlaneById, skyPlaneOnSegment, skyPlanes } from '../hero/planeHit';
 import type { HeroActionId, HeroPower, IHero } from '../hero/types';
 import type { HeroActionKind } from '../hero-planes/types';
@@ -1302,7 +1303,26 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     }
     _p.set(s.position.x, s.position.y - HIP_GUESS - Math.max(0, s.agl), s.position.z);
     const n = this.pound(_p, BEAMS.pound.radius);
-    return `ground pound: ${n} car${n === 1 ? '' : 's'} thrown`;
+    const rc = this.poundCrater(_p);
+    return `ground pound: ${n} car${n === 1 ? '' : 's'} thrown${rc > 0 ? `, a ${rc.toFixed(1)} m crater` : ''}`;
+  }
+
+  /**
+   * The standing pound's fist-print: a D04 crater round his feet (rc 3.9 m, × form; Violet melts it). Pounding the same
+   * spot again grows it (D04 merges, up to 2×). The dive slam's crater comes from H01's landing. Returns rc (0 = none).
+   */
+  private poundCrater(at: THREE.Vector3): number {
+    const cr = this.ctx.craters;
+    const hero = this.hero;
+    if (!cr || !hero || !onCraterGround(this.ctx, at)) return 0;
+    const rc = 3.4 + 0.5 * hero.powerScale();
+    const molten = (hero.damageScale?.() ?? 1) >= 4;
+    try {
+      return cr.add({ position: at, radius: rc, kind: molten ? 'molten' : 'crater', heat: molten ? 0.7 : undefined, source: 'hero.pound' }) >= 0 ? rc : 0;
+    } catch (err) {
+      reportError('[heroBeams] pound crater failed', err);
+      return 0;
+    }
   }
 
   private onLand(at: THREE.Vector3, speed: number): void {

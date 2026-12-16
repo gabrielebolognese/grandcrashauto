@@ -328,6 +328,7 @@ export function heroStatus(sys: HeroSystem): Record<string, unknown> {
     booms: sys.stats.booms,
     landings: sys.stats.landings,
     lastLanding: Math.round(sys.lastLand.speed),
+    lastCrater: sys.fxs.lastCrater.rc > 0 ? { kind: sys.fxs.lastCrater.kind, r: Math.round(sys.fxs.lastCrater.rc * 10) / 10, rim: Math.round(sys.fxs.lastCrater.rim * 10) / 10 } : null,
     smashes: sys.stats.smashes,
     punches: sys.melee.punches,
     maxSpeed: Math.round(sys.stats.maxSpeed),

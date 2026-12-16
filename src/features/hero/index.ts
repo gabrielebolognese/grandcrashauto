@@ -44,7 +44,7 @@ registerPlayable({
 registerCodex({
   id: 'H01',
   title: 'Kestrel, the ki hero',
-  pitch: 'Fly faster than sound, punch cars down the street, land like a meteor.',
+  pitch: 'Fly faster than sound, punch cars down the street, land like a meteor: every landing leaves a real crater with a rim you can jump a car off, molten past Mach 1.3 or in Violet.',
   category: 'Hero',
   feature: NAME,
   controls: {

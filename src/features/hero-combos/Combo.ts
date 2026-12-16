@@ -10,6 +10,7 @@ import { len2, len3 } from '../../npc/nogc';
 import { phrase } from '../hero/agent';
 import { HIP, worldGravity } from '../hero/Controller';
 import { STRIKE_RATE } from '../hero/HeroBody';
+import { onCraterGround } from '../hero/HeroFx';
 import { HeroSystem } from '../hero/HeroSystem';
 import { breakAt, nearestPart, skyPlaneById } from '../hero/planeHit';
 import type { HeroActionId, HeroPower } from '../hero/types';
@@ -968,7 +969,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     // chips, the ring push (cars hop out to ~R), people bowled over, an F02 pure wave
     if (sys) {
       try {
-        sys.fxs.landing(at, n, (60 + 50 * k) * e, sys, { damage: false, source: 'hero.hammer', spare, decal: !d04 });
+        sys.fxs.landing(at, n, (60 + 50 * k) * e, sys, { damage: false, source: 'hero.hammer', spare, decal: !d04, crater: false });
       } catch (err) {
         reportError('[heroCombos] hammer fx failed', err);
       }
@@ -1007,7 +1008,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
   private crater(at: THREE.Vector3, r: number, depth: number, D = 1): boolean {
     const ctx = this.ctx;
     const cr = ctx.craters;
-    if (cr) {
+    // a roof / ship deck under the impact: D04 would dig the street below (the fallback heaps rubble up there)
+    if (cr && onCraterGround(ctx, at)) {
       try {
         const molten = D >= HC.moltenDmg;
         // −1 = water / craters switched off: nothing to fall back to
