@@ -124,7 +124,8 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
     return `🌀 ROTOR STRIKE: ${h.model.rotors.reduce((n, r) => n + r.blades, 0)} blades fly (they slice for ${HELI_CFG.bladeSliceS} s)`;
   }, 'rotor strike · shear the main rotor: the blades fly off spinning and slice what they hit', { feature: 'heli' });
 
-  registerAgentCommand('ramp', (a) => {
+  // T5 hook (R05): `ramp` belongs to the stunt ramps; `ramp open|close|up|down` is routed here by stunts/index.ts
+  registerAgentCommand('heliramp', (a) => {
     const s = need();
     if (typeof s === 'string') return s;
     const h = s.playerHeli!;

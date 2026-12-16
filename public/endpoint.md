@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 567 · 2026-12-16
+Endpoint version: 568 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4950,6 +4950,45 @@ neon cars are drawn. Scene: `drive style neon speed 40; cars rush; wait 6` then 
 - **Flat worlds (G07):** no traffic there. Entering one clears every car, wreck and leaking tanker; `jam`, `convoy` and
   `pileup` answer `error: no roads here`; Earth back (`earth`) → the lanes refill around you within a second.
 
+### R05 · Stunt ramps everywhere
+
+**Stunt ramps** — `ramps` lists kickers, loops, half-pipes and aimed launch ramps (aimed at wonders and landmarks);
+`ramp aimed speed 85; turbo on` launches you at the target; some ramps are rigged.
+
+- **Country kickers:** every 2–4 km of country road a kicker (lip 12–22°, 1.2–3 m) stands in its own shoulder
+  pocket (the lane widens on the right, chevron board 150 m before, flashing arrows where the pocket opens). Every
+  one passed the landing-zone check: straight, flat or downhill road for the whole flight at ~200 km/h, no bridge
+  ends, tunnel portals, galleries or towns in range.
+- **Stunt parks:** beside straight, flat country-road stretches (about one per 26 km of road) a 224 × 118 m concrete
+  pad open to the road: a **14 m vertical loop** (helix: in at one lane, out one lane over; assisted above 17 m/s:
+  it never fails above that, drops off below), a **half-pipe** (60 m long, 8 m walls), a **corkscrew** (a ribbon
+  that rises 5 m while it banks to 120°; off the end an assist rolls you upright through a full barrel roll), a
+  **step-up** (kicker onto a 6 m platform with a down-ramp), a **launch pad** over a dirt pit onto a dirt landing
+  mound, and 2 kickers. Pop-ups: "LOOP!", "HALF-PIPE AIR", "CORKSCREW!".
+- **Aimed launch ramps:** for landmarks (W05) and wonders (S01) within 6.5 km the game solves 20 m tall, 80 m long,
+  30° ramps pointed at them, with a 600 m straight run-up deck (grade ≤ 4 %, on piers where the ground drops away)
+  that **refills the turbo**. A sign at the start reads "→ NAME 1.1 km". The ramp is placed by a ballistic + glide
+  integration so the car lands on the target; after the lip an aim assist steers the flight onto it. Landing within
+  40 m = **BULLSEYE** (slow-mo); `ramps` reports the last result (bullseye or the miss distance, air time).
+- **Rigged ramps (1 in 5 aimed ramps, red drums, "⚠" on the sign):** after you launch, 12 charges fire in pairs
+  0.15 s apart from the run-up toward the lip (fireballs chasing your rear bumper), a 0.4× slow-mo dip, and the ramp
+  sinks into its own crater. `ramps reset` rebuilds them.
+
+Commands:
+- `ramps [n]` → nearest ramps: `id`, kind (`kicker` / `mega` / `park` / `aimed`), target, distance, heading, + the last
+  aimed launch. `ramps reset` → blown-up ramps stand again.
+- `ramp <id|nearest|kicker|mega|loop|halfpipe|corkscrew|stepup|park|aimed|rigged> [speed N]` → the car on the run-up,
+  aligned, at N m/s. Aimed: 500 m before the lip (default 60 m/s; solves the nearest landmark's ramp if none is known
+  yet). Loop default 25 m/s, half-pipe 16, corkscrew 22, kicker 42 (110 m before it).
+- Teleport places `ramp-…` (category road): stunt parks and aimed ramps, arriving on the run-up at speed.
+- God menu → World → Stunt ramps. State: `gca.json().features.ramps` (parks / aimed built, bullseyes, last aimed,
+  collapsed ramps, country kicker counters).
+
+Filmable scenes:
+- "Bullseye": `ramp aimed speed 85; turbo on; wait 4; barrel left; wait 6` (camera chase; the landmark grows ahead).
+- "Loop": `ramp loop speed 25; wait 6` (upside down at the top ~4 s in, out upright).
+- "Rigged": `ramp rigged speed 85; turbo on; wait 3` (look back: the ramp blows up behind you, slow-mo).
+
 ### S01 · Megastructures (wonders)
 
 **Wonders** — `wonders` lists arches, pyramids, sentinels, tethers, ring walls, monoliths; each is a place and a
@@ -7542,6 +7581,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v568 · 2026-12-16:** Country roads get pocket kickers, stunt parks (14 m loop, half-pipe, corkscrew, step-up) and 20 m launch ramps aimed at landmarks, some rigged to blow behind you. Try: ramp aimed speed 85 (or God menu → World → Stunt ramps; ramps lists them).
 
 - **v567 · 2026-12-16:** Derailed container trains now throw real corrugated shipping containers (physics bodies you can shove and blast), and sliding wagons mow down trees; running locos clear trees on the line. Try: train spawn container cars 16 speed 110; train block 500.
 

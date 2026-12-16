@@ -4,7 +4,7 @@ import { cfg, edgesNearRect, isMinor, netOf, type EdgeClass, type EdgeDesc, type
 import { edgeDescAny } from './net';
 import { countryCellKeys, getCNode } from './country';
 import { H, WATER, checkSeed, onSeedChange, roadStyleAt, sampleStats, waterLevelAt } from './terrainSample';
-import { placeFeaturesGen, type Features } from './features';
+import { PARK, placeFeaturesGen, type Features } from './features';
 import { planGen, type PlanOut } from './plan';
 import { len2 } from '../../core/math';
 
@@ -536,6 +536,14 @@ function buildSegments(r: EdgeRoute): void {
     strip(rs.s0 - 30, rs.s1 + 30, lc, rs.w / 2 + 5, K_ROAD, 0);
   }
   for (const lb of r.features.laybys) strip(lb.s0, lb.s1, lb.side * (hwPave + lb.w / 2), lb.w / 2 + 2, K_ROAD, 0);
+  // R05: a stunt park's pad = 4 flat strips parallel to the road at the pad height (src/features/stunts builds on it)
+  for (const pk of r.features.parks ?? []) {
+    const U = PARK.halfU - 6;
+    for (const v of [16, 48, 80, 104]) {
+      const cx = pk.ox - v * pk.uz, cz = pk.oz + v * pk.ux;
+      segs.push(cx - U * pk.ux, cz - U * pk.uz, cx + U * pk.ux, cz + U * pk.uz, pk.y - 0.02, pk.y - 0.02, 17, K_ROAD);
+    }
+  }
   // R01-c: the viewpoint turning circle behind a site spur's gate end gets a flat formation (no trees on it)
   if (r.desc.ref.vista && r.n > 0) {
     const cx = r.x[0] - r.tx[0] * VISTA_OFF, cz = r.z[0] - r.tz[0] * VISTA_OFF, yv = r.y[0] - 0.05;

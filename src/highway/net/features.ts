@@ -1,9 +1,10 @@
 import { CONFIG } from '../../config';
-import type { Rng } from '../../core/rng';
+import { Rng, hashString } from '../../core/rng';
 import { cfg, getNode, isMinor, nodeFrame, otherEnd, presentIncident } from './lattice';
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, halfPavedMax, laneStart, type EdgeRoute } from './route';
 import { len2 } from '../../core/math';
 import { TOWN_HOOK } from './townHook';
+import { H, waterLevelAt } from './terrainSample';
 
 /**
  * Roadside features of one edge (PURE): rest stops, highway kickers (with the landing-zone SAFETY CHECK), mega
@@ -40,7 +41,30 @@ export interface Kicker {
   variant: number;
   /** expected landing range at turbo speed (m past the lip) — kept clear */
   range: number;
+  /** R05: a country-road kicker standing in its own shoulder pocket (a `kick` lay-by): no lane chevrons */
+  pocket?: boolean;
 }
+
+/**
+ * R05 · a stunt park beside a country road (the layout itself lives in src/features/stunts/gen.ts). Frame in
+ * ABSOLUTE metres: origin at the paved edge beside station `s`, u = (ux, uz) the travel direction of that side, v =
+ * (−uz, ux) away from the road; the pad (u ∈ ±PARK.halfU, v ∈ [0, PARK.depth]) is flattened at `y` by the corridor.
+ */
+export interface StuntPark {
+  id: string;
+  s: number;
+  side: 1 | -1;
+  y: number;
+  ox: number;
+  oz: number;
+  ux: number;
+  uz: number;
+}
+export const PARK = { halfU: 112, depth: 118, gap: 0.6, every: 26000 };
+/** R05 country kicker / park counters (debug: every candidate is rejected once at most, then placed or dropped). */
+export const countryStuntStats = { cand: 0, busy: 0, structure: 0, lateral: 0, climb: 0, placed: 0, parkCand: 0, parkTerrain: 0, parks: 0 };
+/** R05: design take-off speed of a country kicker's landing check (m/s, ≈ 200 km/h). */
+const KC_SPEED = 55;
 
 export interface MegaJump {
   side: 1 | -1;
@@ -74,6 +98,8 @@ export interface Layby {
   side: 1 | -1;
   /** pocket width beyond the shoulder (m) */
   w: number;
+  /** R05: the pocket of a country kicker (no bench / bin / P sign) */
+  kick?: boolean;
 }
 
 export interface Features {
@@ -82,6 +108,8 @@ export interface Features {
   kickers: Kicker[];
   megas: MegaJump[];
   gantries: Gantry[];
+  /** R05: stunt parks beside country roads */
+  parks?: StuntPark[];
   /** streetlights near node a / b (junctions and city exits) */
   lightsA: boolean;
   lightsB: boolean;
@@ -157,6 +185,8 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
   if (isMinor(d.ref.cls)) {
     // R01: country roads / spurs get lay-bys (~every laybyEvery m), nothing else
     const every = CONFIG.highway.country.laybyEvery;
+    const stuntBusy: [number, number][] = [];
+    if (r.cls === 'country') yield* countryStunts(r, f, stuntBusy);
     if (L > 400 && rng.chance(Math.min(0.9, L / every))) {
       const target = rng.range(0.25, 0.75) * L;
       const side: 1 | -1 = rng.chance(0.5) ? 1 : -1;
@@ -172,6 +202,7 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
       for (let sc = 140; sc < L - 140; sc += 20) {
         if (Math.abs(sc - target) >= bestD) continue;
         if (win && sc + 36 > win[0] - 60 && sc - 36 < win[1] + 60) continue;
+        if (stuntBusy.some(([a, b]) => sc + 40 > a && sc - 40 < b)) continue; // R05 parks / kicker pockets
         const kr = kindRange(r, sc - 50, sc + 50);
         if (kr.mixed || kr.first !== K_ROAD || Math.abs(gr(sc)) > 0.06 || straightness(r, sc, 50, 50, 1) > 6) continue;
         best = sc;
@@ -391,4 +422,133 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
   f.lightsB = d.b.kind === 'exit' || r.forkB > 0;
   void K_ROAD;
   return f;
+}
+
+/**
+ * R05 · country-road stunts (PURE, own seeded stream so lay-bys keep their old picks): one stunt park on some
+ * straight, flat stretches (≈ 1 per PARK.every m of road) and kickers in a shoulder pocket every 2–4 km. Kickers
+ * pass the same landing-zone safety check as the highway ones (straight, flat or downhill, no bridge ends / portals
+ * / galleries / towns within the run-up + landing range at KC_SPEED).
+ */
+function* countryStunts(r: EdgeRoute, f: Features, busy: [number, number][]): Generator<void> {
+  const L = r.L;
+  const S = countryStuntStats;
+  const rng = Rng.from(CONFIG.game.seed, hashString(r.key), 5051);
+  const hw = halfPavedMax(r.lanes, r.cls);
+  let win: [number, number] | null = null;
+  try {
+    win = TOWN_HOOK.window?.(r) ?? null;
+  } catch {
+    win = null;
+  }
+  const clear = (a: number, b: number) => {
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (lo < 170 || hi > L - 170) return false;
+    if (win && hi > win[0] - 80 && lo < win[1] + 80) return false;
+    for (const [x, y] of busy) if (hi > x && lo < y) return false;
+    return true;
+  };
+  const occupy = (a: number, b: number) => busy.push([Math.min(a, b), Math.max(a, b)]);
+  const roadOnly = (a: number, b: number) => {
+    const k = kindRange(r, a, b);
+    return !k.mixed && k.first === K_ROAD;
+  };
+
+  // ── stunt park ──
+  if (L >= 900 && rng.chance(Math.min(0.7, L / PARK.every))) {
+    const side: 1 | -1 = rng.chance(0.5) ? 1 : -1;
+    const target = rng.range(0.3, 0.7) * L;
+    const U = PARK.halfU + 20;
+    let tries = 0;
+    for (let k = 0; k < L && tries < 28; k += 25) {
+      for (const sc of k === 0 ? [target] : [target - k, target + k]) {
+        if (!clear(sc - U, sc + U) || !roadOnly(sc - U, sc + U)) continue;
+        if (straightness(r, sc, U, U, 1) > 3) continue;
+        const y = yAt(r, sc);
+        if (Math.abs(yAt(r, sc - PARK.halfU) - y) > 1.4 || Math.abs(yAt(r, sc + PARK.halfU) - y) > 1.4) continue;
+        tries++;
+        S.parkCand++;
+        const i = sampleAt(r, sc);
+        const tl = len2(r.tx[i], r.tz[i]) || 1;
+        const tx = r.tx[i] / tl, tz = r.tz[i] / tl;
+        const ux = tx * side, uz = tz * side;
+        const l0 = hw + PARK.gap;
+        const ox = r.x[i] - tz * side * l0, oz = r.z[i] + tx * side * l0;
+        let ok = true;
+        for (const u of [-100, 0, 100]) {
+          for (const v of [12, 60, 112]) {
+            const px = ox + u * ux - v * uz, pz = oz + u * uz + v * ux;
+            const g = H(px, pz);
+            const wl = Math.abs(g - y) > 9 ? 0 : waterLevelAt(px, pz, g);
+            if (wl === wl) ok = false; // too far off the pad height, or wet
+            if (!ok) break;
+          }
+          if (!ok) break;
+        }
+        if (tries % 4 === 0) yield;
+        if (!ok) {
+          S.parkTerrain++;
+          continue;
+        }
+        (f.parks ??= []).push({ id: `park:${r.key}`, s: sc, side, y, ox, oz, ux, uz });
+        occupy(sc - U, sc + U);
+        S.parks++;
+        k = L;
+        break;
+      }
+    }
+  }
+
+  // ── kickers in shoulder pockets ──
+  const g = Math.abs(CONFIG.physics.gravity);
+  let s = rng.range(260, 1500);
+  while (s < L - 260) {
+    const lipDeg = rng.range(12, 22);
+    const h = rng.range(1.2, 3);
+    const th = (lipDeg * Math.PI) / 180;
+    const len = (2 * h) / Math.tan(th);
+    const vy = KC_SPEED * Math.sin(th);
+    const tFly = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+    const range = KC_SPEED * Math.cos(th) * tFly * 1.08 + 30;
+    const variant = rng.int(0, 3);
+    const side0: 1 | -1 = rng.chance(0.5) ? 1 : -1;
+    let found = false;
+    const sMax = Math.min(L - 260, s + 900);
+    for (let toe = s; toe < sMax && !found; toe += 30) {
+      for (const side of [side0, -side0 as 1 | -1]) {
+        const lip = toe + len * side;
+        const pA = toe - 120 * side, pB = lip + 12 * side;
+        S.cand++;
+        if (!clear(pA - 40 * side, lip + range * side)) {
+          S.busy++;
+          continue;
+        }
+        if (!roadOnly(pA - 40 * side, lip + range * side)) {
+          S.structure++;
+          continue;
+        }
+        const [lo, hi] = lateralRange(r, lip, len + 160, range, side);
+        if (lo < -5 || hi > 5) {
+          S.lateral++;
+          continue;
+        }
+        let ok = true;
+        const yl = yAt(r, lip);
+        for (let k = 20; k <= range && ok; k += 15) if (yAt(r, lip + k * side) > yl + 1.0 + 0.01 * k) ok = false;
+        if (!ok) {
+          S.climb++;
+          continue;
+        }
+        S.placed++;
+        f.kickers.push({ s: toe, side, l: side * (hw + 2.2), len, h, w: 3.4, lipDeg, variant, range, pocket: true });
+        f.laybys.push({ s0: Math.min(pA, pB), s1: Math.max(pA, pB), side, w: 4.4, kick: true });
+        occupy(pA - 40 * side, lip + range * side);
+        s = toe + rng.range(2000, 4000);
+        found = true;
+        break;
+      }
+    }
+    if (!found) s = sMax + 30;
+    yield;
+  }
 }

@@ -2,7 +2,7 @@ import type { ColliderKind, SurfaceMaterial } from '../../core/Physics';
 import { hash32 } from '../../core/rng';
 import { CONFIG } from '../../config';
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, VISTA_OFF, VISTA_R, laneStart, laneWOf, lanesAt, outerOf, pylonHeightOf, isSuspension, type EdgeRoute } from '../net/route';
-import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
+import { PARK, type Kicker, type Layby, type MegaJump, type RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
 import { spurDirsAt } from '../net/spurs';
@@ -456,6 +456,7 @@ export class ChunkBuilder {
       this.skyPylons();
       yield;
       for (const lb of this.r.features.laybys) if (this.ownsStation((lb.s0 + lb.s1) / 2)) this.layby(lb);
+      for (const k of this.r.features.kickers) if (this.ownsStation(k.s)) this.kicker(k); // R05 country kickers
       this.trimPads();
       if (this.r.cls === 'spur') {
         this.vistaEnd();
@@ -2030,6 +2031,12 @@ export class ChunkBuilder {
       this.ptS(lip.s, l0, lip.y + 0.02, P, 9);
     }
     g.quad(P, colS);
+    if (k.pocket) {
+      // R05: country kicker in its pocket: chevron boards 150 m before, flashing arrows where the pocket opens
+      this.chevronBoard(k.s - side * 150, side, k.side * (this.hw + 1.6));
+      for (const d of [135, 60]) this.flashArrow(k.s - side * d, side, k.side * (this.hw + 5.4));
+      return;
+    }
     // approach: painted chevrons on the lane + roadside chevron boards + flashing arrows
     for (let d = 25; d <= 200; d += 25) {
       const s = k.s - side * d;
@@ -2525,6 +2532,14 @@ export class ChunkBuilder {
     this.setTag(-1);
   }
 
+  /** R05: station s lies along the frontage of a stunt park on that side. */
+  private parkAt(s: number, side: number): boolean {
+    const P = this.r.features.parks;
+    if (!P) return false;
+    for (const pk of P) if (pk.side === side && Math.abs(s - pk.s) < PARK.halfU) return true;
+    return false;
+  }
+
   private laybyAt(s: number, side: number): Layby | null {
     for (const lb of this.r.features.laybys) if (lb.side === side && s >= lb.s0 && s <= lb.s1) return lb;
     return null;
@@ -2582,7 +2597,7 @@ export class ChunkBuilder {
       if (town && s > town[0] - 24 && s < town[1] + 24) continue;
       const fx = r.tx[i], fz = r.tz[i];
       for (const side of [1, -1]) {
-        if (this.laybyAt(s, side)) continue;
+        if (this.laybyAt(s, side) || this.parkAt(s, side)) continue; // R05: open frontage of a stunt park
         this.pt(i, side * (this.hw + 0.45), 0.5, this.t3, 0);
         // R02: the style's roadside marker
         const bk = this.style.barrier;
@@ -2657,6 +2672,7 @@ export class ChunkBuilder {
       }
     }
     this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    if (lb.kick) return; // R05: a kicker pocket has no furniture
     // furniture: bench, bin, P sign (facing the lay-by)
     const mid = (lb.s0 + lb.s1) / 2;
     const [fx, fz] = this.tanS(mid);

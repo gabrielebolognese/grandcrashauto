@@ -553,6 +553,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   steered by writing `heading` / `speed` on the FleetVehicle (duck-typed `Drv`), live only while physics is built
   (≤ ~840 m), instanced placeholders in the ring otherwise; wreck respawn at the gate.
 
+- **R05 Stunt ramps** (feature `stunts`, `src/features/stunts/`, slot preVehicle, `ctx.features.stunts`):
+  - PURE placement in `highway/net/features.ts` `countryStunts()` (country edges only, own `Rng.from(seed, hash(key),
+    5051)` so lay-bys keep their picks): a stunt park (`Features.parks`, chance L / `PARK.every` 26 km, straight ±3 m
+    over ±132 m, grade ≤ ~1 %, natural ground within 9 m of the pad + dry at 9 points) and kickers every 2–4 km in a
+    shoulder POCKET (a `Layby` with `kick: true`, w 4.4; `Kicker.pocket`, l = hw + 2.2) with the landing check at
+    KC_SPEED 55 m/s (lateral ±5 m, flat/downhill, no structure kinds, no towns). Counters `countryStuntStats`.
+    route.ts buildSegments: 4 flat strips (hw 17) per park at pk.y − 0.02. chunkBuild: country path builds kickers
+    (pocket variant: board 150 m before + 2 flash arrows, no lane chevrons), kick lay-bys have no furniture, guard
+    posts skip a park frontage (`parkAt`).
+  - Park frame (`StuntPark` ox/oz/ux/uz, ABSOLUTE): u = travel, v = (−uz, ux) away from the road; mesh rotation.y =
+    atan2(−uz, ux). `gen.ts` LAYOUT is THE layout (geo + assists read it). `geo.ts` Builder: one shared park
+    geometry (vertex colours, DoubleSide, ~6k tris, 1 draw) + 4 trimeshes + slab cuboid; colliders share the arrays
+    (collider translation + rotation = the frame). Streamed with `ctx.colliders.addStatic('stunts', …)`.
+  - Assists in fixedUpdate (chassis impulses, no forces): loop press m(v²/R·0.35 + g·max(0,−up.y)·1.15 + …) ×
+    smoothstep(9,17,v), keep ≥ 19 m/s, helix drift + yaw lock; corkscrew press along the banked normal, then a roll
+    assist (own the fwd axis at 5.2 rad/s until upright). Events `stuntPark {kind, target?, landed}` + toasts.
+  - Aimed ramps: targets = `ctx.features.landmarks.live` (standing, view.ax/ay/az) + S01 wonders (`sitesInRect`
+    cachedOnly) within 6.5 km; `solveAimedGen` (16 headings, flyArc glide model, terrain-clear arc, 600 m run-up
+    deck grade ≤ 4 % on piers ≤ 45 m, dry, ≥ 900 m from home, road chords clear (hw 150 / country 90 m)) in a
+    ctx.tasks slice. Built within 2.6 km: shared ramp mesh + per-ramp run-up mesh (deck/kerb CUBOIDS, wedge trimesh),
+    sign (own SignAtlas canvas, 8 rows LRU). `Highways.refillAt` (T5 field) = run-up refills turbo. After the lip:
+    aim assist (horizontal accel ≤ 8 m/s² toward target from a no-lift / 0.2 g glide fall-time estimate), judge on
+    wheel contact / Δv > 12 → `lastAimed`, bullseye ≤ 40 m. Rigged (20 %, hash): 12 charges in pairs 0.15 s apart
+    (fx.explosionEx + damage.apply r12), slowMo 0.4/0.8 s, ramp collider removed + sinks 24 m; `ramps reset`.
+  - Commands `ramps [n|reset]`, `ramp <id|nearest|kicker|mega|loop|halfpipe|corkscrew|stepup|park|aimed|rigged>
+    [speed N]` (+ `ramp open|close` → P05's `heliramp`: T5 hook renamed heli's command in heli/agent.ts), places
+    `ramp-…`, god World → Stunt ramps, Codex R05, state `features.ramps`, endpoint `features/R05.md`.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
@@ -691,6 +719,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (T6 hook) → those lots get `drawn = 0` (no pool box / kit / label / D02 / collider); S04 builds the hall on `towns.loaded`
   and removes it on `towns.unloaded`. Anything new that iterates town lots must honour `t.drawn[i]`.
 - S05: W05 `sitesInRect` overlap check (a town may touch a site's yard); D02 'wood' for alpine / stilt houses only.
+- R05 left (untested in a browser: user rule): tune loop / corkscrew assists and the aim assist by feel; parks use one
+  shared look (no R02 per-biome surfaces); aimed run-ups are not joined to the network by a spur (they start on the
+  ground, often near a road; `ramp aimed` / places drop you on them); B16 titan canopies are not targets yet (only
+  W05 landmarks + S01 wonders, aim point = site base); no ramp-crossing-road check for TOWNS / airports beyond
+  chords; no stunt-park step-up into a lake; quality low skips only the charge FX (parks build within 1 km).
   S05-b: T4's neon laser fences (biome-neon/fences.ts) run along every highway-graph edge in the realm incl. a neon
   town's main street pieces / cross streets (pre-existing on the main street); the cross-street T-junctions have no
   painted stop line; left turns at town junctions don't yield to oncoming main-street cars (the sim has no

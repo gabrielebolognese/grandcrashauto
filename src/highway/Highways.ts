@@ -1496,8 +1496,12 @@ export class Highways implements IHighways {
     return false;
   }
 
+  /** R05: extra turbo-refill zones (ABSOLUTE x/z), e.g. the run-up of an aimed launch ramp (src/features/stunts). */
+  refillAt: ((ax: number, az: number) => boolean) | null = null;
+
   restStopAt(x: number, z: number): boolean {
     const o = this.ctx.origin.offset;
+    if (this.refillAt?.(x + o.x, z + o.z)) return true;
     for (const h of this.hitsAt(x + o.x, z + o.z, this.hitBuf)) {
       const side = h.l > 0 ? 1 : -1;
       for (const rs of h.rec.r.features.rest) if (rs.side === side && h.s >= rs.s0 - 10 && h.s <= rs.s1 + 10 && Math.abs(h.l) <= rs.lOff + rs.w + 1) return true;
