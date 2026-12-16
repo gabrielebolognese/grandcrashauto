@@ -10,8 +10,10 @@ import type { LotSpec, SectionLike } from '../citydamage/types';
 import { NEON_UNIFORMS } from '../../terrain/neon/shader';
 import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { NC } from './config';
+import { CellClient } from './CellClient';
+import { SkylineRenderer } from './Skyline';
 import { CELL, cellKey, genCell, K_NEEDLE, K_RING, K_SLAB, K_TWIST, K_ZIG, latticeMismatch, metrosNear, type Metro, type TowerCell } from './gen';
-import { createNeonFacadeMaterial, NC_UNIFORMS } from './materials';
+import { createNeonFacadeMaterial, KIND_FAR, NC_UNIFORMS } from './materials';
 import { F_DOWN, F_HIDDEN, lin, TowerRenderer, type TowerDraw } from './Towers';
 import { Ways } from './Ways';
 import { Billboards } from './Billboards';
@@ -80,6 +82,9 @@ export class NeonCity implements FeatureSystem {
   readonly drones: Drones;
   readonly columns: Columns;
   readonly cars: RealCars;
+  /** B27-b: cells + skyline summaries off the main thread; the far skyline beyond the tower draw radius. */
+  readonly cellClient = new CellClient();
+  readonly skyline: SkylineRenderer;
   facade: THREE.MeshStandardMaterial | null = null;
   /** Seconds in the city until the next automatic drone show. */
   private showT = 40;
@@ -116,6 +121,7 @@ export class NeonCity implements FeatureSystem {
     this.drones = new Drones(ctx);
     this.columns = new Columns(ctx);
     this.cars = new RealCars(ctx, this.ways);
+    this.skyline = new SkylineRenderer(ctx, this.cellClient);
     this.columns.removeCols = (c, q) => this.removeCols(c, q);
     this.columns.onDown = () => {
       this.towersDown++;
@@ -141,6 +147,11 @@ export class NeonCity implements FeatureSystem {
     this.drones.init();
     this.columns.init();
     this.cars.init();
+    try {
+      this.skyline.init(this.towers.materials()[KIND_FAR]);
+    } catch (err) {
+      reportError('[neoncity] skyline failed', err);
+    }
     try {
       this.facade = createNeonFacadeMaterial();
     } catch (err) {
@@ -168,11 +179,13 @@ export class NeonCity implements FeatureSystem {
     this.offs.push(
       ev.on('qualityChanged', () => {
         this.towers.setQuality(this.ctx.quality.level);
+        this.skyline.markDirty();
         this.ways.setStreakCount(this.q().streaks);
         this.dirty = true;
       }),
       ev.on('originShift', ({ delta }) => {
         this.dirty = true;
+        this.skyline.markDirty();
         this.columns.shift(delta.x, delta.z);
         this.ways.shift(delta.x, delta.z);
       }),
@@ -237,6 +250,7 @@ export class NeonCity implements FeatureSystem {
     const Q = this.q();
     NC_UNIFORMS.uDrawDist.value = Q.draw;
     this.ways.frame(o.x, o.z);
+    this.skyline.update(dt, f.x, f.z, m, this.cells, Q.draw, jump);
     if (m) {
       // colliders: decks ≤ 600 m (all at once after a jump: a car may land on a deck), towers ≤ 1.5 km (time-sliced)
       this.ways.colliders(f.x, f.z, NC.deckColR, jump ? 1e9 : 24);
@@ -321,6 +335,7 @@ export class NeonCity implements FeatureSystem {
   /** Every frame in every state: the screen glitch runs in real time. */
   uiUpdate(realDt: number): void {
     this.glitch.update(realDt);
+    this.cellClient.update(realDt);
   }
 
   /** City power at an ABSOLUTE point 0..1 (blackouts dim the holograms). */
@@ -472,22 +487,54 @@ export class NeonCity implements FeatureSystem {
     if (this.jobOn) return;
     this.jobOn = true;
     let qi = 0;
+    // B27-b: cells come from the worker in batches of 6 (≤ 2 in flight); a failed batch is generated here instead
+    const back: number[] = [];
+    let flying = 0;
+    const W = this.cellClient;
     this.ctx.tasks.enqueue('neoncity', () => {
       if (this.metro !== m) {
         this.jobOn = false;
         return true;
       }
-      if (qi >= this.queue.length) {
-        this.jobOn = false;
-        this.pending = 0;
-        return true;
+      if (W.ok && qi < this.queue.length) {
+        while (qi < this.queue.length && W.cellsInFlight < 2) {
+          const batch = this.queue.slice(qi, qi + 12);
+          if (!W.requestCells(m, batch, (cells) => {
+            flying--;
+            if (this.metro !== m) return;
+            if (!cells) {
+              back.push(...batch);
+              return;
+            }
+            for (const c of cells) if (c && !this.cells.has(c.key)) this.addCell(c);
+          })) break;
+          qi += batch.length;
+          flying++;
+        }
       }
-      const cx = this.queue[qi++];
-      const cz = this.queue[qi++];
-      this.pending = Math.max(0, (this.queue.length - qi) / 2);
+      let cx: number;
+      let cz: number;
+      if (back.length) {
+        cx = back.shift()!;
+        cz = back.shift()!;
+      } else if (!W.ok && qi < this.queue.length) {
+        cx = this.queue[qi++];
+        cz = this.queue[qi++];
+      } else {
+        this.pending = Math.max(0, (this.queue.length - qi) / 2) + flying * 6;
+        if (qi >= this.queue.length && flying <= 0) {
+          this.jobOn = false;
+          this.pending = 0;
+          return true;
+        }
+        return false;
+      }
+      this.pending = Math.max(0, (this.queue.length - qi + back.length) / 2) + flying * 6;
       try {
-        const cell = genCell(m, cx, cz);
-        if (cell) this.addCell(cell);
+        if (!this.cells.has(cellKey(cx, cz))) {
+          const cell = genCell(m, cx, cz);
+          if (cell) this.addCell(cell);
+        }
       } catch (err) {
         reportError('[neoncity] cell generation failed', err);
       }
@@ -540,6 +587,7 @@ export class NeonCity implements FeatureSystem {
     this.lastCam.copy(cam.position);
     this.lastQuat.copy(cam.quaternion);
     this.drawn = this.towers.rebuild(this.cells.values(), cam, o.x, o.z, Q.near, Q.draw);
+    this.skyline.markDirty(); // cells / destroyed towers changed what the impostor must fill
     // decks share the towers' frustum and root base
     const fr = this.towers.frustum;
     this.ways.rebuild(fr, cam.position.x + o.x, cam.position.z + o.z, o.x, o.z, this.towers.rootAbsX, this.towers.rootAbsZ, Math.min(Q.draw, NC.deckDraw));
@@ -847,6 +895,8 @@ export class NeonCity implements FeatureSystem {
     this.drones.dispose();
     this.columns.dispose();
     this.cars.dispose();
+    this.skyline.dispose();
+    this.cellClient.dispose();
     this.facade?.dispose();
     this.facade = null;
   }

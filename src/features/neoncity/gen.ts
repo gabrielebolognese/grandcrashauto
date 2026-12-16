@@ -639,3 +639,119 @@ export function streetYawAt(x: number, z: number, seed = CONFIG.game.seed): numb
   const dq = neonDistrictAt(x, z, DQ, seed);
   return districtGrid(dq.i, dq.j, seed, GRID).rot;
 }
+
+// ─────────────────────────────── B27-b: skyline summary (far impostor) ───────────────────────────────
+
+/** The tallest towers of every cell of a metropolis, packed (ABSOLUTE): what the far skyline draws beyond 8 km. */
+export interface Skyline {
+  metroKey: string;
+  n: number;
+  x: Float64Array;
+  z: Float64Array;
+  w: Float32Array;
+  d: Float32Array;
+  h: Float32Array;
+  yaw: Float32Array;
+  kind: Uint8Array;
+  /** sRGB district colour. */
+  r: Float32Array;
+  g: Float32Array;
+  b: Float32Array;
+  seed: Float32Array;
+  pattern: Uint8Array;
+  /** Source cell key + tower index (destroyed towers of the live city are skipped). */
+  cellKey: Float64Array;
+  q: Uint16Array;
+}
+
+/** Every cell index pair of a metropolis (cell centres within R + 900 m). */
+export function metroCells(m: Metro): number[] {
+  const out: number[] = [];
+  const i0 = Math.floor((m.ax - m.R - 300) / CELL);
+  const i1 = Math.floor((m.ax + m.R + 300) / CELL);
+  const j0 = Math.floor((m.az - m.R - 300) / CELL);
+  const j1 = Math.floor((m.az + m.R + 300) / CELL);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const cx = (i + 0.5) * CELL;
+      const cz = (j + 0.5) * CELL;
+      if ((cx - m.ax) ** 2 + (cz - m.az) ** 2 > (m.R + 900) ** 2) continue;
+      out.push(i, j);
+    }
+  }
+  return out;
+}
+
+/** An empty skyline with room for `cap` towers. */
+export function newSkyline(metroKey: string, cap: number): Skyline {
+  return {
+    metroKey, n: 0,
+    x: new Float64Array(cap), z: new Float64Array(cap), w: new Float32Array(cap), d: new Float32Array(cap),
+    h: new Float32Array(cap), yaw: new Float32Array(cap), kind: new Uint8Array(cap), r: new Float32Array(cap),
+    g: new Float32Array(cap), b: new Float32Array(cap), seed: new Float32Array(cap), pattern: new Uint8Array(cap),
+    cellKey: new Float64Array(cap), q: new Uint16Array(cap),
+  };
+}
+
+const TOP_IDX = new Int32Array(64);
+/** Append the `perCell` tallest towers of a cell to a skyline (growing it as needed: returns the skyline to keep). */
+export function addToSkyline(sk: Skyline, cell: TowerCell, perCell: number): Skyline {
+  const N = Math.min(perCell, cell.n, TOP_IDX.length);
+  // partial selection of the N tallest
+  let k = 0;
+  for (let q = 0; q < cell.n; q++) {
+    const h = cell.h[q];
+    if (k < N) {
+      let p = k++;
+      while (p > 0 && cell.h[TOP_IDX[p - 1]] < h) {
+        TOP_IDX[p] = TOP_IDX[p - 1];
+        p--;
+      }
+      TOP_IDX[p] = q;
+    } else if (h > cell.h[TOP_IDX[N - 1]]) {
+      let p = N - 1;
+      while (p > 0 && cell.h[TOP_IDX[p - 1]] < h) {
+        TOP_IDX[p] = TOP_IDX[p - 1];
+        p--;
+      }
+      TOP_IDX[p] = q;
+    }
+  }
+  let out = sk;
+  if (out.n + k > out.x.length) {
+    const g = newSkyline(sk.metroKey, Math.max(out.n + k, out.x.length * 2, 256));
+    g.n = out.n;
+    for (const f of ['x', 'z', 'w', 'd', 'h', 'yaw', 'kind', 'r', 'g', 'b', 'seed', 'pattern', 'cellKey', 'q'] as const) (g[f] as Float32Array).set(out[f] as Float32Array);
+    out = g;
+  }
+  for (let t = 0; t < k; t++) {
+    const q = TOP_IDX[t];
+    const s = out.n++;
+    out.x[s] = cell.x[q];
+    out.z[s] = cell.z[q];
+    out.w[s] = cell.w[q];
+    out.d[s] = cell.d[q];
+    out.h[s] = cell.h[q];
+    out.yaw[s] = cell.yaw[q];
+    out.kind[s] = cell.kind[q];
+    out.r[s] = cell.r[q];
+    out.g[s] = cell.g[q];
+    out.b[s] = cell.b[q];
+    out.seed[s] = cell.seed[q];
+    out.pattern[s] = cell.pattern[q];
+    out.cellKey[s] = cell.key;
+    out.q[s] = q;
+  }
+  return out;
+}
+
+/** Transferable buffers of a cell / skyline (worker → main). */
+export function cellBuffers(c: TowerCell | Skyline): ArrayBuffer[] {
+  const o = c as unknown as Record<string, unknown>;
+  const out: ArrayBuffer[] = [];
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (ArrayBuffer.isView(v) && v.buffer instanceof ArrayBuffer && !out.includes(v.buffer)) out.push(v.buffer);
+  }
+  return out;
+}

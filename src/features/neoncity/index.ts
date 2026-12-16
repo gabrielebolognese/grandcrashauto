@@ -313,6 +313,9 @@ function status(): Record<string, unknown> {
     toppled: s.columns.toppled,
     fallingTowers: s.columns.live.length,
     spansDown: s.ways.spansDown,
+    skylineCities: s.skyline.cities,
+    skylineDrawn: s.skyline.drawn,
+    worker: s.cellClient.ok ? { cells: s.cellClient.stats.cells, skylines: s.cellClient.stats.skylines, avgMs: +s.cellClient.stats.avgMs.toFixed(1) } : 'main thread',
   };
 }
 

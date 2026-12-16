@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 473 · 2026-12-16
+Endpoint version: 474 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1233,9 +1233,14 @@ Commands:
   Hologram koi / jellyfish / dancer here.
 - `neoncity status` → `{towersStanding, towersDown, towersDrawn, powerOn, blackoutT (s, −1 = until restore), reactor,
   substationsDown, blackouts, droneShow, dronesDown, streaks, decks, billboards, billboardBursts, hologramHits,
-  toppled, fallingTowers, spansDown, metro}`;
+  toppled, fallingTowers, spansDown, skylineCities, skylineDrawn, worker, metro}`;
   `neoncity restore` (towers, billboards, power).
 - Places: `neoncity.plaza`, `neoncity.top`, `neoncity.expressway`, `neoncity.powerplant`, `neoncity.district.<colour>`.
+
+Far skyline: every metropolis within 36 km (high; 22 / 12 km on medium / low) stands on the horizon as a glowing
+skyline (its tallest towers, same neon edges and beat windows, they black out with the city). Filmable approach:
+`neoncity goto plaza air 900 viper` then fly 20 km out and turn back, or arrive from afar with `teleport` and watch it
+grow. The towers are generated in a background worker (no hitch when a city streams in).
 
 Scene: `neoncity goto top air 900 viper; wait 3; droneshow koi; wait 12; blackout city; cam director; wait 20` — the
 drones draw the koi over the plaza, then the reactor blows and the skyline goes dark in a wave under the glowing swarm.
@@ -6415,6 +6420,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v474 · 2026-12-16:** Neon metropolises now stand on the horizon from up to 36 km away as a glowing skyline (fly out of one and look back: neoncity goto plaza air 900 viper), and their towers are built in a background worker so cities stream in without hitches.
 
 - **v473 · 2026-12-16:** Every nuke is now a staged blast: white-out, shock ring, a mushroom that climbs to 6 km and stays, an EMP that kills streetlights and your engine, a ring of fires. New handheld Sunbreaker (weapon wheel, hold I for the blast radius) and a jet nuke bomb; try 'doomsday nuke downtown' or Tab → Chaos → Doomsday.
 
