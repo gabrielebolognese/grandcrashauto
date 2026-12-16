@@ -44,6 +44,14 @@ const _tb = new THREE.Vector3();
  */
 const TREE_REACH = 48;
 
+/**
+ * B25 (any feature): offer extra tall targets near a pick point (LOCAL). `offer(px, py, pz, height, mul, ref)` scores
+ * the strike point (px, py, pz) like everything else: height × mul − 0.5 · horizontal distance; ref comes back in the
+ * picked target (kind 'structure', sub 'destructible'). Called once per pick: keep it cheap.
+ */
+export type TargetOffer = (px: number, py: number, pz: number, height: number, mul: number, ref: unknown) => void;
+export type TargetProvider = (x: number, z: number, R: number, offer: TargetOffer) => void;
+
 export function newTarget(): StrikeTarget {
   return { kind: 'ground', sub: 'ground', position: new THREE.Vector3(), height: 0, score: -Infinity, ref: null };
 }
@@ -57,6 +65,23 @@ export class Targeting {
   private best = newTarget();
   private tmp = newTarget();
   private dq: { spec: { center: THREE.Vector3; height?: number; kind: string; radius?: number }; dead: boolean }[] = [];
+  /** Extra target sources (B25: tesla tops, the lightning tree, anvils, rods, fulgurites). */
+  readonly providers: TargetProvider[] = [];
+  private px = 0;
+  private pz = 0;
+  private tmp2 = newTarget();
+  private readonly offerFn: TargetOffer = (px, py, pz, height, mul, ref) => {
+    const score = height * mul - 0.5 * len2(px - this.px, pz - this.pz);
+    if (!(score > this.best.score)) return;
+    const t = this.tmp2;
+    t.kind = 'structure';
+    t.sub = 'destructible';
+    t.position.set(px, py, pz);
+    t.height = height;
+    t.score = score;
+    t.ref = ref;
+    this.consider(t);
+  };
 
   constructor(private ctx: GameContext) {}
 
@@ -233,6 +258,19 @@ export class Targeting {
         }
       } catch {
         /* D01 query failed: ignore */
+      }
+    }
+
+    // provided targets (B25's realm things)
+    if (this.providers.length) {
+      this.px = x;
+      this.pz = z;
+      for (const p of this.providers) {
+        try {
+          p(x, z, R, this.offerFn);
+        } catch {
+          /* a provider failed: ignore it this pick */
+        }
       }
     }
 

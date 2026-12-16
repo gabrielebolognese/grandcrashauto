@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 487 · 2026-12-16
+Endpoint version: 488 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1095,6 +1095,38 @@ Commands:
 Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
 wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
 and the glitch). Neighbours: the neon titan forest (B26) and the neon metropolis (B27) continue the same districts.
+
+### B25 · Storm realm
+
+**Storm realm.** A thunderstorm that never ends, ring 4 to the south-east: the sky closes like a lid over black wet
+plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning magnet on`.
+
+- **Where:** `biome go storm` or `storm go [agl N] [jumbo|jet|viper|car] [speed S]` (the nearest realm's centre, heading
+  south-east). Inside, `env.stormEffective` is 1 (W07 `storm` sky: rain, gale, anvil clouds on the horizon, flashes).
+- **The land:** black glossy plains (±15 m swells), low basalt ridges and black mesas, puddle pans of mirror-black
+  water that reflect every flash, fulgurite fields streaked with glass veins, 2–15 m fulgurite sculptures (lightning
+  frozen in glass; they shatter), charred split dead trees (they topple and burn), 15 m lightning rods with glowing
+  tips, iron debris.
+- **The storm (B25 schedules it, E03 strikes):** inside the realm a bolt lands every 0.8–2.5 s (`stormCoreAt`: 1 beyond
+  2 km inside the border, the rate scales with it), 1 in 8 is a superbolt. Bolts prefer the tall things (rods, sculptures,
+  later tesla towers, anvils, the lightning tree) and your plane: 14 % of realm bolts go for it (× 1.3 above 800 m AGL),
+  on top of E03's `lightning magnet`. E03 tears the plane apart part by part (engine fire, flaps, wing split, tail).
+- **Glass scars:** every superbolt that lands on the ground fuses a 40–100 m crater of blue glass into the plain (deep
+  blue in the middle, pale at the edge, crystal glints), the rim glows for 20 s and steams, a shock ring runs out and the
+  sky flashes white-blue. They stay (≤ 40 per session; later superbolts re-light the nearest). `glass` lists them,
+  `glass here` fuses one 60 m east of you.
+- **Fulgurite waves:** after every strike the glass sculptures within 200 m light up one after another in a wave
+  running out from the impact.
+- **The Glass Bowl:** a 400 m crater pre-fused into blue glass by one colossal bolt (Teleport → Places, `storm bowl go
+  [ground]`).
+- Ball lightning (F05) rolls 4× more often inside.
+
+Commands: `storm [status | go | core | bolt [super] | superbolt | glass [here] | bowl go [ground]]`, `glass [here]`.
+State: `gca.json().features.biomeStorm` (realmWeight, core, bolts, superbolts, planeBolts, glass, avgInterval).
+Plane damage commands are E03's: `lightning strike plane [super]`, `lightning magnet on`, `lightning status`.
+
+Scene "Torn apart": `storm go agl 1500 jumbo speed 180; wait 2; lightning magnet on; cam chase; wait 40`.
+Scene "Glass scars": `storm go agl 300 viper; wait 3; storm superbolt; wait 2; lightning strike here super; wait 6; glass`.
 
 ### B26 · Neon titan forest
 
@@ -6598,6 +6630,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v488 · 2026-12-16:** Ring 4 south-east is now a black, glossy storm plain with fulgurite glass sculptures, lightning rods and dead trees; bolts land every 1–2 s and every superbolt fuses a glowing blue glass crater that stays. Try: storm go agl 1500 jumbo, or Tab → Chaos → Storm realm.
 
 - **v487 · 2026-12-16:** Tap any spot or place on the map (N): new buttons 🎭 Be <your last Become pick> here (a jumbo at 3 km over it), ↻ <your last spawn> here (far away you warp there and it is waiting) and 🔖 Bookmark. Commands: map act be|spawn|bookmark <place or x z>.
 

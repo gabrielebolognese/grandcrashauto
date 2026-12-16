@@ -27,6 +27,8 @@ export interface LightningApi {
   aroundRate: number;
   /** F06: strikes per minute added on top (Lively 1 … Apocalypse 12). */
   chaosRate: number;
+  /** B25: ball-lightning odds multiplier (4 inside the storm realm, else 1). */
+  ballRate: number;
   /** n strikes around the player within `seconds` (F06's `lightning.burst`). */
   burst(n?: number, seconds?: number): void;
   /** Ball lightning at a LOCAL point, rolling along `dir` (XZ) or toward the player. False on low quality. */
@@ -53,6 +55,7 @@ const TREE_PROBES = [80, 60, 190, 130, 0, 320];
 export class Lightning implements FeatureSystem, LightningApi {
   readonly name = 'lightning';
   readonly xray = new XRay();
+  ballRate = 1;
   am!: AroundMe;
   outcomes!: LightningOutcomes;
   balls!: BallLightning;
@@ -184,7 +187,7 @@ export class Lightning implements FeatureSystem, LightningApi {
       if ((starts || t.sub === 'building' || t.sub === 'tree') && this.outcomes.chainLeft > 0) this.outcomes.chain(t, this.outcomes.chainLeft);
     } else if (starts && this.am.on && this.am.rate >= LC.chainMinRate) this.outcomes.chain(t, Math.round(LC.chainHops));
     // ball lightning: 1 in 30 ground-level strikes you can see (snapped to the ground: a tree's orb rolls from its foot)
-    if ((t.kind === 'ground' || t.kind === 'npc' || t.kind === 'car' || t.kind === 'tree') && d < 600 && Math.random() < LC.ballChance) {
+    if ((t.kind === 'ground' || t.kind === 'npc' || t.kind === 'car' || t.kind === 'tree') && d < 600 && Math.random() < LC.ballChance * Math.max(0, this.ballRate)) {
       this.balls.spawn(_v.copy(p).setY(p.y), null);
     }
     // the big moments get slow-mo: people thrown, a car fried or a tree split close to the camera

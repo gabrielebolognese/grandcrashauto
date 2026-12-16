@@ -1,0 +1,42 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** B25 · Storm realm tunables (CONFIG.features.biomeStorm, live in ?debug). Read at use time. */
+export const BS = defineFeatureConfig('biomeStorm', {
+  /** Realm strike scheduler: seconds between bolts at core 1 (÷ core, ÷ E03 rate); never slower than maxInterval. */
+  intervalMin: 0.8,
+  intervalMax: 2.5,
+  maxInterval: 3,
+  /** Superbolt odds per realm bolt. */
+  superChance: 1 / 8,
+  /** Share of realm bolts that go for your plane when you fly in the realm (× highMul above highAgl). */
+  planeChance: 0.14,
+  highAgl: 800,
+  highMul: 1.3,
+  /** Bolts land within this radius (m) of you. */
+  radius: 3000,
+  /** Width (m) of the core ramp inside the border (core = 1 beyond it). */
+  coreDist: 2000,
+  /** Realm weight at the player above which B25 owns the lightning (E03 / W07 defer). */
+  ownWeight: 0.5,
+  /** Ball lightning × inside the realm (F05). */
+  ballMul: 4,
+  // ── reactions ──
+  /** Fulgurites within this radius glow after a strike (m; low quality: lowGlowR). */
+  glowR: 200,
+  lowGlowR: 100,
+  /** Glow wave speed through a fulgurite field (m/s). */
+  glowWave: 260,
+  /** Max fulgurites lit per strike. */
+  glowMax: 40,
+  // ── glass scars ──
+  glassR: [40, 100] as [number, number],
+  glassDepth: [6, 14] as [number, number],
+  glassGlowS: 20,
+  glassCap: 40,
+  /** No new glass crater within this many metres of another one (the strike polishes the old one instead). */
+  glassSpacing: 60,
+  // ── targets offered to E03 ──
+  /** Score multipliers (score = height × mul − 0.5 × distance). */
+  rodMul: 1.4,
+  fulguriteMul: 1.1,
+});

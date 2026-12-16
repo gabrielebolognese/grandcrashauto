@@ -5,7 +5,7 @@ import { BIOME, CARVE, SURF } from './codes';
 import { genFromInfo, newGen, type TerrainInfo } from './height';
 import { noiseFor, sstep } from './noise';
 import { PAL } from './temperate';
-import { modShade } from './mods'; // T4 hook (E01): volcano cone shading
+import { modGlass, modShade } from './mods'; // T4 hook (E01): volcano cone shading · (B25) glass craters
 
 /**
  * Ground colours, covers and surfaces for terrain vertices. PURE + worker-safe. Colours are sRGB bytes (the terrain
@@ -285,6 +285,21 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
     blend(steep > 0.35 ? VOLC_ROCK : VOLC_ASH, vs);
     if (vs > 0.5) surf = SURF.rock;
   }
+  // T4 hook (B25): a superbolt's glass crater: deep blue glass → pale edge, crystal glints (W06 `glass` craters)
+  const gu = carve === CARVE.road ? 9 : modGlass(ax, az);
+  if (gu < 1.15) {
+    const e = sstep(0.25, 1, gu);
+    GLASS_C[0] = 58 + 101 * e;
+    GLASS_C[1] = (122 + 86 * e) * (0.55 + 0.45 * e);
+    GLASS_C[2] = 255 * (0.55 + 0.45 * e);
+    GLASS_C[0] *= 0.55 + 0.45 * e;
+    blend(GLASS_C, 1 - sstep(0.98, 1.15, gu));
+    if (gu < 1.02) {
+      OUT.style = 7; // crystal
+      OUT.styleW = 1;
+      surf = SURF.glass;
+    }
+  }
 
   // ── O02 islands: the type's own look over the def's land ──
   if (isle !== 0 && carve === CARVE.none) {
@@ -347,6 +362,7 @@ const ISLE_LAWN: RGB = [118, 188, 92];
 const ISLE_STRIP: RGB = [196, 192, 182];
 const VOLC_ROCK: RGB = [58, 52, 50]; // T4 hook (E01)
 const VOLC_ASH: RGB = [104, 97, 92]; // T4 hook (E01)
+const GLASS_C: RGB = [58, 122, 255]; // T4 hook (B25): scratch (glass crater colour)
 
 function finish(jit: number, biome: number, surf: number, amount: number): Shade {
   const k = 1 + (jit - 0.5) * amount;

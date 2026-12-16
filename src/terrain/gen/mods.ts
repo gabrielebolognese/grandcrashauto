@@ -112,6 +112,8 @@ function rebuildBins(): void {
   BINS.clear();
   SHADED = 0; // T4 hook (E01)
   for (const R of MODS) if (R.kind === K_MOUND && (R.m.shade ?? 0) > 0) SHADED++;
+  GLASSED = 0; // T4 hook (B25)
+  for (const R of MODS) if (R.kind === K_CRATER && R.m.glass) GLASSED++;
   GX0 = GZ0 = Infinity;
   GX1 = GZ1 = -Infinity;
   for (const R of MODS) {
@@ -211,6 +213,24 @@ export function modShade(ax: number, az: number): number {
     if (u2 < 1) s = Math.max(s, sh * Math.min(1, (1 - u2) * 1.6));
   }
   return s;
+}
+
+// T4 hook (B25): superbolt glass craters (craters with `glass`): biome.ts fuses their bowl into blue glass.
+let GLASSED = 0;
+/** Normalised distance u = d / r to the nearest glass crater at an ABSOLUTE point (< 1.15 = glass), else 9. */
+export function modGlass(ax: number, az: number): number {
+  if (GLASSED === 0 || ax < GX0 || ax > GX1 || az < GZ0 || az > GZ1) return 9;
+  const list = BINS.get(binKey(Math.floor(ax / BIN), Math.floor(az / BIN)));
+  if (!list) return 9;
+  let u = 9;
+  for (let k = 0; k < list.length; k++) {
+    const R = list[k];
+    if (R.kind !== K_CRATER || !R.m.glass) continue;
+    const dx = ax - R.ax, dz = az - R.az;
+    const v = Math.sqrt(dx * dx + dz * dz) / R.r;
+    if (v < u) u = v;
+  }
+  return u;
 }
 
 /** Total height change of the modifiers at a point (m; < 0 = dug). */
