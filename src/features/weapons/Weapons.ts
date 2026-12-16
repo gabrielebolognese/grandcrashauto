@@ -1248,6 +1248,15 @@ export class Weapons implements IWeapons {
     P.cx[i] = P.px[i];
     P.cy[i] = P.py[i];
     P.cz[i] = P.pz[i];
+    // T8 hook (ASK-T7-mxq2ki4a): X04 charges stick to PEOPLE (walkers / C03 bodies have no colliders: analytic test on
+    // the posed body; a knockdown capsule counts as its person), then ride them (Charges.glue)
+    if (kind === PK_THROWN && def.projectile.onStick && def.id !== 'mine') {
+      const ph = this.ctx.npcs.personRay?.(_v, _d, hit && hit.tag?.kind !== 'npc' ? hit.distance : len);
+      if (ph) {
+        this.onContact(i, def, kind, ph.point, ph.normal, _d, -1, null, dt);
+        return;
+      }
+    }
     if (hit) {
       _p.copy(hit.point);
       _n.copy(hit.normal);

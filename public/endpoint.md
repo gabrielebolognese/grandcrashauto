@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 340 · 2026-12-16
+Endpoint version: 341 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1003,6 +1003,7 @@ longest flight of the session pops **"🪂 Air record: 64 m in 3.1 s"**.
 | `ragdoll here [N] [dist]` | N calm people (default 30, max 120) standing in a tight block `dist` m ahead of the camera (default 15), facing it. They don't dodge: they freeze in the headlights |
 | `ragdoll launch [N] [speed V]` | the N people nearest to the last `here` block (else the crosshair) fly outward at ~V m/s (default 20 people, 35 m/s) |
 | `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward at up to V m/s (default 8 + 0.4·R = 16: the pile lands inside the radius, so the next `ragdoll blast` throws it again; `speed 60` sends them out of the frame); lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
+| `ragdoll bomb [N] [c4 \| timed \| sticky] [calm]` | X04 charges stuck **between the shoulder blades** of the N people (default 3, max 12) nearest the last `here` block (else the crosshair): each runs off screaming, the people around stare and scatter (`calm` = they just stand there). Then `detonate c4` / `detonate sticky`; timed bombs beep faster and go off by themselves after 5 s. Needs X04 |
 | `ragdoll clear` | every body is handed back to its person, standing |
 | `ragdoll status` | `{ active, frozen, launched, styles, record, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`; record = longest flight in m) |
 
@@ -1010,6 +1011,13 @@ Real explosions (`explode`, `blast …`, missiles, plane crashes) throw people t
 lying in reach. A fast body that flies into standing people knocks them over too (**domino**: a body thrown at a
 crowd bowls it over), planes and wreck pieces scoop up bodies lying in their path, lightning jolts the people it
 hits into the air, sooty. `char …` people (C01) are ragdolls too when a blast throws them.
+
+**People are targets** (X04): a thrown sticky bomb, C4 or timed bomb that touches a person (walking, sitting, tumbling,
+flying or lying: the test uses their posed body, arms and legs included) **sticks to them** and rides the body
+wherever it goes: the person bolts away from the camera screaming while everyone within 10 m stares and scatters;
+when a blast throws them, the charge **flies with the body** (the next charge in a ripple goes off mid-air), lies with
+it, and gets back up with them. People walking or running over an armed mine set it off (and so does a tumbling
+body landing on one). `charges` lists a charge riding someone as `on: "person"`.
 
 **You are a ragdoll too** (`become foot`): a car, truck or plane running you over, a blast near you, or a landing
 faster than 25 m/s throws your body (the camera follows it in third person). You get up after 1.5 s lying, or
@@ -1020,6 +1028,11 @@ earlier with any movement key.
   bodies tumbling outward, the pile settling, then the second blast launching the whole pile again.
 - Bowling (12 s): `become car; ragdoll here 40 120; autoslowmo on`, then drive into them at full speed: bodies peel
   off the grille and roll over the roof.
+- Walking bombs (12 s): `day; ragdoll here 30 25; wait 1; ragdoll bomb 4 timed; wait 8`: four people with beeping
+  bombs on their backs sprint out of the block in four directions, the crowd scattering, then four blasts throw them
+  (and whoever is near) across the street.
+- Human chain (10 s): `ragdoll here 40 20; wait 1; ragdoll bomb 6 c4 calm; wait 1; slowmo 0.3; detonate c4`: the
+  first brick throws the next carrier into the air and their brick goes off mid-flight, six times.
 - Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
   dome at up to ~70 m/s, then raining down around the camera.
 
@@ -4486,7 +4499,8 @@ will land. Placeable charges show a **pulsing ghost** where FIRE puts them. ALT 
 ("C4 3/10").
 
 - **Sticky bombs** `stickyBomb` (8 live, r 8): thrown (24 m/s arc, pitched 12° up from the camera aim). They **thunk
-  onto whatever they hit** and ride it: a moving car, a bus, a bridge pillar, a cow, a person, a low airliner's belly
+  onto whatever they hit** and ride it: a moving car, a bus, a bridge pillar, a cow, a person (who runs off screaming
+  with it while the crowd scatters; it stays on them through the flight and the get-up, see C03), a low airliner's belly
   (it re-attaches to the nearest piece when that plane breaks up, else it falls). In a car, look sideways: it leaves
   the **side window** at the car's speed + 12 m/s sideways + 4 m/s up (look ahead / back: over the roof to the
   crosshair). From planes / helis everything is **dropped** with your speed.
@@ -4683,6 +4697,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v341 · 2026-12-16:** Sticky bombs, C4 and timed bombs now stick to pedestrians: they bolt screaming while the crowd scatters, and the charge rides their body through the blast flight (walkers set mines off too). Try: ragdoll here 30 25; ragdoll bomb 4 timed
 
 - **v340 · 2026-12-16:** Fix: the bolted-on hardware (turret, hood guns, mine dropper, plough, spikes, armour) failed to draw because of a shader error; it shows now. Try: mount preset sentinel (or Tab ▸ Weapons ▸ Vehicle mounts).
 

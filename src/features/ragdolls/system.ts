@@ -15,7 +15,8 @@ import { RagdollRender } from './Render';
 import { clipParticles, particlesFromBones, SKIN_ROW, skinBody, torsoFrameOf, torsoTable } from './Skin';
 import { C_GROUND, C_PLANE, Solver } from './Solver';
 import { VehicleSweep } from './sweep';
-import type { IRagdolls, RagdollLaunch, RagdollOwner, RagdollReturn, RagdollSource, RagdollStats, Vec3Like } from './types';
+import type { IRagdolls, RagdollLaunch, RagdollOwner, RagdollPart, RagdollRayHit, RagdollReturn, RagdollSource, RagdollStats, Vec3Like } from './types';
+import { frameFromParticles, partPoint, pointVsBody, segSphere, segVsBody } from './people';
 import { len2, len3, fix } from '../../npc/nogc';
 
 /** Body states. */
@@ -99,6 +100,10 @@ const _R = new Float32Array(9);
 const _C = new Float32Array(3);
 const _X = new Float32Array(N3);
 const _skin = new Float32Array(SKIN_ROW);
+// X04 queries (own scratch: they run from other systems' steps)
+const _PX = new Float32Array(N3);
+const _qc = new Float32Array(3);
+const _surf = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
 const sstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /**
@@ -511,6 +516,118 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       out.set(b.ax + (L[0] + L[3]) * 0.5, b.ay + (L[1] + L[4]) * 0.5, b.az + (L[2] + L[5]) * 0.5);
     }
     return out;
+  }
+
+  // ───────────────────────────── X04: read-only queries ─────────────────────────────
+  /** The pose of a body now → X (alpha: render interpolation of an active body; 1 = the solver's last step). */
+  private particlesOf(b: Body, X: Float32Array, alpha: number): boolean {
+    const S = this.solver;
+    if ((b.st === ACTIVE || b.st === BLEND) && b.slot >= 0 && S) {
+      const base = b.slot * N3;
+      const a = b.st === BLEND || !(alpha < 1) ? 1 : Math.max(0, alpha);
+      if (a >= 1) for (let i = 0; i < N3; i++) X[i] = S.p[base + i];
+      else for (let i = 0; i < N3; i++) X[i] = S.r[base + i] + (S.p[base + i] - S.r[base + i]) * a;
+      return true;
+    }
+    if (b.st === FROZEN || b.st === FREEZING) {
+      const L = b.local;
+      for (let i = 0; i < N3; i += 3) {
+        X[i] = b.ax + L[i];
+        X[i + 1] = b.ay + L[i + 1];
+        X[i + 2] = b.az + L[i + 2];
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** Bounding centre of a body for the X04 tests → _qc (active: this step's torso centroid; else the anchor). */
+  private centreOf(b: Body): void {
+    const S = this.solver;
+    if (b.st === ACTIVE && b.slot >= 0 && S) S.centroid(b.slot, _qc);
+    else {
+      _qc[0] = b.ax;
+      _qc[1] = b.ay;
+      _qc[2] = b.az;
+    }
+  }
+
+  pointOf(id: number, part: RagdollPart, out: THREE.Vector3, alpha = 1): boolean {
+    const b = this.byId.get(id);
+    if (!b || b.st === GONE || !this.particlesOf(b, _PX, alpha)) return false;
+    partPoint(_PX, 0, part, out);
+    return true;
+  }
+
+  frameOf(id: number, out: THREE.Matrix4, alpha = 1): boolean {
+    const b = this.byId.get(id);
+    if (!b || b.st === GONE || !this.particlesOf(b, _PX, alpha)) return false;
+    frameFromParticles(_PX, 0, b.s, out);
+    return true;
+  }
+
+  rayHit(s: Vec3Like, d: Vec3Like, len: number, pad: number, out: RagdollRayHit): number {
+    let best = -1;
+    let bestT = len;
+    for (let k = 0; k < this.bodies.length; k++) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.linger > 0) continue;
+      this.centreOf(b);
+      if (!segSphere(s.x, s.y, s.z, d.x, d.y, d.z, bestT, _qc[0], _qc[1], _qc[2], 1.3 * b.s + pad)) continue;
+      if (!this.particlesOf(b, _PX, 1)) continue;
+      const t = segVsBody(_PX, 0, b.s, s.x, s.y, s.z, d.x, d.y, d.z, bestT, pad, _surf);
+      if (t < 0 || t > bestT) continue;
+      bestT = t;
+      best = b.id;
+      out.point.copy(_surf.point);
+      out.normal.copy(_surf.normal);
+      out.distance = t;
+      out.owner = b.owner;
+    }
+    out.id = best;
+    return best;
+  }
+
+  nearest(x: number, y: number, z: number, tol: number, out: RagdollRayHit): number {
+    let best = -1;
+    let bestD = tol;
+    for (let k = 0; k < this.bodies.length; k++) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.linger > 0) continue;
+      this.centreOf(b);
+      const dx = x - _qc[0], dy = y - _qc[1], dz = z - _qc[2];
+      const r = 1.3 * b.s + tol;
+      if (dx * dx + dy * dy + dz * dz > r * r) continue;
+      if (!this.particlesOf(b, _PX, 1)) continue;
+      const dd = pointVsBody(_PX, 0, b.s, x, y, z, _surf);
+      if (dd > bestD) continue;
+      bestD = dd;
+      best = b.id;
+      out.point.copy(_surf.point);
+      out.normal.copy(_surf.normal);
+      out.distance = dd;
+      out.owner = b.owner;
+    }
+    out.id = best;
+    return best;
+  }
+
+  movingNear(x: number, y: number, z: number, r: number, minSpeed: number): boolean {
+    const S = this.solver;
+    if (!S) return false;
+    const r2 = r * r;
+    const v = minSpeed * DT;
+    const v2 = v * v;
+    for (let k = 0; k < this.bodies.length; k++) {
+      const b = this.bodies[k];
+      if (b.st !== ACTIVE || b.slot < 0) continue;
+      const q = b.slot * N3 + P.hipL * 3;
+      const dx = S.p[q] - x, dy = S.p[q + 1] - y, dz = S.p[q + 2] - z;
+      if (dx * dx + dz * dz > r2 || dy < -2.5 || dy > 2.5) continue;
+      const mx = S.p[q] - S.o[q], my = S.p[q + 1] - S.o[q + 1], mz = S.p[q + 2] - S.o[q + 2];
+      if (mx * mx + my * my + mz * mz >= v2) return true;
+    }
+    return false;
   }
 
   snapshot(out?: Float32Array): Float32Array {

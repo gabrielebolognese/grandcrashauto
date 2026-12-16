@@ -30,6 +30,8 @@ export const ACT = { Walker: 0, Group: 1, Bench: 2, Bus: 3, Wander: 4, Ambient: 
 /** One pooled pedestrian. Plain data; all logic lives in NpcSystem. */
 export class Npc {
   active = false;
+  /** X04: spawn generation (person ref = pool index + gen: a recycled slot is someone else). */
+  gen = 0;
   app!: Appearance;
   scale = 1;
   // canonical transform (origin on the ground between the feet)

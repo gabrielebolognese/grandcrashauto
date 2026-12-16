@@ -166,6 +166,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - C01 director: thrown actors → `toRagdoll()` (react 'rag', handle hidden, back via onReturn → getUp).
   - Audio: `Sfx.ragdollThud`, Audio `onRagdollImpact` (6/s, 12 near) + oof, `onRagdollScream` (4/s, nearer wins).
 
+- **People as targets** (2026-12-16, ask ASK-T7-mxq2ki4a: X04 charges on people). Walkers have NO colliders (only the
+  5 pooled knockdown capsules exist) and C03 bodies are particles, so everything tests the POSED body analytically.
+  - `src/features/ragdolls/people.ts`: 10 capsules on the 13 particles (`segVsBody` first touch + surface point/normal,
+    `pointVsBody` signed distance, `segSphere` bound), `frameFromParticles` (torso frame: cols left/up/forward,
+    origin = pelvis pivot, no scale), `partPoint`, **`PersonGlue`** (per-slot person ref + offset/normal in that frame;
+    `near / attach / follow / pose / detach`; `GLUE.alarm` switch).
+  - C03 (`IRagdolls`): `pointOf(id, part, out, alpha?)`, `frameOf(id, out, alpha?)`, `rayHit`, `nearest`,
+    `movingNear`; event **`ragdolls.from` {id, collider (knockdown capsule or -1), npc, person, position}** emitted in
+    `NpcSystem.ragdollKnock`.
+  - NpcSystem: `Npc.gen` (bumped in initNpc) → person ref = 1 + i + gen·4096 (> 0), bare C03 body = −id;
+    `personRay / personAt / personFrame (follows walking → S.Ragdoll → lying → getUp; `personFwd` keeps a despawned
+    NPC's ref on the body left behind) / personWithin (mines) / personAlarm (bolts away from the camera screaming, 10 m
+    stare + scatter) / peopleNear`. NPC pose = `evalClip(clipA, tA)` → fkPose → particlesFromBones through the
+    placement (n.body: tumble frame) = the drawn pose (crossfade ignored).
+  - Marked T8 hooks in T7's files: `Weapons.collide` (thrown X04 charges except mines: `npcs.personRay` on the step
+    segment, up to the Rapier hit unless that hit is an 'npc' capsule), `Charges` (glue field, add() → `glue.near`
+    when nothing / a knockdown capsule was hit (tol 0.12 / 0.35), postStep follow → loosen, render exact pose, remove
+    → detach, mines → `personWithin`, info `on: 'person'`).
+  - `ragdoll bomb [N] [c4|timed|sticky] [calm]` (via X04's public `place` on the back: (0, 0.34, −0.13) in the frame).
+
 - **F02 shockwaves** (2026-12-16, task F02 done). `src/features/shockwave/` (feature 'shockwave', slot fx) =
   `ctx.features.shockwave` (`spawn / frontSpeedAt / arrivalAt / dvAt / knockReachAt / lampDim / clear / live / waves`).
   - `ShockwaveSystem.ts`: 4 wave slots (+2 echo slots); front r(t) closed form (nuke 420→340 m/s over 1 km:
@@ -396,6 +416,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   on screen (build rule): if the haze reads too strong, lower `blast.haze.strength` (or 0.07 in the shader); if the
   white-out is too white, `blast.whiteout.nuke`. One smoke run (2026-12-16, slice A) validated the fireball shader.
 - Asked T7 (X01) to pass impulse / dp / sourceRef / collider / dir / normal through fx.blast (their blast path drops them).
+- People as targets open: bullets (X03) could use `npcs.personRay` + a knock (no API yet: add `npcs.knockPerson(ref,
+  v, point)` when T7 asks); falling loose charges (`Charges.fall`) only cast Rapier (a charge dropped on a head lands
+  on the ground); static crowd members (GPU crowds) are not targets until converted. Not seen on screen (build rule):
+  if a glued charge floats off a walker, the NPC crossfade (clipB) / sitDown rootStartZ are ignored in `posedParticles`.
+
 - Agent.ts logs "💥 car exploded" for EVERY legacy `explosion` (T1's file): misleading now that every blast emits it.
 - C03 slice B (landed after A): Walker player ragdoll (`toRagdoll` on car / plane / prop hits via
   `intersectionsWithShape` each frame, blasts ≥ 1.5 m away, landings > 25 m/s; third-person camera on the pelvis;

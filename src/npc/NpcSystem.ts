@@ -7,7 +7,7 @@ import type { GameContext, INpcSystem } from '../game/contracts';
 import { chunkIndex, type Bench, type Vec3, type WanderArea } from '../world/types';
 import { ACT, Npc, S, type AmbientSpot, type Group } from './agent';
 import { PHONE_BIT, randomAppearance, type Appearance } from './appearance';
-import { CLIP, FLEE_STRIDE, RUN_STRIDE, SEAT_H, SIT_BACK, SIT_STAND_Z, WALK_STRIDE, type ClipInfo } from './clips';
+import { CLIP, evalClip, fkPose, FLEE_STRIDE, Pose, RUN_STRIDE, SEAT_H, SIT_BACK, SIT_STAND_Z, WALK_STRIDE, type ClipInfo } from './clips';
 import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial, type NpcUniforms } from './material';
 import { acquireNpcSkin, releaseNpcSkin } from './skin';
 import { buildFar, buildHero, buildMid } from './model';
@@ -19,7 +19,10 @@ import { Avatar } from './Avatar';
 import { AvatarGroup } from './AvatarGroup';
 import { PART } from './model';
 import { blastSpeed, RAG_CFG } from '../features/ragdolls/config';
-import type { RagdollFrom, RagdollReturn, RagdollSource } from '../features/ragdolls/types';
+import type { PersonHit, RagdollFrom, RagdollOwner, RagdollRayHit, RagdollReturn, RagdollSource, Vec3Like } from '../features/ragdolls/types';
+import { NP } from '../features/ragdolls/body';
+import { frameFromParticles, pointVsBody, segSphere, segVsBody } from '../features/ragdolls/people';
+import { particlesFromBones } from '../features/ragdolls/Skin';
 import { len2, len3, setUpdateRange } from './nogc';
 
 /**
@@ -86,6 +89,8 @@ interface Pending {
 
 interface Rag {
   body: RAPIER_T.RigidBody;
+  /** Its capsule collider handle (X04 `ragdolls.from`). */
+  col: number;
   npc: number;
   t: number;
   prev: THREE.Vector3;
@@ -287,7 +292,7 @@ export class NpcSystem implements INpcSystem {
       );
       physics.tag(col, { kind: 'npc', material: 'flesh', id: -1 });
       body.sleep(); // parked asleep far below (always enabled: no broadphase topology changes when used)
-      this.rags.push({ body, npc: -1, t: 0, prev: new THREE.Vector3(), curr: new THREE.Vector3(), prevQ: new THREE.Quaternion(), currQ: new THREE.Quaternion() });
+      this.rags.push({ body, col: col.handle, npc: -1, t: 0, prev: new THREE.Vector3(), curr: new THREE.Vector3(), prevQ: new THREE.Quaternion(), currQ: new THREE.Quaternion() });
     }
 
     this.setupNav();
@@ -650,6 +655,7 @@ export class NpcSystem implements INpcSystem {
     }
     n.scale = n.app.scale;
     n.active = true;
+    n.gen++;
     n.x = x;
     n.y = y;
     n.z = z;
@@ -691,6 +697,7 @@ export class NpcSystem implements INpcSystem {
     if (n.rag >= 0) this.releaseRag(n.rag);
     if (n.ragId >= 0) {
       this.ctx.ragdolls?.disown(n.ragId); // C03: the body stays where it lies, as scenery
+      this.forwardPerson(n); // X04: anything stuck on this person keeps riding the body left behind
       n.ragId = -1;
     }
     if (n.spot >= 0) {
@@ -1987,6 +1994,7 @@ export class NpcSystem implements INpcSystem {
     });
     if (id < 0) return false;
     ref.id = id;
+    const capCol = n.rag >= 0 ? (this.rags[n.rag]?.col ?? -1) : -1; // X04: the knockdown capsule it tumbled on
     this.releaseSlots(n);
     if (n.act !== ACT.Ambient && n.act !== ACT.Wander && n.act !== ACT.Crowd) n.act = ACT.Walker;
     if (n.rag >= 0) this.releaseRag(n.rag);
@@ -2000,6 +2008,8 @@ export class NpcSystem implements INpcSystem {
     n.st = S.Ragdoll;
     n.vis = false;
     this.debug.knocked++;
+    this.fromPos.set(cx, cy, cz);
+    this.ctx.events.emit('ragdolls.from', { id, collider: capCol, npc: n.i, person: this.refOf(n), position: this.fromPos });
     return true;
   }
 
@@ -2029,6 +2039,212 @@ export class NpcSystem implements INpcSystem {
     }
     n.st = S.GetUp;
     this.play(n, n.front ? CLIP.getUpFront : CLIP.getUpBack, 0, 1, 0, true);
+  }
+
+  // ═══════════════════════════════════════ X04: people as targets ═══════════════════════════════════════
+  // Walkers have no colliders and C03 bodies are particles: sticky charges, mines and anything else that must touch a
+  // person test the POSED body (the NPC's current clip frame through its placement = what is drawn) analytically.
+  private pX = new Float32Array(NP * 3);
+  private pPose = new Pose();
+  private pM = new THREE.Matrix4();
+  private pSurf = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  private pHit: PersonHit = { ref: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, ragdoll: -1 };
+  private pBody: RagdollRayHit = { id: -1, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, owner: null };
+  private pNearD = new Float64Array(64);
+  private fromPos = new THREE.Vector3();
+  /** Person refs of NPCs that despawned while their body flew / lay (it stays as scenery) → that body id. */
+  private personFwd = new Map<number, number>();
+
+  /** A person handle for an NPC: pool index + spawn generation (a recycled slot is somebody else). */
+  private refOf(n: Npc): number {
+    return 1 + n.i + n.gen * 4096;
+  }
+
+  private npcOfRef(ref: number): Npc | null {
+    if (!(ref > 0)) return null;
+    const k = ref - 1;
+    const n = this.npcs[k % 4096];
+    return n && n.active && n.gen === Math.floor(k / 4096) ? n : null;
+  }
+
+  /** The person ref of a C03 body: its NPC while that NPC is flying / lying as it, else −id. */
+  private refOfBody(id: number, owner: RagdollOwner | null): number {
+    if (owner && owner.kind === 'npc' && owner.id !== undefined) {
+      const n = this.npcs[owner.id];
+      if (n && n.active && n.st === S.Ragdoll && n.ragId === id) return this.refOf(n);
+    }
+    return -id;
+  }
+
+  private forwardPerson(n: Npc): void {
+    const F = this.personFwd;
+    if (F.size >= 64) {
+      const rd = this.ctx.ragdolls;
+      for (const [k, id] of F) if (!rd || !rd.alive(id)) F.delete(k);
+      if (F.size >= 64) F.clear();
+    }
+    F.set(this.refOf(n), n.ragId);
+  }
+
+  /** The drawn pose of an NPC (its current clip frame through its placement / tumble frame) → this.pX. */
+  private posedParticles(n: Npc): void {
+    const s = n.scale;
+    const m = this.pM;
+    if (n.body) {
+      m.makeRotationFromQuaternion(n.q);
+      const e = m.elements;
+      m.setPosition(n.px - e[4] * HIP_H * s, n.py - e[5] * HIP_H * s, n.pz - e[6] * HIP_H * s);
+    } else m.makeRotationY(n.yaw).setPosition(n.x, n.y, n.z);
+    particlesFromBones(fkPose(evalClip(n.clipA, n.tA, this.pPose)), m, s, this.pX, 0);
+  }
+
+  /** States a scare cannot interrupt (on the ground, mid-dive, flying). */
+  private busyBody(st: number): boolean {
+    return st === S.Ragdoll || st === S.Lying || st === S.GetUp || st === S.Knocked || st === S.Settle || st === S.Fall || st === S.Evade;
+  }
+
+  personRay(o: Vec3Like, d: Vec3Like, len: number, pad = 0.05): PersonHit | null {
+    const H = this.pHit;
+    let bestT = len;
+    let found = false;
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Ragdoll || n.fade < 0.3) continue;
+      const s = n.scale;
+      const cx = n.body ? n.px : n.x, cy = n.body ? n.py : n.y + 0.9 * s, cz = n.body ? n.pz : n.z;
+      if (!segSphere(o.x, o.y, o.z, d.x, d.y, d.z, bestT, cx, cy, cz, 1.3 * s + pad)) continue;
+      this.posedParticles(n);
+      const t = segVsBody(this.pX, 0, s, o.x, o.y, o.z, d.x, d.y, d.z, bestT, pad, this.pSurf);
+      if (t < 0 || t > bestT) continue;
+      bestT = t;
+      found = true;
+      H.ref = this.refOf(n);
+      H.ragdoll = -1;
+      H.distance = t;
+      H.point.copy(this.pSurf.point);
+      H.normal.copy(this.pSurf.normal);
+    }
+    const rd = this.ctx.ragdolls;
+    if (rd) {
+      const B = this.pBody;
+      const id = rd.rayHit(o, d, bestT, pad, B);
+      if (id >= 0 && B.distance <= bestT) {
+        found = true;
+        H.ref = this.refOfBody(id, B.owner);
+        H.ragdoll = id;
+        H.distance = B.distance;
+        H.point.copy(B.point);
+        H.normal.copy(B.normal);
+      }
+    }
+    return found ? H : null;
+  }
+
+  personAt(x: number, y: number, z: number, tol: number): number {
+    let best = 0;
+    let bestD = tol;
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Ragdoll) continue;
+      const s = n.scale;
+      const dx = x - (n.body ? n.px : n.x), dy = y - (n.body ? n.py : n.y + 0.9 * s), dz = z - (n.body ? n.pz : n.z);
+      const r = 1.3 * s + tol;
+      if (dx * dx + dy * dy + dz * dz > r * r) continue;
+      this.posedParticles(n);
+      const dd = pointVsBody(this.pX, 0, s, x, y, z, null);
+      if (dd > bestD) continue;
+      bestD = dd;
+      best = this.refOf(n);
+    }
+    const rd = this.ctx.ragdolls;
+    if (rd) {
+      const id = rd.nearest(x, y, z, bestD, this.pBody);
+      if (id >= 0) best = this.refOfBody(id, this.pBody.owner);
+    }
+    return best;
+  }
+
+  personFrame(ref: number, out: THREE.Matrix4, alpha = 1): boolean {
+    const rd = this.ctx.ragdolls;
+    if (ref < 0) return !!rd && rd.frameOf(-ref, out, alpha);
+    const n = this.npcOfRef(ref);
+    if (!n) {
+      const id = this.personFwd.get(ref);
+      if (id === undefined) return false;
+      if (rd && rd.frameOf(id, out, alpha)) return true;
+      this.personFwd.delete(ref);
+      return false;
+    }
+    if (n.st === S.Ragdoll) return n.ragId >= 0 && !!rd && rd.frameOf(n.ragId, out, alpha);
+    this.posedParticles(n);
+    frameFromParticles(this.pX, 0, n.scale, out);
+    return true;
+  }
+
+  personWithin(x: number, y: number, z: number, r: number, minSpeed = 0.8): boolean {
+    const r2 = r * r;
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Ragdoll) continue;
+      if (!n.body && n.st !== S.Evade && n.st !== S.Fall && n.st !== S.Stumble && n.speed < minSpeed) continue;
+      const dx = (n.body ? n.px : n.x) - x, dz = (n.body ? n.pz : n.z) - z;
+      const dy = (n.body ? n.py - HIP_H * n.scale : n.y) - y;
+      if (dx * dx + dz * dz <= r2 && dy > -2.5 && dy < 2.5) return true;
+    }
+    return this.ctx.ragdolls?.movingNear(x, y, z, r, Math.max(1.5, minSpeed)) ?? false;
+  }
+
+  personAlarm(ref: number): void {
+    const n = this.npcOfRef(ref);
+    if (!n || n.body || this.busyBody(n.st)) return;
+    const s = n.scale;
+    // they bolt away from the camera (into the open, in shot), ±50°, screaming
+    let ux = n.x - this.camPos.x, uz = n.z - this.camPos.z;
+    const l = len2(ux, uz);
+    const a = (l > 0.1 ? Math.atan2(ux, uz) : n.yaw) + rr(-0.9, 0.9);
+    ux = Math.sin(a);
+    uz = Math.cos(a);
+    n.calm = false;
+    this.startFlee(n, ux, uz, rr(5, 8), n.x - ux * 2, n.z - uz * 2);
+    // everyone within 10 m stares, then scatters away from them
+    let k = 0;
+    for (const o of this.npcs) {
+      if (o === n || !o.active || o.body || this.busyBody(o.st)) continue;
+      const dx = o.x - n.x, dz = o.z - n.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 100 || d2 < 1e-4) continue;
+      const d = Math.sqrt(d2);
+      o.calm = false;
+      o.lookX = n.x;
+      o.lookY = n.y + 1.4 * s;
+      o.lookZ = n.z;
+      o.lookT = 2;
+      o.rubber = Math.max(o.rubber, 0.8);
+      this.startFlee(o, dx / d, dz / d, rr(2, 4.5), n.x, n.z);
+      k++;
+    }
+    this.fromPos.set(n.x, n.y, n.z); // (audio adds the head height)
+    this.ctx.events.emit('npcStartled', { position: this.fromPos, count: 1 + k, scream: true, level: 1.2 });
+  }
+
+  peopleNear(x: number, z: number, r: number, max: number, out: Float64Array): number {
+    const D = this.pNearD;
+    const cap = Math.min(max, out.length, D.length);
+    if (cap <= 0) return 0;
+    const r2 = r * r;
+    let k = 0;
+    for (const n of this.npcs) {
+      if (!n.active || n.body || this.busyBody(n.st) || n.fade < 0.5) continue;
+      const dx = n.x - x, dz = n.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2 || (k === cap && d2 >= D[k - 1])) continue;
+      let j = k < cap ? k++ : cap - 1;
+      while (j > 0 && D[j - 1] > d2) {
+        D[j] = D[j - 1];
+        out[j] = out[j - 1];
+        j--;
+      }
+      D[j] = d2;
+      out[j] = this.refOf(n);
+    }
+    return k;
   }
 
   /** C03 `ragdoll here`: an idle-ish clip per person (stable per NPC). */

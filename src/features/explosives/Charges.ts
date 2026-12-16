@@ -10,6 +10,7 @@ import { XCFG } from './config';
 import { chargeModels, type ChargeModel } from './models';
 import type { ExplosivesSound } from './sound';
 import { EXPLOSIVE_KINDS, type ExplosiveKind } from './types';
+import { PersonGlue } from '../ragdolls/people'; // T8 hook (ASK-T7-mxq2ki4a)
 
 /** Charge kinds (index into EXPLOSIVE_KINDS). */
 export const K_STICKY = 0, K_C4 = 1, K_TIMED = 2, K_MINE = 3;
@@ -75,6 +76,8 @@ export class Charges {
   /** Detonation time (game clock), -1 = none. */
   readonly due = new Float64Array(CAP).fill(-1);
   readonly roll = new Float32Array(CAP);
+  /** T8 hook (ASK-T7-mxq2ki4a): charges stuck on people (walkers / C03 bodies have no colliders) ride the body. */
+  readonly glue = new PersonGlue(CAP);
   n = 0;
   hi = 0;
   clock = 0;
@@ -201,6 +204,8 @@ export class Charges {
     this.due[i] = -1;
     this.roll[i] = Math.random() * Math.PI * 2;
     this.attach(i, body, col);
+    // T8 hook (ASK-T7-mxq2ki4a): touching a person (no collider) or a knockdown capsule → it rides that person instead
+    if (k !== K_MINE && (col < 0 ? !body : this.host.ctx.physics.tagOf(col)?.kind === 'npc') && this.glue.near(this.host.ctx, i, this.px[i], this.py[i], this.pz[i], nnx, nny, nnz, col < 0 ? 0.12 : 0.35)) this.body[i] = this.col[i] = -1;
     if (k === K_MINE && this.playerWithin(this.px[i], this.py[i], this.pz[i], XCFG.mineRadius + 1)) this.flags[i] |= F_WAITME;
     this.n++;
     this.countBy[k]++;
@@ -242,6 +247,7 @@ export class Charges {
   remove(i: number): void {
     if (!this.alive[i]) return;
     this.alive[i] = 0;
+    this.glue.detach(i); // T8 hook (ASK-T7-mxq2ki4a)
     this.n--;
     this.countBy[this.kind[i]]--;
     this.body[i] = this.col[i] = -1;
@@ -494,6 +500,7 @@ export class Charges {
         reportError('[explosives] mine query failed', err);
         return;
       }
+      if (best === Infinity && !waitMe && this.host.ctx.npcs.personWithin?.(mx, my, mz, R, XCFG.mineMinSpeed)) best = 0.05; // T8 hook (ASK-T7-mxq2ki4a): people set mines off
       if (best < Infinity) this.pop(i, best);
     }
   }
@@ -527,6 +534,7 @@ export class Charges {
     if (checkStatic) this.staticAcc = 0;
     for (let i = 0; i < this.hi; i++) {
       if (!this.alive[i] || this.flags[i] & (F_POP | F_LOOSE)) continue;
+      if (this.glue.ref[i] !== 0) { if (!this.glue.follow(this.host.ctx, i, this)) this.loosen(i); continue; } // T8 hook (ASK-T7-mxq2ki4a): rides a person
       const bh = this.body[i];
       if (bh < 0) {
         // on the world: its collider streamed out / a building came down → it falls
@@ -672,6 +680,7 @@ export class Charges {
       const a = this.body[i] >= 0 || this.flags[i] & (F_POP | F_LOOSE) ? alpha : 1;
       _p.set(this.ox[i] + (this.px[i] - this.ox[i]) * a, this.oy[i] + (this.py[i] - this.oy[i]) * a, this.oz[i] + (this.pz[i] - this.oz[i]) * a);
       _n.set(this.nx[i], this.ny[i], this.nz[i]);
+      if (this.glue.ref[i] !== 0) this.glue.pose(this.host.ctx, i, _p, _n, alpha); // T8 hook (ASK-T7-mxq2ki4a): exactly on the drawn body
       if (_n.lengthSq() < 1e-6) _n.copy(UP);
       else _n.normalize();
       _q.setFromUnitVectors(UP, _n);
@@ -736,7 +745,7 @@ export class Charges {
       const bh = this.body[i];
       const ch = this.col[i];
       const tag = ch >= 0 ? this.host.ctx.physics.tagOf(ch) : null;
-      const on = this.flags[i] & F_LOOSE ? 'falling' : bh >= 0 ? `body:${tag?.kind ?? (world.getRigidBody(bh) ? 'dynamic' : '?')}` : tag ? `world:${tag.kind}` : 'ground';
+      const on = this.glue.ref[i] !== 0 ? 'person' : this.flags[i] & F_LOOSE ? 'falling' : bh >= 0 ? `body:${tag?.kind ?? (world.getRigidBody(bh) ? 'dynamic' : '?')}` : tag ? `world:${tag.kind}` : 'ground';
       const r3 = (x: number) => Math.round(x * 100) / 100;
       const e: { kind: ExplosiveKind; on: string; offset: number[]; armed?: boolean; fuse?: number } = {
         kind: EXPLOSIVE_KINDS[this.kind[i]], on, offset: bh >= 0 ? [r3(this.lx[i]), r3(this.ly[i]), r3(this.lz[i])] : [r3(this.px[i]), r3(this.py[i]), r3(this.pz[i])],

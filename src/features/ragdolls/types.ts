@@ -72,6 +72,47 @@ export interface RagdollLaunch {
   conscious?: boolean;
 }
 
+/** X04: a named point of a body (`pointOf`). pelvis = the hip midpoint (as pelvisOf), centroid = the torso centroid. */
+export type RagdollPart =
+  | 'pelvis'
+  | 'chest'
+  | 'head'
+  | 'centroid'
+  | 'handL'
+  | 'handR'
+  | 'elbowL'
+  | 'elbowR'
+  | 'kneeL'
+  | 'kneeR'
+  | 'footL'
+  | 'footR';
+
+/** X04: `rayHit` / `nearest` result (REUSED by the caller: pass your own object). */
+export interface RagdollRayHit {
+  id: number;
+  /** LOCAL point on the body surface, normal out of the body. */
+  readonly point: THREE.Vector3;
+  readonly normal: THREE.Vector3;
+  /** Along the ray (rayHit) / to the surface, negative = inside (nearest). */
+  distance: number;
+  /** Who the body belongs to (null = scenery). Read-only. */
+  owner: RagdollOwner | null;
+}
+
+/**
+ * X04 / C03: a person hit by a ray (`npcs.personRay`). `ref` is a PERSON handle that survives every state change:
+ * walking → flying as a ragdoll → lying → getting up (and a body left behind when the NPC despawns). > 0 = an NPC,
+ * < 0 = a C03 body without an NPC (−id). Use it with `npcs.personFrame` / `personAlarm` (or PersonGlue).
+ */
+export interface PersonHit {
+  ref: number;
+  readonly point: THREE.Vector3;
+  readonly normal: THREE.Vector3;
+  distance: number;
+  /** C03 body id when the person is a ragdoll right now, else -1. */
+  ragdoll: number;
+}
+
 export interface RagdollStats {
   /** Simulated bodies now. */
   active: number;
@@ -113,6 +154,23 @@ export interface IRagdolls {
   clear(): void;
   /** Pelvis position of a body (LOCAL); null when the id is gone. */
   pelvisOf(id: number, out: THREE.Vector3): THREE.Vector3 | null;
+  /**
+   * X04 (read-only): a named point of a body → out (LOCAL). alpha = the render interpolation of a flying body (1 = the
+   * last fixed step, what the solver has now). False when the id is gone.
+   */
+  pointOf(id: number, part: RagdollPart, out: THREE.Vector3, alpha?: number): boolean;
+  /**
+   * X04 (read-only): the torso frame of a body → out (LOCAL, rotation + translation, no scale): columns = the person's
+   * left, up (toward the head) and forward (out of the chest); origin = the pelvis pivot. Glue things with an offset in
+   * this frame and they tumble with the body. False when the id is gone.
+   */
+  frameOf(id: number, out: THREE.Matrix4, alpha?: number): boolean;
+  /** X04: the first body the LOCAL segment s + d·t (d unit, t ∈ [0, len]) touches (limb capsules + pad m): its id, else -1. */
+  rayHit(s: Vec3Like, d: Vec3Like, len: number, pad: number, out: RagdollRayHit): number;
+  /** X04: the body whose surface is nearest to p, within tol m (inside counts): its id, else -1. */
+  nearest(x: number, y: number, z: number, tol: number, out: RagdollRayHit): number;
+  /** X04 mines: is a body moving faster than minSpeed m/s within r m (horizontal, ±2.5 m in height) of the point? */
+  movingNear(x: number, y: number, z: number, r: number, minSpeed: number): boolean;
   /** Is this body still simulated / lying around? */
   alive(id: number): boolean;
   /** Get up as soon as possible (the player pressing a key): no lying time once it has settled. */
@@ -152,6 +210,26 @@ declare module '../../game/contracts' {
      * x, y, z, yaw, scale (5 floats each, taken before the jolt) go into `out`. Returns the count.
      */
     zap?(center: THREE.Vector3, radius: number, max: number, out: Float32Array | null): number;
+    /**
+     * X04: the first PERSON the LOCAL segment o + d·t (d unit, t ∈ [0, len]) touches: standing / walking / sitting /
+     * knocked NPCs (their posed body: limb capsules) and C03 bodies (flying or lying), within pad m (default 0.05).
+     * The result is REUSED (copy it); null = nobody.
+     */
+    personRay?(o: Vec3Like, d: Vec3Like, len: number, pad?: number): PersonHit | null;
+    /** X04: the person whose body surface is within tol m of the LOCAL point (nearest wins): their ref, 0 = nobody. */
+    personAt?(x: number, y: number, z: number, tol: number): number;
+    /**
+     * X04: where a person is NOW → out (LOCAL torso frame, origin = pelvis pivot, no scale; same layout as
+     * ragdolls.frameOf): walking, sitting, knocked, flying as a ragdoll, lying, getting up. alpha = render
+     * interpolation of a flying body. False = the person is gone.
+     */
+    personFrame?(ref: number, out: THREE.Matrix4, alpha?: number): boolean;
+    /** X04 mines: is someone moving within r m of the point (a walker faster than minSpeed m/s, a tumbling / flying body)? */
+    personWithin?(x: number, y: number, z: number, r: number, minSpeed?: number): boolean;
+    /** X04: something deadly is stuck on that person: they run off screaming and the people around them scatter. */
+    personAlarm?(ref: number): void;
+    /** X04 / films: up to `max` standing people nearest to (x, z) LOCAL within r → their refs (nearest first). Count. */
+    peopleNear?(x: number, z: number, r: number, max: number, out: Float64Array): number;
   }
 }
 
@@ -167,5 +245,11 @@ declare module '../../core/events' {
     ragdollStyle: { position: THREE.Vector3; kind: 'upright' | 'roof' | 'seat' };
     /** C03: airborne > 0.8 s above 12 m/s (audio: a scream, nearest first). */
     ragdollScream: { position: THREE.Vector3; speed: number };
+    /**
+     * C03 → X04: an NPC just became the C03 body `id`. collider = the Rapier knockdown capsule it was tumbling on
+     * (-1 = none; that capsule is parked under the world right after), npc = pool index, person = its person ref
+     * (npcs.personFrame keeps following it through the flight, lying and getting up). position REUSED (pelvis).
+     */
+    'ragdolls.from': { id: number; collider: number; npc: number; person: number; position: THREE.Vector3 };
   }
 }

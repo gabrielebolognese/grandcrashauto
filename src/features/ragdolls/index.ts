@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import { RAG_CFG } from './config';
+import { GLUE } from './people';
 import { RagdollSystem } from './system';
 import type { IRagdolls } from './types';
 
@@ -40,6 +41,10 @@ registerFeature({
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
+const _q = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _M = new THREE.Matrix4();
+const REFS = new Float64Array(16);
 /** Centre of the last `ragdoll here` block (LOCAL), so `ragdoll blast` / `launch` find the people. */
 let block: THREE.Vector3 | null = null;
 let blockOff = new THREE.Vector3();
@@ -139,6 +144,36 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
       sys.showBlast(_p, radius);
       return `ok: ragdoll blast r=${radius.toFixed(0)} m at ${speed.toFixed(0)} m/s: ${people} people + ${bodies} lying bodies thrown`;
     }
+    case 'bomb':
+    case 'bombs':
+    case 'stick': {
+      // X04 charges on people's backs: they run off screaming, the crowd scatters, then `detonate` (timed: 5 s)
+      const ex = ctx.features.explosives;
+      if (!ex) return 'error: the explosives feature (X04) is off';
+      const npcs = ctx.npcs;
+      if (!npcs.peopleNear || !npcs.personFrame) return 'error: no pedestrians in this build';
+      const n = Math.max(1, Math.min(12, Math.round(plain[0] ?? 3)));
+      const kind = words.some((w) => w.startsWith('stick')) ? 'stickyBomb' : words.some((w) => w.startsWith('time')) ? 'timedBomb' : 'c4';
+      target(ctx, words, _p);
+      const k = npcs.peopleNear(_p.x, _p.z, 40, n, REFS);
+      if (!k) return 'error: nobody standing near the crosshair (ragdoll here 30 first)';
+      GLUE.alarm = !words.includes('calm');
+      let stuck = 0;
+      try {
+        for (let j = 0; j < k; j++) {
+          if (!npcs.personFrame(REFS[j], _M)) continue;
+          // between the shoulder blades (torso frame: +Y up the spine, +Z out of the chest), facing back
+          _q.set(0, 0.34, -0.13).applyMatrix4(_M);
+          _n.set(0, 0.15, -1).transformDirection(_M);
+          if (ex.place(kind, _q, _n)) stuck++;
+        }
+      } finally {
+        GLUE.alarm = true;
+      }
+      const what = kind === 'c4' ? 'C4 bricks' : kind === 'timedBomb' ? 'timed bombs (5 s)' : 'sticky bombs';
+      const then = kind === 'timedBomb' ? 'they go off by themselves' : `then: detonate ${kind === 'c4' ? 'c4' : 'sticky'}`;
+      return stuck > 0 ? `ok: ${stuck} ${what} stuck on people's backs${words.includes('calm') ? '' : ' (they run off screaming, the crowd scatters)'}; ${then}` : 'error: X04 could not place the charges';
+    }
     case 'clear':
       sys.clear();
       return 'ok: every body handed back';
@@ -146,14 +181,14 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
     case 'stats':
       return JSON.stringify(sys.json());
     default:
-      return 'error: ragdoll here [N] [dist] | launch [N] [speed V] | blast [radius R] [speed V] [crosshair] | clear | status';
+      return 'error: ragdoll here [N] [dist] | launch [N] [speed V] | blast [radius R] [speed V] [crosshair] | bomb [N] [c4|timed|sticky] [calm] | clear | status';
   }
 }
 
 registerAgentCommand(
   'ragdoll',
   command,
-  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed 16] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair; the pile lands inside the radius so a second blast throws it again) · ragdoll clear · ragdoll status → {active, frozen, launched, styles}',
+  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed 16] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair; the pile lands inside the radius so a second blast throws it again) · ragdoll bomb [N=3] [c4|timed|sticky] [calm] (X04 charges stuck on the backs of the N people nearest the last `here` block / crosshair: they run off screaming and the crowd scatters; then `detonate`, timed ones go off in 5 s; the charges ride the bodies through the flight) · ragdoll clear · ragdoll status → {active, frozen, launched, styles}',
   { feature: NAME },
 );
 
@@ -166,9 +201,9 @@ registerCodex({
   category: 'People',
   feature: NAME,
   controls: {
-    pc: 'Nothing to press: hit people with anything (car, blast, plane, another flying body). K = slow-mo makes it sing. They lie where they fell until the next blast throws the pile again, then they get up.',
-    pad: 'Nothing to press: hit people with anything. SLOWMO button for bullet time.',
-    phone: 'Nothing to press: hit people with anything. ⏱ chip for slow-mo. Fewer bodies at once, same feel.',
+    pc: 'Nothing to press: hit people with anything (car, blast, plane, another flying body). K = slow-mo makes it sing. They lie where they fell until the next blast throws the pile again, then they get up. A sticky bomb / C4 / timed bomb thrown at someone sticks to them: they run off screaming and it rides their body through the blast.',
+    pad: 'Nothing to press: hit people with anything. SLOWMO button for bullet time. Throw a sticky bomb at someone: it stays on them.',
+    phone: 'Nothing to press: hit people with anything. ⏱ chip for slow-mo. Fewer bodies at once, same feel. Sticky bombs stick to people.',
   },
   tryIt: 'become car; ragdoll here 40 120; autoslowmo on',
 });
