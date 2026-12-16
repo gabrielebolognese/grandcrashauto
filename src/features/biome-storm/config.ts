@@ -38,6 +38,8 @@ export const BS = defineFeatureConfig('biomeStorm', {
   // ── tesla lines ──
   /** D01 hit points of each D03 section of a tower (≈ a jet crash or ~10 missiles at the foot topples it). */
   teslaSegHp: 6000,
+  /** Share of realm bolts that hit a roadside rod ahead of you while you are on a storm road. */
+  roadShare: 0.25,
   // ── lightning trees ──
   /** D01 hit points of each of the 5 trunk sections (a jumbo crash ≈ 15,000). */
   treeSegHp: 14000,

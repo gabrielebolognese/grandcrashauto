@@ -247,6 +247,25 @@ export function treeBranchGeo(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+// ─────────────────────────────── road lightning rods ───────────────────────────────
+
+/** A 16 m roadside lightning rod in metres: a concrete foot, a steel mast with a collar, a glowing cyan tip. */
+export function rodGeo(): THREE.BufferGeometry {
+  const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const parts: THREE.BufferGeometry[] = [
+    box(0, 0.4, 0, 1.1, 0.8, 1.1, 0x3a3a42),
+    tube(P(0, 0.8, 0), P(0, 15.2, 0), 0.14, 0.08, 6, 0x7a808e),
+    tube(P(0, 12.6, 0), P(0, 12.9, 0), 0.32, 0.32, 8, 0x6a707e, 0.25),
+    tube(P(0, 15.2, 0), P(0, 16.3, 0), 0.08, 0.01, 5, 0xc0c8d8),
+  ];
+  const tip = new THREE.IcosahedronGeometry(0.2, 0);
+  tip.translate(0, 16.1, 0);
+  parts.push(paint(tip, 0x9ff8ff, 1.4));
+  // reflective cyan stud at the foot (the road's studs)
+  parts.push(box(0, 0.82, 0.56, 0.3, 0.12, 0.04, STORM.tesla, 0.8));
+  return merge(parts);
+}
+
 // ─────────────────────────────── the material ───────────────────────────────
 
 let MAT: THREE.MeshStandardMaterial | null = null;

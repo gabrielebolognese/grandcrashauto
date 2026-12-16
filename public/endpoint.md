@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 518 · 2026-12-16
+Endpoint version: 519 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1144,6 +1144,11 @@ plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning
   `fly viper agl 600 speed 220 target anvilgate` homes through it.
 - **The Glass Bowl:** a 400 m crater pre-fused into blue glass by one colossal bolt (Teleport → Places, `storm bowl go
   [ground]`).
+- **Storm roads:** a 16 m lightning rod with a glowing tip stands on the shoulder every 100 m (alternating sides).
+  While you drive a storm road a quarter of the realm's bolts hit a rod ahead of you: the strikes walk along the road
+  beside you.
+- **The wall cloud:** from outside, the realm's border is a 3 km black curtain of cloud on the horizon, flickering
+  with lightning inside (up to 90 km away).
 - Ball lightning (F05) rolls 4× more often inside.
 
 Commands: `storm [status | go | core | bolt [super] | superbolt | glass [here] | bowl go [ground] | tesla …]`,
@@ -6896,6 +6901,8 @@ then fly a lap and come back: the wrecks are still on the road (`bodies` shows t
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v519 · 2026-12-16:** Storm roads now have lightning rods every 100 m and the bolts walk along the shoulders beside you; from outside, the realm shows as a black 3 km wall of cloud flickering on the horizon. Try: storm go car, drive.
 
 - **v518 · 2026-12-16:** Every moving body is now budgeted: over the quality cap the farthest, least important bodies sleep, settled wrecks freeze in place for the whole session and fly again when a blast or your car hits them; heavy physics turns into slight slow-mo instead of stutter. Try: blow up a convoy, then type 'bodies' (or god menu World > Physics > Clean up world).
 

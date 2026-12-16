@@ -87,6 +87,8 @@ export class RealmCore {
   readonly sources: (() => readonly RealmTarget[])[] = [];
   /** Dedicated timer for the nearest lightning tree (struck at least every 4 s while you are near it). */
   treeTarget: (() => RealmTarget | null) | null = null;
+  /** A road rod ahead of you (the walking strikes along storm roads). */
+  roadTarget: (() => RealmTarget | null) | null = null;
 
   private next = 1.5;
   private nextTree = 2;
@@ -187,6 +189,11 @@ export class RealmCore {
         this.planeBolts++;
         return S.strike({ to: _to.copy(ctx.planes.state.position), plane: tracked, superbolt, source: 'realm' });
       }
+    }
+    // on a storm road: the bolts walk along the shoulders beside you (a rod ahead)
+    if (this.roadTarget && Math.random() < BS.roadShare) {
+      const T = this.roadTarget();
+      if (T) return this.boltTo(S, T, superbolt, 'realm.road');
     }
     const around = this.player(_p);
     const pt = S.targeting.randomPoint(around, BS.radius, _q);

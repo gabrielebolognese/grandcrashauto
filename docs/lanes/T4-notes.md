@@ -512,6 +512,46 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     variant / 25 % at Mayhem+). T5 hook in `src/highway/style/neonMaterial.ts` (`nRoadPower`): the R02 neon roads read
     `NEON_UNIFORMS.uNeonCut/uNeonCutB/uNeonCity` and go dark with the city. None of it was run in a browser.
 
+- **B25 Storm realm** — def `src/terrain/biomes/defs/b25-storm.ts` (black gloss plains, basalt ridges, mesas, fulgurite
+  fields with glass veins (style crystal), scorched ground + glass Lichtenberg streaks around lightning trees, the Glass
+  Bowl in the height; scatter: fulgurite builder `src/terrain/models/builders/fulgurite.ts` (glass, shatter), dead trees
+  (foliage + topple so E03 / F05 treat them as trees), rods, scrap, dark boulders; `giants: []`), pure kit
+  `src/terrain/storm/kit.ts` (palette, lattices: bowl 14 km, tree 10 km, tesla 8 km, anvil 1.6 km; salts 6501–6531;
+  `treeDist` leaves its site in TREE_HIT). Live module `src/features/biome-storm/` (feature name **`biomeStorm`** =
+  `ctx.features.biomeStorm`, fx slot order 6, ids ['B25']):
+  - `core.ts`: `realmWeightAt`, `stormCoreAt` (0 outside, (w − 0.5)·0.8 in the blend, 0.4 + 0.6·margin/2 km inside),
+    RealmCore = `realmWeight` (E03 + W07 defer > 0.5), the realm scheduler (0.8–2.5 s / max(0.35, core) / E03 rate,
+    ≤ 3 s; superbolt 1/8; 14 % your plane; 25 % a road rod ahead; else `targeting.pick` around a random point → exact
+    strike), the tree timer (2–3.8 s), E03 target provider (`targeting.providers`, E03 hook added: sources = tesla
+    heads, anvils (floating: bolt from above), tree crowns, road rods + scatter rods / fulgurites via scatterNear),
+    F05 `ballRate` = 4 inside (F05 field added).
+  - `glass.ts` (W06 `glass` craters r 40–100, ≤ 40, re-light the nearest at the cap, fx-pool rim/floor glow 20 s,
+    steam, F02 ring, flash) + T4 hooks in T3's `src/terrain/gen/mods.ts` (`modGlass`) and `gen/biome.ts` (blue glass +
+    crystal style). `reactions.ts`: fulgurite glow wave (fx glow pool, birth `delay` = d / 260 m/s, no draw call).
+  - `arcs.ts` ArcMesh: 16 slots, CPU camera-facing ribbons (core + halo), ONE draw, persistent arcs (gates) + timed.
+  - `models.ts`: ONE MeshStandardMaterial patch (`aGlow` vec4 per vertex, `aFlash` per instance) + geometries
+    (tesla section near/far + head, anvil, tree section + glass branch, road rod). Instance matrices are relative to
+    each top-level group/mesh position (core shifts them).
+  - `tesla.ts`: lines (kit) accepted when both ends are in the realm, 6 exponential-taper sections + head per tower
+    (3 draws), physics + ONE D03 column within 1.6 km (hp `teslaSegHp` 6000/section; spec's 120,000 is unreachable),
+    D03 frames drawn (head = crown segment), zaps every 2–4 s within 400 m (your plane: real E03 bolt from the head,
+    4 s cooldown), overload (topple / 2 strikes in 10 s / command) → nova (F01 storm medium, D01 electric 60 m) →
+    neighbours arc 0.8 s → blow both ways, ≤ 8, stump bolt 0.3 s later, D03 topple (built on demand ≤ 9 km, `pinT`).
+  - `anvils.ts`: 1 draw, colliders + D01 (`anvilHp` 4000, electric × 0.05) within 2.5 km, drop = own kinematic fall
+    (g × 1.4, tumble, crater cut 0.6 s ahead, F01 huge storm + F02 huge + debris, director request with a proxy),
+    landed anvils stay (colliders, `landed` map). Gates: pairs < 600 m (PAIR_OFFS), nearest ≤ 8 (low 4) get a
+    persistent arc; crossing = segment-segment distance < `gateR` 55 m, `inside` latch + 1.5 s cooldown → one E03 bolt.
+  - `tree.ts`: 5 D03 sections + ~32 instanced branches (roots too) riding their section (F · T(−rest centre) · B · M),
+    hotTarget = random glass tip / crown, strike flare + arc down the trunk + foot ring, fell via D03 (`treeSegHp` 14k).
+  - `roads.ts`: rods every 100 m on highway edges within 1.4 km (alternating shoulders), 1 draw; `wall.ts`: wall cloud
+    shell (cylinder arc around the nearest storm site through its border on your side, own shader, depth-clamped),
+    only beyond ring-4 radius − 120 km. Draws: arcs 1 + tesla 3 + anvils 1 + trees 2 + rods 1 + wall 1.
+  - Commands `storm …`, `tesla …`, `anvilgate` (alias gate), `anvil`, `lightningtree` (alias stormtree; `tree` is T3's
+    alias of `trees`), `glass`; places storm.tree / tesla / anvilGate / bowl; target words anvilgate / anvil / tesla /
+    lightning tree + aim provider; god items Chaos → Storm realm; Codex B25; `?stormtest`.
+  - The one B25 smoke run (`--params stormtest --scenario idle --seconds 200`): no page / shader errors, the realm
+    rendered (anvils, bolts, E03 tail fire on the jet). The later chain steps' results were not logged in time.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -603,11 +643,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - E08: push `apocalypse` (registered in chaos/sky.ts) at the omen, `meteors.winter(60)` for the aftermath; the spec's
   black sun with a white corona needs a sky-shader feature (F16's `eclipse` when it lands, else ask T3 for one).
   E09: register `moonfall` itself; `impactWinter` already exists (meteors/skies.ts) → `meteors.winter(180)`.
-  B25: keep T3's `sky: { preset: 'storm' }` line; expose `realmWeight` on `ctx.features.biomeStorm` (W07 + E03 defer).
   B26 / B27: keep `sky: { preset: 'neon' }`.
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
 - F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).
-- B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
+- B25 follow-ups: `scripts/scenarios/b25.mjs` skipped (user rule). Tesla buzz / 'tempest' music need F11 / F14
+  (data in the def). Puddle flashes = the env flash on the mirror water only. R02 (T5) could render the storm road
+  style (black wet asphalt, cyan studs) from the def's `road` data; our rods stand on the shoulders already. Unverified
+  in a browser: the tesla chain, anvil drop, gates, tree fall, wall cloud (the smoke run ended before them).
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
   tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
 - E01 follow-ups: when B09 lands, switch `B09Volcanoes` duck typing to its real types (field names, `near()` ABSOLUTE?)

@@ -21,9 +21,13 @@ import { stormMaterial } from './models';
 import { TeslaLines, type Tower } from './tesla';
 import { Anvils } from './anvils';
 import { LightningTrees } from './tree';
+import { RoadRods } from './roads';
+import { WallCloud } from './wall';
+import { CONFIG } from '../../config';
 import { warmMaterials } from '../../core/warm';
 
 const NAME = 'biomeStorm';
+const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('stormtest');
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -55,6 +59,8 @@ export class StormRealm implements FeatureSystem {
   readonly tesla: TeslaLines;
   readonly anvils: Anvils;
   readonly trees: LightningTrees;
+  readonly rods: RoadRods;
+  readonly wall: WallCloud;
   private offs: (() => void)[] = [];
   /** The realm's things are drawn (near the realm). */
   private on = false;
@@ -66,7 +72,13 @@ export class StormRealm implements FeatureSystem {
     this.tesla = new TeslaLines(ctx, this.core, this.arcs);
     this.anvils = new Anvils(ctx, this.arcs);
     this.trees = new LightningTrees(ctx, this.arcs);
-    this.core.sources.push(() => this.tesla.targets, () => this.anvils.targets, () => this.trees.targets);
+    this.rods = new RoadRods(ctx);
+    this.wall = new WallCloud(ctx);
+    this.core.sources.push(() => this.tesla.targets, () => this.anvils.targets, () => this.trees.targets, () => this.rods.targets);
+    this.core.roadTarget = () => {
+      const p = this.core.player(_tp);
+      return this.rods.ahead(p.x, p.z);
+    };
     this.core.treeTarget = () => {
       const p = this.core.player(_tp);
       return this.trees.hotTarget(p.x, p.z);
@@ -86,7 +98,7 @@ export class StormRealm implements FeatureSystem {
   init(): void {
     const { ctx } = this;
     const ev = ctx.events;
-    ctx.engine.scene.add(this.arcs.mesh, this.tesla.group, this.anvils.group, this.trees.group);
+    ctx.engine.scene.add(this.arcs.mesh, this.tesla.group, this.anvils.group, this.trees.group, this.rods.mesh, this.wall.mesh);
     this.arcs.setQuality(ctx.quality.level === 'low');
     this.offs.push(
       ev.on('strike', (e) => this.onStrike(e.position, e.target, e.superbolt)),
@@ -100,6 +112,7 @@ export class StormRealm implements FeatureSystem {
       ev.on('originShift', ({ delta }) => {
         this.arcs.shift(delta.x, delta.z);
         this.anvils.shift(delta.x, delta.z);
+        this.rods.shift(delta.x, delta.z);
       }),
       ev.on('qualityChanged', () => this.arcs.setQuality(ctx.quality.level === 'low')),
     );
@@ -107,6 +120,7 @@ export class StormRealm implements FeatureSystem {
 
   warmup(): void {
     this.arcs.warm(this.ctx);
+    this.wall.warm();
     warmMaterials(this.ctx, [{ material: stormMaterial(), instanced: true, geometry: this.tesla.geometries()[0] }]);
   }
 
@@ -125,12 +139,23 @@ export class StormRealm implements FeatureSystem {
     this.tesla.onStrike(p);
     this.anvils.onStrike(p);
     this.trees.onStrike(p);
+    this.rods.onStrike(p);
     this.react.strike(_v.set(p.x, air ? gy : p.y, p.z), superbolt && !air);
     if (superbolt && !air && target !== 'water' && target !== 'plane') this.glass.add(_w.set(p.x, gy, p.z), 'superbolt');
   }
 
+  private testT = TEST ? 0 : -1;
+  private testT2 = 0;
+
   update(dt: number): void {
     const { ctx } = this;
+    // ?stormtest: the whole realm chain after autostart (one smoke run)
+    if (this.testT2 > 0 && (this.testT2 -= dt) <= 0) console.warn('[biomeStorm] stormtest status:', JSON.stringify(this.status()));
+    if (this.testT >= 0 && ctx.game.state === 'driving' && (this.testT += dt) > 1.5) {
+      this.testT = -1;
+      this.testT2 = 21;
+      console.warn('[biomeStorm] stormtest:', ctx.commands.run('storm go agl 600 viper; wait 4; tesla go agl 300; wait 3; tesla topple nearest; wait 3; storm tree go agl 500; wait 3; storm tree strike super; wait 1; anvilgate go viper; wait 2; anvil drop nearest; wait 1; glass here; storm superbolt; wait 2; storm status'));
+    }
     this.core.update(dt);
     this.glass.update(dt);
     const near = this.core.nearWeight > 0 && !(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
@@ -141,13 +166,22 @@ export class StormRealm implements FeatureSystem {
       this.tesla.update(dt, f.x + o.x, f.z + o.z, p.x, p.y, p.z);
       this.anvils.update(dt, f.x + o.x, f.z + o.z);
       this.trees.update(dt, f.x + o.x, f.z + o.z);
+      this.rods.update(dt, p.x, p.z, this.core.realmWeight > 0.3);
       this.on = true;
     } else if (this.on) {
       this.on = false;
       this.tesla.clear();
       this.anvils.clear();
       this.trees.clear();
+      this.rods.clear();
     }
+    // the wall cloud on the horizon: only out in the farthest ring (no storm realm is nearer than ring 4)
+    const pw = this.core.player(_tp);
+    const o2 = ctx.origin.offset;
+    const ax = pw.x + o2.x;
+    const az = pw.z + o2.z;
+    const r4 = CONFIG.terrain.rings.radii[3] ?? 700000;
+    if (len2(ax, az) > r4 - 120000 || this.wall.shown) this.wall.update(dt, ax, az, this.core.realmWeight);
     this.arcs.update(dt, ctx.engine.camera);
   }
 
@@ -159,6 +193,8 @@ export class StormRealm implements FeatureSystem {
     this.tesla.dispose();
     this.anvils.dispose();
     this.trees.dispose();
+    this.rods.dispose();
+    this.wall.dispose();
     this.arcs.dispose();
   }
 
@@ -173,6 +209,8 @@ export class StormRealm implements FeatureSystem {
       tesla: { ...this.tesla.stats },
       anvils: { ...this.anvils.stats },
       trees: { ...this.trees.stats },
+      rods: this.rods.stats.rods,
+      wallCloud: this.wall.shown,
       arcs: this.arcs.alive,
     };
   }
