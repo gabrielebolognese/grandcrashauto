@@ -105,6 +105,9 @@ export interface AnimalsApi {
   stampedeAt?(center: THREE.Vector3, radius: number): number;
   /** Throw the animals within `radius` of a LOCAL point outward at ~speed m/s (blasts do it by themselves). */
   launchAt?(center: THREE.Vector3, radius: number, speed: number): number;
+  // T4 hook (F07): tornado vortex. Animals within radius (horizontal) of (cx, cz) ask `field(x, y, z, vx, vy, vz, out)`
+  // (LOCAL) for a velocity change (m/s, false = leave it): standing ones are launched with it, flying ones kicked.
+  vortex?(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number;
   /** F02 shock front: animals in the horizontal annulus [inner, outer] of a LOCAL centre fly outward at dv m/s. */
   ringLaunch?(center: THREE.Vector3, inner: number, outer: number, dv: number): number;
   /** Animals in every herd. */

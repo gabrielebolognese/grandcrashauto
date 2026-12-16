@@ -477,6 +477,38 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  // T4 hook (F07): tornado vortex (IRagdolls.vortex): the field decides each body's velocity change.
+  private readonly vtxOut = new THREE.Vector3();
+  vortex(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number {
+    const S = this.solver;
+    if (!S || !(radius > 0)) return 0;
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      let vx = 0, vy = 0, vz = 0;
+      if (b.st === ACTIVE) {
+        S.centroid(b.slot, _c0);
+        const q = b.slot * N3;
+        vx = (S.p[q] - S.o[q]) / DT;
+        vy = (S.p[q + 1] - S.o[q + 1]) / DT;
+        vz = (S.p[q + 2] - S.o[q + 2]) / DT;
+      } else {
+        _c0[0] = b.ax;
+        _c0[1] = b.ay;
+        _c0[2] = b.az;
+      }
+      const dx = _c0[0] - cx, dz = _c0[2] - cz;
+      if (dx * dx + dz * dz > radius * radius || !field(_c0[0], _c0[1], _c0[2], vx, vy, vz, this.vtxOut)) continue;
+      const o = this.vtxOut;
+      if (b.st === ACTIVE) this.kick(b, o.x, o.y, o.z, 1.5);
+      else if (!this.wake(b, o.x, o.y + 4, o.z, 2)) continue;
+      b.conscious = !!b.owner;
+      n++;
+    }
+    return n;
+  }
+
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number {
     const S = this.solver;
     if (!S || radius <= 0) return 0;

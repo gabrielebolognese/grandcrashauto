@@ -151,6 +151,9 @@ export interface IRagdolls {
    * c, pulled toward the shell (m from c), at most dv m/s of change per call. Returns how many.
    */
   swirl?(c: Vec3Like, radius: number, shell: number, swirl: number, dv: number): number;
+  // T4 hook (F07): tornado vortex. Bodies within radius (horizontal) of (cx, cz) ask `field(x, y, z, vx, vy, vz, out)`
+  // (centroid + velocity, LOCAL) for a velocity change written to out (m/s); false = leave that body. Returns how many.
+  vortex?(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number;
   /** H02 Nova Beam: bodies within r of the LOCAL segment s + d·t (d unit, t ∈ [0, len]) fly along d at `speed` m/s. */
   alongSegment?(s: Vec3Like, d: Vec3Like, len: number, r: number, speed: number): number;
   /**

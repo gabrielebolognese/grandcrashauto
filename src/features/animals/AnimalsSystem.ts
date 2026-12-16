@@ -233,6 +233,11 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     return this.herdsSys?.scareAt(center.x, center.z, radius, 1) ?? 0;
   }
 
+  // T4 hook (F07): tornado vortex (AnimalsApi.vortex)
+  vortex(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number {
+    return this.herdsSys?.vortex(cx, cz, radius, field) ?? 0;
+  }
+
   launchAt(center: THREE.Vector3, radius: number, speed: number): number {
     return this.herdsSys?.launchAt(center, radius, speed) ?? 0;
   }

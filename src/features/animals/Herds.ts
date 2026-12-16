@@ -756,6 +756,27 @@ export class Herds {
     return n;
   }
 
+  // T4 hook (F07): tornado vortex: every animal within r (horizontal) of (cx, cz) gets field()'s velocity change.
+  vortex(cx: number, cz: number, r: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number {
+    let n = 0;
+    for (const h of this.herds) {
+      for (const i of h.members) {
+        const B = this.st[i] === AST.rag && this.rag[i] >= 0 && this.rags ? this.rags.bodies[this.rag[i]] : null;
+        const x = B ? B.p[0] : this.x[i], y = B ? B.p[1] : this.y[i], z = B ? B.p[2] : this.z[i];
+        const dx = x - cx, dz = z - cz;
+        if (dx * dx + dz * dz > r * r) continue;
+        const tum = this.st[i] === AST.tumble;
+        const vx = B ? (B.p[0] - B.q[0]) * 60 : tum ? this.vx[i] : 0;
+        const vy = B ? (B.p[1] - B.q[1]) * 60 : tum ? this.vy[i] : 0;
+        const vz = B ? (B.p[2] - B.q[2]) * 60 : tum ? this.vz[i] : 0;
+        if (!field(x, y, z, vx, vy, vz, _ev)) continue;
+        this.launch(i, _ev.x, _ev.y, _ev.z, null, 'blast');
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Throw the animals within r of c outward at ~speed m/s (commands, other features). */
   launchAt(c: THREE.Vector3, r: number, speed: number): number {
     return this.blast(c, r, speed, r * 4, 0.6, 'hero');

@@ -552,6 +552,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - The one B25 smoke run (`--params stormtest --scenario idle --seconds 200`): no page / shader errors, the realm
     rendered (anvils, bolts, E03 tail fire on the jet). The later chain steps' results were not logged in time.
 
+- **F07 Tornadoes** — `src/features/tornado/` (feature `tornado`, preVehicle slot, ids ['F07']; API `ctx.features.tornado`
+  = TornadoSystem: `spawn({at, size, chase, fire, yaw}) / end(id?) / endAll(now?) / steer(ax, az) / setChase / ignite /
+  positionOf / status`). Config `CONFIG.features.tornado` (config.ts: sizes table, coreK, inflow, updraft, caps…).
+  - `Tornado.ts`: twisters in ABSOLUTE x/z (nothing to shift), y eased to ground / water. Fixed step: path (wander noise,
+    chase = 0.8 × player speed 6–25 m/s, steer), scan every 0.25 s (ONE reused `RAPIER.Ball(3 rc)`, module-level visitor:
+    dynamic → candidates, kinematic → `traffic.wake`, fixed `prop` tags in the core → `props.topple`), captured SoA list
+    (nearest first, cap 40/20/12, kept while inside 3·rc(h) below ceiling + 80), the rest pushed horizontally. Vortex:
+    wind(h) with the funnel's radius profile + bend, impulses (W − v)·k·m·dt, tumble torque about the tangent, fling at
+    the ceiling (setLinvel tangential + 0.3 outward + flingUp 18) then a 7 s cooldown ring. Ragdolls + C05 animals at
+    10 Hz through `field()` (hooks below). Damage tick 0.5 s: D01 'impact' (smooth, 1.5 rc, push false) + 'fire' when a
+    firenado, `npcs.shock(base, 0.9 rc)` (people → ragdolls, crowds flee), `traffic.panic`, `terrain.hitTrees` box along
+    the path, `blastTrees(0.5 rc)` 1×/s for big+. Firenado: `ctx.fire.at()` at 5 points or a legacy `explosion` < 6 s old
+    within 1.4 rc for 2 s → 20 s (refreshes; `fire` word = forever): fuelFire + `fire.ignite` every 30 m, flames on
+    lifted bodies. Waterspout = `waterAt > ground` (white look, vapour skirt). Junk: D01 `debris.burst` 2/s at the base
+    (real bodies → they get captured). Player plane in the funnel: wind + angvel jolts, D01 hits (jumbo 30 %/s).
+    Player car flung → `holdTimeScale('tornado', 0.45)` 1.4 s, toasts (fling height, landing distance), bigMoment.
+    Roar = re-triggered `meteors.sfx` roar (2.6 s every 2 s, gain by distance) until F11. Sky = W07 preset `tornado`
+    (sky.ts) weighted by camera distance; `env.holdWeather('tornado','storm')` while any lives. Cloud bolts via E03
+    `arc` (70 %) / `strike` beside the funnel (30 %) every 4–8 s. R (`carReset`) = endAll(now).
+  - `Funnel.ts`: ONE instanced draw for every shell of every tornado (InstancedBufferGeometry, 3 × 3 instances, 1.5k
+    tris per shell) + ONE for every wall-cloud disc; `noOriginShift`, rewritten per frame. Periodic value noise (no seam),
+    fresnel edges, wonders' haze (`WONDER_UNIFORMS.uWHaze`), depth clamp. Quality: low/phones 1 shell, medium 2, high 3.
+    Shader clock = the tornado system's own fixed-step time % 1800 (precision).
+  - Hooks (marked `T4 hook (F07)`): `ragdolls.vortex(cx, cz, r, field)` (ragdolls/system.ts + types.ts),
+    `animals.vortex(...)` (AnimalsSystem.ts → Herds.ts + types.ts): field(x, y, z, vx, vy, vz, out) → velocity change.
+  - Registered: spawnables `tornado.small|big|monster` (how 'front' → 400 m ahead), god items (Chaos → Tornado: size
+    choice, 400 m ahead, chase toggle, FIRENADO, end), chaos event `tornado` (Wild+, variant = size), Codex F07, command
+    `tornado` (aliases tornadoes, twister), agent state `tornado`. Unverified in a browser (user rule): the two shaders.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
