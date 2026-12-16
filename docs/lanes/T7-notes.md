@@ -240,6 +240,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   with garbage args (fixed: renamed to `strike`). P03/P04: add it with exactly that signature (→ damagePart, 1:1,
   kind 'electric').
 - Nothing on screen was verified by a smoke run (lead rule): HUD slot layout is U01's; crosshair/lock box are DOM.
+- **Never `backdrop-filter` (incl. `var(--glass-blur)`) in any T7 CSS**: over the WebGL canvas it forces a read-back
+  every frame → smoke.mjs screenshots time out and EVERY lane's `--smoke` land fails (T2 ask, 2026-12-16:
+  `.wpn-chip` had it; now `--glass-strong` + a white hairline border). Use near-opaque backgrounds instead.
 
 ## Decisions
 - `impulse` in WeaponDef is N·s-scale (bullet 600, rocket 9000); D01 Δv = impulse / `impulsePerDv` (700).

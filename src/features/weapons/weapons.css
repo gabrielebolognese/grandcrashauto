@@ -162,9 +162,10 @@
   min-width: 190px;
   padding: 8px 14px 12px 10px;
   border-radius: 16px;
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  /* no backdrop-filter: over the WebGL canvas it forces a read-back every frame (smoke screenshots stall);
+     a near-opaque card + a hairline edge reads as well as the blurred glass did */
+  background: var(--glass-strong);
+  border: 1px solid rgba(255, 255, 255, 0.7);
   box-shadow: var(--shadow-sm);
   color: var(--c-ink);
   pointer-events: auto;

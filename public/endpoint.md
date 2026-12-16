@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 194 · 2026-12-16
+Endpoint version: 195 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2817,6 +2817,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v195 · 2026-12-16:** The bottom-right weapon info card (desktop, while armed) is now a solid pastel card instead of blurred glass: no more per-frame canvas read-back, so the game stays smooth behind it. Arm a weapon and look bottom-right.
 
 - **v194 · 2026-12-16:** Arriving at a mountain lake now greets you with its name and altitude, and on high quality mist and spray drift off river rapids near the camera; phones keep the moving water on the seas for speed.
 
