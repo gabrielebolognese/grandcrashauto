@@ -19,6 +19,7 @@ import { WeaponSounds } from './cine/WeaponSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
 import { HeroWind } from './HeroWind';
+import { CrowdBed } from './CrowdBed';
 import { HeroBeamSound } from './HeroBeamSound';
 import { HeroFormSound } from './HeroFormSound';
 import { HeroOrbSound } from './HeroOrbSound';
@@ -73,6 +74,8 @@ export class Audio implements IAudio {
   private plane: PlaneSounds | null = null;
   /** H01: wind rush while you are the ki hero. */
   private heroWind: HeroWind | null = null;
+  /** C04: the crowd's panic / cheer beds. */
+  private crowdBed: CrowdBed | null = null;
   /** H02: the Nova Beam's held hum / roar. */
   private heroBeam: HeroBeamSound | null = null;
   private heroForm: HeroFormSound | null = null;
@@ -193,7 +196,12 @@ export class Audio implements IAudio {
     ev.on('propHit', (e) => this.live()?.propHit(e));
     ev.on('parkedCarHit', (e) => this.live()?.parkedCarHit(e));
     ev.on('npcHit', (e) => this.live()?.npcHit(e));
-    ev.on('npcStartled', (e) => this.live()?.npcStartled(e));
+    ev.on('npcStartled', (e) => {
+      this.live()?.npcStartled(e);
+      // C04: a panic of many people swells the crowd scream bed
+      if (e.scream && e.count > 6) this.crowdBed?.panic(this.ctx.engine.camera.position.distanceTo(e.position), e.count);
+    });
+    ev.on('crowds2.cheer', (e) => this.crowdBed?.cheer(this.ctx.engine.camera.position.distanceTo(e.position), e.count, e.seconds));
     // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)
     ev.on('ragdollImpact', (e) => this.onRagdollImpact(e.position, e.speed, e.material));
     ev.on('ragdollScream', (e) => this.onRagdollScream(e.position));
@@ -648,6 +656,7 @@ export class Audio implements IAudio {
       this.concert = new ConcertSound(ac, this.mixer, this.listener, this.bank);
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
+      this.crowdBed = new CrowdBed(ac, this.mixer, this.bank);
       this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
       this.heroForm = new HeroFormSound(ac, this.mixer, this.bank);
       this.heroOrb = new HeroOrbSound(ac, this.mixer, this.bank);
@@ -1183,6 +1192,7 @@ export class Audio implements IAudio {
     const heroOn = !!hero?.active && this.state === 'driving';
     const hw = (CONFIG.features.hero as { windLevel?: number } | undefined)?.windLevel ?? 0.5;
     this.heroWind?.update(heroOn ? hero!.state.speed : 0, hw);
+    this.crowdBed?.update(rdt, this.state === 'driving' ? 1 : 0);
     // H02: the Nova Beam charge hum / roar
     const hb = this.ctx.features.heroBeams;
     this.heroBeam?.update(rdt, heroOn && hb ? hb : null, 1);
@@ -1254,6 +1264,7 @@ export class Audio implements IAudio {
     this.cineShips?.clear();
     this.cineFire?.clear();
     this.heroWind?.dispose();
+    this.crowdBed?.dispose();
     this.heroBeam?.dispose();
     this.heroForm?.dispose();
     this.heroOrb?.dispose();

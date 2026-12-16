@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 555 · 2026-12-16
+Endpoint version: 556 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1491,6 +1491,11 @@ animate, so a city seen from a plane or from the hero's altitude is full of tiny
   the wreck**, filming, arms crossed, looking around, for 60 s, or until something explodes within 100 m (they scatter).
 - **The wave.** Fly a plane below 300 m (or hover as the hero) over the concert and the floor **does the wave**: bands
   of standing, cheering fans sweep across it, five passes; S06 stadiums start their own wave on low flyovers too.
+- **Beaches** have sunbathers lying in loose rows facing the sea and a **beach-volleyball game**; **stands** built
+  by other features (`addCrowdArea`) fill with seated fans who stand for the wave.
+- **Stampedes.** A panic that more than 60 people catch **shoves the bins, cones and light props** along the runners'
+  paths (near the camera, where props are physical). The crowd's scream swells with the size of the panic, and
+  cheering crowds / the wave get their own roar.
 
 | Command | Effect |
 |---|---|
@@ -1500,7 +1505,7 @@ animate, so a city seen from a plane or from the hero's altitude is full of tiny
 | `people cheer` | the concert crowd cheers and claps for 4 s |
 | `people wave` | the nearest concert floor / stand crowd does the wave now (5 passes / 2 laps) + S06 stadiums within 2.5 km |
 | `people gather here` | an onlooker ring forms round the crosshair point (or `people gather downtown`) for 60 s |
-| `people count` | `static` (drawn crowd members) · `dynamic` (walkers) · `fleeing` · `filming` · `cheering` · `gathering` · `sites`; the same object (+ `density`) is `gca.json().features.people` |
+| `people count` | `static` (drawn crowd members) · `dynamic` (walkers) · `fleeing` · `filming` · `cheering` · `gathering` · `sites`; the same object (+ `density`, `shoved` = props pushed by stampedes, `wave` = the last wave report) is `gca.json().features.people` |
 
 **Night of phones** (25 s): `night; people density 2.5; fly jumbo target concert in 12; wait 14; people film` → the
 jumbo comes down on the beach, the panic wave rolls up the promenade, then hundreds of phone screens light up across
@@ -7422,6 +7427,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v556 · 2026-12-16:** Beaches now have sunbathers and a volleyball game, big panics (60+ people) shove bins and cones along the runners' paths, and crowds get a swelling scream / cheer roar. Other features can fill stands and plazas with npcs.addCrowdArea. Try `people panic downtown r 20` with `people density 3`.
 
 - **v555 · 2026-12-16:** Dark cave mouths now open in the red desert's canyon walls (real cut ground with a rock roof: drive in with 'cave go'). Craters, trenches and new calderas/slabs wear fresh churned earth, and scars past the 96th no longer heal: they settle into the ground for good.
 

@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import { Rng } from '../core/rng';
 import type { CityData } from '../world/types';
 import { C2 } from '../features/crowds2/config';
+import type { CrowdAreaDef } from '../features/crowds2/types';
 import { PHONE_BIT, randomAppearance, type Appearance } from './appearance';
 import { CLIP, FLEE_STRIDE, WALK_STRIDE, type ClipInfo } from './clips';
 import { makeBlobMaterial, makeNpcMaterial, type NpcUniforms } from './material';
@@ -32,6 +33,24 @@ export type CrowdKind = 'circle' | 'cluster' | 'arc' | 'queue' | 'concert' | 'st
 /** Member GPU modes (material.ts NPC_CROWD). */
 export const CM = { none: 0, flee: 1, back: 2, film: 3, cheer: 4, wave: 5 } as const;
 
+/** C04: a dense area another lane registered (addCrowdArea): its tiles are ordinary sites. LOCAL, shifted. */
+export interface CrowdArea {
+  id: number;
+  kind: CrowdAreaDef['kind'];
+  x: number;
+  y: number;
+  z: number;
+  /** Bounding radius (m) from (x, z). */
+  reach: number;
+  /** What it faces (a stadium's pitch centre: the wave's centre), LOCAL; the centroid when facing is a yaw. */
+  cx: number;
+  cz: number;
+  /** Rect (centre x/z, half extents along its own axes, yaw) or polygon (x, z pairs). */
+  rect: { x: number; z: number; hw: number; hd: number; yaw: number } | null;
+  poly: Float64Array | null;
+  sites: CrowdSite[];
+}
+
 export interface CrowdSite {
   id: number;
   x: number;
@@ -59,12 +78,16 @@ export interface CrowdSite {
   dens: number;
   /** C04: members' resting GPU mode (CM.wave for stands / concert floors). */
   baseMode: number;
-  /** C04 area tiles: row seats (tier) — member i sits at (mx, my, mz) given by the builder; -1 = generated. */
+  /** C04 area tiles: the area (shape test), -1 = a city site. */
   areaId: number;
-  /** C04 area tile layout data (tier rows / towels): see CrowdManager.addArea. */
+  area: CrowdArea | null;
+  /** C04 area tile layout: across unit (ux, uz), rows in the tile, row depth / rise, the tile's first global row. */
+  ux: number;
+  uz: number;
   rows: number;
   rowStep: number;
   rowRise: number;
+  row0: number;
   // runtime
   on: boolean;
   gen: number;
@@ -105,6 +128,8 @@ export interface CrowdSite {
   runDir: number;
   runL: number;
   runFor: number;
+  /** Panic serial whose stampede (prop pushes along the run) was sent. */
+  stampFor: number;
   // render blocks
   bk: Int32Array;
   nb: number;
@@ -324,14 +349,14 @@ export class CrowdManager {
     const s: CrowdSite = {
       id: ++this.seq, x, y, z, facing, kind, count: c, seed, radius: radius + 0.6, ambientId,
       big: false, hw: 0, hd: 0, tx: x, tz: z, fixedY: false, noReact: false, prio: 0,
-      dens, baseMode: CM.none, areaId: -1, rows: 0, rowStep: 0, rowRise: 0,
+      dens, baseMode: CM.none, areaId: -1, area: null, ux: 1, uz: 0, rows: 0, rowStep: 0, rowRise: 0, row0: 0,
       on: false, gen: 0, lod: -1, want: -2, vis: false, d: 1e9, spawnT: -100, n: 0,
       mx: new Float32Array(MAXM), my: new Float32Array(MAXM), mz: new Float32Array(MAXM), myaw: new Float32Array(MAXM),
       mclip: new Uint8Array(MAXM), moff: new Float32Array(MAXM), mrate: new Float32Array(MAXM),
       alive: new Uint8Array(MAXM), pend: new Uint8Array(MAXM), app: [],
       mmode: new Uint8Array(MAXM), mt0: new Float32Array(MAXM), ma: new Uint8Array(MAXM), mb: new Uint8Array(MAXM),
       mend: new Float32Array(MAXM), fled: new Uint8Array(MAXM), nextT: Infinity, reach: 0,
-      panicSerial: 0, panicAt: -1e9, calmAt: -1, runDir: 0, runL: 20, runFor: 0,
+      panicSerial: 0, panicAt: -1e9, calmAt: -1, runDir: 0, runL: 20, runFor: 0, stampFor: 0,
       bk: new Int32Array(MAXM / BS).fill(-1), nb: 0, sbk: new Int32Array(MAXM / BS).fill(-1), snb: 0,
     };
     this.sites.push(s);
@@ -385,6 +410,19 @@ export class CrowdManager {
       this.addSite(sp.x + 37, sp.y, sp.z + 38, 'arc', 16, -Math.PI / 2, rng.int(1, 1e6));
       this.addSite(sp.x - 34, sp.y, sp.z + 2, 'cluster', 12, 0, rng.int(1, 1e6));
       return;
+    }
+    // C04: sunbathers + a volleyball game on the city's beaches (an area of our own: replaced on a rebuild), never on
+    // the concert grounds (CityData's bounds object: the core shifts it in place)
+    this.noGo = cc ? cc.bounds : null;
+    for (const id of this.cityAreas) this.removeArea(id);
+    this.cityAreas.length = 0;
+    for (const a of src.wanderAreas) {
+      if (a.kind !== 'beach' || (a.maxX - a.minX) * (a.maxZ - a.minZ) < 600) continue;
+      const id = this.addArea({
+        shape: { kind: 'rect', x: (a.minX + a.maxX) / 2, z: (a.minZ + a.maxZ) / 2, hw: (a.maxX - a.minX) / 2 - 3, hd: (a.maxZ - a.minZ) / 2 - 3 },
+        density: 0.025, kind: 'beach', facing: 0, y: undefined,
+      });
+      if (id > 0) this.cityAreas.push(id);
     }
     for (const a of src.wanderAreas) {
       const w = a.maxX - a.minX, d = a.maxZ - a.minZ;
@@ -517,6 +555,153 @@ export class CrowdManager {
     this.addStageBand(cc.stage.x + fx * cc.stage.d * 0.12, cc.stage.top, cc.stage.z + fz * cc.stage.d * 0.12, cc.stage.yaw, 4, rng.int(1, 1e6)).prio = -1;
   }
 
+  // ───────────── C04 crowd areas (other lanes' builders) ─────────────
+  readonly areas: CrowdArea[] = [];
+  private areaSeq = 0;
+  private cityAreas: number[] = [];
+  private noGo: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
+
+  /** Point in an area's shape (rect in its own axes, or polygon even-odd). */
+  static inArea(a: CrowdArea, x: number, z: number): boolean {
+    if (a.rect) {
+      const r = a.rect;
+      const dx = x - r.x, dz = z - r.z;
+      const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
+      const v = dx * fx + dz * fz, u = dx * -fz + dz * fx;
+      return Math.abs(u) <= r.hw + 0.01 && Math.abs(v) <= r.hd + 0.01;
+    }
+    const p = a.poly;
+    if (!p) return true;
+    let inside = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const xi = p[i], zi = p[i + 1], xj = p[j], zj = p[j + 1];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-9) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  /**
+   * C04 · a dense area (S06 stands, S05 towns, B01 beaches): tiled into ordinary sites of ≤ 30 people (each tile its own
+   * LOD / culling / take-over). stadium = seat rows rising away from `facing` (own budget, the wave), beach = sunbathers
+   * + a volleyball game, plaza = clusters and circles, street = shop-front groups. Returns the area id.
+   */
+  addArea(def: CrowdAreaDef): number {
+    const id = ++this.areaSeq;
+    const sh = def.shape;
+    let rect: CrowdArea['rect'] = null;
+    let poly: Float64Array | null = null;
+    let cx = 0, cz = 0, reach = 0;
+    if (sh.kind === 'rect') {
+      rect = { x: sh.x, z: sh.z, hw: Math.max(0.5, sh.hw), hd: Math.max(0.5, sh.hd), yaw: sh.yaw ?? 0 };
+      cx = sh.x;
+      cz = sh.z;
+      reach = len2(rect.hw, rect.hd);
+    } else {
+      poly = Float64Array.from(sh.points);
+      const k = Math.floor(poly.length / 2);
+      if (k < 3) return -1;
+      for (let i = 0; i < k * 2; i += 2) {
+        cx += poly[i] / k;
+        cz += poly[i + 1] / k;
+      }
+      for (let i = 0; i < k * 2; i += 2) reach = Math.max(reach, len2(poly[i] - cx, poly[i + 1] - cz));
+    }
+    const gy = this.ground(cx, cz);
+    const f = def.facing;
+    const area: CrowdArea = { id, kind: def.kind, x: cx, y: def.y ?? (Number.isFinite(gy) ? gy : 0), z: cz, reach, cx: f && typeof f !== 'number' ? f.x : cx, cz: f && typeof f !== 'number' ? f.z : cz, rect, poly, sites: [] };
+    // facing: a yaw or a point (stands face the pitch, sunbathers the sea)
+    const facing = typeof f === 'number' ? f : f ? Math.atan2(f.x - cx, f.z - cz) : rect ? rect.yaw : 0;
+    const Fx = Math.sin(facing), Fz = Math.cos(facing);
+    const Ax = -Fz, Az = Fx; // across
+    // extents of the shape in the (across, toward-facing) frame
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    const ext = (x: number, z: number) => {
+      const a = x * Ax + z * Az, b = x * Fx + z * Fz;
+      if (a < a0) a0 = a;
+      if (a > a1) a1 = a;
+      if (b < b0) b0 = b;
+      if (b > b1) b1 = b;
+    };
+    if (rect) {
+      const rfx = Math.sin(rect.yaw), rfz = Math.cos(rect.yaw);
+      for (const su of [-1, 1]) for (const sv of [-1, 1]) ext(rect.x - rfz * rect.hw * su + rfx * rect.hd * sv, rect.z + rfx * rect.hw * su + rfz * rect.hd * sv);
+    } else for (let i = 0; i + 1 < poly!.length; i += 2) ext(poly![i], poly![i + 1]);
+    const dens = Math.max(0.02, Math.min(2.5, def.density));
+    const rng = Rng.from(CONFIG.game.seed, 0x41524541, id);
+    const tier = def.kind === 'stadium';
+    const rowsAll = tier ? Math.max(1, def.tiers?.rows ?? 12) : 0;
+    const depth = tier ? Math.max(0.5, def.tiers?.depth ?? 0.85) : 0;
+    const rise = tier ? def.tiers?.rise ?? 0.42 : 0;
+    // tiles: stands 7.2 m × 3 rows (front row = the edge nearest the pitch), others ~24 people each
+    const TA = tier ? 7.2 : Math.max(3.5, Math.sqrt(24 / dens));
+    const rowsPer = 3;
+    const TB = tier ? rowsPer * depth : TA;
+    const nA = Math.max(1, Math.ceil((a1 - a0) / TA));
+    const nB = tier ? Math.ceil(rowsAll / rowsPer) : Math.max(1, Math.ceil((b1 - b0) / TB));
+    const wA = (a1 - a0) / nA;
+    for (let ia = 0; ia < nA; ia++)
+      for (let ib = 0; ib < nB; ib++) {
+        const ac = a0 + (ia + 0.5) * wA;
+        // stands: rows from the front (max b = nearest the pitch) backwards
+        const bc = tier ? b1 - (ib + 0.5) * TB : b0 + (ib + 0.5) * TB;
+        const x = Ax * ac + Fx * bc, z = Az * ac + Fz * bc;
+        // keep a tile if its centre or a corner is inside the shape
+        let inside = CrowdManager.inArea(area, x, z);
+        for (let k = 0; k < 4 && !inside; k++) {
+          const da = (k & 1 ? 0.45 : -0.45) * wA, db = (k & 2 ? 0.45 : -0.45) * TB;
+          inside = CrowdManager.inArea(area, x + Ax * da + Fx * db, z + Az * da + Fz * db);
+        }
+        if (!inside) continue;
+        const rows = tier ? Math.min(rowsPer, rowsAll - ib * rowsPer) : 0;
+        if (tier && rows <= 0) continue;
+        const cap = tier ? Math.floor((wA / 0.72) * rows) : Math.round(wA * TB * dens);
+        const count = Math.max(2, Math.min(MAXM - 2, Math.round(cap * (tier ? Math.min(1, dens) : 1))));
+        const kind: CrowdKind = tier ? 'tier' : def.kind === 'beach' ? 'towel' : def.kind === 'street' ? 'street' : rng.chance(0.35) ? 'circle' : 'cluster';
+        const s = this.addSite(x, area.y, z, kind, count, facing, rng.int(1, 1e6), -1, 0);
+        s.area = area;
+        s.areaId = id;
+        s.ux = Ax;
+        s.uz = Az;
+        s.hw = wA / 2;
+        s.hd = TB / 2;
+        s.radius = len2(wA / 2, TB / 2) + 0.6;
+        if (tier) {
+          s.big = true;
+          s.fixedY = true;
+          s.rows = rows;
+          s.rowStep = depth;
+          s.rowRise = rise;
+          s.row0 = ib * rowsPer;
+          s.baseMode = CM.wave;
+          s.prio = ib / Math.max(1, nB);
+          s.radius += rows * rise;
+        } else if (def.y !== undefined) s.fixedY = true;
+        if (kind === 'street') s.facing = facing;
+        area.sites.push(s);
+      }
+    // the beach volleyball game (one per beach area big enough)
+    if (def.kind === 'beach' && (a1 - a0) > 14 && (b1 - b0) > 10) {
+      const ac = a0 + (a1 - a0) * rng.range(0.3, 0.7), bc = b0 + (b1 - b0) * rng.range(0.3, 0.7);
+      const s = this.addSite(Ax * ac + Fx * bc, area.y, Az * ac + Fz * bc, 'volley', 4 + rng.int(0, 4), facing + Math.PI / 2, rng.int(1, 1e6));
+      s.area = area;
+      s.areaId = id;
+      s.ux = Fx;
+      s.uz = Fz;
+      s.radius = 8.5;
+      area.sites.push(s);
+    }
+    this.areas.push(area);
+    return id;
+  }
+
+  removeArea(id: number): void {
+    const i = this.areas.findIndex((a) => a.id === id);
+    if (i < 0) return;
+    const a = this.areas[i];
+    for (const s of a.sites) this.removeSite(s);
+    this.areas.splice(i, 1);
+  }
+
   /** Site by id (a loop: `find` allocated a closure per call). */
   siteById(id: number): CrowdSite | null {
     for (const s of this.sites) if (s.id === id) return s;
@@ -614,6 +799,21 @@ export class CrowdManager {
         s.mz[i] -= dz;
       }
     }
+    for (const a of this.areas) {
+      a.x -= dx;
+      a.z -= dz;
+      a.cx -= dx;
+      a.cz -= dz;
+      if (a.rect) {
+        a.rect.x -= dx;
+        a.rect.z -= dz;
+      }
+      if (a.poly)
+        for (let i = 0; i + 1 < a.poly.length; i += 2) {
+          a.poly[i] -= dx;
+          a.poly[i + 1] -= dz;
+        }
+    }
     // film focus points + the wave centre are LOCAL uniforms
     for (const f of this.uniforms.uNpcFocus.value) {
       f.x -= dx;
@@ -644,12 +844,14 @@ export class CrowdManager {
     const rng = Rng.from(s.seed, s.id, 0x4d454d);
     const count = s.kind === 'stage' ? s.count : Math.max(s.kind === 'street' || s.kind === 'volley' ? 2 : 4, Math.min(MAXM - 2, Math.round(s.count * (s.big ? Math.max(0.6, density) : density))));
     let n = 0;
-    const tryAdd = (x: number, z: number, yaw: number, clip: number) => {
-      if (n >= count || isBlocked(x, z)) return;
+    const tryAdd = (x: number, z: number, yaw: number, clip: number, y?: number) => {
+      if (n >= count || (s.kind !== 'tier' && isBlocked(x, z)) || (s.area && !CrowdManager.inArea(s.area, x, z))) return;
+      const ng = this.noGo;
+      if (ng && s.areaId >= 0 && x > ng.minX - 4 && x < ng.maxX + 4 && z > ng.minZ - 4 && z < ng.maxZ + 4) return;
       for (let j = 0; j < n; j++) if ((s.mx[j] - x) ** 2 + (s.mz[j] - z) ** 2 < 0.4) return;
       s.mx[n] = x;
       s.mz[n] = z;
-      s.my[n] = s.fixedY ? s.y : this.ground(x, z);
+      s.my[n] = y ?? (s.fixedY ? s.y : this.ground(x, z));
       if (!Number.isFinite(s.my[n])) s.my[n] = s.y;
       s.myaw[n] = yaw;
       s.mclip[n] = clip;
@@ -707,6 +909,42 @@ export class CrowdManager {
           const back = -r * 0.8 + rng.range(-0.1, 0.1);
           tryAdd(s.x + rx * lat + fx * back, s.z + rz * lat + fz * back, s.facing + rng.range(-0.3, 0.3), pick([CLIP.cheer, CLIP.clap, CLIP.idle, CLIP.lookAround, CLIP.phone], [32, 32, 16, 14, 6]));
         }
+      }
+    } else if (s.kind === 'tier') {
+      // stadium stands: seat rows rising away from the pitch, everyone facing it; most sit, some stand and cheer
+      const fx = Math.sin(s.facing), fz = Math.cos(s.facing);
+      const cols = Math.max(1, Math.floor((2 * s.hw) / 0.72));
+      const fillShare = Math.min(1, count / Math.max(1, cols * s.rows));
+      for (let r = 0; r < s.rows && n < count; r++) {
+        const back = (r + 0.5 - s.rows / 2) * s.rowStep;
+        const y = s.y + (s.row0 + r) * s.rowRise;
+        for (let c = 0; c < cols && n < count; c++) {
+          if (rng.next() > fillShare) continue;
+          const lat = (c + 0.5 - cols / 2) * ((2 * s.hw) / cols) + rng.range(-0.05, 0.05);
+          tryAdd(s.x + s.ux * lat - fx * back, s.z + s.uz * lat - fz * back, s.facing + rng.range(-0.25, 0.25),
+            pick([CLIP.sit, CLIP.sitLookPX, CLIP.sitLookNX, CLIP.clap, CLIP.cheer, CLIP.idle], [46, 8, 8, 14, 12, 12]), y);
+        }
+      }
+    } else if (s.kind === 'towel') {
+      // sunbathers in loose rows facing the sea (lying, relaxing), a few standing about
+      const fx = Math.sin(s.facing), fz = Math.cos(s.facing);
+      for (let i = 0; i < count * 3 && n < count; i++) {
+        const lat = rng.range(-s.hw, s.hw), back = rng.range(-s.hd, s.hd);
+        const lying = rng.chance(0.72);
+        tryAdd(s.x + s.ux * lat - fx * back, s.z + s.uz * lat - fz * back, s.facing + (lying ? rng.range(-0.3, 0.3) : rng.range(-2, 2)),
+          lying ? pick([CLIP.lieBack, CLIP.lieFront, CLIP.relaxB, CLIP.relaxF], [40, 20, 25, 15]) : pick([CLIP.idle, CLIP.talk, CLIP.sway, CLIP.lookAround], [30, 30, 20, 20]));
+      }
+    } else if (s.kind === 'volley') {
+      // beach volleyball: two pairs across an imaginary net, bouncing, a couple of spectators
+      const fx = Math.sin(s.facing), fz = Math.cos(s.facing);
+      for (let side = -1; side <= 1; side += 2)
+        for (let k = 0; k < 2; k++) {
+          const lat = (k - 0.5) * 3.2 + rng.range(-0.4, 0.4), back = side * rng.range(2.5, 4.2);
+          tryAdd(s.x + s.ux * lat + fx * back, s.z + s.uz * lat + fz * back, s.facing + (side > 0 ? Math.PI : 0) + rng.range(-0.3, 0.3), pick([CLIP.jump, CLIP.sway, CLIP.cheer], [50, 30, 20]));
+        }
+      for (let k = 0; k < count - 4; k++) {
+        const lat = (rng.chance(0.5) ? 1 : -1) * rng.range(5.5, 7.5), back = rng.range(-2, 2);
+        tryAdd(s.x + s.ux * lat + fx * back, s.z + s.uz * lat + fz * back, s.facing + (lat > 0 ? -Math.PI / 2 : Math.PI / 2), pick([CLIP.clap, CLIP.cheer, CLIP.idle], [40, 30, 30]));
       }
     } else if (s.kind === 'street') {
       // window shoppers facing the shop front, chatting pairs / trios along the sidewalk
@@ -1064,10 +1302,11 @@ export class CrowdManager {
       for (const s of this.sites) {
         if (s.on || !s.big) continue;
         const d2 = (s.x - focus.x) ** 2 + (s.z - focus.z) ** 2;
-        if (d2 > RB * RB || s.prio >= bestD) continue; // concert: front tiles first
+        const key = s.prio * 0.6 + d2 / (RB * RB); // concert / stands: near and front tiles first
+        if (d2 > RB * RB || key >= bestD) continue;
         if (this.materializedBig + s.count > bigBudget) continue;
         best = s;
-        bestD = s.prio;
+        bestD = key;
       }
       if (!best) break;
       this.materializeOne(best, camPos, frustum, time, density, farSpawn, isBlocked);

@@ -16,6 +16,7 @@ import { HIP_H, LIE_H } from './rig';
 import { buildTestWorld, type TestWorld } from './testWorld';
 import { CrowdManager, type CrowdMemberRef, type CrowdSite } from './crowds';
 import { C2 } from '../features/crowds2/config';
+import type { CrowdAreaDef } from '../features/crowds2/types';
 import { Avatar } from './Avatar';
 import { AvatarGroup } from './AvatarGroup';
 import { PART } from './model';
@@ -98,6 +99,8 @@ interface Panic {
   reach: number;
   limit: number;
   until: number;
+  /** People who caught it (dynamic + static): > stampedeMin = a stampede (props shoved along the runs). */
+  count: number;
 }
 /** C04: an onlooker ring round a wreck (LOCAL; shifted on originShift). */
 interface Gather {
@@ -222,7 +225,7 @@ export class NpcSystem implements INpcSystem {
   private memberRef: CrowdMemberRef = { x: 0, y: 0, z: 0, yaw: 0, app: null as unknown as CrowdMemberRef['app'], clip: 0, time: 0 };
   private pending: Pending[] = Array.from({ length: 512 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0, panic: 0 }));
   // C04 panic waves + density
-  private panics: Panic[] = Array.from({ length: 8 }, () => ({ serial: 0, x: 0, z: 0, reach: 0, limit: 0, until: -1 }));
+  private panics: Panic[] = Array.from({ length: 8 }, () => ({ serial: 0, x: 0, z: 0, reach: 0, limit: 0, until: -1, count: 0 }));
   private panicSerial = 0;
   private panicLive = -1;
   private contagionT = 0;
@@ -452,7 +455,7 @@ export class NpcSystem implements INpcSystem {
     this.debug.testMode = useTest;
     this.nav = new PedNav(src);
     // crowd sites (data-driven; ambient-spot crowds survive a nav rebuild)
-    for (const s of [...this.crowd.sites]) if (s.ambientId < 0) this.crowd.removeSite(s);
+    for (const s of [...this.crowd.sites]) if (s.ambientId < 0 && s.areaId < 0) this.crowd.removeSite(s); // C04: other lanes' areas stay
     this.crowd.generate(src, d ?? null, this.nav, useTest);
     // bench & stop bookkeeping (ambient spot benches are appended after these)
     const keepAmbient = this.benchList.slice(this.navBenchCount);
@@ -1508,6 +1511,22 @@ export class NpcSystem implements INpcSystem {
     return d;
   }
 
+  /**
+   * C04 · a dense crowd area for other lanes' builders (S06 stands, S05 towns, B01 beaches): LOCAL shape, people per m²,
+   * kind stadium (seat rows rising away from `facing`, the wave) | beach (sunbathers + volleyball) | plaza | street.
+   * Returns an id for removeCrowdArea (call it when your chunk / structure unloads).
+   */
+  addCrowdArea(def: CrowdAreaDef): number {
+    const id = this.crowd.addArea(def);
+    this.spotsKey = '';
+    return id;
+  }
+
+  removeCrowdArea(id: number): void {
+    this.crowd.removeArea(id);
+    this.spotsKey = '';
+  }
+
   /** C04: the static crowd manager (film / cheer / wave / stats for the crowds2 feature). */
   get crowds(): CrowdManager {
     return this.crowd;
@@ -1591,7 +1610,7 @@ export class NpcSystem implements INpcSystem {
     this.crowdSpotList = [];
     let cx = 0, cz = 0, cn = 0, tiles = 0;
     for (const s of sites) {
-      if (s.kind === 'stage' || s.kind === 'street' || s.dens > 0) continue; // C04: shop-front groups are not map spots
+      if (s.kind === 'stage' || s.kind === 'street' || s.dens > 0 || s.areaId >= 0) continue; // C04: shop fronts / area tiles are not map spots
       if (s.kind === 'concert') {
         cx += s.x * s.count;
         cz += s.z * s.count;
@@ -1668,6 +1687,7 @@ export class NpcSystem implements INpcSystem {
         if (site) this.panicMember(site, member, ux, uz, t, soot, pan);
         else {
           this.npcs[npc].panic = pan.serial;
+          pan.count++;
           this.queue(1, t, npc, null, -1, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pos.x, pos.z, soot, pan.serial);
         }
         count++;
@@ -1715,8 +1735,27 @@ export class NpcSystem implements INpcSystem {
       this.crowd.commit(site);
     }
     count += this.spreadSites(pan);
+    if (pan.count >= C2.panic.stampedeMin) for (const site of this.crowd.live) this.stampede(site, pan);
     if (count > 0) this.ctx.events.emit('npcStartled', { position: pos, count, scream: true });
   }
+
+  /** C04: a running crowd of a big panic shoves the light props along its run (crowds2 Stampede sweeps it). */
+  private stampede(site: CrowdSite, pan: Panic): void {
+    if (site.runFor !== pan.serial || site.stampFor === pan.serial) return;
+    site.stampFor = pan.serial;
+    if (len2(site.x - this.camPos.x, site.z - this.camPos.z) > 160) return;
+    const e = this.stampEv;
+    e.x = site.x;
+    e.z = site.z;
+    e.dx = Math.sin(site.runDir);
+    e.dz = Math.cos(site.runDir);
+    e.len = site.runL;
+    e.delay = Math.max(0, site.panicAt - this.animTime);
+    e.width = Math.min(12, site.radius * 2);
+    e.people = site.n;
+    this.ctx.events.emit('crowds2.stampede', e);
+  }
+  private stampEv = { x: 0, z: 0, dx: 0, dz: 1, len: 0, delay: 0, width: 0, people: 0 };
 
   // ───────────── C04 panic waves ─────────────
   private newPanic(x: number, z: number, reach: number): Panic {
@@ -1728,6 +1767,7 @@ export class NpcSystem implements INpcSystem {
     slot.z = z;
     slot.reach = reach;
     slot.limit = reach + P.beyond;
+    slot.count = 0;
     slot.until = this.animTime + slot.limit / Math.max(1, P.speed) + 8;
     if (slot.until > this.panicLive) this.panicLive = slot.until;
     return slot;
@@ -1800,17 +1840,20 @@ export class NpcSystem implements INpcSystem {
     for (let i = 0; i < site.n; i++) {
       if (!site.alive[i] || site.pend[i]) continue;
       const mx = site.mx[i] - pan.x, mz = site.mz[i] - pan.z;
+      // (counted in panicMember)
       const md = len2(mx, mz) || 1;
       this.panicMember(site, i, mx / md, mz / md, wait + len2(site.mx[i] - ex, site.mz[i] - ez) / P.speed + rand() * 0.4, 0, pan);
       n++;
     }
     if (n) this.crowd.commit(site);
+    if (n && pan.count >= C2.panic.stampedeMin && t - this.animTime < 1) this.stampede(site, pan);
     return n;
   }
 
   /** One static member panics after `delay` s: near the camera it becomes a real (dynamic) runner, else a GPU sprint. */
   private panicMember(site: CrowdSite, i: number, ux: number, uz: number, delay: number, soot: number, pan: Panic): void {
     const P = C2.panic;
+    pan.count++;
     const camD = len2(site.mx[i] - this.camPos.x, site.mz[i] - this.camPos.z);
     if (camD < P.dynNear && this.dynLeft > 0) {
       this.dynLeft--;
@@ -1855,6 +1898,7 @@ export class NpcSystem implements INpcSystem {
     const dx = o.x - pan.x, dz = o.z - pan.z;
     const d = len2(dx, dz) || 1;
     o.panic = pan.serial;
+    pan.count++;
     this.queue(1, delay, o.i, null, -1, dx / d, 0, dz / d, rr(P.fleeMin, P.fleeMax), pan.x, pan.z, 0, pan.serial);
   }
 
@@ -1993,8 +2037,23 @@ export class NpcSystem implements INpcSystem {
       }
       if (any) this.crowd.commit(s);
     }
+    if (count > 0) {
+      const e = this.cheerEv;
+      let cx = 0, cz = 0, k = 0;
+      for (const s of this.crowd.live)
+        if (s.big && !s.noReact) {
+          cx += s.x;
+          cz += s.z;
+          k++;
+        }
+      e.position.set(k ? cx / k : pos.x, pos.y, k ? cz / k : pos.z);
+      e.count = count;
+      e.seconds = seconds;
+      this.ctx.events.emit('crowds2.cheer', e);
+    }
     return count;
   }
+  private cheerEv = { position: new THREE.Vector3(), count: 0, seconds: 0 };
 
   /** A crash / big blast / collapse at a LOCAL point: onlookers gather round it `gather.delay` s later. */
   noteWreck(x: number, y: number, z: number, r: number, delay = C2.gather.delay): void {

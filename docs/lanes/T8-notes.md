@@ -617,7 +617,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     gap/speed, to reach + 250 m), `contagion()` every 0.2 s while a wave lives (fresh runners → calm walkers within 8 m
     via the hash, + static sites next to them; calm walkers next to a running site). `Npc.panic` serial, `Pending.panic`.
     `setDensity` / `userDensity` / `scare` / `peopleStats` / `crowds` getter (INpcSystem augmented in crowds2/types.ts).
-  - One smoke run (slice A): boots, no GLSL errors (machine saturated: no screenshots).
+  - Slice B: NpcSystem `film(pos, force, near, far, share)` (GPU film on static members via `crowd.setFocus` slot
+    round-robin + `filmMember`; walkers `startFilm` = Stand + CLIP.phoneFilm + tyaw / look; PHONE_BIT for phoneFilm in
+    writeInstance), `cheerAway` (big sites, emits `crowds2.cheer`), onlooker rings `noteWreck / updateGathers /
+    startGather (calm walkers ≤ pick m, then converted static members) / joinGather (ACT.Gather + S.Approach to a ring
+    slot) / gatherPose (Approach arrival hook) / leaveGather / endGather`, rings break on blasts within breakR.
+    Feature (system.ts) listens: explosion (film ≥ C2.film.minRadius 12, cheerAway, noteWreck), planeExplosion,
+    planeImpact, orbBlast, heroAction formStart / orb, collapse.boom, citydamage.collapse.
+  - The wave: feature `wave()` picks the nearest bowl (concert floor seen from its stage = 5 alternating passes;
+    stadium areas = 2 laps round `area.cx/cz`) → `crowd.startWave(cx, cz, ω, dur, θ0, width)`; also S06 stadiums
+    (`arenas.live()` + their `startWave()`, structural). `flyovers()` every 0.5 s: what you control (not a car) or a sky
+    plane (`missiles.sky`) below 300 m over a bowl.
+  - Slice C: `npcs.addCrowdArea / removeCrowdArea` (CrowdManager.addArea: rect/polygon tiled into sites; stadium =
+    'tier' tiles (big budget, rows rise away from facing, baseMode wave), beach = 'towel' + one 'volley' site, plaza =
+    cluster / circle, street). The city's beach wander areas get a beach area (`cityAreas`, kept off the concert via
+    `noGo` = CityData's concert bounds object). NpcSystem's nav rebuild keeps other lanes' area tiles. Stampede: a panic
+    with ≥ `stampedeMin` people → `crowds2.stampede` per running site near the camera → `stampede.ts` ball sweeps along
+    the run at run speed (light props / debris impulses). Audio: `src/audio/CrowdBed.ts` (panic scream bed from
+    npcStartled count, cheer bed from `crowds2.cheer`).
+  - One smoke run (slice A): boots, no GLSL errors (machine saturated: no screenshots). Nothing seen on screen.
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near

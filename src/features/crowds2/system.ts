@@ -4,6 +4,7 @@ import type { FeatureSystem } from '../../game/features';
 import type { FeatureSave } from '../../core/Save';
 import { len2 } from '../../core/math';
 import { C2 } from './config';
+import { Stampede } from './stampede';
 import type { PeopleApi, PeopleStats } from './types';
 
 /** A bowl that can do the wave: LOCAL centre, angular span of its crowd seen from the centre, laps or passes. */
@@ -35,6 +36,7 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
   private tmpD = new THREE.Vector3();
   private tmpP = new THREE.Vector3();
   private offs: (() => void)[] = [];
+  private stamp: Stampede | null = null;
   // the wave
   private passes = 0;
   private passEnd = 0;
@@ -44,8 +46,8 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
   private flyT = 0;
   private arenaCd = new Map<string, number>();
   private clock = 0;
-  /** Extra bowls (stadium crowd areas, LOCAL; shifted on originShift). */
-  readonly bowls: Bowl[] = [];
+  private bowlBuf: Bowl[] = [];
+  private cheerEv = { position: new THREE.Vector3(), count: 0, seconds: 0 };
   lastWave = '';
 
   constructor(private ctx: GameContext) {}
@@ -55,7 +57,10 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     this.apply();
     const ev = this.ctx.events;
     const npcs = () => this.ctx.npcs;
+    this.stamp = new Stampede(this.ctx);
     this.offs.push(
+      ev.on('crowds2.stampede', (e) => this.stamp?.add(e.x, e.z, e.dx, e.dz, e.len, e.delay, e.width)),
+      ev.on('carReset', () => this.stamp?.clear()),
       ev.on('explosion', (e) => this.onBoom(e.position, e.radius)),
       ev.on('planeExplosion', (e) => {
         if (!e.replay && e.kind !== 'secondary') this.onBoom(e.position, Math.max(C2.film.minRadius, e.radius));
@@ -77,11 +82,10 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
       }),
       ev.on('citydamage.collapse', (e) => npcs()?.noteWreck?.(e.position.x, e.position.y, e.position.z, Math.min(40, 10 + e.height * 0.3))),
       ev.on('originShift', (e) => {
-        for (const b of this.bowls) {
-          b.x -= e.delta.x;
-          b.z -= e.delta.z;
-        }
-        if (this.bowl && !this.bowls.includes(this.bowl)) this.bowl = null;
+        this.stamp?.shift(e.delta.x, e.delta.z);
+        if (!this.bowl) return;
+        this.bowl.x -= e.delta.x;
+        this.bowl.z -= e.delta.z;
       }),
     );
   }
@@ -109,6 +113,7 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
   update(dt: number): void {
     if (!this.applied) this.apply();
     this.clock += dt;
+    this.stamp?.update(dt);
     this.waveCd -= dt;
     // the wave: passes chain one after another (alternating sweep direction on a concert floor)
     if (this.passes > 0 && this.clock >= this.passEnd) this.nextPass();
@@ -146,8 +151,7 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     const at = near ?? this.ctx.engine.camera.position;
     let best: Bowl | null = null;
     let bd = Infinity;
-    const cb = this.concertBowl();
-    for (const b of cb ? [cb, ...this.bowls] : this.bowls) {
+    for (const b of this.allBowls()) {
       const d = len2(b.x - at.x, b.z - at.z);
       if (d < bd) {
         bd = d;
@@ -179,6 +183,11 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     }
     this.passes--;
     const W = 0.55;
+    const ce = this.cheerEv;
+    ce.position.set(b.x, b.y, b.z);
+    ce.count = 400;
+    ce.seconds = b.round ? 9 : 4;
+    this.ctx.events.emit('crowds2.cheer', ce);
     if (b.round) {
       const omega = 0.75 * this.passDir;
       const dur = ((Math.PI * 2) / Math.abs(omega)) * 2 + 1;
@@ -217,8 +226,7 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     if (this.waveCd > 0 && this.passes > 0) return;
     const pts = this.flyPoints();
     if (!pts) return;
-    const cb = this.concertBowl();
-    const list = cb ? [cb, ...this.bowls] : this.bowls;
+    const list = this.allBowls();
     for (let i = 0; i < pts.length; i += 3) {
       const x = pts[i], y = pts[i + 1], z = pts[i + 2];
       if (this.waveCd <= 0)
@@ -261,9 +269,16 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     return b.length ? b : null;
   }
 
-  /** A stadium crowd area (addCrowdArea 'stadium') registers its bowl for the wave. */
-  addBowl(x: number, y: number, z: number, reach: number): void {
-    this.bowls.push({ x, y, z, mid: 0, half: Math.PI, round: true, reach });
+  /** The concert floor + every stadium crowd area (addCrowdArea 'stadium') as bowls (fresh objects: called ≤ 2 Hz). */
+  private allBowls(): Bowl[] {
+    const out = this.bowlBuf;
+    out.length = 0;
+    const cb = this.concertBowl();
+    if (cb) out.push(cb);
+    const areas = this.ctx.npcs?.crowds?.areas;
+    if (areas)
+      for (const a of areas) if (a.kind === 'stadium') out.push({ x: a.cx, y: a.y, z: a.cz, mid: 0, half: Math.PI, round: true, reach: a.reach + len2(a.x - a.cx, a.z - a.cz) + 200 });
+    return out;
   }
 
   // ───────────── API ─────────────
@@ -277,6 +292,11 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
       s.density = d;
     });
     return d;
+  }
+
+  /** Props shoved by stampedes so far. */
+  get shoved(): number {
+    return this.stamp?.pushed ?? 0;
   }
 
   stats(): PeopleStats {

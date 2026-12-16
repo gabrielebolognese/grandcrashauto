@@ -132,4 +132,4 @@ function people(args: string[], ctx: GameContext): string {
 const t2 = (p: THREE.Vector3, ctx: GameContext) => `${Math.round(p.x + ctx.origin.offset.x)} ${Math.round(p.z + ctx.origin.offset.z)}`;
 
 registerAgentCommand('people', (args, _raw, ctx) => people(args, ctx), 'people density <0.5..3> | panic [x z | place] [r R] | film [place] | cheer | wave | gather [here | place] | count · C04 crowds', { feature: NAME });
-registerAgentState('people', () => (sys ? { ...sys.stats(), density: Math.round(sys.density * 10) / 10 } : null));
+registerAgentState('people', () => (sys ? { ...sys.stats(), density: Math.round(sys.density * 10) / 10, shoved: sys.shoved, wave: sys.lastWave } : null));

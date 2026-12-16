@@ -52,6 +52,8 @@ export const C2 = defineFeatureConfig('crowds2', {
     returnSpread: 9,
     /** Low quality: no contagion this far from the camera. */
     lowContagionR: 120,
+    /** A panic this many people caught = a stampede: light props along the runs get shoved. */
+    stampedeMin: 60,
   },
   /** Filming: big events (radius ≥ minRadius, plane crashes, the hero's transformations, the Sky Orb) make `share` of the
    * calm people near..far m away turn, phones up, for durMin–durMax s (screens glow at night). */

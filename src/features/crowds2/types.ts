@@ -55,8 +55,25 @@ declare module '../../game/contracts' {
     noteWreck?(x: number, y: number, z: number, r: number, delay?: number): void;
     /** C04: an onlooker ring round a LOCAL point now (`people gather here`). */
     gatherAt?(x: number, y: number, z: number, r?: number): void;
+    /**
+     * C04 · a dense crowd area (S06 stands, S05 towns, B01 beaches): LOCAL shape (rect or polygon), people per m², kind
+     * stadium (seat rows rising away from `facing`: `tiers` rows / depth / rise; own budget; does the wave on flyovers)
+     * | beach (sunbathers + a volleyball game) | plaza (clusters, circles) | street (shop-front groups). Tiles
+     * materialize nearest first like every crowd. Returns an id; removeCrowdArea(id) when your chunk unloads.
+     */
+    addCrowdArea?(def: CrowdAreaDef): number;
+    removeCrowdArea?(id: number): void;
     /** C04: the static crowd manager (film / cheer / wave). */
     readonly crowds?: CrowdManager;
+  }
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** C04: a running crowd of a big panic (> stampedeMin people): its run line (LOCAL), delay s, width m (shared temp). */
+    'crowds2.stampede': { x: number; z: number; dx: number; dz: number; len: number; delay: number; width: number; people: number };
+    /** C04: a crowd cheers / does the wave (LOCAL point, people, seconds): the cheer bed (Audio). */
+    'crowds2.cheer': { position: THREE.Vector3; count: number; seconds: number };
   }
 }
 
