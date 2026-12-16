@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 89 · 2026-12-16
+Endpoint version: 90 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -234,6 +234,7 @@ With the stick centred, the assists hold the flight path and keep the wings leve
 | `steer <u> <v>` | moves the first missile's hit point: u = −1 left wing … +1 right wing, v = −1 tail … +1 nose |
 | `back` | leaves the control room (missiles keep homing) |
 | `ram nearest` · `ram 3` · `ram off` | flying: your plane's autopilot flies into that sky plane. It turns into you near the end, so a ram really connects |
+| `shootdown nearest` · `shootdown 3` · `shootdown off` | **SHOOT DOWN** (P02): a fighter jet's autopilot converts onto the plane's tail, brakes into a firing slot 250 m behind it, a 2.6 s CINE shot, then YOUR CONTROLS with it locked and the gun up (30–60 s). Not in a jet: you become a Viper first (from the car / on foot: 4 km behind it). Options `with viper|hammerhead|wraith`, `slot 400`. Phases in `fstate intercept`: pursue → close → slot → cine → yours |
 | `nuke nearest` · `nuke 3` · `nuke beach` · `nuke x z` | a nuke from the Nuke turret at a sky plane, or an airburst over a place. Each of its 2 tubes reloads in 120 s |
 | `watch nuke` · `watch missile` · `watch hit` · `watch off` | camera switches: ride your newest nuke / missile in flight (then follow the plane it hits down) · follow the sky plane you just hit or rammed · back to your view (`back` also works). Your plane waits while you watch |
 | `watch 3` · `watch nearest` | **WATCH IT**: your plane flies in formation beside that sky plane (≈ 1 km; ≈ 2.7 km while a nuke is on its way) and your camera looks at it. `watch off` stops it. Give it 20–30 s to settle before the money shot |
@@ -408,6 +409,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | Shoot down the nearest plane | `shoot nearest aim left; wait 14; replay` | 30 s | missile cam from launch to impact (left wing), the airliner breaks and falls burning, then the replay |
 | Octo salvo | `shoot nearest from octo all spread` | 20 s | 8 small missiles streak up and hit all over the plane |
 | Nuke a jumbo | `shoot nearest from nuke` | 30 s | the nuke leaves the turret, then a blinding flash and a fireball; every plane nearby breaks apart |
+| Shoot it down (P02) | `fly wraith agl 1800 speed 900 kmh; wait 1; shootdown nearest; wait 45; trigger 2.5; wait 2; watch hit` | 60–80 s | afterburner pursuit, the conversion onto its tail, speed brakes out, the letterbox CINE past your canopy, then your gun burst and the plane going down (fire when `fstate intercept` says `yours`) |
 | Mid-air ram | `fly jumbo agl 1700 speed 170; wait 2; ram nearest` | 30–40 s | your jumbo hunts a sky plane and they collide |
 | Ram, then follow the victim down | `fly jumbo agl 1700 speed 170; wait 2; ram nearest`, after the hit `watch hit; wait 12; watch off; replay` | 50 s | the airliner you hit falls burning toward the sea; then the replay, including its "Hit plane" pass |
 | Watch the nuke from your plane | `fly jumbo agl 1700 speed 170; wait 2; watch nearest; wait 25; nuke nearest`, then wait for the hit | 40–80 s | your jumbo in front, the plane you watch beyond it; the nuke blast goes off ≈ 2.7 km away, your plane survives it and keeps the camera on the falling wreck |
@@ -1090,6 +1092,55 @@ Jet blast vs traffic: a low afterburner pass (`agl 5`) along a busy highway toss
 Fly from another airport: `airport fly wraith nearest military stand; wait 2; throttle max` (crash it, then R: back on
 that base's stand).
 
+### P02 · SHOOT DOWN (fighter-jet intercept)
+
+In a fighter jet, put any sky plane under your nose: a yellow **diamond** snaps onto it ("Airliner · 6.4 km · L").
+Press **L** (pad: D-pad ←, phone: the SHOOT DOWN button on the right, or the map card **✈ Shoot down**) and the
+autopilot takes the stick:
+
+1. `pursue`: full afterburner when it is far (> 8 km), a wide **conversion turn** around to its tail when you start in
+   front of it (it never flies through the target: it passes ≈ 1.2 km to the side), lead pursuit once behind it.
+2. `close`: on its six it **brakes hard** (speed brake out, engines rumbling down) along a braking curve and slides
+   into the firing slot **250 m behind and 12 m above** it, matching its speed exactly.
+3. `slot`: inside the slot window (≤ 70 m off, ≤ 10 m/s, ≤ 8°) for 1 s →
+4. `cine` (2.6 s, slow motion 0.6): an over-the-shoulder shot past your canopy, the target growing in the lens,
+   letterbox bars, caption "TARGET · Airliner · 250 m · YOUR CONTROLS".
+5. `yours`: bars away, the stick is yours (a 2 s slot assist holds it steady until you move the stick), the target is
+   **locked**, the gun is up (cannon / minigun under 600 m, the heat-seeker further out). The first time the pipper
+   settles on it: a 0.15 s **breath** at 10 % speed with a heartbeat thump. Kill it within 10 s: slow motion, a
+   "SPLASH" callout and **HIT PLANE CAM** on offer (chip / C).
+
+Typical run: **30–60 s** from the press to YOUR CONTROLS (today's sky traffic is 2–7 km away). Radio-style callouts
+narrate it ("TALLY ONE · AIRLINER · 6.4 KM · CONVERTING TO ITS SIX", "ON ITS SIX · SPEED BRAKES · CLOSING", "IN THE
+SLOT", "SPLASH · … · KILL 3"); kills are counted and saved.
+
+- **From any plane or none**: in a civil plane L swaps you into a Viper on the spot first; from the car, on foot or as
+  the hero (map card **✈ Shoot down**) you arrive in a Viper 4 km behind the target at its height, already closing.
+- **Take over**: any stick input over 30 % for 0.25 s turns the autopilot off ("AUTOPILOT OFF"); the target stays
+  designated, L resumes. L again = cancel. V = next plane (by angle from the view centre; while intercepting it
+  retargets). RAM / WATCH IT and SHOOT DOWN cancel each other (one autopilot at a time).
+- **Failures**: the target hit by something else → "TARGET DOWN"; it vanished → "TARGET LOST"; under 60 m above the
+  ground → "TOO LOW — RAM IT?"; a nuke on its way to it → "NUKE INBOUND" and WATCH IT takes over; terrain ahead → it
+  climbs first ("TERRAIN"); 180 s pursuing / 60 s closing → "COULDN'T CATCH IT" (within 700 m behind: the CINE anyway).
+  A target slower than your jet (prop planes) gets a 400 m slot, flaps down and S-turns to stay behind it.
+
+| Command | Effect |
+|---|---|
+| `shootdown nearest` · `shootdown 3` | SHOOT DOWN the nearest sky plane / plane #3 (`traffic` lists them). Not flying: you become a jet 4 km behind it |
+| `shootdown off` | cancel (alias `intercept`) |
+| `shootdown nearest with wraith` · `… with hammerhead` | use that jet (swaps / spawns it first) |
+| `shootdown nearest slot 400` | a different slot distance (80–1500 m) |
+| `shootdown setup` | the Codex demo: a Viper 5 km behind and 1 km beside an airliner, the diamond on it (then `shootdown` or L) |
+| after YOUR CONTROLS: `trigger 2` · `trigger alt` + `trigger tap` | fire the gun 2 s · fire the locked missile (X01) |
+
+`gca.json().features.intercept` (also `fstate intercept`) = `{ phase, targetId, target, range, slotErr, dv, e, t, slot,
+slow, autopilot, cineT, handT, lock, kills }` while it runs (`phase`: `pursue` → `close` → `slot` → `cine` → `yours`),
+`{ phase: 'off', candidate, designated, kills }` otherwise. Events: `shootdown.phase`, `shootdown.kill`,
+`shootdown.breath`. God menu: Weapons → Jets → "SHOOT DOWN the nearest plane".
+
+Proven scene, "Shoot it down": `fly wraith agl 1800 speed 900 kmh; wait 1; shootdown nearest; wait 45; trigger 2.5;
+wait 2; watch hit` (poll `fstate intercept` and fire as soon as `phase` is `yours`; ≈ 60–80 s of footage).
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -1522,6 +1573,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v90 · 2026-12-16:** SHOOT DOWN (P02): in a fighter jet look at a plane (yellow diamond) and press L (pad D-pad ←, phone SHOOT DOWN, or map card ✈ Shoot down): the autopilot converts onto its tail, brakes into a firing slot 250 m behind it, plays a letterboxed CINE past your canopy, then hands you the stick with the target locked. Try `shootdown setup` then L, or `shootdown nearest`.
 
 - **v89 · 2026-12-16:** Every city building now breaks for real: crash through a shop window and the bays above fall on you, rockets punch holes and peel facades, and a floor that loses its support brings the whole tower down floor by floor into a rolling dust wall and a rubble hill (lights die floor by floor at night). Try: city blast tallest floor 3 power 40 (restore: Tab ▸ World ▸ Restore destruction).
 

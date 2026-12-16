@@ -79,6 +79,9 @@ export interface FlightInputs {
   tailLost: boolean;
   tailTime: number; // s since the tail was lost (oscillation growth)
   rotationHelp: boolean;
+  /** P02 autopilots (SHOOT DOWN intercept, ram / watch): hold this bank angle (rad, + right wing down) instead of
+   * reading `roll` — jets too (their stick is a roll RATE). null / undefined = the stick. Assisted flight only. */
+  bankCmd?: number | null;
 }
 
 export function defaultInputs(): FlightInputs {
@@ -689,7 +692,12 @@ export class FlightModel {
       const pMax = cfg.rollRateDeg * DEG;
       let pCmd: number;
       const J = this.jet;
-      if (J && J.assistBankDeg <= 0 && !inp.onGround) {
+      const bankCmd = inp.bankCmd;
+      if (bankCmd !== null && bankCmd !== undefined && !inp.onGround) {
+        // P02: an autopilot holds this bank (a jet captures / levels again from its own bank once it lets go)
+        if (J) this.bankHold = null;
+        pCmd = clamp(cfg.bankK * (bankCmd - this.bank), -pMax, pMax);
+      } else if (J && J.assistBankDeg <= 0 && !inp.onGround) {
         // P01 jets: the stick commands a roll RATE (held = endless roll); on release the bank is captured when
         // shallower than captureBankDeg, else the wings roll level at levelRateDeg
         if (Math.abs(sR) > 0.05) {

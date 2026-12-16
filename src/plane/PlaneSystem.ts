@@ -7,7 +7,7 @@ import { reportError } from '../core/debugOverlay';
 import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, TrailHandle } from '../game/contracts';
 import {
   ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
-  type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece,
+  type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece, type AutopilotCmd, type AutopilotFn,
 } from './types';
 import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
 import { PlaneGear } from './PlaneGear';
@@ -1414,6 +1414,38 @@ export class PlaneSystem implements IPlaneSystem {
   ramTarget: (() => THREE.Vector3 | null) | null = null;
   ramSpeed: (() => number | null) | null = null;
 
+  // ── P02 SHOOT DOWN: the intercept autopilot (src/missiles/Intercept.ts) flies through this hook ──
+  /** Called every fixed step while flying (not on the ground, not crashed); true = it flies this step. */
+  autopilot: AutopilotFn | null = null;
+  /** Speed brake the autopilot wants (0..1, jets): folded into the speed brake with the pilot's own. */
+  autopilotBrake = 0;
+  private apOn = false;
+  private readonly apCmd: AutopilotCmd = { bank: 0, gamma: 0, speed: 0, brake: 0 };
+  /** V on an intact plane (P02: cycle the SHOOT DOWN candidates); true = handled. After a split V cycles the pieces. */
+  onCycleIntact: (() => boolean) | null = null;
+
+  /** The autopilot flew the last fixed step. */
+  get autopilotOn(): boolean {
+    return this.apOn;
+  }
+
+  /** How hard the pilot moves the stick right now (0..1, max of pitch / roll / rudder): autopilots hand over on it. */
+  get pilotInput(): number {
+    if (!this.active || this.crashed || this.walking || this.ctx.game.mode !== 'plane') return 0;
+    const s = this.ctx.input.state;
+    return Math.max(Math.abs(s.pitch), Math.abs(s.roll), Math.abs(s.yaw));
+  }
+
+  /** The throttle an autopilot sets for airspeed v: like throttleForSpeed, but down to idle (it must be able to slow
+   * to the minimum speed the speed response holds). */
+  private apThrottle(v: number): number {
+    const m = this.model;
+    if (!m) return 0.6;
+    const vMin = m.vStall * CONFIG.planes.speedResponse.minStall;
+    if (v <= vMin + 1) return 0;
+    return this.throttleForSpeed(v);
+  }
+
   /** Crashed or otherwise wrecked (user: no engine blasts after a crash, hard landings included). */
   get wrecked(): boolean {
     return this.crashed || this.split || this.gearCollapsed || this.wreckImpact;
@@ -2201,7 +2233,9 @@ export class PlaneSystem implements IPlaneSystem {
     if (J) {
       if (this.speedBrakeTimer > 0) this.speedBrakeTimer = Math.max(0, this.speedBrakeTimer - dt);
       const want = !this.onGround && !this.crashed && (this.speedBrakeTimer > 0 || (controllable && (inp.planeBrake || this.speedBrakeHeld)));
-      this.speedBrake = approach(this.speedBrake, want ? 1 : 0, dt / 0.6);
+      // P02: the intercept autopilot opens it part way (its brake command) on top of the pilot's
+      const apB = this.apOn && !this.onGround && !this.crashed ? clamp(this.autopilotBrake, 0, 1) : 0;
+      this.speedBrake = approach(this.speedBrake, Math.max(want ? 1 : 0, apB), dt / 0.6);
       fi.extraCd += J.speedBrakeCd * this.speedBrake;
       this.hookPos = approach(this.hookPos, this.hookTarget, dt / 1.2);
     }
@@ -2221,18 +2255,41 @@ export class PlaneSystem implements IPlaneSystem {
     if (this.autopilotGamma !== null && fi.assisted && Math.abs(fi.pitch) < 0.06 && !this.onGround) model.gammaHold = this.autopilotGamma;
     // ram autopilot (user request: "secretly" fly into another plane): steer + climb / dive at the intercept point
     const ram = this.ramTarget?.() ?? null;
+    fi.bankCmd = null;
     if (ram && !this.crashed && !this.onGround && fi.assisted) {
       const dx = ram.x - t.x, dz = ram.z - t.z;
       const brg = (Math.atan2(dx, -dz) * 180) / Math.PI;
       let err = brg - this.state.heading;
       err = ((((err + 180) % 360) + 360) % 360) - 180;
-      fi.roll = clamp((err * 1.6) / CONFIG.planes.assist.bankLimitDeg, -1, 1);
+      // a bank-angle command (P02): a jet's stick is a roll RATE, so the old stick deflection rolled it endlessly
+      const lim = CONFIG.planes.assist.bankLimitDeg;
+      fi.bankCmd = clamp(err * 1.6, -lim, lim) * DEG;
+      fi.roll = 0;
       fi.pitch = 0;
       model.gammaHold = clamp(Math.atan2(ram.y - t.y, Math.max(1, Math.hypot(dx, dz))), -0.6, 0.45);
       // fast, not flat out: at 1050 km/h the two planes close too fast to meet (≈ 1.3 × cruise, as rams always flew)
       // (WATCH IT asks for the speed that keeps its distance)
       this.throttle = this.throttleForSpeed(this.ramSpeed?.() ?? (1.3 * cfg.cruiseKmh) / KMH);
     }
+    // P02 SHOOT DOWN: the intercept autopilot holds a bank, a flight path and a speed (+ speed brake); it takes the
+    // assists along even in Realistic (it flies through them)
+    this.apOn = false;
+    const ap = this.autopilot;
+    if (ap && controllable && !this.crashed && !this.onGround && !this.walking) {
+      const c = this.apCmd;
+      if (ap(dt, t, lv, c)) {
+        this.apOn = true;
+        fi.assisted = true;
+        fi.pitch = 0;
+        fi.roll = 0;
+        fi.yaw = 0;
+        fi.bankCmd = clamp(c.bank, -85 * DEG, 85 * DEG);
+        model.gammaHold = clamp(c.gamma, -0.6, 0.6);
+        this.throttle = this.apThrottle(c.speed);
+        this.autopilotBrake = c.brake;
+      }
+    }
+    if (!this.apOn) this.autopilotBrake = 0;
     model.step(dt, body, fi);
     if (controllable && !this.onGround) {
       // speed follows the throttle (user request)
@@ -2781,6 +2838,8 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   cycleTarget(): void {
+    // P02: an intact plane has no pieces to switch between: V cycles the SHOOT DOWN candidates instead
+    if (this.body && !this.split && this.onCycleIntact?.()) return;
     const list = this.bigPieces();
     if (list.length < 2) return;
     const cur = this.manualPiece ?? (this.cameraTarget ? list.find((p) => p.object === this.cameraTarget!.object) ?? null : null);

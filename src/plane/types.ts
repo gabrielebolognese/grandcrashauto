@@ -290,3 +290,22 @@ export interface BlastInfo {
   energy: number; // relative blast energy (fuel-scaled)
   kind: 'total' | 'middle' | 'tail' | 'engine' | 'impact';
 }
+
+/**
+ * P02 · what an autopilot wants from the player's plane this fixed step (SHOOT DOWN intercept, src/missiles/Intercept):
+ * PlaneSystem holds the bank and the flight path, sets the throttle for the speed and opens the speed brake.
+ */
+export interface AutopilotCmd {
+  /** Bank angle to hold (rad, + = right wing down). */
+  bank: number;
+  /** Flight-path angle to hold (rad, + = climbing). */
+  gamma: number;
+  /** Airspeed to fly (m/s): the throttle follows it (jets: past dry power the afterburner lights). */
+  speed: number;
+  /** Speed brake 0..1 (jets; ignored by civil planes). */
+  brake: number;
+}
+
+/** P02 · the autopilot hook: called every fixed step with the body's position + velocity (LOCAL, live); fill `out`
+ * and return true to fly this step, false to leave the controls to the pilot. */
+export type AutopilotFn = (dt: number, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, out: AutopilotCmd) => boolean;

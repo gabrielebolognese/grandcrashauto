@@ -85,6 +85,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `CONFIG.planes.jetBlast`, `planes.jetBlast {reach, thrown}`, agent state `jets.blast`. Props that are still static
   (props module) don't move: they only react to 'explosion' events.
 
+- **P02 SHOOT DOWN** (intercept autopilot): `src/missiles/Intercept.ts` (class `Intercept`, MissileSystem field
+  `interceptor`; pure `slotPoint` / `carrot` / `profileSpeed`), `MissileSystem.shootDown(id, {type, slot})` (jet:
+  start; civil plane: `switchType` first; car / foot / hero / wreck: `becomeNow('plane.viper')` + `spawnAir` 4 km
+  behind → starts in CLOSE), `viewing` includes the CINE, RAM / WATCH IT / spectate stop it. Tunables
+  `CONFIG.missiles.intercept`. Phases pursue → close → slot → cine → yours; events `shootdown.phase|kill|breath`.
+  - PlaneSystem hook: `autopilot: AutopilotFn` (types.ts `AutopilotCmd` bank / gamma / speed / brake) called every fixed
+    step after the ram block with the body pos / vel; it forces assisted flight, `fi.bankCmd`, `model.gammaHold`,
+    `apThrottle(v)` (down to idle), `autopilotBrake` → speed brake target. `pilotInput` getter, `autopilotOn`,
+    `onCycleIntact` (V on an intact plane). FlightModel `FlightInputs.bankCmd` = bank-angle hold that works for jets
+    (their stick is a roll RATE) — the RAM autopilot now uses it too (it used to roll jets endlessly).
+  - AirTraffic `pinned` (TODO(P04): skyTraffic.pin): targets aren't recycled until 4 × despawnR.
+  - Feature `src/features/shootdown/`: diamond (10 Hz pick: intercept target > V pick > designated (25 s) > 15° cone,
+    a plane within 5° of centre beats V / designated), actions `jet.shootDown` (KeyL, any seated plane) +
+    `jet.shootDownPad` (SPECIAL1, jets only via `when`: civil planes keep D-pad ← = explode middle; hold = next
+    candidate), phone r1 button (label = type + distance, CANCEL while running, long press = next), CINE letterbox
+    (U03 `ui.setCinematic('P02')` when it exists, else own bars + `#ui-root.cine-bars` fades the HUD), radio callouts,
+    kill tally (save `shootdown.kills`), command `shootdown` (+ alias `intercept`, `setup` = Codex demo), agent
+    state `intercept`, Codex P02, god item Weapons → Jets. Map card "✈ Shoot down" = marked T7 hook in MapScreen.
+  - Decision: CLOSE lateral steering is a PD law on the slot line (offset → wanted sideways speed → bank ≤ 50°), not
+    the spec's bearing-to-carrot (underdamped at slot distances); the carrot only sets the height.
+
 ## Gotchas
 - Weapon blasts WITH F01 (live since v43): `Weapons.damage` → `ctx.fx.blast` with impulse = Δv (impulse /
   impulsePerDv), dp, sourceRef = host, collider, dir, normal, and a PINNED look (`FX_BLAST_TIER` + `FX_FIREBALL` × cbrt
@@ -119,7 +140,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the car playable before.
 
 ## Follow-ups
-- P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`), P02 SHOOT DOWN (r1),
+- P02 open: handover selects `cannon*` → `minigun` → `mg` (< 600 m) / `aam` → `homing`: P03's ids slot in by prefix;
+  P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
+  synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; P04 `skyTraffic.pin` (swap
+  AirTraffic.pinned) + far targets (> 7.6 km today); never flown in a browser (build-don't-test): tune
+  CONFIG.missiles.intercept if the slot keeping oscillates (kLat / kVel / kLead / kInt).
+- P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`),
   P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
   `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist),
   P04 pilotless leave-behind (PlayableDef has no `leaveBehind`).

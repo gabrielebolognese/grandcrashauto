@@ -52,6 +52,8 @@ export class AirTraffic {
   private spawnIdx = 0;
   /** The plane being rammed by you: it holds its course and drifts to your height (crash toy: it should connect). */
   ramId: number | null = null;
+  /** P02 (TODO(P04): skyTraffic.pin): planes being intercepted are not recycled when they leave the area (≤ 4 × despawnR). */
+  readonly pinned = new Set<number>();
   ramAlt = 0;
   readonly ramFrom = new THREE.Vector3();
   readonly ramVel = new THREE.Vector3();
@@ -309,8 +311,10 @@ export class AirTraffic {
     for (let i = this.planes.length - 1; i >= 0; i--) {
       const p = this.planes[i];
       const d = Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z);
-      const done = p.hit ? p.hitT > T.wreckKeepS || d > T.despawnR * 1.6 : d > T.despawnR;
+      const far = this.pinned.has(p.id) ? T.despawnR * 4 : T.despawnR;
+      const done = p.hit ? p.hitT > T.wreckKeepS || d > T.despawnR * 1.6 : d > far;
       if (!done) continue;
+      this.pinned.delete(p.id);
       this.remove(p, !p.hit);
       this.planes.splice(i, 1);
     }
@@ -342,6 +346,7 @@ export class AirTraffic {
   dispose(): void {
     for (const p of this.planes) this.remove(p, false);
     this.planes.length = 0;
+    this.pinned.clear();
     for (const list of this.pool.values()) for (const v of list) v.dispose();
     this.pool.clear();
   }

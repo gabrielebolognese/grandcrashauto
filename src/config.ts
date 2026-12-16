@@ -816,6 +816,24 @@ export const CONFIG = {
     terminal: 140, // m: inside this the missile flies straight at its aim point (it never misses)
     impactHold: 6, // s watching the hit plane go down before the control room view returns
     nuke: { fireball: 240, skyRadius: 1800, groundRadius: 700 },
+    // P02 SHOOT DOWN (src/missiles/Intercept.ts): slot S m behind / slotUp m above the target (slow targets slowSlot),
+    // rear cone (deg), close-in radius (m), braking decel aDec (m/s² ≈ 0.75 × (push 6 + speed brake 9)), conversion arc
+    // (behind / beside, m; speed = target + convPlus m/s, ≤ convTopFrac × top), pass-by offset when ahead of it flying its
+    // way, afterburner beyond farR. Steering: kHdg (bank rad per rad of heading error, ≤ bankMax deg), slot keeping
+    // lateral kLat (1/s) → kVel (1/s) ≤ closeBank deg, speed lead kLead + integral kInt. Slot window: within slotWin m,
+    // slotDv m/s, slotDeg for slotHold s (gaps < slotGap forgiven); slow targets: within slowWin m behind for slowHold s.
+    // CINE cineS s (FOV down to the target span × 2.2, ≥ cineMinFov), assistS s of slot assist after the handover
+    // (off at a stick > assistOff), autopilot off at a stick > pilotOff for pilotOffS s. Timeouts pursueMax / closeMax s
+    // (within forceR m behind → CINE anyway). Target AGL < lowAgl = too low; < lowSlotAgl → slot ≥ ground + lowSlotY.
+    // Terrain: climb when the path terrainS s ahead clears the ground by < terrainClear m. Weave ±weaveDeg, weaveS s period.
+    intercept: {
+      slot: 250, slotUp: 12, slowSlot: 400, coneDeg: 50, closeR: 3000, brakeA: 11, convBehind: 1500, convSide: 1200,
+      convPlus: 40, convTopFrac: 0.7, passSide: 800, farR: 8000, kHdg: 2.5, bankMax: 72, kLat: 0.3, kVel: 0.7, closeBank: 50,
+      kLead: 0.8, kInt: 0.15, slotWin: 70, slotDv: 10, slotDeg: 8, slotHold: 1, slotGap: 0.5, slowWin: 450, slowHold: 1.5,
+      cineS: 2.6, cineMinFov: 14, assistS: 2, assistOff: 0.15, pilotOff: 0.3, pilotOffS: 0.25, pursueMax: 180, closeMax: 60,
+      forceR: 700, breakR: 120, lowAgl: 60, lowSlotAgl: 150, lowSlotY: 120, terrainS: 3, terrainClear: 100, weaveDeg: 35,
+      weaveS: 8, yoursS: 14, killWindow: 10,
+    },
   },
 
   // ───────────────────────────── on foot (owner: src/walk) ─────────────────────

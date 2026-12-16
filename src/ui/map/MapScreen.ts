@@ -621,6 +621,14 @@ export class MapScreen {
         this.flyTo((minX + maxX) / 2, (minZ + maxZ) / 2 + (maxZ - minZ) * 0.12, ppm);
         this.fillSky(true);
       });
+      // T7 hook (P02): SHOOT DOWN — a jet flies you onto its tail (from the car / on foot you arrive in a Viper behind it)
+      if (M.shootDown) {
+        btn('✈ Shoot down', 'btn btn-primary', () => {
+          this.nav.dismissMap(); // the map paused the game: back to playing first
+          const t = M.shootDown?.(p.id) ?? '';
+          if (t.startsWith('error')) this.ctx.events.emit('toast', { text: t.slice(7), ms: 2400 });
+        });
+      }
       if (this.ctx.game.mode === 'plane' && this.ctx.planes.active && !this.ctx.planes.crashed) {
         btn('💥 Ram it', 'btn btn-mint', () => {
           this.ctx.events.emit('toast', { text: M.ram(p.id), ms: 2200 });

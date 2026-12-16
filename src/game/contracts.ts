@@ -12,7 +12,7 @@ import type { SettingsStore } from '../core/Settings';
 import type { CarBuild, CarModelId } from '../vehicle/CarBuild';
 import type { CityData, Pose, DistrictId } from '../world/types';
 import type {
-  BlastInfo, CrashOutcome, ImpactInfo, PlaneState, PlaneTypeId, PlaneVisual, TrackedPlane, WreckPiece,
+  BlastInfo, CrashOutcome, ImpactInfo, PlaneState, PlaneTypeId, PlaneVisual, TrackedPlane, WreckPiece, AutopilotFn,
 } from '../plane/types';
 import type { FeatureMap } from './features';
 import type { ICommands } from './commands';
@@ -301,6 +301,12 @@ export interface IMissiles extends GameSystem {
   readonly watchFocus?: THREE.Vector3 | null;
   /** Its name while you watch one (the HUD's STOP WATCHING button), else null. */
   readonly watchingName?: string | null;
+  // ── P02 SHOOT DOWN (T7) ──
+  /** Fly onto this sky plane's tail and hand it to you (a jet; civil planes become a Viper, car / foot / hero arrive
+   * in a Viper 4 km behind it); null = cancel. Returns a report (errors start with "error:"). */
+  shootDown?(planeId: number | null): string;
+  /** The running intercept (HUD diamond, agent state), else null. */
+  readonly intercept?: { phase: string; targetId: number; range: number; slotErr: number; dv: number } | null;
 }
 
 /** Several independently animated people in one mesh (src/npc/AvatarGroup). Matrices are absolute world matrices. */
@@ -880,6 +886,15 @@ export interface IPlaneSystem extends GameSystem {
   startOnRunway?(type: PlaneTypeId): void;
   /** World position of a parked (unoccupied) plane, or null. */
   parkedPosition?(type: PlaneTypeId): THREE.Vector3 | null;
+  // ── P02 SHOOT DOWN (T7) ──
+  /** The intercept autopilot (src/missiles/Intercept): called every fixed step while flying; true = it flies. */
+  autopilot?: AutopilotFn | null;
+  /** The autopilot flew the last fixed step. */
+  readonly autopilotOn?: boolean;
+  /** How hard the pilot moves the stick (0..1): autopilots hand the controls over on it. */
+  readonly pilotInput?: number;
+  /** V on an intact plane (cycle the SHOOT DOWN candidates); true = handled (after a split V cycles the pieces). */
+  onCycleIntact?: (() => boolean) | null;
 }
 
 // --------------------------- breakup & crash physics (src/plane/breakup) ---------------------------

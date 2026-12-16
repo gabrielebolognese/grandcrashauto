@@ -5,12 +5,13 @@ import { clamp } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IMissiles, LauncherInfo, SkyPlaneInfo } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
-import type { PlaneVisual, TrackedPlane } from '../plane/types';
+import { isJet, type JetTypeId, type PlaneVisual, type TrackedPlane } from '../plane/types';
 import { AirTraffic, type SkyPlane } from './AirTraffic';
 import { Launchers, missileModel, type Launcher } from './Launchers';
 import { MissileFx, type MissileTrail } from './MissileFx';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
 import { steer, type GuidanceCfg } from './guidance';
+import { Intercept } from './Intercept';
 
 interface Missile {
   obj: THREE.Group;
@@ -86,6 +87,8 @@ export class MissileSystem implements IMissiles {
   readonly name = 'missiles';
   readonly traffic: AirTraffic;
   readonly launchers: Launchers;
+  /** P02 SHOOT DOWN: the intercept autopilot + its CINE camera (src/missiles/Intercept.ts). */
+  readonly interceptor: Intercept;
   private missiles: Missile[] = [];
   private control: Control | null = null;
   private inputWasEnabled = true;
@@ -135,6 +138,7 @@ export class MissileSystem implements IMissiles {
   constructor(private ctx: GameContext) {
     this.traffic = new AirTraffic(ctx);
     this.launchers = new Launchers(ctx);
+    this.interceptor = new Intercept(ctx, this);
   }
 
   init(): void {
@@ -183,6 +187,9 @@ export class MissileSystem implements IMissiles {
     // the plane system's "ram" autopilot asks us where the target will be
     (ctx.planes as { ramTarget?: (() => THREE.Vector3 | null) | null }).ramTarget = () => this.ramPoint();
     (ctx.planes as { ramSpeed?: (() => number | null) | null }).ramSpeed = () => this.watchSpeed();
+    // P02: the SHOOT DOWN intercept flies your jet through the plane system's autopilot hook
+    this.interceptor.init();
+    ctx.planes.autopilot = (dt, pos, vel, out) => this.interceptor.fly(dt, pos, vel, out);
   }
 
   // ───────────────────────────── contract ─────────────────────────────
@@ -327,6 +334,7 @@ export class MissileSystem implements IMissiles {
     const p = this.traffic.planes.find((x) => x.id === planeId);
     if (!p) return 'that plane is gone';
     if (this.ctx.game.mode !== 'plane' || !this.ctx.planes.active || this.ctx.planes.crashed) return 'you need to be flying a plane';
+    this.interceptor.stop('', true); // one autopilot at a time (P02)
     this.ramId = planeId;
     return `autopilot: ramming the ${p.name}`;
   }
@@ -353,7 +361,7 @@ export class MissileSystem implements IMissiles {
 
   // ───────────────────────────── spectator cameras ─────────────────────────────
   get viewing(): boolean {
-    return !!this.spec;
+    return !!this.spec || this.interceptor.cine; // P02: the SHOOT DOWN CINE shot owns the camera too
   }
 
   /** Your newest missile / nuke still flying (or about to fire). */
@@ -399,6 +407,7 @@ export class MissileSystem implements IMissiles {
     }
     if (this.control) return 'leave the control room first';
     if (ctx.game.state !== 'driving') return 'not playing';
+    if (this.interceptor.active) this.interceptor.stop('', true); // one camera owner (P02 CINE) — the plane freezes below
     const m = kind === 'missile' ? this.watchable() : null;
     const p = kind === 'hit' ? this.hitWatchable() : null;
     if (kind === 'missile' && !m) return 'no missile or nuke of yours is flying';
@@ -415,6 +424,8 @@ export class MissileSystem implements IMissiles {
   /** Replay: the other plane to record with yours — the ram target, the plane you hit, else the nearest within 3 km. */
   coSubject(fallback: PlaneVisual | null = null): PlaneVisual | null {
     const T = this.traffic.planes;
+    const ic = this.interceptor.find(this.interceptor.id ?? this.interceptor.designated);
+    if (ic) return ic.visual;
     if (this.ramId !== null) {
       const r = T.find((x) => x.id === this.ramId);
       if (r) return r.visual;
@@ -746,6 +757,7 @@ export class MissileSystem implements IMissiles {
     if (!p) return 'that plane is gone';
     const pl = this.ctx.planes;
     if (this.ctx.game.mode !== 'plane' || !pl.active || pl.crashed) return 'you need to be flying a plane';
+    this.interceptor.stop('', true); // one autopilot at a time (P02)
     this.ramId = null;
     this.traffic.ramId = null;
     this.watchId = p.id;
@@ -850,6 +862,90 @@ export class MissileSystem implements IMissiles {
     return clamp(vs + this.watchAlong * 0.06, 40, 400);
   }
 
+  // ───────────────────────────── P02 SHOOT DOWN ─────────────────────────────
+  /**
+   * SHOOT DOWN this sky plane (null = cancel): in a jet the autopilot flies you onto its tail; in a civil plane you
+   * become a Viper on the spot first; in the car / on foot / as the hero (map button) you arrive in a Viper 4 km behind
+   * it at its height, already closing. opts.type = the jet to use, opts.slot = slot distance (m).
+   */
+  shootDown(planeId: number | null, opts: { type?: JetTypeId; slot?: number } = {}): string {
+    const { ctx } = this;
+    const I = this.interceptor;
+    if (planeId === null) {
+      if (!I.active) return 'no intercept running';
+      I.stop('', true);
+      return 'intercept off — the stick is yours';
+    }
+    const p = this.traffic.planes.find((x) => x.id === planeId);
+    if (!p) return 'error: that plane is gone';
+    if (p.hit) return 'error: that plane is already going down';
+    if (ctx.game.state === 'paused') ctx.game.resume(); // the map / pause menu
+    else if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: not playing';
+    if (this.control) this.exitControl();
+    if (this.spec) this.spectate(null);
+    const P = ctx.planes;
+    if (ctx.game.mode === 'plane' && ctx.walker.active) ctx.walker.stop();
+    const flying = ctx.game.mode === 'plane' && P.active && !P.crashed && !!P.currentTracked?.body;
+    const cur = P.currentType ?? null;
+    const type: JetTypeId = opts.type ?? (flying && isJet(cur) ? (cur as JetTypeId) : 'viper');
+    if (flying) {
+      if (cur !== type && P.switchType) {
+        // a civil plane (or another jet): the jet appears right here, same heading
+        I.switching = true;
+        try {
+          P.switchType(type);
+        } finally {
+          I.switching = false;
+        }
+      }
+      return I.start(p.id, { slot: opts.slot });
+    }
+    return this.arriveBehind(p, type, opts.slot);
+  }
+
+  /** Car / foot / hero / a wreck: Become the jet, placed 4 km behind the target at its height, |vT| + 80 m/s. */
+  private arriveBehind(p: SkyPlane, type: JetTypeId, slot?: number): string {
+    const { ctx } = this;
+    const I = this.interceptor;
+    const P = ctx.planes;
+    let fx = p.vel.x, fz = p.vel.z;
+    const fl = Math.hypot(fx, fz);
+    if (fl < 5) {
+      fx = Math.sin(p.yaw);
+      fz = Math.cos(p.yaw);
+    } else {
+      fx /= fl;
+      fz /= fl;
+    }
+    const x = p.pos.x - fx * 4000, z = p.pos.z - fz * 4000;
+    const agl = Math.max(150, p.pos.y - this.groundAt(x, z));
+    const cfg = planeCfg(type);
+    const speed = clamp(p.vel.length() + 80, (cfg.stallKmh / 3.6) * 1.5, cfg.topKmh / 3.6);
+    I.switching = true;
+    try {
+      const C = ctx.control as unknown as { becomeNow?: (id: string, o?: { agl?: number; speed?: number }) => string };
+      const r = C.becomeNow ? C.becomeNow(`plane.${type}`, { agl, speed }) : (void ctx.control.become(`plane.${type}`, { agl, speed }), '');
+      if (r.startsWith('error')) return r;
+      P.spawnAir?.(type, x, z, agl, fx, fz, speed);
+    } finally {
+      I.switching = false;
+    }
+    if (!P.active || P.currentType !== type) return 'error: could not start the jet';
+    return I.start(p.id, { phase: 'close', slot });
+  }
+
+  /** The running intercept (contract view; allocates — the HUD reads `interceptor` directly). */
+  get intercept(): { phase: string; targetId: number; range: number; slotErr: number; dv: number } | null {
+    return this.interceptor.info();
+  }
+
+  /** A nuke of yours is on its way to this sky plane. */
+  nukeInbound(p: SkyPlane): boolean {
+    for (const m of this.missiles) if (!m.done && m.type.warhead === 'nuke' && (m.target === p || m.seek === p)) return true;
+    return false;
+  }
+
   // ───────────────────────────── simulation ─────────────────────────────
   fixedUpdate(dt: number): void {
     if (this.ctx.game.state !== 'driving') return;
@@ -910,7 +1006,8 @@ export class MissileSystem implements IMissiles {
     if (m.t > 1.5 && m.pos.y < this.groundAt(m.pos.x, m.pos.z) + 1) this.detonate(m, m.pos, null, '');
   }
 
-  private groundAt(x: number, z: number): number {
+  /** Ground height at a LOCAL point (0 when unknown). */
+  groundAt(x: number, z: number): number {
     try {
       const g = this.ctx.world.groundHeightAt(x, z);
       return Number.isFinite(g) ? g : 0;
@@ -1119,6 +1216,7 @@ export class MissileSystem implements IMissiles {
     if (this.el.flash) this.el.flash.style.opacity = String(this.flashT * this.flashT);
     this.clock += dt;
     this.updateSpec(dt);
+    this.interceptor.update(dt);
     const c = this.control;
     if (c) {
       if (!this.traffic.planes.includes(c.target)) this.exitControl();
@@ -1384,6 +1482,7 @@ export class MissileSystem implements IMissiles {
   }
 
   dispose(): void {
+    this.interceptor.dispose();
     this.exitControl();
     this.traffic.dispose();
     this.launchers.dispose();
