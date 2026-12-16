@@ -15,8 +15,8 @@ export const FLAT = defineFeatureConfig('flatworld', {
   snap: 128,
   /** Physics floor: half extent of the fixed cuboid (m), re-centred under you on every origin shift. */
   floorHalf: 8000,
-  /** Kind swap while already flat: white flash duration (ms). */
-  swapFlashMs: 420,
+  /** High quality: salt + night asphalt get a real planar mirror (one extra scene pass, half resolution). */
+  mirror: true,
   /** Planes reset (R) over the centre: this far back (m) and this high (m AGL), flying at the centre. */
   planeResetBack: 900,
   planeResetAgl: 120,

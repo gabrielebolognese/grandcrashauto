@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 305 · 2026-12-16
+Endpoint version: 306 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1964,7 +1964,7 @@ back behind the warp). Any other teleport while flat also brings Earth back firs
 | Kind | Look | Surface / grip | Clock · sky |
 |---|---|---|---|
 | `flat studio` | infinite seamless white, a white cyclorama sweep on the horizon (product-photo set) | concrete · 1.0 | noon, clear, white haze |
-| `flat salt` | white hexagonal salt crust with a water film: mirror patches reflect the sky | concrete · 1.0 | sunset 18:36, few clouds |
+| `flat salt` | white hexagonal salt crust with a water film: a **real mirror on high quality** (cars, planes, people reflected upside down), sky reflections elsewhere | concrete · 1.0 | sunset 18:36, few clouds |
 | `flat grid` | dark teal floor, glowing 10 m / 100 m neon lines to a glowing horizon; **every explosion sends a neon ring rolling across the floor** | asphalt · 1.0 | late dusk 20:54 |
 | `flat ice` | blue-white ice with cracks and frost; **breaks up** (below) | snow · 0.5 (slippery) | morning 10:30, clear |
 | `flat night` | wet black tarmac with puddles, dashed lane paint every 40 m, double yellow every 240 m, lamp posts (40 × 60 m grid, the near ones are solid: crash into them) with sodium pools to the horizon | asphalt · 1.0 | 23:30, clear |
@@ -1987,6 +1987,9 @@ weight; cars slide off them into the water and sink). ≤ 4 holes (the oldest fr
 - God menu: Tab → **World → Flat worlds** (and Tab → Teleport → Flat worlds); pad GOD → World; phone ☰ → World.
 - **R** in a flat world: back at its centre (planes: 900 m back, 120 m up, flying at it).
 - The floor is endless: drive any distance, it never ends (one physics floor re-centred under you).
+- Entering or leaving clears what you spawned (`spawn …`) in the world you left (its ground is gone); switching
+  floor kinds keeps the scene (build once, try it on every floor). Night asphalt puddles mirror the lamps and cars on
+  high quality too.
 - The clock holds the kind's hour (`time 14` still changes it); weather follows the kind unless you locked one.
 - Bookmarks (`bookmark save`) made in a flat world reload into the same floor at the same spot.
 - State: `gca.json().features.flatworld` → `{ active, kind, ret (the Earth return pose), floor, ice, enters, leaves }`.
@@ -4287,6 +4290,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v306 · 2026-12-16:** On high quality the salt flat (`flat salt`) is a real mirror: every car, plane and person is reflected upside down in the water film, and night asphalt puddles mirror the lamps and headlights. Entering or leaving a flat world clears what you spawned in the world you left.
 
 - **v305 · 2026-12-16:** Under the hood: your car's contact and per-step physics reads no longer create garbage every frame (fewer GC hitches while crashing). Nothing new to try.
 

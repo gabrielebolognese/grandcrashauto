@@ -29,7 +29,7 @@ declare module '../../core/events' {
      * again ('earth' carries the hour to restore). Anything that streams world content should hide while 'flat'
      * (or check `ctx.terrain.suspended`, which is true exactly then).
      */
-    worldProfile: { profile: 'earth' | 'flat'; kind?: string; hours?: number; weather?: WeatherKind; fog?: number };
+    worldProfile: { profile: 'earth' | 'flat'; kind?: string; hours?: number; weather?: WeatherKind; fog?: number; change?: 'enter' | 'leave' | 'kind' };
   }
 }
 

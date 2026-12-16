@@ -60,6 +60,9 @@ interface Pool {
 }
 
 const _m = new THREE.Matrix4();
+/** Reused Rapier getter targets. */
+const _rt = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
+const _rr = { x: 0, y: 0, z: 0, w: 1 } as RAPIER.Rotation;
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -280,7 +283,7 @@ export class Crates {
     for (let i = 0; i < q.length; i++) {
       const c = q[i];
       if (c.dead) continue;
-      const lv = c.body.isValid() ? c.body.linvel() : null;
+      const lv = c.body.isValid() ? c.body.linvel(_rt) : null;
       _v.set(lv?.x ?? 0, lv?.y ?? 0, lv?.z ?? 0);
       _p.copy(c.cp);
       this.remove(c);
@@ -386,8 +389,8 @@ export class Crates {
         c.awake = true;
         c.pp.copy(c.cp);
         c.pq.copy(c.cq);
-        const t = b.translation();
-        const r = b.rotation();
+        const t = b.translation(_rt);
+        const r = b.rotation(_rr);
         c.cp.set(t.x, t.y, t.z);
         c.cq.set(r.x, r.y, r.z, r.w);
         if (c.cp.y < -600) this.queueBreak(c); // fell out of the world

@@ -4,6 +4,10 @@ import type { GameContext } from '../../game/contracts';
 import type { SlowMoConfig } from './config';
 import { len3 } from '../../core/math';
 
+/** Reused Rapier getter targets (no garbage per sample). */
+const _rt = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
+const _rv = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
+
 const SAMPLES = 4; // ring of trail samples per tracked object (3 segments between head and the 3 older points)
 const SEGS = 3;
 
@@ -278,8 +282,8 @@ export class Ghosts {
         this.release(t);
         continue;
       }
-      const p = b.translation();
-      const v = b.linvel();
+      const p = b.translation(_rt);
+      const v = b.linvel(_rv);
       t.vel.set(v.x, v.y, v.z);
       t.pos.copyWithin(3, 0, (SAMPLES - 1) * 3);
       t.pos[0] = p.x;

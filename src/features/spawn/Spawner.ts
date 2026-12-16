@@ -153,6 +153,13 @@ export class Spawner implements FeatureSystem, SpawnApi {
     this.crates.init();
     this.ramps.init();
     this.markers.init();
+    // G07: entering / leaving a flat world takes the ground away from everything spawned in the other world (it would
+    // fall forever): the new world starts clean (switching floor kinds keeps the scene)
+    this.ctx.events.on('worldProfile', (e) => {
+      if (e.change !== 'enter' && e.change !== 'leave') return;
+      const n = this.despawn('all');
+      if (n > 0) this.toast(`🧹 ${n} spawned thing${n === 1 ? '' : 's'} stayed in the other world`, 2200);
+    });
   }
 
   // ─────────────────────────────── API ───────────────────────────────

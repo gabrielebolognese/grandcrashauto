@@ -37,6 +37,9 @@ const PAINTS = ['#e8574a', '#f2b134', '#4fb6c9', '#3e4a5c', '#9ee0c8', '#b8a6e8'
 export const DUMB_MODELS: readonly CarModelId[] = ['coupe', 'muscle', 'hatch', 'suv'];
 
 const _p = new THREE.Vector3();
+/** Reused Rapier getter targets. */
+const _rv = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
+const _rr = { x: 0, y: 0, z: 0, w: 1 } as RAPIER.Rotation;
 const _q = new THREE.Quaternion();
 const _l = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -252,7 +255,7 @@ export class DumbCars {
   /** Moving / ONCOMING dumb cars hold their speed along their nose while upright (applied for the next step). */
   private cruise(c: DumbCar, dt: number): void {
     const b = c.body;
-    const r = b.rotation();
+    const r = b.rotation(_rr);
     _fq.set(r.x, r.y, r.z, r.w);
     _fw.set(0, 1, 0).applyQuaternion(_fq);
     if (_fw.y < 0.6) {
@@ -264,7 +267,7 @@ export class DumbCars {
     const len = _fw.length();
     if (len < 1e-3) return;
     _fw.multiplyScalar(1 / len);
-    const lv = b.linvel();
+    const lv = b.linvel(_rv);
     if (Math.abs(lv.y) > 3) return; // in the air (off a ramp, falling): no push until it lands
     const vF = lv.x * _fw.x + lv.z * _fw.z;
     const maxF = c.mass * 9.81 * SPAWN.dumbCarDrive;

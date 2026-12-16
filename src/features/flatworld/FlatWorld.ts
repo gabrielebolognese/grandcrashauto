@@ -311,7 +311,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     }
     this.kind = kind;
     this.ground.setKind(kind);
-    if (!this.active) {
+    const entering = !this.active;
+    if (entering) {
       this.active = true;
       this.earthHour = ctx.env.clockHours;
       const tr = CONFIG.missiles?.traffic as { density?: number } | undefined;
@@ -327,7 +328,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     this.retagFloor();
     this.ground.setVisible(true);
     this.ground.warmOthers();
-    this.profile();
+    this.profile(entering ? 'enter' : 'kind');
   }
 
   /** Earth comes back (at full cover). */
@@ -345,7 +346,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     const tr = CONFIG.missiles?.traffic as { density?: number } | undefined;
     if (tr && this.skyDensity !== null) tr.density = this.skyDensity;
     this.skyDensity = null;
-    ctx.events.emit('worldProfile', { profile: 'earth', hours: this.earthHour });
+    ctx.events.emit('worldProfile', { profile: 'earth', hours: this.earthHour, change: 'leave' });
     this.kind = null;
   }
 
@@ -364,9 +365,9 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     }
   }
 
-  private profile(): void {
+  private profile(change: 'enter' | 'kind'): void {
     const K = KINDS[this.kind ?? 'studio'];
-    this.ctx.events.emit('worldProfile', { profile: 'flat', kind: K.id, hours: K.hours, weather: K.weather, fog: K.fog ?? undefined });
+    this.ctx.events.emit('worldProfile', { profile: 'flat', kind: K.id, hours: K.hours, weather: K.weather, fog: K.fog ?? undefined, change });
   }
 
   /** Already flat: another kind behind a white flash (materials swap, no warp). */
@@ -380,7 +381,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
       this.ground?.setVisible(true);
       this.ice.reset();
       this.rebuildFloor(); // ice holes close, the new surface tag
-      this.profile();
+      this.profile('kind');
     });
   }
 

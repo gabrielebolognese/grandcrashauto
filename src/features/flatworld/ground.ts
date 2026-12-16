@@ -21,10 +21,34 @@ export const FLAT_UNIFORMS = {
   uRipK: { value: new THREE.Vector2(140, 5) },
   /** Ice: crack decals xy (pattern coords), z = radius (m), w = 1 cracked / 2 broken (open water). */
   uIce: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+  /** High quality salt / night: the planar mirror (linear HDR) and world → its projective uv. */
+  uRefl: { value: null as THREE.Texture | null },
+  uReflMatrix: { value: new THREE.Matrix4() },
 };
 
 const COMMON = /* glsl */ `
 varying vec3 vFlatW;
+float flatNoiseM(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 k = vec2(127.1, 311.7);
+  float a = fract(sin(dot(mod(i, 289.0), k)) * 43758.5453);
+  float b = fract(sin(dot(mod(i + vec2(1.0, 0.0), 289.0), k)) * 43758.5453);
+  float c = fract(sin(dot(mod(i + vec2(0.0, 1.0), 289.0), k)) * 43758.5453);
+  float d = fract(sin(dot(mod(i + vec2(1.0, 1.0), 289.0), k)) * 43758.5453);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+#ifdef FLAT_REFL
+varying vec4 vReflUv;
+uniform sampler2D uRefl;
+// the planar mirror at this fragment (a thin rippling water film: a few cm of wobble)
+vec3 flatMirror(vec2 p) {
+  vec2 uv = vReflUv.xy / vReflUv.w;
+  uv += (vec2(flatNoiseM(p * 0.9), flatNoiseM(p * 0.9 + 7.3)) - 0.5) * 0.006;
+  return texture2D(uRefl, uv).rgb;
+}
+#endif
 uniform vec2 uFlatOff;
 uniform float uFlatTime;
 uniform vec4 uRip[4];
@@ -98,6 +122,16 @@ const SURFACE: Record<FlatKind, string> = {
       float wet = smoothstep(0.35, 0.75, flatNoise(p * 0.013) * 0.7 + flatNoise(p * 0.05) * 0.3);
       roughnessFactor = mix(mix(0.12, 0.025, wet), 0.6, ridge);
       metalnessFactor = mix(mix(0.55, 0.9, wet), 0.0, ridge);
+#ifdef FLAT_REFL
+      // the real mirror: everything on the flat (cars, planes, people) reflected upside down in the film
+      float ndv = clamp(normalize(cameraPosition - vFlatW).y, 0.0, 1.0);
+      float F = 0.45 + 0.55 * pow(1.0 - ndv, 4.0);
+      float mirror = mix(0.55 + 0.4 * wet, 0.12, ridge);
+      diffuseColor.rgb *= 1.0 - mirror * 0.8;
+      metalnessFactor = mix(metalnessFactor, 0.0, mirror);
+      roughnessFactor = mix(roughnessFactor, 1.0, mirror);
+      totalEmissiveRadiance += flatMirror(p) * mirror * F;
+#endif
     }
   `,
   grid: /* glsl */ `
@@ -180,24 +214,127 @@ const SURFACE: Record<FlatKind, string> = {
       float d2 = dot(dl, dl);
       float pool = exp(-d2 / 110.0) * 0.55 + exp(-d2 / 520.0) * 0.16;
       totalEmissiveRadiance += vec3(1.0, 0.6, 0.28) * pool * (0.55 + 0.9 * pud);
+#ifdef FLAT_REFL
+      // puddles mirror the lamps, the cars and their lights
+      float ndv = clamp(normalize(cameraPosition - vFlatW).y, 0.0, 1.0);
+      float F = 0.3 + 0.7 * pow(1.0 - ndv, 4.0);
+      float mirror = pud * (1.0 - max(white, yel) * 0.7) * 0.9 + 0.06;
+      roughnessFactor = mix(roughnessFactor, 1.0, pud);
+      metalnessFactor = mix(metalnessFactor, 0.0, pud);
+      totalEmissiveRadiance += flatMirror(p) * mirror * F;
+#endif
     }
   `,
 };
 
-function makeMaterial(kind: FlatKind): THREE.MeshStandardMaterial {
+function makeMaterial(kind: FlatKind, refl = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
-  m.name = `flatworld.${kind}`;
+  m.name = `flatworld.${kind}${refl ? '.mirror' : ''}`;
+  if (refl) m.defines = { FLAT_REFL: '' };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, FLAT_UNIFORMS);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFlatW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n  vFlatW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFlatW;\n#ifdef FLAT_REFL\nvarying vec4 vReflUv;\nuniform mat4 uReflMatrix;\n#endif')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n  vFlatW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef FLAT_REFL\n  vReflUv = uReflMatrix * vec4(vFlatW, 1.0);\n#endif',
+      );
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + COMMON)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  {\n    vec2 p = vFlatW.xz + uFlatOff;\n${SURFACE[kind]}\n  }`);
   };
-  m.customProgramCacheKey = () => `flatworld-${kind}`;
+  m.customProgramCacheKey = () => `flatworld-${kind}${refl ? '-mirror' : ''}`;
   return m;
+}
+
+/** Kinds that get the planar mirror on high quality. */
+const MIRROR_KINDS: ReadonlySet<FlatKind> = new Set<FlatKind>(['salt', 'night']);
+const _rp = new THREE.Vector3();
+const _cp = new THREE.Vector3();
+const _rm = new THREE.Matrix4();
+const _la = new THREE.Vector3();
+const _tg = new THREE.Vector3();
+const _sz = new THREE.Vector2();
+const _n = new THREE.Vector3(0, 1, 0);
+const _pl = new THREE.Plane();
+const _cl = new THREE.Vector4();
+const _qv = new THREE.Vector4();
+
+/**
+ * G07 · the planar mirror (high quality, salt + night): the scene rendered once more from the camera mirrored in the
+ * floor (y = 0) into a half-size linear HDR target, oblique near plane on the floor (nothing below it), the shadow map
+ * reused. The floor samples it projectively (uReflMatrix). Port of three's Reflector maths.
+ */
+class FlatMirror {
+  private rt: THREE.WebGLRenderTarget | null = null;
+  private cam = new THREE.PerspectiveCamera();
+
+  constructor(private ctx: GameContext) {}
+
+  render(floor: THREE.Object3D): void {
+    const { ctx } = this;
+    const renderer = ctx.engine.renderer;
+    const camera = ctx.engine.camera;
+    const size = renderer.getDrawingBufferSize(_sz);
+    const w = Math.max(64, Math.round(size.x * 0.5));
+    const h = Math.max(64, Math.round(size.y * 0.5));
+    if (!this.rt) {
+      this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: true });
+      this.rt.texture.name = 'flatworld.mirror';
+      FLAT_UNIFORMS.uRefl.value = this.rt.texture;
+    } else if (this.rt.width !== w || this.rt.height !== h) this.rt.setSize(w, h);
+    camera.updateMatrixWorld();
+    _cp.setFromMatrixPosition(camera.matrixWorld);
+    if (_cp.y <= 0.05) return; // under the floor: nothing to mirror
+    // the camera mirrored in y = 0: position, look-at point and up all flip their y (a proper rotation: lookAt)
+    _rm.extractRotation(camera.matrixWorld);
+    _la.set(0, 0, -1).applyMatrix4(_rm).add(_cp);
+    const v = this.cam;
+    v.position.set(_cp.x, -_cp.y, _cp.z);
+    v.up.set(0, 1, 0).applyMatrix4(_rm).reflect(_n);
+    _tg.set(_la.x, -_la.y, _la.z);
+    v.lookAt(_tg);
+    v.far = camera.far;
+    v.near = camera.near;
+    v.updateMatrixWorld();
+    v.projectionMatrix.copy(camera.projectionMatrix);
+    v.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    _rp.set(_cp.x, 0, _cp.z);
+    // world → mirror uv (before the oblique clip changes the projection)
+    const tm = FLAT_UNIFORMS.uReflMatrix.value;
+    tm.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    tm.multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
+    // oblique near plane = the floor (Lengyel)
+    _pl.setFromNormalAndCoplanarPoint(_n, _rp).applyMatrix4(v.matrixWorldInverse);
+    _cl.set(_pl.normal.x, _pl.normal.y, _pl.normal.z, _pl.constant);
+    const e = v.projectionMatrix.elements;
+    _qv.set((Math.sign(_cl.x) + e[8]) / e[0], (Math.sign(_cl.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    _cl.multiplyScalar(2 / _cl.dot(_qv));
+    e[2] = _cl.x;
+    e[6] = _cl.y;
+    e[10] = _cl.z + 1;
+    e[14] = _cl.w;
+    // render: the floor hidden, the shadow map reused, the post chain's target restored
+    const prevTarget = renderer.getRenderTarget();
+    const prevShadow = renderer.shadowMap.autoUpdate;
+    const prevXr = renderer.xr.enabled;
+    floor.visible = false;
+    renderer.xr.enabled = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(this.rt);
+    renderer.clear();
+    renderer.render(ctx.engine.scene, v);
+    renderer.setRenderTarget(prevTarget);
+    renderer.shadowMap.autoUpdate = prevShadow;
+    renderer.xr.enabled = prevXr;
+    floor.visible = true;
+  }
+
+  dispose(): void {
+    this.rt?.dispose();
+    this.rt = null;
+    FLAT_UNIFORMS.uRefl.value = null;
+  }
 }
 
 // ─────────────────────────────── cyclorama ───────────────────────────────
@@ -239,9 +376,14 @@ export class FlatGround {
   private heads: THREE.InstancedMesh;
   private poleMat: THREE.MeshStandardMaterial;
   private headMat: THREE.MeshBasicMaterial;
-  private lampKey = '';
+  private lampX = NaN;
+  private lampZ = NaN;
   private kind: FlatKind = 'studio';
   private warmed = false;
+  /** High quality salt / night: mirror variants of their materials + the extra pass. */
+  private mirrorMats: Partial<Record<FlatKind, THREE.MeshStandardMaterial>> = {};
+  private mirror: FlatMirror;
+  private mirrorOn = false;
 
   constructor(private ctx: GameContext) {
     // plane: 64 × 64 quads in [-1, 1], pulled toward the middle (r^2.2) so the quads under you are small
@@ -259,6 +401,8 @@ export class FlatGround {
     g.computeBoundingSphere();
     this.mats = {} as Record<FlatKind, THREE.MeshStandardMaterial>;
     for (const k of FLAT_KINDS) this.mats[k] = makeMaterial(k);
+    for (const k of MIRROR_KINDS) this.mirrorMats[k] = makeMaterial(k, true);
+    this.mirror = new FlatMirror(ctx);
     this.mesh = new THREE.Mesh(g, this.mats.studio);
     this.mesh.name = 'flatworld-ground';
     this.mesh.receiveShadow = true;
@@ -339,15 +483,26 @@ export class FlatGround {
     const g = this.mesh.geometry as THREE.BufferGeometry;
     warmMaterials(this.ctx, [
       ...FLAT_KINDS.map((k) => ({ material: this.mats[k] as THREE.Material, geometry: g })),
+      ...Object.values(this.mirrorMats).map((m) => ({ material: m as THREE.Material, geometry: g })),
       { material: this.cycMat },
       { material: this.poleMat, instanced: true as const, shadow: true },
       { material: this.headMat, instanced: true as const },
     ]);
   }
 
+  /** The mirror variant on high quality (salt, night), else the plain look. */
+  private wantMirror(): boolean {
+    return FLAT.mirror && MIRROR_KINDS.has(this.kind) && this.ctx.quality.level === 'high';
+  }
+
+  private pickMaterial(): void {
+    this.mirrorOn = this.wantMirror();
+    this.mesh.material = (this.mirrorOn ? this.mirrorMats[this.kind] : null) ?? this.mats[this.kind];
+  }
+
   setKind(kind: FlatKind): void {
     this.kind = kind;
-    this.mesh.material = this.mats[kind];
+    this.pickMaterial();
     const c = CYC_MODE[kind];
     if (c) {
       this.cycMat.uniforms.uMode.value = c.mode;
@@ -355,7 +510,7 @@ export class FlatGround {
       this.cycMat.uniforms.uAlpha.value = c.alpha;
       this.cycMat.blending = c.mode === 1 ? THREE.AdditiveBlending : THREE.NormalBlending;
     }
-    this.lampKey = '';
+    this.lampX = NaN;
   }
 
   setVisible(on: boolean): void {
@@ -384,19 +539,24 @@ export class FlatGround {
       // lamps sit at pattern (40 i, 60 j): world = pattern − off
       const lx = Math.round((cam.position.x + off.x) / 40) * 40 - off.x;
       const lz = Math.round((cam.position.z + off.y) / FLAT.lampStep) * FLAT.lampStep - off.y;
-      const key = `${Math.round(lx)},${Math.round(lz)}`;
-      if (key !== this.lampKey) {
-        this.lampKey = key;
+      if (Math.abs(lx - this.lampX) > 0.01 || Math.abs(lz - this.lampZ) > 0.01) {
+        this.lampX = lx;
+        this.lampZ = lz;
         this.poles.position.set(lx, 0, lz);
         this.heads.position.set(lx, 0, lz);
       }
     }
+    // the planar mirror (quality can change any time: swap the variant, both are compiled)
+    if (this.wantMirror() !== this.mirrorOn) this.pickMaterial();
+    if (this.mirrorOn && this.mesh.visible) this.mirror.render(this.mesh);
   }
 
   dispose(): void {
     for (const o of [this.mesh, this.cyc, this.poles, this.heads]) o.removeFromParent();
     this.mesh.geometry.dispose();
     for (const k of FLAT_KINDS) this.mats[k].dispose();
+    for (const m of Object.values(this.mirrorMats)) m?.dispose();
+    this.mirror.dispose();
     this.cyc.geometry.dispose();
     this.cycMat.dispose();
     this.poles.geometry.dispose();

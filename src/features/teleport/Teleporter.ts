@@ -70,6 +70,8 @@ const OWNER = 'teleport';
 const FLY_IN = ['plane.viper', 'jet.viper', 'plane.bizjet'];
 const GROUND_GROUPS = new Set(['Cars', 'Trucks', 'Machines', 'Ships']);
 const UP = new THREE.Vector3(0, 1, 0);
+/** Reused Rapier getter target (stepHold runs every frame for a second). */
+const _lv = { x: 0, y: 0, z: 0 };
 
 function blank(): Handoff {
   return { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
@@ -560,7 +562,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       return;
     }
     const f = ctx.vehicle.state.forward;
-    const v = b.linvel();
+    const v = b.linvel(_lv);
     const vf = v.x * f.x + v.z * f.z;
     const k = this.holdSpeed - vf;
     if (k > 0.05) b.setLinvel({ x: v.x + f.x * k, y: v.y, z: v.z + f.z * k }, true);
