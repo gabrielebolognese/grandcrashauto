@@ -77,6 +77,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   private spawnedTotal = 0;
   private lastSpawn: { defId: string; o: FleetSpawnOpts } | null = null;
   private btnLabels: ((t: string) => void)[] = [];
+  private btnIcons: ((t: string) => void)[] = [];
   /** V02 specials (sirens, tow, dummies, ice cream, water cannon); created in init. */
   jobs: FleetSpecials | null = null;
   private fireCd = new Map<number, number>();
@@ -96,6 +97,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const b1 = ctx.ui.addButton({ id: 'fleet.special', slot: 'r5', label: 'Special', icon: '✦', modes: ['car'], action: 'fleet.special', visible: () => !!this.hook?.onSpecial });
     const b2 = ctx.ui.addButton({ id: 'fleet.special2', slot: 'r4', label: 'Special 2', icon: '✧', modes: ['car'], action: 'fleet.special2', visible: () => !!this.hook?.onSpecial2 });
     this.btnLabels = [(t) => b1.setLabel(t), (t) => b2.setLabel(t)];
+    this.btnIcons = [(t) => b1.setIcon(t), (t) => b2.setIcon(t)];
   }
 
   // ─────────────────────────────── defs ───────────────────────────────
@@ -215,7 +217,6 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const st = this.ctx.game.state;
     if (st !== 'paused' && st !== 'garage') return;
     this.jobs?.uiUpdate(realDt);
-    this.hook?.update?.(0);
   }
 
   /** V02 recipe tuning: CONFIG.features.fleet.preview = def id → that vehicle on a turntable next to the player. */
@@ -723,6 +724,9 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       const lab = this.hook?.label;
       this.btnLabels[0]?.(lab?.[0] ?? 'Special');
       this.btnLabels[1]?.(lab?.[1] ?? 'Special 2');
+      const ic = this.hook?.icon;
+      this.btnIcons[0]?.(ic?.[0] ?? '✦');
+      this.btnIcons[1]?.(ic?.[1] ?? '✧');
     }
     if (this.ctx.input.pressed('fleet.special')) this.hook?.onSpecial?.();
     if (this.ctx.input.pressed('fleet.special2')) this.hook?.onSpecial2?.();

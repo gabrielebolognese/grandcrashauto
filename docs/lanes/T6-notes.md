@@ -52,6 +52,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - PlayerVehicle `spawnDef()` + `resolveParamsDef()` (tuning.ts; final drive solved from topKmh·√s), fields
     `defId` / `playable`; hooks: ControlManager.active (car → vehicle.playable), carPlayable.enter (despawn a fleet car).
 
+- **V02 · 28 cars** `src/features/fleet/defs/` (`common.ts` helpers: `ax`, `def()`, `autoDrag` = drag solved from topKmh so
+  every def reaches its table speed; `cars.ts` 19 · `service.ts` 5 · `big.ts` 5). Registered FIRST in FleetSystem so they
+  replace V01 starters of the same id (V01's `suv` renamed Oakridge Trail, `boxtruck` kept → 31 defs).
+  - Generator additions (`gen/build.ts`): open tops (`body.open`: windshield frame, cockpit, seats, wheel; L1 too), kart
+    builder (`cls 'kart'`), `box.style` 'cargo' | 'paint' | 'lockers', double-deck front band, bus doors clear of the
+    front wheel (`oneDoor` extra = no middle door), ~20 extras (pushBar, policeLivery, fireLadder, monitor, cone,
+    serveWindow, popTop, awning, slideTrack, mudFlaps, lightPod, roofLights, scoop, raceStripes, sideIntakes,
+    schoolStripes, towBoom, monsterChassis (skips wheel wells), cargo, roofVent, stretch, rescueStripe, beacons).
+    `specialPoint(def, 'nozzle' | 'hook')` = model-space points shared by geometry and specials.
+  - `recipe.ts`: 'service' is one-box only when height > 2.1 (taxi / police keep glass greenhouses). farClass too.
+  - Types (optional adds): `handling.rollAssist / rest / travel` (tuning.ts resolveParamsDef + FleetVehicle use them),
+    `SpecialHook.update(dt)` (per frame, driven def) + `icon`, `box.style`. PlayerVehicle engine voice: kart → hatch,
+    electric → coupe.
+  - `special/` (FleetSpecials = `sys.jobs`, created in init): `Siren.ts` (GenVisual.setExtraLights(LIGHT.beacon), WebAudio
+    voice wail / hi-lo / fire, nearest AI siren muffled, `fleet siren on` = all service vehicles + new spawns),
+    `TowHook.ts` (RAPIER rope joint chassis → FleetVehicle body, snaps > 60 m/s / on explosion / > 15 m, cable mesh),
+    `Dummies.ts` (20 C01 seated chars follow the visual root; bail out mid-air, crash > 15 m/s or explode → C03 launch
+    queue ≤ 4/frame; spawned school bus death → burst), `IceCream.ts` (music-box Jingle, SprinkleBomb: 3 instanced pools
+    + D01 candy chunks + F01 paper), `WaterCannon.ts` (X01 weapon `fleet.watercannon` hosts ['truck'], swapped into the
+    'car' loadout while the fire truck is driven; droplets 256 instanced; landing march every 0.1 s → D01 flood,
+    npcs.ragdollHit, ragdolls.throwAt, D05 duck-typed `ctx.fire.extinguish`, fleet `extinguishNear`, steam, mist),
+    `Electric.ts` (hyper whine), `audio.ts` (sfx bus helper). Events `fleet.siren|tow|dummies|sprinkles`.
+  - FleetSystem: `died(v)` FleetHost callback, `extinguishNear`, burning wrecks spread D01 'fire' on contact
+    (`spreadFire`), `awaitGround` (no WORLD collider under a spawn → frozen until terrain streams in), preview
+    turntable (`CONFIG.features.fleet.preview`, `fleet preview <id>`). Commands: `fleet lineup|siren|tow|spray|sprinkle|
+    preview`, `spawn … behind M`. Codex: V02 + V02-siren/-cannon/-tow/-dummies/-icecream. Endpoint `V02.md`.
+
 - **D02 destructible cities** `src/features/citydamage/` → `ctx.cityDamage` (ICityDamage in `types.ts`: registerSet /
   activate / collapse / slabs / forEachSection / stats; events `citydamage.activated|collapse|crush|down`).
   - World hook (T5 files, marked `T6 hook (D02)`): `BoxPart/RoofPart/TankPart.lot` set in `gen/buildings.ts lot()`;
@@ -86,6 +113,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     buildingDown / `stackLanded`. `city blast|collapse|activate ahead` = building in the middle of the view.
 
 ## Gotchas
+- Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
+- FleetSystem already has a private `specials` Map (registerSpecial); the V02 manager is `jobs`.
+- V02 smoke (`?fleet=teleport airport;wait 2;lineup`, idle 10 s): no errors, but the lineup was not in the shot. Most
+  likely it spawned before the far airport's terrain colliders streamed in and fell through → `awaitGround` added.
+  All 31 defs were then built headlessly (node --experimental-transform-types + an extension loader): no NaNs,
+  L0 1–2k tris, 2–10 ms each. The lineup itself is still unseen in a screenshot.
 - D02: a lot's D01 handle has hp ∞ → never "damaged" for D01; live buildings are restored by the global onRestore
   hook, ruined ones by the handle's own onRestore (they are killed → D01 auto-restore brings them back far away).
 - D02: hits are queued (D01's DamageHit is reused) and processed next update; colliders are rebuilt BEFORE debris
@@ -136,5 +169,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the crush-front billow (`CITY.dust.billow`, added because the crush rings stay below the neighbours' roofs).
 - V01: R04 traffic still has its own models (`TODO(V01)` in TrafficRender) → T5 can draw through `fleet.batch(defId)`.
 - V01: N-wheel driving (3+ axles) for the player arrives with V03; defs with > 2 axles drive on first + last axle.
+- V02 follow-ups: AI cruising cars never switch headlights on (spawned taxis' roof signs only glow when driven at night);
+  stop arm / ladder are static; police in traffic don't chase. F11 may voice `fleet.siren` (the fallback stays).
 - V01: smoke never exercised spawning (boot link counted frames then); first live look at fleet rain is pending.
 - D02 consumes `createFractureFacadeMaterial`, `debris.spawn({facade})`, `rubble.addPile`, `register({parts})`.

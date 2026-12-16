@@ -19,6 +19,10 @@ export function electricHook(ctx: GameContext): SpecialHook {
     n.g.disconnect();
     n = null;
   };
+  // paused / garage: the fleet's update stops, so mute on the state change itself
+  const off = ctx.events.on('stateChanged', ({ to }) => {
+    if (to !== 'driving' && n) glide(n.g.gain, 0, n.ac, 0.05);
+  });
   return {
     update: () => {
       const o = audioOut(ctx);
@@ -55,6 +59,9 @@ export function electricHook(ctx: GameContext): SpecialHook {
       const thr = ctx.input.state.throttle;
       glide(n.g.gain, Math.min(0.07, 0.012 + thr * 0.03 + sp * 0.0004), n.ac, 0.08);
     },
-    dispose: stop,
+    dispose: () => {
+      off();
+      stop();
+    },
   };
 }

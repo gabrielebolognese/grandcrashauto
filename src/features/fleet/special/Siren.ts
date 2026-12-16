@@ -141,6 +141,7 @@ export class Sirens {
     this.setDriven(this.allOn);
     return {
       label: ['Siren', 'Special 2'],
+      icon: ['🚨', '✧'],
       onSpecial: () => this.setDriven(!this.drivenOn),
       update: () => {
         // the light bar dies with the car (exploded), comes back on reset if it was on

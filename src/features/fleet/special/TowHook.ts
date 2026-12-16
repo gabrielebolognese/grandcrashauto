@@ -40,6 +40,7 @@ export class TowHook {
     specialPoint(def, 'hook', this.hookLocal);
     return {
       label: ['Special', 'Hook'],
+      icon: ['✦', '🪝'],
       onSpecial2: () => {
         const r = this.toggle();
         this.ctx.events.emit('toast', { text: r, ms: 1600 });

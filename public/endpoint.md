@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 145 · 2026-12-16
+Endpoint version: 146 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2240,6 +2240,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v146 · 2026-12-16:** In the police car, ambulance and fire truck the phone SIREN button shows a 🚨, the tow truck's HOOK a 🪝. The kart and bubble car keep their speed when you lift off the gas.
 
 - **v145 · 2026-12-16:** fleet preview <id> puts any vehicle on a slow turntable next to you for close-ups (fleet preview off). Vehicles spawned right after a long teleport now wait for the ground to load instead of falling through the world.
 

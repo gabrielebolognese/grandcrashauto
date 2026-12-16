@@ -40,10 +40,12 @@ export interface SpecialsHost {
 /** Several hook parts as one SpecialHook (the fire truck = siren + cannon). */
 function combine(...hs: SpecialHook[]): SpecialHook {
   const lab = hs.find((h) => h.label)?.label;
+  const icon = hs.find((h) => h.icon)?.icon;
   const s1 = hs.find((h) => h.onSpecial)?.onSpecial;
   const s2 = hs.find((h) => h.onSpecial2)?.onSpecial2;
   return {
     label: lab,
+    icon,
     onSpecial: s1,
     onSpecial2: s2,
     fixedUpdate: (dt, host) => {

@@ -60,6 +60,8 @@ export interface SpecialHook {
   onSpecial?(): void; onSpecial2?(): void; label?: [string, string]; dispose?(): void;
   /** V02: every frame while the def is driven (game dt), after the vehicle visual moved. */
   update?(dt: number): void;
+  /** V02: phone button icons for special 1 / 2 (default ✦ / ✧). */
+  icon?: [string, string];
 }
 
 export interface FleetSpawnOpts {
