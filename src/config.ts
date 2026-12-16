@@ -1868,6 +1868,19 @@ export const CONFIG = {
     fadeMovingKmh: 5, // controls fade to settings.controlsOpacity above this speed (and back below fadeMovingKmh * 0.6)
     orbitDragScale: 1, // multiplier on pixels sent to cameraRig.orbitDrag
   },
+
+  // ───────────────────────────── perf: hitch hunter, task queue, warm-up (owner: T1, Z02) ───────────────
+  perf: {
+    hitchMs: 33, // desktop: a real frame interval over this (after the warm-up) is a hitch record
+    hitchMobileMs: 50, // phones (quality.isMobile)
+    severeMs: 50, // severe hitch (desktop) …
+    severeMobileMs: 100, // … and on phones
+    hitchWarmupS: 5, // no hitch records in the first seconds after the loop starts
+    hitchRelative: 0.5, // … and only when the frame is this × threshold slower than the running norm (slow devices)
+    taskBudgetMs: 2, // ctx.tasks: ms of queued jobs per frame
+    taskBudgetFadeMs: 6, // … while the reset / teleport fade covers the screen
+    prewarmCapMs: 1500, // prewarm(): never wait longer for compileAsync
+  },
 };
 
 export type Config = typeof CONFIG;

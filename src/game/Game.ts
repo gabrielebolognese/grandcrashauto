@@ -6,6 +6,8 @@ import type { GameEvents, GameState } from '../core/events';
 import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
 import { Perf } from '../core/Perf';
+import { Tasks } from '../core/Tasks';
+import { compileTarget, showWarmGroup } from '../core/warm';
 import { Quality } from '../core/Quality';
 import { SaveStore } from '../core/Save';
 import { SettingsStore } from '../core/Settings';
@@ -47,6 +49,14 @@ import { shiftCityData } from '../core/shiftData';
 import { Terrain } from '../terrain/Terrain';
 import { Highways } from '../highway/Highways';
 
+/** Z02: system phases for Game.call (no closures per frame). */
+type Phase = 0 | 1 | 2 | 3;
+const PH_FIXED = 0;
+const PH_POST = 1;
+const PH_UPDATE = 2;
+const PH_UI = 3;
+const PHASE_NAMES = ['fixedUpdate', 'postStep', 'update', 'uiUpdate'];
+
 /**
  * Orchestrator: owns the context, the state machine and the system update order. Owner: core.
  * State flow: boot → title ("tap to start") → menu ⇄ garage, menu → driving ⇄ paused.
@@ -80,6 +90,12 @@ export class Game implements GameActions {
   /** Z01: ctx.perf, and the name each system is timed under (features: their folder name = the owning lane). */
   private readonly perf: Perf;
   private perfNames = new Map<GameSystem, string>();
+  /** Z02: perf ids per system (exclusive owner timing) + the fixed ones. */
+  private perfIds = new Map<GameSystem, number>();
+  private pidPhysics = 0;
+  private pidInput = 0;
+  private pidFocus = 0;
+  private pidQuality = 0;
 
   constructor(container: HTMLElement) {
     const params = new URLSearchParams(location.search);
@@ -104,40 +120,54 @@ export class Game implements GameActions {
     engine.perf = perf;
     this.perf = perf;
     perf.tagAdds(engine.scene, engine.camera); // draw-call owners: what each system / feature adds to the scene
-    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf } as unknown as GameContext;
+    events.timer = perf; // Z02: every event handler is timed under the owner that subscribed it
+    perf.watch(events); // Z02: auto-marks (explosion, plane explosions, mode, reset, become, state)
+    origin.perf = perf;
+    const tasks = new Tasks(perf); // Z02: frame-budgeted job queue
+    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks } as unknown as GameContext;
     this.ctx = ctx;
+    tasks.covered = () => !!ctx.ui?.fadeCovered;
+    // Z02: what a constructor subscribes to is timed under that system (perf.owner = its name while it runs)
+    const own = <T,>(name: string, make: () => T): T => {
+      perf.owner = name;
+      try {
+        return make();
+      } finally {
+        perf.owner = '';
+      }
+    };
     // Floating origin: CityData is shifted in place before modules get the 'originShift' event.
     origin.beforeEmit = (dx, dz) => {
       if (ctx.world?.data) shiftCityData(ctx.world.data, dx, dz);
     };
     // Construct every system (constructors must be cheap; real work happens in init()).
-    ctx.ui = new UI(ctx);
-    ctx.env = new Environment(ctx);
-    ctx.world = new World(ctx);
-    ctx.terrain = new Terrain(ctx);
-    ctx.highways = new Highways(ctx);
-    ctx.props = new Props(ctx);
-    ctx.npcs = new NpcSystem(ctx);
-    ctx.cars = new CarFactory(ctx);
-    ctx.vehicle = new PlayerVehicle(ctx);
-    ctx.planeModels = new PlaneFactory(ctx);
-    ctx.planes = new PlaneSystem(ctx);
-    ctx.breakup = new Breakup(ctx);
-    ctx.nav = new Nav(ctx);
-    ctx.cameraRig = new CameraRig(ctx);
-    ctx.walker = new Walker(ctx);
-    ctx.replay = new Replay(ctx);
-    ctx.missiles = new MissileSystem(ctx);
-    ctx.towers = new Towers(ctx);
-    const agent = params.has('agent') ? new Agent(ctx) : null;
+    ctx.ui = own('ui', () => new UI(ctx));
+    ctx.env = own('env', () => new Environment(ctx));
+    ctx.world = own('world', () => new World(ctx));
+    ctx.terrain = own('terrain', () => new Terrain(ctx));
+    ctx.highways = own('highways', () => new Highways(ctx));
+    ctx.props = own('props', () => new Props(ctx));
+    ctx.npcs = own('npcs', () => new NpcSystem(ctx));
+    ctx.cars = own('cars', () => new CarFactory(ctx));
+    ctx.vehicle = own('vehicle', () => new PlayerVehicle(ctx));
+    ctx.planeModels = own('planeModels', () => new PlaneFactory(ctx));
+    ctx.planes = own('planes', () => new PlaneSystem(ctx));
+    ctx.breakup = own('breakup', () => new Breakup(ctx));
+    ctx.nav = own('nav', () => new Nav(ctx));
+    ctx.cameraRig = own('camera', () => new CameraRig(ctx));
+    ctx.walker = own('walker', () => new Walker(ctx));
+    ctx.replay = own('replay', () => new Replay(ctx));
+    ctx.missiles = own('missiles', () => new MissileSystem(ctx));
+    ctx.towers = own('towers', () => new Towers(ctx));
+    const agent = params.has('agent') ? own('agent', () => new Agent(ctx)) : null;
     if (agent) ctx.agent = agent;
-    ctx.fx = new Fx(ctx);
-    ctx.audio = new Audio(ctx);
-    ctx.garage = new Garage(ctx);
+    ctx.fx = own('fx', () => new Fx(ctx));
+    ctx.audio = own('audio', () => new Audio(ctx));
+    ctx.garage = own('garage', () => new Garage(ctx));
     // Part 4 (Z00): the command language is always there (headless without ?agent), the control manager, the
     // core playables + commands, then every feature folder (?only= / ?no= kill switches).
-    ctx.commands = agent ?? new Agent(ctx, { headless: true });
-    const control = new ControlManager(ctx);
+    ctx.commands = agent ?? own('agent', () => new Agent(ctx, { headless: true }));
+    const control = own('control', () => new ControlManager(ctx));
     ctx.control = control;
     control.registerCore();
     installCoreCommands();
@@ -267,14 +297,25 @@ export class Game implements GameActions {
     });
     if (!software) {
       ctx.ui.setLoading(0.97, 'Compiling shaders');
+      // Z02: bind the render target the real frames use (the bloom chain renders the scene into its own target:
+      // tone mapping + output colour space differ from the screen variant, so compiling for the screen compiled the
+      // WRONG programs on High and every hidden effect still compiled on first use).
+      const prevTarget = renderer.getRenderTarget();
       try {
         const comp = (renderer as unknown as { compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<unknown> }).compileAsync;
-        if (comp) await Promise.race([comp.call(renderer, scene, camera), new Promise((r) => setTimeout(r, ctx.quality.isMobile ? 4000 : 6000))]);
+        renderer.setRenderTarget(compileTarget(ctx));
+        const p = comp ? comp.call(renderer, scene, camera) : null;
+        renderer.setRenderTarget(prevTarget);
+        if (p) await Promise.race([p, new Promise((r) => setTimeout(r, ctx.quality.isMobile ? 4000 : 6000))]);
       } catch (err) {
+        renderer.setRenderTarget(prevTarget);
         reportError('[warmup] shader compile failed', err);
       }
     }
     for (const o of optIn) o.visible = false;
+    // Z02: the warm meshes (core/warm.ts: degenerate triangles, no pixels) take part in the warm frames on real GPUs,
+    // so their shadow-depth programs compile here too, through the real render path
+    if (!software) showWarmGroup(ctx, true);
     // A few hidden frames (the boot overlay covers the canvas) upload the visible buffers/textures + shadow maps.
     try {
       const prev = camera.position.clone();
@@ -293,6 +334,7 @@ export class Game implements GameActions {
     } catch (err) {
       reportError('[warmup] warm frames failed', err);
     }
+    showWarmGroup(ctx, false);
     if (tmpCar) {
       scene.remove(tmpCar.root);
       try {
@@ -318,8 +360,13 @@ export class Game implements GameActions {
   /** Create every registered feature (sorted by slot, order, name) that the ?only / ?no filters allow. */
   private createFeatures(): void {
     const allow = featureFilter();
+    const c = this.ctx;
+    const core = new Set<string>(['ui', 'garage', 'input', 'focus', 'quality', 'physics', 'tasks', 'control']);
+    for (const s of [c.ui, c.env, c.world, c.terrain, c.highways, c.props, c.npcs, c.cars, c.vehicle, c.planeModels, c.planes, c.breakup, c.nav, c.cameraRig, c.walker, c.replay, c.missiles, c.towers, c.fx, c.audio, c.garage, c.commands as unknown as GameSystem]) if (s) core.add(s.name);
     for (const def of featureList()) {
       if (!allow(def.name)) continue;
+      const perfName = core.has(def.name) ? `feature:${def.name}` : def.name;
+      this.perf.owner = perfName; // Z02: what create() subscribes to is timed under the feature
       try {
         const sys = def.create(this.ctx);
         if (!sys || typeof sys.init !== 'function') {
@@ -327,10 +374,12 @@ export class Game implements GameActions {
           continue;
         }
         this.features.push({ def, sys });
-        this.perfNames.set(sys, def.name);
+        this.perfNames.set(sys, perfName);
         (this.ctx.features as Record<string, unknown>)[def.name] = sys;
       } catch (err) {
         reportError(`[feature ${def.name}] create failed`, err);
+      } finally {
+        this.perf.owner = '';
       }
     }
   }
@@ -355,21 +404,56 @@ export class Game implements GameActions {
     }
   }
 
+  /** Rare paths (replay, agent freeze): a closure per call. The per-frame phases use call() (no allocation). */
   private guard(sys: GameSystem, phase: string, fn: () => void): void {
-    const t0 = this.perf.enabled ? performance.now() : -1; // Z01: perf off = this one check
-    if (t0 >= 0) this.perf.owner = this.perfNames.get(sys) ?? sys.name;
+    const perf = this.perf;
+    const timed = perf.enabled && perf.enter(this.perfId(sys)); // Z01/Z02: perf off = this one check
     try {
       fn();
     } catch (err) {
-      const key = sys.name + phase;
-      const n = (this.errorCounts.get(key) ?? 0) + 1;
-      this.errorCounts.set(key, n);
-      if (n <= 3 || n % 600 === 0) reportError(`[${sys.name}] ${phase} threw (x${n})`, err);
+      this.threw(sys, phase, err);
     }
-    if (t0 >= 0) {
-      this.perf.sys(this.perf.owner, t0);
-      this.perf.owner = '';
+    if (timed) perf.leave();
+  }
+
+  /** Z02: one system phase, timed exclusively under its owner, without a closure (every frame × every system). */
+  private call(sys: GameSystem, phase: Phase, a: number, b: number): void {
+    const perf = this.perf;
+    const timed = perf.enabled && perf.enter(this.perfId(sys));
+    try {
+      switch (phase) {
+        case PH_FIXED:
+          sys.fixedUpdate!(a);
+          break;
+        case PH_POST:
+          sys.postStep!(a);
+          break;
+        case PH_UPDATE:
+          sys.update!(a, b);
+          break;
+        default:
+          (sys as FeatureSystem).uiUpdate!(a);
+      }
+    } catch (err) {
+      this.threw(sys, PHASE_NAMES[phase], err);
     }
+    if (timed) perf.leave();
+  }
+
+  private threw(sys: GameSystem, phase: string, err: unknown): void {
+    const key = sys.name + phase;
+    const n = (this.errorCounts.get(key) ?? 0) + 1;
+    this.errorCounts.set(key, n);
+    if (n <= 3 || n % 600 === 0) reportError(`[${sys.name}] ${phase} threw (x${n})`, err);
+  }
+
+  private perfId(sys: GameSystem): number {
+    let id = this.perfIds.get(sys);
+    if (id === undefined) {
+      id = this.perf.id(this.perfNames.get(sys) ?? sys.name);
+      this.perfIds.set(sys, id);
+    }
+    return id;
   }
 
   /** Z01: features are timed under their folder name; one that shares a core system's name gets "feature:" in front. */
@@ -381,6 +465,11 @@ export class Game implements GameActions {
     for (const s of this.simSystems) this.perf.id(this.perfNames.get(s) ?? s.name);
     for (const f of this.features) this.perf.id(this.perfNames.get(f.sys) ?? f.def.name);
     for (const n of ['physics', 'input', 'focus', 'ui', 'quality']) this.perf.id(n);
+    this.pidPhysics = this.perf.id('physics');
+    this.pidInput = this.perf.id('input');
+    this.pidFocus = this.perf.id('focus');
+    this.pidQuality = this.perf.id('quality');
+    this.perfIds.clear();
   }
 
   private get simulating(): boolean {
@@ -390,19 +479,21 @@ export class Game implements GameActions {
   // ─────────────────────────────── loop ───────────────────────────────
   private fixed(dt: number): void {
     if (!this.simulating || this.ctx.replay.active || this.ctx.agent?.frozen) return; // replay / agent freeze: the world holds still
-    for (const s of this.simSystems) if (s.fixedUpdate) this.guard(s, 'fixedUpdate', () => s.fixedUpdate!(dt));
+    const sys = this.simSystems;
+    for (let i = 0; i < sys.length; i++) if (sys[i].fixedUpdate) this.call(sys[i], PH_FIXED, dt, 0);
     const perf = this.perf;
-    const t0 = perf.enabled ? performance.now() : -1;
+    const timed = perf.enabled && perf.enter(this.pidPhysics);
+    const t0 = timed ? performance.now() : 0;
     try {
       this.ctx.physics.step();
     } catch (err) {
       reportError('[physics] step threw', err);
     }
-    if (t0 >= 0) {
+    if (timed) {
       perf.physicsStep(t0);
-      perf.sys('physics', t0);
+      perf.leave();
     }
-    for (const s of this.simSystems) if (s.postStep) this.guard(s, 'postStep', () => s.postStep!(dt));
+    for (let i = 0; i < sys.length; i++) if (sys[i].postStep) this.call(sys[i], PH_POST, dt, 0);
   }
 
   private update(dt: number, alpha: number, realDt: number): void {
@@ -414,14 +505,12 @@ export class Game implements GameActions {
     ctx.input.sensitivity = ctx.settings.values.steerSensitivity;
     ctx.input.invertPitch = ctx.settings.values.invertPitch;
     const perf = this.perf;
-    let t0 = perf.enabled ? performance.now() : -1;
+    let timed = perf.enabled && perf.enter(this.pidInput); // Z02: exclusive (an explode's listeners time themselves)
     ctx.input.update(realDt);
     this.handleTriggers();
     this.updateTimers(realDt);
-    if (t0 >= 0) {
-      perf.sys('input', t0);
-      t0 = performance.now();
-    }
+    if (timed) perf.leave();
+    timed = perf.enabled && perf.enter(this.pidFocus);
 
     // Streaming / shadow focus follows what the player controls (car or plane/wreck), else the camera.
     const target = this.mode === 'plane' ? ctx.planes.cameraTarget?.object : null;
@@ -442,7 +531,7 @@ export class Game implements GameActions {
     ctx.terrain.setFocus?.(this.focus);
     ctx.highways.setFocus?.(this.focus);
     ctx.env.setShadowFocus(this.focus);
-    if (t0 >= 0) perf.sys('focus', t0); // streaming focus + floating-origin shift
+    if (timed) perf.leave(); // streaming focus + floating-origin shift (its listeners: their own owners)
 
     const agent = ctx.agent;
     if (this.simulating && agent?.frozen && !ctx.replay.active) {
@@ -459,19 +548,23 @@ export class Game implements GameActions {
       this.guard(ctx.fx, 'update', () => ctx.fx.update?.(realDt * sp, alpha));
       this.guard(ctx.audio, 'update', () => ctx.audio.update?.(realDt * sp, alpha));
     } else if (this.simulating) {
-      for (const s of this.simSystems) if (s.update) this.guard(s, 'update', () => s.update!(dt, alpha));
-    } else {
+      const sys = this.simSystems;
+      for (let i = 0; i < sys.length; i++) if (sys[i].update) this.call(sys[i], PH_UPDATE, dt, alpha);
+    } else if (ctx.audio.update) {
       // Paused / garage: keep audio (ducking, UI sounds) alive.
-      this.guard(ctx.audio, 'update', () => ctx.audio.update?.(0, alpha));
+      this.call(ctx.audio, PH_UPDATE, 0, alpha);
     }
-    if (this.state === 'garage') this.guard(ctx.garage, 'update', () => ctx.garage.update?.(realDt, alpha));
-    this.guard(ctx.ui, 'update', () => ctx.ui.update?.(realDt, alpha));
+    if (this.state === 'garage' && ctx.garage.update) this.call(ctx.garage, PH_UPDATE, realDt, alpha);
+    if (ctx.ui.update) this.call(ctx.ui, PH_UPDATE, realDt, alpha);
     // part 4: feature overlays / menus run in every state
-    for (const f of this.features) if (f.sys.uiUpdate) this.guard(f.sys, 'uiUpdate', () => f.sys.uiUpdate!(realDt));
+    const fs = this.features;
+    for (let i = 0; i < fs.length; i++) if (fs[i].sys.uiUpdate) this.call(fs[i].sys, PH_UI, realDt, 0);
+    // Z02: queued background jobs (2 ms budget, 6 ms behind the fade), each timed under its owner
+    ctx.tasks.run();
     if (!ctx.engine.filming) {
-      const tq = perf.enabled ? performance.now() : -1;
+      timed = perf.enabled && perf.enter(this.pidQuality);
       ctx.quality.update(realDt, this.state === 'driving' || this.state === 'menu' || this.state === 'title'); // film: fixed full res
-      if (tq >= 0) perf.sys('quality', tq);
+      if (timed) perf.leave();
     }
   }
 

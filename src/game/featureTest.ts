@@ -7,7 +7,9 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerPlace,
 /**
  * Z00 · `?featuretest`: a tiny feature registered from core, so smoke scenarios (scripts/scenarios/z00.mjs) can prove
  * the plumbing end to end: a spawnable (test.cube: falling physics cubes, one instanced draw call), an action + HUD
- * chip, a config block, a place, a Codex entry, a command and an agent-state key. `?featuretest=dupes` also registers
+ * chip, a config block, a place, a Codex entry, a command and an agent-state key. Z02: `testhitch busy [ms]` (one
+ * deliberate busy frame inside this feature's update: perf hitches[0].top[0][0] === 'test') and `testhitch material`
+ * (a never-seen material on a mesh in front of the camera: classified 'shader'). `?featuretest=dupes` also registers
  * deliberate duplicates (KeyQ twice in mode hero, slot r1 twice in mode car) to show the boot errors. Owner: T1.
  */
 export function registerTestFeature(variant: string): void {
@@ -20,6 +22,7 @@ export function registerTestFeature(variant: string): void {
   });
   registerAgentState('test', () => ({ cubes: sys?.count ?? 0, pings: sys?.pings ?? 0 }));
   registerAgentCommand('testping', () => `pong (${sys?.pings ?? 0} pings)`, 'testping · Z00 test command', { feature: 'test' });
+  registerAgentCommand('testhitch', (args) => sys?.hitch(args[0] ?? 'busy', Number(args[1])) ?? 'error: test feature not created', 'testhitch busy [ms] | material · Z02 test: one deliberate busy frame (default 80 ms) in the test feature, or a never-seen material on a mesh in front of the camera (a shader-compile hitch); read it with "perf hitches"', { feature: 'test' });
   registerPlace({ id: 'test.plaza', name: 'Test plaza', icon: '🧪', category: 'custom', feature: 'test', ax: 0, az: 0, blurb: 'Z00 test place' });
   registerCodex({
     id: 'core.featuretest', title: 'Feature test', pitch: 'The plug-in plumbing, end to end.', category: 'Debug', feature: 'test',
@@ -33,6 +36,10 @@ class TestCubes implements FeatureSystem {
   count = 0;
   pings = 0;
   private mesh: THREE.InstancedMesh | null = null;
+  /** Z02 test hitches: busy ms for the next update, the runtime-material mesh. */
+  private busyMs = 0;
+  private probe: THREE.Mesh | null = null;
+  private probeN = 0;
   private cubes: { body: RAPIER.RigidBody; interp: BodyInterpolator; alive: boolean }[] = [];
   private obj = new THREE.Object3D();
 
@@ -103,7 +110,40 @@ class TestCubes implements FeatureSystem {
     for (const c of this.cubes) c.interp.capture(c.body);
   }
 
+  /** Z02: arm a deliberate hitch (busy loop next update) or compile a brand-new material now. */
+  hitch(kind: string, ms: number): string {
+    if (kind === 'material') {
+      const cam = this.ctx.engine.camera;
+      if (!this.probe) {
+        this.probe = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 16));
+        this.probe.name = 'featuretest-probe';
+        this.probe.userData.noOriginShift = true;
+        this.ctx.engine.scene.add(this.probe);
+      }
+      const n = ++this.probeN;
+      const mat = new THREE.MeshPhysicalMaterial({ color: 0x5cc8d6, roughness: 0.2, clearcoat: 1, sheen: 1, iridescence: 1 }); // (no transmission: that adds a whole extra scene pass)
+      mat.name = `featuretest.probe${n}`;
+      mat.defines = { Z02_PROBE: n }; // a new define = a program nobody compiled yet
+      mat.customProgramCacheKey = () => `z02probe${n}`;
+      const old = this.probe.material as THREE.Material;
+      this.probe.material = mat;
+      if (old && old !== mat) old.dispose();
+      cam.getWorldDirection(this.probe.position).multiplyScalar(6).add(cam.position);
+      this.probe.visible = true;
+      return `new material #${n} 6 m in front of the camera: its program compiles on the next frame ("perf hitches" → kind shader)`;
+    }
+    this.busyMs = Number.isFinite(ms) && ms > 0 ? Math.min(2000, ms) : 80;
+    return `the next update of feature "test" busy-loops ${this.busyMs} ms ("perf hitches" → top[0] = test)`;
+  }
+
   update(_dt: number, alpha: number): void {
+    if (this.busyMs > 0) {
+      const t = performance.now();
+      while (performance.now() - t < this.busyMs) {
+        /* Z02: deliberate hitch */
+      }
+      this.busyMs = 0;
+    }
     if (this.ctx.input.pressed('test.ping')) {
       this.pings++;
       this.ctx.events.emit('toast', { text: `🧪 ping ${this.pings}`, ms: 900 });
@@ -121,6 +161,12 @@ class TestCubes implements FeatureSystem {
 
   dispose(): void {
     while (this.cubes.length) this.removeAt(0);
+    if (this.probe) {
+      this.probe.removeFromParent();
+      this.probe.geometry.dispose();
+      (this.probe.material as THREE.Material).dispose();
+      this.probe = null;
+    }
     if (this.mesh) {
       this.mesh.removeFromParent();
       this.mesh.geometry.dispose();

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 141 · 2026-12-16
+Endpoint version: 142 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2206,9 +2206,36 @@ clears everything it spawned. Also in the god menu (Chaos ▸ Showpieces).
 Filmable scene: `rec on; day; weather clear; bench; wait 16` (the jumbo flies over your parked car and dives into
 the jam; the camera rides behind it, the impact plays at 0.3× speed).
 
+### Z02 · Hitch hunter (developer tool)
+
+What it is: the game watches its own frames for stutters ("hitches": a frame over 33 ms, 50 ms on phones) and names
+the culprit of each one: a shader compiling for the first time, garbage collection, physics catching up, a GPU upload,
+or the system / feature that spent the time (event listeners count for the feature that registered them, so the
+first explosion's cost shows up as fx / audio / crowd, not as "input"). You never need it to film; when a take
+stutters, run `perf hitches` and report the lines with the scene.
+
+| Command | What it does |
+|---|---|
+| `perf hitches [n]` | the last n stutters, newest first: `84 ms ! SHADER shader ×2 MeshStandardMaterial (fx) · js 12 r 70 ph 1×1 · prog +2 · explosion -40ms` (ms, `!` = severe, kind, culprit, JS / render / physics ms × fixed steps, what changed, the moments just before) |
+| `perf marks` | the last labelled moments (explosions, origin shifts, Become, every command) |
+| `perf shift` | what the last floating-origin shift cost (it happens every ~2 km of travel; budget 8 ms) |
+
+`perf show` (or `?perfhud`): the live graph now puts a coral tick over every attributed hitch and names the newest one
+for 4 s. The `?debug` panel's Perf section lists the last 20. In `?agent`: `gca.perf().hitches` (newest first, each
+with `kind`, `culprit`, `top` owners, deltas, marks), `gca.perf.hitches()`, `gca.perf.marks()`, `gca.perf.shift()`.
+
+Fixes that make takes smoother: the boot shader warm-up now compiles the programs the High preset really uses (the
+bloom chain renders through its own target), the plane warm-up no longer throws its compiled programs away after
+20 s (first Become into a jumbo), and anything spawned or become for the first time waits a frame or two on a hidden
+layer while its shaders compile in the background instead of freezing the frame.
+
+Example: `perf reset; spawn tanker; wait 3; perf hitches`.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v142 · 2026-12-16:** Every frame over 33 ms is now recorded with its culprit (shader compile, GC, physics, upload or the system / feature): run 'perf hitches', or 'perf show' for red ticks. Boot shader warm-up fixed for the High preset, plane shaders no longer thrown away after 20 s, and first-time spawns / Become compile in the background instead of freezing the frame.
 
 - **v141 · 2026-12-16:** The map (N) is now live: the world keeps running at 10 % behind it (⏱ chip / K freezes), every plane in the sky moves on it (crowds cluster, tap to zoom), every explosion blooms as a coloured ring (tap a ring = the director camera cuts there), right-drag / long-press-drag draws a line for ☄️ Meteor rain or ✈ Strafe run, / searches places, biomes and flights, keys 1–6 toggle layers.
 

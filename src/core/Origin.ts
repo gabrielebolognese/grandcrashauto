@@ -3,8 +3,23 @@ import { CONFIG } from '../config';
 import type { Engine } from './Engine';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
-import { BodyInterpolator, type Physics } from './Physics';
+import type { Perf } from './Perf';
+import { BodyInterpolator, type Physics, type RAPIER } from './Physics';
 import { GLOBAL_UNIFORMS } from './uniforms';
+
+/** Z02: what the last floating-origin shift cost (ms), part by part, and the slowest listeners by owner. */
+export interface OriginShiftCost {
+  total: number;
+  bodies: number;
+  colliders: number;
+  scene: number;
+  data: number;
+  listeners: number;
+  /** Slowest 'originShift' listeners by owner (system / feature), slowest first. */
+  top: [string, number][];
+  bodyCount: number;
+  colliderCount: number;
+}
 
 /**
  * FLOATING ORIGIN (SPEC-PART3 §2). Owner: core.
@@ -23,6 +38,8 @@ import { GLOBAL_UNIFORMS } from './uniforms';
  *   5. `beforeEmit` hook (Game uses it to shift CityData in place via shiftCityData)
  *   6. emits 'originShift' { delta, offset } — modules shift their own cached world-space state
  *      (arrays of positions, spatial hashes, camera smoothing state, kinematic targets, route polylines…).
+ * Z02: every shift is timed part by part (`lastCost`, perf mark 'originShift', perf summary originShift) with the
+ * slowest listeners named by owner. Budget: ≤ 8 ms on a desktop GPU.
  */
 export class Origin {
   /** absolute = local + offset */
@@ -30,6 +47,35 @@ export class Origin {
   readonly delta = new THREE.Vector3();
   shifts = 0;
   beforeEmit: ((dx: number, dz: number) => void) | null = null;
+  /** Z02: ctx.perf (Game sets it): marks + per-shift cost. */
+  perf: Perf | null = null;
+  /** Z02: the cost of the last shift (null before the first one). */
+  lastCost: OriginShiftCost | null = null;
+  private readonly v = { x: 0, y: 0, z: 0 };
+  private dx = 0;
+  private dz = 0;
+  private nBodies = 0;
+  private nColliders = 0;
+  private readonly shiftBody = (b: RAPIER.RigidBody): void => {
+    const t = b.translation();
+    const v = this.v;
+    v.x = t.x - this.dx;
+    v.y = t.y;
+    v.z = t.z - this.dz;
+    b.setTranslation(v, false);
+    if (b.isKinematic()) b.setNextKinematicTranslation(v);
+    this.nBodies++;
+  };
+  private readonly shiftCollider = (c: RAPIER.Collider): void => {
+    if (c.parent()) return;
+    const t = c.translation();
+    const v = this.v;
+    v.x = t.x - this.dx;
+    v.y = t.y;
+    v.z = t.z - this.dz;
+    c.setTranslation(v);
+    this.nColliders++;
+  };
 
   constructor(
     private engine: Engine,
@@ -59,18 +105,20 @@ export class Origin {
 
   /** Move the world by -(dx, 0, dz). Prefer maybeShift(); exposed for tests/teleports. */
   shift(dx: number, dz: number): void {
+    const t0 = performance.now();
+    this.perf?.mark('originShift');
     const world = this.physics.world;
-    world.forEachRigidBody((b) => {
-      const t = b.translation();
-      b.setTranslation({ x: t.x - dx, y: t.y, z: t.z - dz }, false);
-      if (b.isKinematic()) b.setNextKinematicTranslation({ x: t.x - dx, y: t.y, z: t.z - dz });
-    });
-    world.forEachCollider((c) => {
-      if (c.parent()) return;
-      const t = c.translation();
-      c.setTranslation({ x: t.x - dx, y: t.y, z: t.z - dz });
-    });
-    for (const child of this.engine.scene.children) {
+    this.dx = dx;
+    this.dz = dz;
+    this.nBodies = 0;
+    this.nColliders = 0;
+    world.forEachRigidBody(this.shiftBody);
+    const t1 = performance.now();
+    world.forEachCollider(this.shiftCollider);
+    const t2 = performance.now();
+    const kids = this.engine.scene.children;
+    for (let i = 0; i < kids.length; i++) {
+      const child = kids[i];
       if (child.userData.noOriginShift) continue;
       child.position.x -= dx;
       child.position.z -= dz;
@@ -81,11 +129,29 @@ export class Origin {
     GLOBAL_UNIFORMS.uOrigin.value.set(this.offset.x, 0, this.offset.z);
     this.delta.set(dx, 0, dz);
     this.shifts++;
+    const t3 = performance.now();
     try {
       this.beforeEmit?.(dx, dz);
     } catch (err) {
       console.error('[origin] beforeEmit failed', err);
     }
-    this.events.emit('originShift', { delta: this.delta, offset: this.offset });
+    const t4 = performance.now();
+    const perf = this.perf;
+    const em = this.events.emitProfiled('originShift', { delta: this.delta, offset: this.offset }, (id) => perf?.nameOf(id) ?? '?');
+    const t5 = performance.now();
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    this.lastCost = {
+      total: r2(t5 - t0),
+      bodies: r2(t1 - t0),
+      colliders: r2(t2 - t1),
+      scene: r2(t3 - t2),
+      data: r2(t4 - t3),
+      listeners: r2(em.ms),
+      top: em.top,
+      bodyCount: this.nBodies,
+      colliderCount: this.nColliders,
+    };
+    perf?.originShift(t5 - t0);
+    if (t5 - t0 > 8) console.info(`[origin] shift took ${r2(t5 - t0)} ms (bodies ${this.lastCost.bodies} · colliders ${this.lastCost.colliders} · data ${this.lastCost.data} · listeners ${this.lastCost.listeners}: ${em.top.map((x) => `${x[0]} ${x[1]}`).join(', ')})`);
   }
 }

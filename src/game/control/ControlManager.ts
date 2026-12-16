@@ -1,4 +1,5 @@
 import { reportError } from '../../core/debugOverlay';
+import { withCompileBeforeShow } from '../../core/warm';
 import type { GameContext, IControl, PlayerMode } from '../contracts';
 import { registerPlayable, registry, type Handoff, type Playable, type PlayableDef } from '../registry';
 import { blankHandoff, carPlayable } from './carPlayable';
@@ -109,7 +110,7 @@ export class ControlManager implements IControl {
     // Planes set it themselves when their flight starts.
     if (def.mode !== 'plane' && ctx.game.mode !== def.mode) ctx.game.setMode(def.mode);
     try {
-      next.enter(h);
+      withCompileBeforeShow(ctx, () => next.enter(h)); // Z02: a never-drawn model compiles before it shows
     } catch (err) {
       reportError(`[control] ${def.id}.enter() threw`, err);
       this.current = null;

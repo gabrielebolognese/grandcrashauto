@@ -6,6 +6,7 @@ import { findPlayable } from './control/ControlManager';
 import { blankHandoff } from './control/carPlayable';
 import { registerAgentCommand, registry, type PlaceDef, type SpawnableDef } from './registry';
 import { featureStateText } from './stateFormat';
+import { withCompileBeforeShow } from '../core/warm';
 
 /**
  * Z00 · Core's generic commands, part of the gca language from day one: become, spawn, teleport (registry-aware,
@@ -131,7 +132,9 @@ function spawn(args: string[], _raw: string, ctx: GameContext): string {
     const prevOwner = ctx.perf.owner;
     ctx.perf.owner = def.feature; // Z01: draw-call owner of what it adds
     try {
-      const h = def.spawn({ position: p.clone(), yaw: me.yaw + (sky ? a : 0), velocity: vel.clone(), how: sky ? 'sky' : 'command' }, ctx);
+      // Z02: a first-of-its-kind model waits on a hidden layer while its shaders compile (no hitch when it appears)
+      const yaw = me.yaw + (sky ? a : 0);
+      const h = withCompileBeforeShow(ctx, () => def.spawn({ position: p.clone(), yaw, velocity: vel.clone(), how: sky ? 'sky' : 'command' }, ctx));
       if (h) ok++;
       else fail++;
     } catch (err) {

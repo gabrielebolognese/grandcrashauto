@@ -3,6 +3,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Engine } from '../core/Engine';
 import type { Origin } from '../core/Origin';
 import type { Perf } from '../core/Perf';
+import type { Tasks } from '../core/Tasks';
 import type { EventBus } from '../core/EventBus';
 import type { GameEvents, GameState } from '../core/events';
 import type { Input } from '../core/Input';
@@ -93,6 +94,8 @@ export interface GameContext {
   control: IControl;
   /** Part 4 (Z01): frame / system / counter recorder (off by default; ?perf ?perfhud ?debug or "perf start"). */
   perf: Perf;
+  /** Part 4 (Z02): frame-budgeted job queue (2 ms / frame; 6 ms behind the fade): enqueue(owner, fn, priority). */
+  tasks: Tasks;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */
@@ -717,6 +720,8 @@ export interface IUI extends GameSystem {
   setLoading(progress: number, label: string): void;
   /** Fade to black, run cb at full black, fade back (reset swap). */
   fade(cb: () => void): void;
+  /** Z02: true while the fade covers the screen (heavier background work is hidden: ctx.tasks budget). */
+  readonly fadeCovered?: boolean;
   showFatal(message: string): void;
   /** Recording mode: every button tiny and gathered in one corner, the rest of the screen clear. */
   setRecMode?(on: boolean): void;

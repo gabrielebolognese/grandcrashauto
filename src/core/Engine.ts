@@ -71,6 +71,12 @@ export class Engine {
   filming = false;
   /** Z01: ctx.perf (Game sets it). While perf.enabled every tick pushes its timings (fixed, update, render submit). */
   perf: Perf | null = null;
+  /**
+   * Z02: the render target the main scene was last rendered into with the main camera (null = the screen; the bloom
+   * chain renders into its own target), undefined before the first frame. Shader programs differ between the two
+   * (tone mapping + output colour space), so core/warm.ts compiles with the same kind of target bound.
+   */
+  sceneTarget: THREE.WebGLRenderTarget | null | undefined = undefined;
 
   constructor(container: HTMLElement, antialias: boolean) {
     this.canvas = document.createElement('canvas');
@@ -92,6 +98,11 @@ export class Engine {
 
     this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 1, CONFIG.camera.near, CONFIG.camera.far);
     this.scene.add(this.camera);
+    // Z02: remember where the main scene really renders (screen or the post chain's target): see sceneTarget
+    // (Scene.onBeforeRender gets the render target as its 4th argument; the typings reuse Object3D's signature)
+    this.scene.onBeforeRender = (_r, _s, cam, target) => {
+      if (cam === this.camera) this.sceneTarget = (target as unknown as THREE.WebGLRenderTarget | null) ?? null;
+    };
     this.view = { scene: this.scene, camera: this.camera };
 
     window.addEventListener('resize', () => this.resize());
@@ -227,6 +238,7 @@ export class Engine {
     const timing = perf !== null && perf.enabled;
     const t0 = timing ? this.lastTickAt : 0;
     const rawMs = now - this.last; // Z01: the real frame interval (unclamped: hitches count)
+    if (timing) perf.tickStart(Math.max(0, Math.min(5000, rawMs))); // Z02: the interval that ended = the last tick's work
     const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.realDt = realDt;

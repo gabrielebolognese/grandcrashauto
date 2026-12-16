@@ -11,6 +11,12 @@ export class Fader {
   private queue: (() => void)[] = [];
   private phase: 'idle' | 'in' | 'out' = 'idle';
   private timer = 0;
+  private holding = false;
+
+  /** Z02: the screen is (being) covered: fading in, or holding at full cover before the reveal. */
+  get covered(): boolean {
+    return this.phase === 'in' || this.holding;
+  }
 
   constructor() {
     this.el = h('div', { class: 'fader', 'aria-hidden': 'true' }, h('div', { class: 'fader-burst' }));
@@ -38,8 +44,10 @@ export class Fader {
       }
     }
     this.phase = 'out';
+    this.holding = true;
     // Hold briefly so the swapped scene renders before we reveal it.
     this.timer = window.setTimeout(() => {
+      this.holding = false;
       const ms = CONFIG.ui.fadeOutMs;
       this.el.style.transition = `opacity ${ms}ms ease-in`;
       this.el.classList.remove('on');

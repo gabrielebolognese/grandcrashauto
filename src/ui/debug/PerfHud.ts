@@ -93,6 +93,16 @@ export class PerfHud {
       g.fillStyle = hitch ? '#ff5d4d' : ms > 17.5 ? '#ffe39a' : '#9ee0c8';
       g.fillRect(x, gy - bh, 1, bh);
     }
+    // Z02: hitch records → a coral tick above the bar of the slow interval (pushed one frame after the record)
+    g.fillStyle = '#ff7a6b';
+    for (let k = 0; k < 64; k++) {
+      const f = p.hitchFrame(k);
+      if (f < 0) break;
+      const back = p.frameNo - (f + 1);
+      if (back >= n) break;
+      if (back < 0) continue;
+      g.fillRect(W - 2 - back, gy - gh - 2, 3, 3);
+    }
     g.fillStyle = 'rgba(255, 255, 255, 0.35)';
     g.fillRect(0, Math.round(y16), W, 1);
     g.fillStyle = 'rgba(255, 122, 107, 0.55)';
@@ -117,6 +127,15 @@ export class PerfHud {
     const calls = p.last(p.calls);
     const tris = p.last(p.tris);
     g.fillText(`${fps.toFixed(0).padStart(3)} fps  p95 ${p95.toFixed(1)}  js ${(js / n).toFixed(1)}`, 4, 2);
+    // Z02: for 4 s after a hitch the second line names it (the list: "perf hitches" / ?debug Perf section)
+    if (p.lastHitchAt > 0 && performance.now() - p.lastHitchAt < 4000) {
+      const hh = p.newestHitch();
+      if (hh) {
+        g.fillStyle = '#ff9d8f';
+        g.fillText(`${Math.round(hh.ms)}ms ${hh.kind} ${hh.culprit}`.slice(0, 31), 4, 11);
+        return;
+      }
+    }
     g.fillStyle = calls > 150 && this.ctx.quality.isMobile ? '#ffb1a6' : '#cfe6f0';
     g.fillText(`${Math.round(calls)} dc  ${(tris / 1000).toFixed(0)}k tri  ${this.ctx.quality.level[0]}`, 4, 11);
   }

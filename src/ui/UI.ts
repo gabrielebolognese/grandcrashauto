@@ -255,6 +255,11 @@ export class UI implements IUI, UIHost {
     this.boot.setLoading(progress, label);
   }
 
+  /** Z02: true while the reset / teleport fade covers the screen (ctx.tasks runs a bigger budget then). */
+  get fadeCovered(): boolean {
+    return !!this.fader?.covered;
+  }
+
   fade(cb: () => void): void {
     if (!this.fader) {
       cb();

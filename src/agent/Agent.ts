@@ -213,6 +213,7 @@ export class Agent implements IAgent, ICommands {
       /**
        * Z01 (debug, outside the stable contract): gca.perf() = the perf summary (p50 / p95 frame, JS, physics, render
        * ms, draw calls, triangles, per-system ms, bodies, programs, heap); start / stop / reset / show(on) / text().
+       * Z02: gca.perf().hitches (newest first) / gca.perf.hitches() / .marks() / .shift() (last origin shift cost).
        */
       perf: Object.assign(() => ctx.perf.summary(), {
         start: () => ctx.perf.start(),
@@ -223,6 +224,9 @@ export class Agent implements IAgent, ICommands {
         },
         show: (on = true) => showPerfHud(ctx, on),
         text: () => ctx.perf.text(),
+        hitches: () => ctx.perf.hitches,
+        marks: () => ctx.perf.marks(32),
+        shift: () => ctx.origin.lastCost,
       }),
       /**
        * Frame-exact filming (public/endpoint/film.mjs drives it): while filming the game advances ONLY on frame() /
@@ -542,15 +546,13 @@ export class Agent implements IAgent, ICommands {
   /** ICommands: run ONE command now. Registered commands with override win over the built-ins; unknown words go to
    * the registry (part-4 features). */
   exec(raw: string): string {
-    // Z01: what a built-in command adds to the scene is owned by "cmd:<word>" (registered ones: their feature, below)
+    // Z01: what a built-in command adds to the scene is owned by "cmd:<word>" (registered ones: their feature, below);
+    // Z02: its time too (exclusive), and every command leaves a perf mark ("cmd:become plane.jumbo") for hitch records
     const perf = this.ctx.perf;
-    const prevOwner = perf.owner;
-    perf.owner = `cmd:${String(raw ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? ''}`;
-    try {
-      return this.execOne(raw);
-    } finally {
-      perf.owner = prevOwner;
-    }
+    const words = String(raw ?? '').trim().toLowerCase().split(/\s+/);
+    const word = words[0] ?? '';
+    perf.mark(MARKED_ARG.has(word) && words[1] ? `cmd:${word} ${words[1]}` : `cmd:${word}`);
+    return perf.run(`cmd:${word}`, () => this.execOne(raw));
   }
 
   private execOne(raw: string): string {
@@ -570,14 +572,8 @@ export class Agent implements IAgent, ICommands {
     try {
       const reg = registry.command(c);
       if (reg && (reg.override || !BUILTIN_COMMANDS.has(c))) {
-        // Z01: what a feature's command adds to the scene is that feature's (perf draw-call owners)
-        const prevOwner = ctx.perf.owner;
-        ctx.perf.owner = reg.feature;
-        try {
-          return reg.handler(w.slice(1), raw, ctx);
-        } finally {
-          ctx.perf.owner = prevOwner;
-        }
+        // Z01: what a feature's command adds to the scene is that feature's (perf draw-call owners); Z02: its time too
+        return ctx.perf.run(reg.feature, () => reg.handler(w.slice(1), raw, ctx));
       }
       switch (c) {
         case 'help':
@@ -1701,6 +1697,9 @@ export class Agent implements IAgent, ICommands {
     };
   }
 }
+
+/** Z02: commands whose first argument goes into the perf mark (a bounded vocabulary: ids, not numbers). */
+const MARKED_ARG = new Set(['become', 'spawn', 'fly', 'plane', 'switch', 'nuke', 'weather', 'try', 'bench']);
 
 /** Every built-in command word of exec()'s switch (registered commands may only replace them with override). */
 const BUILTIN_COMMANDS = new Set([

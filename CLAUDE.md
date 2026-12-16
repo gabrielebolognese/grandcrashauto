@@ -175,6 +175,19 @@ conventions, ownership and how to verify your work.
   call setMode. In non-car/plane modes Game routes explode / reset / interact / streaming focus to `ctx.control.active`.
 - **Time** `ctx.game.holdTimeScale(owner, scale | null)`: effective = min(holds) × explosion dip. Never write
   `engine.timeScale` directly.
+- **Hitch-free (Z02)** — first-time work is THE hitch source (shader compiles 20–200 ms, big merges, collider batches):
+  - `ctx.tasks.enqueue(owner, fn, priority = 0)`: heavy one-time work in ≤ 2 ms slices per frame (6 ms behind the
+    fade); `fn` returns `false` to be called again (sliced loop). `cancel(owner)` on dispose, `flush(owner)` if needed now.
+  - `warmMaterials(ctx, [{ material, instanced?: true | 'color', skinned?, points?, line?, shadow? }])`
+    (src/core/warm.ts): every material that appears LATER (fx templates, pools, projectiles) compiles behind the
+    loading bar (after boot: in the background at once). Never dispose a warm-up material while its program is
+    unused elsewhere (three deletes the program → it compiles again mid-game).
+  - `prewarm(ctx, object)`: compileAsync with the main scene's lights and REAL render target (bloom renders into its
+    own target: other programs than the screen). Predictive: `ctx.events.emit('perf.prewarm', { key })` when a big
+    effect becomes possible; owners `onPrewarm(ctx, key, () => template)`. Core spawn / become already keep a
+    never-compiled model on a hidden layer until its programs are ready.
+  - Event handlers are timed under the system / feature that subscribed them (perf owner); `perf hitches` names the
+    culprit of every frame > 33 ms (shader / gc / physics / upload / render / browser / the owner).
 
 ## Conventions
 - Units: meters, seconds, kilograms, newtons, radians. Y is up. City spans [-400, 400] on X and Z (absolute); the

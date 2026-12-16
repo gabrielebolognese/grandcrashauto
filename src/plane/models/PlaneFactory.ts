@@ -125,17 +125,8 @@ export class PlaneFactory implements IPlaneFactory {
     }
     this.ctx.engine.scene.add(g);
     this.warm = g;
-    setTimeout(() => {
-      g.removeFromParent();
-      geo.dispose();
-      gGeo.dispose();
-      plane.dispose();
-      mats.dispose();
-      glow.mat.dispose();
-      instrMat.dispose();
-      discMat.dispose();
-      flame.mat.dispose();
-      this.warm = null;
-    }, 20000);
+    // T1 hook (Z02): the hidden group stays (6 tiny meshes, never drawn). Disposing its materials after 20 s released
+    // the programs nobody else was using yet (glows, instruments, prop disc, afterburner: usedTimes → 0 → deleted), so
+    // the first Become into a plane recompiled them mid-game: the 'first jumbo' hitch.
   }
 }
