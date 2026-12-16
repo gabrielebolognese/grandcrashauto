@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 300 · 2026-12-16
+Endpoint version: 301 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4245,6 +4245,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v301 · 2026-12-16:** Notes for the bridges work; props and stage riders no longer allocate every frame (smoother driving).
 
 - **v300 · 2026-12-16:** The seas have traffic now: container ships, tankers, liners, ferries, yachts, trawlers and speedboats sail the lanes and a carrier waits at anchor. Try Tab → Spawn → Ships, or Tab → World → Ships → Fleet lineup (command: ship lineup).
 

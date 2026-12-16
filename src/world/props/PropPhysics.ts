@@ -36,6 +36,8 @@ const _q = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _ev = new THREE.Vector3();
+/** postStep's linvel target (Rapier getters without one allocate every call) */
+const _lv = new THREE.Vector3();
 
 /**
  * Prop & parked-car physics (owner: props). Bodies exist only for items within CONFIG.props.activeRadius of the focus
@@ -445,7 +447,7 @@ export class PropPhysics {
       const def = K[rec.kind];
       this.capture(rec, rec.asleep);
       rec.awakeT += dt;
-      const v = b.linvel();
+      const v = b.linvel(_lv);
       const dvx = v.x - rec.lv[0], dvy = v.y - rec.lv[1], dvz = v.z - rec.lv[2];
       const dv = len3(dvx, dvy, dvz);
       const speed = len3(v.x, v.y, v.z);

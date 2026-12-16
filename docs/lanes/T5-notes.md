@@ -293,6 +293,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `chain far`, `chain burn <id|kind|all>`; state `features.chains.far`; god item Chaos → Set every chain
     site in view ablaze; endpoint S07.md "Seen from 15 km" + "Count your crimes" scene.
 
+- **S08 slice A · breakable bridges (ASK-T6-mxq0t93u, D03 `ctx.collapse`)** (feature `bridges`, slot postVehicle
+  order 5, after D03):
+  - `src/highway/net/bridgePlan.ts` PURE (memo per route): runs (K_BRIDGE spans), piers (the R01 rule moved here:
+    chunkBuild draws its piers from `rowPier`), supports in order (abutments, piers, Narrows/Halcyon pylons = anchors),
+    deck pieces ≤ `CONFIG.highway.bridges.pieceLen` (26 m) cut at supports AND chunk boundaries (`chunkRowsOf(r)` =
+    Highways' split: a piece lives in one chunk), `rowPiece`, `PIER_TAG + j`. Not breakable: < minLen, kickers / mega
+    jumps / rest stops on it.
+  - chunkBuild: GeoBuf per-vertex tags (`enableTags` / `tag` / `tagArray`) on main, neon, lamp of chunks with pieces:
+    pavement rows (4 variants), median (split at piece boundaries), bridge parapets / fascia / soffit / neon tubes,
+    piers, streetlights, gantries. Colliders with `seg`: one road trimesh per piece (the main trimesh skips those rows),
+    parapet cuboids per piece, median, pier columns, gantry posts.
+  - `src/highway/bridgeHook.ts` `BRIDGE_HOOK` (built / body / unload) ← Highways (country chunks with pieces keep their
+    own main mesh, not grouped). `EdgeRoute.down` (runtime rows down) → `roadHeightAt` / `isOnHighway` /
+    `findRespawn` skip them (World.groundHeightAt under a fallen span = valley / sea floor: D03 lands pieces there).
+    `Highways.setRouteClosed(key, on)` = nav closure (edge speed 1 km/h + graphVersion++).
+  - `BridgeSystem.ts`: ONE D03 `register()` structure per (chunk, run): deck pieces chained to their neighbours inside a
+    span (0.4 a side, end pieces on the span supports: a lost pier or a shot-out piece fails the span; a hole folds it
+    in a V), real piers (`pierHp`), invisible COPIES of the span supports standing in neighbour chunks (hp ∞, broken
+    by propagation when the real pier goes: `piers` map, flushed in update), tiny abutment / anchor boxes. Spec
+    `group: route#run`, `riders: true`. write(i, m): hide the piece's vertices (degenerate runs, originals saved) +
+    stand-in + rows down; alive again = restore (unhide). onFall: hide NOW, traffic `dropCars`, fracture debris + dust,
+    slow-mo breath when it is your deck, bigMoment, map ring 'collapse', toast. Splash when a piece crosses `r.wl`.
+  - `StandIns.ts`: ONE BatchedMesh (position / normal / colour; grows: optimize → setGeometrySize), geometry copied
+    from the saved chunk vertices into the segment's rest frame (neon pavement → dark glass), root top-level, rebased
+    beyond 4 km, hidden dummy instance for the warm frames.
+  - Traffic (R04): `Lanes.bridgeChanged(rt)` closes lanes over down rows ± 18 m (`lane.base` = closures without gaps);
+    `TrafficSystem.dropCars(pos, r, kick)` (near cars physical, far ones removed: no floating virtual wrecks).
+  - D03 hooks in T6's files (marked `T5 hook (S08)`): `extentAlong` (oriented hinge extent: the AABB put the hinge of
+    a diagonal span ~9 m inside it), StructureSpec `group` / `riders` (the sweep skips same-group structures and rides
+    vehicles / people instead of crushing them; the landing still crushes).
+  - Commands `bridges`, `bridge break [ahead|nearest|n]`, `bridge unzip [n]`, `bridge go [speed N]`, `bridges reset`;
+    findTarget `bridge|viaduct|pier`; god World → Bridges; Codex S08; state `features.bridges`; endpoint S08.md.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -331,6 +364,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ground) or it is clipped / covered by the squashed terrain; BatchedMesh colours: call setColorAt once at init so
   the USE_BATCHING_COLOR program is the one warmed. Python edits on Windows: open(..., newline='') or files turn CRLF.
 
+- S08: mark a falling span's rows down BEFORE D03's first ground sample (Toppler caches the ground lazily per box):
+  BridgeSystem.onFall hides the members at once, else the span "lands" on its own phantom deck.
+- S08: never call D03 (`breakSegment`) from inside a `write` callback (its pending array is mid-processing): queue it
+  (BridgeSystem.propagate) and flush in update.
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -359,6 +397,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   imports in siteGates.ts + roads/index.ts; drop the wonders/gen side import once W05's registry globs gen.ts;
   landmark types get spurs only if they declare `gate`. R02 renders `EdgeRoute.style`. S08: suspension dressing of the Halcyon Bridge (`ref.mega`) and of `ref.sky` crossings,
   mega-bridges for big noise seas (needs a local search per sea), O01 shipping lanes under the sky decks.
+- S08 (queue task, slices B + C on top of slice A): suspension bridges (towers via `collapse.column`, cables,
+  hangers; the Narrows / Halcyon pylons are unbreakable anchors today → make them breakable so the main span drops),
+  dams + flood, places `bridge-<key>` / `dam-<key>`. Bridges are destructible only where chunks are built (~950 m):
+  jets firing from 2 km hit an indestructible far ribbon (register sections earlier, without chunk geometry?).
+  Gantry sign panels (sign GeoBuf) are not tagged (they stay if a gantry's piece falls).
 - S02: O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse

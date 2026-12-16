@@ -14,6 +14,10 @@ const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
+/** per-frame rider update targets (no Rapier getter / Matrix4 garbage) */
+const _rt = new THREE.Vector3();
+const _rq = new THREE.Quaternion();
+const _rw = new THREE.Matrix4();
 const _d = new THREE.Vector3();
 
 /**
@@ -146,8 +150,8 @@ export class StageParts {
     for (const r of this.riders) {
       if (!r.rel) continue;
       const b = this.bodies[r.part];
-      const t = b.translation(), q = b.rotation();
-      const w = new THREE.Matrix4().compose(_p.set(t.x, t.y, t.z), _q.set(q.x, q.y, q.z, q.w), _s.set(1, 1, 1)).multiply(r.rel);
+      const t = b.translation(_rt), q = b.rotation(_rq);
+      const w = _rw.compose(_p.set(t.x, t.y, t.z), _q.set(q.x, q.y, q.z, q.w), _s.set(1, 1, 1)).multiply(r.rel);
       r.obj.matrix.multiplyMatrices(inv, w);
       r.obj.matrixWorldNeedsUpdate = true;
     }
