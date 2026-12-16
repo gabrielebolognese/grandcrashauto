@@ -1,0 +1,118 @@
+/* E08 · apocalypse overlays: letterbox, act cards, the confirm countdown. No backdrop-filter (it would sit over the canvas). */
+.e08-root {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  overflow: hidden;
+}
+.e08-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  background: #050102;
+  transition: height 1.4s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.e08-top {
+  top: 0;
+}
+.e08-bottom {
+  bottom: 0;
+}
+.e08-lb .e08-bar {
+  height: 9vh;
+}
+.e08-card {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  opacity: 0;
+  color: #fff4e0;
+  text-shadow: 0 2px 18px rgba(255, 60, 20, 0.55), 0 0 2px #000;
+  white-space: nowrap;
+}
+.e08-card.show {
+  animation: e08-card 3.2s ease-out forwards;
+}
+.e08-kicker {
+  font: 700 clamp(11px, 1.5vw, 15px) / 1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.5em;
+  color: #ff8a5a;
+  margin-bottom: 0.7em;
+}
+.e08-title {
+  font: 900 clamp(30px, 6.4vw, 78px) / 1 Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.18em;
+}
+@keyframes e08-card {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.02em;
+    filter: blur(6px);
+  }
+  18% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    letter-spacing: 0.3em;
+  }
+}
+.e08-count {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%) scale(0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  color: #fff4e0;
+}
+.e08-count.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.e08-count-label {
+  font: 800 clamp(13px, 2vw, 20px) / 1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.32em;
+  color: #ff4a2a;
+  text-shadow: 0 0 14px rgba(255, 40, 20, 0.6);
+}
+.e08-count-num {
+  font: 900 clamp(64px, 14vw, 150px) / 1 Georgia, 'Times New Roman', serif;
+  color: #ff2a14;
+  text-shadow: 0 0 34px rgba(255, 40, 10, 0.8), 0 3px 0 #2a0606;
+  animation: e08-beat 1s ease-out infinite;
+}
+@keyframes e08-beat {
+  0% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.e08-cancel {
+  pointer-events: none;
+  font: 800 15px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.2em;
+  padding: 12px 26px;
+  border-radius: 999px;
+  border: 2px solid #fff4e0;
+  background: rgba(20, 4, 4, 0.72);
+  color: #fff4e0;
+  cursor: pointer;
+}
+.e08-count.show .e08-cancel {
+  pointer-events: auto;
+}

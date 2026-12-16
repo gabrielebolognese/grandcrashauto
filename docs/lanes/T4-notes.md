@@ -611,6 +611,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (1 km run, car ≥ 30 m) on real alpine slopes (B04 hasn't landed: its def is still W03 defaults, so steep snow faces
     depend on the generic relief). `scripts/scenarios/e05.mjs` skipped (user rule).
 
+- **E08 Apocalypse button** — `src/features/apocalypse/` (feature `apocalypse`, postCamera slot, ids ['E08'];
+  `ctx.features.apocalypse` = ApocalypseSystem: `start / stop / skip / status / arm / cancelCountdown`).
+  - `Apocalypse.ts`: entries `{t, label, kind (cost class), halve?, keep?, run(half) → '' | 'quiet' | 'error: …'}` built
+    per run (`build()`), scanned every update on GAME time; act = index in `AC.acts` (0 omen … 5 aftermath, 6 end →
+    `finish()`). Budget = ledger of {cost, until} (`AC.cost` / `AC.life`), cap per tier (phone/low 6, medium 10, high 16)
+    − the frame-time guard; a blocked entry waits `maxWait` 4 s then halves (shower) or drops (→ `skipped`). Dynamic
+    entries (`add()` inside a run: falling sky planes, volcano eruptions) push onto the same array. `keep` entries (sky,
+    omens, lightning rate) also run when `skip` jumps past them. Centre ABSOLUTE; positions made LOCAL when an entry fires.
+  - Calls: W07 `pushSkyOverride('apocalypse')` (F06's preset in chaos/sky.ts), F11 `sound raid on|off|auto` +
+    `sound apocalypse|stinger` via ctx.commands, F06 `chaos.trigger('quake'|'gasmain'|'collapse'|'skyfall'|'nuke', {at})`
+    as the generic fallback (F13 / D08 / D03 override those entries), E03 `stormstrike.strike` (walking lightning) +
+    `rate ×3`, F04 `drop` / `shower` / `winter`, F07 `spawn`, P04 `pin` + `markHit`, E01 `volcanoes` / `erupt` /
+    `tsunami` (E04 when it lands), X06 `doomsday.nuke` (else `missiles.nuke`, else the chaos nuke), F03 `director.request`.
+    `quake` / `moonfall` commands are tried first if they exist (F13 / E09 syntax from the spec: `quake K S`,
+    `moonfall X Z 3 25`); else the moonfall = an F04 extinction rock from the omen moon's bearing (eta 25).
+  - `Omen.ts`: ONE draw (8 + 130 verts): black sun + corona (on `SKY_UNIFORMS.uSkySun`, lifted 11° on its bearing at
+    night), omen moon (mottled, Voronoi cracks glowing with `crackTarget`, a chunk cap vanishing with `chunkTarget`),
+    sky seam (great circle A→B, opens from the middle). Directions only, on a sphere at 0.9 × far, depth-clamped,
+    renderOrder −8, premultiplied blend (ONE, ONE_MINUS_SRC_ALPHA). Targets smoothed in uiUpdate (real time).
+  - `Titles.ts` + `apocalypse.css`: letterbox, act cards, god-menu confirm countdown (3 s + CANCEL; G01 has no
+    hold-to-confirm flag: asked T2). God items Chaos → Apocalypse (start, level, finale, titles, end), map action
+    `apocalypse.here`, command `apocalypse` (aliases armageddon, endoftheworld), agent state, Codex, fragment E08.md.
+  - Unverified in a browser (user rule): the Omen shader, the act pacing and the budget numbers on a phone.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -703,8 +727,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   D03: decided (see S01 above): no registration; if D03 ever gets a `damage: false` / external-D01 option, the
   generic plan (pyramid / statue bodies) could move onto it.
 
-- E08: push `apocalypse` (registered in chaos/sky.ts) at the omen, `meteors.winter(60)` for the aftermath; the spec's
-  black sun with a white corona needs a sky-shader feature (F16's `eclipse` when it lands, else ask T3 for one).
+- E08 follow-ups: when G01 gets a hold-to-confirm flag on god buttons, swap the countdown for it; E09 `moonfall`
+  command syntax must match `moonfall X Z 3 25` (or change Apocalypse.ts' MOONFALL entry); F14 music should listen to
+  the `apocalypse` event (cut at start, stinger at act 2); the sky shards are plain F04 rocks (no white-violet tint
+  option in `drop` yet); `scripts/scenarios/e08.mjs` skipped (user rule).
   E09: register `moonfall` itself; `impactWinter` already exists (meteors/skies.ts) → `meteors.winter(180)`.
   B26 / B27: keep `sky: { preset: 'neon' }`.
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
