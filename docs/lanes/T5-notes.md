@@ -664,6 +664,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S03: D05 (T6): `ctx.fire.ignite` is
   used duck-typed by the silo field ring; `fieldFuelAt` / `farms.fieldFuelAt` is the fuel data. V04 (T6): spawnables
   `fleet.tractor` / `fleet.combine` are picked up automatically.
+- S04 showrooms in towns (ASK from T6, done BY T6 in S04-b): `TownSystem.build` calls `ctx.showrooms?.claimTown?.(L)`
+  (T6 hook) → those lots get `drawn = 0` (no pool box / kit / label / D02 / collider); S04 builds the hall on `towns.loaded`
+  and removes it on `towns.unloaded`. Anything new that iterates town lots must honour `t.drawn[i]`.
 - S05: W05 `sitesInRect` overlap check (a town may touch a site's yard); D02 'wood' for alpine / stilt houses only.
   S05-b: T4's neon laser fences (biome-neon/fences.ts) run along every highway-graph edge in the realm incl. a neon
   town's main street pieces / cross streets (pre-existing on the main street); the cross-street T-junctions have no

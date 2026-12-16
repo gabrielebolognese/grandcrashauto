@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 512 · 2026-12-16
+Endpoint version: 513 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6810,6 +6810,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v513 · 2026-12-16:** Notes only: every S05 town already gets one S04 car showroom on its main street (wired in S04-b).
 
 - **v512 · 2026-12-16:** Lane notes for the bridges & dams polish (no gameplay change).
 
