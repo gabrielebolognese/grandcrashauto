@@ -522,8 +522,8 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
           nor[w * 3] = _c.x;
           nor[w * 3 + 1] = _c.y;
           nor[w * 3 + 2] = _c.z;
-          if (eA && (Math.round(eA.getW(s0 + v)) & 3) === 0) {
-            // neon glass pavement (the shader's lines don't come along): dark glass
+          if (eA && Math.round(eA.getW(s0 + v)) < 16 && (Math.round(eA.getW(s0 + v)) & 3) === 0) {
+            // neon glass pavement (the shader's lines don't come along): dark glass (R02 pattern looks keep their colour)
             colr[w * 3] = NEON_DARK[0];
             colr[w * 3 + 1] = NEON_DARK[1];
             colr[w * 3 + 2] = NEON_DARK[2];

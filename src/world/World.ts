@@ -391,7 +391,7 @@ export class World implements IWorld {
   surfaceAt(x: number, z: number): SurfaceMaterial {
     const ax = x + this.ox(), az = z + this.oz();
     if (this.inCity(ax, az)) return SURF_NAMES[this.hf.surface(ax, az)] ?? 'asphalt';
-    if (this.ctx.highways?.isOnHighway(x, z)) return 'asphalt';
+    if (this.ctx.highways?.isOnHighway(x, z)) return this.ctx.highways.roadSurfaceAt?.(x, z) ?? 'asphalt'; // R02: ice roads = snow…
     return this.ctx.terrain ? this.ctx.terrain.surfaceAt(x, z) : 'grass';
   }
 

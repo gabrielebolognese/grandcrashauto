@@ -107,7 +107,7 @@ function skyLine(ax: number, az: number): string {
 }
 
 function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
-  // R02: `drive style neon [speed N]`
+  // R02: `drive style <neon|ice|crystal|candy|bone|chain|timber> [speed N]`
   if (args[0] === 'style') {
     const hwS = hwOf(ctx);
     if (!hwS) return 'error: no road network';
@@ -355,11 +355,11 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · drive style <neon> [speed N [kmh]] = onto the nearest road of that biome style (R02; the neon realm is 700 km+ south: routed + teleported there, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · drive style <neon|ice|crystal|candy|bone|chain|timber> [speed N [kmh]] = onto the nearest road of that biome style (R02; within 8 km straight on behind a fade, else the nearest biome of that style is found, a road there routed and you are teleported onto it, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
 registerAgentCommand('roadstyle', (_a, _r, ctx) => {
   const hw = hwOf(ctx);
   return hw ? cmdRoadStyle(ctx, hw) : 'error: no road network';
-}, 'roadstyle · R02 biome road styles: the style of the road under the car (neon: its colour district + pulse speed), the styles routed around you with distance / bearing, and the nearest biome of every other style (the neon realm is 700 km+ due south: drive style neon)', { feature: NAME, aliases: ['roadstyles'] });
+}, 'roadstyle · R02 biome road styles: the style of the road under the car (+ tyre surface; neon: its colour district + pulse speed), the styles routed around you with distance / bearing, and the nearest biome of every other style (ice / crystal / candy / bone / chain / timber / neon: drive style <id>)', { feature: NAME, aliases: ['roadstyles'] });
 registerAgentCommand('route', cmdRoute, 'route <place | id | at X Z> · set map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes, coordinates · route off', { feature: NAME });
 
 // ───────────────────────────── junction cards + state ─────────────────────────────
@@ -463,6 +463,26 @@ registerGodItem({
   onPress: () => run('drive style neon speed 70'),
   command: 'drive style neon speed 70',
 });
+const STYLE_OPTS = [
+  { value: 'ice', label: '🧊 Ice road (arctic)' },
+  { value: 'crystal', label: '💎 Crystal road (crystal fields)' },
+  { value: 'candy', label: '🍭 Candy-stripe road (candy land)' },
+  { value: 'bone', label: '🦴 Bone road (bone wastes)' },
+  { value: 'chain', label: '⛓️ Plank & chain road (floating isles)' },
+  { value: 'timber', label: '🪵 Timber road (titan forest)' },
+  { value: 'neon', label: '🌃 Neon light-trail road' },
+];
+let styleChoice = 'candy';
+registerGodItem({
+  id: 'roads.style', tab: 'world', section: 'Roads', label: 'Drive a biome road style', icon: '🎨', feature: NAME, kind: 'choice',
+  options: STYLE_OPTS,
+  get: () => styleChoice,
+  set: (v) => {
+    styleChoice = String(v);
+    run(`drive style ${styleChoice} speed 32`);
+  },
+  command: 'drive style candy speed 32',
+});
 registerGodItem({
   id: 'roads.halcyon', tab: 'world', section: 'Roads', label: 'Drive onto the Halcyon Bridge (16 km over the sea)', icon: '🌉', feature: NAME, kind: 'button',
   onPress: () => run('drive road halcyon speed 35'),
@@ -503,16 +523,16 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 
 registerCodex({
   id: 'R02',
-  title: 'Neon light-trail roads',
-  pitch: 'In the neon realm the roads turn to black glass. Their edge lines glow in the colour of the district you are in, and pulses of light race along every lane at 60 m/s, the same way as the traffic. At turbo speed they run beside you. The lines throb to the realm\'s beat, and every blast sends a ring of light racing out through the road.',
+  title: 'Biome road styles',
+  pitch: 'Ice, crystal, candy, neon, bone and chain-bridge roads: every road takes the look of the land it crosses. Arctic roads are translucent blue ice between snowbanks and orange snow poles, and your tyres slide like on snow. Crystal roads are pink and cyan glass with glowing seams, lined with crystal shards. Candy land has red-and-white stripes, candy-cane rails and lollipop lamps. Bone roads run between giant ribs. The floating isles have plank roads with chain rails. In the neon realm the road turns to black glass, and pulses of light race along every lane at 60 m/s beside you at turbo speed.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'Drive as usual · Shift turbo to race the pulses · Tab → World → Roads → "Neon run" · roadstyle tells you what you drive on',
-    pad: 'Drive as usual · A turbo · GOD → World → Roads → Neon run',
-    phone: 'Drive as usual · TURBO · ☰ GOD → World → Roads → Neon run',
+    pc: 'Drive as usual · Shift turbo to race the neon pulses · Tab → World → Roads → "Drive a biome road style" / "Neon run" · roadstyle tells you what you drive on',
+    pad: 'Drive as usual · A turbo · GOD → World → Roads → Drive a biome road style / Neon run',
+    phone: 'Drive as usual · TURBO · ☰ GOD → World → Roads → Drive a biome road style / Neon run',
   },
-  tryIt: 'drive style neon speed 70; wait 3; turbo on',
+  tryIt: 'night; drive style neon speed 70; wait 3; turbo on',
 });
 
 registerCodex({

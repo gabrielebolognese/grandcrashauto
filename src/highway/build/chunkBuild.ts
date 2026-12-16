@@ -6,7 +6,7 @@ import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
 import { spurDirsAt } from '../net/spurs';
-import { NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_TUBE, NEON_MINOR, roadStyle, type RoadStyle } from '../style/styles';
+import { LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
@@ -131,6 +131,16 @@ type C3 = [number, number, number];
 /** The colours a road style changes (structures, pavement patches). Default = the C_ constants themselves (the
  * builders compare some of them by identity). */
 interface Pal {
+  /** lanes / shoulders / fork zones / median strip of painted highways (R02: per style) */
+  asph: C3;
+  fork: C3;
+  median: C3;
+  /** edge line / centre line paint (null = none: the lane colour) */
+  line: C3 | null;
+  lineY: C3 | null;
+  /** lamp heads, glowing parts; the pattern's second colour */
+  glow: C3;
+  accent: C3;
   asphC: C3;
   shoulder: C3;
   verge: C3;
@@ -150,25 +160,40 @@ interface Pal {
   steel: C3;
 }
 const PAL_DEFAULT: Pal = {
+  asph: C_ASPH, fork: C_FORK, median: C_MEDIAN, line: C_LINE, lineY: C_LINE_Y, glow: rgb(0xfff1dc), accent: C_WHITE,
   asphC: C_ASPH_C, shoulder: C_SHOULDER, verge: C_VERGE, skirt: C_SKIRT, jersey: C_JERSEY, jerseyTop: C_JERSEY_TOP,
   rail: C_RAIL, railDark: C_RAIL_DARK, post: C_POST, white: C_WHITE, parapet: C_PARAPET, fascia: C_FASCIA,
   fasciaSea: C_FASCIA_SEA, deckUnder: C_DECK_UNDER, pier: C_PIER, pierWet: C_PIER_WET, steel: C_STEEL,
 };
 const palMemo = new Map<string, Pal>();
-function palOf(st: RoadStyle): Pal {
-  if (st.markings !== 'neon') return PAL_DEFAULT;
-  let p = palMemo.get(st.id);
+function palOf(st: RoadStyle, key: string): Pal {
+  if (st.id === 'asphalt' && st.look === 'paint' && st.pavement[0] === 0x4a4d57 && st.verge === 0xa29a86) return PAL_DEFAULT;
+  let p = palMemo.get(key);
   if (p) return p;
-  const s = rgb(st.structure), s2 = mulc(s, 1.35), s3 = mulc(s, 0.7);
+  const neon = st.look === 'neon';
+  const s = rgb(st.structure), s2 = mulc(s, neon ? 1.35 : 1.08), s3 = mulc(s, neon ? 0.7 : 0.8);
+  const a = rgb(st.pavement[0]);
+  const fascia = neon ? s3 : rgb(mixHex(st.structure, st.glow, 0.45));
+  const lineOf = (l: RoadStyle['edgeLine']) => (st.markings === 'none' || !l ? null : rgb(l.colour));
   p = {
-    asphC: rgb(st.pavement[0]), shoulder: rgb(st.pavement[1]), verge: rgb(st.verge), skirt: rgb(st.skirt),
-    jersey: s, jerseyTop: s2, rail: s2, railDark: s3, post: s3, white: s, parapet: s, fascia: s3, fasciaSea: s3,
-    deckUnder: s3, pier: s, pierWet: s3, steel: s3,
+    asph: a, fork: mulc(a, 1.05), median: rgb(mixHex(st.structure, st.verge, 0.4)), line: lineOf(st.edgeLine), lineY: lineOf(st.centreLine),
+    glow: rgb(st.glow), accent: rgb(st.accent),
+    asphC: neon ? a : mulc(a, 1.05), shoulder: rgb(st.pavement[1]), verge: rgb(st.shoulder === 'none' ? st.skirt : st.verge), skirt: rgb(st.skirt),
+    jersey: s, jerseyTop: s2, rail: s2, railDark: s3, post: s3, white: s, parapet: s, fascia, fasciaSea: fascia,
+    deckUnder: s3, pier: s, pierWet: mulc(s, 0.6), steel: s3,
   };
-  palMemo.set(st.id, p);
+  palMemo.set(key, p);
   return p;
 }
 const DQ = newNeonDistrict();
+/** R02: deck colours when a bridge kind brings its own look onto another style's road */
+const C_PLANK = rgb(0x9c6c43);
+const C_ICE = rgb(0xa6dcf2);
+const C_IRON = rgb(0x3d424a);
+const C_SNOW = rgb(0xf4f9fc);
+const C_POLE = rgb(0xff6a1a);
+/** R02: chain-bridge decks sway (vertex shader) once their parapets / chains are drawn in the styled mesh too */
+const CHAIN_SWAY = false;
 /** sRGB 0..1 → linear */
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
@@ -212,6 +237,10 @@ export class ChunkBuilder {
   private style: RoadStyle;
   private pal: Pal;
   private neon: boolean;
+  /** R02: pattern variant of the pavement in the styled (`out.neon`) mesh, −1 = painted in the road material */
+  private variant: number;
+  /** R02: the road collider's tag (tyres feel the style's surface) */
+  private roadTag: ColTag;
   /** R02 neon: district colour (linear rgb) per sample row of this chunk, NaN = not computed yet */
   private dcol: Float32Array | null = null;
   private NP = new Array(12).fill(0);
@@ -245,8 +274,10 @@ export class ChunkBuilder {
       this.out.flash.enableTags(); // S08-b: tower beacons fall with their tower
     }
     this.style = roadStyle(r.style);
-    this.neon = this.style.markings === 'neon';
-    this.pal = palOf(this.style);
+    this.neon = this.style.look === 'neon';
+    this.variant = LOOK_VARIANT[this.style.look] ?? -1;
+    this.pal = palOf(this.style, r.style || 'asphalt');
+    this.roadTag = this.style.surface === 'asphalt' ? TAG_ROAD : { kind: 'road', material: this.style.surface };
     if (this.neon) this.dcol = new Float32Array((i1 - i0 + 1) * 3).fill(NaN);
     this.minor = isMinor(r.cls);
     this.laneW = laneWOf(r.cls);
@@ -391,7 +422,7 @@ export class ChunkBuilder {
   /** Time-sliced build: yields between phases (the caller checks its frame budget). */
   *buildGen(): Generator<void, ChunkOut> {
     if (this.minor) {
-      yield* this.neon ? this.neonCountryPavement() : this.countryPavement();
+      yield* this.variant >= 0 ? this.neonCountryPavement() : this.countryPavement();
       yield;
       this.guardPosts();
       this.bridges();
@@ -407,7 +438,7 @@ export class ChunkBuilder {
       this.roadCollider();
       return this.out;
     }
-    yield* this.neon ? this.neonPavement() : this.pavement();
+    yield* this.variant >= 0 ? this.neonPavement() : this.pavement();
     yield;
     this.median();
     this.guardrails();
@@ -450,17 +481,27 @@ export class ChunkBuilder {
       }
       b.push(a1 - 0.1, a1 + 0.1, a2, a2 + 0.7, a2 + 3.6);
       const h = b.map(() => 0);
-      h[h.length - 2] = -0.12;
+      h[h.length - 2] = this.bermH();
       h[h.length - 1] = -2.3;
+      // R02: corrugated dirt (visual only): the lane columns ride a slow washboard
+      const cg = this.style.corrugation ?? 0;
+      if (cg > 0) for (let q = 1; q < h.length - 3; q++) h[q] = cg * (i % 2 === 0 ? 0.5 : -0.5);
       return { b, h };
     };
+    const pal = this.pal;
+    const lineE = pal.line ?? pal.asph, lineC = pal.lineY ?? pal.asph;
     for (let i = this.i0; i < this.i1; i++) {
+      // R02: plank / ice decks on bridges are drawn by the styled road material
+      if (this.deckVar(i) >= 0) {
+        this.styledRow(i);
+        continue;
+      }
       const A = cols(i), B = cols(i + 1);
       const s = (this.sOf(i) + this.sOf(i + 1)) / 2;
       const fork = this.inFork(i) || this.inFork(i + 1);
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
       const dim = kind === K_TUNNEL ? 0.55 : kind === K_GALLERY ? 0.75 : 1;
-      const jit = fork ? 1 : this.jitter(i, 0);
+      const jit = fork ? 1 : this.jit(i, 0);
       const dashOn = ((s % 18) + 18) % 18 < 6;
       const nLanes = lanesAt(r, s);
       if ((i - this.i0) % 16 === 15) yield;
@@ -470,7 +511,7 @@ export class ChunkBuilder {
       this.pt(i, mh, 0, P, 3);
       this.pt(i + 1, mh, 0, P, 6);
       this.pt(i + 1, -mh, 0, P, 9);
-      g.quad(P, mulc(fork ? C_FORK : C_MEDIAN, dim));
+      g.quad(P, mulc(fork ? pal.fork : pal.median, dim));
       for (const side of [1, -1]) {
         const rest = this.restAt(i, side) || this.restAt(i + 1, side);
         const mega = this.megaAt(i, side) || this.megaAt(i + 1, side);
@@ -481,17 +522,17 @@ export class ChunkBuilder {
           const isVerge = q === nq - 2, isSkirt = q === nq - 1;
           if (isVerge || isSkirt) {
             if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
-            c = isVerge ? C_VERGE : C_SKIRT;
-          } else if (fork) c = C_FORK;
-          else if (q === 0 || q === nq - 3) c = C_SHOULDER;
-          else if (q === 1) c = C_LINE_Y;
-          else if (q === nq - 4) c = C_LINE;
+            c = isVerge ? pal.verge : pal.skirt;
+          } else if (fork) c = pal.fork;
+          else if (q === 0 || q === nq - 3) c = pal.shoulder;
+          else if (q === 1) c = lineC;
+          else if (q === nq - 4) c = lineE;
           else {
             const k = q - 2; // 0 lane, 1 sep, 2 lane, …
             if (k % 2 === 1) {
               const sepIdx = (k + 1) / 2;
-              c = dashOn && nLanes >= sepIdx + 0.9 ? C_LINE : C_ASPH;
-            } else c = C_ASPH;
+              c = dashOn && nLanes >= sepIdx + 0.9 ? lineE : pal.asph;
+            } else c = pal.asph;
           }
           const lA0 = A.b[q] * side, lA1 = A.b[q + 1] * side, lB0 = B.b[q] * side, lB1 = B.b[q + 1] * side;
           const hA0 = A.h[q], hA1 = A.h[q + 1], hB0 = B.h[q], hB1 = B.h[q + 1];
@@ -506,7 +547,7 @@ export class ChunkBuilder {
             this.pt(i + 1, lB0, hB0, P, 6);
             this.pt(i + 1, lB1, hB1, P, 9);
           }
-          const m = c === C_ASPH || c === C_SHOULDER ? jit * dim : dim;
+          const m = c === pal.asph || c === pal.shoulder ? jit * dim : dim;
           g.quad(P, mulc(c, m));
         }
       }
@@ -518,8 +559,12 @@ export class ChunkBuilder {
   /** District colour (linear rgb) of sample row i into out[o..o+2] (memoized per chunk; B23 colour districts). */
   private dist(i: number, out: number[], o: number): void {
     const d = this.dcol;
-    if (!d) {
-      out[o] = out[o + 1] = out[o + 2] = 1;
+    if (!d || this.cv) {
+      // R02 pattern looks: the current row / part colour
+      const c = this.cv ?? this.pal.asph;
+      out[o] = c[0];
+      out[o + 1] = c[1];
+      out[o + 2] = c[2];
       return;
     }
     const j = Math.max(this.i0, Math.min(this.i1, i));
@@ -549,18 +594,121 @@ export class ChunkBuilder {
     const e = this.NE, o = 4 * k;
     e[o] = this.sOf(i);
     e[o + 1] = lc;
-    e[o + 2] = this.a1At(i);
+    e[o + 2] = this.swayOn ? -this.swayAt(i) : this.a1At(i);
     e[o + 3] = code;
   }
   /** Same at station s (country roads: trimmed junction ends). */
   private nCornerS(k: number, s: number, l: number, code: number): void {
     this.ptS(s, l, 0, this.NP, 3 * k);
-    this.dist(Math.round(s / this.r.ds), this.NC, 3 * k);
+    const i = Math.round(s / this.r.ds);
+    this.dist(i, this.NC, 3 * k);
     const e = this.NE, o = 4 * k;
     e[o] = s;
     e[o + 1] = l;
-    e[o + 2] = this.a0 + this.r.lanes * this.laneW;
+    e[o + 2] = this.swayOn ? -this.swayAt(Math.min(this.r.n, Math.max(0, i))) : this.a0 + this.r.lanes * this.laneW;
     e[o + 3] = code;
+  }
+
+  // ───────────────────────────── R02 · style helpers ─────────────────────────────
+  /** Styled vertex code: kind + minor + fork + variant (default: this road's look). */
+  private sc(kind: number, fork = false, v = this.variant): number {
+    return kind + (this.minor ? NEON_MINOR : 0) + (fork ? NEON_FORK : 0) + NEON_VARIANT * Math.max(0, v);
+  }
+  /** Per-face brightness jitter scaled by the style (asphalt 0.04 = the old look). */
+  private jit(i: number, k: number): number {
+    const j = this.jitter(i, k);
+    const a = this.style.jitter;
+    return a === 0.04 ? j : 1 + (j - 1) * (a / 0.04);
+  }
+  /** Height of the verge's outer edge: a snowbank rises, everything else drops into the skirt. */
+  private bermH(): number {
+    return this.style.shoulder === 'snowbank' ? 0.55 : -0.12;
+  }
+  /** Pattern variant a bridge kind forces onto its deck rows (plank / chain = planks, ice = ice), −1 = the road's. */
+  private deckVar(i: number): number {
+    const r = this.r;
+    if (i < 0 || i >= r.n || r.kind[i] !== K_BRIDGE || r.kind[i + 1] !== K_BRIDGE) return -1;
+    const b = this.style.bridge;
+    const v = b === 'chain' || b === 'plank' ? 4 : b === 'ice' ? 2 : -1;
+    return v === this.variant ? -1 : v;
+  }
+  /** Variant of pavement row i in the styled mesh. */
+  private rowVar(i: number): number {
+    const d = this.deckVar(i);
+    return d >= 0 ? d : this.variant;
+  }
+  /** Pavement colour of row i in variant v (jittered per row). */
+  private rowCol(i: number, v: number): C3 {
+    const base = v === this.variant ? this.pal.asph : v === 4 ? C_PLANK : v === 2 ? C_ICE : this.pal.asph;
+    const j = this.jit(i, 0);
+    const c = this.RC;
+    c[0] = base[0] * j;
+    c[1] = base[1] * j;
+    c[2] = base[2] * j;
+    return c;
+  }
+  private RC: C3 = [0, 0, 0];
+  /** Chain bridges: sway weight of sample i (0 at the abutments, 1 mid-span), 0 elsewhere. */
+  private swayAt(i: number): number {
+    if (!CHAIN_SWAY || this.style.bridge !== 'chain' || this.r.kind[i] !== K_BRIDGE) return 0;
+    const runs = bridgePlanOf(this.r).runs;
+    for (const run of runs) {
+      if (i < run.a || i > run.b) continue;
+      const u = (i - run.a) / Math.max(1, run.b - run.a);
+      return Math.max(0, Math.sin(Math.PI * u)) * Math.min(1, (run.b - run.a) * this.r.ds / 120);
+    }
+    return 0;
+  }
+  /** The styled-mesh colour override (null = neon district colours / the pavement). */
+  private cv: ArrayLike<number> | null = null;
+  private swayOn = false;
+
+  /** One styled pavement row (bridge decks of a painted road: planks / ice), both sides + the parapet feet. */
+  private styledRow(i: number): void {
+    const v = this.rowVar(i);
+    const nb = this.out.neon;
+    this.rowTag(i);
+    this.cv = this.rowCol(i, v);
+    this.swayOn = v === 4 && this.style.bridge === 'chain';
+    const code = this.sc(NEON_KIND_PAVE, false, v);
+    if (this.minor) {
+      const r = this.r, a2 = this.hw;
+      const sa = Math.max(this.sOf(i), r.trimA), sb = Math.min(this.sOf(i + 1), r.L - r.trimB);
+      if (sb > sa + 0.01)
+        for (const side of [1, -1]) {
+          if (side > 0) {
+            this.nCornerS(0, sa, 0, code);
+            this.nCornerS(1, sa, a2, code);
+            this.nCornerS(2, sb, a2, code);
+            this.nCornerS(3, sb, 0, code);
+          } else {
+            this.nCornerS(0, sa, -a2, code);
+            this.nCornerS(1, sa, -0.001, code);
+            this.nCornerS(2, sb, -0.001, code);
+            this.nCornerS(3, sb, -a2, code);
+          }
+          nb.quadX(this.NP, this.NC, this.NE);
+        }
+    } else {
+      const a2A = this.a2At(i), a2B = this.a2At(i + 1);
+      for (const side of [1, -1]) {
+        if (side > 0) {
+          this.nCorner(0, i, 0, 0, 0, code);
+          this.nCorner(1, i, a2A, 0, a2A, code);
+          this.nCorner(2, i + 1, a2B, 0, a2B, code);
+          this.nCorner(3, i + 1, 0, 0, 0, code);
+        } else {
+          this.nCorner(0, i, -a2A, 0, -a2A, code);
+          this.nCorner(1, i, 0, 0, -0.001, code);
+          this.nCorner(2, i + 1, 0, 0, -0.001, code);
+          this.nCorner(3, i + 1, -a2B, 0, -a2B, code);
+        }
+        nb.quadX(this.NP, this.NC, this.NE);
+      }
+    }
+    this.cv = null;
+    this.swayOn = false;
+    this.setTag(-1);
   }
 
   /** A dark verge / skirt strip (main mesh) between samples i, i+1 on one side: l0 → l1, heights h0 → h1. */
@@ -587,12 +735,17 @@ export class ChunkBuilder {
    */
   private *neonPavement(): Generator<void, void> {
     const r = this.r, nb = this.out.neon, pal = this.pal;
+    const bh = this.bermH();
     for (let i = this.i0; i < this.i1; i++) {
       if ((i - this.i0) % 32 === 31) yield;
       this.rowTag(i); // S08
       const fork = this.inFork(i) || this.inFork(i + 1);
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
-      const code = NEON_KIND_PAVE + (fork ? NEON_FORK : 0);
+      // R02: every pattern look (neon keeps its district colours; the others the jittered pavement / deck colour)
+      const v = this.rowVar(i);
+      if (!this.neon || v !== this.variant) this.cv = this.rowCol(i, v);
+      this.swayOn = v === 4 && this.style.bridge === 'chain' && kind === K_BRIDGE;
+      const code = this.sc(NEON_KIND_PAVE, fork, v);
       const a2A = this.a2At(i), a2B = this.a2At(i + 1);
       for (const side of [1, -1]) {
         if (side > 0) {
@@ -610,9 +763,11 @@ export class ChunkBuilder {
         const rest = this.restAt(i, side) || this.restAt(i + 1, side);
         const mega = this.megaAt(i, side) || this.megaAt(i + 1, side);
         if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
-        this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, -0.12, pal.verge);
-        this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, -0.12, -2.3, pal.skirt);
+        this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, bh, pal.verge);
+        this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, bh, -2.3, pal.skirt);
       }
+      this.cv = null;
+      this.swayOn = false;
     }
     this.setTag(-1);
   }
@@ -622,13 +777,18 @@ export class ChunkBuilder {
     const r = this.r, P = this.P, nb = this.out.neon, g = this.out.main, pal = this.pal;
     const a2 = this.hw;
     const tA = r.trimA, tB = r.L - r.trimB;
-    const code = NEON_KIND_PAVE + NEON_MINOR;
+    const bh = this.bermH() + 0.02;
     for (let i = this.i0; i < this.i1; i++) {
       if ((i - this.i0) % 32 === 31) yield;
       const sa = Math.max(this.sOf(i), tA), sb = Math.min(this.sOf(i + 1), tB);
       if (sb <= sa + 0.01) continue;
       this.rowTag(i); // S08
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
+      // R02: every pattern look on country roads / spurs too
+      const v = this.rowVar(i);
+      if (!this.neon || v !== this.variant) this.cv = this.rowCol(i, v);
+      this.swayOn = v === 4 && this.style.bridge === 'chain' && kind === K_BRIDGE;
+      const code = this.sc(NEON_KIND_PAVE, false, v);
       const sm = (sa + sb) / 2;
       for (const side of [1, -1]) {
         if (side > 0) {
@@ -644,10 +804,10 @@ export class ChunkBuilder {
         }
         nb.quadX(this.NP, this.NC, this.NE);
         if (kind === K_BRIDGE || this.laybyAt(sm, side)) continue;
-        // verge a2 → a2 + 0.6 (0 → −0.1), skirt → a2 + 3.2 (→ −1.7)
+        // verge a2 → a2 + 0.6 (0 → −0.1 / snowbank up), skirt → a2 + 3.2 (→ −1.7)
         for (let q = 0; q < 2; q++) {
           const l0 = q === 0 ? a2 : a2 + 0.6, l1 = q === 0 ? a2 + 0.6 : a2 + 3.2;
-          const h0 = q === 0 ? 0 : -0.1, h1 = q === 0 ? -0.1 : -1.7;
+          const h0 = q === 0 ? 0 : bh, h1 = q === 0 ? bh : -1.7;
           if (side > 0) {
             this.ptS(sa, l0, h0, P, 0);
             this.ptS(sa, l1, h1, P, 3);
@@ -662,6 +822,8 @@ export class ChunkBuilder {
           g.quad(P, q === 0 ? pal.verge : pal.skirt);
         }
       }
+      this.cv = null;
+      this.swayOn = false;
     }
     this.setTag(-1);
   }
@@ -671,9 +833,11 @@ export class ChunkBuilder {
    * traffic of its side) along samples ia..ib at lateral `lat` (a number or per sample), height h, half width w,
    * half height t.
    */
-  private neonTube(ia: number, ib: number, lat: number | ((i: number) => number), h: number, w: number, t: number, kind = NEON_KIND_TUBE): void {
+  private neonTube(ia: number, ib: number, lat: number | ((i: number) => number), h: number, w: number, t: number, kind = NEON_KIND_TUBE, col: ArrayLike<number> | null = null): void {
     const nb = this.out.neon, NP = this.NP, NC = this.NC, NE = this.NE;
-    const code = kind + (this.minor ? NEON_MINOR : 0);
+    const code = this.sc(kind);
+    const prev = this.cv;
+    if (col) this.cv = col;
     for (let i = ia; i < ib; i++) {
       const lA = typeof lat === 'number' ? lat : lat(i), lB = typeof lat === 'number' ? lat : lat(i + 1);
       // top
@@ -695,13 +859,66 @@ export class ChunkBuilder {
       this.nCorner(3, i + 1, lB + w, h + t, lB, code);
       nb.quadX(NP, NC, NE);
     }
+    this.cv = prev;
   }
 
   /** R02 neon: a glowing box (lamp heads, post caps, pier bands) in the district colour of sample i. */
   private neonBox(i: number, l: number, cx: number, cy: number, cz: number, fx: number, fz: number, hr: number, hy: number, hf: number): void {
     const c = this.NC;
     this.dist(i, c, 0);
-    this.out.neon.setExt(this.sOf(i), l, this.a1At(i), NEON_KIND_LAMP + (this.minor ? NEON_MINOR : 0)).box(cx, cy, cz, fx, fz, hr, hy, hf, c, 0, false);
+    this.out.neon.setExt(this.sOf(i), l, this.a1At(i), this.sc(NEON_KIND_LAMP)).box(cx, cy, cz, fx, fz, hr, hy, hf, c, 0, false);
+  }
+
+  /** R02: a box in the styled mesh (kind: tube / lamp / solid of this road's variant, or `v`), colour c. */
+  private sBox(i: number, l: number, kind: number, cx: number, cy: number, cz: number, fx: number, fz: number, hr: number, hy: number, hf: number, c: ArrayLike<number>, v = this.variant, pitch = 0): void {
+    const sw = this.swayOn ? -this.swayAt(i) : this.a1At(i);
+    this.out.neon.setExt(this.sOf(i), l, sw, this.sc(kind, false, v)).box(cx, cy, cz, fx, fz, hr, hy, hf, c, pitch, false);
+  }
+  /** R02: a prism from A to B in the styled mesh (shards, ribs of light, lollipop sticks). */
+  private sPrism(i: number, l: number, kind: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, fx: number, fz: number, hp: number, hq: number, c: ArrayLike<number>, v = this.variant): void {
+    const sw = this.swayOn ? -this.swayAt(i) : this.a1At(i);
+    this.out.neon.setExt(this.sOf(i), l, sw, this.sc(kind, false, v));
+    this.prism(ax, ay, az, bx, by, bz, fx, fz, hp, hq, c, this.out.neon);
+  }
+  /** R02: a flat disc (n-gon prism, axis along the road f) in the styled mesh: lollipop heads, mushroom caps (tilt = 0). */
+  private sDisc(i: number, l: number, kind: number, cx: number, cy: number, cz: number, fx: number, fz: number, rad: number, half: number, c: ArrayLike<number>, n = 8, flat = false): void {
+    const nb = this.out.neon;
+    nb.setExt(this.sOf(i), l, this.a1At(i), this.sc(kind));
+    // flat = horizontal (axis up: caps), else vertical facing along f (lollipops)
+    const rx = -fz, rz = fx;
+    const P = this.P;
+    const ptA = (k: number, side: number, o: number) => {
+      const a = (k / n) * Math.PI * 2, ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
+      if (flat) {
+        P[o] = cx + rx * ca + fx * sa;
+        P[o + 1] = cy + side * half;
+        P[o + 2] = cz + rz * ca + fz * sa;
+      } else {
+        P[o] = cx + rx * ca + fx * side * half;
+        P[o + 1] = cy + sa;
+        P[o + 2] = cz + rz * ca + fz * side * half;
+      }
+    };
+    for (let k = 0; k < n; k++) {
+      // rim quad (outward)
+      const u = flat ? -1 : 1;
+      ptA(k, u, 0);
+      ptA(k + 1, u, 3);
+      ptA(k + 1, -u, 6);
+      ptA(k, -u, 9);
+      nb.quad(P, c);
+    }
+    // both faces as fans (centre + rim)
+    for (const side of [1, -1]) {
+      const ox = flat ? 0 : fx * side * half, oy = flat ? side * half : 0, oz = flat ? 0 : fz * side * half;
+      for (let k = 0; k < n; k++) {
+        ptA(k, side, 0);
+        ptA(k + 1, side, 3);
+        const x0 = P[0], y0 = P[1], z0 = P[2], x1 = P[3], y1 = P[4], z1 = P[5];
+        if ((side > 0) !== flat) nb.tri(cx + ox, cy + oy, cz + oz, x1, y1, z1, x0, y0, z0, c[0], c[1], c[2]);
+        else nb.tri(cx + ox, cy + oy, cz + oz, x0, y0, z0, x1, y1, z1, c[0], c[1], c[2]);
+      }
+    }
   }
 
   // ───────────────────────────── median barrier ─────────────────────────────
@@ -741,6 +958,8 @@ export class ChunkBuilder {
           g.quad(P, cols[q]);
         }
         if (this.neon) this.neonTube(ja, jb, 0, 0.875, 0.055, 0.035); // R02: a light tube along the barrier top
+        else if (this.style.barrier === 'crystal' && this.variant >= 0) this.neonTube(ja, jb, 0, 0.875, 0.06, 0.04, NEON_KIND_TUBE, this.pal.glow);
+        else if (this.style.barrier === 'candyCane' && this.variant >= 0) this.neonTube(ja, jb, 0, 0.9, 0.07, 0.07, NEON_KIND_TUBE, this.pal.asph);
         this.cuboidAlong(this.sOf(ja), this.sOf(jb), 0, 0.5, 0.32, 0.55, TAG_CONCRETE, t);
       }
       this.setTag(-1);
@@ -767,6 +986,14 @@ export class ChunkBuilder {
         const ia = Math.max(this.i0, i), ib = Math.min(this.i1, i + 2);
         if (ib <= ia || !this.railAllowed(ia, side) || !this.railAllowed(ib, side)) continue;
         const ga = this.a2At(ia) + 0.3, gb = this.a2At(ib) + 0.3;
+        // R02: the style's barrier (same collider as the guardrail: physics unchanged)
+        const bk = this.style.barrier;
+        if (bk !== 'guardrail' && bk !== 'neonTube' && bk !== 'rib') {
+          this.barrierSeg(bk, ia, ib, side, ga);
+          this.cuboidAlong(this.sOf(ia), this.sOf(ib), side * (ga + 0.55), 0.45, 0.55, 0.75, TAG_METAL);
+          continue;
+        }
+        if (bk === 'rib') this.rib(ia, side, ga, 1);
         // rail: inner face, top, outer face (profile left→right over the top)
         const prof = side > 0 ? [[0, 0.48], [0, 0.82], [0.12, 0.82], [0.12, 0.48]] : [[-0.12, 0.48], [-0.12, 0.82], [0, 0.82], [0, 0.48]];
         const pal = this.pal;
@@ -781,16 +1008,140 @@ export class ChunkBuilder {
         // R02 neon: a light tube along the rail top (pulses run with this side's traffic)
         if (this.neon) this.neonTube(ia, ib, (k) => side * (this.a2At(k) + 0.36), 0.855, 0.05, 0.03);
         // post
-        this.pt(ia, side * (ga + 0.2), 0.36, this.t3, 0);
-        g.box(this.t3[0], this.t3[1], this.t3[2], this.r.tx[ia], this.r.tz[ia], 0.07, 0.4, 0.07, pal.post);
+        if (bk !== 'rib') {
+          this.pt(ia, side * (ga + 0.2), 0.36, this.t3, 0);
+          g.box(this.t3[0], this.t3[1], this.t3[2], this.r.tx[ia], this.r.tz[ia], 0.07, 0.4, 0.07, pal.post);
+        }
         this.cuboidAlong(this.sOf(ia), this.sOf(ib), side * (ga + 0.55), 0.45, 0.55, 0.75, TAG_METAL);
       }
+    }
+  }
+
+  // ───────────────────────────── R02 · barrier builders ─────────────────────────────
+  /** One 12 m barrier segment (samples ia → ib, side ±1, rail line ga) of a non-guardrail style. */
+  private barrierSeg(bk: RoadStyle['barrier'], ia: number, ib: number, side: number, ga: number): void {
+    const g = this.out.main, r = this.r, pal = this.pal, T = this.t3;
+    const fx = r.tx[ia], fz = r.tz[ia];
+    switch (bk) {
+      case 'snowPoles': {
+        // tall orange snow poles on the snowbank every 24 m (black tip, a reflector band)
+        if (ia % 4 !== 0) return;
+        const bh = this.bermH();
+        this.pt(ia, side * (ga + 0.3), bh + 0.95, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.045, 1.0, 0.045, C_POLE);
+        g.box(T[0], T[1] + 0.86, T[2], fx, fz, 0.05, 0.14, 0.05, C_BLACK);
+        g.box(T[0], T[1] + 0.35, T[2], fx, fz, 0.052, 0.06, 0.052, C_WHITE);
+        return;
+      }
+      case 'candyCane': {
+        // a candy-striped rail (banded in the shader) on candy-cane posts hooked toward the road
+        this.neonTube(ia, ib, (k) => side * (this.a2At(k) + 0.36), 0.68, 0.075, 0.075, NEON_KIND_TUBE, pal.asph);
+        this.cane(ia, side, ga + 0.06, 1);
+        return;
+      }
+      case 'crystal': {
+        // a glowing glass rail + a cluster of pink / cyan shards leaning out of the verge
+        this.neonTube(ia, ib, (k) => side * (this.a2At(k) + 0.36), 0.62, 0.06, 0.05, NEON_KIND_TUBE, pal.glow);
+        this.shards(ia, side, ga + 0.45, 1);
+        return;
+      }
+      case 'chainRail': {
+        // dark iron posts with a sagging chain between them
+        this.pt(ia, side * (ga + 0.2), 0.45, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.08, 0.46, 0.08, C_IRON);
+        g.box(T[0], T[1] + 0.5, T[2], fx, fz, 0.11, 0.05, 0.11, C_IRON);
+        this.chainAlong(this.sOf(ia), this.sOf(ib), side * (ga + 0.2), 0.86, 0.2, 4);
+        return;
+      }
+      case 'posts': {
+        this.pt(ia, side * (ga + 0.5), 0.5, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.06, 0.5, 0.06, pal.white);
+        g.box(T[0], T[1] + 0.36, T[2], fx, fz, 0.065, 0.07, 0.065, C_BLACK);
+        g.box(T[0], T[1] + 0.22, T[2], fx, fz, 0.068, 0.05, 0.068, side > 0 ? C_ORANGE : C_WHITE);
+        return;
+      }
+      case 'flags': {
+        if (ia % 4 !== 0) return;
+        this.pt(ia, side * (ga + 0.5), 0.9, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.035, 0.9, 0.035, pal.post);
+        const c = (ia >> 2) % 2 === 0 ? pal.glow : pal.accent;
+        const x = T[0], y = T[1] + 0.85, z = T[2];
+        // a pennant streaming back along the road, both faces
+        g.tri(x, y, z, x - fx * 0.9, y - 0.18, z - fz * 0.9, x, y - 0.42, z, c[0], c[1], c[2]);
+        g.tri(x, y, z, x, y - 0.42, z, x - fx * 0.9, y - 0.18, z - fz * 0.9, c[0], c[1], c[2]);
+        return;
+      }
+      default:
+        return; // 'none'
+    }
+  }
+
+  /** A candy cane at sample i: banded stick + hook curling toward the road (scale k: 1 highway, 0.7 country). */
+  private cane(i: number, side: number, l: number, k: number): void {
+    const r = this.r, fx = r.tx[i], fz = r.tz[i], T = this.t3, red = this.pal.asph;
+    const top = 0.95 * k;
+    this.pt(i, side * l, top / 2, T, 0);
+    this.sBox(i, side * l, NEON_KIND_SOLID, T[0], T[1], T[2], fx, fz, 0.07 * k, top / 2, 0.07 * k, red);
+    // hook: 3 prisms over the top, curling in (−side) and down
+    const H = [[0, top], [-0.14, top + 0.2], [-0.36, top + 0.24], [-0.48, top + 0.08]];
+    const A = [0, 0, 0], B = [0, 0, 0];
+    for (let q = 0; q < 3; q++) {
+      this.pt(i, side * (l + H[q][0] * k), H[q][1], A, 0);
+      this.pt(i, side * (l + H[q + 1][0] * k), H[q + 1][1], B, 0);
+      this.sPrism(i, side * l, NEON_KIND_SOLID, A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.065 * k, 0.065 * k, red);
+    }
+  }
+
+  /** A cluster of 2–3 crystal shards at sample i leaning out of the verge (k: scale). */
+  private shards(i: number, side: number, l: number, k: number): void {
+    const r = this.r, fx = r.tx[i], fz = r.tz[i], pal = this.pal;
+    const A = [0, 0, 0], B = [0, 0, 0];
+    const n = 2 + (hash32(this.salt, i, 77) % 2);
+    for (let q = 0; q < n; q++) {
+      const h = hash32(this.salt, i, 91 + q);
+      const len = (0.9 + (h % 1000) / 900) * k;
+      const lean = 0.25 + ((h >>> 10) % 100) / 220;
+      const ds = (((h >>> 17) % 100) / 100 - 0.5) * 2.4;
+      const s = this.sOf(i) + ds;
+      this.ptS(s, side * l, -0.25, A, 0);
+      this.ptS(s + ds * 0.2, side * (l + lean * len), -0.25 + len, B, 0);
+      const c = q % 2 === 0 ? pal.asph : pal.accent;
+      this.sPrism(i, side * l, NEON_KIND_SOLID, A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.16 * k, 0.11 * k, c);
+    }
+  }
+
+  /** A bone rib at sample i rising from the outer foot, arching over the shoulder (k: scale). */
+  private rib(i: number, side: number, ga: number, k: number): void {
+    const r = this.r, fx = r.tx[i], fz = r.tz[i];
+    const j = 0.94 + (hash32(this.salt, i, 33) % 100) / 900;
+    const c = mulc(this.pal.white, j);
+    const pts = [[1.5, -0.7], [1.05, 1.5], [0.25, 2.75 * k], [-0.85 * k, 3.15 * k], [-1.55 * k, 2.85 * k]];
+    const A = [0, 0, 0], B = [0, 0, 0];
+    for (let q = 0; q < pts.length - 1; q++) {
+      const w = 0.2 - q * 0.035;
+      this.pt(i, side * (ga + pts[q][0]), pts[q][1], A, 0);
+      this.pt(i, side * (ga + pts[q + 1][0]), pts[q + 1][1], B, 0);
+      this.prism(A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, w * k, (w + 0.06) * k, c);
+    }
+  }
+
+  /** A sagging chain between stations sa → sb at lateral l, attach height h, sag (m), n links (main mesh). */
+  private chainAlong(sa: number, sb: number, l: number, h: number, sag: number, n: number, col: ArrayLike<number> = C_IRON, gb: GeoBuf = this.out.main): void {
+    const A = [0, 0, 0], B = [0, 0, 0];
+    const [fx, fz] = this.tanS((sa + sb) / 2);
+    for (let q = 0; q < n; q++) {
+      const u0 = q / n, u1 = (q + 1) / n;
+      this.ptS(sa + (sb - sa) * u0, l, h - sag * 4 * u0 * (1 - u0), A, 0);
+      this.ptS(sa + (sb - sa) * u1, l, h - sag * 4 * u1 * (1 - u1), B, 0);
+      this.prism(A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.035, 0.05, col, gb);
     }
   }
 
   private reflectors(): void {
     const g = this.out.main;
     if (this.neon) return; // R02: the light tubes mark the edge
+    const bk = this.style.barrier;
+    if (bk !== 'guardrail' && bk !== 'posts' && bk !== 'flags' && bk !== 'none') return; // R02: the barrier marks it
     for (let i = this.i0; i < this.i1; i++) {
       if (i % 8 !== 0) continue;
       for (const side of [1, -1]) {
@@ -1267,6 +1618,13 @@ export class ChunkBuilder {
       if (!near || r.kind[i] === K_TUNNEL || r.kind[i] === K_GALLERY) continue;
       this.rowTag(i); // S08: lamps on a breakable deck fall with it
       const fx = r.tx[i], fz = r.tz[i];
+      // R02: the style's lamps (lollipops, crystal crowns, glowing mushrooms) stand on both verges
+      const lk = this.style.lamps;
+      if (lk === 'none') continue;
+      if (!this.neon && (lk === 'lollipop' || lk === 'crystalGlow' || lk === 'mushroom')) {
+        for (const side of [1, -1]) this.styleLamp(lk, i, side * (this.a2At(i) + 1.6));
+        continue;
+      }
       if (!this.noMedian(i)) {
         this.pt(i, 0, 6.3, this.t3, 0);
         g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.13, 5.5, 0.13, steel);
@@ -1291,6 +1649,42 @@ export class ChunkBuilder {
       }
     }
     this.setTag(-1);
+  }
+
+  /** R02: one style lamp at sample i, lateral l. */
+  private styleLamp(lk: RoadStyle['lamps'], i: number, l: number): void {
+    const r = this.r, g = this.out.main, T = this.t3, fx = r.tx[i], fz = r.tz[i], pal = this.pal;
+    if (lk === 'lollipop') {
+      // a candy-striped stick + a big glowing swirl disc facing the traffic
+      this.pt(i, l, 2.7, T, 0);
+      this.sBox(i, l, NEON_KIND_SOLID, T[0], T[1], T[2], fx, fz, 0.1, 2.7, 0.1, pal.asph);
+      this.pt(i, l, 6.35, T, 0);
+      this.sDisc(i, l, NEON_KIND_LAMP, T[0], T[1], T[2], fx, fz, 1.05, 0.14, pal.glow, 10);
+      return;
+    }
+    if (lk === 'crystalGlow') {
+      // a slim dark pole crowned with glowing crystals
+      this.pt(i, l, 2.6, T, 0);
+      g.box(T[0], T[1], T[2], fx, fz, 0.09, 2.6, 0.09, this.pal.post);
+      const A = [0, 0, 0], B = [0, 0, 0];
+      for (let q = 0; q < 3; q++) {
+        const a = (q / 3) * Math.PI * 2 + i;
+        const ox = Math.cos(a) * 0.45, oz = Math.sin(a) * 0.45;
+        this.pt(i, l, 5.1, A, 0);
+        this.pt(i, l, 6.3 + 0.25 * q, B, 0);
+        B[0] += ox;
+        B[2] += oz;
+        this.sPrism(i, l, NEON_KIND_LAMP, A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.17, 0.13, q === 1 ? pal.accent : pal.glow);
+      }
+      return;
+    }
+    // mushroom: a cream stem, a wide glowing cap + a small one on top
+    this.pt(i, l, 2.2, T, 0);
+    g.box(T[0], T[1], T[2], fx, fz, 0.16, 2.2, 0.16, C_CREAM);
+    this.pt(i, l, 4.6, T, 0);
+    this.sDisc(i, l, NEON_KIND_LAMP, T[0], T[1], T[2], fx, fz, 1.35, 0.22, pal.glow, 8, true);
+    this.pt(i, l, 5.05, T, 0);
+    this.sDisc(i, l, NEON_KIND_LAMP, T[0], T[1], T[2], fx, fz, 0.7, 0.2, pal.glow, 8, true);
   }
 
   // ───────────────────────────── kickers ─────────────────────────────
@@ -1787,12 +2181,16 @@ export class ChunkBuilder {
   // ───────────────────────────── R01: country roads ─────────────────────────────
   /** Two-lane pavement: dashed butter centre line, white edge lines, shoulders, gravel verge and a soft skirt. */
   private *countryPavement(): Generator<void, void> {
-    const r = this.r, P = this.P, g = this.out.main;
+    const r = this.r, P = this.P, g = this.out.main, pal = this.pal;
     const a1 = this.a0 + r.lanes * this.laneW, a2 = this.hw;
+    const def = pal === PAL_DEFAULT;
+    const asphC = def ? C_ASPH_C : pal.asphC, shC = def ? C_SHOULDER_C : pal.shoulder;
+    const lineE = pal.line ?? asphC, lineC = pal.lineY ?? asphC;
+    const bh = this.bermH() + 0.02;
     // [l0, l1, h0, h1, colour] per side, centre → out
     const cols: [number, number, number, number, ArrayLike<number>][] = [
-      [0.07, a1 - 0.13, 0, 0, C_ASPH_C], [a1 - 0.13, a1, 0, 0, C_LINE], [a1, a2, 0, 0, C_SHOULDER_C],
-      [a2, a2 + 0.6, 0, -0.1, C_VERGE], [a2 + 0.6, a2 + 3.2, -0.1, -1.7, C_SKIRT],
+      [0.07, a1 - 0.13, 0, 0, asphC], [a1 - 0.13, a1, 0, 0, lineE], [a1, a2, 0, 0, shC],
+      [a2, a2 + 0.6, 0, bh, pal.verge], [a2 + 0.6, a2 + 3.2, bh, -1.7, pal.skirt],
     ];
     const tA = r.trimA, tB = r.L - r.trimB;
     for (let i = this.i0; i < this.i1; i++) {
@@ -1801,14 +2199,18 @@ export class ChunkBuilder {
       if (sb <= sa + 0.01) continue;
       this.rowTag(i); // S08
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
-      const jit = this.jitter(i, 0);
+      if (this.deckVar(i) >= 0) {
+        this.styledRow(i); // R02: plank / ice decks on bridges
+        continue;
+      }
+      const jit = this.jit(i, 0);
       const sm = (sa + sb) / 2;
       // centre line: 3 m dashes every 9 m
       this.ptS(sa, -0.07, 0, P, 0);
       this.ptS(sa, 0.07, 0, P, 3);
       this.ptS(sb, 0.07, 0, P, 6);
       this.ptS(sb, -0.07, 0, P, 9);
-      g.quad(P, ((sm % 9) + 9) % 9 < 3 ? C_LINE_Y : mulc(C_ASPH_C, jit));
+      g.quad(P, ((sm % 9) + 9) % 9 < 3 ? lineC : mulc(asphC, jit));
       for (const side of [1, -1]) {
         const lay = this.laybyAt(sm, side);
         for (let q = 0; q < cols.length; q++) {
@@ -1838,6 +2240,46 @@ export class ChunkBuilder {
     return null;
   }
 
+  /** R02: a country road's roadside marker of the style at sample i (posts every `step` samples). */
+  private countryMarker(bk: RoadStyle['barrier'], i: number, side: number, s: number, step: number): void {
+    const r = this.r, g = this.out.main, T = this.t3, fx = r.tx[i], fz = r.tz[i], l = this.hw + 0.45;
+    switch (bk) {
+      case 'snowPoles': {
+        this.pt(i, side * l, this.bermH() + 0.75, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.04, 0.85, 0.04, C_POLE);
+        g.box(T[0], T[1] + 0.72, T[2], fx, fz, 0.045, 0.13, 0.045, C_BLACK);
+        return;
+      }
+      case 'candyCane':
+        this.cane(i, side, l, 0.75);
+        return;
+      case 'crystal':
+        this.shards(i, side, l + 0.2, 0.7);
+        return;
+      case 'rib':
+        this.rib(i, side, this.hw + 0.2, 0.8);
+        return;
+      case 'chainRail': {
+        this.pt(i, side * l, 0.45, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.07, 0.46, 0.07, C_IRON);
+        const i2 = i + step;
+        if (i2 <= r.n && r.kind[i2] === K_ROAD && s + step * r.ds < r.L - r.trimB - 6 && !this.laybyAt(s + step * r.ds, side)) this.chainAlong(s, s + step * r.ds, side * l, 0.84, 0.4, 6);
+        return;
+      }
+      case 'flags': {
+        this.pt(i, side * l, 0.9, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.03, 0.9, 0.03, this.pal.post);
+        const c = (i / step) % 2 === 0 ? this.pal.glow : this.pal.accent;
+        const x = T[0], y = T[1] + 0.85, z = T[2];
+        g.tri(x, y, z, x - fx * 0.8, y - 0.16, z - fz * 0.8, x, y - 0.38, z, c[0], c[1], c[2]);
+        g.tri(x, y, z, x, y - 0.38, z, x - fx * 0.8, y - 0.16, z - fz * 0.8, c[0], c[1], c[2]);
+        return;
+      }
+      default:
+        return; // 'none'
+    }
+  }
+
   /** White guard posts with a reflector every 24 m; yellow chevron boards on the outside of tight curves. */
   private guardPosts(): void {
     const r = this.r, g = this.out.main;
@@ -1852,6 +2294,12 @@ export class ChunkBuilder {
       for (const side of [1, -1]) {
         if (this.laybyAt(s, side)) continue;
         this.pt(i, side * (this.hw + 0.45), 0.5, this.t3, 0);
+        // R02: the style's roadside marker
+        const bk = this.style.barrier;
+        if (!this.neon && bk !== 'guardrail' && bk !== 'posts') {
+          this.countryMarker(bk, i, side, s, step);
+          continue;
+        }
         if (this.neon) {
           // R02 neon post: dark glass with a glowing cap in the district colour
           g.box(this.t3[0], this.t3[1], this.t3[2], fx, fz, 0.06, 0.5, 0.06, this.pal.white);
@@ -2230,7 +2678,7 @@ export class ChunkBuilder {
   }
 
   /** Prism from A to B (absolute): cross axes p = f made ⟂ to B − A and q = u × p, half sizes hp × hq; sides + end cap. */
-  private prism(ax: number, ay: number, az: number, bx: number, by: number, bz: number, fx: number, fz: number, hp: number, hq: number, c: ArrayLike<number>): void {
+  private prism(ax: number, ay: number, az: number, bx: number, by: number, bz: number, fx: number, fz: number, hp: number, hq: number, c: ArrayLike<number>, gb: GeoBuf = this.out.main): void {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const L = len3(dx, dy, dz);
     if (L < 1e-3) return;
@@ -2264,14 +2712,14 @@ export class ChunkBuilder {
       P[9] = bx + px * a + qx * b;
       P[10] = by + py * a + qy * b;
       P[11] = bz + pz * a + qz * b;
-      this.out.main.quad(P, c);
+      gb.quad(P, c);
     }
     for (let k = 0; k < 4; k++) {
       P[3 * k] = bx + px * cs[2 * k] + qx * cs[2 * k + 1];
       P[3 * k + 1] = by + py * cs[2 * k] + qy * cs[2 * k + 1];
       P[3 * k + 2] = bz + pz * cs[2 * k] + qz * cs[2 * k + 1];
     }
-    this.out.main.quad(P, c);
+    gb.quad(P, c);
   }
 
   // ───────────────────────────── road collider ─────────────────────────────
@@ -2293,7 +2741,7 @@ export class ChunkBuilder {
       }
       n++;
     }
-    if (idx.length) this.out.cols.push({ type: 'trimesh', verts, idx, tag: TAG_ROAD });
+    if (idx.length) this.out.cols.push({ type: 'trimesh', verts, idx, tag: this.roadTag });
     const bp = this.bp;
     if (!bp) return;
     // S08: one trimesh per breakable piece (the same vertices: no seam at the joints)
@@ -2309,7 +2757,7 @@ export class ChunkBuilder {
           pi.push(b, b + 1, b + 4, b, b + 4, b + 3, b + 1, b + 2, b + 5, b + 1, b + 5, b + 4);
         }
       }
-      this.out.cols.push({ type: 'trimesh', verts: pv, idx: pi, tag: TAG_ROAD, seg: k });
+      this.out.cols.push({ type: 'trimesh', verts: pv, idx: pi, tag: this.roadTag, seg: k });
     }
     void r;
   }

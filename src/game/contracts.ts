@@ -1163,6 +1163,8 @@ export interface IHighways extends GameSystem {
   /** Road surface height if (x,z) is on a highway deck/carriageway near height `nearY`, else null. */
   roadHeightAt(x: number, z: number, nearY?: number): number | null;
   isOnHighway(x: number, z: number): boolean;
+  /** R02: tyre surface of a styled road under (x, z) (ice → 'snow', crystal → 'glass'…), null = asphalt / off-road. */
+  roadSurfaceAt?(x: number, z: number): SurfaceMaterial | null;
   inTunnel(pos: THREE.Vector3): boolean;
   /** Inside a rest stop / gas station area (turbo refills instantly). */
   restStopAt(x: number, z: number): boolean;

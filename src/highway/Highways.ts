@@ -16,7 +16,8 @@ import { createHighwayMaterials, type HighwayMaterials } from './build/materials
 import { GeoBuf, rgb } from './build/GeoBuf';
 import { NetClient, type NetCellKind } from './NetClient';
 import { SITE_CELL, siteGateCellKnown, siteGatesOn } from './net/siteGates';
-import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, roadStyle } from './style/styles';
+import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, mixHex, roadStyle } from './style/styles';
+import type { SurfaceMaterial } from '../core/Physics';
 import { NeonRoadFx, initNeonRoadUniforms, neonWarmGeometry } from './style/neonMaterial';
 import { neonDistrictAt, newNeonDistrict } from '../terrain/neon/districts';
 import { warmMaterials } from '../core/warm';
@@ -482,7 +483,12 @@ export class Highways implements IHighways {
           if (wantPhys && !c.body && !c.physQueued) this.queuePhys(c, pin ? -2100 : d - 2000);
           else if (!wantPhys && c.body && d > physR + 150) this.removeBody(c);
           const shadow = d < 320;
-          for (const m of c.meshes) if (m.material === this.mats.road) m.castShadow = shadow;
+          // R02: the styled mesh of pattern looks (canes, shards, ribs, arches) casts too; neon light stays shadowless
+          const styledCast = shadow && !isNeonStyle(c.rec.r.style);
+          for (const m of c.meshes) {
+            if (m.material === this.mats.road) m.castShadow = shadow;
+            else if (m.material === this.mats.neon) m.castShadow = styledCast;
+          }
           if (c.group && d < c.group.minD) c.group.minD = d;
         }
       }
@@ -1227,6 +1233,8 @@ export class Highways implements IHighways {
       }
       const hw = halfPavedAt(r, r.L / 2);
       const neon = isNeonStyle(r.style);
+      // R02: other styles read in their own colours from a plane (average pavement, median = structure)
+      const fc = neon ? null : this.farStyleCols(r.style);
       const nCode = NEON_KIND_TUBE + (minor ? NEON_MINOR : 0);
       // the cross-section strips of this route: [l0, l1, lift, colour] (one strip for a two-lane road)
       const nStrips = minor ? 1 : 3;
@@ -1234,7 +1242,7 @@ export class Highways implements IHighways {
         SL0[0] = -hw;
         SL1[0] = hw;
         SH[0] = 0;
-        SC[0] = neon ? cN : cC;
+        SC[0] = neon ? cN : fc ? fc[0] : cC;
       } else {
         SL0[0] = -hw;
         SL1[0] = -mh;
@@ -1245,8 +1253,8 @@ export class Highways implements IHighways {
         SH[0] = 0;
         SH[1] = 0.05;
         SH[2] = 0;
-        SC[0] = SC[2] = neon ? cN : cA;
-        SC[1] = neon ? cNM : cM;
+        SC[0] = SC[2] = neon ? cN : fc ? fc[0] : cA;
+        SC[1] = neon ? cNM : fc ? fc[1] : cM;
       }
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
@@ -1435,6 +1443,35 @@ export class Highways implements IHighways {
     }
     return best;
   }
+
+  /** R02: the tyre surface of the styled road under LOCAL (x, z) (ice → snow, crystal → glass, planks → wood), null
+   * off-road / plain asphalt. World.surfaceAt asks it before answering 'asphalt' on a road. */
+  roadSurfaceAt(x: number, z: number): SurfaceMaterial | null {
+    const o = this.ctx.origin.offset;
+    for (const h of this.hitsAt(x + o.x, z + o.z, this.hitBuf)) {
+      const r = h.rec.r;
+      if (!r.style) continue;
+      const dn = r.down;
+      if (dn && dn[Math.max(0, Math.min(r.n - 1, Math.floor(h.s / r.ds)))]) continue;
+      if (Math.abs(h.l) <= this.halfAt(r, h.s) + 0.3) {
+        const sf = roadStyle(r.style).surface;
+        return sf === 'asphalt' ? null : sf;
+      }
+    }
+    return null;
+  }
+
+  /** R02: far-ribbon colours of a style (linear rgb: pavement average, median), memoized. */
+  private farStyleCols(id: string): [number, number, number][] | null {
+    if (!id) return null;
+    let c = this.farCols.get(id);
+    if (c !== undefined) return c;
+    const st = roadStyle(id);
+    c = st.id === 'asphalt' && st.pavement[0] === 0x4a4d57 ? null : [rgb(mixHex(st.pavement[0], st.pavement[1], 0.5)), rgb(st.structure)];
+    this.farCols.set(id, c);
+    return c;
+  }
+  private farCols = new Map<string, [number, number, number][] | null>();
 
   isOnHighway(x: number, z: number): boolean {
     const o = this.ctx.origin.offset;
