@@ -64,19 +64,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   long-press (touch only) / P / pad A on empty = pin, 🌍 (Home) world view, 🎲 surprise. Feature
   `src/features/map/` (Codex U02, command `map …`, agent state `map`), fragment `public/endpoint/features/U02.md`.
 
-- **G01 god menu** (`src/features/god/`, feature 'god', slot postCamera, `ctx.features.god: GodApi`): `index.ts`
-  (registerFeature ids ['G01'] — add G02/G03/G04/G11/G14 to `ids` when those land, health checks every id; Codex G01,
-  commands `god …` + `surprise [seed]`, agent state `god`, World → "God menu" items freeze / stay open), `config.ts`
-  (`GOD` = CONFIG.features.god), `model.ts` (TABS, Card, OPTIONS chips, GodSave), `GodMenu.ts` (controller: action
-  `god.menu` Tab / pad GOD / ☰ HUD slot `god`, ui: true; open = `blockInput('god')` + 'god' time hold ramped to 0.15 in
-  real time; window capture keydown while open; own pad polling; recents / favourites / opts in `save.feature('god')`),
-  `GodView.ts` (DOM `.feat-god[data-feature=god]`, only the active tab or the search results in the DOM, geometric
-  focus nav, detail strip with option chips + the gca command, Codex pages, phone sheet), `god.css`, `surprise.ts`
-  (seeded place + playable + burst → script; places = biome sites searched with the PURE `findBiome` from (0,0), not
-  terrain's cache keyed by the player), `tabs/*` (card sources: teleport = `nav.entries()` → `map go <id> [alt]`,
-  become → `become <id> [agl N]`, spawn → `spawn <id> [xN] [ahead 150|sky]`, items = registerGodItem, codex → `try <id>`).
-  Hooks: Game.handleTriggers drops core triggers while `inputBlocks` is non-empty (`// T2 hook (G01)`), PauseMenu
-  "God menu" button runs `god open`.
+- **G01 god menu** (landed v99 + v105; `src/features/god/`, feature 'god', slot postCamera, `ctx.features.god:
+  GodApi` {isOpen, tab, open(tab), close(), surprise(seed)}): `index.ts` (registerFeature ids ['G01']: add G02/G03/
+  G04/G11/G14 to `ids` when they land, Z11 health checks every id; Codex G01, commands `god [open <tab> | close |
+  search <text> | freeze on|off | stay on|off]` + `surprise [seed]`, agent state `god`, World → "God menu" items),
+  `config.ts` (`GOD` = CONFIG.features.god), `model.ts` (TABS, Card {key `tab:id`, kind go/toggle/slider/choice/
+  codex/surprise, command(), run(), at = ABSOLUTE place for the compass}, OPTIONS chips, GodSave {recent, fav, opts,
+  stayOpen, freeze, lastTab, rolls}), `GodMenu.ts` (controller: action `god.menu` Tab / pad GOD / ☰ HUD slot `god`,
+  `ui: true`; open = `blockInput('god')` + 'god' time hold ramped to 0.15 in real time, close ramps back in 0.2 s;
+  window capture keydown while open; its own raw pad polling; card cache rebuilt per open or registry.version),
+  `GodView.ts` (DOM `.feat-god[data-feature=god]`, only the active tab or the search results in the DOM, rows
+  `content-visibility: auto`, geometric focus nav, detail strip = option chips + compass + the gca command + GO,
+  Codex pages, phone sheet with two-row swipe tiles + bottom bar, `launch()` fly-out `.feat-god-fly`), `god.css`,
+  `surprise.ts` (seeded scene ground / air / rain → `become …; teleport at X Z [agl A] heading H [speed S]; wait 2;
+  spawn … xN ahead D|sky[; wait 1; spawn meteor.… ahead D]`), `tabs/*` (teleport = `nav.entries()` → `map go <id|X Z>
+  [ground|500|3000|10000]`, become → `become <id> [agl N]`, spawn → `spawn <id> [xN] [ahead 150|sky]`, items =
+  registerGodItem, codex → page + `try <id>`). Hooks: Game.handleTriggers drops core triggers while `inputBlocks` is
+  non-empty (`// T2 hook (G01)`; also fixes pad Y / D-pad / RB firing behind my F08 pad sheet), PauseMenu "God menu"
+  button runs `god open`.
 
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
@@ -88,13 +93,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   build still binds K to its freeze: SlowMo detects it (`agentOwnsK`, sniffs the agent's onKey source for KeyK) and
   leaves keyboard K to the agent; self-heals when U01 moves the freeze to F4. MissileSystem's K (NUKE CAM, a window
   capture listener) still fires next to bullet time until U01.
-- Game.handleTriggers does NOT check `input.enabled`: core / legacy triggers (interact, reset, engines…) still fire
-  while `blockInput` is on (pre-U01 pad edges for sure). G01's pad navigation needs U01 to respect blockInput for
-  every pad edge: check after U01 lands, ask T1 if not.
+- Game.handleTriggers drops every core trigger while any `blockInput` owner is on (T2 hook, G01). Before that hook,
+  pad Y / D-pad / RB / Menu fired explode / barrel rolls / engines / pause behind menus. Continuous input is zeroed by
+  `input.enabled` anyway.
 - Event payloads of other lanes (`blast`, `meteorImpact`, `bigMoment`, `detonate`) are read duck-typed and never
   declared here, so the owners' module augmentations can't clash.
 - Headless smoke on this Windows box: an idle/locked session lets Chrome mark the page hidden (occlusion): screenshots
   time out, or the loop stops without ?agent's worker clock. Asked T1 for the Chrome flags.
+
+- G01 keys: the menu's window capture listener is registered in init(), AFTER the Agent's / MissileSystem's capture
+  listeners (constructed earlier): ?agent latches typed letters as holds (they only act once input is unblocked).
+  MenuNav (UI) is private to UI.ts, so the god menu has its own geometric nav instead of the `Screen` interface.
+- `pickSurprise` must not use `ctx.terrain.findBiome` (cached per biome key by the PLAYER's position, 5 km): it uses
+  the pure `terrain/gen/field.findBiome` from (0,0), cached per seed + key, so `surprise 7` is identical anywhere.
+- The command language lowercases every word: a card whose id is not `[a-z0-9._-]` must not be sent by id (teleport
+  cards fall back to `map go X Z`).
 
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
@@ -109,7 +122,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   only freq 'high'. The anticipation lens sits BEYOND the impact (3/4, our side) looking back at the incoming subject.
   'auto' mode adds a top-down second angle until F12's `replay.startAuto` exists (then it calls that).
 
+- G01: Esc closes the menu (a Codex page first); Backspace / pad B go back stepwise (page → search text → menu).
+  Keyboard opens with the search focused (WASD types there; arrows / ↓ move into the grid, other letters typed in
+  the grid go to the search). Touch never autofocuses the search (no keyboard pop-up). Toggles / buttons / choices
+  close the menu after acting (stay-open setting), sliders never do. R in the grid = close + reset, N = close + map.
+  The 'surprise' card is first in every tab; its command shows the NEXT seed (`surprise 4821`).
+
 ## Follow-ups
+- G02/G03/G04/G11 plug into G01: replace `tabs/teleport.ts` / `become.ts` / `spawn.ts` / `codex.ts` (card builders,
+  same Card model), add OPTIONS chips in `model.ts`, add the ids to `index.ts`'s registerFeature. G04's ↻ AGAIN chip
+  and G03's quick list are separate HUD pieces. The god menu has no Screen/MenuNav integration (by design).
 - G02 (next): the god-menu Teleport tab = `registry.places(ctx)` by category, Biomes grouped by ring (`RING_COLORS` /
   `RING_WORDS`); reuse `Nav.teleport(id, agl)` / `teleportAbs` (or move them into `features/god/teleport.ts` and make
   Nav delegate: the TODO(G02) in Nav.teleportAbs). Still missing there: arrive moving on a road (60 km/h via

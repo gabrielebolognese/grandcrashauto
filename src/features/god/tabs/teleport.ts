@@ -60,7 +60,7 @@ export function teleportCards(env: BuildEnv): Card[] {
   const out: Card[] = [];
   const seen = new Set<string>();
   for (const p of list) {
-    if (!p || !p.id || seen.has(p.id) || /\s/.test(p.id)) continue;
+    if (!p || !p.id || seen.has(p.id)) continue;
     if (!Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
     seen.add(p.id);
     const [group, rank] = groupOf(p);
@@ -69,6 +69,8 @@ export function teleportCards(env: BuildEnv): Card[] {
     const d = Math.hypot(dx, dz);
     const where = d < 60 ? 'you are here' : `${formatDistance(d, env.units)} ${compassOf(dx, dz)}`;
     const id = p.id;
+    // the command language lowercases every word: odd ids go by their ABSOLUTE coordinates instead
+    const target = /^[a-z0-9._-]+$/.test(id) ? id : `${Math.round(p.ax)} ${Math.round(p.az)}`;
     const card: Card = {
       key: `teleport:${id}`,
       tab: 'teleport',
@@ -84,7 +86,7 @@ export function teleportCards(env: BuildEnv): Card[] {
       badge: p.cat === 'biome' && p.ring !== undefined ? `R${p.ring}` : undefined,
       at: { ax: p.ax, az: p.az },
       accent: p.cat === 'biome' ? RING_ACCENT[Math.max(0, Math.min(4, p.ring ?? 0))] : accentOf(group),
-      command: () => `map go ${id}${altWord(env.opt('tpAlt'))}`,
+      command: () => `map go ${target}${altWord(env.opt('tpAlt'))}`,
       run: () => ctx.commands.run(card.command()),
     };
     if (p.blurb) card.detail = p.blurb;
