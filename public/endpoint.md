@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 22 · 2026-12-16
+Endpoint version: 23 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -332,6 +332,7 @@ want to cut it short.
 | `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
 | `teleport <place>` | any registered place (part 4) or map place (the old syntax still works). Registered places work from any vehicle |
+| `teleport at X Z` | absolute coordinates, whatever you are. Options `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying |
 | `places` | every place you can teleport to |
 | `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`) |
 | `keys` · `keys hero` | every key, pad button and phone slot of the current (or a named) mode |
@@ -567,11 +568,12 @@ key / pad button / phone button, and in the command language. For you it means g
 | `registry` | what exists right now, with its owner feature |
 | `become <id>` | `become plane.jumbo` · `become car` (from a plane: the car appears where the plane was, with its speed, and falls) · `become foot` (step out of the car; from a plane: jump out and skydive; on foot `explode` = self-destruct blast that throws you up, `interact` by your car = get back in) |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | `spawn barrel.explosive x40 sky` rains forty of them around you |
-| `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) |
+| `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) · `teleport at 2400 -5200 agl 300 heading 90` (anywhere, absolute coordinates) |
 | `try <codexId>` | `try H02` runs a feature's demo set-up |
 | `keys [mode]` | `keys hero` |
 
 `gca.json()` now also has `control` (`{ playable, mode }`) and `features` (one live block per feature).
+The Codex already has the basics (`try core.car`, `try core.plane`, `try core.foot`, `try core.explode`).
 Every part-4 feature documents itself in this section with its own entry (this list grows with each update).
 
 Filmable scenes: `rec on; day; weather clear; become plane.jumbo; wait 4; become car; wait 8` (the jumbo turns into
@@ -581,6 +583,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v23 · 2026-12-16:** The Codex has its first pages (driving, flying, on foot, explode & reset, map): try core.car / core.plane / core.foot / core.explode run their demos. New: teleport at X Z [agl M] [heading deg] [speed m/s] goes anywhere by absolute coordinates, whatever you are (a plane arrives flying). Becoming another plane type while flying now swaps in mid-air. Bookmarks (coming) can already save the time, the weather and who and where you are.
 
 - **v22 · 2026-12-16:** Every head within 25x a blast's radius (up to 1.2 km, the whole concert included) snaps toward the fireball at the flash; the close ones scatter, everyone else flinches when the boom reaches them (sound at 343 m/s); people near a blast come out sooty (fades in a minute); everyone blinks. Under the hood: a live pose path for characters near the camera and 20 new baked moves (hover, fly, fighting stance, jabs, hook, uppercut, kicks, charge, beam, orb lift, skydive, flail, pilot seat, phone filming, dance, march, wave, cower) for the hero, fights and skydives to come.
 

@@ -128,6 +128,35 @@ conventions, ownership and how to verify your work.
   (vehicle), `quality.current.realtimeLights` pooled point lights for the nearest streetlights (props), 2–4 pooled fx
   fire lights (fx). New quality fields: `terrainViewDistance, treeDensity, weatherLevel, realtimeLights, postFx`.
 
+## Part 4 plug-in architecture (Z00, landed) — template: `src/features/_template/index.ts`
+- **Feature** = folder `src/features/<name>/index.ts` calling `registerFeature({ name, ids, slot, order?, create })`
+  (`src/game/features.ts`); found by `src/game/loadFeatures.ts` (folders starting with `_` are skipped). Slots:
+  `preVehicle` (after npcs) · `postVehicle` (after towers) · `postCamera` (after missiles: drive the camera here) · `fx`
+  (before audio). `create(ctx)` runs in Game's constructor (cheap; real work in `init()`); `update` only while the
+  world simulates; `uiUpdate(realDt)` every frame in every state. `?only=a,b` / `?no=c` kill switches.
+- **Config** `defineFeatureConfig(name, defaults)` → `CONFIG.features.<name>` (live in ?debug; read at use time).
+  **Save** `ctx.save.feature(name, defaults)` → `{ data, update(fn) }`. **Events**: module augmentation of
+  `GameEvents` in your folder (`'<name>.<event>'`). **Public API**: augment `FeatureMap` (with an interface type) and/or
+  an OPTIONAL `GameContext` member assigned in `create()`.
+- **Input** `ctx.input.registerAction('<name>.<x>', { label, keys, pad, touch, modes, kind?, ui? })` then `pressed()`
+  (consumes; unconsumed presses expire after 0.35 s) · `released()` (read `heldFor()` first) · `held()` · `heldFor()` ·
+  `tap()` · `setHeld()`. Non-`ui` actions don't fire while input is blocked (menus, `ctx.game.blockInput(owner, on)`).
+  A key / pad button already bound in an intersecting mode (incl. core keys, see `BUILTIN` in Input.ts) = boot error.
+  Pad buttons are logical (`src/core/padMap.ts`). Modes other than car/plane get the generic block in `input.state`:
+  `moveX/moveY`, `lookX/lookY`, `up`, `down`, `boost` (+ `run`, `jump`). New modes: augment `PlayerModes`.
+- **HUD** `ctx.ui.addButton({ id, slot, label, icon, modes, action | onPress | onHold, … })`: slots `r1..r6 fire alt
+  weapon god map` are one per mode, `chip` (4) / `context` (1) are priority queues. Never `backdrop-filter` over the canvas.
+- **Registries** (`src/game/registry.ts`): `registerPlayable` (Become) · `registerSpawnable` · `registerPlace`
+  (ABSOLUTE coords) · `registerCodex` · `registerAgentCommand(name, handler, doc, { feature, aliases, override })` ·
+  `registerAgentState` · `registerGodItem` · `registerBookmarkPart`. Duplicate ids = boot error (both owners).
+- **Commands** `ctx.commands.run("a; wait 2; b")` / `exec` / `has` work without ?agent (headless Agent). Core
+  commands: `become spawn teleport places try keys registry`.
+- **Control** `ctx.control.active / become(id) / handoff() / place(h)`; core playables `car`, `foot`, `plane.<type>`.
+  Become order: `prev.exit()` → `game.setMode(next.mode)` → `next.enter(handoff)`; your Playable's `enter` must not
+  call setMode. In non-car/plane modes Game routes explode / reset / interact / streaming focus to `ctx.control.active`.
+- **Time** `ctx.game.holdTimeScale(owner, scale | null)`: effective = min(holds) × explosion dip. Never write
+  `engine.timeScale` directly.
+
 ## Conventions
 - Units: meters, seconds, kilograms, newtons, radians. Y is up. City spans [-400, 400] on X and Z (absolute); the
   ocean is south (+Z) and west (-X); endless land north (-Z) and east (+X).

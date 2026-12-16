@@ -22,7 +22,7 @@ export function installCoreCommands(): void {
   installed = true;
   registerAgentCommand('become', become, 'become <id> [agl M] [speed V] · be anything registered (car, plane.jumbo, hero…), same place, speed and height · "become" alone lists them');
   registerAgentCommand('spawn', spawn, 'spawn <id> [xN] [ahead M | sky | at X Z] · spawn anything registered (x40 sky = rain it over you) · "spawn" alone lists them');
-  registerAgentCommand('teleport', teleport, 'teleport <place> · go to any registered place or map place · "places" lists them', { aliases: ['goto'], override: true });
+  registerAgentCommand('teleport', teleport, 'teleport <place> · go to any registered place or map place · "places" lists them · teleport at <X> <Z> [agl M] [heading deg] [speed m/s] (absolute coordinates, whatever you are)', { aliases: ['goto'], override: true });
   registerAgentCommand('places', places, 'places · every place you can teleport to (registered + map)', { override: true });
   registerAgentCommand('try', tryIt, 'try <codexId> · run the Codex TRY IT demo of a feature (try H02)');
   registerAgentCommand('keys', keys, 'keys [mode] · every key / pad / phone binding of a mode (default: the current one)');
@@ -143,6 +143,17 @@ function spawn(args: string[], _raw: string, ctx: GameContext): string {
 function teleport(args: string[], _raw: string, ctx: GameContext): string {
   const q = args.join(' ');
   if (!q) return 'error: teleport <place> — "places" lists them';
+  if (args[0] === 'at') {
+    const x = num(args[1]);
+    const z = num(args[2]);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return 'error: teleport at <X> <Z> [agl M] [heading deg] [speed m/s] (absolute coordinates)';
+    const opt = (k: string) => {
+      const i = args.indexOf(k, 3);
+      const v = i >= 0 ? num(args[i + 1]) : NaN;
+      return Number.isFinite(v) ? v : undefined;
+    };
+    return teleportTo({ id: 'at', name: `${Math.round(x)} ${Math.round(z)}`, icon: '📍', category: 'custom', feature: 'core', ax: x, az: z, arrive: { agl: opt('agl'), heading: opt('heading'), speed: opt('speed') } }, ctx);
+  }
   const place = findPlace(q, ctx);
   if (place) return teleportTo(place, ctx);
   // the map's places (part 2/3 syntax, unchanged)

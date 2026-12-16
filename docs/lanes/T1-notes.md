@@ -12,7 +12,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `src/game/commands.ts` ICommands. `ctx.commands` = the Agent, headless without `?agent` (`new Agent(ctx, { headless })`).
     Agent.exec: registered commands with `override` (or not built-in) are dispatched first; `BUILTIN_COMMANDS` set in Agent.ts.
   - `src/game/coreCommands.ts` core commands become / spawn / teleport(+goto, override) / places(override) / try / keys / registry.
-  - `src/game/control/` ControlManager (`ctx.control`, `becomeNow()` sync), carPlayable, planePlayable (plane.<type>).
+  - `src/game/control/` ControlManager (`ctx.control`, `becomeNow()` sync), carPlayable, planePlayable (plane.<type>),
+    footPlayable (`foot`: uses the walker's world mode through a marked T1 hook `Walker.enterWorld/worldVelocity/worldYaw`
+    in src/walk/Walker.ts; explode = self-destruct blast via the 'explosion' event, F by the car = back in).
+    Become order: prev.exit() → setMode(next.mode) (planes set it themselves) → next.enter(h); plane→plane = switchType.
+  - `src/game/coreContent.ts` core Codex pages (core.car/plane/foot/explode/map) + bookmark parts (core.time,
+    core.weather, core.player = "become <id>; teleport at X Z [agl] heading H"). `teleport at X Z [agl] [heading] [speed]`.
+  - CLAUDE.md has a "Part 4 plug-in architecture" section (the API in 20 lines) for every lane.
   - `src/core/Input.ts` registerAction / pressed / released / held / heldFor / tap / setHeld / bindings / mouseClaimed /
     attachPointer; generic block (up/down/boost) for every mode except car/plane; BUILTIN table = core keys per mode
     (duplicate checks). `src/core/padMap.ts` PAD (values ≥ 100 = View-held chords).
@@ -30,7 +36,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   frame ("GPU stall due to ReadPixels"); in SwiftShader smoke screenshots time out, on phones it costs a lot.
 - Feature registrations happen at import time, before `new Game()`: reportError buffers them until the overlay exists.
 - The template `src/features/_template` is typechecked (not bundled): never augment interfaces there with class types
-  (a copy would clash); identical event payload types merge fine.
+  (a copy would clash); identical event payload types merge fine. A plain copy to src/features/demo typechecks (verified).
+- The walker stops itself on `modeChanged` to anything but plane: that's why the control manager switches the mode
+  BEFORE `enter()` (and why footPlayable needs no change there).
+- Rule since 2026-12-16 (user, via lead): BUILD, don't test. Typecheck is the gate, land with `--no-smoke`, at most one
+  smoke run per task.
 
 ## Decisions
 - Tab no longer opens the map (N does): reserved for `god.menu` (U01 decision, done in Z00).
@@ -44,6 +54,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- U01: final slot geometry (slots.css), BUILTIN pad table (logical buttons), generic touch stick for hero/foot modes,
-  rec mode U → F8, agent K vs slow-mo K, the core `foot` playable (needs a ground walker; src/walk is T8's).
+- U01: final slot geometry (slots.css), the onKey switch → BUILTIN_ACTIONS table with logical pad buttons (the
+  BUILTIN list in Input.ts is already the per-mode key table used for duplicate checks), generic touch stick for
+  hero / other modes (foot reuses WalkControls), rec mode U → F8, agent K vs slow-mo K, TopBar 💥 label in part-4 modes.
+- Become from a plane ends the flight (the plane returns to its stand): an "abandoned plane keeps flying and crashes"
+  needs a PlaneSystem API (T7).
 - Z11 could assert `registry` duplicates = 0 via the overlay.

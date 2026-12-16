@@ -92,7 +92,9 @@ export class ControlManager implements IControl {
       return `already ${def.name}: moved`;
     }
     try {
-      if (!opts?.keepBehind || prev.mode === 'plane') prev.exit();
+      // plane → plane swaps in the air (switchType), keeping position and heading
+      const planeSwap = prev.mode === 'plane' && def.mode === 'plane';
+      if (!planeSwap && (!opts?.keepBehind || prev.mode === 'plane')) prev.exit();
     } catch (err) {
       reportError(`[control] ${prev.id}.exit() threw`, err);
     }

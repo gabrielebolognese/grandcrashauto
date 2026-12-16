@@ -140,6 +140,12 @@ const BUILTIN: ActionBinding[] = [
 
 const isGeneric = (m: string) => m !== 'car' && m !== 'plane';
 
+/** Legacy pad edges per mode (U01 replaces them with logical buttons). */
+const PAD_EDGES_WALK: readonly [number, TriggerAction][] = [[3, 'camera'], [9, 'pause'], [2, 'interact'], [4, 'window'], [8, 'reset']];
+const PAD_EDGES_PLANE: readonly [number, TriggerAction][] = [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [2, 'gear'], [10, 'interact'],
+  [14, 'engine1'], [12, 'engine2'], [13, 'engine3'], [15, 'engine4']];
+const PAD_EDGES_CAR: readonly [number, TriggerAction][] = [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [12, 'interact'], [4, 'barrelLeft'], [5, 'barrelRight'], [14, 'lights']];
+
 interface ActionState {
   id: string;
   spec: ActionSpec;
@@ -670,12 +676,7 @@ export class Input {
     p.down = val(PAD.DOWN);
     p.boost = raw(PAD.BOOST) && !this.claimedBoost();
 
-    const edges: [number, TriggerAction][] = plane && this.walking
-      ? [[3, 'camera'], [9, 'pause'], [2, 'interact'], [4, 'window'], [8, 'reset']]
-      : plane
-      ? [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [2, 'gear'], [10, 'interact'],
-         [14, 'engine1'], [12, 'engine2'], [13, 'engine3'], [15, 'engine4']]
-      : [[3, 'explode'], [1, 'reset'], [8, 'reset'], [11, 'camera'], [9, 'pause'], [12, 'interact'], [4, 'barrelLeft'], [5, 'barrelRight'], [14, 'lights']];
+    const edges = plane && this.walking ? PAD_EDGES_WALK : plane ? PAD_EDGES_PLANE : PAD_EDGES_CAR;
     for (const [i, a] of edges) {
       const now = btn(i);
       if (now && !this.padPrev[i]) this.press(a);

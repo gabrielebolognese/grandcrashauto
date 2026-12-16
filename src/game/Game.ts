@@ -17,6 +17,7 @@ import './loadFeatures'; // part 4: discovers src/features/*/index.ts (registerF
 import { featureFilter, featureList, type FeatureDef, type FeatureSlot, type FeatureSystem } from './features';
 import { ControlManager } from './control/ControlManager';
 import { installCoreCommands } from './coreCommands';
+import { installCoreContent } from './coreContent';
 import { registerTestFeature } from './featureTest';
 
 import { World } from '../world/World';
@@ -125,6 +126,7 @@ export class Game implements GameActions {
     ctx.control = control;
     control.registerCore();
     installCoreCommands();
+    installCoreContent();
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
