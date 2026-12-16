@@ -21,6 +21,7 @@ uniform highp sampler2D uNpcLive;
 uniform highp sampler2D uNpcFrozen;
 uniform vec4 uNpcLook;
 uniform float uNpcLookR;
+uniform vec4 uNpcFlinch;
 uniform vec3 uNpcPivots[${NUM_BONES}];
 uniform float uNight;
 uniform float uNpcTime;
@@ -57,6 +58,19 @@ void npcAnimSetup() {
   npcA = vec4(iAnimA.x + i0, iAnimA.x + mod(i0 + 1.0, iAnimA.y), fr - i0, 0.0);
   float fade = clamp((uNpcTime - iAnimB.x) / 0.6, 0.0, 1.0) * (1.0 - clamp((uNpcTime - iAnimB.y) / 0.6, 0.0, 1.0));
   npcB = vec4(0.0, 0.0, 0.0, fade);
+  // C01: the boom reaches this fan dist/343 s after the flash: a short flinch blended over the loop (GPU only, so
+  // the sound wave visibly ripples through a concert crowd). uNpcFlinch = (start row, frames, fps, duration).
+  if (uNpcLookR > 0.0 && uNpcFlinch.y > 1.5) {
+    vec3 npcO = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float npcD = length(npcO.xz - uNpcLook.xz);
+    float ft = uNpcTime - uNpcLook.w - npcD / 343.0;
+    if (npcD < uNpcLookR && ft > 0.0 && ft < uNpcFlinch.w) {
+      float ff = clamp(ft * uNpcFlinch.z, 0.0, uNpcFlinch.y - 1.001);
+      float fi = floor(ff);
+      npcB = vec4(uNpcFlinch.x + fi, uNpcFlinch.x + fi + 1.0, ff - fi, fade);
+      npcA.w = smoothstep(0.0, 0.08, ft) * (1.0 - smoothstep(uNpcFlinch.w - 0.2, uNpcFlinch.w, ft));
+    }
+  }
 #else
   npcA = iAnimA;
   npcB = iAnimB;
@@ -263,6 +277,8 @@ export interface NpcUniforms {
   /** C01 GPU rubberneck for static crowds: xyz = blast (LOCAL), w = start on the uNpcTime clock; radius (0 = off). */
   uNpcLook: { value: THREE.Vector4 };
   uNpcLookR: { value: number };
+  /** C01 GPU flinch of static crowds: (start row, frames, fps, duration) of the flinch clip; y = 0 = off. */
+  uNpcFlinch: { value: THREE.Vector4 };
   uNpcPivots: { value: THREE.Vector3[] };
   uNight: { value: number };
   uNpcTime: { value: number };
@@ -279,6 +295,7 @@ export function makeNpcUniforms(anim: THREE.Texture, live?: { live: THREE.Textur
     uNpcFrozen: { value: live?.frozen ?? null },
     uNpcLook: { value: new THREE.Vector4(0, -1e6, 0, -1e6) },
     uNpcLookR: { value: 0 },
+    uNpcFlinch: { value: new THREE.Vector4(0, 0, 0, 0) },
     uNpcPivots: { value: PIVOTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])) },
     uNight: GLOBAL_UNIFORMS.uNight,
     uNpcTime: { value: 0 },

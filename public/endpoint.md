@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 27 · 2026-12-16
+Endpoint version: 28 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -698,6 +698,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v28 · 2026-12-16:** Static crowds (the concert, mini crowds) now flinch when the sound of a blast reaches each fan (343 m/s), so a far explosion sends a visible wave through the crowd a beat after every head has turned to the flash. GPU only: no cost while nothing blows up.
 
 - **v27 · 2026-12-16:** Roads come alive (R04): city streets and highways full of cars, taxis, vans, buses, semis, tankers and car carriers that follow lanes, stop at the red lights you see, queue at stop signs, change lanes and flow onto the highways. Near you every car is solid; ram one or blast it and it flies as a real physics car. Fog/rain make drivers see less and react later: chain-reaction pileups. Explosions make drivers panic (brake, swerve, reverse, U-turn). New commands: cars off|light|normal|rush|jam|stats|clear, jam, convoy, pileup setup; gca.json().features.traffic. God menu: World → Traffic density, Spawn → Traffic.
 

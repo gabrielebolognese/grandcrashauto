@@ -195,6 +195,8 @@ export class NpcSystem implements INpcSystem {
     this.hasSkin = true;
     this.clips = skin.baked.clips;
     this.uniforms = skin.uniforms;
+    const fl = this.clips[CLIP.flinch];
+    if (fl) this.uniforms.uNpcFlinch.value.set(fl.start, fl.frames, fl.fps, fl.duration);
     this.poolSize = C.poolSize;
     for (let i = 0; i < this.poolSize; i++) this.npcs.push(new Npc(i));
     this.hNext = new Int32Array(this.poolSize);
