@@ -55,6 +55,11 @@ export class HeroBody {
   private strikeYaw: number | null = null;
   /** A held pose that wins over the movement clips (charging, the Sky Orb, beams): null = automatic. */
   holdClip: string | null = null;
+  /** H02: while a pose is held, the body turns to the look yaw (beams, charging). */
+  faceAim = false;
+  /** H02: both arms reach toward this LOCAL point every frame (null = clips only). */
+  readonly armsAt = new THREE.Vector3();
+  armsOn = false;
   private yaw = 0;
   private climb = 0;
   private roll = 0;
@@ -144,6 +149,7 @@ export class HeroBody {
       else targetYaw = s.yaw;
     } else targetYaw = ctl.bodyYaw;
     if (this.strikeT > 0) targetYaw = this.strikeYaw ?? s.yaw; // strikes face the target (or the aim)
+    else if (this.faceAim && this.holdClip) targetYaw = s.yaw; // H02 charging / firing: square up to the aim
     this.yaw = turnToward(this.yaw, targetYaw, (air ? 7 : 11) * dt);
     const climbWant = air && speed > 1 ? Math.asin(THREE.MathUtils.clamp(v.y / Math.max(1e-3, speed), -1, 1)) * flyK : 0;
     this.climb += (climbWant - this.climb) * (1 - Math.exp(-dt * 6));
@@ -175,15 +181,24 @@ export class HeroBody {
       const pitch = air && flyK > 0.5 ? 0 : -s.pitch;
       a.headLook(THREE.MathUtils.clamp(dy / DEG, -70, 70) * (1 - flyK * 0.7), THREE.MathUtils.clamp(pitch / DEG, -35, 40));
       a.breathe(air ? 0.6 : 1);
+      // H02: both palms toward the beam's aim (2-bone IK over the fireBeam clip)
+      if (this.armsOn) {
+        a.aimArmAt(0, this.armsAt);
+        a.aimArmAt(1, this.armsAt);
+      } else {
+        a.aimArmAt(0, null);
+        a.aimArmAt(1, null);
+      }
     }
     void _v;
     void HERO;
   }
 
-  /** LOCAL right-hand estimate (strings / beams): forward-right of the chest. */
-  hand(center: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  /** LOCAL hand estimate (strings / beams / blasts): forward-right (left = forward-left) of the chest. */
+  hand(center: THREE.Vector3, out: THREE.Vector3, left = false): THREE.Vector3 {
     const y = this.yaw;
-    return out.set(center.x + Math.sin(y) * 0.45 - Math.cos(y) * 0.3, center.y + 0.35, center.z + Math.cos(y) * 0.45 + Math.sin(y) * 0.3);
+    const sd = left ? -0.3 : 0.3;
+    return out.set(center.x + Math.sin(y) * 0.45 - Math.cos(y) * sd, center.y + 0.35, center.z + Math.cos(y) * 0.45 + Math.sin(y) * sd);
   }
 
   get bodyYaw(): number {

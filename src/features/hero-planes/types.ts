@@ -70,7 +70,10 @@ export interface HeroPlanesApi {
 /** H01–H10 action events (declared here first; H01 extends the kinds). */
 export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppet' | 'puppetHit' | 'puppetLost'
   // H01: melee, flight and power moves (power = 0..1 how hard)
-  | 'jab' | 'kick' | 'takeoff' | 'dash' | 'smash' | 'burst' | 'blink' | 'slam' | 'aura' | 'blast';
+  | 'jab' | 'kick' | 'takeoff' | 'dash' | 'smash' | 'burst' | 'blink' | 'slam' | 'aura' | 'blast'
+  // H02: a ki blast burst on something · the Nova Beam started charging / fired (power = charge) / ended · its end point
+  // carved into something (≤ 2 per second) · the ground pound (power = radius / 70)
+  | 'blastHit' | 'charge' | 'beam' | 'beamEnd' | 'beamHit' | 'pound';
 
 declare module '../../game/features' {
   interface FeatureMap {

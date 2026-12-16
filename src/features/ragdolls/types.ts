@@ -103,6 +103,8 @@ export interface IRagdolls {
   ringImpulse?(center: Vec3Like, inner: number, outer: number, dv: number, upBias?: number): number;
   /** Something big ploughs through (a plane, a wreck piece): bodies within radius take its velocity (falling off). */
   throwAt(center: Vec3Like, radius: number, vx: number, vy: number, vz: number): number;
+  /** H02 Nova Beam: bodies within r of the LOCAL segment s + d·t (d unit, t ∈ [0, len]) fly along d at `speed` m/s. */
+  alongSegment?(s: Vec3Like, d: Vec3Like, len: number, r: number, speed: number): number;
   /** Remove a body now (no return to its owner). */
   release(id: number): void;
   /** The owner gives the body up: it stays as scenery and never comes back (onReturn / onLost dropped). */
@@ -141,6 +143,8 @@ declare module '../../game/contracts' {
     ragdollBlast?(center: THREE.Vector3, radius: number, speed: number): number;
     /** C03 domino: a fast body at (x, y, z) bowls over standing people within r with velocity (vx, vy, vz). */
     ragdollHit?(x: number, y: number, z: number, r: number, vx: number, vy: number, vz: number): number;
+    /** H02 Nova Beam: standing people within r of the LOCAL segment s → e fly along it at `speed` m/s, sooty. */
+    ragdollBeam?(sx: number, sy: number, sz: number, ex: number, ey: number, ez: number, r: number, speed: number, max?: number): number;
     /** H01: nearest standing person within r inside a horizontal cone (cosMin <= -1 = any); feet → out; distance or -1. */
     nearestPerson?(x: number, y: number, z: number, r: number, dirX: number, dirZ: number, cosMin: number, out: THREE.Vector3): number;
     /**

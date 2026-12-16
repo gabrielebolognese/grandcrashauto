@@ -9,15 +9,16 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound']);
 
-/** `hero …` sub-commands wait for a running teleport (G02 warp) to land first. */
-let pending: { args: string[]; raw: string } | null = null;
+/** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
+const pending: { args: string[]; raw: string }[] = [];
 
 export const HERO_DOC =
   'hero [here] · hero at <place|x z> [agl N] · hero fly <n|e|s|w|deg|to place> [speed N] [agl N] · hero stop · hero dash [s] · hero land · ' +
   'hero look <nearest plane|nearest car|place|x y z> · hero punch [nearest car|nearest person] · hero cam chase|far|shoulder|front|orbit · ' +
-  'hero form base|gold|blue|violet · hero burst · hero blink · hero slam · hero status';
+  'hero form base|gold|blue|violet · hero burst · hero blink · hero slam [from <agl>] · ' +
+  'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {
@@ -27,11 +28,11 @@ function numAfter(args: readonly string[], key: string): number {
 }
 
 /** Words of a phrase up to the first keyword (speed / agl / at / sweep …). */
-function phrase(args: readonly string[], from: number): string[] {
+export function phrase(args: readonly string[], from: number): string[] {
   const out: string[] = [];
   for (let i = from; i < args.length; i++) {
     const w = args[i];
-    if (w === 'speed' || w === 'agl' || w === 'alt' || w === 'charge') break;
+    if (w === 'speed' || w === 'agl' || w === 'alt' || w === 'charge' || w === 'sweep' || w === 'at' || w === 'from') break;
     out.push(w);
   }
   return out;
@@ -88,9 +89,35 @@ function nearestPlane(ctx: GameContext, from: THREE.Vector3, out: THREE.Vector3)
 function lookAt(sys: HeroSystem, p: THREE.Vector3): void {
   const s = sys.ctl.state;
   _d.subVectors(p, s.position);
-  const h = Math.hypot(_d.x, _d.z);
+  const h = Math.sqrt(_d.x * _d.x + _d.z * _d.z);
   s.yaw = Math.atan2(_d.x, _d.z);
   s.pitch = Math.max(-1.5, Math.min(1.5, Math.atan2(_d.y, Math.max(0.01, h))));
+}
+
+/** IHero.look (H02+): point the look at a LOCAL point. */
+export function lookAtPoint(sys: HeroSystem, p: THREE.Vector3): void {
+  lookAt(sys, p);
+}
+
+/**
+ * IHero.lookWords (H02+): 'nearest plane' / 'plane' · 'nearest car' / 'car' · 'nearest person' / 'person' · a place ·
+ * 'x z' / 'x y z' (absolute) → look at it, LOCAL point → out. Returns its name or null.
+ */
+export function lookAtWords(sys: HeroSystem, words: string[], out: THREE.Vector3): string | null {
+  const ctx = sys.ctx;
+  const s = sys.ctl.state;
+  const what = words.join(' ');
+  let name: string | null = null;
+  if (what === 'nearest plane' || what === 'plane') name = nearestPlane(ctx, s.position, out);
+  else if (what === 'nearest car' || what === 'car') {
+    name = sys.melee.nearestCar(s.position, 400, 0, 1, -2, out) >= 0 ? 'the nearest car' : null;
+    if (name) out.y += 0.8;
+  } else if (what === 'nearest person' || what === 'person') {
+    name = (ctx.npcs.nearestPerson?.(s.position.x, s.position.y, s.position.z, 300, 0, 1, -2, out) ?? -1) >= 0 ? 'the nearest person' : null;
+    if (name) out.y += 1;
+  } else name = resolvePoint(ctx, words, out, sys);
+  if (name) lookAt(sys, out);
+  return name;
 }
 
 /** A fast autopilot start: a dash crack along the look (the autopilot steers from there, quick acceleration). */
@@ -98,14 +125,15 @@ function launch(sys: HeroSystem): void {
   sys.dash(1.2, false);
 }
 
-/** Run the queued command once the teleport is done (HeroSystem.update calls it). */
+/** Run the queued commands once the teleport is done (HeroSystem.update calls it). */
 export function flushHeroPending(sys: HeroSystem): void {
-  if (!pending) return;
+  if (!pending.length) return;
   if (sys.ctx.features.teleport?.busy) return;
-  const p = pending;
-  pending = null;
-  const r = runHeroCommand(sys, p.args, p.raw);
-  if (r.startsWith('error')) sys.ctx.events.emit('toast', { text: `⚠ ${r.slice(7)}`, ms: 2000 });
+  const list = pending.splice(0, pending.length);
+  for (const p of list) {
+    const r = runHeroCommand(sys, p.args, p.raw);
+    if (r.startsWith('error')) sys.ctx.events.emit('toast', { text: `⚠ ${r.slice(7)}`, ms: 2000 });
+  }
 }
 
 export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): string {
@@ -113,8 +141,15 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
   const sub = args[0] ?? 'here';
   if (sub === 'status') return JSON.stringify(heroStatus(sys));
   if (QUEUED.has(sub) && ctx.features.teleport?.busy) {
-    pending = { args: args.slice(), raw };
+    if (pending.length < 8) pending.push({ args: args.slice(), raw });
     return `hero ${sub}: queued until the teleport lands`;
+  }
+  // H02–H10 powers own their sub-commands (blast, beam, pound, slam from …): asked first, the hero becomes first
+  if (sub !== 'here' && sub !== 'become' && sub !== 'on' && sub !== 'at') {
+    const e0 = becomeHero(ctx);
+    if (e0) return e0;
+    const r = sys.powerCommand(args, raw);
+    if (r !== null) return r;
   }
   if (sub === 'here' || sub === 'become' || sub === 'on') {
     const e = becomeHero(ctx);
@@ -272,7 +307,7 @@ export function heroStatus(sys: HeroSystem): Record<string, unknown> {
   const s = sys.ctl.state;
   const off = sys.ctx.origin.offset;
   const t = sys.target;
-  return {
+  const out: Record<string, unknown> = {
     active: sys.active,
     mode: s.mode,
     form: s.form,
@@ -293,4 +328,6 @@ export function heroStatus(sys: HeroSystem): Record<string, unknown> {
     punches: sys.melee.punches,
     maxSpeed: Math.round(sys.stats.maxSpeed),
   };
+  sys.powerStatus(out);
+  return out;
 }

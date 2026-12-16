@@ -132,6 +132,8 @@ export class HeroController {
   private toPending = false;
   /** Tumble (knocked by a blast) seconds left: input off, the body flails. */
   tumble = 0;
+  /** H02: an extra velocity added to the displacement while set (beam recoil), never to the velocity (no braking fight). */
+  readonly drift = new THREE.Vector3();
   /** Facing yaw of the body (ground: toward the move; air: toward the flight). */
   bodyYaw = 0;
   /** Seconds of free fall on foot (catch yourself after a while). */
@@ -421,7 +423,7 @@ export class HeroController {
     this.downHeld = it.down > 0.5 && this.tumble <= 0;
     if (this.tumble <= 0) this.steer(dt, _d, want, scale);
     // over water: a hover floor (no swimming); landing on ground happens in the sweep / samples
-    _disp.copy(v).multiplyScalar(dt);
+    _disp.copy(v).add(this.drift).multiplyScalar(dt);
     this.sweep(_disp, true);
     this.groundSamples(dt);
     // soft landing: Ctrl / DOWN near the ground (or the autopilot's land) with little speed

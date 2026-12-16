@@ -56,8 +56,13 @@ export interface HeroState {
   supersonic: boolean;
 }
 
-/** Hero actions a power may claim (press / release edges). `fire` / `alt` come from the X01 ki weapon. */
-export type HeroActionId = 'fire' | 'alt' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash';
+/**
+ * Hero actions a power may claim (press / release edges). `fire` / `alt` come from the X01 ki weapon (`alt` only while
+ * the ki weapon is in hand). `fire` is offered first (a power that owns FIRE right now: a beam charging, a grab), then
+ * melee punches what is in reach, then `blast` = a FIRE with nothing to punch (H02 ki blasts). `slam` also comes from
+ * E / SLAM when there is nothing to grab.
+ */
+export type HeroActionId = 'fire' | 'alt' | 'blast' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash';
 
 /**
  * H02–H10 plug-in. Powers run in registration order; the first `onAction` that returns true claims the action (H01's
@@ -71,6 +76,10 @@ export interface HeroPower {
   /** R / Become away: drop what you hold, stop charging. */
   onReset?(): void;
   dispose?(): void;
+  /** `hero <sub> …` agent words (args[0] = the sub-command): a report, or null = not mine. Asked before H01's own. */
+  command?(args: string[], raw: string): string | null;
+  /** Adds its keys to `hero status` / gca.json().features.hero (keep it cheap). */
+  status?(out: Record<string, unknown>): void;
 }
 
 /** A camera override for powers (beam aim, grab spin, cinematics): write the pose, return false to end it. */
@@ -100,10 +109,32 @@ export interface IHero {
   charge(k: number): void;
   /** Camera trauma from outside (0..1, decays ~1.2/s): F11's ground roll when a giant's landing rumble arrives. */
   shake?(k: number): void;
-  /** LOCAL right-hand position (strings, beams, grabs). */
-  handPosition(out: THREE.Vector3): THREE.Vector3;
+  /** LOCAL right-hand position (strings, beams, grabs); left = true for the left hand. */
+  handPosition(out: THREE.Vector3, left?: boolean): THREE.Vector3;
   /** Agent / video maker: run a `hero …` sub-command (same words as the command). */
   command(args: string[], raw: string): string;
+  // ── H02+ power helpers (optional: older builds of the hero lack them) ──
+  /** Hold a body clip ('charge', 'fireBeam', 'heroLand'…) over the movement clips; faceAim turns the body to the look. null = automatic. */
+  pose?(clip: string | null, faceAim?: boolean): void;
+  /** Both arms reach toward this LOCAL point every frame (beams) until null. */
+  aimArms?(p: THREE.Vector3 | null): void;
+  /** A short FOV kick of the hero camera (deg, decays ~30°/s). */
+  fovPunch?(deg: number): void;
+  /** A gentle extra velocity (m/s, LOCAL) the controller adds while set (beam recoil); null = none. No tumble. */
+  drift?(v: THREE.Vector3 | null): void;
+  /** Air: start the meteor dive straight down into a superhero landing (false on the ground). */
+  dive?(): boolean;
+  /** Point the look (camera + crosshair) at a LOCAL point. */
+  look?(p: THREE.Vector3): void;
+  /** Resolve agent target words ('nearest plane|car|person', a place, 'x y z' / 'x z' absolute), look at it, LOCAL point
+   *  → out; its name or null. Sky planes / cars also refresh the crosshair target (soft lock, collider). */
+  lookWords?(words: string[], out?: THREE.Vector3): string | null;
+  /** Refresh the crosshair target now (12 Hz otherwise) and return it. */
+  aimNow?(): HeroTarget | null;
+  /** A strike one-shot clip ('jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut') facing the look (ki blasts thrust a palm). */
+  strike?(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut'): void;
+  /** A stance: movement input off while any owner holds it; the look (mouse, stick, drag, keyboard A/D turn) stays free. */
+  hold?(owner: string, on: boolean): void;
 }
 
 declare module '../../game/contracts' {

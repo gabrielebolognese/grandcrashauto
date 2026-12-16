@@ -1866,6 +1866,55 @@ export class Sfx {
     this.play(v, d, t + 0.25, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.55);
   }
 
+  // ─────────────────────── H02 · ki blasts, Nova Beam, ground pound ───────────────────────
+  /** A ki blast leaving the palm: a bright zap falling in pitch, an air crack and a soft thump. */
+  kiBlast(pos: Vec3Like): void {
+    const v = this.voice('sfx', 6, pos, { send: 0.25, ref: 12, maxDist: 700 });
+    if (!v) return;
+    this.count('kiBlast');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const p = rnd(0.92, 1.1);
+    this.osc(v, d, t, 'sawtooth', 1500 * p, 420 * p, 0.12, 0.07, 0.002, 0.09);
+    this.osc(v, d, t, 'sine', 900 * p, 260 * p, 0.14, 0.16, 0.002, 0.12);
+    this.noise(v, d, t, 'white', 'bandpass', 5200, 1800, 1.2, 0.3, 0.001, 0.05);
+    this.thump(v, d, t, 0.32, 150, 60, 0.07);
+  }
+
+  /**
+   * The Nova Beam leaves his palms: a split-second inhale, then the crack of the air giving way, a whoosh opening
+   * upward and a sub drop under it (c = charge 0..1).
+   */
+  novaRelease(pos: Vec3Like, c: number): void {
+    const v = this.voice('sfx', 9, pos, { send: 0.45, ref: 30, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('novaRelease');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.6 + 0.6 * c, 0.5, 1.2);
+    this.noise(v, d, t, 'white', 'highpass', 1400, 1400, 0.7, a * 0.9, 0.0005, 0.04);
+    this.thump(v, d, t, a * 0.95, 85, 28, 0.3 + 0.2 * c);
+    this.noise(v, d, t + 0.01, 'pink', 'bandpass', 260, 3800, 1.1, a * 0.7, 0.03, 0.5 + 0.3 * c, 0.1);
+    this.osc(v, d, t, 'sine', 180, 42, 0.6, a * 0.5, 0.004, 0.5 + 0.3 * c);
+    if (c > 0.6) this.play(v, d, t + 0.02, pick(this.bank.boom), rnd(1.3, 1.5), a * 0.5, 6000);
+  }
+
+  /** The ground pound: the fist meets the street (a crack + a deep boom), the slab rumble, debris coming down. */
+  kiPound(pos: Vec3Like, k: number): void {
+    const s = clamp(k, 0.2, 1.4);
+    const v = this.voice('sfx', 10, pos, { send: 0.6, ref: 25 + 30 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('kiPound');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.55 + 0.45 * s);
+    this.noise(v, d, t, 'white', 'highpass', 1700, 1700, 0.7, a * 0.7, 0.0004, 0.025);
+    this.thump(v, d, t, a, 70, 22, 0.35 + 0.2 * s);
+    if (!this.play(v, d, t, pick(this.bank.boom), rnd(0.85, 1) / Math.sqrt(s + 0.4), a * 0.85)) this.noise(v, d, t, 'brown', 'lowpass', 1600, 140, 0.7, a, 0.003, 0.7);
+    this.play(v, d, t + 0.02, pick(this.bank.crunch), rnd(0.5, 0.65), a * 0.7, 5000);
+    this.play(v, d, t + 0.3, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.5);
+  }
+
   /** Blink: a short reverse "fwip" and a glassy ping. */
   heroBlink(pos: Vec3Like): void {
     const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });

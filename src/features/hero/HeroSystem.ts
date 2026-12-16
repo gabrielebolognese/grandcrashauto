@@ -4,7 +4,7 @@ import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Handoff, Playable } from '../../game/registry';
 import type { WeaponDef, WeaponHost, WeaponMount } from '../weapons/types';
-import { flushHeroPending, runHeroCommand } from './agent';
+import { flushHeroPending, lookAtPoint, lookAtWords, runHeroCommand } from './agent';
 import { HERO } from './config';
 import { HIP, HeroController, type HeroIntent } from './Controller';
 import { HeroBody } from './HeroBody';
@@ -27,16 +27,20 @@ const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
 type Form = (typeof FORMS)[number];
 const FORM_SCALE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.4, violet: 3.6 };
 
-/** X01 weapon: Kestrel's fists (FIRE = punch / lunge / ki shot). Custom fire: the hero decides what it means. */
+/**
+ * X01 weapon: Kestrel's fists (FIRE = punch / lunge / ki blast, 8 per second held). Custom fire: the hero decides what
+ * it means. ALT 'charge' = the phone's ⚡ CHARGE button; the hero reads ALT itself (H02 Nova Beam) and X01's own
+ * charge release lands in fire() while the beam owns FIRE (swallowed there).
+ */
 function kiFists(sys: HeroSystem): WeaponDef {
   return {
     id: 'ki', name: 'Ki fists', icon: '👊', hosts: ['hero'], category: 'weird',
-    fire: { mode: 'auto', rate: 6, spreadRad: 0 },
-    alt: 'none', mag: 99999, reloadS: 0,
+    fire: { mode: 'auto', rate: 8, spreadRad: 0 },
+    alt: 'charge', mag: 99999, reloadS: 0,
     projectile: { kind: 'hitscan', speed: 900, life: 0.5, range: 600 },
     hit: { kind: 'impact', radius: 3, impulse: 3000, fx: 'none' },
     color: 0x8ff5ea, sound: 'none',
-    blurb: 'Punch what is close (jab, jab, kick), lunge to what is near, a ki shot at what is far.',
+    blurb: 'Punch what is close (jab, jab, kick), lunge to what is near, ki blasts at what is far. Hold ALT: Nova Beam.',
     custom: () => sys.fire(),
   };
 }
@@ -61,6 +65,8 @@ export class HeroSystem implements FeatureSystem, IHero {
   private powers: HeroPower[] = [];
   private scaleHolds = new Map<string, number>();
   private locks = new Set<string>();
+  /** hold(): movement off, look free (H02 beam stance). */
+  private stances = new Set<string>();
   private form: Form = 'base';
   private readonly intent: HeroIntent = { moveX: 0, moveY: 0, up: 0, down: 0, boost: false, jumpPress: false, jumpHeld: false };
   private jumpLatch = false;
@@ -72,6 +78,10 @@ export class HeroSystem implements FeatureSystem, IHero {
   private weaponPending = false;
   private wasSupersonic = false;
   private fireHeld = false;
+  /** FIRE held since (engine time): a fresh press may lunge, a held FIRE only punches what is in reach. */
+  private fireDownT = -9;
+  private lastPunchT = -9;
+  private altHeld = false;
   private orbHeld = false;
   private wasActive = false;
   private lastBlastT = -9;
@@ -197,11 +207,82 @@ export class HeroSystem implements FeatureSystem, IHero {
   shake(k: number): void {
     if (this.active && k > 0) this.cam.shake(Math.min(1, k));
   }
-  handPosition(out: THREE.Vector3): THREE.Vector3 {
-    return this.body.hand(this.center, out);
+  handPosition(out: THREE.Vector3, left = false): THREE.Vector3 {
+    return this.body.hand(this.center, out, left);
   }
   command(args: string[], raw: string): string {
     return runHeroCommand(this, args, raw);
+  }
+  pose(clip: string | null, faceAim = false): void {
+    this.body.holdClip = clip;
+    this.body.faceAim = !!clip && faceAim;
+    // the aura flares while ki gathers (H01 trail reads `charging`)
+    this.ctl.state.charging = clip === 'charge' || clip === 'raiseOrb' || clip === 'fireBeam';
+  }
+  strike(kind: 'jabL' | 'jabR' | 'kick' | 'hook' | 'uppercut'): void {
+    if (this.active) this.body.hit(kind, this.ctl.state.yaw);
+  }
+  hold(owner: string, on: boolean): void {
+    if (on) this.stances.add(owner);
+    else this.stances.delete(owner);
+  }
+  aimArms(p: THREE.Vector3 | null): void {
+    if (p) this.body.armsAt.copy(p);
+    this.body.armsOn = !!p;
+  }
+  fovPunch(deg: number): void {
+    if (this.active) this.cam.punch(deg);
+  }
+  drift(v: THREE.Vector3 | null): void {
+    if (v) this.ctl.drift.copy(v);
+    else this.ctl.drift.set(0, 0, 0);
+  }
+  dive(): boolean {
+    const s = this.ctl.state;
+    if (!this.active || s.mode === 'ground' || s.agl <= 3) return false;
+    const ap = this.ctl.ap;
+    ap.on = true;
+    ap.land = true;
+    ap.hasTarget = false;
+    ap.onArrive = null;
+    ap.speed = Math.max(HERO.boost * 1.5, Math.min(HERO.dash * this.powerScale(), s.speed + s.agl * 0.6));
+    s.velocity.set(s.velocity.x * 0.2, -Math.max(30, s.speed * 0.5), s.velocity.z * 0.2);
+    return true;
+  }
+  look(p: THREE.Vector3): void {
+    lookAtPoint(this, p);
+  }
+  lookWords(words: string[], out?: THREE.Vector3): string | null {
+    return lookAtWords(this, words, out ?? _b);
+  }
+  aimNow(): HeroTarget | null {
+    if (!this.active) return null;
+    this.aim.update(0, this.center, true);
+    return this.aim.has ? this.aim.target : null;
+  }
+  /** Status keys of the powers (H02 charge / beam / lastHit…). */
+  powerStatus(out: Record<string, unknown>): void {
+    for (const p of this.powers) {
+      try {
+        p.status?.(out);
+      } catch (err) {
+        reportError(`[hero] power ${p.id} status threw`, err);
+      }
+    }
+  }
+  /** `hero <sub>` words a power owns (asked before H01's own). */
+  powerCommand(args: string[], raw: string): string | null {
+    for (const p of this.powers) {
+      if (!p.command) continue;
+      try {
+        const r = p.command(args, raw);
+        if (r !== null && r !== undefined) return r;
+      } catch (err) {
+        reportError(`[hero] power ${p.id} command threw`, err);
+        return `error: ${(err as Error)?.message ?? 'power command failed'}`;
+      }
+    }
+    return null;
   }
   get kiColor(): readonly number[] {
     return KI[this.form];
@@ -340,11 +421,12 @@ export class HeroSystem implements FeatureSystem, IHero {
     const lim = s.mode === 'ground' ? 1.25 : 1.53;
     s.pitch = Math.max(-lim, Math.min(lim, s.pitch));
     const it = this.intent;
-    it.moveX = locked || keyTurn ? 0 : st.moveX;
-    it.moveY = locked ? 0 : st.moveY;
-    it.up = locked ? 0 : st.up;
-    it.down = locked ? 0 : st.down;
-    it.boost = !locked && st.boost;
+    const still = locked || this.stances.size > 0;
+    it.moveX = still || keyTurn ? 0 : st.moveX;
+    it.moveY = still ? 0 : st.moveY;
+    it.up = still ? 0 : st.up;
+    it.down = still ? 0 : st.down;
+    it.boost = !still && st.boost;
     // the player takes over from a command flight (not a lunge) as soon as they steer
     const ap = this.ctl.ap;
     if (ap.on && !ap.onArrive && (Math.abs(it.moveX) > 0.2 || Math.abs(it.moveY) > 0.2 || it.up > 0.2 || it.down > 0.2)) ap.on = false;
@@ -353,7 +435,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.upPrev = up;
     it.jumpHeld = up;
     // BOOST double-tap = dash (keyboard Shift, pad A, phone BOOST)
-    if (st.boost && !this.boostPrev && !locked) {
+    if (st.boost && !this.boostPrev && !still) {
       const now = this.ctx.engine.time;
       if (now - this.lastBoostT < 0.32) {
         this.dash(HERO.dashS);
@@ -383,8 +465,16 @@ export class HeroSystem implements FeatureSystem, IHero {
     if (input.released('hero.orb')) this.powerAction('orb', 'release');
     // FIRE release edge (X01 consumes the press: the hero sees it in fire())
     const fh = input.held('weapon.fire');
+    if (fh && !this.fireHeld) this.fireDownT = this.ctx.engine.time;
     if (!fh && this.fireHeld) this.powerAction('fire', 'release');
     this.fireHeld = fh;
+    // ALT (right mouse / I / pad ALT / phone ⚡ CHARGE) while the ki fists are in hand: H02's Nova Beam charge. Held
+    // edges, not pressed(): X01 consumes those for its own charge latch.
+    const kiInHand = this.ctx.weapons?.current?.id === 'ki';
+    const ah = kiInHand && input.held('weapon.alt');
+    if (ah && !this.altHeld) this.powerAction('alt', 'press');
+    else if (!ah && this.altHeld) this.powerAction('alt', 'release');
+    this.altHeld = ah;
   }
 
   /** A power claims it, else H01's own meaning. */
@@ -392,6 +482,10 @@ export class HeroSystem implements FeatureSystem, IHero {
     if (this.powerAction(a, 'press')) return;
     switch (a) {
       case 'grab':
+        // nothing grabbed it (H05): E / SLAM is a slam, which a power may own (H02 ground pound)
+        if (this.powerAction('slam', 'press')) break;
+        this.slam();
+        break;
       case 'slam':
         this.slam();
         break;
@@ -447,12 +541,23 @@ export class HeroSystem implements FeatureSystem, IHero {
     return false;
   }
 
-  /** X01 ki weapon custom fire (FIRE held = 6 per second). */
+  /**
+   * X01 ki weapon custom fire (FIRE held = 8 per second): a power that owns FIRE right now → a punch in reach (≤ 6 per
+   * second; a fresh press may lunge to what is near) → `blast` (H02 ki blasts) → H01's fallback ki shot.
+   */
   fire(): void {
     if (!this.active) return;
     if (this.ctl.ap.on && this.ctl.ap.onArrive) return; // mid-lunge: the punch lands on arrival
     if (this.powerAction('fire', 'press')) return;
-    if (this.melee.fire(this.mh, true)) return;
+    const now = this.ctx.engine.time;
+    const fresh = now - this.fireDownT < 0.2 || !this.fireHeld;
+    if (now - this.lastPunchT >= 0.16) {
+      if (this.melee.fire(this.mh, fresh)) {
+        this.lastPunchT = now;
+        return;
+      }
+    } else if (this.melee.find(this.mh, HERO.punchReach, HERO.punchConeDeg / 2)) return; // between punches
+    if (this.powerAction('blast', 'press')) return;
     this.kiShot();
   }
 
@@ -880,7 +985,12 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.ctl.ap.on = false;
     this.cam.override = null;
     this.body.holdClip = null;
+    this.body.faceAim = false;
+    this.body.armsOn = false;
+    this.ctl.drift.set(0, 0, 0);
     this.ctl.state.charging = false;
+    this.altHeld = false;
+    this.stances.clear();
     this.releaseHolds();
     for (const p of this.powers) {
       try {

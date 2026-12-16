@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 260 · 2026-12-16
+Endpoint version: 261 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1882,7 +1882,7 @@ Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet ×
 - **Punch** (FIRE: the X01 weapon "Ki fists", Kestrel's first weapon): a target within 3.5 m and 70° = jab, jab, kick
   (hit-stop, a ki ring). People fly as ragdolls at 25 m/s, **cars take mass × 22 m/s and roll down the street**
   (traffic wakes up first), buildings / props take a D01 impact. Something within 45 m in front: he **lunges** to it
-  first. Far away: a teal **ki shot** to the crosshair (H02 brings real ki blasts). The wheel still has every gun.
+  first. Far away: **ki blasts** (H02: 8 per second held, homing). Hold ALT = the **Nova Beam** (H02). The wheel still has every gun.
 - **Speed draws the world** (surprise): above 200 m/s within 15 m of the ground he tears up dust and leaves, parked cars
   rock, people are bowled over, trees fall in his wake.
 - Blasts push him (a tumble), never hurt him. **R** = hover 2 m above the nearest road. **X / 💥 = ki burst** (D01 +
@@ -1909,7 +1909,7 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 | `hero punch nearest car` · `hero punch nearest person` | lunge (≤ 220 m) and punch: the car rolls away / the person flies |
 | `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
 | `hero form gold` · `blue` · `violet` · `base` | forms (speed × 1.6 / 2.4 / 3.6) |
-| `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · stomp / meteor dive |
+| `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · ground pound / dive slam (H02) |
 | `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, smashes, punches, maxSpeed }` |
 
 `gca.json().features.hero` = the same object (`mode` is `air` after take-off, `ground` after landing; `speed` > 343
@@ -1918,6 +1918,66 @@ during a dash). Commands typed while a teleport warp runs wait for it to land.
 **Scene "Meteor hero":** `day; hero at downtown agl 1500; wait 3; hero fly to park speed 420; wait 6; hero land; wait 8`
 (dive, boom + vapour cone, landing crater with cars flipped in a ring).
 **Scene "Car bowling":** `day; teleport downtown; hero; wait 1; hero punch nearest car; wait 1.5; hero punch nearest car; wait 4`.
+
+### H02 · Ki blasts & Nova Beam
+
+**Kestrel's ranged ki and the beam that cuts a city in half** (become the hero first: `hero`). Everything works from
+the first second, from the ground or the air.
+
+- **Ki blasts** (FIRE with nothing within punch reach): glowing comet-like orbs (warm white-gold; the form colour in
+  gold / blue / violet) leave **his palms one after the other** at 220 m/s, **8 per second while FIRE is held**, with
+  a short light trail. They **home 6°/s inside an 8° cone** on a soft-locked sky plane or the car under the crosshair
+  (proximity burst on planes). Each burst = a small fireball + a D01 explosion (radius 5) + the legacy explosion
+  (props, people, towers react) + C03 ragdolls thrown (8 m) + **cars within 6.5 m flipped**; on a plane the part
+  breaks off (engine fire + trail, charred skin, the plane falls); on water a splash + steam. Range 1.5 km.
+- **Nova Beam** (hold ALT = right mouse / I / pad ALT / phone ⚡ CHARGE): he drops into a low stance, **a ball of
+  light grows at his hip**, ki motes spiral into it, a **dust vortex** turns around his feet, **pebbles lift off the
+  ground**, the light and the hum swell, the camera tightens. Release = FIRE: charge c = 0 → 1 between 0.4 s and
+  2.5 s held. **Radius 1.5 → 6 m, length 3 km, duration 1.2 → 3 s**, a white-hot core in a coloured spiral glow;
+  the air blows out around him (F02 ring) and a full charge gets a beat of slow-mo. **Steer it while it fires**
+  (mouse / right stick / drag): it follows at **≤ 45°/s** (the **sweeping beam**). In the air it pushes him back
+  (recoil 3 m/s).
+  - Below 70 % charge it **stops at the first solid thing** (a tower facade, a car, a plane); **above 70 % it pierces
+    every building and keeps going to the terrain**. Every 0.1 s a D01 **'beam' capsule** (radius × 1.5) carves
+    whatever it crosses (towers lose floors and fall, D02/D03), **people in it fly along it at 40 m/s** (sooty), cars
+    are thrown along it (+ 6 m/s up), trees in its path fall.
+  - **Planes**: a sky plane the beam passes through (analytic hit, even between thin colliders) loses the joints
+    around the hit part (the engine tears off and burns, the wing goes, it rolls and falls burning); a full-charge
+    beam through a fuselage **splits it in half**. Every 0.25 s where it bites: a fireball / steam (water), a D01 blast
+    carrying the charge (E01 volcano craters read it), people + cars thrown, a pooled light flash.
+  - **Glassing** (surprise): wherever a full beam's end drags across the ground it leaves a **glowing molten
+    trench** (width = beam radius) cooling white → orange → red → black glass over ~20 s, heat wisps, small fires
+    every 30 m. **A beam fired straight up at night lights the clouds from below.**
+- **Ground pound** (Q / pad SPECIAL1 / phone SLAM, also E with nothing to grab): one fist into the street, a shock
+  ring races out (F02) and **every car within 25 m flips like a pancake** (9 m/s up + outward + a roll), people are
+  thrown 18 m/s, props topple, a crater. **In the air = a dive slam**: he dives into a superhero landing and pounds
+  on impact with a ring of **25 + height / 10 m (max 70)**; above 45 m a beat of slow-mo.
+
+Controls: PC left mouse / J blast (hold = 8/s) · right mouse / I hold = charge, release = fire, mouse sweeps · Q pound
+/ dive slam. Pad FIRE · ALT hold / release (right stick sweeps) · SPECIAL1. Phone FIRE (hold = auto) · ⚡ CHARGE
+(hold, release; drag on the screen to sweep) · SLAM.
+
+| Command | Effect |
+|---|---|
+| `hero blast` · `hero blast 12` · `hero blast 12 at nearest car` | N ki blasts at 8 per second (max 60) at the crosshair or a target (`at nearest car` / `nearest plane` / `nearest person` / a place / `x y z` absolute): the look turns to it, the orbs home on it |
+| `hero beam` · `hero beam charge 1.2` · `hero beam charge 2.5 at downtown` | charge (seconds, 0.4–2.5 = 0–100 %, default 2.5 = full) then fire; `at …` keeps the look (and the beam) on the target. Without `at`, a soft-locked plane in the crosshair is tracked |
+| `hero beam charge 2.5 sweep right 60` · `… sweep left 90` | the beam sweeps that many degrees while it fires (≤ 45°/s) |
+| `hero look nearest plane; hero beam charge 2` | the beam tracks the nearest real sky plane (pinned; reached up to 6 km) and tears it apart |
+| `hero pound` | ground pound now (in the air: the dive slam) |
+| `hero slam` · `hero slam from 300` | slam now / placed 300 m above the ground here, he dives and pounds (ring 25 + 300 / 10 = 55 m) |
+| `hero status` | adds `{ charging, charge, beamOn, beamCharge, blastsLive, lastHit, kiBlasts, beams, pounds, lastPoundCars, planeHits, trench }` |
+
+`lastHit` = what a blast / the beam / the pound hit last: `plane | car | building | person | prop | ground | water`
+(a plane hit outranks the ground the beam bites behind it for 4 s). `gca.json().features.heroBeams` = the same keys
++ `beamT, beamDur, biting, hits`. A beam command is refused while one charges / fires; commands typed during a
+teleport warp wait for it to land.
+
+**Scene "Skyline sweep" (12 s):** `sunset; hero at 480 -48 agl 110; wait 2.5; hero look -35 70 -48; wait 1; hero beam
+charge 2.5 sweep right 60; wait 6` — hovering 500 m east of downtown, the beam charges at his hip, then tears
+across the towers from left to right, tops sliding off, a molten trench glowing where it drags through the streets.
+(Looking at a place you stand right above aims straight down: stand off to the side.)
+**Scene "Airliner down":** `day; hero at airport agl 300; wait 2; hero look nearest plane; hero beam charge 2; wait 5`.
+**Scene "Pancakes":** `day; teleport downtown; hero; wait 1; hero slam from 250; wait 5` (every car in a 50 m ring flips).
 
 ### H05 · Puppet strings (Hero vs planes, slice C)
 
@@ -3641,6 +3701,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v261 · 2026-12-16:** Become the hero (hero) and FIRE throws rapid homing ki blasts; hold right mouse / I (phone ⚡ CHARGE) to charge the Nova Beam, release to sweep a 3 km beam through towers and planes (full power glasses a molten trench); Q pounds the street and flips every car around, in the air a dive slam. Try: hero beam charge 2.5 sweep right 60
 
 - **v260 · 2026-12-16:** Developer note: the hitch tour after the shadow-pass fix is recorded (shadow shader switching gone; what still stutters is physics with 1000+ bodies, garbage collection and origin shifts). No gameplay change.
 

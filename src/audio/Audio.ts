@@ -17,6 +17,7 @@ import { WeaponSounds } from './cine/WeaponSounds';
 import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
 import { HeroWind } from './HeroWind';
+import { HeroBeamSound } from './HeroBeamSound';
 import { Mixer, type DuckState } from './Mixer';
 import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
@@ -68,6 +69,10 @@ export class Audio implements IAudio {
   private plane: PlaneSounds | null = null;
   /** H01: wind rush while you are the ki hero. */
   private heroWind: HeroWind | null = null;
+  /** H02: the Nova Beam's held hum / roar. */
+  private heroBeam: HeroBeamSound | null = null;
+  /** H02: beam bites crack at most every 0.45 s (the roar carries the rest). */
+  private beamHitAt = -1;
   private weather: WeatherSounds | null = null;
   /** F11 slice 1: R04 traffic horn waves + pileup crunches (IAudio.cineTraffic: `sound` command, agent state). */
   cineTraffic: TrafficSounds | null = null;
@@ -195,7 +200,23 @@ export class Audio implements IAudio {
       else if (e.kind === 'slam') s.slam(e.position, 1.1, true);
       else if (e.kind === 'blink') s.heroBlink(e.position);
       else if (e.kind === 'aura') s.kiString('take', 0.5 + 0.4 * (e.power ?? 0.5));
-      else if (e.kind === 'blast') s.heroBlink(e.position);
+      // H02: ki blasts, the Nova Beam, the ground pound (their legacy booms are this sound: stamped like F01 blasts)
+      else if (e.kind === 'blast') s.kiBlast(e.position);
+      else if (e.kind === 'blastHit') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        this.later(e.position, (p) => this.sfx?.bang(p, 3));
+      } else if (e.kind === 'beam') s.novaRelease(e.position, e.power ?? 1);
+      else if (e.kind === 'beamHit') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        const now = this.ac?.currentTime ?? 0;
+        if (now - this.beamHitAt > 0.45) {
+          this.beamHitAt = now;
+          this.later(e.position, (p) => this.sfx?.bang(p, 4 + 8 * (e.power ?? 0.5)));
+        }
+      } else if (e.kind === 'pound') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        this.later(e.position, (p) => this.sfx?.kiPound(p, 0.4 + (e.power ?? 0.4)));
+      }
     });
     ev.on('heroBoom', (e) => this.live()?.sonicBoom(e.position, Math.min(1.3, e.speed / 343)));
     ev.on('heroLand', (e) => {
@@ -431,6 +452,7 @@ export class Audio implements IAudio {
       this.concert = new ConcertSound(ac, this.mixer, this.listener, this.bank);
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
+      this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
@@ -955,6 +977,9 @@ export class Audio implements IAudio {
     const heroOn = !!hero?.active && this.state === 'driving';
     const hw = (CONFIG.features.hero as { windLevel?: number } | undefined)?.windLevel ?? 0.5;
     this.heroWind?.update(heroOn ? hero!.state.speed : 0, hw);
+    // H02: the Nova Beam charge hum / roar
+    const hb = this.ctx.features.heroBeams;
+    this.heroBeam?.update(rdt, heroOn && hb ? hb : null, 1);
 
     // weather
     this.weather.update(now, {
@@ -1015,6 +1040,7 @@ export class Audio implements IAudio {
     this.cineSirens?.clear();
     this.cineCreaks?.clear();
     this.heroWind?.dispose();
+    this.heroBeam?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

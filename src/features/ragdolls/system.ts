@@ -428,6 +428,37 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  /** H02 Nova Beam: bodies within r of the LOCAL segment s + d·t (d unit, t ∈ [0, len]) fly along d at `speed` (+ lift). */
+  alongSegment(s: Vec3Like, d: Vec3Like, len: number, r: number, speed: number): number {
+    const S = this.solver;
+    if (!S || !(r > 0) || !(len > 0)) return 0;
+    let n = 0;
+    const r2 = r * r;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0) continue;
+      if (b.st === ACTIVE) S.centroid(b.slot, _c0);
+      else {
+        _c0[0] = b.ax;
+        _c0[1] = b.ay;
+        _c0[2] = b.az;
+      }
+      const t = Math.max(0, Math.min(len, (_c0[0] - s.x) * d.x + (_c0[1] - s.y) * d.y + (_c0[2] - s.z) * d.z));
+      const fx = s.x + d.x * t - _c0[0], fy = s.y + d.y * t - _c0[1], fz = s.z + d.z * t - _c0[2];
+      if (fx * fx + fy * fy + fz * fz > r2) continue;
+      const vx = d.x * speed, vy = d.y * speed + speed * 0.2 + 1.5, vz = d.z * speed;
+      const spin = 3 + speed * 0.12;
+      if (b.st === ACTIVE) this.kick(b, vx, vy, vz, spin);
+      else if (!this.wake(b, vx, vy, vz, spin)) continue;
+      b.conscious = !!b.owner;
+      b.screamed = false;
+      b.launchY = _c0[1];
+      b.topY = _c0[1];
+      n++;
+    }
+    return n;
+  }
+
   release(id: number): void {
     const b = this.byId.get(id);
     if (b) this.drop(b);

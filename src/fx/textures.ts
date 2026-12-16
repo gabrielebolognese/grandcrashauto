@@ -54,6 +54,8 @@ export const RAMP = {
   TAIL: 23,
   SLICK: 24,
   MIST: 25,
+  /** H02: the glassed trench (molten ground cooling to black glass). */
+  MOLTEN: 26,
 } as const;
 
 /** Rows reserved in the ramp texture (2 per ramp). Room for part-2 ramps (steam, foam, mist, fuel fire...). */
@@ -645,6 +647,23 @@ RAMPS[RAMP.MIST] = {
     [1.0, 0.95, 0.95, 0.97, 0.0],
   ],
   params: [[0, 0.2, 0, 0.8]],
+};
+// H02 glassing: a molten trench cooling over its life: white-hot → orange → deep red → glassy black
+RAMPS[RAMP.MOLTEN] = {
+  color: [
+    [0.0, 1.0, 0.93, 0.62, 0.0],
+    [0.01, 1.0, 0.9, 0.55, 1.0],
+    [0.08, 1.0, 0.56, 0.13, 1.0],
+    [0.35, 0.86, 0.22, 0.04, 0.95],
+    [0.7, 0.34, 0.06, 0.02, 0.8],
+    [1.0, 0.04, 0.03, 0.03, 0.0],
+  ],
+  params: [
+    [0, 1, 0.9, 0],
+    [0.5, 1, 0.55, 0],
+    [0.8, 0.45, 0.2, 0.2],
+    [1, 0, 0, 0.5],
+  ],
 };
 
 /**

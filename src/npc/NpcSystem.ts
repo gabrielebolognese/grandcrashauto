@@ -46,6 +46,12 @@ const sstep = (a: number, b: number, x: number) => {
 };
 const rand = Math.random;
 const rr = (a: number, b: number) => a + (b - a) * rand();
+/** Squared distance from (x, y, z) to the segment s + v·t, t ∈ [0, 1] (vv = |v|²). H02 beams. */
+function segD2(x: number, y: number, z: number, sx: number, sy: number, sz: number, vx: number, vy: number, vz: number, vv: number): number {
+  const t = Math.max(0, Math.min(1, ((x - sx) * vx + (y - sy) * vy + (z - sz) * vz) / vv));
+  const fx = sx + vx * t - x, fy = sy + vy * t - y, fz = sz + vz * t - z;
+  return fx * fx + fy * fy + fz * fz;
+}
 
 interface LodMesh {
   mesh: THREE.InstancedMesh;
@@ -2203,6 +2209,46 @@ export class NpcSystem implements INpcSystem {
         n++;
       }
     }
+    return n;
+  }
+
+  /**
+   * H02 Nova Beam: standing people within r of the LOCAL segment s → e (and within its height band) fly along it at
+   * `speed` m/s (+ a lift), sooty. At most `max` per call (nearest to the start first is not needed: the beam is a tick
+   * every 0.1 s). Returns how many.
+   */
+  ragdollBeam(sx: number, sy: number, sz: number, ex: number, ey: number, ez: number, r: number, speed: number, max = 24): number {
+    const vx = ex - sx, vy = ey - sy, vz = ez - sz;
+    const vv = vx * vx + vy * vy + vz * vz;
+    if (!(vv > 1e-6)) return 0;
+    const inv = 1 / Math.sqrt(vv);
+    const dx = vx * inv, dy = vy * inv, dz = vz * inv;
+    const r2 = r * r;
+    // horizontal bounds of the capsule (cheap reject for crowd sites)
+    const x0 = Math.min(sx, ex) - r, x1 = Math.max(sx, ex) + r, z0 = Math.min(sz, ez) - r, z1 = Math.max(sz, ez) + r;
+    let n = 0;
+    const sp = speed;
+    for (const o of this.npcs) {
+      if (n >= max) break;
+      if (!o.active || o.body || o.st === S.Knocked || o.st === S.Settle || o.st === S.Ragdoll || o.st === S.Lying || o.st === S.GetUp) continue;
+      if (o.x < x0 || o.x > x1 || o.z < z0 || o.z > z1 || segD2(o.x, o.y + 1, o.z, sx, sy, sz, vx, vy, vz, vv) > r2) continue;
+      o.soot = 1;
+      this.knock(o, dx * sp, dy * sp + sp * 0.22 + 2, dz * sp, rr(-6, 6), rr(-4, 4), rr(-6, 6), false, 'hero');
+      n++;
+    }
+    for (const site of this.crowd.sites) {
+      if (n >= max) break;
+      if (!site.on || site.noReact || site.x + site.radius < x0 || site.x - site.radius > x1 || site.z + site.radius < z0 || site.z - site.radius > z1) continue;
+      for (let i = 0; i < site.n && n < max; i++) {
+        if (!site.alive[i] || site.pend[i] || segD2(site.mx[i], site.y + 1, site.mz[i], sx, sy, sz, vx, vy, vz, vv) > r2) continue;
+        const o = this.convertMember(site, i);
+        if (!o) continue;
+        o.soot = 1;
+        this.knock(o, dx * sp, dy * sp + sp * 0.22 + 2, dz * sp, rr(-6, 6), rr(-4, 4), rr(-6, 6), false, 'hero');
+        n++;
+      }
+    }
+    if (n) this.ctx.events.emit('npcStartled', { position: this.tmpV.set(sx, sy, sz), count: n, scream: true });
     return n;
   }
 

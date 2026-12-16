@@ -431,7 +431,7 @@ export class HeroFx {
     s.heat = 0.4;
     s.tint(1, 0.98, 0.95, 0.9);
     k.glow.emit(s, k.time);
-    k.flash(at.x, at.y + 1.5, at.z, 6 + v / 30, 0.25, 20 + R, 0, 0.75, 0.95, 1);
+    k.flash(at.x, at.y + 1.5, at.z, 800 + v * 6, 5, 20 + R, 0, 0.75, 0.95, 1);
     this.chips(at, Math.min(40, 10 + Math.round(v / 12)), 8 + Math.min(30, v / 14), col);
   }
 
@@ -460,7 +460,7 @@ export class HeroFx {
       k.main.emit(s, k.time);
     }
     this.chips(at, 14, 14, null, n);
-    k.flash(at.x, at.y, at.z, 4, 0.12, 18, 0, 0.8, 0.95, 1);
+    k.flash(at.x, at.y, at.z, 700, 9, 18, 0, 0.8, 0.95, 1);
   }
 
   /** A punch landing: impact ring + sparks of ki + a small dust puff. */
@@ -497,7 +497,7 @@ export class HeroFx {
       s.tint(kiCol[0], kiCol[1], kiCol[2], 1);
       k.glow.emit(s, k.time);
     }
-    k.flash(at.x, at.y, at.z, 2.5 + 3 * power, 0.08, 9, 0, kiCol[0], kiCol[1], kiCol[2]);
+    k.flash(at.x, at.y, at.z, 150 + 250 * power, 14, 9, 0, kiCol[0], kiCol[1], kiCol[2]);
   }
 
   /** A ki flare around the body (forms, a bolt soaked up, a burst): glow motes + a ring. */
@@ -536,7 +536,7 @@ export class HeroFx {
     s.heat = 0.8;
     s.tint(kiCol[0], kiCol[1], kiCol[2], 0.9);
     k.glow.emit(s, k.time);
-    k.flash(at.x, at.y, at.z, 3 + 5 * power, 0.25, 14, 0, kiCol[0], kiCol[1], kiCol[2]);
+    k.flash(at.x, at.y, at.z, 200 + 500 * power, 7, 14, 0, kiCol[0], kiCol[1], kiCol[2]);
   }
 
   /** Blink: a vanishing / appearing streak of ki motes along the path. */
