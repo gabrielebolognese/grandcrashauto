@@ -48,6 +48,10 @@ registerGodItem({
   kind: 'button', onPress: () => sys?.command('smash'), command: 'showroom smash',
 });
 registerGodItem({
+  id: 'showrooms.collapse', tab: 'world', section: 'Destruction', label: 'Collapse the showroom roof', icon: '🏚️', feature: 'showrooms',
+  kind: 'button', onPress: () => sys?.command('collapse'), command: 'showroom collapse',
+});
+registerGodItem({
   id: 'showrooms.paint', tab: 'chaos', section: 'Vehicles', label: 'Paint booth: random paint job', icon: '🎨', feature: 'showrooms',
   kind: 'button', onPress: () => sys?.command('paint'), command: 'showroom paint',
 });

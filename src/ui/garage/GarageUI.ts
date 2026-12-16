@@ -43,6 +43,8 @@ export interface GarageHost {
   pickFleet?(defId: string): void;
   setFleet?(o: { color?: string; scale?: number }): void;
   leaveFleet?(): void;
+  mountPick?(): string | null;
+  setMount?(m: string | null): void;
   getBuild(): CarBuild;
   readonly models: CarModelInfo[];
   change(fn: (b: CarBuild) => void, sound?: UISound | null): void;
@@ -779,7 +781,27 @@ export class GarageUI {
         cards.appendChild(card);
       }
     };
-    p.append(this.row(filters), cards);
+    // V08 hardware bolted on at the door
+    const MOUNTS: { id: string | null; label: string; title: string }[] = [
+      { id: null, label: 'Keep', title: 'Keep its saved weapon mounts' },
+      { id: 'none', label: 'Bare', title: 'No weapon mounts' },
+      { id: 'interceptor', label: 'Interceptor', title: 'Hood guns + roof missile pod' },
+      { id: 'sentinel', label: 'Sentinel', title: 'Auto roof turret + hood guns' },
+      { id: 'artillery', label: 'Artillery', title: 'Roof salvo pod + armour' },
+      { id: 'wasteland', label: 'Wasteland', title: 'Ram plough + hub spikes + rear mines + armour' },
+    ];
+    const mounts = el('div', 'gar-chips gar-sr-mounts');
+    const mBtns = MOUNTS.map((m) => {
+      const b = button('gar-chip', `<span>${m.label}</span>`, m.title);
+      b.addEventListener('click', () => host.setMount?.(m.id));
+      mounts.appendChild(b);
+      return { m, b };
+    });
+    this.refreshers.push(() => {
+      const cur = host.mountPick?.() ?? null;
+      for (const { m, b } of mBtns) b.classList.toggle('is-on', m.id === cur);
+    });
+    p.append(this.row(filters, this.sep(), this.label('Weapons'), mounts), cards);
     // ── row 2: colour (fleet: its paint; hero: body colour) + size ──
     const r2 = el('div', 'gar-row gar-palette gar-sr-paint');
     const lab = el('div', 'gar-rowlabel', '<small>Colour</small><b></b>');

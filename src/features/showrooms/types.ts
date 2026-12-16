@@ -31,7 +31,7 @@ export interface IShowrooms {
   readonly sites: readonly ShowroomSiteInfo[];
   nearest(p: THREE.Vector3): ShowroomSiteInfo | null;
   /** Garage UI → drive out of the site the garage was opened from (or the world spawn). */
-  driveOut(o: { build?: import('../../vehicle/CarBuild').CarBuild; defId?: string; color?: string; scale?: number }): void;
+  driveOut(o: { build?: import('../../vehicle/CarBuild').CarBuild; defId?: string; color?: string; scale?: number; mounts?: string | null }): void;
   command(line: string): string;
 }
 
@@ -47,7 +47,7 @@ declare module '../../game/contracts' {
     /** Open the garage on its Showroom tab (from a site's door; `site` 0 = none: drive out at the world spawn). */
     openShowroom?(o: { name: string; site: number }): void;
     /** Pick a fleet def / hero model in the open showroom (agent). Returns a report. */
-    showroomPick?(id: string, color?: string, scale?: number): string;
+    showroomPick?(id: string, color?: string, scale?: number, mounts?: string): string;
   }
 }
 
@@ -64,5 +64,7 @@ declare module '../../core/events' {
     'showrooms.sign': { site: number; position: THREE.Vector3 };
     'showrooms.paint': { site: number; color: string; roof: string };
     'showrooms.open': { site: number };
+    /** A shell part came down (roof / back wall / side wall / door wall / mezzanine / paint booth). */
+    'showrooms.wall': { site: number; part: string; position: THREE.Vector3 };
   }
 }

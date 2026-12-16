@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 490 · 2026-12-16
+Endpoint version: 491 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4609,10 +4609,14 @@ drive-through paint booth with roller doors at the back. More showrooms appear i
   off their platforms, and a big smash shakes the neon sign loose: it flickers, sparks and drops. Slower than that,
   the glass holds (you bonk off it). Weapons and blasts break it too.
 - **The turntables keep turning** with whatever wreck is left on them.
+- **The hall itself breaks**: each wall, the roof, the mezzanine and the paint booth take damage separately (crash
+  through a side wall, blast the back wall). Lose the back wall and a side (or both sides) and the roof comes down in
+  slabs onto the display cars, crushing them, bursting every pane left and dropping the sign, in slow motion.
 - **Drive in at the side door** (or stop anywhere inside the hall) under 25 km/h: the SHOWROOM prompt appears
   (F · pad INTERACT · phone SHOWROOM button). The garage opens on its **Showroom** tab: every hero car and every
   generated vehicle (cars, sports, utility, service, buses…) as cards with a class filter, a colour row and a size
-  row (×0.5–×4 for generated vehicles). DRIVE rolls you out of the service door in it at 15 km/h; Back returns you to
+  row (×0.5–×4 for generated vehicles), plus a **Weapons** row that bolts V08 mounts on at the door (Keep · Bare ·
+  Interceptor · Sentinel · Artillery · Wasteland). DRIVE rolls you out of the service door in it at 15 km/h; Back returns you to
   the door in your car. Hero cars keep the full garage (paint, wheels, kit, stance, perf).
 - **Paint booth**: drive through it at any speed: three puffs of coloured mist, a confetti pop and a random two-tone
   paint job with matching rims.
@@ -4623,14 +4627,18 @@ Commands:
 - `showroom go nearest|<name|id> [dist 45]` · on its forecourt, facing the glass
 - `showroom smash [speed 150]` · 160 m in front of the nearest glass wall, facing it, already at 150 km/h
 - `showroom open [nearest|<name>]` · open the garage on the Showroom tab (DRIVE leaves by that door)
-- `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2]` · choose in the open showroom
-  (e.g. `showroom pick bus color #ff7a6b`, `showroom pick monster size 2`)
+- `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] [mounts none|interceptor|wasteland|artillery|sentinel]`
+  · choose in the open showroom (e.g. `showroom pick bus color #ff7a6b`, `showroom pick monster size 2 mounts sentinel`)
 - `showroom drive` · drive out of the service door in the pick (`gca.json().control.playable` = `fleet.<id>`)
 - `showroom paint` · a paint-booth job on your car right now
+- `showroom wall roof|back|side|door|mezzanine|booth` · knock one part down · `showroom collapse` · both walls go,
+  the roof lands on the display cars (also Tab ▸ World ▸ Destruction ▸ Collapse the showroom roof)
 - State: `gca.json().features.showrooms` → `{ sites, nearest: { name, broken, panes, displaced }, candidate, paints }`
 
 Filmable scene: `showroom go nearest; wait 1; showroom smash; slowmo 0.4; wait 4; slowmo off` — the glass wall
 explodes across the frame, display cars cartwheel off their platforms, the neon sign sparks and falls.
+Collapse scene: `showroom go nearest dist 60; wait 2; showroom collapse; wait 5` — dust walls, roof slabs pancake the
+turning display cars, every pane bursts outward.
 Second scene: `showroom open; showroom pick bus color #ff7a6b; showroom drive` — a coral city bus rolls out of
 the service door.
 
@@ -6634,6 +6642,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v491 · 2026-12-16:** The showroom hall is now destructible part by part: crash through a wall, and without support the roof slabs crush the turning display cars (try: showroom collapse). The Showroom tab gained a Weapons row that bolts V08 mounts on your pick as you drive out.
 
 - **v490 · 2026-12-16:** The towers of the sky-high sea crossings now break: ~5 rockets (or bridge break pylon, Tab > World > Bridges > Topple the nearest pylon) and the A-frame pylon falls with its fans of stays while the main span drops into the sea. drive road narrows takes you onto one.
 

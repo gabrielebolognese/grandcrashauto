@@ -8,9 +8,11 @@ export const SHOWROOM_DOC = [
   'showroom go nearest|<name|id> [dist M] · arrive on its forecourt facing the glass (default 45 m)',
   'showroom smash [speed KMH] · 160 m in front of the nearest glass wall, facing it, at 150 km/h',
   'showroom open [nearest|<name>] · open the garage on its Showroom tab (drive out of that door)',
-  'showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] · choose in the open showroom',
+  'showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] [mounts none|interceptor|wasteland|artillery|sentinel] · choose in the open showroom',
   'showroom drive · drive out of the service door in the picked vehicle',
-  'showroom paint · a paint-booth job on your car now · showroom restore · rebuild glass, sign, display cars',
+  'showroom paint · a paint-booth job on your car now',
+  'showroom wall roof|back|side|door|mezzanine|booth · knock one part down · showroom collapse · walls go, the roof lands on the cars',
+  'showroom restore · rebuild glass, sign, walls, roof and display cars',
 ].join('\n');
 
 const _h: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
@@ -19,7 +21,7 @@ const _d = new THREE.Vector3();
 
 type GarageShowroom = {
   isOpen: boolean;
-  showroomPick?(id: string, color?: string, scale?: number): string;
+  showroomPick?(id: string, color?: string, scale?: number, mounts?: string): string;
   drive?(): void;
 };
 
@@ -98,7 +100,10 @@ export function showroomCommand(sys: ShowroomSystem, ctx: GameContext, line: str
       let color: string | undefined;
       const ci = args.indexOf('color');
       if (ci >= 0 && args[ci + 1]) color = args[ci + 1].startsWith('#') ? args[ci + 1] : `#${args[ci + 1]}`;
-      return g.showroomPick?.(id, color, num(args, 'size')) ?? 'error: garage has no showroom tab';
+      const mi = args.indexOf('mounts');
+      const mounts = mi >= 0 ? args[mi + 1] : undefined;
+      if (mounts && !['keep', 'none', 'interceptor', 'wasteland', 'artillery', 'sentinel'].includes(mounts)) return 'error: mounts keep|none|interceptor|wasteland|artillery|sentinel';
+      return g.showroomPick?.(id, color, num(args, 'size'), mounts) ?? 'error: garage has no showroom tab';
     }
     case 'drive': {
       const g = ctx.garage as unknown as GarageShowroom;
@@ -108,6 +113,21 @@ export function showroomCommand(sys: ShowroomSystem, ctx: GameContext, line: str
     }
     case 'paint':
       return sys.paint(sys.nearest(focus));
+    case 'collapse':
+    case 'wall': {
+      const site = sys.nearest(focus);
+      if (!site) return 'error: no showroom';
+      if (sub === 'collapse') {
+        site.collapse();
+        return `${site.name}: the walls give, the roof comes down`;
+      }
+      const which = args[1] ?? 'back';
+      const map: Record<string, number> = { roof: 1, back: 2, side: 3, door: 4, mezzanine: 5, booth: 6 };
+      const p = map[which];
+      if (!p) return 'error: showroom wall roof|back|side|door|mezzanine|booth';
+      site.breakPart(p, null, 120);
+      return `${site.name}: ${which} down`;
+    }
     case 'restore':
       sys.restore();
       return 'showrooms restored';

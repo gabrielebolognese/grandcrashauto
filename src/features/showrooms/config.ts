@@ -17,6 +17,8 @@ export const SHOWROOM = defineFeatureConfig('showrooms', {
   /** D01 damage points that break a pane / the neon sign. */
   paneDp: 25,
   signDp: 40,
+  /** D01 hp of a shell wall (roof × 1.4, mezzanine × 0.7, paint booth × 0.5). */
+  partHp: 260,
   /** Display platforms: diameter (m), turning rate (deg/s). */
   platformD: 6,
   platformDegS: 6,

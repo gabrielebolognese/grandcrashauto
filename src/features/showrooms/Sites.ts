@@ -45,6 +45,8 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   private claimedLot = -1;
   private hot: Showroom | null = null;
   lastSmash = 0;
+  private pendingMounts: string | null = null;
+  private mountsWait = 0;
   paints = 0;
 
   constructor(private ctx: GameContext) {
@@ -191,6 +193,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   // ───────────────────────────── frame ─────────────────────────────
   update(dt: number): void {
     const ctx = this.ctx;
+    if (this.pendingMounts && --this.mountsWait <= 0) this.boltMounts();
     if (!this.list.length) return;
     const C = SHOWROOM;
     const driving = ctx.game.state === 'driving';
@@ -351,7 +354,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   }
 
   /** Garage → world: the hero build or a fleet def, rolling out of the service door at exitKmh. */
-  driveOut(o: { build?: CarBuild; defId?: string; color?: string; scale?: number }): void {
+  driveOut(o: { build?: CarBuild; defId?: string; color?: string; scale?: number; mounts?: string | null }): void {
     const ctx = this.ctx;
     const s = this.openSite;
     this.openSite = null;
@@ -377,11 +380,28 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
         _h.grounded = true;
         ctx.control.place(_h);
       }
-      return;
+    } else {
+      // roll out of the door
+      const b = ctx.vehicle.chassis;
+      if (b && v > 0) b.setLinvel({ x: Math.sin(pose.yaw) * v, y: 0, z: Math.cos(pose.yaw) * v }, true);
     }
-    // roll out of the door
-    const b = ctx.vehicle.chassis;
-    if (b && v > 0) b.setLinvel({ x: Math.sin(pose.yaw) * v, y: 0, z: Math.cos(pose.yaw) * v }, true);
+    // V08 hardware picked on the Showroom tab ('none' = strip it, null = keep the saved loadout): bolted on once
+    // the mounts system has measured the new vehicle (its update runs after ours)
+    this.pendingMounts = o.mounts ?? null;
+    this.mountsWait = 2;
+  }
+
+  private boltMounts(): void {
+    const m = this.ctx.features.mounts;
+    const want = this.pendingMounts;
+    this.pendingMounts = null;
+    if (!m || !want) return;
+    try {
+      if (want === 'none') m.clear();
+      else m.preset(want as Parameters<typeof m.preset>[0]);
+    } catch {
+      /* mounts optional */
+    }
   }
 
   // ───────────────────────────── restore ─────────────────────────────

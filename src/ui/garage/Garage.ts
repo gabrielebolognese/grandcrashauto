@@ -34,6 +34,8 @@ export class Garage implements IGarage, GarageHost {
   private showroom: { name: string; site: number } | null = null;
   private fleetSel: { defId: string; color: string; scale: number } | null = null;
   private fleetVis: FleetPreviewVisual | null = null;
+  /** S04: V08 preset bolted on when driving out of a showroom (null = keep the vehicle's saved loadout). */
+  private mountSel: string | null = null;
   private pendingTab = false;
 
   constructor(private ctx: GameContext) {}
@@ -93,6 +95,7 @@ export class Garage implements IGarage, GarageHost {
     this.isOpen = false;
     this.showroom = null;
     this.fleetSel = null; // next open: the hero car (the preview goes on the next sync)
+    this.mountSel = null;
     this.ui?.setShowroom(null);
     this.orbit?.setEnabled(false);
     this.ui?.hide();
@@ -165,8 +168,9 @@ export class Garage implements IGarage, GarageHost {
     const rooms = this.ctx.showrooms;
     const f = this.fleetSel;
     // S04: a fleet vehicle (or any car picked in a showroom) rolls out of the showroom's service door
-    if (rooms && f) rooms.driveOut({ defId: f.defId, color: f.color, scale: f.scale });
-    else if (rooms && this.showroom) rooms.driveOut({ build: b });
+    const mounts = this.mountSel;
+    if (rooms && f) rooms.driveOut({ defId: f.defId, color: f.color, scale: f.scale, mounts });
+    else if (rooms && (this.showroom || mounts)) rooms.driveOut({ build: b, mounts });
     else this.ctx.game.driveFromGarage(b);
   }
 
@@ -189,6 +193,16 @@ export class Garage implements IGarage, GarageHost {
     this.ctx.game.openGarage();
     this.showroom = o;
     this.ui?.setShowroom(o.name);
+  }
+
+  mountPick(): string | null {
+    return this.mountSel;
+  }
+
+  setMount(m: string | null): void {
+    this.mountSel = m;
+    this.sound('click');
+    this.ui?.refresh(this.build);
   }
 
   showroomName(): string | null {
@@ -235,7 +249,8 @@ export class Garage implements IGarage, GarageHost {
   }
 
   /** Agent: `showroom pick <id> [color #hex] [size s]`. */
-  showroomPick(id: string, color?: string, scale?: number): string {
+  showroomPick(id: string, color?: string, scale?: number, mounts?: string): string {
+    if (mounts) this.mountSel = mounts === 'keep' ? null : mounts;
     if (!this.isOpen) return 'error: the garage is not open';
     const hero = this.models.find((m) => m.id === id || m.name.toLowerCase() === id);
     if (hero) {

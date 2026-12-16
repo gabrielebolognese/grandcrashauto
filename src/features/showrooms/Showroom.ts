@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FleetVehicleHandle } from '../fleet/types';
 import type { DestructibleHandle, DamageHit } from '../damage/types';
 import { SHOWROOM } from './config';
-import { BoxMerger, makeSignTexture } from './geometry';
+import { BoxMerger, makeSignTexture, shellMaterials } from './geometry';
 import type { ShowroomSiteInfo } from './types';
 
 /**
@@ -26,6 +26,10 @@ export interface SiteShared {
   doorGeo: THREE.BufferGeometry;
   doorMat: THREE.Material;
 }
+
+/** Shell parts (aPart, bit p of the hide mask; D01 part index = p − 1). 0 = never falls (floor, frame, piers). */
+const P_ROOF = 1, P_BACK = 2, P_SIDE = 3, P_DOORSIDE = 4, P_MEZZ = 5, P_BOOTH = 6;
+const PART_NAMES = ['', 'roof', 'back wall', 'side wall', 'door wall', 'mezzanine', 'paint booth'];
 
 interface Platform {
   lx: number; lz: number; y: number; angle: number;
@@ -87,6 +91,15 @@ export class Showroom implements ShowroomSiteInfo {
   private signTex: THREE.CanvasTexture;
   private signMat: THREE.MeshBasicMaterial;
   private shell: THREE.Mesh;
+  private shellMat: THREE.Material;
+  private shellDepth: THREE.Material;
+  private readonly hideU = { value: 0 };
+  private partCols: RAPIER.Collider[][] = [];
+  private shellCols: number[] = [];
+  private shellH: DestructibleHandle | null = null;
+  /** Seconds until a doomed part comes down (support lost), −1 = not doomed. Index = part. */
+  private doom = new Float32Array(8).fill(-1);
+  private mezzY = 4.6;
   private signW: number;
   private signHome = new THREE.Vector3();
   private signBody: RAPIER.RigidBody | null = null;
@@ -142,21 +155,25 @@ export class Showroom implements ShowroomSiteInfo {
 
     // ── shell (merged, vertex colours > 1 = light panels) + colliders ──
     const mb = new BoxMerger();
-    const cols: { cx: number; cy: number; cz: number; hx: number; hy: number; hz: number; mat: 'concrete' | 'metal' }[] = [];
+    const cols: { cx: number; cy: number; cz: number; hx: number; hy: number; hz: number; mat: 'concrete' | 'metal'; part: number }[] = [];
+    let part = 0; // shell part of the boxes that follow (P_*): hidden + collider off when D01 knocks it down
     const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, color: number, solid = true, glow = 1) => {
-      mb.add(cx, cy, cz, sx, sy, sz, color, glow);
-      if (solid) cols.push({ cx, cy, cz, hx: sx / 2, hy: sy / 2, hz: sz / 2, mat: 'concrete' });
+      mb.add(cx, cy, cz, sx, sy, sz, color, glow, part);
+      if (solid) cols.push({ cx, cy, cz, hx: sx / 2, hy: sy / 2, hz: sz / 2, mat: 'concrete', part });
     };
     const CREAM = 0xfff4e0, CORAL = 0xff7a6b, AQUA = 0x5cc8d6, FLOOR = 0xeeeae2, TILE = 0xd9d2c5, FRAME = 0x3a3f4a, BUTTER = 0xffe39a, MINT = 0x9ee0c8, SAND = 0xf3dcb2;
     // floor + tile bands (no collider: the street / lot ground carries the cars)
     box(0, 0.03, -D / 2, W, 0.06, D, FLOOR, false);
     for (let z = -4; z > -D + 1; z -= 6) box(0, 0.065, z, W - 1, 0.01, 0.35, TILE, false);
     // back wall + coral skirting
+    part = P_BACK;
     box(0, H / 2, -D + 0.2, W, H, 0.4, CREAM);
     box(0, 0.5, -D + 0.45, W - 0.8, 1, 0.1, CORAL, false);
     // side walls (the door side split round the service door)
     const sx = this.doorSide;
+    part = P_SIDE;
     box(-sx * (W / 2 - 0.2), H / 2, -D / 2, 0.4, H, D, CREAM);
+    part = P_DOORSIDE;
     const dz0 = this.doorZ - C.doorW / 2, dz1 = this.doorZ + C.doorW / 2;
     box(sx * (W / 2 - 0.2), H / 2, (-D + dz0) / 2, 0.4, H, dz0 + D, CREAM);
     box(sx * (W / 2 - 0.2), H / 2, dz1 / 2, 0.4, H, -dz1, CREAM);
@@ -167,25 +184,30 @@ export class Showroom implements ShowroomSiteInfo {
     box(sx * (W / 2 + 0.05), C.doorH / 2, dz1 + 0.2, 0.2, C.doorH, 0.4, CORAL, false);
     box(sx * (W / 2 - 3), 0.07, this.doorZ, 6, 0.01, C.doorW - 0.4, BUTTER, false, 1.1);
     // roof slab + aqua fascia band over the glass (the sign hangs on it) + cornice
+    part = P_ROOF;
     box(0, H + 0.25, -D / 2, W + 0.6, 0.5, D + 0.6, SAND);
     const glassTop = this.sill + this.rows * this.paneH;
     box(0, (glassTop + H + 0.5) / 2, 0.25, W + 0.8, H + 0.5 - glassTop, 0.9, AQUA);
     box(0, H + 0.6, 0.3, W + 1.2, 0.2, 1.4, CREAM, false);
     // corner piers + mullions + transoms (no colliders on the thin frame: the panes carry them)
+    part = 0;
     box(-W / 2 - 0.15, H / 2, 0, 0.7, H, 0.7, CORAL);
     box(W / 2 + 0.15, H / 2, 0, 0.7, H, 0.7, CORAL);
     for (let i = 1; i < this.cols; i++) box(-W / 2 + i * this.paneW, glassTop / 2, 0, 0.16, glassTop, 0.24, FRAME, false);
     for (let r = 0; r <= this.rows; r++) box(0, this.sill + r * this.paneH, 0, W, r === 0 ? 0.08 : 0.14, 0.26, FRAME, false);
     // ceiling light panels (vertex colour > 1 → they glow) + a light strip over the glass
+    part = P_ROOF;
     for (let z = -3; z > -D + 2; z -= 5) for (let x = -W / 2 + 4; x < W / 2 - 3; x += 7) box(x, H - 0.05, z, 4.2, 0.08, 1.2, 0xffffff, false, 2.6);
     box(0, glassTop + 0.1, -0.5, W - 1, 0.08, 0.3, 0xfff1dc, false, 2.2);
     // mezzanine (second display floor) along the back, butter rail, columns
     const mz0 = -D + 0.4, mz1 = -D + 6.2, my = 4.6;
+    part = P_MEZZ;
     box(0, my, (mz0 + mz1) / 2, W - 0.8, 0.3, mz1 - mz0, SAND);
     box(0, my + 0.6, mz1 - 0.05, W - 0.8, 0.9, 0.1, BUTTER, false, 1.15);
     for (const x of [-W / 2 + 4, -W / 4 - 1.5, W / 4 + 1.5, W / 2 - 4]) box(x, my / 2, mz1 - 0.3, 0.45, my, 0.45, CREAM);
     // paint booth: mint box along the back wall, open at both ends (roller doors), lamps inside
     const B = this.booth, bh = B.h, bz = (B.z0 + B.z1) / 2;
+    part = P_BOOTH;
     box(0, bh / 2, B.z1 - 0.1, bl, bh, 0.2, MINT);
     box(0, bh / 2, B.z0 + 0.1, bl, bh, 0.2, MINT);
     box(0, bh + 0.15, bz, bl + 0.3, 0.3, bw + 0.2, MINT);
@@ -193,8 +215,13 @@ export class Showroom implements ShowroomSiteInfo {
     box(0, 0.07, bz, bl + 4, 0.01, bw - 0.6, 0x3a3f4a, false);
     for (const e of [-1, 1]) box(e * (bl / 2 + 0.1), bh + 0.5, bz, 0.25, 0.4, bw + 0.4, CORAL, false, 1.2);
     // forecourt kerb line
+    part = 0;
     box(0, 0.02, 2.2, W + 2, 0.02, 0.3, BUTTER, false, 1.05);
-    this.shell = new THREE.Mesh(mb.build(), shared.shellMat);
+    const sm = shellMaterials(this.hideU);
+    this.shellMat = sm.mat;
+    this.shellDepth = sm.depth;
+    this.shell = new THREE.Mesh(mb.build(), sm.mat);
+    this.shell.customDepthMaterial = sm.depth;
     this.shell.castShadow = true;
     this.shell.receiveShadow = true;
     this.root.add(this.shell);
@@ -229,7 +256,7 @@ export class Showroom implements ShowroomSiteInfo {
     this.plats.computeBoundingSphere(); // they turn in place
     for (const p of this.platforms) {
       const hy = p.star ? 0.2 : 0.125;
-      cols.push({ cx: p.lx, cy: hy, cz: p.lz, hx: -1, hy, hz: SHOWROOM.platformD / 2, mat: 'metal' });
+      cols.push({ cx: p.lx, cy: hy, cz: p.lz, hx: -1, hy, hz: SHOWROOM.platformD / 2, mat: 'metal', part: 0 });
     }
 
     // ── booth roller doors ──
@@ -261,6 +288,10 @@ export class Showroom implements ShowroomSiteInfo {
       desc.setTranslation(c.cx, c.cy, c.cz).setCollisionGroups(grp).setFriction(0.8);
       const col = phys.world.createCollider(desc, this.body);
       phys.tag(col, { kind: c.hx < 0 ? 'ground' : 'building', material: c.mat, id: -1, data: { showroom: id } });
+      if (c.hx >= 0) {
+        (this.partCols[c.part] ??= []).push(col);
+        this.shellCols.push(col.handle);
+      }
     }
     for (let i = 0; i < n; i++) {
       this.paneCenter(i, _v);
@@ -319,6 +350,7 @@ export class Showroom implements ShowroomSiteInfo {
   }
 
   inBooth(h: THREE.Vector3): boolean {
+    if (this.partDown(P_BOOTH)) return false;
     const B = this.booth;
     return h.x > B.x0 && h.x < B.x1 && h.z > B.z0 && h.z < B.z1 && h.y > -1 && h.y < B.h;
   }
@@ -450,11 +482,125 @@ export class Showroom implements ShowroomSiteInfo {
       onHit: (_h, hit) => this.onGlassHit(hit),
       onRestore: () => undefined,
     });
+    // the shell: one handle, a part per wall / slab (holed one by one, the roof comes down without support)
+    const W = this.W, D = this.D, H = this.H, sx = this.doorSide, B = this.booth;
+    const at = (lx: number, ly: number, lz: number) => new THREE.Vector3(lx, ly - H / 2, lz + D / 2);
+    const hp = SHOWROOM.partHp;
+    this.shellH = dmg.register({
+      kind: 'building', material: 'concrete', center: this.toWorld(0, H / 2, -D / 2, new THREE.Vector3()),
+      half: new THREE.Vector3(W / 2 + 0.4, H / 2 + 0.6, D / 2 + 0.4), yaw: this.yaw, hp: Infinity, owner: this, noTarget: true,
+      colliders: this.shellCols,
+      parts: [
+        { offset: at(0, H + 0.25, -D / 2), half: new THREE.Vector3(W / 2, 0.6, D / 2), hp: hp * 1.4 },
+        { offset: at(0, H / 2, -D + 0.2), half: new THREE.Vector3(W / 2, H / 2, 0.5), hp },
+        { offset: at(-sx * (W / 2 - 0.2), H / 2, -D / 2), half: new THREE.Vector3(0.5, H / 2, D / 2), hp },
+        { offset: at(sx * (W / 2 - 0.2), H / 2, -D / 2), half: new THREE.Vector3(0.5, H / 2, D / 2), hp },
+        { offset: at(0, this.mezzY, -D + 3.3), half: new THREE.Vector3(W / 2, 0.6, 2.9), hp: hp * 0.7 },
+        { offset: at(0, B.h / 2, (B.z0 + B.z1) / 2), half: new THREE.Vector3((B.x1 - B.x0) / 2, B.h / 2, (B.z1 - B.z0) / 2), hp: hp * 0.5 },
+      ],
+      onHit: () => undefined,
+      onPartDestroyed: (_h, part, hit) => this.breakPart(part + 1, hit.dir, hit.amount),
+    });
     this.signH = dmg.register({
       kind: 'misc', material: 'neon', center: this.toWorld(this.signHome.x, this.signHome.y, this.signHome.z, new THREE.Vector3()),
       half: new THREE.Vector3(this.signW / 2, 1, 0.6), yaw: this.yaw, hp: Infinity, noTarget: true, owner: this,
       onHit: (_h, hit) => this.signHit(hit.amount, hit.dir),
     });
+  }
+
+  // ───────────────────────────── shell destruction ─────────────────────────────
+  private get hidden(): number {
+    return this.hideU.value;
+  }
+
+  partDown(p: number): boolean {
+    return ((this.hideU.value >> p) & 1) === 1;
+  }
+
+  /** Knock shell part p down: hidden, colliders off, concrete debris + dust; the roof lands on the display cars. */
+  breakPart(p: number, dir: THREE.Vector3 | null, amount: number): void {
+    if (p <= 0 || this.partDown(p)) return;
+    this.hideU.value |= 1 << p;
+    this.doom[p] = -1;
+    for (const c of this.partCols[p] ?? []) c.setEnabled(false);
+    const ctx = this.ctx;
+    const dbg = ctx.damage?.debris;
+    const W = this.W, D = this.D, H = this.H;
+    const push = Math.min(14, 3 + amount * 0.02);
+    // pieces: a grid over the part, thrown along the hit, a share of them hot-free concrete in the shell's colours
+    const piece = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, color: number, shape: 'box' | 'slab', vy: number) => {
+      if (!dbg) return;
+      this.toWorld(lx, ly, lz, _v);
+      _s.set((Math.random() - 0.5) * 3, vy + Math.random() * 2, (Math.random() - 0.5) * 3);
+      if (dir) _s.addScaledVector(_v2.copy(dir).setY(0).normalize(), push * (0.5 + Math.random() * 0.6));
+      _q.setFromAxisAngle(_up, this.yaw);
+      try {
+        dbg.spawn({ position: _v.clone(), quaternion: _q.clone(), half: new THREE.Vector3(hx, hy, hz), shape, look: 'concrete', color, velocity: _s.clone(), angular: new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4), life: 40, settle: 'rubble' });
+      } catch {
+        /* pool full */
+      }
+    };
+    const dust = (lx: number, ly: number, lz: number, k: number) => {
+      this.toWorld(lx, ly, lz, _v);
+      try {
+        ctx.fx.dust(_v, k, 0xe9dcc6);
+      } catch {
+        /* fx */
+      }
+    };
+    const sx = this.doorSide;
+    if (p === P_ROOF) {
+      // slabs drop into the hall, the cars under them are crushed, every pane left bursts, the sign goes
+      const nx = 4, nz = 3;
+      for (let i = 0; i < nx; i++)
+        for (let k = 0; k < nz; k++) piece(-W / 2 + (i + 0.5) * (W / nx), H - 0.2, -D + (k + 0.5) * (D / nz), W / nx / 2 - 0.2, 0.25, D / nz / 2 - 0.2, 0xf3dcb2, 'slab', -2);
+      for (let i = 0; i < 5; i++) dust(-W / 2 + (i + 0.5) * (W / 5), 1, -D / 2, 3.2);
+      this.breakRange(-W, W, H, null, 8);
+      this.signHit(SHOWROOM.signDp + 1, null);
+      ctx.damage?.schedule({ position: this.toWorld(0, 0.8, -D / 2, new THREE.Vector3()), radius: Math.max(W, D) * 0.55, impulse: 4, kind: 'crush', source: 'showrooms.roof', sourceRef: this }, 0.55);
+      this.toWorld(0, H / 2, -D / 2, _v);
+      ctx.events.emit('bigMoment', { position: _v.clone(), score: 0.75, kind: 'collapse', radius: Math.max(W, D) });
+      try {
+        ctx.game.slowMo(0.4, 1.2);
+      } catch {
+        /* slow-mo */
+      }
+      // the mezzanine and the booth roof go with it
+      if (!this.partDown(P_MEZZ)) this.doom[P_MEZZ] = 0.35;
+    } else if (p === P_BACK) {
+      for (let i = 0; i < 6; i++) for (let r = 0; r < 2; r++) piece(-W / 2 + (i + 0.5) * (W / 6), 1.5 + r * 4, -D + 0.2, W / 12 - 0.2, 1.8, 0.2, 0xfff4e0, 'box', 1);
+      for (let i = 0; i < 3; i++) dust(-W / 3 + i * (W / 3), 1, -D + 1, 2.6);
+      if (!this.partDown(P_MEZZ)) this.doom[P_MEZZ] = 0.4;
+    } else if (p === P_SIDE || p === P_DOORSIDE) {
+      const x = (p === P_SIDE ? -sx : sx) * (W / 2 - 0.2);
+      for (let i = 0; i < 4; i++) for (let r = 0; r < 2; r++) piece(x, 1.5 + r * 4, -D + (i + 0.5) * (D / 4), 0.2, 1.8, D / 8 - 0.2, 0xfff4e0, 'box', 1);
+      for (let i = 0; i < 3; i++) dust(x, 1, -D / 6 - i * (D / 3), 2.6);
+    } else if (p === P_MEZZ) {
+      for (let i = 0; i < 4; i++) piece(-W / 2 + (i + 0.5) * (W / 4), this.mezzY, -D + 3.3, W / 8 - 0.3, 0.16, 2.6, 0xf3dcb2, 'slab', -1);
+      dust(0, 1, -D + 3.3, 3);
+    } else if (p === P_BOOTH) {
+      const B = this.booth;
+      for (let i = 0; i < 4; i++) piece(B.x0 + (i + 0.5) * ((B.x1 - B.x0) / 4), 1.6, (B.z0 + B.z1) / 2, 0.7, 1.4, 0.12, 0x9ee0c8, 'box', 2);
+      dust(0, 1, (this.booth.z0 + this.booth.z1) / 2, 2.4);
+    }
+    // support: the roof needs the back wall and one side, or both sides
+    if (!this.partDown(P_ROOF) && this.doom[P_ROOF] < 0) {
+      const back = this.partDown(P_BACK), a = this.partDown(P_SIDE), b = this.partDown(P_DOORSIDE);
+      if ((back && (a || b)) || (a && b)) this.doom[P_ROOF] = 0.6;
+    }
+    try {
+      ctx.audio.ui('back');
+    } catch {
+      /* audio */
+    }
+    this.toWorld(0, 2, -D / 2, _v2);
+    ctx.events.emit('showrooms.wall', { site: this.id, part: PART_NAMES[p] ?? String(p), position: _v2 });
+  }
+
+  /** The whole hall down (agent / god menu): walls first, the roof on top. */
+  collapse(): void {
+    this.breakPart(P_SIDE, null, 100);
+    this.breakPart(P_BACK, null, 100);
   }
 
   private onGlassHit(hit: DamageHit): void {
@@ -522,8 +668,14 @@ export class Showroom implements ShowroomSiteInfo {
       b.setTranslation(_tp, false);
       b.setRotation(_tq, false);
     }
+    // parts that lost their support come down
+    for (let p = 1; p < this.doom.length; p++) {
+      if (this.doom[p] < 0) continue;
+      this.doom[p] -= dt;
+      if (this.doom[p] <= 0) this.breakPart(p, null, 40);
+    }
     // roller doors
-    const want = boothNear ? 1 : 0;
+    const want = boothNear && !this.partDown(P_BOOTH) ? 1 : 0;
     if (want !== this.doorOpen) {
       this.doorOpen = want > this.doorOpen ? Math.min(1, this.doorOpen + dt * 4) : Math.max(0, this.doorOpen - dt * 0.8);
       this.writeDoors();
@@ -656,13 +808,20 @@ export class Showroom implements ShowroomSiteInfo {
     if (wasOn) this.spawnNext = 0;
     this.glassH?.restore();
     this.signH?.restore();
+    if (this.hideU.value) {
+      for (let p = 1; p < this.partCols.length; p++) for (const c of this.partCols[p] ?? []) c.setEnabled(true);
+      this.hideU.value = 0;
+    }
+    this.doom.fill(-1);
+    this.shellH?.restore();
   }
 
   dispose(): void {
     this.despawnCars();
     this.glassH?.unregister();
     this.signH?.unregister();
-    this.glassH = this.signH = null;
+    this.shellH?.unregister();
+    this.glassH = this.signH = this.shellH = null;
     if (this.signBody) this.ctx.physics.removeBody(this.signBody);
     this.signBody = null;
     if (this.body) this.ctx.physics.removeBody(this.body);
@@ -670,6 +829,8 @@ export class Showroom implements ShowroomSiteInfo {
     this.paneCols.length = 0;
     this.root.removeFromParent();
     this.shell.geometry.dispose();
+    this.shellMat.dispose();
+    this.shellDepth.dispose();
     this.sign.geometry.dispose();
     this.signMat.dispose();
     this.signTex.dispose();

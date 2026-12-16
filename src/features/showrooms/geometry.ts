@@ -11,15 +11,15 @@ const _c = new THREE.Color();
 export class BoxMerger {
   private geos: THREE.BufferGeometry[] = [];
 
-  add(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, color: number, glow = 1): void {
+  add(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, color: number, glow = 1, part = 0): void {
     const g = new THREE.BoxGeometry(Math.max(0.01, sx), Math.max(0.01, sy), Math.max(0.01, sz));
     g.translate(cx, cy, cz);
-    paint(g, color, glow);
+    paint(g, color, glow, part);
     this.geos.push(g);
   }
 
-  addGeo(g: THREE.BufferGeometry, color: number, glow = 1): void {
-    paint(g, color, glow);
+  addGeo(g: THREE.BufferGeometry, color: number, glow = 1, part = 0): void {
+    paint(g, color, glow, part);
     this.geos.push(g);
   }
 
@@ -32,9 +32,10 @@ export class BoxMerger {
   }
 }
 
-function paint(g: THREE.BufferGeometry, color: number, glow: number): void {
+function paint(g: THREE.BufferGeometry, color: number, glow: number, part: number): void {
   if (g.getAttribute('uv')) g.deleteAttribute('uv');
   const n = g.getAttribute('position').count;
+  g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(n).fill(part), 1));
   const a = new Float32Array(n * 3);
   _c.setHex(color);
   for (let i = 0; i < n; i++) {
@@ -58,8 +59,37 @@ function glowMaterial(k: number): THREE.MeshStandardMaterial {
   return m;
 }
 
+/**
+ * The hall shell of ONE site: the glow material + a shadow-depth twin, both discarding the parts whose bit is set in
+ * `hide.value` (bit p = shell part p: roof, walls, mezzanine, booth knocked down). Same program for every site.
+ */
+export function shellMaterials(hide: { value: number }): { mat: THREE.MeshStandardMaterial; depth: THREE.MeshDepthMaterial } {
+  const decl = 'attribute float aPart;\nvarying float vPart;\n';
+  const cut = 'if (vPart > 0.5 && mod(floor(uHide / exp2(vPart) + 0.001), 2.0) > 0.5) discard;\n';
+  const vert = (src: string) => decl + src.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPart = aPart;');
+  const frag = (src: string) => 'uniform float uHide;\nvarying float vPart;\n' + src.replace('#include <clipping_planes_fragment>', cut + '#include <clipping_planes_fragment>');
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.uHide = hide;
+    s.vertexShader = vert(s.vertexShader);
+    s.fragmentShader = frag(s.fragmentShader).replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * 0.22 + max(vColor.rgb - 1.0, 0.0) * 1.6;',
+    );
+  };
+  mat.customProgramCacheKey = () => 'showroom-shell';
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  depth.onBeforeCompile = (s) => {
+    s.uniforms.uHide = hide;
+    s.vertexShader = vert(s.vertexShader);
+    s.fragmentShader = frag(s.fragmentShader);
+  };
+  depth.customProgramCacheKey = () => 'showroom-shell-depth';
+  return { mat, depth };
+}
+
 export function createShared(): SiteShared {
-  const shellMat = glowMaterial(0.22);
+  const shellMat = shellMaterials({ value: 0 }).mat; // warm-up twin of every site's shell material (same program)
   const paneMat = new THREE.MeshStandardMaterial({
     color: 0xbfe8f0, transparent: true, opacity: 0.26, roughness: 0.04, metalness: 0.55, depthWrite: false, side: THREE.DoubleSide,
   });
