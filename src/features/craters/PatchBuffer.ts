@@ -90,10 +90,12 @@ export class PatchBuffer {
   readonly mesh: THREE.Mesh;
   readonly pos: THREE.BufferAttribute;
   readonly nrm: THREE.BufferAttribute;
-  /** Decal buffers: aUv (2), aMark (4: kind, birth, life, seed), aMark2 (4: unitR, heat0, flags, sinkAt). */
+  /** Decal buffers: aUv (2), aMark (4: kind, birth, life, seed), aMark2 (4: unitR, heat0, flags, sinkAt),
+   *  aMark3 (4: bowl depth, rim height, lip radius (units of rc), spare): the shader's fake bowl + its sun shadow. */
   readonly uv: THREE.BufferAttribute | null = null;
   readonly mk: THREE.BufferAttribute | null = null;
   readonly mk2: THREE.BufferAttribute | null = null;
+  readonly mk3: THREE.BufferAttribute | null = null;
   /** Rim buffers: vertex colours. */
   readonly col: THREE.BufferAttribute | null = null;
   private used: Uint8Array;
@@ -119,9 +121,11 @@ export class PatchBuffer {
       for (let i = 0; i < n; i++) mk[i * 4] = -1; // every slot starts dead (collapsed in the shader)
       this.mk = dyn(new THREE.BufferAttribute(mk, 4));
       this.mk2 = dyn(new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+      this.mk3 = dyn(new THREE.BufferAttribute(new Float32Array(n * 4), 4));
       this.geo.setAttribute('aUv', this.uv);
       this.geo.setAttribute('aMark', this.mk);
       this.geo.setAttribute('aMark2', this.mk2);
+      this.geo.setAttribute('aMark3', this.mk3);
     } else {
       this.col = dyn(new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       this.geo.setAttribute('color', this.col);
@@ -192,13 +196,14 @@ export class PatchBuffer {
   }
 
   /** Flag the slot's ranges for upload (after writing its arrays). */
-  touch(s: number, what: { pos?: boolean; nrm?: boolean; uv?: boolean; mk?: boolean; mk2?: boolean; col?: boolean }): void {
+  touch(s: number, what: { pos?: boolean; nrm?: boolean; uv?: boolean; mk?: boolean; mk2?: boolean; mk3?: boolean; col?: boolean }): void {
     const v = this.T.vps;
     if (what.pos) addUpdateRange(this.pos, s * v * 3, v * 3);
     if (what.nrm) addUpdateRange(this.nrm, s * v * 3, v * 3);
     if (what.uv && this.uv) addUpdateRange(this.uv, s * v * 2, v * 2);
     if (what.mk && this.mk) addUpdateRange(this.mk, s * v * 4, v * 4);
     if (what.mk2 && this.mk2) addUpdateRange(this.mk2, s * v * 4, v * 4);
+    if (what.mk3 && this.mk3) addUpdateRange(this.mk3, s * v * 4, v * 4);
     if (what.col && this.col) addUpdateRange(this.col, s * v * 3, v * 3);
   }
 

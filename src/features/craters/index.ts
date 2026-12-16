@@ -50,6 +50,19 @@ registerGodItem({
   command: 'crater ahead 70 r 25 molten fire',
 });
 
+const COOKOFF = 'crater ahead 45 r 14 molten quiet; fleet spawn sedan x3 ahead 45';
+registerGodItem({
+  id: 'craters.cookoff',
+  tab: 'world',
+  section: 'Destruction',
+  label: 'Cook-off: cars in a molten crater',
+  icon: '♨️',
+  feature: 'craters',
+  kind: 'button',
+  onPress: () => void sys?.ctx.commands.run(COOKOFF),
+  command: COOKOFF,
+});
+
 registerGodItem({
   id: 'craters.flood',
   tab: 'world',
@@ -66,7 +79,7 @@ registerCodex({
   id: 'D04',
   title: 'Craters & scorch marks',
   pitch:
-    'Every blast leaves a mark; big ones leave craters you can jump out of. Rims are solid ramps, meteor floors glow molten and cool over a minute, nukes glass the ground, and in the rain the bowls slowly fill with muddy water you can splash through.',
+    'Every blast leaves a mark; big ones leave craters you can jump out of. Rims are solid ramps, street craters are ringed by heaved-up asphalt slabs, meteor floors glow molten and cook whatever sits in them (tyres smoke, engines catch fire, parked cars blow), nukes glass the ground, and in the rain the bowls slowly fill with muddy water you can splash through.',
   category: 'Destruction',
   feature: 'craters',
   controls: {

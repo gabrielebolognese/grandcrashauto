@@ -23,9 +23,11 @@ const MARK_VERT = /* glsl */ `
 attribute vec2 aUv;
 attribute vec4 aMark;
 attribute vec4 aMark2;
+attribute vec4 aMark3;
 varying vec2 vUv;
 varying vec4 vMark;
 varying vec4 vMark2;
+varying vec4 vMark3;
 varying vec3 vN;
 varying vec3 vWorld;
 #include <fog_pars_vertex>
@@ -33,6 +35,7 @@ void main() {
   vUv = aUv;
   vMark = aMark;
   vMark2 = aMark2;
+  vMark3 = aMark3;
   vN = normalize(mat3(modelMatrix) * normal);
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
@@ -75,6 +78,7 @@ uniform float uNight;
 varying vec2 vUv;
 varying vec4 vMark;
 varying vec4 vMark2;
+varying vec4 vMark3;
 varying vec3 vN;
 varying vec3 vWorld;
 #include <fog_pars_fragment>
@@ -107,6 +111,8 @@ const vec3 SOIL = vec3(0.2, 0.13, 0.075);
 const vec3 DUST = vec3(0.4, 0.35, 0.28);
 const vec3 GLASS = vec3(0.012, 0.03, 0.024);
 const vec3 CRUST = vec3(0.028, 0.022, 0.02);
+/** Shadowed ground: dark and cool (the game's shade is lavender-blue, never black). */
+const vec3 SHADE = vec3(0.018, 0.02, 0.036);
 
 void main() {
   float kind = vMark.x;
@@ -141,10 +147,39 @@ void main() {
     glow += vec3(1.0, 0.3, 0.06) * step(0.986, h12(floor(m * 2.5) + seed)) * exp(-age / 6.0) * 2.5 * a;
   } else if (kind < 3.5 || kind > 6.5) {
     // ── craters (1 crater · 2 molten · 3 glass · 7 dirt): floor, wall foot AO, rim blanket, ejecta rays
-    float cut = mod(flags, 2.0);            // bit 0: a real (terrain) bowl under it
+    float cut = mod(flags, 2.0);                // bit 0: a real (terrain) bowl under it
+    float paved = step(3.5, mod(flags, 8.0));   // bit 2: a street / plaza (broken asphalt slabs)
     float dirt = step(6.5, kind);
+    float D = vMark3.x, rimU = vMark3.y, L = max(vMark3.z, 0.3);
     float n = fbm(vUv * 3.0 + seed * 7.0);
     float n2 = vn(m * 0.8 + seed * 19.0);
+    // The bowl. A rim-mesh crater lies on flat ground, so its paraboloid (depth D, lip L, units of rc) is FAKED:
+    // its normal shades the walls (the sun side dark, the far wall lit) and the sun shadow of the wall + rim is
+    // solved analytically: a crescent that swings round with the time of day. Terrain cuts have the real slope
+    // in N already: they only get the shadow.
+    float inBowl = 1.0 - smoothstep(L - 0.05, L + 0.02, rho);
+    vec3 Nb = N;
+    if (cut < 0.5) {
+      float g = 2.0 * D / (L * L);
+      Nb = normalize(mix(N, normalize(vec3(-g * vUv.x, 1.0, -g * vUv.y)), inBowl));
+    }
+    float sunK = (1.0 - uNight) * smoothstep(0.01, 0.1, uSunDir.y);
+    float flatL = 0.38 + 0.62 * max(dot(N, uSunDir), 0.0);
+    float rel = (0.38 + 0.62 * max(dot(Nb, uSunDir), 0.0)) / flatL;
+    float litB = lit * mix(1.0, rel, sunK);
+    float sh = 0.0;
+    float C = L + (1.0 - cut) * 0.15;           // the rim crest (rim meshes: 0.97 rc; cuts: the lip)
+    vec2 s2 = uSunDir.xz;
+    float sl = length(s2);
+    if (sunK > 0.0 && sl > 1e-3 && rho < C) {
+      vec2 sd = s2 / sl;
+      float ps = dot(vUv, sd);
+      float tc = -ps + sqrt(max(ps * ps - rho * rho + C * C, 0.0)); // run to the crest, toward the sun
+      float z = rho < L ? -D * (1.0 - rho * rho / (L * L)) : rimU * (1.0 - cut) * clamp((rho - L) / 0.15, 0.0, 1.0);
+      float clear = z + tc * uSunDir.y / sl - rimU;                   // the sun ray's height over the crest
+      float w = max(0.3 / R, 0.006);
+      sh = (1.0 - smoothstep(-w, w, clear)) * (1.0 - smoothstep(C - 0.06, C, rho)) * sunK;
+    }
     float nr = 19.0 + floor(seed * 9.0);
     float sw = fbm(vec2(ang * 2.0, rho * 1.5) + seed * 3.0);
     float ray = pow(0.5 + 0.5 * sin(ang * nr + sw * 7.0), 7.0);
@@ -154,13 +189,27 @@ void main() {
     float bowl = mix(0.5, 0.88, 1.0 - smoothstep(0.0, 0.82, rho));
     float ao = (1.0 - cut) * smoothstep(0.5, 0.8, rho) * (1.0 - smoothstep(0.8, 0.9, rho));
     vec3 floorC = mix(ASH, SOOT, 0.55 + 0.45 * n);
-    float floorA = floorM * bowl * (0.85 + 0.25 * n2);
+    // the sunlit far wall shows more of the ground through the soot
+    float floorA = floorM * bowl * (0.85 + 0.25 * n2) * (1.0 - 0.35 * clamp(rel - 1.0, 0.0, 1.0) * sunK * (1.0 - cut));
     vec3 soilC = mix(SOIL, ASH, 0.3 + 0.45 * n2);
     if (dirt > 0.5) { floorC = DUST; floorA *= 0.5; soilC = mix(DUST, SOIL, 0.4 * n2); }
-    over(floorC * lit, floorA);
-    over(SOOT * lit, ao * 0.55 * (1.0 - dirt));
+    over(floorC * litB, floorA);
+    over(SOOT * litB, ao * 0.55 * (1.0 - dirt));
     over(soilC * lit, (blanket * (0.55 + 0.35 * n) + ej * 0.55) * mix(0.45, 0.8, cut));
     over(SOOT * lit, (1.0 - dirt) * ej * 0.5 * (1.0 - smoothstep(1.0, 1.9, rho)));
+    float band = paved * (1.0 - cut) * smoothstep(0.5, 0.66, rho + 0.08 * n) * (1.0 - smoothstep(1.12, 1.32 + 0.2 * n, rho));
+    if (band > 0.001) {
+      // broken asphalt: slabs heaved up round the edge, each tilted its own way (catching or losing the sun),
+      // black cracks between them, soil where a slab is gone
+      float cs = clamp(0.11 * R, 0.45, 3.5);
+      vec2 cl = cells(m / cs + seed * 13.0);
+      vec3 pn = normalize(vec3(h12(vec2(cl.y, 1.7)) - 0.5, 1.1, h12(vec2(cl.y, 5.3)) - 0.5) + vec3(vUv.x, 0.0, vUv.y) * (0.45 / max(rho, 0.3)));
+      float pr = (0.38 + 0.62 * max(dot(pn, uSunDir), 0.0)) / flatL;
+      over(SHADE * lit, clamp(1.0 - pr, 0.0, 0.55) * band * (0.4 + 0.6 * sunK));
+      glow += vec3(0.05, 0.05, 0.055) * clamp(pr - 1.0, 0.0, 0.8) * band * lit * sunK;
+      over(SOOT * lit, (1.0 - smoothstep(0.0, 0.06, cl.x)) * band * 0.92);
+      over(soilC * lit, step(0.8, cl.y) * band * smoothstep(0.6, 0.72, rho) * 0.9);
+    }
     if (kind > 2.5 && kind < 3.5) {
       // glass: the fused floor of a nuke, dark green-black with a sun glint and a sky sheen
       float gm = 1.0 - smoothstep(0.42, 0.6, rho + 0.06 * n);
@@ -172,6 +221,9 @@ void main() {
       over(GLASS * lit, gm * 0.95);
       glow += (uSunColor * spec + vec3(0.3, 0.42, 0.5) * fr * 0.45 * (1.0 - 0.8 * uNight)) * gm;
     }
+    // the wall's shadow + the faked self-shading, over everything below (the ground keeps its own light)
+    over(SHADE * lit, sh * 0.6);
+    over(SHADE * lit, clamp(1.0 - rel, 0.0, 0.6) * inBowl * (1.0 - cut) * (1.0 - sh) * sunK);
     if (heat > 0.004) {
       // molten: a dark crust broken by glowing cracks, cooling over a minute (low quality: ridged noise)
       float hot = 1.0 - smoothstep(0.5, 0.95, rho + 0.1 * n);

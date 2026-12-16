@@ -326,7 +326,7 @@ export class FuelTrail {
       } catch {
         /* D05 not ready */
       }
-      this.ctx.damage?.apply({ position: _p, radius: 2.2, impulse: 0, damage: F.heatDp, kind: 'fire', source: 'vehicle.fuel', push: false });
+      this.ctx.damage?.apply({ position: _p, radius: 2.2, impulse: 0, damage: F.heatDp, kind: 'fire', source: 'vehicle.fuel', push: false, noDedupe: true });
     }
     // fronts reaching the vehicles still drawing their chains
     for (const c of this.chains.values()) {

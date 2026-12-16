@@ -338,7 +338,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     rims, fuelFires + duck-typed `ctx.fire.ignite` for rc ≥ 12 with fire, smoke wisps / embers / steam (fx kit pools),
     rim dirt kicked up by the car, pond spray (`fx.spraySheet`). `agent.ts` = `crater …` (terra's `crater` routes here
     via a marked T6 hook in `src/features/terra/index.ts`), also `craters …` / `scorch …`.
-  - Codex D04, god items World ▸ Destruction ▸ Molten crater ahead / Flood the craters, endpoint `D04.md`.
+  - Codex D04, god items World ▸ Destruction ▸ Molten crater ahead / Cook-off / Flood the craters, endpoint `D04.md`.
+  - D04 queue item (polish, the feature itself came from the ASK): `aMark3` per decal vertex (bowl depth, rim, lip in
+    units of rc; flags bit 2 = paved). The shader FAKES the paraboloid bowl of rim-mesh craters (virtual normal →
+    relative darkening of the sun-side wall, `CRATERS.bowlK` 0.25) and solves the sun shadow of wall + rim
+    analytically (ray to the crest circle vs rim height: a crescent at low sun, ~nothing at noon); cuts get only the
+    shadow (their N is real). Paved craters: broken asphalt slabs (cells, per-slab tilt shading, cracks, missing slabs
+    = soil). Rim mesh `castShadow` (`rimShadows`). Hot floors bite: `heatTick` every 0.5 s, heat ≥ `hotMin` → D01
+    query (vehicle / trailer / tree / prop / creature / misc / plane / train / pipe, ≤ 8) → one DIRECTED 'lava' hit
+    each (r 1.5, `hotDp` × heat, × 2 on metal), source `craters.heat` (own listener skips it); tyre smoke + embers
+    from the player's wheels in a hot bowl.
   - NEVER SEEN IN A BROWSER: the one smoke run (`--params "fleet=crater ahead 45 r 12 molten fire;wait 1;crater fill
     0.7"`) booted to driving with no shader / D04 errors (87 programs) but starved before the first screenshot (CPU
     100 %). First live look: `teleport downtown; crater ahead 50 r 16; wait 1; gas 6` (rim kicker), `farms go; wait 3;
@@ -450,6 +459,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Debris root + rubble root + tank root are top-level groups shifted by core; dynamic instances are written as
   `bodyPos − root.position`; roots re-base (rewrite settled matrices) once they drift > 4 km.
 - `DamageHit` and the `damage.hit` payload are reused per recursion depth (max 6, deeper applies are deferred).
+- D01's dedupe ring is POSITION-only (kind-agnostic): any steady tick (fire, lava, heat) must pass `noDedupe: true`,
+  else a legacy explosion right there (a car blowing up in the fire) is skipped as its echo. FuelTrail, FleetSystem
+  fire spread and FireRiver ticks have it. Big-radius ticks also wake other listeners (rivers: dam bursts ≥ 60 m):
+  prefer small DIRECTED hits (`target`) per handle from `query`.
 - `fx.blast` is a METHOD of the fx system (F01 reads `this.kit`): never call it detached (`const b = fx.blast; b()`
   threw in `city blast` until D02-b), use `fx.blast(...)` or `.call(ctx.fx, …)`.
 - F03 reads an `Object3D` subject only while it has a parent (`readSubject`: `!o.parent` = no subject).
@@ -489,7 +502,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   a `FleetVehicle` + X01 'ai' host + the same Turret math), the miner's bed tipping (V, like TipperRig), a machine HUD
   (speed / reload / turret compass), F in car mode next to a parked machine (needs a core interact hook), track
   tread scrolling (needs a FleetMaterial flag), excavator lifting cars by the bucket.
-- D04: tune live in ?debug `CONFIG.features.craters` (rcK, cutMin, buildMs, caps, coolS, fillS). Ideas: crater rims in
+- D04: tune live in ?debug `CONFIG.features.craters` (rcK, cutMin, buildMs, caps, coolS, fillS, bowlK, hotDp). Still
+  NEVER SEEN in a browser (incl. the bowl shading / slabs / cook-off): first live look `teleport downtown; time 18:30;
+  crater ahead 45 r 14 molten quiet; fleet spawn sedan x3 ahead 45` (= Tab ▸ World ▸ Destruction ▸ Cook-off). Ideas: crater rims in
   the city could push lamp posts (D01 crush on props in the rim ring), snow-filled craters, a T3 terrain shading hook
   (like E01's `modShade`) so cut bowls show soil in the terrain colours instead of only my decal tint.
 - **V08 slice C (its queue item)**: AI equip (`mounts.equip(handle, preset)` for fleet vehicles: Hardware already takes

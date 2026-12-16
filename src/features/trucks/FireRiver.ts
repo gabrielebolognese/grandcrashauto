@@ -123,7 +123,7 @@ export class FireRiver {
       q.tick -= dt;
       if (q.tick <= 0 && dmg) {
         q.tick = 0.5;
-        dmg.apply({ position: q.p, radius: TRUCKS.riverReach, impulse: 0, damage: TRUCKS.riverDps * 0.5, kind: 'fire', source: 'trucks.fire', falloff: 'smooth', push: false });
+        dmg.apply({ position: q.p, radius: TRUCKS.riverReach, impulse: 0, damage: TRUCKS.riverDps * 0.5, kind: 'fire', source: 'trucks.fire', falloff: 'smooth', push: false, noDedupe: true });
       }
     }
   }

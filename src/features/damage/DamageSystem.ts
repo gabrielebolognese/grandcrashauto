@@ -425,14 +425,16 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const exP = typeof exSlider === 'number' && Number.isFinite(exSlider) ? Math.max(0, exSlider) : 1;
     const r = Math.max(0, input.radius) * (exP !== 1 ? Math.cbrt(exP) : 1);
     const ox = this.originX, oz = this.originZ;
-    // dedupe ring (legacy events within 0.35 s and max(3 m, 0.3 r) of this apply are skipped)
-    const ri = this.ringHead * 5;
-    this.ring[ri] = p.x + ox;
-    this.ring[ri + 1] = p.y;
-    this.ring[ri + 2] = p.z + oz;
-    this.ring[ri + 3] = r;
-    this.ring[ri + 4] = this.clock;
-    this.ringHead = (this.ringHead + 1) % RING;
+    // dedupe ring (legacy events within 0.35 s and max(3 m, 0.3 r) of this apply are skipped); steady ticks stay out
+    if (!input.noDedupe) {
+      const ri = this.ringHead * 5;
+      this.ring[ri] = p.x + ox;
+      this.ring[ri + 1] = p.y;
+      this.ring[ri + 2] = p.z + oz;
+      this.ring[ri + 3] = r;
+      this.ring[ri + 4] = this.clock;
+      this.ringHead = (this.ringHead + 1) % RING;
+    }
 
     const power = (Number.isFinite(cfg.powerScale) ? Math.max(0, cfg.powerScale) : 1) * exP;
     const kScale = (cfg.kindScale as Record<string, number>)[kind] ?? 1;
@@ -892,6 +894,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     inp.push = undefined;
     inp.legacyEvent = undefined;
     inp.skip = undefined;
+    inp.noDedupe = undefined;
     this.queued++;
     return q;
   }
@@ -916,6 +919,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     inp.push = src.push;
     inp.legacyEvent = src.legacyEvent;
     inp.skip = src.skip;
+    inp.noDedupe = src.noDedupe;
   }
 
   schedule(input: DamageInput, delayS: number): void {

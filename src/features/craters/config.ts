@@ -52,6 +52,15 @@ export const CRATERS = defineFeatureConfig('craters', {
   maxFill: 0.4,
   /** Rim rubble heaps (D01 rubble, drivable) for craters at least this big (rc, m). */
   rubbleMinRc: 20,
+  /** Depth (units of rc) of the bowl the decal shader FAKES on flat ground (rim-mesh craters): shading + sun shadow. */
+  bowlK: 0.25,
+  /** Rims cast shadows (1 draw in the shadow pass while a rim exists). Read at init. */
+  rimShadows: true,
+  /** Hot floors bite: above this heat (0..1) a molten bowl cooks what sits in it (D01 'lava', every 0.5 s)… */
+  hotMin: 0.25,
+  /** …with this many damage points per tick at full heat (× 2 on metal: player car engine fire after ~3 s, a
+   *  120 hp sedan blows after ~6 s). */
+  hotDp: 5,
 });
 
 export type CratersCfg = typeof CRATERS;

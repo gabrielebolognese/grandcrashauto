@@ -36,6 +36,9 @@ export interface DamageInput {
   velocity?: THREE.Vector3; falloff?: 'linear' | 'smooth' | 'none'; push?: boolean;
   /** Also emit the old `explosion` event (props, NPCs, audio, towers react). Default false. */
   legacyEvent?: boolean;
+  /** Steady ticks (D04 hot crater floors, fires): never enters the dedupe ring, so a legacy explosion event right
+   *  there (a car blowing up in the bowl) is not mistaken for this apply's echo and skipped. */
+  noDedupe?: boolean;
 }
 
 /** One target's share of an apply(). REUSED: copy what you keep. */

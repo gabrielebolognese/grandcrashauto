@@ -704,7 +704,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const dmg = this.ctx.damage;
     if (!dmg) return;
     if (otherFleet && otherFleet.alive && !otherFleet.dead && otherFleet.destructible) {
-      dmg.apply({ position: otherFleet.position, radius: 1, impulse: 0, damage: 35, kind: 'fire', target: otherFleet.destructible, source: 'fleet.fire', push: false });
+      dmg.apply({ position: otherFleet.position, radius: 1, impulse: 0, damage: 35, kind: 'fire', target: otherFleet.destructible, source: 'fleet.fire', push: false, noDedupe: true });
       if (otherFleet.dp > otherFleet.def.hp * 0.5) this.ignite(otherFleet);
       return;
     }
@@ -712,7 +712,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     if (!other) return;
     const t = other.translation();
     _pt.set((t.x + v.position.x) / 2, (t.y + v.position.y) / 2 + 0.5, (t.z + v.position.z) / 2);
-    dmg.apply({ position: _pt, radius: 2.5, impulse: 0, damage: 18, kind: 'fire', source: 'fleet.fire', sourceRef: v, push: false });
+    dmg.apply({ position: _pt, radius: 2.5, impulse: 0, damage: 18, kind: 'fire', source: 'fleet.fire', sourceRef: v, push: false, noDedupe: true });
   }
 
   // ─────────────────────────────── budget / freeze / despawn ───────────────────────────────

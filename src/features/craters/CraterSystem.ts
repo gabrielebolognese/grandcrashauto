@@ -8,7 +8,7 @@ import { CELL, RAMP } from '../../fx/textures';
 import type { FxKit } from '../../fx/kit';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import type { DamageInput } from '../damage/types';
+import type { DamageInput, DestructibleHandle, DestructibleKind } from '../damage/types';
 import { CRATERS } from './config';
 import { createMarkMaterial, createPondMaterial, createRimMaterial, MARK_KIND, MARK_UNIFORMS } from './materials';
 import { PatchBuffer, PatchTemplate } from './PatchBuffer';
@@ -51,6 +51,14 @@ function rimProfile(rho: number): number {
 }
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+
+/** Hot floors bite (heatTick): D01 'lava' on what sits in a glowing bowl, never the buildings round it. */
+const HEAT_SRC = 'craters.heat';
+const HEAT_KINDS: readonly DestructibleKind[] = ['vehicle', 'trailer', 'tree', 'prop', 'creature', 'misc', 'plane', 'train', 'pipe'];
+const skipHeat = (h: DestructibleHandle): boolean => {
+  const k = h.spec.kind;
+  return k === 'building' || k === 'structure' || k === 'wonder' || k === 'glass' || k === 'ship';
+};
 
 class Rec {
   id = 0;
@@ -164,6 +172,13 @@ export class CraterSystem implements FeatureSystem, ICraters {
   private offs: (() => void)[] = [];
   private perfBuild = -1;
   private perfFx = -1;
+  private heatPhase = false;
+  private smokeT = 0;
+  private readonly near: DestructibleHandle[] = [];
+  private readonly heatIn: DamageInput = {
+    position: new THREE.Vector3(), radius: 0, impulse: 0, kind: 'lava', damage: 0, source: HEAT_SRC,
+    falloff: 'none', push: false, noDedupe: true, skip: skipHeat,
+  };
 
   constructor(readonly ctx: GameContext) {}
 
@@ -185,6 +200,9 @@ export class CraterSystem implements FeatureSystem, ICraters {
       m.raycast = noRaycast; // bounds change all the time: physics rays see the rim hulls instead
       this.root.add(m);
     }
+    // the raised soil ring throws its shadow (1 draw in the shadow pass while a rim exists; the bowl's own shadow is
+    // solved in the decal shader)
+    this.rimBuf.mesh.castShadow = CRATERS.rimShadows;
     // ground decals and ponds open the transparent pass: smoke, fire and glass drawn later blend OVER them
     this.craterBuf.mesh.renderOrder = -30;
     this.markBuf.mesh.renderOrder = -29;
@@ -209,7 +227,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
     ctx.engine.scene.add(this.root);
     warmMaterials(ctx, [
       { material: this.markMat, geometry: this.markBuf.geo },
-      { material: this.rimMat, geometry: this.rimBuf.geo },
+      { material: this.rimMat, geometry: this.rimBuf.geo, shadow: true },
       { material: this.pondMat, instanced: 'color', geometry: disc },
     ]);
     this.tokens = CRATERS.cutBurst;
@@ -327,7 +345,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
   // ─────────────────────────────── D01 listener ───────────────────────────────
 
   private onHit(i: Readonly<DamageInput>, surface: 'ground' | 'water' | 'air'): void {
-    if (!this.ready || !CRATERS.enabled || surface !== 'ground') return;
+    if (!this.ready || !CRATERS.enabled || surface !== 'ground' || i.source === HEAT_SRC) return;
     const kind = i.kind;
     if (kind !== 'explosion' && kind !== 'crush' && kind !== 'lava') return;
     const r = i.radius;
@@ -803,8 +821,25 @@ export class CraterSystem implements FeatureSystem, ICraters {
     const uv = buf.uv!.array as Float32Array;
     const mk = buf.mk!.array as Float32Array;
     const mk2 = buf.mk2!.array as Float32Array;
+    const mk3 = buf.mk3!.array as Float32Array;
     const base = r.slot * T.vps;
-    const flags = (r.cut ? 1 : 0) + (r.hasRim ? 2 : 0);
+    const flags = (r.cut ? 1 : 0) + (r.hasRim ? 2 : 0) + (r.paved ? 4 : 0);
+    // the bowl the shader fakes (rim meshes on flat ground) or shades (real cuts): depth, rim, lip (units of rc)
+    let bD = 0, bRim = 0, bLip = 0.82;
+    if (r.big) {
+      const u = 1 / Math.max(0.5, r.r);
+      if (r.cut) {
+        bD = Math.min(1.5, r.depth * u);
+        bRim = r.rim * u;
+        bLip = 1;
+      } else if (r.hasRim) {
+        bD = CRATERS.bowlK;
+        bRim = rim * u;
+      } else {
+        bD = CRATERS.bowlK * 0.4;
+        bLip = 0.9;
+      }
+    }
     for (let k = 0; k < T.vps; k++) {
       let h = r.h[k];
       let u = T.ox[k], v = T.oz[k];
@@ -828,9 +863,12 @@ export class CraterSystem implements FeatureSystem, ICraters {
       mk2[i * 4 + 1] = r.heat;
       mk2[i * 4 + 2] = flags;
       mk2[i * 4 + 3] = r.state === 3 ? r.sinkAt : 0;
+      mk3[i * 4] = bD;
+      mk3[i * 4 + 1] = bRim;
+      mk3[i * 4 + 2] = bLip;
     }
     buf.normals(r.slot);
-    buf.touch(r.slot, { pos: true, nrm: true, uv: true, mk: true, mk2: true });
+    buf.touch(r.slot, { pos: true, nrm: true, uv: true, mk: true, mk2: true, mk3: true });
   }
 
   /** The rim ring (lit soil), `sink` 0..1 lowers it into the ground. */
@@ -1100,12 +1138,61 @@ export class CraterSystem implements FeatureSystem, ICraters {
         this.colTick = 2;
         this.manageBodies();
       }
+      this.heatPhase = !this.heatPhase;
+      if (this.heatPhase && this.craters.length) {
+        try {
+          this.heatTick();
+        } catch (err) {
+          reportError('[craters] hot floor tick failed', err);
+        }
+      }
     }
     if (this.craters.length) {
       perf.begin(this.perfFx);
       this.fxTick(dt);
       perf.end(this.perfFx);
     }
+  }
+
+  /** Molten heat now (0..1+, cools e^(−age/coolS)). */
+  private heatOf(r: Rec): number {
+    return r.heat > 0 ? r.heat * Math.exp(-(this.clock - r.birth) / Math.max(1, CRATERS.coolS)) : 0;
+  }
+
+  /**
+   * Hot floors bite (every 0.5 s): a glowing bowl cooks what sits in it through D01 'lava' (fleet cars smoke, burn
+   * and blow, the player's engine heats up to a fire, a leaking car lights its fuel trail). One small DIRECTED hit
+   * per thing found in the bowl (D01 query, ≤ 8 per crater): no big-radius event for the other listeners (rivers
+   * would take a nuke crater's tick for a dam-buster), never the buildings round it; our own listener ignores the
+   * source, and the ticks stay out of D01's dedupe ring (a car blowing up in the bowl is not taken for an echo).
+   */
+  private heatTick(): void {
+    const dmg = this.ctx.damage;
+    if (!dmg || !(CRATERS.hotDp > 0)) return;
+    const off = this.ctx.origin.offset;
+    const f = this.focus(_e);
+    const inp = this.heatIn;
+    const near = this.near;
+    for (const r of this.craters) {
+      if (r.state !== 2 || r.kind === K.dirt) continue;
+      const heat = this.heatOf(r);
+      if (heat < CRATERS.hotMin) continue;
+      const cx = r.ax - off.x, cz = r.az - off.z;
+      if (len2(cx - f.x, cz - f.z) > 600 + r.r) continue;
+      _v.set(cx, r.y + 0.6, cz);
+      const n = Math.min(8, dmg.query(_v, 0.75 * r.r, near, HEAT_KINDS));
+      inp.radius = 1.5;
+      inp.damage = CRATERS.hotDp * Math.min(1, heat);
+      for (let i = 0; i < n; i++) {
+        const h = near[i];
+        if (h.dead || skipHeat(h)) continue;
+        inp.position.copy(h.spec.center);
+        inp.target = h;
+        dmg.apply(inp);
+      }
+      inp.target = undefined;
+    }
+    near.length = 0;
   }
 
   private stepSinking(): void {
@@ -1166,6 +1253,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
     const car = ctx.game.mode === 'car' && ctx.vehicle?.active ? ctx.vehicle.state : null;
     this.dustT -= dt;
     this.sprayT -= dt;
+    this.smokeT -= dt;
     for (const r of this.craters) {
       if (r.state !== 2) continue;
       const cx = r.ax - off.x, cz = r.az - off.z;
@@ -1204,6 +1292,13 @@ export class CraterSystem implements FeatureSystem, ICraters {
           this.sprayT = 0.3;
           ctx.fx.steam?.(_v, 3);
         }
+      }
+      // a glowing floor under the tyres: they smoke and spit embers (heatTick cooks the car meanwhile)
+      if (k && heat > CRATERS.hotMin * 0.6 && d < 0.8 * r.r && this.smokeT <= 0) {
+        this.smokeT = 0.07 / q;
+        const ws = car.wheels;
+        const wh = ws.length ? ws[(Math.random() * ws.length) | 0] : null;
+        if (wh && wh.contact && Math.abs(wh.position.y - r.y) < 4 + r.depth) this.tyreSmoke(k, wh.position, heat);
       }
       // dirt kicked up driving over the rim
       if (r.hasRim && this.dustT <= 0 && speed > 5) {
@@ -1266,6 +1361,47 @@ export class CraterSystem implements FeatureSystem, ICraters {
       e.ramp = RAMP.EMBER;
       e.heat = 2.2;
       e.tint(1, 0.45, 0.12, 1);
+      k.glow.emit(e, k.time);
+    }
+  }
+
+  /** Tyres on a molten floor: grey-white smoke rolling off the wheel, now and then an ember. */
+  private tyreSmoke(k: FxKit, p: THREE.Vector3, heat: number): void {
+    const s = k.s.reset();
+    s.x = p.x + rnd(-0.25, 0.25);
+    s.y = p.y + 0.15;
+    s.z = p.z + rnd(-0.25, 0.25);
+    s.vx = rnd(-0.7, 0.7);
+    s.vy = rnd(1.4, 3);
+    s.vz = rnd(-0.7, 0.7);
+    s.air(0.45, k.wind, 0.6);
+    s.size0 = rnd(0.45, 0.85);
+    s.size1 = s.size0 * rnd(3, 4.5);
+    s.life = rnd(1.5, 2.8);
+    s.rot = rnd(0, 6.28);
+    s.spin = rnd(-0.7, 0.7);
+    s.turb = 0.4;
+    s.cell = Math.random() < 0.5 ? CELL.SMOKE_A : CELL.SMOKE_B;
+    s.ramp = RAMP.SMOKE_LIGHT;
+    s.tint(0.8, 0.78, 0.76, 0.55);
+    k.main.emit(s, k.time);
+    if (Math.random() < 0.3 * Math.min(1, heat * 2)) {
+      const e = k.s.reset();
+      e.x = p.x;
+      e.y = p.y + 0.1;
+      e.z = p.z;
+      e.vx = rnd(-2, 2);
+      e.vy = rnd(2, 5);
+      e.vz = rnd(-2, 2);
+      e.air(0.6, k.wind, -2);
+      e.size0 = rnd(0.1, 0.25);
+      e.size1 = 0.04;
+      e.life = rnd(0.6, 1.4);
+      e.stretch = 0.04;
+      e.cell = CELL.SPARK;
+      e.ramp = RAMP.EMBER;
+      e.heat = 2;
+      e.tint(1, 0.5, 0.15, 1);
       k.glow.emit(e, k.time);
     }
   }

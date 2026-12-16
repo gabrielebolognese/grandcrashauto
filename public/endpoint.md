@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 436 · 2026-12-16
+Endpoint version: 437 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1424,6 +1424,14 @@ with a 1.9 m rim right across the lanes, a nuke → 245 m with a 12 m rim and a 
   fall, rubble heaps sit on the rim, burning debris in the floor. Drive down in and race up the far wall.
 - **Molten floors** (meteors, lava, nukes): a dark crust broken by glowing orange cracks that cool over a minute,
   embers popping, smoke wisps; rain on a hot crater boils off as steam.
+- **Hot floors bite.** While a floor still glows (about 30 s after a meteor), whatever sits in the bowl cooks: tyres
+  smoke and spit embers, your engine overheats and catches fire within a few seconds, traffic cars smoke, burn and
+  blow up, and a leaking car lights its own fuel trail. Drive through fast, or wait for it to go dark.
+- **Bowls that look deep.** On streets the ground under a crater stays flat, so the bowl is painted with its own
+  light: the wall facing the sun is bright, the other side dark, and the rim's shadow falls into the bowl as a
+  crescent that swings round with the time of day (long and dramatic at `time 07:30` / `time 18:30`, almost gone at
+  noon). Rims cast real shadows. Street, plaza and highway craters are ringed by **heaved-up asphalt slabs** with
+  black cracks between them.
 - **Rain fills them**: in the rain, bowls slowly fill with muddy water (to 40 % of the way up the rim in ~3 min,
   rain rings on the surface); drive through and it sprays.
 - Viaduct and highway decks only get scorch marks; water hits leave nothing (the sea handles those). A blast inside an
@@ -1450,6 +1458,11 @@ Other features call `ctx.craters.add({ position, radius, kind, rim, depth, fire,
 wait 2; gas 8` (farmland: a real 80 m bowl with a glowing floor; the monster truck drops in and climbs the far wall). City
 version (rim mesh): `teleport downtown; crater ahead 70 r 16; wait 1; gas 6; turbo 2` → the car hits the rim and flies
 over the bowl. Rain version: `weather rain; crater ahead 60 r 20; crater fill 0.8; wait 1; gas 5`.
+
+**Filmable scene · "cook-off":** `teleport downtown; time 18:30; weather clear; crater ahead 45 r 14 molten quiet;
+fleet spawn sedan x3 ahead 45; wait 8` (three cars parked in a glowing bowl: tyre smoke, then they burn and blow up one
+by one; the long evening sun throws the rim's crescent shadow across the slabs). Drive in yourself: `crater ahead 40
+r 14 molten; wait 1; gas 3` and stop in the middle (your engine catches fire).
 
 ### D07 · Controlled demolition
 
@@ -5858,6 +5871,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v437 · 2026-12-16:** Street craters now read as real bowls: a sunlit far wall, a rim shadow crescent that swings with the time of day, heaved-up asphalt slabs, and rims cast shadows. Glowing molten floors cook whatever sits in them (tyres smoke, engines catch fire, parked cars blow): try Tab ▸ World ▸ Destruction ▸ Cook-off, or crater ahead 45 r 14 molten.
 
 - **v436 · 2026-12-16:** Glowing biomes now light their water: in the Neon titan forest (biome go neontitan) rivers and lakes glow pink and violet at night with pulses of light flowing downstream, and every splash, skip or blast sends a ring of light racing across the water. B23 neon and B14 violet water glows softly after dusk.
 
