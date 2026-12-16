@@ -1,7 +1,7 @@
 import type { VehicleDef } from '../fleet/types';
 import { PART } from '../fleet/types';
 import { ax, def } from '../fleet/defs/common';
-import { buildMiner, buildTank, MINER, TANK } from './geo';
+import { buildDozer, buildExcavator, buildMiner, buildTank, DOZER, EXCAV, MINER, TANK } from './geo';
 import type { HeavyKind, MachineKind } from './types';
 
 /**
@@ -33,6 +33,54 @@ export const TANK_DEF: VehicleDef = {
     { x: 0, y: 2.2, z: TANK.ring.z - 0.15, hx: 1.3, hy: 0.44, hz: 2.1 }, // turret
   ],
   exhausts: [{ x: 0.6, y: 1.5, z: -3.85 }, { x: -0.6, y: 1.5, z: -3.85 }],
+};
+
+const BUILDER_PAL = ['#f2b705', '#ff9a2a', '#e8e3d6', '#ff7a6b', '#9ee0c8', '#5cc8d6'];
+
+/** Rook Grader: a 32 t bulldozer, 18 km/h, 4.4 m blade with 1.2 m of lift (the blade box = the 4th collider). */
+export const DOZER_DEF: VehicleDef = {
+  ...def({
+    id: 'dozer', name: 'Rook Grader', brand: 'Rook', cls: 'machine', icon: '🚜', mass: 32000, hp: 1500,
+    axles: DOZER.wheelZ.map((z) => ax(z, DOZER.trackX, DOZER.wheelR, DOZER.wheelW, false, 1 / 5)),
+    body: {
+      length: DOZER.L, width: DOZER.W, height: DOZER.height, ground: 0.4, noseH: 1.6, tailH: 1.6, hoodLen: 2.3, hoodH: 2.1, wsRake: 0.1,
+      roofLen: 1.7, rearRake: 0.1, deckLen: 0.6, cabinInset: 0.1, round: 0.05, wedge: 0, doors: 0, lamps: 'square', trim: 'black', palette: BUILDER_PAL,
+    },
+    engine: { torquePerT: 40, redline: 2200, topKmh: 18, brake: 1 },
+    handling: { ...H, comH: 1.0, stiffness: 1.2, damping: 1.4, rest: 0.36, travel: 0.2 },
+    seats: 1, sound: 'diesel', explodes: { radius: 12, impulse: 14 },
+  }),
+  build: buildDozer,
+  hidden: true,
+  colliders: [
+    { x: 0, y: 1.2, z: -0.2, hx: 1.7, hy: 0.7, hz: 2.35 }, // tracks + frame
+    { x: 0, y: 2.45, z: -0.95, hx: 0.95, hy: 0.85, hz: 0.85 }, // cab
+    { x: 0, y: 1.6, z: 1.15, hx: 0.85, hy: 0.55, hz: 1.2 }, // hood
+    { x: 0, y: DOZER.blade.y + 0.15, z: DOZER.blade.z, hx: DOZER.blade.hx, hy: 0.65, hz: DOZER.blade.hz }, // blade (Blade moves it)
+  ],
+  exhausts: [{ x: -0.45, y: 3.3, z: 1.6 }],
+};
+
+/** Rook Reach: a 36 t excavator, 12 km/h, house slews 360°, boom + stick + bucket ≈ 11 m (house box = 2nd collider). */
+export const EXCAV_DEF: VehicleDef = {
+  ...def({
+    id: 'excavator', name: 'Rook Reach', brand: 'Rook', cls: 'machine', icon: '🏗️', mass: 36000, hp: 1200,
+    axles: EXCAV.wheelZ.map((z) => ax(z, EXCAV.trackX, EXCAV.wheelR, EXCAV.wheelW, false, 1 / 5)),
+    body: {
+      length: EXCAV.L, width: EXCAV.W, height: EXCAV.height, ground: 0.4, noseH: 2.2, tailH: 2.4, hoodLen: 1, hoodH: 2.3, wsRake: 0.1,
+      roofLen: 2, rearRake: 0.1, deckLen: 1, cabinInset: 0.05, round: 0.05, wedge: 0, doors: 0, lamps: 'square', trim: 'black', palette: BUILDER_PAL,
+    },
+    engine: { torquePerT: 30, redline: 2000, topKmh: 12, brake: 1 },
+    handling: { ...H, comH: 1.1, stiffness: 1.1, damping: 1.4, rest: 0.36, travel: 0.2 },
+    seats: 1, sound: 'diesel', explodes: { radius: 12, impulse: 14 },
+  }),
+  build: buildExcavator,
+  hidden: true,
+  colliders: [
+    { x: 0, y: 0.75, z: 0, hx: 1.6, hy: 0.45, hz: 2.3 }, // undercarriage
+    { x: 0, y: 2.05, z: -0.45, hx: 1.45, hy: 0.75, hz: 2.0 }, // house (Arm turns it with the slew)
+  ],
+  exhausts: [{ x: -1.0, y: 3.2, z: -1.2 }],
 };
 
 /** Ferro Colossus: a 220 t mining haul truck, true size (scale 1), driven like a car (mode 'car') with wheel crush. */
@@ -86,7 +134,7 @@ export const BEHEMOTH_DEF: VehicleDef = {
   hidden: true,
 };
 
-export const MACHINE_DEFS: VehicleDef[] = [TANK_DEF, MINER_DEF, BEHEMOTH_DEF];
+export const MACHINE_DEFS: VehicleDef[] = [TANK_DEF, DOZER_DEF, EXCAV_DEF, MINER_DEF, BEHEMOTH_DEF];
 
 /** Def id per heavy kind. */
 export const DEF_ID: Record<HeavyKind, string> = {

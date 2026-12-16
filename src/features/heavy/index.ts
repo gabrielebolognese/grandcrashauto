@@ -28,7 +28,7 @@ registerFeature({
 });
 
 for (const kind of MACHINE_KINDS) {
-  if (kind !== 'tank') continue; // slice A: the tank (dozer, excavator, tractor next)
+  if (kind === 'tractor') continue; // slice C
   const [name, icon] = NAMES[kind];
   registerPlayable({
     id: `heavy.${kind}`, name, icon, group: 'Machines', mode: 'machine', feature: 'heavy',
@@ -51,11 +51,11 @@ for (const kind of ['miner', 'behemoth'] as const) {
 }
 
 // Spawn ▸ Machines: parked machines (shoot them, crush them, or climb into one with `machine <kind>`)
-for (const kind of ['tank', 'miner', 'behemoth'] as const) {
+for (const kind of ['tank', 'dozer', 'excavator', 'miner', 'behemoth'] as const) {
   const [name, icon] = NAMES[kind];
   registerSpawnable({
     id: `heavy.${kind}`, name, icon, group: 'Machines', feature: 'heavy', cost: { bodies: 1, draws: 0 },
-    footprint: kind === 'behemoth' ? 12 : kind === 'miner' ? 9 : 5,
+    footprint: kind === 'behemoth' ? 12 : kind === 'miner' ? 9 : kind === 'excavator' ? 6 : 5,
     spawn: (at) => sys?.spawnParked(kind, at) ?? null,
   });
 }
@@ -70,6 +70,18 @@ registerCodex({
   },
   actions: ['weapon.fire', 'weapon.alt'],
   tryIt: 'teleport city.downtown; machine tank; wait 1; machine aim tallest; wait 2; slowmo 0.4; machine fire; wait 4; slowmo off',
+});
+
+registerCodex({
+  id: 'V04-builders', title: 'Dozer & excavator', category: 'Vehicles', feature: 'heavy',
+  pitch: 'The Rook Grader bulldozer (32 t) drops its 4.4 m blade and eats a building from the ground floor up: every push crumbles the wall in front of the blade while the tracks keep shoving, cars get bulldozed down the street. The Rook Reach excavator (36 t, 11 m arm) puts its bucket wherever you look: dig rips the facade off chunk by chunk, floor by floor, and the bucket scoops up the rubble.',
+  controls: {
+    pc: 'Tab ▸ Become ▸ Machines · WASD drive (pivot on the spot) · mouse aims the arm / camera · dozer: V blade up / down (or hold J down, I up) · excavator: J dig (bite + drag), I curl + lift, release dumps · F climb out',
+    pad: 'GOD ▸ Become ▸ Machines · left stick drive · right stick aim · FIRE dig / blade down · ALT lift · SPECIAL1 blade',
+    phone: '☰ ▸ Become ▸ Machines · drive stick · drag to aim · FIRE dig / blade down · ALT lift · BLADE button',
+  },
+  actions: ['heavy.tool', 'weapon.fire', 'weapon.alt'],
+  tryIt: 'teleport city.downtown; machine excavator; wait 1; machine dig 4',
 });
 
 registerCodex({

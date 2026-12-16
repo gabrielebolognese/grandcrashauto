@@ -10,6 +10,9 @@ import type { Shells } from './Shells';
 import { TrackedRig, type DriveInput } from './TrackedRig';
 import { Turret } from './Turret';
 import type { MachineKind } from './types';
+import { Arm } from './Arm';
+import { Blade } from './Blade';
+import { PART } from '../fleet/types';
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -30,9 +33,17 @@ interface PartSlot {
  * the same def (hidden on the hull slot): the tank's turret + gun (Turret), later the blade, the arm, the plough.
  * Leaving it (Become, F) parks it: the fleet vehicle stays where it is as a normal parked machine.
  */
+export interface ToolInput {
+  fire: boolean;
+  alt: boolean;
+  aim: THREE.Vector3 | null;
+}
+
 export class Machine {
   readonly rig: TrackedRig;
   readonly turret: Turret | null;
+  readonly blade: Blade | null;
+  readonly arm: Arm | null;
   readonly batch: DefBatch;
   private parts: PartSlot[] = [];
   private lastFire = -1e9;
@@ -49,6 +60,8 @@ export class Machine {
     this.rig = new TrackedRig(kind, fv);
     this.batch = fv.batch;
     this.turret = kind === 'tank' ? new Turret(TANK.ring, TANK.trunnion, TANK.muzzleZ, fv.scale) : null;
+    this.blade = kind === 'dozer' ? new Blade(ctx, fv, this.rig) : null;
+    this.arm = kind === 'excavator' ? new Arm(ctx, fv) : null;
   }
 
   get alive(): boolean {
@@ -62,6 +75,7 @@ export class Machine {
     fv.pinned = true;
     fv.setAi('none');
     this.rig.attach();
+    this.arm?.attach();
     // moving parts: hidden on the hull slot, each drawn as a show-only slot of the same def
     const bt = this.batch;
     let hide = 0;
@@ -92,6 +106,8 @@ export class Machine {
       fv.hideMask &= ~(1 << p.part);
     }
     this.parts.length = 0;
+    this.arm?.detach();
+    if (fv.alive) this.blade?.reset();
     if (fv.alive) {
       this.batch.setHide(fv.slot, fv.hideMask);
       this.rig.detach();
@@ -100,9 +116,11 @@ export class Machine {
     }
   }
 
-  fixedUpdate(dt: number, inp: DriveInput): void {
+  fixedUpdate(dt: number, inp: DriveInput, tool: ToolInput): void {
     if (!this.alive) return;
     this.rig.step(dt, inp);
+    this.blade?.fixedUpdate(dt, tool.fire, tool.alt);
+    this.arm?.fixedUpdate(dt, tool.fire, tool.alt, tool.aim);
   }
 
   /** Per frame after the fleet wrote the hull slot: part slots follow (turret toward `aim`). */
@@ -126,10 +144,20 @@ export class Machine {
       this.hostObj.position.copy(_p);
       this.hostObj.updateMatrix();
     } else {
+      const blade = this.blade, arm = this.arm;
+      if (blade) blade.compose(this.hullM);
+      if (arm) arm.compose(this.hullM);
       for (const p of this.parts) {
-        bt.set(p.slot, this.hullM);
+        let m = this.hullM;
+        if (blade) m = blade.bladeM;
+        else if (arm) m = p.part === PART.roof ? arm.world.house : p.part === PART.box ? arm.world.boom : p.part === PART.trunk ? arm.world.stick : arm.world.bucket;
+        bt.set(p.slot, m);
         bt.st[p.slot * 4] = char;
       }
+      // X01 host object: the cab (tools fire nothing; FIRE / ALT dig, push, lift)
+      this.hostObj.position.copy(fv.position);
+      this.hostObj.quaternion.copy(fv.quaternion);
+      this.hostObj.updateMatrix();
     }
   }
 

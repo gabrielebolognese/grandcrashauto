@@ -238,3 +238,146 @@ export function buildMiner(lod: 0 | 1): THREE.BufferGeometry {
   }
   return b.build();
 }
+
+/** Cab glass box (four panes) on a painted frame: ROPS cab for the dozer / tractor / excavator. */
+function cab(b: VehGeoBuilder, x: number, y0: number, y1: number, z: number, w: number, d: number, part: number, glassPart: number = PART.glass): void {
+  const h = y1 - y0;
+  b.add(box(w, 0.12, d), PAINT, { paint: 1, part }, M(x, y1 - 0.06, z));
+  b.add(box(w + 0.08, 0.06, d + 0.08), DARK, { part }, M(x, y1 + 0.02, z));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(box(0.09, h, 0.09), PAINT, { paint: 1, part }, M(x + sx * (w / 2 - 0.05), y0 + h / 2, z + sz * (d / 2 - 0.05)));
+  b.add(box(w - 0.12, h - 0.16, d - 0.12), GLASS, { paint: 0.5, part: glassPart }, M(x, y0 + h / 2 - 0.02, z));
+  b.add(box(w - 0.02, 0.3, d - 0.02), PAINT, { paint: 1, part }, M(x, y0 + 0.15, z));
+}
+
+// ─────────────────────────────── Rook Grader (bulldozer) ───────────────────────────────
+/** Dozer layout (model m): the blade group (blade + push arms + lift rams, PART.bumperF) turns about `pivot`. */
+export const DOZER = {
+  L: 7, W: 4.4, trackX: 1.38, trackW: 0.62, wheelR: 0.32, wheelW: 0.5,
+  wheelZ: [1.45, 0.72, 0, -0.72, -1.45],
+  pivot: { y: 0.78, z: 0.25 },
+  /** Blade centre (rest = down), half extents of its collider, max lift angle (rad: 1.2 m at the edge). */
+  blade: { y: 0.82, z: 3.3, hx: 2.2, hy: 0.78, hz: 0.24 },
+  liftRad: 0.4,
+  height: 3.4,
+};
+
+export function buildDozer(lod: 0 | 1): THREE.BufferGeometry {
+  const D = DOZER;
+  const b = new VehGeoBuilder(0.25, 0.22);
+  tracks(b, D.trackX, D.trackW, -2.25, 1.9, 0.5, 0.5, lod);
+  if (lod) for (const z of D.wheelZ) for (const s of [-1, 1]) b.add(cylX(D.wheelR, D.wheelW, 8), TRACK, { part: PART.misc, ao: false }, M(s * D.trackX, D.wheelR + 0.04, z));
+  // track frames + fenders
+  b.add(box(1.9, 0.62, 3.9), DARK, { part: PART.misc }, M(0, 0.78, -0.15));
+  for (const s of [-1, 1]) b.add(box(0.72, 0.08, 4.3), PAINT, { paint: 1, part: PART.mid }, M(s * D.trackX, 1.06, -0.15));
+  // engine hood + radiator grille + side panels with louvres
+  b.add(sideX([[-0.1, 1.05], [2.35, 1.05], [2.35, 2.0], [2.2, 2.15], [-0.1, 2.15]], 1.7, 0.05), PAINT, { paint: 1, part: PART.hood });
+  b.add(box(1.5, 0.8, 0.06), DARK, { part: PART.front }, M(0, 1.55, 2.37));
+  for (let i = 0; i < 6; i++) b.add(box(1.4, 0.04, 0.04), GUNMETAL, { part: PART.front }, M(0, 1.22 + i * 0.13, 2.41));
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.add(box(0.02, 0.45, 0.08), DARK, { part: PART.hood }, M(s * 0.86, 1.6, 0.5 + i * 0.32));
+  for (const s of [-1, 1]) b.add(box(0.2, 0.14, 0.05), HEAD, { paint: LAMP, part: PART.front }, M(s * 0.6, 2.0, 2.37));
+  // exhaust stack + air intake
+  b.add(cyl(0.09, 0.1, 1.2, 8), GUNMETAL, { part: PART.extras }, M(-0.45, 2.7, 1.6));
+  b.add(cyl(0.16, 0.16, 0.5, 10), DARK, { part: PART.extras }, M(0.45, 2.4, 1.4));
+  // cab (ROPS) + seat block, fuel tank / counterweight, rear lamps
+  b.add(box(1.9, 0.55, 1.8), PAINT, { paint: 1, part: PART.mid }, M(0, 1.32, -0.95));
+  if (!lod) cab(b, 0, 1.6, 3.3, -0.95, 1.8, 1.7, PART.roof);
+  else b.add(box(1.8, 1.7, 1.7), GLASS, { paint: 0.5, part: PART.glass }, M(0, 2.45, -0.95));
+  b.add(box(1.9, 0.9, 0.6), PAINT, { paint: 1, part: PART.rear }, M(0, 1.5, -2.15));
+  for (const s of [-1, 1]) b.add(box(0.18, 0.14, 0.05), TAIL, { paint: LAMP, part: PART.rear }, M(s * 0.7, 1.75, -2.47));
+  // rear ripper: frame + a single shank
+  b.add(box(1.4, 0.24, 0.5), GUNMETAL, { part: PART.bumperR }, M(0, 0.95, -2.6));
+  b.add(box(0.22, 1.1, 0.24), GUNMETAL, { part: PART.bumperR }, M(0, 0.45, -2.85, -0.35));
+  b.add(box(0.2, 0.2, 0.3), DARK, { part: PART.bumperR }, M(0, -0.02, -3.02, -0.35));
+  // ── the blade group (PART.bumperF): curved moldboard, cutting edge, end bits, push arms, lift rams
+  const BL = PART.bumperF;
+  b.add(sideX([[3.08, 0.08], [3.5, 0.0], [3.3, 0.34], [3.22, 0.74], [3.26, 1.14], [3.42, 1.5], [3.3, 1.62], [3.04, 1.56]], 4.4, 0.03), PAINT, { paint: 1, part: BL });
+  b.add(box(4.42, 0.1, 0.16), STEEL, { part: BL }, M(0, 0.05, 3.46, 0.6));
+  for (const s of [-1, 1]) {
+    b.add(box(0.08, 1.5, 0.55), PAINT, { paint: 1, part: BL }, M(s * 2.24, 0.8, 3.25));
+    b.add(box(0.26, 0.3, 1.0), DARK, { part: BL }, M(s * 2.0, 0.6, 2.75)); // brace
+    // push arm: from the track frame trunnion to the back of the blade
+    b.add(box(1, 1, 1), PAINT, { paint: 1, part: BL }, segM(s * D.trackX, D.pivot.y, D.pivot.z, s * 1.55, 0.6, 3.0, 0.24, 0.3));
+    // lift ram: from the hood front to the blade top
+    b.add(cyl(0.08, 0.08, 1, 8), CHROME_L, { part: BL }, segM(s * 0.72, 1.95, 2.05, s * 0.9, 1.35, 3.0, 1, 1));
+  }
+  return b.build();
+}
+
+/** seg() for any unit-height part: the part's +Y axis spans a → b, tx / tz scale X / Z. */
+function segM(ax: number, ay: number, az: number, bx: number, by: number, bz: number, tx: number, tz: number): THREE.Matrix4 {
+  const d = new THREE.Vector3(bx - ax, by - ay, bz - az);
+  const len = d.length() || 1e-4;
+  d.multiplyScalar(1 / len);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+  return new THREE.Matrix4().compose(new THREE.Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), q, new THREE.Vector3(tx, len, tz));
+}
+
+// ─────────────────────────────── Rook Reach (excavator) ───────────────────────────────
+/**
+ * Excavator layout (model m). The upper house (PART.roof) slews about the ring; the boom (PART.box) pitches about its
+ * foot, the stick (PART.trunk) about the boom tip, the bucket (PART.hood) about the stick tip. Rest angles (geometry
+ * pose): boom 40° up, stick −95° from the boom (hanging forward-down), bucket hanging along the stick, open forward.
+ */
+export const EXCAV = {
+  L: 9.5, W: 3.0, trackX: 1.3, trackW: 0.6, wheelR: 0.32, wheelW: 0.5,
+  wheelZ: [1.6, 0.8, 0, -0.8, -1.6],
+  ring: { y: 1.3, z: 0 },
+  foot: { x: -0.35, y: 2.05, z: 1.15 },
+  boomLen: 5.7, stickLen: 2.9, bucketLen: 1.35,
+  boom0: (40 * Math.PI) / 180,
+  stick0: (-95 * Math.PI) / 180,
+  height: 3.7,
+};
+
+/** Model-space tips of the rest pose: boom tip and stick tip (the bucket pivot). */
+export function excavTips(): { boomTip: THREE.Vector3; stickTip: THREE.Vector3 } {
+  const E = EXCAV;
+  const a = E.boom0, s = E.boom0 + E.stick0;
+  const boomTip = new THREE.Vector3(E.foot.x, E.foot.y + Math.sin(a) * E.boomLen, E.foot.z + Math.cos(a) * E.boomLen);
+  const stickTip = boomTip.clone().add(new THREE.Vector3(0, Math.sin(s) * E.stickLen, Math.cos(s) * E.stickLen));
+  return { boomTip, stickTip };
+}
+
+export function buildExcavator(lod: 0 | 1): THREE.BufferGeometry {
+  const E = EXCAV;
+  const b = new VehGeoBuilder(0.25, 0.22);
+  tracks(b, E.trackX, E.trackW, -2.3, 2.3, 0.46, 0.46, lod);
+  if (lod) for (const z of E.wheelZ) for (const s of [-1, 1]) b.add(cylX(E.wheelR, E.wheelW, 8), TRACK, { part: PART.misc, ao: false }, M(s * E.trackX, E.wheelR + 0.04, z));
+  // undercarriage: car body + slew ring
+  b.add(box(1.8, 0.55, 2.2), DARK, { part: PART.mid }, M(0, 0.85, 0));
+  for (const s of [-1, 1]) b.add(box(0.66, 0.12, 4.6), GUNMETAL, { part: PART.misc }, M(s * E.trackX, 0.98, 0));
+  b.add(cyl(0.95, 1.0, 0.18, lod ? 10 : 20), GUNMETAL, { part: PART.mid }, M(0, 1.2, E.ring.z));
+  // ── upper house (PART.roof): deck, engine hood (right), counterweight, cab (front left)
+  const R = PART.roof;
+  b.add(box(2.9, 0.3, 3.9), PAINT, { paint: 1, part: R }, M(0, 1.45, -0.35));
+  b.add(sideX([[-2.15, 1.6], [0.2, 1.6], [0.2, 2.35], [-2.15, 2.35]], 1.5, 0.04).translate(-0.7, 0, 0), PAINT, { paint: 1, part: R });
+  b.add(sideX([[-2.75, 1.3], [-2.05, 1.3], [-2.05, 2.45], [-2.45, 2.45], [-2.75, 2.15]], 2.9, 0.06), PAINT, { paint: 1, part: R });
+  b.add(box(2.6, 0.1, 0.12), CAMO, { paint: 1, part: R }, M(0, 2.0, -2.78));
+  for (let i = 0; i < 5; i++) b.add(box(0.02, 0.4, 0.1), DARK, { part: R }, M(-1.46, 2.0, -1.6 + i * 0.3));
+  b.add(cyl(0.08, 0.09, 0.9, 8), GUNMETAL, { part: R }, M(-1.0, 2.75, -1.2));
+  if (!lod) cab(b, 0.75, 1.6, 3.25, 0.75, 1.0, 1.6, R, R);
+  else b.add(box(1.0, 1.65, 1.6), GLASS, { paint: 0.5, part: R }, M(0.75, 2.42, 0.75));
+  b.add(box(0.25, 0.2, 0.05), HEAD, { paint: LAMP, part: R }, M(0.75, 3.1, 1.57));
+  // boom foot bracket (on the house)
+  b.add(box(0.8, 0.6, 0.6), GUNMETAL, { part: R }, M(E.foot.x, E.foot.y - 0.25, E.foot.z - 0.15));
+  // ── boom (PART.box): a box beam foot → tip, the boom ram from the house
+  const { boomTip, stickTip } = excavTips();
+  const f = E.foot;
+  b.add(box(1, 1, 1), PAINT, { paint: 1, part: PART.box }, segM(f.x, f.y, f.z, boomTip.x, boomTip.y, boomTip.z, 0.5, 0.62));
+  b.add(box(0.56, 0.2, 0.7), DARK, { part: PART.box }, M(f.x, boomTip.y, boomTip.z));
+  b.add(cyl(0.11, 0.11, 1, 8), CHROME_L, { part: PART.box }, segM(f.x, f.y - 0.35, f.z + 0.3, f.x, f.y + 1.7, f.z + 2.2, 1, 1));
+  // stick ram on top of the boom
+  b.add(cyl(0.09, 0.09, 1, 8), CHROME_L, { part: PART.box }, segM(f.x, f.y + 1.2, f.z + 1.4, f.x, boomTip.y + 0.55, boomTip.z - 0.6, 1, 1));
+  // ── stick (PART.trunk)
+  b.add(box(1, 1, 1), PAINT, { paint: 1, part: PART.trunk }, segM(f.x, boomTip.y + 0.35, boomTip.z - 0.2, stickTip.x, stickTip.y, stickTip.z, 0.38, 0.5));
+  b.add(cyl(0.12, 0.12, 0.5, 10), DARK, { part: PART.trunk }, M(f.x, boomTip.y, boomTip.z, 0, 0, Math.PI / 2));
+  // ── bucket (PART.hood): a scoop hanging from the stick tip, opening forward (+Z), teeth at its lip
+  const BK = PART.hood;
+  const ty = stickTip.y, tz = stickTip.z, bx = f.x;
+  b.add(cyl(0.11, 0.11, 0.7, 10), DARK, { part: BK }, M(bx, ty, tz, 0, 0, Math.PI / 2));
+  b.add(box(1.1, 1.1, 0.1), GUNMETAL, { part: BK }, M(bx, ty - 0.6, tz - 0.25, -0.25)); // back plate
+  b.add(box(1.1, 0.1, 0.85), GUNMETAL, { part: BK }, M(bx, ty - 1.2, tz + 0.12, 0.1)); // floor
+  for (const s of [-1, 1]) b.add(box(0.08, 1.15, 0.95), PAINT, { paint: 1, part: BK }, M(bx + s * 0.55, ty - 0.68, tz + 0.08));
+  for (let k = 0; k < 5; k++) b.add(box(0.1, 0.1, 0.3), STEEL, { part: BK }, M(bx - 0.44 + k * 0.22, ty - 1.25, tz + 0.62, 0.1));
+  return b.build();
+}

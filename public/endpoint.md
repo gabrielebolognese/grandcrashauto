@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 385 · 2026-12-16
+Endpoint version: 386 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4418,7 +4418,7 @@ roof. Everything about the tank is destructible: shots dent it, side-skirt plate
 stowage bins fly off, at 0 hp it explodes (slow-mo) and burns as a wreck; R brings a new tank to the nearest road.
 
 Commands:
-- `machine tank|miner|behemoth` — become it on the nearest road (Become ▸ Machines ▸ Ferro Bastion does the same where you
+- `machine tank|dozer|excavator|miner|behemoth` — become it on the nearest road (Become ▸ Machines ▸ Ferro Bastion does the same where you
   are). `machine exit` (F) — climb out: your car is parked beside it; the tank stays parked (Spawn ▸ Machines spawns
   more parked ones: `spawn fleet.tank`).
 - `machine aim tallest|nearest|ahead` — turret AND camera onto that building (within 1.2 km); `machine aim X Z`
@@ -4432,6 +4432,26 @@ Commands:
 Filmable scene (≈ 10 s): `teleport city.downtown; machine tank; wait 1.5; machine aim tallest; wait 2.5; slowmo 0.4;
 machine fire; wait 4; slowmo off` — the turret swings onto the tallest tower, the gun fires, the round punches
 through the tower in a line of dust and glass and goes off behind it.
+
+**The builders** (mode `machine`, the same skid-steer drive, camera and F / R / X as the tank):
+- **Rook Grader** bulldozer (`machine dozer`, 32 t, 18 km/h): a 4.4 m curved blade on push arms, 1.2 m of lift.
+  V (pad SPECIAL1, phone BLADE) toggles it; FIRE holds it down, ALT raises it; `machine blade down|up`. Its box
+  collider moves with the blade, so it really shoves cars, props and debris. Every 0.2 s with the blade down and
+  touching something solid: D01 crush at the blade face, impulse = push speed × √(32) (a wall that stops the dozer
+  still feels the tracks pushing) → building chunks crumble in front of the blade, the dozer pushes on into the hole,
+  cars are shoved and dented (a gentler share), the blade cuts the ground (clods + dust).
+- **Rook Reach** excavator (`machine excavator`, 36 t, 12 km/h): the house slews 360° toward your aim, a 2-link IK
+  (boom 5.7 m + stick 2.9 m, 35°/s) puts the bucket where the crosshair is. FIRE = dig (the bucket bites down,
+  curls and drags back toward the cab), ALT = curl and lift, release = dump. The bucket is a kinematic scoop
+  (floor, back, sides) that shoves cars and carries the rubble it scoops; it passes through buildings, which take
+  D01 crush every 0.1 s it moves through them (a full swing ≈ 200 dp): facades come off chunk by chunk.
+  `machine dig [N]` = N automatic strokes (reach, dig, lift, dump ≈ 4.4 s each, each 0.9 m lower) at the held aim,
+  default the facade nearest to you (drive up to a building first: reach ≈ 9 m).
+- Spawn ▸ Machines also has parked dozers and excavators (`spawn heavy.dozer`, `spawn heavy.excavator`).
+
+Filmable scenes: `teleport city.downtown; machine dozer; machine aim nearest; wait 1; machine blade down; gas 8`
+(steer it into the building first) — the blade eats the ground floor; `machine excavator; gas 3; wait 3; machine dig
+4` next to a building — the facade comes off floor by floor.
 
 **The big trucks** (driven like cars, mode `car`: car HUD, chase camera, R, X, turbo):
 - **Rook Behemoth** (`machine behemoth`, Become ▸ Machines): a 20 m monster truck, 80 t, four 10 m wheels with 3 m
@@ -4451,8 +4471,7 @@ Filmable scene (crush, ≈ 12 s): `teleport highway; fleet spawn sedan x4 ahead 
 — the monster rolls over four cars, flattening each with a crunch. Quake: drive the behemoth off a ramp
 (`teleport ramp` if your build has one) or `machine behemoth; wait 1; gas 4; turbo 3`.
 
-Coming next: Rook Grader bulldozer (blade eats buildings), Rook Reach excavator (bucket rips facades), Bramble
-Furrow tractor + plough.
+Coming next: the Bramble Furrow tractor + plough.
 
 ### V05 · Hood cam vs the flying hood (camera side)
 
@@ -5325,6 +5344,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v386 · 2026-12-16:** Become ▸ Machines ▸ Rook Grader (bulldozer: V drops the blade, push into a building and it crumbles in front of you) and Rook Reach (excavator: the bucket goes where you look, J digs, I lifts). Try: teleport city.downtown; machine excavator; drive up to a building; machine dig 4
 
 - **v385 · 2026-12-16:** Shoot a leg of a town's water tower (or run towns flood / Chaos → Towns → Topple the nearest water tower): it tips over, bursts and a wave sweeps the parked cars into the shop windows. Towns also got parked cars you can ram or blow up and street lamps that light up at dusk.
 

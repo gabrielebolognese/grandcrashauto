@@ -11,7 +11,7 @@ import { HEAVY } from './config';
 import { BEHEMOTH_SCALE, DEF_ID, MACHINE_DEFS, NAMES } from './defs';
 import { emitDustRing } from './fxkit';
 import { TANK } from './geo';
-import { Machine } from './Machine';
+import { Machine, type ToolInput } from './Machine';
 import { MachineCam } from './MachineCam';
 import { Shells } from './Shells';
 import { heavyCommand } from './agent';
@@ -28,6 +28,7 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _sight = new THREE.Vector3();
 const _aim = new THREE.Vector3();
+const _aim2 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const _rv = { x: 0, y: 0, z: 0 };
 const _wp = { x: 0, y: 0, z: 0 };
@@ -61,6 +62,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   private dying = 0;
   readonly counters = { crushed: 0, quakes: 0 };
   readonly crush: Crush;
+  private toolIn: ToolInput = { fire: false, alt: false, aim: null };
   private bigPlayables = new Map<string, Playable>();
   /** Behemoth landing detection: seconds airborne, vertical speed of the last airborne step. */
   private airT = 0;
@@ -71,6 +73,36 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   constructor(readonly ctx: GameContext) {
     this.cam = new MachineCam(ctx);
     this.crush = new Crush(ctx);
+    // V / pad SPECIAL1 / phone r4: blade (dozer) or plough (tractor) up / down
+    ctx.input.registerAction('heavy.tool', { label: 'Blade / plough up-down', keys: ['KeyV'], pad: ['SPECIAL1'], touch: 'r4', modes: ['machine'], when: () => this.hasToggle() });
+    ctx.ui.addButton({
+      id: 'heavy.tool', slot: 'r4', label: 'BLADE', icon: '⛏️', modes: ['machine'], action: 'heavy.tool',
+      visible: () => this.hasToggle(),
+      active: () => this.toolDown(),
+    });
+  }
+
+  private hasToggle(): boolean {
+    const m = this.machine;
+    return !!m && m.alive && !!m.blade;
+  }
+
+  private toolDown(): boolean {
+    const b = this.machine?.blade;
+    return !!b && b.want < 0.5;
+  }
+
+  /** V / BLADE: toggle the blade (or the plough). Returns a report. */
+  toggleTool(down?: boolean): string {
+    const m = this.machine;
+    if (!m || !m.alive) return 'error: not in a machine';
+    const b = m.blade;
+    if (!b) return `error: the ${NAMES[m.kind][0]} has no blade or plough`;
+    if (down === undefined) down = b.toggle();
+    else b.set(down);
+    const t = down ? 'Blade down: push into a building' : 'Blade up';
+    this.ctx.events.emit('toast', { text: `🚜 ${t}`, ms: 1200 });
+    return t.toLowerCase();
   }
 
   // ─────────────────────────────── IHeavy ───────────────────────────────
@@ -151,13 +183,26 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       excludeBody: null,
     };
     this.host = host;
+    const gunMounts = host.mounts;
+    const toolMounts = [mount('gun', 0, 2.2, 2.5), mount('pod', 0, 3, 0)];
     w.registerHostProvider('machine', () => {
       const m = this.machine;
-      if (!m || !m.alive || !m.turret || m.turret.dead || this.ctx.game.mode !== 'machine') return null;
+      if (!m || !m.alive || this.ctx.game.mode !== 'machine') return null;
+      if (m.turret && m.turret.dead) return null;
+      host.mounts = m.turret ? gunMounts : toolMounts;
       host.object = m.hostObj;
       host.excludeBody = m.fv.body;
       return host;
     });
+    // the dozer / excavator / tractor tools: FIRE / ALT are read by the machine (the weapon itself fires nothing)
+    const tool = (id: string, name: string, icon: string, blurb: string): WeaponDef => ({
+      id, name, icon, hosts: ['turret'], category: 'tool', fire: { mode: 'auto', rate: 4, spreadRad: 0 }, alt: 'none', mag: 9999, reloadS: 0.1,
+      projectile: { kind: 'hitscan', speed: 1000, life: 0.1 }, hit: { kind: 'impact', radius: 0, impulse: 0, fx: 'none' }, aim: 'camera', sound: 'none', blurb,
+      custom: () => {},
+    });
+    w.registerWeapon(tool('heavy.blade', 'Dozer blade', '🚜', 'FIRE lowers the blade (push), ALT raises it, V toggles.'));
+    w.registerWeapon(tool('heavy.bucket', 'Excavator bucket', '🪣', 'Aim where to dig. FIRE digs (bite + drag), ALT curls and lifts, release dumps.'));
+    w.registerWeapon(tool('heavy.plough', 'Plough', '🌾', 'FIRE lowers the plough, ALT lifts it, V toggles.'));
   }
 
   /** X01 custom fire / `machine fire`: one round from the tank you drive. */
@@ -284,7 +329,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       // (select() would act on the host still in control: the cannon alone first makes it the current weapon)
       w.setLoadout('turret', ['heavy.cannon']);
       w.setLoadout('turret', ids);
-    }
+    } else if (w) w.setLoadout('turret', [kind === 'dozer' ? 'heavy.blade' : kind === 'excavator' ? 'heavy.bucket' : 'heavy.plough']);
     ctx.events.emit('toast', { text: `${NAMES[kind][1]} ${NAMES[kind][0]} · WASD drive · mouse aim · J fire${kind === 'tank' ? ' · I sight' : ''}`, ms: 3200 });
   }
 
@@ -529,12 +574,18 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     const driving = ctx.game.state === 'driving' && ctx.game.mode === 'machine';
     const st = ctx.input.state;
     const on = driving && ctx.input.enabled;
+    const hold = this.aimHold;
+    let aim: THREE.Vector3 | null = driving ? this.cam.aim : null;
+    if (hold) aim = _aim2.set(hold.ax - ctx.origin.offset.x, hold.y, hold.az - ctx.origin.offset.z);
+    this.toolIn.fire = on && ctx.input.held('weapon.fire');
+    this.toolIn.alt = on && ctx.input.held('weapon.alt');
+    this.toolIn.aim = aim;
     m.fixedUpdate(dt, {
       throttle: on ? st.moveY : 0,
       steer: on ? st.moveX : 0,
       brake: !on || st.up > 0.5,
       boost: on && !!st.boost,
-    });
+    }, this.toolIn);
     // `machine fire N`: one round per reload
     if (this.fireQueue > 0 && m.turret && m.reloadLeft(this.time) <= 0) {
       this.fireWait += dt;
@@ -557,6 +608,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
       return;
     }
     const mode = ctx.game.mode === 'machine';
+    if (mode && ctx.input.pressed('heavy.tool')) this.toggleTool();
     // aim: a held point (`machine aim`), else the crosshair
     let aim: THREE.Vector3 | null = mode ? this.cam.aim : null;
     const hold = this.aimHold;
