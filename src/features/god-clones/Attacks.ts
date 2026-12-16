@@ -177,9 +177,9 @@ export class Targets {
   }
 }
 
-/** The global ki-blast budget: a token bucket (24/s desktop, 12/s phones + low), burst of 6. */
+/** The global ki-blast budget: a token bucket (24/s desktop, 12/s phones + low) without burst: never above the cap. */
 export class BlastGate {
-  private tokens = 6;
+  private tokens = 1;
   sent = 0;
   private secT = 0;
   private secN = 0;
@@ -190,7 +190,7 @@ export class BlastGate {
   }
   update(ctx: GameContext, dt: number): void {
     const r = this.rate(ctx);
-    this.tokens = Math.min(Math.min(6, r * 0.25), this.tokens + r * dt);
+    this.tokens = Math.min(1, this.tokens + r * dt);
     this.secT += dt;
     if (this.secT >= 1) {
       this.perSecond = this.secN;
@@ -206,7 +206,7 @@ export class BlastGate {
     return true;
   }
   reset(): void {
-    this.tokens = 3;
+    this.tokens = 1;
   }
 }
 

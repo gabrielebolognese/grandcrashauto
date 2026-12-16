@@ -635,6 +635,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Hook in T4's `apocalypse/index.ts`: `hold: 2`, onPress = `S.start` (no more 3 s countdown from the menu; `arm()`
   still exists), Codex texts + E08 fragment updated.
 
+- **Y12 clone army** (feature `src/features/god-clones/`, name 'clones', ids ['Y12'], slot postVehicle, `ctx.features.clones:
+  ClonesApi` {alive, count, phase, kind, behaviour, version, opts, setOpt, maxCount, command, finale, dismiss}; config
+  `CONFIG.features.clones` (`CLONES`); save `clones` {count, behaviour}). `Army.ts`: SoA ≤ 100 clones (LOCAL feet
+  positions), ONE C01 handle each (baked clips only, never `live()`), states WAIT → GO → TUMBLE / RAG / FALL / LIE /
+  GETUP / FIN / SALUTE / OUT, hero actions STATION → VOLLEY | BEAM, DIVE → PASS (through the tower), UPPER, RECOVER.
+  20 Hz steering (O(n²) separation), loose V when the centroid is > arriveR + 120 m from the target (leader = first
+  flyer, the director `follow()`s it), wheel over the target otherwise; targets from `Attacks.ts Targets.scan` (1 Hz: D01
+  query buildings/structures/wonders, vehicles (push bodies live), creatures, P04 sky planes, 5 `npcs.nearestPerson`
+  samples). Blasts = **T2 hook in T8's `BeamsSystem.fireFrom(from, to, col)`** (H02 pool, point target) behind a
+  `BlastGate` token bucket (24/s, phones 12, no burst); beams = 2 own `BeamMesh` (hero-beams/visuals) + D01 'beam'
+  capsules / ragdollBeam / BodyPush.along. Character clones: horde seek + 1.5 m separation, per-tick probes (a third per
+  tick): `nearestPerson` 3.2 m → `ragdollHit` + dive, knee ray → car (non-fixed body: shove + bounce) / wall (splat at >
+  6 m/s); `knock()` = C03 launch (owner 'none', handle hidden, onReturn → getUp) only while `active < cap − ragSpare`,
+  else canned dive → lieFront → getUpFront; > 3 knocks = stays down. Finale hero: gather ring round target+300 m → 4 s
+  spiral, clones absorbed when inside the orb → **T2 hook in T8's `OrbSystem.extHold(c, r)` / `extLaunch(c, r, dir)`**
+  (an orb nobody holds; drop speed, H07 does dome / crater / cloud hole); no H07 = a plain huge D01 blast. Finale me =
+  'pile' (sprint, leap with stay, `holdTimeScale('clones', 0.3)` 4 s real, director cut orbit). Dismiss = face the camera,
+  'wave', blink out by ring angle over 2 s. Mirror: hero clip changes in MIRROR / H04 form changes until takeoff + 0.5 s
+  replay round the ring (delay = ring angle × 0.9 s). `muting` flag: our own D01 applies don't knock our clones (the
+  legacy `explosion` is synchronous). `Trails.ts` = one camera-facing ribbon mesh (10 points / clone, noOriginShift +
+  shift). `index.ts`: spawnables `clones.hero` / `clones.me` (group "Clone army"; a multi-spawn within 400 ms = one
+  army; command spawns go through `spawn.spawnItem(…, {how:'at'})` with a `pending` override so U repeats them),
+  command `clones` (aliases clonearmy, army), agent state `clones`, map action `clones.here`, CLONES chip (touchOnly,
+  tap finale, hold dismiss), Codex Y12 (God mode). God cards `godCards.ts` hooked in `god/tabs/spawn.ts` + GodMenu
+  extraVersion. Not done: the y12 scenario script (build-don't-test), H09 rival / Y05 kaiju as guard targets (D01
+  'creature' kind covers kaiju if they register so), foot-walker poses in the mirror (hero only).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -691,6 +718,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G06 capture trick: wrapping `ctx.physics.world.createRigidBody` / `scene.add` as OWN properties for the duration of
   one synchronous spawn call (deleted again in finally) catches everything any spawnable makes, no owner changes.
   Disabling FIXED bodies removes their colliders (cars fall through a frozen ramp): freeze dynamic ones only.
+- `heroAction {kind:'blink', from}` makes H08 draw HERO afterimages from `from` to `position`: other blinkers (clones)
+  emit it WITHOUT `from` (audio only).
 
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).

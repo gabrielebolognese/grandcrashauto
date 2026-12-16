@@ -11,6 +11,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import type { HudButtonHandle } from '../../game/contracts';
 import { registerAgentCommand, registerAgentState, registerCodex, registerSpawnable, type SpawnAt, type SpawnHandle } from '../../game/registry';
+import { registerMapAction } from '../../ui/map/actions';
 import { skyPlanes } from '../hero/planeHit';
 import { Army, type ArmyKind, type Behaviour } from './Army';
 import { CLONES } from './config';
@@ -428,6 +429,25 @@ registerSpawnable({
 registerAgentCommand('clones', (args) => (sys ? sys.command(args) : 'error: the clone army is off'), HELP, { feature: NAME, aliases: ['clonearmy', 'army'] });
 
 registerAgentState(NAME, () => (sys ? sys.state() : null));
+
+// U02: a map spot / place card → send the army there (a live army is retargeted, else a hero army spawns round you)
+registerMapAction({
+  id: `${NAME}.here`,
+  label: (_t, ctx) => (ctx.features.clones?.alive ? 'Send the clones here' : 'Clone army here'),
+  icon: '👥',
+  targets: ['place', 'ground'],
+  feature: NAME,
+  order: 40,
+  aliases: ['clones'],
+  toast: 'all',
+  doc: 'send the live clone army there, else spawn a hero clone army (god-menu count) round you to attack it',
+  run: (t) => {
+    const s = sys;
+    if (!s) return 'error: the clone army is off';
+    const xz = [String(Math.round(t.ax)), String(Math.round(t.az))];
+    return s.command(s.alive ? ['charge', ...xz] : [String(Math.min(s.maxCount(), s.opts.count)), 'hero', 'at', ...xz]);
+  },
+});
 
 registerCodex({
   id: 'Y12',

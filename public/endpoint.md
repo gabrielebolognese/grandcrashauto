@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 590 · 2026-12-16
+Endpoint version: 591 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7832,6 +7832,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v591 · 2026-12-16:** Open the map (N), pick a spot or place: 'Clone army here' sends a hero clone army there (or redirects the live one). Clone ki blasts now never exceed the global cap.
 
 - **v590 · 2026-12-16:** The garage has a new Weapons tab: pick a preset or a turret, missile pod, hood guns, mine dropper, plough or spikes and watch it bolt onto your car on the turntable. Bonus: the spike bar now skewers cones and bins for 2 s.
 

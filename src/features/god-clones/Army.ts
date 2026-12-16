@@ -512,7 +512,7 @@ export class Army {
     if (this.clock - this.blinkSnd > 0.12) {
       this.blinkSnd = this.clock;
       _ev.set(x, y, z);
-      ctx.events.emit('heroAction', { kind: 'blink', position: _ev, power: 0.4, from: _ev });
+      ctx.events.emit('heroAction', { kind: 'blink', position: _ev, power: 0.4 });
     }
     if (this.kind === 'hero') this.trails?.start(i, x, y, z);
   }
@@ -1826,7 +1826,7 @@ export class Army {
       if (this.clock - this.blinkSnd > 0.12) {
         this.blinkSnd = this.clock;
         _ev.set(this.px[i], this.py[i] + 1, this.pz[i]);
-        this.ctx.events.emit('heroAction', { kind: 'blink', position: _ev, power: 0.3, from: _ev });
+        this.ctx.events.emit('heroAction', { kind: 'blink', position: _ev, power: 0.3 });
       }
     }
   }
