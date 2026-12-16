@@ -563,6 +563,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G13 smoke (v333 code, the task's one run): machine at 98 % CPU, the first screenshot starved; the car ended on the
   Highway Interchange pose (358, −120) = `preset pileup` ran from the boot bookmark. Flow past that unverified.
 
+- G05: the world keeps running while the brush is open (painted people animate, dominoes fall); time holds at 5 % only
+  while you paint from a flying plane, the hero / a heli, or a car faster than 8 m/s (blocked input would crash you).
+  Painting refuses deep water and points inside static WORLD colliders (buildings, trunks); a stroke started on a roof /
+  deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
+
 ## Follow-ups
 - **G05 left**: X04 bullets (`npcs.personRay` / `peopleNear`) are not wrapped: guns don't hit painted people (wrap them in
   Hits.ts like ragdollHit). C02 "me" look (`Crowd.playerLook` copies NpcSystem.createAvatar's rule: TODO(C02)). G06/G15

@@ -1176,6 +1176,10 @@ export class PaintedCrowd {
       const uid = this.uid[i];
       const fx = Math.sin(p.yaw);
       const fz = Math.cos(p.yaw);
+      // taken BEFORE the launch: a hit re-entering during it skips this person; a synchronous hand-back
+      // (C03 out of room → onReturn at once) puts it back to standing, which the check below keeps
+      this.st[i] = S_TAKEN;
+      this.busy[i] = 0;
       try {
         id = rag.launch({
           look: this.appOf(i),
@@ -1196,14 +1200,14 @@ export class PaintedCrowd {
       } catch {
         id = -1;
       }
+      if (id < 0 && this.st[i] === S_TAKEN) this.st[i] = S_ALIVE;
     }
     if (id >= 0) {
-      this.st[i] = S_TAKEN;
-      this.busy[i] = 0;
       this.dirty = true;
       this.recount();
       return true;
     }
+    if (this.st[i] !== S_ALIVE) return false;
     // canned fall: stay a static instance, fall the way it was pushed, lie, get up
     const hs = Math.sqrt(vx * vx + vz * vz);
     const fwd = hs > 0.1 ? Math.atan2(vx, vz) : p.yaw;
