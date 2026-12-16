@@ -1016,7 +1016,19 @@ export const CONFIG = {
   // ───────────────────────────── crash replay (owner: src/replay) ──────────────────
   // seconds recorded (hz samples/s), playback starts leadIn s before the first big moment, slow motion (slowSpeed)
   // within slowWindow s of explosions / impacts, the auto-director cuts every shotSeconds.
-  replay: { seconds: 14, hz: 30, leadIn: 3.5, slowSpeed: 0.3, slowWindow: 1.4, shotSeconds: 2.8 },
+  replay: {
+    seconds: 14, hz: 30, leadIn: 3.5, slowSpeed: 0.3, slowWindow: 1.4, shotSeconds: 2.8,
+    // F12 · Replay 2.0 (cars, heroes, anything but the classic plane passes): a 12 s ring of tracks (the subject + up to
+    // trackCap moving objects picked every pickEvery s by speed × size / distance), the auto edit around the key moment
+    // tK: chase until tK − shotChase, ground lens until tK + shotGround (slowAuto× from tK − 0.2 to tK + 0.8), top.
+    trackSeconds: 12, trackCap: 24, pickEvery: 0.5,
+    lead: 4, tail: 4, shotChase: 0.6, shotGround: 1.4, slowAuto: 0.25, slowCloser: 0.1,
+    // freeze-frame title card, blend back to the live camera
+    card: 1.2, blendBack: 0.8,
+    // REPLAY prompt after a moment scoring ≥ promptMinScore (6 s); auto replay (setting) after autoMinScore + autoDelay s
+    promptMinScore: 0.9, promptSeconds: 6, autoMinScore: 1.1, autoDelay: 2.2, autoCooldown: 20,
+    savedMax: 3, savedMaxPhone: 2, exportMbps: 6,
+  },
 
   // ───────────────────────────── missiles, nukes, sky traffic (owner: src/missiles) ─────────────────────
   missiles: {

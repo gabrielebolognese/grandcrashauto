@@ -597,6 +597,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   GodView `withThumb` → class gc-thumb), Teleport tab `decorateWonder` (giants grouped under Wonders, rank = km, ✓ badge,
   extras jet / jumbo), MapScreen.fillCard thumbnail (`.nm-thumb`). Fragment `public/endpoint/features/G12.md`.
 
+- **F12 Replay 2.0** (slice 1 landed). Engine in `src/replay/`: `Tracks.ts` (TrackRecorder + Tape: ONE Float32Array ring,
+  12 s × 30 Hz, stride = SUBJ 40 floats (focus, vel, subject gen, 4 wheels × pivot y / yaw / spin, cut flag, root
+  matrix, airborne) + 24 tracks × 17 (world matrix + gen, negative = hidden); extra tracks = moving TOP-LEVEL scene
+  children picked at 2 Hz by speed × size / distance, excluded by owner (`userData.owner ?? perfOwner`: fx, env,
+  world, terrain, … see EXCLUDE) / instanced / points / noOriginShift / `userData.replayIgnore`; samples keyed in a
+  WeakMap in ABSOLUTE coords; moments scored like F03 × proximity; `lastMoment` feeds the prompt), `AutoEdit.ts`
+  (pickKey, clipAround (never across a cut: reset / modeChanged / > 120 m jump), buildSegs, ReplayCam = chase /
+  ground / top / closer + F03 TrackShot (side) / OrbitShot / WitnessShot), `AutoReplay.ts` (player: actors posed via
+  matrixAutoUpdate off + restore; born-in-clip parts ride the subject (< 6 m at first frame) else hidden; car wheels;
+  re-fire = `planeExplosion` kind 'secondary' replay:true for explosion / blast / meteor (NEVER re-emit `explosion`:
+  traffic / animals / hero / ships don't check `replay` and would take damage again), fx sparks for impacts; slow-mo
+  0.25× on [tK−0.2, tK+0.8]; title card phase; ghost-trail ribbon in the top shot; blend back = one-frame rig
+  override then blendOut 0.8), `Export.ts` (captureStream + MediaRecorder, share / download). `Replay.ts` dispatches:
+  planes = classic untouched; `start()` plays the newer story (classicWall vs key moment wall time); `autoOn` +
+  `syncAuto()` keep `active` right. Feature `src/features/replay2/` (order 101, after the director so its
+  `rig.lateUpdate()` call is a no-op when F03 ran): prompt (context button, Enter via window listener, pad INTERACT via
+  a `when`-gated action), save setting `auto` off|director|on, DOM HUD `.feat-rp2` (hides the classic `.replay-bar`
+  via `#ui-root.rp2-on`), keys Space/S/E capture listener while playing, raw pad poll (INTERACT / SPECIAL1 / SPECIAL2),
+  command `replay …` (override of the Agent built-in, old syntax kept), agent state, Codex F12, god items World →
+  Camera. Director's `quickReplay` now calls `replay.startAuto({ seconds: 4 })` (not in planes).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -770,12 +791,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   map runs on game time (10 %): documented, `map time live` for filming.
 - After U01 lands (any T2 session, 2 min): confirm Agent.onKey has no KeyK (→ K toggles bullet time in ?agent) and
   MissileSystem.onKey has no KeyK (NUKE CAM via the C cycle); then K during NUKE CAM = bullet time (`ui: true`).
-- F12 (mine): pause the recorder ring while the effective time scale is 0 (spec F08 "Freeze").
+- F12 left: hero bone snapshots (C01) and C03 ragdoll pose blocks (`ragdolls.snapshot/restore` exist) are not recorded
+  (the hero root is posed as a rigid object, ragdolls freeze); export is the canvas at its live resolution (spec 720p /
+  1080p not forced), no audio track, the title card is DOM (not in the exported clip); Y13 stats on the card (damage)
+  when Y13 lands; `scripts/scenarios/f12.mjs` not written (build-don't-test). The recorder pauses by itself at time
+  scale 0 (dt = 0).
 - X04 slow-mo detonation: X in bullet time with charges placed should detonate them all instead of the vehicle (X04 +
   Game's X routing); the freeze-frame side is done.
 - Game's auto-reset countdown runs on real time (with the setting on, bullet time resets the wreck after 6 real s): T1.
 - F03 adapters to replace: `ui.setCinematic` (U03; Overlay.ts uses it when present, else local bars + `#ui-root.f03-cine`),
-  F12 `replay.startAuto({ seconds, avoid, at })` (Director.quickReplay), F01 lens dirt (own DOM spatter now), a public
+  F01 lens dirt (own DOM spatter now), a public
   homing target + `findTarget` on the agent (duck-typed `ap.target` / `findTarget`; ask T1 if they get renamed).
 - F03 not done yet: pad CAM on foot does not cancel (only keyboard C via a window listener + drags); verlet ragdolls
   (C03) don't trigger lens hits (only Rapier bodies); no audio of its own (F14 listens to `directorShot`).

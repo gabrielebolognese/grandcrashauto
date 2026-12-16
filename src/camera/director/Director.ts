@@ -1164,9 +1164,10 @@ export class Director implements DirectorApi {
 
   /** F12 quick replay (4 s from another angle) when it exists. probe = only ask whether it is there. */
   private quickReplay(probe: boolean): boolean {
-    // TODO(F12): Replay 2.0 adds IReplay.startAuto; until then auto mode adds a top-down second angle instead
-    const r = this.ctx.replay as unknown as { startAuto?: (o: { seconds: number; avoid: string; at: THREE.Vector3 }) => boolean };
-    if (typeof r.startAuto !== 'function') return false;
+    // F12: Replay 2.0's quick auto-edited replay (ground lens on the hit, then top); a plane (classic replay) and a
+    // ring with nothing worth it keep the top-down second angle instead
+    const r = this.ctx.replay;
+    if (typeof r.startAuto !== 'function' || this.ctx.game.mode === 'plane' || !r.canReplay) return false;
     if (probe) return true;
     try {
       return r.startAuto({ seconds: 4, avoid: this.lastPost, at: this.scene.impact }) !== false;

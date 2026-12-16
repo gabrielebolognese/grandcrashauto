@@ -439,6 +439,16 @@ export interface IReplay extends GameSystem {
   addExtra?(obj: THREE.Object3D): void;
   /** While replaying: where the world should stream around (the replayed plane), else null. */
   readonly focus?: THREE.Vector3 | null;
+  // ── F12 · Replay 2.0 (T2): auto-edited replays of any big moment (cars, heroes, chaos), saved clips, export ──
+  /** Auto-edited replay of the last key moment (chase → ground slow-mo → top). seconds = a short quick replay (the
+   * director's second angle), at = the moment's point (LOCAL), avoid = the angle just used. False = nothing to replay. */
+  startAuto?(opts?: { seconds?: number; avoid?: string; at?: THREE.Vector3; angle?: string; saved?: number }): boolean;
+  /** Copy the current (or last played) clip into a session slot. Returns the number saved, or -1. */
+  save?(): number;
+  /** Saved clips this session. */
+  readonly saved?: number;
+  /** Play the clip once while recording the canvas: a WebM Blob (null when unsupported / nothing to play). */
+  exportClip?(): Promise<Blob | null>;
 }
 
 /** The player on foot (walking in plane cabins, falling out, landing): owner core/lead (src/walk). */

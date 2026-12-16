@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { clamp } from '../core/math';
+import { reportError } from '../core/debugOverlay';
 import type { GameEvents } from '../core/events';
 import type { GameContext, IReplay } from '../game/contracts';
 import type { PlaneVisual } from '../plane/types';
+import { AutoReplay } from './AutoReplay';
+import { clipAround, pickKey, type Angle } from './AutoEdit';
+import { recordCanvas } from './Export';
+import { TrackRecorder, type Tape } from './Tracks';
 
 type EvKind = 'planeExplosion' | 'engineExplode' | 'planeImpact';
 interface Frame {
@@ -65,7 +70,7 @@ export class Replay implements IReplay {
   private evIdx = 0;
   private shots: Shot[] = [];
   private shot = 0;
-  private saved: { obj: THREE.Object3D; inv: THREE.Matrix4; i: number }[] = [];
+  private partSaved: { obj: THREE.Object3D; inv: THREE.Matrix4; i: number }[] = [];
   private keyEvents: RecEvent[] = [];
   private camSaved: { fov: number; near: number } | null = null;
   private liveState: Float32Array | null = null;
@@ -80,12 +85,27 @@ export class Replay implements IReplay {
   private size = 30;
   private subjIdx = 0;
 
-  constructor(private ctx: GameContext) {}
+  // ── F12 · Replay 2.0: every other subject (car, hero, on foot…) records into tracks; the auto edit plays them ──
+  readonly tracks: TrackRecorder;
+  readonly auto: AutoReplay;
+  /** Saved clips this session (F12). */
+  readonly savedTapes: Tape[] = [];
+  private classicWall = -1;
+  private autoOn = false;
+  private exportBusy = false;
+
+  constructor(private ctx: GameContext) {
+    this.tracks = new TrackRecorder(ctx);
+    this.auto = new AutoReplay(ctx);
+  }
 
   init(): void {
     const ev = this.ctx.events;
+    this.auto.init();
+    this.initMoments();
     const rec = (kind: EvKind) => (e: GameEvents[EvKind]) => {
       if ((e as { replay?: boolean }).replay || this.active) return;
+      this.classicWall = performance.now();
       const data: Record<string, unknown> = { ...e };
       for (const k of Object.keys(data)) if ((data[k] as THREE.Vector3)?.isVector3) data[k] = (data[k] as THREE.Vector3).clone();
       this.events.push({ t: this.recT, kind, data });
@@ -107,6 +127,9 @@ export class Replay implements IReplay {
       }
     });
     ev.on('originShift', ({ delta }) => {
+      this.tracks.shift(delta.x, delta.z);
+      for (const t of this.savedTapes) t.shift(delta.x, delta.z);
+      this.auto.shift(delta.x, delta.z);
       for (const f of this.frames) {
         for (let o = 0; o < f.m.length; o += 16) {
           f.m[o + 12] -= delta.x;
@@ -130,7 +153,7 @@ export class Replay implements IReplay {
         // playing: the planes' parents (roots / wreck pieces) just moved by -delta with the world, and the recorded
         // matrices too — the saved parent inverses must follow, or every pose lands one shift (~2 km) off and the
         // cameras film empty sky (the streaming focus follows the replayed plane, so a pass usually shifts once)
-        for (const s of this.saved.concat(this.coSaved)) {
+        for (const s of this.partSaved.concat(this.coSaved)) {
           const p = s.obj.parent;
           if (!p) continue;
           p.updateWorldMatrix(true, false);
@@ -185,17 +208,197 @@ export class Replay implements IReplay {
   }
 
   get canReplay(): boolean {
+    return this.canClassic || this.canAuto;
+  }
+
+  private get canClassic(): boolean {
     const p = this.ctx.planes;
     return !this.active && this.frames.length > 45 && (p.crashed || this.hadEvent) && this.ctx.game.state === 'driving';
   }
 
+  /** F12: the tracks hold a moment worth replaying (not in a plane: the classic replay films those). */
+  get canAuto(): boolean {
+    return !this.active && this.ctx.game.state === 'driving' && this.ctx.game.mode !== 'plane' && this.auto.can(this.tracks.tape);
+  }
+
   get camName(): string {
+    if (this.auto.active) return this.auto.camName;
     return this.shots[this.shot] ?? '';
   }
 
   /** While replaying: the replayed plane (the world streams around it, not around the wreck). */
   get focus(): THREE.Vector3 | null {
+    if (this.auto.active) return this.auto.focus;
     return this.active ? this.subj : null;
+  }
+
+  // ───────────────────────────── F12 · Replay 2.0 ─────────────────────────────
+  /** The moments the auto edit is built around, scored like F03 (magnitude; the recorder adds proximity). */
+  private initMoments(): void {
+    const { ctx } = this;
+    const ev = ctx.events;
+    const T = this.tracks;
+    const live = (e: unknown): boolean => !this.active && !(e as { replay?: unknown })?.replay && ctx.game.mode !== 'plane' && ctx.game.state === 'driving';
+    const vec = (e: unknown): THREE.Vector3 | null => {
+      const p = (e as { position?: THREE.Vector3 })?.position;
+      return p && Number.isFinite(p.x + p.y + p.z) ? p : null;
+    };
+    const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : d);
+    const on = (name: string, fn: (e: unknown) => void) => (ev.on as (n: string, f: (e: unknown) => void) => void)(name, fn);
+    on('explosion', (e) => {
+      const p = vec(e);
+      if (!p || !live(e)) return;
+      const R = num((e as { radius?: unknown }).radius, 6);
+      const v = ctx.vehicle;
+      const own = ctx.game.mode === 'car' && v.active && v.state.exploded && v.state.position.distanceToSquared(p) < 100;
+      T.moment('explosion', p, R, clamp(0.3 + R / 12, 0.3, 3) * (own ? 1.5 : 1));
+    });
+    on('blast', (e) => {
+      const p = vec(e);
+      if (!p || !live(e)) return;
+      const m = e as { tier?: unknown; fireball?: unknown; radius?: unknown };
+      const R = num(m.fireball, num(m.radius, 8));
+      const tier = String(m.tier ?? '');
+      const mag = tier === 'nuke' ? 3 : tier === 'huge' ? 1.8 : tier === 'medium' ? 1 : tier === 'small' ? 0.5 : clamp(0.3 + R / 12, 0.3, 3);
+      T.moment('blast', p, R, mag);
+    });
+    on('meteorImpact', (e) => {
+      const p = vec(e);
+      if (p && live(e)) T.moment('meteorImpact', p, num((e as { radius?: unknown }).radius, 20), 2);
+    });
+    on('planeExplosion', (e) => {
+      const p = vec(e);
+      if (!p || !live(e)) return;
+      const kind = String((e as { kind?: unknown }).kind ?? '');
+      const mag = kind === 'nuke' ? 3 : kind === 'total' ? 1.6 : kind === 'middle' || kind === 'tail' ? 1 : kind === 'missile' ? 0.9 : 0.55;
+      T.moment('planeExplosion', p, num((e as { radius?: unknown }).radius, 25), mag, e as Record<string, unknown>);
+    });
+    on('engineExplode', (e) => {
+      const p = vec(e);
+      if (p && live(e)) T.moment('engineExplode', p, num((e as { radius?: unknown }).radius, 8), 0.8, e as Record<string, unknown>);
+    });
+    on('planeImpact', (e) => {
+      const p = vec(e);
+      if (!p || !live(e)) return;
+      const m = e as { outcome?: unknown; energy?: unknown };
+      const outcome = String(m.outcome ?? '');
+      if (outcome === 'landing') return;
+      const lg = Math.log10(Math.max(10, Number(m.energy) || 10));
+      const mag = outcome === 'hardLanding' ? 0.6 : outcome === 'ditching' ? 1 : 1.2 + clamp(lg - 7, 0, 2) * 0.45;
+      T.moment('planeImpact', p, clamp(8 + (lg - 6) * 8, 10, 45), mag, e as Record<string, unknown>);
+    });
+    on('impact', (e) => {
+      const p = vec(e);
+      if (p && live(e)) T.impact(p, num((e as { strength?: unknown }).strength, 0));
+    });
+    on('bigMoment', (e) => {
+      const p = vec(e);
+      if (!p || !live(e)) return;
+      const m = e as { score?: unknown; radius?: unknown; predictedAt?: unknown };
+      if (num(m.predictedAt, 0) > 0.5) return; // announced ahead: the real thing records itself when it happens
+      T.moment('bigMoment', p, num(m.radius, 15), num(m.score, 0));
+    });
+    on('stunt', (e) => {
+      if (!live(e) || (e as { kind?: unknown }).kind !== 'crashLanding' || ctx.game.mode !== 'car') return;
+      T.moment('crashLanding', ctx.vehicle.state.position, 4, 1);
+    });
+    // a new take: reset, Become, teleports (the recorder also cuts on a > 120 m jump)
+    on('carReset', () => T.cut());
+    on('modeChanged', () => T.cut());
+  }
+
+  /** F12: an auto-edited replay of the live ring (or a saved clip). */
+  startAuto(opts: { seconds?: number; avoid?: string; at?: THREE.Vector3; angle?: string; saved?: number } = {}): boolean {
+    const { ctx } = this;
+    if (ctx.game.state !== 'driving') return false;
+    if (this.active && !this.auto.active) this.stop();
+    let tape: Tape = this.tracks.tape;
+    if (opts.saved !== undefined) {
+      const s = this.savedTapes[opts.saved];
+      if (!s) return false;
+      tape = s;
+    } else if (ctx.game.mode === 'plane') return false;
+    if (!this.auto.start(tape, opts)) return false;
+    this.autoOn = true;
+    this.active = true;
+    this.speed = 1;
+    return true;
+  }
+
+  /** The auto replay ended (by itself, its title card, NEXT on the card, stop): back to live. */
+  private syncAuto(): void {
+    if (this.auto.active) {
+      this.speed = this.auto.speed;
+      return;
+    }
+    this.autoOn = false;
+    this.active = false;
+    this.speed = 1;
+  }
+
+  /** F12: copy the clip being played (else the live one) into a session slot (3, phones 2; the oldest goes). */
+  save(): number {
+    const R = CONFIG.replay;
+    let tape: Tape | null = null;
+    let t0 = 0, t1 = 0;
+    const a = this.auto;
+    if (a.active && a.tape) {
+      if (a.savedIdx >= 0) return this.savedTapes.length;
+      tape = a.tape;
+      t0 = a.t0;
+      t1 = a.t1;
+    } else if (this.auto.can(this.tracks.tape)) {
+      tape = this.tracks.tape;
+      const k = pickKey(tape)!;
+      [t0, t1] = clipAround(tape, k.t, R.lead, R.tail);
+    }
+    if (!tape) return -1;
+    const clip = tape.clone(tape.frameAt(Math.max(tape.first, t0 - 0.3), 0), Math.min(tape.count - 1, tape.frameAt(t1, 0) + 1));
+    const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this.savedTapes.push(clip);
+    while (this.savedTapes.length > (phone ? R.savedMaxPhone : R.savedMax)) this.savedTapes.shift();
+    return this.savedTapes.length;
+  }
+
+  get saved(): number {
+    return this.savedTapes.length;
+  }
+
+  /** F12: play the clip once (no title card) while the canvas records: a WebM Blob, null when unsupported / nothing. */
+  async exportClip(): Promise<Blob | null> {
+    if (this.exportBusy) return null;
+    const a = this.auto;
+    if (a.active) a.restart();
+    else if (!this.startAuto()) return null;
+    this.exportBusy = true;
+    a.exporting = true;
+    const done = new Promise<void>((res) => (a.onEnd = res));
+    const ui = this.ctx.ui as unknown as { setCinematic?: (owner: string, on: boolean) => void };
+    ui.setCinematic?.('F12', true);
+    try {
+      return await recordCanvas(this.ctx.engine.renderer.domElement, done, CONFIG.replay.exportMbps);
+    } finally {
+      ui.setCinematic?.('F12', false);
+      this.exportBusy = false;
+      if (a.active) a.exporting = false;
+    }
+  }
+
+  /** F12: the auto replay's angle (auto / chase / ground / top / side / orbit / witness). */
+  setAngle(angle: Angle): boolean {
+    if (!this.auto.active) return false;
+    this.auto.setAngle(angle);
+    return true;
+  }
+
+  get exporting(): boolean {
+    return this.exportBusy;
+  }
+
+  /** performance.now() of the newest moment each recorder knows (which replay is the newer story). */
+  private newestAutoWall(): number {
+    const k = pickKey(this.tracks.tape);
+    return k ? k.wall : -1;
   }
 
   // ───────────────────────────── recording ─────────────────────────────
@@ -204,6 +407,11 @@ export class Replay implements IReplay {
     const { ctx } = this;
     const planes = ctx.planes;
     if (ctx.game.state !== 'driving') return;
+    try {
+      this.tracks.record(dt);
+    } catch (err) {
+      reportError('[replay] track recorder failed', err); // the classic plane recording below keeps going
+    }
     const subject = (ctx.game.mode === 'plane' && planes.active ? planes.visual : null) ?? this.watchVisual;
     if (!subject) return;
     if (subject !== this.visual) {
@@ -266,19 +474,25 @@ export class Replay implements IReplay {
 
   // ───────────────────────────── playback ─────────────────────────────
   start(): void {
-    if (!this.canReplay || !this.visual) return;
+    // F12: the newer story wins: the classic plane replay (flying, a missile kill) or the auto edit of the tracks
+    const classic = this.canClassic && !!this.visual;
+    if (this.canAuto && (!classic || this.newestAutoWall() > this.classicWall)) {
+      this.startAuto();
+      return;
+    }
+    if (!this.canClassic || !this.visual) return;
     const { ctx } = this;
     this.active = true;
     document.getElementById('ui-root')?.classList.add('replaying');
     const last = this.frames[this.frames.length - 1].t;
     this.t1 = last + 1.2;
     this.t0 = Math.max(this.frames[0].t, last - CONFIG.replay.seconds);
-    this.saved = [];
+    this.partSaved = [];
     this.visual.parts.forEach((p, i) => {
       const o = p.object;
       if (!this.inScene(o) || !o.parent) return;
       o.parent.updateWorldMatrix(true, false);
-      this.saved.push({ obj: o, inv: new THREE.Matrix4().copy(o.parent.matrixWorld).invert(), i });
+      this.partSaved.push({ obj: o, inv: new THREE.Matrix4().copy(o.parent.matrixWorld).invert(), i });
       o.matrixAutoUpdate = false;
     });
     this.liveState = this.visual.captureState?.() ?? null;
@@ -357,6 +571,10 @@ export class Replay implements IReplay {
   }
 
   restart(): void {
+    if (this.autoOn) {
+      this.auto.restart();
+      return;
+    }
     this.t = this.t0;
     this.fi = 0;
     this.evIdx = this.events.findIndex((e) => e.t >= this.t0);
@@ -370,21 +588,31 @@ export class Replay implements IReplay {
 
   /** Next camera: the clip starts again from the beginning, complete, from the new angle. */
   nextCam(): void {
+    if (this.autoOn) {
+      this.auto.next();
+      this.syncAuto();
+      return;
+    }
     if (!this.active) return;
     this.shot = (this.shot + 1) % this.shots.length;
     this.restart();
   }
 
   stop(): void {
+    if (this.autoOn) {
+      this.auto.stop(true);
+      this.syncAuto();
+      return;
+    }
     if (!this.active) return;
     const { ctx } = this;
     this.active = false;
     document.getElementById('ui-root')?.classList.remove('replaying');
-    for (const s of this.saved) {
+    for (const s of this.partSaved) {
       s.obj.matrixAutoUpdate = true;
       s.obj.updateMatrix();
     }
-    this.saved = [];
+    this.partSaved = [];
     for (const s of this.coSaved) {
       s.obj.matrixAutoUpdate = true;
       s.obj.updateMatrix();
@@ -429,6 +657,11 @@ export class Replay implements IReplay {
 
   /** Per frame while replaying (the simulation is frozen by Game). */
   play(realDt: number): void {
+    if (this.autoOn) {
+      if (this.auto.active) this.auto.play(realDt);
+      this.syncAuto();
+      return;
+    }
     if (!this.active || !this.frames.length) return;
     const R = CONFIG.replay;
     // slow motion around the big moments
@@ -450,7 +683,7 @@ export class Replay implements IReplay {
     while (this.fi > 0 && F[this.fi].t > this.t) this.fi--;
     const a = F[this.fi], b = F[Math.min(F.length - 1, this.fi + 1)];
     const u = b.t > a.t ? clamp((this.t - a.t) / (b.t - a.t), 0, 1) : 0;
-    for (const s of this.saved) {
+    for (const s of this.partSaved) {
       const o = s.i * 16;
       if (o + 16 > a.m.length || o + 16 > b.m.length) continue;
       this.lerpMat(a.m, b.m, o, u, _m);

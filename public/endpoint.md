@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 514 · 2026-12-16
+Endpoint version: 515 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -315,7 +315,7 @@ want to cut it short.
 
 | Command | Effect |
 |---|---|
-| `replay` | after a crash, replays the last ~14 s. **One camera per pass, complete**: the whole clip plays from one camera, and the next pass switches to the next camera. Order: Chase, Hit plane (only after a ram, a mid-air crash or a missile shot: a whole pass on the other plane), You (only if you were walking), Side (a spectator beside the big moment), Ground (a spectator on the ground near the crash site), Orbit, Tail, Top. The plane looks intact until the moment it broke, and fires appear only when they started. Slow motion around the main moments (engine blasts, the split / tail / total explosion, the first hard impact) |
+| `replay` | **In a plane (Classic):** after a crash, replays the last ~14 s. **In a car, as the hero, on foot, in a truck / ship / machine: Replay 2.0 (F12)**: an auto-edited broadcast replay of the last big moment (chase → ground lens with 0.25× slow-mo on the hit → top shot with a ghost trail → title card); see F12 for `replay angle / save / saved / export / auto`. Classic plane replay: **One camera per pass, complete**: the whole clip plays from one camera, and the next pass switches to the next camera. Order: Chase, Hit plane (only after a ram, a mid-air crash or a missile shot: a whole pass on the other plane), You (only if you were walking), Side (a spectator beside the big moment), Ground (a spectator on the ground near the crash site), Orbit, Tail, Top. The plane looks intact until the moment it broke, and fires appear only when they started. Slow motion around the main moments (engine blasts, the split / tail / total explosion, the first hard impact) |
 | `replay next` · `replay restart` · `replay stop` | next camera, starting the clip again from the beginning · the same camera from the start · stop |
 
 **Time**
@@ -2051,7 +2051,7 @@ slow-mo, second angle); a one-finger drag cancels. God menu: World → Camera.
 | Command | Effect |
 |---|---|
 | `director off` | fully manual cameras: nothing takes over (send this first for hand-directed scenes) |
-| `director on` · `director auto` | on (default) · on + a second angle (top-down) after each shot (F12's quick replay later) |
+| `director on` · `director auto` | on (default) · on + a 4 s quick replay after each shot (F12: ground lens on the hit, then top; in a plane: a top-down second angle) |
 | `director freq low\|normal\|high` | how often it takes over (threshold 1.6 / 1.0 / 0.6) |
 | `director slowmo on\|off` | the 25 % impact slow-mo |
 | `director shot <anticipation\|track\|orbit\|flyby\|wide\|top\|witness> [at <where>] [for S]` | force a shot now (works even when the director is off). Without a kind: the best for what is happening |
@@ -2503,6 +2503,47 @@ add sound in editing. The commands need the page to have been clicked / tapped o
 
 Scene (listen, ~20 s): `car; cars rush; teleport highway; pileup setup; wait 2; gas 8`: the chain reaction ahead
 crunches late, the queue behind the wreck honks in waves; press H in the jam and the cars around you answer.
+
+### F12 · Replay 2.0
+
+Every big crash, again, like TV, **for every vehicle, not just planes**. The game always records the last 12 s around
+you (your car with its wheels and torn-off panels, the hero / truck / ship / machine you are, and up to 24 moving
+things near you: debris, wreck pieces, spawned cars, missiles) plus every big moment (explosions, blasts, meteors,
+plane crashes, hard impacts). After a big moment a **🎬 REPLAY** prompt shows for 6 s (Enter · pad X · the button).
+The replay is auto-edited around the key moment (the highest-scoring one, F03 scoring): **Chase** (behind you until
+0.6 s before the hit) → **Ground** (a lens 1 m above the ground 12–30 m from the impact, looking up; **0.25× slow
+motion** from 0.2 s before to 0.8 s after the hit) → **Top** (40–80 m straight down, slow spin, your path of the last 4 s
+drawn as a glowing **ghost trail**) → a 1.2 s freeze-frame **title card** (who, top speed, airtime, the moment) → a
+0.8 s blend back to your camera. ≈ 11 s. The world is frozen meanwhile; explosions and sounds re-fire, fires and
+smoke rewind, panels that came off ride on the car until the moment they did. Planes keep the Classic passes
+(`replay` in a plane is unchanged). Instanced far things (traffic far away, crowds) keep their current pose.
+
+**Surprise:** NEXT twice quickly in the Ground shot = **"Again, but closer"**: the impact a third time at **0.1×** from a
+lens 4 m away, glass shattering in front of it. `replay closer` does the same.
+
+| Command | Effect |
+|---|---|
+| `replay` | play the newest story: the auto edit (car, hero, chaos…) or the Classic plane replay |
+| `replay next` · `replay restart` · `replay stop` | next angle (auto → side → orbit → witness) · from the start · stop (old syntax kept) |
+| `replay closer` | in the ground shot: the impact again at 0.1× from 4 m |
+| `replay angle auto\|chase\|ground\|top\|side\|orbit\|witness` | play / switch to one angle for the whole clip (`classic` = planes only) |
+| `replay quick` | the 4 s quick replay (ground on the hit, then top), what the director's auto mode plays |
+| `replay auto on\|off\|director` | Auto replay setting (saved): `on` = a full replay ~2 s after every big crash of yours (score ≥ 1.1, 20 s cooldown) · `director` (default) = only with `director auto` (a 4 s quick replay after each director shot) · `off` |
+| `replay save` | copy the clip into a session slot (3, phones 2; the oldest goes) |
+| `replay saved` · `replay saved N` | how many are saved · play saved clip N (1 = oldest) |
+| `replay export` | **live play only** (not with film.mjs: the recorder films frames itself): plays the clip once while the canvas records a WebM (VP9/VP8, 6 Mbps, no title card), then the share sheet (phones, after a tap on SHARE) or a download. Takes about as long as the clip. |
+
+Keys in a replay: C / pad CAM / NEXT next angle · Space / Esc / pad X skip · S / pad D-pad ← save · E / pad D-pad → export
+· phone: NEXT · SAVE · EXPORT buttons, a tap anywhere skips. God menu: World → Camera → "Replay the last big
+moment", "Auto replay", "Play saved replay 1".
+
+State: `gca.json().features.replay2 = { canReplay, active, mode: 'auto'|'classic'|null, shot: 'CHASE'|'GROUND'|'TOP'|
+'SIDE'|'ORBIT'|'WITNESS'|'CLOSER'|'TITLE', angle, speed (0.25 in the slow-mo), keyMoment: { kind, t } (while playing: t =
+seconds into the clip; else the last moment's { kind, score }), saved, auto, prompt, export: { state, bytes } | null }`.
+
+Filmable scene ("Mega jump, again like TV", ~25 s): `director off; replay auto off; car; teleport jump; turbo 3; gas 5;
+wait 7; replay; wait 13`. With a tanker at the landing: `car; teleport jump; spawn truck.tanker ahead 120; turbo 3; gas 5;
+wait 7; replay; wait 13`. Crash-anything version: `car; gas 3; wait 2; explode; wait 2; replay; wait 12`.
 
 ### G01 · God menu
 
@@ -6819,6 +6860,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v515 · 2026-12-16:** After any big crash (car, hero, truck, chaos) a 🎬 REPLAY prompt shows for 6 s (Enter / pad X / tap): an auto-edited replay plays chase → low ground lens with 0.25× slow-mo on the hit → top shot with a glowing ghost trail → title card. C = next angle (twice in the ground shot = again, closer at 0.1×), S save, E export a WebM; Tab → World → Camera → Auto replay.
 
 - **v514 · 2026-12-16:** Lavender Arches, Pillar Gardens and half the jungle rope bridges are now named landmarks with beacons, Teleport entries and horizon silhouettes; collapse one and it joins the ruin log. Try: biome go violet, then landmarks.
 

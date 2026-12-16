@@ -147,7 +147,10 @@ class MapFeature implements FeatureSystem, MapApi {
   // ─────────────────────────────── the chaos log ───────────────────────────────
   init(): void {
     const { ctx } = this;
-    const on = (name: string, fn: (e: unknown) => void) => this.unsubs.push(ctx.events.on(name, fn));
+    // F12: replays re-fire their moments (`replay: true`): the log keeps only the real ones
+    const on = (name: string, fn: (e: unknown) => void) => this.unsubs.push(ctx.events.on(name, (e: unknown) => {
+      if (!(e as { replay?: unknown } | null)?.replay) fn(e);
+    }));
     const life = () => CONFIG.nav.mapEventLife ?? 7;
     const add = (kind: MapEventKind, p: { x: number; z: number }, r: number, label?: string) => {
       const o = ctx.origin.offset;
