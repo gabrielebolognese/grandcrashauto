@@ -2253,6 +2253,7 @@ export const CONFIG = {
     ribbonOpacity: 0.95,
     // map screen
     mapMinPpm: 0.0002, // px per metre (U02: zoomed out ≈ 5,000 km across a laptop, every ring and biome) // T3 hook (IN rings ×10): was 0.002
+    mapIslePpm: 0.003, // U02 × O02: island badges + names from this zoom in (≈ 330 km across a laptop; 32 km blocks paged ≤ 2 per frame)
     mapMaxPpm: 5, // px per metre (zoomed in)
     mapStartPpm: 0.35,
     mapTilePx: 128,

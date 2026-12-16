@@ -4,6 +4,7 @@ import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_WORDS } from '../../terrain/biomes/types';
 import { gatherMarkers, type MapMarker } from './live';
 import { len2 } from '../../core/math';
+import { forEachSeenIsland, islandPoi, isleSize } from './islands';
 
 /** U02 slice C · one search result: a map entry, a biome, a flight or a ship. */
 export interface SearchHit {
@@ -49,6 +50,16 @@ export function searchMap(ctx: GameContext, nav: Nav, query: string, limit = 10)
     const km = dist(p.ax, p.az) / 1000;
     out.push({ kind: 'place', id: p.id, name: p.name, sub: `${p.cat ?? p.source} · ${km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`}`, icon: p.icon, ax: p.ax, az: p.az, score: s * 1e7 + dist(p.ax, p.az) });
   }
+  // U02 × O02: every island the map has paged in so far (the nearest ones are already places above)
+  const o = ctx.origin.offset;
+  forEachSeenIsland((I) => {
+    const s = match(q, I.name, `${I.type} island isle`);
+    if (s < 0) return;
+    const p = islandPoi(I, o.x, o.z);
+    if (nav.entry(p.id)) return;
+    const km = dist(I.ax, I.az) / 1000;
+    out.push({ kind: 'place', id: p.id, name: I.name, sub: `${I.type} island · ${isleSize(I)} · ${km < 10 ? km.toFixed(1) : Math.round(km)} km`, icon: p.icon, ax: I.ax, az: I.az, score: s * 1e7 + 1e5 + dist(I.ax, I.az) });
+  });
   for (const b of BIOMES) {
     const s = match(q, b.name, `${b.key} biome ring ${b.ring} ${RING_WORDS[Math.max(0, Math.min(4, b.ring))] ?? ''}`);
     if (s < 0 || out.some((h) => h.kind === 'place' && h.name === b.name)) continue;

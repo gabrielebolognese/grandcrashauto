@@ -346,6 +346,24 @@ export class Nav implements INav {
     this.map?.markDirty();
   }
 
+  /**
+   * U02 × O02: make a map-made entry (a far island the place providers don't list) a real place so the card, teleport,
+   * directions and the map actions find it by id. Kept until the next `refreshPlaces` (map open) unless it is the
+   * destination. The LOCAL pose is rebuilt from ax/az now (the entry may have been cached across origin shifts).
+   */
+  adoptPlace(p: NavPoi): NavPoi {
+    const have = this.entry(p.id);
+    if (have) return have;
+    const o = this.ctx.origin.offset;
+    p.pose.position.x = p.ax - o.x;
+    p.pose.position.z = p.az - o.z;
+    this.placeMap.set(p.id, p);
+    this.places.push(p);
+    this.mergedDirty = true;
+    this.map?.markDirty();
+    return p;
+  }
+
   /** The biome + ring under an ABSOLUTE point, for pins and the map's readouts. */
   describePoint(ax: number, az: number): { name: string; icon: string; ring: number; key: string; blurb: string } {
     let name = 'Somewhere';

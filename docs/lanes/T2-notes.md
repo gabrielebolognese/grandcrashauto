@@ -113,6 +113,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   beforeReveal })` + teleportAbs + disarm, the spawn happens behind the cover), `bookmark.here` (🔖 new
   `BookmarksApi.savePlace` = one `teleport at X Z alt A as <current>` line). `BecomeApi.recent` getter added. Map
   draw: `drawGraphHighways` no longer allocates per edge, `pollPad` reuses its result.
+- **U02 × O02 island layer** (ASK from T3). `src/ui/map/islands.ts`: module cache of T3's pure `islandsInRect` in 32 km
+  blocks (session memo, cleared on seed change), `islandPoi(I)` = cached NavPoi `island.<key>` (same id as O02's places; arrival
+  = biggest islet / volcano flank at 0.55 R / centre), `forEachSeenIsland` (search). `MapRenderer.drawIslands` (Wonders layer,
+  from `CONFIG.nav.mapIslePpm` 0.003, ≤ 2 new blocks per render + `islesPending` → MapScreen keeps redrawing; dots → icon
+  badges ≥ 0.012 → names ≥ 0.007 → type + size ≥ 0.02; skips ids Nav already has = O02's 12 nearest pins; flat worlds off).
+  A tapped / searched island → `Nav.adoptPlace(p)` (kept until the next refreshPlaces unless destination), `resolve()` in
+  features/map re-adopts `island.<key>` ids. Command `map island [nearest|type|name] [ppm]`, agent state `map.islands`.
 - **G01 god menu** (landed v99 + v105; `src/features/god/`, feature 'god', slot postCamera, `ctx.features.god:
   GodApi` {isOpen, tab, open(tab), close(), surprise(seed)}): `index.ts` (registerFeature ids ['G01']: add G02/G03/
   G04/G11/G14 to `ids` when they land, Z11 health checks every id; Codex G01, commands `god [open <tab> | close |

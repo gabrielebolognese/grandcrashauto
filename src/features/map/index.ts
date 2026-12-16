@@ -27,6 +27,8 @@ import { LAYER_IDS, type MapLayers } from '../../ui/map/MapRenderer';
 import type { MapPickKind, MapPickOptions, MapPoint, PickLineCb, PickPointCb, PickTargetCb } from '../../ui/map/pick';
 import './builtins';
 import { len2 } from '../../core/math';
+import { forEachSeenIsland, islandPoi, islandPoiById, isleSize } from '../../ui/map/islands';
+import { ISLAND_TYPES, islandsNear, type Island } from '../../terrain/gen/islands';
 
 const NAME = 'map';
 
@@ -328,7 +330,7 @@ registerCodex({
   category: 'Travel',
   feature: NAME,
   controls: {
-    pc: 'N map (the world runs at 10 % behind it, K freezes) · wheel out (or Home / 🌍) to the whole world: 27 biomes, ring borders · every plane in the sky live (crowds cluster: click to zoom), ships, every explosion as a ring (click one = director cut) · click a pin / plane / ship → card · right-click a spot: its actions (teleport at a height, meteor, nuke, 🎭 be your last Become pick there, ↻ your last spawn there, 🔖 bookmark) · right-drag: a line (meteor rain, strafe run) · / search · 1–6 layers · V arrival height · T teleport · G directions · F the card’s highlighted action',
+    pc: 'N map (the world runs at 10 % behind it, K freezes) · wheel out (or Home / 🌍) to the whole world: 27 biomes, ring borders · every plane in the sky live (crowds cluster: click to zoom), ships, every explosion as a ring (click one = director cut) · click a pin / plane / ship / island (every island is named, with its type icon) → card · right-click a spot: its actions (teleport at a height, meteor, nuke, 🎭 be your last Become pick there, ↻ your last spawn there, 🔖 bookmark) · right-drag: a line (meteor rain, strafe run) · / search · 1–6 layers · V arrival height · T teleport · G directions · F the card’s highlighted action',
     pad: 'MAP (View + ↑) · left stick pan · triggers zoom · A select (plane, cluster, ship, place, ring) or drop a pin at the centre · B back · D-pad ←/→ arrival height · D-pad ↑/↓ choose an action · RB run it · Y directions · X recentre · LB freezes the world',
     phone: 'MAP top-right · pinch out to the whole world · tap a pin, a plane, a ship or a blast ring · long-press drops a pin, keep dragging = a line · the ⏱ chip freezes the world · layer chips on the left · 🔍 search · action buttons on the card (Shoot down, Meteor here, Meteor rain…)',
   },
@@ -348,6 +350,10 @@ function resolve(ctx: GameContext, args: string[]): { ax: number; az: number; id
   if (!q) return null;
   const n = nav(ctx);
   n.refreshPlaces();
+  if (q.startsWith('island.') && !n.entry(q)) {
+    const isle = islandPoiById(q); // U02 × O02: a far island the map paged in (not one of O02's 12 nearest places)
+    if (isle) n.adoptPlace(isle);
+  }
   const all = n.entries();
   const p =
     all.find((e) => e.id === q) ??
@@ -794,6 +800,7 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
     const ring = ri >= 0 ? num(args[ri + 1]) : NaN;
     return n.surprise(Number.isFinite(ring) ? Math.max(0, Math.min(4, Math.round(ring))) : undefined);
   }
+  if (sub === 'island' || sub === 'islands' || sub === 'isle') return islandCmd(ctx, args.slice(1));
   if (sub === 'biome') {
     const x = num(args[1]);
     const z = num(args[2]);
@@ -806,8 +813,42 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
   return `error: ${MAP_USAGE}`;
 }
 
+/**
+ * U02 × O02 · `map island [nearest | <type> | <name | key>] [ppm]`: the map opens on that island (its badge selected:
+ * name, type, size, the card's teleport / actions). Searched within 60 km of the focus, then the islands paged in.
+ */
+function islandCmd(ctx: GameContext, args: string[]): string {
+  const n = nav(ctx);
+  const ppmArg = num(args[args.length - 1]);
+  const words = (Number.isFinite(ppmArg) ? args.slice(0, -1) : args).join(' ').toLowerCase().trim();
+  const f = n.focusAbs();
+  const near = islandsNear(f.x, f.z, 60000, 400).map((e) => e.island);
+  const isType = (ISLAND_TYPES as readonly string[]).includes(words);
+  let I: Island | undefined;
+  if (!words || words === 'nearest') I = near[0];
+  else if (isType) I = near.find((x) => x.type === words);
+  else {
+    const hit = (x: Island) => x.key === words || x.name.toLowerCase() === words;
+    I = near.find(hit) ?? near.find((x) => x.name.toLowerCase().includes(words));
+    if (!I) forEachSeenIsland((x) => {
+      if (!I && (hit(x) || x.name.toLowerCase().includes(words))) I = x;
+    });
+  }
+  if (!I) return `error: no island ${words ? `"${words}" ` : ''}within 60 km (map island [nearest | ${ISLAND_TYPES.join(' | ')} | <name>] [ppm])`;
+  const err = openMap(ctx);
+  if (err) return err;
+  const m = n.mapScreen;
+  if (!m) return 'error: no map';
+  const o = ctx.origin.offset;
+  const p = n.entry(`island.${I.key}`) ?? n.adoptPlace(islandPoi(I, o.x, o.z));
+  m.selectEntry(p.id);
+  m.setView(I.ax, I.az, Number.isFinite(ppmArg) ? ppmArg : 0.08, false);
+  const d = len2(I.ax - f.x, I.az - f.z);
+  return `${p.icon} ${I.name} · ${I.type} island · ${isleSize(I)} · ${(d / 1000).toFixed(1)} km away · entry ${p.id} (map go ${p.id} | island ${I.key} go)`;
+}
+
 const MAP_USAGE =
-  'map [open [ppm] | close | world | center <x z | place> [ppm] | zoom <ppm> | pin <x z | place> | go <x z | place> [ground|500|3000|10000] | surprise [ring N] | biome [x z] | plane [nearest|id|type|flight] | ship [nearest|id|name] | act <action> <target> | actions [target] | line x1 z1 x2 z2 … | search <text> | find <text> | layers [<layer> on|off] | time [0.1|freeze|live] | events | cut [#|last] | pick point|line|target]';
+  'map [island [nearest|type|name] | open [ppm] | close | world | center <x z | place> [ppm] | zoom <ppm> | pin <x z | place> | go <x z | place> [ground|500|3000|10000] | surprise [ring N] | biome [x z] | plane [nearest|id|type|flight] | ship [nearest|id|name] | act <action> <target> | actions [target] | line x1 z1 x2 z2 … | search <text> | find <text> | layers [<layer> on|off] | time [0.1|freeze|live] | events | cut [#|last] | pick point|line|target]';
 
 registerAgentCommand(
   'map',
@@ -860,7 +901,7 @@ registerAgentState('map', (ctx) => {
   const n = ctx.nav as unknown as Nav;
   const v = n.mapScreen?.viewState();
   return v
-    ? { open: n.mapOpen, cx: v.cx, cz: v.cz, ppm: v.ppm, level: v.level, selected: v.selected, sky: v.sky, live: v.live, marker: v.marker, line: v.line, actions: v.actions, tiles: v.tiles, picking: v.picking, time: v.time, layers: v.layers, planes: v.planes, clusters: v.clusters, ships: v.ships, rings: v.rings, events: mapEvents.list([]).length }
+    ? { open: n.mapOpen, cx: v.cx, cz: v.cz, ppm: v.ppm, level: v.level, selected: v.selected, sky: v.sky, live: v.live, marker: v.marker, line: v.line, actions: v.actions, tiles: v.tiles, picking: v.picking, time: v.time, layers: v.layers, planes: v.planes, clusters: v.clusters, ships: v.ships, rings: v.rings, islands: v.islands, events: mapEvents.list([]).length }
     : { open: false, events: mapEvents.list([]).length };
 });
 

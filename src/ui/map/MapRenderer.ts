@@ -8,6 +8,9 @@ import { radiusAlong } from '../../terrain/gen/field';
 import { EVENT_STYLE, gatherMarkers, mapEvents, type MapEvent, type MapMarker } from './live';
 import type { TileCache } from './TileCache';
 import { len2 } from '../../core/math';
+import { ISLE_BLOCK, ISLE_COLORS, islandBlock, islandPoi } from './islands';
+import { ISLAND_ICONS } from '../../terrain/gen/islands';
+import '../../world/env/api';
 
 /** U02 slice C · the map's layer switches (keys 1–6, chips along the top; saved). */
 export interface MapLayers {
@@ -129,6 +132,15 @@ export class MapRenderer {
   private hits: { p: NavPoi; x: number; y: number; r: number }[] = [];
   private g: CanvasRenderingContext2D;
   private t = 0;
+  // ── U02 × O02 island layer ──
+  /** Island badges drawn this frame (hit tests after the POIs). */
+  private isleHits: { p: NavPoi; x: number; y: number; r: number }[] = [];
+  private isleHitN = 0;
+  private islePlaced: number[] = [];
+  /** Some visible island blocks are still to be generated: the screen keeps redrawing until they are. */
+  islesPending = false;
+  /** Islands drawn in the last render (agent state / chrome). */
+  islesShown = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -832,7 +844,17 @@ export class MapRenderer {
         best = h.p;
       }
     }
-    return best;
+    if (best) return best;
+    // U02 × O02: an island badge = a real Nav place from now on (card, teleport, actions find it by id)
+    for (let i = 0; i < this.isleHitN; i++) {
+      const h = this.isleHits[i];
+      const d = len2(h.x - x, h.y - y);
+      if (d < h.r + 10 && d < bd) {
+        bd = d;
+        best = h.p;
+      }
+    }
+    return best ? this.nav.adoptPlace(best) : null;
   }
 
   render(time: number): void {
@@ -854,6 +876,7 @@ export class MapRenderer {
     if (this.layers.places) this.drawCrowds();
     this.drawEvents();
     this.drawMarkers();
+    this.drawIslands();
     this.drawPois();
     this.drawSky();
     this.drawLine();
@@ -1353,6 +1376,97 @@ export class MapRenderer {
         g.fillText('👥', x, y + 0.5);
       }
     }
+  }
+
+  // ─────────────────────────────── islands (U02 × O02) ───────────────────────────────
+  /**
+   * Every island in view (Wonders layer): a type-coloured dot far out, then a type-icon badge with the name, then the
+   * type + size under it. Islands O02 already lists as places (the nearest 12, at their arrival poses) are drawn by
+   * drawPois instead. Blocks are generated ≤ 2 per render; `islesPending` keeps the screen redrawing until done.
+   */
+  private drawIslands(): void {
+    this.isleHitN = 0;
+    this.islesPending = false;
+    this.islesShown = 0;
+    const ppm = this.view.ppm;
+    if (!this.layers.wonders || ppm < (CONFIG.nav.mapIslePpm ?? 0.003)) return;
+    if (this.ctx.env?.worldProfile?.profile === 'flat') return; // G07 flat worlds: no sea, no islands
+    const m = 60 / ppm;
+    const bi0 = Math.floor((this.wx(0) - m) / ISLE_BLOCK);
+    const bi1 = Math.floor((this.wx(this.W) + m) / ISLE_BLOCK);
+    const bj0 = Math.floor((this.wz(0) - m) / ISLE_BLOCK);
+    const bj1 = Math.floor((this.wz(this.H) + m) / ISLE_BLOCK);
+    if ((bi1 - bi0 + 1) * (bj1 - bj0 + 1) > 220) return;
+    const g = this.g;
+    const o = this.ctx.origin.offset;
+    const dot = ppm < 0.012;
+    const names = ppm >= 0.007;
+    const sub = ppm >= 0.02;
+    const r = dot ? 4 : ppm < 0.04 ? 9 : 11;
+    const placed = this.islePlaced;
+    placed.length = 0;
+    let budget = 2;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (let bj = bj0; bj <= bj1; bj++)
+      for (let bi = bi0; bi <= bi1; bi++) {
+        let list = islandBlock(bi, bj, false);
+        if (!list && budget > 0) {
+          budget--;
+          list = islandBlock(bi, bj, true);
+        }
+        if (!list) {
+          this.islesPending = true;
+          continue;
+        }
+        for (const I of list) {
+          const x = this.sx(I.ax);
+          const y = this.sy(I.az);
+          if (x < -60 || y < -60 || x > this.W + 60 || y > this.H + 60) continue;
+          const p = islandPoi(I, o.x, o.z);
+          if (this.nav.entry(p.id)) continue; // O02's own place pin (drawPois)
+          this.islesShown++;
+          const col = ISLE_COLORS[I.type];
+          g.beginPath();
+          g.arc(x, y, r, 0, Math.PI * 2);
+          g.fillStyle = dot ? col : '#fffaf1';
+          g.fill();
+          g.lineWidth = dot ? 1.5 : 2.5;
+          g.strokeStyle = dot ? '#fffaf1' : col;
+          g.stroke();
+          if (!dot) {
+            g.font = `${Math.round(r * 1.05)}px ${FONT}`;
+            g.fillText(ISLAND_ICONS[I.type], x, y + 1);
+          }
+          if (this.isleHitN >= this.isleHits.length) this.isleHits.push({ p, x, y, r: r + 4 });
+          else {
+            const h = this.isleHits[this.isleHitN];
+            h.p = p;
+            h.x = x;
+            h.y = y;
+            h.r = r + 4;
+          }
+          this.isleHitN++;
+          if (!names) continue;
+          // name (+ type and size) under the badge, skipped where it would overlap one already placed
+          g.font = `800 ${dot ? 10.5 : 11.5}px ${FONT}`;
+          const w = g.measureText(I.name).width + 8;
+          const ly = y + r + (dot ? 9 : 11);
+          const hh = sub ? 27 : 14;
+          const x0 = x - w / 2;
+          const y0 = ly - 7;
+          let clash = false;
+          for (let i = 0; i < placed.length && !clash; i += 4) clash = x0 < placed[i + 2] && x0 + w > placed[i] && y0 < placed[i + 3] && y0 + hh > placed[i + 1];
+          if (clash) continue;
+          placed.push(x0, y0, x0 + w, y0 + hh);
+          label(g, I.name, x, ly, '#1f5f7a', true);
+          if (sub) {
+            g.font = `700 10px ${FONT}`;
+            label(g, `${I.type} · ${p.blurb?.split(' · ')[1] ?? ''}`, x, ly + 13, col, true);
+          }
+          g.textAlign = 'center';
+        }
+      }
   }
 
   // ─────────────────────────────── POIs + player ───────────────────────────────

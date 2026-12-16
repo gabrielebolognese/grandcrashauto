@@ -16,6 +16,7 @@ import { mapEvents, mapHooks, mapMarkers, type MapMarker, type MapMarkerKind } f
 import { LAYER_IDS, MAP_MAX_LEVEL, MapRenderer, mapLevel, type MapLayers } from './MapRenderer';
 import { lineLength, simplifyLine, type MapPickKind, type MapPickOptions, type MapPoint, type PickState } from './pick';
 import { searchMap, type SearchHit } from './search';
+import { islandPoiById } from './islands';
 import { TileCache } from './TileCache';
 import { len2 } from '../../core/math';
 
@@ -651,6 +652,7 @@ export class MapScreen {
     v.ppm = Math.min(CONFIG.nav.mapMaxPpm, Math.max(CONFIG.nav.mapMinPpm, v.ppm));
     this.renderer.render(now);
     const R = this.renderer;
+    if (R.islesPending) this.dirty = true; // U02 × O02: island blocks still paging in (≤ 2 per frame)
     const on = R.playerX > -30 && R.playerY > -30 && R.playerX < R.W + 30 && R.playerY < R.H + 30;
     this.pulse.style.transform = on ? `translate(${R.playerX.toFixed(1)}px, ${R.playerY.toFixed(1)}px)` : 'translate(-9999px, 0)';
     this.updateChrome();
@@ -1228,7 +1230,7 @@ export class MapScreen {
   /** The current view (ABSOLUTE centre, px per metre) + tile level + the card on screen and its action buttons. */
   viewState(): {
     cx: number; cz: number; ppm: number; level: number; selected: string | null; sky: number | null; actions: string[]; tiles: number;
-    live: string | null; marker: string | null; line: number; picking: MapPickKind | null; time: number; layers: string[]; planes: number; clusters: number; ships: number; rings: number; search: string | null;
+    live: string | null; marker: string | null; line: number; picking: MapPickKind | null; time: number; layers: string[]; planes: number; clusters: number; ships: number; rings: number; search: string | null; islands: number;
   } {
     const v = this.built ? this.renderer.view : { cx: 0, cz: 0, ppm: this.savedPpm };
     const R = this.built ? this.renderer : null;
@@ -1239,6 +1241,7 @@ export class MapScreen {
       live: this.liveKind, marker: R?.markSelected ? `${R.markSelected.kind}:${R.markSelected.id}` : null, line: R?.line?.pts.length ?? 0, picking: this.pick?.kind ?? null,
       time: this.timeScale(), layers: R ? LAYER_IDS.filter((id) => R.layers[id]) : [], planes: R?.stats.planes ?? 0, clusters: R?.stats.clusters ?? 0, ships: R?.stats.ships ?? 0, rings: R?.stats.rings ?? 0,
       search: this.searchOpen ? this.searchInput.value : null,
+      islands: R?.islesShown ?? 0,
     };
   }
 
@@ -1325,6 +1328,8 @@ export class MapScreen {
   pickHit(h: SearchHit): string {
     this.toggleSearch(false);
     if (h.kind === 'place') {
+      const isle = this.nav.entry(h.id) ? null : islandPoiById(h.id);
+      if (isle) this.nav.adoptPlace(isle); // U02 × O02: a far island found by search
       const p = this.selectEntry(h.id);
       if (!p) return `error: ${h.name} is gone`;
       if (this.pick) this.pickPlace(p);

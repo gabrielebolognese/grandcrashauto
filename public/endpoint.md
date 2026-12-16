@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 599 · 2026-12-16
+Endpoint version: 600 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6156,6 +6156,20 @@ Bookmarks, share link; it warps you there at that height as what you are now).
 Scene (tanker drop, ~14 s): `spawn fuel tanker x6 sky; despawn all; map act spawn violet; wait 10` — you warp to the
 violet forest and six fuel tankers come down out of its sky in front of you (spots within 1.5 km: no warp, they just fall).
 
+**Every island on the map (O02).** The Wonders layer now names every island of the ocean, not just the nearest:
+type-coloured dots zoomed far out (from ≈ 330 km across), then a badge with the type icon (🏝️ archipelago, 🌋 volcanic,
+🏖️ sandbar, 🗼 cliff, 🏨 resort) and the name under it, and the type + size from ≈ 50 km across. Click / tap one =
+its card (teleport at a height, meteor, nuke, Be … here, directions…), search finds every island the map has shown.
+`gca.json().features.map.islands` = islands drawn on screen.
+
+| Command | Effect |
+|---|---|
+| `map island [nearest / archipelago / volcanic / sandbar / cliff / resort / <name or key>] [ppm]` | the map opens on that island (within 60 km, or any island already paged in), badge selected (`map island volcanic`, `map island resort 0.2`) |
+
+Scene (island hop, ~16 s): `map time live; map island volcanic 0.05; wait 3; map act nuke island.<key from the reply>;
+wait 10` — the map flies to the nearest volcanic island, its card up, then the warhead lands on the cone. Simpler:
+`map island sandbar; wait 3; map go island.<key> 500` (or `island sandbar land` for the belly-slide approach).
+
 ### V01 · Vehicle generator (fleet)
 
 One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
@@ -7846,6 +7860,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v600 · 2026-12-16:** The map now names every island of the ocean with its type icon (🌋 volcanic, 🏖️ sandbar, 🏨 resort, 🗼 cliff, 🏝️ archipelago): zoom out on the Map (N) and tap one for its card, or run map island volcanic.
 
 - **v599 · 2026-12-16:** Every resort island now has a real airport (1.6 km runway on a level pad, apron with jets, terminal, tower): 'island resort airstrip', then 'airport takeoff isl.<key>'. Resort and cliff islands get a 20 m deep ferry quay: Teleport → Islands → '<name> ferry quay' or 'island resort ferry'.
 
