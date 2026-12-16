@@ -18,6 +18,7 @@ import { blankHandoff } from '../../game/control/carPlayable';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { leaveFlatWorld } from '../../world/flat';
+import type { FeatureSave } from '../../core/Save';
 import '../../terrain/api';
 import { ALPINE_SITES, peekResort, resortSite, resortSteps, type ResortSite } from '../../terrain/gen/alpineSites';
 import { installAlpineSites } from '../../terrain/gen/alpineSitesSampler';
@@ -56,19 +57,19 @@ class Alpine implements FeatureSystem {
   private showAt = { x: NaN, z: NaN };
   /** A command waiting for a resort to stream in. */
   pending: { key: string; t: number; run: (r: ResortRt) => void } | null = null;
-  save: { data: { record: number; jumps: number } } | null = null;
+  save: FeatureSave<{ record: number; jumps: number }> | null = null;
 
   constructor(private ctx: GameContext) {
     this.avalanches = new Avalanches(ctx);
     this.judge = new JumpJudge(ctx, (d) => {
       const S = this.save;
       if (!S) return false;
-      S.data.jumps++;
-      if (d > S.data.record) {
-        S.data.record = Math.round(d);
-        return true;
-      }
-      return false;
+      const rec = d > S.data.record;
+      S.update((q) => {
+        q.jumps++;
+        if (rec) q.record = Math.round(d);
+      });
+      return rec;
     });
   }
 
@@ -80,6 +81,7 @@ class Alpine implements FeatureSystem {
       this.save = null;
     }
     this.avalanches.init();
+    this.judge.init();
     this.offs.push(
       this.ctx.events.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours

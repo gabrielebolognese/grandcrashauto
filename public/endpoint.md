@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 639 · 2026-12-17
+Endpoint version: 640 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8454,6 +8454,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v640 · 2026-12-17:** Your best ski-jump distance (the hill record shown after every landing and in the alpine command) now survives reloads.
 
 - **v639 · 2026-12-17:** Driftcity's 30 towers can now fall: blast or crash into one and it topples in pieces across the runway, knocking its neighbours over like dominoes; the rubble rides the floating city. Try God menu → World → Ships → 'Driftcity: domino the skyline' or the command 'driftcity domino'.
 

@@ -234,9 +234,11 @@ export class JumpJudge {
   jumps = 0;
   private offs: (() => void)[] = [];
 
-  constructor(private ctx: GameContext, private onRecord: (dist: number) => boolean) {
+  constructor(private ctx: GameContext, private onRecord: (dist: number) => boolean) {}
+
+  init(): void {
     this.offs.push(
-      ctx.events.on('stunt', (e) => {
+      this.ctx.events.on('stunt', (e) => {
         if (!this.flying || (e.kind !== 'cleanLanding' && e.kind !== 'crashLanding')) return;
         this.land(e.kind === 'crashLanding');
       }),
