@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 398 · 2026-12-16
+Endpoint version: 399 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5495,6 +5495,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v399 · 2026-12-16:** Switching from one heavy machine straight into another no longer spawns it on top of the one you left; at most 4 parked machines are spawned at once (2 on phones). Try: machine tank; machine dozer
 
 - **v398 · 2026-12-16:** One spilled container in forty is full of rubber ducks: it bursts as it hits the sea and 1,500 ducks fountain out, rain down and bob away for ten minutes, parting around the boat you drive. Try: ship spawn container ahead 400 anchored; ship ducks (or God → World → Ships → Rubber ducks!).
 

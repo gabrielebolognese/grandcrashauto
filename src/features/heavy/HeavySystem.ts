@@ -36,6 +36,7 @@ const _wp = { x: 0, y: 0, z: 0 };
 const _tr = { x: 0, y: 0, z: 0 };
 const _near: import('../fleet/types').FleetVehicleHandle[] = [];
 
+const HEAVY_IDS = new Set(Object.values(DEF_ID));
 const yawOf = (q: THREE.Quaternion) => Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
 
 /**
@@ -74,6 +75,8 @@ export class HeavySystem implements FeatureSystem, IHeavy {
   /** Blown-off turrets lying around after their tank was parked / replaced (≤ 4, 120 s). */
   private loose: TurretBlow[] = [];
   private ramCd = 0;
+  /** The machine exit() just parked (clearSpot removes it when the next playable spawns on top of it). */
+  private lastParked: FleetVehicle | null = null;
   private sound: MachineSound;
   private reticle: HTMLDivElement | null = null;
   private reticleOn = false;
@@ -267,6 +270,13 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     const def = fleet?.def(DEF_ID[kind]);
     if (!fleet || !def) return null;
     const pal = def.body.palette;
+    // budget: 4 spawned machines (phone / low: 2); the oldest one goes
+    const cap = this.ctx.quality.isMobile || this.ctx.quality.level === 'low' ? Math.max(1, Math.floor(HEAVY.maxSpawned / 2)) : HEAVY.maxSpawned;
+    const mine = (fleet as FleetSystem).vehicles.filter((x) => x.alive && !x.pinned && HEAVY_IDS.has(x.def.id));
+    if (mine.length >= cap) {
+      mine.sort((a, b) => a.spawnT - b.spawnT);
+      for (let i = 0; i <= mine.length - cap; i++) mine[i].despawn();
+    }
     const vel = at.velocity && at.velocity.lengthSq() > 0.5 ? _v.copy(at.velocity) : undefined;
     return fleet.spawn(def.id, { position: at.position, yaw: at.yaw }, { ai: 'parked', scale: kind === 'behemoth' ? BEHEMOTH_SCALE : 1, color: pal[Math.floor(Math.random() * pal.length)], velocity: vel }) as FleetVehicle | null;
   }
@@ -279,7 +289,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
         const s = this.snapToRoad;
         this.snapToRoad = false;
         return s;
-      });
+      }, (at, r) => this.clearSpot(at, r, null));
       this.bigPlayables.set(kind, p);
     }
     return p;
@@ -321,6 +331,7 @@ export class HeavySystem implements FeatureSystem, IHeavy {
     if (!def) throw new Error(`no ${kind} def`);
     // a parked machine of this kind right here (the one you climbed out of, a spawned one): climb into it
     _p.set(x, y, z);
+    this.clearSpot(_p, 10, def.id);
     fleet.near(_p, 16, _near);
     let parked: FleetVehicle | null = null;
     for (const hh of _near) {
@@ -382,8 +393,20 @@ export class HeavySystem implements FeatureSystem, IHeavy {
 
   exit(): Handoff {
     const out = this.handoff({ position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true });
+    this.lastParked = this.machine?.fv ?? null;
     this.park();
     return out;
+  }
+
+  /**
+   * Becoming something else right here (another machine, the behemoth): the machine just left behind would be inside
+   * it, so it goes (like the car does) — unless it is the same kind (then you climb back into it).
+   */
+  clearSpot(p: THREE.Vector3, r: number, keepDef: string | null): void {
+    const v = this.lastParked;
+    this.lastParked = null;
+    if (!v || !v.alive || v.pinned || v.def.id === keepDef) return;
+    if (v.position.distanceTo(p) < r + v.half.z) v.despawn();
   }
 
   place(h: Handoff): void {
