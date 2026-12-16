@@ -78,6 +78,29 @@ const s0 = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(Math.round(n));
 const t1 = (n: number) => n.toFixed(1);
 const hdg = (h: number) => `${String(Math.round(((h % 360) + 360) % 360)).padStart(3, '0')}° ${COMPASS[Math.round((((h % 360) + 360) % 360) / 45) % 8]}`;
 const wrap180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
+/** 6.2 km / 480 m. */
+const dist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${f0(m)} m`);
+
+/** P02 SHOOT DOWN's registered agent state 'intercept' (src/features/shootdown): the fields the text view reads. */
+interface InterceptView {
+  phase?: string;
+  target?: string;
+  targetId?: number;
+  /** m to the target. */
+  range?: number;
+  /** your speed − its speed (m/s): + = closing. */
+  dv?: number;
+  /** m to the slot point · slot distance behind it (m). */
+  slotErr?: number;
+  slot?: number;
+  slow?: boolean;
+  /** s in this phase · s into the CINE shot · s since the handover. */
+  t?: number;
+  cineT?: number;
+  handT?: number;
+  lock?: boolean;
+  autopilot?: boolean;
+}
 
 export class Agent implements IAgent, ICommands {
   readonly name = 'agent';
@@ -165,6 +188,8 @@ export class Agent implements IAgent, ICommands {
       if (e.mode === 'car') this.resetFlightAids();
     });
     ctx.events.on('toast', (e) => log(e.text));
+    // P02 SHOOT DOWN phases on the timeline (an ending with a reason already arrives as its toast)
+    ctx.events.on('shootdown.phase', (e) => (e.phase !== 'off' ? log(`INTERCEPT → ${e.phase} · ${e.name}`) : !e.reason && log('INTERCEPT ended')));
     // weather changes from the agent are temporary: restore the player's own setting when the page goes away
     window.addEventListener('pagehide', () => {
       if (this.weatherBefore) ctx.settings.set({ weather: this.weatherBefore as never });
@@ -1568,6 +1593,8 @@ export class Agent implements IAgent, ICommands {
       ap.push(`HOMING on ${this.ap.target.name} (${f0(d)} m, ≈ ${t1(d / Math.max(1, ctx.planes.state.airspeed))} s)`);
     }
     if (ctx.game.mode === 'plane') L.push(`AUTO    ${ap.length ? ap.join(' · ') : 'off'}`);
+    const icpt = this.interceptLine();
+    if (icpt) L.push(icpt);
     // forecast
     if (this.fcLines.length) {
       L.push('FORECAST (same physics, your held keys + autopilot + queue; nothing else changes)');
@@ -1590,6 +1617,49 @@ export class Agent implements IAgent, ICommands {
     if (this.events.length) L.push(`EVENTS  ${this.events.slice(-5).map((e) => `[${t1(e.t)}] ${e.text}`).join(' · ')}`);
     L.push(...this.footer());
     return L.join('\n');
+  }
+
+  /**
+   * P02 SHOOT DOWN (T7 ask): one line while an intercept runs, read from its registered agent state 'intercept'
+   * (phase 'off' / no reader = no line). Each phase adds what the agent needs next:
+   * `INTERCEPT pursue · Airliner #3 · 6.2 km · dv +120 km/h · 14 s` … `close` / `slot`: how far off the firing slot …
+   * `cine`: the seconds to YOUR CONTROLS … `yours`: lock, the kill window left and the fire commands.
+   */
+  private interceptLine(): string | null {
+    const reader = registry.agentStateReaders().get('intercept');
+    if (!reader) return null;
+    let v: InterceptView | null;
+    try {
+      v = reader.read(this.ctx) as InterceptView | null;
+    } catch {
+      return null;
+    }
+    if (!v?.phase || v.phase === 'off') return null;
+    const C = CONFIG.missiles.intercept;
+    const out = [`INTERCEPT ${v.phase}`, `${v.target || 'target'}${v.targetId !== undefined ? ` #${v.targetId}` : ''}`, dist(v.range ?? 0)];
+    const dv = `dv ${s0((v.dv ?? 0) * 3.6)} km/h`;
+    switch (v.phase) {
+      case 'pursue':
+        out.push(dv, `${f0(v.t ?? 0)} s`);
+        break;
+      case 'close':
+      case 'slot':
+        out.push(dv, `slot ${f0(v.slotErr ?? 0)} m off (${f0(v.slot ?? C.slot)} m behind${v.slow ? ', slow target' : ''})`);
+        if (v.phase === 'slot') out.push('holding → CINE');
+        break;
+      case 'cine':
+        out.push(`CINE · your controls in ${t1(Math.max(0, C.cineS - (v.cineT ?? 0)))} s`);
+        break;
+      case 'yours': {
+        const h = v.handT ?? 0;
+        out.push(dv, v.lock ? 'LOCKED' : 'no lock');
+        out.push(h < C.killWindow ? `kill window ${t1(C.killWindow - h)} s` : `ends in ${t1(Math.max(0, C.yoursS - h))} s`);
+        if (v.autopilot) out.push('slot assist holds it (any stick = yours)');
+        out.push('fire: trigger 2 (gun) · trigger alt + trigger tap (missile)');
+        break;
+      }
+    }
+    return out.join(' · ');
   }
 
   private footer(): string[] {

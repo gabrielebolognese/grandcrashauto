@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 123 · 2026-12-16
+Endpoint version: 124 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -449,6 +449,7 @@ KEYS    …
 | `NOW` | while flying: height above the ground, speed, climb rate, pitch, bank, heading, throttle, ⚠ STALL |
 | `HELD` | controls being held, with the seconds left |
 | `AUTO` | the autopilot holds that are on |
+| `INTERCEPT` | only while a SHOOT DOWN runs (`shootdown nearest`): `INTERCEPT pursue · Airliner #3 · 6.2 km · dv +120 km/h · 14 s` = phase (`pursue` → `close` → `slot` → `cine` → `yours`), target and its `#`, range, `dv` = your speed − its speed (+ = closing), seconds in the phase. `close` / `slot`: metres off the firing slot (and how far behind it the slot is). `cine`: seconds to YOUR CONTROLS. `yours`: LOCKED or not, the kill window left and the fire commands. Each phase change is also an EVENTS entry (`INTERCEPT → close · Airliner`) |
 | `FORECAST` | the **real physics run ahead as a ghost copy**. It covers the controls you hold, the autopilot and the queued commands (split, tail…). It reports when and where the plane, or each piece, hits the ground and how fast. Trust it to within about 0.2 s |
 | `TIMERS` | countdowns: wing-spin onset, the tail fire exploding the plane, out of the map |
 | `QUEUE` | commands still waiting, with their times |
@@ -1927,6 +1928,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v124 · 2026-12-16:** The agent text view (gca.state()) now shows an INTERCEPT line while a SHOOT DOWN runs (phase, target #, range, closing speed, slot error, CINE countdown, lock and kill window), and every phase change lands in EVENTS. Try: ?agent, then shootdown setup; shootdown.
 
 - **v123 · 2026-12-16:** No new gameplay: integration health check after 103 part-4 lands (desktop and phone boot, drive, explode and reset with no errors). On phones the director's witness-cam caption no longer covers the Reset button. Benchmark Boulevard now has a Codex page (try Z01). Endpoint §13 now points to the god menu (Tab / ☰).
 

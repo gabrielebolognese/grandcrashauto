@@ -105,6 +105,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   walker is out (pad claims released: A sprint, B grab, RT jump, D-pad ← window), 'foot' actions work in the cabin.
   BUILTIN row `cabin` reserves E / Q for mode 'foot' (cabin sit / window; boot error for a 'foot' action on them).
   `keys` defaults to `actionMode`. The U01 `when: seated` T1 hook in Jets.ts is now redundant (left in: T7's file).
+- **INTERCEPT line** (ASK-T7-mxpu2ull, 2026-12-16): Agent.ts `interceptLine()` reads the registered agent state
+  'intercept' (P02, `registry.agentStateReaders().get('intercept')`, 4 Hz panel refresh, not per frame) → one
+  `INTERCEPT <phase> · <target> #id · range · dv ±km/h · …` line after AUTO (phase extras: slot error / cine countdown /
+  lock + kill window + fire commands); `shootdown.phase` events go into EVENTS. Endpoint §9 table row. Pattern for
+  future "show feature X in the text view" asks: read its registered state, never import the feature.
 - **Shadowed command check** (HEALTH-30): `reserveCommandNames(BUILTIN_COMMANDS)` (Agent.ts, at import) → registry.ts
   reports any registered command / alias named like a built-in agent word without `override: true` (it would never
   run: Agent.exec dispatches registered commands first only when override or not built-in).
