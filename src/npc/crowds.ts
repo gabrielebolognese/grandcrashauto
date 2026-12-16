@@ -61,6 +61,8 @@ export interface CrowdSite {
 }
 
 const MAXM = 32;
+/** iCol1.w flag bit 21: X-ray silhouette (C01). */
+const XRAY_BIT = 2 ** 21;
 const FLOATS = 16;
 
 export interface CrowdMemberRef {
@@ -90,6 +92,19 @@ export class CrowdManager {
   /** Concert tiles use the mid mesh only this close (from the tile edge): set per quality by NpcSystem. */
   bigMidDist = 12;
   rebuilds = 0;
+  /** C01 X-ray spheres (lightning): members inside render as silhouettes until `until` (uNpcTime clock). */
+  private xrays: { x: number; y: number; z: number; r: number; until: number }[] = [];
+
+  /** C01: X-ray the members within radius until the given animation time (rebuilds the instance data twice). */
+  xray(center: THREE.Vector3, radius: number, until: number): void {
+    if (this.xrays.length >= 4) this.xrays.shift();
+    this.xrays.push({ x: center.x, y: center.y, z: center.z, r: radius, until });
+    this.dirty = true;
+  }
+  private xrayed(x: number, y: number, z: number): boolean {
+    for (const s of this.xrays) if ((x - s.x) ** 2 + (y - s.y) ** 2 + (z - s.z) ** 2 < s.r * s.r) return true;
+    return false;
+  }
   get blobVisible(): boolean {
     return this.blob.visible;
   }
@@ -295,6 +310,10 @@ export class CrowdManager {
   }
 
   shift(dx: number, dz: number): void {
+    for (const x of this.xrays) {
+      x.x -= dx;
+      x.z -= dz;
+    }
     for (const s of this.sites) {
       s.x -= dx;
       s.z -= dz;
@@ -416,6 +435,11 @@ export class CrowdManager {
    */
   update(focus: THREE.Vector3, camPos: THREE.Vector3, frustum: THREE.Frustum, time: number, budget: number, bigBudget: number, density: number, farSpawn: number, isBlocked: (x: number, z: number) => boolean): void {
     const C = CONFIG.npc.crowds;
+    for (let i = this.xrays.length - 1; i >= 0; i--) {
+      if (time < this.xrays[i].until) continue;
+      this.xrays.splice(i, 1);
+      this.dirty = true;
+    }
     const R = C.materializeR;
     const RB = C.concert.materializeR;
     // dematerialize far sites, materialize near ones (nearest first, within the member budget)
@@ -512,8 +536,9 @@ export class CrowdManager {
         aB[q + 2] = 0;
         aB[q + 3] = 0;
         c0[q] = app.skin; c0[q + 1] = app.top; c0[q + 2] = app.bottom; c0[q + 3] = app.shoes;
-        c1[q] = app.hair; c1[q + 1] = app.acc; c1[q + 2] = app.inner; c1[q + 3] = app.flags;
-        ex[q] = 0; ex[q + 1] = 0; ex[q + 2] = app.shape; ex[q + 3] = 0;
+        const xr = this.xrays.length > 0 && this.xrayed(s.mx[i], s.my[i] + 0.9, s.mz[i]);
+        c1[q] = app.hair; c1[q + 1] = app.acc; c1[q + 2] = app.inner; c1[q + 3] = app.flags + (xr ? XRAY_BIT : 0);
+        ex[q] = 0; ex[q + 1] = 0; ex[q + 2] = app.shape; ex[q + 3] = xr ? 1 : 0;
         if (s.d - s.radius < shadowD) {
           if (nb < this.cap) {
             const bo = nb * 16;

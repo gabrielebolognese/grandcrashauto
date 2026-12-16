@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 21 · 2026-12-16
+Endpoint version: 22 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -500,6 +500,30 @@ update, so re-read it whenever the version goes up.
 
 <!-- features:begin -->
 
+### C01 · People of the world (character system)
+
+Every person in the game (pedestrians, the concert crowd, cabin passengers, the player on foot) is a little
+low-poly human on one shared skeleton, and now they react like people:
+
+- **Rubberneck.** When something blows up, every head within 25× the blast radius (up to 1.2 km) snaps toward the
+  fireball at the flash, in the same instant, the whole concert included. People close to it then scatter; everyone
+  else **flinches when the boom arrives** (sound travels at 343 m/s, so a crowd 700 m away flinches 2 s after the
+  flash). Heads hold on the fireball for about 2 s, then life goes on.
+- **Soot.** Anyone within 1.5× the blast radius comes out blackened (skin and clothes up to 60 % darker); it fades
+  over a minute.
+- **Blinking.** Everyone blinks now, each at their own rhythm.
+- **20 new moves** baked in for the next features (hero, fights, skydiving): hover, fly, fighting stance, jabs,
+  hook, uppercut, front kick, roundhouse, energy charge, beam, orb lift, skydive, flail, pilot seat, phone filming,
+  dance, march, wave, cower.
+
+**Commands:** nothing new yet: the `char` commands (lineup of every move, spawn groups, blast test) come with the next
+C01 update. Every existing explosion command already triggers the reactions.
+
+**Filmable scene:** `teleport concert; wait 4; explode` with the camera on the crowd: your car goes off at the edge
+of the concert, hundreds of heads whip round to the fireball in the same frame, the near fans are thrown, the far
+rows flinch a beat later when the sound reaches them. The proven scene "Jumbo into the concert"
+(`fly jumbo target concert in 12`) gets the same reactions.
+
 ### E03 · Lightning vs planes
 
 **Lightning vs planes.** In storms (and constantly in the Storm Realm) bolts target tall things and planes. Each hit
@@ -557,6 +581,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v22 · 2026-12-16:** Every head within 25x a blast's radius (up to 1.2 km, the whole concert included) snaps toward the fireball at the flash; the close ones scatter, everyone else flinches when the boom reaches them (sound at 343 m/s); people near a blast come out sooty (fades in a minute); everyone blinks. Under the hood: a live pose path for characters near the camera and 20 new baked moves (hover, fly, fighting stance, jabs, hook, uppercut, kicks, charge, beam, orb lift, skydive, flail, pilot seat, phone filming, dance, march, wave, cower) for the hero, fights and skydives to come.
 
 - **v21 · 2026-12-16:** New: become foot. You step out beside your car anywhere, or (from a flying plane) jump out at its height and speed and skydive down. On foot, explode is a self-destruct blast that throws you high into the air (everything around reacts), reset puts you back on your feet at the nearest road, interact next to your car gets you back in, and become car brings the car to you. On phones the walk stick and buttons appear on foot. The agent text view, forecast and tap-to-hold keys now understand the new modes; become shows a short toast.
 

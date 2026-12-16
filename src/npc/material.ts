@@ -8,12 +8,19 @@ import { NUM_BONES, PIVOTS } from './rig';
  *   iAnimA = (rowA0, rowA1, fracA, weightB)   current clip: two baked frames + lerp
  *   iAnimB = (rowB0, rowB1, fracB, fade)      previous clip (crossfade) + dither fade-in/out
  *   iCol0  = packed sRGB (skin, top, bottom, shoes)
- *   iCol1  = packed sRGB (hair, acc, inner) + flags
- *   iExtra = (headYaw, headPitch, packed shape, unused)
+ *   iCol1  = packed sRGB (hair, acc, inner) + flags (bit 21 = X-ray silhouette, C01)
+ *   iExtra = (headYaw, headPitch, packed shape, soot 0..1)
+ * Part 4 (C01): iAnimA.x < 0 = a LIVE row (CPU-posed, written by LivePoses): row = -iAnimA.x - 1, read from uNpcLive
+ * below NPC_LIVE_ROWS, else from uNpcFrozen (settled ragdolls). Everyone blinks (procedural, per person), static
+ * crowds turn their heads toward uNpcLook (GPU rubberneck), soot darkens skin and clothes.
  */
 
 const PARS = /* glsl */ `
 uniform highp sampler2D uNpcAnim;
+uniform highp sampler2D uNpcLive;
+uniform highp sampler2D uNpcFrozen;
+uniform vec4 uNpcLook;
+uniform float uNpcLookR;
 uniform vec3 uNpcPivots[${NUM_BONES}];
 uniform float uNight;
 uniform float uNpcTime;
@@ -28,6 +35,7 @@ varying vec3 vNpcColor;
 varying float vNpcFade;
 varying float vNpcRough;
 varying float vNpcEmit;
+varying float vNpcXray;
 
 vec3 npcUnpack(float v) {
   float f = floor(v + 0.5);
@@ -54,14 +62,25 @@ void npcAnimSetup() {
   npcB = iAnimB;
 #endif
 }
-mat4 npcFetch(float row, int bone) {
+mat4 npcFetchT(highp sampler2D tex, float row, int bone) {
   ivec2 uv = ivec2(bone * 3, int(row + 0.5));
-  vec4 a = texelFetch(uNpcAnim, uv, 0);
-  vec4 b = texelFetch(uNpcAnim, uv + ivec2(1, 0), 0);
-  vec4 c = texelFetch(uNpcAnim, uv + ivec2(2, 0), 0);
+  vec4 a = texelFetch(tex, uv, 0);
+  vec4 b = texelFetch(tex, uv + ivec2(1, 0), 0);
+  vec4 c = texelFetch(tex, uv + ivec2(2, 0), 0);
   return mat4(a.x, b.x, c.x, 0.0, a.y, b.y, c.y, 0.0, a.z, b.z, c.z, 0.0, a.w, b.w, c.w, 1.0);
 }
+mat4 npcFetch(float row, int bone) {
+  return npcFetchT(uNpcAnim, row, bone);
+}
 mat4 npcBone(int bone) {
+#ifndef NPC_STATIC
+  if (npcA.x < -0.5) {
+    // live row (CPU pose, already crossfaded): no baked-frame lerp, no clip crossfade
+    float r = -npcA.x - 1.0;
+    if (r < NPC_LIVE_ROWS) return npcFetchT(uNpcLive, r, bone);
+    return npcFetchT(uNpcFrozen, r - NPC_LIVE_ROWS, bone);
+  }
+#endif
   mat4 m = npcFetch(npcA.x, bone);
   if (npcA.z > 0.002) m += (npcFetch(npcA.y, bone) - m) * npcA.z;
   if (npcA.w > 0.002) {
@@ -71,9 +90,9 @@ mat4 npcBone(int bone) {
   }
   return m;
 }
-void npcLook(inout vec3 p, inout vec3 n) {
+void npcLook(inout vec3 p, inout vec3 n, vec2 look) {
   vec3 pv = uNpcPivots[3];
-  float cy = cos(iExtra.x), sy = sin(iExtra.x), cp = cos(iExtra.y), sp = sin(iExtra.y);
+  float cy = cos(look.x), sy = sin(look.x), cp = cos(look.y), sp = sin(look.y);
   vec3 q = p - pv;
   q = vec3(q.x, q.y * cp - q.z * sp, q.y * sp + q.z * cp);
   q = vec3(q.x * cy + q.z * sy, q.y, -q.x * sy + q.z * cy);
@@ -82,6 +101,37 @@ void npcLook(inout vec3 p, inout vec3 n) {
   n = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);
 }
 bool npcBit(uint flags, uint b) { return ((flags >> b) & 1u) != 0u; }
+// per-person random in [0,1) (packed colours are exact integers: mod first so the fraction stays precise)
+float npcHash() {
+  return fract(mod(iCol0.x, 4093.0) * 0.6180339887 + mod(iCol0.y, 2039.0) * 0.4142135624 + mod(iExtra.z, 1021.0) * 0.7320508);
+}
+// blink: one quick eyelid close at a random moment of every 4 s window (gaps 0.2–7.8 s, ~4 s on average)
+float npcBlink() {
+  float h = npcHash();
+  float t = uNpcTime + h * 37.0;
+  float k = floor(t * 0.25);
+  float at = fract(sin(k * 91.7 + h * 311.0) * 43758.5453) * 3.7;
+  float u = t - k * 4.0 - at;
+  return (u > 0.0 && u < 0.16) ? sin(u * 19.6349541) : 0.0;
+}
+#ifdef NPC_STATIC
+// GPU rubberneck (static crowds, zero CPU): heads snap toward the last big blast (uNpcLook.xyz, started at uNpcLook.w
+// on the uNpcTime clock) within uNpcLookR metres: 0.3 s in, 2 s hold, 0.3 s out.
+vec2 npcRubber() {
+  float age = uNpcTime - uNpcLook.w;
+  if (age < 0.0 || age > 2.6 || uNpcLookR <= 0.0) return vec2(0.0);
+  mat4 im = modelMatrix * instanceMatrix;
+  vec3 head = (im * vec4(0.0, 1.6, 0.0, 1.0)).xyz;
+  vec3 d = uNpcLook.xyz - head;
+  float hd = length(d.xz);
+  if (hd > uNpcLookR) return vec2(0.0);
+  vec3 fwd = (im * vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+  float rel = atan(d.x, d.z) - atan(fwd.x, fwd.z);
+  rel = mod(rel + 3.14159265, 6.28318531) - 3.14159265;
+  float env = smoothstep(0.0, 0.3, age) * (1.0 - smoothstep(2.3, 2.6, age));
+  return vec2(clamp(rel, -1.3, 1.3), clamp(atan(-d.y, hd + 0.1), -0.6, 0.4)) * env;
+}
+#endif
 
 void npcSkin(out vec3 outP, out vec3 outN) {
   npcAnimSetup();
@@ -115,9 +165,16 @@ void npcSkin(out vec3 outP, out vec3 outN) {
     p.x = lx * shape.y + (p.x - lx) * g * sc;
     if (!foot) p.z *= g * sc;
   }
+  // ── blink (pupils + eye whites squash onto the lid line) ──
+  if (reg == 6 || reg == 18) p.y = 1.655 + (p.y - 1.655) * (1.0 - 0.9 * npcBlink());
+  // ── head look: CPU yaw/pitch (+ the GPU rubberneck for static crowds) ──
+  vec2 look = iExtra.xy;
+#ifdef NPC_STATIC
+  look += npcRubber();
+#endif
   // ── skinning (linear blend of two bones, each from a 2-clip crossfade) ──
   vec3 p0 = p; vec3 n0 = n;
-  if (b0 == 3) npcLook(p0, n0);
+  if (b0 == 3) npcLook(p0, n0, look);
   mat4 M0 = npcBone(b0);
   vec3 sp = (M0 * vec4(p0, 1.0)).xyz;
   vec3 sn = mat3(M0) * n0;
@@ -126,7 +183,7 @@ void npcSkin(out vec3 outP, out vec3 outN) {
   if (w0 < 0.999) {
     int b1 = int(aSkin.y + 0.5);
     vec3 p1 = p; vec3 n1 = n;
-    if (b1 == 3) npcLook(p1, n1);
+    if (b1 == 3) npcLook(p1, n1, look);
     mat4 M1 = npcBone(b1);
     sp = sp * w0 + (M1 * vec4(p1, 1.0)).xyz * (1.0 - w0);
     sn = sn * w0 + (mat3(M1) * n1) * (1.0 - w0);
@@ -169,6 +226,13 @@ void npcColor() {
     case 18: c = vec3(0.95, 0.94, 0.91); rough = 0.3; break;
     case 19: c = mix(skin, vec3(0.95, 0.5, 0.48), 0.22); rough = 0.6; break;
   }
+  // soot (C01): darken skin and clothes toward #2a2622 by up to 60 %, matte
+  float soot = clamp(iExtra.w, 0.0, 1.0);
+  c = mix(c, vec3(0.165, 0.149, 0.133), soot * 0.6);
+  rough = mix(rough, 0.95, soot);
+  // X-ray (lightning, C01 / F05): near-black silhouette; the fragment adds an electric rim
+  vNpcXray = npcBit(flags, 21u) ? 1.0 : 0.0;
+  c = mix(c, vec3(0.02, 0.025, 0.03), vNpcXray);
   vNpcColor = npcLin(c);
   vNpcRough = rough;
   vNpcFade = npcB.w;
@@ -180,6 +244,7 @@ varying vec3 vNpcColor;
 varying float vNpcFade;
 varying float vNpcRough;
 varying float vNpcEmit;
+varying float vNpcXray;
 uniform float uNight;
 `;
 
@@ -192,14 +257,28 @@ const DITHER = /* glsl */ `
 
 export interface NpcUniforms {
   uNpcAnim: { value: THREE.Texture | null };
+  /** C01 live pose rows (CPU-posed characters) and frozen rows (settled ragdolls), RGBA32F, width 42. */
+  uNpcLive: { value: THREE.Texture | null };
+  uNpcFrozen: { value: THREE.Texture | null };
+  /** C01 GPU rubberneck for static crowds: xyz = blast (LOCAL), w = start on the uNpcTime clock; radius (0 = off). */
+  uNpcLook: { value: THREE.Vector4 };
+  uNpcLookR: { value: number };
   uNpcPivots: { value: THREE.Vector3[] };
   uNight: { value: number };
   uNpcTime: { value: number };
 }
 
-export function makeNpcUniforms(anim: THREE.Texture): NpcUniforms {
+/** Live rows in uNpcLive (the shader's NPC_LIVE_ROWS); fixed for the session by the first makeNpcUniforms call. */
+let LIVE_ROWS = 320;
+
+export function makeNpcUniforms(anim: THREE.Texture, live?: { live: THREE.Texture; frozen: THREE.Texture; liveRows: number }): NpcUniforms {
+  if (live) LIVE_ROWS = live.liveRows;
   return {
     uNpcAnim: { value: anim },
+    uNpcLive: { value: live?.live ?? null },
+    uNpcFrozen: { value: live?.frozen ?? null },
+    uNpcLook: { value: new THREE.Vector4(0, -1e6, 0, -1e6) },
+    uNpcLookR: { value: 0 },
     uNpcPivots: { value: PIVOTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])) },
     uNight: GLOBAL_UNIFORMS.uNight,
     uNpcTime: { value: 0 },
@@ -208,7 +287,7 @@ export function makeNpcUniforms(anim: THREE.Texture): NpcUniforms {
 
 export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, envMapIntensity: 0.5 });
-  const defines: Record<string, string> = {};
+  const defines: Record<string, string> = { NPC_LIVE_ROWS: `${LIVE_ROWS}.0` };
   if (rigid) defines.NPC_RIGID = '';
   if (statik) defines.NPC_STATIC = '';
   mat.defines = defines;
@@ -223,22 +302,35 @@ export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = 
       .replace('void main() {', 'void main() {\n' + DITHER)
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= vNpcColor;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vNpcRough;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight);');
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight);\n' + XRAY_RIM,
+      );
   };
-  mat.customProgramCacheKey = () => `npc-skin-v2-${rigid ? 'r' : 's'}${statik ? '-static' : ''}`;
+  mat.customProgramCacheKey = () => `npc-skin-v3-${rigid ? 'r' : 's'}${statik ? '-static' : ''}`;
   return mat;
 }
 
+/** X-ray silhouette rim (iCol1.w bit 21): an electric fresnel glow around the near-black body. */
+const XRAY_RIM = /* glsl */ `
+  if (vNpcXray > 0.5) {
+    float npcRim = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+    totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * (0.12 + 2.8 * pow(npcRim, 2.2));
+  }
+`;
+
 export function makeNpcDepthMaterial(uniforms: NpcUniforms, rigid: boolean): THREE.MeshDepthMaterial {
   const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  if (rigid) mat.defines = { NPC_RIGID: '' };
+  const defines: Record<string, string> = { NPC_LIVE_ROWS: `${LIVE_ROWS}.0` };
+  if (rigid) defines.NPC_RIGID = '';
+  mat.defines = defines;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + PARS)
       .replace('#include <begin_vertex>', 'vec3 npcP; vec3 npcN; npcSkin(npcP, npcN); vec3 transformed = npcP;');
   };
-  mat.customProgramCacheKey = () => (rigid ? 'npc-depth-rigid-v1' : 'npc-depth-v1');
+  mat.customProgramCacheKey = () => (rigid ? 'npc-depth-rigid-v2' : 'npc-depth-v2');
   return mat;
 }
 

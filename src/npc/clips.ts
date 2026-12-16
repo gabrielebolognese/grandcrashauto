@@ -49,8 +49,39 @@ export const CLIP = {
   sitBrace: 30,
   sitLookPX: 31,
   sitLookNX: 32,
+  // part 4 (C01): heroes, fighters, skydivers, pilots, spectators
+  hover: 33,
+  flyFwd: 34,
+  jabL: 35,
+  jabR: 36,
+  hook: 37,
+  uppercut: 38,
+  kick: 39,
+  roundhouse: 40,
+  charge: 41,
+  fireBeam: 42,
+  raiseOrb: 43,
+  skydive: 44,
+  flail: 45,
+  sitPilot: 46,
+  phoneFilm: 47,
+  dance: 48,
+  march: 49,
+  wave: 50,
+  cower: 51,
+  guard: 52,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
+export type ClipName = keyof typeof CLIP;
+/** The part-4 move set (C01), in lineup order. */
+export const C01_CLIPS: readonly ClipName[] = [
+  'hover', 'flyFwd', 'guard', 'jabL', 'jabR', 'hook', 'uppercut', 'kick', 'roundhouse', 'charge', 'fireBeam',
+  'raiseOrb', 'skydive', 'flail', 'sitPilot', 'phoneFilm', 'dance', 'march', 'wave', 'cower',
+];
+/** Clip id by name (-1 = unknown). */
+export function clipId(name: string): number {
+  return Object.prototype.hasOwnProperty.call(CLIP, name) ? (CLIP as Record<string, number>)[name] : -1;
+}
 
 export interface ClipInfo {
   name: string;
@@ -219,7 +250,7 @@ function solveLegIK(p: Pose): void {
   }
 }
 
-// ── forward kinematics (bake time only) ──
+// ── forward kinematics (allocation-free: module-scope matrices; bake time AND the live CPU pose path) ──
 const _local = new THREE.Matrix4();
 const _rot = new THREE.Matrix4();
 const _euler = new THREE.Euler();
@@ -227,27 +258,65 @@ const _world: THREE.Matrix4[] = Array.from({ length: NUM_BONES }, () => new THRE
 const _skin = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 
-function fk(p: Pose): THREE.Matrix4[] {
+/**
+ * Forward kinematics: model-space bone matrices of a pose (bone frame at its joint pivot). Returns `out` (defaults to
+ * a shared module array, valid until the next call). `rootRot` (optional) is applied to the pelvis on top of its own
+ * rotation (whole-body lean about the pelvis pivot).
+ */
+export function fkPose(p: Pose, out: THREE.Matrix4[] = _world, rootRot?: THREE.Matrix4): THREE.Matrix4[] {
   for (let b = 0; b < NUM_BONES; b++) {
     _euler.set(p.r[b * 3] * D2R, p.r[b * 3 + 1] * D2R, p.r[b * 3 + 2] * D2R, 'ZXY');
     _rot.makeRotationFromEuler(_euler);
     const par = PARENT[b];
     if (par < 0) {
-      _local.makeTranslation(p.root[0], p.root[1], p.root[2]).multiply(_rot);
-      _world[b].copy(_local);
+      _local.makeTranslation(p.root[0], p.root[1], p.root[2]);
+      if (rootRot) _local.multiply(rootRot);
+      _local.multiply(_rot);
+      out[b].copy(_local);
     } else {
       const pv = PIVOTS[b];
       const pp = PIVOTS[par];
       _local.makeTranslation(pv[0] - pp[0], pv[1] - pp[1], pv[2] - pp[2]).multiply(_rot);
-      _world[b].multiplyMatrices(_world[par], _local);
+      out[b].multiplyMatrices(out[par], _local);
     }
   }
-  return _world;
+  return out;
+}
+
+/** Texels per bone in a skin row (one 3x4 matrix as 3 RGBA texels); a row holds every bone of one pose. */
+export const SKIN_ROW_TEXELS = NUM_BONES * 3;
+/** Floats per skin row. */
+export const SKIN_ROW_FLOATS = SKIN_ROW_TEXELS * 4;
+
+/**
+ * Write one pose (model-space bone matrices from fkPose) as a skin row: per bone 3 texels = rows 0..2 of
+ * world · T(-pivot) (bind-pose vertex → posed vertex). `data` is an RGBA32F texture buffer of width SKIN_ROW_TEXELS.
+ */
+export function writeSkinRow(world: readonly THREE.Matrix4[], data: Float32Array, row: number): void {
+  const base = row * SKIN_ROW_FLOATS;
+  for (let b = 0; b < NUM_BONES; b++) {
+    const pv = PIVOTS[b];
+    _skin.makeTranslation(-pv[0], -pv[1], -pv[2]).premultiply(world[b]);
+    const e = _skin.elements; // column-major
+    const o = base + b * 12;
+    data[o] = e[0];
+    data[o + 1] = e[4];
+    data[o + 2] = e[8];
+    data[o + 3] = e[12];
+    data[o + 4] = e[1];
+    data[o + 5] = e[5];
+    data[o + 6] = e[9];
+    data[o + 7] = e[13];
+    data[o + 8] = e[2];
+    data[o + 9] = e[6];
+    data[o + 10] = e[10];
+    data[o + 11] = e[14];
+  }
 }
 
 /** World-space ankle of a pose (for keys that must match another pose exactly). Returns [y, z, footWorldDeg]. */
 function ankleOf(p: Pose, side: 0 | 1): [number, number, number] {
-  const w = fk(p);
+  const w = fkPose(p);
   const fb = side === 0 ? BONE.FootL : BONE.FootR;
   _v.set(0, 0, 0).applyMatrix4(w[fb]);
   const ub = side === 0 ? BONE.ULegL : BONE.ULegR;
@@ -1007,8 +1076,477 @@ function mirrored(fn: PoseFn): PoseFn {
   };
 }
 
+// ═════════════════════ part 4 (C01): heroes, fighters, skydivers, pilots, spectators ═════════════════════
+// Limb poses here are authored with small IK helpers (allocation-free: they also run live in evalClip):
+//  aim()   points a limb bone along a direction (parent frame) with its front side toward a vector,
+//  reach() places a fist (2-bone arm IK, CHEST frame, rest-model coordinates: shoulder at PIVOTS[UArm]),
+//  legTo() places an ankle (2-bone leg IK, PELVIS frame), reachW()/legToW() take MODEL-space targets (build time).
+
+/** Fist centre height in the rest pose (hand tube 0.80–0.90 under the elbow). */
+const FIST_Y = 0.845;
+/** Upper arm (shoulder → elbow) and forearm (elbow → fist centre) lengths at scale 1. */
+export const ARM_A = PIVOTS[BONE.UArmL][1] - PIVOTS[BONE.LArmL][1];
+export const ARM_B = PIVOTS[BONE.LArmL][1] - FIST_Y;
+
+const _ax = new THREE.Vector3();
+const _ay = new THREE.Vector3();
+const _az = new THREE.Vector3();
+const _mb = new THREE.Matrix4();
+const _eb = new THREE.Euler();
+const _ru = new THREE.Vector3();
+const _rv = new THREE.Vector3();
+const _re = new THREE.Vector3();
+const _rf = new THREE.Vector3();
+const _rt = new THREE.Vector3();
+const _rp = new THREE.Vector3();
+const _inv = new THREE.Matrix4();
+
+/**
+ * Point limb bone b along (dx,dy,dz) (its parent's frame; the rest limb hangs along -Y) with its local +Z toward
+ * (fx,fy,fz): for arms +Z is where the forearm bends (LArm rx < 0), for legs it is the kneecap (LLeg rx > 0 bends
+ * the shin away from it).
+ */
+function aim(p: Pose, b: number, dx: number, dy: number, dz: number, fx: number, fy: number, fz: number): void {
+  _ay.set(-dx, -dy, -dz).normalize();
+  _az.set(fx, fy, fz).addScaledVector(_ay, -(fx * _ay.x + fy * _ay.y + fz * _ay.z));
+  if (_az.lengthSq() < 1e-8) {
+    _az.set(0, 0, 1);
+    if (Math.abs(_ay.z) > 0.9) _az.set(0, 1, 0);
+    _az.addScaledVector(_ay, -_az.dot(_ay));
+  }
+  _az.normalize();
+  _ax.crossVectors(_ay, _az);
+  _mb.makeBasis(_ax, _ay, _az);
+  _eb.setFromRotationMatrix(_mb, 'ZXY');
+  p.set(b, _eb.x / D2R, _eb.y / D2R, _eb.z / D2R);
+}
+
+/**
+ * Two-bone IK from root S toward target T with the middle joint pushed toward the pole. Lengths a (root → middle),
+ * b (middle → end). Out: _re = first segment direction, _rf = unit direction (⊥ _re) the second segment bends toward.
+ * Returns the bend angle (radians, 0 = straight).
+ */
+export function solveTwoBone(
+  sx: number, sy: number, sz: number, tx: number, ty: number, tz: number, px: number, py: number, pz: number, a: number, b: number,
+  outDir: THREE.Vector3 = _re, outBend: THREE.Vector3 = _rf,
+): number {
+  _ru.set(tx - sx, ty - sy, tz - sz);
+  let d = _ru.length();
+  if (d < 1e-6) _ru.set(0, -1, 0);
+  else _ru.multiplyScalar(1 / d);
+  d = Math.min(a + b - 1e-4, Math.max(Math.abs(a - b) + 1e-3, d));
+  const cosA = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d)));
+  const sinA = Math.sqrt(1 - cosA * cosA);
+  _rv.set(px, py, pz).addScaledVector(_ru, -(px * _ru.x + py * _ru.y + pz * _ru.z));
+  if (_rv.lengthSq() < 1e-8) {
+    _rv.set(0, -1, 0);
+    if (Math.abs(_ru.y) > 0.9) _rv.set(0, 0, -1);
+    _rv.addScaledVector(_ru, -_rv.dot(_ru));
+  }
+  _rv.normalize();
+  outDir.copy(_ru).multiplyScalar(cosA).addScaledVector(_rv, sinA);
+  // second segment: from the middle joint to the (reach-clamped) target
+  outBend.copy(_ru).multiplyScalar(d).addScaledVector(outDir, -a).multiplyScalar(1 / b);
+  const c = Math.max(-1, Math.min(1, outDir.dot(outBend)));
+  outBend.addScaledVector(outDir, -c);
+  if (outBend.lengthSq() < 1e-6) outBend.copy(_rv).multiplyScalar(-1).addScaledVector(outDir, _rv.dot(outDir));
+  outBend.normalize();
+  return Math.acos(c);
+}
+
+/** Fist (side 0 = left) to (tx,ty,tz) in the CHEST frame (rest-model coords), elbow toward the pole. */
+function reach(p: Pose, side: 0 | 1, tx: number, ty: number, tz: number, px: number, py: number, pz: number): void {
+  const ub = side === 0 ? BONE.UArmL : BONE.UArmR;
+  const s = PIVOTS[ub];
+  const bend = solveTwoBone(s[0], s[1], s[2], tx, ty, tz, px, py, pz, ARM_A, ARM_B);
+  aim(p, ub, _re.x, _re.y, _re.z, _rf.x, _rf.y, _rf.z);
+  p.set(ub + 1, -bend / D2R);
+}
+
+/** Ankle (side 0 = left) to (tx,ty,tz) in the PELVIS frame (rest-model coords), kneecap toward the pole. */
+function legTo(p: Pose, side: 0 | 1, tx: number, ty: number, tz: number, px: number, py: number, pz: number, footDeg = 0): void {
+  const ub = side === 0 ? BONE.ULegL : BONE.ULegR;
+  const h = PIVOTS[ub];
+  const bend = solveTwoBone(h[0], h[1], h[2], tx, ty, tz, px, py, pz, L1, L2);
+  aim(p, ub, _re.x, _re.y, _re.z, -_rf.x, -_rf.y, -_rf.z);
+  p.set(ub + 1, bend / D2R);
+  p.set(ub + 2, footDeg);
+  p.ank[side * 3] = NaN;
+}
+
+/** Model-space point/pole → the frame of bone `b` as rest-model coordinates (uses the pose's current FK). */
+function toBoneFrame(p: Pose, b: number, x: number, y: number, z: number, px: number, py: number, pz: number): void {
+  const w = fkPose(p);
+  _inv.copy(w[b]).invert();
+  const pv = PIVOTS[b];
+  _rt.set(x, y, z).applyMatrix4(_inv).add(_v.set(pv[0], pv[1], pv[2]));
+  _rp.set(px, py, pz).transformDirection(_inv);
+}
+/** reach() with a MODEL-space fist target and pole (build time: runs FK). */
+function reachW(p: Pose, side: 0 | 1, x: number, y: number, z: number, px: number, py: number, pz: number): void {
+  toBoneFrame(p, BONE.Chest, x, y, z, px, py, pz);
+  reach(p, side, _rt.x, _rt.y, _rt.z, _rp.x, _rp.y, _rp.z);
+}
+/** legTo() with a MODEL-space ankle target and kneecap pole (build time: runs FK). */
+function legToW(p: Pose, side: 0 | 1, x: number, y: number, z: number, px: number, py: number, pz: number, footDeg = 0): void {
+  toBoneFrame(p, BONE.Pelvis, x, y, z, px, py, pz);
+  legTo(p, side, _rt.x, _rt.y, _rt.z, _rp.x, _rp.y, _rp.z, footDeg);
+}
+
+/** Floating, legs trailing, toes pointed, one knee a little more bent (a heroic hover). 2 s loop. */
+function hover(t: number, p: Pose): void {
+  const ph = (TAU * t) / 2;
+  const s = sin(ph);
+  const c = cos(ph);
+  p.reset();
+  p.setRoot(0, HIP_H + 0.035 * s, 0);
+  p.set(BONE.Pelvis, 5 + 1.5 * c, 0, 1.2 * s);
+  p.set(BONE.Spine, 2 + s).set(BONE.Chest, -4 + 1.2 * sin(ph + 0.6)).set(BONE.Head, -3 + 1.5 * c);
+  p.set(BONE.ULegL, 10 + 3 * s, 0, 3).set(BONE.LLegL, 20 + 5 * sin(ph + 0.8)).set(BONE.FootL, 42);
+  p.set(BONE.ULegR, -4 + 3 * sin(ph + 0.9), 0, -4).set(BONE.LLegR, 44 + 5 * sin(ph + 1.7)).set(BONE.FootR, 48);
+  p.set(BONE.UArmL, -8 + 2 * c, 0, 16 + 3 * s).set(BONE.LArmL, -28 - 4 * s);
+  p.set(BONE.UArmR, -8 + 2 * sin(ph + 1), 0, -16 - 3 * s).set(BONE.LArmR, -28 - 4 * sin(ph + 1));
+}
+
+/** Flying forward: body horizontal (belly down), right fist leading, left arm swept back, legs trailing. 1 s loop. */
+function flyFwd(t: number, p: Pose): void {
+  const ph = TAU * t;
+  const s = sin(ph);
+  p.reset();
+  p.setRoot(0, HIP_H, 0);
+  p.set(BONE.Pelvis, 84 + 1.5 * s, 0, 2 * sin(ph + 0.5));
+  p.set(BONE.Spine, -6).set(BONE.Chest, -9 + s).set(BONE.Head, -62);
+  reach(p, 1, -0.08, 2.02, 0.1, -1, 0, -0.4); // fist ahead of the head (body frame: "overhead")
+  p.set(BONE.UArmL, 24, 0, 12 + 2 * s).set(BONE.LArmL, -14);
+  p.set(BONE.ULegL, 6 + 2 * s, 0, 2).set(BONE.LLegL, 6 + 4 * sin(ph + 1)).set(BONE.FootL, 55);
+  p.set(BONE.ULegR, 2 + 2 * sin(ph + 2), 0, -3).set(BONE.LLegR, 22 + 5 * sin(ph + 2.5)).set(BONE.FootR, 52);
+}
+
+/** Fighting stance (left foot forward), fists up by the chin. */
+function guard(p: Pose): void {
+  stand(p);
+  p.setRoot(0, HIP_H - 0.06, 0.01);
+  p.set(BONE.Pelvis, 3, -16, 0).set(BONE.Spine, 7, -5, 0).set(BONE.Chest, 4, -5, 0).set(BONE.Head, 4, 24, 0);
+  p.set(BONE.ULegL, 0, 0, 5).set(BONE.ULegR, 0, 0, -7);
+  p.ankle(0, AY, 0.17).ankle(1, AY, -0.15, 6);
+  reachW(p, 0, 0.1, 1.5, 0.3, 0.4, -1, 0);
+  reachW(p, 1, -0.1, 1.47, 0.18, -0.4, -1, -0.2);
+}
+
+let GUARD_POSE: Pose | null = null;
+/** Fighting stance loop: bouncing lightly on the balls of the feet, fists up (the strikes start and end here). */
+function guardLoop(t: number, p: Pose): void {
+  if (!GUARD_POSE) {
+    GUARD_POSE = new Pose();
+    guard(GUARD_POSE);
+  }
+  const ph = (TAU * t) / 1.25;
+  p.copy(GUARD_POSE);
+  p.root[1] += 0.014 * sin(2 * ph);
+  p.add(BONE.Chest, 0.8 * sin(2 * ph + 0.5), 1.5 * sin(ph), 0).add(BONE.Head, 0, -1.5 * sin(ph), 0);
+  p.add(BONE.UArmL, 2 * sin(2 * ph + 1), 0, 0).add(BONE.UArmR, 2 * sin(2 * ph + 2), 0, 0);
+  solveLegIK(p);
+}
+
+/** Lead (left) jab: snap out, snap back. */
+function buildJab(): PoseFn {
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    {
+      t: 0.1,
+      build: (p) => {
+        guard(p);
+        p.root[2] += 0.05;
+        p.set(BONE.Pelvis, 3, -24, 0).set(BONE.Spine, 8, -8, 0).set(BONE.Chest, 4, -10, 0).set(BONE.Head, 2, 40, 0);
+        p.ankle(0, AY, 0.21).ankle(1, AY + 0.015, -0.14, 12);
+        reachW(p, 0, 0.03, 1.5, 0.66, 0.3, -1, 0);
+        reachW(p, 1, -0.1, 1.47, 0.18, -0.4, -1, -0.2);
+      },
+    },
+    { t: 0.28, build: (p) => guard(p) },
+  ]);
+}
+
+/** Rear (right) hook: hips and shoulders whip round, elbow up, fist sweeps across. */
+function buildHook(): PoseFn {
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    {
+      t: 0.12,
+      build: (p) => {
+        guard(p);
+        p.set(BONE.Pelvis, 3, -26, 0).set(BONE.Spine, 6, -9, 0).set(BONE.Chest, 4, -10, 0).set(BONE.Head, 4, 42, 0);
+        reachW(p, 0, 0.08, 1.5, 0.28, 0.4, -1, 0);
+        reachW(p, 1, -0.36, 1.38, 0.08, -0.6, -1, -0.4);
+      },
+    },
+    {
+      t: 0.22,
+      build: (p) => {
+        guard(p);
+        p.root[2] += 0.03;
+        p.set(BONE.Pelvis, 3, 20, 0).set(BONE.Spine, 6, 10, 0).set(BONE.Chest, 2, 16, 0).set(BONE.Head, 4, -42, 0);
+        p.ankle(0, AY, 0.18).ankle(1, AY + 0.03, -0.14, 26);
+        reachW(p, 0, 0.12, 1.48, 0.2, 0.4, -1, 0);
+        reachW(p, 1, 0.06, 1.46, 0.46, -1, 0.15, -0.2);
+      },
+    },
+    { t: 0.4, build: (p) => guard(p) },
+  ]);
+}
+
+/** Rear (right) uppercut: dip, drive up from the legs, fist rises past the chin. */
+function buildUppercut(): PoseFn {
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    {
+      t: 0.16,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.17;
+        p.set(BONE.Pelvis, 8, -20, 0).set(BONE.Spine, 12, -6, 0).set(BONE.Chest, 6, -6, 0).set(BONE.Head, -6, 30, 0);
+        reachW(p, 0, 0.1, 1.38, 0.28, 0.4, -1, 0);
+        reachW(p, 1, -0.14, 0.98, 0.28, -0.4, -1, -0.3);
+      },
+    },
+    {
+      t: 0.28,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.02;
+        p.set(BONE.Pelvis, 0, 14, 0).set(BONE.Spine, -4, 8, 0).set(BONE.Chest, -8, 10, 0).set(BONE.Head, -12, -30, 0);
+        p.ankle(0, AY, 0.17).ankle(1, AY + 0.05, -0.12, 30);
+        reachW(p, 0, 0.12, 1.5, 0.24, 0.4, -1, 0);
+        reachW(p, 1, -0.02, 1.76, 0.38, 0, -1, 0.3);
+      },
+    },
+    { t: 0.5, build: (p) => guard(p) },
+  ]);
+}
+
+/** Front kick with the rear (right) leg: chamber, snap out at hip height, re-chamber. */
+function buildKick(): PoseFn {
+  const chamber = (p: Pose) => {
+    guard(p);
+    p.root[1] = HIP_H - 0.04;
+    p.set(BONE.Pelvis, -6, -6, 0).set(BONE.Spine, -2, -4, 0).set(BONE.Head, 8, 12, 0);
+    p.ankle(0, AY, 0.06);
+    legToW(p, 1, -0.11, 0.52, 0.4, 0, 0.3, 1, 15);
+    reachW(p, 0, 0.1, 1.5, 0.28, 0.4, -1, 0);
+    reachW(p, 1, -0.14, 1.46, 0.16, -0.4, -1, -0.2);
+  };
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    { t: 0.12, build: chamber },
+    {
+      t: 0.22,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.03;
+        p.set(BONE.Pelvis, -14, -4, 0).set(BONE.Spine, -6, -2, 0).set(BONE.Chest, -4, 0, 0).set(BONE.Head, 16, 6, 0);
+        p.ankle(0, AY, 0.04);
+        legToW(p, 1, -0.1, 0.98, 0.84, 0, 1, 0.2, -18);
+        reachW(p, 0, 0.12, 1.48, 0.26, 0.4, -1, 0);
+        reachW(p, 1, -0.32, 1.12, -0.16, -0.2, -1, 0);
+      },
+    },
+    { t: 0.32, build: chamber },
+    { t: 0.45, build: (p) => guard(p) },
+  ]);
+}
+
+/** Roundhouse with the rear (right) leg: pivot, the shin whips round horizontally, recoil. */
+function buildRoundhouse(): PoseFn {
+  const chamber = (yaw: number) => (p: Pose) => {
+    guard(p);
+    p.root[1] = HIP_H - 0.04;
+    p.set(BONE.Pelvis, 0, yaw, -8).set(BONE.Spine, 2, 8, 0).set(BONE.Chest, 0, 8, 0).set(BONE.Head, 0, -yaw - 14, 6);
+    p.ankle(0, AY, 0.03);
+    legTo(p, 1, -0.48, 0.8, -0.18, -0.3, 0.1, 1, 30);
+    reachW(p, 0, 0.12, 1.5, 0.26, 0.4, -1, 0);
+    reachW(p, 1, -0.28, 1.16, -0.18, -0.2, -1, 0);
+  };
+  return keyed([
+    { t: 0, build: (p) => guard(p) },
+    { t: 0.15, build: chamber(34) },
+    {
+      t: 0.3,
+      build: (p) => {
+        guard(p);
+        p.root[1] = HIP_H - 0.05;
+        p.set(BONE.Pelvis, 0, 72, -22).set(BONE.Spine, 0, 6, -4).set(BONE.Chest, 0, 4, 6).set(BONE.Head, 0, -62, 20);
+        p.ankle(0, AY, 0.02);
+        legTo(p, 1, -0.92, 1.0, 0.08, 0, 1, 0.3, 45);
+        reachW(p, 0, 0.12, 1.5, 0.22, 0.4, -1, 0);
+        reachW(p, 1, -0.34, 1.0, -0.26, -0.2, -1, 0);
+      },
+    },
+    { t: 0.45, build: chamber(50) },
+    { t: 0.6, build: (p) => guard(p) },
+  ]);
+}
+
+/** Charging energy: deep stance, torso wound to the right, hands cupped together at the right hip, trembling. */
+function charge(t: number, p: Pose): void {
+  const ph = TAU * t;
+  const tr = sin(TAU * 7 * t);
+  stand(p);
+  p.setRoot(0, HIP_H - 0.17 + 0.012 * sin(ph), -0.02);
+  p.set(BONE.Pelvis, 6, -22, 0).set(BONE.Spine, 10 + 0.6 * tr, -8, 0).set(BONE.Chest, 6 + 1.2 * sin(ph), -10, 0);
+  p.set(BONE.Head, 4 + 0.8 * tr, 38, 0);
+  reach(p, 1, -0.2, 1.0 + 0.008 * tr, -0.04, -0.4, 0, -1);
+  reach(p, 0, -0.16, 1.03 - 0.008 * tr, 0.06, 0.4, -0.2, -1);
+  p.set(BONE.ULegL, 0, 0, 9).set(BONE.ULegR, 0, 0, -11);
+  p.ankle(0, AY, 0.22).ankle(1, AY, -0.2);
+  solveLegIK(p);
+}
+
+/** Firing a beam: braced stance, both arms locked forward, heels of the palms together, recoil tremble. */
+function fireBeam(t: number, p: Pose): void {
+  const tr = sin(TAU * 9 * t);
+  stand(p);
+  p.setRoot(0, HIP_H - 0.12, -0.03);
+  p.set(BONE.Pelvis, 2, -6, 0).set(BONE.Spine, 4 + 0.8 * tr, -2, 0).set(BONE.Chest, 2, -2, 0).set(BONE.Head, 4, 10, 0);
+  reach(p, 0, 0.11, 1.5 + 0.008 * tr, 0.55, 0.5, -1, 0);
+  reach(p, 1, 0.01, 1.5 - 0.008 * tr, 0.55, -0.5, -1, 0);
+  p.set(BONE.ULegL, 0, 0, 7).set(BONE.ULegR, 0, 0, -9);
+  p.ankle(0, AY, 0.3).ankle(1, AY, -0.3, 10);
+  solveLegIK(p);
+}
+
+/** Holding up a giant orb: both arms straight up, palms toward it, head back, a slow strained sway. 2 s loop. */
+function raiseOrb(t: number, p: Pose): void {
+  const ph = (TAU * t) / 2;
+  const tr = sin(TAU * 6 * t);
+  stand(p);
+  p.setRoot(0.012 * sin(ph), HIP_H - 0.025, 0);
+  p.set(BONE.Pelvis, -2, 0, 1.5 * sin(ph)).set(BONE.Spine, -4).set(BONE.Chest, -8 + 1.5 * sin(ph)).set(BONE.Head, -36 + 2 * sin(ph + 1));
+  reach(p, 0, 0.3, 2.05 + 0.006 * tr, 0.04, 1, 0, 0);
+  reach(p, 1, -0.3, 2.05 - 0.006 * tr, 0.04, -1, 0, 0);
+  p.set(BONE.ULegL, 0, 0, 6).set(BONE.ULegR, 0, 0, -6);
+  p.ankle(0, AY, 0.05).ankle(1, AY, -0.05);
+  solveLegIK(p);
+}
+
+/** Skydiving box position: belly down, back arched, arms out with forearms forward, knees bent. 2 s loop. */
+function skydive(t: number, p: Pose): void {
+  const ph = (TAU * t) / 2;
+  const s = sin(ph);
+  p.reset();
+  p.setRoot(0, HIP_H, 0);
+  p.set(BONE.Pelvis, 88, 0, 2 * s).set(BONE.Spine, -10).set(BONE.Chest, -12 + s).set(BONE.Head, -48);
+  reach(p, 0, 0.5, 1.78 + 0.02 * s, -0.1, 1, -0.3, 0);
+  reach(p, 1, -0.5, 1.78 - 0.02 * s, -0.1, -1, -0.3, 0);
+  legTo(p, 0, 0.3, 0.46 + 0.02 * s, -0.3, 0.2, 0, 1, 30);
+  legTo(p, 1, -0.3, 0.46 - 0.02 * s, -0.3, -0.2, 0, 1, 30);
+}
+
+/** Flailing in free fall: arms windmilling in opposite phase, legs bicycling, head thrown about. 0.7 s loop. */
+function flail(t: number, p: Pose): void {
+  const u = t / 0.7;
+  const ph = TAU * u;
+  p.reset();
+  p.setRoot(0, HIP_H, 0);
+  p.set(BONE.Pelvis, 8 + 6 * sin(ph), 6 * sin(ph + 1), 4 * sin(ph * 2));
+  p.set(BONE.Spine, 4, 8 * sin(ph), 0).set(BONE.Chest, -6, 10 * sin(ph + 0.5), 0);
+  p.set(BONE.Head, -14 + 10 * sin(ph * 2), 25 * sin(ph + 2), 8 * sin(ph * 2 + 1));
+  p.set(BONE.UArmL, -360 * u, 0, 40 + 12 * sin(ph)).set(BONE.LArmL, -35 + 25 * sin(ph * 2));
+  p.set(BONE.UArmR, -360 * u - 180, 0, -40 - 12 * sin(ph)).set(BONE.LArmR, -35 + 25 * sin(ph * 2 + 1));
+  p.set(BONE.ULegL, -40 + 38 * sin(ph), 0, 8).set(BONE.LLegL, 55 + 40 * sin(ph + 1.2)).set(BONE.FootL, 25);
+  p.set(BONE.ULegR, -40 - 38 * sin(ph), 0, -8).set(BONE.LLegR, 55 - 40 * sin(ph + 1.2)).set(BONE.FootR, 25);
+}
+
+/** Seated pilot: hands on the yoke horns, small corrections, eyes on the horizon. 4 s loop. */
+function sitPilot(t: number, p: Pose): void {
+  sitPose(p);
+  const w = TAU / 4;
+  const r = (3 * sin(w * t) + 1.5 * sin(w * 2 * t + 1)) * D2R; // yoke roll
+  const pz = 0.42 + 0.015 * sin(w * t + 2); // pitch: push / pull
+  p.set(BONE.Spine, 1).set(BONE.Chest, 1 + 0.6 * sin(w * 2 * t)).set(BONE.Head, 2 + sin(w * t * 3), 6 * sin(w * t + 0.5), 0);
+  reach(p, 0, 0.16 * cos(r), 1.29 + 0.16 * sin(r), pz, 0.6, -1, 0);
+  reach(p, 1, -0.16 * cos(r), 1.29 - 0.16 * sin(r), pz, -0.6, -1, 0);
+  solveLegIK(p);
+}
+
+/** Filming with a phone held up landscape in both hands, eyes on the screen, a slow sway. 4 s loop. */
+function phoneFilm(t: number, p: Pose): void {
+  idle(t, p, 0.45);
+  const w = TAU / 4;
+  const sx = 0.025 * sin(w * t);
+  const sy = 0.012 * sin(w * 2 * t + 1);
+  p.set(BONE.Head, 10 + sin(w * 2 * t), 2 * sin(w * t), 0);
+  p.add(BONE.Chest, -2, 0, 0);
+  reach(p, 1, -0.03 + sx, 1.44 + sy, 0.34, -1, -0.5, -0.4);
+  reach(p, 0, 0.12 + sx, 1.44 + sy, 0.34, 1, -0.5, -0.4);
+}
+
+/** Party groove (120 bpm): step-touch with bouncing knees, "raise the roof" pumps melting into a disco point. 2 s loop. */
+function dance(t: number, p: Pose): void {
+  const beat = TAU * 2 * t;
+  const bar = (TAU * t) / 2;
+  const b = sin(beat);
+  const c = cos(beat);
+  const side = sin(bar);
+  const w = 0.5 - 0.5 * cos(bar); // 0 = pumps, 1 = disco point
+  stand(p);
+  p.setRoot(0.07 * side, HIP_H - 0.05 - 0.035 * pos(-c), 0);
+  p.set(BONE.Pelvis, 2, 10 * side, -5 * side - 3 * b);
+  p.set(BONE.Spine, 4, -6 * side, 3 * b).set(BONE.Chest, -2, -8 * side, 4 * b);
+  p.set(BONE.Head, 4 * c, 10 * side + 14 * w, -6 * b);
+  const pump = 0.1 * pos(b);
+  // right arm: pump (palm up beside the head) → disco point up and out
+  reach(p, 1, -0.32 - 0.3 * w, 1.72 + pump * (1 - w) + 0.3 * w, 0.05 + 0.12 * w, -1, -0.6, 0);
+  // left arm: pump → hand on the hip
+  reach(p, 0, 0.32 - 0.1 * w, 1.72 + pump * (1 - w) - 0.74 * w, 0.05 - 0.05 * w, 1, -0.6 + 0.6 * w, -0.5 * w);
+  p.set(BONE.ULegL, 0, 0, 6).set(BONE.ULegR, 0, 0, -6);
+  p.ankle(0, AY + 0.05 * pos(b) * (side > 0 ? 1 : 0.3), 0.02, 0).ankle(1, AY + 0.05 * pos(b) * (side < 0 ? 1 : 0.3), -0.02, 0);
+  solveLegIK(p);
+}
+
+/** Parade march in place: knees high, straight arms swinging, chest proud. 1 s loop. */
+function march(t: number, p: Pose): void {
+  const ph = TAU * t;
+  const s = sin(ph);
+  stand(p);
+  p.root[1] = HIP_H - 0.006;
+  p.set(BONE.Pelvis, 0, -4 * s, 0).set(BONE.Spine, -2, 2 * s, 0).set(BONE.Chest, -6, 4 * s, 0).set(BONE.Head, -4, -3 * s, 0);
+  const leg = (side: 0 | 1, phase: number) => {
+    const up = Math.pow(pos(sin(phase)), 1.3);
+    const ub = side === 0 ? BONE.ULegL : BONE.ULegR;
+    p.set(ub, -72 * up, 0, side === 0 ? 2 : -2);
+    p.set(ub + 1, 78 * up + 2);
+    p.set(ub + 2, 18 * up - 2);
+  };
+  leg(0, ph);
+  leg(1, ph + Math.PI);
+  p.set(BONE.UArmL, 42 * s, 0, 6).set(BONE.LArmL, -10).set(BONE.UArmR, -42 * s, 0, -6).set(BONE.LArmR, -10);
+}
+
+/** A big friendly wave overhead with the right hand (2 waves per second). 2 s loop. */
+function wave(t: number, p: Pose): void {
+  idle(t * 2, p, 0.5);
+  const w = sin(TAU * 2 * t);
+  reach(p, 1, -0.44 + 0.1 * w, 1.86, 0.1, -1, -0.6, 0);
+  p.add(BONE.Head, 0, -6, 4).add(BONE.Chest, 0, -3, -2);
+}
+
+/** Cowering: crouched low, hands clasped over the head, trembling. 2 s loop. */
+function cower(t: number, p: Pose): void {
+  const tr = sin(TAU * 6 * t);
+  const ph = (TAU * t) / 2;
+  stand(p);
+  p.setRoot(0, 0.5 + 0.006 * tr, -0.06);
+  p.set(BONE.Pelvis, 30).set(BONE.Spine, 28 + tr).set(BONE.Chest, 18).set(BONE.Head, 32 + 1.5 * tr, 8 * sin(ph), 0);
+  reach(p, 0, 0.09, 1.74, 0.06, 0.3, 0, 1);
+  reach(p, 1, -0.09, 1.74, 0.06, -0.3, 0, 1);
+  p.set(BONE.ULegL, 0, 0, 10).set(BONE.ULegR, 0, 0, -10);
+  p.ankle(0, AY, 0.18).ankle(1, AY, 0.14);
+  solveLegIK(p);
+}
+
 function defs(): ClipDef[] {
   const hopL = buildHopL();
+  const jab = buildJab();
   return [
     { id: CLIP.idle, name: 'idle', duration: 4, loop: true, fps: 20, fn: (t, p) => idle(t, p) },
     { id: CLIP.walk, name: 'walk', duration: 1, loop: true, fps: 30, fn: walk },
@@ -1043,7 +1581,61 @@ function defs(): ClipDef[] {
     { id: CLIP.sitBrace, name: 'sitBrace', duration: 2, loop: true, fps: 15, fn: sitBrace },
     { id: CLIP.sitLookPX, name: 'sitLookPX', duration: 4, loop: true, fps: 15, fn: sitLookPX },
     { id: CLIP.sitLookNX, name: 'sitLookNX', duration: 4, loop: true, fps: 15, fn: mirrored(sitLookPX) },
+    // part 4 (C01)
+    { id: CLIP.hover, name: 'hover', duration: 2, loop: true, fps: 15, fn: hover },
+    { id: CLIP.flyFwd, name: 'flyFwd', duration: 1, loop: true, fps: 20, fn: flyFwd },
+    { id: CLIP.jabL, name: 'jabL', duration: 0.28, loop: false, fps: 60, fn: jab },
+    { id: CLIP.jabR, name: 'jabR', duration: 0.28, loop: false, fps: 60, fn: mirrored(jab) },
+    { id: CLIP.hook, name: 'hook', duration: 0.4, loop: false, fps: 50, fn: buildHook() },
+    { id: CLIP.uppercut, name: 'uppercut', duration: 0.5, loop: false, fps: 50, fn: buildUppercut() },
+    { id: CLIP.kick, name: 'kick', duration: 0.45, loop: false, fps: 50, fn: buildKick() },
+    { id: CLIP.roundhouse, name: 'roundhouse', duration: 0.6, loop: false, fps: 50, fn: buildRoundhouse() },
+    { id: CLIP.charge, name: 'charge', duration: 1, loop: true, fps: 24, fn: charge },
+    { id: CLIP.fireBeam, name: 'fireBeam', duration: 1, loop: true, fps: 24, fn: fireBeam },
+    { id: CLIP.raiseOrb, name: 'raiseOrb', duration: 2, loop: true, fps: 15, fn: raiseOrb },
+    { id: CLIP.skydive, name: 'skydive', duration: 2, loop: true, fps: 15, fn: skydive },
+    { id: CLIP.flail, name: 'flail', duration: 0.7, loop: true, fps: 30, fn: flail },
+    { id: CLIP.sitPilot, name: 'sitPilot', duration: 4, loop: true, fps: 10, fn: sitPilot },
+    { id: CLIP.phoneFilm, name: 'phoneFilm', duration: 4, loop: true, fps: 10, fn: phoneFilm },
+    { id: CLIP.dance, name: 'dance', duration: 2, loop: true, fps: 24, fn: dance },
+    { id: CLIP.march, name: 'march', duration: 1, loop: true, fps: 24, fn: march },
+    { id: CLIP.wave, name: 'wave', duration: 2, loop: true, fps: 20, fn: wave },
+    { id: CLIP.cower, name: 'cower', duration: 2, loop: true, fps: 15, fn: cower },
+    { id: CLIP.guard, name: 'guard', duration: 1.25, loop: true, fps: 20, fn: guardLoop },
   ];
+}
+
+let _defs: ClipDef[] | null = null;
+/** Every clip definition, built once, indexed by clip id. */
+function clipDefs(): ClipDef[] {
+  if (!_defs) _defs = defs().sort((a, b) => a.id - b.id);
+  return _defs;
+}
+
+/**
+ * Evaluate a clip on the CPU (live pose path): the same pose the baker samples, at any time (loops wrap, one-shots
+ * clamp). Allocation-free. Returns out.
+ */
+export function evalClip(id: number, t: number, out: Pose): Pose {
+  const list = clipDefs();
+  const d = list[id] ?? list[CLIP.idle];
+  let tt = t;
+  if (d.loop) {
+    tt %= d.duration;
+    if (tt < 0) tt += d.duration;
+  } else tt = Math.min(d.duration, Math.max(0, tt));
+  out.reset();
+  d.fn(tt, out);
+  return out;
+}
+
+/** Clip duration in seconds (one-shots) / loop length. */
+export function clipDuration(id: number): number {
+  return (clipDefs()[id] ?? clipDefs()[0]).duration;
+}
+/** True if the clip loops. */
+export function clipLoops(id: number): boolean {
+  return (clipDefs()[id] ?? clipDefs()[0]).loop;
 }
 
 export interface BakedClips {
@@ -1054,7 +1646,7 @@ export interface BakedClips {
 
 /** Bake every clip into an RGBA32F texture: width = bones × 3 texels (rows of the 3x4 skin matrix), height = frames. */
 export function bakeClips(): BakedClips {
-  const list = defs().sort((a, b) => a.id - b.id);
+  const list = clipDefs();
   const clips: ClipInfo[] = [];
   let rows = 0;
   for (const d of list) {
@@ -1071,7 +1663,7 @@ export function bakeClips(): BakedClips {
     });
     rows += frames;
   }
-  const width = NUM_BONES * 3;
+  const width = SKIN_ROW_TEXELS;
   const data = new Float32Array(width * rows * 4);
   const pose = new Pose();
   for (let ci = 0; ci < list.length; ci++) {
@@ -1081,27 +1673,7 @@ export function bakeClips(): BakedClips {
       const t = d.loop ? (f / info.frames) * d.duration : Math.min(d.duration, f / d.fps);
       pose.reset();
       d.fn(t, pose);
-      const world = fk(pose);
-      const row = info.start + f;
-      for (let b = 0; b < NUM_BONES; b++) {
-        const pv = PIVOTS[b];
-        _skin.makeTranslation(-pv[0], -pv[1], -pv[2]).premultiply(world[b]);
-        const e = _skin.elements; // column-major
-        const o = (row * width + b * 3) * 4;
-        // texel 0..2 = matrix rows 0..2
-        data[o] = e[0];
-        data[o + 1] = e[4];
-        data[o + 2] = e[8];
-        data[o + 3] = e[12];
-        data[o + 4] = e[1];
-        data[o + 5] = e[5];
-        data[o + 6] = e[9];
-        data[o + 7] = e[13];
-        data[o + 8] = e[2];
-        data[o + 9] = e[6];
-        data[o + 10] = e[10];
-        data[o + 11] = e[14];
-      }
+      writeSkinRow(fkPose(pose), data, info.start + f);
     }
   }
   const texture = new THREE.DataTexture(data, width, rows, THREE.RGBAFormat, THREE.FloatType);

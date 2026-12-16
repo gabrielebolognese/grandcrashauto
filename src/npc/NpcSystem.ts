@@ -7,8 +7,9 @@ import type { GameContext, INpcSystem } from '../game/contracts';
 import { chunkIndex, type Bench, type Vec3, type WanderArea } from '../world/types';
 import { ACT, Npc, S, type AmbientSpot, type Group } from './agent';
 import { PHONE_BIT, randomAppearance, type Appearance } from './appearance';
-import { bakeClips, CLIP, FLEE_STRIDE, RUN_STRIDE, SEAT_H, SIT_BACK, SIT_STAND_Z, WALK_STRIDE, type ClipInfo } from './clips';
-import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial, makeNpcUniforms, type NpcUniforms } from './material';
+import { CLIP, FLEE_STRIDE, RUN_STRIDE, SEAT_H, SIT_BACK, SIT_STAND_Z, WALK_STRIDE, type ClipInfo } from './clips';
+import { makeBlobMaterial, makeNpcDepthMaterial, makeNpcMaterial, type NpcUniforms } from './material';
+import { acquireNpcSkin, releaseNpcSkin } from './skin';
 import { buildFar, buildHero, buildMid } from './model';
 import { PedNav, type AvoidOut, type NearestHit, type NavSource } from './nav';
 import { HIP_H, LIE_H } from './rig';
@@ -28,6 +29,8 @@ const TAU = Math.PI * 2;
 const SIT_HIP_LOCAL = SEAT_H + 0.114; // pelvis pivot above the seated origin (scale 1)
 const LOOK_AHEAD = 1.6;
 const RADIUS = 0.27;
+/** iCol1.w flag bit 21: X-ray silhouette (C01, lightning). */
+const XRAY_BIT = 2 ** 21;
 
 const wrap = (a: number) => {
   a = (a + Math.PI) % TAU;
@@ -68,6 +71,8 @@ interface Pending {
   wx: number;
   wy: number;
   wz: number;
+  /** C01: soot carried over to a converted crowd member. */
+  soot: number;
 }
 
 interface Rag {
@@ -167,7 +172,7 @@ export class NpcSystem implements INpcSystem {
   private offs: (() => void)[] = [];
   private crowd!: CrowdManager;
   private memberRef: CrowdMemberRef = { x: 0, y: 0, z: 0, yaw: 0, app: null as unknown as CrowdMemberRef['app'], clip: 0, time: 0 };
-  private pending: Pending[] = Array.from({ length: 256 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 }));
+  private pending: Pending[] = Array.from({ length: 256 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0 }));
   private pendingCount = 0;
   private animTime = 0;
   private frameNo = 0;
@@ -178,14 +183,18 @@ export class NpcSystem implements INpcSystem {
   private hitEvents = 0;
   private hitEventT = 0;
 
+  private hasSkin = false;
+
   constructor(private ctx: GameContext) {}
 
   // ═══════════════════════════════════════ init ═══════════════════════════════════════
   init(): void {
     const C = CONFIG.npc;
-    const baked = bakeClips();
-    this.clips = baked.clips;
-    this.uniforms = makeNpcUniforms(baked.texture);
+    // C01: one shared skin (baked clips + uniforms + live pose rows) for NPCs, crowds, avatars and the character pool
+    const skin = acquireNpcSkin(this.ctx.quality.isMobile);
+    this.hasSkin = true;
+    this.clips = skin.baked.clips;
+    this.uniforms = skin.uniforms;
     this.poolSize = C.poolSize;
     for (let i = 0; i < this.poolSize; i++) this.npcs.push(new Npc(i));
     this.hNext = new Int32Array(this.poolSize);
@@ -496,6 +505,8 @@ export class NpcSystem implements INpcSystem {
     }
     this.focus.x -= dx;
     this.focus.z -= dz;
+    this.uniforms.uNpcLook.value.x -= dx;
+    this.uniforms.uNpcLook.value.z -= dz;
   }
 
   // ═══════════════════════════════════════ helpers ═══════════════════════════════════════
@@ -601,6 +612,9 @@ export class NpcSystem implements INpcSystem {
     n.rag = -1;
     n.hy = n.hp = 0;
     n.lookT = 0;
+    n.rubber = 0;
+    n.soot = 0;
+    n.xrayT = 0;
     n.curious = rand();
     n.calm = false;
     n.crowdSite = -1;
@@ -965,7 +979,7 @@ export class NpcSystem implements INpcSystem {
   }
 
   // ───────────── staggered reactions ─────────────
-  private queue(kind: number, delay: number, npc: number, site: CrowdSite | null, member: number, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0): void {
+  private queue(kind: number, delay: number, npc: number, site: CrowdSite | null, member: number, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0, soot = 0): void {
     for (const p of this.pending) {
       if (p.active) continue;
       p.active = true;
@@ -981,6 +995,7 @@ export class NpcSystem implements INpcSystem {
       p.wx = wx;
       p.wy = wy;
       p.wz = wz;
+      p.soot = soot;
       if (site) site.pend[member] = 1;
       this.pendingCount++;
       return;
@@ -1009,6 +1024,14 @@ export class NpcSystem implements INpcSystem {
         if (!n.active) n = null;
       }
       if (!n || n.st === S.Knocked || n.st === S.Settle) continue;
+      if (p.soot > n.soot) n.soot = p.soot;
+      if (p.kind === 5) {
+        // C01: the boom arrives after the flash: a startled flinch, then back to what they were doing
+        if (n.st === S.Walk || n.st === S.Wander || n.st === S.Return || n.st === S.WaitCross || (n.st === S.Stand && n.act !== ACT.Group)) {
+          this.enterStand(n, CLIP.flinch, 0.75, 0.08);
+        }
+        continue;
+      }
       if (p.kind === 0) this.knock(n, p.vx, p.vy, p.vz, p.wx, p.wy, p.wz, false);
       else if (p.kind === 1 || p.kind === 2) {
         if (n.st === S.Lying || n.st === S.GetUp) continue;
@@ -1331,6 +1354,21 @@ export class NpcSystem implements INpcSystem {
     this.crowd.update(this.focus, this.camPos, this.frustum, this.animTime, budget, big, this.densityNow, this.farSpawnNow, this.blockedFn);
   }
 
+  /**
+   * C01 · X-ray (requested by E03 / F05 lightning): everyone within radius renders as a near-black silhouette with an
+   * electric rim for `seconds` (dynamic NPCs, static crowd members, pooled characters). The skeleton overlay is F05's.
+   */
+  xray(center: THREE.Vector3, radius: number, seconds: number): void {
+    const r2 = radius * radius;
+    for (const n of this.npcs) {
+      if (!n.active) continue;
+      const x = n.body ? n.px : n.x, y = n.body ? n.py : n.y + 0.9, z = n.body ? n.pz : n.z;
+      if ((x - center.x) ** 2 + (y - center.y) ** 2 + (z - center.z) ** 2 < r2) n.xrayT = Math.max(n.xrayT, seconds);
+    }
+    this.crowd?.xray(center, radius, this.animTime + seconds);
+    this.ctx.characters?.xray(center, radius, seconds);
+  }
+
   createAvatar(): Avatar | null {
     if (!this.uniforms || !this.clips.length) return null;
     const app = randomAppearance(Rng.from(CONFIG.game.seed, 0x504c4159));
@@ -1392,19 +1430,26 @@ export class NpcSystem implements INpcSystem {
     }
     const flee = radius * CONFIG.npc.explosionFlee;
     const fmul = Math.min(2, Math.max(0.4, force));
+    // C01 rubberneck: every head within 25 r (≤ 1200 m) snaps toward the blast at the flash; soot within 1.5 r
+    const R = Math.min(1200, 25 * radius);
+    const sootR = 1.5 * radius;
+    this.uniforms.uNpcLook.value.set(pos.x, pos.y, pos.z, this.animTime); // static crowds: GPU head turn
+    this.uniforms.uNpcLookR.value = R;
     let count = 0;
+    let flinches = 0;
     const blast = (x: number, z: number, npc: number, site: CrowdSite | null, member: number) => {
       const dx = x - pos.x, dz = z - pos.z;
       const d = Math.hypot(dx, dz) || 0.01;
       const ux = dx / d, uz = dz / d;
+      const soot = d < sootR ? Math.min(1, 1.15 - d / sootR) : 0;
       if (d < radius) {
         const f = (1 - d / radius) * fmul;
         const sp = 4 + 10 * f;
         // shockwave travels outward: staggered starts (and spread over frames)
-        this.queue(0, d / 90 + rand() * 0.03, npc, site, member, ux * sp, 3.5 + 5 * f, uz * sp, -uz * rr(3, 7), rr(-3, 3), ux * rr(3, 7));
+        this.queue(0, d / 90 + rand() * 0.03, npc, site, member, ux * sp, 3.5 + 5 * f, uz * sp, -uz * rr(3, 7), rr(-3, 3), ux * rr(3, 7), soot);
         count++;
       } else if (d < flee) {
-        this.queue(1, 0.12 + d / 60 + rand() * 0.25, npc, site, member, ux, 0, uz, rr(3, 6), pos.x, pos.z);
+        this.queue(1, 0.12 + d / 60 + rand() * 0.25, npc, site, member, ux, 0, uz, rr(3, 6), pos.x, pos.z, soot);
         count++;
       }
     };
@@ -1412,12 +1457,18 @@ export class NpcSystem implements INpcSystem {
       if (!n.active || n.st === S.Knocked || n.st === S.Settle) continue;
       const cx = n.body ? n.px : n.x, cz = n.body ? n.pz : n.z;
       const d = Math.hypot(cx - pos.x, cz - pos.z);
+      if (d >= R) continue;
+      if (d < sootR) n.soot = Math.max(n.soot, Math.min(1, 1.15 - d / sootR));
+      // heads first (light is instant); the close ones then scatter, the rest flinch when the boom arrives
+      n.lookX = pos.x;
+      n.lookY = pos.y;
+      n.lookZ = pos.z;
+      n.lookT = 2.3;
+      n.rubber = 2.3;
       if (d < flee) blast(cx, cz, n.i, null, -1);
-      else if (d < flee * 1.4) {
-        n.lookX = pos.x;
-        n.lookY = pos.y;
-        n.lookZ = pos.z;
-        n.lookT = rr(2, 4);
+      else if (flinches < 80 && d < 420) {
+        this.queue(5, d / 343 + rand() * 0.12, n.i, null, -1);
+        flinches++;
       }
     }
     for (const site of this.crowd.sites) {
@@ -2961,6 +3012,10 @@ export class NpcSystem implements INpcSystem {
   private updateHead(n: Npc, dt: number): void {
     let ty = 0, tp = 0;
     const st = n.st;
+    if (n.soot > 0) n.soot = Math.max(0, n.soot - dt / 60);
+    if (n.xrayT > 0) n.xrayT -= dt;
+    const rubber = n.rubber > 0;
+    if (rubber) n.rubber -= dt;
     const can = st !== S.Knocked && st !== S.Settle && st !== S.Lying && st !== S.GetUp && st !== S.Evade && st !== S.Fall && st !== S.Stumble && st !== S.SitDown && st !== S.StandUp && st !== S.Flee;
     if (can) {
       let lx = 0, lz = 0, ly = 0, has = false;
@@ -2991,7 +3046,12 @@ export class NpcSystem implements INpcSystem {
       if (has) {
         const dx = lx - n.x, dz = lz - n.z;
         const rel = wrap(Math.atan2(dx, dz) - n.yaw);
-        if (Math.abs(rel) < 2.0) {
+        if (rubber) {
+          // C01 rubberneck: look over the shoulder as far as the neck allows, up at a rising fireball
+          ty = Math.max(-1.3, Math.min(1.3, rel));
+          const headY = n.y + 1.6 * n.scale;
+          tp = Math.max(-0.6, Math.min(0.4, Math.atan2(headY - ly, Math.hypot(dx, dz) + 0.1)));
+        } else if (Math.abs(rel) < 2.0) {
           ty = Math.max(-1.2, Math.min(1.2, rel));
           const headY = n.y + 1.6 * n.scale;
           tp = Math.max(-0.35, Math.min(0.4, Math.atan2(headY - ly, Math.hypot(dx, dz) + 0.1)));
@@ -2999,7 +3059,7 @@ export class NpcSystem implements INpcSystem {
         }
       }
     }
-    const k = Math.min(1, dt * 5);
+    const k = Math.min(1, dt * (rubber ? 14 : 5));
     n.hy += (ty - n.hy) * k;
     n.hp += (tp - n.hp) * k;
   }
@@ -3167,12 +3227,13 @@ export class NpcSystem implements INpcSystem {
     c1[q4 + 2] = app.inner;
     const dom = n.wB > 0.5 ? n.clipB : n.clipA;
     const phone = dom === CLIP.phone || dom === CLIP.sitPhone;
-    c1[q4 + 3] = phone ? app.flags | PHONE_BIT : app.flags;
+    const xr = n.xrayT > 0;
+    c1[q4 + 3] = (phone ? app.flags | PHONE_BIT : app.flags) + (xr ? XRAY_BIT : 0);
     const ex = L.extra.array as Float32Array;
     ex[q4] = n.hy;
     ex[q4 + 1] = n.hp;
     ex[q4 + 2] = app.shape;
-    ex[q4 + 3] = 0;
+    ex[q4 + 3] = xr ? 1 : n.soot;
   }
 
   private writeBlob(n: Npc, arr: Float32Array, k: number): void {
@@ -3245,7 +3306,8 @@ export class NpcSystem implements INpcSystem {
     this.blob.geometry.dispose();
     (this.blob.material as THREE.Material).dispose();
     this.blob.dispose();
-    this.uniforms.uNpcAnim.value?.dispose();
+    if (this.hasSkin) releaseNpcSkin();
+    this.hasSkin = false;
     this.root.removeFromParent();
     this.testWorld?.dispose();
     this.crowd.dispose();

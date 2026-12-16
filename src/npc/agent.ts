@@ -74,6 +74,12 @@ export class Npc {
   lookZ = 0;
   lookT = 0;
   curious = 0.5;
+  /** C01: rubberneck time left (s): fast head snap toward lookX/Y/Z, wide yaw clamp. */
+  rubber = 0;
+  /** C01: soot 0..1 (darkens skin and clothes, fades over 60 s). */
+  soot = 0;
+  /** C01: X-ray silhouette time left (lightning). */
+  xrayT = 0;
   // state machine
   st: number = S.Stand;
   stT = 0;

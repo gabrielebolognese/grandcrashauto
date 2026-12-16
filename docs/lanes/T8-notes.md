@@ -4,9 +4,45 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **C01 character system** (2026-12-16).
+  - `src/npc/skin.ts`: ONE shared pedestrian skin per session (`acquireNpcSkin(mobile)` / `releaseNpcSkin()`,
+    ref-counted): baked clips + the `NpcUniforms` every pedestrian material shares + `LivePoses`. NpcSystem and the
+    characters feature both acquire it (whoever comes first bakes).
+  - `src/npc/clips.ts`: 53 clips (C01 added hover, flyFwd, guard, jabL/R, hook, uppercut, kick, roundhouse, charge,
+    fireBeam, raiseOrb, skydive, flail, sitPilot, phoneFilm, dance, march, wave, cower; list `C01_CLIPS`).
+    Exports `fkPose(pose, out?, rootRot?)`, `evalClip(id, t, out)` (CPU, allocation-free), `writeSkinRow`,
+    `solveTwoBone`, `clipId(name)`, `ARM_A/ARM_B`. Authoring helpers (module-private): `aim()` (limb along a
+    direction with its front side), `reach()` (fist IK, CHEST frame), `legTo()` (ankle IK, PELVIS frame),
+    `reachW()/legToW()` (model-space targets, build time only: they run FK).
+  - `src/npc/material.ts`: live rows (`iAnimA.x < 0` → row `-x-1` in `uNpcLive`, ≥ `NPC_LIVE_ROWS` → `uNpcFrozen`),
+    procedural blink (everyone), soot `iExtra.w`, X-ray flag `iCol1.w` bit 21 (fresnel rim in the fragment), GPU
+    rubberneck for static crowds (`uNpcLook` xyz+start time, `uNpcLookR`). Cache keys `npc-skin-v3-*`, `npc-depth-v2`.
+  - `src/features/characters/`: `LivePoses` (row textures, per-row uploads), `Animator` (crossfade + lean, aimArm
+    2-bone IK post-FK, headLook, hitSpring 6 Hz, breathe), `CharacterPool` (3 LOD InstancedMeshes 16/256/256 + blobs,
+    ≤ 4 draw calls, rubberneck/soot/x-ray per handle), `director.ts` (`char` commands: lineup/spawn/play/aim/blast/
+    clear, actors turn/flinch/cower/fall/get up), `system.ts` (CharactersSystem = `ctx.characters`, lazy pool),
+    `types.ts` (API + GameContext augmentation), `config.ts`.
+  - NpcSystem: rubberneck within 25 r (≤ 1200 m) at the flash, flinch (pending kind 5) at d/343 s, soot within 1.5 r
+    (carried through crowd conversion via `Pending.soot`), `npcs.xray(center, r, s)` (NPCs + crowds + pool).
 
 ## Gotchas
+- Euler order is ZXY (twist, pitch, roll). For arms raised past horizontal, rz flips its lateral meaning: author
+  arms with `reach()`/`aim()`, not raw angles. `keyed()` interpolates raw angles: keep keys' decompositions close.
+- `.smoke/c01tool/posecheck.ts` (git-ignored): bundles clips.ts with rolldown and renders stick figures to PNG
+  (front = seen from behind, side, top). `nums.ts` prints joint positions. Run:
+  `npx rolldown ./.smoke/c01tool/posecheck.ts --file ./.smoke/c01tool/posecheck.mjs --format esm --platform node`
+  then `node .smoke/c01tool/posecheck.mjs clipA,clipB out.png`.
+- Owners of pool handles must call `handle.live()` EVERY frame they want layers (a row is released after 1 s idle).
+- The pool shifts handle matrices on originShift (owners that write every frame simply overwrite).
 
 ## Decisions
+- Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
+- Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
+  pool handles on the CPU. Bodies of `char` actors also half-turn toward the blast.
+- Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- Z00 not landed when C01 started: `src/features/characters/index.ts` (registerFeature + `char` command + agent
+  state + Codex) is added once `src/game/features.ts` / `registry.ts` are on main. Then switch `config.ts` to
+  `defineFeatureConfig('characters', …)`.
+- `ctx.damage` (D01) used through a cast in director.ts `blast()` (TODO(D01)).

@@ -110,3 +110,70 @@ export function randomAppearance(rng: Rng): Appearance {
 }
 
 export const PHONE_BIT = bit(PART.phone);
+
+// ───────────────────────────── C01: proportion presets + character looks ─────────────────────────────
+/** Body proportion presets (no children anywhere: scale stays 0.85–1.18). */
+export const PROPORTIONS = {
+  everyday: null, // keep the person's own random build
+  athletic: { shoulder: 1.18, hip: 0.98, girth: 1.0, scale: 1.03 },
+  heroic: { shoulder: 1.27, hip: 1.0, girth: 1.06, scale: 1.08 },
+} as const;
+export type ProportionPreset = keyof typeof PROPORTIONS;
+
+/** Pack shoulder / hip / girth (each 0.8..1.3) into Appearance.shape. */
+export function packShape(shoulder: number, hip: number, girth: number): number {
+  return q8(shoulder) * 65536 + q8(hip) * 256 + q8(girth);
+}
+
+/** A copy of `app` with a proportion preset applied. */
+export function withProportions(app: Appearance, preset: ProportionPreset): Appearance {
+  const p = PROPORTIONS[preset];
+  if (!p) return { ...app };
+  return { ...app, shape: packShape(p.shoulder, p.hip, p.girth), scale: p.scale };
+}
+
+/** Travelling light: no hats, bags, backpacks or phones in hand. */
+const STRIP = bit(PART.cap) | bit(PART.sunHat) | bit(PART.bag) | bit(PART.backpack) | bit(PART.phone);
+
+export type LookPreset = 'random' | 'heroic' | 'pilot' | 'passenger' | 'crew';
+
+/** Ready-made looks for the C01 character pool (deterministic per rng). */
+export function lookAppearance(look: LookPreset, rng: Rng): Appearance {
+  const a = randomAppearance(rng);
+  switch (look) {
+    case 'heroic': {
+      // a bold, clean silhouette: short hair, solid tee, dark trousers, light trainers, heroic build
+      a.flags &= ~(STRIP | bit(PART.hairLong) | bit(PART.hairBun) | bit(PART.hairPony) | bit(PART.skirt) | bit(PART.longSkirt) | bit(PART.jacket) | bit(PART.glasses));
+      a.flags &= ~(bit(STYLE.skirtLegs) | bit(STYLE.dress) | bit(STYLE.longSleeves));
+      a.flags |= bit(PART.hairShort) | bit(STYLE.sleeves) | bit(STYLE.trousers);
+      a.top = rng.pick([0xff7a6b, 0x5cc8d6, 0xb8a6e8, 0xffe39a, 0x2a9d8f, 0xf4f2ee]);
+      a.bottom = rng.pick([0x2b3550, 0x2a2a2e, 0x46628f]);
+      a.shoes = rng.pick([0xf2f0ea, 0xc94a3a, 0x2a2a2e]);
+      return withProportions(a, 'heroic');
+    }
+    case 'pilot':
+      a.flags &= ~(STRIP | bit(PART.skirt) | bit(PART.longSkirt) | bit(PART.jacket) | bit(STYLE.skirtLegs) | bit(STYLE.dress));
+      a.flags |= bit(STYLE.sleeves) | bit(STYLE.trousers) | bit(PART.cap);
+      a.top = 0xf4f2ee;
+      a.inner = 0xf4f2ee;
+      a.bottom = 0x1f2a44;
+      a.shoes = 0x1c1c22;
+      a.acc = 0x1f2a44;
+      a.scale = Math.max(0.95, a.scale);
+      return a;
+    case 'crew':
+      a.flags &= ~(STRIP | bit(PART.jacket));
+      a.top = 0x24407a;
+      a.bottom = 0x24407a;
+      a.inner = 0xf4f2ee;
+      a.shoes = 0x1c1c22;
+      a.acc = 0xd23b3b;
+      a.scale = Math.max(0.95, a.scale);
+      return a;
+    case 'passenger':
+      a.flags &= ~STRIP;
+      return a;
+    default:
+      return a;
+  }
+}
