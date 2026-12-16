@@ -37,10 +37,11 @@ void main() {
   float r = length(vQ);
   if (r > 1.0) discard;
   // the ring races out fast and thins (an anime impact frame), radial speed lines burst past it, a white core pops
-  float e = 1.0 - pow(1.0 - age, 3.0);
+  float e = 1.0 - pow(clamp(1.0 - age, 0.0, 1.0), 3.0);
   float R = mix(0.16, 0.9, e);
   float w = mix(0.1, 0.022, age);
-  float ring = exp(-pow((r - R) / w, 2.0));
+  float q = (r - R) / w; // pow() of a negative base is undefined in GLSL: square by hand
+  float ring = exp(-q * q);
   float s = vF.w;
   float k = atan(vQ.y, vQ.x) * 1.9098593 + s * 7.0; // 12 sectors
   float cell = floor(k);

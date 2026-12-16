@@ -389,7 +389,8 @@ void main() {
   float ang = atan(vQ.y, vQ.x) + vF.z;
   float rays = pow(abs(cos(ang * 4.0)), 28.0) * (1.0 - smoothstep(0.05, 1.0, r));
   float rays2 = pow(abs(cos(ang * 3.0 + 0.7 + uT * 0.6)), 44.0) * (1.0 - smoothstep(0.03, 0.75, r)) * 0.7;
-  float ring = vF.w > 0.5 ? exp(-pow((r - 0.55 - 0.05 * sin(uT * 9.0)) * 11.0, 2.0)) * 0.45 : 0.0;
+  float rq = (r - 0.55 - 0.05 * sin(uT * 9.0)) * 11.0; // squared by hand: pow(x < 0, 2.0) is undefined in GLSL
+  float ring = vF.w > 0.5 ? exp(-rq * rq) * 0.45 : 0.0;
   float crackle = vF.w > 0.5 ? (0.75 + 0.25 * sin(ang * 9.0 + uT * 23.0) * sin(r * 21.0 - uT * 31.0)) : 1.0;
   vec3 hot = mix(vCol.rgb, vec3(1.0), clamp(core * 1.2, 0.0, 1.0));
   vec3 rgb = hot * (core * 3.2 + glow * crackle + (rays + rays2) * vF.y + ring) * vCol.a;
