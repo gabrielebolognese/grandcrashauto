@@ -20,6 +20,8 @@ const SKY = {
   cloudLit: new THREE.Color('#ff7a3e'),
   cloudShade: new THREE.Color('#3e0c0a'),
 };
+/** Absolute haze target (linear-space lerps toward a hue-preserving bright colour read as salmon pink). */
+const FOG = new THREE.Color('#8e3416');
 const HUE = {
   fog: new THREE.Color('#b0461f'),
   hemiSky: new THREE.Color('#ff6e3e'),
@@ -69,7 +71,8 @@ export class ApocalypseSky {
       } else if (target === 0 && this.handle) this.release();
       if (this.handle) return;
     }
-    const w = this.k * Math.max(0, Math.min(1, CC.skyTint));
+    // colours are linear: reach the full target at k ≈ 0.85 (a partial linear lerp still reads pastel)
+    const w = Math.min(1, this.k * 1.18) * Math.max(0, Math.min(1, CC.skyTint));
     if (w <= 0.001) return;
     const day = 0.3 + 0.7 * (1 - Math.max(0, Math.min(1, ctx.env.nightFactor)));
     const U = SKY_UNIFORMS;
@@ -80,22 +83,26 @@ export class ApocalypseSky {
     U.uGlow.value.lerp(SKY.glow, w);
     U.uCloudLit.value.lerp(_c.copy(SKY.cloudLit).multiplyScalar(day), w);
     U.uCloudShade.value.lerp(_c.copy(SKY.cloudShade).multiplyScalar(day), w);
-    hueShift(U.uSunLight.value, HUE.sun, w * 0.8);
-    hueShift(U.uAmbient.value, HUE.hemiSky, w * 0.75);
-    hueShift(U.uAmbientGround.value, HUE.hemiGround, w * 0.75);
+    hueShift(U.uSunLight.value, HUE.sun, w * 0.85);
+    hueShift(U.uAmbient.value, HUE.hemiSky, w * 0.9, 0.85);
+    hueShift(U.uAmbientGround.value, HUE.hemiGround, w * 0.9, 0.85);
     const scene = ctx.engine.scene;
+    _c.copy(FOG).multiplyScalar(day);
     const fog = scene.fog as { color?: THREE.Color } | null;
-    if (fog?.color) hueShift(fog.color, HUE.fog, w * 0.85, 0.85);
-    hueShift(GLOBAL_UNIFORMS.uFogColor.value, HUE.fog, w * 0.85, 0.85);
+    if (fog?.color) fog.color.lerp(_c, w * 0.9);
+    GLOBAL_UNIFORMS.uFogColor.value.lerp(_c, w * 0.9);
     const bg = scene.background as THREE.Color | null;
     if (bg && (bg as THREE.Color).isColor) bg.copy(U.uHorizon.value);
-    hueShift(ctx.env.sun.color, HUE.sun, w * 0.7);
-    hueShift(GLOBAL_UNIFORMS.uSunColor.value, HUE.sun, w * 0.7);
+    hueShift(ctx.env.sun.color, HUE.sun, w * 0.8);
+    hueShift(GLOBAL_UNIFORMS.uSunColor.value, HUE.sun, w * 0.8);
     const hemi = this.findHemi();
     if (hemi) {
-      hueShift(hemi.color, HUE.hemiSky, w * 0.75);
-      hueShift(hemi.groundColor, HUE.hemiGround, w * 0.75);
+      hueShift(hemi.color, HUE.hemiSky, w * 0.9, 0.85);
+      hueShift(hemi.groundColor, HUE.hemiGround, w * 0.9, 0.85);
     }
+    // the blue image-based light would keep the scene cool: dim it, and a touch less exposure (smoke-dark day)
+    scene.environmentIntensity *= 1 - 0.4 * w;
+    ctx.engine.renderer.toneMappingExposure *= 1 - 0.1 * w;
   }
 
   private findHemi(): THREE.HemisphereLight | null {

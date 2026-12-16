@@ -62,11 +62,16 @@
     visibility: hidden;
   }
 }
-/* phones: smaller, between the drive stick and the right thumb buttons */
+/* phones: smaller, under the top bar (the bottom belongs to the thumbs and the RESET button) */
 #ui-root.is-touch .f06-ticker {
-  bottom: 8px;
-  max-width: 58vw;
+  top: calc(env(safe-area-inset-top, 0px) + 62px);
+  bottom: auto;
+  max-width: 62vw;
   font-size: 11px;
+  transform: translate(-50%, -40px);
+}
+#ui-root.is-touch .f06-ticker.show {
+  transform: translate(-50%, 0);
 }
 #ui-root.is-touch .f06-tag {
   padding: 6px 8px;

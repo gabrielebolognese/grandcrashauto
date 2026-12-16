@@ -34,8 +34,8 @@ export const CC = defineFeatureConfig('chaos', {
   /** News ticker. */
   ticker: true,
   tickerSeconds: 6.5,
-  /** Apocalypse: red sky tint strength (0 = off). */
-  skyTint: 0.8,
+  /** Apocalypse: red sky tint strength (0 = off, 1 = the full apocalypse palette). */
+  skyTint: 1,
   /** Seconds a running event counts when its entry gives no duration. */
   defaultRunS: 12,
 });
