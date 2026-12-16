@@ -96,7 +96,10 @@ export class Targeting {
     return out.set(around.x + Math.sin(ang) * r, 0, around.z + Math.cos(ang) * r);
   }
 
+  private excl: unknown = null;
+
   private consider(t: StrikeTarget): void {
+    if (this.excl !== null && t.ref === this.excl) return;
     if (t.score > this.best.score) {
       const b = this.best;
       b.kind = t.kind;
@@ -110,11 +113,13 @@ export class Targeting {
 
   /**
    * The best target near (x, z) LOCAL. `opts.planes` lets sky-traffic planes compete (storm strikes: yes).
+   * `opts.exclude` skips the thing with that ref (F05 chains jump to the NEXT tall thing).
    * Returns a target owned by the caller (`out`).
    */
-  pick(x: number, z: number, out: StrikeTarget, opts: { planes?: boolean; radius?: number } = {}): StrikeTarget {
+  pick(x: number, z: number, out: StrikeTarget, opts: { planes?: boolean; radius?: number; exclude?: unknown } = {}): StrikeTarget {
     const { ctx } = this;
     const R = opts.radius ?? SS.searchRadius;
+    this.excl = opts.exclude ?? null;
     const b = this.best;
     b.score = -Infinity;
     const t = this.tmp;

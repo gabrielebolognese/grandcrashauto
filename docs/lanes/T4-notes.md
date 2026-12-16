@@ -31,13 +31,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `suppressAmbientLightning` — the W07 names; T3 replaces them with W07), `src/npc/NpcSystem.ts` (`strike` event
     knocks people flying via `onExplosion`).
 
+- **F05 Lightning strikes** — `src/features/lightning/` (order 1 in the fx slot: after stormstrike).
+  - Installs itself as E03's outcome **layer** (`stormstrike.layer`): runs on every ground impact BEFORE E03's
+    outcomes and returns a `TOOK` mask (people / car / trees / hero) so E03 skips those parts. `strike` event has
+    `deferPeople` (F05 x-rays first, knocks 0.22 s later) and `source` ('around', 'chain', 'command', 'storm', …).
+  - `AroundMe.ts`: scheduler (8/min, 2–30, phones ≤ 10, + `chaosRate` for F06), 6 candidates over 6 frames,
+    60 % cone strikes, ring 40–400 m (300–2500 flying), crowd ×1.5 / car ×1.3, lightning rod (tallest tower in ring,
+    3/(3+6) share, glows), `burst(n, s)`, plane strikes via `strikePlayer` when flying.
+  - `Outcomes.ts`: people via the `lightning.zap` event (NpcSystem T4 hook lists pelvis positions → XRay skeletons,
+    then knocks), car electrics (sparks ×3, alarm via `lightning.sfx` → Audio T4 hook, lights/turbo via PlayerVehicle
+    internals until T6's `vehicle.zap`), trees (blastTrees + D05 `fire.ignite` / fuelFire + bark chips), hero
+    (`hero.charge?(1)` + aura), Lichtenberg burn figure (glow + decal pools), chains (`Targeting.pick` `exclude`),
+    blasts (F01 `fx.blast` or explosionEx + legacy `explosion` only in car/plane mode via `legacyBlastOk`).
+  - `BallLightning.ts` (≤ 2 orbs, glow pool + pooled fx light), `XRay.ts` (1 InstancedMesh, +1 draw while visible).
+  - E03 additions it uses: `StrikeOptions.exact`, `arc()` (BoltKind 'arc': no flash/thunder/impact), `playerPos()`,
+    command extensions `extendLightning / extendLightningTarget / extendLightningState` (stormstrike/commands.ts).
+
 ## Gotchas
 - Python on Windows writes CRLF in text mode: always `open(p, 'w', encoding='utf8', newline='\n')`.
 - `IFx.sparks` / `IFx.flash` interfaces lack the impl's extra params (inherit velocity, colour): call through a cast.
 - Agent `run()` lowercases every word before handing args to a registered command.
 - SwiftShader smoke runs at ~0.15× real time: sim-time acceptance (e.g. "4 hits in 30 s") can't be measured there.
 - `visual.setCharred(part, v)` sets an absolute value: keep your own accumulated charring.
-- The legacy `explosion` event makes the car audio go silent + may start the car cinematic: only for real blasts.
+- The legacy `explosion` event makes the car audio go silent + starts the car cinematic when the blast is at the car
+  OR when no car frame is active (on foot / hero!): only emit it in car mode > 15 m from the car, or in plane mode.
+- Feature create/init order = (slot, order, name): use `order` to run after a feature you depend on.
 
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.
@@ -47,5 +65,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - When W07 lands: delete the E03 hook in Environment.ts if W07 provides the same names (it should).
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
-- F05 builds on `ctx.features.stormstrike` (AroundMe scheduler, crowd/car/tree outcomes, ball lightning).
+- F05: ask T3 for `terrain.treesNear?` (strike tree probes with blastTrees now), T6 for `vehicle.zap?(s)`.
+- F06 (later, this lane): register `lightning.burst` → `ctx.features.lightning.burst(5, 10)`; set `chaosRate`.
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.

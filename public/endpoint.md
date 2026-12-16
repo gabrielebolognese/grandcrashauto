@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 41 · 2026-12-16
+Endpoint version: 42 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -643,6 +643,52 @@ Scene (jumbo taken apart by the storm, ~45 s):
 Close-up variant: `lightning strike plane wingl3; wait 3; lightning strike plane wingl3 nowarn; wait 3;
 lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 nowarn; wait 4; lightning strike plane fin nowarn; wait 2; lightning strike plane fin nowarn`.
 
+### F05 · Lightning strikes
+
+**Lightning that hunts around YOU, in any weather.** Turn on "Lightning around me" and branching bolts slam down
+40–400 m away (300–2500 m when flying), mostly where the camera looks, and always into the most interesting thing
+nearby: tall towers, crowds, cars. The whole scene flashes blue-white and the thunder follows by distance (a crack when
+close, a long roll when far). What a bolt does on the ground:
+- **People**: everyone within 14 m lights up like an X-ray (glowing skeletons strobing for a quarter second), then
+  they are flung limp in every direction, smoking. Close hits dip into slow-mo.
+- **Cars**: a spark shower pours off the car, the alarm wails, 1 in 4 catches fire, 1 in 10 blows up. Your own car:
+  the headlights pop and die for 5 s, the turbo charge is gone (and E03 stalls it; a second hit blows it up).
+- **Trees** (outside the city): the tree splits, burns and sheds bark chips.
+- **The ground**: a glowing Lichtenberg burn figure (a branching fern of embers) races out over the ground and cools
+  to a dark scar; on wet roads it is a blue-white flicker of current skittering over the puddles.
+- **The hero**: absorbs the bolt, ki fully charged, crackling aura for 3 s.
+- **Ball lightning** (1 in 30 strikes, or on demand): a crackling 2 m orb rolls along the ground at ~8 m/s for 6 s,
+  x-raying and throwing the people it touches, jumping onto cars (sparks, alarm), then detonates in a neon-blue blast.
+  Touch it and it goes off on you.
+- **Chains**: with "around me" at 15+/min, a bolt into a tower or tall roof jumps to the next tall thing within 60 m,
+  up to 3 hops. **Lightning rod**: the tallest tower near you glows faintly and takes 3× its share of the strikes.
+- Flying with "around me" on: some bolts go for your plane (St. Elmo's fire first, then E03's part damage).
+
+Strikes are random by design; use `lightning strike <target>` for a scripted hit.
+
+Commands (`gca.do("…")`, same `lightning` command as E03):
+- `lightning around on [rate 2..30]` / `lightning around off` / `lightning around rate 20` / `lightning around now`
+  (one strike right away). Phones cap the rate at 10/min.
+- `lightning strike crowd` — the nearest crowd (within 1.5 km): x-ray, then they fly.
+- `lightning strike car` — your car when you drive (E03), else the nearest parked / traffic car within 300 m;
+  `lightning strike parked` always takes the nearest other car.
+- `lightning strike tree` — a tree ahead of you (forests outside the city; errors in the city).
+- `lightning strike me` — as the hero: absorbed, ki charged (otherwise E03's: your plane / car / beside you).
+- All E03 targets still work: `here`, `crosshair`, `plane [part] [nowarn]`, `sky [id]`, `<x> <z>`; add `super`.
+- `lightning ball [ahead N | here | <x> <z>]` — ball lightning (default 30 m ahead, crossing the view; `here` rolls
+  past beside you; `<x> <z>` absolute map coords, rolls toward you). Not on low quality.
+- `lightning burst [n] [seconds]` — n strikes around you (default 5 in 10 s).
+- `gca.json().features.lightning` adds (to E03's keys): `around`, `aroundRate`, `chaosRate`, `effectiveRate`,
+  `aroundStrikes`, `aroundInCone`, `rod`, `orbs`, `orbList` [{x, z, t}], `ballsSpawned`, `ballsDetonated`, `people`,
+  `cars`, `trees`, `heroCharges`, `outcome`, `last` {target, source, t, x, z}.
+
+God menu: Tab / GOD / ☰ → Chaos → Lightning: "Lightning around me", strikes per minute, Ball lightning, Lightning
+burst. Spawn → Disasters → Ball lightning (U repeats at the crosshair).
+
+Scene (night storm at the concert, ~20 s):
+`night; weather storm; teleport concert; wait 3; lightning strike crowd; wait 4; lightning strike parked; wait 3; lightning ball ahead 30; wait 7`.
+Highway variant (clear sky): `lightning around on rate 20; wait 30`.
+
 ### F08 · Slow-mo (bullet time)
 
 Bullet time anywhere. The world sinks to 10 % speed in a quarter of a second while the camera keeps full speed, so you
@@ -833,6 +879,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v42 · 2026-12-16:** F05 Lightning strikes: Tab → Chaos → Lightning → "Lightning around me" makes bolts hunt around you in any weather (crowds light up like an X-ray then fly, cars spark and wail, trees split and burn, glowing burn figures race over the ground). Also Ball lightning (Chaos button or Spawn → Disasters) and gca: lightning strike crowd | lightning ball ahead 30.
 
 - **v41 · 2026-12-16:** The ?debug panel has a new Feature state section: every feature's live numbers (damage hits, traffic cars, weapons ammo…) refresh twice a second, changed values flash with ↑/↓, click a feature to fold it, filter, pause or copy the JSON. The same view as text: the new command fstate (fstate damage).
 

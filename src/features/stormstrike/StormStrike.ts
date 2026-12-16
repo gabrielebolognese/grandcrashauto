@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { TrackedPlane } from '../../plane/types';
 import { BoltPool, POOL_SLOTS, type BoltKind } from './BoltPool';
 import { SS } from './config';
-import { Outcomes } from './Outcomes';
+import { Outcomes, TOOK } from './Outcomes';
 import { PlaneStrike, type PlaneTarget } from './PlaneStrike';
 import { Targeting, newTarget, type StrikeKind, type StrikeTarget } from './Targeting';
 import type { FeatureSystem } from '../../game/features';
@@ -18,8 +18,12 @@ declare module '../../game/features' {
 
 declare module '../../core/events' {
   interface GameEvents {
-    /** A lightning bolt connected (E03 strike core; F05 outcomes, B25, audio/fx listen). */
-    strike: { position: THREE.Vector3; target: StrikeKind; part?: string; superbolt: boolean };
+    /**
+     * A lightning bolt connected (E03 strike core; F05 outcomes, B25, audio/fx listen). `deferPeople`: F05 x-rays the
+     * people first and knocks them itself a moment later (NpcSystem skips its immediate knock). `source`: who asked
+     * ('storm', 'magnet', 'around', 'chain', 'command', 'spawn', 'crosshair', …).
+     */
+    strike: { position: THREE.Vector3; target: StrikeKind; part?: string; superbolt: boolean; deferPeople?: boolean; source?: string };
     /** St. Elmo's fire started on a plane: a bolt follows in `seconds` (F11: rising hum). */
     strikeWarning: { position: THREE.Vector3; seconds: number; player: boolean };
   }
@@ -53,7 +57,15 @@ export interface StrikeOptions {
   crawler?: boolean;
   /** Who asked (status / B25 / F05). */
   source?: string;
+  /** F05: strike exactly this target (kind, sub, position, ref) instead of scanning around `to`. */
+  exact?: StrikeTarget;
 }
+
+/**
+ * F05's outcome layer: runs on every ground-level impact BEFORE E03's own outcomes and returns what it took over
+ * (TOOK bit mask from Outcomes.ts: people / car / trees / hero), so E03 skips those parts.
+ */
+export type StrikeLayer = (t: StrikeTarget, superbolt: boolean, source: string) => number;
 
 export interface StormStrikeStatus {
   rate: number;
@@ -85,6 +97,12 @@ export interface StormStrikeApi {
   strikePlayer(superbolt?: boolean, part?: string): boolean;
   /** Strike where the camera looks (crosshair until X01's crosshair exists). */
   strikeCrosshair(superbolt?: boolean): boolean;
+  /** F05 outcome layer (null = E03 outcomes only). */
+  layer: StrikeLayer | null;
+  /** A short electric arc between two points (zaps): one bolt slot, no flash / thunder / impact. False if no slot. */
+  arc(from: THREE.Vector3, to: THREE.Vector3, width?: number, life?: number): boolean;
+  /** Where the player is (plane, on foot, car, playable focus, else the camera), LOCAL. */
+  playerPos(out: THREE.Vector3): THREE.Vector3;
 }
 
 interface Pending {
@@ -136,6 +154,7 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
   magnet = false;
   /** Magnet auto-off time (s of game time left), Infinity = stays on. */
   magnetLeft = Infinity;
+  layer: StrikeLayer | null = null;
 
   private nextStorm = 4;
   private nextMagnet = 1.5;
@@ -241,10 +260,13 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     return env.stormEffective ?? env.weather?.storm ?? 0;
   }
 
-  private playerPos(out: THREE.Vector3): THREE.Vector3 {
+  playerPos(out: THREE.Vector3): THREE.Vector3 {
     const { ctx } = this;
     if (ctx.game.mode === 'plane' && ctx.planes.active) return out.copy(ctx.planes.state.position);
     if (ctx.walker?.focus) return out.copy(ctx.walker.focus);
+    if (ctx.game.mode === 'car' && ctx.vehicle.active) return out.copy(ctx.vehicle.state.position);
+    const f = ctx.control?.active?.focus;
+    if (f) return out.copy(f);
     if (ctx.vehicle.active) return out.copy(ctx.vehicle.state.position);
     return out.copy(ctx.engine.camera.position);
   }
@@ -303,6 +325,8 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
         return this.boltToPlane(pt, o.part ?? null, superbolt, o.from ?? null, o.source ?? 'api');
       }
     }
+    // F05: an exact target (around-me scan, chains, crowds, cars)
+    if (o.exact) return this.boltToTarget(o.exact, superbolt, o.from ?? null, o.crawler ?? false, o.source ?? 'api');
     // a world point: what is there?
     const t = this.tmpT;
     if (o.target) {
@@ -567,21 +591,22 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     return true;
   }
 
-  private build(kind: BoltKind, from: THREE.Vector3, to: THREE.Vector3, superbolt: boolean, att: { attach: THREE.Object3D; local: THREE.Vector3; exitFrom?: THREE.Vector3; exitTo?: THREE.Vector3 } | null): number {
-    const w = kind === 'sprite' ? rr(40, 90) : kind === 'crawler' ? this.width(to, false) * 0.55 : this.width(to, superbolt);
+  private build(kind: BoltKind, from: THREE.Vector3, to: THREE.Vector3, superbolt: boolean, att: { attach: THREE.Object3D; local: THREE.Vector3; exitFrom?: THREE.Vector3; exitTo?: THREE.Vector3 } | null, width?: number, lifeS?: number): number {
+    const arc = kind === 'arc';
+    const w = width ?? (kind === 'sprite' ? rr(40, 90) : kind === 'crawler' ? this.width(to, false) * 0.55 : this.width(to, superbolt));
     _col.copy(kind === 'sprite' ? COL_SPRITE : kind === 'crawler' ? COL_CRAWL : superbolt ? COL_SUPER : COL_BOLT);
     const slot = this.pool.build({
       from,
       to,
       width: w,
       color: _col,
-      branches: kind === 'crawler' ? rr(8, 14) : rr(SS.branchesMin, SS.branchesMax) * (this.lowQ ? 0.6 : 1),
-      subMax: this.lowQ ? 0 : SS.subBranchesMax,
-      rough: kind === 'crawler' ? 0.3 : SS.roughness,
+      branches: arc ? rr(2, 5) : kind === 'crawler' ? rr(8, 14) : rr(SS.branchesMin, SS.branchesMax) * (this.lowQ ? 0.6 : 1),
+      subMax: this.lowQ || arc ? 0 : SS.subBranchesMax,
+      rough: kind === 'crawler' ? 0.3 : arc ? 0.5 : SS.roughness,
       kind,
-      life: kind === 'sprite' ? rr(0.25, 0.4) : kind === 'crawler' ? rr(0.6, 1.0) : rr(SS.lifeMin, SS.lifeMax),
-      strokes: kind === 'sprite' ? 1 : Math.round(rr(SS.strokesMin, SS.strokesMax + 0.99)),
-      leader: kind === 'crawler' ? rr(0.3, 0.5) : rr(SS.leaderS[0], SS.leaderS[1]),
+      life: lifeS ?? (kind === 'sprite' ? rr(0.25, 0.4) : kind === 'crawler' ? rr(0.6, 1.0) : arc ? rr(0.16, 0.28) : rr(SS.lifeMin, SS.lifeMax)),
+      strokes: kind === 'sprite' ? 1 : arc ? 2 : Math.round(rr(SS.strokesMin, SS.strokesMax + 0.99)),
+      leader: kind === 'crawler' ? rr(0.3, 0.5) : arc ? 0.025 : rr(SS.leaderS[0], SS.leaderS[1]),
       energy: superbolt ? 1.5 : kind === 'crawler' ? 0.7 : 1,
       attach: att?.attach ?? null,
       attachLocal: att?.local ?? null,
@@ -592,10 +617,23 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     return slot;
   }
 
+  /** F05 zaps: a short arc between two points (no flash, thunder or impact). */
+  arc(from: THREE.Vector3, to: THREE.Vector3, width = 0.16, life?: number): boolean {
+    // always leave one slot for a real bolt
+    if (this.pool.alive >= this.pool.maxBolts - 1) return false;
+    try {
+      return this.build('arc', from, to, false, null, width, life) >= 0;
+    } catch (err) {
+      reportError('[stormstrike] arc failed', err);
+      return false;
+    }
+  }
+
   /** A return stroke started in a slot: flash, shake, thunder, and on the first one the damage. */
   private onStroke(slot: number, k: number, end: THREE.Vector3, energy: number): void {
     const { ctx } = this;
     const kind = this.pool.slots[slot]?.kind ?? 'bolt';
+    if (kind === 'arc') return;
     const cam = ctx.engine.camera.position;
     const d = cam.distanceTo(end);
     const env = ctx.env as unknown as EnvExt;
@@ -642,17 +680,26 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
         this.planes.hit(pt, part, at, sup);
         if (!pt.tracked.body) break;
       }
-      ctx.events.emit('strike', { position: _f.copy(end), target: 'plane', part: im.parts[0] ?? undefined, superbolt: sup });
+      ctx.events.emit('strike', { position: _f.copy(end), target: 'plane', part: im.parts[0] ?? undefined, superbolt: sup, source: im.source });
       return;
     }
     if (im.wreck) {
       const piece = im.target.ref as import('../../plane/types').WreckPiece | null;
       if (piece) this.planes.hitWreck(piece, end);
-      ctx.events.emit('strike', { position: _f.copy(end), target: 'plane', superbolt: sup });
+      ctx.events.emit('strike', { position: _f.copy(end), target: 'plane', superbolt: sup, source: im.source });
       return;
     }
-    this.outcomes.apply(im.target, sup);
-    ctx.events.emit('strike', { position: _f.copy(im.target.position), target: im.target.kind, superbolt: sup });
+    // F05's layer first (people x-ray, car electrics, trees, the hero), then E03's outcomes minus what it took
+    let took = 0;
+    if (this.layer) {
+      try {
+        took = this.layer(im.target, sup, im.source) | 0;
+      } catch (err) {
+        reportError('[stormstrike] F05 layer failed', err);
+      }
+    }
+    this.outcomes.apply(im.target, sup, took);
+    ctx.events.emit('strike', { position: _f.copy(im.target.position), target: im.target.kind, superbolt: sup, deferPeople: (took & TOOK.PEOPLE) !== 0, source: im.source });
   }
 
   // ───────────────────────────── schedulers ─────────────────────────────

@@ -298,9 +298,32 @@ export class NpcSystem implements INpcSystem {
       ev.on('carReset', () => {
         this.fillT = 0.5;
       }),
-      // T4 hook (E03): a lightning strike knocks the people around it flying (C01 x-ray / C03 ragdolls come via knock)
+      // T4 hook (E03): a lightning strike knocks the people around it flying (C01 x-ray / C03 ragdolls come via knock);
+      // deferPeople = F05 x-rays them first and knocks them itself through 'lightning.zap' a moment later
       ev.on('strike', (e) => {
-        if (e.target === 'npc' || e.target === 'ground' || e.target === 'car') this.onExplosion(e.position, e.superbolt ? 11 : 7, 1.3);
+        if (!e.deferPeople && (e.target === 'npc' || e.target === 'ground' || e.target === 'car')) this.onExplosion(e.position, e.superbolt ? 11 : 7, 1.3);
+      }),
+      // T4 hook (F05): list the people in reach (pelvis x,y,z,yaw,scale → e.out, for F05's x-ray skeletons), then knock
+      // them when e.knock. TODO(C03): npcs.zap replaces this.
+      ev.on('lightning.zap', (e) => {
+        let n = 0;
+        const o = e.out;
+        if (o && !this.hidden) {
+          const px = e.position.x, pz = e.position.z, r2 = e.radius * e.radius, max = Math.min(e.max, Math.floor(o.length / 5));
+          const put = (x: number, y: number, z: number, yaw: number, s: number) => {
+            if (n >= max || (x - px) * (x - px) + (z - pz) * (z - pz) > r2) return;
+            const k = n++ * 5;
+            o[k] = x;
+            o[k + 1] = y + 0.95 * s;
+            o[k + 2] = z;
+            o[k + 3] = yaw;
+            o[k + 4] = s;
+          };
+          for (const p of this.npcs) if (p.active && !p.body && p.st !== S.Knocked && p.st !== S.Settle) put(p.x, p.y, p.z, p.yaw, p.scale);
+          for (const s of this.crowd.sites) if (s.on && !s.noReact) for (let i = 0; i < s.n; i++) if (s.alive[i] && !s.pend[i]) put(s.mx[i], s.my[i], s.mz[i], s.myaw[i], s.app[i]?.scale ?? 1);
+        }
+        e.count = n;
+        if (e.knock) this.onExplosion(e.position, e.radius, e.force);
       }),
       ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
     );

@@ -31,6 +31,9 @@ interface FxKitLike {
   time?: number;
 }
 
+/** What F05's outcome layer took over (StormStrike.layer → Outcomes.apply skips those parts). */
+export const TOOK = { PEOPLE: 1, CAR: 2, TREES: 4, HERO: 8 } as const;
+
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -121,10 +124,16 @@ export class Outcomes {
     fx.smoke(pos, 0.8 * k);
   }
 
-  apply(t: StrikeTarget, superbolt: boolean): void {
+  apply(t: StrikeTarget, superbolt: boolean, took = 0): void {
     const { ctx } = this;
     const k = superbolt ? 1.6 : 1;
     const p = t.position;
+    if (took & TOOK.HERO) {
+      // the hero soaked it up (F05): no ground damage, just the crackle
+      this.burst(p, 0.6);
+      this.lastText = 'hero absorbed it';
+      return;
+    }
     // the shock: loose props, debris, people's bodies jump away from the strike
     try {
       ctx.physics.applyRadialImpulse(p, superbolt ? 14 : 6, superbolt ? 9 : 4.5, G.PROP | G.DEBRIS | G.NPC, 0.9);
@@ -144,12 +153,12 @@ export class Outcomes {
           this.burst(p, k);
           this.damage(p, 4, 6, 120 * k);
           ctx.events.emit('parkedCarHit', { position: p, speed: 14 });
-          if (Math.random() < 0.25) ctx.fx.explosionEx?.({ position: p, radius: 4.5, kind: 'car', light: true });
+          if (!(took & TOOK.CAR) && Math.random() < 0.25) ctx.fx.explosionEx?.({ position: p, radius: 4.5, kind: 'car', light: true });
           this.lastText = 'car fried';
           break;
         }
         case 'crowd': {
-          (ctx.npcs as unknown as NpcsExt).xray?.(p, SS.peopleRadius, 0.25);
+          if (!(took & TOOK.PEOPLE)) (ctx.npcs as unknown as NpcsExt).xray?.(p, SS.peopleRadius, 0.25);
           const g = _v.set(p.x, p.y - 1.6, p.z);
           this.burst(g, k);
           ctx.fx.dust(g, 1.2 * k);
@@ -165,7 +174,9 @@ export class Outcomes {
           // the top section blows (towers react to the legacy blast event at the top: their segments topple)
           if (Math.random() < SS.topBreakChance * (superbolt ? 2 : 1)) {
             ctx.fx.explosionEx?.({ position: p, radius: 7 * k, kind: 'secondary', light: true });
-            ctx.events.emit('explosion', { position: _v.copy(p), radius: 5 * k, force: 1.2 });
+            // the legacy blast event only where the camera can't take it for your car blowing up (on foot / hero: no)
+            const mode = ctx.game.mode;
+            if (mode === 'plane' || (mode === 'car' && ctx.vehicle.active && ctx.vehicle.state.position.distanceTo(p) > 15)) ctx.events.emit('explosion', { position: p.clone(), radius: 5 * k, force: 1.2 });
             this.lastText = 'tower top blown off';
           } else this.lastText = 'tower struck';
           break;
@@ -206,7 +217,8 @@ export class Outcomes {
           (ctx as unknown as { craters?: CratersLike }).craters?.add?.({ position: p, radius: 1.6 * k, depth: 0.5 * k, kind: 'lightning' });
           this.damage(p, 5, 10, 80 * k);
           this.lastText = 'ground struck';
-          // trees: split and burning (terrain scatter knocked flat around the strike, the stumps on fire)
+          // trees: split and burning (terrain scatter knocked flat around the strike, the stumps on fire); F05 may own it
+          if (took & TOOK.TREES) break;
           let trees = 0;
           try {
             trees = ctx.terrain?.blastTrees?.(p, superbolt ? 12 : 4.5) ?? 0;

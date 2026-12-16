@@ -146,6 +146,11 @@ export class Audio implements IAudio {
     // ── part 3 ──
     ev.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
     ev.on('lightning', (e) => this.later(e.position, (p, d) => this.sfx?.thunder(p, e.intensity, d), CONFIG.audio.farMaxDistance * 1.5));
+    // T4 hook (F05): lightning outcomes — the struck car's alarm, the ball-lightning pop (F11 may take them over)
+    ev.on('lightning.sfx', (e) => {
+      if (e.kind === 'alarm') this.later(e.position, (p) => this.live()?.alarm(p));
+      else this.later(e.position, (p) => this.sfx?.bang(p, e.radius));
+    });
     ev.on('turbo', (e) => {
       this.turboEvt = e.on;
       const s = this.live();

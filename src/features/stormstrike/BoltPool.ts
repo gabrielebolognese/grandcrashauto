@@ -23,7 +23,8 @@ const BOLT_I = 2280; // 380 segments → 760 triangles per bolt, 6 bolts + coron
 const MAIN_LV = 7; // 2^7 + 1 points
 const MAX_PTS = (1 << MAIN_LV) + 1;
 
-export type BoltKind = 'bolt' | 'crawler' | 'sprite';
+/** 'arc' = a short zap (F05: ball lightning, chains, people) — no sky flash, no thunder, no impact. */
+export type BoltKind = 'bolt' | 'crawler' | 'sprite' | 'arc';
 
 export interface BoltSpec {
   from: THREE.Vector3;
@@ -497,10 +498,12 @@ export class BoltPool {
       this.blob(o.from, L * 0.16, 0.55, 0);
     } else {
       const crawl = o.kind === 'crawler';
-      // the cloud lit from inside where the bolt leaves it, and a white-hot glow where it lands
-      this.blob(o.from, Math.min(420, Math.max(120, L * 0.28)), crawl ? 0.08 : 0.12, 0);
-      if (!crawl) this.blob(o.to, Math.max(6, half * 7), 0.7, attachEnd);
-      const n = this.displace(this.P0, MAIN_LV, o.from, o.to, o.rough, crawl ? 0.35 : 1);
+      const arc = o.kind === 'arc';
+      // the cloud lit from inside where the bolt leaves it, and a white-hot glow where it lands (arcs: small sparks)
+      if (arc) this.blob(o.from, Math.max(0.5, half * 6), 0.55, 0);
+      else this.blob(o.from, Math.min(420, Math.max(120, L * 0.28)), crawl ? 0.08 : 0.12, 0);
+      if (!crawl) this.blob(o.to, Math.max(arc ? 0.7 : 6, half * 7), 0.7, attachEnd);
+      const n = this.displace(this.P0, arc ? 5 : MAIN_LV, o.from, o.to, o.rough, crawl ? 0.35 : 1);
       this.ribbon(this.P0, n, 0, 1, half, half * 0.7, 1, 0, attachEnd);
       // optional continuation out of the struck plane (exit point → away)
       if (o.exitFrom && o.exitTo) {

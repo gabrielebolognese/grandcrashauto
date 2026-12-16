@@ -1,5 +1,5 @@
 import type { GameContext } from '../../game/contracts';
-import { LIGHTNING_DOC, runLightning } from './commands';
+import { LIGHTNING_DOC, lightningStateExt, runLightning } from './commands';
 import './config';
 import { StormStrike, type StormStrikeApi } from './StormStrike';
 import { registerFeature } from '../../game/features';
@@ -103,7 +103,7 @@ registerCodex({
 });
 
 registerAgentCommand('lightning', (args, _raw, ctx) => (instance ? runLightning(instance, args, ctx) : 'error: lightning not ready'), LIGHTNING_DOC, { feature: 'stormstrike' });
-registerAgentState('lightning', () => (instance ? instance.status() : null));
+registerAgentState('lightning', () => (instance ? { ...instance.status(), ...(lightningStateExt() ?? {}) } : null));
 registerBookmarkPart('stormstrike', () => {
   if (!instance) return '';
   const lines: string[] = [];

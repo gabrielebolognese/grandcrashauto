@@ -17,13 +17,42 @@ function canonicalPart(words: string[]): string | undefined {
 }
 
 export const LIGHTNING_DOC =
-  'lightning strike [here|crosshair|plane|car|sky [id]|<x> <z>] [super] [part] · lightning magnet on [s]|off · lightning rate 0.2..5 · lightning sprite · lightning status';
+  'lightning strike [here|crosshair|plane|car|parked|crowd|tree|me|sky [id]|<x> <z>] [super] [part] · lightning around on|off [rate 2..30] · lightning ball [here|ahead N|<x> <z>] · lightning burst [n] · lightning magnet on [s]|off · lightning rate 0.2..5 · lightning sprite · lightning status';
+
+// ───────────── extensions (F05 lightning around you; later features add theirs the same way) ─────────────
+/** A whole `lightning <sub> …` subcommand (words after the subcommand, lowercased). */
+export type LightningSubHandler = (words: string[], ctx: GameContext) => string;
+/** An extra `lightning strike <where> …` target; return null to fall through to E03's own targets. */
+export type LightningTargetHandler = (rest: string[], superbolt: boolean, ctx: GameContext) => string | null;
+const SUBS = new Map<string, LightningSubHandler>();
+const TARGETS = new Map<string, LightningTargetHandler>();
+let stateExt: (() => Record<string, unknown> | null) | null = null;
+
+export function extendLightning(sub: string, fn: LightningSubHandler): void {
+  SUBS.set(sub.toLowerCase(), fn);
+}
+export function extendLightningTarget(where: string, fn: LightningTargetHandler): void {
+  TARGETS.set(where.toLowerCase(), fn);
+}
+/** Extra keys merged into `gca.json().features.lightning` (F05: around, aroundRate, orbs, last). */
+export function extendLightningState(fn: () => Record<string, unknown> | null): void {
+  stateExt = fn;
+}
+export function lightningStateExt(): Record<string, unknown> | null {
+  try {
+    return stateExt ? stateExt() : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Video-maker command table for `lightning …` (F05 adds `around`, `ball`, `crowd|tree|me` to the same table). */
 export function runLightning(S: StormStrike, args: string[], ctx: GameContext): string {
   const w = args.map((a) => a.toLowerCase());
   if (w[0] === 'lightning') w.shift();
   const sub = w[0] ?? 'status';
+  const ext = SUBS.get(sub);
+  if (ext) return ext(w.slice(1), ctx);
   switch (sub) {
     case 'strike':
     case 'bolt': {
@@ -31,6 +60,11 @@ export function runLightning(S: StormStrike, args: string[], ctx: GameContext): 
       const sup = rest.includes('super') || rest.includes('superbolt');
       const words = rest.filter((x) => x !== 'super' && x !== 'superbolt');
       const where = words[0] ?? 'crosshair';
+      const tgt = TARGETS.get(where);
+      if (tgt) {
+        const r = tgt(words.slice(1), sup, ctx);
+        if (r !== null) return r;
+      }
       const partArg = canonicalPart(words.slice(1).concat(words.slice(0, 1)));
       if (where === 'plane' || where === 'me' && ctx.game.mode === 'plane') {
         const pl = S.planes.player();
