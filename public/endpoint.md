@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 240 · 2026-12-16
+Endpoint version: 241 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3403,6 +3403,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v241 · 2026-12-16:** Internal: T2 lane notes for Spawn anything (G04).
 
 - **v240 · 2026-12-16:** Things rained from the sky (Tab → Spawn → ☁ Sky) now mark each landing spot with a ring that tightens and glows hotter as it falls, plus a falling whistle. Try: spawn god.crate x25 sky, or spawn god.tnt-stack sky for a TNT carpet.
 

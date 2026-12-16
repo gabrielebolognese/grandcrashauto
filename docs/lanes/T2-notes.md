@@ -296,6 +296,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hidden) no longer holds. Toasts are raised above it in map.css; the HUD stays under (z 16). Pick callbacks run AFTER
   the map closed (game at full speed again).
 
+- The ONE smoke run of a task can exercise commands without a scenario script: `node scripts/smoke.mjs --tag T2-x
+  --seconds 5 --params "bm=bm0.<base64url of {v:1,n,s:'line\nline',t:0}>"` (G14 boots the bookmark script once the
+  game is 'driving'; the standard drive / explode / reset then runs through what it spawned). Used for G04 (v240: clean).
+
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
 - Auto dips also on today's events: `planeImpact` crash outcomes, `planeExplosion` total (600 m) / nuke (2.5 km).
