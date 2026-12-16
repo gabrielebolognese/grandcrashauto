@@ -183,6 +183,7 @@ float npcCYaw = 0.0;
 vec3 npcCOff = vec3(0.0);
 float npcCBusy = 0.0;
 vec2 npcCLook = vec2(0.0);
+float npcCFilm = 0.0;
 float npcWrapA(float a) { return mod(a + 3.14159265, 6.28318531) - 3.14159265; }
 vec4 npcSlotRows(int slot, float u) {
   vec4 c = uNpcMClip[slot];
@@ -259,6 +260,7 @@ void npcCrowdSetup() {
     float k = smoothstep(0.0, 0.7, u) * (1.0 - smoothstep(dur, dur + 0.8, u));
     npcCYaw = npcWrapA(atan(f.x - o.x, f.z - o.z) - atan(fw.x, fw.z)) * k;
     npcCBusy = k;
+    npcCFilm = k;
     vec3 dd = f.xyz - o - vec3(0.0, 1.6, 0.0);
     npcCLook = vec2(0.0, clamp(atan(-dd.y, length(dd.xz) + 0.1), -0.6, 0.3)) * k;
     npcUseRows(npcSlotRows(3, u + iAnimA.w), smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(dur, dur + 0.35, u)));
@@ -420,6 +422,16 @@ void npcColor() {
     case 19: c = mix(skin, vec3(0.95, 0.5, 0.48), ((npcExt >> 6u) & 1u) != 0u ? 0.34 : 0.22); rough = 0.6; break;
     case 20: c = mix(skin, vec3(0.5, 0.27, 0.15), 0.5); rough = 0.6; break;
   }
+#ifdef NPC_CROWD
+  if (reg == 17 && npcCFilm > 0.01) {
+    // C04: camera flashes twinkle across a filming crowd (a short HDR pop now and then; bloom catches it at night)
+    float fh = npcHash();
+    float ft = uNpcTime * 0.55 + fh * 13.0;
+    float fr = fract(sin(floor(ft) * 12.9898 + fh * 78.233) * 43758.5453);
+    float pop = fr > 0.7 ? 14.0 * (1.0 - smoothstep(0.0, 0.07, fract(ft))) : 0.0;
+    vNpcEmit *= 1.0 + npcCFilm * (0.8 + pop);
+  }
+#endif
   // soot (C01): darken skin and clothes toward #2a2622 by up to 60 %, matte
   float soot = npcSoot;
   c = mix(c, vec3(0.165, 0.149, 0.133), soot * 0.6);

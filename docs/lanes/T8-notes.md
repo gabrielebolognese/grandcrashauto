@@ -593,7 +593,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     + 0.15 s look-ahead hug, ground samples skim instead of landing; a ground hero takes off), IHero `overdrive?`,
     `heroAction.from`. Audio.ts: dodge → heroBlink, speedDash → heroCrack, barrage → soft comboHit, barrageHit →
     heavy comboHit + bang. Base dash speed 360 (spec 340: so the base form breaks the barrier too).
-- **C04 Crowds 2.0** (2026-12-16, in progress: slice A landed). `src/features/crowds2/` (feature 'crowds2', slot fx,
+- **C04 Crowds 2.0** (2026-12-16, task C04 done: slices A, B, C landed v542 / v549 / v556 + polish). `src/features/crowds2/` (feature 'crowds2', slot fx,
   `ctx.features.crowds2` = PeopleApi; config `CONFIG.features.crowds2` = `C2`, read by src/npc too).
   - `src/npc/crowds.ts` (CrowdManager): 3 static meshes mid / far / **stick** (`buildStick` in model.ts, 48 tris, limb
     prisms whose top verts ride the upper bone and bottom verts the lower one) + blobs. **Block buffers** (BS = 8 slots):
@@ -635,6 +635,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     with ≥ `stampedeMin` people → `crowds2.stampede` per running site near the camera → `stampede.ts` ball sweeps along
     the run at run speed (light props / debris impulses). Audio: `src/audio/CrowdBed.ts` (panic scream bed from
     npcStartled count, cheer bed from `crowds2.cheer`).
+  - Stands ('tier'): GPU flee = a short scramble along the row (`panicMember`), never converted to walkers (they would
+    drop to the ground). Camera flashes: filming members' screens pop (HDR) now and then (material.ts npcColor,
+    `npcCFilm`). All on-only site loops in NpcSystem iterate `crowd.live` (1500+ sites with the street groups).
   - One smoke run (slice A): boots, no GLSL errors (machine saturated: no screenshots). Nothing seen on screen.
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -663,6 +666,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- C04 (nothing seen on screen, build rule; one smoke run = boot + shaders compile): tune live in ?debug `crowds2.*`
+  (budget, stickDist, midMax / farMax for triangles, streetSpacing / streetChance for how busy, panic.speed / reach /
+  beyond / runSpeed / runMin-Max / dynNear, film.*, gather.*, cheer.*). Reported triangles count empty block slots
+  (BS 8): if T1's perf flags crowds, lower farMax / budget per quality first. If street groups block walkers, the
+  kerb push is in `updateAvoid` ('street' branch). Not built: trampled flower-bed decals (no flower beds / decal API),
+  towels under sunbathers (no geometry), `forEachNear` (H08 used ragdollWake), G05 `addPainted` (G05 kept its own),
+  `scripts/scenarios/c04.mjs` (build rule). Spec deviation: film threshold radius 12 (spec 15) so a car explosion
+  (radius 14) is filmed ("a car explodes: 200 phone screens"). Asked T5 (S05 / S06) and T3 (B01) to call
+  `npcs.addCrowdArea`.
 - C02 (nothing seen on screen, build rule; ONE smoke run = boot + the changed pedestrian shader compiles, 0 errors):
   tune live in ?debug `customizer.*` (zoom, spin, crash speed / lift / follow, editTimeScale). If the cape clips the
   legs when walking, raise the base angle 0.1 in material.ts (cape block) or the hem z (−0.17) in `buildExtParts`; if

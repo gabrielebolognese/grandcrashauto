@@ -387,7 +387,7 @@ export class NpcSystem implements INpcSystem {
             o[k + 4] = s;
           };
           for (const p of this.npcs) if (p.active && !p.body && p.st !== S.Knocked && p.st !== S.Settle && p.st !== S.Ragdoll) put(p.x, p.y, p.z, p.yaw, p.scale);
-          for (const s of this.crowd.sites) if (s.on && !s.noReact) for (let i = 0; i < s.n; i++) if (s.alive[i] && !s.pend[i]) put(s.mx[i], s.my[i], s.mz[i], s.myaw[i], s.app[i]?.scale ?? 1);
+          for (const s of this.crowd.live) if (s.on && !s.noReact) for (let i = 0; i < s.n; i++) if (s.alive[i] && !s.pend[i]) put(s.mx[i], s.my[i], s.mz[i], s.myaw[i], s.app[i]?.scale ?? 1);
         }
         e.count = n;
         if (e.knock) this.onExplosion(e.position, e.radius, e.force);
@@ -1468,7 +1468,7 @@ export class NpcSystem implements INpcSystem {
     }
     // static crowd members right in front of the car step aside too (taken over, staggered)
     if (c.active) {
-      for (const site of this.crowd.sites) {
+      for (const site of this.crowd.live) {
         if (!site.on || site.noReact || (site.x - c.x) ** 2 + (site.z - c.z) ** 2 > (site.radius + 16) ** 2) continue;
         for (let i = 0; i < site.n; i++) {
           if (!site.alive[i] || site.pend[i]) continue;
@@ -1855,7 +1855,13 @@ export class NpcSystem implements INpcSystem {
     const P = C2.panic;
     pan.count++;
     const camD = len2(site.mx[i] - this.camPos.x, site.mz[i] - this.camPos.z);
-    if (camD < P.dynNear && this.dynLeft > 0) {
+    if (site.kind === 'tier') {
+      // stands: scramble along the row away from the blast side (a straight run would leave the stand in mid-air)
+      const sg = site.ux * ux + site.uz * uz >= 0 ? 0 : Math.PI;
+      this.crowd.fleeMember(site, i, this.animTime + delay, Math.atan2(site.ux, site.uz) + sg, rr(3, 7));
+      return;
+    }
+    if (camD < P.dynNear && this.dynLeft > 0 && !site.fixedY) {
       this.dynLeft--;
       this.queue(1, delay, -1, site, i, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pan.x, pan.z, soot, pan.serial);
       return;
@@ -2262,7 +2268,7 @@ export class NpcSystem implements INpcSystem {
       if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
       this.plowKnock(n.body ? n.px : n.x, n.body ? n.pz : n.z, n.i, null, -1);
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || len2(site.x - t.x, site.z - t.z) > r + site.radius) continue;
       for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) this.plowKnock(site.mx[i], site.mz[i], -1, site, i);
     }
@@ -2394,7 +2400,7 @@ export class NpcSystem implements INpcSystem {
       n.evDist = (c.hx + margin + 0.4 - this.pathLat) * 1; // lateral distance to clear
       startled++;
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || site.noReact) continue;
       const sr = site.radius + reach;
       if ((site.x - c.x) ** 2 + (site.z - c.z) ** 2 > sr * sr) continue;
@@ -2916,7 +2922,7 @@ export class NpcSystem implements INpcSystem {
       const d = len2(n.x - x, n.z - z);
       if (d <= r) out.push({ d, npc: n, site: null, m: -1, x: n.x, z: n.z });
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || len2(site.x - x, site.z - z) > r + site.radius) continue;
       for (let i = 0; i < site.n; i++) {
         if (!site.alive[i] || site.pend[i]) continue;
@@ -3040,7 +3046,7 @@ export class NpcSystem implements INpcSystem {
       best = d;
       out.set(o.x, o.y, o.z);
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || site.noReact || len2(site.x - x, site.z - z) > r + site.radius) continue;
       if (y < site.y - 2.5 || y > site.y + 4) continue;
       for (let i = 0; i < site.n; i++) {
@@ -3066,7 +3072,7 @@ export class NpcSystem implements INpcSystem {
       this.knock(o, vx, vy + 1.5, vz, rr(-4, 4), rr(-3, 3), rr(-4, 4), false, 'domino');
       n++;
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || site.noReact || (site.x - x) ** 2 + (site.z - z) ** 2 > (site.radius + r) ** 2) continue;
       for (let i = 0; i < site.n; i++) {
         if (!site.alive[i] || site.pend[i] || (site.mx[i] - x) ** 2 + (site.mz[i] - z) ** 2 > r2) continue;
@@ -3103,7 +3109,7 @@ export class NpcSystem implements INpcSystem {
       this.knock(o, dx * sp, dy * sp + sp * 0.22 + 2, dz * sp, rr(-6, 6), rr(-4, 4), rr(-6, 6), false, 'hero');
       n++;
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (n >= max) break;
       if (!site.on || site.noReact || site.x + site.radius < x0 || site.x - site.radius > x1 || site.z + site.radius < z0 || site.z - site.radius > z1) continue;
       for (let i = 0; i < site.n && n < max; i++) {
@@ -3140,7 +3146,7 @@ export class NpcSystem implements INpcSystem {
       this.wakeThrow(o, sx, sz, dx, dz, side, up, along);
       n++;
     }
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (n >= max) break;
       if (!site.on || site.noReact || site.x + site.radius < x0 || site.x - site.radius > x1 || site.z + site.radius < z0 || site.z - site.radius > z1) continue;
       if (Math.abs(site.y - y) > 12) continue;
@@ -3273,7 +3279,7 @@ export class NpcSystem implements INpcSystem {
       this.carContact(n, lying, speed, lv.x, lv.z, t.x, t.y, t.z);
     }
     // static crowd members in the swept box → taken over by the dynamic system and knocked / shoved
-    for (const site of this.crowd.sites) {
+    for (const site of this.crowd.live) {
       if (!site.on || site.noReact) continue;
       const sr = site.radius + reach;
       if ((site.x - t.x) ** 2 + (site.z - t.z) ** 2 > sr * sr) continue;
@@ -3555,7 +3561,7 @@ export class NpcSystem implements INpcSystem {
     for (const r of this.rags) if (r.npc >= 0) rg++;
     this.debug.ragdolls = rg;
     let on = 0;
-    for (const s of this.crowd.sites) if (s.on) on++;
+    on = this.crowd.live.length;
     this.debug.crowdSites = on;
     this.debug.crowdMembers = this.crowd.materialized;
     this.debug.crowdRebuilds = this.crowd.rebuilds;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 558 · 2026-12-16
+Endpoint version: 559 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7466,6 +7466,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v559 · 2026-12-16:** Filming crowds now twinkle with phone camera flashes (best at night), and fans in stands scramble along their rows when panic hits. Try `night; people film`.
 
 - **v558 · 2026-12-16:** Integration health check: free-cam aliases fcam and bulletsweep are now documented; small tornado allocation fix.
 
