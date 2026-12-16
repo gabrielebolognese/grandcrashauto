@@ -138,8 +138,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `standUp` on any key after 1.5 s; get-up origin shift applied at the end), `ragdolls.standUp/throwAt`,
   domino (fast bodies → `npcs.ragdollHit` every 3rd step, guard: the body may be frozen by the new launches),
   `npcs.zap` (F05 calls it before its 'lightning.zap' knock event), plow → `ragdolls.throwAt`.
+- C03 slice C: impacts > 22 m/s on walls / cars / windows → `ctx.damage.apply` 'impact' (human cannonball),
+  session air record toast (`stats.record`), `ragdoll here` disperses the previous hold block.
 - C03 not done: ragdoll-vs-ragdoll (out of scope), the hero (H01/H09 call `ctx.ragdolls.launch` with
   owner 'hero'), water drift current, frozen bodies vs traffic cars (only the player's car wakes them).
+  Nothing of C03 was seen on screen (build rule): the one smoke run only proved boot + no errors. If bodies look
+  wrong, suspect Skin.ts (swing / put layout) first, then the solver's torso shape match.
 - Not verified visually (lead rule 2026-12-16: build, don't test): the lineup spacing, the aim IK on a live
   character, the X-ray rim. One smoke run validated the shaders compile and NPCs run (no errors).
 - Not smoked: the fireball engulf pass + per-pixel near fade (GLSL reviewed by eye; a failed program falls back via

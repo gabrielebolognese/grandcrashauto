@@ -77,6 +77,10 @@ interface Body {
   wantUp: boolean;
   /** Steps until the next domino check. */
   dominoT: number;
+  /** Flight tracking for the air record: take-off point (x, z) and seconds airborne. */
+  fx0: number;
+  fz0: number;
+  flight: number;
 }
 
 const _v = new THREE.Vector3();
@@ -130,7 +134,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   private sphere = new THREE.Sphere();
   private heroD = new Float32Array(32);
   private rng = Rng.from(CONFIG.game.seed, 0x43303352);
-  readonly stats: RagdollStats = { active: 0, frozen: 0, launched: 0, styles: 0, solverMs: 0, cap: 0, casts: 0, drawCalls: 0 };
+  readonly stats: RagdollStats = { active: 0, frozen: 0, launched: 0, styles: 0, solverMs: 0, cap: 0, casts: 0, drawCalls: 0, record: 0 };
+  private dmgT = 0;
+  private recordT = 0;
 
   /** Rapier filter: everything but the ground / roads (the ground plane handles those) and people. */
   private readonly notGround = (c: RAPIER_T.Collider): boolean => {
@@ -300,6 +306,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       stamp: 0,
       wantUp: false,
       dominoT: 0,
+      fx0: _c0[0],
+      fz0: _c0[2],
+      flight: 0,
     };
     this.add(b);
     this.slotBody[slot] = b;
@@ -549,12 +558,12 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const S = this.solver;
     if (!S || !this.skin) return;
     this.stepNo++;
-    this.sweep.update();
-    if (this.sweep.active) this.carVsFrozen();
     if (!this.bodies.length) {
       this.stats.solverMs = 0;
       return;
     }
+    this.sweep.update();
+    if (this.sweep.active) this.carVsFrozen();
     const t0 = performance.now();
     this.casts = 0;
     const iters = this.ctx.quality.isMobile ? RAG_CFG.itersPhone : RAG_CFG.itersDesktop;
@@ -639,7 +648,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const cf = S.cf;
     for (let i = 0; i < NP; i++) if (cf[s * NP + i] !== 0) touching = true;
     if (touching) b.air = 0;
-    else b.air += dt;
+    else {
+      b.air += dt;
+      b.flight += dt;
+    }
     const hv = S.hitV[s];
     if (hv > 3) this.impact(b, hv);
     // domino: a fast body bowls over the standing people it passes through (60 % of its velocity)
@@ -750,6 +762,11 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const n = hit.normal1;
     const nl = Math.hypot(n.x, n.y, n.z);
     if (!(nl > 1e-4)) return;
+    // sanity: the contact must touch the swept ball (world-space witness); anything else is ignored, never teleports
+    const toi = Math.max(0, Math.min(1, hit.time_of_impact));
+    const w = hit.witness1;
+    const bx = _c0[0] + mx * toi - w.x, by = _c0[1] + my * toi - w.y, bz = _c0[2] + mz * toi - w.z;
+    if (bx * bx + by * by + bz * bz > (RAG_CFG.sweepRadius + 1.5) ** 2) return;
     this.setPlane(b, hit.witness1.x, hit.witness1.y, hit.witness1.z, n.x / nl, n.y / nl, n.z / nl, hit.collider, 4);
   }
 
@@ -833,6 +850,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     b.slow = 0;
     b.t = Math.min(b.t, 1);
     b.air = 0.01;
+    b.fx0 = _c0[0];
+    b.fz0 = _c0[2];
+    b.flight = 0;
   }
 
   /** Impact: event, dust, ring + shake for big ones, limp after a hard one. */
@@ -855,6 +875,29 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       }
     } else if (S.hitK[s] === C_PLANE) material = b.carrier >= 0 ? 'metal' : 'concrete';
     this.ctx.events.emit('ragdollImpact', { position: _v, speed, material });
+    // human cannonball: a body this fast cracks what it hits (windows, car panels, props) through D01
+    if (!onGround && speed > C.smashSpeed && this.dmgT <= 0 && this.ctx.damage) {
+      this.dmgT = 0.12;
+      try {
+        this.ctx.damage.apply({ position: _v, radius: 1.1, impulse: speed * 0.8, kind: 'impact', source: 'ragdoll' });
+      } catch {
+        /* damage feature busy */
+      }
+    }
+    // air record: the longest take-off → first landing flight of the session
+    if (onGround && b.flight > 0.6) {
+      const dist = Math.hypot(_v.x - b.fx0, _v.z - b.fz0);
+      if (dist > this.stats.record && dist > 25) {
+        this.stats.record = dist;
+        if (this.recordT <= 0 && b.dist < 400) {
+          this.recordT = 3;
+          this.ctx.events.emit('toast', { text: `🪂 Air record: ${dist.toFixed(0)} m in ${b.flight.toFixed(1)} s`, ms: 2200 });
+        }
+      }
+      b.flight = 0;
+      b.fx0 = _v.x;
+      b.fz0 = _v.z;
+    }
     if (speed > C.dustSpeed && onGround) {
       this.ctx.fx.dust(_v, Math.min(1.6, 0.35 + speed / 30), 0xcbb89a);
       if (speed > C.ringSpeed) {
@@ -1179,6 +1222,8 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const live = skin.live;
     this.shakeT -= realDt;
     this.toastT -= realDt;
+    this.dmgT -= realDt;
+    this.recordT -= realDt;
     // timers
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
@@ -1311,9 +1356,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   }
 
   /** gca.json().features.ragdolls / `ragdoll status`. */
-  json(): { active: number; frozen: number; launched: number; styles: number; cap: number; solverMs: number; casts: number; drawCalls: number } {
+  json(): { active: number; frozen: number; launched: number; styles: number; record: number; cap: number; solverMs: number; casts: number; drawCalls: number } {
     const s = this.stats;
-    return { active: s.active, frozen: s.frozen, launched: s.launched, styles: s.styles, cap: s.cap, solverMs: s.solverMs, casts: s.casts, drawCalls: s.drawCalls };
+    return { active: s.active, frozen: s.frozen, launched: s.launched, styles: s.styles, record: Math.round(s.record), cap: s.cap, solverMs: s.solverMs, casts: s.casts, drawCalls: s.drawCalls };
   }
 
   /** Debug / agent: one line. */

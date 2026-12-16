@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 109 · 2026-12-16
+Endpoint version: 110 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -580,7 +580,8 @@ off). Blasts throw people outward in a ring (bigger blasts = faster: a car bomb 
 soot on the close ones and a thin dust trail behind anyone thrown higher than 60 m. Thuds, "oof"s and screams in
 flight come with it. Up to 64 bodies fly at once on a phone, 256 on desktop; up to 512 / 1024 settled bodies lie
 around for free. A body that comes to rest upright on a bench, a car or a roof fires the toast **"🎯 Stuck the
-landing!"**.
+landing!"**. A body thrown into a wall, a car or a window faster than 22 m/s cracks it (human cannonball), and the
+longest flight of the session pops **"🪂 Air record: 64 m in 3.1 s"**.
 
 | Command | What it does |
 |---|---|
@@ -588,7 +589,7 @@ landing!"**.
 | `ragdoll launch [N] [speed V]` | the N people nearest to the last `here` block (else the crosshair) fly outward at ~V m/s (default 20 people, 35 m/s) |
 | `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward; lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
 | `ragdoll clear` | every body is handed back to its person, standing |
-| `ragdoll status` | `{ active, frozen, launched, styles, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`) |
+| `ragdoll status` | `{ active, frozen, launched, styles, record, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`; record = longest flight in m) |
 
 Real explosions (`explode`, `blast …`, missiles, plane crashes) throw people too, and re-launch every body already
 lying in reach. A fast body that flies into standing people knocks them over too (**domino**: a body thrown at a
@@ -1746,6 +1747,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v110 · 2026-12-16:** Ragdolls thrown faster than 22 m/s now crack windows, cars and walls they hit, and the longest flight of the session pops an air-record toast. Try: ragdoll here 40; ragdoll blast radius 30 speed 90.
 
 - **v109 · 2026-12-16:** New developer tool: type `perf` to see p95 frame time, draw calls, triangles and which feature costs the most; `?perfhud` (or `perf show`) puts a live frame graph top-left, and the debug panel (`) has a Perf section.
 

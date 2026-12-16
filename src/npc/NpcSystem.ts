@@ -1966,6 +1966,13 @@ export class NpcSystem implements INpcSystem {
   /** C03: `count` calm people standing in a tight block centred at (x, z) LOCAL, facing yaw. Returns how many. */
   holdBlock(x: number, z: number, count: number, yaw: number, spacing = 0.95): number {
     this.wake();
+    // the previous block (whoever is still standing) disperses: they become ordinary walkers
+    for (const o of this.npcs) {
+      if (!o.active || o.act !== ACT.Hold || o.st === S.Ragdoll) continue;
+      o.act = ACT.Walker;
+      o.calm = false;
+      this.enterReturn(o);
+    }
     const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
     const rows = Math.ceil(count / cols);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);

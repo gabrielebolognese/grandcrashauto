@@ -89,6 +89,8 @@ export interface RagdollStats {
   casts: number;
   /** Draw calls this frame. */
   drawCalls: number;
+  /** Longest flight of the session (m, take-off → first landing). */
+  record: number;
 }
 
 /** C03 · pooled verlet ragdolls (`ctx.ragdolls`, feature 'ragdolls'). LOCAL coordinates everywhere. */

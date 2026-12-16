@@ -54,6 +54,8 @@ export const RAG_CFG = defineFeatureConfig('ragdolls', {
   /** Impacts: dust above dustSpeed (m/s), a ring of puffs + a small camera shake above ringSpeed. */
   dustSpeed: 8,
   ringSpeed: 20,
+  /** m/s: a body hitting a wall / car / window faster than this damages it (D01 'impact'). */
+  smashSpeed: 22,
   /** A high launch (apex above this, m) draws a thin dust trail. */
   trailApex: 60,
   /** Rendering: hero mesh (real shadows) for the nearest heroCap bodies within heroDist m, mid mesh within midDist. */
