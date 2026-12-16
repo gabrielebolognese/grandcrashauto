@@ -6,7 +6,7 @@
  *   node scripts/lanes/run-lane.mjs T3            (from any directory; uses C:/gca/T3)
  *   node scripts/lanes/run-lane.mjs T3 --once     (one task, then exit: for dry runs)
  *
- * Control (live, no restart): C:/gca/control/config.json (model, effort, permissionMode, smokeSlots, pushEveryMin,
+ * Control (live, no restart): C:/gca/control/config.json (model, effort, effortBig, permissionMode, smokeSlots, pushEveryMin,
  * freezeAt, paused: ["T3"]), queues/Tn.md (edit freely), inbox.md ("- [T3] text" goes to T3; untagged lines are
  * triaged by T1's runner), a file control/STOP pauses every runner between tasks.
  */
@@ -83,6 +83,25 @@ async function pushTop(l, line) {
 function specPath(id) {
   const p = join(WT, 'docs', 'part4', `${id}.md`);
   return existsSync(p) ? p : null;
+}
+
+/**
+ * Effort per task: config `effortBig` (xhigh) for big features and new models / textures, config `effort` (high) for
+ * the rest (asks, health checks, follow-ups, small features). A queue line can force it with `#xhigh` / `#high` / `#max`.
+ * Big = P0, or the spec's Touches line names model builders / textures / shaders / materials / meshes, or ≥ 7 files.
+ */
+function effortFor(task, cfg) {
+  const tag = /#(low|medium|high|xhigh|max)\b/.exec(task.note || '');
+  if (tag) return tag[1];
+  const big = cfg.effortBig || cfg.effort;
+  const p = specPath(task.id);
+  if (!p) return cfg.effort;
+  const head = readFileSync(p, 'utf8').slice(0, 1500);
+  const pr = /Priority:\s*(P\d)/.exec(head)?.[1];
+  const touches = /Touches:([^\n]*)/.exec(head)?.[1] ?? '';
+  const files = (touches.match(/`[^`]+`/g) || []).reduce((a, s) => a + (s.match(/,/g) || []).length + 1, 0);
+  const visual = /models\/builders|texture|shader|material|\.glsl|Models?\.ts|mesh/i.test(touches);
+  return pr === 'P0' || visual || files >= 7 ? big : cfg.effort;
 }
 
 function specPriority(id) {
@@ -265,7 +284,7 @@ function runSession(task, cfg, resume) {
   return new Promise((resolve) => {
     const sid = resume || randomUUID();
     const common = [
-      '-p', '--model', cfg.model, '--effort', cfg.effort, '--permission-mode', cfg.permissionMode,
+      '-p', '--model', cfg.model, '--effort', effortFor(task, cfg), '--permission-mode', cfg.permissionMode,
       '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--no-chrome', '--add-dir', CTRL,
       '--append-system-prompt-file', join(WT, 'scripts', 'lanes', 'lane-system.md'), '--settings', settingsJson(cfg),
     ];
@@ -276,7 +295,7 @@ function runSession(task, cfg, resume) {
       : buildPrompt(task, cfg);
     ensureDir(logDir(lane));
     const logf = createWriteStream(join(logDir(lane), `${new Date().toISOString().replace(/[:.]/g, '-')}-${task.id}.jsonl`));
-    say(`${resume ? 'resuming' : 'starting'} session ${sid.slice(0, 8)} for ${C.b}${task.id}${C.r}`);
+    say(`${resume ? 'resuming' : 'starting'} session ${sid.slice(0, 8)} for ${C.b}${task.id}${C.r} · effort ${effortFor(task, cfg)}`);
     const child = spawn(CLAUDE, args, {
       cwd: WT,
       env: { ...process.env, GCA_LANE: lane, GCA_TASK: task.id, SMOKE_SLOTS: String(cfg.smokeSlots), HEAVY_SLOTS: String(cfg.heavySlots ?? 2) },

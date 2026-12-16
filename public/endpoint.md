@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 460 · 2026-12-16
+Endpoint version: 461 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6264,6 +6264,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v461 · 2026-12-16:** Lanes: big features, new models and textures run at xhigh effort, everything else at high (was max for all).
 
 - **v460 · 2026-12-16:** Forest fires now run on the real wildfire: burning trees crash down and their crowns start new fires across roads and rivers, lookout towers burn and collapse, and burning hay bales leave a trail of fire through the wheat. Try: Tab → Teleport → Biomes → Temperate forest, then type forest fire 300 (or Tab → World → Wildfire).
 
