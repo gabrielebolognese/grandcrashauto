@@ -345,6 +345,31 @@ export class WaterFxSystem implements FeatureSystem {
       this.ctx.physics.world.forEachActiveRigidBody(this.scanFn);
     }
     this.stepBodies(dt);
+    if ((this.water?.rings.live ?? 0) > 0) this.bobShips(dt);
+  }
+
+  /** Free (dynamic) ships ride the ring waves: their heave follows the crest's rise and fall. */
+  private bobShips(dt: number): void {
+    const ships = this.ctx.ships;
+    const fx = this.ctx.fx;
+    if (!ships || !fx.waveAt) return;
+    try {
+      for (const s of ships.list()) {
+        const b = s.body;
+        if (!b || !b.isDynamic() || s.state === 'held') continue;
+        const t = b.translation(_t as RAPIER.Vector);
+        fx.waveAt(t.x, t.z, _wave);
+        if (Math.abs(_wave.dhdt) < 0.05) continue;
+        const v = b.linvel(_v as RAPIER.Vector);
+        const m = b.mass();
+        _i.x = 0;
+        _i.y = (_wave.dhdt - v.y) * Math.min(1, 2 * dt) * 0.6 * m;
+        _i.z = 0;
+        b.applyImpulse(_i as RAPIER.Vector, true);
+      }
+    } catch (err) {
+      reportError('[waterfx] ship bob failed', err);
+    }
   }
 
   /** The intact player plane on its belly: a stone skip off the water (P01/breakup keep the rest of the water). */
@@ -369,7 +394,7 @@ export class WaterFxSystem implements FeatureSystem {
       this.belly = lo;
     }
     const t = body.translation(_t as RAPIER.Vector);
-    const wy = this.waterLevel(t.x, t.z, 2);
+    const wy = this.waterLevel(t.x, t.z, 0); // depth is checked only at the moment of a skip (ground queries cost)
     if (!Number.isFinite(wy)) {
       this.planeDryT += dt;
       if (this.planeDryT > 3) this.planeSkips = 0;
@@ -395,6 +420,7 @@ export class WaterFxSystem implements FeatureSystem {
     const sp = Math.sqrt(vh * vh + v.y * v.y);
     const ang = (Math.atan2(-v.y, Math.max(0.01, vh)) * 180) / Math.PI;
     if (sp < S.minSpeed || ang > S.maxAngle || this.planeSkips >= S.maxSkips) return;
+    if (!Number.isFinite(this.waterLevel(t.x, t.z, 2))) return; // shallows: the belly scrapes the bottom instead
     this.planeSkips++;
     this.planeCool = 0.5;
     _v.x = v.x * S.keep;
@@ -424,7 +450,7 @@ export class WaterFxSystem implements FeatureSystem {
     const b = v?.active ? v.chassis : null;
     if (!b || this.ctx.game.mode !== 'car') return;
     const t = b.translation(_t as RAPIER.Vector);
-    const wy = this.waterLevel(t.x, t.z, 1);
+    const wy = this.waterLevel(t.x, t.z, 0);
     const vy = b.linvel(_v as RAPIER.Vector).y;
     if (!Number.isFinite(wy) || t.y > wy + 2.5) {
       this.carDryT += dt;

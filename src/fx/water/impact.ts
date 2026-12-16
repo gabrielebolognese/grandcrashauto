@@ -6,6 +6,7 @@ import * as W from '../WorldFx';
 import { WFX } from './config';
 import { WaterRings } from './WaterRings';
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './types';
+import '../../world/env/api';
 
 const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -44,6 +45,10 @@ export class WaterImpacts {
   private evZ = 0;
   private evT = -1e9;
   private evRank = -1;
+  /** The spray coming down where the camera is: a local rain burst when it falls (fx clock, strength, seconds). */
+  private rainAt = -1;
+  private rainK = 0;
+  private rainS = 0;
 
   constructor(private readonly ctx: GameContext, private readonly host: WaterHost, root: THREE.Object3D) {
     this.rings = new WaterRings(root);
@@ -68,7 +73,9 @@ export class WaterImpacts {
     const n = Math.max(1, Math.round(row[0]));
     let amp = row[1] * k;
     for (let i = 0; i < n; i++) {
-      const o: WaterRingOpts = { x, z, waterY: y, amp, width: row[2], speed: row[3], life: row[4], r0, delay: i * WFX.rings.every };
+      // a cataclysm's train comes faster (all five out within 2 s)
+      const every = WFX.rings.every * (cls === 'cataclysm' ? 0.45 : 1);
+      const o: WaterRingOpts = { x, z, waterY: y, amp, width: row[2], speed: row[3], life: row[4], r0, delay: i * every };
       if (!this.rings.add(o, now)) break;
       amp *= WFX.rings.decay;
     }
@@ -149,7 +156,20 @@ export class WaterImpacts {
       reportError('[waterfx] impact layers failed', err);
     }
 
-    // 6 · tell everyone (class ≥ big), once per impact
+    // 6 · the curtain / dome comes down on the camera: a short local downpour when it falls
+    if (cls === 'huge' || cls === 'cataclysm') {
+      const cam = this.ctx.engine.camera.position;
+      const d = Math.sqrt((cam.x - p.x) * (cam.x - p.x) + (cam.z - p.z) * (cam.z - p.z));
+      const reach = cls === 'cataclysm' ? 700 : 150;
+      if (d < reach && this.ctx.env.rainBurst) {
+        const k = 1 - d / reach;
+        this.rainAt = kit.time + (cls === 'cataclysm' ? 3.2 : WFX.curtain.hangS + 0.4);
+        this.rainK = Math.max(this.rainK, 0.5 + 0.5 * k);
+        this.rainS = Math.max(this.rainS, cls === 'cataclysm' ? 9 : 4);
+      }
+    }
+
+    // 7 · tell everyone (class ≥ big), once per impact
     if (o.events !== false && cls !== 'splash') this.announce(cls, p, o, S, sp);
     return cls;
   }
@@ -174,11 +194,23 @@ export class WaterImpacts {
   }
 
   update(): void {
-    this.rings.update(this.host.kit.time);
+    const now = this.host.kit.time;
+    this.rings.update(now);
+    if (this.rainAt >= 0 && now >= this.rainAt) {
+      this.rainAt = -1;
+      try {
+        this.ctx.env.rainBurst?.(Math.min(1, this.rainK), this.rainS);
+      } catch (err) {
+        reportError('[waterfx] rain burst failed', err);
+      }
+      this.rainK = this.rainS = 0;
+    }
   }
 
   clear(): void {
     this.rings.clear();
+    this.rainAt = -1;
+    this.rainK = this.rainS = 0;
     this.evT = -1e9;
   }
 

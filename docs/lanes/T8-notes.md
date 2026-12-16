@@ -690,6 +690,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `buildMembrane` are guessed from the skydive clip's hand/feet positions. Not built: Y07 space jump entry, P01
     ejection seat, reset (R) back to the last vehicle mode (R = foot reset), helmet-cam canopy framing tweaks.
 
+- **F09 huge water impacts** (2026-12-17, landed v610 + slice B). Two halves:
+  - fx half (`src/fx/water/`, exists even with ?no=waterfx): `config.ts` = `CONFIG.features.waterfx` (= WFX; meteors
+    skip their own water fallback when it exists), `types.ts` (WaterClass, `waterImpact` event, IFx `waterImpact? /
+    waterRing? / waveAt?`), `WaterRings.ts` (ONE mesh, 8 rings × 64 seg × 6 strips, Gaussian bump in the vertex
+    shader from uniform arrays uRA/uRB/uRC, kind 1 = the nuke HOLE; in the fx root = origin-shift free; CPU mirror
+    `waveAt` / `ring(i)`; a live hole is never evicted), `impact.ts` (WaterImpacts owned by Fx: `classify(size,
+    speed)`, legacy plume + curtain (big/huge) / column + dome (cataclysm; Low = waterWall ring) / steamColumn (hot) /
+    fishBurst (huge+, Medium half, Low none) / ring trains; `waterImpact` + `bigMoment` deduped 0.3 s / 40 m; a local
+    `env.rainBurst` when a huge / cataclysm curtain comes down near the camera). **`Fx.splash` routes every call
+    through it** (all ~40 callers get classes). WorldFx.ts grew `curtain / column / dome / steamColumn / fishBurst`.
+    Blast.ts on water calls `fx.waterImpact` (nuke = cataclysm, hot).
+  - feature half (`src/features/waterfx/`, slot postVehicle): meteorImpact onWater (adds a class only if bigger than
+    what its F01 blast splash just made, else steam; giants → hammer), blast huge on water = steam, nuke = hole 15 s
+    + queued second column + hammer, planeImpact water → waterWall along the span (span ≈ ∛(2E/v²)), the intact
+    player plane's BELLY SKIP (fixedUpdate after breakup, predicted contact this step, < 12°, > 22 m/s, ≤ 4, bank ≤
+    25°), loose dynamic bodies (4 Hz scan, ≤ 24, not the car / plane / wreck / npc tags) skip then SINK (impulse
+    buoyancy fading over 4–10 s, drag, tilt, bubbles 0.3 s, slick if a blast marked them hot, sleep at 25 m, dropped
+    after sinkS + 8 s), water hammer (bodies up/out + ships via `rollShip` exported from hero-orb/Sea.ts, queued
+    d/60 s), shore spray (16 bearings per ring, once each) + push inland, dynamic ships ride `waveAt`.
+  - The car's skip / float / sink stays **O01's** (src/features/water, 2 skips by their spec): F09 only counts them.
+  - Commands `splash <small|big|huge|cataclysm> [here|ahead N|in lake|at sea|at …] [hot]` (effects only, events off),
+    `skip car [speed N]` (lakeShore of the nearest lake, 60 m back, `gas 3`), state `waterfx`, Codex F09.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -697,6 +720,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- F09 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `waterfx.*` (classes minSize/minSpeed if
+  too many splashes count as big, rings per class [count, amp, width, speed, life], curtain arcs / hang, cataclysm
+  column, fish counts, skip numbers). If the rings show a hard edge on the sea, lower the alpha divisor (0.32 · amp)
+  in WaterRings FRAG or raise the ROWS span; if they z-fight, raise the 0.06 lift. Not done: `scripts/scenarios/f09.mjs`
+  (build rule), E07 lava steam, the hole drawn under the ocean's own waves (it sits 0.5 m above the level: high swell
+  pokes through), traffic cars hit by the shore push only when they are dynamic (parked static cars stay put).
 - C04 (nothing seen on screen, build rule; one smoke run = boot + shaders compile): tune live in ?debug `crowds2.*`
   (budget, stickDist, midMax / farMax for triangles, streetSpacing / streetChance for how busy, panic.speed / reach /
   beyond / runSpeed / runMin-Max / dynNear, film.*, gather.*, cheer.*). Reported triangles count empty block slots
