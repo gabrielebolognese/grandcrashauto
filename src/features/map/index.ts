@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config'; // T3 hook (IN rings ×10): world view centre from the ring radii
 import type { GameContext, SkyPlaneInfo } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import type { Nav } from '../../nav/Nav';
 import type { NavPoi } from '../../nav/pois';
 import { BIOMES } from '../../terrain/biomes/registry';
@@ -90,6 +90,7 @@ class MapFeature implements FeatureSystem, MapApi {
 
   constructor(readonly ctx: GameContext) {
     mapHooks.cut = (e) => this.cutTo(e);
+    feature = this;
   }
 
   get isOpen(): boolean {
@@ -811,6 +812,43 @@ registerAgentCommand(
   `${MAP_USAGE} · the live god map (zoom out to 5,000 km, 27 biomes in colour, ring borders); every plane in the sky (clustered), ships, every explosion as a ring (map cut films one); the world runs at 10 % while it is open; map actions on places, pins, planes, ships and lines: \`map act meteor 1200 -800\`, \`map act shootdown nearest\`, \`map act teleport3k violet\`, \`map act meteorrain line 0 -300 600 -300\` (ABSOLUTE coordinates)`,
   { feature: NAME },
 );
+
+// ─────────────────────────────── god menu (G01): Time → Map, Chaos → Map ───────────────────────────────
+
+const screen = () => (feature ? nav(feature.ctx).mapScreen : null);
+
+registerGodItem({
+  id: 'map.time', tab: 'time', section: 'Map', label: 'World speed while the map is open', icon: '🗺️', feature: NAME, kind: 'choice',
+  options: [{ value: 'freeze', label: 'Frozen' }, { value: 'slow', label: '10 %' }, { value: 'live', label: 'Full speed' }],
+  get: () => {
+    const s = screen()?.timeScale() ?? CONFIG.nav.mapTimeScale ?? 0.1;
+    return s <= 0 ? 'freeze' : s >= 0.999 ? 'live' : 'slow';
+  },
+  set: (v) => {
+    if (feature) timeCmd(feature.ctx, [String(v)]);
+  },
+  command: 'map time slow',
+});
+registerGodItem({
+  id: 'map.rings', tab: 'chaos', section: 'Map', label: 'Explosion rings on the map', icon: '💥', feature: NAME, kind: 'toggle',
+  get: () => screen()?.layerState().chaos ?? true,
+  set: (v) => screen()?.setLayer('chaos', !!v),
+  command: 'map layer chaos on',
+});
+registerGodItem({
+  id: 'map.cutlast', tab: 'chaos', section: 'Map', label: 'Film the last explosion', icon: '🎬', feature: NAME, kind: 'button',
+  onPress: () => {
+    const e = mapEvents.latest();
+    if (!feature) return;
+    if (!e) {
+      feature.ctx.events.emit('toast', { text: '💥 Nothing has blown up yet', ms: 1600 });
+      return;
+    }
+    const r = feature.cutTo(e);
+    if (r.startsWith('error')) feature.ctx.events.emit('toast', { text: r.replace(/^error:?\s*/, ''), ms: 1800 });
+  },
+  command: 'map cut last',
+});
 
 registerAgentState('map', (ctx) => {
   const n = ctx.nav as unknown as Nav;

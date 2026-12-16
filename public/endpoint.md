@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 143 · 2026-12-16
+Endpoint version: 144 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1792,6 +1792,9 @@ meteors fall, fires burn) and comes back to full speed when it closes. The **⏱
 | `map events` · `map cut [# / last]` | the chaos log (newest first, `#seq`, kind, where, how long ago) · a director cut to one (flies in first when far) |
 | `map pick point / line [n] / target [plane ship place ground] / cancel` | tries a pick mode (the result is toasted) |
 
+God menu (Tab): **Time → Map → World speed while the map is open** (Frozen · 10 % · Full speed), **Chaos → Map →
+Explosion rings on the map** (on / off) and **Film the last explosion** (= `map cut last`).
+
 `gca.json().features.map` adds `live` (the live card: plane / marker / line), `marker`, `line` (points), `picking`,
 `time`, `layers`, `planes` / `clusters` / `ships` / `rings` on screen and `events` (chaos log size).
 
@@ -2234,6 +2237,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v144 · 2026-12-16:** Tab → Time → Map sets how fast the world runs behind the open map (Frozen · 10 % · Full speed); Tab → Chaos → Map toggles the explosion rings and 'Film the last explosion' cuts the director camera to the latest blast.
 
 - **v143 · 2026-12-16:** On the live map, a nuke's or meteor's ring is no longer pushed out by the hundreds of collapsing buildings after it: the map keeps the big moments and thins out the small ones (N, then nuke anything).
 
