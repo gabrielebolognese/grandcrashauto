@@ -3,6 +3,8 @@ import type { ShipDesign } from '../design';
 import { CARRIER } from './carrier';
 import { CONTAINER, TANKER } from './cargo';
 import { LINER } from './liner';
+import { MEGALINER } from './megaliner';
+import { SUPERCARRIER } from './supercarrier';
 import { FERRY, YACHT } from './mid';
 import { JETSKI, SPEEDBOAT, TRAWLER } from './small';
 
@@ -17,4 +19,6 @@ export const DESIGNS: Record<ShipTypeId, ShipDesign> = {
   tanker: TANKER,
   liner: LINER,
   carrier: CARRIER,
+  megaliner: MEGALINER,
+  supercarrier: SUPERCARRIER,
 };

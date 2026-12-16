@@ -7,10 +7,13 @@ import type { BreakJoint } from '../../plane/types';
  * Design space (builders): keel baseline y = 0, waterline y = T, stern −L/2 … stem +L/2; root = design − com.
  */
 
-export type ShipTypeId = 'speedboat' | 'jetski' | 'trawler' | 'yacht' | 'ferry' | 'container' | 'tanker' | 'liner' | 'carrier';
+export type ShipTypeId = 'speedboat' | 'jetski' | 'trawler' | 'yacht' | 'ferry' | 'container' | 'tanker' | 'liner' | 'carrier' | 'megaliner' | 'supercarrier';
 
 /** Lineup order: small → big (speedboat to carrier). */
-export const SHIP_TYPES: readonly ShipTypeId[] = ['jetski', 'speedboat', 'trawler', 'yacht', 'ferry', 'liner', 'container', 'tanker', 'carrier'];
+export const SHIP_TYPES: readonly ShipTypeId[] = ['jetski', 'speedboat', 'trawler', 'yacht', 'ferry', 'liner', 'container', 'tanker', 'carrier', 'megaliner', 'supercarrier'];
+/** SH04 · mega ships (places, not traffic): never in the lineup / lanes. */
+export const MEGA_TYPES: readonly ShipTypeId[] = ['megaliner', 'supercarrier'];
+export const isMega = (t: ShipTypeId): boolean => t === 'megaliner' || t === 'supercarrier';
 
 export type ShipPartKind = 'hull' | 'super' | 'funnel' | 'mast' | 'engine' | 'cargo' | 'misc';
 

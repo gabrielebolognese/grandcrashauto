@@ -12,6 +12,9 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
   tanker: { type: 'tanker', name: 'Pelican Crown', kind: 'Supertanker (VLCC)', icon: '🛢️', L: 330, B: 60, T: 21, deckB: 60, airDraft: 50, displacement: 340000, topSpeed: 29, turnDia: 1400, color: '#c0392b' },
   liner: { type: 'liner', name: 'Solstice Grandeur', kind: 'Cruise liner', icon: '🛳️', L: 300, B: 38, T: 8.6, deckB: 38, airDraft: 66, displacement: 78000, topSpeed: 41, turnDia: 950, color: '#ffd35a' },
   carrier: { type: 'carrier', name: 'Bastion', kind: 'Aircraft carrier', icon: '⚓', L: 320, B: 40, T: 11, deckB: 76, airDraft: 62, displacement: 95000, topSpeed: 59, turnDia: 1100, color: '#9aa4ad' },
+  // SH04 · mega ships
+  megaliner: { type: 'megaliner', name: 'Colossus Aurelia', kind: 'Mega-liner', icon: '🛳️', L: 450, B: 66, T: 11, deckB: 66, airDraft: 96, displacement: 280000, topSpeed: 44.4, turnDia: 1600, color: '#ffe39a' },
+  supercarrier: { type: 'supercarrier', name: 'Dominion', kind: 'Supercarrier', icon: '⚓', L: 420, B: 52, T: 13, deckB: 92, airDraft: 74, displacement: 160000, topSpeed: 63, turnDia: 1400, color: '#8a96a3' },
 };
 
 export const KN = 0.514444; // m/s per knot
@@ -44,6 +47,8 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
   tanker: { a: 180, stop: 1100, GM: 6.0, spool: 25, slew: 5, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
   liner: { a: 120, stop: 650, GM: 2.0, spool: 12, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   carrier: { a: 90, stop: 600, GM: 3.0, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  megaliner: { a: 150, stop: 900, GM: 2.5, spool: 14, slew: 7, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  supercarrier: { a: 100, stop: 750, GM: 3.2, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
 };
 
 /**
@@ -59,10 +64,12 @@ export function hullStrengthOf(t: ShipTypeId): number {
  * SH03-b · how many pieces a hull may end in by BENDING (the hull girder): long pieces of these types keep a hull beam
  * after the first break, so a broken tanker / box ship snaps a second time (3 pieces). Everything else breaks in two.
  */
-export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3 };
+export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3, megaliner: 3, supercarrier: 3 };
 
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
+  /** SH04: a sunk mega ship sails its home loop again after this long (s, out of view) */
+  megaReturnS: 180,
   /** traffic density 0 off · 1 normal · 2 dense (`ships traffic off|on|dense`) */
   traffic: 1,
   /** lanes are gathered within this radius of the camera (m); phones use `radiusPhone` */

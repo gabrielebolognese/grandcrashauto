@@ -17,6 +17,7 @@ import { ShipsSystem, headingToYaw, yawToHeading, type ShipRec } from './Ships';
 import { SHIP_TYPES, type ShipTypeId } from './types';
 import { len2 } from '../../core/math';
 import { shipDriveCmd, registerShipDrive } from './drive';
+import { registerMega } from './mega/register';
 
 const NAME = 'ships';
 let sys: ShipsSystem | null = null;
@@ -24,7 +25,7 @@ let gctx: GameContext | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['SH01', 'SH02', 'SH03'],
+  ids: ['SH01', 'SH02', 'SH03', 'SH04'],
   slot: 'postVehicle',
   create: (ctx) => {
     gctx = ctx;
@@ -37,6 +38,7 @@ registerFeature({
 // SH02: the ship camera runs after the rig (postCamera, before the director composes overrides), Become → Ships,
 // the helm commands (telegraph, overdrive, rudder, course, anchor, horn, beach), Codex: ./drive.ts
 registerShipDrive(() => sys);
+registerMega(() => sys); // SH04: places, megahorn, Codex
 for (const type of SHIP_TYPES) {
   const spec = SHIP_SPECS[type];
   registerPlayable({
@@ -64,6 +66,8 @@ const ALIAS: Record<string, ShipTypeId> = {
   tanker: 'tanker', vlcc: 'tanker', oil: 'tanker', pelican: 'tanker', supertanker: 'tanker',
   liner: 'liner', cruise: 'liner', cruiseship: 'liner', solstice: 'liner',
   carrier: 'carrier', aircraftcarrier: 'carrier', bastion: 'carrier', navy: 'carrier',
+  megaliner: 'megaliner', mega: 'megaliner', colossus: 'megaliner', aurelia: 'megaliner', megaship: 'megaliner',
+  supercarrier: 'supercarrier', dominion: 'supercarrier', supcarrier: 'supercarrier',
 };
 const typeOf = (w: string | undefined): ShipTypeId | null => (w ? ALIAS[w.toLowerCase().replace(/[^a-z]/g, '')] ?? null : null);
 

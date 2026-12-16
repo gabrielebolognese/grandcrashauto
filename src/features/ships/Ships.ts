@@ -8,6 +8,8 @@ import { newWaterInfo, waterInfoAbs, type WaterInfo } from '../../terrain/gen/wa
 import { KN, SHIP_SPECS, SHIPS_CFG } from './config';
 import { FarShips } from './Far';
 import { Gulls, Party, ShipHorns } from './Life';
+import { MegaHomes } from './mega/Homes';
+import { MegaShips } from './mega/Mega';
 import { capMaterial } from './models/caps';
 import { ShipFactory } from './models/ShipFactory';
 import type { ShipVisualImpl } from './models/visual';
@@ -21,7 +23,7 @@ import { SinkSystem, type SinkState } from './sink/Sinking';
 import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
-import { SHIP_TYPES, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
+import { MEGA_TYPES, SHIP_TYPES, isMega, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
 import '../../terrain/api';
 import '../../world/env/api';
 
@@ -196,6 +198,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
   private laneRecs = new Map<string, ShipRec[]>();
   private ancRecs = new Map<string, ShipRec>();
   private yachtRec: ShipRec | null = null;
+  /** SH04: the mega ships' home routes (sliced search) and their records */
+  readonly homes = new MegaHomes();
+  private homeJob = false;
+  readonly homeRecs = new Map<ShipTypeId, ShipRec>();
+  private homeGoneAt = new Map<ShipTypeId, number>();
   private laneVersion = -1;
   private laneDensity = -1;
   private gatherJob = false;
@@ -225,6 +232,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
   readonly player: ShipPlayer;
   /** SH03: damage, flooding, hull beam, breakup, fires, oil, whirlpools */
   readonly sink: SinkSystem;
+  /** SH04: MEGAHORN, deck crowds, carrier deck (mega/) */
+  readonly mega: MegaShips;
   /** SH02: the last shipImpact (agent state) */
   lastImpact: { id: string; energyMJ: number; normalSpeed: number; other: string } | null = null;
 
@@ -232,6 +241,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.horns = new ShipHorns(ctx);
     this.player = new ShipPlayer(ctx, this);
     this.sink = new SinkSystem(ctx, this);
+    this.mega = new MegaShips(ctx, this);
     this.player.register();
   }
 
@@ -257,11 +267,13 @@ export class ShipsSystem implements FeatureSystem, IShips {
         r.rail?.shift(delta.x, delta.z);
         r.dyn?.shift(delta.x, delta.z);
       }
+      this.mega.shift(delta.x, delta.z);
       this.fillFar(0);
     });
     ctx.events.on('contact', (e) => this.onContact(e));
     this.player.init();
     this.sink.init();
+    this.mega.init();
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
     ctx.events.on('ships.sunk', () => this.counts.sunk++);
     ctx.events.on('ships.beached', () => this.counts.beached++);
@@ -304,6 +316,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.wakes?.dispose();
     this.gulls?.dispose();
     this.party?.dispose();
+    this.mega.dispose();
     this.factory?.dispose();
     if (this.ctx.ships === this) this.ctx.ships = undefined;
   }
@@ -508,6 +521,10 @@ export class ShipsSystem implements FeatureSystem, IShips {
     if (r.dead) return;
     // SH03: a traffic ship that sank / broke is replaced on its lane after laneRefillS (out of view)
     if (!r.spawned && !r.root && r.laneHome && (r.kind === 'wreck' || r.sunkEv)) this.laneRefill.push({ lane: r.laneHome, at: this.clock + SHIPS_CFG.laneRefillS });
+    if (r.ancId.startsWith('mega.') && this.homeRecs.get(r.type) === r) {
+      this.homeRecs.delete(r.type);
+      this.homeGoneAt.set(r.type, this.clock);
+    }
     r.hold?.end();
     this.stopFires(r);
     this.demote(r);
@@ -648,7 +665,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     _v.normalize();
     const right = _w.set(-_v.z, 0, _v.x);
     const yaw = Math.atan2(-_v.x, -_v.z);
-    const types = SHIP_TYPES;
+    const types = SHIP_TYPES.filter((t) => !isMega(t)); // SH04: mega ships are places, not a lineup
     const cx0 = cam.position.x + _v.x * dist;
     const cz0 = cam.position.z + _v.z * dist;
     const rx = right.x;
@@ -874,6 +891,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
         });
       }
     }
+    this.manageHomes(cax, caz);
     if (this.lanes.version !== this.laneVersion || SHIPS_CFG.traffic !== this.laneDensity) {
       this.laneVersion = this.lanes.version;
       this.syncLanes();
@@ -890,13 +908,17 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const order = this.sorted();
     let nT = 0;
     let nS = 0;
+    let nM = 0;
+    const capM = phone ? 1 : 2; // SH04: mega ships near at once (the others stay impostors)
     for (const r of order) {
       if (this.pinned(r)) continue;
       const lim = this.nearDist(r.type) * (r.rail ? 1.12 : 1);
-      const hidden = !r.spawned && SHIPS_CFG.traffic === 0;
+      const mega = isMega(r.type);
+      const hidden = !r.spawned && !mega && SHIPS_CFG.traffic === 0;
       let want = !hidden && r.dist < lim;
       if (want) {
-        if (r.spawned) want = nS++ < capS;
+        if (mega) want = nM++ < capM;
+        else if (r.spawned) want = nS++ < capS;
         else want = nT++ < capT;
       }
       if (want && !r.rail) this.promote(r);
@@ -926,6 +948,54 @@ export class ShipsSystem implements FeatureSystem, IShips {
       if (r.spawned || r.rail || r.helm || r.laneId || r.ancId || r.dead || r.dist < reach) continue;
       this.remove(r);
     }
+  }
+
+  /** SH04: mega ships sail their home loops (a sunk one returns after `megaReturnS`, out of view). */
+  private manageHomes(cax: number, caz: number): void {
+    if (this.homes.busy) {
+      if (!this.homeJob) {
+        this.homeJob = true;
+        this.ctx.tasks.enqueue('ships', () => {
+          let done = true;
+          try {
+            done = this.homes.step();
+          } catch (err) {
+            console.warn('[ships] mega home search failed', err);
+          }
+          if (done) this.homeJob = false;
+          return done;
+        });
+      }
+      return;
+    }
+    for (const type of MEGA_TYPES) {
+      const cur = this.homeRecs.get(type);
+      if (cur && !cur.dead) continue;
+      const h = this.homes.get(type);
+      if (!h) continue;
+      const gone = this.homeGoneAt.get(type);
+      if (gone !== undefined && this.clock - gone < SHIPS_CFG.megaReturnS) continue;
+      // phase: where it would be after `clock` (a pure function of the seed); a returning ship appears out of view
+      let s = h.speed * this.clock + (type === 'megaliner' ? 0 : h.loop.P * 0.37);
+      for (let k = 0; k < 12; k++) {
+        loopPos(h.loop, s, PP);
+        if (gone === undefined || (PP.x - cax) ** 2 + (PP.z - caz) ** 2 > 3000 * 3000) break;
+        s += h.loop.P / 12;
+      }
+      loopPos(h.loop, s, PP);
+      const r = this.newRec(type, PP.x, PP.z, PP.yaw, CONFIG.world.waterLevel, 'lane', h.speed);
+      r.loop = h.loop;
+      r.s = s;
+      r.vCruise = h.speed;
+      r.ancId = `mega.${type}`;
+      this.homeRecs.set(type, r);
+    }
+  }
+
+  /** SH04: a mega ship's home record (sailing its loop), or null while it is gone / not found yet. */
+  homeOf(type: ShipTypeId): ShipRec | null {
+    const r = this.homeRecs.get(type);
+    return r && !r.dead ? r : null;
   }
 
   /** SH03: traffic ships that sank come back on their lane after laneRefillS, at a free phase out of view (≥ 2.5 km). */
@@ -1227,6 +1297,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     _c.y += SHIP_SPECS[r.type].airDraft * 0.7;
     this.ctx.events.emit('ships.horn', { id: r.id, position: _c, long, count }); // T8 hook (F11): count = blasts (echoes)
     this.horns.blow(r.type, _c, long, count);
+    this.mega.onHorn(r, long);
   }
 
   update(dt: number, alpha: number): void {
@@ -1294,6 +1365,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       capMaterial().emissiveIntensity = 0.1 + 0.07 * (Math.sin(t * 11.3) * Math.sin(t * 3.7 + 1.3) + (Math.sin(t * 29) > 0.93 ? -1 : 0));
     }
     this.party?.update(dt, yacht?.rail?.visual.root ?? null, yacht?.rail?.tpl.party ?? []);
+    this.mega.update(dt);
     this.fillFar(dt);
     this.impacts(dt);
     this.player.frame(dt);

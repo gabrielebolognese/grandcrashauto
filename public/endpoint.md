@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 608 · 2026-12-17
+Endpoint version: 609 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6051,6 +6051,30 @@ container; wait 20` (the torn bays spill into the gap, the rising stern sheds it
 **Sucked in**: `ship spawn liner ahead 700 anchored; ship scuttle liner fast; wait 60; ship jetski` then full throttle
 into the whirlpool.
 
+### SH04 · Mega ships (Colossus Aurelia mega-liner, Dominion supercarrier)
+
+Ships so big they are places. They sail permanent **home loops** on deep water (the same route every session for a
+seed): `fstate mega` / `gca.json().features.mega` gives where they are; Teleport puts you beside them.
+
+| Ship | Size | What's on it |
+|---|---|---|
+| **Colossus Aurelia** (`megaliner`) | 450 × 66 m, 11 m draft, 96 m air draft, 280,000 t, 24 kn, turn Ø 1.6 km | 4-deck podium + two white 16-deck towers (20 deck rows of balconies), a tree-lined **canyon promenade** between them, gold sky bridges, a **glass dome theatre** on the bow terrace, a **waterpark** with 3 spiral slides on the stern terrace, 4 funnels, 40 lifeboats, deck crowds (2 × 48 people, phones 48) |
+| **Dominion** (`supercarrier`) | 420 m deck × 92 m (hull 52), 13 m draft, 160,000 t, 34 kn, turn Ø 1.4 km | 14° angled deck, main + aft island, 4 catapults (2 bow, 2 waist, 95 m strokes), 4 arresting wires, 4 deck-edge elevators (one lowered: the hangar shows), 4 point-defence mounts |
+
+- **MEGAHORN**: H at the Aurelia's helm (or `megahorn`): a 4 s blast heard 10 km away (arrives at 343 m/s), the camera
+  shakes within 1 km, glass bursts within 300 m, steam plumes from the four funnels.
+- **Sink it**: scuttled / snapped, the Aurelia breaks twice → 3 pieces, each > 20,000 t → 3 whirlpools (SH03).
+- Drive them like any ship (SH02): `ship megaliner` / `ship supercarrier` puts you at the helm; spawn with
+  `ship spawn megaliner ahead 900` (Spawn → Ships). Phones keep one mega ship near at a time (desktop 2).
+
+Commands
+- `megahorn` · the nearest mega-liner (or yours) blows the MEGAHORN.
+- `teleport ships.megaliner` (Colossus Aurelia, 520 m off her beam, 60 m up) · `teleport ships.dominion.deck` (on the
+  flight deck) · `teleport ships.dominion.approach` (3 km astern down the angled deck, 250 m up, 75 m/s).
+- `ship megaliner [at x z|ahead m] [heading h] [speed kn]` · `ship supercarrier …` (drive), `ship scuttle megaliner`.
+
+Filmable scene "Megahorn": `day; weather clear; teleport ships.megaliner; wait 3; cam orbit; megahorn; wait 6`.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -7950,6 +7974,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v609 · 2026-12-17:** A 450 m mega-liner (two 20-deck towers, a tree canyon, glass dome, waterpark) and the 420 m Dominion supercarrier now sail home loops at sea: Tab → Teleport → Colossus Aurelia / Dominion, or Spawn → Ships. H at the Aurelia's helm (or `megahorn`) = the MEGAHORN.
 
 - **v608 · 2026-12-17:** B17 Bone wastes: a grey-orange ash desert under an orange sky with giant skeletons (serpent spines, kilometre-tall rib cages, winged ones) whose ribs ring like bells and whose spines collapse vertebra by vertebra; tar pits that swallow cars, ash plumes, the drivable Spine Bridge and the Skull Arena. Try: ribs go air viper speed 190; skeleton collapse nearest (or God menu → Chaos → Bone wastes).
 
