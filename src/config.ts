@@ -754,6 +754,14 @@ export const CONFIG = {
       turbulence: 1.2, // random flap kicks: rad/s² per m/s of speed
       windRipSpeed: 33, // m/s: a door open past 40° faster than this rips off after windRipTime s
       windRipTime: 1.8,
+      // split: one hit (episode) ≥ splitThin dp on a thin obstacle, or ≥ splitAny anywhere, tears the car in two
+      splitThin: 230, // ≈ 190 km/h side-on into a pole (D01's formula, 1.3 t)
+      splitAny: 380,
+      splitRearMass: 0.45, // the rear half's share of the mass (you keep the front)
+      splitSpin: [2, 4] as [number, number], // rad/s the rear half cartwheels at
+      splitFrontSpin: 1.6, // rad/s yaw kick of the front half
+      splitSlowMo: 0.3, // time scale for splitSlowTime real s at the moment
+      splitSlowTime: 0.9,
       // engine (Wreckage.ts): front zone dp (× zone scale) → smoke / fire; total dp past hp → fire too
       hp: 400, // the car's damage points budget: past 60 % it smokes, past 100 % the engine burns
       engineSmoke: 150,

@@ -5,7 +5,7 @@ import { GLOBAL_UNIFORMS } from '../../../core/uniforms';
  * V01 · ONE material for every generated vehicle (all defs, all LODs, wheels, detached parts).
  * Geometry attribute aVeh = (paintMask, part bit, quirk mask). Per-instance attributes:
  *  - instanceColor: paint (where paintMask == 1)
- *  - aState (vec4): x char 0..1 · y glass 0 intact / 1 cracked / 2 shattered · z lights (low byte, LIGHT bits)
+ *  - aState (vec4): x char 0..1 · y glass 0 intact / 1 cracked / 2 shattered / 3 crushed flat (V05) · z lights (low byte, LIGHT bits)
  *    + 256 × quirks (QUIRK bits) · w part hide mask (bit per part; NEGATIVE = show ONLY those parts → a detached door
  *    is another instance of the SAME mesh)
  *  - aDentP (vec4): 4 packed dent centres (model space, 8 bits per axis over ±8 m) · aDentS (vec4): their depths (m)
@@ -63,6 +63,11 @@ const VERT_HIDE = /* glsl */ `
   } else {
     transformed += fleetDent(position, aDentP.x, aDentS.x) + fleetDent(position, aDentP.y, aDentS.y)
       + fleetDent(position, aDentP.z, aDentS.z) + fleetDent(position, aDentP.w, aDentS.w);
+    // V05 crushed (aState.y 3, a monster truck rolled over it): flattened to 35 % above the sills, bulging out
+    if (aState.y > 2.5 && transformed.y > 0.3) {
+      transformed.y = 0.3 + (transformed.y - 0.3) * 0.35;
+      transformed.xz *= 1.06;
+    }
   }
 }
 #endif

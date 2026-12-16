@@ -688,6 +688,36 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.wheelsGone = 0;
   }
 
+  /**
+   * V05 (for V04 monster trucks): crushed flat: the body drawn at 35 % height above the sills (aState.y 3), glass out,
+   * tyres flat, lights off; dead and silent (no blast: crushed cars don't explode). Repair undoes it.
+   */
+  crush(): void {
+    if (!this.alive) return;
+    const bt = this.batch;
+    this.glass = 3;
+    this.lights = 0;
+    bt.setState(this.slot, { glass: 3, lights: 0 });
+    const lift = (this.def.body.ground + 0.06) * 0.6;
+    for (let i = 0; i < bt.nW; i++) bt.wh[(this.slot * bt.nW + i) * 3] = lift;
+    try {
+      this.host.ctx.fx.glassShards(this.position, 16);
+      this.host.ctx.fx.dust(this.position, 0.8);
+    } catch {
+      /* fx not ready */
+    }
+    this.host.ctx.events.emit('glassBreak', { position: this.position, shattered: true });
+    if (this.dead) return;
+    this.dead = true;
+    this.dp = this.def.hp;
+    for (let i = 0; i < this.nCtl; i++) {
+      this.controller?.setWheelEngineForce(i, 0);
+      this.controller?.setWheelBrake(i, 0);
+    }
+    const d = this.destructible;
+    if (d && !d.dead) d.kill(undefined, { silent: true });
+  }
+
   /** D01 restore / fleet repair: like new. */
   repair(): void {
     this.host.repaired?.(this);

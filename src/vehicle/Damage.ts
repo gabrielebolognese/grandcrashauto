@@ -68,6 +68,9 @@ export interface DamageHost {
   wheelOff(i: number, out: THREE.Vector3 | null, speed: number): boolean;
   /** Fold the body in (one big hit): car-space point, direction into the car, depth m, radius m. */
   crumpleAt(lp: THREE.Vector3, dirIn: THREE.Vector3, depth: number, radius: number): void;
+  /** Split the car in two at its mid-plane (one huge hit). false = can't (already split, a truck, a wreck…). */
+  splitCar(speed: number): boolean;
+  readonly isSplit: boolean;
 }
 
 const HARD: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['concrete', 'asphalt', 'metal', 'glass']);
@@ -212,8 +215,9 @@ export class Damage {
     const dv = (force * ctx.physics.dt) / Math.max(1, this.host.mass);
     // V05: damage points from this step's Δv into the zone under the contact (one crash = several steps)
     if (!belly && !this.host.exploded && !this.host.invulnerable && dv >= CONFIG.vehicle.damage2.minDv) {
+      // a thin obstacle (pole, tree, pier): the solver contacts sit in a narrow band
       const spread = n > 1 ? this.v3b.subVectors(cMax, cMin).length() : 0;
-      this.contactDp(otherHandle, point, normal, dv, t, ob, spread);
+      this.contactDp(otherHandle, point, normal, dv, t, ob, n > 0 && spread < CONFIG.vehicle.damage2.thinWidth);
     }
     let strength = Math.min(1, Math.max(0, (dv - I.minDv) / Math.max(0.1, I.maxDv - I.minDv)));
     if (belly) strength *= I.groundScale;
@@ -264,7 +268,7 @@ export class Damage {
 
   // ─────────────────────────────── V05 zones ───────────────────────────────
   /** One step of a contact: Δv → damage points into the zone under it; a big hit folds the body in. */
-  private contactDp(handle: number, point: THREE.Vector3, normal: THREE.Vector3, dv: number, t: { x: number; y: number; z: number }, ob: RAPIER.RigidBody | null, spread: number): void {
+  private contactDp(handle: number, point: THREE.Vector3, normal: THREE.Vector3, dv: number, t: { x: number; y: number; z: number }, ob: RAPIER.RigidBody | null, thin: boolean): void {
     const D = CONFIG.vehicle.damage2;
     const dp = dv * D.dpPerDv * Math.sqrt(Math.max(0.05, this.host.mass / 1000));
     // closing speed along the normal (relative to a moving partner): the hit's speed for the wheel-off check
@@ -280,8 +284,10 @@ export class Damage {
     this.qi.copy(this.q).invert();
     const lp = this.localP.set(point.x - t.x, point.y - t.y, point.z - t.z).applyQuaternion(this.qi);
     const out = this.out.copy(normal).applyQuaternion(this.qi).negate(); // car → obstacle
-    const thin = spread > 0 && spread < D.thinWidth;
     this.applyDp(this.classify(lp, out), dp, lp, out, point, ep.speed, this.cornerWheel(lp));
+    // one huge hit tears the car in two (a pole / tree / pier sooner than a wall)
+    const k = Math.max(0.1, this.host.zoneScale);
+    if (!this.host.isSplit && !this.host.exploded && ((thin && ep.dp >= D.splitThin * k) || ep.dp >= D.splitAny * k) && this.host.splitCar(ep.speed)) return;
     // one big hit folds the body in where it landed (a pole: a narrow V, a wall: the whole nose)
     if (ep.dp >= D.crumpleMin && ep.speed >= D.crumpleSpeed && !this.host.exploded) {
       const want = Math.min(D.crumpleMax, 0.08 + (ep.dp - D.crumpleMin) * D.crumplePerDp);

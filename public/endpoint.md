@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 286 · 2026-12-16
+Endpoint version: 287 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3318,7 +3318,7 @@ Scene (a huge blast ahead pops the front tyres, the car limps on its rims in a s
 `day; weather clear; car; teleport highway; wait 2; gas 9; wait 2; blast huge ahead 170; wait 7`.
 On demand at speed: `car; teleport highway; gas 8; wait 3; wreck tyre fl; wait 4`.
 
-### V05 · Damage 2.0 (zones, flapping doors, popped hood, wheels off)
+### V05 · Damage 2.0 (zones, flapping doors, wheels off, engine fires, fuel trails, split in two)
 
 **Damage 2.0.** Your car takes damage by zone: front, rear, left, right, roof and the four wheel corners. Every
 contact turns its velocity change into damage points (`dp = Δv × 4 × √(mass in t)`: a 30 m/s wall hit in a 1.3 t car
@@ -3336,6 +3336,15 @@ destruction core too (rockets also push it).
   away, that corner drops onto the chassis, drags (the car pulls that way) and throws sparks on hard ground.
 - **Crumple:** one hit of 150 dp or more folds the body in where it landed (a wall: the whole nose; a pole: a narrow
   V), up to 0.6 m deep, with accordion folds. It stays folded until R.
+- **Split in two:** one hit of ≥ 230 dp on a thin obstacle (contacts within 0.8 m: poles, trees, piers; ≈ 190 km/h
+  side-on into a pole) or ≥ 380 dp anywhere tears the car in two between the axles (a torn, jagged cut). Slow-mo
+  beat, sparks, metal, glass, a fuel flash, the tank leaks. You keep the front half (55 % of the mass, its chassis
+  box shrunk to it, the torn edge drags on the road and sparks, it spins); the rear half (45 %, its own visual sharing
+  the dented geometry, its own body) inherits the speed and cartwheels at 2–4 rad/s. Hero cars only (trucks and
+  generated vehicles don't split yet). Event `vehicle.split {position, speed}` + a director `bigMoment` (kind
+  'split'); `vehicle.state.split` = true. R restores one intact car (bodies back to one).
+- **Crushed:** `wreck crush` (a monster truck's work): six roof dents fold the cabin down and the glass bursts. Fleet
+  cars: `fleet crush [N|all]` flattens the nearest to 35 % height (glass out, tyres flat, dead, no blast).
 - **Tyres:** a bullet within 0.5 m of a wheel bursts that tyre.
 - **Engine:** past 150 dp on the front (or 60 % of the car's 400 dp in total) it smokes from the hood and loses
   power; past 250 dp (or the whole 400, or enough fire / lava on it) the engine bay catches fire and the car **cooks
@@ -3370,11 +3379,12 @@ Commands (`gca.do("…")`):
 - `wreck leak [off]` — rupture your tank (or stop the leak). `wreck ignite` — light the FAR end of your trail (the
   fuse), else the nearest trail within 30 m.
 - `wreck smoke` / `wreck fire` — smoke / set the engine on fire (cooks off in 6 s); `wreck extinguish` — put it out.
+- `wreck split` — tear the car in two now (you keep the front half). `wreck crush` — crush the roof flat.
 - `wreck stats` — JSON: engine (ok / smoking / burning), cookOffIn, leaking (s), trail {segments, burning}, zones,
   total, panels (`shut 12dp` / `open 34°` / `gone`), wheelsOff mask, flatTyres, glass.
 - `wreck fix` — repair everything in place (no reset).
 - God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**, **Leak fuel (the fuse chase)**, **Set my
-  engine on fire**.
+  engine on fire**, **Split my car in two**.
 
 Events: `vehicle.leak {position}` when the tank ruptures. State `vehicle.damage` → `engine` 0 / 1 / 2, `leaking` s.
 
@@ -3385,6 +3395,8 @@ gas 8; turbo 3; wait 6`. Engine cook-off: `car; teleport highway; gas 6; wreck f
 Scene (doors flapping down the highway, ~8 s): `day; car; teleport highway; wait 2; wreck left 60; wreck right 60;
 wreck hood; gas 9; wait 3; steer left 1.5 0.5; wait 1.5; steer right 1.5 0.5; wait 1.5; brake 1`.
 Wheel-off: `car; teleport highway; gas 8; wait 3; wreck wheel fr; wait 4`.
+Split (~6 s): `day; car; teleport highway; wait 2; gas 6; wait 4; wreck split; wait 4` (slow-mo at the cut; the rear
+half tumbles behind, the front half drags its torn edge).
 
 ### W01 · Forests: the tallest tree, charred blasts
 
@@ -4022,6 +4034,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v287 · 2026-12-16:** A monster hit (about 190 km/h side-on into a pole, or any huge blow) now tears your car in two in slow-mo: you drive on in the front half dragging its sparking torn edge while the rear half cartwheels away. Also: wreck crush flattens your roof, fleet crush flattens traffic. Try: wreck split, or Tab → Chaos → Vehicles → Split my car in two; R restores one car.
 
 - **v286 · 2026-12-16:** As the hero (become hero): E grabs a plane (or dashes to the one in your sights) and swings it like a hammer; E / click throws it where you aim, Ctrl drags it into the ground, hold right mouse snaps it in half. Land on a wing to ride it at 900 km/h and punch engines off, wings off or straight through the roof. G picks a plane on violet strings, G again sends it into what you aim at. Try: hero ride wing left; hero punch engine 1.
 

@@ -54,7 +54,7 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   const sub = args[0] ?? 'list';
   if (sub === 'list' || sub === 'help') {
     return `fleet defs (${sys.defs.length}): ${sys.defs.map((d) => `${d.id} (${d.name}, ${d.cls})`).join(' · ')}\n` +
-      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
+      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] [wreck [smoulder S]] · fleet rain [N] [id] [wreck] · fleet wrecks [N] [id] [ahead M] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet crush [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
   if (sub === 'lineup') return lineup(sys, ctx);
@@ -97,6 +97,14 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     const sp = Number.isFinite(num(args[2])) ? num(args[2]) : mode === 'cruise' ? 16 : 0;
     for (const v of sys.vehicles) v.setAi(mode, sp);
     return `${sys.vehicles.length} vehicles: ai ${mode}${mode === 'cruise' ? ` at ${sp} m/s` : ''}`;
+  }
+  if (sub === 'crush') {
+    // V05: flatten the nearest spawned vehicles (a monster truck's work)
+    const me = playerPose(ctx);
+    const list = sys.vehicles.filter((v) => v.alive && v.glass < 3).sort((a, b) => a.position.distanceToSquared(me.position) - b.position.distanceToSquared(me.position));
+    const n = args[1] === 'all' ? list.length : Math.max(1, Math.min(list.length, Number.isFinite(num(args[1])) ? num(args[1]) : 1));
+    for (let i = 0; i < n; i++) list[i].crush();
+    return n ? `crushed ${n} vehicles flat` : 'error: no spawned vehicles to crush (fleet spawn … first)';
   }
   if (sub === 'explode') {
     const me = playerPose(ctx);

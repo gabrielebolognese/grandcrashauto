@@ -82,6 +82,36 @@ registerGodItem({
   command: 'wreck fire',
 });
 
+registerGodItem({
+  id: 'vehicle.damage2.split',
+  tab: 'chaos',
+  section: 'Vehicles',
+  label: 'Split my car in two',
+  icon: '✂️',
+  feature: 'vehicle',
+  kind: 'button',
+  onPress: () => {
+    const v = live?.vehicle as unknown as ZoneReader | undefined;
+    v?.wreckCommand?.('split', []);
+  },
+  command: 'wreck split',
+});
+
+registerCodex({
+  id: 'vehicle.split',
+  title: 'Split in two',
+  pitch:
+    'One monstrous hit (about 190 km/h side-on into a pole or a tree, or anything past 380 damage points) tears the car in two between the axles: slow-mo, sparks, a fuel flash; you drive on in the front half dragging its torn edge, the rear half cartwheels behind you.',
+  category: 'Destruction',
+  feature: 'vehicle',
+  controls: {
+    pc: 'Floor it into a pole or a tree side-on (or Tab → Chaos → Vehicles → Split my car in two). R repairs.',
+    pad: 'Ram a pole side-on at full speed (or GOD → Chaos → Vehicles → Split my car in two). RESET repairs.',
+    phone: 'Ram a pole side-on at full speed (or ☰ GOD → Chaos → Vehicles → Split my car in two). ↺ repairs.',
+  },
+  tryIt: 'car; teleport highway; gas 6; wait 4; wreck split; wait 4',
+});
+
 registerCodex({
   id: 'vehicle.fuse',
   title: 'The fuse chase',

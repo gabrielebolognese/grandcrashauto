@@ -46,6 +46,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   events (ABSOLUTE, ring of 4) and picks the one whose wave is due (|age − d/343| min). Config `CONFIG.vehicle.tyreBurst`.
   Command `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` / `wreck fix` / `wreck stats` (alias `tyre`),
   god item Chaos ▸ Vehicles ▸ Blow two of my tyres, Codex `vehicle.tyres`, endpoint `V05-tyres.md`.
+- **V05 Damage 2.0** (zones, panels, wheels, engine, fuel, split, crush). Config `CONFIG.vehicle.damage2` + `CONFIG.vehicle.fuel`.
+  - `Damage.ts`: 9 zones (front rear left right roof fl fr rl rr, `ZONE_NAMES` / `Z_*`), contact dp = Δv(force·dt/m) × 4 ×
+    √t per step ≥ minDv, grouped into hit EPISODES per partner (0.3 s: crumple / split / wheel-off use the episode dp and
+    closing speed); `classify` (face by contact point + normal), `cornerWheel`, `applyDp` (bumpers 40/70, panels via
+    host.zonePanels, wheels 120 dp & > 18 m/s) → event `vehicle.zone {zone, dp, total, position, what}`; crumple ≥ 150 dp
+    (≥ 8 m/s); split ≥ 230 thin (≤ 2 contacts within 0.8 m) / 380 any; `breakGlass`; roof dp from `crash()`.
+  - `Panels.ts`: hinged doors / hood / trunk (hero meshes + GenVisual proxies; hinge from the part's local bounds):
+    pendulum in the felt field (gravity − chassis accel, car space), wind (doors close, hood lifts), turbulence, ajar
+    rest, bounce + clunk, wind rip > 33 m/s. PlayerVehicle remembers pristine poses BEFORE a panel moves.
+  - PlayerVehicle: `wheelOff` (clone → vehicle Debris, raycast wheel radius 0.05 / no spring / no grip; `stepCorners`
+    rays at the bare corner → sparks + drag), D01 registration (kind vehicle, hp ∞, noTarget, NO pushBody: X01 already
+    pushes the car; `onDamageHit`: bullets burst tyres ≤ 0.5 m, fire/lava heat the engine, flood extinguishes, blasts
+    ≥ 30 dp leak, ≥ 380 split), `selfBlast` guard around its own explosion event, D01 bridgeCarImpact sets sourceRef =
+    ctx.vehicle. `wreckCommand()` = the V05 part of `wreck` (Tyres.ts routes to it first).
+  - `Wreckage.ts`: engine smoke (front 150 / total 60 %) → fire (250 / total 400 / heat 60) via ONE fx attachTrail slot,
+    cook-off after 6 s (explodeOrReset in car mode), power × 0.85 / misfire × 0.6; leak (rear/side ≥ 50, blast ≥ 30) 60 s:
+    drips (fx kit) + FuelTrail chain, turbo flames light it at the exhausts.
+  - `FuelTrail.ts` (singleton per ctx: `FuelTrail.of(ctx)`, updated by PlayerVehicle.update even without a car): ring of
+    512 segments, ONE InstancedMesh (noOriginShift, LOCAL data shifted here), chains with arc length; ignition (scrape
+    events ≤ 2 m, damage.hit explosion/fire/beam/lava, legacy explosion, igniteNear/igniteFar) → burn times min(T + |Δs|/12)
+    both ways, new segments take the forward front (outrun it at > 12 m/s); front reaching the drawer's tank → `caught`.
+    Every 4th lit segment: fx.fuelFire + D05 duck `ctx.fire.ignite` + D01 fire 10 dp r 2.2.
+  - Split: `CarVisual.setSplit / splitClone` (contracts, optional): every hero car material has the clip compiled in
+    (`patchSplit` in models/materials.ts: uSplitM world→car, torn plane noise, `discard`; side 0 = whole), clone =
+    `models/SplitHalf.ts` (shared geometry, own materials from the same factories). PlayerVehicle.splitCar: chassis box
+    rebuilt to the front half (`makeChassisCollider`), mass × 0.55 + com forward (applied after resolve in fixedUpdate),
+    rear wheels hidden + gone (their corners scrape at the cut), half = vehicle Debris with an explicit Box3 (heavy, CCD),
+    slow-mo hold 'vehicle.split', bigMoment kind 'split', leak. `unsplit` on reset / despawn(false).
+  - Crush: `PlayerVehicle.crushRoof()` (6 roof crumples + glass), `FleetVehicle.crush()` (aState.y = 3 → FleetMaterial
+    flattens above 0.3 m to 35 %, silent kill). Commands `wreck crush`, `fleet crush [N|all]`.
+  - Fleet (`src/features/fleet/damage/FleetDamage.ts`, created by FleetSystem): partOpen 20 springs hinged parts as
+    show-only batch instances (`sprungMask` = hidden but attached; nearestPart still hits them; FleetSystem.flyPart →
+    `tear()` first = flies from the open pose), ≤ 24 vehicles / 16 simulated; `FleetVehicle.dropWheel` (+ dual tyres,
+    controller wheel dead, `restoreWheels` on repair); rear-half dp ≥ 25 or blast ≥ 30 → leak chain (caught = explode);
+    tanker ≥ 120 dp: leak (2.2× wide) + fleet fire, which lights its own trail 1.5 s later. Fleet crash applies now carry
+    `velocity` (relative) for the wheel-off speed check.
+  - `damage2.ts`: Codex vehicle.damage2 / vehicle.split / vehicle.fuse, god items (Wreck my car, Leak fuel, Set my engine
+    on fire, Split my car in two), agent state `vehicle.damage`. `sfx.ts`: clunk / tear / whoomph (sfx bus).
+  - VehicleState adds `hoodOpen` (0..1, hood-camera hint for T2), `wheelsOff`, `engine`, `leaking`, `split`.
+    Endpoint `public/endpoint/features/V05.md`.
+
 - **Invincible car** (ask T2 · G02-b, ☄ meteor arrival `invincibleS 2`) `src/vehicle/Shield.ts` (`Shield`: `left` game s,
   ticked at the top of PlayerVehicle.fixedUpdate even without a car; hex bubble = ONE IcosahedronGeometry(1,5) additive
   ShaderMaterial mesh, top-level, re-placed on the car every frame, warmed at boot; absorb() = ripple uniform + fx kit
@@ -232,6 +273,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   collider first, then `teleport` the spawned body to the exact pose).
 - GenVisual draws nothing itself: PlayerVehicle moves Object3D proxies, GenVisual.update copies them into the batch.
 
+- V05: Rapier contact-force `force` → dv = F·dt/m (a cone barely registers, a wall gives the full Δv). Panel transforms
+  are written every frame from Panels.update (visual only). Car material shaders all contain the split `discard`
+  (always compiled, `uSplitSide` 0): don't add a material to the car without `patchSplit` or the split shows it whole.
+- V05: hero part meshes sit UNROTATED at home (recentred geometry): Panels / crumple rely on root space = local + home.
+
 ## Decisions
 - "ahead" for agent commands = the controlled thing (walker / plane / car) else the camera, flattened.
 - `damage blast at X Z` uses ABSOLUTE coordinates.
@@ -241,6 +287,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- V05 (not seen in a browser beyond the one smoke run): tune live in ?debug `CONFIG.vehicle.damage2` / `fuel` (hinge
+  wind / turbulence, crumple, split thresholds). Not built: generated / fleet vehicles don't SPLIT (GenVisual.splitClone
+  absent; fleet slice masks PART.front/mid/rear exist for it), container trailer buckle (two halves + a revolute joint
+  breaking after 1 s), fleet engine smoke. T2 may use `vehicle.state.hoodOpen` in the hood camera. V04 can call
+  `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`. Scenario `scripts/scenarios/v05.mjs` not written (user rule).
 - Invincible (G02-b): the bubble was never seen in a screenshot (tune `CONFIG.vehicle.invincible` idle / pad / hexSize
   live in ?debug). A V03 truck's trailer is a separate fleet D01 handle: NOT covered (ok for G02: the crater blast
   fires before you are placed). T2 can delete Teleporter's local `shieldT` fallback (TODO(G02-b)); G03 Become / G14

@@ -49,6 +49,8 @@ export class DebrisSystem {
     linvel: THREE.Vector3,
     angvel: THREE.Vector3,
     massOverride?: number,
+    /** V05: the collider box in the object's frame (a split half: its geometry spans the whole car). */
+    box?: THREE.Box3,
   ): void {
     const { physics } = this.ctx;
     const X = CONFIG.vehicle.explosion;
@@ -58,15 +60,17 @@ export class DebrisSystem {
     obj.updateMatrixWorld(true);
     this.inv.copy(obj.matrixWorld).invert();
     this.box.makeEmpty();
-    obj.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.geometry) return;
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      if (!mesh.geometry.boundingBox) return;
-      this.m4.multiplyMatrices(this.inv, mesh.matrixWorld);
-      this.tmpBox.copy(mesh.geometry.boundingBox).applyMatrix4(this.m4);
-      this.box.union(this.tmpBox);
-    });
+    if (box) this.box.copy(box);
+    else
+      obj.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (!mesh.geometry.boundingBox) return;
+        this.m4.multiplyMatrices(this.inv, mesh.matrixWorld);
+        this.tmpBox.copy(mesh.geometry.boundingBox).applyMatrix4(this.m4);
+        this.box.union(this.tmpBox);
+      });
     if (this.box.isEmpty()) this.box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(0.4, 0.2, 0.4));
     const s = obj.scale;
     const size = this.box.getSize(new THREE.Vector3()).multiply(s);
@@ -75,6 +79,7 @@ export class DebrisSystem {
     const hy = Math.max(0.04, size.y * 0.5);
     const hz = Math.max(0.04, size.z * 0.5);
     const mass = massOverride ?? THREE.MathUtils.clamp(hx * hy * hz * 8 * 220, 4, 40);
+    const big = mass > 100; // a split half: heavy, slides and tumbles like a car body
 
     const p = obj.position;
     const q = obj.quaternion;
@@ -85,14 +90,15 @@ export class DebrisSystem {
         .setLinvel(linvel.x, linvel.y, linvel.z)
         .setAngvel({ x: angvel.x, y: angvel.y, z: angvel.z })
         .setLinearDamping(0.05)
-        .setAngularDamping(0.4),
+        .setAngularDamping(big ? 0.25 : 0.4)
+        .setCcdEnabled(big),
     );
     const collider = physics.world.createCollider(
       RAPIER.ColliderDesc.cuboid(hx, hy, hz)
         .setTranslation(center.x, center.y, center.z)
         .setMass(mass)
-        .setFriction(0.7)
-        .setRestitution(0.25)
+        .setFriction(big ? 0.55 : 0.7)
+        .setRestitution(big ? 0.12 : 0.25)
         .setCollisionGroups(groups(G.DEBRIS, DEBRIS_FILTER)),
       body,
     );

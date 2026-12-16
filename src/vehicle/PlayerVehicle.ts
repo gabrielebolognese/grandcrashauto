@@ -128,6 +128,14 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private dmgHandle: DestructibleHandle | null = null;
   /** V05: true while our own explosion event is out (its D01 bridge must not hit us again). */
   private selfBlast = false;
+  /** V05 split: the rear half's visual (a debris body moves it), mass share kept, the cut (car z), slow-mo timer. */
+  private splitHalf: CarVisual | null = null;
+  private splitK = 1;
+  private splitCom = 0;
+  private splitZ = 0;
+  private splitWheels = 0;
+  private splitPlane = new THREE.Vector4();
+  private splitSlowT = 0;
   private hitLp = new THREE.Vector3();
   private hitOut = new THREE.Vector3();
   private hitIn = new THREE.Vector3();
@@ -462,16 +470,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     for (let k = 0; k < nBox; k++) {
       const he = boxes ? boxes[k].half : d.halfExtents;
       const off = boxes ? boxes[k].offset : d.colliderOffset;
-      const br = boxes ? Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45, he.z * 0.45) : Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45);
-      const colDesc = RAPIER.ColliderDesc.roundCuboid(he.x - br, he.y - br, he.z - br, br)
-        .setTranslation(off.x, off.y, off.z)
-        .setDensity(0)
-        .setFriction(V.chassis.friction)
-        .setRestitution(V.chassis.restitution)
-        .setCollisionGroups(groups(G.PLAYER, G.WORLD | G.PROP | G.PARKED | G.DEBRIS))
-        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
-      const col = physics.world.createCollider(colDesc, body);
-      physics.tag(col, { kind: 'player', material: 'metal' });
+      const col = this.makeChassisCollider(body, he, off, !!boxes);
       if (k === 0) this.chassisCollider = col;
       else this.extraCols.push(col);
     }
@@ -511,6 +510,24 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.ctx.events.emit('carSpawned', { build });
   }
 
+  /** One round chassis box (V03 multi-box: rounder corners on all axes). */
+  private makeChassisCollider(body: RAPIER.RigidBody, he: THREE.Vector3, off: THREE.Vector3, multi: boolean): RAPIER.Collider {
+    const { physics } = this.ctx;
+    const V = CONFIG.vehicle;
+    const br = multi ? Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45, he.z * 0.45) : Math.min(V.chassis.borderRadius, he.y * 0.45, he.x * 0.45, he.z * 0.45);
+    const colDesc = RAPIER.ColliderDesc.roundCuboid(he.x - br, he.y - br, he.z - br, br)
+      .setTranslation(off.x, off.y, off.z)
+      .setDensity(0)
+      .setFriction(V.chassis.friction)
+      .setRestitution(V.chassis.restitution)
+      .setCollisionGroups(groups(G.PLAYER, G.WORLD | G.PROP | G.PARKED | G.DEBRIS))
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
+    const col = physics.world.createCollider(colDesc, body);
+    physics.tag(col, { kind: 'player', material: 'metal' });
+    if (this.eventThreshold > 0) col.setContactForceEventThreshold(this.eventThreshold);
+    return col;
+  }
+
   despawn(): void {
     if (!this.active) return;
     const { physics, engine } = this.ctx;
@@ -519,6 +536,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.unregisterDamage();
     this.panels.attach(null);
     this.wreckage.reset();
+    this.unsplit(false);
+    this.dropSplitHalf();
     this.turbo.cut();
     this.engineStall.clear();
     const parts = this.debris.clear();
@@ -766,6 +785,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
     const V = CONFIG.vehicle;
     const P = this.resolve(this.visual.dims);
+    if (this.splitK !== 1) {
+      // V05: the front half you kept
+      P.mass *= this.splitK;
+      P.comForward += this.splitCom;
+    }
     this.syncSetup();
     const g = Math.abs(CONFIG.physics.gravity);
     if (this.stepCount % 60 === 0) this.turboTop = predictTopSpeed(P) * this.turbo.topFactorFor(this.build.perf.turbo ?? 0);
@@ -1371,6 +1395,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.panels.update();
     s.hoodOpen = this.panels.hoodOpen;
     this.wreckage.frame(dt, !!s.turboActive);
+    if (this.splitHalf) this.splitHalf.update(dt);
+    if (this.splitSlowT > 0) {
+      this.splitSlowT -= this.ctx.engine.realDt;
+      if (this.splitSlowT <= 0) this.ctx.game.holdTimeScale('vehicle.split', null);
+    }
     s.engine = this.wreckage.engine;
     s.leaking = Math.max(0, this.wreckage.leakT);
     if (this.dmgHandle) this.dmgHandle.setPose(this.damageCenter(), Math.atan2(s.forward.x, s.forward.z));
@@ -1656,6 +1685,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private clearWreckState(): void {
     this.wheelGone.fill(false);
     this.wheelsOffMask = 0;
+    this.splitWheels = 0;
     const s = this.state;
     s.hoodOpen = 0;
     s.wheelsOff = 0;
@@ -1776,7 +1806,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     for (let i = 0; i < this.nW; i++) {
       if (!this.wheelGone[i]) continue;
       const wp = d.wheelPositions[i];
-      const p = this.v1.set(wp.x, yb, wp.z).applyQuaternion(this.q).add(pos);
+      // a split car's rear wheels left with the rear half: its torn edge drags instead
+      const p = this.v1.set(wp.x, yb, this.splitWheels & (1 << i) ? this.splitZ + 0.12 : wp.z).applyQuaternion(this.q).add(pos);
       this.ray.origin.x = p.x + up.x * 0.3;
       this.ray.origin.y = p.y + up.y * 0.3;
       this.ray.origin.z = p.z + up.z * 0.3;
@@ -1808,6 +1839,166 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       visual.dent(this.v2.copy(lp).addScaledVector(dirIn, depth * 0.6), dirIn, Math.min(2, depth * 6));
     }
     if (depth >= 0.15) this.ctx.cameraRig.shake(Math.min(0.5, depth), 0.35);
+  }
+
+  /** DamageHost (V05): split in two already? */
+  get isSplit(): boolean {
+    return this.splitK !== 1;
+  }
+
+  /**
+   * DamageHost (V05): tear the car in two at the mid-plane between the axles. You keep the front half (chassis box
+   * shrunk to it, 55 % of the mass, the rear wheels gone with the other half: the torn edge drags and sparks); the rear
+   * half is a heavy debris body with its own clipped visual (shared geometry) that inherits the velocity and cartwheels
+   * at 2–4 rad/s. Slow-mo beat, sparks, metal, glass, a fuel flash, `vehicle.split`. false = can't split now.
+   */
+  splitCar(speed: number): boolean {
+    const visual = this.visual;
+    const body = this.chassis;
+    const col = this.chassisCollider;
+    const obj = this.object;
+    if (!this.active || !visual || !body || !col || !obj || this.state.exploded || this.splitK !== 1 || this.extraCols.length || this.nW !== 4) return false;
+    if (this.frozen || this.flipAnim || !visual.splitClone || !visual.setSplit || this.shield.left > 0) return false;
+    const half = visual.splitClone();
+    if (!half) return false;
+    const D2 = CONFIG.vehicle.damage2;
+    const d = visual.dims;
+    const wp = d.wheelPositions;
+    const he = d.halfExtents;
+    const co = d.colliderOffset;
+    const zF = co.z + he.z;
+    const zR = co.z - he.z;
+    const zCut = Math.min(zF - 0.6, Math.max(zR + 0.6, (wp[0].z + wp[2].z) * 0.5));
+    this.splitZ = zCut;
+    // visuals: the car keeps z > zCut, the half keeps z < zCut
+    const plane = this.splitPlane.set(0, 0, -1, zCut);
+    visual.setSplit(plane, 1);
+    half.setSplit?.(plane, -1);
+    half.root.position.copy(obj.position);
+    half.root.quaternion.copy(obj.quaternion);
+    this.ctx.engine.scene.add(half.root);
+    half.root.userData.perfOwner = 'vehicle';
+    for (let i = 0; i < 4; i++) {
+      const rear = i >= 2;
+      if (rear) {
+        visual.wheels[i].pivot.visible = false;
+        this.wheelGone[i] = true;
+        this.splitWheels |= 1 << i;
+      } else if (half.wheels[i]) half.wheels[i].pivot.visible = false;
+    }
+    this.wheelsOffMask |= this.splitWheels;
+    // physics: the chassis box shrinks to the front half
+    this.ctx.physics.removeCollider(col);
+    const fhe = this.v1.set(he.x, he.y, Math.max(0.3, (zF - zCut) * 0.5));
+    const foff = this.v2.set(co.x, co.y, (zF + zCut) * 0.5);
+    this.chassisCollider = this.makeChassisCollider(body, fhe, foff, false);
+    this.splitK = 1 - D2.splitRearMass;
+    this.splitCom = (zF + zCut) * 0.5 - co.z;
+    // the rear half: a heavy tumbling body
+    const t = body.translation(this.rv);
+    const lv = body.linvel();
+    const av = body.angvel();
+    const box = new THREE.Box3(new THREE.Vector3(co.x - he.x, co.y - he.y, zR), new THREE.Vector3(co.x + he.x, co.y + he.y, zCut));
+    const s = this.state;
+    const spinMag = D2.splitSpin[0] + Math.random() * (D2.splitSpin[1] - D2.splitSpin[0]);
+    const roll = this.v1.set(0, 0, 1).applyQuaternion(s.quaternion).multiplyScalar((Math.random() < 0.5 ? -1 : 1) * spinMag);
+    const yaw = this.v2.set(0, 1, 0).applyQuaternion(s.quaternion).multiplyScalar((Math.random() - 0.5) * spinMag);
+    const ang = this.hitOut.set(av.x, av.y, av.z).add(roll).add(yaw);
+    const lin = this.hitIn.set(lv.x, lv.y + 1.5, lv.z);
+    half.root.position.set(t.x, t.y, t.z);
+    this.debris.spawn(half.root, 'clone', 'metal', lin, ang, this.params.mass * D2.splitRearMass, box);
+    this.splitHalf = half;
+    // the front half spins on with you in it
+    const up = this.v1.set(0, 1, 0).applyQuaternion(s.quaternion);
+    body.applyTorqueImpulse(up.multiplyScalar((Math.random() < 0.5 ? -1 : 1) * D2.splitFrontSpin * this.inertia.y * this.splitK), true);
+    s.split = true;
+    s.wheelsOff = this.wheelsOffMask;
+    // the D01 handle: the new chassis collider
+    this.unregisterDamage();
+    this.registerDamage();
+    // the moment
+    const cut = this.hitLp.set(0, co.y, zCut).applyQuaternion(s.quaternion).add(s.position);
+    const fx = this.ctx.fx;
+    try {
+      fx.sparks(cut, this.side.set(0, 1, 0), 1);
+      fx.debrisBurst?.({ position: cut, velocity: lin, count: 14, size: 0.16, kind: 'metal' });
+      fx.glassShards(cut, 18);
+      fx.fuelFire?.({ position: cut, velocity: lin, size: 1.8, duration: 4, onWater: false });
+      fx.flash?.(cut.x, cut.y + 0.5, cut.z, 3, 6, 18);
+    } catch {
+      /* fx not ready */
+    }
+    this.damage.breakGlass(2, cut);
+    sfxTear(this.ctx, 1);
+    this.ctx.cameraRig.shake(0.6, 0.5);
+    this.ctx.events.emit('vibrate', { pattern: [80, 40, 160] });
+    this.ctx.events.emit('partDetached', { part: 'rearHalf', position: cut });
+    this.ctx.events.emit('vehicle.split', { position: cut, speed });
+    this.ctx.events.emit('bigMoment', { position: cut, score: 0.9, kind: 'split', radius: 8 });
+    if (this.ctx.game.state === 'driving') {
+      this.ctx.game.holdTimeScale('vehicle.split', D2.splitSlowMo);
+      this.splitSlowT = D2.splitSlowTime;
+    }
+    this.wreckage.startLeak();
+    return true;
+  }
+
+  /**
+   * V05 (for V04 monster trucks, `wreck crush`): something huge rolled over the car: six roof dents fold the cabin
+   * down, the glass bursts, the roof zone takes it.
+   */
+  crushRoof(): void {
+    const visual = this.visual;
+    const s = this.state;
+    if (!this.active || !visual || s.exploded) return;
+    const d = visual.dims;
+    const top = d.colliderOffset.y + d.halfExtents.y + 0.35;
+    const down = this.hitIn.set(0, -1, 0);
+    for (let k = 0; k < 6; k++) {
+      const lp = this.hitLp.set((k % 2 ? 1 : -1) * d.halfExtents.x * 0.45, top, d.colliderOffset.z + ((k >> 1) - 1) * d.halfExtents.z * 0.4);
+      if (visual.crumple) visual.crumple(lp, down, 0.32, 0.8);
+      else visual.dent(lp, down, 1.6);
+    }
+    const world = this.v2.set(0, top, 0).applyQuaternion(s.quaternion).add(s.position);
+    this.damage.applyDp(Z_ROOF, 150, this.hitLp.set(0, top, 0), this.hitOut.set(0, 1, 0), world, 0);
+    this.damage.breakGlass(2, world);
+    this.ctx.cameraRig.shake(0.45, 0.4);
+    this.ctx.events.emit('vibrate', { pattern: [90, 40, 120] });
+    sfxTear(this.ctx, 0.8);
+  }
+
+  /**
+   * V05: whole again (reset / repair): the full chassis box back, the clip off (`rebuild` false = the body is about to
+   * go anyway: despawn). The half is dropped separately.
+   */
+  private unsplit(rebuild = true): void {
+    if (this.splitK === 1) return;
+    const visual = this.visual;
+    const body = this.chassis;
+    this.splitK = 1;
+    this.splitCom = 0;
+    this.splitWheels = 0;
+    this.state.split = false;
+    if (this.splitSlowT > 0) {
+      this.splitSlowT = 0;
+      this.ctx.game.holdTimeScale('vehicle.split', null);
+    }
+    if (!visual || !body || !rebuild) return;
+    visual.setSplit?.(this.splitPlane, 0);
+    this.ctx.physics.removeCollider(this.chassisCollider);
+    this.chassisCollider = this.makeChassisCollider(body, visual.dims.halfExtents, visual.dims.colliderOffset, false);
+    this.massSig = '';
+    this.unregisterDamage();
+    this.registerDamage();
+  }
+
+  /** V05: the rear half's materials go (its debris body is removed by debris.clear()). */
+  private dropSplitHalf(): void {
+    const h = this.splitHalf;
+    this.splitHalf = null;
+    if (!h) return;
+    h.root.removeFromParent();
+    h.dispose();
   }
 
   /** WreckageHost (V05): the engine cooked off / the fuel fire reached the tank. */
@@ -1921,6 +2112,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const speed = kind === 'explosion' || kind === 'crush' ? hit.input.impulse * hit.falloff * 1.5 : 0;
     this.damage.applyDp(zone, dp, lp, out, hit.point, speed, kind === 'bullet' ? -1 : this.damage.cornerWheel(lp));
     if (kind === 'bullet' || s.exploded) return;
+    if (dp >= CONFIG.vehicle.damage2.splitAny * this.zoneScale && this.splitCar(speed)) return;
     const dirIn = this.hitIn.copy(out).negate();
     if (dp >= 12) visual.dent(lp, dirIn, Math.min(1.6, dp / 80));
     if (dp >= 160) this.crumpleAt(lp, dirIn, Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.1 + (dp - 160) * 0.002), 1.2);
@@ -2006,6 +2198,16 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       return sub === 'fire' ? `engine fire: cooks off in ${CONFIG.vehicle.damage2.cookOff} s unless water reaches it (wreck extinguish)` : 'engine smoking (down on power)';
     }
     if (sub === 'extinguish' || sub === 'water') return this.wreckage.extinguish() ? 'engine fire out' : 'no engine fire';
+    if (sub === 'crush') {
+      if (!this.active || this.state.exploded) return 'error: no car';
+      this.crushRoof();
+      return 'roof crushed flat, glass out';
+    }
+    if (sub === 'split') {
+      if (!this.active) return 'error: no car';
+      if (this.splitK !== 1) return 'already in two halves (R repairs)';
+      return this.splitCar(Math.abs(this.state.speed)) ? 'split in two: you drive the front half, the rear half tumbles away' : 'error: this vehicle can not split (trucks, generated cars, exploded, invincible)';
+    }
     if (sub === 'stats' || sub === 'status') {
       return JSON.stringify({
         engine: ['ok', 'smoking', 'burning'][this.wreckage.engine],
@@ -2018,6 +2220,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
         wheelsOff: this.wheelsOffMask,
         flatTyres: this.state.flatTyres ?? 0,
         glass: this.damage.glassLevel,
+        split: this.splitK !== 1,
         exploded: this.state.exploded,
       });
     }
@@ -2122,6 +2325,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       if (!DETACH_ON_EXPLODE.test(name)) continue;
       const part = visual.parts[name];
       if (!part?.parent) continue;
+      if (this.splitK !== 1 && part.position.z < this.splitZ) continue; // V05: it left with the rear half
       const wp = part.getWorldPosition(new THREE.Vector3());
       this.detachAsDebris(name, outward(wp, new THREE.Vector3()), new THREE.Vector3(rnd(), rnd(), rnd()).multiplyScalar(X.debrisSpin));
     }
@@ -2175,7 +2379,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   /** Remove debris & fire, repair the visual, restore wheels/parts, reset damage and driving state. */
   private restoreCar(): void {
     const visual = this.visual!;
+    this.unsplit();
     const parts = this.debris.clear();
+    this.dropSplitHalf();
     this.fire?.stop();
     this.fire = null;
     visual.repair();

@@ -12,10 +12,12 @@ import {
   getShadowProxyMaterial,
   makeDetailUniforms,
   makePaintUniforms,
+  makeSplitUniforms,
   type DetailUniforms,
   type GlassUniforms,
   type PaintUniforms,
 } from './materials';
+import { SplitHalf } from './SplitHalf';
 import { LT } from './regions';
 import { SPECS, type CarSpec } from './specs';
 import { PANELS, getHighTemplate, getLowTemplate, type HighTemplate, type KitKey, type LowTemplate, type PanelKey } from './templates';
@@ -75,6 +77,9 @@ export class CarVisualImpl implements CarVisual {
   private lo!: LowTemplate;
   private build!: CarBuild;
   private uChar = { value: 0 };
+  /** V05: the split clip plane of every material of this visual. */
+  private SU = makeSplitUniforms();
+  private splitSide = 0;
   private PU: PaintUniforms;
   private TU: DetailUniforms; // trim / low detail
   private LU: DetailUniforms; // lamps
@@ -124,11 +129,11 @@ export class CarVisualImpl implements CarVisual {
     this.LU = makeDetailUniforms(this.uChar);
     this.RU = makeDetailUniforms(this.uChar);
     this.atlas = createTrimAtlas('');
-    this.glass = createGlassMaterial(this.uChar);
-    this.trimMat = createDetailMaterial(this.TU, lod === 'high' ? this.atlas : null);
-    this.lampMat = createDetailMaterial(this.LU, null);
-    this.rimMat = createDetailMaterial(this.RU, null);
-    this.tyreMat = createTyreMaterial(this.uChar);
+    this.glass = createGlassMaterial(this.uChar, this.SU);
+    this.trimMat = createDetailMaterial(this.TU, lod === 'high' ? this.atlas : null, this.SU);
+    this.lampMat = createDetailMaterial(this.LU, null, this.SU);
+    this.rimMat = createDetailMaterial(this.RU, null, this.SU);
+    this.tyreMat = createTyreMaterial(this.uChar, this.SU);
     if (!unitPlane) unitPlane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.glowMat = new THREE.MeshBasicMaterial({ map: getGlowTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, color: 0x000000 });
     this.glowMat.name = 'carUnderglow';
@@ -366,10 +371,10 @@ export class CarVisualImpl implements CarVisual {
     this.paintPhysical = physical;
     const pearl = this.build?.paint.finish === 'pearl' && physical;
     if (pearl) {
-      if (!this.paintPearl) this.paintPearl = createPaintMaterial('pearl', true, this.PU, this.host.patchPaint);
+      if (!this.paintPearl) this.paintPearl = createPaintMaterial('pearl', true, this.PU, this.host.patchPaint, this.SU);
       return this.paintPearl;
     }
-    if (!this.paintStd) this.paintStd = createPaintMaterial('std', physical, this.PU, this.host.patchPaint);
+    if (!this.paintStd) this.paintStd = createPaintMaterial('std', physical, this.PU, this.host.patchPaint, this.SU);
     return this.paintStd;
   }
 
@@ -397,7 +402,7 @@ export class CarVisualImpl implements CarVisual {
   }
 
   private updateShadowVisibility(): void {
-    if (this.shadowMesh) this.shadowMesh.visible = this.host.shadows();
+    if (this.shadowMesh) this.shadowMesh.visible = this.host.shadows() && this.splitSide === 0;
   }
 
   // ───────────────────────────── CarVisual API ─────────────────────────────
@@ -524,6 +529,7 @@ export class CarVisualImpl implements CarVisual {
   private lastNight = -1;
   update(_dt: number): void {
     if (this.disposed) return;
+    if (this.splitSide !== 0) this.SU.uSplitM.value.compose(this.root.position, this.root.quaternion, this.root.scale).invert();
     const night = GLOBAL_UNIFORMS.uNight.value;
     if (Math.abs(night - this.lastNight) > 0.01) {
       this.lastNight = night;
@@ -788,6 +794,117 @@ export class CarVisualImpl implements CarVisual {
     this.glassLevel = 0;
     this.applyGlassUniforms();
     this.setCharred(0);
+    if (this.splitSide !== 0) this.setSplit(this.SU.uSplit.value, 0);
+  }
+
+  /** V05: clip at a car-space plane (side 1 = cut the positive side away, −1 = keep only it, 0 = whole). */
+  setSplit(plane: THREE.Vector4, side: number): void {
+    if (this.disposed) return;
+    this.SU.uSplit.value.copy(plane);
+    this.SU.uSplitSide.value = side;
+    this.splitSide = side;
+    this.SU.uSplitM.value.compose(this.root.position, this.root.quaternion, this.root.scale).invert();
+    this.updateShadowVisibility();
+  }
+
+  /**
+   * V05: a second visual for the split rear half: the same geometries (dents and crumples included, nothing copied)
+   * with fresh materials from the same factories (same program cache keys: no compile), the current paint / glass /
+   * char copied. Wheels: copies of the wheel pivots (shared tyre / rim geometry). Disposing it frees only its materials.
+   */
+  splitClone(): SplitHalf | null {
+    if (this.disposed) return null;
+    const SU = makeSplitUniforms();
+    const uChar = { value: this.uChar.value };
+    const PU = makePaintUniforms(uChar);
+    for (const k of Object.keys(PU) as (keyof PaintUniforms)[]) {
+      if (k === 'uChar') continue;
+      const src = this.PU[k].value as unknown;
+      const dst = PU[k] as { value: unknown };
+      if (src && typeof (src as { clone?: () => unknown }).clone === 'function') dst.value = (src as { clone: () => unknown }).clone();
+      else dst.value = src;
+    }
+    const det = (src: DetailUniforms): DetailUniforms => {
+      const u = makeDetailUniforms(uChar);
+      u.uTint.value.copy(src.uTint.value);
+      for (let i = 0; i < u.uEmis.value.length; i++) u.uEmis.value[i].copy(src.uEmis.value[i]);
+      u.uGlass.value.copy(src.uGlass.value);
+      return u;
+    };
+    const srcPaint = this.paintMaterial();
+    const paint = createPaintMaterial(this.build.paint.finish === 'pearl' && this.paintPhysical ? 'pearl' : 'std', this.paintPhysical, PU, this.host.patchPaint, SU);
+    paint.metalness = srcPaint.metalness;
+    paint.roughness = srcPaint.roughness;
+    if (paint instanceof THREE.MeshPhysicalMaterial && srcPaint instanceof THREE.MeshPhysicalMaterial) {
+      paint.clearcoat = srcPaint.clearcoat;
+      paint.clearcoatRoughness = srcPaint.clearcoatRoughness;
+    }
+    const trim = createDetailMaterial(det(this.TU), this.lod === 'high' ? this.atlas : null, SU);
+    const lamp = createDetailMaterial(det(this.LU), null, SU);
+    const rim = createDetailMaterial(det(this.RU), null, SU);
+    const glass = createGlassMaterial(uChar, SU);
+    glass.mat.color.copy(this.glass.mat.color);
+    glass.mat.opacity = this.glass.mat.opacity;
+    glass.U.uCrack.value = this.glass.U.uCrack.value;
+    const tyre = createTyreMaterial(uChar, SU);
+    const map = new Map<THREE.Material, THREE.Material>([
+      [this.trimMat, trim],
+      [this.lampMat, lamp],
+      [this.rimMat, rim],
+      [this.glass.mat, glass.mat],
+      [this.tyreMat, tyre],
+    ]);
+    if (this.paintStd) map.set(this.paintStd, paint);
+    if (this.paintPearl) map.set(this.paintPearl, paint);
+    const root = new THREE.Group();
+    root.name = 'carHalf';
+    for (const [name, m] of this.meshes) {
+      if (m.parent !== this.root) continue;
+      const mat = map.get(m.material as THREE.Material);
+      if (!mat) continue;
+      const c = new THREE.Mesh(m.geometry, mat);
+      c.name = name;
+      c.position.copy(m.position);
+      c.quaternion.copy(m.quaternion);
+      c.scale.copy(m.scale);
+      c.receiveShadow = m.receiveShadow;
+      c.renderOrder = m.renderOrder;
+      c.visible = m.visible;
+      root.add(c);
+    }
+    const wheels: WheelVisual[] = [];
+    for (const w of this.wheels) {
+      const pivot = new THREE.Object3D();
+      pivot.position.copy(w.pivot.position);
+      pivot.quaternion.copy(w.pivot.quaternion);
+      pivot.scale.copy(w.pivot.scale);
+      pivot.visible = w.pivot.visible;
+      const spin = new THREE.Object3D();
+      spin.rotation.copy(w.spin.rotation);
+      for (const ch of w.spin.children) {
+        const cm = ch as THREE.Mesh;
+        const mat = cm.isMesh ? map.get(cm.material as THREE.Material) : undefined;
+        if (!mat) continue;
+        const c = new THREE.Mesh(cm.geometry, mat);
+        c.rotation.copy(cm.rotation);
+        c.receiveShadow = cm.receiveShadow;
+        spin.add(c);
+      }
+      pivot.add(spin);
+      root.add(pivot);
+      wheels.push({ pivot, spin });
+    }
+    const dims: CarDimensions = {
+      wheelPositions: this.dims.wheelPositions.map((v) => v.clone()),
+      wheelRadius: this.dims.wheelRadius,
+      wheelWidth: this.dims.wheelWidth,
+      halfExtents: this.dims.halfExtents.clone(),
+      colliderOffset: this.dims.colliderOffset.clone(),
+      mass: this.dims.mass,
+    };
+    const half = new SplitHalf(root, dims, wheels, SU, uChar, glass.U, [paint, trim, lamp, rim, glass.mat, tyre]);
+    half.setGlassDamage(this.glassLevel);
+    return half;
   }
 
   dispose(): void {

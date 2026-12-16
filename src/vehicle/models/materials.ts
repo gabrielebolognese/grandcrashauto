@@ -12,6 +12,44 @@ import { getCrackTexture, getTreadNormalMap } from './textures';
 
 type U<T> = { value: T };
 
+/**
+ * V05 split: car-space clip plane shared by every material of one visual. uSplitM = world → car space (the visual
+ * root's inverse, written per frame while split); fragments with side · (dot(n, p) + w + tear noise) > 0 are cut.
+ * Always compiled in (uSplitSide = 0 = whole car): splitting never recompiles a shader.
+ */
+export interface SplitUniforms {
+  uSplit: U<THREE.Vector4>;
+  uSplitSide: U<number>;
+  uSplitM: U<THREE.Matrix4>;
+}
+
+export function makeSplitUniforms(): SplitUniforms {
+  return { uSplit: { value: new THREE.Vector4(0, 0, -1, 0) }, uSplitSide: { value: 0 }, uSplitM: { value: new THREE.Matrix4() } };
+}
+
+const SPLIT_VERT_DECL = '\nuniform mat4 uSplitM;\nvarying vec3 vSplitP;';
+const SPLIT_VERT = '\nvSplitP = (uSplitM * (modelMatrix * vec4(transformed, 1.0))).xyz;';
+const SPLIT_FRAG_DECL = '\nuniform vec4 uSplit; uniform float uSplitSide; varying vec3 vSplitP;';
+/** The cut: a plane torn by a little noise (both halves use the same function: no gap, no overlap). */
+const SPLIT_FRAG = `
+if (uSplitSide != 0.0) {
+  float sTear = sin(vSplitP.x * 13.0 + vSplitP.y * 7.0) * 0.07 + sin(vSplitP.y * 19.0 - vSplitP.x * 5.0) * 0.045 + sin(vSplitP.x * 41.0) * 0.02;
+  if (uSplitSide * (dot(uSplit.xyz, vSplitP) + uSplit.w + sTear) > 0.0) discard;
+}`;
+
+/** Add the split clip to a shader (vertex: car-space position; fragment: discard on the cut side). */
+function patchSplit(shader: THREE.WebGLProgramParametersWithUniforms, S: SplitUniforms): void {
+  shader.uniforms.uSplit = S.uSplit;
+  shader.uniforms.uSplitSide = S.uSplitSide;
+  shader.uniforms.uSplitM = S.uSplitM;
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>' + SPLIT_VERT_DECL).replace('#include <project_vertex>', '#include <project_vertex>' + SPLIT_VERT);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + SPLIT_FRAG_DECL).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SPLIT_FRAG);
+}
+
+/** Fallback split uniforms for materials made without a visual's (never split). */
+let idleSplit: SplitUniforms | null = null;
+const noSplit = (): SplitUniforms => (idleSplit ??= makeSplitUniforms());
+
 export interface PaintUniforms {
   uColor: U<THREE.Color>;
   uRoofColor: U<THREE.Color>;
@@ -94,7 +132,7 @@ function install(mat: THREE.Material, key: string, patch: (s: THREE.WebGLProgram
   mat.customProgramCacheKey = () => key + '|' + extKey;
 }
 
-export function createPaintMaterial(variant: 'std' | 'pearl', physical: boolean, U: PaintUniforms, external?: (m: THREE.Material) => void): THREE.MeshStandardMaterial {
+export function createPaintMaterial(variant: 'std' | 'pearl', physical: boolean, U: PaintUniforms, external?: (m: THREE.Material) => void, split: SplitUniforms = noSplit()): THREE.MeshStandardMaterial {
   const mat = physical
     ? new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
@@ -165,6 +203,7 @@ float stripeMask() {
       );
       fs = after(fs, 'lights_physical_fragment', '#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - uChar);\n#endif');
       shader.fragmentShader = fs;
+      patchSplit(shader, split);
     },
     external,
   );
@@ -175,7 +214,7 @@ float stripeMask() {
  * Detail material: vertex colour × (optional tint by aMat.z) with per-vertex metalness/roughness (aMat.xy) and an
  * emissive per light type (aMat.w → uEmis[type]); type 7 = opaque glass (low LOD) driven by uGlass.
  */
-export function createDetailMaterial(U: DetailUniforms, map: THREE.Texture | null): THREE.MeshStandardMaterial {
+export function createDetailMaterial(U: DetailUniforms, map: THREE.Texture | null, split: SplitUniforms = noSplit()): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 1, roughness: 1, map, envMapIntensity: 1.0 });
   mat.name = 'carDetail';
   install(mat, `carDetail-${map ? 'm' : 'n'}`, (shader) => {
@@ -207,6 +246,7 @@ if (uChar > 0.0) {
     );
     fs = after(fs, 'emissivemap_fragment', 'totalEmissiveRadiance += uEmis[lt] * (1.0 - uChar);');
     shader.fragmentShader = fs;
+    patchSplit(shader, split);
   });
   return mat;
 }
@@ -218,7 +258,7 @@ export interface GlassUniforms {
 }
 
 /** Tinted window glass with un-attenuated reflections (premultiplied output) and a crack overlay. */
-export function createGlassMaterial(uChar: U<number>): { mat: THREE.MeshStandardMaterial; U: GlassUniforms } {
+export function createGlassMaterial(uChar: U<number>, split: SplitUniforms = noSplit()): { mat: THREE.MeshStandardMaterial; U: GlassUniforms } {
   const U: GlassUniforms = { uCrack: { value: 0 }, uCrackMap: { value: getCrackTexture() }, uChar };
   const mat = new THREE.MeshStandardMaterial({
     color: 0x0c1012,
@@ -254,17 +294,19 @@ export function createGlassMaterial(uChar: U<number>): { mat: THREE.MeshStandard
     );
     fs = fs.replace('#include <opaque_fragment>', 'gl_FragColor = vec4(totalDiffuse * diffuseColor.a + totalSpecular * (1.0 - uChar * 0.8) + totalEmissiveRadiance, diffuseColor.a);');
     shader.fragmentShader = fs;
+    patchSplit(shader, split);
   });
   return { mat, U };
 }
 
-export function createTyreMaterial(uChar: U<number>): THREE.MeshStandardMaterial {
+export function createTyreMaterial(uChar: U<number>, split: SplitUniforms = noSplit()): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.86, metalness: 0, normalMap: getTreadNormalMap(), normalScale: new THREE.Vector2(0.9, 0.9) });
   mat.name = 'carTyre';
   install(mat, 'carTyre', (shader) => {
     shader.uniforms.uChar = uChar;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uChar;');
     shader.fragmentShader = after(shader.fragmentShader, 'normal_fragment_maps', 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), uChar); roughnessFactor = mix(roughnessFactor, 1.0, uChar);');
+    patchSplit(shader, split);
   });
   return mat;
 }
