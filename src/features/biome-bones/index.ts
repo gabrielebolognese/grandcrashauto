@@ -66,6 +66,10 @@ export class BonesSystem implements FeatureSystem {
         if (e.source === 'bones.collapse') return;
         if (!this.tar.onBlast(e.position, e.tier)) this.plumes.onBlast(e.position, e.tier);
       }),
+      // a car blowing up in a pit (the legacy event: not every explosion goes through F01) sets the tar alight
+      ev.on('explosion', (e) => {
+        if (this.near) this.tar.onBlast(e.position, e.radius > 30 ? 'huge' : 'medium');
+      }),
       ev.on('impact', (e) => {
         if (this.near && e.other?.data) this.skel.onImpact(e.other.data, e.other.id, e.speed, e.position);
       }),

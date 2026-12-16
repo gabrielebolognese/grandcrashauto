@@ -351,6 +351,11 @@ export class TarPits {
     const o = ctx.origin.offset;
     const cx = p.p.ax - o.x;
     const cz = p.p.az - o.z;
+    // already burning: a small one only keeps it going (the blast and its legacy event arrive together)
+    if (p.burn > 5 && !big) {
+      p.burn = Math.max(p.burn, 45);
+      return;
+    }
     p.burn = Math.max(p.burn, big ? 90 : 45);
     this.stats.fires++;
     const fires = big ? 5 : 2;

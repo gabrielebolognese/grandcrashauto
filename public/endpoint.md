@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 612 · 2026-12-17
+Endpoint version: 613 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8012,6 +8012,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v613 · 2026-12-17:** Fly or drive fast past the giant ribs in the Bone wastes and each one sings its note and lights up: a slalom through a rib cage plays a tune. Cage ribs are now ~100 m apart for jet slaloms. Try: ribs go air viper speed 190.
 
 - **v612 · 2026-12-17:** Standing near a huge water impact? Its spray curtain or dome now comes down on you as a short downpour, and free ships rise and fall as the ring waves pass. Try: splash cataclysm ahead 400.
 

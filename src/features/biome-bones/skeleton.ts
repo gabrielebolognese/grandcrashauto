@@ -74,6 +74,8 @@ export interface RBone {
   /** ride: the bone whose A this one copies. */
   rideOf: number;
   bellT: number;
+  /** Low-quality LOD: hidden while far (standing ribs only). */
+  hidden: boolean;
   /** Colliders: built (true) at the current pose. */
   colOn: boolean;
   colDirty: boolean;
@@ -478,7 +480,7 @@ export class NearSkeleton {
       const go = geoOf[r.i];
       const gid = go === -1 ? gidVert : go === -2 ? gidSkull : gidU[go];
       r.iid = mesh.addInstance(gid);
-      const k = this.tint * (0.94 + 0.1 * (((r.i * 0.7548776662) % 1 + 1) % 1));
+      const k = this.baseTint(r);
       mesh.setColorAt(r.iid, _col.setRGB(k, k * 0.985, k * 0.97));
       mesh.setMatrixAt(r.iid, r.rest);
       if (r.def.pre) r.state = ST.down;
@@ -489,6 +491,11 @@ export class NearSkeleton {
     this.host.ctx.engine.scene.add(mesh);
     compileBeforeShow(this.host.ctx, [mesh]);
     this.ready = true;
+  }
+
+  /** A bone's instance tint (the flash multiplies it). */
+  baseTint(r: RBone): number {
+    return this.tint * (0.94 + 0.1 * (((r.i * 0.7548776662) % 1 + 1) % 1));
   }
 
   private newBone(i: number, def: BoneDef): RBone {
@@ -521,6 +528,7 @@ export class NearSkeleton {
       T: 1,
       rideOf: -1,
       bellT: -1e9,
+      hidden: false,
       colOn: false,
       colDirty: true,
       chain: -1,
@@ -622,6 +630,7 @@ export class NearSkeleton {
   /** Start a vertebra / femur / deck drop (gravity + tumble, lands on the ground under it). */
   drop(b: RBone, delay = 0): void {
     if (b.state !== ST.standing) return;
+    this.unhide(b);
     b.state = ST.falling;
     b.anim = AN.drop;
     b.t = -delay;
@@ -637,7 +646,7 @@ export class NearSkeleton {
     b.landY = this.ground(b.c.x, b.c.z) + Math.max(2, b.size * 0.22);
     const a = Math.random() * Math.PI * 2;
     b.axis.set(Math.cos(a), 0, Math.sin(a));
-    b.spin = (0.15 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1);
+    b.spin = (0.07 + Math.random() * 0.18) * (Math.random() < 0.5 ? -1 : 1);
     b.colDirty = true;
     if (!this.moving.includes(b.i)) this.moving.push(b.i);
     // what hangs on it: ribs fold, bridge ribs / decks ride, femurs on a tibia drop
@@ -650,8 +659,16 @@ export class NearSkeleton {
     }
   }
 
+  /** A LOD-hidden bone that starts to move shows again. */
+  private unhide(b: RBone): void {
+    if (!b.hidden) return;
+    b.hidden = false;
+    if (this.mesh && b.iid >= 0) this.mesh.setVisibleAt(b.iid, true);
+  }
+
   /** Ride another bone's fall (decks, bridge ribs): A follows it. */
   private ride(b: RBone, of: RBone): void {
+    this.unhide(b);
     b.state = ST.falling;
     b.anim = AN.ride;
     b.rideOf = of.i;
@@ -667,6 +684,7 @@ export class NearSkeleton {
   /** Fold an arc / wing bone about its end in the ground: the top swings over toward where it leans. */
   fold(b: RBone, delay = 0): void {
     if (b.state !== ST.standing) return;
+    this.unhide(b);
     // pivot = the far end (b.c set at build), top = the first capsule start
     const P = b.c;
     _a.set(b.caps[0], b.caps[1], b.caps[2]);

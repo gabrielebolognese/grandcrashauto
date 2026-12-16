@@ -36,6 +36,18 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _rel = new THREE.Vector3();
 const _site = { i: 0, j: 0 };
+const _col = new THREE.Color();
+
+/** Snap a pitch to A minor pentatonic (A C D E G): a slalom through a cage plays a tune, never a cluster. */
+function pentatonic(f: number): number {
+  const deg = [0, 3, 5, 7, 10, 12];
+  const n = 12 * Math.log2(f / 55);
+  const oct = Math.floor(n / 12);
+  const r = n - oct * 12;
+  let best = 0;
+  for (const d of deg) if (Math.abs(d - r) < Math.abs(best - r)) best = d;
+  return 55 * Math.pow(2, (oct * 12 + best) / 12);
+}
 const _bs: BridgeSite = { i: 0, j: 0, ax: 0, az: 0, yaw: 0, ux: 1, uz: 0 };
 
 interface Wreck {
@@ -66,6 +78,11 @@ export class Skeletons implements SkelHost {
   private owners: NearSkeleton[] = [];
   private order: number[] = [];
   private mix = newBiomeMix();
+  /** Ribs lit after ringing: [skeleton, bone, time left]. */
+  private flashes: { sk: NearSkeleton; b: RBone; t: number }[] = [];
+  private organT = 0;
+  private organDt = 0;
+  private organP = new THREE.Vector3();
 
   constructor(readonly ctx: GameContext) {
     this.material = boneMaterial(ctx);
@@ -280,11 +297,73 @@ export class Skeletons implements SkelHost {
     if (this.time - b.bellT < BC.bellCooldown) return;
     b.bellT = this.time;
     if (b.def.role === 'skull' || b.def.role === 'deck') return;
-    const freq = Math.max(26, Math.min(340, BC.bellK / Math.max(20, b.len)));
+    const freq = pentatonic(Math.max(26, Math.min(340, BC.bellK / Math.max(20, b.len))));
     this.stats.ribsRung++;
     this.ctx.events.emit('bones.sfx', { kind: 'bell', position: at.clone(), freq, gain: Math.max(0.35, Math.min(1, amount / 30000)) });
+    this.flash(sk, b);
     // a puff of bone dust where it was struck
     this.dust.puff(at.x, at.y, at.z, (Math.random() - 0.5) * 6, 2, (Math.random() - 0.5) * 6, Math.max(6, b.size * 0.25), b.size * 0.03, 8, 0.45, 0.05, 0.4);
+  }
+
+  /** A rung bone glows bright for a moment (instance colour > 1, fading). */
+  private flash(sk: NearSkeleton, b: RBone): void {
+    if (!sk.mesh || b.iid < 0 || b.state === ST.gone) return;
+    const f = this.flashes.find((x) => x.b === b);
+    if (f) f.t = 0.7;
+    else if (this.flashes.length < 48) this.flashes.push({ sk, b, t: 0.7 });
+  }
+
+  private stepFlashes(dt: number): void {
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const f = this.flashes[i];
+      f.t -= dt;
+      const mesh = f.sk.mesh;
+      if (!mesh || f.b.iid < 0 || f.b.state === ST.gone) {
+        this.flashes.splice(i, 1);
+        continue;
+      }
+      const k = f.t > 0 ? 1 + 1.4 * (f.t / 0.7) * (f.t / 0.7) : 1;
+      const base = f.sk.baseTint(f.b);
+      mesh.setColorAt(f.b.iid, _col.setRGB(base * k, base * k * (0.985 + 0.02 * (k - 1)), base * k * 0.97));
+      if (f.t <= 0) this.flashes.splice(i, 1);
+    }
+  }
+
+  /**
+   * The Rib Organ: going fast past the ribs of a cage (within 45 m), each one sings its note as you pass and lights up:
+   * a slalom plays a tune. Checked 10× a second against the focus.
+   */
+  private organ(dt: number): void {
+    this.organDt += dt;
+    if ((this.organT -= dt) > 0) return;
+    this.organT = 0.1;
+    const ctx = this.ctx;
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    // speed of the focus (any mode): ABSOLUTE positions, so origin shifts don't count; teleports are ignored
+    const o = ctx.origin.offset;
+    const ax = f.x + o.x;
+    const ay = f.y;
+    const az = f.z + o.z;
+    const speed = Math.sqrt((ax - this.organP.x) ** 2 + (ay - this.organP.y) ** 2 + (az - this.organP.z) ** 2) / Math.max(1e-3, this.organDt);
+    this.organP.set(ax, ay, az);
+    this.organDt = 0;
+    if (!(speed > 25 && speed < 1500)) return;
+    for (const sk of this.near.values()) {
+      if (!sk.ready) continue;
+      sk.toRelLocal(f.x, f.y, f.z, _rel);
+      if (_rel.x < sk.min.x - 60 || _rel.x > sk.max.x + 60 || _rel.z < sk.min.z - 60 || _rel.z > sk.max.z + 60 || _rel.y > sk.max.y + 60) continue;
+      for (const b of sk.bones) {
+        if (b.state !== ST.standing || (b.def.role !== 'rib' && b.def.role !== 'tusk' && b.def.role !== 'finger' && b.def.role !== 'leg')) continue;
+        if (this.time - b.bellT < 1.2) continue;
+        const d = sk.distTo(b, _rel.x, _rel.y, _rel.z);
+        if (d > 45 || d < 0) continue;
+        sk.toLocal(_rel, _w);
+        b.bellT = this.time;
+        this.stats.ribsRung++;
+        this.ctx.events.emit('bones.sfx', { kind: 'bell', position: _w.clone(), freq: pentatonic(Math.max(26, Math.min(340, BC.bellK / Math.max(20, b.len)))), gain: 0.55 * (1 - d / 45) + 0.25 });
+        this.flash(sk, b);
+      }
+    }
   }
 
   /** A bone's HP ran out: vertebrae give way (a chain), everything else shatters. */
@@ -560,6 +639,7 @@ export class Skeletons implements SkelHost {
     if ((this.scanT -= realDt) <= 0) {
       this.scanT = BC.scanEvery;
       this.scan();
+      this.lodRibs();
     }
     const cam = this.camAbs(_v);
     for (const sk of this.near.values()) {
@@ -592,7 +672,32 @@ export class Skeletons implements SkelHost {
       this.colT = BC.colEvery;
       this.refreshColliders();
     }
+    this.organ(realDt);
+    this.stepFlashes(realDt);
     this.stats.near = this.near.size;
+  }
+
+  /** Low quality: every 2nd standing rib hidden beyond 1 km (the cage still reads; half the triangles). */
+  private lodRibs(): void {
+    const low = this.ctx.quality.level === 'low';
+    const cam = this.ctx.engine.camera.position;
+    for (const sk of this.near.values()) {
+      if (!sk.ready || !sk.mesh) continue;
+      sk.toRelLocal(cam.x, cam.y, cam.z, _rel);
+      for (const b of sk.bones) {
+        if (b.def.role !== 'rib' || b.state !== ST.standing || b.iid < 0) continue;
+        let show = true;
+        if (low && b.i % 2) {
+          const dx = b.caps[0] - _rel.x;
+          const dz = b.caps[2] - _rel.z;
+          show = dx * dx + dz * dz < 1000 * 1000;
+        }
+        if (b.hidden !== !show) {
+          b.hidden = !show;
+          sk.mesh.setVisibleAt(b.iid, show);
+        }
+      }
+    }
   }
 
   /** The nearest ≤ maxCapsules capsules within colRadius of the focus, over every near skeleton. */

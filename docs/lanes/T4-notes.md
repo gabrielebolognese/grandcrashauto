@@ -668,7 +668,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `bones`, `ribs go [air]`, `spine go [car|air]`, `skeleton collapse|list|go`, `tarpit [go|ignite|erupt]`;
     places bones.cathedral / skullArena / spineBridge; target words ribs / skull / spine bridge / tar; aim provider
     (cage at 45 % height); god items Chaos → Bone wastes; Codex B17; fragment B17.md; `?bonestest`.
-  - Unverified in a browser (user rule): every bit of it (layout proportions, drape, the arena trimesh, bubble shader).
+  - **Rib Organ** (the surprise): going > 25 m/s within 45 m of a rib / tusk / finger / leg rings it (pitch snapped
+    to A minor pentatonic, 1.2 s per bone) and flashes it (instance colour × up to 2.4, 0.7 s): a slalom plays a tune.
+    Speed = the focus' ABSOLUTE displacement per 0.1 s (any mode). Low quality hides every 2nd standing rib > 1 km.
+  - The one B17 smoke run (`--params bonestest --scenario idle --seconds 240`): boot clean, no page / shader errors, the
+    orange sky + ash over the wastes; the queued chain's results were not logged, so the near build, drape, collapse,
+    arena trimesh and the tar shader are UNVERIFIED in a browser (re-read before changing them).
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`

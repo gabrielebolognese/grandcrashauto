@@ -300,11 +300,12 @@ function titanbeast(): SkeletonLayout {
     spine.push(bones.length);
     bones.push(v);
   }
-  // the cage: a rib pair on every back vertebra, the widest in the middle (gone around the gap)
+  // the cage: a rib pair on every 2nd back vertebra (~100 m gaps: a jet slaloms them), the widest in the middle,
+  // gone around the gap
   for (const bi of spine.slice()) {
     const vb = bones[bi];
     const x = vb.pts[0];
-    if (x < -650 || x > 440 || (x > gapLo - 70 && x < gapHi + 70)) continue;
+    if (x < -650 || x > 440 || (x > gapLo - 70 && x < gapHi + 70) || vb.i % 2) continue;
     const c: V3 = [x, vb.pts[1] - vb.r0 * 0.35, vb.pts[2]];
     const prof = Math.sin((Math.PI * (x + 650)) / 1090);
     for (const side of [-1, 1]) {
@@ -345,7 +346,8 @@ function titanbeast(): SkeletonLayout {
     const b: V3 = [a[0] + Math.cos(ang) * 760, BURY, a[2] + Math.sin(ang) * 760];
     bones.push(arcBetween(a, b, 330, 300, 30, 8, 'tusk', -1, HP.tusk));
   }
-  return { species: 1, name: 'Titanbeast', bones, spine, height: 900, radius: 600, flyA: [-760, 380, 0], flyB: [480, 380, 0], skull: skullIdx };
+  // the fly line: 130 m off the spine axis (clear of the rising tail, between the legs and the cage wall)
+  return { species: 1, name: 'Titanbeast', bones, spine, height: 900, radius: 600, flyA: [-760, 380, 130], flyB: [480, 380, 130], skull: skullIdx };
 }
 
 /** Skywing: spread wing bones 3 km span, half sunk; a low body, a long neck, a beaked skull. */
