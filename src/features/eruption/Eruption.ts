@@ -421,12 +421,26 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     return Math.sqrt((c.x - lx) ** 2 + (c.z - lz) ** 2);
   }
 
+  /** ?eruptiontest: a fast paroxysm right after autostart (the one smoke run draws every eruption shader). */
+  private testRun = typeof location !== 'undefined' && new URLSearchParams(location.search).has('eruptiontest');
+
+  private runTest(): void {
+    this.testRun = false;
+    const S = EC.scales;
+    S.paroxysm.unrest = [2, 2.5];
+    S.paroxysm.flowsAt = [5, 6];
+    const spot = this.raiseSpot('big', 7000);
+    const rec = spot ? this.raise(spot.ax, spot.az, 'big') : null;
+    if (rec) this.erupt(rec.id, 'paroxysm', 1);
+  }
+
   update(dt: number): void {
     const ctx = this.ctx;
     const perf = ctx.perf;
     if (this.perfId >= 0) perf?.begin?.(this.perfId);
     try {
       if (dt > 0) this.time += dt;
+      if (this.testRun && this.time > 1.5 && ctx.game.state === 'driving') this.runTest();
       // delayed starts
       for (let i = this.pending.length - 1; i >= 0; i--) {
         const p = this.pending[i];
@@ -450,6 +464,7 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
         if (!r.ended) this.step(r, dt);
         if (r.ended) ended++;
       }
+      if (this.runs.length) this.ashIngestion(dt);
       if (ended) {
         let j = 0;
         for (const r of this.runs) if (!r.ended) this.runs[j++] = r;
@@ -852,6 +867,14 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     const S = this.ctx.features.stormstrike;
     const P = this.puffs.plumes[r.plume];
     if (!S?.ashBolt || !P) return;
+    // a plane flying inside the column draws the bolts (E03: St. Elmo's warning, then the strike on a part)
+    if (this.planeIn(r, vx, vz) > 0 && Math.random() < EC.planeBolt && S.strikePlayer()) {
+      P.flash = 1;
+      P.fx = this.planePos.x;
+      P.fy = this.planePos.y;
+      P.fz = this.planePos.z;
+      return;
+    }
     const top = r.top;
     const h = rr(0.3, 0.92) * top;
     const hf = Math.min(1.1, h / Math.max(500, r.hc));
@@ -879,6 +902,66 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     P.fz = (_a.z + _b.z) * 0.5;
     // thunder for the cloud-to-cloud ones (ground bolts get theirs from E03)
     if (!ground && d < 30000) this.ctx.events.emit('lightning', { position: _ev.set(P.fx, P.fy, P.fz), intensity: Math.max(0.15, Math.min(1, 1 - d / 26000)) });
+  }
+
+  private readonly planePos = new THREE.Vector3();
+
+  /**
+   * Is the player's plane inside this eruption's cloud? 2 = in the column, 1 = under / in the umbrella layer, 0 = no.
+   * (planePos = its LOCAL position.)
+   */
+  private planeIn(r: Run, vx: number, vz: number): number {
+    const ctx = this.ctx;
+    if (ctx.game.mode !== 'plane' || !ctx.planes || ctx.planes.crashed) return 0;
+    const s = ctx.planes.state;
+    if (!s) return 0;
+    const P = this.puffs.plumes[r.plume];
+    if (!P?.on) return 0;
+    const p = this.planePos.copy(s.position);
+    const h = p.y - P.y;
+    if (h < -300 || h > r.top + 400) return 0;
+    const hc = Math.max(500, r.hc);
+    const hh = Math.max(0, Math.min(h, r.top));
+    const sh = Math.min(1.1, hh / hc) * (hh / EC.rise) * 0.5;
+    const ax = vx + P.wx * sh, az = vz + P.wz * sh;
+    const d = Math.sqrt((p.x - ax) ** 2 + (p.z - az) ** 2);
+    if (d < (P.r0 + P.widen * hh) * 1.15) return 2;
+    if (r.top > hc * 0.75 && h > hc * 0.7) {
+      const tb = r.t - Math.max(0, r.blastT);
+      const R = Math.min(r.cfg.umbrella, 600 + EC.spread * tb);
+      if (d < R) return 1;
+    }
+    return 0;
+  }
+
+  private ashT = 0;
+  private ashOut = 0;
+  private ashEngines = 0;
+
+  /** Flying through the ash: the engines choke one after another (BA 9 style), the windscreen goes dark. */
+  private ashIngestion(dt: number): void {
+    let inside = 0;
+    const off = this.ctx.origin.offset;
+    for (const r of this.runs) {
+      if (r.ended || r.blastT < 0) continue;
+      inside = Math.max(inside, this.planeIn(r, r.rec.ax - off.x, r.rec.az - off.z));
+    }
+    if (!inside) {
+      this.ashOut += dt;
+      if (this.ashOut > 5) this.ashT = this.ashEngines = 0;
+      return;
+    }
+    this.ashOut = 0;
+    this.ashT += dt * (inside === 2 ? 1.6 : 1);
+    const need = EC.ashEngine * (1 + this.ashEngines);
+    if (this.ashT < need || this.ashEngines >= 2) return;
+    try {
+      this.ctx.planes.explodeEngine(this.ashEngines);
+    } catch {
+      /* a plane without that engine */
+    }
+    this.ashEngines++;
+    this.ctx.events.emit('toast', { text: this.ashEngines === 1 ? '🌋 Ash in the engines: one just flamed out!' : '🌋 Another engine chokes on the ash: get out of the cloud!', ms: 2600 });
   }
 
   private startFlows(r: Run): void {

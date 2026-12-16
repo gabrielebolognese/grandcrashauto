@@ -321,6 +321,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     broke it; the Root Gate built + broke (director wide shot of the dust wall). The arena steps did not fit in the
     300 s window (SwiftShader ≈ 0.15× real time): the stump builder / topple are unverified in a browser.
 
+- **E01 Volcano eruption** — `src/features/eruption/` (feature `eruption`, fx slot order 3, ids ['E01'];
+  `ctx.features.eruption` = the EruptionSystem: `erupt / stop / restore / status / volcanoes / raise / bomb`).
+  - `volcanoes.ts`: VolcanoSource. **B09 hasn't landed** → `LocalVolcanoes` RAISES cones with W06 modifiers (3 stacked
+    mounds R / 0.55R / 0.28R × 0.45 / 0.35 / 0.25 H = concave stratovolcano + a crater; sizes small/big/huge in
+    `EC.raise`), refused within R of the city / airport flat zones. `B09Volcanoes` duck-types `ctx.features.volcanoes`
+    (`near/get/setState/ventPoints/fallLines/blowApart`, records ABSOLUTE; TODO(B09) types) and wins when present.
+    Fall lines: `fallLinesJob` (8 rim lines, steepest descent smoothed with the heading, 140 m steps, stops on flats /
+    water / 10 km) sliced through `ctx.tasks('eruption')`, started at raise / unrest. `blowApart` (local) = 2 craters
+    (0.38R × 0.55H + inner 0.2R × 0.25H: a bowl, not a central bump). `heal(id)` re-adds W06-evicted mods (cap 96).
+    A full world restore (`damage.restored` without `near`) clears W06 mods → the raised cones + records go.
+  - `Eruption.ts`: one Run per eruption: unrest (shake, steam from vents, slope dust, rockfall rollers, glow ×3, groans via
+    `wonders.sfx`, rumble via `meteors.sfx` roar) → [silence (paroxysm) → detonate] / blast (F01 'ash', F02 ring,
+    slow-mo < 10 km, director) → plinian (column front `top` += jet·(1 − top/hc)^0.55, fountain in the fx glow pool,
+    bombs with downwind bias, ash lightning) → collapse (Flows) → waning → cooldown (rest 8–15 min for chaos).
+    Limits: 1 paroxysm, ≥ 'eruption' exclusive within 30 km, ≤ 2 runs (phones 1): a new one ends the oldest. Triggers:
+    `damage.hit` radius ≥ 45 in a crater (≥ 300 → paroxysm), `meteorImpact` big+, chaos `eruption` + `volcanobirth`
+    (Mayhem+: raise + erupt), god items (Chaos → Volcano), spawnables `volcano.raise` / `volcano.wake`.
+    W07 `volcanic` sky pushed under the umbrella (one handle, weight via `env.skyOverride.setHandleWeight`).
+    Extra touch: planes in the cloud: bolts go for your plane (E03 `strikePlayer`, 40 %), ash chokes engines
+    (`ashEngine` s, then 2×), bombs / ejecta that pass within r + 14 m hit it. `?eruptiontest` = fast paroxysm.
+  - `AshPuffs.ts`: ONE billboard draw for column / umbrella / flows / steam / dust + additive glows (premultiplied,
+    `aR.y` = additive), sorted far → near every frame (Float64 keys = quantised depth·1024 + index, unused = Infinity),
+    squashed + hazed like the wonders (TERRAIN_UNIFORMS.uTSquash, WONDER_UNIFORMS.uWHaze). Kind 1 = column puff,
+    kinematic from its Plume (vent, top, hc, wind aloft: the column bends downwind; past ck·hc it spreads radially =
+    umbrella); `release(p)` turns them into free puffs. Plume `used` (allocated) vs `on` (lit at the blast).
+    Lightning light = per-plume flash position + intensity (vertex Gaussian). Caps 96 / 200 / 480.
+  - `Bombs.ts`: SoA pool 200 (bomb / roller / ejecta) drawn with F04's `MeteorMesh(cap, 'eruption')` + `Trail({rib 48…})`
+    (both now take capacity + name: my meteors refactor). Ground cached per bomb, re-sampled near the ground. Physical
+    bombs = Rapier balls (≤ 8 / phones 3, density capped at 60 t). Ejecta → `damage.rubble.addPile` + debris bursts.
+  - `Flows.ts`: ≤ 16 lobes on fall lines (ABSOLUTE fronts), v' = g(sinθ − 0.03cosθ) − 0.0004v² (the spec's 0.002 drag
+    capped flows at ~50 m/s: decision), width 300→900, puffs every 120 m, D01 'lava' every 0.25 s (its damage.hit
+    reaches terrain.breakAt = flattened forest; legacy event ≤ 1/s per lobe within 1.2 km so people fly), car shoved +
+    rolled, plane inside 1.5 s → engine. Over water: 1.5 km steam surge.
+  - E03 addition: `stormstrike.ashBolt(from, to, ground?, width?)` (violet COL_ASH; crawler = no impact; ground = bolt
+    kind without outcomes). Commands `erupt …`, `eruption status|stop|restore|volcanoes|raise|go|bomb` (NOT `volcano` /
+    `volcanoes`: B09 owns those names). Codex E01, fragment E01.md.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -412,5 +449,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
   tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
+- E01 follow-ups: when B09 lands, check its real API against `B09Volcanoes` (duck-typed field names, `near()` ABSOLUTE?)
+  and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). Island
+  paroxysm surprise (flank slab into the sea + E04 tsunami + pumice rafts) needs O02 islands / E04: raised cones in a lake
+  set `rec.island` (caldera only for now). E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands
+  (now meteors.sfx roar + wonders.sfx groans). D04 craters for bomb impacts are duck-typed (none until D04).
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

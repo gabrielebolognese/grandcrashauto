@@ -61,7 +61,7 @@ interface LocalExtra {
   lines: number[][] | null;
   lineJob: boolean;
   /** Modifier sources this cone added (eviction check). */
-  mods: { kind: 'crater' | 'trench' | 'mound'; ax: number; az: number; r: number; depth: number; rim?: number; source: string }[];
+  mods: { kind: 'crater' | 'trench' | 'mound'; ax: number; az: number; r: number; depth: number; rim?: number; source: string; shade?: number }[];
   blown: boolean;
 }
 
@@ -193,7 +193,7 @@ export class LocalVolcanoes implements VolcanoSource {
     const src = `eruption:${id}`;
     // concave stratovolcano: broad base + mid cone + steep summit (sum = H at the centre) + the crater
     const mods: LocalExtra['mods'] = [
-      { kind: 'mound', ax, az, r: R, depth: H * 0.45, source: src },
+      { kind: 'mound', ax, az, r: R, depth: H * 0.45, source: src, shade: 1 },
       { kind: 'mound', ax, az, r: R * 0.55, depth: H * 0.35, source: src },
       { kind: 'mound', ax, az, r: R * 0.28, depth: H * 0.25, source: src },
       { kind: 'crater', ax, az, r: cr, depth: cr * 0.6, rim: cr * 0.12, source: src },

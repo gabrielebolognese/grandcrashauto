@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 343 · 2026-12-16
+Endpoint version: 344 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4751,6 +4751,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v344 · 2026-12-16:** Raised volcanoes now wear dark basalt and ash. Fly a plane through an eruption cloud (Tab → Chaos → Volcano → Erupt nearest, then Fly to the nearest volcano): the violet lightning goes for you, ash chokes your engines one by one, lava bombs can hit you; pyroclastic flows now race down at 100+ m/s.
 
 - **v343 · 2026-12-16:** Become → Ships (or F near a boat / big ship from your car or on foot) puts you at the helm: W/S gas or engine telegraph, A/D rudder, Space crash stop, Shift OVERDRIVE, H horn, 1 anchor, C chase/bridge/bow/orbit/top-down; try 'ship speedboat at sea' or 'ship liner at sea; telegraph full; beach nearest'.
 

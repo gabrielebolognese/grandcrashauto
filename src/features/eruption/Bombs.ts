@@ -172,6 +172,9 @@ export class Bombs {
     if (dt > 0) {
       this.time += dt;
       const g = -9.81;
+      // your plane among the bombs (checked against every bomb / chunk this frame)
+      const ctx = this.ctx;
+      const plane = ctx.game.mode === 'plane' && ctx.planes && !ctx.planes.crashed ? ctx.planes.state?.position ?? null : null;
       for (let i = 0; i < this.n; i++) {
         this.age[i] += dt;
         if (this.age[i] > this.life[i]) {
@@ -191,6 +194,15 @@ export class Bombs {
         this.pz[i] += this.vz[i] * dt;
         this.ang[i] += this.spin[i] * dt;
         if (this.kind[i] !== BombKind.Roller) this.heat[i] = Math.max(0.55, this.heat[i] - dt * 0.025);
+        if (plane && this.kind[i] !== BombKind.Roller) {
+          const hr = r + 14;
+          const ddx = this.px[i] - plane.x, ddy = this.py[i] - plane.y, ddz = this.pz[i] - plane.z;
+          if (ddx * ddx + ddy * ddy + ddz * ddz < hr * hr) {
+            this.hitPlane(i);
+            this.kill(i--);
+            continue;
+          }
+        }
         if (this.vy[i] > 0 && this.age[i] < 0.5) continue;
         const gy = this.ground(i);
         if (this.py[i] - r * 0.6 > gy) continue;
@@ -304,6 +316,21 @@ export class Bombs {
       const cap = ctx.quality.isMobile ? EC.physCapPhone : EC.physCap;
       if (dp < EC.physReach && this.phys.length < cap) this.makePhys(x, y + this.r[i] + 0.5, z, this.vx[i] * 0.4, 3, this.vz[i] * 0.4, this.r[i] * 0.8, this.seed[i]);
     }
+  }
+
+  /** A bomb / chunk went through your plane: a blast on it, an engine (small bombs) or the whole plane (big ones). */
+  private hitPlane(i: number): void {
+    const ctx = this.ctx;
+    const D = this.r[i] * 2;
+    _p.set(this.px[i], this.py[i], this.pz[i]);
+    if (ctx.fx.blast) ctx.fx.blast({ position: _p, radius: 2.5 * D, fireball: Math.max(3, D), style: 'ash', shock: false, chunks: false, source: 'eruption.bomb' });
+    try {
+      if (this.kind[i] === BombKind.Ejecta || D >= 7) ctx.planes.explode();
+      else ctx.planes.explodeEngine(Math.random() < 0.5 ? 0 : 1);
+    } catch (err) {
+      reportError('[eruption] plane hit failed', err);
+    }
+    ctx.events.emit('toast', { text: D >= 7 ? '🌋 A lava bomb went right through you' : '🌋 Lava bomb hit: engine on fire', ms: 2200 });
   }
 
   private ejectaLand(i: number): void {

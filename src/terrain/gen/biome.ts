@@ -5,6 +5,7 @@ import { BIOME, CARVE, SURF } from './codes';
 import { genFromInfo, newGen, type TerrainInfo } from './height';
 import { noiseFor, sstep } from './noise';
 import { PAL } from './temperate';
+import { modShade } from './mods'; // T4 hook (E01): volcano cone shading
 
 /**
  * Ground colours, covers and surfaces for terrain vertices. PURE + worker-safe. Colours are sRGB bytes (the terrain
@@ -270,9 +271,17 @@ export function shadeAt(ax: number, az: number, info: TerrainInfo, ny: number, c
   } else if (carve === CARVE.fill) {
     blend(PAL.grass, 0.5);
   }
+  // T4 hook (E01): a raised volcano cone (W06 mound with `shade`) wears dark basalt on its steep faces, ash elsewhere
+  const vs = carve === CARVE.road ? 0 : modShade(ax, az);
+  if (vs > 0) {
+    blend(steep > 0.35 ? VOLC_ROCK : VOLC_ASH, vs);
+    if (vs > 0.5) surf = SURF.rock;
+  }
 
   return finish(jit, biome, surf, 0.11);
 }
+const VOLC_ROCK: RGB = [58, 52, 50]; // T4 hook (E01)
+const VOLC_ASH: RGB = [104, 97, 92]; // T4 hook (E01)
 
 function finish(jit: number, biome: number, surf: number, amount: number): Shade {
   const k = 1 + (jit - 0.5) * amount;

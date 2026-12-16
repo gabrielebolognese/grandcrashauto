@@ -184,7 +184,8 @@ export class Flows {
       const hl = Math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2) || 1;
       const len = Math.sqrt(hl * hl + (y1 - y0) ** 2);
       const sin = (y0 - y1) / len; // > 0 downhill
-      const a = 9.81 * sin - F.drag * L.v * L.v + (L.run < 600 ? 6 : 0);
+      const cos = hl / len;
+      const a = 9.81 * (sin - F.mu * cos) - F.drag * L.v * L.v + (L.run < 600 ? 6 : 0);
       L.v = Math.max(0, Math.min(F.vMax * L.power, L.v + a * dt));
       let move = L.v * dt;
       L.run += move;

@@ -105,7 +105,9 @@ export const EC = defineFeatureConfig('eruption', {
   sky: true,
   // ── pyroclastic flows ──
   flow: {
-    v0: 60, vMax: 160, drag: 0.002, w0: 300, w1: 900, h0: 120, h1: 400, runout: 10000,
+    // v' = g·(sinθ − mu·cosθ) − drag·v² (the spec's 0.002 capped the flows near 50 m/s even on 40° slopes: a
+    // fluidised flow is far slicker; mu = basal friction so they still die out on the plain)
+    v0: 60, vMax: 160, drag: 0.0004, mu: 0.03, w0: 300, w1: 900, h0: 120, h1: 400, runout: 10000,
     stopSlopeDeg: 3, stopV: 15, puffEvery: 120, damageEvery: 0.25, push: [30, 80] as [number, number], plane: 1.5,
     /** Over water: the flow runs on as a steam surge for this far (m). */
     surge: 1500,
@@ -137,5 +139,10 @@ export const EC = defineFeatureConfig('eruption', {
     /** Distance ahead of the camera (m) for an automatic volcano (car / flying). */
     ahead: [6500, 9000] as [number, number],
   },
+  // ── planes in the cloud (the extra touch) ──
+  /** Seconds inside the column / umbrella before an engine chokes on ash (then the next one at 2×). */
+  ashEngine: 4,
+  /** Share of the column's bolts that go for a plane flying inside it (E03 strikePlayer: St. Elmo, then the hit). */
+  planeBolt: 0.4,
   debug: false,
 });
