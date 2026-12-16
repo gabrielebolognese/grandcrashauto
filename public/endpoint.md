@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 201 · 2026-12-16
+Endpoint version: 202 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1431,7 +1431,9 @@ Jump to any place of the endless world in whatever you are, on the ground or 500
 meteor**, and arrive already moving. **Every place is listed and works from the first second**, discovered or not.
 A one-second **warp** (a hyperspace tunnel with the destination's name, distance and ring) covers the jump while the
 world streams in, then a white flash and a film-style **location caption** ("STONE ARCH · ring 2 · uncanny · 3 km
-up"). **Teleport takes 1–2 s: `wait 2` after it** (up to 3 s far out in a fresh ring; a meteor arrival ~7 s).
+up"). **Teleport takes 1–3 s** (the warp holds until the destination renders smoothly). Inside one script, `wait N`
+after a teleport counts from the arrival (`teleport highway; wait 2; blast huge ahead 700` = 2 s after you land);
+between separate calls, wait until `gca.json().features.teleport.busy` is false (or `wait 3`). A meteor ride adds ~7 s.
 
 How you arrive:
 - **Ground**: a car / truck rolls in at **60 km/h on the nearest road** (city streets, highways, country roads; on the
@@ -2910,6 +2912,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v202 · 2026-12-16:** The teleport warp now also hides its own first stall and holds until the destination renders smoothly (up to 3 s). In a command script, wait N after a teleport counts from the moment you land: try 'teleport highway; wait 2; blast huge ahead 700'.
 
 - **v201 · 2026-12-16:** Teleporting far out (Tab → Teleport, or 60 km away) no longer freezes a frame while the megastructures around you are worked out: they now settle nearest first in the background and the wonder at your gate stands within about a second (wonders go pyramid; wait 2; wonders hit pyramid).
 

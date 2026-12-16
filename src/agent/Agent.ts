@@ -275,6 +275,10 @@ export class Agent implements IAgent, ICommands {
 
   fixedUpdate(dt: number): void {
     this.simT += dt;
+    // T2 hook (ASK-T1-mxpyacyr): "wait N" after a teleport counts from the arrival: the queue holds while the warp covers
+    // the screen (Z02-b's calm-frame gate makes arrivals 0.6–3 s; "teleport X; wait 2; blast … ahead" stays right)
+    const tp = this.ctx.features.teleport;
+    if (this.queue.length && tp && (tp.phase === 'cover' || tp.phase === 'stream')) for (const q of this.queue) q.at += dt;
     // queued commands (exact game time)
     while (this.queue.length && this.queue[0].at <= this.simT + 1e-6) {
       const q = this.queue.shift()!;

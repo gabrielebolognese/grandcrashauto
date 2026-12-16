@@ -191,6 +191,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (once per teleport, after OUR origin re-centre, G02 owns the cover, Z09's boom should listen to `teleport.arrived`
   and skip alt 'meteor'); Teleporter / GodMenu / MapScreen (place card shown 300 ms → prefetch) call it typed. New
   teleport options: `as <playable>` (become behind the cover), `exact` (no road search / run-up), `y Y` (deck height).
+- **Z02-b (T1's teleport hooks, adopted + refined)**: Teleporter holds `ctx.ui.holdCover('teleport')` (6 ms ctx.tasks
+  budget + perf '· behind the fade') from one frame BEFORE the anchor (perf counts an interval covered only when the
+  cover was up at BOTH ends; the anchor waits one frame for it, `opaque` flag) through the reveal frame (released by the
+  next uiUpdate; abort / dispose release at once). `ready()` also waits for `engine.calmFrames >= 3` (≤ maxWaitS), so
+  arrivals take 0.6–3 s. The ☄ ride is on camera: no hold there. **T2 hook in `src/agent/Agent.ts` fixedUpdate**: the
+  command queue holds while the warp is up (phase cover / stream): `teleport X; wait 2; …` counts from the arrival
+  (every lane's TRY IT / endpoint scene relies on that). Separate gca.do calls: poll `features.teleport.busy`.
 - **G14 slice A, bookmarks** (feature `src/features/bookmarks/`, name 'bookmarks', ids ['G14'], `ctx.features.bookmarks:
   BookmarksApi`): `codec.ts` (bm1 = deflate-raw via CompressionStream, async; bm0 = plain base64url JSON, sync; `codeOf`
   finds a code in a link), `Bookmarks.ts` (capture = core.time + core.weather (else `env.weather.kind`) + ONE line

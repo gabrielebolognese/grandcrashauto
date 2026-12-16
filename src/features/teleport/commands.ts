@@ -10,7 +10,7 @@ import type { AltChoice, TeleportOpts, Teleporter } from './Teleporter';
 export const TELEPORT_DOC =
   'teleport <place id | name> [alt ground|500|3000|10000|meteor] [foot | as <playable>] [speed m/s] [heading deg] [exact] [y Y] · ' +
   'teleport at <X> <Z> [alt …] (ABSOLUTE coordinates; agl N works too) · teleport biome <key> [alt …] · teleport random [ring N] [alt …] · ' +
-  'any place, discovered or not, in whatever you are; takes 1–2 s (wait 2 after it; a meteor arrival ~7 s): ' +
+  'any place, discovered or not, in whatever you are; takes 1–3 s (in a script, wait N after it counts from the arrival; a meteor ride adds ~7 s): ' +
   'cars roll in at 60 km/h on the nearest road, planes arrive level at cruise (2 km back facing the place when high up), ' +
   'on foot skydives from altitude, cars dropped from altitude fall (crash-first) · "places" lists every id';
 

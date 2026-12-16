@@ -100,6 +100,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private zSeq = 0;
   private waiters: ((s: string) => void)[] = [];
   private blocked = false;
+  /** Z02-b: the warp has finished fading in (opaque) and the anchor runs on the next frame. */
+  private opaque = false;
   private holdT = 0;
   private holdSpeed = 0;
   private cover: WarpCover | null = null;
@@ -209,8 +211,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } else if (this.phase !== 'cover') {
       this.phase = 'cover';
       this.t = 0;
+      this.opaque = false;
     }
-    return `teleporting to ${dest.name} (${dist})${this.meteor ? ' as a meteor: ~6 s ride' : this.alt > 0.5 ? `, ${altText(this.alt)}` : ''}${opts.asFoot ? ' on foot' : ''} · control in ~1–2 s`;
+    return `teleporting to ${dest.name} (${dist})${this.meteor ? ' as a meteor: ~6 s ride' : this.alt > 0.5 ? `, ${altText(this.alt)}` : ''}${opts.asFoot ? ' on foot' : ''} · control in ~1–3 s`;
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
@@ -226,21 +229,29 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   uiUpdate(realDt: number): void {
     const { ctx } = this;
-    ctx.ui.holdCover?.(OWNER, this.phase === 'stream'); // T1 hook (Z02-b): the warp is opaque: tasks 6 ms, perf flags stalls
+    // Z02-b (T1's IUI.holdCover): while the warp is opaque, ctx.tasks run their 6 ms budget under it and perf flags
+    // stalls as invisible ('· behind the fade'). On from the full fade-in to the reveal frame (released on the frame
+    // after it: the fade-out starts opaque). The ☄ ride is on camera: no hold there.
+    ctx.ui.holdCover?.(OWNER, this.phase === 'stream' || (this.phase === 'cover' && this.opaque));
     if (this.phase === 'idle') return;
     if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
     this.t += Math.min(0.1, realDt);
     if (this.phase === 'cover') {
-      if (this.t >= TP.coverInMs / 1000) {
-        try {
-          this.anchor();
-        } catch (err) {
-          reportError('[teleport] anchor failed', err);
-        }
-        this.phase = 'stream';
-        ctx.ui.holdCover?.(OWNER, true); // T1 hook (Z02-b): the anchor's own stall is under the opaque warp too
-        this.t = 0;
+      if (this.t < TP.coverInMs / 1000) return;
+      if (!this.opaque) {
+        // perf judges an interval covered only when the cover was up at BOTH of its ends: flag the warp one frame
+        // BEFORE the anchor, so the anchor's own stall (origin shift, become, place, fx clear) counts as invisible
+        this.opaque = true;
+        ctx.ui.holdCover?.(OWNER, true);
+        return;
       }
+      try {
+        this.anchor();
+      } catch (err) {
+        reportError('[teleport] anchor failed', err);
+      }
+      this.phase = 'stream';
+      this.t = 0;
       return;
     }
     if (this.phase === 'stream') {
@@ -425,7 +436,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       }
       if (!this.road && this.t < 1.6) ok = false;
     }
-    // T1 hook (Z02-b): and the destination renders smoothly (arrival streaming spikes stay under the warp, ≤ maxWaitS)
+    // Z02-b (T1): and the destination renders smoothly (3 calm frames in a row): the arrival streaming spikes
+    // (highways ~125 ms, structures ~270 ms) stay under the warp. Capped by maxWaitS (SwiftShader is never calm).
     if (ok && ctx.engine.calmFrames < 3) ok = false;
     return ok;
   }
@@ -597,6 +609,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private abort(why: string): void {
     if (this.phase === 'ride') this.endRide();
     this.cover?.hide(0);
+    this.ctx.ui.holdCover?.(OWNER, false); // the warp is gone at once (a normal reveal releases on the next frame)
     this.finish(`error: teleport cancelled (${why})`);
   }
 
@@ -720,6 +733,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   dispose(): void {
     if (this.phase !== 'idle') this.abort('unloaded');
+    this.ctx.ui.holdCover?.(OWNER, false); // no uiUpdate after this: never leave the tasks budget / perf flag on
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.cover?.dispose();
