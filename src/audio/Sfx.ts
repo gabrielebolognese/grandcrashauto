@@ -28,6 +28,15 @@ const WHEEL_T = [0, 0.38, 0.66, 0.86, 1.0];
 const WHEEL_A = [1, 0.6, 0.38, 0.22, 0.12];
 const VOCAL_Q = [5, 8, 10];
 const VOCAL_G = [3, 1.65, 0.9];
+/** F11 ships: the ring of an empty steel hull (plate-like inharmonic modes), the engine-room repeater bell, the shaft clunk. */
+const HULL_R = [1, 1.59, 2.14, 2.65, 3.91];
+const HULL_A = [1, 0.75, 0.55, 0.4, 0.25];
+const BELL_R = [1, 2.0, 2.76, 5.4];
+const BELL_A = [1, 0.45, 0.3, 0.12];
+const BELL_T = [0.5, 0.35, 0.25, 0.12];
+const CLUNK_R = [1, 2.41, 3.93];
+const CLUNK_A = [1, 0.55, 0.3];
+const CLUNK_T = [0.7, 0.45, 0.25];
 
 const VOWELS: Record<string, [number, number, number]> = {
   a: [800, 1200, 2500],
@@ -2139,6 +2148,213 @@ export class Sfx {
     }
     this.grains(v, d, t, 'white', 'bandpass', wood ? 1700 : mat === 'soft' ? 800 : 2600, wood ? 1.4 : 0.9, g);
     if (glass) for (let k = 0; k < 4; k++) this.play(v, d, t + rnd(0.2, S * 0.4), pick(this.bank.glass), rnd(0.8, 1.4), a * 0.35);
+    return true;
+  }
+
+  // ──────────── ships (F11 slice 5: T7 SH02 shipImpact / ships.horn / shipTelegraph) ────────────
+  /**
+   * A hull hits something hard. k 0..1 = the hit (log energy), sz 0..1 = the hull (jet ski → supertanker), other:
+   * 0 = the world (pier, rocks, a shore), 1 = another hull (two steel boxes ring), 2 = small stuff (cars, debris).
+   * The hull BOOMS (a thump + the inharmonic ring of an empty steel box: lower and longer the bigger she is), plates
+   * crumple (baked crunch slowed down), hard hits tear steel and pop rivets, the bow wave slaps back; `groan` adds the
+   * girder's groan (AI / thrown ships: the one you drive has SH02's own).
+   */
+  shipHit(pos: Vec3Like, k: number, sz: number, other: number, level: number, ref: number, maxDist: number, groan: boolean): boolean {
+    const v = this.voice('sfx', 9, pos, { send: 0.4 + 0.35 * sz, ref, maxDist });
+    if (!v) return false;
+    this.count('shipHit');
+    const t = this.now + 0.005;
+    const d = this.farLp(v, this.sp.dist);
+    const a = level * (0.3 + 0.7 * k);
+    const fk = 1.35 - 0.85 * sz;
+    const ring = 0.6 + 1.6 * sz;
+    this.thump(v, d, t, a, 75 * fk, 20, 0.2 + 0.7 * sz + 0.35 * k);
+    this.noise(v, d, t, 'brown', 'lowpass', 1100 * fk, 110, 0.7, a * 0.75, 0.003, 0.25 + 0.5 * sz + 0.3 * k);
+    if (other !== 2) {
+      const f0 = rnd(52, 74) * fk;
+      this.partials(v, d, t, f0, HULL_R, HULL_A, [1.6 * ring, 1.1 * ring, 0.75 * ring, 0.5 * ring, 0.32 * ring], a * 0.2);
+      // the other hull answers a semitone or four away
+      if (other === 1) this.partials(v, d, t + rnd(0.01, 0.04), f0 * rnd(1.22, 1.48), HULL_R, HULL_A, [1.3 * ring, 0.9 * ring, 0.6 * ring, 0.4 * ring, 0.25 * ring], a * 0.15);
+    }
+    this.play(v, d, t, pick(this.bank.crunch), rnd(0.3, 0.42) * (0.75 + 0.25 * fk), a * (0.45 + 0.55 * k), 2200 + 4000 * fk);
+    if (other === 0) this.play(v, d, t + 0.02, pick(this.bank.debris), rnd(0.45, 0.6), a * 0.45);
+    if (k > 0.45 && !this.play(v, d, t + 0.06, pick(this.bank.tear), rnd(0.32, 0.5) * fk, a * 0.9 * (k - 0.3))) {
+      this.noise(v, d, t + 0.06, 'white', 'bandpass', 2200 * fk, 1100 * fk, 5, a * 0.5 * (k - 0.3), 0.02, 0.5 + 0.5 * sz);
+    }
+    if (k > 0.3) {
+      // rivets popping along the seams
+      const g: Grain[] = [];
+      let tt = rnd(0.08, 0.2);
+      const n = 4 + Math.round(10 * k);
+      for (let i = 0; i < n; i++) {
+        g.push([tt, a * rnd(0.1, 0.3), rnd(0.004, 0.012)]);
+        tt += rnd(0.04, 0.22) * (1 + sz);
+      }
+      this.grains(v, d, t, 'white', 'bandpass', rnd(2600, 3800), 2.2, g);
+    }
+    // the bow wave slapping back against her
+    this.noise(v, d, t + 0.07, 'pink', 'bandpass', 800, 260, 0.8, a * 0.35 * (0.4 + sz), 0.04, 0.45 + 0.9 * sz);
+    if (groan && k > 0.3) {
+      const bp = v.add(this.ac.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.frequency.value = 170 * fk;
+      bp.Q.value = 2.2;
+      bp.connect(d);
+      const dur = 1.2 + 1.6 * k;
+      this.osc(v, bp, t + 0.05, 'sawtooth', 96 * fk, 34 * fk, dur, a * 0.55, 0.04, dur * 0.45, dur * 0.2);
+      this.osc(v, bp, t + 0.05, 'sawtooth', 103 * fk, 39 * fk, dur, a * 0.45, 0.05, dur * 0.45, dur * 0.2);
+    }
+    return true;
+  }
+
+  /** The engine room answers the telegraph: its repeater bell, duller (below decks), `n` rings from `at` (ctx time). */
+  shipBell(pos: Vec3Like, at: number, n: number, level: number, ref: number): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.35, ref, maxDist: 2500 });
+    if (!v) return false;
+    this.count('shipBell');
+    const ac = this.ac;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 2400;
+    lp.Q.value = 0.7;
+    lp.connect(this.farLp(v, this.sp.dist));
+    // the answering handle clunks into its notch, then the bell
+    this.noise(v, lp, at - 0.08, 'white', 'bandpass', 1800, 1800, 3, level * 0.25, 0.001, 0.02);
+    for (let i = 0; i < n; i++) this.partials(v, lp, at + i * 0.21, 880, BELL_R, BELL_A, BELL_T, level * 0.22);
+    return true;
+  }
+
+  /**
+   * A big slow diesel starts / reverses: compressed air blasts into the cylinders, the engine turns over and fires
+   * (chuffs speeding up), a rumble swells as she takes the load. k 0..1 = the order's size, sz = the hull.
+   */
+  shipAirStart(pos: Vec3Like, at: number, k: number, sz: number, level: number, ref: number): boolean {
+    const v = this.voice('sfx', 7, pos, { send: 0.3, ref, maxDist: 3000 });
+    if (!v) return false;
+    this.count('shipAirStart');
+    const d = this.farLp(v, this.sp.dist);
+    const a = level;
+    this.noise(v, d, at, 'white', 'highpass', 1400, 2600, 0.7, a * 0.55, 0.004, 0.22, 0.3);
+    this.noise(v, d, at, 'pink', 'bandpass', 700, 400, 1, a * 0.3, 0.01, 0.3, 0.25);
+    const g: Grain[] = [];
+    let tt = 0.55;
+    let gap = 0.42 * (0.8 + 0.4 * sz);
+    for (let i = 0; i < 7; i++) {
+      g.push([tt, a * (0.5 + 0.08 * i), 0.05 + 0.03 * sz]);
+      this.thump(v, d, at + tt, a * 0.6, 58 * (1.2 - 0.4 * sz), 34, 0.1 + 0.05 * sz);
+      tt += gap;
+      gap *= 0.8;
+    }
+    this.grains(v, d, at, 'brown', 'lowpass', 320, 0.8, g);
+    this.noise(v, d, at + tt, 'brown', 'lowpass', 160, 110, 0.7, a * 0.7 * (0.5 + 0.5 * k), 0.5, 1.1, 0.6);
+    return true;
+  }
+
+  /** More revs: the turbochargers spool up (a rising whine over rushing air), the rumble swells with it. k = the step. */
+  shipSpool(pos: Vec3Like, at: number, k: number, sz: number, level: number, ref: number): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.3, ref, maxDist: 2500 });
+    if (!v) return false;
+    this.count('shipSpool');
+    const d = this.farLp(v, this.sp.dist);
+    const a = level;
+    const w = 1 + 0.6 * k;
+    const fk = 1.15 - 0.3 * sz;
+    this.osc(v, d, at, 'sine', 480 * fk, (1500 + 900 * k) * fk, 2.4 * w, a * 0.12, 0.4, 1.1 * w, 1.2 * w);
+    this.osc(v, d, at, 'triangle', 240 * fk, (760 + 450 * k) * fk, 2.4 * w, a * 0.06, 0.5, 1 * w, 1 * w);
+    this.noise(v, d, at, 'pink', 'bandpass', 700, 2400, 1.4, a * 0.22, 0.6, 0.9 * w, 1 * w);
+    this.noise(v, d, at + 0.2, 'brown', 'lowpass', 140, 140, 0.7, a * 0.55 * k, 0.8, 1.2, 0.8);
+    return true;
+  }
+
+  /** STOP: the fuel rack slams shut (a hiss), the engine runs down (chuffs slowing), the rumble dies away. */
+  shipWindDown(pos: Vec3Like, at: number, k: number, sz: number, level: number, ref: number): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.3, ref, maxDist: 2500 });
+    if (!v) return false;
+    this.count('shipWindDown');
+    const d = this.farLp(v, this.sp.dist);
+    const a = level;
+    this.noise(v, d, at, 'white', 'highpass', 2000, 1200, 0.7, a * 0.3, 0.003, 0.15, 0.1);
+    const g: Grain[] = [];
+    let tt = 0.15;
+    let gap = 0.18 * (0.8 + 0.4 * sz);
+    for (let i = 0; i < 6; i++) {
+      g.push([tt, a * 0.45 * (1 - i / 7) * (0.5 + 0.5 * k), 0.06]);
+      tt += gap;
+      gap *= 1.3;
+    }
+    this.grains(v, d, at, 'brown', 'lowpass', 280, 0.8, g);
+    this.noise(v, d, at, 'brown', 'lowpass', 170, 70, 0.7, a * 0.5 * k, 0.05, 1.4);
+    return true;
+  }
+
+  /**
+   * Crash stop: the shaft clunks into reverse and the screws thrash astern (a cavitation roar beating with the
+   * blades), the whole hull shudders for `seconds`.
+   */
+  shipCavitation(pos: Vec3Like, at: number, seconds: number, sz: number, level: number, ref: number): boolean {
+    const v = this.voice('sfx', 8, pos, { send: 0.35, ref, maxDist: 3500 });
+    if (!v) return false;
+    this.count('shipCavitation');
+    const ac = this.ac;
+    const d = this.farLp(v, this.sp.dist);
+    const a = level;
+    const S = Math.max(1.5, seconds);
+    this.thump(v, d, at, a * 0.9, 70, 28, 0.35);
+    this.partials(v, d, at, 140 * (1.2 - 0.4 * sz), CLUNK_R, CLUNK_A, CLUNK_T, a * 0.18);
+    // the blade beat: one LFO on the gain the roar runs through (0.2 … 1)
+    const trem = v.add(ac.createGain());
+    trem.gain.value = 0.6;
+    trem.connect(d);
+    const lfo = ac.createOscillator();
+    lfo.type = 'triangle';
+    lfo.frequency.setValueAtTime(5.5, at);
+    lfo.frequency.linearRampToValueAtTime(8.5, at + S);
+    const lg = v.add(ac.createGain());
+    lg.gain.value = 0.4;
+    lfo.connect(lg);
+    lg.connect(trem.gain);
+    v.src(lfo, at, at + S * 1.6 + 1);
+    this.noise(v, trem, at + 0.25, 'pink', 'bandpass', 260, 520, 0.9, a * 0.8, 0.6, S * 0.3, S * 0.5);
+    this.noise(v, trem, at + 0.25, 'brown', 'lowpass', 120, 90, 0.7, a * 0.9, 0.5, S * 0.3, S * 0.5);
+    this.osc(v, trem, at + 0.3, 'sine', 31, 26, S, a * 0.5, 0.6, S * 0.3, S * 0.4);
+    return true;
+  }
+
+  /**
+   * A ship's horn coming back off a cliff, a hillside or the city (F11 echo): SH01's horn voicing (two saws + a square
+   * octave, lowpass 7 f) dulled to `cutoff`, `count` blasts of `dur` s from `at` (ctx time), at `gain` (the caller's
+   * path loss: the voice itself does not attenuate), panned from where it bounced.
+   */
+  hornEcho(pos: Vec3Like, f: number, dur: number, count: number, gain: number, cutoff: number, at: number): boolean {
+    const v = this.voice('sfx', 6, pos, { send: 0.85, ref: 1e5, maxDist: 1e6, gain });
+    if (!v) return false;
+    this.count('hornEcho');
+    const ac = this.ac;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.Q.value = 0.6;
+    lp.frequency.value = Math.max(200, Math.min(f * 7, cutoff));
+    lp.connect(v.out);
+    for (let k = 0; k < count; k++) {
+      const s = at + k * (dur + 0.9);
+      const g = v.add(ac.createGain());
+      // the echo smears the attack and the release
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(0.5, s + 0.3);
+      g.gain.setValueAtTime(0.5, s + dur);
+      g.gain.linearRampToValueAtTime(0, s + dur + 0.9);
+      g.connect(lp);
+      for (let i = 0; i < 3; i++) {
+        const o = ac.createOscillator();
+        o.type = i === 2 ? 'square' : 'sawtooth';
+        o.frequency.value = f * (i === 0 ? 1 : i === 1 ? 1.006 : 2);
+        const og = v.add(ac.createGain());
+        og.gain.value = i === 0 ? 0.55 : i === 1 ? 0.45 : 0.18;
+        o.connect(og);
+        og.connect(g);
+        v.src(o, s, s + dur + 1);
+      }
+    }
     return true;
   }
 

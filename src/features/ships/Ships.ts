@@ -1192,7 +1192,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
   blow(r: ShipRec, long: boolean, count = 1): void {
     this.localPos(r, _c);
     _c.y += SHIP_SPECS[r.type].airDraft * 0.7;
-    this.ctx.events.emit('ships.horn', { id: r.id, position: _c, long });
+    this.ctx.events.emit('ships.horn', { id: r.id, position: _c, long, count }); // T8 hook (F11): count = blasts (echoes)
     this.horns.blow(r.type, _c, long, count);
   }
 

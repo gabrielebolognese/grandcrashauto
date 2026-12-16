@@ -395,6 +395,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (splash + `waterWall` ring + D01 on the surface, no crater), V05 fold ≥ `foldSpeed` 45 m/s: D01 owner
     `crush()` (fleet), `traffic.crush?` (asked T5, cast TODO(R04)), else glass burst.
 
+- **Hero takes a ship's helm** (2026-12-16, ask ASK-T7-mxq7ir4x, landed v387). `src/features/hero/Helm.ts` (HeroHelm =
+  `sys.helm`): 5 Hz poll → `ships.boardable(center)` (in reach) or the crosshair target kind 'ship' ≤ `HERO.helmReach`
+  (`shipOfCollider`) → context button `hero.helm` (action 'interact' = the F badge; onPress = the same path). F
+  (HeroSystem.interact: powers → `helm.interact(carDist)` → car < 7 m → toast): in reach = streak + flare + blink sound,
+  then `ships.boardFrom('hero', roof over helmEye + 1.6)`; in the sights = SWOOP (`flyTo` with `onArrive` latch, dash
+  accel, `ignoreShip(id)` every frame, ap.target re-aimed at her moving roof each frame, S / DOWN cancels, F again or
+  `helmTimeout` = blink the rest). Boarding happens in update (never inside the controller step). Leaving: T8 hooks in
+  T7's ShipPlayer (`heroHelm` flag set in boardFrom('hero'), reset in release; exitToShore + hull-gone → become('hero'));
+  HeroSystem tracks `modeBefore` via modeChanged → `enter` from 'ship' = `helm.leap` (roof over the handoff point from
+  her part boxes + 2.2 m, her velocity + `helmLeap` up, takeoff action). `hero helm [nearest|<id>]` / `hero board ship …`,
+  status `helm`. Config `HERO.helm*`.
+- **F11 slice 5 · ships** (2026-12-16, same ask). `src/audio/cine/ShipSounds.ts` = `IAudio.cineShips`: shipImpact →
+  typed-array queue (d / 343) → `Sfx.shipHit` (thump + HULL_R plate ring, 2 rings ship-on-ship, crunch, tear, rivet
+  grains, bow-wave slap, groan for non-player ships) + `subRumble` ≥ 3e8 J; repeated contacts within 0.8 s = ONE held
+  grind (white → 2 bandpasses + vibrato squeal + brown bed, stick-slip retargets 60–160 ms, drifts with her velocity,
+  stops 0.7 s after the last contact). ships.horn → echo scan (8 dirs × RINGS, one ring per frame, `naturalHeightAbs`;
+  terrain ≥ horn + 12 m or the start city = a wall) → `Sfx.hornEcho` (T7's voicing, path loss, farCutoff × 0.6, panned
+  from the wall, ≤ 4, `count` blasts: T8 hook in T7's Ships.blow + types adds `count`). shipHorn → `npcs.hear(pos, r)`
+  (NEW: dynamic NPC heads + the GPU rubberneck/flinch unless a blast owns it < 4 s). shipTelegraph → signed level per
+  ship → `Sfx.shipBell` (repeater) + shipAirStart / shipSpool / shipWindDown / shipCavitation (crash = prev ≥ 0.55 →
+  −1). `CINE.ships` (hornHz mirrors T7's Life.ts HORN_HZ). `sound ship hit|scrape|telegraph|echo`, `sound ships`,
+  agent state `audio.ships`, Codex F11 retitled.
+
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -439,7 +462,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   FL.IMPACT size in beamFrame; muzzle star is capped at 4 m on purpose (camera right behind).
 - H01 (not seen on screen, build rule): tune live in ?debug `hero.*` (camAir/camBoost/camLag, turnFast, accel, brake,
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
-  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding (H06).
+  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding planes (H06;
+  ships done: Helm.ts).
 
 - H05 open: nothing of slice D was seen on screen (build rule; no smoke run: it is inert until E / G / commands):
   tune live in ?debug `heroPlanes.ships.*` (lift / carry / throw per type, hands, sway, drainRate, letGo, dive*,
@@ -458,6 +482,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
   sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
   X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
+- Ship helm + F11 ships (not seen / heard, build rule): if the swoop overshoots, raise `hero.helmTime` or lower
+  `helmMaxSpeed`; if the leap starts inside a mast, `roofOver` ignores tops > 14 m above the helm (raise / lower that);
+  echo levels `cinesound.ships.echo.level` / `rise`, hit level `ships.impact.level`, grind `ships.scrape.level`. T7 still
+  voices shipGroan / shipBreak / shipSink itself (SinkSound, TODO(F11) there): take over only if asked.
 - F11 rest (spec): sub layer per blast tier (slice 4 has `subRumble` ready: wire it into onBlast), ear ring voice,
   slow-mo stretch (F08 exists), crowd bed, F15 sonic booms, bigMoment stingers, D01 `damage.destroyed` creaks (skipped:
   D03/D02 already speak for falling structures, risk of doubles), D05 wildfire bed. Done: distant sirens, silence beat,

@@ -149,4 +149,38 @@ export const CINE = defineFeatureConfig('cinesound', {
     crownBoom: 290, // m/s: a crown sweeping faster than this cracks the air (transonic canopy): a double boom
     phoneSub: 0.5, // phones: the sub layer × this (small speakers)
   },
+  /**
+   * Slice 5 (T7 ask, SH02 'shipImpact' / 'ships.horn' / 'shipHorn' / 'shipTelegraph'): hulls boom, ring and grind,
+   * horns echo back off cliffs, hillsides and the city, crowds turn to a big horn, and the engine room answers the
+   * telegraph (repeater bell, compressed-air start, turbo spool, wind-down, cavitation on a crash stop). SH02 keeps its
+   * own bridge bell, engine drone and steel groan; SH01 its horn synth (these are layers on top).
+   */
+  ships: {
+    enabled: true,
+    level: 1, // trim for everything below
+    impact: {
+      level: 0.95,
+      ref: 30, // m × (1 + 3 × hull size): a supertanker's hit carries
+      maxDist: 7000,
+      minE: 1e5, // J: k = 0 here, 1 at 10 000 × this (a ram of a few hundred MJ ≈ 0.85)
+      perSecond: 3, // fresh hits voiced per second (a pileup of hulls is a rolling series)
+      burst: 3,
+    },
+    // one held grind while a hull slides along a pier / another hull (SH02 re-emits a contact every 0.35 s)
+    scrape: { level: 0.5, ref: 25, maxDist: 2500, window: 0.8, hold: 0.7, fullSpeed: 8, bangSpeed: 2.5 },
+    sub: { level: 0.8, minE: 3e8 }, // J: rams above this get a sub rumble under the boom
+    echo: {
+      enabled: true,
+      level: 0.9,
+      reach: 2600, // m: horns farther from you than this are not scanned
+      max: 4, // echoes per horn (the nearest reflectors first)
+      rise: 12, // m: terrain this much above the horn reflects it (cliffs, hills); the start city always does
+      city: 0.55, // reflectivity of the city's walls (terrain: 0.3–0.85 by height)
+      dull: 0.6, // × the far-sound cutoff of the echo's path
+    },
+    telegraph: { enabled: true, minLength: 25, ref: 45, answer: 0.6, air: 0.7, spool: 0.6, wind: 0.6, cavitation: 0.8 },
+    crowd: { enabled: true, radius: 300, perMetre: 3 }, // a horn turns heads within radius + perMetre × ship length
+    /** SH01's horn pitch per ship type (mirrors src/features/ships/Life.ts HORN_HZ: the echo must match the horn). */
+    hornHz: { jetski: 520, speedboat: 410, trawler: 128, yacht: 150, ferry: 96, container: 62, tanker: 57, liner: 66, carrier: 72 } as Record<string, number>,
+  },
 });

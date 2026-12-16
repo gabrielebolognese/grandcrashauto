@@ -1446,6 +1446,30 @@ export class NpcSystem implements INpcSystem {
     this.ctx.characters?.xray(center, radius, seconds);
   }
 
+  /**
+   * F11 · a loud sound (a ship's horn, T7 SH02 'shipHorn'): heads within radius turn toward it (dynamic NPCs on the
+   * CPU; static crowds through the GPU rubberneck, which also startles them as the sound reaches each fan, unless a
+   * blast owns that uniform: < 4 s ago).
+   */
+  hear(pos: { x: number; y: number; z: number }, radius: number): void {
+    const R = Math.min(1500, radius);
+    const u = this.uniforms;
+    if (u && (u.uNpcLookR.value <= 0 || this.animTime - u.uNpcLook.value.w > 4)) {
+      u.uNpcLook.value.set(pos.x, pos.y, pos.z, this.animTime);
+      u.uNpcLookR.value = R;
+    }
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
+      const cx = n.body ? n.px : n.x, cz = n.body ? n.pz : n.z;
+      if (len2(cx - pos.x, cz - pos.z) >= R) continue;
+      n.lookX = pos.x;
+      n.lookY = pos.y;
+      n.lookZ = pos.z;
+      n.lookT = Math.max(n.lookT, 2.6);
+      n.rubber = Math.max(n.rubber, 1.8);
+    }
+  }
+
   createAvatar(): Avatar | null {
     if (!this.uniforms || !this.clips.length) return null;
     const app = randomAppearance(Rng.from(CONFIG.game.seed, 0x504c4159));

@@ -1,6 +1,7 @@
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import type { CreakMat } from '../Sfx';
 import type { CreakSounds } from './Creaks';
+import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
 import type { WeaponSounds } from './WeaponSounds';
@@ -18,13 +19,16 @@ declare module '../../game/contracts' {
     readonly cineSirens?: SirenSounds | null;
     /** F11 slice 4 (T8): creaks & giant falls (W04 giants, D03 topples, D02 towers). Null until audio starts. */
     readonly cineCreaks?: CreakSounds | null;
+    /** F11 slice 5 (T8): ships (SH02 hull hits / grinds, horn echoes, the engine room). Null until audio starts. */
+    readonly cineShips?: ShipSounds | null;
   }
 }
 
 const DOC =
   'sound [honk N | crash SIZE | stuck SECONDS | reply | gunfire N | whistle SECONDS | ricochet | stats | weapons] [DIST] · ' +
   'sound siren [police|fire|ambulance] [DIST] · sound raid [on|off|auto] · sound alert | stinger | apocalypse | emp [DIST] | sirens · ' +
-  'sound giant [wood|stone|concrete|soft|metal] [HEIGHT] [DIST] · sound topple [MAT] [HEIGHT] [DIST] · sound creak [MAT] [DIST] · sound creaks · F11 sounds ahead of the camera, through the same path as the real ones: ' +
+  'sound giant [wood|stone|concrete|soft|metal] [HEIGHT] [DIST] · sound topple [MAT] [HEIGHT] [DIST] · sound creak [MAT] [DIST] · sound creaks · ' +
+  'sound ship hit [LENGTH] [DIST] · sound ship scrape [SECONDS] [DIST] · sound ship telegraph full|half|slow|flank|stop|astern|crash [DIST] · sound ship echo · sound ships · F11 sounds ahead of the camera, through the same path as the real ones: ' +
   'honk = a horn wave of N cars (6) running away from you, crash = a pileup crunch (size 1–200, default 8) + its aftermath, stuck = a wreck horn stuck on, ' +
   'reply = honk at the traffic around you (it honks back), gunfire = N rounds (12) of machine-gun fire aimed past you (the rounds crack past before the shots arrive), ' +
   'whistle = a bomb whistling down for SECONDS (5) onto a point ahead, ricochet = a round whining off a wall. stats = traffic counters, weapons = weapon counters. ' +
@@ -32,6 +36,8 @@ const DOC =
   'alert = the emergency-alert tone, stinger = the apocalypse hit, apocalypse = both, emp = a nuke EMP DIST (2500) away (electronic sirens die, air-raid motors restart after the rumble), sirens = siren counters. ' +
   'giant = a HEIGHT (3000 m) giant DIST (2500 m) ahead falling sideways: the crack, the groan, the crown roar, the impact rolling along the trunk, the sub rumble (sound only: fell a real one with `giant fell nearest`), ' +
   'topple = a HEIGHT (80 m) chimney / tower toppling DIST (150 m) ahead, creak = a structure groaning for 7 s DIST (120 m) ahead, creaks = creak counters. ' +
+  'ship hit = a LENGTH (60 m) hull ramming something DIST (200 m) ahead (boom, hull ring, crumpling plates, rivets, a sub rumble for big hulls), ship scrape = a hull grinding along a pier for SECONDS (4), ' +
+  'ship telegraph = the engine room answering that order DIST (120 m) ahead (repeater bell, compressed-air start / turbo spool / run-down; crash = FULL AHEAD → FULL ASTERN: cavitation), ship echo = the echoes of a liner\'s long blast off the cliffs / the city around you (only the echoes), ships = ship sound counters. ' +
   'DIST in m (120; crash 350, gunfire 300, whistle 150, ricochet 30): the sound arrives DIST / 343 s late. Audio only: recordings are silent.';
 const WEAPON_KINDS = ['gunfire', 'whistle', 'ricochet'];
 const SIREN_WORDS = ['siren', 'raid', 'alert', 'stinger', 'apocalypse', 'emp'];
@@ -56,6 +62,25 @@ export function registerCineSound(): void {
       if (kind === 'sirens') return ss ? JSON.stringify(ss.state()) : 'audio not started yet (the first click / key / tap starts it)';
       const cs = ctx.audio.cineCreaks;
       if (kind === 'creaks' || kind === 'giants') return cs ? JSON.stringify(cs.state()) : 'audio not started yet (the first click / key / tap starts it)';
+      const hs = ctx.audio.cineShips;
+      if (kind === 'ships') return hs ? JSON.stringify(hs.state()) : 'audio not started yet (the first click / key / tap starts it)';
+      if (kind === 'ship' || kind === 'hull') {
+        if (!hs || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
+        const sub = (args[1] ?? 'hit').toLowerCase();
+        const nums = args.slice(2).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+        if (sub === 'telegraph' || sub === 'engine' || sub === 'order') {
+          const w = (args[2] ?? 'full').toLowerCase();
+          const T: Record<string, [number, number]> = { full: [1, 0], ahead: [1, 0], half: [0.6, 0], slow: [0.35, 0], flank: [1.25, 1], stop: [0, 1], astern: [-1, 0], crash: [-1, 1] };
+          const o = T[w];
+          if (!o) return `error: sound ship telegraph ${Object.keys(T).join('|')} [DIST]`;
+          const d = Number(args[3]);
+          return hs.testEngine(o[0], o[1], Math.max(10, Math.min(2000, Number.isFinite(d) && d > 0 ? d : 120)));
+        }
+        if (sub === 'echo') return hs.test('echo', 0, 0);
+        if (sub === 'scrape' || sub === 'grind') return hs.test('scrape', nums[0] ?? 4, Math.max(10, Math.min(2500, nums[1] ?? 120)));
+        if (sub !== 'hit' && sub !== 'ram' && sub !== 'impact') return `error: ${DOC}`;
+        return hs.test('hit', nums[0] ?? 60, Math.max(10, Math.min(7000, nums[1] ?? 200)));
+      }
       if (CREAK_WORDS.includes(kind)) {
         if (!cs || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
         const rest = args.slice(1);
@@ -99,17 +124,18 @@ export function registerCineSound(): void {
   registerAgentState('audio.weapons', (ctx) => ctx.audio.cineWeapons?.state() ?? null);
   registerAgentState('audio.sirens', (ctx) => ctx.audio.cineSirens?.state() ?? null);
   registerAgentState('audio.creaks', (ctx) => ctx.audio.cineCreaks?.state() ?? null);
+  registerAgentState('audio.ships', (ctx) => ctx.audio.cineShips?.state() ?? null);
   registerCodex({
     id: 'F11',
-    title: 'Cinematic sound: guns, traffic, sirens & falling giants',
+    title: 'Cinematic sound: guns, traffic, sirens, ships & falling giants',
     pitch:
-      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre.',
+      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern.',
     category: 'World',
     feature: 'audio',
     controls: {
-      pc: 'Automatic (sound on). Fire with left mouse / J; H = your horn: the traffic around you honks back, angrier every time. Tab → Chaos → Apocalypse for the air-raid sirens. Bomb the base of a giant (or a chimney) and listen to it go.',
-      pad: 'Automatic. Fire with your FIRE button; L3 = your horn: the traffic honks back. GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go.',
-      phone: 'Automatic. FIRE on the HUD; your horn button: the traffic honks back. ☰ GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go.',
+      pc: 'Automatic (sound on). Fire with left mouse / J; H = your horn: the traffic around you honks back, angrier every time. Tab → Chaos → Apocalypse for the air-raid sirens. Bomb the base of a giant (or a chimney) and listen to it go. At a ship\'s helm: hold H by a coast for the echo, W / S ring the telegraph, Space = crash stop.',
+      pad: 'Automatic. Fire with your FIRE button; L3 = your horn: the traffic honks back. GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: D-pad → horn (hold), UP / DOWN telegraph.',
+      phone: 'Automatic. FIRE on the HUD; your horn button: the traffic honks back. ☰ GOD → Chaos → Apocalypse for the sirens. Bomb the base of a giant and listen to it go. At a ship\'s helm: 📯 HORN (hold) by a coast for the echo.',
     },
     tryIt: 'day; biome go B16 agl 900; giants 3; giant fell nearest e; wait 40',
   });

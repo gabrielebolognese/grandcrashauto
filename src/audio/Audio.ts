@@ -11,6 +11,7 @@ import { Baker } from './Baker';
 import { CINE } from './cine/config';
 import { registerCineSound } from './cine/register';
 import { CreakSounds } from './cine/Creaks';
+import { ShipSounds } from './cine/ShipSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -84,6 +85,8 @@ export class Audio implements IAudio {
   cineSirens: SirenSounds | null = null;
   /** F11 slice 4: creaks & giant falls (W04 giants, D03 topples, D02 towers): crack, groan, crown roar, rolling impact. */
   cineCreaks: CreakSounds | null = null;
+  /** F11 slice 5: ships (T7 SH02): hulls boom / ring / grind, horns echo off cliffs and the city, the engine room answers. */
+  cineShips: ShipSounds | null = null;
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
@@ -466,6 +469,20 @@ export class Audio implements IAudio {
         if (sz > 0.25) this.sfx?.subRumble(p, 1.5 + 4 * sz, 0.5 + 0.4 * sz, 50 + 100 * sz, 8000);
       }, 8000);
     });
+    // ── part 4 · F11 slice 5 (T7 ask, SH02): hulls boom, ring and grind (heard late), horns echo off cliffs / the city,
+    // crowds turn to your horn, the engine room answers your telegraph (bell, air start, spool, wind-down, cavitation)
+    ev.on('shipImpact', (e) => {
+      if (this.live()) this.cineShips?.onImpact(e);
+    });
+    ev.on('ships.horn', (e) => {
+      if (this.live()) this.cineShips?.onHorn(e.id, e.position, e.long, e.count ?? 1);
+    });
+    ev.on('shipHorn', (e) => {
+      if (this.live() && e.on) this.cineShips?.onPlayerHorn(e.position, e.size);
+    });
+    ev.on('shipTelegraph', (e) => {
+      if (this.live()) this.cineShips?.onTelegraph(e.shipId, e.order);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -552,6 +569,7 @@ export class Audio implements IAudio {
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
       this.cineSirens = new SirenSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -707,6 +725,7 @@ export class Audio implements IAudio {
     this.cineWeapons?.shift(dx, dz);
     this.cineSirens?.shift(dx, dz);
     this.cineCreaks?.shift(dx, dz);
+    this.cineShips?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -724,6 +743,7 @@ export class Audio implements IAudio {
       this.cineWeapons?.clear();
       this.cineSirens?.clear();
       this.cineCreaks?.clear();
+      this.cineShips?.clear();
       this.silenceUntil = -1;
       this.silenceDepth = 1;
     }
@@ -1004,6 +1024,7 @@ export class Audio implements IAudio {
     this.cineWeapons?.update(now, rdt, this.state === 'driving');
     this.cineSirens?.update(now, rdt, this.state);
     this.cineCreaks?.update(now, this.state === 'driving' ? Math.max(0, dt || 0) : 0, rdt);
+    this.cineShips?.update(now, rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -1133,6 +1154,7 @@ export class Audio implements IAudio {
     this.cineWeapons?.dispose();
     this.cineSirens?.clear();
     this.cineCreaks?.clear();
+    this.cineShips?.clear();
     this.heroWind?.dispose();
     this.heroBeam?.dispose();
     this.pool?.stopAll();

@@ -264,7 +264,7 @@ declare module '../../core/events' {
     /** SH01: a ship appeared (spawned or materialised near the camera). */
     'ships.spawned': { id: string; type: ShipTypeId; spawned: boolean };
     /** SH01: a ship blew its horn (position LOCAL); `long` = the crossing / bow-crossing blast. */
-    'ships.horn': { id: string; position: THREE.Vector3; long: boolean };
+    'ships.horn': { id: string; position: THREE.Vector3; long: boolean; /** T8 hook (F11 echoes): blasts in this blow */ count?: number };
     /** SH01 → SH03: D01 damage reached a near ship (part index, LOCAL point, amount after resistances). */
     'ships.hit': { id: string; type: ShipTypeId; part: number; point: THREE.Vector3; amount: number; kind: string; radius?: number; source?: string };
     /** A ship snapped in two (LOCAL point of the break): `pieces` = [stern id, bow id]. */

@@ -281,6 +281,8 @@ export interface INpcSystem extends GameSystem {
   createAvatarGroup?(looks: ('passenger' | 'hostess')[], seed: number): AvatarGroupHandle | null;
   /** C01: everyone within radius renders as a dark silhouette with an electric rim for `seconds` (lightning X-ray). */
   xray?(center: THREE.Vector3, radius: number, seconds: number): void;
+  /** F11 (T8): a loud sound (a ship's horn): heads within radius turn toward it (LOCAL point). */
+  hear?(pos: { x: number; y: number; z: number }, radius: number): void;
 }
 
 /** A single directly-driven pedestrian-style character (the player on foot). */
