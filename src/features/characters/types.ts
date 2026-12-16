@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Appearance, LookPreset } from '../../npc/appearance';
+import type { NpcUniforms } from '../../npc/material';
 import type { Animator } from './Animator';
 
 /** A look for a pooled character: an explicit Appearance or a ready-made preset (deterministic per seed). */
@@ -52,6 +53,19 @@ export interface CharacterHandle {
   /** Camera distance (m) and LOD (0 hero, 1 mid, 2 far, -1 not drawn) at the last pool update. */
   readonly distance: number;
   readonly lod: number;
+  /** H04: extra iCol1.w flag bits OR-ed into the look (KI_HAIR_BIT from src/npc/material.ts = floating glowing hair); 0 = none. */
+  setFlagBits?(bits: number): void;
+  dispose(): void;
+}
+
+/** H04: a pooled character drawn a second time with another material (the hero's aura shell). */
+export interface CharacterShell {
+  /** The 1-instance mesh (a child of the pool root; the material is the caller's). */
+  readonly mesh: THREE.InstancedMesh;
+  /** The character it mirrors every frame (null = hidden). */
+  target: CharacterHandle | null;
+  /** Drawn at the last pool update. */
+  readonly drawn: boolean;
   dispose(): void;
 }
 
@@ -83,6 +97,10 @@ export interface ICharacters {
   /** X-ray: characters within radius render as dark silhouettes with an electric rim for `seconds` (lightning). */
   xray(center: THREE.Vector3, radius: number, seconds: number): void;
   readonly stats: CharacterStats;
+  /** H04: draw one character again with `material` (an aura shell sharing the skinning): +1 draw call while drawn. */
+  shell?(material: THREE.Material): CharacterShell;
+  /** The uniforms every pedestrian material shares (H04 sets uNpcAura, the ki-hair glow). */
+  readonly uniforms?: NpcUniforms;
 }
 
 declare module '../../game/contracts' {

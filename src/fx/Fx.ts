@@ -645,6 +645,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.recentHead = (this.recentHead + 1) % 6;
   }
 
+  /** H04: the legacy `explosion` about to be emitted within r of x/z is a ki burst: no car fireball for it (0.3 s). */
+  quietBlast(x: number, z: number, r: number): void {
+    this.markRecent(x, z, Math.max(20, r * 2));
+  }
+
   fallbackBlast(p: THREE.Vector3, R: number): void {
     if (CONFIG.fx.fallbackBlast) this.fallback?.trigger(p, R);
   }

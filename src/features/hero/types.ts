@@ -64,7 +64,18 @@ export interface HeroState {
  * melee punches what is in reach, then `blast` = a FIRE with nothing to punch (H02 ki blasts). `slam` also comes from
  * E / SLAM when there is nothing to grab.
  */
-export type HeroActionId = 'fire' | 'alt' | 'blast' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash';
+export type HeroActionId = 'fire' | 'alt' | 'blast' | 'grab' | 'slam' | 'blink' | 'form1' | 'form2' | 'form3' | 'formNext' | 'orb' | 'puppet' | 'burst' | 'interact' | 'dash'
+  // H04: the phone's POWER long-press (the forms radial; without H04: puppet)
+  | 'powerMenu';
+
+/** H04 plugs its form tables in (`formSource`): multipliers and the ki colour per form id ('base' | 'gold' | 'blue' | 'violet'). */
+export interface HeroFormSource {
+  speed(form: string): number;
+  damage(form: string): number;
+  effect(form: string): number;
+  /** Ki colour (linear-ish rgb) of a form: trails, flares, punches, streaks (a persistent array: never mutate it). */
+  ki(form: string): readonly number[];
+}
 
 /**
  * H02–H10 plug-in. Powers run in registration order; the first `onAction` that returns true claims the action (H01's
@@ -183,6 +194,13 @@ export interface IHero {
   blinkTo?(to: THREE.Vector3, o?: HeroBlinkOpts): void;
   /** H03: move the swinging strike's fist IK target (LOCAL) without restarting the clip (a moving target). */
   strikeAim?(at: THREE.Vector3): void;
+  // ── H04 seams (optional) ──
+  /** H04: the form tables (speed / damage / effect / ki colour); null = H01's basic ones. */
+  formSource?(src: HeroFormSource | null): void;
+  /** Set the form at once ('base' | 'gold' | 'blue' | 'violet'); fx = H01's flare + toast (H04 passes false: it stages its own). */
+  setForm?(form: string, fx?: boolean): void;
+  /** While any owner holds it, knocks and blast kicks are ignored (H04: the transformation is invulnerable). */
+  shield?(owner: string, on: boolean): void;
 }
 
 /** `blinkTo` options. */

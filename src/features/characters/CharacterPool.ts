@@ -9,7 +9,7 @@ import { buildFar, buildHero, buildMid } from '../../npc/model';
 import type { NpcSkin } from '../../npc/skin';
 import { AnimatorImpl, type Animator, type AnimatorHost, type ClipState } from './Animator';
 import { CHAR_CFG } from './config';
-import type { CharacterHandle, CharacterSpec, CharacterStats } from './types';
+import type { CharacterHandle, CharacterShell, CharacterSpec, CharacterStats } from './types';
 import { len2, len3, setUpdateRange } from '../../npc/nogc';
 
 /** Instance caps per LOD mesh: hero (detailed, real shadows), mid (GPU skinned), far (rigid boxes). */
@@ -73,9 +73,13 @@ class Handle implements CharacterHandle, ClipState, AnimatorHost {
   extRow = -1;
   liveIdle = 0;
   animator: AnimatorImpl | null = null;
+  /** H04: extra iCol1.w flag bits (KI_HAIR_BIT…), OR-ed into the appearance flags. */
+  extraFlags = 0;
   // render bookkeeping
   dist = Infinity;
   lodNow = -1;
+  /** Instance index inside lods[lodNow] written this frame (shells mirror it). */
+  slot = -1;
   gy = 0;
   gx = 1e9;
   gz = 1e9;
@@ -148,6 +152,9 @@ class Handle implements CharacterHandle, ClipState, AnimatorHost {
   setSoot(k: number): void {
     this.soot = Math.max(0, Math.min(1, k));
   }
+  setFlagBits(bits: number): void {
+    this.extraFlags = bits > 0 ? bits >>> 0 : 0;
+  }
   useRow(row: number): void {
     this.extRow = row;
   }
@@ -173,6 +180,7 @@ export class CharacterPool {
   readonly clips: ClipInfo[];
   readonly stats: CharacterStats = { live: 0, rows: 0, frozenRows: 0, instances: 0, drawn: [0, 0, 0], drawCalls: 0, uploadBytes: 0 };
   private lods: Lod[] = [];
+  private shells: Shell[] = [];
   private blob: THREE.InstancedMesh;
   private blobA: THREE.InstancedBufferAttribute;
   private list: Handle[] = [];
@@ -425,6 +433,7 @@ export class CharacterPool {
         nLive++;
       }
       this.headLook(h, realDt);
+      h.slot = counts[lod];
       this.writeInstance(h, this.lods[lod], counts[lod]++, row);
       if (h.shadow && h.dist < shadowD && this.writeBlob(h, nb, realDt)) nb++;
     }
@@ -440,6 +449,8 @@ export class CharacterPool {
         setUpdateRange(L.mesh.instanceMatrix, n * 16);
       }
     }
+    // H04 shells: the target's instance again (aura), +1 draw call each while drawn
+    for (const sh of this.shells) if (this.mirror(sh)) dc++;
     this.blob.count = nb;
     this.blob.visible = nb > 0;
     if (nb > 0) {
@@ -567,6 +578,7 @@ export class CharacterPool {
     c1[q4 + 2] = app.inner;
     const dom = h.wB > 0.5 ? h.clipB : h.clipA;
     let flags = PHONE.has(dom) ? app.flags | PHONE_BIT : app.flags;
+    if (h.extraFlags) flags = (flags | h.extraFlags) & ~XRAY_BIT;
     if (h.xrayT > 0) flags += XRAY_BIT;
     c1[q4 + 3] = flags;
     const ex = L.extra.array as Float32Array;
@@ -574,6 +586,51 @@ export class CharacterPool {
     ex[q4 + 1] = h.hp;
     ex[q4 + 2] = app.shape;
     ex[q4 + 3] = h.xrayT > 0 ? 1 : h.soot;
+  }
+
+  /**
+   * H04: draw one handle a SECOND time with another material (the hero's aura shell). The shell shares the hero LOD
+   * mesh's geometry buffers and mirrors the target's instance (matrix + pose rows + colours) every frame: 1 instance,
+   * +1 draw call while the target is drawn, 0 otherwise. The material belongs to the caller.
+   */
+  addShell(material: THREE.Material): CharacterShell {
+    const sh = new Shell(this, this.lods[0].mesh.geometry, material);
+    this.shells.push(sh);
+    this.root.add(sh.mesh);
+    return sh;
+  }
+
+  /** Internal: forget a disposed shell. */
+  removeShell(sh: Shell): void {
+    const i = this.shells.indexOf(sh);
+    if (i >= 0) this.shells.splice(i, 1);
+  }
+
+  /** Copy the target's instance into the shell (true = drawn this frame). */
+  private mirror(sh: Shell): boolean {
+    const h = sh.target instanceof Handle ? sh.target : null;
+    const ok = !!h && h.alive && h.vis && h.lodNow >= 0 && h.slot >= 0;
+    sh.mesh.count = ok ? 1 : 0;
+    sh.mesh.visible = ok;
+    sh.drawn = ok;
+    if (!ok || !h) return false;
+    const L = this.lods[h.lodNow];
+    const src = L.mesh.instanceMatrix.array as Float32Array;
+    const dst = sh.mesh.instanceMatrix.array as Float32Array;
+    const o = h.slot * 16;
+    for (let i = 0; i < 16; i++) dst[i] = src[o + i];
+    setUpdateRange(sh.mesh.instanceMatrix, 16);
+    const q = h.slot * 4;
+    for (let a = 0; a < 5; a++) {
+      const sa = L.attrs[a].array as Float32Array;
+      const da = sh.attrs[a].array as Float32Array;
+      da[0] = sa[q];
+      da[1] = sa[q + 1];
+      da[2] = sa[q + 2];
+      da[3] = sa[q + 3];
+      setUpdateRange(sh.attrs[a], 4);
+    }
+    return true;
   }
 
   /** Blob shadow on the ground under the character (fades with height). Returns false when nothing was written. */
@@ -632,6 +689,7 @@ export class CharacterPool {
 
   dispose(): void {
     this.clear();
+    for (const sh of [...this.shells]) sh.dispose();
     for (const L of this.lods) {
       L.mesh.geometry.dispose();
       (L.mesh.material as THREE.Material).dispose();
@@ -642,5 +700,53 @@ export class CharacterPool {
     (this.blob.material as THREE.Material).dispose();
     this.blob.dispose();
     this.root.removeFromParent();
+  }
+}
+
+/** H04 · one handle drawn again with another material (CharacterPool.addShell). */
+class Shell implements CharacterShell {
+  target: CharacterHandle | null = null;
+  drawn = false;
+  readonly mesh: THREE.InstancedMesh;
+  /** animA, animB, col0, col1, extra (the pool's LOD attribute order). */
+  readonly attrs: THREE.InstancedBufferAttribute[];
+  private static readonly SHARED = ['position', 'normal', 'aSkin', 'aPart'];
+
+  constructor(private pool: CharacterPool, src: THREE.BufferGeometry, material: THREE.Material) {
+    const g = new THREE.BufferGeometry();
+    if (src.index) g.setIndex(src.index);
+    for (const n of Shell.SHARED) {
+      const a = src.getAttribute(n);
+      if (a) g.setAttribute(n, a);
+    }
+    const mk = (name: string) => {
+      const a = new THREE.InstancedBufferAttribute(new Float32Array(4), 4);
+      a.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute(name, a);
+      return a;
+    };
+    this.attrs = [mk('iAnimA'), mk('iAnimB'), mk('iCol0'), mk('iCol1'), mk('iExtra')];
+    const mesh = new THREE.InstancedMesh(g, material, 1);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 2;
+    mesh.name = 'characters-shell';
+    this.mesh = mesh;
+  }
+
+  dispose(): void {
+    this.target = null;
+    this.pool.removeShell(this);
+    this.mesh.removeFromParent();
+    const g = this.mesh.geometry;
+    // the shared buffers belong to the hero LOD mesh: detach them so dispose() only frees the shell's own
+    for (const n of Shell.SHARED) g.deleteAttribute(n);
+    g.setIndex(null);
+    g.dispose();
+    this.mesh.dispose();
   }
 }

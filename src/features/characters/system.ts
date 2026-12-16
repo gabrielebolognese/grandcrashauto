@@ -3,7 +3,8 @@ import type { GameContext } from '../../game/contracts';
 import { acquireNpcSkin, releaseNpcSkin, type NpcSkin } from '../../npc/skin';
 import { CharacterPool } from './CharacterPool';
 import { CharDirector } from './director';
-import type { CharacterHandle, CharacterSpec, CharacterStats, ICharacters } from './types';
+import type { NpcUniforms } from '../../npc/material';
+import type { CharacterHandle, CharacterShell, CharacterSpec, CharacterStats, ICharacters } from './types';
 
 const EMPTY_STATS: CharacterStats = { live: 0, rows: 0, frozenRows: 0, instances: 0, drawn: [0, 0, 0], drawCalls: 0, uploadBytes: 0 };
 
@@ -93,6 +94,13 @@ export class CharactersSystem implements ICharacters {
   }
   get stats(): CharacterStats {
     return this.poolRef?.stats ?? EMPTY_STATS;
+  }
+  shell(material: THREE.Material): CharacterShell {
+    return this.ensure().addShell(material);
+  }
+  get uniforms(): NpcUniforms | undefined {
+    this.ensure();
+    return this.skin?.uniforms;
   }
 
   /** `char …` video-maker command. */

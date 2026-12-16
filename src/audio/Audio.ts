@@ -19,6 +19,7 @@ import { emptyBank, toBuffer, type BakeKind, type SfxBank } from './bakes';
 import { EngineSound } from './EngineSound';
 import { HeroWind } from './HeroWind';
 import { HeroBeamSound } from './HeroBeamSound';
+import { HeroFormSound } from './HeroFormSound';
 import { Mixer, type DuckState } from './Mixer';
 import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
@@ -72,6 +73,7 @@ export class Audio implements IAudio {
   private heroWind: HeroWind | null = null;
   /** H02: the Nova Beam's held hum / roar. */
   private heroBeam: HeroBeamSound | null = null;
+  private heroForm: HeroFormSound | null = null;
   /** H02: beam bites crack at most every 0.45 s (the roar carries the rest). */
   private beamHitAt = -1;
   /** H03 Storm Rush: last rush tick (ctx time): ≤ ~28 per second. */
@@ -243,6 +245,12 @@ export class Audio implements IAudio {
         s.heroCrack(e.position, 1.1);
       } else if (e.kind === 'comboLunge') s.heroCrack(e.position, 0.35 + 0.4 * (e.power ?? 0.5));
       else if (e.kind === 'comboBlink') s.heroBlink(e.position);
+      // H04 forms: the breath before, the shout + burst (its legacy boom is this sound: stamped), the power-down sigh
+      else if (e.kind === 'formStart') s.formStart(e.position, e.power ?? 0.5);
+      else if (e.kind === 'formBurst') {
+        this.lastBlast.set(e.position.x, e.position.y, e.position.z, performance.now());
+        s.formBurst(e.position, e.power ?? 0.5, (e.n ?? 1) > 0);
+      } else if (e.kind === 'powerDown') s.powerDown(e.position, e.power ?? 0.5);
       // H05: catching / throwing / riding / tearing planes apart
       else if (e.kind === 'grab') {
         s.heroPunch(e.position, 1, true);
@@ -564,6 +572,7 @@ export class Audio implements IAudio {
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
       this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
+      this.heroForm = new HeroFormSound(ac, this.mixer, this.bank);
       this.weather = new WeatherSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineTraffic = new TrafficSounds(this.ctx, this.sfx, this.listener);
       this.cineWeapons = new WeaponSounds(this.ctx, ac, this.mixer, this.sfx, this.listener, this.bank);
@@ -1095,6 +1104,9 @@ export class Audio implements IAudio {
     // H02: the Nova Beam charge hum / roar
     const hb = this.ctx.features.heroBeams;
     this.heroBeam?.update(rdt, heroOn && hb ? hb : null, 1);
+    // H04: the transformation build-up, the held-form hum, the Violet crackle
+    const hf = this.ctx.features.heroForms;
+    this.heroForm?.update(rdt, heroOn && hf ? hf.sound : null, 1);
 
     // weather
     this.weather.update(now, {
@@ -1157,6 +1169,7 @@ export class Audio implements IAudio {
     this.cineShips?.clear();
     this.heroWind?.dispose();
     this.heroBeam?.dispose();
+    this.heroForm?.dispose();
     this.pool?.stopAll();
     this.ac?.close().catch(() => {});
     this.ac = null;

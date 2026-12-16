@@ -14,7 +14,7 @@ import { HeroHud } from './HeroHud';
 import { HeroHelm } from './Helm';
 import { Melee, type MeleeHost } from './Melee';
 import { Targeting } from './Targeting';
-import type { HeroActionId, HeroCameraFn, HeroPower, HeroState, HeroTarget, IHero } from './types';
+import type { HeroActionId, HeroCameraFn, HeroFormSource, HeroPower, HeroState, HeroTarget, IHero } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Vector3();
@@ -24,8 +24,8 @@ const _b = new THREE.Vector3();
 const _h = (): Handoff => ({ position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true });
 
 /** Forms (H01 basic: a speed multiplier + the ki colour; H04 adds auras, cinematics, hair). */
-const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-type Form = (typeof FORMS)[number];
+export const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
+export type Form = (typeof FORMS)[number];
 const FORM_SCALE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.4, violet: 3.6 };
 /** H04's damage / effect-size tables (docs/part4/H04.md): H03 combos read them now through damageScale / effectScale. */
 const FORM_DAMAGE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.5, violet: 4 };
@@ -79,6 +79,10 @@ export class HeroSystem implements FeatureSystem, IHero {
   private locks = new Set<string>();
   /** hold(): movement off, look free (H02 beam stance). */
   private stances = new Set<string>();
+  /** shield(): knocks / blast kicks ignored (H04 transformation). */
+  private shields = new Set<string>();
+  /** H04's tables (null = the basic ones below). */
+  private formSrc: HeroFormSource | null = null;
   private form: Form = 'base';
   private readonly intent: HeroIntent = { moveX: 0, moveY: 0, up: 0, down: 0, boost: false, jumpPress: false, jumpHeld: false };
   private jumpLatch = false;
@@ -183,7 +187,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     };
   }
   powerScale(): number {
-    let k = FORM_SCALE[this.form];
+    let k = this.formSrc ? this.formSrc.speed(this.form) : FORM_SCALE[this.form];
     for (const v of this.scaleHolds.values()) k = Math.max(k, v);
     return k;
   }
@@ -192,13 +196,20 @@ export class HeroSystem implements FeatureSystem, IHero {
     else this.scaleHolds.set(owner, k);
   }
   damageScale(): number {
-    return FORM_DAMAGE[this.form];
+    return this.formSrc ? this.formSrc.damage(this.form) : FORM_DAMAGE[this.form];
   }
   effectScale(): number {
-    return FORM_EFFECT[this.form];
+    return this.formSrc ? this.formSrc.effect(this.form) : FORM_EFFECT[this.form];
+  }
+  formSource(src: HeroFormSource | null): void {
+    this.formSrc = src;
+  }
+  shield(owner: string, on: boolean): void {
+    if (on) this.shields.add(owner);
+    else this.shields.delete(owner);
   }
   knock(v: THREE.Vector3): void {
-    if (!this.active) return;
+    if (!this.active || this.shields.size > 0) return;
     const s = this.ctl.state;
     s.velocity.add(v);
     if (s.mode === 'ground') this.ctl.toAir();
@@ -410,7 +421,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     return null;
   }
   get kiColor(): readonly number[] {
-    return KI[this.form];
+    return this.formSrc ? this.formSrc.ki(this.form) : KI[this.form];
   }
   get formName(): string {
     return this.form;
@@ -530,7 +541,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     add(ui.addButton({
       id: 'hero.power', slot: 'r6', label: 'POWER', icon: '✴', modes: H, touchOnly: true, longPressMs: 450,
       onPress: () => this.action('formNext'),
-      onLongPress: () => this.action('puppet'),
+      // H04: the forms radial (gold / blue / violet + puppet); without H04 the long-press is puppet
+      onLongPress: () => this.action('powerMenu'),
       active: () => this.form !== 'base',
     }));
     // T7 SH02: ⚓ TAKE THE HELM / FLY TO HER HELM (context slot, F badge on desktop); Helm.ts owns and removes it
@@ -649,7 +661,10 @@ export class HeroSystem implements FeatureSystem, IHero {
         break;
       }
       case 'burst':
-        this.burst();
+        this.burstNow();
+        break;
+      case 'powerMenu':
+        this.action('puppet');
         break;
       default:
         break;
@@ -933,11 +948,14 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.emitAction('blink', _bt, 1);
   }
 
-  /** 1 / 2 / 3, pad SPECIAL3, POWER: forms (H01: the ki colour + a speed multiplier; H04 adds the rest). */
-  setForm(f: Form): void {
+  /** 1 / 2 / 3, pad SPECIAL3, POWER: forms (H01: the ki colour + a speed multiplier; H04 stages the rest and calls
+   *  this with fx = false). */
+  setForm(form: Form | string, fx = true): void {
+    const f = (FORMS as readonly string[]).includes(form) ? (form as Form) : 'base';
     if (f === this.form) return;
     this.form = f;
     this.ctl.state.form = f;
+    if (!fx) return;
     this.fxs.flare(this.center, f === 'base' ? 0.4 : 1, this.kiColor);
     this.cam.shake(f === 'base' ? 0.15 : 0.5);
     this.cam.punch(f === 'base' ? 3 : 9);
@@ -945,8 +963,15 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.ctx.events.emit('toast', { text: f === 'base' ? '✴ Base form' : `✴ ${f[0].toUpperCase()}${f.slice(1)} form · ×${FORM_SCALE[f]} speed`, ms: 1300 });
   }
 
-  /** X / 💥 / pad Y tap: a ki burst all around (never hurts Kestrel). */
+  /** X / 💥 / pad Y tap: a ki burst all around (never hurts Kestrel). A power may own it (H04: the aura burst). */
   burst(): void {
+    if (!this.active) return;
+    if (this.powerAction('burst', 'press')) return;
+    this.burstNow();
+  }
+
+  /** H01's own burst (no power took it). */
+  private burstNow(): void {
     if (!this.active) return;
     const ctx = this.ctx;
     const c = this.center;
@@ -1165,6 +1190,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.ctl.state.charging = false;
     this.altHeld = false;
     this.stances.clear();
+    this.shields.clear();
     this.releaseHolds();
     // H05 holds (the powers' onReset below drops the plane / leaves the wing too)
     this.limits.clear();

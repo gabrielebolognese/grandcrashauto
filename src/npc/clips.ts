@@ -75,6 +75,9 @@ export const CLIP = {
   heroLand: 53,
   // H03 combos: the two-handed hammer-fist finisher
   hammer: 54,
+  // H04 forms: the hovering power-up (loop) and the release at the burst (one-shot)
+  powerUp: 55,
+  powerBurst: 56,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
 export type ClipName = keyof typeof CLIP;
@@ -1473,6 +1476,59 @@ function charge(t: number, p: Pose): void {
   solveLegIK(p);
 }
 
+/**
+ * H04 power-up (hovering): fists clenched at the hips, elbows driven back and out, chest forward, head bowed, legs
+ * hanging apart with soft knees and pointed toes. Built once (reachW = FK), then trembled per frame.
+ */
+function powerPose(p: Pose): void {
+  p.reset();
+  p.setRoot(0, HIP_H, -0.01);
+  p.set(BONE.Pelvis, 4, 0, 0).set(BONE.Spine, 7, 0, 0).set(BONE.Chest, 9, 0, 0).set(BONE.Head, 12, 0, 0);
+  p.set(BONE.ULegL, 6, 0, 9).set(BONE.LLegL, 16).set(BONE.FootL, 38);
+  p.set(BONE.ULegR, 4, 0, -9).set(BONE.LLegR, 20).set(BONE.FootR, 40);
+  reachW(p, 0, 0.27, 1.0, 0.05, 1, -0.15, -1);
+  reachW(p, 1, -0.27, 1.0, 0.05, -1, -0.15, -1);
+}
+
+let POWER_POSE: Pose | null = null;
+/** H04 power-up loop (1.2 s): the power pose shaking with the gathering ki (8 Hz tremble, a slow chest heave). */
+function powerUp(t: number, p: Pose): void {
+  if (!POWER_POSE) {
+    POWER_POSE = new Pose();
+    powerPose(POWER_POSE);
+  }
+  const ph = (TAU * t) / 1.2;
+  const tr = sin(TAU * 8 * t);
+  const s = sin(ph);
+  p.copy(POWER_POSE);
+  p.root[1] += 0.02 * s;
+  p.add(BONE.Spine, 0.7 * tr, 0, 0).add(BONE.Chest, 0.9 * tr + 1.4 * s, 0, 0).add(BONE.Head, 0.8 * tr, 0, 0);
+  p.add(BONE.UArmL, 1.2 * tr, 0, 0.8 * tr).add(BONE.UArmR, -1.2 * tr, 0, -0.8 * tr);
+  p.add(BONE.ULegL, 1.5 * s, 0, 0).add(BONE.ULegR, 1.5 * sin(ph + 1), 0, 0);
+}
+
+/**
+ * H04 release at the burst: from the power pose the arms fling out wide and down-back, the chest arches, the head
+ * goes back (the shout), the legs spread; it holds, then eases toward a hover. 0.9 s one-shot.
+ */
+function buildPowerBurst(): PoseFn {
+  const rel = (k: number) => (p: Pose) => {
+    p.reset();
+    p.setRoot(0, HIP_H + 0.03 * k, 0);
+    p.set(BONE.Pelvis, -3 * k, 0, 0).set(BONE.Spine, -6 * k, 0, 0).set(BONE.Chest, -12 * k, 0, 0).set(BONE.Head, -22 * k + 4 * (1 - k), 0, 0);
+    p.set(BONE.ULegL, 4, 0, 8 + 7 * k).set(BONE.LLegL, 10 + 8 * (1 - k)).set(BONE.FootL, 40);
+    p.set(BONE.ULegR, 2, 0, -8 - 7 * k).set(BONE.LLegR, 12 + 8 * (1 - k)).set(BONE.FootR, 42);
+    reachW(p, 0, 0.3 + 0.36 * k, 1.05 + 0.1 * k, 0.03 - 0.21 * k, 0.4, -1, -0.3);
+    reachW(p, 1, -0.3 - 0.36 * k, 1.05 + 0.1 * k, 0.03 - 0.21 * k, -0.4, -1, -0.3);
+  };
+  return keyed([
+    { t: 0, build: (p) => powerPose(p) },
+    { t: 0.09, build: rel(1) },
+    { t: 0.55, build: rel(0.92) },
+    { t: 0.9, build: rel(0.45) },
+  ]);
+}
+
 /** Firing a beam: braced stance, both arms locked forward, heels of the palms together, recoil tremble. */
 function fireBeam(t: number, p: Pose): void {
   const tr = sin(TAU * 9 * t);
@@ -1676,6 +1732,8 @@ function defs(): ClipDef[] {
     { id: CLIP.guard, name: 'guard', duration: 1.25, loop: true, fps: 20, fn: guardLoop },
     { id: CLIP.heroLand, name: 'heroLand', duration: 1.3, loop: false, fps: 30, fn: buildHeroLand() },
     { id: CLIP.hammer, name: 'hammer', duration: 0.4, loop: false, fps: 50, fn: buildHammer() },
+    { id: CLIP.powerUp, name: 'powerUp', duration: 1.2, loop: true, fps: 24, fn: powerUp },
+    { id: CLIP.powerBurst, name: 'powerBurst', duration: 0.9, loop: false, fps: 30, fn: buildPowerBurst() },
   ];
 }
 

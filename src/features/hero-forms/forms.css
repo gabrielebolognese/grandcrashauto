@@ -1,0 +1,59 @@
+/*
+ * H04 forms radial (phone POWER long-press): petals fanned left of the POWER button, coloured by form.
+ * Plain fills, no backdrop-filter over the canvas.
+ */
+.hf-radial {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.hf-radial.open {
+  pointer-events: auto;
+}
+.hf-petal {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: radial-gradient(circle at 50% 38%, #ffffff 0%, var(--hf) 46%, rgba(20, 22, 38, 0.82) 100%);
+  box-shadow: 0 0 16px var(--hf), 0 3px 8px rgba(10, 12, 24, 0.55);
+  color: #101322;
+  font-family: var(--font-display, sans-serif);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  opacity: 0;
+  transform: scale(0.3);
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.2, 1.4, 0.4, 1);
+  pointer-events: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hf-radial.open .hf-petal {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+.hf-petal.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px var(--hf), 0 0 24px var(--hf), 0 3px 8px rgba(10, 12, 24, 0.55);
+}
+.hf-petal .hf-icon {
+  font-size: 20px;
+  line-height: 1;
+  text-shadow: 0 0 6px #fff;
+}
+.hf-petal .hf-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(10, 12, 24, 0.9);
+}

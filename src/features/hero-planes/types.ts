@@ -91,7 +91,9 @@ export type HeroActionKind = 'grab' | 'throw' | 'ride' | 'punchThrough' | 'puppe
   // H03 combos: a chain hit (n = the hit count, power 0..1) · the launching uppercut · the hammer-fist swing / its
   // impact on the ground (power = speed / 80) · a Storm Rush started (rush) / one of its 30 hits (rushHit, n) / the
   // final punch (rushEnd) · the lunge whoosh (comboLunge) · blinking behind a launched target (comboBlink)
-  | 'combo' | 'uppercut' | 'hammer' | 'hammerHit' | 'rush' | 'rushHit' | 'rushEnd' | 'comboLunge' | 'comboBlink';
+  | 'combo' | 'uppercut' | 'hammer' | 'hammerHit' | 'rush' | 'rushHit' | 'rushEnd' | 'comboLunge' | 'comboBlink'
+  // H04 forms: a transformation began (power = form 1/3 · 2/3 · 1) · its burst (or an X aura burst: n = 0) · power-down
+  | 'formStart' | 'formBurst' | 'powerDown';
 
 declare module '../../game/features' {
   interface FeatureMap {

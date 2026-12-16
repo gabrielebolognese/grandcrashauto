@@ -25,6 +25,7 @@ uniform vec4 uNpcFlinch;
 uniform vec3 uNpcPivots[${NUM_BONES}];
 uniform float uNight;
 uniform float uNpcTime;
+uniform vec4 uNpcAura;
 attribute vec4 aSkin;
 attribute float aPart;
 attribute vec4 iAnimA;
@@ -37,6 +38,9 @@ varying float vNpcFade;
 varying float vNpcRough;
 varying float vNpcEmit;
 varying float vNpcXray;
+varying vec3 vNpcGlow;
+// H04 ki hair: how much this vertex glows (set by npcSkin, read by npcColor)
+float npcKiTip = 0.0;
 
 vec3 npcUnpack(float v) {
   float f = floor(v + 0.5);
@@ -179,6 +183,18 @@ void npcSkin(out vec3 outP, out vec3 outN) {
     p.x = lx * shape.y + (p.x - lx) * g * sc;
     if (!foot) p.z *= g * sc;
   }
+  // ── H04 ki hair (iCol1.w bit 23): the strands float up and flare out in a slow sway (never spikes: the cap only
+  // lifts, most at its lower edge), their tips glow in the aura colour (uNpcAura rgb, strength w) ──
+  if (reg == 4 && npcBit(flags, 23u) && uNpcAura.w > 0.001) {
+    vec3 hd = p - vec3(0.0, 1.652, 0.006);
+    float edge = 1.0 - smoothstep(0.0, 0.11, hd.y);
+    float sw = 0.5 + 0.5 * sin(uNpcTime * 2.7 + p.x * 37.0 + p.z * 29.0 + hd.y * 17.0);
+    float k = min(uNpcAura.w, 1.5);
+    vec2 out2 = hd.xz / max(0.02, length(hd.xz));
+    p.xz += out2 * (0.004 + 0.022 * sw) * edge * k;
+    p.y += (0.008 + (0.03 + 0.016 * sw) * edge) * k;
+    npcKiTip = k * (0.2 + 0.8 * edge) * (0.6 + 0.4 * sw);
+  }
   // ── blink (pupils + eye whites squash onto the lid line) ──
   if (reg == 6 || reg == 18) p.y = 1.655 + (p.y - 1.655) * (1.0 - 0.9 * npcBlink());
   // ── head look: CPU yaw/pitch (+ the GPU rubberneck for static crowds) ──
@@ -248,6 +264,7 @@ void npcColor() {
   vNpcXray = npcBit(flags, 21u) ? 1.0 : 0.0;
   c = mix(c, vec3(0.02, 0.025, 0.03), vNpcXray);
   vNpcColor = npcLin(c);
+  vNpcGlow = reg == 4 ? uNpcAura.rgb * npcKiTip * 1.7 : vec3(0.0);
   vNpcRough = rough;
   vNpcFade = npcB.w;
 }
@@ -259,6 +276,7 @@ varying float vNpcFade;
 varying float vNpcRough;
 varying float vNpcEmit;
 varying float vNpcXray;
+varying vec3 vNpcGlow;
 uniform float uNight;
 `;
 
@@ -282,7 +300,12 @@ export interface NpcUniforms {
   uNpcPivots: { value: THREE.Vector3[] };
   uNight: { value: number };
   uNpcTime: { value: number };
+  /** H04 ki hair: the aura colour (linear rgb) + strength 0..1.5 of every instance with KI_HAIR_BIT (the hero). */
+  uNpcAura: { value: THREE.Vector4 };
 }
+
+/** H04: iCol1.w flag bit of a character whose hair floats and glows in uNpcAura (CharacterHandle.setFlagBits). */
+export const KI_HAIR_BIT = 2 ** 23;
 
 /** Live rows in uNpcLive (the shader's NPC_LIVE_ROWS); fixed for the session by the first makeNpcUniforms call. */
 let LIVE_ROWS = 320;
@@ -299,6 +322,7 @@ export function makeNpcUniforms(anim: THREE.Texture, live?: { live: THREE.Textur
     uNpcPivots: { value: PIVOTS.map((p) => new THREE.Vector3(p[0], p[1], p[2])) },
     uNight: GLOBAL_UNIFORMS.uNight,
     uNpcTime: { value: 0 },
+    uNpcAura: { value: new THREE.Vector4(1, 0.85, 0.4, 0) },
   };
 }
 
@@ -321,10 +345,10 @@ export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = 
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vNpcRough;')
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight);\n' + XRAY_RIM,
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight) + vNpcGlow;\n' + XRAY_RIM,
       );
   };
-  mat.customProgramCacheKey = () => `npc-skin-v3-${rigid ? 'r' : 's'}${statik ? '-static' : ''}`;
+  mat.customProgramCacheKey = () => `npc-skin-v4-${rigid ? 'r' : 's'}${statik ? '-static' : ''}`;
   return mat;
 }
 
@@ -347,7 +371,7 @@ export function makeNpcDepthMaterial(uniforms: NpcUniforms, rigid: boolean): THR
       .replace('#include <common>', '#include <common>\n' + PARS)
       .replace('#include <begin_vertex>', 'vec3 npcP; vec3 npcN; npcSkin(npcP, npcN); vec3 transformed = npcP;');
   };
-  mat.customProgramCacheKey = () => (rigid ? 'npc-depth-rigid-v2' : 'npc-depth-v2');
+  mat.customProgramCacheKey = () => (rigid ? 'npc-depth-rigid-v3' : 'npc-depth-v3');
   return mat;
 }
 
@@ -393,4 +417,99 @@ export function makeBlobMaterial(): THREE.ShaderMaterial {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+}
+
+/** H04 aura shell uniforms (one set per shell material: the hero's). */
+export interface NpcAuraUniforms {
+  /** Aura colour (linear rgb, HDR welcome: bloom picks it up) + strength (0 = gone, 1 = a form, 1.5 = the burst). */
+  uAura: { value: THREE.Vector4 };
+  /** x = time (s), y = flame scroll speed (m/s), z / w = push along the normal min / max (m). */
+  uAuraT: { value: THREE.Vector4 };
+  /** World direction the flames lick toward (up when hovering, streaming behind at speed), unit. */
+  uAuraDir: { value: THREE.Vector3 };
+}
+
+export function makeNpcAuraUniforms(): NpcAuraUniforms {
+  return {
+    uAura: { value: new THREE.Vector4(1, 0.8, 0.3, 0) },
+    uAuraT: { value: new THREE.Vector4(0, 1.6, 0.06, 0.22) },
+    uAuraDir: { value: new THREE.Vector3(0, 1, 0) },
+  };
+}
+
+/**
+ * H04 · the aura shell: the SAME GPU skinning as the pedestrian material (one pooled character drawn a second time,
+ * CharacterPool.addShell), every vertex pushed out along its normal by a scrolling flame noise (0.06–0.22 m), the tops
+ * licking further along uAuraDir; additive, fresnel alpha (a flickering skin of light hugging the body), colour in
+ * uniforms only (switching forms never recompiles). Front faces, no depth write, no shadow, no fog.
+ */
+export function makeNpcAuraMaterial(uniforms: NpcUniforms, aura: NpcAuraUniforms): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, ...aura } as unknown as Record<string, THREE.IUniform>,
+    defines: { NPC_LIVE_ROWS: `${LIVE_ROWS}.0` },
+    vertexShader: /* glsl */ `
+${PARS}
+uniform vec4 uAura;
+uniform vec4 uAuraT;
+uniform vec3 uAuraDir;
+varying vec3 vAN;
+varying vec3 vAV;
+varying float vAH;
+float auraHash(vec3 q) {
+  return fract(sin(dot(q, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+float auraNoise(vec3 q) {
+  vec3 i = floor(q);
+  vec3 f = fract(q);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = mix(auraHash(i), auraHash(i + vec3(1.0, 0.0, 0.0)), f.x);
+  float b = mix(auraHash(i + vec3(0.0, 1.0, 0.0)), auraHash(i + vec3(1.0, 1.0, 0.0)), f.x);
+  float c = mix(auraHash(i + vec3(0.0, 0.0, 1.0)), auraHash(i + vec3(1.0, 0.0, 1.0)), f.x);
+  float d = mix(auraHash(i + vec3(0.0, 1.0, 1.0)), auraHash(i + vec3(1.0, 1.0, 1.0)), f.x);
+  return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+}
+void main() {
+  vec3 sp;
+  vec3 sn;
+  npcSkin(sp, sn);
+  mat3 im = mat3(instanceMatrix);
+  // the lick direction in model space (the instance rotation is orthonormal × the body scale)
+  vec3 dirM = normalize(transpose(im) * uAuraDir);
+  float t = uAuraT.x;
+  vec3 q = sp * 3.4 - dirM * (t * uAuraT.y * 3.4);
+  float h = auraNoise(q) * 0.62 + auraNoise(q * 2.3 + 7.13) * 0.38;
+  float along = max(0.0, dot(sn, dirM));
+  float k = clamp(uAura.w, 0.0, 1.6);
+  float push = mix(uAuraT.z, uAuraT.w, h) * (0.7 + 0.6 * along) * k;
+  vec3 pp = sp + sn * push + dirM * (along * h * h * uAuraT.w * 1.6 * k);
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(pp, 1.0);
+  vAN = normalize(normalMatrix * (im * sn));
+  vAV = -mv.xyz;
+  vAH = h;
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: /* glsl */ `
+uniform vec4 uAura;
+uniform vec4 uAuraT;
+varying vec3 vAN;
+varying vec3 vAV;
+varying float vAH;
+void main() {
+  float fres = 1.0 - abs(dot(normalize(vAN), normalize(vAV)));
+  float rim = pow(fres, 1.4);
+  float flick = 0.45 + 0.55 * smoothstep(0.25, 0.85, vAH);
+  float a = clamp(uAura.w, 0.0, 1.6) * (0.05 + 0.95 * rim) * flick;
+  vec3 col = uAura.rgb * (1.1 + 2.2 * rim * vAH);
+  gl_FragColor = vec4(col, min(1.0, a));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    fog: false,
+  });
+  mat.name = 'npc-aura-shell';
+  return mat;
 }

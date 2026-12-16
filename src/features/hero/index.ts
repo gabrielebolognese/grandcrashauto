@@ -50,7 +50,7 @@ registerCodex({
   controls: {
     pc: 'WASD move (flying: toward where you look) · mouse look (click to lock) · Space jump, hold = take off · Ctrl down / land · Shift boost, double-tap = dash · left mouse / J punch (lunges to what is near, a ki shot at what is far) · E or Q slam · V blink · 1/2/3 forms · G puppet a plane · X ki burst · F get in your car, or take a ship\'s helm (near her, or aim at one: he swoops to her bridge; F at the helm = leap off) · C camera',
     pad: 'Left stick move · right stick look · RT up · LT down · A boost (double-tap dash) · RB / FIRE punch · B or D-pad ← slam · D-pad → blink · D-pad ↑ next form · L3 puppet · Y ki burst · INTERACT (F) take a ship\'s helm · R3 camera',
-    phone: 'Left stick move (flying: toward the camera) · drag to look · FIRE punch · ▲ UP / ▼ DOWN hold · BOOST (double-tap = dash) · SLAM · BLINK · POWER (tap next form, long-press puppet) · 💥 ki burst · ⚓ TAKE THE HELM / FLY TO HER HELM near or aiming at a ship',
+    phone: 'Left stick move (flying: toward the camera) · drag to look · FIRE punch · ▲ UP / ▼ DOWN hold · BOOST (double-tap = dash) · SLAM · BLINK · POWER (tap next form, long-press = the forms radial + puppet) · 💥 ki burst · ⚓ TAKE THE HELM / FLY TO HER HELM near or aiming at a ship',
   },
   actions: ['hero.grab', 'hero.slam', 'hero.blink', 'hero.form1', 'hero.form2', 'hero.form3', 'hero.formNext', 'hero.puppet', 'weapon.fire'],
   tryIt: 'hero at downtown agl 600; wait 2; hero look park',
@@ -66,5 +66,5 @@ registerBookmarkPart(NAME, (ctx) => {
   const s = sys.ctl.state;
   const off = ctx.origin.offset;
   const ax = Math.round(s.position.x + off.x), az = Math.round(s.position.z + off.z);
-  return `hero at ${ax} ${az}${s.agl > 1 ? ` agl ${Math.round(s.agl)}` : ''}${s.form !== 'base' ? `; hero form ${s.form}` : ''}`;
+  return `hero at ${ax} ${az}${s.agl > 1 ? ` agl ${Math.round(s.agl)}` : ''}${s.form !== 'base' ? `; hero form ${s.form} quiet` : ''}`;
 });

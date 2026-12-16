@@ -1986,6 +1986,98 @@ export class Sfx {
     this.play(v, d, t + 0.35, pick(this.bank.debris), rnd(0.75, 0.9), a * 0.55);
   }
 
+  // ──────────── H04 · Ascend forms ────────────
+  /**
+   * A transformation begins: he stops dead and the world holds its breath. A deep whump, the air sucked in (a pink
+   * band sweeping down) and a glassy ping that hangs. k = form 0..1 (gold → violet: deeper).
+   */
+  formStart(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 8, pos, { send: 0.5, ref: 24, maxDist: 2500 });
+    if (!v) return;
+    this.count('formStart');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.7 + 0.3 * k, 0.5, 1.1);
+    this.osc(v, d, t, 'sine', 78 - 14 * k, 28, 0.6, a * 0.8, 0.01, 0.5);
+    this.noise(v, d, t, 'pink', 'bandpass', 3600, 380, 2.2, a * 0.35, 0.22, 0.25);
+    this.osc(v, d, t + 0.02, 'sine', 1760 - 300 * k, 1760 - 300 * k, 0, a * 0.06, 0.003, 0.9);
+    this.osc(v, d, t + 0.02, 'sine', 2637 - 450 * k, 2637 - 450 * k, 0, a * 0.03, 0.003, 0.6);
+  }
+
+  /**
+   * The aura bursts out (k = form 0..1): Kestrel's shout (formant 'a' → 'o', a deep chest voice, cinematic only), the
+   * air cracking, a long sub drop, the boom body, a ki shimmer ringing at the form's pitch, debris coming down.
+   */
+  formBurst(pos: Vec3Like, k: number, cinematic: boolean): void {
+    const s = clamp(0.5 + k, 0.4, 1.6);
+    const v = this.voice('sfx', 11, pos, { send: 0.6, ref: 30 + 30 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('formBurst');
+    const ac = this.ac;
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.55 + 0.4 * s) * (cinematic ? 1 : 0.75);
+    // the shout (starts a hair before the boom: he lets it out)
+    const dur = cinematic ? 0.85 : 0.32;
+    const f0 = 118 - 10 * k;
+    const src = ac.createOscillator();
+    src.type = 'sawtooth';
+    src.frequency.setValueAtTime(f0 * 0.92, t);
+    src.frequency.linearRampToValueAtTime(f0 * 1.28, t + dur * 0.25);
+    src.frequency.linearRampToValueAtTime(f0 * 1.12, t + dur * 0.8);
+    src.frequency.linearRampToValueAtTime(f0 * 0.95, t + dur);
+    const sum = v.add(ac.createGain());
+    for (let i = 0; i < 3; i++) {
+      const bp = v.add(ac.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.Q.value = VOCAL_Q[i];
+      bp.frequency.setValueAtTime(VOWELS.a[i], t);
+      bp.frequency.linearRampToValueAtTime(VOWELS.o[i], t + dur);
+      const g = v.add(ac.createGain());
+      g.gain.value = VOCAL_G[i];
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(sum);
+    }
+    const env = v.add(ac.createGain());
+    const lv = (cinematic ? 0.5 : 0.35) * clamp(0.8 + 0.3 * k, 0.6, 1.2);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(lv, t + 0.04);
+    env.gain.linearRampToValueAtTime(lv * 0.8, t + dur * 0.75);
+    env.gain.linearRampToValueAtTime(0, t + dur);
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 3200;
+    sum.connect(env);
+    env.connect(lp);
+    lp.connect(d);
+    v.src(src, t, t + dur + 0.05);
+    this.noise(v, d, t, 'white', 'bandpass', 1500, 900, 1, lv * 0.35, 0.01, dur * 0.4);
+    // the release: crack, sub drop, boom, shimmer, debris
+    const tb = t + (cinematic ? 0.06 : 0.02);
+    this.noise(v, d, tb, 'white', 'highpass', 1300, 1300, 0.7, a * 0.75, 0.0004, 0.03);
+    this.osc(v, d, tb, 'sine', 96, 22, 0.9 + 0.3 * k, a * 0.75, 0.004, 0.6 + 0.3 * k);
+    if (!this.play(v, d, tb, pick(this.bank.boom), rnd(0.8, 0.92) / Math.sqrt(s), a * 0.85, 4500)) this.noise(v, d, tb, 'brown', 'lowpass', 1500, 130, 0.7, a, 0.003, 0.8);
+    const fp = 440 * Math.pow(2, -k * 0.5);
+    this.osc(v, d, tb + 0.01, 'triangle', fp * 2, fp * 2.02, 1, a * 0.05, 0.004, 1.1);
+    this.osc(v, d, tb + 0.01, 'triangle', fp * 3, fp * 2.98, 1, a * 0.035, 0.004, 0.9);
+    this.osc(v, d, tb + 0.01, 'sine', fp * 4.01, fp * 4.01, 0, a * 0.025, 0.004, 1.3);
+    if (cinematic) this.play(v, d, tb + 0.35, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.5);
+  }
+
+  /** Back to base: a falling sigh (pink band sinking) and a soft sine gliding down. */
+  powerDown(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 6, pos, { send: 0.3, ref: 14, maxDist: 600 });
+    if (!v) return;
+    this.count('powerDown');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.5 + 0.3 * k, 0.4, 0.9);
+    this.noise(v, d, t, 'pink', 'bandpass', 2400, 300, 2.4, a * 0.4, 0.03, 0.35, 0.15);
+    this.osc(v, d, t, 'sine', 440 - 60 * k, 170, 0.55, a * 0.08, 0.01, 0.4);
+    this.osc(v, d, t, 'triangle', 220 - 30 * k, 90, 0.55, a * 0.05, 0.01, 0.35);
+  }
+
   // ──────────── creaks & giant falls (F11 slice 4: W04 giantFall / giantImpact, D03 collapse.*, D02) ────────────
   /**
    * The F11 far-sound filter: lowpass 9 kHz at 500 m → 300 Hz at 8 km (exponential), on top of the listener's own

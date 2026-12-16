@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 412 · 2026-12-16
+Endpoint version: 413 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -426,6 +426,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | Jumbo into the concert | `fly jumbo target concert in 12` | 20 s | in from the sea, slams into the beach concert: the stage collapses, the crowd is thrown, the band falls |
 | Tail off over the city | `fly airliner agl 250 over city; wait 4; tail; wait 1; cam` | 20 s | the tail goes, and the plane falls into the city |
 | Bus juggle (H03, new: not filmed yet) | `day; hero at park agl 2; hero combo nearest car; wait 4; slowmo 0.4` | 10 s | Kestrel lunges, chains four punches with white impact frames, the uppercut throws the car and everything near it up, he blinks above it in slow-mo and hammer-fists it into a crater |
+| Triple ascend (H04, new: not filmed yet) | `dusk; hero at downtown agl 0; wait 2; hero cam orbit; wait 1; hero form gold; wait 3; hero form blue; wait 3; hero form violet; wait 4` | 14 s | three transformations in a city street (low slow-mo orbit, glowing cracks, rocks rising, the aura shell and floating hair), each burst bigger: the last throws six bolts into the parked cars, bursts the windows on the block and raises a violet cloud vortex overhead |
 
 The forest start is the same spot every time (a fixed search), so a scene looks almost the same on every take.
 
@@ -2793,7 +2794,7 @@ the `hero` command): dark-teal hair swept back, a sleeveless charcoal top, a cor
 trousers with black shin wraps. On foot he walks (7 m/s), runs (16 m/s with boost) and jumps; **hold UP 0.25 s and he
 launches into the sky with a crack and a ring of dust**. Flying he goes **where you look**: cruise 45 m/s, boost 140,
 **double-tap boost = DASH 420 m/s for 2.5 s** (instant, a crack). Above 200 m/s he turns at ≤ 120°/s. Ceiling 12 km.
-Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet × 3.6 (dash ≈ 1500 m/s)**.
+Forms (H04 Ascend forms: a transformation cinematic, an aura, a burst): gold × 1.5 · blue × 2.2 · **violet × 3.5 (dash ≈ 1470 m/s)**.
 
 - **Sound barrier**: crossing 343 m/s = a white **vapour cone**, a shock ring, a double-crack boom and an F02 pressure
   shell: below 150 m it rocks parked cars, sets off their alarms and breaks glass (`heroBoom` event; F15 adds the
@@ -2830,7 +2831,8 @@ Controls: PC WASD · mouse look (click to lock; without lock A/D turn) · Space 
 Shift boost, double-tap dash · left mouse / J punch · E or Q slam (in the air: meteor dive into a landing) · V blink to
 the crosshair · 1/2/3 forms · hold 4 Sky Orb (H07) · G puppet a plane (H05 map pick) · X burst. Pad: sticks, RT up,
 LT down, A boost (double-tap dash), FIRE, B / D-pad ← slam, D-pad → blink, D-pad ↑ next form (hold: orb), L3 puppet,
-Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, POWER (tap next form, long-press puppet).
+Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, POWER (tap next form, long-press = the forms
+radial with PUPPET).
 
 | Command | Effect |
 |---|---|
@@ -2844,8 +2846,8 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 | `hero look nearest plane` · `hero look nearest car` · `hero look park` · `hero look 100 50 -300` | aim the look / camera |
 | `hero punch nearest car` · `hero punch nearest person` | lunge (≤ 220 m) and punch: the car rolls away / the person flies |
 | `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
-| `hero form gold` · `blue` · `violet` · `base` | forms (speed × 1.6 / 2.4 / 3.6) |
-| `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · ground pound / dive slam (H02) |
+| `hero form gold` · `blue` · `violet` · `base` · `… fast` | H04 Ascend forms: the transformation (cracks, rocks, aura, burst; speed × 1.5 / 2.2 / 3.5); `fast` = straight to the burst |
+| `hero burst` · `hero blink` · `hero slam` | aura burst of the current form (H04) · blink to the crosshair · ground pound / dive slam (H02) |
 | `hero helm` · `hero helm 12` · `hero board ship nearest` | take the helm of the nearest ship (≤ 6 km) / ship #12: in reach at once, else the swoop to her bridge (then `ship …` / `horn` / `cam bow` drive her; F or `become hero` = he leaps off) |
 | `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, lastCrater, smashes, punches, maxSpeed, helm }` (`lastCrater` = `{ kind: dirt\|crater\|molten\|mark, r, rim }` of the last landing, null = none; `helm` = `{ near, sights, swoop, boarded, swoops, leaps, last }`: the ship in reach / in the sights) |
 
@@ -2989,6 +2991,68 @@ over and hammered flat into a molten crater.
 **Scene "Storm Rush":** `day; hero at downtown; wait 2; hero rush nearest car; wait 6` — ghost fists, then the car flies
 down the street and explodes (`hero status` → `lastRushDistance`).
 **Scene "Jumbo brawl":** `day; hero at airport agl 300; wait 2; hero combo nearest plane; wait 8`.
+
+### H04 · Ascend forms (Gold, Blue, Violet)
+
+**Kestrel's three original aura forms** (become the hero first: `hero`). Press a number and **the world holds its
+breath**: he stops dead and hovers, fists clenched, the camera **cuts to a low front orbit** (4 m out, looking up at
+him, sweeping 120° around him while the FOV opens 50 → 70) in **slow-mo (0.6)**, **the street splits in glowing
+cracks** (6 / 9 / 12 m, in the aura colour), **24 chunks of asphalt and rock tear out and hang in the air** around
+him, orbiting, his **aura shell ignites** (a flickering skin of light hugging his body, licking upward, streaming
+behind him in flight) and **his hair floats, its tips glowing** (it stays dark teal: only the glow changes). Then he
+shouts and **the energy bursts out**: a shock ring (F02, 30 / 45 / 70 m) that **pushes cars back, ragdolls the crowd
+and shatters windows** (D01), the rocks drop in puffs of dust, the cracks flash white-hot and cool over 6 s, a beat
+of deeper slow-mo, the lens kicks and pulls back while the ring races out.
+
+| Form | Key | Speed | Damage | Effect size | Aura | Transformation |
+|---|---|---|---|---|---|---|
+| Base | same key again | × 1 | × 1 | × 1 | white-gold #fff1c8 (no shell) | power-down 0.6 s, no cinematic |
+| **Ascend Gold** | 1 | × 1.5 | × 1.6 | × 1.3 | warm gold #ffd35a | 1.6 s |
+| **Ascend Blue** | 2 | × 2.2 | × 2.5 | × 1.7 | cold blue #5cc8ff | 2.0 s |
+| **Ascend Violet** | 3 | × 3.5 (dash ≈ 1470 m/s) | × 4 | × 2.2 | crackling violet #b06bff | 2.6 s |
+
+Speed scales flight, dashes and lunges; damage scales punches, combos (H03), ki blasts and the beam (H02); effect
+scales rings, craters, flashes. **Violet extras**: lightning arcs dance around him while it builds; at the burst **six
+bolts strike the nearest cars / props within 40 m** (E03 strikes: cars burn, people x-rayed) and **the trees in a
+60 m ring are flattened**. **Over water** the burst is a splash, a ring wall of spray and **a disc of spray racing
+out on the surface below him** (works from up to 60 m above the sea). In the air (> 20 m) it is an air burst.
+
+- **The world answers** (surprise): **Gold**: dust motes, leaves and gold sparks within 50 m drift slowly UP the whole
+  time he hovers. **Blue**: lakes, the sea and puddles under him ripple outward in rings. **Violet**: **a slow vortex
+  of dark cloud forms 400 m above him** (a 260 m spiral disc with a glowing eye), drifts after him and **pulses
+  violet with every bolt**.
+- Invulnerable and hovering in place during the transformation; **any move / attack key after 0.5 s skips straight to
+  the burst** (the shot ends at once). **A second form key during a transformation chains into it**: Gold → Blue →
+  Violet in a row, each burst bigger. **X / 💥 / pad Y = the aura burst again** (the current form's ring, no form
+  change; in base a white-gold flare). The form stays until changed: R keeps it, `hero form base` clears it.
+- Nothing recompiles when switching forms (colour and strength are uniforms). +1 draw call for the shell while in a
+  form, +3 during a transformation (rocks, cracks, vortex).
+
+Controls: PC 1 / 2 / 3 (the same key again = base) · X burst. Pad SPECIAL3 (D-pad ↑) tap = next form (hold = Sky Orb)
+· Y burst. Phone POWER tap = next form (base → gold → blue → violet → base) · **POWER long-press = a radial of the
+forms by colour** (GOLD / BLUE / VIOLET / BASE + 🪄 PUPPET, which used to own the long-press) · 💥 burst.
+
+| Command | Effect |
+|---|---|
+| `hero form gold` · `hero form blue` · `hero form violet` | the full transformation (1.6 / 2.0 / 2.6 s: cinematic shot, cracks, rocks, aura, burst). During one: chains into the next |
+| `hero form violet fast` | straight to the burst (no camera cut, no slow-mo): for chains in a script |
+| `hero form base` · `hero form gold` (while gold) | power down (0.6 s) |
+| `hero form next` | the next form of the cycle |
+| `hero form violet quiet` | the form at once, aura lit, no transformation and no burst (bookmarks restore this way) |
+| `hero burst` | the aura burst of the current form (no form change); during a transformation = skip to its burst |
+| `hero status` | adds `{ form, formPhase: idle\|transform\|down, formTarget, formT, formDur, aura, formBursts }` |
+
+`gca.json().features.hero.form` = the form (`'violet'` from the first frame of its transformation);
+`gca.json().features.heroForms` = `{ form, phase, target, t, dur, queued, aura, shellDrawn, speed, damage, effect,
+transforms, bursts, skips, chains, powerDowns, bolts, lastBurst: { form, at, reach, ground, water, bolts }, rocks,
+cracks }`. Event `heroForm { form, phase: start|burst|down|burstOnly, position }`.
+
+**Scene "Triple ascend" (14 s, not filmed yet):** `dusk; hero at downtown agl 0; wait 2; hero cam orbit; wait 1; hero form gold; wait 3; hero form blue; wait 3; hero form violet; wait 4`
+— three transformations in a city street, each burst bigger: gold cracks and rising rocks, the blue ring throwing
+cars, then Violet's lightning hitting six cars, windows bursting outward and the cloud vortex forming overhead.
+**Scene "Ascend over the sea":** `day; ship liner at sea heading e speed 18; wait 4; hero; wait 1; hero fly s agl 20 speed 60; wait 3; hero stop; wait 1; hero form blue; wait 4`
+(he hovers 20 m over the open sea beside the liner: blue ripples ring out under him, then the burst throws a disc of
+spray across the water).
 
 ### H05 · Hero vs planes & ships: grab, throw, ride, punch through, PUPPET, lift ships
 
@@ -5588,6 +5652,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v413 · 2026-12-16:** Kestrel transforms: press 1 / 2 / 3 as the hero (pad D-pad up, phone POWER or its long-press radial) for a slow-mo low orbit shot, glowing street cracks, rising rocks, an aura shell and floating glowing hair, then a burst that throws cars and people and shatters windows; Violet adds six lightning bolts and a cloud vortex overhead. X = aura burst; same key again = back to base.
 
 - **v412 · 2026-12-16:** Traffic cars can now be folded flat (a third of their height, windows burst, tyres flat, lights dead, a horn that sometimes sticks on): the hero's hammer-fist, monster trucks rolling over them, or Tab → World → Traffic → Flatten the cars around you (command: cars crush 10). Drive over the flattened wrecks like speed bumps.
 
