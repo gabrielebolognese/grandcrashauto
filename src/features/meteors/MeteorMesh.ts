@@ -143,7 +143,7 @@ void main() {
   if (aPart < 0.5) {
     // plasma streak: an axial billboard stretched back along -velocity (iDir points backward)
     vec3 axis = iDir.xyz;
-    float len = max(iDir.w, px * 16.0);
+    float len = max(iDir.w, px * 30.0);
     float flick = 1.0 + 0.09 * sin(uTime * 37.0 + iLook.w) + 0.06 * sin(uTime * 71.0 + iLook.w * 1.7);
     vec3 q = p - axis * iPos.w * 1.15 + axis * (aAlong * len * flick);
     vec3 tc = normalize(cameraPosition - q);
@@ -151,7 +151,7 @@ void main() {
     float sl = length(side);
     side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
     float bulge = 0.8 + 0.45 * sin(min(1.0, aAlong * 2.2 + 0.25) * 3.14159);
-    float w = max(iLook.x, px * 1.8) * bulge * (1.0 - aAlong * 0.88);
+    float w = max(iLook.x, px * 2.4) * bulge * (1.0 - aAlong * 0.88);
     q += side * aSide * w;
     clip = projectionMatrix * viewMatrix * vec4(q, 1.0);
   } else {
@@ -372,11 +372,15 @@ export class MeteorMesh {
     scene.add(this.rocks, this.sheath, this.sky);
   }
 
+  /** World size of one pixel at 1 m this frame. */
+  pix = 0.0009;
+
   /** Start a frame's instance list. */
   begin(cam: THREE.PerspectiveCamera, viewportH: number): void {
     this.nRock = 0;
     this.nSheath = 0;
-    this.sheathMat.uniforms.uPix.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(200, viewportH);
+    this.pix = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(200, viewportH);
+    this.sheathMat.uniforms.uPix.value = this.pix;
   }
 
   /** One rock: centre, orientation, radius, travel direction (unit) and heat 0..1.5. */

@@ -417,7 +417,10 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.proxies.add(m.proxy);
     // F03: a called rock asks the director for the anticipation shot; shower rocks (big+) feed its interest queue
     const radius = sc.crater;
-    if (m.source !== 'shower' && ctx.director) {
+    const yours = m.homing || m.playerPlane; // you need your own camera to dodge it: no cutaway
+    if (yours) {
+      /* the impact ring and the roar are the warning */
+    } else if (m.source !== 'shower' && ctx.director) {
       try {
         ctx.director.request({ position: T.clone(), kind: 'meteor', prefer: 'side', subject: m.proxy, predictedAt: eta, duration: 6, radius });
       } catch (err) {
@@ -532,8 +535,27 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   }
 
   // ───────────────────────────── simulation (fixed 60 Hz) ─────────────────────────────
+  /** ?meteortest: a few rocks right after autostart (smoke runs draw every meteor shader once). */
+  private testDrop = typeof location !== 'undefined' && new URLSearchParams(location.search).has('meteortest');
+
+  private runTest(): void {
+    this.testDrop = false;
+    const me = this.playerPos(_a);
+    const cam = this.ctx.engine.camera;
+    cam.getWorldDirection(_d);
+    _d.y = 0;
+    if (_d.lengthSq() < 1e-6) _d.set(0, 0, 1);
+    _d.normalize();
+    const at = (d: number, side: number) => _b.set(me.x + _d.x * d - _d.z * side, 0, me.z + _d.z * d + _d.x * side);
+    this.drop({ target: at(140, -30), size: 'small', eta: 1.6, source: 'test' });
+    this.drop({ target: at(320, 40), size: 'big', eta: 2.4, source: 'test' });
+    this.drop({ target: at(900, -200), size: 'giant', eta: 3.2, source: 'test', breakup: true });
+    this.shower({ count: 4, seconds: 2, radius: 400 });
+  }
+
   fixedUpdate(dt: number): void {
     this.time += dt;
+    if (this.testDrop && this.time > 1 && this.ctx.game.state === 'driving') this.runTest();
     this.stepShower();
     for (const m of this.ms) if (m.active) this.stepMeteor(m, dt);
     this.stepEjecta(dt);
@@ -890,7 +912,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.impacts++;
     const o = ctx.origin.offset;
     this.last = { size: m.size, x: Math.round(P.x + o.x), z: Math.round(P.z + o.z), onWater, what, t: +this.time.toFixed(2) };
-    ctx.events.emit('meteorImpact', { id: m.id, position: P, size: m.size, energy, onWater, source: m.source, fragment: m.frag });
+    ctx.events.emit('meteorImpact', { id: m.id, position: P, size: m.size, energy, onWater, source: m.source, fragment: m.frag, radius: sc.crater * k });
     if (m.size === 'extinction' && !m.frag) {
       this.skyTarget = 0;
       ctx.game.slowMo(0.25, 2.2);
@@ -1290,7 +1312,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     }
     this.renderEjecta(k, alpha, dt, pScale);
     this.mesh.commit();
-    this.trail.update(this.time, cam, GLOBAL_UNIFORMS.uNight.value);
+    this.trail.update(this.time, cam, GLOBAL_UNIFORMS.uNight.value, this.mesh.pix);
     // the rumble of a big rock tearing past (1/d), a few times a second
     if (nearest && this.time >= this.rumbleT) {
       const sc = this.cfg(nearest.size);

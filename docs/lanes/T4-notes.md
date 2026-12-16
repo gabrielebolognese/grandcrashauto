@@ -70,7 +70,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `predictedAt` = seconds from now (F03's meaning).
   - Sounds: `meteors.sfx` {roar | boom | airburst} → Audio/Sfx T4 hook (`meteorRoar`, `meteorBoom`). The boom
     fallback stops once `CONFIG.features.cinesound.sonicBoom` exists (F11 plays the typed `sonicBoom` event).
-  - Extra touch: `meteor big on me` hunts you (leads your car, re-aims until 2 s out) + pulsing impact ring.
+  - Extra touch: `meteor big on me` hunts you (leads your car, re-aims until 2 s out) + pulsing impact ring. Hunting / plane-aimed rocks never ask the director (you need your camera to dodge).
+  - `?meteortest` URL flag drops 3 rocks + a mini shower 1 s after autostart (the F04 smoke run used it: no page /
+    shader errors, the director held its "WAITING FOR IT" anticipation shot on the rocks). Far rocks read as white
+    points; ribbons + streaks now have pixel-width floors so the trail reads from 5–10 km.
 
 ## Gotchas
 - Python on Windows writes CRLF in text mode: always `open(p, 'w', encoding='utf8', newline='\n')`.

@@ -6,8 +6,8 @@ declare module '../../core/events' {
   interface GameEvents {
     /** A meteor was called: it lands at `position` (LOCAL) in `eta` s (game time). `from` = where it appears. */
     meteorIncoming: { id: number; position: THREE.Vector3; from: THREE.Vector3; eta: number; size: MeteorSize; source: string };
-    /** A meteor (or an airburst fragment) hit. energy in J (½mv²). onWater: E04 raises a tsunami for giant+. */
-    meteorImpact: { id: number; position: THREE.Vector3; size: MeteorSize; energy: number; onWater: boolean; source: string; fragment: boolean };
+    /** A meteor (or an airburst fragment) hit. energy in J (½mv²). onWater: E04 raises a tsunami for giant+. radius = crater radius (m, F03 framing). */
+    meteorImpact: { id: number; position: THREE.Vector3; size: MeteorSize; energy: number; onWater: boolean; source: string; fragment: boolean; radius: number };
     /**
      * Meteor sounds through the Audio T4 hook until F11 owns them: 'roar' (centred, rises for `seconds`, cut at the
      * impact), 'boom' (sonic boom double crack, distance-delayed), 'airburst' (a high bang).

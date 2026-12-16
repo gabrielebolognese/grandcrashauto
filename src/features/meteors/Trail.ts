@@ -106,6 +106,8 @@ export class Trail {
   private dz = new Float32Array(RIB * MAXP);
   private v = 0; // vertex pairs written this frame
   private shade = 0.86;
+  /** World size of one pixel at 1 m (ribbons never get thinner than ~3 px: a far meteor's trail still reads). */
+  private pix = 0.0009;
   /** Ribbons off (low quality): alloc() returns -1. */
   enabled = true;
 
@@ -240,9 +242,10 @@ export class Trail {
     return c;
   }
 
-  /** Build every ribbon for this camera at time t. */
-  update(t: number, cam: THREE.Camera, night: number): void {
+  /** Build every ribbon for this camera at time t (pix = world size of a pixel at 1 m). */
+  update(t: number, cam: THREE.Camera, night: number, pix: number): void {
     this.v = 0;
+    this.pix = pix;
     this.shade = 0.88 - 0.6 * night;
     for (let r = 0; r < RIB; r++) {
       if (!this.used[r]) continue;
@@ -334,7 +337,14 @@ export class Trail {
     const l = _a.length();
     if (l < 1e-6) _a.set(0, 1, 0);
     else _a.multiplyScalar(1 / l);
-    const w = (L.w0 + L.grow * Math.sqrt(Math.max(0, age))) * 0.5;
+    let w = (L.w0 + L.grow * Math.sqrt(Math.max(0, age))) * 0.5;
+    // pixel floor: far away the trail stays a visible line (fainter, so it does not turn into a rope)
+    const wMin = Math.sqrt(_c.x * _c.x + _c.y * _c.y + _c.z * _c.z) * this.pix * 1.6;
+    let thin = 1;
+    if (w < wMin) {
+      thin = Math.max(0.35, Math.sqrt(w / wMin));
+      w = wMin;
+    }
     const v = this.v;
     const o = v * 6;
     this.pos[o] = x + _a.x * w;
@@ -355,7 +365,7 @@ export class Trail {
     }
     const fade = Math.pow(Math.max(0, 1 - age / L.life), 1.5);
     const fadeIn = Math.min(1, age / 0.04 + 0.2);
-    const a = (h > 0 ? 0.75 + 0.25 * h : 0.6) * fade * fadeIn;
+    const a = (h > 0 ? 0.75 + 0.25 * h : 0.6) * fade * fadeIn * thin;
     const c = v * 8;
     this.col[c] = this.col[c + 4] = r;
     this.col[c + 1] = this.col[c + 5] = g;

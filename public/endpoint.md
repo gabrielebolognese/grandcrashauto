@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 69 · 2026-12-16
+Endpoint version: 70 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -781,7 +781,7 @@ Commands (`gca.do("…")`):
   shower: { on, left, total, radius, follow } | null, last: { size, x, z, onWater, what, t } | null, airbursts, planesHit }`
   (x/z/tx/tz absolute; `eta` counts down to the impact in game seconds).
 - Events for other features: `meteorIncoming { id, position, from, eta, size, source }`, `meteorImpact { id, position,
-  size, energy (J), onWater, source, fragment }`, plus `bigMoment { kind: 'meteor', predictedAt: eta }` when called.
+  size, energy (J), onWater, source, fragment, radius }`, plus `bigMoment { kind: 'meteor', predictedAt: eta }` when called.
 
 God menu: Tab / GOD / ☰ → Spawn → Meteors → size (placed at the crosshair / map point; U repeats). Tab → Chaos →
 Meteors: Meteor shower (toggle), meteors per 30 s, shower radius, Extinction event (3 km ahead), Meteor hunting me
@@ -1265,6 +1265,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v70 · 2026-12-16:** Meteors: far-away rocks now draw a visible streak and smoke trail across the sky (pixel-width floor), impacts tell the director how big they are, and a rock hunting you no longer cuts the camera away while you dodge.
 
 - **v69 · 2026-12-16:** Lane notes for the airports feature (no gameplay change).
 
