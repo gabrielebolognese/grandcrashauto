@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 378 · 2026-12-16
+Endpoint version: 379 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5249,6 +5249,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v379 · 2026-12-16:** Notes only: where the violet forest structures live and how B06 reuses the rope bridge.
 
 - **v378 · 2026-12-16:** Kestrel's superhero landings now leave real D04 craters: a dusty dent for hops, a bowl with a drivable rim for real landings (chunks of ground fly out), a real hole in open country and a glowing molten floor past Mach 1.3 or in Violet form; the ground pound (Q) leaves one too. Try: farms go; hero; hero form violet; hero slam from 1500
 

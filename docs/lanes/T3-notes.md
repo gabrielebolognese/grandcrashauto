@@ -371,6 +371,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     that the glow's tint-luminance gate turns them off). Fire stand-in (biome-forest/fire.ts): per-seed `tint` = 1 when
     the seed's biome palette has `fire` (only B14) → magenta crown flames (aG.w).
 
+- **B14-b Violet structures** (2026-12-16): local adapter (TODO(W05)) — no S01 lattice types (its 72 km warm scan +
+  30k memo cap can't take 2.6 km cells).
+  - Pure sites `src/terrain/gen/violetSites.ts` (salts 4940–4979; sampler injected by `violetSitesSampler.ts`, installed
+    by gen/scatter.ts in the workers and by the live module): `walkwayAt` (grove cell, 60 %: hub + ≤ 5 ring trees,
+    first valid ring tree = spiral ramp, bridges ring + spokes 0/2/3), `lodgeAt` (lake cell 70 %, shore found by
+    marching `lakeR`, faces the lake), `domeAt` (4.2 km), `archAt` (9 km), `gardenAt` (7 km, ≤ 3n pillar tries), all
+    memoized (`CellMemo`, reset from resetHeightCaches) + `violetClear` (the def's masks × it: trees / tufts / rocks
+    keep out of every footprint, bridge corridors, the lodge's deck strip and 62 m drive-in lane).
+  - Live: `src/features/biome-violet/structures/` — `streamer.ts` (VioletStreamer: gate biomeWeightNear 8 km, scan
+    nearest-first in ONE ctx.tasks job 'violet.structures', view per kind CFG.structures.view, dispose ×1.3,
+    `expect(ref)` builds a site during a teleport fade (commands), `flush`, flat-world hide), `kit.ts` (Kit flat-shaded
+    geometry with aGlow, `violetMaterials` = createGlowMaterial + see-through `violet.glass`, `Batch` = one BatchedMesh
+    per structure with D03 segment rig `bindSegment` / `write`, hidden warm BatchedMesh), `rope.ts` (RopeBridge:
+    REUSE FOR B06), `podset.ts` (structure lantern pods → `Pods.firework` (new public hook in pods.ts), chains into
+    the grove), `glass.ts` (GlassPanes), `walkway.ts`, `lodge.ts`, `dome.ts`, `landmarks.ts` (Arch, Garden).
+  - Walker hook (T8's src/walk/Walker.ts, marked): `surfaceAt` takes `deckHeightAt(x, z, wp.y + 0.7)` from
+    `src/terrain/decks.ts` (registerDeck): walkway decks / ramp / rope bridges, lodge floors / deck / jetty / ramp.
+  - D03: lodge = register (6 segments, colliders bound), arch = register (2 roots + 9 voussoirs, staged; onFall queues
+    the shoulder when a leg goes), garden = one `column()` per pillar (rig slot i·5 + s through a per-pillar write
+    closure) + own dominoes in onLand (`topple(dir, { segment: 1 })`). D01: bridges (box, Infinity, colliders bound;
+    'violet.pod' hits never cut ropes), walkway trees (sphere), lodge glass (part per pane, hp 8), dome glass (24
+    sector parts, hp 14; 8 out = breach) + core (hp 260 → breach).
+  - Commands `walkway [go|walk|cut|pods]`, `lodge [go|shatter|collapse]`, `dome [go|breach]`, `arch [go|fly|collapse]`,
+    `pillars [go|topple]`; places violet.walkway / lodge / dome / arch / pillars (searched only within 6 km of violet,
+    cached); Codex B14-b; gca.json().features.violet.structures; fragment B14-b.md. Smoke `?biome=violet` clean.
+
 ## Gotchas
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
   Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a
@@ -464,9 +490,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
-- B14: F18 (T3) should make B14's lakes glow violet at night (def `water.glow` 0.8 is data nobody reads yet). W05 /
-  S01: B14 `landmarks` (lavender arch, violet lake, pillar garden) and `structures` (glass lodge, tree-top walkway with
-  B06's verlet rope bridges in a lantern grove: `grovesNear`, pollen dome) are data only. R02 (T5) reads `road`
+- B14-b: B06 jungle rope bridges = `biome-violet/structures/rope.ts` (RopeBridge + bridgeInstanceCount; owner draws
+  one InstancedMesh, calls step / writeMatrices / beginLoads+addLoad / hit / shift). Walkway trees are static (D03
+  column per tree → bridges `release(end)` when a platform goes: not done). W05 should take the violet sites into its
+  lattice + far silhouettes for the arch (built within 7 km only today). Lodge deck lamps ignore D01 blasts on the deck
+  (rays / touch / onFall only). The dome is solid (hull) until it breaches: nobody walks inside.
+- B14: F18 (T3) should make B14's lakes glow violet at night (def `water.glow` 0.8 is data nobody reads yet). The B14
+  structures + arch / pillar garden are built (B14-b, above). R02 (T5) reads `road`
   (lilac lines glowing, petals, lantern-pod lights); F11/F14 (T8) `ambience` (softWind, chimes, violet-dream). D05 (T6)
   may read `palette.fire` (#ff5ad8) for its own flames. The spec's "violet within 13–16 km" is pre-×10 (ring 2 = 120 km).
 - B03: D05 (T6) replaces fire.ts's `ctx.fire` (then drop the stand-in or keep its crown flames as a look); F10 (T8)
