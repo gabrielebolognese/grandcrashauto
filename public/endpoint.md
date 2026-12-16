@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 504 · 2026-12-16
+Endpoint version: 505 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1125,18 +1125,29 @@ plains and bolts land every second or two. `storm go agl 1500 jumbo`, `lightning
   calling a bolt from the clouds onto its stump, each tower toppling (D03). Fallen towers stay down until a world
   restore. `tesla go [ground]` (Places → the Tesla Line), `tesla topple [nearest]`, `tesla overload [nearest]`,
   `tesla status`.
+- **Floating anvils:** dark iron-rock slabs 80–300 m long with horns and torn rock roots, hanging 300–1,500 m over the
+  plain (one per ~1.6 km cell), charged veins glowing cyan and violet. Bolts love them (they flare, current crawls over
+  them). **Anvil gates:** two anvils < 600 m apart carry a permanent crawling arc; fly between them and you get exactly
+  one E03 bolt per crossing (1.5 s cooldown, the bolt leaves from the arc). **Shoot an anvil** (weapons, a crash, or
+  `anvil drop nearest`) and it tumbles ~1 km onto the plain (~12 s; the director films the landing): crater, huge
+  storm blast, shock ring, debris; it stays in its crater (solid) until a world restore. `anvilgate go [viper|jumbo]
+  [speed S]` (Places → the Anvil Gate) puts you 2.5 km in front of a gate at its altitude, heading in;
+  `fly viper agl 600 speed 220 target anvilgate` homes through it.
 - **The Glass Bowl:** a 400 m crater pre-fused into blue glass by one colossal bolt (Teleport → Places, `storm bowl go
   [ground]`).
 - Ball lightning (F05) rolls 4× more often inside.
 
 Commands: `storm [status | go | core | bolt [super] | superbolt | glass [here] | bowl go [ground] | tesla …]`,
-`glass [here]`, `tesla [status | go | topple | overload]`.
+`glass [here]`, `tesla [status | go | topple | overload]`, `anvilgate [go | status]`, `anvil [status | drop]`.
+Targets for `fly … target <x>` / the director: `anvilgate`, `anvil`, `tesla`.
 State: `gca.json().features.biomeStorm` (realmWeight, core, bolts, superbolts, planeBolts, glass, avgInterval).
 Plane damage commands are E03's: `lightning strike plane [super]`, `lightning magnet on`, `lightning status`.
 
 Scene "Torn apart": `storm go agl 1500 jumbo speed 180; wait 2; lightning magnet on; cam chase; wait 40`.
 Scene "Glass scars": `storm go agl 300 viper; wait 3; storm superbolt; wait 2; lightning strike here super; wait 6; glass`.
 Scene "Tesla chain": `tesla go agl 300; wait 3; tesla topple nearest; cam director; wait 15`.
+Scene "Anvil gate": `anvilgate go viper speed 220; wait 1; fly viper agl 600 speed 220 target anvilgate in 8; wait 12`.
+Scene "Anvil drop": `anvilgate go; wait 3; anvil drop nearest; cam director; wait 14`.
 
 ### B26 · Neon titan forest
 
@@ -6758,6 +6769,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v505 · 2026-12-16:** Iron-rock anvils now float 300–1,500 m over the storm realm with live arcs between close pairs: fly through an Anvil Gate and a bolt is guaranteed, shoot an anvil and it falls a kilometre onto the plain. Try: anvilgate go viper speed 220, or anvil drop nearest.
 
 - **v504 · 2026-12-16:** Lane notes for the gravity gun (no gameplay change).
 

@@ -38,6 +38,14 @@ export const BS = defineFeatureConfig('biomeStorm', {
   // ── tesla lines ──
   /** D01 hit points of each D03 section of a tower (≈ a jet crash or ~10 missiles at the foot topples it). */
   teslaSegHp: 6000,
+  // ── anvils ──
+  /** D01 hit points of a floating anvil (spec 150,000 is beyond any weapon: ≈ a jet crash or ~12 missiles). */
+  anvilHp: 4000,
+  /** × g for the 1 km fall (1.4 ≈ 12 s from 1 km). */
+  anvilG: 1.4,
+  /** Anvil gate: crossing distance to the arc line (m) and the per-gate cooldown (s). */
+  gateR: 55,
+  gateCooldown: 1.5,
   // ── targets offered to E03 ──
   /** Score multipliers (score = height × mul − 0.5 × distance). */
   rodMul: 1.4,

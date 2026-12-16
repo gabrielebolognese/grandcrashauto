@@ -145,6 +145,54 @@ export function teslaHeadGeo(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+// ─────────────────────────────── floating anvils ───────────────────────────────
+
+/** Box piece centred at c with size [x, y, z]. */
+function box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, color: number, glow = 0, glowColor?: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(sx, sy, sz);
+  g.translate(cx, cy, cz);
+  return paint(g, color, glow, glowColor);
+}
+
+/** Jagged downward root (floating-island style): a tapered 6-sided tube with a jittered tip. */
+function root(x: number, y: number, z: number, r: number, len: number, lean: number, color: number): THREE.BufferGeometry {
+  const g = tube(new THREE.Vector3(x, y, z), new THREE.Vector3(x + lean, y - len, z + lean * 0.4), r, r * 0.06, 6, color);
+  return g;
+}
+
+/**
+ * A floating anvil in UNIT space (length 1 along +X, origin at the waist): a flat iron-rock top slab with a horn and a
+ * square heel, a waist, feet, and jagged rock roots hanging below like a torn-off island. Charged cyan veins along the
+ * top edges, violet cracks on the waist, a St. Elmo glow on the horn tip. Instances scale it (size, size·ky, size·kz).
+ */
+export const ANVIL_TOP = 0.21;
+export const ANVIL_BOTTOM = -0.78;
+export function anvilGeo(): THREE.BufferGeometry {
+  const A = STORM.anvil;
+  const SIDE = 0x2c2f38;
+  const ROCK = 0x24242c;
+  const parts: THREE.BufferGeometry[] = [
+    box(0.05, 0.13, 0, 1.0, 0.16, 0.4, A),
+    box(-0.5, 0.12, 0, 0.16, 0.14, 0.32, SIDE),
+    tube(new THREE.Vector3(0.52, 0.15, 0), new THREE.Vector3(0.96, 0.18, 0), 0.1, 0.012, 7, A),
+    box(0, -0.04, 0, 0.42, 0.18, 0.26, SIDE),
+    box(0, -0.18, 0, 0.64, 0.1, 0.42, SIDE),
+    root(0, -0.23, 0, 0.24, 0.55, 0.05, ROCK),
+    root(0.2, -0.22, 0.1, 0.1, 0.3, 0.07, ROCK),
+    root(-0.22, -0.22, -0.08, 0.12, 0.36, -0.06, ROCK),
+    // charged veins on the top edges, cracks on the waist, the horn's St. Elmo glow
+    box(0.05, ANVIL_TOP + 0.002, 0.19, 0.92, 0.01, 0.012, 0x9ff8ff, 0.9),
+    box(0.05, ANVIL_TOP + 0.002, -0.19, 0.92, 0.01, 0.012, 0x9ff8ff, 0.9),
+    box(0.211, -0.04, 0.02, 0.006, 0.14, 0.012, 0xb08aff, 0.8, STORM.violet),
+    box(-0.211, -0.02, -0.04, 0.006, 0.12, 0.012, 0xb08aff, 0.8, STORM.violet),
+    box(0.05, -0.04, 0.131, 0.22, 0.01, 0.006, 0xb08aff, 0.7, STORM.violet),
+  ];
+  const tip = new THREE.IcosahedronGeometry(0.03, 0);
+  tip.translate(0.96, 0.18, 0);
+  parts.push(paint(tip, 0xe8f0ff, 1.6, 0xb8fcff));
+  return merge(parts);
+}
+
 // ─────────────────────────────── the material ───────────────────────────────
 
 let MAT: THREE.MeshStandardMaterial | null = null;

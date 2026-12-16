@@ -8,16 +8,18 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { len2 } from '../../core/math';
 import { BS } from './config';
 import { RealmCore, realmWeightAt, stormCoreAt } from './core';
 import { GlassScars } from './glass';
 import { Reactions } from './reactions';
-import { nearestBowl, nearestTesla, searchFrom } from './sites';
+import { nearestBowl, nearestGate, nearestTesla, searchFrom } from './sites';
+import { ANVIL_BOTTOM } from './models';
 import { ArcMesh } from './arcs';
 import { stormMaterial } from './models';
 import { TeslaLines, type Tower } from './tesla';
+import { Anvils } from './anvils';
 import { warmMaterials } from '../../core/warm';
 
 const NAME = 'biomeStorm';
@@ -28,6 +30,8 @@ declare module '../../core/events' {
     'biomeStorm.glass': { position: THREE.Vector3; radius: number; count: number };
     /** B25: a tesla tower overloaded and blew (LOCAL head, towers blown so far this session). */
     'biomeStorm.tesla': { position: THREE.Vector3; count: number };
+    /** B25: a shot-down anvil hit the plain (LOCAL impact, its length m). */
+    'biomeStorm.anvil': { position: THREE.Vector3; size: number };
   }
 }
 
@@ -47,6 +51,7 @@ export class StormRealm implements FeatureSystem {
   readonly react: Reactions;
   readonly arcs = new ArcMesh();
   readonly tesla: TeslaLines;
+  readonly anvils: Anvils;
   private offs: (() => void)[] = [];
   /** The realm's things are drawn (near the realm). */
   private on = false;
@@ -56,7 +61,8 @@ export class StormRealm implements FeatureSystem {
     this.glass = new GlassScars(ctx);
     this.react = new Reactions(ctx);
     this.tesla = new TeslaLines(ctx, this.core, this.arcs);
-    this.core.sources.push(() => this.tesla.targets);
+    this.anvils = new Anvils(ctx, this.arcs);
+    this.core.sources.push(() => this.tesla.targets, () => this.anvils.targets);
   }
 
   /** W02 weight of the storm realm at the player: E03's storm scheduler + W07's sky bolts defer above 0.5. */
@@ -72,7 +78,7 @@ export class StormRealm implements FeatureSystem {
   init(): void {
     const { ctx } = this;
     const ev = ctx.events;
-    ctx.engine.scene.add(this.arcs.mesh, this.tesla.group);
+    ctx.engine.scene.add(this.arcs.mesh, this.tesla.group, this.anvils.group);
     this.arcs.setQuality(ctx.quality.level === 'low');
     this.offs.push(
       ev.on('strike', (e) => this.onStrike(e.position, e.target, e.superbolt)),
@@ -80,8 +86,12 @@ export class StormRealm implements FeatureSystem {
         if (e.near) return;
         this.glass.clear();
         this.tesla.restoreAll();
+        this.anvils.restoreAll();
       }),
-      ev.on('originShift', ({ delta }) => this.arcs.shift(delta.x, delta.z)),
+      ev.on('originShift', ({ delta }) => {
+        this.arcs.shift(delta.x, delta.z);
+        this.anvils.shift(delta.x, delta.z);
+      }),
       ev.on('qualityChanged', () => this.arcs.setQuality(ctx.quality.level === 'low')),
     );
   }
@@ -104,6 +114,7 @@ export class StormRealm implements FeatureSystem {
     // high in the air (planes, anvils): only the fulgurites right under it answer
     const air = p.y - gy > 40;
     this.tesla.onStrike(p);
+    this.anvils.onStrike(p);
     this.react.strike(_v.set(p.x, air ? gy : p.y, p.z), superbolt && !air);
     if (superbolt && !air && target !== 'water' && target !== 'plane') this.glass.add(_w.set(p.x, gy, p.z), 'superbolt');
   }
@@ -118,10 +129,12 @@ export class StormRealm implements FeatureSystem {
       const o = ctx.origin.offset;
       const p = this.core.player(_v);
       this.tesla.update(dt, f.x + o.x, f.z + o.z, p.x, p.y, p.z);
+      this.anvils.update(dt, f.x + o.x, f.z + o.z);
       this.on = true;
     } else if (this.on) {
       this.on = false;
       this.tesla.clear();
+      this.anvils.clear();
     }
     this.arcs.update(dt, ctx.engine.camera);
   }
@@ -132,6 +145,7 @@ export class StormRealm implements FeatureSystem {
     this.core.dispose();
     this.glass.clear();
     this.tesla.dispose();
+    this.anvils.dispose();
     this.arcs.dispose();
   }
 
@@ -144,6 +158,7 @@ export class StormRealm implements FeatureSystem {
       glassCap: BS.glassCap,
       fulguritesLit: this.react.lit,
       tesla: { ...this.tesla.stats },
+      anvils: { ...this.anvils.stats },
       arcs: this.arcs.alive,
     };
   }
@@ -227,6 +242,8 @@ function stormCommand(args: string[], ctx: GameContext): string {
   if (sub === 'glass') return glassCommand(w, ctx);
   if (sub === 'bowl') return bowlGo(ctx, w[0] === 'go' ? w.slice(1) : w);
   if (sub === 'tesla') return teslaCommand(w, ctx);
+  if (sub === 'anvil' || sub === 'anvils') return anvilCommand(w, ctx);
+  if (sub === 'anvilgate' || sub === 'gate') return anvilGateCommand(w, ctx);
   if (sub === 'bolt' || sub === 'strike' || sub === 'superbolt') {
     const S = ctx.features.stormstrike;
     if (!S) return 'error: E03 (stormstrike) is not running';
@@ -294,6 +311,99 @@ function teslaCommand(args: string[], ctx: GameContext): string {
   return 'error: tesla [status | go [ground|car] [agl N] | topple [nearest] | overload [nearest]]';
 }
 
+// ─────────────────────────────── anvil gates ───────────────────────────────
+
+interface GateView {
+  /** Gate midpoint (ABSOLUTE x / z, y = altitude m), approach point 2.5 km out, heading in, the gate's AGL. */
+  mx: number;
+  my: number;
+  mz: number;
+  x: number;
+  z: number;
+  heading: number;
+  agl: number;
+  span: number;
+}
+
+function groundAbs(ctx: GameContext, ax: number, az: number): number {
+  try {
+    return ctx.world.groundHeightAt(ax - ctx.origin.offset.x, az - ctx.origin.offset.z);
+  } catch {
+    return 0;
+  }
+}
+
+/** The nearest Anvil Gate: a live one (built anvils) first, else the lattice around the realm. */
+function findGate(ctx: GameContext): GateView | null {
+  const p = focusAbs(ctx);
+  let ax: number, az: number, ay: number, bx: number, bz: number, by: number;
+  const live = sys?.anvils.nearestGate(p.x, p.z);
+  if (live && len2((live.a.ax + live.b.ax) / 2 - p.x, (live.a.az + live.b.az) / 2 - p.z) < 6000) {
+    ({ ax, ay, az } = live.a);
+    ({ ax: bx, ay: by, az: bz } = live.b);
+  } else {
+    const from = searchFrom(ctx, p.x, p.z);
+    if (!from) return null;
+    const g = nearestGate(from.x, from.z);
+    if (!g) return null;
+    const lift = (s: typeof g.a) => {
+      const sy = s.size * (0.9 + 0.4 * s.v0);
+      return groundAbs(ctx, s.ax, s.az) + Math.max(s.agl, -ANVIL_BOTTOM * sy + 120);
+    };
+    ax = g.a.ax;
+    az = g.a.az;
+    ay = lift(g.a);
+    bx = g.b.ax;
+    bz = g.b.az;
+    by = lift(g.b);
+  }
+  const mx = (ax + bx) / 2;
+  const mz = (az + bz) / 2;
+  const my = (ay + by) / 2;
+  let nx = bz - az;
+  let nz = -(bx - ax);
+  const l = len2(nx, nz) || 1;
+  nx /= l;
+  nz /= l;
+  const x = mx + nx * 2500;
+  const z = mz + nz * 2500;
+  return { mx, my, mz, x, z, heading: deg(mx - x, mz - z), agl: Math.max(150, my - groundAbs(ctx, x, z)), span: len2(bx - ax, bz - az) };
+}
+
+function anvilGateCommand(args: string[], ctx: GameContext): string {
+  const s = sys;
+  if (!s) return 'error: the storm realm is not running';
+  const sub = args[0] ?? 'go';
+  const w = args.slice(1);
+  if (sub === 'status') return JSON.stringify(s.anvils.stats);
+  if (sub === 'go' || sub === 'goto') {
+    const g = findGate(ctx);
+    if (!g) return 'error: no anvil gate near the storm realm (storm go first)';
+    const agl = numAfter(w, 'agl');
+    const ww = Number.isFinite(agl) ? w : [...w, 'agl', String(Math.round(g.agl))];
+    const rep2 = go(ctx, g.x, g.z, g.heading, ww, g.agl);
+    if (rep2.startsWith('error')) return rep2;
+    return `⛓️ the Anvil Gate: two floating anvils ${Math.round(g.span)} m apart, ${Math.round(g.my)} m up, a live arc between them · 2.5 km ahead of you: fly through it and a bolt WILL hit you`;
+  }
+  return 'error: anvilgate [go [viper|jumbo|wraith] [agl N] [speed S] | status]';
+}
+
+function anvilCommand(args: string[], ctx: GameContext): string {
+  const s = sys;
+  if (!s) return 'error: the storm realm is not running';
+  const sub = args[0] ?? 'status';
+  if (sub === 'status') return JSON.stringify(s.anvils.stats);
+  if (sub === 'drop' || sub === 'fall' || sub === 'shoot') {
+    const p = focusAbs(ctx);
+    const a = s.anvils.nearest(p.x, p.z);
+    if (!a) return 'error: no floating anvil near (storm go first)';
+    s.anvils.drop(a);
+    return `⛰️ anvil ${a.key} (${Math.round(a.sx)} m) drops ${Math.round(a.ay - a.ground)} m onto the plain`;
+  }
+  if (sub === 'gate') return anvilGateCommand(args.slice(1), ctx);
+  return 'error: anvil [status | drop [nearest] | gate go]';
+}
+
 const DOC =
   'storm [status | go [agl N] [jet|jumbo|car] | core | bolt [super] | superbolt | glass [here] | bowl go [ground]] · the storm realm (B25, ring 4 south-east): ' +
   'a storm that never ends; inside it bolts land every 0.8–2.5 s (superbolt 1 in 8: each fuses a glowing glass crater, ≤ 40), fulgurites glow in waves after every strike. ' +
@@ -305,6 +415,42 @@ registerAgentCommand(
   'tesla [status | go [ground|car] [agl N] | topple [nearest] | overload [nearest]] · the storm realm\'s tesla lines (B25): 4–10 lattice towers 300–600 m tall, 1 km apart, zapping anything within 400 m. Topple one (or strike it twice in 10 s) and it overloads: the neighbours arc to it and blow one after another down the line (≤ 8), each nova calling a bolt onto its stump',
   { feature: NAME },
 );
+registerAgentCommand(
+  'anvilgate',
+  (a, _r, ctx) => anvilGateCommand(a, ctx),
+  'anvilgate [go [viper|jumbo|wraith] [agl N] [speed S] | status] · the storm realm\'s Anvil Gate (B25): two floating anvils < 600 m apart with a permanent arc between them. go = 2.5 km in front of it at its altitude, heading in: flying through = exactly one guaranteed E03 bolt per crossing. Also a target: fly viper target anvilgate',
+  { feature: NAME, aliases: ['gate'] },
+);
+registerAgentCommand('anvil', (a, _r, ctx) => anvilCommand(a, ctx), 'anvil [status | drop [nearest] | gate go] · the floating anvils of the storm realm (B25): shoot one (or anvil drop) and it tumbles ~1 km onto the plain: crater, storm blast, shock ring', { feature: NAME, aliases: ['anvils'] });
+registerTargetProvider((words, ctx) => {
+  const q = words.join(' ').toLowerCase();
+  if (q === 'anvilgate' || q === 'anvil gate' || q === 'gate' || q === 'the anvil gate') {
+    const g = findGate(ctx);
+    return g ? { x: g.mx, z: g.mz, name: 'the Anvil Gate' } : null;
+  }
+  if (q === 'anvil' || q === 'anvils') {
+    const p = focusAbs(ctx);
+    const a = sys?.anvils.nearest(p.x, p.z);
+    return a ? { x: a.ax, z: a.az, name: 'a floating anvil' } : null;
+  }
+  if (q === 'tesla' || q === 'tesla tower' || q === 'tesla line') {
+    const p = focusAbs(ctx);
+    const t = sys?.tesla.nearest(p.x, p.z);
+    return t ? { x: t.ax, z: t.az, name: `tesla tower ${t.id}` } : null;
+  }
+  return null;
+}, NAME);
+registerAimProvider((ax, az) => {
+  const s = sys;
+  if (!s || s.core.nearWeight <= 0) return null;
+  const g = s.anvils.nearestGate(ax, az);
+  if (g && len2((g.a.ax + g.b.ax) / 2 - ax, (g.a.az + g.b.az) / 2 - az) < 250) return (g.a.ay + g.b.ay) / 2;
+  const a = s.anvils.nearest(ax, az);
+  if (a && len2(a.ax - ax, a.az - az) < a.sx * 0.5) return a.ay;
+  const t = s.tesla.nearest(ax, az);
+  if (t && len2(t.ax - ax, t.az - az) < t.w0) return t.y + t.H * 0.6;
+  return null;
+}, NAME);
 registerAgentCommand('glass', (a, _r, ctx) => glassCommand(a, ctx), 'glass [here] · the glass scars superbolts fused into the storm realm (nearest first), or fuse one next to you', { feature: NAME });
 registerAgentState(NAME, () => (sys ? sys.status() : null));
 
@@ -331,6 +477,14 @@ registerPlace(
       }
     }
     if (from) {
+      const g = findGate(ctx);
+      if (g) {
+        list.push({
+          id: 'storm.anvilGate', name: 'Storm realm · the Anvil Gate', icon: '⛓️', category: 'biome', feature: NAME, ax: g.x, az: g.z, ring: 4,
+          blurb: 'Two floating anvils with a live arc between them. Fly through: the bolt is guaranteed.',
+          arrive: { agl: Math.round(g.agl), speed: 200, heading: g.heading },
+        });
+      }
       const L = nearestTesla(from.x, from.z);
       if (L) {
         const v = teslaView(L);
@@ -352,11 +506,11 @@ registerCodex({
   id: 'B25',
   title: 'Storm realm',
   pitch:
-    'A thunderstorm that never ends: lightning finds your plane and tears it apart. South-east in the farthest ring the sky closes like a lid over black wet plains. Bolts land every second or two, every superbolt fuses a glowing crater of blue glass into the ground (they stay: after an hour the plain is a map of the storm\'s fury), fulgurite sculptures light up in waves after each strike, and lines of giant tesla towers zap anything that comes close: knock one down and the whole line overloads, tower after tower blowing in blue novas. Fly a jumbo through it and pray.',
+    'A thunderstorm that never ends: lightning finds your plane and tears it apart. South-east in the farthest ring the sky closes like a lid over black wet plains. Bolts land every second or two, every superbolt fuses a glowing crater of blue glass into the ground (they stay: after an hour the plain is a map of the storm\'s fury), fulgurite sculptures light up in waves after each strike, and lines of giant tesla towers zap anything that comes close: knock one down and the whole line overloads, tower after tower blowing in blue novas. Iron-rock anvils float in the storm with live arcs between them: fly through an Anvil Gate and the bolt is guaranteed; shoot an anvil and it falls a kilometre onto the plain. Fly a jumbo through it and pray.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Storm realm (or Places → the Tesla Line / the Glass Bowl). Shoot or ram a tesla tower to start the chain. Tab → Chaos → Lightning magnet makes YOU the target.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Storm realm (or Places → the Tesla Line / the Anvil Gate / the Glass Bowl). Shoot or ram a tesla tower to start the chain, shoot an anvil to drop it. Tab → Chaos → Lightning magnet makes YOU the target.',
     pad: 'GOD → Teleport → Biomes → Storm realm · GOD → Chaos → Storm realm (superbolt, Tesla Line, topple a tesla tower, Glass Bowl).',
     phone: '☰ GOD → Teleport → Biomes → Storm realm · ☰ → Chaos → Storm realm (topple a tesla tower).',
   },
@@ -369,6 +523,8 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'biomeStorm.bowl', label: 'The Glass Bowl', icon: '🥣', command: 'storm bowl go' },
   { id: 'biomeStorm.teslaGo', label: 'The Tesla Line', icon: '🗼', command: 'tesla go' },
   { id: 'biomeStorm.teslaTopple', label: 'Topple the nearest tesla tower (chain)', icon: '⚡', command: 'tesla topple nearest' },
+  { id: 'biomeStorm.gate', label: 'The Anvil Gate (fly through it)', icon: '⛓️', command: 'anvilgate go viper speed 220' },
+  { id: 'biomeStorm.anvilDrop', label: 'Drop the nearest anvil', icon: '⛰️', command: 'anvil drop nearest' },
 ];
 for (const g of GOD) {
   registerGodItem({
