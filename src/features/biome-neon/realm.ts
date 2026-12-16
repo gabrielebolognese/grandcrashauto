@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { BIOMES, biomeIndexOf } from '../../terrain/biomes/registry';
+import type { BiomeDef } from '../../terrain/biomes/types';
+import { NEON_UNIFORMS } from '../../terrain/neon/shader';
+import { NEON_DISTRICT_KEYS } from '../../terrain/neon/kit';
+import { NeonBeat } from './beat';
+import { NeonBurn } from './burn';
+import { NEON_CFG } from './config';
+import { NeonGlitch } from './glitch';
+import { NeonSky } from './sky';
+
+/**
+ * B23 · The neon realm's live module (feature `neon`, fx slot): the perpetual-night sky adapter (sky.ts), the realm
+ * beat (beat.ts), the bass drop (flash + grid ripple + glitch, glitch.ts) on every explosion ≥ `dropRadius` inside a
+ * neon-sky biome, grid burns (burn.ts). Works anywhere the neon biomes are (incl. `biome force neon`).
+ */
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** B23: the bass drop (an explosion ≥ 30 m in the neon realm, or the `drop` command). LOCAL position. */
+    'neon.drop': { position: THREE.Vector3; size: number };
+  }
+}
+
+type EnvFlash = { addFlash?(peak: number, decayS?: number, color?: number): void };
+
+export interface NeonRealmApi {
+  /** Sky weight 0..1 (1 = full neon night at the camera). */
+  readonly weight: number;
+  /** District key at the camera ('pink' … 'uv'). */
+  readonly district: string;
+  /** Force a bass drop at a LOCAL point (size = explosion radius, m). */
+  drop(position: THREE.Vector3, size?: number): void;
+  /** Burn the grid at a LOCAL point. */
+  burnAt(position: THREE.Vector3, radius: number, strength?: number): void;
+  /** Is this LOCAL point in a neon-sky biome? */
+  realmAt(x: number, z: number): boolean;
+}
+
+export class NeonRealm implements FeatureSystem, NeonRealmApi {
+  readonly name = 'neon';
+  readonly sky: NeonSky;
+  readonly beat: NeonBeat;
+  readonly glitch: NeonGlitch;
+  readonly burn: NeonBurn;
+  drops = 0;
+  time = 0;
+  private lastDrop = -99;
+  private lastBlastAt = -99;
+  private readonly lastBlastPos = new THREE.Vector3(1e9, 0, 1e9);
+  private readonly wave = { on: false, ax: 0, az: 0, t: 0, s: 1 };
+  private readonly isNeonSky: boolean[];
+  private readonly isGrid: boolean[];
+  private offs: (() => void)[] = [];
+
+  constructor(private readonly ctx: GameContext) {
+    this.sky = new NeonSky(ctx);
+    this.beat = new NeonBeat(ctx);
+    this.glitch = new NeonGlitch(ctx);
+    this.burn = new NeonBurn(ctx);
+    this.isNeonSky = BIOMES.map((d) => (d.sky as { preset?: string } | undefined)?.preset === 'neon');
+    this.isGrid = BIOMES.map((d) => d.groundStyle === 'grid');
+  }
+
+  get weight(): number {
+    return this.sky.weight;
+  }
+
+  get district(): string {
+    return NEON_DISTRICT_KEYS[this.sky.district] ?? 'pink';
+  }
+
+  init(): void {
+    this.sky.init();
+    this.glitch.init();
+    const ev = this.ctx.events;
+    this.offs.push(
+      ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier === 'nuke' ? 1 : e.tier === 'huge' ? 0.95 : e.tier === 'medium' ? 0.8 : 0.6, true)),
+      ev.on('explosion', (e) => this.onBlast(e.position, e.radius, 0.8, false)),
+    );
+  }
+
+  private defAt(x: number, z: number): BiomeDef | null {
+    try {
+      return this.ctx.terrain?.biomeDefAt?.(x, z) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  realmAt(x: number, z: number): boolean {
+    const d = this.defAt(x, z);
+    if (!d) return false;
+    const i = biomeIndexOf(d.key);
+    return i >= 0 && !!this.isNeonSky[i];
+  }
+
+  private gridAt(x: number, z: number): boolean {
+    const d = this.defAt(x, z);
+    if (!d) return false;
+    const i = biomeIndexOf(d.key);
+    return i >= 0 && !!this.isGrid[i];
+  }
+
+  /** Any explosion: burn the grid where it touches it, drop the bass when it's big and in the realm. */
+  private onBlast(pos: THREE.Vector3, radius: number, strength: number, f01: boolean): void {
+    if (!pos || !(radius > 0)) return;
+    // F01 emits `blast` then the legacy `explosion` for the same boom: take the first one only
+    if (!f01 && this.time - this.lastBlastAt < 0.1 && pos.distanceToSquared(this.lastBlastPos) < 400) return;
+    if (f01) {
+      this.lastBlastAt = this.time;
+      this.lastBlastPos.copy(pos);
+    }
+    if (this.sky.weight < 0.05 && !this.realmAt(pos.x, pos.z)) return;
+    // grid burn: blasts near the ground
+    let ground = pos.y;
+    try {
+      ground = this.ctx.world.groundHeightAt(pos.x, pos.z);
+    } catch {
+      /* world not ready */
+    }
+    const agl = pos.y - ground;
+    if (agl < radius * 0.8 && this.gridAt(pos.x, pos.z)) {
+      const o = this.ctx.origin.offset;
+      const r = Math.max(6, radius * NEON_CFG.burnScale * (1 - Math.max(0, agl) / (radius * 1.6)));
+      this.burn.add(pos.x + o.x, pos.z + o.z, r, strength);
+    }
+    if (radius >= NEON_CFG.dropRadius && this.realmAt(pos.x, pos.z)) this.drop(pos, radius);
+  }
+
+  burnAt(position: THREE.Vector3, radius: number, strength = 1): void {
+    const o = this.ctx.origin.offset;
+    this.burn.add(position.x + o.x, position.z + o.z, radius, strength);
+  }
+
+  /** The bass drop: white-magenta flash, the grid ripple at 300 m/s, every pyramid pulses, the glitch. */
+  drop(position: THREE.Vector3, size = 60): void {
+    if (this.time - this.lastDrop < NEON_CFG.dropCooldown) return;
+    this.lastDrop = this.time;
+    this.drops++;
+    const o = this.ctx.origin.offset;
+    const w = this.wave;
+    w.on = true;
+    w.ax = position.x + o.x;
+    w.az = position.z + o.z;
+    w.t = 0;
+    w.s = Math.min(1, 0.55 + size / 220);
+    this.beat.drop();
+    const cam = this.ctx.engine.camera.position;
+    const d = cam.distanceTo(position);
+    const near = THREE.MathUtils.clamp(1.4 - d / 4000, 0.35, 1);
+    this.glitch.fire(near);
+    try {
+      (this.ctx.env as unknown as EnvFlash).addFlash?.(0.5 * near + 0.2, 0.3);
+    } catch {
+      /* optional */
+    }
+    this.ctx.events.emit('neon.drop', { position: position.clone(), size });
+    if (d < 3000) this.ctx.events.emit('vibrate', { pattern: [30, 20, 60] });
+  }
+
+  update(dt: number): void {
+    const realDt = this.ctx.engine.realDt ?? dt;
+    this.time += realDt;
+    this.beat.update(realDt, this.sky.weight);
+    this.sky.update(realDt, this.time, this.beat.pulse + this.beat.surge);
+    this.burn.update();
+    // grid pattern phase: origin offset mod 3200 m in doubles (exact across shifts, no float32 loss far out)
+    const o = this.ctx.origin.offset;
+    NEON_UNIFORMS.uNeonOrigin.value.set(((o.x % 3200) + 3200) % 3200, ((o.z % 3200) + 3200) % 3200);
+    // the drop ripple (game time: slow-mo slows it)
+    const W = NEON_UNIFORMS.uGridWave.value;
+    const wv = this.wave;
+    if (wv.on) {
+      wv.t += dt;
+      const life = Math.max(0.5, NEON_CFG.waveLife);
+      if (wv.t >= life) {
+        wv.on = false;
+        W.w = 0;
+      } else {
+        const f = 1 - wv.t / life;
+        W.set(wv.ax - o.x, wv.az - o.z, wv.t * NEON_CFG.waveSpeed, wv.s * f * f);
+      }
+    } else W.w = 0;
+  }
+
+  uiUpdate(realDt: number): void {
+    this.glitch.update(realDt);
+  }
+
+  /** gca.json().features.neon */
+  state(): Record<string, unknown> {
+    return {
+      sky: +this.sky.weight.toFixed(2),
+      district: this.district,
+      beat: +(NEON_UNIFORMS.uNeonBeat.value as number).toFixed(2),
+      bpm: NEON_CFG.bpm,
+      drops: this.drops,
+      wave: this.wave.on ? Math.round(this.wave.t * NEON_CFG.waveSpeed) : null,
+      burns: this.burn.count,
+      skyMode: NEON_CFG.sky,
+      seed: CONFIG.game.seed,
+    };
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs = [];
+    this.sky.dispose();
+    this.glitch.dispose();
+    this.burn.dispose();
+    this.beat.dispose();
+    NEON_UNIFORMS.uGridWave.value.w = 0;
+  }
+}

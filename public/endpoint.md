@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 169 · 2026-12-16
+Endpoint version: 170 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -583,6 +583,44 @@ Filmable scenes:
 - **Ramp launch onto the ferry**: `teleport ferry; ferry go; wait 8`, then drive south down the pier with turbo and
   jump off the raised linkspan onto the departing ferry's deck.
 - **Ferry down**: `teleport ferry; ferry go; wait 40; ferry sink; wait 30`.
+
+### B23 · Neon realm
+
+**The showpiece biome.** Due south past 700 km (ring 4, home bearing 180°; `biome go neon` jumps there) the day
+switches off: the instant you cross in, it is night, always — an ink-violet sky with stars, a hot-pink horizon band
+and a huge **striped retro sun** sitting on the southern horizon in yellow-to-magenta bands, rising out of the haze as
+you cross (≈ 2 s at 300 km/h, ≈ 1.5 s after a teleport; leaving fades back to the real time of day just as fast, no
+shader compile). The world clock keeps running: `time 12:00` in the realm still looks like midnight.
+
+- **Ground:** a dark mirror-glass plain ruled by a glowing grid — thin lines every 40 m, bright ones every 200 m — and
+  ridged "grid mountains" (200–1,200 m, in bands) drawn by 40 m contour lines like wireframe. Black mirror lakes.
+- **Five colour districts** (2.5 km cells): Synth Pink, Toxic Green, Ice Cyan, Sunset Orange, Ultraviolet. The grid,
+  the hologram palms, the glowing data pylons and the glow shards take the district's colour; the sky's horizon, glow
+  and haze tint toward it. All five are always within ~5 km of anywhere in the realm.
+- **The beat:** everything pulses at 100 BPM (grid brightness, the sun).
+- **Bass drop:** any explosion with a damage radius ≥ 30 m in the realm (a car explosion, missiles, bombs, a crashing
+  jumbo, meteors, `drop`) drops the bass: the realm flashes white-magenta for 0.2 s, the grid **ripples outward** as
+  a glowing wave at 300 m/s for 6 s, everything surges, and a 0.4 s glitch tears the screen (scanlines, cyan/magenta
+  torn slices, chromatic split on Medium/High; Low gets the white flash only).
+- **Grid burns:** blasts burn dark craters into the grid that stay: charred glass, broken flickering line stubs and
+  sparks around the rim (up to 96 remembered craters).
+- Explosions here use F01's `neon` style. Palms pop, pylons fall over, shards shatter when hit.
+
+Commands:
+- `district` → the colour district you are in. `district <pink|green|cyan|orange|uv> [agl N]` → teleport into the
+  nearest district of that colour inside the realm (from the realm centre when you are elsewhere), 300 m up, facing
+  the retro sun. Example: `district green`.
+- `drop` → force a bass drop at the crosshair (where the camera looks, ≤ 4 km); `drop boom` adds a huge neon blast
+  there (which also burns the grid).
+- `neon` → realm status (district, sky weight, beat, drops, burns); `neon sky on|off|auto` (on = eternal night
+  anywhere, for filming), `neon bpm <30..240>`, `neon burns clear`.
+- State: `gca.json().features.neon` → `{ sky, district, beat, bpm, drops, wave, burns, skyMode }`;
+  `gca.json().features.world.biome === 'neon'` and `.district` = the colour under you (`'pink'` …).
+- Places (Teleport → Places/Biomes): `neon.district.pink|green|cyan|orange|uv` ("Neon realm · Synth Pink district" …).
+
+Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
+wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
+and the glitch). Neighbours: the neon titan forest (B26) and the neon metropolis (B27) continue the same districts.
 
 ### C01 · People of the world (character system)
 
@@ -2502,6 +2540,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v170 · 2026-12-16:** Fly due south past 700 km (biome go neon) into the Neon realm: the day switches off, a striped retro sun sits on the horizon and a glowing grid in five colour districts covers the glass plains. Any big explosion drops the bass (flash, grid ripple, glitch) and burns craters into the grid; try district pink, then drop boom.
 
 - **v169 · 2026-12-16:** Airports now build their runways, paint and lights in a background worker and finish in tiny frame slices, so driving or flying toward an airport no longer hitches (perf run: airports p95 128 ms → 4 ms). Try fly jumbo agl 25 toward the nearest hub; perf shows airports.build.
 

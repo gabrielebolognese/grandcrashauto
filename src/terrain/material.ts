@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
+import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader'; // T4 hook (B23): the neon grid ground
 
 /**
  * Terrain-module materials (all MeshStandardMaterial + onBeforeCompile patches, created ONCE at init):
@@ -123,6 +124,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
     shader.uniforms.uOrigin = G.uOrigin;
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uTSnowJitter = TERRAIN_UNIFORMS.uTSnowJitter;
+    Object.assign(shader.uniforms, NEON_UNIFORMS); // T4 hook (B23): beat, drop ripple, burn mask of the grid style
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -179,7 +181,7 @@ flat varying float vStyle;
 varying float vStyleW;
 varying float vSnowOff;
 #define ENV_SNOW_LINE_OFFSET vSnowOff
-${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}`,
+${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}${NEON_GRID_PARS}`,
       )
       .replace('void main() {', GROUND_STYLE_FNS + '\nvoid main() {')
       .replace(
@@ -229,15 +231,8 @@ if (st != 0 && stW > 0.01) {
     stMetal = 0.9;
     diffuseColor.rgb = mix(stBase, stBase * 0.5 + 0.45, stW * 0.6);
   } else if (st == 2) {
-    // grid: dark ground, glowing lines every 32 m (fine 8 m lines fainter), brighter at night
-    vec2 g = abs(fract(stP / 32.0 - 0.5) - 0.5) * 32.0;
-    vec2 g2 = abs(fract(stP / 8.0 - 0.5) - 0.5) * 8.0;
-    float ln = 1.0 - smoothstep(0.12, 0.8, min(g.x, g.y));
-    float ln2 = (1.0 - smoothstep(0.04, 0.3, min(g2.x, g2.y))) * 0.3;
-    diffuseColor.rgb = mix(stBase, stBase * 0.22, stW * 0.8);
-    stEmit = stBase * (ln + ln2) * (0.7 + 2.6 * uNight) * 1.6 * stW;
-    stRough = 0.35;
-    stMetal = 0.35;
+    // T4 hook (B23): grid = the neon grid (40 / 200 m district-coloured lines, contours, beat, drop ripple, burns)
+    ${NEON_GRID_BRANCH}
   } else if (st == 3) {
     // voxel: 2 m colour cells (normals snapped below)
     float h = stHash(floor(stP / 2.0));

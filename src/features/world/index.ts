@@ -16,6 +16,8 @@ import * as THREE from 'three';
 import { biomeSearchKm, findBiome, nearestBorderPoint, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from '../../terrain/gen/field';
 import '../../terrain/events';
 import { BiomeCard } from './card';
+import { neonDistrictKeyAt } from '../../terrain/neon/districts'; // T4 hook (B23): world.district
+import { NEON_BIOME_KEYS } from '../../terrain/neon/kit';
 
 const NAME = 'world';
 
@@ -435,6 +437,8 @@ registerAgentState(NAME, (ctx) => {
     forced: CONFIG.terrain.rings.force || null,
     wave: CONFIG.terrain.biomes.forceWave.radius >= 0 ? Math.round(CONFIG.terrain.biomes.forceWave.radius) : null,
     look: A ? { ground: A.groundStyle, snowLine: A.snowLine, explosions: A.explosionStyle, live: A.live ?? null } : null,
+    // T4 hook (B23): the neon colour district under the player (null outside the neon biomes)
+    district: A && NEON_BIOME_KEYS.includes(A.key) ? neonDistrictKeyAt(p.x, p.z) : null,
     scatter: ctx.terrain?.scatterInfo?.() ?? null,
   };
 });

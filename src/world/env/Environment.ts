@@ -103,6 +103,9 @@ export class Environment implements IEnvironment {
   private bWeight = 0;
   /** W03: the camera biome's sky data (W07 applies it: forced night, storm sky, tints). TODO(W07): consume. */
   biomeSky: BiomeSky | null = null;
+  // T4 hook (B23): a biome sky override edits the palette after the weather + biome blend, before anything reads it
+  // (the neon realm's perpetual night: src/features/biome-neon/sky.ts). TODO(W07): its SkyOverride replaces this.
+  skyHook: ((p: Palette, realDt: number) => void) | null = null;
 
   // T4 hook (E03): external lightning flashes + scheduler hand-off until W07 lands (same names as the W07 spec)
   suppressAmbientLightning = false;
@@ -330,6 +333,7 @@ export class Environment implements IEnvironment {
     samplePalette(clk.sunElevation, p);
     applyWeather(p, { cover: ws.cloudCover, rain: ws.rain + ws.snow, storm: ws.storm, fog: ws.fog });
     this.applyBiome(p, realDt);
+    this.skyHook?.(p, realDt); // T4 hook (B23)
 
     // One directional light: the sun by day, the moon by night (swap while its intensity is ~0 at twilight).
     const moonCfg = CONFIG.env.moon;
