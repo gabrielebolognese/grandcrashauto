@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 429 · 2026-12-16
+Endpoint version: 430 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5818,6 +5818,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v430 · 2026-12-16:** Small polish of the demolition x-ray overlay shader; no new controls (try Tab ▸ Weapons ▸ Demolition).
 
 - **v429 · 2026-12-16:** Violet forest walkway trees now topple (rocket or bomb a trunk, or 'walkway fell'): the deck and crown come down and every rope bridge tied to that tree lets go and swings down. Try 'walkway walk' then 'walkway fell'.
 

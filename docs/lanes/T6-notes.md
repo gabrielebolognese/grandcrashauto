@@ -395,6 +395,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `machine excavator` + `machine dig 3` at a facade, `machine dozer; machine blade down; gas 6` into a building,
     `teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; gas 6`.
 
+- **D07 controlled demolition** (landed v419 + v426) `src/features/demolition/` → `ctx.features.demolition` (the system
+  itself: phase / total / command / arm / clearAll / json; event `demolition {phase placed|armed|detonate|outcome|clear}`).
+  - D02 / D03 pure exports it runs (KEEP THEM IN STEP with the live code): `citydamage/rules.ts` `slabSupport / slabFails`
+    (LiveBuilding.failingSlab uses it), `citydamage/layout.ts` `ChunkLayout.fromLot` (a MIRROR of LiveBuilding.build /
+    addChunk: same loops = same chunk indices; edit both together) / `fromLive` / `chunkAt`, `collapse/buildingTopple.ts`
+    `toppleDecision(lot, k, bal, out)` (toppleBuilding's non-forced path uses it). LiveBuilding: `liveOf(slab, p)` (rest
+    point → falling block transform), `slabStanding(j)`, exported consts (M_*, MAT_NAME, SL_*, F_*, MAXL).
+  - `Planner.ts`: pure port of D02 applyHit (direct explosion, linear, sag, peel geometry) + support check after every
+    step group + D03 toppleDecision + D02's lean rule → IMPLOSION / TOPPLE / KINK (fail slab ≥ kinkK × height) / FIZZLE.
+    `orderSteps` = slab ascending, core first; `anchorOf` = blast point (bay: outer face middle 5 cm in; core: its
+    centre, so the ring is out of reach). Preview = result because the sequence fires ONE group per frame and waits for
+    a fixed step after D02 processed it (`stepFiring` frame / fixed handshake).
+  - `Demolition.ts`: X01 weapon `demolitionCharges` (custom = place at the camera ray via D01 raycast, skips 2 non-lot
+    hits; onAlt = preview, hold 0.6 s real = arm, ALT in the countdown = abort; counter on the phone chip), targets
+    (wired buildings, charges by chunk; probe target for the aimed one), countdown (beeps, siren, F03 request at 1.3 s),
+    per building activation at its turn (D02 budget: low quality may ruin instead = still IMPLOSION + dust), outcome from
+    `citydamage.collapse / down` (+ D03 `active` toppler dir), slow-mo hold 'demolition', F02 dust wall (small tier,
+    reach 3 × h, 24 m/s), spectators (`crowd block … cheer` via the command, police tape on the wires mesh, scatter =
+    duck-typed `crowdbrush.hits.onBlast` when the dust arrives). `Render.ts` 3 draws (charges InstancedMesh + LED blink
+    shader, wires LineSegments, x-ray overlay InstancedMesh: fwidth edges, depth test off, far side dimmed, ghost of the
+    fall). `agent.ts` `demo …` (target / place / preset implode|topple <dir|nearest>|kink / chain / preview / arm /
+    abort / status / clear / overlay), budget-aware even-by-angle bay picks. Codex D07, god items Weapons ▸ Demolition.
+  - NEVER SEEN IN A BROWSER (no smoke run: user rule). First live look: `teleport downtown ground; walk; demo target
+    nearest; demo preset implode; demo arm` (overlay, charges, pops, PERFECT banner, dust wall, spectators), `demo preset
+    topple nearest; demo arm` (domino), `demo chain 6; demo arm`. Tune in ?debug `CONFIG.features.demolition` (size,
+    overlayAlpha, step, dustWall, crowd). Watch: the overlay hologram readability, charge size from 60 m, that the
+    `crowd block … yaw` spectators face the tower, `demo status` outcome.match (preview vs result).
+
 ## Gotchas
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.

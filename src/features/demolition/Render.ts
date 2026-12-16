@@ -77,14 +77,14 @@ void main() {
   vec2 e = min(vUv, 1.0 - vUv) / fw;
   float edge = 1.0 - smoothstep(0.7, 1.9, min(e.x, e.y));
   float pulse = 0.5 + 0.5 * sin(uTime * 7.0);
-  float fill = 0.05;
-  float near = vNear;
-  if (m > 0.5 && m < 1.5) { fill = 0.16; near = max(near, 0.85); }            // core (x-ray)
-  else if (m > 1.5 && m < 2.5) { fill = 0.30 + 0.20 * pulse; near = max(near, 0.7); } // charged
-  else if (m > 2.5 && m < 3.5) { fill = 0.34; near = 1.0; }                  // hover
-  else if (m > 3.5 && m < 4.5) { fill = 0.22 + 0.08 * pulse; near = 1.0; }  // ghost (predicted fall / rubble zone)
-  else if (m > 4.5) { fill = 0.02; near *= 0.5; }                            // trims
-  float a = uAlpha * (fill + 0.85 * edge) * mix(0.22, 1.0, near);
+  float fillA = 0.05;
+  float nf = vNear;
+  if (m > 0.5 && m < 1.5) { fillA = 0.16; nf = max(nf, 0.85); }            // core (x-ray)
+  else if (m > 1.5 && m < 2.5) { fillA = 0.30 + 0.20 * pulse; nf = max(nf, 0.7); } // charged
+  else if (m > 2.5 && m < 3.5) { fillA = 0.34; nf = 1.0; }                  // hover
+  else if (m > 3.5 && m < 4.5) { fillA = 0.22 + 0.08 * pulse; nf = 1.0; }  // ghost (predicted fall / rubble zone)
+  else if (m > 4.5) { fillA = 0.02; nf *= 0.5; }                            // trims
+  float a = uAlpha * (fillA + 0.85 * edge) * mix(0.22, 1.0, nf);
   if (a < 0.004) discard;
   gl_FragColor = vec4(vInfo.rgb * (1.0 + 0.6 * edge), a);
 }`;
