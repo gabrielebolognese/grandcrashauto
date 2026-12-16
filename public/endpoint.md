@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 440 · 2026-12-16
+Endpoint version: 441 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2651,10 +2651,13 @@ fly speed · hold right mouse = look · middle drag = pan · pick a palette item
 drops it; drag with it armed = a row of them along the drag) · left click selects (Shift adds) · drag on empty ground = box
 select · Ctrl+A all · Ctrl+G group (click one = the whole group) · ⟂ align new objects to the slope · 1 move · 2 rotate · 3 scale gizmo · Q / E turn 15° · G snap · Ctrl+D
 duplicate · Delete · Ctrl+Z / Ctrl+Shift+Z · Enter or F = PLAY · `` ` `` = BUILD ⇄ PLAY. Pad: left stick fly, right stick
-look, RT / LT up / down, A fast, RB place / select at the centre ring, D-pad ↓ next item, LB move → rotate → scale →
-fly (the left stick drags the selection), B drop, D-pad ← duplicate, → delete, ↑ undo (hold = redo), X PLAY.
-Phone: left stick fly, drag look, pinch dolly, two fingers pan, tap select / place, right column ➕ palette · gizmo ·
-copy · delete · undo (hold = redo) · ▶ PLAY; ⏸ BUILD at the top.
+look, RT / LT up / down, A fast, RB place / select at the centre ring, D-pad ↓ tap = next item, **hold = the palette
+wheel** (8 slots: ✋ Select, 🚩 Start and what you used last, then every category; a stick points, LB / RB turn the
+page, let go of ↓ to pick, B cancels), LB move → rotate → scale → fly (the left stick drags the selection, live), B drop,
+D-pad ← duplicate, → delete, ↑ undo (hold = redo), X PLAY.
+Phone: left stick fly, drag look, pinch dolly, two fingers pan, tap select / place, **hold a finger still (the ring
+closes in, a buzz), then drag = box select** (with an item picked: **a row of them** along the drag), right column ➕
+palette · gizmo · copy · delete · undo (hold = redo) · ▶ PLAY; ⏸ BUILD at the top.
 
 Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D` = D m along the editor camera's view
 (or your heading when the editor is closed). Yaw: degrees to the right of your view.
@@ -2669,6 +2672,7 @@ Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D`
 | `build` | back to BUILD: everything snaps back exactly, camera where you left it, ghost trail of the run |
 | `undo` / `redo` | BUILD edits |
 | `editor select all\|none\|start\|<ids>` · `editor delete [all\|<ids>]` · `editor duplicate` · `editor group` / `ungroup` | selection edits (ids: `editor status`) |
+| `editor scale S [over T]` · `editor move DX DY DZ [over T]` · `editor turn D [over T]` | the selection, live: ×S size (0.1–10), a move in metres (+X east, +Y up, +Z south), a turn in degrees; `over T` = it grows / glides on camera for T s (one undo step) |
 | `editor align on\|off` | new objects tilt with the ground slope (ramps bank with it; most things stay upright) |
 | `editor snap 1\|5\|0.5\|off` · `editor gizmo move\|rotate\|scale` · `editor speed V` | tools |
 | `editor cam X Y Z [yaw D] [pitch D]` · `editor look X Z` | place / aim the free camera (ABSOLUTE) |
@@ -2677,14 +2681,21 @@ Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D`
 | `layout code` · `layout link` | the share code (`GL0-…` at once, the short `GL1-…` when you run it again a moment later) / a link with `?layout=` |
 | `layout clear` · `layout new` · `layout json` | remove everything placed / a fresh empty layout here / the layout as JSON |
 
-Scale: the editor stores any size (0.1–10×); G04's kicker and mega ramps follow it (a 3× mega ramp is a 100 m launch)
-and tilt with full rotations; other things keep their size until their owners read `SpawnAt.scale`.
+Scale: the editor stores any size (0.1–10×, per axis from the gizmo). **Real sizes** for G04's crates, TNT crates,
+crate / TNT stacks and dumb cars (bigger = heavier, tougher, a bigger blast; a 6× dumb car is a monster-truck-sized
+wall) and the kicker / mega ramps (a 3× mega ramp is a 100 m launch); all of them take full rotations (banked, tipped).
+**Drags are live** for them: the gizmo moves, turns and re-sizes the real thing (crates, cars) as you drag, no respawn.
+Other things show their size change while you drag and keep it if their owner reads `SpawnAt.scale`.
 
 **Share codes:** positions quantised to 5 cm, rotations 1°, packed (type table, delta-coded) and deflated: ~3 bytes per
 object in a wall, `GL1-` + base64url + a checksum byte. Open one with `layout load GL1-…` or the URL `?layout=GL1-…`
 (it enters the flat world / teleports to the layout's spot, then opens BUILD); a G14 bookmark of an editor scene
 carries its layout (`layout load …` line). The palette's 💾 saves, 🔗 copies a link, 📂 lists saves + a paste box.
 Painted crowds (G05) ride along in the code, and stand back up on every BUILD. Each PLAY shows a TAKE n clapperboard.
+
+Filmable scene, "Inflate it": `flat studio; wait 2; editor on; put god.dumb-car.muscle ahead 40; editor select all;
+editor scale 6 over 4; wait 5; put start ahead 4; editor start speed 110 kmh; play` — a parked muscle car swells into a
+two-storey wall on camera, then you hit it at 110 km/h.
 
 Filmable scene, "Tanker spiral": `flat salt; wait 2; editor on; put truck.tanker ahead 70 count 30 spacing 12 spiral;
 put ramp ahead 22; put start ahead 4; editor start speed 90 kmh; play; turbo on; wait 12; build` — then `play`
@@ -5979,6 +5990,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v441 · 2026-12-16:** World editor (Tab → World → World editor): crates, TNT stacks, dumb cars and ramps now follow the gizmo live and really grow when scaled (a 6× dumb car is a two-storey wall); try 'editor select all; editor scale 6 over 4' to watch it swell on camera. Pad: hold D-pad ↓ for a palette wheel (stick points, LB/RB pages); phone: hold a finger still, then drag to box-select or paint a row.
 
 - **v440 · 2026-12-16:** B27: a megacity in ring 4 (SSW, beside the Neon Realm): 1.2 km needle towers outlined in neon, equalizer windows pumping on the beat, three-level expressways full of light-trail traffic; slabs and ziggurats fracture with their neon flickering out. Tab → Teleport → Neon metropolis, or neoncity goto plaza air 300.
 

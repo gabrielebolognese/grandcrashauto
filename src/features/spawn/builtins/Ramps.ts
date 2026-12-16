@@ -26,6 +26,7 @@ const _c = new THREE.Color();
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _ax = new THREE.Vector3(0, 1, 0);
+const _rv = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
 
 export class Ramps {
   private ramps: Ramp[] = [];
@@ -194,7 +195,27 @@ export class Ramps {
       scaled: true,
       rotated: true,
       despawn: () => this.remove(ramp),
+      // G06: drags move it live (the fixed body + its hulls go along); a new size still respawns (cached geometry)
+      setPose: (p: THREE.Vector3, q: THREE.Quaternion) => this.pose(ramp, p, q),
     };
+  }
+
+  /** Editor placement: the run-in sits 4 cm into the ground at p, rotated by q (LOCAL). */
+  private pose(r: Ramp, p: THREE.Vector3, q: THREE.Quaternion): void {
+    if (!r.alive) return;
+    const y = p.y - 0.04;
+    r.mesh.position.set(p.x, y, p.z);
+    r.mesh.quaternion.copy(q);
+    r.mesh.updateMatrixWorld();
+    if (r.body.isValid()) {
+      _rv.x = p.x;
+      _rv.y = y;
+      _rv.z = p.z;
+      r.body.setTranslation(_rv, false);
+      r.body.setRotation(q, false);
+    }
+    const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    r.dmg?.setPose(_p.set(p.x, y + SPAWN.rampHeight * r.scale * 0.4, p.z), yaw);
   }
 
   /** Destroyed: planks + dust where it stood, then it is gone (deferred: D01 is mid-apply). */

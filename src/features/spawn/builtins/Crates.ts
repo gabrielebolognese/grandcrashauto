@@ -18,6 +18,9 @@ import { setUpdateRange } from '../../../core/nogc';
  * planks: contact force events (threshold crateBreakMin) roll a break chance that grows to 1 at crateBreakMax, so a
  * car at 100 km/h shatters a few and sends the rest flying, and a sky drop lands as a shower of splinters.
  * No collider under the spot yet (far map / crosshair spawns): the crates wait, disabled, until the terrain streams in.
+ * G06 (editor): every spawn is a rigid GROUP (placement point + rotation + per-axis scale; each crate keeps its offset
+ * in that frame), so the handle can freeze it, move it and re-size it live (setFrozen / setPose / setScale) and
+ * report exact bounds without a single object to measure.
  */
 
 type Look = 0 | 1; // 0 wood, 1 TNT
@@ -25,7 +28,18 @@ type Look = 0 | 1; // 0 wood, 1 TNT
 interface Crate {
   slot: number;
   look: Look;
+  /** Edge of the equivalent cube (break / mass / debris maths); sx / sy / sz = the real edges per axis. */
   size: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  /** Offset + orientation in the group frame (G06 setPose / setScale). */
+  ox: number;
+  oy: number;
+  oz: number;
+  lq: THREE.Quaternion;
+  /** G06 BUILD: disabled, exact pose, no reads. */
+  frozen: boolean;
   body: RAPIER.RigidBody;
   col: number;
   group: CrateGroup;
@@ -48,6 +62,13 @@ interface CrateGroup {
   live: number;
   crates: Crate[];
   handle: SpawnHandle;
+  /** Group frame (LOCAL placement point, rotation) and its per-axis scale. */
+  gp: THREE.Vector3;
+  gq: THREE.Quaternion;
+  gs: THREE.Vector3;
+  frozen: boolean;
+  /** Origin-shift stamp (gp is shifted once per shift). */
+  shifted: number;
 }
 
 interface Pool {
@@ -72,7 +93,21 @@ const _e = new THREE.Euler();
 const _half = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 const _ray = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+const _gs = new THREE.Vector3();
+const _o = new THREE.Vector3();
+const _lq = new THREE.Quaternion();
+const _cm = new THREE.Matrix4();
+const _corner = new THREE.Vector3();
+const _rz = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
 
+/** SpawnAt.scale / setScale → per-axis factors (0.1–10). */
+function scaleOf(s: number | THREE.Vector3 | undefined, out: THREE.Vector3): THREE.Vector3 {
+  const c = (v: number) => (Number.isFinite(v) ? Math.max(0.1, Math.min(10, v)) : 1);
+  if (s === undefined) return out.set(1, 1, 1);
+  if (typeof s === 'number') return out.setScalar(c(s));
+  return out.set(c(s.x), c(s.y), c(s.z));
+}
 export type CrateKind = 'crate' | 'tnt' | 'stack' | 'tnt-stack';
 
 export class Crates {
@@ -85,6 +120,7 @@ export class Crates {
   private geo: THREE.BoxGeometry | null = null;
   private mats: THREE.MeshStandardMaterial[] = [];
   private offs: (() => void)[] = [];
+  private shiftN = 0;
   /** Live crates (both looks). */
   count = 0;
   broken = 0;
@@ -136,33 +172,40 @@ export class Crates {
     if (!this.geo) return null;
     const sky = at.how === 'sky';
     const tntAll = kind === 'tnt' || kind === 'tnt-stack';
-    const group: CrateGroup = { live: 0, crates: [], handle: null as unknown as SpawnHandle };
+    const sc = scaleOf(at.scale, _gs);
+    const group: CrateGroup = {
+      live: 0, crates: [], handle: null as unknown as SpawnHandle,
+      gp: at.position.clone(), gq: new THREE.Quaternion(), gs: sc.clone(), frozen: false, shifted: this.shiftN,
+    };
+    // G06: banked / tilted placements carry a full rotation; everything else turns about Y only
+    if (at.rotation && !sky) group.gq.copy(at.rotation);
+    else group.gq.setFromAxisAngle(_up, at.yaw);
     group.handle = this.handleOf(group);
     const v = at.velocity;
     const fast = !!v && v.lengthSq() > 64;
-    const yaw = at.yaw;
     if (kind === 'crate' || kind === 'tnt') {
-      const size = SPAWN.crateSize;
-      _q.setFromEuler(_e.set(sky ? Math.random() * 6.3 : 0, yaw, sky ? Math.random() * 6.3 : 0));
-      const y = at.position.y + (sky ? 0 : size / 2 + 0.02);
-      if (!this.make(group, tntAll ? 1 : 0, size, at.position.x, y, at.position.z, _q, v ?? null, sky, sky || fast)) return null;
+      const e = SPAWN.crateSize;
+      const sy = e * sc.y;
+      // sky drops tumble; on the ground the crate sits on the placement point (lift along the group's up)
+      if (sky) _lq.setFromEuler(_e.set(Math.random() * 6.3, 0, Math.random() * 6.3));
+      else _lq.identity();
+      if (!this.make(group, tntAll ? 1 : 0, e * sc.x, sy, e * sc.z, 0, sky ? 0 : sy / 2 + 0.02, 0, _lq, v ?? null, sky, sky || fast)) return null;
     } else {
       // a pyramid wall across the heading: 5 · 4 · 3 · 2 · 1 (10 m wide, 10 m tall with 2 m crates)
-      const size = SPAWN.crateSize * 1.6;
-      const rx = -Math.cos(yaw);
-      const rz = Math.sin(yaw);
+      const e = SPAWN.crateSize * 1.6;
+      const ex = e * sc.x;
+      const ey = e * sc.y;
+      const ez = e * sc.z;
       let k = 0;
       for (let row = 0; row < 5; row++) {
         const inRow = 5 - row;
         for (let c = 0; c < inRow; c++) {
-          const off = (c - (inRow - 1) / 2) * (size + 0.04);
+          const off = (c - (inRow - 1) / 2) * (ex + 0.04 * sc.x);
           const jx = sky ? (Math.random() - 0.5) * 0.6 : 0;
-          const x = at.position.x + rx * off + jx;
-          const z = at.position.z + rz * off + jx * 0.5;
-          const y = at.position.y + (sky ? 0 : 0.02) + size / 2 + row * (size + 0.01);
-          _q.setFromEuler(_e.set(0, yaw + (sky ? (Math.random() - 0.5) * 0.3 : 0), 0));
+          const oy = (sky ? 0 : 0.02) + ey / 2 + row * (ey + 0.01 * sc.y);
+          _lq.setFromAxisAngle(_up, sky ? (Math.random() - 0.5) * 0.3 : 0);
           // the TNT stack is all TNT; the plain stack hides none (spawn god.crate-tnt beside it for a surprise)
-          if (!this.make(group, tntAll ? 1 : 0, size, x, y, z, _q, v ?? null, false, sky || fast)) break;
+          if (!this.make(group, tntAll ? 1 : 0, ex, ey, ez, -off + jx, oy, -jx * 0.5, _lq, v ?? null, false, sky || fast)) break;
           k++;
         }
       }
@@ -171,14 +214,22 @@ export class Crates {
     // no ground collider under the spot yet: wait (disabled) until the terrain streams in
     const first = group.crates[0];
     if (first && !this.groundBelow(first.cp, sky ? first.cp.y + 400 : 30)) for (const c of group.crates) this.hold(c);
+    if (at.frozen) this.freezeGroup(group, true);
     return group.handle;
   }
 
-  private make(group: CrateGroup, look: Look, size: number, x: number, y: number, z: number, q: THREE.Quaternion, vel: THREE.Vector3 | null, spin: boolean, ccd: boolean): Crate | null {
+  /** One crate at offset (ox, oy, oz) / orientation lq in the group frame, edges sx · sy · sz. */
+  private make(group: CrateGroup, look: Look, sx: number, sy: number, sz: number, ox: number, oy: number, oz: number, lq: THREE.Quaternion, vel: THREE.Vector3 | null, spin: boolean, ccd: boolean): Crate | null {
     const { ctx } = this;
     const pool = this.pools[look];
     if (pool.list.length >= pool.cap) return null;
     const world = ctx.physics.world;
+    const pos = _v.set(ox, oy, oz).applyQuaternion(group.gq).add(group.gp);
+    const q = _q.copy(group.gq).multiply(lq);
+    const x = pos.x;
+    const y = pos.y;
+    const z = pos.z;
+    const size = Math.cbrt(sx * sy * sz);
     const bd = R.RigidBodyDesc.dynamic()
       .setTranslation(x, y, z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
@@ -188,9 +239,8 @@ export class Crates {
     if (vel) bd.setLinvel(vel.x, vel.y, vel.z);
     if (spin) bd.setAngvel({ x: (Math.random() - 0.5) * 3, y: (Math.random() - 0.5) * 2, z: (Math.random() - 0.5) * 3 });
     const body = world.createRigidBody(bd);
-    const h = size / 2;
     const mass = SPAWN.crateMass * (size / SPAWN.crateSize) ** 3;
-    const cd = R.ColliderDesc.cuboid(h, h, h)
+    const cd = R.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2)
       .setMass(mass)
       .setFriction(0.75)
       .setRestitution(0.12)
@@ -201,7 +251,7 @@ export class Crates {
     ctx.physics.tag(col, { kind: 'prop', material: 'wood', data: 'god.crate' });
     track(ctx, body);
     const c: Crate = {
-      slot: pool.list.length, look, size, body, col: col.handle, group, dmg: null,
+      slot: pool.list.length, look, size, sx, sy, sz, ox, oy, oz, lq: lq.clone(), frozen: false, body, col: col.handle, group, dmg: null,
       pp: new THREE.Vector3(x, y, z), pq: q.clone(), cp: new THREE.Vector3(x, y, z), cq: q.clone(),
       tint: look === 1 ? 0.92 + Math.random() * 0.08 : 0.78 + Math.random() * 0.22,
       awake: true, dirty: true, waiting: false, dead: false, breaking: false, rolled: -1,
@@ -210,7 +260,7 @@ export class Crates {
     pool.mesh.count = pool.list.length;
     pool.mesh.visible = true;
     // the matrix now (a spawn after our update this frame must not render the slot's stale matrix)
-    pool.mesh.setMatrixAt(c.slot, _m.compose(c.cp, c.cq, _s.setScalar(size)));
+    pool.mesh.setMatrixAt(c.slot, _m.compose(c.cp, c.cq, _s.set(sx, sy, sz)));
     if (c.slot < pool.lo) pool.lo = c.slot;
     if (c.slot > pool.hi) pool.hi = c.slot;
     const im = pool.mesh.instanceMatrix;
@@ -225,7 +275,7 @@ export class Crates {
     if (dmg) {
       try {
         c.dmg = dmg.register({
-          kind: 'prop', material: 'wood', center: _p.set(x, y, z), half: _half.set(h, h, h), yaw: 0,
+          kind: 'prop', material: 'wood', center: _p.set(x, y, z), half: _half.set(sx / 2, sy / 2, sz / 2), yaw: 0,
           hp: look === 1 ? 14 : size > 1.6 ? 55 : 32, pushBody: body, owner: c, colliders: [col.handle],
           explodes: look === 1 ? { radius: SPAWN.tntRadius, impulse: SPAWN.tntImpulse, delay: [0.04, 0.24] } : undefined,
           onHit: () => undefined,
@@ -252,7 +302,115 @@ export class Crates {
       despawn() {
         for (const c of g.crates) if (!c.dead) self.remove(c);
       },
+      scaled: true,
+      rotated: true,
+      setFrozen: (on: boolean) => self.freezeGroup(g, on),
+      setPose: (p: THREE.Vector3, q: THREE.Quaternion) => self.poseGroup(g, p, q),
+      setScale: (s: number | THREE.Vector3) => self.scaleGroup(g, s),
+      bounds: (toFrame: THREE.Matrix4, out: THREE.Box3) => self.boundsGroup(g, toFrame, out),
     };
+  }
+
+  // ─────────────────────────────── G06 editor ops ───────────────────────────────
+  /** BUILD: every crate of the group disabled at its exact pose; PLAY: live again (waits for ground if there is none). */
+  private freezeGroup(g: CrateGroup, on: boolean): void {
+    g.frozen = on;
+    let first: Crate | null = null;
+    for (const c of g.crates) {
+      if (c.dead) continue;
+      first ??= c;
+      c.frozen = on;
+      const b = c.body;
+      if (on) {
+        if (c.waiting) this.unhold(c);
+        if (b.isValid()) {
+          b.setLinvel(_rz, false);
+          b.setAngvel(_rz, false);
+          b.setEnabled(false);
+        }
+        c.awake = false;
+      } else if (b.isValid()) {
+        b.setEnabled(true);
+        b.wakeUp();
+        c.awake = true;
+      }
+      c.pp.copy(c.cp);
+      c.pq.copy(c.cq);
+      c.dirty = true;
+    }
+    if (!on && first && !this.groundBelow(first.cp, 30)) for (const c of g.crates) if (!c.dead) this.hold(c);
+  }
+
+  /** Move the whole group rigidly: its placement point to p, its rotation to q (LOCAL). Live crates restart at rest. */
+  private poseGroup(g: CrateGroup, p: THREE.Vector3, q: THREE.Quaternion): void {
+    g.gp.copy(p);
+    g.gq.copy(q);
+    for (const c of g.crates) {
+      if (c.dead) continue;
+      _p.set(c.ox, c.oy, c.oz).applyQuaternion(q).add(p);
+      _q.copy(q).multiply(c.lq);
+      c.cp.copy(_p);
+      c.cq.copy(_q);
+      c.pp.copy(_p);
+      c.pq.copy(_q);
+      c.dirty = true;
+      const b = c.body;
+      if (b.isValid()) {
+        b.setTranslation(_p, false);
+        b.setRotation(_q, false);
+        if (!c.frozen && !c.waiting) {
+          b.setLinvel(_rz, false);
+          b.setAngvel(_rz, false);
+          b.wakeUp();
+        }
+      }
+      c.dmg?.setPose(c.cp);
+    }
+  }
+
+  /** Re-size the group live: crate edges, offsets, colliders, masses, D01 bounds; then re-placed in its frame. */
+  private scaleGroup(g: CrateGroup, s: number | THREE.Vector3): void {
+    const k = scaleOf(s, _gs);
+    const rx = k.x / g.gs.x;
+    const ry = k.y / g.gs.y;
+    const rz = k.z / g.gs.z;
+    if (Math.abs(rx - 1) < 1e-4 && Math.abs(ry - 1) < 1e-4 && Math.abs(rz - 1) < 1e-4) return;
+    g.gs.copy(k);
+    const world = this.ctx.physics.world;
+    for (const c of g.crates) {
+      if (c.dead) continue;
+      c.ox *= rx;
+      c.oy *= ry;
+      c.oz *= rz;
+      c.sx *= rx;
+      c.sy *= ry;
+      c.sz *= rz;
+      c.size = Math.cbrt(c.sx * c.sy * c.sz);
+      const col = world.getCollider(c.col);
+      if (col) {
+        try {
+          col.setHalfExtents({ x: c.sx / 2, y: c.sy / 2, z: c.sz / 2 });
+          col.setMass(SPAWN.crateMass * (c.size / SPAWN.crateSize) ** 3);
+          col.setContactForceEventThreshold(SPAWN.crateBreakMin * (c.look === 1 ? 0.45 : 1) * (c.size / SPAWN.crateSize) ** 2);
+        } catch {
+          /* removed under us */
+        }
+      }
+      c.dmg?.setBounds(_half.set(c.sx / 2, c.sy / 2, c.sz / 2));
+    }
+    this.poseGroup(g, g.gp, g.gq);
+  }
+
+  /** Exact bounds: every live crate's 8 corners through `toFrame`. */
+  private boundsGroup(g: CrateGroup, toFrame: THREE.Matrix4, out: THREE.Box3): void {
+    for (const c of g.crates) {
+      if (c.dead) continue;
+      _cm.compose(c.cp, c.cq, _s.set(1, 1, 1)).premultiply(toFrame);
+      const hx = c.sx / 2;
+      const hy = c.sy / 2;
+      const hz = c.sz / 2;
+      for (let i = 0; i < 8; i++) out.expandByPoint(_corner.set(i & 1 ? hx : -hx, i & 2 ? hy : -hy, i & 4 ? hz : -hz).applyMatrix4(_cm));
+    }
   }
 
   // ─────────────────────────────── breaking ───────────────────────────────
@@ -347,10 +505,16 @@ export class Crates {
   }
 
   private hold(c: Crate): void {
-    if (c.waiting || c.dead) return;
+    if (c.waiting || c.dead || c.frozen) return;
     c.waiting = true;
     c.body.setEnabled(false);
     this.waiting.push(c);
+  }
+
+  private unhold(c: Crate): void {
+    const i = this.waiting.indexOf(c);
+    if (i >= 0) this.waiting.splice(i, 1);
+    c.waiting = false;
   }
 
   private stepWaiting(dt: number): void {
@@ -375,7 +539,7 @@ export class Crates {
       const list = pool.list;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (c.waiting) continue;
+        if (c.waiting || c.frozen) continue;
         const b = c.body;
         if (b.isSleeping()) {
           if (c.awake) {
@@ -409,14 +573,14 @@ export class Crates {
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
         if (!c.awake && !c.dirty) continue;
-        if (c.awake && !c.waiting) {
+        if (c.awake && !c.waiting && !c.frozen) {
           _p.lerpVectors(c.pp, c.cp, alpha);
           _q.slerpQuaternions(c.pq, c.cq, alpha);
         } else {
           _p.copy(c.cp);
           _q.copy(c.cq);
         }
-        _m.compose(_p, _q, _s.setScalar(c.size));
+        _m.compose(_p, _q, _s.set(c.sx, c.sy, c.sz));
         mesh.setMatrixAt(i, _m);
         c.dirty = false;
         if (i < pool.lo) pool.lo = i;
@@ -443,7 +607,14 @@ export class Crates {
   }
 
   private onShift(d: THREE.Vector3): void {
+    const n = ++this.shiftN;
     for (const pool of this.pools) for (const c of pool.list) {
+      const g = c.group;
+      if (g.shifted !== n) {
+        g.shifted = n;
+        g.gp.x -= d.x;
+        g.gp.z -= d.z;
+      }
       c.pp.x -= d.x;
       c.pp.z -= d.z;
       c.cp.x -= d.x;

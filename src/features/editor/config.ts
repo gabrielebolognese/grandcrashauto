@@ -45,4 +45,8 @@ export const ED = defineFeatureConfig('editor', {
   dupOffset: 3,
   /** Layouts kept in the save (share codes). */
   maxLayouts: 20,
+  /** Phones: a still finger this long, then a drag = box select (nothing armed) / a row of the armed item (ms). */
+  touchHoldMs: 420,
+  /** Pad: D-pad ↓ held this long opens the radial palette (a shorter tap = the next item) (ms). */
+  radialHoldMs: 220,
 });

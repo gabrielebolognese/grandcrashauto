@@ -14,6 +14,8 @@ import { len2 } from '../../../core/math';
  * wheel block, so it rolls when shoved and scrapes when it lands on its roof), tagged parkedCar / metal in G.PARKED.
  * D01: dents where it is hit, cracked then shattered glass, and at 0 hp it blows up (D01 secondary) and burns as a
  * charred wreck. Interpolated (BodyInterpolator); no collider under it yet = disabled until the terrain streams in.
+ * G06 (editor): full rotation + per-axis scale (visual root, both colliders, mass, D01 bounds, blast), and a handle
+ * that freezes / moves / re-sizes it live (setFrozen / setPose / setScale) with its root as `object` (exact bounds).
  */
 
 interface DumbCar {
@@ -31,6 +33,19 @@ interface DumbCar {
   /** Cruise speed (m/s) for moving / ONCOMING cars; 0 = coasting (a hard hit, a flip or 0.5 hp stops it). */
   drive: number;
   mass: number;
+  /** Unscaled mass (kg) and collider shapes (G06 setScale rebuilds from these). */
+  mass0: number;
+  he0: THREE.Vector3;
+  off0: THREE.Vector3;
+  low0: number;
+  blockH0: number;
+  cols: number[];
+  /** Per-axis scale (= root.scale). */
+  sc: THREE.Vector3;
+  /** G06: placement point (LOCAL, the wheels' contact) + rotation; frozen = BUILD (disabled, no reads). */
+  gp: THREE.Vector3;
+  gq: THREE.Quaternion;
+  frozen: boolean;
 }
 
 const PAINTS = ['#e8574a', '#f2b134', '#4fb6c9', '#3e4a5c', '#9ee0c8', '#b8a6e8', '#ffb38a', '#f4f1ea', '#2a2d36', '#5cc8d6', '#ff7a6b', '#7dbb6e'];
@@ -48,13 +63,37 @@ const _down = new THREE.Vector3(0, -1, 0);
 const _ray = new THREE.Vector3();
 const _fq = new THREE.Quaternion();
 const _fw = new THREE.Vector3();
+const _sc = new THREE.Vector3();
+const _rz = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
+
+/** SpawnAt.scale / setScale → per-axis factors (0.1–10). */
+function scaleOf(s: number | THREE.Vector3 | undefined, out: THREE.Vector3): THREE.Vector3 {
+  const c = (v: number) => (Number.isFinite(v) ? Math.max(0.1, Math.min(10, v)) : 1);
+  if (s === undefined) return out.set(1, 1, 1);
+  if (typeof s === 'number') return out.setScalar(c(s));
+  return out.set(c(s.x), c(s.y), c(s.z));
+}
+
+/** Mass factor of a scaled car (volume, clamped: a 10× car must not make the solver explode). */
+function massK(sc: THREE.Vector3): number {
+  return Math.max(0.05, Math.min(60, sc.x * sc.y * sc.z));
+}
 
 export class DumbCars {
   private cars: DumbCar[] = [];
   private paint = 0;
   private waitT = 0;
+  private offShift: (() => void) | null = null;
 
-  constructor(private readonly ctx: GameContext) {}
+  constructor(private readonly ctx: GameContext) {
+    // G06 placement points are LOCAL: shift them with the world (bodies / roots are shifted by core)
+    this.offShift = ctx.events.on('originShift', ({ delta }) => {
+      for (const c of this.cars) {
+        c.gp.x -= delta.x;
+        c.gp.z -= delta.z;
+      }
+    });
+  }
 
   get count(): number {
     return this.cars.length;
@@ -79,13 +118,16 @@ export class DumbCars {
     if (!Number.isFinite(low)) low = off.y - he.y;
     const chassisBottom = off.y - he.y;
     const sky = at.how === 'sky';
-    // body origin = the visual root; it rests with the wheels' bottom on the ground
-    const y = at.position.y + (sky ? 0 : -low + 0.05);
-    _q.setFromAxisAngle(_p.set(0, 1, 0), at.yaw);
+    const sc = scaleOf(at.scale, _sc).clone();
+    // G06: a full rotation (banked / tipped placements); everything else faces its yaw
+    if (at.rotation && !sky) _q.copy(at.rotation);
+    else _q.setFromAxisAngle(_p.set(0, 1, 0), at.yaw);
+    // body origin = the visual root; it rests with the wheels' bottom on the placement point
+    _p.set(0, sky ? 0 : (-low + 0.05) * sc.y, 0).applyQuaternion(_q).add(at.position);
     const v = at.velocity;
     const fast = !!v && v.lengthSq() > 64;
     const bd = R.RigidBodyDesc.dynamic()
-      .setTranslation(at.position.x, y, at.position.z)
+      .setTranslation(_p.x, _p.y, _p.z)
       .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
       .setLinearDamping(0.04)
       .setAngularDamping(0.4)
@@ -93,9 +135,10 @@ export class DumbCars {
     if (v) bd.setLinvel(v.x, v.y, v.z);
     if (sky) bd.setAngvel({ x: (Math.random() - 0.5) * 1.6, y: (Math.random() - 0.5) * 1.2, z: (Math.random() - 0.5) * 1.6 });
     const body = ctx.physics.world.createRigidBody(bd);
-    const mass = Math.max(600, dims.mass || 1200);
-    const chassis = R.ColliderDesc.cuboid(he.x, he.y, he.z)
-      .setTranslation(off.x, off.y, off.z)
+    const mass0 = Math.max(600, dims.mass || 1200);
+    const mass = mass0 * massK(sc);
+    const chassis = R.ColliderDesc.cuboid(he.x * sc.x, he.y * sc.y, he.z * sc.z)
+      .setTranslation(off.x * sc.x, off.y * sc.y, off.z * sc.z)
       .setMass(mass * 0.8)
       .setFriction(0.6)
       .setRestitution(0.05)
@@ -105,8 +148,8 @@ export class DumbCars {
     const colliders = [c1.handle];
     const blockH = (chassisBottom - low) / 2;
     if (blockH > 0.04) {
-      const wheels = R.ColliderDesc.cuboid(he.x * 0.92, blockH, he.z * 0.86)
-        .setTranslation(off.x, low + blockH, off.z)
+      const wheels = R.ColliderDesc.cuboid(he.x * 0.92 * sc.x, blockH * sc.y, he.z * 0.86 * sc.z)
+        .setTranslation(off.x * sc.x, (low + blockH) * sc.y, off.z * sc.z)
         .setMass(mass * 0.2)
         .setFriction(SPAWN.dumbCarFriction)
         .setRestitution(0.1)
@@ -116,21 +159,28 @@ export class DumbCars {
       colliders.push(c2.handle);
     }
     track(ctx, body);
-    vis.root.position.set(at.position.x, y, at.position.z);
+    vis.root.position.copy(_p);
     vis.root.quaternion.copy(_q);
+    vis.root.scale.copy(sc);
     vis.root.userData.owner = 'spawn';
     ctx.engine.scene.add(vis.root);
     const interp = new BodyInterpolator();
     interp.reset(body);
     const sp = v && !sky ? len2(v.x, v.z) : 0;
-    const car: DumbCar = { vis, body, interp, dmg: null, fire: null, alive: true, wrecked: false, waiting: false, hpMax: 240, glass: 0, center: new THREE.Vector3(), drive: sp > 2 ? sp : 0, mass };
+    const k = Math.cbrt(sc.x * sc.y * sc.z);
+    const car: DumbCar = {
+      vis, body, interp, dmg: null, fire: null, alive: true, wrecked: false, waiting: false, hpMax: Math.round(240 * Math.max(0.3, Math.min(50, k * k))), glass: 0,
+      center: new THREE.Vector3(), drive: sp > 2 ? sp : 0, mass,
+      mass0, he0: he.clone(), off0: off.clone(), low0: low, blockH0: blockH, cols: colliders, sc,
+      gp: at.position.clone(), gq: _q.clone(), frozen: false,
+    };
     const dmg = ctx.damage;
     if (dmg) {
       try {
         car.dmg = dmg.register({
-          kind: 'vehicle', material: 'metal', center: this.centerOf(car), half: he.clone(), yaw: at.yaw, hp: car.hpMax,
+          kind: 'vehicle', material: 'metal', center: this.centerOf(car), half: he.clone().multiply(sc), yaw: at.yaw, hp: car.hpMax,
           pushBody: body, owner: car, colliders,
-          explodes: { radius: 9, impulse: 22, delay: [0.12, 0.5], ignite: 0.6 },
+          explodes: { radius: 9 * Math.max(0.5, Math.min(4, k)), impulse: 22 * Math.max(0.5, Math.min(4, k)), delay: [0.12, 0.5], ignite: 0.6 },
           onHit: (h, hit) => this.onHit(car, h, hit.point, hit.dir, hit.amount),
           onDestroyed: () => this.wreck(car),
         });
@@ -143,6 +193,7 @@ export class DumbCars {
       car.waiting = true;
       body.setEnabled(false);
     }
+    if (at.frozen) this.freeze(car, true);
     const pos = new THREE.Vector3();
     return {
       get alive() {
@@ -151,13 +202,100 @@ export class DumbCars {
       get position() {
         return car.alive ? pos.copy(car.vis.root.position) : null;
       },
+      get object() {
+        return car.vis.root;
+      },
+      scaled: true,
+      rotated: true,
       despawn: () => this.remove(car),
+      setFrozen: (on: boolean) => this.freeze(car, on),
+      setPose: (p: THREE.Vector3, q: THREE.Quaternion) => this.pose(car, p, q),
+      setScale: (s: number | THREE.Vector3) => this.rescale(car, s),
     };
+  }
+
+  // ─────────────────────────────── G06 editor ops ───────────────────────────────
+  /** BUILD: disabled at its exact pose (no reads, no cruise); PLAY: live (waits for ground when there is none). */
+  private freeze(car: DumbCar, on: boolean): void {
+    if (!car.alive) return;
+    car.frozen = on;
+    const b = car.body;
+    if (!b.isValid()) return;
+    if (on) {
+      car.waiting = false;
+      b.setLinvel(_rz, false);
+      b.setAngvel(_rz, false);
+      b.setEnabled(false);
+      return;
+    }
+    if (!this.groundBelow(car.gp, 30)) {
+      car.waiting = true;
+      b.setEnabled(false);
+      return;
+    }
+    b.setEnabled(true);
+    b.wakeUp();
+    car.interp.reset(b);
+  }
+
+  /** Move it: wheels' contact to p, rotation q (LOCAL). A live car restarts at rest. */
+  private pose(car: DumbCar, p: THREE.Vector3, q: THREE.Quaternion): void {
+    if (!car.alive) return;
+    car.gp.copy(p);
+    car.gq.copy(q);
+    _p.set(0, (-car.low0 + 0.05) * car.sc.y, 0).applyQuaternion(q).add(p);
+    const b = car.body;
+    if (b.isValid()) {
+      b.setTranslation(_p, false);
+      b.setRotation(q, false);
+      if (!car.frozen) {
+        b.setLinvel(_rz, false);
+        b.setAngvel(_rz, false);
+        if (!car.waiting) b.wakeUp();
+      }
+      car.interp.reset(b);
+    }
+    const root = car.vis.root;
+    root.position.copy(_p);
+    root.quaternion.copy(q);
+    root.updateMatrixWorld();
+    car.dmg?.setPose(this.centerOf(car), yawOf(q));
+  }
+
+  /** Re-size it live: visual, both colliders, mass, D01 bounds; then re-placed on its contact point. */
+  private rescale(car: DumbCar, s: number | THREE.Vector3): void {
+    if (!car.alive) return;
+    const sc = scaleOf(s, _sc);
+    if (sc.distanceToSquared(car.sc) < 1e-8) return;
+    car.sc.copy(sc);
+    car.vis.root.scale.copy(sc);
+    car.mass = car.mass0 * massK(sc);
+    const world = this.ctx.physics.world;
+    const he = car.he0;
+    const off = car.off0;
+    const c1 = world.getCollider(car.cols[0]);
+    const c2 = car.cols.length > 1 ? world.getCollider(car.cols[1]) : null;
+    try {
+      if (c1) {
+        c1.setHalfExtents({ x: he.x * sc.x, y: he.y * sc.y, z: he.z * sc.z });
+        c1.setTranslationWrtParent({ x: off.x * sc.x, y: off.y * sc.y, z: off.z * sc.z });
+        c1.setMass(car.mass * 0.8);
+      }
+      if (c2) {
+        c2.setHalfExtents({ x: he.x * 0.92 * sc.x, y: car.blockH0 * sc.y, z: he.z * 0.86 * sc.z });
+        c2.setTranslationWrtParent({ x: off.x * sc.x, y: (car.low0 + car.blockH0) * sc.y, z: off.z * sc.z });
+        c2.setMass(car.mass * 0.2);
+      }
+    } catch {
+      /* removed under us */
+    }
+    car.dmg?.setBounds(_l.copy(he).multiply(sc));
+    this.pose(car, car.gp, car.gq);
   }
 
   private centerOf(car: DumbCar): THREE.Vector3 {
     const o = car.vis.dims.colliderOffset;
-    return car.center.copy(o).applyQuaternion(car.vis.root.quaternion).add(car.vis.root.position);
+    return car.center.copy(o).multiply(car.sc).applyQuaternion(car.vis.root.quaternion).add(car.vis.root.position);
   }
 
   private onHit(car: DumbCar, h: DestructibleHandle, point: THREE.Vector3, dir: THREE.Vector3, amount: number): void {
@@ -197,9 +335,12 @@ export class DumbCars {
       car.fire = null;
     }
     const b = car.body;
-    if (b.isValid()) {
-      b.applyImpulse({ x: (Math.random() - 0.5) * 1800, y: 6500 + Math.random() * 2500, z: (Math.random() - 0.5) * 1800 }, true);
-      b.applyTorqueImpulse({ x: (Math.random() - 0.5) * 2600, y: (Math.random() - 0.5) * 1200, z: (Math.random() - 0.5) * 2600 }, true);
+    if (b.isValid() && !car.frozen) {
+      // the same hop at any size: impulses follow the mass, torques the inertia (mass × size²)
+      const km = car.mass / car.mass0;
+      const kt = km * Math.max(0.25, Math.min(100, ((car.sc.x + car.sc.y + car.sc.z) / 3) ** 2));
+      b.applyImpulse({ x: (Math.random() - 0.5) * 1800 * km, y: (6500 + Math.random() * 2500) * km, z: (Math.random() - 0.5) * 1800 * km }, true);
+      b.applyTorqueImpulse({ x: (Math.random() - 0.5) * 2600 * kt, y: (Math.random() - 0.5) * 1200 * kt, z: (Math.random() - 0.5) * 2600 * kt }, true);
     }
     if (!ctx.damage) ctx.fx.explosion(this.centerOf(car), 1);
   }
@@ -244,7 +385,7 @@ export class DumbCars {
   postStep(dt: number): void {
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      if (c.waiting) continue;
+      if (c.waiting || c.frozen) continue;
       const b = c.body;
       if (b.isSleeping()) continue;
       c.interp.capture(b);
@@ -283,6 +424,7 @@ export class DumbCars {
     if (checkWait) this.waitT = 0.5;
     for (let i = cars.length - 1; i >= 0; i--) {
       const c = cars[i];
+      if (c.frozen) continue;
       if (c.waiting) {
         if (checkWait && this.groundBelow(c.vis.root.position, c.vis.root.position.y + 400)) {
           c.waiting = false;
@@ -310,6 +452,8 @@ export class DumbCars {
 
   dispose(): void {
     this.clear();
+    this.offShift?.();
+    this.offShift = null;
   }
 }
 

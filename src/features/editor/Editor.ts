@@ -7,7 +7,7 @@ import { G, groups } from '../../core/Physics';
 import { warmMaterials, type WarmItem } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { registry, type Handoff, type Playable } from '../../game/registry';
+import { registry, type Handoff, type Playable, type SpawnableDef } from '../../game/registry';
 import { resolveSpawnable } from '../spawn/resolve';
 import { DirectorSound } from '../director/Sound';
 import { ED } from './config';
@@ -18,6 +18,7 @@ import { cloneLayout, cloneObj, clampScale, newLayout, uniformScale, type Layout
 import { BOX, Overlay } from './Overlay';
 import { Palette, type GizmoMode } from './Palette';
 import { defaultHalf, makePlaced, PlacedOps, quatOf, type Placed } from './Placed';
+import { Radial, type RadialItem, type RadialPage } from './Radial';
 
 export type EditorState = 'off' | 'build' | 'play';
 
@@ -38,6 +39,14 @@ const _down = new THREE.Vector3(0, -1, 0);
 const PAD_RB = 5;
 const PAD_LB = 4;
 const PAD_DDOWN = 13;
+
+/** The radial palette's first page fills up with these until you have used enough things yourself. */
+const RADIAL_DEFAULTS = ['god.ramp', 'god.ramp.mega', 'god.crate-stack', 'god.tnt-stack', 'god.dumb-car.muscle', 'explosives.barrelStack', 'god.crate', 'god.crowd'];
+
+/** "Dumb coupe (no driver, all crumple)" → "Dumb coupe": radial slots are small. */
+function shortName(n: string): string {
+  return n.replace(/\s*\(.*\)\s*$/, '') || n;
+}
 
 export interface PickHit {
   /** LOCAL point. */
@@ -147,6 +156,18 @@ export class Editor implements FeatureSystem {
   private painting = false;
   private paintMade: LayoutObject[] = [];
   private readonly paintLast = new THREE.Vector3();
+  // phone: press and hold, then drag = box select (nothing armed) / a row of the armed item
+  private touchTool: 'none' | 'pending' | 'box' | 'paint' = 'none';
+  private holdEl: HTMLDivElement | null = null;
+  private holdHints = 0;
+  // pad radial palette (hold D-pad ↓)
+  private radial: Radial | null = null;
+  private ddT = -1;
+  private ddCancel = false;
+  private radialPage = 0;
+  private readonly recent: string[] = [];
+  // scripted live edits (`editor scale S over T`…): the selection glides / grows on camera
+  private anim: { list: Placed[]; before: LayoutObject[]; t: number; T: number; dp: Vec3; dyaw: number; s1: number | null } | null = null;
   // pad
   private padPrev: boolean[] = [];
   private padMode = false;
@@ -459,10 +480,12 @@ export class Editor implements FeatureSystem {
   private leaveBuild(toPlay: boolean): void {
     const { ctx } = this;
     if (this.st !== 'build') return;
+    this.finishAnim();
     this.flushRespawn();
     this.commitPadEdit();
     if (this.dragging) this.endDrag();
     this.st = toPlay ? 'play' : 'off';
+    this.dropGestures();
     this.listen(false);
     this.tc?.detach();
     if (this.tcHelper) this.tcHelper.visible = false;
@@ -498,6 +521,7 @@ export class Editor implements FeatureSystem {
       return 'error: open the editor first ("editor on")';
     }
     if (!this.lay) return 'error: no layout';
+    this.finishAnim();
     this.flushRespawn();
     this.snapshot = cloneLayout(this.lay);
     const off = ctx.origin.offset;
@@ -662,7 +686,8 @@ export class Editor implements FeatureSystem {
     const a = this.anchor();
     for (const p of this.placed) {
       this.ops.despawn(p);
-      this.ops.measureDefault(p, a);
+      if (p.measured && p.tAt === p.o.t) this.ops.fitBounds(p, a); // keep the real size while it respawns
+      else this.ops.measureDefault(p, a);
       this.respawnQ.push(p);
     }
     // nearest first (what you look at appears first)
@@ -785,19 +810,12 @@ export class Editor implements FeatureSystem {
   }
 
   private respawnOne(p: Placed, a: THREE.Vector3): void {
-    // owners with setPose move it without a respawn (scale changes always respawn)
-    const h = p.h;
-    if (h?.setPose && h.alive && !p.effect) {
-      try {
-        _v.set(a.x + p.o.p[0], a.y + p.o.p[1], a.z + p.o.p[2]);
-        h.setPose(_v, quatOf(p.o, _q));
-        this.ops.measureDefault(p, a);
-        p.refine = 2;
-        this.refineQ.push(p);
-        return;
-      } catch {
-        /* fall back to a respawn */
-      }
+    // owners with setPose (+ setScale) take the edit live; anything else (or a new type / params) respawns
+    if (this.ops.live(p, a, false)) {
+      this.ops.fitBounds(p, a);
+      if (p.refine <= 0) this.refineQ.push(p);
+      p.refine = 2;
+      return;
     }
     this.spawnPlaced(p, a, this.st !== 'play');
   }
@@ -829,6 +847,7 @@ export class Editor implements FeatureSystem {
 
   undo(): string {
     if (this.st !== 'build') return 'error: undo works in BUILD';
+    this.finishAnim();
     const op = this.hist.undo();
     if (!op) return 'nothing to undo';
     this.applyOp(op, false);
@@ -837,6 +856,7 @@ export class Editor implements FeatureSystem {
 
   redo(): string {
     if (this.st !== 'build') return 'error: redo works in BUILD';
+    this.finishAnim();
     const op = this.hist.redo();
     if (!op) return 'nothing to redo';
     this.applyOp(op, true);
@@ -1080,8 +1100,9 @@ export class Editor implements FeatureSystem {
         const sz = clampScale(this.proxy.scale.z, ED.scaleMin, ED.scaleMax);
         p.o.s = Math.abs(sx - sy) < 1e-3 && Math.abs(sx - sz) < 1e-3 ? round2(sx) : [round2(sx), round2(sy), round2(sz)];
       }
-      this.ops.measureDefault(p, a);
-      if (p.bodies.length) this.ops.previewMove(p, this.dragPos0, _q, _d, this.dragBodies, this.dragBodyIdx[i] ?? 0);
+      // live: owners with setPose / setScale follow the gizmo exactly; others get their bodies moved rigidly
+      if (!this.ops.live(p, a, true) && p.bodies.length) this.ops.previewMove(p, this.dragPos0, _q, _d, this.dragBodies, this.dragBodyIdx[i] ?? 0);
+      this.ops.fitBounds(p, a);
     }
     this.boxesDirty = true;
   }
@@ -1424,6 +1445,12 @@ export class Editor implements FeatureSystem {
 
   arm(id: string | null): void {
     this.armedId = id;
+    if (id && id !== START_ID) {
+      const i = this.recent.indexOf(id);
+      if (i >= 0) this.recent.splice(i, 1);
+      this.recent.unshift(id);
+      if (this.recent.length > 12) this.recent.length = 12;
+    }
     if (id) {
       this.sel = [];
       this.startSel = false;
@@ -1454,14 +1481,18 @@ export class Editor implements FeatureSystem {
       mx += this.stickX;
       my += this.stickY;
     }
-    const padEdit = this.padGizmo && (this.sel.length > 0 || this.startSel);
+    const radialOpen = !!this.radial?.open;
+    const padEdit = !radialOpen && this.padGizmo && (this.sel.length > 0 || this.startSel);
     if (padEdit) {
       this.padEdit(real, mx, my, en ? s.up - s.down : 0, en && s.boost);
       mx = my = 0;
     }
-    if (!padEdit) this.cam.fly(real, mx, my, en ? s.up : 0, en ? s.down : 0, en && s.boost);
+    // the radial palette owns both sticks while it is open (the camera holds still)
+    if (!padEdit && !radialOpen) this.cam.fly(real, mx, my, en ? s.up : 0, en ? s.down : 0, en && s.boost);
     else this.cam.fly(real, 0, 0, 0, 0, false);
-    if (en && (s.lookX || s.lookY) && this.lastPadLook()) this.cam.look(s.lookX, s.lookY, ED.lookSens * 0.9);
+    if (en && !radialOpen && (s.lookX || s.lookY) && this.lastPadLook()) this.cam.look(s.lookX, s.lookY, ED.lookSens * 0.9);
+    if (this.touchTool === 'pending') this.checkHold();
+    if (this.anim) this.stepAnim(real);
     if (en) this.readActions();
     this.pollPad(en);
     // respawn + bounds
@@ -1536,6 +1567,14 @@ export class Editor implements FeatureSystem {
 
   private readActions(): void {
     const inp = this.ctx.input;
+    if (this.radial?.open) {
+      // B closes the radial untouched (the D-pad release then does nothing)
+      if (inp.pressed('editor.cancel')) {
+        this.radial.close();
+        this.ddCancel = true;
+      }
+      return;
+    }
     if (inp.pressed('editor.move')) this.setGizmo('move');
     if (inp.pressed('editor.rotate')) this.setGizmo('rotate');
     if (inp.pressed('editor.scale')) this.setGizmo('scale');
@@ -1652,6 +1691,79 @@ export class Editor implements FeatureSystem {
     ov.boxes.visible = this.st === 'build';
   }
 
+  // ───────────────────────────── scripted edits (video maker) ─────────────────────────────
+  /** `editor scale S | move DX DY DZ | turn D [over T]`: the selection, live (over T s = it glides / grows on camera). */
+  editSelection(kind: 'scale' | 'move' | 'turn', v: number[], over: number): string {
+    if (this.st !== 'build') return `error: editor ${kind} works in BUILD`;
+    if (!this.sel.length) return 'error: select something first (editor select all | <id>…)';
+    this.finishAnim();
+    const list = this.sel.slice();
+    const T = Number.isFinite(over) && over > 0 ? Math.min(60, over) : 0;
+    const dp: Vec3 = kind === 'move' ? [v[0] || 0, v[1] || 0, v[2] || 0] : [0, 0, 0];
+    const dyaw = kind === 'turn' ? v[0] || 0 : 0;
+    const s1 = kind === 'scale' ? clampScale(v[0], ED.scaleMin, ED.scaleMax) : null;
+    this.anim = { list, before: list.map((p) => cloneObj(p.o)), t: 0, T, dp, dyaw, s1 };
+    if (!T) this.finishAnim();
+    const n = `${list.length} object${list.length === 1 ? '' : 's'}`;
+    const what = kind === 'scale' ? `⤢ ${n} to ×${s1}` : kind === 'move' ? `↔ ${n} by ${dp.join(' ')} m` : `⟳ ${n} by ${dyaw}°`;
+    return `${what}${T ? ` over ${T} s (live)` : ''}`;
+  }
+
+  private stepAnim(real: number): void {
+    const an = this.anim;
+    if (!an) return;
+    an.t += real;
+    const k = an.T > 0 ? Math.min(1, an.t / an.T) : 1;
+    if (k >= 1) this.finishAnim();
+    else this.applyAnim(k);
+  }
+
+  private applyAnim(k: number): void {
+    const an = this.anim;
+    if (!an) return;
+    const e = k * k * (3 - 2 * k);
+    const a = this.anchor();
+    for (let i = 0; i < an.list.length; i++) {
+      const p = an.list[i];
+      const b = an.before[i];
+      if (!this.byId.has(p.o.id)) continue;
+      const o = p.o;
+      o.p[0] = round3(b.p[0] + an.dp[0] * e);
+      o.p[1] = round3(b.p[1] + an.dp[1] * e);
+      o.p[2] = round3(b.p[2] + an.dp[2] * e);
+      o.r[0] = round1(b.r[0] + an.dyaw * e);
+      if (an.s1 !== null) {
+        const s0 = uniformScale(b.s);
+        o.s = round2(s0 + (an.s1 - s0) * e);
+      }
+      this.ops.live(p, a, true);
+      this.ops.fitBounds(p, a);
+    }
+    this.boxesDirty = true;
+    if (this.sel.length) this.syncGizmo();
+  }
+
+  /** Land a scripted edit: final pose, respawn what can't take it live, one undo step. */
+  private finishAnim(): void {
+    const an = this.anim;
+    if (!an) return;
+    this.applyAnim(1);
+    this.anim = null;
+    const a = this.anchor();
+    const before: LayoutObject[] = [];
+    const after: LayoutObject[] = [];
+    for (let i = 0; i < an.list.length; i++) {
+      const p = an.list[i];
+      if (!this.byId.has(p.o.id)) continue;
+      this.respawnOne(p, a);
+      before.push(an.before[i]);
+      after.push(cloneObj(p.o));
+    }
+    if (after.length) this.hist.push({ kind: 'change', before, after });
+    this.syncGizmo();
+    this.boxesDirty = true;
+  }
+
   // ───────────────────────────── pad ─────────────────────────────
   private pollPad(enabled: boolean): void {
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
@@ -1675,7 +1787,43 @@ export class Editor implements FeatureSystem {
       this.padMode = true;
       this.cursorDirty = true;
     }
-    if (!enabled || (gp.buttons[8]?.pressed ?? false)) return; // View held = chords (map, codex…)
+    if (!enabled || (gp.buttons[8]?.pressed ?? false)) {
+      // View held = chords (map, codex…); blocked input closes the radial untouched
+      if (this.radial?.open) this.radial.close();
+      this.ddT = -1;
+      return;
+    }
+    // D-pad ↓: tap = the next item, hold = the radial palette (stick points, LB / RB pages, release picks)
+    if (dd) {
+      this.ddT = performance.now();
+      this.ddCancel = false;
+    }
+    if (this.ddT >= 0) {
+      if (b[PAD_DDOWN]?.pressed) {
+        if (!this.radial?.open && !this.ddCancel && performance.now() - this.ddT >= ED.radialHoldMs) this.openRadial();
+        if (this.radial?.open) {
+          const ax = gp.axes;
+          let x = ax[2] ?? 0;
+          let y = ax[3] ?? 0;
+          const lx = ax[0] ?? 0;
+          const ly = ax[1] ?? 0;
+          if (lx * lx + ly * ly > x * x + y * y) {
+            x = lx;
+            y = ly;
+          }
+          this.radial.point(x, y);
+          if (lb) this.radial.turn(-1);
+          if (rb) this.radial.turn(1);
+          return;
+        }
+      } else {
+        const wasOpen = !!this.radial?.open;
+        this.ddT = -1;
+        if (wasOpen) this.pickRadial();
+        else if (!this.ddCancel) this.armNext();
+        this.ddCancel = false;
+      }
+    }
     const el = this.ctx.engine.renderer.domElement.getBoundingClientRect();
     if (rb) this.click(el.left + el.width / 2, el.top + el.height / 2, false);
     if (lb) {
@@ -1692,7 +1840,141 @@ export class Editor implements FeatureSystem {
       }
       this.toast(this.padGizmo ? `🎮 ${this.gm === 'move' ? '↔ Move' : this.gm === 'rotate' ? '⟳ Rotate' : '⤢ Scale'} with the left stick (LB next, B fly)` : '✋ Fly', 1200);
     }
-    if (dd) this.armNext();
+  }
+
+  // ───────────────────────────── pad radial palette ─────────────────────────────
+  private openRadial(): void {
+    if (!this.radial || this.st !== 'build') return;
+    this.radial.show(this.radialPages(), this.radialPage, this.armedId);
+    this.ctx.events.emit('vibrate', { pattern: 10 });
+  }
+
+  private pickRadial(): void {
+    const r = this.radial;
+    if (!r) return;
+    this.radialPage = r.pageIndex;
+    const it = r.close();
+    if (!it) return;
+    if (it.id === '') {
+      this.arm(null);
+      this.toast('✋ Select', 700);
+      return;
+    }
+    this.arm(it.id);
+    this.toast(`${it.icon} ${it.name}`, 900);
+  }
+
+  /** Page 1 = select / start / recently used (+ favourites until there are enough); then every group, 8 a page. */
+  private radialPages(): RadialPage[] {
+    const first: RadialItem[] = [
+      { id: '', icon: '✋', name: 'Select' },
+      { id: START_ID, icon: '🚩', name: 'Start here' },
+    ];
+    const seen = new Set<string>();
+    const push = (id: string) => {
+      if (first.length >= 8 || seen.has(id)) return;
+      const d = registry.spawnable(id);
+      if (!d) return;
+      seen.add(id);
+      first.push({ id: d.id, icon: d.icon, name: shortName(d.name) });
+    };
+    for (const id of this.recent) push(id);
+    for (const id of RADIAL_DEFAULTS) push(id);
+    const pages: RadialPage[] = [{ title: this.recent.length ? 'Recent' : 'Favourites', items: first }];
+    const groups = new Map<string, SpawnableDef[]>();
+    for (const d of registry.spawnables()) {
+      let g = groups.get(d.group);
+      if (!g) groups.set(d.group, (g = []));
+      g.push(d);
+    }
+    for (const name of [...groups.keys()].sort()) {
+      const list = groups.get(name)!.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      const n = Math.ceil(list.length / 8);
+      for (let i = 0; i < n; i++) {
+        pages.push({
+          title: n > 1 ? `${name} ${i + 1}/${n}` : name,
+          items: list.slice(i * 8, i * 8 + 8).map((d) => ({ id: d.id, icon: d.icon, name: shortName(d.name) })),
+        });
+      }
+    }
+    return pages;
+  }
+
+  // ───────────────────────────── phone hold gestures ─────────────────────────────
+  /** A still finger for touchHoldMs: box select (nothing armed) or paint a row (an item armed). */
+  private checkHold(): void {
+    if (this.touches.size !== 1 || this.moved || (this.tc?.dragging ?? false) || this.tcDragged) {
+      this.touchTool = 'none';
+      this.holdShow('off');
+      return;
+    }
+    if (performance.now() - this.downT < ED.touchHoldMs) return;
+    const armed = this.armedId;
+    if (armed === START_ID) {
+      this.touchTool = 'none';
+      this.holdShow('off');
+      return;
+    }
+    this.touchTool = armed ? 'paint' : 'box';
+    this.holdShow('go', this.downX, this.downY);
+    this.ctx.events.emit('vibrate', { pattern: 14 });
+    if (this.holdHints < 2) {
+      this.holdHints++;
+      this.toast(armed ? '✍ Drag: a row of them' : '▭ Drag: box select', 1100);
+    }
+  }
+
+  /** The ring under the finger: 'on' = closing in (holding), 'go' = the gold pop (the tool is live). */
+  private holdShow(mode: 'off' | 'on' | 'go', x = 0, y = 0): void {
+    let h = this.holdEl;
+    if (!h && mode !== 'off' && this.palette) {
+      h = document.createElement('div');
+      h.className = 'ed-hold';
+      this.palette.root.append(h);
+      this.holdEl = h;
+    }
+    if (!h) return;
+    h.classList.remove('on', 'go');
+    if (mode === 'off' || !this.palette) return;
+    const r = this.palette.root.getBoundingClientRect();
+    h.style.left = `${x - r.left}px`;
+    h.style.top = `${y - r.top}px`;
+    h.style.setProperty('--hold', `${ED.touchHoldMs}ms`);
+    void h.offsetWidth; // restart the animation
+    h.classList.add(mode);
+  }
+
+  /** Commit a painted row (one undo step). */
+  private finishPaint(): void {
+    if (!this.painting) return;
+    this.painting = false;
+    if (this.paintMade.length) {
+      this.hist.push({ kind: 'add', objs: this.paintMade });
+      this.toast(`placed ${this.paintMade.length} in a row`, 900);
+    }
+    this.paintMade = [];
+  }
+
+  /** End a box drag: select what is inside (unless cancelled). */
+  private finishBox(x: number, y: number, add: boolean, cancel: boolean): void {
+    if (!this.boxing) return;
+    this.boxing = false;
+    if (this.boxEl) this.boxEl.style.display = 'none';
+    if (!cancel && this.st === 'build') this.boxSelect(this.downX, this.downY, x, y, add);
+  }
+
+  /** Leaving BUILD / a second finger: no half-done gesture survives. */
+  private dropGestures(): void {
+    this.touchTool = 'none';
+    this.holdShow('off');
+    this.finishBox(0, 0, false, true);
+    this.finishPaint();
+    this.touches.clear();
+    this.stickId = -1;
+    this.stickX = this.stickY = 0;
+    if (this.knobEl) this.knobEl.style.transform = '';
+    if (this.radial?.open) this.radial.close();
+    this.ddT = -1;
   }
 
   /** Pad D-pad ↓: the next item of the palette list (cycles the category shown). */
@@ -1739,7 +2021,8 @@ export class Editor implements FeatureSystem {
         const k = Math.exp(my * dt * 0.8);
         o.s = round2(clampScale(uniformScale(o.s) * k, ED.scaleMin, ED.scaleMax));
       }
-      this.ops.measureDefault(p, a);
+      this.ops.live(p, a, true);
+      this.ops.fitBounds(p, a);
     }
     this.boxesDirty = true;
     this.syncGizmo();
@@ -1794,13 +2077,27 @@ export class Editor implements FeatureSystem {
     this.tcDragged = this.tc?.dragging ?? false;
     if (e.pointerType === 'touch') {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.touches.size === 2) this.startPinch();
+      if (this.touches.size === 2) {
+        this.startPinch();
+        // a second finger: pinch / pan wins over a half-done box / row
+        if (this.touchTool !== 'none') {
+          const tool = this.touchTool;
+          this.touchTool = 'none';
+          this.holdShow('off');
+          if (tool === 'box') this.finishBox(0, 0, false, true);
+          else this.finishPaint();
+        }
+      }
       this.downX = e.clientX;
       this.downY = e.clientY;
       this.downT = performance.now();
       this.moved = false;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
+      if (this.touches.size === 1) {
+        this.touchTool = 'pending';
+        this.holdShow('on', e.clientX, e.clientY);
+      }
       return;
     }
     this.downBtn = e.button;
@@ -1831,6 +2128,16 @@ export class Editor implements FeatureSystem {
       if (this.touches.size >= 2) {
         this.movePinch();
         this.moved = true;
+        return;
+      }
+      if (this.touchTool === 'box' || this.touchTool === 'paint') {
+        // held, then dragged: the box / the row follows the finger (no looking)
+        if (!this.moved && (e.clientX - this.downX) ** 2 + (e.clientY - this.downY) ** 2 > 64) this.moved = true;
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+        if (!this.moved || this.foreign()) return;
+        if (this.touchTool === 'box') this.boxStep(e.clientX, e.clientY);
+        else this.paintStep(e.clientX, e.clientY);
         return;
       }
       const dx = e.clientX - this.lastX;
@@ -1871,6 +2178,20 @@ export class Editor implements FeatureSystem {
         this.lastX = t.x;
         this.lastY = t.y;
       }
+      const tool = this.touchTool;
+      if (this.touches.size === 0) {
+        this.touchTool = 'none';
+        this.holdShow('off');
+      }
+      if (this.touches.size === 0 && (tool === 'box' || tool === 'paint')) {
+        const still = !this.moved;
+        if (tool === 'box') this.finishBox(e.clientX, e.clientY, false, cancel || still);
+        else this.finishPaint();
+        // held without dragging = a plain tap (select / place one)
+        if (still && !cancel && !this.foreign()) this.click(e.clientX, e.clientY, false);
+        this.tcDragged = false;
+        return;
+      }
       const tap = !cancel && !this.moved && this.touches.size === 0 && performance.now() - this.downT < 600 && !this.tcDragged && !(this.tc?.dragging ?? false);
       if (tap && !this.foreign()) this.click(e.clientX, e.clientY, false);
       if (this.touches.size === 0) this.tcDragged = false;
@@ -1880,16 +2201,9 @@ export class Editor implements FeatureSystem {
     this.downBtn = -1;
     if (btn === 2) this.looking = false;
     if (btn === 1) this.panning = false;
-    if (this.painting) {
-      this.painting = false;
-      if (this.paintMade.length) this.hist.push({ kind: 'add', objs: this.paintMade });
-      this.toast(`placed ${this.paintMade.length} in a row`, 900);
-      this.paintMade = [];
-    }
+    this.finishPaint();
     if (this.boxing) {
-      this.boxing = false;
-      if (this.boxEl) this.boxEl.style.display = 'none';
-      if (!cancel && this.st === 'build') this.boxSelect(this.downX, this.downY, e.clientX, e.clientY, e.shiftKey || e.ctrlKey);
+      this.finishBox(e.clientX, e.clientY, e.shiftKey || e.ctrlKey, cancel);
       this.tcDragged = false;
       return;
     }
@@ -2142,6 +2456,7 @@ export class Editor implements FeatureSystem {
     sl.className = 'ed-slate';
     this.palette.root.append(sl);
     this.slateEl = sl;
+    this.radial = new Radial(this.palette.root);
     // keys (capture: before the Input's own listener, so ` and Esc can be swallowed)
     const kd = (e: KeyboardEvent) => this.onKey(e);
     window.addEventListener('keydown', kd, true);
@@ -2195,7 +2510,11 @@ export class Editor implements FeatureSystem {
     const sel = this.startSel ? ' · 🚩 start selected' : this.sel.length ? ` · ${this.sel.length} selected` : '';
     const armed = this.armedId === START_ID ? ' · 🚩 click to set the start' : this.armedId ? ` · placing ${registry.spawnable(this.armedId)?.name ?? this.armedId}` : '';
     const loading = this.respawnQ.length ? ` · ⏳ ${this.respawnQ.length}` : '';
-    const keys = this.phone ? '' : ' · WASD fly · RMB look · LMB place/select · 1 2 3 gizmo · Q/E turn · Enter PLAY';
+    const keys = this.phone
+      ? ' · hold + drag = box / row'
+      : this.padMode
+        ? ' · RB place/select · hold D-pad ↓ = palette wheel · LB gizmo · X PLAY'
+        : ' · WASD fly · RMB look · LMB place/select · 1 2 3 gizmo · Q/E turn · Enter PLAY';
     return `🏗️ BUILD · ${n}/${this.cap()}${sel}${armed}${loading} · snap ${this.snapLabel()} · ${Math.round(this.cam.speed)} m/s${keys}`;
   }
 

@@ -252,6 +252,13 @@ function wrapDeg(d: number): number {
   return v;
 }
 
+/** `… over T`: seconds for a scripted live edit (0 = at once). */
+function overArg(args: string[]): number {
+  const i = args.indexOf('over');
+  const v = i >= 0 ? Number(args[i + 1]) : 0;
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
 export function registerEditorCommands(get: () => Editor | null): void {
   const off = 'error: the editor feature is off (?no=editor)';
   registerAgentCommand(
@@ -322,6 +329,25 @@ export function registerEditorCommands(get: () => Editor | null): void {
           if (!Number.isFinite(x) || !Number.isFinite(z)) return 'error: editor look X Z (ABSOLUTE)';
           return ed.lookAtAbs(x, z);
         }
+        case 'scale':
+        case 'size':
+        case 'grow': {
+          const v = Number(args[1]);
+          if (!Number.isFinite(v) || v <= 0) return 'error: editor scale S [over T] (the selection, ×0.1–10; over T s = it grows on camera)';
+          return ed.editSelection('scale', [v], overArg(args));
+        }
+        case 'move':
+        case 'nudge': {
+          const v = [Number(args[1]), Number(args[2]), Number(args[3])];
+          if (!v.every(Number.isFinite)) return 'error: editor move DX DY DZ [over T] (metres, +X east, +Y up, +Z south)';
+          return ed.editSelection('move', v, overArg(args));
+        }
+        case 'turn':
+        case 'rotate': {
+          const v = Number(args[1]);
+          if (!Number.isFinite(v)) return 'error: editor turn DEG [over T] (+ = to the right)';
+          return ed.editSelection('turn', [v], overArg(args));
+        }
         case 'cam':
         case 'camera':
           return ed.cameraCommand(args.slice(1));
@@ -332,10 +358,10 @@ export function registerEditorCommands(get: () => Editor | null): void {
         case 'json':
           return JSON.stringify(ed.json());
         default:
-          return 'error: editor on|off|toggle|play|build|new|place <type> …|snap <1|5|0.5|off>|gizmo move|rotate|scale|speed V|start [as <id>|speed V [kmh]|ahead D|off]|select all|none|<id>…|delete [all|<id>…]|duplicate|look X Z|cam X Y Z [yaw D] [pitch D]|status';
+          return 'error: editor on|off|toggle|play|build|new|place <type> …|snap <1|5|0.5|off>|gizmo move|rotate|scale|speed V|start [as <id>|speed V [kmh]|ahead D|off]|select all|none|<id>…|delete [all|<id>…]|duplicate|scale S [over T]|move DX DY DZ [over T]|turn D [over T]|look X Z|cam X Y Z [yaw D] [pitch D]|status';
       }
     },
-    'editor on|off|toggle|play|build|new|place <type> … (= put)|snap 1|5|0.5|off|gizmo move|rotate|scale|speed V|start as <playable>|start ahead D|start speed V [kmh]|select all|none|<ids>|delete [all|<ids>]|duplicate|group|ungroup|align on|off|look X Z|cam X Y Z [yaw D] [pitch D]|status · G06 world editor: a free-fly BUILD camera, place / move / rotate / duplicate / delete with undo, PLAY drops you in (everything goes live), BUILD rewinds the scene exactly',
+    'editor on|off|toggle|play|build|new|place <type> … (= put)|snap 1|5|0.5|off|gizmo move|rotate|scale|speed V|start as <playable>|start ahead D|start speed V [kmh]|select all|none|<ids>|delete [all|<ids>]|duplicate|group|ungroup|scale S [over T]|move DX DY DZ [over T]|turn D [over T]|align on|off|look X Z|cam X Y Z [yaw D] [pitch D]|status · G06 world editor: a free-fly BUILD camera, place / move / rotate / duplicate / delete with undo, PLAY drops you in (everything goes live), BUILD rewinds the scene exactly',
     { feature: NAME },
   );
   // `place` is X04's (place c4 6): the editor's is `put` (and `editor place …`)

@@ -5,7 +5,7 @@ import { withCompileBeforeShow } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { registry, type SpawnableDef, type SpawnAt, type SpawnHandle } from '../../game/registry';
 import { isEffectSpawnable } from '../spawn/resolve';
-import { uniformScale, type LayoutObject } from './Layout';
+import { uniformScale, type LayoutObject, type Vec3 } from './Layout';
 
 const DEG = Math.PI / 180;
 const _q = new THREE.Quaternion();
@@ -17,6 +17,7 @@ const _inv = new THREE.Matrix4();
 const _box = new THREE.Box3();
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _sv = new THREE.Vector3();
 
 // Z00/G04 additions the editor needs (additive, optional: spawnables that ignore them still work, edits respawn)
 declare module '../../game/registry' {
@@ -43,6 +44,11 @@ declare module '../../game/registry' {
     readonly scaled?: boolean;
     /** It understood `SpawnAt.rotation` (pitch / roll too, not only the yaw). */
     readonly rotated?: boolean;
+    /** Re-size it live (uniform or per axis, 0.1–10) without a respawn: scale drags are live. */
+    setScale?(s: number | THREE.Vector3): void;
+    /** Exact bounds when there is no single `object` to measure (instanced pools): expand `out` by every shape's
+     *  corners transformed by `toFrame` (LOCAL world → the editor's measuring frame). */
+    bounds?(toFrame: THREE.Matrix4, out: THREE.Box3): void;
   }
 }
 
@@ -73,6 +79,25 @@ export interface Placed {
   byaw: number;
   /** Frames until the bounds are refined from what the spawn added. */
   refine: number;
+  /** Measured (or default) bounds in the object's yaw frame at scale (msx, msy, msz): half extents + centre offset
+   *  from the placed point. fitBounds() re-places / re-sizes them for drags without a re-measure. */
+  mhx: number;
+  mhy: number;
+  mhz: number;
+  mox: number;
+  moy: number;
+  moz: number;
+  msx: number;
+  msy: number;
+  msz: number;
+  /** The bounds came from the real shapes (not the footprint guess). */
+  measured: boolean;
+  /** What the live instance was spawned with (type, scale, params key): live edits need the same type / params. */
+  tAt: string;
+  sAt: number | Vec3;
+  oAt: string;
+  /** Its object's own scale right after the spawn (mid-drag size previews multiply it). */
+  objS: THREE.Vector3 | null;
 }
 
 export function makePlaced(o: LayoutObject): Placed {
@@ -80,7 +105,37 @@ export function makePlaced(o: LayoutObject): Placed {
   return {
     o, def, h: null, bodies: [], roots: [], effect: !!def && isEffectSpawnable(def), frozen: true, spawned: false, pending: false, gen: 0,
     bx: 0, by: 0, bz: 0, hx: 1, hy: 1, hz: 1, byaw: 0, refine: 0,
+    mhx: 1, mhy: 1, mhz: 1, mox: 0, moy: 1, moz: 0, msx: 1, msy: 1, msz: 1, measured: false, tAt: '', sAt: 1, oAt: '', objS: null,
   };
+}
+
+function sx(s: number | Vec3): number {
+  return Array.isArray(s) ? s[0] : s;
+}
+function sy(s: number | Vec3): number {
+  return Array.isArray(s) ? s[1] : s;
+}
+function sz(s: number | Vec3): number {
+  return Array.isArray(s) ? s[2] : s;
+}
+
+/** Same scale (uniform or per axis), to 0.1 %. */
+export function sameScale(a: number | Vec3, b: number | Vec3): boolean {
+  return Math.abs(sx(a) - sx(b)) < 1e-3 && Math.abs(sy(a) - sy(b)) < 1e-3 && Math.abs(sz(a) - sz(b)) < 1e-3;
+}
+
+function cloneScale(s: number | Vec3): number | Vec3 {
+  return Array.isArray(s) ? [s[0], s[1], s[2]] : s;
+}
+
+/** The params part of a record that a live instance can't change (a respawn applies it). */
+function paramsKey(o: LayoutObject): string {
+  return o.o ? JSON.stringify(o.o) : '';
+}
+
+/** A record's scale as SpawnAt.scale / setScale take it (a shared temp vector for per-axis scales). */
+export function scaleArg(s: number | Vec3): number | THREE.Vector3 {
+  return Array.isArray(s) ? _sv.set(s[0], s[1], s[2]) : s;
 }
 
 /** Object rotation from the layout record (degrees, YXZ: yaw, pitch, roll). */
@@ -129,7 +184,11 @@ export class PlacedOps {
     }
     p.frozen = frozen;
     p.gen++;
-    this.measureDefault(p, anchor);
+    if (p.measured && p.tAt === p.o.t) this.fitBounds(p, anchor);
+    else this.measureDefault(p, anchor);
+    p.tAt = p.o.t;
+    p.sAt = cloneScale(p.o.s);
+    p.oAt = paramsKey(p.o);
     if (!p.def) return false;
     if (p.effect && frozen) return true; // a marker until PLAY
     const o = p.o;
@@ -194,6 +253,7 @@ export class PlacedOps {
           p.pending = false;
           p.h = h ?? null;
           p.spawned = !!h;
+          p.objS = h?.object ? (p.objS ?? new THREE.Vector3()).copy(h.object.scale) : null;
           if (h && p.frozen) h.setFrozen?.(true);
           p.refine = 2;
         },
@@ -211,6 +271,7 @@ export class PlacedOps {
     }
     p.h = h;
     p.spawned = true;
+    p.objS = h.object ? (p.objS ?? new THREE.Vector3()).copy(h.object.scale) : null;
     if (frozen) this.freeze(p, true);
     p.refine = 2; // measure after its first frame (owners position meshes in their update)
     return true;
@@ -280,21 +341,73 @@ export class PlacedOps {
   measureDefault(p: Placed, anchor: THREE.Vector3): void {
     if (p.effect) _v.set(1.2, 3, 1.2); // a beacon where it will strike (not its blast footprint)
     else defaultHalf(p.def, _v);
-    const s = uniformScale(p.o.s);
-    p.hx = _v.x * s;
-    p.hy = _v.y * s;
-    p.hz = _v.z * s;
-    p.bx = anchor.x + p.o.p[0];
-    p.by = anchor.y + p.o.p[1] + p.hy;
-    p.bz = anchor.z + p.o.p[2];
-    p.byaw = p.o.r[0] * DEG;
+    p.mhx = _v.x;
+    p.mhy = _v.y;
+    p.mhz = _v.z;
+    p.mox = 0;
+    p.moy = _v.y;
+    p.moz = 0;
+    p.msx = p.msy = p.msz = 1;
+    p.measured = false;
+    this.fitBounds(p, anchor);
+  }
+
+  /** Re-place (and re-size) the measured box at the record's pose and scale: drags never jump to the footprint guess. */
+  fitBounds(p: Placed, anchor: THREE.Vector3): void {
+    const o = p.o;
+    const kx = sx(o.s) / (p.msx || 1);
+    const ky = sy(o.s) / (p.msy || 1);
+    const kz = sz(o.s) / (p.msz || 1);
+    p.hx = Math.max(0.1, p.mhx * kx);
+    p.hy = Math.max(0.1, p.mhy * ky);
+    p.hz = Math.max(0.1, p.mhz * kz);
+    const yaw = o.r[0] * DEG;
+    const cx = p.mox * kx;
+    const cz = p.moz * kz;
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    p.bx = anchor.x + o.p[0] + cx * c + cz * sn;
+    p.by = anchor.y + o.p[1] + p.moy * ky;
+    p.bz = anchor.z + o.p[2] - cx * sn + cz * c;
+    p.byaw = yaw;
+  }
+
+  /**
+   * Apply the record's pose (and scale) to the live instance without a respawn (owners with setPose / setScale).
+   * preview = mid-drag: a size the handle can't change live is shown by scaling its object (the drag end respawns
+   * it). False = it needs a respawn (no setPose, another type / params, a pending load).
+   */
+  live(p: Placed, anchor: THREE.Vector3, preview: boolean): boolean {
+    const h = p.h;
+    if (!h || p.pending || p.effect || !h.setPose || !h.alive) return false;
+    if (p.tAt !== p.o.t || p.oAt !== paramsKey(p.o)) return false;
+    try {
+      if (!sameScale(p.sAt, p.o.s)) {
+        if (h.setScale) {
+          h.setScale(scaleArg(p.o.s));
+          p.sAt = cloneScale(p.o.s);
+        } else if (preview && h.object && p.objS) {
+          // visual only: the object grows by the ratio to what it was spawned at
+          const b = p.objS;
+          h.object.scale.set((b.x * sx(p.o.s)) / (sx(p.sAt) || 1), (b.y * sy(p.o.s)) / (sy(p.sAt) || 1), (b.z * sz(p.o.s)) / (sz(p.sAt) || 1));
+        } else return false;
+      } else if (preview && !h.setScale && h.object && p.objS) {
+        h.object.scale.copy(p.objS); // back to its spawned size mid-drag
+      }
+      h.setPose(_v.set(anchor.x + p.o.p[0], anchor.y + p.o.p[1], anchor.z + p.o.p[2]), quatOf(p.o, _q));
+      return true;
+    } catch (err) {
+      reportError(`[editor] live edit of ${p.o.t} threw`, err);
+      return false;
+    }
   }
 
   /** Refine the bounds from the meshes its spawn added (in the object's yaw frame). Called a frame after spawning. */
   measure(p: Placed, anchor: THREE.Vector3): void {
     const roots = p.roots;
     const obj = p.h?.object;
-    if (!roots.length && !obj) return;
+    const own = p.h?.alive && p.h.bounds ? p.h : null;
+    if (!roots.length && !obj && !own) return;
     const px = anchor.x + p.o.p[0];
     const py = anchor.y + p.o.p[1];
     const pz = anchor.z + p.o.p[2];
@@ -319,24 +432,32 @@ export class PlacedOps {
         }
       });
     };
-    if (obj) visit(obj);
+    if (own) {
+      try {
+        own.bounds!(_inv, _box);
+      } catch {
+        _box.makeEmpty();
+      }
+    } else if (obj) visit(obj);
     else for (const r of roots) visit(r);
     if (_box.isEmpty()) return;
     _box.getSize(_v);
     _box.getCenter(_c);
-    const f = Math.max(2, p.def?.footprint ?? 2);
+    const f = Math.max(2, p.def?.footprint ?? 2) * Math.max(1, uniformScale(p.o.s));
     // sanity: far from the spot / absurdly big = a shared mesh or something placed elsewhere: keep the default box
     if (Math.abs(_c.x) > f * 3 + 6 || Math.abs(_c.z) > f * 3 + 6 || _v.x > f * 12 + 30 || _v.z > f * 12 + 30 || _v.y > 400) return;
-    p.hx = Math.max(0.25, _v.x / 2);
-    p.hy = Math.max(0.25, _v.y / 2);
-    p.hz = Math.max(0.25, _v.z / 2);
-    // centre back to LOCAL (rotate the object-frame centre by yaw)
-    const cy = Math.cos(yaw);
-    const sy = Math.sin(yaw);
-    p.bx = px + _c.x * cy + _c.z * sy;
-    p.by = py + _c.y;
-    p.bz = pz - _c.x * sy + _c.z * cy;
-    p.byaw = yaw;
+    // the box in the object's yaw frame at today's scale; fitBounds() places it (and keeps it through drags)
+    p.mhx = Math.max(0.25, _v.x / 2);
+    p.mhy = Math.max(0.25, _v.y / 2);
+    p.mhz = Math.max(0.25, _v.z / 2);
+    p.mox = _c.x;
+    p.moy = _c.y;
+    p.moz = _c.z;
+    p.msx = sx(p.o.s) || 1;
+    p.msy = sy(p.o.s) || 1;
+    p.msz = sz(p.o.s) || 1;
+    p.measured = true;
+    this.fitBounds(p, anchor);
   }
 
   /** Ray (LOCAL) vs the oriented box: distance or -1. */

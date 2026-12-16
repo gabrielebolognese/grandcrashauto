@@ -434,3 +434,160 @@
   background: rgba(92, 242, 255, 0.08);
   pointer-events: none;
 }
+
+/* G06-b · pad radial palette (hold D-pad ↓): 8 slots around the centre, stick points, LB / RB pages */
+.feat-editor .ed-radial {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  display: none;
+  pointer-events: none;
+}
+.feat-editor.build .ed-radial.on {
+  display: block;
+}
+.feat-editor .ed-rd-ring {
+  position: absolute;
+  left: -170px;
+  top: -170px;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(22, 24, 44, 0.55) 0 30%, rgba(22, 24, 44, 0.78) 31% 68%, rgba(22, 24, 44, 0) 70%);
+  animation: ed-rd-in 0.16s ease-out;
+}
+@keyframes ed-rd-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.feat-editor .ed-rd-slot {
+  position: absolute;
+  left: calc(170px + var(--x) - 40px);
+  top: calc(170px + var(--y) - 40px);
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px;
+  background: rgba(44, 48, 78, 0.94);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  transition: transform 0.1s ease, background 0.1s ease, border-color 0.1s ease;
+}
+.feat-editor .ed-rd-slot.empty {
+  opacity: 0.25;
+}
+.feat-editor .ed-rd-slot.armed {
+  border-color: #9ee0c8;
+}
+.feat-editor .ed-rd-slot.sel {
+  transform: scale(1.18);
+  background: #ff7a6b;
+  border-color: #ffe39a;
+  box-shadow: 0 0 22px rgba(255, 122, 107, 0.65);
+}
+.feat-editor .ed-rd-ic {
+  font-size: 26px;
+  line-height: 1;
+}
+.feat-editor .ed-rd-nm {
+  font-size: 10px;
+  line-height: 1.1;
+  text-align: center;
+  max-height: 2.2em;
+  overflow: hidden;
+  color: #fff4e0;
+}
+.feat-editor .ed-rd-mid {
+  position: absolute;
+  left: 95px;
+  top: 115px;
+  width: 150px;
+  text-align: center;
+}
+.feat-editor .ed-rd-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffe39a;
+}
+.feat-editor .ed-rd-dots,
+.feat-editor .ed-rd-pages {
+  font-size: 11px;
+  color: #bfe0ff;
+  margin-top: 3px;
+}
+.feat-editor .ed-rd-sub {
+  font-size: 11px;
+  color: #fff4e0;
+  margin-top: 8px;
+  opacity: 0.85;
+}
+.feat-editor .ed-rd-needle {
+  position: absolute;
+  left: 168px;
+  top: 64px;
+  width: 4px;
+  height: 106px;
+  border-radius: 2px;
+  background: linear-gradient(#ffe39a, rgba(255, 227, 154, 0));
+  transform-origin: 2px 106px;
+  opacity: 0;
+}
+.feat-editor .ed-rd-needle.on {
+  opacity: 0.85;
+}
+
+/* G06-b · phone press-and-hold: the ring closes in on the finger, then pops gold (box select / paint a row) */
+.feat-editor .ed-hold {
+  position: absolute;
+  width: 76px;
+  height: 76px;
+  margin: -38px 0 0 -38px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 244, 224, 0.9);
+  box-sizing: border-box;
+  pointer-events: none;
+  display: none;
+}
+.feat-editor .ed-hold.on {
+  display: block;
+  /* a quick look-drag never shows it: the ring starts after 120 ms */
+  animation: ed-hold-fill calc(var(--hold, 420ms) - 120ms) linear 120ms both;
+}
+.feat-editor .ed-hold.go {
+  display: block;
+  border-color: #ffd23a;
+  animation: ed-hold-go 0.32s ease-out forwards;
+}
+@keyframes ed-hold-fill {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  to {
+    opacity: 0.95;
+    transform: scale(0.75);
+  }
+}
+@keyframes ed-hold-go {
+  from {
+    opacity: 1;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
