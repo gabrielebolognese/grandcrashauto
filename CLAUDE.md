@@ -148,6 +148,8 @@ conventions, ownership and how to verify your work.
   block in `input.state`: `moveX/moveY`, `lookX/lookY`, `up`, `down`, `boost` (+ `run`, `jump`). New modes: augment
   `PlayerModes`. A live action OWNS its pad buttons (the core meaning is off): gate context actions with
   `when: () => …` (only while armed / while the vehicle has that special), or you steal D-pad ← / → from barrel rolls.
+  Walking an airliner cabin (game mode still 'plane', `input.walking`) actions see mode `'foot'` (`input.actionMode`):
+  'plane' actions are off there (A / B / RT / D-pad ← = the walker's sprint / grab / jump / window), 'foot' ones work.
 - **HUD** `ctx.ui.addButton({ id, slot, label, icon, modes, action | onPress | onHold, … })`: slots `r1..r6 fire alt
   weapon god map` show one button at a time (two buttons may share one only if they have `visible()`; the higher
   `priority` wins while both are up, core's mode buttons are -1), `chip` (4, inside the top bar) / `context` (1) are

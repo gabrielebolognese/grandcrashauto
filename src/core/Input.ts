@@ -20,6 +20,9 @@ import { PAD, PAD_BUTTONS, PAD_CHORD_HOLD, PAD_CHORD_PARTNERS, PAD_LOOK_BACK, PA
  *    View chords, Y tap / hold…). A live registered action owns its logical buttons; the core meaning of a button
  *    (barrel roll, gear, next engine…) only fires when no live action claims it. `spec.when` gates an action (weapons:
  *    only while armed), so an unarmed plane's FIRE explodes the next engine and an unarmed left click orbits.
+ *  - The plane's walker (cabin, skydive, standing beside it: mode stays 'plane', `walking` true) is ON FOOT for
+ *    registered actions (`actionMode` = 'foot'): plane actions (jets' afterburner on A, speed brake on B, flight keys)
+ *    let go of the walker's buttons (A sprint, B grab, RT jump, D-pad ← window) and 'foot' actions work in the cabin.
  *
  * Keyboard (physical keys, any layout) — global: Tab god menu · N map · F1 or / Codex · Esc/P pause · C camera ·
  *   X explode · R reset · F interact · Enter skip · F8 recording mode · ` debug (features add K slow-mo, O director,
@@ -53,6 +56,7 @@ export interface ActionSpec {
   pad?: PadButton[];
   /** Documents the phone slot (the button itself is made with ui.addButton({ action: id, … })). */
   touch?: HudSlot;
+  /** Matched against `input.actionMode`: walking a plane's cabin is 'foot' (a 'plane' action is off there). */
   modes: readonly PlayerMode[] | 'all';
   /** 'press' (default) or 'hold' (charge / aim / auto-fire): documents it, HUD buttons with this action hold it. */
   kind?: 'press' | 'hold';
@@ -157,6 +161,8 @@ const BUILTIN: ActionBinding[] = [
   core('down', 'Down (Ctrl, or - / PgDn: Ctrl+W closes the tab)', ['ControlLeft', 'ControlRight', 'Minus', 'PageDown'], GENERIC, ['DOWN']),
   core('boost', 'Boost / run', ['ShiftLeft', 'ShiftRight'], GENERIC, ['BOOST']),
   core('grab', 'Grab (pad B)', [], GENERIC, ['BRAKE']),
+  // walking a plane's cabin, registered actions see mode 'foot' (Input.actionMode): its own keys stay the walker's
+  core('cabin', 'In a plane cabin: E sit / grab, Q window (pad D-pad ←)', ['KeyE', 'KeyQ'], ['foot'], ['SPECIAL1']),
 ];
 
 const isGeneric = (m: string) => m !== 'car' && m !== 'plane';
@@ -439,9 +445,19 @@ export class Input {
     );
   }
 
+  /**
+   * The mode registered actions see (ASK-T7). The plane's walker (cabin, skydive, standing outside: mode still 'plane',
+   * `walking` set by Game) is on foot, so actions registered for 'plane' (flight controls: jets' afterburner on pad A,
+   * speed brake on B…) are off there and give the walker its buttons back (A sprint, B grab, RT jump, D-pad ←
+   * window); actions registered for 'foot' work in the cabin as they do on the ground. 'all' actions are unaffected.
+   */
+  get actionMode(): PlayerMode {
+    return this.walking && this.mode === 'plane' ? 'foot' : this.mode;
+  }
+
   private inMode(a: ActionState): boolean {
     const m = a.spec.modes;
-    return m === 'all' || m.includes(this.mode);
+    return m === 'all' || m.includes(this.actionMode);
   }
 
   /** The action's own gate (spec.when) is open. A throwing gate counts as closed (reported once). */

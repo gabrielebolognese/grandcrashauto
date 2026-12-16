@@ -96,6 +96,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   src/game/commands.ts + src/agent/Agent.ts. F03's duck-typed reads replaced by typed ones (marked T1 hooks in
   src/camera/director/Director.ts `homingTarget()` and src/features/director/DirectorFeature.ts `where()`).
   Never rename `homingTarget`, `findTarget` or `ap.target` (older builds of the director read it duck-typed).
+- **Cabin = on foot for actions** (ASK-T7-mxpsfk3q, 2026-12-16): `Input.actionMode` (public getter: 'foot' while
+  `walking` in mode 'plane', else `mode`) is what `inMode` matches → 'plane' registered actions are off while the
+  walker is out (pad claims released: A sprint, B grab, RT jump, D-pad ← window), 'foot' actions work in the cabin.
+  BUILTIN row `cabin` reserves E / Q for mode 'foot' (cabin sit / window; boot error for a 'foot' action on them).
+  `keys` defaults to `actionMode`. The U01 `when: seated` T1 hook in Jets.ts is now redundant (left in: T7's file).
 - **Shadowed command check** (HEALTH-30): `reserveCommandNames(BUILTIN_COMMANDS)` (Agent.ts, at import) → registry.ts
   reports any registered command / alias named like a built-in agent word without `override: true` (it would never
   run: Agent.exec dispatches registered commands first only when override or not built-in).
@@ -109,6 +114,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Feature registrations happen at import time, before `new Game()`: reportError buffers them until the overlay exists.
 - The template `src/features/_template` is typechecked (not bundled): never augment interfaces there with class types
   (a copy would clash); identical event payload types merge fine. A plain copy to src/features/demo typechecks (verified).
+- Jets have no cabin (`src/plane/models/template.ts`: `D.jet` → `cabin: null`): only airliners are walkable.
+  Asks written before U01 landed (07:25Z) describe the pre-U01 pad (A = jump): check the ask's timestamp
+  (`parseInt(id, 36)`) against `landed.log` before "fixing" it again.
 - The walker stops itself on `modeChanged` to anything but plane: that's why the control manager switches the mode
   BEFORE `enter()` (and why footPlayable needs no change there).
 - `scripts/lanes/start.ps1` (fixed 2026-12-16, IN-mxpqoy784): Windows PowerShell 5.1 `Start-Process -ArgumentList`

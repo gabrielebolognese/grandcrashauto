@@ -35,8 +35,8 @@ export function installCoreContent(): void {
     id: 'core.foot', title: 'On foot', category: 'Basics', feature: 'core',
     pitch: 'Step out anywhere, or jump out of a flying plane and skydive down. Self-destruct sends you flying.',
     controls: {
-      pc: 'WASD walk · Shift run · Space jump · mouse look (click) · C first / third person · X self-destruct · F get back in your car',
-      pad: 'left stick walk · right stick look · RT jump · A sprint · B grab · R3 first / third person · RB fire · LB aim',
+      pc: 'WASD walk · Shift run · Space jump · mouse look (click) · C first / third person · X self-destruct · F get back in your car · in an airliner cabin: E sit, Q window',
+      pad: 'left stick walk · right stick look · RT jump · A sprint · B grab · R3 first / third person · RB fire · LB aim · the same in an airliner cabin (D-pad ← window)',
       phone: 'walk stick on the left, drag to look, FIRE / ALT bottom right, GRAB · JUMP · VIEW above them, FLY AGAIN · CAR',
     },
     tryIt: 'fly jumbo agl 700; wait 3; become foot',

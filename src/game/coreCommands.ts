@@ -225,7 +225,7 @@ function tryIt(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 function keys(args: string[], _raw: string, ctx: GameContext): string {
-  const mode = (args[0] ?? ctx.game.mode) as PlayerMode;
+  const mode = (args[0] ?? ctx.input.actionMode) as PlayerMode; // walking an airliner cabin = foot (what works there)
   const rows = ctx.input
     .bindings()
     .filter((b) => b.modes === 'all' || b.modes.includes(mode) || (mode !== 'car' && mode !== 'plane' && b.modes[0] === 'every mode but car / plane'));

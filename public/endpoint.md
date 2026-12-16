@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 86 · 2026-12-16
+Endpoint version: 87 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1133,7 +1133,7 @@ on keys, so every recipe keeps working; this section is for live play and for de
 | B (BRAKE) | handbrake | wheel brakes | grab / throw | grab |
 | X | enter / exit / flip | board / exit / walk | board / exit | enter |
 | Y tap · hold 0.6 s | explode · reset | explode · respawn | burst · reset | self-destruct · reset |
-| D-pad ← → ↑ | barrel L / R · lights | split middle / tail · gear | slam / blink / forms | – |
+| D-pad ← → ↑ | barrel L / R · lights | split middle / tail · gear | slam / blink / forms | in a plane cabin: ← window |
 | D-pad ↓ | tap next weapon, hold the wheel | same | same | same |
 | L3 · R3 | horn · camera | – · camera | puppet · camera | – · 1st / 3rd person |
 | View (tap) | god menu | | | |
@@ -1142,6 +1142,8 @@ on keys, so every recipe keeps working; this section is for live play and for de
 | Menu | pause | | | |
 
 Sticks: left steers / flies / moves; right = camera (car: pushed fully back = look back; planes: X = rudder).
+Walking an airliner's cabin (F, pad X) counts as **on foot**: A sprint, B grab / sit, RT jump, D-pad ← window; the
+flight meanings (A full power, B wheel brakes) come back when you take the controls again.
 
 **Phone**: ☰ GOD top-left, MAP top-right (the speed card sits left of it), top-centre bar = camera, the chips
 (⏱ slow-mo, 🎬 director, ☢ NUKE CAM, 🎯 HIT CAM, ☀ day / night), fullscreen, pause. Right thumb: a big FIRE (hold =
@@ -1427,6 +1429,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v87 · 2026-12-16:** Walking an airliner's cabin now uses the on-foot pad buttons: A sprints, B grabs a seat, RT jumps, D-pad ← goes to the window. The flight meanings come back when you take the controls again. Try it: fly the jumbo and press F (pad X) to get up and walk.
 
 - **v86 · 2026-12-16:** Small performance polish for the far-airport parked planes (no per-frame garbage while nothing burns).
 
