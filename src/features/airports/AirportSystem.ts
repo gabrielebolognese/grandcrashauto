@@ -281,6 +281,16 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   update(dt: number): void {
     const { ctx } = this;
     const P = ctx.perf, id = this.pid;
+    // T2 hook (G07): flat worlds (Terrain suspended) unload every remote airport and stream none until Earth is back
+    if ((ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended) {
+      for (const [sid, rt] of this.sites) {
+        if (rt === this.flownSite) continue;
+        this.unload(rt);
+        this.sites.delete(sid);
+        this.orderDirty = true;
+      }
+      return;
+    }
     this.computeFocus();
     this.scanT -= ctx.engine.realDt || dt;
     P.begin(id.scan);

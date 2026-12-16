@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 293 · 2026-12-16
+Endpoint version: 294 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1891,6 +1891,43 @@ Filmable scenes:
 - ONCOMING: `despawn all; spawn car x10 line moving toward; wait 5`
 - Ring of fire: `teleport biome salt-flats; spawn truck.tanker x25 ring; wait 1; explode`
 - Crate rain: `spawn god.crate x25 sky; wait 5` · TNT chain: `spawn god.tnt-stack ahead 40; wait 1; gas 4`
+
+### G07 · Flat worlds
+
+**Empty, endless floors for clean crash shots.** `flat studio|salt|grid|ice|night` swaps the whole world (city,
+terrain, roads, airports, sea, sky traffic) for an empty floor behind a ~1–2 s warp; you arrive at its centre **in
+what you are, keeping your speed, heading and height** (a jet keeps its altitude, a car keeps rolling). Nothing is
+there until you put it there: build the scene with `spawn …` (cars, crowds, crates, trucks), then crash into it.
+`earth` brings you back **exactly where you left** (same absolute position, height, heading, speed; terrain streams
+back behind the warp). Any other teleport while flat also brings Earth back first.
+
+| Kind | Look | Surface / grip | Clock · sky |
+|---|---|---|---|
+| `flat studio` | infinite seamless white, a white cyclorama sweep on the horizon (product-photo set) | concrete · 1.0 | noon, clear, white haze |
+| `flat salt` | white hexagonal salt crust with a water film: mirror patches reflect the sky | concrete · 1.0 | sunset 18:36, few clouds |
+| `flat grid` | dark teal floor, glowing 10 m / 100 m neon lines to a glowing horizon; **every explosion sends a neon ring rolling across the floor** | asphalt · 1.0 | late dusk 20:54 |
+| `flat ice` | blue-white ice with cracks and frost | snow · 0.5 (slippery) | morning 10:30, clear |
+| `flat night` | wet black tarmac with puddles, dashed lane paint every 40 m, double yellow every 240 m, lamp posts (40 × 60 m grid) with sodium pools to the horizon | asphalt · 1.0 | 23:30, clear |
+
+| Command | Effect |
+|---|---|
+| `flat <kind>` | enter (from Earth: a G02 warp, ~1–2 s; in a script `wait N` after it counts from the arrival) · already flat: switches the look at once (short fade) |
+| `flat` · `flat list` | where you are / the kinds |
+| `earth` (or `flat off`) | back to Earth where you left |
+| `teleport flat-studio` … | the flat worlds are also places (`flat-studio`, `flat-salt`, `flat-grid`, `flat-ice`, `flat-night`; Tab → Teleport → Flat worlds) |
+| `teleport … flat` | (bookmarks) a teleport that stays inside the flat world |
+
+- God menu: Tab → **World → Flat worlds** (and Tab → Teleport → Flat worlds); pad GOD → World; phone ☰ → World.
+- **R** in a flat world: back at its centre (planes: 900 m back, 120 m up, flying at it).
+- The floor is endless: drive any distance, it never ends (one physics floor re-centred under you).
+- The clock holds the kind's hour (`time 14` still changes it); weather follows the kind unless you locked one.
+- Bookmarks (`bookmark save`) made in a flat world reload into the same floor at the same spot.
+- State: `gca.json().features.flatworld` → `{ active, kind, ret (the Earth return pose), floor, ice, enters, leaves }`.
+
+**Filmable scene · "Studio strike":** `flat studio; wait 1; spawn god.crowd.big x3 ahead 120; wait 2; fly jumbo
+target crowd in 12` → a jumbo at crowd height into 120 people, every body silhouetted against pure white.
+**"Neon shockwaves":** `flat grid; wait 1; spawn tanker x10 ring; wait 2; spawn meteor ahead 150` → each blast rolls
+a glowing ring across the grid.
 
 ### G11 · Codex: how to play
 
@@ -4058,6 +4095,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v294 · 2026-12-16:** Tab → World → Flat worlds (or `flat studio|salt|grid|ice|night`): the city, terrain and roads give way to a white studio void, a mirror salt flat at sunset, a neon grid (blasts roll glowing rings across it), an ice sheet or wet night asphalt with lamps to the horizon. You keep your vehicle, speed and height; Back to Earth (`earth`) returns you exactly where you left.
 
 - **v293 · 2026-12-16:** Generated cars you drive (Become any fleet car) now tear in two like the hero cars: try fleet drive muscle2, then wreck split. Battered traffic smokes white from the hood, then black with flames, limping on with hazards blinking before it blows: fleet smoke 3 or fleet smoke 1 fire.
 

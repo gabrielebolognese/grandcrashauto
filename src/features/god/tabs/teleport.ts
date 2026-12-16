@@ -28,6 +28,7 @@ const CAT_GROUP: Record<string, [string, number]> = {
 const RING_ACCENT = ['#9ee0c8', '#ffb38a', '#b8a6e8', '#ff7a6b', '#ff5fb4'];
 
 function groupOf(p: PlaceDef, ring: number): [string, number] {
+  if (p.feature === 'flatworld') return ['Flat worlds', 4]; // G07: empty endless floors, right under the bookmarks
   if (p.category === 'biome') return [`Biomes · ring ${ring} ${RING_WORDS[ring]}`, 30 + ring];
   return CAT_GROUP[p.category] ?? ['Other places', 90];
 }

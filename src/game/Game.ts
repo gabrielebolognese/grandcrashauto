@@ -988,6 +988,7 @@ export class Game implements GameActions {
   requestReset(): void {
     const { ctx } = this;
     if (this.state !== 'driving') return;
+    if (ctx.features.flatworld?.reset()) return; // T2 hook (G07): planes in a flat world respawn over its centre
     if (this.mode !== 'car' && this.mode !== 'plane') {
       const p = ctx.control.active;
       if (p.reset) p.reset();

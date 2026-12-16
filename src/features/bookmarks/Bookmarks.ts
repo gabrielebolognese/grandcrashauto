@@ -67,6 +67,8 @@ export interface BookmarksApi {
 
 const OWNER = 'bookmark';
 const TELEPORT_WORDS = new Set(['teleport', 'goto', 'tp']);
+/** G07: these start a G02 warp too (into / out of a flat world): the rest waits for the arrival. */
+const FLAT_WORDS = new Set(['flat', 'earth']);
 const SELF_WORDS = new Set(['bookmark', 'bookmarks', 'bm']);
 /** Same words as core's 'core.weather' part (the `weather` command). */
 const WEATHER_WORD: Record<WeatherKind, string> = {
@@ -329,6 +331,10 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     if (st !== 'driving' && st !== 'paused') return 'error: start playing first (a bookmark saves where you are)';
     const lines: string[] = [];
     const parts = registry.bookmarkParts();
+    // G07: saved in a flat world: the floor comes first (its own warp), the G02 line then stays in it (`flat`)
+    const fw = ctx.features.flatworld;
+    const flat = fw?.active && fw.kind ? fw.kind : null;
+    if (flat) lines.push(`flat ${flat}`);
     const add = (key: string, fn: ((c: GameContext) => string) | undefined) => {
       if (!fn) return;
       try {
@@ -349,10 +355,10 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     }
     // 2 · where, as what, how fast: one G02 line, all of it behind the warp
     const p = this.placeLine();
-    lines.push(p.line);
+    lines.push(flat ? `${p.line} flat` : p.line);
     const keep = lines.length;
     // 3 · every other registered part, in registration order (core.player is replaced by the line above)
-    for (const [key, fn] of parts) if (key !== 'core.time' && key !== 'core.weather' && key !== 'core.player') add(key, fn);
+    for (const [key, fn] of parts) if (key !== 'core.time' && key !== 'core.weather' && key !== 'core.player' && key !== 'flat') add(key, fn);
     if (edge) lines.push('bookmark edge');
     return { lines, keep, ...p };
   }
@@ -475,7 +481,7 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
         rep = `error: ${(err as Error)?.message ?? err}`;
       }
       if (/^error/.test(rep)) j.errors.push(`${line} → ${rep}`);
-      else if (TELEPORT_WORDS.has(word) && ctx.features.teleport?.busy) {
+      else if ((TELEPORT_WORDS.has(word) || FLAT_WORDS.has(word)) && ctx.features.teleport?.busy) {
         j.tpSince = performance.now();
         return; // the rest once you are there
       }

@@ -397,6 +397,7 @@ export class Environment implements IEnvironment {
         if (keys.includes('postFx')) this.syncPost();
       }),
       events.on('qualityChanged', () => this.applyQuality()),
+      events.on('worldProfile', (e) => this.setFlatProfile(e)), // T2 hook (G07)
       events.on('originShift', ({ delta }) => {
         this.ocean?.shift(delta.x, delta.z);
         this.lightning?.shift(delta.x, delta.z);
@@ -445,7 +446,7 @@ export class Environment implements IEnvironment {
     const sv = settings.values as { dayLengthMin?: number; timeLocked?: boolean; weather?: string };
 
     // ── clock ──
-    if (!sv.timeLocked) this.clock.advance(realDt, sv.dayLengthMin ?? 24);
+    if (!sv.timeLocked && !this.g07) this.clock.advance(realDt, sv.dayLengthMin ?? 24); // T2 hook (G07): flat worlds hold the hour
     this.saveTimer += realDt;
     if (this.saveTimer > CONFIG.env.clockSaveInterval) {
       this.saveTimer = 0;
@@ -453,7 +454,7 @@ export class Environment implements IEnvironment {
     }
 
     // ── weather ──
-    const locked = sv.weather && sv.weather !== 'auto' && WEATHER_KINDS.includes(sv.weather as WeatherKind) ? (sv.weather as WeatherKind) : null;
+    const locked = sv.weather && sv.weather !== 'auto' && WEATHER_KINDS.includes(sv.weather as WeatherKind) ? (sv.weather as WeatherKind) : this.g07?.weather ?? null;
     this.weatherSim.update(realDt, locked, this.focus.y);
 
     // ── W07: biome / forced / event sky weights → the effective local weather ──
@@ -498,6 +499,7 @@ export class Environment implements IEnvironment {
     this.particles?.update(cam, realDt, this.bDef?.particles ?? null, this.bWeight, this.nightFactor);
     // Height above the ground/sea (not sea level): mountain roads must not act like flying (trackCamera measured it).
     this.updateVisibility(this.agl, camH);
+    if (this.g07) this.flatFrame(); // T2 hook (G07)
     this.updateScreen(realDt);
     this.updateTurbo(realDt);
 
@@ -1040,6 +1042,23 @@ export class Environment implements IEnvironment {
     G.uSnowLine.value = this.weatherSim.snowLine;
     // uWind is the same Vector3 as this.wind / weather.wind (W07: scaled to the effective wind: storm sky 25 m/s).
     G.uWind.value.copy(this.weatherSim.wind).multiplyScalar(this.override.windScale(this.weatherSim.state, ws));
+  }
+
+  // ── T2 hook (G07): flat worlds (src/features/flatworld): no sea, far seas or island scenery; the clock holds the
+  // kind's hour (time commands still set it); the kind's weather unless the player locked one; fog tinted to the kind.
+  private g07: { weather?: WeatherKind; fog: THREE.Color | null } | null = null;
+  private setFlatProfile(e: { profile: 'earth' | 'flat'; hours?: number; weather?: WeatherKind; fog?: number }): void {
+    const flat = e.profile === 'flat';
+    this.g07 = flat ? { weather: e.weather, fog: e.fog !== undefined ? new THREE.Color(e.fog) : null } : null;
+    if (e.hours !== undefined && Number.isFinite(e.hours)) this.setTime(e.hours); // 'earth' brings the old hour back
+    if (this.ocean) this.ocean.mesh.visible = !flat;
+    if (this.scenery) this.scenery.mesh.visible = !flat;
+    if (flat) this.flatFrame();
+  }
+  private flatFrame(): void {
+    if (this.ocean) this.ocean.mesh.visible = this.ocean.farMesh.visible = false;
+    const f = this.g07?.fog;
+    if (f) this.fog.color.lerp(f, 0.9);
   }
 
   // ─────────────────────────────── quality / post ───────────────────────────────

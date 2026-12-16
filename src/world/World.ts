@@ -272,7 +272,17 @@ export class World implements IWorld {
     }
   }
 
+  // T2 hook (G07): flat worlds suspend the city: meshes hidden, its one fixed body disabled, no chunk streaming.
+  private suspended = false;
+  setSuspended(on: boolean): void {
+    if (on === this.suspended || !this.phys) return;
+    this.suspended = on;
+    this.root.visible = !on;
+    this.phys.body?.setEnabled(!on);
+  }
+
   update(): void {
+    if (this.suspended) return; // T2 hook (G07)
     // altitude LOD: focus height above the ground (plane altitude in plane mode)
     let agl = this.focusLocal.y - this.groundHeightAt(this.focusLocal.x, this.focusLocal.z);
     const planes = this.ctx.planes;

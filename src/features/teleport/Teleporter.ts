@@ -6,6 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { registry, type Handoff } from '../../game/registry';
 import type { Pose } from '../../world/types';
+import { kindOf } from '../flatworld/config';
 import { TP } from './config';
 import { MeteorRide } from './MeteorRide';
 import { destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
@@ -37,6 +38,15 @@ export interface TeleportOpts {
   exact?: boolean;
   /** Stand on this surface height (ABSOLUTE = local: Y never shifts): a deck, a roof, a bridge (bookmarks). */
   y?: number;
+  /**
+   * G07: runs at full cover, BEFORE the origin re-centre and the placement (flat worlds swap the world here). Without
+   * it, a teleport while a flat world is up brings Earth back first (unless keepFlat).
+   */
+  beforeAnchor?: () => void;
+  /** G07: stay in the flat world (bookmarks saved there: `teleport … flat`). */
+  keepFlat?: boolean;
+  /** The warp's sub-line instead of "distance · ring · how". */
+  coverText?: string;
 }
 
 /** ctx.features.teleport (G02): any place, any height, any controllable, with a warp in between. */
@@ -166,6 +176,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   go(dest: Dest, opts: TeleportOpts = {}): string {
     const { ctx } = this;
     if (!dest || !Number.isFinite(dest.ax) || !Number.isFinite(dest.az)) return 'error: bad coordinates';
+    // G07: the flat world places (flat-studio, …) are entered by the flat world itself (it calls back here)
+    const fk = !opts.beforeAnchor && dest.id?.startsWith('flat-') ? kindOf(dest.id) : null;
+    const flat = ctx.features.flatworld;
+    if (fk && flat) return flat.enter(fk);
     if (opts.y !== undefined && Number.isFinite(opts.y)) dest = { ...dest, ay: opts.y };
     const st0 = ctx.game.state;
     if (st0 === 'garage' || st0 === 'boot') return 'error: cannot teleport now (leave the garage first)';
@@ -202,7 +216,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const dist = distanceLabel(ctx, dest.ax, dest.az, here);
     const how = this.meteor ? '☄ as a meteor' : this.alt > 0.5 ? `arriving ${altText(this.alt)}` : 'on the ground';
     const ring = dest.ring !== undefined ? ` · ring ${dest.ring} ${ringWord(dest.ring)}` : '';
-    this.cover?.show(dest.icon || '📍', dest.name, `${dist}${ring} · ${how}`, TP.coverInMs);
+    this.cover?.show(dest.icon || '📍', dest.name, opts.coverText ?? `${dist}${ring} · ${how}`, TP.coverInMs);
     this.block(true);
     if (this.phase === 'stream') {
       // already covered: retarget at once
@@ -287,6 +301,13 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const { ctx } = this;
     const d = this.dest;
     if (!d) return;
+    // G07: flat worlds swap the world here, behind the cover; any other teleport out of one brings Earth back first
+    try {
+      if (this.opts.beforeAnchor) this.opts.beforeAnchor();
+      else if (!this.opts.keepFlat) ctx.features.flatworld?.restoreEarth();
+    } catch (err) {
+      reportError('[teleport] world swap failed', err);
+    }
     if (this.opts.asFoot && ctx.control.active.id !== 'foot' && registry.playable('foot')) void ctx.control.become('foot');
     const as = this.opts.as;
     if (as && !this.opts.asFoot && ctx.control.active.id !== as && registry.playable(as)) void ctx.control.become(as, { agl: this.alt });
@@ -589,7 +610,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.last = { id: d.id ?? '', name: d.name, ax: Math.round(d.ax), az: Math.round(d.az), alt: altS, kind: this.kind, ms };
     if (!this.opts.quiet) {
       const where = d.ring !== undefined ? `ring ${d.ring} · ${ringWord(d.ring)}` : d.blurb ?? '';
-      const how = this.meteor ? 'arrived as a meteor' : this.alt > 0.5 ? altText(this.alt) : this.kind === 'vehicle' ? 'rolling at 60 km/h' : 'on the ground';
+      const roll = this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : TP.groundSpeed);
+      const how = this.meteor ? 'arrived as a meteor' : this.alt > 0.5 ? altText(this.alt) : this.kind === 'vehicle' && roll > 1 ? `rolling at ${Math.round(roll * 3.6)} km/h` : 'on the ground';
       this.cover?.caption(d.icon || '📍', d.name, [where, how].filter(Boolean).join(' · '), TP.captionS);
     }
     const at = new THREE.Vector3();

@@ -286,6 +286,26 @@ export class Highways implements IHighways {
     this.netClient.dispose();
   }
 
+  // T2 hook (G07): flat worlds suspend the network: every mesh hidden, chunk bodies dropped, no streaming / jobs.
+  // Resuming re-queues the bodies near the focus (refresh) and the jobs (update).
+  private suspended = false;
+  setSuspended(on: boolean): void {
+    if (on === this.suspended || !this.ready) return;
+    this.suspended = on;
+    for (const rec of this.routes.values())
+      for (const c of rec.chunks) {
+        for (const m of c.meshes) m.visible = !on;
+        if (on) this.removeBody(c);
+      }
+    for (const g of this.groups.values()) if (g.mesh) g.mesh.visible = !on;
+    if (this.farMesh) this.farMesh.visible = !on;
+    if (this.farNeon) this.farNeon.visible = !on;
+    if (on) {
+      this.task?.cancel();
+      this.task = null;
+    } else this.refreshT = 0;
+  }
+
   setFocus(pos: THREE.Vector3): void {
     const o = this.ctx.origin.offset;
     this.focusAbs.set(pos.x + o.x, pos.y, pos.z + o.z);
@@ -311,7 +331,7 @@ export class Highways implements IHighways {
   }
 
   update(_dt: number, _alpha: number): void {
-    if (!this.ready) return;
+    if (!this.ready || this.suspended) return;
     const realDt = this.ctx.engine.realDt;
     this.time += realDt;
     this.refreshT -= realDt;

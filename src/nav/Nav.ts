@@ -308,7 +308,8 @@ export class Nav implements INav {
     const out: NavPoi[] = [];
     for (const d of list) {
       // G02 mirrors the nav POIs into the registry (feature 'nav'): the map lists them itself
-      if (!d || !d.id || d.feature === 'nav' || seen.has(d.id) || this.poiMap.has(d.id) || d.id.endsWith('-rwy')) continue;
+      // G07: the flat worlds are not on Earth's map (their places only carry the far floor's centre)
+      if (!d || !d.id || d.feature === 'nav' || d.feature === 'flatworld' || seen.has(d.id) || this.poiMap.has(d.id) || d.id.endsWith('-rwy')) continue;
       if (!Number.isFinite(d.ax) || !Number.isFinite(d.az)) continue;
       seen.add(d.id);
       const hasY = typeof d.ay === 'number' && Number.isFinite(d.ay);
