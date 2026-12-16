@@ -44,7 +44,7 @@ const _rv2 = { x: 0, y: 0, z: 0 };
 const _rv3 = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 
-export const EMPTY: Readonly<MountLoadout> = Object.freeze({ roof: 'none', hood: 'none', rear: 'none', front: 'none', hubs: false, armour: false, auto: false });
+export const EMPTY: Readonly<MountLoadout> = Object.freeze({ roof: 'none', hood: 'none', rear: 'none', front: 'none', deck: 'none', hubs: false, armour: false, auto: false });
 export const PRESETS: Record<MountPreset, MountLoadout> = {
   interceptor: { ...EMPTY, roof: 'pod', hood: 'guns' },
   wasteland: { ...EMPTY, front: 'plough', hubs: true, rear: 'mines', armour: true },
@@ -74,7 +74,7 @@ interface SavedMounts extends Record<string, unknown> {
 }
 
 /** Bolt-on slot timers (index): roof, hood, rear, front, hubs, armour. */
-const B_ROOF = 0, B_HOOD = 1, B_REAR = 2, B_FRONT = 3, B_HUBS = 4, B_ARMOUR = 5;
+const B_ROOF = 0, B_HOOD = 1, B_REAR = 2, B_FRONT = 3, B_HUBS = 4, B_ARMOUR = 5, B_DECK = 6;
 
 const easeOutBounce = (t: number): number => {
   const n = 7.5625, d = 2.75;
@@ -117,8 +117,8 @@ export class Mounts implements FeatureSystem, IMounts {
   private inited = false;
   private offs: (() => void)[] = [];
   // animation
-  private bolt = new Float32Array(6).fill(9);
-  private landed = [true, true, true, true, true, true];
+  private bolt = new Float32Array(7).fill(9);
+  private landed = [true, true, true, true, true, true, true];
   private yaw = 0;
   private pitch = 0;
   private idleT = 0;
@@ -138,6 +138,15 @@ export class Mounts implements FeatureSystem, IMounts {
   private gunsOwned = false;
   private readonly turMounts = [mount('tur.L', 'minigun'), mount('tur.R', 'minigun')];
   private readonly dropMount = mount('drop', 'mineDropper');
+  // trailer deck turret (V03 semis: the hitched trailer's roof)
+  private deckFv: FleetVehicle | null = null;
+  private readonly deckFrame = newFrame();
+  private deckDef = '';
+  private deckYaw = Math.PI;
+  private deckPitch = 0;
+  private deckIdle = 0;
+  private readonly deckMounts = [mount('deck.L', 'minigun'), mount('deck.R', 'minigun')];
+  private readonly _D = new THREE.Matrix4();
   // auto-track
   private autoT = 0;
   private autoTarget: WeaponTarget | null = null;
@@ -205,7 +214,7 @@ export class Mounts implements FeatureSystem, IMounts {
 
   private weaponIds(L: MountLoadout): string[] {
     const ids: string[] = [];
-    if (L.roof === 'turret') ids.push('minigun');
+    if (L.roof === 'turret' || L.deck === 'turret') ids.push('minigun');
     if (L.hood === 'guns') ids.push('mg');
     if (L.roof === 'pod') ids.push('carHoming', 'carSalvo', 'bunkerBuster');
     if (L.rear === 'mines') ids.push('mineDropper');
@@ -340,6 +349,11 @@ export class Mounts implements FeatureSystem, IMounts {
         else if (s === 'spikes' || s === 'spike') (L.front = 'spikes'), (L.hubs = true);
         else return null;
         break;
+      case 'deck':
+        if (off) L.deck = 'none';
+        else if (on || s === 'turret' || s === 'gun') (L.deck = 'turret'), (first = 'minigun');
+        else return null;
+        break;
       case 'hubs':
       case 'armour':
       case 'auto':
@@ -366,7 +380,7 @@ export class Mounts implements FeatureSystem, IMounts {
       this.apply({ ...L }, first);
       return;
     }
-    const empty = !L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none';
+    const empty = !L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none' && L.deck === 'none';
     this.store?.update((d) => {
       if (empty) delete d.by[key];
       else d.by[key] = { ...L };
@@ -428,7 +442,8 @@ export class Mounts implements FeatureSystem, IMounts {
     changed(B_FRONT, old.front, L.front);
     changed(B_HUBS, old.hubs, L.hubs);
     changed(B_ARMOUR, old.armour, L.armour);
-    const empty = !L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none';
+    changed(B_DECK, old.deck, L.deck);
+    const empty = !L.hubs && !L.armour && L.roof === 'none' && L.hood === 'none' && L.rear === 'none' && L.front === 'none' && L.deck === 'none';
     const key = this.key;
     this.store?.update((d) => {
       if (empty) delete d.by[key];
@@ -497,6 +512,7 @@ export class Mounts implements FeatureSystem, IMounts {
     if (L.front !== 'none') this.startBolt(B_FRONT);
     if (L.hubs) this.startBolt(B_HUBS);
     if (L.armour) this.startBolt(B_ARMOUR);
+    if (L.deck !== 'none') this.startBolt(B_DECK);
   }
 
   /** A piece comes off: a puff of sparks at its mount and a clunk. */
@@ -571,7 +587,7 @@ export class Mounts implements FeatureSystem, IMounts {
       this.autoDrop = wantDrop ? Math.min(1, this.autoDrop + dt / 0.35) : Math.max(0, this.autoDrop - dt / 0.3);
       if (prev === 0 && this.autoDrop > 0) this.sound.ratchet();
     } else this.autoDrop = 0;
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 7; k++) {
       if (this.bolt[k] < 9) this.bolt[k] += dt;
       if (!this.landed[k] && this.bolt[k] >= MCFG.boltS * 0.55) {
         this.landed[k] = true;
@@ -586,12 +602,26 @@ export class Mounts implements FeatureSystem, IMounts {
     root.updateMatrix();
     _R.copy(root.matrix);
     this.render(_R, vis);
-    this.setHostMounts(L.hood === 'guns' || L.roof === 'turret', L.roof === 'turret', wantDrop);
+    const deck = this.updateDeck(dt, driving);
+    if (deck) {
+      // the deck turret's muzzles in the tractor's root frame (X01 fires from host-local mounts)
+      _Ri.copy(_R).invert();
+      for (let i = 0; i < 2; i++) this.deckMuzzle(i, this.deckMounts[i].local).applyMatrix4(this._D).applyMatrix4(_Ri);
+    }
+    this.setHostMounts(L.hood === 'guns' || L.roof === 'turret', L.roof === 'turret', wantDrop, !!deck);
   }
 
   private landFx(k: number): void {
     const o = this.ctx.vehicle.object;
     if (!o) return;
+    if (k === B_DECK) {
+      const fv = this.deckFv;
+      if (!fv) return;
+      _p.copy(this.deckFrame.roof).applyQuaternion(fv.quaternion).add(fv.position);
+      this.ctx.fx.sparks(_p, UP, 0.7);
+      sfxClunk(this.ctx, 0.8);
+      return;
+    }
     const f = this.frame;
     const at = k === B_ROOF ? f.roof : k === B_HOOD ? f.hood : k === B_REAR ? f.rear : k === B_FRONT ? f.front : k === B_HUBS ? f.front : f.roof;
     _p.copy(at).applyMatrix4(o.matrixWorld);
@@ -625,7 +655,7 @@ export class Mounts implements FeatureSystem, IMounts {
     if (mountName === 'gunL' || mountName === 'gunR') {
       if (this.cur.hood === 'guns') this.recoil[mountName === 'gunL' ? 0 : 1] = 1;
       else if (this.cur.roof === 'turret') this.headKick = 1;
-    } else if (mountName === 'tur.L' || mountName === 'tur.R') this.headKick = 1;
+    } else if (mountName === 'tur.L' || mountName === 'tur.R' || mountName === 'deck.L' || mountName === 'deck.R') this.headKick = 1;
   }
 
   // ─────────────────────────────── turret ───────────────────────────────
@@ -725,7 +755,7 @@ export class Mounts implements FeatureSystem, IMounts {
    * The car host's gunL / gunR follow the hood barrels (else the turret's), the turret adds its own minigun mounts,
    * the dropper its chute. Off = X01's default spots come back and our mounts leave the host.
    */
-  private setHostMounts(guns: boolean, turret: boolean, drop: boolean): void {
+  private setHostMounts(guns: boolean, turret: boolean, drop: boolean, deck = false): void {
     const h = this.w?.host;
     if (h && h.id === 'player.car' && h !== this.carHost) {
       // X01's car host (one cached object): find its gun mounts once, remember their own spots
@@ -765,6 +795,83 @@ export class Mounts implements FeatureSystem, IMounts {
       this.dropLocal(this.dropMount.local);
       if (di < 0) ms.push(this.dropMount);
     } else if (di >= 0) ms.splice(di, 1);
+    for (const m of this.deckMounts) {
+      const at = ms.indexOf(m);
+      if (deck && at < 0) ms.push(m);
+      else if (!deck && at >= 0) ms.splice(at, 1);
+    }
+  }
+
+  // ─────────────────────────────── trailer deck turret ───────────────────────────────
+  /** A deck turret on the hitched trailer's roof: aim, draw (null = no trailer / no deck turret). */
+  private updateDeck(dt: number, driving: boolean): FleetVehicle | null {
+    let fv: FleetVehicle | null = null;
+    if (this.cur.deck === 'turret') {
+      const rig = this.ctx.features.trucks?.player ?? null;
+      if (rig && rig.hitched && rig.alive && rig.fv.alive && !rig.fv.dead) fv = rig.fv;
+    }
+    this.deckFv = fv;
+    if (!fv) return null;
+    const key = `${fv.def.id}|${fv.scale}`;
+    if (key !== this.deckDef) {
+      try {
+        frameFromDef(fv.def, fv.scale, this.deckFrame);
+      } catch {
+        return null;
+      }
+      this.deckDef = key;
+    }
+    const f = this.deckFrame;
+    const s = f.scale;
+    const D = this._D.compose(fv.position, fv.quaternion, _s.set(1, 1, 1));
+    // aim: the auto target, else the crosshair while the minigun is picked; idle = it watches your back
+    const w = this.w;
+    const T = MCFG.turret;
+    let aim: THREE.Vector3 | null = null;
+    if (this.cur.auto && this.autoTarget && this.autoTarget.alive()) aim = this.autoPoint;
+    else if (driving && w?.armed && w.current?.id === 'minigun') aim = w.aimPoint;
+    let ty: number, tp: number;
+    if (aim) {
+      _m.copy(D).invert();
+      _p.copy(aim).applyMatrix4(_m);
+      _p.x -= f.roof.x;
+      _p.y -= f.roof.y + TURRET_PIVOT * s;
+      _p.z -= f.roof.z;
+      ty = Math.atan2(_p.x, _p.z);
+      tp = Math.atan2(_p.y, Math.sqrt(_p.x * _p.x + _p.z * _p.z));
+      this.deckIdle = 0;
+    } else {
+      this.deckIdle += dt;
+      ty = Math.PI + THREE.MathUtils.degToRad(T.idleSweepDeg * 1.6) * Math.sin((this.deckIdle / Math.max(0.5, T.idleSweepS * 1.3)) * Math.PI * 2);
+      tp = THREE.MathUtils.degToRad(6);
+    }
+    tp = THREE.MathUtils.clamp(tp, THREE.MathUtils.degToRad(T.pitchMin), THREE.MathUtils.degToRad(T.pitchMax));
+    const dy = wrapPi(ty - this.deckYaw);
+    const my = THREE.MathUtils.degToRad(T.yawRate) * dt;
+    this.deckYaw = wrapPi(this.deckYaw + THREE.MathUtils.clamp(dy, -my, my));
+    const mp = THREE.MathUtils.degToRad(T.pitchRate) * dt;
+    this.deckPitch += THREE.MathUtils.clamp(tp - this.deckPitch, -mp, mp);
+    // draw (base + head, bolt drop)
+    const dyB = this.drop(B_DECK) * s;
+    _s.set(s, s, s);
+    _m.compose(_p.set(f.roof.x, f.roof.y + dyB, f.roof.z), _q.identity(), _s);
+    this.hw.push(K_TURRET_BASE, _m2.multiplyMatrices(D, _m), this.paint);
+    _e.set(-this.deckPitch, this.deckYaw, 0, 'YXZ');
+    _q.setFromEuler(_e);
+    _v.set(0, 0, -0.05 * this.headKick).applyQuaternion(_q);
+    _m.compose(_p.set(f.roof.x + _v.x * s, f.roof.y + dyB + (TURRET_PIVOT + _v.y) * s, f.roof.z + _v.z * s), _q, _s);
+    this.hw.push(K_TURRET_HEAD, _m2.multiplyMatrices(D, _m), this.paint);
+    return fv;
+  }
+
+  /** Deck turret muzzle i in the trailer's root frame. */
+  private deckMuzzle(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const f = this.deckFrame;
+    const mz = TURRET_MUZZLE[i];
+    _e.set(-this.deckPitch, this.deckYaw, 0, 'YXZ');
+    out.set(mz[0], mz[1], mz[2]).applyEuler(_e);
+    out.y += TURRET_PIVOT;
+    return out.multiplyScalar(f.scale).add(f.roof);
   }
 
   private restoreGuns(): void {

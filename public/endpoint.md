@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 594 · 2026-12-16
+Endpoint version: 595 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6631,6 +6631,7 @@ debris when the vehicle explodes, and bolts back on after **R**. Each vehicle ke
 | rear | `mines` | the **Mine dropper**: a hatch box on the back bumper; hold FIRE = a proximity mine every 0.4 s (X04 mines: arm in 1.5 s, ignore you until you left them, launch whatever drives over them); ALT sets them all off. Picking the Mine dropper in the weapon wheel folds the box out of ANY car's bumper |
 | front | `plough` | a 35° steel ram wedge (an extra chassis collider, friction 0.05): cars you hit ride up it, get a launch kick (Δv ≈ 0.34 × closing speed, max 14 m/s) and somersault over your roof; ≥ 18 m/s closing = 0.35× slow-mo for a moment + a director beat; the blade deals D01 damage × 1.8 to them and only × 0.3 of an equivalent crash to your front zone (V05 dents / bumper) |
 | front | `spikes` | a spike bar + hub spikes; loose props it meets (cones, bins, benches… ≤ 600 kg) are **skewered** on it and ride the bar for 2 s, then fly off with a twist |
+| deck | `turret` | semis only (V03): a second minigun turret on the hitched trailer's roof. It fires together with the roof turret (X01 alternates the muzzles), follows your crosshair / the auto target, and while idle it watches your back. `mount set deck turret` (drawn only while a trailer is hitched) |
 | wheels | hubs | hub spikes: touch another car's wheel (≤ 0.6 m) and its tyre bursts (D01 bullet 60 dp, grip × 0.25, a yaw kick): it spins out behind you |
 | body | armour | riveted plates on the side windows and doors, a welded windscreen grille, rear-glass slats: +300 kg, damage thresholds × 2, glass ignores hits below 80 dp |
 
@@ -6654,6 +6655,7 @@ Commands:
 - `mount set roof pod|turret|none` · `mount set hood guns|none` · `mount set rear mines|none` ·
   `mount set front plough|spikes|none` · `mount set hubs on|off` · `mount set armour on|off` · `mount set auto on|off`
   (auto puts a turret on the roof). `mount <slot> <value>` works too.
+- `mount set deck turret|none` — the trailer deck turret (`become fleet.semi` or any rig with a trailer first).
 - `mount clear` — everything off (the car's previous weapon list comes back).
 - `mount stats` — `{vehicle, loadout, weapons, current, frame{scale, roof, hood, rear, front}, turret{yawDeg, pitchDeg,
   target}, plough, instances, draws, stats{dropped, launched, bursts, bolts}}`; also `gca.json().features.mounts`.
@@ -7832,6 +7834,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v595 · 2026-12-16:** Semis can carry a second turret on the trailer roof: drive a rig, then Tab ▸ Weapons ▸ Vehicle mounts ▸ Trailer deck (or 'mount set deck turret'). It fires with the minigun and watches your back when idle.
 
 - **v594 · 2026-12-16:** Bomber runs keep every bomb's damage but share fireballs between neighbours (about 30 per run) for smoother frame times.
 

@@ -33,7 +33,7 @@ registerFeature({
 registerAgentCommand(
   'mount',
   (args, _raw, ctx) => (sys ? mountCommand(ctx, sys, args) : 'error: mounts not ready'),
-  'mount [list | preset interceptor|wasteland|artillery|sentinel | set roof pod|turret|none | set hood guns|none | set rear mines|none | set front plough|spikes|none | set hubs|armour|auto on|off | ai <preset|mixed|clear> [n] [chase] | chase [preset|mixed] [n] [def] | clear | stats] — bolt hardware on the vehicle you drive (each vehicle keeps its own loadout). `mount chase mixed 4` spawns 4 armed pursuers behind you (turrets, hood guns, missile pods, mine droppers, ploughs) that hunt you down and shoot from their visible hardware; `mount ai sentinel 3` arms the 3 nearest fleet vehicles (add chase to make them hunt). The mounted weapons become the car\'s weapon list: turret = minigun from the roof (auto = it tracks the nearest target, hold FIRE), hood guns = machine gun, pod = homing / salvo / bunker buster from the roof rack, rear mines = the Mine dropper (hold FIRE: a mine every 0.4 s; ALT sets them off). Plough: cars you hit ride up the wedge and somersault over you; spikes / hub spikes burst the tyres they touch; armour: +300 kg, hp × 2, glass shrugs off small hits. Example: mount preset wasteland',
+  'mount [list | preset interceptor|wasteland|artillery|sentinel | set roof pod|turret|none | set hood guns|none | set rear mines|none | set front plough|spikes|none | set deck turret|none | set hubs|armour|auto on|off | ai <preset|mixed|clear> [n] [chase] | chase [preset|mixed] [n] [def] | clear | stats] — bolt hardware on the vehicle you drive (each vehicle keeps its own loadout). `mount chase mixed 4` spawns 4 armed pursuers behind you (turrets, hood guns, missile pods, mine droppers, ploughs) that hunt you down and shoot from their visible hardware; `mount ai sentinel 3` arms the 3 nearest fleet vehicles (add chase to make them hunt). The mounted weapons become the car\'s weapon list: turret = minigun from the roof (auto = it tracks the nearest target, hold FIRE), hood guns = machine gun, pod = homing / salvo / bunker buster from the roof rack, rear mines = the Mine dropper (hold FIRE: a mine every 0.4 s; ALT sets them off). Plough: cars you hit ride up the wedge and somersault over you; spikes / hub spikes burst the tyres they touch; armour: +300 kg, hp × 2, glass shrugs off small hits. Example: mount preset wasteland',
   { feature: NAME, aliases: ['mounts', 'v08'] },
 );
 
@@ -84,6 +84,7 @@ slotChoice('roof', 'Roof', '🎯', [['none', 'Nothing'], ['pod', 'Missile pod'],
 slotChoice('hood', 'Hood', '🔫', [['none', 'Nothing'], ['guns', 'Twin guns']], 'mount set hood guns');
 slotChoice('rear', 'Rear', '⭕', [['none', 'Nothing'], ['mines', 'Mine dropper']], 'mount set rear mines');
 slotChoice('front', 'Front', '🛡️', [['none', 'Nothing'], ['plough', 'Ram plough'], ['spikes', 'Spike bar + hub spikes']], 'mount set front plough');
+slotChoice('deck', 'Trailer deck (semis)', '🚛', [['none', 'Nothing'], ['turret', 'Deck turret']], 'mount set deck turret');
 const slotToggle = (slot: 'hubs' | 'armour' | 'auto', label: string, icon: string, command: string) =>
   registerGodItem({
     id: `mounts.${slot}`, tab: 'weapons', section: SECTION, label, icon, feature: NAME, kind: 'toggle',

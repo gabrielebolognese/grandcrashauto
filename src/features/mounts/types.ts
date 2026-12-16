@@ -11,7 +11,9 @@ export type RoofHw = 'none' | 'pod' | 'turret';
 export type HoodHw = 'none' | 'guns';
 export type RearHw = 'none' | 'mines';
 export type FrontHw = 'none' | 'plough' | 'spikes';
-export type MountSlot = 'roof' | 'hood' | 'rear' | 'front' | 'hubs' | 'armour' | 'auto';
+/** V03 semis: the hitched trailer's roof (a 2nd turret, firing with the roof one). */
+export type DeckHw = 'none' | 'turret';
+export type MountSlot = 'roof' | 'hood' | 'rear' | 'front' | 'deck' | 'hubs' | 'armour' | 'auto';
 export type MountPreset = 'interceptor' | 'wasteland' | 'artillery' | 'sentinel';
 export const MOUNT_PRESETS: readonly MountPreset[] = ['interceptor', 'wasteland', 'artillery', 'sentinel'];
 
@@ -21,6 +23,8 @@ export interface MountLoadout {
   hood: HoodHw;
   rear: RearHw;
   front: FrontHw;
+  /** Trailer deck (only drawn / firing while a trailer is hitched). */
+  deck: DeckHw;
   /** Hub spikes on every wheel. */
   hubs: boolean;
   /** Riveted plates over the windows and sides (glass immune < 80 dp, +300 kg, hp × 2). */

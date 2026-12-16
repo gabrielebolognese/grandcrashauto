@@ -458,7 +458,7 @@ export class Garage implements IGarage, GarageHost {
   setWeaponPreset(name: string): void {
     const m = this.mounts;
     if (!m) return;
-    const bare: MountLoadout = { roof: 'none', hood: 'none', rear: 'none', front: 'none', hubs: false, armour: false, auto: false };
+    const bare: MountLoadout = { roof: 'none', hood: 'none', rear: 'none', front: 'none', deck: 'none', hubs: false, armour: false, auto: false };
     const L = name === 'none' ? bare : m.presetLoadout(name as MountPreset);
     if (!L) return;
     m.setLoadoutFor('car', L);
