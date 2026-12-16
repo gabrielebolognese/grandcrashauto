@@ -179,6 +179,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - C01 director: thrown actors → `toRagdoll()` (react 'rag', handle hidden, back via onReturn → getUp).
   - Audio: `Sfx.ragdollThud`, Audio `onRagdollImpact` (6/s, 12 near) + oof, `onRagdollScream` (4/s, nearer wins).
 
+- **C03 ice (X06 freeze bomb)** (2026-12-16, ask ASK-T7-mxqlvhqa). `Body.ice` (game s left) / `iceApp` (frosted copy of
+  the look, `frost()` packed-sRGB mix toward #cfeaff, `RAG_CFG.iceTint`) / `iceStand` (iced while simulated → when the
+  thaw finds it FROZEN it wakes and crumples). Iced ACTIVE bodies are skipped in `fixedUpdate` (o = r = p pinned at
+  freeze → no interpolation jitter); FROZEN lie timer paused; frozen-budget eviction skips them. `kick()` / `wake()`
+  ignore pushes < `RAG_CFG.iceShatter` (7 m/s), stronger ones `shatterIce()` (glassShards + dust + D01 ice debris +
+  throttled `glassBreak` event). `carVsFrozen` shatters iced bodies (statues too) at any speed. API: `freezeWithin`,
+  `iceBody(id, s)`, `thawWithin(c, r, shatter)`; NpcSystem `freezePeople(c, r, s, max)` = pending kind 7 (vx = seconds,
+  wx = delay) → `ragdollKnock(n, 0…)` + `iceBody` (only ≤ lodDist from the camera: no analytic fallback). Hooks in T7's
+  `doomsday/Fields.ts` FreezeField: start (freezeWithin + freezePeople 24), onHit (thawWithin shatter), thaw() (quiet
+  thaw). Commands `ragdoll freeze|shatter|thaw`; `iced` in `ragdoll status`.
+
 - **People as targets** (2026-12-16, ask ASK-T7-mxq2ki4a: X04 charges on people). Walkers have NO colliders (only the
   5 pooled knockdown capsules exist) and C03 bodies are particles, so everything tests the POSED body analytically.
   - `src/features/ragdolls/people.ts`: 10 capsules on the 13 particles (`segVsBody` first touch + surface point/normal,

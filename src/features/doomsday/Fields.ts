@@ -616,6 +616,9 @@ class FreezeField {
     ctx.fx.dust(_p.set(at.x, at.y + 1, at.z), 4, 0xeaf6ff);
     ctx.fx.flash?.(at.x, at.y + 6, at.z, 200, 3, F.radius);
     ctx.fire?.extinguish(at, F.radius);
+    // T8 hook (ASK-T7-mxqlvhqa): C03 bodies hold their pose as ice (mid-air too); standing people become ice statues
+    ctx.ragdolls?.freezeWithin?.(at, F.radius, F.seconds);
+    ctx.npcs.freezePeople?.(at, F.radius, F.seconds, 24);
   }
 
   /** The ice shell of a body (instance k): the union of its collider boxes in its frame × 1.12. Returns its size (m). */
@@ -692,6 +695,8 @@ class FreezeField {
   }
 
   private onHit(pos: THREE.Vector3, radius: number, source: string): void {
+    // T8 hook (ASK-T7-mxqlvhqa): any hit (a bullet too) shatters the frozen people it touches
+    if (this.on && this.phase === 'frozen' && !source.startsWith('doomsday.freeze')) this.ctx.ragdolls?.thawWithin?.(pos, Math.max(1, radius) + 0.6, true);
     if (!this.on || !this.frozen.length || source.startsWith('doomsday.freeze')) return;
     const r = Math.max(1, radius);
     for (let i = 0; i < this.frozen.length; i++) {
@@ -805,6 +810,7 @@ class FreezeField {
     this.shells.visible = false;
     this.shells.count = 0;
     this.pending.length = 0;
+    this.ctx.ragdolls?.thawWithin?.(this.c, DCFG.freeze.radius + 40, false); // T8 hook (ASK-T7-mxqlvhqa): people thaw with the field
     this.lastLog = `freeze on ${this.name}: ${this.frozen.length} bodies frozen, ${this.shattered} shattered, ${this.restored} thawed${this.iceBody >= 0 ? ' · lake ice sheet' : ''}`;
   }
 

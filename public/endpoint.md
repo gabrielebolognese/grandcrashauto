@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 491 · 2026-12-16
+Endpoint version: 492 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1347,6 +1347,8 @@ longest flight of the session pops **"🪂 Air record: 64 m in 3.1 s"**.
 | `ragdoll launch [N] [speed V]` | the N people nearest to the last `here` block (else the crosshair) fly outward at ~V m/s (default 20 people, 35 m/s) |
 | `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward at up to V m/s (default 8 + 0.4·R = 16: the pile lands inside the radius, so the next `ragdoll blast` throws it again; `speed 60` sends them out of the frame); lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
 | `ragdoll bomb [N] [c4 \| timed \| sticky] [calm]` | X04 charges stuck **between the shoulder blades** of the N people (default 3, max 12) nearest the last `here` block (else the crosshair): each runs off screaming, the people around stare and scatter (`calm` = they just stand there). Then `detonate c4` / `detonate sticky`; timed bombs beep faster and go off by themselves after 5 s. Needs X04 |
+| `ragdoll freeze [radius R] [seconds S] [max N]` | ice without the freeze bomb, at the last `here` block (else the crosshair): every flying / tumbling / lying body within R m (default 25) **holds its exact pose as ice** (mid-air too) for S s (default 8); the N standing people nearest (default 24) turn into **ice statues** in a frost wave. Any blast, a `ragdoll blast` or a car at any speed **shatters** them (shards, ice chips, glass tinkle, then they fly); when it thaws they crumple where they stood and get up |
+| `ragdoll shatter [radius R]` / `ragdoll thaw [radius R]` | end the ice now: shatter = every statue bursts with a small pop outward, thaw = they just crumple |
 | `ragdoll clear` | every body is handed back to its person, standing |
 | `ragdoll status` | `{ active, frozen, launched, styles, record, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`; record = longest flight in m) |
 
@@ -1362,6 +1364,11 @@ when a blast throws them, the charge **flies with the body** (the next charge in
 it, and gets back up with them. People walking or running over an armed mine set it off (and so does a tumbling
 body landing on one). `charges` lists a charge riding someone as `on: "person"`.
 
+**Ice statues** (X06 freeze bomb): the freeze bomb's frost wave turns everyone in reach into frosted, pale-blue
+statues in the pose they were in (mid-stride, mid-scream, mid-flight); bodies already flying stop dead in the air.
+They hold for the field's 8 s: ram one with the car or throw a blast and it bursts into shards and flies; when the
+ice melts the statues crumple to the ground and the people get back up. `ragdoll status` counts them as `iced`.
+
 **You are a ragdoll too** (`become foot`): a car, truck or plane running you over, a blast near you, or a landing
 faster than 25 m/s throws your body (the camera follows it in third person). You get up after 1.5 s lying, or
 earlier with any movement key.
@@ -1376,6 +1383,10 @@ earlier with any movement key.
   (and whoever is near) across the street.
 - Human chain (10 s): `ragdoll here 40 20; wait 1; ragdoll bomb 6 c4 calm; wait 1; slowmo 0.3; detonate c4`: the
   first brick throws the next carrier into the air and their brick goes off mid-flight, six times.
+- Ice statues (12 s): `day; ragdoll here 40 25; wait 1; ragdoll freeze; wait 2; slowmo 0.3; ragdoll blast speed 30`:
+  a frost wave turns the block into statues, then the blast shatters them outward in slow motion.
+- Frozen mid-air (10 s): `ragdoll here 30 20; wait 1; ragdoll blast speed 25; wait 0.5; ragdoll freeze radius 60 seconds 4; wait 5`:
+  the pile freezes at the top of its arc, hangs there, then rains down.
 - Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
   dome at up to ~70 m/s, then raining down around the camera.
 
@@ -6642,6 +6653,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v492 · 2026-12-16:** The freeze bomb now freezes people too: standing people become frosted ice statues mid-pose and flying bodies stop dead in the air; ram or blast them to shatter them, or wait for the thaw and they crumple. Try: ragdoll here 40 25; ragdoll freeze; then ragdoll blast speed 30.
 
 - **v491 · 2026-12-16:** The showroom hall is now destructible part by part: crash through a wall, and without support the roof slabs crush the turning display cars (try: showroom collapse). The Showroom tab gained a Weapons row that bolts V08 mounts on your pick as you drive out.
 

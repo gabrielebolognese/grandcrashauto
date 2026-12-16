@@ -62,6 +62,10 @@ export const RAG_CFG = defineFeatureConfig('ragdolls', {
   heroCap: 24,
   heroDist: 22,
   midDist: 70,
+  /** X06 freeze: a push below this (m/s) leaves an iced body standing; at or above it the ice shatters. */
+  iceShatter: 7,
+  /** Iced look: how far each colour is mixed toward the ice tint (0..1). */
+  iceTint: 0.62,
   /** m: bodies are not drawn beyond this. */
   cullDist: 450,
 });

@@ -1106,6 +1106,12 @@ export class NpcSystem implements INpcSystem {
         }
         continue;
       }
+      if (p.kind === 7) {
+        // X06 freeze (C03): an ice statue in the exact pose they were in (vx = seconds left, wx = the queue delay)
+        const rd = this.ctx.ragdolls;
+        if (rd?.iceBody && this.ragdollKnock(n, 0, 0, 0, 0, 0, 0, 'other')) rd.iceBody(n.ragId, Math.max(0.5, p.vx - p.wx));
+        continue;
+      }
       if (p.kind === 0) this.knock(n, p.vx, p.vy, p.vz, p.wx, p.wy, p.wz, false);
       else if (p.kind === 1 || p.kind === 2) {
         if (n.st === S.Lying || n.st === S.GetUp) continue;
@@ -2349,6 +2355,18 @@ export class NpcSystem implements INpcSystem {
       this.queue(0, rand() * 0.3, p.npc ? p.npc.i : -1, p.site, p.m, ux * sp, upSpeed * f * rr(0.8, 1.2), uz * sp, -uz * rr(2, 6), rr(-3, 3), ux * rr(2, 6));
     }
     if (list.length) this.ctx.events.emit('npcStartled', { position: center, count: list.length, scream: true });
+    return list.length;
+  }
+
+  /** X06 freeze (C03): up to `max` standing people within radius become ice statues, as a frost wave (d / 90 s). */
+  freezePeople(center: THREE.Vector3, radius: number, seconds: number, max = 24): number {
+    if (!this.ctx.ragdolls?.iceBody || !(seconds > 0)) return 0;
+    this.wake();
+    const list = this.gatherPeople(center.x, center.z, radius, Math.max(0, Math.min(64, max)));
+    for (const p of list) {
+      const delay = p.d / 90 + rand() * 0.04;
+      this.queue(7, delay, p.npc ? p.npc.i : -1, p.site, p.m, seconds, 0, 0, delay);
+    }
     return list.length;
   }
 

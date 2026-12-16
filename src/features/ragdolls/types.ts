@@ -132,6 +132,8 @@ export interface RagdollStats {
   drawCalls: number;
   /** Longest flight of the session (m, take-off → first landing). */
   record: number;
+  /** Bodies held in ice now (X06 freeze). */
+  iced: number;
 }
 
 /** C03 · pooled verlet ragdolls (`ctx.ragdolls`, feature 'ragdolls'). LOCAL coordinates everywhere. */
@@ -151,6 +153,17 @@ export interface IRagdolls {
   swirl?(c: Vec3Like, radius: number, shell: number, swirl: number, dv: number): number;
   /** H02 Nova Beam: bodies within r of the LOCAL segment s + d·t (d unit, t ∈ [0, len]) fly along d at `speed` m/s. */
   alongSegment?(s: Vec3Like, d: Vec3Like, len: number, r: number, speed: number): number;
+  /**
+   * X06 freeze bomb: every body within radius of center (flying, tumbling or lying) turns to ice and HOLDS its pose
+   * (mid-air too) for `seconds` of game time, then resumes from rest (falls, crumples, gets up). A push of at least
+   * `iceShatter` m/s (a blast, a ragdoll blast, a car at any speed) shatters the ice: shards + glass sound, then the
+   * push. Returns how many.
+   */
+  freezeWithin?(center: Vec3Like, radius: number, seconds: number): number;
+  /** Ice one body (id from launch / ragdolls.from) for `seconds` (see freezeWithin). False when the id is gone. */
+  iceBody?(id: number, seconds: number): boolean;
+  /** End the ice early within radius of center: shatter = shards + a small pop outward, else a quiet thaw. Returns how many. */
+  thawWithin?(center: Vec3Like, radius: number, shatter?: boolean): number;
   /** Remove a body now (no return to its owner). */
   release(id: number): void;
   /** The owner gives the body up: it stays as scenery and never comes back (onReturn / onLost dropped). */
@@ -237,6 +250,12 @@ declare module '../../game/contracts' {
     personWithin?(x: number, y: number, z: number, r: number, minSpeed?: number): boolean;
     /** X04: something deadly is stuck on that person: they run off screaming and the people around them scatter. */
     personAlarm?(ref: number): void;
+    /**
+     * X06 freeze bomb (C03): up to `max` standing / walking people within radius (nearest first, as a frost wave d/90 s)
+     * become ICE STATUES: C03 bodies in their exact pose held for `seconds` (from the call), then they crumple and get
+     * up; a blast or a car shatters them. Only near the camera (C03 lodDist). Returns how many were queued.
+     */
+    freezePeople?(center: THREE.Vector3, radius: number, seconds: number, max?: number): number;
     /** X04 / films: up to `max` standing people nearest to (x, z) LOCAL within r → their refs (nearest first). Count. */
     peopleNear?(x: number, z: number, r: number, max: number, out: Float64Array): number;
   }

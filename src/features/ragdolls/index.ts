@@ -174,6 +174,24 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
       const then = kind === 'timedBomb' ? 'they go off by themselves' : `then: detonate ${kind === 'c4' ? 'c4' : 'sticky'}`;
       return stuck > 0 ? `ok: ${stuck} ${what} stuck on people's backs${words.includes('calm') ? '' : ' (they run off screaming, the crowd scatters)'}; ${then}` : 'error: X04 could not place the charges';
     }
+    case 'freeze':
+    case 'ice': {
+      // X06 freeze without the bomb: bodies hold their pose as ice, standing people become statues
+      const radius = Math.max(2, Math.min(300, num(words, 'radius', plain[0] ?? 25)));
+      const seconds = Math.max(0.5, Math.min(60, num(words, 'seconds', plain[1] ?? 8)));
+      target(ctx, words, _p);
+      const bodies = sys.freezeWithin(_p, radius, seconds);
+      const people = ctx.npcs.freezePeople?.(_p, radius, seconds, Math.round(num(words, 'max', 24))) ?? 0;
+      return `ok: ice r=${radius.toFixed(0)} m for ${seconds.toFixed(1)} s: ${bodies} bodies held, ${people} people turning to statues (blast or ram them to shatter; \`ragdoll shatter\`)`;
+    }
+    case 'shatter':
+    case 'thaw': {
+      const shatter = sub === 'shatter';
+      const radius = Math.max(1, Math.min(2000, num(words, 'radius', plain[0] ?? 400)));
+      target(ctx, words, _p);
+      const n = sys.thawWithin(_p, radius, shatter);
+      return `ok: ${n} iced bodies ${shatter ? 'shattered' : 'thawed'}`;
+    }
     case 'clear':
       sys.clear();
       return 'ok: every body handed back';
@@ -181,14 +199,14 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
     case 'stats':
       return JSON.stringify(sys.json());
     default:
-      return 'error: ragdoll here [N] [dist] | launch [N] [speed V] | blast [radius R] [speed V] [crosshair] | bomb [N] [c4|timed|sticky] [calm] | clear | status';
+      return 'error: ragdoll here [N] [dist] | launch [N] [speed V] | blast [radius R] [speed V] [crosshair] | bomb [N] [c4|timed|sticky] [calm] | freeze [radius R] [seconds S] [max N] | shatter [radius R] | thaw [radius R] | clear | status';
   }
 }
 
 registerAgentCommand(
   'ragdoll',
   command,
-  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed 16] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair; the pile lands inside the radius so a second blast throws it again) · ragdoll bomb [N=3] [c4|timed|sticky] [calm] (X04 charges stuck on the backs of the N people nearest the last `here` block / crosshair: they run off screaming and the crowd scatters; then `detonate`, timed ones go off in 5 s; the charges ride the bodies through the flight) · ragdoll clear · ragdoll status → {active, frozen, launched, styles}',
+  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed 16] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair; the pile lands inside the radius so a second blast throws it again) · ragdoll bomb [N=3] [c4|timed|sticky] [calm] (X04 charges stuck on the backs of the N people nearest the last `here` block / crosshair: they run off screaming and the crowd scatters; then `detonate`, timed ones go off in 5 s; the charges ride the bodies through the flight) · ragdoll freeze [radius 25] [seconds 8] [max 24] (X06 ice without the bomb: flying / lying bodies hold their pose, standing people become ice statues in a frost wave; any blast, a ragdoll blast or a car shatters them, else they crumple when it thaws) · ragdoll shatter [radius 400] / ragdoll thaw (end the ice now) · ragdoll clear · ragdoll status → {active, frozen, iced, launched, styles}',
   { feature: NAME },
 );
 
@@ -201,9 +219,9 @@ registerCodex({
   category: 'People',
   feature: NAME,
   controls: {
-    pc: 'Nothing to press: hit people with anything (car, blast, plane, another flying body). K = slow-mo makes it sing. They lie where they fell until the next blast throws the pile again, then they get up. A sticky bomb / C4 / timed bomb thrown at someone sticks to them: they run off screaming and it rides their body through the blast.',
-    pad: 'Nothing to press: hit people with anything. SLOWMO button for bullet time. Throw a sticky bomb at someone: it stays on them.',
-    phone: 'Nothing to press: hit people with anything. ⏱ chip for slow-mo. Fewer bodies at once, same feel. Sticky bombs stick to people.',
+    pc: 'Nothing to press: hit people with anything (car, blast, plane, another flying body). K = slow-mo makes it sing. They lie where they fell until the next blast throws the pile again, then they get up. A sticky bomb / C4 / timed bomb thrown at someone sticks to them: they run off screaming and it rides their body through the blast. A freeze bomb turns everyone in reach into ice statues (mid-flight too): ram or blast one and it shatters.',
+    pad: 'Nothing to press: hit people with anything. SLOWMO button for bullet time. Throw a sticky bomb at someone: it stays on them. Freeze bomb = ice statues, ram them to shatter.',
+    phone: 'Nothing to press: hit people with anything. ⏱ chip for slow-mo. Fewer bodies at once, same feel. Sticky bombs stick to people. Freeze bombs make ice statues.',
   },
   tryIt: 'become car; ragdoll here 40 120; autoslowmo on',
 });

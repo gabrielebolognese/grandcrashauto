@@ -83,6 +83,20 @@ interface Body {
   fx0: number;
   fz0: number;
   flight: number;
+  /** X06 freeze: seconds of ice left (game time), 0 = none. Iced ACTIVE bodies are not stepped (pose held mid-air). */
+  ice: number;
+  /** The frosted look while iced (made once per body). */
+  iceApp: Appearance | null;
+  /** Iced while simulated (a statue / mid-air): when the thaw finds it FROZEN, it wakes and crumples. */
+  iceStand: boolean;
+}
+
+const ICE_TINT = 0xcfeaff;
+/** Packed sRGB colour mixed k toward the ice tint. */
+function frost(c: number, k: number): number {
+  const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+  const ir = (ICE_TINT >> 16) & 255, ig = (ICE_TINT >> 8) & 255, ib = ICE_TINT & 255;
+  return (Math.round(r + (ir - r) * k) << 16) | (Math.round(g + (ig - g) * k) << 8) | Math.round(b + (ib - b) * k);
 }
 
 const _v = new THREE.Vector3();
@@ -144,7 +158,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   private sphere = new THREE.Sphere();
   private heroD = new Float32Array(32);
   private rng = Rng.from(CONFIG.game.seed, 0x43303352);
-  readonly stats: RagdollStats = { active: 0, frozen: 0, launched: 0, styles: 0, solverMs: 0, cap: 0, casts: 0, drawCalls: 0, record: 0 };
+  readonly stats: RagdollStats = { active: 0, frozen: 0, launched: 0, styles: 0, solverMs: 0, cap: 0, casts: 0, drawCalls: 0, record: 0, iced: 0 };
+  /** Glass sound throttle for shattering statues (real s). */
+  private iceSndT = 0;
   private dmgT = 0;
   private recordT = 0;
 
@@ -319,6 +335,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       fx0: _c0[0],
       fz0: _c0[2],
       flight: 0,
+      ice: 0,
+      iceApp: null,
+      iceStand: false,
     };
     this.add(b);
     this.slotBody[slot] = b;
@@ -505,6 +524,99 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       n++;
     }
     return n;
+  }
+
+  // ───────────────────────────── X06 freeze: ice ─────────────────────────────
+  freezeWithin(center: Vec3Like, radius: number, seconds: number): number {
+    if (!this.solver || !(radius > 0) || !(seconds > 0)) return 0;
+    let n = 0;
+    for (const b of this.bodies) {
+      if (b.st === GONE || b.st === BLEND || b.linger > 0 || b.fading) continue;
+      this.centreOf(b);
+      if (len3(_qc[0] - center.x, _qc[1] - center.y, _qc[2] - center.z) > radius) continue;
+      if (this.applyIce(b, seconds)) n++;
+    }
+    return n;
+  }
+
+  iceBody(id: number, seconds: number): boolean {
+    const b = this.byId.get(id);
+    if (!b || b.st === GONE || b.st === BLEND || b.linger > 0 || !(seconds > 0)) return false;
+    return this.applyIce(b, seconds);
+  }
+
+  thawWithin(center: Vec3Like, radius: number, shatter = false): number {
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (!b || !(b.ice > 0) || b.st === GONE) continue;
+      this.centreOf(b);
+      const dx = _qc[0] - center.x, dy = _qc[1] - center.y, dz = _qc[2] - center.z;
+      const d = len3(dx, dy, dz);
+      if (d > radius) continue;
+      n++;
+      if (!shatter) {
+        this.thawBody(b);
+        continue;
+      }
+      // the pop: outward from the hit, a little up (fast enough to break the ice)
+      const l = d > 0.2 ? d : 1;
+      const sp = RAG_CFG.iceShatter + 2;
+      const vx = d > 0.2 ? (dx / l) * sp : this.rng.range(-3, 3), vz = d > 0.2 ? (dz / l) * sp : this.rng.range(-3, 3);
+      if (b.st === ACTIVE) this.kick(b, vx, 3, vz, 2.5);
+      else if (b.st === FROZEN || b.st === FREEZING) {
+        if (!this.wake(b, vx, 3, vz, 2.5)) this.thawBody(b);
+      } else this.thawBody(b);
+    }
+    return n;
+  }
+
+  /** Turn a body to ice: a simulated one stops dead (verlet at rest, interpolation pinned), a lying one keeps lying. */
+  private applyIce(b: Body, seconds: number): boolean {
+    const S = this.solver;
+    if (!S) return false;
+    if (b.st === ACTIVE && b.slot >= 0) {
+      const base = b.slot * N3;
+      for (let i = 0; i < N3; i++) S.o[base + i] = S.r[base + i] = S.p[base + i];
+      b.iceStand = true;
+    } else if (b.st !== FROZEN && b.st !== FREEZING) return false;
+    const fresh = !(b.ice > 0);
+    b.ice = Math.max(b.ice, seconds);
+    if (!b.iceApp) {
+      const a = b.app, k = RAG_CFG.iceTint;
+      b.iceApp = { ...a, skin: frost(a.skin, k * 0.85), top: frost(a.top, k), bottom: frost(a.bottom, k), shoes: frost(a.shoes, k), hair: frost(a.hair, k * 1.15 > 1 ? 1 : k * 1.15), acc: frost(a.acc, k), inner: frost(a.inner, k) };
+    }
+    if (fresh) {
+      this.centreOf(b);
+      _v.set(_qc[0], _qc[1], _qc[2]);
+      this.ctx.fx.dust(_v, 0.9 * b.s, 0xeaf6ff);
+    }
+    return true;
+  }
+
+  /** The ice breaks: shards, ice chips, a tinkle (throttled). The caller pushes the body. */
+  private shatterIce(b: Body): void {
+    b.ice = 0;
+    this.centreOf(b);
+    _v.set(_qc[0], _qc[1], _qc[2]);
+    this.ctx.fx.glassShards(_v, 18);
+    this.ctx.fx.dust(_v, 1.3 * b.s, 0xeaf6ff);
+    try {
+      this.ctx.damage?.debris.burst(_v, { count: 4, size: 0.18 * b.s, look: 'ice', color: 0xd8f2ff, speed: 7 });
+    } catch {
+      /* D01 optional */
+    }
+    if (this.iceSndT <= 0) {
+      this.iceSndT = 0.07;
+      this.ctx.events.emit('glassBreak', { position: _v, shattered: true });
+    }
+  }
+
+  /** Time is up (or a quiet thaw): a statue left as scenery wakes and crumples; a flying one simply falls from rest. */
+  private thawBody(b: Body): void {
+    b.ice = 0;
+    if ((b.st === FROZEN || b.st === FREEZING) && b.iceStand) this.wake(b, 0, -0.2, 0, 0.4);
+    b.iceStand = false;
   }
 
   release(id: number): void {
@@ -805,6 +917,11 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       const b = this.bodies[k];
       if (!b || b.stamp === stamp) continue; // (a drop may swap an already stepped body down)
       b.stamp = stamp;
+      if (b.ice > 0) {
+        b.ice -= dt;
+        if (b.ice <= 0) this.thawBody(b);
+        else if (b.st === ACTIVE) continue; // held in ice: not stepped
+      }
       if (b.st === ACTIVE) this.stepBody(b, dt, zoned ? g * gz.gravityAt(S.p[b.slot * N3], S.p[b.slot * N3 + 1], S.p[b.slot * N3 + 2]) : g, iters);
       else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
     }
@@ -1059,6 +1176,12 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   /** Add a velocity (m/s) + a random tumble to an active body. */
   private kick(b: Body, vx: number, vy: number, vz: number, spin: number): void {
     const S = this.solver!;
+    if (b.ice > 0) {
+      // X06: the ice holds against a nudge; a real push shatters it
+      if (len3(vx, vy, vz) < RAG_CFG.iceShatter) return;
+      this.shatterIce(b);
+      b.iceStand = false;
+    }
     const base = b.slot * N3;
     S.centroid(b.slot, _c0);
     const wx = this.rng.range(-spin, spin), wy = this.rng.range(-spin, spin) * 0.5, wz = this.rng.range(-spin, spin);
@@ -1239,6 +1362,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   private wake(b: Body, vx: number, vy: number, vz: number, spin: number): boolean {
     const S = this.solver!;
     const live = this.skin!.live;
+    if (b.ice > 0 && len3(vx, vy, vz) < RAG_CFG.iceShatter) return false; // X06: the ice holds
     if (b.st === FREEZING) {
       // the live row is still ours: just resume
     } else if (b.st !== FROZEN) return false;
@@ -1292,12 +1416,19 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const r2 = reach * reach;
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
-      if (b.st !== FROZEN && b.st !== FREEZING) continue;
+      const icedActive = b.st === ACTIVE && b.ice > 0;
+      if (b.st !== FROZEN && b.st !== FREEZING && !icedActive) continue;
       if ((b.ax - sw.pos.x) ** 2 + (b.az - sw.pos.z) ** 2 > r2) continue;
       if (!sw.test(b.ax, b.ay, b.az, 0.45 * b.s)) continue;
       const v = sw.vel;
       const sp = sw.speed;
-      this.wake(b, v.x * 0.85, Math.min(9, 2.5 + sp * 0.15), v.z * 0.85, 3 + sp * 0.2);
+      if (b.ice > 0) {
+        // X06: an ice statue bursts at any speed
+        this.shatterIce(b);
+        b.iceStand = false;
+      }
+      if (icedActive) this.kick(b, v.x * 0.85, Math.min(9, 2.5 + sp * 0.15), v.z * 0.85, 3 + sp * 0.2);
+      else this.wake(b, v.x * 0.85, Math.min(9, 2.5 + sp * 0.15), v.z * 0.85, 3 + sp * 0.2);
       b.source = 'car';
       _v.set(b.ax, b.ay, b.az);
       this.ctx.events.emit('npcHit', { position: _v, speed: sp });
@@ -1456,6 +1587,8 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.toastT -= realDt;
     this.dmgT -= realDt;
     this.recordT -= realDt;
+    this.iceSndT -= realDt;
+    let iced = 0;
     // timers
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
@@ -1465,6 +1598,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
           continue;
         }
       }
+      if (b.ice > 0) iced++;
       if (b.st === FREEZING) {
         b.freezeT -= realDt;
         if (b.freezeT <= 0) {
@@ -1473,7 +1607,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
           b.st = FROZEN;
         }
       }
-      if ((b.st === FROZEN || b.st === FREEZING) && b.lie !== Infinity) {
+      if ((b.st === FROZEN || b.st === FREEZING) && b.lie !== Infinity && !(b.ice > 0)) {
         b.lie -= dt;
         if (b.lie <= 0 && b.st === FROZEN) this.beginBlend(b);
       }
@@ -1490,7 +1624,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     for (const b of this.bodies) if (b.st === FROZEN || b.st === FREEZING) frozen++;
     if (frozen > this.frozenCap()) {
       let old: Body | null = null;
-      for (const b of this.bodies) if (b.st === FROZEN && !b.fading && (!old || b.seq < old.seq)) old = b;
+      for (const b of this.bodies) if (b.st === FROZEN && !b.fading && !(b.ice > 0) && (!old || b.seq < old.seq)) old = b;
       if (old) {
         if (old.owner?.onReturn) this.beginBlend(old);
         else old.fading = true;
@@ -1558,9 +1692,11 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       let lod = d <= heroMax && d < C.heroDist ? 0 : d < C.midDist ? 1 : 2;
       const fade = b.fading ? Math.max(0, b.fade) : 1;
-      if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade)) {
+      const iceOn = b.ice > 0 && b.iceApp !== null;
+      const app = iceOn ? b.iceApp! : b.app, soot = iceOn ? 0 : b.soot;
+      if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade)) {
         lod = lod === 0 ? 1 : 2;
-        if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade) && lod === 1) R.push(2, b.ax, b.ay, b.az, b.s, b.row, b.app, b.soot, fade);
+        if (!R.push(lod, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade) && lod === 1) R.push(2, b.ax, b.ay, b.az, b.s, b.row, app, soot, fade);
       }
     }
     R.end();
@@ -1571,6 +1707,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     st.frozen = frozen;
     st.cap = this.cap();
     st.drawCalls = R.drawCalls;
+    st.iced = iced;
   }
 
   /** `ragdoll blast` look: a dust ring at the shock front + a punchy shake + a thump (no fire). */
@@ -1588,9 +1725,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   }
 
   /** gca.json().features.ragdolls / `ragdoll status`. */
-  json(): { active: number; frozen: number; launched: number; styles: number; record: number; cap: number; solverMs: number; casts: number; drawCalls: number } {
+  json(): { active: number; frozen: number; iced: number; launched: number; styles: number; record: number; cap: number; solverMs: number; casts: number; drawCalls: number } {
     const s = this.stats;
-    return { active: s.active, frozen: s.frozen, launched: s.launched, styles: s.styles, record: Math.round(s.record), cap: s.cap, solverMs: s.solverMs, casts: s.casts, drawCalls: s.drawCalls };
+    return { active: s.active, frozen: s.frozen, iced: s.iced, launched: s.launched, styles: s.styles, record: Math.round(s.record), cap: s.cap, solverMs: s.solverMs, casts: s.casts, drawCalls: s.drawCalls };
   }
 
   /** Debug / agent: one line. */
