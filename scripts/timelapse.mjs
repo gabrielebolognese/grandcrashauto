@@ -13,6 +13,7 @@ import { readFile, stat, mkdir, readdir, rm, writeFile, symlink } from 'node:fs/
 import { existsSync, readFileSync } from 'node:fs';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { headlessStabilityArgs } from './chromeArgs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -86,6 +87,8 @@ const { chromium } = await import('playwright');
 const launchArgs = flag('gpu')
   ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--renderer-process-limit=1', '--mute-audio']
   : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--renderer-process-limit=1', '--mute-audio'];
+// Long unattended runs: keep rendering when Windows locks or the screen sleeps (scripts/chromeArgs.mjs).
+launchArgs.push(...headlessStabilityArgs());
 const browser = await chromium.launch({ headless: true, args: launchArgs });
 const recorded = [];
 let n = 0;

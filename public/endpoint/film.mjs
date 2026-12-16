@@ -232,7 +232,9 @@ async function main() {
       '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
       '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-      '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints', ...gpu, 'about:blank',
+      // CalculateNativeWinOcclusion / ApplyNativeOcclusionToCompositor: a locked or sleeping Windows screen must not
+      // mark the page occluded (no frames → the render stalls).
+      '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,ApplyNativeOcclusionToCompositor', ...gpu, 'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );

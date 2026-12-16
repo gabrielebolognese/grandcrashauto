@@ -37,6 +37,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   sessionStorage). Formatter shared with the core command `fstate [filter]`: `src/game/stateFormat.ts`
   (`StateFlattener`, pooled tokens). `registry.agentStateReaders()` exposes the readers for per-key timing.
 
+- **Headless Chrome flags** (ASK-T2-mxpqdgpn, 2026-12-16): `scripts/chromeArgs.mjs` `headlessStabilityArgs()` (used by
+  smoke.mjs + timelapse.mjs): CalculateNativeWinOcclusion / ApplyNativeOcclusionToCompositor off, never-background
+  switches, Playwright's default disabled features repeated. film.mjs (zero-dependency) has its own copy of the two
+  features. smoke `h.shot()` on timeout: `stallReason()` (hidden page → bringToFront + one 15 s retry, noted in
+  `runs[].notes`; visible → names the `backdrop-filter` elements); `info.visibility` in every run.
+
 - **Health checks** (HEALTH-N tasks, Z11 duty): typecheck + ONE smoke `node scripts/smoke.mjs --tag T1-healthN
   --mobile --seconds 3` (its build replaces `npm run build`; the smoke budget is 1 per task, so feature scenarios
   can't run: check them statically) → append the numbers to `C:/gca/control/perf/trend.jsonl` (desktop fields +
@@ -45,6 +51,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   HEALTH-18 (2026-12-16) = the part-4 baseline: GREEN apart from budget drift (see the log's Watch line).
 
 ## Gotchas
+- Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
+  `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
+  `disableFeatures()` from scripts/chromeArgs.mjs (list copied from playwright-core 1.65; update it if Playwright moves).
 - **Never `backdrop-filter` on HUD elements over the WebGL canvas**: it forces a canvas read-back every composited
   frame ("GPU stall due to ReadPixels"); in SwiftShader smoke screenshots time out, on phones it costs a lot.
 - Feature registrations happen at import time, before `new Game()`: reportError buffers them until the overlay exists.

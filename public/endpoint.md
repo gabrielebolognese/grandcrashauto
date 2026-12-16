@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 44 · 2026-12-16
+Endpoint version: 45 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -477,7 +477,8 @@ KEYS    …
 **How it works:** headless Chrome loads the game with `?agent&autostart&quality=medium`. The game switches to film
 mode, where it only moves when told to, and every frame advances exactly 1/fps s. The video is smooth no matter how
 slow the machine is. 1080p takes about 0.4 s per frame, so a 15 s shot is about 3 minutes; vertical 1080×1920 is
-about the same. Frames come straight from the 3D view: no buttons, no text panel.
+about the same. Frames come straight from the 3D view: no buttons, no text panel. Chrome's window-occlusion tracking is off, so a
+locked or sleeping Windows screen should not stall a long render.
 
 **Troubleshooting**
 
@@ -909,6 +910,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v45 · 2026-12-16:** Headless smoke runs, the timelapse and the film recorder turn off Chrome's Windows occlusion tracking, so an idle or locked laptop no longer freezes the page. A timed-out smoke screenshot now says why (hidden page: retried once; backdrop-filter: names the elements).
 
 - **v44 · 2026-12-16:** F05: struck traffic cars lose control and roll to a stop, drivers swerve around bolts and ball lightning, zaps and orbs crackle, and with Lightning around me on the tallest tower or wonder near you becomes a glowing lightning rod. Try: lightning around on rate 20, or Tab → Chaos → Lightning.
 

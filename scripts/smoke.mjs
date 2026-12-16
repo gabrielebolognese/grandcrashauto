@@ -17,6 +17,7 @@ import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, s
 import { tmpdir } from 'node:os';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { headlessStabilityArgs } from './chromeArgs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -158,11 +159,40 @@ const { chromium } = await import('playwright');
 const launchArgs = flag('gpu')
   ? ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=d3d11']
   : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
-// Fewer Chrome processes per browser (lighter on the shared PC).
-launchArgs.push('--renderer-process-limit=1', '--disable-features=site-per-process,IsolateOrigins,Translate,MediaRouter', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--no-first-run', '--disable-sync');
+// Fewer Chrome processes per browser (lighter on the shared PC). headlessStabilityArgs: ONE --disable-features switch
+// (Playwright's defaults + ours: Chrome keeps only the last one) and the flags that keep the page rendering when an
+// idle/locked Windows session would mark it occluded/hidden (scripts/chromeArgs.mjs).
+launchArgs.push('--renderer-process-limit=1', ...headlessStabilityArgs('site-per-process', 'IsolateOrigins', 'Translate'), '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--no-first-run', '--disable-sync');
 const browser = await chromium.launch({ headless: true, args: launchArgs });
 
 const summary = { ok: true, tag, url: '', runs: [] };
+
+/** `p`'s value, or null after `ms` (or when `p` rejects): never hangs on a stuck renderer. */
+function within(p, ms) {
+  let t;
+  return Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => (t = setTimeout(r, ms, null)))]).finally(() => clearTimeout(t));
+}
+
+/** Why page.screenshot() timed out: the two known causes, so the summary says it instead of a bare timeout. */
+async function stallReason(page) {
+  const r = await within(
+    page.evaluate(() => {
+      const blur = [];
+      for (const el of document.querySelectorAll('body *')) {
+        const s = getComputedStyle(el);
+        if (!s.backdropFilter || s.backdropFilter === 'none' || s.visibility === 'hidden' || !el.getClientRects().length) continue;
+        const cls = (el.getAttribute('class') || '').trim().split(/\s+/)[0];
+        blur.push(el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}${cls ? '.' + cls : ''}`);
+      }
+      return { visibility: document.visibilityState, blur };
+    }),
+    5000,
+  );
+  if (!r) return { hidden: false, text: 'page not responding (main thread busy or renderer hung)' };
+  if (r.visibility !== 'visible') return { hidden: true, text: `page ${r.visibility}: no frames (Windows occlusion on an idle/locked session?)` };
+  if (r.blur.length) return { hidden: false, text: `backdrop-filter over the WebGL canvas forces a read-back every frame, drop it: ${r.blur.slice(0, 6).join(' ')}` };
+  return { hidden: false, text: 'page visible, no backdrop-filter: the renderer is too slow or stuck' };
+}
 
 async function run(name, contextOpts) {
   const context = await browser.newContext(contextOpts);
@@ -175,10 +205,22 @@ async function run(name, contextOpts) {
   });
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 1200)));
   const shots = [];
+  const notes = [];
   const h = {
     async shot(n) {
       const f = join(outDir, `${name}-${n}.png`);
-      await page.screenshot({ path: f });
+      try {
+        await page.screenshot({ path: f });
+      } catch (err) {
+        const why = await stallReason(page);
+        if (!why.hidden) throw new Error(`screenshot ${n}: ${why.text}\n${err?.message ?? err}`);
+        // The page went hidden: bring it to the front and try once more (shorter timeout).
+        notes.push(`screenshot ${n}: ${why.text}; retried after bringToFront`);
+        await within(page.bringToFront(), 5000);
+        await page.screenshot({ path: f, timeout: 15000 }).catch((e) => {
+          throw new Error(`screenshot ${n} (retry): ${why.text}\n${e?.message ?? e}`);
+        });
+      }
       shots.push(f);
     },
     wait: (ms) => page.waitForTimeout(ms),
@@ -278,11 +320,12 @@ async function run(name, contextOpts) {
         heapMB: mem,
         gpu: c.quality.gpuName,
         quality: c.quality.level,
+        visibility: document.visibilityState,
       };
     })
     .catch(() => null);
   const errorOverlay = await page.evaluate(() => document.getElementById('debug-errors')?.innerText ?? null).catch(() => null);
-  summary.runs.push({ name, loadMs, info, pageErrors: errors, consoleErrors: logs.slice(0, 30), errorOverlay, shots });
+  summary.runs.push({ name, loadMs, info, pageErrors: errors, consoleErrors: logs.slice(0, 30), errorOverlay, shots, ...(notes.length ? { notes } : {}) });
   if (errors.length) summary.ok = false;
   await context.close();
 }
