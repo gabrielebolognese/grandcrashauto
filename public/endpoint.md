@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 135 · 2026-12-16
+Endpoint version: 136 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2144,6 +2144,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v136 · 2026-12-16:** Specs for the hero vs planes, inside planes and passenger reactions now use the new sky-traffic API; no gameplay change.
 
 - **v135 · 2026-12-16:** A 16 km six-lane bridge now crosses the Halcyon Sea 55 m above the water, and every narrow strait has a cable-stayed sky-high crossing with A-frame pylons. Try Tab → World → Roads → 'Drive onto the Halcyon Bridge' (or drive road halcyon / drive road bridge); site spurs now get guardrail gaps at highway junctions.
 

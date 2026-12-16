@@ -163,6 +163,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- **P04 `ctx.skyTraffic` landed (T7, v128; ask ASK-T7-mxpv5m4z)**: H05 puppet/carry = `control(id, ctrl)` (+
+  `markHit` to release), H06 board = `board(id)` or `remove(id)` + spawnAir, leave-behind = `adopt({…, pilotless:
+  true})`, C08 pilotless jets = `control(id, …)` with H05's guidance. No AirTraffic hook needed. The mapping and the
+  gotchas (ctrl skips the analytic ground check, ctrl writes `p.vel/yaw/speed`, PlaneSystem keeps its visual for the
+  stand so `adopt({visual})` needs a T7 release API) are in the Technical plan of docs/part4/H05, H06, C08.
 - F11 weapons: X01's grenade first bounce calls `sound.impact` directly (no event): silent while F11 owns weapon
   sound (ask T7 for an event if it matters). Rocket motor sound per projectile needs live projectile positions from
   X01. Not listened to (build rule): levels in `CINE.weapons` are by ear-less estimate; tune live in ?debug.
