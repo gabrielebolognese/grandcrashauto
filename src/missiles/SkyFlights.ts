@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { Rng, hashString } from '../core/rng';
 import type { GameContext, SkyPlaneInfo } from '../game/contracts';
+import type { TaskHandle } from '../core/Tasks';
 import { type PlaneTypeId, JET_TYPES } from '../plane/types';
-import { newInfo, sampleTerrain } from '../terrain/gen/height';
 import { airportSiteById } from '../features/airports/gen';
 import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from './AirTraffic';
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
 import { SkyFlyover } from './SkyFlyover';
+import { nearCamera, naturalHeightAbs } from './ground';
 
 /** Route points per flight (departure, ≤ 2 doglegs, destination; a circuit: here, upwind, crosswind, base, fix, join). */
 const MAXP = 6;
@@ -110,6 +111,8 @@ export interface Flight {
   rr: number;
   roarT: number;
   fxDone: boolean;
+  /** Z02: a promotion (2) / demotion (1) waiting in the ctx.tasks queue (0 = none). */
+  qOp: number;
 }
 
 /** An airport runway in use by the sky (landing / take-off direction into the wind). ABSOLUTE. */
@@ -236,7 +239,7 @@ function newFlight(): Flight {
     s0: 0, t0: 0, speed: 150, cruise: 2000, depAlt: 2000, arrAlt: 2000, depApt: false, arrApt: false,
     s: 0, seg: 0, x: 0, z: 0, y: 0, hdg: 0, pitch: 0, floor: 0, floorAt: 0, dist: 0, pinnedUntil: 0, real: null, imp: false, born: 0,
     mode: 0, v: 0, rw: null, gear: 0, parkT: -1, chainD: 0,
-    arrId: '', joinTried: false, jk: 0, dj: 0, jEnd: 0, lvl: 0, vT: 0, t3: 0, ga: 0, why: '', bank: 0, vy: 0, vCmd: 0, rotS: -1, rr: 0, roarT: -99, fxDone: false,
+    arrId: '', joinTried: false, jk: 0, dj: 0, jEnd: 0, lvl: 0, vT: 0, t3: 0, ga: 0, why: '', bank: 0, vy: 0, vCmd: 0, rotS: -1, rr: 0, roarT: -99, fxDone: false, qOp: 0,
   };
 }
 
@@ -270,7 +273,6 @@ export class SkyFlights implements ISkyTraffic {
   private apts: KnownAirport[] = [];
   private aptT = 0;
   private home: KnownAirport | null = null;
-  private tinfo = newInfo();
   private floorIdx = 0;
   private A: Node = { x: 0, z: 0, name: '', elev: 0, apt: false, id: '' };
   private B: Node = { x: 0, z: 0, name: '', elev: 0, apt: false, id: '' };
@@ -371,6 +373,7 @@ export class SkyFlights implements ISkyTraffic {
     f.rr = 0;
     f.roarT = -99;
     f.fxDone = false;
+    f.qOp = 0;
     return f;
   }
 
@@ -667,16 +670,14 @@ export class SkyFlights implements ISkyTraffic {
     return a;
   }
 
-  /** The natural terrain under and 2.5 km ahead + 350 m (pure height function: cheap at any distance). */
+  /**
+   * The natural terrain under and 2.5 km ahead + 350 m. Z02: airport pads off — with them on, every sample in a new 1 km
+   * bucket placed the airport cells around it on the main thread (a teleport's refill: 20–80 ms frames).
+   */
   private terrainFloor(ax: number, az: number, yaw: number): number {
-    try {
-      const g0 = sampleTerrain(ax, az, this.tinfo);
-      const g1 = sampleTerrain(ax + Math.sin(yaw) * 2500, az + Math.cos(yaw) * 2500, this.tinfo);
-      const g = Math.max(0, Number.isFinite(g0) ? g0 : 0, Number.isFinite(g1) ? g1 : 0);
-      return g + 350;
-    } catch {
-      return 350;
-    }
+    const g0 = naturalHeightAbs(ax, az);
+    const g1 = naturalHeightAbs(ax + Math.sin(yaw) * 2500, az + Math.cos(yaw) * 2500);
+    return Math.max(0, g0, g1) + 350;
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
@@ -805,13 +806,15 @@ export class SkyFlights implements ISkyTraffic {
       f.dist = Math.hypot(f.x - fx, f.z - fz);
       if (!f.real && f.dist > R * 1.2 && !this.pinnedF(f)) this.kill(f);
     }
-    // demote: intact, undamaged, unpinned real planes beyond demoteR
+    // demote: intact, undamaged, unpinned real planes beyond demoteR. Z02: promotions / demotions run in ctx.tasks
+    // slices (a teleport demoted the whole tier and promoted 3 planes in one frame: 38–77 ms)
     let realN = 0;
     for (let i = L.length - 1; i >= 0; i--) {
       const f = L[i];
       const p = f.real;
       if (!p) continue;
-      if (f.dist > T.demoteR && this.demotable(f)) this.demote(f);
+      if (f.qOp === 1) continue; // leaving already
+      if (f.dist > T.demoteR && this.demotable(f)) this.queueOp(f, 1);
       else if (!this.pinnedF(f)) realN++;
     }
     // promote nearest first (≤ 3 per tick); a full tier swaps its farthest plane for a nearer flight
@@ -820,20 +823,22 @@ export class SkyFlights implements ISkyTraffic {
     for (let i = 0; i < L.length; i++) if (!L[i].real) S.push(L[i]);
     S.sort(byDist);
     const cap = T.count[q];
+    for (let i = 0; i < S.length; i++) if (S[i].qOp === 2) realN++; // queued promotions hold their seats
     let made = 0;
     for (let i = 0; i < S.length && made < 3; i++) {
       const f = S[i];
       if (f.dist > T.promoteR) break;
+      if (f.qOp === 2) continue;
       if (realN < cap) {
-        this.promote(f);
+        this.queueOp(f, 2);
         realN++;
         made++;
         continue;
       }
       const far = this.farthestReal();
       if (far && far.dist > f.dist + 1500) {
-        this.demote(far);
-        this.promote(f);
+        this.queueOp(far, 1);
+        this.queueOp(f, 2);
         made++;
       } else break;
     }
@@ -867,7 +872,7 @@ export class SkyFlights implements ISkyTraffic {
     // (airport streams come on top: only cruise flights count)
     let n0 = 0;
     for (let i = 0; i < L.length; i++) if (L[i].mode === 0) n0++;
-    let budget = this.initial ? 4000 : 24;
+    let budget = this.initial ? 4000 : 12; // Z02: a teleport's refill spreads over a few ticks
     while (n0 < target && budget-- > 0) {
       const before = L.length;
       this.spawnFlight(fx, fz, R, this.initial);
@@ -913,9 +918,50 @@ export class SkyFlights implements ISkyTraffic {
 
   private farthestReal(): Flight | null {
     let best: Flight | null = null;
-    for (const f of this.live) if (f.real && this.demotable(f) && (!best || f.dist > best.dist)) best = f;
+    for (const f of this.live) if (f.real && f.qOp !== 1 && this.demotable(f) && (!best || f.dist > best.dist)) best = f;
     return best;
   }
+
+  // ── Z02: the 4 Hz tick only decides; promotions (visual, body, colliders, breakup tracking) and demotions run in
+  // ctx.tasks slices, ~1 ms of them per frame (at least one) ──
+  private opF: Flight[] = [];
+  private opId: number[] = [];
+  private opK: number[] = [];
+  private opHead = 0;
+  private opJob: TaskHandle | null = null;
+
+  private queueOp(f: Flight, kind: 1 | 2): void {
+    f.qOp = kind;
+    this.opF.push(f);
+    this.opId.push(f.id);
+    this.opK.push(kind);
+    const j = this.opJob;
+    if (!j || j.done || j.cancelled) this.opJob = this.ctx.tasks.enqueue('missiles', this.runOps);
+  }
+
+  private runOps = (): boolean => {
+    const T = CONFIG.missiles.traffic;
+    const t0 = performance.now();
+    // the sky waits in menus / pause (a queued promotion would build a plane behind the pause screen)
+    while (this.ctx.game.state === 'driving' && this.opHead < this.opF.length) {
+      const i = this.opHead++;
+      const f = this.opF[i];
+      const k = this.opK[i];
+      // recycled since (pooled flights get a new id) or already handled: skip
+      if (!f.live || f.id !== this.opId[i] || f.qOp !== k) continue;
+      f.qOp = 0;
+      if (k === 1) {
+        if (f.real && f.dist > T.demoteR && this.demotable(f)) this.demote(f);
+      } else if (!f.real && f.dist <= T.promoteR) this.promote(f);
+      if (performance.now() - t0 > 1) break;
+    }
+    if (this.opHead < this.opF.length) return false;
+    this.opF.length = 0;
+    this.opId.length = 0;
+    this.opK.length = 0;
+    this.opHead = 0;
+    return true;
+  };
 
   /** Data → real: the plane continues exactly where its flight was (position, heading, speed, altitude). */
   private promote(f: Flight): SkyPlane | null {
@@ -1352,12 +1398,17 @@ export class SkyFlights implements ISkyTraffic {
     let y = f.y;
     const rest = this.restOf(f.type);
     if (f.rw && f.y - f.rw.elev < rest + 1) {
-      try {
-        const gy = this.ctx.world.groundHeightAt(lx, lz);
-        if (Number.isFinite(gy)) y = gy + rest;
-      } catch {
-        /* the data height */
+      // Z02: the exact runway height near the camera; far away the pad's elevation (per step at 6 km = analytic hitches)
+      let gy = f.rw.elev;
+      if (nearCamera(this.ctx, lx, lz)) {
+        try {
+          const g = this.ctx.world.groundHeightAt(lx, lz);
+          if (Number.isFinite(g)) gy = g;
+        } catch {
+          /* the pad height */
+        }
       }
+      y = gy + rest;
     }
     const t = b.translation();
     const idt = dt > 0 ? 1 / dt : 0;
@@ -2208,6 +2259,12 @@ export class SkyFlights implements ISkyTraffic {
 
   dispose(): void {
     this.flyover.dispose();
+    this.opJob?.cancel();
+    this.opJob = null;
+    this.opF.length = 0;
+    this.opId.length = 0;
+    this.opK.length = 0;
+    this.opHead = 0;
     for (let i = this.live.length - 1; i >= 0; i--) this.kill(this.live[i]);
     this.free.length = 0;
     this.ids.clear();

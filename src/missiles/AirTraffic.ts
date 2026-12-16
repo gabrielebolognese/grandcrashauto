@@ -6,6 +6,7 @@ import type { GameContext } from '../game/contracts';
 import type { PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import type { Flight } from './SkyFlights';
 import type { SkyCtrl } from './skyTraffic';
+import { naturalHeightAbs, skyGround } from './ground';
 
 export interface SkyPlane {
   id: number;
@@ -114,19 +115,16 @@ export class AirTraffic {
     });
   }
 
+  /** Z02: exact near the camera, the natural terrain beyond (falling planes checked it every step at 6 km: hitches). */
   private ground(x: number, z: number): number {
-    try {
-      const g = this.ctx.world.groundHeightAt(x, z);
-      return Number.isFinite(g) ? Math.max(0, g) : 0;
-    } catch {
-      return 0;
-    }
+    return Math.max(0, skyGround(this.ctx, x, z));
   }
 
-  /** Highest ground along a line ahead (for a safe cruise height over the mountains). */
+  /** Highest ground along a line ahead (for a safe cruise height over the mountains): natural terrain, pure + cheap. */
   private groundAhead(x: number, z: number, yaw: number, dist: number): number {
+    const o = this.ctx.origin.offset;
     let m = 0;
-    for (let d = 0; d <= dist; d += dist / 6) m = Math.max(m, this.ground(x + Math.sin(yaw) * d, z + Math.cos(yaw) * d));
+    for (let d = 0; d <= dist; d += dist / 6) m = Math.max(m, naturalHeightAbs(x + o.x + Math.sin(yaw) * d, z + o.z + Math.cos(yaw) * d));
     return m;
   }
 

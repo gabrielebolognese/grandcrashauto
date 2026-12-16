@@ -3042,12 +3042,14 @@ export class PlaneSystem implements IPlaneSystem {
 
   private updateBoardCandidate(): void {
     const { ctx } = this;
+    const prev = this.boardCandidate;
     this.boardCandidate = null;
     if (ctx.game.mode !== 'car' || ctx.game.state !== 'driving' || this.busy) return;
     const car = ctx.vehicle;
     if (!car.active || car.state.exploded || car.state.speedKmh > CONFIG.planes.boardMaxKmh) return;
     const cp = car.state.position;
     let best = Infinity;
+    let pick: Parked | null = null;
     for (const rec of this.parked.values()) {
       if (rec.occupied) continue;
       const root = rec.visual.root;
@@ -3056,20 +3058,19 @@ export class PlaneSystem implements IPlaneSystem {
       // Big planes: the left door often faces the jet bridge / terminal, so accept the door point on EITHER side and a
       // spot in front of the nose, with a radius that grows with the plane (lead fix: user couldn't board airliner/jumbo).
       const reach = Math.max(CONFIG.planes.boardRadius, dims.span * 0.22);
-      const spots: [number, number, number][] = [
-        [bp.x, bp.y, bp.z],
-        [-bp.x, bp.y, bp.z],
-        [0, bp.y, dims.length * 0.5 + 5],
-      ];
-      for (const [x, y, z] of spots) {
-        _v.set(x, y, z).applyQuaternion(root.quaternion).add(root.position);
+      // Z02: no per-frame arrays (the three spots: door left, door right, in front of the nose)
+      for (let k = 0; k < 3; k++) {
+        if (k < 2) _v.set(k === 0 ? bp.x : -bp.x, bp.y, bp.z);
+        else _v.set(0, bp.y, dims.length * 0.5 + 5);
+        _v.applyQuaternion(root.quaternion).add(root.position);
         const d = Math.hypot(_v.x - cp.x, _v.z - cp.z);
         if (d < reach && d < best) {
           best = d;
-          this.boardCandidate = { type: rec.type, name: rec.visual.name };
+          pick = rec;
         }
       }
     }
+    if (pick) this.boardCandidate = prev && prev.type === pick.type ? prev : { type: pick.type, name: pick.visual.name };
   }
 
   // ─────────────────────────────── test / debug helpers ───────────────────────────────

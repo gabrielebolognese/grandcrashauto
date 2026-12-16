@@ -1430,6 +1430,10 @@ export const CONFIG = {
     // fades and gravity ramps toward maxG (× world gravity) until they hit something.
     // (delayS of free flight first — gliding halves too — then the ramp; terminal speed maxSpeed via overDrag /s)
     doomFall: { delayS: 1.2, rampS: 4, aeroLoss: 0.85, maxG: 2.1, maxSpeed: 140, overDrag: 1.5 },
+    // Z02 far wrecks: pieces farther than `radius` from what you control AND from the camera (terrain colliders: 300 m,
+    // dropped at 400 m) never query the ground in the physics step; resting ones freeze, moving ones are checked every
+    // recheckS in ctx.tasks slices. A sky wreck frozen where it rested wakes up again within thawRadius.
+    far: { radius: 420, thawRadius: 220, recheckS: 0.5 },
     // Smash: a hard hit into the ground/buildings digs in instead of bouncing and gliding — no rebound, most of the
     // sliding speed is lost (keepTangent hi→lo between minVn and fullVn), the momentum goes into a forward tumble.
     smash: { minVn: 12, fullVn: 45, keepTangentHi: 0.65, keepTangentLo: 0.2, maxRebound: 0.4, tumble: 2.2 },

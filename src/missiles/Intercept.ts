@@ -7,6 +7,7 @@ import { isJet, type AutopilotCmd } from '../plane/types';
 import type { WeaponTarget } from '../features/weapons/types';
 import type { SkyPlane } from './AirTraffic';
 import type { MissileSystem } from './MissileSystem';
+import { skySurface } from './ground';
 
 /**
  * P02 · SHOOT DOWN (docs/part4/P02.md). In a fighter jet, pick any sky plane: the autopilot takes the stick — full
@@ -466,15 +467,9 @@ export class Intercept {
     else this.stop("COULDN'T CATCH IT");
   }
 
-  /** Ground or water surface height (LOCAL). */
+  /** Ground or water surface height (LOCAL): exact near the camera, natural terrain / sea level far away (Z02). */
   private surface(x: number, z: number): number {
-    const g = this.ms.groundAt(x, z);
-    try {
-      const w = this.ctx.terrain?.waterAt?.(x, z);
-      return w !== null && w !== undefined && w > g ? w : g;
-    } catch {
-      return g;
-    }
+    return skySurface(this.ctx, x, z);
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────

@@ -3,6 +3,8 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { HitResult } from './types';
+import { CONFIG } from '../../config';
+import { nearCamera, naturalHeightAbs, skySurface } from '../../missiles/ground';
 
 /** What weapon rays hit: world, props, parked cars, people, planes, debris, the player (own body excluded). */
 export const WEAPON_RAY_GROUPS = groups(G.ALL, G.WORLD | G.PROP | G.PARKED | G.NPC | G.PLANE | G.DEBRIS | G.PLAYER);
@@ -85,6 +87,19 @@ export class Hitscan {
     return h;
   }
 
+  /**
+   * Z02: ground / water height for a thing at height y: exact near the camera or when y is close to the natural
+   * terrain there, else the natural terrain (pure, cheap). Far from the colliders the exact query is the analytic
+   * height + highway corridor sets: projectiles checked it every step (2 queries each), the aim march 60 per frame.
+   */
+  groundFor(x: number, z: number, y: number): number {
+    const { ctx } = this;
+    if (nearCamera(ctx, x, z)) return this.groundAt(x, z);
+    const o = ctx.origin.offset;
+    const nat = Math.max(naturalHeightAbs(x + o.x, z + o.z), CONFIG.world.waterLevel);
+    return y > nat + 90 ? nat : this.groundAt(x, z);
+  }
+
   /** Is (x, z) over water (lake / sea)? */
   waterAt(x: number, z: number): boolean {
     try {
@@ -104,11 +119,12 @@ export class Hitscan {
     for (let s = step; s <= range + step - 1; s += step) {
       const t = Math.min(s, range);
       const y = o.y + d.y * t;
-      if (y < this.groundAt(o.x + d.x * t, o.z + d.z * t)) {
+      // Z02: the crosshair's convergence only: natural terrain / sea level beyond the camera's colliders
+      if (y < skySurface(this.ctx, o.x + d.x * t, o.z + d.z * t)) {
         let a = prev, b = t;
         for (let i = 0; i < 5; i++) {
           const m = (a + b) * 0.5;
-          if (o.y + d.y * m < this.groundAt(o.x + d.x * m, o.z + d.z * m)) b = m;
+          if (o.y + d.y * m < skySurface(this.ctx, o.x + d.x * m, o.z + d.z * m)) b = m;
           else a = m;
         }
         return b;

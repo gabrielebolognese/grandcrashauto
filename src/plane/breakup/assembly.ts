@@ -150,6 +150,24 @@ export class Assembly {
   readonly recentVel = new THREE.Vector3();
   /** Spin sign for the severed-wing autorotation helper. */
   spinSign = 1;
+  /** Open ocean below: sinks out of the world (no seabed to stop on). */
+  abyss = false;
+
+  // Z02 (hitch-free far wrecks): a frozen piece is a Fixed body — no per-step work at all (Rapier reports a Fixed body as
+  // awake, so it must be skipped by this flag, not by isSleeping()).
+  frozen = false;
+  /** Frozen where it rested on real colliders (not lifted onto an estimated ground): may wake again when you come back. */
+  thawable = false;
+  /** Beyond CONFIG.breakup.far.radius of what you control and of the camera: no terrain / water queries per step. */
+  far = false;
+  /** Queued for a far ground check (ctx.tasks slice) / not before this plane time again. */
+  farQ = false;
+  farCheckT = 0;
+  /** Cached ground height under the centre of mass (NaN = unknown) and where / when it was sampled (LOCAL, shifted). */
+  groundY = NaN;
+  groundQx = 1e9;
+  groundQz = 1e9;
+  groundQt = -99;
 
   constructor(
     readonly id: number,

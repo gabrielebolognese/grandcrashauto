@@ -177,6 +177,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   fire), Spawn `strike.artillery`, command `strike` (alias `airstrike`), agent state `airstrikes`, Codex X05,
   fragment `public/endpoint/features/X05.md`. CONFIG.features.airstrikes.artillery.
 
+- **Z02 hitch fixes (T1 ask, hitch tour 2026-12-16)**:
+  - Breakup far wrecks: `Assembly.frozen` is a real field now (Fixed body → skipped in fixedUpdate AND postStep:
+    Rapier reports a Fixed body as awake, so `isSleeping()` never skipped them — every frozen piece re-queried
+    `terrain.waterAt` at 2 Hz, and originShift reset all water caches at once → 50–125 ms after far teleports).
+    originShift now SHIFTS the water / ground cache points. `farSweep()` every 15 steps (+ after a shift): pieces >
+    `CONFIG.breakup.far.radius` 420 m from the player focus (≈ Game's chain in `playerFocus()`) AND the camera get
+    `a.far` (no water / ground queries in the step); resting → `freeze()` in place (`thawable`), moving → `queueFar`
+    → ctx.tasks job 'breakup' (one `farCheck` per slice: exact ground + water, freeze when it reaches the ground, removed
+    when sunk at sea). Thaw (back to Dynamic) within `thawRadius` 220 m when `terrain.isReady` — only pieces frozen
+    where they rested, never retired wrecks or lifted ones. Near ground checks: `groundUnder` cache (1 m / 0.25 s),
+    `sunkBelow` re-samples fresh before acting; sleeping pieces never query. Retired pieces still airborne at 20 s
+    freeze on their next contact (hard cap 90 s) instead of hanging in the sky. `freeze()` captures the interp twice.
+  - `src/missiles/ground.ts`: `naturalHeightAbs` (sampleTerrain with `PAD_STATE.off` → never places airport cells on
+    the main thread), `skyGround` / `skySurface` (exact within 320 m of the camera, natural / sea level beyond),
+    `nearCamera`. Used by AirTraffic (falling / limping planes, the 2 s cruise-floor look-ahead), SkyFlights
+    (terrainFloor; far runway rolls ride `rw.elev`), MissileSystem.groundAt, Intercept.surface, weapons Hitscan (aim
+    march = skySurface; projectiles `groundFor(x, z, y)` = exact only within 90 m of the natural height).
+  - SkyFlights promotions / demotions are queued (`queueOp`, `Flight.qOp` 1 demote / 2 promote, checked by id at run
+    time) and run in a ctx.tasks job 'missiles' (~1 ms per frame, ≥ 1 op); spawn refill 12 flights per tick (was 24).
+  - PlaneSystem.updateBoardCandidate: no per-frame arrays. "planes 18 ms" in the first-jumbo frame = 4 catch-up steps
+    after the shader stall T1 fixed (warm group kept), not a one-time build; the lazy InstrumentPanel (first cockpit
+    view) is the only lazy build left there.
+
 ## Gotchas
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.

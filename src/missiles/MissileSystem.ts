@@ -14,6 +14,7 @@ import { steer, type GuidanceCfg } from './guidance';
 import { Intercept } from './Intercept';
 import { SkyFlights } from './SkyFlights';
 import { SkyImpostors } from './SkyImpostors';
+import { skyGround } from './ground';
 
 interface Missile {
   obj: THREE.Group;
@@ -1037,14 +1038,9 @@ export class MissileSystem implements IMissiles {
     if (m.t > 1.5 && m.pos.y < this.groundAt(m.pos.x, m.pos.z) + 1) this.detonate(m, m.pos, null, '');
   }
 
-  /** Ground height at a LOCAL point (0 when unknown). */
+  /** Ground height at a LOCAL point: exact near the camera, the natural terrain far away (Z02: no analytic hitches). */
   groundAt(x: number, z: number): number {
-    try {
-      const g = this.ctx.world.groundHeightAt(x, z);
-      return Number.isFinite(g) ? g : 0;
-    } catch {
-      return 0;
-    }
+    return skyGround(this.ctx, x, z);
   }
 
   private detonate(m: Missile, at: THREE.Vector3, target: SkyPlane | null, part: string): void {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 176 · 2026-12-16
+Endpoint version: 177 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -96,6 +96,8 @@ ffmpeg -i ref.mp4 -vf "fps=2,scale=480:-2,tile=4x4" -frames:v 1 ref-sheet.jpg
   smashes them to bits, and they stay broken.
 - **Wrecks stay:** after a respawn the old wreck stays where it crashed, and its fires fade slowly over a few
   minutes. The last 2 wrecks are kept (1 on low quality, 3 on high), so a new scene can fly past an earlier crash.
+  Pieces more than ~400 m from you settle where they lie and stop simulating (teleports stay smooth); a downed
+  airliner's wreck you come back to wakes up within ~200 m, so you can ram it or blow it around again.
 - **The camera is automatic and cinematic after a crash.** It follows the pieces, swings to the most interesting
   one (often the rear half), then rises into an aerial view of the wreck. Usually the best footage comes from
   leaving it alone.
@@ -2643,6 +2645,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v177 · 2026-12-16:** Teleporting far away no longer stutters when crashed planes or sky traffic are around: far wreck pieces settle where they lie (and wake up again when you come back within ~200 m), and new sky planes are brought in one per frame. Try it: shoot down an airliner, then teleport at 7000 -3000 and back.
 
 - **v176 · 2026-12-16:** Pedestrians now check only the crowds near them (sorted index) instead of every crowd in the city, and the last per-frame arrays in the people / character code are gone: steadier frame times when you drive through packed sidewalks or a concert crowd.
 

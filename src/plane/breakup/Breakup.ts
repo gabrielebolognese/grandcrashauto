@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../config';
 import { G, RAPIER, groups, type ColliderTag, type SurfaceMaterial } from '../../core/Physics';
 import type { GameEvents } from '../../core/events';
+import type { TaskHandle } from '../../core/Tasks';
 import type { GameContext, IBreakup, TrailHandle } from '../../game/contracts';
 import type { BlastInfo, CrashOutcome, ImpactInfo, ImpactSurface, PlaneTypeId, TrackedPlane, WreckPiece } from '../types';
 import { Assembly, PieceImpl } from './assembly';
@@ -155,6 +156,13 @@ export class Breakup implements IBreakup {
   private stepN = 0;
   private budgetBubbles = 0;
   private budgetSpray = 0;
+  // Z02 far wrecks: near / far sort every 15 steps (and right after an origin shift); far pieces that still move get
+  // their ground checked in ctx.tasks slices (one query per slice), never in the physics step.
+  private sweepIn = 0;
+  private farQA: Assembly[] = [];
+  private farQR: PlaneRT[] = [];
+  private farJob: TaskHandle | null = null;
+  private fPos = new THREE.Vector3();
   private mfFound = false;
   private mfNormal = new THREE.Vector3();
   private mfPoint = new THREE.Vector3();
@@ -204,9 +212,15 @@ export class Breakup implements IBreakup {
             a.comW.z -= dz;
             a.posPre.x -= dx;
             a.posPre.z -= dz;
-            a.waterQx = 1e9;
+            // Z02: the cached water / ground samples move with the piece (invalidating them made every far wreck piece
+            // query the analytic terrain in the same step after a teleport: 50–125 ms frames)
+            a.waterQx -= dx;
+            a.waterQz -= dz;
+            a.groundQx -= dx;
+            a.groundQz -= dz;
           }
         }
+        this.sweepIn = 0; // a teleport / long flight: sort near and far wreck pieces again at the next step
       }),
     );
     if (this.ctx.debug) {
@@ -220,6 +234,10 @@ export class Breakup implements IBreakup {
     this.clear();
     for (const off of this.offs) off();
     this.offs = [];
+    this.ctx.tasks?.cancel('breakup');
+    this.farJob = null;
+    this.farQA.length = 0;
+    this.farQR.length = 0;
   }
 
   // ═══════════════════════════════════ registration ═══════════════════════════════════
@@ -562,6 +580,10 @@ export class Breakup implements IBreakup {
     this.stepN++;
     this.harness?.fixed?.(dt);
     this.budgetSpray = 3;
+    if (--this.sweepIn <= 0) {
+      this.sweepIn = 15;
+      this.farSweep();
+    }
     for (const rt of this.planes) {
       rt.t += dt;
       this.syncTracked(rt);
@@ -574,7 +596,7 @@ export class Breakup implements IBreakup {
       }
       this.forces.gearUp = rt.gearUp;
       for (const a of rt.asms) {
-        if (a.removed) continue;
+        if (a.removed || a.frozen) continue; // Z02: a frozen wreck piece costs nothing (it used to re-query water at 2 Hz)
         a.read();
         a.vPre.copy(a.vel);
         a.wPre.copy(a.angvel);
@@ -591,8 +613,8 @@ export class Breakup implements IBreakup {
         if (!a.tracked) this.updateCcd(a);
         this.sumF.set(0, 0, 0);
         this.sumT.set(0, 0, 0);
-        // water
-        const wy = this.waterYFor(a, rt.t);
+        // water (far pieces keep their last level: the far check in ctx.tasks samples them)
+        const wy = a.far ? a.waterY : this.waterYFor(a, rt.t);
         if (wy !== null && a.comW.y - a.radius < wy) this.waterStep(rt, a, wy, dt);
         else a.wet = 0;
         // air (free pieces only)
@@ -649,49 +671,29 @@ export class Breakup implements IBreakup {
           a.removed = true;
           continue;
         }
-        // a wreck left in the world freezes where it settles (its ground colliders unload once you fly away)
-        const fr = a as unknown as { frozen?: boolean };
-        if (rt.plane.persistent && !rt.retired && !a.tracked && !fr.frozen && a.waterY === null) {
-          let gy = -1e9;
-          try {
-            gy = this.ctx.world.groundHeightAt(a.comW.x, a.comW.z);
-          } catch {
-            /* no ground info */
-          }
-          if (Number.isFinite(gy) && gy > -1e8 && a.comW.y < gy - 0.5) {
-            const t = a.body.translation();
-            a.body.setTranslation({ x: t.x, y: t.y + (gy + a.radius * 0.3 - a.comW.y), z: t.z }, true);
-            a.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
-            fr.frozen = true;
-            a.read();
-            a.interp.capture(a.pos, a.quat);
+        if (a.frozen) continue;
+        // a wreck left in the world freezes where it settles (its ground colliders unload once you fly away). Z02: only
+        // moving pieces near you check the ground here (cached, re-sampled before acting); far ones are the far
+        // sweep's (ctx.tasks), sleeping ones don't move.
+        const asleep = !a.tracked && a.body.isSleeping();
+        if (rt.plane.persistent && !rt.retired && !a.tracked && !a.far && !asleep && a.waterY === null) {
+          const gy = this.sunkBelow(a, rt.t, 0.5);
+          if (gy === gy) {
+            this.freeze(a, gy);
             continue;
           }
         }
-        if ((rt.retired || rt.plane.persistent) && !a.tracked && fr.frozen) continue;
         if (rt.retired && !a.tracked) {
-          if (fr.frozen) continue;
           // fell through unloaded ground: back on the terrain surface, then frozen
-          let gy = -1e9;
-          try {
-            gy = this.ctx.world.groundHeightAt(a.comW.x, a.comW.z);
-          } catch {
-            /* no ground info */
-          }
-          const sunk = Number.isFinite(gy) && gy > -1e8 && a.waterY === null && a.comW.y < gy - 0.3;
-          if (sunk) {
-            const t = a.body.translation();
-            a.body.setTranslation({ x: t.x, y: t.y + (gy + a.radius * 0.3 - a.comW.y), z: t.z }, true);
-            a.read();
-          }
-          if (sunk || a.body.isSleeping() || a.restT > 0.5 || a.speed < 1.5 || rt.retiredT > 20) {
-            a.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
-            fr.frozen = true;
-            a.interp.capture(a.pos, a.quat);
+          const gy = !a.far && !asleep && a.waterY === null ? this.sunkBelow(a, rt.t, 0.3) : NaN;
+          // still falling after 20 s: freeze it once it touches something (a mid-air freeze hung pieces in the sky)
+          const late = rt.retiredT > 20 && (a.cGap < 60 || rt.retiredT > 90);
+          if (gy === gy || asleep || a.restT > 0.5 || a.speed < 1.5 || late) {
+            this.freeze(a, gy);
             continue;
           }
         }
-        if (!a.tracked && a.body.isSleeping()) {
+        if (asleep) {
           a.cFrames = 0;
           a.sliding = false;
           continue;
@@ -733,6 +735,177 @@ export class Breakup implements IBreakup {
     if (this.focusT <= 0) this.updateFocus(false);
     this.harness?.update?.(dt, alpha);
     if (this.planes.length && this.planes.every((rt) => !rt.registered && rt.asms.length === 0 && rt.fires.length === 0)) this.prunePlanes();
+  }
+
+  // ═══════════════════════════════════ far wrecks (Z02: hitch-free) ═══════════════════════════════════
+  // Far from what you control there are no ground colliders and every terrain / water query runs the analytic height
+  // (+ highway corridor sets): a wreck left behind by a teleport used to cost 50–125 ms frames. Far pieces never query
+  // the ground in the physics step: resting ones freeze where they lie, moving ones are checked one per ctx.tasks slice.
+
+  /** ≈ Game's streaming focus (the terrain colliders live around it): what you control, else the camera. LOCAL. */
+  private playerFocus(out: THREE.Vector3): THREE.Vector3 {
+    const c = this.ctx;
+    try {
+      const rp = c.replay?.active ? c.replay.focus : null;
+      if (rp) return out.copy(rp);
+      const ctl = c.missiles?.focus;
+      if (ctl) return out.copy(ctl);
+      const mode = c.game.mode;
+      if (mode !== 'car' && mode !== 'plane') {
+        const p = c.control?.active?.focus;
+        if (p) return out.copy(p);
+      }
+      const w = c.walker?.focus;
+      if (w) return out.copy(w);
+      if (mode === 'plane') {
+        const o = c.planes?.cameraTarget?.object;
+        if (o) return o.getWorldPosition(out);
+      }
+      if (c.vehicle?.active && c.vehicle.object) return out.copy(c.vehicle.state.position);
+    } catch {
+      /* the camera then */
+    }
+    return out.copy(c.engine.camera.position);
+  }
+
+  /** Near / far sort of the free wreck pieces (every 15 steps and right after an origin shift). */
+  private farSweep(): void {
+    if (!this.planes.length) return;
+    const F = CONFIG.breakup.far;
+    const R2 = F.radius * F.radius;
+    const T2 = F.thawRadius * F.thawRadius;
+    const f = this.playerFocus(this.fPos);
+    const cam = this.ctx.engine.camera.position;
+    for (const rt of this.planes) {
+      for (const a of rt.asms) {
+        if (a.removed || a.tracked) continue;
+        const fx = a.comW.x - f.x, fz = a.comW.z - f.z;
+        const cx = a.comW.x - cam.x, cz = a.comW.z - cam.z;
+        const d2 = Math.min(fx * fx + fz * fz, cx * cx + cz * cz);
+        a.far = d2 > R2;
+        if (a.frozen) {
+          // a sky wreck you come back to wakes up (rams and blasts move it again) once its ground is there
+          if (a.thawable && !rt.retired && d2 < T2 && this.groundReady(a)) this.thaw(a);
+          continue;
+        }
+        if (!a.far) continue;
+        // out of the ground colliders' reach: a resting piece freezes where it lies, a moving one is checked in slices
+        if (a.body.isSleeping() || a.restT > 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(a, NaN);
+        else if (!a.farQ && rt.t >= a.farCheckT) this.queueFar(rt, a);
+      }
+    }
+  }
+
+  private queueFar(rt: PlaneRT, a: Assembly): void {
+    a.farQ = true;
+    this.farQA.push(a);
+    this.farQR.push(rt);
+    const j = this.farJob;
+    if (!j || j.done || j.cancelled) this.farJob = this.ctx.tasks.enqueue('breakup', this.farStep);
+  }
+
+  /** ctx.tasks job: one far piece per slice (a far ground query can take milliseconds). */
+  private farStep = (): boolean => {
+    while (this.farQA.length) {
+      const a = this.farQA.pop()!;
+      const rt = this.farQR.pop()!;
+      a.farQ = false;
+      if (a.removed || a.frozen || a.tracked || !a.far || !this.planes.includes(rt)) continue;
+      if (!this.ctx.physics.world.bodies.contains(a.body.handle)) continue;
+      this.farCheck(rt, a);
+      return this.farQA.length === 0;
+    }
+    return true;
+  };
+
+  /** A moving piece far from you: frozen once it reaches the ground (lifted back if it fell through), sunk at sea. */
+  private farCheck(rt: PlaneRT, a: Assembly): void {
+    a.read();
+    a.farCheckT = rt.t + CONFIG.breakup.far.recheckS;
+    const gy = this.groundUnder(a, rt.t, true);
+    if (!(gy === gy)) return;
+    let wy: number | null = null;
+    try {
+      wy = this.ctx.terrain?.waterAt?.(a.comW.x, a.comW.z) ?? null;
+    } catch {
+      wy = null;
+    }
+    if (wy !== null && wy > gy) {
+      // at sea out of sight: the water model takes it from here (its level stays put while far), gone once under
+      if (a.comW.y < wy - a.radius - 2) a.removed = true;
+      else a.waterY = wy;
+      return;
+    }
+    if (a.comW.y < gy + 0.5 || (a.speed < 1.5 && a.cGap < 30)) this.freeze(a, gy);
+  }
+
+  /** Ground height under the piece: the cached sample (< 1 m / 0.25 s old) unless `fresh`. NaN = unknown. */
+  private groundUnder(a: Assembly, t: number, fresh: boolean): number {
+    const dx = a.comW.x - a.groundQx;
+    const dz = a.comW.z - a.groundQz;
+    if (!fresh && dx * dx + dz * dz < 1 && t - a.groundQt < 0.25) return a.groundY;
+    a.groundQx = a.comW.x;
+    a.groundQz = a.comW.z;
+    a.groundQt = t;
+    let gy = NaN;
+    try {
+      gy = this.ctx.world.groundHeightAt(a.comW.x, a.comW.z);
+    } catch {
+      gy = NaN;
+    }
+    a.groundY = Number.isFinite(gy) && gy > -1e8 ? gy : NaN;
+    return a.groundY;
+  }
+
+  /** The ground height when the piece's centre of mass is more than `margin` under it (confirmed fresh), else NaN. */
+  private sunkBelow(a: Assembly, t: number, margin: number): number {
+    let gy = this.groundUnder(a, t, false);
+    if (!(gy === gy) || a.comW.y >= gy - margin) return NaN;
+    if (a.groundQt !== t) gy = this.groundUnder(a, t, true);
+    return gy === gy && a.comW.y < gy - margin ? gy : NaN;
+  }
+
+  /** Freeze a wreck piece (Fixed body: no per-step work); lifted onto the ground first when it sank under `gy`. */
+  private freeze(a: Assembly, gy: number): void {
+    if (a.frozen || a.removed || a.tracked) return;
+    let lifted = false;
+    if (gy === gy && a.comW.y < gy - 0.3) {
+      const t = a.body.translation();
+      a.body.setTranslation({ x: t.x, y: t.y + (gy + a.radius * 0.3 - a.comW.y), z: t.z }, true);
+      lifted = true;
+    }
+    if (a.ghostT > 0) this.setGhost(a, false);
+    a.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    a.frozen = true;
+    a.thawable = !lifted;
+    a.sliding = false;
+    a.cFrames = 0;
+    a.read();
+    // both samples: a frozen piece is never captured again (one capture left it blending between two poses)
+    a.interp.capture(a.pos, a.quat);
+    a.interp.capture(a.pos, a.quat);
+  }
+
+  /** A piece frozen where it rested, near you again: dynamic once more (its colliders are back). */
+  private thaw(a: Assembly): void {
+    a.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    a.frozen = false;
+    a.thawable = false;
+    a.far = false;
+    a.restT = 0;
+    a.fallT = 0;
+    a.cGap = 0;
+    a.read();
+    a.interp.capture(a.pos, a.quat);
+    a.interp.capture(a.pos, a.quat);
+  }
+
+  private groundReady(a: Assembly): boolean {
+    try {
+      return this.ctx.terrain?.isReady?.(a.comW.x, a.comW.z, Math.min(24, a.radius)) ?? false;
+    } catch {
+      return false;
+    }
   }
 
   // ═══════════════════════════════════ splitting ═══════════════════════════════════
@@ -2044,8 +2217,8 @@ export class Breakup implements IBreakup {
         this.ctx.fx.bubbles?.(this.v1.set(a.comW.x, a.waterY, a.comW.z), Math.min(4, 0.5 + a.radius * 0.3));
       }
       // only the open ocean has an abyss — lakes and shallows keep their bed (pieces must not fall through the ground)
-      if (depth > cfg.abyssDepth && !(a as unknown as { abyss?: boolean }).abyss && this.overDeepOcean(a.comW.x, a.comW.z, a.waterY)) {
-        (a as unknown as { abyss?: boolean }).abyss = true;
+      if (depth > cfg.abyssDepth && !a.abyss && this.overDeepOcean(a.comW.x, a.comW.z, a.waterY)) {
+        a.abyss = true;
         const none = groups(0, 0);
         for (const c of a.colliders) if (c) c.setCollisionGroups(none);
       }

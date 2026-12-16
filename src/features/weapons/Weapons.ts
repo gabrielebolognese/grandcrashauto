@@ -1062,8 +1062,8 @@ export class Weapons implements IWeapons {
       this.onContact(i, def, kind, _p, _n, _d, hit.collider, hit.body, dt);
       return;
     }
-    // analytic ground / water (beyond streamed colliders)
-    const gy = this.hs.groundAt(P.px[i], P.pz[i]);
+    // analytic ground / water (beyond streamed colliders; Z02: exact only when it is low there)
+    const gy = this.hs.groundFor(P.px[i], P.pz[i], P.py[i]);
     if (P.py[i] < gy) {
       _p.set(P.px[i], gy, P.pz[i]);
       _n.set(0, 1, 0);
