@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 535 · 2026-12-16
+Endpoint version: 536 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4576,6 +4576,65 @@ Filmable scenes:
   the storm wind; the towers' lanterns glow at night).
 - "Crystal night": `night; drive style crystal speed 30; wait 10` (glowing seams, sparkles, shard clusters).
 
+### R03 · Railways & trains (rails)
+
+Long trains run on rail lines, from the first second. Until the road network streams real rail lines, the railway is
+the **Lakeside Loop**: a 9.1 km closed loop through the farmland north-east of the city (absolute centre ≈ 2600,
+−2600; teleport place `rails.lakeside`, or `train go`), on embankments and over viaducts where the ground dips, with
+gentle sweeps and four tight curves (≈ 290 m radius). Ambient trains run on it whenever you are within 2.5 km (1 / 2 / 3
+by quality tier), all in one direction, keeping their distance and slowing for the curves; they honk when they pass
+near the camera.
+
+**Consists:** freight (a 120 t art-deco diesel + 12–40 wagons: boxcars 40 t, tank wagons 80 t that **explode**,
+container flats 30 t carrying two 8 t containers, hoppers 70 t), container trains, tank trains, passenger trains (loco
++ coaches, windows lit at night) and the streamlined **express** (8 cars, 400 t, up to 320 km/h; it only reaches that
+where the line allows). Physics is 1D along the line (traction `min(P/v, μ·m·g)`, brakes 0.9 / 1.6 m/s², rolling,
+drag, grade); safe curve speed `√(1.4·R)`, above **2.2×** that the train leaves the rails.
+
+**What you can do to a train:**
+- **Block it**: a ≥ 20 t thing on the rails (a tanker truck, another train) derails it at contact; the AI driver sees
+  it 30 m ahead, slams the emergency brake and holds the horn, too late. Anything lighter (cars, you) is **launched**.
+- **Break the rail** (`train break`, or any blast that wrecks a 50 m rail segment — D01 structures, hp 300): the
+  next train over it derails; broken rail is drawn twisted and heaved.
+- **Too fast into a curve** → derail. **Blow a car** (big blasts lift the train off the rails).
+- **Runaway** (V / `train runaway`): brakes cut, lever jammed at full power, horn stuck, sparks from every wheel,
+  until the first tight curve throws it off.
+- **Derailment**: the front cars become physics bodies keeping their speed, joined by couplers that snap (70° or
+  after 0.8–3 s); the loco digs in, the cars pile into it in a zigzag, roll down the embankment; tank wagons cook off
+  one after another (D01 secondary blasts r 35); containers tumble off as 8 t boxes and burst into crates; hard hits
+  crush what they land on. Slow-mo + director beat (`bigMoment` kind `derail`). Max 24 dynamic cars (phones 10); the
+  rest of a long train stops on the rails.
+
+**Drive a locomotive** (player mode `train`): Tab ▸ Become ▸ Other ▸ Locomotive (or `become rails.loco`, or
+`train ride` = the nearest train's loco). W / S move the lever (power up, below zero the brake), Space / pad B / RT
+emergency brake, H horn, V runaway, C camera (chase / cab / wheel-side), F get off when stopped (your car waits
+beside the loco), X blow the loco, R back on the rails at the nearest intact point. Phone: stick = lever, HORN,
+RUNAWAY, E-BRAKE, GET OFF. The cab HUD shows speed, the lever, the next curve's limit (blinks when you are too
+fast), OBSTACLE / RUNAWAY / DERAILED tags. Embankments are solid near you: drive up onto the rails and park on them.
+
+Commands:
+- `train spawn freight|passenger|express|container|tanker [cars N] [speed KMH] [ahead M]` — on the nearest line,
+  M m (default 650) ahead of the camera along the line, rolling toward the camera.
+- `train …` commands act on the train you drive, else the one you last spawned, else the nearest.
+- `train ride` — become that train's loco. `train speed KMH` — set its speed now.
+- `train block [M]` — a tanker truck (semi + 32 t tank trailer) parked across the rails M m (default 500) ahead of the
+  nearest train. `train break [M]` — break the rail M m (default 300) ahead of it.
+- `train derail` · `train runaway` · `train stop` (emergency brake) · `train horn [S]` · `train lever -1..1` ·
+  `train explode [car N]` · `train clear` (ambient trains go) · `train go` (teleport beside the Lakeside Loop) ·
+  `train stats`.
+- Driving: `gas S` / `brake S` move the lever (W / S) in the locomotive.
+- Spawn ▸ Trains: `spawn rails.freight|rails.passenger|rails.express|rails.container|rails.tanker`.
+- God menu ▸ Chaos ▸ Trains: Drive a locomotive, Freight vs tanker truck, Runaway train, Break the rail, Derail.
+- Events `rails.derail {position, speed, cars}`, `rails.horn {position, on}`, `rails.crossing`.
+- `gca.json().features.rails` → `{ lines, trains, cars, derails, dynamic, launched, horn, nearest: { kind, cars, kmh,
+  derailed, runaway, you } }`.
+
+Filmable scene (≈ 25 s): `train go; wait 3; train spawn freight cars 24 speed 110; wait 1; train block 600; cam orbit;
+wait 22` — the freight comes round the bend at 110 km/h, honks, brakes in a shower of sparks, ploughs the tanker
+(fireball), leaves the rails and folds into an accordion of boxcars while the tank wagons go off one by one.
+Runaway: `train go; wait 3; train spawn freight cars 12 speed 60 ahead 300; wait 1; train ride; wait 1; train
+runaway; wait 25`.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -7118,6 +7177,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v536 · 2026-12-16:** A 9 km rail loop north-east of the city with freight, passenger and express trains. Tab ▸ Become ▸ Other ▸ Locomotive to drive one (W/S lever, Space e-brake, H horn, V runaway), or Tab ▸ Chaos ▸ Trains ▸ Freight vs tanker truck to watch one plough a tanker and fold into an accordion.
 
 - **v535 · 2026-12-16:** Where roads of two biome styles meet, their colours (pavement, lines, verges) now blend over 200 m into the junction instead of switching abruptly. Drive any road across a biome border to see it (roadstyle tells you which style you are on).
 

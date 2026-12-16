@@ -1,0 +1,159 @@
+/* R03 · locomotive cab HUD (src/features/rails/hud.ts). No backdrop-filter (forces a read-back over the canvas). */
+.rl-hud {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 14px);
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+  font: 600 12px/1.25 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #fff8ee;
+  text-shadow: 0 1px 2px rgba(10, 18, 34, 0.55);
+  user-select: none;
+}
+.rl-hud.on {
+  display: block;
+  animation: rl-in 0.35s ease-out;
+}
+@keyframes rl-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+#ui-root.ui-hidden .rl-hud,
+#ui-root.replaying .rl-hud {
+  display: none;
+}
+.rl-body {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(58, 30, 26, 0.86), rgba(34, 20, 22, 0.9));
+  border: 1px solid rgba(255, 214, 170, 0.35);
+  box-shadow: 0 8px 22px rgba(8, 14, 30, 0.35);
+}
+.rl-lever {
+  position: relative;
+  width: 22px;
+  min-height: 92px;
+  border-radius: 8px;
+  background: rgba(255, 244, 224, 0.14);
+  border: 1px solid rgba(255, 244, 224, 0.35);
+  overflow: hidden;
+}
+.rl-zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.rl-fill {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 50%;
+  height: 0;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #ffe39a, #ffb38a);
+  transition: height 0.08s linear, bottom 0.08s linear;
+}
+.rl-fill.brake {
+  background: linear-gradient(180deg, #ff8f7a, #e2251f);
+}
+.rl-fill.run {
+  background: repeating-linear-gradient(45deg, #ffcc4d 0 6px, #2c1a00 6px 12px);
+  animation: rl-blink 0.5s steps(2) infinite;
+}
+.rl-lab {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font: 800 9px/1 system-ui, sans-serif;
+  opacity: 0.75;
+}
+.rl-p { top: 3px; }
+.rl-b { bottom: 3px; }
+.rl-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 150px;
+}
+.rl-name {
+  font: 800 10px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffd8b8;
+}
+.rl-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.rl-kmh {
+  font: 800 34px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.rl-unit {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.rl-lim {
+  min-height: 15px;
+  font-size: 11px;
+  color: #ffe39a;
+}
+.rl-lim.over {
+  color: #ff7a6b;
+  animation: rl-blink 0.6s steps(2) infinite;
+}
+.rl-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.rl-tags b {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font: 800 9px/1.5 system-ui, sans-serif;
+  letter-spacing: 0.05em;
+  background: rgba(255, 255, 255, 0.16);
+}
+.rl-tags .run,
+.rl-tags .der {
+  background: #e2251f;
+}
+.rl-tags .eb,
+.rl-tags .obs {
+  background: #ff9a3c;
+  color: #2c1a00;
+  text-shadow: none;
+}
+.rl-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+@keyframes rl-blink {
+  50% { opacity: 0.45; }
+}
+@media (pointer: coarse) {
+  .rl-hud {
+    left: auto;
+    right: calc(env(safe-area-inset-right, 0px) + 110px);
+    bottom: auto;
+    top: calc(env(safe-area-inset-top, 0px) + 58px);
+  }
+  .rl-hint {
+    display: none;
+  }
+  .rl-kmh {
+    font-size: 28px;
+  }
+}

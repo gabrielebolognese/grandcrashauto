@@ -551,18 +551,21 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   /**
    * An AI semi + `kind` trailer at `pose` (snapped onto the road along it), cruising at `speed` m/s (0 = parked).
    * Over the cap the oldest AI rig is let go (it stays as parked wrecks / trucks for the fleet to clean up).
+   * `snap` false (R03 `train block`): exactly at `at` / `yaw` (parked across the rails), no road snap.
    */
-  spawnAi(kind: RigKind, at: THREE.Vector3, yaw: number, speed: number): AiRig | null {
+  spawnAi(kind: RigKind, at: THREE.Vector3, yaw: number, speed: number, snap = true): AiRig | null {
     const fleet = this.fleetSys;
     const spec = trailerFor(kind);
     if (!fleet || !spec) return null;
     let pos = at;
-    try {
-      const p = this.ctx.world.findRespawn(at, yaw);
-      pos = _p.set(p.position.x, p.position.y, p.position.z);
-      yaw = p.yaw;
-    } catch {
-      /* no road: where asked */
+    if (snap) {
+      try {
+        const p = this.ctx.world.findRespawn(at, yaw);
+        pos = _p.set(p.position.x, p.position.y, p.position.z);
+        yaw = p.yaw;
+      } catch {
+        /* no road: where asked */
+      }
     }
     while (this.ai.length >= this.aiCap()) this.letGo(this.ai[0]);
     const h = fleet.spawn(SEMI_ID, { position: { x: pos.x, y: pos.y, z: pos.z }, yaw }, { ai: speed > 0 ? 'cruise' : 'parked', speed, physics: true });
