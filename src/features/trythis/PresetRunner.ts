@@ -38,6 +38,14 @@ export interface RunSpec {
 
 export type Phase = 'idle' | 'warp' | 'countdown' | 'live';
 
+/** What the runner needs from the feature: saving the snapshot, and the aftermath card's two buttons. */
+export interface RunnerHooks {
+  /** Persist the snapshot (null = none) so a session that ends mid-preset gives the world back on the next boot. */
+  persist(s: Snapshot | null): void;
+  again(): string;
+  remix(): string;
+}
+
 const OWNER = 'trythis';
 const _h = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
@@ -89,11 +97,18 @@ export class PresetRunner {
   private offs: (() => void)[] = [];
   private bound = false;
 
+  /** liveT of the latest bigMoment; the aftermath card was offered this run. */
+  private lastBig = -1;
+  private ended = false;
+
   constructor(
     private ctx: GameContext,
-    /** Persist the snapshot (null = none) so a session that ends mid-preset gives the world back on the next boot. */
-    private persist: (s: Snapshot | null) => void,
+    private hooks: RunnerHooks,
   ) {}
+
+  private persist(s: Snapshot | null): void {
+    this.hooks.persist(s);
+  }
 
   init(saved: Snapshot | null): void {
     const { ctx } = this;
@@ -112,6 +127,7 @@ export class PresetRunner {
       ctx.events.on('bigMoment', (e) => {
         if (this.phase !== 'live' || (Number(e.predictedAt) > 0)) return;
         this.bigs++;
+        this.lastBig = this.liveT;
         if (this.firstBig < 0) this.firstBig = this.liveT;
       }),
       ctx.events.on('weaponFired', () => {
@@ -147,6 +163,9 @@ export class PresetRunner {
     this.climaxed = false;
     this.bigs = 0;
     this.firstBig = -1;
+    this.lastBig = -1;
+    this.ended = false;
+    this.view?.hideEnd();
     this.liveT = 0;
     this.t = 0;
     const armed: TeleportOpts = {
@@ -249,7 +268,10 @@ export class PresetRunner {
     if (this.touched) {
       this.touched = false;
       this.idleT = 0;
+      if (this.view?.endShown) this.view.hideEnd();
     } else this.idleT += rdt;
+    // the dust settled after the big moment(s): what that was, and the next one in one tap
+    if (!this.ended && (this.bigs > 0 || this.climaxed) && this.liveT >= 10 && this.liveT - Math.max(this.lastBig, 0) >= 5) this.offerEnd();
     if (!this.climaxed) {
       const idleMax = this.spec.escalateAfter ?? (Number(TRY.escalateAfter) || 12);
       if (this.idleT >= idleMax || (this.bigs === 0 && this.liveT >= (Number(TRY.forceAfter) || 30))) this.escalate(this.idleT >= idleMax ? 'idle' : 'force');
@@ -314,7 +336,7 @@ export class PresetRunner {
     this.rampT = -1;
     this.holding = true;
     ctx.game.holdTimeScale(OWNER, Number(TRY.settleScale) || 0.2);
-    if (!this.view) this.view = new Countdown(() => this.cancel());
+    if (!this.view) this.view = new Countdown(() => this.cancel(), () => this.endPick('again'), () => this.endPick('remix'));
     this.view.show(s.icon, s.title, s.aim, s.gradient[0], s.gradient[1], this.phone(), ctx.input.lastDevice);
     this.view.step(3);
     this.shown = 3;
@@ -384,6 +406,22 @@ export class PresetRunner {
     this.runScript(s.climax);
     this.ctx.events.emit('trythis.climax', { id: s.id, why });
     return `climax: ${s.climaxText} (${s.climax})`;
+  }
+
+  /** The aftermath card (not while filming: rec mode keeps the frame clean). */
+  private offerEnd(): void {
+    this.ended = true;
+    const s = this.spec;
+    if (!s || !this.view || this.ctx.ui.recMode) return;
+    const t = Math.round(this.liveT);
+    const stats = this.bigs > 0 ? `💥 ×${this.bigs} big moment${this.bigs > 1 ? 's' : ''} · ${t} s` : `${t} s`;
+    this.view.showEnd(s.icon, s.title, stats, s.gradient[0], s.gradient[1], 9000);
+  }
+
+  private endPick(k: 'again' | 'remix'): void {
+    uiSound('confirm');
+    const r = k === 'again' ? this.hooks.again() : this.hooks.remix();
+    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: `⚠ ${r.slice(6).trim()}`, ms: 2000 });
   }
 
   private finishLive(): void {

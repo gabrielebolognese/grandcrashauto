@@ -35,6 +35,7 @@ const WHERE: Record<string, string> = {
   'violet-dogfight': 'over the violet forest', refinery: 'at the refinery', 'storm-concert': 'at the concert in a thunderstorm',
   'meteor-hunt': 'on the sunset highway', 'neon-rush': 'in the neon realm', fireworks: 'over the fireworks factory', skyfall: 'downtown',
   apocalypse: 'at the end of the world', roadtrain: 'on the rush-hour highway', 'nuke-jam': 'in a 3 km traffic jam',
+  'crown-fire': 'in a burning forest', 'silo-chain': 'at a lamp-lit farm',
 };
 
 export function whereOf(p: Preset): string {

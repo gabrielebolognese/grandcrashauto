@@ -108,7 +108,11 @@ class TryThis implements FeatureSystem, TryThisApi {
 
   constructor(private ctx: GameContext) {
     this.store = ctx.save.feature<TrySave>(NAME, DEFAULTS);
-    this.runner = new PresetRunner(ctx, (s) => this.store.update((d) => (d.snap = s)));
+    this.runner = new PresetRunner(ctx, {
+      persist: (s) => this.store.update((d) => (d.snap = s)),
+      again: () => this.run('again'),
+      remix: () => this.run('remix'),
+    });
   }
 
   init(): void {

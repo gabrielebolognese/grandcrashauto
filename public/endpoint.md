@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 332 · 2026-12-16
+Endpoint version: 333 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2161,7 +2161,9 @@ Cards: **↻ Again** (the last one), **🎬 Director's pick** (a remix that chan
 (two presets fused: place, time and weather from the first, the machine and the ending from the second, plus one
 chaos event 6 s after GO; never one of your last five fusions; the card's command replays the exact one), then the
 presets. A preset whose features are missing is hidden (greyed "coming soon" with `?debug`). SURPRISE ME (G01) rolls
-a Try this! preset one time in four.
+a Try this! preset one time in four. When the dust settles (5 s after the last big moment, ≥ 10 s after GO) a small
+**aftermath card** offers "That was: … · 💥 ×N" with **↻ Again** and **🔀 Remix** buttons (any input hides it; never in
+recording mode, so `rec on` keeps the frame clean).
 
 | Command | Effect |
 |---|---|
@@ -2198,6 +2200,8 @@ countdown, t (s since GO), climaxed, bigMoments, firstBigAt, settingsHeld, queue
 | `apocalypse` | chaos Apocalypse + one of everything, you in a Hammerhead at 600 m. Climax: an extinction meteor | ~40 s |
 | `roadtrain` | 17:36 rush hour in a 53 m road train. Climax: full throttle, a hard bend and a brake: the jackknife | ~30 s |
 | `nuke-jam` | the tail of a 3 km jam in a coupe. Climax (8 s): a nuclear flash 1.6 km ahead | ~25 s |
+| `crown-fire` | 21:30 in the forest on foot, a 220 m fire front racing at you through the crowns. Climax (14 s): a burning jumbo falls into the fire, a 400 m front | ~40 s |
+| `silo-chain` | 21:00 at a lamp-lit farm gate in a muscle car, the silo row lit 2.5 s after the warp. Climax: a meteor on the farm, then you floor it | ~30 s |
 
 Filmable scene (complete clip, the preset's own director shots): `preset stadium-meteor; wait 16` — or
 `rec on; preset pileup; wait 30` (do nothing: the brakes fail at ~12 s and the tanker ploughs into the pileup).
@@ -4565,6 +4569,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v333 · 2026-12-16:** When a Try this! scene calms down, an aftermath card says what that was (💥 ×N big moments) with ↻ Again and 🔀 Remix buttons. Two new presets in Tab → Chaos → Try this!: Crown fire at night (a fire front racing through the forest at you) and Harvest moon silo chain (preset crown-fire / preset silo-chain).
 
 - **v332 · 2026-12-16:** New Try this! row first in Tab / GOD / ☰ → Chaos: one tap warps you into a ready-made disaster (200-car foggy pileup in a tanker, jumbo into a titan tree, hero vs 12 jets, meteor on the packed concert, night dogfight over the violet forest, tanker into a refinery and 8 more) with a 3-2-1 in slow motion; do nothing and it ends in destruction on its own. REMIX fuses two, Director's pick changes daily, R gives your own world back. gca: preset list / preset pileup / preset remix 42.
 
