@@ -40,6 +40,8 @@ export interface GodHost {
   prefetch?(ax: number, az: number): void;
   /** G14: a card's extra button (Copy link · Share · Delete): run it, toast, rebuild the tab. */
   runExtra?(card: Card, a: CardExtra): void;
+  /** G11: cards beside SURPRISE ME / TOUR in a tab's first row (the Codex: ✨ WHAT'S NEW). */
+  leadCards?(tab: TabId): Card[];
   /** G11: TRY IT of a Codex card (closes the menu). False when the card is no Codex page. */
   tryCodex?(card: Card | null): boolean;
   /** G11: what a Codex page needs (live bindings, NEW, the TRY IT caption); null without the Codex feature. */
@@ -222,8 +224,9 @@ export class GodView {
       // G02: the arrival / as chips on top of the Teleport tab (pick them first, then tap a place)
       if (TOOLBAR_TABS.has(host.tab)) frag.append(h('div', { class: `gm-tools gm-tools-${host.tab}` }, ...(OPTIONS[host.tab] ?? []).map((o) => this.optRow(o.key, o.label, o.chips))));
       const cards = host.cards(host.tab);
-      const first = [host.surpriseCard(), ...host.recents(host.tab)];
-      frag.append(this.row(first.length > 1 ? 'Recent' : '', first, 'gm-first'));
+      const rec = host.recents(host.tab);
+      const first = [host.surpriseCard(), ...(host.leadCards?.(host.tab) ?? []), ...rec];
+      frag.append(this.row(rec.length ? 'Recent' : '', first, 'gm-first'));
       const favs = host.favs(host.tab);
       if (favs.length) frag.append(this.row('★ Favourites', favs, 'gm-favs'));
       if (!cards.length) {

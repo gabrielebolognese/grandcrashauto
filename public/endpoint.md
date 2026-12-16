@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 275 · 2026-12-16
+Endpoint version: 276 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1896,7 +1896,11 @@ page, TRY IT is pinned at the bottom of the sheet.
 the arrival), a cinematic title card with the feature's name and pitch between them, **slow motion on the big hit of
 each scene** (the first explosion / break / big moment after 1.2 s), a closing card, then the controls are yours.
 Any key, tap or pad button stops it at once (that press does nothing else). A self-running trailer of the whole game,
-different every time; the seed makes it repeatable.
+different every time; the seed makes it repeatable. A chip on top says which scene is playing, with a thin line that
+fills over the scene's 20 s.
+
+**✨ WHAT'S NEW** (gold card beside the tour, only when there is something new): every page added since your last
+visit, played the same way: the reel of what landed today (`codex tour new`).
 
 | Command | Effect |
 |---|---|
@@ -1905,9 +1909,10 @@ different every time; the seed makes it repeatable.
 | `codex open <id>` · `codex close` | the page in the god menu (film the manual itself; the world runs at 15 % behind it) |
 | `codex show <id>` | the page as text (controls per device, the caption, the script) |
 | `codex tour [n] [seed]` · `codex stop` | SURPRISE TOUR (default 5 scenes; `codex tour 5 42` = the same reel every time); prints the scene list |
+| `codex tour new` | WHAT'S NEW: every page added since the last Codex visit (with a TRY IT scene), back to back |
 | `codex new` · `codex missing` | pages added since the last visit · feature ids without a page |
 
-`gca.json().features.codex` = `{ open, entries, new, missing, lastTry, tour: { phase, scene, of, id, seed } | null, tours }`.
+`gca.json().features.codex` = `{ open, entries, new, missing, lastTry, tour: { phase, scene, of, id, seed, again } | null, tours }`.
 Events for other features: `codex.tried { id, script }`, `codex.tour { on, scene, of, id }`.
 
 Filmable scenes:
@@ -3918,6 +3923,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v276 · 2026-12-16:** Open the Codex (F1, or ☰ → Codex) after an update and a gold ✨ WHAT'S NEW card plays every page added since your last visit back to back, with title cards and slow-mo on each big hit (codex tour new); the tour chip now shows a progress line per scene.
 
 - **v275 · 2026-12-16:** Press F1 or / (pad View + D-pad ↓, phone ☰ → Codex) for the Codex: every feature's page with controls for your device and its live keys, NEW badges for what landed since your last visit, and TRY IT (or T / pad X) that drops you straight into the scene with the key to press. The 🎬 SURPRISE TOUR card plays 5 random TRY IT scenes as a self-running trailer (codex tour 5).
 

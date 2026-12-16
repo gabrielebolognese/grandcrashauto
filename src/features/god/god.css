@@ -1365,3 +1365,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* G11: the Codex tab's lead cards: SURPRISE TOUR (night-sky lilac → aqua) and ✨ WHAT'S NEW (gold) */
+.feat-god .gc-surprise[data-key='surprise:tour'] {
+  background: linear-gradient(115deg, #3b3170 0%, #6a55b8 35%, #b8a6e8 70%, #5cc8d6 100%);
+  background-size: 180% 100%;
+  box-shadow: 0 8px 22px rgba(106, 85, 184, 0.45), inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.feat-god .gc-surprise[data-key='surprise:tour'] .gc-nm {
+  text-shadow: 0 1px 3px rgba(20, 14, 60, 0.5);
+}
+.feat-god .gc-surprise[data-key='surprise:new'] {
+  background: linear-gradient(115deg, #ff9f43 0%, #ffc857 40%, #ffe39a 75%, #fff4c8 100%);
+  background-size: 180% 100%;
+  color: #4a2c00;
+  box-shadow: 0 8px 22px rgba(255, 180, 60, 0.5), inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+.feat-god .gc-surprise[data-key='surprise:new'] .gc-nm {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.feat-god .gc-surprise[data-key='surprise:new'] .gc-ht {
+  color: rgba(74, 44, 0, 0.85);
+}

@@ -440,6 +440,34 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     return card;
   }
 
+  /** G11 · ✨ WHAT'S NEW beside the tour: the pages added since your last visit, played as a reel. */
+  leadCards(tab: TabId): Card[] {
+    if (tab !== 'codex') return [];
+    const cx = this.ctx.features.codex;
+    const n = cx ? cx.newScenes().length : 0;
+    if (!n) return [];
+    return [
+      {
+        key: 'surprise:new',
+        tab: 'codex',
+        id: 'new',
+        group: 'Surprise',
+        groupRank: -1,
+        icon: '✨',
+        name: "WHAT'S NEW",
+        hint: `${n} new scene${n > 1 ? 's' : ''} since your last visit`,
+        detail: `Everything that landed since you last opened the Codex, played back to back as a reel: ${cx!.newScenes().map((e) => e.title).join(' · ')}. Any key, tap or button gives you the controls back.`,
+        kind: 'surprise',
+        feature: 'codex',
+        hay: hayOf('new whats new reel tour codex'),
+        accent: '#ffe39a',
+        goLabel: 'Play the reel',
+        command: () => 'codex tour new',
+        run: () => cx!.tourNew(),
+      },
+    ];
+  }
+
   /** G11 · The Codex tab's first card: SURPRISE TOUR (5 random TRY IT scenes back to back, a trailer of the game). */
   private tourCard(): Card {
     const n = 5;

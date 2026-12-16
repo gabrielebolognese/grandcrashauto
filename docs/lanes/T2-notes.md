@@ -285,6 +285,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   TOOLBAR_TABS: phones = one swipe row, the bottom bar skips them), Spawned group (↻ Again, Clear), live banner +
   tab badge, pad LT/RT = count; GodMenu card cache keys on `spawn.version`.
 
+- **G11 Codex** (feature `src/features/codex/`, name 'codex', ids ['G11'], slot postCamera, `ctx.features.codex:
+  CodexApi`; config `CONFIG.features.codex`; save `codex` {seen, seeded, tours}). The pages render INSIDE the god menu's
+  Codex tab (no second overlay): `god/tabs/codex.ts` = card builder (fixed category order, Basics first, Debug last;
+  `Card.fresh` = NEW badge; ?debug adds a "Missing (debug)" group from `codex/missing.ts`) + `codexPage()` (header,
+  pitch, 3-column controls table PC/Pad/Phone, `mine` highlighted, phones: mine first + stacked; live keys from
+  `codex/keys.ts liveRows` = `input.bindings()` at render time; 🎥 Film it; TRY IT with the caption text). GodView:
+  `gm-codex` class (list rows + wider page), `showDetail` of a codex card on desktop = the page preview (`renderCodex(c,
+  false)`), `showPage` = page mode (Esc / B back to the list; keyboard / pad focus jumps to `.gx-try`), GodHost
+  `leadCards` / `tryCodex` / `codexEnv`. GodMenu: `openCodex(id?)` (GodApi), `syncVisit()` after every open / close /
+  setTab (visit = menu open on the codex tab → `codex.visit(on)`; NEW = not in the baseline snapshot taken when the
+  visit started; the visit end writes every id to `seen`), F1 (close on the codex tab, else switch) / `/` (focus the
+  search) / T (TRY IT on a codex row or page) in onKey, pad X = TRY IT, `extraVersion('codex')` = codex.visits, tab
+  badge "N new", search from the codex tab = codex results first, first row = 🎬 SURPRISE TOUR (`tourCard`) + ✨
+  WHAT'S NEW (`leadCards`, only with new scenes). `Codex.ts`: action `god.codex` (F1, Slash, pad CODEX, ui), first
+  boot seeds `seen` with everything (NEW = what lands after), `tryIt(q, {fresh})` (resolve id / core.<q> / title /
+  id segment; `entries.ts liveScript` rebuilds core.towers' nearest tower; closes the menu; fresh = `cancel` the old
+  queue; caption DOM `.feat-codex .cx-cap` after the warp lands, text = `entry.caption[dev]` (CodexEntry augmented
+  with `caption` / `icon`) → first live key → first controls segment), tours (`tour(n, seed)` seeded mulberry32 over
+  the id-sorted pool; `tourNew()`; `TOUR_SKIP` regex drops UI scripts; phases intro → card 1.2 s → scene 20 s real,
+  clock paused while `teleport.busy` → outro; slow-mo hold 'codex.tour' on the first big event ≥ 1.2 s into a scene;
+  window capture keydown / pointerdown + raw pad edges stop it (armed after 0.6 s, the press is swallowed); `cancel`
+  on stop). `entries.ts`: the 15 pre-part-4 pages (core.explode is T1's: registered only if absent). Commands `try`
+  (override, registered in create()), `codex [search|open|close|show|tour [n] [seed]|tour new|stop|new|missing]`,
+  agent state `codex`, events `codex.tried`, `codex.tour`. Fragment `public/endpoint/features/G11.md`; endpoint §1
+  rule "if unsure, try <id>" + §6 try/codex lines.
+
 ## Gotchas
 - Python edits on this Windows box: `open(p, 'w')` writes CRLF. Always `open(p, 'w', encoding='utf-8', newline='')`.
 - A freeze stops `wait` (the agent's clock is game time): `bullettime freeze N` (real seconds) exists for scripts.
@@ -377,9 +403,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   override: true, title, icon, feature: 'skyrain', weight 1.3, minLevel 3, place: 'land', run → start the timed rain at
   `where.position` }` to replace F06's fleet-based fallback (src/features/chaos/catalog.ts 'rain'). The override keeps
   the same "Trigger now" card (`chaos.event.rain`).
-- G11 plugs into G01: replace `tabs/codex.ts` (card builder, same Card model), OPTIONS chips in `model.ts` (+
-  `TOOLBAR_TABS`), own feature folder like G02's `teleport` / G04's `spawn`. The god menu has no Screen/MenuNav
-  integration (by design).
+- G11 left: other lanes may add `caption: { pc, pad, phone }` / `icon` to their registerCodex (module augmentation
+  in `codex/entries.ts`); until then the caption falls back to the first live key / first controls segment. Short
+  looping preview clips per entry (spec: later). Tour scenes don't `despawn all` between them (spec: scripts are
+  reset-safe themselves).
 - G04 left: Z05 (`ctx.physicsBudget`) / Z07 (`quality.current.spawnedCap`) adapters in `spawn/budget.ts` (TODO): when
   they land, check `track()` owner 'god' shows in `stats.byOwner.god` and evicted wrecks go to Z05's freeze instead of
   despawn. G06 / G08 want `SpawnAt.rotation/scale/frozen` + `SpawnHandle.object/setFrozen` (T1 registry, additive).

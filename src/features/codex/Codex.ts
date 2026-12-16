@@ -35,6 +35,10 @@ export interface CodexApi {
   /** Run an entry's TRY IT (closes the menu, sets the scene, caption with the main control). Returns the report. */
   tryIt(q: string, opts?: { fresh?: boolean }): string;
   tour(n?: number, seed?: number): string;
+  /** ✨ WHAT'S NEW: the pages added since the last visit, played back to back. */
+  tourNew(): string;
+  /** NEW pages with a TRY IT scene a tour can play. */
+  newScenes(): CodexEntry[];
   stopTour(why?: string): void;
   isNew(id: string): boolean;
   newCount(): number;
@@ -85,7 +89,8 @@ export class Codex implements FeatureSystem, CodexApi {
   private root: HTMLDivElement | null = null;
   private cap: { el: HTMLDivElement; k: HTMLElement; t: HTMLElement; c: HTMLElement } | null = null;
   private card: { el: HTMLDivElement; n: HTMLElement; ic: HTMLElement; tt: HTMLElement; p: HTMLElement; id: HTMLElement } | null = null;
-  private chip: HTMLDivElement | null = null;
+  private chip: { el: HTMLDivElement; tx: HTMLElement; bar: HTMLElement } | null = null;
+  private barPaused = false;
   // caption
   private capPending: { title: string; text: string; icon: string; waited: number } | null = null;
   private capT = 0;
@@ -96,6 +101,8 @@ export class Codex implements FeatureSystem, CodexApi {
   private tourPhase: 'off' | 'intro' | 'card' | 'scene' | 'outro' = 'off';
   private tourT = 0;
   private tourSeed = 0;
+  private tourHead = '';
+  private tourAgain = '';
   private tourAge = 0;
   private hitDone = false;
   /** The tour itself is calling tryIt (a TRY IT from anywhere else stops the tour). */
@@ -353,23 +360,31 @@ export class Codex implements FeatureSystem, CodexApi {
     return (this.card = { el, n, ic, tt, p, id });
   }
 
-  private ensureChip(): HTMLDivElement {
+  private ensureChip(): NonNullable<Codex['chip']> {
     if (this.chip) return this.chip;
-    this.chip = h('div', { class: 'cx-tour' });
-    this.ensureRoot().append(this.chip);
-    return this.chip;
+    const tx = h('span', { class: 'cx-tx' });
+    const bar = h('i', { class: 'cx-bar' });
+    const el = h('div', { class: 'cx-tour' }, tx, bar);
+    this.ensureRoot().append(el);
+    return (this.chip = { el, tx, bar });
   }
 
   // ─────────────────────────────── SURPRISE TOUR ───────────────────────────────
+  /** Entries a tour can play (a scene that does not open UI or start another tour). */
+  private tourable(e: CodexEntry): boolean {
+    return !!e.tryIt && e.id !== 'G11' && e.category !== 'Debug' && !TOUR_SKIP.test(e.tryIt.toLowerCase());
+  }
+
+  newScenes(): CodexEntry[] {
+    if (!this.store.data.seeded) return [];
+    return registry.codex().filter((e) => this.isNew(e.id) && this.tourable(e));
+  }
+
   tour(n?: number, seed?: number): string {
-    const { ctx } = this;
     const count = Math.max(1, Math.min(20, Math.round(Number.isFinite(n) ? n! : Number(CODEX.tourDefault) || 5)));
     const s = Number.isFinite(seed) ? Math.floor(Math.abs(seed!)) : 1 + Math.floor(Math.random() * 99999);
-    const pool = registry
-      .codex()
-      .filter((e) => !!e.tryIt && e.id !== 'G11' && e.category !== 'Debug' && !TOUR_SKIP.test(e.tryIt!.toLowerCase()))
-      .slice()
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // the seed picks the same scenes whatever the load order
+    // sorted first: the seed picks the same scenes whatever order the features registered in
+    const pool = registry.codex().filter((e) => this.tourable(e)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (!pool.length) return 'error: no Codex entry has a TRY IT scene yet';
     const r = rng(s * 2654435761 + 17);
     for (let i = pool.length - 1; i > 0; i--) {
@@ -378,13 +393,39 @@ export class Codex implements FeatureSystem, CodexApi {
       pool[i] = pool[j];
       pool[j] = t;
     }
+    const list = pool.slice(0, Math.min(count, pool.length));
+    return this.startTour(list, s, {
+      head: `SURPRISE TOUR · seed ${s}`,
+      icon: '🎬',
+      title: `${list.length} scene${list.length > 1 ? 's' : ''}, hands off`,
+      text: 'A self-running trailer of the whole game. Any key, tap or button takes the controls back.',
+      again: `codex tour ${list.length} ${s}`,
+    });
+  }
+
+  tourNew(): string {
+    const list = this.newScenes().slice(0, 20);
+    if (!list.length) return 'nothing new with a TRY IT scene since the last visit (codex tour plays random ones)';
+    return this.startTour(list, 0, {
+      head: "✨ WHAT'S NEW",
+      icon: '✨',
+      title: `${list.length} new since your last visit`,
+      text: 'Everything that landed since you last opened the Codex, back to back. Any key, tap or button takes the controls back.',
+      again: 'codex tour new',
+    });
+  }
+
+  private startTour(list: CodexEntry[], seed: number, intro: { head: string; icon: string; title: string; text: string; again: string }): string {
+    const { ctx } = this;
     if (this.tourPhase !== 'off') this.stopTour('restart', true);
     const god = ctx.features.god;
     if (god?.isOpen) god.close();
     if (ctx.game.state === 'paused') ctx.game.resume();
     else if (ctx.game.state !== 'driving') ctx.game.play();
-    this.tourList = pool.slice(0, Math.min(count, pool.length));
-    this.tourSeed = s;
+    this.tourList = list;
+    this.tourSeed = seed;
+    this.tourHead = intro.head;
+    this.tourAgain = intro.again;
     this.tourI = -1;
     this.tourAge = 0;
     this.tourPhase = 'intro';
@@ -394,15 +435,15 @@ export class Codex implements FeatureSystem, CodexApi {
     this.padPrev = [];
     // intro card: the tour's name and its seed (the video maker's `codex tour N seed` films the same reel)
     const c = this.ensureCard();
-    c.n.textContent = `SURPRISE TOUR · seed ${s}`;
-    c.ic.textContent = '🎬';
-    c.tt.textContent = `${this.tourList.length} scene${this.tourList.length > 1 ? 's' : ''}, hands off`;
-    c.p.textContent = 'A self-running trailer of the whole game. Any key, tap or button takes the controls back.';
-    c.id.textContent = this.tourList.map((e) => e.title).join(' · ');
+    c.n.textContent = intro.head;
+    c.ic.textContent = intro.icon;
+    c.tt.textContent = intro.title;
+    c.p.textContent = intro.text;
+    c.id.textContent = list.map((e) => e.title).join(' · ');
     this.showCard(true);
-    this.updateChip();
+    this.updateChip(0);
     uiSound('confirm');
-    return `SURPRISE TOUR seed ${s}: ${this.tourList.map((e) => `${e.id} (${e.title})`).join(' → ')}\n${Math.round(Number(CODEX.tourSceneS) || 20)} s each, a title card between them; any key / tap / pad button stops it (codex stop)`;
+    return `${intro.head}: ${list.map((e) => `${e.id} (${e.title})`).join(' → ')}\n${Math.round(Number(CODEX.tourSceneS) || 20)} s each, a title card between them; any key / tap / pad button stops it (codex stop) · again: ${intro.again}`;
   }
 
   stopTour(why = 'stop', silent = false): void {
@@ -413,7 +454,7 @@ export class Codex implements FeatureSystem, CodexApi {
     this.tourI = -1;
     this.listen(false);
     this.showCard(false);
-    this.chip?.classList.remove('on');
+    this.chip?.el.classList.remove('on');
     this.endSlow(true);
     // nothing of the last scene fires after control is back
     try {
@@ -431,8 +472,13 @@ export class Codex implements FeatureSystem, CodexApi {
   private stepTour(dt: number): void {
     const busy = !!this.ctx.features.teleport?.busy;
     this.tourAge += dt;
-    // a scene's clock starts when its warp has landed
-    if (!(this.tourPhase === 'scene' && busy)) this.tourT += dt;
+    // a scene's clock starts when its warp has landed (the chip's progress line waits with it)
+    const hold = this.tourPhase === 'scene' && busy;
+    if (!hold) this.tourT += dt;
+    if (hold !== this.barPaused && this.chip) {
+      this.barPaused = hold;
+      this.chip.bar.classList.toggle('paused', hold);
+    }
     const cardS = Math.max(0.3, (Number(CODEX.tourCardMs) || 1200) / 1000);
     if (this.tourPhase === 'intro') {
       if (this.tourT >= cardS + 0.8) this.nextCard();
@@ -466,7 +512,7 @@ export class Codex implements FeatureSystem, CodexApi {
     c.p.textContent = e.pitch;
     c.id.textContent = `${e.category} · try ${e.id.toLowerCase()}`;
     this.showCard(true);
-    this.updateChip();
+    this.updateChip(0);
     uiSound('click');
   }
 
@@ -477,6 +523,7 @@ export class Codex implements FeatureSystem, CodexApi {
     this.tourT = 0;
     this.hitDone = false;
     if (!e) return;
+    this.updateChip(Math.max(3, Number(CODEX.tourSceneS) || 20));
     this.fromTour = true;
     let rep = '';
     try {
@@ -492,12 +539,13 @@ export class Codex implements FeatureSystem, CodexApi {
     this.tourPhase = 'outro';
     this.tourT = 0;
     const c = this.ensureCard();
-    c.n.textContent = `SURPRISE TOUR · seed ${this.tourSeed}`;
+    c.n.textContent = this.tourHead;
     c.ic.textContent = '✷';
     c.tt.textContent = 'Now you try';
     c.p.textContent = 'Every feature has a page and a TRY IT: F1 · ☰ → Codex · View + D-pad ↓';
-    c.id.textContent = `codex tour ${this.tourList.length} ${this.tourSeed} films this reel again`;
+    c.id.textContent = `${this.tourAgain} films this reel again`;
     this.showCard(true);
+    this.chip?.el.classList.remove('on');
   }
 
   private showCard(on: boolean): void {
@@ -510,11 +558,21 @@ export class Codex implements FeatureSystem, CodexApi {
     c.el.classList.toggle('on', on);
   }
 
-  private updateChip(): void {
+  /** The chip on top: which scene, how to take over, and a progress line over `sceneS` (0 = none: a title card). */
+  private updateChip(sceneS: number): void {
     const chip = this.ensureChip();
     const touch = this.ctx.input.lastDevice === 'touch';
-    chip.textContent = `● SURPRISE TOUR ${Math.max(1, this.tourI + 1)} / ${this.tourList.length} · ${touch ? 'tap' : 'any key'} to take over`;
-    chip.classList.add('on');
+    const name = this.tourHead.startsWith('✨') ? "WHAT'S NEW" : 'SURPRISE TOUR';
+    chip.tx.textContent = `● ${name} ${Math.max(1, this.tourI + 1)} / ${this.tourList.length} · ${touch ? 'tap' : 'any key'} to take over`;
+    chip.el.classList.add('on');
+    const b = chip.bar;
+    b.classList.remove('run', 'paused');
+    this.barPaused = false;
+    if (sceneS > 0) {
+      b.style.animationDuration = `${sceneS}s`;
+      void b.offsetWidth; // restart the line
+      b.classList.add('run');
+    }
   }
 
   /** Any key / tap (after the arming delay) stops the tour; that press does nothing else. */
@@ -629,7 +687,7 @@ export class Codex implements FeatureSystem, CodexApi {
       new: this.newCount(),
       missing: this.missingCount(),
       lastTry: this.lastTry || null,
-      tour: this.tourPhase === 'off' ? null : { phase: this.tourPhase, scene: this.tourI + 1, of: this.tourList.length, id: this.tourList[this.tourI]?.id ?? null, seed: this.tourSeed },
+      tour: this.tourPhase === 'off' ? null : { phase: this.tourPhase, scene: this.tourI + 1, of: this.tourList.length, id: this.tourList[this.tourI]?.id ?? null, seed: this.tourSeed, again: this.tourAgain },
       tours: this.store.data.tours ?? 0,
     };
   }

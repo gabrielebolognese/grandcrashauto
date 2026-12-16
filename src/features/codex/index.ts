@@ -101,6 +101,7 @@ function codexCmd(args: string[]): string {
       s.close();
       return 'Codex closed';
     case 'tour': {
+      if (args[1] === 'new') return s.tourNew();
       const n = parseInt(args[1] ?? '', 10);
       const seed = parseInt(args[2] ?? '', 10);
       return s.tour(Number.isFinite(n) ? n : undefined, Number.isFinite(seed) ? seed : undefined);
@@ -132,7 +133,7 @@ function codexCmd(args: string[]): string {
 registerAgentCommand(
   'codex',
   (args) => codexCmd(args),
-  'codex [search] · every Codex page (id, title, NEW) · codex open <id> (the page in the god menu, for filming it) · codex close · codex show <id> (the page as text) · codex tour [n] [seed] (SURPRISE TOUR: n random TRY IT scenes, 20 s each, title cards, slow-mo on the big hit; same seed = same reel) · codex stop · codex new · codex missing',
+  'codex [search] · every Codex page (id, title, NEW) · codex open <id> (the page in the god menu, for filming it) · codex close · codex show <id> (the page as text) · codex tour [n] [seed] (SURPRISE TOUR: n random TRY IT scenes, 20 s each, title cards, slow-mo on the big hit; same seed = same reel) · codex tour new (WHAT’S NEW: every page added since the last visit, as a reel) · codex stop · codex new · codex missing',
   { feature: NAME },
 );
 
