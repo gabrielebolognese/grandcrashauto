@@ -118,13 +118,14 @@ registerAgentState('jets', (ctx) => {
     mach: +(s.mach ?? 0).toFixed(2),
     kmh: Math.round(s.airspeedKmh),
     hook: +(s.hook ?? 0).toFixed(2),
+    blast: Math.round(P.jetBlast?.reach ?? 0),
   };
 });
 
 registerCodex({
   id: 'P01',
   title: 'Fighter jets',
-  pitch: 'Three original jets: Viper rolls, Hammerhead bombs, Wraith outruns everything.',
+  pitch: 'Three original jets in the shelters of every airport: Viper rolls, Hammerhead bombs, Wraith outruns everything. Their afterburner blast throws whatever stands behind them.',
   category: 'Vehicles',
   feature: NAME,
   controls: {

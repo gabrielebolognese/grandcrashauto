@@ -724,9 +724,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private startAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, fade: boolean, before?: () => void): boolean {
     const ps = this.ctx.planes as IPlaneSystem & { startAt?: (t: PlaneTypeId, p: { pos: THREE.Vector3; yaw: number }, where: 'ground') => void };
     if (typeof ps.startAt === 'function') {
-      before?.();
-      ps.startAt(type, pose, 'ground');
-      return true;
+      // T7 hook (P01): startAt boards through the fade (the static copy hides under the black); false = busy
+      return ps.startAt(type, pose, 'ground', { fade, before });
     }
     // TODO(P01): replace with IPlaneSystem.startAt(type, pose, 'ground') — this adapter moves the plane system's parked
     // record of that type to the pose and starts it there (the 'parked' start reads rec.pos / rec.yaw).

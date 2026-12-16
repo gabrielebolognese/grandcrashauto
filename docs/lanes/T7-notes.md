@@ -71,6 +71,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (Wraith 2/3 → Lock.ts locks 3× slower), heat 1 with the AB lit.
   - Decisions: speedBrakeCd 0.08 (the spec's 0.035 gave ~3.8 m/s², not its stated ≈ 9 m/s²); the speed push eases off
     while the brake is out; Mach 1 below 200 m AGL = toast + slow-mo 0.35 for 0.9 s + shake (F15 owns cone/boom fx).
+- **S02 integration (T5 ask)**: home jets now park in S02's 3 shelters (CityData stands x -2060/-2110/-2160, z -40;
+  `addJetStands` only fills in for the temp airfield). `startAt(type, pose, 'ground', { fade, before }): boolean`
+  (T5's AirportSystem wrapper passes both via a marked `T7 hook (P01)`; false = busy). **Departure memory**
+  (`PlaneSystem.departure`, LOCAL, shifted): every 'parked' start records where it was boarded; startAt marks it
+  `remote`. R / respawn → that pose (toast "back at <airport>"), Retry in air → 9 km out on that airport's runway
+  (`ctx.airports.nearest/runwayFor`, 450 m over the highest ground on the approach), exit within 30 m of a remote
+  departure → the flyable record goes to its home stand (T5's static copy reappears there the next frame).
+  `keepDeparture` flag survives respawn/retry/startAt restarts; every other start clears it.
+- **Jet blast** `src/plane/JetBlast.ts` (20 Hz from fixedUpdate, one ball query): thrust×spool-weighted nozzle,
+  cone len 38·√k (k = thrust/100 kN, ≤ 95 m), throws dynamic bodies (PROP/PARKED/DEBRIS/NPC/PLAYER/PLANE groups, own
+  body skipped), wakes kinematic traffic (`features.traffic.wake`) and panics it, dust / spray under the cone.
+  `CONFIG.planes.jetBlast`, `planes.jetBlast {reach, thrown}`, agent state `jets.blast`. Props that are still static
+  (props module) don't move: they only react to 'explosion' events.
 
 ## Gotchas
 - Weapon blasts without D01: `fx.explosionEx` + `planeExplosion {kind:'missile'}` (NOT the legacy `explosion`
@@ -103,8 +116,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - P01 open: P03 stores/`damagePart` on jets (hardpoints are ready: `visual.hardpoints[].store`), P02 SHOOT DOWN (r1),
   P03 flares (r2), SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
-  `visual.seat`), S02 jet stands at every airport (`startAt`), F15 vapour cone on `sonicBoom`, F11 jet sounds
-  (CONFIG.audio.plane.viper/hammerhead/wraith exist), P04 pilotless leave-behind (PlayableDef has no `leaveBehind`).
+  `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist),
+  P04 pilotless leave-behind (PlayableDef has no `leaveBehind`).
+- SH04 (carrier deck, ours): board deck jets with `startAt` (static copies like T5); a MOVING deck needs the departure
+  pose refreshed (respawn reads `departure.p`): add a resolver option to startAt then.
+- P04/P05 from T5 (S02): `ctx.airports` (list / nearest(ax,az,kind?) / runwayFor(id) / flyAt / resolve / data), events
+  `airports.loaded {id, kind, data}` / `airports.unloaded {id}`, pure `airportsNear(ax, az, r)` in
+  `src/features/airports/gen.ts` (sky traffic routes between real airports). T5's remote statics are boarded through
+  our `startAt`; its TODO(P01) adapter below the hook is dead code now (T5 may delete it).
 - When D01 lands: its `apply` path is already wired (legacyEvent for blasts); drop the planeExplosion fallback only
   if it double-reacts; P03 makes planes D01 destructibles → remove the sky-plane special case in `Weapons.damage`.
 - P03/P04: `missiles.damageSkyPlane(id, part, energy)` → `breakup.damagePart` (E03 delegates automatically).

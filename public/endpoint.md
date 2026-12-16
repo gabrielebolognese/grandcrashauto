@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 70 · 2026-12-16
+Endpoint version: 71 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -907,8 +907,9 @@ crunches late, the queue behind the wreck honks in waves; press H in the jam and
 
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
 
-Three original fighter jets, parked on three jet stands at the start airport (past the jumbo, along the apron edge)
-and flyable from the first second. Small, loud and absurdly fast next to the jumbo:
+Three original fighter jets, parked in three hardened shelters past the jumbo stand at the start airport (noses
+out) and on the jet stands of every other airport (S02), flyable from the first second. Small, loud and absurdly fast
+next to the jumbo:
 
 | Jet | Maker | Top speed | Character |
 |---|---|---|---|
@@ -926,6 +927,14 @@ and flyable from the first second. Small, loud and absurdly fast next to the jum
 - **Stores**: the Viper carries two missiles on its wingtip rails and two rocket pods, the Hammerhead four missiles,
   two bombs and two cluster bombs on pylons; the Wraith keeps its six stores in internal bays. Weapons fire from these
   hardpoints (X01 mounts `gun`, `pod*`, `belly*`).
+- **Any airport is home**: board a jet at another airport (F next to it, or `airport board viper`) and R / Respawn
+  puts it back on THAT stand ("back at …"), Retry in air drops it 9 km out on that airport's final
+  approach; leave it on its stand and it shows up parked there again.
+- **Jet blast**: within 22 m of the ground, the exhaust of any working jet (fighters, bizjet, airliner, jumbo) is a
+  cone of hurricane behind the tail, longer with power (Viper dry ≈ 34 m, with afterburner ≈ 43 m, airliner at
+  take-off power ≈ 65 m, jumbo 95 m): it throws loose bodies (your parked car, debris, wreck pieces, knocked props),
+  wakes traffic cars into physics so they tumble, makes the traffic around it panic, and drags a dust storm (over
+  land) or a spray wake (over water) behind the plane. At idle it stays calm.
 - **Cook-off**: when a jet explodes or crashes, every loaded store goes off one by one, 0.2–0.8 s apart, along the
   wreck's fall line (Viper 4, Hammerhead 8, Wraith 6 secondary blasts; events `cookOff` + `planeExplosion` kind
   `secondary`).
@@ -940,7 +949,8 @@ and flyable from the first second. Small, loud and absurdly fast next to the jum
 | `hook down` · `hook up` | the tail hook (carrier traps come with SH05) |
 | `become plane.viper` · `spawn jet.hammerhead` | Become a jet in the air · park one at the crosshair (drive up, F to board) |
 
-`gca.json().features.jets` = `{ flying, afterburner, speedBrake, mach, kmh, hook }`. The flight telemetry also
+`gca.json().features.jets` = `{ flying, afterburner, speedBrake, mach, kmh, hook, blast }` (`blast` = jet blast cone
+length in m, 0 = none). The flight telemetry also
 carries `ab`, `speedBrake`, `mach`.
 
 Keys: the usual plane keys (W/S pitch, A/D roll, Q/E rudder, Shift/Ctrl throttle, G gear, 1–2 engines, M/T explode
@@ -951,6 +961,10 @@ the top bar.
 Proven scene, "Wraith boom run": `day; fly wraith agl 40 speed 1300 kmh over sea heading w; wait 6; cam orbit`.
 Afterburner take-off: `runway viper; afterburner on; wait 5; pitch up 3; wait 6; cam orbit`.
 Cook-off chain: `fly hammerhead agl 400; wait 2; explode; wait 6`.
+Jet blast spray wake: `day; fly hammerhead agl 6 speed 500 kmh over sea heading w; afterburner on; wait 4; cam orbit`.
+Jet blast vs traffic: a low afterburner pass (`agl 5`) along a busy highway tosses the cars behind the tail.
+Fly from another airport: `airport fly wraith nearest military stand; wait 2; throttle max` (crash it, then R: back on
+that base's stand).
 
 ### R04 · Dense traffic
 
@@ -1265,6 +1279,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v71 · 2026-12-16:** Light a jet's afterburner near the ground and its blast throws cars, debris and wreck pieces behind the tail, with a dust storm (or a spray wake over water). Jets boarded at any airport now fade in like at home, and R puts you back on THAT airport's stand: try 'airport fly wraith nearest military stand', crash, press R.
 
 - **v70 · 2026-12-16:** Meteors: far-away rocks now draw a visible streak and smoke trail across the sky (pixel-width floor), impacts tell the director how big they are, and a rock hunting you no longer cuts the camera away while you dodge.
 

@@ -1205,6 +1205,10 @@ export const CONFIG = {
     wreck: { keep: { low: 1, medium: 2, high: 3 }, fireHold: [20, 40], fireFade: [90, 180], settleS: 40 },
     // Menu "click and fly" start (absolute x/z, height above ground, heading): east of the city, west along the coast.
     quickFly: { x: 1500, z: 170, agl: 380, dirX: -1, dirZ: 0 },
+    // Jet blast (P01): within maxAgl of the ground, the exhaust behind a working jet throws loose bodies, wakes traffic
+    // cars and kicks up dust. k = total thrust / refThrust (≥ minK); cone length len·√k (≤ maxLen), half-width
+    // w0 + spread·distance; accel (m/s² at the nozzle per k, k ≤ maxK) falls off along the cone; lift = upward share.
+    jetBlast: { refThrust: 100000, minK: 0.3, len: 38, maxLen: 95, w0: 2, spread: 0.2, accel: 34, maxK: 3, lift: 0.4, maxAgl: 22, wakeAccel: 9 },
     // Plane bodies fly with real gravity (gravityScale = gravity / |physics.gravity|) even though the arcade world uses -14.
     gravity: 9.81,
     ceiling: 3000, // m: soft ceiling, thrust and lift fade above it

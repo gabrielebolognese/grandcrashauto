@@ -13,6 +13,7 @@ import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, typ
 import { PlaneGear } from './PlaneGear';
 import { TempAirfield, airfieldFromCity, shiftAirfield, type AirfieldInfo } from './airfield';
 import { AvionicsBlackout, registerBlackoutCommands } from './Blackout';
+import { JetBlast } from './JetBlast';
 
 /**
  * Flyable planes (SPEC-PART2 §4–§9, §11 flow; SPEC-PART3 §2/§6 geography, weather, night lights). Owner: flight.
@@ -178,6 +179,14 @@ export class PlaneSystem implements IPlaneSystem {
   private shakeT = 0;
   private busy = false;
   private pending: { type: PlaneTypeId; air: boolean } | null = null;
+  /**
+   * Where R / Respawn puts this flight back: the spot the plane was boarded from (LOCAL; shifted). `remote` = a
+   * `startAt` pose (S02 stands at every airport, SH04 deck spots): the caller keeps a static copy of the plane there.
+   * null = the type's home stand.
+   */
+  private departure: { type: PlaneTypeId; p: THREE.Vector3; yaw: number; remote: boolean } | null = null;
+  /** Set right before startFlight by respawn / retry / startAt: the departure survives that restart. */
+  private keepDeparture = false;
   private instT = 0;
   private lightsKey = -1;
   private lodLevel = -1;
@@ -186,6 +195,8 @@ export class PlaneSystem implements IPlaneSystem {
   private readonly instEngines: PlaneEngineStatus[] = [];
   /** E03 radome strike: dark glass, dead HUD, no stall warning, then a reboot (`blackout(s)`). */
   private readonly avionics: AvionicsBlackout;
+  /** P01: the exhaust throws what stands behind a plane near the ground (`jetBlast` getter for agent state). */
+  private readonly blast: JetBlast;
   // ── P01 fighter jets ──
   private jet: JetCfg | null = null;
   /** Afterburner level 0..1 (spools with the throttle past 92 %), lit flag (event edges), speed brake 0..1, hook 0..1. */
@@ -210,6 +221,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   constructor(private ctx: GameContext) {
     this.avionics = new AvionicsBlackout(ctx);
+    this.blast = new JetBlast(ctx);
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -248,6 +260,7 @@ export class PlaneSystem implements IPlaneSystem {
   dispose(): void {
     this.teardownFlight();
     this.avionics.dispose();
+    this.blast.dispose();
     for (const rec of this.parked.values()) {
       this.ctx.physics.removeBody(rec.body);
       this.ctx.engine.scene.remove(rec.visual.root);
@@ -272,9 +285,10 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   /**
-   * P01 fallback jet stands (until S02 lands real ones): 3 stands 45 m apart, starting 70 m beyond the jumbo stand
-   * along the apron edge (the line through the civil stands), facing the same way. They live in AirfieldInfo, so
-   * shiftAirfield moves them with the floating origin; a world that ships its own jet stands wins.
+   * P01 fallback jet stands, only for an airfield without them (the temporary test airfield): S02's home airport has
+   * three hardened jet shelters, which win. 3 stands 45 m apart, starting 70 m beyond the jumbo stand along the apron
+   * edge (the line through the civil stands), facing the same way. They live in AirfieldInfo, so shiftAirfield moves
+   * them with the floating origin.
    */
   private addJetStands(af: AirfieldInfo): void {
     const civil = af.stands.filter((x) => !isJet(x.type));
@@ -302,6 +316,10 @@ export class PlaneSystem implements IPlaneSystem {
     for (const rec of this.parked.values()) {
       rec.pos.x -= dx;
       rec.pos.z -= dz;
+    }
+    if (this.departure) {
+      this.departure.p.x -= dx;
+      this.departure.p.z -= dz;
     }
   }
 
@@ -426,8 +444,12 @@ export class PlaneSystem implements IPlaneSystem {
   // ─────────────────────────────── flight start / end ───────────────────────────────
   private startFlight(type: PlaneTypeId, where: SpawnWhere, pose?: { pos: THREE.Vector3; dir: THREE.Vector3; speed?: number }): void {
     const { ctx } = this;
+    const keep = this.keepDeparture;
+    this.keepDeparture = false;
     const rec = this.parked.get(type);
     if (!rec) return;
+    // R / Respawn comes back here: where it was boarded (a Spawn spot, its stand), else its home stand
+    if (!keep) this.departure = where === 'parked' ? { type, p: rec.pos.clone(), yaw: rec.yaw, remote: false } : null;
     const prev = this.rec;
     this.teardownFlight();
     if (prev && prev !== rec) {
@@ -797,6 +819,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   private teardownFlight(): void {
     const { ctx } = this;
+    this.blast.reset();
     if ((this.crashed || this.wrecked) && this.visual && this.tracked && this.rec) this.retireWreck();
     for (const e of this.engines) e.trail?.stop();
     for (const tr of this.tailTrails) tr.stop();
@@ -909,10 +932,19 @@ export class PlaneSystem implements IPlaneSystem {
       const cx = t.x + local.x;
       const cz = t.z + local.z;
       this.teardownFlight();
-      rec.pos.set(t.x, t.y - PlaneGear.restHeight(visual, planeCfg(rec.type)), t.z);
-      rec.yaw = yaw;
+      const dep = this.departure;
+      if (dep && dep.remote && dep.type === rec.type && Math.hypot(t.x - dep.p.x, t.z - dep.p.z) < 30) {
+        // left on the remote stand it came from: the caller's static copy shows there again, this one flies home
+        const st = this.standFor(rec.type);
+        rec.pos.copy(st.p);
+        rec.yaw = st.yaw;
+      } else {
+        rec.pos.set(t.x, t.y - PlaneGear.restHeight(visual, planeCfg(rec.type)), t.z);
+        rec.yaw = yaw;
+      }
       rec.occupied = false;
       this.placeParked(rec);
+      this.departure = null;
       this.clearFlightRefs();
       if (far && car.active) {
         const cy = this.groundAt(cx, cz, t.y + 30);
@@ -1101,6 +1133,11 @@ export class PlaneSystem implements IPlaneSystem {
     return this.active ? this.type : null;
   }
 
+  /** P01 jet blast: cone length behind the flown plane (m, 0 = none) and bodies thrown in the last tick. */
+  get jetBlast(): { reach: number; thrown: number } {
+    return { reach: this.blast.reach, thrown: this.blast.thrown };
+  }
+
   get currentTracked(): TrackedPlane | null {
     return this.tracked;
   }
@@ -1178,7 +1215,17 @@ export class PlaneSystem implements IPlaneSystem {
     if (!this.active || !type || this.busy) return;
     this.fadeThen(() => {
       this.ctx.fx.clearAll();
-      this.startFlight(type, 'stand');
+      const dep = this.departure;
+      const rec = this.parked.get(type);
+      if (dep && dep.type === type && rec) {
+        // back where it was boarded: the stand at the airport it left from (S02), a Spawn spot, its home stand
+        rec.pos.copy(dep.p);
+        rec.yaw = dep.yaw;
+        this.keepDeparture = true;
+        this.startFlight(type, 'parked');
+        const name = dep.remote ? this.airportNameAt(dep.p) : null;
+        if (name) this.ctx.events.emit('toast', { text: `🛫 ${this.visual?.name ?? type} · back at ${name}`, ms: 2200 });
+      } else this.startFlight(type, 'stand');
     });
   }
 
@@ -1187,8 +1234,53 @@ export class PlaneSystem implements IPlaneSystem {
     if (!this.active || !type || this.busy) return;
     this.fadeThen(() => {
       this.ctx.fx.clearAll();
-      this.startFlight(type, 'air');
+      const app = this.departureApproach();
+      this.keepDeparture = true;
+      if (app) this.startFlight(type, 'air', app);
+      else this.startFlight(type, 'air');
     });
+  }
+
+  /** S02: name of the airport around a LOCAL point (≤ 5 km), or null. */
+  private airportNameAt(p: THREE.Vector3): string | null {
+    const ap = this.ctx.airports;
+    if (!ap) return null;
+    const off = this.ctx.origin.offset;
+    const ax = p.x + off.x, az = p.z + off.z;
+    try {
+      const site = ap.nearest(ax, az);
+      return site && Math.hypot(site.ax - ax, site.az - az) < 5000 ? site.name : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Retry in air after a flight from another airport (S02): 9 km out on the final approach of the runway it left
+   * from, 450 m above the highest ground under the approach (mountain fields). null = the start airport's approach.
+   */
+  private departureApproach(): { pos: THREE.Vector3; dir: THREE.Vector3 } | null {
+    const dep = this.departure;
+    const ap = this.ctx.airports;
+    if (!dep || !dep.remote || !ap) return null;
+    const off = this.ctx.origin.offset;
+    const ax = dep.p.x + off.x, az = dep.p.z + off.z;
+    try {
+      const site = ap.nearest(ax, az);
+      if (!site || site.id === 'home' || Math.hypot(site.ax - ax, site.az - az) > 5000) return null;
+      const rw = ap.runwayFor(site.id);
+      if (!rw) return null;
+      const dir = rw.dir.clone().setY(0);
+      if (dir.lengthSq() < 1e-6) return null;
+      dir.normalize();
+      let top = rw.start.y;
+      for (let k = 0; k <= 9; k++) top = Math.max(top, this.groundAt(rw.start.x - dir.x * k * 1000, rw.start.z - dir.z * k * 1000, 5000));
+      const pos = rw.start.clone().addScaledVector(dir, -9000);
+      pos.y = Math.max(0, top) + 450;
+      return { pos, dir };
+    } catch {
+      return null;
+    }
   }
 
   /** Horizontal unit heading of the intact body (falls back to the visual). */
@@ -1611,18 +1703,32 @@ export class PlaneSystem implements IPlaneSystem {
   /**
    * S02 / SH04: start the flight of `type` parked at a pose (LOCAL ground point + yaw), e.g. a jet stand at another
    * airport or a carrier deck spot. The type's flyable record moves there; the previous plane goes back to its stand.
+   * `opts.fade` boards through a fade like the home planes; `opts.before` runs right before the plane appears (the
+   * caller hides its static copy). R / Respawn comes back to this pose, Retry in air flies that airport's approach,
+   * and leaving the plane within 30 m of the pose sends it home so the caller's copy can show again.
+   * False (nothing happens) while a transition runs or for an unknown type.
    */
-  startAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground' = 'ground'): void {
+  startAt(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground' = 'ground', opts?: { fade?: boolean; before?: () => void }): boolean {
     void where;
     const rec = this.parked.get(type);
-    if (!rec || this.busy) return;
-    if (this.active && this.rec === rec) this.teardownFlight();
-    rec.pos.set(pose.pos.x, pose.pos.y, pose.pos.z);
-    rec.yaw = pose.yaw;
-    rec.occupied = false;
-    this.placeParked(rec);
-    this.ctx.fx.clearAll();
-    this.startFlight(type, 'parked');
+    if (!rec || this.busy) return false;
+    const px = pose.pos.x, py = pose.pos.y, pz = pose.pos.z, yaw = pose.yaw; // the caller may reuse its vector
+    const go = () => {
+      opts?.before?.();
+      const far = this.ctx.engine.camera.position.distanceTo(_v.set(px, py, pz)) > 800;
+      if (this.active && this.rec === rec) this.teardownFlight();
+      rec.pos.set(px, py, pz);
+      rec.yaw = yaw;
+      rec.occupied = false;
+      this.placeParked(rec);
+      if (far) this.ctx.fx.clearAll(); // a teleport start: the smoke and fires of the old scene stay behind
+      this.departure = { type, p: new THREE.Vector3(px, py, pz), yaw, remote: true };
+      this.keepDeparture = true;
+      this.startFlight(type, 'parked');
+    };
+    if (opts?.fade) this.fadeThen(go);
+    else go();
+    return true;
   }
 
   /**
@@ -1906,6 +2012,11 @@ export class PlaneSystem implements IPlaneSystem {
         }
       }
     }
+
+    // Jet blast: near the ground the exhaust throws whatever stands behind the plane (20 Hz, one shape query).
+    const bb = this.body;
+    if (bb && !this.crashed) this.blast.step(dt, bb, this.engines, this.agl, this.groundY);
+    else this.blast.reach = 0;
 
     // Fire escalation: several engine fires engulf the airframe, then it comes apart (no explosion at the end).
     if (this.updateEngulf(dt)) return;

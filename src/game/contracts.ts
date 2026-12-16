@@ -857,8 +857,15 @@ export interface IPlaneSystem extends GameSystem {
   speedBrakeHeld?: boolean;
   /** SH05: lower / raise the tail hook (state.hook). */
   setHook?(down: boolean): void;
-  /** S02 / SH04: start `type`'s flight parked at a LOCAL ground pose (jet stands at every airport, carrier deck). */
-  startAt?(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground'): void;
+  /** P01 jet blast behind the flown plane near the ground: cone length (m, 0 = none), bodies thrown last tick. */
+  readonly jetBlast?: { reach: number; thrown: number };
+  /**
+   * S02 / SH04: start `type`'s flight parked at a LOCAL ground pose (jet stands at every airport, carrier deck).
+   * `opts.fade`: board through a fade; `opts.before`: runs right before the plane appears (hide your static copy).
+   * R / Respawn returns to this pose; leaving the plane within 30 m of it sends the flyable one home (your copy shows
+   * again). False while a transition runs (nothing happened).
+   */
+  startAt?(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number }, where: 'ground', opts?: { fade?: boolean; before?: () => void }): boolean;
   /** Spawn: park `type` at a LOCAL ground pose (null = back to its stand); false while it is being flown. */
   parkAt?(type: PlaneTypeId, pose: { pos: THREE.Vector3; yaw: number } | null): boolean;
   /** Lined up on the start airport's runway, engines spooled (Codex TRY IT). */
