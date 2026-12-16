@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 263 · 2026-12-16
+Endpoint version: 264 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1712,6 +1712,17 @@ paint) one gap behind the new car: it rolls on empty, crashes, then parks. A car
 on foot) is your real car: it keeps its momentum by itself. A car you leave more than 6 m up gets a **👁 WATCH IT**
 offer: the director follows it to its landing (`ghost car`).
 
+**Wreck stays:** Become a car / truck while your car is an exploded wreck (right after the blast, or later from foot
+or a plane while the wreck still lies there) and the wreck does NOT turn into the new car: a V01 burnt-out twin takes
+its exact place, spin and velocity (charred, glass out, crumpled, hood gone, tyres flat; no second blast), keeps
+burning for ~12 s, then smoulders (embers + a thinning smoke column, ~40 s). The fresh car stands on a free spot
+beside it (a lane to its right, else left / ahead / behind: checked against walls, props, cars and people; on decks and
+bridges too), same heading, standing still (`speed V` still works). A wreck falling from more than 30 m up: the new
+car falls a car width beside it with the same momentum. `drop` = the old behaviour (the wreck becomes the new car);
+`become` reports `your burnt-out <name> stays where it lies`. Wrecks count toward the spawn cap (`despawn all` clears
+them, `fleet repair` restores them like new), blasts still push them, so explode → become → explode builds a row of
+burnt-out cars.
+
 **Swap moment:** a light burst and a pastel shimmer shell where you were, a whoomp + chime, a 10° FOV punch and the
 camera eases from the old view to the new one over 0.6 s (a jumbo 3 km up = the camera sweeps up into the sky).
 
@@ -1753,9 +1764,9 @@ drag hands the camera back.
 | `ghost drop [#id]` | it falls now (hit: no more flying, gravity) |
 | `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand, a car is reused) |
 
-`gca.json().features.become` = `{ current, swaps, lastRule, lastFrom, quickOpen, twins, leaveBehind, made, ghosts: [{ id,
+`gca.json().features.become` = `{ current, swaps, lastRule, lastFrom, quickOpen, twins, wrecks, leaveBehind, made, ghosts: [{ id,
 type, alt, speedKmh, dive, bank, hurt, impactIn, falling, down }] }` (`lastRule`: ground · lift · air · hover · fall ·
-skydive · drop). Event `become.swapped {from, to, rule, agl}`.
+skydive · drop; `wrecks` = burnt-out wrecks left this session). Event `become.swapped {from, to, rule, agl}`.
 
 **Filmable scenes:**
 - Car into the sky: `become car.coupe; gas 4; wait 3; become plane.viper; wait 6` (at speed on the road → a Viper
@@ -1765,6 +1776,9 @@ skydive · drop). Event `become.swapped {from, to, rule, agl}`.
 - Ghost projectile: `become plane.jumbo agl 3000; wait 4; become foot keep; wait 1; ghost watch; wait 30` (you
   skydive while the empty jumbo noses over and spirals into the ground, filmed by the director).
 - Swap at speed: `become fleet.taxi; gas 5; wait 3; become fleet.bus; wait 4` (your old taxi rolls on behind the bus).
+- Wreck row: `become car.muscle; gas 3; wait 2; explode; wait 2.5; become car.coupe; wait 1.5; explode; wait 2.5;
+  become car.suv; wait 1.5; explode; wait 2.5; become car.hatch; wait 4` (each fresh car appears beside the burning
+  shell of the last; the blasts shove the wrecks: a smoking row of burnt-out cars, the hatchback drives off past them).
 - Crippled corkscrew: `become plane.jumbo agl 2500; wait 2; engine 1; wait 1; engine 2; wait 2; become foot; wait 1;
   ghost watch; wait 30`.
 - The quick list on screen: `become quick open; wait 1` (screenshot), `become quick close`.
@@ -3722,6 +3736,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v264 · 2026-12-16:** Blow up your car, then Become another one (Y quick list, Tab ▸ Become, or 'become car.coupe'): the burnt-out shell stays where it lies, still burning, then smouldering, and your fresh car appears in a free spot beside it. Explode, become, explode again to build a smoking row of wrecks.
 
 - **v263 · 2026-12-16:** Wrecked engines now smoke, catch fire and cook off 6 s later unless water reaches them; a ruptured tank draws a glossy fuel line you can light (sparks, blasts, turbo flames) and the flame races after your car at 12 m/s: outrun it or blow up. Try: wreck leak, drive, wreck ignite; or Tab → Chaos → Vehicles → Leak fuel / Set my engine on fire.
 

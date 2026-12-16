@@ -146,9 +146,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     the one ctx.vehicle): a V01 fleet twin (driven def, or the garage model's look-alike TWIN_DEFS, your paint, the
     driven scale read duck-typed from PlayerVehicle.gen) with the chassis rotation / linvel / angvel, `ai: 'none'`,
     placed halfOld + halfNew + carGap back along the velocity; parked (`setAi('parked')`, sleeps) after 2 s still.
-    Not for truck rigs (the trailer hangs on ctx.vehicle) or an exploded car (the wreck is reset into the new car:
-    see follow-ups). Car → anything else: the real car stays in the world and keeps its momentum (PlayerVehicle's
-    out-of-world reset is car-mode only).
+    Not for truck rigs (the trailer hangs on ctx.vehicle). Car → anything else: the real car stays in the world and
+    keeps its momentum (PlayerVehicle's out-of-world reset is car-mode only). Twins are placed with V01's
+    `FleetVehicle.teleport` (duck-typed: no interpolation streak), then the angvel.
+  - **Wreck stays** (T6's `FleetSpawnOpts.wreck`, v244): ANY car-mode Become while `ctx.vehicle.state.exploded`
+    (car → car, or later foot / plane → car while the old wreck still lies there): `cars.ts leaveWreck` = V01 silent
+    burnt-out twin at the chassis' EXACT pose / linvel / angvel (adopted to G04 as `fleet.wreck`), then
+    `Swapper.besideWreck`: the fresh car is moved off it when it would arrive within reach: low (rule not airborne, or
+    the wreck ≤ fallAgl over the surface under it, `heightOver` = a ray, decks count) → `spotBeside` (candidates a lane
+    right / left / diagonal / ahead / behind / two lanes; ray onto a 'ground'|'road' surface within ±1.2 m of the wreck's
+    + Rapier box query vs WORLD|PROP|PARKED|NPC ignoring ground/road/water tags) → `ctx.control.place` (grounded false +
+    the ray's y: decks; trucks bring their trailer), else `world.findRespawn` (+ a car length on); a high fall = a car
+    width aside in the air (liftCar). `burnOn`: a trail fire on a scene proxy following the twin, k² fade over
+    wreckBurnS 12 s (out on repair: duck-typed `dead === false`), max 2. Config `wreckStays / wreckGap / wreckSmoulder /
+    wreckBurnS`; `drop` = old behaviour; agent state `wrecks`. WATCH IT for twins now needs `heightOver ≥ 6` (h.agl is
+    to the LOWEST ground: bridges).
   - `car.coupe|muscle|hatch|suv` (cars.ts): stock build + your garage paint via applyBuild + reset (spawn when the
     vehicle is a fleet car). Z00's `control.active` stays the core 'car' for them: `Swapper.carModel` tracks it
     (`currentId()`), `become car` re-applies the garage build itself (Z00 only re-places "the same" car).
@@ -351,9 +363,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `get()` with an unknown long id re-creates the site from the seed (keep polls rare).
 - F03 giants: D03 giants read state 'fallen' whenever D03 skipped a write (freeze / slow motion between fixed steps):
   never trust a single 'fallen' poll mid-fall. Ask T3 for a public tip / eta per giant if the rod fallback looks off.
-- G03 left: "wreck stays" when you Become a car out of an EXPLODED car (today the wreck is reset into the new car):
-  needs a silent dead + charred fleet spawn from T6 (`fleet.spawn(…, { wreck: true })`, asked) → then `leaveCarTwin`
-  for exploded cars too. When H01 / P05 / SH02 / C02 register hero / helicopters / ships / your character, check their
+- G03 wreck stays: the player car's own flying debris (wheels / panels) still vanishes at the swap (PlayerVehicle's
+  reset takes them back: T6's module); Game's autoReset countdown (setting, off by default) keeps running after a
+  Become out of a wreck and resets the fresh car 6 s after the blast (asked T1). When H01 / P05 / SH02 / C02 register
+  hero / helicopters / ships / your character, check their
   groups ('Characters' + air = hover rule, 'Helicopters' = 30 m) and that `become hero keep` works; a `leaveBehind`
   spawnable per def (spec) was not added to PlayableDef (T1 registry): cars use the fleet twin, planes T7's hand-over.
 - **G09 (T4's contract):** the chaos slider writes `ctx.features.chaos.rateScale` (0–3, × event rate; F06 also scales

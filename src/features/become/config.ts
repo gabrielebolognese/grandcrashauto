@@ -52,6 +52,14 @@ export const BECOME = defineFeatureConfig('become', {
   airSpeedMax: 1.8,
   /** Car → car swaps at speed: the twin you leave sits this far (m) behind the new car's bumper, along its path. */
   carGap: 1.6,
+  /** Become a car out of an EXPLODED car ("wreck stays"): its burnt-out shell (V01 silent wreck) stays where it lies
+   * and the fresh car is put beside it, wreckGap m apart. Off = the wreck turns into the new car (old behaviour). */
+  wreckStays: true,
+  wreckGap: 1.2,
+  /** The shell's embers + thinning smoke column (game s, V01 smoulder; 0 = cold). */
+  wreckSmoulder: 40,
+  /** The flames carry over first: the shell burns on for this long (game s), dying down into the smoulder. */
+  wreckBurnS: 12,
 
   // ── swap feel ──
   /** FOV punch (deg) over punchS real seconds, the camera eases from the old view over easeS real seconds. */

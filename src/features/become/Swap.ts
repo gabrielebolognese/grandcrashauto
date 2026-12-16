@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { FeatureSave } from '../../core/Save';
-import type { GameContext } from '../../game/contracts';
+import type { FireHandle, GameContext, TrailHandle } from '../../game/contracts';
 import { findPlayable } from '../../game/control/ControlManager';
 import { blankHandoff } from '../../game/control/carPlayable';
 import { registry, type Handoff, type PlayableDef, type PlayableGroup } from '../../game/registry';
 import { cloneBuild, type CarModelId } from '../../vehicle/CarBuild';
-import { halfLengthOf, leaveCarTwin, type CarTwin } from './cars';
+import { halfLengthOf, halfWidthOf, heightOver, leaveCarTwin, leaveWreck, spotBeside, type CarTwin } from './cars';
 import { BECOME } from './config';
 import { applyRules, RULE_TEXT, type RuleKind, type RuleOut } from './rules';
 import { SwapFx } from './SwapFx';
@@ -14,10 +14,11 @@ import { SwapFx } from './SwapFx';
 /**
  * G03 · Become anything, the swap. One path for the command, the god menu's Become tab and the quick list:
  * resolve the name → where you are (Z00 hand-off) → the rules (rules.ts: lift into the air, fall, hover, altitude
- * chips) → leave-behind (a car-mode → car-mode swap at speed leaves your old car's fleet twin rolling on; planes are
- * handed over by the plane system itself) → Z00 ControlManager swaps the controllable → cars that should be in the
- * air are lifted back after their reset → the swap moment (flash, shimmer shell, whoomp, FOV punch, camera eases from
- * the old view) → recents (quick list) → a car you left mid-air gets a 👁 WATCH IT offer (director follow).
+ * chips) → leave-behind (a car-mode → car-mode swap at speed leaves your old car's fleet twin rolling on; an exploded
+ * car stays a burnt-out wreck where it lies; planes are handed over by the plane system itself) → Z00 ControlManager
+ * swaps the controllable → a fresh car never stands in the wreck you left (a free spot beside it) → cars that should
+ * be in the air are lifted back after their reset → the swap moment (flash, shimmer shell, whoomp, FOV punch, camera
+ * eases from the old view) → recents (quick list) → a car you left mid-air gets a 👁 WATCH IT offer (director follow).
  */
 
 export interface BecomeOpts {
@@ -84,6 +85,18 @@ export function resolvePlayable(q: string): PlayableDef | undefined {
 const KMH = 3.6;
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _spot = new THREE.Vector3();
+const _off = new THREE.Vector3();
+
+/** Flames carried over onto a wreck you left (a trail dying down into V01's smoulder; a plain fire without trails). */
+interface Burn {
+  twin: CarTwin;
+  h: FireHandle;
+  trail: TrailHandle | null;
+  proxy: THREE.Object3D;
+  t: number;
+  t0: number;
+}
 /** Rapier writes velocities into this (no allocation per frame). */
 const _lv = { x: 0, y: 0, z: 0 };
 
@@ -95,10 +108,14 @@ export class Swapper {
   swaps = 0;
   lastRule: RuleKind | '' = '';
   lastFrom = '';
-  /** Cars left rolling (fleet twins), newest last. */
+  /** Cars left rolling (fleet twins) and wrecks left lying, newest last. */
   readonly twins: CarTwin[] = [];
+  /** Burnt-out wrecks left this session (Become out of an exploded car). */
+  wrecks = 0;
+  private readonly burns: Burn[] = [];
   private readonly h0: Handoff = blankHandoff();
   private readonly h1: Handoff = blankHandoff();
+  private readonly h2: Handoff = blankHandoff();
   private readonly r: RuleOut = { airborne: false, rule: 'ground' };
   private readonly camFrom = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 60 };
   private readonly at = new THREE.Vector3();
@@ -121,6 +138,7 @@ export class Swapper {
 
   dispose(): void {
     this.fx.dispose();
+    this.stopBurns();
     this.twins.length = 0;
     this.watchPos = this.watchVel = null;
   }
@@ -179,12 +197,17 @@ export class Swapper {
     // 2. the rules
     const r = applyRules(h, def, chip, this.r);
     if (o.speed !== undefined && Number.isFinite(o.speed)) r.speed = Math.max(0, o.speed);
-    // 3. leave-behind: a car-mode swap would teleport the one vehicle you drive → its fleet twin rolls on instead
+    // 3. leave-behind: a car-mode swap would teleport the one vehicle you drive → its fleet twin rolls on instead.
+    //    An exploded car (into a car from anything: right away, or later from foot / a plane) stays a burnt-out wreck
+    //    where it lies instead of turning into the new car (spec: "fresh controllable, wreck stays").
     const fast = h.velocity.length() > BECOME.minSpeed || h.agl > BECOME.minAgl;
     let twin: CarTwin | null = null;
-    const rig = !!ctx.vehicle.playable?.id.startsWith('trucks.'); // a semi + trailer: the trailer hangs on the rig (no twin)
-    if (prevMode === 'car' && def.mode === 'car' && BECOME.leaveBehind && !o.drop && (fast || o.keep) && !rig && ctx.vehicle.active && !ctx.vehicle.state.exploded) {
-      twin = leaveCarTwin(ctx, halfLengthOf(ctx, def.id));
+    const veh = ctx.vehicle;
+    const rig = !!veh.playable?.id.startsWith('trucks.'); // a semi + trailer: the trailer hangs on the rig (no twin)
+    if (def.mode === 'car' && BECOME.leaveBehind && !o.drop && !rig && veh.active) {
+      if (veh.state.exploded) {
+        if (BECOME.wreckStays) twin = leaveWreck(ctx);
+      } else if (prevMode === 'car' && (fast || o.keep)) twin = leaveCarTwin(ctx, halfLengthOf(ctx, def.id));
     }
     // planes: the plane system reads leaveBehind / minSpeed / minAgl at the hand-over (session override for keep / drop)
     const saved = { lb: BECOME.leaveBehind, ms: BECOME.minSpeed, ma: BECOME.minAgl };
@@ -228,12 +251,18 @@ export class Swapper {
       ctx.events.emit('controlChanged', { id: def.id, mode: def.mode });
       if (!o.quiet) ctx.events.emit('toast', { text: `${def.icon} ${def.name}`, ms: 1300 });
     }
-    // 5. cars that belong in the air: the vehicle's reset put them on the ground, lift them back
+    // 5. a fresh car never stands in the wreck you left; cars that belong in the air: the vehicle's reset put them on
+    //    the ground, lift them back
     const fin = this.finalHandoff(h, r);
+    if (twin?.wreck) this.besideWreck(twin, def, fin, r, chip);
     if (def.mode === 'car' && r.airborne) this.liftCar(fin);
     if (twin) {
       this.twins.push(twin);
       while (this.twins.length > 4) this.twins.shift();
+      if (twin.wreck) {
+        this.wrecks++;
+        this.burnOn(twin);
+      }
     }
     // 6. the swap moment
     this.fx.play(this.at, leftSize, GROUP_ACCENT[def.group]);
@@ -249,7 +278,7 @@ export class Swapper {
     ctx.events.emit('become.swapped', { from: cur, to: def.id, rule: r.rule, agl: Math.round(chip ?? fin.agl) });
     // 7. the car you left in the air: WATCH IT
     this.offerCar(prevMode, def, twin, h);
-    const lb = twin ? ` · your old car rolls on (${twin.name})` : '';
+    const lb = twin ? (twin.wreck ? ` · your burnt-out ${twin.name} stays where it lies` : ` · your old car rolls on (${twin.name})`) : '';
     return `${rep} · ${RULE_TEXT[r.rule]}${r.speed !== undefined ? ` at ${Math.round(r.speed * KMH)} km/h` : ''}${lb}`;
   }
 
@@ -269,6 +298,124 @@ export class Swapper {
     }
     if (r.speed !== undefined) o.velocity.set(Math.sin(h.yaw) * r.speed, h.velocity.y, Math.cos(h.yaw) * r.speed);
     return o;
+  }
+
+  /**
+   * The fresh car never stands in the wreck you left (they would be pushed apart violently). Near the ground (a
+   * wreck lying or just thrown up by its blast): a free spot beside it, its heading, standing still (or at the asked
+   * speed), through Z00's place (a semi brings its trailer); the report says 'ground'. An exploded car falling from
+   * higher up (> fallAgl): a car width to its right, same momentum, both fall. Arriving elsewhere (a drop from the
+   * sky, far away on foot) = nothing to do.
+   */
+  private besideWreck(w: CarTwin, def: PlayableDef, fin: Handoff, r: RuleOut, chip: number | null): void {
+    const { ctx } = this;
+    if (ctx.game.mode !== 'car' || !ctx.vehicle.active) return;
+    const hl = halfLengthOf(ctx, def.id);
+    const hw = halfWidthOf(ctx, def.id);
+    const reach = Math.max(w.halfLength, w.halfWidth) + Math.max(hl, hw) + BECOME.carGap;
+    if (fin.position.distanceToSquared(w.position) > reach * reach) return;
+    const yaw = w.yaw;
+    if (r.airborne && (chip !== null || heightOver(ctx, w.position) > BECOME.fallAgl)) {
+      const side = w.halfWidth + hw + BECOME.wreckGap;
+      fin.position.x -= Math.cos(yaw) * side;
+      fin.position.z += Math.sin(yaw) * side;
+      return; // liftCar puts it there
+    }
+    let yawP = yaw;
+    if (!spotBeside(ctx, w, yaw, hl, hw, _spot)) {
+      // nothing free beside it (a roof, a ledge, a jam): the game's own respawn point, a car length on if that is the wreck
+      try {
+        const rp = ctx.world.findRespawn(w.position, yaw);
+        _spot.set(rp.position.x, rp.position.y, rp.position.z);
+        yawP = rp.yaw;
+      } catch {
+        _spot.copy(w.position);
+      }
+      const dx = _spot.x - w.position.x;
+      const dz = _spot.z - w.position.z;
+      if (dx * dx + dz * dz < reach * reach) {
+        _spot.x += Math.sin(yawP) * reach;
+        _spot.z += Math.cos(yawP) * reach;
+        _spot.y = this.groundY(_spot.x, _spot.z);
+      }
+    }
+    const p = this.h2;
+    p.position.set(_spot.x, _spot.y + 0.05, _spot.z);
+    p.yaw = yawP;
+    p.pitch = 0;
+    p.agl = 0;
+    p.grounded = false; // the surface the ray found (a deck, a bridge), not world.groundHeightAt's lowest one
+    const sp = r.speed;
+    if (sp !== undefined) p.velocity.set(Math.sin(yawP) * sp, 0, Math.cos(yawP) * sp);
+    else p.velocity.set(0, 0, 0);
+    try {
+      ctx.control.place(p);
+    } catch {
+      return; // it stays where Z00 put it
+    }
+    r.airborne = false;
+    r.rule = 'ground';
+    fin.position.copy(p.position);
+    fin.velocity.copy(p.velocity);
+    fin.yaw = yawP;
+    fin.agl = 0;
+    fin.grounded = true;
+  }
+
+  // ─────────────────────────────── the flames carry over ───────────────────────────────
+  /** The wreck you left burns on where it lies (it was on fire a second ago), dying down into V01's embers + smoke. */
+  private burnOn(w: CarTwin): void {
+    const { ctx } = this;
+    const T = BECOME.wreckBurnS;
+    if (!(T > 0) || !w.handle.alive) return;
+    while (this.burns.length >= 2) this.stopBurn(this.burns.shift()!);
+    const d = w.handle.def;
+    const s = w.halfLength / Math.max(0.5, d.body.length * 0.5);
+    const proxy = new THREE.Object3D();
+    proxy.name = 'become.wreckFire';
+    this.poseProxy(proxy, w);
+    ctx.engine.scene.add(proxy);
+    _off.set(0, d.body.height * 0.45 * s, d.body.length * 0.22 * s); // the engine bay
+    const size = Math.max(0.8, s) * (d.body.length > 6 ? 1.4 : 1);
+    const trail = ctx.fx.attachTrail?.(proxy, _off, { fire: 1, smoke: 1, size }) ?? null;
+    const h = trail ?? ctx.fx.attachFire(proxy, _off, size);
+    const t = trail ? T : T * 0.6;
+    this.burns.push({ twin: w, h, trail, proxy, t, t0: t });
+  }
+
+  private poseProxy(p: THREE.Object3D, w: CarTwin): void {
+    const hd = w.handle as unknown as { position: THREE.Vector3; quaternion?: THREE.Quaternion };
+    p.position.copy(hd.position);
+    if (hd.quaternion) p.quaternion.copy(hd.quaternion);
+  }
+
+  private stepBurns(dt: number): void {
+    for (let i = this.burns.length - 1; i >= 0; i--) {
+      const b = this.burns[i];
+      b.t -= dt;
+      const hd = b.twin.handle;
+      // out when burnt down, gone, or repaired (fleet repair / restoreAll: dead again false)
+      if (b.t <= 0 || !hd.alive || (hd as unknown as { dead?: boolean }).dead === false) {
+        this.stopBurn(b);
+        this.burns.splice(i, 1);
+        continue;
+      }
+      this.poseProxy(b.proxy, b.twin);
+      if (b.trail) {
+        const k = b.t / b.t0;
+        b.trail.setIntensity(k * k, 0.35 + 0.65 * k);
+      }
+    }
+  }
+
+  private stopBurn(b: Burn): void {
+    b.h.stop();
+    b.proxy.removeFromParent();
+  }
+
+  private stopBurns(): void {
+    for (const b of this.burns) this.stopBurn(b);
+    this.burns.length = 0;
   }
 
   /** Cars dropped from a height (G02's lift): set the chassis back to the hand-off pose + velocity after the reset. */
@@ -311,6 +458,7 @@ export class Swapper {
   update(dt: number, realDt: number): void {
     this.realT += realDt;
     this.fx.update(realDt);
+    if (this.burns.length) this.stepBurns(dt);
     // twins: parked once they stopped (they sleep), forgotten once gone
     for (let i = this.twins.length - 1; i >= 0; i--) {
       const t = this.twins[i];
@@ -347,6 +495,7 @@ export class Swapper {
 
   clear(): void {
     this.fx.clear();
+    this.stopBurns();
   }
 
   // ─────────────────────────────── WATCH IT (a car you left mid-air) ───────────────────────────────
@@ -354,6 +503,8 @@ export class Swapper {
     const { ctx } = this;
     const d = ctx.director;
     if (!d?.offer || !d.follow || prevMode !== 'car' || h.agl < 6) return;
+    // h.agl is measured to the LOWEST ground (a street under a deck): a twin / wreck on a bridge is not in the air
+    if (twin && heightOver(ctx, twin.position) < 6) return;
     let pos: () => THREE.Vector3 | null;
     let vel: () => THREE.Vector3 | null;
     if (twin) {

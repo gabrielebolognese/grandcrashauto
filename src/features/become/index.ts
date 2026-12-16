@@ -337,6 +337,7 @@ registerAgentState(NAME, () => {
     lastFrom: s.swap.lastFrom,
     quickOpen: s.quickList.isOpen,
     twins: s.swap.twins.length,
+    wrecks: s.swap.wrecks,
     leaveBehind: lb.enabled && BECOME.leaveBehind,
     made: lb.made,
     ghosts: lb.rows(),
@@ -346,7 +347,7 @@ registerAgentState(NAME, () => {
 registerCodex({
   id: 'G03',
   title: 'Become anything',
-  pitch: 'Car, jumbo, jet, hero: swap mid-action, same speed, same sky. What you leave flies on, empty, and crashes on its own.',
+  pitch: 'Car, jumbo, jet, hero: swap mid-action, same speed, same sky. What you leave flies on, empty, and crashes on its own; a car you blew up stays a burning wreck while you drive off in a fresh one.',
   category: 'God mode',
   feature: NAME,
   controls: {
