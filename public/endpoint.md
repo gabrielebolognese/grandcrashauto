@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 256 · 2026-12-16
+Endpoint version: 257 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3592,6 +3592,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v257 · 2026-12-16:** chain go fireworks / refinery now works right after start-up (the sites near the city are always known), and target gas station aims at the pumps.
 
 - **v256 · 2026-12-16:** The sun's shadow pass no longer re-selects its depth shader for every batched object (farm buildings, traffic, wonders, titan trees, Lake City): less garbage collection and steadier frames in busy places. Check with perf json: shadowSubs counter.
 

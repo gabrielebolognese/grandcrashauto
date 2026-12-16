@@ -10,6 +10,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef } from '../../game/registry';
 import type { ICommands, CommandTarget } from '../../game/commands';
+import { guaranteedStructureSites } from '../structures/lattice';
 import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
 import type { StructureSite } from '../structures/types';
 import { ChainSystem, GONE, INTACT, type ChainApi, type ChainSite } from './Chain';
@@ -74,6 +75,8 @@ function latticeNear(ctx: GameContext, r = 60000, cached = true): { site: Struct
   let list: StructureSite[] = [];
   try {
     list = chainSitesInRect(f.x - r, f.z - r, f.x + r, f.z + r, [], cached);
+    // right after boot (the streamer's scan has not settled the cells yet): the guaranteed ones near the city
+    if (!list.length) list = guaranteedStructureSites().filter((s) => kindOfType(s.type) !== null && Math.abs(s.ax - f.x) < r && Math.abs(s.az - f.z) < r);
   } catch {
     return [];
   }
@@ -317,7 +320,8 @@ function chainTarget(ctx: GameContext, words: readonly string[]): CommandTarget 
   // the burning chain's next node first, so a strike lands on something still intact
   const s = byId ?? sys.nearest((x) => (kind ? x.kind === kind : x.kind !== 'gas'))[0]?.site ?? null;
   if (s) {
-    const n = s.nodes.find((m) => m.state !== GONE && m.def.big) ?? s.nodes.find((m) => m.state !== GONE) ?? null;
+    // gas stations: the forecourt (pumps under the canopy); big sites: the next intact big node
+    const n = s.kind === 'gas' ? null : (s.nodes.find((m) => m.state !== GONE && m.def.big) ?? s.nodes.find((m) => m.state !== GONE) ?? null);
     const x = n ? n.ax : s.ax, z = n ? n.az : s.az;
     const y = n ? n.ay + n.spec.hy * 0.5 : s.ay + s.layout.aim.y;
     lastAim = { x, y, z };

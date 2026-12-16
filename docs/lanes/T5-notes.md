@@ -243,6 +243,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (highways ≤ 7 ms behind the fade, out of the origin-shift top listeners); the tour's 10 s alloc window is JIT
     warm-up (traffic ~2 MB/s there, ~40 kB/s steady in the node probe); three's renderBufferDirect (T1) leads.
 
+- **S07 Chain-reaction sites** (`src/features/chain/`, feature `chain`, slot fx, `ctx.features.chain`: ChainApi):
+  - `gen.ts` PURE (imported by `highway/net/siteGates.ts` → every thread): node kind table `CHAIN_KINDS` (tank, sphere,
+    column, pipe, pump, buriedTank, crate, shed, magazine, transformer, boiler, canopy, tower + silo / ammo for S03 /
+    S09), `SITE_SIZE` (half extents + target chain length), 4 S01 structure types `chain.refinery|depot|fireworks|power`
+    (family 'place', guarantees 2.6–17 km, `accept`: dry, flat, clear of highway + country CHORDS, near coast / river)
+    with `gate` (R01-c spurs reach them), `chainPadSegments` → `highway/net/corridors.ts` = level gravel yard, no trees.
+  - `layouts.ts` (pure data): parts (unit shapes BOX CYL SPH TANK TOWER PRISM, site frame) + nodes; `gasStation(out)`,
+    `fuelDump`; `ignitionGraph` (box-to-box gaps, pipes sampled along their axis) + `chainEstimate` (shortest fuse
+    paths) → pacing = target / estimate. Probe: `.smoke/s07/graph.ts` (rolldown build.mjs) prints reach / depth per kind.
+  - `render.ts` ONE InstancedMesh per shape for every site (6 draws), ABSOLUTE translations kept → rebase > 4 km.
+  - `Chain.ts` engine: S01 builders (`buildLattice`, sliced), gas stations from Highways (`addGasStation` on chunk build,
+    `removeGasStation` on unload; chunkBuild's rest stop emits `out.gas` instead of the canopy / pumps / their colliders),
+    spawned dumps (`chain dump`, spawnable `chain.dump`, ≤ 4). Every node = D01 handle (owner = node; blasts pass
+    sourceRef = node); ignition: hit ≥ 25 % hp, fire / lava, death, graph edge within igniteR (p), burning node within
+    8 m. Blasts via `fx.blast` (F01, damage first), cap 3 big / 8 small per s (`takeSlot`), wrecks (squashed tank,
+    topple / drop / collapse anims), pools, plates, frisbee roofs, rubble. Colliders parentless within 500 m (tasks).
+    Restore ONLY through the D01 restore hook (`chains reset` → `damage.restoreAll({near})`): D01 auto-restores keep
+    burnt sites burnt. Map marks `chain:<key>` via LiveMarks.
+  - `Shells.ts` fireworks: CPU shells (≤ 512) + one ParticlePool sharing fx's glow material/root (SHOCK ramp = white,
+    tint = colour), coloured `particleKit.flash` (pooled lights), `chain.sfx` → T5 hook in `src/audio/Audio.ts`.
+  - Commands `chains`, `chain ignite|go|watch|reset|dump|info`, `watch chain` (exec wrapper), findTarget wrapper
+    (`target refinery|fireworks|gas station|power plant`), places `chain-<key>` (💥, category site), god items World →
+    Chain sites + Chaos → Night sky show / Fuel dump, Codex S07, state `features.chains`.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -272,6 +296,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   side-imports wonders/gen; a new feature registering types elsewhere must be imported there too (or W05's glob
   registry). `drive road vista` computes a gate cell on the main thread (behind the fade) with the same rule.
 
+- S07: Wonders.init warms `sitesInRect` over ALL types (no filter): chain types settle ±40 km at boot too (accept's
+  road-chord check builds country nodes: keep `clearOfRoads` LAST in acceptSite). Never pass a module temp vector as a
+  D01 apply position if any onHit / ignite path can touch it (Chain.ts has dedicated `bpos/evPos/hitN/animPos`).
+- S07: a new layout must keep its ignition graph connected: run `.smoke/s07/graph.ts` (reach = all nodes from the
+  best start), towers / canopies have igniteR 0 (they only receive).
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -285,6 +315,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
 
 ## Follow-ups
+- S07: S05 towns call `ctx.features.chain.addGasStation(key, spec)`; S03 silos / S09 ammo dumps / S12 tank farm reuse
+  CHAIN_KINDS + a layout (+ `fuelDump`-style builder); D08 pipelines could start races into sites; F10 far smoke
+  columns (today `fx.addColumn` every 14 s while burning); D05 fire spread could ignite nodes (kind 'fire' hits already
+  do, at 4 % hp); a far LOD (sites only render within 4.5–7 km).
 - R02 (queue task): the other presets (ice / crystal / candy / bone / chain / timber) as data in styles.ts + their
   builders; 200 m style transitions (style is per edge today, from the midpoint biome); crystal-arch shatter. The neon
   `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.
