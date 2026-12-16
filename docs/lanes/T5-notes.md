@@ -662,6 +662,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     takes the parked tank within 16 m). Commands `bases [go|ignite|reset|alert]`, `tank at`, targets, places
     `base-<id>` (⭐), god World/Chaos → Military bases, Codex S09, state `features.bases`, endpoint S09.md.
 
+- **S09-b live turrets, breakable fence, far LOD** (same feature `bases`):
+  - `sam.ts` SamBattery: weapon def `bases.sam` (hosts [], homing heat-seeker, registered lazily on first use) fired
+    with `weapons.fireFrom(host, 'bases.sam', { target })` from a per-turret unparented host object (mounts pod0/pod1,
+    placed at the head frame before each launch). Targets from OWN instances of X01's `skySource` / `playerSource`
+    (weapons/targets.ts; key 'player' → P03 flares divert them). Base.retargetAll (5 Hz, one gather per base) → per
+    turret you (alerted, `playerRange`) else nearest sky plane; fireTurret: aligned ±0.15 rad, 3D range, salvo of 2,
+    reload per kind, `launchGap` per base. `BASES.turret.skyFire` (command `bases sam on|off|you`). Event `bases.sam`,
+    toast "SAM LAUNCH" (throttled). No X01 → old visual tracking. TODO(S09-b): T7's `missiles.addSite` (ASK-T5-mxqrudm8)
+    never landed; switch when it does.
+  - `fence.ts` BaseFence: airportSite.ts no longer draws the military perimeter (`MIL_FENCE` inset/gateX/gap); 5 runs of
+    ~5 m panels in the kit's `fence` InstancedPool (near band < 220 m, far band to 1.6 km, vertex colours 'vc.flat'),
+    gate boom in `kit.boom`. Analytic hits: sweep = crossing a run line (focus ≥ 6 m/s, < E + 4.2) → panels flat in the
+    travel direction; `damage.hit` explosion/shake/crush → GONE + debris; restore on `bases reset` / `damage.restored`.
+  - Kit material is now `sharedMaterial('bases.kit')` patched with chain's `patchChainMaterial` (far squash + haze),
+    pool meshes `frustumCulled = false`: a loaded base reads out to 12 km. `far.ts` BaseFar: ONE InstancedMesh of a
+    merged site-frame silhouette (baseLayout of a th = 0 site) per known, not-built base within 14/17/20 km.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
@@ -758,9 +775,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S06: FleetVehicle cruise AI reads public `heading` / `speed` every fixed step: negative speed reverses.
 
 ## Follow-ups
-- S09 left: live turrets (slice C) need `ctx.missiles.addSite?(site)` / `removeSite?` from the missiles owner (asked);
-  the airport fence is not breakable; no far LOD of the base kit beyond the airport render radius; untested in a
-  browser (user rule): tune hangar roof fold / tower topple / mushroom by eye.
+- S09 left: untested in a browser (user rule): tune hangar fold / tower topple / mushroom / SAM salvo rates by eye;
+  the fence has no colliders (slow cars pass through); turrets don't pitch; far silhouette doesn't show damage.
 - Causeways (untested in a browser: user rule): the humpback is a crest, not a jump (no kicker); a real rock-fill
   embankment (terrain raised under the road) would need a terrain hook; terrain workers now evaluate island cells
   within ~5.3 km of every corridor rect (memoized per worker): if coastal tiles lag, shrink `cellRange`'s reach.

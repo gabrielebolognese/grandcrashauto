@@ -9,6 +9,9 @@ import type { FleetVehicleHandle } from '../fleet/types';
 import { CHAIN_KINDS } from '../chain/gen';
 import { BASES } from './config';
 import type { CookOff, CookSource } from './cookoff';
+import type { SamBattery, SamLauncher } from './sam';
+import { BaseFence } from './fence';
+import type { WeaponTarget } from '../weapons/types';
 import { HANGAR, type BaseLayout, type BasePose } from './gen';
 import { frameAt, type Kit, type Piece } from './kit';
 
@@ -110,6 +113,12 @@ interface ThingRt {
   /** Turret target (ABSOLUTE, NaN = scan), refreshed at 5 Hz. */
   tx: number;
   tz: number;
+  /** S09-b live turrets: the SAM launcher, its target, s to the next salvo, rounds left in this salvo + gap timer. */
+  sam: SamLauncher | null;
+  target: WeaponTarget | null;
+  cool: number;
+  salvo: number;
+  salvoT: number;
 }
 
 interface TankRt {
@@ -151,6 +160,10 @@ export class Base {
   /** ABSOLUTE distance of the focus to the base centre (updated by the system). */
   dist = Infinity;
   finals = 0;
+  /** s until any turret of this base may launch again (salvos interleave). */
+  private launchGap = 0;
+  /** S09-b breakable perimeter fence + gate boom (null until built). */
+  fence: BaseFence | null = null;
 
   constructor(
     private ctx: GameContext,
@@ -160,10 +173,17 @@ export class Base {
     private quality: () => { tanks: number; radars: number },
     private onFinalBlast: (b: Base, p: THREE.Vector3) => void,
     private onAlert: (b: Base) => void,
+    private sam: SamBattery,
+    private onLaunch: (b: Base, t: WeaponTarget) => void,
   ) {}
 
   get id(): string {
     return this.L.id;
+  }
+
+  /** The kit is up (the far silhouette hides). */
+  get isBuilt(): boolean {
+    return this.built && !this.disposed;
   }
 
   // ─────────────────────────────── build ───────────────────────────────
@@ -191,6 +211,10 @@ export class Base {
     for (const d of L.dumps) if (!this.disposed) this.makeDump(d);
     for (const b of L.bladders) if (!this.disposed) this.makeBladder(b);
     if (!this.disposed) this.makeGatehouse(L.gatehouse);
+    yield;
+    if (this.disposed) return;
+    this.fence = new BaseFence(this.ctx, this.kit, L);
+    this.fence.build();
     yield;
     for (const p of L.tanks.slice(0, q.tanks)) this.tanks.push({ pose: p, h: null, stolen: false, destroyed: false });
     this.built = true;
@@ -363,7 +387,7 @@ export class Base {
 
   // ─────────────────────────────── D01 things ───────────────────────────────
   private newThing(kind: ThingKind, pose: BasePose): ThingRt {
-    return { kind, pose, pieces: [], head: [], dh: null, cols: [], colEntry: -1, state: 0, cook: null, yaw: pose.yaw, loose: null, tx: NaN, tz: NaN };
+    return { kind, pose, pieces: [], head: [], dh: null, cols: [], colEntry: -1, state: 0, cook: null, yaw: pose.yaw, loose: null, tx: NaN, tz: NaN, sam: null, target: null, cool: 0, salvo: 0, salvoT: 0 };
   }
 
   private thingFrame(t: ThingRt, out: THREE.Matrix4, dy = 0): THREE.Matrix4 {
@@ -402,6 +426,9 @@ export class Base {
   private makeTurret(p: BasePose): void {
     const k = this.kit;
     const t = this.newThing('turret', p);
+    const n = this.things.reduce((a, x) => a + (x.kind === 'turret' ? 1 : 0), 0);
+    t.sam = this.sam.launcher(`${this.L.id}.turret${n}`);
+    t.cool = 1.5 + n * 1.7;
     t.pieces.push(k.piece('box', 0, 1.1, 0, 5, 2.2, 5, OLIVE_D), k.piece('box', 0, 2.55, 0, 3.4, 0.7, 3.4, DARK));
     t.head.push(
       k.piece('box', 0, 0.3, 0, 2.6, 1.5, 2.4, OLIVE),
@@ -499,6 +526,8 @@ export class Base {
     if (t.state === 2) return;
     t.state = 2;
     if (t.kind === 'turret') {
+      t.salvo = 0;
+      t.target = null;
       visPos.set(t.pose.ax - o.x, this.L.E + 3, t.pose.az - o.z);
       try {
         fx.blast?.({ position: visPos, tier: 'medium', radius: 14, fireball: 5, impulse: 12, source: 'bases.turret', sourceRef: t });
@@ -827,14 +856,19 @@ export class Base {
     }
     for (const t of this.things) {
       if (t.loose) this.stepLoose(t.loose, dt);
-      else if (t.kind === 'turret' && t.state === 0 && this.dist < 6000) this.aimTurret(t, dt);
+      else if (t.kind === 'turret' && t.state === 0 && this.dist < 6000) {
+        this.aimTurret(t, dt);
+        this.fireTurret(t, dt);
+      }
     }
+    if (this.launchGap > 0) this.launchGap -= dt;
+    if (this.fence && this.dist < 4000) this.fence.update(dt, this.ctx.control.active.focus);
     // structure polls (5 Hz): roof folds, jet crush, colliders of fallen segments
     this.pollT -= dt;
     if (this.pollT <= 0) {
       this.pollT = 0.2;
       for (const st of this.structs) this.poll(st);
-      if (this.dist < 6000) for (const t of this.things) if (t.kind === 'turret' && t.state === 0) this.retarget(t);
+      if (this.dist < 6000) this.retargetAll();
       this.updateTanks(fx, fz);
     }
   }
@@ -885,7 +919,85 @@ export class Base {
     }
   }
 
-  /** Turret targets (5 Hz): you once the base is on alert, else the nearest sky-traffic plane within range. */
+  /**
+   * S09-b turret targets (5 Hz): one gather per base (X01's sky + player sources), then per turret YOU once the base is
+   * on alert and within `playerRange`, else the nearest sky-traffic plane within `range`. No weapon system → the old
+   * visual-only tracking.
+   */
+  private retargetAll(): void {
+    const T = BASES.turret;
+    const o = this.ctx.origin.offset;
+    const hostile = this.alerted && BASES.hostile;
+    if (!this.sam.ready) {
+      for (const t of this.things) if (t.kind === 'turret' && t.state === 0) this.retarget(t);
+      return;
+    }
+    const list = this.sam.gather(this.L.ax - o.x, this.L.E, this.L.az - o.z, T.range + 1800, hostile);
+    const pr2 = T.playerRange * T.playerRange;
+    for (const t of this.things) {
+      if (t.kind !== 'turret' || t.state !== 0) continue;
+      let best: WeaponTarget | null = null;
+      let bd = T.range * T.range;
+      let you: WeaponTarget | null = null;
+      for (let i = 0; i < list.length; i++) {
+        const g = list[i];
+        if (!g.alive() || g.stealth >= 1) continue;
+        const dx = g.pos.x + o.x - t.pose.ax, dz = g.pos.z + o.z - t.pose.az;
+        const d = dx * dx + dz * dz;
+        if (g.key === 'player') {
+          if (d < pr2) you = g;
+        } else if (d < bd) {
+          bd = d;
+          best = g;
+        }
+      }
+      const pick = you ?? best;
+      if (pick !== t.target) t.salvo = 0;
+      t.target = pick;
+      if (pick) {
+        t.tx = pick.pos.x + o.x;
+        t.tz = pick.pos.z + o.z;
+      } else t.tx = t.tz = NaN;
+    }
+  }
+
+  /** S09-b: salvos (2 SAMs 0.45 s apart) once the head is on the target and it is within reach. */
+  private fireTurret(t: ThingRt, dt: number): void {
+    const T = BASES.turret;
+    if (t.cool > 0) t.cool -= dt;
+    const g = t.target;
+    if (!t.sam || !g) return;
+    if (t.salvo > 0) {
+      t.salvoT -= dt;
+      if (t.salvoT > 0 || this.launchGap > 0) return;
+      if (!g.alive()) {
+        t.salvo = 0;
+        return;
+      }
+      this.headFrame(t, _f2);
+      if (this.sam.fire(t.sam, _f2, g)) this.onLaunch(this, g);
+      t.salvo--;
+      t.salvoT = T.salvoGap;
+      this.launchGap = T.baseGap;
+      return;
+    }
+    const you = g.key === 'player';
+    if (t.cool > 0 || (!you && !T.skyFire) || !g.alive()) return;
+    const want = Math.atan2(t.tx - t.pose.ax, t.tz - t.pose.az);
+    let e = want - t.yaw;
+    e = Math.atan2(Math.sin(e), Math.cos(e));
+    if (Math.abs(e) > 0.15) return;
+    const o = this.ctx.origin.offset;
+    const dx = g.pos.x + o.x - t.pose.ax, dy = g.pos.y - this.L.E, dz = g.pos.z + o.z - t.pose.az;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const R = you ? T.playerRange : T.skyRange;
+    if (d2 > R * R || d2 < T.minRange * T.minRange) return;
+    t.salvo = T.salvo;
+    t.salvoT = 0;
+    t.cool = you ? T.reloadPlayer : T.reloadSky;
+  }
+
+  /** Visual-only tracking (no X01): you once the base is on alert, else the nearest sky-traffic plane within range. */
   private retarget(t: ThingRt): void {
     const ctx = this.ctx;
     const o = ctx.origin.offset;
@@ -1012,6 +1124,7 @@ export class Base {
         t.destroyed = false;
       }
     }
+    this.fence?.restore();
     this.alerted = false;
     this.finals = 0;
   }
@@ -1052,6 +1165,8 @@ export class Base {
         /* gone */
       }
     }
+    this.fence?.dispose();
+    this.fence = null;
     this.tanks.length = 0;
     this.things.length = 0;
     this.structs.length = 0;

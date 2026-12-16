@@ -9,6 +9,9 @@ import { BASES } from './config';
 import { CookOff } from './cookoff';
 import { baseLayout, type BaseLayout } from './gen';
 import { Kit } from './kit';
+import { SamBattery } from './sam';
+import { BaseFar } from './far';
+import type { WeaponTarget } from '../weapons/types';
 import { len2 } from '../../core/math';
 
 /**
@@ -21,6 +24,10 @@ export class BaseSystem implements FeatureSystem {
   readonly name = 'bases';
   kit: Kit | null = null;
   readonly cook: CookOff;
+  readonly sam: SamBattery;
+  readonly far: BaseFar;
+  private readonly hiddenFar = (id: string): boolean => !!this.bases.get(id)?.isBuilt;
+  private warnT = -99;
   readonly bases = new Map<string, Base>();
   readonly known = new Map<string, BaseLayout>();
   private offs: (() => void)[] = [];
@@ -36,6 +43,8 @@ export class BaseSystem implements FeatureSystem {
 
   constructor(private ctx: GameContext) {
     this.cook = new CookOff(ctx);
+    this.sam = new SamBattery(ctx);
+    this.far = new BaseFar(ctx);
     ctx.ui.addButton({
       id: 'bases.board', slot: 'context', label: 'TAKE THE TANK', icon: '🛡️', modes: ['car', 'foot'], priority: 6,
       visible: () => !!this.candidate,
@@ -46,11 +55,27 @@ export class BaseSystem implements FeatureSystem {
   init(): void {
     const ctx = this.ctx;
     this.cook.init();
+    this.far.init();
     this.offs.push(
       ctx.events.on('airports.loaded', (e) => {
         if (e.kind === 'military') this.load(e.id);
       }),
       ctx.events.on('airports.unloaded', (e) => this.unload(e.id)),
+      // S09-b: blasts blow fence panels away; a D01 restore around a base puts its fence back up
+      ctx.events.on('damage.hit', (e) => {
+        const k = e.input.kind;
+        if ((k !== 'explosion' && k !== 'shake' && k !== 'crush') || e.input.radius < 2 || !this.bases.size) return;
+        for (const b of this.bases.values()) if (b.dist < 4000) b.fence?.blast(e.input.position, e.input.radius * 1.1);
+      }),
+      ctx.events.on('damage.restored', (e) => {
+        if (!this.bases.size) return;
+        const o = ctx.origin.offset;
+        for (const b of this.bases.values()) {
+          if (!b.fence) continue;
+          if (e.near && e.radius !== undefined && len2(e.near.x + o.x - b.L.ax, e.near.z + o.z - b.L.az) > e.radius + 2000) continue;
+          b.fence.restore();
+        }
+      }),
     );
     // F in a car next to a parked base tank (chained in front of the S04 showroom door hook)
     const prev = ctx.carInteract;
@@ -82,6 +107,8 @@ export class BaseSystem implements FeatureSystem {
       this.ctx, this.kit, this.cook, L, () => this.quality(),
       (base, p) => this.onFinal(base, p),
       (base) => this.ctx.events.emit('toast', { text: `🚨 ${base.L.name} is on alert: the air-defence turrets swing onto you`, ms: 2600 }),
+      this.sam,
+      (base, t) => this.onLaunch(base, t),
     );
     this.bases.set(id, b);
     const g = b.build();
@@ -112,6 +139,16 @@ export class BaseSystem implements FeatureSystem {
     }
     this.ctx.events.emit('toast', { text: `☢️ ${b.L.name}: the ammo dump went up, the shock ring flattens the watchtowers`, ms: 3000 });
     this.ctx.events.emit('bases.cookoff', { base: b.L.id, phase: 'final' });
+  }
+
+  /** S09-b: a turret launched (toast when it is at you, throttled; event for audio / director / map). */
+  private onLaunch(b: Base, t: WeaponTarget): void {
+    const you = t.key === 'player';
+    this.ctx.events.emit('bases.sam', { base: b.L.id, target: you ? 'player' : t.label });
+    if (!you || this.realT - this.warnT < BASES.turret.warnEvery) return;
+    this.warnT = this.realT;
+    const jet = (this.ctx.game.mode as string) === 'plane';
+    this.ctx.events.emit('toast', { text: `🚀 SAM LAUNCH · ${b.L.name}${jet ? ': pop flares (H) and break hard!' : ': incoming, get under cover!'}`, ms: 2400 });
   }
 
   /** Climb into the parked base tank next to you. */
@@ -197,6 +234,7 @@ export class BaseSystem implements FeatureSystem {
       this.candidate = ok ? this.findCandidate(f!, 12) : null;
     }
     if (this.pending) this.stepPending(f);
+    this.far.update(dt, this.known, this.hiddenFar, fx, fz);
     // known bases (Teleport menu, map pins): the airport cells placed around you (memo hits only)
     this.scanT -= dt;
     if (this.scanT <= 0) {
@@ -264,6 +302,7 @@ export class BaseSystem implements FeatureSystem {
     for (const b of this.bases.values()) b.dispose();
     this.bases.clear();
     this.cook.dispose();
+    this.far.dispose();
     this.kit?.dispose();
     this.kit = null;
     if (this.slowUntil >= 0) this.ctx.game.holdTimeScale('bases', null);

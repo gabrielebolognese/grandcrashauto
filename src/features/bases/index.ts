@@ -14,7 +14,7 @@ import { headingOfYaw } from '../../world/gen/airportSite';
 import { BaseSystem } from './BaseSystem';
 import type { BaseLayout } from './gen';
 import { len2 } from '../../core/math';
-import './config';
+import { BASES } from './config';
 
 const NAME = 'bases';
 
@@ -24,6 +24,8 @@ declare module '../../core/events' {
     'bases.cookoff': { base: string; phase: 'start' | 'final' };
     /** A base was built around its military airport. */
     'bases.loaded': { id: string; name: string };
+    /** S09-b: a base turret launched a SAM (target 'player' or the sky plane's label). */
+    'bases.sam': { base: string; target: string };
   }
 }
 
@@ -82,7 +84,7 @@ function pick(arg: string | undefined): { L: BaseLayout; dist: number } | null {
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'bases [go [n|id] | ignite [all] | reset | alert on|off] · military bases (one around every military airport): nearest first with id, distance, bearing and what still stands (hangars, ammo dumps, tanks, radars, bunkers) · ' +
+  'bases [go [n|id] | ignite [all] | reset | alert on|off | sam on|off|you] · military bases (one around every military airport): nearest first with id, distance, bearing and what still stands (hangars, ammo dumps, tanks, radars, bunkers) · ' +
   'bases go [n] = teleport inside the gate · bases ignite = light the nearest ammo dump (20 s cook-off: tracers, mortar shells up to 600 m away, then a mushroom fireball whose ring flattens the watchtowers), ignite all = every dump · ' +
   'bases reset = rebuild hangars, radars, bunkers, dumps, put the tanks back · tank at nearest|<base> = climb into a parked tank by the gate, turret on the ammo dump · targets: target ammo dump | hangar | radar | bunker | military base';
 
@@ -109,6 +111,17 @@ registerAgentCommand(
       if (!b) return 'error: no base loaded nearby (bases go first)';
       const n = args[1] === 'all' ? b.igniteAll() : b.igniteNext() ? 1 : 0;
       return n ? `🔥 ${b.L.name}: ${n} ammo dump${n > 1 ? 's' : ''} cooking off · the big one in 20 s` : `error: every ammo dump of ${b.L.name} already went up (bases reset)`;
+    }
+    if (sub === 'sam' || sub === 'sams' || sub === 'airdefence' || sub === 'airdefense') {
+      const v = args[1];
+      if (v === 'on' || v === 'off') BASES.turret.skyFire = v === 'on';
+      const b = sys.nearestBase();
+      if (v === 'you' || v === 'me') {
+        if (!b) return 'error: no base loaded nearby';
+        b.alerted = true;
+      }
+      const st = sys.sam.stats;
+      return `🚀 base air defence: sky traffic ${BASES.turret.skyFire ? 'shot at within ' + km(BASES.turret.skyRange) : 'tracked only'} · you: ${BASES.hostile ? `once a base is on alert, within ${km(BASES.turret.playerRange)}` : 'never'}${b ? ` · ${b.L.name} ${b.alerted ? '🚨 on alert' : 'calm'}, ${b.stats.turretsUp} turrets up` : ''} · launched ${st.launched} (${st.atSky} at planes, ${st.atPlayer} at you)`;
     }
     if (sub === 'alert') {
       const b = sys.nearestBase();
@@ -216,7 +229,7 @@ registerGodItem({ id: 'bases.reset', tab: 'world', section: 'Military bases', la
 
 registerCodex({
   id: 'S09', title: 'Military bases', category: 'Places', feature: NAME,
-  pitch: 'Tanks to steal, hangars to flatten, ammo dumps that cook off. Every military airfield is a fenced fort: 3 km runway, jets in hardened shelters and under arched hangars whose roofs fold onto them one section after another, a row of battle tanks by the gate, turning radar dishes that fall off their masts, air-defence turrets, 20 000 hp bunkers, and bermed ammo dumps that spray tracers and lob mortar shells for twenty seconds before a mushroom fireball flattens the watchtowers.',
+  pitch: 'Tanks to steal, hangars to flatten, ammo dumps that cook off. Every military airfield is a fenced fort: 3 km runway, jets in hardened shelters and under arched hangars whose roofs fold onto them one section after another, a row of battle tanks by the gate, turning radar dishes that fall off their masts, air-defence turrets that fire real heat-seeking SAMs at passing planes (and at you once you hit the base: pop flares), a breakable perimeter fence and gate boom, 20 000 hp bunkers, and bermed ammo dumps that spray tracers and lob mortar shells for twenty seconds before a mushroom fireball flattens the watchtowers.',
   controls: {
     pc: 'Tab ▸ Teleport ▸ Bases · F next to a parked tank climbs in (then WASD, mouse aims the turret, J fires) · F next to a parked jet boards it',
     pad: 'GOD ▸ Teleport ▸ Bases · INTERACT next to a tank or a jet · tank: left stick drive, right stick aim, FIRE',
@@ -233,10 +246,12 @@ registerAgentState(NAME, () => {
     loaded: s.bases.size,
     known: s.known.size,
     cooking: s.cook.active,
+    sam: s.sam.stats,
+    far: s.far.stats,
     shells: s.cook.shells,
     nearest: (() => {
       const b = s.nearestBase();
-      return b ? { id: b.L.id, name: b.L.name, dist: Math.round(b.dist), alert: b.alerted, ...b.stats } : null;
+      return b ? { id: b.L.id, name: b.L.name, dist: Math.round(b.dist), alert: b.alerted, ...b.stats, fenceBroken: b.fence?.broken ?? 0 } : null;
     })(),
   };
 });

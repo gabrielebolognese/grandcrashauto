@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * S09 · unit geometries of the base kit (one InstancedPool each, instance colours, the shared 'ic.flat' material):
@@ -105,4 +106,115 @@ export function dishGeo(): THREE.BufferGeometry {
   const lathe = new THREE.LatheGeometry(pts, 14);
   lathe.rotateX(Math.PI / 2); // lathe axis y → z (front toward +z)
   return nonIndexed(lathe);
+}
+
+// ─────────────────────────────── S09-b fence + far silhouette (vertex colours) ───────────────────────────────
+const _col = new THREE.Color();
+
+/** A box (centre, size, optional rotation about x) with a flat vertex colour, non-indexed, no uv. */
+function vcBox(cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, color: number, rx = 0, ry = 0): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(sx, sy, sz).toNonIndexed();
+  g.deleteAttribute('uv');
+  if (rx) g.rotateX(rx);
+  if (ry) g.rotateY(ry);
+  g.translate(cx, cy, cz);
+  return paint(g, color);
+}
+
+function paint(g: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const c = new Float32Array(n * 3);
+  _col.setHex(color);
+  for (let i = 0; i < n; i++) {
+    c[i * 3] = _col.r;
+    c[i * 3 + 1] = _col.g;
+    c[i * 3 + 2] = _col.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+/** A double-sided vertical quad in the x-y plane from (x0, y0) to (x1, y1) at z 0. */
+function vcSheet(x0: number, y0: number, x1: number, y1: number, color: number): THREE.BufferGeometry {
+  const P = [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0, x1, y0, 0, x0, y0, 0, x0, y1, 0, x1, y0, 0, x0, y1, 0, x1, y1, 0];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  return paint(g, color);
+}
+
+function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts, false)!;
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+/** Fence panel span (m): one panel = a post at x 0 + the bay x ∈ [0, FENCE_SPAN] (scaled to the real length). */
+export const FENCE_SPAN = 5;
+const POST = 0x6f7570, SCREEN = 0x3f4c36, WIRE = 0x2b2d2a;
+
+/** Near panel: steel post, top rail, green privacy screen on the chain link, 3 barbed-wire strands on a canted arm. */
+export function fencePanelGeo(): THREE.BufferGeometry {
+  const S = FENCE_SPAN;
+  return mergeAll([
+    vcBox(0, 1.45, 0, 0.11, 2.9, 0.11, POST),
+    vcBox(0, 2.75, -0.2, 0.06, 0.6, 0.06, POST, -0.7),
+    vcBox(S / 2, 2.38, 0, S, 0.06, 0.06, POST),
+    vcBox(S / 2, 0.1, 0, S, 0.05, 0.05, POST),
+    vcSheet(0, 0.12, S, 2.34, SCREEN),
+    vcBox(S / 2, 2.58, -0.08, S, 0.03, 0.03, WIRE),
+    vcBox(S / 2, 2.76, -0.22, S, 0.03, 0.03, WIRE),
+    vcBox(S / 2, 2.94, -0.36, S, 0.03, 0.03, WIRE),
+  ]);
+}
+
+/** Far panel (> ~220 m): the post + the screen. */
+export function fencePanelFarGeo(): THREE.BufferGeometry {
+  return mergeAll([vcSheet(-0.06, 0, 0.06, 2.9, POST), vcSheet(0, 0.1, FENCE_SPAN, 2.4, SCREEN)]);
+}
+
+/** The gate boom (a unit 1 m long red / white striped bar along +x, pivot at x 0). */
+export function boomGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 8; i++) parts.push(vcBox((i + 0.5) / 8, 0, 0, 1 / 8, 1, 1, i % 2 ? 0xf2efe6 : 0xc8473b));
+  return mergeAll(parts);
+}
+
+/** Far silhouette pieces, site frame (metres, y 0 = pad), vertex colours: what reads from 12–20 km. */
+export interface FarPart {
+  kind: 'box' | 'arch';
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  yaw: number;
+  color: number;
+}
+
+/** One merged mesh of every far part (arch = a hangar's barrel roof: x ∈ [−sx, sx], y ∈ [0, sy], length sz). */
+export function farSilhouetteGeo(parts: FarPart[]): THREE.BufferGeometry {
+  const out: THREE.BufferGeometry[] = [];
+  for (const p of parts) {
+    let g: THREE.BufferGeometry;
+    if (p.kind === 'arch') {
+      g = archGeo();
+      g.scale(p.sx, p.sy, p.sz);
+      g.translate(0, p.y, 0);
+    } else {
+      g = new THREE.BoxGeometry(p.sx, p.sy, p.sz).toNonIndexed();
+      g.deleteAttribute('uv');
+      g.deleteAttribute('normal');
+      g.translate(0, p.y, 0);
+    }
+    if (p.yaw) g.rotateY(p.yaw);
+    g.translate(p.x, 0, p.z);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    out.push(paint(g, p.color));
+  }
+  const g = mergeAll(out);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
 }

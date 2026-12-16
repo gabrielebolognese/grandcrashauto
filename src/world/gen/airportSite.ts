@@ -375,6 +375,10 @@ class SiteBuilder {
 /** Every airport parks all three fighter jets. */
 const JETS: StandType[] = ['viper', 'hammerhead', 'wraith'];
 
+/** S09-b · the military perimeter fence (site frame: inset from SITE_SIZE.military, the gate gap ± gap at x' gateX on
+ * the +z' side), drawn and broken by src/features/bases/fence.ts instead of the airport mesh. */
+export const MIL_FENCE = { inset: 12, gateX: 400, gap: 18 };
+
 /** S09 · military bases: the arched hangars (site frame centres; door toward −z'), drawn by src/features/bases. */
 export const MIL_HANGARS: readonly { x: number; z: number }[] = [{ x: -1450, z: 150 }, { x: -1300, z: 150 }, { x: -1150, z: 150 }];
 /** Hangar size: width along x', depth along z', wall height, arch rise (m). */
@@ -582,7 +586,7 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     b.windsock(-L / 2 + 280, -150);
     b.windsock(L / 2 - 280, -250);
     for (let x = -740; x < 760; x += 130) b.light(x, 66, 0xffe6b0, 1.3, 12);
-    b.perimeter(size.hl, size.hw, 12, gateX);
+    // S09-b: the perimeter fence is the base's breakable one (src/features/bases/fence.ts, MIL_FENCE)
   } else {
     // altiport: a 900 m strip climbing +8 % from the cliff edge (A, x' −525) to a flat apron on the ledge (x' ≥ 375)
     const x0 = -525, x1 = 375;
