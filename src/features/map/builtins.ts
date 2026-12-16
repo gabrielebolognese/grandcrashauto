@@ -55,7 +55,7 @@ for (const [id, agl, label, aliases] of TELEPORTS) {
     order: 1,
     inCard: false,
     aliases,
-    doc: agl === undefined ? 'teleport there at the height picked on the card (else the place’s own)' : `teleport there, ${agl ? `${agl} m up (a car flies in by jet)` : 'on the ground'}`,
+    doc: agl === undefined ? 'teleport there at the height picked on the card (else the place’s own)' : `teleport there, ${agl ? `${agl} m up (planes level at cruise, a car falls)` : 'on the ground (a car rolls in on the road)'}`,
     run: (t, ctx) => {
       const a = agl ?? t.agl;
       const n = nav(ctx);

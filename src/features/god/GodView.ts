@@ -3,7 +3,7 @@ import type { CodexEntry } from '../../game/registry';
 import { registry } from '../../game/registry';
 import { GOD } from './config';
 import { fmtNum, readBool, readNum, readStr } from './tabs/items';
-import { OPTIONS, TABS, tabDef, type Card, type TabId, type TabLive } from './model';
+import { OPTIONS, TABS, TOOLBAR_TABS, tabDef, type Card, type TabId, type TabLive } from './model';
 
 /** What the view needs from the menu controller (GodMenu). */
 export interface GodHost {
@@ -205,6 +205,8 @@ export class GodView {
       }
       const live = host.tabLive(host.tab);
       if (live) frag.append(this.liveBanner(live, host.tab));
+      // G02: the arrival / as chips on top of the Teleport tab (pick them first, then tap a place)
+      if (TOOLBAR_TABS.has(host.tab)) frag.append(h('div', { class: 'gm-tools' }, ...(OPTIONS[host.tab] ?? []).map((o) => this.optRow(o.key, o.label, o.chips))));
       const cards = host.cards(host.tab);
       const first = [host.surpriseCard(), ...host.recents(host.tab)];
       frag.append(this.row(first.length > 1 ? 'Recent' : '', first, 'gm-first'));
@@ -233,6 +235,7 @@ export class GodView {
     if (this.page) this.showPage(this.page);
     else this.showDetail(this.selected && this.cardEls.has(this.selected.key) ? this.selected : this.firstCard());
     this.refreshLive(true);
+    this.refreshHints();
   }
 
   /** The live line on top of a tab (not focusable: the pad / arrow nav skips it). */
@@ -346,14 +349,30 @@ export class GodView {
       h('span', { class: 'gd-ol', text: label }),
       ...chips.map((ch) =>
         h('button', {
-          class: `gd-chip${ch.value === cur ? ' on' : ''}`, type: 'button', text: ch.label,
+          class: `gd-chip${ch.value === cur ? ' on' : ''}`, type: 'button', text: ch.label, 'data-k': key, 'data-v': ch.value,
           onClick: () => {
             this.host.setOpt(key, ch.value);
-            if (this.selected) this.showDetail(this.selected);
+            this.syncChips();
+            if (this.selected && !this.detail.contains(document.activeElement)) this.showDetail(this.selected);
+            else if (this.selected) this.refreshCmd(this.selected);
           },
         }),
       ),
     );
+  }
+
+  /** Option chips everywhere (tab toolbar + detail strip) follow the saved values (G02: pad LT/RT, clicks). */
+  syncChips(): void {
+    for (const el of this.sheet.querySelectorAll<HTMLElement>('.gd-chip[data-k]')) {
+      const on = this.host.opt(el.dataset.k ?? '') === el.dataset.v;
+      if (el.classList.contains('on') !== on) el.classList.toggle('on', on);
+    }
+  }
+
+  /** The detail strip's command line after an option changed (keeps the focus on the chip you pressed). */
+  refreshCmd(c: Card): void {
+    const code = this.detail.querySelector('.gd-cmd code');
+    if (code) code.textContent = c.command();
   }
 
   /** A Codex page in the detail strip (phone: a bottom sheet). */
@@ -638,7 +657,7 @@ export class GodView {
     const dev = this.host.lastDevice;
     let t = '';
     if (this.phone) t = 'Tap = do it · long-press = options · ✕ or tap outside to close';
-    else if (dev === 'gamepad' || this.padFocus) t = 'D-pad / stick move · A go · B back · LB / RB tabs · Y ★ favourite · right stick scrolls · View closes';
+    else if (dev === 'gamepad' || this.padFocus) t = `D-pad / stick move · A go · B back · LB / RB tabs · Y ★ favourite${this.host.tab === 'teleport' ? ' · LT / RT arrival height' : ''} · right stick scrolls · View closes`;
     else t = 'Type to search · ↑↓←→ / WASD move · Enter go · Q / E or 1–8 tabs · F ★ · Backspace back · Tab / Esc close';
     if (this.hints.textContent !== t) this.hints.textContent = t;
   }

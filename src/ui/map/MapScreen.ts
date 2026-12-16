@@ -1052,6 +1052,7 @@ export class MapScreen {
   /** Is the arrival a "fly in" (your car / truck / ship can't hover: it becomes a jet)? */
   private flyInLabel(agl: number): boolean {
     if (agl < 0.5) return false;
+    if (this.ctx.features.teleport) return false; // G02: a car dropped from altitude falls (crash-first)
     return this.ctx.game.mode === 'car';
   }
 
@@ -1080,7 +1081,8 @@ export class MapScreen {
     const isDest = this.nav.destination?.id === p.id;
     const agl = CONFIG.nav.teleportAlts[this.alt] ?? 0;
     const fly = this.flyInLabel(agl);
-    const why = isDest ? 'Route active — follow the glowing chevrons' : p.blurb ? p.blurb : fly ? 'Your car can’t hover: you fly in by jet' : 'Jump straight there, or follow directions';
+    const drop = agl > 0.5 && !fly && this.ctx.game.mode === 'car';
+    const why = isDest ? 'Route active — follow the glowing chevrons' : p.blurb ? p.blurb : fly ? 'Your car can’t hover: you fly in by jet' : drop ? 'Your car drops from up there: brace' : 'Jump straight there, or follow directions';
     if (this.cardWhy.textContent !== why) this.cardWhy.textContent = why;
     this.tpBtn.disabled = !this.nav.canTeleport(p).ok;
     const tl = this.tpBtn.querySelector('.nm-lbl');

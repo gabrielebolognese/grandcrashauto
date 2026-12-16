@@ -1,0 +1,646 @@
+import * as THREE from 'three';
+import { CONFIG } from '../../config';
+import { reportError } from '../../core/debugOverlay';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { registry, type Handoff } from '../../game/registry';
+import type { Pose } from '../../world/types';
+import { TP } from './config';
+import { MeteorRide } from './MeteorRide';
+import { destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
+import { WarpCover } from './WarpCover';
+
+/** Arrival height: the place's own ('auto'), on the ground, metres above the ground, or as a meteor. */
+export type AltChoice = 'auto' | 'ground' | 'meteor' | number;
+
+export interface TeleportOpts {
+  alt?: AltChoice;
+  /** Become foot (G03) at the destination. */
+  asFoot?: boolean;
+  /** Arrive in a jet whatever you are (map strafe runs, far map cuts). */
+  jet?: boolean;
+  /** Arrival speed (m/s). */
+  speed?: number;
+  /** Arrival heading (deg, 0 = north): explicit = no "2 km back" offset for flying arrivals. */
+  heading?: number;
+  /** Arrival LOCAL yaw (explicit, like heading). */
+  yaw?: number;
+  /** No arrival caption. */
+  quiet?: boolean;
+}
+
+/** ctx.features.teleport (G02): any place, any height, any controllable, with a warp in between. */
+export interface TeleportApi {
+  readonly busy: boolean;
+  readonly phase: string;
+  /** Start a teleport to a destination; returns the start report ('teleporting to …' / 'error: …'). */
+  go(dest: Dest, opts?: TeleportOpts): string;
+  /** Spec form: a registry place id (or any place phrase) or ABSOLUTE x/z; resolves when you have control again. */
+  teleportTo(target: { placeId?: string; ax?: number; az?: number; name?: string }, opts?: TeleportOpts): Promise<string>;
+  /** Resolve a place phrase (ids, old map ids, names, biome keys). */
+  resolve(q: string): Dest | null;
+}
+
+type Phase = 'idle' | 'cover' | 'stream' | 'ride';
+type Kind = 'plane' | 'air' | 'vehicle' | 'char';
+
+const OWNER = 'teleport';
+/** The jets a "jet" arrival becomes (P01 Viper first, the private jet before jets existed). */
+const FLY_IN = ['plane.viper', 'jet.viper', 'plane.bizjet'];
+const GROUND_GROUPS = new Set(['Cars', 'Trucks', 'Machines', 'Ships']);
+const UP = new THREE.Vector3(0, 1, 0);
+
+function blank(): Handoff {
+  return { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
+}
+
+const altText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 1 : 0)} km up` : `${Math.round(m)} m up`);
+
+/**
+ * G02 · Teleport anywhere. One flow for every entry point (god menu, map, commands, surprise): close menus → warp
+ * cover (the Z09 warp until Z09 lands) → re-centre the floating origin on the target → the player waits at the
+ * destination while terrain / roads stream in (≤ 3 s) → the arrival pose for what you are: cars rolling at 60 km/h on
+ * the nearest road, planes level at cruise (2 km back, facing the place, when high up), the hero hovering, on foot
+ * standing / skydiving, ground vehicles at altitude falling with their speed (crash-first) → camera snap → reveal +
+ * caption. ☄ meteor: you wait 400 m aside while the camera rides an F04 rock down a 50° dive into the target, then
+ * you stand in the crater. Nothing is gated: no discovery, no mode restrictions.
+ */
+export class Teleporter implements FeatureSystem, TeleportApi {
+  readonly name = OWNER;
+  phase: Phase = 'idle';
+  private dest: Dest | null = null;
+  private opts: TeleportOpts = {};
+  private t = 0;
+  private roadT = 0;
+  private kind: Kind = 'vehicle';
+  private alt = 0;
+  private meteor = false;
+  private yaw = 0;
+  private explicitYaw = false;
+  private speed0 = 0;
+  /** Target, LOCAL (valid from the anchor on; shifted with the origin). */
+  private tx = 0;
+  private tz = 0;
+  private road: Pose | null = null;
+  private roadTried = false;
+  private waiters: ((s: string) => void)[] = [];
+  private blocked = false;
+  private holdT = 0;
+  private holdSpeed = 0;
+  private cover: WarpCover | null = null;
+  private ride: MeteorRide;
+  private rideMax = 0;
+  private placeAt = -1;
+  private boomed = false;
+  private h = blank();
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private offs: (() => void)[] = [];
+  /** The last arrival (agent state). */
+  last: { id: string; name: string; ax: number; az: number; alt: string; kind: string; ms: number } | null = null;
+  private startedAt = 0;
+  count = 0;
+
+  constructor(private ctx: GameContext) {
+    this.ride = new MeteorRide(ctx);
+  }
+
+  init(): void {
+    const { ctx } = this;
+    this.cover = new WarpCover();
+    this.offs.push(
+      ctx.events.on('originShift', ({ delta }) => {
+        this.tx -= delta.x;
+        this.tz -= delta.z;
+        if (this.road) {
+          this.road.position.x -= delta.x;
+          this.road.position.z -= delta.z;
+        }
+        this.ride.shift(delta.x, delta.z);
+      }),
+      ctx.events.on('meteorImpact', (e) => {
+        if (this.phase === 'ride' && e.id === this.ride.id) this.onImpact();
+      }),
+      ctx.events.on('stateChanged', ({ to }) => {
+        if ((to === 'title' || to === 'garage' || to === 'menu') && this.phase !== 'idle') this.abort('the game left driving');
+      }),
+    );
+  }
+
+  // ─────────────────────────────── API ───────────────────────────────
+  get busy(): boolean {
+    return this.phase !== 'idle';
+  }
+
+  resolve(q: string): Dest | null {
+    return resolvePlace(this.ctx, q);
+  }
+
+  teleportTo(target: { placeId?: string; ax?: number; az?: number; name?: string }, opts?: TeleportOpts): Promise<string> {
+    let d: Dest | null = null;
+    if (target.placeId) d = this.resolve(target.placeId);
+    else if (Number.isFinite(target.ax) && Number.isFinite(target.az)) d = destAt(target.ax!, target.az!, target.name);
+    if (!d) return Promise.resolve(`error: unknown place "${target.placeId ?? ''}"`);
+    const rep = this.go(d, opts);
+    if (rep.startsWith('error')) return Promise.resolve(rep);
+    return new Promise((res) => this.waiters.push(res));
+  }
+
+  go(dest: Dest, opts: TeleportOpts = {}): string {
+    const { ctx } = this;
+    if (!dest || !Number.isFinite(dest.ax) || !Number.isFinite(dest.az)) return 'error: bad coordinates';
+    const st0 = ctx.game.state;
+    if (st0 === 'garage' || st0 === 'boot') return 'error: cannot teleport now (leave the garage first)';
+    try {
+      if (ctx.nav?.mapOpen) ctx.nav.closeMap();
+      if (ctx.features.god?.isOpen) ctx.features.god.close();
+    } catch {
+      /* menus */
+    }
+    if (ctx.game.state === 'paused') ctx.game.resume();
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: cannot teleport now';
+    if (this.phase === 'ride') this.endRide();
+    const here = hereAbs(ctx);
+    const hh = ctx.control.handoff(this.h);
+    this.speed0 = Math.min(60, Math.hypot(hh.velocity.x, hh.velocity.z));
+    const dx = dest.ax - here.x;
+    const dz = dest.az - here.z;
+    const travel = dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : hh.yaw;
+    this.explicitYaw = Number.isFinite(opts.heading) || Number.isFinite(opts.yaw);
+    if (Number.isFinite(opts.heading)) this.yaw = Math.PI - (opts.heading! * Math.PI) / 180;
+    else if (Number.isFinite(opts.yaw)) this.yaw = opts.yaw!;
+    else if (Number.isFinite(dest.heading)) this.yaw = Math.PI - (dest.heading! * Math.PI) / 180;
+    else if (Number.isFinite(dest.yaw)) this.yaw = dest.yaw!;
+    else this.yaw = travel;
+    this.dest = dest;
+    this.opts = opts;
+    this.meteor = opts.alt === 'meteor';
+    if (opts.alt === 'meteor' || opts.alt === 'ground') this.alt = 0;
+    else if (typeof opts.alt === 'number' && Number.isFinite(opts.alt)) this.alt = Math.max(0, opts.alt);
+    else this.alt = Math.max(0, dest.agl ?? 0);
+    this.count++;
+    this.startedAt = performance.now();
+    const dist = distanceLabel(ctx, dest.ax, dest.az, here);
+    const how = this.meteor ? '☄ as a meteor' : this.alt > 0.5 ? `arriving ${altText(this.alt)}` : 'on the ground';
+    const ring = dest.ring !== undefined ? ` · ring ${dest.ring} ${ringWord(dest.ring)}` : '';
+    this.cover?.show(dest.icon || '📍', dest.name, `${dist}${ring} · ${how}`, TP.coverInMs);
+    this.block(true);
+    if (this.phase === 'stream') {
+      // already covered: retarget at once
+      this.anchor();
+      this.t = 0;
+    } else if (this.phase !== 'cover') {
+      this.phase = 'cover';
+      this.t = 0;
+    }
+    return `teleporting to ${dest.name} (${dist})${this.meteor ? ' as a meteor: ~6 s ride' : this.alt > 0.5 ? `, ${altText(this.alt)}` : ''}${opts.asFoot ? ' on foot' : ''} · control in ~1–2 s`;
+  }
+
+  // ─────────────────────────────── per frame ───────────────────────────────
+  update(dt: number): void {
+    // ground arrival: a car keeps its 60 km/h for the first second (the driver has not touched the pedals yet)
+    if (this.holdT > 0) this.stepHold(dt);
+    if (this.phase === 'ride') {
+      // nobody composes the rig override without the director feature: do it here (once per frame anyway)
+      if (!this.ctx.features.director) this.ctx.cameraRig.lateUpdate?.();
+    }
+  }
+
+  uiUpdate(realDt: number): void {
+    const { ctx } = this;
+    if (this.phase === 'idle') return;
+    if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
+    this.t += Math.min(0.1, realDt);
+    if (this.phase === 'cover') {
+      if (this.t >= TP.coverInMs / 1000) {
+        try {
+          this.anchor();
+        } catch (err) {
+          reportError('[teleport] anchor failed', err);
+        }
+        this.phase = 'stream';
+        this.t = 0;
+      }
+      return;
+    }
+    if (this.phase === 'stream') {
+      const ready = this.ready(realDt);
+      this.cover?.progress(ready ? 1 : Math.min(0.92, this.t / TP.maxWaitS));
+      if ((ready && this.t >= TP.minHoldS) || this.t >= TP.maxWaitS) {
+        try {
+          this.arrive();
+        } catch (err) {
+          reportError('[teleport] arrival failed', err);
+          this.finish(`error: arrival failed (${(err as Error)?.message ?? err})`);
+        }
+      }
+      return;
+    }
+    if (this.phase === 'ride') {
+      // the rock vanished without its impact (cancelled): the blast is ours then
+      if (this.ride.hit && !this.boomed) {
+        this.boomed = true;
+        this.boomHere(false);
+      }
+      if (this.placeAt >= 0 && this.ride.hit && this.ride.after >= this.placeAt) {
+        this.placeAt = -1;
+        this.placeInCrater();
+      }
+      if (!this.ride.active || this.t > this.rideMax) this.endRide();
+    }
+  }
+
+  // ─────────────────────────────── the flow ───────────────────────────────
+  /** At full cover: become what was asked, re-centre the origin, park the player at the destination (streaming). */
+  private anchor(): void {
+    const { ctx } = this;
+    const d = this.dest;
+    if (!d) return;
+    if (this.opts.asFoot && ctx.control.active.id !== 'foot' && registry.playable('foot')) void ctx.control.become('foot');
+    if (this.opts.jet && ctx.game.mode !== 'plane') {
+      const j = FLY_IN.find((id) => registry.playable(id));
+      if (j) void ctx.control.become(j, { agl: Math.max(this.alt, TP.minPlaneAgl) });
+    }
+    this.kind = this.kindNow();
+    // floating origin: re-centre on the target before anything moves there (no 40 km local coordinates)
+    let o = ctx.origin.offset;
+    let tx = d.ax - o.x;
+    let tz = d.az - o.z;
+    if (Math.hypot(tx, tz) > TP.recentreDist) {
+      const step = CONFIG.world.originShiftStep || 128;
+      const sx = Math.round(tx / step) * step;
+      const sz = Math.round(tz / step) * step;
+      if (sx || sz) ctx.origin.shift(sx, sz);
+      o = ctx.origin.offset;
+      tx = d.ax - o.x;
+      tz = d.az - o.z;
+    }
+    this.tx = tx;
+    this.tz = tz;
+    this.road = null;
+    this.roadTried = false;
+    this.roadT = 0;
+    try {
+      ctx.fx.clearAll(); // the old place's fires and smoke would hang in the air here
+    } catch {
+      /* fx */
+    }
+    const h = this.h;
+    // ☄: wait aside (out of the rock's path, the near-miss launch and the blast wave) while the camera rides it
+    const aside = this.meteor ? this.anchorAside() : null;
+    if (this.kind === 'plane') {
+      this.airPose(h);
+      if (aside) h.position.set(aside.x, this.ground(aside.x, aside.z) + h.agl, aside.z);
+    } else if (aside) this.standAt(h, aside.x, aside.z, 0);
+    else this.standAt(h, tx, tz, 0);
+    ctx.control.place(h);
+    try {
+      ctx.cameraRig.snap();
+    } catch {
+      /* camera */
+    }
+  }
+
+  private kindNow(): Kind {
+    const { ctx } = this;
+    if (ctx.game.mode === 'plane') return 'plane';
+    const def = registry.playable(ctx.control.active.id);
+    if (def?.air) return 'air';
+    if (ctx.game.mode === 'car' || (def && GROUND_GROUPS.has(def.group))) return 'vehicle';
+    return 'char';
+  }
+
+  private ground(x: number, z: number): number {
+    try {
+      const g = this.ctx.world.groundHeightAt(x, z);
+      return Number.isFinite(g) ? g : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private wet(x: number, z: number): boolean {
+    try {
+      return this.ctx.world.isDeepWater(x, z) || this.ctx.terrain?.waterAt?.(x, z) != null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Standing / parked at (x, z): on the place's own deck when it has one, else on the ground. */
+  private standAt(h: Handoff, x: number, z: number, speed: number, y?: number): void {
+    const deck = y !== undefined && Number.isFinite(y);
+    h.position.set(x, deck ? y! + 0.35 : this.ground(x, z), z);
+    // a known deck height: put it ON the deck (grounded = the lowest surface, the street under a bridge)
+    h.grounded = !deck;
+    h.agl = 0;
+    h.yaw = this.yaw;
+    h.pitch = 0;
+    h.velocity.set(Math.sin(this.yaw) * speed, 0, Math.cos(this.yaw) * speed);
+  }
+
+  /** Flying arrival: level at the height asked (planes ≥ 120 m), 2 km back facing the place when high up. */
+  private airPose(h: Handoff): void {
+    const { ctx } = this;
+    const plane = this.kind === 'plane';
+    let agl = this.alt > 0.5 ? this.alt : plane ? TP.planeGroundAgl : 0;
+    if (plane) agl = Math.max(agl, TP.minPlaneAgl);
+    const back = this.alt > 0.5 && !this.explicitYaw ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
+    const yaw = this.yaw;
+    const x = this.tx - Math.sin(yaw) * back;
+    const z = this.tz - Math.cos(yaw) * back;
+    const g = Math.max(this.ground(this.tx, this.tz), this.ground(x, z));
+    h.position.set(x, g + agl, z);
+    h.agl = agl;
+    h.grounded = agl < 0.5;
+    h.yaw = yaw;
+    h.pitch = 0;
+    const def = registry.playable(ctx.control.active.id);
+    const cruise = def?.cruise ?? (plane ? 110 : 0);
+    const want = this.opts.speed ?? (plane ? Math.max(this.dest?.speed ?? 0, cruise) : this.alt > 0.5 ? cruise : 0);
+    const sp = Math.max(0, want);
+    h.velocity.set(Math.sin(yaw) * sp, 0, Math.cos(yaw) * sp);
+  }
+
+  /** Ready to reveal: colliders around the target, and (cars arriving on the ground) a road found or given up. */
+  private ready(dt: number): boolean {
+    const { ctx } = this;
+    let ok = true;
+    try {
+      ok = ctx.terrain?.isReady ? ctx.terrain.isReady(this.tx, this.tz, TP.readyRadius) : true;
+    } catch {
+      ok = true;
+    }
+    if (this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && !this.dest?.road && !this.road) {
+      this.roadT -= dt;
+      if (this.roadT <= 0) {
+        this.roadT = 0.2;
+        this.road = this.findRoad();
+        this.roadTried = true;
+      }
+      if (!this.road && this.t < 1.6) ok = false;
+    }
+    return ok;
+  }
+
+  /** A road at the destination: the city's streets in the city, else the nearest routed highway / country road. */
+  private findRoad(): Pose | null {
+    const { ctx } = this;
+    const d = this.dest;
+    if (!d) return null;
+    const pos = this.tmp.set(this.tx, this.ground(this.tx, this.tz), this.tz);
+    const B = CONFIG.world.cityBounds;
+    const m = 150;
+    const inCity = d.ax > B.minX - m && d.ax < B.maxX + m && d.az > B.minZ - m && d.az < B.maxZ + m;
+    try {
+      const p = inCity ? ctx.world.findRespawn(pos, this.yaw) : ctx.highways?.findRespawn?.(pos, this.yaw, TP.roadSearch) ?? null;
+      // a copy: shifted with the origin while we wait
+      return p ? { position: { x: p.position.x, y: p.position.y, z: p.position.z }, yaw: p.yaw } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The reveal: the final pose for what you are, then the cover goes. */
+  private arrive(): void {
+    const { ctx } = this;
+    const d = this.dest!;
+    if (this.meteor && this.startRide()) return;
+    const h = this.h;
+    let roll = 0;
+    if (this.kind === 'plane' || (this.kind === 'air' && this.alt > 0.5)) this.airPose(h);
+    else if (this.alt > 0.5) {
+      // dropped above the place itself with the speed you had: crash-first (cars fall, on foot = skydive)
+      const g = this.ground(this.tx, this.tz);
+      h.position.set(this.tx, g + this.alt, this.tz);
+      h.agl = this.alt;
+      h.grounded = false;
+      h.yaw = this.yaw;
+      h.pitch = 0;
+      const sp = this.opts.speed ?? this.speed0;
+      h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
+    } else if (this.kind === 'vehicle') {
+      const p = d.road && d.ay !== undefined && d.yaw !== undefined ? null : this.road ?? (this.roadTried ? null : this.findRoad());
+      roll = Math.max(0, this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : this.meteor ? 0 : TP.groundSpeed));
+      if (p) {
+        this.yaw = p.yaw;
+        this.standAt(h, p.position.x, p.position.z, roll, p.position.y);
+      } else this.standAt(h, this.tx, this.tz, roll, d.ay);
+    } else {
+      this.standAt(h, this.tx, this.tz, this.opts.speed ?? 0, d.ay);
+    }
+    ctx.control.place(h);
+    if (this.kind === 'vehicle' && this.alt > 0.5) this.liftCar(h);
+    if (this.kind === 'vehicle' && roll > 0.5 && this.alt <= 0.5 && ctx.game.mode === 'car') {
+      this.holdT = TP.holdS;
+      this.holdSpeed = roll;
+    }
+    if (this.meteor) this.boomHere(false); // no F04 rock to ride: the impact happens as you land
+    this.reveal();
+  }
+
+  /** Cars dropped from altitude: the vehicle's reset snaps onto the ground, so lift the chassis back up. */
+  private liftCar(h: Handoff): void {
+    const { ctx } = this;
+    if (ctx.game.mode !== 'car') return;
+    const b = ctx.vehicle.chassis;
+    if (!b || !b.isEnabled()) return; // still frozen (terrain not there): it lands on the ground instead
+    try {
+      b.setTranslation({ x: h.position.x, y: h.position.y, z: h.position.z }, true);
+      b.setLinvel({ x: h.velocity.x, y: h.velocity.y, z: h.velocity.z }, true);
+    } catch {
+      /* body gone */
+    }
+  }
+
+  private stepHold(dt: number): void {
+    const { ctx } = this;
+    const b = ctx.vehicle.chassis;
+    if (ctx.game.mode !== 'car' || !b || ctx.vehicle.state.exploded) {
+      this.holdT = 0;
+      return;
+    }
+    if (!b.isEnabled()) return; // frozen until the ground is there: the second starts once it rolls
+    this.holdT -= dt;
+    const inp = ctx.input.state;
+    if (inp.brake > 0.05 || inp.handbrake || inp.throttle > 0.05) {
+      this.holdT = 0; // the driver took over
+      return;
+    }
+    const f = ctx.vehicle.state.forward;
+    const v = b.linvel();
+    const vf = v.x * f.x + v.z * f.z;
+    const k = this.holdSpeed - vf;
+    if (k > 0.05) b.setLinvel({ x: v.x + f.x * k, y: v.y, z: v.z + f.z * k }, true);
+  }
+
+  private reveal(fromRide = false): void {
+    const { ctx } = this;
+    const d = this.dest!;
+    // after the ride the rig blends home from the crater shot by itself (a snap would cut it)
+    if (!fromRide) {
+      try {
+        ctx.cameraRig.snap();
+      } catch {
+        /* camera */
+      }
+    }
+    this.cover?.hide(TP.coverOutMs);
+    const ms = Math.round(performance.now() - this.startedAt);
+    const altS = this.meteor ? 'meteor' : this.alt > 0.5 ? String(Math.round(this.alt)) : 'ground';
+    this.last = { id: d.id ?? '', name: d.name, ax: Math.round(d.ax), az: Math.round(d.az), alt: altS, kind: this.kind, ms };
+    if (!this.opts.quiet) {
+      const where = d.ring !== undefined ? `ring ${d.ring} · ${ringWord(d.ring)}` : d.blurb ?? '';
+      const how = this.meteor ? 'arrived as a meteor' : this.alt > 0.5 ? altText(this.alt) : this.kind === 'vehicle' ? 'rolling at 60 km/h' : 'on the ground';
+      this.cover?.caption(d.icon || '📍', d.name, [where, how].filter(Boolean).join(' · '), TP.captionS);
+    }
+    ctx.events.emit('teleport.arrived', { id: d.id ?? '', ax: d.ax, az: d.az, alt: altS, kind: this.kind, ms });
+    this.finish(`arrived at ${d.name}${this.alt > 0.5 ? `, ${altText(this.alt)}` : ''} in ${(ms / 1000).toFixed(1)} s`);
+  }
+
+  private finish(report: string): void {
+    this.phase = 'idle';
+    this.t = 0;
+    this.block(false);
+    const w = this.waiters;
+    this.waiters = [];
+    for (const f of w) f(report);
+  }
+
+  private abort(why: string): void {
+    if (this.phase === 'ride') this.endRide();
+    this.cover?.hide(0);
+    this.finish(`error: teleport cancelled (${why})`);
+  }
+
+  private block(on: boolean): void {
+    if (on === this.blocked) return;
+    this.blocked = on;
+    this.ctx.game.blockInput(OWNER, on);
+  }
+
+  // ─────────────────────────────── ☄ meteor arrival ───────────────────────────────
+  /** A spot 400 m to the side of the impact, on dry land when possible. */
+  private anchorAside(): { x: number; z: number } {
+    const r = TP.meteorAnchor;
+    const sx = Math.cos(this.yaw);
+    const sz = -Math.sin(this.yaw);
+    const cands = [
+      [this.tx + sx * r, this.tz + sz * r],
+      [this.tx - sx * r, this.tz - sz * r],
+      [this.tx - Math.sin(this.yaw) * r, this.tz - Math.cos(this.yaw) * r],
+    ];
+    for (const [x, z] of cands) if (!this.wet(x, z)) return { x, z };
+    return { x: cands[0][0], z: cands[0][1] };
+  }
+
+  /** The reveal opens on the ride: an F04 rock from 3 km on a 50° dive, the camera on its back. */
+  private startRide(): boolean {
+    const { ctx } = this;
+    const M = ctx.features.meteors;
+    if (!M) return false;
+    const T = this.tmp2.set(this.tx, this.ground(this.tx, this.tz), this.tz);
+    // compass heading the rock comes FROM = behind your travel direction (it flies the way you were going)
+    const travelDeg = 180 - (this.yaw * 180) / Math.PI;
+    const from = (((travelDeg + 180) % 360) + 360) % 360;
+    const size = (['small', 'big', 'giant'] as const).find((s) => s === TP.meteorSize) ?? 'big';
+    let id = 0;
+    try {
+      id = M.drop({ target: T, size, from, angle: TP.meteorAngle, eta: TP.meteorEta, breakup: false, source: 'teleport' });
+    } catch (err) {
+      reportError('[teleport] meteor drop failed', err);
+      id = 0;
+    }
+    if (!id || !this.ride.start(id, T, TP.meteorEta)) return false;
+    ctx.cameraRig.setOverride?.(this.ride);
+    this.phase = 'ride';
+    this.t = 0;
+    this.rideMax = TP.meteorEta / Math.max(0.2, ctx.engine.timeScale) + TP.meteorAfter + 6;
+    this.placeAt = 0.25;
+    this.boomed = false;
+    this.cover?.hide(TP.coverOutMs);
+    ctx.events.emit('vibrate', { pattern: [30, 40, 30] });
+    return true;
+  }
+
+  private onImpact(): void {
+    if (this.boomed) return;
+    this.boomed = true;
+    this.ride.impact();
+    this.boomHere(true);
+  }
+
+  /** The teleport's own share of the impact: D01 within 40 m + bullet time (`rock`: F04 did the blast + crater). */
+  private boomHere(rock: boolean): void {
+    const { ctx } = this;
+    const p = this.tmp.set(this.tx, this.ground(this.tx, this.tz) + 1, this.tz);
+    try {
+      if (!rock) {
+        // no rock rode in: the blast is ours (F01 tiered blast when present, else the classic fireball)
+        if (ctx.fx.blast) ctx.fx.blast({ position: p, tier: 'huge', radius: TP.meteorRadius, impulse: TP.meteorImpulse, normal: UP, source: 'teleport' });
+        else {
+          ctx.fx.explosionEx?.({ position: p, radius: 22, kind: 'impact', nearSurface: 'ground', light: true });
+          ctx.events.emit('explosion', { position: p.clone(), radius: TP.meteorRadius, force: 1.6 });
+        }
+      } else ctx.damage?.apply({ position: p, radius: TP.meteorRadius, impulse: TP.meteorImpulse, kind: 'explosion', source: 'teleport' });
+    } catch (err) {
+      reportError('[teleport] impact failed', err);
+    }
+    ctx.game.slowMo(0.3, 1.2);
+    ctx.events.emit('vibrate', { pattern: [80, 30, 140] });
+  }
+
+  /** You climb out of the crater: placed after the blast impulse went through (the player takes no hit). */
+  private placeInCrater(): void {
+    const { ctx } = this;
+    const h = this.h;
+    if (this.kind === 'plane') {
+      // planes burst out of the smoke, low and fast, the way the rock was going
+      const g = this.ground(this.tx, this.tz);
+      h.position.set(this.tx + Math.sin(this.yaw) * 120, g + TP.planeGroundAgl, this.tz + Math.cos(this.yaw) * 120);
+      h.agl = TP.planeGroundAgl;
+      h.grounded = false;
+      h.yaw = this.yaw;
+      h.pitch = 0;
+      const sp = Math.max(registry.playable(ctx.control.active.id)?.cruise ?? 110, 60);
+      h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
+    } else this.standAt(h, this.tx, this.tz, 0);
+    try {
+      ctx.control.place(h);
+      ctx.vehicle.repairTyres?.();
+    } catch (err) {
+      reportError('[teleport] crater placement failed', err);
+    }
+  }
+
+  private endRide(): void {
+    const { ctx } = this;
+    if (this.placeAt >= 0) {
+      this.placeAt = -1;
+      this.placeInCrater();
+    }
+    if (ctx.cameraRig.override === this.ride) ctx.cameraRig.setOverride?.(null, this.ride.blendOut);
+    this.ride.stop();
+    if (this.phase === 'ride') this.reveal(true);
+  }
+
+  // ─────────────────────────────── agent ───────────────────────────────
+  json(): Record<string, unknown> {
+    return { busy: this.busy, phase: this.phase, to: this.dest?.name ?? null, count: this.count, last: this.last };
+  }
+
+  dispose(): void {
+    if (this.phase !== 'idle') this.abort('unloaded');
+    for (const f of this.offs) f();
+    this.offs.length = 0;
+    this.cover?.dispose();
+    this.cover = null;
+  }
+}
+
+/** A registry place by id → destination (the menu's cards run it directly). */
+export function placeDest(ctx: GameContext, id: string): Dest | null {
+  const p = registry.places(ctx).find((x) => x.id === id);
+  return p ? destOfPlace(p) : resolvePlace(ctx, id);
+}

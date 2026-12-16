@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 170 · 2026-12-16
+Endpoint version: 171 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -206,7 +206,7 @@ the 3D view directly, so its videos never contain any buttons.
 | `fly jumbo agl 9` | **any `agl` below 150 starts over a forest along a straight stretch** and keeps terrain-following at that height, with the gear locked up. 9 m is just above the treetops. Without `agl` the plane starts 380 m up, east of the city, heading toward it |
 | `switch airliner` | swaps the plane type in mid-air |
 | `car` | back in the car |
-| `places` · `teleport <id>` | lists the map places · jumps to one. **Nothing is locked**: every place works from the first second, discovered or not (the city places `garage airport beach downtown park highway jump concert`, the highway / terrain places generated so far, and every registered place: biomes, airports, seas, towers). Old map places from a plane: use `map go <id>` (any vehicle, any height) |
+| `places` · `teleport <id>` | lists every place with its id · jumps to one (G02: 1–2 s behind a warp, `wait 2` after it). **Nothing is locked**: every place works from the first second, discovered or not, in a car, a plane or on foot (the city places `garage airport beach downtown park highway jump concert` = `city.<name>`, the highway / terrain places generated so far, and every registered place: biomes, airports, seas, towers, wonders). Cars roll in at 60 km/h on a road; `alt 500` / `3000` / `10000` / `meteor` pick the arrival (see G02) |
 
 **Flying (controls)**
 
@@ -350,9 +350,9 @@ Hits go through the destruction core: anything that can break, breaks.
 | `registry` | lists everything registered (features, Become / Spawn / Teleport entries, Codex pages, commands, keys, HUD buttons), each with the feature that owns it |
 | `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
-| `teleport <place>` | any registered place (part 4) or map place (the old syntax still works). Registered places work from any vehicle |
-| `teleport at X Z` | absolute coordinates, whatever you are. Options `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying |
-| `places` | every place you can teleport to |
+| `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
+| `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
+| `places [category]` | every place you can teleport to, with ids, by category (cities, airports, biomes, wonders, islands, towers, sites, roads) |
 | `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`) |
 | `keys` · `keys hero` | every key, pad button and phone slot of the current (or a named) mode |
 | `fstate` · `fstate damage` | every feature's live state as one readable line each (the same data as `gca.json().features`); the filter matches feature keys, else the values inside them (`fstate pileup`) |
@@ -1345,6 +1345,58 @@ Filmable scene (the menu itself, then the jump it promises):
 (the world crawls at 15 % behind the menu, so `wait 1.5` is about 10 s of real time with it open). Surprise reel:
 `surprise 7; wait 12; surprise 42; wait 12`.
 
+### G02 · Teleport anywhere
+
+Jump to any place of the endless world in whatever you are, on the ground or 500 m / 3 km / 10 km up, or **☄ as a
+meteor**, and arrive already moving. **Every place is listed and works from the first second**, discovered or not.
+A one-second **warp** (a hyperspace tunnel with the destination's name, distance and ring) covers the jump while the
+world streams in, then a white flash and a film-style **location caption** ("STONE ARCH · ring 2 · uncanny · 3 km
+up"). **Teleport takes 1–2 s: `wait 2` after it** (up to 3 s far out in a fresh ring; a meteor arrival ~7 s).
+
+How you arrive:
+- **Ground**: a car / truck rolls in at **60 km/h on the nearest road** (city streets, highways, country roads; on the
+  deck of a bridge place), on foot you stand there, a plane flies over it 150 m up at cruise.
+- **500 m / 3 km / 10 km**: planes (and jets) arrive **level at cruise, 2 km back from the place, facing it** (the
+  wonder fills the windscreen); a car or truck is **dropped** there with the speed it had (crash-first: it falls);
+  on foot you skydive; the hero hovers.
+- **☄ Meteor**: you ride an F04 re-entry fireball from 3 km on a 50° dive (the camera on its back, sonic boom, trail),
+  it slams into the place (F01 blast, crater, everything within 40 m knocked flat, bullet time), and you stand in
+  the crater, untouched (a plane bursts out of the smoke 150 m up).
+- **As on foot**: you step out at the destination (your car stays where you left it: `become car` brings it).
+
+Places (`places` lists them with ids): **Cities** (`city.downtown city.beach city.park city.garage city.concert`),
+**Airports** (`city.airport`, `airport-<id>`, `airport-<id>-rwy`), **Biomes** by ring 0–4 (`biome.<key>`, `ring.1`–
+`ring.4` just past each ring border), **Wonders** (`wonder-<key>` ids, or `wonder.stone-arch` / `wonder.pyramid` = the nearest of that kind), **Islands**, **Towers**
+(`tower.<id>`), **Sites** (air-defence turrets `site.<id>`, the lighthouse / pier / summit, seas `sea.<id>`),
+**Roads** (`road.<id>` highway places, `bridge-halcyon`, `city.jump`, `city.highway`). The old map ids still work
+(`teleport beach`, `teleport highway`, `teleport jump`), from a car, a plane or on foot.
+
+| Command | Effect |
+|---|---|
+| `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key) |
+| `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon-realm alt 3000` |
+| `… foot` · `… speed 40` · `… heading 90` | arrive on foot · at that speed (m/s) · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
+| `teleport at X Z [alt …]` | ABSOLUTE coordinates (x east, z south): `teleport at 12000 -40000 alt 500`; the old `agl N heading H speed S` options still work |
+| `teleport biome <key> [alt …]` | the nearest site of that biome (W03 search): `teleport biome violet-forest alt 500` |
+| `teleport random [ring N] [alt …]` | a random place (of that ring): `teleport random ring 3 alt 3000` |
+| `places [cities\|airports\|biomes\|wonders\|islands\|towers\|sites\|roads]` | every place with its id and distance (`places biomes` = all 27 + the ring borders) |
+
+In the game: **Tab → Teleport** (pad View → LB/RB, phone ☰): the chips on top pick the arrival (Auto · Ground · 500 m
+· 3 km · 10 km · ☄ Meteor; pad LT/RT) and **As** (me / on foot), then one click / tap / A on a place goes. Typing
+coordinates in the search ("12000 -40000") offers **Go to X Z** (Enter goes); **Pick on map** opens the map to click
+any point; **Random place**. Map teleports (place cards, the pin, map actions) use the same warp and arrivals.
+
+`gca.json().features.teleport` = `{ busy, phase, to, count, last: { id, name, ax, az, alt, kind, ms } }` (`ms` =
+request → control). Event for features: `teleport.arrived`.
+
+Filmable scenes:
+- **The arch fills the windscreen** (~8 s): `become plane.jumbo; teleport wonder.stone-arch alt 3000; wait 8` (the
+  nearest stone arch; `wonder.<kind | key | name>` works for every wonder: the jumbo arrives 2 km out, level, facing it).
+- **Meteor arrival** (~9 s): `sunset; teleport city.downtown alt meteor; wait 8` (ride the fireball down, the crater,
+  then drive out of it).
+- **Drop in** (~10 s): `day; car; teleport biome violet-forest alt 500; wait 9` (the car falls 500 m into the violet
+  forest: crash-first).
+
 ### G03 · Become anything (leave-behind)
 
 `become <id> [agl M] [speed V]` swaps you into anything registered (`car`, `foot`, `plane.jumbo`, `plane.viper`, `fleet.<car>`…) at the
@@ -1947,9 +1999,9 @@ Two buttons in the map's right column: **🌍 the whole world** (Home: zooms out
 above its nearest site, facing deeper into the weirdness, and its title card greets you).
 
 The card picks the **arrival height**: Ground · 500 m · 3 km · 10 km (V or pad D-pad ←/→; biomes default to 500 m).
-Teleport works in whatever you are: a plane arrives flying at cruise (never below 150 m), on foot you drop in; in the
-car "500 m / 3 km / 10 km" becomes **✈ Fly in**: you arrive in the Viper jet at that height. Control comes back in
-about a second (behind a fade); a car on the ground waits until the ground under it has loaded.
+Teleport works in whatever you are, through G02's warp: a plane arrives flying at cruise (never below 150 m, 2 km
+back facing the place when high up), on foot you drop in, a car on the ground rolls in at 60 km/h on the nearest road,
+and a car sent to 500 m / 3 km / 10 km is dropped from there (crash-first). Control comes back in 1–2 s.
 
 | Command | Effect |
 |---|---|
@@ -1958,7 +2010,7 @@ about a second (behind a fade); a car on the ground waits until the ground under
 | `map center <x> <z> [ppm]` | centre on absolute coordinates; also `map center <place id / name / biome key> [ppm]` (selects it, card shown) or `map center me` |
 | `map zoom <ppm>` | zoom only |
 | `map pin <x> <z>` | drops the pin there and shows its card (biome, ring, distance); also `map pin <place>` |
-| `map go <place / biome key / x z> [ground / 500 / 3000 / 10000 / agl N]` | teleport there at that height, whatever you are (car → jet for heights). `map go violet 3000` · `map go 24000 -31000 500` · `map go downtown` |
+| `map go <place / biome key / x z> [ground / 500 / 3000 / 10000 / agl N]` | teleport there at that height, whatever you are (G02 arrivals: a car at a height falls). `map go violet 3000` · `map go 24000 -31000 500` · `map go downtown` |
 | `map surprise [ring N]` | 🎲 a random biome (optionally from one ring), 500 m up (`map surprise ring 4`) |
 | `map biome [x z]` | the biome + ring under a point (default the map centre) |
 | `map` | the map state: open, centre (biome there), zoom, selected place |
@@ -2540,6 +2592,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v171 · 2026-12-16:** Tab → Teleport has arrival chips on top (Auto · Ground · 500 m · 3 km · 10 km · ☄ Meteor · on foot; pad LT/RT): a one-second warp, then cars roll in at 60 km/h on a road, planes arrive level at cruise facing the place, cars dropped from altitude fall. ☄ rides a fireball down into the place and leaves a crater: try teleport city.downtown alt meteor (also: type 12000 -40000 in the search, Pick on map, Random place).
 
 - **v170 · 2026-12-16:** Fly due south past 700 km (biome go neon) into the Neon realm: the day switches off, a striped retro sun sits on the horizon and a glowing grid in five colour districts covers the glass plains. Any big explosion drops the bass (flash, grid ripple, glitch) and burns craters into the grid; try district pink, then drop boom.
 

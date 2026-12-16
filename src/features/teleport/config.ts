@@ -1,0 +1,38 @@
+import { defineFeatureConfig } from '../../game/features';
+
+/** G02 · Teleport tunables: CONFIG.features.teleport (live in ?debug; read at use time). */
+export const TP = defineFeatureConfig('teleport', {
+  /** Warp cover: fade in (ms), shortest hold (s, the warp reads as a warp), longest wait for streaming (s), fade out (ms). */
+  coverInMs: 200,
+  minHoldS: 0.55,
+  maxWaitS: 3,
+  coverOutMs: 380,
+  /** Colliders that must be loaded around a ground arrival before the reveal (m). */
+  readyRadius: 160,
+  /** Re-centre the floating origin on the target when it is farther than this from the local origin (m). */
+  recentreDist: 1000,
+  /** Ground arrival: cars / trucks roll along the road at this speed (m/s; 16.7 = 60 km/h) for holdS seconds. */
+  groundSpeed: 16.7,
+  holdS: 1.1,
+  /** Search radius for a road at the destination (m), outside the city. */
+  roadSearch: 600,
+  /** Planes asked to arrive "on the ground" fly in this high (m AGL); altitude arrivals never lower than minPlaneAgl. */
+  planeGroundAgl: 150,
+  minPlaneAgl: 120,
+  /** Flying arrivals at altitude come in this far back from the place, facing it (m; × altitude share, see backK). */
+  airBack: 2000,
+  backK: 0.6,
+  /** Location caption after the reveal (s; 0 = off). */
+  captionS: 2.6,
+  // ── ☄ meteor arrival ──
+  /** Ride length (s game time) from 3 km on a 50° dive; the F04 rock size; damage radius / impulse at the crater. */
+  meteorEta: 5,
+  meteorAngle: 50,
+  meteorSize: 'big',
+  meteorRadius: 40,
+  meteorImpulse: 18,
+  /** Where you wait during the ride (m to the side of the impact: outside the near-miss launch). */
+  meteorAnchor: 220,
+  /** Real seconds the camera holds on the crater after the hit before it blends home. */
+  meteorAfter: 1.8,
+});

@@ -16,7 +16,7 @@ import { chaosBadge, chaosLive } from './tabs/chaos';
 import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
 import { spawnCards } from './tabs/spawn';
-import { teleportCards } from './tabs/teleport';
+import { coordCard, teleportCards } from './tabs/teleport';
 
 const OWNER = 'god';
 export const ACTION = 'god.menu';
@@ -279,10 +279,16 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
         const s = n.startsWith(terms[0]) ? 0 : n.includes(terms[0]) ? 1 : c.id.includes(terms[0]) ? 2 : 3;
         hits.push({ c, s });
       }
+      // G02: "12000 -40000" = a Go to X Z card on top of the Teleport results (Enter in the search box goes)
+      const at = t.id === 'teleport' ? coordCard(this.env(), q) : null;
+      if (at) hits.unshift({ c: at, s: -1 });
       if (!hits.length) continue;
       hits.sort((a, b) => a.s - b.s);
       out.push({ tab: t.id, cards: hits.slice(0, per).map((x) => x.c), total: hits.length });
     }
+    // the coordinates card leads the whole result list
+    const i = out.findIndex((r) => r.tab === 'teleport' && r.cards[0]?.id === 'at');
+    if (i > 0) out.unshift(out.splice(i, 1)[0]);
     return out;
   }
 
@@ -337,6 +343,23 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   setOpt(key: string, v: string): void {
     this.store.update((d) => (d.opts[key] = v));
     uiSound('click');
+  }
+
+  /** Step an option set's chip (pad LT / RT): the chips and the detail strip follow, a toast says which. */
+  cycleOpt(key: string, d: number): void {
+    let set: { chips: { value: string; label: string }[] } | undefined;
+    for (const sets of Object.values(OPTIONS)) for (const o of sets ?? []) if (o.key === key) set = o;
+    if (!set || !set.chips.length) return;
+    const n = set.chips.length;
+    const i = set.chips.findIndex((c) => c.value === this.opt(key));
+    const next = set.chips[(((i < 0 ? 0 : i) + d) % n + n) % n];
+    this.setOpt(key, next.value);
+    const v = this.view;
+    if (v) {
+      v.syncChips();
+      if (v.selected) v.refreshCmd(v.selected);
+    }
+    this.ctx.events.emit('toast', { text: `Arrive: ${next.label}`, ms: 800 });
   }
 
   /** SURPRISE ME (first card of every tab): the seed of the next roll is shown in its command. */
@@ -418,7 +441,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     const first = String(rep ?? '').split('\n')[0];
     const err = /(^|→ )error:/.exec(first);
     if (err) ctx.events.emit('toast', { text: `⚠ ${first.slice(first.indexOf('error:') + 6).trim()}`, ms: 2200 });
-    else if (card.tab === 'spawn' || card.tab === 'teleport') ctx.events.emit('toast', { text: `${card.icon} ${card.tab === 'teleport' ? card.name : first.replace(/^.*→ /, '')}`, ms: 1600 });
+    // (G02's warp cover names the destination itself)
+    else if (card.tab === 'spawn' || (card.tab === 'teleport' && !ctx.features.teleport)) ctx.events.emit('toast', { text: `${card.icon} ${card.tab === 'teleport' ? card.name : first.replace(/^.*→ /, '')}`, ms: 1600 });
     if (!closing && this.view) {
       this.view.flash(card);
       this.view.refreshLive(true);
@@ -681,6 +705,13 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (edge(5)) {
       any = true;
       this.stepTab(1);
+    }
+    // G02: LT / RT step the arrival chip (Ground · 500 m · 3 km · 10 km · ☄) on the Teleport tab
+    const lt = edge(6);
+    const rt = edge(7);
+    if ((lt || rt) && (this.tab === 'teleport' || v.focusedCard()?.tab === 'teleport')) {
+      any = true;
+      this.cycleOpt('tpAlt', rt ? 1 : -1);
     }
     if (edge(9)) {
       this.close();

@@ -27,6 +27,8 @@ export const TABS: readonly TabDef[] = [
 ];
 
 export const tabDef = (id: TabId): TabDef => TABS.find((t) => t.id === id) ?? TABS[0];
+/** G02: tabs whose option chips also sit on top of the tab (pick the arrival first, then tap a place). */
+export const TOOLBAR_TABS: ReadonlySet<TabId> = new Set<TabId>(['teleport']);
 export const isTab = (s: string): s is TabId => TABS.some((t) => t.id === s);
 
 /** go = one tap does it · toggle / slider / choice = GodItems · codex = opens the page · surprise = SURPRISE ME. */
@@ -80,8 +82,13 @@ export const OPTIONS: Partial<Record<TabId, OptionSet[]>> = {
   teleport: [
     {
       key: 'tpAlt', label: 'Arrive', def: 'auto',
-      chips: [{ value: 'auto', label: 'Auto' }, { value: 'ground', label: 'Ground' }, { value: '500', label: '500 m' }, { value: '3000', label: '3 km' }, { value: '10000', label: '10 km' }],
+      chips: [
+        { value: 'auto', label: 'Auto' }, { value: 'ground', label: 'Ground' }, { value: '500', label: '500 m' }, { value: '3000', label: '3 km' },
+        { value: '10000', label: '10 km' }, { value: 'meteor', label: '☄ Meteor' },
+      ],
     },
+    // G02: arrive as what you are now, or step out on foot there
+    { key: 'tpAs', label: 'As', def: 'current', chips: [{ value: 'current', label: 'Me' }, { value: 'foot', label: '🚶 On foot' }] },
   ],
   become: [
     {

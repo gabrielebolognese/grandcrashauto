@@ -1,0 +1,183 @@
+/* G02 · warp cover + arrival caption (scoped to .feat-tp; no backdrop-filter over the canvas) */
+.feat-tp {
+  position: absolute;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+}
+.feat-tp .tp-warp {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity;
+  transition-timing-function: ease-out;
+  background: radial-gradient(circle at 50% 46%, #ffffff 0, #d8f3ff 2.5%, #6c7fe8 9%, #2a1f6e 24%, #0d0826 52%, #030208 100%);
+}
+.feat-tp .tp-warp.on {
+  opacity: 1;
+}
+.feat-tp .tp-warp.out {
+  transition-timing-function: ease-in;
+}
+.feat-tp .tp-streaks {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 190vmax;
+  height: 190vmax;
+  margin: -95vmax 0 0 -95vmax;
+  -webkit-mask-image: radial-gradient(circle, transparent 0 4%, #000 22%, #000 60%, transparent 72%);
+  mask-image: radial-gradient(circle, transparent 0 4%, #000 22%, #000 60%, transparent 72%);
+  will-change: transform, opacity;
+}
+.feat-tp .tp-streaks.a {
+  background: repeating-conic-gradient(from 0deg, rgba(190, 232, 255, 0) 0deg 2.2deg, rgba(214, 240, 255, 0.75) 2.5deg, rgba(190, 232, 255, 0) 2.9deg 7.3deg);
+  animation: tp-zoom 0.55s linear infinite;
+}
+.feat-tp .tp-streaks.b {
+  background: repeating-conic-gradient(from 3deg, rgba(255, 179, 138, 0) 0deg 4.1deg, rgba(255, 196, 160, 0.5) 4.4deg, rgba(184, 166, 232, 0.4) 4.8deg, rgba(255, 179, 138, 0) 5.2deg 11deg);
+  animation: tp-zoom 0.85s linear infinite;
+  animation-delay: -0.3s;
+}
+@keyframes tp-zoom {
+  0% {
+    transform: scale(0.55) rotate(0deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.35) rotate(4deg);
+    opacity: 0.2;
+  }
+}
+.feat-tp .tp-core {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 26vmin;
+  height: 26vmin;
+  margin: -13vmin 0 0 -13vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0, rgba(220, 245, 255, 0.85) 22%, rgba(120, 150, 255, 0.25) 52%, transparent 70%);
+  animation: tp-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes tp-pulse {
+  from {
+    transform: scale(0.85);
+  }
+  to {
+    transform: scale(1.15);
+  }
+}
+.feat-tp .tp-info {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 13vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 2px 14px rgba(20, 10, 60, 0.85);
+}
+.feat-tp .tp-ic {
+  font-size: clamp(30px, 6vmin, 52px);
+  line-height: 1;
+}
+.feat-tp .tp-nm {
+  font: 900 clamp(24px, 5.2vmin, 54px) / 1.05 var(--font-display, var(--font, sans-serif));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  max-width: 92vw;
+}
+.feat-tp .tp-sub {
+  font: 700 clamp(12px, 2.1vmin, 17px) / 1.3 var(--font, sans-serif);
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+  max-width: 92vw;
+}
+.feat-tp .tp-bar {
+  width: min(320px, 60vw);
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.feat-tp .tp-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #9ee0c8, #8fd0ec, #ffe39a);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.15s linear;
+}
+.feat-tp .tp-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+.feat-tp .tp-warp.out .tp-flash {
+  animation: tp-flash 0.42s ease-out;
+}
+@keyframes tp-flash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* arrival caption: a film lower third */
+.feat-tp .tp-cap {
+  position: absolute;
+  left: max(18px, 4vw);
+  bottom: 22vh;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px 10px 12px;
+  border-left: 4px solid #ffe39a;
+  background: linear-gradient(90deg, rgba(12, 10, 34, 0.78), rgba(12, 10, 34, 0));
+  color: #fff;
+  opacity: 0;
+  transform: translateX(-24px);
+  transition: opacity 0.45s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.feat-tp .tp-cap.on {
+  opacity: 1;
+  transform: none;
+}
+.feat-tp .tc-ic {
+  font-size: 30px;
+  line-height: 1;
+}
+.feat-tp .tc-tx {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.feat-tp .tc-nm {
+  font: 900 clamp(18px, 3.4vmin, 32px) / 1 var(--font-display, var(--font, sans-serif));
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.feat-tp .tc-sub {
+  font: 700 clamp(11px, 1.8vmin, 15px) / 1.25 var(--font, sans-serif);
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: reduce) {
+  .feat-tp .tp-streaks,
+  .feat-tp .tp-core {
+    animation: none;
+  }
+}

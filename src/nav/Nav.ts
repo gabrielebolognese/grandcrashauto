@@ -307,7 +307,8 @@ export class Nav implements INav {
     const seen = new Set<string>();
     const out: NavPoi[] = [];
     for (const d of list) {
-      if (!d || !d.id || seen.has(d.id) || this.poiMap.has(d.id) || d.id.endsWith('-rwy')) continue;
+      // G02 mirrors the nav POIs into the registry (feature 'nav'): the map lists them itself
+      if (!d || !d.id || d.feature === 'nav' || seen.has(d.id) || this.poiMap.has(d.id) || d.id.endsWith('-rwy')) continue;
       if (!Number.isFinite(d.ax) || !Number.isFinite(d.az)) continue;
       seen.add(d.id);
       const hasY = typeof d.ay === 'number' && Number.isFinite(d.ay);
@@ -750,6 +751,21 @@ export class Nav implements INav {
     if (this.destination?.id === poiId) this.clearRoute();
     const a = agl ?? this.defaultAgl(p);
     const pinned = p.source === 'pin';
+    // G02: the teleporter (warp, streaming wait, arrive moving on a road, 2 km back facing the place when high up)
+    const tp = ctx.features.teleport;
+    if (tp) {
+      this.closeMap();
+      this.forceRecalc = true;
+      const ring = p.ring;
+      return tp.go(
+        {
+          id: p.id, name: p.name, icon: p.icon, ax: p.ax, az: p.az, ay: p.hasY && !pinned ? p.ay : undefined,
+          yaw: p.source === 'place' || pinned ? undefined : p.pose.yaw, heading: p.arrive?.heading, agl: p.arrive?.agl, speed: p.arrive?.speed,
+          ring, cat: p.cat, road: p.source === 'city' || p.source === 'highway', blurb: p.blurb,
+        },
+        { alt: agl === undefined ? 'auto' : a < 0.5 ? 'ground' : a },
+      );
+    }
     return this.teleportAbs({
       ax: p.ax,
       az: p.az,
@@ -767,12 +783,28 @@ export class Nav implements INav {
    * arrive in the air come in a jet (crash-first: from there you dive into it); planes never arrive below
    * `teleportPlaneAgl`; characters drop / hover. Behind the UI fade; control lands in < 0.5 s (the vehicle's own
    * terrain-ready freeze holds a car until the ground under it has loaded).
-   * TODO(G02): delegate to the god-menu teleporter (streaming prepare, arrive moving on a road) when it lands.
+   * G02 (src/features/teleport) takes over when present: this path is the ?no=teleport fallback.
    */
   teleportAbs(t: TeleportTarget): string {
     const { ctx } = this;
     if (!Number.isFinite(t.ax) || !Number.isFinite(t.az)) return 'error: bad coordinates';
     this.closeMap();
+    // G02: one teleport flow for everything (an explicit heading / yaw = come in right there, no 2 km run-up)
+    const tp = ctx.features.teleport;
+    if (tp) {
+      this.forceRecalc = true;
+      const agl = Math.max(0, t.agl ?? 0);
+      let ring = 0;
+      try {
+        ring = sampleBiome(t.ax, t.az).ring;
+      } catch {
+        ring = 0;
+      }
+      return tp.go(
+        { name: t.name, icon: '📍', ax: t.ax, az: t.az, ay: t.ay, ring },
+        { alt: agl < 0.5 ? 'ground' : agl, heading: t.heading, yaw: t.heading === undefined ? t.yaw : undefined, speed: t.speed, jet: t.jet },
+      );
+    }
     if (ctx.game.state === 'paused') ctx.game.resume();
     if (ctx.game.state !== 'driving') ctx.game.play();
     if (ctx.game.state !== 'driving') return 'error: cannot teleport now';

@@ -215,6 +215,28 @@
 .feat-god .gm-row.gm-first {
   content-visibility: visible;
 }
+/* G02: the Teleport tab's arrival / as chips on top (sticky while the cards scroll) */
+.feat-god .gm-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+  padding: 9px 14px;
+  border-radius: 15px;
+  background: #fffdf8;
+  box-shadow: 0 3px 12px rgba(34, 48, 77, 0.12), inset 0 0 0 1.5px rgba(34, 48, 77, 0.07);
+}
+.feat-god.gm-phone .gm-tools {
+  margin: 6px 10px 0 0;
+  padding: 6px 10px;
+  gap: 4px 12px;
+}
+.feat-god.gm-phone .gm-tools .gd-chip {
+  min-height: 34px;
+}
 /* live banner on top of a tab (Chaos: level, next event, what is running) */
 .feat-god .gm-live {
   position: relative;
