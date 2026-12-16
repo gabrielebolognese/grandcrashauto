@@ -60,9 +60,10 @@ function lamp(b: VehGeoBuilder, color: number, w: number, h: number, x: number, 
 }
 
 /**
- * V05-b · a container trailer folds at model z = BUCKLE.z: every piece behind it is drawn with a part bit that def
- * leaves unused (the chassis with `chassisBit`, the container's rear half with `boxBit`), so the rear half can be a
- * show-only instance of the same batch (src/features/trucks/Buckle.ts) while the trailer's own slot hides it.
+ * V05-b · a container / flatbed / log trailer folds at model z = BUCKLE.z: every piece behind it is drawn with a part
+ * bit those defs leave unused in front of the fold (the chassis with `chassisBit`, the load's rear half with `boxBit`),
+ * so the rear half can be a show-only instance of the same batch (src/features/trucks/Buckle.ts) while the trailer's
+ * own slot hides it. In front of the fold the flatbed / log trailer draw their deck and bolsters as PART.front.
  */
 export const BUCKLE = { z: 0, chassisBit: PART.mid, boxBit: PART.roof } as const;
 
@@ -292,23 +293,29 @@ export const LOGS = {
 export function buildLogTrailer(lod: 0 | 1): THREE.BufferGeometry {
   const T = LOGS;
   const b = new VehGeoBuilder(0.2, 0.18);
+  // V05-c: cut at the fold (BUCKLE.z): everything behind it is the rear half (CB), the bolsters in front PART.front
+  const C = BUCKLE.z, CB = BUCKLE.chassisBit;
+  const at = (z: number, front: number): number => (z < C ? CB : front);
   // spine (one central beam, a "pole" trailer) + bolsters with stakes
-  b.add(box(0.5, 0.32, T.L - 0.6), UNDER, { part: PART.misc }, M(0, T.floor + 0.02, -0.1));
+  boxCut(b, 0.5, 0.32, -0.1 - (T.L - 0.6) / 2, -0.1 + (T.L - 0.6) / 2, 0, T.floor + 0.02, UNDER, 0, PART.misc, CB, C);
   b.add(box(1.6, 0.12, 1.2), DARK, { part: PART.front }, M(0, T.floor + 0.05, T.kingZ));
   for (const z of T.stakesZ) {
-    b.add(box(T.W - 0.1, 0.22, 0.28), PAINT, { paint: 1, part: PART.mid }, M(0, T.bedY - 0.11, z));
+    b.add(box(T.W - 0.1, 0.22, 0.28), PAINT, { paint: 1, part: at(z, PART.front) }, M(0, T.bedY - 0.11, z));
     for (const s of [-1, 1]) {
-      b.add(box(0.14, T.stakeTop - T.bedY + 0.1, 0.16), PAINT, { paint: 1, part: PART.box }, M(s * (T.W / 2 - 0.12), (T.stakeTop + T.bedY) / 2 - 0.05, z));
-      b.add(box(0.18, 0.08, 0.2), AMBER, { part: PART.box }, M(s * (T.W / 2 - 0.12), T.stakeTop - 0.02, z));
+      b.add(box(0.14, T.stakeTop - T.bedY + 0.1, 0.16), PAINT, { paint: 1, part: at(z, PART.box) }, M(s * (T.W / 2 - 0.12), (T.stakeTop + T.bedY) / 2 - 0.05, z));
+      b.add(box(0.18, 0.08, 0.2), AMBER, { part: at(z, PART.box) }, M(s * (T.W / 2 - 0.12), T.stakeTop - 0.02, z));
     }
     // the chain over the load (drawn slack across the top)
-    b.add(box(T.W - 0.3, 0.03, 0.03), STEEL, { part: PART.extras }, M(0, T.stakeTop - 0.25, z + 0.18));
+    b.add(box(T.W - 0.3, 0.03, 0.03), STEEL, { part: at(z, PART.extras) }, M(0, T.stakeTop - 0.25, z + 0.18));
   }
+  // the spine's torn ends (inside the other half while whole)
+  b.add(box(0.46, 0.28, 0.02), DARK, { part: PART.misc }, M(0, T.floor + 0.02, C - 0.012));
+  b.add(box(0.46, 0.28, 0.02), DARK, { part: CB }, M(0, T.floor + 0.02, C + 0.012));
   // headboard against the cab
   b.add(box(T.W - 0.1, 1.6, 0.12), PAINT, { paint: 1, part: PART.front }, M(0, T.bedY + 0.8, T.L / 2 - 0.35));
   for (let i = 0; i < 4; i++) b.add(box(T.W - 0.2, 0.05, 0.14), DARK, { part: PART.front }, M(0, T.bedY + 0.3 + i * 0.4, T.L / 2 - 0.35));
-  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false);
-  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })));
+  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false, C);
+  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })), CB);
   return b.build();
 }
 
@@ -551,21 +558,47 @@ export function buildDolly(lod: 0 | 1): THREE.BufferGeometry {
   return b.build();
 }
 
-/** Flatbed trailer layout (+ three steel coils chained down, cosmetic). */
-export const FLATBED = { L: 12.5, W: 2.5, kingZ: 5.05, legsZ: 3.0, axles: [-3.6, -4.9] as const, floor: 1.32, deckY: 1.5 };
+/**
+ * Flatbed trailer layout + four steel coils (≈ 3.5 t each) chained down on wooden chocks across the deck, two in front
+ * of the fold and two behind it (cargo/Coils.ts: they break loose and ROLL).
+ */
+export const FLATBED = {
+  L: 12.5, W: 2.5, kingZ: 5.05, legsZ: 3.0, axles: [-3.6, -4.9] as const, floor: 1.32, deckY: 1.5,
+  coilsZ: [4.2, 1.45, -1.45, -4.2] as const, coilR: 0.85, coilW: 1.5, coilCore: 0.32, coilMass: 3500,
+};
+const COIL_STEEL = 0xb7bdc4;
+const STRAP = 0xf2c21a;
 
 export function buildFlatbed(lod: 0 | 1): THREE.BufferGeometry {
   const T = FLATBED;
   const b = new VehGeoBuilder(0.2, 0.18);
-  b.add(box(T.W, 0.16, T.L), PAINT, { paint: 1, part: PART.mid }, M(0, T.deckY - 0.08, 0));
-  b.add(box(T.W - 0.1, 0.03, T.L - 0.1), WOOD, { part: PART.mid }, M(0, T.deckY + 0.005, 0));
-  for (const s of [-1, 1]) b.add(box(0.06, 0.22, T.L), DARK, { part: PART.mid }, M(s * (T.W / 2), T.deckY - 0.11, 0));
-  for (const z of [-3.2, 0, 3.2]) {
-    b.add(cylX(0.85, 1.5, 16), 0xb7bdc4, { part: PART.box }, M(0, T.deckY + 0.85, z));
-    b.add(cylX(0.32, 1.52, 12), DARK, { part: PART.box }, M(0, T.deckY + 0.85, z));
-    b.add(box(T.W, 0.04, 0.05), 0xf2c21a, { part: PART.box }, M(0, T.deckY + 1.66, z + 0.3));
+  // V05-c: cut at the fold (BUCKLE.z): the deck in front = PART.front, behind = CB; coils in front PART.box, behind BB
+  const C = BUCKLE.z, CB = BUCKLE.chassisBit, BB = BUCKLE.boxBit;
+  boxCut(b, T.W, 0.16, -T.L / 2, T.L / 2, 0, T.deckY - 0.08, PAINT, 1, PART.front, CB, C);
+  boxCut(b, T.W - 0.1, 0.03, -(T.L - 0.1) / 2, (T.L - 0.1) / 2, 0, T.deckY + 0.005, WOOD, 0, PART.front, CB, C);
+  for (const s of [-1, 1]) boxCut(b, 0.06, 0.22, -T.L / 2, T.L / 2, s * (T.W / 2), T.deckY - 0.11, DARK, 0, PART.front, CB, C);
+  for (const z of T.coilsZ) {
+    const deck = z < C ? CB : PART.front;
+    const load = z < C ? BB : PART.box;
+    // chocks (stay on the deck), the coil, its dark core, a strap over the top
+    for (const dz of [-1, 1]) b.add(box(T.coilW + 0.1, 0.14, 0.2), WOOD, { part: deck }, M(0, T.deckY + 0.07, z + dz * (T.coilR * 0.62)));
+    b.add(cylX(T.coilR, T.coilW, 16), COIL_STEEL, { part: load }, M(0, T.deckY + T.coilR, z));
+    b.add(cylX(T.coilCore, T.coilW + 0.02, 12), DARK, { part: load }, M(0, T.deckY + T.coilR, z));
+    b.add(box(T.W, 0.04, 0.05), STRAP, { part: load }, M(0, T.deckY + T.coilR * 2 - 0.04, z + 0.3));
   }
-  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false);
-  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })));
+  trailerBase(b, T.L, T.kingZ, T.legsZ, T.axles, T.floor, false, C);
+  if (lod === 1) l1Wheels(b, T.axles.map((z) => ({ z, halfTrack: 1.0, radius: 0.52, width: 0.3, dual: true })), CB);
+  return b.build();
+}
+
+/** V05-c · one loose steel coil (origin = its centre, axis along +Y like a Rapier cylinder): drawn per rolling coil. */
+export function buildSteelCoil(_lod: 0 | 1): THREE.BufferGeometry {
+  const T = FLATBED;
+  const b = new VehGeoBuilder(0.15, 0.1);
+  b.add(cyl(T.coilR, T.coilR, T.coilW, 18), COIL_STEEL, { part: PART.mid });
+  b.add(cyl(T.coilCore, T.coilCore, T.coilW + 0.02, 12), DARK, { part: PART.mid });
+  // wound bands on the faces + the torn strap
+  for (const y of [-1, 1]) b.add(cyl(T.coilR * 0.66, T.coilR * 0.66, 0.012, 18), 0x9aa1a8, { part: PART.mid }, M(0, y * (T.coilW / 2 + 0.004), 0));
+  b.add(cyl(T.coilR + 0.012, T.coilR + 0.012, 0.06, 18, true), STRAP, { part: PART.mid }, M(0, T.coilW * 0.18, 0));
   return b.build();
 }

@@ -275,7 +275,7 @@ export class MixerRig implements RigidPart {
       if (this.looseT <= 0) {
         this.ctx.physics.removeBody(this.body);
         this.body = null;
-        p.batch.setHide(p.slot, -1 >>> 1);
+        p.batch.setHide(p.slot, 0xffff); // every part bit (-1 >>> 1 rounds to 2^31 in the Float32 state: hid nothing)
         return;
       }
       this.interp.apply(this.o, alpha);

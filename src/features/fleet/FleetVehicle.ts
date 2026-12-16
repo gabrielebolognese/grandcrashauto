@@ -46,6 +46,11 @@ const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv2 = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const _paint = new THREE.Color();
+// fitHandle's own temps (it runs inside hit callbacks that still hold the shared ones)
+const _hv = new THREE.Vector3();
+const _hq = new THREE.Quaternion();
+const _hr = { x: 0, y: 0, z: 0 };
+const _hrq = { x: 0, y: 0, z: 0, w: 1 };
 let nextId = 1;
 
 export class FleetVehicle implements FleetVehicleHandle {
@@ -84,6 +89,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   shrunk = false;
   /** V05-b: centre of mass z (scaled) while shrunk (a buckled trailer's front half), 0 = the body origin. */
   private comZ = 0;
+  /** V05-c: the D01 handle's centre along model z (scaled): a split / buckled body's handle covers its front part only. */
+  private dZ = 0;
   private interp = new BodyInterpolator();
   private pose = new THREE.Object3D();
   /** Controller wheel per visual wheel spot (dual inner tyres follow the outer one). */
@@ -271,6 +278,7 @@ export class FleetVehicle implements FleetVehicleHandle {
       const ci = this.wheelOf[i];
       if (done.has(ci)) continue;
       done.add(ci);
+      if (this.wheelsGone & (1 << ci)) continue; // V05-c: a torn-off / buckled-away wheel stays dead
       const front = this.def.axles[this.info.wheels[i].axle].steer !== 0;
       // no steered axle (a dolly, a trailer carrying the next dolly's drawbar): every wheel shares it
       const extra = !(kg > 0) ? 0 : nf && nr ? (front ? (kg * (1 - rearShare)) / (nf * 2) : (kg * rearShare) / (nr * 2)) : kg / Math.max(1, this.nCtl);
@@ -412,7 +420,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     // D01 pose (moving only)
     const d = this.destructible;
     if (d && !b.isSleeping() && !this.frozen) {
-      _v2.set(0, this.colY, 0).applyQuaternion(q).add(p);
+      _v2.set(0, this.colY, this.dZ).applyQuaternion(q).add(p);
       d.setPose(_v2, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)));
     }
   }
@@ -481,9 +489,10 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.onHitCb?.(hit);
   }
 
-  dent(lp: THREE.Vector3, amount: number): void {
+  /** A dent at model point `lp` (unscaled) on `slot` (default: this vehicle's own; V05-c: a buckled rear half's). */
+  dent(lp: THREE.Vector3, amount: number, slot = this.slot): void {
     const bt = this.batch;
-    const o = this.slot * 4;
+    const o = slot * 4;
     // deepen a dent close by, else take the shallowest slot
     let best = -1;
     let bestD = 0.6;
@@ -694,6 +703,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.shrunk = true;
     this.mass *= 0.55;
     this.applyMass();
+    this.fitHandle(zCut);
   }
 
   /** V05: the full box back after a split (repair). */
@@ -704,6 +714,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.shrunk = false;
     this.comZ = 0;
     this.mass = this.def.mass * this.scale * this.scale * this.scale;
+    this.fitHandle(null);
     if (this.def.colliders?.length) {
       this.buildBoxes(b, null);
       this.applyMass();
@@ -735,6 +746,30 @@ export class FleetVehicle implements FleetVehicleHandle {
     this.comZ = ((zCut + this.def.body.length / 2) / 2) * this.scale;
     this.mass *= keep;
     this.applyMass();
+    this.fitHandle(zCut);
+  }
+
+  /**
+   * V05-c: the D01 handle covers model z ≥ zCut only (unscaled; null = the whole body again) and is re-posed now: hits
+   * on the empty space behind a split / buckled front no longer damage it (a buckled rear half has its own handle).
+   */
+  private fitHandle(zCut: number | null): void {
+    const s = this.scale;
+    const zF = this.def.body.length / 2;
+    this.dZ = zCut === null ? 0 : ((zCut + zF) / 2) * s;
+    const d = this.destructible;
+    if (!d) return;
+    d.setBounds(zCut === null ? this.half : _hv.set(this.half.x, this.half.y, Math.max(0.3 * s, ((zF - zCut) / 2) * s)));
+    const b = this.body;
+    if (!b) return;
+    const t = b.translation(_hr);
+    const r = b.rotation(_hrq);
+    _hq.set(r.x, r.y, r.z, r.w);
+    _hv.set(0, this.colY, this.dZ).applyQuaternion(_hq);
+    _hv.x += t.x;
+    _hv.y += t.y;
+    _hv.z += t.z;
+    d.setPose(_hv, Math.atan2(2 * (_hq.w * _hq.y + _hq.x * _hq.z), 1 - 2 * (_hq.y * _hq.y + _hq.x * _hq.x)));
   }
 
   /** The def's chassis boxes again (zCut null) or clipped to model z ≥ zCut; the old body boxes go. */

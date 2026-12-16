@@ -9,6 +9,7 @@ import type { Cargo } from './cargo/Cargo';
 import { CarrierCargo } from './cargo/Carrier';
 import { ContainerCargo } from './cargo/Container';
 import { LogField, LogsCargo } from './cargo/Logs';
+import { CoilField, CoilsCargo } from './cargo/Coils';
 import { TRUCKS } from './config';
 import { DUMP_ID, MIXER_ID, ROAD_TRAIN, SEMI_ID, TRAILERS, TRUCK_DEFS, trailerFor, type RigKind, type TrailerSpec } from './defs';
 import type { GenVisual } from '../fleet/GenVisual';
@@ -84,6 +85,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   readonly river: FireRiver;
   /** Every log of every log trailer (one instanced draw), made in init. */
   logs: LogField | null = null;
+  /** V05-c: loose steel coils off flatbeds (rolling bodies + instances of the `steelcoil` part def). */
+  coils: CoilField | null = null;
   /** AI rigs (convoys): ≤ 3 (phone 1) with physics; the oldest goes first. */
   readonly ai: AiRig[] = [];
   private focusV = new THREE.Vector3();
@@ -173,6 +176,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
 
   init(): void {
     this.logs = new LogField(this.ctx);
+    this.coils = new CoilField(this.ctx);
     const ev = this.ctx.events;
     ev.on('carReset', () => this.onReset());
     ev.on('originShift', ({ delta }) => this.river.shift(delta.x, delta.z));
@@ -218,6 +222,8 @@ export class TruckSystem implements FeatureSystem, ITrucks {
         return this.logs ? new LogsCargo(this.ctx, rig, this.logs) : null;
       case 'container':
         return new ContainerCargo(this.ctx, rig);
+      case 'flatbed':
+        return this.coils ? new CoilsCargo(this.ctx, rig, this.coils) : null;
       default:
         return null;
     }
@@ -257,12 +263,16 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     const s = tower.fv.scale;
     const player = this.link;
     return {
-      body: () => (tower.alive ? tower.fv.body : null),
+      // V05-c: a buckled tower's rear half carries its pintle (same body frame at the fold): the train stays on it
+      body: () => (tower.alive ? tower.buckle?.rearBody ?? tower.fv.body : null),
       hitch: new THREE.Vector3(0, at.y * s, at.z * s),
       pedal: () => player.pedal(),
       handbrake: () => player.handbrake(),
       dead: () => tower.fv.dead,
-      setLoad: (kg, z) => tower.fv.setLoad(kg, z),
+      setLoad: (kg, z) => {
+        if (!tower.buckle?.buckled) tower.fv.setLoad(kg, z);
+      },
+      follows: true,
     };
   }
 
@@ -321,7 +331,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     if (this.player && this.player !== n) this.player.release();
     n.link = this.link;
     this.player = n;
-    this.kind = n.spec.kind === 'dolly' || n.spec.kind === 'flatbed' ? this.kind : (n.spec.kind as RigKind);
+    this.kind = n.spec.kind === 'dolly' ? this.kind : (n.spec.kind as RigKind);
     n.want();
     if (!n.attach()) return 'Could not hitch';
     this.setRigLength();
@@ -348,7 +358,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     if (!r || !this.link.body()) return;
     this.river.clear();
     // a wrecked (or buckled: V05-b) trailer stays where it lies; a new one comes
-    if (!r.alive || r.fv.dead || r.buckle?.buckled || this.train.some((t) => !t.alive || t.fv.dead)) {
+    if (!r.alive || r.fv.dead || r.buckle?.buckled || this.train.some((t) => !t.alive || t.fv.dead || t.buckle?.buckled)) {
       const kind = this.kind;
       this.dropPlayer();
       if (kind) this.attachNew(kind);
@@ -433,6 +443,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   postStep(): void {
     for (const r of this.rigs) r.postStep();
     this.logs?.postStep();
+    this.coils?.postStep();
     this.rigid?.postStep?.();
   }
 
@@ -442,6 +453,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     if (this.frame % 6 === 0) this.findNear();
     for (const r of this.rigs) r.update(dt, alpha);
     this.logs?.update(dt, alpha);
+    this.coils?.update(dt, alpha);
     for (let i = this.blasts.length - 1; i >= 0; i--) {
       const b = this.blasts[i];
       b.t -= dt;
@@ -578,12 +590,12 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   convoy(n: number, kind: RigKind | 'mix', speed = 22): number {
     const h = this.ctx.control.handoff();
     const f = _u.set(Math.sin(h.yaw), 0, Math.cos(h.yaw));
-    const kinds: RigKind[] = ['tanker', 'carrier', 'logs', 'container'];
+    const kinds: RigKind[] = ['tanker', 'carrier', 'logs', 'container', 'flatbed'];
     let made = 0;
     const count = Math.min(n, this.aiCap());
     for (let i = 0; i < count; i++) {
       const at = _v.copy(h.position).addScaledVector(f, 70 + i * 42);
-      const k = kind === 'mix' ? kinds[(i + Math.floor(Math.random() * 4)) % 4] : kind;
+      const k = kind === 'mix' ? kinds[(i + Math.floor(Math.random() * kinds.length)) % kinds.length] : kind;
       if (this.spawnAi(k, at, h.yaw, speed)) made++;
     }
     return made;
@@ -669,5 +681,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     this.river.clear();
     this.logs?.dispose();
     this.logs = null;
+    this.coils?.dispose();
+    this.coils = null;
   }
 }

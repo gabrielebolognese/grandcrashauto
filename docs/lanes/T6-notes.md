@@ -116,6 +116,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
       `FleetVehicle.onRepairCb` → `undo()` (fleet repair / D01 restore); R swaps a buckled player trailer for a fresh one
       (TruckSystem.resetRig). Command `truck buckle [side] [power P]`, god item Chaos ▸ Vehicles ▸ Buckle a container
       trailer, Codex `V05-buckle`, documented in V05.md.
+  - **V05-c** (buckle polish): `FleetVehicle.fitHandle(zCut)` (from cutBoxes / shrinkTo, undone by unshrink): the D01
+    handle's bounds + centre (`dZ`, re-posed in update) cover only the front part (also fleet cars split by V05).
+    The buckled rear half has its OWN D01 handle (`Buckle.registerRear`: kind trailer, ½ hp, its colliders bound,
+    explodes at 70 %): hits dent its slot (`FleetVehicle.dent(lp, amount, slot)`), death = char fade + a jump. The
+    rear slot is no longer F_FORCE (culled / LOD'd). Mask-aware far silhouette: `FleetRenderer.visibleSpan` (partBox
+    of the L0 build over the bits the hide mask leaves visible → z range + top y; 0 = L0 not built → request it and
+    draw whole, -1 = nothing visible) for every far slot with a nonzero hide mask (buckled halves, split cars, a freed
+    container, spilled coils = a low slab). Flatbed + log trailer geometry cut at BUCKLE.z (front deck / bolsters =
+    PART.front, behind = CB, rear coils = BB; spine caps); `BUCKLE_KINDS` = container, flatbed, logs. `splitAt(zCut,
+    carry)` gets the crash's lost velocity: logs leap out (`spill(…, up 4)`), coils are flung (`up 3`) and keep the
+    momentum. Flatbed cargo = `cargo/Coils.ts` (CoilsCargo + CoilField: 4 × 3.5 t Rapier cylinders, ≤ 12 loose,
+    40 s, drawn as slots of the hidden part def `steelcoil` (COIL_DEF) with F_PART|F_NOWHEELS|F_FORCE; the coil box is
+    the cargo's collider now, not a def collider; V = CHAINS). New rig kind `flatbed` (Become, `truck flatbed`,
+    convoys, spawn `trucks.ai.flatbed`). Road train: `TowLink.follows` + trailerLink `body()` = the tower's
+    `buckle.rearBody ?? fv.body` → the dolly behind a buckled flatbed re-couples to its rear half in place;
+    resetRig drops a train with a buckled link. `FleetVehicle.setLoad` skips killed wheels.
 
 - **Invincible car** (ask T2 · G02-b, ☄ meteor arrival `invincibleS 2`) `src/vehicle/Shield.ts` (`Shield`: `left` game s,
   ticked at the top of PlayerVehicle.fixedUpdate even without a car; hex bubble = ONE IcosahedronGeometry(1,5) additive
@@ -268,6 +284,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     meteorBoom for the sonic boom; buildings are voiced by D02's events).
 
 ## Gotchas
+- Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
+  it); "hide everything" = `0xffff`. Negative = show only those bits.
 - Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
   Feed heredoc scripts with `python -X utf8 -` (non-ASCII match strings: ·, –, ≥); assertion messages print mojibake
   in the console even when the file is fine.
@@ -325,15 +343,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). T2 may
   use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`.
   Scenario `scripts/scenarios/v05.mjs` not written (user rule).
-- V05-b: NOTHING of it was seen in a browser (no smoke run: typecheck only). First live looks: `fleet drive muscle2;
+- V05-b/c: NOTHING of it was seen in a browser (no smoke runs: typecheck only). First live looks: `fleet drive muscle2;
   wreck split` (the GenHalf instance + the front's hidden rear slice), `fleet spawn sedan x3 ahead 30 ai cruise speed
   18; fleet smoke 2; fleet smoke 1 fire` (puff sizes / RAMP.SMOKE_LIGHT vs SMOKE_DARK tints), `truck container; gas 6;
   wait 4; truck buckle` and `… truck buckle side` (tune `CONFIG.features.trucks.buckle*`: kick 7, hold 1, maxFold 0.8,
-  roll 0.08, grip 6; watch the Λ height and whether the halves jitter on the joint). Known gaps: the trailer's D01
-  handle still spans the whole trailer after a buckle (hits on the rear half's empty space damage the front); the far
-  class silhouette (> 220 m) draws a buckled trailer whole at the front body's pose; only the container trailer has the
-  BUCKLE geometry (a flatbed / log trailer could reuse `boxCut` + `trailerBase(…, cut)`); a jackknife into the cab at
-  speed can buckle it (jolt) — intended, but watch it isn't too eager.
+  roll 0.08, grip 6; watch the Λ height and whether the halves jitter on the joint), `truck flatbed; gas 7; wait 5;
+  truck buckle` (do the coils clear the folding deck or get pinched?), `truck flatbed; gas 8; truck dump` (coil roll
+  speed / angular damping 0.08), `truck roadtrain; gas 8; wait 8; truck buckle` (the dolly re-coupling onto the rear
+  half: watch for a yank). A jackknife into the cab at speed can buckle it (jolt) — intended, but watch it isn't too
+  eager. Idea: rolling coils could D01-crush what they hit at speed (contact force events on the coil collider).
 - Invincible (G02-b): the bubble was never seen in a screenshot (tune `CONFIG.vehicle.invincible` idle / pad / hexSize
   live in ?debug). A V03 truck's trailer is a separate fleet D01 handle: NOT covered (ok for G02: the crater blast
   fires before you are placed). T2 can delete Teleporter's local `shieldT` fallback (TODO(G02-b)); G03 Become / G14

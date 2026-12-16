@@ -1,7 +1,7 @@
 import type { VehicleDef } from '../fleet/types';
 import { ax, def, PASTEL as P } from '../fleet/defs/common';
 import {
-  buildCarrier, buildContainerTrailer, buildDolly, buildFlatbed, buildLogTrailer, buildMixer, buildMixerDrum, buildSemi, buildTanker,
+  buildCarrier, buildContainerTrailer, buildDolly, buildFlatbed, buildLogTrailer, buildMixer, buildMixerDrum, buildSemi, buildSteelCoil, buildTanker,
   buildTipBed, buildTipper, CARRIER, CONTAINER, DOLLY, DRUM, FLATBED, LOGS, RIGID, SEMI, TANKER, TIPBED,
 } from './geo';
 
@@ -13,7 +13,7 @@ import {
  */
 
 export type TrailerKind = 'tanker' | 'carrier' | 'logs' | 'container' | 'flatbed' | 'dolly';
-export type RigKind = 'tanker' | 'carrier' | 'logs' | 'container' | 'mixer' | 'dump' | 'roadtrain';
+export type RigKind = 'tanker' | 'carrier' | 'logs' | 'container' | 'flatbed' | 'mixer' | 'dump' | 'roadtrain';
 
 export interface TrailerSpec {
   kind: TrailerKind;
@@ -146,8 +146,8 @@ export const FLATBED_DEF: VehicleDef = {
   build: buildFlatbed,
   colliders: [
     { x: 0, y: Fb.deckY - 0.08, z: 0, hx: 1.25, hy: 0.08, hz: Fb.L / 2 - 0.05 }, // deck (above the fifth wheel)
-    { x: 0, y: Fb.deckY + 0.85, z: 0, hx: 0.76, hy: 0.85, hz: 4.1 }, // the three coils
     { x: 0, y: 1.15, z: -4.25, hx: 1.1, hy: 0.25, hz: 1.75 },
+    // V05-c: the coils' box is the cargo's (cargo/Coils.ts): it goes when they break loose
   ],
 };
 
@@ -218,17 +218,20 @@ const partDef = (id: string, name: string, L: number, W: number, H: number, buil
 });
 export const TIPBED_DEF = partDef('tipbed', 'Tipper bed', TIPBED.z1 - TIPBED.z0, TIPBED.w, TIPBED.h + 0.5, buildTipBed);
 export const DRUM_DEF = partDef('mixerdrum', 'Mixer drum', DRUM.halfLen * 2, DRUM.r * 2, DRUM.r * 2, buildMixerDrum);
+/** V05-c: a loose steel coil off the flatbed (one batch instance per rolling coil). */
+export const COIL_ID = 'steelcoil';
+export const COIL_DEF = partDef(COIL_ID, 'Steel coil', FLATBED.coilR * 2, FLATBED.coilR * 2, FLATBED.coilW, buildSteelCoil);
 
 export const TRAILERS: Record<string, TrailerSpec> = {
   tanker: { kind: 'tanker', defId: 'tanker', kingpin: { y: SEMI.hitch.y, z: T.kingZ }, rear: { y: 0.95, z: -T.L / 2 - 0.3 }, legsZ: T.legsZ, fn: null },
-  flatbed: { kind: 'flatbed', defId: 'flatbed', kingpin: { y: SEMI.hitch.y, z: Fb.kingZ }, rear: { y: 0.95, z: -Fb.L / 2 - 0.3 }, legsZ: Fb.legsZ, fn: null },
+  flatbed: { kind: 'flatbed', defId: 'flatbed', kingpin: { y: SEMI.hitch.y, z: Fb.kingZ }, rear: { y: 0.95, z: -Fb.L / 2 - 0.3 }, legsZ: Fb.legsZ, fn: { label: 'CHAINS', icon: '⛓️' } },
   dolly: { kind: 'dolly', defId: 'dolly', kingpin: { y: Dl.eyeY, z: Dl.eyeZ }, fifth: { y: Dl.fifthY, z: Dl.axleZ }, legsZ: Dl.eyeZ - 0.4, fn: null },
   carrier: { kind: 'carrier', defId: 'carrier', kingpin: { y: SEMI.hitch.y, z: C.kingZ }, legsZ: C.legsZ, fn: { label: 'RAMP', icon: '🚗' } },
   logs: { kind: 'logs', defId: 'logtrailer', kingpin: { y: SEMI.hitch.y, z: Lg.kingZ }, legsZ: Lg.legsZ, fn: { label: 'LOGS', icon: '🪵' } },
   container: { kind: 'container', defId: 'container', kingpin: { y: SEMI.hitch.y, z: Ct.kingZ }, legsZ: Ct.legsZ, fn: { label: 'DOORS', icon: '📦' } },
 };
 
-export const TRUCK_DEFS: VehicleDef[] = [SEMI_DEF, TANKER_DEF, CARRIER_DEF, LOGS_DEF, CONTAINER_DEF, FLATBED_DEF, DOLLY_DEF, DUMP_DEF, MIXER_DEF, TIPBED_DEF, DRUM_DEF];
+export const TRUCK_DEFS: VehicleDef[] = [SEMI_DEF, TANKER_DEF, CARRIER_DEF, LOGS_DEF, CONTAINER_DEF, FLATBED_DEF, DOLLY_DEF, DUMP_DEF, MIXER_DEF, TIPBED_DEF, DRUM_DEF, COIL_DEF];
 
 /** Road train after the semi: tanker → dolly → flatbed → dolly → tanker (≈ 53 m). */
 export const ROAD_TRAIN: TrailerKind[] = ['tanker', 'dolly', 'flatbed', 'dolly', 'tanker'];

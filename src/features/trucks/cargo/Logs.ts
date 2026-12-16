@@ -262,8 +262,11 @@ export class LogsCargo implements Cargo {
     return out.multiplyMatrices(this.trailerM, log.local);
   }
 
-  /** Every log comes off: `side` = sideways push (+ = the trailer's left), `carry` = momentum kept from a crash. */
-  private spill(side: number, carry: THREE.Vector3 | null, cause: string): number {
+  /**
+   * Every log comes off: `side` = sideways push (+ = the trailer's left), `carry` = momentum kept from a crash, `up` =
+   * an upward fling (m/s; V05-c: a buckling trailer throws them out of the fold, scattered to both sides).
+   */
+  private spill(side: number, carry: THREE.Vector3 | null, cause: string, up = 0): number {
     const body = this.rig.fv.body;
     if (!body || !this.logs.length) return 0;
     this.dropCollider();
@@ -280,8 +283,8 @@ export class LogsCargo implements Cargo {
       if (carry) _v.add(carry);
       // sideways: roll off over the stakes (the higher logs faster)
       _ax.set(1, 0, 0).applyQuaternion(_qb);
-      _v.addScaledVector(_ax, side * (1.5 + Math.random() * 2.5 + Math.max(0, _p.y - t.y) * 0.6));
-      _v.y += 0.5 + Math.random() * 1.5;
+      _v.addScaledVector(_ax, side * (1.5 + Math.random() * 2.5 + Math.max(0, _p.y - t.y) * 0.6) + (up > 0 ? (Math.random() - 0.5) * up : 0));
+      _v.y += 0.5 + Math.random() * 1.5 + up * (0.4 + Math.random() * 0.8);
       // spin about the log's own axis (they roll)
       _a.set(0, 1, 0).applyQuaternion(_q).multiplyScalar((Math.random() - 0.5) * 2 + side * 2);
       this.field.release(l, _p, _q, _v, _a, s);
@@ -317,11 +320,16 @@ export class LogsCargo implements Cargo {
   }
 
   reload(): void {
-    this.load();
+    if (!this.rig.buckle?.buckled) this.load(); // V05-c: logs don't span a broken back (R brings a fresh trailer)
   }
 
   onDeath(): void {
     this.spill(Math.random() < 0.5 ? -1 : 1, null, 'blast');
+  }
+
+  /** V05-c: the trailer buckled under the stack: the stakes give and every log leaps out of the fold (keeping a crash's momentum). */
+  splitAt(_zCut: number, carry?: THREE.Vector3 | null): boolean {
+    return this.spill(0, carry ? _carry.copy(carry).multiplyScalar(0.92) : null, 'buckle', 4) > 0;
   }
 
   dispose(): void {

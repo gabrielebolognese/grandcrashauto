@@ -2,29 +2,32 @@ import * as THREE from 'three';
 import { RAPIER, G, groups, BodyInterpolator } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { len2, len3 } from '../../core/math';
-import type { DamageHit } from '../damage/types';
+import type { DamageHit, DestructibleHandle } from '../damage/types';
 import type { FleetSystem } from '../fleet/FleetSystem';
-import { F_FORCE } from '../fleet/render/FleetRenderer';
 import { PART } from '../fleet/types';
 import { sfxTear } from '../../vehicle/sfx';
 import { TRUCKS } from './config';
-import { BUCKLE, CONTAINER } from './geo';
+import { BUCKLE, CONTAINER, FLATBED, LOGS } from './geo';
 import type { TrailerRig } from './TrailerRig';
 
 /**
- * V05-b · A container trailer buckles at the middle (T6). One monster hit (a rocket, a blast, a T-bone near the
- * middle) or a hard crash at speed (the rig slams into something, the trailer's own momentum folds it) breaks its back:
+ * V05-b · A container / flatbed / log trailer buckles at the middle (T6). One monster hit (a rocket, a blast, a
+ * T-bone near the middle) or a hard crash at speed (the rig slams into something, the trailer's own momentum folds it)
+ * breaks its back:
  *  - the trailer's body keeps the FRONT half (FleetVehicle.cutBoxes: the def boxes clipped at the fold, half the
- *    mass, the rear wheels dead and hidden), still on the kingpin;
+ *    mass, the rear wheels dead and hidden, its D01 handle shrunk to the front half), still on the kingpin;
  *  - the REAR half becomes its own dynamic body (clipped def boxes + the container's rear half + one ball per wheel,
  *    low friction so it rolls, a lateral tyre grip while upright) drawn as a show-only instance of the SAME batch
- *    (geo.ts tags every piece behind the fold with BUCKLE bits: 0 new draw calls);
+ *    (geo.ts tags every piece behind the fold with BUCKLE bits: 0 new draw calls) with its OWN D01 handle (V05-c:
+ *    shots dent it, enough of them char it and blow it up);
  *  - a REVOLUTE joint at the fold (hinged on the inside of the bend, so the gap opens on the outside: up-fold = the
- *    roof tears open and the cargo erupts out of it) holds them for `buckleHold` s while they fold into a Λ (or a
- *    sideways V for a side hit), then it snaps: the halves part, both torn ends drop and drag in sparks.
+ *    roof tears open and the cargo erupts out of it; logs leap out of the stakes, steel coils are flung and roll)
+ *    holds them for `buckleHold` s while they fold into a Λ (or a sideways V for a side hit), then it snaps: the
+ *    halves part, both torn ends drop and drag in sparks. A road train coupled behind a buckled flatbed stays on its
+ *    rear half (TrailerRig re-couples to `rearBody`).
  * Slow-mo beat for the player's rig, director bigMoment, metal tear sounds, sparks, cardboard boxes.
  * Floating origin: bodies + the interpolator are shifted by core; the batch slot is rewritten every frame from the
- * interpolated body; nothing world-space is cached across frames.
+ * interpolated body, the rear handle re-posed from it; nothing world-space is cached across frames.
  */
 
 const _p = new THREE.Vector3();
@@ -40,11 +43,16 @@ const _m = new THREE.Matrix4();
 const _half = new THREE.Vector3();
 const _at = new THREE.Vector3();
 const _vel0 = new THREE.Vector3();
+const _lost = new THREE.Vector3();
 const _rt = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const CARDBOARD = [0xb08850, 0xc29a62, 0x9c7646, 0xd6b47e];
+/** Chassis floor (model m: the frame's top under the load) of the trailers that can buckle. */
+const FLOOR: Record<string, number> = { container: CONTAINER.floor, flatbed: FLATBED.floor, logs: LOGS.floor };
+/** The trailer kinds with the BUCKLE geometry (geo.ts). */
+export const BUCKLE_KINDS: readonly string[] = ['container', 'flatbed', 'logs'];
 
 export type BucklePhase = 'whole' | 'folding' | 'torn';
 
@@ -76,6 +84,11 @@ export class TrailerBuckle {
   private pvy = 0;
   private pvz = 0;
   private primed = false;
+  /** V05-c: the rear half's own D01 handle (the trailer's now covers the front half only), its centre z (scaled). */
+  private handle: DestructibleHandle | null = null;
+  private handleZ = 0;
+  /** The rear half was destroyed: its char fades in. */
+  private rearChar = -1;
 
   constructor(
     private ctx: GameContext,
@@ -100,6 +113,11 @@ export class TrailerBuckle {
 
   private get fleet(): FleetSystem | null {
     return (this.ctx.fleet as unknown as FleetSystem | undefined) ?? null;
+  }
+
+  /** The chassis floor of this trailer kind (model m). */
+  private get floor(): number {
+    return FLOOR[this.rig.spec.kind] ?? CONTAINER.floor;
   }
 
   // ─────────────────────────────── triggers ───────────────────────────────
@@ -133,9 +151,10 @@ export class TrailerBuckle {
         const jolt = Math.max(jh, jv / 2.2);
         const pre = len3(this.pvx, this.pvy, this.pvz);
         if (jolt > TRUCKS.buckleJolt && pre > TRUCKS.buckleSpeed) {
-          // the trailer lost that velocity: it folds along the way it was going
-          _d.set(this.pvx - v.x, this.pvy - v.y, this.pvz - v.z).multiplyScalar(-1);
-          this.buckle(_d.lengthSq() > 1e-4 ? _d.normalize() : null, Math.min(2, 0.7 + (jolt - TRUCKS.buckleJolt) / 6 + (pre - TRUCKS.buckleSpeed) / 25));
+          // the trailer lost that velocity: it folds along the way it was going; a loose load keeps it (flies on)
+          _lost.set(this.pvx - v.x, this.pvy - v.y, this.pvz - v.z);
+          _d.copy(_lost).multiplyScalar(-1);
+          this.buckle(_d.lengthSq() > 1e-4 ? _d.normalize() : null, Math.min(2, 0.7 + (jolt - TRUCKS.buckleJolt) / 6 + (pre - TRUCKS.buckleSpeed) / 25), _lost);
         }
       }
       this.pvx = v.x;
@@ -156,9 +175,10 @@ export class TrailerBuckle {
   // ─────────────────────────────── the buckle ───────────────────────────────
   /**
    * Break the trailer's back now. `dir` = the hit / jolt direction (world; null = straight down the trailer, an
-   * up-fold), `power` ≈ 0.5–2.2. false = it can't (already buckled, no body, dead, frozen).
+   * up-fold), `power` ≈ 0.5–2.2, `carry` = the velocity a crash just took from the trailer (a loose load keeps it).
+   * false = it can't (already buckled, no body, dead, frozen).
    */
-  buckle(dir: THREE.Vector3 | null, power = 1): boolean {
+  buckle(dir: THREE.Vector3 | null, power = 1, carry: THREE.Vector3 | null = null): boolean {
     const fv = this.rig.fv;
     const body = fv.body;
     const fleet = this.fleet;
@@ -180,10 +200,12 @@ export class TrailerBuckle {
     const side = Math.abs(_d.x) > 0.75 * Math.max(0.2, len2(_d.y, _d.z));
     const sx = _d.x >= 0 ? 1 : -1; // the middle swings toward +x (model) for sx 1
     const cargo = this.rig.cargo;
+    // the container rides its halves (a rear-half box + cardboard out of the tear); logs / coils let go (splitAt)
     this.loaded = !!cargo && cargo.loaded > 0 && this.rig.spec.kind === 'container';
+    const floor = this.floor;
     // hinge on the inside of the bend: the bottom of the chassis (up-fold), the far side (side fold)
-    const yBot = (CONTAINER.floor - 0.12) * s;
-    if (side) this.hinge.set(-sx * (fv.def.body.width / 2) * s, (CONTAINER.floor + 0.1) * s, zs);
+    const yBot = (floor - 0.12) * s;
+    if (side) this.hinge.set(-sx * (fv.def.body.width / 2) * s, (floor + 0.1) * s, zs);
     else this.hinge.set(0, yBot, zs);
 
     // ── the rear half's body: the def boxes behind the fold, the container's rear half, a ball per wheel
@@ -199,6 +221,7 @@ export class TrailerBuckle {
         .setAngularDamping(0.3),
     );
     const grp = groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.DEBRIS);
+    const cols: number[] = [];
     const addBox = (hx: number, hy: number, hz: number, x: number, y: number, z: number): void => {
       const br = Math.min(0.08 * s, hx * 0.4, hy * 0.4, hz * 0.4);
       const c = physics.world.createCollider(
@@ -211,6 +234,7 @@ export class TrailerBuckle {
         rb,
       );
       physics.tag(c, { kind: 'debris', material: 'metal' });
+      cols.push(c.handle);
     };
     for (const bx of fv.def.colliders ?? []) {
       const z0 = bx.z - bx.hz, z1 = Math.min(bx.z + bx.hz, C);
@@ -239,6 +263,7 @@ export class TrailerBuckle {
           rb,
         );
         physics.tag(c, { kind: 'debris', material: 'plastic' });
+        cols.push(c.handle);
       }
     }
     // half the trailer's mass, centred in the rear half
@@ -255,7 +280,8 @@ export class TrailerBuckle {
     this.rear = rb;
     this.interp.reset(rb);
 
-    // ── the visuals: the rear half = an F_FORCE instance of the same batch showing only what is behind the fold
+    // ── the visuals: the rear half = an instance of the same batch showing only what is behind the fold (culled and
+    // LOD'd like any fleet slot; far away the mask-aware silhouette draws just this half)
     const swingTrunk = fv.sprungMask & (1 << PART.trunk);
     if (swingTrunk) {
       // the container doors were swinging open: the buckle rips them off (they fly from their open pose)
@@ -263,14 +289,13 @@ export class TrailerBuckle {
       _d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6);
       fleet.flyPart(fv, PART.trunk, _v, _d);
     }
-    let mask = (1 << BUCKLE.chassisBit) | (1 << PART.rear) | (1 << PART.bumperR);
-    if (this.loaded) mask |= 1 << BUCKLE.boxBit;
-    if (this.loaded && !(fv.hideMask & (1 << PART.trunk))) mask |= 1 << PART.trunk;
-    mask &= ~fv.hideMask; // what already flew off stays gone
+    // the load first: the container shrinks to its front half, logs / coils break loose (they hide their own parts)
+    cargo?.splitAt?.(C, carry);
+    let mask = (1 << BUCKLE.chassisBit) | (1 << PART.rear) | (1 << PART.bumperR) | (1 << BUCKLE.boxBit) | (1 << PART.trunk);
+    mask &= ~fv.hideMask; // what already flew off / spilled / was never loaded stays gone
     _col.setRGB(batch.col[fv.slot * 3], batch.col[fv.slot * 3 + 1], batch.col[fv.slot * 3 + 2]);
     const slot = batch.add(_m.identity(), _col, 0);
     this.slot = slot;
-    batch.flags[slot] |= F_FORCE;
     const o = fv.slot;
     batch.rim.set(batch.rim.subarray(o * 3, o * 3 + 3), slot * 3);
     batch.st.set(batch.st.subarray(o * 4, o * 4 + 4), slot * 4);
@@ -281,8 +306,7 @@ export class TrailerBuckle {
     batch.setHide(slot, -mask);
     this.writeSlot(1);
 
-    // ── the front half: the body keeps what is in front of the fold, the rear wheels gone with the other half
-    cargo?.splitAt?.(C);
+    // ── the front half: the body keeps what is in front of the fold (its D01 handle too), the rear wheels gone
     fv.cutBoxes(C, 0.5);
     for (const p of [BUCKLE.chassisBit, BUCKLE.boxBit, PART.rear, PART.bumperR, PART.trunk]) fv.hidePart(p);
     batch.whHide[o] |= rearW;
@@ -300,6 +324,8 @@ export class TrailerBuckle {
     this.joint = j;
     this.phase = 'folding';
     this.t = 0;
+    this.rearChar = -1;
+    this.registerRear(t, cols);
 
     // ── the kick: the middle rises (or swings sideways), the halves fold about the hinge
     const kick = TRUCKS.buckleKick * (0.6 + 0.4 * power);
@@ -313,6 +339,63 @@ export class TrailerBuckle {
     // ── the moment
     this.show(_p, _v.set(lv.x, lv.y, lv.z), 'fold', power);
     return true;
+  }
+
+  /**
+   * V05-c: the rear half's own D01 handle (kind trailer, half the trailer's hit points, its colliders bound): shots dent
+   * its instance, enough of them char it and D01 blows it up (`explodes` at 70 %). `t` = the body origin (LOCAL).
+   */
+  private registerRear(t: { x: number; y: number; z: number }, cols: number[]): void {
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    const fv = this.rig.fv;
+    const s = fv.scale;
+    const L = fv.def.body.length;
+    const C = BUCKLE.z;
+    this.handleZ = ((C - L / 2) / 2) * s;
+    _p.set(0, fv.colY, this.handleZ).applyQuaternion(_q);
+    _p.x += t.x;
+    _p.y += t.y;
+    _p.z += t.z;
+    const ex = fv.def.explodes ?? { radius: 10, impulse: 12 };
+    const k = 0.7 * Math.sqrt(s);
+    this.handle = dmg.register({
+      kind: 'trailer',
+      material: 'metal',
+      center: _p,
+      half: new THREE.Vector3(fv.half.x, fv.half.y, Math.max(0.3 * s, ((C + L / 2) / 2) * s)),
+      yaw: Math.atan2(2 * (_q.w * _q.y + _q.x * _q.z), 1 - 2 * (_q.y * _q.y + _q.x * _q.x)),
+      hp: Math.max(40, fv.def.hp * Math.pow(s, 1.5) * 0.5),
+      explodes: { radius: ex.radius * k, impulse: ex.impulse * k },
+      owner: this,
+      colliders: cols,
+      onHit: (_h, hit) => this.rearHit(hit),
+      onDestroyed: () => this.rearDied(),
+    });
+  }
+
+  /** A D01 hit on the rear half: a dent on its own instance, the body woken (blasts push it as DEBRIS). */
+  private rearHit(hit: DamageHit): void {
+    const rb = this.rear;
+    if (!rb || !rb.isValid() || this.slot < 0) return;
+    rb.wakeUp();
+    const fv = this.rig.fv;
+    const t = rb.translation(_rt);
+    const r = rb.rotation(_rq);
+    _qi.set(r.x, r.y, r.z, r.w).invert();
+    _p.copy(hit.point).sub(_p2.set(t.x, t.y, t.z)).applyQuaternion(_qi).multiplyScalar(1 / fv.scale);
+    fv.dent(_p, hit.amount, this.slot);
+  }
+
+  /** The rear half is destroyed (D01 runs the blast): it chars and jumps. */
+  private rearDied(): void {
+    const rb = this.rear;
+    if (!rb || !rb.isValid()) return;
+    this.rearChar = 0;
+    const m = this.rearMass;
+    rb.wakeUp();
+    rb.applyImpulse({ x: (Math.random() - 0.5) * m, y: (4 + Math.random() * 2) * m * Math.sqrt(this.rig.fv.scale), z: (Math.random() - 0.5) * m }, true);
+    rb.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * 3, y: (Math.random() - 0.5) * m, z: (Math.random() - 0.5) * m * 3 }, true);
   }
 
   /** The fold's joint snaps: the halves part (both torn ends drop and drag). */
@@ -430,10 +513,23 @@ export class TrailerBuckle {
       this.dropHalf();
       return;
     }
-    if (!rb.isSleeping()) this.writeSlot(alpha);
-    // the half's wheels roll with it
     const fv = this.rig.fv;
     const b = fv.batch;
+    if (!rb.isSleeping()) {
+      this.writeSlot(alpha);
+      // the rear handle follows the half (writeSlot left the interpolated pose in _o)
+      const h = this.handle;
+      if (h) {
+        const q = _o.quaternion;
+        _p.set(0, fv.colY, this.handleZ).applyQuaternion(q).add(_o.position);
+        h.setPose(_p, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)));
+      }
+    }
+    if (this.rearChar >= 0 && this.rearChar < 1) {
+      this.rearChar = Math.min(1, this.rearChar + dt * 0.9);
+      b.setState(this.slot, { char: this.rearChar, glass: 2 });
+    }
+    // the half's wheels roll with it
     const v = rb.linvel(_rv);
     _d.set(0, 0, 1).applyQuaternion(_o.quaternion);
     const vF = v.x * _d.x + v.y * _d.y + v.z * _d.z;
@@ -462,7 +558,7 @@ export class TrailerBuckle {
     const t = body.translation(_rt);
     const r = body.rotation(_rq);
     _q.set(r.x, r.y, r.z, r.w);
-    _p.set(0, (CONTAINER.floor - 0.2) * s, (BUCKLE.z + end * 0.3) * s).applyQuaternion(_q).add(_p2.set(t.x, t.y, t.z));
+    _p.set(0, (this.floor - 0.2) * s, (BUCKLE.z + end * 0.3) * s).applyQuaternion(_q).add(_p2.set(t.x, t.y, t.z));
     let gy = _p.y - 10;
     try {
       gy = this.ctx.world.groundHeightAt(_p.x, _p.z);
@@ -503,6 +599,16 @@ export class TrailerBuckle {
 
   private dropHalf(): void {
     this.dropJoint();
+    const h = this.handle;
+    this.handle = null;
+    if (h) {
+      try {
+        h.unregister();
+      } catch {
+        /* damage system gone */
+      }
+    }
+    this.rearChar = -1;
     const rb = this.rear;
     this.rear = null;
     if (rb && rb.isValid()) this.ctx.physics.removeBody(rb);

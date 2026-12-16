@@ -375,6 +375,36 @@ const _frustum = new THREE.Frustum();
 const _pm = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
 const _wm = new Float32Array(16);
+/** visibleSpan() output: model z range + top y of the parts a hide mask leaves visible (unscaled). */
+const _span = { z0: 0, z1: 0, y1: 0 };
+
+/**
+ * V05-c · What a slot's hide mask leaves visible, from the def's per-part boxes (the L0 build): 1 = `_span` written,
+ * 0 = unknown (L0 not built yet), -1 = nothing visible. Positive mask = these parts hidden, negative = only these shown.
+ */
+function visibleSpan(info: DefInfo, hide: number): number {
+  const pb = info.partBox;
+  let z0 = Infinity, z1 = -Infinity, y1 = -Infinity;
+  let any = false;
+  const show = hide < 0 ? -hide : 0;
+  for (let i = 0; i < 16; i++) {
+    const o = i * 6;
+    if (Number.isNaN(pb[o])) continue;
+    any = true;
+    const bit = 1 << i;
+    if (show ? !(show & bit) : hide & bit) continue;
+    const cz = pb[o + 2], hz = pb[o + 5], top = pb[o + 1] + pb[o + 4];
+    if (cz - hz < z0) z0 = cz - hz;
+    if (cz + hz > z1) z1 = cz + hz;
+    if (top > y1) y1 = top;
+  }
+  if (!any) return 0;
+  if (!(z1 > z0)) return -1;
+  _span.z0 = z0;
+  _span.z1 = z1;
+  _span.y1 = y1;
+  return 1;
+}
 
 export class FleetRenderer {
   readonly root = new THREE.Group();
@@ -532,19 +562,34 @@ export class FleetRenderer {
           tris += info.tris1;
         } else {
           if (flag & F_PART) continue;
+          // V05-c: a slot with hidden parts (a buckled trailer's front, a split car's front, a freed container) or a
+          // show-only slot (a buckled trailer's rear half) gets a silhouette over what is visible, not the whole body
+          let sy = fs.y, sz = fs.z, oz = 0;
+          const hide = b.st[s * 4 + 3];
+          if (hide !== 0) {
+            const vis = L0 ? visibleSpan(info, hide) : 0;
+            if (vis < 0) continue;
+            if (vis === 0) this.request(b, 0);
+            else {
+              const ref = FAR_REF[info.far];
+              sz = Math.max(0.3, _span.z1 - _span.z0) / ref.L;
+              sy = Math.max(0.3, Math.min(info.centerY * 2, _span.y1)) / ref.H;
+              oz = (_span.z0 + _span.z1) / 2;
+            }
+          }
           const k = fl.pushRaw();
           if (k < 0) continue;
           const fm = fl.matrixArray();
           const fo = k * 16;
           for (let c = 0; c < 3; c++) {
             fm[fo + c] = m[o + c] * fs.x;
-            fm[fo + 4 + c] = m[o + 4 + c] * fs.y;
-            fm[fo + 8 + c] = m[o + 8 + c] * fs.z;
+            fm[fo + 4 + c] = m[o + 4 + c] * sy;
+            fm[fo + 8 + c] = m[o + 8 + c] * sz;
           }
           fm[fo + 3] = fm[fo + 7] = fm[fo + 11] = 0;
-          fm[fo + 12] = x;
-          fm[fo + 13] = y;
-          fm[fo + 14] = z;
+          fm[fo + 12] = x + m[o + 8] * oz;
+          fm[fo + 13] = y + m[o + 9] * oz;
+          fm[fo + 14] = z + m[o + 10] * oz;
           fm[fo + 15] = 1;
           const fc = fl.colorArray();
           fc[k * 3] = b.col[s * 3];

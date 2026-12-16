@@ -22,9 +22,11 @@ export interface Cargo {
   dispose(): void;
   /**
    * V05-b: the trailer buckled at model z `zCut`: keep only what is in front of it on the trailer body (the rear half
-   * now rides its own body, see Buckle.ts). false = nothing to split.
+   * now rides its own body, see Buckle.ts), or (V05-c: logs, steel coils) let everything go, flung out of the fold.
+   * Called before the trailer's boxes are cut; `carry` = the velocity a crash just took from the trailer (a loose load
+   * keeps it). false = nothing to split.
    */
-  splitAt?(zCut: number): boolean;
+  splitAt?(zCut: number, carry?: THREE.Vector3 | null): boolean;
 }
 
 const _up = new THREE.Vector3();

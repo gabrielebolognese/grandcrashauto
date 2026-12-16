@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { DamageHit } from '../damage/types';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { Cargo } from './cargo/Cargo';
-import { TrailerBuckle } from './Buckle';
+import { BUCKLE_KINDS, TrailerBuckle } from './Buckle';
 import { TRUCKS } from './config';
 import type { TrailerSpec } from './defs';
 import { len2 } from '../../core/math';
@@ -34,6 +34,11 @@ export interface TowLink {
   dead(): boolean;
   /** Kingpin load (kg at body z) on its springs (PlayerVehicle.setHitchLoad). */
   setLoad?(kg: number, z: number): void;
+  /**
+   * V05-c: the hitch can move to another body of the same tower (a buckled trailer's rear half carries its pintle):
+   * a new `body()` means re-couple in place, not "the tower was replaced, let go".
+   */
+  readonly follows?: boolean;
 }
 
 const _p = new THREE.Vector3();
@@ -77,7 +82,7 @@ export class TrailerRig {
   onDeath: ((rig: TrailerRig) => void) | null = null;
   /** What it carries (cars, logs, a container), null = nothing (tanker, flatbed, dolly). */
   cargo: Cargo | null = null;
-  /** V05-b: container trailers buckle at the middle (two halves on a revolute joint that snaps), null = can't. */
+  /** V05-b: container / flatbed / log trailers buckle at the middle (two halves on a revolute joint that snaps), null = can't. */
   buckle: TrailerBuckle | null = null;
 
   constructor(
@@ -100,7 +105,7 @@ export class TrailerRig {
       this.onDeath?.(this);
     };
     this.makeLegs();
-    if (spec.kind === 'container') this.buckle = new TrailerBuckle(ctx, this);
+    if (BUCKLE_KINDS.includes(spec.kind)) this.buckle = new TrailerBuckle(ctx, this);
   }
 
   get alive(): boolean {
@@ -306,6 +311,11 @@ export class TrailerRig {
       return;
     }
     const tb = link.body();
+    if (tb && this.towBody && tb !== this.towBody && link.follows && tb.isValid() && this.hitched) {
+      // V05-c: the tower buckled and its rear half carries our hitch now: couple to that half where it is
+      this.dropJoint();
+      this.towBody = null;
+    }
     if (!tb || (this.towBody && tb !== this.towBody) || !tb.isValid()) {
       // the tractor was despawned / replaced: the trailer stays where it is
       this.release();

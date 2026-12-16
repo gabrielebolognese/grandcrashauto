@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 314 · 2026-12-16
+Endpoint version: 315 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3474,7 +3474,7 @@ whole rig. Feel: trailer sway assist (off under hard braking: brake in a bend an
 PSSHHT + steam puff when a truck stops, black diesel soot from the stacks when you floor it, turbo flames out of the
 stacks.
 
-**Road train** (`trucks.roadtrain`, `truck roadtrain`): semi + tanker + dolly + flatbed (three steel coils) + dolly +
+**Road train** (`trucks.roadtrain`, `truck roadtrain`): semi + tanker + dolly + flatbed (four steel coils) + dolly +
 tanker, ≈ 53 m on 5 hitches; every link brakes, sways, jackknifes and tears off on its own — fold it at speed and it
 sweeps every lane. **Rigid trucks** (no trailer): the **Rook Tipper** dump truck (`trucks.dump`, `truck tipper`,
 26 t) — V tips the bed 60° in 2 s and 60 stone chunks slide out of the tail (D01 debris, 45 s) onto a drivable rubble
@@ -3490,9 +3490,13 @@ Trailers (all `Haulwell`, coupled the same way; Become ▸ Trucks, `truck <kind>
 | `carrier` | `carrier` | 8 cars on 2 open decks (fleet instances) | roll > 25°, a crash at speed, 60 dp, death | RAMP: the cars roll off the back |
 | `logs` | `logtrailer` | 12 logs Ø 0.7 × 12 m | tip > 20°, a crash at speed, 40 dp, death | LOGS: the stakes release, they roll off the side |
 | `container` | `container` | one 12 m, 8 t container | a hit at > 25 m/s (> 35: doors fly, 20 boxes burst out), death | DOORS: the load pours out |
+| `flatbed` | `flatbed` | 4 steel coils, 3.5 t each | tip > 25°, a crash at speed, 50 dp, a buckle, death | CHAINS: the coils roll off the side |
 
 Spilled cars are real fleet cars (they keep the deck's speed: a crash at speed sends them somersaulting over the cab);
-logs are rolling 900 kg cylinders (30 s); the container is an 8 t D01 debris box. R reloads the trailer.
+logs are rolling 900 kg cylinders (30 s); the container is an 8 t D01 debris box; steel coils are rolling 3.5 t
+cylinders (40 s) that keep the momentum the trailer lost in a crash: they roll on, over the cab and down the road,
+bowling over whatever is in the way. Container, flatbed and log trailers can also **buckle** (break their back at the
+middle, see V05). R reloads the trailer.
 
 Controls: drive as a car (WASD / Space / Shift …). **G** (pad SPECIAL1, phone HITCH) unhitches; with no trailer,
 reverse the fifth wheel under a loose kingpin (≤ 2 m, < 2 m/s) and press G to couple. Unhitched slowly the landing
@@ -3502,14 +3506,14 @@ where it burns). Become: Tab ▸ Become ▸ Trucks ▸ Fuel tanker rig (`trucks.
 `fleet.semi`, a loose tanker `spawn fleet.tanker`.
 
 Commands:
-- `truck tanker|carrier|logs|container|roadtrain` — become the semi with that trailer (or the road train) on the
-  nearest road, along it. `truck tipper` / `truck mixer` — become the dump truck / the cement mixer there.
-- `truck convoy [N] [tanker|carrier|logs|container] [speed V [kmh]]` — N AI rigs (max 3, phone 1; default a mix at
+- `truck tanker|carrier|logs|container|flatbed|roadtrain` — become the semi with that trailer (or the road train) on
+  the nearest road, along it. `truck tipper` / `truck mixer` — become the dump truck / the cement mixer there.
+- `truck convoy [N] [tanker|carrier|logs|container|flatbed] [speed V [kmh]]` — N AI rigs (max 3, phone 1; default a mix at
   80 km/h) 70 m ahead on the road, 42 m apart, keeping their lane. They jackknife, spill and burn like yours; far
   away (> 450 m) they freeze. Spawn menu: Spawn ▸ Trucks ▸ `trucks.ai.<kind>` (one AI rig on the nearest road).
 - `truck detach` — unhitch (slowly: legs down; at speed: it rolls on alone). `truck hitch` — couple the loose trailer.
 - `truck ignite` — blow the trailer now (tanker: rupture → fireball → fire river; the others spill as they burn).
-- `truck dump` — the function of what you drive: carrier ramps, log stakes, container doors, the tipper's bed (also
+- `truck dump` — the function of what you drive: carrier ramps, log stakes, container doors, flatbed chains, the tipper's bed (also
   `truck tip`), the mixer's pour (also `truck pour`).
 - `truck stats` — `{kind, hitched, angleDeg, legsDown, trailer{def, alive, dp, cargo}, looseLogs, rigs, aiRigs, fireRiver, trailers, jackknifes, unhitches, tankers, spills, rivers}`.
 - `gca.json().features.trucks` — `{kind, hitched, angle, rigs, river, …stats}`.
@@ -3521,6 +3525,8 @@ Filmable scene (jackknife, then the fire river):
 (or end with `truck ignite`). Second scene (the car carrier into a jam):
 `teleport highway; fleet spawn bus ahead 120; truck carrier; gas 8; wait 9` — the decks spill on impact.
 Log scene: `teleport highway; truck logs; gas 6; wait 4; truck dump; wait 3`.
+Steel coils (~8 s): `day; teleport highway; truck flatbed; gas 8; wait 6; truck dump; wait 4` (four coils roll off the
+side and down the road); for the scary one, crash the flatbed rig into a wall at > 55 km/h: the coils roll on over the cab.
 Convoy scene: `teleport highway; truck convoy 3 tanker; car; gas 9; wait 8` — ram the last tanker of the convoy.
 Tipper scene: `teleport highway; truck tipper; gas 4; wait 3; brake 2; truck dump; wait 5`.
 Road-train scythe: `teleport highway; truck roadtrain; gas 9; wait 12; steer left 1 0.9; brake 3; wait 5`.
@@ -3625,16 +3631,21 @@ destruction core too (rockets also push it).
   nearest spawned cars. A **tanker** trailer past 120 dp ruptures AND catches fire: its fire lights its
   own trail behind it and the flame chases the rig. Try: `fleet spawn sedan ahead 12; wait 1; damage blast ahead 12 r
   5 power 6` (doors and hood fly as instances); a tanker to rupture: `truck convoy 1 tanker`, then shoot / ram its trailer.
-- **Container trailers buckle:** one D01 hit of ≥ 85 dp (a rocket, a big blast, a T-bone; a hit at an end counts
-  half) or a crash at speed (the trailer loses > 4.5 m/s in one physics step while faster than 15 m/s: the rig slams
-  into something) breaks the trailer's back. The trailer body keeps the front half (on the kingpin, half the mass, no
-  wheels); the rear half (chassis, the container's rear half, doors, both rear axles) becomes its own body (rolling
-  wheels, gripping sideways) drawn as an instance of the same batch (no new draw call). A **revolute joint at the
-  fold** holds them for 1 s while they fold: up into a Λ (head-on crash, blast from below) with the container's roof
-  tearing open and the cargo erupting out of the gap, or sideways into a V (side hit). Then the hinge snaps: the
-  halves part with a shove, both torn ends drop and drag on the road in sparks, the rear half rolls on alone. Slow-mo
-  beat for your own rig, director `bigMoment` (kind 'buckle'), event `trucks.buckle {position, phase: fold|tear}`.
-  R gives you a fresh trailer (the broken one stays where it lies).
+- **Container, flatbed and log trailers buckle:** one D01 hit of ≥ 85 dp (a rocket, a big blast, a T-bone; a hit at
+  an end counts half) or a crash at speed (the trailer loses > 4.5 m/s in one physics step while faster than 15 m/s:
+  the rig slams into something) breaks the trailer's back. The trailer body keeps the front half (on the kingpin, half
+  the mass, no wheels; its damage box shrinks to that half); the rear half (chassis, the load's rear half, doors, both
+  rear axles) becomes its own body (rolling wheels, gripping sideways) drawn as an instance of the same batch (no new
+  draw call) with its **own damage box**: shoot it and it dents, enough hits char it and blow it up. A **revolute
+  joint at the fold** holds them for 1 s while they fold: up into a Λ (head-on crash, blast from below) or sideways
+  into a V (side hit). The load goes with it: the container's roof tears open and cardboard erupts out of the gap,
+  the **logs leap out of the stakes**, the flatbed's **four 3.5 t steel coils are flung off and roll** (after a crash
+  they keep the rig's momentum and roll on over the cab). Then the hinge snaps: the halves part with a shove, both
+  torn ends drop and drag on the road in sparks, the rear half rolls on alone; on the **road train** (its flatbed
+  buckles) the rear half takes the dolly and the second tanker with it. Far away (> 220 m) each half draws only
+  itself (the far silhouette follows what a vehicle still shows: also split cars and a trailer whose container came
+  off). Slow-mo beat for your own rig, director `bigMoment` (kind 'buckle'), event `trucks.buckle {position, phase:
+  fold|tear}`. R gives you a fresh trailer (the broken one stays where it lies).
 
 Events: `vehicle.zone {zone, dp, total, position, what}` (`what` = what broke this hit: `doorL:open`, `hood:off`,
 `bumperF:hang`, `wheel:2`, …), `partDetached` for every flying part. State: `gca.json().features["vehicle.damage"]`
@@ -3655,10 +3666,10 @@ Commands (`gca.do("…")`):
 - `wreck fix` — repair everything in place (no reset).
 - `fleet smoke [N|all] [fire]` — the nearest N spawned vehicles' engines smoke white (`fire`: black smoke + flame
   licks), they limp with hazards blinking (repair: `fleet repair`).
-- `truck buckle [side] [power 0.5–2.2]` — break the back of your container trailer (else the nearest container
-  trailer, e.g. an AI one from `truck convoy 1 container`): it folds at the middle for 1 s, then the halves part.
-  `side` = a sideways V instead of a Λ. God menu: Chaos → Vehicles → **Buckle a container trailer** (no container
-  trailer around: an AI container rig rolls in and folds).
+- `truck buckle [side] [power 0.5–2.2]` — break the back of your container / flatbed / log trailer (the road
+  train's flatbed; else the nearest one, e.g. an AI one from `truck convoy 1 flatbed`): it folds at the middle for 1 s,
+  then the halves part. `side` = a sideways V instead of a Λ. God menu: Chaos → Vehicles → **Buckle a trailer (breaks
+  its back)** (none around: an AI container, flatbed or log rig rolls in and folds).
 - God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**, **Leak fuel (the fuse chase)**, **Set my
   engine on fire**, **Split my car in two**.
 
@@ -3676,7 +3687,9 @@ half tumbles behind, the front half drags its torn edge). A generated car: `day;
 wait 2; gas 6; wait 4; wreck split; wait 4`.
 Trailer buckle (~8 s): `day; teleport highway; truck container; wait 2; gas 6; wait 5; truck buckle; wait 4` (the
 trailer folds behind the cab, the cargo erupts out of its roof, the hinge snaps, the rear half rolls on alone). Or crash
-it for real: `…; gas 8; wait 6` into a wall / an overpass pier at > 55 km/h.
+it for real: `…; gas 8; wait 6` into a wall / an overpass pier at > 55 km/h. Steel coils flung out of the fold (~8 s):
+`day; teleport highway; truck flatbed; wait 2; gas 7; wait 5; truck buckle; wait 5`. Logs: `…; truck logs; …`. Road
+train broken in two: `day; teleport highway; truck roadtrain; gas 8; wait 8; truck buckle; wait 6`.
 Limping traffic (~10 s): `day; teleport highway; wait 2; fleet spawn sedan x3 ahead 30 ai cruise speed 18; wait 1;
 fleet smoke 2; fleet smoke 1 fire; wait 8` (white and black smoke trails, flames under one hood, hazards blinking).
 
@@ -4316,6 +4329,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v315 · 2026-12-16:** Flatbed and log trailers now buckle like the container: the logs leap out of the stakes and four 3.5 t steel coils are flung off and ROLL down the road (after a crash they keep rolling over the cab). New rig: Become ▸ Trucks ▸ Flatbed rig (V = CHAINS drops the coils). A buckled trailer's rear half has its own damage (shoot it: it dents, burns, blows up), the road train's rear half takes the rest of the train with it, and far-away halves draw as halves. Try: truck flatbed; gas 7; wait 5; truck buckle.
 
 - **v314 · 2026-12-16:** Blow a titan's trunk out a third of the way up (a nuke, three bunker busters, a Nova Beam held 2 s, or `titans cut nearest mid`): the top drops onto the stump, tips over away from you and comes to rest leaning on it, its city raining off. The tallest crowns now break the sound barrier as a felled titan comes down.
 

@@ -33,6 +33,7 @@ const NAMES: Record<string, [string, string]> = {
   carrier: ['Car carrier rig', '🚗'],
   logs: ['Log truck', '🪵'],
   container: ['Container rig', '📦'],
+  flatbed: ['Flatbed rig (steel coils)', '⛓️'],
   roadtrain: ['Road train (53 m)', '🚂'],
   mixer: ['Cement mixer', '🌀'],
   dump: ['Dump truck', '🪨'],
@@ -74,25 +75,26 @@ registerCodex({
 
 registerAgentCommand('truck', (args, _raw, ctx) => (sys ? truckCommand(sys, args, ctx) : 'error: trucks not created'), TRUCK_DOC, { feature: 'trucks', aliases: ['trucks'] });
 
-// V05-b · the container trailer that breaks its back
+// V05-b/c · the trailers that break their back
 registerCodex({
   id: 'V05-buckle', title: 'Trailer buckle', category: 'Destruction', feature: 'trucks',
-  pitch: 'Crash a container rig hard (or hit its trailer with a rocket) and the trailer breaks its back: it folds at the middle on a groaning hinge, the roof tears open and the cargo erupts out of the gap, then a second later the hinge snaps. The front half drags its torn end behind your cab in sparks, the rear half rolls on alone.',
+  pitch: 'Crash a container, flatbed or log rig hard (or hit its trailer with a rocket) and the trailer breaks its back: it folds at the middle on a groaning hinge, the container\'s roof tears open and the cargo erupts out of the gap, the logs leap out of the stakes, the steel coils are flung off and ROLL down the road. A second later the hinge snaps: the front half drags its torn end behind your cab in sparks, the rear half rolls on alone (shoot it: it dents, burns and blows up on its own). On the road train the rear half takes the rest of the train with it.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Trucks ▸ Container rig, then slam into a wall above ~55 km/h (or Tab ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). R brings a fresh trailer.',
-    pad: 'GOD ▸ Become ▸ Trucks ▸ Container rig, then crash it at speed (or GOD ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). RESET brings a fresh one.',
-    phone: '☰ ▸ Become ▸ Trucks ▸ Container rig, then crash it at speed (or ☰ ▸ Chaos ▸ Vehicles ▸ Buckle a container trailer). ↺ brings a fresh one.',
+    pc: 'Tab ▸ Become ▸ Trucks ▸ Container / Flatbed / Log rig, then slam into a wall above ~55 km/h (or Tab ▸ Chaos ▸ Vehicles ▸ Buckle a trailer). V on the flatbed drops the chains. R brings a fresh trailer.',
+    pad: 'GOD ▸ Become ▸ Trucks ▸ Container / Flatbed / Log rig, then crash it at speed (or GOD ▸ Chaos ▸ Vehicles ▸ Buckle a trailer). SPECIAL2 on the flatbed drops the chains. RESET brings a fresh one.',
+    phone: '☰ ▸ Become ▸ Trucks ▸ Container / Flatbed / Log rig, then crash it at speed (or ☰ ▸ Chaos ▸ Vehicles ▸ Buckle a trailer). CHAINS on the flatbed. ↺ brings a fresh one.',
   },
-  tryIt: 'teleport highway; truck container; wait 2; gas 6; wait 4; truck buckle; wait 3',
+  tryIt: 'teleport highway; truck flatbed; wait 2; gas 6; wait 4; truck buckle; wait 4',
 });
 
 registerGodItem({
-  id: 'trucks.buckle', tab: 'chaos', section: 'Vehicles', label: 'Buckle a container trailer', icon: '📦', feature: 'trucks', kind: 'button',
+  id: 'trucks.buckle', tab: 'chaos', section: 'Vehicles', label: 'Buckle a trailer (breaks its back)', icon: '📦', feature: 'trucks', kind: 'button',
   onPress: () => {
     const c = live;
     if (!c) return;
-    // yours (or the nearest container trailer); none around: an AI container rig rolls in and folds
-    if (c.commands.exec('truck buckle').startsWith('error')) c.commands.run('truck convoy 1 container speed 20; wait 3; truck buckle');
+    // yours (or the nearest trailer that can fold); none around: an AI rig rolls in and folds
+    const k = ['container', 'flatbed', 'logs'][Math.floor(Math.random() * 3)];
+    if (c.commands.exec('truck buckle').startsWith('error')) c.commands.run(`truck convoy 1 ${k} speed 20; wait 3; truck buckle`);
   },
   command: 'truck buckle',
 });
