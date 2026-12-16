@@ -115,18 +115,11 @@ export function toppleBuilding(sys: Collapse, b: LiveBuilding, k: number): boole
     }
   }
   if (!force) {
-    if (lot.top < C.minH) return false;
     b.balance(k, bal);
-    if (bal.n === 0) return false; // nothing holds it: a straight pancake
-    const ox = bal.cx - bal.sx, oz = bal.cz - bal.sz;
-    const off = len2(ox, oz);
-    if (off < 1e-3) return false;
-    const ux = ox / off, uz = oz / off;
-    const hw = halfAlong(lot, ux, uz);
-    if (off <= COLLAPSE.toppleOffset * hw) return false;
-    if (stackH < C.minAspect * 2 * hw) return false;
-    dx = ux;
-    dz = uz;
+    // the pure rule (D07's demolition preview runs the same function)
+    if (!toppleDecision(lot, k, bal, dirOut)) return false;
+    dx = dirOut.dx;
+    dz = dirOut.dz;
   }
   if (sys.activeCount >= 48) return false;
   const nb = b.stackBoxes(k, 12, boxes);
@@ -193,8 +186,46 @@ export function toppleBuilding(sys: Collapse, b: LiveBuilding, k: number): boole
   return true;
 }
 
+const dirOut = { dx: 0, dz: 0 };
+
+/** What toppleDecision reads of a lot (LotRec has it). */
+export interface ToppleLot {
+  top: number;
+  slabY: ArrayLike<number>;
+  w: number;
+  d: number;
+  cos: number;
+  sin: number;
+}
+
+/**
+ * D03's topple rule for a D02 building whose slab k failed, PURE (toppleBuilding and D07's demolition preview call it):
+ * `bal` = support centroid (sx, sz) of what is left of slab k and the mass centroid (cx, cz) of everything from k up
+ * (same frame, LOCAL or ABSOLUTE), n = support chunks left. True = it topples toward out.dx / dz (unit, from the
+ * support centroid toward the mass: it falls toward the missing side about the supported edge); false = D02 pancakes
+ * it (short building, short stack, nothing left holding it, offset ≤ toppleOffset × the half-width, or a squat stack).
+ */
+export function toppleDecision(lot: ToppleLot, k: number, bal: { sx: number; sz: number; cx: number; cz: number; n: number }, out: { dx: number; dz: number }): boolean {
+  const C = COLLAPSE.buildings;
+  if (!C.on) return false;
+  const stackH = lot.top - lot.slabY[k];
+  if (stackH < Math.max(4, C.minStack)) return false;
+  if (lot.top < C.minH) return false;
+  if (bal.n === 0) return false; // nothing holds it: a straight pancake
+  const ox = bal.cx - bal.sx, oz = bal.cz - bal.sz;
+  const off = len2(ox, oz);
+  if (off < 1e-3) return false;
+  const ux = ox / off, uz = oz / off;
+  const hw = halfAlong(lot, ux, uz);
+  if (off <= COLLAPSE.toppleOffset * hw) return false;
+  if (stackH < C.minAspect * 2 * hw) return false;
+  out.dx = ux;
+  out.dz = uz;
+  return true;
+}
+
 /** Half-extent of the lot box along the unit direction (ux, uz). */
-export function halfAlong(lot: LotRec, ux: number, uz: number): number {
+export function halfAlong(lot: { cos: number; sin: number; w: number; d: number }, ux: number, uz: number): number {
   // lot local X axis in world = (cos, −sin), Z axis = (sin, cos)
   return Math.abs(ux * lot.cos - uz * lot.sin) * lot.w * 0.5 + Math.abs(ux * lot.sin + uz * lot.cos) * lot.d * 0.5;
 }

@@ -1,0 +1,43 @@
+/* D07 controlled demolition HUD (no backdrop-filter over the canvas) */
+.dm-root { position: absolute; inset: 0; pointer-events: none; z-index: 30; font-family: inherit; }
+.dm-strip {
+  position: absolute; left: 50%; top: 64px; transform: translateX(-50%) translateY(-6px);
+  min-width: 260px; max-width: min(92vw, 560px); padding: 7px 14px 8px; border-radius: 12px;
+  background: rgba(28, 22, 30, 0.72); color: #fff4e0; text-align: center;
+  border: 1px solid rgba(255, 122, 107, 0.55); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  opacity: 0; transition: opacity 0.18s, transform 0.18s;
+}
+.dm-strip.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+.dm-l1 { font-size: 14px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-l2 { font-size: 15px; font-weight: 800; margin-top: 2px; letter-spacing: 0.06em; min-height: 0; }
+.dm-l2:empty { display: none; }
+.dm-l2.ok { color: #9ee0c8; }
+.dm-l2.warn { color: #ffe39a; }
+.dm-l2.bad { color: #ff7a6b; }
+.dm-hint { font-size: 11.5px; opacity: 0.78; margin-top: 3px; }
+.dm-hint:empty { display: none; }
+.dm-count {
+  position: absolute; left: 50%; top: 26%; transform: translate(-50%, -50%);
+  font-size: clamp(72px, 16vw, 150px); font-weight: 900; color: #ff3b2a;
+  text-shadow: 0 0 18px rgba(255, 60, 40, 0.55), 0 4px 0 rgba(0, 0, 0, 0.35); opacity: 0;
+}
+.dm-count.on { opacity: 1; }
+.dm-count.pop { animation: dm-pop 0.9s ease-out; }
+@keyframes dm-pop { 0% { transform: translate(-50%, -50%) scale(1.45); opacity: 1; } 70% { opacity: 0.95; } 100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0.25; } }
+.dm-banner {
+  position: absolute; left: 50%; top: 20%; transform: translate(-50%, -50%) scale(0.9);
+  padding: 10px 22px 12px; border-radius: 14px; text-align: center; color: #fff4e0;
+  background: rgba(28, 22, 30, 0.78); border: 2px solid #ffb38a; opacity: 0;
+  transition: opacity 0.25s, transform 0.25s;
+}
+.dm-banner.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.dm-banner b { display: block; font-size: clamp(22px, 5vw, 38px); font-weight: 900; letter-spacing: 0.08em; color: #ffe39a; }
+.dm-banner span { display: block; font-size: 13px; opacity: 0.85; margin-top: 2px; }
+.dm-banner span:empty { display: none; }
+.dm-root.rec .dm-strip { display: none; }
+@media (max-width: 700px) {
+  .dm-strip { top: 54px; min-width: 0; padding: 5px 10px 6px; }
+  .dm-l1 { font-size: 12.5px; }
+  .dm-l2 { font-size: 13px; }
+  .dm-hint { font-size: 10.5px; }
+}

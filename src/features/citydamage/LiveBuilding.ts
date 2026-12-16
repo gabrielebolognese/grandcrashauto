@@ -10,18 +10,19 @@ import type { RoofMesh } from './RoofMesh';
 import type { DustWall } from './DustWall';
 import { F_APARTMENT, F_GLASS, F_HOUSE, F_NEON, F_AWNING, MAX_SEC, MAX_SLAB, forEachLayer, type LotRec } from './lots';
 import { len3, len2 } from '../../core/math';
+import { slabFails } from './rules';
 
 export const MAXC = 400;
-const MAXL = 256;
+export const MAXL = 256;
 const MAXR = 16;
 export const ST_ALIVE = 0, ST_BROKEN = 1, ST_GONE = 2;
 export const K_PERIM = 0, K_CORE = 1, K_ATTACH = 2;
-const M_CONCRETE = 0, M_BRICK = 1, M_GLASS = 2, M_NEON = 3, M_SOFT = 4;
-const MAT_NAME: DamageMaterial[] = ['concrete', 'brick', 'glass', 'neon', 'soft'];
+export const M_CONCRETE = 0, M_BRICK = 1, M_GLASS = 2, M_NEON = 3, M_SOFT = 4;
+export const MAT_NAME: DamageMaterial[] = ['concrete', 'brick', 'glass', 'neon', 'soft'];
 const SURF: SurfaceMaterial[] = ['concrete', 'concrete', 'glass', 'glass', 'plastic'];
 /** Slab states. */
-const SL_STAND = 0, SL_STACK = 1, SL_GONE = 2;
-const F_PX = 1, F_NX = 2, F_PZ = 4, F_NZ = 8, F_TOP = 16;
+export const SL_STAND = 0, SL_STACK = 1, SL_GONE = 2;
+export const F_PX = 1, F_NX = 2, F_PZ = 4, F_NZ = 8, F_TOP = 16;
 
 /** A damage hit copied out of D01's reused DamageHit (processed a frame later, positions ABSOLUTE). */
 export class PendingHit {
@@ -976,19 +977,23 @@ export class LiveBuilding {
   /** Lowest slab with < supportFail of its support, or -1. */
   failingSlab(): number {
     const lot = this.lot;
-    const coreK = Math.max(0, Math.min(1, CITY.coreShare));
-    const fail = CITY.supportFail;
     for (let j = 0; j < lot.nSlabs; j++) {
       if (this.slabState[j] !== SL_STAND) continue;
-      const P = this.perimT[j], C = this.coreT[j];
-      if (P + C === 0) continue;
-      let ratio: number;
-      if (C > 0 && P > 0) ratio = (1 - coreK) * (this.perimA[j] / P) + coreK * (this.coreA[j] / C);
-      else if (P > 0) ratio = this.perimA[j] / P;
-      else ratio = this.coreA[j] / C;
-      if (ratio < fail) return j;
+      // the pure rule (rules.ts) D07's demolition preview runs too
+      if (slabFails(this.perimA[j], this.perimT[j], this.coreA[j], this.coreT[j])) return j;
     }
     return -1;
+  }
+
+  /** D07: slab j is standing (not falling, not gone). */
+  slabStanding(j: number): boolean {
+    return this.slabState[j] === SL_STAND;
+  }
+
+  /** D07: a LOCAL rest point of slab j → where it is right now (the falling block's transform while slab j rides it). */
+  liveOf(j: number, p: THREE.Vector3): THREE.Vector3 {
+    if (this.hasStack && j >= 0 && j < MAX_SLAB && this.slabState[j] === SL_STACK) this.applyBlock(p, this.cm.root.position);
+    return p;
   }
 
   /** Slab k fails: it crumbles at once, everything above becomes the falling stack (pancake, maybe leaning). */
