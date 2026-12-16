@@ -114,7 +114,7 @@ export function* buildRingWall(site: StructureSite, ground: GroundFn): ModelJob 
       geo: isGate ? [2, 3] : [0, 1], hp: isGate ? 2500 : 4000, mass: (2 * half * H * T * 2.4) / 1e6, material: 'stone',
       role: isGate ? 'gate' : 'body', rests: [-1], group: k,
     });
-    if (k % 16 === 15) yield;
+    if (k % 4 === 3) yield; // 3 terrain heights per arc: keep a slice well under a millisecond
   }
   const ga = gateK * dA;
   const model: WonderModel = {

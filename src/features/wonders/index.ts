@@ -22,7 +22,8 @@ let sys: WondersSystem | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['S01'],
+  // the 'structures' host feature claims S01 (its perf owner → T4); a feature ID may have only one owner
+  ids: ['S01-wonders'],
   slot: 'postVehicle',
   order: 2,
   create(ctx: GameContext) {
@@ -76,6 +77,7 @@ registerAgentCommand(
       const h = args.find((a) => hw.includes(a));
       const site = sys.resolve(args.slice(1).filter((a) => !hw.includes(a)));
       if (!site) return 'error: no such wonder (wonders lists them)';
+      sys.invalidatePlaces(); // the place list is cached 2 s and cachedOnly: rebuild it now that the site is settled
       return ctx.commands.exec(`map go wonder-${site.key}${h ? ` ${h}` : ''}`);
     }
     if (w0 === 'hit' || w0 === 'break' || w0 === 'fell') {

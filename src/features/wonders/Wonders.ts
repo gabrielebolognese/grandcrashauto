@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { PlaceDef } from '../../game/registry';
 import type { DamageHit } from '../damage/types';
-import { sitesInRect } from '../structures/lattice';
+import { siteByKey, sitesInRect } from '../structures/lattice';
 import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
 import type { StructureSite } from '../structures/types';
 import { WONDERS } from './config';
@@ -139,17 +139,27 @@ export class WondersSystem implements FeatureSystem, WonderHost {
       const g = ctx.terrain.heightAt(ax - o.x, az - o.z);
       return Number.isFinite(g) ? g : 0;
     };
-    const model = yield* make(site, ground);
-    const w = new Wonder(this, model);
-    yield* w.create();
-    installPlan(w);
-    this.live.set(site.key, w);
-    const dispose = w.dispose.bind(w);
-    w.dispose = () => {
-      this.live.delete(site.key);
-      dispose();
-    };
-    return w;
+    let w: Wonder | null = null;
+    let done = false;
+    try {
+      const model = yield* make(site, ground);
+      w = new Wonder(this, model);
+      yield* w.create();
+      installPlan(w);
+      this.live.set(site.key, w);
+      const wonder = w;
+      const dispose = w.dispose.bind(w);
+      w.dispose = () => {
+        if (this.live.get(site.key) === wonder) this.live.delete(site.key);
+        dispose();
+      };
+      done = true;
+      return w;
+    } finally {
+      // abandoned half-way (the streamer return()ed the job: the site left the range) or threw: no ghost mesh /
+      // D01 handle stays behind
+      if (!done && w) w.dispose();
+    }
   }
 
   update(dt: number): void {
@@ -253,15 +263,36 @@ export class WondersSystem implements FeatureSystem, WonderHost {
   }
 
   // ─────────────────────────────── lists, places, targets ───────────────────────────────
-  /** Wonder sites with a model, within `km` of the player, nearest first. */
-  nearest(km = 80, kind?: WonderKind): { site: StructureSite; d: number; dx: number; dz: number }[] {
+  /**
+   * Wonder sites with a model, within `km` of the player, nearest first. `cachedOnly`: only what the lattice already
+   * settled (the streamer settles 72 km around the focus in its sliced job): no terrain probes, never a stall.
+   */
+  nearest(km = 80, kind?: WonderKind, cachedOnly = false): { site: StructureSite; d: number; dx: number; dz: number }[] {
     const f = this.focusAbs();
     const r = km * 1000;
     const types = (kind ? [kind] : WONDER_KINDS.filter(hasModel)).map((k) => `wonder.${k}`);
-    sitesInRect(f.x - r, f.z - r, f.x + r, f.z + r, CONFIG.game.seed, this.sites, types);
+    sitesInRect(f.x - r, f.z - r, f.x + r, f.z + r, CONFIG.game.seed, this.sites, types, cachedOnly);
     const out = this.sites.map((site) => ({ site, dx: site.ax - f.x, dz: site.az - f.z, d: Math.hypot(site.ax - f.x, site.az - f.z) })).filter((e) => e.d <= r);
     out.sort((a, b) => a.d - b.d);
     return out;
+  }
+
+  /**
+   * Like nearest(), but first from the lattice the streamer already settled around the focus (no terrain probes):
+   * exact within that radius. Only when nothing matches there does it fall back to the full (synchronous) search.
+   */
+  nearestQuick(km: number, kind?: WonderKind): { site: StructureSite; d: number; dx: number; dz: number }[] {
+    const settled = (this.ctx.features.structures?.settledRadius() ?? 0) / 1000;
+    if (settled > 1) {
+      const list = this.nearest(Math.min(km, settled), kind, true);
+      if (list.length || settled >= km) return list;
+    }
+    return this.nearest(km, kind);
+  }
+
+  /** Forget the cached place list (the next registry read rebuilds it). */
+  invalidatePlaces(): void {
+    this.placeCache.t = -1e9;
   }
 
   /** Registry places: each wonder's gate (a viewpoint facing it), nearest first; cached 2 s. */
@@ -271,7 +302,9 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     const now = performance.now();
     if (now - c.t < 2000 && Math.hypot(f.x - c.x, f.z - c.z) < 500) return c.list;
     const list: PlaceDef[] = [];
-    for (const e of this.nearest(70).slice(0, 30)) {
+    // cached lattice only: the Teleport menu / map / director open this list at any time (a cold 140 km square
+    // right after a teleport would stall the frame); the streamer's sliced scan fills the rest within seconds
+    for (const e of this.nearest(70, undefined, true).slice(0, 30)) {
       const s = e.site;
       const kind = kindOf(s.type);
       const g = s.gate ?? { ax: s.ax, az: s.az, heading: 0 };
@@ -294,14 +327,14 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     let q = words.join(' ').trim().toLowerCase();
     if (q.startsWith('the ')) q = q.slice(4);
     if (!q) return null;
-    if (q === 'nearest' || q === 'wonder' || q === 'wonders' || q === 'any') return this.nearest(90)[0]?.site ?? null;
+    // Z02: never a synchronous 240 km lattice scan when the answer is already settled (TRY IT, `target arch`)
+    if (q === 'nearest' || q === 'wonder' || q === 'wonders' || q === 'any') return this.nearestQuick(90)[0]?.site ?? null;
     const key = q.startsWith('wonder-') ? q.slice(7) : q;
-    const list = this.nearest(120);
-    const byKey = list.find((e) => e.site.key === key);
-    if (byKey) return byKey.site;
+    const byKey = /\d/.test(key) || key.endsWith('-g') ? siteByKey(key) : null; // one cell, exact
+    if (byKey && hasModel(kindOf(byKey.type))) return byKey;
     const kind = KIND_WORDS[q] ?? (q.startsWith('nearest ') ? KIND_WORDS[q.slice(8)] : undefined);
-    if (kind) return list.find((e) => kindOf(e.site.type) === kind)?.site ?? null;
-    if (q.length >= 4) return list.find((e) => e.site.name.toLowerCase().includes(q))?.site ?? null;
+    if (kind) return this.nearestQuick(120, kind)[0]?.site ?? null;
+    if (q.length >= 4) return this.nearestQuick(120).find((e) => e.site.name.toLowerCase().includes(q))?.site ?? null;
     return null;
   }
 
@@ -324,7 +357,7 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     let site = isOurs ? this.resolve(words) : null;
     if (!site && !isOurs && q.length >= 5 && NAME_HINT.test(q)) {
       // a wonder's own name ("arch of velmar", "the ishara sentinels")
-      site = this.nearest(90).find((e) => e.site.name.toLowerCase().includes(q))?.site ?? null;
+      site = this.nearestQuick(90).find((e) => e.site.name.toLowerCase().includes(q))?.site ?? null;
     }
     if (!site) return null;
     const a = this.aimAbs(site);

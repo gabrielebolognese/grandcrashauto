@@ -66,15 +66,30 @@ const memo = new Map<string, StructureSite | null>();
 const kept = new Map<string, boolean>();
 let memoSeed = NaN;
 let guaranteed: StructureSite[] | null = null;
+/** Memo misses so far (each = one candidate's terrain probes or one overlap verdict): sliced jobs yield on change. */
+let work = 0;
+/** Bumped whenever the memo is cleared: a sliced job that sees it change mid-way gives up (its partial is stale). */
+let memoGen = 0;
 
 function checkSeed(seed: number): void {
   if (seed !== memoSeed || memo.size > 30000) {
     memo.clear();
     kept.clear();
-    guaranteed = null;
+    if (seed !== memoSeed) guaranteed = null; // seed-only: a size-cap clear keeps them (no 24-probe recompute mid-game)
     memoSeed = seed;
+    memoGen++;
   }
   probeSeed = seed;
+}
+
+/** Memo misses so far (debug / slicing). */
+export function latticeWork(): number {
+  return work;
+}
+
+/** Changes whenever the memo was cleared (seed change, size cap): settled areas must be settled again. */
+export function latticeGeneration(): number {
+  return memoGen;
 }
 
 const short = (t: StructureType) => t.id.slice(t.id.indexOf('.') + 1);
@@ -110,6 +125,7 @@ function settle(t: StructureType, ax: number, az: number, yaw: number, seed: num
   if (!(ay === ay)) return null;
   // airports win (S02 pads): no overlap with a runway pad + its blend
   const r = t.radius + 400;
+  AIRPORTS.length = 0; // airportSitesInRect only appends: a shared scratch must be emptied first
   const ap = airportSitesInRect(ax - r - 3000, az - r - 3000, ax + r + 3000, az + r + 3000, AIRPORTS);
   for (let k = 0; k < ap.length; k++) if (padDistance(ap[k], ax, az) < r + (ap[k].blend ?? 300)) return null;
   const sSeed = Math.floor(hash2(seed, i * 7 + 3, j * 13 + 5, saltOf(t) + 77) * 2147483647);
@@ -138,6 +154,7 @@ function candidate(t: StructureType, i: number, j: number, seed: number): Struct
     }
   }
   memo.set(mk, out);
+  work++;
   return out;
 }
 
@@ -169,16 +186,43 @@ function guaranteedSites(seed: number): StructureSite[] {
     if (got) out.push(got);
   }
   guaranteed = out;
+  work++;
   return out;
+}
+
+const cellKey = (t: StructureType, i: number, j: number) => `${t.id}|${i}|${j}`;
+
+/** Run a sliced job to completion now (the synchronous callers). */
+function drain<T>(g: Generator<void, T, void>): T {
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
 }
 
 /** Is this lattice candidate kept after overlaps with guaranteed sites and higher-priority types? */
 function survives(s: StructureSite, t: StructureType, seed: number): boolean {
-  const mk = `${t.id}|${s.i}|${s.j}`;
+  const got = kept.get(cellKey(t, s.i, s.j));
+  return got !== undefined ? got : drain(survivesJob(s, t, seed));
+}
+
+/**
+ * The overlap verdict as a sliced job: yields after every memo miss (a neighbour candidate's terrain probes), so a
+ * cold area never costs more than one candidate per slice. Gives up (false, nothing memoized) if the memo was
+ * cleared while it waited.
+ */
+function* survivesJob(s: StructureSite, t: StructureType, seed: number): Generator<void, boolean, void> {
+  const mk = cellKey(t, s.i, s.j);
   const got = kept.get(mk);
   if (got !== undefined) return got;
+  const gen = memoGen;
+  let w = work;
+  const gs = guaranteedSites(seed);
+  if (work !== w) {
+    yield;
+    if (gen !== memoGen) return false;
+  }
   let ok = true;
-  for (const g of guaranteedSites(seed)) {
+  for (const g of gs) {
     const gt = BY_ID.get(g.type);
     if (Math.hypot(g.ax - s.ax, g.az - s.az) < t.radius + (gt?.radius ?? 0) + 1500) ok = false;
   }
@@ -193,23 +237,37 @@ function survives(s: StructureSite, t: StructureType, seed: number): boolean {
     const j0 = Math.floor((s.az - reach) / u.spacing), j1 = Math.floor((s.az + reach) / u.spacing);
     for (let i = i0; i <= i1 && ok; i++) {
       for (let j = j0; j <= j1 && ok; j++) {
+        w = work;
         const o = candidate(u, i, j, seed);
-        if (o && Math.hypot(o.ax - s.ax, o.az - s.az) < reach && survives(o, u, seed)) ok = false;
+        if (work !== w) {
+          yield;
+          if (gen !== memoGen) return false;
+        }
+        if (!o || Math.hypot(o.ax - s.ax, o.az - s.az) >= reach) continue;
+        const ov = kept.get(cellKey(u, o.i, o.j));
+        const oKept = ov !== undefined ? ov : yield* survivesJob(o, u, seed);
+        if (gen !== memoGen) return false;
+        if (oKept) ok = false;
       }
     }
   }
-  kept.set(mk, ok);
+  if (!kept.has(mk)) {
+    kept.set(mk, ok);
+    work++;
+  }
   return ok;
 }
 
 /**
  * Every structure site whose centre lies in the ABSOLUTE rect (expanded by nothing: callers pad by the radius they
  * care about). Same seed → same list, same order (guaranteed first, then by type priority and cell).
+ * `cachedOnly`: never evaluates a cell (no terrain probes): lists only what earlier calls / the streamer's sliced
+ * scan already settled (menus and place lists use it so opening them never stalls a frame).
  */
-export function sitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: StructureSite[] = [], types?: readonly string[]): StructureSite[] {
+export function sitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: StructureSite[] = [], types?: readonly string[], cachedOnly = false): StructureSite[] {
   checkSeed(seed);
   out.length = 0;
-  for (const g of guaranteedSites(seed)) {
+  for (const g of cachedOnly ? (guaranteed ?? []) : guaranteedSites(seed)) {
     if (types && !types.includes(g.type)) continue;
     if (g.ax >= minX && g.ax <= maxX && g.az >= minZ && g.az <= maxZ) out.push(g);
   }
@@ -220,6 +278,11 @@ export function sitesInRect(minX: number, minZ: number, maxX: number, maxZ: numb
     const j0 = Math.floor(minZ / S), j1 = Math.floor(maxZ / S);
     for (let i = i0; i <= i1; i++) {
       for (let j = j0; j <= j1; j++) {
+        if (cachedOnly) {
+          const c = cellSiteCached(t, i, j, seed);
+          if (c && c.ax >= minX && c.ax <= maxX && c.az >= minZ && c.az <= maxZ) out.push(c);
+          continue;
+        }
         const s = candidate(t, i, j, seed);
         if (!s || s.ax < minX || s.ax > maxX || s.az < minZ || s.az > maxZ) continue;
         if (survives(s, t, seed)) out.push(s);
@@ -227,6 +290,44 @@ export function sitesInRect(minX: number, minZ: number, maxX: number, maxZ: numb
     }
   }
   return out;
+}
+
+/** The guaranteed sites (computed once per seed: the first call probes the terrain ~ a few candidates' worth). */
+export function guaranteedStructureSites(seed = CONFIG.game.seed): readonly StructureSite[] {
+  checkSeed(seed);
+  return guaranteedSites(seed);
+}
+
+/**
+ * One lattice cell from the memo only: its kept site, null (no site / dropped by an overlap) or undefined (not
+ * settled yet: run `cellSiteJob`). Two map lookups, no terrain probes.
+ */
+export function cellSiteCached(t: StructureType, i: number, j: number, seed = CONFIG.game.seed): StructureSite | null | undefined {
+  checkSeed(seed);
+  const mk = cellKey(t, i, j);
+  const c = memo.get(mk);
+  if (c === undefined) return undefined;
+  if (c === null) return null;
+  const k = kept.get(mk);
+  if (k === undefined) return undefined;
+  return k ? c : null;
+}
+
+/**
+ * Settle one lattice cell as a sliced job (S01 streamer, inside its ctx.tasks slice): yields after every memo miss
+ * (≈ one candidate's terrain probes, ~1–3 ms), returns the kept site or null. Same answer as `sitesInRect`.
+ */
+export function* cellSiteJob(t: StructureType, i: number, j: number, seed = CONFIG.game.seed): Generator<void, StructureSite | null, void> {
+  checkSeed(seed);
+  const gen = memoGen;
+  const w = work;
+  const s = candidate(t, i, j, seed);
+  if (work !== w) {
+    yield;
+    if (gen !== memoGen) return null;
+  }
+  if (!s) return null;
+  return (yield* survivesJob(s, t, seed)) && gen === memoGen ? s : null;
 }
 
 /** A site by key (searches the lattice cell named in the key; guaranteed sites by '<short>-g'). */

@@ -129,8 +129,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `structures/types.ts` (StructureType / StructureSite contract, pure), `structures/lattice.ts` (minimal pure
     `sitesInRect`: one jittered lattice per type, seeded chance, W02 ring range, `accept` → base height, airports win,
     guaranteed annulus sites first, then type priority; memoized per (type, cell)), `structures/Streamer.ts` (feature
-    `structures`, postVehicle order −5: scan every 0.5 s, ONE sliced generator build at a time ≤ 3 ms/frame, dispose
-    beyond 1.3 × view, hides everything when `terrain.suspended` (G07)). `registerStructureBuilder(typeId, …)`.
+    `structures` ids ['S01'], postVehicle order −5, dispose beyond 1.3 × view, hides everything when
+    `terrain.suspended` (G07)). `registerStructureBuilder(typeId, …)`.
+  - Z02 (ASK from T1, hitch tour: one 270 ms frame on arrival 60 km out = the COLD lattice scan in update()): every
+    heavy step runs in ONE `ctx.tasks.enqueue('structures', step)` job (2 ms/frame, 6 ms behind the fade). update()
+    only times the 0.5 s rescan + focus jumps (> 2 km restarts the scan at once) and drops far records. The scan
+    (`scanJob`) walks every cell within max(view, `warmRadius` 72 km) nearest first (cell-centre distance, reused
+    typed arrays): `cellSiteCached` (2 map lookups) else `yield* cellSiteJob` (lattice.ts: yields after every memo
+    miss = one candidate's terrain probes, ~1–3 ms; `survivesJob` is the sliced overlap verdict, `survives` drains
+    it; `memoGen` aborts stale jobs). Sites in view become pending records as soon as they are known; builds step
+    nearest-first with half the slice while a scan runs. Abandoned builds get `job.return(null)` → Wonders.build's
+    `finally` disposes the partial Wonder (before: a mesh added mid-build leaked when its site left the range).
+    `settledRadius()` = radius around the focus where cachedOnly queries are exact (0 until a scan completes).
+  - Lattice readers that must never stall: `sitesInRect(…, cachedOnly = true)` (no terrain probes). Wonders.places()
+    uses it (Teleport menu / map / director); `resolve()` (`wonders go|hit|try`, `target arch`) goes through
+    `nearestQuick` (settled radius first, full sync search only when nothing matches) + `siteByKey` for keys;
+    `wonders go` calls `invalidatePlaces()` before `map go`. Wonder colliders: ≤ 8 new per wonder per frame
+    (`COLLIDERS_PER_FRAME`, arriving next to a tether / ring wall built 60+ hulls in one frame). Ring-wall model
+    yields every 4 arcs. Fixed: settle()'s shared AIRPORTS scratch was never emptied (grew forever).
+  - Feature ids: `structures` ['S01'] (T1's ask: perf owners map to lanes by ids), `wonders` ['S01-wonders'] (a
+    feature ID may have one owner: registerFeature reports duplicates), fragment renamed S01-wonders.md (health
+    matches 'S01' by the 'S01-' prefix). The structures folder's header comment names the Codex (health regex).
   - `wonders/gen.ts`: pure dimensions + the 6 lattice types (arch r1–2 / 24 km, pyramid r2–3, sentinel r2–4, tether
     r3–4 + guaranteed 14–20 km, ring wall r3, monoliths r2–3; guaranteed arch 7–10.5 km, sentinel 12.5–16.5, pyramid
     21–26.5) + `aimOf()` (pure aim point). Models in `wonders/models/*.ts` are generators yielding per section.
@@ -223,6 +242,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   W04/W05 may adopt gen.ts' lattices (far glow points, landmark density). Roads can still cross a pyramid (no pure
   corridor query is cheap on the main thread). Hologram palm flicker shader + halo shells for scatter recipes would
   need Scatter.ts support (T3). `scripts/scenarios/b23.mjs` skipped (user rule: no scenario scripts).
+- S01 Z02: not measured after the change (user rule: no smoke): T1's next hitch tour shows whether the 60 km arrival
+  is clean. Possible leftovers: the BatchedMesh's first upload (one frame, 'upload'), `nearest()` sync searches for
+  names / kinds beyond 72 km (commands only), Wonders.init's 60 km warm (behind the loading screen).
 - S01: switch `Wonders.wrapAgent()` (runtime wrap of `ctx.commands.findTarget` + `ctx.towers.aimAt`, TODO(Z00)) to
   T1's `registerAimProvider` / target provider once they land (asked T1). D03: register wonders with
   `ctx.collapse` (segments/links, `chain()` for the tether) and keep plans.ts as the fallback. W04: hand the far

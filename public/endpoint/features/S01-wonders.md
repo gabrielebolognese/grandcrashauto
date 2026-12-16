@@ -47,13 +47,16 @@ Commands (`gca.do("…")`):
 - `wonders hit <id|kind> [keystone|head|neck|gate|top|base|N]` — break a section now; default = the weak spot: the
   arch keystone, a pyramid's front wedge, a Sentinel's hood (the awakening), the tether ~3 km up, the ring wall's
   gate, the first domino of a monolith row. `wonders fell <id|kind>` breaks the base. The wonder must be loaded
-  (within view distance: ~30–50 km).
+  (within view distance: ~30–50 km). After a teleport the wonders stream in nearest first in the background (no
+  frame stalls): the one at your gate stands within about a second, far ones over the next seconds; keep a
+  `wait 2`–`wait 3` between `wonders go` and `wonders hit`.
 - `wonders reset [id|kind|all]` — rebuild (also D01 `damage restore`).
 - `wonders try [kind]` — Codex TRY IT: a Viper 3 km from the nearest arch at 900 m, heading for the opening.
 - Targets: `fly jumbo target arch in 15`, `target arch` (while flying), `fly viper target wonder-<key>` — aim at the
   wonder itself (the arch keystone), not its gate. `fly hammerhead agl 900 target arch in 20` dives into the keystone.
 - `gca.json().features.wonders` → `{ loaded, collapsing, nearest: { id, kind, km, state }, dust, kinds }`;
-  `features.structures` → streamer stats.
+  `features.structures` → streamer stats (`live`, `building`, `scanning` 1 while the lattice around a new place is
+  still settling, `sites`, `cells`, `lastScanMs`, `lastBuildMs`).
 
 More filmable scenes: `wonders go tether 3000; wait 4; wonders hit tether; wait 40` (the snap, then the coils);
 `wonders go sentinel; wait 3; wonders hit sentinel; wait 25` (the awakening, the head rolling at you);

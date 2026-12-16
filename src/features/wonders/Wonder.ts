@@ -111,6 +111,8 @@ const _box = new THREE.Vector3();
 const _sph = new THREE.Sphere();
 const _fr = new THREE.Frustum();
 const _pv = new THREE.Matrix4();
+/** New fixed colliders per wonder per frame (hull builds are the cost). */
+const COLLIDERS_PER_FRAME = 8;
 
 export class Wonder implements StructureInstance {
   readonly kind: WonderKind;
@@ -842,19 +844,31 @@ export class Wonder implements StructureInstance {
     const fd = Math.max(0, Math.hypot(f.x - mesh.position.x, f.z - mesh.position.z) - M.radius);
     const want = !this.hidden && fd < W.colliderDist;
     if (want !== this.colOn || (want && !this.active)) {
-      this.colOn = want;
-      for (const s of this.secs) this.syncCollider(s, want);
+      // Z02: at most COLLIDERS_PER_FRAME new colliders (convex hulls) per frame: arriving next to a tether (60
+      // segments) or a ring wall (64 arcs) would build them all in one frame; the rest follow on the next frames
+      let made = 0;
+      let all = true;
+      for (const s of this.secs) {
+        if (made >= COLLIDERS_PER_FRAME && want) {
+          all = false;
+          break;
+        }
+        if (this.syncCollider(s, want)) made++;
+      }
+      if (all) this.colOn = want;
+      else this.checkT = 0; // continue next frame
     }
   }
 
-  private syncCollider(s: Sec, want: boolean): void {
+  /** True when it created a collider. */
+  private syncCollider(s: Sec, want: boolean): boolean {
     const ok = want && !s.spec.noCollider && (s.st === ST_INTACT || (s.st === ST_LANDED && s.sinkLeft <= 0));
     if (!ok) {
       this.dropCollider(s);
-      return;
+      return false;
     }
     const landed = s.st === ST_LANDED;
-    if (s.col && s.colLanded === landed) return;
+    if (s.col && s.colLanded === landed) return false;
     this.dropCollider(s);
     const mesh = this.mesh!;
     const h = s.spec.half;
@@ -875,6 +889,7 @@ export class Wonder implements StructureInstance {
     this.ctx.physics.tag(col, { kind: 'building', material: 'concrete' });
     s.col = col;
     s.colLanded = landed;
+    return true;
   }
 
   private dropCollider(s: Sec): void {
