@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 222 · 2026-12-16
+Endpoint version: 223 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3235,6 +3235,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v223 · 2026-12-16:** Roads now stream in tiny slices: no more 120 ms freezes after a teleport or when a jet crosses new land, origin shifts got cheaper, and dense traffic stopped churning memory. Try it: teleport 60 km away from the map, or fly a Viper low at full throttle.
 
 - **v222 · 2026-12-16:** Big superhero landings now cut to a low slow-mo shot of Kestrel in his crater, and breaking the sound barrier low over the city rocks parked cars, sets off alarms and breaks glass. Command flights launch with a crack and hand control back as soon as you steer. Try: hero at downtown agl 300; hero fly e speed 420 agl 40
 

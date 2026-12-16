@@ -165,6 +165,12 @@ export function airportSiteAtCell(i: number, j: number): AirportSite | null {
   return site;
 }
 
+/** Z02: is cell (i, j) placed already (memo hit, no placement)? The highway streamer waits for the worker instead. */
+export function airportCellKnown(i: number, j: number): boolean {
+  checkMemo();
+  return memo.has(cellKey(i, j));
+}
+
 /**
  * S02-b: a cell placed by the placement worker (same pure code, same seed): store it so main-thread callers (the
  * terrain pad hook, airportSiteById, nearest) don't place it again. Ignored for another seed or a known cell.

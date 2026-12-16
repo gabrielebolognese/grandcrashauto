@@ -232,7 +232,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
         c += 0.25 * (o / 100) * (o / 100);
         nodeC[k * M + m] = c;
       }
-      if (k % 4 === 0) yield;
+      yield; // Z02: one station per step (45 terrain + lake samples ≈ 1–3 ms; 4 stations made 5–15 ms frames)
     }
     hg[Mh] = d.ya;
     hg[K * M + Mh] = d.yb;

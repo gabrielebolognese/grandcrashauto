@@ -1842,7 +1842,8 @@ export const CONFIG = {
     physRadius: 450, // m chunks with colliders
     routeRadius: 7500, // m edges routed around the focus (graph, POIs, far ribbon)
     farExtra: 1500, // m far ribbon beyond quality.terrainViewDistance
-    buildBudgetMs: 2.5, // main-thread generation/upload budget per frame
+    buildBudgetMs: 2, // main-thread generation/upload budget per frame (Z02: one ctx.tasks slice 'highways')
+    buildBudgetFadeMs: 6, // … while the reset / teleport fade covers the screen
     flashHz: 2.2, // ramp warning arrows
     traffic: { perKm: 2.2, speedKmh: [95, 140], maxCars: 26, radius: 900 },
     // R01 · endless road network (all directions, W01 water rules, country roads, spurs)

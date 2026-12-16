@@ -480,7 +480,7 @@ export class LaneNetwork {
     out.z = r.z[i] + (r.z[i + 1] - r.z[i]) * u;
     out.y = r.y[i] + (r.y[i + 1] - r.y[i]) * u;
     let tx = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * u, tz = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * u;
-    const tl = Math.hypot(tx, tz) || 1;
+    const tl = Math.sqrt(tx * tx + tz * tz) || 1; // (Z02: Math.hypot boxes its result: 1.3 MB/s in traffic)
     tx /= tl;
     tz /= tl;
     out.tx = tx;
@@ -502,7 +502,27 @@ export class LaneNetwork {
   lanePoint(lane: Lane, p: number, extraLat: number, out: Sample): Sample {
     const r = lane.road;
     const s = lane.dir > 0 ? p : r.L - p;
-    this.sample(r, s, out);
+    // sample(r, s, out) written out (Z02: no inner call taking the double s: it was boxed when not inlined)
+    const f = Math.max(0, Math.min(r.n - 1e-6, s / r.ds));
+    const k = Math.floor(f), u = f - k;
+    out.x = r.x[k] + (r.x[k + 1] - r.x[k]) * u;
+    out.z = r.z[k] + (r.z[k + 1] - r.z[k]) * u;
+    out.y = r.y[k] + (r.y[k + 1] - r.y[k]) * u;
+    let tx = r.tx[k] + (r.tx[k + 1] - r.tx[k]) * u, tz = r.tz[k] + (r.tz[k + 1] - r.tz[k]) * u;
+    const tl = Math.sqrt(tx * tx + tz * tz) || 1;
+    tx /= tl;
+    tz /= tl;
+    out.tx = tx;
+    out.tz = tz;
+    out.bank = r.bank ? r.bank[k] + (r.bank[k + 1] - r.bank[k]) * u : 0;
+    out.grade = (r.y[k + 1] - r.y[k]) / r.ds;
+    if (s < 0) {
+      out.x += r.tx[0] * s;
+      out.z += r.tz[0] * s;
+    } else if (s > r.L) {
+      out.x += r.tx[r.n] * (s - r.L);
+      out.z += r.tz[r.n] * (s - r.L);
+    }
     const l = lane.dir * (lane.lat + extraLat); // signed lateral in the +s frame
     out.x += -out.tz * l;
     out.z += out.tx * l;
@@ -516,6 +536,20 @@ export class LaneNetwork {
 
   /** Signal state for a car arriving at junction j travelling along (ax, az): 0 green, 1 amber, 2 red. Uses the
    * props' traffic-light phase (same hash + clock as the lights you see). */
+  /** Z02: the clock signalStateAt reads (the sim sets it once per step: no double argument per car per frame). */
+  sigTime = 0.5;
+
+  /** signalState for an approach flagged `cross` (|ax| > |az|) at sigTime. Keep in step with signalState. */
+  signalStateAt(j: Junction, cross: boolean): number {
+    const T = CONFIG.props.traffic;
+    const cycle = 2 * (T.green + T.amber + T.allRed);
+    let t = (this.sigTime + j.phaseBase + (cross ? cycle / 2 : 0)) % cycle;
+    if (t < 0) t += cycle;
+    if (t < T.green) return 0;
+    if (t < T.green + T.amber) return 1;
+    return 2;
+  }
+
   signalState(j: Junction, ax: number, az: number, time: number): number {
     const T = CONFIG.props.traffic;
     const cycle = 2 * (T.green + T.amber + T.allRed);

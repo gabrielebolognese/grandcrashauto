@@ -1,6 +1,7 @@
 import { CONFIG } from '../config';
 import { narrowsCellCompute } from './net/narrows';
 import { siteGateCellCompute } from './net/siteGates';
+import { airportSiteAtCell } from '../features/airports/gen';
 
 /**
  * R01-b · road-network discovery worker (Vite module worker). Work the streamer must not do on the main thread:
@@ -14,7 +15,7 @@ import { siteGateCellCompute } from './net/siteGates';
 
 type Msg =
   | { type: 'init'; seed: number; config: { world?: unknown; terrain?: unknown; highway?: unknown } }
-  | { type: 'narrows' | 'sites'; i: number; j: number; seed: number };
+  | { type: 'narrows' | 'sites' | 'airport'; i: number; j: number; seed: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown): void;
@@ -41,13 +42,14 @@ scope.onmessage = (e) => {
     }
     return;
   }
-  if (m.type === 'narrows' || m.type === 'sites') {
+  if (m.type === 'narrows' || m.type === 'sites' || m.type === 'airport') {
     if (CONFIG.game.seed !== m.seed) CONFIG.game.seed = m.seed; // the net caches drop on a seed change
     const t0 = performance.now();
     let list: unknown = [];
     let error = '';
     try {
-      list = m.type === 'narrows' ? narrowsCellCompute(m.i, m.j) : siteGateCellCompute(m.i, m.j);
+      // (Z02 'airport': an S02 lattice cell's site or null, primed into the main thread's memo)
+      list = m.type === 'narrows' ? narrowsCellCompute(m.i, m.j) : m.type === 'sites' ? siteGateCellCompute(m.i, m.j) : airportSiteAtCell(m.i, m.j);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }

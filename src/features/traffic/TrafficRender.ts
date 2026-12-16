@@ -23,20 +23,35 @@ const S_BRAKE = 1, S_LIGHTS = 2, S_IND_L = 4, S_IND_R = 8, S_FLASH = 16, S_CHAR 
 const S_NEON = 256;
 const DQ = newNeonDistrict();
 const _m2 = new THREE.Matrix4();
-const _s2 = new THREE.Vector3();
 const _c2 = new THREE.Color();
 
 const _m = new THREE.Matrix4();
-const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
-const _s = new THREE.Vector3();
-const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _c = new THREE.Color();
 const _v4 = new THREE.Vector4();
 const _sphere = new THREE.Sphere();
 const _frustum = new THREE.Frustum();
 const _pm = new THREE.Matrix4();
+/**
+ * Z02: upload only [0, count) of an attribute this frame without allocating. BufferAttribute.addUpdateRange pushes a
+ * new { start, count } per call, and three empties `updateRanges` after every upload (length = 0 frees the array's
+ * backing store, so the next push allocates it again). So each attribute keeps ONE range object for good and its
+ * clearUpdateRanges is a no-op; we only move the range's end.
+ */
+const _ranges = new WeakMap<THREE.BufferAttribute, { start: number; count: number }>();
+const keepRanges = (): void => {};
+function uploadFirst(attr: THREE.BufferAttribute, count: number): void {
+  let r = _ranges.get(attr);
+  if (!r) {
+    _ranges.set(attr, (r = { start: 0, count: 0 }));
+    attr.updateRanges.length = 0;
+    attr.updateRanges.push(r);
+    attr.clearUpdateRanges = keepRanges;
+  }
+  r.count = count;
+  attr.needsUpdate = true;
+}
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 const after = (src: string, chunk: string, code: string) => src.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
@@ -209,6 +224,10 @@ export class TrafficRender {
   maxBeams = 48;
   /** R04 neon: colour district of each car on a neon road (−1 = a normal car), refreshed every 32 frames */
   private neonIdx: Int8Array;
+  /** Z02: cached linear paint per car (far silhouettes), keyed by the car's seed + neon district */
+  private linCol: Float32Array;
+  private linSeed: Float32Array;
+  private linNi: Int8Array;
   private frame = 0;
   /** R04 neon: additive glow pools under the nearest neon cars (one instanced draw; off on low quality) */
   private glow: THREE.InstancedMesh | null = null;
@@ -268,6 +287,9 @@ export class TrafficRender {
     this.instGeo = new Int16Array(sim.cap).fill(-1);
     this.instState = new Float32Array(sim.cap).fill(-1);
     this.neonIdx = new Int8Array(sim.cap).fill(-1);
+    this.linCol = new Float32Array(sim.cap * 3);
+    this.linSeed = new Float32Array(sim.cap).fill(-1); // (seeds are in [0, 1): −1 = not cached)
+    this.linNi = new Int8Array(sim.cap);
     ctx.engine.scene.add(this.near, ...this.far);
     // R04 neon: underglow pools (an upward quad 7 cm over the road under each car, radial falloff, additive)
     try {
@@ -385,16 +407,43 @@ export class TrafficRender {
       const z = sim.pz[i] + (sim.z[i] - sim.pz[i]) * a - o.z;
       const dx = x - cx, dy = y - cy, dz = z - cz;
       const d2 = dx * dx + dy * dy + dz * dz;
+      // Z02: the rotation as a 3×3 basis in locals, the instance matrices written element by element (three's
+      // Matrix4.compose / makeRotationFromEuler 'YXZ' formulas): this loop is too big for TurboFan to inline the
+      // Euler / Quaternion / Vector3 setters, and every double passed to a call that is not inlined was boxed
+      let r0: number, r1: number, r2: number, r4: number, r5: number, r6: number, r8: number, r9: number, r10: number;
       if (f & F_PHYS) {
         _q.set(phys.pqx[i], phys.pqy[i], phys.pqz[i], phys.pqw[i]);
         _q2.set(phys.qx[i], phys.qy[i], phys.qz[i], phys.qw[i]);
         _q.slerp(_q2, alpha);
+        const qx = _q.x, qy = _q.y, qz = _q.z, qw = _q.w;
+        const x2 = qx + qx, y2 = qy + qy, z2 = qz + qz;
+        const xx = qx * x2, xy = qx * y2, xz = qx * z2, yy = qy * y2, yz = qy * z2, zz = qz * z2;
+        const wx = qw * x2, wy = qw * y2, wz = qw * z2;
+        r0 = 1 - (yy + zz);
+        r1 = xy + wz;
+        r2 = xz - wy;
+        r4 = xy - wz;
+        r5 = 1 - (xx + zz);
+        r6 = yz + wx;
+        r8 = xz + wy;
+        r9 = yz - wx;
+        r10 = 1 - (xx + yy);
       } else {
         let dyaw = sim.yaw[i] - sim.pyaw[i];
         if (dyaw > Math.PI) dyaw -= 2 * Math.PI;
         else if (dyaw < -Math.PI) dyaw += 2 * Math.PI;
-        _e.set(sim.pitch[i], sim.pyaw[i] + dyaw * a, sim.roll[i], 'YXZ');
-        _q.setFromEuler(_e);
+        const pa = sim.pitch[i], ya = sim.pyaw[i] + dyaw * a, ro = sim.roll[i];
+        const ca = Math.cos(pa), sb = Math.sin(pa), cc = Math.cos(ya), sd = Math.sin(ya), ce0 = Math.cos(ro), sf = Math.sin(ro);
+        const ce = cc * ce0, cf = cc * sf, de = sd * ce0, df = sd * sf;
+        r0 = ce + df * sb;
+        r4 = de * sb - cf;
+        r8 = ca * sd;
+        r1 = ca * sf;
+        r5 = ca * ce0;
+        r9 = -sb;
+        r2 = cf * sb - de;
+        r6 = df + ce * sb;
+        r10 = ca * cc;
       }
       const k = KINDS[sim.kind[i]];
       // state code
@@ -440,8 +489,23 @@ export class TrafficRender {
           this.instGeo[i] = sim.kind[i];
         }
         if (id >= 0) {
-          _p.set(x, y, z);
-          _m.compose(_p, _q, _s.set(1, 1, 1));
+          const te = _m.elements;
+          te[0] = r0;
+          te[1] = r1;
+          te[2] = r2;
+          te[3] = 0;
+          te[4] = r4;
+          te[5] = r5;
+          te[6] = r6;
+          te[7] = 0;
+          te[8] = r8;
+          te[9] = r9;
+          te[10] = r10;
+          te[11] = 0;
+          te[12] = x;
+          te[13] = y;
+          te[14] = z;
+          te[15] = 1;
           this.near.setMatrixAt(id, _m);
           if (this.instState[i] !== st) {
             this.instState[i] = st;
@@ -449,7 +513,16 @@ export class TrafficRender {
             this.near.setColorAt(id, _v4.set(_c.r, _c.g, _c.b, st));
           }
           if (ni >= 0 && glow && nGlow < this.maxGlow && d2 < 110 * 110 && !(f & F_CHAR)) {
-            _m2.compose(_p, _q, _s2.set(k.wid * 2.1, 1, k.len * 1.45));
+            // the car's matrix with its x / z axes scaled (wid·2.1, len·1.45)
+            const gx = k.wid * 2.1, gz = k.len * 1.45;
+            const g = _m2.elements;
+            for (let q = 0; q < 16; q++) g[q] = te[q];
+            g[0] *= gx;
+            g[1] *= gx;
+            g[2] *= gx;
+            g[8] *= gz;
+            g[9] *= gz;
+            g[10] *= gz;
             glow.setMatrixAt(nGlow, _m2);
             const r3 = ni * 3;
             glow.setColorAt(nGlow, _c2.setRGB(NEON_DISTRICT_RGB[r3], NEON_DISTRICT_RGB[r3 + 1], NEON_DISTRICT_RGB[r3 + 2], THREE.SRGBColorSpace));
@@ -462,45 +535,56 @@ export class TrafficRender {
       } else if (this.inst[i] >= 0) this.release(i);
       // far silhouette (frustum + distance culled)
       if (d2 > farR2) continue;
-      _sphere.center.set(x, y + 1, z);
+      const sc0 = _sphere.center;
+      sc0.x = x;
+      sc0.y = y + 1;
+      sc0.z = z;
       _sphere.radius = k.len * 0.55 + 1;
       if (!_frustum.intersectsSphere(_sphere)) continue;
-      _p.set(x, y, z);
-      if (k.far === 0) {
-        if (nc >= this.maxFar) continue;
-        _s.set(k.wid / FAR_REF.car.wid, k.hgt / FAR_REF.car.hgt, k.len / FAR_REF.car.len);
-        _m.compose(_p, _q, _s);
+      const box = k.far !== 0;
+      if (box ? nb >= this.maxFar : nc >= this.maxFar) continue;
+      const sx = box ? k.wid : k.wid / FAR_REF.car.wid, sy = box ? k.hgt : k.hgt / FAR_REF.car.hgt, sz = box ? k.len : k.len / FAR_REF.car.len;
+      const te = _m.elements;
+      te[0] = r0 * sx;
+      te[1] = r1 * sx;
+      te[2] = r2 * sx;
+      te[3] = 0;
+      te[4] = r4 * sy;
+      te[5] = r5 * sy;
+      te[6] = r6 * sy;
+      te[7] = 0;
+      te[8] = r8 * sz;
+      te[9] = r9 * sz;
+      te[10] = r10 * sz;
+      te[11] = 0;
+      te[12] = x;
+      te[13] = y;
+      te[14] = z;
+      te[15] = 1;
+      // the linear paint, cached per car (setColorAt → setRGB → colour management ran per far car per frame)
+      this.linPaint(i, ni);
+      const lc = this.linCol, l3 = i * 3;
+      if (!box) {
         fc.setMatrixAt(nc, _m);
-        fc.setColorAt(nc, this.paint(i, ni, _c));
+        const ca = fc.instanceColor!.array, c3 = nc * 3;
+        ca[c3] = lc[l3];
+        ca[c3 + 1] = lc[l3 + 1];
+        ca[c3 + 2] = lc[l3 + 2];
         sc[nc] = st;
         nc++;
       } else {
-        if (nb >= this.maxFar) continue;
-        _s.set(k.wid, k.hgt, k.len);
-        _m.compose(_p, _q, _s);
         fb.setMatrixAt(nb, _m);
-        fb.setColorAt(nb, this.paint(i, ni, _c));
+        const ca = fb.instanceColor!.array, c3 = nb * 3;
+        ca[c3] = lc[l3];
+        ca[c3 + 1] = lc[l3 + 1];
+        ca[c3 + 2] = lc[l3 + 2];
         sb[nb] = st;
         nb++;
       }
     }
-    for (const [m, n, attr] of [[fc, nc, this.farState[0]], [fb, nb, this.farState[1]]] as const) {
-      m.count = n;
-      m.visible = n > 0;
-      if (n > 0) {
-        m.instanceMatrix.clearUpdateRanges();
-        m.instanceMatrix.addUpdateRange(0, n * 16);
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) {
-          m.instanceColor.clearUpdateRanges();
-          m.instanceColor.addUpdateRange(0, n * 3);
-          m.instanceColor.needsUpdate = true;
-        }
-        attr.clearUpdateRanges();
-        attr.addUpdateRange(0, n);
-        attr.needsUpdate = true;
-      }
-    }
+    // (Z02: no per-frame array literal / iterator here, no addUpdateRange objects)
+    this.flushFar(fc, nc, this.farState[0]);
+    this.flushFar(fb, nb, this.farState[1]);
     if (this.beams) {
       this.beams.count = nBeam;
       this.beams.visible = nBeam > 0;
@@ -514,14 +598,8 @@ export class TrafficRender {
       this.glow.count = nGlow;
       this.glow.visible = nGlow > 0;
       if (nGlow > 0) {
-        this.glow.instanceMatrix.clearUpdateRanges();
-        this.glow.instanceMatrix.addUpdateRange(0, nGlow * 16);
-        this.glow.instanceMatrix.needsUpdate = true;
-        if (this.glow.instanceColor) {
-          this.glow.instanceColor.clearUpdateRanges();
-          this.glow.instanceColor.addUpdateRange(0, nGlow * 3);
-          this.glow.instanceColor.needsUpdate = true;
-        }
+        uploadFirst(this.glow.instanceMatrix, nGlow * 16);
+        if (this.glow.instanceColor) uploadFirst(this.glow.instanceColor, nGlow * 3);
       }
     }
     this.nNeon = nNeon;
@@ -531,6 +609,29 @@ export class TrafficRender {
     this.tris = tris;
     this.near.visible = this.nNear > 0;
     this.draws = (this.nNear > 0 ? 1 : 0) + (nc > 0 ? 1 : 0) + (nb > 0 ? 1 : 0) + (nBeam > 0 ? 1 : 0) + (nGlow > 0 ? 1 : 0);
+  }
+
+  /** Z02: car i's linear instance colour into linCol (recomputed when the slot holds a new car or its district changes). */
+  private linPaint(i: number, ni: number): void {
+    const seed = this.sim.seed[i];
+    if (this.linSeed[i] === seed && this.linNi[i] === ni) return;
+    this.linSeed[i] = seed;
+    this.linNi[i] = ni;
+    this.paint(i, ni, _c);
+    const l3 = i * 3;
+    this.linCol[l3] = _c.r;
+    this.linCol[l3 + 1] = _c.g;
+    this.linCol[l3 + 2] = _c.b;
+  }
+
+  /** A far silhouette mesh: n instances this frame, upload just those. */
+  private flushFar(m: THREE.InstancedMesh, n: number, attr: THREE.InstancedBufferAttribute): void {
+    m.count = n;
+    m.visible = n > 0;
+    if (n <= 0) return;
+    uploadFirst(m.instanceMatrix, n * 16);
+    if (m.instanceColor) uploadFirst(m.instanceColor, n * 3);
+    uploadFirst(attr, n);
   }
 
   /** The instance colour of car i: its paint, or (neon) its district colour. Linear, into out. */

@@ -1108,4 +1108,10 @@ export interface IHighways extends GameSystem {
   /** Points of interest so far (Mountain Pass, Coastal Bridge, Big Jump, Rest Stop n…), local poses on the road. */
   readonly pois: { id: string; name: string; icon: string; pose: Pose }[];
   setFocus?(pos: THREE.Vector3): void;
+  /**
+   * Z02 (T5): the routed road around LOCAL (x, z) is streamed in: built chunks with colliders within radius m, no
+   * network scan / route job pending there (the streamer works in 2–6 ms slices). Asking pins the point: its deck
+   * colliders are built even beyond physRadius. Teleport arrivals wait for it behind the warp.
+   */
+  isReady?(x: number, z: number, radius: number): boolean;
 }

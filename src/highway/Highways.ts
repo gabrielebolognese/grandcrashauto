@@ -4,7 +4,7 @@ import { RAPIER, G, groups } from '../core/Physics';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
-import { EXITS, edgesNearRect, isMinor, parseIJ, type MNode } from './net/lattice';
+import { EXITS, edgesNearRect, ij, incident, isMinor, latticeRange, nodeExistsIJ, parseIJ, type MNode } from './net/lattice';
 import { countryCellKeys, getCNode, isCountryNode, presentIncidentC } from './net/country';
 import { nodeAnyNet } from './net/net';
 import { spursNearRect } from './net/spurs';
@@ -19,6 +19,8 @@ import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, roadStyle } from './style/styl
 import { NeonRoadFx, initNeonRoadUniforms, neonWarmGeometry } from './style/neonMaterial';
 import { neonDistrictAt, newNeonDistrict } from '../terrain/neon/districts';
 import { warmMaterials } from '../core/warm';
+import type { TaskHandle } from '../core/Tasks';
+import { CELL as AP_CELL, airportCellKnown } from '../features/airports/gen';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -28,7 +30,8 @@ import { warmMaterials } from '../core/warm';
  *    gantries, lights, kickers, mega jumps, rest stops) within `nearRadius`, colliders within `physRadius`,
  *  - one merged far-LOD ribbon mesh for everything else (visible from planes),
  *  - answers road queries from an absolute spatial hash, keeps a LOCAL RoadGraph joined to the city exits + POIs.
- * Main-thread work is limited to CONFIG.highway.buildBudgetMs per frame.
+ * Main-thread work is limited to CONFIG.highway.buildBudgetMs per frame (Z02: ONE ctx.tasks slice 'highways', 6 ms
+ * behind the fade; the network discovery is a sliced job too and airport cells are placed by the network worker).
  */
 
 interface ChunkRec {
@@ -71,6 +74,8 @@ interface RouteRec {
   r: EdgeRoute;
   chunks: ChunkRec[];
   cells: number[];
+  /** Z02: hash of the key (the far ribbon's numeric signature) */
+  hash: number;
 }
 
 interface GridItem {
@@ -80,10 +85,20 @@ interface GridItem {
 }
 
 interface Job {
+  /** lower runs first (the runner picks the minimum each step) */
   pri: number;
   key: string;
-  it: Iterator<void, unknown>;
+  it: Iterator<unknown, unknown>;
+  /** Z02: the runJobs pass in which the job yielded WAIT (skipped for the rest of that pass) */
+  wait: number;
+  /** Z02: route jobs: the edge's end points (ABSOLUTE x0, z0, x1, z1) for isReady / the airport gate, + pri extra */
+  seg?: [number, number, number, number];
+  extra?: number;
 }
+
+/** Z02: a job yields this while it waits on a worker (the runner moves on to the next job). */
+const WAIT = Symbol('hw-wait');
+const NO_IT: Iterator<unknown, unknown> = { next: () => ({ done: true, value: undefined }) };
 
 interface Hit {
   rec: RouteRec;
@@ -98,6 +113,17 @@ const CELL = 64;
 const FAR_DQ = newNeonDistrict();
 const linC = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const cellKey = (cx: number, cz: number) => (cx + 50000) * 100000 + (cz + 50000);
+/** Distance from (px, pz) to the segment (ax, az)–(bx, bz). */
+const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  return Math.hypot(ax + dx * t - px, az + dz * t - pz);
+};
+const strHash = (k: string) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+};
 /** R01-b: country chunk group cell (m) */
 const GROUP = 1024;
 
@@ -120,9 +146,12 @@ export class Highways implements IHighways {
   private farNeon: THREE.Mesh | null = null;
   /** R02: neon road uniforms (pulses, blast ripples, the beat) */
   private neonFx: NeonRoadFx | null = null;
-  private farSig = '';
+  private farSig = -1;
   private farT = 0;
   private farJob: Job | null = null;
+  /** Z02: the centre of the far job's ribbon (ABSOLUTE) */
+  private farAx = 0;
+  private farAz = 0;
   private warmGroup = new THREE.Group();
   private graphNodeByKey = new Map<string, RoadNode>();
   private graphEdgeKeys = new Set<string>();
@@ -131,8 +160,26 @@ export class Highways implements IHighways {
   private ready = false;
   private exitWarned = false;
   private tmpV = new THREE.Vector3();
-  private prevFocus = new THREE.Vector3();
   private jobMax: Record<string, number> = {};
+  /** Z02: the jobs run as ONE ctx.tasks slice per frame (2 ms, 6 ms behind the fade) */
+  private task: TaskHandle | null = null;
+  private pass = 0;
+  /** Z02: warmup / debugFlush run jobs synchronously: nothing may wait on a worker there */
+  private flushing = false;
+  /** Z02: time-sliced discovery of the highway lattice around the focus (was edgesNearRect inside refresh) */
+  private netScanJob: Job | null = null;
+  private netScanAt = new THREE.Vector3(1e9, 0, 1e9);
+  /** Z02 · isReady: a point that wants colliders although it is farther than physRadius (teleport arrivals), + until */
+  private pinX = 0;
+  private pinZ = 0;
+  private pinUntil = 0;
+  private readonly taskFn = (): boolean => {
+    const C = CONFIG.highway;
+    this.runJobs(this.ctx.tasks.covered() ? C.buildBudgetFadeMs : C.buildBudgetMs);
+    if (this.jobs.length) return false;
+    this.task = null;
+    return true;
+  };
   /** R01: time-sliced discovery of the country junctions around the focus (one junction per job step) */
   private cScanJob: Job | null = null;
   private cScanAt = new THREE.Vector3(1e9, 0, 1e9);
@@ -176,7 +223,7 @@ export class Highways implements IHighways {
     events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
     // traffic: R04 (src/features/traffic) reads the routed edges through trafficRoutes()
     events.on('qualityChanged', () => {
-      this.farSig = '';
+      this.farSig = -1;
       this.lastRefreshPos.set(1e9, 0, 1e9);
     });
 
@@ -201,11 +248,26 @@ export class Highways implements IHighways {
   warmup(): void {
     // build the chunks around the spawn so the first frames are complete
     const t0 = performance.now();
-    this.refresh(true);
-    while (this.jobs.length && performance.now() - t0 < 1500) this.runJobs(50);
+    this.flushing = true;
+    try {
+      this.refresh(true);
+      let tr = performance.now();
+      while (this.jobs.length && performance.now() - t0 < 1500) {
+        this.runJobs(50);
+        // (Z02: the network scan queues the routes, built chunks queue their colliders: re-plan between rounds)
+        if (performance.now() - tr > 100) {
+          this.refresh(true);
+          tr = performance.now();
+        }
+      }
+    } finally {
+      this.flushing = false;
+    }
   }
 
   dispose(): void {
+    this.task?.cancel();
+    this.task = null;
     for (const rec of this.routes.values()) for (const c of rec.chunks) this.unloadChunk(c);
     for (const g of this.groups.values()) this.dropGroupMesh(g);
     this.groups.clear();
@@ -254,11 +316,10 @@ export class Highways implements IHighways {
     this.netClient.update(realDt);
     const moved = Math.hypot(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
     if (this.refreshT <= 0 || moved > 60) this.refresh(false);
-    // teleport (map / reset far away): stream the surroundings at once, behind the fade, so the car never lands on
-    // a missing deck; normal driving stays within the per-frame budget
-    const jump = Math.hypot(this.focusAbs.x - this.prevFocus.x, this.focusAbs.z - this.prevFocus.z) > 300;
-    this.prevFocus.copy(this.focusAbs);
-    this.runJobs(jump ? 120 : CONFIG.highway.buildBudgetMs);
+    // Z02 (ASK from T1's hitch tour): the jobs run as ONE ctx.tasks slice: 2 ms per frame, 6 ms while the reset /
+    // teleport fade covers the screen (a teleport used to run 120 ms of jobs in one frame). Arrivals wait for the
+    // deck through isReady (G02's warp holds until the road under you has its colliders).
+    if (this.jobs.length && (!this.task || this.task.done || this.task.cancelled)) this.task = this.ctx.tasks.enqueue('highways', this.taskFn, 0);
     // materials: lamps follow the night factor, warning arrows blink
     const night = GLOBAL_UNIFORMS.uNight.value;
     const lv = 0.55 + night * 1.25;
@@ -298,8 +359,19 @@ export class Highways implements IHighways {
     const RR = C.routeRadius;
     const CR = C.country.routeRadius;
     // 1. routes (highways within routeRadius; R01 country roads + T-links within country.routeRadius, found by a
-    //    time-sliced scan: building a country junction costs ~25 terrain samples)
-    for (const e of edgesNearRect(fx - RR, fz - RR, fx + RR, fz + RR, 0)) this.wantRoute(e.key, e.a, e.b, 0);
+    //    time-sliced scan: building a country junction costs ~25 terrain samples). Z02: the highway lattice is found by
+    //    a sliced scan too (a fresh area = ~120 junctions + their water chords: 30–130 ms that used to land in one
+    //    frame); a scan for a place you left (teleport) is dropped and started again here.
+    const scanD = Math.hypot(fx - this.netScanAt.x, fz - this.netScanAt.z);
+    if (scanD > 1500) this.leftArea(fx, fz, RR);
+    // (force = the synchronous flushes: re-plan rounds there must not rescan the same spot, or the loop never drains)
+    if (!this.netScanJob && ((force && scanD > 50) || scanD > 400)) {
+      this.netScanAt.set(fx, 0, fz);
+      const job = this.newJob(-1000, 'netscan', NO_IT);
+      job.it = this.netScanIter(fx, fz, RR);
+      this.netScanJob = job;
+      this.jobs.push(job);
+    }
     // R01 slice C: access spurs of the sites already placed near you (airports: their placement worker primes them)
     const SR = C.spur.routeRadius;
     // (only between country scans: the scan pre-warms every junction a spur may pick, so this never stalls)
@@ -313,15 +385,22 @@ export class Highways implements IHighways {
     // R01-c · structure sites (S01 wonders, W05 landmarks): the worker places them and returns their spur gates (every
     // gate a spur within SR may start from); the spurs themselves come with spursNearRect above
     if (SR > 0 && CR > 0 && siteGatesOn()) this.requestCells('sites', SITE_CELL, siteGateCellKnown, fx, fz, SR + C.spur.maxLen + 200);
-    if (CR > 0 && !this.cScanJob && (force || Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z) > 300)) {
+    const cScanD = Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z);
+    if (this.cScanJob && cScanD > 1500) {
+      // Z02: you left (teleport): scan here instead (a job that never started skips its finally: clear by hand)
+      this.dropJob(this.cScanJob);
+      this.cScanJob = null;
+    }
+    if (CR > 0 && !this.cScanJob && ((force && cScanD > 50) || cScanD > 300)) {
       this.cScanAt.set(fx, 0, fz);
-      this.cScanJob = { pri: 300, key: 'cscan', it: this.countryScanIter(fx, fz, CR) };
+      this.cScanJob = this.newJob(300, 'cscan', this.countryScanIter(fx, fz, CR));
       this.jobs.push(this.cScanJob);
     }
     // 2. chunks
     const nearR = C.nearRadius * this.qScale();
     const physR = C.physRadius;
     const altitude = this.focusAbs.y;
+    const pinned = this.pinUntil > this.time;
     for (const g of this.groups.values()) g.minD = Infinity;
     for (const rec of this.routes.values()) {
       const rd = this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ);
@@ -338,15 +417,15 @@ export class Highways implements IHighways {
         if (d < nearR) {
           if (c.state === 'idle') {
             c.state = 'queued';
-            this.jobs.push({ pri: d, key: 'chunk:' + c.key, it: this.chunkJobIter(c) });
+            this.jobs.push(this.newJob(d, 'chunk:' + c.key, this.chunkJobIter(c)));
           }
         } else if (d > nearR + 250 && c.state !== 'idle') this.unloadChunk(c);
         if (c.state === 'built') {
-          const wantPhys = d < physR && altitude < 2500;
-          if (wantPhys && !c.body && !c.physQueued) {
-            c.physQueued = true;
-            this.jobs.push({ pri: d - 2000, key: 'phys:' + c.key, it: this.physJobIter(c) });
-          } else if (!wantPhys && c.body && d > physR + 150) this.removeBody(c);
+          // (Z02: a teleport arrival pinned through isReady gets its deck colliders before the car is put there)
+          const pin = pinned && this.pinDist(c) < 120;
+          const wantPhys = (d < physR && altitude < 2500) || pin;
+          if (wantPhys && !c.body && !c.physQueued) this.queuePhys(c, pin ? -2100 : d - 2000);
+          else if (!wantPhys && c.body && d > physR + 150) this.removeBody(c);
           const shadow = d < 320;
           for (const m of c.meshes) if (m.material === this.mats.road) m.castShadow = shadow;
           if (c.group && d < c.group.minD) c.group.minD = d;
@@ -354,25 +433,180 @@ export class Highways implements IHighways {
       }
     }
     for (const g of this.groups.values()) if (g.mesh) g.mesh.castShadow = g.minD < 320;
-    // 3. far ribbon
+    // 3. far ribbon (Z02: an order-independent numeric signature of the routes in reach and their built chunks: the
+    //    old string signature allocated ~20 kB per refresh)
     const farR = (this.ctx.quality?.current?.terrainViewDistance ?? 2200) + C.farExtra;
-    const parts: string[] = [];
     const farC = Math.min(farR, C.country.farRadius);
+    let sig = 0;
     for (const rec of this.routes.values()) {
       // (R01-b: a sky-high Narrows crossing is a landmark: its far ribbon reaches as far as a highway's)
       if (this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ) > (isMinor(rec.r.cls) && !rec.r.desc.ref.sky ? farC : farR)) continue;
-      let mask = '';
-      for (const c of rec.chunks) mask += c.state === 'built' ? '1' : '0';
-      parts.push(rec.key + ':' + mask);
+      let h = rec.hash;
+      const ch = rec.chunks;
+      for (let k = 0; k < ch.length; k++) if (ch[k].state === 'built') h = Math.imul(h ^ (k + 1), 0x9e3779b1);
+      sig += h >>> 0; // (a sum of 32-bit values is exact in a double)
     }
-    const sig = parts.sort().join('|');
     if (sig !== this.farSig && (this.farT <= 0 || force) && !this.farJob) {
       this.farSig = sig;
       this.farT = 1.2;
-      this.farJob = { pri: 500, key: 'far', it: this.farJobIter(farR) };
+      this.farJob = this.newJob(500, 'far', this.farJobIter(farR));
       this.jobs.push(this.farJob);
     }
-    this.jobs.sort((a, b) => a.pri - b.pri);
+  }
+
+  private newJob(pri: number, key: string, it: Iterator<unknown, unknown>): Job {
+    return { pri, key, it, wait: 0 };
+  }
+
+  /**
+   * Z02: the focus jumped > 1.5 km from the last network scan (teleport, map, reset far away): drop the work queued
+   * for the place you left (its scans, the far ribbon around it, routes now beyond reach) and re-rank the route jobs
+   * by their distance from here, so the streamer starts on the new place at once.
+   */
+  private leftArea(fx: number, fz: number, RR: number): void {
+    if (this.netScanJob) {
+      this.dropJob(this.netScanJob);
+      this.netScanJob = null; // (a job that never started skips its finally)
+    }
+    if (this.farJob && Math.hypot(fx - this.farAx, fz - this.farAz) > 3000) {
+      this.dropJob(this.farJob);
+      this.farJob = null;
+    }
+    for (let k = this.jobs.length - 1; k >= 0; k--) {
+      const j = this.jobs[k];
+      const sg = j.seg;
+      if (!sg) continue;
+      const d = segDist(fx, fz, sg[0], sg[1], sg[2], sg[3]);
+      if (d > RR * 1.7) {
+        this.dropJob(j);
+        this.routeJobs.delete(j.key.slice(6)); // 'route:' + key
+      } else j.pri = d + (j.extra ?? 0);
+    }
+  }
+
+  /** Z02: drop a queued job (its generator's finally blocks run: scans clear their handle). */
+  private dropJob(job: Job): void {
+    const i = this.jobs.indexOf(job);
+    if (i >= 0) this.jobs.splice(i, 1);
+    try {
+      job.it.return?.(undefined);
+    } catch {
+      /* finished */
+    }
+  }
+
+  private queuePhys(c: ChunkRec, pri: number): void {
+    c.physQueued = true;
+    this.jobs.push(this.newJob(pri, 'phys:' + c.key, this.physJobIter(c)));
+  }
+
+  /** Distance from the isReady pin (ABSOLUTE) to a chunk's box. */
+  private pinDist(c: ChunkRec): number {
+    const dx = Math.max(c.minX - this.pinX, 0, this.pinX - c.maxX), dz = Math.max(c.minZ - this.pinZ, 0, this.pinZ - c.maxZ);
+    return Math.hypot(dx, dz);
+  }
+
+  /**
+   * Z02 · teleports: is the road around LOCAL (x, z) streamed in: no network scan / route / chunk / collider job left
+   * within r m (G02's warp holds until then; the colliders of a pinned point are built even beyond physRadius)?
+   */
+  isReady(x: number, z: number, r: number): boolean {
+    const o = this.ctx.origin.offset;
+    const ax = x + o.x, az = z + o.z;
+    this.pinX = ax;
+    this.pinZ = az;
+    if (this.pinUntil <= this.time) this.refreshT = 0; // first ask: plan its colliders on the next frame
+    this.pinUntil = this.time + 2;
+    const B = CONFIG.world.cityBounds;
+    const inCity = ax > B.minX - 150 && ax < B.maxX + 150 && az > B.minZ - 150 && az < B.maxZ + 150;
+    // (the highway scan may still find the road you arrive on; city streets are the world's. Country roads: a pose
+    // found on one is a registered route already, its chunks below decide)
+    if (!inCity && this.netScanJob) return false;
+    for (let k = 0; k < this.jobs.length; k++) {
+      const sg = this.jobs[k].seg;
+      if (sg && segDist(ax, az, sg[0], sg[1], sg[2], sg[3]) < r + 600) return false; // a route being generated there
+    }
+    for (const rec of this.routes.values()) {
+      const R = rec.r;
+      if (ax < R.minX - r || ax > R.maxX + r || az < R.minZ - r || az > R.maxZ + r) continue;
+      for (const c of rec.chunks) {
+        if (ax < c.minX - r || ax > c.maxX + r || az < c.minZ - r || az > c.maxZ + r) continue;
+        if (c.state !== 'built' || !c.body) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Z02: the airport cells (9 km, S02) around an ABSOLUTE rect (± 1 cell: insideAirportPad looks there) are placed;
+   * the missing ones go to the network worker, nearest the focus first. Country junctions keep off airport pads, and
+   * placing a cell on the main thread costs 3–15 ms inside one job step (the worst steps of the old hitch tour).
+   */
+  private airportsReady(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+    const nc = this.netClient;
+    if (!nc.ok || this.flushing) return true;
+    const i0 = Math.floor(minX / AP_CELL) - 1, i1 = Math.floor(maxX / AP_CELL) + 1;
+    const j0 = Math.floor(minZ / AP_CELL) - 1, j1 = Math.floor(maxZ / AP_CELL) + 1;
+    let ready = true;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        if (airportCellKnown(i, j)) continue;
+        ready = false;
+        if (!nc.isPending('airport', i, j)) nc.request('airport', i, j);
+      }
+    return ready;
+  }
+
+  /** Z02: wait (yield WAIT) until airportsReady, at most maxMs (a stuck worker must not stop the roads). */
+  private *airportGate(minX: number, minZ: number, maxX: number, maxZ: number, maxMs = 4000): Generator<unknown, void> {
+    const t0 = performance.now();
+    while (!this.flushing && !this.airportsReady(minX, minZ, maxX, maxZ) && performance.now() - t0 < maxMs) yield WAIT;
+  }
+
+  /**
+   * Z02 (ASK from T1's hitch tour): the highway lattice around (fx, fz), sliced (≤ ~0.5 ms per step), nearest first:
+   * pass 1 builds the junctions of the range + 2 rings (presentIncident's rescue rule reads the neighbours'
+   * neighbours), pass 2 the incident edges + water chords of the range + 1 ring, then edgesNearRect (all memoized by
+   * then: < 1 ms) queues the routes, exactly the set the old synchronous call queued.
+   */
+  private *netScanIter(fx: number, fz: number, RR: number): Generator<unknown, void> {
+    try {
+      const C = CONFIG.highway;
+      const r = latticeRange(fx - RR, fz - RR, fx + RR, fz + RR);
+      // the airport cells around you go to the worker at once (route jobs wait for theirs)
+      this.airportsReady(fx - 6000, fz - 6000, fx + 6000, fz + 6000);
+      const order = (ring: number): number[] => {
+        const out: number[] = [];
+        for (let j = r.j0 - ring; j <= r.j1 + ring; j++) for (let i = r.i0 - ring; i <= r.i1 + ring; i++) out.push(i, j);
+        const d = (k: number) => Math.hypot(out[k] * C.cell - fx, C.rowZ0 - out[k + 1] * C.cell - fz);
+        const idx: number[] = [];
+        for (let k = 0; k < out.length; k += 2) idx.push(k);
+        idx.sort((a, b) => d(a) - d(b));
+        const sorted: number[] = [];
+        for (const k of idx) sorted.push(out[k], out[k + 1]);
+        return sorted;
+      };
+      let t = performance.now();
+      const o2 = order(2);
+      for (let k = 0; k < o2.length; k += 2) {
+        nodeExistsIJ(o2[k], o2[k + 1]);
+        if (performance.now() - t > 0.5) {
+          yield;
+          t = performance.now();
+        }
+      }
+      const o1 = order(1);
+      for (let k = 0; k < o1.length; k += 2) {
+        if (nodeExistsIJ(o1[k], o1[k + 1])) incident(ij(o1[k], o1[k + 1]));
+        if (performance.now() - t > 0.5) {
+          yield;
+          t = performance.now();
+        }
+      }
+      for (const e of edgesNearRect(fx - RR, fz - RR, fx + RR, fz + RR, 0)) this.wantRoute(e.key, e.a, e.b, 0);
+    } finally {
+      this.netScanJob = null;
+    }
   }
 
   private wantRoute(key: string, a: string, b: string, extra: number): void {
@@ -382,7 +616,11 @@ export class Highways implements IHighways {
       this.register(cached);
       return;
     }
-    const job: Job = { pri: this.edgeDist(a, b) + extra, key: 'route:' + key, it: this.routeJobIter(key) };
+    const job = this.newJob(this.edgeDist(a, b) + extra, 'route:' + key, NO_IT);
+    const A = nodeAnyNet(a), B = nodeAnyNet(b);
+    if (A && B) job.seg = [A.x, A.z, B.x, B.z];
+    job.extra = extra;
+    job.it = this.routeJobIter(key, job);
     this.routeJobs.set(key, job);
     this.jobs.push(job);
   }
@@ -411,7 +649,7 @@ export class Highways implements IHighways {
   }
 
   /** R01: build the country junctions around (fx, fz) nearest first, then queue the country edges within CR. */
-  private *countryScanIter(fx: number, fz: number, CR: number): Generator<void, void> {
+  private *countryScanIter(fx: number, fz: number, CR: number): Generator<unknown, void> {
     try {
       const C = CONFIG.highway.country;
       // every junction a T-link choice may look at (edges within CR + 800 → highway junctions within teeReach →
@@ -427,6 +665,9 @@ export class Highways implements IHighways {
       const order = keys.map((_, i) => i).sort((a, b) => ds[a] - ds[b]);
       for (const i of order) {
         if (ds[i] > reach + cell) continue;
+        // Z02: its airport cells placed by the worker first (a main-thread placement made this one step 10–20 ms)
+        const p = parseIJ(keys[i].slice(1));
+        if (p) yield* this.airportGate((p[0] + 0.5) * cell - 1000, (p[1] + 0.5) * cell - 1000, (p[0] + 0.5) * cell + 1000, (p[1] + 0.5) * cell + 1000);
         getCNode(keys[i]);
         yield;
       }
@@ -441,30 +682,56 @@ export class Highways implements IHighways {
     }
   }
 
+  /**
+   * Run job steps, the most urgent (lowest pri) first, until budgetMs are spent. Z02: the minimum is picked every step
+   * (a few hundred jobs at most) so jobs may be queued / dropped from inside a job; a job yielding WAIT (on a worker)
+   * is skipped for the rest of this pass.
+   */
   private runJobs(budgetMs: number): void {
     const t0 = performance.now();
-    while (this.jobs.length) {
-      const job = this.jobs[0];
+    const pass = ++this.pass;
+    const jobs = this.jobs;
+    for (;;) {
+      let job: Job | null = null;
+      for (let k = 0; k < jobs.length; k++) {
+        const j = jobs[k];
+        if (j.wait !== pass && (!job || j.pri < job.pri)) job = j;
+      }
+      if (!job) break;
       const tj = performance.now();
       let done = false;
       try {
-        done = !!job.it.next().done;
+        const r = job.it.next();
+        done = !!r.done;
+        if (!done && r.value === WAIT) job.wait = pass;
       } catch (err) {
         console.error('[highways] job failed', job.key, err);
         done = true;
       }
       const dtj = performance.now() - tj;
       if (dtj > this.stats.maxJobMs) this.stats.maxJobMs = dtj;
-      const kind = job.key.slice(0, job.key.indexOf(':') + 1 || job.key.length);
-      if (dtj > (this.jobMax[kind] ?? 0)) this.jobMax[kind] = dtj;
-      if (dtj > 12) this.jobMax['slow_' + kind] = (this.jobMax['slow_' + kind] ?? 0) + 1;
-      if (done) this.jobs.shift();
+      if (dtj > 1) {
+        // (per-kind maxima for debugStats: only slow steps pay for the key slicing)
+        const kind = job.key.slice(0, job.key.indexOf(':') + 1 || job.key.length);
+        if (dtj > (this.jobMax[kind] ?? 0)) this.jobMax[kind] = dtj;
+        if (dtj > 12) this.jobMax['slow_' + kind] = (this.jobMax['slow_' + kind] ?? 0) + 1;
+      }
+      if (done) {
+        const i = jobs.indexOf(job);
+        if (i >= 0) jobs.splice(i, 1);
+      }
       if (performance.now() - t0 > budgetMs) break;
     }
     this.stats.jobsMs = performance.now() - t0;
   }
 
-  private *routeJobIter(key: string): Generator<void, void> {
+  private *routeJobIter(key: string, job: Job): Generator<unknown, void> {
+    // Z02: the airport cells its country junctions / avoid lists will look at, placed by the worker first
+    const sg = job.seg;
+    if (sg) {
+      const pad = 0.5 * Math.hypot(sg[2] - sg[0], sg[3] - sg[1]) + 2000;
+      yield* this.airportGate(Math.min(sg[0], sg[2]) - pad, Math.min(sg[1], sg[3]) - pad, Math.max(sg[0], sg[2]) + pad, Math.max(sg[1], sg[3]) + pad);
+    }
     const it = routeGen(key);
     let r = it.next();
     while (!r.done) {
@@ -492,7 +759,7 @@ export class Highways implements IHighways {
   // ───────────────────────────── route registration ─────────────────────────────
   private register(r: EdgeRoute): void {
     if (this.routes.has(r.key)) return;
-    const rec: RouteRec = { key: r.key, r, chunks: [], cells: [] };
+    const rec: RouteRec = { key: r.key, r, chunks: [], cells: [], hash: strHash(r.key) };
     // R01: country roads are light (~7k tris/km): twice the chunk length → half the meshes / draw calls
     const per = Math.max(8, Math.round((isMinor(r.cls) ? 2 : 1) * CONFIG.highway.chunkLen / r.ds));
     const nChunks = Math.max(1, Math.ceil(r.n / per));
@@ -571,7 +838,7 @@ export class Highways implements IHighways {
   }
 
   // ───────────────────────────── chunk build ─────────────────────────────
-  private *chunkJobIter(c: ChunkRec): Generator<void, void> {
+  private *chunkJobIter(c: ChunkRec): Generator<unknown, void> {
     if (c.state !== 'queued') return;
     const b = new ChunkBuilder(c.rec.r, c.i0, c.i1, c.anchor, this.mats.atlas);
     const gen = b.buildGen();
@@ -615,6 +882,10 @@ export class Highways implements IHighways {
     c.state = 'built';
     this.stats.chunks++;
     this.stats.built++;
+    // Z02: its colliders right away when you are near (no wait for the next re-plan: arrivals land on a deck)
+    const d = this.boxDist(c.minX, c.minZ, c.maxX, c.maxZ);
+    const pin = this.pinUntil > this.time && this.pinDist(c) < 120;
+    if (!c.body && !c.physQueued && ((d < CONFIG.highway.physRadius && this.focusAbs.y < 2500) || pin)) this.queuePhys(c, pin ? -2100 : d - 2000);
     const tA = performance.now();
     for (const a of out.ambient) {
       const id = this.ctx.npcs?.addAmbientSpot?.({
@@ -627,10 +898,10 @@ export class Highways implements IHighways {
     }
     const dA = performance.now() - tA;
     if (dA > (this.jobMax['npc'] ?? 0)) this.jobMax['npc'] = dA;
-    this.farSig = ''; // far ribbon gets a hole here on its next rebuild
+    this.farSig = -1; // far ribbon gets a hole here on its next rebuild
   }
 
-  private *physJobIter(c: ChunkRec): Generator<void, void> {
+  private *physJobIter(c: ChunkRec): Generator<unknown, void> {
     c.physQueued = false;
     if (c.state !== 'built' || c.body || !c.cols) return;
     const { physics } = this.ctx;
@@ -728,8 +999,8 @@ export class Highways implements IHighways {
     g.dirty = true;
     if (g.queued) return;
     g.queued = true;
-    // merged right after the running job (never sort here: runJobs shifts jobs[0] when the running job finishes)
-    this.jobs.splice(1, 0, { pri: -1500, key: 'group:' + g.key, it: this.groupJobIter(g) });
+    // merged soon (pri −1500: right after colliders near you; runJobs picks the minimum every step)
+    this.jobs.push(this.newJob(-1500, 'group:' + g.key, this.groupJobIter(g)));
   }
 
   private dropGroupMesh(g: GroupRec): void {
@@ -740,7 +1011,7 @@ export class Highways implements IHighways {
   }
 
   /** Rebuild one group's merged mesh from its members' arrays (positions re-anchored on the group cell centre). */
-  private *groupJobIter(g: GroupRec): Generator<void, void> {
+  private *groupJobIter(g: GroupRec): Generator<unknown, void> {
     g.queued = false;
     if (!g.dirty) return;
     g.dirty = false;
@@ -789,9 +1060,11 @@ export class Highways implements IHighways {
   }
 
   // ───────────────────────────── far LOD ribbon ─────────────────────────────
-  private *farJobIter(farR: number): Generator<void, void> {
+  private *farJobIter(farR: number): Generator<unknown, void> {
     const o0 = this.ctx.origin.offset;
     const ax = Math.round(this.focusAbs.x / 512) * 512, az = Math.round(this.focusAbs.z / 512) * 512;
+    this.farAx = ax;
+    this.farAz = az;
     const gb = new GeoBuf(ax, 0, az);
     const cA = rgb(0x50535c), cM = rgb(0xc9c4ba), cB = rgb(0xd8d0c0), cC = rgb(0x5a5c63);
     const P = new Array(12).fill(0);
@@ -804,8 +1077,18 @@ export class Highways implements IHighways {
     let count = 0;
     const mh = CONFIG.highway.medianHalf;
     const farC = Math.min(farR, CONFIG.highway.country.farRadius);
+    // (Z02: helpers + strip tables hoisted out of the sample loop: it allocated closures and arrays per sample)
+    let r!: EdgeRoute;
+    const pt = (k: number, l: number, h: number, o: number) => {
+      P[o] = r.x[k] - r.tz[k] * l;
+      P[o + 1] = r.y[k] - r.bank[k] * l + h;
+      P[o + 2] = r.z[k] + r.tx[k] * l;
+    };
+    const SL0 = [0, 0, 0], SL1 = [0, 0, 0], SH = [0, 0.05, 0];
+    const SC: number[][] = [cA, cM, cA];
+    const LS = [0, 0, 0, 0];
     for (const rec of this.routes.values()) {
-      const r = rec.r;
+      r = rec.r;
       const minor = isMinor(r.cls);
       if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > (minor && !r.desc.ref.sky ? farC : farR)) continue;
       // R01-b: the Narrows pylons read from afar (the chunk that owns a pylon draws the real one when it is built)
@@ -835,29 +1118,51 @@ export class Highways implements IHighways {
       const hw = halfPavedAt(r, r.L / 2);
       const neon = isNeonStyle(r.style);
       const nCode = NEON_KIND_TUBE + (minor ? NEON_MINOR : 0);
+      // the cross-section strips of this route: [l0, l1, lift, colour] (one strip for a two-lane road)
+      const nStrips = minor ? 1 : 3;
+      if (minor) {
+        SL0[0] = -hw;
+        SL1[0] = hw;
+        SH[0] = 0;
+        SC[0] = neon ? cN : cC;
+      } else {
+        SL0[0] = -hw;
+        SL1[0] = -mh;
+        SL0[1] = -mh;
+        SL1[1] = mh;
+        SL0[2] = mh;
+        SL1[2] = hw;
+        SH[0] = 0;
+        SH[1] = 0.05;
+        SH[2] = 0;
+        SC[0] = SC[2] = neon ? cN : cA;
+        SC[1] = neon ? cNM : cM;
+      }
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
         const step = 4;
         for (let i = c.i0; i < c.i1; i += step) {
           const j = Math.min(c.i1, i + step);
           if (r.kind[i] === K_TUNNEL && r.kind[j] === K_TUNNEL) continue;
-          const pt = (k: number, l: number, h: number, o: number) => {
-            P[o] = r.x[k] - r.tz[k] * l;
-            P[o + 1] = r.y[k] - r.bank[k] * l + h;
-            P[o + 2] = r.z[k] + r.tx[k] * l;
-          };
-          const strips: [number, number, number, number[]][] = neon
-            ? minor ? [[-hw, hw, 0, cN]] : [[-hw, -mh, 0, cN], [-mh, mh, 0.05, cNM], [mh, hw, 0, cN]]
-            : minor ? [[-hw, hw, 0, cC]] : [[-hw, -mh, 0, cA], [-mh, mh, 0.05, cM], [mh, hw, 0, cA]];
           if (neon) {
-            for (const side of [1, -1]) {
+            for (let side = 1; side >= -1; side -= 2) {
               const lo = side * (hw - 1.4), hi = side * hw;
-              const ls = side > 0 ? [lo, hi, hi, lo] : [hi, lo, lo, hi];
+              if (side > 0) {
+                LS[0] = lo;
+                LS[1] = hi;
+                LS[2] = hi;
+                LS[3] = lo;
+              } else {
+                LS[0] = hi;
+                LS[1] = lo;
+                LS[2] = lo;
+                LS[3] = hi;
+              }
               for (let q = 0; q < 4; q++) {
                 const k = q === 0 || q === 1 ? i : j;
-                NP[3 * q] = r.x[k] - r.tz[k] * ls[q];
-                NP[3 * q + 1] = r.y[k] - r.bank[k] * ls[q] + 0.12;
-                NP[3 * q + 2] = r.z[k] + r.tx[k] * ls[q];
+                NP[3 * q] = r.x[k] - r.tz[k] * LS[q];
+                NP[3 * q + 1] = r.y[k] - r.bank[k] * LS[q] + 0.12;
+                NP[3 * q + 2] = r.z[k] + r.tx[k] * LS[q];
                 const dq = neonDistrictAt(r.x[k], r.z[k], FAR_DQ);
                 NC[3 * q] = linC(dq.r);
                 NC[3 * q + 1] = linC(dq.g);
@@ -870,16 +1175,17 @@ export class Highways implements IHighways {
               gbN.quadX(NP, NC, NE);
             }
           }
-          for (const [l0, l1, h, col] of strips) {
+          for (let q = 0; q < nStrips; q++) {
+            const l0 = SL0[q], l1 = SL1[q], h = SH[q];
             pt(i, l0, h, 0);
             pt(i, l1, h, 3);
             pt(j, l1, h, 6);
             pt(j, l0, h, 9);
-            gb.quad(P, col);
+            gb.quad(P, SC[q]);
           }
           if (r.kind[i] === 1 && r.kind[j] === 1) {
             // bridge deck sides so viaducts read from the air
-            for (const side of [-1, 1]) {
+            for (let side = -1; side <= 1; side += 2) {
               const l = side * (hw + 0.5);
               if (side > 0) {
                 pt(i, l, -2.2, 0);
@@ -1199,17 +1505,30 @@ export class Highways implements IHighways {
 
   // ───────────────────────────── floating origin ─────────────────────────────
   private onOriginShift(dx: number, dz: number): void {
-    const seen = new Set<Vec3>();
-    const sh = (p: Vec3) => {
-      if (seen.has(p)) return;
-      seen.add(p);
+    // Z02 (ASK from T1: the Set<Vec3> dedupe cost 4.8 ms of the 8 ms shift budget): every point below is its own
+    // object by construction (graphNode / addToGraph / addPoi copy coordinates, exit nodes copy the city node's
+    // values), so plain loops shift each exactly once
+    const nodes = this.graph.nodes;
+    for (let k = 0; k < nodes.length; k++) {
+      const p = nodes[k].p;
       p.x -= dx;
       p.z -= dz;
-    };
-    // exit nodes may share the city node's coordinates by value (not by reference) — shift ours independently
-    for (const n of this.graph.nodes) sh(n.p);
-    for (const e of this.graph.edges) for (const p of e.points) sh(p);
-    for (const p of this.pois) sh(p.pose.position);
+    }
+    const edges = this.graph.edges;
+    for (let k = 0; k < edges.length; k++) {
+      const pts = edges[k].points;
+      for (let q = 0; q < pts.length; q++) {
+        const p = pts[q];
+        p.x -= dx;
+        p.z -= dz;
+      }
+    }
+    const pois = this.pois;
+    for (let k = 0; k < pois.length; k++) {
+      const p = pois[k].pose.position;
+      p.x -= dx;
+      p.z -= dz;
+    }
     void EXITS;
     // meshes (top-level) and bodies are shifted by core; absolute caches need nothing
   }
@@ -1301,15 +1620,20 @@ export class Highways implements IHighways {
   debugFlush(ms = 2000, x?: number, z?: number): number {
     const t0 = performance.now();
     if (x !== undefined && z !== undefined) this.setFocus(this.tmpV.set(x, this.focusAbs.y, z));
-    this.refresh(true);
-    let tr = performance.now();
-    while (this.jobs.length && performance.now() - t0 < ms) {
-      this.runJobs(40);
-      // re-plan often: chunks built here need their collider jobs queued (refresh does that) before far routes
-      if (this.jobs.length === 0 || performance.now() - tr > 100) {
-        this.refresh(true);
-        tr = performance.now();
+    this.flushing = true; // (nothing may wait on a worker inside this synchronous loop)
+    try {
+      this.refresh(true);
+      let tr = performance.now();
+      while (this.jobs.length && performance.now() - t0 < ms) {
+        this.runJobs(40);
+        // re-plan often: chunks built here need their collider jobs queued (refresh does that) before far routes
+        if (this.jobs.length === 0 || performance.now() - tr > 100) {
+          this.refresh(true);
+          tr = performance.now();
+        }
       }
+    } finally {
+      this.flushing = false;
     }
     return this.jobs.length;
   }

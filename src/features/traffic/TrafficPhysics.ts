@@ -362,7 +362,7 @@ export class TrafficPhysics {
       const f = sim.flags[i];
       if (!(f & F_ALIVE)) continue;
       const dx = sim.x[i] - ax, dz = sim.z[i] - az, dy = sim.y[i] + 0.8 - ay;
-      const d = Math.hypot(dx, dy, dz);
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (d > R) continue;
       const fall = 1 - d / R;
       sim.dmg[i] += fall * strength * 1.2;

@@ -223,7 +223,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     // focus / camera / player (absolute)
     this.focus(_v);
     const fx = _v.x + o.x, fz = _v.z + o.z;
-    if (Math.hypot(fx - this.lastFocus.x, fz - this.lastFocus.z) > 400) sim.refill();
+    const lfx = fx - this.lastFocus.x, lfz = fz - this.lastFocus.z;
+    if (lfx * lfx + lfz * lfz > 400 * 400) sim.refill();
     this.lastFocus.set(fx, 0, fz);
     sim.fx = fx;
     sim.fz = fz;
@@ -231,7 +232,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     sim.camX = cam.position.x + o.x;
     sim.camZ = cam.position.z + o.z;
     cam.getWorldDirection(_w);
-    const fl = Math.hypot(_w.x, _w.z) || 1;
+    const fl = Math.sqrt(_w.x * _w.x + _w.z * _w.z) || 1;
     sim.camFX = _w.x / fl;
     sim.camFZ = _w.z / fl;
     const veh = ctx.vehicle;
@@ -366,7 +367,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     const sim = this.sim, phys = this.phys;
     const empty = kindOf('carrierEmpty');
     if (sim.kind[i] !== kindOf('carrier').index) return;
-    sim.kind[i] = empty.index;
+    sim.setKind(i, empty.index);
     const q = new THREE.Quaternion(phys.qx[i], phys.qy[i], phys.qz[i], phys.qw[i]);
     const vx = (sim.x[i] - sim.px[i]) * 60, vz = (sim.z[i] - sim.pz[i]) * 60;
     const cars = [kindOf('hatch'), kindOf('coupe'), kindOf('suv'), kindOf('muscle')];
@@ -447,7 +448,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       const back = KINDS[sim.kind[i]].len * 0.42;
       l.proxy.position.set(sim.x[i] - o.x - Math.sin(yw) * back, sim.y[i] + 1.2, sim.z[i] - o.z - Math.cos(yw) * back);
       l.trailT -= dt;
-      const sp = Math.hypot(sim.x[i] - sim.px[i], sim.z[i] - sim.pz[i]) * 60;
+      const spx = sim.x[i] - sim.px[i], spz = sim.z[i] - sim.pz[i];
+      const sp = Math.sqrt(spx * spx + spz * spz) * 60;
       if (l.trailT <= 0) {
         l.trailT = sp > 2 ? 0.25 : 0.9;
         _v.set(l.proxy.position.x, sim.y[i] + 0.1, l.proxy.position.z);
@@ -603,7 +605,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       for (const r of this.net.roads) {
         if (!r?.alive || !fast(r)) continue;
         for (let i = 0; i <= r.n; i += 4) {
-          const dd = Math.hypot(r.x[i] - ax, r.z[i] - az);
+          const ddx = r.x[i] - ax, ddz = r.z[i] - az;
+          const dd = Math.sqrt(ddx * ddx + ddz * ddz);
           if (dd < bd && dd < 3000) {
             bd = dd;
             const lane = this.net.lane(r, 1, r.nF - 1)!;

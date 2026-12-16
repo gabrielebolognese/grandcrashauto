@@ -436,6 +436,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       }
       if (!this.road && this.t < 1.6) ok = false;
     }
+    // T5 hook (Z02, ASK-T1 hitch tour): highways stream in 2–6 ms slices now (no 120 ms catch-up frame): a car
+    // arriving on a routed road waits for that deck and its colliders (isReady pins them)
+    if (ok && this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && ctx.highways?.isReady) {
+      const rp = this.road?.position;
+      if (rp ? !ctx.highways.isReady(rp.x, rp.z, 40) : this.dest?.road && !ctx.highways.isReady(this.tx, this.tz, 40)) ok = false;
+    }
     // Z02-b (T1): and the destination renders smoothly (3 calm frames in a row): the arrival streaming spikes
     // (highways ~125 ms, structures ~270 ms) stay under the warp. Capped by maxWaitS (SwiftShader is never calm).
     if (ok && ctx.engine.calmFrames < 3) ok = false;

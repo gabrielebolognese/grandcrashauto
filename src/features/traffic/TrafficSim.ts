@@ -112,6 +112,8 @@ export class TrafficSim {
   tiltRoll: Float32Array;
   /** distance² to the focus (refreshed every step) */
   d2: Float32Array;
+  /** Z02: half length of each car (set with its kind: setKind): hot code reads it, no call returning a boxed double */
+  halfL: Float32Array;
 
   count = 0;
   private free: number[] = [];
@@ -228,12 +230,19 @@ export class TrafficSim {
     this.tiltYaw = F32();
     this.tiltRoll = F32();
     this.d2 = F32();
+    this.halfL = F32();
     for (let i = cap - 1; i >= 0; i--) this.free.push(i);
     net.onRemoveRoad = (r) => this.onRoadRemoved(r);
   }
 
   halfLen(i: number): number {
-    return KINDS[this.kind[i]].len * 0.5;
+    return this.halfL[i];
+  }
+
+  /** Set car i's kind (and its half length). */
+  setKind(i: number, kindIdx: number): void {
+    this.kind[i] = kindIdx;
+    this.halfL[i] = KINDS[kindIdx].len * 0.5;
   }
 
   isAlive(i: number): boolean {
@@ -313,7 +322,7 @@ export class TrafficSim {
     const i = this.free.pop();
     if (i === undefined) return -1;
     this.flags[i] = F_ALIVE;
-    this.kind[i] = kindIdx;
+    this.setKind(i, kindIdx);
     const k = KINDS[kindIdx];
     const c = k.palette[Math.floor(Math.random() * k.palette.length)];
     this.col[i * 3] = ((c >> 16) & 255) / 255;
@@ -442,7 +451,8 @@ export class TrafficSim {
     // lateral mismatch at the node → curve reach
     this.net.lanePoint(lane, lane.road.L, 0, t);
     this.net.lanePoint(nl, 0, 0, u);
-    const mis = Math.hypot(t.x - u.x, t.z - u.z);
+    const mdx = t.x - u.x, mdz = t.z - u.z;
+    const mis = Math.sqrt(mdx * mdx + mdz * mdz);
     let R = Math.max(J.box, Math.min(22, mis * 3));
     if (R < 0.5) return;
     const Rin = Math.min(R, lane.road.L * 0.45), Rout = Math.min(R, nl.road.L * 0.45);
@@ -480,23 +490,32 @@ export class TrafficSim {
     return t > 0 ? t : this.time;
   }
 
-  /** Distance from the car centre to where it must stop at the end of its lane, or Infinity. */
-  private stopDistance(i: number, lane: Lane, toEnd: number): number {
+  /**
+   * Distance from the car centre to where it must stop at the end of its lane, or Infinity, into `sdOut`. Z02: `toEnd`
+   * comes in through `sdEnd` and the result goes out through a field: a double passed to / returned from a call that
+   * is not inlined is boxed (a heap number per car per frame; 110–180 kB/s in the allocation profile).
+   */
+  private sdEnd = 0.5;
+  private sdOut = 0.5;
+  private stopDistance(i: number, lane: Lane): void {
+    const toEnd = this.sdEnd;
+    this.sdOut = Infinity;
     const r = lane.road;
     const J: Junction = lane.dir > 0 ? r.jB : r.jA;
-    if (!J.signal && !J.yieldAll) return Infinity;
-    if (this.flags[i] & F_GRANT) return Infinity;
-    const d = toEnd - J.box - 1.2 - this.halfLen(i);
-    if (d < -1) return Infinity; // already past the line
+    if (!J.signal && !J.yieldAll) return;
+    if (this.flags[i] & F_GRANT) return;
+    const d = toEnd - J.box - 1.2 - this.halfL[i];
+    if (d < -1) return; // already past the line
     if (J.signal) {
       const iEnd = lane.dir > 0 ? r.n : 0;
-      const st = this.net.signalState(J, r.tx[iEnd], r.tz[iEnd], this.signalTime());
-      if (st === 0) return Infinity;
+      const st = this.net.signalStateAt(J, Math.abs(r.tx[iEnd]) > Math.abs(r.tz[iEnd])); // (Z02: sigTime set per step)
+      if (st === 0) return;
       if (st === 1) {
         const v = this.v[i];
-        if (d < (v * v) / (2 * TRAFFIC.idm.b) * 0.9) return Infinity; // too late to stop on amber: go
+        if (d < (v * v) / (2 * TRAFFIC.idm.b) * 0.9) return; // too late to stop on amber: go
       }
-      return Math.max(0, d) + this.halfLen(i);
+      this.sdOut = Math.max(0, d) + this.halfL[i];
+      return;
     }
     // give-way / stop-sign: stop at the line, then go when the junction is free
     if (d < 2.5 && this.v[i] < 1.2) {
@@ -508,22 +527,22 @@ export class TrafficSim {
         J.holdLane = lane.id;
         J.holdUntil = now + 2.6;
         this.flags[i] |= F_GRANT;
-        return Infinity;
+        return;
       }
       J.deniedAt = now;
     }
-    return Math.max(0, d) + this.halfLen(i);
+    this.sdOut = Math.max(0, d) + this.halfL[i];
   }
 
   // ───────────────────────────── leader search ─────────────────────────────
   private findLeader(i: number, lane: Lane): void {
     const p = this.p[i];
-    const half = this.halfLen(i);
+    const half = this.halfL[i];
     let gap = Infinity, lv = 0, kind = 0, lid = -1;
     const k = this.li[i];
     if (k + 1 < lane.n) {
       const j = lane.ids[k + 1];
-      gap = this.p[j] - p - half - this.halfLen(j);
+      gap = this.p[j] - p - half - this.halfL[j];
       lv = this.v[j];
       kind = 1;
       lid = j;
@@ -564,7 +583,9 @@ export class TrafficSim {
       const v = this.v[i];
       const look = 45 + v * 3 + (v * v) / (2 * TRAFFIC.idm.b);
       if (toEnd < look && toEnd < gap + 5) {
-        const sd = this.stopDistance(i, lane, toEnd);
+        this.sdEnd = toEnd;
+        this.stopDistance(i, lane);
+        const sd = this.sdOut;
         if (sd < Infinity) {
           const g = sd - half;
           if (g < gap) {
@@ -579,7 +600,7 @@ export class TrafficSim {
           const nl = this.net.lanes[nlId];
           if (nl && nl.n > 0) {
             const j = nl.ids[0];
-            const g = toEnd + this.p[j] - half - this.halfLen(j);
+            const g = toEnd + this.p[j] - half - this.halfL[j];
             if (g < gap && g < this.sight) {
               gap = g;
               lv = this.v[j];
@@ -628,7 +649,7 @@ export class TrafficSim {
             const toEnd2 = r2.L - this.p[f2];
             if (this.v[f2] < 1 && toEnd2 > J.box + 2) continue; // waiting at its own line: not merging yet
             if (toEnd2 < toEnd || (toEnd2 === toEnd && f2 < i)) {
-              const g = toEnd - toEnd2 - half - this.halfLen(f2);
+              const g = toEnd - toEnd2 - half - this.halfL[f2];
               if (g < gap) {
                 gap = g;
                 lv = this.v[f2];
@@ -646,7 +667,19 @@ export class TrafficSim {
     this.lId = lid;
   }
 
-  private idm(v: number, v0: number, gap: number, vl: number, heavy: boolean): number {
+  /**
+   * IDM acceleration of a car at speed iV wanting iV0 behind a leader at gap iGap driving iVl → iAcc. Z02: in / out
+   * through fields (idm / desiredSpeed run per car per frame and per lane-change check: a double passed to or
+   * returned from a call that is not inlined is boxed).
+   */
+  private iV = 0.5;
+  private iV0 = 0.5;
+  private iGap = 0.5;
+  private iVl = 0.5;
+  private iAcc = 0.5;
+  private dsOut = 0.5;
+  private idm(heavy: boolean): void {
+    const v = this.iV, v0 = this.iV0, gap = this.iGap, vl = this.iVl;
     const I = TRAFFIC.idm;
     const a = heavy ? I.aHeavy : I.a;
     const T = heavy ? I.THeavy : I.T;
@@ -661,10 +694,11 @@ export class TrafficSim {
       const g = Math.max(gap, 0.1);
       acc -= a * (sStar / g) * (sStar / g);
     }
-    return acc;
+    this.iAcc = acc;
   }
 
-  private desiredSpeed(i: number, lane: Lane): number {
+  /** Desired speed of car i on lane → dsOut. */
+  private desiredSpeed(i: number, lane: Lane): void {
     let v0 = lane.road.vmax * this.v0f[i] * this.rushMult;
     if (this.crawlT[i] > 0 || TRAFFIC.density === 'jam') v0 = Math.min(v0, (TRAFFIC.jamCrawlKmh / 3.6) * this.v0f[i]);
     if (this.flags[i] & (F_PANIC | F_WRECK | F_HAZARD)) v0 = 0;
@@ -679,7 +713,7 @@ export class TrafficSim {
         }
       }
     }
-    return v0;
+    this.dsOut = v0;
   }
 
   // ───────────────────────────── the step ─────────────────────────────
@@ -687,6 +721,7 @@ export class TrafficSim {
     const t0 = performance.now();
     this.time += dt;
     this.step++;
+    this.net.sigTime = this.signalTime();
     this.refreshT -= dt;
     if (this.refreshT <= 0) {
       this.refreshT = 1;
@@ -715,7 +750,13 @@ export class TrafficSim {
       }
       this.findLeader(i, lane);
       const heavy = KINDS[this.kind[i]].heavy;
-      let a = this.idm(this.v[i], this.desiredSpeed(i, lane), this.lGap, this.lV, heavy);
+      this.desiredSpeed(i, lane);
+      this.iV = this.v[i];
+      this.iV0 = this.dsOut;
+      this.iGap = this.lGap;
+      this.iVl = this.lV;
+      this.idm(heavy);
+      let a = this.iAcc;
       if (f & F_REVERSE) a = 0;
       // reaction delay: a sudden need to brake hard is acted on only after the driver notices (longer in bad
       // weather); an imminent collision (time to impact < 1.1 s) is reflex, no delay
@@ -790,7 +831,7 @@ export class TrafficSim {
       if (nl && !(f & F_CURVE) && this.p[i] > lane.road.L - 26) this.buildCurve(i, lane, nl);
       // end of lane
       if (this.p[i] >= lane.road.L) {
-        const blocked = nl && nl.n > 0 ? this.p[nl.ids[0]] - this.halfLen(nl.ids[0]) - this.halfLen(i) - (this.p[i] - lane.road.L) < 0.3 : false;
+        const blocked = nl && nl.n > 0 ? this.p[nl.ids[0]] - this.halfL[nl.ids[0]] - this.halfL[i] - (this.p[i] - lane.road.L) < 0.3 : false;
         if (nl && nl.road.alive && blocked) {
           this.p[i] = lane.road.L - 0.01;
           this.v[i] = 0;
@@ -885,8 +926,8 @@ export class TrafficSim {
   pose(i: number): void {
     const lane = this.net.lanes[this.lane[i]];
     if (!lane) return;
-    const t = this.tmp;
-    const lcK = this.lcT[i] < 1 ? 1 - smooth(this.lcT[i]) : 0;
+    const lt = this.lcT[i];
+    const lcK = lt < 1 ? (lt <= 0 ? 1 : 1 - lt * lt * (3 - 2 * lt)) : 0;
     const extra = this.lcFrom[i] * lcK + this.swerve[i];
     let yawOff = 0;
     if (this.flags[i] & F_CURVE && this.p[i] >= this.cStart[i]) {
@@ -896,7 +937,7 @@ export class TrafficSim {
       let x = a * a * x0 + 2 * a * u * x1 + u * u * x2;
       let z = a * a * z0 + 2 * a * u * z1 + u * u * z2;
       let tx = 2 * a * (x1 - x0) + 2 * u * (x2 - x1), tz = 2 * a * (z1 - z0) + 2 * u * (z2 - z1);
-      const tl = Math.hypot(tx, tz) || 1;
+      const tl = Math.sqrt(tx * tx + tz * tz) || 1; // (Z02: no Math.hypot in per-frame code: it allocates)
       tx /= tl;
       tz /= tl;
       if (extra) {
@@ -910,18 +951,44 @@ export class TrafficSim {
       this.pitch[i] = 0;
       this.roll[i] = 0;
     } else {
-      this.net.lanePoint(lane, this.p[i], extra, t);
-      this.x[i] = t.x;
-      this.z[i] = t.z;
-      this.y[i] = t.y;
+      // Lanes.lanePoint (+ sample) written out here: this runs per car per frame and a call taking the doubles p /
+      // extra (not inlined) boxed them (Z02: ~210 kB/s in the allocation profile). Keep it in step with Lanes.sample.
+      const r = lane.road, dir = lane.dir;
+      const pp = this.p[i];
+      const s = dir > 0 ? pp : r.L - pp;
+      const f = Math.max(0, Math.min(r.n - 1e-6, s / r.ds));
+      const k = Math.floor(f), u = f - k;
+      let x = r.x[k] + (r.x[k + 1] - r.x[k]) * u;
+      let z = r.z[k] + (r.z[k + 1] - r.z[k]) * u;
+      let y = r.y[k] + (r.y[k + 1] - r.y[k]) * u;
+      let tx = r.tx[k] + (r.tx[k + 1] - r.tx[k]) * u, tz = r.tz[k] + (r.tz[k + 1] - r.tz[k]) * u;
+      const tl = Math.sqrt(tx * tx + tz * tz) || 1;
+      tx /= tl;
+      tz /= tl;
+      const bank = r.bank ? r.bank[k] + (r.bank[k + 1] - r.bank[k]) * u : 0;
+      const grade = (r.y[k + 1] - r.y[k]) / r.ds;
+      if (s < 0) {
+        x += r.tx[0] * s;
+        z += r.tz[0] * s;
+      } else if (s > r.L) {
+        x += r.tx[r.n] * (s - r.L);
+        z += r.tz[r.n] * (s - r.L);
+      }
+      const l = dir * (lane.lat + extra); // signed lateral in the +s frame
+      x += -tz * l;
+      z += tx * l;
+      y -= bank * l;
+      this.x[i] = x;
+      this.z[i] = z;
+      this.y[i] = y;
       if (lcK > 0) {
         // heading follows the lateral drift of a lane change
-        const dl = (this.lcFrom[i] * 6 * this.lcT[i] * (1 - this.lcT[i])) / TRAFFIC.mobil.duration;
+        const dl = (this.lcFrom[i] * 6 * lt * (1 - lt)) / TRAFFIC.mobil.duration;
         yawOff = -Math.atan2(dl, Math.max(2, this.v[i]));
       }
-      this.yaw[i] = Math.atan2(t.tx, t.tz) + yawOff;
-      this.pitch[i] = -Math.atan(t.grade);
-      this.roll[i] = t.bank * 0.8;
+      this.yaw[i] = Math.atan2(tx * dir, tz * dir) + yawOff;
+      this.pitch[i] = -Math.atan(grade * dir);
+      this.roll[i] = bank * dir * 0.8;
     }
     if (this.bT[i] > 0) {
       const k = this.bT[i] / 1.2;
@@ -943,8 +1010,9 @@ export class TrafficSim {
     const M = TRAFFIC.mobil, I = TRAFFIC.idm;
     const heavy = KINDS[this.kind[i]].heavy;
     const v = this.v[i];
-    const half = this.halfLen(i);
-    const v0 = this.desiredSpeed(i, lane);
+    const half = this.halfL[i];
+    this.desiredSpeed(i, lane);
+    const v0 = this.dsOut;
     // forced: a closure ahead in this lane
     let forced = 0;
     const c = lane.closures;
@@ -971,7 +1039,7 @@ export class TrafficSim {
       const fol = lo > 0 ? tl.ids[lo - 1] : -1;
       let gapL = Infinity, vL = v;
       if (lead >= 0) {
-        gapL = this.p[lead] - p - half - this.halfLen(lead);
+        gapL = this.p[lead] - p - half - this.halfL[lead];
         vL = this.v[lead];
       }
       for (let o = 0; o < tl.nObs; o++) {
@@ -982,13 +1050,28 @@ export class TrafficSim {
         }
       }
       let gapF = Infinity;
-      if (fol >= 0) gapF = p - this.p[fol] - half - this.halfLen(fol);
+      if (fol >= 0) gapF = p - this.p[fol] - half - this.halfL[fol];
       if (gapL < I.s0 + 1 || gapF < I.s0 + 1.5) continue;
-      const accNew = this.idm(v, v0, gapL, vL, heavy);
+      this.iV = v;
+      this.iV0 = v0;
+      this.iGap = gapL;
+      this.iVl = vL;
+      this.idm(heavy);
+      const accNew = this.iAcc;
       let folGain = 0;
       if (fol >= 0 && !(this.flags[fol] & (F_WRECK | F_PHYS))) {
         const vf = this.v[fol];
-        const accFolNew = this.idm(vf, this.net.lanes[this.lane[fol]] ? this.desiredSpeed(fol, tl) : vf, gapF, v, KINDS[this.kind[fol]].heavy);
+        let v0f = vf;
+        if (this.net.lanes[this.lane[fol]]) {
+          this.desiredSpeed(fol, tl);
+          v0f = this.dsOut;
+        }
+        this.iV = vf;
+        this.iV0 = v0f;
+        this.iGap = gapF;
+        this.iVl = v;
+        this.idm(KINDS[this.kind[fol]].heavy);
+        const accFolNew = this.iAcc;
         if (accFolNew < -M.safeDecel) continue;
         folGain = accFolNew - this.acc[fol];
       }
@@ -1101,7 +1184,7 @@ export class TrafficSim {
     if (!ol) return;
     const ox = this.x[i], oz = this.z[i], oyaw = this.yaw[i];
     const p = Math.max(0, Math.min(r.L, r.L - this.p[i]));
-    for (let q = 0; q < ol.n; q++) if (Math.abs(this.p[ol.ids[q]] - p) < this.halfLen(ol.ids[q]) + this.halfLen(i) + 3) return;
+    for (let q = 0; q < ol.n; q++) if (Math.abs(this.p[ol.ids[q]] - p) < this.halfL[ol.ids[q]] + this.halfL[i] + 3) return;
     this.place(i, ol, p, 2);
     this.swerveTo[i] = 0;
     this.swerve[i] = 0;
@@ -1183,7 +1266,8 @@ export class TrafficSim {
       const lanes = r.nF + r.nB;
       const step = Math.max(1, Math.round(16 / r.ds));
       for (let i = 0; i <= r.n; i += step) {
-        const d = Math.hypot(r.x[i] - this.fx, r.z[i] - this.fz);
+        const ex = r.x[i] - this.fx, ez = r.z[i] - this.fz;
+        const d = Math.sqrt(ex * ex + ez * ez);
         if (d > R) continue;
         r.inLen += step * r.ds;
         bins[Math.min(bins.length - 1, Math.floor(d / binW))] += step * r.ds * lanes;
@@ -1304,8 +1388,8 @@ export class TrafficSim {
     const vmax = lane.road.vmax;
     const need = minGap >= 0 ? minGap : Math.max(TRAFFIC.idm.s0 + 2, vmax * 0.9);
     let gapL = Infinity;
-    if (lead >= 0) gapL = this.p[lead] - p - half - this.halfLen(lead);
-    if (fol >= 0 && p - this.p[fol] - half - this.halfLen(fol) < need * 0.8) return -1;
+    if (lead >= 0) gapL = this.p[lead] - p - half - this.halfL[lead];
+    if (fol >= 0 && p - this.p[fol] - half - this.halfL[fol] < need * 0.8) return -1;
     if (gapL < need) return -1;
     const i = this.alloc(kindIdx);
     if (i < 0) return -1;

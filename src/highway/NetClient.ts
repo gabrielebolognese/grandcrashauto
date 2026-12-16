@@ -3,9 +3,14 @@ import { reportError } from '../core/debugOverlay';
 import { narrowsCellCompute, primeNarrowsCell, type NarrowsCrossing } from './net/narrows';
 import { primeSiteGateCell, siteGateCellCompute } from './net/siteGates';
 import type { SpurGate } from './net/spurs';
+import { airportSiteAtCell, primeAirportCell, type AirportSite } from '../features/airports/gen';
 
-/** What the network worker computes per cell: W01 narrows crossings (R01-b) or structure-site spur gates (R01-c). */
-export type NetCellKind = 'narrows' | 'sites';
+/**
+ * What the network worker computes per cell: W01 narrows crossings (R01-b), structure-site spur gates (R01-c) or (Z02)
+ * an S02 airport lattice cell (9 km): country junctions keep off airport pads, and placing a cell costs 3–15 ms, so the
+ * streamer has the worker place the cells around it before its jobs need them.
+ */
+export type NetCellKind = 'narrows' | 'sites' | 'airport';
 
 /**
  * R01-b · main-thread side of the road-network discovery worker (netWorker.ts): ≤ 2 cells in flight (Narrows cells
@@ -19,15 +24,18 @@ export class NetClient {
   private w: Worker | null = null;
   /** "<kind>:i_j" → performance.now() when posted */
   private pending = new Map<string, number>();
+  /** Z02: airport cells in flight (their own budget of 2, beside narrows + sites) */
+  private airportsInFlight = 0;
   private idle = 0;
   private timeouts = 0;
   private fallbackT = 0;
-  readonly stats = { cells: 0, sites: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
+  readonly stats = { cells: 0, sites: 0, airports: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
 
   constructor(private onCell: (kind: NetCellKind, i: number, j: number) => void) {}
 
+  /** Narrows + site cells in flight (airport cells have their own budget). */
   get inFlight(): number {
-    return this.pending.size;
+    return this.pending.size - this.airportsInFlight;
   }
 
   isPending(kind: NetCellKind, i: number, j: number): boolean {
@@ -65,22 +73,26 @@ export class NetClient {
       this.fallbackT = 0.6;
       try {
         if (kind === 'narrows') narrowsCellCompute(i, j);
-        else siteGateCellCompute(i, j);
+        else if (kind === 'sites') siteGateCellCompute(i, j);
+        else airportSiteAtCell(i, j);
         this.stats.mainThread++;
       } catch (err) {
         if (this.stats.errors++ < 3) reportError(`[highways] ${kind} cell ${i}_${j} failed`, err);
         if (kind === 'narrows') primeNarrowsCell(i, j, [], CONFIG.game.seed);
-        else primeSiteGateCell(i, j, [], CONFIG.game.seed);
+        else if (kind === 'sites') primeSiteGateCell(i, j, [], CONFIG.game.seed);
+        else primeAirportCell(i, j, null, CONFIG.game.seed);
       }
       this.onCell(kind, i, j);
       return true;
     }
-    if (this.pending.size >= 2) return false;
-    const w = this.ensure();
-    if (!w) return false;
+    const air = kind === 'airport';
+    if (air ? this.airportsInFlight >= 2 : this.pending.size - this.airportsInFlight >= 2) return false;
     const k = `${kind}:${i}_${j}`;
     if (this.pending.has(k)) return true;
+    const w = this.ensure();
+    if (!w) return false;
     this.pending.set(k, performance.now());
+    if (air) this.airportsInFlight++;
     this.idle = 0;
     try {
       w.postMessage({ type: kind, i, j, seed: CONFIG.game.seed });
@@ -93,10 +105,18 @@ export class NetClient {
   }
 
   private handle(m: { type?: string; i: number; j: number; seed: number; list: unknown; error?: string; ms: number }): void {
-    if (!m || (m.type !== 'narrows' && m.type !== 'sites')) return;
+    if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport')) return;
     const kind: NetCellKind = m.type;
-    this.pending.delete(`${kind}:${m.i}_${m.j}`);
+    if (this.pending.delete(`${kind}:${m.i}_${m.j}`) && kind === 'airport') this.airportsInFlight--;
     if (m.seed !== CONFIG.game.seed) return; // another world meanwhile: the streamer asks again
+    if (kind === 'airport') {
+      // (an error: placed on the main thread when a job needs it, as before)
+      if (m.error) {
+        if (this.stats.errors++ < 3) reportError(`[highways] airport cell ${m.i}_${m.j} failed in the worker`, m.error);
+      } else primeAirportCell(m.i, m.j, (m.list as AirportSite | null) ?? null, m.seed);
+      this.stats.airports++;
+      return; // the waiting jobs poll airportCellKnown: no re-plan needed
+    }
     let list = m.list;
     if (m.error) {
       if (this.stats.errors++ < 3) reportError(`[highways] ${kind} cell ${m.i}_${m.j} failed in the worker`, m.error);
@@ -123,6 +143,7 @@ export class NetClient {
       for (const [k, t] of this.pending)
         if (now - t > 12000) {
           this.pending.delete(k);
+          if (k.startsWith('airport:')) this.airportsInFlight--;
           if (++this.timeouts >= 3) {
             reportError('[highways] network worker stopped answering: Narrows / site gates on the main thread');
             this.fail();
@@ -144,11 +165,13 @@ export class NetClient {
     this.w?.terminate();
     this.w = null;
     this.pending.clear();
+    this.airportsInFlight = 0;
   }
 
   dispose(): void {
     this.w?.terminate();
     this.w = null;
     this.pending.clear();
+    this.airportsInFlight = 0;
   }
 }

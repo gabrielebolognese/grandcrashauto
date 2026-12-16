@@ -122,7 +122,8 @@ export function parseIJ(key: string): [number, number] | null {
   return [Number(key.slice(0, c)), Number(key.slice(c + 1))];
 }
 
-const ij = (i: number, j: number) => `${i},${j}`;
+/** Lattice junction key of (i, j). */
+export const ij = (i: number, j: number) => `${i},${j}`;
 
 /** The Lake City shore keeps its part-3 coastal nodes on row 0 up to this column / on column −1 up to this row. */
 const SHORE_I1 = 2;
