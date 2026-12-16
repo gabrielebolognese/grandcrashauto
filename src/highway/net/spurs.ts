@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { airportGate, airportSitesInRect, knownAirportSitesInRect, type AirportSite } from '../../features/airports/gen';
 import { checkSeed, onSeedChange } from './terrainSample';
-import { chordWater, getNode, latticeRange, type EdgeClass, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
+import { chordWater, getNode, latticeRange, presentIncident, type EdgeClass, type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode } from './lattice';
 import { cNodeFrame, cNodeY, ccfg, countryCellKeys, countryHalf, getCNode, hwJunctionTangent, isCountryNode } from './country';
 import { len2 } from '../../core/math';
 
@@ -129,6 +129,8 @@ export function spurOf(g: SpurGate): EdgeRef | null {
     // in front of the gate (a spur never wraps around its own site)
     if ((c2.n.x - g.x) * g.dirX + (c2.n.z - g.z) * g.dirZ < -0.2 * d) continue;
     if (Math.abs(cNodeY(c2.key) - g.y) > G * Math.max(0, d - 80)) continue; // too steep: next candidate
+    // an isolated highway junction (every highway edge absent) is no way out: next candidate
+    if (!isCountryNode(c2.key) && presentIncident(c2.key).length === 0) continue;
     const key = `${g.key}>${c2.key}`;
     const water = chordWater(key, g, c2.n);
     if (water > 260) continue;

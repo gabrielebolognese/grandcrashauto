@@ -544,22 +544,30 @@ export function nodeY(key: string, round = RELAX_ROUNDS): number {
 // ───────────────────────────── node frames ─────────────────────────────
 const CLASS_RANK: Record<EdgeClass, number> = { trunk: 2, branch: 1, link: 0, country: -1, spur: -2 };
 
-/** Departure direction/grade/linear-zone of every present edge at a node. */
+/**
+ * Departure direction/grade/linear-zone of every present edge at a node. EMPTY for a junction without present edges
+ * (every neighbour across water / missing and nothing to rescue: an isolated junction) or a key that is no node:
+ * callers (T-links, spur joins, edge descriptors) read that as "no highway here" — a pure query never throws.
+ */
 export function nodeFrame(key: string): Map<string, EdgeEnd> {
   checkSeed();
   const c = frameCache.get(key);
   if (c) return c;
-  const n = getNode(key)!;
-  const C = cfg();
-  const edges = presentIncident(key);
   const out = new Map<string, EdgeEnd>();
+  const n = getNode(key);
+  if (!n) return out;
+  const C = cfg();
   const lanesOf = (e: EdgeRef) => (e.cls === 'link' ? 2 : C.lanes);
-  const u = edges.map((e) => {
-    const o = getNode(otherEnd(e, key))!;
+  const u: { e: EdgeRef; o: MNode; x: number; z: number; d: number }[] = [];
+  for (const e of presentIncident(key)) {
+    const o = getNode(otherEnd(e, key));
+    if (!o) continue;
     const dx = o.x - n.x, dz = o.z - n.z, l = len2(dx, dz) || 1;
-    return { e, o, x: dx / l, z: dz / l, d: l };
-  });
-  if (n.fixedDir) {
+    u.push({ e, o, x: dx / l, z: dz / l, d: l });
+  }
+  if (u.length === 0) {
+    // isolated junction: no frame (the 3+ branch below would read u[0] / u[1])
+  } else if (n.fixedDir) {
     for (const it of u) out.set(it.e.key, { dir: n.fixedDir, grade: 0, lin: key === 'xW' || key === 'xA' ? 25 : 170, main: true, fork: 0, lanes: 2, exit: true });
   } else if (u.length === 1) {
     out.set(u[0].e.key, { dir: { x: u[0].x, z: u[0].z }, grade: 0, lin: 120, main: true, fork: 0, lanes: lanesOf(u[0].e), exit: false });
@@ -622,7 +630,8 @@ export function edgeDesc(key: string): EdgeDesc | null {
   if (!ref) return null;
   const a = getNode(ref.a), b = getNode(ref.b);
   if (!a || !b) return null;
-  const endA = nodeFrame(a.key).get(key)!, endB = nodeFrame(b.key).get(key)!;
+  const endA = nodeFrame(a.key).get(key), endB = nodeFrame(b.key).get(key);
+  if (!endA || !endB) return null;
   const d: EdgeDesc = { ref, a, b, ya: nodeY(a.key), yb: nodeY(b.key), endA, endB, lanes: ref.cls === 'link' ? 2 : cfg().lanes };
   descCache.set(key, d);
   trimCaches();

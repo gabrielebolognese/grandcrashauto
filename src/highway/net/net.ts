@@ -40,16 +40,31 @@ export interface NetQuery {
   spurs?: boolean;
   /** spurs: only sites that are already known (main thread: never run a site placement) */
   known?: boolean;
+  /** each class on its own: a class whose query throws is reported here and skipped (the others still come back);
+   * without it a throw propagates */
+  onError?: (cls: string, err: unknown) => void;
 }
 
 /** Present edges of every class near an ABSOLUTE rectangle. */
 export function allEdgesNearRect(minX: number, minZ: number, maxX: number, maxZ: number, reach: number, q?: NetQuery): EdgeRef[] {
-  const out = edgesNearRect(minX, minZ, maxX, maxZ, reach);
+  const out: EdgeRef[] = [];
+  const add = (cls: string, fn: () => EdgeRef[]) => {
+    if (!q?.onError) {
+      for (const e of fn()) out.push(e);
+      return;
+    }
+    try {
+      for (const e of fn()) out.push(e);
+    } catch (err) {
+      q.onError(cls, err);
+    }
+  };
+  add('highways', () => edgesNearRect(minX, minZ, maxX, maxZ, reach));
   if (q?.country !== false) {
-    for (const e of countryEdgesNearRect(minX, minZ, maxX, maxZ, reach)) out.push(e);
+    add('country roads', () => countryEdgesNearRect(minX, minZ, maxX, maxZ, reach));
     if (q?.spurs !== false) {
-      for (const e of spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)) out.push(e);
-      for (const e of narrowsEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)) out.push(e);
+      add('spurs', () => spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
+      add('narrows', () => narrowsEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
     }
   }
   return out;

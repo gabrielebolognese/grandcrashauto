@@ -1,11 +1,23 @@
 import type { CorridorSegment } from '../../core/genTypes';
 import { allEdgesNearRect } from './net';
-import { KIND_NAMES, getRoute } from './route';
-import { checkSeed } from './terrainSample';
+import { KIND_NAMES, getRoute, type EdgeRoute } from './route';
+import { checkSeed, onSeedChange } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
 import { chainPadSegments } from '../../features/chain/gen';
 import { farmPadSegments } from '../../features/farms/gen';
 import { townPadSegments } from '../../features/towns/gen';
+
+/** Route keys whose generation threw on this thread: skipped from then on (a throwing route would re-route each query). */
+const FAILED = new Set<string>();
+onSeedChange(() => FAILED.clear());
+let reported = 0;
+
+/** A few warnings per thread (with the stack): failures stay visible without flooding the console. */
+function report(what: string, err: unknown): void {
+  if (reported >= 4) return;
+  reported++;
+  console.warn(`[corridors] ${what} failed: skipped (the rest of the rect still carves)`, err);
+}
 
 /**
  * Highway corridor segments intersecting an ABSOLUTE rectangle (PURE, deterministic from CONFIG.game.seed and
@@ -27,8 +39,19 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   // R01: country roads too (terrain carving, map tiles) — except on huge rectangles (zoomed-out map tiles), where
   // they would be sub-pixel and cost thousands of routes
   const country = Math.max(maxX - minX, maxZ - minZ) <= 24000;
-  for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country })) {
-    const r = getRoute(e.key);
+  // every road class and every route on its own (ASK-T4-mxqbfyts): one bad junction / route never costs the rect
+  // its other corridors (terrain workers would lose all carving there, B26's main-thread trunks their road clearance)
+  for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country, onError: report })) {
+    if (FAILED.has(e.key)) continue;
+    let r: EdgeRoute | null;
+    try {
+      r = getRoute(e.key);
+    } catch (err) {
+      FAILED.add(e.key);
+      if (FAILED.size > 2000) FAILED.clear();
+      report(`route ${e.key}`, err);
+      continue;
+    }
     if (!r) continue;
     if (r.maxX < minX || r.minX > maxX || r.maxZ < minZ || r.minZ > maxZ) continue;
     const s = r.segs;

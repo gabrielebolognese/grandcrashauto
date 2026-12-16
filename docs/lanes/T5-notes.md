@@ -451,7 +451,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Chaos → Towns → Break the nearest buildings; Codex pitch + S05.md updated (filmable "Voxel pop", "Cul-de-sac
     traffic").
 
+- **corridorsInRect hardening (ASK-T4-mxqbfyts)**: root cause = ISOLATED highway junctions (`getNode` ok, every
+  lattice edge absent by the water / dry-land rules; ~14 within ±130 km, e.g. `-1,75` at (−4598, −298547)).
+  `lattice.ts nodeFrame` read `u[0]`/`u[1]` of an empty list in its 3+ branch → any country query whose T-link search
+  (`incidentC → teeLinks → hwMainDir`) reached one threw, and the WHOLE rect lost its corridors (terrain carving in
+  the workers, map tiles, B26's main-thread trunk clearance). Now: `nodeFrame` = empty map for isolated / unknown
+  nodes (hwMainDir → null → no T-links), `edgeDesc` null on a missing end, `spurOf` skips isolated highway junctions,
+  `allEdgesNearRect` `q.onError` = per-class try (one class failing keeps the others), `corridorsInRect` per-route
+  try + per-thread `FAILED` set + ≤ 4 `[corridors]` warnings per thread. Node probes `.smoke/t4ask/` (`shim.ts` fakes
+  window/document = main-thread mode for towns / farms; `iso.ts` lists isolated junctions; `sweep.ts` random rects).
+  Main-thread cost stays: an uncached area routes synchronously (cold node: 1–15 s for the first query).
+
 ## Gotchas
+- Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
+  index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
 - S05-b: never import towns/gen from `src/highway/net/*` (towns/gen imports route.ts): use `TOWN_HOOK` (townHook.ts).
   Lanes / Highways / chunkBuild may import towns/gen (main thread). A traffic road key 'h:<route>' may be a GROUP
   (pieces `#k` + town streets): look roads up through `groups`, never `byKey.get('h:…')` alone.
