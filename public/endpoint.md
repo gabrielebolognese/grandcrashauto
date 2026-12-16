@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 536 · 2026-12-16
+Endpoint version: 537 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4537,7 +4537,9 @@ storm, titans…) get their own pavement / line / verge colours on the plain asp
 - **Ice bridges** (ice): icicles hang off both deck edges; ice debris.
 - **Chain bridges** (chain, floating isles): a plank deck hung from two iron chains slung between timber towers at
   every support, with a chain handrail and glowing lanterns on the towers. The deck, chains and hangers **sway in the
-  wind** (more wind = more sway; the physics deck stays fixed). Wooden debris.
+  wind** (more wind = more sway; the physics deck stays fixed). Wooden debris. **Shoot the chains:** each bay's two
+  main chains are damage targets (a rocket or a burst of gunfire cuts one: sparks + "CHAIN CUT"); cut both and that
+  bay's deck drops ("BOTH CHAINS CUT · THE SPAN DROPS").
 - **Timber trestles** (timber): plank decks on X-braced timber piers.
 
 From a plane every style reads in its own colours (the far road ribbons take the style's pavement / structure colours).
@@ -4572,6 +4574,8 @@ Filmable scenes:
 - "Ice slide": `drive style ice speed 35; wait 3` then steer hard: the car slides on the ice between the snowbanks.
 - "Shatter road": `drive style crystal bridge speed 14; wait 4; brake` then `fly viper target bridge` (or `explode` on
   the deck): the fracture net glows, the arch bursts into shards, the deck drops into the gorge.
+- "Cut the chains": `drive style chain bridge speed 10; wait 5; brake` then fire at one chain, then the other: the
+  deck between the towers falls away under the car.
 - "Swaying chain bridge": `weather storm; drive style chain bridge speed 12; wait 8` (the deck and chains swing in
   the storm wind; the towers' lanterns glow at night).
 - "Crystal night": `night; drive style crystal speed 30; wait 10` (glowing seams, sparkles, shard clusters).
@@ -7177,6 +7181,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v537 · 2026-12-16:** Each bay of a plank-and-chain bridge hangs from two chains you can shoot or blast: cut one for a warning, cut both and the deck between the towers drops. Try: god menu World → Roads → 'Chain bridge between the floating isles', stop on the deck, then fire at the chains.
 
 - **v536 · 2026-12-16:** A 9 km rail loop north-east of the city with freight, passenger and express trains. Tab ▸ Become ▸ Other ▸ Locomotive to drive one (W/S lever, Space e-brake, H horn, V runaway), or Tab ▸ Chaos ▸ Trains ▸ Freight vs tanker truck to watch one plough a tanker and fold into an accordion.
 

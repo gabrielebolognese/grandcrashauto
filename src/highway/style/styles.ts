@@ -289,6 +289,14 @@ export const NEON_VARIANT = 16;
 export const LOOK_VARIANT: Readonly<Record<RoadLook, number>> = { neon: 0, candy: 1, ice: 2, crystal: 3, plank: 4, paint: -1 };
 export const VARIANT_COUNT = 5;
 
+/** R02 chain bridges: tower / chain height above the deck at the supports and the chains' lowest point mid-bay (m). */
+export const CHAIN_BRIDGE = { h: 11, low: 1.6 } as const;
+/** Chain height above the deck at fraction u (0..1) of a bay. */
+export function chainHeightAt(u: number): number {
+  const k = 2 * u - 1;
+  return CHAIN_BRIDGE.low + (CHAIN_BRIDGE.h - CHAIN_BRIDGE.low) * k * k;
+}
+
 /** Shipped presets by id. */
 export const ROAD_STYLE_PRESETS: Readonly<Record<string, RoadStyle>> = {
   asphalt: ASPHALT, neon: NEON_STYLE, ice: ICE, crystal: CRYSTAL, candy: CANDY, bone: BONE, chain: CHAIN, timber: TIMBER,

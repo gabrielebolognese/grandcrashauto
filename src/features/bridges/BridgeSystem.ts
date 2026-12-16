@@ -9,8 +9,8 @@ import { halfPavedAt, isSuspension, pylonHeightOf, type EdgeRoute } from '../../
 import { CONFIG } from '../../config';
 import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
-import type { DamageHit, DamageMaterial } from '../damage/types';
-import { roadStyle } from '../../highway/style/styles';
+import type { DamageHit, DamageMaterial, DestructibleHandle } from '../damage/types';
+import { chainHeightAt, roadStyle } from '../../highway/style/styles';
 import { crackRoads } from '../../highway/style/neonMaterial';
 import type { ShipInfo } from '../ships/types';
 import { BRIDGES } from './config';
@@ -65,7 +65,13 @@ export interface Section {
   look: DamageMaterial;
   col: number;
   crystal: boolean;
+  /** R02 chain bridges: the D01 chain targets of this section (span, side ±1) + cut bits per span (1 = +l, 2 = −l) */
+  chains: { h: DestructibleHandle; span: number; side: number }[] | null;
+  cut: Map<number, number> | null;
 }
+
+/** R02: D01 hit points of one chain of a chain-bridge bay (a rocket or a burst of gunfire cuts it). */
+const CHAIN_HP = 90;
 
 /** R02: debris look + colour of a bridge in a road style. */
 function styleDebris(id: string): { look: DamageMaterial; col: number; crystal: boolean } {
@@ -250,7 +256,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const links: LinkDef[] = [];
     const segs: Seg[] = [];
     const sd = styleDebris(r.style);
-    const sec = { bc, cu, run: ri, segs, alive: true, down: 0, look: sd.look, col: sd.col, crystal: sd.crystal } as unknown as Section;
+    const sec = { bc, cu, run: ri, segs, alive: true, down: 0, look: sd.look, col: sd.col, crystal: sd.crystal, chains: null, cut: null } as unknown as Section;
     const write = (i: number, m: THREE.Matrix4 | null) => this.onWrite(sec, i, m);
     let minY = Infinity, maxH = 0, water = false, len = 0;
     // 1 · deck pieces (box: road surface down to the deck soffit, as wide as the fascias)
@@ -348,6 +354,13 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     void len;
     void minY;
     this.sections.push(sec);
+    if (roadStyle(r.style).bridge === 'chain') {
+      try {
+        this.addChains(sec, pieces);
+      } catch (err) {
+        reportError('[bridges] chain targets failed', err);
+      }
+    }
     this.stats.sections = this.sections.length;
     for (const g of segs) {
       if (g.kind === K_DECK) this.stats.pieces++;
@@ -366,6 +379,8 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   private dropSection(s: Section): void {
     if (!s.alive) return;
     s.alive = false;
+    if (s.chains) for (const c of s.chains) c.h.unregister(); // R02
+    s.chains = null;
     for (let k = this.zip.length - 1; k >= 0; k--) if (this.zip[k].sec === s) this.zip.splice(k, 1);
     for (const g of s.segs) {
       if (g.inst >= 0 || g.geoId >= 0) this.stand.remove(g.geoId, g.inst);
@@ -693,6 +708,94 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       this.toastT = this.clock;
       this.ctx.events.emit('toast', { text: '💎 THE CRYSTAL ARCH SHATTERS', ms: 2400 });
     }
+  }
+
+  /**
+   * R02 · chain bridges: each bay's two main chains (over this section's pieces) are D01 targets. Cut one: sparks, a
+   * clank, a warning; cut both: every deck piece of that bay lets go (D03 breakSegment) and the span drops.
+   */
+  private addChains(sec: Section, pieces: number[]): void {
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    const r = sec.bc.r, plan = sec.bc.plan, run = plan.runs[sec.run];
+    const o = this.ctx.origin.offset;
+    const spans = new Map<number, [number, number]>();
+    for (const k of pieces) {
+      const sp = plan.pSpan[k];
+      const cur = spans.get(sp);
+      if (!cur) spans.set(sp, [plan.p0[k], plan.p1[k]]);
+      else {
+        cur[0] = Math.min(cur[0], plan.p0[k]);
+        cur[1] = Math.max(cur[1], plan.p1[k]);
+      }
+    }
+    sec.chains = [];
+    sec.cut = new Map();
+    for (const [sp, [r0, r1]] of spans) {
+      const a = run.supRow[sp], b = run.supRow[sp + 1];
+      if (a === undefined || b === undefined || b <= a) continue;
+      const m = (r0 + r1) >> 1;
+      // chain heights over r0 … r1 (lowest mid-bay)
+      let yLo = Infinity, yHi = -Infinity;
+      for (const k of [r0, m, r1, (a + b) >> 1]) {
+        if (k < r0 || k > r1) continue;
+        const y = chainHeightAt((k - a) / (b - a));
+        yLo = Math.min(yLo, y);
+        yHi = Math.max(yHi, y);
+      }
+      const len = (r1 - r0) * r.ds;
+      const e = halfPavedAt(r, m * r.ds) + 0.6;
+      const yaw = Math.atan2(r.tx[m], r.tz[m]);
+      for (const side of [1, -1]) {
+        const lx = r.x[m] - r.tz[m] * side * e, lz = r.z[m] + r.tx[m] * side * e;
+        const h = dmg.register({
+          kind: 'structure', material: 'metal', hp: CHAIN_HP,
+          center: new THREE.Vector3(lx - o.x, r.y[m] + (yLo + yHi) / 2, lz - o.z),
+          half: new THREE.Vector3(0.45, (yHi - yLo) / 2 + 0.5, len / 2 + 0.5), yaw,
+          resist: { fire: 0.1 },
+          onHit: () => {},
+          onDestroyed: (_h, hit) => this.chainCut(sec, sp, side, hit),
+          onRestore: () => {
+            const c = sec.cut?.get(sp) ?? 0;
+            sec.cut?.set(sp, c & ~(side > 0 ? 1 : 2));
+          },
+        });
+        sec.chains.push({ h, span: sp, side });
+      }
+    }
+  }
+
+  private chainCut(sec: Section, span: number, side: number, hit: DamageHit | null): void {
+    if (!sec.alive || !sec.cut) return;
+    const bits = (sec.cut.get(span) ?? 0) | (side > 0 ? 1 : 2);
+    sec.cut.set(span, bits);
+    const c = sec.chains?.find((x) => x.span === span && x.side === side);
+    const at = hit?.point ?? c?.h.spec.center;
+    if (at) {
+      try {
+        this.ctx.damage?.debris.burst(at, { count: 8, size: 0.35, look: 'metal', color: 0x3d424a, speed: 7 });
+        this.ctx.fx.dust(at, 0.6);
+      } catch {
+        /* pools */
+      }
+    }
+    const cam = this.ctx.engine.camera.position;
+    const near = at ? len2(cam.x - at.x, cam.z - at.z) < 1500 : false;
+    if (bits !== 3) {
+      if (near) this.ctx.events.emit('toast', { text: '⛓️ CHAIN CUT · cut the other one to drop the span', ms: 2200 });
+      return;
+    }
+    // both chains gone: the bay's deck lets go
+    for (let i = 0; i < sec.segs.length; i++) {
+      const g = sec.segs[i];
+      if (g.kind !== K_DECK || g.span !== span || !sec.h.alive(i)) continue;
+      try {
+        sec.h.breakSegment(i, hit ?? undefined);
+      } catch (err) {
+        reportError('[bridges] chain drop failed', err);
+      }
+    }
+    if (near) this.ctx.events.emit('toast', { text: '⛓️ BOTH CHAINS CUT · THE SPAN DROPS', ms: 2400 });
   }
 
   /** R02: a blast near a crystal bridge cracks it: a glowing fracture net spreads through its blocks (they burst when

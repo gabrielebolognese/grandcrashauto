@@ -6,7 +6,7 @@ import type { Kicker, Layby, MegaJump, RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
 import { spurDirsAt } from '../net/spurs';
-import { LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
+import { CHAIN_BRIDGE, chainHeightAt, LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
@@ -199,8 +199,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 /** R02: chain-bridge decks sway (vertex shader) once their parapets / chains are drawn in the styled mesh too */
 const CHAIN_SWAY = true;
 /** R02: chain-bridge tower height above the deck (m) and the chains' lowest point */
-const CHAIN_H = 11;
-const CHAIN_LOW = 1.6;
+const CHAIN_H = CHAIN_BRIDGE.h;
 /** sRGB 0..1 → linear */
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
@@ -1463,8 +1462,7 @@ export class ChunkBuilder {
   private chainY(k: number): number {
     if (!this.bayOf(k)) return CHAIN_H;
     const a = this.bay[0], b = this.bay[1];
-    const u = (k - a) / Math.max(1, b - a);
-    return CHAIN_LOW + (CHAIN_H - CHAIN_LOW) * (2 * u - 1) * (2 * u - 1);
+    return chainHeightAt((k - a) / Math.max(1, b - a));
   }
 
   /**
