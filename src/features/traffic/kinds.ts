@@ -58,6 +58,13 @@ export const KINDS: Kind[] = [
 ];
 export const kindOf = (id: KindId): Kind => KINDS[KIND_IDS.indexOf(id)];
 
+/**
+ * R04 crush (TrafficApi.crush, like V05's FleetVehicle.crush): model space above `sill` (m over the ground) is drawn
+ * at `k` of its height and `bulge` wider / longer; the physical box shrinks to match. Read by the traffic shader and
+ * TrafficPhysics (keep them one source).
+ */
+export const CRUSH = { sill: 0.3, k: 0.35, bulge: 1.06 } as const;
+
 /** Mix weights by road type (sum need not be 1). */
 export const MIX_CITY: Partial<Record<KindId, number>> = { hatch: 20, coupe: 16, muscle: 8, suv: 14, taxi: 12, van: 16, bus: 8, box: 6 };
 export const MIX_HIGHWAY: Partial<Record<KindId, number>> = { hatch: 13, coupe: 19, muscle: 12, suv: 17, taxi: 2, van: 7, semi: 12, tanker: 4, carrier: 2, bus: 5 };

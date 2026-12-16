@@ -91,6 +91,16 @@ export class Crush {
       }
       for (let k = 0; k < this.nFound; k++) {
         const h = this.found[k];
+        // T5 hook (R04): a traffic car under the tyre folds flat too (TrafficApi.crush, same rule: lighter than 2/3 of
+        // this wheel's share; a truck too heavy for it stays whole)
+        if (!fleet.colliders.has(h)) {
+          const until = this.cool.get(h);
+          if ((until === undefined || until <= this.time) && share >= HEAVY.crush.minLoadT && this.ctx.features.traffic?.crush(h, (share * 1000) / 1.5)) {
+            this.cool.set(h, this.time + 30);
+            this.hit(_p.copy(_w), share, 'parked', sourceRef);
+          }
+          continue;
+        }
         const v = fleet.colliders.get(h) as FleetVehicle | undefined;
         if (!v || !v.alive || v.dead || share < Math.max(HEAVY.crush.minLoadT, (1.5 * v.mass) / 1000)) continue;
         const until = this.cool.get(h);
@@ -174,6 +184,9 @@ export class Crush {
       }
       // a props parked car (or anything else parked): slammed down, D01 crush under the wheel
       this.cool.set(h, this.time + C.cooldown * 4);
+      // T5 hook (R04): a traffic car folds flat first (TrafficApi.crush: woken, flattened, dead; one heavier than this
+      // load / 1.5 stays whole), then the slam below stamps it into the road
+      this.ctx.features.traffic?.crush(h, (loadT * 1000) / 1.5);
       const col = phys.world.getCollider(h);
       const b = col?.parent();
       if (b && b.isDynamic()) {

@@ -56,6 +56,18 @@ registerGodItem({
   set: (v) => sys?.setDensity(String(v) as TrafficDensity),
   command: 'cars rush',
 });
+// R04 crush: the invisible giant's foot (the hero's hammer-fist and V04 monster trucks flatten them too)
+registerGodItem({
+  id: 'traffic.crush',
+  tab: 'world',
+  section: 'Traffic',
+  label: 'Flatten the cars around you',
+  icon: '🥞',
+  feature: 'traffic',
+  kind: 'button',
+  onPress: () => void sys?.crushNear(10, 90),
+  command: 'cars crush 10',
+});
 registerGodItem({
   id: 'traffic.clear',
   tab: 'world',
@@ -139,13 +151,13 @@ registerSpawnable({
 registerCodex({
   id: 'R04',
   title: 'Dense traffic',
-  pitch: 'Busy roads, real cars near you, pileups waiting to happen. In the neon realm the traffic turns to dark glass with glowing outlines in the colour of each district, and pools of light under every car.',
+  pitch: 'Busy roads, real cars near you, pileups waiting to happen. Hammer a car into the street as the hero, roll a monster truck over it or stamp the street flat from the god menu: it folds to a third of its height, windows burst, tyres flat, lights dead, and the horn sometimes sticks on. In the neon realm the traffic turns to dark glass with glowing outlines in the colour of each district, and pools of light under every car.',
   category: 'World',
   feature: 'traffic',
   controls: {
-    pc: 'Automatic. Tab → World → Traffic density (Off / Light / Normal / Rush / Jam). Tab → Spawn → Traffic: Jam here, convoys, Pileup setup. Ram anything: near you every car is solid and goes flying.',
-    pad: 'GOD → World → Traffic density · GOD → Spawn → Traffic.',
-    phone: '☰ GOD → World → Traffic density · ☰ → Spawn → Traffic.',
+    pc: 'Automatic. Tab → World → Traffic density (Off / Light / Normal / Rush / Jam) · Tab → World → Traffic → Flatten the cars around you. Tab → Spawn → Traffic: Jam here, convoys, Pileup setup. Ram anything: near you every car is solid and goes flying.',
+    pad: 'GOD → World → Traffic density / Flatten the cars around you · GOD → Spawn → Traffic.',
+    phone: '☰ GOD → World → Traffic density / Flatten the cars around you · ☰ → Spawn → Traffic.',
   },
   tryIt: 'cars rush; teleport highway; pileup setup; wait 2; gas 8',
 });
@@ -157,6 +169,6 @@ registerAgentCommand('pileup', (args, _raw, ctx) => (sys ? runPileup(sys, args, 
 registerAgentState('traffic', () => {
   if (!sys) return null;
   const s = sys.stats;
-  return { cars: s.cars, kinematic: s.kinematic, physical: s.physical, wrecks: s.wrecks, pileup: { size: s.pileup.size }, density: s.density, near: s.near, simMs: s.simMs, draws: s.draws };
+  return { cars: s.cars, kinematic: s.kinematic, physical: s.physical, wrecks: s.wrecks, crushed: s.crushed, pileup: { size: s.pileup.size }, density: s.density, near: s.near, simMs: s.simMs, draws: s.draws };
 });
 registerBookmarkPart('traffic', () => (TRAFFIC.density !== 'normal' ? `cars ${TRAFFIC.density}` : ''));

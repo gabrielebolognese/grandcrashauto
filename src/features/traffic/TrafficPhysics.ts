@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RAPIER, G, groups, type ColliderTag } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { TRAFFIC } from './config';
-import { KINDS } from './kinds';
+import { CRUSH, KINDS } from './kinds';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_CURVE, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_LC, F_PANIC, F_PHYS, F_REVERSE, F_WRECK, type TrafficSim } from './TrafficSim';
 
 /**
@@ -84,7 +84,6 @@ export class TrafficPhysics {
   private acquire(i: number, dynamic: boolean): Slot | null {
     const { physics } = this.ctx;
     if (!physics?.world) return null;
-    const k = KINDS[this.sim.kind[i]];
     let s = this.pool.pop() ?? null;
     if (!s) {
       const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -500, 0));
@@ -99,10 +98,7 @@ export class TrafficPhysics {
       );
       s = { body, col, car: -1, dynamic: false, rest: 0, age: 0 };
     }
-    const hx = Math.max(0.5, k.wid * 0.48), hy = Math.max(0.4, k.hgt * 0.42), hz = Math.max(1, k.len * 0.48);
-    s.col.setHalfExtents({ x: hx, y: hy, z: hz });
-    s.col.setTranslationWrtParent({ x: 0, y: hy + Math.min(0.35, k.hgt * 0.12), z: 0 });
-    s.col.setDensity(k.mass / (8 * hx * hy * hz));
+    this.shape(s, i);
     s.body.setEnabled(true);
     s.car = i;
     s.dynamic = dynamic;
@@ -120,6 +116,55 @@ export class TrafficPhysics {
     this.carSlot[i] = this.slots.length;
     this.slots.push(s);
     return s;
+  }
+
+  /** The car's box (kind dims; R04 crush: only as tall as the flattened body, the same mass). */
+  private shape(s: Slot, i: number): void {
+    const k = KINDS[this.sim.kind[i]];
+    const y0 = Math.min(0.35, k.hgt * 0.12);
+    const hx = Math.max(0.5, k.wid * 0.48), hz = Math.max(1, k.len * 0.48);
+    const hy = this.sim.crushed[i] ? Math.max(0.16, (CRUSH.sill + (k.hgt - CRUSH.sill) * CRUSH.k - y0) * 0.5) : Math.max(0.4, k.hgt * 0.42);
+    s.col.setHalfExtents({ x: hx, y: hy, z: hz });
+    s.col.setTranslationWrtParent({ x: 0, y: hy + y0, z: 0 });
+    s.col.setDensity(k.mass / (8 * hx * hy * hz));
+  }
+
+  /**
+   * R04 crush: car i folds flat (the caller set `sim.crushed[i]`). It becomes / stays a physical wreck (woken with its
+   * lane velocity when kinematic, a frozen wreck gets its body back) with the low crushed box. False = no body for it
+   * (physics full or gone): the caller makes it a virtual wreck.
+   */
+  crush(i: number): boolean {
+    const sim = this.sim;
+    if (!(sim.flags[i] & F_ALIVE)) return false;
+    let idx = this.carSlot[i];
+    if (idx < 0 || !this.slots[idx].dynamic) {
+      if (!(sim.flags[i] & F_PHYS)) this.wake(i);
+      else this.makePhysical(i, 0, 0, 0);
+      idx = this.carSlot[i];
+    }
+    const s = idx >= 0 ? this.slots[idx] : null;
+    if (!s || !s.dynamic) return false;
+    this.shape(s, i);
+    s.rest = 0;
+    s.body.wakeUp();
+    return true;
+  }
+
+  /** R04 crush (`cars crush`): the flattened car is stamped into the road: most of its speed gone, a jolt down. */
+  slam(i: number): void {
+    const idx = this.carSlot[i];
+    const s = idx >= 0 ? this.slots[idx] : null;
+    if (!s || !s.dynamic) return;
+    const lv = s.body.linvel(_tv);
+    _tv.x = lv.x * 0.3;
+    _tv.y = Math.min(lv.y, 0) - 5;
+    _tv.z = lv.z * 0.3;
+    s.body.setLinvel(_tv, true);
+    _tv.x = (Math.random() - 0.5) * 0.8;
+    _tv.y = (Math.random() - 0.5) * 0.6;
+    _tv.z = (Math.random() - 0.5) * 0.8;
+    s.body.setAngvel(_tv, true);
   }
 
   private releaseSlot(idx: number): void {

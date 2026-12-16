@@ -37,6 +37,8 @@ export interface TrafficStats {
   /** R04 neon: cars on neon roads (B23 realm) drawn as dark glass with glowing outlines */
   neon: number;
   roads: number;
+  /** R04 crush: flattened cars still on the road (`crush`, `cars crush`, the hero's hammer-fist, monster trucks) */
+  crushed: number;
 }
 
 export interface TrafficApi {
@@ -48,6 +50,14 @@ export interface TrafficApi {
   panic(pos: THREE.Vector3, radius: number): number;
   /** Radial blast (LOCAL centre): cars fly near you, become wrecks far away. */
   blast(pos: THREE.Vector3, radius: number, strength: number): number;
+  /**
+   * Flatten a traffic car (by collider handle) like V05's `FleetVehicle.crush()`: the body drawn at ~35 % height above
+   * the sills, glass out, tyres flat, lights off; a dead physical wreck (its box shrinks to match: drive over it) that
+   * never blows up. Glass burst, dust, a metal crunch, sometimes a horn stuck on. True = it was traffic and is flat now
+   * (already flat counts); false = not traffic, or heavier than `maxMassKg` (a monster truck's wheel load: a tanker
+   * shrugs off what folds a hatchback). Callers: H03 hammer-fist, V04 heavy wheels.
+   */
+  crush(colliderHandle: number, maxMassKg?: number): boolean;
   /** S08: a bridge piece of this route fell / came back (`route.down`): lanes close over the gap or reopen. */
   bridgeChanged?(route: EdgeRoute): void;
   /** S08: a bridge span starts to fall (LOCAL deck centre, radius): cars on it turn physical (they ride / drop with
@@ -63,6 +73,8 @@ export interface TrafficApi {
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
+/** R04 crush: the fold's event position (its own vector: listeners may read it a beat later) */
+const _crushP = new THREE.Vector3();
 
 export class TrafficSystem implements GameSystem, TrafficApi {
   readonly name = 'traffic';
@@ -75,7 +87,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private hwT = 0;
   private lastFocus = new THREE.Vector3(1e9, 0, 1e9);
   private blocks: { lane: Lane; p: number; half: number; until: number }[] = [];
-  private _stats: TrafficStats = { cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, neon: 0, roads: 0 };
+  private _stats: TrafficStats = { cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, neon: 0, roads: 0, crushed: 0 };
   private crashFxT = 0;
   /** pileup setup: fog sight + slow reactions right away (the weather itself fades in over a minute) */
   private fogUntil = -1;
@@ -90,6 +102,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   /** secondary explosions (cars wrecked past 100 % damage), game time */
   private pendingBoom: { car: number; at: number }[] = [];
   private boomBudget = 6;
+  /** `cars crush`: cars waiting for the invisible giant's foot (nearest first, a beat apart); seed = still that car */
+  private pendingCrush: { car: number; seed: number; at: number }[] = [];
   private honkN = 0;
   private honkT = 0;
   private honkX = 0;
@@ -283,6 +297,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.phys.fixedUpdate(dt);
     this.stepLeaks(dt);
     this.stepBooms();
+    if (this.pendingCrush.length) this.stepCrushes();
     // honks of this step → one event (F11 / audio may play the cascade)
     this.honkT -= dt;
     if (this.honkN > 0 && this.honkT <= 0) {
@@ -303,6 +318,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.flat = true;
     for (let k = this.leaks.length - 1; k >= 0; k--) this.endLeak(this.leaks[k].car, false);
     this.pendingBoom.length = 0;
+    this.pendingCrush.length = 0;
     this.blocks.length = 0;
     this.phys.clearBlasts();
     this.sim.clearAll();
@@ -362,7 +378,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   // ───────────────────────────── destruction ─────────────────────────────
   private onHeavyHit(i: number, force: number): void {
     const sim = this.sim;
-    if (!(sim.flags[i] & F_ALIVE)) return;
+    if (!(sim.flags[i] & F_ALIVE) || sim.crushed[i]) return; // a flattened wreck only crunches
     const id = KINDS[sim.kind[i]].id;
     if (id === 'carrier' && (force > 4e5 || sim.dmg[i] > 0.35)) this.spill(i);
     if (id === 'tanker') {
@@ -398,7 +414,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private spill(i: number): void {
     const sim = this.sim, phys = this.phys;
     const empty = kindOf('carrierEmpty');
-    if (sim.kind[i] !== kindOf('carrier').index) return;
+    if (sim.kind[i] !== kindOf('carrier').index || sim.crushed[i]) return; // (its load was flattened with it)
     sim.setKind(i, empty.index);
     const q = new THREE.Quaternion(phys.qx[i], phys.qy[i], phys.qz[i], phys.qw[i]);
     const vx = (sim.x[i] - sim.px[i]) * 60, vz = (sim.z[i] - sim.pz[i]) * 60;
@@ -589,11 +605,106 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     return this.phys.blast(pos.x + o.x, pos.y, pos.z + o.z, radius, strength);
   }
 
+  crush(colliderHandle: number, maxMassKg = Infinity): boolean {
+    if (!this.ready || this.flat) return false;
+    const i = this.phys.carOf(colliderHandle);
+    if (i < 0) return false;
+    return this.crushCar(i, maxMassKg, false);
+  }
+
+  /**
+   * R04 crush: car i folds flat (see TrafficApi.crush). Dead for good: its leak ends quietly, a queued secondary boom is
+   * dropped and its damage sits past every blow-up check (dmg ≥ 5: no boom, no leak, no spill, blasts only fling it).
+   * `slam` (the command) stamps it into the road. Cars out of physics reach become flat virtual wrecks.
+   */
+  private crushCar(i: number, maxMassKg: number, slam: boolean): boolean {
+    const sim = this.sim;
+    if (!(sim.flags[i] & F_ALIVE)) return false;
+    if (sim.crushed[i]) return true;
+    const k = KINDS[sim.kind[i]];
+    if (k.mass > maxMassKg) return false;
+    this.endLeak(i, false);
+    for (let q = this.pendingBoom.length - 1; q >= 0; q--) if (this.pendingBoom[q].car === i) this.pendingBoom.splice(q, 1);
+    sim.crushed[i] = 1;
+    sim.dmg[i] = Math.max(sim.dmg[i], 5);
+    sim.honkT[i] = 0;
+    // (beyond 420 m there is no ground collider to land on: a body-less car stays a flat virtual / frozen wreck)
+    const near = sim.d2[i] < 420 * 420 || this.phys.hasBody(i);
+    if (near && this.phys.crush(i)) {
+      if (slam) this.phys.slam(i);
+    } else if (!(sim.flags[i] & (F_PHYS | F_WRECK))) sim.toWreck(i, 0.5);
+    // the fold: windows burst out, dust, the crunch (sparks), often a horn stuck on or an alarm (F11's crash voice)
+    const o = this.ctx.origin.offset;
+    const dx = sim.x[i] - sim.camX, dz = sim.z[i] - sim.camZ;
+    if (dx * dx + dz * dz < 600 * 600) {
+      const p = _crushP.set(sim.x[i] - o.x, sim.y[i] + Math.min(1, k.hgt * 0.4), sim.z[i] - o.z);
+      const ev = this.ctx.events;
+      try {
+        ev.emit('glassBreak', { position: p, shattered: true });
+        this.ctx.fx.dust(p, k.heavy ? 1.3 : 0.85);
+      } catch {
+        /* fx not ready */
+      }
+      ev.emit('parkedCarHit', { position: p, speed: k.heavy ? 30 : 24 });
+      ev.emit('traffic.crash', { position: p, size: 4 });
+      if (sim.d2[i] < 40 * 40) ev.emit('vibrate', { pattern: [30, 15, 50] });
+    }
+    // the drivers around it flinch (brake, swerve, a few turn back)
+    sim.panicAt(sim.x[i], sim.z[i], k.heavy ? 70 : 45);
+    return true;
+  }
+
+  /**
+   * `cars crush [n] [r]`: the n nearest unflattened cars within r m of you (or the camera), stamped flat one after
+   * another, nearest first, ~0.14 s apart (an invisible giant walking down the street). Returns how many are queued.
+   */
+  crushNear(n: number, r: number): number {
+    if (!this.ready || this.flat) return 0;
+    const sim = this.sim;
+    const o = this.ctx.origin.offset;
+    this.focus(_v);
+    const ax = _v.x + o.x, az = _v.z + o.z;
+    const cand: number[] = [];
+    const d2: number[] = [];
+    for (let i = 0; i < sim.cap; i++) {
+      if (!(sim.flags[i] & F_ALIVE) || sim.crushed[i] || this.pendingCrush.some((c) => c.car === i)) continue;
+      const dx = sim.x[i] - ax, dz = sim.z[i] - az;
+      const dd = dx * dx + dz * dz;
+      if (dd > r * r) continue;
+      cand.push(i);
+      d2[i] = dd;
+    }
+    cand.sort((a, b) => d2[a] - d2[b]);
+    const take = Math.min(n, cand.length);
+    let at = sim.time + 0.05;
+    for (let q = 0; q < take; q++) {
+      this.pendingCrush.push({ car: cand[q], seed: sim.seed[cand[q]], at });
+      at += 0.1 + Math.random() * 0.08;
+    }
+    return take;
+  }
+
+  private stepCrushes(): void {
+    const sim = this.sim;
+    for (let k = this.pendingCrush.length - 1; k >= 0; k--) {
+      const c = this.pendingCrush[k];
+      if (sim.time < c.at) continue;
+      this.pendingCrush.splice(k, 1);
+      // (the slot may hold another car by now: the seed says whether it is still the one we picked)
+      if (sim.flags[c.car] & F_ALIVE && sim.seed[c.car] === c.seed) this.crushCar(c.car, Infinity, true);
+    }
+  }
+
   get stats(): TrafficStats {
     const s = this._stats;
     if (!this.ready) return s;
-    let frozen = 0;
-    for (let i = 0; i < this.sim.cap; i++) if ((this.sim.flags[i] & (F_ALIVE | F_PHYS)) === (F_ALIVE | F_PHYS) && !this.phys.hasBody(i)) frozen++;
+    let frozen = 0, crushed = 0;
+    for (let i = 0; i < this.sim.cap; i++) {
+      if (!(this.sim.flags[i] & F_ALIVE)) continue;
+      if (this.sim.flags[i] & F_PHYS && !this.phys.hasBody(i)) frozen++;
+      if (this.sim.crushed[i]) crushed++;
+    }
+    s.crushed = crushed;
     s.cars = this.sim.count;
     s.kinematic = this.phys.nKin;
     s.physical = this.phys.nPhys;

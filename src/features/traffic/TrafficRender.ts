@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { TRAFFIC } from './config';
-import { FAR_REF, KINDS, farGeometries } from './kinds';
+import { CRUSH, FAR_REF, KINDS, farGeometries } from './kinds';
 import { CAR_MODEL_IDS, type CarModelId } from '../../vehicle/CarBuild';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_PHYS, F_WRECK, type TrafficSim } from './TrafficSim';
 import type { TrafficPhysics } from './TrafficPhysics';
@@ -21,6 +21,19 @@ import { NEON_DISTRICT_RGB } from '../../terrain/neon/kit';
 const S_BRAKE = 1, S_LIGHTS = 2, S_IND_L = 4, S_IND_R = 8, S_FLASH = 16, S_CHAR = 32;
 /** R04 neon (B23 realm roads): state += S_NEON × (1 + colour district); the paint colour carries the district colour */
 const S_NEON = 256;
+/** R04 crush: state += S_CRUSH = folded flat (squashed above the sills, glass out, lamps dead, neon dark). Exact in the
+ *  float colour texture / aState (integers < 2^24); towns' parked cars (same material) may use it too. */
+export const S_CRUSH = 65536;
+const F2 = (v: number) => v.toFixed(3);
+/** The squash itself (model space, after begin_vertex): `on` = the decoded crush bit. Shared with the shadow twin. */
+const crushGlsl = (on: string) => /* glsl */ `
+if (${on} > 0.5 && transformed.y > ${F2(CRUSH.sill)}) {
+  // crumpled: a few cm of crinkle (a function of the rest position: welded corners move together)
+  float tCr = fract(sin(dot(floor(position * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  transformed.y = ${F2(CRUSH.sill)} + (transformed.y - ${F2(CRUSH.sill)}) * ${F2(CRUSH.k)} - tCr * 0.07 * smoothstep(${F2(CRUSH.sill)}, 1.0, position.y);
+  transformed.xz *= ${F2(CRUSH.bulge)};
+}
+`;
 const DQ = newNeonDistrict();
 const _m2 = new THREE.Matrix4();
 const _c2 = new THREE.Color();
@@ -71,6 +84,13 @@ varying float vChar;
 varying vec3 vTEmit;
 varying vec3 vNeonC;
 varying vec4 vEdge;
+varying float vCrush;
+float tCrushOn = 0.0;
+`;
+
+/** R04 crush: the squashed surface's normals (inverse-transpose of the y scale): roofs and screens face up. */
+const VERT_NORMAL = /* glsl */ `
+if (tCrushOn > 0.5 && position.y > ${F2(CRUSH.sill)}) objectNormal = normalize(vec3(objectNormal.x, objectNormal.y / ${F2(CRUSH.k)}, objectNormal.z));
 `;
 
 const VERT_COLOR = /* glsl */ `
@@ -89,6 +109,9 @@ const VERT_COLOR = /* glsl */ `
     st = aState;
   #endif
   float s = floor(st + 0.5);
+  // R04 crush: + 65536 = folded flat (squashed after begin_vertex, glass out, lamps dead, neon dark)
+  tCrushOn = step(0.5, floor(s / 65536.0));
+  s = mod(s, 65536.0);
   float neonOn = step(0.5, floor(s / 256.0));
   s = mod(s, 256.0);
   float brake = mod(s, 2.0);
@@ -108,13 +131,17 @@ const VERT_COLOR = /* glsl */ `
   c = mix(c, paint, isPaint);
   c = mix(c, vec3(0.03, 0.04, 0.05), isGlass);
   c = mix(c, cN, neonOn);
+  // crushed: the windows are holes (dark, matte: no sky reflection), the lamp lenses dull
+  c = mix(c, vec3(0.008, 0.009, 0.011), isGlass * tCrushOn);
+  c *= 1.0 - 0.35 * isLamp * tCrushOn;
   float rear = step(color.g * 1.8 + 0.05, color.r);
   float ind = (position.x > 0.0 ? indL : indR) * step(0.5, fract(tBlink));
   float front = (1.0 - rear) * (lights * (0.35 + tNight * 2.3) + flash * 3.2);
   float back = rear * (lights * (0.25 + tNight * 1.3) + brake * (1.7 + tNight * 1.1));
   vTEmit = isLamp * (color.rgb * (front + back) * (1.0 - charLv) + vec3(1.0, 0.42, 0.04) * ind * 2.6);
   c *= 1.0 - 0.86 * charLv;
-  vNeonC = paint * neonOn * (1.0 - charLv);
+  vNeonC = paint * neonOn * (1.0 - charLv) * (1.0 - 0.85 * tCrushOn);
+  vCrush = tCrushOn;
   vEdge = aEdge;
   vPM = paintMask;
   vChar = charLv;
@@ -127,6 +154,7 @@ const VERT_COLOR = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 varying float vPM;
 varying float vChar;
+varying float vCrush;
 varying vec3 vTEmit;
 varying vec3 vNeonC;
 varying vec4 vEdge;
@@ -167,15 +195,43 @@ export function makeTrafficMaterial(external?: (m: THREE.Material) => void): THR
     shader.uniforms.tBlink = TRAFFIC_UNIFORMS.tBlink;
     let vs = after(shader.vertexShader, 'common', VERT_PARS);
     vs = after(vs, 'color_vertex', VERT_COLOR);
+    // (meshphysical order: color_vertex → beginnormal_vertex → begin_vertex: tCrushOn is decoded before both)
+    vs = after(vs, 'beginnormal_vertex', VERT_NORMAL);
+    vs = after(vs, 'begin_vertex', crushGlsl('tCrushOn'));
     shader.vertexShader = vs;
     let fs = after(shader.fragmentShader, 'common', FRAG_PARS);
-    fs = after(fs, 'roughnessmap_fragment', 'roughnessFactor = vPM > 0.75 ? mix(0.24, 0.9, vChar) : (vPM > 0.375 ? 0.05 : (vPM > 0.125 ? 0.15 : 0.62));');
+    fs = after(fs, 'roughnessmap_fragment', 'roughnessFactor = vPM > 0.75 ? mix(0.24, 0.9, max(vChar, vCrush * 0.4)) : (vPM > 0.375 ? mix(0.05, 0.95, vCrush) : (vPM > 0.125 ? 0.15 : 0.62));');
     fs = after(fs, 'metalnessmap_fragment', 'metalnessFactor = vPM > 0.75 ? 0.32 * (1.0 - vChar) : (vPM > 0.125 ? 0.0 : 0.12);');
     fs = after(fs, 'emissivemap_fragment', 'totalEmissiveRadiance += vTEmit;\n{ float nE = trafficNeonEdge(vEdge); float nR = 1.0 - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += vNeonC * (nE * 3.2 + nR * nR * nR * 0.55 + 0.03); }');
     shader.fragmentShader = fs;
     if (extFn) extFn.call(mat, shader, renderer);
   };
   mat.customProgramCacheKey = () => 'gca-traffic|' + extKey;
+  return mat;
+}
+
+/**
+ * R04 crush: shadow-depth twin of the traffic material for the near BatchedMesh (its customDepthMaterial): the same
+ * squash, decoded from the batching colour's state code, so a flattened car casts a flat shadow, not a ghost car's.
+ */
+export function makeTrafficDepthMaterial(): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial();
+  mat.name = 'trafficDepth';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = after(
+      shader.vertexShader,
+      'begin_vertex',
+      /* glsl */ `
+#ifdef USE_BATCHING_COLOR
+{
+  float tCrushOn = step(0.5, floor(floor(getBatchingColor( getIndirectIndex( gl_DrawID ) ).a + 0.5) / 65536.0));
+  ${crushGlsl('tCrushOn')}
+}
+#endif
+`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'gca-traffic-depth';
   return mat;
 }
 
@@ -210,6 +266,8 @@ void main() {
 
 export class TrafficRender {
   readonly mat: THREE.MeshStandardMaterial;
+  /** R04 crush: the near mesh's shadow-depth twin (flattened cars cast flat shadows) */
+  private depthMat: THREE.MeshDepthMaterial;
   near: THREE.BatchedMesh;
   far: THREE.InstancedMesh[] = [];
   private farState: THREE.InstancedBufferAttribute[] = [];
@@ -259,6 +317,10 @@ export class TrafficRender {
     this.near.userData.noOriginShift = true;
     this.near.castShadow = true;
     this.near.receiveShadow = true;
+    this.depthMat = makeTrafficDepthMaterial();
+    this.near.customDepthMaterial = this.depthMat;
+    // (boot warm frames draw it even while no car is near: the depth twin's program compiles behind the loading bar)
+    this.near.userData.warmup = true;
     for (const k of KINDS) this.geoIds.push(k.geo ? this.near.addGeometry(k.geo) : -1);
     // a hidden dummy instance keeps the colour texture alive (no program switch on the first car)
     if (this.geoIds[0] >= 0) {
@@ -447,14 +509,18 @@ export class TrafficRender {
       }
       const k = KINDS[sim.kind[i]];
       // state code
-      let st = lightBits;
-      if (f & F_BRAKE) st |= S_BRAKE;
-      if (f & F_HAZARD) st |= S_IND_L | S_IND_R;
-      else {
-        if (f & F_IND_L) st |= S_IND_L;
-        if (f & F_IND_R) st |= S_IND_R;
+      const crushed = sim.crushed[i] !== 0;
+      let st = crushed ? S_CRUSH : lightBits;
+      if (!crushed) {
+        // (a crushed car is dead: no lamps, brakes, blinkers or flashes)
+        if (f & F_BRAKE) st |= S_BRAKE;
+        if (f & F_HAZARD) st |= S_IND_L | S_IND_R;
+        else {
+          if (f & F_IND_L) st |= S_IND_L;
+          if (f & F_IND_R) st |= S_IND_R;
+        }
+        if (sim.honkT[i] > 0) st |= S_FLASH;
       }
-      if (sim.honkT[i] > 0) st |= S_FLASH;
       if (f & F_CHAR) st += S_CHAR * 6;
       else if (f & (F_WRECK | F_PHYS) && sim.seed[i] > 0.6) st += S_CHAR * 2;
       // R04 neon: cars on a neon road (B23 realm) wear its colour district (kept while physical / wrecked)
@@ -518,7 +584,7 @@ export class TrafficRender {
             _v4.w = st;
             this.near.setColorAt(id, _v4);
           }
-          if (ni >= 0 && glow && nGlow < this.maxGlow && d2 < 110 * 110 && !(f & F_CHAR)) {
+          if (ni >= 0 && glow && nGlow < this.maxGlow && d2 < 110 * 110 && !(f & F_CHAR) && !crushed) {
             // the car's matrix with its x / z axes scaled (wid·2.1, len·1.45)
             const gx = k.wid * 2.1, gz = k.len * 1.45;
             const g = _m2.elements;
@@ -664,5 +730,6 @@ export class TrafficRender {
     }
     this.glowMat?.dispose();
     this.mat.dispose();
+    this.depthMat.dispose();
   }
 }

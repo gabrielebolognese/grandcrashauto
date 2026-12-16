@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 411 · 2026-12-16
+Endpoint version: 412 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3590,24 +3590,38 @@ cars around it. Big pileups near you get a slow-motion beat and a "💥 PILEUP �
 On the map (N) a leaking tanker counts down where it drives (`⛽ TANKER 4 s`, then the blast ring), and a pileup of
 5+ cars glows red over its crashes with the live count (`💥 PILEUP ×37`), orange once it stops growing.
 At night on high quality the nearest cars light the road with headlight beams.
+**Flattened cars (crush):** a traffic car can be folded flat: the body squashed to about a third of its height above
+the sills (crumpled roof, a little wider), windows burst out (dark holes), tyres flat, every lamp dead, a flat shadow.
+It is a dead wreck that never blows up (no leak, no secondary boom, no car-carrier spill) and its box is as low as the
+car now, so you can drive over it like a speed bump. Glass shards, dust, a metal crunch with sparks; sometimes the horn
+sticks on (a driver slumped on the wheel) or a car alarm starts, and the drivers around it brake and swerve. Who folds
+them: the hero's hammer-fist (a hammered car hitting the street at 45 m/s or more), heavy machines / monster trucks
+rolling over them (a car lighter than 2/3 of the wheel's load: a hatchback folds, a tanker shrugs it off), the god menu
+and `cars crush`. Parked cars in the towns fold the same way under the hammer-fist.
 
 Commands (`gca.do("…")`):
 - `cars off|light|normal|rush|jam` — density (cars per km per lane: 0 / 4 / 9 / 18 / 60; `jam` = everybody crawls at
   ≤ 15 km/h). Normal is ×1.8 at rush hour (07–09 h and 17–19 h on the game clock). `cars` / `cars stats` = counts;
   `cars clear` tows every wreck. (The word `traffic` still lists the sky planes.)
+- `cars crush [n] [r]` — the n nearest cars within r m of you (default 8 within 80 m) stamped flat one after another,
+  nearest first, ~0.14 s apart (an invisible giant walking down the street); `cars crush all 300` = every car within
+  300 m. Cars beyond ~420 m fold as static wrecks. Answers `cars: 8 cars within 80 m about to be stamped flat…`.
 - `jam [here|highway|at X Z] [length 1500]` — a traffic jam ahead of you on your road (all lanes, a broken-down truck
   with hazard lights at its head); `at X Z` = absolute map coordinates.
 - `convoy <tankers|trucks|carriers|buses|vans> [6] [here|at highway]` — 3–8 trucks, 25 m apart, in the right lane ahead
   of you on the nearest highway.
 - `pileup setup` — fog, rush-hour traffic on your highway and a jackknifed tanker across all lanes 400 m ahead: the
   cars behind can't stop in time.
-- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, pileup: { size }, density, near, neon, simMs, draws }`.
+- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, crushed, pileup: { size }, density, near, neon, simMs, draws }`
+  (`crushed` = flattened cars still on the road).
 
-God menu: Tab → World → Traffic density / Tow every wreck; Tab → Spawn → Traffic: Traffic jam here, Tanker / Truck /
-Car-carrier convoy, Pileup setup.
+God menu: Tab → World → Traffic density / Flatten the cars around you / Tow every wreck; Tab → Spawn → Traffic:
+Traffic jam here, Tanker / Truck / Car-carrier convoy, Pileup setup.
 
 Scene (the foggy highway pileup, film ~30 s):
 `car; teleport highway; cars rush; pileup setup; wait 2; gas 8` — then hold the camera on the chain reaction.
+Scene (the giant's footsteps, film ~10 s): `car; cars rush; jam here 600; wait 3; cars crush 24` — hold a low camera
+along the queue: the cars fold flat one after another, glass bursting, horns sticking on; then drive over them.
 Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) · `convoy carriers 4; wait 3; gas 6`
 (spill the car carriers) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
@@ -3857,7 +3871,8 @@ motion when you are close), the tank bursts where it lands and a 300 m³ wave ru
 translucent water front with spray, ~250 m each way, 16 m/s slowing down): it shoves parked cars and people sideways
 into the shop fronts and drags cars along the street. **Parked cars** line the main-street parking lanes and the motel
 car park: within ~220 m of you they are real 1.3 t bodies (ram them, blast them, flood them); enough damage blows one
-up and its blast lights its neighbours. At dusk the windows light up (neon towns glow all night) and the street lamps
+up and its blast lights its neighbours; the hero's hammer-fist folds one flat (a third of its height, glass out, dead:
+no blast; R04's crush look). At dusk the windows light up (neon towns glow all night) and the street lamps
 glow, light the pavement and borrow the pooled real lights (no lights are added); the water tower's red beacon blinks
 and the motel's VACANCY tube flickers. **Voxel towns pop into cubes:** in a voxel town (`towns go voxel`) every building is a stack of cubes: ram it, shoot
 it or blast it and it bursts into ~120 tumbling cubes (190 on high, 46 on low) that fly off the hit point, bounce down
@@ -5573,6 +5588,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v412 · 2026-12-16:** Traffic cars can now be folded flat (a third of their height, windows burst, tyres flat, lights dead, a horn that sometimes sticks on): the hero's hammer-fist, monster trucks rolling over them, or Tab → World → Traffic → Flatten the cars around you (command: cars crush 10). Drive over the flattened wrecks like speed bumps.
 
 - **v411 · 2026-12-16:** Neon titan forest polish: pods now have colliders so any gun or missile pops them (branches of 4–6 chain-pop), vines whip away as a jet tears past, glowing halos on pods without bloom, root arches follow slopes, and landings + the Heart Tree fire the neon realm's bass drop. Try 'neonforest goto cyan ground car; fell nearest towards road' to drop a titan across the highway.
 

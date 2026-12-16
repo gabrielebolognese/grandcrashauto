@@ -5,8 +5,8 @@ import { reportError } from '../../core/debugOverlay';
 import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
-import { KINDS, kindOf, prepareKinds, type KindId } from '../traffic/kinds';
-import { makeTrafficMaterial } from '../traffic/TrafficRender';
+import { CRUSH, KINDS, kindOf, prepareKinds, type KindId } from '../traffic/kinds';
+import { makeTrafficDepthMaterial, makeTrafficMaterial, S_CRUSH } from '../traffic/TrafficRender';
 import type { Town } from './TownSystem';
 
 /**
@@ -38,6 +38,9 @@ interface CarRec {
   body: RAPIER_T.RigidBody | null;
   handle: DestructibleHandle | null;
   wrecked: boolean;
+  /** R04 crush look (H03 hammer-fist: the D01 owner's `crush()`, like V05 fleet cars): flat, glass out, dead */
+  crushed?: boolean;
+  crush?: () => void;
 }
 
 const _m = new THREE.Matrix4();
@@ -49,11 +52,15 @@ const _off = new THREE.Vector3();
 const _t = { x: 0, y: 0, z: 0 };
 const _r = { x: 0, y: 0, z: 0, w: 1 };
 const _c = new THREE.Vector3();
+/** R04 crush: the fold's event position (its own vector: `write` reuses _p) */
+const _cp = new THREE.Vector3();
 
 export class TownCars {
   readonly root = new THREE.Group();
   batch: THREE.BatchedMesh | null = null;
   private material: THREE.MeshStandardMaterial | null = null;
+  /** R04 crush: shadow twin (a flattened car casts a flat shadow) */
+  private depthMat: THREE.MeshDepthMaterial | null = null;
   private geo = new Map<KindId, number>();
   private dims = new Map<KindId, { hw: number; hh: number; hl: number }>();
   private byTown = new Map<string, CarRec[]>();
@@ -85,6 +92,8 @@ export class TownCars {
       b.sortObjects = false;
       b.castShadow = true;
       b.receiveShadow = true;
+      this.depthMat = makeTrafficDepthMaterial();
+      b.customDepthMaterial = this.depthMat;
       b.userData.warmup = true;
       b.userData.perfOwner = 'towns';
       for (const k of kinds) {
@@ -195,19 +204,22 @@ export class TownCars {
         .setCanSleep(true)
         .setSleeping(true);
       const body = w.createRigidBody(desc);
+      const hy = c.crushed ? this.crushedHalf(c) : c.hh;
       const col = w.createCollider(
-        RAPIER.ColliderDesc.cuboid(c.hw, c.hh, c.hl).setMass(1300).setFriction(0.85).setRestitution(0.08).setCollisionGroups(groups(G.PARKED, G.ALL)),
+        RAPIER.ColliderDesc.cuboid(c.hw, hy, c.hl).setTranslation(0, hy - c.hh, 0).setMass(1300).setFriction(0.85).setRestitution(0.08).setCollisionGroups(groups(G.PARKED, G.ALL)),
         body,
       );
       ctx.physics.tag(col, { kind: 'parkedCar', material: 'metal' });
       c.body = body;
       this.bodies++;
       const dmg = ctx.damage;
+      c.crush ??= () => this.crushCar(c);
       if (dmg) {
+        const dead = c.wrecked || !!c.crushed;
         c.handle = dmg.register({
           kind: 'vehicle', material: 'metal', center: new THREE.Vector3(c.ax - o.x, c.ay + c.hh, c.az - o.z), half: new THREE.Vector3(c.hw, c.hh, c.hl), yaw: yawOf(c.q),
-          hp: c.wrecked ? Infinity : 320, pushBody: body, owner: c, colliders: [col.handle],
-          explodes: c.wrecked ? undefined : { radius: 9, impulse: 10, delay: [0.5, 2.2], ignite: 0.5 },
+          hp: dead ? Infinity : 320, pushBody: body, owner: c, colliders: [col.handle],
+          explodes: dead ? undefined : { radius: 9, impulse: 10, delay: [0.5, 2.2], ignite: 0.5 },
           onHit: (h) => {
             // anything hitting it wakes it (the push itself comes from D01)
             if (!h.dead) c.body?.wakeUp();
@@ -253,17 +265,63 @@ export class TownCars {
   }
 
   private unwreck(c: CarRec): void {
-    if (!c.wrecked) return;
+    if (c.crushed) {
+      // D01 restore: the flattened car pops back into shape
+      c.crushed = false;
+      this.reshape(c);
+    }
+    if (!c.wrecked) {
+      this.paint(c);
+      return;
+    }
     c.wrecked = false;
     this.paint(c);
     this.count();
   }
 
+  /** The collider half height of a flattened car (its box stays on the ground: the top drops to the squashed roof). */
+  private crushedHalf(c: CarRec): number {
+    const H = kindOf(c.kind).hgt;
+    return Math.max(0.16, (CRUSH.sill + (H - CRUSH.sill) * CRUSH.k) * 0.5);
+  }
+
+  private reshape(c: CarRec): void {
+    const col = c.body?.numColliders() ? c.body.collider(0) : null;
+    if (!col) return;
+    const hy = c.crushed ? this.crushedHalf(c) : c.hh;
+    col.setHalfExtents({ x: c.hw, y: hy, z: c.hl });
+    col.setTranslationWrtParent({ x: 0, y: hy - c.hh, z: 0 });
+  }
+
+  /**
+   * R04 crush on a town's parked car (the H03 hammer-fist finds it as its D01 owner's `crush()`): drawn at 35 % height
+   * above the sills, glass out, tyres flat; dead and silent (its D01 handle dies with no blast), the box drops to the
+   * squashed roof. A D01 restore undoes it.
+   */
+  private crushCar(c: CarRec): void {
+    if (c.crushed) return;
+    c.crushed = true;
+    this.paint(c);
+    this.reshape(c);
+    c.body?.wakeUp();
+    const h = c.handle;
+    if (h && !h.dead) h.kill(undefined, { silent: true });
+    const o = this.ctx.origin.offset;
+    _cp.set(c.ax - o.x, c.ay + 0.6, c.az - o.z);
+    try {
+      this.ctx.events.emit('glassBreak', { position: _cp, shattered: true });
+      this.ctx.fx.dust(_cp, 0.8);
+      this.ctx.events.emit('parkedCarHit', { position: _cp, speed: 24 });
+    } catch {
+      /* fx not ready */
+    }
+  }
+
   private paint(c: CarRec): void {
     const b = this.batch;
     if (!b || c.id < 0) return;
-    // traffic shader: rgb = paint, alpha = state code (32 × 7 = fully charred)
-    b.setColorAt(c.id, _v4.set(c.color.r, c.color.g, c.color.b, c.wrecked ? 32 * 7 : 0));
+    // traffic shader: rgb = paint, alpha = state code (32 × 7 = fully charred, + S_CRUSH = folded flat)
+    b.setColorAt(c.id, _v4.set(c.color.r, c.color.g, c.color.b, (c.wrecked ? 32 * 7 : 0) + (c.crushed ? S_CRUSH : 0)));
   }
 
   private write(c: CarRec, offX: number, offZ: number): void {
@@ -349,6 +407,8 @@ export class TownCars {
       b.dispose();
     }
     this.material?.dispose();
+    this.depthMat?.dispose();
+    this.depthMat = null;
     this.root.removeFromParent();
     this.batch = null;
   }

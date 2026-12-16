@@ -114,6 +114,9 @@ export class TrafficSim {
   d2: Float32Array;
   /** Z02: half length of each car (set with its kind: setKind): hot code reads it, no call returning a boxed double */
   halfL: Float32Array;
+  /** R04 crush (TrafficApi.crush): 1 = folded flat (drawn at 35 % height above the sills, glass out, tyres flat,
+   *  lights off; a dead wreck that never blows up). The flags word is full, so it lives here; reset by alloc. */
+  crushed: Uint8Array;
 
   count = 0;
   private free: number[] = [];
@@ -233,6 +236,7 @@ export class TrafficSim {
     this.tiltRoll = F32();
     this.d2 = F32();
     this.halfL = F32();
+    this.crushed = new Uint8Array(cap);
     for (let i = cap - 1; i >= 0; i--) this.free.push(i);
     net.onRemoveRoad = (r) => this.onRoadRemoved(r);
   }
@@ -343,6 +347,7 @@ export class TrafficSim {
     this.crawlT[i] = 0;
     this.wreckT[i] = 0;
     this.dmg[i] = 0;
+    this.crushed[i] = 0;
     this.honkT[i] = 0;
     this.honkD[i] = 0;
     this.bT[i] = 0;

@@ -179,6 +179,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ctx.tasks job: edgesNearRect around the site → nearest neon edge (roadStyleAt at the chord midpoint) → routeGen
     sliced + storeRoute → `ctx.features.teleport.go(lane point, {alt:'ground', speed, yaw})`), god item World → Roads →
     Neon run, Codex `R02`, feature ids ['R01', 'R02'], endpoint `public/endpoint/features/R02.md`.
+- **R04 crush (ASK-T8-mxq965n6)**: `TrafficApi.crush(colliderHandle, maxMassKg?)` = V05's FleetVehicle.crush look on
+  traffic. `sim.crushed` (Uint8Array: the Uint16 flags word is full), `CRUSH` {sill 0.3, k 0.35, bulge 1.06} in kinds.ts
+  (shader + collider read it). TrafficSystem.crushCar: dead (dmg ≥ 5 → no boom / leak; spill + onHeavyHit skip crushed),
+  `phys.crush(i)` (wake / body back, `shape()` = low box, same mass), > 420 m without a body → flat virtual wreck, fx =
+  glassBreak + dust + parkedCarHit + `traffic.crash` (F11: stuck horn / alarm) + panic. Render: state + `S_CRUSH` 65536
+  (lights / brake / blinkers off, neon ×0.15, no underglow); shader squash after begin_vertex + normals after
+  beginnormal_vertex; `makeTrafficDepthMaterial()` = shadow twin (near mesh + towns' Cars batch; near mesh now
+  `userData.warmup`). `cars crush [n] [r]` = staggered queue (`pendingCrush`, seed-checked), god World → Traffic →
+  Flatten. T5 hooks in T6's `heavy/Crush.ts` (step: parked branch; sweep: non-fleet colliders). Town parked cars: CarRec
+  `crush()` = D01 owner (H03 fold finds it), silent kill, restore un-crushes. H03 still casts `TrafficCrush` (T8 may drop it).
 - **R04 neon traffic**: `Road.neon` (Lanes, from the route style); TrafficRender state += 256 × (1 + district),
   paint = district colour; shader: dark glass body, `aEdge` (kinds.ts `addEdges`: barycentric corner + per-triangle
   feature-edge mask: boundary / crease > 32° / paint-glass-lamp boundary, welded at 1 mm) → glowing outlines + rim;
