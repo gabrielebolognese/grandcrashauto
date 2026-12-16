@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
-import { blastSpeed, RAG_CFG } from './config';
+import { RAG_CFG } from './config';
 import { RagdollSystem } from './system';
 import type { IRagdolls } from './types';
 
@@ -131,7 +131,8 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
     }
     case 'blast': {
       const radius = Math.max(2, Math.min(400, num(words, 'radius', plain[0] ?? 20)));
-      const speed = Math.max(2, Math.min(RAG_CFG.capBlast, num(words, 'speed', blastSpeed(radius) * 1.15)));
+      // default: the pile lands inside the radius (≈ 16 m/s at 20 m), so a second `ragdoll blast` throws it again
+      const speed = Math.max(2, Math.min(RAG_CFG.capBlast, num(words, 'speed', 8 + radius * 0.4)));
       target(ctx, words, _p);
       const people = ctx.npcs.ragdollBlast?.(_p, radius, speed) ?? 0;
       const bodies = sys.impulseAt(_p, radius, speed, 0.55);
@@ -152,7 +153,7 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
 registerAgentCommand(
   'ragdoll',
   command,
-  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed V] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair) · ragdoll clear · ragdoll status → {active, frozen, launched, styles}',
+  'ragdoll here [N=30] [dist=15] (N calm people in a tight block ahead, ready to be hit) · ragdoll launch [N=20] [speed 35] (the N nearest people fly outward) · ragdoll blast [radius 20] [speed 16] [crosshair] (a pure ragdoll blast, no fire: at the last `here` block, else the crosshair; the pile lands inside the radius so a second blast throws it again) · ragdoll clear · ragdoll status → {active, frozen, launched, styles}',
   { feature: NAME },
 );
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 110 · 2026-12-16
+Endpoint version: 111 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -587,7 +587,7 @@ longest flight of the session pops **"🪂 Air record: 64 m in 3.1 s"**.
 |---|---|
 | `ragdoll here [N] [dist]` | N calm people (default 30, max 120) standing in a tight block `dist` m ahead of the camera (default 15), facing it. They don't dodge: they freeze in the headlights |
 | `ragdoll launch [N] [speed V]` | the N people nearest to the last `here` block (else the crosshair) fly outward at ~V m/s (default 20 people, 35 m/s) |
-| `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward; lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
+| `ragdoll blast [radius R] [speed V] [crosshair]` | a pure ragdoll blast (no fire, just a dust ring and a thump): everyone within R m (default 20) flies outward at up to V m/s (default 8 + 0.4·R = 16: the pile lands inside the radius, so the next `ragdoll blast` throws it again; `speed 60` sends them out of the frame); lying bodies are thrown again. At the last `here` block when it's within 250 m, else the crosshair (`crosshair` forces it) |
 | `ragdoll clear` | every body is handed back to its person, standing |
 | `ragdoll status` | `{ active, frozen, launched, styles, record, cap, solverMs, casts, drawCalls }` (also `gca.json().features.ragdolls`; record = longest flight in m) |
 
@@ -1747,6 +1747,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v111 · 2026-12-16:** ragdoll blast now throws people at ~16 m/s by default so the pile lands inside the blast radius and the next ragdoll blast launches it again (speed 60 for a bigger throw).
 
 - **v110 · 2026-12-16:** Ragdolls thrown faster than 22 m/s now crack windows, cars and walls they hit, and the longest flight of the session pops an air-record toast. Try: ragdoll here 40; ragdoll blast radius 30 speed 90.
 
