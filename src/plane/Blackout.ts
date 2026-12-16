@@ -234,6 +234,10 @@ export function registerBlackoutCommands(ctx: GameContext): void {
     'blackout',
     (args) => {
       const a = (args[0] ?? '').toLowerCase();
+      // T4 hook (B27): `blackout here|city|restore|<x> <z>` = the neon metropolis power cut (its own word: powercut)
+      if (a === 'here' || a === 'city' || a === 'reactor' || a === 'restore' || (args.length >= 2 && Number.isFinite(Number(a)))) {
+        return ctx.commands.has('powercut') ? ctx.commands.run(`powercut ${args.join(' ')}`) : 'error: the neon metropolis is not running';
+      }
       if (a === 'off' || a === 'stop') return run(0);
       const s = a ? Number(a) : 4;
       if (!Number.isFinite(s) || s <= 0) return 'error: blackout [seconds 0.3..30] | off';

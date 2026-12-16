@@ -493,7 +493,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - D02: slabs + ziggurats register per cell (set `nc-<serial>`, lot id = serial·4096 + index, neon facade material =
     world facade + district edge glow scaled by aExtra.y so D02's slab flicker kills the neon); `citydamage.down` → F_DOWN
     persists until a world restore. Colliders: tower hulls / cuboids ≤ 1.5 km (time-sliced 0.9 ms / frame).
-  - Commands `neoncity goto|status|restore|topple|hologram|blackout|droneshow`, `blackout`, `droneshow`, `hologram`;
+  - Commands `neoncity goto|status|restore|topple|hologram|blackout|droneshow`, `powercut`, `droneshow`, `hologram`;
+    `blackout` is T7's avionics command (src/plane/Blackout.ts): a T4 hook there hands `blackout here|city|reactor|
+    restore|<x> <z>` on to `powercut` (the old duplicate registration silently dropped one of the two).
+  - The one B27 smoke run (`?nctest`, medium): +~100 draws whole scene / 249k tris, no page errors; caught the koi
+    shader's `patch` (GLSL ES 3 reserved word → renamed) and the `blackout` clash (both fixed after it). Re-read GLSL
+    for reserved words (patch, sample, input, output, filter, active, common, smooth, flat, half…).
     places `neoncity.plaza|top|expressway|powerplant|district.<colour>`; god items Chaos → Neon metropolis; Codex B27;
     events `blackout`, `hologramHit`, `neoncity.billboard`; `?nctest` runs the whole chain after autostart.
 

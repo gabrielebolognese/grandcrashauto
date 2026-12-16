@@ -393,7 +393,7 @@ function blackoutCmd(args: string[], ctx: GameContext): string {
   if (a === 'city' || a === 'total' || a === 'reactor' || a === 'plant') {
     const r = sys.power.sites[0];
     if (!r) return 'error: no reactor';
-    if (r.dead) return 'the reactor is already down (blackout restore brings it back)';
+    if (r.dead) return 'the reactor is already down (powercut restore brings it back)';
     if (r.handle) r.handle.kill();
     else sys.power.kill(r);
     return `⚡ the reactor blows: the blackout rolls across the whole city at 400 m/s (${(m.R / 1000).toFixed(1)} km) and it stays dark until restore`;
@@ -416,7 +416,7 @@ function blackoutCmd(args: string[], ctx: GameContext): string {
   return `⚡ blackout: every light within ${(R / 1000).toFixed(1)} km dies as the wave rolls out at 400 m/s, then flickers back after 6–10 s`;
 }
 
-registerAgentCommand('blackout', (args, _raw, ctx) => blackoutCmd(args, ctx), 'blackout [here|city|<x> <z>|restore] [radius m] — B27 neon metropolis power cut: here = a wave from you (2.5 km at 400 m/s, lights back in 6–10 s), city = the reactor blows and the whole city stays dark until restore, x z = ABSOLUTE point', { feature: NAME });
+registerAgentCommand('powercut', (args, _raw, ctx) => blackoutCmd(args, ctx), 'powercut [here|city|<x> <z>|restore] [radius m] (also `blackout here|city|restore|<x> <z>`: the planes avionics command hands these on) — B27 neon metropolis power cut: here = a wave from you (2.5 km at 400 m/s, lights back in 6–10 s), city = the reactor blows and the whole city stays dark until restore, x z = ABSOLUTE point', { feature: NAME });
 
 /** droneshow [heart|skull|koi|car|stop]: the drone show over the plaza now (facing you). */
 function droneCmd(args: string[], ctx: GameContext): string {
@@ -445,9 +445,9 @@ const chaosItem = (id: string, label: string, icon: string, cmd: string, run: (c
       if (ctx) ctx.events.emit('toast', { text: run(ctx) });
     },
   });
-chaosItem('blackout', 'Blackout here', '⚡', 'blackout here', (c) => blackoutCmd(['here'], c));
-chaosItem('blackoutcity', 'Blackout: blow the reactor', '☢️', 'blackout city', (c) => blackoutCmd(['city'], c));
-chaosItem('power', 'Power back on', '💡', 'blackout restore', (c) => blackoutCmd(['restore'], c));
+chaosItem('blackout', 'Blackout here', '⚡', 'powercut here', (c) => blackoutCmd(['here'], c));
+chaosItem('blackoutcity', 'Blackout: blow the reactor', '☢️', 'powercut city', (c) => blackoutCmd(['city'], c));
+chaosItem('power', 'Power back on', '💡', 'powercut restore', (c) => blackoutCmd(['restore'], c));
 chaosItem('droneshow', 'Drone show', '🛸', 'droneshow', (c) => droneCmd([], c));
 
 registerAgentCommand('hologram', (args, _raw, ctx) => hologramCmd(args, ctx), 'hologram <koi|jellyfish|dancer> [here|home] — move a B27 hologram creature (200 m koi, 150 m jellyfish, 400 m dancer) in front of you (fly through it: screen glitch) or back to its route over the neon metropolis', { feature: NAME, aliases: ['holo'] });
@@ -484,7 +484,7 @@ function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (sub === 'blackout') return blackoutCmd(args.slice(1), ctx);
   if (sub === 'topple' || sub === 'fell' || sub === 'collapse') return toppleCmd(args.slice(1), ctx);
   if (sub === 'droneshow' || sub === 'drones') return droneCmd(args.slice(1), ctx);
-  return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore · blackout [here|city] · droneshow [shape] · hologram <kind> here';
+  return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore · powercut [here|city] · droneshow [shape] · hologram <kind> here';
 }
 
 registerAgentCommand(

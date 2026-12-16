@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 465 · 2026-12-16
+Endpoint version: 466 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1190,7 +1190,7 @@ every neon-metropolis biome site, 6–10 km in radius, on a dead-flat black glas
   crackling along the front; 6–10 s later the lights flicker back, staggered. Destroy the reactor (≈ 2,600 dp: bombs,
   a jet, a jumbo, or `blackout city`): two neon blasts up the core, a white-out, the beam dies, and the blackout rolls
   across the WHOLE metropolis; it stays dark (only fires, the sky, the cars' lights and the drones) until
-  God → World → Restore / `blackout restore`. Event `blackout {position, radius, total}`.
+  God → World → Restore / `powercut restore`. Event `blackout {position, radius, total}`.
 - **Drone show** (surprise): every 3 min while you are in the city (or `droneshow`) 1,500 light drones (800 / 400 on
   Medium / Low) take off from the plaza and draw a heart, a skull with red eyes, a koi, then the silhouette of what you
   are (car side view, jet top view, a figure on foot), burst like a firework and land (~60 s, facing you). Battery
@@ -1221,8 +1221,9 @@ Commands:
   or send it back to its route. God menu: Chaos → Neon metropolis → Hologram koi / jellyfish / dancer here.
 - `neoncity topple [nearest|tallest] [me|away]` — snap a needle / twisted / ring tower within 1.7 km and topple it
   (default: across the nearest expressway; `me` = toward you).
-- `blackout [here|city|<x> <z>|restore] [radius]` — here = a wave from you (2.5 km), city = blow the reactor (dark
-  until restore), x z = an ABSOLUTE point, restore = everything back on.
+- `powercut [here|city|<x> <z>|restore] [radius]` (same as `blackout here|city|restore|<x> <z>`; a bare `blackout [s]` is the
+  planes' avionics blackout) — here = a wave from you (2.5 km), city = blow the reactor (dark until restore), x z = an
+  ABSOLUTE point, restore = everything back on.
 - `droneshow [heart|skull|koi|car|stop]` — start the show now (optionally opening with one shape).
 - God menu: Chaos → Neon metropolis → Blackout here · Blackout: blow the reactor · Power back on · Drone show ·
   Hologram koi / jellyfish / dancer here.
@@ -6269,6 +6270,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v466 · 2026-12-16:** The 200 m hologram koi over the neon metropolis now renders (its shader failed to compile); the city power cut is 'powercut here|city|restore' (blackout here|city still works, bare 'blackout' stays the plane avionics blackout). Try: neoncity goto plaza air 300, then Tab → Chaos → Neon metropolis.
 
 - **v465 · 2026-12-16:** World editor: cars, vans, buses and trucks from the fleet now rotate (banked, tipped), re-size ×0.1–×10, freeze in BUILD and move without respawning, with exact selection bounds. Place one in the editor and drag its gizmo.
 

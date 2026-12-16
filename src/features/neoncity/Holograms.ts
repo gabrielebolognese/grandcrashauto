@@ -96,8 +96,8 @@ void main() {
   vec3 base = mix(uColA, uColB, clamp(vK, 0.0, 1.0));
 #if CREATURE == 0
   // koi patches: white body, orange-red islands
-  float patch = smoothstep(0.05, 0.35, sin(vObj.z * 23.0 + sin(vObj.x * 31.0 + vObj.y * 17.0) * 2.0) * sin(vObj.z * 9.0 + 1.3 + vObj.y * 6.0));
-  base = mix(vec3(1.0, 0.95, 0.92), vec3(1.0, 0.32, 0.08), patch);
+  float koiSpot = smoothstep(0.05, 0.35, sin(vObj.z * 23.0 + sin(vObj.x * 31.0 + vObj.y * 17.0) * 2.0) * sin(vObj.z * 9.0 + 1.3 + vObj.y * 6.0));
+  base = mix(vec3(1.0, 0.95, 0.92), vec3(1.0, 0.32, 0.08), koiSpot);
   if (vPart > 0.5) base = mix(base, uColA, 0.5);
 #endif
   float scan = 0.55 + 0.45 * step(0.5, fract(vWorld.y * 0.3 - uTime * 0.9));
