@@ -965,7 +965,9 @@ export class Game implements GameActions {
     const { ctx } = this;
     if (this.state !== 'driving') return;
     if (this.mode !== 'car' && this.mode !== 'plane') {
-      ctx.control.active.reset?.();
+      const p = ctx.control.active;
+      if (p.reset) p.reset();
+      else void ctx.control.become('car'); // T2 hook (G03): a playable without reset() → the car comes back
       return;
     }
     if (this.mode === 'plane') {

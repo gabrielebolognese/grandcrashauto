@@ -1,0 +1,305 @@
+/* G03 · Become quick list (feature 'become'): scoped under .feat-become-quick (Z11 lint). Pastel art-deco cards, no
+   backdrop-filter over the canvas. Desktop: a 4 × 2 strip low in the middle; .phone: 8 big tiles fanned over the right half. */
+.feat-become-quick {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.16s ease, visibility 0s linear 0.16s;
+  font-family: var(--font);
+  color: var(--c-ink, #22304d);
+}
+.feat-become-quick.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.12s ease;
+}
+.feat-become-quick .bq-dim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 70% 55% at 50% 78%, rgba(18, 22, 44, 0.34) 0%, rgba(10, 12, 28, 0.12) 60%, rgba(10, 12, 28, 0) 100%);
+}
+.feat-become-quick .bq-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 13vh;
+  width: min(900px, 94vw);
+  padding: 12px 14px 10px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255, 248, 238, 0.97), rgba(255, 241, 223, 0.95));
+  box-shadow: 0 20px 60px rgba(10, 14, 34, 0.42), 0 0 0 1.5px rgba(255, 255, 255, 0.75), inset 0 0 0 1px rgba(34, 48, 77, 0.06);
+  transform: translate(-50%, 16px) scale(0.96);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.feat-become-quick.open .bq-panel {
+  transform: translate(-50%, 0) scale(1);
+}
+.feat-become-quick.bq-going .bq-panel {
+  transform: translate(-50%, 10px) scale(0.98);
+  opacity: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+/* ── head: title, height chips, close ── */
+.feat-become-quick .bq-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.feat-become-quick .bq-title {
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  font-size: 13px;
+  color: #22304d;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.feat-become-quick .bq-mask {
+  font-size: 20px;
+  filter: drop-shadow(0 2px 3px rgba(34, 48, 77, 0.2));
+}
+.feat-become-quick .bq-chips {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  justify-content: center;
+}
+.feat-become-quick .bq-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 13px;
+  font: 700 12.5px/1 var(--font);
+  color: #22304d;
+  background: rgba(34, 48, 77, 0.07);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+}
+.feat-become-quick .bq-chip:hover {
+  background: rgba(34, 48, 77, 0.13);
+}
+.feat-become-quick .bq-chip.on {
+  background: linear-gradient(135deg, #5cc8d6, #b8a6e8);
+  color: #fff;
+  transform: scale(1.06);
+  box-shadow: 0 3px 10px rgba(92, 200, 214, 0.45);
+}
+.feat-become-quick .bq-x {
+  appearance: none;
+  border: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(34, 48, 77, 0.08);
+  color: #22304d;
+  font-size: 13px;
+  cursor: pointer;
+  flex: none;
+}
+
+/* ── tiles ── */
+.feat-become-quick .bq-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.feat-become-quick .bq-tile {
+  --acc: #b8a6e8;
+  appearance: none;
+  position: relative;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 9px;
+  min-height: 64px;
+  padding: 9px 12px 9px 10px;
+  border: 0;
+  border-radius: 16px;
+  text-align: left;
+  font-family: var(--font);
+  color: #22304d;
+  cursor: pointer;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--acc) 34%, transparent), transparent 62%),
+    #fffdf8;
+  box-shadow: 0 2px 0 rgba(34, 48, 77, 0.07), inset 0 0 0 1.5px color-mix(in srgb, var(--acc) 40%, transparent);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  animation: bq-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i) * 18ms);
+}
+.feat-become-quick .bq-tile.focus,
+.feat-become-quick .bq-tile:hover {
+  transform: translateY(-3px) scale(1.03);
+  box-shadow: 0 10px 22px rgba(34, 48, 77, 0.16), inset 0 0 0 2.5px var(--acc);
+}
+.feat-become-quick .bq-tile.bq-picked {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px var(--acc), 0 0 36px var(--acc);
+}
+.feat-become-quick .bq-key {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font: 800 10.5px/1 ui-monospace, Menlo, Consolas, monospace;
+  color: rgba(34, 48, 77, 0.45);
+  background: rgba(34, 48, 77, 0.06);
+  border-radius: 6px;
+  padding: 3px 5px;
+}
+.feat-become-quick .bq-ico {
+  grid-row: 1 / span 2;
+  font-size: 30px;
+  line-height: 1;
+  text-align: center;
+  filter: drop-shadow(0 3px 4px rgba(34, 48, 77, 0.18));
+}
+.feat-become-quick .bq-name {
+  font-weight: 800;
+  font-size: 14.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 22px;
+}
+.feat-become-quick .bq-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(34, 48, 77, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feat-become-quick .bq-alt {
+  color: #146c94;
+  font-weight: 800;
+}
+.feat-become-quick .bq-you {
+  position: absolute;
+  left: 8px;
+  top: -7px;
+  font: 800 9.5px/1 var(--font);
+  letter-spacing: 0.1em;
+  color: #fff;
+  background: #22304d;
+  border-radius: 999px;
+  padding: 3px 7px;
+}
+.feat-become-quick .bq-star {
+  position: absolute;
+  right: 9px;
+  bottom: 7px;
+  font-size: 13px;
+  color: #ffb000;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.feat-become-quick .bq-tile.fav .bq-star {
+  opacity: 1;
+  transform: scale(1);
+}
+.feat-become-quick .bq-hint {
+  margin-top: 9px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(34, 48, 77, 0.55);
+}
+.feat-become-quick .bq-empty {
+  grid-column: 1 / -1;
+  padding: 18px;
+  text-align: center;
+  color: rgba(34, 48, 77, 0.6);
+}
+@keyframes bq-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+  }
+}
+
+/* ── phone: a fan of 8 big tiles over the right half ── */
+.feat-become-quick.phone .bq-dim {
+  background: linear-gradient(90deg, rgba(10, 12, 28, 0.06) 0%, rgba(10, 12, 28, 0.2) 45%, rgba(12, 14, 32, 0.46) 100%);
+}
+.feat-become-quick.phone .bq-panel {
+  left: auto;
+  right: max(8px, env(safe-area-inset-right));
+  top: 50%;
+  bottom: auto;
+  width: min(54vw, 470px);
+  max-height: calc(100% - 16px);
+  padding: 9px 10px 8px;
+  border-radius: 22px;
+  transform: translate(30px, -50%) rotate(4deg);
+  transform-origin: 100% 50%;
+}
+.feat-become-quick.phone.open .bq-panel {
+  transform: translate(0, -50%) rotate(0deg);
+}
+.feat-become-quick.phone.bq-going .bq-panel {
+  transform: translate(20px, -50%);
+}
+.feat-become-quick.phone .bq-head {
+  margin-bottom: 7px;
+  gap: 8px;
+}
+.feat-become-quick.phone .bq-title {
+  display: none;
+}
+.feat-become-quick.phone .bq-chips {
+  justify-content: flex-start;
+  gap: 5px;
+}
+.feat-become-quick.phone .bq-chip {
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+.feat-become-quick.phone .bq-x {
+  width: 34px;
+  height: 34px;
+}
+.feat-become-quick.phone .bq-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.feat-become-quick.phone .bq-tile {
+  min-height: max(54px, calc((100vh - 128px) / 4));
+  grid-template-columns: 40px minmax(0, 1fr);
+  border-radius: 18px;
+  transform-origin: 100% 50%;
+  animation-name: bq-fan;
+  animation-duration: 0.3s;
+  animation-delay: calc(var(--i) * 24ms);
+}
+.feat-become-quick.phone .bq-tile:nth-child(odd) {
+  --fan: -7deg;
+}
+.feat-become-quick.phone .bq-tile:nth-child(even) {
+  --fan: 7deg;
+}
+.feat-become-quick.phone .bq-key {
+  display: none;
+}
+.feat-become-quick.phone .bq-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+}
+@keyframes bq-fan {
+  from {
+    opacity: 0;
+    transform: translateX(60px) rotate(var(--fan, 6deg)) scale(0.9);
+  }
+}
+@media (max-height: 420px) {
+  .feat-become-quick:not(.phone) .bq-panel {
+    bottom: 8vh;
+  }
+}

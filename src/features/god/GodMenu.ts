@@ -69,7 +69,8 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     const last = this.store.data.lastTab;
     this.tab = isTab(last) ? last : 'teleport';
     ctx.input.registerAction(ACTION, { label: 'God menu', keys: ['Tab'], pad: ['GOD'], touch: 'god', modes: 'all', ui: true });
-    ctx.ui.addButton({ id: ACTION, slot: 'god', icon: '☰', label: 'GOD', modes: 'all', action: ACTION });
+    // tap = the menu (on release), long-press 450 ms = G03's Become quick list (a fan of 8 big tiles on the right)
+    ctx.ui.addButton({ id: ACTION, slot: 'god', icon: '☰', label: 'GOD', modes: 'all', action: ACTION, onLongPress: () => void ctx.features.become?.quick(true, true), longPressMs: 450 });
   }
 
   init(): void {

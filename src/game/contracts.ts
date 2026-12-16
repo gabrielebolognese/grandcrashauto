@@ -675,6 +675,12 @@ export interface ICameraRig extends GameSystem {
    * walker / missiles / heroes drove the camera); several callers per frame are fine (it runs once per frame).
    */
   lateUpdate?(): void;
+  /**
+   * Part 4 (G03, T2): Become swap feel: the camera eases from `from` (the view before the swap, LOCAL) to the new
+   * playable's camera over `seconds` real seconds, with a FOV punch of `punchDeg` settling in `punchS`. The new
+   * playable's snap() does not cancel it; an override (director shot, free cam) does. Composed in lateUpdate().
+   */
+  swapEase?(from: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number }, seconds: number, punchDeg?: number, punchS?: number): void;
 }
 
 /** F03: the pose an override writes each frame (CamPose satisfies it). LOCAL coordinates, design FOV (16:9, deg). */

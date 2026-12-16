@@ -38,4 +38,39 @@ export const BECOME = defineFeatureConfig('become', {
    * impact is this close (game s). */
   offerSeconds: 9,
   offerImpact: 14,
+
+  // ── G03 rules (become.ts / rules.ts) ──
+  /** Lowest start height above the ground (m) of flying playables (spec: planes 300, jets 200, helicopters 30). */
+  minAglPlane: 300,
+  minAglJet: 200,
+  minAglHeli: 30,
+  /** Into something on the ground from higher than this (m): same position and velocity (it falls). */
+  fallAgl: 30,
+  /** The hero hovers where you were: your speed × this. */
+  heroKeep: 0.3,
+  /** Air → air: your speed, at least the cruise of what you become, at most airSpeedMax × that cruise. */
+  airSpeedMax: 1.8,
+  /** Car → car swaps at speed: the twin you leave sits this far (m) behind the new car's bumper, along its path. */
+  carGap: 1.6,
+
+  // ── swap feel ──
+  /** FOV punch (deg) over punchS real seconds, the camera eases from the old view over easeS real seconds. */
+  punchFov: 10,
+  punchS: 0.25,
+  easeS: 0.6,
+  /** Light burst at the swap point (fx.flash peak, decay s, range m) + the shimmer shell (real s, radius m). */
+  flashPeak: 9,
+  flashDecay: 0.35,
+  flashRange: 40,
+  shellS: 0.5,
+  shellRadius: 7,
+  /** Whoomp + chime when you swap (game AudioContext, sfx bus). */
+  sound: true,
+
+  // ── quick list (Y / pad View + Y / long-press ☰) ──
+  /** Game time while the quick list is open (bullet-time pick); ramped over quickRampS real seconds. */
+  quickTimeScale: 0.2,
+  quickRampS: 0.14,
+  /** Tiles (8 max: keys 1–8). */
+  quickMax: 8,
 });

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 207 · 2026-12-16
+Endpoint version: 208 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1501,47 +1501,92 @@ Filmable scenes:
 - **Drop in** (~10 s): `day; car; teleport biome violet alt 500; wait 9` (the car falls 500 m into the violet
   forest: crash-first).
 
-### G03 · Become anything (leave-behind)
+### G03 · Become anything
 
-`become <id> [agl M] [speed V]` swaps you into anything registered (`car`, `foot`, `plane.jumbo`, `plane.viper`, `fleet.<car>`…) at the
-same place, speed and heading (`become` alone lists them; god menu Tab → Become). **New: the plane you leave keeps
-flying.** Become anything else while you fly (`foot` = you skydive, a car falls, a jet), or `board` another sky plane, and your old
-plane stays in the sky with nobody at the controls (a P04 sky plane named "… · nobody at the controls"): within a few
-seconds its nose drops, one wing goes down, it winds into a steepening spiral dive (≈ 12° → 50° over 16 s, speed
-building up to 1.7× cruise) and ploughs into whatever is below: a real breakup, fire, debris, the crash ring on the map.
-It is the REAL airframe with all its damage: torn wing tips, lost engines, charring, broken joints, burning engines
-and their fires stay on it. A crippled one flies like it: a torn wing or dead engines on one side roll it into that
-side, harder and further (up to ~75° of bank, a tight corkscrew), and a badly hurt one noses over sooner and dives
-steeper (toast "… rolls into its crippled left side"). A plane → plane swap (`become plane.viper` in a jumbo) parks the old one off your
-left wing, a little back and down: it peels away and spirals off beside you. Only when it was moving > 20 m/s or > 50 m
-up; at most 3 at once (a 4th sends the oldest straight down); one still flying after 150 s falls.
+Swap into anything registered right where you are, at the same speed, heading and height: cars, trucks, the walker,
+planes, the three jets (helicopters, ships and the hero join when their lanes register them). Driving at 140 km/h →
+`become plane.jumbo agl 3000` = a jumbo 3 km up, same heading. Falling off a cliff → `become foot` = a skydive.
+The thing you leave does not vanish: a plane flies on empty and crashes on its own, a car keeps its momentum.
 
-The map (N) shows where it will hit: a glowing ✈️ mark with a countdown label (`👻 12 s`), updated 4× a second; tap it
-for a director cut there. **WATCH IT:** right after you leave it (9 s), and again when its impact is < 14 s away, a 👁 WATCH IT button shows
-(bottom centre; keyboard O / pad DIRECTOR run it while it shows; phone: tap). The director follows the plane down:
-flyby passes (the lens ahead on its path, the plane roars past), a lens waiting where it will hit for the last ~3 s,
-the impact in slow motion, then a wide (big planes) or an orbit. Works with the director off. C / any camera drag hands
-the camera back.
+**Command:** `become <id|name> [agl M | 500m | 3km] [speed V [kmh]] [keep|drop]`. Names resolve loosely: `jumbo`,
+`viper`, `jet.viper` (= `plane.viper`), `taxi` (= `fleet.taxi`), `coupe` (= `car.coupe`), `tanker` (= `trucks.tanker`).
+`become` alone or `playables [group]` lists everything by group (flying ones with their start height and cruise; YOU
+marks what you are). `gca.json().control = { playable, mode }`; `gca.json().features.become.current` also names
+`car.<model>`.
+
+| From → into | What happens (applied before the new one takes control) |
+|---|---|
+| ground → anything that flies | lifted to max(your height, its minimum: planes 300 m, jets 200 m, helicopters 30 m), at max(your speed, its cruise) along your heading, level |
+| air → air | same sky: your height, your speed (at least its cruise, at most 1.8× it) |
+| air (> 30 m) → car / truck | same position and velocity: it falls with your momentum and crashes |
+| air (> 30 m) → `foot` | skydive (walker `fall` mode) |
+| anything → hero / flying character | hovers where you were, with 0.3 × your speed |
+| `agl M` (altitude chip) | that height above the ground first ("drop from there" for cars) |
+| into what you already are | nothing happens (toast) unless you add `agl`, or it crashed (= a fresh one) |
+
+**Leave-behind** (`keep` = always, `drop` = never; `ghost on|off` switches it for the session): a plane you leave
+moving > 20 m/s or > 50 m up flies on with nobody at the controls and spirals into the ground (see below). A car you
+leave at speed (or > 50 m up) **for another car / truck** is replaced by its V01 fleet twin (same spin and velocity, your
+paint) one gap behind the new car: it rolls on empty, crashes, then parks. A car you leave for anything else (a jet,
+on foot) is your real car: it keeps its momentum by itself. A car you leave more than 6 m up gets a **👁 WATCH IT**
+offer: the director follows it to its landing (`ghost car`).
+
+**Swap moment:** a light burst and a pastel shimmer shell where you were, a whoomp + chime, a 10° FOV punch and the
+camera eases from the old view to the new one over 0.6 s (a jumbo 3 km up = the camera sweeps up into the sky).
+
+**Garage models:** `car.coupe`, `car.muscle`, `car.hatch`, `car.suv` = the four garage cars, stock parts, your paint;
+`become car` gives your own garage build back. Reset (R) after a swap respawns what you are now.
+
+**Quick list:** `Y` (pad View + Y, phone long-press ☰) opens 8 tiles over a bullet-time world (0.2× while it is
+open): your ★ combos, the god menu's ★ Become cards, your recent swaps with the height you used, then a starter set.
+Height chips Here · 500 m · 3 km · 10 km on top (Q/E, pad LB/RB). 1–8 / click / tap / pad A = become; F, right-click,
+long-press or pad X ★ pins the tile as a combo ("Jumbo @ 3 km"); Y / Esc / pad B close; Tab = the god menu's Become
+tab. Commands: `become quick [open|close|phone|list]`, `become pin <id> [agl M]`, `become unpin <id> [agl M]`,
+`become recent`. The full list: god menu (Tab) → Become (cards show top speed and a ✈ "flies" badge; ★ a card and it
+leads the quick list).
+
+#### Ghost planes (leave-behind for planes)
+
+Become anything else while you fly (`foot` = you skydive, a car falls, a jet), or `board` another sky plane, and your
+old plane stays in the sky with nobody at the controls (a P04 sky plane named "… · nobody at the controls"): within a
+few seconds its nose drops, one wing goes down, it winds into a steepening spiral dive (≈ 12° → 50° over 16 s, speed
+building up to 1.7× cruise) and ploughs into whatever is below: a real breakup, fire, debris, the crash ring on the
+map. It is the REAL airframe with all its damage: torn wing tips, lost engines, charring, broken joints, burning
+engines and their fires stay on it. A crippled one flies like it: a torn wing or dead engines on one side roll it into
+that side, harder and further (up to ~75° of bank, a tight corkscrew), and a badly hurt one noses over sooner and
+dives steeper. A plane → plane swap (`become plane.viper` in a jumbo) parks the old one off your left wing, a little
+back and down: it peels away and spirals off beside you. At most 3 at once (a 4th sends the oldest straight down);
+one still flying after 150 s falls.
+
+The map (N) shows where it will hit: a glowing ✈️ mark with a countdown label (`👻 12 s`). **WATCH IT:** right after
+you leave it (9 s), and again when its impact is < 14 s away, a 👁 WATCH IT button shows (bottom centre; keyboard O /
+pad DIRECTOR run it while it shows; phone: tap). The director follows the plane down: flyby passes, a lens waiting
+where it will hit, the impact in slow motion, then a wide or an orbit. Works with the director off. C / any camera
+drag hands the camera back.
 
 | Command | Effect |
 |---|---|
 | `ghost` (alias `leavebehind`) | your planes in the sky: id, altitude, speed, dive and bank angles, damage (hurt %), impact countdown |
 | `ghost watch [#id]` | WATCH IT: the director follows your newest (or that) plane down to the crash |
+| `ghost car` | WATCH IT for the car you left mid-air (to its landing) |
 | `ghost drop [#id]` | it falls now (hit: no more flying, gravity) |
-| `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand) |
+| `ghost on` / `ghost off` | leave-behind on (default) / off (a plane you leave goes back to its stand, a car is reused) |
 
-`gca.json().features.become` = `{ leaveBehind, made, ghosts: [{ id, type, alt, speedKmh, dive, bank, hurt, impactIn, falling, down }] }`
-(`bank` degrees, + = left wing down; `hurt` 0..1).
-Ids are sky-traffic ids: `shootdown`, `nuke`, `watch`, `traffic info <id>` work on them too.
+`gca.json().features.become` = `{ current, swaps, lastRule, lastFrom, quickOpen, twins, leaveBehind, made, ghosts: [{ id,
+type, alt, speedKmh, dive, bank, hurt, impactIn, falling, down }] }` (`lastRule`: ground · lift · air · hover · fall ·
+skydive · drop). Event `become.swapped {from, to, rule, agl}`.
 
-Filmable scene ("ghost projectile"): `become plane.jumbo agl 2500; wait 3; become foot; wait 1; ghost watch; wait 30`
-(you skydive while the empty jumbo noses over and spirals into the ground, filmed by the director). Over the city:
-`become plane.jumbo agl 1200; teleport at 0 2600 agl 1200 heading 0; wait 1; become plane.viper; ghost watch; wait 30`
-(2.6 km south of the city centre heading north: it comes down around the city; you stay in a jet beside it). Side by side:
-`become plane.airliner agl 1500; wait 3; become plane.viper; wait 8` (the airliner peels off your left wing).
-Crippled corkscrew: `become plane.jumbo agl 2500; wait 2; engine 1; wait 1; engine 2; wait 2; become foot; wait 1; ghost watch; wait 30`
-(the jumbo's left pair of engines blown, then you jump: the burning jumbo rolls hard into its dead left side and
-corkscrews down, filmed by the director).
+**Filmable scenes:**
+- Car into the sky: `become car.coupe; gas 4; wait 3; become plane.viper; wait 6` (at speed on the road → a Viper
+  200 m up at cruise, the camera sweeps up; your coupe skids on below).
+- Car from the sky: `become plane.airliner agl 400; wait 2; become car.muscle; wait 6` (a muscle car falls 400 m at
+  airliner speed while the empty airliner spirals away).
+- Ghost projectile: `become plane.jumbo agl 3000; wait 4; become foot keep; wait 1; ghost watch; wait 30` (you
+  skydive while the empty jumbo noses over and spirals into the ground, filmed by the director).
+- Swap at speed: `become fleet.taxi; gas 5; wait 3; become fleet.bus; wait 4` (your old taxi rolls on behind the bus).
+- Crippled corkscrew: `become plane.jumbo agl 2500; wait 2; engine 1; wait 1; engine 2; wait 2; become foot; wait 1;
+  ghost watch; wait 30`.
+- The quick list on screen: `become quick open; wait 1` (screenshot), `become quick close`.
 
 ### G14 · Bookmarks & share links
 
@@ -3045,6 +3090,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v208 · 2026-12-16:** Press Y (pad View+Y, phone: long-press ☰) for the Become quick list: 8 tiles + height chips while the world slows to bullet time. Swap into a Viper off a jump (lifted to 200 m at cruise), a car from 3 km (it falls), car.coupe/muscle/hatch/suv; a car you leave at speed rolls on, and WATCH IT follows one you left mid-air.
 
 - **v207 · 2026-12-16:** Fighter jets now have their own cannons (Viper 20 mm, Wraith 25 mm, Hammerhead 30 mm) with a lead-computing gunsight: put the round pip on a plane until the box turns green. Every hit damages the exact part it hits: engines catch fire and tear off, wings split, tails come off (try: Codex › Jet weapons, or 'jetweapons setup' then 'weapon cannon').
 

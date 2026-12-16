@@ -112,6 +112,16 @@ export class CameraRig implements ICameraRig {
   private readonly lastLate = new CamPose();
   private lateValid = false;
   private lateDone = true;
+  // ── G03 Become swap: ease from the view before the swap (snap() does not cancel it) + a FOV punch ──
+  private easeT = -1;
+  private easeDur = 0;
+  private readonly easePose = new CamPose();
+  private punchT = -1;
+  private punchDur = 0;
+  private punchDeg = 0;
+  /** The punched FOV written last frame and the FOV under it: a driver that did not rewrite the FOV is not re-punched. */
+  private punchWrote = -1;
+  private punchBase = 0;
 
   constructor(private readonly ctx: GameContext) {
     this.show = new Showcase(ctx);
@@ -298,6 +308,28 @@ export class CameraRig implements ICameraRig {
     }
   }
 
+  /**
+   * G03 Become: the camera eases from `from` (the view on screen before the swap, LOCAL) to wherever the new playable
+   * puts it over `seconds` real seconds (spherical around the new subject when both are near it), plus a FOV punch of
+   * `punchDeg` that settles in `punchS`. The new playable's snap() does not cancel it; a director shot / free cam
+   * starting does. Composed in lateUpdate() (the director feature calls it every frame).
+   */
+  swapEase(from: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number }, seconds: number, punchDeg = 0, punchS = 0.25): void {
+    if (this._mode === 'showcase') return;
+    if (seconds > 0 && Number.isFinite(from.pos.x) && Number.isFinite(from.pos.y)) {
+      this.easePose.pos.copy(from.pos);
+      this.easePose.quat.copy(from.quat);
+      this.easePose.fov = from.fov;
+      this.easeT = 0;
+      this.easeDur = seconds;
+    }
+    if (punchDeg && punchS > 0) {
+      this.punchT = 0;
+      this.punchDur = punchS;
+      this.punchDeg = punchDeg;
+    }
+  }
+
   lateUpdate(): void {
     if (this.lateDone) return; // once per frame (update() re-arms it)
     this.lateDone = true;
@@ -313,7 +345,8 @@ export class CameraRig implements ICameraRig {
       }
       if (!alive) this.endOverride('done', o.blendOut);
     }
-    if (!this.ovr && this.fadeT < 0) {
+    if (this.ovr) this.easeT = this.punchT = -1; // a shot / free cam took over: no swap ease under it
+    if (!this.ovr && this.fadeT < 0 && this.easeT < 0 && this.punchT < 0) {
       this.lateValid = false;
       return;
     }
@@ -322,7 +355,8 @@ export class CameraRig implements ICameraRig {
     const home = this.home;
     home.pos.copy(cam.position);
     home.quat.copy(cam.quaternion);
-    home.fov = cam.fov;
+    home.fov = this.punchWrote > 0 && Math.abs(cam.fov - this.punchWrote) < 1e-3 ? this.punchBase : cam.fov;
+    this.punchWrote = -1;
     const out = this.lateOut;
     const live = this.ovr;
     if (live) {
@@ -331,11 +365,28 @@ export class CameraRig implements ICameraRig {
       const w = this.ovrIn > 0 ? smoother01(this.ovrT / this.ovrIn) : 1;
       if (this.ovrFromLive) blendPoses(home, shot, w, this.blendPivot(home, shot, live.pivot?.() ?? null), out);
       else blendPoses(this.ovrFrom, shot, w, null, out);
-    } else {
+    } else if (this.fadeT >= 0) {
       this.fadeT += dt;
       const w = this.fadeDur > 0 ? smoother01(this.fadeT / this.fadeDur) : 1;
       blendPoses(this.fadePose, home, w, this.blendPivot(this.fadePose, home, this.homePivot()), out);
       if (w >= 1) this.fadeT = -1;
+    } else if (this.easeT >= 0) {
+      // G03 swap ease: from the old view to the new playable's camera
+      this.easeT += dt;
+      const w = this.easeDur > 0 ? smoother01(this.easeT / this.easeDur) : 1;
+      blendPoses(this.easePose, home, w, this.blendPivot(this.easePose, home, this.homePivot()), out);
+      if (w >= 1) this.easeT = -1;
+    } else out.copy(home);
+    if (!live && this.punchT >= 0) {
+      // G03 swap punch: the lens kicks wide and settles (sin² bump)
+      this.punchT += dt;
+      const k = this.punchDur > 0 ? this.punchT / this.punchDur : 1;
+      if (k >= 1) this.punchT = -1;
+      else {
+        this.punchBase = out.fov;
+        out.fov = clamp(out.fov + this.punchDeg * Math.sin(Math.PI * k) ** 2, 20, 110);
+        this.punchWrote = out.fov;
+      }
     }
     cam.position.copy(out.pos);
     cam.quaternion.copy(out.quat);
@@ -650,7 +701,7 @@ export class CameraRig implements ICameraRig {
   private onOriginShift(dx: number, dz: number): void {
     // Core already moved every scene child (incl. engine.camera); shift every cached world-space position too,
     // or springs/blends would swoop across kilometres.
-    for (const p of [this.out, this.holdPose, this.frozen, this.ovrPose, this.ovrLens, this.ovrFrom, this.fadePose, this.home, this.lateOut, this.lastLate]) {
+    for (const p of [this.out, this.holdPose, this.frozen, this.ovrPose, this.ovrLens, this.ovrFrom, this.fadePose, this.easePose, this.home, this.lateOut, this.lastLate]) {
       p.pos.x -= dx;
       p.pos.z -= dz;
     }
