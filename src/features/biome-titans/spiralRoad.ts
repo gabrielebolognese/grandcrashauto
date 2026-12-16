@@ -1,11 +1,12 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { CONFIG } from '../../config';
 import { G, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
-import { baseHeight } from '../../terrain/gen/height';
-import { rootAzimuth, trunkRadius, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { Geo, KIND_BARK, KIND_PLAIN } from '../../terrain/titans/mesh';
+import { ROAD, type RoadPath } from '../../terrain/titans/road';
+
+// B16-b: the pure path lives in src/terrain/titans/road.ts (worker-safe: the R01 spur source reads its foot)
+export { ROAD, roadDistance, roadPath, trunkEnvelope, type RoadPath } from '../../terrain/titans/road';
 
 /**
  * B16 · The spiral road (city titans): a 12 m helix ramp around the trunk from the forest floor to the lowest ring
@@ -13,150 +14,15 @@ import { Geo, KIND_BARK, KIND_PLAIN } from '../../terrain/titans/mesh';
  * starts with a ramp up the gap between two root ridges, circles the trunk just outside its buttress flare (passing
  * through the roots like tunnels), flares out in the last 1.4 turns to clear the deck's rim and rolls onto the deck.
  * Path in the titan frame (relative to the base, world axes); 300 m chunks within ~450 m of the focus get a mesh
- * (ONE merged mesh, 1 draw call) and a trimesh collider. TODO(R01/R02): a road-network spur to the foot + the
- * `spiral` road style.
+ * (ONE merged mesh, 1 draw call) and a trimesh collider. B16-b: the R01 road network's spur ends at the ramp's foot
+ * (src/terrain/titans/spurs.ts). TODO(R02): the `spiral` road style.
  */
-
-export const ROAD = { width: 12, grade: 0.12, bankRad: (4 * Math.PI) / 180, step: 6, chunk: 50, rail: 1.1 };
 
 const ASPHALT = 0x3e3e40;
 const SHOULDER = 0x6a4a32;
 const LINE = 0xe8e0c8;
 const UNDER = 0x4a3a2a;
 const LAMP = 0xffd08a;
-
-export interface RoadPath {
-  n: number;
-  /** Centre (titan frame). */
-  px: Float32Array;
-  py: Float32Array;
-  pz: Float32Array;
-  /** Horizontal lateral unit (outward / right of travel). */
-  lx: Float32Array;
-  lz: Float32Array;
-  /** Trunk envelope radius at each point (brackets), 0 on the ramp. */
-  tr: Float32Array;
-  /** Index where the helix starts (after the ramp) and where the deck bridge starts. */
-  helix0: number;
-  bridge0: number;
-  /** Deck reached (index into layout.decks). */
-  deck: number;
-}
-
-/** The trunk + buttress flare envelope (m) at height y. */
-export function trunkEnvelope(site: TitanSite, y: number): number {
-  return trunkRadius(site.R0, site.H, y) * (1 + 0.42 * Math.exp(-Math.max(0, y) / (0.035 * site.H))) * 1.08 + 2;
-}
-
-/** Build the road path of a city titan (null when it has no ring deck). Probes the terrain ~120 times. */
-export function roadPath(site: TitanSite, L: TitanLayout, baseY: number): RoadPath | null {
-  let di = -1;
-  for (let k = 0; k < L.decks.length; k++) if (L.decks[k].kind === 'ring' && (di < 0 || L.decks[k].y < L.decks[di].y)) di = k;
-  if (di < 0) return null;
-  const deck = L.decks[di];
-  const seed = CONFIG.game.seed;
-  const W2 = ROAD.width / 2;
-  const ground = (x: number, z: number) => {
-    try {
-      return baseHeight(site.ax + x, site.az + z, seed) - baseY;
-    } catch {
-      return 0;
-    }
-  };
-  // the helix starts above whatever ground rings the trunk (root ridges, the mound)
-  const rho0 = trunkEnvelope(site, 0) + W2 + 2;
-  let y0 = 0;
-  for (let k = 0; k < 48; k++) {
-    const a = (k / 48) * Math.PI * 2;
-    y0 = Math.max(y0, ground(Math.sin(a) * rho0, Math.cos(a) * rho0));
-  }
-  y0 += 6;
-  const rhoAt = (y: number) => trunkEnvelope(site, y) + W2 + 2;
-  // foot azimuth: the middle of the gap between roots 0 and 1
-  const n = L.roots.length || 6;
-  const phi0 = (rootAzimuth(site, 0, n) + rootAzimuth(site, 1, n)) / 2;
-  const pts: number[] = []; // x, y, z, trunk envelope
-  // 1. the ramp up the root gap: radial, from where its 12 % line meets the ground, ending in a turn onto the helix
-  const sx = Math.sin(phi0), sz = Math.cos(phi0);
-  const turnR = 40;
-  const ramp: number[] = [];
-  for (let d = rhoAt(y0) + turnR; d < rhoAt(y0) + turnR + 2500; d += ROAD.step) {
-    const yl = y0 - ROAD.grade * (d - rhoAt(y0) - turnR) - turnR * 0.6 * ROAD.grade;
-    const g = ground(sx * d, sz * d) + 0.6;
-    ramp.push(sx * d, Math.max(yl, g), sz * d);
-    if (yl <= g) break;
-  }
-  for (let k = ramp.length - 3; k >= 0; k -= 3) pts.push(ramp[k], ramp[k + 1], ramp[k + 2], 0);
-  // the turn: a quadratic curve from the radial line into the helix tangent
-  const r0 = rhoAt(y0);
-  const phiB = phi0 + turnR / r0;
-  const A = [sx * (r0 + turnR), sz * (r0 + turnR)];
-  const C = [sx * r0, sz * r0];
-  const B = [Math.sin(phiB) * r0, Math.cos(phiB) * r0];
-  const yA = y0 - turnR * 0.6 * ROAD.grade;
-  for (let k = 1; k <= 8; k++) {
-    const t = k / 8;
-    const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t;
-    pts.push(a * A[0] + b * C[0] + c * B[0], yA + (y0 - yA) * t, a * A[1] + b * C[1] + c * B[1], 0);
-  }
-  const helix0 = pts.length / 4;
-  // 2. the helix, flaring out over its last 1.4 turns to clear the deck's rim, ending level with the deck top
-  const yD = deck.y + 0.05;
-  const rOut = deck.r + W2 + 4;
-  const flare = 1.4 * Math.PI * 2 * rOut * ROAD.grade;
-  let phi = phiB;
-  let y = y0;
-  for (let guard = 0; guard < 8000 && y < yD; guard++) {
-    const rIn = rhoAt(y);
-    const k = Math.min(1, Math.max(0, (y - (yD - flare)) / flare));
-    const rho = rIn + (Math.max(rOut, rIn) - rIn) * k * k * (3 - 2 * k);
-    pts.push(Math.sin(phi) * rho, y, Math.cos(phi) * rho, trunkEnvelope(site, y) / 1.08);
-    phi += ROAD.step / rho;
-    y = Math.min(yD, y + ROAD.grade * ROAD.step);
-  }
-  // 3. onto the deck: level, radially inward across the rim
-  const bridge0 = pts.length / 4;
-  for (let d = rOut; d >= deck.r - 14; d -= ROAD.step) pts.push(Math.sin(phi) * d, yD, Math.cos(phi) * d, 0);
-  const N = pts.length / 4;
-  const P: RoadPath = {
-    n: N, px: new Float32Array(N), py: new Float32Array(N), pz: new Float32Array(N), lx: new Float32Array(N), lz: new Float32Array(N),
-    tr: new Float32Array(N), helix0, bridge0, deck: di,
-  };
-  for (let i = 0; i < N; i++) {
-    P.px[i] = pts[i * 4];
-    P.py[i] = pts[i * 4 + 1];
-    P.pz[i] = pts[i * 4 + 2];
-    P.tr[i] = pts[i * 4 + 3];
-  }
-  // lateral = right of travel (outward on the helix: the helix runs with the trunk on its left)
-  for (let i = 0; i < N; i++) {
-    const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
-    let tx = P.px[b] - P.px[a], tz = P.pz[b] - P.pz[a];
-    const l = Math.hypot(tx, tz) || 1;
-    tx /= l;
-    tz /= l;
-    // right of the direction (tx, tz) in this game's yaw convention: right = (−cos yaw, sin yaw) = (−tz, tx)
-    P.lx[i] = -tz;
-    P.lz[i] = tx;
-  }
-  // (φ grows along the helix: travel (cos φ, −sin φ), so "right" = (sin φ, cos φ) = outward, the trunk on the left;
-  // every winding below assumes it)
-  return P;
-}
-
-/** Distance (m) from a titan-frame point to the road centreline (coarse: every 2nd point), Infinity if far. */
-export function roadDistance(P: RoadPath, x: number, y: number, z: number, within: number): number {
-  let best = Infinity;
-  const w2 = within * within;
-  for (let i = 0; i < P.n; i += 2) {
-    const dy = P.py[i] - y;
-    if (dy > within || dy < -within) continue;
-    const dx = P.px[i] - x, dz = P.pz[i] - z;
-    const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 < w2 && d2 < best) best = d2;
-  }
-  return Math.sqrt(best);
-}
 
 /** The live road of one near titan: chunk meshes (merged) + trimesh colliders near the focus. */
 export class SpiralRoad {

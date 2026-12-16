@@ -16,7 +16,7 @@ import { baseHeight } from '../../terrain/gen/height';
 import { titanLayout, titansInRect, titansPossibleInRect, type TitanSite } from '../../terrain/titans/gen';
 import { headingOfYaw, RUNWAYS, SITE_SIZE } from '../../world/gen/airportSite';
 import { externalSitesInRect, registerAirportSource, type AirportSite } from '../airports/gen';
-import { roadPath, type RoadPath } from './spiralRoad';
+import { titanRoadKnown, type RoadPath } from '../../terrain/titans/road';
 import { compass, TitansSystem } from './Titans';
 
 const NAME = 'titans';
@@ -291,16 +291,12 @@ registerAgentCommand('lift', (args, _raw, ctx) => {
 
 registerAgentState(NAME, () => sys?.state() ?? null);
 
-/** Road paths for the places list (one terrain-probing build per titan, cached). */
-const roadCache = new Map<string, RoadPath | null>();
-function spiralOf(s: TitanSite, L: ReturnType<typeof titanLayout>, baseY: number): RoadPath | null {
-  let r = roadCache.get(s.key);
-  if (r === undefined) {
-    r = sys?.recs.get(s.key)?.near?.road?.path ?? roadPath(s, L, baseY);
-    if (roadCache.size > 64) roadCache.clear();
-    roadCache.set(s.key, r);
-  }
-  return r;
+/**
+ * Road path for the places list: the memo only (B16-b: the titans system computes the paths of the city titans near
+ * you in a sliced job; a place list never runs ~150 terrain probes in one frame). Undefined = not known yet.
+ */
+function spiralOf(s: TitanSite): RoadPath | null | undefined {
+  return sys?.recs.get(s.key)?.near?.road?.path ?? titanRoadKnown(s)?.path;
 }
 
 // ─────────────────────────────── S02: the branch airstrips ───────────────────────────────
@@ -342,6 +338,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   const p = focusAbs(ctx);
   if (placeCache && Math.hypot(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
   const list: PlaceDef[] = [];
+  let complete = true;
   try {
     const city = sys.nearestSite(p.x, p.z, (s) => s.city);
     if (city) {
@@ -363,7 +360,8 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
           arrive: { agl: Math.round(L.strip.y + 120), heading: Math.round(headingTo(ax, az, L.strip.ax, L.strip.az)), speed: 80 },
         });
       }
-      const rp = spiralOf(city, L, sys.recOf(city).baseY);
+      const rp = spiralOf(city);
+      if (rp === undefined) complete = false; // its road is being computed: list it on the next call
       if (rp) {
         const dx = rp.px[1] - rp.px[0], dz = rp.pz[1] - rp.pz[0];
         list.push({
@@ -391,7 +389,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   } catch {
     /* lattice not ready */
   }
-  placeCache = { x: p.x, z: p.z, t: 0, list };
+  placeCache = complete ? { x: p.x, z: p.z, t: 0, list } : null;
   return list;
 }, { feature: NAME }));
 

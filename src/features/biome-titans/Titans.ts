@@ -7,6 +7,7 @@ import { buildingGeo } from '../../terrain/titans/city';
 import { TITAN, titanByKey, titanCell, titanLayout, titanMemoGen, titansPossibleInRect, TRUNK_TOP, type TitanLayout, type TitanSite } from '../../terrain/titans/gen';
 import { baseHeight } from '../../terrain/gen/height';
 import { Geo, trunkGeo } from '../../terrain/titans/mesh';
+import { titanRoadJob, titanRoadKnown } from '../../terrain/titans/road';
 import { WonderDust } from '../wonders/Dust';
 import { TitanBands, type BandTitan } from './bands';
 import { TITANS } from './config';
@@ -314,6 +315,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
       this.nearT = 0.25;
       this.chooseNear(p.x, p.z);
     }
+    this.stepRoads(dt);
     // near models
     const focus = ctx.control?.active?.focus ?? ctx.engine.camera.position;
     for (const r of this.recs.values()) {
@@ -402,6 +404,48 @@ export class TitansSystem implements FeatureSystem, NearHost {
         this.bandsDirty = true;
       }
     }
+  }
+
+  // ─────────────────────────────── B16-b: spiral-road paths for the R01 spurs ───────────────────────────────
+  private roadJob = false;
+  private roadT = 0;
+  private readonly roadWant: TitanRec[] = [];
+
+  /**
+   * Once a second: the city titans within `roadReach` whose spiral-road path is not known on this thread yet get it
+   * computed in a sliced job (nearest first, ≤ 4 per job, ~150 terrain probes each). The R01 spur source
+   * (src/terrain/titans/spurs.ts) reads the feet from that memo on the main thread, so the network's spur to each
+   * foot appears within a refresh, and no frame ever runs a whole path.
+   */
+  private stepRoads(dt: number): void {
+    this.roadT -= dt;
+    if (this.roadJob || this.roadT > 0) return;
+    this.roadT = 1;
+    const want = this.roadWant;
+    want.length = 0;
+    const reach = TITANS.roadReach;
+    for (const r of this.recs.values()) if (r.site.city && r.d < reach && !titanRoadKnown(r.site)) want.push(r);
+    if (!want.length) return;
+    want.sort((a, b) => a.d - b.d);
+    if (want.length > 4) want.length = 4;
+    const list = want.slice();
+    const job = (function* () {
+      for (const r of list) yield* titanRoadJob(r.site, r.layout, 16);
+    })();
+    this.roadJob = true;
+    this.ctx.tasks.enqueue('titans.roads', () => {
+      const t0 = performance.now();
+      try {
+        for (;;) {
+          if (job.next().done) break;
+          if (performance.now() - t0 > 1.2) return false;
+        }
+      } catch {
+        /* a broken path: the next round retries the others */
+      }
+      this.roadJob = false;
+      return true;
+    }, 2);
   }
 
   /** Build a titan's near model (sliced; `now` = drain it this frame: teleports / commands). */
@@ -850,6 +894,8 @@ export class TitansSystem implements FeatureSystem, NearHost {
   dispose(): void {
     this.ctx.tasks.cancel('titans');
     this.ctx.tasks.cancel('titans.near');
+    this.ctx.tasks.cancel('titans.roads');
+    this.roadJob = false;
     for (const f of this.offs) f();
     this.offs.length = 0;
     for (const r of this.recs.values()) r.near?.dispose();

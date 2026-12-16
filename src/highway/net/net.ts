@@ -4,6 +4,8 @@ import { gateNode, spurEdgeDesc, spursNearRect } from './spurs';
 import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode } from './narrows';
 // R01-c: structure-site gates (S01 / W05 sitesInRect) register as a spur source in every thread that builds the net
 import './siteGates';
+// T4 hook (B16-b): titan spiral-road feet (+ B16 landmark gates) register as a worker-safe spur source in every thread
+import '../../terrain/titans/spurs';
 
 /**
  * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),

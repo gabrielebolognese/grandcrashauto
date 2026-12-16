@@ -17,6 +17,9 @@ export const TITANS = defineFeatureConfig('titans', {
   /** Building colliders within this distance of the focus (m), at most buildingColliders. */
   buildingColliderDist: 500,
   buildingColliders: 36,
+  /** B16-b: spiral-road paths are computed (sliced) for city titans within this distance (m): the R01 spurs to their
+   * feet appear on the main thread from that memo (Highways asks for spur gates within ~6 km of the focus). */
+  roadReach: 10000,
   /** Rescan the lattice after the camera moved this far (m) or every rescanEvery s. */
   rescanMove: 700,
   rescanEvery: 2,

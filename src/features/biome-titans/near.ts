@@ -8,7 +8,8 @@ import { blobGeo, Geo, limbGeo, rootGeo, trunkGeo } from '../../terrain/titans/m
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
 import { TITANS } from './config';
 import { CargoLift, type LiftHost } from './lift';
-import { roadDistance, roadPath, SpiralRoad, type RoadPath } from './spiralRoad';
+import { titanRoadJob } from '../../terrain/titans/road';
+import { roadDistance, SpiralRoad, type RoadPath } from './spiralRoad';
 
 /**
  * B16 · One titan at full detail (within ~3 km): ONE BatchedMesh (trunk + crown + ring decks, the roots, every limb
@@ -203,7 +204,8 @@ export class NearTitan {
     let liftGeos: { fixed: THREE.BufferGeometry; platform: THREE.BufferGeometry; cables: THREE.BufferGeometry } | null = null;
     if (s.city) {
       try {
-        this.roadP = roadPath(s, L, this.baseY);
+        // B16-b: sliced (≈150 terrain probes) and memoized per titan: the R01 spur source and the places read it too
+        this.roadP = (yield* titanRoadJob(s, L, 24)).path;
       } catch {
         this.roadP = null;
       }

@@ -77,6 +77,15 @@ export function titanCell(i: number, j: number, seed: number): TitanSite | null 
   return out;
 }
 
+/**
+ * B16-b · The memoized titan of lattice cell (i, j) WITHOUT testing it: the site, null (no titan) or undefined (not
+ * tested on this thread yet). Never probes the biome field (the main thread's R01 spur source, `known` queries).
+ */
+export function titanCellKnown(i: number, j: number, seed: number): TitanSite | null | undefined {
+  if (seed !== memoSeed || forceKey() !== memoForce) return undefined;
+  return memo.get(cellKey(i, j));
+}
+
 /** Every titan whose axis lies in the ABSOLUTE rectangle (appends to `out`). */
 export function titansInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed: number, out: TitanSite[] = []): TitanSite[] {
   const C = TITAN.cell;

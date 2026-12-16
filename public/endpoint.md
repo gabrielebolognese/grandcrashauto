@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 253 · 2026-12-16
+Endpoint version: 254 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -621,7 +621,9 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - **Spiral road:** every city titan has a 12 m road spiralling around its trunk (12 % grade, banked 4°, bark rails,
   lamps every 48 m, brackets into the bark): it starts up a ramp in the gap between two root ridges, circles just
   outside the buttress flare (through the roots, like tunnels), flares out under the lowest ring deck and rolls onto it:
-  1–2 km of climb, 8–17 km of road. Colliders exist within ~400 m of you.
+  1–2 km of climb, 8–17 km of road. Colliders exist within ~400 m of you. **The road network leads there:** every
+  spiral road's foot is the end of an R01 access spur (`<name> Spiral Road · 2.4 km` boards at the country-road
+  junction), so you can drive from the forest's roads straight into a ramp and up the trunk.
 - **Cargo lift:** a 60 × 30 m platform on four cables runs up the outside of the canopy city at 15 m/s, from a gangway
   on the lowest ring deck to the crown platform (84 % up, under the leaves). Drive onto it and it leaves 4 s later; wait
   at the bottom station and it comes down for you. Cut its cables (any big hit on them, `lift cut`, or its titan
@@ -658,6 +660,8 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - *Dominoes:* `day; biome go titans agl 1500; titans 6; titans fell nearest e; wait 70`.
 - *Limb snap from the deck:* `canopy go deck; wait 2; limb snap nearest; wait 15`.
 - *Up the spiral:* `time 18:30; spiral go; wait 1; gas; turbo on` (the lamps come on as you climb into the city).
+- *From the road network into the trunk:* `day; spiral go; wait 1; drive road spur` — or turn around at the foot:
+  the access spur behind you runs back to the country roads.
 - *Lift drop:* `lift go; wait 1; gas; wait 3; brake; wait 30; lift cut; cam director; wait 15`.
 - *Take-off from a branch:* `time 07:30; airstrip go prop; wait 1; gas` (the runway ends in a 1.5 km drop).
 - *Leaf storm fly-through:* `canopy go air; leafstorm; fly viper target canopy in 8; wait 12`.
@@ -3573,6 +3577,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v254 · 2026-12-16:** Every city titan's spiral road is now joined to the road network: an access spur from the nearest country road ends at the ramp's foot (signposted '<titan> Spiral Road'). Try: biome go titans, then spiral go and drive back down the spur, or follow the signs from any forest road.
 
 - **v253 · 2026-12-16:** When a giant topples near you the director films it at full scale: TIMBER profile, looking up the trunk, a lens in the drop zone as the crown comes down, impact slow-mo, then a crane-up along the fallen giant. Try: giant fell nearest (big ones hand the camera back mid-fall: tap 👁 WATCH IT LAND / O, or director giant for the whole thing).
 
