@@ -256,6 +256,9 @@ export class Harbour {
     ctx.fx.sparks(foot, _v3.set(0, 1, 0), 1.6);
     ctx.fx.dust(foot, 1.6, 0xd8d2c6);
     ctx.events.emit('toast', { text: `🏗️ Crane ${c.i + 1} is going over!`, ms: 1800 });
+    // the beach crowds and the quay: phones up (C04), a kilometre and a half away too
+    _p.y = CRANE.apex * 0.6;
+    ctx.npcs.film?.(_p, true, 20, 1600, 0.55);
     return true;
   }
 

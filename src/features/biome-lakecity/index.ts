@@ -11,9 +11,11 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
 import { CFG } from './config';
+import { Beaches } from './beaches';
 import { Harbour } from './cranes';
 import { Ferries } from './ferry';
 import { DECK, lakeLayout } from './gen';
+import { southShoreZ } from '../../terrain/gen/geo';
 import { Marina } from './marina';
 import { Shared } from './shared';
 import { buildWaterfront, waterfrontRoot } from './waterfront';
@@ -29,6 +31,9 @@ class LakeCity implements FeatureSystem {
   marina: Marina | null = null;
   harbour: Harbour | null = null;
   ferries: Ferries | null = null;
+  beaches: Beaches | null = null;
+  /** `beaches off`: the crowd areas stay out. */
+  beachesOff = false;
   private built = false;
   private visT = 0;
   private near = true;
@@ -89,6 +94,9 @@ class LakeCity implements FeatureSystem {
     this.harbour.place();
     this.ferries.place();
     S.applyQuality();
+    // beach crowds (C04 areas) on the Halcyon shore: the shoreline scan runs sliced in the background
+    this.beaches = new Beaches(ctx);
+    this.beaches.start();
   }
 
   restoreAll(): void {
@@ -126,6 +134,8 @@ class LakeCity implements FeatureSystem {
       const f = ctx.control?.active?.focus ?? cam;
       const T = S.L.terminal;
       this.nearTerminal = !susp && len2(S.rx + T.ax - S.ax - f.x, S.rz + (T.zPlaza + T.zHinge) / 2 - S.az - f.z) < 110;
+      const o = ctx.origin.offset;
+      this.beaches?.update(f.x + o.x, f.z + o.z, susp || this.beachesOff);
     }
     const time = ctx.engine.time;
     if (!S.hidden) {
@@ -142,6 +152,8 @@ class LakeCity implements FeatureSystem {
     this.marina?.dispose();
     this.harbour?.dispose();
     this.ferries?.dispose();
+    this.beaches?.dispose();
+    this.beaches = null;
     this.S?.dispose();
     this.S = null;
     this.built = false;
@@ -198,6 +210,11 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       arrive: { heading: 180 },
     },
   ];
+  // the promenade beach east of the city (C04 sunbathers + volleyball, streamed by the beaches module)
+  const bx = CONFIG.world.cityBounds.maxX + 420;
+  out.push({ id: `${NAME}.beach`, name: 'East Promenade Beach', icon: '🏖️', category: 'city', feature: NAME, ax: bx, az: (southShoreZ(bx) + 306) / 2, ring: 0, blurb: 'a kilometre of sand under the sea wall: towels, umbrellas and a volleyball game', arrive: { heading: 180 } });
+  const fb = sys?.beaches?.nearest(1e9, 1e9, 'far');
+  if (fb) out.push({ id: `${NAME}.farbeach`, name: 'Far Shore Beach', icon: '🏖️', category: 'city', feature: NAME, ax: fb.view.ax, az: fb.view.az, ring: 0, blurb: 'the beach by the far ferry landing, looking back at the city', arrive: { heading: fb.view.heading } });
   const far = sys?.ferries?.farPlace();
   if (far) out.push({ id: `${NAME}.farshore`, name: 'Far Shore Ferry', icon: '⛴️', category: 'city', feature: NAME, ax: far.ax, az: far.az, ay: DECK.terminal + 0.6, ring: 0, blurb: 'the ferry landing across the Halcyon Sea', arrive: { heading: far.heading } });
   return out;
@@ -296,6 +313,44 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
+  'beaches',
+  (args, _raw, ctx) => {
+    const s = need();
+    const B = s?.beaches;
+    if (!s || !B) return NOT_YET;
+    const w = (args[0] ?? '').toLowerCase();
+    const o = ctx.origin.offset;
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const fx = f.x + o.x, fz = f.z + o.z;
+    if (!B.ready) return `scanning the shoreline… ${B.strips.length} beach strips so far`;
+    if (w === 'off' || w === 'empty') {
+      s.beachesOff = true;
+      B.clear();
+      return 'beach crowds off (beaches on brings them back)';
+    }
+    if (w === 'on') {
+      s.beachesOff = false;
+      B.update(fx, fz, false);
+      return `beach crowds on: ${B.active} strips populated near you`;
+    }
+    if (w === 'go' || w === 'tp') {
+      const q = args.slice(1).join(' ').toLowerCase();
+      const n = parseInt(q, 10);
+      const b = Number.isFinite(n) ? B.strips[n] : B.nearest(fx, fz, q || undefined);
+      if (!b) return `error: no beach "${q}" (beaches lists them)`;
+      ctx.commands.run(`teleport at ${b.view.ax.toFixed(1)} ${b.view.az.toFixed(1)} heading ${Math.round(b.view.heading)}`);
+      return `teleported to ${b.name} #${b.i}: sunbathers facing the sea${b.radius > 60 ? ', a volleyball game somewhere on the sand' : ''}`;
+    }
+    const lines = B.strips.map((b) => `#${b.i} ${b.name} · ${Math.round(b.radius * 2)} m · ${(len2(b.cx - fx, b.cz - fz) / 1000).toFixed(1)} km · ${b.area >= 0 ? 'crowd IN' : 'empty'}`);
+    lines.unshift(`${B.strips.length} Halcyon beach strips, ${B.active} populated (within ${CFG.beachAdd} m)${s.beachesOff ? ' · OFF' : ''}`);
+    lines.push('beaches go [n | east | west | cove | sands | far] · beaches off | on');
+    return lines.join('\n');
+  },
+  'beaches [go n|name | off | on] · B01 beach crowds on the Halcyon shore (C04 sunbathers + volleyball): list the strips, teleport onto one (east, west, cove, sands, far), or empty them',
+  { feature: NAME, aliases: ['beach'] },
+);
+
+registerAgentCommand(
   'lakecity',
   () => {
     const s = need();
@@ -325,17 +380,18 @@ registerAgentState(NAME, () => {
     cranes: s.harbour.states().map((c) => c.state),
     containers: { blocksSpilled: s.harbour.stats.spilled, pool: s.harbour.stats.poolUsed },
     ferry: { next: fi.nextS, nearest: fi.nearest, sunk: s.ferries.stats.sunk, link: fi.link },
+    beaches: { strips: s.beaches?.strips.length ?? 0, populated: s.beaches?.active ?? 0 },
   };
 });
 
 registerCodex({
   id: 'B01',
   title: 'Lake City',
-  pitch: 'Your start: a pastel city on a 25 km freshwater sea, with a marina, a harbour and a ferry to ram.',
+  pitch: 'Your start: a pastel city on a 25 km freshwater sea, with a marina, a harbour, a ferry to ram and beaches full of sunbathers who film every disaster.',
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'Nothing new: Tab → Teleport → Cities → Marina / Harbour / Ferry Terminal. Near the terminal: the ⛴️ Board button.',
+    pc: 'Nothing new: Tab → Teleport → Cities → Marina / Harbour / Ferry Terminal / East Promenade Beach. Near the terminal: the ⛴️ Board button.',
     pad: 'Nothing new: GOD → Teleport → Cities → Marina / Harbour / Ferry Terminal.',
     phone: 'Nothing new: ☰ GOD → Teleport → Cities → Marina. Near the terminal: tap ⛴️ Board the ferry.',
   },

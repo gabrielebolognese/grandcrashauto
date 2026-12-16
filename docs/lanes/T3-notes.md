@@ -147,6 +147,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     has its own (`DEFAULT_WEATHER` WeakSet in define.ts) instead of only for non-temperate defs.
   - Commands `cranes [reset|topple n east|west]`, `ferry [go|board|sink]`, `marina [fuel|sink n|reset]`, `lakecity`;
     places `lakecity.marina|harbour|ferry|farshore`; Codex B01; context button ⛴️ Board the ferry; fragment B01.md.
+- **ASK-T8-mxqot1kq · B01 beach crowds** (2026-12-16): `biome-lakecity/beaches.ts` `Beaches`: sliced shoreline scan
+  (ctx.tasks 'lakecity.beaches', 2 samples / call, every 20 m: march ±60 m along the inland normal for the h = 0
+  crossing, keep if sand 8 m / 28 m inland is 0.08–4.5 / –7 m and 14 m out is water; promenade depth stops at the sea
+  wall z 306) → ≤ 240 m polygon strips (ABSOLUTE): East / West Promenade Beach, Ferry Cove, Harbour Sands, Far Shore
+  Beach (both sides of `ferryLane().far`). Streamed every 0.5 s from LakeCity.update: `npcs.addCrowdArea` (LOCAL at add,
+  C04 shifts) within `CFG.beachAdd` 1000 m, removed beyond +400 m / flat world / `beaches off` / dispose. City beach
+  (x ±420) stays C04's own. Crane topple + ferry sink call `npcs.film(…, force)` (beaches film). Command `beaches
+  [go n|name | off | on]`, places `lakecity.beach` / `lakecity.farbeach`, state `beaches {strips, populated}`.
 
 - **O01 seas, lakes & rivers** (2026-12-16):
   - Pure `src/terrain/gen/water.ts`: `waterInfoAbs` (sea c < 0 or low beach < 150 m, lake via `lakeAt` when c > 1000,

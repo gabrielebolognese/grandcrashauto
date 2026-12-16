@@ -484,6 +484,7 @@ export class Ferries {
       });
     }
     ctx.events.emit('toast', { text: '⛴️ The Halcyon ferry is going down!', ms: 2400 });
+    ctx.npcs.film?.(p, true, 20, 2000, 0.6); // every beach in sight films the sinking (C04)
   }
 
   // ───────────────────────────── commands ─────────────────────────────

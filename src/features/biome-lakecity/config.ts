@@ -32,4 +32,8 @@ export const CFG = defineFeatureConfig('lakecity', {
   ferryOffset: 75,
   /** The terminal linkspan lifts this far (deg) while the berth is empty: a launch ramp. */
   linkLiftDeg: 15,
+  /** Beach crowds (C04 areas): people per m² on the promenade beaches (coves ×0.8–0.85, far shore ×1.25). */
+  beachDensity: 0.03,
+  /** A beach strip's crowd streams in within this distance of the player (m), out beyond it + 400 m. */
+  beachAdd: 1000,
 });
