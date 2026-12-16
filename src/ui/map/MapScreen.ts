@@ -130,10 +130,16 @@ export class MapScreen {
 
     // right: zoom / locate / places
     const ctrls = el('div', 'nm-ctrls');
+    const zin = this.roundBtn('plus', 'Zoom in (+)', () => this.zoomBy(1.6));
+    const zout = this.roundBtn('minus', 'Zoom out (−)', () => this.zoomBy(1 / 1.6));
+    zin.classList.add('nm-zoomb');
+    zout.classList.add('nm-zoomb');
     ctrls.append(
-      this.roundBtn('plus', 'Zoom in (+)', () => this.zoomBy(1.6)),
-      this.roundBtn('minus', 'Zoom out (−)', () => this.zoomBy(1 / 1.6)),
-      this.roundBtn('locate', 'Centre on car (C)', () => this.recenter()),
+      zin,
+      zout,
+      this.roundBtn('world', 'The whole world: every ring and biome (Home)', () => this.showWorld()),
+      this.roundBtn('dice', 'Surprise me: a random biome, 500 m up', () => this.surprise()),
+      this.roundBtn('locate', 'Centre on you (C)', () => this.recenter()),
       (this.listBtn = this.roundBtn('list', 'Places (L)', () => this.toggleList())),
     );
     const compass = el('div', 'nm-compass', 'N');
@@ -807,6 +813,21 @@ export class MapScreen {
     }
   }
 
+  /** Zoom out until every ring border (70 km) fits the shorter side: the whole weird world at a glance. */
+  showWorld(animate = true): void {
+    const R = this.renderer;
+    const fit = (Math.min(R.W > 1 ? R.W : window.innerWidth, R.H > 1 ? R.H : window.innerHeight) * 0.92) / 170000;
+    if (animate) this.flyTo(0, -4000, fit);
+    else this.setView(0, -4000, fit, false);
+  }
+
+  /** 🎲 a random biome (the weird ones more often), dropped in 500 m above it. */
+  private surprise(): void {
+    const r = this.nav.surprise();
+    if (r.startsWith('error')) this.ctx.events.emit('toast', { text: r.slice(6).trim(), ms: 2000 });
+    else this.ctx.events.emit('toast', { text: `🎲 ${r.split(' (')[0].replace('teleporting to ', '')}`, ms: 2400 });
+  }
+
   private recenter(): void {
     const f = this.nav.focusAbs();
     this.flyTo(f.x, f.z, Math.max(this.renderer.view.ppm, 0.25));
@@ -1033,9 +1054,12 @@ export class MapScreen {
         if (!e.repeat) this.dropPin(this.renderer.view.cx, this.renderer.view.cz);
         return;
       case 'KeyC':
-      case 'Home':
         stop();
         this.recenter();
+        return;
+      case 'Home':
+        stop();
+        if (!e.repeat) this.showWorld();
         return;
       case 'KeyL':
         stop();

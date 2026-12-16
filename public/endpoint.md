@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 79 · 2026-12-16
+Endpoint version: 80 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1159,6 +1159,10 @@ teleport list: your pin, nearby, airports, seas & sites, then **Biomes by ring**
 first; every row has a teleport button. **Drop a pin anywhere**: right-click (P = at the centre), long-press on a
 phone, pad A on empty ground: its card names the biome and ring under it with the distance and direction.
 
+Two buttons in the map's right column: **🌍 the whole world** (Home: zooms out until the 70 km border fits) and
+**🎲 surprise me** (a random biome, the weird rings three times as likely, never the one you are in: you drop in 500 m
+above its nearest site, facing deeper into the weirdness, and its title card greets you).
+
 The card picks the **arrival height**: Ground · 500 m · 3 km · 10 km (V or pad D-pad ←/→; biomes default to 500 m).
 Teleport works in whatever you are: a plane arrives flying at cruise (never below 150 m), on foot you drop in; in the
 car "500 m / 3 km / 10 km" becomes **✈ Fly in**: you arrive in the Viper jet at that height. Control comes back in
@@ -1172,6 +1176,7 @@ about a second (behind a fade); a car on the ground waits until the ground under
 | `map zoom <ppm>` | zoom only |
 | `map pin <x> <z>` | drops the pin there and shows its card (biome, ring, distance); also `map pin <place>` |
 | `map go <place / biome key / x z> [ground / 500 / 3000 / 10000 / agl N]` | teleport there at that height, whatever you are (car → jet for heights). `map go violet 3000` · `map go 24000 -31000 500` · `map go downtown` |
+| `map surprise [ring N]` | 🎲 a random biome (optionally from one ring), 500 m up (`map surprise ring 4`) |
 | `map biome [x z]` | the biome + ring under a point (default the map centre) |
 | `map` | the map state: open, centre (biome there), zoom, selected place |
 
@@ -1406,6 +1411,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v80 · 2026-12-16:** Two new map buttons: 🌍 shows every ring and biome at once (Home key), 🎲 drops you 500 m above a random weird biome (a car flies in by jet). Map tiles now follow each biome's own ground look as the biome files land. Try: map surprise ring 4
 
 - **v79 · 2026-12-16:** The map (N) zooms out to ~500 km: 27 biomes painted in their colours (neon grid, candy stripes, salt polygons, lava veins), glowing ring borders with names, every biome/airport/sea as a pin with nothing locked. Right-click or long-press anywhere drops a pin; teleport at Ground/500 m/3 km/10 km (a car flies in by jet). Try: map world
 

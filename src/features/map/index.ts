@@ -30,9 +30,9 @@ registerCodex({
   category: 'Travel',
   feature: NAME,
   controls: {
-    pc: 'N map · wheel out to the whole world (500 km): 27 biomes in colour, ring borders · click a pin → card · right-click anywhere (or P) drops a pin · V arrival height (Ground · 500 m · 3 km · 10 km) · T / Enter teleport · G directions · L places (biomes by ring)',
+    pc: 'N map · wheel out (or Home / 🌍) to the whole world: 27 biomes in colour, ring borders · click a pin → card · right-click anywhere (or P) drops a pin · V arrival height (Ground · 500 m · 3 km · 10 km) · T / Enter teleport · G directions · L places (biomes by ring) · 🎲 surprise me',
     pad: 'MAP · left stick pan · triggers zoom · A select, teleport, or drop a pin at the centre · D-pad ←/→ arrival height · Y directions · X recentre',
-    phone: 'MAP top-right · pinch out to the whole world · tap a pin · long-press anywhere drops a pin · height chips on the card · Teleport',
+    phone: 'MAP top-right · 🌍 the whole world · tap a pin · long-press anywhere drops a pin · height chips on the card · Teleport · 🎲 a random biome',
   },
   tryIt: 'map world',
 });
@@ -127,8 +127,8 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
     if (sub === 'world') {
       // every ring at once: the 70 km border (ring 4, absurd) fits the shorter side of the screen
       const ppm = num(args[1]);
-      const fit = (Math.min(window.innerWidth || 1280, window.innerHeight || 720) * 0.92) / 170000;
-      m.setView(0, -4000, Number.isFinite(ppm) ? ppm : fit, false);
+      if (Number.isFinite(ppm)) m.setView(0, -4000, ppm, false);
+      else m.showWorld(false);
       return report(ctx);
     }
     if (sub === 'zoom') {
@@ -160,6 +160,11 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
     if (r.id) return n.teleport(r.id, alt);
     return n.teleportAbs({ ax: r.ax, az: r.az, agl: alt ?? 0, name: r.name });
   }
+  if (sub === 'surprise' || sub === 'random') {
+    const ri = args.indexOf('ring');
+    const ring = ri >= 0 ? num(args[ri + 1]) : NaN;
+    return n.surprise(Number.isFinite(ring) ? Math.max(0, Math.min(4, Math.round(ring))) : undefined);
+  }
   if (sub === 'biome') {
     const x = num(args[1]);
     const z = num(args[2]);
@@ -169,13 +174,13 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
     const d = n.describePoint(ax, az);
     return `${d.icon} ${d.name} · ${d.blurb}`;
   }
-  return 'error: map [open [ppm] | close | world | center <x z | place> [ppm] | zoom <ppm> | pin <x z | place> | go <x z | place> [ground|500|3000|10000] | biome [x z]]';
+  return 'error: map [open [ppm] | close | world | center <x z | place> [ppm] | zoom <ppm> | pin <x z | place> | go <x z | place> [ground|500|3000|10000] | surprise [ring N] | biome [x z]]';
 }
 
 registerAgentCommand(
   'map',
   mapCmd,
-  'map [open [ppm] | close | world | center <x z|place> [ppm] | zoom <ppm> | pin <x z|place> | go <x z|place> [ground|500|3000|10000] | biome [x z]] · the biome map (zoom out to 500 km, 27 biomes in colour, ring borders); pins + teleport anywhere at any height (ABSOLUTE coordinates)',
+  'map [open [ppm] | close | world | center <x z|place> [ppm] | zoom <ppm> | pin <x z|place> | go <x z|place> [ground|500|3000|10000] | surprise [ring N] | biome [x z]] · the biome map (zoom out to 500 km, 27 biomes in colour, ring borders); pins + teleport anywhere at any height (ABSOLUTE coordinates)',
   { feature: NAME },
 );
 

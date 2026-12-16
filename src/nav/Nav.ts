@@ -5,7 +5,7 @@ import type { GameContext, INav } from '../game/contracts';
 import { registry, type Handoff, type PlaceDef } from '../game/registry';
 import { BIOMES } from '../terrain/biomes/registry';
 import { RING_WORDS } from '../terrain/biomes/types';
-import { sampleBiome } from '../terrain/gen/field';
+import { findBiome as findBiomeSite, sampleBiome } from '../terrain/gen/field';
 import type { Pose } from '../world/types';
 import { MapScreen } from '../ui/map/MapScreen';
 import { compassOf, formatDistance } from './format';
@@ -362,6 +362,46 @@ export class Nav implements INav {
     const units = this.ctx.settings.values.units;
     const blurb = `ring ${ring} · ${RING_WORDS[Math.max(0, Math.min(4, ring))]} · ${formatDistance(dist, units)} ${compassOf(ax - f.x, az - f.z)} of you · ${Math.round(ax)} ${Math.round(az)}`;
     return { name, icon, ring, key, blurb };
+  }
+
+  /**
+   * 🎲 Surprise me: a random biome (ring ≥ 2 three times as likely as the realistic ones, never the one you are in),
+   * its nearest site, 500 m up, facing outward (deeper into the weirdness). `ring` limits the draw to one ring.
+   */
+  surprise(ring?: number): string {
+    const { ctx } = this;
+    const f = this.focusAbs();
+    const fx = f.x;
+    const fz = f.z;
+    let here = -1;
+    try {
+      here = sampleBiome(fx, fz).a;
+    } catch {
+      here = -1;
+    }
+    const pool: { i: number; w: number }[] = [];
+    let sum = 0;
+    BIOMES.forEach((d, i) => {
+      if (d.centre || i === here || (ring !== undefined && d.ring !== ring)) return;
+      const w = d.ring >= 2 ? 3 : d.ring === 1 ? 2 : 1;
+      pool.push({ i, w });
+      sum += w;
+    });
+    for (let tries = 0; tries < 4 && pool.length; tries++) {
+      let u = Math.random() * sum;
+      let pick = pool[pool.length - 1];
+      for (const p of pool) if ((u -= p.w) < 0) {
+        pick = p;
+        break;
+      }
+      const d = BIOMES[pick.i];
+      const maxKm = d.ring >= 4 ? 220 : 150;
+      const s = ctx.terrain?.findBiome ? ctx.terrain.findBiome(d.key, fx, fz, maxKm) : findBiomeSite(d.key, fx, fz, CONFIG.game.seed, maxKm * 1000);
+      if (!s) continue;
+      const out = ((Math.atan2(s.ax, -s.az) * 180) / Math.PI + 360) % 360;
+      return this.teleportAbs({ ax: s.ax, az: s.az, agl: 500, heading: Math.round(out), name: `${d.icon} ${d.name}` });
+    }
+    return ring !== undefined ? `error: no ring ${ring} biome within reach` : 'error: no biome within reach';
   }
 
   /** Drop the map pin at an ABSOLUTE point (replaces the previous one). */

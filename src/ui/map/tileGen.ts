@@ -5,6 +5,7 @@ import * as TF from '../../terrain/gen/field';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_COLORS } from '../../terrain/biomes/types';
 import { noiseFor } from '../../terrain/gen/noise';
+import { temperateShade } from '../../terrain/gen/temperate';
 import { corridorsInRect } from '../../highway/net/corridors';
 
 /**
@@ -114,8 +115,10 @@ const PAT_SALT = 4;
 const PAT_SPARKLE = 5;
 const PAT_LAVA = 6;
 const PAT_BY_KEY: Record<string, number> = { neon: PAT_NEON, neoncity: PAT_NEON, neontitan: PAT_NEON, voxel: PAT_VOXEL, candy: PAT_CANDY, saltflats: PAT_SALT, crystals: PAT_SPARKLE, volcanic: PAT_LAVA };
+/** W03 ground styles → map signature, for biomes without a keyed one (new biome files get theirs for free). */
+const PAT_BY_STYLE: Record<string, number> = { grid: PAT_NEON, voxel: PAT_VOXEL, lava: PAT_LAVA, crystal: PAT_SPARKLE, veins: PAT_LAVA };
 
-/** Per-biome tables (index = biome index): far colour, "weird" (ring ≥ 1) and pattern. Built once per thread. */
+/** Per-biome tables (index = biome index): far colour, "weird" (strong tint) and pattern. Built once per thread. */
 let bTab: { r: Float32Array; g: Float32Array; b: Float32Array; weird: Float32Array; pat: Uint8Array } | null = null;
 function biomeTables() {
   if (bTab) return bTab;
@@ -127,8 +130,11 @@ function biomeTables() {
     T.r[i] = (c >> 16) & 255;
     T.g[i] = (c >> 8) & 255;
     T.b[i] = c & 255;
-    T.weird[i] = d.ring >= 1 ? 1 : 0;
-    T.pat[i] = PAT_BY_KEY[d.key] ?? PAT_NONE;
+    // a weird-ring biome still on the temperate stub look shows its colour at every zoom; once its B-spec paints its
+    // own ground (W03 shade), the detailed palette shows up close like the realistic ring
+    T.weird[i] = d.ring >= 1 && (d as { shade?: unknown }).shade === temperateShade ? 1 : 0;
+    const style = (d as { groundStyle?: string }).groundStyle;
+    T.pat[i] = PAT_BY_KEY[d.key] ?? (style ? PAT_BY_STYLE[style] : undefined) ?? PAT_NONE;
   }
   return (bTab = T);
 }
@@ -148,6 +154,48 @@ interface BiomeGrid {
   pa: Int16Array;
   pw: Float32Array;
   ring: Uint8Array;
+}
+
+/**
+ * Biome grid from the terrain sampler's own mix (W03: TerrainInfo carries ba/bb/bt/bc/bu per sample, already cached
+ * in `fields`), so only the ring is looked up (ringAt: the warped radius, far cheaper than a second biome sample).
+ * null when the info has no mix (the sampleBiome path then).
+ */
+function biomesFromInfo(x0: number, z0: number, mpp: number, G: number, seed: number, fields: Float32Array, keys: string[]): BiomeGrid | null {
+  const K = keys.length;
+  const ia = keys.indexOf('ba');
+  const ib = keys.indexOf('bb');
+  const it = keys.indexOf('bt');
+  const ic = keys.indexOf('bc');
+  const iu = keys.indexOf('bu');
+  const ringAt = pick<(ax: number, az: number, seed?: number) => number>(TF_, 'ringAt');
+  if (ia < 0 || ib < 0 || it < 0 || ic < 0 || iu < 0 || !ringAt || !BIOMES.length) return null;
+  const T = biomeTables();
+  const nB = T.r.length;
+  const N = G * G;
+  const out: BiomeGrid = { r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N), weird: new Float32Array(N), pa: new Int16Array(N).fill(-1), pw: new Float32Array(N), ring: new Uint8Array(N) };
+  for (let j = 0; j < G; j++) {
+    const az = z0 + (j - 0.5) * mpp;
+    for (let i = 0; i < G; i++) {
+      const k = j * G + i;
+      const o = k * K;
+      const a = fields[o + ia] | 0;
+      const b = fields[o + ib] | 0;
+      const c = fields[o + ic] | 0;
+      if (a < 0 || a >= nB || b < 0 || b >= nB || c < 0 || c >= nB) return null;
+      const t = fields[o + it] > 0 ? fields[o + it] : 0;
+      const u = fields[o + iu] > 0 ? fields[o + iu] : 0;
+      const wa = 1 - t - u;
+      out.r[k] = T.r[a] * wa + T.r[b] * t + T.r[c] * u;
+      out.g[k] = T.g[a] * wa + T.g[b] * t + T.g[c] * u;
+      out.b[k] = T.b[a] * wa + T.b[b] * t + T.b[c] * u;
+      out.weird[k] = T.weird[a] * wa + T.weird[b] * t + T.weird[c] * u;
+      out.pa[k] = a;
+      out.pw[k] = wa;
+      out.ring[k] = ringAt(x0 + (i - 0.5) * mpp, az, seed);
+    }
+  }
+  return out;
 }
 
 function fillBiomes(x0: number, z0: number, mpp: number, G: number, seed: number): BiomeGrid | null {
@@ -337,7 +385,7 @@ export function genTerrainTile(req: TileRequest): Uint8ClampedArray {
   }
   let bio: BiomeGrid | null = null;
   try {
-    bio = fillBiomes(x0, z0, mpp, G, seed);
+    bio = (fields ? biomesFromInfo(x0, z0, mpp, G, seed, fields, keys) : null) ?? fillBiomes(x0, z0, mpp, G, seed);
   } catch {
     bio = null; // the biome field failed: the plain palette
   }
