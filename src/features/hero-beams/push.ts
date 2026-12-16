@@ -72,7 +72,7 @@ export class BodyPush {
       const dv = this.dv * (0.35 + 0.65 * fall);
       ix = ox * dv;
       iz = oz * dv;
-      iy = this.up * (0.45 + 0.55 * fall) + Math.max(0, ey / d) * dv * 0.3;
+      iy = this.up * (0.7 + 0.3 * fall) + Math.max(0, ey / d) * dv * 0.3;
       body.wakeUp();
       body.applyImpulse({ x: ix * m, y: iy * m, z: iz * m }, true);
       // flip: roll about the horizontal axis across the push

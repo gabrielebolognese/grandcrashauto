@@ -77,6 +77,15 @@ function hitKind(k: string | undefined): string {
   }
 }
 
+/** F01's heat haze (one screen distortion pass, Medium+), when the fx kit has it. */
+interface HazeLike {
+  add(x: number, y: number, z: number, r: number, t0: number, life: number, strength: number, rise: number): void;
+  punch(amount: number, seconds: number): void;
+}
+function hazeOf(ctx: GameContext): HazeLike | null {
+  return (ctx.fx as unknown as { blastKit?: { haze?: HazeLike } | null }).blastKit?.haze ?? null;
+}
+
 function numAfter(args: readonly string[], key: string): number {
   const i = args.indexOf(key);
   if (i < 0 || i + 1 >= args.length) return NaN;
@@ -169,6 +178,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private shakeEst = 0;
   private readonly planeCd = new Map<number, number>();
   private marchN = 0;
+  private hazeT = 0;
+  private scorchT = 0;
   private groundHit = false;
   private groundDist = 0;
   private readonly beamGroups = groups(G.PLAYER, G.WORLD | G.PARKED | G.PLANE);
@@ -204,6 +215,9 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private slamT = 0;
   private poundPoseT = 0;
   private lastPoundCars = 0;
+  /** `hero slam from N`: placed this step, the dive starts next step (the controller measures agl in its step). */
+  private diveNext = false;
+  private readonly poundAt = new THREE.Vector3();
 
   private readonly power: HeroPower = {
     id: 'heroBeams',
@@ -720,6 +734,10 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       }
     }
     if (c >= 0.98) ctx.game.slowMo(0.35, 0.45);
+    // the lens takes the release: a chromatic split (F01 haze punch)
+    if (c > 0.3) hazeOf(ctx)?.punch(0.3 + 0.8 * c, 0.25 + 0.25 * c);
+    this.hazeT = 0;
+    this.scorchT = 0;
   }
 
   private endBeam(): void {
@@ -803,6 +821,13 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       this.chargeT += dt;
       this.charge = clamp01((this.chargeT - B.chargeFrom) / Math.max(0.05, B.chargeTo - B.chargeFrom));
       if (this.cmdCharge >= 0 && this.chargeT >= this.cmdCharge) this.releaseCharge();
+    }
+    if (this.diveNext) {
+      this.diveNext = false;
+      if (hero.dive?.()) {
+        _ev.copy(hero.state.position);
+        this.emit('slam', _ev, 1);
+      } else this.slamPending = false;
     }
     if (this.slamPending && (this.slamT += dt) > 10) this.slamPending = false;
     if (this.cmdBlasts > 0 && !this.charging && !this.beamOn) {
@@ -1015,6 +1040,16 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       if (!this.endWater) (ctx.terrain as { blastTrees?: (c: THREE.Vector3, r: number) => number } | undefined)?.blastTrees?.(e, R * 2.5);
       const col = this.color();
       K.kitOf(ctx)?.flash(e.x, e.y + 1.2, e.z, 1500 + 4500 * c, 5, 40 + R * 8, 0, col[0] * 0.5 + 0.5, col[1] * 0.5 + 0.45, col[2] * 0.4 + 0.3);
+      // the air over the bite shimmers; facades keep a scorched hole
+      const now = ctx.fx.clock ?? 0;
+      if (now - this.hazeT > 0.5) {
+        this.hazeT = now;
+        hazeOf(ctx)?.add(e.x, e.y + R, e.z, R * 3, now, 1.4, 1, 4);
+      }
+      if (this.endKind === 'building' && Math.abs(this.endN.y) < 0.5 && now - this.scorchT > 0.75) {
+        this.scorchT = now;
+        ctx.fx.scorch?.(e, this.endN, R * 1.6);
+      }
     } catch (err) {
       reportError('[heroBeams] beam bite failed', err);
     }
@@ -1211,9 +1246,12 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   }
 
   /** The pound at LOCAL feet point `at`: shock ring, every car within R flips, people thrown, props topple. Returns cars thrown. */
-  pound(at: THREE.Vector3, R: number): number {
+  pound(at0: THREE.Vector3, R0: number): number {
     const ctx = this.ctx;
+    const at = this.poundAt.copy(at0);
     const hero = this.hero;
+    // forms pound wider (gold ×1.15, blue ×1.35, violet ×1.65)
+    const R = R0 * (1 + Math.max(0, (hero?.powerScale() ?? 1) - 1) * 0.25);
     const P = BEAMS.pound;
     const col = this.color();
     if (hero) {
@@ -1228,9 +1266,9 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       if (sw) sw.spawn({ position: at, tier: R > 40 ? 'medium' : 'small', reach: R * 1.6, strength: 0.7 + R / 80, inner: R * 0.3, source: 'hero.pound', pure: true, damage: false });
       const k = K.kitOf(ctx);
       if (k) K.poundFx(k, ctx, at, R, col, !sw);
-      _p.copy(at);
-      _p.y += 0.6;
-      this.push.radial(_p, R, P.carOut, P.carUp, P.spin, 48);
+      _e.copy(at);
+      _e.y += 0.6;
+      this.push.radial(_e, R, P.carOut, P.carUp, P.spin, 48);
       cars = this.push.cars;
       ctx.npcs.ragdollBlast?.(at, R, P.personSpeed);
       ctx.ragdolls?.impulseAt(at, R, P.personSpeed, 0.5);
@@ -1264,6 +1302,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.cmdSweep = 0;
     this.cmdBlasts = 0;
     this.slamPending = false;
+    this.diveNext = false;
     this.poundPoseT = 0;
     this.planeCd.clear();
     this.trench.lift();
@@ -1404,10 +1443,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
           const g = skyGround(this.ctx, s.position.x, s.position.z);
           _p.set(s.position.x, g + from + HIP_GUESS, s.position.z);
           hero.teleport(_p, _vel.set(0, 0, 0));
-          // the controller needs a step in the air before the dive: one frame later
-          this.slamPending = false;
-          const r = this.slamNext(from);
-          return r;
+          return this.slamNext(from);
         }
         return this.slam();
       }
@@ -1416,16 +1452,12 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     }
   }
 
-  /** `hero slam from N`: placed N m up; the dive starts now (agl known), the pound on landing. */
+  /** `hero slam from N`: placed N m up; the dive starts next step (once agl is measured), the pound on landing. */
   private slamNext(agl: number): string {
-    const hero = this.hero!;
-    if (hero.dive?.()) {
-      this.slamPending = true;
-      this.slamAgl = agl;
-      this.slamT = 0;
-      _ev.copy(hero.state.position);
-      this.emit('slam', _ev, 1);
-    }
+    this.slamPending = true;
+    this.slamAgl = agl;
+    this.slamT = 0;
+    this.diveNext = true;
     const R = Math.min(BEAMS.pound.maxR, BEAMS.pound.radius + agl / 10);
     return `dive slam from ${Math.round(agl)} m: ring ${Math.round(R)} m on landing`;
   }

@@ -254,7 +254,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     cars when low). Command flights > 200 m/s launch with `dash(1.2, false)` (5× accel, no velocity jump); any stick /
     key input cancels a command flight (not a lunge). `body.holdClip` = a held pose (orb gather until H07).
 
+- **H02 ki blasts & Nova Beam** (2026-12-16, task H02, landed v261+). `src/features/hero-beams/` (feature `heroBeams`,
+  postCamera order −1.5, `ctx.features.heroBeams` = HeroBeamsApi) = a HeroPower of H01.
+  - `BeamsSystem.ts`: blasts (SoA ≤ 48, CPU flight in the FEATURE fixedUpdate so they fly on after Become, one ray per
+    orb per step + `skySurface` ground check, homing on sky id / car collider, impact = explosionEx impact + D01
+    explosion legacy + ragdolls + `push.radial` flips; planes → `planeHit.breakAt`), the beam (charge → fire → sweep
+    ≤ 45°/s toward `wantDir` = crosshair target / tracked target; ray: `solidOnly` below pierce (skips props), `terrainOnly`
+    above; analytic `march` (≤ 24 `skySurface` samples) every other step; D01 'beam' capsule + `npcs.ragdollBeam` +
+    `ragdolls.alongSegment` + `push.along` + `skyPlaneOnSegment` + `terrain.hitTrees` every 0.1 s; `bite()` every
+    0.25 s; trench), pound / dive slam (`heroLand` event → pound radius 25 + agl/10, × form), commands, status.
+  - `visuals.ts`: OrbMesh (InstancedBufferGeometry icosphere, comet tail in the vertex shader), BeamMesh (3 merged shells,
+    rings at fixed METRES clamped to uLen in the shader, basis in uniforms), FlareMesh (4 billboard slots: BALL, MUZZLE,
+    IMPACT, IMPACT2). All at the origin, `noOriginShift`, data rewritten each frame. `kifx.ts` (particles), `push.ts`
+    (BodyPush: ball / capsule `intersectionsWithShape`, traffic wake), `trench.ts` (glassing: gouge + RAMP.MOLTEN glow).
+  - H01 grew a power API: `HeroActionId` 'blast' (FIRE after melee), ALT edges (held(), ki in hand only), 'grab' → 'slam'
+    power, `HeroPower.command/status`, IHero `pose / aimArms / fovPunch / drift / dive / look / lookWords / aimNow /
+    strike / hold` (hold = stance: movement off, look + keyboard turn free). Ki fists: rate 8, alt 'charge' (phone ⚡).
+    `hero/agent.ts`: pending queue (8), `phrase` stops at at/sweep/from, powers asked before H01's subs.
+  - `src/features/hero/planeHit.ts` (shared H05/H06): planeOfCollider, skyPlaneOnSegment (analytic), nearestPart,
+    breakAt (MissileSystem.hitPlane recipe), markSkyHit.
+  - Audio: `HeroBeamSound.ts` (held hum / roar, built on demand, torn down after 2 s idle), Sfx `kiBlast`,
+    `novaRelease`, `kiPound`; Audio stamps `lastBlast` on blastHit / beamHit / pound (their legacy booms are skipped).
+
 ## Gotchas
+- **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
+  H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
 - R04 emits `traffic.crash` only for VIRTUAL crashes (> 380 m from you, or the physics pool is full); crashes near
   you are physical and arrive as `parkedCarHit`. R04 event positions are shared temps: copy them at once.
 - Python edits on Windows: open with `newline=''` or files flip to CRLF.
@@ -280,6 +304,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H02 (nothing seen on screen, build rule; GLSL reviewed against three's prefix, no smoke: SwiftShader skips warm-up
+  compiles): tune live in ?debug `heroBeams.*` (beam.glow, r0/r1, dp0/dp1, blast.shake, pound.carUp). Ships: blasts /
+  beam only reach hulls through D01 until SH03 (`ctx.ships.damage`, TODO(SH03) in blastImpact). Volcano: E01 reads the
+  bite's D01 `damage` (150 + 1650 c every 0.25 s). The spec's scene `hero at downtown agl 120; hero look downtown`
+  aims straight down: the endpoint scene stands 500 m east instead. If the beam's end flare whites out, lower
+  FL.IMPACT size in beamFrame; muzzle star is capped at 4 m on purpose (camera right behind).
 - H01 (not seen on screen, build rule): tune live in ?debug `hero.*` (camAir/camBoost/camLag, turnFast, accel, brake,
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
   Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07), boarding (H06).

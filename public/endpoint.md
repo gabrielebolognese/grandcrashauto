@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 261 · 2026-12-16
+Endpoint version: 262 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3701,6 +3701,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v262 · 2026-12-16:** The Nova Beam's release now punches the lens (chromatic split), the air shimmers where it bites and facades keep scorched holes; the ground pound grows with the hero's form, and hero slam from 300 dives and pounds a 55 m ring of flipping cars.
 
 - **v261 · 2026-12-16:** Become the hero (hero) and FIRE throws rapid homing ki blasts; hold right mouse / I (phone ⚡ CHARGE) to charge the Nova Beam, release to sweep a 3 km beam through towers and planes (full power glasses a molten trench); Q pounds the street and flips every car around, in the air a dive slam. Try: hero beam charge 2.5 sweep right 60
 
