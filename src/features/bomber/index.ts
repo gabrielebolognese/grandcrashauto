@@ -90,6 +90,8 @@ class BomberFeature implements FeatureSystem, BomberApi {
       // Reset (R) ends the cinematic; bombs already falling land, the bomber flies on
       ctx.events.on('carReset', () => this.cam.stop()),
       ctx.events.on('physicsBudget.cleanup', () => this.duds.clear()),
+      // T1 hook (HEALTH-583): the cinematic's smoothed pose is LOCAL: shift it with the world (else a 128 m jump)
+      ctx.events.on('originShift', (e) => this.cam.shift(e.delta.x, e.delta.z)),
     );
   }
 

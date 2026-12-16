@@ -20,6 +20,21 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 23:05 UTC · HEALTH-583 · main 0726d0b (endpoint v598) · YELLOW → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 54 / 41 s at 91–92 %
+  machine CPU) · page errors none · overlay none · console: SwiftShader ReadPixels stalls only · alerts.md: no open
+  alert · static (`--since c31a9af`, 17 commits): 3 FAIL = undocumented aliases (`bombers`, `stormcrow` P06,
+  `clonearmy` Y12) · WARN BomberCam.shift() never called (no originShift handler in bomber/) · 3 new allocating
+  Rapier getters (god-clones target lookup, islands Structures build): one-shot, ok · shared files: 5 changed lines
+  (plane type unions / config widened) · ownership: 8 cross-lane edits, all marked; T2 Y12 hooks in T8's
+  hero-beams (+32) / hero-orb (+50) are over 30 lines
+- Perf (smoke, quality medium, desktop / phone): 117 / 118 calls · 444k / 357k tris · 454 / 439 bodies · 359 / 355 MB ·
+  141 / 140 programs
+- Action: aliases documented in P06.md / Y12.md; T1 hook in src/features/bomber/index.ts forwards `originShift` to
+  BomberCam.shift (the cinematic's smoothed pose jumped 128 m on a shift)
+- Watch: phone reset frame showed two distance place labels overlapping ("Starling Rock" / "Puffin Skerries"):
+  cosmetic, label declutter; Y12 hooks in T8 files (size). Next run: `--since 0726d0b`.
+
 ## 2026-12-16 22:42 UTC · HEALTH-566 · main c31a9af (endpoint v581) · RED → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 55 / 30 s at 86–93 %
   machine CPU) · page errors none · console: SwiftShader ReadPixels stalls + ONE overlay error on every load:

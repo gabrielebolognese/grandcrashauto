@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 605 · 2026-12-16
+Endpoint version: 606 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4726,6 +4726,7 @@ crosshair is the start, your camera heading, 1.2 km) · 🎥 BOMBER CAM toggle. 
 | `bomber hit [900]` | damage the bomber's centre fuselage (shoot it down mid-run → FULL BAY) |
 | `bomber cancel` | stop the releases still to come (bombs in the air land) |
 | `bombercam on|off` | the cinematic (saved) |
+| `bombers` · `stormcrow` | aliases of `bomber` (same subcommands) |
 
 State: `gca.json().features.bomber` = { runs, dropped, called, bayCrashes, cam, camActive, duds, dudsExploded, last:
 { name, phase inbound|bay|release|exit|done, bombs, left, impacts, len, alt, bomber, escorts, hit } }. Event
@@ -7661,6 +7662,7 @@ the crosshair; phones: the **CLONES** chip (tap = finale, hold = dismiss).
 | `clones finale` | hero clones: the **Army Orb** · character clones: the pile |
 | `clones dismiss` · `clones off` | salute + blink-out cascade · gone at once |
 | `clones status` | `{count, state, kind, behaviour, attacking, down, beams, blastsPerS, target, max, stats}` |
+| `clonearmy` · `army` | aliases of `clones` (same subcommands) |
 
 `gca.json().features.clones` = the same object (`state` = off · go · finale · pile · dismiss). Spawnables
 `clones.hero` / `clones.me` (group "Clone army"; `spawn clones.hero map` picks the target on the map).
@@ -7894,6 +7896,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v606 · 2026-12-16:** Health check: the BOMBER CAM no longer jumps 128 m when the world re-centres mid-run (try: bomber run downtown); the bombers / stormcrow / clonearmy command aliases are now documented.
 
 - **v605 · 2026-12-16:** Wonder labels and the discovery catalog no longer stall a frame after teleports or big explosions on phones: place lists load one source per frame and the ridge check uses cheap terrain. Nothing to press, just smoother horizon labels.
 
