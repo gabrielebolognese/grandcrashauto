@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 434 · 2026-12-16
+Endpoint version: 435 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2612,7 +2612,7 @@ Coordinates: `at X Z` / `X Y Z` are **absolute** (like `teleport at`); `ahead D`
 | `editor on` / `editor off` | open BUILD (starts a layout here) / close it (the build stays in the world, live) |
 | `put <type> [ahead D \| at X Z \| at X Y Z] [yaw Y] [scale S] [count N] [spacing M] [wall\|line\|grid\|ring\|spiral] [delay S]` (= `editor place …`; `place` itself is X04's charges) | add to the layout (opens the editor). count N = a wall across the view (line = along it); spiral = a spiral around the point; delay = seconds after PLAY (effects) |
 | `put start [ahead D \| at X Z] [yaw Y]` | the 🚩 start marker (where PLAY drops you) |
-| `editor start as <playable>` · `editor start speed V [kmh]` · `editor start off` | start as car / plane.viper / hero.ki / foot…, rolling at a speed, or under the camera |
+| `editor start as <playable>` · `editor start speed V [kmh]` · `editor start off` | start as car / plane.viper / hero / foot…, rolling at a speed, or under the camera |
 | `play` | PLAY (in an editor session; again = rewind + a fresh take). Outside the editor it still starts the game from the menu |
 | `build` | back to BUILD: everything snaps back exactly, camera where you left it, ghost trail of the run |
 | `undo` / `redo` | BUILD edits |
@@ -5832,6 +5832,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v435 · 2026-12-16:** World editor: the ⚡ Hero start chip now works (PLAY drops you in as the hero), and the ghost trail of your last run stays off on low quality.
 
 - **v434 · 2026-12-16:** World editor: drag on empty ground to box-select, drag with an item armed to lay a whole row of it, Ctrl+G groups things (click one = all), ⟂ tilts new objects with the slope, and kicker / mega ramps now scale (3 = scale gizmo) and bank with full rotation.
 

@@ -578,7 +578,7 @@ export class Editor implements FeatureSystem {
     }
     // the ghost of the last run
     const n = this.ghostN;
-    if (n > 1 && ED.ghostHz > 0 && ctx.quality.current.particleScale > 0.4) {
+    if (n > 1 && ED.ghostHz > 0 && ctx.quality.level !== 'low') {
       const off = ctx.origin.offset;
       for (let i = 0; i < n; i++) {
         this.ghostLocal[i * 3] = this.ghostAbs[i * 3] - off.x;

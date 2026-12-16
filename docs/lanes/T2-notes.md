@@ -497,8 +497,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `build`, `play` (override of the Agent built-in: outside a session = the old `game.play()`). Keys: registered actions
   (1/2/3, G, Q/E, Delete, B, pad D-pad / X / B) + a window capture listener for Ctrl+Z/Y/D, Enter, Esc (drops the
   tool first, else pause) and ` (toggle; swallows ?debug's panel key during a session). Pad RB / LB / D-pad ↓ are read
-  raw (weapons own FIRE / ALT / WHEEL in every mode). Smoke (v4xx code, the task's one run): editor opened from a
+  raw (weapons own FIRE / ALT / WHEEL in every mode). Smoke (v423 code, the task's one run): editor opened from a
   bookmark script, 16 objects placed, gizmo + outlines + grid drawn, PLAY put the car on the placed ramp.
+  Slice B (v433): `Codec.ts` (varint pack: type table by frequency, positions 5 cm delta-coded, yaw delta 1°, flags for
+  pitch/roll / scale 1 % / params JSON / group; extras; `GL1-` = deflate-raw + checksum byte, `GL0-` sync), `Library.ts`
+  (save `editor` {layouts: [{name, code, n, t, flat}]} ≤ 20 / 1 MB, GL0 stored then swapped to GL1; `layout …` command
+  reads names / codes from `raw` (the language lowercases words); load job in uiUpdate: leave PLAY, flat world
+  (`flatworld.enter`) or `teleportTo` the anchor (+30 m) when > 400 m away, wait `teleport.busy` + terrain.isReady ≤
+  15 s, then `Editor.loadLayout` (BUILD, framed) + env (setTime, weather / timeLocked settings) + parts;
+  `registerLayoutPart(key, save, load)` exported from editor/index.ts, built-in 'crowd' = G05's bookmark lines;
+  `?layout=` / `#layout=` once on the first drive; bookmark part 'layout'). BUILD after PLAY calls
+  `crowdbrush.restore()` (painted people stand up again), PLAY shows a TAKE n clapperboard (F03's DirectorSound.slate).
+  Slice C (v434): box select (LMB drag on empty ground), paint a row (LMB drag with an item armed: one every
+  max(snap, footprint × 2.1) m, one undo step), groups (`o.g`, Ctrl+G toggles, Ctrl+Shift+G ungroups, a click selects the
+  group), Ctrl+A, ⟂ align (pitch / roll from 4 surface samples), effect markers = 1.2 × 3 m beacons, G04 ramps honour
+  `SpawnAt.scale` (5 % steps, one cached geometry per size) + `rotation` and say so (`scaled` / `rotated`: the rotate
+  gizmo shows all rings only when every selected handle rotates).
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -549,6 +563,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Never mutate a Rapier body / collider inside a query callback (`intersectionsWithShape`, `forEach…` over islands is
   fine): wasm-bindgen's borrow check throws "recursive use of an object". Collect handles, act after the query (G09).
 
+- G06: `place` is X04's command (`place c4 6`): the editor's is `put` (+ `editor place`). The command language
+  lowercases every word: share codes / layout names come from the handler's `raw`. Backquote is core's ?debug key
+  (BUILTIN, all modes): the editor takes it with a window CAPTURE keydown + stopPropagation during a layout session
+  (the debug panel stays shut then). Enter is core 'skip' (dropped in generic modes) → read by the same listener.
+- G06 capture trick: wrapping `ctx.physics.world.createRigidBody` / `scene.add` as OWN properties for the duration of
+  one synchronous spawn call (deleted again in finally) catches everything any spawnable makes, no owner changes.
+  Disabling FIXED bodies removes their colliders (cars fall through a frozen ramp): freeze dynamic ones only.
+
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
 - Auto dips also on today's events: `planeImpact` crash outcomes, `planeExplosion` total (600 m) / nuke (2.5 km).
@@ -595,6 +617,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **G06 left**: owners can add `setFrozen` / `setPose` / `scaled` / `rotated` / `object` to their SpawnHandles (types
+  augmented in editor/Placed.ts): live drags without respawns, real scaling (fleet cars, barrels X04, structures D03,
+  G04 crates and dumb cars are mine and not done). Pad "WHEEL hold = radial palette" is D-pad ↓ = next item; phones
+  have no box select / paint rows. Z12 `load: 'firstUse'` not declared (FeatureDef has no `load`). NPC / animal
+  spawnables walk around in BUILD (no bodies to freeze); kinematic AI bodies are not frozen. `scripts/scenarios/g06.mjs`
+  not written (build-don't-test). G05's BrushCam could become an `EditorCamera` (exported) one day.
 - **G05 left**: X04 bullets (`npcs.personRay` / `peopleNear`) are not wrapped: guns don't hit painted people (wrap them in
   Hits.ts like ragdollHit). C02 "me" look (`Crowd.playerLook` copies NpcSystem.createAvatar's rule: TODO(C02)). G06/G15
   free cam for the brush (BrushCam TODO) and G06 layouts storing strokes (`serialize`). If C04 ever offers
@@ -613,6 +641,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is T5's); owners may take over the T2 hooks (World / Highways / Env / Airports / Game reset); new world streamers
   (SH01 ships, C05 herds) must hide while `ctx.terrain.suspended` / on `worldProfile` 'flat'; env's biome particles keep
   the last biome's (bDef stays when biomeHere is null); the map shows Earth around the remote centre while flat.
+  (G06 layouts with `world.kind 'flat'` call `flatworld.enter` on load: done.)
 - **G12 (T3's W04 contract, v212)**: far-giant horizon labels can read `ctx.terrain.giants.list(n, ax, az)` / `near(x, z, r)`
   (LOCAL) / `get(id)` → `GiantInfo {id, kind, biome, ax/ay/az ABSOLUTE, height, distance, bearing, state}`; names
   `GIANT_NAMES` (terrain/giants/Giants.ts), icons in features/giants/index.ts; `commands.findTarget` resolves

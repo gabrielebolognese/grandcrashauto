@@ -26,7 +26,7 @@ export interface LayoutObject {
 export type WorldKind = 'earth' | 'flat';
 
 export interface LayoutStart {
-  /** Playable id (car, plane.viper, hero.ki, foot…). */
+  /** Playable id (car, plane.viper, hero, foot…). */
   playable: string;
   /** Relative to the anchor, like objects. */
   p: Vec3;

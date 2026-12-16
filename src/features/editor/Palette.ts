@@ -30,7 +30,7 @@ export interface PaletteHost {
 const STARTS: { id: string; icon: string; label: string }[] = [
   { id: 'car', icon: '🚗', label: 'Car' },
   { id: 'plane.viper', icon: '✈', label: 'Jet' },
-  { id: 'hero.ki', icon: '⚡', label: 'Hero' },
+  { id: 'hero', icon: '⚡', label: 'Hero' },
   { id: 'foot', icon: '🚶', label: 'On foot' },
   { id: 'plane.jumbo', icon: '🛫', label: 'Jumbo' },
 ];
