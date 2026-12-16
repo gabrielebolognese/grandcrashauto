@@ -260,6 +260,11 @@ export class SkyOverride {
   private ok = 0;
   private frame = 0;
   private wideOk = false;
+  /**
+   * G07 flat worlds: no biome under you (they are not on Earth's biome map), so no biome skies. Forced (G10 moods) and
+   * pushed (events) presets still show.
+   */
+  biomesMuted = false;
   /** ΣS (≤ 1). */
   total = 0;
   dominant: string | null = null;
@@ -410,7 +415,8 @@ export class SkyOverride {
     const force = String(cfg.force ?? 'auto');
     const forced = force !== 'auto' && force !== 'off' && force !== 'none' ? this.byId.get(force) ?? null : null;
     for (const e of this.entries) e.T = 0;
-    this.biomeTargets(agl);
+    if (!this.biomesMuted) this.biomeTargets(agl);
+    else this.wideOk = false; // back on Earth: the wide ring is sampled afresh
     const dt = Math.max(0, realDt);
     const kB = jumped ? 1 : 1 - Math.exp(-dt / Math.max(0.05, cfg.biomeTau));
     const kF = 1 - Math.exp(-dt / Math.max(0.05, cfg.tau));

@@ -17,7 +17,8 @@ import { Scenery } from './Scenery';
 import { ScreenFx } from './ScreenFx';
 import { SKY_UNIFORMS } from './shaders';
 import { Sky } from './Sky';
-import { Weather } from './Weather';
+import { Weather, type WeatherSnapshot } from './Weather';
+import { EnvHolds } from './holds';
 import { patchMaterial as patchWet, puddleMask, WET_UNIFORMS, type PatchKind } from './wet';
 import { WATER_COLORS } from './waterColors';
 import { activeBodyAt, lakeName, seaBody } from '../../terrain/gen/water';
@@ -47,6 +48,8 @@ function sstep(x: number, e0: number, e1: number): number {
 }
 const DAY_SUN_INTENSITY = 3.3; // GLOBAL_UNIFORMS.uSunColor is normalised to ≈1 for the full day sun
 const WEATHER_KINDS: WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow'];
+/** G10 hold owner of the flat worlds (G07). */
+const FLAT_OWNER = 'flatworld';
 
 export class Environment implements IEnvironment {
   readonly name = 'env';
@@ -118,6 +121,15 @@ export class Environment implements IEnvironment {
   private pOverrideW = 0;
   /** W03: the camera biome's sky data (W07's SkyOverride resolves every biome's sky itself; kept for readers). */
   biomeSky: BiomeSky | null = null;
+  // ── G10 time & weather holds + G07 flat worlds (T3 owns this since ASK-T2-mxq511zp: was T2's marked hook) ──
+  private readonly holds = new EnvHolds();
+  /** In a flat world (G07): not on Earth (no sea, no biome under you, its hour and weather held). */
+  private flat = false;
+  private flatFog = new THREE.Color();
+  private flatFogOn = false;
+  /** Earth's weather while you are in a flat world: put back exactly on the way home. */
+  private earthWeather: WeatherSnapshot | null = null;
+  private readonly profileView: { profile: 'earth' | 'flat'; kind: string | null } = { profile: 'earth', kind: null };
   // O01 · the active water body (the ocean grid's level + mask), rain bursts, hot-spot steam
   private waterT = 0;
   private water = { id: 'sea', kind: 'sea' as 'sea' | 'lake', level: 0, name: 'Sea' };
@@ -228,7 +240,39 @@ export class Environment implements IEnvironment {
   setTime(hours: number): void {
     this.clock.setHours(hours);
     this.envKey.hours = -99; // force an env-map refresh
-    this.persistClock();
+    if (!this.flat) this.persistClock(); // a flat world's hour is not Earth's
+  }
+
+  // ── G10 · time & weather holds (owner-keyed, below the player's own locks in settings) ──
+  /** Hold (on) or release the clock for `owner`: any hold stops it (settings.timeLocked is the player's own lock). */
+  holdClock(owner: string, on: boolean): void {
+    this.holds.holdClock(String(owner), !!on);
+  }
+
+  /** Hold the weather at `kind` for `owner` (null releases): the newest hold wins, the player's lock beats every hold. */
+  holdWeather(owner: string, kind: WeatherKind | null): void {
+    this.holds.holdWeather(String(owner), kind && WEATHER_KINDS.includes(kind) ? kind : null);
+  }
+
+  /** Is the clock moving (not locked by the player, not held)? */
+  get clockRunning(): boolean {
+    return !(this.ctx.settings.values as { timeLocked?: boolean }).timeLocked && !this.holds.clockHeld;
+  }
+
+  /** Who holds what ("" = nothing): status lines. */
+  get holdsInfo(): string {
+    return this.holds.describe();
+  }
+
+  /** G07: the world the sky is dressing: Earth or a flat world (its kind). Live view, don't keep a copy. */
+  get worldProfile(): { readonly profile: 'earth' | 'flat'; readonly kind: string | null } {
+    return this.profileView;
+  }
+
+  /** The player's own weather lock (settings.weather), null = auto. */
+  private playerWeather(): WeatherKind | null {
+    const w = (this.ctx.settings.values as { weather?: string }).weather;
+    return w && w !== 'auto' && WEATHER_KINDS.includes(w as WeatherKind) ? (w as WeatherKind) : null;
   }
 
   puddleAt(x: number, z: number): number {
@@ -419,7 +463,7 @@ export class Environment implements IEnvironment {
         if (keys.includes('postFx')) this.syncPost();
       }),
       events.on('qualityChanged', () => this.applyQuality()),
-      events.on('worldProfile', (e) => this.setFlatProfile(e)), // T2 hook (G07)
+      events.on('worldProfile', (e) => this.onWorldProfile(e)),
       events.on('originShift', ({ delta }) => {
         this.ocean?.shift(delta.x, delta.z);
         this.lightning?.shift(delta.x, delta.z);
@@ -468,15 +512,16 @@ export class Environment implements IEnvironment {
     const sv = settings.values as { dayLengthMin?: number; timeLocked?: boolean; weather?: string };
 
     // ── clock ──
-    if (!sv.timeLocked && !this.g07) this.clock.advance(realDt, sv.dayLengthMin ?? 24); // T2 hook (G07): flat worlds hold the hour
+    if (!sv.timeLocked && !this.holds.clockHeld) this.clock.advance(realDt, sv.dayLengthMin ?? 24); // G10 holds (flat worlds)
     this.saveTimer += realDt;
     if (this.saveTimer > CONFIG.env.clockSaveInterval) {
       this.saveTimer = 0;
-      this.persistClock();
+      if (!this.flat) this.persistClock();
     }
 
     // ── weather ──
-    const locked = sv.weather && sv.weather !== 'auto' && WEATHER_KINDS.includes(sv.weather as WeatherKind) ? (sv.weather as WeatherKind) : this.g07?.weather ?? null;
+    // the player's own lock (settings) > the newest G10 hold (a flat world's kind…) > auto
+    const locked = this.playerWeather() ?? this.holds.weatherHold;
     this.weatherSim.update(realDt, locked, this.focus.y);
 
     // ── W07: biome / forced / event sky weights → the effective local weather ──
@@ -494,8 +539,8 @@ export class Environment implements IEnvironment {
 
     // ── seabed sampler (world inits after env) ──
     this.bindSeabed();
-    // ── O01: which water body the ocean grid shows (sea / a lake at any height) ──
-    if (this.seabedReady) this.pickWater(realDt);
+    // ── O01: which water body the ocean grid shows (sea / a lake at any height); a flat world has none ──
+    if (this.seabedReady && !this.flat) this.pickWater(realDt);
     this.updateWaterFx(realDt);
 
     // ── camera-dependent pieces ──
@@ -503,8 +548,11 @@ export class Environment implements IEnvironment {
     this.camAbs.set(cam.position.x + origin.x, cam.position.y, cam.position.z + origin.z);
     const ws = this.eff;
     const camH = Math.max(0, cam.position.y - CONFIG.world.waterLevel);
-    this.ocean?.update(cam, engine.time, origin, ws.windSpeed + ws.gust * 0.5, (1 - 0.8 * ws.fog) * (1 - 0.45 * this.dawnMist));
-    this.scenery?.update(cam, (1 - 0.85 * ws.fog) * (1 - 0.4 * this.dawnMist));
+    if (!this.flat) {
+      // (flat worlds: hidden AND idle: no mask / seabed bakes for a sea nobody sees)
+      this.ocean?.update(cam, engine.time, origin, ws.windSpeed + ws.gust * 0.5, (1 - 0.8 * ws.fog) * (1 - 0.45 * this.dawnMist));
+      this.scenery?.update(cam, (1 - 0.85 * ws.fog) * (1 - 0.4 * this.dawnMist));
+    }
     if (this.clouds && this.clouds.mesh.visible) {
       this.clouds.update(cam, dt, this.wind, origin, ws.cloudCover);
       const frac = this.qLevel >= 2 ? 1 : 0.7;
@@ -522,7 +570,7 @@ export class Environment implements IEnvironment {
     else this.particles?.update(cam, realDt, this.bDef?.particles ?? null, this.bWeight, this.nightFactor);
     // Height above the ground/sea (not sea level): mountain roads must not act like flying (trackCamera measured it).
     this.updateVisibility(this.agl, camH);
-    if (this.g07) this.flatFrame(); // T2 hook (G07)
+    if (this.flat) this.flatFrame();
     this.updateScreen(realDt);
     this.updateTurbo(realDt);
 
@@ -666,12 +714,13 @@ export class Environment implements IEnvironment {
    * W07. Smoothed (τ ≈ 1.5 s) on top of terrain's own smoothed camera biome: borders never pop.
    */
   private applyBiome(p: Palette, realDt: number): void {
-    const here = this.ctx.terrain?.biomeHere?.();
-    if (!here) return;
-    const A = BIOMES[biomeIndexOf(here.key)];
-    const B = here.weightB > 0.01 ? BIOMES[biomeIndexOf(here.keyB)] : undefined;
-    const wa = here.weight;
-    const wb = B ? here.weightB : 0;
+    // G07: a flat world has no biome under you (neutral air and water, no particles, global weather odds)
+    const here = this.flat ? null : this.ctx.terrain?.biomeHere?.();
+    if (!here && !this.flat) return;
+    const A = here ? BIOMES[biomeIndexOf(here.key)] : undefined;
+    const B = here && here.weightB > 0.01 ? BIOMES[biomeIndexOf(here.keyB)] : undefined;
+    const wa = here ? here.weight : 0;
+    const wb = here && B ? here.weightB : 0;
     this.bDef = A ?? null;
     this.bWeight = wa;
     this.biomeSky = A?.sky ?? null;
@@ -715,7 +764,8 @@ export class Environment implements IEnvironment {
     };
     add(A, wa);
     add(B, wb);
-    const k = 1 - Math.exp(-Math.max(0, realDt) / 1.5);
+    // flat worlds and teleports (camera jump > 1.5 km, behind a cover) snap: no old biome haze lingering after the fade
+    const k = this.flat || this.camJumped ? 1 : 1 - Math.exp(-Math.max(0, realDt) / 1.5);
     if (fw > 0) {
       tc.multiplyScalar(1 / fw);
       this.bFog.lerp(tc, this.bFogK < 0.01 ? 1 : k);
@@ -1069,21 +1119,57 @@ export class Environment implements IEnvironment {
     G.uWind.value.copy(this.weatherSim.wind).multiplyScalar(this.override.windScale(this.weatherSim.state, ws));
   }
 
-  // ── T2 hook (G07): flat worlds (src/features/flatworld): no sea, far seas or island scenery; the clock holds the
-  // kind's hour (time commands still set it); the kind's weather unless the player locked one; fog tinted to the kind.
-  private g07: { weather?: WeatherKind; fog: THREE.Color | null } | null = null;
-  private setFlatProfile(e: { profile: 'earth' | 'flat'; hours?: number; weather?: WeatherKind; fog?: number }): void {
+  // ───────────────── G07 flat worlds (T3 owns this since ASK-T2-mxq511zp: was T2's marked hook) ─────────────────
+  /**
+   * `worldProfile` from src/features/flatworld, emitted at full cover (the G02 warp / the kind-swap flash). A flat world
+   * is not on Earth: no sea, far seas or island scenery (hidden AND idle: no water picking, mask bakes or `waterBody`
+   * events), no biome under you (fog tint, view distance, particles and biome skies muted; forced / pushed skies such
+   * as G10 moods still show), the clock held at the kind's hour (time commands still set it; never saved as Earth's),
+   * the kind's weather held below the player's own lock and settled at once (no rain carried in, dry floor), fog tinted
+   * to the kind. Back on Earth: Earth's hour (the payload) and Earth's weather exactly as you left it (the shower, the
+   * wet roads, the snow cover).
+   */
+  private onWorldProfile(e: { profile: 'earth' | 'flat'; kind?: string; hours?: number; weather?: WeatherKind; fog?: number }): void {
     const flat = e.profile === 'flat';
-    this.g07 = flat ? { weather: e.weather, fog: e.fog !== undefined ? new THREE.Color(e.fog) : null } : null;
-    if (e.hours !== undefined && Number.isFinite(e.hours)) this.setTime(e.hours); // 'earth' brings the old hour back
-    if (this.ocean) this.ocean.mesh.visible = !flat;
+    const hours = e.hours !== undefined && Number.isFinite(e.hours) ? e.hours : null;
+    if (flat) {
+      if (!this.flat) this.earthWeather = this.weatherSim.snapshot();
+      this.flat = true;
+      this.flatFogOn = e.fog !== undefined && e.fog !== null && Number.isFinite(e.fog);
+      if (this.flatFogOn) this.flatFog.set(e.fog as number);
+      if (hours !== null) {
+        this.clock.setHours(hours);
+        this.envKey.hours = -99; // env map refresh
+      }
+      this.holds.holdClock(FLAT_OWNER, true);
+      const kind = e.weather && WEATHER_KINDS.includes(e.weather) ? e.weather : null;
+      this.holds.holdWeather(FLAT_OWNER, kind);
+      if (kind && !this.playerWeather()) this.weatherSim.settle(kind);
+    } else {
+      const was = this.flat;
+      this.flat = false;
+      this.flatFogOn = false;
+      this.holds.holdClock(FLAT_OWNER, false);
+      this.holds.holdWeather(FLAT_OWNER, null);
+      if (hours !== null) this.setTime(hours); // Earth's hour back (saved again)
+      if (was && this.earthWeather) this.weatherSim.restore(this.earthWeather);
+      this.earthWeather = null;
+      this.waterT = 0; // pick the water body on the next frame
+    }
+    this.profileView.profile = flat ? 'flat' : 'earth';
+    this.profileView.kind = flat ? e.kind ?? 'flat' : null;
+    this.override.biomesMuted = flat;
+    if (this.ocean) this.ocean.mesh.visible = !flat; // (the far seas: Ocean.update decides again on Earth)
     if (this.scenery) this.scenery.mesh.visible = !flat;
     if (flat) this.flatFrame();
   }
+
+  /** Every frame while flat (after the visibility pass): sea + islands stay hidden, the fog takes the kind's tint. */
   private flatFrame(): void {
-    if (this.ocean) this.ocean.mesh.visible = this.ocean.farMesh.visible = false;
-    const f = this.g07?.fog;
-    if (f) this.fog.color.lerp(f, 0.9);
+    const o = this.ocean;
+    if (o) o.mesh.visible = o.farMesh.visible = false;
+    if (this.scenery) this.scenery.mesh.visible = false;
+    if (this.flatFogOn) this.fog.color.lerp(this.flatFog, 0.9);
   }
 
   // ─────────────────────────────── quality / post ───────────────────────────────

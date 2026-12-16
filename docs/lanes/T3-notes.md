@@ -333,6 +333,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     stacked-smoke column TODO(F10)). Commands `timber [now|list]` (alias logs), `lookouts [go|fell]`, `forest [fire]`;
     places `forest.lookout.<i_j>` / `forest.camp.<i_j>`; Codex B03; fragment B03.md.
 
+- **ASK-T2-mxq511zp · G07 flat-world env, taken over + G10 holds** (2026-12-16): T2's marked hook in Environment.ts is
+  gone; `onWorldProfile` (T3's) handles `worldProfile {profile, kind, hours, weather, fog, change}`. While flat: ocean +
+  farMesh + Scenery hidden AND not updated (no pickWater / mask bakes / `waterBody` events), biome neutral (applyBiome
+  sees no biome: no fog tint, particles, view mul, odds; `SkyOverride.biomesMuted` → no biome skies, force / pushed
+  presets still show), clock held (owner 'flatworld'), hour set without persisting (setTime / the periodic save skip
+  while flat), the kind's weather held + `Weather.settle(kind)` at once (dry, no snow) unless the player locked one.
+  'earth': Earth's hour (payload) + `Weather.restore(snapshot)` taken on the first 'flat' (shower, wetness, snow).
+  `src/world/env/holds.ts EnvHolds`: `env.holdClock(owner, on)`, `env.holdWeather(owner, kind|null)` (newest wins;
+  settings.weather beats every hold), `env.clockRunning`, `env.holdsInfo`, `env.worldProfile` (api.ts). Biome fog /
+  water now SNAP on camera jumps > 1.5 km (teleports) instead of a 1.5 s fade.
+
 ## Gotchas
 - B03: the forest def's masks call `forestClear` → `sampleTerrain` inside a scatter mask (memoized per 2.5/4 km cell).
   Safe because ruleCandidate consumes INFO before the masks and height.ts' scratch is per call; never call it from a
@@ -456,6 +467,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - D05 (T6): `ctx.fire.ignite` is duck-typed in Scatter.ignite (TODO(D05)); `terrain.charTrees?(center, r)` exists for
   its burnt cells. Until D05 lands, ignitions are rate-limited `fx.fuelFire` patches (`scatter.fallbackFires`/s).
 - B12 / B18 / B13: rules set `collider` / `bounce` / `ignite`; giants (W04) need their own colliders (segments).
+- G10 (when built): Lock / speed / manual weather picks go through `env.holdClock/holdWeather` (owner 'timeweather') or
+  settings; decide whether `time unlock` / `timespeed` in a flat world release the 'flatworld' clock hold (today it holds).
 - W07 follow-ups: G10 registers bloodRed / eclipse (`registerSkyPreset`) and writes `CONFIG.env.skyOverride.force`;
   E01 pushes `volcanic`, E08 / E09 / meteors register 'apocalypse' / 'impactWinter' / 'meteorSky' (T4; chaos/sky.ts and
   Meteors fall back while unregistered); F16 replaces `ovAurora` in shaders.ts; B16's `preset: 'titans'` is unregistered

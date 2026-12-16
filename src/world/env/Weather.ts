@@ -46,6 +46,19 @@ function blank(): Params {
   return { cover: 0, rain: 0, storm: 0, fog: 0, wind: 3, clouds: 0.5, snowAll: 0 };
 }
 
+/** G07/G10: the whole weather sim at one moment (Earth's weather waits there while you are in a flat world). */
+export interface WeatherSnapshot {
+  kind: WeatherKind;
+  cur: Params;
+  from: Params;
+  to: Params;
+  t: number;
+  dur: number;
+  remaining: number;
+  wetness: number;
+  snowCover: number;
+}
+
 export class Weather {
   readonly state: WeatherState = {
     kind: 'fewClouds', transition: 1, cloudCover: 0.2, rain: 0, snow: 0, fog: 0, wetness: 0, storm: 0,
@@ -91,6 +104,40 @@ export class Weather {
     this.state.kind = kind;
     this.remaining = this.randomDuration() + seconds;
     if (changed) this.onChange?.(kind);
+  }
+
+  /** G07/G10: copy the whole sim (rare: entering a flat world). */
+  snapshot(): WeatherSnapshot {
+    return {
+      kind: this.state.kind, cur: { ...this.cur }, from: { ...this.from }, to: { ...this.to }, t: this.t, dur: this.dur,
+      remaining: this.remaining, wetness: this.state.wetness, snowCover: this.snowCover,
+    };
+  }
+
+  /** G07/G10: put a snapshot back exactly (transition progress, wet roads, snow cover included). */
+  restore(s: WeatherSnapshot): void {
+    const changed = s.kind !== this.state.kind;
+    this.state.kind = s.kind;
+    Object.assign(this.cur, s.cur);
+    Object.assign(this.from, s.from);
+    Object.assign(this.to, s.to);
+    this.t = s.t;
+    this.dur = s.dur;
+    this.remaining = s.remaining;
+    this.state.wetness = s.wetness;
+    this.snowCover = s.snowCover;
+    if (changed) this.onChange?.(this.state.kind);
+  }
+
+  /**
+   * G07/G10: jump to `kind` at once and settle the slow state with it (behind a fade: no rain carried into a dry
+   * world, roads dry, no snow lying around unless the kind snows).
+   */
+  settle(kind: WeatherKind): void {
+    this.set(kind, 0);
+    const c = this.cur;
+    if (c.rain < 0.08) this.state.wetness = 0;
+    if (c.rain < 0.08 || c.snowAll < 0.5) this.snowCover = 0;
   }
 
   private randomDuration(): number {

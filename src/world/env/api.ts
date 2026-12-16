@@ -1,4 +1,4 @@
-import type { WeatherState } from '../../game/contracts';
+import type { WeatherKind, WeatherState } from '../../game/contracts';
 import type { SkyOverrideHandle, SkyStateView } from './skyOverride';
 
 /**
@@ -58,6 +58,21 @@ declare module '../../game/contracts' {
      * 0..1 instead of the camera biome's; null hands it back. Call every frame or on changes (it keeps the last one).
      */
     setParticleOverride?(want: { kind: string; density: number; color?: number; nightOnly?: boolean } | null, weight?: number): void;
+
+    // ── G10 · time & weather holds (src/world/env/holds.ts); the player's own locks stay in settings and win ──
+    /** Hold (on) or release the clock for `owner` ('flatworld', 'timeweather'…): any hold stops it. */
+    holdClock?(owner: string, on: boolean): void;
+    /** Hold the weather at `kind` for `owner` (null releases): the newest hold wins; settings.weather beats every hold. */
+    holdWeather?(owner: string, kind: WeatherKind | null): void;
+    /** Is the clock moving (not locked in settings, not held)? */
+    readonly clockRunning?: boolean;
+    /** Who holds what, for status lines ('' = nothing held). */
+    readonly holdsInfo?: string;
+    /**
+     * G07: the world the sky dresses: Earth or a flat world (its kind). While flat: no sea / islands, no biome under you,
+     * the kind's hour and weather held (see Environment.onWorldProfile). Live view, don't keep a copy.
+     */
+    readonly worldProfile?: { readonly profile: 'earth' | 'flat'; readonly kind: string | null };
   }
 }
 

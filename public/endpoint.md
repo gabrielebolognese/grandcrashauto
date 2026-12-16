@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 333 · 2026-12-16
+Endpoint version: 334 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2081,7 +2081,9 @@ weight; cars slide off them into the water and sink). ≤ 4 holes (the oldest fr
 - Entering or leaving clears what you spawned (`spawn …`) in the world you left (its ground is gone); switching
   floor kinds keeps the scene (build once, try it on every floor). Night asphalt puddles mirror the lamps and cars on
   high quality too.
-- The clock holds the kind's hour (`time 14` still changes it); weather follows the kind unless you locked one.
+- The clock holds the kind's hour (`time 14` still changes it); weather follows the kind unless you locked one (it
+  settles at once behind the warp: no Earth rain, biome haze or pollen comes along). Back on Earth, Earth's weather is
+  exactly as you left it (the shower, the wet roads, the snow cover) and so is its hour.
 - Bookmarks (`bookmark save`) made in a flat world reload into the same floor at the same spot.
 - State: `gca.json().features.flatworld` → `{ active, kind, ret (the Earth return pose), floor, ice, enters, leaves }`.
 
@@ -4569,6 +4571,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v334 · 2026-12-16:** Flat worlds now arrive with their sky already settled (no Earth rain, biome haze, pollen or biome skies come along, no sea work in the background), and back on Earth the weather you left (the shower, wet roads, snow) is waiting exactly as it was. Try it: Tab → World → Flat worlds → Mirror salt flat, then Back to Earth.
 
 - **v333 · 2026-12-16:** When a Try this! scene calms down, an aftermath card says what that was (💥 ×N big moments) with ↻ Again and 🔀 Remix buttons. Two new presets in Tab → Chaos → Try this!: Crown fire at night (a fire front racing through the forest at you) and Harvest moon silo chain (preset crown-fire / preset silo-chain).
 
