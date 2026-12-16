@@ -51,7 +51,7 @@ export const STARTER_DEFS: VehicleDef[] = [
     seats: 5, sound: 'v6',
   },
   {
-    id: 'suv', name: 'Bramble', brand: 'Oakridge', cls: 'suv', icon: '🚙', mass: 2000, hp: 130,
+    id: 'suv', name: 'Oakridge Trail', brand: 'Oakridge', cls: 'suv', icon: '🚙', mass: 2000, hp: 130,
     axles: [ax(1.45, 0.84, 0.38, 0.25, true, 0.45), ax(-1.42, 0.84, 0.38, 0.25, false, 0.55)],
     body: body({ length: 4.7, width: 1.95, height: 1.78, ground: 0.26, noseH: 0.95, tailH: 1.1, hoodLen: 1.15, hoodH: 1.1, wsRake: 0.65, roofLen: 1.95, rearRake: 0.28, deckLen: 0.05, cabinInset: 0.12, round: 0.35, wedge: 0, doors: 5, lamps: 'square', trim: 'black', extras: ['roofRack', 'spareWheel'] }),
     engine: { torquePerT: 220, redline: 6000, finalDrive: 4.3, topKmh: 185, drag: 0.62, brake: 0.95 },
@@ -111,6 +111,13 @@ export const STARTER_DEFS: VehicleDef[] = [
 /** Classes grouped for the Spawn menu. */
 export function spawnGroup(d: VehicleDef): string {
   if (d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer' || d.cls === 'machine') return 'Big';
+  if (d.cls === 'offroad' && d.body.length > 5.5) return 'Big';
   if (d.cls === 'service') return 'Service';
   return 'Cars';
+}
+
+/** Become group: buses, trucks, the fire truck, the monster truck, the 6×6 and the tow truck drive as 'Trucks'. */
+export function becomeGroup(d: VehicleDef): 'Trucks' | 'Cars' {
+  const big = d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer' || d.cls === 'machine';
+  return big || d.cls === 'offroad' || d.id === 'firetruck' || d.id === 'tow' ? 'Trucks' : 'Cars';
 }

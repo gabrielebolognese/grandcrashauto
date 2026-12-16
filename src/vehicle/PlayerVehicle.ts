@@ -299,7 +299,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost {
     this.despawn();
     const scale = clamp(o?.scale ?? 1, 0.5, 4);
     const color = o?.color ?? def.body.palette[0] ?? '#ff7a6b';
-    const model: CarModelId = def.sound === 'v8' ? 'muscle' : def.sound === 'small' ? 'hatch' : def.sound === 'v6' ? 'coupe' : 'suv';
+    // engine voice: V8 → muscle, small / kart → hatch (revvy), V6 / electric → coupe (smooth; V02 layers a whine), diesel → suv
+    const sd = def.sound;
+    const model: CarModelId = sd === 'v8' ? 'muscle' : sd === 'small' || sd === 'kart' ? 'hatch' : sd === 'v6' || sd === 'electric' ? 'coupe' : 'suv';
     const build = stockBuild(model);
     build.paint.color = color;
     this.gen = { def, scale, model };

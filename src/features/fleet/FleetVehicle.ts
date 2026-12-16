@@ -134,10 +134,11 @@ export class FleetVehicle implements FleetVehicleHandle {
     c.indexUpAxis = 1;
     c.setIndexForwardAxis = 2;
     const S = CONFIG.vehicle.suspension;
-    this.restLen = S.restLength * s;
+    this.restLen = (this.def.handling.rest ?? S.restLength) * s;
     const g = Math.abs(CONFIG.physics.gravity);
     const k = (S.stiffness * this.def.handling.stiffness) / s;
-    const sag = Math.min(S.travel * s * 0.9, g / (4 * Math.max(1, k)));
+    const travel = (this.def.handling.travel ?? S.travel) * s;
+    const sag = Math.min(travel * 0.9, g / (4 * Math.max(1, k)));
     const ctlOf = new Map<string, number>();
     this.wheelOf = [];
     this.hardY = [];
@@ -156,7 +157,7 @@ export class FleetVehicle implements FleetVehicleHandle {
         c.setWheelSuspensionCompression(ci, S.compression * h.damping);
         c.setWheelSuspensionRelaxation(ci, S.relaxation * h.damping);
         c.setWheelMaxSuspensionForce(ci, S.maxForceG * this.mass * g);
-        c.setWheelMaxSuspensionTravel(ci, S.travel * s);
+        c.setWheelMaxSuspensionTravel(ci, travel);
         c.setWheelFrictionSlip(ci, front ? h.gripF : h.gripR);
         c.setWheelSideFrictionStiffness(ci, front ? h.sideF : h.sideR);
       }

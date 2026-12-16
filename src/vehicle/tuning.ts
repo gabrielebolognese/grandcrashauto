@@ -156,7 +156,7 @@ export interface GenPhysicsDef {
   mass: number;
   axles: { radius: number; drive: number }[];
   engine: { torquePerT: number; redline: number; finalDrive: number; topKmh: number; drag: number; brake: number; turbo?: number };
-  handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number };
+  handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number; rollAssist?: number; rest?: number; travel?: number };
 }
 
 /**
@@ -199,13 +199,13 @@ export function resolveParamsDef(def: GenPhysicsDef, model: CarModelId, scale: n
   out.sideFront = h.sideF;
   out.sideRear = h.sideR;
   out.rideOffset = 0;
-  out.restLength = S.restLength * s;
-  out.travel = Math.min(S.travel * s, out.restLength - 0.04);
+  out.restLength = (h.rest ?? S.restLength) * s;
+  out.travel = Math.min((h.travel ?? S.travel) * s, out.restLength - 0.04);
   out.stiffness = (S.stiffness * h.stiffness) / s;
   out.compression = S.compression * h.damping;
   out.relaxation = S.relaxation * h.damping;
   out.maxSuspForce = S.maxForceG * mass * g;
-  out.rollAssist = 1;
+  out.rollAssist = h.rollAssist ?? 1;
   out.comHeight = h.comH * s;
   out.comForward = V.chassis.comForward * s;
   let total = 0;

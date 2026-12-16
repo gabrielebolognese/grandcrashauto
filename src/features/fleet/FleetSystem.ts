@@ -4,6 +4,9 @@ import type { FeatureSystem } from '../../game/features';
 import type { Pose } from '../../world/types';
 import { activeCap, FLEET, lod0Distance } from './config';
 import { STARTER_DEFS } from './defs';
+import { BIG_DEFS } from './defs/big';
+import { CAR_DEFS } from './defs/cars';
+import { SERVICE_DEFS } from './defs/service';
 import { FleetParts } from './FleetParts';
 import { FleetVehicle, type FleetHost } from './FleetVehicle';
 import { GenVisual } from './GenVisual';
@@ -27,6 +30,7 @@ const _pt = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
 const _fade = new THREE.Color(0.82, 0.8, 0.76);
 const UP = new THREE.Vector3(0, 1, 0);
+const WARM = ['sedan', 'taxi', 'hatch', 'wagon', 'suv', 'pickup', 'sports', 'micro', 'van', 'bus', 'boxtruck'];
 
 interface Fire {
   v: FleetVehicle;
@@ -72,6 +76,8 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
 
   constructor(readonly ctx: GameContext) {
     this.parts = new FleetParts(ctx);
+    // V02's 29 cars first: they replace V01's starter defs of the same id (registerDef keeps the first of an id)
+    for (const d of [...CAR_DEFS, ...SERVICE_DEFS, ...BIG_DEFS]) this.registerDef(d);
     for (const d of STARTER_DEFS) this.registerDef(d);
     // one binding for every vehicle special (V02 sirens, V03 dump beds, V07 chutes…): visible only when the driven def has one
     // T1 hook (U01): `when` = only while the driven vehicle has that special, so D-pad ← / → stay barrel rolls otherwise
@@ -147,10 +153,13 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   warmup(): void {
     const r = this.renderer;
     if (!r) return;
-    for (const d of STARTER_DEFS) {
+    // the common street cars pre-built (L1; L0 of three), the rest build lazily (≤ 1 per frame)
+    for (const id of WARM) {
+      const d = this.def(id);
+      if (!d) continue;
       const b = this.batchOf(d);
       r.ensureBuilt(b, 1);
-      if (d.id === 'sedan' || d.id === 'van' || d.id === 'bus') r.ensureBuilt(b, 0);
+      if (id === 'sedan' || id === 'van' || id === 'bus') r.ensureBuilt(b, 0);
     }
     r.prewarm();
   }

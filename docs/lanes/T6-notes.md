@@ -117,6 +117,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chunk from the hit position).
 
 ## Follow-ups
+- **D08 must REPLACE F06's gas-main fallback** (ASK-T4-mxpuabxa): from `src/features/gasmains/`, `import { registerChaosEvent }
+  from '../chaos/registry'` and register `{ id: 'gasmain', override: true, feature: 'gasmains', title, icon, weight 2,
+  minLevel 1, cooldown 25, place: 'street', range [140,700], rangeFlying [300,1500], headline, needs, run }` inside
+  `create()` (the catalog's base entry must exist first; a 2nd 'gasmain' without `override` = boot error; override keeps
+  the Tab → Chaos button). `run(ctx, where, o)`: `where.position` is LOCAL → ignite the nearest D08 node, honour
+  `o.variant` (manhole count: `chaos event gasmain 8`) and `o.power`, return `{ duration }` or null (the director tries
+  another entry). The quake (`chaos/catalog.ts` ~l.731) and the `plane-gasmain` combo (~l.930) call the exported
+  fallback `gasChain()` directly: reroute them with a marked `// T6 hook (D08)` at the top of `gasChain` (if
+  `ctx.features.gasmains` → ignite at the first chain point) or ask T4. Contract: `public/endpoint/features/F06.md`
+  bottom + `ChaosEventDef` in `src/features/chaos/types.ts`.
 - D02: D03 topple hand-off (unbalanced failures only lean now: `LiveBuilding.unbalanced/leanX/leanZ/leanMax`, block
   transform `blockFor`/`R`/`bt`); D06 glass via `forEachSection`; S05 towns / B16 / B27 / S02 terminals must call
   `ctx.cityDamage?.registerSet`.

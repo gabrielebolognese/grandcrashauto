@@ -29,7 +29,8 @@ export interface BodyRecipe {
   wsRake: number; roofLen: number; rearRake: number; deckLen: number; // horizontal runs (m): windshield, roof, rear glass, trunk deck
   cabinInset: number; round: number /*0..1*/; wedge: number /*0..1*/;
   bed?: { len: number; h: number };
-  box?: { len: number; h: number; w: number; gap: number };
+  /** style (V02): 'cargo' cream box with painted bands (default) · 'paint' body-coloured box · 'lockers' painted box with roller-shutter lockers. */
+  box?: { len: number; h: number; w: number; gap: number; style?: 'cargo' | 'paint' | 'lockers' };
   doors: 0 | 2 | 4 | 5; windowRows?: number; decks?: 1 | 2; open?: boolean;
   lamps: 'slit' | 'round' | 'square' | 'bar'; trim: 'chrome' | 'black' | 'body';
   /** 'roofSign' | 'lightbar' | 'ladder' | 'spoiler' | 'roofRack' | 'bullbar' | 'stopArm' | 'beacon' | 'hook' | 'mixerDrum' | 'dumpBed' | 'snorkel' | 'sideStripe' | ... */
@@ -41,7 +42,13 @@ export interface VehicleDef {
   id: string; name: string; brand: string; cls: VehicleClass; icon: string; mass: number; hp: number;
   axles: AxleDef[]; body: BodyRecipe;
   engine: { torquePerT: number; redline: number; finalDrive: number; topKmh: number; drag: number; brake: number; turbo?: number };
-  handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number };
+  handling: {
+    gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number;
+    /** V02: player anti-roll assist multiplier (1 = normal; double-deckers 0.2 tip over in fast turns). */
+    rollAssist?: number;
+    /** V02: suspension rest length / travel (m) instead of CONFIG.vehicle.suspension (monster truck 0.9 m travel). */
+    rest?: number; travel?: number;
+  };
   seats: number; sound: 'small' | 'v6' | 'v8' | 'diesel' | 'electric' | 'kart' | 'jet';
   hitch?: THREE.Vector3; mounts?: Partial<Record<'roof' | 'hood' | 'rear' | 'front', THREE.Vector3>>;
   explodes?: { radius: number; impulse: number }; special?: string; // special = V02/V03/V07 behaviour hook id
@@ -51,6 +58,8 @@ export interface VehicleDef {
 export interface SpecialHook {
   fixedUpdate?(dt: number, host: { body: RAPIER.RigidBody; def: VehicleDef; input: ControlState }): void;
   onSpecial?(): void; onSpecial2?(): void; label?: [string, string]; dispose?(): void;
+  /** V02: every frame while the def is driven (game dt), after the vehicle visual moved. */
+  update?(dt: number): void;
 }
 
 export interface FleetSpawnOpts {

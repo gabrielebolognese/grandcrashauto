@@ -26,7 +26,7 @@ export interface Profile {
   bevel: number;
 }
 
-const ONE_BOX = new Set(['van', 'bus', 'truck', 'service', 'machine', 'trailer']);
+const ONE_BOX = new Set(['van', 'bus', 'truck', 'machine', 'trailer']);
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -34,7 +34,8 @@ export function profileOf(def: VehicleDef): Profile {
   const r = def.body;
   const L = r.length, W = r.width, H = r.height, ground = r.ground;
   const zf = L / 2, zr = -L / 2;
-  const oneBox = ONE_BOX.has(def.cls) || (r.hoodLen < 0.7 && r.height > 1.85);
+  // service vehicles: car-shaped ones (taxi, police) keep a glass greenhouse, tall ones (ambulance, fire / tow truck) are one-box
+  const oneBox = ONE_BOX.has(def.cls) || (r.hoodLen < 0.7 && r.height > 1.85) || (def.cls === 'service' && r.height > 2.1);
   let hood = r.hoodLen, ws = r.wsRake, roof = r.roofLen, rear = r.rearRake, deck = r.deckLen;
   const sum = hood + ws + roof + rear + deck;
   if (sum > L - 0.08) {

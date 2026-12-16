@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 130 · 2026-12-16
+Endpoint version: 131 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1733,8 +1733,60 @@ Physics budget: 8 / 16 / 40 simulated vehicles (low / medium / high); the rest f
 wake up when you get within ~25 m or something hits them. Spawned vehicles more than 1.5 km away and unseen for 30 s
 are removed (160 max; the oldest go first).
 
-Scene (25 s, raining cars then a giant taxi): `teleport city.downtown; day; fleet rain 25; wait 4; fleet spawn taxi scale 4 ahead 20; wait 1; fleet drive taxi; gas 4`
+Scene (25 s, raining cars then a giant taxi): `teleport downtown; day; fleet rain 25; wait 4; fleet spawn taxi scale 4 ahead 20; wait 1; fleet drive taxi; gas 4`
 Scene (chain): `fleet spawn sedan x6 ahead 30; wait 2; damage blast ahead 30 r 6 power 8; slowmo 0.4 5`
+
+### V02 · 28 cars (fleet)
+
+A whole automotive world of original vehicles from V01's one generator: a 2.5 m bubble microcar to a 12 m city bus
+and a 4.35 m double-decker, each with its own silhouette, palette, engine voice and handling. Every one is
+**spawnable** (`fleet spawn <id>`, Spawn menu), **drivable** (`become fleet.<id>`, Become menu: Cars / Trucks),
+**destructible** (dents, glass, flying panels, wreck fires, chain blasts) and instanced (one material for all).
+
+| id | name | class | length | mass | top speed | notes |
+|---|---|---|---|---|---|---|
+| `micro` | Lumo Pip | micro | 2.5 m | 520 kg | 115 km/h | bubble car, rolls easily |
+| `hatch` | Wren Dash | compact | 3.9 m | 1,050 kg | 185 km/h | |
+| `sedan` | Corvan Avenue | sedan | 4.7 m | 1,450 kg | 200 km/h | |
+| `coupe2` | Solano Arc | coupe | 4.5 m | 1,350 kg | 230 km/h | fastback |
+| `sports` | Kestrel GT | sports | 4.4 m | 1,280 kg | 275 km/h | rear wing |
+| `super` | Aurelia Vento | super | 4.6 m | 1,350 kg | 340 km/h | extreme wedge, side intakes |
+| `hyper` | Elara Volt | super | 4.7 m | 1,900 kg | 380 km/h | electric, AWD, light-bar lamps |
+| `muscle2` | Ferro Stallion | muscle | 4.9 m | 1,650 kg | 250 km/h | hood scoop, racing stripes |
+| `wagon` | Dunmore Estate | wagon | 4.9 m | 1,550 kg | 205 km/h | roof rack |
+| `suv2` | Tundra Ridge | suv | 4.8 m | 2,100 kg | 200 km/h | bull bar, spare wheel |
+| `pickup` | Rook Hauler | pickup | 5.4 m | 2,200 kg | 180 km/h | open bed with cargo |
+| `van` | Pelican Cargo | van | 5.2 m | 2,300 kg | 160 km/h | box body |
+| `minivan` | Nimbus Family | van | 5.0 m | 1,900 kg | 175 km/h | sliding doors |
+| `taxi` | Corvan Taxi | service | 4.7 m | 1,450 kg | 195 km/h | roof sign glows at night (headlights on) |
+| `police` | Corvan Interceptor | service | 4.8 m | 1,600 kg | 240 km/h | light bar, push bar, two-tone doors |
+| `ambulance` | Pelican Rescue | service | 5.9 m | 3,200 kg | 160 km/h | box body, corner beacons, light bar |
+| `firetruck` | Ferro Blaze | service | 9.5 m | 14,000 kg | 120 km/h | 3 axles, ladder, lockers, water-cannon monitor |
+| `limo` | Aurelia Royale | sedan | 7.2 m | 2,600 kg | 190 km/h | stretched |
+| `bus` | Orca Metro | bus | 12 m | 11,000 kg | 100 km/h | 2 doors |
+| `schoolbus` | Marlin Scholar | bus | 11 m | 10,000 kg | 95 km/h | hood, stop arm, rub rails |
+| `decker` | Orca Twin | bus | 11 m | 12,500 kg | 90 km/h | two decks; tips over in fast turns |
+| `monster` | Rook Titan | offroad | 6.0 m | 4,500 kg | 150 km/h | 1.6 m wheels, long-travel shocks |
+| `kart` | Quill Kart | kart | 1.9 m | 160 kg | 120 km/h | open frame, the camera sits low |
+| `rally` | Kestrel Rally | compact | 4.1 m | 1,250 kg | 210 km/h | AWD, light pod, mud flaps |
+| `tow` | Bramble Hook | service | 6.4 m | 4,200 kg | 140 km/h | boom, winch, wheel lift |
+| `cabrio` | Solano Breeze | coupe | 4.4 m | 1,400 kg | 230 km/h | open top, tan seats |
+| `icecream` | Vesta Scoop | van | 5.6 m | 2,800 kg | 130 km/h | giant cone on the roof, serving hatch |
+| `camper` | Zephyr Nomad | van | 5.4 m | 2,700 kg | 150 km/h | pop-up roof, awning |
+| `sixbysix` | Tundra Goliath | offroad | 6.2 m | 4,000 kg | 160 km/h | 3 axles, snorkel, roof lamps |
+
+(V01's `suv` Oakridge Trail and `boxtruck` Haulwell 7.5 are still there: 31 ids in `fleet list`.)
+3-axle vehicles (fire truck, 6×6) drive on their first and last axle for now.
+
+| Command | Effect |
+|---|---|
+| `fleet lineup` | the catalogue shot: every vehicle in 3 rows (small → big), 8 m apart, 36–68 m ahead, all facing the camera, each in its signature colour (again = a fresh lineup) |
+| `fleet spawn schoolbus ahead 30` | any id from the table (also `spawn fleet.<id>`) |
+| `become fleet.police` · `fleet drive monster` | drive one (normal car controls, HUD and camera) |
+| `fleet spawn super x5 ahead 40 ai cruise speed 30` | a convoy |
+
+Scene (catalogue, 15 s): `teleport downtown; day; fleet lineup; wait 3` (hold the camera on it: 31 vehicles in one frame).
+Scene (monster truck): `teleport jump; become fleet.monster; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3`.
 
 ### V05 · Engine stall (lightning hits your car)
 
@@ -2034,6 +2086,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v131 · 2026-12-16:** 29 original vehicles join the fleet: bubble car, hypercar, limo, kart, rally car, cabrio, camper, ice-cream van, police, ambulance, fire truck, tow truck, school bus, double-decker, monster truck, 6x6. Tab > Become > Cars / Trucks, or Tab > World > Vehicles > Line up every vehicle (fleet lineup).
 
 - **v130 · 2026-12-16:** Every fireball now ripples the air with real heat haze (Medium/High), the far boom lands with a lens punch, nukes burn the frame white, huge blasts roll a base surge over the ground and burst your car's windows within 250 m; new crystal / voxel / candy / storm blasts in Tab → Spawn → Explosions (try: blast huge ahead 260).
 

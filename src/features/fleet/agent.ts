@@ -4,7 +4,7 @@ import { playerPose } from '../../game/coreCommands';
 import { FLEET } from './config';
 import type { FleetSystem } from './FleetSystem';
 import { setNextBecome } from './playable';
-import type { FleetSpawnOpts } from './types';
+import type { FleetSpawnOpts, FleetVehicleHandle } from './types';
 
 /**
  * V01 · `fleet` command (video maker): list · spawn <id|random> [xN] [ahead M | sky | at X Z] [scale S] [color #hex]
@@ -36,9 +36,10 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
   const sub = args[0] ?? 'list';
   if (sub === 'list' || sub === 'help') {
     return `fleet defs (${sys.defs.length}): ${sys.defs.map((d) => `${d.id} (${d.name}, ${d.cls})`).join(' · ')}\n` +
-      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] · fleet rain [N] [id] · fleet drive <id> [scale S] · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
+      'fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed 20] · fleet rain [N] [id] · fleet drive <id> [scale S] · fleet lineup · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S';
   }
   if (sub === 'stats') return JSON.stringify({ ...sys.stats, ...sys.extraStats });
+  if (sub === 'lineup') return lineup(sys, ctx);
   if (sub === 'clear') {
     const n = sys.vehicles.length;
     sys.clear();
@@ -149,6 +150,42 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     return ok ? `spawned ${ok}× ${def?.name ?? 'random vehicles'}${o.scale && o.scale !== 1 ? ` at scale ${o.scale}` : ''}` : 'error: could not spawn';
   }
   return `error: unknown fleet command "${sub}" — fleet help`;
+}
+
+/**
+ * V02 · `fleet lineup`: every def in three rows (small cars in front, buses and trucks at the back), 8 m apart,
+ * staggered, each one turned to face the camera, in its signature colour. A second lineup replaces the first.
+ */
+const lined: FleetVehicleHandle[] = [];
+function lineup(sys: FleetSystem, ctx: GameContext): string {
+  for (const h of lined) if (h.alive) h.despawn();
+  lined.length = 0;
+  const defs = sys.defs.filter((d) => d.cls !== 'trailer' && d.cls !== 'machine').slice();
+  defs.sort((a, b) => a.body.length * a.body.height * a.body.width - b.body.length * b.body.height * b.body.width);
+  const me = playerPose(ctx);
+  _f.copy(me.forward);
+  _f.y = 0;
+  if (_f.lengthSq() < 1e-6) _f.set(0, 0, 1);
+  _f.normalize();
+  _r.set(-_f.z, 0, _f.x);
+  const cam = ctx.engine.camera.position;
+  const rows = 3;
+  const per = Math.ceil(defs.length / rows);
+  let n = 0;
+  defs.forEach((d, i) => {
+    const row = Math.floor(i / per);
+    const inRow = Math.min(per, defs.length - row * per);
+    const k = (i % per) - (inRow - 1) / 2 + (row % 2 ? 0.5 : 0);
+    const x = me.position.x + _f.x * (36 + row * 16) + _r.x * k * 8;
+    const z = me.position.z + _f.z * (36 + row * 16) + _r.z * k * 8;
+    const yaw = Math.atan2(cam.x - x, cam.z - z);
+    const h = sys.spawn(d.id, { position: { x, y: groundAt(ctx, x, z), z }, yaw }, { color: d.body.palette[0], ai: 'parked' });
+    if (h) {
+      lined.push(h);
+      n++;
+    }
+  });
+  return n ? `lineup: ${n} vehicles in ${rows} rows 36–68 m ahead, facing the camera (fleet clear removes them)` : 'error: nothing spawned';
 }
 
 /** The colour as typed (args are lowercased; '#ff7a6b' survives but keep the raw spelling). */

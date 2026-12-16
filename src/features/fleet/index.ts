@@ -8,7 +8,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnAt } from '../../game/registry';
 import type { GameContext } from '../../game/contracts';
 import { FLEET } from './config';
-import { spawnGroup } from './defs';
+import { becomeGroup, spawnGroup } from './defs';
 import { FleetSystem } from './FleetSystem';
 import { fleetCommand } from './agent';
 import { fleetPlayable } from './playable';
@@ -29,14 +29,13 @@ function spawnAt(defId: string, at: SpawnAt): ReturnType<FleetSystem['spawn']> {
 }
 
 function registerDefContent(d: VehicleDef): void {
-  const big = d.cls === 'bus' || d.cls === 'truck' || d.cls === 'trailer' || d.cls === 'machine';
   registerSpawnable({
     id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: spawnGroup(d), feature: 'fleet',
     cost: { bodies: 1, draws: 0 }, footprint: Math.max(2.2, d.body.length * 0.55),
     spawn: (at) => spawnAt(d.id, at),
   });
   registerPlayable({
-    id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: big ? 'Trucks' : 'Cars', mode: 'car', feature: 'fleet',
+    id: `fleet.${d.id}`, name: d.name, icon: d.icon, group: becomeGroup(d), mode: 'car', feature: 'fleet',
     get: (ctx: GameContext) => {
       let p = playables.get(d.id);
       if (!p) {
@@ -75,11 +74,22 @@ registerCodex({
     phone: '☰ ▸ Spawn / Become · the car layout is unchanged',
   },
   actions: ['fleet.special', 'fleet.special2'],
-  tryIt: 'teleport city.downtown; fleet rain 20; wait 3; fleet spawn taxi scale 3 ahead 25',
+  tryIt: 'teleport downtown; fleet rain 20; wait 3; fleet spawn taxi scale 3 ahead 25',
+});
+
+registerCodex({
+  id: 'V02', title: '28 cars', category: 'Vehicles', feature: 'fleet',
+  pitch: 'Microcars to double-deckers, police to ice-cream vans: spawn them, drive them, wreck them. A bubble car, a hypercar, a stretched limo, a kart, a rally car, a monster truck on 1.6 m wheels, a 6×6, a school bus, a fire truck with a water cannon, a tow truck that really tows.',
+  controls: {
+    pc: 'Tab ▸ Become ▸ Cars / Trucks · Tab ▸ Spawn ▸ Cars / Service / Big · V siren (police, ambulance, fire truck) · G tow hook (tow truck) · J / left mouse water cannon (fire truck)',
+    pad: 'GOD ▸ Become / Spawn · SPECIAL2 siren · SPECIAL1 tow hook · FIRE water cannon',
+    phone: '☰ ▸ Become / Spawn · SIREN / HOOK buttons in those vehicles · the big FIRE button sprays',
+  },
+  tryIt: 'teleport downtown; fleet lineup',
 });
 
 registerAgentCommand('fleet', (args, raw, ctx) => (sys ? fleetCommand(sys, args, raw, ctx) : 'error: fleet not created'),
-  'fleet list · fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
+  'fleet list · fleet spawn <id|random> [xN] [ahead M | sky | at X Z] [scale 0.5–4] [color #hex] [ai cruise speed V] · fleet rain [N] [id] · fleet drive <id> [scale S] (= become fleet.<id>) · fleet lineup (every vehicle in 3 rows facing the camera) · fleet explode [all|N] · fleet ai cruise [speed] · fleet repair · fleet clear · fleet stats · fleet scale S',
   { feature: 'fleet' });
 
 registerAgentState('fleet', () => (sys ? { ...sys.stats, ...sys.extraStats, spawnScale: FLEET.spawnScale } : null));
@@ -91,6 +101,10 @@ registerGodItem({
 registerGodItem({
   id: 'fleet.rain', tab: 'chaos', section: 'Vehicles', label: 'Rain 20 cars', icon: '🌧️', feature: 'fleet', kind: 'button',
   onPress: () => sys?.ctx.commands.exec('fleet rain 20'), command: 'fleet rain 20',
+});
+registerGodItem({
+  id: 'fleet.lineup', tab: 'world', section: 'Vehicles', label: 'Line up every vehicle', icon: '🚘', feature: 'fleet', kind: 'button',
+  onPress: () => sys?.ctx.commands.exec('fleet lineup'), command: 'fleet lineup',
 });
 registerGodItem({
   id: 'fleet.clear', tab: 'world', section: 'Vehicles', label: 'Clear spawned vehicles', icon: '🧹', feature: 'fleet', kind: 'button',
