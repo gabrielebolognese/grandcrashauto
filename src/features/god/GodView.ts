@@ -26,6 +26,10 @@ export interface GodHost {
   /** A GodItem value changed from its own control (slider / choice): recents + maybe close. */
   itemChanged(card: Card, closing: boolean): void;
   runCodex(card: Card): void;
+  /** Where an ABSOLUTE point is from the camera: relative angle (rad, + = left), distance text, words. */
+  bearingTo(ax: number, az: number): { rel: number; dist: string; words: string } | null;
+  /** The world's time scale right now (header chip). */
+  timeScale(): number;
 }
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]';
@@ -48,6 +52,7 @@ export class GodView {
   private detail: HTMLElement;
   private hints: HTMLDivElement;
   private titleSub: HTMLDivElement;
+  private timeChip: HTMLSpanElement;
   private cardEls = new Map<string, HTMLElement>();
   private cardOf = new WeakMap<HTMLElement, Card>();
   /** The card shown in the detail strip. */
@@ -72,10 +77,11 @@ export class GodView {
     });
     const close = h('button', { class: 'gm-x', type: 'button', 'aria-label': 'Close', text: '✕', onClick: () => this.host.close() });
     this.titleSub = h('div', { class: 'gm-sub' });
+    this.timeChip = h('span', { class: 'gm-time', title: 'The world runs this fast behind the menu' });
     const head = h(
       'div',
       { class: 'gm-head' },
-      h('div', { class: 'gm-brand' }, h('div', { class: 'gm-title', text: 'GOD MODE' }), this.titleSub),
+      h('div', { class: 'gm-brand' }, h('div', { class: 'gm-title' }, h('span', { text: 'GOD MODE' }), this.timeChip), this.titleSub),
       h('label', { class: 'gm-search' }, h('span', { class: 'gm-lens', text: '⌕' }), this.search),
       close,
     );
@@ -294,11 +300,21 @@ export class GodView {
       ...kids(
       h('div', { class: 'gd-top' }, h('span', { class: 'gd-ic', text: c.icon }), h('div', { class: 'gd-tt' }, h('div', { class: 'gd-nm', text: c.name }), h('div', { class: 'gd-sub', text: `${tabDef(c.tab).label} · ${c.group}` })), favBtn),
       c.detail || c.hint ? h('p', { class: 'gd-txt', text: c.detail || c.hint }) : null,
+      c.at ? this.compass(c.at.ax, c.at.az) : null,
       ...(c.kind === 'go' && opts.length ? opts.map((o) => this.optRow(o.key, o.label, o.chips)) : []),
       cmd ? h('div', { class: 'gd-cmd', title: 'The gca command (video maker)' }, h('code', { text: cmd }), h('button', { class: 'gd-copy', type: 'button', title: 'Copy', text: '⧉', onClick: () => copy(cmd) })) : null,
       go ? h('button', { class: `gd-go${c.kind === 'surprise' ? ' coral' : ''}`, type: 'button', onClick: () => this.host.activate(c) }, h('span', { text: label }), h('b', { text: '▸' })) : null,
       ),
     );
+  }
+
+  /** A needle pointing at the place from where the camera looks, with the distance in words. */
+  private compass(ax: number, az: number): HTMLElement | null {
+    const b = this.host.bearingTo(ax, az);
+    if (!b) return null;
+    const needle = h('span', { class: 'gd-needle' });
+    needle.style.transform = `rotate(${(-b.rel).toFixed(3)}rad)`;
+    return h('div', { class: 'gd-dir' }, h('span', { class: 'gd-dial' }, needle), h('span', { class: 'gd-dtx' }, h('b', { text: b.dist }), h('span', { text: b.words })));
   }
 
   private optRow(key: string, label: string, chips: { value: string; label: string }[]): HTMLElement {
@@ -425,6 +441,9 @@ export class GodView {
     this.liveT -= dt;
     if (!force && this.liveT > 0) return;
     this.liveT = 0.25;
+    const ts = this.host.timeScale();
+    const tt = ts < 0.005 ? '🧊 frozen' : ts < 0.995 ? `⏱ ${Math.round(ts * 100)} %` : '';
+    if (this.timeChip.textContent !== tt) this.timeChip.textContent = tt;
     for (const [, el] of this.cardEls) {
       const c = this.cardOf.get(el);
       const it = c?.item;
@@ -462,6 +481,24 @@ export class GodView {
       else if (!on) s?.remove();
     }
     if (this.selected === c && !this.page) this.showDetail(c);
+  }
+
+  /** The card you picked flies at the screen as the menu drops away ("you dive into it"). */
+  launch(c: Card): void {
+    const el = this.cardEls.get(c.key);
+    const root = this.el.parentElement;
+    if (!el || !el.isConnected || !root) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4) return;
+    const fly = h('div', { class: 'feat-god-fly', 'data-feature': 'god', 'aria-hidden': 'true' }, h('span', { class: 'gf-ic', text: c.icon }), h('span', { class: 'gf-nm', text: c.name }));
+    fly.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;--a:${c.accent}`;
+    root.append(fly);
+    const dx = window.innerWidth / 2 - (r.left + r.width / 2);
+    const dy = window.innerHeight * 0.46 - (r.top + r.height / 2);
+    void fly.offsetWidth; // commit the start pose, then fly
+    fly.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(2.3)`;
+    fly.style.opacity = '0';
+    window.setTimeout(() => fly.remove(), 560);
   }
 
   /** Flash a card (it just ran). */

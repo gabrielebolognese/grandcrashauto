@@ -54,6 +54,8 @@ export interface Card {
   codexId?: string;
   /** Small badge (ring number, "flies", count…). */
   badge?: string;
+  /** ABSOLUTE position of a place (Teleport): the detail strip's compass needle points at it. */
+  at?: { ax: number; az: number };
   /** Accent colour of the card. */
   accent: string;
   /** The gca equivalent with the current option chips ('' when there is none). */

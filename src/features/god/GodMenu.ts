@@ -1,4 +1,6 @@
 import './god.css';
+import * as THREE from 'three';
+import { formatDistance } from '../../nav/format';
 import { isMobileDevice } from '../../core/Quality';
 import type { FeatureSave } from '../../core/Save';
 import type { GameContext } from '../../game/contracts';
@@ -59,6 +61,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   private surpriseNext: Surprise | null = null;
   private offs: (() => void)[] = [];
   private keyBound = false;
+  private tmpDir = new THREE.Vector3();
 
   constructor(private ctx: GameContext) {
     this.store = ctx.save.feature<GodSave>('god', SAVE_DEFAULTS);
@@ -393,12 +396,16 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     if (card.kind === 'slider' || card.kind === 'choice') return;
     if (card.kind === 'surprise') {
       uiSound('confirm');
+      this.view?.launch(card);
       card.run();
       return;
     }
     const closing = this.shouldClose(card);
     this.pushRecent(card);
-    if (closing) this.close();
+    if (closing) {
+      this.view?.launch(card);
+      this.close();
+    }
     let rep = '';
     try {
       rep = card.run();
@@ -421,7 +428,10 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   runCodex(card: Card): void {
     const closing = GOD.closeAfterAction && !this.store.data.stayOpen;
     this.pushRecent(card);
-    if (closing) this.close();
+    if (closing) {
+      this.view?.launch(card);
+      this.close();
+    }
     uiSound('confirm');
     const rep = card.run();
     if (/error:/.test(rep.split('\n')[0] ?? '')) this.ctx.events.emit('toast', { text: `⚠ ${rep.split('\n')[0]}`, ms: 2000 });
@@ -689,6 +699,29 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       return;
     }
     v.move(dir);
+  }
+
+  // ─────────────────────────────── compass / time ───────────────────────────────
+  bearingTo(ax: number, az: number): { rel: number; dist: string; words: string } | null {
+    const { ctx } = this;
+    const cam = ctx.engine.camera;
+    const o = ctx.origin.offset;
+    const dx = ax - o.x - cam.position.x;
+    const dz = az - o.z - cam.position.z;
+    const d = Math.hypot(dx, dz);
+    if (!Number.isFinite(d)) return null;
+    cam.getWorldDirection(this.tmpDir);
+    const camYaw = Math.atan2(this.tmpDir.x, this.tmpDir.z);
+    let rel = Math.atan2(dx, dz) - camYaw;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel)); // −π..π, + = to the left (yaw convention: right = −X at yaw 0)
+    const a = Math.abs(rel) * (180 / Math.PI);
+    const side = rel > 0 ? 'left' : 'right';
+    const words = d < 60 ? 'you are here' : a < 15 ? 'dead ahead' : a < 60 ? `ahead, to the ${side}` : a < 120 ? `to your ${side}` : a < 165 ? `behind you, ${side}` : 'right behind you';
+    return { rel, dist: formatDistance(d, ctx.settings.values.units), words };
+  }
+
+  timeScale(): number {
+    return this.ctx.engine.timeScale;
   }
 
   // ─────────────────────────────── agent ───────────────────────────────

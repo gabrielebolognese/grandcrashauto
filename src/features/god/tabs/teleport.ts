@@ -82,6 +82,7 @@ export function teleportCards(env: BuildEnv): Card[] {
       feature: p.source === 'place' ? 'registry' : 'nav',
       hay: hayOf(p.name, id, group, p.blurb, 'teleport go place'),
       badge: p.cat === 'biome' && p.ring !== undefined ? `R${p.ring}` : undefined,
+      at: { ax: p.ax, az: p.az },
       accent: p.cat === 'biome' ? RING_ACCENT[Math.max(0, Math.min(4, p.ring ?? 0))] : accentOf(group),
       command: () => `map go ${id}${altWord(env.opt('tpAlt'))}`,
       run: () => ctx.commands.run(card.command()),
