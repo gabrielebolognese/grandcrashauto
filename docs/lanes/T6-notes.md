@@ -297,6 +297,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: marked T6 hook (D03) in `src/audio/Audio.ts` (rumble on fall, thud on the stump drop, bigBoom on landing,
     meteorBoom for the sonic boom; buildings are voiced by D02's events).
 
+- **V08 slice C** (v584 / v590 / v595): `Carriers.ts` = armed AI fleet vehicles (`mounts.equip(handle|id, preset,
+  {chase})`, `.chase(preset|'mixed', n, def?)`, commands `mount chase …` / `mount ai …`, god items Armed chasers / Arm
+  the traffic / Disarm): shared `Hardware` instancing (new K_POD = 2×4 pod geometry, AI only; the player's pod is X02's
+  rack), own X01 host per carrier (kind 'ai', team 'hostile', Object3D not in the scene, pose = FleetVehicle pose every
+  frame), `weapons.fireFrom` bursts (CONFIG.features.mounts.ai), X02 carHoming volleys (custom fire uses fc.muzzle for
+  non-player hosts), mines, chase steering via fleet 'cruise' heading/speed + reverse when stuck, `pinned` while chasing
+  (restored), AI plough = real convex collider on their body (launches you too), AI hub spikes → player `burstTyre`.
+  `Preview.ts` = garage turntable preview (plain meshes under the garage visual root, shared 'mounts.preview' material
+  with a uPaint uniform); GarageUI tab 'weapons' + Garage host `weaponLoadout/weaponPreset/setWeaponPreset/
+  setWeaponSlot` → `mounts.loadoutFor/setLoadoutFor/withSlot/presetLoadout/garagePreview` (key 'car'). Spike bar
+  impales props (fixed joint chassis↔prop, contacts off, ≤ 3, released after impaleS with a fling). Plough self
+  damage = `PlayerVehicle.wreckCommand('front', [dp])` (dp = closing × 2 × √t × selfK). Deck slot `deck: turret`
+  (MountLoadout.deck): 2nd turret on `ctx.features.trucks.player.fv` roof (frameFromDef of the trailer def), mounts
+  `deck.L/R` (store minigun) converted trailer-world → tractor-root-local every frame.
 - **V08 vehicle weapon mounts** (slices A + B, landed v336 / v340 from ASK-T7-mxq2ki9i) `src/features/mounts/` →
   `ctx.features.mounts` (IMounts in `types.ts`: loadout / armoured / preset / set / clear / mountsFor; events
   `mounts.changed|mineDropped|plough|spikes`). Slot postCamera order 8 (after X01 0, X02 6, X04 7).
@@ -703,16 +717,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   crater ahead 45 r 14 molten quiet; fleet spawn sedan x3 ahead 45` (= Tab ▸ World ▸ Destruction ▸ Cook-off). Ideas: crater rims in
   the city could push lamp posts (D01 crush on props in the rim ring), snow-filled craters, a T3 terrain shading hook
   (like E01's `modShade`) so cut bowls show soil in the terrain colours instead of only my decal tint.
-- **V08 slice C (its queue item)**: AI equip (`mounts.equip(handle, preset)` for fleet vehicles: Hardware already takes
-  several carriers, needs a carrier = FleetVehicle pose (interpolated position/quaternion) + an X01 'ai' host and
-  `fireFrom`, for R06 police / chaos chases), the garage Weapons tab with a 3D preview (S04 / src/ui/garage), the truck
-  trailer "deck" slot, front spikes impaling props (2 s), plough self-damage × 0.3 routed into V05's front zone (now 0).
-  NOTHING of V08 was seen in a browser: the one smoke run (`--params "fleet=mount preset wasteland;…"`) starved on a
-  saturated machine before the first screenshot (no V08 errors logged). First live look: `car; mount preset sentinel`
-  (bolt-on drop, turret sweep), `mount preset wasteland; weapon mineDropper; gas 6; trigger 3` (hatch + mine trail),
-  `teleport highway; mount preset wasteland; fleet spawn sedan x6 ahead 60; gas 6; turbo 3` (plough launches: tune
-  `CONFIG.features.mounts.plough.launchK / launchMax`, the wedge height `PLOUGH_RISE`), `mount set armour on` on the
-  garage car and on `become fleet.bus` (plate placement from the measured frame), hood-gun muzzle positions vs tracers.
+- V08 follow-ups: NOTHING of V08 was seen in a browser yet. First live looks: `car; teleport highway; gas 8; mount
+  chase mixed 4` (chasers: tune `CONFIG.features.mounts.ai` spread / burst / rateK if they shred you too fast),
+  `car; mount preset sentinel` (bolt-on, turret sweep), the garage Weapons tab (preview placement on each hero car),
+  `teleport highway; mount preset wasteland; fleet spawn sedan x6 ahead 60; gas 6; turbo 3` (plough launches),
+  `mount set front spikes` into cones (impale joint feel), `become fleet.semi; mount set deck turret`. AI armour is
+  visual only (FleetVehicle has no hp multiplier); AI carriers on V04 machines / trains not handled. R06 could call
+  `ctx.features.mounts.equip(policeHandle, 'interceptor', { chase: true })`.
 - V05 (seen only through the one smoke run: boot + leak + split + blast command, X, R → no errors): tune live in ?debug
   `CONFIG.vehicle.damage2` / `fuel` / `features.fleet` (hinge wind / turbulence, crumple, split thresholds). T2 may
   use `vehicle.state.hoodOpen` in the hood camera. V04 can call `FleetVehicle.crush()` / `PlayerVehicle.crushRoof()`.

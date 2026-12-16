@@ -47,7 +47,7 @@ registerCodex({
   category: 'Weapons',
   feature: NAME,
   controls: {
-    pc: 'Tab ▸ Weapons ▸ Vehicle mounts: pick a preset (Interceptor, Wasteland, Artillery, Sentinel) or hardware per slot. Then J / left mouse fires, I / right mouse = alt (lock, detonate the mines), mouse wheel or [ ] cycles the mounted weapons, hold Z for the wheel. Picking the Mine dropper folds a hatch out of any car\'s bumper. The plough, spikes and armour work by themselves: ram things.',
+    pc: 'Tab ▸ Weapons ▸ Vehicle mounts (or the garage\'s Weapons tab): pick a preset (Interceptor, Wasteland, Artillery, Sentinel) or hardware per slot; "Armed chasers" sends 4 armed pursuers after you. Then J / left mouse fires, I / right mouse = alt (lock, detonate the mines), mouse wheel or [ ] cycles the mounted weapons, hold Z for the wheel. Picking the Mine dropper folds a hatch out of any car\'s bumper. The plough, spikes and armour work by themselves: ram things.',
     pad: 'GOD ▸ Weapons ▸ Vehicle mounts · FIRE / ALT / WHEEL',
     phone: '☰ ▸ Weapons ▸ Vehicle mounts · FIRE (hold = auto, the dropper lays a trail) · ALT · the WEAPON chip cycles (it counts your mines out)',
   },
