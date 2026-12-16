@@ -162,6 +162,14 @@ export interface GameActions {
    * Effective engine.timeScale = min(all holds) × the explosion slow-mo dip. Nobody writes engine.timeScale directly.
    */
   holdTimeScale(owner: string, scale: number | null): void;
+  /**
+   * G15 (T2): the input mode override (photo free cam = 'free'): input.mode reads it instead of game.mode while set,
+   * so the vehicle keeps simulating with zero input and the generic block (move / look) feeds the free camera.
+   */
+  setInputMode?(owner: string, mode: PlayerMode | null): void;
+  /** G15 (T2): the streaming / shadow focus follows this LOCAL point while set (free cam); null = the player again.
+   *  The point is read every frame (pass a live vector); the origin shift moves the focus, the owner its own vector. */
+  setFocusOverride?(p: THREE.Vector3 | null): void;
 }
 
 /**
@@ -769,6 +777,8 @@ export interface CameraOverride {
   shake?: boolean;
   /** C / pad CAM / a camera drag ends it (onEnd 'cancel'). Default true. */
   cancellable?: boolean;
+  /** G15: the pose's fov is the exact vertical lens (1–150°): no aspect correction, no bullet-time lens offset. */
+  rawFov?: boolean;
   /** Fill `out` with this frame's pose (dt = real seconds). Return false when finished: the rig blends home. */
   pose(dt: number, out: CameraOverridePose): boolean;
   /** Subject to swing around while blending (spherical blend), or null for a straight blend. */

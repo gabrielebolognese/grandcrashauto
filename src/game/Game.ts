@@ -541,8 +541,8 @@ export class Game implements GameActions {
     const { ctx } = this;
     // the air-defence control room owns the keys (your car / plane gets none while you aim); god menu / Codex block them
     ctx.input.enabled = this.state === 'driving' && !ctx.missiles?.controlling && !ctx.missiles?.viewing && this.inputBlocks.size === 0;
-    ctx.input.mode = this.mode;
-    ctx.input.walking = this.mode === 'plane' && ctx.walker.active;
+    ctx.input.mode = this.inputModeOver ?? this.mode; // T2 hook (G15): photo free cam = mode 'free'
+    ctx.input.walking = !this.inputModeOver && this.mode === 'plane' && ctx.walker.active;
     ctx.input.sensitivity = ctx.settings.values.steerSensitivity;
     ctx.input.invertPitch = ctx.settings.values.invertPitch;
     const perf = this.perf;
@@ -566,6 +566,7 @@ export class Game implements GameActions {
     else if (target) target.getWorldPosition(this.focus);
     else if (ctx.vehicle.active && ctx.vehicle.object) this.focus.copy(ctx.vehicle.state.position);
     else this.focus.copy(ctx.engine.camera.position);
+    if (this.focusOver) this.focus.copy(this.focusOver); // T2 hook (G15): the free camera streams the world
     // Floating origin: re-centre the world when the focus wanders > ~2 km from the local origin.
     if (this.state === 'driving' && ctx.origin.maybeShift(this.focus)) this.focus.sub(ctx.origin.delta);
     ctx.world.setFocus(this.focus);
@@ -813,6 +814,16 @@ export class Game implements GameActions {
     if (scale === null || !Number.isFinite(scale)) this.timeHolds.delete(owner);
     else this.timeHolds.set(owner, Math.max(0, Math.min(4, scale)));
     this.applyTimeScale();
+  }
+
+  // T2 hook (G15): input-mode + streaming-focus overrides for the photo free cam
+  private inputModeOver: PlayerMode | null = null;
+  private focusOver: THREE.Vector3 | null = null;
+  setInputMode(_owner: string, mode: PlayerMode | null): void {
+    this.inputModeOver = mode;
+  }
+  setFocusOverride(p: THREE.Vector3 | null): void {
+    this.focusOver = p;
   }
 
   blockInput(owner: string, on: boolean): void {

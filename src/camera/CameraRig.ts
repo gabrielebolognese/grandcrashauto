@@ -361,7 +361,7 @@ export class CameraRig implements ICameraRig {
     const out = this.lateOut;
     const live = this.ovr;
     if (live) {
-      const shot = this.lensPose(this.ovrPose, live.shake !== false ? 1 : 0, cam.aspect);
+      const shot = this.lensPose(this.ovrPose, live.shake !== false ? 1 : 0, cam.aspect, live.rawFov === true);
       this.ovrT += dt;
       const w = this.ovrIn > 0 ? smoother01(this.ovrT / this.ovrIn) : 1;
       if (this.ovrFromLive) blendPoses(home, shot, w, this.blendPivot(home, shot, live.pivot?.() ?? null), out);
@@ -400,7 +400,7 @@ export class CameraRig implements ICameraRig {
   }
 
   /** An override's design pose → what the lens shows: aspect-corrected FOV, bullet-time lens, trauma shake + FOV kick. */
-  private lensPose(p: CamPose, shake: number, aspect: number): CamPose {
+  private lensPose(p: CamPose, shake: number, aspect: number, raw = false): CamPose {
     const o = this.ovrLens.copy(p);
     const s = this.shakeFx;
     let kick = 0;
@@ -411,7 +411,8 @@ export class CameraRig implements ICameraRig {
       o.pos.add(_v);
       kick = s.fovKick * shake;
     }
-    o.fov = this.aspectFov(p.fov + kick + this.slowFov, aspect);
+    // G15: a photo lens is exact (8–120° vertical, no aspect correction, no bullet-time lens)
+    o.fov = raw ? clamp(p.fov + kick, 1, 150) : this.aspectFov(p.fov + kick + this.slowFov, aspect);
     return o;
   }
 

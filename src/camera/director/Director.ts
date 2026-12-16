@@ -562,6 +562,7 @@ export class Director implements DirectorApi {
     if (ctx.missiles?.controlling || ctx.missiles?.viewing) return 'missiles';
     if (!ctx.input.enabled) return 'menu';
     if (ctx.game.mode === 'editor') return 'menu'; // G06: the world editor's free-fly camera is never taken over
+    if (ctx.cameraRig.override?.owner.startsWith('photo')) return 'menu'; // G15: free cam / drone / sweep are yours
     return null;
   }
 

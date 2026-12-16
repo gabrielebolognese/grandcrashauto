@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 530 · 2026-12-16
+Endpoint version: 531 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3419,6 +3419,51 @@ Filmable scenes:
   edge bookmarks with `hold S` or send `bookmark unleash` from the recorder.
 - **Same moment, twice** (~10 s): `sunset; weather storm; car; bookmark save storm run; wait 1; teleport random;
   wait 3; bookmark load storm run; wait 5` (warp away, then the bookmark drops you back into the storm).
+
+### G15 · Free camera & photo mode
+
+Camera control: free cam and drone make any angle filmable. **F2** detaches the camera: the HUD folds away, time drops
+to 10 % (Space freezes it) and you fly a noclip camera on real time, so it keeps moving through a frozen fireball. The
+lens is exact (8–120°, i.e. 600 mm telephoto to 10 mm fisheye), with dutch roll, depth of field (High quality: real
+depth blur with bokeh; Medium / phones: tilt-shift), eight film looks (None, Warm film, Noir, Teal-orange, Faded
+vintage, Neon pop, Toy town tilt-shift, Thermal false colour), exposure, vignette, grain and aspect masks (2.39, 1.85,
+4:3, 9:16). Screenshots are PNGs cropped to the mask (2× supersampled on desktop if asked). The **drone** orbits
+whatever you control (car, plane, hero; the last big moment when there is nothing) at 3–6 × its size, keeps line of
+sight, pushes in on big moments, and you keep full control. The **bullet-time sweep** freezes time and flies a 360°
+arc around the nearest explosion in 4 s, then lets time run at 10 % and eases back. In free cam, a left click (mouse
+locked) drops your last spawned thing (G04) at the crosshair: frame the shot, then blow it up.
+
+Controls: PC F2 on/off · WASD fly, Q/E down/up, mouse look (click locks the mouse), wheel speed (2–400 m/s), Shift
+×5, Ctrl ×0.2 · Space pause/play time, − / = time steps (0, 5, 10, 25, 50, 100 %) · Z / V zoom · Alt + mouse X roll ·
+F focus on the crosshair, right mouse held + wheel = focus distance · H panel · Enter screenshot · B sweep · T drone.
+Pad: GOD → World → Camera → Free cam; sticks move / look, RT / LT up / down, A fast, RB shot, LB + RB place your last
+spawn, LB + D-pad zoom / focus, D-pad ← pause, D-pad → drone, R3 exit. Phone: ☰ → World → Camera; left thumb moves,
+drag right to look, pinch zoom, two-finger drag up/down = rise/fall, right column 📸 ⏯ ⚙ 🛸 ✕ (long-press ⏯ = speeds +
+sweep). X / R / C / P / Tab keep their usual meaning in free cam.
+
+| Command | Effect |
+|---|---|
+| `freecam on` · `freecam off` | free cam (time 10 % unless `photo time` set it first) · back to the game camera, time 100 %, HUD back |
+| `freecam at <X Y Z \| X Z \| ahead N \| me \| place> [up H] [look <…>] [fov F] [roll D] [snap]` | place the camera (X / Z absolute, Y = height; `up H` = metres over the ground, default 10; look default 12) |
+| `freecam look <point>` · `freecam speed 60` | aim the camera · base speed (m/s) |
+| `freecam move 0 10 -50 over 4` · `freecam move forward 80 up 15 over 5` | smooth camera move (world offsets, or along the view) over S real seconds |
+| `photo filter noir` | none · warm · noir · tealorange · vintage · neon · toytown · thermal (also works outside free cam, as a live look) |
+| `photo fov 12` · `photo roll -15` | lens (8–120°) · dutch angle (±30°) |
+| `photo dof 40 f/1.4` · `photo dof auto` · `photo dof off` | focus distance + aperture · focus on what's under the crosshair · off |
+| `photo tilt on` | tilt-shift band on any look |
+| `photo letterbox 2.39` | masks: 2.39 · 1.85 · 4:3 · 9:16 · off (screenshots are cropped to it) |
+| `photo time 0` · `photo time 0.25` | photo time scale (0 = frozen). **`wait` counts game time: nothing queued runs while frozen** (use separate calls) |
+| `photo exposure 0.5` · `photo vignette 0.6` · `photo grain 0.4` · `photo reset` | grading · reset the look |
+| `drone on` · `drone radius 40 height 15` · `drone off` | the orbiting drone (you keep driving / flying) |
+| `sweep` | bullet-time sweep around the nearest explosion (else the crosshair / you) |
+| `shot` · `shot 2x` · `shot nosave` | screenshot (downloads a PNG; `nosave` only measures it) |
+
+`gca.json().features.photomode` = `{ on, mode: off|free|drone, fov, time, filter, pos: [X, Y, Z] absolute, roll, speed,
+mask, dof, ev, sweeping, lastShot: { name, width, height, bytes } }`.
+
+Filmable scene (frozen nuke-size fireball, Matrix sweep): `car; teleport highway; wait 2; blast huge ahead 300; wait 0.4;
+photo time 0; freecam at ahead 260 look ahead 300; photo filter tealorange; photo letterbox 2.39; sweep` (8 s real time;
+`freecam off` afterwards). Drone clip: `drone on; gas 8; wait 6; explode; wait 4; drone off`.
 
 ### H01 · Ki hero (Kestrel)
 
@@ -7034,6 +7079,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v531 · 2026-12-16:** F2 detaches the camera: HUD off, time at 10 % (Space freezes), fly anywhere with an exact lens, dutch roll, depth of field, 8 film looks, aspect masks and PNG screenshots (Enter); B = 360° bullet-time sweep around the nearest explosion, T = a drone that orbits you while you drive. Also in GOD → World → Camera; commands freecam / photo / drone / sweep / shot.
 
 - **v530 · 2026-12-16:** Lane notes for tornadoes (no gameplay change).
 

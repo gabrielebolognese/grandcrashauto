@@ -804,3 +804,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   homing target + `findTarget` on the agent (duck-typed `ap.target` / `findTarget`; ask T1 if they get renamed).
 - F03 not done yet: pad CAM on foot does not cancel (only keyboard C via a window listener + drags); verlet ragdolls
   (C03) don't trigger lens hits (only Rapier bodies); no audio of its own (F14 listens to `directorShot`).
+
+- **G15 free camera & photo mode** (feature `src/features/photomode/`, name 'photomode', ids ['G15'], slot postCamera order
+  40, `ctx.features.photomode: PhotoApi`; config `CONFIG.features.photomode` = `PHOTO`). Cameras in `src/camera/FreeCam.ts`
+  (owner 'photo', `rawFov` = exact lens 8–120°: NEW `CameraOverride.rawFov` → `CameraRig.lensPose` skips aspectFov +
+  bullet-time lens; target pose + displayed pose smoothed 0.12 s; `place / moveTo / lookAt / floor`; `originShift()` is
+  called by the owner, NOT the rig's `shift`) and `src/camera/DroneCam.ts` ('photo.drone', cancellable: C ends it;
+  subject callback, castSolid LOS 4 Hz, push-in on `bigMoment`). `Sweep.ts` ('photo.sweep', 360° in 4 s, returns false
+  at the end → `sweepDone` handled next update). **Game.ts hooks (T2 hook G15)**: `GameActions.setInputMode?(owner, mode)`
+  (input.mode = 'free' while free cam: generic block feeds the camera, the vehicle gets zero input) and
+  `setFocusOverride?(vec)` (streaming focus = our live vector). Focus leash: 2 km while photo time is 0, 140 m while time
+  runs (terrain colliders follow the focus: a car 2 km away falls through); leaving / un-freezing far away = hold
+  'photo.settle' 0 until `terrain.isReady` around the player (≤ 2.5 s). Time holds: 'photo' (0/5/10/25/50/100 %),
+  'photo.sweep', 'photo.settle'. Director `blocked()` returns 'menu' while a 'photo*' override is live.
+  Input: raw window-capture keydown / wheel / pointerdown while free (Space, −/=, H, Enter, B, T, F, Z/V, Q/E swallowed;
+  Z/Mouse0 would otherwise open the weapon wheel / fire), raw pad polling (firstPad from slowmo/pad.ts), only
+  `photo.toggle` (F2, 'all') is a registered action. `Grade.ts` = instance patch of `engine.render` (original + one
+  full-screen pass: FramebufferTexture copy → grade; only while active; removed on dispose), DOF on High = a
+  DepthTexture attached at runtime to `engine.sceneTarget` (env's bloom RT, `rt.dispose()` to re-init; detached when
+  off), tilt-shift on Medium / phones, Low = masks only. Masks are DOM bars; screenshots = readPixels right after
+  `engine.render(0)` cropped to the mask, 2× = temporary pixel ratio. View.ts (outside #ui-root; `#ui-root.g15-photo`
+  hides the HUD in free cam while no menu is open): panel (H), phone controls (stick / look / pinch / 2-finger rise,
+  right column), drone pill. Commands `freecam` (fcam) / `photo` / `drone` / `sweep` / `shot` (screenshot) in
+  commands.ts; god items World → Camera; Codex G15; fragment `public/endpoint/features/G15.md`. Smoke (boot only) OK.
+  Follow-ups: the `photo.mode` event could drive U03's `setCinematic` once it exists; F12 replay + free cam untested.
