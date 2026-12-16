@@ -58,6 +58,8 @@ interface Barrel {
   proxy: THREE.Object3D | null;
   heat: number;
   rocket: boolean;
+  /** Steps left during which a velocity jump is a blast shove, not an impact. */
+  grace: number;
 }
 
 interface BarrelGroup {
@@ -267,7 +269,7 @@ export class Barrels {
       slot: this.list.length, body, col: col.handle, dmg: null, group,
       pp: new THREE.Vector3(x, y, z), pq: q.clone(), cp: new THREE.Vector3(x, y, z), cq: q.clone(), lv: new THREE.Vector3(),
       awake: !sleep, dead: false, waiting: false, fate: FATE_CALM, fateT: 0, hits: 0, fireT: 0,
-      hole: new THREE.Vector3(B.radius, 0, 0), holeN: new THREE.Vector3(1, 0, 0), pending: -1, trail: null, proxy: null, heat: 0, rocket: false,
+      hole: new THREE.Vector3(B.radius, 0, 0), holeN: new THREE.Vector3(1, 0, 0), pending: -1, trail: null, proxy: null, heat: 0, rocket: false, grace: 0,
     };
     if (vel) b.lv.copy(vel);
     this.list.push(b);
@@ -279,7 +281,7 @@ export class Barrels {
       try {
         b.dmg = dmg.register({
           kind: 'prop', material: 'metal', center: _p.set(x, y, z), radius: B.halfHeight + 0.1, hp: B.hp,
-          resist: { bullet: 0.35 }, pushBody: body, owner: b, colliders: [col.handle],
+          resist: { bullet: 0.35, explosion: B.blastResist }, pushBody: body, owner: b, colliders: [col.handle],
           onHit: (_h, hit) => this.onHit(b, hit),
           onDestroyed: () => this.onDestroyed(b),
           onRestore: () => this.onRestore(b),
@@ -317,6 +319,8 @@ export class Barrels {
   private onHit(b: Barrel, hit: DamageHit): void {
     if (b.dead || b.pending >= 0) return;
     const k = hit.input.kind;
+    // a blast shove is not a hard impact: it flies, and the LANDING sets it off
+    if (k === 'explosion' || k === 'shake' || k === 'flood') b.grace = XCFG.barrels.graceSteps;
     if (k === 'bullet') {
       b.hits++;
       try {
@@ -706,7 +710,8 @@ export class Barrels {
       const dvx = _v.x - b.lv.x, dvy = _v.y - b.lv.y, dvz = _v.z - b.lv.z;
       const dv2 = dvx * dvx + dvy * dvy + dvz * dvz;
       b.lv.copy(_v);
-      if (b.pending < 0) {
+      if (b.grace > 0) b.grace--;
+      else if (b.pending < 0) {
         if (b.fate === FATE_ROCKET) {
           // a rocket barrel goes off where it lands (or hits anything)
           if (b.fateT > 0.35 && dv2 > 36) this.kill(b);
@@ -780,6 +785,8 @@ export class Barrels {
       } else _c.setRGB(1, 1, 1);
       mesh.setColorAt(idx, _c);
       if (b.proxy) this.syncProxy(b, a);
+      // D01 follows the moving drum (once per frame; it re-buckets only on a cell change)
+      if (b.awake && b.dmg && !b.dmg.dead) b.dmg.setPose(b.cp);
     }
     finish(near, nn);
     finish(far, nf);

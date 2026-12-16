@@ -275,7 +275,45 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `known` id list (new weapons join old saves once), agent `trigger tap` on salvo/burst = the whole salvo, car aim
     origin +1.2 m, hybrid aim flips backward while `input.state.lookBack` (B).
 
+- **X04 bombs & explosives** (feature `src/features/explosives/`, slot postCamera order 7, `ctx.features.explosives` =
+  IExplosives in `types.ts`: place / detonate / count / clear / dropMine (V08) / barrels; events `explosives.chargePlaced
+  | chargeArmed | chargeBeep | detonate | barrel`).
+  - Weapons: `c4`, `timedBomb`, `mine` (defs.ts) + the X01 starter `stickyBomb` / `grenadeLauncher` patched in place at
+    create (`patchSticky`, `patchGrenade`: the GL's ALT detonates every charge). All `custom` fire → `Explosives.fire`:
+    `planPlace` (foot: crosshair surface within 4 m; car: C4 under the car, mines behind it; air: never) else
+    `planThrow` (foot: camera aim + 12°, speed × hold power; car: side window on the camera's side = car v + 12 sideways
+    + 4 up, or over the roof when the camera looks ahead / back; plane / jet / heli: dropped from the belly) →
+    X01 thrown sticky projectile with model `x04.*` (our geometries in X01's Models) → `onStick` → `Charges.add`.
+  - `Charges.ts`: SoA registry (cap 64; Float64Array body / collider handles), attached = offset + normal in the body
+    frame (followed in postStep; a collider that moved to another body = breakup split → follow its new parent; body
+    gone → nearest non-fixed body within 5 m, else F_LOOSE falls + re-sticks), static = LOCAL pos (2 Hz collider
+    validity check: streamed-out terrain / disabled building → falls). Timed fuse + 1→8 Hz beeps, mines arm 1.5 s then
+    a 10 Hz ball query per mine with closest-approach prediction (0.25 s look-ahead: fast cars can't skip the 3 m
+    sphere), bouncing pop, F_WAITME (dropped beside you: waits until you left). Ripple = due times in game time.
+    Blasts = `Weapons.damage(…, def, host)` (mines: host null → X01 upKick launches your car too; source
+    `weapons.<id>` so X01's overkill echo works). Render: 4 kind meshes + 1 LED mesh (instanceColor, min screen size).
+  - `Barrels.ts`: pooled Rapier cylinders (G.PROP, sleeping pyramids), 2 InstancedMeshes (16 nearest cast shadows),
+    D01 sphere 0.55 m, hp 30, resist bullet 0.35 / explosion 0.21 (blastResist). NOT D01's `explodes`: our own blast via
+    X01 damage() with `hit.merge` 5 (≤ 8 fireballs per 0.25 s; D01's explodes would draw one per barrel). Triggers:
+    bullets (1st = leak: flame trail via fx.attachTrail on a pooled proxy Object3D + 1500 N at the hole; 3rd = boom),
+    |Δv| > 12 m/s in one step (blast shoves excluded for 3 steps: `grace` set in onHit for explosion kinds → flung
+    barrels blow where they LAND), fire / beam / lava hits, 2 s within 2.4 m of a barrel fire puddle (our spot ring).
+    20 % → rocket barrels (rotation snapped so the closed bottom leads, thrust along body −Y, spin, CCD; boom on the
+    first |Δv| > 6 after 0.35 s or 3 s after burnout).
+  - `ChainCam.ts` (CameraOverride, holdTimeScale 0.3 → wide hold 0.48): cuts to a low side shot of the next charge to
+    fire (alternating sides of its surface normal), wide on the centroid after the last. DOM tag `.xp-cam`.
+  - `Ghost.ts`: placement ghost (one Mesh, geometry swapped per kind) + throw arc (Points, 48 dots, raycast per step
+    while FIRE is held). X01 additions for X04 (generic): `fire.throwHold` (semi: fire on release, power 0.6..1,
+    FIRE ring = charge, `weapons.throwCharge`), `projectile.onStick(StickInfo)`, `onAlt`, `counter` (chip + phone
+    WEAPON label). Commands `place`, `detonate`, `charges`, `barrels`, `chaincam`, `explosives setup|info` (alias x04);
+    god Weapons → Explosives; spawnables `explosives.barrel|barrelStack|barrelPyramid|mine|c4`; Codex X04; fragment
+    `public/endpoint/features/X04.md`. carReset (R, car teleports) clears charges + barrels (spec); Become keeps them.
+
 ## Gotchas
+- **Rapier 0.21 handles are bit-cast doubles** (index | generation << 32 as f64: 5e-324…): NEVER store them in an
+  Int32Array / Uint32Array (truncates to 0 → `getRigidBody(0)` = some other body). X01's Projectiles `col` /
+  `stuckBody` were Int32Array (hitscan hits resolved to collider 0, stuck stickies followed body 0): now Float64Array.
+  Also never call `world.getRigidBody(-1)` / `getCollider(-1)`: -1's low bits are 0 → index 0. Guard `>= 0`.
 - P04: sky planes used to fly with the GEAR DOWN (the visual's rest pose; AirTraffic never called setControls):
   `AirTraffic.setGear` now sets gear / flaps / landing lights, only on change.
 - P04: the merged LOD 2 is 1.5k–7k triangles per type: never instance it for impostors (×64 per type).
@@ -320,7 +358,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   still damages + kicks); merged blasts skip the legacy explosion event, so X02 calls `features.traffic.blast` per
   salvo hit itself. TRY IT tankers = V03's `truck convoy 3 tanker` (70–154 m ahead, not 500 m; R04 convoy fallback).
 
+- X04: impulses = the X04 table ÷ 2 (sticky 12 500, C4 20 000, timed 30 000, mine 15 000, grenade 9 000, barrel
+  17 500; Δv = impulse / 700): the table's sticky at Δv 36 m/s would throw a bus 60 m up. Barrel chains are paced by
+  damage leverage (blastResist / blastDp) + landing booms + fire cook-offs, not one wave. C4 ripple = our own game-time
+  queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
+
 ## Follow-ups
+- X04 open (never seen in a browser: build-don't-test): tune CONFIG.features.explosives (barrels.blastResist /
+  blastDp / impactDv for the pyramid chain length, rocketForce / rocketSpin for the ~60 m rocket flight, window throw
+  numbers, ledPerM). People stuck with charges: when an NPC ragdolls its body goes → the charge re-attaches within 5 m
+  or falls (C03 `ragdolls.pointOf` not there yet: asked T8). V08's rear mine dropper calls
+  `ctx.features.explosives.dropMine(at, velocity?)` (told T6). x04.mjs scenario not written (lead rule).
 - **U02 map API (T2, v141) — use it when building these:** `registerMapMarkers({ id: 'ships.traffic', kind: 'ship',
   feature, list(ctx) => MapMarker[] })` from `src/ui/map/live.ts` (ABSOLUTE ax/az, heading deg 0 = north, length m,
   speed m/s, icon, sub, hit = sinking, ref) for SH01 ships → hull glyphs + wakes + tappable 'ship' targets (meteor.here,
@@ -358,7 +406,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (TODO(P04) there is theirs to swap to ctx.skyTraffic; asked T4 / T8 / T2). Other far objects (missiles, wrecks,
   fx) are still clipped beyond camera.far from the ground: the squash trick in SkyImpostors.put is the pattern.
 - E03 (T4) still calls `(P as any).blackout?.(…)` with a TODO(T7): it can call `ctx.planes.blackout?.(s)` now.
-- X03/X04 add weapons with `ctx.weapons.registerWeapon` (they join loadouts, old saves too via `known`) or refine the
+- X03 adds weapons with `ctx.weapons.registerWeapon` (they join loadouts, old saves too via `known`) or refines the
   starter defs (same lane).
 - X02 open (never seen in a browser: build-don't-test): rack proportions / roof height on odd vehicles (tune in
   Rack.ts; CONFIG.features.carmissiles), the buster profile (above / tipS / hang; `trig` = 1.3 × height over the mark; the tip-over noses up 12° for its first third, then pitches over at 2.6 rad/s),

@@ -68,7 +68,17 @@ export const XCFG = defineFeatureConfig('explosives', {
     /** Blast (X01 scale) and its D01 damage points; secondary delay range (s, game time). */
     blastRadius: 9,
     blastImpulse: 17500,
-    blastDp: 160,
+    blastDp: 155,
+    /**
+     * × D01 explosion damage a barrel takes (registered at spawn; D01 measures to its 0.55 m bounds sphere): a grenade
+     * (dp 160) kills what it touches (bounds ≤ 0.75 m), a barrel blast (dp 155) its direct neighbours (bounds ≤ 0.5 m:
+     * side, diagonal, above) and FLINGS the rest: they go off where they land hard (> impactDv) or cook in the burning
+     * puddles (fireS, then a leak / a rocket). The chain walks through a pyramid in 3–4 s instead of one 0.3 s wave.
+     * C4 / timed / homing / bombs still take whole stacks at once.
+     */
+    blastResist: 0.21,
+    /** Fixed steps after a blast shoved it during which its velocity jump is not a hard impact (the landing is). */
+    graceSteps: 3,
     delay: [0.05, 0.3] as [number, number],
     /** A blast leaves a burning fuel puddle this big (m) for this long (s); barrels in it cook off after fireS. */
     puddle: 1.6,
