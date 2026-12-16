@@ -484,9 +484,8 @@ export class B09Volcanoes implements VolcanoSource {
   }
 }
 
-// ── O02 (T3) volcanic islands: duck-typed until it lands ──
-// TODO(O02): replace with O02's real `islandsInRect` import / types when src/terrain/gen/islands.ts lands. Spec shape:
-// islandsInRect(minX, minZ, maxX, maxZ, seed) → { key, type: 'archipelago' | 'volcanic' | …, ax, az, R, peak } ABSOLUTE.
+// ── O02 (T3) volcanic islands: `ctx.terrain.islandsInRect` (src/terrain/gen/islands.ts, ABSOLUTE records) ──
+// Read duck-typed so `?no=islands` / a terrain without it just yields no island volcanoes.
 type IslandsLike = { islandsInRect?(minX: number, minZ: number, maxX: number, maxZ: number, seed?: number): unknown };
 
 /**
@@ -535,18 +534,23 @@ export class O02Volcanoes implements VolcanoSource {
       let rec = this.recs.get(id);
       if (!rec) {
         const R = Math.max(300, num(q.R, 1000));
-        const cr = Math.max(60, Math.min(200, R * 0.11));
+        // O02 gives the crater exactly (m above sea level = y 0); probe the live terrain only if a field is missing
+        const cr = num(q.craterR, 0) > 0 ? num(q.craterR, 0) : Math.max(60, Math.min(200, R * 0.11));
         let sea = 0;
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * Math.PI * 2;
           sea += groundAbs(this.ctx, x + Math.sin(a) * R * 1.08, z + Math.cos(a) * R * 1.08);
         }
-        let rim = -Infinity;
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          rim = Math.max(rim, groundAbs(this.ctx, x + Math.sin(a) * cr, z + Math.cos(a) * cr));
+        let rim = num(q.rimY, NaN);
+        if (!(rim > 0)) {
+          rim = -Infinity;
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            rim = Math.max(rim, groundAbs(this.ctx, x + Math.sin(a) * cr, z + Math.cos(a) * cr));
+          }
         }
-        const floor = groundAbs(this.ctx, x, z);
+        let floor = num(q.floorY, NaN);
+        if (!Number.isFinite(floor) || floor >= rim) floor = groundAbs(this.ctx, x, z);
         rec = {
           id,
           name: typeof q.name === 'string' ? q.name : `Isle ${String(q.key ?? id)}`,

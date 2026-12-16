@@ -361,7 +361,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     - Islands: `LocalVolcanoes.raise(…, 'island')` (EC.raise.island R 1500, H 950 over the seabed) in the sea / a big
       lake; `rec.island` = water at ≥ 6 of 8 points at 1.05 R; ISLE_NAMES. `EruptionSystem.seaSpot()` (fan ahead, then
       8 rings × 16 to 28 km; footprint = water at the centre + 8 points at 0.75 R). `O02Volcanoes` (volcanoes.ts) duck-
-      types `islandsInRect` on `ctx.terrain` or `ctx.features.islands` (type 'volcanic' → rec, source 'o02', TODO(O02)).
+      types `islandsInRect` on `ctx.terrain` or `ctx.features.islands` (type 'volcanic' → rec, source 'o02'); O02 is live
+      (v450): records give craterR / rimY / floorY (m above sea level) directly, probes only as fallback. Home volcano
+      'Sulphurcrown' (seed 1337, ~-3591 9867 abs) always exists; T3's dormant steam plume keeps going during eruptions.
       VolcanoRec.source ('b09'|'o02'|'local') picks the run's source (`srcOf`; step() refreshes via `r.src.get`).
     - `Slide.ts` FlankSlide (paroxysm of an island, or any cone with sea/lake (not river) within seaReach 1.8 R and
       ≥ 10 m deep 350–600 m beyond the shore; `eruption flank` = quick): sliced plan (16 azimuths, camera / hint side
@@ -458,6 +460,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     vertex-only function (impostor `nfTrunkR`) + the `pods` command clash (both fixed); the run ended inside the
     teleport warp, so the LOD0 / LOD1 / petal / pod shaders are UNVERIFIED in a browser (re-read for cross-stage
     symbols when editing: VERT_LIB and FRAG_LIB are separate).
+
+- **B27 Neon metropolis** — def `src/terrain/biomes/defs/b27-neoncity.ts` (flat glass floor METRO_Y = 6 within R + 1.5 km of
+  every ring-4 / ring-3 W02 lattice point, mesas beyond; seas / lakes / rivers 0; grid ground; B23's palm / pylon /
+  shard models (now exported from b23-neon.ts) out in the plains only), pure lattice `src/terrain/neoncity/lattice.ts`
+  (mirrors W02's `site()` formula; gen.ts flags `latticeMismatch` if W02 changes it), live module
+  `src/features/neoncity/` (feature `neoncity`, postVehicle order 4, ids ['B27'], `ctx.features.neoncity` = NeonCity):
+  - `gen.ts` (pure, main thread: asks W02 `siteOf` + `sampleBiome`): metros on B27 site centres (R 6–10 km, memo per
+    site), expressways (ring 0.28R lvl 0 / 30 m, ring 0.62R lvl 1 / 55 m, 4 diameters lvl 1 / 2 (55 / 80 m) ramping down
+    over the last 500 m; resampled every 50 m), `genCell` per 1 km cell (district grids rotated per B23 district cell,
+    blocks 120–220 m, blocks never straddle a district border / plaza / plant / way / R01 corridor; 1–4 lots;
+    h = 150 + 1050(1 − d/R)^1.6 ± 20 %; yaw = −gridRot (three's Ry maps +X to (cos, −sin))).
+  - `Towers.ts` TowerRenderer: 5 kind meshes (full models ≤ near 1.8 / 1.2 / 0.8 km) + far tapered boxes (≤ 8 / 5 / 3
+    km), rebuilt on camera move 70 m / turn 7° (widened frustum, cell box test first), root re-based on every rebuild.
+    `geometry.ts`: unit geometries carry `aFace` (u, v, unit face width, unit section height) + `aSec` (base, flag 0
+    facade / 1 roof / 2 glow band / 3 spire): the shader (`materials.ts`) turns them into metric neon edges + windows
+    (5 patterns: EQUALIZER, rain, scanner, ripple, offices). Twist / halo ring precession in the vertex shader (the
+    halo ring is stored in WIDTH units and rotated in metric space). FAR_SQUASH + `hazeAmount` (emissive fades slower).
+  - `Ways.ts`: decks / piers / caps in ONE instanced mesh, streaks (≤ 2048) in ONE mesh animated from a float
+    DataTexture (one row per way, points relative to the metro centre, `uMetro` LOCAL per frame), deck colliders
+    ≤ 650 m, D03 chain SECTIONS of 16 spans (fixed boundaries, register < 1 km / drop > 1.9 km, colliders pinned while
+    registered, a section with a fallen span never re-registers), `hide` window uniform for the real cars.
+  - `Billboards.ts` (rooftop / wall / 8 plaza screens, 5 invented contents, D01 120 dp, glitch → tear → `Pixels.ts`
+    GPU-ballistic cube burst + the frame as ONE D01 debris slab), `Holograms.ts` (koi lemniscate, jellyfish circle,
+    dancer = 14 capsule bones FK on the CPU, `uBones` mat4 array; fly-through capsules → B23 `NeonGlitch.fire(s, false)`
+    (glitch-only option added), `hologramHit`), `Power.ts` (reactor + 6 substations ONE mesh, D01 2600 / 320 dp,
+    blackout wave / city blackout; the uniforms ARE B23's `NEON_UNIFORMS.uNeonCut / uNeonCutB / uNeonCity`, so the grid
+    ground goes dark too), `Drones.ts` (morph A → B in the shader, fallen drones keep A = B = hit point + fall time),
+    `Columns.ts` (needle / twisted / ring: D01 handle with 8 parts until a part dies → `collapse.column` + topple away
+    from the hit; pieces = the tower shader's CLIP variant, DoubleSide, aClip + dying-edge time in aTw.w),
+    `RealCars.ts` (≤ 12 dynamic cuboids driven along the lane each fixed step; > 6 m/s off the line = wreck).
+  - D02: slabs + ziggurats register per cell (set `nc-<serial>`, lot id = serial·4096 + index, neon facade material =
+    world facade + district edge glow scaled by aExtra.y so D02's slab flicker kills the neon); `citydamage.down` → F_DOWN
+    persists until a world restore. Colliders: tower hulls / cuboids ≤ 1.5 km (time-sliced 0.9 ms / frame).
+  - Commands `neoncity goto|status|restore|topple|hologram|blackout|droneshow`, `blackout`, `droneshow`, `hologram`;
+    places `neoncity.plaza|top|expressway|powerplant|district.<colour>`; god items Chaos → Neon metropolis; Codex B27;
+    events `blackout`, `hologramHit`, `neoncity.billboard`; `?nctest` runs the whole chain after autostart.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -558,9 +596,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F06 follow-ups: F07 tornado / F13 sinkhole+quake / E01 / E04 / E05 register their own chaos entries (+ combos:
   tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
 - E01 follow-ups: when B09 lands, switch `B09Volcanoes` duck typing to its real types (field names, `near()` ABSOLUTE?)
-  and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). When O02
-  lands: check `O02Volcanoes` (volcanoes.ts) against the real `islandsInRect` (where it lives on the main thread, record
-  fields) and let `erupt island` prefer real volcanic islands (it already does when `near()` returns them). **E04**: lift
+  and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). O02 is
+  checked (v450, `ctx.terrain.islandsInRect`, real crater fields used). **E04**: lift
   `RingWave.ts` into src/features/tsunami (it already has the √(gh) front, shoaling, landfall surge, drawdown, car push)
   or delete it once `ctx.features.tsunami.spawn` exists (EruptionSystem.launchWave prefers it; confirm LOCAL vs ABSOLUTE).
   E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands (now meteors.sfx roar + wonders.sfx
@@ -570,3 +607,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cones + O02 islands only. `scripts/scenarios/e02.mjs` skipped (user rule: no scenario scripts).
 - F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
   (`CONFIG.features.waterfx` → our water fallback stops), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).
+- B27 follow-ups: the R02 neon roads (T5) don't go dark in a blackout (they could read `NEON_UNIFORMS.uNeonCut`);
+  traffic-network integration of the expressways (T5 lanes) would replace RealCars' lane following; cars spawn per
+  streak index order (not nearest first); W03 structure hook / workers for genCell (main thread today, ~0.5 ms per
+  cell, sliced); a far-skyline impostor beyond 8 km (W04 far models) would let the city read from 20 km; the needle's
+  D03 segments are upright boxes (no yaw) — fine for round towers; F06 chaos event `blackout` not registered yet;
+  `scripts/scenarios/b27.mjs` skipped (user rule).

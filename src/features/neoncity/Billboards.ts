@@ -561,6 +561,8 @@ export class Billboards {
     if (b.state !== 0) return false;
     b.state = 1;
     b.t = GLOBAL_UNIFORMS.uTime.value;
+    // one rebuild writes the glitch start into its instance; the shader runs the glitch from there
+    this.dirty = true;
     this.pendDir.set(b, [dx, dy, dz]);
     const o = this.ctx.origin.offset;
     this.ctx.events.emit('lightning.sfx', { kind: 'zap', position: new THREE.Vector3(b.x - o.x, b.y, b.z - o.z), radius: Math.max(6, b.w * 0.3) });
@@ -595,7 +597,7 @@ export class Billboards {
       changed = true;
       this.burst(b, dir[0], dir[1], dir[2]);
     }
-    return changed || this.pendDir.size > 0;
+    return changed;
   }
 
   private burst(b: BB, dx: number, dy: number, dz: number): void {

@@ -26,6 +26,7 @@ declare module '../../game/features' {
 }
 
 let sys: NeonCity | null = null;
+const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nctest');
 
 registerFeature({
   name: NAME,
@@ -35,6 +36,27 @@ registerFeature({
   create(ctx: GameContext) {
     sys = new NeonCity(ctx);
     ctxRef = ctx;
+    // ?nctest: the whole chain after autostart (goto → drones → koi → blackout → topple → status)
+    let testT = TEST ? 0 : -1;
+    let step = 0;
+    sys.onUpdate = (dt) => {
+      if (testT < 0 || ctx.game.state !== 'driving') return;
+      testT += dt;
+      if (step === 0 && testT > 1.5) {
+        step = 1;
+        console.info('[neoncity] nctest goto:', ctx.commands.run('neoncity goto plaza air 300 viper'));
+      } else if (step === 1 && testT > 12) {
+        step = 2;
+        console.info('[neoncity] nctest show:', ctx.commands.run('droneshow koi; hologram koi here; hologram dancer here'));
+      } else if (step === 2 && testT > 20) {
+        step = 3;
+        console.info('[neoncity] nctest blackout + topple:', ctx.commands.run('blackout here; neoncity topple tallest'));
+      } else if (step === 3 && testT > 30) {
+        step = 4;
+        testT = -1;
+        console.info('[neoncity] nctest status:', ctx.commands.run('neoncity status'));
+      }
+    };
     return sys;
   },
 });

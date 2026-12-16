@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 462 · 2026-12-16
+Endpoint version: 463 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6264,6 +6264,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v463 · 2026-12-16:** Eruptions on volcanic islands now use the island's exact crater rim and floor, so lava fills the real crater. Try: erupt island (the home volcano Sulphurcrown, ~10 km SW of the city).
 
 - **v462 · 2026-12-16:** Fixed a shader error (uNight declared twice) that made rivers and lakes invisible since 'Rivers of liquid light'. Fly or drive to any river and wait for night to see them glow again.
 
