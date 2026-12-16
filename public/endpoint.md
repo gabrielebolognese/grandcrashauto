@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 336 · 2026-12-16
+Endpoint version: 337 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4629,6 +4629,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v337 · 2026-12-16:** Try this! → REMIX now keeps each place's own show when it fuses two scenes: the fireworks factory still lights up, the planes still fall downtown, the farm silos still blow, the apocalypse still runs (preset remix 42 to replay one).
 
 - **v336 · 2026-12-16:** Bolt hardware onto any car or Become'd vehicle: Tab ▸ Weapons ▸ Vehicle mounts or mount preset wasteland|interceptor|artillery|sentinel. A rotating roof turret, twin hood guns, a rear mine dropper (hold FIRE: a mine every 0.4 s), a ram plough that flips cars over your roof, hub spikes that burst tyres, armour plates.
 
