@@ -76,6 +76,8 @@ type SpawnWhere = 'parked' | 'stand' | 'runway' | 'air';
 
 /** SH02: the BOARD candidate type of a ship (not a plane type: board() routes it to shipBoard). */
 export const SHIP_BOARD = 'ship' as unknown as PlaneTypeId;
+/** P05: the BOARD candidate type of a helicopter (board() routes it to heliBoard). */
+export const HELI_BOARD = 'heli' as unknown as PlaneTypeId;
 const UP = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -108,6 +110,8 @@ export class PlaneSystem implements IPlaneSystem {
    * candidate type is SHIP_BOARD); F → board() hands it over. Set by the ships feature.
    */
   shipBoard: { near(car: THREE.Vector3): string | null; board(): boolean } | null = null;
+  /** P05: a parked / low-hovering helicopter within reach of the car (set by the heli feature). */
+  heliBoard: { near(car: THREE.Vector3): string | null; board(): boolean } | null = null;
   crashed = false;
   crashTime = 0;
   inCockpitSequence = false;
@@ -1063,6 +1067,10 @@ export class PlaneSystem implements IPlaneSystem {
     if (c.type === SHIP_BOARD) {
       this.boardCandidate = null;
       return this.shipBoard?.board() ?? false;
+    }
+    if (c.type === HELI_BOARD) {
+      this.boardCandidate = null;
+      return this.heliBoard?.board() ?? false;
     }
     this.boardCandidate = null;
     this.fadeThen(() => this.startFlight(c.type, 'parked'));
@@ -3241,6 +3249,11 @@ export class PlaneSystem implements IPlaneSystem {
       // SH02: a ship within reach of the car (no allocation unless the name changed)
       const nm = this.shipBoard.near(cp);
       if (nm) this.boardCandidate = prev && prev.type === SHIP_BOARD && prev.name === nm ? prev : { type: SHIP_BOARD, name: nm };
+    }
+    if (!this.boardCandidate && this.heliBoard) {
+      // P05: a helicopter within reach of the car
+      const nm = this.heliBoard.near(cp);
+      if (nm) this.boardCandidate = prev && prev.type === HELI_BOARD && prev.name === nm ? prev : { type: HELI_BOARD, name: nm };
     }
   }
 

@@ -1,0 +1,277 @@
+/* P05 · helicopter HUD (src/features/heli/hud.ts). No backdrop-filter (forces a read-back over the canvas). */
+.hel-hud {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 14px);
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+  font: 600 12px/1.25 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #fff8ee;
+  text-shadow: 0 1px 2px rgba(10, 18, 34, 0.55);
+  user-select: none;
+}
+.hel-hud.on {
+  display: block;
+  animation: hel-in 0.35s ease-out;
+}
+@keyframes hel-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+#ui-root.ui-hidden .hel-hud,
+#ui-root.replaying .hel-hud,
+#ui-root.cine-bars .hel-hud {
+  display: none;
+}
+.hel-body {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+  padding: 8px 11px 8px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(36, 44, 40, 0.86), rgba(20, 26, 24, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow: 0 8px 22px rgba(8, 14, 30, 0.35);
+}
+.hel-col {
+  position: relative;
+  width: 14px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.hel-col-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: linear-gradient(0deg, #9ee0c8, #ffe39a);
+  border-radius: 7px;
+  transition: height 0.08s linear;
+}
+.hel-col-tag {
+  position: absolute;
+  left: 50%;
+  bottom: -1px;
+  transform: translateX(-50%);
+  font-size: 8px;
+  opacity: 0.7;
+}
+.hel-main {
+  min-width: 150px;
+}
+.hel-name {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffd8a8;
+  margin-bottom: 3px;
+}
+.hel-grid {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 12px;
+  row-gap: 1px;
+}
+.hel-k {
+  opacity: 0.66;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+.hel-v {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+}
+.hel-v.big {
+  font-size: 20px;
+}
+.hel-warn {
+  margin-top: 5px;
+  min-height: 15px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffb38a;
+}
+.hel-warn.red {
+  color: #ff6b5e;
+  animation: hel-blink 0.5s steps(2, start) infinite;
+}
+@keyframes hel-blink {
+  to { visibility: hidden; }
+}
+.hel-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.8;
+  max-width: 330px;
+}
+#ui-root.is-touch .hel-hint {
+  display: none;
+}
+/* phones: beside the move stick, smaller */
+#ui-root.is-touch .hel-hud {
+  left: calc(env(safe-area-inset-left, 0px) + 184px);
+  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 6px);
+  transform: scale(0.8);
+  transform-origin: left bottom;
+}
+#ui-root.lefty.is-touch .hel-hud {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + 184px);
+  transform-origin: right bottom;
+}
+
+/* NEWS CAM (Skyline): broadcast lower third + ticker, LIVE bug, frame corners. DOM only. */
+.hel-news {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  display: none;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #fff;
+}
+.hel-news.on {
+  display: block;
+  animation: hel-news-in 0.4s ease-out;
+}
+@keyframes hel-news-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+#ui-root.ui-hidden .hel-news {
+  display: block;
+}
+.hel-news-live {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 58px);
+  left: calc(env(safe-area-inset-left, 0px) + 22px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+.hel-news-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff3a32;
+  box-shadow: 0 0 10px #ff3a32;
+  animation: hel-blink 1s steps(2, start) infinite;
+}
+.hel-news-tag {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #ff3a32;
+}
+.hel-news-chan {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(10, 18, 34, 0.72);
+  color: #5cc8d6;
+}
+.hel-news-clock {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  font-weight: 700;
+}
+.hel-news-corners {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 22vmin;
+  height: 16vmin;
+  transform: translate(-50%, -50%);
+  border: 0;
+  background:
+    linear-gradient(#fff, #fff) left top / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) left top / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) right top / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) right top / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) left bottom / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) left bottom / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) right bottom / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) right bottom / 2px 18px no-repeat;
+  opacity: 0.75;
+}
+.hel-news-zoom {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + 24px);
+  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  opacity: 0.85;
+}
+.hel-news-third {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 22px);
+  right: calc(env(safe-area-inset-right, 0px) + 22px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 18px);
+}
+.hel-news-head {
+  display: inline-flex;
+  align-items: stretch;
+  font-weight: 900;
+  text-transform: uppercase;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.hel-news-brk {
+  padding: 6px 12px;
+  background: #ff3a32;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.hel-news-title {
+  padding: 6px 14px;
+  background: #fff4e0;
+  color: #1b2433;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  max-width: 62vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hel-news-sub {
+  margin-top: 0;
+  display: inline-block;
+  padding: 3px 12px;
+  background: rgba(10, 18, 34, 0.82);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hel-news-ticker {
+  margin-top: 6px;
+  height: 26px;
+  overflow: hidden;
+  background: rgba(10, 18, 34, 0.86);
+  border-top: 2px solid #5cc8d6;
+  white-space: nowrap;
+  position: relative;
+}
+.hel-news-ticker-in {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: 24px;
+  font-size: 13px;
+  font-weight: 700;
+  will-change: transform;
+}
+#ui-root.is-touch .hel-news-third {
+  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 150px);
+  right: calc(env(safe-area-inset-right, 0px) + 150px);
+}
+#ui-root.is-touch .hel-news-brk,
+#ui-root.is-touch .hel-news-title {
+  font-size: 12px;
+}

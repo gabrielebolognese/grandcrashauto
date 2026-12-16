@@ -85,6 +85,7 @@ export function footPlayable(ctx: GameContext): Playable {
     interact() {
       // T7 hook (SH02): F within reach of a ship's boarding point (12 m / big ships 30 m) takes her helm
       if (ctx.ships?.boardFrom?.('foot')) return true;
+      if (ctx.features.heli?.boardFrom?.('foot')) return true; // T7 hook (P05): F next to a parked heli flies it
       // F next to your parked car: get back in (the car stays where it is)
       const f = walker.focus;
       if (!f || !ctx.vehicle.active || ctx.vehicle.state.exploded) return false;

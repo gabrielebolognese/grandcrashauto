@@ -1,0 +1,86 @@
+import type * as THREE from 'three';
+
+/**
+ * P05 · helicopters: public types. Mode 'heli' (Z00 PlayerModes), `ctx.features.heli` (HeliApi), events.
+ */
+
+export type HeliTypeId = 'mantis' | 'atlas' | 'skyline';
+export const HELI_TYPES: readonly HeliTypeId[] = ['mantis', 'atlas', 'skyline'];
+
+/** Damageable parts (index = part id in the model's aFx.w and in the HP table). */
+export const PART = { cabin: 0, engine: 1, tailBoom: 2, mainRotor: 3, tailRotor: 4, stubL: 5, stubR: 6, gear: 7, ramp: 8, turret: 9 } as const;
+export type HeliPart = keyof typeof PART;
+export const PART_NAMES: readonly HeliPart[] = ['cabin', 'engine', 'tailBoom', 'mainRotor', 'tailRotor', 'stubL', 'stubR', 'gear', 'ramp', 'turret'];
+
+export interface HeliSpec {
+  name: string;
+  kind: string;
+  icon: string;
+  mass: number;
+  /** main rotor diameter (m) */
+  rotorD: number;
+  topKmh: number;
+  cruiseKmh: number;
+  dashKmh: number;
+  maxPitchDeg: number;
+  maxRollDeg: number;
+  yawRateDeg: number;
+  /** climb / descent rate (m/s) with UP / DOWN held (assist) */
+  climb: number;
+  descend: number;
+  /** crash explosion radius (m) */
+  blastR: number;
+  /** part HP (cabin, engine, tailBoom, mainRotor, tailRotor, stubs) */
+  hp: { mainRotor: number; tailRotor: number; tailBoom: number; cabin: number; engine: number; stub: number };
+  /** rotor revolutions per second at 100 % */
+  rotorHz: number;
+}
+
+export interface HeliInfo {
+  id: number;
+  type: HeliTypeId;
+  player: boolean;
+  /** LOCAL */
+  position: THREE.Vector3;
+  speedKmh: number;
+  agl: number;
+  rpm: number;
+  state: 'flying' | 'landed' | 'parked' | 'hover' | 'spinout' | 'autorotation' | 'crashed';
+}
+
+export interface HeliApi {
+  /** Become a helicopter here (G03): `heli.<type>`. */
+  readonly types: readonly HeliTypeId[];
+  /** The player's heli (null = not flying one). */
+  readonly player: HeliInfo | null;
+  list(): HeliInfo[];
+  /** Direct part damage of the player's heli (or heli #id). */
+  damageHeli(part: HeliPart, amount: number, id?: number): boolean;
+  /** F near a parked / hovering heli: take it (from 'foot' or 'car'). */
+  boardFrom(from: 'foot' | 'car'): boolean;
+}
+
+declare module '../../game/contracts' {
+  interface PlayerModes {
+    heli: true;
+  }
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    heli: HeliApi;
+  }
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** A heli crashed (exploded). position LOCAL. */
+    'heli.crash': { id: number; type: HeliTypeId; position: THREE.Vector3; player: boolean };
+    /** The main rotor hit something: the blades shear off. */
+    'heli.bladeStrike': { id: number; type: HeliTypeId; position: THREE.Vector3; player: boolean };
+    /** Tail rotor / boom lost: the spin-out starts. */
+    'heli.spinOut': { id: number; type: HeliTypeId; player: boolean };
+    /** A part was destroyed. */
+    'heli.partLost': { id: number; part: HeliPart; player: boolean };
+  }
+}
