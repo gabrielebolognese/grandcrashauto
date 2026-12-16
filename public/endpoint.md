@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 614 · 2026-12-17
+Endpoint version: 615 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1053,6 +1053,9 @@ down. `ribs go air viper speed 190`, `skeleton collapse nearest`.
 - **Rib bells:** every rib you clip, ram or shoot rings a deep bell (the longer the bone, the lower the note), once per
   rib per 0.5 s, with a puff of bone dust. Bones have HP (ribs 30,000, vertebrae 60,000, skull 200,000, hits × 40):
   a jet crashing into a rib shatters it, a car at 100 km/h shatters a rib, rockets take a few.
+- **The Rib Organ:** go fast (> 25 m/s, any vehicle or flying) within ~45 m of a rib, tusk, finger or leg bone and it
+  sings its note as you pass (snapped to a minor pentatonic scale) and lights up for a moment: a slalom through a
+  cage plays a tune. Filmable: `time 18:00; ribs go air viper speed 160` and weave between the ribs.
 - **The collapse:** shatter 3 ribs around one stretch of spine, break a vertebra or a leg, or use
   `skeleton collapse nearest`, and the skeleton slumps: the spine gives way **vertebra by vertebra** in a rolling chain
   (0.15–0.4 s apart, up to 40, stopping at the legs / where it rests on the ground), each vertebra falling hundreds of
@@ -8014,6 +8017,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v615 · 2026-12-17:** Endpoint: the Bone wastes' Rib Organ is documented (fly fast past the ribs to play them).
 
 - **v614 · 2026-12-17:** Phones draw far less of the city's highway ring and distant airports (culled per 128 m cell, max 2 remote airports within 8 km, silhouettes within 4 km); desktop also gets per-cell highway culling. Nothing to press: drive downtown on a phone.
 

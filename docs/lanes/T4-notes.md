@@ -730,6 +730,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - E05: when B04 lands (alpine def, `biome-alpine/avalanche.ts`, cable cars): its cable-car cables could snap on a
   `slide` event (B04 hook, optional); TRY IT could teleport to its pass road. F11 should replace the re-triggered
   `meteors.sfx` roar of slides with a proper rumble loop. E04: `eruption.tsunami()` already prefers `tsunami.spawn`.
+- B17-b (followup filed): the Weeping Skull (B06 waterfall builder from an eye socket), the bone-road toll gate,
+  S06's derby type inside the Skull Arena (now: 6 D01 hulks), F10 far plume sprites (now: WonderDust puffs), F11 rib
+  whistles near cages + 'moaningWind' / 'ashHiss' beds (data in the def), R02 roads routed through the cages (T5).
 - B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.monolith | neonTitan]`; B17 now has its own three skeleton rules,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /
