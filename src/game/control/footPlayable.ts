@@ -62,6 +62,7 @@ export function footPlayable(ctx: GameContext): Playable {
       return walker.focus;
     },
     explode() {
+      if (ctx.features.skydive?.cutAway()) return; // T8 hook (C07): X under a canopy cuts it away
       // self-destruct: a car-sized blast where you stand, and it throws you high into the air
       const f = walker.focus;
       if (!f) return;
@@ -83,6 +84,7 @@ export function footPlayable(ctx: GameContext): Playable {
       });
     },
     interact() {
+      if (walker.mode === 'fall' && ctx.features.skydive?.interact()) return true; // T8 hook (C07): F skydiving = a plane
       // T7 hook (SH02): F within reach of a ship's boarding point (12 m / big ships 30 m) takes her helm
       if (ctx.ships?.boardFrom?.('foot')) return true;
       if (ctx.features.heli?.boardFrom?.('foot')) return true; // T7 hook (P05): F next to a parked heli flies it

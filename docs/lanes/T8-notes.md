@@ -666,6 +666,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Allocation profiles on SwiftShader (~1 fps) overstate float-heavy functions: they stay in Maglev longer, which boxes
   doubles (`node --max-opt=2` check); only TurboFan is allocation-free. Real-GPU numbers are lower for those sites.
 
+- **C07 skydive, parachute, wingsuit** (2026-12-16). `src/features/skydive/` (feature 'skydive', slot postCamera,
+  `ctx.features.skydive` = SkydiveApi; config `CONFIG.features.skydive`).
+  - Walker hook (src/walk/Walker.ts): `WalkerFallHook` = `walker.fallHook` (started / fall / land / pose / camera /
+    interact / doorJump): the fall branch, land(), updateAvatar and the world camera ask it first. New Walker API (IWalker
+    augmentation): `lookYaw/lookPitch` (rw), `throwRagdoll`, `ragdolled`, `surfaceY` (no inWater side effect),
+    `canDoorJump`, `doorJump(force)`, `shake`. **Roofs**: `roofBetween` ray (WORLD|PARKED|PROP, toi 0 ignored) in fall
+    (land on roofs / props / parked cars) AND every ground frame (walk on them); walking off a > 12 m drop at < −6 m/s
+    switches ground → fall (base jumps).
+  - `Skydive.ts` (SkydiveSystem: freefall / wingsuit point-mass glider / canopy, proximity + close passes, human missile
+    (ray along v → D01 impact r 2.5 + impulse + ragdoll over), splat > 25 m/s, become plane (`becomeNow('plane.<last>')`
+    in foot mode, `spawnAir` in plane mode), door jump = `toFoot()` (BECOME.leaveBehind forced like H06) +
+    `enterWorld` + formation, camera / pose, loose canopies (cut-away flutter, landed collapse), altimeter chip),
+    `Canopy.ts` (CanopyKit: 12 slots, 1 InstancedMesh + 1 LineSegments, vertex colour r = stripe mask, g = shade,
+    shader 'sky-canopy-v1'), `Formation.ts` (C01 'passenger' handles: join → ring → break at 900 m → track → canopy →
+    land / cheer / wave → gone 25 s), `Streaks.ts` (speed lines, 1 draw), `pose.ts` (bodyMatrix about the hip,
+    canopyPose), `index.ts` (actions skydive.chute G / skydive.cut pad SPECIAL1, HUD r1–r5 + context JUMP OUT + chip,
+    commands jump / wingsuit / chute / flare / cutaway / skydive, Codex C07, agent state).
+  - Hooks: T1 footPlayable (F skydiving = plane, X under canopy = cut away), Audio skyWind (second HeroWind on
+    `windSpeed`) + Sfx `canopySnap` / `canopyFlap`, pass → rollWhoosh.
+  - Not seen on screen (build rule): if the lying pose's pitch sign is off, flip it in `pose.ts bodyMatrix`; if the
+    canopy is upside down / backwards, check `point()` in Canopy.ts (LE at +Z, arc top at origin); membranes in
+    `buildMembrane` are guessed from the skydive clip's hand/feet positions. Not built: Y07 space jump entry, P01
+    ejection seat, reset (R) back to the last vehicle mode (R = foot reset), helmet-cam canopy framing tweaks.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

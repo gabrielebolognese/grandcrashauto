@@ -1945,6 +1945,38 @@ export class Sfx {
     this.play(v, d, t + 0.18, pick(this.bank.debris), rnd(1.1, 1.3), a * 0.35, 6000);
   }
 
+  /**
+   * C07 · a canopy opening: the pilot-chute rustle, the lines whipping out, then the SNAP of the inflation (a big
+   * fabric crack + low whump) ~0.3–0.45 s later, a flutter settling. k 0..1 (formation canopies quieter).
+   */
+  canopySnap(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 7, pos, { send: 0.18, ref: 12, maxDist: 900 });
+    if (!v) return;
+    this.count('canopySnap');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.5 + 0.5 * k, 0.3, 1.1);
+    this.noise(v, d, t, 'pink', 'bandpass', 900, 2600, 0.9, a * 0.35, 0.05, 0.25, 0.1); // the bag out, rustle
+    this.noise(v, d, t + 0.12, 'white', 'bandpass', 3200, 1800, 1.4, a * 0.25, 0.02, 0.12); // lines whip
+    const ts = t + 0.32 + Math.random() * 0.12;
+    this.noise(v, d, ts, 'white', 'highpass', 1500, 900, 0.7, a * 0.9, 0.0006, 0.06); // SNAP
+    this.thump(v, d, ts, a * 0.85, 95, 38, 0.16); // whump of the inflation
+    this.noise(v, d, ts + 0.01, 'brown', 'lowpass', 500, 180, 0.7, a * 0.55, 0.004, 0.22);
+    this.noise(v, d, ts + 0.08, 'pink', 'bandpass', 600, 380, 2.5, a * 0.22, 0.05, 0.7, 0.2, 1.6); // flutter settling
+  }
+
+  /** C07 · fabric flapping away (cut-away canopy) / the wingsuit cracking open (k smaller). */
+  canopyFlap(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 6, pos, { send: 0.12 });
+    if (!v) return;
+    this.count('canopyFlap');
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.4 + 0.5 * k, 0.3, 1);
+    for (let i = 0; i < 4; i++) this.noise(v, d, t + i * (0.07 + 0.03 * Math.random()), 'white', 'bandpass', 1400 + 500 * Math.random(), 700, 1.2, a * (0.5 - i * 0.09), 0.002, 0.05);
+    this.noise(v, d, t, 'pink', 'bandpass', 700, 300, 1.5, a * 0.3, 0.02, 0.5, 0.1);
+  }
+
   /** Blink: a short reverse "fwip" and a glassy ping. */
   heroBlink(pos: Vec3Like): void {
     const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });

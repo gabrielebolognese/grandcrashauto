@@ -74,6 +74,8 @@ export class Audio implements IAudio {
   private plane: PlaneSounds | null = null;
   /** H01: wind rush while you are the ki hero. */
   private heroWind: HeroWind | null = null;
+  /** C07: the skydiving wind (freefall roar, wingsuit howl near the rock, the canopy's flutter). */
+  private skyWind: HeroWind | null = null;
   /** C04: the crowd's panic / cheer beds. */
   private crowdBed: CrowdBed | null = null;
   /** H02: the Nova Beam's held hum / roar. */
@@ -205,6 +207,16 @@ export class Audio implements IAudio {
     // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)
     ev.on('ragdollImpact', (e) => this.onRagdollImpact(e.position, e.speed, e.material));
     ev.on('ragdollScream', (e) => this.onRagdollScream(e.position));
+    // C07 skydive: the canopy's snap (deploy → line stretch → inflation), the cut-away flap, the wingsuit's crack open,
+    // a close pass whoosh
+    ev.on('skydive.phase', (e) => {
+      const s = this.live();
+      if (!s) return;
+      const mine = e.who !== 'formation';
+      if (e.phase === 'chute') s.canopySnap(e.position, mine ? 1 : 0.6);
+      else if (e.phase === 'cut' || e.phase === 'wingsuit') s.canopyFlap(e.position, e.phase === 'cut' ? 1 : 0.6);
+    });
+    ev.on('skydive.pass', (e) => this.live()?.rollWhoosh(e.position));
     // H05 ki strings (centred: your power); the snap cracks when the string reaches home (~0.3 s after the impact)
     ev.on('heroAction', (e) => {
       const s = this.live();
@@ -656,6 +668,7 @@ export class Audio implements IAudio {
       this.concert = new ConcertSound(ac, this.mixer, this.listener, this.bank);
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
+      this.skyWind = new HeroWind(ac, this.mixer, this.bank);
       this.crowdBed = new CrowdBed(ac, this.mixer, this.bank);
       this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
       this.heroForm = new HeroFormSound(ac, this.mixer, this.bank);
@@ -1192,6 +1205,10 @@ export class Audio implements IAudio {
     const heroOn = !!hero?.active && this.state === 'driving';
     const hw = (CONFIG.features.hero as { windLevel?: number } | undefined)?.windLevel ?? 0.5;
     this.heroWind?.update(heroOn ? hero!.state.speed : 0, hw);
+    // C07: skydiving wind (rises near the terrain in the wingsuit)
+    const sd = this.ctx.features.skydive;
+    const sl = (CONFIG.features.skydive as { windLevel?: number } | undefined)?.windLevel ?? 0.6;
+    this.skyWind?.update(this.state === 'driving' && sd ? sd.windSpeed : 0, sl);
     this.crowdBed?.update(rdt, this.state === 'driving' ? 1 : 0);
     // H02: the Nova Beam charge hum / roar
     const hb = this.ctx.features.heroBeams;
@@ -1264,6 +1281,7 @@ export class Audio implements IAudio {
     this.cineShips?.clear();
     this.cineFire?.clear();
     this.heroWind?.dispose();
+    this.skyWind?.dispose();
     this.crowdBed?.dispose();
     this.heroBeam?.dispose();
     this.heroForm?.dispose();

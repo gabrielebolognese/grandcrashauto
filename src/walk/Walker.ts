@@ -35,6 +35,8 @@ const _hr = { x: 0, y: 0, z: 0, w: 1 };
 /** C03: what can run the player over (cars, trucks, planes, flying props). */
 const HIT_GROUPS = groups(GRP.DEBRIS, GRP.PLAYER | GRP.PARKED | GRP.PLANE | GRP.PROP);
 const _pl = new THREE.Vector3();
+/** C07: what you can stand / land on besides the ground: roofs, structures, props, parked cars. */
+const ROOF_GROUPS = groups(GRP.DEBRIS, GRP.WORLD | GRP.PARKED | GRP.PROP);
 
 /** H06: Kestrel in the cabin: faster, higher jumps, the shoulder dash (double-tap run). */
 const HERO_SPEED = 1.3;
@@ -88,6 +90,48 @@ export interface CabinPose {
   zMax: number;
   openFront: boolean;
   openRear: boolean;
+}
+
+/**
+ * C07 · the skydive feature (src/features/skydive) drives falling: the freefall upgrade, the wingsuit, the canopy, the
+ * door jump, F = a plane again. Every member optional; null hook = the plain walker fall.
+ */
+export interface WalkerFallHook {
+  /** The walker went into the air: 'thrown' (out of a broken cabin), 'world' (become / teleport / launched / off a roof). */
+  started?(kind: 'thrown' | 'world'): void;
+  /** fall mode, every frame: true = you integrated worldPosition / worldVelocity yourself (else the plain freefall). */
+  fall?(dt: number, inp: ControlState): boolean;
+  /** Touch-down at `impact` m/s (downward) on the surface at y: true = on the feet (no fall flat / ragdoll). */
+  land?(impact: number, water: boolean, y: number): boolean;
+  /** The falling body: write the avatar matrix / clip yourself (true) instead of the tumble. */
+  pose?(a: AvatarHandle, dt: number): boolean;
+  /** The falling camera: place it and return its fov (0 = the walker's own camera). */
+  camera?(cam: THREE.PerspectiveCamera, dt: number, firstPerson: boolean): number;
+  /** F while falling: true = handled. */
+  interact?(): boolean;
+  /** F at the open door of a flying cabin: out into the sky at world (LOCAL) pos / vel. True = handled. */
+  doorJump?(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number, aboard: number): boolean;
+}
+
+declare module '../game/contracts' {
+  interface IWalker {
+    /** C07: the skydive feature's hook (null = plain falls). */
+    fallHook?: WalkerFallHook | null;
+    /** C07: look yaw (world modes: absolute) / pitch (rad), writable (wingsuit camera follow). */
+    lookYaw?: number;
+    lookPitch?: number;
+    /** C07: world (LOCAL) feet position while outside (fall / ground). */
+    readonly worldPosition?: THREE.Vector3;
+    /** C07: throw the player as a C03 ragdoll (LOCAL m/s); false when ragdolls are off / busy. */
+    throwRagdoll?(vx: number, vy: number, vz: number, source: RagdollSource): boolean;
+    readonly ragdolled?: boolean;
+    /** C07: the walkable surface height at (x, z) (ground, deck or water − chest), no state change. */
+    surfaceY?(x: number, z: number): number;
+    /** C07: standing at the open door of a flying cabin (F jumps). */
+    readonly canDoorJump?: boolean;
+    doorJump?(force?: boolean): boolean;
+    shake?(k: number, t: number): void;
+  }
 }
 
 declare module '../game/contracts' {
@@ -171,6 +215,9 @@ export class Walker implements IWalker {
   private flightSerial = 0;
   private heroSerial = -1;
   heroHooks: WalkerHeroHooks | null = null;
+  /** C07: the skydive feature drives falls (null = the plain walker fall). */
+  fallHook: WalkerFallHook | null = null;
+  private roofRay: RAPIER_T.Ray | null = null;
   /** H06: the phone's JUMP slot button (the walk layer's own JUMP is hidden in hero mode). */
   touchJump = false;
   /** H06: +1 at every start() (torn seats are re-applied by H06 after a restart). */
@@ -462,6 +509,85 @@ export class Walker implements IWalker {
     return this.wp;
   }
 
+  // ── C07 skydive helpers ──
+  get lookYaw(): number {
+    return this.yaw;
+  }
+  set lookYaw(v: number) {
+    if (Number.isFinite(v)) this.yaw = v;
+  }
+  get lookPitch(): number {
+    return this.pitch;
+  }
+  set lookPitch(v: number) {
+    if (Number.isFinite(v)) this.pitch = clamp(v, -1.45, 1.45);
+  }
+  get ragdolled(): boolean {
+    return this.ragId >= 0;
+  }
+  throwRagdoll(vx: number, vy: number, vz: number, source: RagdollSource): boolean {
+    if (this.mode === 'fall') this.mode = 'ground';
+    return this.toRagdoll(vx, vy, vz, source);
+  }
+  surfaceY(x: number, z: number): number {
+    const w = this.inWater;
+    const y = this.surfaceAt(x, z);
+    this.inWater = w;
+    return y;
+  }
+  /** C07: standing against the side wall by the door of an intact plane flying ≥ 25 m up (not the hero: H06 exits). */
+  get canDoorJump(): boolean {
+    if (this.mode !== 'cabin' || !this.cabin || !this.visual || this.heroOn || this.seat >= 0 || !this.fallHook?.doorJump) return false;
+    const st = this.ctx.planes.state;
+    if (!this.tracked?.body || this.ctx.planes.crashed || st?.onGround || (st?.altitudeAgl ?? 0) < 25) return false;
+    const cab = this.cabin;
+    const dz = clamp(this.visual.boardPoint.z, cab.rearZ + 1, cab.frontZ - 1);
+    if (Math.abs(this.p.z - dz) > 2) return false;
+    return Math.abs(this.p.x) > this.sample(cab.halfW, this.p.z) - 0.75;
+  }
+  /** C07: out through the door into the sky (the skydive feature takes it from there). force = from anywhere in
+   * the cabin (the `jump` command): walked to the door first. */
+  doorJump(force = false): boolean {
+    if (!this.fallHook?.doorJump || this.mode !== 'cabin' || !this.cabin || !this.visual) return false;
+    if (!force && !this.canDoorJump) return false;
+    const st = this.ctx.planes.state;
+    if (!this.tracked?.body || this.ctx.planes.crashed || st?.onGround) return false;
+    const cab = this.cabin;
+    if (force) {
+      if (this.seat >= 0) this.standUp();
+      this.p.z = clamp(this.visual.boardPoint.z, cab.rearZ + 1, cab.frontZ - 1);
+      this.sec = clamp(this.secAt(this.p.z), this.chain.front, this.chain.back);
+    }
+    const po = this.partOf(this.sec);
+    if (!po) return false;
+    po.obj.updateWorldMatrix(true, false);
+    po.obj.matrixWorld.decompose(_s, this.partQ, _v3);
+    const side = this.p.x >= 0 ? 1 : -1;
+    const hw = this.sample(cab.halfW, this.p.z);
+    const pos = this.toWorld(_v.set(side * (hw + 1.1), cab.floorY + 0.3, this.p.z), new THREE.Vector3());
+    const fv = this.hist > 1 ? this.frameVel : _pl.copy(st.velocity);
+    const vel = new THREE.Vector3(side * 3.5, 0.8, 0).applyQuaternion(this.partQ).add(fv);
+    const d = _v2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).applyQuaternion(this.partQ);
+    const yaw = Math.atan2(d.x, d.z);
+    return !!this.fallHook?.doorJump?.(pos, vel, yaw, this.people.aboard);
+  }
+  /** C07: the top of a roof / structure / prop / parked car between y0 and y1 (y0 > y1) under (x, z), or -Infinity. */
+  private roofBetween(x: number, z: number, y0: number, y1: number): number {
+    if (!(y0 > y1)) return -Infinity;
+    const r = (this.roofRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    r.origin.x = x;
+    r.origin.y = y0;
+    r.origin.z = z;
+    let hit: RAPIER_T.RayColliderHit | null = null;
+    try {
+      hit = this.ctx.physics.world.castRay(r, y0 - y1, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, ROOF_GROUPS);
+    } catch {
+      return -Infinity;
+    }
+    // a ray born inside a collider (toi 0) is no floor: never climb walls / car sides that way
+    return hit && hit.timeOfImpact > 1e-3 ? y0 - hit.timeOfImpact : -Infinity;
+  }
+
   stop(snapCam = true): void {
     const { ctx } = this;
     if (!this.active) return;
@@ -498,6 +624,9 @@ export class Walker implements IWalker {
   }
 
   interact(): void {
+    // C07: F while skydiving (a plane again) / F at the open door of a flying plane (jump)
+    if (this.mode === 'fall' && this.ragId < 0 && this.fallHook?.interact?.()) return;
+    if (this.canDoorJump && this.doorJump()) return;
     if (this.canTakeControls) {
       const hero = this.heroOn;
       this.stop();
@@ -551,7 +680,7 @@ export class Walker implements IWalker {
     this.yaw = this.bodyYaw = yaw;
     this.pitch = -0.12;
     const gy = this.surfaceAt(pos.x, pos.z);
-    if (pos.y > gy + 1.5 || vel.y > 1) this.ejectToWorld(pos, vel);
+    if (pos.y > gy + 1.5 || vel.y > 1) this.ejectToWorld(pos, vel, 'world');
     else {
       this.wp.set(pos.x, gy, pos.z);
       this.wv.set(vel.x, 0, vel.z);
@@ -689,7 +818,7 @@ export class Walker implements IWalker {
     let po = this.partOf(this.sec);
     if (!po || !this.inScene(po.obj)) {
       // the piece was cleaned up / sank: out into the world
-      this.ejectToWorld(this.focusV.clone(), this.frameVel.clone());
+      this.ejectToWorld(this.focusV.clone(), this.frameVel.clone(), 'thrown');
       return;
     }
     po.obj.updateWorldMatrix(true, false);
@@ -1005,11 +1134,11 @@ export class Walker implements IWalker {
     this.yaw = Math.atan2(d.x, d.z);
     const b = _v2.set(Math.sin(this.bodyYaw), 0, Math.cos(this.bodyYaw)).applyQuaternion(this.partQ);
     this.bodyYaw = Math.atan2(b.x, b.z);
-    this.ejectToWorld(w, vel);
+    this.ejectToWorld(w, vel, 'thrown');
     this.ctx.events.emit('vibrate', { pattern: [80, 40, 80] });
   }
 
-  private ejectToWorld(pos: THREE.Vector3, vel: THREE.Vector3): void {
+  private ejectToWorld(pos: THREE.Vector3, vel: THREE.Vector3, kind: 'thrown' | 'world'): void {
     this.wp.copy(pos);
     this.wv.copy(vel);
     this.seat = -1;
@@ -1019,6 +1148,7 @@ export class Walker implements IWalker {
     this.landStage = 0;
     this.hist = 0;
     this.focusV.copy(pos);
+    this.fallHook?.started?.(kind);
   }
 
   private stepOut(): void {
@@ -1045,7 +1175,7 @@ export class Walker implements IWalker {
     }
     const W = CONFIG.walk;
     const wp = this.wp, wv = this.wv;
-    const gy = this.surfaceAt(wp.x, wp.z);
+    let gy = this.surfaceAt(wp.x, wp.z);
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     let mx = -fz * inp.moveX + fx * inp.moveY;
     let mz = fx * inp.moveX + fz * inp.moveY;
@@ -1055,13 +1185,25 @@ export class Walker implements IWalker {
       mz /= ml;
     }
     if (this.mode === 'fall') {
-      wv.y -= gWalk(this.ctx, wp) * dt;
-      const sp = wv.length();
-      wv.multiplyScalar(1 / (1 + W.airDrag * sp * dt));
-      wv.x += mx * W.skydiveSteer * dt;
-      wv.z += mz * W.skydiveSteer * dt;
-      wp.addScaledVector(wv, dt);
-      if (wp.y <= gy) this.land(gy);
+      const y0 = wp.y;
+      if (!this.fallHook?.fall?.(dt, inp)) {
+        wv.y -= gWalk(this.ctx, wp) * dt;
+        const sp = wv.length();
+        wv.multiplyScalar(1 / (1 + W.airDrag * sp * dt));
+        wv.x += mx * W.skydiveSteer * dt;
+        wv.z += mz * W.skydiveSteer * dt;
+        wp.addScaledVector(wv, dt);
+      }
+      // C07: the surface under the new position, roofs / props / parked cars included (land on a rooftop)
+      let sy = this.surfaceAt(wp.x, wp.z);
+      if (wp.y < y0 + 0.01) {
+        const roof = this.roofBetween(wp.x, wp.z, y0 + 0.4, Math.min(wp.y, sy) - 0.05);
+        if (roof > sy) {
+          sy = roof;
+          this.inWater = false;
+        }
+      }
+      if ((this.mode as Mode) === 'fall' && wp.y <= sy) this.land(sy);
     } else {
       if (this.landStage > 0) {
         this.landT += dt;
@@ -1087,7 +1229,21 @@ export class Walker implements IWalker {
           wv.z = 0;
         }
       }
+      // C07: stand on roofs / props / parked cars (rooftop landings, walking a roof); falling off one = a base jump
+      const roof = this.roofBetween(wp.x, wp.z, wp.y + 0.6, wp.y - 1.2);
+      if (roof > gy) {
+        gy = roof;
+        this.inWater = false;
+      }
       const airborne = wp.y > gy + 0.02 || wv.y > 0;
+      if (airborne && wv.y < -6 && wp.y - gy > 12 && this.landStage === 0 && this.fallHook) {
+        this.mode = 'fall';
+        this.fallTop = wp.y;
+        this.fallHook.started?.('world');
+        this.jumpHeld = inp.jump;
+        this.focusV.copy(wp);
+        return;
+      }
       if (airborne) wv.y -= gWalk(this.ctx, wp) * dt;
       else {
         wv.y = 0;
@@ -1245,6 +1401,15 @@ export class Walker implements IWalker {
     const { ctx } = this;
     const impact = -this.wv.y;
     const fell = Math.max(0, this.fallTop - gy);
+    // C07: a flared canopy / a soft touch-down: on the feet
+    if (this.mode === 'fall' && this.fallHook?.land?.(impact, this.inWater, gy)) {
+      this.wp.y = gy;
+      this.mode = 'ground';
+      this.wv.y = 0;
+      this.landStage = 0;
+      this.onGround = true;
+      return;
+    }
     this.wp.y = gy;
     this.mode = 'ground';
     // C03: a landing above 25 m/s is a ragdoll slam (bounce, crumple, get up)
@@ -1295,6 +1460,11 @@ export class Walker implements IWalker {
     const sp = len2(vx, vz);
     // C02 cape: hangs still standing, streams behind from a run on (√ curve: 6 m/s ≈ 0.55), falling = full
     a.setCape?.(Math.min(1, Math.sqrt((this.mode === 'fall' ? Math.max(sp, 20) : len3(vx, this.mode === 'cabin' ? 0 : this.wv.y, vz)) / 20)));
+    // C07: the skydive feature poses the falling body (box position, dive, wingsuit, under the canopy)
+    if (this.mode === 'fall' && this.fallHook?.pose?.(a, dt)) {
+      a.update(dt);
+      return;
+    }
     if (this.strikeT > 0 && this.mode === 'cabin' && this.seat < 0) {
       // H06: the punch plays out (jab / hook), the body turns to the look
       this.bodyYaw = dampAngle(this.bodyYaw, this.yaw, 14, dt);
@@ -1334,6 +1504,7 @@ export class Walker implements IWalker {
     const cp = Math.cos(this.pitch);
     const dir = _v.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     const eye = _v2;
+    let hookFov = 0; // C07: the skydive camera (freefall / wingsuit / canopy) places itself
     if (this.mode === 'cabin' && this.cabin) {
       const po = this.partOf(this.sec);
       if (!po) return;
@@ -1376,7 +1547,7 @@ export class Walker implements IWalker {
       po.obj.matrixWorld.decompose(_s, _q2, _v3);
       cam.quaternion.multiplyQuaternions(_q2, _q);
       cam.position.copy(eye).sub(po.rest).applyMatrix4(po.obj.matrixWorld);
-    } else {
+    } else if (!(hookFov = this.mode === 'fall' && this.ragId < 0 ? (this.fallHook?.camera?.(cam, dt, this.firstPerson) ?? 0) : 0)) {
       const lying = this.landStage === 1 || this.landStage === 2;
       const rag = this.ragId >= 0;
       if (rag) {
@@ -1409,7 +1580,7 @@ export class Walker implements IWalker {
       cam.position.z += (Math.random() - 0.5) * k;
       if (this.shakeT <= 0) this.shakeK = 0;
     }
-    const fov = this.firstPerson && this.ragId < 0 ? W.fovFP : W.fovTP;
+    const fov = hookFov > 0 ? hookFov : this.firstPerson && this.ragId < 0 ? W.fovFP : W.fovTP;
     if (Math.abs(cam.fov - fov) > 0.01 || Math.abs(cam.near - 0.05) > 1e-4) {
       cam.fov = fov;
       cam.near = 0.05;
