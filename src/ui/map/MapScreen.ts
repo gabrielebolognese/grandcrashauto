@@ -843,12 +843,14 @@ export class MapScreen {
     }
   }
 
-  /** Zoom out until every ring border (70 km) fits the shorter side: the whole weird world at a glance. */
+  /** Zoom out until every ring border (700 km) fits the shorter side: the whole weird world at a glance. */
   showWorld(animate = true): void {
     const R = this.renderer;
-    const fit = (Math.min(R.W > 1 ? R.W : window.innerWidth, R.H > 1 ? R.H : window.innerHeight) * 0.92) / 170000;
-    if (animate) this.flyTo(0, -4000, fit);
-    else this.setView(0, -4000, fit, false);
+    // T3 hook (IN rings ×10): span and centre follow CONFIG.terrain.rings (was a fixed 170 km around (0, −4 km))
+    const r3 = CONFIG.terrain.rings.radii[3];
+    const fit = (Math.min(R.W > 1 ? R.W : window.innerWidth, R.H > 1 ? R.H : window.innerHeight) * 0.92) / (r3 * 2.43);
+    if (animate) this.flyTo(0, -r3 * 0.057, fit);
+    else this.setView(0, -r3 * 0.057, fit, false);
   }
 
   /** 🎲 a random biome (the weird ones more often), dropped in 500 m above it. */

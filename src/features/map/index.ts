@@ -2,11 +2,12 @@
  * T2 · U02 · Map 2.0 (slice A: the biome map + teleport anywhere). The map itself lives in src/ui/map + src/nav; this
  * feature adds its Codex entry, the video-maker command `map` and gca.json().features.map. No per-frame work.
  *  - Tiles paint the W02 biome field (farColor, blended where biomes meet) + biome signatures (neon grid, voxel,
- *    candy, salt, crystals, lava) and dashed ring borders; zoom out to ~500 km (CONFIG.nav.mapMinPpm 0.002).
+ *    candy, salt, crystals, lava) and dashed ring borders; zoom out to ~5,000 km (CONFIG.nav.mapMinPpm 0.0002).
  *  - Every registry place (biomes, airports, seas…) is a pin; the list groups them (biomes by ring); nothing is gated.
  *  - Right-click / long-press / pad A on empty ground drops a pin (biome + ring + distance); the card teleports at
  *    Ground · 500 m · 3 km · 10 km (in the car an altitude means "fly in" by jet).
  */
+import { CONFIG } from '../../config'; // T3 hook (IN rings ×10): world view centre from the ring radii
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
@@ -125,15 +126,15 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
       return report(ctx);
     }
     if (sub === 'world') {
-      // every ring at once: the 70 km border (ring 4, absurd) fits the shorter side of the screen
+      // every ring at once: the 700 km border (ring 4, absurd) fits the shorter side of the screen
       const ppm = num(args[1]);
-      if (Number.isFinite(ppm)) m.setView(0, -4000, ppm, false);
+      if (Number.isFinite(ppm)) m.setView(0, -CONFIG.terrain.rings.radii[3] * 0.057, ppm, false); // T3 hook (IN rings ×10)
       else m.showWorld(false);
       return report(ctx);
     }
     if (sub === 'zoom') {
       const ppm = num(args[1]);
-      if (!Number.isFinite(ppm)) return 'error: map zoom <px per metre> (0.002 = whole world … 5 = street)';
+      if (!Number.isFinite(ppm)) return 'error: map zoom <px per metre> (0.0002 = whole world … 5 = street)'; // T3 hook (IN rings ×10)
       const v = m.viewState();
       m.setView(v.cx, v.cz, ppm, false);
       return report(ctx);
@@ -180,7 +181,7 @@ function mapCmd(args: string[], _raw: string, ctx: GameContext): string {
 registerAgentCommand(
   'map',
   mapCmd,
-  'map [open [ppm] | close | world | center <x z|place> [ppm] | zoom <ppm> | pin <x z|place> | go <x z|place> [ground|500|3000|10000] | surprise [ring N] | biome [x z]] · the biome map (zoom out to 500 km, 27 biomes in colour, ring borders); pins + teleport anywhere at any height (ABSOLUTE coordinates)',
+  'map [open [ppm] | close | world | center <x z|place> [ppm] | zoom <ppm> | pin <x z|place> | go <x z|place> [ground|500|3000|10000] | surprise [ring N] | biome [x z]] · the biome map (zoom out to 5,000 km, 27 biomes in colour, ring borders at 40 · 120 · 300 · 700 km); pins + teleport anywhere at any height (ABSOLUTE coordinates)',
   { feature: NAME },
 );
 

@@ -8,12 +8,12 @@ import { hash2, noiseFor, sstep } from './noise';
  *
  *  - Rings by warped distance from the world centre (0,0) = Coastline:
  *      rw = r + clamp(warp·r, warpMin, warpMax) · fbm(x/warpScale + 5.1, z/warpScale − 2.7, 2)
- *    radii [4, 12, 30, 70] km → ring 0 realistic · 1 dramatic · 2 uncanny · 3 fantasy · 4 absurd (endless), blended
+ *    radii [40, 120, 300, 700] km (×10 since 2026-12-16) → ring 0 realistic · 1 dramatic · 2 uncanny · 3 fantasy · 4 absurd (endless), blended
  *    over a band of `widths[k]` around each radius.
  *  - Inside a ring: a jittered square grid of Voronoi sites (cell C per ring). Each site picks a biome of its ring
  *    with probability ∝ weight · exp(κ·cos(bearing − home)) (homes rotated per ring by a seeded ±15°); 3 % of the
  *    sites of rings 0–3 draw from the NEXT ring's table instead ("weirdness bleed": a lone titan tree beyond the
- *    farmland). Ring 0's centre: B01 (the city disc) inside rw < 2200, blending into the Voronoi by 3000.
+ *    farmland). Ring 0's centre: B01 (the city disc) inside rw < 12 km, blending into the Voronoi by 16 km.
  *  - Borders: the sample point is warped (0.18·C) before the lookup (organic edges); every biome X near the nearest
  *    one A gets the weight g = f/(2 − f), f = 1 − sstep(0, Bw, dX − dA), Bw = clamp(max(siteBlend, 0.6·(reliefA +
  *    reliefX)), ≤ 0.5·C) — two biomes give exactly t = 0.5·f (wide-relief neighbours blend over kilometres). Ring
@@ -71,6 +71,12 @@ let sGR = 0; // |∇fbm| of the ring warp at the point (per noise unit)
 let sAmpU = 0; // warp amplitude bound within RHO_MAX of the point
 let sR = 0; // plain radius of the point
 let sGT = 0; // Halcyon discount: tangential |∂rwBase/∂θ| bound around the point's bearing (m/rad)
+let sKR = 1; // Halcyon premium: radial |∂rwBase/∂r| bound around the point's bearing (1 without a premium)
+// the same two bounds over ALL bearings (a disc of radius ρ > r/2 spans more than the ±30° window)
+let gtAll = 0;
+let krAll = 1;
+/** Largest Halcyon premium (m, ≥ 0): rwBase ≤ r + premAll everywhere (bounds the warp amplitude near a point). */
+let premAll = 0;
 
 /**
  * Guaranteed radius (m) inside which the warped radius moves less than `edge` (rw units): the best of three
@@ -96,9 +102,10 @@ function ringRho(edge: number): number {
 
 /** Upper bound of |rw(p') − rw(p)| for |p' − p| ≤ ρ (see ringRho). */
 function rwMove(rho: number, S: number, w: number): number {
-  // base slope: radial ≤ 1, tangential ≤ gT / r' (r' ≥ r − ρ)
+  // base slope: radial ≤ kR (1, or 1 + premium / crossing over a Halcyon crossing), tangential ≤ gT / r' (r' ≥ r − ρ)
   const rMin = sR - rho > 800 ? sR - rho : 800;
-  const lb = 1 + sGT / rMin;
+  const wide = rho > 0.5 * sR;
+  const lb = (wide ? krAll : sKR) + (wide ? gtAll : sGT) / rMin;
   const lip = lb * (1 + w);
   const d1 = rho * (lip + (sAmpU * G_FBM) / S);
   const d2 = rho * (lip + (sAmpU * (sGR + (H_FBM * rho) / S)) / S);
@@ -265,18 +272,22 @@ const SITE = { x: 0, z: 0, biome: 0 };
 
 // ─────────────────────────────── rings ───────────────────────────────
 
-// ─────────────────────────────── the Halcyon discount ───────────────────────────────
-// W01's home sea fills the south and west of rings 0–1. Crossing it barely counts toward the ring distance, so the
-// dramatic ring begins on its far shores (B06: "south of the Halcyon Sea a green ocean begins"; B09: "west, beyond
-// the Halcyon Sea, the ground turns black"). Per 2° bearing bin b: S1 = far-shore distance (last sea→land exit of
-// the Halcyon basin along the ray), D = S1 − T (T = just inside ring 1), smoothed; rwBase(bin, r) = r − D·clamp((r −
-// S0)/(S1 − S0), 0, 1) (slope over the sea ≥ 0.15), linearly interpolated between the two bin rays (so the
-// tangential slope is exactly bounded per bin pair).
+// ─────────────────────────────── the Halcyon discount / premium ───────────────────────────────
+// W01's home sea fills the south and west of ring 0. The dramatic ring begins on its far shores (B06: "south of the
+// Halcyon Sea a green ocean begins"; B09: "west, beyond the Halcyon Sea, the ground turns black"). Per 2° bearing bin
+// b: S1 = far-shore distance (last sea→land exit of the Halcyon basin along the ray), D = S1 − T (T = just inside
+// ring 1), smoothed; rwBase(bin, r) = r − D·clamp((r − S0)/(S1 − S0), 0, 1), linearly interpolated between the two
+// bin rays (so the tangential slope is exactly bounded per bin pair). D > 0 (rings smaller than the sea): a discount,
+// crossing barely counts. D < 0 (since the ×10 rings: ring 1 at 40 km, the far shore at ~20 km): a PREMIUM, crossing
+// counts extra (radial slope 1 − D/(S1 − S0) ≤ 1 + PREMIUM_MAX, bounded per bin for the uniform fast path).
 const HB = 180;
 const HS0 = 400;
+/** Premium cap: ≤ this × (S1 − S0), i.e. the warped radius grows at most 3.5× as fast as the plain one over the sea. */
+const PREMIUM_MAX = 2.5;
 const hD = new Float64Array(HB);
 const hS1 = new Float64Array(HB).fill(1e9);
 const hG = new Float64Array(HB);
+const hK = new Float64Array(HB).fill(1);
 let hSeed = NaN;
 
 function smoothCirc(a: Float64Array, half: number, passes: number): void {
@@ -294,7 +305,7 @@ function smoothCirc(a: Float64Array, half: number, passes: number): void {
 
 function binBase(b: number, r: number): number {
   const D = hD[b];
-  if (D <= 0) return r;
+  if (D === 0) return r;
   let u = (r - HS0) / (hS1[b] - HS0);
   u = u < 0 ? 0 : u > 1 ? 1 : u;
   return r - D * u;
@@ -306,6 +317,10 @@ function buildHalcyon(seed: number): void {
   hD.fill(0);
   hS1.fill(1e9);
   hG.fill(0);
+  hK.fill(1);
+  gtAll = 0;
+  krAll = 1;
+  premAll = 0;
   if (!R.halcyon) return;
   const T = R.radii[0] + R.widths[0] / 2 + R.farShore;
   const raw = new Float64Array(HB);
@@ -323,7 +338,8 @@ function buildHalcyon(seed: number): void {
     }
     if (end === end) {
       s1[b] = end;
-      raw[b] = Math.max(0, end - T);
+      // > 0: discount (the far shore lies beyond ring 1's start), < 0: premium (ring 1 starts farther out)
+      raw[b] = end - T;
     }
   }
   // bearings without a crossing borrow the nearest crossing's shape (their discount smooths to 0)
@@ -349,7 +365,18 @@ function buildHalcyon(seed: number): void {
   for (let b = 0; b < HB; b++) {
     const S1 = Math.max(s1[b], HS0 + 1000);
     hS1[b] = S1;
-    hD[b] = Math.min(raw[b], 0.85 * (S1 - HS0));
+    hD[b] = Math.max(-PREMIUM_MAX * (S1 - HS0), Math.min(raw[b], 0.85 * (S1 - HS0)));
+  }
+  // radial slope bound of rwBase between two bin rays (linear in θ → the larger of the two), window ±30° like hG
+  const kr = new Float64Array(HB);
+  for (let b = 0; b < HB; b++) {
+    const c = (b + 1) % HB;
+    kr[b] = Math.max(1 - hD[b] / (hS1[b] - HS0), 1 - hD[c] / (hS1[c] - HS0), 1);
+  }
+  for (let b = 0; b < HB; b++) {
+    let m = 1;
+    for (let j = -15; j <= 15; j++) m = Math.max(m, kr[(b + j + HB) % HB]);
+    hK[b] = m * 1.02;
   }
   // tangential slope bound: rwBase is linear in θ between two bin rays and piecewise linear in r (kinks at S0, S1)
   const g = new Float64Array(HB);
@@ -369,6 +396,14 @@ function buildHalcyon(seed: number): void {
     for (let k = -15; k <= 15; k++) m = Math.max(m, g[(b + k + HB) % HB]);
     hG[b] = m * 1.02;
   }
+  gtAll = 0;
+  krAll = 1;
+  premAll = 0;
+  for (let b = 0; b < HB; b++) {
+    if (hG[b] > gtAll) gtAll = hG[b];
+    if (hK[b] > krAll) krAll = hK[b];
+    if (-hD[b] > premAll) premAll = -hD[b];
+  }
 }
 
 /** Ring radius before the noise warp at an ABSOLUTE point: plain distance minus the Halcyon discount. Sets sGT. */
@@ -382,16 +417,34 @@ function rwBase(ax: number, az: number, r: number, seed: number): number {
   i0 = i0 >= HB ? i0 - HB : i0;
   const i1 = i0 + 1 >= HB ? 0 : i0 + 1;
   sGT = hG[i0] > hG[i1] ? hG[i0] : hG[i1];
+  sKR = hK[i0] > hK[i1] ? hK[i0] : hK[i1];
   const a = binBase(i0, r);
   return a + (binBase(i1, r) - a) * t;
 }
 
-/** Largest Halcyon discount of any bearing (m). */
+/** Largest Halcyon discount of any bearing (m, ≥ 0). */
 function maxDiscount(seed: number): number {
   if (seed !== hSeed) buildHalcyon(seed);
   let m = 0;
   for (let b = 0; b < HB; b++) if (hD[b] > m) m = hD[b];
   return m;
+}
+
+/** Largest Halcyon premium of any bearing (m, ≥ 0): ring k can start this much closer behind the home sea. */
+function maxPremium(seed: number): number {
+  if (seed !== hSeed) buildHalcyon(seed);
+  let m = 0;
+  for (let b = 0; b < HB; b++) if (-hD[b] > m) m = -hD[b];
+  return m;
+}
+
+/**
+ * Search reach (km) of `findBiome` that covers every ring from anywhere inside the absurd ring's first band (the
+ * rings are huge since the ×10: ring 4 starts ~700 km out). Use it instead of a fixed number of km.
+ */
+export function biomeSearchKm(): number {
+  const R = CONFIG.terrain.rings;
+  return Math.round((2 * (R.radii[3] + R.widths[3]) + R.warpMax + 2 * R.cell[4]) / 1000);
 }
 
 /** Debug: the merged candidates of the last sampleBiome (biome index, weight). */
@@ -401,7 +454,7 @@ export function lastCandidates(): { b: number; w: number }[] {
   return out;
 }
 
-/** Halcyon discount along a bearing (m) — 0 where the ring distance is the plain distance. Debug / commands. */
+/** Halcyon discount along a bearing (m; < 0 = a premium) — 0 where the ring distance is the plain distance. */
 export function halcyonDiscount(bearingDeg: number, seed = CONFIG.game.seed): number {
   if (seed !== hSeed) buildHalcyon(seed);
   const b = Math.round((((bearingDeg % 360) + 360) % 360) / 2) % HB;
@@ -440,8 +493,8 @@ export function radiusAlong(theta: number, target: number, seed = CONFIG.game.se
   const sx = Math.sin(theta);
   const sz = -Math.cos(theta);
   let lo = 0;
-  // rwBase ≥ r − D(θ): beyond target + D + warp the warped radius is past the target
-  let hi = target + R.warpMax + 1 + halcyonDiscount((theta * 180) / Math.PI, seed) + 2000;
+  // rwBase ≥ r − max(D(θ), 0): beyond target + D + warp the warped radius is past the target (a premium only helps)
+  let hi = target + R.warpMax + 1 + Math.max(0, halcyonDiscount((theta * 180) / Math.PI, seed)) + 2000;
   for (let i = 0; i < 20; i++) {
     const mid = 0.5 * (lo + hi);
     if (warpedRadius(sx * mid, sz * mid, seed) < target) lo = mid;
@@ -642,7 +695,7 @@ export function sampleBiome(ax: number, az: number, seed = CONFIG.game.seed, out
   const rw = rb + amp * nz.fbmd(ax / R.warpScale + 5.1, az / R.warpScale - 2.7, 2);
   sR = r;
   sGR = Math.sqrt(nz.gx * nz.gx + nz.gy * nz.gy);
-  let ampU = R.warp * (r + RHO_MAX);
+  let ampU = R.warp * (r + RHO_MAX + premAll); // rwBase(p') ≤ r(p') + premium
   ampU = ampU < R.warpMin ? R.warpMin : ampU > R.warpMax ? R.warpMax : ampU;
   sAmpU = ampU;
   nCand = 0;
@@ -787,7 +840,7 @@ const candSites: { x: number; z: number; d: number }[] = [];
  * for outlier cells) within `maxDist`, nearest first, keeping only sites whose centre really is that biome (dominant,
  * t < 0.35) on dry land (≥ 200 m from any sea). B01 → the city. null when none. ≤ ~2 ms.
  */
-export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed = CONFIG.game.seed, maxDist = 150000): BiomeSite | null {
+export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed = CONFIG.game.seed, maxDist = biomeSearchKm() * 1000): BiomeSite | null {
   const idx = biomeIndexOf(idOrKey);
   if (idx < 0) return null;
   ensure(seed);
@@ -801,7 +854,7 @@ export function findBiome(idOrKey: string, nearAx: number, nearAz: number, seed 
   for (const k of lattices) {
     const C = R.cell[k];
     // the lattice's ring annulus (raw radius, ± the max warp) ∩ the search square
-    const rIn = k === 0 ? 0 : Math.max(0, R.radii[k - 1] - R.widths[k - 1] / 2 - R.warpMax);
+    const rIn = k === 0 ? 0 : Math.max(0, R.radii[k - 1] - R.widths[k - 1] / 2 - R.warpMax - maxPremium(seed));
     const rOut = k === 4 ? 1e12 : R.radii[k] + R.widths[k] / 2 + R.warpMax + maxDiscount(seed);
     const ext = Math.min(rOut, Math.hypot(nearAx, nearAz) + maxDist);
     const i0 = Math.floor(Math.max(-ext, nearAx - maxDist) / C) - 1;

@@ -4,7 +4,7 @@ import type { GameContext } from '../../game/contracts';
 import { registry, type PlayableDef, type SpawnableDef } from '../../game/registry';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_WORDS } from '../../terrain/biomes/types';
-import { findBiome as findBiomeSite } from '../../terrain/gen/field';
+import { biomeSearchKm, findBiome as findBiomeSite } from '../../terrain/gen/field';
 
 /**
  * G01 · SURPRISE ME: one seed → a place, a playable and a spawn burst that fit together, as a gca script (printed, so
@@ -68,7 +68,7 @@ function pickPlace(rng: Rng): { ax: number; az: number; name: string; icon: stri
   for (let tries = 0; tries < 5 && pool.length; tries++) {
     const pick = rng.weighted(pool, pool.map((p) => p.w));
     const d = pick.d;
-    const s = siteFromCentre(d.key, d.ring >= 4 ? 220 : 150);
+    const s = siteFromCentre(d.key, biomeSearchKm()); // T3 hook (IN rings ×10): ring 4 starts ~700 km out
     if (s) {
       // jitter inside the biome (seeded), face outward: deeper into the weirdness
       const j = d.centre ? 300 : 900;

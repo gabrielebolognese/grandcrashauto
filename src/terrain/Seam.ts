@@ -10,7 +10,7 @@ import { RING_COLORS } from './biomes/types';
 import { halcyonDiscount } from './gen/field';
 
 /**
- * W02 · The destructive touch: every weirdness border from 12 km outward carries a broken line of fractured rock
+ * W02 · The destructive touch: every weirdness border from 120 km outward carries a broken line of fractured rock
  * spires (40–160 m, every ~400 m, pure placement in src/terrain/gen/seam.ts, computed by the terrain workers in
  * blocks of 16 so the highway-corridor checks never touch the main thread) with glowing ring-coloured cracks.
  * Render: 2 instanced draws (rock + crack glow) for every spire within 9 km. Near the player each spire gets a static

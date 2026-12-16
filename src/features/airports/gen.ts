@@ -109,7 +109,8 @@ const h01 = (...v: number[]) => hash32(...v) / 4294967296;
 
 export function ringOf(ax: number, az: number): number {
   const r = Math.hypot(ax, az);
-  return r < 4000 ? 0 : r < 12000 ? 1 : r < 30000 ? 2 : r < 70000 ? 3 : 4;
+  const R = CONFIG.terrain.rings.radii; // T3 hook (IN rings ×10): the ring radii live in CONFIG (40/120/300/700 km now)
+  return r < R[0] ? 0 : r < R[1] ? 1 : r < R[2] ? 2 : r < R[3] ? 3 : 4;
 }
 
 /** Signed distance (m) from (ax, az) to a site's pad rectangle (< 0 inside). */

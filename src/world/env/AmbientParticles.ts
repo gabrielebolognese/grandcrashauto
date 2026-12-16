@@ -76,7 +76,9 @@ export class AmbientParticles {
       uniforms: {
         uTime: G.uTime,
         uWind: G.uWind,
-        uOrigin: G.uOrigin,
+        // the floating origin wrapped to the box on the CPU (doubles): the field is box-periodic, and float32 `cam + origin`
+        // would quantize to 6 cm at 700 km (the ×10 rings) and make near particles jitter
+        uOrigin: { value: new THREE.Vector3() },
         uNight: G.uNight,
         uCam: { value: new THREE.Vector3() },
         uBox: { value: CONFIG.terrain.biomes.particles.box },
@@ -192,6 +194,9 @@ void main() {
     U.uFade.value = fade;
     U.uBox.value = CONFIG.terrain.biomes.particles.box;
     (U.uCam.value as THREE.Vector3).copy(cam.position);
+    const o = GLOBAL_UNIFORMS.uOrigin.value;
+    const B = U.uBox.value as number;
+    (U.uOrigin.value as THREE.Vector3).set(o.x - Math.floor(o.x / B) * B, 0, o.z - Math.floor(o.z / B) * B);
     this.mesh.position.set(0, 0, 0);
   }
 

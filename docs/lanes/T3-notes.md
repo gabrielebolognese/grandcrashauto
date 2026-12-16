@@ -93,7 +93,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Test def `defs/w03-testgarden.ts` (id W03T, weight 0: only when forced; 3 rules + 1 cluster + height + shade +
     crystal ground).
 
+- **IN rings ×10** (2026-12-16, user via the lead): `CONFIG.terrain.rings` radii 40/120/300/700 km, widths, warp
+  (min/max/scale), cell, siteBlend all ×10; farShore 3000; seam spacing 500, 70–280 m, viewDist 12 km, collider 900,
+  NEW `seam.scatter` 1400 (radial scatter is absolute now, not × widths: the line still reads). The Halcyon Sea keeps
+  its size → the "discount" is now a PREMIUM (D < 0, crossing counts extra, capped at 2.5 × the crossing) so ring 1
+  still starts on the far shores; field.ts bounds the radial slope per bin (`hK`, `sKR`) and falls back to the
+  all-bearing maxima (`krAll`, `gtAll`) when the margin disc is wider than r/2. `biomeSearchKm()` (field.ts, ~1,900 km)
+  = the default reach of findBiome / Terrain.findBiome / world siteOf (Nav + god surprise use it via marked hooks).
+  Teleport → Biomes gained `ring.1..4` (just past the nearest border, cached until you move 20 km). Marked hooks:
+  CONFIG.nav.mapMinPpm 0.0002 + mapPlacePpm.biome, MapScreen.showWorld, features/map world view, airports/gen ringOf
+  (CONFIG radii). AmbientParticles wraps the origin mod the box on the CPU (float32 jitter at 700 km).
+
 ## Gotchas
+- Ring distances: never hardcode km; read `CONFIG.terrain.rings.radii` / `biomeSearchKm()`. Float32 shader patterns
+  from `vTWorld + uOrigin` quantize to ~6 cm at 700 km (fine for the ground styles; wrap periodic fields on the CPU).
 - `c` (sea distance) must stay CONTINUOUS: every early-out/gate in geo.ts is either exact or smoothly faded (a gated
   wobble or a fade-to-zero sea field made km jumps in c → terrain cliffs). Check with the bench `check` mode.
 - Noise-sea distance = (thr − f)/√(|∇f|²+g₀²) near shores, linear proxy (thr − f)/g_T beyond ~2 km: the 6 km domain
@@ -135,14 +148,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Rivers use the existing valley noise (not a new 14 km field) so they lie in valleys; they dry out 1.5–3.5 km before
   the part-3 city coastline (old = 1) so the city coast stays exactly as it was.
 - Narrows must be bottlenecks (open to ≥ 1.6× on both ends): ~3 within 45 km of the city (one strait at 16.5, 12.7 km).
-- W02 **Halcyon discount**: the home sea fills the south/west of rings 0–1, so 4 ring-1 biomes (desert, savanna,
-  jungle, volcanic) had no land. Crossing the Halcyon now counts little: per 2° bearing the ring radius is
-  r − D·clamp((r − 400)/(S1 − 400)) with S1 = far-shore distance, D = S1 − (4.4 km + farShore) → ring 1 starts on the
-  far shores (B06 jungle south, B09 volcanic south-west, B05 desert south-east), the sea surface is ring 0 = Lake City
-  (B01's lake water). Spec text said plain hypot; the B-specs ask for the far shores.
+- W02 **Halcyon discount → premium**: per 2° bearing the ring radius is r − D·clamp((r − 400)/(S1 − 400)) with
+  S1 = far-shore distance, D = S1 − (radii[0] + widths[0]/2 + farShore) → ring 1 starts on the far shores (B06 jungle
+  south, B09 volcanic south-west, B05 desert south-east). Since the ×10 rings D ≈ −27 km (a premium); the near part
+  of the sea surface is still the B01 disc (12 km), the rest ring-0 Voronoi.
 - W02: pair blend width capped at 0.5·cell (keeps the 5×5 site window exact). Outlier sites pick from the next ring's
   table with that ring's κ. B27 home 192° (W02/B23 tables; B27.md says 215).
-- W02 seam borders: from 12 km (ring 1→2) outward; 12 % gaps; spires never in the sea or within r + 25 m of a highway.
+- W02 seam borders: from 120 km (ring 1→2) outward; 12 % gaps; spires never in the sea or within r + 25 m of a highway.
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups

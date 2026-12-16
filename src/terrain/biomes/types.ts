@@ -16,7 +16,7 @@ import type { Noise2 } from '../gen/noise';
 
 /** sRGB colour 0xRRGGBB. */
 export type Hex = number;
-/** 0 realistic (< 4 km) · 1 dramatic (4–12 km) · 2 uncanny (12–30 km) · 3 fantasy (30–70 km) · 4 absurd (70 km +). */
+/** 0 realistic (< 40 km) · 1 dramatic (40–120 km) · 2 uncanny (120–300 km) · 3 fantasy (300–700 km) · 4 absurd (700 km +). */
 export type Ring = 0 | 1 | 2 | 3 | 4;
 
 /** How a scatter object breaks (explosions, impacts, any `damage.apply` reaching it). */

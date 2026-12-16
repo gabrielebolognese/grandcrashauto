@@ -13,7 +13,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { BIOMES, biomeIndexOf } from '../../terrain/biomes/registry';
 import { RING_WORDS, type BiomeDef } from '../../terrain/biomes/types';
 import * as THREE from 'three';
-import { findBiome, nearestBorderPoint, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from '../../terrain/gen/field';
+import { biomeSearchKm, findBiome, nearestBorderPoint, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from '../../terrain/gen/field';
 import '../../terrain/events';
 import { BiomeCard } from './card';
 
@@ -45,8 +45,8 @@ function playerAbs(ctx: GameContext): { x: number; z: number } {
   return { x: p.x + o.x, z: p.z + o.z };
 }
 
-/** Nearest site of a biome (Terrain's cached query when available). */
-function siteOf(ctx: GameContext, key: string, ax: number, az: number, maxKm = 150): { ax: number; az: number; ring: number } | null {
+/** Nearest site of a biome (Terrain's cached query when available). Default reach: every ring. */
+function siteOf(ctx: GameContext, key: string, ax: number, az: number, maxKm = biomeSearchKm()): { ax: number; az: number; ring: number } | null {
   const t = ctx.terrain;
   if (t?.findBiome) return t.findBiome(key, ax, az, maxKm);
   const s = findBiome(key, ax, az, CONFIG.game.seed, maxKm * 1000);
@@ -193,6 +193,44 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   return out;
 }, { feature: NAME }));
 
+// ─────────────────────────────── Teleport → Biomes: the ring borders ───────────────────────────────
+// Since the ×10 rings the borders are 40 / 120 / 300 / 700 km out: one entry per ring lands you just past its nearest
+// border (outside the blend band, so it is fully the new ring), 400 m up, facing outward. Cached until you move 20 km
+// (a border search is ~4 ms).
+const RING_ICONS = ['🏙', '🌋', '🔮', '🍭', '🌌'];
+const ringPlaces: { x: number; z: number; list: PlaceDef[] } = { x: NaN, z: NaN, list: [] };
+
+registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
+  if (!ctx.game || !ctx.origin) return [];
+  const p = playerAbs(ctx);
+  if (ringPlaces.list.length && Math.hypot(p.x - ringPlaces.x, p.z - ringPlaces.z) < 20000) return ringPlaces.list;
+  const R = CONFIG.terrain.rings;
+  const out: PlaceDef[] = [];
+  for (let k = 1; k <= 4; k++) {
+    const b = nearestBorderPoint(k - 1, p.x, p.z);
+    const len = Math.hypot(b.x, b.z) || 1;
+    const push = R.widths[k - 1] / 2 + 2000;
+    const ax = b.x + (b.x / len) * push;
+    const az = b.z + (b.z / len) * push;
+    out.push({
+      id: `ring.${k}`,
+      name: `Ring ${k} · ${ringWord(k)}`,
+      icon: RING_ICONS[k],
+      category: 'biome',
+      feature: NAME,
+      ax,
+      az,
+      ring: k,
+      blurb: `just past the ${Math.round(R.radii[k - 1] / 1000)} km border · ${km(Math.hypot(ax - p.x, az - p.z))} at ${deg3(bearing(ax - p.x, az - p.z))}°`,
+      arrive: { agl: CFG.arriveAgl, heading: Math.round(bearing(b.x, b.z)) },
+    });
+  }
+  ringPlaces.x = p.x;
+  ringPlaces.z = p.z;
+  ringPlaces.list = out;
+  return out;
+}, { feature: NAME }));
+
 // ─────────────────────────────── video-maker commands ───────────────────────────────
 
 function here(ctx: GameContext): string {
@@ -259,7 +297,7 @@ function list(ctx: GameContext): string {
   const p = playerAbs(ctx);
   const lines = [`${BIOMES.length} biomes · nearest site from you (biome go <key|id> [agl N] [jet|car|hero]):`];
   for (const d of BIOMES) {
-    const s = siteOf(ctx, d.key, p.x, p.z, d.ring >= 4 ? 220 : 150);
+    const s = siteOf(ctx, d.key, p.x, p.z);
     const where = s ? `${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}°` : 'none within reach';
     lines.push(`${d.id} ${d.icon} ${d.name} (${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · ${where}`);
   }
@@ -276,7 +314,7 @@ function go(args: string[], ctx: GameContext): string {
   const aglArg = ai >= 0 ? parseFloat(args[ai + 1] ?? '') : NaN;
   const want = args.includes('car') ? 'car' : args.includes('hero') ? 'hero' : args.includes('foot') || args.includes('walk') ? 'foot' : 'jet';
   const p = playerAbs(ctx);
-  const s = siteOf(ctx, d.key, p.x, p.z, d.ring >= 4 ? 220 : 150);
+  const s = siteOf(ctx, d.key, p.x, p.z);
   if (!s) return `error: no ${d.name} found within reach`;
   let id = want;
   let note = '';
@@ -313,7 +351,7 @@ function biomeCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (idx >= 0) {
     const d = BIOMES[idx];
     const p = playerAbs(ctx);
-    const s = siteOf(ctx, d.key, p.x, p.z, d.ring >= 4 ? 220 : 150);
+    const s = siteOf(ctx, d.key, p.x, p.z);
     return `${d.icon} ${d.name} (${d.id}, ${d.key}) · ring ${d.ring} ${ringWord(d.ring)} · home bearing ${deg3(d.homeBearingDeg)}° · ${s ? `nearest ${km(Math.hypot(s.ax - p.x, s.az - p.z))} at ${deg3(bearing(s.ax - p.x, s.az - p.z))}° (abs ${Math.round(s.ax)} ${Math.round(s.az)})` : d.weight > 0 ? 'none within reach' : 'never placed (force it)'} · biome go ${d.key}\n${look(d)}`;
   }
   return 'error: biome [list | go <key|id> [agl N] [jet|car|hero] | force <key|off> [wave] | models | <key>]';
@@ -389,7 +427,7 @@ registerGodItem({
 registerCodex({
   id: 'W02',
   title: 'Weirdness rings',
-  pitch: 'Realistic at home, absurd at the edge: distance and direction choose the world. Farms and forests near the city, alps and volcanoes by 12 km, violet forests and crystal fields by 30, titan trees and neon by 70, then the absurd. Each border is a seam of rock spires begging to be ploughed through.',
+  pitch: 'Realistic at home, absurd at the edge: distance and direction choose the world, at a huge scale. Farms and forests for 40 km around the city, alps and volcanoes from 40 km (right across the Halcyon Sea in the south and west), violet forests and crystal fields from 120 km, titan trees and neon from 300 km, the absurd beyond 700 km. Each border past 120 km is a seam of rock spires begging to be ploughed through. Getting there: Teleport → Biomes or the map (instant), or a long flight.',
   category: 'World',
   feature: NAME,
   controls: {

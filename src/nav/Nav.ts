@@ -5,7 +5,7 @@ import type { GameContext, INav } from '../game/contracts';
 import { registry, type Handoff, type PlaceDef } from '../game/registry';
 import { BIOMES } from '../terrain/biomes/registry';
 import { RING_WORDS } from '../terrain/biomes/types';
-import { findBiome as findBiomeSite, sampleBiome } from '../terrain/gen/field';
+import { biomeSearchKm, findBiome as findBiomeSite, sampleBiome } from '../terrain/gen/field';
 import type { Pose } from '../world/types';
 import { MapScreen } from '../ui/map/MapScreen';
 import { compassOf, formatDistance } from './format';
@@ -395,7 +395,7 @@ export class Nav implements INav {
         break;
       }
       const d = BIOMES[pick.i];
-      const maxKm = d.ring >= 4 ? 220 : 150;
+      const maxKm = biomeSearchKm(); // T3 hook (IN rings ×10): every ring is in reach (ring 4 starts ~700 km out)
       const s = ctx.terrain?.findBiome ? ctx.terrain.findBiome(d.key, fx, fz, maxKm) : findBiomeSite(d.key, fx, fz, CONFIG.game.seed, maxKm * 1000);
       if (!s) continue;
       const out = ((Math.atan2(s.ax, -s.az) * 180) / Math.PI + 360) % 360;

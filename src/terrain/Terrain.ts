@@ -11,7 +11,7 @@ import { CorridorSet } from './gen/carve';
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, coastDistance, lakeLevelAt, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
-import { FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
+import { biomeSearchKm, FIELD_STATS, findBiome as findBiomeSite, newBiomeMix, ringOfRadius, sampleBiome, warpedRadius } from './gen/field';
 import { BIOME_FLAGS, biomeIndexOf, BIOMES } from './biomes/registry';
 import type { BiomeDef } from './biomes/types';
 import type { BiomeHere, BiomeRegion, SurfaceInfo } from './api';
@@ -456,11 +456,15 @@ export class Terrain implements ITerrain {
     return this.curBiome >= 0 ? this.here : null;
   }
 
-  /** W02: nearest site of a biome to an ABSOLUTE point (ABSOLUTE result), cached until the point moves 5 km. */
-  findBiome(idOrKey: string, fromAx: number, fromAz: number, maxKm = 150): { ax: number; az: number; ring: number } | null {
+  /**
+   * W02: nearest site of a biome to an ABSOLUTE point (ABSOLUTE result), cached until the point moves 5 km (or 5 % of
+   * the way to the site). Default reach: every ring (biomeSearchKm, ~1,900 km since the ×10 rings).
+   */
+  findBiome(idOrKey: string, fromAx: number, fromAz: number, maxKm = biomeSearchKm()): { ax: number; az: number; ring: number } | null {
     const k = String(idOrKey ?? '').toLowerCase();
     const c = this.findCache.get(k);
-    if (c && c.maxKm >= maxKm && Math.hypot(c.x - fromAx, c.z - fromAz) < 5000) {
+    const tol = c?.res ? Math.max(5000, 0.05 * Math.hypot(c.res.ax - c.x, c.res.az - c.z)) : 5000;
+    if (c && c.maxKm >= maxKm && Math.hypot(c.x - fromAx, c.z - fromAz) < tol) {
       if (!c.res || Math.hypot(c.res.ax - fromAx, c.res.az - fromAz) <= maxKm * 1000) return c.res;
     }
     const s = findBiomeSite(idOrKey, fromAx, fromAz, CONFIG.game.seed, maxKm * 1000);
@@ -608,7 +612,7 @@ export class Terrain implements ITerrain {
 
   /**
    * W02: smooth the camera's biome mix (τ camTau), announce a new biome once it holds > enterWeight for enterHold s
-   * (hysteresis: no flapping on borders), and the distance ring with a 150 m dead band. A camera jump > 1.5 km
+   * (hysteresis: no flapping on borders), and the distance ring with a 400 m dead band. A camera jump > 1.5 km
    * (teleport) snaps everything and announces the arrival at once.
    */
   private trackBiome(realDt: number): void {
@@ -650,7 +654,7 @@ export class Terrain implements ITerrain {
     if (this.curRing < 0) this.curRing = ring;
     else if (ring !== this.curRing) {
       const border = R.radii[Math.min(ring, this.curRing)];
-      if (snap || Math.abs(rw - border) > 150) {
+      if (snap || Math.abs(rw - border) > 400) {
         const prev = this.curRing;
         this.curRing = ring;
         this.ctx.events.emit('ringChanged', { ring, prev });

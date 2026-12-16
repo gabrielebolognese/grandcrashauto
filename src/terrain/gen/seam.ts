@@ -5,9 +5,9 @@ import { newSeaInfo, seaSigned } from './geo';
 import { hash2 } from './noise';
 
 /**
- * W02 · The ring-border seam: a broken line of fractured rock spires (40–160 m) every ~400 m along each weirdness
- * border from `CONFIG.terrain.rings.seam.from` (1 = the 12 km threshold into the uncanny) outward, scattered across
- * the blend band. PURE + deterministic (ABSOLUTE, seeded; salts 1700–1739), cached per spire. Spires never stand in
+ * W02 · The ring-border seam: a broken line of fractured rock spires (70–280 m) every ~500 m along each weirdness
+ * border from `CONFIG.terrain.rings.seam.from` (1 = the 120 km threshold into the uncanny) outward, scattered across
+ * the border line (± seam.scatter / 2). PURE + deterministic (ABSOLUTE, seeded; salts 1700–1739), cached per spire. Spires never stand in
  * the sea or on a highway corridor. W06 may later swap the look; the placement stays.
  */
 
@@ -45,7 +45,9 @@ function compute(b: number, i: number, N: number, seed: number): SeamSpire | nul
   // gaps: a broken line reads better than a fence
   if (hash2(seed, i, b, salt + 9) < 0.12) return null;
   const th = ((i + 0.5 + 0.7 * (hash2(seed, i, b, salt) - 0.5)) * 2 * Math.PI) / N;
-  const target = R.radii[b] + (hash2(seed, i, b, salt + 1) - 0.5) * R.widths[b] * 0.7;
+  // scattered across the border line (± scatter/2, at most 70 % of the blend band): a broken line, not a field
+  const spread = Math.min(R.widths[b] * 0.7, S.scatter);
+  const target = R.radii[b] + (hash2(seed, i, b, salt + 1) - 0.5) * spread;
   const rho = radiusAlong(th, target, seed);
   const x = Math.sin(th) * rho;
   const z = -Math.cos(th) * rho;
@@ -88,7 +90,7 @@ export function seamSpire(b: number, i: number, seed = CONFIG.game.seed): SeamSp
 
 // ─────────────────────────────── worker blocks ───────────────────────────────
 
-/** Spires per worker job (16 × 400 m ≈ 6.4 km of border). */
+/** Spires per worker job (16 × 500 m ≈ 8 km of border). */
 export const SEAM_BLOCK = 16;
 /** Floats per spire in a block: ax, az, h, r, yaw, leanX, leanZ, valid. */
 export const SEAM_STRIDE = 8;

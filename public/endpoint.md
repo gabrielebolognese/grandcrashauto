@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 115 · 2026-12-16
+Endpoint version: 116 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1448,11 +1448,11 @@ reaches NUKE CAM while it flies).
 
 ### U02 · Map 2.0: the biome map, teleport anywhere
 
-The map (N · pad MAP · phone MAP) now zooms out to the **whole world, about 500 km across**. The land is painted in
+The map (N · pad MAP · phone MAP) now zooms out to the **whole world, about 5,000 km across** (the rings are 10× bigger since 2026-12-16). The land is painted in
 the colours of its 27 biomes (W02): lilac violet forests, white salt flats, pink candy land, the dark neon realm with a
 glowing pink/cyan grid, voxel lands as a checkerboard, crystal fields that sparkle, volcanic land with lava veins.
 Up close the city and countryside keep their detailed colours; out in the weird rings the biome colour always shows.
-The four **ring borders** (4 · 12 · 30 · 70 km, wobbly) are dashed glowing lines in the ring colours (mint, peach,
+The four **ring borders** (40 · 120 · 300 · 700 km, wobbly) are dashed glowing lines in the ring colours (mint, peach,
 lilac, coral, neon pink), each named on the map: `RING 2 · UNCANNY · 12 km` means crossing outward enters ring 2.
 
 Every place is a pin and **nothing is locked**: the nearest site of each of the 27 biomes (ring-coloured pins),
@@ -1473,7 +1473,7 @@ about a second (behind a fade); a car on the ground waits until the ground under
 | Command | Effect |
 |---|---|
 | `map world` | opens the map with every ring and biome on screen (`map world 0.004` = your zoom) |
-| `map open [ppm]` · `map close` | open (optionally at a zoom, px per metre: 0.002 whole world … 0.3 city … 5 street) / close |
+| `map open [ppm]` · `map close` | open (optionally at a zoom, px per metre: 0.0002 whole world … 0.3 city … 5 street) / close |
 | `map center <x> <z> [ppm]` | centre on absolute coordinates; also `map center <place id / name / biome key> [ppm]` (selects it, card shown) or `map center me` |
 | `map zoom <ppm>` | zoom only |
 | `map pin <x> <z>` | drops the pin there and shows its card (biome, ring, distance); also `map pin <place>` |
@@ -1597,17 +1597,17 @@ River run: `river` (note the abs x z), then `fly jet at <x> <z> agl 40 speed 120
 ### W02 · Weirdness rings
 
 What it is: **the farther from Coastline, the stranger the world, and the direction decides how.** Five distance
-rings around the city: **0 realistic** (< 4 km: Lake City, farmland, temperate forest) · **1 dramatic** (4–12 km:
-alps, swamp, red desert, savanna, jungle, volcanic lands, arctic tundra) · **2 uncanny** (12–30 km: violet forest,
-mirror salt flats, giant mushrooms, crystal fields, floating isles) · **3 fantasy** (30–70 km: titan trees, bone
-wastes, candy land, neon titan forest, megastructures, clockwork plains) · **4 absurd** (70 km +, endless: giant's
+rings around the city, at a huge scale (10× bigger since 2026-12-16): **0 realistic** (< 40 km: Lake City, farmland, temperate forest) · **1 dramatic** (40–120 km:
+alps, swamp, red desert, savanna, jungle, volcanic lands, arctic tundra) · **2 uncanny** (120–300 km: violet forest,
+mirror salt flats, giant mushrooms, crystal fields, floating isles) · **3 fantasy** (300–700 km: titan trees, bone
+wastes, candy land, neon titan forest, megastructures, clockwork plains) · **4 absurd** (700 km +, endless: giant's
 table, voxel lands, storm realm, neon realm, neon metropolis, upside-down lands). Borders are warped and blended
-over hundreds of metres to kilometres, never walls. Crossing the Halcyon Sea barely counts as distance: its far
-shores are already ring 1 (jungle and savanna to the south, volcanic lands to the south-west, red desert to the
+over kilometres, never walls; each biome region spans tens to hundreds of km. Crossing the Halcyon Sea counts extra:
+its far shores (~20 km south / west of the city) are already ring 1 (jungle and savanna to the south, volcanic lands to the south-west, red desert to the
 south-east). About 3 % of each ring's land is a biome from the NEXT ring ("weirdness bleed": a lone titan-tree cell
 beyond the farmland). The same seed always gives the same map. Each new biome greets you with a title card; crossing
 into a new ring adds "ENTERING RING 2 · UNCANNY" and a ring-coloured glow at the screen edges. Every border from
-12 km outward carries a broken line of **fractured rock spires** (40–160 m, every ~400 m, glowing ring-coloured
+120 km outward carries a broken line of **fractured rock spires** (70–280 m, every ~500 m, glowing ring-coloured
 cracks). Shoot them, bomb them or crash into them: the upper segments topple away from the blow as huge tumbling
 rocks, a rubble pile and a glowing stump remain (Tab → World → Restore destruction rebuilds them).
 Until each biome's own look lands (W03 + B-specs), every biome renders like today's temperate land: the rings
@@ -1625,12 +1625,13 @@ Home bearings (0 = north, 90 = east; a biome is most common around its home, its
 
 | Command | Example / what it prints |
 |---|---|
-| `biome` | `biome: Violet forest (B14) · ring 2 uncanny · 72 % (28 % Mushroom forest) · 14.2 km from the city` |
+| `biome` | `biome: Violet forest (B14) · ring 2 uncanny · 72 % (28 % Mushroom forest) · 142 km from the city` |
 | `biome list` | all 27: id, icon, name, key, ring, distance and bearing of the nearest site from you |
 | `biome go <key\|id> [agl N] [jet\|car\|hero]` | `biome go violet agl 250` · `biome go B23 car` · teleports to the nearest site of that biome (default 400 m up in the Viper fighter, facing outward, deeper into the weirdness; `hero` falls back to on foot until the hero lands) |
 | `biome <key>` | one biome: ring, home bearing, nearest site (absolute x z) |
-| `ring` | `ring 2 (uncanny) · 14.6 km from the city · next border 30 km at bearing 041 in 15.8 km (into ring 3, fantasy) · inner border 12 km at bearing 220 in 2.4 km` |
+| `ring` | `ring 2 (uncanny) · 146 km from the city · next border 300 km at bearing 041 in 158 km (into ring 3, fantasy) · inner border 120 km at bearing 220 in 24 km` |
 | `teleport biome.<key>` | same as `biome go <key>` in whatever you are (Teleport menu → Biomes lists all 27 with ring and distance) |
+| `teleport ring.<1-4>` | just past the nearest border of ring 1 (dramatic, 40 km) … 4 (absurd, 700 km), 400 m up, facing outward (Teleport menu → Biomes: "Ring 3 · fantasy") |
 
 `gca.json().features.world` = `{ biome, name, id, ring, mix: { a, b, t, c, u }, distKm, camera: { biome, weight },
 lastChange, seam }` (`biome` = the key under you: `farmland`, `violet`…; `mix` = up to three blended biomes with
@@ -1638,10 +1639,11 @@ weights 1 − t − u / t / u; `camera` = the smoothed biome the title cards fol
 colliders, felled).
 
 Filmable scenes:
-- "Four rings in one flight": `rec on; day; weather clear; biome go farmland agl 600; wait 3` then fly north-east
-  (heading 040) at full throttle for ~90 s: farmland → swamp → violet forest → bone wastes, a title card at every border.
+- "Across a ring border": `rec on; day; weather clear; teleport ring.2; wait 3` then turn back toward the city and fly
+  at full throttle: the violet / crystal ring gives way to the dramatic one in a few km of blend, title card on the way
+  (the rings are far apart now: hop between them with `teleport ring.<n>` or `biome go <key>`).
 - "The threshold": `day; biome go violet agl 120`, turn back toward the city (heading opposite the arrival) and fly
-  low into the line of fractured spires at the 12 km border; fire into them or ram one.
+  low into the line of fractured spires at the 120 km border; fire into them or ram one.
 - "Across the Halcyon": `day; weather clear; fly jumbo at 0 2000 agl 300 speed 230 heading s; wait 70` — the far
   shore is already ring 1 (savanna / jungle: "ENTERING RING 1 · DRAMATIC").
 
@@ -1776,6 +1778,8 @@ Example: `perf reset; wait 10; perf` after setting up a heavy scene tells you wh
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v116 · 2026-12-16:** Weirdness rings are 10x bigger and 10x further apart: realistic land for 40 km around the city, dramatic from 40 km (right across the Halcyon Sea in the south and west), uncanny from 120 km, fantasy from 300 km, absurd beyond 700 km, each biome now tens to hundreds of km wide. Getting there stays instant: Tab -> Teleport -> Biomes (all 27 biomes plus new 'Ring 1-4' entries that drop you just past each border), the map zooms out to ~5,000 km (N, then wheel out or Home), or 'biome go <key>' / 'teleport ring.3'.
 
 - **v115 · 2026-12-16:** A pancaking tower now throws a rising dust billow off every crushed floor, so the cloud swallows the falling block and shows above the neighbouring buildings. Try: city blast ahead floor 2 power 40.
 

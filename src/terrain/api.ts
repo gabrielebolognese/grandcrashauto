@@ -58,8 +58,9 @@ declare module '../game/contracts' {
     /** W02: the camera's smoothed biome (null before the first terrain frame). */
     biomeHere?(): BiomeHere | null;
     /**
-     * W02: the nearest site of a biome (id 'B14' or key 'violet') to an ABSOLUTE point, within maxKm (default 150).
-     * ABSOLUTE result (dry land, the biome dominant there); cached per biome until the query point moves 5 km.
+     * W02: the nearest site of a biome (id 'B14' or key 'violet') to an ABSOLUTE point, within maxKm (default: every
+     * ring, ~1,900 km since the ×10 rings: `biomeSearchKm()` in gen/field.ts). ABSOLUTE result (dry land, the biome
+     * dominant there); cached per biome until the query point moves 5 km (or 5 % of the way to the site).
      */
     findBiome?(idOrKey: string, fromAx: number, fromAz: number, maxKm?: number): { ax: number; az: number; ring: number } | null;
     /** W02: every biome (G02 / U02 lists), sorted by id. */
