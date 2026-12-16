@@ -393,6 +393,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-103: desktop draw calls 120 → 136 in 41 lands (Z03: attribute with `perf/run.mjs` draw owners).
   The "letterbox after reset" frame is closed (HEALTH-148): F03 drops the bars instantly on `carReset`; bars in the
   `06-reset` frame = the take before SwiftShader ran the fade timer, or a new forced take (collapse / chain blast).
+- From HEALTH-298: phone draw calls 146 → 153 (> 150 budget) after B27 neon skyline + S01 wonders on the horizon
+  (only lands in between): attribute with perf/run.mjs draw owners (Z03 / Z07).
 - From HEALTH-148 (Z03 / Z04 / Z07 start here): triangles 446k → 531k desktop, 387k → 445k phone (300k budget), calls
   136 → 152 desktop, 128 → 139 phone (150 budget), programs 74 → 82, heap 218 → 240 MB. Suspects new in that smoke:
   P04 REAL sky planes (≤ 10 full models within 6 km on medium, `CONFIG.missiles.traffic.count`), S01 wonders in view

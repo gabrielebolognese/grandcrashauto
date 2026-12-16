@@ -20,6 +20,24 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-16 20:52 UTC · HEALTH-298 · main f984e21 smoked, static to 8a3b900 (endpoint v482) · YELLOW
+- Checks: build ok · smoke phone ok (drive, explode, wreck, reset; load 30 s) · smoke desktop INCONCLUSIVE: the
+  first screenshot starved at 95–100 % machine CPU, 3 GB free (smoke.mjs "machine saturated"); the page still
+  reached `driving` with no page error and an empty overlay · page errors none · overlay none · static
+  (`health.mjs --static --since 150181e`, 9 commits incl. X06 doomsday fields, H08 hero-blink, G12): endpoint ok
+  (v482 head, contiguous, §13 = 102 fragments) · 272 commands / aliases documented · registry ok · 115 `@keyframes`
+  unique · shared files add-only · no new backdrop-filter / lights / per-call allocation sites · 4 cross-lane
+  edits, all marked · doomsday fields / laser and hero-blink shift on `originShift`.
+- Perf (smoke, quality medium, phone) vs HEALTH-458: calls 146 → 153 (over the 150 phone budget) · triangles 461k →
+  473k · bodies 422 → 424 · heap 289 → 312 MB · programs 119 → 120. Desktop numbers taken mid-starve (141 calls,
+  397k tris at 01-start): not comparable.
+- Broke: nothing. Cosmetic: in the orbit view after an explosion, three horizon place labels (Sulphurcrow, Clov
+  Water, Larch Harbour) overlap each other (`.smoke/health/mobile-04-explode.png`).
+- Action: none. The HEALTH-446 BLOCKED alert is closed (HEALTH-458 landed its leftovers without the blackout files).
+- Watch: phone draw calls 153 > 150, new since HEALTH-458 = only B27 neon skyline (15fdf38) and S01 wonders on the
+  horizon (f984e21) in view from the city (Z03 / Z07: attribute with `perf/run.mjs` draw owners) · desktop smoke
+  must pass on a quieter machine next run.
+
 ## 2026-12-16 20:50 UTC · HEALTH-458 · main 150181e (endpoint v473) · GREEN
 - Checks: build ok · smoke desktop + phone ok (drive, explode, wreck, reset; loads 74 / 27 s, machine 83 % CPU, 2 GB
   free) · page errors none · overlay none · endpoint ok (v473 head) · commands FAIL → fixed: X06 alias `doom` was

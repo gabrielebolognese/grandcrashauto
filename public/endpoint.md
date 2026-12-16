@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 484 · 2026-12-16
+Endpoint version: 485 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6556,6 +6556,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v485 · 2026-12-16:** Integration health run: build and phone smoke pass, every command documented, no new errors; no gameplay change.
 
 - **v484 · 2026-12-16:** Coastline Motors replaces the old garage building right behind the spawn: a glass showroom with turning display cars, a neon sign and a paint booth. Smash through the glass at speed (showroom smash), drive through the paint booth for a random two-tone job, or stop inside and press F / SHOWROOM to pick ANY vehicle (buses, monster trucks…) on the new Showroom tab and drive out of the side door.
 
