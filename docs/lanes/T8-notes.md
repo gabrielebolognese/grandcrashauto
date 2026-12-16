@@ -327,7 +327,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - H01 basic forms (fallback only: H04 owns them through `formSource` when its feature is on): 1/2/3 = gold / blue /
     violet = speed × 1.6 / 2.4 / 3.6 + ki colour + aura motes.
     Slam (E with nothing to grab, Q): air = meteor dive (ap.land), ground = stomp. Blink (V) = to the crosshair.
-    Burst (X) = D01 explosion + F02 pure ring. Puppet (G) = `heroPlanes.pickPlane()`. Orb (4) = cosmetic until H07.
+    Burst (X) = D01 explosion + F02 pure ring. Puppet (G) = `heroPlanes.pickPlane()`. Orb (4) = H07's power when loaded (H01's cosmetic gather otherwise).
   - Audio: Sfx `heroPunch / heroCrack / sonicBoom / heroLand / heroBlink`, `src/audio/HeroWind.ts` (pink band + brown
     rumble by speed), listeners in Audio.ts (heroAction kinds, heroBoom, heroLand). NpcSystem `nearestPerson()`.
   - Cinematics: landings > 160 m/s = slow-mo + a 1.5 s low hero shot (`landingShot`, a HeroCamera override, ends on
@@ -509,6 +509,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: Sfx `decompress` (crack, ear pop, falling howl band, debris); heroAction kinds board / cabinPunch / smashOut /
     burstUp / ripWing / nosedive / blinkOut / bowl / rescue (Audio.ts).
 
+- **H07 Sky Orb** (2026-12-16; A + B landed inside the wildfire land v467 by an earlier session, slice C after).
+  `src/features/hero-orb/` (feature `heroOrb`, slot postCamera −1.45, `ctx.features.heroOrb`, HeroPower priority 12):
+  `OrbSystem.ts` (gather / throw / flight / contact (skySurface ring + `intersectionsWithShape` ball every 2nd step +
+  sky planes every 4th) / detonate = F01 huge `fx.blast` (D01 first) + F02 ring 4 r + D04 crater 0.6 D + C03 + trees
+  + planes `breakAt` + slow-mo + wide cam + embers + rim smoke; W07 sky preset 'heroOrb' via `env.pushSkyOverride`,
+  DimVeil fallback; `powerSurge` / `orbBlast` events), `Well.ts` (gravity well), `visuals.ts` (SkyOrbMesh, DomeMesh,
+  ThreadMesh = its own instanced streamers, NOT fx.addStreamer), `Sea.ts` (slice C: water burst → `waterWall` ring +
+  5 crests at 70 m/s; ships with a body in the ring (any burst) → rail ships `grab()` + `release(shove, heel)`, free
+  hulls setLinvel/angvel; far / impostor ships skipped), volcano (`eruption.volcanoes` within 1.6 craterR →
+  `erupt(id, 'paroxysm')`: E01's own hitParoxysm is 300 m, the 180 m dome only wakes an eruption), cloud hole =
+  optional `env.cloudHole?(ax, az, r, s)` declared in hero-orb/types.ts (asked T3). Audio: src/audio/HeroOrbSound.ts.
+
 ## Gotchas
 - **`fx.flash` / kit.flash: peak is CANDELA (explosions 1500+), decay is 1/s (7 typical)**; the light dies below 0.5 cd.
   H01 had peaks of 3–14 with decay 0.08–0.25 (invisible, slots held ~30 s): fixed in H02. VehicleFx still has 7 / 16.
@@ -537,6 +549,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H07 open (nothing seen on screen, build rule): tune live in ?debug `heroOrb.*` (sea.push/roll/heavyK if liners
+  flip or dinghies don't, blast.glow, threads.rate). Cloud hole waits on T3 (`env.cloudHole`). If the rail-ship grab
+  of a ring-rolled ship misbehaves, gate `Sea.roll` to `isDynamic()` bodies only.
 - H06 (nothing seen on screen, build rule; no smoke run: every HUD button has visible(), bindings checked by hand): tune
   in ?debug `heroCabin.*` (boardRange, swoopSpeed, entryIn/Up, punchReach, breachPull/Time, holeOut, burstSpeed,
   ripHold/Delay, blinkSide/Up, diveGamma, crashUp, bowlSpeed, rescueHold). If a torn seat stays drawn (or a hole opens
@@ -568,7 +583,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   FL.IMPACT size in beamFrame; muzzle star is capped at 4 m on purpose (camera right behind).
 - H01 (not seen on screen, build rule): tune live in ?debug `hero.*` (camAir/camBoost/camLag, turnFast, accel, brake,
   windLevel). If the `heroLand` clip pose looks off, it is `buildHeroLand()` in src/npc/clips.ts (keyed reachW/legToW).
-  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09), a real Sky Orb (H07).
+  Not done: ships in the soft lock (SH01), ragdoll-ish 'knocked' mode (H09).
 
 - H05 open: nothing of slice D was seen on screen (build rule; no smoke run: it is inert until E / G / commands):
   tune live in ?debug `heroPlanes.ships.*` (lift / carry / throw per type, hands, sway, drainRate, letGo, dive*,

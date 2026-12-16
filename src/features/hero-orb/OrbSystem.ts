@@ -16,6 +16,7 @@ import type { HeroActionKind } from '../hero-planes/types';
 import { ORB } from './config';
 import type { HeroOrbApi, OrbPhase } from './types';
 import { DimVeil, DomeMesh, SkyOrbMesh, ThreadMesh } from './visuals';
+import { OrbSea } from './Sea';
 import { OrbWell } from './Well';
 
 const TAU = Math.PI * 2;
@@ -121,6 +122,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
   private threads: ThreadMesh | null = null;
   private veil: DimVeil | null = null;
   private readonly well: OrbWell;
+  private readonly sea: OrbSea;
   private offs: (() => void)[] = [];
   /** Feature clock (game time): shaders, threads. */
   private clock = 0;
@@ -178,6 +180,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
   private treeN = 0;
   private emberLeft = 0;
   private emberAcc = 0;
+  private smokeAcc = 0;
   private fizzleT = -1;
   private fizzleR = 0;
   private readonly fizzleAt = new THREE.Vector3();
@@ -208,6 +211,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
 
   constructor(readonly ctx: GameContext) {
     this.well = new OrbWell(ctx);
+    this.sea = new OrbSea(ctx);
   }
 
   // ───────────────────────────── lifecycle ─────────────────────────────
@@ -270,6 +274,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
       v.z -= dz;
     }
     this.threads?.shift(dx, dz);
+    this.sea.shift(dx, dz);
   }
 
   // ───────────────────────────── the power: actions ─────────────────────────────
@@ -654,9 +659,26 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
     ctx.game.holdTimeScale('heroOrb', B.slow);
     this.slowLeft = B.slowS;
     this.blastCam();
-    // 9. the aftermath: embers rising from the bowl for 20 s
+    // 9. the aftermath: embers rising from the bowl for 20 s (+ smoke off the rim)
     this.emberLeft = air ? 0 : ORB.after.embers;
     this.emberAcc = 0;
+    this.smokeAcc = 0;
+    // 10. the sea: a ring curtain + crests rolling out, ships in the ring heeled over / capsized
+    try {
+      // skySurface = the sea level over water: the ring curtain stands on it
+      this.sea.start(this.groundAt, g, water && !air, D, ring, this.kit());
+    } catch (err) {
+      reportError('[heroOrb] sea failed', err);
+    }
+    // 11. a volcano's throat: E01 blows the mountain (paroxysm), far beyond what the D01 hit alone wakes
+    if (!water) this.volcano(at);
+    // 12. the aftermath sky: a hole punched in the cloud deck over the bowl, closing over a minute
+    try {
+      const off = ctx.origin.offset;
+      ctx.env.cloudHole?.(at.x + off.x, at.z + off.z, ORB.after.cloudHoleK * D, ORB.after.cloudHole);
+    } catch (err) {
+      reportError('[heroOrb] cloud hole failed', err);
+    }
     ctx.events.emit('orbBlast', { position: at, radius: D, ring, orb: R, water, air });
     this.emit('orbBlast', at, 1, water ? 1 : 0, D);
     ctx.events.emit('toast', { text: `☀ Sky Orb: ${Math.round(D)} m dome${what === 'plane' ? ' (it hit a plane)' : air ? ' (air burst)' : water ? ' on the water' : ''}`, ms: 2200 });
@@ -708,6 +730,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
     if (this.phase === 'blast' || this.blastT >= 0) this.blastFrame(dt, realDt, oct);
     else dome.hide();
     if (this.emberLeft > 0) this.embers(dt);
+    this.sea.update(dt, this.kit());
   }
 
   private gatherFrame(dt: number, realDt: number, oct: number): void {
@@ -903,6 +926,54 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
       s.heat = 1.3;
       s.tint(1, 0.62 + 0.25 * this.col[1], 0.32 + 0.3 * this.col[2], 1);
       k.glow.emit(s, k.time);
+    }
+    // smoke curling off the bowl's rim (a few big slow puffs)
+    this.smokeAcc += dt * ORB.after.smokeRate * k.q * fade;
+    let m = 0;
+    while (this.smokeAcc >= 1 && m < 2) {
+      this.smokeAcc -= 1;
+      m++;
+      const a = Math.random() * TAU;
+      const r = rc * rr(0.55, 1.05);
+      s.reset();
+      s.x = this.groundAt.x + Math.cos(a) * r;
+      s.z = this.groundAt.z + Math.sin(a) * r;
+      s.y = this.groundAt.y + rr(1, 6);
+      s.vx = k.wind.x * 0.4 + rr(-1, 1);
+      s.vy = rr(3, 6);
+      s.vz = k.wind.z * 0.4 + rr(-1, 1);
+      s.ay = 0.4;
+      s.drag = 0.25;
+      s.turb = 0.6;
+      s.life = rr(7, 11);
+      const sz = rr(6, 11) * (0.5 + D / 300);
+      s.size0 = sz * 0.5;
+      s.size1 = sz * 2.4;
+      s.rot = rr(0, TAU);
+      s.spin = rr(-0.15, 0.15);
+      s.cell = Math.random() < 0.5 ? CELL.SMOKE_A : CELL.SMOKE_B;
+      s.ramp = RAMP.SMOKE_DARK;
+      k.main.emit(s, k.time);
+    }
+  }
+
+  /** A burst in (or just over) a volcano's crater: E01 blows the summit off (paroxysm; it escalates a running one). */
+  private volcano(at: THREE.Vector3): void {
+    const er = this.ctx.features.eruption;
+    if (!er) return;
+    try {
+      const off = this.ctx.origin.offset;
+      const ax = at.x + off.x, az = at.z + off.z;
+      const V = ORB.volcano;
+      for (const rec of er.volcanoes(ax, az, 3000)) {
+        const dx = rec.ax - ax, dz = rec.az - az;
+        if (dx * dx + dz * dz > (rec.craterR * V.craterK) ** 2 || at.y > rec.rimY + V.rimUp) continue;
+        const r = er.erupt(rec.id, 'paroxysm', 0.8);
+        if (!r.startsWith('error')) this.ctx.events.emit('toast', { text: `☀ The orb went down ${rec.name}'s throat: PAROXYSM`, ms: 2800 });
+        return;
+      }
+    } catch (err) {
+      reportError('[heroOrb] volcano failed', err);
     }
   }
 
@@ -1159,6 +1230,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
     this.orb?.hide();
     this.dome?.hide();
     this.threads?.clear();
+    this.sea.stop();
   }
 
   private kit(): FxKit | null {
@@ -1237,6 +1309,7 @@ export class OrbSystem implements FeatureSystem, HeroOrbApi {
       dim: Math.round(this.dim * 100) / 100,
       armed: this.armed,
       well: { bodies: this.well.bodies, people: this.well.people, planes: this.well.planes },
+      shipsRolled: this.sea.rolled,
       ...this.stats,
       maxRadius: Math.round(this.stats.maxRadius),
       lastDome: Math.round(this.stats.lastDome),

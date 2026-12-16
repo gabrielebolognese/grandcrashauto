@@ -46,3 +46,13 @@ declare module '../../core/events' {
     orbBlast: { position: THREE.Vector3; radius: number; ring: number; orb: number; water: boolean; air: boolean };
   }
 }
+
+declare module '../../game/contracts' {
+  interface IEnvironment {
+    /**
+     * H07 (optional, env/clouds owner): punch a cloud-free disc of radius r (m) in the cloud layer centred at the
+     * ABSOLUTE point (ax, az); it closes again over `seconds`. Skipped when absent.
+     */
+    cloudHole?(ax: number, az: number, r: number, seconds: number): void;
+  }
+}

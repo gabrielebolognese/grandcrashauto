@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 471 · 2026-12-16
+Endpoint version: 472 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3608,7 +3608,7 @@ die), **a shock ring rolls out to 4 radii (400 m)** flattening trees, flipping c
 the ring are thrown, sky planes within 600 m are torn apart, **slow-mo 0.35 for 1.5 s** and a **wide shot from 2.5 dome
 radii on the hero's side**. Then **a smoking crater bowl (0.6 × the dome: 108 m)** where the block was, **glowing
 embers drifting up out of it for 20 s** like snow falling upward, and **the sky comes back within 2.4 s**. On water: no
-crater, a water roar and the ring. Contact high on a tower / a plane = an air burst (no crater).
+crater: **a ring wall of water rises round the dome and a train of crests rolls out to 4 radii**; every ship in the ring (on water or from a quay burst) is **shoved outward and heeled over when the crest reaches her: boats capsize, a liner lurches**. **Down a volcano's throat** (within ~1.6 crater radii): E01 blows the mountain (paroxysm). The bowl smokes off its rim while the embers rise, and the burst punches a hole in the cloud deck above it (closing over 60 s) where the clouds support it. Contact high on a tower / a plane = an air burst (no crater).
 
 Controls: PC **hold 4** (≥ 1 s, full at 4 s), aim with the mouse, release = throw · right mouse while holding = drop.
 Pad **hold D-pad ↑ (SPECIAL3)**, release = throw · ALT while holding = drop. Phone **POWER long-press → ☀ SKY ORB**,
@@ -3625,7 +3625,7 @@ at once.
 | `hero status` | adds `{ orb: radius \| null, orbPhase: idle\|gather\|fly\|blast, orbCharge, orbLastDome }` (`orb` reaches 100 at a full base-form gather) |
 
 `gca.json().features.heroOrb` = `{ phase, radius, gatherT, charge, speed, travelled, center: [x, y, z] absolute, dome,
-blastT, dim, armed, well: { bodies, people, planes }, orbs, blasts, fizzles, maxRadius, lastDome, lastReached }`
+blastT, dim, armed, well: { bodies, people, planes }, shipsRolled, orbs, blasts, fizzles, maxRadius, lastDome, lastReached }`
 (`lastReached` = destructibles D01 reached). Events: `orbBlast { position, radius, ring, orb, water, air }`,
 `powerSurge { position, radius, strength, seconds, source }`; `heroAction` kinds `orb`, `orbThrow`, `orbBlast`,
 `orbFizzle`. God menu → Chaos → Hero → ☀ Sky Orb.
@@ -6379,6 +6379,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v472 · 2026-12-16:** The Sky Orb (hero, hold 4) now raises a ring wall of water and rolling crests on the sea that heel over and capsize ships in the ring, blows a volcano apart when thrown down its crater, and leaves its bowl smoking. Try: hero orb drop over the harbour, or hero orb charge 4 at a volcano.
 
 - **v471 · 2026-12-16:** In the neon metropolis a blackout now kills the neon road lines too, and the chaos director can black out the city by blowing a substation (chaos event blackout, or Tab → Chaos → Trigger now → City blackout).
 

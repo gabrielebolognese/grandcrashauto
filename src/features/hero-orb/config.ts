@@ -104,6 +104,25 @@ export const ORB = defineFeatureConfig('heroOrb', {
     embers: 20,
     emberRate: 40,
     cloudHole: 60,
+    /** Cloud hole radius in dome radii (env.cloudHole, when the clouds support it). */
+    cloudHoleK: 2.2,
+    /** Smoke columns rising from the bowl rim (fx smoke puffs per second while the embers last). */
+    smokeRate: 6,
+  },
+  sea: {
+    /** Ring crest speed on the water (m/s, game time), crests after the first curtain, seconds between them. */
+    speed: 70,
+    crests: 5,
+    every: 0.55,
+    /** Ship shove: outward Δv (m/s) and heel rate (rad/s) at the dome edge; mass softening (√tonnes). */
+    push: 9,
+    roll: 1.4,
+    heavyK: 60,
+  },
+  volcano: {
+    /** A burst within this × the crater radius (and ≤ rimUp m over the rim) blows the mountain (E01 paroxysm). */
+    craterK: 1.6,
+    rimUp: 400,
   },
   /** Orb brightness (HDR multiplier). */
   glow: 1,
