@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 251 · 2026-12-16
+Endpoint version: 252 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2614,6 +2614,42 @@ Scenes:
   downhill and drops off the ledge (an altiport's `airport-<id>-rwy` place is the TOP end, facing down the slope).
   Altiports are ring-1+ airports (40 km+ from the city): `airports 30 altiport` lists the ones around you.
 
+### S07 · Chain-reaction sites
+
+**Chain reactions** — places built to blow up beautifully. `chains` lists the **refineries** (distillation columns,
+pipe racks, three rows of big white tanks, LPG spheres, a flare stack with a constant flame), **fuel depots** (bunded
+rows of tanks, LPG spheres, a truck loading rack), **fireworks factories** (five sheds, a yard of 60 crates, an
+earth-covered magazine), **power plants** (two 120 m cooling towers, turbine hall, boiler, a 160 m chimney, a
+transformer yard) and the **gas station at every highway rest stop** (canopy, 4 pumps, a buried tank). Lattice sites
+sit about one per 10–15 km of realistic land on a level gravel yard with their own access road; one of each kind is
+guaranteed within ~3–17 km of the city (fireworks within 9 km).
+
+**One spark is enough:** any hit (a missile, a bomb, gunfire, a crash into a pump, a burning truck, a neighbour's
+blast) lights a node. It burns (flames, smoke, a venting jet of sparks in its last second), then explodes and lights
+its neighbours: the reaction walks the whole site for ~30 s (refinery ~40 s, gas station ~14 s), at most 3 big
+blasts per second, with burning fuel pools, flying tank roofs, hot shell plates, a pipe blast racing along every rack,
+distillation columns toppling, the gas station canopy dropping onto the pumps (the buried tank goes up last) and the
+cooling towers telescoping down into their own dust. The first big blast dips into slow motion; a smoke column rises
+over the site. Burnt sites stay burnt (charred wrecks) while loaded; `chains reset`, Reset destruction or leaving the
+area rebuilds them.
+
+Commands:
+- `chains` → nearest sites first: `id · name · distance · nodes: intact / burning / exploded` (+ not-loaded lattice
+  sites with their key). State: `gca.json().features.chains.sites` = `[{ id, kind, name, dist, nodes, intact, burning, exploded, active }]`.
+- `chain ignite <id|nearest|refinery|depot|fireworks|power|gas> [node #|tank|sphere|column|pump|crate|magazine|…]`
+  → lights it (default: the node that walks the longest). `chain info <id>` → node counts per kind, walk depth.
+- `chain go <id|refinery|depot|fireworks|power|gas> [air]` → teleport to the site's gate facing it (`air`: 600 m
+  out, 250 m up). Places: Teleport → Sites (💥 `chain-<key>`), 💥 pins on the map.
+- `chain watch [id]` (also `watch chain`) → director orbit over the burning (or nearest) site for 35 s.
+- `chains reset` → rebuild every burnt site. `chain dump` / `spawn chain.dump` → a fuel dump (6 tanks + a pipe
+  rack) 70 m ahead, anywhere.
+- Targets: `target refinery`, `fly hammerhead target refinery in 12`, `target fireworks`, `target gas station`,
+  `target power plant` (aim = the next intact big node).
+- Map: a burning site glows on the chaos layer, e.g. `Refinery · 12/40`.
+
+Filmable scene — "Refinery unzips": `chain go refinery air; wait 8; chain ignite refinery; wait 1; watch chain`,
+film 40 s. Or by hand: `fly hammerhead target refinery in 12` and fire a missile into the first tank.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -3518,6 +3554,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v252 · 2026-12-16:** Refineries, fuel depots, fireworks factories and power plants now stand on gravel yards near the city (and a gas station at every highway rest stop): hit one tank and the fire walks the whole site for ~30 s. Try: chain go refinery air, then chain ignite refinery (Tab → World → Chain sites, Teleport → Sites 💥).
 
 - **v251 · 2026-12-16:** Typing 'titan fell nearest e' fells the nearest horizon giant again (alias of 'giant'); the far-north titan trees keep their own 'titans …' commands. Fixes the health check (undocumented alias).
 

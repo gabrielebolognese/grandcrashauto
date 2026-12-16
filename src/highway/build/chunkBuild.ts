@@ -36,6 +36,19 @@ export interface AmbientSpotSpec {
   benches: { x: number; y: number; z: number; yaw: number }[];
 }
 
+/** S07: a gas station forecourt (ABSOLUTE ground centre, unit road direction f, unit outward o): a chain site. */
+export interface GasSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  fx: number;
+  fz: number;
+  ox: number;
+  oz: number;
+  name: string;
+}
+
 export interface ChunkOut {
   main: GeoBuf;
   lamp: GeoBuf;
@@ -46,6 +59,8 @@ export interface ChunkOut {
   neon: GeoBuf;
   cols: ColliderSpec[];
   ambient: AmbientSpotSpec[];
+  /** S07: gas station forecourts (the chain feature builds canopy, pumps and the buried tank as a chain site). */
+  gas: GasSpec[];
 }
 
 // ───────────────────────────── palette (linear RGB) ─────────────────────────────
@@ -205,6 +220,7 @@ export class ChunkBuilder {
       neon: new GeoBuf(anchor[0], anchor[1], anchor[2], false, true),
       cols: [],
       ambient: [],
+      gas: [],
     };
     this.style = roadStyle(r.style);
     this.neon = this.style.markings === 'neon';
@@ -1568,26 +1584,13 @@ export class ChunkBuilder {
       g.box(this.t3[0], yb + 2.3, this.t3[2], fx, fz, 0.08, 1.0, 8, C_GLASS);
       void win;
     }
-    // fuel canopy + pumps
+    // S07: the fuel canopy, pumps and buried tank are a chain site (src/features/chain): canopy drops, pumps pop
     {
-      const c = at(mid + 30, rs.lOff + 22, 5.6);
-      g.box(c[0], c[1], c[2], fx, fz, 6.5, 0.35, 8.5, C_CREAM);
-      const t = at(mid + 30, rs.lOff + 22, 5.95);
-      g.box(t[0], t[1], t[2], fx, fz, 6.6, 0.12, 8.6, C_CORAL);
-      for (const dl of [-4.5, 4.5])
-        for (const ds of [-6.5, 6.5]) {
-          const p = at(mid + 30 + ds, rs.lOff + 22 + dl, 2.75);
-          g.box(p[0], p[1], p[2], fx, fz, 0.22, 2.75, 0.22, C_WHITE);
-          this.out.cols.push({ type: 'cuboid', c: [p[0], p[1], p[2]], h: [0.22, 2.75, 0.22], fx, fz, pitch: 0, tag: TAG_METAL });
-        }
-      for (const ds of [-3, 3]) {
-        const p = at(mid + 30 + ds, rs.lOff + 22, 0.8);
-        g.box(p[0], p[1], p[2], fx, fz, 0.35, 0.8, 0.55, C_PEACH);
-        this.out.cols.push({ type: 'cuboid', c: [p[0], p[1], p[2]], h: [0.35, 0.8, 0.55], fx, fz, pitch: 0, tag: TAG_METAL });
-      }
-      // canopy light panel (emissive at night)
-      const lp = at(mid + 30, rs.lOff + 22, 5.22);
-      this.out.lamp.box(lp[0], lp[1], lp[2], fx, fz, 4.5, 0.04, 6.5, [1, 1, 1], 0, false);
+      const c = at(mid + 30, rs.lOff + 22, 0);
+      const cx = c[0], cy = c[1], cz = c[2];
+      const q = at(mid + 30, rs.lOff + 32, 0);
+      const ol = Math.hypot(q[0] - cx, q[2] - cz) || 1;
+      this.out.gas.push({ id: `gas:${rs.id}`, x: cx, y: cy, z: cz, fx, fz, ox: (q[0] - cx) / ol, oz: (q[2] - cz) / ol, name: rs.name });
     }
     // picnic tables + trees on the grass strip
     const benches: { x: number; y: number; z: number; yaw: number }[] = [];

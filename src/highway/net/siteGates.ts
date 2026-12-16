@@ -6,6 +6,8 @@ import type { StructureSite } from '../../features/structures/types';
 // corridors, the network worker, the main thread) must see the same types. TODO(W05): its sites registry globs every
 // feature gen.ts itself (same list in every worker); this import is then redundant but harmless.
 import '../../features/wonders/gen';
+// S07: the chain-reaction site types (refinery, depot, fireworks, power plant) register here too: same list in every thread.
+import '../../features/chain/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

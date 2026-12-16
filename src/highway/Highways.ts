@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups } from '../core/Physics';
+import { reportError } from '../core/debugOverlay';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
@@ -51,6 +52,8 @@ interface ChunkRec {
   physQueued: boolean;
   ambient: number[];
   ambientSpecs: ChunkOut['ambient'];
+  /** S07: gas station chain sites this chunk registered (removed on unload). */
+  gas: string[];
   anchor: [number, number, number];
   /** R01-b: country chunks keep their pavement arrays here and draw through their chunk group's merged mesh */
   geo: { pos: Float32Array; nor: Float32Array; col: Float32Array } | null;
@@ -776,7 +779,7 @@ export class Highways implements IHighways {
       const mi = (i0 + i1) >> 1;
       rec.chunks.push({
         key: `${r.key}#${k}`, rec, k, i0, i1, minX: minX - pad, minZ: minZ - pad, maxX: maxX + pad, maxZ: maxZ + pad,
-        state: 'idle', meshes: [], cols: null, body: null, physQueued: false, ambient: [], ambientSpecs: [],
+        state: 'idle', meshes: [], cols: null, body: null, physQueued: false, ambient: [], ambientSpecs: [], gas: [],
         anchor: [Math.round(r.x[mi] / 256) * 256, Math.round(r.y[mi]), Math.round(r.z[mi] / 256) * 256],
         geo: null, group: null,
       });
@@ -898,6 +901,18 @@ export class Highways implements IHighways {
     }
     const dA = performance.now() - tA;
     if (dA > (this.jobMax['npc'] ?? 0)) this.jobMax['npc'] = dA;
+    // S07: the rest stop's forecourt becomes a chain site (canopy, pumps, buried tank)
+    const chain = this.ctx.features.chain;
+    if (chain && out.gas.length) {
+      for (const g of out.gas) {
+        try {
+          chain.addGasStation(g.id, g);
+          c.gas.push(g.id);
+        } catch (err) {
+          reportError('[highways] gas station failed', err);
+        }
+      }
+    }
     this.farSig = -1; // far ribbon gets a hole here on its next rebuild
   }
 
@@ -970,6 +985,8 @@ export class Highways implements IHighways {
     c.cols = null;
     for (const id of c.ambient) this.ctx.npcs?.removeAmbientSpot?.(id);
     c.ambient = [];
+    for (const id of c.gas) this.ctx.features.chain?.removeGasStation(id);
+    c.gas = [];
     c.state = 'idle';
     c.physQueued = false;
   }
