@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 121 · 2026-12-16
+Endpoint version: 122 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -104,7 +104,7 @@ ffmpeg -i ref.mp4 -vf "fps=2,scale=480:-2,tile=4x4" -frames:v 1 ref-sheet.jpg
   wreck, never cut away: the camera shakes and is **shoved away from the fireball** for half a second (the closer
   and bigger the blast, the harder), so near misses read on screen. Filmable: drive past a car and blow it up with a
   sticky bomb or a rocket at 5–10 m; the shot stays on you and flinches.
-- **Sky traffic:** jumbos, airliners, private jets and a few prop planes always fly across the area in different directions, at their own heights. They show on the map, and each one is a real plane that breaks apart, falls and crashes when hit.
+- **Sky traffic (P04 busy skies):** hundreds of flights — jumbos, airliners, private jets, prop planes and fighter pairs — fly routes between airports across the world, each with a flight number, destination and people on board. They all show on the map; the nearest are real planes that break apart, fall and crash when hit, farther ones are instanced impostors with blinking strobes. Any id works at any distance (an action promotes the plane on demand), and `board` puts you at any one's controls.
 - **Missiles and nukes:** 6 air-defence **turrets**, all up in the mountains north and east of the city (none in the city), each a teleport place. A turret is a pedestal with a rotating head and a launcher box:
   - **Twin turret:** 2 big missiles side by side; S fires one, ALL fires both.
   - **Quad turret:** 4 missiles in a square.
@@ -227,7 +227,8 @@ With the stick centred, the assists hold the flight path and keep the wings leve
 
 | Command | Effect |
 |---|---|
-| `traffic` | lists the sky planes: #number, type, height, heading, speed, distance |
+| `traffic` · `traffic 50` · `traffic count` · `traffic density 0..3` | the nearest 20 (or 50) sky planes of any tier: #number (`*` = a real plane now), type · flight · destination, people on board, height, heading, speed, distance · the totals · sky density off / light / normal / busy / holiday (P04) |
+| `board nearest` · `board 3` · `board jumbo` | take that sky plane's controls at its altitude and speed (P04) |
 | `sites` | lists the turrets: id, kind, missiles ready |
 | `shoot nearest` · `shoot 3` | into the control room of the best turret (the nearest ready one, or `from twin|quad|octo|nuke` or a turret id), aimed and locked, and fires. Options: `2` (missiles) · `all` (salvo) · `spread` (different spots) · `aim nose|front|middle|rear|tail|left|right|engine` (where the first one hits). The camera rides behind the first missile, then watches the plane go down |
 | `shoot` (already in a control room) | fires again with the same rule |
@@ -1286,6 +1287,55 @@ slow, autopilot, cineT, handT, lock, kills }` while it runs (`phase`: `pursue` �
 Proven scene, "Shoot it down": `fly wraith agl 1800 speed 900 kmh; wait 1; shootdown nearest; wait 45; trigger 2.5;
 wait 2; watch hit` (poll `fstate intercept` and fire as soon as `phase` is `yours`; ≈ 60–80 s of footage).
 
+### P04 · Busy skies (hundreds of planes, any of them boardable)
+
+The sky is never empty: **hundreds of flights** (airliners 40 %, jumbos 20 %, private jets 20 %, prop planes 12 %,
+fighter pairs 8 %) fly routes between airports and far destinations across the endless world. Each has a stable id, a
+flight number / callsign / registration, a destination and people on board ("Airliner · SW 214 · to Cloud Atoll",
+"👥 168 on board"). Three tiers by distance from the camera:
+
+- **real** (< 6 km, the nearest 6 / 10 / 14 by quality + up to 4 pinned): full planes with colliders and breakup —
+  missiles, nukes, bolts, meteors and collisions tear them apart exactly like your own plane;
+- **impostors** (6–25 km, 12 km on low): instanced low-poly planes with **blinking strobes, red / green nav lights and
+  red beacons** (the night sky crawls with moving stars), lit cabin windows at night, 1.6× bigger beyond 12–18 km;
+- **data** (out to 20 / 30 / 40 km): map glyphs, targets for every command.
+
+**Ids work at any distance**: every action (`shoot`, `shootdown`, `ram`, `watch`, `nuke`, `board`, map buttons, a lock,
+a bolt) **pins** the flight: it is promoted to a real plane at once (allow ~1 s before filming its close-up) and stays
+real 120 s after the last action. Promotion / demotion happens at 6 / 7.6 km, so the swap is invisible. Reset (R)
+does not touch the sky; a hit plane's slot refills with a new flight after 20 s.
+
+- **Board** (new): take any sky plane's controls — it leaves the sky and you fly it from its exact altitude, heading
+  and speed (from the car, on foot, as the hero, or from another plane). Map card **🛫 Board**, god menu World → Sky
+  traffic → "Board the nearest sky plane", or `board`.
+- **Density** (god menu World → **Sky traffic**): Off / Light / Normal / Busy / Holiday rush (× 0, 0.5, 1, 2, 3 of
+  120 / 220 / 400 flights by quality). Saved.
+- **News ticker** (surprise): a plane going down reads like breaking news — "📰 BREAKING · SW 214 to Cloud Atoll · 168
+  on board is going down"; a nuke through a busy corridor rolls the victims into one line.
+- **Nukes catch the neighbours**: every flight inside the shock wave (1.8 km) is promoted and breaks up, whatever its tier.
+- **Pilotless planes** (Spawn → Sky planes → `plane.<type>`): a plane in the air with nobody at the controls — straight
+  on, sinking 2 m/s, until it hits something.
+
+| Command | Effect |
+|---|---|
+| `traffic` · `traffic 50` · `traffic all` | the nearest 20 / 50 / every flight (any tier): `#12* Airliner · SW 214 · to Cloud Atoll · 168 on board · 2140 m · hdg 270° · 540 km/h · 3.2 km` (`*` = a real plane right now). Alias `sky` |
+| `traffic real` | only the real planes |
+| `traffic count` | `312 flights in the sky · 10 real planes · 141 impostors · density 1 (Normal)` |
+| `traffic density 2` · `traffic density holiday` · `traffic density off` | 0–3 or off / light / normal / busy / holiday |
+| `traffic route 12` · `traffic info 12` | the ABSOLUTE route ahead of flight 12 · its full record (JSON) |
+| `board nearest` · `board 12` · `board jumbo` | take its controls (mode becomes `plane`, same type, altitude ±5 m, same speed) |
+| `shoot 12` · `shootdown 12` · `ram 12` · `watch 12` · `nuke 12` | as before, now for any id at any distance |
+
+`gca.json().features.skytraffic` = `{ flights, real, impostors, density }`. Events: `skytraffic.boarded {id, type}`,
+`skytraffic.down {id, type, flightNo, dest, pax, ax, az}`. For other features: `ctx.skyTraffic` (byId / all / pin /
+control / markHit / damage / remove / adopt / board / info / route / count / density) and
+`missiles.damageSkyPlane(id, part, energy)`.
+
+Proven scene, "Corridor chain": `fly jumbo agl 1800; traffic density 3; wait 3; nuke nearest; watch nuke` (the shock
+wave takes the neighbours too; ≈ 25 s). "Night of stars": `night; traffic density holiday; become foot; wait 3` then
+look up (strobes everywhere), `shootdown nearest` turns one into a falling fireball. "Hijack": `traffic` (pick a jumbo
+id N), `board N; wait 3` — you are suddenly at its controls, 2 km up.
+
 ### R01 · Endless road network
 
 **Roads** — the 6-lane highways now run in EVERY direction, forever: a jittered 4 km lattice of junctions covers the
@@ -1877,6 +1927,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v122 · 2026-12-16:** The sky now holds hundreds of flights between airports: open the map (N) and tap any plane, 2 km or 40 km away, for Shoot down / Ram / Watch / Nuke or the new 🛫 Board (you take its controls at its altitude and speed; command: board nearest). At night far planes blink with strobes; Tab → World → Sky traffic sets Off to Holiday rush.
 
 - **v121 · 2026-12-16:** Chaos now has a sound: disasters bring emergency sirens racing in from far away (they bend in pitch as they pass), and Tab → Chaos → Apocalypse blares an alert, lands a choir hit and winds up air-raid sirens across the land (all-clear when it ends); far nuke flashes go silent until the rumble arrives and their EMP kills the sirens. Try: sound apocalypse; sound raid on; sound siren police 500.
 

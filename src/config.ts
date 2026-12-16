@@ -805,8 +805,20 @@ export const CONFIG = {
 
   // ───────────────────────────── missiles, nukes, sky traffic (owner: src/missiles) ─────────────────────
   missiles: {
-    // perpetual traffic: planes kept in the sky per quality, spawn ring / despawn distance (m), wrecks kept (s)
-    traffic: { count: { low: 6, medium: 10, high: 14 }, spawnR: 5600, despawnR: 7600, wreckKeepS: 150 },
+    // perpetual traffic (P04 busy skies, src/missiles/SkyFlights): flights in the sky per quality × density (0 off ·
+    // 0.5 light · 1 normal · 2 busy · 3 holiday rush) within dataR m of the camera; the nearest are REAL planes (count
+    // per quality + maxPinned pins; promote < promoteR, demote > demoteR), the next IMPOSTORS (instanced LOD-2 + strobes,
+    // ≤ impostorCap per type within impostorR m, × farScale from farFrom to farTo m). A pin keeps one real pinS s; a hit
+    // plane's slot waits replaceS s. despawnR: routeless planes / wrecks leave beyond it (wrecks after wreckKeepS s).
+    traffic: {
+      count: { low: 6, medium: 10, high: 14 }, maxPinned: 4, promoteR: 6000, demoteR: 7600,
+      flights: { low: 120, medium: 220, high: 400 }, dataR: { low: 20000, medium: 30000, high: 40000 },
+      impostorR: { low: 12000, medium: 25000, high: 25000 }, impostorCap: { low: 32, medium: 64, high: 64 },
+      farScale: 1.6, farFrom: 12000, farTo: 18000, density: 1, pinS: 120, replaceS: 20,
+      spawnR: 5600, despawnR: 7600, wreckKeepS: 150,
+    },
+    // P04 sky-plane damage (skyTraffic.damage / damageSkyPlane): energy per failure of a part (E03 bolt ≈ 40, meteor 900)
+    skyPartHp: 75,
     // rad between the aim and the target for a lock-on (no lock needed to fire). The reticle circle is drawn exactly this
     // big, so "the box inside the circle" = locked (it was 0.35: you started locked, aiming changed nothing you could see)
     lockCone: 0.15,

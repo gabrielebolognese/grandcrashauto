@@ -12,6 +12,8 @@ import { MissileFx, type MissileTrail } from './MissileFx';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
 import { steer, type GuidanceCfg } from './guidance';
 import { Intercept } from './Intercept';
+import { SkyFlights } from './SkyFlights';
+import { SkyImpostors } from './SkyImpostors';
 
 interface Missile {
   obj: THREE.Group;
@@ -89,6 +91,10 @@ export class MissileSystem implements IMissiles {
   readonly launchers: Launchers;
   /** P02 SHOOT DOWN: the intercept autopilot + its CINE camera (src/missiles/Intercept.ts). */
   readonly interceptor: Intercept;
+  /** P04 busy skies: every flight (data / impostor / real tiers) + the ctx.skyTraffic API. */
+  readonly flights: SkyFlights;
+  /** P04: the far planes (instanced LOD-2 meshes + strobes). */
+  readonly impostors: SkyImpostors;
   private missiles: Missile[] = [];
   private control: Control | null = null;
   private inputWasEnabled = true;
@@ -139,11 +145,19 @@ export class MissileSystem implements IMissiles {
     this.traffic = new AirTraffic(ctx);
     this.launchers = new Launchers(ctx);
     this.interceptor = new Intercept(ctx, this);
+    this.flights = new SkyFlights(ctx, this.traffic, {
+      damage: (p, part, energy) => this.damagePart(p, part, energy),
+      beforeBoard: () => this.beforeBoard(),
+    });
+    this.impostors = new SkyImpostors(ctx, this.flights);
+    ctx.skyTraffic = this.flights;
   }
 
   init(): void {
     const { ctx } = this;
     this.traffic.init();
+    this.flights.init();
+    this.impostors.init();
     ctx.events.on('originShift', ({ delta }) => {
       for (const m of this.missiles) {
         m.pos.sub(delta);
@@ -193,12 +207,25 @@ export class MissileSystem implements IMissiles {
   }
 
   // ───────────────────────────── contract ─────────────────────────────
+  /** P04: every flight of every tier (data, impostor, real) + wrecks; pooled objects, rebuilt once per frame. */
   get sky(): SkyPlaneInfo[] {
-    const o = this.ctx.origin.offset;
-    return this.traffic.planes.map((p) => ({
-      id: p.id, type: p.type, name: p.name, ax: p.pos.x + o.x, az: p.pos.z + o.z, alt: p.pos.y,
-      heading: ((Math.atan2(p.vel.x, -p.vel.z) * 180) / Math.PI + 360) % 360, speed: p.vel.length(), hit: p.hit,
-    }));
+    return this.flights.list();
+  }
+
+  /** P04: take a sky plane's controls (any tier, any distance). */
+  board(planeId: number): string {
+    return this.flights.board(planeId);
+  }
+
+  /** P04 / E03 / meteors / H05: per-part damage on a sky plane (energy units), = ctx.skyTraffic.damage. */
+  damageSkyPlane(id: number, part: string, energy: number): void {
+    this.flights.damage(id, part, energy);
+  }
+
+  /** A real sky plane by id after pinning it (P04: actions promote far flights on demand), else null. */
+  private pinned(id: number): SkyPlane | null {
+    const p = this.flights.pin(id);
+    return p && !p.gone ? p : null;
   }
 
   get sites(): LauncherInfo[] {
@@ -236,7 +263,7 @@ export class MissileSystem implements IMissiles {
   enterControl(launcherId: string, planeId: number): string {
     const { ctx } = this;
     const l = this.launchers.list.find((x) => x.id === launcherId);
-    const p = this.traffic.planes.find((x) => x.id === planeId);
+    const p = this.pinned(planeId);
     if (!l) return 'no such air-defence site';
     if (!p) return 'that plane is gone';
     if (ctx.game.state !== 'driving') return 'not playing';
@@ -331,7 +358,7 @@ export class MissileSystem implements IMissiles {
       return 'ram autopilot off';
     }
     this.watchId = null;
-    const p = this.traffic.planes.find((x) => x.id === planeId);
+    const p = this.pinned(planeId);
     if (!p) return 'that plane is gone';
     if (this.ctx.game.mode !== 'plane' || !this.ctx.planes.active || this.ctx.planes.crashed) return 'you need to be flying a plane';
     this.interceptor.stop('', true); // one autopilot at a time (P02)
@@ -346,7 +373,7 @@ export class MissileSystem implements IMissiles {
     const i = silo.ready.findIndex(Boolean);
     if (i < 0) return 'the nuke turret is reloading';
     if (planeId !== null) {
-      const p = this.traffic.planes.find((x) => x.id === planeId);
+      const p = this.pinned(planeId);
       if (!p) return 'that plane is gone';
       this.launch(silo, i, p, null, 0, 0, false, 0);
       return `nuke launched at the ${p.name} — C / NUKE CAM rides it`;
@@ -636,6 +663,7 @@ export class MissileSystem implements IMissiles {
   private launch(l: Launcher, tube: number, target: SkyPlane | null, ground: THREE.Vector3 | null, u: number, v: number, controlled: boolean, delay: number): Missile {
     const { ctx } = this;
     const t = l.type;
+    if (target) this.flights.pin(target.id); // P04: a plane with a missile on its way stays real
     l.ready[tube] = false;
     l.reloadT[tube] = t.reload;
     l.loaded[tube].visible = false;
@@ -726,7 +754,8 @@ export class MissileSystem implements IMissiles {
   private ramPoint(): THREE.Vector3 | null {
     if (this.watchId !== null) return this.watchPoint();
     if (this.ramId === null) return null;
-    const p = this.traffic.planes.find((x) => x.id === this.ramId);
+    const p = this.traffic.byId(this.ramId);
+    if (p && !p.hit && p.pinnedUntil - this.flights.t < 60) this.flights.pin(p.id); // P04: stays real while rammed
     const me = this.ctx.planes.state.position;
     if (!p || p.hit || this.ctx.planes.crashed || this.ctx.game.mode !== 'plane') {
       this.ramId = null;
@@ -753,7 +782,7 @@ export class MissileSystem implements IMissiles {
       this.watchId = null;
       return 'stopped watching';
     }
-    const p = this.traffic.planes.find((x) => x.id === planeId);
+    const p = this.pinned(planeId);
     if (!p) return 'that plane is gone';
     const pl = this.ctx.planes;
     if (this.ctx.game.mode !== 'plane' || !pl.active || pl.crashed) return 'you need to be flying a plane';
@@ -766,7 +795,8 @@ export class MissileSystem implements IMissiles {
 
   private watched(): SkyPlane | null {
     if (this.watchId === null) return null;
-    const p = this.traffic.planes.find((x) => x.id === this.watchId) ?? null;
+    const p = this.traffic.byId(this.watchId);
+    if (p && !p.hit && p.pinnedUntil - this.flights.t < 60) this.flights.pin(p.id); // P04: stays real while watched
     const pl = this.ctx.planes;
     if (!p || pl.crashed || !pl.active || this.ctx.game.mode !== 'plane') {
       this.watchId = null;
@@ -876,7 +906,7 @@ export class MissileSystem implements IMissiles {
       I.stop('', true);
       return 'intercept off — the stick is yours';
     }
-    const p = this.traffic.planes.find((x) => x.id === planeId);
+    const p = this.pinned(planeId);
     if (!p) return 'error: that plane is gone';
     if (p.hit) return 'error: that plane is already going down';
     if (ctx.game.state === 'paused') ctx.game.resume(); // the map / pause menu
@@ -1051,8 +1081,8 @@ export class MissileSystem implements IMissiles {
    * it over breakup.damagePart; E03 skips its own lightning failure table on sky planes as soon as it exists).
    */
   strike(plane: SkyPlane | number, pos: THREE.Vector3, part: string, warhead: 'small' | 'medium' | 'big' | 'nuke' = 'medium'): boolean {
-    const p = typeof plane === 'number' ? this.traffic.planes.find((x) => x.id === plane) : plane;
-    if (!p || !this.traffic.planes.includes(p)) return false;
+    const p = typeof plane === 'number' ? this.pinned(plane) : plane;
+    if (!p || p.gone || !this.traffic.planes.includes(p)) return false;
     this.hitPlane(p, pos, part || 'fuselageCenter', warhead);
     return true;
   }
@@ -1060,6 +1090,7 @@ export class MissileSystem implements IMissiles {
   /** A warhead on a sky plane: the joints around the hit part break, it falls burning. */
   private hitPlane(p: SkyPlane, pos: THREE.Vector3, part: string, warhead: string): void {
     const { ctx } = this;
+    if (p.gone) return; // P04: taken out of the sky meanwhile (a delayed shock wave)
     if (!this.lastHit || this.lastHit.p !== p) this.lastHit = { p, t: this.clock };
     const vis = p.visual;
     const R = JOINT_R[warhead];
@@ -1114,6 +1145,72 @@ export class MissileSystem implements IMissiles {
     }
   }
 
+  /**
+   * P04 · per-part damage on a sky plane (ctx.skyTraffic.damage / damageSkyPlane): energy units — an E03 bolt ≈ 40
+   * (engine 64, superbolt 100), a small meteor 900. Every CONFIG.missiles.skyPartHp is a failure: an engine catches
+   * fire on the first (smoke + fire trail, the plane limps on: slower, sinking) and tears off on the third; skin and
+   * structure char and smoke on the first and break (the joints around the part) on the second. A huge hit breaks at once.
+   */
+  private damagePart(p: SkyPlane, part: string, energy: number): void {
+    const { ctx } = this;
+    if (p.gone || p.down || !(energy > 0)) return;
+    const vis = p.visual;
+    const info = vis.partByName[part] ?? vis.partByName.fuselageCenter ?? vis.parts[0];
+    if (!info) return;
+    const name = info.name;
+    const HP = CONFIG.missiles.skyPartHp;
+    const dmg = (p.dmg ??= new Map<string, number>());
+    const before = dmg.get(name) ?? 0;
+    const now = before + energy;
+    dmg.set(name, now);
+    vis.setCharred(name, Math.min(1, now / (HP * 3)));
+    const f0 = Math.floor(before / HP), f1 = Math.floor(now / HP);
+    if (f1 === f0) return;
+    // where it is (world) for the fx
+    info.object.updateWorldMatrix(true, false);
+    const at = _v.setFromMatrixPosition(info.object.matrixWorld).clone();
+    const size = clamp(vis.dims.span * 0.03, 0.6, 2.2);
+    if (energy >= HP * 6 || (info.kind !== 'engine' && f1 >= 2)) {
+      // structural break: the joints around the part (huge hits: a bigger warhead)
+      this.hitPlane(p, at, name, energy >= HP * 40 ? 'big' : energy >= HP * 12 ? 'medium' : 'small');
+      return;
+    }
+    if (info.kind === 'engine') {
+      const k = parseInt(name.slice(6), 10) || 1;
+      if (f0 === 0) {
+        vis.setEngineDamaged(k, true);
+        ctx.fx.attachTrail?.(info.object, new THREE.Vector3(), { fire: 1, smoke: 1, size });
+        ctx.fx.explosionEx?.({ position: at, velocity: p.vel.clone(), radius: Math.max(2.5, size * 2.5), kind: 'engine' });
+        p.limp = Math.max(p.limp, 0.5);
+      }
+      if (f1 >= 3) {
+        const mount = vis.breakModes.engineMount[k];
+        try {
+          if (mount && !p.tracked.brokenJoints.has(mount)) ctx.breakup.breakJoints(p.tracked, [mount], { center: at, energy: 600, kind: 'engine' });
+        } catch {
+          /* already in pieces */
+        }
+        p.limp = Math.max(p.limp, 0.8);
+      }
+      return;
+    }
+    // first failure of skin / structure: blackened, smoking, limping
+    if (f0 === 0) {
+      ctx.fx.attachTrail?.(info.object, new THREE.Vector3(), { fire: 0, smoke: 0.8, size: size * 0.8 });
+      ctx.fx.smoke(at, 1.2);
+      p.limp = Math.max(p.limp, 0.3);
+    }
+  }
+
+  /** Board (P04): one camera / autopilot owner at a time — leave the control room, the spectator cams, the autopilots. */
+  private beforeBoard(): void {
+    if (this.control) this.exitControl();
+    if (this.spec) this.spectate(null);
+    this.interceptor.stop('', true);
+    this.ram(null);
+    this.watchId = null;
+  }
+
   /** The nuke: a blinding flash, a fireball, a mushroom cloud and a shock wave through the sky and the ground. (WATCH IT keeps far: nukeT) */
   private nukeBlast(pos: THREE.Vector3): void {
     this.nukeT = this.clock;
@@ -1133,6 +1230,14 @@ export class MissileSystem implements IMissiles {
         ctx.fx.smoke(p, 3);
       }, k * 380);
     }
+    // P04: far flights inside the shock wave (data / impostor tier) become real now, so it catches them too
+    const off = ctx.origin.offset;
+    const near: number[] = [];
+    for (const f of this.flights.live) {
+      if (f.real) continue;
+      if (Math.hypot(f.x - off.x - pos.x, f.y - pos.y, f.z - off.z - pos.z) < N.skyRadius) near.push(f.id);
+    }
+    for (const id of near) this.flights.pin(id, 60);
     // the shock wave: sky planes (and you) within reach break up, a moment later the further you are
     for (const p of this.traffic.planes) {
       const d = p.pos.distanceTo(pos);
@@ -1206,7 +1311,9 @@ export class MissileSystem implements IMissiles {
     const { ctx } = this;
     if (ctx.game.state !== 'driving') return;
     this.launchers.update(dt);
+    this.flights.update(dt);
     this.traffic.update(dt, alpha);
+    this.impostors.update(dt);
     for (const m of this.missiles) {
       if (m.done) continue;
       m.obj.position.lerpVectors(m.prev, m.pos, alpha);
@@ -1219,7 +1326,8 @@ export class MissileSystem implements IMissiles {
     this.interceptor.update(dt);
     const c = this.control;
     if (c) {
-      if (!this.traffic.planes.includes(c.target)) this.exitControl();
+      if (!c.target.hit && c.target.pinnedUntil - this.flights.t < 60) this.flights.pin(c.target.id); // P04: stays real while aimed at
+      if (c.target.gone || !this.traffic.planes.includes(c.target)) this.exitControl();
       else {
         this.input(c, dt);
         this.camera(c, dt);
@@ -1484,6 +1592,8 @@ export class MissileSystem implements IMissiles {
   dispose(): void {
     this.interceptor.dispose();
     this.exitControl();
+    this.flights.dispose();
+    this.impostors.dispose();
     this.traffic.dispose();
     this.launchers.dispose();
     for (const m of this.missiles) m.obj.removeFromParent();

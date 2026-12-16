@@ -593,6 +593,7 @@ export class MapScreen {
     const units = this.ctx.settings.values.units;
     this.skyName.textContent = p.name;
     this.skyMeta.textContent = `${Math.round(p.alt)} m up · ${Math.round(p.speed * 3.6)} km/h · ${formatDistance(Math.hypot(p.ax - f.x, p.az - f.z), units)} away`;
+    if (p.pax) this.skyMeta.textContent = `👥 ${p.pax} on board · ${this.skyMeta.textContent}`; // T7 hook (P04): the card reads like a news ticker
     const t = this.skyActs.target;
     t.id = String(p.id);
     t.ax = p.ax;

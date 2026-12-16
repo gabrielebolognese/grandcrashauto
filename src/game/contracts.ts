@@ -258,6 +258,13 @@ export interface SkyPlaneInfo {
   heading: number;
   speed: number;
   hit: boolean;
+  // ── P04 busy skies (T7): every flight of every tier is listed; the nearest are real planes ──
+  /** A real plane right now (body, colliders); false = data / impostor (actions promote it on demand, ~1 frame). */
+  real?: boolean;
+  /** Destination (airport or far place), flight number / callsign / registration, people on board. */
+  dest?: string;
+  flightNo?: string;
+  pax?: number;
 }
 
 /** An air-defence site (map / agent). */
@@ -310,6 +317,11 @@ export interface IMissiles extends GameSystem {
   shootDown?(planeId: number | null): string;
   /** The running intercept (HUD diamond, agent state), else null. */
   readonly intercept?: { phase: string; targetId: number; range: number; slotErr: number; dv: number } | null;
+  // ── P04 busy skies (T7) ──
+  /** Take this sky plane's controls: it leaves the sky, your flight starts in its type at its pose and speed. */
+  board?(planeId: number): string;
+  /** Per-part damage on a sky plane in energy units (E03 lightning, meteors, H05): = ctx.skyTraffic.damage. */
+  damageSkyPlane?(id: number, part: string, energy: number): void;
 }
 
 /** Several independently animated people in one mesh (src/npc/AvatarGroup). Matrices are absolute world matrices. */

@@ -1,0 +1,1036 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config';
+import { Rng } from '../core/rng';
+import type { GameContext, SkyPlaneInfo } from '../game/contracts';
+import { type PlaneTypeId, JET_TYPES } from '../plane/types';
+import { newInfo, sampleTerrain } from '../terrain/gen/height';
+import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from './AirTraffic';
+import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
+
+/** Route points per flight (departure, ≤ 2 doglegs, destination; a re-anchored route only gets shorter). */
+const MAXP = 4;
+/** Synthetic corridor fixes: one per 16 km cell (seeded), used where no airport is known. */
+const CELL = 16000;
+
+/**
+ * One flight of the busy sky (P04). Pure data: the position is analytic, `s = s0 + speed·(t − t0)` along a straight
+ * polyline of ABSOLUTE points, altitude `min(cruise, depAlt + 0.12·s, arrAlt + 0.06·(len − s))` held above the terrain.
+ * While it is REAL (`real`), the plane flies the same route and the data follows the plane.
+ */
+export interface Flight {
+  id: number;
+  live: boolean;
+  /** Index in SkyFlights.live (swap-remove). */
+  li: number;
+  type: PlaneTypeId;
+  flightNo: string;
+  from: string;
+  dest: string;
+  pax: number;
+  name: string;
+  /** Route polyline (ABSOLUTE): points, cumulative length at each point, unit direction + yaw of each leg. */
+  px: number[];
+  pz: number[];
+  cl: number[];
+  dx: number[];
+  dz: number[];
+  yaw: number[];
+  n: number;
+  len: number;
+  s0: number;
+  t0: number;
+  speed: number;
+  cruise: number;
+  depAlt: number;
+  arrAlt: number;
+  /** The route ends at a real airport (the profile climbs / descends there, no terrain floor near it). */
+  depApt: boolean;
+  arrApt: boolean;
+  // ── live state (ABSOLUTE x/z, y = absolute altitude) ──
+  s: number;
+  seg: number;
+  x: number;
+  z: number;
+  y: number;
+  hdg: number; // yaw (0 = +Z)
+  pitch: number;
+  /** Terrain floor (absolute y) and the sky time of its next sample. */
+  floor: number;
+  floorAt: number;
+  /** 2D distance to the focus (m), refreshed at 4 Hz. */
+  dist: number;
+  pinnedUntil: number;
+  real: SkyPlane | null;
+  /** Drawn as an impostor (SkyImpostors), assigned at 4 Hz. */
+  imp: boolean;
+  /** Sky time it appeared (impostors grow in). */
+  born: number;
+}
+
+interface Node {
+  x: number;
+  z: number;
+  name: string;
+  elev: number;
+  apt: boolean;
+}
+
+interface KnownAirport {
+  id: string;
+  x: number;
+  z: number;
+  name: string;
+  elev: number;
+}
+
+type MixKind = PlaneTypeId | 'jet';
+const MIX: readonly MixKind[] = ['airliner', 'jumbo', 'bizjet', 'prop', 'jet'];
+const MIX_W: readonly number[] = [0.4, 0.2, 0.2, 0.12, 0.08];
+/** Leg lengths before / after the point it is spawned at (m), per kind. */
+const LEG: Record<PlaneTypeId, [number, number]> = {
+  prop: [6000, 22000], bizjet: [12000, 40000], airliner: [14000, 45000], jumbo: [28000, 70000],
+  viper: [15000, 50000], hammerhead: [15000, 50000], wraith: [20000, 60000],
+};
+const PAX: Record<PlaneTypeId, [number, number]> = { prop: [1, 6], bizjet: [2, 14], airliner: [110, 220], jumbo: [280, 520], viper: [1, 1], hammerhead: [1, 2], wraith: [1, 1] };
+const AIRLINES = ['SW', 'CL', 'TW', 'PG', 'LX', 'BX', 'MK', 'CU', 'AQ', 'PX', 'DV', 'HZ'];
+const CALLSIGN: Record<string, string> = { viper: 'VIPER', hammerhead: 'HAMMER', wraith: 'GHOST' };
+const PLACE_A = ['Cloud', 'Neon', 'Glass', 'Ember', 'Moon', 'Vapor', 'Titan', 'Lantern', 'Copper', 'Violet', 'Aurora', 'Thunder', 'Mirror', 'Coral', 'Saffron', 'Hollow', 'Velvet', 'Storm', 'Amber', 'Echo', 'Opal', 'Salt', 'Cobalt', 'Paper'];
+const PLACE_B = ['Atoll', 'Reach', 'Bay', 'Spires', 'Mesa', 'Fjord', 'Harbour', 'Plateau', 'Gardens', 'Steppe', 'Falls', 'Keys', 'Crown', 'Basin', 'Point', 'Shelf', 'Isles', 'Canyon', 'Dunes', 'Haven'];
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+const TYPE_IDX: Record<PlaneTypeId, number> = { prop: 0, bizjet: 1, airliner: 2, jumbo: 3, viper: 4, hammerhead: 5, wraith: 6 };
+export const SKY_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo', 'viper', 'hammerhead', 'wraith'];
+
+const byDist = (a: Flight, b: Flight) => a.dist - b.dist;
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _p = new THREE.Vector3();
+
+function newFlight(): Flight {
+  const arr = () => new Array<number>(MAXP).fill(0);
+  return {
+    id: 0, live: false, li: -1, type: 'airliner', flightNo: '', from: '', dest: '', pax: 0, name: '',
+    px: arr(), pz: arr(), cl: arr(), dx: arr(), dz: arr(), yaw: arr(), n: 0, len: 0,
+    s0: 0, t0: 0, speed: 150, cruise: 2000, depAlt: 2000, arrAlt: 2000, depApt: false, arrApt: false,
+    s: 0, seg: 0, x: 0, z: 0, y: 0, hdg: 0, pitch: 0, floor: 0, floorAt: 0, dist: 0, pinnedUntil: 0, real: null, imp: false, born: 0,
+  };
+}
+
+/** A fantasy destination for a corridor fix (seeded). */
+function placeName(r: Rng): string {
+  return `${PLACE_A[Math.floor(r.next() * PLACE_A.length)]} ${PLACE_B[Math.floor(r.next() * PLACE_B.length)]}`;
+}
+
+/**
+ * P04 · BUSY SKIES. Hundreds of flights between airports across the endless world, in three tiers by distance from
+ * the camera: REAL planes (< 6 km promote, > 7.6 km demote: AirTraffic), IMPOSTORS (instanced LOD-2 meshes + strobes
+ * out to 25 km: SkyImpostors) and DATA (positions only, out to 20–40 km: the map, targeting, the agent). Ids are stable
+ * and shared by every tier; any action pins a flight (promoted now, kept real 120 s). Also the `ctx.skyTraffic` API.
+ */
+export class SkyFlights implements ISkyTraffic {
+  /** Live flights (any tier). */
+  readonly live: Flight[] = [];
+  private free: Flight[] = [];
+  private ids = new Map<number, Flight>();
+  private nextId = 1;
+  private spawnN = 0;
+  /** Sky clock (s of game time while playing). */
+  t = 0;
+  private manageT = 0;
+  private initial = true;
+  private holds: number[] = [];
+  private sorted: Flight[] = [];
+  private typeCount = new Int32Array(SKY_TYPES.length);
+  private apts: KnownAirport[] = [];
+  private aptT = 0;
+  private home: KnownAirport | null = null;
+  private tinfo = newInfo();
+  private floorIdx = 0;
+  private A: Node = { x: 0, z: 0, name: '', elev: 0, apt: false };
+  private B: Node = { x: 0, z: 0, name: '', elev: 0, apt: false };
+  private wx = new Array<number>(MAXP).fill(0);
+  private wz = new Array<number>(MAXP).fill(0);
+  // the contract list (missiles.sky): pooled infos, rebuilt once per frame
+  private infos: SkyPlaneInfo[] = [];
+  private infoPool: SkyPlaneInfo[] = [];
+  private stamp = 0;
+  private infoStamp = -1;
+  private realN = 0;
+  private impN = 0;
+  private saved: { data: { density: number }; update(fn: (d: { density: number }) => void): void } | null = null;
+
+  constructor(
+    private ctx: GameContext,
+    private traffic: AirTraffic,
+    /** Damage + board need the missile system (strike, modes); set by MissileSystem. */
+    private hooks: { damage(p: SkyPlane, part: string, energy: number): void; beforeBoard(): void },
+  ) {}
+
+  init(): void {
+    try {
+      this.saved = this.ctx.save.feature('skytraffic', { density: CONFIG.missiles.traffic.density });
+      const d = Number(this.saved.data.density);
+      if (Number.isFinite(d)) CONFIG.missiles.traffic.density = Math.max(0, Math.min(3, d));
+    } catch {
+      /* no save: config default */
+    }
+  }
+
+  // ───────────────────────────── tiers ─────────────────────────────
+  get density(): number {
+    return CONFIG.missiles.traffic.density;
+  }
+
+  set density(v: number) {
+    const d = Math.max(0, Math.min(3, Number.isFinite(v) ? v : 1));
+    CONFIG.missiles.traffic.density = d;
+    this.saved?.update((s) => (s.density = d));
+    this.manageT = 0; // apply at once
+  }
+
+  get count(): { flights: number; real: number; impostors: number } {
+    return { flights: this.live.length + this.adoptedCount(), real: this.traffic.planes.length, impostors: this.impN };
+  }
+
+  private adoptedCount(): number {
+    let n = 0;
+    for (const p of this.traffic.planes) if (!p.flight) n++;
+    return n;
+  }
+
+  private level(): 'low' | 'medium' | 'high' {
+    const l = this.ctx.quality.level;
+    return l === 'low' || l === 'high' ? l : 'medium';
+  }
+
+  private alloc(): Flight {
+    return this.free.pop() ?? newFlight();
+  }
+
+  private activate(f: Flight): void {
+    f.live = true;
+    f.li = this.live.length;
+    this.live.push(f);
+    this.ids.set(f.id, f);
+    this.stamp++;
+  }
+
+  /** Remove a flight (its real plane, if any, must be gone or released first). */
+  private kill(f: Flight): void {
+    if (!f.live) return;
+    const L = this.live;
+    const i = f.li;
+    const last = L[L.length - 1];
+    L[i] = last;
+    last.li = i;
+    L.pop();
+    f.live = false;
+    f.li = -1;
+    f.imp = false;
+    if (f.real) f.real.flight = null;
+    f.real = null;
+    this.ids.delete(f.id);
+    this.free.push(f);
+    this.stamp++;
+  }
+
+  private pinnedF(f: Flight): boolean {
+    return f.pinnedUntil > this.t || (!!f.real && this.traffic.isPinned(f.real));
+  }
+
+  // ───────────────────────────── routes ─────────────────────────────
+  /** Build the route polyline from the first n points of wx / wz. */
+  private setRoute(f: Flight, n: number): void {
+    f.n = n;
+    let L = 0;
+    for (let i = 0; i < n; i++) {
+      f.px[i] = this.wx[i];
+      f.pz[i] = this.wz[i];
+      f.cl[i] = L;
+      if (i < n - 1) {
+        const dx = this.wx[i + 1] - this.wx[i], dz = this.wz[i + 1] - this.wz[i];
+        const l = Math.max(1, Math.hypot(dx, dz));
+        f.dx[i] = dx / l;
+        f.dz[i] = dz / l;
+        f.yaw[i] = Math.atan2(dx, dz);
+        L += l;
+      } else {
+        f.dx[i] = f.dx[Math.max(0, i - 1)];
+        f.dz[i] = f.dz[Math.max(0, i - 1)];
+        f.yaw[i] = f.yaw[Math.max(0, i - 1)];
+      }
+    }
+    f.len = L;
+    f.seg = 0;
+  }
+
+  /** The seeded corridor fix of the 16 km cell holding (x, z). */
+  private synth(x: number, z: number, out: Node): Node {
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    const r = Rng.from(CONFIG.game.seed, cx, cz, 0x5c17);
+    out.x = (cx + 0.2 + 0.6 * r.next()) * CELL;
+    out.z = (cz + 0.2 + 0.6 * r.next()) * CELL;
+    out.name = placeName(r);
+    out.elev = 0;
+    out.apt = false;
+    return out;
+  }
+
+  /** The route end near (x, z): a known airport within 9 km (usually), else the corridor fix of that cell. */
+  private snap(x: number, z: number, r: Rng, homeOnly: boolean, out: Node): Node {
+    let best: KnownAirport | null = null;
+    let bd = 9000 * 9000;
+    const list = this.apts;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (homeOnly && a !== this.home) continue;
+      const d = (a.x - x) ** 2 + (a.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = a;
+      }
+    }
+    const take = r.next() < 0.8;
+    if (best && take) {
+      out.x = best.x;
+      out.z = best.z;
+      out.name = best.name;
+      out.elev = best.elev;
+      out.apt = true;
+      return out;
+    }
+    return this.synth(x, z, out);
+  }
+
+  /** Known airports (S02, no placement work: what the airport worker found) + home, refreshed every 5 s. */
+  private refreshAirports(fx: number, fz: number): void {
+    type Known = { id: string; name: string; ax: number; az: number; elevation: number };
+    const A = this.ctx.airports as unknown as { listKnown?: (km: number) => Known[]; list?: (km: number) => Known[] } | undefined;
+    let list: Known[] = [];
+    try {
+      list = A?.listKnown?.(Math.max(30, CONFIG.missiles.traffic.dataR[this.level()] / 1000 + 25)) ?? [];
+    } catch {
+      list = [];
+    }
+    this.apts.length = 0;
+    this.home = null;
+    for (const a of list) {
+      if (!Number.isFinite(a.ax) || !Number.isFinite(a.az)) continue;
+      const k: KnownAirport = { id: a.id, x: a.ax, z: a.az, name: a.name, elev: Number.isFinite(a.elevation) ? a.elevation : 0 };
+      if (a.id === 'home') this.home = k;
+      this.apts.push(k);
+    }
+    // the home airport is always known (pure constant: determinism of the first flights)
+    if (!this.home) {
+      this.home = { id: 'home', x: -2250, z: -250, name: 'Coastline International', elev: 1.2 };
+      if (Math.hypot(this.home.x - fx, this.home.z - fz) < 80000) this.apts.push(this.home);
+    }
+  }
+
+  /**
+   * Pick a route that crosses the data disc around (fx, fz): a point P in the ring [rMin, R], a direction, its ends
+   * behind / ahead (snapped to airports or corridor fixes), 0–2 doglegs; the flight starts where the route passes P.
+   */
+  private pickRoute(f: Flight, r: Rng, fx: number, fz: number, R: number, rMin: number, homeOnly: boolean): boolean {
+    const u = r.next();
+    const rad = Math.sqrt(rMin * rMin + (R * R - rMin * rMin) * u);
+    const a = r.next() * Math.PI * 2;
+    const Px = fx + Math.cos(a) * rad, Pz = fz + Math.sin(a) * rad;
+    const th = r.next() * Math.PI * 2;
+    const ux = Math.sin(th), uz = Math.cos(th);
+    const [l0, l1] = LEG[f.type];
+    const L1 = r.range(l0, l1), L2 = r.range(l0, l1);
+    const A = this.snap(Px - ux * L1, Pz - uz * L1, r, homeOnly, this.A);
+    let B = this.snap(Px + ux * L2, Pz + uz * L2, r, homeOnly, this.B);
+    if (Math.hypot(B.x - A.x, B.z - A.z) < 8000) B = this.synth(Px + ux * (L2 + CELL), Pz + uz * (L2 + CELL), this.B);
+    const ABx = B.x - A.x, ABz = B.z - A.z;
+    const ABl = Math.hypot(ABx, ABz);
+    if (ABl < 6000) return false;
+    // 0–2 gentle doglegs (≤ 7 % of the length sideways)
+    const nd = r.int(0, 2);
+    const nx = -ABz / ABl, nz = ABx / ABl;
+    this.wx[0] = A.x;
+    this.wz[0] = A.z;
+    let n = 1;
+    for (let k = 1; k <= nd; k++) {
+      const fr = nd === 1 ? r.range(0.35, 0.65) : k === 1 ? r.range(0.25, 0.42) : r.range(0.58, 0.75);
+      const side = (r.next() * 2 - 1) * 0.07 * ABl;
+      this.wx[n] = A.x + ABx * fr + nx * side;
+      this.wz[n] = A.z + ABz * fr + nz * side;
+      n++;
+    }
+    this.wx[n] = B.x;
+    this.wz[n] = B.z;
+    n++;
+    this.setRoute(f, n);
+    // where the route passes closest to P
+    let bestS = 0, bd = Infinity;
+    for (let i = 0; i < n - 1; i++) {
+      const segL = f.cl[i + 1] - f.cl[i];
+      const t = Math.max(0, Math.min(segL, (Px - f.px[i]) * f.dx[i] + (Pz - f.pz[i]) * f.dz[i]));
+      const qx = f.px[i] + f.dx[i] * t, qz = f.pz[i] + f.dz[i] * t;
+      const d = (qx - Px) ** 2 + (qz - Pz) ** 2;
+      if (d < bd) {
+        bd = d;
+        bestS = f.cl[i] + t;
+      }
+    }
+    // never spawned on the runway end of a route: ≥ 3 km out of a departure airport, ≥ 3.5 km before an arrival one
+    f.s0 = Math.max(A.apt ? 3000 : 0, Math.min(f.len - (B.apt ? 3500 : 1500), bestS));
+    f.from = A.name;
+    f.dest = B.name;
+    f.depApt = A.apt;
+    f.arrApt = B.apt;
+    f.depAlt = A.apt ? A.elev : f.cruise;
+    f.arrAlt = B.apt ? B.elev : f.cruise;
+    return f.len > (A.apt && B.apt ? 7000 : 3500);
+  }
+
+  /** A new flight: seeded by the spawn counter (a film with the same seed + commands gets the same traffic). */
+  private spawnFlight(fx: number, fz: number, R: number, initial: boolean): void {
+    const r = Rng.from(CONFIG.game.seed, this.spawnN++, 0x5c18);
+    const kind = r.weighted(MIX, MIX_W);
+    const jet = kind === 'jet';
+    const type: PlaneTypeId = jet ? JET_TYPES[Math.floor(r.next() * JET_TYPES.length)] : kind;
+    const f = this.alloc();
+    f.type = type;
+    const [a0, a1] = SKY_ALT[type];
+    f.cruise = r.range(a0, a1);
+    f.speed = SKY_SPEED[type] * r.range(0.92, 1.08);
+    const rMin = initial ? 0 : CONFIG.missiles.traffic.demoteR + 400;
+    let ok = false;
+    for (let k = 0; k < 3 && !ok; k++) {
+      ok = this.pickRoute(f, r, fx, fz, R, rMin, initial);
+      if (ok && !initial) {
+        // replacements appear beyond the real tier (no plane pops into existence next to you)
+        this.evalAt(f, f.s0);
+        if (Math.hypot(f.x - fx, f.z - fz) < CONFIG.missiles.traffic.demoteR) ok = false;
+      }
+    }
+    if (!ok) {
+      this.free.push(f);
+      return;
+    }
+    // who and where to
+    const [p0, p1] = PAX[type];
+    f.pax = r.int(p0, p1);
+    if (jet) f.flightNo = `${CALLSIGN[type]} ${r.int(1, 9)}-1`;
+    else if (type === 'airliner' || type === 'jumbo') f.flightNo = `${AIRLINES[Math.floor(r.next() * AIRLINES.length)]} ${r.int(type === 'jumbo' ? 1 : 100, type === 'jumbo' ? 99 : 989)}`;
+    else f.flightNo = `GC-${LETTERS[Math.floor(r.next() * LETTERS.length)]}${LETTERS[Math.floor(r.next() * LETTERS.length)]}${LETTERS[Math.floor(r.next() * LETTERS.length)]}`;
+    this.start(f, initial);
+    if (jet) {
+      // jets fly in pairs: the wingman 300 m off the lead's right side, a little behind
+      const w = this.alloc();
+      w.type = type;
+      w.cruise = f.cruise + 60;
+      w.speed = f.speed;
+      w.pax = f.pax;
+      w.flightNo = f.flightNo.replace(/-1$/, '-2');
+      const n = f.n;
+      const ABx = f.px[n - 1] - f.px[0], ABz = f.pz[n - 1] - f.pz[0];
+      const l = Math.max(1, Math.hypot(ABx, ABz));
+      // right of the direction of travel (forward (sin, cos) → right (−cos, sin) = (−uz, ux))
+      const rx = -ABz / l, rz = ABx / l;
+      for (let i = 0; i < n; i++) {
+        this.wx[i] = f.px[i] + rx * 300;
+        this.wz[i] = f.pz[i] + rz * 300;
+      }
+      this.setRoute(w, n);
+      w.s0 = Math.max(0, f.s0 - 150);
+      w.from = f.from;
+      w.dest = f.dest;
+      w.depApt = f.depApt;
+      w.arrApt = f.arrApt;
+      w.depAlt = f.depAlt;
+      w.arrAlt = f.arrAlt;
+      this.start(w, initial);
+    }
+  }
+
+  /** Activate a flight at s0 now (id, name, position, altitude). */
+  private start(f: Flight, initial: boolean): void {
+    f.id = this.nextId++;
+    f.name = `${SKY_LABEL[f.type]} · ${f.flightNo} · to ${f.dest}`;
+    f.t0 = this.t;
+    f.pinnedUntil = 0;
+    f.real = null;
+    f.imp = false;
+    f.born = initial ? -99 : this.t;
+    f.floor = 0;
+    f.floorAt = 0;
+    this.evalAt(f, f.s0);
+    f.floor = this.terrainFloor(f.x, f.z, f.hdg);
+    f.floorAt = this.t + 3 + (f.id % 7) * 0.4;
+    f.y = this.targetAlt(f, f.s0);
+    f.pitch = 0;
+    this.activate(f);
+  }
+
+  /** x / z / heading at route distance s (no altitude). */
+  private evalAt(f: Flight, s: number): void {
+    let i = f.seg;
+    if (i > f.n - 2) i = Math.max(0, f.n - 2);
+    while (i < f.n - 2 && s >= f.cl[i + 1]) i++;
+    while (i > 0 && s < f.cl[i]) i--;
+    f.seg = i;
+    f.s = s;
+    const u = s - f.cl[i];
+    f.x = f.px[i] + f.dx[i] * u;
+    f.z = f.pz[i] + f.dz[i] * u;
+    f.hdg = f.yaw[i];
+  }
+
+  /** The altitude it wants at route distance s (absolute y): climb-out / cruise / descent, over the terrain floor. */
+  targetAlt(f: Flight, s: number): number {
+    let a = f.cruise;
+    if (f.depApt) a = Math.min(a, f.depAlt + 0.12 * s);
+    if (f.arrApt) a = Math.min(a, f.arrAlt + 0.06 * (f.len - s));
+    const nearDep = f.depApt && s < 4000;
+    const nearArr = f.arrApt && f.len - s < 4000;
+    if (!nearDep && !nearArr) a = Math.max(a, f.floor);
+    return a;
+  }
+
+  /** The natural terrain under and 2.5 km ahead + 350 m (pure height function: cheap at any distance). */
+  private terrainFloor(ax: number, az: number, yaw: number): number {
+    try {
+      const g0 = sampleTerrain(ax, az, this.tinfo);
+      const g1 = sampleTerrain(ax + Math.sin(yaw) * 2500, az + Math.cos(yaw) * 2500, this.tinfo);
+      const g = Math.max(0, Number.isFinite(g0) ? g0 : 0, Number.isFinite(g1) ? g1 : 0);
+      return g + 350;
+    } catch {
+      return 350;
+    }
+  }
+
+  // ───────────────────────────── per frame ─────────────────────────────
+  update(dt: number): void {
+    const { ctx } = this;
+    if (ctx.game.state !== 'driving') return;
+    this.t += dt;
+    this.traffic.now = this.t;
+    this.stamp++;
+    const off = ctx.origin.offset;
+    const L = this.live;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const f = L[i];
+      const p = f.real;
+      if (p) {
+        if (p.gone || p.hit || p.flight !== f) {
+          // hit: the wreck stays with AirTraffic, a new departure replaces the flight after 20 s
+          if (p.hit) {
+            this.holds.push(this.t + CONFIG.missiles.traffic.replaceS);
+            ctx.events.emit('skytraffic.down', { id: f.id, type: f.type, flightNo: f.flightNo, dest: f.dest, pax: f.pax, ax: f.x, az: f.z });
+          }
+          if (p.flight === f) p.flight = null;
+          f.real = null;
+          this.kill(f);
+          continue;
+        }
+        f.x = p.pos.x + off.x;
+        f.z = p.pos.z + off.z;
+        f.y = p.pos.y;
+        f.hdg = p.yaw;
+        // where along its route (altitude profile, arrival)
+        const k = Math.max(0, Math.min(f.n - 2, p.wp - 1));
+        const segL = f.cl[k + 1] - f.cl[k];
+        const u = Math.max(0, Math.min(segL, (f.x - f.px[k]) * f.dx[k] + (f.z - f.pz[k]) * f.dz[k]));
+        f.s = f.cl[k] + u;
+        f.seg = k;
+        if (p.limp === 0) p.alt = this.targetAlt(f, f.s);
+        if (f.len - f.s < 2500 && p.wp >= f.n - 1) {
+          // the end of its route near you: over an airport it goes around (climbs away straight ahead), over a corridor
+          // fix it just flies on; either way it leaves the sky once far (AirTraffic)
+          if (f.arrApt) p.alt = Math.max(p.alt, f.y + 600);
+          p.turn = 0;
+          p.turnT = 1e9;
+          p.flight = null;
+          f.real = null;
+          this.kill(f);
+        }
+        continue;
+      }
+      const s = f.s0 + f.speed * (this.t - f.t0);
+      if (s >= f.len - (f.arrApt ? 2500 : 0)) {
+        this.kill(f); // arrived (the spawn loop replaces it); airports: on short final, low over the field
+        continue;
+      }
+      this.evalAt(f, s);
+      const want = this.targetAlt(f, s);
+      const vy = Math.max(-12, Math.min(22, (want - f.y) * 0.3));
+      f.y += vy * dt;
+      f.pitch = Math.atan2(vy, f.speed);
+    }
+    // terrain floors: ≤ 2 flights sampled per frame (round robin over the due ones)
+    let n = Math.min(L.length, 12);
+    let sampled = 0;
+    while (n-- > 0 && sampled < 2 && L.length) {
+      if (this.floorIdx >= L.length) this.floorIdx = 0;
+      const f = L[this.floorIdx++];
+      if (f.real || f.floorAt > this.t) continue;
+      f.floor = this.terrainFloor(f.x, f.z, f.hdg);
+      f.floorAt = this.t + 3;
+      sampled++;
+    }
+    this.manageT -= ctx.engine.realDt || dt;
+    if (this.manageT <= 0) {
+      this.manageT = 0.25;
+      this.manage();
+    }
+  }
+
+  /** 4 Hz: distances, recycling, promotion / demotion (nearest first), impostor slots, keeping the count. */
+  private manage(): void {
+    const { ctx } = this;
+    const T = CONFIG.missiles.traffic;
+    const q = this.level();
+    const off = ctx.origin.offset;
+    const cam = ctx.engine.camera.position;
+    let fx = cam.x + off.x, fz = cam.z + off.z;
+    const R = T.dataR[q];
+    this.aptT -= 0.25;
+    if (this.aptT <= 0 || !this.home) {
+      this.aptT = 5;
+      this.refreshAirports(fx, fz);
+    }
+    // recycle flights that left the disc (data / impostor only: real ones are demoted first)
+    const L = this.live;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const f = L[i];
+      f.dist = Math.hypot(f.x - fx, f.z - fz);
+      if (!f.real && f.dist > R * 1.2 && !this.pinnedF(f)) this.kill(f);
+    }
+    // demote: intact, undamaged, unpinned real planes beyond demoteR
+    let realN = 0;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const f = L[i];
+      const p = f.real;
+      if (!p) continue;
+      if (f.dist > T.demoteR && this.demotable(f)) this.demote(f);
+      else if (!this.pinnedF(f)) realN++;
+    }
+    // promote nearest first (≤ 3 per tick); a full tier swaps its farthest plane for a nearer flight
+    const S = this.sorted;
+    S.length = 0;
+    for (let i = 0; i < L.length; i++) if (!L[i].real) S.push(L[i]);
+    S.sort(byDist);
+    const cap = T.count[q];
+    let made = 0;
+    for (let i = 0; i < S.length && made < 3; i++) {
+      const f = S[i];
+      if (f.dist > T.promoteR) break;
+      if (realN < cap) {
+        this.promote(f);
+        realN++;
+        made++;
+        continue;
+      }
+      const far = this.farthestReal();
+      if (far && far.dist > f.dist + 1500) {
+        this.demote(far);
+        this.promote(f);
+        made++;
+      } else break;
+    }
+    // impostor slots: the nearest non-real flights per type, within range
+    const impR = T.impostorR[q];
+    const impCap = T.impostorCap[q];
+    this.typeCount.fill(0);
+    let imp = 0;
+    for (let i = 0; i < S.length; i++) {
+      const f = S[i];
+      if (f.real) {
+        f.imp = false;
+        continue;
+      }
+      const ti = TYPE_IDX[f.type];
+      f.imp = f.dist < impR && this.typeCount[ti] < impCap;
+      if (f.imp) {
+        this.typeCount[ti]++;
+        imp++;
+      }
+    }
+    this.impN = imp;
+    // keep the count: density × the quality's flights (a hit plane's slot waits 20 s)
+    for (let i = this.holds.length - 1; i >= 0; i--) if (this.holds[i] <= this.t) this.holds.splice(i, 1);
+    const target = Math.max(0, Math.round(T.flights[q] * this.density)) - this.holds.length;
+    if (this.initial) {
+      // the first flights around the start: focus snapped to a 1 km grid (same seed → same first flights)
+      fx = Math.round(fx / 1000) * 1000;
+      fz = Math.round(fz / 1000) * 1000;
+    }
+    let budget = this.initial ? 4000 : 24;
+    while (L.length < target && budget-- > 0) this.spawnFlight(fx, fz, R, this.initial);
+    this.initial = false;
+    // too many (density lowered): the farthest unpinned go first
+    let excess = L.length - Math.max(0, target);
+    for (let i = S.length - 1; i >= 0 && excess > 0; i--) {
+      const f = S[i];
+      if (!f.live || f.real || this.pinnedF(f)) continue;
+      this.kill(f);
+      excess--;
+    }
+    if (excess > 0 && this.density <= 0) {
+      // sky off: the real ones leave too (unpinned, intact)
+      for (let i = L.length - 1; i >= 0; i--) {
+        const f = L[i];
+        if (!f.real || this.pinnedF(f) || !this.demotable(f)) continue;
+        const p = f.real;
+        p.flight = null;
+        f.real = null;
+        this.kill(f);
+        this.traffic.despawn(p);
+      }
+    }
+    this.realN = realN;
+  }
+
+  private demotable(f: Flight): boolean {
+    const p = f.real;
+    return !!p && !p.hit && !!p.tracked.body && p.limp === 0 && p.tracked.brokenJoints.size === 0 && !this.pinnedF(f);
+  }
+
+  private farthestReal(): Flight | null {
+    let best: Flight | null = null;
+    for (const f of this.live) if (f.real && this.demotable(f) && (!best || f.dist > best.dist)) best = f;
+    return best;
+  }
+
+  /** Data → real: the plane continues exactly where its flight was (position, heading, speed, altitude). */
+  private promote(f: Flight): SkyPlane | null {
+    if (f.real || !f.live) return f.real;
+    const off = this.ctx.origin.offset;
+    _p.set(f.x - off.x, f.y, f.z - off.z);
+    let p: SkyPlane;
+    try {
+      p = this.traffic.spawnAt(f.type, _p, f.hdg, f.speed, f.y, f.id, { name: f.name, flight: f, wp: Math.min(f.n - 1, f.seg + 1), vy: f.speed * Math.sin(f.pitch) });
+    } catch (err) {
+      console.error('[sky] promote failed', err);
+      return null;
+    }
+    p.alt = this.targetAlt(f, f.s);
+    p.pinnedUntil = f.pinnedUntil;
+    f.real = p;
+    f.imp = false;
+    this.stamp++;
+    return p;
+  }
+
+  /** Real → data: re-anchored where the plane is now, the rest of its route unchanged. */
+  private demote(f: Flight): void {
+    const p = f.real;
+    if (!p) return;
+    const off = this.ctx.origin.offset;
+    const ax = p.pos.x + off.x, az = p.pos.z + off.z;
+    const k = Math.max(1, Math.min(f.n - 1, p.wp));
+    let n = 0;
+    this.wx[n] = ax;
+    this.wz[n] = az;
+    n++;
+    for (let i = k; i < f.n && n < MAXP; i++) {
+      this.wx[n] = f.px[i];
+      this.wz[n] = f.pz[i];
+      n++;
+    }
+    if (n < 2) {
+      // nothing ahead: 20 km straight on
+      this.wx[1] = ax + Math.sin(p.yaw) * 20000;
+      this.wz[1] = az + Math.cos(p.yaw) * 20000;
+      n = 2;
+    }
+    this.setRoute(f, n);
+    f.s0 = 0;
+    f.t0 = this.t;
+    f.depApt = false;
+    f.depAlt = p.pos.y;
+    f.y = p.pos.y;
+    f.pitch = 0;
+    this.evalAt(f, 0);
+    f.floor = this.terrainFloor(f.x, f.z, f.hdg);
+    f.floorAt = this.t + 3;
+    p.flight = null;
+    f.real = null;
+    f.imp = true; // drawn as an impostor from this frame (the next 4 Hz tick re-checks the slots)
+    this.traffic.despawn(p);
+    this.stamp++;
+  }
+
+  // ───────────────────────────── ISkyTraffic ─────────────────────────────
+  byId(id: number): SkyPlane | null {
+    const f = this.ids.get(id);
+    if (f) return f.real;
+    const p = this.traffic.byId(id);
+    return p && !p.gone ? p : null;
+  }
+
+  all(): readonly SkyPlane[] {
+    return this.traffic.planes;
+  }
+
+  /** Any tier: the flight record (null for a routeless real plane / unknown id). */
+  flight(id: number): Flight | null {
+    return this.ids.get(id) ?? null;
+  }
+
+  pin(id: number, seconds?: number): SkyPlane | null {
+    if (!Number.isFinite(id)) return null;
+    const until = this.t + (seconds ?? CONFIG.missiles.traffic.pinS);
+    const f = this.ids.get(id);
+    if (f) {
+      f.pinnedUntil = Math.max(f.pinnedUntil, until);
+      if (!f.real) {
+        this.limitPins(f);
+        this.promote(f);
+      }
+      if (f.real) f.real.pinnedUntil = Math.max(f.real.pinnedUntil, f.pinnedUntil);
+      return f.real;
+    }
+    const p = this.traffic.byId(id);
+    if (!p || p.gone) return null;
+    p.pinnedUntil = Math.max(p.pinnedUntil, until);
+    return p;
+  }
+
+  /** At most maxPinned promoted pins beyond the tier: the oldest pin lets go. */
+  private limitPins(keep: Flight): void {
+    const max = CONFIG.missiles.traffic.maxPinned;
+    let n = 0;
+    let oldest: Flight | null = null;
+    for (const f of this.live) {
+      if (f === keep || !f.real || f.pinnedUntil <= this.t) continue;
+      n++;
+      if (!oldest || f.pinnedUntil < oldest.pinnedUntil) oldest = f;
+    }
+    if (n >= max && oldest) {
+      oldest.pinnedUntil = 0;
+      if (oldest.real) oldest.real.pinnedUntil = 0;
+    }
+  }
+
+  control(id: number, ctrl: SkyCtrl | null): boolean {
+    const p = ctrl ? this.pin(id) : this.byId(id);
+    if (!p || p.gone || (ctrl && p.hit)) return false;
+    p.ctrl = ctrl;
+    if (!ctrl) p.turnT = 0; // its own steering picks up again
+    return true;
+  }
+
+  markHit(p: SkyPlane): void {
+    this.traffic.markHit(p);
+  }
+
+  damage(id: number, part: string, energy: number): void {
+    const p = this.pin(id, 60);
+    if (!p || p.gone || p.down) return;
+    this.hooks.damage(p, part, energy);
+  }
+
+  remove(id: number): { type: PlaneTypeId; pos: THREE.Vector3; quat: THREE.Quaternion; vel: THREE.Vector3 } | null {
+    const f = this.ids.get(id);
+    const off = this.ctx.origin.offset;
+    if (f && !f.real) {
+      _e.set(-f.pitch, f.hdg, 0);
+      const out = {
+        type: f.type,
+        pos: new THREE.Vector3(f.x - off.x, f.y, f.z - off.z),
+        quat: new THREE.Quaternion().setFromEuler(_e),
+        vel: new THREE.Vector3(Math.sin(f.hdg) * f.speed, Math.sin(f.pitch) * f.speed, Math.cos(f.hdg) * f.speed),
+      };
+      this.kill(f);
+      return out;
+    }
+    const p = f?.real ?? this.traffic.byId(id);
+    if (!p || p.gone) return null;
+    const out = { type: p.type, pos: p.pos.clone(), quat: p.visual.root.quaternion.clone(), vel: p.vel.clone() };
+    if (f) {
+      p.flight = null;
+      f.real = null;
+      this.kill(f);
+    }
+    this.traffic.despawn(p);
+    this.stamp++;
+    return out;
+  }
+
+  adopt(o: SkyAdopt): number {
+    const id = this.nextId++;
+    _p.set(0, 0, 1).applyQuaternion(o.quat);
+    const yaw = Math.atan2(_p.x, _p.z);
+    const speed = Math.max(30, Math.hypot(o.vel.x, o.vel.z) || SKY_SPEED[o.type]);
+    const p = this.traffic.spawnAt(o.type, o.pos, yaw, speed, o.pos.y, id, {
+      name: `${SKY_LABEL[o.type]} · ${o.pilotless ? 'nobody at the controls' : 'adrift'}`,
+      visual: o.visual, quat: o.quat, vel: o.vel, brokenJoints: o.tracked?.brokenJoints, pilotless: o.pilotless,
+    });
+    if (o.tracked && o.tracked.brokenJoints.size) p.limp = 0.6;
+    p.pinnedUntil = this.t + 30;
+    this.stamp++;
+    return id;
+  }
+
+  /** The pose a sky plane would hand you (LOCAL), any tier. */
+  private poseOf(id: number): { type: PlaneTypeId; x: number; y: number; z: number; yaw: number; speed: number; hit: boolean; name: string } | null {
+    const f = this.ids.get(id);
+    const off = this.ctx.origin.offset;
+    if (f && !f.real) return { type: f.type, x: f.x - off.x, y: f.y, z: f.z - off.z, yaw: f.hdg, speed: f.speed, hit: false, name: f.name };
+    const p = f?.real ?? this.traffic.byId(id);
+    if (!p || p.gone) return null;
+    const hs = Math.hypot(p.vel.x, p.vel.z);
+    return { type: p.type, x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: hs > 5 ? Math.atan2(p.vel.x, p.vel.z) : p.yaw, speed: hs > 5 ? hs : p.speed, hit: p.hit, name: p.name };
+  }
+
+  board(id: number): string {
+    const { ctx } = this;
+    const pose = this.poseOf(id);
+    if (!pose) return `error: no sky plane #${id} ("traffic" lists them)`;
+    if (pose.hit) return 'error: that plane is already going down';
+    if (ctx.game.state === 'paused') ctx.game.resume();
+    else if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.state !== 'driving') return 'error: not playing';
+    const P = ctx.planes;
+    if (!P.spawnAir) return 'error: the plane system cannot start in the air';
+    this.hooks.beforeBoard();
+    this.remove(id);
+    let g = 0;
+    try {
+      const gg = ctx.world.groundHeightAt(pose.x, pose.z);
+      g = Number.isFinite(gg) ? gg : 0;
+    } catch {
+      g = 0;
+    }
+    const agl = Math.max(40, pose.y - g);
+    const dirX = Math.sin(pose.yaw), dirZ = Math.cos(pose.yaw);
+    if (ctx.walker.active) ctx.walker.stop();
+    const flying = ctx.game.mode === 'plane' && P.active;
+    if (!flying) {
+      const C = ctx.control as unknown as { becomeNow?: (id: string, o?: { agl?: number; speed?: number }) => string };
+      const r = C.becomeNow ? C.becomeNow(`plane.${pose.type}`, { agl, speed: pose.speed }) : (void ctx.control.become(`plane.${pose.type}`, { agl, speed: pose.speed }), '');
+      if (r.startsWith('error')) return r;
+    }
+    P.spawnAir(pose.type, pose.x, pose.z, agl, dirX, dirZ, pose.speed);
+    if (!P.active || P.currentType !== pose.type) return 'error: could not start that plane';
+    const short = pose.name.split(' · ').slice(0, 2).join(' · ');
+    ctx.events.emit('toast', { text: `🛫 You have control: ${short} · ${Math.round(pose.y)} m · ${Math.round(pose.speed * 3.6)} km/h`, ms: 2600 });
+    ctx.events.emit('skytraffic.boarded', { id, type: pose.type });
+    return `boarded #${id} ${pose.name} — you fly it now (${Math.round(pose.y)} m, ${Math.round(pose.speed * 3.6)} km/h, mode plane)`;
+  }
+
+  info(id: number): SkyFlightInfo | null {
+    const f = this.ids.get(id);
+    const off = this.ctx.origin.offset;
+    const p = f?.real ?? (f ? null : this.traffic.byId(id));
+    if (!f && !p) return null;
+    if (f && !f.real) {
+      return {
+        id, type: f.type, name: f.name, flightNo: f.flightNo, dest: f.dest, from: f.from, pax: f.pax, ax: f.x, az: f.z, alt: f.y,
+        heading: compass(f.hdg), speed: f.speed, real: false, hit: false, pinned: this.pinnedF(f),
+      };
+    }
+    const q = p!;
+    return {
+      id, type: q.type, name: q.name, flightNo: f?.flightNo ?? '', dest: f?.dest ?? '', from: f?.from ?? '', pax: f?.pax ?? 0,
+      ax: q.pos.x + off.x, az: q.pos.z + off.z, alt: q.pos.y, heading: compass(Math.atan2(q.vel.x, q.vel.z)), speed: q.vel.length(),
+      real: true, hit: q.hit, pinned: this.traffic.isPinned(q),
+    };
+  }
+
+  route(id: number): [number, number][] {
+    const f = this.ids.get(id);
+    if (!f) return [];
+    const out: [number, number][] = [[f.x, f.z]];
+    const from = f.real ? Math.max(1, f.real.wp) : f.seg + 1;
+    for (let i = from; i < f.n; i++) out.push([f.px[i], f.pz[i]]);
+    return out;
+  }
+
+  // ───────────────────────────── the contract list (missiles.sky) ─────────────────────────────
+  /** Every flight (data + impostor) and every real plane (incl. wrecks), pooled, rebuilt at most once per frame. */
+  list(): SkyPlaneInfo[] {
+    if (this.infoStamp === this.stamp) return this.infos;
+    this.infoStamp = this.stamp;
+    const out = this.infos;
+    out.length = 0;
+    let k = 0;
+    const off = this.ctx.origin.offset;
+    for (const f of this.live) {
+      if (f.real) continue;
+      const o = this.pooled(k++);
+      o.id = f.id;
+      o.type = f.type;
+      o.name = f.name;
+      o.ax = f.x;
+      o.az = f.z;
+      o.alt = f.y;
+      o.heading = compass(f.hdg);
+      o.speed = f.speed;
+      o.hit = false;
+      o.real = false;
+      o.dest = f.dest;
+      o.flightNo = f.flightNo;
+      o.pax = f.pax;
+      out.push(o);
+    }
+    for (const p of this.traffic.planes) {
+      const f = p.flight;
+      const o = this.pooled(k++);
+      o.id = p.id;
+      o.type = p.type;
+      o.name = p.name;
+      o.ax = p.pos.x + off.x;
+      o.az = p.pos.z + off.z;
+      o.alt = p.pos.y;
+      o.heading = (((Math.atan2(p.vel.x, -p.vel.z) * 180) / Math.PI) + 360) % 360;
+      o.speed = p.vel.length();
+      o.hit = p.hit;
+      o.real = true;
+      o.dest = f?.dest ?? '';
+      o.flightNo = f?.flightNo ?? '';
+      o.pax = f?.pax ?? 0;
+      out.push(o);
+    }
+    return out;
+  }
+
+  private pooled(k: number): SkyPlaneInfo {
+    let o = this.infoPool[k];
+    if (!o) {
+      o = { id: 0, type: 'airliner', name: '', ax: 0, az: 0, alt: 0, heading: 0, speed: 0, hit: false, real: false, dest: '', flightNo: '', pax: 0 };
+      this.infoPool[k] = o;
+    }
+    return o;
+  }
+
+  /** Agent "traffic": the nearest n (any tier) to an ABSOLUTE point, `*` = real. */
+  nearest(ax: number, az: number, n: number): { id: number; d: number }[] {
+    const out: { id: number; d: number }[] = [];
+    for (const o of this.list()) out.push({ id: o.id, d: Math.hypot(o.ax - ax, o.az - az) });
+    out.sort((a, b) => a.d - b.d);
+    return out.slice(0, n);
+  }
+
+  /** Real planes now (cheap: the agent state). */
+  get realCount(): number {
+    return this.realN;
+  }
+
+  dispose(): void {
+    for (let i = this.live.length - 1; i >= 0; i--) this.kill(this.live[i]);
+    this.free.length = 0;
+    this.ids.clear();
+    this.infos.length = 0;
+    this.infoPool.length = 0;
+  }
+}
+
+/** yaw (0 = +Z) → compass heading deg (0 = north = −Z, 90 = east). */
+function compass(yaw: number): number {
+  return (((Math.atan2(Math.sin(yaw), -Math.cos(yaw)) * 180) / Math.PI) + 360) % 360;
+}
+
+declare module '../core/events' {
+  interface GameEvents {
+    /** P04: you took the controls of sky plane `id` (board). */
+    'skytraffic.boarded': { id: number; type: PlaneTypeId };
+    /** P04: a flight was hit (missile, nuke, bolt, collision) and is going down; ABSOLUTE ax / az where. */
+    'skytraffic.down': { id: number; type: PlaneTypeId; flightNo: string; dest: string; pax: number; ax: number; az: number };
+  }
+}

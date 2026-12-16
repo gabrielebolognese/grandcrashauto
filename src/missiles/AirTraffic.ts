@@ -4,6 +4,8 @@ import { CONFIG } from '../config';
 import { BodyInterpolator, G, RAPIER, groups } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
 import type { PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
+import type { Flight } from './SkyFlights';
+import type { SkyCtrl } from './skyTraffic';
 
 export interface SkyPlane {
   id: number;
@@ -28,36 +30,72 @@ export interface SkyPlane {
   collHandles: Set<number>;
   ramNear?: boolean;
   cruise: number;
+  // ── P04 busy skies ──
+  /** The flight it flies (route + altitude profile, src/missiles/SkyFlights), null = free (adopted / route done). */
+  flight: Flight | null;
+  /** Next route waypoint index while it follows its flight. */
+  wp: number;
+  /** skyTraffic.control: someone else flies it (H05 puppet, C08 dive, P08 dogfight…), checked first every step. */
+  ctrl: SkyCtrl | null;
+  /** Nobody at the controls: straight on, sinking 2 m/s until it hits something (G03 leave-behind, C08). */
+  pilotless: boolean;
+  /** Damage limp 0..1 (engine fire, charred skin): slower, sinking, trailing smoke until a structural break. */
+  limp: number;
+  /** Per-part damage energy (skyTraffic.damage), lazily created. */
+  dmg: Map<string, number> | null;
+  /** Terrain floor ahead (absolute y): the altitude target never goes below it. */
+  floorY: number;
+  /** Kept real until this sky-clock time (pin); routeless planes too. */
+  pinnedUntil: number;
+  /** Taken out of the sky: stale references check this. */
+  gone: boolean;
 }
 
-const TYPES: PlaneTypeId[] = ['jumbo', 'airliner', 'airliner', 'bizjet', 'jumbo', 'airliner', 'bizjet', 'prop', 'airliner', 'bizjet'];
-const LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' };
-const ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [900, 2200], hammerhead: [800, 1800], wraith: [1500, 3000] };
-const SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 230, hammerhead: 215, wraith: 280 };
+export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet' };
+/** Cruise altitude band (absolute y) and cruise speed (m/s) per type (P04: jets 250 m/s at 6–9 km). */
+export const SKY_ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [6000, 9000], hammerhead: [6000, 8000], wraith: [7000, 9000] };
+export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 250, hammerhead: 240, wraith: 260 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const _v = new THREE.Vector3();
+
+/** Options of AirTraffic.spawnAt. */
+export interface SpawnOpts {
+  name?: string;
+  flight?: Flight | null;
+  /** Next waypoint of the flight. */
+  wp?: number;
+  /** Reuse this visual (adopt: keeps its damage). */
+  visual?: PlaneVisual;
+  /** Full orientation (adopt), else level at `yaw`. */
+  quat?: THREE.Quaternion;
+  /** Full velocity (adopt), else `speed` along `yaw`. */
+  vel?: THREE.Vector3;
+  brokenJoints?: Iterable<string>;
+  pilotless?: boolean;
+  /** Vertical speed at the start (m/s). */
+  vy?: number;
+}
 
 /**
- * PERPETUAL SKY TRAFFIC (user request): jumbos, airliners, private jets and a few prop planes always flying across the
- * area around you in different directions, at their own heights, shown on the map. Each is a real plane (the same
- * visual, colliders and breakup registration as yours): a missile, a nuke or a mid-air collision breaks it apart and it
- * falls and crashes like any other plane. Planes that leave the area are recycled into new arrivals at the edge.
+ * The REAL tier of the sky (P04): the nearest flights of SkyFlights as real planes — the same visual, colliders and
+ * breakup registration as yours. A missile, a nuke, a bolt or a mid-air collision breaks one apart and it falls and
+ * crashes like any other plane. SkyFlights promotes (spawnAt) and demotes (despawn) them; AirTraffic flies them
+ * along their route (or lets skyTraffic.control fly them), keeps wrecks for a while and cleans up routeless planes.
  */
 export class AirTraffic {
   readonly planes: SkyPlane[] = [];
-  private nextId = 1;
   private pool = new Map<PlaneTypeId, PlaneVisual[]>();
-  private spawnIdx = 0;
   /** The plane being rammed by you: it holds its course and drifts to your height (crash toy: it should connect). */
   ramId: number | null = null;
-  /** P02 (TODO(P04): skyTraffic.pin): planes being intercepted are not recycled when they leave the area (≤ 4 × despawnR). */
+  /** Hard pins (P02 intercept target): never demoted / recycled while in here. */
   readonly pinned = new Set<number>();
   ramAlt = 0;
   readonly ramFrom = new THREE.Vector3();
   readonly ramVel = new THREE.Vector3();
-  private started = false;
+  /** The sky clock (SkyFlights writes it every frame): pins compare against it. */
+  now = 0;
+  private groundT = 0;
 
   constructor(private ctx: GameContext) {}
 
@@ -68,11 +106,6 @@ export class AirTraffic {
         p.prev.sub(delta);
       }
     });
-  }
-
-  private target(): number {
-    const T = CONFIG.missiles.traffic;
-    return (T.count as Record<string, number>)[this.ctx.quality.level] ?? 10;
   }
 
   private ground(x: number, z: number): number {
@@ -91,45 +124,48 @@ export class AirTraffic {
     return m;
   }
 
-  private spawn(initial: boolean): void {
+  /** Pinned, controlled or being rammed: never demoted, never recycled. */
+  isPinned(p: SkyPlane): boolean {
+    return this.pinned.has(p.id) || p.pinnedUntil > this.now || !!p.ctrl || p.id === this.ramId;
+  }
+
+  /**
+   * A real sky plane at a LOCAL position (`alt` = its target altitude, absolute y), heading `yaw`, `speed` m/s, with a
+   * stable id (SkyFlights owns the ids). opts: its flight / next waypoint, a visual to reuse (adopt), full pose.
+   */
+  spawnAt(type: PlaneTypeId, pos: THREE.Vector3, yaw: number, speed: number, alt: number, id: number, opts: SpawnOpts = {}): SkyPlane {
     const { ctx } = this;
-    const T = CONFIG.missiles.traffic;
-    const f = ctx.engine.camera.position;
-    const type = TYPES[this.spawnIdx++ % TYPES.length];
-    const ang = Math.random() * Math.PI * 2;
-    const r = initial ? T.spawnR * (0.25 + 0.75 * Math.random()) : T.spawnR;
-    const x = f.x + Math.cos(ang) * r;
-    const z = f.z + Math.sin(ang) * r;
-    // across the area: roughly toward the middle, never straight at it
-    const yaw = Math.atan2(f.x - x, f.z - z) + (Math.random() - 0.5) * 1.6;
-    const [a0, a1] = ALT[type];
-    let alt = a0 + Math.random() * (a1 - a0);
-    alt = Math.max(alt, this.groundAhead(x, z, yaw, 3000) + 380);
-    const speed = SPEED[type] * (0.9 + Math.random() * 0.2);
-    let visual = this.pool.get(type)?.pop() ?? null;
-    if (visual) visual.repair();
-    else visual = ctx.planeModels.create(type);
+    let visual = opts.visual ?? null;
+    if (!visual) {
+      visual = this.pool.get(type)?.pop() ?? null;
+      if (visual) visual.repair();
+      else visual = ctx.planeModels.create(type);
+    }
     if (!visual.root.parent) ctx.engine.scene.add(visual.root);
     visual.root.visible = true;
-    visual.setLights({ nav: true, strobe: true, beacon: true, landing: false });
-    _e.set(0, yaw, 0);
-    _q.setFromEuler(_e);
-    const vel = new THREE.Vector3(Math.sin(yaw) * speed, 0, Math.cos(yaw) * speed);
+    const dark = type === 'wraith';
+    visual.setLights({ nav: !dark, strobe: !dark, beacon: !dark, landing: false });
+    if (opts.quat) _q.copy(opts.quat);
+    else {
+      _e.set(0, yaw, 0);
+      _q.setFromEuler(_e);
+    }
+    const vel = opts.vel ? opts.vel.clone() : new THREE.Vector3(Math.sin(yaw) * speed, opts.vy ?? 0, Math.cos(yaw) * speed);
     const body = ctx.physics.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(x, alt, z)
+        .setTranslation(pos.x, pos.y, pos.z)
         .setRotation(_q)
-        .setLinvel(vel.x, 0, vel.z)
+        .setLinvel(vel.x, vel.y, vel.z)
         .setCanSleep(false)
         .setGravityScale(0)
         .setLinearDamping(0)
         .setAngularDamping(0.3)
         .setAdditionalMassProperties(visual.mass, { x: 0, y: 0, z: 0 }, { x: visual.inertia.x, y: visual.inertia.y, z: visual.inertia.z }, { x: 0, y: 0, z: 0, w: 1 }),
     );
-    const id = this.nextId++;
     const coll = new Set<number>();
     for (const part of visual.parts) {
       if (part.kind === 'gear') continue;
+      if (part.object.parent !== visual.root) continue; // adopted with damage: torn parts are wreck pieces already
       const h = part.halfExtents;
       if (!(h.x > 0.01 && h.y > 0.01 && h.z > 0.01)) continue;
       const desc = RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z)
@@ -144,18 +180,22 @@ export class AirTraffic {
       ctx.physics.tag(col, { kind: 'plane', material: 'metal', data: { part: part.name, sky: id } });
       coll.add(col.handle);
     }
-    visual.root.position.set(x, alt, z);
+    visual.root.position.copy(pos);
     visual.root.quaternion.copy(_q);
     const p: SkyPlane = {
-      id, type, name: `${LABEL[type]} · ${visual.livery}`, visual, tracked: null as unknown as TrackedPlane, interp: new BodyInterpolator(),
-      yaw, speed, cruise: speed, alt, bank: 0, turn: 0, turnT: 6 + Math.random() * 12, climbCheck: 0, hit: false, hitT: 0, down: false,
-      pos: new THREE.Vector3(x, alt, z), vel, prev: new THREE.Vector3(x, alt, z), collHandles: coll,
+      id, type, name: opts.name ?? `${SKY_LABEL[type]} · ${visual.livery}`, visual, tracked: null as unknown as TrackedPlane, interp: new BodyInterpolator(),
+      yaw, speed, cruise: speed, alt, bank: 0, turn: 0, turnT: 6 + Math.random() * 12, climbCheck: Math.random() * 2, hit: false, hitT: 0, down: false,
+      pos: pos.clone(), vel, prev: pos.clone(), collHandles: coll,
+      flight: opts.flight ?? null, wp: opts.wp ?? 0, ctrl: null, pilotless: !!opts.pilotless, limp: 0, dmg: null, floorY: 0, pinnedUntil: 0, gone: false,
     };
     const t: TrackedPlane & { persistent?: boolean; sky?: number } = {
-      type, visual, body, brokenJoints: new Set<string>(), persistent: true, sky: id,
+      type, visual, body, brokenJoints: new Set<string>(opts.brokenJoints ?? []), persistent: true, sky: id,
       isGearDown: () => false,
       onGearCollapse: () => {},
-      onPartsLost: () => {},
+      onPartsLost: () => {
+        // an engine torn off, a wing tip gone: it limps on (until a structural break splits it)
+        p.limp = Math.max(p.limp, 0.6);
+      },
       onSplit: () => this.markHit(p),
       onCrash: () => {
         this.markHit(p);
@@ -170,6 +210,7 @@ export class AirTraffic {
       /* breakup not ready */
     }
     this.planes.push(p);
+    return p;
   }
 
   /** The plane was hit (missile, nuke, collision): it stops flying and falls with its momentum. */
@@ -177,6 +218,7 @@ export class AirTraffic {
     if (p.hit) return;
     p.hit = true;
     p.hitT = 0;
+    p.ctrl = null;
     const b = this.body(p);
     if (b) {
       b.setGravityScale(CONFIG.planes.gravity / Math.abs(CONFIG.physics.gravity || -9.81), true);
@@ -204,9 +246,19 @@ export class AirTraffic {
     return null;
   }
 
+  byId(id: number): SkyPlane | null {
+    const L = this.planes;
+    for (let i = 0; i < L.length; i++) if (L[i].id === id) return L[i];
+    return null;
+  }
+
   // ───────────────────────────── simulation ─────────────────────────────
   fixedUpdate(dt: number): void {
     if (this.ctx.game.state !== 'driving') return;
+    this.groundT -= dt;
+    const groundCheck = this.groundT <= 0;
+    if (groundCheck) this.groundT = 0.25;
+    const off = this.ctx.origin.offset;
 
     for (const p of this.planes) {
       const b = this.body(p);
@@ -214,26 +266,36 @@ export class AirTraffic {
       if (p.hit) {
         // fell where there are no ground colliders (far from you): the analytic ground catches it — total breakup
         const t = b.translation();
-        if (!p.down && t.y < this.ground(t.x, t.z) + 2) {
-          p.down = true;
-          try {
-            this.ctx.breakup.explodeTotal(p.tracked);
-          } catch {
-            /* already gone */
-          }
+        if (!p.down && t.y < this.ground(t.x, t.z) + 2) this.groundHit(p);
+        continue;
+      }
+      // skyTraffic.control: someone else flies it this step (H05 puppet, C08 dive, P08 dogfight, Y11 formation…)
+      if (p.ctrl) {
+        try {
+          p.ctrl(p, b, dt);
+        } catch (err) {
+          p.ctrl = null;
+          console.error('[sky] control callback threw', err);
         }
         continue;
       }
+      const t = b.translation();
+      // pilotless / limping / anything low over ground without colliders: the analytic ground ends it
+      if (groundCheck && (p.pilotless || p.limp > 0) && t.y < this.ground(t.x, t.z) + 3) {
+        this.groundHit(p);
+        continue;
+      }
+      let speed = p.speed * (1 - 0.18 * p.limp);
       if (p.id === this.ramId) {
         // unaware, it drifts onto a collision course with you (spectacle over realism: a ram should connect)
-        const t0 = b.translation();
-        const dist = Math.hypot(this.ramFrom.x - t0.x, this.ramFrom.y - t0.y, this.ramFrom.z - t0.z);
+        const dist = Math.hypot(this.ramFrom.x - t.x, this.ramFrom.y - t.y, this.ramFrom.z - t.z);
         const near = dist < 2500;
         // lead you: where you will be when it gets there
         const tgo = near ? dist / Math.max(60, p.speed + this.ramVel.length()) : 0;
         const aimX = this.ramFrom.x + this.ramVel.x * tgo, aimZ = this.ramFrom.z + this.ramVel.z * tgo;
-        const want = Math.atan2(aimX - t0.x, aimZ - t0.z);
+        const want = Math.atan2(aimX - t.x, aimZ - t.z);
         p.speed = near ? Math.max(p.cruise, this.ramVel.length() + 60) : p.cruise;
+        speed = p.speed;
         let err = want - p.yaw;
         err = Math.atan2(Math.sin(err), Math.cos(err));
         // the last few hundred metres: it swerves straight into you (no pursuit orbit)
@@ -242,30 +304,64 @@ export class AirTraffic {
         p.turnT = 5;
         p.alt = near ? this.ramFrom.y + this.ramVel.y * tgo : p.alt + (this.ramAlt - p.alt) * Math.min(1, dt * 0.35);
         p.ramNear = near;
+      } else if (p.pilotless) {
+        // nobody flies it: wings level, straight on, sinking
+        p.turn = 0;
+        p.alt = t.y - 2;
+      } else if (p.flight && p.flight.live) {
+        // its route: turn (≤ 2.9°/s, a standard-rate turn) toward the next waypoint
+        const f = p.flight;
+        const ax = t.x + off.x, az = t.z + off.z;
+        while (p.wp < f.n - 1) {
+          const dx = f.px[p.wp] - ax, dz = f.pz[p.wp] - az;
+          // reached it, or it is behind us along the leg we fly
+          const along = p.wp > 0 ? dx * f.dx[p.wp - 1] + dz * f.dz[p.wp - 1] : 1;
+          if (dx * dx + dz * dz < 1200 * 1200 || along < 0) p.wp++;
+          else break;
+        }
+        const want = Math.atan2(f.px[p.wp] - ax, f.pz[p.wp] - az);
+        let err = want - p.yaw;
+        err = Math.atan2(Math.sin(err), Math.cos(err));
+        p.turn = THREE.MathUtils.clamp(err * 0.3, -0.05, 0.05);
+        p.turnT = 5;
+      } else {
+        // free cruise: gentle random turns
+        p.turnT -= dt;
+        if (p.turnT <= 0) {
+          p.turnT = 10 + Math.random() * 25;
+          p.turn = Math.random() < 0.45 ? 0 : (Math.random() - 0.5) * 0.05;
+        }
       }
-      // cruise: gentle random turns, altitude hold over the terrain
-      p.turnT -= dt;
-      if (p.turnT <= 0) {
-        p.turnT = 10 + Math.random() * 25;
-        p.turn = Math.random() < 0.45 ? 0 : (Math.random() - 0.5) * 0.05;
-      }
+      // altitude hold over the terrain (limping planes sink, pilotless ones were set above)
       p.climbCheck -= dt;
-      const t = b.translation();
-      if (p.climbCheck <= 0) {
+      if (p.climbCheck <= 0 && !p.pilotless) {
         p.climbCheck = 2;
-        p.alt = Math.max(p.alt, this.groundAhead(t.x, t.z, p.yaw, 2500) + 350);
+        p.floorY = this.groundAhead(t.x, t.z, p.yaw, 2500) + 350;
       }
+      if (p.limp > 0 && p.id !== this.ramId) p.alt = Math.max(p.floorY - 250, p.alt - dt * 3 * p.limp);
+      const wantY = p.pilotless || p.limp > 0 ? p.alt : Math.max(p.alt, p.floorY);
       p.yaw += p.turn * dt;
-      const vy = p.ramNear && p.id === this.ramId ? THREE.MathUtils.clamp((p.alt - t.y) * 1.2, -45, 45) : THREE.MathUtils.clamp((p.alt - t.y) * 0.15, -12, 12);
-      const bankT = Math.atan((p.turn * p.speed) / 9.81);
+      const vy = p.pilotless ? -2 : p.ramNear && p.id === this.ramId ? THREE.MathUtils.clamp((wantY - t.y) * 1.2, -45, 45) : THREE.MathUtils.clamp((wantY - t.y) * 0.15, -12, 18);
+      const bankT = Math.atan((p.turn * speed) / 9.81);
       p.bank += (bankT - p.bank) * Math.min(1, dt * 0.8);
-      const pitch = Math.asin(THREE.MathUtils.clamp(vy / p.speed, -0.3, 0.3));
+      const pitch = Math.asin(THREE.MathUtils.clamp(vy / Math.max(30, speed), -0.3, 0.3));
       _e.set(-pitch, p.yaw, p.bank);
       _q.setFromEuler(_e);
       b.setRotation(_q, true);
       b.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      p.vel.set(Math.sin(p.yaw) * p.speed, vy, Math.cos(p.yaw) * p.speed);
+      p.vel.set(Math.sin(p.yaw) * speed, vy, Math.cos(p.yaw) * speed);
       b.setLinvel(p.vel, true);
+    }
+  }
+
+  /** It reached the ground where there is no collider (far away) or flew into it: total breakup there. */
+  private groundHit(p: SkyPlane): void {
+    p.down = true;
+    if (!p.hit) this.markHit(p);
+    try {
+      this.ctx.breakup.explodeTotal(p.tracked);
+    } catch {
+      /* already gone */
     }
   }
 
@@ -279,10 +375,6 @@ export class AirTraffic {
   update(dt: number, alpha: number): void {
     const { ctx } = this;
     if (ctx.game.state !== 'driving') return;
-    if (!this.started) {
-      this.started = true;
-      for (let i = 0; i < this.target(); i++) this.spawn(true);
-    }
     const cam = ctx.engine.camera.position;
     const T = CONFIG.missiles.traffic;
     for (const p of this.planes) {
@@ -307,24 +399,39 @@ export class AirTraffic {
       if (lod !== undefined) p.visual.setLod?.(lod);
       p.visual.update(dt);
     }
-    // recycle: intact planes that left the area; wrecks after a while (or far away)
+    // wrecks after a while (or far away); routeless intact planes (adopted, route done) once far and not pinned.
+    // Planes flying a flight are SkyFlights' (it demotes them into data).
     for (let i = this.planes.length - 1; i >= 0; i--) {
       const p = this.planes[i];
+      if (!p.hit && p.flight) continue;
       const d = Math.hypot(p.pos.x - cam.x, p.pos.z - cam.z);
-      const far = this.pinned.has(p.id) ? T.despawnR * 4 : T.despawnR;
-      const done = p.hit ? p.hitT > T.wreckKeepS || d > T.despawnR * 1.6 : d > far;
+      const pinned = this.isPinned(p);
+      const done = p.hit ? p.hitT > T.wreckKeepS || (!pinned && d > T.despawnR * 1.6) : !pinned && d > T.despawnR * 1.3;
       if (!done) continue;
-      this.pinned.delete(p.id);
-      this.remove(p, !p.hit);
-      this.planes.splice(i, 1);
+      this.despawnAt(i);
     }
-    let alive = 0;
-    for (const p of this.planes) if (!p.hit) alive++;
-    for (let k = alive; k < this.target(); k++) this.spawn(false);
+  }
+
+  /** Take a plane out of the sky now (demotion, boarding, cleanup): intact visuals go back to the pool. */
+  despawn(p: SkyPlane): void {
+    const i = this.planes.indexOf(p);
+    if (i >= 0) this.despawnAt(i);
+  }
+
+  private despawnAt(i: number): void {
+    const p = this.planes[i];
+    this.planes.splice(i, 1);
+    this.pinned.delete(p.id);
+    if (this.ramId === p.id) this.ramId = null;
+    const intact = !p.hit && !!p.tracked.body && p.tracked.brokenJoints.size === 0;
+    this.remove(p, intact);
   }
 
   private remove(p: SkyPlane, reuse: boolean): void {
     const { ctx } = this;
+    p.gone = true;
+    p.ctrl = null;
+    p.flight = null;
     try {
       ctx.breakup.untrack(p.tracked);
       (ctx.breakup as { drop?: (t: TrackedPlane) => void }).drop?.(p.tracked);
@@ -336,9 +443,10 @@ export class AirTraffic {
     p.tracked.body = null;
     if (reuse) {
       p.visual.root.visible = false;
+      p.visual.root.removeFromParent();
       let list = this.pool.get(p.type);
       if (!list) this.pool.set(p.type, (list = []));
-      if (list.length < 2) list.push(p.visual);
+      if (list.length < 4) list.push(p.visual);
       else p.visual.dispose();
     } else p.visual.dispose();
   }
@@ -356,4 +464,3 @@ export class AirTraffic {
     return out.copy(p.pos).addScaledVector(p.vel, t);
   }
 }
-void _v;

@@ -8,6 +8,7 @@ import { PlaneVisualImpl } from './visual';
 import { getAtlas } from './atlas';
 import { GeoBuilder } from './builder';
 import { createPlaneMaterials, createGlowMaterial, buildGlowGeometry } from './material';
+import { buildImpostorGeometry, createImpostorMaterial } from './impostor';
 import { blankPanelTexture } from './instruments';
 import { createFlameMaterial, flameGeometry } from './flame';
 
@@ -25,6 +26,8 @@ export class PlaneFactory implements IPlaneFactory {
   });
   private templates = new Map<PlaneTypeId, PlaneTemplate>();
   private warm: THREE.Group | null = null;
+  private impostors = new Map<PlaneTypeId, THREE.BufferGeometry>();
+  private impMat: THREE.MeshStandardMaterial | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -42,6 +45,31 @@ export class PlaneFactory implements IPlaneFactory {
 
   create(type: PlaneTypeId): PlaneVisual {
     return new PlaneVisualImpl(this.template(type));
+  }
+
+  /** P04 sky impostors: the type's merged LOD-2 mesh (root space, SHARED by every plane: never dispose it). */
+  mergedGeometry(type: PlaneTypeId): THREE.BufferGeometry {
+    return this.template(type).merged;
+  }
+
+  /**
+   * P04 sky impostors: a ~150–300 triangle version of the type (root space, same origin as a real plane), built from
+   * the design curves (the merged LOD 2 is 1.5k–7k triangles: too many for 64 of each in the sky). Cached, shared.
+   */
+  impostorGeometry(type: PlaneTypeId): THREE.BufferGeometry {
+    let g = this.impostors.get(type);
+    if (!g) {
+      const tpl = this.template(type);
+      const com = tpl.design.cockpit.eye.clone().sub(tpl.cockpitEye); // cockpitEye = eye − centre of mass
+      g = buildImpostorGeometry(tpl.design, com);
+      this.impostors.set(type, g);
+    }
+    return g;
+  }
+
+  /** P04: the one impostor material (vertex colours + night window glow), shared by every impostor mesh. */
+  impostorMaterial(): THREE.MeshStandardMaterial {
+    return (this.impMat ??= createImpostorMaterial());
   }
 
   /**
