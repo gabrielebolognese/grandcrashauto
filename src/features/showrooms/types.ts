@@ -13,6 +13,10 @@ export interface ShowroomSiteSpec {
   /** Frontage / depth (m); defaults 36 × 22, clamped by CONFIG.features.showrooms. */
   w?: number;
   d?: number;
+  /** S04-b: a solid floor slab (collider) on a plinth this deep (m) for sites on open, sloping ground (towns). */
+  plinth?: number;
+  /** S04-b: floor height above the street at the glass (m): ramps lead up to it at the front and the service door. */
+  step?: number;
 }
 
 export interface ShowroomSiteInfo {
@@ -33,6 +37,8 @@ export interface IShowrooms {
   /** Garage UI → drive out of the site the garage was opened from (or the world spawn). */
   driveOut(o: { build?: import('../../vehicle/CarBuild').CarBuild; defId?: string; color?: string; scale?: number; finish?: string; mounts?: string | null }): void;
   command(line: string): string;
+  /** S04-b · T6 hook in S05 TownSystem.build: lot indices of this town layout the showroom takes (not built). */
+  claimTown?(layout: import('../towns/gen').TownLayout): number[];
 }
 
 declare module '../../game/contracts' {
@@ -47,7 +53,7 @@ declare module '../../game/contracts' {
     /** Open the garage on its Showroom tab (from a site's door; `site` 0 = none: drive out at the world spawn). */
     openShowroom?(o: { name: string; site: number }): void;
     /** Pick a fleet def / hero model in the open showroom (agent). Returns a report. */
-    showroomPick?(id: string, color?: string, scale?: number, mounts?: string): string;
+    showroomPick?(id: string, color?: string, scale?: number, mounts?: string, finish?: string): string;
   }
 }
 

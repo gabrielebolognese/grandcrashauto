@@ -13,6 +13,8 @@ import { createShared, disposeShared } from './geometry';
 import { pickShowroomLot } from './lot';
 import { Showroom, type SiteShared } from './Showroom';
 import type { IShowrooms, ShowroomSiteInfo, ShowroomSiteSpec } from './types';
+import { TownShowrooms } from './towns';
+import type { TownLayout } from '../towns/gen';
 
 /**
  * S04 · Showroom sites (`ctx.showrooms`): the start-city dealership (claims the lot nearest CityData.garage: its
@@ -50,6 +52,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   paints = 0;
 
   constructor(private ctx: GameContext) {
+    this.towns = new TownShowrooms(ctx, (spec, door) => this.make(spec, door), (id) => this.removeSite(id));
     ctx.showrooms = this;
     ctx.carInteract = () => this.interact();
     ctx.ui.addButton({
@@ -84,6 +87,18 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     const dmg = ctx.damage;
     if (dmg) this.offs.push(dmg.onRestore((o) => this.restore(o?.near, o?.radius)));
     this.claimStartCity();
+    // S04-b: one showroom per S05 town (the towns system asks claimTown while it builds, then says loaded)
+    this.offs.push(
+      // the hall is built in its own task turn (merges + colliders + the sign canvas: not inside the towns' slice)
+      ctx.events.on('towns.loaded', ({ key }) => void ctx.tasks.enqueue('showrooms.towns', () => this.towns.loaded(key))),
+      ctx.events.on('towns.unloaded', ({ key }) => this.towns.unloaded(key)),
+    );
+  }
+
+  private towns: TownShowrooms;
+
+  claimTown(layout: TownLayout): number[] {
+    return this.shared ? this.towns.claim(layout) : [];
   }
 
   // ───────────────────────────── sites ─────────────────────────────
@@ -144,7 +159,7 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
     const seed = spec.seed ?? id * 977;
     const name = spec.name ?? NAMES[Math.abs(seed) % NAMES.length];
     try {
-      const s = new Showroom(this.ctx, id, name, seed, spec.position, spec.yaw, spec.w ?? 36, spec.d ?? 22, this.shared, side);
+      const s = new Showroom(this.ctx, id, name, seed, spec.position, spec.yaw, spec.w ?? 36, spec.d ?? 22, this.shared, side, spec.plinth ?? 0, spec.step ?? 0);
       this.list.push(s);
       return s;
     } catch (err) {
@@ -422,6 +437,8 @@ export class ShowroomSystem implements FeatureSystem, IShowrooms {
   dispose(): void {
     for (const off of this.offs) off();
     this.offs.length = 0;
+    this.ctx.tasks.cancel('showrooms.towns');
+    this.towns.clear();
     for (const s of this.list) s.dispose();
     this.list.length = 0;
     if (this.shared) disposeShared(this.shared);

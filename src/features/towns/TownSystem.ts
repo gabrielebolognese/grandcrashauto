@@ -384,6 +384,8 @@ export class TownSystem implements FeatureSystem {
         order.length = TOWNS.lowMaxBuildings;
       }
       for (const i of order) t.drawn[i] = 1;
+      // T6 hook (S04-b): a town's car showroom stands on these lots (S04 builds the hall on towns.loaded)
+      for (const i of ctx.showrooms?.claimTown?.(L) ?? []) t.drawn[i] = 0;
       const boxes: PooledBox[] = [];
       const roofs: PooledRoof[] = [];
       L.lots.forEach((lot, i) => {

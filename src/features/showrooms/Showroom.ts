@@ -45,6 +45,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
+const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -126,6 +127,8 @@ export class Showroom implements ShowroomSiteInfo {
     d: number,
     shared: SiteShared,
     doorSide = 1,
+    plinth = 0,
+    step = 0,
   ) {
     const C = SHOWROOM;
     this.position.copy(pos);
@@ -165,6 +168,30 @@ export class Showroom implements ShowroomSiteInfo {
     // floor + tile bands (no collider: the street / lot ground carries the cars)
     box(0, 0.03, -D / 2, W, 0.06, D, FLOOR, false);
     for (let z = -4; z > -D + 1; z -= 6) box(0, 0.065, z, W - 1, 0.01, 0.35, TILE, false);
+    // S04-b town sites: a solid slab on a plinth (sloping ground) + ramps down to the street at the glass and the door
+    const ramps: { cx: number; cy: number; cz: number; hx: number; hy: number; hz: number; ry: number; rx: number }[] = [];
+    if (plinth > 0) {
+      box(0, -plinth / 2, -D / 2, W + 0.3, plinth, D + 0.3, TILE, false);
+      const h = Math.max(0, step);
+      if (h > 0.08) {
+        const run = Math.max(3, h * 7), len = Math.sqrt(run * run + h * h), a = Math.atan2(h, run), t = 0.5;
+        const ramp = (ry: number, ox: number, oz: number, width: number) => {
+          // local ramp frame: runs along +Z away from the hall, top surface from y 0 (hall edge) to −h
+          const g = new THREE.BoxGeometry(width, t, len);
+          g.translate(0, -t / 2, len / 2);
+          g.rotateX(a);
+          g.rotateY(ry);
+          g.translate(ox, 0.06, oz);
+          mb.addGeo(g, SAND, 1, 0);
+          // collider centre = the box centre after the same transforms
+          const cy = -(t / 2) * Math.cos(a) - (len / 2) * Math.sin(a);
+          const cz = -(t / 2) * Math.sin(a) + (len / 2) * Math.cos(a);
+          ramps.push({ cx: ox + Math.sin(ry) * cz, cy: 0.06 + cy, cz: oz + Math.cos(ry) * cz, hx: width / 2, hy: t / 2, hz: len / 2, ry, rx: a });
+        };
+        ramp(0, 0, 0, W);
+        ramp(this.doorSide * (Math.PI / 2), this.doorSide * W / 2, this.doorZ, C.doorW + 2);
+      }
+    }
     // back wall + coral skirting
     part = P_BACK;
     box(0, H / 2, -D + 0.2, W, H, 0.4, CREAM);
@@ -291,6 +318,16 @@ export class Showroom implements ShowroomSiteInfo {
       if (c.hx >= 0) {
         (this.partCols[c.part] ??= []).push(col);
         this.shellCols.push(col.handle);
+      }
+    }
+    if (plinth > 0) {
+      // the floor slab carries the cars (town ground slopes under it), ramps lead in
+      const desc = RAPIER.ColliderDesc.cuboid(W / 2, 0.25, D / 2).setTranslation(0, 0.06 - 0.25, -D / 2).setCollisionGroups(grp).setFriction(0.9);
+      phys.tag(phys.world.createCollider(desc, this.body), { kind: 'road', material: 'concrete', id: -1, data: { showroom: id } });
+      for (const r of ramps) {
+        _q2.setFromEuler(_e.set(r.rx, r.ry, 0, 'YXZ'));
+        const rd = RAPIER.ColliderDesc.cuboid(r.hx, r.hy, r.hz).setTranslation(r.cx, r.cy, r.cz).setRotation({ x: _q2.x, y: _q2.y, z: _q2.z, w: _q2.w }).setCollisionGroups(grp).setFriction(0.9);
+        phys.tag(phys.world.createCollider(rd, this.body), { kind: 'road', material: 'concrete', id: -1, data: { showroom: id } });
       }
     }
     for (let i = 0; i < n; i++) {

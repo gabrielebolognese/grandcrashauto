@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 505 · 2026-12-16
+Endpoint version: 506 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4634,7 +4634,9 @@ A glass car dealership: **Coastline Motors** replaced the old garage building in
 right in front of its glass wall). A bright two-storey hall, 35 m of floor-to-ceiling glass (9 × 2 panes) under a pink
 neon name sign, seven slowly turning display platforms with cars on them (one "star" car on a raised platform: a
 supercar, a limousine or a monster truck), a mezzanine along the back, a service door at the side and a mint
-drive-through paint booth with roller doors at the back. More showrooms appear in towns as they get built (S05).
+drive-through paint booth with roller doors at the back. **Every S05 town** (not villages) has one too, named after
+the town ("Pinebrook Motors"): it takes a frontage on the main street (a garage / hall / shop lot and its neighbours),
+stands on a plinth with ramps up from the street at the glass and at the service door, and comes and goes with the town.
 
 - **Through the glass**: hit the front wall above ~15 km/h and the panes burst just before you reach them; the faster,
   the wider (150 km/h ≈ 8 panes across both rows). Shards rain and glitter on the floor, the display cars get thrown
@@ -4658,7 +4660,8 @@ drive-through paint booth with roller doors at the back. More showrooms appear i
 
 Commands:
 - `showroom list` · every showroom with distance and intact glass (`showroom status` = same)
-- `showroom go nearest|<name|id> [dist 45]` · on its forecourt, facing the glass
+- `showroom go nearest|<name|id> [dist 45]` · on its forecourt, facing the glass (town showrooms exist while their town
+  is loaded: `towns go; wait 3; showroom go nearest`)
 - `showroom smash [speed 150]` · 160 m in front of the nearest glass wall, facing it, already at 150 km/h
 - `showroom open [nearest|<name>]` · open the garage on the Showroom tab (DRIVE leaves by that door)
 - `showroom pick <defId|coupe|hatch|muscle|suv…> [color #hex] [size 2] [finish gloss|metallic|matte|pearl|chrome] [mounts none|interceptor|wasteland|artillery|sentinel]`
@@ -6769,6 +6772,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v506 · 2026-12-16:** Every S05 town now has its own glass car showroom on the main street (named after the town), with ramps up from the street: smash through it or drive in at the side door. Try: towns go; wait 3; showroom go nearest; showroom smash.
 
 - **v505 · 2026-12-16:** Iron-rock anvils now float 300–1,500 m over the storm realm with live arcs between close pairs: fly through an Anvil Gate and a bolt is guaranteed, shoot an anvil and it falls a kilometre onto the plain. Try: anvilgate go viper speed 220, or anvil drop nearest.
 
