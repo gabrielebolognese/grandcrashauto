@@ -1386,3 +1386,96 @@
 .feat-god .gc-surprise[data-key='surprise:new'] .gc-ht {
   color: rgba(74, 44, 0, 0.85);
 }
+
+/* ── G13 · Try this! (Chaos tab, first section): big gradient cards ── */
+.feat-god .gm-art .gm-cards {
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+}
+.feat-god .gc-art {
+  grid-template-columns: 54px minmax(0, 1fr);
+  min-height: 96px;
+  padding: 12px 14px 12px 12px;
+  background: linear-gradient(125deg, var(--g1, #ff7a6b) 0%, var(--g2, #b8a6e8) 100%);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(34, 48, 77, 0.22), inset 0 0 0 2px rgba(255, 255, 255, 0.32);
+}
+.feat-god .gc-art::before {
+  display: none;
+}
+.feat-god .gc-art::after {
+  /* a soft sheen instead of the accent wash */
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.28) 0%, transparent 38%, transparent 62%, rgba(0, 0, 0, 0.16) 100%);
+  opacity: 1;
+}
+.feat-god .gc-art:hover,
+.feat-god .gc-art.sel {
+  box-shadow: 0 12px 28px rgba(34, 48, 77, 0.3), inset 0 0 0 3px rgba(255, 255, 255, 0.85);
+}
+.feat-god .gc-art .gc-ic {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 12px rgba(20, 12, 50, 0.25);
+  font-size: 31px;
+}
+.feat-god .gc-art:hover .gc-ic,
+.feat-god .gc-art:focus .gc-ic {
+  animation: gc-roll 0.6s ease-in-out;
+}
+.feat-god .gc-art .gc-nm {
+  font: 900 15.5px/1.15 var(--font-display, var(--font));
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-shadow: 0 1px 3px rgba(20, 12, 50, 0.45);
+}
+.feat-god .gc-art .gc-ht {
+  color: rgba(255, 255, 255, 0.93);
+  font-weight: 700;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-shadow: 0 1px 2px rgba(20, 12, 50, 0.4);
+}
+.feat-god .gc-art .gc-bd {
+  background: rgba(255, 255, 255, 0.9);
+  color: #22304d;
+}
+.feat-god .gc-art.dim {
+  filter: grayscale(0.85);
+  opacity: 0.55;
+}
+
+/* phones: a 2-column grid of the big cards (not a swipe row), Again first */
+.feat-god.gm-phone .gm-art .gm-cards {
+  grid-auto-flow: row;
+  grid-template-rows: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-columns: auto;
+  overflow-x: visible;
+  scroll-snap-type: none;
+  padding-right: 10px;
+}
+.feat-god.gm-phone .gc-art {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: start;
+  min-height: 112px;
+  padding: 10px 10px 10px 10px;
+  row-gap: 6px;
+}
+.feat-god.gm-phone .gc-art .gc-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 23px;
+}
+.feat-god.gm-phone .gc-art .gc-nm {
+  font-size: 13.5px;
+}
+.feat-god.gm-phone .gc-art .gc-ht {
+  font-size: 10.5px;
+}

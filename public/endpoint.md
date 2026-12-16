@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 331 · 2026-12-16
+Endpoint version: 332 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2144,6 +2144,64 @@ Filmable scenes:
 - **The manual itself** (~8 s): `codex open core.split; wait 1` (screenshot the page), then `try core.split; wait 10`
   (the jumbo skims the trees, noses up and splits in two).
 - **One feature, fast**: `try F04; wait 8` · `try H02; wait 6` · `try X02; wait 6`.
+
+### G13 · Try this! scene presets
+
+**The fastest way to film a complete disaster.** One command (or one tap: Tab / GOD / ☰ → **Chaos** → the **Try this!**
+row, the first section) and about two seconds later you are there: a warp with the preset's name, the right machine,
+the right hour and weather, the targets set up out of sight, the director camera on (frequency high), then a **3-2-1**
+(0.6 s per step) while the world settles in slow motion (×0.2), and GO: it is yours. Every preset hides an
+**escalation**: do nothing for ~12 s after GO (or let 30 s pass with nothing big) and it fires its own climax (the
+tanker's brakes fail, the titan starts to fall, the sky keeps raining rocks), so a preset always ends in destruction.
+Your own world (director mode, chaos level, the clock and its lock, the weather, road traffic) comes back on **R**
+(any mode), with the next preset (behind its warp) or `preset stop`; the clock of a preset is locked for 60 s, then
+runs on from its hour. Esc / pad B / ✕ during the countdown cancels (your world back behind a fade, no climax).
+
+Cards: **↻ Again** (the last one), **🎬 Director's pick** (a remix that changes every day at midnight), **🔀 REMIX**
+(two presets fused: place, time and weather from the first, the machine and the ending from the second, plus one
+chaos event 6 s after GO; never one of your last five fusions; the card's command replays the exact one), then the
+presets. A preset whose features are missing is hidden (greyed "coming soon" with `?debug`). SURPRISE ME (G01) rolls
+a Try this! preset one time in four.
+
+| Command | Effect |
+|---|---|
+| `preset list` | the presets ready in this build (id · title · length · where), the next remix, today's pick, the coming-soon ones |
+| `preset <id>` | run one: `preset pileup`, `preset titan`, `preset stadium-meteor` (words work: `preset hero jets`, `preset meteor`) |
+| `preset remix` · `preset remix 42` | the next fusion / exactly fusion 42 (same catalogue = same scene) |
+| `preset pick` | today's Director's pick |
+| `preset again` | the last one, from the top |
+| `preset escalate` | fire the climax now (also during the countdown: GO at once) |
+| `preset cancel` · `preset stop` | cancel the countdown · end the preset and give your world back (behind a fade) |
+| `preset status` | the same as `gca.json().features.trythis` |
+
+`gca.json().features.trythis` = `{ last: {id, title, command}, running: {phase: warp|countdown|live, id, title, command,
+countdown, t (s since GO), climaxed, bigMoments, firstBigAt, settingsHeld, queued, errors} | null, countdown (3 · 2 · 1 ·
+"GO" · null), settingsHeld, available: [ids], soon: [ids], remix: {seed, title} | null, runs }`. Events:
+`trythis.started {id, title}`, `trythis.go {id}`, `trythis.climax {id, why: idle|force|command}`, `trythis.cancel`,
+`trythis.restored`; core `resetRequested {mode}` (any R).
+
+**Ready-made scenes** (what you get · film length from the command, warp + countdown included):
+
+| id | what you get | length |
+|---|---|---|
+| `pileup` | 07:40 in thick fog, you in a fuel tanker rig on the highway at 60 km/h, rush-hour traffic, a jackknifed tanker across every lane 400 m ahead. Climax: your brakes fail (full throttle + turbo), then the tanker goes up | ~35 s |
+| `titan` | golden hour, a jumbo on autopilot diving into a titan tree's canopy city (impact ≈ 18 s). Climax at 22 s: the titan is felled | ~40 s |
+| `hero-jets` | Kestrel hovering 1.5 km over downtown, 12 Vipers in formation coming at him head-on (phones: 6). Climax: gold form + a Nova Beam sweep, then a dash | ~30 s |
+| `stadium-meteor` | dusk, you on a rooftop ~400 m from the packed beach concert, a giant meteor landing on the stage 10 s after the warp. Climax: a meteor shower on it (the stadium version when S06 lands) | ~22 s |
+| `violet-dogfight` | 23:00 over the glowing violet forest, you in a Wraith at 700 m, six Hammerheads head-on (phones: 3) + two airliners. Climax: SHOOT DOWN on the nearest, then a meteor on a plane | ~35 s |
+| `refinery` | noon, a fuel tanker rig at 80 km/h + turbo, 600 m from a refinery, aimed at it (a tanker convoy joins when a highway is near). Climax: the brakes fail, then the refinery is lit | ~45 s |
+| `storm-concert` | 23:30 thunderstorm, bolts all around the concert, you on a rooftop. Climax: super bolts into the crowd + a burst | ~30 s |
+| `meteor-hunt` | sunset highway in a muscle car, a big meteor hunting your car (14 s). Climax: a giant one on you | ~20 s |
+| `neon-rush` | the neon realm at midnight, a muscle car in glowing rush-hour traffic. Climax: a bass-drop blast + the Grand Pyramid shatters | ~30 s |
+| `fireworks` | 22:00, a Viper 250 m up, 600 m from a fireworks factory that lights up 3 s after GO. Climax: the magazine finale | ~35 s |
+| `skyfall` | dusk downtown on foot, three airliners coming down on the streets around you. Climax: a jumbo too | ~30 s |
+| `apocalypse` | chaos Apocalypse + one of everything, you in a Hammerhead at 600 m. Climax: an extinction meteor | ~40 s |
+| `roadtrain` | 17:36 rush hour in a 53 m road train. Climax: full throttle, a hard bend and a brake: the jackknife | ~30 s |
+| `nuke-jam` | the tail of a 3 km jam in a coupe. Climax (8 s): a nuclear flash 1.6 km ahead | ~25 s |
+
+Filmable scene (complete clip, the preset's own director shots): `preset stadium-meteor; wait 16` — or
+`rec on; preset pileup; wait 30` (do nothing: the brakes fail at ~12 s and the tanker ploughs into the pileup).
+`wait` counts game time and the countdown runs at ×0.2: the 3-2-1 is ~0.4 s of game time.
 
 ### G14 · Bookmarks & share links
 
@@ -4507,6 +4565,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v332 · 2026-12-16:** New Try this! row first in Tab / GOD / ☰ → Chaos: one tap warps you into a ready-made disaster (200-car foggy pileup in a tanker, jumbo into a titan tree, hero vs 12 jets, meteor on the packed concert, night dogfight over the violet forest, tanker into a refinery and 8 more) with a 3-2-1 in slow motion; do nothing and it ends in destruction on its own. REMIX fuses two, Director's pick changes daily, R gives your own world back. gca: preset list / preset pileup / preset remix 42.
 
 - **v331 · 2026-12-16:** Calm mornings now fill the forest valleys with a thicker pale mist; the crown-fire flames got a more robust shader. Try: time 06:30; weather clear; biome go forest.
 

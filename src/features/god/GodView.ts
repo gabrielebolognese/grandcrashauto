@@ -243,7 +243,8 @@ export class GodView {
         const g = cards[i].group;
         let j = i;
         while (j < cards.length && cards[j].group === g) j++;
-        frag.append(this.row(g, cards.slice(i, j), ''));
+        const slice = cards.slice(i, j);
+        frag.append(this.row(g, slice, slice[0].art ? 'gm-art' : ''));
         i = j;
       }
     }
@@ -296,6 +297,12 @@ export class GodView {
       if (c.kind === 'toggle' && it) el.append(h('span', { class: `gc-sw${readBool(it) ? ' on' : ''}` }, h('i')));
     }
     el.style.setProperty('--a', c.accent);
+    // G13: Try this! presets are big gradient cards
+    if (c.art) {
+      el.classList.add('gc-art');
+      el.style.setProperty('--g1', c.art.from);
+      el.style.setProperty('--g2', c.art.to);
+    }
     if (c.dim) el.classList.add('dim');
     this.cardEls.set(c.key, el);
     this.cardOf.set(el, c);

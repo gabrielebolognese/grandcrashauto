@@ -85,6 +85,16 @@ function pickPlace(rng: Rng): { ax: number; az: number; name: string; icon: stri
 const plural = (n: number, s: string) => (n > 1 ? `${n} × ${s}` : s);
 
 export function pickSurprise(ctx: GameContext, seed: number): Surprise {
+  // G13: 1 surprise in 4 is a ready-made Try this! disaster (own stream: the other seeds keep their scenes)
+  const tr = ctx.features.trythis;
+  if (tr) {
+    const pr = Rng.from(seed >>> 0, 0x7a13);
+    const list = tr.list();
+    if (list.length && pr.chance(0.25)) {
+      const p = pr.pick(list);
+      return { seed, title: `${p.icon} Try this! · ${p.title}`, script: p.command };
+    }
+  }
   const rng = Rng.from(seed >>> 0, 0x60d1);
   const P = playablePools();
   const S = spawnPools();

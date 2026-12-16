@@ -82,6 +82,8 @@ export interface Card {
   goLabel?: string;
   /** The menu stays open after it ran (G14 Save: the new bookmark appears with its Copy link). */
   keepOpen?: boolean;
+  /** G13: a big gradient card (Try this! presets): CSS colours top-left → bottom-right. */
+  art?: { from: string; to: string };
   /** The gca equivalent with the current option chips ('' when there is none). */
   command(): string;
   /** Do it now (the menu decides whether it closes). Returns the report line. */

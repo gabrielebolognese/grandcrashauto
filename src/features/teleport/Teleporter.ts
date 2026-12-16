@@ -48,6 +48,14 @@ export interface TeleportOpts {
   keepFlat?: boolean;
   /** The warp's sub-line instead of "distance · ring · how". */
   coverText?: string;
+  /** G13: the warp's big line and icon instead of the destination's (a Try this! preset's title). */
+  coverTitle?: string;
+  coverIcon?: string;
+  /** G13: at full cover, after the flat-world swap, BEFORE the become / origin re-centre / placement (time, weather). */
+  onCover?: () => void;
+  /** G13: at full cover, AFTER you were placed and the world streamed in, right before the reveal (`busy` is still
+   * true): set the scene up out of sight (spawns, traffic, a meteor on its way). */
+  beforeReveal?: () => void;
 }
 
 /** ctx.features.teleport (G02): any place, any height, any controllable, with a warp in between. */
@@ -60,6 +68,13 @@ export interface TeleportApi {
   teleportTo(target: { placeId?: string; ax?: number; az?: number; name?: string }, opts?: TeleportOpts): Promise<string>;
   /** Resolve a place phrase (ids, old map ids, names, biome keys). */
   resolve(q: string): Dest | null;
+  /**
+   * G13: one-shot options merged OVER the next go() (whoever calls it: `teleport`, `canopy go`, `chain go`, `hero at`…):
+   * a Try this! preset arms its hooks / vehicle, runs its place line, then `disarm()`s. null clears.
+   */
+  arm?(o: TeleportOpts | null): void;
+  /** G13: clear the armed options; true when a go() consumed them since arm(). */
+  disarm?(): boolean;
 }
 
 type Phase = 'idle' | 'cover' | 'stream' | 'ride';
@@ -130,6 +145,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   last: { id: string; name: string; ax: number; az: number; alt: string; kind: string; ms: number } | null = null;
   private startedAt = 0;
   count = 0;
+  /** G13: options armed for the next go() (Try this! presets), and whether a go() took them. */
+  private armed: TeleportOpts | null = null;
+  private armedUsed = false;
 
   constructor(private ctx: GameContext) {
     this.ride = new MeteorRide(ctx);
@@ -166,6 +184,18 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     return resolvePlace(this.ctx, q);
   }
 
+  arm(o: TeleportOpts | null): void {
+    this.armed = o;
+    this.armedUsed = false;
+  }
+
+  disarm(): boolean {
+    const used = this.armedUsed;
+    this.armed = null;
+    this.armedUsed = false;
+    return used;
+  }
+
   teleportTo(target: { placeId?: string; ax?: number; az?: number; name?: string }, opts?: TeleportOpts): Promise<string> {
     let d: Dest | null = null;
     if (target.placeId) d = this.resolve(target.placeId);
@@ -179,6 +209,20 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   go(dest: Dest, opts: TeleportOpts = {}): string {
     const { ctx } = this;
     if (!dest || !Number.isFinite(dest.ax) || !Number.isFinite(dest.az)) return 'error: bad coordinates';
+    // G13: a Try this! preset armed its hooks + vehicle for whichever command warps it (the armed values win; an armed
+    // vehicle replaces the line's own "jet" / "foot")
+    const armed = this.armed;
+    if (armed) {
+      this.armed = null;
+      this.armedUsed = true;
+      const merged: Record<string, unknown> = { ...opts };
+      for (const [k, v] of Object.entries(armed)) if (v !== undefined) merged[k] = v;
+      opts = merged as TeleportOpts;
+      if (armed.as) {
+        opts.jet = false;
+        opts.asFoot = armed.as === 'foot';
+      }
+    }
     // G07: the flat world places (flat-studio, …) are entered by the flat world itself (it calls back here)
     const fk = !opts.beforeAnchor && dest.id?.startsWith('flat-') ? kindOf(dest.id) : null;
     const flat = ctx.features.flatworld;
@@ -219,7 +263,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const dist = distanceLabel(ctx, dest.ax, dest.az, here);
     const how = this.meteor ? '☄ as a meteor' : this.alt > 0.5 ? `arriving ${altText(this.alt)}` : 'on the ground';
     const ring = dest.ring !== undefined ? ` · ring ${dest.ring} ${ringWord(dest.ring)}` : '';
-    this.cover?.show(dest.icon || '📍', dest.name, opts.coverText ?? `${dist}${ring} · ${how}`, TP.coverInMs);
+    this.cover?.show(opts.coverIcon || dest.icon || '📍', opts.coverTitle || dest.name, opts.coverText ?? `${dist}${ring} · ${how}`, TP.coverInMs);
     this.block(true);
     if (this.phase === 'stream') {
       // already covered: retarget at once
@@ -310,6 +354,16 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       else if (!this.opts.keepFlat) ctx.features.flatworld?.restoreEarth();
     } catch (err) {
       reportError('[teleport] world swap failed', err);
+    }
+    // G13: a preset's time / weather / clean slate, out of sight
+    const oc = this.opts.onCover;
+    if (oc) {
+      this.opts.onCover = undefined;
+      try {
+        oc();
+      } catch (err) {
+        reportError('[teleport] onCover failed', err);
+      }
     }
     if (this.opts.asFoot && ctx.control.active.id !== 'foot' && registry.playable('foot')) void ctx.control.become('foot');
     const as = this.opts.as;
@@ -599,6 +653,16 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private reveal(fromRide = false): void {
     const { ctx } = this;
     const d = this.dest!;
+    // G13: the preset sets its scene up while the cover is still up (you are placed, the world is streamed)
+    const br = this.opts.beforeReveal;
+    if (br) {
+      this.opts.beforeReveal = undefined;
+      try {
+        br();
+      } catch (err) {
+        reportError('[teleport] beforeReveal failed', err);
+      }
+    }
     // after the ride the rig blends home from the crater shot by itself (a snap would cut it)
     if (!fromRide) {
       try {

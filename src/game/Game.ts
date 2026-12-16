@@ -988,6 +988,7 @@ export class Game implements GameActions {
   requestReset(): void {
     const { ctx } = this;
     if (this.state !== 'driving') return;
+    ctx.events.emit('resetRequested', { mode: this.mode }); // T2 hook (G13): Try this! presets give the world back on any reset
     if (ctx.features.flatworld?.reset()) return; // T2 hook (G07): planes in a flat world respawn over its centre
     if (this.mode !== 'car' && this.mode !== 'plane') {
       const p = ctx.control.active;

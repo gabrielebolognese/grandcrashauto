@@ -76,6 +76,11 @@ export interface DirectorOffer {
 export interface DirectorApi {
   readonly on: boolean;
   readonly mode: DirectorMode;
+  /** G13: switch the mode (saved, like O / the 🎬 chip); toast = say so. */
+  setMode?(m: DirectorMode, toast?: boolean): void;
+  /** G13: how often it takes over (low / normal / high), saved. */
+  readonly freq?: DirectorFreq;
+  setFreq?(f: DirectorFreq): void;
   /** The shot on screen, null when the player's camera is live. */
   readonly shot: ShotKind | null;
   /** True when the request took (or will take) the camera. */

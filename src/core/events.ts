@@ -29,6 +29,8 @@ export interface GameEvents extends Record<string, unknown> {
   concertStageBroken: { position: THREE.Vector3 };
   /** The player car was respawned repaired (game/vehicle). */
   carReset: { position: THREE.Vector3; yaw: number };
+  /** G13: R / reset was asked in ANY mode (car, plane, hero, foot…), before the reset itself runs (Game.requestReset). */
+  resetRequested: { mode: string };
   /** The player car was spawned into the world (vehicle). */
   carSpawned: { build: CarBuild };
   /** Glass broke on the player car or a parked car. */

@@ -17,6 +17,7 @@ import { codexCards } from './tabs/codex';
 import { itemCards } from './tabs/items';
 import { spawnBadge, spawnCards, spawnLive } from './tabs/spawn';
 import { coordCard, teleportCards } from './tabs/teleport';
+import { tryThisCards } from './tabs/trythis';
 import { len2 } from '../../core/math';
 
 const OWNER = 'god';
@@ -285,6 +286,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   private extraVersion(tab: TabId): number {
     if (tab === 'spawn') return this.ctx.features.spawn?.version ?? 0; // G04: the Again / Clear cards follow the log
     if (tab === 'codex') return this.ctx.features.codex?.visits ?? 0; // G11: NEW badges per visit
+    if (tab === 'chaos') return this.ctx.features.trythis?.version ?? 0; // G13: Again / Remix follow the last run
     return tab === 'teleport' ? this.ctx.features.bookmarks?.version ?? 0 : 0;
   }
 
@@ -299,6 +301,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       else if (tab === 'become') cards = becomeCards(env);
       else if (tab === 'spawn') cards = spawnCards(env);
       else if (tab === 'codex') cards = codexCards(env);
+      else if (tab === 'chaos') cards = [...tryThisCards(env, () => this.surprise()), ...itemCards(env, tab)];
       else cards = itemCards(env, tab);
     } catch (err) {
       console.error(`[god] ${tab} cards failed`, err);

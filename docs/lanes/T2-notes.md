@@ -352,6 +352,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   adds shake + an FOV kick while the hood view is live. Config `CONFIG.camera.hood*`. Codex `core.hoodcam`
   (entries.ts), fragment `V05-hoodcam.md`.
 
+- **G13 Try this! presets** (feature `src/features/trythis/`, name 'trythis', ids ['G13'], slot postCamera,
+  `ctx.features.trythis: TryThisApi` {list, soon, run(id | 'remix [seed]' | 'pick' | 'again'), peekRemix, pick, last,
+  busy, version, escalate, cancel}; config `CONFIG.features.trythis` (`TRY`); save `trythis` {snap, last, history,
+  rolls}). `presets.ts` = data: each preset = place line (any command that warps through G02) + as/alt/exact/speed +
+  scene (place-bound) + vehicle (your machine's setup) + go + climax/climaxText/escalateAfter + aim + `remix` block
+  (who/as/alt/scene/climax: what it brings as the SECOND preset of a fusion); `@phone ` / `@desk ` / `@retry N ` line
+  prefixes, `{ahead N}` → ABSOLUTE "X Z"; `soon: true` = coming-soon records (tornado/ufo/kaiju/volcano: never run).
+  `PresetRunner.ts`: arms G02 (`TeleportApi.arm/disarm`, one-shot opts merged OVER the next go(), armed `as` cancels
+  the line's jet/foot) → `onCover` (snapshot restore of the previous preset, clean slate `target off; meteors cancel;
+  chaos stop; strike cancel; despawn all`, time + timeLocked for lockS 60, weather via settings with
+  `CONFIG.env.weather.lockedTransition` lowered to 0.6 s for 1.5 s) → `beforeReveal` (director on + freq high, scene +
+  vehicle scripts; own game-time queue for `wait`) → countdown (DOM `Countdown.ts`, holdTimeScale 'trythis' 0.2,
+  blockInput 'trythis', Esc capture / raw pad B / ✕ = cancel) → GO (ramp back 0.35 s) → live: idle = no keydown /
+  pointerdown / wheel / pad / weaponFired; paused while `!input.enabled`; climax after escalateAfter idle or forceAfter
+  30 s with no bigMoment (non-predicted). `snapshot.ts`: director mode+freq, chaos level+rate, hours, timeLocked,
+  weather, traffic density; given back on `resetRequested` (+0.3 s, under the reset fade), next preset (under its
+  cover), `preset stop` / cancel (behind ui.fade), next boot if persisted. `Remix.ts`: fuse(seed) = A place/time/
+  weather/scene + B remix block + a PORTABLE F06 event (+6 s), title "<who> + <event>, <where> <time word>"; history
+  of keys (last 5) for fresh seeds; Director's pick = fuse(yyyymmdd). God side: `god/tabs/trythis.ts` (group 'Try
+  this!', groupRank −0.5 = first section of Chaos; Again rank 0, pick 1, Remix 2 (or "Surprise me instead" with < 2
+  presets), presets 10+; `Card.art` gradient → GodView `.gc-art`, rows `.gm-art` = 2-column grid on phones; cache key
+  `extraVersion('chaos')` = trythis.version); SURPRISE ME: 1 in 4 seeds = a preset (own Rng stream 0x7a13). Hooks:
+  `Game.requestReset` emits `resetRequested {mode}` (declared in core/events.ts), `DirectorApi.setMode?/freq?/setFreq?`.
+  Command `preset` (aliases presets, trythis), agent state `trythis`, Codex G13, fragment `public/endpoint/features/G13.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
