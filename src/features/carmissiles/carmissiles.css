@@ -1,0 +1,39 @@
+/* X02 car missiles: the MISSILE CAM tag while the bunker-buster cam rides the dive. Near-opaque, no backdrop-filter
+   (never blur over the WebGL canvas). */
+.cm-cam {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--gt, 12px) + 54px);
+  transform: translate(-50%, -8px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 11px;
+  border-radius: 999px;
+  background: rgba(24, 22, 30, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff4e0;
+  font: 800 13px/1 var(--font-display, system-ui);
+  letter-spacing: 0.16em;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.cm-cam.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.cm-cam i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 8px #ff3b30;
+  animation: cm-rec 0.6s steps(2, jump-none) infinite;
+}
+@keyframes cm-rec {
+  to {
+    opacity: 0.15;
+  }
+}

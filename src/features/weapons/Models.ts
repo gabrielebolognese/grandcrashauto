@@ -82,27 +82,35 @@ export class Models {
   private meshes = new Map<string, ModelMesh>();
   private mat: THREE.MeshStandardMaterial;
 
-  constructor(private scene: THREE.Scene, cap: number) {
+  constructor(private scene: THREE.Scene, private cap: number) {
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, emissive: 0x1a1a1a });
     const rocketSrc = missileModel(LAUNCHER_TYPES.octo).children[0] as THREE.Mesh; // 2.8 m long, white + yellow tip
     const missileSrc = missileModel(LAUNCHER_TYPES.quad).children[0] as THREE.Mesh; // 4.6 m, white + blue tip
-    const add = (id: ModelId, geo: THREE.BufferGeometry, scale: number, own: boolean, mat: THREE.Material) => {
-      const mesh = new THREE.InstancedMesh(geo, mat, cap);
-      mesh.name = `weapons-${id}`;
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      mesh.userData.noOriginShift = true;
-      mesh.userData.warmup = true;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.visible = false;
-      scene.add(mesh);
-      this.meshes.set(id, { mesh, n: 0, scale, ownGeo: own });
-    };
+    const add = (id: ModelId, geo: THREE.BufferGeometry, scale: number, own: boolean, mat: THREE.Material) => this.addModel(id, geo, mat, scale, own);
     add('rocket', rocketSrc.geometry, 0.55, false, rocketSrc.material as THREE.Material);
     add('missile', missileSrc.geometry, 0.5, false, missileSrc.material as THREE.Material);
     add('grenade', grenadeGeo(), 1.3, true, this.mat);
     add('bomb', bombGeo(), 1, true, this.mat);
     add('charge', chargeGeo(), 1.2, true, this.mat);
+  }
+
+  /**
+   * One more projectile model (X02 car missile, bunker buster…): ONE InstancedMesh of `geo` × `scale`, nose +Z, LOCAL
+   * coords. `own` = dispose the geometry with the pool (shared / cached ones: false). A known id is kept as it is.
+   */
+  addModel(id: string, geo: THREE.BufferGeometry, mat: THREE.Material, scale = 1, own = false, cap = this.cap): void {
+    if (this.meshes.has(id)) return;
+    const mesh = new THREE.InstancedMesh(geo, mat, cap);
+    mesh.name = `weapons-${id}`;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.userData.noOriginShift = true;
+    mesh.userData.warmup = true;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.visible = false;
+    this.scene.add(mesh);
+    this.meshes.set(id, { mesh, n: 0, scale, ownGeo: own });
   }
 
   has(id: string): boolean {

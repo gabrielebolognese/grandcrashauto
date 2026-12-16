@@ -190,10 +190,14 @@ export class WeaponSound {
     else this.thump(g, t, 0.04, 700, 600, 0.3, 'square');
   }
 
-  /** Lock-on tone: seek = slow beeps, lock = steady high tone. */
-  tone(state: 'none' | 'seek' | 'lock'): void {
-    if (state === this.toneState) return;
+  private toneLevel = -1;
+
+  /** Lock-on tone: seek = beeps that speed up as the lock fills (progress 0..1, X02), lock = steady high tone. */
+  tone(state: 'none' | 'seek' | 'lock', progress = 0): void {
+    const lvl = state === 'seek' ? Math.min(3, Math.floor(Math.max(0, progress) * 4)) : -1;
+    if (state === this.toneState && lvl === this.toneLevel) return;
     this.toneState = state;
+    this.toneLevel = lvl;
     if (!this.ready()) return;
     const ac = this.ac!;
     if (!this.toneOsc) {
@@ -215,10 +219,14 @@ export class WeaponSound {
     this.toneOsc.frequency.setValueAtTime(state === 'lock' ? 1320 : 880, t);
     if (state === 'lock') g.setTargetAtTime(0.09, t, 0.01);
     else if (state === 'seek') {
+      // 0.22 s between beeps at the start → 0.08 s just before the lock (the box is nearly full)
+      const gap = [0.22, 0.16, 0.11, 0.08][Math.max(0, lvl)];
+      const on = Math.min(0.09, gap * 0.45);
+      this.toneOsc.frequency.setValueAtTime(880 + lvl * 70, t);
       g.setValueAtTime(0, t);
       for (let k = 0; k < 40; k++) {
-        g.setValueAtTime(0.07, t + k * 0.22);
-        g.setValueAtTime(0, t + k * 0.22 + 0.09);
+        g.setValueAtTime(0.07, t + k * gap);
+        g.setValueAtTime(0, t + k * gap + on);
       }
     } else g.setTargetAtTime(0, t, 0.02);
   }

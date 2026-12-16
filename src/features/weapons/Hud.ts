@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import './weapons.css';
 import type { GameContext } from '../../game/contracts';
 import { WCFG } from './config';
+import type { WeaponTarget } from './types';
 import type { Weapons } from './Weapons';
 
 const _v = new THREE.Vector3();
+const _c = new THREE.Vector3();
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -30,10 +32,23 @@ export class WeaponHud {
   private chipBar: HTMLElement;
   private chipState: HTMLSpanElement;
   private hint: HTMLDivElement;
+  /** X02: an arrow on the screen edge pointing at an off-screen lock. */
+  private edge: HTMLDivElement;
   private uiRoot: HTMLElement | null;
-  private last = { id: '', ammo: -1, mag: -1, state: '', vis: false, touch: false, mode: '', cx: -1, cy: -1, con: false, lx: -1, ly: -1, ls: -1, ll: false, lp: -1, lon: false, hit: -1, bar: -1, hot: false, zoom: false, rec: false };
+  private last = {
+    id: '', ammo: -1, mag: -1, state: '', vis: false, touch: false, mode: '', cx: -1, cy: -1, con: false, lx: -1, ly: -1, ls: -1, ll: false,
+    lp: -1, lon: false, hit: -1, bar: -1, hot: false, zoom: false, rec: false, red: false, fly: false, tap: false, eon: false, ex: -1, ey: -1, ea: -999,
+    label: '',
+  };
   private hitT = 0;
   private hintT = 6;
+  /** The target the tap-to-lock box shows (phone). */
+  private tapTarget: WeaponTarget | null = null;
+
+  /** Phone layout (#ui-root.is-touch). */
+  get touch(): boolean {
+    return this.last.touch;
+  }
 
   constructor(private ctx: GameContext, private w: Weapons) {
     const root = (this.root = el('div', 'wpn-root'));
@@ -43,6 +58,17 @@ export class WeaponHud {
     this.lockBox = el('div', 'wpn-lock');
     this.lockLabel = el('span', 'wpn-lock-label');
     this.lockBox.append(el('i', 'c tl'), el('i', 'c tr'), el('i', 'c bl'), el('i', 'c br'), this.lockLabel);
+    // X02 phone: tap the dim box on a candidate = lock it at once
+    this.lockBox.addEventListener('pointerdown', (e) => {
+      const t = this.tapTarget;
+      if (!t || !this.lockBox.classList.contains('hint') || !t.alive()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.w.lockTarget(t);
+      this.ctx.events.emit('vibrate', { pattern: 25 });
+    });
+    this.edge = el('div', 'wpn-edge');
+    this.edge.append(el('i', 'wpn-edge-arrow'));
     this.chip = el('div', 'wpn-chip');
     this.chipIcon = el('span', 'wpn-chip-icon');
     this.chipName = el('span', 'wpn-chip-name');
@@ -55,7 +81,7 @@ export class WeaponHud {
     txt.append(this.chipName, this.chipAmmo, this.chipState);
     this.chip.append(this.chipIcon, txt, bar);
     this.hint = el('div', 'wpn-hint', 'J / click fire · I / right-click alt · [ ] / wheel cycle · hold Z: weapon wheel · Alt+wheel zoom');
-    root.append(this.lockBox, this.cross, this.chip, this.hint);
+    root.append(this.lockBox, this.edge, this.cross, this.chip, this.hint);
     this.uiRoot = document.getElementById('ui-root');
     (this.uiRoot ?? document.body).append(root);
     // desktop: the chip itself cycles on click (phone: the WEAPON slot button, see Weapons)
@@ -106,13 +132,16 @@ export class WeaponHud {
       }
       let state = '';
       let frac = slot.ammo / Math.max(1, def.mag);
-      if (slot.reloadT > 0) {
+      // X02 tube racks reload one tube at a time: RELOAD only once every tube is empty
+      if (def.reloadEach && slot.reloadT > 0) frac = (slot.ammo + 1 - slot.reloadT / Math.max(0.01, def.reloadS)) / Math.max(1, def.mag);
+      if (slot.reloadT > 0 && (!def.reloadEach || slot.ammo === 0)) {
         state = 'RELOAD';
-        frac = 1 - slot.reloadT / Math.max(0.01, def.reloadS);
+        if (!def.reloadEach) frac = 1 - slot.reloadT / Math.max(0.01, def.reloadS);
       } else if (w.overheatT > 0) state = 'OVERHEAT';
       else if (def.heatMax && slot.heat > def.heatMax * 0.6) state = 'HOT';
       else if (w.lock.locked) state = 'LOCKED';
       else if (def.alt === 'detonate') state = 'ALT = BOOM';
+      else if (def.alt === 'mark') state = 'ALT = MARK';
       if (state !== 'RELOAD' && mode === 'plane' && (ctx.planes.state.blackout ?? 0) > 0) state = 'BLACKOUT'; // E03 radome strike
       if (state !== last.state) {
         last.state = state;
@@ -159,23 +188,44 @@ export class WeaponHud {
       last.zoom = zoom;
       this.cross.classList.toggle('zoom', zoom);
     }
-    // lock box
+    // lock box (X02: red style, flashing white while your missile flies at it, the phone's tap-to-lock box)
     const L = w.lock;
-    const t = L.target;
+    const hintT = !L.target && last.touch ? w.lockHint : null;
+    const t = L.target ?? hintT;
+    this.tapTarget = hintT;
+    const red = w.current?.lock?.style === 'red';
+    if (red !== last.red) {
+      last.red = red;
+      this.lockBox.classList.toggle('red', red);
+      this.edge.classList.toggle('red', red);
+    }
+    const fly = !!L.target && w.lockInFlight > 0;
+    if (fly !== last.fly) {
+      last.fly = fly;
+      this.lockBox.classList.toggle('inflight', fly);
+    }
+    const tap = !!hintT;
+    if (tap !== last.tap) {
+      last.tap = tap;
+      last.lp = -1;
+      this.lockBox.classList.toggle('hint', tap);
+    }
     let on = false;
+    let eon = false;
     if (t) {
       const cam = ctx.engine.camera;
       _v.copy(t.pos).project(cam);
+      const cv = ctx.engine.renderer.domElement;
+      const W = cv.clientWidth || window.innerWidth, H = cv.clientHeight || window.innerHeight;
       if (_v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1) {
         on = true;
-        const cv = ctx.engine.renderer.domElement;
-        const W = cv.clientWidth || window.innerWidth, H = cv.clientHeight || window.innerHeight;
         const x = Math.round((_v.x * 0.5 + 0.5) * W), y = Math.round((-_v.y * 0.5 + 0.5) * H);
         const dist = cam.position.distanceTo(t.pos);
         const px = (t.radius / Math.max(1, dist)) * (H / (2 * Math.tan(THREE.MathUtils.degToRad((cam as THREE.PerspectiveCamera).fov * 0.5))));
-        const size = Math.round(Math.max(34, Math.min(180, px * 2.2)) * (L.locked ? 1 : 1.6 - 0.6 * L.progress));
+        const size = Math.round(Math.max(tap ? 56 : 34, Math.min(180, px * 2.2)) * (L.locked || tap ? 1 : 1.6 - 0.6 * L.progress));
         const prog = Math.round(L.progress * 20);
         if (x !== last.lx || y !== last.ly || size !== last.ls || L.locked !== last.ll || prog !== last.lp) {
+          const dtx = dist < 1000 ? `${dist.toFixed(0)} m` : `${(dist / 1000).toFixed(1)} km`;
           last.lx = x;
           last.ly = y;
           last.ls = size;
@@ -184,13 +234,38 @@ export class WeaponHud {
           this.lockBox.style.transform = `translate3d(${x - size / 2}px, ${y - size / 2}px, 0)`;
           this.lockBox.style.width = this.lockBox.style.height = `${size}px`;
           this.lockBox.classList.toggle('locked', L.locked);
-          this.lockLabel.textContent = `${L.locked ? 'LOCKED' : 'LOCKING'} · ${t.label} · ${dist < 1000 ? `${dist.toFixed(0)} m` : `${(dist / 1000).toFixed(1)} km`}`;
+          const label = `${tap ? 'TAP TO LOCK' : L.locked ? 'LOCKED' : 'LOCKING'} · ${t.label} · ${dtx}`;
+          if (label !== last.label) {
+            last.label = label;
+            this.lockLabel.textContent = label;
+          }
         }
+      } else if (L.target) {
+        // off screen: an arrow on the screen edge toward it (behind the camera: the far side)
+        _c.copy(t.pos).applyMatrix4(cam.matrixWorldInverse);
+        const a = Math.atan2(_c.y, _c.x);
+        const hx = W / 2 - 46, hy = H / 2 - 46;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const k = Math.min(hx / Math.max(1e-3, Math.abs(ca)), hy / Math.max(1e-3, Math.abs(sa)));
+        const ex = Math.round(W / 2 + ca * k), ey = Math.round(H / 2 - sa * k);
+        const ea = Math.round(-a * 50) / 50;
+        eon = true;
+        if (ex !== last.ex || ey !== last.ey || ea !== last.ea) {
+          last.ex = ex;
+          last.ey = ey;
+          last.ea = ea;
+          this.edge.style.transform = `translate3d(${ex - 18}px, ${ey - 18}px, 0) rotate(${ea}rad)`;
+        }
+        this.edge.classList.toggle('locked', L.locked);
       }
     }
     if (on !== last.lon) {
       last.lon = on;
       this.lockBox.classList.toggle('on', on);
+    }
+    if (eon !== last.eon) {
+      last.eon = eon;
+      this.edge.classList.toggle('on', eon);
     }
   }
 

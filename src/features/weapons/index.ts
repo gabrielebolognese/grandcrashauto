@@ -5,7 +5,7 @@ import { registerWeaponCodex } from './codex';
 import type { IWeapons } from './types';
 import { Weapons } from './Weapons';
 
-export type { IWeapons, WeaponDef, WeaponHost, WeaponTarget, TargetSource, HostKind } from './types';
+export type { IWeapons, WeaponDef, WeaponHost, WeaponTarget, TargetSource, HostKind, FlightStep, LockSpec } from './types';
 
 declare module '../../game/features' {
   interface FeatureMap {

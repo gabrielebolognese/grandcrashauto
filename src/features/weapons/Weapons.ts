@@ -26,7 +26,7 @@ import { Lock } from './Lock';
 import { WeaponWheel } from './Wheel';
 
 import type {
-  DamageRequest, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, TargetSource,
+  DamageRequest, FlightStep, HitResult, HostKind, IWeapons, Loadout, LockState, ProjectileSpawn, SlotState, TargetSource,
   WeaponDef, WeaponHost, WeaponTarget,
 } from './types';
 
@@ -54,7 +54,10 @@ const TIER_UP_R = 19.5;
 const TIER_DOWN_R = 5;
 
 interface Beam { obj: THREE.Object3D | null; lx: number; ly: number; lz: number; ex: number; ey: number; ez: number; until: number; color: number; hit: boolean }
-interface SavedWeapons extends Record<string, unknown> { v: number; loadouts: Record<string, { ids: string[]; current: string }> }
+/** `known` = every weapon id that existed when that loadout was saved: weapons added later (X02…) join old saves. */
+interface SavedWeapons extends Record<string, unknown> { v: number; loadouts: Record<string, { ids: string[]; current: string; known?: string[] }> }
+/** The X01 starter ids (saves older than `known`: every weapon not in this list is new to them). */
+const STARTER_IDS = new Set(STARTER_WEAPONS.map((d) => d.id));
 
 interface Flash { obj: THREE.Object3D | null; lx: number; ly: number; lz: number; dx: number; dy: number; dz: number; t0: number; size: number; color: number }
 
@@ -113,6 +116,15 @@ export class Weapons implements IWeapons {
   lockSystem: Lock | null = null;
   hud: WeaponHud | null = null;
   wheel: WeaponWheel | null = null;
+  /** X02: your homing projectiles flying at the current lock target right now (HUD: the box flashes white). */
+  lockInFlight = 0;
+  /** X02 tap-to-lock (phone): the best lock candidate while ALT is up (HUD draws a dim box; a tap locks it). */
+  lockHint: WeaponTarget | null = null;
+  /** X02: the flight-hook step object (reused). */
+  private fstep: FlightStep = {
+    i: -1, seq: -1, t: 0, dt: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(), speed: 0, inherit: new THREE.Vector3(),
+    target: null, host: null, guide: true, detonate: false,
+  };
 
   private providers = new Map<string, () => WeaponHost | null>();
   private sources: TargetSource[] = [];
@@ -202,6 +214,8 @@ export class Weapons implements IWeapons {
   private fireProgress(): number {
     const s = this.slot;
     if (!s) return -1;
+    // X02 tube racks: the ring = rounds ready + the tube reloading now
+    if (s.def.reloadEach) return s.ammo >= s.def.mag ? -1 : Math.min(1, (s.ammo + (s.reloadT > 0 ? 1 - s.reloadT / Math.max(0.01, s.def.reloadS) : 0)) / Math.max(1, s.def.mag));
     if (s.reloadT > 0) return 1 - s.reloadT / Math.max(0.01, s.def.reloadS);
     if (s.def.heatMax && s.heat > 0) return Math.min(1, s.heat / s.def.heatMax);
     return -1;
@@ -214,8 +228,13 @@ export class Weapons implements IWeapons {
     this.btnDef = d;
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
-    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : 'AIM');
-    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : '◎');
+    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : 'AIM');
+    this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : '◎');
+  }
+
+  /** ALT held right now (keys / mouse, the phone button, the agent's `trigger alt`). X02's bunker-buster mark reads it. */
+  altHeld(): boolean {
+    return this.wantAlt();
   }
 
   // ───────────────────────────── contract ─────────────────────────────
@@ -478,10 +497,21 @@ export class Weapons implements IWeapons {
       // the last loadout of this host (saved), else every weapon it can use
       const saved = this.store?.data.loadouts?.[kind];
       const defs = saved?.ids?.map((id) => weaponDef(id)).filter((d): d is WeaponDef => !!d && d.hosts.includes(kind)) ?? [];
+      // weapons born after that save (X02 car missiles…) join it once; ones you dropped since stay dropped
+      let grew = false;
+      if (defs.length) {
+        const known = saved?.known;
+        for (const d of weaponsFor(kind)) {
+          if (defs.includes(d) || (known ? known.includes(d.id) : STARTER_IDS.has(d.id))) continue;
+          defs.push(d);
+          grew = true;
+        }
+      }
       const list = defs.length ? defs : weaponsFor(kind);
       L = { host: kind, slots: list.map((d) => this.newSlot(d)), current: 0 };
       if (saved?.current) L.current = Math.max(0, L.slots.findIndex((s) => s.def.id === saved.current));
       this.loadouts.set(kind, L);
+      if (grew) this.persist(L);
     }
     return L;
   }
@@ -490,7 +520,7 @@ export class Weapons implements IWeapons {
   private persist(L: Loadout): void {
     this.store?.update((d) => {
       d.loadouts ??= {};
-      d.loadouts[L.host] = { ids: L.slots.map((s) => s.def.id), current: L.slots[L.current]?.def.id ?? '' };
+      d.loadouts[L.host] = { ids: L.slots.map((s) => s.def.id), current: L.slots[L.current]?.def.id ?? '', known: weaponDefs().map((x) => x.id) };
     });
   }
 
@@ -545,10 +575,12 @@ export class Weapons implements IWeapons {
         s.reloadT -= dt;
         if (s.reloadT <= 0) {
           s.reloadT = 0;
-          s.ammo = s.def.mag;
+          // X02 tube racks reload one round at a time
+          s.ammo = s.def.reloadEach ? Math.min(s.def.mag, s.ammo + 1) : s.def.mag;
           if (s === slot) this.sound.click('reload');
         }
       }
+      if (s.def.reloadEach && s.reloadT <= 0 && s.ammo < s.def.mag) s.reloadT = s.def.reloadS;
     }
     if (this.overheatT > 0) this.overheatT = Math.max(0, this.overheatT - dt);
     if (this.chordCool > 0) this.chordCool -= dt;
@@ -558,7 +590,7 @@ export class Weapons implements IWeapons {
       for (const s of L.slots) if (s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
     } else for (const s of L.slots) if (s !== slot && s.heat > 0) s.heat = Math.max(0, s.heat - (s.def.coolPerS ?? 0) * dt);
     // edges
-    const firePress = this.fireLatch > 0 || (fire && !this.fireHeldPrev);
+    let firePress = this.fireLatch > 0 || (fire && !this.fireHeldPrev);
     const altPress = this.altLatch > 0 || (alt && !this.altHeldPrev);
     if (firePress) this.fireDownT = this.clock;
     if (altPress) this.altDownT = this.clock;
@@ -567,8 +599,17 @@ export class Weapons implements IWeapons {
     this.fireHeldPrev = fire;
     this.altHeldPrev = alt;
     if (this.agentTaps > 0 && this.switchT <= 0) {
-      this.agentTaps--;
-      this.tryFire(slot, host, 1, true);
+      const m = slot.def.fire.mode;
+      if (m === 'salvo' || m === 'burst') {
+        // X02: a tap on a salvo / burst weapon fires the whole salvo (the queue below), once it can
+        if (this.pendingShots === 0 && slot.cooldownT <= 0 && !this.wheel?.open) {
+          this.agentTaps--;
+          firePress = true;
+        }
+      } else {
+        this.agentTaps--;
+        this.tryFire(slot, host, 1, true);
+      }
     }
 
     // "everything at once": FIRE + ALT held 1 s → every slot fires one salvo, 0.12 s apart
@@ -648,9 +689,11 @@ export class Weapons implements IWeapons {
 
   private canFire(slot: SlotState): boolean {
     if (this.overheatT > 0) return false;
-    if (slot.reloadT > 0) return false;
+    const each = !!slot.def.reloadEach;
+    // X02 tube racks: the loaded tubes fire while another one reloads
+    if (slot.reloadT > 0 && !(each && slot.ammo > 0)) return false;
     if (slot.ammo <= 0) {
-      slot.reloadT = slot.def.reloadS;
+      if (!(each && slot.reloadT > 0)) slot.reloadT = slot.def.reloadS;
       this.sound.click('empty');
       return false;
     }
@@ -683,7 +726,7 @@ export class Weapons implements IWeapons {
     // god mode: reserve ammo is infinite (magazines + reloads are rhythm); "bottomless" skips reloads too
     if (!WCFG.bottomless) {
       slot.ammo = Math.max(0, slot.ammo - 1);
-      if (slot.ammo <= 0) slot.reloadT = def.reloadS;
+      if (slot.ammo <= 0 && !(def.reloadEach && slot.reloadT > 0)) slot.reloadT = def.reloadS;
     }
     if (def.heatMax) {
       slot.heat += 1;
@@ -974,6 +1017,7 @@ export class Weapons implements IWeapons {
 
   private stepProjectiles(dt: number): void {
     const P = this.pool;
+    this.lockInFlight = 0;
     if (!P || P.n === 0) return;
     const budget = Math.max(8, WCFG.raycastsPerStep | 0);
     const g = CONFIG.physics.gravity;
@@ -1013,10 +1057,48 @@ export class Weapons implements IWeapons {
         const pr = def.projectile;
         const boost = pr.boostS ?? 0.3;
         const s0 = Math.min(P.speed[i], 40);
-        const own = s0 + (P.speed[i] - s0) * Math.pow(Math.min(1, t / Math.max(0.01, boost)), 1.3);
+        let own = s0 + (P.speed[i] - s0) * Math.pow(Math.min(1, t / Math.max(0.01, boost)), 1.3);
         _d.set(P.dx[i], P.dy[i], P.dz[i]);
+        // X02: a scripted flight (bunker buster profile, rear-launch loop) steers before / instead of the guidance
+        let guide = true;
+        if (pr.flight) {
+          const F = this.fstep;
+          F.i = i;
+          F.seq = P.seq[i];
+          F.t = t;
+          F.dt = dt;
+          F.pos.set(P.px[i], P.py[i], P.pz[i]);
+          F.dir.copy(_d);
+          F.speed = own;
+          F.inherit.set(P.ix[i], P.iy[i], P.iz[i]);
+          F.target = P.targets[i];
+          F.host = P.hosts[i];
+          F.guide = true;
+          F.detonate = false;
+          try {
+            pr.flight(F);
+          } catch (err) {
+            reportError(`[weapons] flight hook ${def.id} threw`, err);
+          }
+          if (F.detonate) {
+            this.explodeAt(i, def);
+            continue;
+          }
+          own = Number.isFinite(F.speed) ? F.speed : own;
+          P.ix[i] = F.inherit.x;
+          P.iy[i] = F.inherit.y;
+          P.iz[i] = F.inherit.z;
+          P.targets[i] = F.target;
+          if (!F.guide && F.dir.lengthSq() > 1e-8) {
+            _d.copy(F.dir).normalize();
+            guide = false;
+          }
+        }
         const tg = P.targets[i];
-        if (kind === PK_HOMING && t > 0.15) {
+        // X02: the lock box flashes while one of yours flies at it (wall-point targets carry the lock's key)
+        const lt = this.lock.target;
+        if (guide && kind === PK_HOMING && tg && lt && (tg === lt || tg.key === lt.key)) this.lockInFlight++;
+        if (guide && kind === PK_HOMING && t > 0.15) {
           let tgt = tg && tg.alive() ? tg : null;
           tgt?.refresh?.();
           // P03 heat-seekers: a target that leaves the seeker cone is lost (flares, an overshoot, a split plane)
@@ -1149,11 +1231,27 @@ export class Weapons implements IWeapons {
         return;
       }
     }
+    // X02 bunker buster: through the roof, two floors down, then the blast (never below the ground under it)
+    const pen = def.hit.penetrate ?? 0;
+    if (pen > 0 && col >= 0 && this.penetrable(col)) {
+      p.addScaledVector(d, pen);
+      const gy = this.hs.groundFor(p.x, p.z, p.y);
+      if (p.y < gy + 0.5) p.y = gy + 0.5;
+    }
     P.px[i] = p.x;
     P.py[i] = p.y;
     P.pz[i] = p.z;
     this.impact(i, def, p, n, d, col);
     this.kill(i);
+  }
+
+  /** A collider a penetrator goes through (buildings, structures, wonders, hulls: by tag or by its D01 destructible). */
+  private penetrable(col: number): boolean {
+    const k = this.ctx.physics.tagOf(col)?.kind as string | undefined;
+    if (k === 'building' || k === 'structure' || k === 'tower' || k === 'wonder') return true;
+    const h = damageCore(this.ctx)?.byCollider?.(col) as { spec?: { kind?: string } } | null | undefined;
+    const dk = h?.spec?.kind;
+    return dk === 'building' || dk === 'structure' || dk === 'wonder' || dk === 'ship' || dk === 'train';
   }
 
   /** Sticky charge: glue it to the body it touched (follows it) or to the world. */
@@ -1340,9 +1438,10 @@ export class Weapons implements IWeapons {
     const blast = explosive ? blastFx(ctx) : null;
     const tag = req.collider !== undefined ? ctx.physics.tagOf(req.collider) : null;
     // P03 cluster carpets: a blast next to one shown a moment ago (or over the per-0.25 s cap) is damage only
-    if (explosive && def?.hit.merge && this.mergeFx(req.position, def.hit.merge)) {
+    if (explosive && def?.hit.merge && this.mergeFx(req.position, def.hit.merge, def.hit.mergeS ?? 0.1)) {
       if (core) core.apply({ position: req.position, radius, impulse: dv, kind: req.kind, source: req.source, sourceRef: host ?? undefined, collider: req.collider, dir: req.dir, normal: req.normal, damage: def.hit.dp, legacyEvent: false });
       else this.radialPush(req.position, radius, dv, host?.excludeBody ?? null);
+      if (def.hit.upBias) this.upKick(req.position, radius, dv * def.hit.upBias, host?.excludeBody ?? null);
       ctx.fx.dust(req.position, 0.6);
       ctx.events.emit('weaponHit', { weapon: def.id, position: req.position, kind: req.kind, targetKind: req.collider === undefined ? 'ground' : tag ? tagTarget(tag.kind) : null });
       return;
@@ -1389,6 +1488,8 @@ export class Weapons implements IWeapons {
         }
       }
       if (req.normal && Math.abs(req.normal.y) < 0.5 && tag?.kind === 'building') ctx.fx.scorch?.(req.position, req.normal, radius * 0.5);
+      // X02 salvo: the cars in it go UP (flip over the barriers)
+      if (def?.hit.upBias) this.upKick(req.position, radius, dv * def.hit.upBias, host?.excludeBody ?? null);
       // camera: blasts near the camera shake it
       const camD = ctx.engine.camera.position.distanceTo(req.position);
       const reach = radius * WCFG.shakeRadii + 20;
@@ -1407,8 +1508,8 @@ export class Weapons implements IWeapons {
   private fxRing = new Float32Array(16 * 4).fill(-99);
   private fxHead = 0;
 
-  /** True = merge this blast into a recent one (within r m and 0.1 s) or the 0.25 s window is full; else record it. */
-  private mergeFx(p: THREE.Vector3, r: number): boolean {
+  /** True = merge this blast into a recent one (within r m and `win` s, default 0.1) or the 0.25 s window is full; else record it. */
+  private mergeFx(p: THREE.Vector3, r: number, win = 0.1): boolean {
     const R = this.fxRing;
     const now = this.clock;
     const cap = ((this.ctx.quality.level as string) ?? 'medium') === 'low' ? 4 : 8;
@@ -1416,9 +1517,9 @@ export class Weapons implements IWeapons {
     for (let k = 0; k < 16; k++) {
       const o = k * 4;
       const age = now - R[o + 3];
-      if (age < 0 || age > 0.25) continue;
-      inWindow++;
-      if (age < 0.1) {
+      if (age < 0 || age > Math.max(0.25, win)) continue;
+      if (age <= 0.25) inWindow++;
+      if (age < win) {
         const dx = R[o] - p.x, dy = R[o + 1] - p.y, dz = R[o + 2] - p.z;
         if (dx * dx + dy * dy + dz * dz < r * r) return true;
       }
@@ -1537,6 +1638,40 @@ export class Weapons implements IWeapons {
     }
   }
 
+  /**
+   * X02 salvo up-bias: an extra upward Δv (× falloff) and a tumble for the dynamic cars, props and debris in the blast
+   * (your own vehicle at the self share), on top of D01's radial push: cars flip over the barriers.
+   */
+  private upKick(c: THREE.Vector3, radius: number, dvUp: number, own: RAPIER_T.RigidBody | null): void {
+    const world = this.ctx.physics.world;
+    if (!world || !(radius > 0) || !(dvUp > 0)) return;
+    try {
+      const seen = this.seenBodies;
+      seen.clear();
+      world.intersectionsWithShape(c, { x: 0, y: 0, z: 0, w: 1 }, this.ball(radius * 1.15), (collider) => {
+        const body = collider.parent();
+        if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
+        seen.add(body.handle);
+        const p = body.translation();
+        const dist = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+        const fall = Math.max(0, 1 - dist / (radius * 1.15));
+        const m = body.mass();
+        let j = Math.min(dvUp, 14) * fall * m;
+        if (own && body.handle === own.handle) j *= WCFG.selfBlastShare;
+        if (j <= 0) return true;
+        body.applyImpulse({ x: 0, y: j, z: 0 }, true);
+        // roll it about the axis across the blast direction: it tips over away from the hit
+        const dx = p.x - c.x, dz = p.z - c.z;
+        const hl = Math.hypot(dx, dz) || 1;
+        const tq = j * 0.12;
+        body.applyTorqueImpulse({ x: (dz / hl) * tq, y: (Math.random() - 0.5) * tq * 0.3, z: (-dx / hl) * tq }, true);
+        return true;
+      }, undefined, groups(G.ALL, G.PROP | G.PARKED | G.DEBRIS | G.PLAYER));
+    } catch (err) {
+      reportError('[weapons] up kick failed', err);
+    }
+  }
+
   private seenBodies = new Set<number>();
   private ballShape: RAPIER_T.Ball | null = null;
   private ball(r: number): RAPIER_T.Ball {
@@ -1592,7 +1727,7 @@ export class Weapons implements IWeapons {
     this.applyZoom(ctx.engine.realDt, armed);
     this.render(alpha);
     this.hud?.update(ctx.engine.realDt, armed);
-    this.sound.tone(armed ? this.lock.tone : 'none');
+    this.sound.tone(armed ? this.lock.tone : 'none', this.lock.progress);
     const beamOn = armed && this.clock - this.beamFireT < 0.12 ? 1 : 0;
     this.beamLevel += (beamOn - this.beamLevel) * Math.min(1, ctx.engine.realDt * 12);
     if (this.beamLevel > 0.01 || beamOn) this.sound.beam(this.beamLevel);
@@ -1635,6 +1770,11 @@ export class Weapons implements IWeapons {
     } else {
       this.aimOrigin.setFromMatrixPosition(host.object.matrixWorld);
       _fwd.set(0, 0, 1).applyQuaternion(host.object.getWorldQuaternion(_q)).normalize();
+      const wheeled = host.kind === 'car' || host.kind === 'truck';
+      // X02: from roof height (a ray from the road surface clips every kerb), and look back (B) = the crosshair
+      // flips behind the car: rear launch, any car weapon fires backward
+      if (wheeled) this.aimOrigin.y += 1.2;
+      if (wheeled && aimMode === 'hybrid' && ctx.input.state.lookBack) _fwd.negate();
       this.aimDir.copy(_fwd);
       if (aimMode === 'hybrid') {
         // car / truck: the nose, a touch up (never into the road just ahead), bent ≤ 8° toward where the camera looks
@@ -1713,7 +1853,9 @@ export class Weapons implements IWeapons {
     T.begin();
     M.begin();
     const now = this.clock + alpha * this.fixedDt;
-    const night = 1 + 0.6 * ((this.ctx.env?.nightFactor as number) ?? 0);
+    const nightF = (this.ctx.env?.nightFactor as number) ?? 0;
+    const night = 1 + 0.6 * nightF;
+    const nightK = THREE.MathUtils.clamp((nightF - 0.25) / 0.45, 0, 1);
     const tl = WCFG.tracerLen, tw = WCFG.tracerWidth;
     const puffEvery = WCFG.puffEvery;
     for (let i = 0; i < P.hi; i++) {
@@ -1739,11 +1881,20 @@ export class Weapons implements IWeapons {
       if (kind === PK_ROCKET || kind === PK_HOMING) {
         M.put(model, x, y, z, P.dx[i], P.dy[i], P.dz[i], P.t[i] * 9);
         // flame + glow behind the nozzle (in the tracer draw call)
-        const k = model === 'missile' ? 1.15 : 0.8;
+        const k = def.projectile.flame ?? (model === 'missile' ? 1.15 : 0.8);
         const nzx = x - P.dx[i] * k, nzy = y - P.dy[i] * k, nzz = z - P.dz[i] * k;
         const fl = 1.2 + 0.25 * Math.sin(now * 61 + i);
-        T.streak(nzx, nzy, nzz, P.dx[i], P.dy[i], P.dz[i], 1.6 * fl * k, 0.5 * k, 3, 1.7, 0.7);
-        T.sprite(nzx, nzy, nzz, 1.3 * k * fl, 1.6, 1.0, 0.55, i);
+        const nfl = def.projectile.nightFlares;
+        if (nfl && nfl.length && nightK > 0) {
+          // X02 salvo after dark: coloured flares (coral, mint, butter), fireworks fired flat across the city
+          _col.setHex(nfl[P.seq[i] % nfl.length]);
+          const cr = 3 + (_col.r * 3.6 - 3) * nightK, cg = 1.7 + (_col.g * 3.6 - 1.7) * nightK, cb = 0.7 + (_col.b * 3.6 - 0.7) * nightK;
+          T.streak(nzx, nzy, nzz, P.dx[i], P.dy[i], P.dz[i], 1.6 * fl * k * (1 + 1.2 * nightK), 0.5 * k * (1 + 0.7 * nightK), cr, cg, cb);
+          T.sprite(nzx, nzy, nzz, 1.3 * k * fl * (1 + 1.6 * nightK), cr * 0.55, cg * 0.55, cb * 0.55, i);
+        } else {
+          T.streak(nzx, nzy, nzz, P.dx[i], P.dy[i], P.dz[i], 1.6 * fl * k, 0.5 * k, 3, 1.7, 0.7);
+          T.sprite(nzx, nzy, nzz, 1.3 * k * fl, 1.6, 1.0, 0.55, i);
+        }
         const r = P.ribbon[i];
         if (r >= 0) R.push(r, nzx, nzy, nzz, now);
         else {

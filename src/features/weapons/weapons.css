@@ -150,6 +150,74 @@
     filter: drop-shadow(0 0 6px var(--lc));
   }
 }
+/* X02 car missiles: red box while seeking, solid red + a tinted fill when locked, flashing white while your missile
+   flies at it; the phone's tap-to-lock box (dashed, tappable); an edge arrow toward an off-screen lock */
+.wpn-lock.red {
+  --lc: #ff5a4e;
+}
+.wpn-lock.red.locked {
+  --lc: #ff3b30;
+  background: rgba(255, 59, 48, 0.16);
+  border-radius: 5px;
+}
+.wpn-lock.red.locked .c {
+  border-width: 3.5px;
+  animation: none;
+}
+.wpn-lock.inflight .c {
+  animation: wpn-flash 0.16s steps(2, jump-none) infinite;
+}
+@keyframes wpn-flash {
+  from {
+    border-color: #ffffff;
+    filter: drop-shadow(0 0 7px #ffffff);
+  }
+  to {
+    border-color: var(--lc);
+  }
+}
+.wpn-lock.hint {
+  --lc: rgba(255, 253, 248, 0.92);
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(20, 28, 48, 0.18);
+  border-radius: 8px;
+  touch-action: none;
+}
+.wpn-lock.hint .c {
+  border-style: dashed;
+}
+.wpn-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 36px;
+  height: 36px;
+  opacity: 0;
+  will-change: transform;
+  --lc: #ffc65c;
+  transition: opacity 0.15s;
+}
+.wpn-edge.red {
+  --lc: #ff5a4e;
+}
+.wpn-edge.on {
+  opacity: 1;
+}
+.wpn-edge-arrow {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 0;
+  height: 0;
+  border-top: 12px solid transparent;
+  border-bottom: 12px solid transparent;
+  border-left: 22px solid var(--lc);
+  filter: drop-shadow(0 0 3px rgba(20, 28, 48, 0.8));
+}
+.wpn-edge.locked .wpn-edge-arrow {
+  animation: wpn-pulse 0.4s ease-in-out infinite alternate;
+}
 
 /* ── weapon chip (desktop: bottom-right info card; click cycles) ── */
 .wpn-chip {

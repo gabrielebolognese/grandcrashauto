@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 244 · 2026-12-16
+Endpoint version: 245 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3302,6 +3302,61 @@ Scene "airliner duel": `traffic` (pick a plane id N), then `fly jumbo at X Z agl
 `weapon mg; aim #N; trigger 4; wait 4; weapon homing; trigger tap 2` (MG tracers walk across the airliner, parts
 break off, then two seekers finish it).
 
+### X02 · Car missiles (any car is a missile truck)
+
+Three launchers for every car and truck, in the weapon wheel next to X01's guns. Picking one unfolds a **four-tube
+rack out of the roof** (it swings up out of the car, overshoots, clacks into place at 12°); it folds away 2 s after
+you switch to something that is not a launcher. X01's `rocket` / `homing` also raise it and leave its tubes. Every
+launch kicks the car's nose up, flashes and smokes out of the tube and the backblast.
+
+- **Homing** `carHoming`: 4 ready, each tube reloads on its own in 1.5 s. Hold ALT: a **red box** slides onto the
+  car / truck / building / plane / ship nearest the crosshair (25° cone; 1.5 km on the ground, 4 km for planes and
+  ships), beeps faster as it fills, goes **solid red = LOCKED**; the box **flashes white** while a missile flies at it;
+  off screen an arrow on the edge points at it. Line of sight blocked 0.5 s drops a lock in progress. Fire: 40 →
+  320 m/s in 0.4 s, arcs over the traffic, proximity fuse 4 m, a big blast (sky planes lose the part it hits).
+  Unlocked: it flies straight and seeks (35°). Building locks fly at the wall you see. Phone: a dashed box sits on the
+  best candidate, a tap locks it.
+- **Rear launch**: hold **B** (look back) and fire Homing: the missile leaves the rack forward, loops 25 m over the
+  car in a 0.8 s half loop and dives onto whatever chases you (the look-back camera watches it all).
+- **Salvo** `carSalvo`: one press ripples **8 rockets in 1.2 s** from alternating tubes onto a 30 × 40 m ellipse
+  around the crosshair (nothing within 800 m: the road ahead, further at speed). Cars in it are thrown UP and flip;
+  traffic panics. **After dark the rockets burn coral, mint and butter** (fireworks fired flat). 6 s rack reload.
+- **Bunker Buster** `bunkerBuster`: hold ALT = a **red target disc + light pillar** on the ground or on a roof (aim at a
+  wall: it climbs onto that building's roof), FIRE: one 4.2 m missile climbs steeply to 120 m over the mark, cruises
+  at 180 m/s, **hangs and tips over**, dives at 260 m/s, goes **6 m through the roof** and blows a 45 m blast inside
+  (D01 radius 45: floors blow out, towers come down). An automatic **MISSILE CAM** rides the dive (C skips it).
+- **Cook-off** (surprise): blow your car up (X) with the rack raised: its four missiles leave in every direction and
+  go looking for something to hit.
+
+| Command | Effect |
+|---|---|
+| `weapon carHoming` · `weapon carSalvo` · `weapon bunkerBuster` | pick a launcher (the rack unfolds; `trigger tap` before it is up snaps it up) |
+| `aim nearest truck` · `aim nearest car` · `aim nearest building` | point the launchers at it (X01) |
+| `trigger alt 1` | Homing: lock what you aim at (box solid red after 0.8 s) · Bunker Buster: put the mark down |
+| `trigger tap` | Homing: one missile (`trigger tap 4` = the whole rack) · Salvo: the full 8-rocket ripple · Buster: launch |
+| `rearlaunch` | Homing locks the nearest thing within 1.5 km BEHIND your car and fires one missile backward (the loop) |
+| `bustercam on` · `bustercam off` | the automatic MISSILE CAM on the buster's dive |
+| `carmissiles setup` | the Codex demo: 90 km/h, Homing up, three tanker rigs ahead (do `car; teleport highway; wait 3` first) |
+| `carmissiles info` | rack (deploy, roof), ammo, the mark, logs of the last salvo / buster / rear launch |
+
+`gca.json().features.carmissiles` = `{ rack, current, ammo, inFlight, mark, lockInFlight, busterCam, salvo { fired,
+hits, inside40, maxOff, speedKmh }, buster { launched, roof, roofY, impactY, depth, d01Radius, hit }, rear { launched,
+target, hit, hitDist }, cookOffs }` (the logs: salvo impacts inside a 40 m ellipse, how deep the buster went under the
+roof, whether the rear launch hit). `gca.json().features.weapons.lock.locked` is true once the box is solid.
+
+Scene "tanker convoy": `car; teleport highway; wait 3; carmissiles setup; gas 8; wait 1.5; aim nearest truck;
+trigger alt 1; wait 1.1; trigger tap; wait 0.4; slowmo 0.35 2; wait 2; aim off`.
+
+Scene "salvo into a jam": `car; teleport highway; wait 3; jam; gas 6; weapon carSalvo; wait 2; aim nearest car;
+trigger tap; slowmo 0.4 2` (night version: `night` first, the rockets burn coloured).
+
+Scene "downtown bunker buster" (proven path: the city towers are D01 buildings): `car; teleport downtown; wait 3;
+weapon bunkerBuster; aim nearest building; trigger alt 1; wait 1.2; trigger tap; wait 9` (the missile cam rides the
+dive; `bustercam off` to film it from the car instead).
+
+Scene "rear launch": `car; teleport highway; wait 3; gas 6; wait 2; rearlaunch; wait 4` (spawn something behind
+first, e.g. `truck convoy` and drive past it, or let traffic follow you).
+
 ### X05 · Airstrikes: artillery barrage (draw a line, shells walk down it)
 
 An **unseen battery beyond the horizon** walks a string of shells down any line you give it. First you hear the guns
@@ -3432,6 +3487,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v245 · 2026-12-16:** Any car is a missile truck: pick Homing, Salvo or Bunker Buster (mouse wheel / [ ] / hold Z) and a 4-tube rack unfolds from the roof. Homing: hold I/right mouse until the red box goes solid, J fires (hold B + J = rear launch loop). Salvo: J ripples 8 rockets (coloured flares at night). Bunker Buster: hold I to mark a roof, J: it climbs, dives through the roof, missile cam. Try: Codex X02 or 'carmissiles setup'.
 
 - **v244 · 2026-12-16:** Spawn silent burnt-out wrecks: charred, glass gone, crumpled, hood blown off, some on their roofs, the freshest still smoking. Try god menu ▸ Chaos ▸ Vehicles ▸ Aftermath (fleet wrecks 8), Spawn ▸ Cars ▸ Burnt-out wreck, or fleet spawn taxi wreck.
 

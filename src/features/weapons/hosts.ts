@@ -15,7 +15,8 @@ const mount = (name: string, x: number, y: number, z: number): WeaponMount => ({
 export function carHostProvider(ctx: GameContext): () => WeaponHost | null {
   const host: WeaponHost = {
     id: 'player.car', kind: 'car', team: 'player', object: new THREE.Object3D(), aim: 'hybrid',
-    mounts: [mount('pod', 0, 1.5, 0.2), mount('gunL', 0.5, 0.9, 1.9), mount('gunR', -0.5, 0.9, 1.9), mount('belly', 0, 0.35, -2.3)],
+    // pod..pod4 = the roof rack's four tubes (X02 moves them onto the rack while it is up)
+    mounts: [mount('pod', 0, 1.5, 0.2), mount('pod2', 0, 1.5, 0.2), mount('pod3', 0, 1.5, 0.2), mount('pod4', 0, 1.5, 0.2), mount('gunL', 0.5, 0.9, 1.9), mount('gunR', -0.5, 0.9, 1.9), mount('belly', 0, 0.35, -2.3)],
     velocity: (out) => out.copy(ctx.vehicle.state.velocity),
     excludeBody: null,
   };

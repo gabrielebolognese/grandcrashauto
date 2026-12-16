@@ -35,10 +35,14 @@ export interface WeaponDef {
     /** Projectiles per shot (shotgun / salvo count). */
     perShot?: number;
   };
-  /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). */
-  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam';
+  /** 'cam' (P03 bombs): ALT held = the BOMB CAM rides the last bomb (the jet feature drives it). 'mark' (X02 bunker
+   * buster): ALT held = designate a point (the weapon's feature draws and keeps the mark). */
+  alt: 'zoom' | 'lock' | 'charge' | 'detonate' | 'none' | 'cam' | 'mark';
   mag: number;
   reloadS: number;
+  /** X02 tube racks: the magazine refills ONE round every reloadS (each tube on its own) instead of all at once;
+   * the rounds left can still be fired while a tube reloads. */
+  reloadEach?: boolean;
   heatMax?: number;
   coolPerS?: number;
   projectile: {
@@ -67,6 +71,13 @@ export interface WeaponDef {
     /** Ballistic / thrown / dropped: a hot streak this long (m) behind it, tinted `color` (X05 artillery shells).
      * With tracerEvery (P03 jet cannons: ballistic rounds) only every n-th round draws it. */
     streak?: number;
+    /** X02: rockets / homing: called every fixed step before the default guidance (scripted profiles: the bunker
+     * buster's climb-tip-dive, the rear-launch loop). See FlightStep. */
+    flight?: (f: FlightStep) => void;
+    /** Rockets / homing: flame size and nozzle offset (m behind the centre; default missile 1.15, rocket 0.8). */
+    flame?: number;
+    /** X02 salvo: after dark the flame burns in these colours (round n: colours[n % len]): fireworks fired flat. */
+    nightFlares?: number[];
   };
   hit: {
     kind: DamageKind;
@@ -81,8 +92,15 @@ export interface WeaponDef {
     /** P03 (cluster bomblets): blasts within this many m and 0.1 s of a shown one merge into it (damage only, no
      * second fireball); at most 8 shown per 0.25 s (4 on low). */
     merge?: number;
+    /** X02 salvo: the merge window (s) for `merge` (default 0.1). */
+    mergeS?: number;
+    /** X02 bunker buster: on a building / structure contact the blast goes off this many m further along the flight
+     * path (through the roof, two floors down). */
+    penetrate?: number;
+    /** X02 salvo: extra upward Δv for the dynamic bodies in the blast (× the radial Δv there): cars flip over. */
+    upBias?: number;
   };
-  lock?: { range: number; cone: number; time: number; kinds: TargetKind[] };
+  lock?: LockSpec;
   aim?: AimMode;
   /** Tracer / glow colour (0xRRGGBB). */
   color?: number;
@@ -92,6 +110,49 @@ export interface WeaponDef {
   blurb?: string;
   /** Escape hatch for special weapons (X06/X07/X08): called instead of the generic projectile. */
   custom?: (w: WeaponFireContext) => void;
+}
+
+/** Lock-on parameters of a `lock` weapon. */
+export interface LockSpec {
+  range: number;
+  /** Half-angle (rad) around the aim ray. */
+  cone: number;
+  time: number;
+  kinds: TargetKind[];
+  /** X02: per-kind lock range (m): air targets / ships farther than ground ones. */
+  rangeByKind?: Partial<Record<TargetKind, number>>;
+  /** X02: HUD look 'red' = red box while seeking, solid red when locked (default amber → green). */
+  style?: 'red';
+  /** X02: line of sight blocked this long (s) drops a lock in progress (never a fired missile). */
+  losDropS?: number;
+  /** X02: phone: a dim box sits on the best candidate; tapping it locks that target at once. */
+  tapToLock?: boolean;
+}
+
+/**
+ * X02: one fixed step of a rocket / homing projectile's `projectile.flight` hook (a REUSED object: copy what you keep).
+ * In: pos, dir, speed (the def's boost ramp), inherit (launch velocity), target. Out: dir / speed / inherit / target,
+ * `guide` = false when the hook steered itself (else the homing guidance runs as usual), `detonate` = go off now.
+ */
+export interface FlightStep {
+  /** Pool index + its sequence number (slots are reused). */
+  i: number;
+  seq: number;
+  /** Seconds since launch, and this fixed step. */
+  t: number;
+  dt: number;
+  /** LOCAL position (read only). */
+  readonly pos: THREE.Vector3;
+  /** Nose direction (unit; write it when guide = false). */
+  readonly dir: THREE.Vector3;
+  /** Own speed along dir (m/s). */
+  speed: number;
+  /** Inherited launch velocity (m/s). */
+  readonly inherit: THREE.Vector3;
+  target: WeaponTarget | null;
+  host: WeaponHost | null;
+  guide: boolean;
+  detonate: boolean;
 }
 
 export interface WeaponMount {
