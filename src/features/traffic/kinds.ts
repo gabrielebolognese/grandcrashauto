@@ -96,14 +96,103 @@ function sanitize(src: THREE.BufferGeometry): THREE.BufferGeometry {
     }
   }
   g = g.index ? g.toNonIndexed() : g;
+  addEdges(g);
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
 }
 
+/** R04 neon: crease angle (cos) above which an edge between two faces glows. */
+const CREASE_COS = Math.cos((32 * Math.PI) / 180);
+const paintCat = (m: number) => (m > 0.75 ? 3 : m > 0.375 ? 2 : m > 0.125 ? 1 : 0);
+
+/**
+ * R04 neon cars: per-vertex `aEdge` = the barycentric corner (xyz) + a per-triangle mask (w, bit k = the edge opposite
+ * corner k is a FEATURE edge: an open boundary, a crease sharper than 32° or a paint / glass / lamp boundary). The
+ * traffic shader lights masked edges only on neon cars: glowing outlines of the body, windows and wheels, never the
+ * diagonals of the triangulation. Vertices are welded by position (1 mm) to find the neighbour across each edge.
+ */
+function addEdges(g: THREE.BufferGeometry): void {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const pm = g.getAttribute('paintMask') as THREE.BufferAttribute | undefined;
+  const n = pos.count;
+  const tris = Math.floor(n / 3);
+  const P = pos.array as Float32Array;
+  const ids = new Int32Array(n);
+  const uq: number[] = [];
+  const buckets = new Map<number, number[]>();
+  let nu = 0;
+  for (let v = 0; v < n; v++) {
+    const xi = Math.round(P[3 * v] * 1000), yi = Math.round(P[3 * v + 1] * 1000), zi = Math.round(P[3 * v + 2] * 1000);
+    const h = (xi * 73856093) ^ (yi * 19349663) ^ (zi * 83492791);
+    const bk = buckets.get(h);
+    let id = -1;
+    if (bk) {
+      for (const u of bk) {
+        if (uq[3 * u] === xi && uq[3 * u + 1] === yi && uq[3 * u + 2] === zi) {
+          id = u;
+          break;
+        }
+      }
+    }
+    if (id < 0) {
+      id = nu++;
+      uq.push(xi, yi, zi);
+      if (bk) bk.push(id);
+      else buckets.set(h, [id]);
+    }
+    ids[v] = id;
+  }
+  const nor = new Float32Array(tris * 3);
+  const cat = new Int8Array(tris);
+  for (let t = 0; t < tris; t++) {
+    const a = 9 * t;
+    const ux = P[a + 3] - P[a], uy = P[a + 4] - P[a + 1], uz = P[a + 5] - P[a + 2];
+    const vx = P[a + 6] - P[a], vy = P[a + 7] - P[a + 1], vz = P[a + 8] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nor[3 * t] = nx / l;
+    nor[3 * t + 1] = ny / l;
+    nor[3 * t + 2] = nz / l;
+    cat[t] = pm ? paintCat(pm.getX(3 * t)) : 0;
+  }
+  // neighbour across each edge (manifold pairs; a third face on one edge stays unlinked = glows)
+  const first = new Map<number, number>();
+  const other = new Int32Array(tris * 3).fill(-1);
+  for (let t = 0; t < tris; t++) {
+    for (let k = 0; k < 3; k++) {
+      const a = ids[3 * t + ((k + 1) % 3)], c = ids[3 * t + ((k + 2) % 3)];
+      if (a === c) continue;
+      const key = a < c ? a * nu + c : c * nu + a;
+      const f = first.get(key);
+      if (f === undefined) first.set(key, 3 * t + k);
+      else if (f >= 0) {
+        other[3 * t + k] = (f / 3) | 0;
+        other[f] = t;
+        first.set(key, -1);
+      }
+    }
+  }
+  const out = new Float32Array(n * 4);
+  for (let t = 0; t < tris; t++) {
+    let mask = 0;
+    for (let k = 0; k < 3; k++) {
+      const o = other[3 * t + k];
+      const feature = o < 0 || nor[3 * t] * nor[3 * o] + nor[3 * t + 1] * nor[3 * o + 1] + nor[3 * t + 2] * nor[3 * o + 2] < CREASE_COS || cat[t] !== cat[o];
+      if (feature) mask |= 1 << k;
+    }
+    for (let k = 0; k < 3; k++) {
+      const v = 3 * t + k;
+      out[4 * v + k] = 1;
+      out[4 * v + 3] = mask;
+    }
+  }
+  g.setAttribute('aEdge', new THREE.Float32BufferAttribute(out, 4));
+}
+
 function merge(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color', 'paintMask']) {
+  for (const name of ['position', 'normal', 'color', 'paintMask', 'aEdge']) {
     const x = a.getAttribute(name) as THREE.BufferAttribute, y = b.getAttribute(name) as THREE.BufferAttribute;
     const arr = new Float32Array(x.array.length + y.array.length);
     arr.set(x.array as Float32Array, 0);

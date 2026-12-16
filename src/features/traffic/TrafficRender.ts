@@ -6,6 +6,9 @@ import { FAR_REF, KINDS, farGeometries } from './kinds';
 import { CAR_MODEL_IDS, type CarModelId } from '../../vehicle/CarBuild';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_PHYS, F_WRECK, type TrafficSim } from './TrafficSim';
 import type { TrafficPhysics } from './TrafficPhysics';
+import { warmMaterials } from '../../core/warm';
+import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
+import { NEON_DISTRICT_RGB } from '../../terrain/neon/kit';
 
 /**
  * R04 traffic rendering. NEAR cars (detailed per-kind geometry) live in ONE BatchedMesh (a single multi-draw call +
@@ -16,6 +19,12 @@ import type { TrafficPhysics } from './TrafficPhysics';
  */
 
 const S_BRAKE = 1, S_LIGHTS = 2, S_IND_L = 4, S_IND_R = 8, S_FLASH = 16, S_CHAR = 32;
+/** R04 neon (B23 realm roads): state += S_NEON × (1 + colour district); the paint colour carries the district colour */
+const S_NEON = 256;
+const DQ = newNeonDistrict();
+const _m2 = new THREE.Matrix4();
+const _s2 = new THREE.Vector3();
+const _c2 = new THREE.Color();
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -36,6 +45,7 @@ export const TRAFFIC_UNIFORMS = { tBlink: { value: 0 } };
 
 const VERT_PARS = /* glsl */ `
 attribute float paintMask;
+attribute vec4 aEdge;
 #ifdef USE_INSTANCING
 attribute float aState;
 #endif
@@ -44,6 +54,8 @@ uniform float tBlink;
 varying float vPM;
 varying float vChar;
 varying vec3 vTEmit;
+varying vec3 vNeonC;
+varying vec4 vEdge;
 `;
 
 const VERT_COLOR = /* glsl */ `
@@ -62,6 +74,8 @@ const VERT_COLOR = /* glsl */ `
     st = aState;
   #endif
   float s = floor(st + 0.5);
+  float neonOn = step(0.5, floor(s / 256.0));
+  s = mod(s, 256.0);
   float brake = mod(s, 2.0);
   float lights = mod(floor(s / 2.0), 2.0);
   float indL = mod(floor(s / 4.0), 2.0);
@@ -72,14 +86,21 @@ const VERT_COLOR = /* glsl */ `
   float isPaint = step(0.75, paintMask);
   float isGlass = step(0.375, paintMask) * (1.0 - isPaint);
   float isLamp = step(0.125, paintMask) * (1.0 - step(0.375, paintMask));
+  // R04 neon: dark glass body, dark trim, windows lit faintly from inside in the district colour (= paint)
+  vec3 cN = mix(c * 0.16, vec3(0.016, 0.016, 0.024), isPaint);
+  cN = mix(cN, paint * 0.1, isGlass);
+  cN = mix(cN, c, isLamp);
   c = mix(c, paint, isPaint);
   c = mix(c, vec3(0.03, 0.04, 0.05), isGlass);
+  c = mix(c, cN, neonOn);
   float rear = step(color.g * 1.8 + 0.05, color.r);
   float ind = (position.x > 0.0 ? indL : indR) * step(0.5, fract(tBlink));
   float front = (1.0 - rear) * (lights * (0.35 + tNight * 2.3) + flash * 3.2);
   float back = rear * (lights * (0.25 + tNight * 1.3) + brake * (1.7 + tNight * 1.1));
   vTEmit = isLamp * (color.rgb * (front + back) * (1.0 - charLv) + vec3(1.0, 0.42, 0.04) * ind * 2.6);
   c *= 1.0 - 0.86 * charLv;
+  vNeonC = paint * neonOn * (1.0 - charLv);
+  vEdge = aEdge;
   vPM = paintMask;
   vChar = charLv;
   #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
@@ -92,6 +113,19 @@ const FRAG_PARS = /* glsl */ `
 varying float vPM;
 varying float vChar;
 varying vec3 vTEmit;
+varying vec3 vNeonC;
+varying vec4 vEdge;
+// R04 neon: 0 inside a face → 1 on a masked (feature) edge, ~1.4 px wide at any distance
+float trafficNeonEdge(vec4 e) {
+  vec3 w = max(fwidth(e.xyz) * 1.4, vec3(1e-5));
+  vec3 a = smoothstep(vec3(0.0), w, e.xyz);
+  float m = floor(e.w + 0.5);
+  float k = 1.0;
+  k = min(k, mix(1.0, a.x, mod(m, 2.0)));
+  k = min(k, mix(1.0, a.y, mod(floor(m * 0.5), 2.0)));
+  k = min(k, mix(1.0, a.z, floor(m * 0.25)));
+  return 1.0 - k;
+}
 `;
 
 export function makeTrafficMaterial(external?: (m: THREE.Material) => void): THREE.MeshStandardMaterial {
@@ -122,13 +156,42 @@ export function makeTrafficMaterial(external?: (m: THREE.Material) => void): THR
     let fs = after(shader.fragmentShader, 'common', FRAG_PARS);
     fs = after(fs, 'roughnessmap_fragment', 'roughnessFactor = vPM > 0.75 ? mix(0.24, 0.9, vChar) : (vPM > 0.375 ? 0.05 : (vPM > 0.125 ? 0.15 : 0.62));');
     fs = after(fs, 'metalnessmap_fragment', 'metalnessFactor = vPM > 0.75 ? 0.32 * (1.0 - vChar) : (vPM > 0.125 ? 0.0 : 0.12);');
-    fs = after(fs, 'emissivemap_fragment', 'totalEmissiveRadiance += vTEmit;');
+    fs = after(fs, 'emissivemap_fragment', 'totalEmissiveRadiance += vTEmit;\n{ float nE = trafficNeonEdge(vEdge); float nR = 1.0 - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += vNeonC * (nE * 3.2 + nR * nR * nR * 0.55 + 0.03); }');
     shader.fragmentShader = fs;
     if (extFn) extFn.call(mat, shader, renderer);
   };
   mat.customProgramCacheKey = () => 'gca-traffic|' + extKey;
   return mat;
 }
+
+const GLOW_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vCol;
+void main() {
+  vUv = uv;
+  vCol = vec3(1.0);
+  #ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+  #endif
+  vec4 p = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+  p = instanceMatrix * p;
+  #endif
+  gl_Position = projectionMatrix * modelViewMatrix * p;
+}
+`;
+
+const GLOW_FRAG = /* glsl */ `
+uniform float uNight;
+varying vec2 vUv;
+varying vec3 vCol;
+void main() {
+  vec2 d = (vUv - 0.5) * 2.0;
+  float r2 = dot(d, d);
+  float a = exp(-r2 * 2.6) * (1.0 - smoothstep(0.55, 1.0, r2));
+  gl_FragColor = vec4(vCol * a * (0.55 + 0.75 * uNight), 1.0);
+}
+`;
 
 export class TrafficRender {
   readonly mat: THREE.MeshStandardMaterial;
@@ -144,6 +207,16 @@ export class TrafficRender {
   private beamMat: THREE.MeshBasicMaterial | null = null;
   beamsOn = false;
   maxBeams = 48;
+  /** R04 neon: colour district of each car on a neon road (−1 = a normal car), refreshed every 32 frames */
+  private neonIdx: Int8Array;
+  private frame = 0;
+  /** R04 neon: additive glow pools under the nearest neon cars (one instanced draw; off on low quality) */
+  private glow: THREE.InstancedMesh | null = null;
+  private glowMat: THREE.ShaderMaterial | null = null;
+  glowOn = true;
+  maxGlow = 40;
+  /** neon cars drawn this frame (state) */
+  nNeon = 0;
   private dummy = -1;
   maxNear: number;
   maxFar: number;
@@ -194,7 +267,42 @@ export class TrafficRender {
     this.inst = new Int32Array(sim.cap).fill(-1);
     this.instGeo = new Int16Array(sim.cap).fill(-1);
     this.instState = new Float32Array(sim.cap).fill(-1);
+    this.neonIdx = new Int8Array(sim.cap).fill(-1);
     ctx.engine.scene.add(this.near, ...this.far);
+    // R04 neon: underglow pools (an upward quad 7 cm over the road under each car, radial falloff, additive)
+    try {
+      const pg = new THREE.PlaneGeometry(1, 1);
+      pg.rotateX(-Math.PI / 2);
+      pg.translate(0, 0.07, 0);
+      this.glowMat = new THREE.ShaderMaterial({
+        name: 'traffic-neon-glow',
+        uniforms: { uNight: GLOBAL_UNIFORMS.uNight },
+        vertexShader: GLOW_VERT,
+        fragmentShader: GLOW_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+      });
+      this.glow = new THREE.InstancedMesh(pg, this.glowMat, this.maxGlow);
+      this.glow.name = 'traffic-neon-glow';
+      this.glow.frustumCulled = false;
+      this.glow.userData.noOriginShift = true;
+      this.glow.castShadow = false;
+      this.glow.receiveShadow = false;
+      this.glow.renderOrder = 2;
+      this.glow.setColorAt(0, _c.setRGB(1, 1, 1));
+      this.glow.count = 0;
+      this.glow.visible = false;
+      this.glow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      ctx.engine.scene.add(this.glow);
+      warmMaterials(ctx, [{ material: this.glowMat, instanced: 'color', geometry: pg }]);
+    } catch {
+      this.glow = null;
+    }
     // night beams: the car-models module's fake headlight fan (cars only)
     try {
       const model: CarModelId = CAR_MODEL_IDS.includes('coupe') ? 'coupe' : CAR_MODEL_IDS[0];
@@ -256,14 +364,18 @@ export class TrafficRender {
     const nearR2 = nearR * nearR, farR2 = farR * farR;
     const fc = this.far[0], fb = this.far[1];
     const sc = this.farState[0].array as Float32Array, sb = this.farState[1].array as Float32Array;
-    let nc = 0, nb = 0, nBeam = 0;
+    let nc = 0, nb = 0, nBeam = 0, nGlow = 0, nNeon = 0;
     const beams = this.beamsOn && night > 0.3 ? this.beams : null;
+    const glow = this.glowOn ? this.glow : null;
+    const lanes = sim.net.lanes;
+    const frame = ++this.frame;
     let tris = 0;
     const lightBits = lightsOn ? S_LIGHTS : 0;
     for (let i = 0; i < sim.cap; i++) {
       const f = sim.flags[i];
       if (!(f & F_ALIVE)) {
         if (this.inst[i] >= 0) this.release(i);
+        this.neonIdx[i] = -1;
         continue;
       }
       // interpolated pose (absolute → local)
@@ -296,6 +408,19 @@ export class TrafficRender {
       if (sim.honkT[i] > 0) st |= S_FLASH;
       if (f & F_CHAR) st += S_CHAR * 6;
       else if (f & (F_WRECK | F_PHYS) && sim.seed[i] > 0.6) st += S_CHAR * 2;
+      // R04 neon: cars on a neon road (B23 realm) wear its colour district (kept while physical / wrecked)
+      const lid = sim.lane[i];
+      if (lid >= 0) {
+        const ln = lanes[lid];
+        if (ln && ln.road.neon) {
+          if (this.neonIdx[i] < 0 || ((frame + i) & 31) === 0) this.neonIdx[i] = neonDistrictAt(sim.x[i], sim.z[i], DQ).index;
+        } else this.neonIdx[i] = -1;
+      }
+      const ni = this.neonIdx[i];
+      if (ni >= 0) {
+        st += S_NEON * (1 + ni);
+        nNeon++;
+      }
       const isNear = d2 < nearR2 || (f & (F_PHYS | F_KIN)) !== 0;
       if (isNear && this.geoIds[sim.kind[i]] >= 0) {
         let id = this.inst[i];
@@ -320,9 +445,15 @@ export class TrafficRender {
           this.near.setMatrixAt(id, _m);
           if (this.instState[i] !== st) {
             this.instState[i] = st;
-            const c3 = i * 3;
-            _c.setRGB(sim.col[c3], sim.col[c3 + 1], sim.col[c3 + 2], THREE.SRGBColorSpace);
+            this.paint(i, ni, _c);
             this.near.setColorAt(id, _v4.set(_c.r, _c.g, _c.b, st));
+          }
+          if (ni >= 0 && glow && nGlow < this.maxGlow && d2 < 110 * 110 && !(f & F_CHAR)) {
+            _m2.compose(_p, _q, _s2.set(k.wid * 2.1, 1, k.len * 1.45));
+            glow.setMatrixAt(nGlow, _m2);
+            const r3 = ni * 3;
+            glow.setColorAt(nGlow, _c2.setRGB(NEON_DISTRICT_RGB[r3], NEON_DISTRICT_RGB[r3 + 1], NEON_DISTRICT_RGB[r3 + 2], THREE.SRGBColorSpace));
+            nGlow++;
           }
           tris += (k.geo!.getAttribute('position').count / 3) | 0;
           if (beams && k.far === 0 && nBeam < this.maxBeams && !(f & (F_WRECK | F_PHYS | F_CHAR)) && d2 < 90 * 90) beams.setMatrixAt(nBeam++, _m);
@@ -340,8 +471,7 @@ export class TrafficRender {
         _s.set(k.wid / FAR_REF.car.wid, k.hgt / FAR_REF.car.hgt, k.len / FAR_REF.car.len);
         _m.compose(_p, _q, _s);
         fc.setMatrixAt(nc, _m);
-        const c3 = i * 3;
-        fc.setColorAt(nc, _c.setRGB(sim.col[c3], sim.col[c3 + 1], sim.col[c3 + 2], THREE.SRGBColorSpace));
+        fc.setColorAt(nc, this.paint(i, ni, _c));
         sc[nc] = st;
         nc++;
       } else {
@@ -349,8 +479,7 @@ export class TrafficRender {
         _s.set(k.wid, k.hgt, k.len);
         _m.compose(_p, _q, _s);
         fb.setMatrixAt(nb, _m);
-        const c3 = i * 3;
-        fb.setColorAt(nb, _c.setRGB(sim.col[c3], sim.col[c3 + 1], sim.col[c3 + 2], THREE.SRGBColorSpace));
+        fb.setColorAt(nb, this.paint(i, ni, _c));
         sb[nb] = st;
         nb++;
       }
@@ -381,12 +510,34 @@ export class TrafficRender {
         this.beamMat!.color.setRGB(k, k * 0.95, k * 0.82);
       }
     }
+    if (this.glow) {
+      this.glow.count = nGlow;
+      this.glow.visible = nGlow > 0;
+      if (nGlow > 0) {
+        this.glow.instanceMatrix.clearUpdateRanges();
+        this.glow.instanceMatrix.addUpdateRange(0, nGlow * 16);
+        this.glow.instanceMatrix.needsUpdate = true;
+        if (this.glow.instanceColor) {
+          this.glow.instanceColor.clearUpdateRanges();
+          this.glow.instanceColor.addUpdateRange(0, nGlow * 3);
+          this.glow.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+    this.nNeon = nNeon;
     const fcTris = (fc.geometry.getAttribute('position').count / 3) | 0, fbTris = (fb.geometry.getAttribute('position').count / 3) | 0;
     tris += nc * fcTris + nb * fbTris;
     this.nFar = nc + nb;
     this.tris = tris;
     this.near.visible = this.nNear > 0;
-    this.draws = (this.nNear > 0 ? 1 : 0) + (nc > 0 ? 1 : 0) + (nb > 0 ? 1 : 0) + (nBeam > 0 ? 1 : 0);
+    this.draws = (this.nNear > 0 ? 1 : 0) + (nc > 0 ? 1 : 0) + (nb > 0 ? 1 : 0) + (nBeam > 0 ? 1 : 0) + (nGlow > 0 ? 1 : 0);
+  }
+
+  /** The instance colour of car i: its paint, or (neon) its district colour. Linear, into out. */
+  private paint(i: number, ni: number, out: THREE.Color): THREE.Color {
+    if (ni >= 0) return out.setRGB(NEON_DISTRICT_RGB[ni * 3], NEON_DISTRICT_RGB[ni * 3 + 1], NEON_DISTRICT_RGB[ni * 3 + 2], THREE.SRGBColorSpace);
+    const c3 = i * 3;
+    return out.setRGB(this.sim.col[c3], this.sim.col[c3 + 1], this.sim.col[c3 + 2], THREE.SRGBColorSpace);
   }
 
   dispose(): void {
@@ -399,6 +550,12 @@ export class TrafficRender {
     this.beams?.removeFromParent();
     this.beams?.dispose();
     this.beamMat?.dispose();
+    if (this.glow) {
+      this.glow.removeFromParent();
+      this.glow.geometry.dispose();
+      this.glow.dispose();
+    }
+    this.glowMat?.dispose();
     this.mat.dispose();
   }
 }

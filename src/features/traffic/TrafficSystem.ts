@@ -32,6 +32,8 @@ export interface TrafficStats {
   draws: number;
   tris: number;
   near: number;
+  /** R04 neon: cars on neon roads (B23 realm) drawn as dark glass with glowing outlines */
+  neon: number;
   roads: number;
 }
 
@@ -66,7 +68,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   private hwT = 0;
   private lastFocus = new THREE.Vector3(1e9, 0, 1e9);
   private blocks: { lane: Lane; p: number; half: number; until: number }[] = [];
-  private _stats: TrafficStats = { cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, roads: 0 };
+  private _stats: TrafficStats = { cars: 0, kinematic: 0, physical: 0, wrecks: 0, pileup: { size: 0 }, density: 'normal', simMs: 0, draws: 0, tris: 0, near: 0, neon: 0, roads: 0 };
   private crashFxT = 0;
   /** pileup setup: fog sight + slow reactions right away (the weather itself fades in over a minute) */
   private fogUntil = -1;
@@ -187,6 +189,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     this.render.maxNear = Math.min(TRAFFIC.caps.high.near, caps.near);
     this.render.setShadows(this.ctx.quality?.current?.shadows !== false);
     this.render.beamsOn = lvl === 'high';
+    this.render.glowOn = lvl !== 'low'; // R04 neon underglow pools
   }
 
   setDensity(d: TrafficDensity): void {
@@ -546,6 +549,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     s.draws = this.render.draws;
     s.tris = this.render.tris;
     s.near = this.render.nNear;
+    s.neon = this.render.nNeon;
     let roads = 0;
     for (const r of this.net.roads) if (r?.alive) roads++;
     s.roads = roads;

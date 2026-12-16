@@ -158,6 +158,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     World → Roads, Codex `R01c`, endpoint R01.md "Roads to the wonders", arrival card "🔭 Viewpoint · name"
     (RoadsSystem.update, within 40 m of the gate end, re-armed 400 m back).
 
+- **R02 slice 1 · neon light-trail roads (ASK-T4-mxpyd9yr)** (style data + render in `src/highway/style/`, player side
+  in feature `roads`: `src/features/roads/styles.ts`):
+  - `styles.ts` PURE: `RoadStyle` (every R02 spec field + verge/skirt/structure colours, `edges` 'district' | hex,
+    `pulseSpeed/pulseSpacing`), presets `asphalt` + `neon`, `roadStyle(id)` (memoized; merges the biome def's `road` ref
+    that names the id: numeric `surface` = pavement colour, edges, pulseSpeed…; aliases neontitan / neoncity → neon),
+    `isNeonStyle`, `styleWord`, aNeon code consts (kind 0 pave / 1 tube / 2 lamp, +4 minor, +8 fork).
+  - `neonMaterial.ts`: ONE MeshStandard (`mats.neon`, created at init, warmed via warmMaterials with an aNeon geometry):
+    glass pavement (uNGlass, rough 0.12), lines from the lateral coordinate in the shader (edge / inner / dashed seps /
+    country centre), comets running with each side's traffic (s × sign(l) − t·speed), lane trails, tubes, lamps.
+    `NeonRoadFx` (Highways owns it): 4 blast ripples (ABSOLUTE → LOCAL each frame; `explosion` 160 m/s, T4 `neon.drop`
+    300 m/s), beat throb on T4's `neon.sfx` kick, static pulses on low quality. Uses s (arc length): no uOrigin needed.
+  - chunkBuild: `out.neon` GeoBuf (ext attribute `aNeon` = s, l, a1, code; `GeoBuf.triX/quadX/setExt`), per-style
+    palette `Pal` (default = the C_ constants: identity comparisons in layby still work), `neonPavement` /
+    `neonCountryPavement` (ONE quad per side 0 → a2: the cross-section is planar), `neonTube` (median, rail tops,
+    parapets, deck edges), `neonBox` (lamp heads, guard-post caps, pier bands). Reflectors off on neon. Shoulders
+    UNCHANGED (T4's laser fences sit 3.5 m off them). Highways: neon mesh per chunk (country too, not grouped), far
+    ribbon dark + glowing edge bands (`farNeon`, same material).
+  - Commands `roadstyle`, `drive style neon [speed N]` (near ≤ 8 km: placeOn behind a fade; far: findBiome → sliced
+    ctx.tasks job: edgesNearRect around the site → nearest neon edge (roadStyleAt at the chord midpoint) → routeGen
+    sliced + storeRoute → `ctx.features.teleport.go(lane point, {alt:'ground', speed, yaw})`), god item World → Roads →
+    Neon run, Codex `R02`, feature ids ['R01', 'R02'], endpoint `public/endpoint/features/R02.md`.
+- **R04 neon traffic**: `Road.neon` (Lanes, from the route style); TrafficRender state += 256 × (1 + district),
+  paint = district colour; shader: dark glass body, `aEdge` (kinds.ts `addEdges`: barycentric corner + per-triangle
+  feature-edge mask: boundary / crease > 32° / paint-glass-lamp boundary, welded at 1 mm) → glowing outlines + rim;
+  underglow pools (1 additive InstancedMesh ≤ 40, medium+ quality, `glowOn`); state `features.traffic.neon`.
 - **Live map marks (ASK from T2, U02 chaos layer)**: `src/world/liveMarks.ts` `LiveMarks(ctx, hz, keep)`: keyed glow +
   label on `ctx.features.map.mark` (`set(key, kind, ax, az, r, label)` cheap any time, pushed on change at ≤ hz and
   refreshed before `keep` s expire; `clear(key)`, `clearAll()` on dispose/restore, `ring()` one-off; call `update()`
@@ -228,6 +253,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
 
 ## Follow-ups
+- R02 (queue task): the other presets (ice / crystal / candy / bone / chain / timber) as data in styles.ts + their
+  builders; 200 m style transitions (style is per edge today, from the midpoint biome); crystal-arch shatter. The neon
+  `shoulder: 'glow'` and `bridge` kinds are not drawn specially yet. Neon traffic could get coloured night beams.
 - C05 birds: murmurations could roost in trees at night (terrain scatter query); chickens + coop burst need S03.
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).

@@ -4,6 +4,7 @@ import { hashf } from '../../world/props/GeoBuilder';
 import type { RoadEdge } from '../../world/types';
 import { laneStart, laneWOf, lanesAt, type EdgeRoute } from '../../highway/net/route';
 import { isMinor } from '../../highway/net/lattice';
+import { isNeonStyle } from '../../highway/style/styles';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -67,6 +68,8 @@ export interface Road {
   route: EdgeRoute | null;
   /** length of this road within the simulated radius (refreshed ~1 Hz) */
   inLen: number;
+  /** R02 / R04: a neon light-trail road (B23 realm): its cars are dark glass with glowing outlines */
+  neon: boolean;
 }
 
 export interface JEnd {
@@ -127,7 +130,7 @@ export class LaneNetwork {
       x: new Float64Array(n + 1), z: new Float64Array(n + 1), y: new Float64Array(n + 1),
       tx: new Float32Array(n + 1), tz: new Float32Array(n + 1), bank: null,
       laneW: 3.5, lat0: 1.75, nF: 1, nB: 1, vmax: 13, jA: null!, jB: null!, lanes: [],
-      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0,
+      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false,
     };
     this.roads[id] = r;
     this.byKey.set(key, r);
@@ -305,6 +308,7 @@ export class LaneNetwork {
     const r = this.allocRoad(key, ROAD_HIGHWAY, rt.n, rt.ds);
     r.L = rt.L;
     r.route = rt;
+    r.neon = isNeonStyle(rt.style);
     r.x.set(rt.x);
     r.z.set(rt.z);
     r.y.set(rt.y);

@@ -139,7 +139,7 @@ registerSpawnable({
 registerCodex({
   id: 'R04',
   title: 'Dense traffic',
-  pitch: 'Busy roads, real cars near you, pileups waiting to happen.',
+  pitch: 'Busy roads, real cars near you, pileups waiting to happen. In the neon realm the traffic turns to dark glass with glowing outlines in the colour of each district, and pools of light under every car.',
   category: 'World',
   feature: 'traffic',
   controls: {

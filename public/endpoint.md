@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 205 · 2026-12-16
+Endpoint version: 206 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2063,7 +2063,7 @@ Commands (`gca.do("…")`):
   of you on the nearest highway.
 - `pileup setup` — fog, rush-hour traffic on your highway and a jackknifed tanker across all lanes 400 m ahead: the
   cars behind can't stop in time.
-- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, pileup: { size }, density, near, simMs, draws }`.
+- State: `gca.json().features.traffic` = `{ cars, kinematic, physical, wrecks, pileup: { size }, density, near, neon, simMs, draws }`.
 
 God menu: Tab → World → Traffic density / Tow every wreck; Tab → Spawn → Traffic: Traffic jam here, Tanker / Truck /
 Car-carrier convoy, Pileup setup.
@@ -2073,6 +2073,13 @@ Scene (the foggy highway pileup, film ~30 s):
 Variants: `convoy tankers 8; wait 3; gas 6` (ram the convoy: tanker roulette) · `convoy carriers 4; wait 3; gas 6`
 (spill the car carriers) · `jam here 1500` then drive the wrong way along it ·
 `cars rush` downtown at 17:30, then a big explosion at an intersection: cars scatter and fly.
+
+**Neon traffic (R02 / R04, the neon realm):** on the realm's light-trail roads (B23, B26, B27; `drive style neon`)
+every car, van, bus and truck is dark glass with glowing outlines: its body edges, window frames and wheel rims are lit
+in the colour of the district it is driving through (the colour changes as it crosses a district border), its windows
+glow faintly from inside, and the nearest ones throw a pool of coloured light on the black road beneath them. Lamps,
+brake lights and indicators work as usual; charred wrecks go dark. `gca.json().features.traffic.neon` = how many
+neon cars are drawn. Scene: `drive style neon speed 40; cars rush; wait 6` then ram the traffic at turbo.
 
 ### S01 · Megastructures (wonders)
 
@@ -2994,6 +3001,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v206 · 2026-12-16:** In the neon realm every car, bus and truck on the light-trail roads is now dark glass with glowing outlines (body, windows, wheel rims) in the colour of the district it drives through, and the nearest ones cast pools of coloured light on the road. Try it: drive style neon speed 40, then cars rush.
 
 - **v205 · 2026-12-16:** Fly high and the land no longer fades into a fog wall: a horizon ring carries the terrain, its seas and biome colours out to 30-90 km (by quality and altitude), with biome-tinted haze and tall peaks always readable. Try it: horizon 90; fly jumbo at 0 -14000 agl 2500 heading n
 
