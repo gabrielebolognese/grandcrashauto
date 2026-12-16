@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 635 · 2026-12-17
+Endpoint version: 636 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8390,6 +8390,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v636 · 2026-12-17:** The leak.mjs torture loops now run with an empty sky, re-check a failing end sample and list the src lines holding the heap since the baseline (perf/leak-<mode>.json 'retained'). Dev tooling only, nothing changes in game.
 
 - **v635 · 2026-12-17:** Every military airfield is now a fort: tanks to steal by the gate (F / TAKE THE TANK), jets in arched hangars whose roofs fold in, turning radars, bunkers, and ammo dumps that cook off for 20 s before a mushroom fireball flattens the watchtowers. Try: Tab ▸ World ▸ Military bases, or the command 'tank at nearest'.
 

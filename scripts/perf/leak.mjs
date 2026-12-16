@@ -35,6 +35,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CALM } from './scenarios.mjs';
+import { makeResolver, where as siteOf } from './sourcemap.mjs';
 import { parse, runSteps } from './suite.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -176,8 +177,72 @@ async function baseline(page, label) {
     const v = s.map((x) => x.snap[k]).filter((x) => typeof x === 'number');
     if (v.length) band[k] = Math.max(...v) - Math.min(...v);
   }
+  await retain.start(page);
   return { ...s[2], band };
 }
+
+/**
+ * Z08-b · what the heap kept: CDP sampling heap profiler started right after the baseline, live objects only
+ * (collected ones drop out of the profile), stopped after the last gc'd sample → the top retained allocation sites
+ * as src/file:line (the build has source maps). A leak shows as one site growing with the cycles; a pool or a
+ * first-use cache as a small fixed amount.
+ */
+const retain = {
+  cdp: null,
+  async start(page) {
+    if (this.cdp) return;
+    try {
+      this.cdp = await page.context().newCDPSession(page);
+      await this.cdp.send('HeapProfiler.enable');
+      await this.cdp.send('HeapProfiler.startSampling', { samplingInterval: 32768 });
+    } catch (e) {
+      say(`retained-heap sampler unavailable: ${String(e?.message ?? e).split('\n')[0]}`);
+      this.cdp = null;
+    }
+  },
+  async stop(page) {
+    const cdp = this.cdp;
+    if (!cdp) return null;
+    this.cdp = null;
+    try {
+      await page.evaluate(() => window.__game.ctx.memory.gc());
+      await cdp.send('HeapProfiler.collectGarbage').catch(() => {});
+      const { profile } = await cdp.send('HeapProfiler.stopSampling');
+      await cdp.send('HeapProfiler.disable').catch(() => {});
+      await cdp.detach().catch(() => {});
+      const r = makeResolver();
+      const urls = new Set();
+      const walk = (n) => {
+        if (n.callFrame?.url) urls.add(n.callFrame.url);
+        for (const c of n.children ?? []) walk(c);
+      };
+      walk(profile.head);
+      for (const u of urls) await r.load(u).catch(() => {});
+      const isGame = (k) => / ?src\//.test(k);
+      const by = new Map();
+      let total = 0;
+      const add = (n, gameCaller) => {
+        const k0 = siteOf(r, n.callFrame);
+        const mine = isGame(k0);
+        if (n.selfSize > 0) {
+          const k = mine || !gameCaller ? k0 : `${k0} ← ${gameCaller}`;
+          by.set(k, (by.get(k) ?? 0) + n.selfSize);
+          total += n.selfSize;
+        }
+        for (const c of n.children ?? []) add(c, mine ? k0 : gameCaller);
+      };
+      add(profile.head, '');
+      const top = [...by.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 12)
+        .map(([site, b]) => ({ site, kb: Math.round(b / 102.4) / 10 }));
+      return { totalMB: Math.round(total / 104857.6) / 10, top };
+    } catch (e) {
+      say(`retained-heap sampler failed: ${String(e?.message ?? e).split('\n')[0]}`);
+      return null;
+    }
+  },
+};
 
 const seeded = (seed) => () => {
   seed |= 0;
@@ -542,12 +607,13 @@ function judge(mode, r) {
   const slope = slopeOf([{ tS: 0, snap: b }, ...r.samples]);
   row('heap MB (after gc)', b.heapMB, e.heapMB, `≤ +${LIMITS.heapMB}`, b.heapMB === null || e.heapMB - b.heapMB <= LIMITS.heapMB);
   row('heap slope MB/min (last 60 %)', null, slope, `≤ ${LIMITS.slopeMBmin}`, slope === null || slope <= LIMITS.slopeMBmin, flight);
+  // Z08-b: only GROWTH fails (a leak grows; one NPC fewer or a disposed cache is not a leak)
   const tol = (k, extra) => extra + (band[k] ?? 0);
-  row('geometries', b.geometries, e.geometries, `± ${tol('geometries', LIMITS.gpuObjects)}`, Math.abs(e.geometries - b.geometries) <= tol('geometries', LIMITS.gpuObjects), !flight);
-  row('textures', b.textures, e.textures, `± ${tol('textures', LIMITS.gpuObjects)}`, Math.abs(e.textures - b.textures) <= tol('textures', LIMITS.gpuObjects), !flight);
+  row('geometries', b.geometries, e.geometries, `± ${tol('geometries', LIMITS.gpuObjects)}`, e.geometries - b.geometries <= tol('geometries', LIMITS.gpuObjects), !flight);
+  row('textures', b.textures, e.textures, `± ${tol('textures', LIMITS.gpuObjects)}`, e.textures - b.textures <= tol('textures', LIMITS.gpuObjects), !flight);
   row('programs', b.programs, e.programs, 'report', true, false);
-  row('bodies', b.bodies, e.bodies, `= (± ${band.bodies ?? 0} noise)`, Math.abs(e.bodies - b.bodies) <= (band.bodies ?? 0), !flight);
-  row('colliders', b.colliders, e.colliders, `= (± ${band.colliders ?? 0} noise)`, Math.abs(e.colliders - b.colliders) <= (band.colliders ?? 0), !flight);
+  row('bodies', b.bodies, e.bodies, `= (± ${band.bodies ?? 0} noise)`, e.bodies - b.bodies <= (band.bodies ?? 0), !flight);
+  row('colliders', b.colliders, e.colliders, `= (± ${band.colliders ?? 0} noise)`, e.colliders - b.colliders <= (band.colliders ?? 0), !flight);
   row('collider tags', b.tags, e.tags, 'report', true, false);
   row('frozen bodies', b.frozen, e.frozen, 'report', true, false);
   row('scene objects', b.scene, e.scene, 'report', true, false);
@@ -605,6 +671,10 @@ export default async function (page) {
     });
   }
   await cmd(page, CALM);
+  // Z08-b: the busy sky spawns a REAL airliner (≈ 90 scene objects, 55 geometries, owner 'missiles') whenever a flight
+  // passes near the camera: the first GPU explode run failed on one that happened to be overhead at the last sample.
+  // The cycle loops measure the player's churn, so the sky stays empty; the flight endurance keeps it.
+  if (mode !== 'flight' && (await has(page, 'traffic'))) await cmd(page, '?traffic density off');
   let r;
   try {
     if (mode === 'explode') r = await loopExplode(page, o);
@@ -616,6 +686,7 @@ export default async function (page) {
   } catch (e) {
     r = { error: String(e?.stack ?? e).slice(0, 800) };
   }
+  const retained = await retain.stop(page);
   const wallS = Math.round((Date.now() - t0) / 1000);
   const result = { at: new Date().toISOString(), mode, profile, gpu, gpuName: info.gpu, quality: info.quality, gcExposed: info.gc, wallS, opts: o };
   if (r.na || r.error || !r.samples?.length) {
@@ -625,7 +696,22 @@ export default async function (page) {
     write(mode, result, null);
     return;
   }
-  const j = judge(mode, r);
+  let j = judge(mode, r);
+  if (j.verdict === 'FAIL' && mode !== 'flight') {
+    // Z08-b: a leak does not go away in a few seconds, a transient does (a plane landing, a streamed chunk, a fading
+    // wreck): one more sample after a short settle, the end = the per-counter minimum of both (detail from the later)
+    await waitGameS(page, 4, 20).catch(() => {});
+    await settle(page, 12).catch(() => {});
+    const again = await measure(page, 'end (re-check)').catch(() => null);
+    const last = r.samples[r.samples.length - 1];
+    if (again && last) {
+      const snap = { ...again.snap };
+      for (const k of Object.keys(snap)) if (typeof snap[k] === 'number' && typeof last.snap[k] === 'number' && k !== 'at') snap[k] = Math.min(snap[k], last.snap[k]);
+      r.samples.push({ ...again, snap, tS: last.tS, label: 'end (min of 2)' });
+      j = judge(mode, r);
+      say(`re-checked the end after a settle: ${j.verdict}`);
+    }
+  }
   // the game could not keep up (SwiftShader on a busy machine): the counters only show the world still loading
   const paceRatio = pace.wanted > 0 ? pace.got / pace.wanted : 1;
   if (paceRatio < 0.5) {
@@ -640,12 +726,13 @@ export default async function (page) {
   if (j.why.scene.length) say(`scene objects grew (owner): ${j.why.scene.map(([k, d]) => `${k} +${d}`).join(' · ')}`);
   if (j.why.registry.length) say(`registries grew: ${j.why.registry.map(([k, d]) => `${k} +${d}`).join(' · ')}`);
   say(`survivors (despawned, still reachable after gc): ${j.why.allSurvivors.length ? j.why.allSurvivors.slice(0, 12).map((s) => `${s.label} ×${s.n}`).join(' · ') : 'none'}${j.why.survivors.length ? ` · GREW: ${j.why.survivors.map(([k, d]) => `${k} +${d}`).join(' · ')}` : ''}`);
+  if (retained?.top.length) say(`heap kept since the baseline (live after gc, sampled): ${retained.totalMB} MB · ${retained.top.slice(0, 6).map((t) => `${t.site} ${t.kb} kB`).join(' · ')}`);
   if (r.extra?.sheet) say(`contact sheet: ${r.extra.sheet}`);
   if (r.extra?.reflights) say(`the plane went down ${r.extra.reflights}× and flew on from where it was`);
   say(`pace: ${Math.round(pace.got)} of ${Math.round(pace.wanted)} game s asked (${Math.round(paceRatio * 100)} %)${worldSettled ? ` · world ${worldSettled.ok ? 'settled' : 'never settled'} after ${worldSettled.gameS} game s` : ''}`);
   if (j.inconclusive) say(`INCONCLUSIVE: ${j.inconclusive}`);
   say(`verdict: ${j.verdict}${j.fails.length ? ` · over the limit: ${j.fails.join(', ')}` : ''} · ${wallS} s`);
-  Object.assign(result, { verdict: j.verdict, inconclusive: j.inconclusive ?? null, pace: { wanted: Math.round(pace.wanted), got: Math.round(pace.got) }, worldSettled, fails: j.fails, rows: j.rows, why: j.why, slope: j.slope, setup: r.log, extra: r.extra ?? null, baseline: { snap: r.base.snap, band: r.base.band, survivors: r.base.survivors }, samples: r.samples.map((s) => ({ label: s.label, tS: Math.round(s.tS), snap: s.snap, survivors: s.survivors, where: s.where })) });
+  Object.assign(result, { verdict: j.verdict, inconclusive: j.inconclusive ?? null, pace: { wanted: Math.round(pace.wanted), got: Math.round(pace.got) }, worldSettled, fails: j.fails, rows: j.rows, why: j.why, slope: j.slope, retained, setup: r.log, extra: r.extra ?? null, baseline: { snap: r.base.snap, band: r.base.band, survivors: r.base.survivors }, samples: r.samples.map((s) => ({ label: s.label, tS: Math.round(s.tS), snap: s.snap, survivors: s.survivors, where: s.where })) });
   write(mode, result, j);
 }
 
@@ -708,7 +795,7 @@ if (isMain) {
   // smoke.mjs --gpu falls back to SwiftShader by itself when the GPU process fails.
   if (!flag('cpu')) smokeArgs.push('--gpu');
   if (flag('no-build')) smokeArgs.push('--no-build');
-  const childEnv = { ...process.env, GCA_LEAK_MODE: mode, GCA_LEAK_CYCLES: opt('cycles', '50'), GCA_LEAK_MINUTES: opt('minutes', '10'), GCA_LEAK_LEAKY: flag('leaky') ? '1' : '0' };
+  const childEnv = { ...process.env, GCA_LEAK_MODE: mode, GCA_LEAK_CYCLES: opt('cycles', '50'), GCA_LEAK_MINUTES: opt('minutes', '10'), GCA_LEAK_LEAKY: flag('leaky') ? '1' : '0', GCA_SOURCEMAP: '1' };
   rmSync(outJson(mode), { force: true });
   console.log(`[leak] ${mode}${mode === 'flight' ? ` ${opt('minutes', '10')} min` : ` × ${opt('cycles', '50')}`}${flag('leaky') ? ' + deliberate leak' : ''}: build + one headless Chromium (waits for the smoke slot)…`);
   const code = await new Promise((done) => {

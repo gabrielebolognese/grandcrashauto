@@ -500,14 +500,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- Z08: the task's one smoke (`leak.mjs --mode explode`, SwiftShader, before the pacing fix) FAILED, but the game
-  advanced only 7 GAME s in 80 real s: the baseline was taken 1 s after boot and everything "grew" with the world
-  still loading (scene: missiles +851 sky-traffic objects, airports +803; colliders +581 = tags +581 (no stale tags);
-  geo +63, tex +34, heap +35 MB, handlers ±0, survivors 0, DOM +150 in one step around game s 6: a lazily built UI?).
-  Not proof of a leak (raw result kept locally: .smoke/leak/leak-explode-prepacing.json, not in history). Z11: run `leak.mjs --mode explode` (now GPU + game-time pacing + settled world) to set the
-  baseline, then one rotating mode per day; `--mode spawn --leaky` once to prove the guard catches a leak; flight
-  10 min for the contact sheet. If explode still grows: read `why.scene` / `why.handlers` in perf/leak-explode.json
-  and ask the owner lane. Lanes have NOT added `leakWatch.track()` to their big objects yet (asked T5 / T6 / T7).
+- Z08 / Z08-b: first GPU run (2026-12-17, explode ×50) = FAIL but clean underneath: handlers ±0, survivors 0,
+  DOM +3, textures 0, bodies -1, pace 100 %. What failed: geo +62 / scene +91 at the LAST sample only (owner
+  'missiles' +86 = a REAL sky-traffic airliner overhead at that moment; geo was +7 flat for samples 10-40) and heap
+  +10.3 MB (384.5 after 10 cycles, then ~+1 MB / 10 cycles; part of it the airliner). Z08-b changed leak.mjs:
+  cycle loops run with `traffic density off` (flight keeps the sky), only GROWTH fails (geo / tex / bodies /
+  colliders), a FAIL takes one more sample after a settle (end = per-counter min: transients go, leaks stay), and a
+  CDP retained-heap sampler (live objects allocated since the baseline, sourcemapped build) prints "heap kept since
+  the baseline … src/file:line kB" + `retained` in perf/leak-<mode>.json: THAT names the heap grower.
+  The one-smoke-per-task budget (smoke.mjs, control/config.json smokePerTask) blocks the other runs inside one
+  task: follow-up tasks Z08-c (explode re-run), Z08-d (spawn --leaky, must FAIL naming test.leaky), Z08-e (flight
+  10 min, contact sheet). If explode's heap still grows, read `retained.top` and ask the owner lane.
+  Lanes have NOT added `leakWatch.track()` to their big objects yet (asked T5 / T6 / T7).
 - Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
   menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
   .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).
