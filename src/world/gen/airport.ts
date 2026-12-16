@@ -22,6 +22,8 @@ export interface PavedRect {
   col: number;
   mat: number;
   y: number;
+  /** S02 sloped runways: height at the +dir end (y = height at the −dir end). */
+  y1?: number;
   surf: 'asphalt' | 'concrete';
 }
 
@@ -42,7 +44,7 @@ export interface AirportModel {
   parts: BoxPart[];
   lights: AirportLight[];
   islands: Island[];
-  /** Fence: polyline segments [x0,z0,x1,z1]. */
+  /** Fence: polyline segments [x0,z0,x1,z1] (+ [y0,y1] ground heights on S02 sites). */
   fence: number[][];
   /** Barrel roofs (hangars, jet shelters): the arch spans local x, runs along local z (yaw = rotation, S02). */
   arches: { cx: number; cz: number; w: number; d: number; y: number; h: number; col: number; yaw?: number; open?: boolean }[];
@@ -64,6 +66,14 @@ export interface SiteFrame {
   hl: number;
   hw: number;
   elevation: number;
+  /** Sloped pad (altiport): ground = elevation + slope · (clamp(u, uLo, uHi) − (uLo + uHi) / 2), u along yaw. */
+  prof?: SiteProfile;
+}
+
+export interface SiteProfile {
+  slope: number;
+  uLo: number;
+  uHi: number;
 }
 
 const RWY = 0x3b3d43, SHOULDER = 0x55575d, TAXI = 0x45474d, APRON = 0xa9aaa6, WHITE = 0xf4f2ec, YELLOW = 0xf2c84b;

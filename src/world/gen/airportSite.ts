@@ -1,7 +1,14 @@
 import { Rng } from '../../core/rng';
 import type { AirportData, AirportKind, RunwayData, StandData, StandType, Vec3 } from '../types';
 import { Facade, Mat } from './model';
-import type { AirportModel, SiteFrame } from './airport';
+import type { AirportModel, SiteFrame, SiteProfile } from './airport';
+
+/** Ground height of a site frame at u (m along the runway axis from the pad centre). PURE. */
+export function profileY(elevation: number, prof: SiteProfile | undefined | null, u: number): number {
+  if (!prof) return elevation;
+  const c = u < prof.uLo ? prof.uLo : u > prof.uHi ? prof.uHi : u;
+  return elevation + prof.slope * (c - (prof.uLo + prof.uHi) / 2);
+}
 
 /**
  * S02 · Airport sites anywhere (PURE, worker-safe, ABSOLUTE coordinates): `generateAirportSite(kind, ax, az, yaw,
@@ -28,26 +35,31 @@ export const SITE_SIZE: Record<AirportKind, { hl: number; hw: number; runway: nu
   hub: { hl: 1800, hw: 350, runway: 3200 },
   regional: { hl: 900, hw: 215, runway: 1400 },
   desert: { hl: 1600, hw: 285, runway: 2800 },
-  altiport: { hl: 620, hw: 160, runway: 900 },
+  altiport: { hl: 545, hw: 150, runway: 900 },
   island: { hl: 1000, hw: 220, runway: 1600 },
   branch: { hl: 700, hw: 120, runway: 1200 },
   military: { hl: 1700, hw: 320, runway: 3000 },
 };
 
 /** Runways per kind (site frame): z' of the centreline, length, width. Shared with the pure lattice (airportsNear). */
-export const RUNWAYS: Record<AirportKind, { z: number; len: number; w: number }[]> = {
+export const RUNWAYS: Record<AirportKind, { z: number; len: number; w: number; x?: number }[]> = {
   hub: [{ z: -80, len: 3200, w: 60 }, { z: -280, len: 3200, w: 60 }],
   regional: [{ z: -110, len: 1400, w: 30 }],
   island: [{ z: -110, len: 1600, w: 30 }],
   branch: [{ z: -40, len: 1200, w: 40 }],
   desert: [{ z: -170, len: 2800, w: 45 }],
   military: [{ z: -200, len: 3000, w: 50 }],
-  altiport: [{ z: 0, len: 900, w: 30 }],
+  altiport: [{ z: 0, len: 900, w: 30, x: -75 }],
+};
+
+/** Sloped pads per kind: the altiport climbs +8 % from the cliff end (A, u = −525) to the apron (u ≥ 375). */
+export const PROFILE: Partial<Record<AirportKind, SiteProfile>> = {
+  altiport: { slope: 0.08, uLo: -525, uHi: 375 },
 };
 
 /** Car park centre per kind (site frame x', z'), shared with the places list. */
 export const CAR_PARK: Record<AirportKind, [number, number]> = {
-  hub: [160, 305], regional: [-150, 127], island: [-150, 127], branch: [-150, 184], desert: [540, 215], military: [480, 230], altiport: [560, 120],
+  hub: [160, 305], regional: [-150, 127], island: [-150, 127], branch: [-150, 184], desert: [540, 215], military: [480, 230], altiport: [500, 122],
 };
 
 export const KIND_LABEL: Record<AirportKind, string> = {
@@ -72,6 +84,7 @@ class SiteBuilder {
   private readonly c: number;
   private readonly s: number;
   private readonly th: number;
+  readonly prof: SiteProfile | null;
   stands: StandData[] = [];
   runways: RunwayData[] = [];
   helipads: { p: Vec3; yaw: number }[] = [];
@@ -79,6 +92,7 @@ class SiteBuilder {
 
   constructor(readonly ax: number, readonly az: number, readonly yaw: number, elevation: number, readonly rng: Rng, frame: SiteFrame) {
     this.E = elevation;
+    this.prof = frame.prof ?? null;
     this.th = yaw - Math.PI / 2; // site +x' = runway direction
     this.c = Math.cos(this.th);
     this.s = Math.sin(this.th);
@@ -96,7 +110,11 @@ class SiteBuilder {
     return this.az - x * this.s + z * this.c;
   }
   v3(x: number, dy: number, z: number): Vec3 {
-    return { x: this.X(x, z), y: this.E + dy, z: this.Z(x, z) };
+    return { x: this.X(x, z), y: this.yAt(x) + dy, z: this.Z(x, z) };
+  }
+  /** Ground height at site x' (the runway profile; flat unless the kind is sloped). */
+  yAt(x: number): number {
+    return profileY(this.E, this.prof, x);
   }
   /** World yaw of a site-frame yaw. */
   W(yawL: number): number {
@@ -104,38 +122,40 @@ class SiteBuilder {
   }
 
   rect(cx: number, cz: number, dx: number, dz: number, hl: number, hw: number, col: number, mat: number, dy: number, surf: 'asphalt' | 'concrete'): void {
-    this.m.paved.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), dx: dx * this.c + dz * this.s, dz: -dx * this.s + dz * this.c, hl, hw, col, mat, y: this.E + dy, surf });
+    const y0 = this.yAt(cx - dx * hl) + dy, y1 = this.yAt(cx + dx * hl) + dy;
+    this.m.paved.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), dx: dx * this.c + dz * this.s, dz: -dx * this.s + dz * this.c, hl, hw, col, mat, y: y0, y1: y1 !== y0 ? y1 : undefined, surf });
   }
   /** Axis-aligned (site frame) paved rectangle. */
   box2(x0: number, x1: number, z0: number, z1: number, col: number, mat: number, dy: number, surf: 'asphalt' | 'concrete'): void {
     this.rect((x0 + x1) / 2, (z0 + z1) / 2, 1, 0, (x1 - x0) / 2, (z1 - z0) / 2, col, mat, dy, surf);
   }
   dec(cx: number, cz: number, dx: number, dz: number, hl: number, hw: number, col: number, dy = 0.05, mat: number = Mat.Paint): void {
-    this.m.decals.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), dx: dx * this.c + dz * this.s, dz: -dx * this.s + dz * this.c, hl, hw, y: this.E + dy, col, mat });
+    const y0 = this.yAt(cx - dx * hl) + dy, y1 = this.yAt(cx + dx * hl) + dy;
+    this.m.decals.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), dx: dx * this.c + dz * this.s, dz: -dx * this.s + dz * this.c, hl, hw, y: y0, y1: y1 !== y0 ? y1 : undefined, col, mat });
   }
   light(x: number, z: number, col: number, size = 1, dy = 0.35): void {
-    this.m.lights.push({ x: this.X(x, z), y: this.E + dy, z: this.Z(x, z), col, size });
+    this.m.lights.push({ x: this.X(x, z), y: this.yAt(x) + dy, z: this.Z(x, z), col, size });
   }
   solid(cx: number, dy: number, cz: number, w: number, h: number, d: number, yawL: number, col: number, mat: number, collide: boolean): void {
-    this.m.solids.push({ cx: this.X(cx, cz), cy: this.E + dy, cz: this.Z(cx, cz), w, h, d, yaw: this.W(yawL), col, mat, collide });
+    this.m.solids.push({ cx: this.X(cx, cz), cy: this.yAt(cx) + dy, cz: this.Z(cx, cz), w, h, d, yaw: this.W(yawL), col, mat, collide });
   }
   cyl(cx: number, dy: number, cz: number, r: number, h: number, col: number, mat: number, segs: number, collide: boolean): void {
-    this.m.cylinders.push({ cx: this.X(cx, cz), cy: this.E + dy, cz: this.Z(cx, cz), r, h, col, mat, segs, collide });
+    this.m.cylinders.push({ cx: this.X(cx, cz), cy: this.yAt(cx) + dy, cz: this.Z(cx, cz), r, h, col, mat, segs, collide });
   }
   part(cx: number, cz: number, dy: number, w: number, h: number, d: number, style: number, color: number, accent: number, floorH = 4, groundH = 0, lit = 0.5, yawL = 0): void {
-    this.m.parts.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), y: this.E + dy, w, h, d, yaw: this.W(yawL), style, color, accent, seed: this.partSeed + this.m.parts.length * 0.01, floorH, baseOff: 0, groundH, lit, tower: true });
+    this.m.parts.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), y: this.yAt(cx) + dy, w, h, d, yaw: this.W(yawL), style, color, accent, seed: this.partSeed + this.m.parts.length * 0.01, floorH, baseOff: 0, groundH, lit, tower: true });
   }
   lot(cx: number, cz: number, w: number, h: number, d: number, yawL = 0, glass = false): void {
-    this.m.lots!.push({ x: this.X(cx, cz), y: this.E, z: this.Z(cx, cz), w, h, d, yaw: this.W(yawL), glass });
+    this.m.lots!.push({ x: this.X(cx, cz), y: this.yAt(cx), z: this.Z(cx, cz), w, h, d, yaw: this.W(yawL), glass });
   }
   arch(cx: number, cz: number, w: number, d: number, dy: number, h: number, col: number, yawL = 0, open = false): void {
-    this.m.arches.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), w, d, y: this.E + dy, h, col, yaw: this.W(yawL), open });
+    this.m.arches.push({ cx: this.X(cx, cz), cz: this.Z(cx, cz), w, d, y: this.yAt(cx) + dy, h, col, yaw: this.W(yawL), open });
   }
   fenceSeg(x0: number, z0: number, x1: number, z1: number): void {
-    this.m.fence.push([this.X(x0, z0), this.Z(x0, z0), this.X(x1, z1), this.Z(x1, z1)]);
+    this.m.fence.push([this.X(x0, z0), this.Z(x0, z0), this.X(x1, z1), this.Z(x1, z1), this.yAt(x0), this.yAt(x1)]);
   }
   vehicle(kind: 'fuelTruck' | 'baggageCart' | 'windsock', x: number, z: number, yawL: number, dy = 0.03): void {
-    this.m.vehicles!.push({ kind, x: this.X(x, z), y: this.E + dy, z: this.Z(x, z), yaw: this.W(yawL) });
+    this.m.vehicles!.push({ kind, x: this.X(x, z), y: this.yAt(x) + dy, z: this.Z(x, z), yaw: this.W(yawL) });
   }
   fixture(x: number, z: number): void {
     this.solid(x, 0, z, 0.3, 0.32, 0.3, 0, 0xdedad2, Mat.Metal, false);
@@ -170,7 +190,7 @@ class SiteBuilder {
   /** Runway along x' at z' = rz from x0 to x1 (end A = x0, end B = x1), full paint + lights. */
   runway(id: string, rz: number, x0: number, x1: number, rw: number, approach: number, light = true): RunwayData {
     const rcx = (x0 + x1) / 2, rhl = (x1 - x0) / 2;
-    this.rect(rcx, rz, 1, 0, rhl + 40, rw / 2 + 7.5, SHOULDER, Mat.Asphalt, 0.02, 'asphalt');
+    this.rect(rcx, rz, 1, 0, rhl + (this.prof ? 0 : 40), rw / 2 + 7.5, SHOULDER, Mat.Asphalt, 0.02, 'asphalt');
     this.rect(rcx, rz, 1, 0, rhl, rw / 2, RWY, Mat.Asphalt, 0.03, 'asphalt');
     for (let x = x0; x < x1 - 1; x += 50) for (const s of [-1, 1]) this.dec(x + 25, rz + s * (rw / 2 - 1), 1, 0, 25, 0.45, WHITE);
     for (let x = x0 + 140; x < x1 - 170; x += 50) this.dec(x + 15, rz, 1, 0, 15, 0.45, WHITE);
@@ -356,7 +376,7 @@ const JETS: StandType[] = ['viper', 'hammerhead', 'wraith'];
  */
 export function generateAirportSite(kind: AirportKind, ax: number, az: number, yaw: number, elevation: number, seed: number, meta?: { id?: string; name?: string }): AirportModel {
   const size = SITE_SIZE[kind];
-  const frame: SiteFrame = { ax, az, yaw, hl: size.hl, hw: size.hw, elevation };
+  const frame: SiteFrame = { ax, az, yaw, hl: size.hl, hw: size.hw, elevation, prof: PROFILE[kind] };
   const rng = Rng.from(seed, 0x5a02, Math.round(ax), Math.round(az));
   const b = new SiteBuilder(ax, az, yaw, elevation, rng, frame);
   const L = size.runway;
@@ -533,21 +553,31 @@ export function generateAirportSite(kind: AirportKind, ax: number, az: number, y
     for (let x = -740; x < 760; x += 130) b.light(x, 66, 0xffe6b0, 1.3, 12);
     b.perimeter(size.hl, size.hw, 12, gateX);
   } else {
-    // altiport: short runway, apron + hut at the upper (+x') end
-    b.runway('main', 0, -L / 2, L / 2, 30, 0);
-    b.box2(L / 2 - 10, L / 2 + 170, -60, 110, 0xa9aaa6, Mat.Concrete, 0.03, 'concrete');
-    const sx0 = L / 2 + 20;
-    (['prop', 'bizjet'] as StandType[]).forEach((t, i) => b.stand(t, sx0 + 20 + i * 40, 70, Math.PI, String(i + 1), null));
-    JETS.forEach((t, i) => b.stand(t, sx0 + 10 + i * 36, -30, 0, '', null));
-    b.part(L / 2 + 150, 100, 0, 30, 6, 16, Facade.House, 0xf0e2c8, 0xb04a3a, 3, 0, 0.6);
-    b.lot(L / 2 + 150, 100, 30, 6, 16);
-    terminal = b.v3(L / 2 + 150, 0, 100);
+    // altiport: a 900 m strip climbing +8 % from the cliff edge (A, x' −525) to a flat apron on the ledge (x' ≥ 375)
+    const x0 = -525, x1 = 375;
+    b.runway('main', 0, x0, x1, 30, 0);
+    // runway-end safety: red edge lights + a low barrier strip where the ledge drops away
+    for (let z = -22; z <= 22; z += 4) b.light(x0 - 16, z, 0xff2a2a, 1.4, 0.6);
+    b.dec(x0 - 14, 0, 0, 1, 24, 0.6, RED, 0.06);
+    b.box2(x1 - 10, size.hl, -70, 100, 0xa9aaa6, Mat.Concrete, 0.03, 'concrete');
+    for (let x = x1; x < size.hl; x += 25) b.dec(x + 12.5, -69.6, 1, 0, 12.5, 0.12, YELLOW, 0.05);
+    (['prop', 'bizjet'] as StandType[]).forEach((t, i) => b.stand(t, 400 + i * 42, 58, Math.PI, String(i + 1), null));
+    JETS.forEach((t, i) => b.stand(t, 400 + i * 34, -38, 0, '', null));
+    b.part(512, 84, 0, 30, 6, 16, Facade.House, 0xf0e2c8, 0xb04a3a, 3, 0, 0.6);
+    b.part(512, 84, 6, 31, 0.8, 17, Facade.Solid, 0xb04a3a, 0xb04a3a);
+    b.lot(512, 84, 30, 7, 16);
+    terminal = b.v3(512, 0, 84);
     tower = terminal;
-    gateX = L / 2 + 120;
-    carPark = { x: L / 2 + 110, z: 120 };
-    b.box2(L / 2 + 90, L / 2 + 140, 112, size.hw, 0x4a4d57, Mat.Asphalt, 0.021, 'asphalt');
-    b.windsock(L / 2 - 60, 40);
-    b.vehicle('fuelTruck', L / 2 + 120, 20, 0);
+    gateX = 500;
+    b.box2(462, 538, 104, 140, 0x55585f, Mat.Asphalt, 0.02, 'asphalt');
+    b.box2(495.5, 504.5, 140, size.hw, 0x4a4d57, Mat.Asphalt, 0.021, 'asphalt');
+    b.windsock(x1 - 60, 40);
+    b.vehicle('fuelTruck', 470, 10, Math.PI / 2);
+    for (let x = x1 + 10; x < size.hl; x += 60) b.light(x, 96, 0xffe6b0, 1.2, 9);
+    // side fences only: the cliff end stays open
+    b.fenceSeg(x0 + 40, -size.hw + 8, x1, -size.hw + 8);
+    b.fenceSeg(x1, -size.hw + 8, size.hl - 8, -size.hw + 8);
+    b.fenceSeg(size.hl - 8, -size.hw + 8, size.hl - 8, size.hw - 8);
   }
 
   const st = b.stands;

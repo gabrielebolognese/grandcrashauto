@@ -5,7 +5,7 @@ import { RAPIER, G, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext, IPlaneSystem } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { CAR_PARK, RUNWAYS, generateAirportSite } from '../../world/gen/airportSite';
+import { CAR_PARK, RUNWAYS, generateAirportSite, profileY } from '../../world/gen/airportSite';
 import type { AirportModel } from '../../world/gen/airport';
 import { AirportRenderer } from '../../world/render/AirportRenderer';
 import type { AirportData, AirportKind, StandData } from '../../world/types';
@@ -90,6 +90,8 @@ interface SiteRt {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
 
 const KNOWN_TYPES = (t: string): t is PlaneTypeId => !!(CONFIG.planes as unknown as Record<string, unknown>)[t] && typeof (CONFIG.planes as unknown as Record<string, { mass?: number }>)[t].mass === 'number';
 
@@ -102,6 +104,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
   private scanCx = NaN;
   private scanCz = NaN;
   private scanQueue: [number, number][] = [];
+  private scanFrame = 0;
   private focus = new THREE.Vector3();
   private focusAbs = { x: 0, z: 0 };
   private injected: StaticPlane | null = null;
@@ -189,8 +192,9 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     this.chooseLoaded();
   }
 
-  /** Compute one unknown cell per frame (placement costs ~1–3 ms the first time). */
+  /** Place one unknown cell every 3rd fast frame (placement costs ~3–15 ms the first time; the cells are memoized). */
   private scanStep(): void {
+    if (++this.scanFrame % 3 !== 0 || (this.ctx.engine.realDt || 0) > 0.03) return;
     const c = this.scanQueue.shift();
     if (!c) return;
     this.knowCell(c[0], c[1]);
@@ -392,8 +396,23 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       physics.tag(physics.world.createCollider(desc, body), { kind, material });
     };
     const f = m.frame!;
-    // slab: local z = runway direction (yaw), x across
-    add(RAPIER.ColliderDesc.cuboid(f.hw, 1, f.hl).setTranslation(0, f.elevation - 1, 0).setRotation(yawQ(f.yaw)), 'ground', 'asphalt');
+    // slab: local z = runway direction (yaw), x across; sloped pads = flat low part + tilted ramp + flat top
+    const sn = Math.sin(f.yaw), cs = Math.cos(f.yaw);
+    const P = f.prof;
+    const cuts = P ? [-f.hl, Math.max(-f.hl, Math.min(f.hl, P.uLo)), Math.max(-f.hl, Math.min(f.hl, P.uHi)), f.hl] : [-f.hl, f.hl];
+    for (let c = 0; c + 1 < cuts.length; c++) {
+      const u0 = cuts[c], u1 = cuts[c + 1];
+      if (u1 - u0 < 0.5) continue;
+      const y0 = profileY(f.elevation, P, u0), y1 = profileY(f.elevation, P, u1);
+      const len = Math.hypot(u1 - u0, y1 - y0);
+      const pitch = Math.atan2(y1 - y0, u1 - u0);
+      const um = (u0 + u1) / 2, ym = (y0 + y1) / 2;
+      // centre 1 m below the surface along the tilted normal
+      _e.set(-pitch, f.yaw, 0, 'YXZ');
+      _q.setFromEuler(_e);
+      _v.set(0, -1, 0).applyQuaternion(_q);
+      add(RAPIER.ColliderDesc.cuboid(f.hw, 1, len / 2).setTranslation(um * sn + _v.x, ym + _v.y, um * cs + _v.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }), 'ground', 'asphalt');
+    }
     for (const b of m.lots ?? []) add(RAPIER.ColliderDesc.cuboid(b.w / 2, b.h / 2, b.d / 2).setTranslation(b.x - s.ax, b.y + b.h / 2, b.z - s.az).setRotation(yawQ(b.yaw)), 'building', b.glass ? 'glass' : 'concrete');
     for (const so of m.solids) {
       if (!so.collide) continue;
@@ -715,23 +734,25 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     // longest runway; direction into the wind (A→B unless the wind blows along A→B)
     const rw = [...data.runways].sort((a, b) => Math.hypot(b.b.x - b.a.x, b.b.z - b.a.z) - Math.hypot(a.b.x - a.a.x, a.b.z - a.a.z))[0];
     const len = Math.hypot(rw.b.x - rw.a.x, rw.b.z - rw.a.z);
-    let ax = rw.a.x, az = rw.a.z, dx = (rw.b.x - rw.a.x) / len, dz = (rw.b.z - rw.a.z) / len, des = rw.designatorA;
+    let ax = rw.a.x, ay = rw.a.y, az = rw.a.z, dx = (rw.b.x - rw.a.x) / len, dz = (rw.b.z - rw.a.z) / len, des = rw.designatorA;
     if (site.kind === 'altiport') {
       // take off downhill toward the cliff end (A = low end)
       ax = rw.b.x;
+      ay = rw.b.y;
       az = rw.b.z;
       dx = -dx;
       dz = -dz;
       des = rw.designatorB;
     } else if (w && w.x * dx + w.z * dz > 0.3) {
       ax = rw.b.x;
+      ay = rw.b.y;
       az = rw.b.z;
       dx = -dx;
       dz = -dz;
       des = rw.designatorB;
     }
     return {
-      start: new THREE.Vector3(ax - off.x, rw.a.y, az - off.z), dir: new THREE.Vector3(dx, 0, dz),
+      start: new THREE.Vector3(ax - off.x, ay, az - off.z), dir: new THREE.Vector3(dx, 0, dz),
       heading: (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360, length: len, width: rw.width, designator: des, runwayId: rw.id,
     };
   }
@@ -778,7 +799,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       }
     }
     const pose = { pos: rw.start.clone().addScaledVector(rw.dir, visualLen * 0.5 + 30), yaw: Math.atan2(rw.dir.x, rw.dir.z) };
-    pose.pos.y = rw.start.y;
+    pose.pos.y = Math.max(rw.start.y, ctx.world.groundHeightAt(pose.pos.x, pose.pos.z));
     const where = `runway ${rw.designator} (${Math.round(rw.length)} m, heading ${Math.round(rw.heading)}°)`;
     // the static copy of this type at that airport steps aside while you fly it
     const rt = this.sites.get(site.id);
@@ -818,10 +839,13 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       const r0 = site.runways[0];
       const L = r0.length / 2;
       const rz = RUNWAYS[site.kind][0].z;
+      const rx = RUNWAYS[site.kind][0].x ?? 0;
       out.push({
         id: site.id, name: site.name, kind: site.kind, ring: site.ring,
-        ax: site.ax + cp[0] * c + cp[1] * s, az: site.az - cp[0] * s + cp[1] * c, ay: site.elevation + 0.02, yaw: site.yaw - Math.PI / 2 + Math.PI,
-        rwy: { ax: site.ax + -L * c + rz * s, az: site.az - -L * s + rz * c, ay: site.elevation + 0.03, heading: r0.headingDeg },
+        ax: site.ax + cp[0] * c + cp[1] * s, az: site.az - cp[0] * s + cp[1] * c, ay: profileY(site.elevation, site.prof, cp[0]) + 0.02, yaw: site.yaw - Math.PI / 2 + Math.PI,
+        rwy: site.kind === 'altiport'
+          ? { ax: site.ax + (rx + L) * c + rz * s, az: site.az - (rx + L) * s + rz * c, ay: profileY(site.elevation, site.prof, rx + L) + 0.03, heading: (r0.headingDeg + 180) % 360 }
+          : { ax: site.ax + (rx - L) * c + rz * s, az: site.az - (rx - L) * s + rz * c, ay: site.elevation + 0.03, heading: r0.headingDeg },
       });
     }
     return out;

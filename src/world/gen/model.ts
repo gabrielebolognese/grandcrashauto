@@ -55,6 +55,8 @@ export interface Decal {
   hl: number;
   hw: number;
   y: number;
+  /** S02 sloped runways: height at the +dir end (y = height at the −dir end). */
+  y1?: number;
   col: number;
   mat: number;
 }

@@ -4,7 +4,8 @@ import type { CorridorSegment } from '../../core/genTypes';
 import { lakeLevelAt, newInfo, rawHeight, rectDist, type TerrainInfo } from '../../terrain/gen/height';
 import { climate } from '../../terrain/gen/biome';
 import { edgesNearRect, getNode } from '../../highway/net/lattice';
-import { KIND_LABEL, RUNWAYS, SITE_SIZE, headingOfYaw } from '../../world/gen/airportSite';
+import { KIND_LABEL, PROFILE, RUNWAYS, SITE_SIZE, headingOfYaw, profileY } from '../../world/gen/airportSite';
+import type { SiteProfile } from '../../world/gen/airport';
 import type { AirportKind } from '../../world/types';
 import { PAD_HOOK, PAD_STATE } from './padHook';
 
@@ -58,6 +59,10 @@ export interface AirportSite {
   runways: AirportRunwayInfo[];
   /** Bounding radius of pad + blend (m). */
   reach: number;
+  /** Terrain blend distance beyond the pad (m): short for altiports (the ledge ends in a cliff). */
+  blend: number;
+  /** Sloped pad (altiport). */
+  prof?: SiteProfile;
 }
 
 /** P04's view: an airport and its runways, without building anything. */
@@ -78,7 +83,7 @@ export { PAD_STATE };
 /** The start airport (src/world/gen/airport.ts constants: main runway 09/27 x −3350…−1150 at z −300, crosswind). */
 export const HOME_SITE: AirportSite = {
   id: 'home', kind: 'hub', name: 'Coastline International', ax: -2250, az: -250, yaw: -Math.PI / 2, elevation: 1.2, hl: 1200, hw: 500,
-  ring: 0, seed: 0, reach: 0,
+  ring: 0, seed: 0, reach: 0, blend: 0,
   runways: [
     { ax: -2250, az: -300, headingDeg: 270, length: 2200, width: 45 },
     { ax: -2510, az: -632.5, headingDeg: headingOfYaw(Math.atan2(1100, -495)), length: 1206, width: 30 },
@@ -118,7 +123,7 @@ export function padDistance(s: { ax: number; az: number; yaw: number; hl: number
 
 function runwaysOf(kind: AirportKind, ax: number, az: number, yaw: number): AirportRunwayInfo[] {
   const th = yaw - Math.PI / 2, c = Math.cos(th), s = Math.sin(th);
-  return RUNWAYS[kind].map((r) => ({ ax: ax + r.z * s, az: az + r.z * c, headingDeg: headingOfYaw(yaw), length: r.len, width: r.w }));
+  return RUNWAYS[kind].map((r) => ({ ax: ax + (r.x ?? 0) * c + r.z * s, az: az - (r.x ?? 0) * s + r.z * c, headingDeg: headingOfYaw(yaw), length: r.len, width: r.w }));
 }
 
 // ─────────────────────────────── memo ───────────────────────────────
@@ -172,19 +177,33 @@ function placeInCell(i: number, j: number, seed: number): AirportSite | null {
       if (rectDist(x, z, cb) < 3500 || rectDist(x, z, ab) < 3500) continue;
     }
     const h0 = rawHeight(x, z, info, seed);
-    if (info.coast < 350 || h0 < 2 || info.river < 200 || info.mtn > 0.7) continue;
+    if (info.coast < 350 || h0 < 2 || info.river < 200) continue;
     const ring = ringOf(x, z);
+    if (info.mtn > 0.7) continue;
     const kind = pickKind(seed, i, j, t, ring, x, z, h0, info.coast);
     const size = SITE_SIZE[kind];
     // the whole pad ≥ 1.5 km from the city and the home airport
     const rad = Math.hypot(size.hl, size.hw);
     if (rectDist(x, z, CONFIG.world.cityBounds) - rad < 1500 || rectDist(x, z, CONFIG.world.airportBounds) - rad < 1500) continue;
+    // the pad is levelled to the mean and blended over PAD_BLEND: hill airports get terraces (cuts / embankments)
+    const tol = kind === 'hub' || kind === 'military' ? 42 : 52;
+    // coarse pre-check (5 points): hopeless ground is skipped before the full heading search
+    {
+      let lo = h0, hi = h0;
+      const R = size.hl * 0.8;
+      for (const [ox, oz] of [[R, 0], [-R, 0], [0, R], [0, -R]]) {
+        const h = rawHeight(x + ox, z + oz, info, seed);
+        if (h < lo) lo = h;
+        if (h > hi) hi = h;
+      }
+      if (hi - lo > 4 * tol) continue;
+    }
     // flattest of 6 headings
     const base = h01(seed, i, j, t, 0x5a3) * Math.PI;
     let bestDev = Infinity, bestYaw = 0, bestMean = 0;
     for (let k = 0; k < 6; k++) {
       const yaw = base + (k * Math.PI) / 6;
-      const r = padStats(x, z, yaw, size.hl + 120, size.hw + 80, info, seed);
+      const r = padStats(x, z, yaw, size.hl + 120, size.hw + 80, info, seed, 2 * Math.min(tol, bestDev));
       if (!r) continue;
       if (r.dev < bestDev) {
         bestDev = r.dev;
@@ -192,18 +211,100 @@ function placeInCell(i: number, j: number, seed: number): AirportSite | null {
         bestMean = r.mean;
       }
     }
-    // the pad is levelled to the mean and blended over PAD_BLEND: hill airports get terraces (cuts / embankments)
-    const tol = kind === 'hub' || kind === 'military' ? 42 : 52;
     if (bestDev > tol) continue;
     if (!clearOfHighways(x, z, bestYaw, size.hl, size.hw)) continue;
     const E = Math.max(2.5, Math.round(bestMean * 10) / 10);
     const name = `${PRE[Math.floor(h01(seed, i, j, 0x5a4) * PRE.length)]}${POST[Math.floor(h01(seed, i, j, 0x5a7) * POST.length)]} ${NOUN[kind]}`;
     return {
       id: `${i}_${j}`, kind, name, ax: x, az: z, yaw: bestYaw, elevation: E, hl: size.hl, hw: size.hw, ring, seed: hash32(seed, i, j, 0x5a5),
-      runways: runwaysOf(kind, x, z, bestYaw), reach: Math.hypot(size.hl, size.hw) + PAD_BLEND + 10,
+      runways: runwaysOf(kind, x, z, bestYaw), reach: Math.hypot(size.hl, size.hw) + PAD_BLEND + 10, blend: PAD_BLEND,
     };
   }
-  return null;
+  return altiportInCell(i, j, seed);
+}
+
+/** Mountain cells with no regular airport: the best ledge of a 3×3 grid of spots (4 headings each). */
+function altiportInCell(i: number, j: number, seed: number): AirportSite | null {
+  const info = (INFO ??= newInfo());
+  const size = SITE_SIZE.altiport;
+  let best: { x: number; z: number; yaw: number; E: number; score: number } | null = null;
+  for (let a = 0; a < 3; a++)
+    for (let b = 0; b < 3; b++) {
+      const x = (i + 0.2 + 0.3 * a + 0.1 * (h01(seed, i, j, a, b, 0x5a9) - 0.5)) * CELL;
+      const z = (j + 0.2 + 0.3 * b + 0.1 * (h01(seed, i, j, a, b, 0x5aa) - 0.5)) * CELL;
+      if (ringOf(x, z) < 1) continue;
+      const h0 = rawHeight(x, z, info, seed);
+      if (!(info.mtn > 0.25 && h0 > 100 && info.coast > 300)) continue;
+      const rad = Math.hypot(size.hl, size.hw);
+      if (rectDist(x, z, CONFIG.world.cityBounds) - rad < 1500 || rectDist(x, z, CONFIG.world.airportBounds) - rad < 1500) continue;
+      const fit = altiportFit(x, z, seed, h01(seed, i, j, a, b, 0x5a8) * Math.PI);
+      if (!fit || (best && fit.score <= best.score)) continue;
+      if (!clearOfHighways(x, z, fit.yaw, size.hl, size.hw)) continue;
+      best = { x, z, yaw: fit.yaw, E: fit.E, score: fit.score };
+    }
+  if (!best) return null;
+  const name = `${PRE[Math.floor(h01(seed, i, j, 0x5a4) * PRE.length)]}${POST[Math.floor(h01(seed, i, j, 0x5a7) * POST.length)]} ${NOUN.altiport}`;
+  return {
+    id: `${i}_${j}`, kind: 'altiport', name, ax: best.x, az: best.z, yaw: best.yaw, elevation: Math.round(best.E * 10) / 10, hl: size.hl, hw: size.hw,
+    ring: ringOf(best.x, best.z), seed: hash32(seed, i, j, 0x5a5), runways: runwaysOf('altiport', best.x, best.z, best.yaw),
+    reach: Math.hypot(size.hl, size.hw) + ALTI_BLEND + 10, blend: ALTI_BLEND, prof: PROFILE.altiport,
+  };
+}
+
+/** Altiport blend: the ground meets the ledge within ~90 m (steep cut walls, a cliff past the low end). */
+const ALTI_BLEND = 90;
+
+/** Best heading for an altiport at (x, z): the runway profile fits the slope (≤ 70 m cut/fill) and the ground drops
+ * ≥ 90 m within 400 m beyond the low end. Returns the profile's mid elevation. */
+function altiportFit(x: number, z: number, seed: number, base: number): { yaw: number; E: number; score: number } | null {
+  const P = PROFILE.altiport!;
+  const size = SITE_SIZE.altiport;
+  const info = (INFO ??= newInfo());
+  let best: { yaw: number; E: number; score: number } | null = null;
+  let bestScore = -Infinity;
+  const US = [-545, -400, -200, 0, 200, 375, 460, 545];
+  for (let k = 0; k < 4; k++) {
+    const yaw = base + (k * Math.PI) / 2;
+    const sn = Math.sin(yaw), cs = Math.cos(yaw);
+    let sum = 0, n = 0, lo = Infinity, hi = -Infinity, bad = false;
+    for (const v of [-size.hw * 0.8, 0, size.hw * 0.8]) {
+      for (const u of US) {
+        const h = rawHeight(x + u * sn - v * cs, z + u * cs + v * sn, info, seed);
+        if (info.coast < 200 || h < 5 || info.river < 50) {
+          bad = true;
+          break;
+        }
+        const d = h - profileY(0, P, u);
+        sum += d;
+        n++;
+        if (d < lo) lo = d;
+        if (d > hi) hi = d;
+        if (hi - lo > 140) {
+          bad = true;
+          break;
+        }
+      }
+      if (bad) break;
+    }
+    if (bad || !n) continue;
+    const E = sum / n;
+    const dev = Math.max(hi - E, E - lo);
+    if (dev > 80) continue;
+    const hA = profileY(E, P, P.uLo);
+    let drop = Infinity;
+    for (const du of [200, 400]) {
+      const u = -size.hl - du;
+      const h = rawHeight(x + u * sn, z + u * cs, info, seed);
+      drop = Math.min(drop, hA - h);
+    }
+    if (drop < 50) continue;
+    const score = drop - 2 * dev;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { yaw, E, score };
+    }
+  }
+  return best;
 }
 
 function pickKind(seed: number, i: number, j: number, t: number, ring: number, x: number, z: number, h: number, coast: number): AirportKind {
@@ -211,7 +312,7 @@ function pickKind(seed: number, i: number, j: number, t: number, ring: number, x
   const dry = moist < 0.4 ? 3 : moist < 0.55 ? 1 : 0.3;
   const w: [AirportKind, number][] = [
     ['hub', ring <= 2 ? 1.0 : 0.5],
-    ['regional', ring <= 1 ? 1.4 : 1.1],
+    ['regional', ring <= 1 ? 1.1 : 0.85],
     ['desert', (ring >= 1 ? 0.45 : 0) * dry],
     ['military', ring <= 3 ? 0.55 : 0.35],
   ];
@@ -225,8 +326,9 @@ function pickKind(seed: number, i: number, j: number, t: number, ring: number, x
   return 'regional';
 }
 
-/** Height stats over an oriented rectangle (natural terrain); null if it touches sea / lake / river. */
-function padStats(x: number, z: number, yaw: number, hl: number, hw: number, info: TerrainInfo, seed: number): { mean: number; dev: number } | null {
+/** Height stats over an oriented rectangle (natural terrain); null if it touches sea / lake / river or its height range
+ * exceeds maxRange (early exit). */
+function padStats(x: number, z: number, yaw: number, hl: number, hw: number, info: TerrainInfo, seed: number, maxRange = Infinity): { mean: number; dev: number } | null {
   const sn = Math.sin(yaw), cs = Math.cos(yaw);
   const NU = 7, NV = 3;
   let sum = 0, lo = Infinity, hi = -Infinity, n = 0;
@@ -237,12 +339,15 @@ function padStats(x: number, z: number, yaw: number, hl: number, hw: number, inf
       const px = x + u * sn - v * cs, pz = z + u * cs + v * sn;
       const h = rawHeight(px, pz, info, seed);
       if (info.coast < 120 || h < 1.5 || info.river < 120) return null;
-      const lake = lakeLevelAt(px, pz, seed);
-      if (lake === lake) return null; // in a lake (not NaN)
+      if (info.coast > 1000) {
+        const lake = lakeLevelAt(px, pz, seed); // lakes are inland only
+        if (lake === lake) return null; // in a lake (not NaN)
+      }
       sum += h;
       n++;
       if (h < lo) lo = h;
       if (h > hi) hi = h;
+      if (hi - lo > maxRange) return null;
     }
   }
   const mean = sum / n;
@@ -340,10 +445,10 @@ export function airportPadBlend(ax: number, az: number, h: number): number {
     const dx = ax - s.ax, dz = az - s.az;
     if (dx * dx + dz * dz > s.reach * s.reach) continue;
     const d = padDistance(s, ax, az);
-    if (d >= PAD_BLEND) continue;
-    const target = s.elevation - PAD_SINK;
+    if (d >= s.blend) continue;
+    const target = (s.prof ? profileY(s.elevation, s.prof, dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) : s.elevation) - PAD_SINK;
     if (d <= 0) return target;
-    const t = d / PAD_BLEND;
+    const t = d / s.blend;
     const w = t * t * (3 - 2 * t);
     h = target + (h - target) * w;
   }
@@ -362,13 +467,20 @@ export function airportPadSegments(minX: number, minZ: number, maxX: number, max
     const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw);
     const y = s.elevation - PAD_SINK + 0.22; // carve puts the formation 0.22 m under the "road" surface
     const u = hl - hs; // capsule caps reach ±hl
+    // along-axis pieces: one flat piece, or (sloped pads) low flat · ramp · top flat
+    const P = s.prof;
+    const cuts = P ? [-u, Math.max(-u, Math.min(u, P.uLo)), Math.max(-u, Math.min(u, P.uHi)), u] : [-u, u];
     for (let k = 0; k < N; k++) {
       const v = -hw + hs * (2 * k + 1);
-      out.push({
-        ax: s.ax - u * sn - v * cs, az: s.az - u * cs + v * sn,
-        bx: s.ax + u * sn - v * cs, bz: s.az + u * cs + v * sn,
-        ya: y, yb: y, halfWidth: hs, kind: 'road',
-      });
+      for (let c = 0; c + 1 < cuts.length; c++) {
+        const u0 = cuts[c], u1 = cuts[c + 1];
+        if (u1 - u0 < 1) continue;
+        out.push({
+          ax: s.ax + u0 * sn - v * cs, az: s.az + u0 * cs + v * sn,
+          bx: s.ax + u1 * sn - v * cs, bz: s.az + u1 * cs + v * sn,
+          ya: P ? profileY(s.elevation, P, u0) - PAD_SINK + 0.22 : y, yb: P ? profileY(s.elevation, P, u1) - PAD_SINK + 0.22 : y, halfWidth: hs, kind: 'road',
+        });
+      }
     }
   }
 }

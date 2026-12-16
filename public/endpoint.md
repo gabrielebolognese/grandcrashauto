@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 58 · 2026-12-16
+Endpoint version: 59 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1171,6 +1171,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v59 · 2026-12-16:** Mountains now get altiports: a short runway on a ledge that climbs 8 %, so you roll downhill and the strip ends where the mountain drops away (the nearest is ~14 km from the city). Try: "fly bizjet at nearest altiport runway", then full throttle.
 
 - **v58 · 2026-12-16:** Sedan, taxi, hatch, wagon, SUV, pickup, sports car, micro, van, city bus and box truck built from one recipe: they dent, shed doors and hoods, and blow up in chains. Try fleet rain 20, Tab ▸ Spawn ▸ Cars / Big, or fleet drive taxi scale 3 for a giant taxi; every car gets its own quirk (roof box, surfboard, odd door, stickers).
 

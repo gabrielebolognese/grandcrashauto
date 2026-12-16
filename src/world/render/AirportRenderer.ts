@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { AirportModel, SiteFrame } from '../gen/airport';
+import { profileY } from '../gen/airportSite';
 import { Mat } from '../gen/model';
 import { GeoBuilder } from './GeoBuilder';
 import { islandDetail, lerpHex } from './ChunkBuilder';
@@ -57,7 +58,7 @@ export class AirportRenderer {
       case 0: {
         const lo = new GeoBuilder();
         this.ground(lo, 250);
-        for (const r of model.paved) lo.decal(r.cx, r.cz, r.dx, r.dz, r.hl, r.hw, r.y, r.col, r.mat);
+        for (const r of model.paved) pave(lo, r);
         this.low = new THREE.Mesh(this.finish(lo), this.groundMat);
         this.low.receiveShadow = true;
         this.low.name = 'airport-low';
@@ -67,13 +68,13 @@ export class AirportRenderer {
       case 1: {
         const gb = new GeoBuilder();
         this.ground(gb, 100);
-        for (const r of model.paved) gb.decal(r.cx, r.cz, r.dx, r.dz, r.hl, r.hw, r.y, r.col, r.mat);
-        for (const d of model.decals) gb.decal(d.cx, d.cz, d.dx, d.dz, d.hl, d.hw, d.y, d.col, d.mat);
+        for (const r of model.paved) pave(gb, r);
+        for (const d of model.decals) pave(gb, d);
         for (const s of model.solids) if (s.col >= 0) gb.box(s.cx, s.cy, s.cz, s.w, s.h, s.d, s.yaw, s.col, s.mat, s.h0 ?? s.h);
         for (const c of model.cylinders) gb.cylinder(c.cx, c.cy, c.cz, c.r, c.h, c.segs, c.col, c.mat, c.open);
         for (const isl of model.islands) islandDetail(gb, isl, -1e9, 1e9, -1e9, 1e9);
         for (const a of model.arches) arch(gb, a.cx, a.cz, a.w, a.d, a.y, a.h, a.col, a.yaw ?? 0, !!a.open);
-        for (const [x0, z0, x1, z1] of model.fence) fence(gb, x0, z0, x1, z1, E);
+        for (const [x0, z0, x1, z1, y0, y1] of model.fence) fence(gb, x0, z0, x1, z1, y0 ?? E, y1 ?? y0 ?? E);
         this.detail = new THREE.Mesh(this.finish(gb), this.groundMat);
         this.detail.receiveShadow = true;
         this.detail.castShadow = false;
@@ -212,6 +213,23 @@ export class AirportRenderer {
   }
 }
 
+/** Flat decal, or a quad sloped along its direction (y at the −dir end, y1 at the +dir end). */
+function pave(gb: GeoBuilder, r: { cx: number; cz: number; dx: number; dz: number; hl: number; hw: number; y: number; y1?: number; col: number; mat: number }): void {
+  if (r.y1 === undefined) {
+    gb.decal(r.cx, r.cz, r.dx, r.dz, r.hl, r.hw, r.y, r.col, r.mat);
+    return;
+  }
+  sloped(gb, r.cx, r.cz, r.dx, r.dz, r.hl, r.hw, r.y, r.y1, r.col, r.mat);
+}
+
+function sloped(gb: GeoBuilder, cx: number, cz: number, dx: number, dz: number, hl: number, hw: number, y0: number, y1: number, col: number, mat: number): void {
+  const px = -dz * hw, pz = dx * hw;
+  const lx = dx * hl, lz = dz * hl;
+  const k = (y1 - y0) / (2 * hl);
+  const inv = 1 / Math.sqrt(1 + k * k);
+  gb.quad(cx - lx - px, y0, cz - lz - pz, cx + lx - px, y1, cz + lz - pz, cx + lx + px, y1, cz + lz + pz, cx - lx + px, y0, cz - lz + pz, -dx * k * inv, inv, -dz * k * inv, col, mat);
+}
+
 function grass(gb: GeoBuilder, AB: { minX: number; maxX: number; minZ: number; maxZ: number }, y: number, cell: number): void {
   for (let z = AB.minZ; z < AB.maxZ - 0.01; z += cell)
     for (let x = AB.minX; x < AB.maxX - 0.01; x += cell) {
@@ -220,17 +238,24 @@ function grass(gb: GeoBuilder, AB: { minX: number; maxX: number; minZ: number; m
     }
 }
 
-/** Grass over an oriented pad (cells along the runway frame). */
+/** Grass over an oriented pad (cells along the runway frame; sloped pads: cell edges at the profile's kinks). */
 function grassFrame(gb: GeoBuilder, f: SiteFrame, cell: number, ca: number, cb: number): void {
   const s = Math.sin(f.yaw), c = Math.cos(f.yaw);
   // runway direction (u) = (sin yaw, cos yaw); across (v) = (−cos yaw, sin yaw)
   const nu = Math.max(1, Math.ceil((2 * f.hl) / cell)), nv = Math.max(1, Math.ceil((2 * f.hw) / cell));
-  const du = (2 * f.hl) / nu, dv = (2 * f.hw) / nv;
+  const us: number[] = [];
+  for (let i = 0; i <= nu; i++) us.push(-f.hl + (2 * f.hl * i) / nu);
+  if (f.prof) for (const k of [f.prof.uLo, f.prof.uHi]) if (k > -f.hl + 1 && k < f.hl - 1 && !us.some((q) => Math.abs(q - k) < 1)) us.push(k);
+  us.sort((a, b) => a - b);
+  const dv = (2 * f.hw) / nv;
   for (let j = 0; j < nv; j++)
-    for (let i = 0; i < nu; i++) {
-      const u = -f.hl + (i + 0.5) * du, v = -f.hw + (j + 0.5) * dv;
+    for (let i = 0; i + 1 < us.length; i++) {
+      const u0 = us[i], u1 = us[i + 1];
+      const u = (u0 + u1) / 2, v = -f.hw + (j + 0.5) * dv;
       const x = f.ax + u * s - v * c, z = f.az + u * c + v * s;
-      gb.decal(x, z, s, c, du / 2 + 0.05, dv / 2 + 0.05, f.elevation, ((i + j) & 1) === 0 ? ca : cb, Mat.Grass);
+      const col = ((i + j) & 1) === 0 ? ca : cb;
+      if (f.prof) sloped(gb, x, z, s, c, (u1 - u0) / 2 + 0.05, dv / 2 + 0.05, profileY(f.elevation, f.prof, u0), profileY(f.elevation, f.prof, u1), col, Mat.Grass);
+      else gb.decal(x, z, s, c, (u1 - u0) / 2 + 0.05, dv / 2 + 0.05, f.elevation, col, Mat.Grass);
     }
 }
 
@@ -290,16 +315,19 @@ function arch(gb: GeoBuilder, cx: number, cz: number, w: number, d: number, y: n
   }
 }
 
-function fence(gb: GeoBuilder, x0: number, z0: number, x1: number, z1: number, y: number): void {
+function fence(gb: GeoBuilder, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number): void {
   const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz);
   if (l < 0.5) return;
   const ux = dx / l, uz = dz / l;
   const yaw = Math.atan2(ux, uz);
   const seg = 25;
+  const yAt = (t: number) => y0 + ((y1 - y0) * t) / l;
   for (let t = 0; t < l; t += seg) {
     const b = Math.min(l, t + seg);
     const cx = x0 + (ux * (t + b)) / 2, cz = z0 + (uz * (t + b)) / 2;
-    gb.box(cx, y + 0.1, cz, 0.06, 2.2, b - t, yaw, 0x7d8a86, Mat.Metal);
-    gb.box(x0 + ux * t, y, z0 + uz * t, 0.14, 2.6, 0.14, yaw, 0x9aa3a6, Mat.Metal);
+    // panel: a wedge box follows the slope (h0 = back end height, h = front end height)
+    const ya = yAt(t), yb = yAt(b), base = Math.min(ya, yb);
+    gb.box(cx, base + 0.1, cz, 0.06, yb - base + 2.2, b - t, yaw, 0x7d8a86, Mat.Metal, ya - base + 2.2);
+    gb.box(x0 + ux * t, ya, z0 + uz * t, 0.14, 2.6, 0.14, yaw, 0x9aa3a6, Mat.Metal);
   }
 }
