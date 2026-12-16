@@ -12,13 +12,17 @@ if (-not $cfg.freezeAt) {
 }
 $runner = Join-Path $main 'scripts\lanes\run-lane.mjs'
 $status = Join-Path $main 'scripts\lanes\status.mjs'
-$cmd = @('-w', 'gca', 'new-tab', '--title', 'status', '-d', $main, 'node', $status, '--watch')
+# ONE argument string with explicit double quotes: Windows PowerShell 5.1's Start-Process joins an -ArgumentList ARRAY
+# with spaces and no quoting (a title with a space splits into two args). wt.exe splits subcommands on EVERY ';', even
+# inside quotes: a ';' meant for a tab's own command line must be written '\;' (wt turns it back into ';').
+$wt = "-w gca new-tab --title status -d `"$main`" node `"$status`" --watch"
 if (-not $NoPreview) {
   # main only changes when a lane lands, so a dev server with debounced full reloads is the live view (port 5999).
-  $cmd += @(';', 'new-tab', '--title', 'preview :5999', '-d', $main, 'powershell', '-NoExit', '-Command',
-    '$env:LIVE_PREVIEW=''1''; npx vite --host --port 5999 --strictPort')
+  $preview = '$env:LIVE_PREVIEW=1\; npx vite --host --port 5999 --strictPort'  # single quotes: no $ expansion here
+  $wt += " ; new-tab --title `"preview 5999`" -d `"$main`" powershell -NoExit -Command `"$preview`""
 }
 foreach ($l in $Lanes) {
-  $cmd += @(';', 'new-tab', '--title', $l, '-d', "C:\gca\$l", 'node', $runner, $l)
+  $wt += " ; new-tab --title `"$l`" -d `"C:\gca\$l`" node `"$runner`" $l"
 }
-Start-Process wt.exe -ArgumentList $cmd
+Write-Host "wt.exe $wt"
+Start-Process wt.exe -ArgumentList $wt

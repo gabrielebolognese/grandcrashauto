@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 31 · 2026-12-16
+Endpoint version: 32 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -775,6 +775,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v32 · 2026-12-16:** Tooling only, no gameplay change: the lane launcher now really opens the live-preview tab (vite on port 5999) in Windows Terminal. Its arguments are one quoted string and the inner ';' is escaped.
 
 - **v31 · 2026-12-16:** No world edge any more: the out-of-map limit is gone, fly any distance in any direction. The city beach now faces the Halcyon Sea (~28 km across) whose far shore is high sea cliffs; past ~13 km more named seas appear in every direction, joined by straits, plus rivers along the valley floors with gorges and deltas. New commands: sea, sea list, sea cliffs, sea straits, river; teleport sea.<id> arrives 500 m above that sea's shore. City coast, pier, lighthouse, cove and bridge unchanged.
 

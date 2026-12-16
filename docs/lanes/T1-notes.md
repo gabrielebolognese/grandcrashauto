@@ -39,6 +39,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (a copy would clash); identical event payload types merge fine. A plain copy to src/features/demo typechecks (verified).
 - The walker stops itself on `modeChanged` to anything but plane: that's why the control manager switches the mode
   BEFORE `enter()` (and why footPlayable needs no change there).
+- `scripts/lanes/start.ps1` (fixed 2026-12-16, IN-mxpqoy784): Windows PowerShell 5.1 `Start-Process -ArgumentList`
+  joins an ARRAY with spaces and no quoting, and wt.exe splits subcommands on every `;` even inside quotes. So: ONE
+  string with explicit `"…"`, a tab's own `;` written `\;`. Check the string (it is printed by Write-Host); never run
+  start.ps1 to test (it opens a second set of lane runners).
 - Rule since 2026-12-16 (user, via lead): BUILD, don't test. Typecheck is the gate, land with `--no-smoke`, at most one
   smoke run per task.
 
