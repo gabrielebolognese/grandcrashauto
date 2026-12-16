@@ -7,7 +7,7 @@ import { clamp, DEG } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
 import type { ICommands } from '../game/commands';
 import { featureList } from '../game/features';
-import { registry } from '../game/registry';
+import { registry, reserveCommandNames } from '../game/registry';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
 
@@ -1584,6 +1584,8 @@ const BUILTIN_COMMANDS = new Set([
   'slowmo', 'timescale', 'freeze', 'pause', 'go', 'unfreeze', 'resume', 'run', 'step', 'release', 'center', 'centre',
   'cancel', 'clear', 'rec', 'record', 'panel', 'menu', 'play', 'wait', 'sleep', 'after',
 ]);
+// a registered command / alias named like one of these without override would never run: boot error (registry.ts)
+reserveCommandNames(BUILTIN_COMMANDS);
 
 function axisName(a: Axis, v: number): string {
   switch (a) {

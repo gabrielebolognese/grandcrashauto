@@ -162,7 +162,8 @@ function state(ctx: GameContext) {
   };
 }
 
-registerAgentCommand(NAME, command, DOC, { feature: NAME, aliases: ['boom'] });
+// T1 hook (HEALTH-30): no 'boom' alias: it is the legacy agent word for explode (Agent.ts), which always won
+registerAgentCommand(NAME, command, DOC, { feature: NAME });
 registerAgentState(NAME, (ctx) => state(ctx));
 
 registerCodex({

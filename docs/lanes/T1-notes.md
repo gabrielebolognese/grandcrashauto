@@ -49,6 +49,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `mobile` object) → entry in `docs/part4/HEALTH-LOG.md` (format at its top) → endpoint coherence (version =
   changelog head, contiguous, §13 = fragments, every registerAgentCommand name in endpoint.md; quick node one-liners).
   HEALTH-18 (2026-12-16) = the part-4 baseline: GREEN apart from budget drift (see the log's Watch line).
+  HEALTH-30: the smoke screenshots ARE worth the one look: they caught F01's faceted fireball dome (T8 softened
+  the rim in parallel; T1 hook in src/fx/blast/FireballMesh.ts = near-camera fade). Check `git log main` before fixing
+  another lane's look: it may already be in flight. Quick static checks that paid off: the
+  endpoint node one-liner (version chain, §13 vs fragments, every registerAgentCommand name/alias in endpoint.md),
+  `git diff --numstat` of the shared files (add-only), feature CSS selector prefixes + duplicate `@keyframes`.
+- **Shadowed command check** (HEALTH-30): `reserveCommandNames(BUILTIN_COMMANDS)` (Agent.ts, at import) → registry.ts
+  reports any registered command / alias named like a built-in agent word without `override: true` (it would never
+  run: Agent.exec dispatches registered commands first only when override or not built-in).
 
 ## Gotchas
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
@@ -89,4 +97,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-18: physics bodies 197 → 269 since the baseline (traffic + destruction; Z05), phone triangles 404k vs
   the 300k budget (Z07), desktop smoke load 24 → 42 s (maybe contention; Z12), `.wpn-chip` (X01) + older glass HUD
   (theme.css `.glass`, ui.css, flight.css) use `backdrop-filter` over the canvas (U03: drop them all at once).
+- From HEALTH-30: desktop smoke heap 188 → 225 MB in 12 lands (no forced GC: Z08 should measure after `gc()`),
+  phone draw calls 104 → 116, phone triangles back to 362k (still > the 300k budget, Z07).
 - Endpoint §13 intro says the god menu is not in yet: remove that paragraph when G01 (T2) lands.

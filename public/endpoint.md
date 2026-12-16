@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 47 · 2026-12-16
+Endpoint version: 48 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -894,7 +894,7 @@ key / pad button / phone button, and in the command language. For you it means g
 | `registry` | what exists right now, with its owner feature |
 | `become <id>` | `become plane.jumbo` · `become car` (from a plane: the car appears where the plane was, with its speed, and falls) · `become foot` (step out of the car; from a plane: jump out and skydive; on foot `explode` = self-destruct blast that throws you up, `interact` by your car = get back in) |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | `spawn barrel.explosive x40 sky` rains forty of them around you |
-| `teleport <place>` | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) · `teleport at 2400 -5200 agl 300 heading 90` (anywhere, absolute coordinates) |
+| `teleport <place>` (alias `goto`) | `teleport city.downtown` (registered places) · `teleport beach` (map places, as before) · `teleport at 2400 -5200 agl 300 heading 90` (anywhere, absolute coordinates) |
 | `try <codexId>` | `try H02` runs a feature's demo set-up |
 | `keys [mode]` | `keys hero` |
 | `fstate [filter]` | `fstate damage` · `fstate pileup` · every feature's live state as one readable line each (`damage: hits 12 · destroyed 3 · …`, the same data as `gca.json().features`) |
@@ -910,6 +910,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v48 · 2026-12-16:** Health check after 30 lands: all green. A car blast's fireball now thins out when the chase camera sits right at it, so the cooling soot shell no longer covers the screen (press X, watch the wreck); goto is listed as teleport's alias.
 
 - **v47 · 2026-12-16:** The new shader fireball now has a soft smoky rim and per-pixel boiling detail: hot creases, charred lobes, a ragged dissolve into soot. Try 'blast medium ahead 60' or Tab → Spawn → Explosions.
 

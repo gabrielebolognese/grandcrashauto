@@ -18,6 +18,29 @@ GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under W
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
 
+## 2026-12-16 06:50 UTC · HEALTH-30 · main b0f7888 (endpoint v45) · YELLOW
+Lands since HEALTH-18 (12): R04 ×2 (v34–35, T5), F08-b (T2), engine stall (T6), avionics blackout (T7), camera blast
+push (T2), feature state (T1), F05 ×2 (T4), F01 tiered blasts (T8, v43), smoke Chrome flags (T1).
+- Checks: typecheck ok · build ok (smoke build) · smoke desktop ok · smoke phone ok · page errors 0 · console errors 0
+  (SwiftShader "GPU stall due to ReadPixels" only) · error overlay empty · endpoint ok (v45 = changelog head, v1–v45
+  contiguous, §13 = the 12 fragments, every registered command documented; the `goto` alias added to Z00) · registry
+  ok (9 features, each with Codex + commands + state + fragment) · shared files add-only · feature CSS scoped, no new
+  `backdrop-filter`, no runtime lights, no duplicate `@keyframes` · renamed missile hook (`strike`) updated by both lanes.
+- Perf desktop: 118 calls (+3 vs baseline) · 388k tris (+1 %) · 269 bodies (+72) · 225 MB (+48; HEALTH-18: 188) ·
+  67 programs (+3). Phone: 116 calls (HEALTH-18: 104) · 362k tris (404k) · 262 bodies · 212 MB · 68 programs.
+  Load 32 s desktop / 21 s phone.
+- Broke: (1) the F01 shader fireball (T8, bc0d760) drew as a hard-edged faceted polyhedron dome around every car
+  explosion, and its cooled soot shell went opaque over the chase camera (`.smoke/T1-health30/desktop-05-wreck.png`,
+  `mobile-05-wreck.png`; repro `?autostart`, X). (2) F01's `boom` alias never ran: `boom` is the legacy agent word for
+  explode, and built-ins win unless `override` (`help` / `registry` listed it under blast).
+- Action: (1) T8 landed a soft smoky rim during this run (a615177, v47); this land adds the near-camera fade on top
+  (the fireball thins out within 0.6 + 0.6 R m of the camera, marked T1 hook). (2) `boom` alias dropped (marked T1
+  hook). New boot check (registry.ts + Agent.ts): a registered command or alias named like a built-in agent word
+  without `override: true` is an overlay error naming the feature. `task.mjs ask T8` sent (FYI, both hooks).
+- Watch: heap +37 MB desktop since HEALTH-18 (usedJSHeapSize without a forced GC is noisy: Z08 should confirm) ·
+  bodies 269 (Z05) · phone calls 104 → 116 (budget 150) · no scenarios for F01 / F05 / W01 / C01 (lanes don't write
+  tests; fine) · glass HUD `backdrop-filter` (U03) as before.
+
 ## 2026-12-16 06:30 UTC · HEALTH-18 · main c2a78d3 (endpoint v33) · YELLOW
 First health run of part 4 (= the part-4 baseline). Lands since part 4 began: Z00, E03, C01, F08, D01, R04, X01,
 W01 (+ tooling/notes). v34–v35 (R04 traffic only) landed during the run, not smoked.

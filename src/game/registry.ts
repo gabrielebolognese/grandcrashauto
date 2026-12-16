@@ -173,6 +173,8 @@ const commandList: AgentCommand[] = [];
 const agentState = new Map<string, { read: (ctx: GameContext) => unknown; feature: string }>();
 const godItems: GodItem[] = [];
 const bookmarkParts = new Map<string, (ctx: GameContext) => string>();
+/** Built-in agent words (Agent.ts reserveCommandNames): registered names that collide need override (reportShadowed). */
+let reservedCommands: ReadonlySet<string> | null = null;
 let version = 0;
 
 const ownerOf = (key: string) => (key.includes('.') ? key.slice(0, key.indexOf('.')) : 'core');
@@ -236,6 +238,29 @@ export function registerAgentCommand(name: string, handler: AgentHandler, doc: s
   for (const n of [key, ...cmd.aliases]) commands.set(n, cmd);
   commandList.push(cmd);
   version++;
+  reportShadowed(cmd);
+}
+
+/**
+ * The words the Agent handles itself (src/agent/Agent.ts BUILTIN_COMMANDS, reserved once at import). A registered
+ * command or alias with one of these names only runs with `override: true`; without it the built-in wins silently,
+ * so that is a boot error naming the feature (Z11 health: lanes don't test, the video maker would get the old verb).
+ */
+function reportShadowed(cmd: AgentCommand): void {
+  const res = reservedCommands;
+  if (!res || cmd.override) return;
+  const hit = [cmd.name, ...cmd.aliases].filter((n) => res.has(n));
+  if (hit.length) {
+    reportError(
+      `[registry] agent command "${cmd.name}" (${cmd.feature}): ${hit.map((n) => `"${n}"`).join(', ')} ${hit.length > 1 ? 'are built-in agent words' : 'is a built-in agent word'}, so the built-in runs instead: rename it or pass { override: true }`,
+    );
+  }
+}
+
+/** Agent.ts reserves its built-in command words (checks what is already registered, then every new registration). */
+export function reserveCommandNames(names: ReadonlySet<string>): void {
+  reservedCommands = names;
+  for (const c of commandList) reportShadowed(c);
 }
 
 function removeCommand(c: AgentCommand): void {

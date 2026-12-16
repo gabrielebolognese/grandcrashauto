@@ -46,6 +46,7 @@ varying float vNoise;
 varying float vAge;
 varying vec4 vP;       // style, life scale, heat, local height (-1 bottom .. 1 top)
 varying vec3 vObj;     // boiling noise coordinates (per-pixel detail in the fragment)
+varying vec2 vNear;    // T1 hook (HEALTH-30): view distance (m), fireball radius R (near-camera fade)
 #include <fog_pars_vertex>
 ${NOISE}
 float fbm(vec3 p) {
@@ -71,6 +72,7 @@ void main() {
     vAge = 0.0;
     vP = vec4(0.0);
     vObj = vec3(0.0);
+    vNear = vec2(0.0, 1.0);
     #ifdef USE_FOG
       vFogDepth = 0.0;
     #endif
@@ -107,6 +109,7 @@ void main() {
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   vN = normalize(normalMatrix * normalize(dir + n * disp * 0.35));
   vV = normalize(-mvPosition.xyz);
+  vNear = vec2(length(mvPosition.xyz), R);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }
@@ -123,6 +126,7 @@ varying float vNoise;
 varying float vAge;
 varying vec4 vP;
 varying vec3 vObj;
+varying vec2 vNear;
 #include <fog_pars_fragment>
 ${NOISE}
 
@@ -164,6 +168,9 @@ void main() {
   float fres = 1.0 - abs(dot(N, V));
   // soft, smoky silhouette (no hard mesh edge)
   a *= 1.0 - smoothstep(0.5, 0.97, fres + 0.25 * (pn - 0.5));
+  // T1 hook (HEALTH-30): the near side thins out when the camera sits at the fireball (chase cam at a car blast:
+  // the cooled soot shell was an opaque wall over the screen, then popped away once the camera was inside)
+  a *= smoothstep(0.6, 0.6 + 0.6 * max(vNear.y, 0.5), vNear.x);
   float temp = 1.0 - age / (1.6 * L);
   // creases (low noise) stay hot, lobes and the rim char first; the base glows longer than the top
   float crease = 1.0 - smoothstep(0.28, 0.72, nz);
