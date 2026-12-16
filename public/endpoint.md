@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 533 · 2026-12-16
+Endpoint version: 534 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4528,6 +4528,18 @@ storm, titans…) get their own pavement / line / verge colours on the plain asp
 | `timber` 🪵 | B16 titan forest | dark asphalt, wooden rails, glowing mushroom lamps, plank decks on bridges | asphalt |
 | `neon` 🌃 | B23 / B26 / B27 (700 km+ south) | black glass, district-coloured light lines, light pulses racing with the traffic at 60 m/s, light tubes on every barrier | asphalt |
 
+**Bridges by style** (same S08 breaking rules: piers, spans, D03 collapse):
+- **Crystal-arch bridges** (crystal): twin arches of glowing pink / cyan crystal blocks between the piers, glass rails
+  on the parapets. **Shatter road:** any explosion near one sends a glowing fracture net through its blocks; when a
+  span breaks, its arch bursts into a cloud of glittering glass shards (pink / cyan crystal debris) that rain into the
+  gorge while the deck drops ("💎 THE CRYSTAL ARCH SHATTERS").
+- **Bone-arch bridges** (bone): arched spines of vertebrae under the deck with rib braces; ivory debris when they fall.
+- **Ice bridges** (ice): icicles hang off both deck edges; ice debris.
+- **Chain bridges** (chain, floating isles): a plank deck hung from two iron chains slung between timber towers at
+  every support, with a chain handrail and glowing lanterns on the towers. The deck, chains and hangers **sway in the
+  wind** (more wind = more sway; the physics deck stays fixed). Wooden debris.
+- **Timber trestles** (timber): plank decks on X-braced timber piers.
+
 From a plane every style reads in its own colours (the far road ribbons take the style's pavement / structure colours).
 Bridge pieces that fall keep their pattern colours.
 
@@ -4546,6 +4558,9 @@ Commands:
   usual case), it finds the nearest biome of that style, routes a highway there (a few seconds), then teleports you
   onto it, arriving in a lane at speed. Words: `neon` / `synthwave` / `tron`, `ice` / `frozen` / `arctic`,
   `crystal` / `glass`, `candy` / `lollipop`, `bone` / `rib`, `chain` / `plank`, `timber` / `wood`.
+- `drive style <style> bridge [speed N]` → 140 m before the longest bridge of a road of that style, driving toward
+  it (e.g. `drive style crystal bridge speed 18`, `drive style chain bridge`). God menu: World → Roads →
+  "Crystal-arch bridge" / "Chain bridge between the floating isles".
 - `gca.state()` wheel surfaces read `snow` on an ice road, `glass` on crystal, `wood` on planks.
 - God menu: World → Roads → "Drive a biome road style" (choice: pick one and you are driven there) and "Neon run"
   (= `drive style neon speed 70`). Codex R02 "Biome road styles".
@@ -4555,6 +4570,10 @@ Filmable scenes:
   beat), then `explode` to watch the ring of light run out through the road.
 - "Candy rush": `day; drive style candy speed 40; wait 2; turbo on; wait 8` (stripes and canes strobing past).
 - "Ice slide": `drive style ice speed 35; wait 3` then steer hard: the car slides on the ice between the snowbanks.
+- "Shatter road": `drive style crystal bridge speed 14; wait 4; brake` then `fly viper target bridge` (or `explode` on
+  the deck): the fracture net glows, the arch bursts into shards, the deck drops into the gorge.
+- "Swaying chain bridge": `weather storm; drive style chain bridge speed 12; wait 8` (the deck and chains swing in
+  the storm wind; the towers' lanterns glow at night).
 - "Crystal night": `night; drive style crystal speed 30; wait 10` (glowing seams, sparkles, shard clusters).
 
 ### R04 · Dense traffic
@@ -7099,6 +7118,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v534 · 2026-12-16:** Bridges now match their biome: glowing crystal-arch bridges (blow one up: a fracture net glows through the blocks and the arch bursts into glittering shards), bone-arch spines, icicle-hung ice bridges, plank decks hanging from swaying chains between timber towers. Try: god menu World → Roads → 'Crystal-arch bridge' or drive style chain bridge.
 
 - **v533 · 2026-12-16:** The alps now rise 2–5 km with 6 km needle peaks, glaciers and snow above 2.2 km; the red desert is terraced table land cut by 1 km deep canyons with banded strata walls. Try: teleport relief.summit or relief.canyon (Teleport → Places), and the new 'relief' command.
 

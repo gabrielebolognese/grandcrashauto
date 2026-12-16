@@ -9,7 +9,9 @@ import { halfPavedAt, isSuspension, pylonHeightOf, type EdgeRoute } from '../../
 import { CONFIG } from '../../config';
 import { isMinor } from '../../highway/net/lattice';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
-import type { DamageHit } from '../damage/types';
+import type { DamageHit, DamageMaterial } from '../damage/types';
+import { roadStyle } from '../../highway/style/styles';
+import { crackRoads } from '../../highway/style/neonMaterial';
 import type { ShipInfo } from '../ships/types';
 import { BRIDGES } from './config';
 import { StandIns } from './StandIns';
@@ -59,6 +61,30 @@ export interface Section {
   /** pieces down (fallen / falling / broken) */
   down: number;
   name: string;
+  /** R02: the road style's debris look / colour; crystal arches shatter into glittering shards */
+  look: DamageMaterial;
+  col: number;
+  crystal: boolean;
+}
+
+/** R02: debris look + colour of a bridge in a road style. */
+function styleDebris(id: string): { look: DamageMaterial; col: number; crystal: boolean } {
+  const st = roadStyle(id);
+  switch (st.bridge) {
+    case 'crystalArch':
+      return { look: 'crystal', col: st.pavement[0], crystal: true };
+    case 'boneArch':
+      return { look: 'bone', col: st.structure, crystal: false };
+    case 'ice':
+      return { look: 'ice', col: st.pavement[0], crystal: false };
+    case 'chain':
+    case 'plank':
+      return { look: 'wood', col: 0x8a5e3a, crystal: false };
+    default:
+      if (st.look === 'neon') return { look: 'neon', col: 0x16122a, crystal: false };
+      if (st.look === 'candy') return { look: 'candy', col: st.pavement[0], crystal: false };
+      return { look: 'concrete', col: 0xd8d2c6, crystal: false };
+  }
 }
 
 interface ChunkUser {
@@ -132,6 +158,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     this.ropes.init();
     this.ctx.events.on('originShift', (e) => this.ropes.onOriginShift(e.delta.x, e.delta.z));
     this.ctx.events.on('shipImpact', (e) => this.onShipImpact(e.shipId, e.position, e.velocity, e.energy));
+    this.ctx.events.on('explosion', (e) => this.crystalBlast(e.position, e.radius)); // R02: crystal bridges crack
     this.ready = true;
     for (const bc of this.pending) this.attach(bc);
     this.pending.clear();
@@ -222,7 +249,8 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const segments: SegmentDef[] = [];
     const links: LinkDef[] = [];
     const segs: Seg[] = [];
-    const sec = { bc, cu, run: ri, segs, alive: true, down: 0 } as unknown as Section;
+    const sd = styleDebris(r.style);
+    const sec = { bc, cu, run: ri, segs, alive: true, down: 0, look: sd.look, col: sd.col, crystal: sd.crystal } as unknown as Section;
     const write = (i: number, m: THREE.Matrix4 | null) => this.onWrite(sec, i, m);
     let minY = Infinity, maxH = 0, water = false, len = 0;
     // 1 · deck pieces (box: road surface down to the deck soffit, as wide as the fascias)
@@ -308,7 +336,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     }
     const name = bridgeName(r, run.a, run.b);
     const h = col.register({
-      name, kind: 'bridge', segments, links, mode: 'auto', damageKind: 'structure', debrisLook: 'concrete', color: 0xd8d2c6,
+      name, kind: 'bridge', segments, links, mode: 'auto', damageKind: 'structure', debrisLook: sd.look, color: sd.col,
       group: `${r.key}#${ri}`, riders: true,
       onFall: (s) => this.onFall(sec, s),
       onLand: (p, e) => this.onLand(sec, p, e),
@@ -513,6 +541,12 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       for (let q = 0; q < rr.length; q += 2) {
         const s0 = rr[q], n = rr[q + 1];
         for (let v = 0; v < n; v++, b++, w++) {
+          // R02 shatter road: crystal arch blocks burst (shards) instead of riding the deck down: collapsed triangles
+          if (eA && (Math.round(eA.getW(s0 + v)) | 4) === 55) {
+            pos[w * 3] = pos[w * 3 + 1] = pos[w * 3 + 2] = 0;
+            nor[w * 3 + 1] = 1;
+            continue;
+          }
           // chunk-relative → LOCAL → the segment's rest frame
           _c.set(buf[b * 3] + mp.x, buf[b * 3 + 1] + mp.y, buf[b * 3 + 2] + mp.z).sub(_seg.center).applyQuaternion(_qi);
           pos[w * 3] = _c.x;
@@ -598,12 +632,14 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       if (i < 0 || !sec.h.segment?.(i, _seg)) continue;
       _b.set(0, 0, sgn * _seg.half.z).applyQuaternion(_seg.quat).add(_seg.center);
       try {
-        dmg?.debris.burst(_b, { count: 7, size: 1.1, look: 'concrete', color: 0xd8d2c6, speed: 5 });
+        dmg?.debris.burst(_b, { count: 7, size: 1.1, look: sec.look, color: sec.col, speed: 5 });
         this.ctx.fx.dust(_b, 1.6);
       } catch {
         /* pools */
       }
     }
+    // R02 · shatter road: a crystal-arch span bursts into a cloud of glittering shards that rain into the gorge
+    if (sec.crystal) this.shatter(sec, segIdx, reach);
     // the deck under YOU goes: a breath of slow motion
     const f = this.ctx.control?.active?.focus;
     if (f && len2(f.x - _c.x, f.z - _c.z) < reach + 10 && Math.abs(f.y - _c.y) < 8 && this.slowT <= 0) {
@@ -627,6 +663,48 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       this.momentT = this.clock;
       const eta = Math.sqrt((2 * Math.max(4, sec.height)) / 9.81);
       this.ctx.events.emit('bigMoment', { position: _c.clone(), score: Math.min(2.4, 1.1 + sec.height / 60 + nDeck * 0.05), kind: 'collapse', radius: Math.max(30, nDeck * 12), predictedAt: eta });
+    }
+  }
+
+  /** R02: the crystal arch under the falling pieces bursts: glass shards along every piece, a flare of the fracture
+   * net over the rest of the bridge, pink / cyan crystal debris, a ringing crash. */
+  private shatter(sec: Section, segIdx: number[], reach: number): void {
+    const o = this.ctx.origin.offset;
+    const dmg = this.ctx.damage;
+    let n = 0;
+    for (const i of segIdx) {
+      const g = sec.segs[i];
+      if (!g || g.kind !== K_DECK || !sec.h.segment?.(i, _seg)) continue;
+      for (const u of [-0.35, 0.35]) {
+        if (n >= 8) break;
+        _b.set(0, -3.5, u * 2 * _seg.half.z).applyQuaternion(_seg.quat).add(_seg.center);
+        this.ctx.events.emit('glassBreak', { position: _b.clone(), shattered: true });
+        try {
+          dmg?.debris.burst(_b, { count: 12, size: 0.9, look: 'crystal', color: n % 2 ? 0x6fe2f5 : 0xf59fd4, speed: 9 });
+        } catch {
+          /* pools */
+        }
+        n++;
+      }
+    }
+    crackRoads(_c.x + o.x, _c.z + o.z, Math.max(40, reach * 1.6), 1.6);
+    const cam = this.ctx.engine.camera.position;
+    if (len2(cam.x - _c.x, cam.z - _c.z) < 1500 && this.clock - this.toastT > 2) {
+      this.toastT = this.clock;
+      this.ctx.events.emit('toast', { text: '💎 THE CRYSTAL ARCH SHATTERS', ms: 2400 });
+    }
+  }
+
+  /** R02: a blast near a crystal bridge cracks it: a glowing fracture net spreads through its blocks (they burst when
+   * the span goes). */
+  private crystalBlast(pos: THREE.Vector3, radius: number): void {
+    const o = this.ctx.origin.offset;
+    const ax = pos.x + o.x, az = pos.z + o.z;
+    for (const s of this.sections) {
+      if (!s.alive || !s.crystal) continue;
+      if (len2(s.ax - ax, s.az - az) > radius + s.len / 2 + 40) continue;
+      crackRoads(ax, az, Math.max(30, radius * 2.2), 1.5);
+      return;
     }
   }
 

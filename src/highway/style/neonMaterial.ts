@@ -422,6 +422,7 @@ export class NeonRoadFx {
   ];
 
   constructor(private ctx: GameContext) {
+    ROAD_FX = this;
     for (let i = 0; i < 4; i++) this.rip.push({ ax: 0, az: 0, t0: -1e9, speed: 160, life: 0, k: 0 });
     ctx.events.on('explosion', ({ position, radius }) => {
       const o = ctx.origin.offset;
@@ -517,6 +518,12 @@ export class NeonRoadFx {
     for (const u of NEON_ROAD_UNIFORMS.uNBlast.value) u.set(0, 0, 0, 0);
     this.beat = 0;
   }
+}
+
+let ROAD_FX: NeonRoadFx | null = null;
+/** R02: a glowing fracture net on the crystal blocks around an ABSOLUTE point (the bridges feature: shatter). */
+export function crackRoads(ax: number, az: number, radius: number, life = 1.2): void {
+  ROAD_FX?.crack(ax, az, radius, life);
 }
 
 /** The glass colour of the neon style (linear) into the uniform (once at init: styles are static). */

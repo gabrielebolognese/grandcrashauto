@@ -10,7 +10,7 @@ import { LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLI
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { GeoBuf, rgb } from './GeoBuf';
 import type { SignAtlas } from './materials';
-import { CABLE_TAG, PIER_TAG, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
+import { CABLE_TAG, PIER_TAG, SUP_ANCHOR, bridgePlanOf, chunkHasPieces, type BridgePlan } from '../net/bridgePlan';
 import { len2, len3 } from '../../core/math';
 import { townNearJunction, townSiteForRoute, townWindowForRoute } from '../../features/towns/gen';
 
@@ -193,7 +193,10 @@ const C_IRON = rgb(0x3d424a);
 const C_SNOW = rgb(0xf4f9fc);
 const C_POLE = rgb(0xff6a1a);
 /** R02: chain-bridge decks sway (vertex shader) once their parapets / chains are drawn in the styled mesh too */
-const CHAIN_SWAY = false;
+const CHAIN_SWAY = true;
+/** R02: chain-bridge tower height above the deck (m) and the chains' lowest point */
+const CHAIN_H = 11;
+const CHAIN_LOW = 1.6;
 /** sRGB 0..1 → linear */
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
@@ -651,14 +654,33 @@ export class ChunkBuilder {
   /** Chain bridges: sway weight of sample i (0 at the abutments, 1 mid-span), 0 elsewhere. */
   private swayAt(i: number): number {
     if (!CHAIN_SWAY || this.style.bridge !== 'chain' || this.r.kind[i] !== K_BRIDGE) return 0;
-    const runs = bridgePlanOf(this.r).runs;
-    for (const run of runs) {
-      if (i < run.a || i > run.b) continue;
-      const u = (i - run.a) / Math.max(1, run.b - run.a);
-      return Math.max(0, Math.sin(Math.PI * u)) * Math.min(1, (run.b - run.a) * this.r.ds / 120);
-    }
-    return 0;
+    if (!this.bayOf(i)) return 0;
+    const a = this.bay[0], b = this.bay[1];
+    const u = (i - a) / Math.max(1, b - a);
+    return Math.max(0, Math.sin(Math.PI * u)) * Math.min(1, ((b - a) * this.r.ds) / 60);
   }
+  /** Bridge bay (support rows a ≤ i ≤ b of its run) of sample i into `this.bay`; false off a bridge run. */
+  private bayOf(i: number): boolean {
+    if (this.bayI === i) return this.bayOk;
+    this.bayI = i;
+    this.bayOk = false;
+    for (const run of bridgePlanOf(this.r).runs) {
+      if (i < run.a || i > run.b) continue;
+      const sr = run.supRow;
+      for (let k = 0; k + 1 < sr.length; k++) {
+        if (i >= sr[k] && i <= sr[k + 1] && sr[k + 1] > sr[k]) {
+          this.bay[0] = sr[k];
+          this.bay[1] = sr[k + 1];
+          this.bayOk = true;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  private bay = [0, 0];
+  private bayI = -1;
+  private bayOk = false;
   /** The styled-mesh colour override (null = neon district colours / the pavement). */
   private cv: ArrayLike<number> | null = null;
   private swayOn = false;
@@ -833,31 +855,39 @@ export class ChunkBuilder {
    * traffic of its side) along samples ia..ib at lateral `lat` (a number or per sample), height h, half width w,
    * half height t.
    */
-  private neonTube(ia: number, ib: number, lat: number | ((i: number) => number), h: number, w: number, t: number, kind = NEON_KIND_TUBE, col: ArrayLike<number> | null = null): void {
+  private neonTube(ia: number, ib: number, lat: number | ((i: number) => number), hh: number | ((i: number) => number), w: number, t: number, kind = NEON_KIND_TUBE, col: ArrayLike<number> | null = null, bottom = false, v = this.variant): void {
     const nb = this.out.neon, NP = this.NP, NC = this.NC, NE = this.NE;
-    const code = this.sc(kind);
+    const code = this.sc(kind, false, v);
     const prev = this.cv;
     if (col) this.cv = col;
     for (let i = ia; i < ib; i++) {
       const lA = typeof lat === 'number' ? lat : lat(i), lB = typeof lat === 'number' ? lat : lat(i + 1);
+      const h = typeof hh === 'number' ? hh : hh(i), hB = typeof hh === 'number' ? hh : hh(i + 1);
       // top
       this.nCorner(0, i, lA - w, h + t, lA, code);
       this.nCorner(1, i, lA + w, h + t, lA, code);
-      this.nCorner(2, i + 1, lB + w, h + t, lB, code);
-      this.nCorner(3, i + 1, lB - w, h + t, lB, code);
+      this.nCorner(2, i + 1, lB + w, hB + t, lB, code);
+      this.nCorner(3, i + 1, lB - w, hB + t, lB, code);
       nb.quadX(NP, NC, NE);
       // face toward −l
       this.nCorner(0, i, lA - w, h - t, lA, code);
       this.nCorner(1, i, lA - w, h + t, lA, code);
-      this.nCorner(2, i + 1, lB - w, h + t, lB, code);
-      this.nCorner(3, i + 1, lB - w, h - t, lB, code);
+      this.nCorner(2, i + 1, lB - w, hB + t, lB, code);
+      this.nCorner(3, i + 1, lB - w, hB - t, lB, code);
       nb.quadX(NP, NC, NE);
       // face toward +l
       this.nCorner(0, i, lA + w, h + t, lA, code);
       this.nCorner(1, i, lA + w, h - t, lA, code);
-      this.nCorner(2, i + 1, lB + w, h - t, lB, code);
-      this.nCorner(3, i + 1, lB + w, h + t, lB, code);
+      this.nCorner(2, i + 1, lB + w, hB - t, lB, code);
+      this.nCorner(3, i + 1, lB + w, hB + t, lB, code);
       nb.quadX(NP, NC, NE);
+      if (bottom) {
+        this.nCorner(0, i, lA + w, h - t, lA, code);
+        this.nCorner(1, i, lA - w, h - t, lA, code);
+        this.nCorner(2, i + 1, lB - w, hB - t, lB, code);
+        this.nCorner(3, i + 1, lB + w, hB - t, lB, code);
+        nb.quadX(NP, NC, NE);
+      }
     }
     this.cv = prev;
   }
@@ -931,6 +961,7 @@ export class ChunkBuilder {
     for (let i = start; i < this.i1; i += 2) {
       const ia = Math.max(this.i0, i), ib = Math.min(this.i1, i + 2);
       if (ib <= ia) continue;
+      if (this.style.bridge === 'chain' && (r.kind[ia] === K_BRIDGE || r.kind[ib] === K_BRIDGE)) continue; // R02: swaying deck
       if (this.noMedian(ia) || this.noMedian(ib)) {
         // crash cushion where the barrier ends
         const prevOn = !this.noMedian(Math.max(0, ia - 2)) && this.noMedian(ib);
@@ -1163,59 +1194,71 @@ export class ChunkBuilder {
     const pal = this.pal;
     const fascia = sea ? pal.fasciaSea : pal.fascia;
     const plan = bridgePlanOf(r);
+    const bk = this.style.bridge;
     for (let i = this.i0; i < this.i1; i++) {
       if (r.kind[i] !== K_BRIDGE || r.kind[i + 1] !== K_BRIDGE) continue;
       const piece = this.pieceOf(i);
       this.setTag(piece); // S08: this row falls with its piece
       const ea = this.a2At(i), eb = this.a2At(i + 1);
-      const prof = (e: number): [number, number, number[]][] => [
-        [-e - 0.65, -2.2, pal.deckUnder as unknown as number[]],
-        [-e - 0.65, 1.0, fascia as unknown as number[]],
-        [-e - 0.15, 1.0, pal.parapet as unknown as number[]],
-        [-e - 0.15, 0.0, pal.parapet as unknown as number[]],
-      ];
-      // left parapet + fascia (bottom → up → top → inner face)
-      const pa = prof(ea), pb = prof(eb);
-      for (let q = 0; q < 3; q++) {
-        this.pt(i, pa[q][0], pa[q][1], P, 0);
-        this.pt(i, pa[q + 1][0], pa[q + 1][1], P, 3);
-        this.pt(i + 1, pb[q + 1][0], pb[q + 1][1], P, 6);
-        this.pt(i + 1, pb[q][0], pb[q][1], P, 9);
-        g.quad(P, pa[q + 1][2]);
-      }
-      // right parapet (inner face → top → fascia down)
-      const ra: [number, number][] = [[ea + 0.15, 0], [ea + 0.15, 1.0], [ea + 0.65, 1.0], [ea + 0.65, -2.2]];
-      const rb: [number, number][] = [[eb + 0.15, 0], [eb + 0.15, 1.0], [eb + 0.65, 1.0], [eb + 0.65, -2.2]];
-      const rc = [pal.parapet, pal.parapet, fascia];
-      for (let q = 0; q < 3; q++) {
-        this.pt(i, ra[q][0], ra[q][1], P, 0);
-        this.pt(i, ra[q + 1][0], ra[q + 1][1], P, 3);
-        this.pt(i + 1, rb[q + 1][0], rb[q + 1][1], P, 6);
-        this.pt(i + 1, rb[q][0], rb[q][1], P, 9);
-        g.quad(P, rc[q]);
-      }
-      // the pavement stops at a2: fill a2 → a2+0.15 (parapet foot) both sides
-      for (const side of [1, -1]) {
-        const l0a = side * ea, l1a = side * (ea + 0.15), l0b = side * eb, l1b = side * (eb + 0.15);
-        if (side > 0) {
-          this.pt(i, l0a, 0, P, 0);
-          this.pt(i, l1a, 0, P, 3);
-          this.pt(i + 1, l1b, 0, P, 6);
-          this.pt(i + 1, l0b, 0, P, 9);
-        } else {
-          this.pt(i, l1a, 0, P, 0);
-          this.pt(i, l0a, 0, P, 3);
-          this.pt(i + 1, l0b, 0, P, 6);
-          this.pt(i + 1, l1b, 0, P, 9);
+      // R02: chain bridges hang a swaying plank deck between towers (no concrete parapets)
+      if (bk === 'chain') this.chainDeckRow(i);
+      else {
+        const prof = (e: number): [number, number, number[]][] => [
+          [-e - 0.65, -2.2, pal.deckUnder as unknown as number[]],
+          [-e - 0.65, 1.0, fascia as unknown as number[]],
+          [-e - 0.15, 1.0, pal.parapet as unknown as number[]],
+          [-e - 0.15, 0.0, pal.parapet as unknown as number[]],
+        ];
+        // left parapet + fascia (bottom → up → top → inner face)
+        const pa = prof(ea), pb = prof(eb);
+        for (let q = 0; q < 3; q++) {
+          this.pt(i, pa[q][0], pa[q][1], P, 0);
+          this.pt(i, pa[q + 1][0], pa[q + 1][1], P, 3);
+          this.pt(i + 1, pb[q + 1][0], pb[q + 1][1], P, 6);
+          this.pt(i + 1, pb[q][0], pb[q][1], P, 9);
+          g.quad(P, pa[q + 1][2]);
         }
-        g.quad(P, pal.shoulder);
+        // right parapet (inner face → top → fascia down)
+        const ra: [number, number][] = [[ea + 0.15, 0], [ea + 0.15, 1.0], [ea + 0.65, 1.0], [ea + 0.65, -2.2]];
+        const rb: [number, number][] = [[eb + 0.15, 0], [eb + 0.15, 1.0], [eb + 0.65, 1.0], [eb + 0.65, -2.2]];
+        const rc = [pal.parapet, pal.parapet, fascia];
+        for (let q = 0; q < 3; q++) {
+          this.pt(i, ra[q][0], ra[q][1], P, 0);
+          this.pt(i, ra[q + 1][0], ra[q + 1][1], P, 3);
+          this.pt(i + 1, rb[q + 1][0], rb[q + 1][1], P, 6);
+          this.pt(i + 1, rb[q][0], rb[q][1], P, 9);
+          g.quad(P, rc[q]);
+        }
+        // the pavement stops at a2: fill a2 → a2+0.15 (parapet foot) both sides
+        for (const side of [1, -1]) {
+          const l0a = side * ea, l1a = side * (ea + 0.15), l0b = side * eb, l1b = side * (eb + 0.15);
+          if (side > 0) {
+            this.pt(i, l0a, 0, P, 0);
+            this.pt(i, l1a, 0, P, 3);
+            this.pt(i + 1, l1b, 0, P, 6);
+            this.pt(i + 1, l0b, 0, P, 9);
+          } else {
+            this.pt(i, l1a, 0, P, 0);
+            this.pt(i, l0a, 0, P, 3);
+            this.pt(i + 1, l0b, 0, P, 6);
+            this.pt(i + 1, l1b, 0, P, 9);
+          }
+          g.quad(P, pal.shoulder);
+        }
+        // underside (faces down: right → left)
+        this.pt(i, ea + 0.65, -2.2, P, 0);
+        this.pt(i, -ea - 0.65, -2.2, P, 3);
+        this.pt(i + 1, -eb - 0.65, -2.2, P, 6);
+        this.pt(i + 1, eb + 0.65, -2.2, P, 9);
+        g.quad(P, pal.deckUnder);
       }
-      // underside (faces down: right → left)
-      this.pt(i, ea + 0.65, -2.2, P, 0);
-      this.pt(i, -ea - 0.65, -2.2, P, 3);
-      this.pt(i + 1, -eb - 0.65, -2.2, P, 6);
-      this.pt(i + 1, eb + 0.65, -2.2, P, 9);
-      g.quad(P, pal.deckUnder);
+      // R02: arches of crystal blocks / bone under the deck, icicles off an ice deck
+      if (bk === 'crystalArch' || bk === 'boneArch') this.archRow(i, bk === 'boneArch');
+      else if (bk === 'ice') this.icicles(i);
+      if (bk === 'crystalArch' && this.variant >= 0) {
+        this.neonTube(i, i + 1, (k) => this.a2At(k) + 0.4, 1.06, 0.1, 0.06, NEON_KIND_TUBE, pal.glow);
+        this.neonTube(i, i + 1, (k) => -this.a2At(k) - 0.4, 1.06, 0.1, 0.06, NEON_KIND_TUBE, pal.glow);
+      }
       if (this.neon) {
         // R02 neon: light tubes on both parapet tops + a glowing line along each deck edge (viaducts drawn in light)
         this.neonTube(i, i + 1, (k) => this.a2At(k) + 0.4, 1.035, 0.07, 0.035);
@@ -1244,6 +1287,7 @@ export class ChunkBuilder {
       }
     }
     this.setTag(-1);
+    if (bk === 'chain') this.chainTowers(plan);
     // abutments at bridge ends
     for (const sp of r.spans) {
       if (sp.kind !== K_BRIDGE) continue;
@@ -1255,6 +1299,172 @@ export class ChunkBuilder {
         g.box(this.t3[0], this.t3[1] - 1.5, this.t3[2], r.tx[i], r.tz[i], e + 1.2, 2.2, 1.6, pal.pier, this.gradeS(s), false);
       }
     }
+  }
+
+  // ───────────────────────────── R02 · bridge styles ─────────────────────────────
+  /** Arch depth of bay a → b: deep enough to read, never into the ground / water (m below the deck soffit). */
+  private archDepth(a: number, b: number): number {
+    const r = this.r;
+    const key = a * 65536 + b;
+    const m = this.archMemo.get(key);
+    if (m !== undefined) return m;
+    let clear = Infinity;
+    const step = Math.max(1, Math.floor((b - a) / 8));
+    for (let k = a; k <= b; k += step) {
+      const wl = r.wl ? r.wl[k] : NaN;
+      const floor = wl === wl ? Math.max(r.g[k], wl) : r.g[k];
+      clear = Math.min(clear, r.y[k] - 2.8 - floor - 0.6);
+    }
+    const d = Math.max(0, Math.min(clear, 0.36 * (b - a) * r.ds, 42));
+    this.archMemo.set(key, d);
+    return d;
+  }
+  private archMemo = new Map<number, number>();
+  /** Height (relative to the deck) of the arch rib's centre at sample k of bay a → b. */
+  private archH(k: number, a: number, b: number, D: number): number {
+    const u = (k - a) / Math.max(1, b - a);
+    return -2.8 - D * (1 - Math.sin(Math.PI * Math.max(0, Math.min(1, u))));
+  }
+
+  /**
+   * R02: one row of the twin arch ribs under a crystal-arch / bone-arch bridge (between its supports) + a spandrel
+   * column every second row. Crystal = glowing pink / cyan blocks in the styled mesh (they crack and burst when the
+   * span breaks: BridgeSystem), bone = ivory vertebrae in the road mesh. Tagged with the row's piece (falls with it).
+   */
+  private archRow(i: number, bone: boolean): void {
+    if (!this.bayOf(i)) return;
+    const a = this.bay[0], b = this.bay[1];
+    if (b - a < 3) return;
+    const D = this.archDepth(a, b);
+    if (D < 2.5) return;
+    const r = this.r, pal = this.pal, g = this.out.main;
+    const hA = this.archH(i, a, b, D), hB = this.archH(i + 1, a, b, D);
+    const e = this.a2At(i);
+    const fx = r.tx[i], fz = r.tz[i];
+    const A = this.TA, B = this.TB;
+    for (const side of [1, -1]) {
+      const l = side * e * 0.55;
+      this.pt(i, l, hA, A, 0);
+      this.pt(i + 1, l, hB, B, 0);
+      const h = hash32(this.salt, i, side + 500);
+      if (bone) {
+        const c = mulc(pal.white, 0.9 + (h % 100) / 700);
+        this.prism(A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.55, 0.5, c);
+        g.box(A[0], A[1], A[2], fx, fz, 0.8, 0.72, 0.32, mulc(pal.white, 0.97)); // a vertebra at each joint
+      } else {
+        // a crystal block (a little short so the blocks read), pink or cyan
+        const k = 0.05;
+        const c = h % 3 === 0 ? pal.accent : pal.asph;
+        this.sPrism(i, l, NEON_KIND_SOLID, A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k,
+          B[0] - (B[0] - A[0]) * k, B[1] - (B[1] - A[1]) * k, B[2] - (B[2] - A[2]) * k, fx, fz, 0.75, 0.62, c);
+      }
+      // spandrel column from the arch up to the soffit
+      if (i % 2 === 0 && hA + 0.6 < -2.9) {
+        this.pt(i, l, hA + 0.55, A, 0);
+        this.pt(i, l, -2.2, B, 0);
+        if (bone) this.prism(A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.2, 0.2, pal.white);
+        else this.sPrism(i, l, NEON_KIND_SOLID, A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.28, 0.28, h % 2 ? pal.asph : pal.accent);
+      }
+    }
+    // bone: a rib bracing both arches every 4th row (the bridge is a giant spine)
+    if (bone && i % 4 === 0) {
+      this.pt(i, e * 0.55, hA - 0.2, A, 0);
+      this.pt(i, -e * 0.55, hA - 0.2, B, 0);
+      this.prism(A[0], A[1], A[2], B[0], B[1], B[2], fx, fz, 0.25, 0.3, mulc(pal.white, 0.93));
+    }
+  }
+  private TA = [0, 0, 0];
+  private TB = [0, 0, 0];
+
+  /** R02: icicles hanging off both deck edges of an ice bridge (styled mesh, ice look). */
+  private icicles(i: number): void {
+    const r = this.r, e = this.a2At(i), nb = this.out.neon;
+    const A = this.TA;
+    for (const side of [1, -1]) {
+      for (let q = 0; q < 2; q++) {
+        const h = hash32(this.salt, i, 700 + q * 3 + side);
+        const s = this.sOf(i) + (q + 0.2 + (h % 100) / 170) * r.ds * 0.5;
+        const len = 0.5 + ((h >>> 8) % 1000) / 420;
+        this.ptS(s, side * (e + 0.4 + ((h >>> 20) % 40) / 100), -2.15, A, 0);
+        nb.setExt(this.sOf(i), side * e, this.a1At(i), this.sc(NEON_KIND_SOLID, false, 2));
+        const w = 0.12 + len * 0.04;
+        const x = A[0], y = A[1], z = A[2], ty = y - len;
+        const c = C_ICE;
+        nb.tri(x + w, y, z, x, y, z + w, x, ty, z, c[0], c[1], c[2]);
+        nb.tri(x, y, z + w, x - w, y, z, x, ty, z, c[0], c[1], c[2]);
+        nb.tri(x - w, y, z, x, y, z - w, x, ty, z, c[0], c[1], c[2]);
+        nb.tri(x, y, z - w, x + w, y, z, x, ty, z, c[0], c[1], c[2]);
+      }
+    }
+  }
+
+  /** R02: chain height above the deck at sample k (towers at the supports, lowest mid-bay). */
+  private chainY(k: number): number {
+    if (!this.bayOf(k)) return CHAIN_H;
+    const a = this.bay[0], b = this.bay[1];
+    const u = (k - a) / Math.max(1, b - a);
+    return CHAIN_LOW + (CHAIN_H - CHAIN_LOW) * (2 * u - 1) * (2 * u - 1);
+  }
+
+  /**
+   * R02: one row of a chain bridge (styled mesh, plank look, swaying in the wind with the plank deck): dark timber
+   * underside + edge beams, a chain handrail on iron posts, hangers up to the two main chains slung between towers.
+   */
+  private chainDeckRow(i: number): void {
+    const r = this.r, nb = this.out.neon, pal = this.pal;
+    const wood = this.style.look === 'plank' ? pal.accent : rgb(0x3e2a1a);
+    this.swayOn = true;
+    const code = this.sc(NEON_KIND_SOLID, false, 4);
+    const eA = this.a2At(i), eB = this.a2At(i + 1);
+    // underside (faces down)
+    const prev = this.cv;
+    this.cv = wood;
+    this.nCorner(0, i, eA + 0.3, -0.45, 0, code);
+    this.nCorner(1, i, -eA - 0.3, -0.45, 0, code);
+    this.nCorner(2, i + 1, -eB - 0.3, -0.45, 0, code);
+    this.nCorner(3, i + 1, eB + 0.3, -0.45, 0, code);
+    nb.quadX(this.NP, this.NC, this.NE);
+    this.cv = prev;
+    const T = this.t3, fx = r.tx[i], fz = r.tz[i];
+    for (const side of [1, -1]) {
+      this.neonTube(i, i + 1, (k) => side * (this.a2At(k) + 0.25), -0.2, 0.25, 0.22, NEON_KIND_SOLID, wood, true, 4);
+      this.neonTube(i, i + 1, (k) => side * (this.a2At(k) + 0.45), 1.0, 0.04, 0.04, NEON_KIND_SOLID, C_IRON, true, 4);
+      this.neonTube(i, i + 1, (k) => side * (this.a2At(k) + 0.6), (k) => this.chainY(k), 0.09, 0.09, NEON_KIND_SOLID, C_IRON, true, 4);
+      if (i % 2 === 0) {
+        this.pt(i, side * (eA + 0.45), 0.5, T, 0);
+        this.sBox(i, side * eA, NEON_KIND_SOLID, T[0], T[1], T[2], fx, fz, 0.06, 0.5, 0.06, C_IRON, 4);
+        const cy = this.chainY(i);
+        if (cy > 1.2) {
+          this.pt(i, side * (eA + 0.6), cy / 2, T, 0);
+          this.sBox(i, side * eA, NEON_KIND_SOLID, T[0], T[1], T[2], fx, fz, 0.03, cy / 2, 0.03, C_IRON, 4);
+        }
+      }
+    }
+    this.swayOn = false;
+  }
+
+  /** R02: chain-bridge towers at every support this chunk owns: twin posts, a cross beam, lanterns on top. */
+  private chainTowers(plan: BridgePlan): void {
+    const r = this.r, g = this.out.main, pal = this.pal, T = this.t3;
+    for (const run of plan.runs) {
+      for (let k = 0; k < run.supRow.length; k++) {
+        const j = run.supRow[k];
+        if (j < this.i0 || j > this.i1 || (j === this.i1 && j !== r.n) || run.supKind[k] === SUP_ANCHOR) continue;
+        const pj = run.supPier[k];
+        this.setTag(pj >= 0 && this.bp && run.breakable ? PIER_TAG + pj : -1);
+        const e = this.a2At(j), fx = r.tx[j], fz = r.tz[j];
+        const post = this.style.look === 'plank' ? pal.post : rgb(0x5a4030);
+        for (const side of [1, -1]) {
+          this.pt(j, side * (e + 0.6), (CHAIN_H + 0.2) / 2, T, 0);
+          g.box(T[0], T[1], T[2], fx, fz, 0.32, (CHAIN_H + 1.2) / 2, 0.32, post, 0, false);
+          this.pt(j, side * (e + 0.6), CHAIN_H + 1.05, T, 0);
+          this.sBox(j, side * e, NEON_KIND_LAMP, T[0], T[1], T[2], fx, fz, 0.2, 0.26, 0.2, pal.glow, 4);
+        }
+        this.pt(j, 0, CHAIN_H + 0.35, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, e + 0.95, 0.3, 0.32, post, 0, false);
+      }
+    }
+    this.setTag(-1);
   }
 
   private pier(i: number, seg = -1): void {
@@ -1281,6 +1491,16 @@ export class ChunkBuilder {
         if (this.neon && hgt > 6) this.neonBox(i, 0, cx, cy + hgt / 2 - 1.1, cz, fx, fz, cw + 0.05, 0.14, cw + 0.05);
         if (water) g.box(cx, Math.max(ground + 1, (wl === wl ? wl : CONFIG.world.waterLevel) - 0.6), cz, fx, fz, cw + 0.08, 1.2, cw + 0.08, pal.pierWet);
         this.out.cols.push({ type: 'cuboid', c: [cx, cy, cz], h: [cw, hgt / 2, cw], fx, fz, pitch: 0, tag: TAG_CONCRETE, ...(seg >= 0 ? { seg } : {}) });
+      }
+      // R02 timber trestles: X-bracing between the twin columns, every 8 m up
+      if (this.style.bridge === 'plank' && !this.minor && hgt > 5) {
+        const l = e * 0.45;
+        const x0 = x + fz * l, z0 = z - fx * l, x1 = x - fz * l, z1 = z + fx * l;
+        for (let y0 = ground + 1; y0 + 4 < top - 1.4; y0 += 8) {
+          const y1 = Math.min(top - 1.4, y0 + 7);
+          this.prism(x0, y0, z0, x1, y1, z1, fx, fz, 0.18, 0.14, pal.pier);
+          this.prism(x1, y0, z1, x0, y1, z0, fx, fz, 0.18, 0.14, pal.pier);
+        }
       }
     }
   }
@@ -1616,6 +1836,7 @@ export class ChunkBuilder {
       const s = this.sOf(i);
       const near = (f.lightsA && s < 650) || (f.lightsB && s > r.L - 650);
       if (!near || r.kind[i] === K_TUNNEL || r.kind[i] === K_GALLERY) continue;
+      if (this.style.bridge === 'chain' && r.kind[i] === K_BRIDGE) continue; // R02: the towers' lanterns light it
       this.rowTag(i); // S08: lamps on a breakable deck fall with it
       const fx = r.tx[i], fz = r.tz[i];
       // R02: the style's lamps (lollipops, crystal crowns, glowing mushrooms) stand on both verges

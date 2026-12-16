@@ -2,7 +2,7 @@ import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import type { Highways } from '../../highway/Highways';
 import { edgesNearRect, getNode, type EdgeRef } from '../../highway/net/lattice';
-import { K_ROAD, laneStart, laneWOf, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from '../../highway/net/route';
+import { K_BRIDGE, K_ROAD, laneStart, laneWOf, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from '../../highway/net/route';
 import { roadStyleAt } from '../../highway/net/terrainSample';
 import { ROAD_STYLE_PRESETS, roadStyle, styleWord } from '../../highway/style/styles';
 import { BIOMES } from '../../terrain/biomes/registry';
@@ -62,14 +62,24 @@ function nearestStyleSite(ctx: GameContext, style: string, ax: number, az: numbe
   return best;
 }
 
-/** The nearest routed road of a style (any class but spurs) within maxD: route, station, distance. */
-function nearestRouted(hw: Highways, style: string, ax: number, az: number, maxD: number): { r: EdgeRoute; s: number; d: number } | null {
+/** The longest bridge span of a route ≥ 40 m (R02: `drive style crystal bridge`), or null. */
+function bridgeSpan(r: EdgeRoute): { s0: number; s1: number } | null {
+  let best: { s0: number; s1: number } | null = null;
+  for (const sp of r.spans) if (sp.kind === K_BRIDGE && sp.s1 - sp.s0 >= 40 && (!best || sp.s1 - sp.s0 > best.s1 - best.s0)) best = sp;
+  return best;
+}
+
+/** The nearest routed road of a style (any class but spurs) within maxD: route, station, distance (bridge: a route
+ * with a bridge, the station 140 m before its longest span). */
+function nearestRouted(hw: Highways, style: string, ax: number, az: number, maxD: number, bridge = false): { r: EdgeRoute; s: number; d: number } | null {
   let best: { r: EdgeRoute; s: number; d: number } | null = null;
   for (const r of hw.trafficRoutes()) {
     if (r.L < 300 || roadStyle(r.style).id !== style) continue;
+    const sp = bridge ? bridgeSpan(r) : null;
+    if (bridge && !sp) continue;
     for (let i = 0; i <= r.n; i += 4) {
       const d = len2(r.x[i] - ax, r.z[i] - az);
-      if (d < maxD && (!best || d < best.d)) best = { r, s: i * r.ds, d };
+      if (d < maxD && (!best || d < best.d)) best = { r, s: sp ? Math.max(0, sp.s0 - 140) : i * r.ds, d };
     }
   }
   return best;
@@ -108,12 +118,15 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
   const want = word ? styleWord(word) : '';
   if (!want) return `error: drive style <${Object.keys(ROAD_STYLE_PRESETS).join('|')}> [speed N [kmh]] · e.g. drive style neon speed 70`;
   const st = roadStyle(want);
+  const wantBridge = rest.includes('bridge');
   const { ax, az, yaw } = me(ctx);
-  const near = nearestRouted(hw, want, ax, az, 8000);
+  const near = nearestRouted(hw, want, ax, az, 8000, wantBridge);
   if (near) {
     const r = near.r;
-    const s = clearStation(r, near.s);
-    const side = sideFor(r, s, yaw);
+    const s = wantBridge ? near.s : clearStation(r, near.s);
+    // onto a bridge: drive TOWARD the span
+    const sp = wantBridge ? bridgeSpan(r) : null;
+    const side = sp ? (sp.s0 >= s ? 1 : -1) : sideFor(r, s, yaw);
     intoCar(ctx);
     let done = false;
     const go = () => {
@@ -140,9 +153,11 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
   let edges: EdgeRef[] = [];
   let k = 0;
   let pick: EdgeRef | null = null;
-  let pd = Infinity;
   let gen: Generator<void, EdgeRoute | null> | null = null;
   let route: EdgeRoute | null = null;
+  // candidates by distance (bridge: route them in turn until one has a bridge)
+  const cands: { e: EdgeRef; d: number }[] = [];
+  let ci = 0;
   const fail = (why: string) => {
     farBusy = false;
     ctx.events.emit('toast', { text: `${st.icon} ${why}`, ms: 3000 });
@@ -163,18 +178,29 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
           if (!A || !B) continue;
           const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
           if (roadStyle(roadStyleAt(mx, mz)).id !== want) continue;
-          const d = len2(mx - site.x, mz - site.z);
-          if (d < pd) {
-            pd = d;
-            pick = e;
-          }
+          cands.push({ e, d: len2(mx - site.x, mz - site.z) });
         }
         if (k < edges.length) return false;
-        if (!pick) return fail(`no highway of that style found around the ${site.key} biome yet`);
+        if (!cands.length) return fail(`no highway of that style found around the ${site.key} biome yet`);
+        cands.sort((a, b) => a.d - b.d);
+        phase = 4;
+        return false;
+      }
+      if (phase === 4) {
+        // next candidate (bridges: up to 10 tries)
+        if (ci >= cands.length || ci >= (wantBridge ? 10 : 1)) {
+          if (!route) return fail('that highway could not be routed');
+          phase = 3;
+          return false;
+        }
+        pick = cands[ci++].e;
         const cached = peekRoute(pick.key);
         if (cached) {
-          route = cached;
-          phase = 3;
+          if (!route) route = cached;
+          if (!wantBridge || bridgeSpan(cached)) {
+            route = cached;
+            phase = 3;
+          }
         } else {
           gen = routeGen(pick.key);
           phase = 2;
@@ -185,9 +211,13 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
         while (performance.now() - t0 < 2) {
           const r = gen.next();
           if (r.done) {
-            route = r.value;
-            storeRoute(pick!.key, route);
-            phase = 3;
+            const got = r.value;
+            if (got) storeRoute(pick!.key, got);
+            if (got && !route) route = got;
+            if (got && (!wantBridge || bridgeSpan(got))) {
+              route = got;
+              phase = 3;
+            } else phase = 4;
             break;
           }
         }
@@ -196,13 +226,14 @@ export function driveStyle(ctx: GameContext, hw: Highways, rest: string[], speed
       if (phase === 3) {
         if (!route) return fail('that highway could not be routed');
         const r = route;
-        const s = clearStation(r, r.L / 2);
+        const span = wantBridge ? bridgeSpan(r) : null;
+        const s = span ? Math.max(30, span.s0 - 140) : clearStation(r, r.L / 2);
         const lanes = lanesAt(r, s);
         const laneIdx = Math.max(0.5, Math.min(lanes - 0.5, Math.round(lanes / 2) - 0.5));
         const l = laneStart(r.cls) + laneIdx * laneWOf(r.cls);
         const i = Math.max(0, Math.min(r.n, Math.round(s / r.ds)));
         const px = r.x[i] - r.tz[i] * l, pz = r.z[i] + r.tx[i] * l;
-        const yawGo = Math.atan2(r.tx[i], r.tz[i]);
+        const yawGo = Math.atan2(r.tx[i], r.tz[i]); // +s: toward the span when it is ahead
         farBusy = false;
         intoCar(ctx);
         tp.go({ name: `${st.name} · ${r.desc.a.name || r.desc.a.key} → ${r.desc.b.name || r.desc.b.key}`, icon: st.icon, ax: px, az: pz }, { alt: 'ground', speed, yaw: yawGo });
