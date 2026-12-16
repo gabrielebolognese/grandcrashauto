@@ -75,8 +75,6 @@ export class LightningOutcomes {
   private tmpT: StrikeTarget = { kind: 'ground', sub: 'ground', position: new THREE.Vector3(), height: 0, score: 0, ref: null };
   private lightsT = 0;
   private lightsSaved: 'off' | 'low' | 'high' | null | undefined = undefined;
-  /** `lightning strike tree` probes the forest first: the trees it already felled (position + count). */
-  private pendingTree = { x: 0, z: 0, n: 0, t: -1 };
   time = 0;
   people = 0;
   cars = 0;
@@ -99,8 +97,11 @@ export class LightningOutcomes {
   apply(t: StrikeTarget, sup: boolean, source: string): number {
     const { ctx } = this;
     const p = t.position;
-    const gy = this.S.targeting.ground(p.x, p.z);
-    const low = t.kind !== 'plane' && t.kind !== 'water' && p.y - gy < 7;
+    // a tree takes the bolt in its crown and the current comes down the trunk: people sheltering under it get the
+    // side flash, the burn figure spreads from its foot
+    const tree = t.sub === 'tree';
+    const gy = tree ? p.y - t.height : this.S.targeting.ground(p.x, p.z);
+    const low = t.kind !== 'plane' && t.kind !== 'water' && (tree || p.y - gy < 7);
     if (this.heroAbsorbs(p)) return TOOK.HERO;
     let took = 0;
     _g.set(p.x, gy, p.z);
@@ -109,9 +110,9 @@ export class LightningOutcomes {
       this.carHit(p, t.sub === 'playercar', sup);
       took |= TOOK.CAR;
     }
-    if (t.sub === 'ground') {
+    if (t.sub === 'ground' || tree) {
       took |= TOOK.TREES;
-      this.treeHit(_g, sup);
+      this.treeHit(_g, sup, tree ? t.height : 0);
     }
     if (low) {
       const wet = ctx.env.weather?.wetness ?? 0;
@@ -257,27 +258,28 @@ export class LightningOutcomes {
   }
 
   // ───────────────────────────── trees ─────────────────────────────
-  /** `lightning strike tree` already felled these (probe) — the bolt that follows sets them on fire. */
-  notePendingTree(x: number, z: number, n: number): void {
-    this.pendingTree.x = x;
-    this.pendingTree.z = z;
-    this.pendingTree.n = n;
-    this.pendingTree.t = this.time;
-  }
-
-  private treeHit(g: THREE.Vector3, sup: boolean): void {
+  /**
+   * Trees: `h` > 0 = a bolt into the crown of a tree of that height standing at `g` (its foot): the current spirals
+   * down the trunk, the sap flashes to steam and bursts the bark off, and the tree splits and topples ACROSS the view,
+   * charred, its foot on fire. `h` = 0 = an open-ground strike in a forest: every tree around it goes down.
+   */
+  private treeHit(g: THREE.Vector3, sup: boolean, h: number): void {
     const { ctx } = this;
     let n = 0;
-    const pt = this.pendingTree;
-    if (pt.n > 0 && this.time - pt.t < 3 && Math.hypot(pt.x - g.x, pt.z - g.z) < 4) {
-      n = pt.n;
-      pt.n = 0;
-    } else {
-      try {
-        n = ctx.terrain?.blastTrees?.(g, sup ? 12 : LC.treeRadius) ?? 0;
-      } catch {
-        n = 0;
-      }
+    try {
+      if (h > 0) {
+        // terrain.blastTrees topples trees AWAY from its centre: put the centre just beside the trunk, so the struck
+        // tree falls sideways across the line of sight (the full arc reads on screen) instead of at / away from you
+        const cam = ctx.engine.camera.position;
+        const dx = g.x - cam.x, dz = g.z - cam.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const side = Math.random() < 0.5 ? 0.6 : -0.6;
+        _a.set(g.x + (dz / d) * side, g.y, g.z - (dx / d) * side);
+        n = ctx.terrain?.blastTrees?.(_a, sup ? LC.treeSuperRadius : LC.treeHitRadius) ?? 0;
+        this.trunkScar(g, h, sup);
+      } else n = ctx.terrain?.blastTrees?.(g, sup ? LC.treeSuperRadius : LC.treeRadius) ?? 0;
+    } catch {
+      n = 0;
     }
     if (n <= 0) return;
     this.trees += n;
@@ -285,18 +287,59 @@ export class LightningOutcomes {
     const fire = (ctx as unknown as { fire?: FireLike }).fire;
     if (fire?.ignite) fire.ignite(g, LC.treeFireRadius * k, 1);
     else ctx.fx.fuelFire?.({ position: g, size: 2.6 * k, duration: 26, onWater: false });
-    // the split trunk: scorched ground, bark chips flying, embers from the crown
+    // the split trunk: scorched ground, bark chips flying off the trunk, embers + smoke from the crown
+    const top = Math.max(5, h * 0.9);
     ctx.fx.scorch?.(g, UP, 3.5 * k);
-    this.barkChips(g, Math.round((sup ? 40 : 24) * (lowQ(ctx) ? 0.5 : 1)));
-    ctx.fx.sparks(_v.copy(g).setY(g.y + 5), UP, 1.3);
-    ctx.fx.smoke(_v.copy(g).setY(g.y + 3), 1.2);
-    this.lastText = `${n} tree${n === 1 ? '' : 's'} split and burning`;
+    this.barkChips(g, Math.round((sup ? 40 : 24) * (lowQ(ctx) ? 0.5 : 1)), Math.max(6, h * 0.85));
+    ctx.fx.sparks(_v.copy(g).setY(g.y + top), UP, 1.3);
+    ctx.fx.smoke(_v.copy(g).setY(g.y + Math.max(3, h * 0.6)), 1.2);
+    if (h > 0) {
+      this.blueSparks(_v.copy(g).setY(g.y + top), lowQ(ctx) ? 8 : 18, 11);
+      this.lastText = n === 1 ? 'tree split by the bolt: down, charred and burning' : `tree split by the bolt: ${n} trees down, charred and burning`;
+    } else this.lastText = `${n} tree${n === 1 ? '' : 's'} split and burning`;
   }
 
-  private barkChips(p: THREE.Vector3, n: number): void {
+  /**
+   * The extra touch: the current races down the struck trunk as a glowing blue-white spiral (the scar a real bolt
+   * rips into the bark), the sap boils and the trunk bursts in a puff of steam with a crack. Glow pool: 0 draw calls.
+   */
+  private trunkScar(g: THREE.Vector3, h: number, sup: boolean): void {
+    const { ctx } = this;
+    const mid = _w.set(g.x, g.y + h * 0.45, g.z);
+    ctx.fx.steam?.(mid, (sup ? 3.2 : 2.2) * Math.min(1.4, h / 9));
+    ctx.events.emit('lightning.sfx', { kind: 'pop', position: mid, radius: sup ? 3.5 : 2.2 });
+    const k = fxKit(ctx);
+    if (!k) return;
+    const s = k.s;
+    const n = lowQ(ctx) ? 14 : 30;
+    const turns = rr(1.2, 2.2) * (Math.random() < 0.5 ? 1 : -1);
+    const a0 = Math.random() * Math.PI * 2;
+    const rad = 0.16 + h * 0.022; // a little outside the bark
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1); // 0 = crown, 1 = roots
+      const a = a0 + u * turns * Math.PI * 2;
+      s.reset();
+      s.x = g.x + Math.sin(a) * rad;
+      s.y = g.y + h * (0.92 - 0.9 * u);
+      s.z = g.z + Math.cos(a) * rad;
+      s.vx = Math.sin(a) * 0.6;
+      s.vz = Math.cos(a) * 0.6;
+      s.delay = u * 0.09;
+      s.life = rr(0.22, 0.4);
+      s.size0 = rr(0.55, 0.85) * (sup ? 1.4 : 1);
+      s.size1 = s.size0 * 0.4;
+      s.heat = 3.4;
+      s.cell = CELL.GLOW;
+      s.ramp = RAMP.SHOCK;
+      s.tint(0.62, 0.8, 1, 1);
+      k.glow.emit(s, k.time);
+    }
+  }
+
+  private barkChips(p: THREE.Vector3, n: number, top = 6): void {
     const k = fxKit(this.ctx);
     if (!k) {
-      this.ctx.fx.debrisBurst?.({ position: _v.copy(p).setY(p.y + 3), velocity: _w.set(0, 5, 0), count: 14, size: 0.5, kind: 'panel' });
+      this.ctx.fx.debrisBurst?.({ position: _v.copy(p).setY(p.y + top * 0.5), velocity: _w.set(0, 5, 0), count: 14, size: 0.5, kind: 'panel' });
       return;
     }
     const s = k.s;
@@ -305,7 +348,7 @@ export class LightningOutcomes {
       const sp = rr(4, 11);
       s.reset();
       s.x = p.x + Math.sin(ang) * 0.4;
-      s.y = p.y + rr(1.5, 6);
+      s.y = p.y + rr(1.5, top);
       s.z = p.z + Math.cos(ang) * 0.4;
       s.vx = Math.sin(ang) * sp;
       s.vy = rr(3, 9);
@@ -645,14 +688,11 @@ export class LightningOutcomes {
       j.x -= dx;
       j.z -= dz;
     }
-    this.pendingTree.x -= dx;
-    this.pendingTree.z -= dz;
   }
 
   clear(): void {
     for (const j of this.jobs) j.active = false;
     this.chainLeft = 0;
-    this.pendingTree.n = 0;
     this.resetCar();
   }
 }

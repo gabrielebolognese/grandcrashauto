@@ -5,9 +5,9 @@ import type { GameContext } from '../../game/contracts';
 import { SS } from './config';
 
 /** What a strike hit (the `strike` event's `target`). */
-export type StrikeKind = 'plane' | 'car' | 'npc' | 'structure' | 'water' | 'ground';
-/** Finer target class (outcomes). */
-export type StrikeSub = 'plane' | 'skyplane' | 'wreck' | 'playercar' | 'car' | 'crowd' | 'tower' | 'building' | 'destructible' | 'roof' | 'water' | 'ground';
+export type StrikeKind = 'plane' | 'car' | 'npc' | 'structure' | 'tree' | 'water' | 'ground';
+/** Finer target class (outcomes). 'tree' = a terrain scatter tree: position = its crown, height = the tree's. */
+export type StrikeSub = 'plane' | 'skyplane' | 'wreck' | 'playercar' | 'car' | 'crowd' | 'tower' | 'building' | 'destructible' | 'roof' | 'tree' | 'water' | 'ground';
 
 export interface StrikeTarget {
   kind: StrikeKind;
@@ -36,6 +36,12 @@ interface DamageLike {
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _o = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _tb = new THREE.Vector3();
+/**
+ * Trees are scored like everything else (height − 0.5·distance), so a tree farther than twice its height can never beat
+ * the open ground at the point (score 0): the scatter query never needs a wider circle than this (m).
+ */
+const TREE_REACH = 48;
 
 export function newTarget(): StrikeTarget {
   return { kind: 'ground', sub: 'ground', position: new THREE.Vector3(), height: 0, score: -Infinity, ref: null };
@@ -43,8 +49,8 @@ export function newTarget(): StrikeTarget {
 
 /**
  * Candidate scan for E03's storm strikes (exported for F05/E01/E08): the tallest thing near a random point,
- * score = height − 0.5 · horizontal distance, over towers, D01 destructibles, city buildings, sky-traffic planes,
- * the player car, crowds, open ground (one physics ray for roofs) and water.
+ * score = height − 0.5 · horizontal distance, over towers, D01 destructibles, city buildings, terrain trees
+ * (`terrain.treesNear`), sky-traffic planes, the player car, crowds, open ground (one physics ray for roofs) and water.
  */
 export class Targeting {
   private best = newTarget();
@@ -178,6 +184,9 @@ export class Targeting {
       }
     }
 
+    // terrain trees (T3 scatter: the best standing tree the player can see, by the same score; lake shores too)
+    this.tree(x, z, gy, Math.min(R, TREE_REACH), t);
+
     // towers (src/towers)
     const towers = (ctx.towers as unknown as { list?: TowerLike[] } | undefined)?.list;
     if (towers) {
@@ -294,6 +303,48 @@ export class Targeting {
     out.height = b.height;
     out.score = b.score;
     out.ref = b.ref;
+    return out;
+  }
+
+  /** The best scatter tree within `radius` of (x, z) LOCAL, considered as a target (bolt into its crown). */
+  private tree(x: number, z: number, gy: number, radius: number, t: StrikeTarget): void {
+    const terrain = this.ctx.terrain;
+    if (!terrain?.treesNear || !(radius > 0)) return;
+    let h = 0;
+    try {
+      h = terrain.treesNear(_o.set(x, gy, z), radius, _tb, 0.5);
+    } catch {
+      h = 0;
+    }
+    if (!(h > 0)) return;
+    const score = h - 0.5 * Math.hypot(_tb.x - x, _tb.z - z);
+    if (score <= this.best.score) return;
+    t.kind = 'tree';
+    t.sub = 'tree';
+    t.position.set(_tb.x, _tb.y + h, _tb.z); // the crown's tip (foot = position.y − height)
+    t.height = h;
+    t.score = score;
+    t.ref = null; // the struck tree is felled at impact: it can't be picked again (chains find the next one)
+    this.consider(t);
+  }
+
+  /** The tallest standing tree near (x, z) LOCAL as a strike target in `out` (crown, height), or null. */
+  treeAt(x: number, z: number, radius: number, out: StrikeTarget, distWeight = 0.5): StrikeTarget | null {
+    const terrain = this.ctx.terrain;
+    if (!terrain?.treesNear || !(radius > 0)) return null;
+    let h = 0;
+    try {
+      h = terrain.treesNear(_o.set(x, 0, z), radius, _tb, distWeight);
+    } catch {
+      h = 0;
+    }
+    if (!(h > 0)) return null;
+    out.kind = 'tree';
+    out.sub = 'tree';
+    out.position.set(_tb.x, _tb.y + h, _tb.z);
+    out.height = h;
+    out.score = h - 0.5 * Math.hypot(_tb.x - x, _tb.z - z);
+    out.ref = null;
     return out;
   }
 }

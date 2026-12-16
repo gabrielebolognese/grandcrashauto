@@ -22,10 +22,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     explode). Engines: fire → re-hit fans the fire → 3rd failure tears it off. Sky planes via
     `ctx.missiles.traffic` (TODO(P04)) or `missiles.damageSkyPlane` when it exists. Jolt torque + slow-mo on hits.
   - `Targeting.ts`: height − 0.5·distance over buildings (CityData), towers (`ctx.towers.list`), D01 `query`,
-    sky traffic, player car, crowds (`npcs.crowdSpots`), roof/parked-car ray, water, ground.
+    terrain trees (T3 `terrain.treesNear`, circle ≤ 48 m: a tree can't win beyond 2× its height), sky traffic, player
+    car, crowds (`npcs.crowdSpots`), roof/parked-car ray, water, ground. `treeAt(x, z, r, out, w)` = tree target.
+    Tree targets: kind = sub = `'tree'`, position = the crown's tip, height = the tree's (foot = y − height), ref null
+    (the struck tree is felled at impact, so chains / re-picks find the next one).
   - `Outcomes.ts`: car stall → 2nd hit explodes (`game.explodeOrReset`), crowds (`npcs.xray?` + NpcSystem hook),
     towers (30 % top blows via legacy `explosion` event), roofs, water ring (fx glow pool) + stunned fish, ground
-    fulgurite (fx decal pool) + trees split & burning (`terrain.blastTrees` + `fx.fuelFire`), radial shock.
+    fulgurite (fx decal pool) + trees split & burning (`terrain.blastTrees` + `fx.fuelFire`), radial shock;
+    `case 'tree'`: crown sparks, ground effects at the foot (F05 takes the felling via TOOK.TREES).
   - `commands.ts`: `lightning strike|magnet|rate|sprite|status`; agent words arrive lowercased (part names mapped back).
   - Hooks in other lanes' files: `src/world/env/Environment.ts` (`addFlash`, `stormEffective`,
     `suppressAmbientLightning` — the W07 names; T3 replaces them with W07), `src/npc/NpcSystem.ts` (`strike` event
@@ -41,7 +45,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `Outcomes.ts`: people via the `lightning.zap` event (NpcSystem T4 hook lists pelvis positions → XRay skeletons,
     then knocks), car electrics (sparks ×3, alarm via `lightning.sfx` → Audio T4 hook, lights/turbo via PlayerVehicle
     internals until T6's `vehicle.zap`), trees (blastTrees + D05 `fire.ignite` / fuelFire + bark chips), hero
-    (`hero.charge?(1)` + aura), Lichtenberg burn figure (glow + decal pools), chains (`Targeting.pick` `exclude`),
+    (`hero.charge?(1)` + aura), Lichtenberg burn figure (glow + decal pools), chains (`Targeting.pick` `exclude`;
+    trees continue a chain but never start one), tree hits (`treeHit(foot, sup, h)`: blastTrees centred 0.6 m BESIDE
+    the trunk so it topples across the view + `trunkScar` spiral of current down the trunk, steam + pop; slow-mo < 60 m),
     blasts (F01 `fx.blast` tier small/medium, ball = style 'neon'; fallback explosionEx + legacy event).
   - `BallLightning.ts` (≤ 2 orbs, glow pool + pooled fx light), `XRay.ts` (1 InstancedMesh, +1 draw while visible).
   - Uses landed APIs: C01 `npcs.xray` (dark bodies), T6 `vehicle.stall` (E03; F05 then leaves the headlights alone and
@@ -98,7 +104,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - When W07 lands: delete the E03 hook in Environment.ts if W07 provides the same names (it should).
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
-- F05: ask T3 for `terrain.treesNear?` (strike tree probes with blastTrees now), T6 for `vehicle.zap?(s)`.
+- F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).
 - F06 (later, this lane): register `lightning.burst` → `ctx.features.lightning.burst(5, 10)`; set `chaosRate`.
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
 - F06 (this lane): register meteors with `registerChaosEvent` (drop around the player / `shower`), lightning burst.

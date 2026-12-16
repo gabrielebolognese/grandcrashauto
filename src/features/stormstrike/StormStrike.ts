@@ -329,9 +329,11 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
     if (o.exact) return this.boltToTarget(o.exact, superbolt, o.from ?? null, o.crawler ?? false, o.source ?? 'api');
     // a world point: what is there?
     const t = this.tmpT;
-    if (o.target) {
+    if (o.target === 'tree' && this.targeting.treeAt(o.to.x, o.to.z, 30, t)) {
+      // the tallest tree near the point takes it (crown hit)
+    } else if (o.target) {
       const gy = this.targeting.ground(o.to.x, o.to.z);
-      t.kind = o.target;
+      t.kind = o.target === 'tree' ? 'ground' : o.target;
       t.sub = o.target === 'car' ? 'car' : o.target === 'npc' ? 'crowd' : o.target === 'structure' ? 'roof' : o.target === 'water' ? 'water' : 'ground';
       t.position.copy(o.to);
       t.height = Math.max(0, o.to.y - gy);

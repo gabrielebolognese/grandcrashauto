@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 72 · 2026-12-16
+Endpoint version: 73 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -621,8 +621,8 @@ your plane, blue St. Elmo's fire crawls over the wingtips, nose and fin for ~1.5
 grows down from the clouds as a stepped leader, then flashes 3–5 times, lights the whole sky and clouds, and the
 thunder follows by distance. 1 in 30 is a violet **superbolt**: twice as wide, hits two parts, and on a plane that has
 soaked up enough charge it blows the fuel tank. On the ground: cars stall (a second hit blows them up), people are
-knocked flying, tower tops blow off, roofs spark and smoke, water flashes a blue ring with stunned fish jumping, trees
-split and burn, open ground gets a glassy scorch. Spider bolts crawl along the cloud base, and above 3 km red sprites
+knocked flying, tower tops blow off, roofs spark and smoke, water flashes a blue ring with stunned fish jumping, in
+forests the tallest tree takes the bolt in its crown, splits and topples charred, open ground gets a glassy scorch. Spider bolts crawl along the cloud base, and above 3 km red sprites
 flicker over the storm.
 
 Commands (`gca.do("…")`):
@@ -806,7 +806,10 @@ close, a long roll when far). What a bolt does on the ground:
   they are flung limp in every direction, smoking. Close hits dip into slow-mo.
 - **Cars**: a spark shower pours off the car, the alarm wails, 1 in 4 catches fire, 1 in 10 blows up. Your own car:
   the headlights pop and die for 5 s, the turbo charge is gone (and E03 stalls it; a second hit blows it up).
-- **Trees** (outside the city): the tree splits, burns and sheds bark chips.
+- **Trees** (outside the city): bolts go for the tallest tree near where they land (storm bolts too). A blue-white
+  spiral of current races down the trunk, the sap boils and the bark bursts off in a puff of steam with a crack, then
+  the tree splits and topples sideways across your view, charred black, its foot on fire. People sheltering under it
+  get the side flash. A superbolt flattens a charred clearing (12 m). In a chain, the bolt jumps treetop to treetop.
 - **The ground**: a glowing Lichtenberg burn figure (a branching fern of embers) races out over the ground and cools
   to a dark scar; on wet roads it is a blue-white flicker of current skittering over the puddles.
 - **The hero**: absorbs the bolt, ki fully charged, crackling aura for 3 s.
@@ -825,7 +828,8 @@ Commands (`gca.do("…")`, same `lightning` command as E03):
 - `lightning strike crowd` — the nearest crowd (within 1.5 km): x-ray, then they fly.
 - `lightning strike car` — your car when you drive (E03), else the nearest parked / traffic car within 300 m;
   `lightning strike parked` always takes the nearest other car.
-- `lightning strike tree` — a tree ahead of you (forests outside the city; errors in the city).
+- `lightning strike tree` — the tallest tree ahead of you (searched 20–140 m where the camera looks, then 60–320 m
+  ahead, then all around within 320 m); replies `bolt into a 12 m tree 85 m away`. Errors in the city (no trees).
 - `lightning strike me` — as the hero: absorbed, ki charged (otherwise E03's: your plane / car / beside you).
 - All E03 targets still work: `here`, `crosshair`, `plane [part] [nowarn]`, `sky [id]`, `<x> <z>`; add `super`.
 - `lightning ball [ahead N | here | <x> <z>]` — ball lightning (default 30 m ahead, crossing the view; `here` rolls
@@ -838,9 +842,12 @@ Commands (`gca.do("…")`, same `lightning` command as E03):
 God menu: Tab / GOD / ☰ → Chaos → Lightning: "Lightning around me", strikes per minute, Ball lightning, Lightning
 burst. Spawn → Disasters → Ball lightning (U repeats at the crosshair).
 
+Strike events: `strike.target` can now be `tree` (the bolt ends in the crown; `lightning status` → `lastTarget: "tree"`).
+
 Scene (night storm at the concert, ~20 s):
 `night; weather storm; teleport concert; wait 3; lightning strike crowd; wait 4; lightning strike parked; wait 3; lightning ball ahead 30; wait 7`.
 Highway variant (clear sky): `lightning around on rate 20; wait 30`.
+Forest scene (~15 s, any terrain forest outside the city): `night; weather storm; lightning strike tree; wait 4; lightning strike tree super; wait 6`.
 
 ### F08 · Slow-mo (bullet time)
 
@@ -1282,6 +1289,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v73 · 2026-12-16:** Bolts now hit the tallest tree nearby (storms, Lightning around me, chains). A blue spiral of current races down the trunk, the bark bursts off in steam, and the tree splits and falls sideways across your view, charred and burning. Try it in any forest outside the city with `lightning strike tree` (add `super` to flatten a charred clearing).
 
 - **v72 · 2026-12-16:** Rockets, seekers, grenades, sticky bombs and bombs now go through the cinematic blast with their real push and damage (rockets throw cars like a car explosion, bombs like a tanker) and a pinned fireball: rockets/grenades/sticky = medium shader fireball, seekers/bombs = bigger 8.5 m one. Try it: weapon wheel (Z) → Rocket launcher, fire at a parked car.
 

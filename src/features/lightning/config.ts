@@ -43,8 +43,15 @@ export const LC = defineFeatureConfig('lightning', {
   /** Cars within this radius of a strike count as hit (m). */
   carRadius: 5,
   // ── trees ──
+  /** Open-ground strikes in a forest fell (charred) every tree this close (m). */
   treeRadius: 5,
+  /** A bolt into a tree's crown (E03 Targeting / `lightning strike tree`): the struck tree + its neighbours this close. */
+  treeHitRadius: 3,
+  /** Superbolts fell a charred clearing this wide (m; ≤ 16 so the trees topple instead of vanishing). */
+  treeSuperRadius: 12,
   treeFireRadius: 6,
+  /** Close tree hits (camera within this many m) dip into slow-mo as the tree splits. */
+  treeSlowMoRange: 60,
   // ── hero ──
   heroRadius: 5,
   heroAuraS: 3,

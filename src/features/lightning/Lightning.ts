@@ -41,6 +41,8 @@ export interface LightningApi {
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _t: StrikeTarget = { kind: 'ground', sub: 'ground', position: new THREE.Vector3(), height: 0, score: 0, ref: null };
+/** `lightning strike tree` search circles: (distance ahead, radius) pairs, nearest first (m). */
+const TREE_PROBES = [80, 60, 190, 130, 0, 320];
 
 /**
  * F05 · Lightning strikes (T4). On top of E03's strike core (ctx.features.stormstrike): the "around me" scheduler,
@@ -174,16 +176,18 @@ export class Lightning implements FeatureSystem, LightningApi {
     }
     // chains: a tower / pylon / tall structure struck while the sky is busy (around me ≥ 15/min) jumps to the next
     // tall thing within 60 m (roofs included), up to 3 hops. City roofs don't START chains (they are everywhere).
+    // Trees carry a chain on (tower → treetop → treetop through a forest; the struck one is already down) but never
+    // start one (forests are everywhere).
     const starts = t.sub === 'tower' || t.sub === 'destructible';
     if (source === 'chain') {
-      if ((starts || t.sub === 'building') && this.outcomes.chainLeft > 0) this.outcomes.chain(t, this.outcomes.chainLeft);
+      if ((starts || t.sub === 'building' || t.sub === 'tree') && this.outcomes.chainLeft > 0) this.outcomes.chain(t, this.outcomes.chainLeft);
     } else if (starts && this.am.on && this.am.rate >= LC.chainMinRate) this.outcomes.chain(t, Math.round(LC.chainHops));
-    // ball lightning: 1 in 30 ground-level strikes you can see
-    if ((t.kind === 'ground' || t.kind === 'npc' || t.kind === 'car') && d < 600 && Math.random() < LC.ballChance) {
+    // ball lightning: 1 in 30 ground-level strikes you can see (snapped to the ground: a tree's orb rolls from its foot)
+    if ((t.kind === 'ground' || t.kind === 'npc' || t.kind === 'car' || t.kind === 'tree') && d < 600 && Math.random() < LC.ballChance) {
       this.balls.spawn(_v.copy(p).setY(p.y), null);
     }
-    // the big moments get slow-mo: people thrown or a car fried close to the camera
-    const big = (took & 1) !== 0 || t.sub === 'car' || t.sub === 'playercar';
+    // the big moments get slow-mo: people thrown, a car fried or a tree split close to the camera
+    const big = (took & 1) !== 0 || t.sub === 'car' || t.sub === 'playercar' || (t.sub === 'tree' && d < LC.treeSlowMoRange);
     if (big && d < LC.slowMoRange && this.time - this.slowT > LC.slowMoCooldown && ctx.game.state === 'driving') {
       this.slowT = this.time;
       try {
@@ -227,42 +231,28 @@ export class Lightning implements FeatureSystem, LightningApi {
     return S.strike({ to: _t.position, exact: _t, superbolt: sup, source: 'command' }) ? '' : 'error: no bolt slot free';
   }
 
-  /** A bolt into the trees ahead (terrain forests; the city has none). */
+  /**
+   * A bolt into the tallest tree ahead (terrain forests; the city has none): T3's `terrain.treesNear` over a circle
+   * where the camera looks, then a wider one, then all around you. The tree splits, topples charred and burns.
+   */
   strikeTree(sup = false): string {
     const { ctx, S } = this;
     if (!S) return 'error: lightning not ready';
-    const blast = ctx.terrain?.blastTrees;
-    if (!blast) return 'error: no trees in this world';
-    // TODO(F05→T3): terrain.treesNear query; until then probe points ahead (the probe fells the trees the bolt hits)
+    if (!ctx.terrain?.treesNear) return 'error: no trees in this world';
     S.playerPos(_w);
     const cam = ctx.engine.camera;
     cam.getWorldDirection(_v);
     _v.y = 0;
     if (_v.lengthSq() < 1e-6) _v.set(0, 0, 1);
     _v.normalize();
-    const base = Math.atan2(_v.x, _v.z);
-    for (let i = 0; i < 16; i++) {
-      const a = base + rr(-0.9, 0.9) * (i < 8 ? 0.6 : 1.6);
-      const r = rr(30, i < 8 ? 120 : 260);
-      const x = _w.x + Math.sin(a) * r, z = _w.z + Math.cos(a) * r;
-      const gy = S.targeting.ground(x, z);
-      _t.position.set(x, gy, z);
-      let n = 0;
-      try {
-        n = blast.call(ctx.terrain, _t.position, sup ? 10 : LC.treeRadius + 1) ?? 0;
-      } catch {
-        n = 0;
-      }
-      if (n <= 0) continue;
-      this.outcomes.notePendingTree(x, z, n);
-      _t.kind = 'ground';
-      _t.sub = 'ground';
-      _t.height = 0;
-      _t.score = 0;
-      _t.ref = null;
-      return S.strike({ to: _t.position, exact: _t, superbolt: sup, source: 'command' }) ? `${n} tree${n === 1 ? '' : 's'} struck ${Math.round(r)} m ahead` : 'error: no bolt slot free';
+    for (let i = 0; i + 1 < TREE_PROBES.length; i += 2) {
+      const ahead = TREE_PROBES[i], r = TREE_PROBES[i + 1];
+      const t = S.targeting.treeAt(_w.x + _v.x * ahead, _w.z + _v.z * ahead, r, _t, 0.3);
+      if (!t) continue;
+      const dist = Math.round(Math.hypot(t.position.x - _w.x, t.position.z - _w.z));
+      return S.strike({ to: t.position, exact: t, superbolt: sup, source: 'command' }) ? `bolt into a ${Math.round(t.height)} m tree ${dist} m away` : 'error: no bolt slot free';
     }
-    return 'error: no trees ahead (drive out of the city, into a forest)';
+    return 'error: no trees within 320 m (drive out of the city, into a forest)';
   }
 
   /** A bolt into the nearest parked / traffic car (not yours) within 300 m. */
