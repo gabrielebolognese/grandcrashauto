@@ -447,3 +447,375 @@ export function scorch(kit: FxKit, pos: THREE.Vector3, normal: THREE.Vector3, si
   s.tint(0.05, 0.045, 0.04, 0.9);
   kit.decals.emit(s, kit.time);
 }
+
+// ═══════════════════════════════ F09 · huge water impacts ═══════════════════════════════
+
+/**
+ * F09 · spray CURTAIN: a crescent of tall water sheets thrown ahead of the impact (perpendicular to its travel, arc
+ * `arc` m long, ±70° round the horizontal velocity; a vertical hit makes a full ring). The sheets shoot up, HANG
+ * (heavy drag, weak gravity: ~hangS s near the top), then the curtain falls back as rain + droplets + rolling mist.
+ */
+export function curtain(kit: FxKit, pos: THREE.Vector3, vel: THREE.Vector3, arc: number, height: number, waterY: number, hangS: number): void {
+  const { s, wind } = kit;
+  const g = kit.gravity;
+  const now = kit.time;
+  const H = Math.min(220, Math.max(5, height));
+  const hs = len2(vel.x, vel.z);
+  const sp = vel.length();
+  // a steep hit throws a ring, a skimming one a crescent ahead of it
+  const ring = hs < 0.35 * sp || hs < 3;
+  const fx = ring ? 1 : vel.x / hs;
+  const fz = ring ? 0 : vel.z / hs;
+  const span = ring ? Math.PI : 1.22; // half angle
+  const rc = Math.max(2, arc / (2 * span));
+  const cs = kit.q * Math.min(3.2, 0.45 + arc / 60);
+  const cap = Math.floor(kit.main.capacity * 0.22);
+  const S = Math.min(5, 0.7 + H / 30);
+  const k = 1.15; // drag: the sheets stop near v0 / k
+  const hang = Math.max(0.6, hangS);
+  const hx = vel.x * 0.12, hz = vel.z * 0.12;
+  const nSheet = count(110, cs, cap);
+  for (let i = 0; i < nSheet; i++) {
+    const phi = (Math.random() * 2 - 1) * span;
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    const ox = fx * c - fz * sn;
+    const oz = fz * c + fx * sn;
+    // the middle of the crescent stands tallest
+    const tall = ring ? rnd(0.7, 1.0) : (0.55 + 0.45 * Math.cos(phi * 1.1)) * rnd(0.8, 1.0);
+    const r = rc * rnd(0.8, 1.12);
+    s.reset();
+    s.x = pos.x + ox * r;
+    s.y = waterY + 0.3;
+    s.z = pos.z + oz * r;
+    const up = H * tall * k * 1.08;
+    s.vx = hx + ox * up * 0.16;
+    s.vy = up;
+    s.vz = hz + oz * up * 0.16;
+    s.air(k, wind, g * 0.22);
+    s.floor = waterY - 0.3;
+    s.life = hang + rnd(1.3, 2.2);
+    s.delay = rnd(0, 0.15);
+    s.size0 = rnd(1.5, 2.5) * S;
+    s.size1 = rnd(6, 10) * S;
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.25;
+    s.turb = 0.1 * S;
+    s.cell = pick(CELL.WISP, CELL.DUST);
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // the curtain lets go: rain falling out of it over the arc
+  const nRain = count(120, cs, cap);
+  for (let i = 0; i < nRain; i++) {
+    const phi = (Math.random() * 2 - 1) * span;
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    const ox = fx * c - fz * sn;
+    const oz = fz * c + fx * sn;
+    const r = rc * rnd(0.85, 1.3);
+    const top = H * rnd(0.35, 0.95) * (ring ? 1 : 0.6 + 0.4 * Math.cos(phi));
+    s.reset();
+    s.x = pos.x + ox * r;
+    s.y = waterY + top;
+    s.z = pos.z + oz * r;
+    s.vx = ox * rnd(1, 4);
+    s.vy = rnd(-3, 0);
+    s.vz = oz * rnd(1, 4);
+    s.air(0.12, wind, g);
+    s.floor = waterY - 0.1;
+    s.delay = hang * rnd(0.75, 1.25);
+    s.life = Math.sqrt((2 * top) / Math.abs(g)) * 1.15 + 0.4;
+    s.size0 = s.size1 = rnd(0.25, 0.6) * Math.sqrt(S);
+    s.stretch = 0.03;
+    s.rot = rnd(0, 6.28);
+    s.cell = CELL.DROP;
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // mist rolling out from the foot when it comes down
+  const nMist = count(30, cs, cap);
+  for (let i = 0; i < nMist; i++) {
+    const phi = (Math.random() * 2 - 1) * span;
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    const ox = fx * c - fz * sn;
+    const oz = fz * c + fx * sn;
+    s.reset();
+    s.x = pos.x + ox * rc;
+    s.y = waterY + rnd(1, 5) * S;
+    s.z = pos.z + oz * rc;
+    s.vx = ox * rnd(3, 9) * S * 0.5;
+    s.vy = rnd(0.2, 1);
+    s.vz = oz * rnd(3, 9) * S * 0.5;
+    s.air(0.8, wind, 0.1);
+    s.floor = waterY;
+    s.delay = hang + rnd(0.2, 1.2);
+    s.life = rnd(5, 8);
+    s.size0 = 3 * S;
+    s.size1 = rnd(10, 16) * S;
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.12;
+    s.cell = pick(CELL.SMOKE_A, CELL.WISP);
+    s.ramp = RAMP.MIST;
+    kit.main.emit(s, now);
+  }
+  // foam where the curtain stood
+  foam(kit, pos.x + fx * rc * (ring ? 0 : 0.6), waterY, pos.z + fz * rc * (ring ? 0 : 0.6), rc * (ring ? 2.4 : 1.6) + 6, CONFIG.fx.water.foamLife * 1.6);
+}
+
+/**
+ * F09 · cataclysm COLUMN: a shaft of water `height` m tall (300–900) rising out of the impact, collapsing into a base
+ * surge of mist that rolls out over the sea.
+ */
+export function column(kit: FxKit, pos: THREE.Vector3, height: number, width: number, waterY: number, n0: number): void {
+  const { s, wind } = kit;
+  const g = kit.gravity;
+  const now = kit.time;
+  const H = Math.max(20, height);
+  const W = Math.max(5, width);
+  const cap = Math.floor(kit.main.capacity * 0.3);
+  const vTop = Math.sqrt(2 * Math.abs(g) * H);
+  const n = count(n0, kit.q, cap);
+  for (let i = 0; i < n; i++) {
+    const f = Math.pow(Math.random(), 0.7); // more of them high up: the shaft reads as one wall
+    const a = Math.random() * 6.283;
+    const rr = W * (0.15 + 0.35 * Math.sqrt(Math.random())) * (0.6 + 0.6 * f);
+    s.reset();
+    s.x = pos.x + Math.cos(a) * rr;
+    s.y = waterY + 1;
+    s.z = pos.z + Math.sin(a) * rr;
+    const up = vTop * Math.sqrt(f) * rnd(0.92, 1.04);
+    s.vx = Math.cos(a) * up * 0.035;
+    s.vy = up;
+    s.vz = Math.sin(a) * up * 0.035;
+    s.air(0.02, wind, g);
+    s.floor = waterY - 1;
+    s.life = (2 * up) / Math.abs(g) * rnd(0.85, 1.0) + 0.5;
+    s.delay = rnd(0, 0.35);
+    s.size0 = W * rnd(0.12, 0.22);
+    s.size1 = W * rnd(0.45, 0.8) * (0.6 + 0.6 * f);
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.2;
+    s.turb = 0.15 * W * 0.1;
+    s.cell = pick(CELL.BILLOW, CELL.WISP);
+    s.ramp = i % 3 === 0 ? RAMP.MIST : RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // base surge: when the column comes down, a wall of mist rolls out over the water
+  const tFall = (2 * vTop) / Math.abs(g) * 0.55;
+  const nSurge = count(Math.round(n0 * 0.3), kit.q, cap);
+  for (let i = 0; i < nSurge; i++) {
+    const a = (i / Math.max(1, nSurge)) * 6.283 + rnd(-0.08, 0.08);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    s.reset();
+    s.x = pos.x + ca * W * 0.6;
+    s.y = waterY + rnd(3, 12) * (W / 40);
+    s.z = pos.z + sa * W * 0.6;
+    const out = rnd(45, 80) * Math.min(1.6, Math.sqrt(H / 400));
+    s.vx = ca * out;
+    s.vy = rnd(0.5, 3);
+    s.vz = sa * out;
+    s.air(0.35, wind, 0.4);
+    s.floor = waterY;
+    s.delay = tFall * rnd(0.85, 1.1);
+    s.life = rnd(8, 12);
+    s.size0 = W * 0.35;
+    s.size1 = W * rnd(1.1, 1.7);
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.1;
+    s.cell = pick(CELL.BILLOW, CELL.SMOKE_A);
+    s.ramp = RAMP.MIST;
+    kit.main.emit(s, now);
+  }
+}
+
+/** F09 · cataclysm DOME: a hemisphere of spray rising to `radius` m round the impact, hanging, then raining down. */
+export function dome(kit: FxKit, pos: THREE.Vector3, radius: number, waterY: number, n0: number, mist: boolean): void {
+  const { s, wind } = kit;
+  const g = kit.gravity;
+  const now = kit.time;
+  const Rd = Math.max(20, radius);
+  const cap = Math.floor(kit.main.capacity * 0.3);
+  const k = 0.9;
+  const n = count(n0, kit.q, cap);
+  for (let i = 0; i < n; i++) {
+    // directions over the upper hemisphere, denser near the waterline (the skirt reads best)
+    const a = Math.random() * 6.283;
+    const el = Math.asin(Math.pow(Math.random(), 1.4)) * 0.95 + 0.06;
+    const ce = Math.cos(el), se = Math.sin(el);
+    const dx = Math.cos(a) * ce, dy = se, dz = Math.sin(a) * ce;
+    const v0 = Rd * k * rnd(0.92, 1.08);
+    s.reset();
+    s.x = pos.x + dx * Rd * 0.05;
+    s.y = waterY + 1 + dy * Rd * 0.05;
+    s.z = pos.z + dz * Rd * 0.05;
+    s.vx = dx * v0;
+    s.vy = dy * v0;
+    s.vz = dz * v0;
+    s.air(k, wind, g * 0.08);
+    s.floor = waterY - 0.5;
+    s.life = rnd(4, 6.5);
+    s.delay = rnd(0, 0.2);
+    s.size0 = Rd * 0.05;
+    s.size1 = Rd * rnd(0.16, 0.26);
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.15;
+    s.turb = Rd * 0.01;
+    s.cell = pick(CELL.WISP, CELL.BILLOW);
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  // the dome comes down as rain from its shell
+  const nRain = count(Math.round(n0 * 0.8), kit.q, cap);
+  for (let i = 0; i < nRain; i++) {
+    const a = Math.random() * 6.283;
+    const el = Math.asin(Math.random()) * 0.9 + 0.08;
+    const top = Math.sin(el) * Rd;
+    s.reset();
+    s.x = pos.x + Math.cos(a) * Math.cos(el) * Rd;
+    s.y = waterY + top;
+    s.z = pos.z + Math.sin(a) * Math.cos(el) * Rd;
+    s.vx = Math.cos(a) * rnd(2, 8);
+    s.vy = rnd(-4, 0);
+    s.vz = Math.sin(a) * rnd(2, 8);
+    s.air(0.06, wind, g);
+    s.floor = waterY - 0.2;
+    s.delay = rnd(1.6, 3.2);
+    s.life = Math.sqrt((2 * Math.max(1, top)) / Math.abs(g)) * 1.1 + 0.5;
+    s.size0 = s.size1 = rnd(0.8, 2.2) * Math.min(3, Rd / 120);
+    s.stretch = 0.05;
+    s.rot = rnd(0, 6.28);
+    s.cell = CELL.DROP;
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+  if (!mist) return;
+  // a soft mist veil left hanging where the shell was (High only)
+  const nMist = count(Math.round(n0 * 0.25), kit.q, cap);
+  for (let i = 0; i < nMist; i++) {
+    const a = Math.random() * 6.283;
+    const el = Math.random() * 1.2;
+    s.reset();
+    s.x = pos.x + Math.cos(a) * Math.cos(el) * Rd * 0.9;
+    s.y = waterY + Math.sin(el) * Rd * 0.7 + 4;
+    s.z = pos.z + Math.sin(a) * Math.cos(el) * Rd * 0.9;
+    s.vx = Math.cos(a) * rnd(2, 6);
+    s.vy = rnd(-1, 1);
+    s.vz = Math.sin(a) * rnd(2, 6);
+    s.air(0.5, wind, -0.3);
+    s.floor = waterY;
+    s.delay = rnd(1.2, 2.6);
+    s.life = rnd(9, 14);
+    s.size0 = Rd * 0.12;
+    s.size1 = Rd * rnd(0.35, 0.5);
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.08;
+    s.cell = pick(CELL.SMOKE_A, CELL.WISP);
+    s.ramp = RAMP.MIST;
+    kit.main.emit(s, now);
+  }
+}
+
+/** F09 · a tall steam column (hot impactor in water): billows rising for seconds, drifting with the wind. */
+export function steamColumn(kit: FxKit, pos: THREE.Vector3, height: number, width: number, waterY: number, n0: number): void {
+  const { s, wind } = kit;
+  const now = kit.time;
+  const H = Math.max(10, height);
+  const W = Math.max(3, width);
+  const cap = Math.floor(kit.main.capacity * 0.15);
+  const n = count(n0, kit.q, cap);
+  const rise = H / 9; // terminal climb (m/s): reaches the top in ~9 s
+  const k = 0.35;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283;
+    const rr = W * 0.25 * Math.sqrt(Math.random());
+    s.reset();
+    s.x = pos.x + Math.cos(a) * rr;
+    s.y = waterY + 1;
+    s.z = pos.z + Math.sin(a) * rr;
+    s.vx = Math.cos(a) * rnd(0.5, 2);
+    s.vy = rise * rnd(1.2, 2.2);
+    s.vz = Math.sin(a) * rnd(0.5, 2);
+    s.air(k, wind, rise * k * rnd(0.8, 1.2));
+    s.delay = rnd(0, 5);
+    s.life = rnd(9, 13);
+    s.size0 = W * 0.18;
+    s.size1 = W * rnd(0.8, 1.2);
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 0.12;
+    s.turb = W * 0.03;
+    s.cell = pick(CELL.BILLOW, CELL.SMOKE_A);
+    s.ramp = RAMP.STEAM;
+    kit.main.emit(s, now);
+  }
+}
+
+/**
+ * F09 · FISH: silver flapping glints thrown out of a huge impact, raining back with tiny splashes (closed form: each
+ * fish's landing ring is spawned now with the delay of its flight, no CPU later).
+ */
+export function fishBurst(kit: FxKit, pos: THREE.Vector3, n0: number, radius: number, upMax: number, waterY: number, landShare: number): void {
+  const { s, wind } = kit;
+  const g = Math.abs(kit.gravity);
+  const now = kit.time;
+  const n = Math.min(120, Math.max(0, Math.round(n0)));
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283;
+    const r0 = radius * Math.sqrt(Math.random()) * 0.5;
+    const out = rnd(4, 14) + upMax * 0.12;
+    const up = rnd(0.45, 1) * upMax;
+    const vx = Math.cos(a) * out, vz = Math.sin(a) * out;
+    const x0 = pos.x + Math.cos(a) * r0, z0 = pos.z + Math.sin(a) * r0;
+    const tf = (2 * up) / g;
+    const delay = rnd(0.05, 0.5);
+    s.reset();
+    s.x = x0;
+    s.y = waterY + 0.5;
+    s.z = z0;
+    s.vx = vx;
+    s.vy = up;
+    s.vz = vz;
+    s.air(0, wind, -g);
+    s.floor = waterY - 0.4;
+    s.delay = delay;
+    s.life = tf + 0.15;
+    const L = rnd(0.35, 0.75);
+    s.size0 = s.size1 = L;
+    s.stretch = 0.012; // a little long along the flight: a fish, not a chip
+    s.rot = rnd(0, 6.28);
+    s.spin = rndS() * 22; // flapping: the glint flickers as it turns
+    s.cell = i & 1 ? CELL.SHARD : CELL.CHIP;
+    s.ramp = RAMP.GLINT;
+    const sh = rnd(0.85, 1.05);
+    s.tint(0.78 * sh, 0.86 * sh, 0.95 * sh, 1);
+    kit.main.emit(s, now);
+    if (Math.random() > landShare) continue;
+    // the plop where it lands
+    s.reset();
+    s.x = x0 + vx * tf;
+    s.y = waterY + 0.05;
+    s.z = z0 + vz * tf;
+    s.floor = waterY + 0.05;
+    s.stretch = -1;
+    s.cell = CELL.RING;
+    s.ramp = RAMP.FOAM;
+    s.size0 = 0.15;
+    s.size1 = rnd(1.2, 2);
+    s.life = 0.9;
+    s.delay = delay + tf;
+    kit.main.emit(s, now);
+    s.reset();
+    s.x = x0 + vx * tf;
+    s.y = waterY + 0.1;
+    s.z = z0 + vz * tf;
+    s.vx = rndS();
+    s.vy = rnd(2.5, 4.5);
+    s.vz = rndS();
+    s.air(0.2, wind, -g);
+    s.floor = waterY;
+    s.life = 0.7;
+    s.delay = delay + tf;
+    s.size0 = s.size1 = rnd(0.12, 0.22);
+    s.cell = CELL.DROP;
+    s.ramp = RAMP.WATER;
+    kit.main.emit(s, now);
+  }
+}

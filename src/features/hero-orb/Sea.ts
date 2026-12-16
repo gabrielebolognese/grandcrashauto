@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import type { FxKit } from '../../fx/kit';
@@ -125,49 +124,8 @@ export class OrbSea {
 
   /** Shove one ship outward and heel her over (top away from the burst). */
   private roll(id: string, k: number): void {
-    const ships = this.ctx.ships;
-    if (!ships) return;
     const S = ORB.sea;
-    try {
-      const info = ships.get(id);
-      const b0 = info?.body;
-      if (!info || !b0 || !info.visual) return;
-      const p = b0.translation(_t);
-      let ox = p.x - this.at.x, oz = p.z - this.at.z;
-      const l = Math.sqrt(ox * ox + oz * oz) || 1;
-      ox /= l;
-      oz /= l;
-      const spec = ships.specs[info.type];
-      const mT = spec ? spec.displacement : 2000;
-      // small boats go over, a liner only lurches
-      const heavy = 1 / (1 + Math.sqrt(mT) / S.heavyK);
-      const push = S.push * k * (0.35 + 0.65 * heavy);
-      const w = S.roll * k * heavy;
-      // up × outward: the deck tips away from the burst
-      const axx = oz, axz = -ox;
-      let body: RAPIER_T.RigidBody = b0;
-      if (!b0.isDynamic()) {
-        const h = ships.grab?.(id);
-        if (!h) return;
-        body = h.body;
-        const v = body.linvel();
-        _lv.x = v.x + ox * push;
-        _lv.y = 2.5 * k;
-        _lv.z = v.z + oz * push;
-        _av.x = axx * w;
-        _av.y = 0;
-        _av.z = axz * w;
-        h.release(_lv, _av);
-      } else {
-        const v = body.linvel();
-        const a = body.angvel();
-        body.setLinvel({ x: v.x + ox * push, y: v.y + 2.5 * k, z: v.z + oz * push }, true);
-        body.setAngvel({ x: a.x + axx * w, y: a.y, z: a.z + axz * w }, true);
-      }
-      this.rolled++;
-    } catch (err) {
-      reportError('[heroOrb] ship roll failed', err);
-    }
+    if (rollShip(this.ctx, id, this.at.x, this.at.z, k, S.push, S.roll, S.heavyK, 2.5)) this.rolled++;
   }
 
   stop(): void {
@@ -180,5 +138,58 @@ export class OrbSea {
   shift(dx: number, dz: number): void {
     this.at.x -= dx;
     this.at.z -= dz;
+  }
+}
+
+/**
+ * Shove ship `id` away from LOCAL (cx, cz) and heel her over, top away (k 0..1 = strength at her distance; push m/s,
+ * roll rad/s, heavyK = √tonnes softening: small boats go over, a liner only lurches; up = m/s heave). Rail ships are
+ * taken off their rails (SH01 grab → release with the shove). Shared by H07's sea and F09's water hammer.
+ */
+export function rollShip(ctx: GameContext, id: string, cx: number, cz: number, k: number, pushK: number, rollK: number, heavyK: number, up: number): boolean {
+  const ships = ctx.ships;
+  if (!ships) return false;
+  try {
+    const info = ships.get(id);
+    const b0 = info?.body;
+    if (!info || !b0 || !info.visual) return false;
+    const p = b0.translation(_t);
+    let ox = p.x - cx, oz = p.z - cz;
+    const l = Math.sqrt(ox * ox + oz * oz) || 1;
+    ox /= l;
+    oz /= l;
+    const spec = ships.specs[info.type];
+    const mT = spec ? spec.displacement : 2000;
+    const heavy = 1 / (1 + Math.sqrt(mT) / heavyK);
+    const push = pushK * k * (0.35 + 0.65 * heavy);
+    const w = rollK * k * heavy;
+    // up × outward: the deck tips away from the burst
+    const axx = oz, axz = -ox;
+    if (!b0.isDynamic()) {
+      const h = ships.grab?.(id);
+      if (!h) return false;
+      const v = h.body.linvel(_lv);
+      _lv.x = v.x + ox * push;
+      _lv.y = up * k;
+      _lv.z = v.z + oz * push;
+      _av.x = axx * w;
+      _av.y = 0;
+      _av.z = axz * w;
+      h.release(_lv, _av);
+    } else {
+      const v = b0.linvel(_lv);
+      _lv.x = v.x + ox * push;
+      _lv.y = v.y + up * k;
+      _lv.z = v.z + oz * push;
+      b0.setLinvel(_lv, true);
+      const a = b0.angvel(_av);
+      _av.x = a.x + axx * w;
+      _av.z = a.z + axz * w;
+      b0.setAngvel(_av, true);
+    }
+    return true;
+  } catch (err) {
+    reportError('[sea] ship roll failed', err);
+    return false;
   }
 }

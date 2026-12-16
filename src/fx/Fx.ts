@@ -18,6 +18,8 @@ import { BlastKit, type BlastHost, type SurfaceOut } from './blast/Blast';
 import { FireballMesh } from './blast/FireballMesh';
 import { BLAST } from './blast/config';
 import type { BlastHandle, BlastOpts } from './blast/types';
+import { WaterImpacts } from './water/impact';
+import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './water/types';
 
 /**
  * Effects system (spec §6, §10; SPEC-PART2 §12; SPEC-PART3 §6–8). Owner: fx.
@@ -97,6 +99,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   private checkFrames = 6;
   /** F01 cinematic explosion kit (fx.blast). */
   private kit: BlastKit | null = null;
+  /** F09 water impacts (classes, curtains, dome, fish, ring waves). */
+  private water: WaterImpacts | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -139,6 +143,15 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
     this.kit = new BlastKit(ctx, this, fireballs);
     this.root.add(this.kit.whiteout.mesh);
+    if (this.ok) {
+      try {
+        this.water = new WaterImpacts(ctx, { kit: this, waterYAt: (p) => this.waterY(p) }, this.root);
+        this.water.rings.warmup(4);
+      } catch (err) {
+        reportError('[fx] water impacts init failed', err);
+        this.water = null;
+      }
+    }
 
     const ev = ctx.events;
     this.offs.push(
@@ -227,6 +240,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     for (const p of [this.main, this.glow, this.decals]) p.warmup(4);
     this.skid.warmup(4);
     this.kit?.fireballs?.warmup(4);
+    this.water?.rings.warmup(4);
     this.checkFrames = 6;
   }
 
@@ -268,6 +282,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   private onQuality(): void {
     this.kit?.onQuality();
+    this.water?.onQuality();
     if (!this.ok || !this.main) return;
     const lvl = this.ctx.quality.level as Level;
     if (lvl === this.level) return;
@@ -302,6 +317,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.lights?.dispose();
     this.kit?.dispose();
     this.kit = null;
+    this.water?.dispose();
+    this.water = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -375,6 +392,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.decals.update(this.time);
     this.main.update(this.time);
     this.glow.update(this.time);
+    this.water?.update();
     this.skid.update(this.time, weather ? weather.wetness : GLOBAL_UNIFORMS.uWetness.value);
   }
 
@@ -817,7 +835,43 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   // ─────────────────────────────── part-2 one-shots ───────────────────────────────
   splash(o: { position: THREE.Vector3; velocity: THREE.Vector3; size: number }): void {
     if (!this.ok) return;
-    W.splash(this, o.position, o.velocity ?? ZERO, o.size, this.waterY(o.position));
+    // F09: every splash is classified (curtain / dome / fish / steam / ring waves on top of the plume)
+    if (this.water) this.water.impact(this.splashO(o.position, o.velocity ?? ZERO, o.size));
+    else W.splash(this, o.position, o.velocity ?? ZERO, o.size, this.waterY(o.position));
+  }
+
+  private readonly splashOpts: WaterImpactOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), size: 1 };
+  private splashO(p: THREE.Vector3, v: THREE.Vector3, size: number): WaterImpactOpts {
+    const o = this.splashOpts;
+    o.position = p;
+    o.velocity = v;
+    o.size = size;
+    return o;
+  }
+
+  /** F09 · a classified water impact (forced class, hot, energy…); null when the particle path is down. */
+  waterImpact(o: WaterImpactOpts): WaterClass | null {
+    if (!this.ok || !this.water) return null;
+    return this.water.impact(o);
+  }
+
+  /** F09 · one ring wave on the water (LOCAL centre). */
+  waterRing(o: WaterRingOpts): boolean {
+    return this.water ? this.water.ring(o) : false;
+  }
+
+  /** F09 · ring-wave height + rate at a LOCAL point (floating things ride it). */
+  waveAt(x: number, z: number, out: { h: number; dhdt: number }): { h: number; dhdt: number } {
+    if (!this.water) {
+      out.h = out.dhdt = 0;
+      return out;
+    }
+    return this.water.rings.waveAt(x, z, out);
+  }
+
+  /** F09 · the water impacts (feature waterfx: holes, stats, ring queries). */
+  get waterFx(): WaterImpacts | null {
+    return this.water;
   }
 
   spraySheet(position: THREE.Vector3, velocity: THREE.Vector3, intensity: number): void {
@@ -1284,6 +1338,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.fallback?.clear();
     this.kit?.clear();
     this.ctx.features.shockwave?.clear(); // F02: waves end instantly on reset
+    this.water?.clear();
     for (const f of this.flashes) f.active = false;
     this.lights?.off();
     if (!this.ok || !this.main) return;

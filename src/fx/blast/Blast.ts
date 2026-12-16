@@ -14,6 +14,7 @@ import { HeatHaze } from './HeatHaze';
 import { WhiteOut } from './WhiteOut';
 import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type BlastTier } from './types';
 import { len2 } from '../../npc/nogc';
+import '../water/types';
 
 /**
  * F01 · Cinematic explosion kit (`ctx.fx.blast`), owned by Fx. One call = a layered, film-grade explosion:
@@ -457,7 +458,11 @@ export class BlastKit {
     // on water: a tall column of spray instead of the dust
     if (surf.surface === 'water' && tier !== 'small') {
       const h = Math.min(90, R * 2.5);
-      this.ctx.fx.splash?.({ position: _w.set(p.x, surf.y, p.z), velocity: _wv.set(vx * 0.3, -Math.sqrt(70 * h), vz * 0.3), size: Math.min(60, R * 0.7) });
+      _w.set(p.x, surf.y, p.z);
+      _wv.set(vx * 0.3, -Math.sqrt(70 * h), vz * 0.3);
+      // F09: a classified impact (a nuke = cataclysm: column, dome, rings; the fireball boils the water: steam)
+      if (this.ctx.fx.waterImpact) this.ctx.fx.waterImpact({ position: _w, velocity: _wv, size: Math.min(60, R * 0.7), cls: tier === 'nuke' ? 'cataclysm' : undefined, hot: true, waterY: surf.y, source: `blast ${tier}` });
+      else this.ctx.fx.splash?.({ position: _w, velocity: _wv, size: Math.min(60, R * 0.7) });
     }
 
     // ground bounce glow: an additive quad on the ground lights it without a real light
