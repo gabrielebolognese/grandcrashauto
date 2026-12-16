@@ -471,6 +471,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     after 120 s, stern ~70° for ~25 s, under at ~165 s; 12 m² port hole lists 7–11° ~30 s then rolls over; 2–3 × 60 m²
     capsize in 10–20 s; tanker / ferry / carrier under in 2–4 min (carrier snaps by bending at ~7°).
 
+- **SH03-b** (landed v388 / v392 / v398):
+  - **3 pieces by bending**: `BREAK_INTO` (config.ts) → `types.<id>.breakInto` (tanker 3, container 3, else 2). Pieces of
+    those keep a HullBeam (`pieceK` = `pieceWeak` 0.5 in `weak[]`) when `f.L ≥ beamPieceMinL` 90 m and `piecesOf(root) <
+    breakInto`; no second snap within `pieceBreakMinS` 7 s of the piece's break; failsafe |trim| > `pieceBreakTrimDeg`
+    26° → `snapJoint(uMid of the piece)`. In practice the stern piece of a ≥ 120 m hull rises (stern sequence) and the
+    failsafe / beam snaps it ~8–9 s after the first break; the new stern stub restarts the sequence. Not calibrated
+    in `.smoke/t7sink` (build-don't-test): if 3rd breaks come too early / late tune pieceWeak / pieceBreakTrimDeg.
+  - **Director** (F03, T2's): `directorTake()` / `splitSetPiece` call `ctx.director.request` only while `director.on`
+    (kinds `shipBreak` prefer 'side' 6 s, `shipStern` at the hang (phase 3, `SinkState.hangShot`), `shipSink` orbit);
+    took → no BreakCam / own slow-mo (the director slows). Scores `dirBreakScore / dirSternScore / dirSinkScore`.
+  - **F11** (T8's files, marked `T7 hook (SH03-b)`): Audio.ts subscribes shipGroan → `cineCreaks.onShipGroan` (new
+    method in Creaks.ts: held metal groan, src 2), shipBreak → structCrack + tear + waterRoar + subRumble, shipSink →
+    waterRoar + subRumble (all via `later`). SinkSound.groan/tear/roar are silent while `ctx.audio.cineCreaks` exists.
+    Ships.split no longer emits `planeBreak`. Events gained `shipGroan.length`, `shipBreak.length/nth`, `containerSpill`.
+  - **Spill** `vs/Spill.ts` (SH05's folder; owned by SinkSystem `sink.spill`): hold boxes are per-part InstancedMeshes
+    on the visual (`visual.holds`, `hasBox`, `dropBox` = zero matrix + ranged upload, `copyBoxesFrom` for a split's twin,
+    `repair()` restores). Loose boxes: 60 pre-created disabled Rapier bodies (quality limit 60/30/16) + 72 ballistic
+    slots in ONE InstancedMesh (factory boxGeo + cargoMat = no new program, noOriginShift, slots fixed: 0..59 bodies).
+    Buoyancy = O01 `applyBuoyancy` (4 points, waveInfo cached 0.5 s, far > 400 m every other step) + wind leeway; bodies
+    ignore WORLD until clear of their hull (`ghost`, re-checked in the piece frame). Triggers: split (bays within
+    `spillReach` 14 m, ≤ spillSplit 30 / phone 12 per piece), heel / trim > 20° (top tiers, low side, spillRate × …),
+    decks going under (floatOff). Overflow = splash (≤ 7/s). Commands `ship spill [id] [n]`, god button.
+  - **Ducks** `vs/Ducks.ts` (the surprise; SH05's): 1 in 40 spilled boxes (`duckChance`) bursts on hitting the sea →
+    1,500 (phone 300) ducks, ring of 2 bursts (3,000 instances), InstancedBufferGeometry + ShaderMaterial (all motion
+    in the vertex shader: arc → splash → spread → drift → bob → sink after `duckLife` 600 s; `uPush` = the ship you
+    drive), warmed via warmMaterials, squeak chorus synth. `ship ducks [id|ahead]`, god button "Rubber ducks!".
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -538,10 +565,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - SH03 open (never seen in a browser: build-don't-test, calibrated offline in `.smoke/t7sink`): tune downflood / sill /
   spillOpen / crossDuct (list vs capsize), breakTrimDeg / hullStrength, the stern sequence (sternRiseS / sternDeg /
-  hang*), whirlpool look (FRAG in Whirlpool.ts), lifeboat sizes. Not built: tankers breaking into 3 by bending (a second
-  `ship split` does it), container holds spilling boxes (SH05), sh03.mjs scenarios (lead rule). F03 director could pick
-  `shipBreak` / `shipSink` (T2: ours is a BreakCam override now). F11 can map shipGroan / shipBreak / shipSink (our synth
-  SinkSound until then). The crowd's avatar group is created at the first sinking ship near you (one shader compile then).
+  hang*), whirlpool look (FRAG in Whirlpool.ts), lifeboat sizes. Not built: sh03.mjs scenarios (lead rule). The crowd's
+  avatar group is created at the first sinking ship near you (one shader compile then).
+- SH03-b open (never seen in a browser): piece-beam timing (pieceWeak / pieceBreakTrimDeg / pieceBreakMinS), loose box
+  feel (spillRate, boxLeeway, ghost check), duck size / spread (duckSize, burst speeds in Ducks.burst). Ducks ride the
+  still level + a sine (no ocean waves in their shader): in storms they clip waves. The whirlpool pulls loose box bodies
+  (any floating dynamic body) but not ballistic boxes or ducks. Ferry cars don't spill (SH05: `ctx.cars.instancingGeometry`).
+  SH05 still to build on top: ShipHits / Arrestor / ShipTargets, `containerSpill` from impacts > 50 MJ near a stack.
 - SH02 open (never seen in a browser: build-don't-test): tune CONFIG.features.ships SH02 knobs if driving feels off —
   types.<id>.drive (a / stop / spool / slew / planing / planeFrom / latG), yawT (yaw lag), wash, latLin / latQuad,
   leanDeg, beachHeelDeg, anchor*, aiReach / aiCap. `ship test stop` prints model vs table (+ `run` measures in game).

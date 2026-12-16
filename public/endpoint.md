@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 400 · 2026-12-16
+Endpoint version: 401 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5498,6 +5498,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v401 · 2026-12-16:** A snapping ship now plays one clean steel-tearing break through the sound mix instead of a doubled tear. Try: ship spawn tanker ahead 900 anchored; ship split tanker.
 
 - **v400 · 2026-12-16:** Highway gantries now point to the nearest town through the next junction (e.g. ASHFORD 4 with an arrow), and every town road has green ASHFORD · 1.2 km boards at both ends; drive any highway near a town (towns go, then head out) to see them.
 

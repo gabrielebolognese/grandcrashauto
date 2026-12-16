@@ -1609,7 +1609,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.sink.ignite(rb, this.partNear(railB, _p.set(0, sec, zCut + 2)), railB.toWorld(_p, _w));
     const pieces = [r.id, rb.id];
     ctx.events.emit('ships.split', { id: r.id, type: r.type, pieces, position: brk });
-    ctx.events.emit('planeBreak', { position: brk, velocity: vRef, pieces: 2, intensity: 1 });
+    // (the old planeBreak stand-in is gone: F11 voices 'shipBreak' now, emitted by the set piece below)
     this.counts.splits++;
     // SH03: the set piece (spray wall, steam, the tearing roar, shipBreak, slow-mo + the break camera near you)
     try {

@@ -3,8 +3,8 @@ import type * as THREE from 'three';
 /**
  * SH03 · ship destruction events (module augmentation of GameEvents). F11 voices shipGroan / shipBreak / shipSink
  * through the mixer (T7 hook in src/audio/Audio.ts; SinkSound stays quiet for those while F11 runs); the F03 director
- * films shipBreak / the stern standing up / shipSink (Sinking asks `ctx.director.request`). SH03 also emits
- * `planeBreak` on a split so the older audio / fx react.
+ * films shipBreak / the stern standing up / shipSink (Sinking asks `ctx.director.request`). (The planeBreak stand-in
+ * for splits is gone since F11 took the ship events over.)
  */
 declare module '../../../core/events' {
   interface GameEvents {
