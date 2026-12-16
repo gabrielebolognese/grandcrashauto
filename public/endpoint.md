@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 503 · 2026-12-16
+Endpoint version: 504 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6758,6 +6758,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v504 · 2026-12-16:** Lane notes for the gravity gun (no gameplay change).
 
 - **v503 · 2026-12-16:** New tool in the weapon wheel (Tools → Gravity gun, on foot / hero / heli): hold I or right mouse to grab a car, bus, person, wreck piece or a low airliner, wheel = distance, Shift = spin, J / left mouse throws (hold 2 s = 600 km/h with a sonic crack, punches through buildings). Try: gravitygun setup; grab nearest truck; throw at nearest building charge 2.
 

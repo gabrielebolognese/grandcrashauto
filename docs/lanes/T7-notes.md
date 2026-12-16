@@ -596,6 +596,29 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `public/endpoint/features/X03.md`.
   - Decision: tracer streaks 7 m (GCFG.tracerLen), not the spec's 1.2 m (at 1 km/s a 1.2 m quad is a dotted line).
 
+- **X07 gravity gun** (feature `src/features/gravitygun/`, slot postCamera order 9, `ctx.features.gravitygun`): X01 def
+  `gravityGun` (category tool, hosts foot / hero / heli, alt **'beam'** = new X01 alt kind: phone label BEAM 🧲, chip
+  "ALT = BEAM", excluded from the FIRE+ALT chord; `custom` is a no-op: the gun reads `weapons.fireHeld/altHeld` itself).
+  - `GravityGun.ts`: seek (ALT held: 10 Hz `hs.cast` from where the aim line passes the muzzle + `npcs.personRay` +
+    an assist ball `castShape`; the beam grows at 260 m/s, grab when it reaches the candidate; without ALT a 5 Hz
+    highlight), hold = PD impulse per fixed step toward muzzle + aim·(d + r) (ω 6→1.5, ζ 0.8→0.4 by log mass, accel
+    ≤ 220, gravityScale 0 + angDamping 2.5 + CCD while held, originals restored on drop), spin (Shift / pad BOOST read
+    from `input.state.boost|run`, phone SPIN context button toggles), throw (83→167 m/s by 0–2 s FIRE hold, release
+    throws; ≥ 0.9 = `sonicBoom` event + 0.35 s slow-mo hold), thrown records (4 s CCD; a speed drop > 9 m/s in a step
+    = D01 `impact` apply dp = ½mΔv²/4000 ≤ 6000 + ragdollHit; charge ≥ 1.8 s into a building/misc/staticProp = punch:
+    velocity × 0.82 kept, 3 scheduled applies along the path, ≤ 3 punches). FIRE with nothing held = punt.
+  - Beam = X01 render hook (24 `beam` segments core + sheath along a quadratic curve, helix motes, glow sprites):
+    0 extra draw calls. Positions interpolated from postStep prev/cur (`weapons.frameAlpha`, new X01 getter).
+  - People: T7 hooks in C03 `ragdolls.pin(id, x, y, z, rate, maxV)` (pelvis particles steered, wakes a lying body) +
+    `ragdolls.fling(id, v)` (kick). NPCs are knocked loose with `npcs.ragdollHit` (0 velocity, a hop) then
+    `ragdolls.nearest` (retried 8 steps). Sky planes: `traffic.markHit` then `AirTraffic.held` (new set: isPinned,
+    no wreck timeout, no analytic groundHit while held). Split while held → `recover()` takes the heaviest body near.
+  - X01 additions: `WeaponDef.onWheel` (mouse wheel while out), `onCycle(dir, src)` ('pad' = WHEEL tap, 'touch' =
+    WEAPON chip), `progress` (FIRE ring), `Weapons.altButtonEl` (phone thumb slide = distance), `frameAlpha`.
+  - Pad distance: D-pad ↑ = `gravitygun.far` (foot only: SPECIAL3 is hero forms), D-pad ↓ (WHEEL tap) = closer, wraps.
+  - Commands `grab …`, `throw …` (aliases hurl, yeet), `ungrab` (letgo), `gravitygun setup|info` (gg, x07); agent state;
+    Codex X07; god Weapons → Gravity gun; fragment `public/endpoint/features/X07.md`.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -644,6 +667,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   with seconds (0.1 → lights burning ~30 s, hogging the 10-slot light pool): fixed in Weapons (rocket launch 9),
   CarMissiles (10 / 11 / 10), Barrels 10, Bombs 5, JetWeapons 3.3. Guns' night strobe: 28.
 
+- **Python on Windows writes CRLF** in text mode (`open(p, 'w')`): git normalizes on commit, but use
+  `open(p, 'w', encoding='utf-8', newline='')` for scripted edits so working copies of other lanes' files don't flip.
+
 ## Decisions
 - `impulse` in WeaponDef is N·s-scale (bullet 600, rocket 9000); D01 Δv = impulse / `impulsePerDv` (700).
   `hit.dp` = damage points for D01 (bullet 8).
@@ -665,6 +691,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- X07 open (never seen in a browser: build-don't-test): tune CONFIG.features.gravitygun (omega / zeta by mass, beam look
+  in GravityGun.curve, punch numbers). Not built: animals (C05 has no per-animal pick/pin: `grab cow` = error), D01
+  `promote` of static destructibles (no such API: "anchored to the world" toast), P05 heli host (def lists 'heli': works
+  once P05 registers a 'heli' host provider), x07.mjs scenario (lead rule).
 - X06 open (never seen in a browser: build-don't-test, no smoke run): tune CONFIG.features.doomsday (mushroom look in
   Mushroom.ts VS/FS + puffs, laser width / dp / decal look, black-hole k / swirl / knot radius, freeze shell padding,
   tornado lift / swirl). Not built: C03 ragdolls freezing mid-pose (no C03 freeze API; asked T8), car headlights off by
