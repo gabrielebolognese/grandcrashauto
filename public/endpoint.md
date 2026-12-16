@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 618 · 2026-12-17
+Endpoint version: 619 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -516,6 +516,8 @@ locked or sleeping Windows screen should not stall a long render.
 - **Wrecks stay in the world for the whole session** (settled wrecks freeze in place, they don't despawn). Start each
   take with `cleanup` (and `despawn all` for spawned items) when you need an empty road; `bodies` prints the physics
   counters.
+- **Long sessions:** memory growth is checked by 50-cycle torture loops (explode, teleport, Become, spawn, a long
+  flight). If a long recording gets slower over time anyway, run `mem` and report its output with the scene.
 - **Phone presets show fewer people and fragments** (crowds and traffic × 0.5, debris × 0.6, ragdolls × 0.75, a nearer
   far view): film on desktop `medium` (or `high`), never with a phone user agent. `phone` prints the tier in use.
 
@@ -8074,9 +8076,35 @@ Video makers: nothing to film here (the recorder runs desktop); film on desktop 
 Filmable scene (for a phone screen recording by hand, not the recorder): `become hero; teleport downtown; wait 2;
 fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockwave reaches you.
 
+### Z08 · Memory & leak guard (long sessions stay smooth)
+
+What it is: a developer tool that keeps an hour of play as smooth as the first minute. Torture loops (50 explosions,
+50 teleports across every distance ring, 50 Becomes, 50 spawn-blast-cleanup cycles, a long flight across the world)
+measure memory after a forced garbage collection and fail when something keeps growing. A watcher names any spawned
+object that is still held in memory after it was despawned, so the fix goes to the code that owns it. Nothing to play.
+
+| Command | What it does |
+|---|---|
+| `mem` (alias `memory`) | one line of counters: JS heap, GPU memory estimate, physics engine memory, geometries / textures / shader programs, bodies / colliders, scene objects, event handlers, page elements, frozen wrecks |
+| `mem base` then `mem diff` | sets a baseline, then shows what grew since and who owns it (event handlers by event and feature, scene objects by feature) |
+| `mem json` | the counters as JSON (`heapMB`, `gpuMB`, `wasmMB`, `geometries`, `textures`, `programs`, `bodies`, `colliders`, `scene`, `events`, `dom`, `frozen` …) |
+| `mem events [n]` / `mem scene [n]` | event handlers by event and owner / scene objects by owner, biggest first |
+| `mem alive` | despawned objects still held in memory, by label (needs `?debug`) |
+| `mem gc` | forces a garbage collection when the browser allows it (headless runs), then prints the heap before / after |
+
+In `?agent`: `gca.json().features.mem` = `{ heapMB, geometries, textures, events, tags, leak }`. In `?debug`, the
+panel's **Memory** section shows the same counters live, with Baseline / GC buttons.
+
+Filmable scene (the endurance montage): the guard's long flight takes a screenshot every 2 minutes on a jumbo flying
+600 m up, heading 60°, from the city out through the distance rings; to film the same trip:
+`weather clear; time 12; fly jumbo agl 600 heading 60 speed 250; alt 600; heading 60; speed 250`, then record a few
+seconds every couple of minutes (the landscape grows stranger with distance).
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v619 · 2026-12-17:** Developer tool: `mem` (alias `memory`) prints the memory counters (heap, GPU, physics, scene objects, event handlers); `mem base` then `mem diff` shows what grew and who owns it, `mem alive` lists despawned objects still held. The ?debug panel has a live Memory section; scripts/perf/leak.mjs runs the explode / teleport / become / spawn / flight torture loops.
 
 - **v618 · 2026-12-17:** The Dominion supercarrier has 24 jets on deck: F next to one (or `jet catapult`) taxis you onto a catapult, full throttle flings you off the bow at 75 m/s. Tab → World → Ships: launch all (6 jets form a vee), carrier strike, and `carrier cookoff` sets the deck park cooking off.
 

@@ -8,6 +8,7 @@ import type { UIHost } from '../host';
 import { copyText, FeatureStateView } from './featureState';
 import { PerfView } from './perfView';
 import { DrawsView } from './drawsView';
+import { MemoryView } from './memoryView';
 import { len2 } from '../../core/math';
 
 /**
@@ -27,6 +28,8 @@ export class DebugPanel {
   private perfView: PerfView;
   /** Z03: the draw audit (top owners by draws / tris, flags, X-ray). */
   private drawsView: DrawsView;
+  /** Z08: the leak guard's live counters. */
+  private memView: MemoryView;
   private open = false;
   private built = false;
   private statT = 0;
@@ -44,6 +47,7 @@ export class DebugPanel {
     this.fstate = new FeatureStateView(host);
     this.perfView = new PerfView(host);
     this.drawsView = new DrawsView(host);
+    this.memView = new MemoryView(host);
     const copy = h('button', { class: 'dbg-btn', type: 'button', text: 'Copy config JSON' });
     copy.addEventListener('click', () => this.copyConfig());
     const reset = h('button', { class: 'dbg-btn', type: 'button', text: 'Reset all to defaults' });
@@ -61,6 +65,7 @@ export class DebugPanel {
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Stats' }), this.stats),
       this.perfView.el,
       this.drawsView.el,
+      this.memView.el,
       h('details', { class: 'dbg-sec', open: true }, h('summary', { text: 'Quick actions' }), this.actions),
       this.fstate.el,
       h('details', { class: 'dbg-sec', onToggle: (e: Event) => (e.target as HTMLDetailsElement).open && this.fillRegistry() }, h('summary', { text: 'Registry (features, keys, slots, commands)' }), this.reg),
@@ -97,6 +102,7 @@ export class DebugPanel {
     this.fstate.update(dt);
     this.perfView.update(dt);
     this.drawsView.update(dt);
+    this.memView.update(dt);
     this.statT -= dt;
     if (this.statT > 0) return;
     this.statT = 0.25;

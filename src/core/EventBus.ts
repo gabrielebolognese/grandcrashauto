@@ -74,6 +74,36 @@ export class EventBus<E extends Record<string, unknown>> {
     }
   }
 
+  /** Z08: every subscribed handler (sum over all event types). Computed on request (leak checks, debug panel). */
+  count(): number {
+    let n = 0;
+    for (const list of this.lists.values()) n += list.length;
+    return n;
+  }
+
+  /** Z08: handlers per event type (debug / leak reports; allocates). */
+  countBy(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [type, list] of this.lists) out[String(type)] = list.length;
+    return out;
+  }
+
+  /**
+   * Z08: handlers per "type · owner" (the system / feature that subscribed them, `ownerName(id)`; '?' unknown). A
+   * feature that subscribes per spawn without unsubscribing shows as one growing row (allocates; debug only).
+   */
+  countByOwner(ownerName: (id: number) => string): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [type, list] of this.lists) {
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i].owner;
+        const k = `${String(type)} · ${o >= 0 ? ownerName(o) : '?'}`;
+        out[k] = (out[k] ?? 0) + 1;
+      }
+    }
+    return out;
+  }
+
   /**
    * Z02: emit and time every handler (rare events only: the floating-origin shift). Returns the total ms and the
    * slowest handlers' owners, slowest first (allocates).

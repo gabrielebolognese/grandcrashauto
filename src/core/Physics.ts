@@ -98,8 +98,29 @@ export class Physics {
 
   constructor(private events: EventBus<GameEvents>) {}
 
+  /** Z08: Rapier's WebAssembly memory (captured at init; it never shrinks and is not in the JS heap). */
+  wasmMemory: WebAssembly.Memory | null = null;
+  private tagSweep = 0;
+
   async init(): Promise<void> {
-    await RAPIER.init();
+    // Z08: the compat build instantiates its inlined module with WebAssembly.instantiate: keep its exported memory so
+    // the leak guard can report WASM growth (bodies / colliders are the proxy, the buffer size is the proof)
+    const WA = WebAssembly as unknown as { instantiate: (...a: unknown[]) => Promise<unknown> };
+    const orig = WA.instantiate;
+    WA.instantiate = (...a: unknown[]) => {
+      const p = orig.apply(WebAssembly, a);
+      p.then((r) => {
+        const inst = ((r as { instance?: WebAssembly.Instance }).instance ?? r) as WebAssembly.Instance;
+        const m = inst?.exports?.memory;
+        if (!this.wasmMemory && m instanceof WebAssembly.Memory) this.wasmMemory = m;
+      }, () => {});
+      return p;
+    };
+    try {
+      await RAPIER.init();
+    } finally {
+      WA.instantiate = orig;
+    }
     this.world = new RAPIER.World({ x: 0, y: CONFIG.physics.gravity, z: 0 });
     this.world.timestep = this.dt;
     // Z02 (hitch tour: ~20 MB/s of garbage + several ms per step): Rapier 0.21's World.step() ends with
@@ -133,6 +154,30 @@ export class Physics {
     // Collision (start/stop) events: nobody reads them, and the queue (EventQueue(true) = auto-drain) is cleared
     // before every step anyway (Z02: draining them called into JS once per event for nothing).
     for (const fn of this.postStep) fn(this.dt);
+    // Z08: tags of colliders removed straight through world.removeRigidBody / removeCollider stay in the map forever
+    if (++this.tagSweep >= 1800) {
+      this.tagSweep = 0;
+      this.pruneTags();
+    }
+  }
+
+  /** Z08: tagged colliders (≥ live colliders = stale tags of colliders removed without removeBody / removeCollider). */
+  get tagCount(): number {
+    return this.tags.size;
+  }
+
+  /** Z08: drops the tags of colliders that no longer exist (every 30 s and on cleanup). Returns how many went. */
+  pruneTags(): number {
+    const cs = this.world?.colliders;
+    if (!cs) return 0;
+    let n = 0;
+    for (const h of this.tags.keys()) {
+      if (!cs.contains(h)) {
+        this.tags.delete(h);
+        n++;
+      }
+    }
+    return n;
   }
 
   /** Z02: one reused 'contact' payload (listeners read it synchronously; the events contract allows reuse). */

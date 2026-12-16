@@ -27,6 +27,8 @@ import { installCoreCommands } from './coreCommands';
 import { installCoreContent } from './coreContent';
 import { installPerfCommands, showPerfHud } from './perfCommands';
 import { installPhysicsCommands } from './physicsCommands';
+import { installMemoryCommands } from './memory';
+import { registry } from './registry';
 import { installDrawCommands } from './drawCommands';
 import { setXray } from '../ui/debug/xray';
 import { registerTestFeature } from './featureTest';
@@ -188,6 +190,7 @@ export class Game implements GameActions {
     installCoreContent();
     installPerfCommands();
     installPhysicsCommands(ctx); // Z05: bodies / cleanup / god item / Codex
+    installMemoryCommands(ctx); // Z08: mem command, ctx.memory snapshots (debug panel "Memory", scripts/perf/leak.mjs)
     installDrawCommands(); // Z03: draws / xray
     installMobileCommands(ctx); // Z07: phone / quality / battery / gpu / haptics + Codex 'Play on your phone'
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
@@ -208,7 +211,7 @@ export class Game implements GameActions {
     installPrewarmBridges(ctx); // Z02: weapon picked / Become → 'perf.prewarm' keys for the owners' onPrewarm
 
     // Z02: features (name, ids, slot) for scripts/perf/hitch-tour.mjs's owner → lane column
-    if (debug) (window as any).__game = { game: this, ctx, CONFIG, features: featureList().map((f) => ({ name: f.name, ids: f.ids ?? [], slot: f.slot })) };
+    if (debug) (window as any).__game = { game: this, ctx, CONFIG, registry, features: featureList().map((f) => ({ name: f.name, ids: f.ids ?? [], slot: f.slot })) }; // Z08: + registry (leak.mjs lists)
   }
 
   async boot(): Promise<void> {

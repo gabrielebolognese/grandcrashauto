@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile, rm, stat } from 'node:fs/promises';
-import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir, cpus, freemem, totalmem } from 'node:os';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -118,6 +118,15 @@ if (process.env.GCA_LANE && process.env.GCA_TASK) {
 }
 await acquireSlot();
 console.error(`[smoke] slot acquired (${tag})`);
+// Z08: long runs (the 30-min leak flight) keep their lock fresh: others reclaim a lock untouched for 20 min
+const lockBeat = setInterval(() => {
+  try {
+    if (lockPath) utimesSync(lockPath, new Date(), new Date());
+  } catch {
+    /* lock gone */
+  }
+}, 60000);
+lockBeat.unref();
 
 // 1) Build into a private temp dir (does not touch dist/, safe in parallel).
 if (!flag('no-build') || !existsSync(join(buildDir, 'index.html'))) {

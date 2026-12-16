@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { reportError } from '../core/debugOverlay';
+import { handleDead, leakWatch } from '../core/leakWatch';
 import type { CommandTarget } from './commands';
 import type { GameContext, PlayerMode } from './contracts';
 
@@ -220,7 +221,29 @@ export function registerPlayable(d: PlayableDef): void {
 }
 
 export function registerSpawnable(d: SpawnableDef): void {
-  addUnique(spawnables, d, 'spawnable');
+  if (addUnique(spawnables, d, 'spawnable') && leakWatch.enabled) watchSpawns(d);
+}
+
+/**
+ * Z08 (?debug / ?leak only): every handle the spawnable returns, from any caller (G04, the editor, the bench…), is
+ * watched as `spawn:<id>`; once `alive` reads false it must become unreachable (leakWatch survivors name it).
+ */
+function watchSpawns(d: SpawnableDef): void {
+  const raw = d.spawn;
+  const label = `spawn:${d.id}`;
+  const watch = (h: unknown): void => {
+    if (h && typeof h === 'object') leakWatch.track(h as SpawnHandle, label, handleDead);
+  };
+  try {
+    d.spawn = function (this: SpawnableDef, at: SpawnAt, ctx: GameContext): SpawnHandle | null {
+      const r = raw.call(this, at, ctx) as unknown;
+      if (r && typeof (r as { then?: unknown }).then === 'function') (r as Promise<unknown>).then(watch, () => {});
+      else watch(r);
+      return r as SpawnHandle | null;
+    };
+  } catch {
+    /* a frozen def: not watched */
+  }
 }
 
 /** A fixed place, or a provider of dynamic places (POIs discovered at runtime): providers are asked on every query. */
@@ -335,6 +358,14 @@ export const registry = {
   /** Bumps on every registration (menus rebuild when it changes). */
   get version(): number {
     return version;
+  },
+  /** Z08: how many entries each registry holds (leak snapshots: registrations must not grow while playing). */
+  sizes(): Record<string, number> {
+    return {
+      playables: playables.length, spawnables: spawnables.length, places: places.length, placeProviders: placeProviders.length,
+      codex: codex.length, commands: commandList.length, agentState: agentState.size, godItems: godItems.length,
+      bookmarkParts: bookmarkParts.size, targetProviders: targetProviders.length, aimProviders: aimProviders.length,
+    };
   },
   playables(): readonly PlayableDef[] {
     return playables;

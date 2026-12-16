@@ -12,6 +12,7 @@ let installed = false;
 export function cleanupWorld(ctx: GameContext, owner?: string): string {
   const n = ctx.physicsBudget.cleanup(owner, ctx.events);
   if (!owner) ctx.fx.clearAll(); // fires and smoke of what was just removed
+  ctx.physics.pruneTags(); // Z08: tags of colliders the owners removed straight through Rapier
   const s = ctx.physicsBudget.stats;
   return `cleanup${owner ? ` ${owner}` : ''}: ${n} bodies removed by the budget (+ owners' own wrecks) · now ${s.active} awake · ${s.frozen} frozen · ${s.total} tracked`;
 }

@@ -1,4 +1,5 @@
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import { withCompileBeforeShow } from '../../core/warm';
 import type { GameContext, IControl, PlayerMode } from '../contracts';
 import { registerPlayable, registry, type Handoff, type Playable, type PlayableDef } from '../registry';
@@ -20,6 +21,8 @@ export class ControlManager implements IControl {
   private readonly planes = new Map<string, Playable>();
   /** The registered playable in control while the mode is neither car nor plane. */
   private current: Playable | null = null;
+  /** Z08 (?debug / ?leak): the last instance each id handed out (weak: a replaced one must be collectable). */
+  private seen: Map<string, WeakRef<Playable>> | null = leakWatch.enabled ? new Map() : null;
 
   constructor(private ctx: GameContext) {
     this.car = carPlayable(ctx);
@@ -79,6 +82,7 @@ export class ControlManager implements IControl {
       reportError(`[control] ${def.id}.get() threw`, err);
       return `error: ${def.name} is not available (${(err as Error)?.message ?? err})`;
     }
+    if (this.seen) this.watchPlayable(def.id, next);
     const prev = this.active;
     const h = prev.handoff(tmpH);
     // arrive in the air when it flies (keep altitude + speed), at the asked height / speed
@@ -121,6 +125,19 @@ export class ControlManager implements IControl {
     ctx.events.emit('controlChanged', { id: def.id, mode: def.mode });
     ctx.events.emit('toast', { text: `${def.icon} ${def.name}`, ms: 1300 });
     return `you are now ${def.name}${h.grounded ? '' : `, ${Math.round(h.agl)} m up`}`;
+  }
+
+  /**
+   * Z08: most playables are singletons (exit() parks them: they stay reachable by design, not a leak). A def whose
+   * get() hands out a NEW instance makes the previous one garbage: leakWatch names it if something still holds it.
+   */
+  private watchPlayable(id: string, p: Playable): void {
+    const seen = this.seen!;
+    const old = seen.get(id)?.deref();
+    if (old === p) return;
+    if (old) leakWatch.released(old, `playable:${id}`);
+    leakWatch.track(p, `playable:${id}`);
+    seen.set(id, new WeakRef(p));
   }
 
   /** The registered playable of a mode left without its owner (mode switched by someone else): back to the car. */

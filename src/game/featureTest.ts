@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leakWatch } from '../core/leakWatch';
 import { BodyInterpolator, G, groups, RAPIER } from '../core/Physics';
 import type { GameContext, PlayerMode } from './contracts';
 import { defineFeatureConfig, registerFeature, type FeatureSystem } from './features';
@@ -30,6 +31,7 @@ export function registerTestFeature(variant: string): void {
     controls: { pc: 'F9 ping', pad: '-', phone: 'TEST chip' }, actions: ['test.ping'], tryIt: 'spawn test.cube x5 sky',
   });
   registerZ03Test(() => (sys ? (p, v) => sys!.spawn(p, v) : null)); // Z03: testdraws / testpool
+  registerLeakyTest();
   if (variant === 'dupes') registerTestDupes();
 }
 
@@ -189,6 +191,57 @@ function registerTestDupes(): void {
       ctx.ui.addButton({ id: 'test.r1', slot: 'r1', label: 'A', icon: '🅰', modes: ['car'] });
       ctx.ui.addButton({ id: 'dupe.r1', slot: 'r1', label: 'B', icon: '🅱', modes: ['car'] });
       return { name: 'dupes', init() {} };
+    },
+  });
+}
+
+/**
+ * Z08 acceptance: a DELIBERATE leak (`spawn test.leaky`, ?featuretest only). Each blob subscribes to 'explosion' and
+ * never unsubscribes: despawn / cleanup remove its mesh, but the handler keeps the blob reachable, so
+ * `node scripts/perf/leak.mjs --mode spawn --leaky` must FAIL with events.count() growth and leakWatch survivors
+ * labelled 'test.leaky'. Geometry / material are shared (only handlers + heap + survivors grow).
+ */
+function registerLeakyTest(): void {
+  let geo: THREE.SphereGeometry | null = null;
+  let mat: THREE.MeshStandardMaterial | null = null;
+  const live = new Set<{ mesh: THREE.Mesh; alive: boolean; despawn(): void }>();
+  let listening = false;
+  registerSpawnable({
+    id: 'test.leaky', name: 'Leaky blob (Z08 test)', icon: '🫧', group: 'Test', feature: 'test', footprint: 1,
+    spawn: (at, ctx) => {
+      if (!listening) {
+        listening = true;
+        ctx.events.on('physicsBudget.cleanup', () => {
+          for (const b of [...live]) b.despawn();
+        });
+      }
+      geo ??= new THREE.SphereGeometry(0.6, 12, 8);
+      mat ??= new THREE.MeshStandardMaterial({ color: 0x9ee0c8, roughness: 0.3 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(at.position).y += 0.6;
+      mesh.name = 'test.leaky';
+      ctx.engine.scene.add(mesh);
+      const blob = {
+        mesh,
+        alive: true,
+        hits: 0,
+        get position() {
+          return this.alive ? this.mesh.position : null;
+        },
+        despawn() {
+          if (!this.alive) return;
+          this.alive = false;
+          this.mesh.removeFromParent();
+          live.delete(this);
+          leakWatch.released(this);
+        },
+      };
+      leakWatch.track(blob, 'test.leaky');
+      ctx.events.on('explosion', () => {
+        blob.hits++; // THE LEAK: never unsubscribed, keeps the blob (and its mesh) alive forever
+      });
+      live.add(blob);
+      return blob;
     },
   });
 }
