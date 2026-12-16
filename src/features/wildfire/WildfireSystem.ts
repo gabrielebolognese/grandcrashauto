@@ -32,6 +32,12 @@ const _e = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _hs: DestructibleHandle[] = [];
 const EMBERS = { kind: 'embers', density: 0.9, color: 0xff7a2a };
+/** REUSED D01 inputs (applied at depth 0 from update, never nested) and event payloads (listeners copy). */
+const _tickIn: DamageInput = { position: new THREE.Vector3(), radius: 11.5, impulse: 0, damage: 0, kind: 'fire', source: 'wildfire', push: false, noDedupe: true, falloff: 'none' };
+const _bldIn: DamageInput = { position: new THREE.Vector3(), radius: 10, impulse: 0, damage: 0, kind: 'fire', source: 'wildfire', push: false, noDedupe: true, falloff: 'none' };
+const _ignEv = { position: new THREE.Vector3(), radius: 0, cells: 0, source: '' };
+const _cluEv = { position: new THREE.Vector3(), intensity: 0, cells: 0, distance: 0 };
+const _npcEv = { position: new THREE.Vector3(), count: 0, scream: true };
 
 export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
   readonly name = 'wildfire';
@@ -201,7 +207,11 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
         /* 0 */
       }
       if (R >= 20) this.ctx.craters?.mark(_e, R * 0.85, 'burnscar');
-      this.ctx.events.emit('wildfire.ignite', { position: _e, radius: R, cells: n, source });
+      _ignEv.position.copy(_e);
+      _ignEv.radius = R;
+      _ignEv.cells = n;
+      _ignEv.source = source;
+      this.ctx.events.emit('wildfire.ignite', _ignEv);
     }
     return n;
   }
@@ -469,11 +479,10 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
       g.dmgT[i] = now;
       const I = g.inten[i];
       if (I < 0.05 || span <= 0) continue;
-      _p.set(ax - off.x, g.y[i] + 1.2, az - off.z);
-      dmg.apply({
-        position: _p, radius: F.damageRadius, impulse: 0, damage: F.damageDps * I * span, kind: 'fire',
-        source: 'wildfire', push: false, noDedupe: true, falloff: 'none',
-      });
+      _tickIn.position.set(ax - off.x, g.y[i] + 1.2, az - off.z);
+      _tickIn.radius = F.damageRadius;
+      _tickIn.damage = F.damageDps * I * span;
+      dmg.apply(_tickIn);
       if (g.kind[i] === K_BUILDING) this.buildingHit(i, I, now);
     }
   }
@@ -495,10 +504,12 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     let ok = false;
     for (let k = 0; k < n; k++) if (_hs[k] === b.handle) ok = true;
     if (!ok) return;
-    dmg.apply({
-      position: _p, radius: Math.max(b.hw, b.hd) + 3, impulse: 0, damage: WILDFIRE.buildingDps * I * span, kind: 'fire',
-      target: b.handle, falloff: 'none', push: false, noDedupe: true, source: 'wildfire',
-    });
+    _bldIn.position.copy(_p);
+    _bldIn.radius = Math.max(b.hw, b.hd) + 3;
+    _bldIn.damage = WILDFIRE.buildingDps * I * span;
+    _bldIn.target = b.handle;
+    dmg.apply(_bldIn);
+    _bldIn.target = undefined; // don't keep the handle alive
   }
 
   /** ≤ 2 charTrees per frame (forest cells at full blaze, every burnt cell with trees) + ≤ 1 falling tree / 0.7 s. */
@@ -629,8 +640,9 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
       this.screamX[k] = cx;
       this.screamZ[k] = cz;
       this.screamT[k] = now;
-      _p.set(cx - off.x, g.cluY[c] + 1, cz - off.z);
-      this.ctx.events.emit('npcStartled', { position: _p, count: Math.min(12, 2 + Math.round(g.cluN[c] / 10)), scream: true });
+      _npcEv.position.set(cx - off.x, g.cluY[c] + 1, cz - off.z);
+      _npcEv.count = Math.min(12, 2 + Math.round(g.cluN[c] / 10));
+      this.ctx.events.emit('npcStartled', _npcEv);
     }
   }
 
@@ -657,8 +669,11 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     for (let k = 0; k < n; k++) {
       const c = o[k];
       roar = Math.max(roar, (Math.min(1, Math.sqrt(g.cluN[c]) / 7) * (0.4 + 0.6 * g.cluI[c])) / (1 + (od[k] * od[k]) / (180 * 180)));
-      _e.set(g.cluAx[c] - off.x, g.cluY[c] + 2, g.cluAz[c] - off.z);
-      this.ctx.events.emit('wildfire.cluster', { position: _e, intensity: g.cluI[c], cells: g.cluN[c], distance: od[k] });
+      _cluEv.position.set(g.cluAx[c] - off.x, g.cluY[c] + 2, g.cluAz[c] - off.z);
+      _cluEv.intensity = g.cluI[c];
+      _cluEv.cells = g.cluN[c];
+      _cluEv.distance = od[k];
+      this.ctx.events.emit('wildfire.cluster', _cluEv);
     }
     this.roarTarget = roar;
   }

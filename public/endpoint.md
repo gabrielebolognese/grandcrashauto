@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 458 · 2026-12-16
+Endpoint version: 459 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6259,6 +6259,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v459 · 2026-12-16:** Wildfire damage ticks and fire events no longer create garbage every call, so big blazes stay smooth. Light one with 'burn ahead 100 r 30' or Tab ▸ World ▸ Wildfire.
 
 - **v458 · 2026-12-16:** New Spawn → Contraptions group and kit command: domino walls (up to 200, line / arc / inward spiral), 10 m bowling pins, barrel pyramids with explosive barrels, fused explosive crates, kicker / mega / curved ramps, loops and half-pipes. Try: kit dominowall ahead 45 count 120 path spiral, then kit ramp ahead 22 and drive in.
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
+import type { DamageInput } from '../damage/types';
 import { WILDFIRE } from './config';
 
 /**
@@ -22,6 +23,8 @@ const _q = { x: 0, y: 0, z: 0, w: 1 };
 const _bt = { x: 0, y: 0, z: 0 };
 const _imp = { x: 0, y: 0, z: 0 };
 const _tq = { x: 0, y: 0, z: 0 };
+/** REUSED D01 input (applied from update at depth 0). */
+const _hit: DamageInput = { position: new THREE.Vector3(), radius: 8, impulse: 0, damage: 0, kind: 'fire', source: 'wildfire.whirl', push: false, noDedupe: true };
 
 export class FireWhirl {
   active = false;
@@ -147,10 +150,9 @@ export class FireWhirl {
     this.dmgT -= dt;
     if (this.dmgT <= 0) {
       this.dmgT = 0.25;
-      ctx.damage?.apply({
-        position: _p.set(lx, this.y + 2, lz), radius: 8, impulse: 0, damage: 10 * 0.25 * this.strength, kind: 'fire',
-        source: 'wildfire.whirl', push: false, noDedupe: true,
-      });
+      _hit.position.set(lx, this.y + 2, lz);
+      _hit.damage = 10 * 0.25 * this.strength;
+      ctx.damage?.apply(_hit);
     }
     // the vortex: debris lifted into the spin, cars rocked
     this.pushT -= dt;
