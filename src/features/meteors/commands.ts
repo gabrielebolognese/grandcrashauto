@@ -91,8 +91,8 @@ export function meteorCommand(sys: Meteors | null, w: string[], ctx: GameContext
       return id ? `meteor ${size} #${id} aimed at YOUR plane: it gets there in ${eta.toFixed(1)} s${fromTxt}` : 'error: no meteor slot free';
     }
     if (what === 'me') {
-      const id = sys.drop({ ...base, target: playerPose(ctx).position.clone() });
-      return id ? `meteor ${size} #${id} on you in ${eta.toFixed(1)} s${fromTxt}` : 'error: no meteor slot free';
+      const id = sys.drop({ ...base, target: playerPose(ctx).position.clone(), homing: true });
+      return id ? `meteor ${size} #${id} is hunting YOU: impact in ${eta.toFixed(1)} s${fromTxt} · it leads you and stops tracking ${MC.homingCommit} s before impact: swerve late (red ring = where it lands)` : 'error: no meteor slot free';
     }
     if (what === 'nearest' || what === 'plane') {
       const list = skyPlanes(ctx);

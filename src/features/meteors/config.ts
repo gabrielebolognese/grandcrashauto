@@ -99,6 +99,10 @@ export const MC = defineFeatureConfig('meteors', {
   roarLead: 4.5,
   /** Extinction: the sky turns orange for its last N seconds. */
   skyOrangeS: 6,
+  /** Called rocks show a pulsing ring where they will hit for their last N seconds (within 2.5 km of the camera). */
+  markerLead: 5,
+  /** A rock hunting you ("meteor … on me") stops re-aiming this many seconds before impact: swerve late and live. */
+  homingCommit: 2,
 });
 
 export type MeteorSize = 'small' | 'big' | 'giant' | 'extinction';

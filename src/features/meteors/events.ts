@@ -34,6 +34,8 @@ export interface DropOptions {
   skyPlaneId?: number;
   /** Aim at the player's plane. */
   playerPlane?: boolean;
+  /** Hunt the player on the ground (car / on foot / hero): it leads you and re-aims until 2 s before impact. */
+  homing?: boolean;
   /** Who asked: 'command' | 'spawn' | 'shower' | 'chaos' | 'api' … */
   source?: string;
 }
@@ -63,6 +65,8 @@ export interface FlyingInfo {
   tx: number;
   tz: number;
   fragment: boolean;
+  /** It is hunting the player (meteor … on me). */
+  homing: boolean;
 }
 
 export interface MeteorsStatus {

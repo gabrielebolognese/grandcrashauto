@@ -51,6 +51,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - E03 additions it uses: `StrikeOptions.exact`, `arc()` (BoltKind 'arc': no flash/thunder/impact), `playerPos()`,
     command extensions `extendLightning / extendLightningTarget / extendLightningState` (stormstrike/commands.ts).
 
+- **F04 Meteorites** — `src/features/meteors/` (fx slot, order 2). API `ctx.features.meteors`: `drop({ target, size,
+  from?, angle?, eta?, breakup?, air?, skyPlaneId?, playerPlane?, homing? })`, `shower({ center?, radius, count,
+  seconds, bigShare, giantShare })`, `showerLoop(on)` (god toggle), `stopShower`, `cancel(id)`, `cancelAll`, `status()`.
+  - `Meteors.ts`: object pool of 16 rocks on an ANALYTIC ARC (exact ETA: `arcAt(u)`; circle through S and T bulging up
+    by `curve`°; past T → free flight under gravity). Fixed-step `collide()`: ground/water height (sampled every 6th
+    step above 900 m AGL), ONE Rapier ray (WORLD) per step, sky planes (`missiles.traffic`, duck-typed) + your plane
+    (segment-point distance), the player on foot/hero (`control.active.focus`). Plane / homing rocks re-aim by sliding
+    S/O/T together (`reaim`). Impact → `fx.blast` (source 'chaos.meteor'), `ctx.craters?.add` (D04, duck-typed) else
+    fallback (scorch decals + molten glow + D01 rubble rim piles for big+), `fx.plume?` (F10), water fallback
+    (`fx.splash/steam` unless `CONFIG.features.waterfx`), ejecta (SoA, 64, ballistic; small blast ≤ 6/s + mini crater),
+    car launch on near miss, `meteorImpact`. Airburst (big/giant only, random drops): fragments = free-flight rocks.
+  - `MeteorMesh.ts` (rocks InstancedMesh + sheath instanced streak/head + extinction sky-glow dome), `Trail.ts` (all
+    ribbons in ONE mesh, collapsed pairs between ribbons). Everything depth-clamped (`clip.z ≤ w`) and drawn in the
+    transparent pass so 10 km rocks are never clipped nor painted over by the sky.
+  - F03 director: `ctx.director.request({ subject: m.proxy, predictedAt: eta })` for called rocks (proxy = invisible
+    Object3D under a `meteors.proxies` group, detached on landing); shower big ones emit `bigMoment` instead.
+    `predictedAt` = seconds from now (F03's meaning).
+  - Sounds: `meteors.sfx` {roar | boom | airburst} → Audio/Sfx T4 hook (`meteorRoar`, `meteorBoom`). The boom
+    fallback stops once `CONFIG.features.cinesound.sonicBoom` exists (F11 plays the typed `sonicBoom` event).
+  - Extra touch: `meteor big on me` hunts you (leads your car, re-aims until 2 s out) + pulsing impact ring.
+
 ## Gotchas
 - Python on Windows writes CRLF in text mode: always `open(p, 'w', encoding='utf8', newline='\n')`.
 - `IFx.sparks` / `IFx.flash` interfaces lack the impl's extra params (inherit velocity, colour): call through a cast.
@@ -61,6 +82,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (camera fix 2026-12-16). Prefer F01 `ctx.fx.blast({ tier, style, source })`: it applies D01 damage, emits `blast`
   + the legacy event, plays the tiered boom and the delayed shake.
 - Feature create/init order = (slot, order, name): use `order` to run after a feature you depend on.
+- `RAPIER.Ray` / shapes: create lazily (feature constructors run before the physics WASM is initialised).
+- SwiftShader smoke runs skip the warm-up shader compile: a smoke run cannot validate a new ShaderMaterial unless it
+  is drawn; re-read GLSL carefully (`#include <tonemapping_fragment>` + `<colorspace_fragment>` at the end).
+- Typed events now on main: `bigMoment` (F03, no extra keys allowed), `sonicBoom { position, velocity }` (jets).
 
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.
@@ -73,3 +98,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F05: ask T3 for `terrain.treesNear?` (strike tree probes with blastTrees now), T6 for `vehicle.zap?(s)`.
 - F06 (later, this lane): register `lightning.burst` → `ctx.features.lightning.burst(5, 10)`; set `chaosRate`.
 - B25 calls `strike({ superbolt })` and should expose `realmWeight` on its feature API for the hand-off.
+- F06 (this lane): register meteors with `registerChaosEvent` (drop around the player / `shower`), lightning burst.
+- F04 waits on: D04 `ctx.craters` (then the fallback crater code goes quiet by itself), F10 `fx.plume`, F09
+  (`CONFIG.features.waterfx` → our water fallback stops), W07 `pushSkyOverride('meteorSky')` (needs a preset named
+  so; until then our own sky-glow dome), G01/G04 god menu (spawnables `meteor.*` + chaos items are registered).

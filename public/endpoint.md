@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 67 · 2026-12-16
+Endpoint version: 68 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -768,20 +768,24 @@ Commands (`gca.do("…")`):
   size's time. `in S` sets the exact impact time (seconds, game time), `from` the compass direction it comes FROM,
   `angle` its entry elevation (25–60° random). Example: `meteor big ahead 600 from w in 8`.
 - `meteor small on nearest plane` / `meteor giant on plane <id>` — aimed at a sky-traffic plane (intercept at `in S`,
-  default the size's time), then on down to the ground. `meteor big on me`: your plane when flying, else where you stand.
+  default the size's time), then on down to the ground. `meteor big on me` when flying: aimed at your plane.
+- `meteor big on me` (car / on foot / hero) — **it hunts you**: it leads your car (speed × time left) and re-aims until
+  2 s before impact, a red ring pulsing faster and faster where it will land. Keep driving straight and it gets you;
+  swerve or brake late and it misses (and the near miss launches the car). `meteor big on me`: your plane when flying, else where you stand.
 - `meteors shower [count N] [radius R] [for S] [at <place> | at X Z] [big P]` — N rocks over S seconds within R m
   (default 24 in 30 s within 1.2 km, 15 % big, around you and following you; never within 60 m of you; at most 2
   impacts per second). `meteors shower loop [count N] [radius R]` = endless (the god-menu toggle). `meteors off` stops
   the shower, `meteors cancel` removes every rock in the sky, `meteors status`.
 - Spawn: `spawn meteor.small|meteor.big|meteor.giant|meteor.extinction [ahead N | at X Z]`.
-- `gca.json().features.meteors` = `{ flying: [{ id, size, eta, x, z, agl, tx, tz, fragment }], impacts, ejecta,
+- `gca.json().features.meteors` = `{ flying: [{ id, size, eta, x, z, agl, tx, tz, fragment, homing }], impacts, ejecta,
   shower: { on, left, total, radius, follow } | null, last: { size, x, z, onWater, what, t } | null, airbursts, planesHit }`
   (x/z/tx/tz absolute; `eta` counts down to the impact in game seconds).
 - Events for other features: `meteorIncoming { id, position, from, eta, size, source }`, `meteorImpact { id, position,
   size, energy (J), onWater, source, fragment }`, plus `bigMoment { kind: 'meteor', predictedAt: eta }` when called.
 
 God menu: Tab / GOD / ☰ → Spawn → Meteors → size (placed at the crosshair / map point; U repeats). Tab → Chaos →
-Meteors: Meteor shower (toggle), meteors per 30 s, shower radius, Extinction event (3 km ahead), Clear the sky.
+Meteors: Meteor shower (toggle), meteors per 30 s, shower radius, Extinction event (3 km ahead), Meteor hunting me
+(outrun it), Clear the sky. Every called rock shows a pulsing ring where it will land for its last 5 s.
 
 Scenes:
 - **The streak** (~14 s): `sunset; weather clear; car; teleport highway; wait 2; meteor big ahead 600 from w in 8; wait 12`
@@ -789,6 +793,7 @@ Scenes:
 - **Meteor on the concert** (~16 s): `sunset; teleport concert; wait 3; meteor giant ahead 500 from s in 9; wait 14`
   (with F03 landed: `director on` first, or `meteor giant at concert from w in 9` to hit the stage itself).
 - **Shower on the highway** (~30 s): `teleport highway; wait 2; meteors shower count 20 for 20 radius 600; wait 28`.
+- **Outrun it** (~12 s): `car; teleport highway; wait 2; meteor big on me in 9; wait 11` (drive straight = hit; turn hard at −2 s = launched).
 - **Plane kill** (~12 s): `meteor giant on nearest plane in 8; wait 10` (the camera should look up / follow the plane).
 
 ### F05 · Lightning strikes
@@ -1260,6 +1265,8 @@ of a jumbo and skydive down to the city) · `become foot; wait 2; explode` (self
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v68 · 2026-12-16:** Meteors: 'meteor big on me' (or Tab → Chaos → Meteors → Meteor hunting me) sends a rock that leads your car and re-aims until 2 s before impact; a red ring pulses where it will land. Swerve late and the near miss launches you instead.
 
 - **v67 · 2026-12-16:** Airports now have fuel farms, fuel trucks and baggage carts; ram or blast them (or crash a plane on the apron) and the fire walks down the line of parked jumbos and airliners, each cooking off into a burning wreck. Try: drive to an airport (Tab → Teleport → Airports) and use Tab → Chaos → Airports → Fuel farm finale, or the command "airport ignite".
 

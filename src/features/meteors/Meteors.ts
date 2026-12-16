@@ -84,6 +84,11 @@ interface Meteor {
   breakAgl: number;
   skyId: number;
   playerPlane: boolean;
+  /** Hunting the player on the ground (re-aims until `MC.homingCommit` s before impact). */
+  homing: boolean;
+  /** Pulsing impact marker on the ground (called rocks near the camera, hunters). */
+  marker: boolean;
+  markT: number;
   lastPlane: number;
   boomed: boolean;
   roared: boolean;
@@ -91,6 +96,8 @@ interface Meteor {
   trailAcc: number;
   lightT: number;
   agl: number;
+  /** Fixed steps left before the ground under it is sampled again (high up: the drop since then is subtracted). */
+  skip: number;
   groundT: number;
   /** Invisible scene object at the rock (the F03 director's subject: its anticipation lens looks back at it). */
   proxy: THREE.Object3D;
@@ -120,8 +127,8 @@ function newMeteor(): Meteor {
     active: false, id: 0, size: 'small', frag: false, source: '', arc: true,
     S: v(), O: v(), N: v(), C: v(), T: v(), rho: 1, alpha: 0.05, dur: 1, t: 0,
     pos: v(), prev: v(), vel: v(), rend: v(), r: 1,
-    spinAxis: v(), spin: 0, spinRate: 0, seed: 0, rib: -1, breakAgl: NaN, skyId: -1, playerPlane: false, lastPlane: -9,
-    boomed: false, roared: false, minCam: Infinity, trailAcc: 0, lightT: 0, agl: 1e4, groundT: 0, proxy: new THREE.Object3D(),
+    spinAxis: v(), spin: 0, spinRate: 0, seed: 0, rib: -1, breakAgl: NaN, skyId: -1, playerPlane: false, homing: false, marker: false, markT: 0, lastPlane: -9,
+    boomed: false, roared: false, minCam: Infinity, trailAcc: 0, lightT: 0, agl: 1e4, skip: 0, groundT: 0, proxy: new THREE.Object3D(),
   };
 }
 
@@ -150,7 +157,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   private nextId = 1;
   private time = 0;
   private offs: (() => void)[] = [];
-  private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+  private ray: RAPIER.Ray | null = null; // created on first use (after the physics WASM is up)
   private hitWater = false;
   private hitWhat = '';
   private impacts = 0;
@@ -184,6 +191,8 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   private eAcc = new Float32Array(EJ);
   private eSeed = new Float32Array(EJ);
   private eRend = new Float32Array(EJ * 3);
+  /** Last sampled ground under each chunk (sampled only when it gets near). */
+  private eG = new Float32Array(EJ);
   private sh: ShowerState = {
     on: false, loop: false, follow: true, center: new THREE.Vector3(), radius: 1200, total: 0, left: 0, seconds: 30,
     bigShare: 0.15, giantShare: 0, nextT: 0, lastImpactAt: -1e9,
@@ -379,6 +388,9 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.spinUp(m);
     m.skyId = o.skyPlaneId ?? -1;
     m.playerPlane = !!o.playerPlane;
+    m.homing = !!o.homing && !o.air;
+    m.marker = m.homing || m.source !== 'shower';
+    m.markT = 0;
     m.lastPlane = -9;
     m.boomed = false;
     m.roared = false;
@@ -386,6 +398,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     m.trailAcc = 0;
     m.lightT = 0;
     m.agl = m.pos.y - m.groundT;
+    m.skip = 0;
     // airburst: big+ only, 30 % of the random ones (scripted drops say so explicitly)
     m.breakAgl = NaN;
     const chance = o.breakup === true ? 1 : o.breakup === false ? 0 : MC.breakupChance;
@@ -505,7 +518,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       if (!m.active) continue;
       flying.push({
         id: m.id, size: m.size, eta: +this.etaOf(m).toFixed(2), x: Math.round(m.pos.x + o.x), z: Math.round(m.pos.z + o.z),
-        agl: Math.round(m.agl), tx: Math.round(m.T.x + o.x), tz: Math.round(m.T.z + o.z), fragment: m.frag,
+        agl: Math.round(m.agl), tx: Math.round(m.T.x + o.x), tz: Math.round(m.T.z + o.z), fragment: m.frag, homing: m.homing,
       });
     }
     let ej = 0;
@@ -581,7 +594,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     m.prev.copy(m.pos);
     m.t += dt;
     if (m.arc) {
-      if (m.skyId >= 0 || m.playerPlane) this.reaim(m, dt);
+      if (m.skyId >= 0 || m.playerPlane || m.homing) this.reaim(m, dt);
       const u = m.t / m.dur;
       if (u < 1) this.arcAt(m, u, m.pos, m.vel);
       else {
@@ -612,7 +625,21 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     const left = m.dur - m.t;
     if (left < 0.15) return;
     let px = 0, py = 0, pz = 0, ok = false;
-    if (m.playerPlane) {
+    if (m.homing) {
+      // it hunts you: aim where you will be (your speed × the time left), until it commits 2 s out
+      if (left < MC.homingCommit) return;
+      const me = this.playerPos(_c);
+      const v = this.ctx.game.mode === 'car' && this.ctx.vehicle.active ? this.ctx.vehicle.state.velocity : null;
+      px = me.x + (v ? v.x * left : 0);
+      pz = me.z + (v ? v.z * left : 0);
+      py = this.surface(px, pz);
+      const k = Math.min(1, dt * 0.9);
+      _d.set((px - m.T.x) * k, (py - m.T.y) * k, (pz - m.T.z) * k);
+      m.T.add(_d);
+      m.S.add(_d);
+      m.O.add(_d);
+      return;
+    } else if (m.playerPlane) {
       const P = this.ctx.planes;
       if (this.ctx.game.mode === 'plane' && P.active) {
         const s = P.state;
@@ -652,12 +679,21 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   private collide(m: Meteor): boolean {
     const { ctx } = this;
     const p = m.pos, q = m.prev;
-    // 1 · ground / water under the new point (bisection for the crossing)
-    const surf = this.surface(p.x, p.z);
-    m.agl = p.y - surf;
+    // 1 · ground / water under the new point (bisection for the crossing). High up (> 900 m) the ground is sampled
+    // every 6th step only and the drop since then is subtracted (CPU budget: 16 rocks ≤ 0.1 ms).
     let hitF = -1;
     let water = false;
-    if (p.y <= surf) {
+    let below = false;
+    if (m.agl > 900 && m.skip > 0) {
+      m.skip--;
+      m.agl -= q.y - p.y;
+    } else {
+      m.skip = 6;
+      const surf = this.surface(p.x, p.z);
+      m.agl = p.y - surf;
+      below = p.y <= surf;
+    }
+    if (below) {
       let lo = 0, hi = 1;
       for (let i = 0; i < 5; i++) {
         const f = (lo + hi) * 0.5;
@@ -675,7 +711,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     const len = _d.length();
     if (len > 1e-3 && ctx.physics.world) {
       _d.multiplyScalar(1 / len);
-      const ray = this.ray;
+      const ray = (this.ray ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }));
       ray.origin.x = q.x;
       ray.origin.y = q.y;
       ray.origin.z = q.z;
@@ -1012,7 +1048,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     const P = _b.copy(m.pos);
     const V = _c.copy(m.vel);
     this.airbursts++;
-    const n = Math.round(rr(MC.fragments[0], MC.fragments[1] + 0.99) - (m.size === 'big' ? 1 : 0));
+    const n = Math.max(MC.fragments[0], Math.floor(rr(MC.fragments[0], MC.fragments[1] + 0.99)) - (m.size === 'big' ? 1 : 0));
     const fragR = m.r;
     this.release(m);
     // the flash: the whole sky lights up, a ring of shock, a bang that arrives late
@@ -1072,6 +1108,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       f.trailAcc = 0;
       f.lightT = 0;
       f.agl = 1e4;
+      f.skip = 0;
       f.breakAgl = NaN;
       f.rib = this.trail.alloc(this.time, { w0: f.r * 2.4, grow: 2.6, life: 16, hot: 0.4, dark: 0.15, seg: 12 });
       this.trail.record(f.rib, f.pos.x, f.pos.y, f.pos.z, this.time);
@@ -1103,6 +1140,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       this.eX[i] = p.x + Math.cos(az) * cr * 0.35;
       this.eZ[i] = p.z + Math.sin(az) * cr * 0.35;
       this.eY[i] = gy + 1.5 + Math.random() * 3;
+      this.eG[i] = gy;
       this.ePX[i] = this.eX[i];
       this.ePY[i] = this.eY[i];
       this.ePZ[i] = this.eZ[i];
@@ -1122,7 +1160,10 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     }
   }
 
+  private stepN = 0;
+
   private stepEjecta(dt: number): void {
+    this.stepN++;
     for (let i = 0; i < EJ; i++) {
       const st = this.eA[i];
       if (!st) continue;
@@ -1140,8 +1181,9 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       this.eZ[i] += this.eVZ[i] * dt;
       this.eT[i] += dt;
       this.eSpin[i] += dt * 3;
-      if (this.eVY[i] < 0) {
+      if (this.eVY[i] < 0 && (this.eY[i] - this.eG[i] < 160 + -this.eVY[i] * 0.5 || ((this.stepN + i) & 7) === 0)) {
         const surf = this.surface(this.eX[i], this.eZ[i]);
+        this.eG[i] = surf;
         if (this.eY[i] <= surf) {
           this.eY[i] = surf;
           this.landEjecta(i, this.hitWater);
@@ -1226,6 +1268,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
       const d = rp.distanceTo(cp);
       if (k && dt > 0) this.heatTrail(k, m, rp, dt, pScale, d);
       if (k && m.agl < MC.glowFrom && m.agl > 0) this.groundGlow(k, m, rp);
+      if (k && m.marker && eta < MC.markerLead && this.time >= m.markT) this.markImpact(k, m, eta);
       m.rend.copy(rp);
       // sonic boom: its path passed within 800 m of the camera (fires as it goes away again)
       if (!m.boomed) {
@@ -1327,6 +1370,26 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     s.life = 0.09;
     s.heat = 1.2 + 2 * I;
     s.tint(1, 0.5, 0.18, Math.min(1, I * 1.2));
+    k.glow.emit(s, k.time);
+  }
+
+  /** A pulsing ring where it will hit (faster as it gets close): you can see where to run, or where to be. */
+  private markImpact(k: NonNullable<ReturnType<typeof fxKit>>, m: Meteor, eta: number): void {
+    const cam = this.ctx.engine.camera.position;
+    if (m.T.distanceTo(cam) > 2500) return;
+    m.markT = this.time + clamp(eta * 0.16, 0.18, 0.6);
+    const R = this.cfg(m.size).crater * (m.frag ? 0.5 : 1);
+    const s = k.s.reset().pos(m.T);
+    s.y = m.T.y + 0.35;
+    s.stretch = -1;
+    s.cell = CELL.RING;
+    s.ramp = RAMP.SHOCK;
+    s.size0 = R * 2.2;
+    s.size1 = R * 0.3;
+    s.life = 0.55;
+    s.heat = 1.6;
+    if (m.homing) s.tint(1, 0.16, 0.08, 0.9);
+    else s.tint(1, 0.45, 0.12, 0.6);
     k.glow.emit(s, k.time);
   }
 

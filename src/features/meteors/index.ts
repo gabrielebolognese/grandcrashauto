@@ -124,6 +124,22 @@ registerGodItem({
   command: 'meteor extinction ahead 3000',
 });
 registerGodItem({
+  id: 'meteors.hunt',
+  tab: 'chaos',
+  section: 'Meteors',
+  label: 'Meteor hunting me (outrun it!)',
+  icon: '🎯',
+  feature: 'meteors',
+  kind: 'button',
+  onPress: () => {
+    const ctx = sys?.ctx;
+    if (!ctx || !sys) return;
+    const r = meteorCommand(sys, ['big', 'on', 'me'], ctx);
+    ctx.events.emit('toast', { text: r.startsWith('error') ? 'No meteor slot free' : '🎯 A meteor is hunting you: swerve late! (red ring = impact)', ms: 2400 });
+  },
+  command: 'meteor big on me',
+});
+registerGodItem({
   id: 'meteors.cancel',
   tab: 'chaos',
   section: 'Meteors',
