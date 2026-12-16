@@ -10,11 +10,12 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_ICONS, NEON_DISTRICT_KEYS, NEON_DISTRICT_NAMES, neonDistrictIndex } from '../../terrain/neon/kit';
 import { cellKey, CELL, genCell, KIND_NAMES, LEVEL_Y, nearestMetro, nearestWayPoint, PLAZA_R, wayPoint, K_SLAB, K_ZIG, type Metro, type TowerCell } from './gen';
 import { NeonCity } from './NeonCity';
+import { HOLO_KINDS, type HoloKind } from './Holograms';
 
 const NAME = 'neoncity';
 
@@ -33,6 +34,7 @@ registerFeature({
   order: 4,
   create(ctx: GameContext) {
     sys = new NeonCity(ctx);
+    ctxRef = ctx;
     return sys;
   },
 });
@@ -275,8 +277,63 @@ function status(): Record<string, unknown> {
     blackoutT: 0,
     streaks: s.ways.streaks?.count ?? 0,
     decks: s.ways.drawn,
+    billboards: s.billboards.standing(),
+    billboardsDrawn: s.billboards.drawn,
+    billboardBursts: s.billboards.bursts,
+    hologramHits: s.holograms.hits,
   };
 }
+
+function holoKind(w: string | undefined): HoloKind | null {
+  const x = (w ?? '').toLowerCase();
+  if (x.startsWith('koi') || x === 'fish') return 'koi';
+  if (x.startsWith('jelly') || x === 'medusa') return 'jellyfish';
+  if (x.startsWith('danc') || x === 'idol' || x === 'giant') return 'dancer';
+  return null;
+}
+
+/** hologram <koi|jellyfish|dancer> here|plaza: move a hologram creature to you (or back to its city route). */
+function hologramCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: the neon metropolis is not running';
+  const kind = holoKind(args[0]);
+  if (!kind) return `error: hologram <${HOLO_KINDS.join('|')}> [here|home] · creatures: ${sys.holograms.creatures.map((c) => `${c.kind} ${c.mesh.visible ? 'on' : 'off'}`).join(', ')}`;
+  const m = sys.metro;
+  if (!m) return 'error: no neon metropolis around (neoncity goto plaza first)';
+  const where = args[1] ?? 'here';
+  if (where === 'home' || where === 'plaza' || where === 'city') {
+    sys.holograms.setMetro(m);
+    return `✨ the ${kind} hologram is back on its route over the city`;
+  }
+  const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+  const o = ctx.origin.offset;
+  // ahead of you, at your height (the dancer stands on the floor in front of you)
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ctx.engine.camera.quaternion).setY(0).normalize();
+  const ahead = kind === 'dancer' ? 260 : kind === 'koi' ? 50 : 500;
+  const ax = f.x + o.x + fwd.x * ahead;
+  const az = f.z + o.z + fwd.z * ahead;
+  sys.holograms.moveTo(kind, ax, Math.max(m.y + 80, f.y), az);
+  return `✨ the ${kind} hologram (${kind === 'koi' ? 200 : kind === 'jellyfish' ? 150 : 400} m) is ${kind === 'dancer' ? 'dancing' : 'swimming'} right in front of you: fly through it`;
+}
+
+registerAgentCommand('hologram', (args, _raw, ctx) => hologramCmd(args, ctx), 'hologram <koi|jellyfish|dancer> [here|home] — move a B27 hologram creature (200 m koi, 150 m jellyfish, 400 m dancer) in front of you (fly through it: screen glitch) or back to its route over the neon metropolis', { feature: NAME, aliases: ['holo'] });
+
+for (const k of HOLO_KINDS) {
+  registerGodItem({
+    id: `neoncity.holo.${k}`,
+    tab: 'chaos',
+    section: 'Neon metropolis',
+    label: `Hologram ${k} here`,
+    icon: k === 'koi' ? '🐟' : k === 'jellyfish' ? '🪼' : '💃',
+    feature: NAME,
+    kind: 'button',
+    onPress: () => {
+      const ctx = ctxRef;
+      if (ctx) ctx.events.emit('toast', { text: hologramCmd([k, 'here'], ctx) });
+    },
+    command: `hologram ${k} here`,
+  });
+}
+let ctxRef: GameContext | null = null;
 
 function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (!sys) return 'error: the neon metropolis is not running (?no=neoncity)';
@@ -288,6 +345,7 @@ function neoncityCmd(args: string[], _raw: string, ctx: GameContext): string {
     sys.restoreAll();
     return '🌆 every neon tower stands again';
   }
+  if (sub === 'hologram' || sub === 'holo') return hologramCmd(args.slice(1), ctx);
   return 'error: neoncity goto [plaza|top|expressway|powerplant|pink|green|cyan|orange|violet] [air|ground] [agl] [viper|car|foot] · neoncity status · neoncity restore';
 }
 

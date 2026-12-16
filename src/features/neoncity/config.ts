@@ -18,4 +18,6 @@ export const NC = defineFeatureConfig('neoncity', {
   rebuildMinS: 0.15,
   /** Deck / pier colliders within (m) of the focus. */
   deckColR: 650,
+  /** Billboards drawn to (m; nearest 400 / 200 / 100 by quality). */
+  billboardDraw: 3500,
 });

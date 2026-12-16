@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 445 · 2026-12-16
+Endpoint version: 446 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1151,8 +1151,9 @@ along the glowing log) · `neonforest goto heart wraith speed 200` (fly straight
 
 ### B27 · Neon metropolis
 
-**Neon metropolis.** A city of light towers and light-trail expressways in eternal night. Its towers break floor by
-floor with their neon flickering out. `neoncity goto plaza air 300`, `neoncity goto expressway`.
+**Neon metropolis.** A city of light towers, holograms and light-trail expressways in eternal night. Everything
+breaks: towers floor by floor with their neon flickering out, billboards into pixels. `neoncity goto plaza air 300`,
+`hologram koi here`, `neoncity goto expressway`.
 
 Ring 4, SSW beside the Neon Realm (`biome go neoncity`, or `neoncity goto plaza`): one metropolis on the centre of
 every neon-metropolis biome site, 6–10 km in radius, on a dead-flat black glass floor ruled by the glowing district grid.
@@ -1169,6 +1170,15 @@ every neon-metropolis biome site, 6–10 km in radius, on a dead-flat black glas
   down to the plains at the city edge (drive off the end of one). Glowing rails, lane dashes, pier columns with light
   strips. **Light-trail traffic:** up to 2,048 streaks (white heads one way, red tails the other, a few neon cars)
   flowing along every lane; the decks are solid within 650 m (drive them: `neoncity goto expressway`).
+- **Holographic billboards:** rooftop signs, wall screens and 8 giant screens (80–110 m) ringing the plaza, showing
+  invented glyph tickers, rotating wireframe shapes, a dancing silhouette, a looking eye, an equalizer (scanlines,
+  flicker, never real brands). A missile, a burst of cannon or flying THROUGH one: it glitches 0.3 s, tears, then bursts
+  into hundreds of big glowing pixels that tumble down, a neon pop, and its frame falls as one physical body.
+- **Hologram creatures:** a 200 m koi swimming a figure-eight between the downtown towers (~350 m up), a 150 m
+  jellyfish drifting over the city (tentacles to 240 m), a 400 m dancer looping an original dance on the plaza (the
+  wave, the reach, a spin with the coat flaring, the call). Fly through one: the screen tears in a chromatic glitch
+  (0.4 s), the hologram scatters into noisy blocks where you passed (event `hologramHit`). Blasts scatter them too.
+  Off on low quality.
 - **Destruction:** slabs and ziggurats are D02 buildings: missiles, jets and jumbos fracture them slab by slab; the
   chunks keep their neon edges, which flicker out floor by floor as the building pancakes. They stay down until
   God → World → Restore (`neoncity restore`).
@@ -1180,12 +1190,16 @@ Commands:
   — `top` = level with the tallest tower's tip (`top ground` = on the roof of the tallest flat-topped tower, in your
   vehicle), `expressway` = on the nearest expressway deck in the right-hand lanes, rolling at 25 m/s, `plaza` = over the
   plaza facing the power plant.
-- `neoncity status` → `{towersStanding, towersDown, towersDrawn, powerOn, blackoutT, streaks, decks, metro}`;
-  `neoncity restore`.
+- `hologram <koi|jellyfish|dancer> [here|home]` — bring a creature in front of you (the koi swims through the point
+  in front of you at your height ~8 s later; the jellyfish drifts in just above you; the dancer stands 260 m ahead)
+  or send it back to its route. God menu: Chaos → Neon metropolis → Hologram koi / jellyfish / dancer here.
+- `neoncity status` → `{towersStanding, towersDown, towersDrawn, powerOn, blackoutT, streaks, decks, billboards,
+  billboardBursts, hologramHits, metro}`; `neoncity restore` (towers + billboards).
 - Places: `neoncity.plaza`, `neoncity.top`, `neoncity.expressway`, `neoncity.powerplant`, `neoncity.district.<colour>`.
 
-Scene: `neoncity goto top air 900 viper; wait 3; cam director; wait 20` — a jet sliding past the tallest needle as the
-equalizer windows pump below, the expressway rivers of light under it.
+Scene: `neoncity goto plaza air 350 viper; wait 3; hologram koi here; wait 10; cam director; wait 12` — the koi swims
+into the jet's path between the towers, the screen tears as you pass through it, the equalizer windows pump below.
+Billboard burst: `neoncity goto plaza air 120 viper` then fly through one of the giant plaza screens.
 
 ### C01 · People of the world (character system)
 
@@ -6018,6 +6032,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v446 · 2026-12-16:** B27: a 200 m hologram koi, a 150 m jellyfish and a 400 m dancer over the neon metropolis (fly through one: the screen tears), plus holographic billboards that glitch and burst into giant pixels with their frames falling. Try: neoncity goto plaza air 350 viper, then hologram koi here (or Chaos → Neon metropolis).
 
 - **v445 · 2026-12-16:** Weapon wheel → Tools → 🔴 Laser designator: hold right mouse / I for the red dot, [ ] picks Cruise · Artillery · Carpet · Sky Lance, left mouse / J calls it (also Tab → Chaos → Airstrikes and the map). Try `strike lance here`: a white line falls from the sky, the ground heaves into a 120 m dome, then it bursts; STRIKE CAM films every strike.
 

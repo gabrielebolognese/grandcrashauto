@@ -14,6 +14,19 @@ import { CELL, cellKey, genCell, K_NEEDLE, K_RING, K_SLAB, K_TWIST, K_ZIG, latti
 import { createNeonFacadeMaterial, NC_UNIFORMS } from './materials';
 import { F_DOWN, F_HIDDEN, lin, TowerRenderer, type TowerDraw } from './Towers';
 import { Ways } from './Ways';
+import { Billboards } from './Billboards';
+import { Pixels } from './Pixels';
+import { Holograms, type HoloKind } from './Holograms';
+import { NeonGlitch } from '../biome-neon/glitch';
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** B27: something flew through a hologram creature (LOCAL point). */
+    hologramHit: { kind: 'koi' | 'jellyfish' | 'dancer'; position: THREE.Vector3 };
+    /** B27: a holographic billboard burst into pixels (LOCAL centre, width m). */
+    'neoncity.billboard': { position: THREE.Vector3; width: number };
+  }
+}
 
 /** One generated cell of the active metropolis + its runtime state. */
 export interface CellRec extends TowerDraw {
@@ -53,7 +66,12 @@ export class NeonCity implements FeatureSystem {
   readonly cells = new Map<number, CellRec>();
   readonly towers: TowerRenderer;
   readonly ways: Ways;
+  readonly billboards: Billboards;
+  readonly pixels: Pixels;
+  readonly holograms: Holograms;
+  readonly glitch: NeonGlitch;
   facade: THREE.MeshStandardMaterial | null = null;
+  private prevFocus = new THREE.Vector3(NaN, 0, 0);
   /** Towers drawn after the last rebuild, cells generated / pending. */
   drawn = 0;
   pending = 0;
@@ -78,6 +96,11 @@ export class NeonCity implements FeatureSystem {
   constructor(readonly ctx: GameContext) {
     this.towers = new TowerRenderer(ctx);
     this.ways = new Ways(ctx);
+    this.billboards = new Billboards(ctx);
+    this.pixels = new Pixels(ctx);
+    this.holograms = new Holograms(ctx);
+    this.glitch = new NeonGlitch(ctx);
+    this.billboards.pixels = this.pixels;
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -87,6 +110,10 @@ export class NeonCity implements FeatureSystem {
     NC_UNIFORMS.uBeat = NEON_UNIFORMS.uNeonBeat;
     this.towers.init();
     this.ways.init();
+    this.billboards.init();
+    this.pixels.init();
+    this.holograms.init();
+    this.glitch.init();
     try {
       this.facade = createNeonFacadeMaterial();
     } catch (err) {
@@ -97,6 +124,12 @@ export class NeonCity implements FeatureSystem {
     const mats = this.towers.materials();
     for (let k = 0; k < mats.length; k++) warm.push({ material: mats[k], instanced: 'color', geometry: this.towers.meshes[k].geometry });
     for (const m of this.ways.materials()) warm.push({ material: m, instanced: 'color', geometry: this.ways.deckGeometry() ?? undefined });
+    const bbm = this.billboards.material();
+    if (bbm && this.billboards.mesh) warm.push({ material: bbm, instanced: 'color', geometry: this.billboards.mesh.geometry });
+    const pxm = this.pixels.material();
+    const pxg = this.pixels.geometry();
+    if (pxm && pxg) warm.push({ material: pxm, instanced: true, geometry: pxg });
+    for (const h of this.holograms.materials()) warm.push({ material: h.material, geometry: h.geometry });
     warmMaterials(this.ctx, warm);
     const ev = this.ctx.events;
     this.offs.push(
@@ -108,6 +141,7 @@ export class NeonCity implements FeatureSystem {
       ev.on('originShift', () => {
         this.dirty = true;
       }),
+      ev.on('blast', (e) => this.onBlast(e.position, e.radius)),
       ev.on('citydamage.down', (e) => {
         const c = this.bySet.get(e.set);
         if (!c) return;
@@ -179,9 +213,59 @@ export class NeonCity implements FeatureSystem {
       this.rebuildT -= dt;
       const moved = cam.position.distanceToSquared(this.lastCam) > NC.rebuildMove * NC.rebuildMove;
       const turned = 1 - Math.abs(cam.quaternion.dot(this.lastQuat)) > 1 - Math.cos((NC.rebuildTurnDeg * Math.PI) / 360);
+      // billboards: D01 within the collider radius, glitch → burst timers, fly-throughs
+      this.billboards.physics(f.x, f.z, Q.col, jump ? 400 : 12);
+      if (this.billboards.update() || this.billboards.dirty) {
+        this.billboards.dirty = false;
+        this.dirty = true;
+      }
+      const fl = ctx.control?.active?.focus ?? cam.position;
+      const pf = this.prevFocus;
+      if (!jump && Number.isFinite(pf.x)) {
+        const lx = pf.x - o.x;
+        const lz = pf.z - o.z;
+        const b = this.billboards.flyThrough(lx, pf.y, lz, fl.x, fl.y, fl.z, o.x, o.z);
+        if (b) {
+          const inv = 1 / Math.max(1e-3, Math.sqrt((fl.x - lx) ** 2 + (fl.y - pf.y) ** 2 + (fl.z - lz) ** 2));
+          this.billboards.kill(b, (fl.x - lx) * inv, (fl.y - pf.y) * inv, (fl.z - lz) * inv);
+          this.glitch.fire(0.7, false);
+        }
+        const hit = this.holograms.update(dt, this.power(), o.x, o.z, fl.x, fl.y, fl.z, lx, pf.y, lz);
+        if (hit) this.onHoloHit(hit.kind, hit.x, hit.y, hit.z);
+      } else this.holograms.update(dt, this.power(), o.x, o.z, NaN, NaN, NaN, NaN, NaN, NaN);
+      pf.set(fl.x + o.x, fl.y, fl.z + o.z);
+      this.pixels.update();
       if (this.dirty || jump || ((moved || turned) && this.rebuildT <= 0)) this.rebuild(Q);
-    }
+    } else this.holograms.update(dt, 1, o.x, o.z, NaN, NaN, NaN, NaN, NaN, NaN);
     this.onUpdate?.(dt);
+  }
+
+  /** Every frame in every state: the screen glitch runs in real time. */
+  uiUpdate(realDt: number): void {
+    this.glitch.update(realDt);
+  }
+
+  /** City power at the camera 0..1 (blackouts dim the holograms). */
+  power(): number {
+    return 1;
+  }
+
+  private onHoloHit(kind: HoloKind, x: number, y: number, z: number): void {
+    this.glitch.fire(1, false);
+    this.ctx.events.emit('hologramHit', { kind, position: new THREE.Vector3(x, y, z) });
+    this.ctx.events.emit('neon.sfx', { kind: 'chime', gain: 0.9 });
+    this.ctx.cameraRig?.blastShake?.(0.25, 0.4, 2);
+  }
+
+  private onBlast(p: THREE.Vector3, radius: number): void {
+    const m = this.metro;
+    if (!m) return;
+    const o = this.ctx.origin.offset;
+    const ax = p.x + o.x;
+    const az = p.z + o.z;
+    if ((ax - m.ax) ** 2 + (az - m.az) ** 2 > (m.R + 1500) ** 2) return;
+    if (radius >= 15) NC_UNIFORMS.uSurge.value = Math.max(NC_UNIFORMS.uSurge.value, Math.min(1.2, radius / 70));
+    this.holograms.disturb(p.x, p.y, p.z, radius * 2);
   }
 
   private pickMetro(fx: number, fz: number): void {
@@ -214,6 +298,9 @@ export class NeonCity implements FeatureSystem {
     this.clearCells();
     this.metro = m;
     this.ways.setMetro(m, NC.streaks);
+    this.billboards.setMetro(m);
+    this.holograms.setMetro(m);
+    if (m) this.pixels.floor.value = m.y + 0.6;
     this.ways.setStreakCount(this.q().streaks);
     this.dirty = true;
     if (!m) return;
@@ -289,6 +376,7 @@ export class NeonCity implements FeatureSystem {
     }
     this.cells.set(cell.key, rec);
     this.bySet.set(rec.setName, rec);
+    this.billboards.addCell(rec);
     this.dirty = true;
   }
 
@@ -313,6 +401,7 @@ export class NeonCity implements FeatureSystem {
     // decks share the towers' frustum and root base
     const fr = this.towers.frustum;
     this.ways.rebuild(fr, cam.position.x + o.x, cam.position.z + o.z, o.x, o.z, this.towers.rootAbsX, this.towers.rootAbsZ, Math.min(Q.draw, NC.deckDraw));
+    this.billboards.rebuild(fr, cam.position.x + o.x, cam.position.z + o.z, o.x, o.z, this.towers.rootAbsX, this.towers.rootAbsZ, Math.min(Q.draw, NC.billboardDraw));
   }
 
   // ─────────────────────────────── tower colliders + D02 ───────────────────────────────
@@ -548,6 +637,7 @@ export class NeonCity implements FeatureSystem {
       this.colT = 0;
     }
     for (const pc of this.ways.pieces) pc.hidden = false;
+    this.billboards.reviveAll();
     this.dirty = true;
   }
 
@@ -602,6 +692,10 @@ export class NeonCity implements FeatureSystem {
     this.clearCells();
     this.towers.dispose();
     this.ways.dispose();
+    this.billboards.dispose();
+    this.pixels.dispose();
+    this.holograms.dispose();
+    this.glitch.dispose();
     this.facade?.dispose();
     this.facade = null;
   }

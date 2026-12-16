@@ -106,10 +106,15 @@ export class NeonGlitch {
     return this.flashT > 0 || this.glitchT > 0;
   }
 
-  /** The drop: flash on every tier, the glitch + chromatic punch where postFx is on. */
-  fire(strength = 1): void {
-    this.flashDur = Math.max(0.05, NEON_CFG.flashS);
-    this.flashT = this.flashDur;
+  /** The drop: flash on every tier, the glitch + chromatic punch where postFx is on. flash = false: the glitch only
+   *  (B27 hologram fly-throughs; low tiers then get a short faint flash so something still happens). */
+  fire(strength = 1, flash = true): void {
+    const q0 = this.ctx.quality.current as { postFx?: boolean };
+    const glitchOk = q0.postFx !== false && this.ctx.quality.level !== 'low';
+    if (flash || !glitchOk) {
+      this.flashDur = Math.max(0.05, flash ? NEON_CFG.flashS : 0.12);
+      this.flashT = this.flashDur * (flash ? 1 : 0.35);
+    }
     const q = this.ctx.quality.current as { postFx?: boolean };
     if (q.postFx !== false && this.ctx.quality.level !== 'low') {
       this.glitchDur = Math.max(0.05, NEON_CFG.glitchS);
