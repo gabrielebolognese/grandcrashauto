@@ -67,6 +67,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     Airports (take off at the nearest, take-off plane choice); Codex S02; events
     `airports.loaded` / `airports.unloaded`; endpoint `public/endpoint/features/S02.md`.
 
+- **R01 Endless road network** (pure net in `src/highway/net/`, feature `roads` in `src/features/roads/`):
+  - `lattice.ts` highways in ALL directions: junction (i,j) exists iff its low-point search finds dry land
+    (`dryLand`: W01 `seaC` ≥ nodeMinSea, not in a lake / river, ≥ nodeClear from city + home airport); negative node
+    cache. Edge water rule `chordWater` (> maxWaterCrossing m of sea/lake → edge absent, rescue picks another).
+    Lake City shore nodes stay special for row 0 i ≤ 2 / column −1 j ≤ 2 (old coastlines are exact there); trunks:
+    row 0 east, column −1 north, column 0 north (forced). `EdgeRef.water`, `EdgeEnd.trim`, `EdgeClass` + country/spur.
+  - `route.ts`: per-sample water (`wl`, sea/lake/river via `waterLevelAt`), deck targets seaDeck 15 / riverDeck 7,
+    sky-high hump up to skyDeck 55 over ≥ 320 m of open water (not on the legacy `ref.sea` Coastal Bridge).
+    Class-aware: `laneStart/laneWOf/outerOf(cls)`, `halfPavedMax(lanes, cls)`; minor roads: G 9.5 %, no tunnels /
+    galleries, bridgeDrop 14, smaller smoothing; `highwaysAround` routes nearby highways INLINE (time-sliced) →
+    `makeAvoid` DP cost + `findCrossings` → overpass (forced bridge, `noPier` ranges) or underpass under viaducts.
+    Highways get `countryAvoid` (keep 110 m off country junctions, one junction per generator step).
+  - `country.ts`: 1.6 km offset lattice `c<i>,<j>` (hwClear from highway junctions/chords, airports, home), chance
+    0.55 + rescue, T-links (`teeLinks(hKey)`: best country junction each side, ≥ 30° off the highway line),
+    `cNodeFrame` (straightest pair through, side roads ≥ 45° off with `trim`), `cNodeY`, `countryEdgeDesc`.
+  - `spurs.ts`: gates from S02 airports (`airportGate`, `knownAirportSitesInRect` on the main thread) +
+    `registerSpurSource` for W05/S01 → nearest country junction (highway fallback) within 3 km, grade-checked.
+  - `net.ts`: `edgeDescAny`, `nodeAnyNet`, `allEdgesNearRect` (corridors skip country on rects > 24 km: map tiles).
+  - `chunkBuild.ts` country path: dashed centre line, guard posts, curve chevrons (R < 220 m), single-column piers,
+    lay-bys, `trimPads`; highway rail/median gaps at T-junction nodes (`teeDirsAt`). Country chunks 2× chunkLen.
+  - `Highways.ts`: country scan job (`countryScanIter`, one junction per step, pre-warms CR+800+2·teeReach+cell),
+    spurs only between scans, per-class unregister radii, far ribbon (country ≤ 3 km), graph edges `kind street2` +
+    `net`/`style` (world/types RoadEdge add-only), `nearestRoad/roadY/routeCounts`, debugFlush re-plans every 100 ms.
+  - Traffic (R04 Lanes) class-aware lanes; spurs excluded from `trafficRoutes()`.
+  - Commands `roads`, `drive road …` (override of the built-in `drive`, plain `drive` = back in the car), `route`;
+    god items World → Roads; Codex R01; junction cards on highways; endpoint `public/endpoint/features/R01.md`.
+
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
   (synthetic highway); bundle with rolldown: `node .smoke/r04h/build.mjs ./harness.ts ./out.mjs` (run from that dir,
@@ -78,6 +105,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Shell: backticks inside `node -e "…"` are bash command substitution (it silently ate code twice): use the Edit tool.
 - Placement cost was 22 ms/cell before early exits (padStats `maxRange`, coarse 5-point pre-check): keep them.
 - Never import gen.ts from terrain/highway sampling code: only `padHook.ts` (import cycles → TDZ in prod bundles).
+- R01 import graph: lattice ← gen(airports) ← country ← spurs ← net ← route. Never import country/spurs/net from
+  lattice.ts or airports/gen.ts (cycle). Highway junction frames must never depend on country roads.
+- Building a country junction costs ~25 terrain samples + dryLand + insideAirportPad (may place an airport cell):
+  on the main thread only inside time-sliced jobs (the scan) — never in a synchronous query loop.
 
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
@@ -92,9 +123,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
 
 ## Follow-ups
-- R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), country-road
-  traffic once R01 adds country roads, C08 drivers bailing out, V03 semis for "drive against the flow".
-- S02: R01 spur from `AirportData.gate`; O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
+- R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
+  bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
+- R01-b: W01 Narrows get a guaranteed bridge edge (today only edges whose chord crosses them get the sky hump);
+  S08 `megaBridgeFor(seaId)` across the Halcyon (10 km S / W of the city is open sea: roads ring it); W05 calls
+  `registerSpurSource` with `sitesInRect` gates; spurs joining a HIGHWAY junction need rail gaps (teeDirsAt only
+  knows T-links); merge country chunks into chunk groups (1 draw per group); R02 renders `EdgeRoute.style`.
+- S02: O02/B16 call `registerAirportSource`; S09 builds on kind `military`; P05
   parks a heli on `heli` stands / `helipads`; W05 airport tier + `padsInRect` replace the lattice and the height
   hook; U02's `registerMapAction` (slice B) replaces the MapScreen "Take off here" hook; G12 wonder cards can reuse
   `ctx.airports.takeOff`. Far silhouettes at night could blink beacons (one more instanced draw).

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 118 · 2026-12-16
+Endpoint version: 119 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1816,6 +1816,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v119 · 2026-12-16:** R01 lane notes and endpoint docs for the road commands (roads, drive road, route).
 
 - **v118 · 2026-12-16:** R01: every airport now has its own access road to the network; on highways a card announces each junction ahead. Tab → World → Roads drops you on the nearest highway or country road at speed; the map's directions reach any place.
 
