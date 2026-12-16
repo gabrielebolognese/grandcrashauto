@@ -11,6 +11,9 @@ import { buildGiantGeometry, giantShapes, type GiantShape } from './build';
 import { FALL_SAMPLES, groundAlong, newFall, stepFall, type Fall } from './fell';
 import { GREC, giantRules, giantsAround, giantSite, type GiantRuleRef, type GiantsBlock } from './gen';
 import { GIANT_MODELS, type GiantModel } from './models';
+import { newInfo, sampleTerrain } from '../gen/height';
+
+const INFO = newInfo();
 
 /**
  * W04 · Giants on the horizon (main thread). Records come from the terrain workers (job 'giants': everything within
@@ -389,6 +392,7 @@ export class Giants implements GiantsApi {
     // falls (game time)
     this.stepPending(dt);
     if (this.falls.length) this.stepFalls(dt);
+    if (this.crushQ.length) this.stepCrush();
     // band lists: on demand, when the camera moved, or every half second
     if (this.dirty || Math.hypot(camX - this.refX, camZ - this.refZ) > G2.refreshMove || this.frame % 30 === 0) this.refresh(camX, camZ, horizon);
     if (this.frame % 8 === 3) this.updateColliders(focusX, focusZ);
@@ -760,11 +764,11 @@ export class Giants implements GiantsApi {
   private startFall(s: Site, dirX: number, dirZ: number, kick: number): void {
     const off = this.ctx.origin.offset;
     const L = s.height;
-    // ground along the fall line (LOCAL queries; heights don't shift)
+    // ground along the fall line: the natural terrain (no highway-corridor queries: cold ones cost ms each)
     const ground = new Float32Array(FALL_SAMPLES);
     for (let k = 0; k < FALL_SAMPLES; k++) {
       const t = (k / (FALL_SAMPLES - 1)) * L;
-      ground[k] = this.ctx.terrain.heightAt(s.ax + dirX * t - off.x, s.az + dirZ * t - off.z);
+      ground[k] = sampleTerrain(s.ax + dirX * t, s.az + dirZ * t, INFO);
     }
     const lift = Math.min(0.12 * L, (s.mt.model.lieDrop ?? 0) * s.scale + 0.03 * L);
     s.fall = newFall(s.num, dirX, dirZ, L, s.ay, ground, lift, kick);
@@ -864,9 +868,8 @@ export class Giants implements GiantsApi {
     }
   }
 
-  /** Crush samples along the rod from fraction a to b of its length (LOCAL damage + trees). */
+  /** Crush samples along the rod from fraction a to b of its length (ABSOLUTE, queued: ≤ 2 per frame, no hitch). */
   private crushAlong(s: Site, f: Fall, a: number, b: number, landing: boolean): void {
-    const off = this.ctx.origin.offset;
     const n = landing ? 9 : 4;
     const r = Math.max(15, Math.min(260, s.ref.radius * s.scale * (landing ? 2.4 : 1.6)));
     for (let k = 0; k < n; k++) {
@@ -875,9 +878,21 @@ export class Giants implements GiantsApi {
       const y = f.baseY + u * f.L * Math.cos(f.theta);
       const g = groundAlong(f, along);
       if (!landing && y - g > r * 1.5) continue;
-      const p = _w.set(s.ax + f.dirX * along - off.x, Math.max(g, y), s.az + f.dirZ * along - off.z);
-      this.ctx.damage?.apply({ position: p, radius: r, impulse: landing ? 9000 : 4000, kind: 'crush', source: 'giant.fall', legacyEvent: landing && k === Math.floor(n / 2) });
-      this.ctx.terrain?.blastTrees?.(p, r * 1.2);
+      if (this.crushQ.length > 48) break;
+      this.crushQ.push({ ax: s.ax + f.dirX * along, y: Math.max(g, y), az: s.az + f.dirZ * along, r, impulse: landing ? 9000 : 4000, legacy: landing && k === Math.floor(n / 2) });
+    }
+  }
+
+  private crushQ: { ax: number; y: number; az: number; r: number; impulse: number; legacy: boolean }[] = [];
+
+  /** Two queued crush samples per frame: D01 damage ('crush') + trees blown flat. */
+  private stepCrush(): void {
+    const off = this.ctx.origin.offset;
+    for (let i = 0; i < 2 && this.crushQ.length; i++) {
+      const c = this.crushQ.shift()!;
+      const p = _w.set(c.ax - off.x, c.y, c.az - off.z);
+      this.ctx.damage?.apply({ position: p, radius: c.r, impulse: c.impulse, kind: 'crush', source: 'giant.fall', legacyEvent: c.legacy });
+      this.ctx.terrain?.blastTrees?.(p, c.r * 1.2);
     }
   }
 
@@ -956,6 +971,7 @@ export class Giants implements GiantsApi {
   restoreAll(): void {
     this.broken.clear();
     this.pendingFalls.length = 0;
+    this.crushQ.length = 0;
     for (const s of this.falls) s.fall = null;
     this.falls.length = 0;
     for (const s of this.sites.values()) {

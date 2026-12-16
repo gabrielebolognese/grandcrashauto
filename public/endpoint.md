@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 217 · 2026-12-16
+Endpoint version: 218 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3231,6 +3231,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v218 · 2026-12-16:** Felling a giant no longer stutters at the start or on impact: the ground crush rolls along the trunk over a few frames. Try: biome go titans agl 900; wait 3; giant fell nearest e
 
 - **v217 · 2026-12-16:** Seas seen from high up no longer flicker where the ocean meets the far horizon ring. Try: horizon 90; fly jumbo agl 3000 over sea
 
