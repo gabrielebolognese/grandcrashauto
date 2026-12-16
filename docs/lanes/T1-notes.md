@@ -219,6 +219,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `len2` / `len3` in core/math (Math.hypot allocates: T8's ASK-T8-mxpxvlfy finding; T1 code swept, CLAUDE.md perf
     rules updated: hypot, Rapier targets, addUpdateRange). Input probes getGamepads 1×/s until a pad is seen.
 
+- **Z02-c shadow pass** (2026-12-16, v256): the AFTER tour's shadow getParameters came from the BatchedMesh casters
+  (Scatter structures, traffic near, wonders, titans near, Lake City) on three's ONE shared `_depthMaterial` (Z02 only
+  substituted instanced / skinned). Static sweep: no `alphaTest` anywhere in src, no special clones (map/alphaMap +
+  alphaTest, displacement, clip shadows, alphaToCoverage), every shared customDepthMaterial drawn by one kind (Giants,
+  fleet: instanced + colour; planes, NPC: per mesh). Now:
+  - `core/shadowDepth.ts` = the OUTER wrapper (Engine installs materialVariants first, shadowDepth second): recognises
+    three's shared depth material at its first draw (identity), then EVERY draw of it uses our own MeshDepthMaterial
+    per key `meshKind × 2 + (alphaTest > 0)`; maps / displacement map stay null (only matter with alphaTest > 0, which
+    gives the caster a three clone). three's own is never drawn. `shadowDepthStats.substitutes` (tour: 4).
+  - `core/materialVariants.ts`: `meshKind()` exported (+ tangents 128, morph 256/512/1024 + count × 2048), and a
+    scene===null branch (`sfams`) for custom depth materials + three's clones: variants per kind; once casters differ
+    in alphaTest > 0 (three's setter bumps the version on every crossing) every draw is a variant keyed by the bit.
+    Shadow substitutes are `markStableShadowMaterial` (skipped); MeshDistanceMaterial passes through (three keeps the
+    point light in its properties). Counters matShadow / matAlphaMixed / shadowSubs (perf, tour line). Kill switch
+    CONFIG.perf.shadowDepth (off → materialVariants handles three's shared one as a family).
+
 ## Gotchas
 - Chrome keeps only the LAST `--disable-features` switch and Playwright puts its own list first: a script's own
   `--disable-features=X` silently re-enables Playwright's (PaintHolding, TcpPortRandomizationWin…). Use
@@ -250,6 +266,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Z02-b: the hitch tour judges what the player SEES: frames under a full cover (ui.fade hold, G02 warp via holdCover)
   are reported apart, and the strict 33 ms is relative to the machine's calm pace. A run on a contended machine
   (other sessions + the 5999 preview share one iGPU) is informative only: re-run before calling PASS / FAIL.
+- Z02-c: the machine is never calm while 8 lanes run (CPU swings 9–97 % within seconds): the tour verdict is recorded
+  as is, with its calm p50 beside it. The 11:37Z FAIL (p50 33.3) is physics / GC / shift listeners, not GPU contention:
+  its "browser" share fell from 18.8 s to 6.5 s.
 - Tab no longer opens the map (N does): reserved for `god.menu` (U01 decision, done in Z00).
 - Legacy car keys Q/E/L (barrel rolls, lights) only fire in mode `car` (were `!plane`), so part-4 modes get them free.
 - Pad: registered actions vs registered = boot error; registered vs LEGACY pad meaning = the registered action wins
@@ -261,20 +280,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the plane was, with its velocity, and falls.
 
 ## Follow-ups
-- Z02-b AFTER tour (2026-12-16 10:59Z, main 11c251c + lane, GPU, history line commit 97d0751): FAIL on a busy
-  machine (calm drive p50 50 ms vs ~28 in BEFORE; 1653 frames in 161 s). Visible >100 ms 293, behind the fade 42
-  (max 400), worst shift 23 ms = the first (cold; then 8 / 14.8 / 11.4 / 5.5; core part 1.6–5.6 with 760–810 bodies vs
-  450), alloc 12.1 MB/s (BEFORE 50.8). By kind: browser/GPU 18.8 s · gc 9.1 s · physics 6.2 s · traffic 1.3 · S01 1.0 ·
-  breakup 0.8 · highways 0.7. Main-pass getParameters / join gone from the alloc top 15 (8 families, 13 variants, 2
-  double-pass). All asks answered: T5 (v223-v230), T7, T8 (v173), T4 (v201); T2 adopted the holdCover hooks (v202).
-  Since then: `origin.warm()` at boot (cold first shift), tour parser reads the core `registry` dump (G03 changed the
-  `become` listing: that run had 0 playables = no Become actions), culprit totals by kind. Asked T6 (damage shift
-  listener 0.9–2.7 ms, top in 4/5 shifts), T3 (duplicate 'titan' = boot overlay; resolved by T4 in v243: B16 verbs moved to 'titans', so that ask is moot).
-  Next: re-run `node scripts/perf/hitch-tour.mjs --gpu` when the machine is calm (HEALTH run; ideally the 5999 preview
-  idle): the PASS verdict can't be judged under that contention. Remaining alloc top: three uniform setters ~1.7 MB/s
-  (boxed doubles per draw: fewer draws / material switches), traffic ~1.3 MB/s on that run (T5 measured ~40 kB/s:
-  Maglev boxing on slow frames?), highway plan.ts ~0.4, NPC ~0.3, plane visual.ts:486 0.25, shadow-pass getParameters
-  ~0.24 (Z02-c). Physics 800 bodies, 4–13 ms per step → Z05.
+- Hitch tour history (perf/history.jsonl "hitch-tour", GPU): BEFORE 5eef869 (>100 ms 35, max 450, shift 11.2,
+  alloc 50.8 MB/s) → Z02-b AFTER 97d0751 at 10:59Z (contended: calm p50 50 ms, 14 actions, 0 Become: >100 ms 293,
+  shift 23 cold, alloc 12.1) → **Z02-c 67225c4 at 11:37Z: FAIL** (all 8 lanes running, CPU spiky 9–97 %, calm p50
+  33.3 → strict 53.3 ms; 38 actions / 3256 frames / 214 s): visible >100 ms 109, behind the fade 23 (max 467), max
+  566 ms (reset: 530 ms outside the loop), worst shift **19.6 ms** (budget 8; during "teleport airport": core 9.9 =
+  bodies 3.7 with **1095 bodies** + colliders 2.2 + scene 1.8 + CityData 1.7; listeners 9.7: props 1.4, ragdolls 1.4,
+  terrain 1.1, npcs 0.9). Hitch ms by culprit: Rapier physics 16.4 s · gc 7.9 s · browser/GPU 6.5 s · T7 breakup 1.5 ·
+  T4 S01 structures 1.2 · T8 ragdolls 1.05 · T5 traffic 1.0 · T5 highways 0.7. Alloc city drive 16.1 MB/s: three
+  uniform setters 2.9 (setValueV3f 1.95 + M4 0.82 + M3 0.17: per-draw boxing, the lever is fewer draws → Z03),
+  traffic 0.71, plane visual.ts:486 0.39, NPC 0.72, highway plan.ts 0.41, structures Streamer 0.15, TileManager 0.15.
+  Shadow getParameters is gone from the top 15 (< 138 kB/s); 4 shadow substitutes, 0 custom / clone families.
+  Verdict blockers: physics (1095 bodies vs the 400 desktop budget → Z05, also 3.7 ms of every shift), GC (Z08),
+  shift listeners (props / ragdolls / terrain / npcs: ask their lanes when Z05 / Z09 run). Asked T6 earlier about the
+  damage shift listener (no longer in the top 4).
 - Z01 first quick run (2026-12-16 08:12, SwiftShader, quality high, machine busy): 203 s wall, only 3–6 frames per
   window (0.2–0.6 fps; render submit 3.2 s in city-drive = SwiftShader + shader compiles). Since then non-GPU runs draw
   at render scale 0.4 (counters don't depend on it), warm-up 4 s, windows 8 s: re-check the wall time (≤ 3 min) and

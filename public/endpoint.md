@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 259 · 2026-12-16
+Endpoint version: 260 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3641,6 +3641,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v260 · 2026-12-16:** Developer note: the hitch tour after the shadow-pass fix is recorded (shadow shader switching gone; what still stutters is physics with 1000+ bodies, garbage collection and origin shifts). No gameplay change.
 
 - **v259 · 2026-12-16:** Crashes now wreck your car by zone: doors spring open and flap on real hinges (brake and they swing wide), a popped hood flies up against the windshield at speed, hard corner hits rip wheels off so the car drops onto its sparking chassis, and big hits fold the body in. Try: wreck left 60, wreck front 160, wreck wheel fr, or Tab → Chaos → Vehicles → Wreck my car; R repairs.
 
