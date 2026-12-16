@@ -18,6 +18,9 @@ import { headingOfYaw, RUNWAYS, SITE_SIZE } from '../../world/gen/airportSite';
 import { externalSitesInRect, registerAirportSource, type AirportSite } from '../airports/gen';
 import { titanRoadKnown, type RoadPath } from '../../terrain/titans/road';
 import { compass, TitansSystem } from './Titans';
+import { KIND_ICON, KIND_LABEL, kindOfWord } from './lmSystem';
+import { KIND_BRIDGE, KIND_GATE, KIND_STUMP, LANDMARK_KINDS, type LandmarkKind } from '../../terrain/titans/landmarks';
+import type { TitanLandmarkSite } from '../../terrain/titans/gen';
 
 const NAME = 'titans';
 
@@ -164,7 +167,13 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     const n = sys.restoreAll();
     return n ? `${n} titan${n > 1 ? 's' : ''} standing again` : 'every titan already stands';
   }
+  // B16-b landmarks: titans landmarks · titans bridge|arena|gate [go|air|inside] · titans go bridge|arena|gate
+  if (sub === 'landmarks' || sub === 'lm' || sub === 'sights') return landmarksCmd(ctx);
+  const kSub = kindOfWord(sub);
+  if (kSub !== -1) return landmarkGo(ctx, kSub, rest);
   if (sub === 'go' || sub === 'goto' || sub === 'tp') {
+    const kGo = kindOfWord(rest[0]);
+    if (kGo !== -1) return landmarkGo(ctx, kGo, rest.slice(1));
     const s = resolve(rest.find(isTarget), ctx);
     if (!s) return 'error: no titan within reach ("biome go titans" first)';
     const how = rest.find((w) => w === 'air' || w === 'base' || w === 'floor' || w === 'deck' || w === 'city' || w === 'ground') ?? 'air';
@@ -177,8 +186,54 @@ registerAgentCommand('titans', (args, _raw, ctx) => {
     const L = r.layout;
     return `${s.name} (${s.key}) · ${(s.H / 1000).toFixed(2)} km tall, trunk ${Math.round(s.R0 * 2)} m thick · ${L.limbs.length} limbs, ${L.roots.length} roots · ${s.city ? `canopy city: ${L.decks.length} decks, ${L.buildings.length} buildings${L.strip ? ', branch airstrip' : ''}` : 'no city'} · ${r.near?.state ?? (sys.wrecked.get(s.key)?.fallen ? 'down' : 'standing')}`;
   }
-  return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore';
-}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again)', { feature: NAME });
+  return 'error: titans [n] · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne…|<deg>] · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] · titans info · titans restore · titans landmarks · titans bridge|arena|gate [go|air|inside] [car type]';
+}, 'titans [n] (the nearest titan trees: key, name, height, city, distance, direction, state) · titans fell [nearest|city|eldest|<key>] [n|e|s|w|ne|…|<deg>] (default: away from the camera; the crown lands in ~30 s, the next titan in its path goes too) · titans go [nearest|city|eldest|<key>] [air|deck|base] · titans snap [nearest] (a limb) · titans info [key] · titans restore (stand them all up again) · titans landmarks (the nearest fallen titan bridge, hollow stump arena and Root Gate) · titans bridge|arena|gate [go|air|inside] [car type] (a car on the bridge deck facing across / on the arena\'s entrance road (inside = on the floor by the wall-ride bowl) / on the road before the Root Gate; air = a jet facing it)', { feature: NAME });
+
+// ─────────────────────────────── B16-b: landmarks ───────────────────────────────
+function landmarksCmd(ctx: GameContext): string {
+  if (!sys) return 'error: titans are off';
+  const p = focusAbs(ctx);
+  const lines: string[] = [];
+  for (const k of [KIND_BRIDGE, KIND_STUMP, KIND_GATE] as LandmarkKind[]) {
+    const L = sys.landmarks.nearest(k, p.x, p.z);
+    if (!L) {
+      lines.push(`${KIND_ICON[k]} ${KIND_LABEL[k]}: none within 40 km`);
+      continue;
+    }
+    const d = Math.hypot(L.ax - p.x, L.az - p.z);
+    lines.push(`${KIND_ICON[k]} ${KIND_LABEL[k]} · ${L.name} (${L.key}) · ${km(d)} ${compass(Math.atan2(L.ax - p.x, -(L.az - p.z)))} · ${sys.landmarks.describe(L)} · "titans ${LANDMARK_KINDS[k] === 'stump' ? 'arena' : LANDMARK_KINDS[k]} go"`);
+  }
+  return `titan forest landmarks near you:\n${lines.join('\n')}`;
+}
+
+/** titans bridge|arena|gate [go|air|inside] [car type] */
+function landmarkGo(ctx: GameContext, kind: LandmarkKind, rest: string[]): string {
+  if (!sys) return 'error: titans are off';
+  const p = focusAbs(ctx);
+  const L = sys.landmarks.nearest(kind, p.x, p.z);
+  if (!L) return `error: no ${KIND_LABEL[kind].toLowerCase()} within 40 km (they stand in the titan forest's empty cells: "biome go titans" first)`;
+  const how = rest.includes('air') ? 'air' : rest.includes('inside') || rest.includes('floor') || rest.includes('bowl') ? 'inside' : 'car';
+  const car = rest.find((w) => w !== 'go' && w !== 'air' && w !== 'inside' && w !== 'floor' && w !== 'bowl' && w !== 'car' && /^[a-z]+$/.test(w));
+  return goLandmark(ctx, L, how, car);
+}
+
+function goLandmark(ctx: GameContext, L: TitanLandmarkSite, how: 'car' | 'air' | 'inside', car?: string): string {
+  if (!sys) return 'error: titans are off';
+  const lm = sys.landmarks;
+  if (how === 'air') {
+    lm.prepare(L, 30);
+    const a = lm.airPose(L);
+    const rep = ctx.commands.exec(`teleport at ${Math.round(a.x)} ${Math.round(a.z)} agl ${a.agl} heading ${Math.round(a.heading)} jet`);
+    return rep.startsWith('error') ? rep : `${L.name} dead ahead: ${lm.describe(L)} · ${rep}`;
+  }
+  // the model + colliders now (behind the teleport fade): the car lands on them
+  lm.prepare(L, 40);
+  const c = lm.carPose(L, how === 'inside');
+  const rep = ctx.commands.exec(`teleport at ${Math.round(c.x)} ${Math.round(c.z)} exact y ${c.y.toFixed(1)} heading ${Math.round(c.heading)} as ${car ? `car.${car}` : 'car'}`);
+  if (rep.startsWith('error')) return rep;
+  const where = L.kind === KIND_BRIDGE ? 'on the deck at one end of the span, facing across the gorge' : L.kind === KIND_STUMP ? (how === 'inside' ? 'on the arena floor by the wall-ride bowl' : 'on the entrance road, facing the tunnel into the stump') : 'on the forest road, the arch ahead';
+  return `${L.name} (${KIND_LABEL[L.kind].toLowerCase()}): ${lm.describe(L)} · ${where} · ${rep}`;
+}
 
 function snapCmd(args: string[], ctx: GameContext): string {
   if (!sys) return 'error: titans are off';
@@ -377,6 +432,18 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         blurb: 'Green twilight between buttress roots that arch like bridges', arrive: { agl: 0, heading: Math.round(headingTo(fx, fz, city.ax, city.az)) },
       });
     }
+    // B16-b landmarks: the nearest fallen titan bridge, hollow stump arena and Root Gate (scanned records only)
+    for (const k of [KIND_BRIDGE, KIND_STUMP, KIND_GATE] as LandmarkKind[]) {
+      const r = sys.landmarks.list(k, 1)[0];
+      if (!r) continue;
+      const L = r.site;
+      const c = sys.landmarks.carPose(L);
+      const id = k === KIND_BRIDGE ? 'titans.bridge' : k === KIND_STUMP ? 'titans.arena' : 'titans.rootgate';
+      list.push({
+        id, name: `${KIND_LABEL[k]} · ${L.name}`, icon: KIND_ICON[k], category: k === KIND_BRIDGE ? 'road' : 'site', feature: NAME,
+        ax: c.x, az: c.z, ay: c.y, ring: 3, blurb: sys.landmarks.describe(L), arrive: { agl: 0, heading: Math.round(c.heading) },
+      });
+    }
     const eld = sys.nearestSite(p.x, p.z, (s) => s.eldest, 120);
     if (eld) {
       const back = 3400;
@@ -397,15 +464,15 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'B16',
   title: 'Titan trees',
-  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk, ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm.',
+  pitch: '4 km trees with cities in their crowns: fly between them, crash into them, fell them. Bombs or a nuke at a trunk\'s base bring a titan down in 30 s of fall (and the next one in its path); a jumbo or a big missile snaps a kilometre-long limb with its houses. Drive the spiral road up a trunk (the forest roads lead to every ramp), ride the cargo lift to the crown, take off from a branch airstrip, fly through a leaf storm. Between the titans: fallen titan bridges (a road along the spine of a dead giant across a 150 m deep gorge), hollow stump arenas (400 m across, a wall-ride bowl and kickers inside) and Root Gates (a 300 m root arch over the road).',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Spiral Road / Titan Floor / The Eldest. Fire big weapons at a trunk\'s base to fell it. In a car on the spiral road just drive up; park on the lift platform and it carries you to the crown.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Titan trees, or Places → Canopy City / Branch Airstrip / Spiral Road / Titan Floor / The Eldest / Fallen titan bridge / Hollow stump arena / Root Gate. Fire big weapons at a trunk\'s base to fell it. In a car on the spiral road just drive up; park on the lift platform and it carries you to the crown. In the stump arena, drive round the bowl fast to ride the wall.',
     pad: 'GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
     phone: '☰ GOD → Teleport → Places → Canopy City. Fire big weapons at a trunk\'s base to fell it.',
   },
-  tryIt: 'time 17:00; canopy go air; wait 2; titans fell nearest e',
+  tryIt: 'time 17:00; titans bridge go; wait 1; gas; turbo on',
 });
 
 export function titansCtx(): GameContext | null {

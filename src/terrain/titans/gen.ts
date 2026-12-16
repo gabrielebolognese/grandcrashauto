@@ -1,8 +1,11 @@
 import { CONFIG } from '../../config';
 import { BIOMES } from '../biomes/registry';
 import { newBiomeMix, sampleBiome, weightOf } from '../gen/field';
+import { coastDistance, lakeLevelAt } from '../gen/height';
 import { sstep } from '../gen/noise';
+import { newRiverInfo, riverAt } from '../gen/river';
 import { rootAzimuth, TITAN, titanCandidate, titanName, type TitanCand } from './lattice';
+import { BRIDGE, bridgeRootEnd, KIND_BRIDGE, KIND_STUMP, landmarkCandidate, ROOTGATE, STUMP, type TitanLandmark } from './landmarks';
 
 export { TITAN, titanGround, titanName, trunkRadius, TRUNK_TOP, rootAzimuth } from './lattice';
 import { trunkRadius, TRUNK_TOP } from './lattice';
@@ -49,16 +52,23 @@ export function titanMemoGen(): number {
   return memoGen;
 }
 const cellKey = (i: number, j: number) => (i + 400000) * 1000000 + (j + 400000);
+/** B16-b: accepted landmarks per lattice cell (cleared with the titan memo). */
+const lmMemo = new Map<number, TitanLandmarkSite | null>();
 
-/** The titan of lattice cell (i, j), or null (memoized): the candidate if the titans biome holds its site. */
-export function titanCell(i: number, j: number, seed: number): TitanSite | null {
+function checkMemo(seed: number): void {
   const fk = forceKey();
-  if (seed !== memoSeed || fk !== memoForce || memo.size > 60000) {
+  if (seed !== memoSeed || fk !== memoForce || memo.size > 60000 || lmMemo.size > 30000) {
     memo.clear();
+    lmMemo.clear();
     memoSeed = seed;
     memoForce = fk;
     memoGen++;
   }
+}
+
+/** The titan of lattice cell (i, j), or null (memoized): the candidate if the titans biome holds its site. */
+export function titanCell(i: number, j: number, seed: number): TitanSite | null {
+  checkMemo(seed);
   const mk = cellKey(i, j);
   const got = memo.get(mk);
   if (got !== undefined) return got;
@@ -84,6 +94,73 @@ export function titanCell(i: number, j: number, seed: number): TitanSite | null 
 export function titanCellKnown(i: number, j: number, seed: number): TitanSite | null | undefined {
   if (seed !== memoSeed || forceKey() !== memoForce) return undefined;
   return memo.get(cellKey(i, j));
+}
+
+// ─────────────────────────────── B16-b: landmarks ───────────────────────────────
+/** A landmark the forest holds (src/terrain/titans/landmarks.ts candidate + the biome / water test). */
+export interface TitanLandmarkSite extends TitanLandmark {
+  /** Lowest titans-biome weight over its footprint (≥ 0.85: its ground is shaped at full strength). */
+  w: number;
+}
+
+const RIV = newRiverInfo();
+/** Dry land: no sea, lake or river channel near. */
+function dryAt(x: number, z: number, seed: number): boolean {
+  if (coastDistance(x, z, seed) < 400) return false;
+  const l = lakeLevelAt(x, z, seed);
+  if (l === l) return false;
+  const r = riverAt(x, z, seed, RIV);
+  return !(r.d < r.halfWidth + 140);
+}
+
+const PTS: number[] = [];
+function acceptLandmark(c: TitanLandmark, idx: number, seed: number): TitanLandmarkSite | null {
+  // the footprint's extremes (local s along f, q along r): deep in the forest, on dry land
+  PTS.length = 0;
+  if (c.kind === KIND_BRIDGE) {
+    const re = bridgeRootEnd(c);
+    PTS.push(0, 0, c.sD + 60, 0, -c.sD - 60, 0, 0, BRIDGE.bench + 140, 0, -BRIDGE.bench - 140, re.s, re.q);
+  }
+  else if (c.kind === KIND_STUMP) {
+    const R = c.ro + 60;
+    PTS.push(0, 0, R, 0, -R, 0, 0, R, 0, -R, c.ro + STUMP.keyhole, 0);
+  } else PTS.push(0, 0, ROOTGATE.road + 40, 0, -ROOTGATE.road - 40, 0, 0, ROOTGATE.span / 2, 0, -ROOTGATE.span / 2);
+  let wMin = 1;
+  for (let k = 0; k < PTS.length; k += 2) {
+    const sx = PTS[k], q = PTS[k + 1];
+    const x = c.ax + c.fx * sx + c.rx * q, z = c.az + c.fz * sx + c.rz * q;
+    const w = weightOf(sampleBiome(x, z, seed, MIX), idx);
+    if (w < 0.85) return null;
+    if (w < wMin) wMin = w;
+    if (!dryAt(x, z, seed)) return null;
+  }
+  return { ...c, w: wMin };
+}
+
+/** The landmark of titan lattice cell (i, j), or null (memoized; worker-safe): the candidate if the forest holds it. */
+export function titanLandmarkCell(i: number, j: number, seed: number): TitanLandmarkSite | null {
+  checkMemo(seed);
+  const mk = cellKey(i, j);
+  const got = lmMemo.get(mk);
+  if (got !== undefined) return got;
+  let out: TitanLandmarkSite | null = null;
+  const c = landmarkCandidate(i, j, seed);
+  const idx = titansIdx();
+  if (c && idx >= 0) out = acceptLandmark(c, idx, seed);
+  lmMemo.set(mk, out);
+  return out;
+}
+
+/** The memoized landmark of cell (i, j) WITHOUT testing it (undefined = not tested on this thread yet). */
+export function titanLandmarkCellKnown(i: number, j: number, seed: number): TitanLandmarkSite | null | undefined {
+  if (seed !== memoSeed || forceKey() !== memoForce) return undefined;
+  return lmMemo.get(cellKey(i, j));
+}
+
+/** A landmark by key ('tl-i_j'), or null. */
+export function titanLandmarkByKey(key: string, seed: number): TitanLandmarkSite | null {
+  const m = /^tl-(-?\d+)_(-?\d+)$/.exec(key);
+  return m ? titanLandmarkCell(parseInt(m[1], 10), parseInt(m[2], 10), seed) : null;
 }
 
 /** Every titan whose axis lies in the ABSOLUTE rectangle (appends to `out`). */

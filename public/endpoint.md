@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 267 · 2026-12-16
+Endpoint version: 268 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -633,6 +633,22 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
   the forest floor. A plane flying through them (or through a crown cluster) takes leaf hits and gets its windscreen
   plastered with leaves for a moment.
 
+- **Landmarks between the titans (B16-b):** the forest's empty lattice cells (no titan) hold, one in ~7:
+  - **Fallen titan bridge** ("<name>'s Fall"): a gorge 300–430 m wide and 140–190 m deep cuts across the forest;
+    a broken segment of a fallen titan's trunk (80–110 m thick) spans it, buried in flat benches on both rims, and a
+    12 m road with bark rails and lamps runs along its spine (the spine stands ~9 m proud of the benches near the
+    rims). Dead branch stubs stick out of its flanks, moss curtains hang under it into the gorge, and the broken-off
+    root end lies beside the base-side approach with its root plate standing up. Solid: the lying trunk (frustum hulls),
+    the deck (with its rails), stubs, the root end and its roots.
+  - **Hollow stump arena** ("Hollow of <name>"): the stump of a long-dead titan, **400 m across inside**, walls
+    45–150 m with a broken, splintered top (splinters higher), bark outside and rotten heartwood inside, a tunnel
+    through the wall at ground level with a road running in, a **26 m wall-ride bowl** (a quarter-pipe) all round
+    the inside, four bark-slab kickers on the floor, a ring of glowing mushrooms, roots arching out into a clearing.
+  - **Root Gate** ("<name> Root Gate"): a 300 m root arch, 150–185 m high, over a forest road; braided roots, vines
+    hanging into the gap, glowing fungus shelves (lit at night), the root surfacing again as humps further out.
+  - **On the road network:** each landmark's road ends are R01 spur ends (both ends of the bridge deck, the arena's
+    entrance road, both ends of the road under the Root Gate), signposted from the junctions with its name.
+
 **Commands**
 - `titans [n]` — the nearest titans: key, name, height, city, distance, direction, state.
 - `titans fell [nearest|city|eldest|<key>] [n|ne|e|se|s|sw|w|nw|<deg>]` — fell one (default: the nearest, away from
@@ -647,11 +663,20 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - `spiral go [car type]` — a car at the foot of the nearest spiral road, facing up it.
 - `lift go [car type]` (a car at the lift station on the lowest deck, facing the platform) · `lift cut` · `lift status`.
 - `titans info [key]` · `titans restore` (every titan stands again; a world restore does the same).
+- `titans landmarks` — the nearest fallen titan bridge, hollow stump arena and Root Gate: name, key, distance,
+  direction.
+- `titans bridge [go|air] [car type]` — a car on the bridge deck at the base-side end, facing across the gorge (air =
+  a jet 1.3 km out to the side at 140 m AGL, facing the span). Also `titans go bridge`.
+- `titans arena [go|inside|air] [car type]` — a car on the arena's entrance road facing the tunnel (inside = on the
+  floor by the wall-ride bowl, facing round it). `stump` works too.
+- `titans gate [go|air] [car type]` — a car on the road 120 m before the Root Gate, facing it.
+- Aim words (`fly … target …`): `fallen bridge` / `titan bridge`, `stump` / `arena`, `root gate`.
 - State: `gca.json().features.titans` → `{ known, reach, near: [{ key, name, state, detached, buildings }], nearest,
   fallen, dominoes }`. `gca.json().features.world.biome === 'titans'` inside the forest.
 - Places (Teleport → Places): `titans.canopy` (Canopy City), `titans.airstrip` (Branch Airstrip: arrive on final
   approach, 3.5 km out at deck height), `titans.spiral` (Spiral Road: on its foot), `titans.floor` (Titan Floor),
-  `titans.eldest` (The Eldest).
+  `titans.eldest` (The Eldest), `titans.bridge` (Fallen titan bridge), `titans.arena` (Hollow stump arena),
+  `titans.rootgate` (Root Gate).
 - Events: `titans.fall { key, name, position, dirX, dirZ, height, eta }`, `titans.impact`, `titans.snap`.
 
 **Filmable scenes**
@@ -665,6 +690,11 @@ night, so from 20 km the cities hang in the dark like constellations. Every city
 - *Lift drop:* `lift go; wait 1; gas; wait 3; brake; wait 30; lift cut; cam director; wait 15`.
 - *Take-off from a branch:* `time 07:30; airstrip go prop; wait 1; gas` (the runway ends in a 1.5 km drop).
 - *Leaf storm fly-through:* `canopy go air; leafstorm; fly viper target canopy in 8; wait 12`.
+- *Across the fallen giant:* `time 17:30; titans bridge go; wait 1; gas; turbo on; wait 12` (the gorge opens under
+  the deck after ~150 m).
+- *Wall of death:* `titans arena inside; wait 1; gas; turbo on; steer left 14 0.3; wait 15` (round the bowl, up the wall).
+- *Through the Root Gate at night:* `time 22:00; titans gate go; wait 1; gas; wait 10` (fungus glowing overhead).
+- *Under the bridge:* `titans bridge air; wait 1` then fly down into the gorge and under the span.
 
 ### B23 · Neon realm
 
@@ -3807,6 +3837,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v268 · 2026-12-16:** Between the titans: fallen titan bridges (a road along a dead giant's spine over a 150 m gorge), hollow stump arenas (400 m across, wall-ride bowl, kickers) and Root Gates (a 300 m root arch over the road), all joined to the road network. Try: titans landmarks, then titans bridge go / titans arena inside / titans gate go (or Teleport → Places).
 
 - **v267 · 2026-12-16:** New weapons in the wheel: sticky bombs, C4, timed bombs and proximity mines (hold FIRE to throw farther, a dotted arc shows the landing; ALT / right mouse detonates in a ripple, 5+ charges roll a slow-mo CHAIN CAM), plus explosive barrels that leak, chain and sometimes fly as rocket barrels. Try: Tab > Weapons > Explosives > 'Barrel pyramid + 3 C4', or command 'explosives setup'.
 

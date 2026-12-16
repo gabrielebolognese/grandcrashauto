@@ -20,6 +20,9 @@ export const TITANS = defineFeatureConfig('titans', {
   /** B16-b: spiral-road paths are computed (sliced) for city titans within this distance (m): the R01 spurs to their
    * feet appear on the main thread from that memo (Highways asks for spur gates within ~6 km of the focus). */
   roadReach: 10000,
+  /** B16-b landmarks (fallen titan bridge, hollow stump arena, Root Gate): built within this distance (m) per
+   * quality, disposed beyond 1.3 ×. */
+  lmNear: { low: 4000, medium: 5500, high: 7500 } as Record<string, number>,
   /** Rescan the lattice after the camera moved this far (m) or every rescanEvery s. */
   rescanMove: 700,
   rescanEvery: 2,

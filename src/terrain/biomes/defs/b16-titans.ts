@@ -1,6 +1,7 @@
 import { BIOME, SURF } from '../../gen/codes';
 import { sstep } from '../../gen/noise';
 import { titanGround } from '../../titans/lattice';
+import { landmarkClear, landmarkGround, landmarkShadeCode } from '../../titans/landmarks';
 import { defineBiome } from '../define';
 import type { GenSample, ModelPart, ShadeIn, ShadeOut } from '../types';
 
@@ -29,8 +30,16 @@ function titansHeight(g: GenSample): number {
   h -= 40 * (1 - g.valley);
   // root ridges and the mound at every titan's foot
   // (× a forest-depth fade: lattice candidates outside the forest, where no titan stands, leave no ridges)
-  return h * (0.35 + 0.65 * g.relief) + titanGround(g.ax, g.az, g.seed) * g.relief * sstep(0.35, 0.85, g.w);
+  const k = sstep(0.35, 0.85, g.w);
+  const hNat = h * (0.35 + 0.65 * g.relief) + titanGround(g.ax, g.az, g.seed) * g.relief * k;
+  if (k <= 0) return hNat;
+  // B16-b landmarks: the fallen titan bridge's gorge + benches, the stump arena's floor, the Root Gate's road
+  const hl = landmarkGround(g.ax, g.az, g.seed, hNat);
+  return hNat + (hl - hNat) * k;
 }
+
+/** B16-b: scatter clearance (bridge benches, stump arenas, Root Gate roads). */
+const clear = (g: GenSample) => landmarkClear(g.ax, g.az, g.seed);
 
 function titansShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
   const n = g.n;
@@ -54,12 +63,21 @@ function titansShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
     gg += (60 - gg) * k;
     b += (40 - b) * k;
   }
+  // B16-b: a hollow stump's arena floor: packed dark loam, rings of pale leaf litter, moss toward the wall
+  let arena = false;
+  if (landmarkShadeCode(g.ax, g.az, g.seed) === 1 && s.ny > 0.9) {
+    arena = true;
+    const ring = 0.5 + 0.5 * Math.sin(Math.sqrt(g.ax * g.ax + g.az * g.az) * 0.21 + n.n(g.ax / 40, g.az / 40) * 2.2);
+    r = 92 + 26 * ring * litter;
+    gg = 70 + 16 * ring * litter + 10 * patch;
+    b = 50 + 8 * ring;
+  }
   const j = 0.92 + 0.16 * s.jit;
   out.r = r * j;
   out.g = gg * j;
   out.b = b * j;
   out.cover = BIOME.forest;
-  out.surf = ridge > 0.5 || s.ny < 0.8 ? SURF.dirt : SURF.grass;
+  out.surf = arena || ridge > 0.5 || s.ny < 0.8 ? SURF.dirt : SURF.grass;
 }
 
 // ── models ──
@@ -154,13 +172,15 @@ export default defineBiome({
   models: { fern, fallenLeaf, rootArch, shroom },
   scatter: [
     // ordinary trees: moss between the roots
-    { model: 'pine', density: 46, scale: [0.85, 1.5], tints: [0xffffff, 0xd8f0c8, 0xc0d8b0], radius: 900, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 45 },
-    { model: 'round', density: 30, scale: [0.9, 1.6], tints: [0xffffff, 0xd0f0b8, 0xb8e0a0], radius: 850, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 45, mask: (g) => 0.4 + 0.6 * (0.5 + 0.5 * g.n.n(g.ax / 400 + 3.3, g.az / 400 - 1.1)) },
-    { model: 'fern', density: 10, scale: [1.1, 2.2], tints: [0xffffff, 0xd8f0c0, 0xb0d890], radius: 700, breaks: 'topple', collider: 'trunk', tilt: 0.12, sink: 0.4 },
-    { model: 'fallenLeaf', grid: 'coarse', density: 2.2, scale: [0.8, 1.7], tints: [0xffffff, 0xffd8a0, 0xd8e890, 0xe89a60], radius: 650, breaks: 'squash', tilt: 0.08, sink: 0.2, slope: [0.85, 1.01] },
-    { model: 'rootArch', grid: 'coarse', density: 0.7, scale: [1, 2.4], radius: 1100, breaks: 'shatter', collider: 'none', sink: 1.5, tilt: 0.06, shadow: true, mask: (g) => sstep(0.1, 0.6, g.n.n(g.ax / 700 - 5.5, g.az / 700 + 8.2)) },
-    { model: 'shroom', density: 4, scale: [0.8, 2.6], tints: [0xffffff, 0xd8ffd0, 0xd0e8ff, 0xffe0f0], radius: 600, breaks: 'pop', collider: 'trunk', bounce: 0.6 },
-    { model: 'bush', density: 14, scale: [0.9, 1.6], tints: [0xd8f0c0, 0xc0e0a8], radius: 500, breaks: 'squash' },
+    { model: 'pine', density: 46, scale: [0.85, 1.5], tints: [0xffffff, 0xd8f0c8, 0xc0d8b0], radius: 900, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 45, mask: clear },
+    { model: 'round', density: 30, scale: [0.9, 1.6], tints: [0xffffff, 0xd0f0b8, 0xb8e0a0], radius: 850, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 45, mask: (g) => (0.4 + 0.6 * (0.5 + 0.5 * g.n.n(g.ax / 400 + 3.3, g.az / 400 - 1.1))) * clear(g) },
+    { model: 'fern', density: 10, scale: [1.1, 2.2], tints: [0xffffff, 0xd8f0c0, 0xb0d890], radius: 700, breaks: 'topple', collider: 'trunk', tilt: 0.12, sink: 0.4, mask: clear },
+    { model: 'fallenLeaf', grid: 'coarse', density: 2.2, scale: [0.8, 1.7], tints: [0xffffff, 0xffd8a0, 0xd8e890, 0xe89a60], radius: 650, breaks: 'squash', tilt: 0.08, sink: 0.2, slope: [0.85, 1.01], mask: clear },
+    { model: 'rootArch', grid: 'coarse', density: 0.7, scale: [1, 2.4], radius: 1100, breaks: 'shatter', collider: 'none', sink: 1.5, tilt: 0.06, shadow: true, mask: (g) => sstep(0.1, 0.6, g.n.n(g.ax / 700 - 5.5, g.az / 700 + 8.2)) * clear(g) },
+    { model: 'shroom', density: 4, scale: [0.8, 2.6], tints: [0xffffff, 0xd8ffd0, 0xd0e8ff, 0xffe0f0], radius: 600, breaks: 'pop', collider: 'trunk', bounce: 0.6, mask: (g) => landmarkClear(g.ax, g.az, g.seed, true) },
+    { model: 'bush', density: 14, scale: [0.9, 1.6], tints: [0xd8f0c0, 0xc0e0a8], radius: 500, breaks: 'squash', mask: clear },
+    // B16-b: the glowing ring on a hollow stump's arena floor (0 everywhere else: one cheap test per candidate)
+    { model: 'shroom', density: 22, scale: [1.6, 4.2], tints: [0xffffff, 0xd0e8ff, 0xffe0f0, 0xd8ffd0], radius: 900, breaks: 'pop', collider: 'trunk', bounce: 0.6, mask: (g) => (landmarkShadeCode(g.ax, g.az, g.seed) === 1 ? landmarkClear(g.ax, g.az, g.seed, true) : 0) },
   ],
   // the titans, canopy cities, airstrips, spiral roads: src/features/biome-titans. W04's default titan giants are
   // off here (they would stand between ours); W04's `giant` commands reach ours through ctx.features.titans (asked T3).

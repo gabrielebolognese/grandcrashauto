@@ -423,3 +423,92 @@ export function segmentGeo(g: Geo, sides: number): void {
     out.copy(barkA).lerp(barkB, 0.25 + 0.25 * Math.sin(a * 2 + i));
   }, KIND_BARK, Math.max(3, Math.round(sides * 0.5)));
 }
+
+// ─────────────────────────────── B16-b: broken trunk segments ───────────────────────────────
+const heartA = new THREE.Color();
+const heartB = new THREE.Color();
+
+/**
+ * A segment y0..y1 of a titan's trunk (titan frame: vertical, base at the origin) with the trunk's own bark ridges,
+ * colour bands and buttress lobes toward `rootAz` near the base, plus splintered heartwood caps where it broke
+ * (`capLo` / `capHi`: a disc of growth rings and a ring of splinters sticking out along the axis).
+ */
+export function trunkSegmentGeo(g: Geo, H: number, R0: number, y0: number, y1: number, sides: number, rings: number, seed: number, rootAz: readonly number[], capLo: boolean, capHi: boolean): void {
+  const pts: V3[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i <= rings; i++) {
+    const y = y0 + ((y1 - y0) * i) / rings;
+    pts.push([0, y, 0]);
+    ys.push(y);
+  }
+  lin(BARK, barkA);
+  lin(BARK_DEEP, barkB);
+  lin(MOSS, mossC);
+  const lobes = rootAz.length;
+  const radius = (y: number, a: number) => {
+    let r = trunkRadius(R0, H, y);
+    if (lobes) {
+      let lobe = 0;
+      for (let k = 0; k < lobes; k++) {
+        let d = a - rootAz[k];
+        d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+        lobe = Math.max(lobe, Math.exp(-(d * d) / 0.035));
+      }
+      r *= 1 + 0.42 * lobe * Math.exp(-Math.max(0, y) / (0.035 * H));
+    }
+    return r * (1 + 0.045 * Math.sin(a * 23 + y * 0.004 + seed * 0.01) + 0.025 * Math.sin(a * 57 - y * 0.011));
+  };
+  g.tube(
+    pts, sides,
+    (i, a) => radius(ys[i], a),
+    (i, a, out) => {
+      const y = ys[i];
+      const band = 0.5 + 0.5 * Math.sin(y * 0.013 + Math.sin(a * 3 + seed) * 1.5);
+      out.copy(barkA).lerp(barkB, band * 0.55);
+      const mossK = Math.max(0, 1 - Math.max(0, y) / (0.12 * H)) * (0.5 + 0.5 * Math.cos(a - seed * 0.3)) * 0.8;
+      if (mossK > 0) out.lerp(mossC, mossK);
+    },
+    KIND_BARK, Math.max(6, Math.round(sides * 0.6)),
+  );
+  lin(0xc39b68, heartA);
+  lin(0x7a5434, heartB);
+  const cap = (y: number, dir: number) => {
+    const r0 = trunkRadius(R0, H, y) * 0.97;
+    const c = g.vert(0, y, 0, 0, dir, 0, heartA, 0, KIND_PLAIN);
+    const ringV: number[] = [];
+    for (let s = 0; s <= sides; s++) {
+      const a = (s / sides) * Math.PI * 2;
+      // growth rings: bands of light and dark heartwood from the pith out
+      const k = 0.5 + 0.5 * Math.sin(r0 * 0.35 + s * 0.3);
+      _c.copy(heartA).lerp(heartB, 0.35 + 0.45 * k);
+      ringV.push(g.vert(Math.sin(a) * r0, y, Math.cos(a) * r0, 0, dir, 0, _c, 0, KIND_PLAIN));
+    }
+    for (let s = 0; s < sides; s++) {
+      if (dir > 0) g.tri(c, ringV[s], ringV[s + 1]);
+      else g.tri(c, ringV[s + 1], ringV[s]);
+    }
+    // splinters: thin wedges sticking out of the break along the axis
+    const n = Math.max(8, Math.round(sides * 0.6));
+    for (let k = 0; k < n; k++) {
+      const h = hashf(seed + Math.round(y), k);
+      const a = (k / n) * Math.PI * 2 + h * 0.4;
+      const rr = r0 * (0.35 + 0.6 * hashf(seed + 3, k));
+      const len = r0 * (0.12 + 0.5 * h * h);
+      const w = r0 * (0.06 + 0.05 * hashf(seed + 5, k));
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // a tangent-wide wedge: two base points along the tangent, the tip out along the axis
+      const bx = sa * rr, bz = ca * rr;
+      const tx = ca * w, tz = -sa * w;
+      _c.copy(heartA).lerp(heartB, 0.25 * h);
+      const p0 = g.vert(bx - tx, y, bz - tz, sa, 0, ca, _c, 0, KIND_PLAIN);
+      const p1 = g.vert(bx + tx, y, bz + tz, sa, 0, ca, _c, 0, KIND_PLAIN);
+      const p2 = g.vert(bx * 0.96, y + dir * len, bz * 0.96, sa, 0, ca, _c, 0, KIND_PLAIN);
+      const p3 = g.vert(bx * 0.9 - sa * w, y, bz * 0.9 - ca * w, -sa, 0, -ca, _c, 0, KIND_PLAIN);
+      g.tri(p0, p1, p2);
+      g.tri(p1, p3, p2);
+      g.tri(p3, p0, p2);
+    }
+  };
+  if (capLo) cap(y0, -1);
+  if (capHi) cap(y1, 1);
+}

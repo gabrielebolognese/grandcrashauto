@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config';
 import { registerSpurSource, type SpurGate, type SpurSource } from '../../highway/net/spurs';
-import { TITAN, titanCell, titanCellKnown, titanLayout, titansPossibleInRect } from './gen';
+import { TITAN, titanCell, titanCellKnown, titanLandmarkCell, titanLandmarkCellKnown, titanLayout, titansPossibleInRect } from './gen';
+import { landmarkGates, type LandmarkGate } from './landmarks';
 import { spiralFoot, titanRoad, titanRoadKnown } from './road';
 
 /**
@@ -13,6 +14,10 @@ import { spiralFoot, titanRoad, titanRoadKnown } from './road';
  * memoized per thread); the main thread's `known` queries only read what its own sliced jobs already computed
  * (the titans system walks the city titans near the focus: src/features/biome-titans/Titans.ts `stepRoads`), so a
  * Highways refresh never probes the terrain. Same pure inputs → the same gates on every thread.
+ *
+ * Landmarks (src/terrain/titans/landmarks.ts): the fallen titan bridge's two deck ends, the hollow stump's entrance
+ * road and the Root Gate's two road ends are spur gates too (keys `g:tl.<key>.<a|b>`), so the network runs into each
+ * of them; the live module builds the road pieces between them (the deck on the spine, the road under the arch).
  */
 
 /** The spiral road's foot lies within this distance of the trunk axis (ramp ≤ 2.5 km + the turn and flare). */
@@ -39,5 +44,19 @@ const SOURCE: SpurSource = (minX, minZ, maxX, maxZ, out, known) => {
       const g: SpurGate = { key: `g:titan.${clean(s.key)}`, x: f.x, z: f.z, y: f.y, dirX: f.dirX, dirZ: f.dirZ, name: `${s.name} Spiral Road` };
       out.push(g);
     }
+  // B16-b landmarks: their road ends lie within ~650 m of the centre (the lattice cells are the titans')
+  const LR = 700;
+  const li0 = Math.floor((minX - LR) / C), li1 = Math.floor((maxX + LR) / C);
+  const lj0 = Math.floor((minZ - LR) / C), lj1 = Math.floor((maxZ + LR) / C);
+  for (let i = li0; i <= li1; i++)
+    for (let j = lj0; j <= lj1; j++) {
+      const L = known ? titanLandmarkCellKnown(i, j, seed) : titanLandmarkCell(i, j, seed);
+      if (!L) continue;
+      for (const e of landmarkGates(L, LG)) {
+        if (e.x < minX || e.x > maxX || e.z < minZ || e.z > maxZ) continue;
+        out.push({ key: `g:tl.${clean(L.key)}.${e.tag}`, x: e.x, z: e.z, y: e.y, dirX: e.dirX, dirZ: e.dirZ, name: L.name });
+      }
+    }
 };
+const LG: LandmarkGate[] = [];
 registerSpurSource(SOURCE);

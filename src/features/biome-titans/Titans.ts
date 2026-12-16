@@ -13,7 +13,10 @@ import { TitanBands, type BandTitan } from './bands';
 import { TITANS } from './config';
 import { createTitanMaterial } from './material';
 import { LeafStorm } from './leaves';
+import { TitanLandmarks } from './lmSystem';
+import { KIND_BRIDGE, KIND_GATE, KIND_STUMP } from '../../terrain/titans/landmarks';
 import { NearTitan, type NearHost } from './near';
+import { fallMatrix } from './fall';
 
 /**
  * B16 · The titan system (feature `titans`, folder biome-titans): streams the pure lattice (src/terrain/titans/gen.ts)
@@ -59,21 +62,9 @@ const BAND_NEAR = 3;
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
-const _m = new THREE.Matrix4();
-const _m2 = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
-const _ax = new THREE.Vector3();
 
-/** Fallen pose about the trunk's edge (same as NearTitan.updatePose). */
-export function fallMatrix(site: TitanSite, dirX: number, dirZ: number, theta: number, out: THREE.Matrix4): THREE.Matrix4 {
-  const l = Math.hypot(dirX, dirZ) || 1;
-  const dx = dirX / l, dz = dirZ / l;
-  const px = dx * site.R0 * 0.75, pz = dz * site.R0 * 0.75;
-  _q.setFromAxisAngle(_ax.set(dz, 0, -dx), theta);
-  _m.makeTranslation(-px, 0, -pz);
-  _m2.makeRotationFromQuaternion(_q);
-  return out.makeTranslation(px, 0, pz).multiply(_m2).multiply(_m);
-}
+/** Fallen pose about the trunk's edge (same as NearTitan.updatePose): ./fall.ts (shared with the B16-b landmarks). */
+export { fallMatrix };
 
 export class TitansSystem implements FeatureSystem, NearHost {
   readonly name = 'titans';
@@ -107,9 +98,13 @@ export class TitansSystem implements FeatureSystem, NearHost {
   private readonly cells: { i: number; j: number; d: number }[] = [];
   private readonly snapTmp: number[] = [];
 
+  /** B16-b: the fallen titan bridges, hollow stump arenas and Root Gates. */
+  readonly landmarks: TitanLandmarks;
+
   constructor(readonly ctx: GameContext) {
     this.dust = new WonderDust(ctx);
     this.leaves = new LeafStorm(ctx);
+    this.landmarks = new TitanLandmarks(ctx);
     this.leafStorm = (pos, r, k) => void this.leaves.burst(pos, r, k);
   }
 
@@ -118,6 +113,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.material = createTitanMaterial(ctx);
     for (let r = 0; r < 6; r++) this.recipes.push(buildingGeo(r, 0));
     this.bands = new TitanBands(ctx.engine.scene, this.material);
+    this.landmarks.init(this.material);
     this.dust.init();
     this.leaves.init();
     // warm-up: a tiny hidden BatchedMesh (bands + near models share its program; shadow depth too)
@@ -182,6 +178,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
         this.recs.clear();
         this.bandsDirty = true;
       }
+      if (this.landmarks.recs.size) this.landmarks.clear();
       this.count = 0;
       return;
     }
@@ -221,7 +218,11 @@ export class TitansSystem implements FeatureSystem, NearHost {
       if (gen !== this.scanGen) return;
       const s = titanCell(c.i, c.j, seed);
       if (++k % 24 === 0) yield;
-      if (!s) continue;
+      if (!s) {
+        // B16-b: a titan-less cell may hold a landmark (a fresh biome / water test = its own slice)
+        if (this.landmarks.scanCell(c.i, c.j, x, z, reach, gen)) yield;
+        continue;
+      }
       const d = Math.hypot(s.ax - x, s.az - z);
       if (d > reach) continue;
       seen.add(s.key);
@@ -239,6 +240,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
       r.near?.dispose();
       this.recs.delete(key);
     }
+    this.landmarks.endScan(gen);
     this.count = this.recs.size;
     this.bandsDirty = true;
   }
@@ -292,11 +294,13 @@ export class TitansSystem implements FeatureSystem, NearHost {
       this.memoGen = mg;
       for (const r of this.recs.values()) r.near?.dispose();
       this.recs.clear();
+      this.landmarks.clear();
       this.scanT = 0;
       this.bandsDirty = true;
     }
     if ((ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended) {
       this.setVisible(false);
+      this.landmarks.hide(true);
       return;
     }
     this.setVisible(true);
@@ -334,6 +338,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
         this.bandsDirty = true;
       }
     }
+    this.landmarks.update(dt);
     this.stepDominoes();
     this.stepShakes(dt);
     this.dust.update(dt);
@@ -829,8 +834,21 @@ export class TitansSystem implements FeatureSystem, NearHost {
         z = st.az + Math.cos(st.yaw) * 650;
         y = this.recOf(site).baseY + st.y;
       }
-    } else if (q.length >= 4 && /^[a-z]+$/.test(q)) {
-      for (const r of this.recs.values()) if (r.site.name.toLowerCase() === q) site = r.site;
+    } else {
+      // B16-b landmarks: the span's middle, the arena over its wall, the arch's crown
+      const kind = q === 'fallen bridge' || q === 'titan bridge' || q === 'fallen titan' || q === 'log bridge' ? KIND_BRIDGE
+        : q === 'stump' || q === 'stump arena' || q === 'hollow stump' || q === 'arena' ? KIND_STUMP
+        : q === 'root gate' || q === 'rootgate' || q === 'root arch' ? KIND_GATE : -1;
+      if (kind !== -1) {
+        const L = this.landmarks.nearest(kind, p.x, p.z);
+        if (!L) return null;
+        const a = this.landmarks.aim(L);
+        this.lastAim = { x: a.x, y: a.y, z: a.z };
+        return { x: a.x, z: a.z, name: L.name };
+      }
+      if (q.length >= 4 && /^[a-z]+$/.test(q)) {
+        for (const r of this.recs.values()) if (r.site.name.toLowerCase() === q) site = r.site;
+      }
     }
     if (!site) return null;
     if (!(y === y)) {
@@ -888,6 +906,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
       nearest: nearest ? { key: nearest.site.key, name: nearest.site.name, km: +(nearest.d / 1000).toFixed(2), height: Math.round(nearest.site.H), city: nearest.site.city } : null,
       fallen: [...this.wrecked.values()].filter((w) => w.fallen).length,
       dominoes: this.dominoes.length,
+      landmarks: this.landmarks.counts,
     };
   }
 
@@ -896,6 +915,7 @@ export class TitansSystem implements FeatureSystem, NearHost {
     this.ctx.tasks.cancel('titans.near');
     this.ctx.tasks.cancel('titans.roads');
     this.roadJob = false;
+    this.landmarks.dispose();
     for (const f of this.offs) f();
     this.offs.length = 0;
     for (const r of this.recs.values()) r.near?.dispose();
