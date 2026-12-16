@@ -3,6 +3,8 @@ import { defineFeatureConfig } from '../../game/features';
 /** H02 · Ki blasts, Nova Beam, ground pound: CONFIG.features.heroBeams (live in ?debug; read at use time). */
 export const BEAMS = defineFeatureConfig('heroBeams', {
   blast: {
+    /** A blast bursting on a ship's hull opens this hole (m², T7's SH03 floods it). */
+    shipHole: 2.5,
     /** Flight speed (m/s), max range (m), orb radius (m). */
     speed: 220,
     range: 1500,
@@ -36,6 +38,12 @@ export const BEAMS = defineFeatureConfig('heroBeams', {
     dur1: 3,
     /** c ≥ pierce: the beam goes through buildings to the terrain (else it stops at the first solid hit). */
     pierce: 0.7,
+    /** T7's ships: hole area (m²) per 0.1 s tick at c = 0 / 1; held on one hull shipCut s at charge ≥ shipCutCharge =
+     * the hull is cut in two there (SH03 split). */
+    shipHole0: 0.5,
+    shipHole1: 6,
+    shipCut: 1,
+    shipCutCharge: 0.45,
     /** Max sweep rate (deg/s) of the beam toward the aim. */
     sweep: 45,
     /** Recoil drift backwards in the air (m/s). */

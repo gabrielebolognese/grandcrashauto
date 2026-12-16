@@ -13,6 +13,7 @@ import { rotateToward } from '../hero/Controller';
 import { breakAt, nearestPart, planeOfCollider, skyPlaneById, skyPlaneOnSegment, skyPlanes } from '../hero/planeHit';
 import type { HeroActionId, HeroPower, IHero } from '../hero/types';
 import type { HeroActionKind } from '../hero-planes/types';
+import { shipOfCollider, shipOnSegment, shipsOf } from '../hero-planes/shipLink';
 import { BEAMS } from './config';
 import * as K from './kifx';
 import { BodyPush } from './push';
@@ -39,6 +40,7 @@ const _d = new THREE.Vector3();
 const _e = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
+const _sh = new THREE.Vector3();
 const _hl = new THREE.Vector3();
 const _hr = new THREE.Vector3();
 const _ev = new THREE.Vector3();
@@ -116,7 +118,12 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   beamDur = 0;
   beamBiting = false;
   lastHit = '';
-  readonly stats = { blasts: 0, hits: 0, beams: 0, pounds: 0, planes: 0, trench: 0 };
+  readonly stats = { blasts: 0, hits: 0, beams: 0, pounds: 0, planes: 0, trench: 0, ships: 0 };
+  /** The ship the beam is on (T7's fleet), seconds on it; the last hull it cut and when (no double cuts). */
+  private shipId = '';
+  private shipT = 0;
+  private cutId = '';
+  private cutAt = -99;
 
   private hero: IHero | null = null;
   private removePower: (() => void) | null = null;
@@ -650,7 +657,12 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
           this.stats.planes++;
         }
       }
-      // TODO(SH03): ctx.ships.damage(id, { point, area }) once ships exist (their hulls also take the D01 hit above)
+      // T7's ships: a hole where it burst (SH03 floods it; the hull also took the D01 hit above)
+      const sid = col >= 0 ? shipOfCollider(ctx, col) : '';
+      if (sid) {
+        kind = 'ship';
+        shipsOf(ctx)?.damage?.(sid, { point: p, area: B.shipHole, energy: 4e7 });
+      }
     } catch (err) {
       reportError('[heroBeams] blast impact failed', err);
     }
@@ -990,6 +1002,10 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       // sky planes the beam passes through (analytic: a 6 m beam never slips between a jumbo's colliders)
       const p = skyPlaneOnSegment(ctx, o, this.dir, len, R, _q);
       if (p) this.beamPlane(p.id, _q);
+      // T7's ships along the beam: holes every tick, and a beam that stays on one hull for shipCut s cuts it in two
+      const sh = shipOnSegment(ctx, o, this.dir, len, R, _sh);
+      if (sh) this.beamShip(sh.id, sh.at, _sh);
+      else this.shipT = 0;
       // the ray's own end on a plane (your parked / tracked plane, a sky plane's collider)
       if (this.endCol >= 0 && this.endKind === 'plane') {
         const pl = planeOfCollider(ctx, this.endCol);
@@ -1009,6 +1025,39 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     } catch (err) {
       reportError('[heroBeams] beam tick failed', err);
     }
+  }
+
+  /** The beam through a ship's hull (every damage tick, 0.1 s): SH03 holes; held on it long enough = split there. */
+  private beamShip(id: string, at: number, point: THREE.Vector3): void {
+    const ctx = this.ctx;
+    const ships = shipsOf(ctx);
+    if (!ships) return;
+    const B = BEAMS.beam;
+    const c = this.beamCharge;
+    if (id !== this.shipId) {
+      this.shipId = id;
+      this.shipT = 0;
+    }
+    this.shipT += 0.1;
+    try {
+      ships.damage?.(id, { point, area: B.shipHole0 + (B.shipHole1 - B.shipHole0) * c, energy: 2e7 + 3e8 * c });
+      if (ships.split && c >= B.shipCutCharge && this.shipT >= B.shipCut && !(this.cutId === id && this.clock - this.cutAt < 6)) {
+        const pieces = ships.split(id, at);
+        if (pieces?.length) {
+          this.cutId = id;
+          this.cutAt = this.clock;
+          this.shipT = 0;
+          ctx.fx.explosionEx?.({ position: point, radius: 12 + 14 * c, kind: 'impact', light: true });
+          ctx.fx.debrisBurst?.({ position: point, velocity: _vel.set(0, 6, 0), count: 50, size: 1.4, kind: 'metal' });
+          ctx.fx.steam?.(point, 10);
+          ctx.events.emit('planeExplosion', { position: _ev.copy(point), velocity: _vel.set(0, 0, 0), radius: 14 + 12 * c, kind: 'secondary' });
+          this.stats.ships++;
+        }
+      }
+    } catch (err) {
+      reportError('[heroBeams] beam ship failed', err);
+    }
+    if (this.beamBiting) this.setHit('ship');
   }
 
   private beamPlane(id: number, foot: THREE.Vector3): void {

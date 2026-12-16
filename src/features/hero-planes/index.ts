@@ -165,7 +165,7 @@ registerCodex({
       'G on a plane picks it (violet strings), aim at a building / the ground / another plane, G sends it · C plane cam ↔ hero cam · any mode: N map → plane → 🪄 Puppet · ' +
       'SHIPS: E on a hull lifts it out of the sea (base form ≤ 600 t, 1 Gold ≤ 20 kt, 2 / 3 any ship), E / click throws it, hold right mouse snaps it in two, Ctrl slams it in · G on a ship + G at a coast = it rams it (map → ship → 🪄)',
     pad: 'BRAKE grab / throw (planes and ships) · DOWN while holding = drag / slam it down · ALT hold = snap · FIRE on a wing = punch · HORN (L3) picks the plane or ship in your sights, FIRE / L3 sends it to the crosshair · CAM toggles the puppet cam',
-    phone: 'GRAB (r3, reads THROW while holding, LIFT on a wing; ⚓ near a ship) · DOWN drags / slams it down · hold ⚡ snaps it · FIRE punches on a wing · POWER long-press picks the plane or ship in your sights (none: the map), 🪄 SEND throws it at the crosshair · 🎥 / ↩ switches cameras',
+    phone: 'GRAB (r3, reads THROW while holding, LIFT on a wing; ⚓ near a ship) · DOWN drags / slams it down · hold ⚡ snaps it · FIRE punches on a wing · POWER long-press picks the plane or ship in your sights (none: tap one on screen, then tap what it hits; POWER again: the map), 🪄 SEND throws it at the crosshair · 🎥 / ↩ switches cameras',
   },
   actions: ['hero.grab', 'weapon.fire', 'weapon.alt', 'hero.puppet', 'heroPlanes.cam'],
   tryIt: 'sunset; hero at downtown agl 600; wait 1.5; hero ride wing left; wait 2; hero punch engine 1',

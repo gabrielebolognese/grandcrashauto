@@ -58,10 +58,12 @@ export class Targeting {
           tg.point.set(_ray.origin.x + _f.x * t, _ray.origin.y + _f.y * t, _ray.origin.z + _f.z * t);
           tg.normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
           const tag = ctx.physics.tagOf(hit.collider.handle);
-          tg.kind = kindOf(tag?.kind);
+          // T7's ships tag their hull colliders data.ship = id
+          const ship = (tag?.data as { ship?: unknown } | undefined)?.ship;
+          tg.kind = ship !== undefined && ship !== null && ship !== '' ? 'ship' : kindOf(tag?.kind);
           tg.ref = hit.collider.handle;
           tg.locked = false;
-          tg.label = tg.kind;
+          tg.label = tg.kind === 'ship' ? this.shipLabel(String(ship)) : tg.kind;
           tg.part = '';
           tg.distance = tg.point.distanceTo(hero);
           this.has = true;
@@ -105,6 +107,22 @@ export class Targeting {
       }
     }
   }
+
+  /** The ship's name for the HUD (cached per id: the crosshair runs at 12 Hz). */
+  private shipLabel(id: string): string {
+    if (id === this.shipId) return this.shipName;
+    this.shipId = id;
+    let name = 'ship';
+    try {
+      name = (this.ctx as unknown as { ships?: { get(id: string): { name?: string } | null } }).ships?.get(id)?.name || 'ship';
+    } catch {
+      /* fleet gone */
+    }
+    this.shipName = name;
+    return name;
+  }
+  private shipId = '';
+  private shipName = 'ship';
 
   /** The soft lock's point moves onto the attached engine nearest the crosshair ray (tg.part = 'engineN'). */
   private snapEngine(id: number, eye: THREE.Vector3, f: THREE.Vector3): void {

@@ -18,6 +18,7 @@ import { nearestOnBoxes } from './geo';
 import { Ride, type RideEnd } from './Ride';
 import type { PuppetSystem } from './Puppet';
 import { SHIP_STRINGS, type PuppetStrings } from './Strings';
+import { TapPick } from './TapPick';
 import type { PuppetTargetSpec } from './types';
 import { ShipLift, type ShipAimKind, type ShipEnd } from './ShipLift';
 import { type ShipInfoLike, nearestOnShip, realShip, shipDims, shipOfCollider, shipsOf } from './shipLink';
@@ -64,9 +65,14 @@ export class HeroLink {
   readonly ride: Ride;
   /** Slice D: ships (T7's SH01–SH03) lifted, carried, snapped, thrown. */
   readonly ships: ShipLift;
+  /** Phone: tap a plane / ship on screen, then the target. */
+  readonly tap: TapPick;
   /** The ship he dashes to (E on a crosshair ship), '' = none; the hull's sweeps stay ignored for shipIgnoreT s. */
   private dashShip = '';
   private shipIgnoreT = 0;
+  /** `hero grab nearest ship` on a far (data) ship: he blinked next to it; grab it as soon as it is real (s left). */
+  private pendShip = '';
+  private pendT = 0;
   hero: IHero | null = null;
   private removePower: (() => void) | null = null;
   /** The plane he dashes to (E on a crosshair plane), and for how long. */
@@ -142,6 +148,7 @@ export class HeroLink {
     this.carry = new Carry(ctx, (why, p) => this.carryEnded(why, p));
     this.ride = new Ride(ctx, () => this.hero && this.onRideStart(this.hero), (why, id) => this.rideEnded(why, id), (scale, s) => this.beat(scale, s));
     this.ships = new ShipLift(ctx, (why, name) => this.shipEnded(why, name), (pos, water, slot) => this.shipImpacted(pos, water, slot));
+    this.tap = new TapPick(ctx);
     // phone: SEND while a picked puppet waits for its target (the crosshair's), above the puppet cam button
     this.sendBtn = ctx.ui.addButton({
       id: 'heroPlanes.send', slot: 'context', label: 'SEND', icon: '🪄', modes: ['hero'], priority: 40,
@@ -156,6 +163,7 @@ export class HeroLink {
     if (!h || this.hero) return;
     this.hero = h;
     this.removePower = h.addPower(this.power);
+    this.tap.attach();
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('heroAction', (e) => {
@@ -182,6 +190,7 @@ export class HeroLink {
 
   dispose(): void {
     this.ships.clear();
+    this.tap.dispose();
     for (const f of this.offs) f();
     this.offs = [];
     this.hero?.camCycleHook?.(null);
@@ -256,6 +265,17 @@ export class HeroLink {
       return;
     }
     if (this.dashShip) this.stepDashShip(hero, dt);
+    if (this.pendShip) {
+      this.pendT -= dt;
+      const info = realShip(this.ctx, this.pendShip);
+      if (info) {
+        this.pendShip = '';
+        this.toast(this.grabShipNow(hero, info));
+      } else if (this.pendT <= 0) {
+        this.pendShip = '';
+        this.toast('error: the ship did not come close enough to lift');
+      }
+    }
     if (this.carry.active) {
       const st = this.ctx.input.state;
       this.carry.setDive(this.cmdDive || (this.ctx.input.enabled !== false && st.down > 0.5));
@@ -299,6 +319,7 @@ export class HeroLink {
     }
     if (this.ride.active) this.streaks(realDt);
     if (this.smokeT > 0) this.handSmoke(hero, realDt);
+    if (this.tap.poll(realDt)) this.toast(this.onTap(hero));
     void dt;
   }
 
@@ -457,6 +478,7 @@ export class HeroLink {
     // a picked puppet keeps its last command (it holds its course) and flies on
     this.pickedId = -1;
     this.pickedShip = '';
+    this.tap.off();
     this.throwP = null;
     if (hero) {
       hero.limit?.('heroPlanes.carry', null);
@@ -899,12 +921,14 @@ export class HeroLink {
     return this.doThrow(hero, _f, target, target ? 1 : 0, kind, id);
   }
 
-  /** The camera ray (≤ max m) skipping sky plane `skip`: its hit point → out and what it hit ('' = nothing). */
-  private aimRay(skip: number, max: number, out: THREE.Vector3): string {
+  /** The camera ray (≤ max m; along `dir` = a tap, else the view) skipping sky plane `skip`: its hit point → out and
+   *  what it hit ('' = nothing). */
+  private aimRay(skip: number, max: number, out: THREE.Vector3, dir?: THREE.Vector3): string {
     const world = this.ctx.physics.world;
     if (!world) return '';
     const cam = this.ctx.engine.camera;
-    cam.getWorldDirection(_v);
+    if (dir) _v.copy(dir);
+    else cam.getWorldDirection(_v);
     _ray.origin.x = cam.position.x + _v.x * 1.5;
     _ray.origin.y = cam.position.y + _v.y * 1.5;
     _ray.origin.z = cam.position.z + _v.z * 1.5;
@@ -1012,10 +1036,25 @@ export class HeroLink {
     const t = hero.target;
     const direct = canRam && t && typeof t.ref === 'number' && t.kind !== 'plane' ? shipOfCollider(this.ctx, t.ref) : '';
     if (direct) return this.pickShip(hero, direct);
+    const touch = this.ctx.input.lastDevice === 'touch';
     const id = this.pickCone(hero);
-    if (id >= 0) return this.pick(hero, id);
+    if (id >= 0) {
+      const r = this.pick(hero, id);
+      if (touch && !r.startsWith('error')) this.tap.arm('target', 15);
+      return r;
+    }
     const sid = canRam ? this.pickShipCone(hero) : '';
-    if (sid) return this.pickShip(hero, sid);
+    if (sid) {
+      const r = this.pickShip(hero, sid);
+      if (touch && !r.startsWith('error')) this.tap.arm('target', 15);
+      return r;
+    }
+    // a phone: tap the plane / ship on screen (a second POWER: the map)
+    if (touch && this.tap.mode !== 'source') {
+      this.tap.arm('source', 10);
+      return `🪄 Puppet: tap a plane${canRam ? ' or a ship' : ''} on screen (POWER again: the map)`;
+    }
+    this.tap.off();
     // a pad: arm the pick first (FIRE takes the plane in the sights); a second L3 opens the map
     if (this.ctx.input.lastDevice === 'gamepad' && this.armT <= 0) {
       this.armT = 6;
@@ -1035,6 +1074,67 @@ export class HeroLink {
     hero.fovPunch?.(5);
     const dev = this.ctx.input.lastDevice;
     return `🪄 ${p?.name.split(' · ')[0] ?? 'Plane'} on the strings · aim at what it crashes into, ${dev === 'touch' ? 'tap 🪄 SEND' : dev === 'gamepad' ? 'FIRE / L3 sends it' : 'G / click sends it'}`;
+  }
+
+  /** A tap on the 3D view while the phone pick is armed (TapPick): pick the plane / ship there, then the target. */
+  private onTap(hero: IHero): string {
+    const tp = this.tap;
+    if (tp.mode === 'source') {
+      const id = tp.planeAt(48, this.carry.id);
+      if (id >= 0) {
+        const r = this.pick(hero, id);
+        if (!r.startsWith('error')) {
+          tp.arm('target', 15);
+          return '🪄 On the strings · now tap what it crashes into';
+        }
+        return r;
+      }
+      const sid = shipsOf(this.ctx)?.ram ? tp.shipAt(48) : '';
+      if (sid) {
+        const r = this.pickShip(hero, sid);
+        if (!r.startsWith('error')) {
+          tp.arm('target', 15);
+          return '🪄 On the strings · now tap the coast it rams';
+        }
+        return r;
+      }
+      return 'error: nothing there · tap right on a plane (POWER again: the map)';
+    }
+    // target
+    tp.off();
+    const t = this.tapTarget(hero);
+    if (!t) return 'error: tap the ground, a building or a coast';
+    if (this.pickedId >= 0) {
+      const id = this.pickedId;
+      this.pickedId = -1;
+      this.stats.sends++;
+      return this.sys.puppet(id, t, { cam: true });
+    }
+    if (this.pickedShip) {
+      const sid = this.pickedShip;
+      this.pickedShip = '';
+      return this.rammingShip(sid, t.ax, t.az, t.name);
+    }
+    return 'error: nothing on the strings';
+  }
+
+  /** What the last tap points at: a plane near the finger (a mid-air, planes only), a building / the ground, else the
+   *  natural terrain along the tap ray (≤ 10 km). */
+  private tapTarget(hero: IHero): PuppetTargetSpec | null {
+    const ctx = this.ctx;
+    const off = ctx.origin.offset;
+    if (this.pickedId >= 0) {
+      const pid = this.tap.planeAt(36, this.pickedId);
+      const sp = pid >= 0 ? ctx.missiles?.sky.find((x) => x.id === pid) : undefined;
+      if (sp) return { kind: 'plane', ax: sp.ax, az: sp.az, ay: sp.alt, name: `the ${sp.name.split(' · ')[0]} #${sp.id}`, id: String(sp.id) };
+    }
+    const k = this.aimRay(this.pickedId, HP.puppet.targetRange, _b, this.tap.dir);
+    if (k) {
+      const ax = _b.x + off.x, az = _b.z + off.z;
+      return k === 'building' ? { kind: 'place', ax, az, hitY: _b.y, name: 'that building' } : { kind: 'ground', ax, az, ay: _b.y, name: 'that spot' };
+    }
+    void hero;
+    return this.marchTarget(ctx.engine.camera.position, this.tap.dir);
   }
 
   // ─────────────────────────────── PUPPET ships (slice D: T7's helm rams them into a coast) ───────────────────────────────
@@ -1275,7 +1375,14 @@ export class HeroLink {
     // nothing streamed there: march the view over the natural terrain
     const cam = ctx.engine.camera;
     cam.getWorldDirection(_f);
-    const o = cam.position;
+    return this.marchTarget(cam.position, _f);
+  }
+
+  /** March from o along unit d over the natural terrain / sea (≤ targetRange): the first spot below it, else null. */
+  private marchTarget(o: THREE.Vector3, dir: THREE.Vector3): PuppetTargetSpec | null {
+    const ctx = this.ctx;
+    const off = ctx.origin.offset;
+    if (dir !== _f) _f.copy(dir);
     let prev = 0;
     const max = HP.puppet.targetRange;
     for (let d = 60; d <= max; d += d < 1000 ? 60 : 160) {
@@ -1701,6 +1808,8 @@ export class HeroLink {
     const ctx = this.ctx;
     const ships = shipsOf(ctx);
     if (!ships) return 'error: no ships in this world yet (T7\'s fleet, SH01)';
+    // TODO(H05-b): T7's grab hook (asked 2026-12-16)
+    if (!ships.grab) return 'error: lifting ships needs the ship physics hook (T7, coming): "hero status" → ships.api lists what this build has';
     const m = /ship\s+#?(\S+)/.exec(what);
     const want = m && m[1] !== 'nearest' ? m[1] : '';
     let info: ShipInfoLike | null = null;
@@ -1712,15 +1821,24 @@ export class HeroLink {
     if (!info) return want ? `error: no ship ${want} ("ships" lists them)` : 'error: no ship within 30 km ("ships" lists them, "ship spawn tanker" makes one)';
     const off = ctx.origin.offset;
     if (!info.visual || !info.body) {
-      // still far (data): blink next to it; the fleet makes it real near the camera, then grab again
+      // still far (data): blink next to it; the fleet makes it real near the camera, then he grabs it
       _a.set(info.ax - off.x - 160, 40, info.az - off.z);
       const f = floorOf(ctx, _a.x, _a.z);
       _a.y = f.y + 40;
       hero.teleport(_a);
       _b.set(info.ax - off.x, f.y + 10, info.az - off.z);
       hero.look?.(_b);
-      return `⚓ blinked beside ${info.name} (it is still far): hero grab nearest ship again in a second`;
+      this.pendShip = info.id;
+      this.pendT = 6;
+      return `⚓ blinked beside ${info.name}: lifting it as soon as it is close`;
     }
+    return this.grabShipNow(hero, info);
+  }
+
+  /** The command's grab of a real ship: power up if it is too heavy, blink beside its hull at the waterline, lift. */
+  private grabShipNow(hero: IHero, ship: ShipInfoLike): string {
+    const ctx = this.ctx;
+    let info: ShipInfoLike | null = ship;
     const id = info.id;
     if (this.ships.tooHeavy(hero, info)) {
       hero.command(['form', 'violet'], 'hero form violet');

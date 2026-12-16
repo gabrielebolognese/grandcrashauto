@@ -102,10 +102,15 @@ export class Walker implements IWalker {
   private ragBall: RAPIER_T.Ball | null = null;
   private ragHit = false;
   private ragHitV = new THREE.Vector3();
+  /** Rapier getter targets (no object per call). */
+  private readonly rbLv = { x: 0, y: 0, z: 0 };
+  private readonly rbAv = { x: 0, y: 0, z: 0 };
+  private readonly rbT = { x: 0, y: 0, z: 0 };
+  private readonly rbHv = { x: 0, y: 0, z: 0 };
   private readonly onHitCollider = (c: RAPIER_T.Collider): boolean => {
     const rb = c.parent();
     if (!rb || !rb.isDynamic()) return true;
-    const v = rb.linvel();
+    const v = rb.linvel(this.rbHv);
     const rel = len3(v.x - this.wv.x, v.y - this.wv.y, v.z - this.wv.z);
     if (rel < 6.5) return true;
     this.ragHitV.set(v.x, v.y, v.z);
@@ -610,7 +615,7 @@ export class Walker implements IWalker {
       this.hist = 0;
       return;
     }
-    const lv = body.linvel(), av = body.angvel(), t = body.translation();
+    const lv = body.linvel(this.rbLv), av = body.angvel(this.rbAv), t = body.translation(this.rbT);
     const w = this.toWorld(this.p, _v3);
     const rx = w.x - t.x, ry = w.y - t.y, rz = w.z - t.z;
     const vx = lv.x + av.y * rz - av.z * ry, vy = lv.y + av.z * rx - av.x * rz, vz = lv.z + av.x * ry - av.y * rx;

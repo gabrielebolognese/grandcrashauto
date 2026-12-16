@@ -249,3 +249,67 @@ export function lowestShipY(d: ShipDims, pos: THREE.Vector3, q: THREE.Quaternion
   }
   return pos.y + lo;
 }
+
+// ─────────────────────────────── a segment through a hull (H02's Nova Beam cuts ships) ───────────────────────────────
+const _so = new THREE.Vector3();
+const _sd = new THREE.Vector3();
+const _sq = new THREE.Quaternion();
+/** REUSED result of shipOnSegment. */
+const SEG = { id: '', at: 0.5, t: 0 };
+
+/**
+ * The real ship whose hull box (grown by r) the segment o + dir × [0, len] enters first: its id, `at` = where the
+ * segment crosses it along the hull (0 stern … 1 bow), `t` = the entry distance; the entry point (LOCAL) → out.
+ * null = none. Allocation-free (slab test in each ship's root space; ≤ the few real ships).
+ */
+export function shipOnSegment(ctx: GameContext, o: THREE.Vector3, dir: THREE.Vector3, len: number, r: number, out: THREE.Vector3): typeof SEG | null {
+  const ships = shipsOf(ctx);
+  if (!ships) return null;
+  let list: readonly ShipInfoLike[];
+  try {
+    list = ships.list();
+  } catch {
+    return null;
+  }
+  let best = Infinity;
+  SEG.id = '';
+  for (let i = 0; i < list.length; i++) {
+    const sh = list[i];
+    const vis = sh.visual;
+    if (!vis || !sh.body) continue;
+    const d = shipDims(vis);
+    const root = vis.root;
+    _sq.copy(root.quaternion).invert();
+    _so.copy(o).sub(root.position).applyQuaternion(_sq);
+    _sd.copy(dir).applyQuaternion(_sq);
+    let t0 = 0, t1 = len;
+    let ok = true;
+    for (let a = 0; a < 3 && ok; a++) {
+      const p = a === 0 ? _so.x : a === 1 ? _so.y : _so.z;
+      const v = a === 0 ? _sd.x : a === 1 ? _sd.y : _sd.z;
+      const lo = (a === 0 ? d.x0 : a === 1 ? d.y0 : d.z0) - r;
+      const hi = (a === 0 ? d.x1 : a === 1 ? d.y1 : d.z1) + r;
+      if (Math.abs(v) < 1e-9) {
+        if (p < lo || p > hi) ok = false;
+        continue;
+      }
+      let ta = (lo - p) / v, tb = (hi - p) / v;
+      if (ta > tb) {
+        const s = ta;
+        ta = tb;
+        tb = s;
+      }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) ok = false;
+    }
+    if (!ok || t0 >= best) continue;
+    best = t0;
+    SEG.id = sh.id;
+    SEG.t = t0;
+    const zm = _so.z + _sd.z * (t0 + t1) * 0.5;
+    SEG.at = Math.min(0.95, Math.max(0.05, (zm - d.z0) / Math.max(1, d.z1 - d.z0)));
+    out.copy(dir).multiplyScalar(t0).add(o);
+  }
+  return SEG.id ? SEG : null;
+}

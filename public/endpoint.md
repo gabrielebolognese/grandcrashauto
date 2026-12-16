@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 311 · 2026-12-16
+Endpoint version: 312 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2260,7 +2260,8 @@ map → ship card → 🪄 Puppet: ram a coast; `puppet ship <id|nearest> to <ta
 **PUPPET (G).** G on a plane in the 6° cone (≤ 10 km) picks it: the strings take it and it holds its course; aim at a
 building, the ground or another plane (≤ 10 km, analytic beyond the streamed world) and G / click / 🪄 SEND throws it
 in (the puppet cam rides it; C toggles plane cam ↔ hero cam; any attack takes the camera back). G with nothing in
-the sights = the map flow. Everything of slice C below works from any mode.
+the sights = the map flow (phone: POWER long-press with nothing in the sights = **tap a plane / ship on screen, then
+tap what it crashes into**; POWER again = the map). Everything of slice C below works from any mode.
 
 | Command | Effect |
 |---|---|
@@ -4291,6 +4292,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v312 · 2026-12-16:** As Kestrel on a phone, long-press POWER with nothing in the sights, tap a plane (or ship) on screen, then tap what it should crash into. The crosshair now names ships, and ki blasts / the Nova Beam are wired to hole and cut ships as soon as the fleet supports it.
 
 - **v311 · 2026-12-16:** Pilotless planes left in the sky by Become no longer create garbage every frame (smoother long flights).
 

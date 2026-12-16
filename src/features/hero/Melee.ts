@@ -63,7 +63,7 @@ export class Melee {
     const tag = this.ctx.physics.tagOf(col.handle);
     if (tag?.kind !== 'parkedCar') return true;
     const b = col.parent();
-    const t = b ? b.translation(_bt) : col.translation();
+    const t = b ? b.translation(_bt) : col.translation(_bt);
     const dx = t.x - this.qc.x, dz = t.z - this.qc.z;
     const d = len2(dx, dz);
     if (this.cosMin > -1 && d > 0.5 && (dx * this.dirX + dz * this.dirZ) / d < this.cosMin) return true;
