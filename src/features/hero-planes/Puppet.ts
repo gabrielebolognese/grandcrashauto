@@ -588,7 +588,7 @@ export class PuppetSystem implements FeatureSystem, HeroPlanesApi {
       s.aimKind = 'ground';
       return;
     }
-    const tw = ctx.towers?.aimAt(T.ax, T.az);
+    const tw = ctx.commands.aimAt(T.ax, T.az); // T1 hook (ASK-T4-mxpvz9dg): towers, then registered aim providers
     if (tw !== null && tw !== undefined && Number.isFinite(tw)) {
       s.aimY = tw;
       s.aimKind = 'tower';

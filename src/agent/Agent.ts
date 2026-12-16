@@ -1056,6 +1056,9 @@ export class Agent implements IAgent, ICommands {
     if (Number.isFinite(a) && Number.isFinite(b)) return { x: a, z: b, name: `${Math.round(a)} ${Math.round(b)}` };
     const q = words.join(' ').trim().toLowerCase();
     if (!q) return null;
+    // registerTargetProvider (wonders, biomes, sites…) answers first: "fly jumbo target arch" = the wonder, not its viewpoint
+    const pt = registry.target(words, ctx);
+    if (pt) return pt;
     const c = ctx.world.data?.concert;
     // the concert = between the stage and the crowd (it takes both); stage / crowd = just that
     const crowdX = c ? (c.floor.minX + c.floor.maxX) / 2 : 0;
@@ -1074,6 +1077,13 @@ export class Agent implements IAgent, ICommands {
     return null;
   }
 
+  /** ICommands: the aim height near ABSOLUTE (ax, az): towers first, then registerAimProvider in order (null = ground). */
+  aimAt(ax: number, az: number): number | null {
+    const t = this.ctx.towers?.aimAt(ax, az);
+    if (t !== null && t !== undefined && Number.isFinite(t)) return t;
+    return registry.aim(ax, az, this.ctx);
+  }
+
   /**
    * Homing crash set-up (user request: "crash it on the city / on the concert"): from the current position (or a fresh
    * spawn, see fly … target) the autopilot steers and dives so the plane hits the target. target off = stop homing.
@@ -1089,7 +1099,7 @@ export class Agent implements IAgent, ICommands {
     if (!t) return 'error: target <concert | stage | crowd | city | beach | airport | park | place id | x z>  ("places" lists them)';
     if (!this.flying) return 'error: no plane flying — use "fly <type> target <place> [in s] [from n|e|s|w]"';
     const o = this.ctx.origin.offset;
-    this.ap.target = { x: t.x, z: t.z, y: this.ctx.towers?.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z), name: t.name };
+    this.ap.target = { x: t.x, z: t.z, y: this.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z), name: t.name };
     this.ap.alt = null;
     this.ap.heading = null;
     this.ap.bank = null;
@@ -1219,7 +1229,7 @@ export class Agent implements IAgent, ICommands {
     const cruise: Record<string, number> = { prop: 55, bizjet: 120, airliner: 110, jumbo: 110, viper: 250, hammerhead: 236, wraith: 305 }; // T7 hook (P01): jets
     const spIn = get('speed');
     const sp = spIn ? parseSpeed(spIn, w[w.indexOf('speed') + 2]) : cruise[type];
-    const ty = ctx.towers?.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z);
+    const ty = this.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z);
     // approach direction: from the sea for targets on the coast, else from the east (or as asked)
     const from = get('from');
     let hd = HEADINGS[from ?? ''] ?? parseFloat(from ?? '');

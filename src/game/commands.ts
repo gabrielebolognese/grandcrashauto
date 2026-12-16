@@ -24,6 +24,11 @@ export interface ICommands {
    * (absolute). Null when nothing matches. Public API (ASK-T2-mxpsobl1): F03's director uses it, keep the name.
    */
   findTarget(words: readonly string[]): CommandTarget | null;
+  /**
+   * The height to aim at near ABSOLUTE (ax, az): the towers' aimAt first, then every registerAimProvider in order;
+   * null = nothing there (aim at the ground). What `target` / `fly … target` and F03's director use (ASK-T4-mxpvz9dg).
+   */
+  aimAt(ax: number, az: number): number | null;
 }
 
 /** A resolved target: x / z ABSOLUTE (local = x − ctx.origin.offset.x, z − ctx.origin.offset.z) + display name. */

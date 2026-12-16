@@ -283,6 +283,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   each typecheck (also after the catch-up rebase). Exit 1 + "BOOT CRASH" = fail(3); any other checker failure only
   warns (never blocks a land on a broken checker). Off: `--no-cycles` or control config `"cyclesGate": false`.
 
+- ASK-T4-mxpvz9dg · target + aim providers: `registerTargetProvider((words, ctx) => {x,z,name}|null, feature)` and
+  `registerAimProvider((ax, az, ctx) => y|null, feature)` in src/game/registry.ts (`registry.target / aim`). Agent
+  `findTarget` asks target providers right after the "X Z" parse (before concert / POIs / places / towers); new
+  `ICommands.aimAt(ax, az)` = towers.aimAt (still wrappable) ?? aim providers. Agent `target` / `fly … target`,
+  F03 DirectorFeature `at` and hero-planes Puppet now call `ctx.commands.aimAt` (marked T1 hooks). Old runtime
+  wrappers (wonders, arenas, neon, titans, giants, farms, towns, bridges, chain) keep working; owners can migrate.
+
 ## Gotchas
 - V8: `array.length = 0` frees the backing store (initialize_elements), so `length = 0` + push allocates every time;
   `length = k ≥ 1` keeps it unless 2k + 16 ≤ capacity (then it right-trims). three's `clearUpdateRanges` and its

@@ -416,7 +416,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     const topAt = (ax: number, az: number) => {
       const lx = ax - o.x;
       const lz = az - o.z;
-      const top = ctx.towers?.aimAt(ax, az) ?? null;
+      const top = ctx.commands.aimAt(ax, az); // T1 hook (ASK-T4-mxpvz9dg): towers, then registered aim providers
       return out.set(lx, top !== null && Number.isFinite(top) ? top : groundAt(ctx, lx, lz), lz);
     };
     if (Number.isFinite(n0) && Number.isFinite(n1)) return topAt(n0, n1);

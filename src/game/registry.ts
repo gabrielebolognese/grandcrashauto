@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { reportError } from '../core/debugOverlay';
+import type { CommandTarget } from './commands';
 import type { GameContext, PlayerMode } from './contracts';
 
 /**
@@ -142,6 +143,19 @@ export interface AgentCommand {
   override: boolean;
 }
 
+// ─────────────────────────────── target + aim providers (ASK-T4-mxpvz9dg) ───────────────────────────────
+/**
+ * A target phrase resolver: `words` = the phrase after `target` (lowercased), e.g. ['arch']. Return ABSOLUTE x / z +
+ * a display name, or null when the phrase is not yours. Asked FIRST by `ctx.commands.findTarget` (before the concert,
+ * map places, registered places and towers), in registration order. Keep it cheap: no allocation when it is not yours.
+ */
+export type TargetProvider = (words: readonly string[], ctx: GameContext) => CommandTarget | null;
+/**
+ * An aim height: the Y (m, never shifts) a homing plane / the director should aim at near ABSOLUTE (ax, az), or null when
+ * you have nothing there. Asked by `ctx.commands.aimAt` AFTER the towers, in registration order.
+ */
+export type AimProvider = (ax: number, az: number, ctx: GameContext) => number | null;
+
 // ─────────────────────────────── god menu tabs other lanes fill ───────────────────────────────
 export interface GodItem {
   id: string;
@@ -173,6 +187,8 @@ const commandList: AgentCommand[] = [];
 const agentState = new Map<string, { read: (ctx: GameContext) => unknown; feature: string }>();
 const godItems: GodItem[] = [];
 const bookmarkParts = new Map<string, (ctx: GameContext) => string>();
+const targetProviders: { fn: TargetProvider; feature: string }[] = [];
+const aimProviders: { fn: AimProvider; feature: string }[] = [];
 /** Built-in agent words (Agent.ts reserveCommandNames): registered names that collide need override (reportShadowed). */
 let reservedCommands: ReadonlySet<string> | null = null;
 let version = 0;
@@ -293,6 +309,22 @@ export function registerBookmarkPart(key: string, save: (ctx: GameContext) => st
   version++;
 }
 
+/** `target <phrase>` / `fly … target <phrase>` / the director's `at <phrase>`: yours answers first (see TargetProvider). */
+export function registerTargetProvider(fn: TargetProvider, feature = 'provider'): void {
+  if (typeof fn !== 'function') return reportError(`[registry] target provider (${feature}) is not a function`);
+  if (targetProviders.some((p) => p.fn === fn)) return;
+  targetProviders.push({ fn, feature });
+  version++;
+}
+
+/** The aim height near a target (wonder keystone, titan head…): asked after the towers (see AimProvider). */
+export function registerAimProvider(fn: AimProvider, feature = 'provider'): void {
+  if (typeof fn !== 'function') return reportError(`[registry] aim provider (${feature}) is not a function`);
+  if (aimProviders.some((p) => p.fn === fn)) return;
+  aimProviders.push({ fn, feature });
+  version++;
+}
+
 /** Read access for the menus, the command language and the health checks. */
 export const registry = {
   /** Bumps on every registration (menus rebuild when it changes). */
@@ -362,4 +394,35 @@ export const registry = {
   bookmarkParts(): ReadonlyMap<string, (ctx: GameContext) => string> {
     return bookmarkParts;
   },
+  /** First target provider that resolves the phrase (a throwing provider is reported once and skipped). */
+  target(words: readonly string[], ctx: GameContext): CommandTarget | null {
+    for (const p of targetProviders) {
+      try {
+        const t = p.fn(words, ctx);
+        if (t && Number.isFinite(t.x) && Number.isFinite(t.z)) return t;
+      } catch (err) {
+        reportOnce(p, `[registry] target provider (${p.feature}) threw`, err);
+      }
+    }
+    return null;
+  },
+  /** First aim provider with a finite height at ABSOLUTE (ax, az), else null. */
+  aim(ax: number, az: number, ctx: GameContext): number | null {
+    for (const p of aimProviders) {
+      try {
+        const y = p.fn(ax, az, ctx);
+        if (y !== null && y !== undefined && Number.isFinite(y)) return y;
+      } catch (err) {
+        reportOnce(p, `[registry] aim provider (${p.feature}) threw`, err);
+      }
+    }
+    return null;
+  },
 };
+
+const reported = new WeakSet<object>();
+function reportOnce(key: object, msg: string, err: unknown): void {
+  if (reported.has(key)) return;
+  reported.add(key);
+  reportError(msg, err);
+}

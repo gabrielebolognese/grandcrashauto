@@ -173,7 +173,10 @@ conventions, ownership and how to verify your work.
 - **Registries** (`src/game/registry.ts`): `registerPlayable` (Become) · `registerSpawnable` · `registerPlace`
   (ABSOLUTE coords) · `registerCodex` · `registerAgentCommand(name, handler, doc, { feature, aliases, override })` ·
   `registerAgentState` (gca.json().features; live in ?debug "Feature state" + `fstate`, keep readers cheap) ·
-  `registerGodItem` · `registerBookmarkPart`. Duplicate ids = boot error (both owners).
+  `registerGodItem` · `registerBookmarkPart` · `registerTargetProvider((words, ctx) => {x,z,name}|null)` (asked first by
+  `commands.findTarget`) · `registerAimProvider((ax, az, ctx) => y|null)` (asked after the towers by `commands.aimAt`,
+  which `target` / `fly … target` / the director use: no more runtime wrapping of findTarget / towers.aimAt).
+  Duplicate ids = boot error (both owners).
 - **Commands** `ctx.commands.run("a; wait 2; b")` / `exec` / `has` work without ?agent (headless Agent). Core
   commands: `become spawn teleport places try keys registry fstate`. Also `findTarget(words)` (place phrase → ABSOLUTE
   x/z, the `fly … target` vocabulary) and `homingTarget` (the autopilot's live aim point while a plane homes, else null).
