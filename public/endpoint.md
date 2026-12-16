@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 127 · 2026-12-16
+Endpoint version: 128 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1316,11 +1316,21 @@ does not touch the sky; a hit plane's slot refills with a new flight after 20 s.
 - **Nukes catch the neighbours**: every flight inside the shock wave (1.8 km) is promoted and breaks up, whatever its tier.
 - **Pilotless planes** (Spawn → Sky planes → `plane.<type>`): a plane in the air with nobody at the controls — straight
   on, sinking 2 m/s, until it hits something.
+- **Airports come alive**: the 3 nearest airports (within 22 km) each keep an **approach queue** of 2–5 planes on the
+  extended centre line, 2.4–3.8 km apart (denser with density), flying the 3° glide path at approach speed: gear and
+  **landing lights** down below 700 m (at night a line of bright stars sliding down to the runway), a flare, touchdown
+  300 m past the threshold, roll-out at −2.5 m/s², a turn off the runway; within 800 m of the camera they stay parked
+  there 60 s. **Departures** every 45–100 s: take-off roll at +2.2 m/s², rotation at Vr, an 8° climb-out, then a cruise
+  flight somewhere. Both into the wind; the home airport always lands from the sea and its departures turn north,
+  away from the city. Air bases fly jets, long runways jumbos, short strips prop planes.
+- **Mid-air chain**: bring down a plane on final and its debris rains into the one behind it 3–7 s later (it loses its
+  front), then into the next (a wing), and the fourth limps on with an engine on fire — up to 3 planes deep.
 
 | Command | Effect |
 |---|---|
 | `traffic` · `traffic 50` · `traffic all` | the nearest 20 / 50 / every flight (any tier): `#12* Airliner · SW 214 · to Cloud Atoll · 168 on board · 2140 m · hdg 270° · 540 km/h · 3.2 km` (`*` = a real plane right now). Alias `sky` |
 | `traffic real` | only the real planes |
+| `traffic airports` | the approach queues: `Coastline International (home) · runway heading 90° · on final: #212 2.1 km, #230 5.0 km, #241 8.1 km · taking off: #250` |
 | `traffic count` | `312 flights in the sky · 10 real planes · 141 impostors · density 1 (Normal)` |
 | `traffic density 2` · `traffic density holiday` · `traffic density off` | 0–3 or off / light / normal / busy / holiday |
 | `traffic route 12` · `traffic info 12` | the ABSOLUTE route ahead of flight 12 · its full record (JSON) |
@@ -1332,8 +1342,11 @@ does not touch the sky; a hit plane's slot refills with a new flight after 20 s.
 control / markHit / damage / remove / adopt / board / info / route / count / density) and
 `missiles.damageSkyPlane(id, part, energy)`.
 
-Proven scene, "Corridor chain": `fly jumbo agl 1800; traffic density 3; wait 3; nuke nearest; watch nuke` (the shock
-wave takes the neighbours too; ≈ 25 s). "Night of stars": `night; traffic density holiday; become foot; wait 3` then
+Scenes to film (written from the code, not filmed yet): "Corridor chain": `fly jumbo agl 1800; traffic density 3; wait 3; nuke nearest; watch nuke` (the shock
+wave takes the neighbours too; ≈ 25 s). "Approach chain": `traffic density busy; wait 15; traffic airports` (pick the
+second plane on final, id N), `shoot N` — the missile takes it, its debris takes the one behind it, then the next (≈ 20 s
+after the hit; `watch hit` follows the first one down). Flights' `phase` (in `traffic` rows and `missiles.sky`): cruise ·
+takeoff · approach · landing · parked. "Night of stars": `night; traffic density holiday; become foot; wait 3` then
 look up (strobes everywhere), `shootdown nearest` turns one into a falling fireball. "Hijack": `traffic` (pick a jumbo
 id N), `board N; wait 3` — you are suddenly at its controls, 2 km up.
 
@@ -2007,6 +2020,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v128 · 2026-12-16:** The nearest airports now have a queue of planes on final (gear and landing lights down, flare, touchdown, roll-out) and departures rolling down the runway and climbing out; at night the landing lights make a line of stars toward the runway. Shoot a plane on final and its debris takes the next one behind it (up to 3 deep). Try: traffic density busy, then traffic airports.
 
 - **v127 · 2026-12-16:** Megastructures (S01) grow: 3 km stepped pyramids with gold capstones (one 21–26 km from the city), hooded stone Sentinels 1.2 km tall (a group 12–17 km out) and fields of 40 black monoliths that fall like dominoes. God → Teleport → Wonders; break a wedge, a neck or a slab and watch it peel, topple and chain. Try: wonders hit pyramid · wonders hit sentinel neck · wonders hit monoliths base.
 

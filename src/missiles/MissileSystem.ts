@@ -148,6 +148,7 @@ export class MissileSystem implements IMissiles {
     this.flights = new SkyFlights(ctx, this.traffic, {
       damage: (p, part, energy) => this.damagePart(p, part, energy),
       beforeBoard: () => this.beforeBoard(),
+      chain: (p, depth) => this.debrisRain(p, depth),
     });
     this.impostors = new SkyImpostors(ctx, this.flights);
     ctx.skyTraffic = this.flights;
@@ -1200,6 +1201,30 @@ export class MissileSystem implements IMissiles {
       ctx.fx.smoke(at, 1.2);
       p.limp = Math.max(p.limp, 0.3);
     }
+  }
+
+  /**
+   * P04 mid-air chain: the debris of the plane ahead on final rains into this one — a burst of panels and smoke, then
+   * depth 1 loses its front (medium warhead), depth 2 a wing (small), depth 3 an engine catches fire and it limps on.
+   */
+  private debrisRain(p: SkyPlane, depth: number): void {
+    const { ctx } = this;
+    if (p.gone || p.hit) return;
+    const vis = p.visual;
+    const at = p.pos.clone();
+    ctx.fx.debrisBurst?.({ position: at, velocity: p.vel.clone(), count: 16, size: clamp(vis.dims.span * 0.02, 0.4, 1.6), kind: 'panel' });
+    ctx.fx.smoke(at, 2);
+    const has = (n: string) => !!vis.partByName[n]?.object.parent;
+    if (depth >= 3) {
+      const eng = ['engine1', 'engine2', 'engine3', 'engine4'].find(has);
+      if (eng) this.damagePart(p, eng, CONFIG.missiles.skyPartHp * 1.2);
+      return;
+    }
+    const part = depth === 1 ? (['fuselageFwd', 'cockpit', 'fuselageCenter'].find(has) ?? 'fuselageCenter') : (['wingL2', 'wingR2', 'wingL1', 'wingR1'].find(has) ?? 'fuselageCenter');
+    const r = clamp(vis.dims.span * 0.35, 6, 24);
+    ctx.fx.explosionEx?.({ position: at, velocity: p.vel.clone(), radius: r, kind: 'secondary', light: true });
+    ctx.events.emit('planeExplosion', { position: at.clone(), velocity: p.vel.clone(), radius: r, kind: 'secondary' });
+    this.strike(p, at, part, depth === 1 ? 'medium' : 'small');
   }
 
   /** Board (P04): one camera / autopilot owner at a time — leave the control room, the spectator cams, the autopilots. */

@@ -110,7 +110,7 @@ function listTraffic(ctx: GameContext, n: number, onlyReal: boolean): string {
     .slice(0, n);
   if (!rows.length) return 'no planes in the sky (traffic density 1 brings them back)';
   return rows
-    .map(({ p, d }) => `#${p.id}${p.real ? '*' : ''} ${p.name}${p.pax ? ` · ${p.pax} on board` : ''} · ${p.hit ? 'SHOT DOWN' : `${f0(p.alt)} m · hdg ${f0(p.heading)}° · ${f0(p.speed * 3.6)} km/h`} · ${(d / 1000).toFixed(1)} km`)
+    .map(({ p, d }) => `#${p.id}${p.real ? '*' : ''} ${p.name}${p.pax ? ` · ${p.pax} on board` : ''}${p.phase && p.phase !== 'cruise' && !p.hit ? ` · ${p.phase.toUpperCase()}` : ''} · ${p.hit ? 'SHOT DOWN' : `${f0(p.alt)} m · hdg ${f0(p.heading)}° · ${f0(p.speed * 3.6)} km/h`} · ${(d / 1000).toFixed(1)} km`)
     .join('\n');
 }
 
@@ -135,6 +135,13 @@ registerAgentCommand(
       return `sky traffic density ${sky.density} (${densityLabel(sky.density)}) — the sky fills / thins out over a few seconds`;
     }
     if (k === 'real') return listTraffic(ctx, 50, true);
+    if (k === 'airports' || k === 'final' || k === 'approach') {
+      const st = ms.flights.streams();
+      if (!st.length) return 'no approach queue yet (the 3 nearest airports within 22 km get one within a few seconds; density > 0)';
+      return st
+        .map((s) => `${s.name} (${s.id}) · runway heading ${s.heading}° · on final: ${s.final.map((q) => `#${q.id} ${(q.out / 1000).toFixed(1)} km`).join(', ') || '-'}${s.takeoff.length ? ` · taking off: ${s.takeoff.map((i) => `#${i}`).join(', ')}` : ''}${s.parked.length ? ` · parked: ${s.parked.map((i) => `#${i}`).join(', ')}` : ''}`)
+        .join('\n');
+    }
     if (k === 'all') return listTraffic(ctx, 2000, false);
     if (k === 'route') {
       const id = parseInt((args[1] ?? '').replace('#', ''), 10);
@@ -150,7 +157,7 @@ registerAgentCommand(
     const n = /^\d+$/.test(k) ? Math.max(1, Math.min(2000, parseInt(k, 10))) : 20;
     return listTraffic(ctx, n, false);
   },
-  'traffic [n | all | real | count | density 0..3|off|light|normal|busy|holiday | route <#> | info <#>] — the busy sky: the nearest 20 flights (any distance; * = a real plane right now), ids work at any distance (an action promotes a far plane in ~1 frame)',
+  'traffic [n | all | real | count | airports | density 0..3|off|light|normal|busy|holiday | route <#> | info <#>] — the busy sky: the nearest 20 flights (any distance; * = a real plane right now; TAKEOFF / APPROACH / LANDING / PARKED near airports), ids work at any distance (an action promotes a far plane in ~1 frame). airports = the approach queues (on final, nearest the runway first) and departures',
   { feature: NAME, aliases: ['sky'], override: true },
 );
 
@@ -269,5 +276,5 @@ registerCodex({
     pad: 'MAP → move to a plane, select it → the same card · GOD → World → Sky traffic',
     phone: 'MAP (top right) → tap a plane → the card: Shoot down / Ram it / Watch it / Nuke / Board · ☰ GOD → World → Sky traffic',
   },
-  tryIt: 'night; traffic density holiday; wait 2; traffic count',
+  tryIt: 'night; traffic density holiday; wait 2; traffic count; traffic airports',
 });

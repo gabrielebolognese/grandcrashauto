@@ -265,6 +265,8 @@ export interface SkyPlaneInfo {
   dest?: string;
   flightNo?: string;
   pax?: number;
+  /** 'cruise' | 'takeoff' | 'approach' (on final) | 'landing' (rolling out) | 'parked'. */
+  phase?: string;
 }
 
 /** An air-defence site (map / agent). */

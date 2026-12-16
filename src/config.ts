@@ -816,6 +816,9 @@ export const CONFIG = {
       impostorR: { low: 12000, medium: 25000, high: 25000 }, impostorCap: { low: 32, medium: 64, high: 64 },
       farScale: 1.6, farFrom: 12000, farTo: 18000, density: 1, pinS: 120, replaceS: 20,
       spawnR: 5600, despawnR: 7600, wreckKeepS: 150,
+      // P04 slice C: the maxStreams nearest airports within streamR m keep an approach queue (2–5 planes by density,
+      // joining at most finalMax m out on the 3° glide path) and send off departures
+      streamR: 22000, maxStreams: 3, finalMax: 26000,
     },
     // P04 sky-plane damage (skyTraffic.damage / damageSkyPlane): energy per failure of a part (E03 bolt ≈ 40, meteor 900)
     skyPartHp: 75,

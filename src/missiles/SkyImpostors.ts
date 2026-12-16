@@ -6,15 +6,16 @@ import type { PlaneFactory } from '../plane/models/PlaneFactory';
 import type { PlaneTypeId } from '../plane/types';
 import { SKY_TYPES, type SkyFlights } from './SkyFlights';
 
-/** Light sprites per impostor plane: left tip (red + strobe), right tip (green + strobe), beacon (red pulse), tail. */
-const LIGHTS = 4;
+/** Light sprites per impostor plane: left tip (red + strobe), right tip (green + strobe), beacon (red pulse), tail,
+ * + the landing light at the nose while it takes off / lands (gear down). */
+const LIGHTS = 5;
 
 interface TypeRt {
   type: PlaneTypeId;
   mesh: THREE.InstancedMesh;
   cap: number;
   dark: boolean;
-  /** Root-space light points: tipL (+X), tipR (−X), beacon, tail. */
+  /** Root-space light points: tipL (+X), tipR (−X), beacon, tail, nose (landing light). */
   pts: THREE.Vector3[];
   n: number;
   shown: number;
@@ -57,9 +58,13 @@ void main() {
     float b = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.1, 0.3, t));
     a = b * mix(0.25, 1.2, uNight);
     px = mix(1.6, 3.0, b);
-  } else {
+  } else if (kind < 3.5) {
     a = mix(0.05, 0.7, uNight);
     px = 1.8;
+  } else {
+    // the landing light: a bright star sliding down the approach (the line of lights on final)
+    a = mix(0.55, 2.6, uNight);
+    px = mix(2.4, 3.8, uNight);
   }
   // far away the haze swallows it (≈ 1/e at 45 km)
   a *= exp(-d / 45000.0);
@@ -203,7 +208,8 @@ export class SkyImpostors {
       rt.mesh.setMatrixAt(rt.n++, _m);
       if (rt.dark || li + LIGHTS > maxL) continue;
       const ph = ((f.id * 0.6180339) % 1 + 1) % 1;
-      for (let j = 0; j < LIGHTS; j++) {
+      const nl = f.gear > 0 ? LIGHTS : LIGHTS - 1;
+      for (let j = 0; j < nl; j++) {
         _v.copy(rt.pts[j]).multiplyScalar(sc).applyQuaternion(_q).add(_p);
         P[li * 3] = _v.x;
         P[li * 3 + 1] = _v.y;
@@ -212,7 +218,8 @@ export class SkyImpostors {
         if (j === 0) C.set(LCOL_L, c);
         else if (j === 1) C.set(LCOL_R, c);
         else if (j === 2) C.set(LCOL_B, c);
-        else C.set(LCOL_T, c);
+        else if (j === 3) C.set(LCOL_T, c);
+        else C.set(LCOL_N, c);
         H[li] = ph;
         li++;
       }
@@ -262,12 +269,14 @@ const LCOL_L = [1.0, 0.16, 0.12, 0];
 const LCOL_R = [0.2, 1.0, 0.35, 1];
 const LCOL_B = [1.0, 0.1, 0.08, 2];
 const LCOL_T = [1.0, 0.97, 0.9, 3];
+const LCOL_N = [1.0, 0.96, 0.86, 4];
 
 /** Root-space light points from the merged mesh: the two wing tips (extreme ±X), the beacon (fuselage top), the tail. */
 function lightPoints(geo: THREE.BufferGeometry): THREE.Vector3[] {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
   const tipL = new THREE.Vector3(-Infinity, 0, 0), tipR = new THREE.Vector3(Infinity, 0, 0), top = new THREE.Vector3(0, 1.5, 0), tail = new THREE.Vector3(0, 1, Infinity);
-  if (!pos || pos.count === 0) return [tipL.set(8, 0, 0), tipR.set(-8, 0, 0), top, tail.set(0, 1, -10)];
+  const nose = new THREE.Vector3(0, 0, -Infinity);
+  if (!pos || pos.count === 0) return [tipL.set(8, 0, 0), tipR.set(-8, 0, 0), top, tail.set(0, 1, -10), nose.set(0, 0, 10)];
   let len = 0;
   for (let i = 0; i < pos.count; i++) len = Math.max(len, Math.abs(pos.getZ(i)));
   let topY = -Infinity;
@@ -276,9 +285,10 @@ function lightPoints(geo: THREE.BufferGeometry): THREE.Vector3[] {
     if (x > tipL.x) tipL.set(x, y, z);
     if (x < tipR.x) tipR.set(x, y, z);
     if (z < tail.z) tail.set(x, y, z);
+    if (z > nose.z) nose.set(0, y - 0.4, z + 0.3);
     if (Math.abs(x) < 0.8 && Math.abs(z) < len * 0.12 && y > topY) topY = y;
   }
   if (Number.isFinite(topY)) top.set(0, topY + 0.25, 0);
   tail.x = 0;
-  return [tipL, tipR, top, tail];
+  return [tipL, tipR, top, tail, nose];
 }

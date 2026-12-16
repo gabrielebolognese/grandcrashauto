@@ -47,6 +47,10 @@ export interface SkyPlane {
   floorY: number;
   /** Kept real until this sky-clock time (pin); routeless planes too. */
   pinnedUntil: number;
+  /** P04 airports: the kinematic driver of a take-off roll / approach / landing (SkyFlights), after `ctrl`. */
+  kin: SkyCtrl | null;
+  /** Gear / flaps / landing lights shown (0 up, 1 down): the visual is only touched when it changes. */
+  gearShown: number;
   /** Taken out of the sky: stale references check this. */
   gone: boolean;
 }
@@ -187,7 +191,10 @@ export class AirTraffic {
       yaw, speed, cruise: speed, alt, bank: 0, turn: 0, turnT: 6 + Math.random() * 12, climbCheck: Math.random() * 2, hit: false, hitT: 0, down: false,
       pos: pos.clone(), vel, prev: pos.clone(), collHandles: coll,
       flight: opts.flight ?? null, wp: opts.wp ?? 0, ctrl: null, pilotless: !!opts.pilotless, limp: 0, dmg: null, floorY: 0, pinnedUntil: 0, gone: false,
+      kin: null, gearShown: -1,
     };
+    // in the air the gear is up (the visual's rest pose is gear down)
+    this.setGear(p, 0);
     const t: TrackedPlane & { persistent?: boolean; sky?: number } = {
       type, visual, body, brokenJoints: new Set<string>(opts.brokenJoints ?? []), persistent: true, sky: id,
       isGearDown: () => false,
@@ -211,6 +218,18 @@ export class AirTraffic {
     }
     this.planes.push(p);
     return p;
+  }
+
+  /** Gear + flaps (+ landing lights) down (1) or up (0): only when it changes. */
+  setGear(p: SkyPlane, down: number): void {
+    if (p.gearShown === down) return;
+    p.gearShown = down;
+    try {
+      p.visual.setControls({ aileron: 0, elevator: 0, rudder: 0, flaps: down, gear: down });
+      if (!p.hit && p.type !== 'wraith') p.visual.setLights({ nav: true, strobe: true, beacon: true, landing: down > 0.5 });
+    } catch {
+      /* disposed */
+    }
   }
 
   /** The plane was hit (missile, nuke, collision): it stops flying and falls with its momentum. */
@@ -276,6 +295,16 @@ export class AirTraffic {
         } catch (err) {
           p.ctrl = null;
           console.error('[sky] control callback threw', err);
+        }
+        continue;
+      }
+      // P04 airports: take-off roll, approach, landing roll-out (kinematic, SkyFlights)
+      if (p.kin) {
+        try {
+          p.kin(p, b, dt);
+        } catch (err) {
+          p.kin = null;
+          console.error('[sky] airport kinematics threw', err);
         }
         continue;
       }
@@ -431,6 +460,7 @@ export class AirTraffic {
     const { ctx } = this;
     p.gone = true;
     p.ctrl = null;
+    p.kin = null;
     p.flight = null;
     try {
       ctx.breakup.untrack(p.tracked);
