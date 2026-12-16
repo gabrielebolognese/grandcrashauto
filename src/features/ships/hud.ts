@@ -25,6 +25,8 @@ export interface ShipHudState {
   beached: boolean;
   airborne: boolean;
   sinking: boolean;
+  /** SH03: '34 % flooded · list 12° P · trim 6°' ('' = dry) */
+  flood: string;
   crash: boolean;
   /** HUD hint line (desktop keys) */
   hint: string;
@@ -183,7 +185,8 @@ export class ShipHud {
     else if (s.anchor === 'holding') tags += '<b class="anc">⚓ AT ANCHOR</b>';
     if (s.beached) tags += '<b class="beach">BEACHED · R refloats</b>';
     if (s.airborne) tags += '<b class="air">AIRBORNE</b>';
-    if (s.sinking) tags += '<b class="sink">SINKING</b>';
+    if (s.sinking) tags += `<b class="sink">SINKING${s.flood ? ` · ${s.flood}` : ''}</b>`;
+    else if (s.flood) tags += `<b class="sink">${s.flood}</b>`;
     if (tags !== L.tags) {
       L.tags = tags;
       this.tagsEl.innerHTML = tags;

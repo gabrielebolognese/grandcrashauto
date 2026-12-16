@@ -266,7 +266,7 @@ declare module '../../core/events' {
     /** SH01: a ship blew its horn (position LOCAL); `long` = the crossing / bow-crossing blast. */
     'ships.horn': { id: string; position: THREE.Vector3; long: boolean };
     /** SH01 → SH03: D01 damage reached a near ship (part index, LOCAL point, amount after resistances). */
-    'ships.hit': { id: string; type: ShipTypeId; part: number; point: THREE.Vector3; amount: number; kind: string };
+    'ships.hit': { id: string; type: ShipTypeId; part: number; point: THREE.Vector3; amount: number; kind: string; radius?: number; source?: string };
     /** A ship snapped in two (LOCAL point of the break): `pieces` = [stern id, bow id]. */
     'ships.split': { id: string; type: ShipTypeId; pieces: string[]; position: THREE.Vector3 };
     /** A held ship was let go (it is a free body now). */

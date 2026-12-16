@@ -4,6 +4,7 @@ import type { GameContext } from '../../game/contracts';
 import { newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
 import { SHIP_DRIVE, SHIPS_CFG } from './config';
 import type { ShipTemplate } from './models/template';
+import { Flooding, type FloodSea } from './sink/Flooding';
 import '../../terrain/api';
 import '../../world/env/api';
 
@@ -14,12 +15,15 @@ import '../../world/env/api';
  *  - buoyancy per station: K × immersed section volume × (1 − flooded share), K = the ship's weight over its design
  *    displacement (exact draft), applied on the centreline at the centre-of-mass height (+ an LCB correction so the
  *    design waterline is level); the wave height is sampled per station (env.waveHeightAt, ~0.3 µs);
- *  - roll righting −m g GM sin φ (1 − (φ/70°)²) (capsizes beyond 70°), heave / pitch / roll / yaw damping;
+ *  - roll righting −m g GZ(φ) (1 − (φ/70°)²) (capsizes beyond 70°), heave / pitch / roll / yaw damping;
  *  - drag per hull axis (long / lateral / vertical) in the water;
  *  - analytic ground contact (keel + both deck edges per station vs world.groundHeightAt, sampled 5× along the hull
  *    at 10–20 Hz): penalty spring + damping + friction, so a ship lands, beaches, rests on its side anywhere (no
  *    heightfield collider needed far from the player);
- *  - flooding per station: holes (Torricelli Q = 0.6 A √(2 g h)) + progressive spill to the neighbours, × sinkSpeed;
+ *  - SH03 flooding (sink/Flooding.ts): port / starboard compartments per hull section, holes (Torricelli), downflooding
+ *    over the deck, progressive spill over the bulkhead crests, × sinkSpeed; the water is WEIGHT at each compartment
+ *    centroid (one side → list, the bow → trim) and its free surface lowers GM (half-flooded wide compartments
+ *    loll / capsize past 70°); the righting arm is wall-sided GZ = sin φ (GM_eff + ½ BM tan² φ);
  *  - thrust (ramming) along the hull while the stern is wet.
  * Physics mass is capped (40 kt): every force is scaled by physMass / mass, so accelerations are exact.
  * Allocation-free per step.
@@ -115,7 +119,7 @@ export function clampA(a: number, v: number, dt: number): number {
   return Math.abs(a) * dt > Math.abs(v) ? -v / dt : a;
 }
 
-export class ShipFloat {
+export class ShipFloat implements FloodSea {
   /** stations (root space) */
   readonly n: number;
   readonly z: Float32Array;
@@ -125,10 +129,19 @@ export class ShipFloat {
   /** full section volume (m³) and its design-immersed volume */
   readonly vol: Float32Array;
   readonly vol0: Float32Array;
-  /** flooded share 0..1 and hole area (m²) per station; open = torn face (split) */
+  /** flooded share 0..1 per station (mean of its port / starboard compartments: bubbles, beam, HUD) */
   readonly flood: Float32Array;
-  readonly hole: Float32Array;
-  readonly open: Uint8Array;
+  /** SH03: the watertight compartments of this body */
+  readonly fl: Flooding;
+  /** structure mass per station (kg, real): the hull beam's weight curve */
+  readonly wm: Float32Array;
+  /** transverse metacentric radius BM (m, design waterline) and the deck-edge immersion angle (rad) */
+  readonly BM: number;
+  readonly phiDeck: number;
+  /** effective GM after the free-surface loss (m), last step */
+  gmEff = 0;
+  /** stations whose whole section is under water (0..1), last step */
+  awash = 0;
   /** last immersed share per station */
   readonly imm: Float32Array;
   /** N per m³ of immersed volume (real mass), LCB correction (m) */
@@ -157,7 +170,6 @@ export class ShipFloat {
   private readonly sg = new Float32Array(NS);
   private readonly sl = new Float32Array(NS);
   private sampleT = 0;
-  private spillK: number;
   // ── outputs of the last step (read by Ships for fx / state) ──
   /** immersed share of the design displacement (1 = afloat at its marks) */
   submerged = 0;
@@ -297,9 +309,8 @@ export class ShipFloat {
     this.vol = new Float32Array(nb);
     this.vol0 = new Float32Array(nb);
     this.flood = new Float32Array(nb);
-    this.hole = new Float32Array(nb);
-    this.open = new Uint8Array(nb);
     this.imm = new Float32Array(nb);
+    this.wm = new Float32Array(nb);
     let V0 = 0;
     let keelMin = Infinity;
     let deckMax = -Infinity;
@@ -357,24 +368,50 @@ export class ShipFloat {
     this.GM = dsp?.GM ?? 1;
     this.vTop = spec.topSpeed / 3.6;
     this.a0 = (0.9 * this.vTop) / Math.max(2, dsp?.a ?? 60);
-    // torn ends flood through the open face
-    if (piece) {
-      for (const zo of piece.open) {
-        let best = 0;
-        let bd = Infinity;
-        for (let b = 0; b < nb; b++) {
-          const d = Math.abs(this.z[b] - zo);
-          if (d < bd) {
-            bd = d;
-            best = b;
+    // SH03: compartments (port / starboard per hull section); torn ends flood through the open face
+    this.fl = new Flooding(tpl, this, parts);
+    if (piece) for (const zo of piece.open) this.fl.openFace(zo, C.openFace);
+    // structure weight curve: every part's mass over the stations under it (the hull beam)
+    {
+      const lo = (b: number) => (b > 0 ? (this.z[b - 1] + this.z[b]) / 2 : this.z[b] - (nb > 1 ? (this.z[1] - this.z[0]) / 2 : 1));
+      const hi = (b: number) => (b < nb - 1 ? (this.z[b] + this.z[b + 1]) / 2 : this.z[b] + (nb > 1 ? (this.z[nb - 1] - this.z[nb - 2]) / 2 : 1));
+      for (const k of parts) {
+        const p = tpl.parts[k];
+        if (!p) continue;
+        let wsum = 0;
+        for (let b = 0; b < nb; b++) wsum += Math.max(0, Math.min(p.z1, hi(b)) - Math.max(p.z0, lo(b)));
+        if (wsum <= 1e-6) {
+          let best = 0;
+          let bd = Infinity;
+          for (let b = 0; b < nb; b++) {
+            const d = Math.abs(this.z[b] - p.boxCenter.z);
+            if (d < bd) {
+              bd = d;
+              best = b;
+            }
           }
+          this.wm[best] += p.mass;
+          continue;
         }
-        this.open[best] = 1;
-        // the whole cross-section is open (SH03: × openFace)
-        this.hole[best] += 2 * this.hb[best] * (this.deck[best] - this.keel[best]) * 0.5 * C.openFace;
+        for (let b = 0; b < nb; b++) {
+          const ov = Math.max(0, Math.min(p.z1, hi(b)) - Math.max(p.z0, lo(b)));
+          if (ov > 0) this.wm[b] += (p.mass * ov) / wsum;
+        }
       }
+      // transverse BM = I_wp / ∇ (design waterline, the whole ship's stations) and the deck-edge angle at midships
+      let Iwp = 0;
+      for (let i = 0; i < N; i++) {
+        const za = i > 0 ? h.z[i - 1] : h.z[i];
+        const zb = i < N - 1 ? h.z[i + 1] : h.z[i];
+        const dzi = Math.max(0.05, (zb - za) / 2);
+        const b2 = 2 * h.halfBreadth[i];
+        Iwp += (b2 * b2 * b2 * dzi) / 12;
+      }
+      this.BM = Math.max(0.2, Math.min(60, Iwp / Math.max(1e-3, V0all)));
+      const mid = h.z.length >> 1;
+      const fb = Math.max(0.2, (h.deckY[mid] ?? wl + 1) - wl);
+      this.phiDeck = Math.atan2(fb, Math.max(0.3, h.halfBreadth[mid] ?? spec.B / 2));
     }
-    this.spillK = piece && piece.open.length ? C.openFace : 1;
     // sample points along the body
     const zA = Math.max(tpl.sternZ, z0 === -Infinity ? tpl.sternZ : z0);
     const zZ = Math.min(tpl.bowZ, z1 === Infinity ? tpl.bowZ : z1);
@@ -407,37 +444,43 @@ export class ShipFloat {
     );
   }
 
-  /** Hole at a root-space point (m²). */
+  /** Hole at a root-space z on the centreline, low in the hull (m²): both sides of that section flood. */
   addHole(zRoot: number, area: number): number {
-    let best = 0;
-    let bd = Infinity;
-    for (let b = 0; b < this.n; b++) {
-      const d = Math.abs(this.z[b] - zRoot);
-      if (d < bd) {
-        bd = d;
-        best = b;
-      }
-    }
-    const face = 2 * this.hb[best] * (this.deck[best] - this.keel[best]);
-    this.hole[best] = Math.min(Math.max(face, 1), this.hole[best] + Math.max(0, area));
-    return best;
+    const c = this.fl.pairAt(zRoot);
+    if (c < 0) return -1;
+    const y = this.fl.keel[c] + (this.fl.deck[c] - this.fl.keel[c]) * 0.15;
+    return this.fl.addHole(0, y, zRoot, Math.max(0, area));
   }
 
-  /** Copy the flooding of another float (split: the stations that stay). */
+  /** SH03: a hole at a root-space point (m²): its compartment by section (z) and side (x); y sets its head. */
+  addHoleAt(x: number, y: number, z: number, area: number): number {
+    return this.fl.addHole(x, y, z, Math.max(0, area));
+  }
+
+  /** Copy the flooding of another float (split: the compartments that stay). */
   inheritFlood(o: ShipFloat): void {
-    for (let b = 0; b < this.n; b++) {
-      let best = 0;
-      let bd = Infinity;
-      for (let j = 0; j < o.n; j++) {
-        const d = Math.abs(o.z[j] - this.z[b]);
-        if (d < bd) {
-          bd = d;
-          best = j;
-        }
-      }
-      this.flood[b] = Math.max(this.flood[b], o.flood[best]);
-      if (!this.open[b]) this.hole[b] = Math.max(this.hole[b], o.hole[best] * 0.5);
-    }
+    this.fl.inherit(o.fl);
+  }
+
+  /** FloodSea: still level along the body (lerp of the samples) + the live wave height at a world x / z. NaN = dry. */
+  seaAt(zRoot: number, wx: number, wz: number): number {
+    const lvl = this.lerpS(this.sl, zRoot);
+    if (lvl !== lvl) return NaN;
+    const env = this.ctx.env;
+    return lvl + (env.waveHeightAt ? env.waveHeightAt(wx, wz, lvl) : 0);
+  }
+
+  /** FloodSea: the still level at a root z (NaN = dry). */
+  stillAt(zRoot: number): number {
+    return this.lerpS(this.sl, zRoot);
+  }
+
+  /** Dry and sealed again (R / refloat). */
+  repairFlood(): void {
+    this.fl.clear();
+    this.flood.fill(0);
+    this.floodFrac = 0;
+    this.holes = 0;
   }
 
   /**
@@ -514,15 +557,12 @@ export class ShipFloat {
     let immV = 0;
     let gnd = 0;
     let maxPen = 0;
-    let floodV = 0;
-    let volAll = 0;
-    let holes = 0;
+    let awash = 0;
     const r10 = Math.abs(R[3]);
     const r11 = R[4];
     const kSpring = g / (C.groundSink * n);
     const cDamp = 2 * C.groundZeta * Math.sqrt(kSpring);
     const mu = C.frictionSand;
-    const sink = C.sinkSpeed;
     let surf = NaN;
     let topY = -Infinity;
     const cy = c.y;
@@ -548,28 +588,14 @@ export class ShipFloat {
         if (i === (n >> 1)) surf = ws;
         f = Math.max(0, Math.min(1, (ws - ylo) / Math.max(0.05, yhi - ylo)));
         if (f > 0) {
+          // the whole hull shell displaces water (SH03: flood water is weight in its compartments, not lost buoyancy)
           const vimm = f * this.vol[i];
           immV += vimm;
-          const fb = this.K * vimm * (1 - this.flood[i] * 0.97) * ps;
-          addF(px, py, pz, 0, fb, 0);
-          // flooding: holes, then over the bulkheads into the neighbours
-          const ho = this.hole[i];
-          if (ho > 0 && this.flood[i] < 1) {
-            const head = Math.max(0, ws - (ylo + (yhi - ylo) * this.flood[i]));
-            const Q = 0.6 * ho * Math.sqrt(2 * g * head);
-            this.flood[i] = Math.min(1, this.flood[i] + (Q / this.vol[i]) * dt * sink);
-          }
-          if (this.flood[i] > 0.9 && f > 0.25) {
-            const sp = 0.005 * sink * this.spillK * f * dt;
-            if (i > 0 && this.flood[i - 1] < 1) this.flood[i - 1] = Math.min(1, this.flood[i - 1] + sp * (this.vol[i] / this.vol[i - 1]) ** 0.5);
-            if (i < n - 1 && this.flood[i + 1] < 1) this.flood[i + 1] = Math.min(1, this.flood[i + 1] + sp * (this.vol[i] / this.vol[i + 1]) ** 0.5);
-          }
+          addF(px, py, pz, 0, this.K * vimm * ps, 0);
+          if (f > 0.999) awash++;
         }
       }
       this.imm[i] = f;
-      floodV += this.flood[i] * this.vol[i];
-      volAll += this.vol[i];
-      if (this.hole[i] > 0) holes++;
       // ground: keel centre + both deck edges
       const gy = this.lerpS(this.sg, zi);
       for (let k = 0; k < 3; k++) {
@@ -611,16 +637,24 @@ export class ShipFloat {
     }
     this.surface = surf;
     this.under = surf === surf ? surf - topY : -Infinity;
-    if (this.under > -0.5) {
-      // the deck is awash: water pours in everywhere (the final plunge)
-      const k = 0.04 * sink * dt;
-      for (let i = 0; i < n; i++) if (this.imm[i] > 0.5) this.flood[i] = Math.min(1, this.flood[i] + k);
+    // ── SH03: compartments flood (holes, downflooding, over the bulkheads); the water is weight at each centroid ──
+    const fl = this.fl;
+    fl.step(this, R, tx, ty, tz, dt, g, this.flood);
+    for (let c = 0; c < fl.nc; c++) {
+      const w = fl.water[c];
+      if (w <= 0) continue;
+      const lx = fl.side[c] * fl.hb[c] * 0.5;
+      const ly = fl.keel[c] + (fl.deck[c] - fl.keel[c]) * fl.fill[c] * 0.5;
+      const lz = fl.zc[c];
+      addF(tx + R[0] * lx + R[1] * ly + R[2] * lz, ty + R[3] * lx + R[4] * ly + R[5] * lz, tz + R[6] * lx + R[7] * ly + R[8] * lz, 0, -this.K * w * ps, 0);
     }
     this.submerged = immV / this.V0;
     this.grounded = gnd / n;
     this.pen = maxPen;
-    this.floodFrac = volAll > 0 ? floodV / volAll : 0;
-    this.holes = holes;
+    this.floodFrac = fl.waterAll / fl.capAll;
+    this.holes = fl.holed;
+    this.awash = awash / n;
+    this.gmEff = this.GM - (C.freeSurfaceK * fl.fsI) / Math.max(1, this.V0);
     // ── hull axes ──
     const fwx = R[2], fwy = R[5], fwz = R[8];
     const upx = R[1], upy = R[4], upz = R[7];
@@ -639,7 +673,11 @@ export class ShipFloat {
       const sinP = cxp * fwx + cyp * fwy + czp * fwz;
       roll = Math.atan2(sinP, cosP);
       const pc = (C.capsizeDeg * Math.PI) / 180;
-      const tau = -M * g * this.GM * Math.sin(roll) * (1 - (roll / pc) * (roll / pc)) * wetC * ul * (1 - this.floodFrac * 0.6);
+      // wall-sided GZ with the free-surface loss: a negative GM lolls to an angle instead of flopping over
+      const ar = Math.min(Math.abs(roll), this.phiDeck);
+      const ta = Math.tan(ar);
+      const gz = Math.sin(roll) * (this.gmEff + 0.5 * this.BM * ta * ta) * (1 - (roll / pc) * (roll / pc));
+      const tau = -M * g * gz * wetC * ul * (1 - 0.85 * this.awash);
       QX += tau * fwx;
       QY += tau * fwy;
       QZ += tau * fwz;
@@ -703,7 +741,7 @@ export class ShipFloat {
     // settle detector: afloat, upright, slow, dry inside
     const upright = Math.abs(roll) < 0.17 && Math.abs(this.pitch) < 0.09;
     const slow = hsp < 2.5 && Math.abs(vy) < 0.8 && Math.abs(wx) + Math.abs(wy) + Math.abs(wz) < 0.12;
-    if (upright && slow && this.submerged > 0.5 && this.grounded === 0 && holes === 0 && this.floodFrac < 0.02) this.settleT += dt;
+    if (upright && slow && this.submerged > 0.5 && this.grounded === 0 && this.holes === 0 && this.floodFrac < 0.02) this.settleT += dt;
     else this.settleT = 0;
     // one impulse + one torque impulse
     _imp.x = FX * dt;

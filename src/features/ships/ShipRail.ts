@@ -171,7 +171,7 @@ export class ShipRail {
         height: top - bot,
         onHit: (_h, hit) => {
           const p = hit.point;
-          this.ctx.events.emit('ships.hit', { id: src.id, type: src.type, part: idx[hit.part] ?? hit.part, point: p, amount: hit.amount, kind: hit.input.kind });
+          this.ctx.events.emit('ships.hit', { id: src.id, type: src.type, part: idx[hit.part] ?? hit.part, point: p, amount: hit.amount, kind: hit.input.kind, radius: hit.input.radius, source: hit.input.source ?? '' });
         },
       });
     } catch (err) {

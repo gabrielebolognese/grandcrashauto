@@ -46,6 +46,15 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
   carrier: { a: 90, stop: 600, GM: 3.0, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
 };
 
+/**
+ * SH03 · midships hull girder strength (GN·m, tapering to 30 % at the ends): the liner's 6.5 GN·m from the spec,
+ * the others scaled by displacement × length (the still-water moment of a hull scales with W·L).
+ */
+export function hullStrengthOf(t: ShipTypeId): number {
+  const s = SHIP_SPECS[t];
+  return Math.round(6.5 * ((s.displacement * s.L) / (78000 * 300)) * 1000) / 1000;
+}
+
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** traffic density 0 off · 1 normal · 2 dense (`ships traffic off|on|dense`) */
@@ -146,7 +155,7 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
 
   // ── SH02 · driving (ShipDynamics.ts / ShipController.ts / ShipPlayer.ts) ──
   /** per type: a, stop, GM, spool, slew… (the SH02 table; Ø = the spec table's turnDia) */
-  types: Object.fromEntries(Object.entries(SHIP_DRIVE).map(([k, d]) => [k, { drive: { ...d } }])) as Record<ShipTypeId, { drive: ShipDriveSpec }>,
+  types: Object.fromEntries(Object.entries(SHIP_DRIVE).map(([k, d]) => [k, { drive: { ...d }, hullStrength: hullStrengthOf(k as ShipTypeId) }])) as Record<ShipTypeId, { drive: ShipDriveSpec; hullStrength: number }>,
   /** OVERDRIVE (hold Shift): thrust × and the top speed it reaches (× top speed) */
   overdriveThrust: 4,
   overdriveTop: 1.25,
@@ -186,6 +195,68 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   beachHeelDeg: 10,
   /** a ram involving your ship above this energy (MJ) gets a slow-mo beat */
   ramSlowMJ: 150,
+
+  // ── SH03 · damage, flooding, hull beam, breakup, sinking (sink/*.ts) ──
+  /** downflooding: opening width (m) per metre of compartment length once the sea is above its deck corner */
+  downflood: 0.05,
+  /** progressive flooding: share of a bulkhead crest that lets water over (weir width × this) */
+  spillOpen: 0.3,
+  /** an intact hull's bilge pumps: share of a compartment cleared per second (real time, not × sinkSpeed) */
+  pumpRate: 0.01,
+  /** free-surface GM loss × (1 = the full Σ i / ∇) */
+  freeSurfaceK: 1,
+  /** hull beam: evaluated every (s); hulls shorter than beamMinL (m) never snap from bending */
+  beamEvery: 0.2,
+  beamMinL: 150,
+  /** groans above this share of a joint's strength; snaps above 1 once held breakHold (s) */
+  groanAt: 0.8,
+  breakHold: 0.35,
+  /** joint strength × while a section beside it burns / for good after an explosion within 0.25 B of it */
+  weakFire: 0.6,
+  weakBlast: 0.2,
+  /** a flooding intact hull past this trim (deg) snaps at its most loaded joint anyway (the Titanic moment) */
+  breakTrimDeg: 18,
+  /** SCUTTLE: the bow seacocks are sized to sink the ship in about this long (s of game time at sinkSpeed 6) */
+  scuttleS: 170,
+  /** X: engine-room hole (m², both sides) */
+  engineHole: 30,
+  /** removal: a sunk body goes once its top is this deep (m), or after sunkMaxS (s) */
+  sunkDepth: 80,
+  sunkMaxS: 150,
+  /** split cinematic: slow-mo scale / seconds and the break camera (s), when the camera is within reach + L (m) */
+  splitSlow: 0.25,
+  splitSlowS: 2.5,
+  splitCamS: 6,
+  splitCamReach: 1500,
+  /** pieces per ship, sinking pieces at once (desktop / phone) */
+  maxPieces: 4,
+  maxSinking: 8,
+  maxSinkingPhone: 4,
+  /** fires: per ship / in all; spread to a neighbour every fireSpreadS (± 35 %) with fireSpreadP; soot to 1 over charS (s) */
+  firesPerShip: 6,
+  firesMax: 12,
+  fireSpreadS: 11.5,
+  fireSpreadP: 0.4,
+  charS: 60,
+  /** oil: a burning slick every oilEvery (± 1) s per holed cargo tank; slicks alive at once (phone) */
+  oilEvery: 5,
+  oilMax: 24,
+  oilMaxPhone: 10,
+  /** whirlpool: bodies heavier than whirlMinT (t) going under spawn one for whirlS s: radius × length, swirl / inward (m/s) */
+  whirlMinT: 20000,
+  whirlS: 25,
+  whirlR: 0.6,
+  whirlSwirl: 6,
+  whirlIn: 2,
+  /** lifeboats: lowered at this flooded share (or ABANDON SHIP); one davit every boatEvery s, lower / motor speeds (m/s) */
+  boatsAt: 0.3,
+  boatEvery: 1.5,
+  boatLower: 2,
+  boatSpeed: 3,
+  /** people go over the side past this list (deg) or after the split; at most (phone) */
+  jumpListDeg: 8,
+  jumpers: 24,
+  jumpersPhone: 8,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

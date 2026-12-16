@@ -226,6 +226,11 @@ export class ShipVisualImpl implements ShipVisual {
     }
   }
 
+  /** SH03: the hotel lights (window lit share × k, 0 = dark): flicker as she floods, die as she goes. */
+  setLit(k: number): void {
+    this.U.uShip.value.y = Math.max(0, Math.min(1, k));
+  }
+
   setSurface(name: 'visor' | 'ramp', open: number): void {
     const surf = name === 'visor' ? 3 : 4;
     const k = surf - 1;
@@ -236,6 +241,7 @@ export class ShipVisualImpl implements ShipVisual {
 
   repair(): void {
     this.clearCaps();
+    this.U.uShip.value.y = 1;
     for (const v of this.U.uPartOff.value) v.set(0, 0, 0, 0);
     for (const v of this.U.uChar.value) v.set(0, 0, 0, 0);
     this.setLod(this.lod);

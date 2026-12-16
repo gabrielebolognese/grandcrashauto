@@ -346,10 +346,19 @@ function shipState(r: ShipRec) {
     beached: !!f && f.grounded > 0.1,
     airborne: !!f && f.submerged < 0.05,
     flooded: Math.round((f?.floodFrac ?? 0) * 100),
+    // SH03: list side, girder load, pieces, sinking, the nearest whirlpool
+    ...sinkBlock(r),
     anchor: dyn?.anchor ?? 'up',
     autopilot: getSys()?.player.auto.target?.kind ?? '',
     cam: getSys()?.player.cam.mode ?? 'chase',
   };
+}
+
+function sinkBlock(r: ShipRec): { listSide: string; gm: number; girder: number; pieces: number; sinking: boolean; burning: number; whirlpool: string } {
+  const i = getSys()?.sink.info(r);
+  return i
+    ? { listSide: i.listSide, gm: i.gm, girder: i.beam, pieces: i.pieces, sinking: i.sinking, burning: i.burning, whirlpool: i.whirlpool }
+    : { listSide: 'upright', gm: 0, girder: 0, pieces: 1, sinking: false, burning: 0, whirlpool: 'none' };
 }
 
 export function registerShipDrive(get: () => ShipsSystem | null): void {

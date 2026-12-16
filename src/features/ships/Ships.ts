@@ -17,6 +17,7 @@ import { ShipDynamics } from './ShipDynamics';
 import { Helm, nearestTel, TEL_STOP, type ShipInputs } from './ShipController';
 import { ShipPlayer } from './ShipPlayer';
 import { WakeRibbons } from './Wakes';
+import { SinkSystem, type SinkState } from './sink/Sinking';
 import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
@@ -83,6 +84,10 @@ export interface ShipRec extends RailSource {
   aiGiveT: number;
   /** AI: rammed recently (s): kept on dynamics over the cap */
   aiHitT: number;
+  /** SH03: flooding / fire / hull-beam state (null until the first hole, fire or flooding) */
+  sink: SinkState | null;
+  /** SH03: the id of the hull this piece broke from ('' = it is the original) */
+  root: string;
 }
 
 const PP: PathPoint = { x: 0, z: 0, yaw: 0 };
@@ -216,12 +221,15 @@ export class ShipsSystem implements FeatureSystem, IShips {
   readonly counts = { grabs: 0, releases: 0, splits: 0, holes: 0, rams: 0, beached: 0, sunk: 0, impacts: 0 };
   /** SH02: you at the helm */
   readonly player: ShipPlayer;
+  /** SH03: damage, flooding, hull beam, breakup, fires, oil, whirlpools */
+  readonly sink: SinkSystem;
   /** SH02: the last shipImpact (agent state) */
   lastImpact: { id: string; energyMJ: number; normalSpeed: number; other: string } | null = null;
 
   constructor(private ctx: GameContext) {
     this.horns = new ShipHorns(ctx);
     this.player = new ShipPlayer(ctx, this);
+    this.sink = new SinkSystem(ctx, this);
     this.player.register();
   }
 
@@ -251,6 +259,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     });
     ctx.events.on('contact', (e) => this.onContact(e));
     this.player.init();
+    this.sink.init();
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
     ctx.events.on('ships.sunk', () => this.counts.sunk++);
     ctx.events.on('ships.beached', () => this.counts.beached++);
@@ -279,6 +288,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
 
   dispose(): void {
     this.player.dispose();
+    this.sink.dispose();
     this.ctx.tasks.cancel('ships');
     for (const r of [...this.recs]) this.remove(r);
     for (const list of this.pool.values()) for (const v of list) v.dispose();
@@ -444,6 +454,17 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return true;
   }
 
+  /** SH03 (R): every piece of a broken hull (same root) goes, except `keep`. */
+  removeLineage(root: string, keep: ShipRec | null): number {
+    let n = 0;
+    for (const r of [...this.recs]) {
+      if (r === keep || r.dead || (r.root || r.id) !== root) continue;
+      this.remove(r);
+      n++;
+    }
+    return n;
+  }
+
   clearSpawned(): number {
     let n = 0;
     for (const r of [...this.recs]) {
@@ -467,6 +488,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       helm: '', ramX: NaN, ramZ: NaN, ramT: 0, laneHome: '', hold: null, farT: 0, fxT: 0, gougeT: 0, gx: NaN, gz: NaN, wasWet: 1,
       beachedEv: false, sunkEv: false, sunkT: 0, bubT: 0, lineage: 1, fires: [],
       dyn: null, wheel: null, driver: '', input: null, impF: 0, impDx: 0, impDy: 0, impDz: 0, impOther: -1, impCd: 0, aiGiveT: 0, aiHitT: 0,
+      sink: null, root: '',
       info: { id, type, name: spec.name, ax, az, heading: 0, speedKn: 0, state: 'far', spawned: false, visual: null, body: null },
     };
     r.info.spawned = false;
@@ -990,9 +1012,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
           this.ctx.events.emit('ships.sunk', { id: r.id, type: r.type, position: _p });
           this.ctx.fx.bubbles?.(_p, Math.max(4, SHIP_SPECS[r.type].B * 0.6));
           this.ctx.fx.steam?.(_p, Math.max(3, SHIP_SPECS[r.type].B * 0.3));
+          // SH03: shipSink, the roar, a whirlpool for big hulls, the boilers a few seconds later
+          this.sink.onSunk(r, f);
         }
         r.sunkT += 0.25;
-        if (f.under > f.H + SHIP_SPECS[r.type].airDraft + 15 || r.sunkT > 120) {
+        // SH03: wrecks don't pile up: gone once its top is sunkDepth under (or on the seabed for sunkMaxS)
+        if (f.under > C.sunkDepth || r.sunkT > C.sunkMaxS) {
           this.remove(r);
           continue;
         }
@@ -1175,6 +1200,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       }
     }
     this.gulls?.end(dt);
+    this.sink.update(dt);
     this.wakes?.update(dt, this.recs, this.player.rec, SHIPS_CFG.wakes);
     while (this.breakQ.length) {
       const id = this.breakQ.pop()!;
@@ -1257,6 +1283,29 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return !!r && !!this.real(r);
   }
 
+  /** SH03: the real rail of a record (a far ship materialises), null = no model yet. */
+  realRail(r: ShipRec): ShipRail | null {
+    return this.real(r);
+  }
+
+  /** SH03: crippled: off the rails as a free drifting body (engines stopped), flooding from now on. */
+  cripple(r: ShipRec): void {
+    const rail = this.real(r);
+    if (!rail) return;
+    if (!rail.float) rail.float = new ShipFloat(this.ctx, rail.tpl, rail.piece);
+    if (rail.mode === 'rail') {
+      this.detach(r);
+      r.helm = '';
+      rail.toFree(rail.vel, ZV);
+      r.wasWet = -1;
+    }
+  }
+
+  /** SH03: nearest part (template index) of a rail's body to a root-space point. */
+  partAt(rail: ShipRail, p: THREE.Vector3): number {
+    return this.partNear(rail, p);
+  }
+
   /** Make sure a record is a real ship (template + rail): far ships materialise. */
   private real(r: ShipRec): ShipRail | null {
     if (r.rail) return r.rail;
@@ -1321,28 +1370,13 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return best;
   }
 
-  private fireCount(): number {
+  fireCount(): number {
     let n = 0;
     for (const r of this.recs) n += r.fires.length;
     return n;
   }
 
-  /** A fire + smoke trail on a part (≤ 4 per ship, 12 in all). `at` root space. */
-  private ignite(r: ShipRec, rail: ShipRail, part: number, at: THREE.Vector3, size: number): void {
-    const fx = this.ctx.fx;
-    if (!fx.attachTrail || part < 0 || r.fires.length >= 4 || this.fireCount() >= 12) return;
-    const P = rail.visual.parts[part];
-    if (!P) return;
-    const top = P.boxCenter.y + P.halfExtents.y;
-    const off = new THREE.Vector3(at.x - P.boxCenter.x, Math.min(Math.max(at.y, rail.tpl.waterlineY + 1), top) - P.boxCenter.y, at.z - P.boxCenter.z);
-    try {
-      r.fires.push({ h: fx.attachTrail(P.object, off, { fire: 1, smoke: 1, size }), part });
-    } catch (err) {
-      console.warn('[ships] fire failed', err);
-    }
-  }
-
-  private stopFires(r: ShipRec, keep?: (part: number) => boolean): void {
+  stopFires(r: ShipRec, keep?: (part: number) => boolean): void {
     for (let i = r.fires.length - 1; i >= 0; i--) {
       const f = r.fires[i];
       if (keep && keep(f.part)) continue;
@@ -1355,6 +1389,10 @@ export class ShipsSystem implements FeatureSystem, IShips {
     }
   }
 
+  /**
+   * SH03: a hole at a LOCAL point (its compartment by section + side, its height sets the head), soot + fire on big
+   * hits, sparks + plates; a ship on the rails is crippled (drifts, floods). Used by D01 hits, rams, the hero, commands.
+   */
   damage(id: string, o: ShipDamageInfo): void {
     const r = this.rec(id);
     if (!r || !o?.point) return;
@@ -1363,8 +1401,9 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const tpl = rail.tpl;
     if (!rail.float) rail.float = new ShipFloat(this.ctx, tpl, rail.piece);
     rail.frame(o.point, _x);
-    const area = Math.max(0.05, Math.min(60, o.area || 1));
-    rail.float.addHole(Math.max(tpl.sternZ, Math.min(tpl.bowZ, _x.z)), area);
+    const area = Math.max(0.01, Math.min(60, o.area || 1));
+    const zr = Math.max(tpl.sternZ, Math.min(tpl.bowZ, _x.z));
+    rail.float.addHoleAt(_x.x, _x.y, zr, area);
     this.counts.holes++;
     const E = o.energy ?? area * 4e6;
     const part = this.partNear(rail, _x);
@@ -1372,27 +1411,22 @@ export class ShipsSystem implements FeatureSystem, IShips {
     if (part >= 0) {
       const k = Math.min(1, 0.3 + E / 3e9);
       rail.visual.setCharred(part, k);
-      if (E > 2e7) this.ignite(r, rail, part, _x, Math.max(2, Math.min(14, spec.B * (0.15 + Math.min(0.25, E / 2e10)))));
+      if (E > 2e7) this.sink.ignite(r, part, o.point);
     }
     const fx = this.ctx.fx;
     try {
       fx.sparks(o.point, UP, Math.min(2, 0.6 + area / 20));
-      fx.debrisBurst?.({ position: o.point, velocity: rail.vel, count: Math.min(30, 6 + Math.round(area)), size: Math.max(0.4, Math.min(2, spec.B * 0.03)), kind: 'metal' });
+      if (area >= 0.5) fx.debrisBurst?.({ position: o.point, velocity: rail.vel, count: Math.min(30, 6 + Math.round(area)), size: Math.max(0.4, Math.min(2, spec.B * 0.03)), kind: 'metal' });
     } catch {
       /* fx gone */
     }
     // on the rails: crippled, engines stop, it drifts (buoyancy + flooding take over)
-    if (rail.mode === 'rail') {
-      this.detach(r);
-      r.helm = '';
-      rail.toFree(rail.vel, ZV);
-      r.wasWet = -1;
-    }
+    this.cripple(r);
   }
 
   split(id: string, at: number): string[] | null {
     const r = this.rec(id);
-    if (!r || r.lineage >= 4) return null;
+    if (!r || r.lineage >= SHIPS_CFG.maxPieces) return null;
     const rail = this.real(r);
     if (!rail || !rail.body) return null;
     const ctx = this.ctx;
@@ -1467,6 +1501,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     rb.spawned = r.spawned;
     rb.info.spawned = r.spawned;
     rb.lineage = ++r.lineage;
+    rb.root = r.root || r.id;
     rb.laneHome = r.laneHome || r.laneId;
     const visB = this.takeVisual(r.type, rb.n);
     for (const p of tpl.parts) if (!bSet.has(p.index)) visB.setPartHidden(p.index, true);
@@ -1495,6 +1530,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
     const fwd = _x.set(0, 0, 1).applyQuaternion(Q0);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(Q0);
     const C = SHIPS_CFG;
+    // SH03 acceptance log: linear momentum of the pieces vs the hull before (real masses)
+    const pAfter = new THREE.Vector3();
     for (const [rl, f, sgn] of [[railA, fA, -1], [railB, fB, 1]] as const) {
       const b = rl.body;
       if (!b) continue;
@@ -1502,9 +1539,12 @@ export class ShipsSystem implements FeatureSystem, IShips {
       const v = new THREE.Vector3().crossVectors(w, cw).add(vRef);
       v.addScaledVector(fwd, (sgn * C.splitKick * (sgn < 0 ? mB : mA)) / (mA + mB));
       b.setLinvel(v, true);
+      pAfter.addScaledVector(v, f.massKg);
       const ang = new THREE.Vector3().copy(w).addScaledVector(right, sgn < 0 ? C.splitSag : -C.splitSag);
       b.setAngvel(ang, true);
     }
+    const pBefore = (mA + mB) * vRef.length();
+    const trim = oldFloat ? (-oldFloat.pitch * 180) / Math.PI : 0;
     // the break: steel, sparks, a fuel flash, steam, the tearing groan (planeBreak = audio tear + sparks today)
     const sec = this.sectionMid(tpl, zCut);
     const brk = railA.toWorld(_p.set(0, sec, zCut), new THREE.Vector3());
@@ -1516,15 +1556,22 @@ export class ShipsSystem implements FeatureSystem, IShips {
       fx.sparks(brk, UP, 2);
       fx.explosionEx?.({ position: brk, velocity: vRef, radius: Math.max(5, spec.B * 0.3 + 3), kind: 'secondary', nearSurface: brk.y - r.level < 12 ? 'water' : null, light: true });
       fx.steam?.(brk, Math.max(3, spec.B * 0.35));
-      this.ignite(r, railA, this.partNear(railA, _p.set(0, sec, zCut - 2)), _p, Math.max(2, Math.min(12, spec.B * 0.22)));
-      this.ignite(rb, railB, this.partNear(railB, _p.set(0, sec, zCut + 2)), _p, Math.max(2, Math.min(12, spec.B * 0.22)));
     } catch (err) {
       console.warn('[ships] split fx failed', err);
     }
+    // the torn ends burn (SH03 fires spread from there)
+    this.sink.ignite(r, this.partNear(railA, _p.set(0, sec, zCut - 2)), railA.toWorld(_p, _w));
+    this.sink.ignite(rb, this.partNear(railB, _p.set(0, sec, zCut + 2)), railB.toWorld(_p, _w));
     const pieces = [r.id, rb.id];
     ctx.events.emit('ships.split', { id: r.id, type: r.type, pieces, position: brk });
     ctx.events.emit('planeBreak', { position: brk, velocity: vRef, pieces: 2, intensity: 1 });
     this.counts.splits++;
+    // SH03: the set piece (spray wall, steam, the tearing roar, shipBreak, slow-mo + the break camera near you)
+    try {
+      this.sink.onSplit(r, rb, zCut, sec, brk, vRef, trim, pBefore, pAfter.length());
+    } catch (err) {
+      console.warn('[ships] split set piece failed', err);
+    }
     return pieces;
   }
 
@@ -1980,8 +2027,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       f.impactV = 0;
       f.settleT = 0;
       if (repair && !rail.piece) {
-        f.flood.fill(0);
-        f.hole.fill(0);
+        f.repairFlood();
         f.thrust = 0;
       }
     }

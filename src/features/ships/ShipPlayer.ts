@@ -201,7 +201,7 @@ export class ShipPlayer {
   lastStop: { type: ShipTypeId; dist: number; v: number; secs: number } | null = null;
   private readonly hudState: ShipHudState = {
     name: '', small: false, tel: TEL_STOP, n: 0, throttle: 0, kn: 0, kmh: 0, heading: 0, rudder: 0, overdrive: false,
-    anchor: 'up', beached: false, airborne: false, sinking: false, crash: false, hint: '',
+    anchor: 'up', beached: false, airborne: false, sinking: false, flood: '', crash: false, hint: '',
   };
   private host: WeaponHost | null = null;
   private readonly focusV = new THREE.Vector3();
@@ -237,6 +237,16 @@ export class ShipPlayer {
       active: () => !!this.rec?.dyn?.overdrive,
     });
     ui.addButton({ id: 'ship.exit', slot: 'r5', label: 'EXIT', icon: '🚪', modes: M, touchOnly: true, onPress: () => void this.exitToShore() });
+    // SH03: 2 SCUTTLE (pad D-pad ↑: tap, hold 1 s = SPLIT) · 3 SPLIT · 4 ABANDON SHIP · phone SINK (tap / long-press)
+    inp.registerAction('ship.scuttle', { label: 'SCUTTLE: open the bow seacocks (pad: hold 1 s = SPLIT)', keys: ['Digit2', 'Numpad2'], pad: ['SPECIAL3'], modes: M, kind: 'hold' });
+    inp.registerAction('ship.split', { label: 'SPLIT: snap the hull in two now', keys: ['Digit3', 'Numpad3'], modes: M });
+    inp.registerAction('ship.abandon', { label: 'ABANDON SHIP: lifeboats + people over the side', keys: ['Digit4', 'Numpad4'], modes: M });
+    ui.addButton({
+      id: 'ship.sink', slot: 'r4', label: 'SINK', icon: '🕳️', modes: M, touchOnly: true, longPressMs: 1000,
+      onPress: () => this.sinkAct('scuttle'),
+      onLongPress: () => this.sinkAct('split'),
+      active: () => !!this.rec?.rail?.float && this.rec.rail.float.floodFrac > 0.01,
+    });
     // on foot near a hull: a context button (phones tap it; desktop shows F)
     ui.addButton({
       id: 'ship.board', slot: 'context', label: 'TAKE THE HELM', icon: '⚓', modes: ['foot'], priority: 8,
@@ -665,20 +675,27 @@ export class ShipPlayer {
     const r = this.rec;
     if (!r?.rail?.body) return false;
     const off = this.ctx.origin.offset;
+    // SH03: R clears the wreck: pieces, fires, slicks, lifeboats, whirlpools (fx.clearAll puts the fires out)
+    const root = r.root || r.id;
+    this.sys.sink.clearAll();
+    this.ctx.fx.clearAll();
     if (!r.dyn || r.kind === 'wreck' || r.rail.piece) {
-      // a wreck (broken in two): a fresh one at the last safe pose, the wreck stays where it is
+      // a wreck (broken in two / sunk): a fresh one at the last safe pose, the pieces go
       const p = r.rail.visual.root.position;
       const ok = this.safe.ok && this.safe.type === r.type;
       _w.set(ok ? this.safe.ax - off.x : p.x, 0, ok ? this.safe.az - off.z : p.z);
-      // clear of the wreck: abeam of where she broke
-      const sp = SHIP_SPECS[r.type];
-      const side = sp.deckB * 1.5 + 40 + sp.L * 0.1;
-      _w.x -= Math.cos(r.yaw) * side;
-      _w.z += Math.sin(r.yaw) * side;
+      const old = r;
       const rep = this.driveNew(r.type, _w, ok ? this.safe.yaw : r.yaw, 0, SHIPS_CFG.searchReach);
-      if (rep.startsWith('error')) this.toast(rep);
-      return !rep.startsWith('error');
+      if (rep.startsWith('error')) {
+        this.toast(rep);
+        return false;
+      }
+      this.sys.removeLineage(root, this.rec ?? old);
+      if (this.rec === old) this.sys.removeLineage(root, old);
+      return true;
     }
+    this.sys.removeLineage(root, r);
+    r.sink = null;
     let x: number;
     let z: number;
     let yaw: number;
@@ -706,26 +723,25 @@ export class ShipPlayer {
     return true;
   }
 
-  /** X: the engine room goes up (thin SH03 stand-in): fireball, a hole amidships, fires, she floods. */
+  /** X: the engine room goes up (SH03: fireball, 30 m² below the waterline, the joints there weakened, fire). */
   private explode(): void {
     const r = this.rec;
-    const rail = r?.rail;
-    if (!r || !rail) return;
-    // TODO(SH03): replace with the ship destruction model (compartments, hull beam, lifeboats, oil)
-    const ctx = this.ctx;
-    const spec = SHIP_SPECS[r.type];
-    const tpl = rail.tpl;
-    const p = rail.toWorld(_v.set(0, tpl.waterlineY - spec.T * 0.3, tpl.sternZ + spec.L * 0.3), new THREE.Vector3());
-    const rad = Math.max(6, Math.min(60, spec.B * 0.9 + 4));
-    try {
-      ctx.fx.explosionEx?.({ position: p, velocity: rail.vel, radius: rad, kind: 'secondary', nearSurface: 'water', light: true });
-      ctx.damage?.apply({ position: p, radius: rad * 1.6, impulse: 40, kind: 'explosion', source: 'ships.engineRoom', velocity: rail.vel, falloff: 'smooth' });
-    } catch {
-      /* fx gone */
-    }
-    this.sys.damage(r.id, { point: p, area: Math.max(1, spec.B * spec.T * 0.18), energy: Math.max(5e7, spec.displacement * 2e5) });
-    ctx.game.slowMo(0.35, 1.3);
+    if (!r || !r.rail) return;
+    const rep = this.sys.sink.explode(r, 'engine');
+    if (rep.startsWith('error')) this.toast(rep);
     this.cam.shake(0.9);
+  }
+
+  private sinkHeld = false;
+  private floodT = 0;
+
+  /** SH03 keys / the phone SINK button: scuttle / split / abandon the ship you drive (or the wreck you watch). */
+  sinkAct(what: 'scuttle' | 'split' | 'abandon'): void {
+    const r = this.rec;
+    if (!r || r.dead || !r.rail) return;
+    const sk = this.sys.sink;
+    const rep = what === 'scuttle' ? sk.scuttle(r, false) : what === 'split' ? sk.splitNow(r) : sk.abandon(r);
+    this.ctx.events.emit('toast', { text: rep.replace(/^error: /, '⚠️ '), ms: 2600 });
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
@@ -873,6 +889,18 @@ export class ShipPlayer {
     }
     // ── anchor ──
     if (inp.pressed('ship.anchor')) this.toggleAnchor();
+    // ── SH03: SCUTTLE (tap) / SPLIT (hold 1 s) · 3 SPLIT · 4 ABANDON SHIP ──
+    if (inp.held('ship.scuttle') && !this.sinkHeld && inp.heldFor('ship.scuttle') >= 1) {
+      this.sinkHeld = true;
+      this.sinkAct('split');
+    }
+    if (inp.released('ship.scuttle')) {
+      if (!this.sinkHeld) this.sinkAct('scuttle');
+      this.sinkHeld = false;
+    }
+    inp.pressed('ship.scuttle');
+    if (inp.pressed('ship.split')) this.sinkAct('split');
+    if (inp.pressed('ship.abandon')) this.sinkAct('abandon');
     // ── horn answers, cooldowns ──
     if (this.answerCd > 0) this.answerCd -= dt;
     if (this.slowCd > 0) this.slowCd -= dt;
@@ -979,10 +1007,18 @@ export class ShipPlayer {
     H.beached = f.grounded > 0.1;
     H.airborne = f.submerged < 0.05 && v > 2;
     H.sinking = f.floodFrac > 0.12 || f.under > -0.5;
+    this.floodT -= dt;
+    if (this.floodT <= 0) {
+      // SH03: flooding readout (4 Hz)
+      this.floodT = 0.25;
+      const rd = (f.roll * 180) / Math.PI;
+      const tr = (-f.pitch * 180) / Math.PI;
+      H.flood = f.floodFrac > 0.004 || f.holes > 0 ? `${Math.round(f.floodFrac * 100)} % flooded · list ${Math.abs(rd).toFixed(0)}° ${rd < -0.5 ? 'P' : rd > 0.5 ? 'S' : ''} · trim ${tr.toFixed(0)}°` : '';
+    }
     H.crash = wheel.crashing;
     H.hint = wheel.small
       ? 'W gas · S brake / reverse · A/D steer · Shift turbo · Space stop · H horn · 1 anchor · C camera · F exit'
-      : 'W/S telegraph (hold = repeat) · A/D rudder · Space crash stop · Shift OVERDRIVE · H horn · 1 anchor · C camera · F exit';
+      : 'W/S telegraph (hold = repeat) · A/D rudder · Space crash stop · Shift OVERDRIVE · H horn · 1 anchor · 2 scuttle · 3 split · 4 abandon · X engine room · C camera · F exit';
     this.hud.update(dt, H);
   }
 

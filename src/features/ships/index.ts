@@ -24,7 +24,7 @@ let gctx: GameContext | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['SH01', 'SH02'],
+  ids: ['SH01', 'SH02', 'SH03'],
   slot: 'postVehicle',
   create: (ctx) => {
     gctx = ctx;
@@ -318,6 +318,17 @@ function splitCmd(id: string, at: number): string {
   return p ? `💥 #${id} ${SHIP_SPECS[r.type].name} snapped in two: pieces #${p.join(' #')} (both flood through the break)` : `error: #${id} is too small (or already in 4 pieces)`;
 }
 
+/** SH03: one line of flooding / beam / pieces for a ship. */
+function sinkLine(r: ShipRec): string {
+  const s = sys;
+  if (!s) return 'error: ships not running';
+  const i = s.sink.info(r);
+  const sp = SHIP_SPECS[r.type];
+  if (!i) return `#${r.id} ${sp.name}: on the rails, dry (ship scuttle ${r.id} · ship hole ${r.id} mid port 20 · ship explode ${r.id})`;
+  const ls = s.sink.lastSplit;
+  return `#${r.id} ${sp.name}: ${i.flooded} % flooded · trim ${i.trim}° · list ${i.list}° ${i.listSide} · GM ${i.gm} m · hull girder ${i.beam} % · pieces ${i.pieces} · ${i.sinking ? 'SINKING' : 'afloat'} · fires ${i.burning} · whirlpool ${i.whirlpool}${i.splitTrim !== null ? ` · broke at ${i.splitTrim}° trim` : ''}${ls ? ` · last split momentum error ${ls.momentumErr.toFixed(3)} %` : ''}`;
+}
+
 function dropCmd(id: string, h: number): string {
   const s = sys;
   const r = s?.rec(id);
@@ -463,16 +474,43 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     const { r, rest } = shipArgs(ctx, args.slice(1));
     if (!r) return 'error: no such ship';
     const n = Number(rest.find((a) => Number.isFinite(Number(a))));
-    return splitCmd(r.id, Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.5);
+    // SH03: `ship split [now]` = at the most loaded joint (between the funnels on a liner)
+    if (!Number.isFinite(n)) return s.sink.splitNow(r);
+    return splitCmd(r.id, Math.max(0, Math.min(1, n)));
   }
-  if (sub === 'hole' || sub === 'scuttle') {
+  if (sub === 'hole') {
     const { r, rest } = shipArgs(ctx, args.slice(1));
     if (!r) return 'error: no such ship';
-    const where = rest.find((w) => ['bow', 'fwd', 'mid', 'midships', 'aft', 'stern'].includes(w)) ?? (sub === 'scuttle' ? 'bow' : 'fwd');
+    const where = rest.find((w) => ['bow', 'fwd', 'mid', 'midships', 'aft', 'stern'].includes(w)) ?? 'fwd';
     const side = rest.find((w) => ['port', 'starboard', 'stbd'].includes(w)) ?? '';
     const num = rest.map(Number).find((x) => Number.isFinite(x) && x > 0);
-    const area = sub === 'scuttle' ? (rest.includes('fast') ? 25 : 6) : Math.max(0.1, Math.min(60, num ?? 12));
+    const area = Math.max(0.1, Math.min(60, num ?? 12));
     return holeCmd(r.id, where, side, area);
+  }
+  if (sub === 'scuttle') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    return s.sink.scuttle(r, rest.includes('fast'));
+  }
+  if (sub === 'explode' || sub === 'blow') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    return s.sink.explode(r, rest.includes('tanks') || rest.includes('tank') || rest.includes('cargo') ? 'tanks' : 'engine');
+  }
+  if (sub === 'fire' || sub === 'burn') {
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    return s.sink.fire(r, rest[0] ?? '');
+  }
+  if (sub === 'abandon') {
+    const { r } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    return s.sink.abandon(r);
+  }
+  if (sub === 'sink' || sub === 'damage' || sub === 'flood') {
+    const r = findRec(ctx, args[1]);
+    if (!r) return 'error: no such ship';
+    return sinkLine(r);
   }
   if (sub === 'ram' || sub === 'beach') {
     const { r, rest: words } = shipArgs(ctx, args.slice(1));
@@ -503,16 +541,31 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     r.hold.release({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
     return `#${r.id} released`;
   }
-  if (sub === 'sinkspeed') {
-    const v = Number(args[1]);
-    if (Number.isFinite(v) && v > 0) SHIPS_CFG.sinkSpeed = Math.min(60, v);
-    return `sinkspeed ${SHIPS_CFG.sinkSpeed} (flooding time ×)`;
-  }
+  if (sub === 'sinkspeed') return sinkSpeedCmd(args.slice(1));
   return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
 }
 
+function sinkSpeedCmd(args: string[]): string {
+  const v = Number(args[0]);
+  if (Number.isFinite(v) && v > 0) SHIPS_CFG.sinkSpeed = Math.min(60, v);
+  return `sinkspeed ${SHIPS_CFG.sinkSpeed} (flooding time × · a scuttled liner takes ~${Math.round((SHIPS_CFG.scuttleS * 6) / SHIPS_CFG.sinkSpeed / 6) / 10} min)`;
+}
+
+/** `abandon ship [id]`: the ship you drive, else the nearest. */
+function abandonCmd(args: string[], ctx: GameContext): string {
+  const s = sys;
+  if (!s) return 'error: ships not running';
+  const w = args.filter((a) => a !== 'ship');
+  const r = w[0] ? findRec(ctx, w[0]) : s.player.rec ?? findRec(ctx, undefined);
+  if (!r) return 'error: no ship near you';
+  return s.sink.abandon(r);
+}
+
+registerAgentCommand('sinkspeed', (a) => sinkSpeedCmd(a), 'sinkspeed 1|6|20 · flooding time scale (6 = a scuttled liner in ~3 min)', { feature: NAME });
+registerAgentCommand('abandon', (a, _raw, ctx) => abandonCmd(a, ctx), 'abandon ship [id] · the general alarm, lifeboats swing out, people jump (the ship you drive, else the nearest)', { feature: NAME });
+
 registerAgentCommand('ships', shipsCmd, 'ships [n] · list the ships around you (#id type "name" distance, heading, knots) · ships traffic off|on|dense · ships stats', { feature: NAME });
-registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close · ship drop [id] [m] (lift + let go) · ship split [id] [0..1] (snap in two) · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship ram [id] [at <x> <z>|here] / ship ram [id] off · ship beach [id] (OVERDRIVE onto the nearest coast) · ship grab|release [id] · ship sinkspeed <n>', { feature: NAME, aliases: ['boat'] });
+registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close · ship drop [id] [m] (lift + let go) · ship split [id] [0..1] (snap in two) · ship hole [id] <bow|fwd|mid|aft|stern> [port|starboard] [m²] · ship scuttle [id] [fast] (bow seacocks: ~3 min at sinkspeed 6) · ship split [id] [now|0..1] · ship explode [id] [engine|tanks] · ship fire [id] <section> · ship abandon [id] · ship sink [id] (flooded %, trim, list, girder, pieces) · ship ram [id] [at <x> <z>|here] / ship ram [id] off · ship beach [id] (OVERDRIVE onto the nearest coast) · ship grab|release [id] · ship sinkspeed <n>', { feature: NAME, aliases: ['boat'] });
 
 // ─────────────────────────────── god menu, state, Codex ───────────────────────────────
 
@@ -551,9 +604,37 @@ registerGodItem({
   command: 'ship beach nearest',
 });
 registerGodItem({
-  id: 'ships.scuttle', tab: 'world', section: 'Ships', label: 'Hole the nearest ship (it sinks)', icon: '🕳️', feature: NAME, kind: 'button',
-  onPress: () => godShip((id) => holeCmd(id, 'bow', '', 25)),
-  command: 'ship scuttle nearest fast',
+  id: 'ships.scuttle', tab: 'world', section: 'Ships', label: 'Scuttle the nearest ship (bow seacocks)', icon: '🕳️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => (sys && sys.rec(id) ? sys.sink.scuttle(sys.rec(id)!, false) : 'error: no ship')),
+  command: 'ship scuttle nearest',
+});
+registerGodItem({
+  id: 'ships.explode', tab: 'world', section: 'Ships', label: 'Engine room explosion (nearest)', icon: '💥', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => (sys && sys.rec(id) ? sys.sink.explode(sys.rec(id)!, 'engine') : 'error: no ship')),
+  command: 'ship explode nearest engine',
+});
+registerGodItem({
+  id: 'ships.tanks', tab: 'world', section: 'Ships', label: 'Blow the nearest tanker\'s cargo tanks', icon: '🛢️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => (sys && sys.rec(id) ? sys.sink.explode(sys.rec(id)!, 'tanks') : 'error: no ship')),
+  command: 'ship explode tanker tanks',
+});
+registerGodItem({
+  id: 'ships.abandon', tab: 'world', section: 'Ships', label: 'ABANDON SHIP (yours, else the nearest)', icon: '🛟', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx;
+    if (!ctx) return;
+    ctx.events.emit('toast', { text: abandonCmd([], ctx).replace(/^error: /, '⚠️ ') });
+  },
+  command: 'abandon ship',
+});
+registerGodItem({
+  id: 'ships.sinkspeed', tab: 'world', section: 'Ships', label: 'Sinking speed', icon: '⏳', feature: NAME, kind: 'choice',
+  options: [{ value: '1', label: 'Real (×1)' }, { value: '6', label: 'Film (×6)' }, { value: '20', label: 'Fast (×20)' }],
+  get: () => String(SHIPS_CFG.sinkSpeed),
+  set: (v) => {
+    SHIPS_CFG.sinkSpeed = Math.max(0.1, Number(v) || 6);
+  },
+  command: 'sinkspeed 6',
 });
 
 registerAgentState(NAME, (ctx) => {
@@ -564,7 +645,30 @@ registerAgentState(NAME, (ctx) => {
   return {
     traffic: ['off', 'on', 'dense'][s.traffic], ships: st.recs, near: st.near, far: st.far, spawned: st.spawned, lanes: st.lanes,
     held: st.held, adrift: st.free, pieces: st.pieces, ramming: st.ramming, sinkSpeed: SHIPS_CFG.sinkSpeed, counts: { ...s.counts }, nearest: near,
+    sink: {
+      ...s.sink.counts,
+      whirlpools: s.sink.whirl.active,
+      pulled: s.sink.whirl.pulled,
+      slicksAlive: s.sink.oil.alive(),
+      lastSplit: s.sink.lastSplit ? { ...s.sink.lastSplit, momentumErr: Math.round(s.sink.lastSplit.momentumErr * 1000) / 1000 } : null,
+      sinking: sortedRecs(ctx).filter((r) => r.sink && (r.rail?.float?.floodFrac ?? 0) > 0.02).slice(0, 4).map((r) => ({ id: r.id, type: r.type, ...s.sink.info(r) })),
+    },
   };
+});
+
+registerCodex({
+  id: 'SH03',
+  title: 'Sink it',
+  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire.',
+  category: 'Destruction',
+  feature: NAME,
+  controls: {
+    pc: 'at a helm: X engine room explodes · 2 SCUTTLE (bow seacocks) · 3 SPLIT now · 4 ABANDON SHIP · any weapon holes hulls (below the waterline = flooding) · Tab → World → Ships: scuttle / engine room / tanker tanks / abandon / sinking speed',
+    pad: 'at a helm: D-pad ↑ SCUTTLE (hold 1 s = SPLIT) · X/explode as in every mode · GOD → World → Ships: ABANDON SHIP, tanker tanks, sinking speed',
+    phone: 'at a helm: SINK (tap = scuttle, long-press = split) · ☰ GOD → World → Ships: abandon ship, engine room, tanker tanks, sinking speed',
+  },
+  actions: ['ship.scuttle', 'ship.split', 'ship.abandon'],
+  tryIt: 'night; weather clear; ship spawn liner ahead 700 heading e anchored; wait 2; ship scuttle liner; ship look liner',
 });
 
 registerCodex({
