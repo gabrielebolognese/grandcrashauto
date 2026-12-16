@@ -78,6 +78,8 @@ export class Engine {
   filming = false;
   /** Z02: running average cost of one fixed step (systems + physics, ms): the adaptive sub-step cap reads it. */
   stepMs = 1;
+  /** Z05: sub-steps per frame allowed by the physics budget's death-spiral guard (99 = no limit from it). */
+  subStepCap = 99;
   /** Z01: ctx.perf (Game sets it). While perf.enabled every tick pushes its timings (fixed, update, render submit). */
   perf: Perf | null = null;
   /**
@@ -272,7 +274,7 @@ export class Engine {
     let steps = 0;
     // Z02: adaptive sub-step cap: as many steps as the running cost of one step fits in CONFIG.physics.stepBudgetMs
     // (at least 1, at most maxSubSteps; film mode keeps them all, it must advance exactly dt)
-    const maxSteps = CONFIG.physics.maxSubSteps;
+    const maxSteps = this.filming ? CONFIG.physics.maxSubSteps : Math.min(CONFIG.physics.maxSubSteps, this.subStepCap);
     const budget = CONFIG.physics.stepBudgetMs;
     const cap = this.filming || !(budget > 0) ? maxSteps : Math.max(1, Math.min(maxSteps, Math.floor(budget / Math.max(0.25, this.stepMs))));
     const tf0 = performance.now();

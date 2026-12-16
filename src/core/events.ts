@@ -111,4 +111,6 @@ export interface GameEvents extends Record<string, unknown> {
   //    declare module '../../core/events' { interface GameEvents { 'hero.transform': { form: 1 | 2 | 3 } } }
   /** The player became something else (ctx.control.become): playable id + its mode (game). */
   controlChanged: { id: string; mode: PlayerMode };
+  /** Z05: "Clean up world" / the `cleanup` command: owners clear their wrecks / graveyards (owner null = everyone's). */
+  'physicsBudget.cleanup': { owner: string | null };
 }

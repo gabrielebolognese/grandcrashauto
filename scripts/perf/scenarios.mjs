@@ -30,9 +30,14 @@ export const SCENARIOS = [
   { name: 'ring-3', setup: 'biome; fly jumbo at 32000 -30000 agl 600 heading 45', seconds: 8 },
   { name: 'ring-4', setup: 'biome; fly jumbo at 60000 -55000 agl 800 heading 45', seconds: 8 },
   {
+    // Z05: the convoy: explosive barrels + cars in a ~300 m line on the highway, the first group ignited, 25 s measured
+    // (stats.active must stay under the cap; settled wrecks freeze: `bodies` after the window)
     name: 'chain',
-    setup: 'car; teleport downtown; wait 1.5; damage tanks 8 ahead 30 spacing 6; spawn fleet.random x8 ahead 28; wait 1; blast medium ahead 30',
-    seconds: 8,
+    setup:
+      'car; teleport highway; wait 1.5; ?damage tanks 8 ahead 30 spacing 6; spawn explosives.barrel x25 ahead 40; spawn fleet.random x12 ahead 80; ' +
+      'spawn explosives.barrel x25 ahead 120; spawn fleet.random x13 ahead 160; spawn explosives.barrel x25 ahead 200; spawn fleet.random x12 ahead 240; ' +
+      'spawn explosives.barrel x25 ahead 280; spawn fleet.random x13 ahead 320; wait 1; blast medium ahead 40',
+    seconds: 25,
   },
   { name: 'bench', setup: 'bench', seconds: 14, warmup: 3 },
 ];

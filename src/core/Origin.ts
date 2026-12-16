@@ -4,7 +4,7 @@ import type { Engine } from './Engine';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import type { Perf } from './Perf';
-import { BodyInterpolator, type Physics, type RAPIER } from './Physics';
+import { BodyInterpolator, budgetHooks, type Physics, type RAPIER } from './Physics';
 import { GLOBAL_UNIFORMS } from './uniforms';
 
 /** Z02: what the last floating-origin shift cost (ms), part by part, and the slowest listeners by owner. */
@@ -124,7 +124,12 @@ export class Origin {
     this.dz = dz;
     this.nBodies = 0;
     this.nColliders = 0;
-    world.forEachRigidBody(this.shiftBody);
+    budgetHooks.quiet++; // Z05: moving every body is not the owners touching them: frozen bodies stay frozen
+    try {
+      world.forEachRigidBody(this.shiftBody);
+    } finally {
+      budgetHooks.quiet--;
+    }
     const t1 = performance.now();
     world.forEachCollider(this.shiftCollider);
     const t2 = performance.now();

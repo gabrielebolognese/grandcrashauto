@@ -3,13 +3,26 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { EventBus } from './EventBus';
 import type { GameEvents } from './events';
-import { len3 } from './math';
 
 // ASK-T8-mxpxvlfy: Rapier getters without a target allocate a Vector3 / Quaternion per call
 const _bt: RAPIER.Vector = { x: 0, y: 0, z: 0 };
 const _br: RAPIER.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 
 export { RAPIER };
+
+/**
+ * Z05: shared switches of the RigidBody prototype wrappers (core/PhysicsBudget). `quiet` > 0 = a core bulk move
+ * (the floating-origin shift) is setting translations: frozen bodies stay frozen.
+ */
+export const budgetHooks = { quiet: 0 };
+
+/** Z05: radial-impulse query shapes per radius bucket (no new Ball per blast). */
+const BALL_BUCKETS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
+const _f64h = new Float64Array(1);
+const _u32h = new Uint32Array(_f64h.buffer);
+const _imp: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _tq: RAPIER.Vector = { x: 0, y: 0, z: 0 };
+const _rot: RAPIER.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 
 /**
  * Thin wrapper around the Rapier world. Owner: core.
@@ -104,10 +117,15 @@ export class Physics {
     this.eventQueue = new RAPIER.EventQueue(true);
   }
 
+  /** Z05: told the ms of every world.step() (the physics budget's death-spiral guard). */
+  stepTimer: ((ms: number) => void) | null = null;
+
   /** Called by the game loop once per fixed tick, after systems' fixedUpdate. */
   step(): void {
     this.world.gravity.y = CONFIG.physics.gravity;
+    const t0 = performance.now();
     this.world.step(this.eventQueue);
+    this.stepTimer?.(performance.now() - t0);
     this.eventQueue.drainContactForceEvents(this.onContactForce);
     // Collision (start/stop) events: nobody reads them, and the queue (EventQueue(true) = auto-drain) is cleared
     // before every step anyway (Z02: draining them called into JS once per event for nothing).
@@ -175,26 +193,134 @@ export class Physics {
   /**
    * Radial impulse falling off linearly with distance, applied to every DYNAMIC body in radius
    * whose collider groups intersect `filterBits`. upBias adds vertical kick (0..1).
+   * Z05: at most CONFIG.physics.blastMaxBodies bodies (nearest first); frozen bodies (physics budget) count as
+   * dynamic and thaw when pushed. No allocation per call (one query shape per radius bucket, preallocated lists).
    */
   applyRadialImpulse(center: THREE.Vector3, radius: number, strength: number, filterBits: number, upBias = 0.5): number {
+    if (!(radius > 0)) return 0;
+    this.riN = 0;
+    this.riStampN++;
+    if (this.riStampN > 0x3fffffff) {
+      this.riStamp.fill(0);
+      this.riStampN = 1;
+    }
+    this.riCx = center.x;
+    this.riCy = center.y;
+    this.riCz = center.z;
+    this.riR = radius;
+    this.world.intersectionsWithShape(center, _rot, this.ballFor(radius), this.riVisit, undefined, groups(G.ALL, filterBits));
+    let n = this.riN;
+    const cap = Math.max(1, CONFIG.physics.blastMaxBodies | 0);
+    if (n > cap) {
+      selectNearest(this.riH, this.riD, n, cap);
+      n = cap;
+    }
     let count = 0;
-    const shape = new RAPIER.Ball(radius);
-    const seen = new Set<number>();
-    this.world.intersectionsWithShape(center, { x: 0, y: 0, z: 0, w: 1 }, shape, (collider) => {
-      const body = collider.parent();
-      if (!body || !body.isDynamic() || seen.has(body.handle)) return true;
-      seen.add(body.handle);
+    for (let k = 0; k < n; k++) {
+      const body = this.world.bodies.get(this.riH[k]);
+      if (!body) continue;
+      const dist = Math.sqrt(this.riD[k]) || 0.001;
       const p = body.translation(_bt);
       const dx = p.x - center.x, dy = p.y - center.y, dz = p.z - center.z;
-      const dist = len3(dx, dy, dz) || 0.001;
       const falloff = Math.max(0, 1 - dist / radius);
       const imp = strength * falloff * body.mass();
-      body.applyImpulse({ x: (dx / dist) * imp, y: (Math.max(0, dy / dist) + upBias) * imp, z: (dz / dist) * imp }, true);
-      body.applyTorqueImpulse({ x: (Math.random() - 0.5) * imp * 0.3, y: (Math.random() - 0.5) * imp * 0.3, z: (Math.random() - 0.5) * imp * 0.3 }, true);
+      _imp.x = (dx / dist) * imp;
+      _imp.y = (Math.max(0, dy / dist) + upBias) * imp;
+      _imp.z = (dz / dist) * imp;
+      body.applyImpulse(_imp, true);
+      _tq.x = (Math.random() - 0.5) * imp * 0.3;
+      _tq.y = (Math.random() - 0.5) * imp * 0.3;
+      _tq.z = (Math.random() - 0.5) * imp * 0.3;
+      body.applyTorqueImpulse(_tq, true);
       count++;
-      return true;
-    }, undefined, groups(G.ALL, filterBits));
+    }
     return count;
+  }
+
+  // Z05 radial-impulse scratch (handles as f64: never an integer typed array)
+  private riH = new Float64Array(1024);
+  private riD = new Float32Array(1024);
+  private riN = 0;
+  private riStamp = new Uint32Array(1024);
+  private riStampN = 0;
+  private riCx = 0;
+  private riCy = 0;
+  private riCz = 0;
+  private riR = 0;
+  private readonly balls = new Map<number, RAPIER.Ball>();
+  private ballFor(r: number): RAPIER.Ball {
+    let key = r;
+    for (let i = 0; i < BALL_BUCKETS.length; i++) {
+      if (BALL_BUCKETS[i] >= r) {
+        key = BALL_BUCKETS[i];
+        break;
+      }
+    }
+    let b = this.balls.get(key);
+    if (!b) {
+      b = new RAPIER.Ball(key);
+      if (key !== r || this.balls.size < 64) this.balls.set(key, b);
+    }
+    return b;
+  }
+  private readonly riVisit = (collider: RAPIER.Collider): boolean => {
+    const body = collider.parent();
+    if (!body || !body.isDynamic()) return true;
+    const h = body.handle;
+    _f64h[0] = h;
+    const idx = _u32h[0];
+    if (idx >= this.riStamp.length) {
+      const s = new Uint32Array(Math.max(idx + 1, this.riStamp.length * 2));
+      s.set(this.riStamp);
+      this.riStamp = s;
+    }
+    if (this.riStamp[idx] === this.riStampN) return true;
+    this.riStamp[idx] = this.riStampN;
+    const p = body.translation(_bt);
+    const dx = p.x - this.riCx, dy = p.y - this.riCy, dz = p.z - this.riCz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= this.riR * this.riR) return true; // the bucket ball is a little bigger than the blast: zero falloff
+    if (this.riN >= this.riH.length) {
+      const H = new Float64Array(this.riH.length * 2);
+      H.set(this.riH);
+      this.riH = H;
+      const D = new Float32Array(this.riD.length * 2);
+      D.set(this.riD);
+      this.riD = D;
+    }
+    this.riH[this.riN] = h;
+    this.riD[this.riN] = d2;
+    this.riN++;
+    return true;
+  };
+}
+
+/** Z05: partial selection, the k nearest (smallest d²) first (quickselect in place, no allocation). */
+function selectNearest(h: Float64Array, d: Float32Array, n: number, k: number): void {
+  let lo = 0;
+  let hi = n - 1;
+  const target = k - 1;
+  while (lo < hi) {
+    const pivot = d[(lo + hi) >> 1];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (d[i] < pivot) i++;
+      while (d[j] > pivot) j--;
+      if (i <= j) {
+        const td = d[i];
+        d[i] = d[j];
+        d[j] = td;
+        const th = h[i];
+        h[i] = h[j];
+        h[j] = th;
+        i++;
+        j--;
+      }
+    }
+    if (target <= j) hi = j;
+    else if (target >= i) lo = i;
+    else return;
   }
 }
 

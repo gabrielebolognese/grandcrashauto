@@ -70,7 +70,7 @@ export class PerfView {
     this.hudBtn.textContent = perfHudVisible() ? 'Hide graph' : 'Graph';
     if (!p.count) {
       this.sum.textContent = p.enabled ? ' · recording' : ' · off';
-      this.body.textContent = p.text();
+      this.body.textContent = `${p.text()}\n\n${this.host.ctx.physicsBudget.report()}`;
       return;
     }
     const s = p.summary();
@@ -79,7 +79,7 @@ export class PerfView {
     const sh = this.host.ctx.origin.lastCost;
     const shift = sh ? `\norigin shift ${sh.total} ms (budget 8): bodies ${sh.bodies} · colliders ${sh.colliders} · CityData ${sh.data} · listeners ${sh.listeners} (${sh.top.slice(0, 3).map((x) => `${x[0]} ${x[1]}`).join(', ')})` : '';
     const hitches = s.hitches.length ? s.hitches.slice(0, 20).map((h) => hitchLine(h)).join('\n') : 'none in this window';
-    this.body.textContent = `${p.text(0).split('\n').slice(0, 5).join('\n')}${shift}\n\nsystem / feature        p95 ms    p50    max\n${rows.join('\n')}\n\nhitches (${s.hitchCount}, newest first: ms · kind · culprit · js / render / physics × steps · deltas · marks)\n${hitches}`;
+    this.body.textContent = `${p.text(0).split('\n').slice(0, 5).join('\n')}${shift}\n\n${this.host.ctx.physicsBudget.report()}\n\nsystem / feature        p95 ms    p50    max\n${rows.join('\n')}\n\nhitches (${s.hitchCount}, newest first: ms · kind · culprit · js / render / physics × steps · deltas · marks)\n${hitches}`;
   }
 }
 

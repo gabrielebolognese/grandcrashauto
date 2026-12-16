@@ -32,6 +32,7 @@ function num(w: string | undefined): number {
 }
 
 function physicsCmd(args: string[], ctx: GameContext, sys: PhysicsSliders | null): string {
+  if (args[0] === 'stats') return ctx.physicsBudget.report(); // T1 hook (Z05): "physics stats" = the physics budget's counters
   if (!sys) return 'error: physics sliders are off (?no=physicsSliders)';
   const quiet = args.includes('quiet');
   const now = args.includes('now');

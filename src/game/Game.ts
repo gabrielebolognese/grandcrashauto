@@ -5,6 +5,7 @@ import { EventBus } from '../core/EventBus';
 import type { GameEvents, GameState } from '../core/events';
 import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
+import { PhysicsBudget } from '../core/PhysicsBudget';
 import { Perf } from '../core/Perf';
 import { Tasks } from '../core/Tasks';
 import { compileTarget, installPrewarmBridges, showWarmGroup } from '../core/warm';
@@ -22,6 +23,7 @@ import { ControlManager } from './control/ControlManager';
 import { installCoreCommands } from './coreCommands';
 import { installCoreContent } from './coreContent';
 import { installPerfCommands, showPerfHud } from './perfCommands';
+import { installPhysicsCommands } from './physicsCommands';
 import { registerTestFeature } from './featureTest';
 
 import { World } from '../world/World';
@@ -126,7 +128,9 @@ export class Game implements GameActions {
     perf.watch(events); // Z02: auto-marks (explosion, plane explosions, mode, reset, become, state)
     origin.perf = perf;
     const tasks = new Tasks(perf); // Z02: frame-budgeted job queue
-    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks } as unknown as GameContext;
+    // Z05: constructed before every system: its 'explosion' handler (thaw frozen bodies) runs before theirs push them
+    const physicsBudget = new PhysicsBudget(physics, engine, quality, events, perf);
+    const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks, physicsBudget } as unknown as GameContext;
     this.ctx = ctx;
     tasks.covered = () => !!ctx.ui?.fadeCovered;
     perf.coveredFn = () => !!ctx.ui?.fadeFull; // Z02-b: stalls under the full fade are flagged (invisible)
@@ -176,6 +180,7 @@ export class Game implements GameActions {
     installCoreCommands();
     installCoreContent();
     installPerfCommands();
+    installPhysicsCommands(ctx); // Z05: bodies / cleanup / god item / Codex
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
@@ -203,6 +208,7 @@ export class Game implements GameActions {
     ctx.ui.setLoading(0.05, 'Starting physics');
     try {
       await ctx.physics.init();
+      ctx.physicsBudget.init(); // Z05: body tracking hooks, solver iterations, the step-time guard
     } catch (err) {
       console.error(err);
       ctx.ui.showFatal('Physics engine failed to start on this device. Try another browser (Chrome, Safari or Firefox, latest version).');
@@ -448,6 +454,9 @@ export class Game implements GameActions {
   private call(sys: GameSystem, phase: Phase, a: number, b: number): void {
     const perf = this.perf;
     const timed = perf.enabled && perf.enter(this.perfId(sys));
+    // Z05: the owner of what runs (bodies it creates are tracked under it) also while recording is off
+    const prevOwner = timed ? '' : perf.owner;
+    if (!timed) perf.owner = this.perfNames.get(sys) ?? sys.name;
     try {
       switch (phase) {
         case PH_FIXED:
@@ -466,6 +475,7 @@ export class Game implements GameActions {
       this.threw(sys, PHASE_NAMES[phase], err);
     }
     if (timed) perf.leave();
+    else perf.owner = prevOwner;
   }
 
   private threw(sys: GameSystem, phase: string, err: unknown): void {
@@ -559,6 +569,7 @@ export class Game implements GameActions {
     ctx.terrain.setFocus?.(this.focus);
     ctx.highways.setFocus?.(this.focus);
     ctx.env.setShadowFocus(this.focus);
+    ctx.physicsBudget.setFocus(this.focus, realDt); // Z05: sleep / freeze / thaw distances
     if (timed) perf.leave(); // streaming focus + floating-origin shift (its listeners: their own owners)
 
     const agent = ctx.agent;

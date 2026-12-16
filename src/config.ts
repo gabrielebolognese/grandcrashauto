@@ -32,6 +32,27 @@ export const CONFIG = {
     // hitches (physics catch-up was the hitch tour's #1 culprit). 0 = off (film mode always keeps every step)
     gravity: -14, // arcade-leaning: snappier jumps than -9.81
     contactForceThreshold: 4000, // N — default threshold for contact force events
+    // Z05 · physics budget (src/core/PhysicsBudget.ts = ctx.physicsBudget; caps per quality: presets below)
+    blastMaxBodies: 120, // applyRadialImpulse wakes + kicks at most this many bodies, nearest first
+    budget: {
+      enabled: true, // kill switch (live): off = no sleeping / freezing / guard (bookkeeping + stats stay)
+      passSteps: 15, // fixed steps between two budget passes
+      capScale: 1, // × every body cap of the quality preset (G09's Heavy Metal raises it on desktop)
+      freezeAfter: 4, // s asleep before a tracked body freezes (Fixed: no step cost, never woken by neighbours)
+      freezeFar: 300, // m: asleep this far from the focus → frozen after 1 s
+      nearKeep: 60, // m: bodies this close to the focus only sleep, never freeze (the player meets real bodies)
+      thawR: 40, // m: frozen bodies this close to the focus (or its 1.5 s look-ahead) become dynamic (asleep) again
+      thawLookS: 1.5, // s of focus velocity look-ahead (capped at 100 m)
+      perPass: 64, // freezes / thaws / sleeps per pass at most (setBodyType is not free)
+      ccdSpeed: 60, // m/s: faster tracked bodies get CCD (removed again under 40)
+      fadeS: 0.5, // s shrink fade of a removed body's mesh (over maxBodies)
+      // death-spiral guard: physics.step p95 over the last 30 steps > guardHighMs → at most guardSubSteps per frame,
+      // back after guardCalmS under guardLowMs
+      guardHighMs: 8,
+      guardLowMs: 5,
+      guardCalmS: 3,
+      guardSubSteps: 2,
+    },
   },
 
   // ───────────────────────────── input (owner: core) ────────────────────────────
@@ -55,6 +76,8 @@ export const CONFIG = {
         propDensity: 0.6, parkedCarDensity: 0.5, particleScale: 0.5,
         clouds: false, waterDetail: 0, antialias: false,
         terrainViewDistance: 1400, treeDensity: 0.45, weatherLevel: 0, realtimeLights: 2, postFx: false,
+        // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
+        maxActiveBodies: 100, maxBodies: 300, debrisBodies: 40, ragdolls: 32, graveyard: 600, solverIterations: 2,
       },
       medium: {
         pixelRatioCap: 1.5, renderScaleMin: 0.65, targetFps: 40,
@@ -63,6 +86,8 @@ export const CONFIG = {
         propDensity: 0.85, parkedCarDensity: 0.8, particleScale: 0.75,
         clouds: true, waterDetail: 1, antialias: false,
         terrainViewDistance: 2200, treeDensity: 0.75, weatherLevel: 1, realtimeLights: 4, postFx: true,
+        // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
+        maxActiveBodies: 150, maxBodies: 500, debrisBodies: 80, ragdolls: 64, graveyard: 1500, solverIterations: 4,
       },
       high: {
         pixelRatioCap: 2.0, renderScaleMin: 0.75, targetFps: 55,
@@ -71,6 +96,8 @@ export const CONFIG = {
         propDensity: 1.0, parkedCarDensity: 1.0, particleScale: 1.0,
         clouds: true, waterDetail: 2, antialias: true,
         terrainViewDistance: 3600, treeDensity: 1.0, weatherLevel: 2, realtimeLights: 8, postFx: true,
+        // Z05 physics budget: awake / total tracked dynamic bodies, D01 debris bodies, C03 ragdolls, frozen graveyard pieces
+        maxActiveBodies: 400, maxBodies: 1200, debrisBodies: 250, ragdolls: 256, graveyard: 3000, solverIterations: 4,
       },
     },
   },
