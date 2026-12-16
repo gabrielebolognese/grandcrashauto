@@ -24,8 +24,9 @@ export const S = {
   Ragdoll: 18, // C03: a verlet ragdoll flies / lies for us (ctx.ragdolls); hidden here, back via onReturn
 } as const;
 
-/** Hold (C03 `ragdoll here`): stands calm on the spot until something hits it (not counted in the density). */
-export const ACT = { Walker: 0, Group: 1, Bench: 2, Bus: 3, Wander: 4, Ambient: 5, Crowd: 6, Hold: 7 } as const;
+/** Hold (C03 `ragdoll here`): stands calm on the spot until something hits it (not counted in the density).
+ * Gather (C04): an onlooker in the ring around a wreck (walks there, films / stares, then goes back). */
+export const ACT = { Walker: 0, Group: 1, Bench: 2, Bus: 3, Wander: 4, Ambient: 5, Crowd: 6, Hold: 7, Gather: 8 } as const;
 
 /** One pooled pedestrian. Plain data; all logic lives in NpcSystem. */
 export class Npc {

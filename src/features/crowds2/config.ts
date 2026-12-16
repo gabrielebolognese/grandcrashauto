@@ -53,6 +53,13 @@ export const C2 = defineFeatureConfig('crowds2', {
     /** Low quality: no contagion this far from the camera. */
     lowContagionR: 120,
   },
+  /** Filming: big events (radius ≥ minRadius, plane crashes, the hero's transformations, the Sky Orb) make `share` of the
+   * calm people near..far m away turn, phones up, for durMin–durMax s (screens glow at night). */
+  film: { minRadius: 12, near: 60, far: 400, share: 0.3, durMin: 6, durMax: 15, every: 1.2 },
+  /** Concert crowds farther than `minDist` m from a blast cheer / clap for `seconds`. */
+  cheer: { minDist: 150, seconds: 4, clapShare: 0.4 },
+  /** Onlookers: `delay` s after a crash, 10–40 walkers gather in a ring rMin–rMax m round the wreck for `stay` s. */
+  gather: { delay: 12, stay: 60, rMin: 15, rMax: 30, min: 10, max: 40, perRadius: 1.4, pick: 140, minRadius: 6, breakR: 100 },
 });
 
 export type Crowds2Config = typeof C2;

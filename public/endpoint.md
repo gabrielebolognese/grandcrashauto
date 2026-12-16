@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 548 · 2026-12-16
+Endpoint version: 549 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1470,29 +1470,45 @@ earlier with any movement key.
 - Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
   dome at up to ~70 m/s, then raining down around the camera.
 
-### C04 · Crowds 2.0 (thousands of people, panic waves)
+### C04 · Crowds 2.0 (thousands of people: panic waves, phones, onlookers, the wave)
 
 The city is **busy**: window shoppers and chatting groups line every shop front, plazas pack with clusters and street
 audiences, the beach concert is full. Up to **4000 static people** on desktop (1200 on phones, + the concert's own
 crowd), drawn in 3 levels of detail: the far ones (beyond ~120 m, 80 m on Low) are 48-triangle "sticks" that still
 animate, so a city seen from a plane or from the hero's altitude is full of tiny moving people.
 
-**Panic rolls out as a wave.** Any explosion (or `people panic`) starts a ring at **6 m/s** from the centre: people
-within 2.2 × its radius bolt when the ring reaches them, nearest first. Then **contagion**: anyone who sees a runner
-(walkers within 8 m, whole crowds within ~24 m) runs 0.3–0.8 s later, street after street, out to 250 m past the
-ring. Runners always flee away from the blast and bend around buildings; the near ones (≤ 70 m from the camera) are real
-pedestrians (they can be hit, they ragdoll), the far crowd sprints on the GPU and fades out at the end of its run.
-**20 s after the last panic the fled walk back** to where they stood. People knocked by the blast itself still fly (C03).
+- **Panic rolls out as a wave.** Any explosion (or `people panic`) starts a ring at **6 m/s** from the centre: people
+  within 2.2 × its radius bolt when the ring reaches them, nearest first. Then **contagion**: anyone who sees a runner
+  (walkers within 8 m, whole crowds within ~24 m) runs 0.3–0.8 s later, street after street, out to 250 m past the
+  ring. Runners flee away from the blast and bend around buildings; the near ones (≤ 70 m from the camera) are real
+  pedestrians (hit them, they ragdoll), the far crowd sprints on the GPU and fades out at the end of its run. **20 s
+  after the last panic the fled walk back** to where they stood. People knocked by the blast itself still fly (C03).
+- **Phones up.** Explosions of radius ≥ 12 (a car blowing up and bigger), plane crashes, collapses, the hero's
+  transformations and the Sky Orb make **30 % of the calm people 60–400 m away** turn toward it and film for 6–15 s
+  (they react when the sound reaches them), heads tracking it. **At night the screens glow**: a field of little lights.
+- **The concert cheers** (4 s, cheering and clapping) at any blast more than 150 m away.
+- **Onlookers.** 12 s after a crash, a big blast or a collapse, 10–40 people walk over and form a **ring 15–30 m round
+  the wreck**, filming, arms crossed, looking around, for 60 s, or until something explodes within 100 m (they scatter).
+- **The wave.** Fly a plane below 300 m (or hover as the hero) over the concert and the floor **does the wave**: bands
+  of standing, cheering fans sweep across it, five passes; S06 stadiums start their own wave on low flyovers too.
 
 | Command | Effect |
 |---|---|
 | `people density 2.5` | people density 0.5×–3× (god menu World → People): walkers × it, the static crowd refills at it nearest first (extra shop-front and plaza groups appear above 1×) |
 | `people panic` | a panic wave from the crosshair point (no damage); `people panic downtown` / `people panic 120 -300` (absolute X Z) / `people panic concert r 30` (radius 30: ring reach 66 m) |
+| `people film` | everyone in view (85 %, 6–600 m) films the crosshair point for 6–15 s; `people film concert` = a place |
+| `people cheer` | the concert crowd cheers and claps for 4 s |
+| `people wave` | the nearest concert floor / stand crowd does the wave now (5 passes / 2 laps) + S06 stadiums within 2.5 km |
+| `people gather here` | an onlooker ring forms round the crosshair point (or `people gather downtown`) for 60 s |
 | `people count` | `static` (drawn crowd members) · `dynamic` (walkers) · `fleeing` · `filming` · `cheering` · `gathering` · `sites`; the same object (+ `density`) is `gca.json().features.people` |
 
-**Filmable: the panic wave.** `day; people density 3; teleport downtown; wait 3; people panic r 15` then a wide or
-high shot (`director shot wide`, or `hero at downtown agl 80`): the ring of running people expands at 6 m/s and jumps
-from group to group along the sidewalks for ~40 s; `wait 22` later they drift back.
+**Night of phones** (25 s): `night; people density 2.5; fly jumbo target concert in 12; wait 14; people film` → the
+jumbo comes down on the beach, the panic wave rolls up the promenade, then hundreds of phone screens light up across
+the beach facing the wreck. A high wide shot reads best (`director shot wide`).
+
+**The panic wave from above**: `day; people density 3; hero at downtown agl 90; wait 3; hero look downtown; wait 1;
+people panic downtown r 15` → the ring of running people expands at 6 m/s and jumps from group to group along the
+sidewalks for ~40 s; 20 s later they drift back.
 
 ### C05 · Animals (herds + birds)
 
@@ -7337,6 +7353,8 @@ pools) and how many city buildings currently have collision near you (static col
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v549 · 2026-12-16:** Big blasts and crashes now make distant people turn and film them (phone screens glow at night), the concert cheers far explosions, onlookers form a ring round wrecks 12 s later, and flying low over the concert starts the wave. Try `people film`, `people wave`, `people gather here`.
 
 - **v548 · 2026-12-16:** In a fast derailment the 8 t containers now fly off the flat cars spinning like dice and some burst into crates. Try: Tab ▸ Chaos ▸ Trains ▸ Freight vs tanker truck (or train spawn container cars 16 speed 110; train block 500).
 

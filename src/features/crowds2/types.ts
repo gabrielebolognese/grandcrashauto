@@ -47,6 +47,14 @@ declare module '../../game/contracts' {
     /** C04: a panic wave alone (no knocks, no soot) from a LOCAL point. */
     scare?(pos: THREE.Vector3, radius: number): void;
     peopleStats?(out: PeopleStats): void;
+    /** C04: phones up: a share of the calm people near..far m from a LOCAL point film it (force = no rate limit). */
+    film?(pos: { x: number; y: number; z: number }, force?: boolean, near?: number, far?: number, share?: number): number;
+    /** C04: the concert (big crowds) farther than minDist m from a LOCAL point cheers / claps for a few seconds. */
+    cheerAway?(pos: { x: number; y: number; z: number }, minDist?: number, seconds?: number, maxDist?: number): number;
+    /** C04: a wreck at a LOCAL point: onlookers gather in a ring round it after `delay` s (default C2.gather.delay). */
+    noteWreck?(x: number, y: number, z: number, r: number, delay?: number): void;
+    /** C04: an onlooker ring round a LOCAL point now (`people gather here`). */
+    gatherAt?(x: number, y: number, z: number, r?: number): void;
     /** C04: the static crowd manager (film / cheer / wave). */
     readonly crowds?: CrowdManager;
   }

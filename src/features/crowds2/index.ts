@@ -85,16 +85,51 @@ function people(args: string[], ctx: GameContext): string {
       const st = s.stats();
       return `😱 panic at ${t2(tmp, ctx)}: the wave rolls out at ${C2.panic.speed} m/s (${st.static} static, ${st.dynamic} walkers around)`;
     }
+    case 'film':
+    case 'phones': {
+      // everyone in view films the crosshair point (or a place)
+      const rest = args.slice(1);
+      if (rest.length) {
+        const t = ctx.commands.findTarget(rest);
+        if (!t) return `error: people film: no place "${rest.join(' ')}"`;
+        const x = t.x - ctx.origin.offset.x, z = t.z - ctx.origin.offset.z;
+        const gy = ctx.world.groundHeightAt(x, z);
+        tmp.set(x, (Number.isFinite(gy) ? gy : 0) + 2, z);
+      } else s.crosshair(tmp);
+      const n = ctx.npcs.film?.(tmp, true, 6, 600, 0.85) ?? 0;
+      return `📱 ${n} people raise their phones toward ${t2(tmp, ctx)} (screens glow at night)`;
+    }
+    case 'cheer': {
+      s.crosshair(tmp);
+      const n = ctx.npcs.cheerAway?.(tmp, 0, 4, 2500) ?? 0;
+      return n ? `🙌 ${n} fans cheer` : 'error: people cheer: no concert / stand crowd near (teleport concert)';
+    }
+    case 'wave': {
+      const rep = s.wave();
+      return rep ? `🌊 ${rep}` : 'error: people wave: no concert, stand crowd or stadium within 3 km (teleport concert)';
+    }
+    case 'gather': {
+      const rest = args.slice(1).filter((w) => w !== 'here' && w !== 'at');
+      if (rest.length) {
+        const t = ctx.commands.findTarget(rest);
+        if (!t) return `error: people gather: no place "${rest.join(' ')}"`;
+        const x = t.x - ctx.origin.offset.x, z = t.z - ctx.origin.offset.z;
+        const gy = ctx.world.groundHeightAt(x, z);
+        tmp.set(x, Number.isFinite(gy) ? gy : 0, z);
+      } else s.crosshair(tmp);
+      ctx.npcs.gatherAt?.(tmp.x, tmp.y, tmp.z, 12);
+      return `👀 onlookers walk over to ${t2(tmp, ctx)} and form a ring (15–30 m), filming and staring for ${C2.gather.stay} s`;
+    }
     case 'count':
     case 'stats': {
       const st = s.stats();
       return `🧍 people: ${st.static} static (${st.sites} crowds) · ${st.dynamic} dynamic · ${st.fleeing} fleeing · ${st.filming} filming · ${st.cheering} cheering · ${st.gathering} gathering · density ${s.density.toFixed(1)}×`;
     }
     default:
-      return 'error: people density <0.5..3> | panic [x z | place] [r R] | count';
+      return 'error: people density <0.5..3> | panic [x z | place] [r R] | film [place] | cheer | wave | gather [here | place] | count';
   }
 }
 const t2 = (p: THREE.Vector3, ctx: GameContext) => `${Math.round(p.x + ctx.origin.offset.x)} ${Math.round(p.z + ctx.origin.offset.z)}`;
 
-registerAgentCommand('people', (args, _raw, ctx) => people(args, ctx), 'people density <0.5..3> | panic [x z | place] [r R] | count · C04 crowds', { feature: NAME });
+registerAgentCommand('people', (args, _raw, ctx) => people(args, ctx), 'people density <0.5..3> | panic [x z | place] [r R] | film [place] | cheer | wave | gather [here | place] | count · C04 crowds', { feature: NAME });
 registerAgentState('people', () => (sys ? { ...sys.stats(), density: Math.round(sys.density * 10) / 10 } : null));

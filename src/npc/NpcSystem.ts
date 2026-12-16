@@ -99,6 +99,18 @@ interface Panic {
   limit: number;
   until: number;
 }
+/** C04: an onlooker ring round a wreck (LOCAL; shifted on originShift). */
+interface Gather {
+  on: boolean;
+  started: boolean;
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  at: number;
+  until: number;
+  want: number;
+}
 /** C04: offsets (rad) tried for a crowd's run direction, nearest the straight-away line first. */
 const RUN_OFFS = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8];
 
@@ -220,6 +232,10 @@ export class NpcSystem implements INpcSystem {
   private cand: CrowdSite[] = [];
   /** People density (god menu World → People, `people density`): spawn targets × this (caps unchanged). */
   userDensity = 1;
+  private gathers: Gather[] = Array.from({ length: 4 }, () => ({ on: false, started: false, x: 0, y: 0, z: 0, r: 0, at: 0, until: 0, want: 0 }));
+  private gatherT = 0;
+  private filmSlot = 0;
+  private filmAt = -1e9;
   private pendingCount = 0;
   private pendingNext = 0;
   private animTime = 0;
@@ -579,6 +595,10 @@ export class NpcSystem implements INpcSystem {
     for (const pa of this.panics) {
       pa.x -= dx;
       pa.z -= dz;
+    }
+    for (const g of this.gathers) {
+      g.x -= dx;
+      g.z -= dz;
     }
     this.focus.x -= dx;
     this.focus.z -= dz;
@@ -1069,7 +1089,7 @@ export class NpcSystem implements INpcSystem {
     let best: Npc | null = null;
     let bd = -1;
     for (const o of this.npcs) {
-      if (!o.active || o.vis || o.act === ACT.Crowd || o.act === ACT.Hold || o.body || o.st === S.Lying || o.st === S.GetUp || o.st === S.Ragdoll) continue;
+      if (!o.active || o.vis || o.act === ACT.Crowd || o.act === ACT.Hold || o.act === ACT.Gather || o.body || o.st === S.Lying || o.st === S.GetUp || o.st === S.Ragdoll) continue;
       const d = (o.x - this.focus.x) ** 2 + (o.z - this.focus.z) ** 2;
       if (d > bd) {
         bd = d;
@@ -1365,6 +1385,9 @@ export class NpcSystem implements INpcSystem {
 
   private resume(n: Npc): void {
     switch (n.act) {
+      case ACT.Gather:
+        this.leaveGather(n);
+        return;
       case ACT.Crowd:
         this.goHome(n);
         return;
@@ -1672,6 +1695,9 @@ export class NpcSystem implements INpcSystem {
         flinches++;
       }
     }
+    // C04: onlookers near a new blast scatter (their ring ends; the ring wave above makes the close ones run)
+    const BR = C2.gather.breakR;
+    for (const g of this.gathers) if (g.on && g.started && len2(g.x - pos.x, g.z - pos.z) < BR + radius) g.until = this.animTime;
     const cand = this.cand;
     cand.length = 0;
     for (const site of this.crowd.live) {
@@ -1884,7 +1910,7 @@ export class NpcSystem implements INpcSystem {
       if (!n.active) continue;
       if (n.st === S.Flee && !n.calm) flee++;
       if (n.clipA === CLIP.phoneFilm) film++;
-      if (n.gather >= 0) gather++;
+      if (n.act === ACT.Gather) gather++;
     }
     out.static = t.static;
     out.dynamic = this.activeCount;
@@ -1895,6 +1921,221 @@ export class NpcSystem implements INpcSystem {
     out.sites = t.sites;
   }
   private crowdTmp = { static: 0, fleeing: 0, filming: 0, cheering: 0, sites: 0 };
+
+  // ───────────── C04 filming / cheering / gathering ─────────────
+  /**
+   * Phones up: `share` of the calm people near..far m from a big moment (LOCAL point) turn toward it and film it for
+   * durMin–durMax s (static crowds on the GPU, walkers stop and stand). They react when its sound reaches them.
+   * `force` skips the rate limit (commands). Returns how many.
+   */
+  film(pos: { x: number; y: number; z: number }, force = false, near?: number, far?: number, share?: number): number {
+    const F = C2.film;
+    const now = this.animTime;
+    if (!force && now - this.filmAt < F.every) return 0;
+    this.filmAt = now;
+    const n0 = near ?? F.near, n1 = far ?? F.far, sh = share ?? F.share;
+    const slot = (this.filmSlot = (this.filmSlot + 1) & 3);
+    this.crowd.setFocus(slot, pos.x, pos.y, pos.z);
+    let count = 0;
+    for (const s of this.crowd.live) {
+      if (s.noReact) continue;
+      const sd = len2(s.x - pos.x, s.z - pos.z);
+      if (sd + s.radius < n0 || sd - s.radius > n1) continue;
+      let any = false;
+      for (let i = 0; i < s.n; i++) {
+        if (!s.alive[i] || s.pend[i] || rand() > sh) continue;
+        const d = len2(s.mx[i] - pos.x, s.mz[i] - pos.z);
+        if (d < n0 || d > n1) continue;
+        if (this.crowd.filmMember(s, i, now + d / 343 + rr(0.3, 1.6), slot, rr(F.durMin, F.durMax))) {
+          any = true;
+          count++;
+        }
+      }
+      if (any) this.crowd.commit(s);
+    }
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Sit || n.st === S.SitDown || n.act === ACT.Gather || !this.calmState(n) || rand() > sh) continue;
+      const d = len2(n.x - pos.x, n.z - pos.z);
+      if (d < n0 || d > n1) continue;
+      this.startFilm(n, pos, rr(F.durMin, F.durMax));
+      count++;
+    }
+    return count;
+  }
+
+  /** A walker stops, turns to the point and films it (head tracking it). */
+  private startFilm(n: Npc, pos: { x: number; y: number; z: number }, dur: number): void {
+    if (n.st === S.Group || n.group >= 0 || n.stop >= 0 || n.bench >= 0) this.releaseSlots(n);
+    if (n.act === ACT.Group || n.act === ACT.Bus || n.act === ACT.Bench) n.act = ACT.Walker;
+    n.tyaw = Math.atan2(pos.x - n.x, pos.z - n.z) || 1e-4;
+    n.lookX = pos.x;
+    n.lookY = pos.y;
+    n.lookZ = pos.z;
+    n.lookT = dur + 0.5;
+    this.enterStand(n, CLIP.phoneFilm, dur, 0.35);
+  }
+
+  /** The concert (big static crowds) more than minDist m from a blast cheers / claps for a few seconds. */
+  cheerAway(pos: { x: number; y: number; z: number }, minDist = C2.cheer.minDist, seconds = C2.cheer.seconds, maxDist = 2500): number {
+    const now = this.animTime;
+    let count = 0;
+    for (const s of this.crowd.live) {
+      if (!s.big || s.noReact) continue;
+      const d = len2(s.x - pos.x, s.z - pos.z);
+      if (d < minDist || d > maxDist || (s.panicAt > now - 30 && s.panicSerial > 0)) continue;
+      const t0 = now + d / 343 + rr(0.1, 0.5);
+      let any = false;
+      for (let i = 0; i < s.n; i++) {
+        if (this.crowd.cheerMember(s, i, t0 + rand() * 0.4, seconds * rr(0.85, 1.2), rand() < C2.cheer.clapShare)) {
+          any = true;
+          count++;
+        }
+      }
+      if (any) this.crowd.commit(s);
+    }
+    return count;
+  }
+
+  /** A crash / big blast / collapse at a LOCAL point: onlookers gather round it `gather.delay` s later. */
+  noteWreck(x: number, y: number, z: number, r: number, delay = C2.gather.delay): void {
+    const G = C2.gather;
+    const now = this.animTime;
+    const want = Math.max(G.min, Math.min(G.max, Math.round(G.min + r * G.perRadius)));
+    for (const g of this.gathers) {
+      if (!g.on || len2(g.x - x, g.z - z) > 60) continue;
+      if (!g.started) g.at = Math.max(g.at, now + delay);
+      g.until = Math.max(g.until, g.at + G.stay);
+      g.r = Math.max(g.r, r);
+      g.want = Math.max(g.want, want);
+      return;
+    }
+    let slot = this.gathers[0];
+    for (const g of this.gathers) {
+      if (!g.on) {
+        slot = g;
+        break;
+      }
+      if (g.until < slot.until) slot = g;
+    }
+    if (slot.on) this.endGather(slot);
+    slot.on = true;
+    slot.started = false;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.r = r;
+    slot.at = now + delay;
+    slot.until = slot.at + G.stay;
+    slot.want = want;
+  }
+
+  private updateGathers(): void {
+    const now = this.animTime;
+    for (const g of this.gathers) {
+      if (!g.on) continue;
+      if (now >= g.until) this.endGather(g);
+      else if (!g.started && now >= g.at) this.startGather(g);
+    }
+  }
+
+  /** Pick the onlookers: calm walkers within `pick` m first, then calm static crowd members (converted). */
+  private startGather(g: Gather): void {
+    g.started = true;
+    const G = C2.gather;
+    const gi = this.gathers.indexOf(g);
+    let k = 0;
+    const want = g.want;
+    const R2 = G.pick * G.pick;
+    for (const n of this.npcs) {
+      if (k >= want) break;
+      if (!n.active || n.act === ACT.Gather || n.act === ACT.Hold || !(this.calmState(n) || (n.st === S.Flee && n.stT > 4))) continue;
+      const d2 = (n.x - g.x) ** 2 + (n.z - g.z) ** 2;
+      if (d2 > R2 || d2 < 100) continue;
+      if (this.joinGather(n, g, gi, k, want)) k++;
+    }
+    if (k < want) {
+      for (const s of this.crowd.live) {
+        if (k >= want) break;
+        if (s.noReact || s.big || len2(s.x - g.x, s.z - g.z) > G.pick) continue;
+        for (let i = 0; i < s.n && k < want; i++) {
+          if (!s.alive[i] || s.pend[i]) continue;
+          const n = this.convertMember(s, i);
+          if (!n) {
+            k = want; // pool full
+            break;
+          }
+          if (this.joinGather(n, g, gi, k, want)) k++;
+        }
+      }
+    }
+  }
+
+  private joinGather(n: Npc, g: Gather, gi: number, k: number, want: number): boolean {
+    const G = C2.gather;
+    let tx = 0, tz = 0, ok = false;
+    for (let tries = 0; tries < 4 && !ok; tries++) {
+      const a = ((k + rr(-0.35, 0.35)) / want) * TAU + tries * 0.37;
+      const R = rr(G.rMin, G.rMax) + Math.min(10, g.r * 0.25);
+      tx = g.x + Math.sin(a) * R;
+      tz = g.z + Math.cos(a) * R;
+      ok = !this.nav.insideBuilding(tx, tz, 0.5);
+    }
+    if (!ok) return false;
+    if (n.st === S.Group || n.group >= 0 || n.stop >= 0 || n.bench >= 0) this.releaseSlots(n);
+    n.act = ACT.Gather;
+    n.gather = gi;
+    n.st = S.Approach;
+    n.stT = 0;
+    n.tx = tx;
+    n.tz = tz;
+    n.tyaw = Math.atan2(g.x - tx, g.z - tz);
+    n.want = CONFIG.npc.walkSpeed * n.app.pace * rr(1.05, 1.35);
+    n.calm = false;
+    return true;
+  }
+
+  /** At the ring: film / arms crossed / look around, facing the wreck, until the ring ends. */
+  private gatherPose(n: Npc): void {
+    const g = this.gathers[n.gather];
+    if (!g || !g.on) {
+      this.leaveGather(n);
+      return;
+    }
+    n.yaw = n.tyaw;
+    n.lookX = g.x;
+    n.lookY = g.y + 1.5;
+    n.lookZ = g.z;
+    const left = Math.max(2, g.until - this.animTime);
+    n.lookT = left;
+    const c = rand();
+    this.enterStand(n, c < 0.45 ? CLIP.phoneFilm : c < 0.75 ? CLIP.armsCrossed : CLIP.lookAround, left, 0.4);
+  }
+
+  private leaveGather(n: Npc): void {
+    n.gather = -1;
+    n.tyaw = 0;
+    n.want = CONFIG.npc.walkSpeed * n.app.pace * this.hurry;
+    if (n.crowdSite >= 0) {
+      n.act = ACT.Crowd;
+      n.actT = 0;
+      this.goHome(n);
+      return;
+    }
+    n.act = ACT.Walker;
+    this.enterReturn(n);
+  }
+
+  private endGather(g: Gather): void {
+    const gi = this.gathers.indexOf(g);
+    g.on = false;
+    g.started = false;
+    for (const n of this.npcs) if (n.active && n.act === ACT.Gather && n.gather === gi && n.st !== S.Flee) this.leaveGather(n);
+  }
+
+  /** `people gather here`: an onlooker ring round a LOCAL point right now. */
+  gatherAt(x: number, y: number, z: number, r = 10): void {
+    this.noteWreck(x, y, z, Math.max(C2.gather.minRadius, r), 0.2);
+  }
 
   private wake(): void {
     if (!this.hidden) return;
@@ -1999,6 +2240,10 @@ export class NpcSystem implements INpcSystem {
     }
     if (n.st === S.Group || n.group >= 0) this.releaseSlots(n);
     if (n.stop >= 0 || n.bench >= 0) this.releaseSlots(n);
+    if (n.act === ACT.Gather) {
+      n.gather = -1;
+      n.act = n.crowdSite >= 0 ? ACT.Crowd : ACT.Walker;
+    }
     if (n.act !== ACT.Ambient && n.act !== ACT.Wander && n.act !== ACT.Crowd) n.act = ACT.Walker;
     n.st = S.Flee;
     n.stT = 0;
@@ -3148,6 +3393,12 @@ export class NpcSystem implements INpcSystem {
 
     this.rebuildHash();
     this.dangerScan();
+    // C04: onlooker rings (twice a second)
+    this.gatherT -= dt;
+    if (this.gatherT <= 0) {
+      this.gatherT = 0.5;
+      this.updateGathers();
+    }
     // C04: panic contagion (only while a wave is spreading)
     if (this.animTime < this.panicLive) {
       this.contagionT -= dt;
@@ -3186,7 +3437,7 @@ export class NpcSystem implements INpcSystem {
       if (n.act === ACT.Crowd) {
         crowdDyn++;
         n.actT -= dt;
-      } else if (n.act === ACT.Hold) crowdDyn++;
+      } else if (n.act === ACT.Hold || n.act === ACT.Gather) crowdDyn++;
       if (n.fade !== n.fadeTo && every > 1) n.fade = n.fade < n.fadeTo ? Math.min(n.fadeTo, n.fade + dt / C.fadeTime) : Math.max(n.fadeTo, n.fade - dt / C.fadeTime);
       if (every > 1 && (this.frameNo + n.i) % every !== 0) continue;
       this.updateNpc(n, n.acc, alpha);
@@ -3227,7 +3478,7 @@ export class NpcSystem implements INpcSystem {
       let excess = Math.min(3, regular - desired);
       for (let pass = 0; pass < 2 && excess > 0; pass++) {
         for (const n of this.npcs) {
-          if (!n.active || excess <= 0 || n.st === S.Knocked || n.st === S.Ragdoll || n.fadeTo === 0 || n.act === ACT.Crowd || n.act === ACT.Hold) continue;
+          if (!n.active || excess <= 0 || n.st === S.Knocked || n.st === S.Ragdoll || n.fadeTo === 0 || n.act === ACT.Crowd || n.act === ACT.Hold || n.act === ACT.Gather) continue;
           if (pass === 0 && n.vis) continue;
           if (pass === 1 && n.dist < 50) continue;
           if (pass === 0) this.despawn(n);
@@ -3553,7 +3804,8 @@ export class NpcSystem implements INpcSystem {
           const err = wrap(n.tyaw - n.yaw);
           n.yaw += err * Math.min(1, dt * 5);
           if (Math.abs(err) < 0.12) {
-            if (n.bench >= 0) this.beginSitDown(n);
+            if (n.act === ACT.Gather) this.gatherPose(n);
+            else if (n.bench >= 0) this.beginSitDown(n);
             else {
               n.yaw = n.tyaw;
               this.enterStand(n, this.waitClip(), rr(4, 10));
@@ -4283,7 +4535,7 @@ export class NpcSystem implements INpcSystem {
     c1[q4 + 1] = app.acc;
     c1[q4 + 2] = app.inner;
     const dom = n.wB > 0.5 ? n.clipB : n.clipA;
-    const phone = dom === CLIP.phone || dom === CLIP.sitPhone;
+    const phone = dom === CLIP.phone || dom === CLIP.sitPhone || dom === CLIP.phoneFilm;
     const xr = n.xrayT > 0;
     c1[q4 + 3] = (phone ? app.flags | PHONE_BIT : app.flags) + (xr ? XRAY_BIT : 0);
     const ex = L.extra.array as Float32Array;
