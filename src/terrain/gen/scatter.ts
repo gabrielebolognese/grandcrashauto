@@ -12,6 +12,7 @@ import { installForestSites } from './forestSitesSampler';
 import { installVioletSites } from './violetSitesSampler';
 import { jungleClear } from './jungleSites';
 import { installJungleSites } from './jungleSitesSampler';
+import { installAlpineSites } from './alpineSitesSampler';
 
 // B03: the forest def's masks keep its lookout clearings / logging camps free (gen/forestSites.ts needs a sampler)
 installForestSites();
@@ -19,6 +20,8 @@ installForestSites();
 installVioletSites();
 // B06-rope: the jungle keeps a clear strip under every rope bridge (gen/jungleSites.ts needs a sampler)
 installJungleSites();
+// B04: the alpine def's masks keep its ski resorts (chalets, street, ski jump, cable-car stations / pylons) clear
+installAlpineSites();
 
 /**
  * Seeded scatter for one 128 m chunk (runs in a worker): trees, bushes, rocks, fences, farmsteads, suburb houses,

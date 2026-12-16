@@ -14,6 +14,7 @@ import { harbourDredge, resetHarbourCaches } from './harbour';
 import { resetForestSites } from './forestSites';
 import { resetVioletSites } from './violetSites';
 import { resetJungleSites } from './jungleSites';
+import { resetAlpineSites } from './alpineSites';
 import { islandSample, newIsleHit, quayCarve, resetIslandCaches } from './islands';
 import { len2 } from '../../core/math';
 
@@ -553,6 +554,7 @@ export function resetHeightCaches(): void {
   resetForestSites(); // B03: lookouts / logging camps follow the forest
   resetVioletSites(); // B14-b: walkways / lodges / domes / arches / pillar gardens follow the violet forest
   resetJungleSites(); // B06-rope: rope bridges follow the jungle (its ravines are pure)
+  resetAlpineSites(); // B04: ski resorts / avalanche zones follow the alps
   resetIslandCaches(); // O02: island types follow the ring / biome mapping and the seas
   resetCaveSites(); // W06: cave mouths follow the desert
   DESERT_IX = -2;

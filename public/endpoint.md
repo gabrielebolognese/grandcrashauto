@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 629 · 2026-12-17
+Endpoint version: 630 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -718,6 +718,61 @@ Filmable scenes:
 - **Burning lane**: `time 20:30; weather clear; biome go forest agl 60; fly jumbo agl 25 speed 95 heading 330; wait 4; dive; wait 20`.
 - **Crown fire at night**: `time 21:30; weather clear; biome go forest; lookouts go; forest fire 220; cam director; wait 40` (the fire runs at the tower: it chars, buckles and falls against the glow).
 - **The fire jumps the road**: `time 19:30; weather clear; biome go forest car; burn wind 10; forest fire 300; wait 45` (burning trees crash down across the clearings and roads; their crowns light new fires on the far side).
+
+### B04 · Alpine peaks
+
+What it is: **north of the forests (ring 1, bearing ~0°) the land rears up into an alpine range 2–5 km high** with a
+few needle peaks over 6 km: blue-white snowfields above ~2,200 m, glacier ice in the hollows above 3 km, grey rock
+faces and scree, **dark pines and golden-green larches** below the tree line (~2 km; some larch stands already gold),
+dwarf pines at the tree line, boulders on the scree, granite outcrops on the steep faces, mountain huts on the high
+meadows (smoke from their chimneys), turquoise glacial lakes, milky rivers. Crisp deep-blue skies, a pale horizon,
+alpenglow at dusk, more stars at night, light spindrift. Weather: mostly clear, snow 15 % of the time.
+
+- **Ski resorts** (1 per 12 km on a flat valley floor, 650–2,050 m): a street of 12–20 timber chalets (stone ground
+  floor, balconies with flower boxes, shutters, windows that glow at night, snow on the roofs up high) between two
+  5-storey hotels, street lamps. Chalets and hotels collapse (D03: walls and roofs, hotels floor by floor, slow-mo).
+- **THE CAR SKI JUMP** (every resort): a gate platform with a start hut and a red START arch on a steel tower, a 35°
+  icy in-run, a 170 m transition and a 22° lip, ~276 m of deck on trestles down the valley wall, the landing hill
+  falling toward the village. **The in-run pushes the car toward 210 km/h**; leave the lip and you fly 250–350 m over
+  the valley (take-off slow-mo when the camera is close; the landing is judged: distance, height over the ground, the
+  hill record — or you land in the village). Trestles, tower and deck pieces are D03: blast two trestles under a
+  piece and it drops, the tower takes the platform with it.
+- **Cable car** (most resorts): valley station by the village → a peak station 1.5–2.5 km away (+400–1,200 m), 3
+  lattice pylons 40–70 m, two ropes sagging over spans up to ~1 km above the ground, two cabins (red + yellow) shuttling
+  at 6 m/s with a dwell at each end, swinging when they start. **CUT IT**: cannon / rockets on the rope, a plane
+  clipping it, a pylon or a station coming down, or `cable cut`: both ropes snap and whip down, the cabins go free and
+  fall hundreds of metres swinging, smash into the slope (debris, glass, dust) and settle within 20 s.
+- **Avalanche zones** (snow slopes 28–45° above ~2.2 km with a ≥ 300 m fall line): a hard crash inside one lets it go
+  (E05's slide: the crack, the slab, the powder cloud, buried roads; 90 s cooldown per zone). Explosions on any snow
+  slope are E05's own trigger (`avalanche` = E05 at the crosshair).
+- **Dams**: S08 builds the concrete arch dams on the glacial lakes above the valleys (`dam go`, `dam break`).
+
+No new keys: Tab → Teleport → Biomes → Alpine peaks, or Places → Ski resort / Ski jump / Cable car / Summit (pad GOD →
+Teleport, phone ☰ GOD → Teleport). Destruction persists through R; Tab → World → Restore destruction rebuilds the
+resort (chalets, jump, ropes and cabins).
+
+| Command | Example / what it prints |
+|---|---|
+| `biome go alpine` · `biome go alpine agl 3000` | arrive in the alps (on the ground / 3 km up: the range, the snow line, the glaciers) |
+| `skijump` (alias `ski`) | `⛷️ on the start gate of the Larchwood Heights ski jump (26 m tower, 35° in-run, 27 m lip): gas + turbo …` — the car on the gate facing down (teleports there when far) |
+| `skijump view` | beside the landing hill, looking up at the lip (film the jump from here) |
+| `resort` · `resort list` · `resort summit` | the end of the nearest resort's village street · resorts near you · the cable car's peak station |
+| `cable` (aliases `cablecar`, `gondola`) | `🚡 Larchwood Heights → Iron Horn: 2.3 km long, +694 m, 3 pylons (40 / 40 / 40 m), cabins up to 670 m over the ground · running …` |
+| `cable go` · `cable station` | 420 m beside the middle span looking across · behind the valley station looking up the line |
+| `cable cut` | both ropes snap over the highest span; far: teleports beside the middle span, the ropes snap 2.5 s after you arrive |
+| `avalanches` · `avalanches go [n]` · `avalanches now [n]` · `avalanches show [n]` | zones near you (roads first) · stand below zone n looking up · release it · go + it lets go 5 s after you arrive |
+| `alpine` · `alpine dam` | status (nearest resort, cabins, hill record, last jump, zones) · = `dam go` |
+
+Targets: `fly viper target skijump` · `fly … target cable car` (aims at the middle span) · `target summit` · `resort`.
+State: `gca.json().features.alpine` = `{ near, built, resort, cableCut, cabins, jumps, flying, lastJump {dist, maxAgl,
+kmh, air}, record, zones, released }`; `features.world.biome === 'alpine'` in the range.
+
+Filmable scenes:
+- **Ski-jump car**: `time 15:00; weather clear; skijump; turbo on; gas; wait 9; cam director` (the lip at ~210 km/h,
+  slow-mo take-off, 250–350 m over the valley).
+- **Cable snap**: `day; cable go; wait 6; cable cut; wait 12` (both cabins drop, the ropes whip down the mountain).
+- **Under the spans**: `cable go; fly viper agl 300 target cable car` then shoot the rope with the cannon.
+- **Avalanche on the pass**: `avalanches show; wait 20`.
 
 ### B06-rope · Jungle ravines & rope bridges
 
@@ -8236,6 +8291,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v630 · 2026-12-17:** The alps (ring 1, north) get larch forests, mountain huts and ski resorts: chalets and hotels that collapse, a 276 m CAR SKI JUMP that throws you 250–350 m over the valley (type skijump, or Teleport → Places → Ski jump) and a cable car whose ropes you can shoot or cut (cable cut) to drop the cabins hundreds of metres.
 
 - **v629 · 2026-12-17:** The Dominion supercarrier now has a deck crew (they cheer launches, run from blasts), rotating point-defence turret heads, catapult hiss/roar/thump sounds, and parked jets you can actually crash your car into. Try: teleport to 'ships.dominion.deck', then 'carrier launch 4'.
 
