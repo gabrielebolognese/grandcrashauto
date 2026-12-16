@@ -749,6 +749,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `splash <small|big|huge|cataclysm> [here|ahead N|in lake|at sea|at …] [hot]` (effects only, events off),
     `skip car [speed N]` (lakeShore of the nearest lake, 60 m back, `gas 3`), state `waterfx`, Codex F09.
 
+- **F15 contrails & sonic booms** (2026-12-17, task F15). Renderer `src/fx/AeroFx.ts` (owned by Fx: `fx.aero`; config
+  `CONFIG.features.aerofx` = `AERO`, defined there, NOT CONFIG.fx.aero: config.ts untouched). `RibbonSet` = ring
+  buffers of SEGMENTS (4 own verts: both endpoints carry birth / tangent / life, a segment dies with its older end,
+  the newest "tip" segment is rewritten every frame → no gap behind the engines, strips stop / restart without smears);
+  `trails` 8 × 600 (contrail kind 0, smoke 1–4) + `vortices` 2 × 96 (kinds 5/6 spiral in the vertex shader). Camera-
+  facing, min angular width, wind drift × age, sun-colour lit, haze + W04 squash + far clamp like FarPlumes; LOCAL,
+  shifted on originShift (meshes noOriginShift). Vapour cones (2 slots, bell geometry, fade 0.2/0.4 s), shimmer
+  rings (4, additive, rainbow fringe). Feature `src/features/aerofx/` (slot fx): emitters (your engines; 6 nearest
+  real sky planes, outer engines), load factor from dv/dt (EMA 0.15 s), subjects (player −1, hero −2, sky ids,
+  `trackSupersonic` −100−n) → Mach, vapour, crossing → `sonicBoom` (not for P01 player jets / the hero: they emit
+  their own), carpet rows (raycast roof per sample, dust, `shockwave.alarm`, `npcs.scare`, glass `shatterSphere` +
+  D01 'impact' at 3 points ≥ glassP 0.3, `ragdollBlast` + facades ≥ 0.6), `aerofx.crack` when the carpet line passes
+  a low camera (Audio.ts → CineMix.onSonicBoom at the camera = no delay). `boompass` = `skyTraffic.adopt` a Wraith +
+  `control` with T7's `kinematicStep` (0.9 a → target Mach over 3.5 s, afterburners lit, handed back after 9 km).
+  Events `boomCarpet`, `aerofx.crack` (types.ts); API `ctx.features.aerofx.boom / trackSupersonic`.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -756,6 +772,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- F15 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `aerofx.*` (contrailW0/W1/Alpha,
+  minAngularWidth if far trails vanish / look too thick, vapourAlpha, ringAlpha, carpet thresholds). Spec deviations:
+  glass + D01 from p ≥ 0.3 (spec 0.15) so "at 400 m only alarms / dust" holds; sky traffic contrails from 1.6 km
+  (airliners cruise 1.3–2.6 km); humid = wetness / rain / fog / cloud cover > 0.7 (no cloud-base altitude exists);
+  shock diamonds are P01's flame shader (not rebuilt). Not done: cockpit lowpass at M > 1, birds scattering (no
+  C05), V07 `absurd.sonicBoom` (not declared yet: listen to it when V07 lands), Z06 GPU ribbons, sky-plane impostor
+  contrails (real planes only), `scripts/scenarios/f15.mjs` (build rule).
 - F09 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `waterfx.*` (classes minSize/minSpeed if
   too many splashes count as big, rings per class [count, amp, width, speed, life], curtain arcs / hang, cataclysm
   column, fish counts, skip numbers). If the rings show a hard edge on the sea, lower the alpha divisor (0.32 · amp)

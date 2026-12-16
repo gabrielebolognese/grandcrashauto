@@ -33,6 +33,8 @@ import { WeatherSounds } from './WeatherSounds';
 import { len2 } from '../npc/nogc';
 
 const _rv = new THREE.Vector3();
+/** F15 crack: CineMix takes the Mach from the event, the velocity is unused. */
+const ZERO_V3 = new THREE.Vector3();
 
 type DuckPreset = { engine: number; sfx: number; ambience: number; cutoff: number };
 
@@ -164,6 +166,12 @@ export class Audio implements IAudio {
     ev.on('slowmo', (e) => this.cineMix?.onSlowmo(e));
     ev.on('sonicBoom', (e) => {
       if (this.live()) this.cineMix?.onSonicBoom(e);
+    });
+    // F15: the boom carpet swept over the listener: the N-wave crack right here (no distance delay)
+    ev.on('aerofx.crack', (e) => {
+      if (!this.live()) return;
+      if (this.cineMix && CINE.sonicBoom.enabled) this.cineMix.onSonicBoom({ position: e.position, velocity: ZERO_V3, mach: e.mach });
+      else this.live()?.sonicBoom(e.position, Math.min(1.3, 0.8 + 0.3 * e.overpressure));
     });
     ev.on('bigMoment', (e) => {
       if (this.live() && this.state === 'driving') this.cineMix?.onBigMoment(e);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 642 · 2026-12-17
+Endpoint version: 643 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3152,6 +3152,43 @@ seconds into the clip; else the last moment's { kind, score }), saved, auto, pro
 Filmable scene ("Mega jump, again like TV", ~25 s): `director off; replay auto off; car; teleport jump; turbo 3; gas 5;
 wait 7; replay; wait 13`. With a tanker at the landing: `car; teleport jump; spawn truck.tanker ahead 120; turbo 3; gas 5;
 wait 7; replay; wait 13`. Crash-anything version: `car; gas 3; wait 2; explode; wait 2; replay; wait 12`.
+
+### F15 · Aero effects: contrails & sonic booms
+
+**Aero effects.** Contrails above ~2.2 km, wingtip vortices in humid high-g pulls, vapour cones near Mach 1, sonic
+booms with a ground carpet that shatters windows and knocks people over on low passes. `boompass 45 1.3`,
+`smoke rainbow`, `aero status`.
+
+- **Contrails**: every engine of your plane draws a long white line above ~2.2 km (900 m in snow / tundra or while
+  it snows) with ≥ 30 % thrust; real sky-traffic planes above 1.6 km draw two. They hang for **90 s**, widening from
+  0.6 m to 40 m, drifting with the wind, lit by the sun: **pink / orange at sunset**, dark at night. A jumbo = 4 lines.
+  Trails of a reset / swapped plane keep fading on their own (`contrails clear` removes them).
+- **Wingtip vortices**: pull > 2.5 g (or AoA > 10°) in humid air (rain, wet roads, fog, heavy cloud) → two thin white
+  spirals off the wing tips (1.5 s); any pull over 5.5 g makes them even in dry air. Off on Low quality.
+- **Vapour cone**: Mach 0.88–1.03 (humid air from 0.85; > 5 g above Mach 0.7 in humid air) → a flickering white
+  shroud around the fuselage at the wing. A full-throttle jumbo in humid air shows a faint one.
+- **Sonic boom**: crossing Mach 1 → a shimmer ring snaps off the plane (+ F02's condensation shell) and the double
+  crack (F11). While supersonic the **boom carpet** follows h·cot μ behind on the ground: every 0.25 s a row of 8
+  points (roof or ground) gets overpressure p = (60 / max(h, 30))^0.75 · (M − 1)^0.125. p ≥ 0.15: dust jumps off the
+  roofs, car alarms, people startled · p ≥ 0.3: windows shatter in a running line (glass + D01 impacts) · p ≥ 0.6
+  (≈ below 60 m at Mach 1.2+): whole glass facades blow out and people are knocked flat. When the carpet passes over
+  a camera near the ground you hear the crack right there. The hero (Kestrel) at Mach 1+ and titan-tree tips get the
+  same treatment.
+- **Air-show smoke**: white / red / blue / rainbow smoke from your plane's engines at any altitude (20 s trails).
+- Afterburner shock diamonds glow in the jets' flames (P01).
+
+| Command | Effect |
+|---|---|
+| `boompass 45 1.3` | a Wraith jet comes at the camera from 3 km out, 45 m above the ground, breaking Mach 1 on the way (vapour cone + ring), and passes overhead at Mach 1.3 ~7 s later. `boompass [agl 25..500] [mach 1.05..2]` |
+| `smoke rainbow` · `smoke red` · `smoke off` | air-show smoke from your plane (god menu World → Air → Smoke trails) |
+| `contrails on` · `contrails auto` · `contrails off` · `contrails clear` | always (any plane above 150 m) · altitude rule · never · remove the trails in the sky (god menu World → Air → Contrails) |
+| `aero status` | `{mach, vapour, contrails, booms, carpetHits, carpetRows, gLoad, humid, smoke, mode}` (also `gca.json().features.aero`) |
+| `aero boom` | a sonic boom at your plane / the camera (ring + carpet row below) |
+
+**Filmable scene · the glass wave**: `teleport downtown ground; walk; boompass 45 1.3; cam director; wait 15` — the jet
+streaks in low, the windows of the street burst in a line behind it, alarms start, people drop.
+Sunset lines: `sunset; weather clear; fly jumbo agl 3000; wait 30` (fly level, throttle up; a second camera angle
+shows four pink lines). At 400 m (`boompass 400 1.3`) the street only gets dust and alarms.
 
 ### G01 · God menu
 
@@ -8505,6 +8542,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v643 · 2026-12-17:** Planes above ~2.2 km leave contrails that hang for 90 s (pink at sunset), hard pulls in humid air spin wingtip vortices, jets near Mach 1 wear a vapour cone and the boom's ground carpet shatters windows and knocks people flat on low passes. Try: boompass 45 1.3 on a downtown street, smoke rainbow, or GOD → World → Air → Smoke trails.
 
 - **v642 · 2026-12-17:** Debug leak guard now names despawned fleet vehicles, truck rigs, showroom sites and car debris that stay in memory: run 'mem alive' after a cleanup with ?debug.
 

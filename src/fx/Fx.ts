@@ -21,6 +21,7 @@ import { BLAST } from './blast/config';
 import type { BlastHandle, BlastOpts } from './blast/types';
 import { WaterImpacts } from './water/impact';
 import { FarPlumes, type PlumeInfo, type PlumeOpts } from './FarPlumes';
+import { AeroFx } from './AeroFx';
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './water/types';
 
 /**
@@ -105,6 +106,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   private water: WaterImpacts | null = null;
   /** F10 far plumes (smoke columns on the horizon). */
   private far: FarPlumes | null = null;
+  /** F15 contrails, smoke trails, vortices, vapour cones, boom rings (driven by src/features/aerofx). */
+  private aeroFx: AeroFx | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -163,6 +166,13 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     } catch (err) {
       reportError('[fx] far plumes init failed', err);
       this.far = null;
+    }
+    try {
+      this.aeroFx = new AeroFx(ctx);
+      this.aeroFx.init();
+    } catch (err) {
+      reportError('[fx] aero fx init failed', err);
+      this.aeroFx = null;
     }
 
     const ev = ctx.events;
@@ -311,6 +321,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
     this.kit?.shift(dx, dz);
     this.lights?.shift(dx, dz);
+    this.aeroFx?.shift(dx, dz);
     if (!this.ok) return;
     // Pools/decals/skids live in the root's space (core already shifted the root); cached scene-space state:
     for (const f of this.fires) if (f.active) f.shift(dx, dz);
@@ -334,6 +345,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.water = null;
     this.far?.dispose();
     this.far = null;
+    this.aeroFx?.dispose();
+    this.aeroFx = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -351,6 +364,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       this.far?.update(dt);
     } catch (err) {
       reportError('[fx] far plumes failed', err);
+    }
+    try {
+      this.aeroFx?.update(dt);
+    } catch (err) {
+      reportError('[fx] aero fx failed', err);
     }
     if (!this.ok) {
       this.time += dt;
@@ -627,6 +645,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   get farPlumes(): FarPlumes | null {
     return this.far;
+  }
+
+  /** F15: contrails / smoke trails / vortices / vapour cones / boom rings (null if it failed to start). */
+  get aero(): AeroFx | null {
+    return this.aeroFx;
   }
 
   get blastKit(): BlastKit | null {
