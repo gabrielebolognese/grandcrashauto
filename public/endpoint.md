@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 185 · 2026-12-16
+Endpoint version: 186 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -745,6 +745,38 @@ earlier with any movement key.
   off the grille and roll over the roof.
 - Dome of people (14 s): `ragdoll here 60 40; wait 1; blast nuke ahead 400`: sixty people blown outward in a
   dome at up to ~70 m/s, then raining down around the camera.
+
+### C05 · Birds (animals, part 1)
+
+The sky and the streets have birds now, thousands of them, all drawn in one call and flown on the GPU:
+**starling murmurations** (a dark cloud of up to 2000 birds folding and twisting; one forms at dusk between you and
+the low sun), **gulls** circling over the coast and sitting on the beaches, **V's of geese** crossing the sky by day and
+**pigeons** pecking on city plazas and parks. Ground flocks **burst into the air** when you come close (drive through
+them: the slow ones get hit in a puff of feathers), a horn (H) flushes them. A plane, the hero or anything fast passing
+within 40 m makes a flock **scatter** and re-form. **Explosions knock birds out of the sky** (they tumble down, wings
+flailing, and lie on the ground); the **front of a huge / nuke shockwave sweeps through a murmuration** and knocks it down
+bird by bird (charred black near a nuke). **Bird strike:** fly a plane through a flock and every engine that swallows
+birds rolls 35 % to catch fire (feathers out of the intake, a thump, a short slow-mo); sky-traffic airliners get bird
+strikes too. Herds (cows, horses, sheep…) come with the rest of C05.
+
+| Command | Effect |
+|---|---|
+| `animals flock 1500` · `animals murmuration 800 ahead 400` | a starling murmuration (default 800 birds, 260 m ahead, 90 m up; **at your altitude when you fly**: fly straight into it) |
+| `animals gulls 30` · `animals gulls 20 ground` | gulls circling 38 m up · sitting on the ground (they take off when you come) |
+| `animals geese 25` | a V of geese crossing 600 m in front of you |
+| `animals pigeons 40` · `animals pigeons 40 here` | pigeons on the road 35 m ahead (or right here): drive through them |
+| `… at downtown` · `… at 1200 -800` | any of the above at a place (`places`) or at absolute X Z |
+| `animals knock 120` | the birds within 120 m of the nearest flock's centre fall out of the sky (`at …` / `ahead D` for a spot) |
+| `animals scatter` | every flock bursts and re-forms |
+| `animals list` · `animals clear` · `animals ambient off` | flocks (kind, alive/count, distance, height) · remove all · no ambient bird life |
+| `spawn animals.murmuration` | Spawn → Animals (also `animals.gulls`, `animals.geese`, `animals.pigeons`) |
+
+`gca.json().features.animals` = `{ total, birds, ragdolls, flocks, knocked, strikes, engineFires, list }`.
+Budget: 600 birds (Low) · 1200 (Medium) · 2000 (High), phones × 0.6; one draw call for every bird.
+
+**Scene: the murmuration and the bomb** — `sunset; animals flock 1500 ahead 320; wait 3; shockwave huge ahead 380 air 80; wait 6`
+(wide shot: `director shot wide`). **Scene: bird strike** — `sunset; fly jumbo; animals flock 1800 ahead 900; wait 14`
+(the jumbo flies through the cloud at its own altitude; watch the engines). **Scene: pigeons** — `day; car; animals pigeons 40; gas 3; wait 4`.
 
 ### D01 · Everything breaks (destruction core)
 
@@ -2731,6 +2763,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v186 · 2026-12-16:** Thousands of birds now fill the world: pigeons on city plazas burst into the air when you drive at them, gulls circle the coast, geese fly over in V's and a starling murmuration swirls at dusk. Explosions and big shockwaves knock whole flocks out of the sky, and flying a plane through one can set an engine on fire. Try it: Spawn → Animals, or the command animals flock 1500
 
 - **v185 · 2026-12-16:** The Neon realm gains a 3 km Ring Road floating 55 m up (Teleport > Places > Neon Ring Road drops you on it): drive it, then drop boom to blast a gap and watch the deck fall. Laser fences line the realm roads and snap with sparks when you drive through, and a ringed magenta planet hangs in the night sky.
 

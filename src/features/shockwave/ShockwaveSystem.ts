@@ -768,6 +768,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
           this.ragdolls(w);
           this.plane(w);
           this.sky(w);
+          this.birds(w); // T5 hook (ASK-T8-mxpx12my): C05 flocks
           this.trees(w);
         } catch (err) {
           reportError('[shockwave] front step failed', err);
@@ -914,6 +915,16 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     b.applyImpulse(I, true);
     this.turbT = Math.max(this.turbT, SHOCK.turbTime);
     this.turbK = Math.max(this.turbK, Math.min(1, dv / 15));
+  }
+
+  // T5 hook (ASK-T8-mxpx12my): huge / nuke fronts knock C05 bird flocks out of the sky (strength at the front; the
+  // animals feature early-outs on flock bounds, knocks each bird once, scatters the rest of the flock).
+  private birds(w: Wave): void {
+    if (w.tier !== 'huge' && w.tier !== 'nuke') return;
+    const an = this.ctx.features.animals;
+    if (!an) return;
+    _c.set(w.x, w.y, w.z);
+    an.knockFlocks(_c, w.r, Math.max(0.05, this.strength01(w, w.r)));
   }
 
   /** P04 sky traffic inside a big shell: hard enough and the airliner is knocked out of the sky, tumbling. */

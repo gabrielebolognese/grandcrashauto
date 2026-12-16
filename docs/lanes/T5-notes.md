@@ -169,6 +169,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   **S07 / S12 must use it:** chain sites `chain:<siteKey>` ('chain' while nodes explode, 'fire' while burning,
   label `Refinery · 12/40`); launch sites `rocket:<siteKey>` kind 'rocket', label `T-42` (countdown from T-60) /
   `LIFT-OFF` / climbing; explosions themselves already ring on the map (explosion / blast / damage.destroyed events).
+- **C05 birds slice (ASK-T8-mxpx12my)** (`src/features/animals/`, feature `animals`, slot postVehicle,
+  `ctx.features.animals`: `knockFlocks(centerLOCAL, r, strength01)` · `scatterFlocks` · `addFlock` · `removeFlock` ·
+  `flocks()` · `birds`). `birdMath.ts` = the flight function TWICE (GLSL + TS mirror, keep them op-for-op identical):
+  murmuration (warped twisting ball), circling gulls / pigeons, goose V's, ground blend (flushT/landT), 3 scatter
+  burst slots (2 s apart so a reused slot has faded). `Birds.ts`: ONE InstancedBufferGeometry draw (CAP 2400 slots,
+  contiguous range per flock, ≤ 8 flocks = 8 vec4 uniform arrays), MeshLambertMaterial + onBeforeCompile, pixel-size
+  floor (uPixK) so far murmurations stay visible; mesh `noOriginShift` (centres shift on the CPU, fallen birds are
+  ABSOLUTE in aKnockA). Knock = per-bird CPU eval → ballistic fall with drag written once to aKnockA/B (landing time by
+  bisection from the apex on a 5×5 ground grid per flock), lie `lieSeconds`, fade. Sweeps (player segment / sky planes)
+  hit birds; engines that swallow birds roll `strikeChance` (player: `planes.explodeEngine(info.index)`, sky:
+  `skyTraffic.damage(id, part)`), slow-mo + toast. `AnimalsSystem.ts`: explosion → knock (r×3+5) + startle (r×25+150),
+  horn flushes, ambient (pigeons on plazas/parks, beach gulls, coast gulls via oceanDistance probes, dusk murmuration
+  toward the sun, geese V's every ~150 s). F02 hook: `ShockwaveSystem.birds(w)` (huge / nuke, every fixed step).
+  Commands `animals …` (alias `birds`), spawnables `animals.*`, god World → Animals, Codex C05 "Birds", state
+  `features.animals`. The rest of C05 (herds, quad ragdolls, chickens, stampedes) is still to do: same feature folder,
+  add `Herds.ts` beside `Birds.ts`; keep the `animals` command (herd/stampede currently answer "not yet").
 
 ## Gotchas
 - Headless logic harness (no browser, cheap): `.smoke/r04h/` (gitignored): `harness.ts` (real city), `pileup.ts`
@@ -212,6 +228,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S02-b: our own fade around P01's startAt (not its `opts.fade`): the pose must be computed at full black.
 
 ## Follow-ups
+- C05 birds: murmurations could roost in trees at night (terrain scatter query); chickens + coop burst need S03.
 - R04: switch to V01 fleet batches/spawn, D01 registration, F11 honk audio (listen to `traffic.honk`), C08 drivers
   bailing out, V03 semis for "drive against the flow"; country roads use MIX_HIGHWAY (semis on lanes 3.4 m wide).
 - W05 landing: if `sitesInRect` / `structureType(s)` move out of `src/features/structures/lattice.ts`, repoint the
