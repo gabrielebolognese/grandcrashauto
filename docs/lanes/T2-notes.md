@@ -855,3 +855,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `spawn.spawnItem` so U repeats at the crosshair. Chaos entry 'skyrain' (minLevel 3). Command `rain` (alias skyrain).
   Not done: C04 "point / run for cover" anims (only `hear`), F11 Doppler (own synth moo), real jumbo fuselage finale
   (giant ×4 double-decker + huge blast instead), the y02 scenario script (build-don't-test rule).
+
+- **Y13 damage counter** (feature `src/features/damagecounter/`, name 'damagecounter', ids ['Y13'], slot postCamera,
+  `ctx.features.damagecounter: DamageCounterApi` {on, total, lastCrash, counts, chain, fanfares, setOn, reset, add};
+  config `CONFIG.features.damagecounter` (`DC`: values / ships / combo / milestones / receipt / roll / rate); save
+  `damagecounter` {on, total, counts, receipt, compact, fanfares}, written ≤ every 3 s). Counts ONLY while on (off by
+  default). `Tally.ts` (total, tickers cars/buildings/planes/people/cows, CHAIN window 1.5 s, crash subtotal = burst with
+  < 4 s gaps, leaky $/s rate, `crossed` milestone indices, 64-slot ring merged by label within the 8 s window),
+  `CounterView.ts` (+ css: digits as 24 spans, ≤ 15 Hz writes, sp0/sp1 + jmp0/jmp1 alternating animations restart
+  without reflow, gold/red tiers, compact pill on is-touch / is-mobile / < 640 px with tap = tickers 4 s, receipt card
+  (innerHTML only when shown) + stamp, 36 pooled confetti), `Sound.ts` (brass fanfare, stamp thump, ka-ching ≥ $50M a
+  frame), `DamageCounter.ts` (listeners). Pricing: D01 `damage.hit` = (damage ?? impulse × D01 kindScale) × hpShare ×
+  reached × $/HP (cap hitCap); `damage.destroyed` by kind (vehicle size < 3.4 car / < 5.5 truck / bus; a vehicle within 4 m
+  of your car = "Your car", deduped with the `explosion` path via `carDead`), D02 `citydamage.collapse`, `giantFall`,
+  `traffic.crash`, `skytraffic.down`, your plane's `planeExplosion` (≤ 80 m from planes.state), `ships.sunk`,
+  `ragdollLaunched` (npcHit when no C03), `animals.hit`, flips = upsideDown edge; no-D01 fallbacks (impact / explosion /
+  parkedCarHit / propHit). UFO / kaiju: GUESSED event names `ufo.defeated|destroyed`, `kaiju.defeated|down` (TODO when
+  Y04 / Y05 land). Receipt: bigMoment ≥ 1.5 → after 1.1 s, else a crash ≥ $2M going quiet 1.6 s; rec mode hides it unless
+  `counter receipt on`. Milestones → `damagecounter.milestone` event (F14 can answer; our brass plays meanwhile), F06
+  ticker push ≥ $100M (duck-typed `features.chaos.tickerUi`). Emits `damageTally` once per frame (payload REUSED).
+  Commands `counter on|off|reset|receipt …|compact …|add N label`; god World → Damage counter; Codex Y13.
