@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leakWatch } from '../../core/leakWatch';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { G, groups } from '../../core/Physics';
@@ -275,7 +276,7 @@ export class Roadblocks {
       const a = -32 + 16 * k;
       b.props.push({ kind: 1, ax: x + tx * a + rx * l, ay: y, az: z + tz * a + rz * l, yaw: Math.random() * 6, body: null, slot });
     }
-    this.blocks.push(b);
+    this.blocks.push(leakWatch.track(b, 'police.roadblock'));
     this.dirty = true;
     this.ctx.events.emit('toast', { text: '🚧 Roadblock ahead!' });
     return `roadblock ${d} m ahead: ${b.cars.length} units, ${nB} barriers, ${nC} cones`;
@@ -449,6 +450,7 @@ export class Roadblocks {
     for (const u of b.cars) if (!u.removed && u.role === 'block') this.squad.release(u, false);
     for (const h of b.buses) if (h.alive && !this.squad.inView(h.position.x, h.position.y, h.position.z, 300)) h.despawn();
     b.buses.length = 0;
+    leakWatch.released(b);
     this.dirty = true;
   }
 

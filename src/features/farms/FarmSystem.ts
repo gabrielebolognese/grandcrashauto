@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { leakWatch } from '../../core/leakWatch';
 import { reportError } from '../../core/debugOverlay';
 import type { TaskHandle } from '../../core/Tasks';
 import type { GameContext } from '../../game/contracts';
@@ -278,7 +279,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
   private buildFarm(s: FarmSite): void {
     try {
       const L = layoutFarm(s, CONFIG.game.seed);
-      const farm = new Farm(this, s, L);
+      const farm = leakWatch.track(new Farm(this, s, L), 'farms.farm');
       farm.build();
       this.farms.set(s.key, farm);
       this.list.push(farm);
@@ -299,6 +300,7 @@ export class FarmSystem implements FeatureSystem, FarmHost {
       reportError('[farms] dispose failed', err);
     }
     this.farms.delete(farm.key);
+    leakWatch.released(farm);
     const k = this.list.indexOf(farm);
     if (k >= 0) this.list.splice(k, 1);
     this.marks.clear(`farm:${farm.key}`);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import type { TaskHandle } from '../../core/Tasks';
 import { len2 } from '../../core/math';
 import type { GameContext, LampSink } from '../../game/contracts';
@@ -425,6 +426,7 @@ export class TownSystem implements FeatureSystem {
       this.registerLots(t);
       // the water tower (D03 topple → flood)
       if (L.tower) t.tower = new TownTower(this, t);
+      leakWatch.track(t, 'towns.town');
       this.towns.set(s.key, t);
       this.list.push(t);
       this.stats.builds++;
@@ -854,6 +856,7 @@ export class TownSystem implements FeatureSystem {
       reportError('[towns] drop failed', err);
     }
     this.towns.delete(t.key);
+    leakWatch.released(t);
     const k = this.list.indexOf(t);
     if (k >= 0) this.list.splice(k, 1);
     this.stats.drops++;

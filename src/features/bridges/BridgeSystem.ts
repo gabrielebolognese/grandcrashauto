@@ -19,6 +19,7 @@ import { ROPE_N, Ropes } from './Ropes';
 import { len2 } from '../../core/math';
 import { addUpdateRange } from '../../core/nogc';
 import { earthHidden } from '../../world/flat';
+import { leakWatch } from '../../core/leakWatch';
 
 /** Segment kinds of a section: a deck piece, a pier (drawn by this chunk), a pier of a neighbour chunk (invisible copy:
  * it breaks when the real one does), a land / pylon support (invisible, never breaks). */
@@ -205,6 +206,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     cu.sections.length = 0;
     cu.saved.clear();
     bc.user = null;
+    leakWatch.released(cu);
   }
 
   // ───────────────────────────── registration ─────────────────────────────
@@ -212,7 +214,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     const col = this.ctx.collapse;
     if (!col || bc.user) return;
     const cu: ChunkUser = { sections: [], runs: scanRuns(bc), saved: new Map(), cables: new Set() };
-    bc.user = cu;
+    bc.user = leakWatch.track(cu, 'bridges.chunk');
     const plan = bc.plan;
     const list: number[] = [];
     for (let ri = 0; ri < plan.runs.length; ri++) {

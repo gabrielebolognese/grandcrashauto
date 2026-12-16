@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import { hashString } from '../../core/rng';
 import type { FireHandle, GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
@@ -334,6 +335,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     // the memo as it is now (`chain burn` may have written one while this site was building)
     const late = this.memory.get(s.key);
     if (late && late.gone.length === L.nodes.length) this.applyMemo(s, late);
+    leakWatch.track(s, 'chain.site');
     this.sites.set(s.key, s);
     this.list.push(s);
     this.stats.sites = this.sites.size;
@@ -421,6 +423,7 @@ export class ChainSystem implements FeatureSystem, ChainApi {
       s.slots[i] = -1;
     }
     s.root.removeFromParent();
+    leakWatch.released(s);
     // a burning site keeps its fire mark on the map after it unloads (the burn memory refreshes it)
     if (!this.memory.get(s.key)?.markOn) this.marks.clear(`chain:${s.key}`);
     if (this.sites.get(s.key) === s) {

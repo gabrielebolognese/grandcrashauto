@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
@@ -134,6 +135,7 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
     if (old) this.drop(old);
     const a = this.make(kind, site);
     if (!a) return null;
+    leakWatch.track(a, `arenas.${kind}`);
     let done = false;
     try {
       this.ctx.engine.scene.add(a.root);
@@ -152,6 +154,7 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
       if (!done) {
         try {
           a.dispose();
+          leakWatch.released(a);
         } catch (err) {
           reportError('[arenas] abandoned build dispose failed', err);
         }
@@ -172,6 +175,7 @@ export class ArenaSystem implements FeatureSystem, ArenaHost, ArenasApi {
     } catch (err) {
       reportError('[arenas] dispose failed', err);
     }
+    leakWatch.released(a);
   }
 
   // ─────────────────────────────── host ───────────────────────────────

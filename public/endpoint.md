@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 648 · 2026-12-17
+Endpoint version: 649 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8625,6 +8625,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v649 · 2026-12-17:** Debug: traffic cars, airports, towns, farms, bases, arenas, chain sites, bridges and police roadblocks/scenes are now named by the leak guard; run 'cleanup' then 'mem alive' with ?debug to see any survivors.
 
 - **v648 · 2026-12-17:** Base air-defence turrets can now launch real heat-seeking SAMs at airliners within 6 km and at you once the base is alerted; flares (H) decoy them. Try it: command 'sam here' drops a hostile SAM site 1.2 km ahead.
 

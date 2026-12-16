@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leakWatch } from '../../core/leakWatch';
 import { lookAppearance } from '../../npc/appearance';
 import { Rng } from '../../core/rng';
 import { warmMaterials } from '../../core/warm';
@@ -163,7 +164,7 @@ export class Emergency {
       k++;
     }
     if (!sc.units.length) return 'error: no road to come from';
-    this.scenes.push(sc);
+    this.scenes.push(leakWatch.track(sc, 'police.scene'));
     this.cool = E.cooldown;
     this.dispatched++;
     ctx.events.emit('police.emergencyDispatched', { position: p.clone() });
@@ -203,6 +204,7 @@ export class Emergency {
           this.leave(u, sc);
         }
         this.scenes.splice(i, 1);
+        leakWatch.released(sc);
       }
     }
     this.water(dt);
@@ -482,6 +484,7 @@ export class Emergency {
     for (const sc of this.scenes) {
       for (const c of sc.crews) if (c.h.alive) c.h.dispose();
       sc.crews.length = 0;
+      leakWatch.released(sc);
     }
     this.scenes.length = 0;
   }

@@ -836,6 +836,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `sys.caps` → `fstate traffic` / `gca.json().features.traffic.caps`. Not mapped onto `quality.current.trafficCap`
   (different meaning: R04 cars are mostly instanced silhouettes, not bodies).
 
+- **Z08 leak guard (ASK-T1-mxqr8ewd)**: `leakWatch.track/released` (core/leakWatch, no-op without ?debug/?leak) on
+  every big despawnable T5 object: `traffic.car` (physics slot; pooled slots stay "in use", released only when the
+  budget drops one for good / dispose), `airports.site|siteMesh|apron|stand|plane`, `towns.town`, `farms.farm`,
+  `bases.base`, `arenas.<kind>`, `chain.site`, `bridges.chunk` (ChunkUser), `police.roadblock`, `police.scene`.
+  New despawnable things: add the same pair. Check: `cleanup` then `mem alive`.
 - **Z07-b phone tris (ASK-T1-mxqq4s1m, city-drive downtown: world 113–129k, airports 23 draws / 58k)**:
   - World: the city highway ring (34k tris, 2 city-wide meshes always drawn) is now 2 `BatchedMesh`es of 128 m cells
     (`GeoBuilder.splitCells`, `World.cellBatch`): per-cell frustum culling on every tier + phones hide cells beyond

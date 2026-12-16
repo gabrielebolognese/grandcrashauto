@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RAPIER, G, groups, type ColliderTag } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import type { TrackOptions } from '../../core/PhysicsBudget';
+import { leakWatch } from '../../core/leakWatch';
 import { TRAFFIC } from './config';
 import { CRUSH, KINDS } from './kinds';
 import { F_ALIVE, F_BRAKE, F_CHAR, F_CURVE, F_HAZARD, F_IND_L, F_IND_R, F_KIN, F_LC, F_PANIC, F_PHYS, F_REVERSE, F_WRECK, type TrafficSim } from './TrafficSim';
@@ -125,6 +126,7 @@ export class TrafficPhysics {
       );
       s = { body, col, car: -1, dynamic: false, rest: 0, age: 0, track: null };
       s.track = this.trackOpts(s);
+      leakWatch.track(s, 'traffic.car'); // Z08: pooled slots stay in use; released when dropped for good
     }
     this.shape(s, i);
     s.body.setEnabled(true);
@@ -264,6 +266,7 @@ export class TrafficPhysics {
           this.carSlot[this.slots[k].car] = k;
         }
         this.slots.pop();
+        leakWatch.released(s);
         this.sim.flags[i] &= ~F_KIN;
         this.sim.remove(i); // towed: drops the visual (render.release) and the leak / fire
       },
@@ -723,6 +726,7 @@ export class TrafficPhysics {
     for (const s of [...this.slots, ...this.pool]) {
       this.colToCar.delete(s.col.handle);
       physics?.removeBody(s.body);
+      leakWatch.released(s);
     }
     this.slots.length = 0;
     this.pool.length = 0;

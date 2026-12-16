@@ -23,6 +23,7 @@ import type { AirportGeo } from '../../world/render/airportGeo';
 import type { TaskHandle } from '../../core/Tasks';
 import { len2 } from '../../core/math';
 import { leaveFlatWorld } from '../../world/flat';
+import { leakWatch } from '../../core/leakWatch';
 
 /**
  * S02 runtime: streams the airport sites around the focus (pure placement in gen.ts), builds the nearest ones
@@ -667,6 +668,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.geo = null;
     rt.renderer = r;
     r.group.name = `airport-${s.id}`;
+    leakWatch.track(r, 'airports.site');
+    leakWatch.track(r.group, 'airports.siteMesh'); // Z08: detached = released
     while (!r.buildStep()) yield;
     // placed when it joins the scene (core shifts top-level children on originShift from then on)
     const off = this.ctx.origin.offset;
@@ -691,6 +694,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     yield;
     const sid = rt.site.id;
     if (rt.body) rt.apron = new ApronLife(this.ctx, rt.model, rt.body, rt.site.ax, rt.site.az, rt.site.name, (what, ax, az) => this.burn(sid, what, ax, az));
+    if (rt.apron) leakWatch.track(rt.apron, 'airports.apron');
     yield;
     // the silhouettes give way stand by stand: hidden once the first real plane is in (≤ 1 frame of overlap)
     let first = true;
@@ -715,6 +719,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     for (const sp of rt.statics) this.disposeStatic(sp);
     rt.statics.length = 0;
     rt.apron?.dispose();
+    leakWatch.released(rt.apron);
     rt.apron = null;
     this.ctx.physics.removeBody(rt.body);
     rt.body = null;
@@ -734,6 +739,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     rt.wrecked.clear();
     if (rt.renderer) {
       rt.renderer.dispose();
+      leakWatch.released(rt.renderer);
       rt.renderer = null;
       this.ctx.events.emit('airports.unloaded', { id: rt.site.id });
     }
@@ -824,6 +830,8 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     }
     const sp: StaticPlane = { stand: st, idx, siteId: rt.site.id, type, visual, body: null, hidden: false, lod: -1, length: Math.max(8, visual.dims.length), handle: null, destroyed: false };
     visual.root.name = `airport-${rt.site.id}-${type}`;
+    leakWatch.track(sp, 'airports.stand');
+    leakWatch.track(visual.root, `airports.plane`); // Z08: detached = released
     try {
       visual.setLights({ nav: false, strobe: false, beacon: false, landing: false });
     } catch {
@@ -890,6 +898,7 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
       }
       sp.visual = null;
     }
+    leakWatch.released(sp);
     if (this.flown === sp) this.flown = null;
     if (this.injected === sp) this.injected = null;
   }

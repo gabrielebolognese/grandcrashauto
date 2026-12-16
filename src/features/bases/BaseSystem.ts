@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { CELL, airportCellKnown, airportSiteAtCell, airportSiteById, airportsNear } from '../airports/gen';
@@ -110,6 +111,7 @@ export class BaseSystem implements FeatureSystem {
       this.sam,
       (base, t) => this.onLaunch(base, t),
     );
+    leakWatch.track(b, 'bases.base');
     this.bases.set(id, b);
     const g = b.build();
     this.ctx.tasks.enqueue('bases', () => {
@@ -127,6 +129,7 @@ export class BaseSystem implements FeatureSystem {
     const b = this.bases.get(id);
     if (!b) return;
     b.dispose();
+    leakWatch.released(b);
     this.bases.delete(id);
   }
 
