@@ -303,6 +303,37 @@ function pyramidCmd(args: string[], _raw: string, ctx: GameContext): string {
   ].join('\n');
 }
 
+function whaleCmd(args: string[], _raw: string, ctx: GameContext): string {
+  if (!sys) return 'error: the neon realm is not running';
+  const sub = args[0] ?? 'status';
+  const r = realmFrom(ctx);
+  if (!r) return 'error: no neon realm found (biome go neon)';
+  const w = sys.whales.locate(r.x, r.z);
+  if (!w) return 'error: no hologram whale near (they swim above the neon realm)';
+  const p = focusAbs(ctx);
+  if (sub === 'go' || sub === 'goto' || sub === 'tp') {
+    // 1.4 km off its flank, at its altitude, looking at it
+    const hr = (w.heading * Math.PI) / 180;
+    const fx = Math.sin(hr);
+    const fz = -Math.cos(hr);
+    const x = w.x - fz * 1400 + fx * 500;
+    const z = w.z + fx * 1400 + fz * 500;
+    const heading = Math.round(((Math.atan2(w.x - x, -(w.z - z)) * 180) / Math.PI + 360) % 360);
+    let g = 0;
+    try {
+      g = ctx.world.groundHeightAt(x - ctx.origin.offset.x, z - ctx.origin.offset.z);
+    } catch {
+      g = 0;
+    }
+    const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl ${Math.max(50, Math.round(w.y - g))} heading ${heading}`);
+    if (rep.startsWith('error')) return rep;
+    return `🐋 a 1 km hologram whale ${km(1500)} ahead, ${Math.round(w.y)} m up, swimming at heading ${Math.round(w.heading)}° · fly through it and it glitches apart (back in 20 s)`;
+  }
+  return `🐋 nearest hologram whale ${km(Math.hypot(w.x - p.x, w.z - p.z))} away, ${Math.round(w.y)} m up · drawn ${sys.whales.list.length} · glitched ${sys.whales.glitches} · whale go`;
+}
+
+registerAgentCommand('whale', whaleCmd, 'whale [go] · hologram whales (B23): 1 km wireframe whales swimming 400–900 m above the neon realm; go = 1.4 km off the nearest one\'s flank at its altitude, facing it (fly through it: it glitches apart, reassembles 20 s later)', { feature: NAME, aliases: ['whales'] });
+
 registerAgentCommand('pyramid', pyramidCmd, 'pyramid [go [grand] | break [grand]] · neon pyramids (B23): the nearest one, a jump to a viewpoint in front of it (from the north: the retro sun behind it; grand = the 1.2 km Neon Grand Pyramid), or shatter it into glowing sticks', { feature: NAME, aliases: ['pyramids'] });
 
 registerAgentState(NAME, () => sys?.state() ?? null);

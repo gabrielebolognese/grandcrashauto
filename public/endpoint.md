@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 178 · 2026-12-16
+Endpoint version: 179 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -615,6 +615,14 @@ shader compile). The world clock keeps running: `time 12:00` in the realm still 
   a burnt crater in the grid, and a moment of slow-mo when you are close. Also **neon arches** (300 m) and
   **floating rings** (200 m, slowly turning, 120–320 m up): fly through a ring and it flares white with a chime
   (`💫 RING ×n`).
+- **Hologram whales:** 1 km wireframe whales swim slowly 400–900 m above the realm (one per ~7.5 km, in their
+  district's colour, tail strokes, a scan band sweeping nose to tail). Fly through one — or blow something up next to
+  it — and it **glitches apart** into drifting, flickering lines (your screen glitches with it), then reassembles 20 s
+  later.
+- **Light trails:** in the realm you leave a 10 s ribbon of light (a glowing wall behind cars and anything on the
+  ground, a flat light sheet between the wingtips of a plane), and so do the nearest traffic cars (4 / 8 / 13 trails
+  on Low / Medium / High); each piece takes the colour of the district it was laid in.
+- Floating light motes take the colour of the district you are in.
 - **Landmarks** (one set per ~24 km of realm): the **Neon Grand Pyramid** (1.2 km, five colour tiers stacked pink →
   green → cyan → orange → ultraviolet, a white-hot spike on top), the **Sun Gate** 4 km west of it (a 460 m nested
   pink/orange/gold arch: from its viewpoint 1.3 km north you look south through it at the retro sun) and the
@@ -632,13 +640,15 @@ Commands:
 - Targets for `fly … target …` / `target …` (when a neon realm is within ~30 km): `pyramid` (the biggest one within
   4 km, aimed at a third of its height), `grand pyramid`, `sun gate`, `lightwell`, `ring`. Example (the jumbo strike):
   `biome go neon agl 600; district pink; fly jumbo agl 300 speed 160 target pyramid in 12; cam director; wait 20`.
+- `whale` → the nearest hologram whale; `whale go` → 1.4 km off its flank at its altitude, facing it (then
+  `fly viper` / keep flying straight through it). Recipe: `biome go neon; whale go; fly viper speed 200; wait 15`.
 - `neon` → realm status (district, sky weight, beat, drops, burns); `neon sky on|off|auto` (on = eternal night
   anywhere, for filming), `neon bpm <30..240>`, `neon burns clear`.
 - State: `gca.json().features.neon` → `{ sky, district, beat, bpm, drops, wave, burns, skyMode }`;
   `gca.json().features.world.biome === 'neon'` and `.district` = the colour under you (`'pink'` …).
 - Places (Teleport → Places/Biomes): `neon.district.pink|green|cyan|orange|uv` ("Neon realm · Synth Pink district" …),
   `neon.grandPyramid` (Neon Grand Pyramid), `neon.sunGate` (Sun Gate), `neon.lightwell` (Lightwell).
-- `gca.json().features.neon.kit` → `{ items, tubes, bodies, rings, solid, broken, shattered, sticks, ringPasses }`.
+- `gca.json().features.neon.whales` (drawn) / `.whaleGlitches`; `gca.json().features.neon.kit` → `{ items, tubes, bodies, rings, solid, broken, shattered, sticks, ringPasses }`.
 
 Filmable scene — "Border snap at noon": `time 12:00; weather clear; biome go neon agl 400; wait 4; district pink;
 wait 3; drop boom; wait 6` (noon sky turns to eternal night, then a pink district, a neon blast, the grid rippling out
@@ -2676,6 +2686,8 @@ Example: `perf reset; spawn tanker; wait 3; perf hitches`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v179 · 2026-12-16:** In the Neon realm, 1 km wireframe whales now swim overhead: fly through one (whale go) and it glitches apart, reassembling 20 s later. You and nearby traffic leave 10-second ribbons of light coloured by each district.
 
 - **v178 · 2026-12-16:** Water is everywhere now: mountain lakes at any altitude get the real ocean surface (waves, glitter, turquoise shallows) and rivers count as water. Hit water fast and the car skips like a stone, floats nose-up 4 s, then sinks in bubbles; try 'shore lake speed 45' or the 'water' command.
 

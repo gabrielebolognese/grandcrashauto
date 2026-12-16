@@ -11,6 +11,9 @@ import { NeonBurn } from './burn';
 import { NEON_CFG } from './config';
 import { NeonGlitch } from './glitch';
 import { NeonKit } from './kit';
+import { NeonTrails } from './trails';
+import { NeonWhales } from './whales';
+import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { NeonSky } from './sky';
 
 /**
@@ -23,6 +26,8 @@ declare module '../../core/events' {
   interface GameEvents {
     /** B23: the bass drop (an explosion ≥ 30 m in the neon realm, or the `drop` command). LOCAL position. */
     'neon.drop': { position: THREE.Vector3; size: number };
+    /** B23: a hologram whale glitched apart (you flew through it / a blast next to it); it reassembles in 20 s. */
+    'neon.whale': { key: string; near: boolean };
   }
 }
 
@@ -48,6 +53,8 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
   readonly glitch: NeonGlitch;
   readonly burn: NeonBurn;
   readonly kit: NeonKit;
+  readonly whales: NeonWhales;
+  readonly trails: NeonTrails;
   drops = 0;
   /** The realm is within ~9 km (structures stream in): refreshed every second. */
   near = false;
@@ -69,6 +76,8 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.glitch = new NeonGlitch(ctx);
     this.burn = new NeonBurn(ctx);
     this.kit = new NeonKit(ctx);
+    this.whales = new NeonWhales(ctx);
+    this.trails = new NeonTrails(ctx);
     this.isNeonSky = BIOMES.map((d) => (d.sky as { preset?: string } | undefined)?.preset === 'neon');
     this.isGrid = BIOMES.map((d) => d.groundStyle === 'grid');
   }
@@ -85,10 +94,23 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.sky.init();
     this.glitch.init();
     this.kit.init();
+    this.whales.init();
+    this.trails.init();
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier === 'nuke' ? 1 : e.tier === 'huge' ? 0.95 : e.tier === 'medium' ? 0.8 : 0.6, true)),
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius, 0.8, false)),
+      ev.on('neon.whale', (e) => {
+        if (!e.near) return;
+        // the screen glitches with it when it happens around you
+        this.glitch.fire(0.55);
+        this.ctx.events.emit('toast', { text: '🐋 HOLOGRAM WHALE GLITCHED · it reassembles in 20 s' });
+        try {
+          this.ctx.audio.ui('toggle');
+        } catch {
+          /* audio locked */
+        }
+      }),
     );
   }
 
@@ -124,6 +146,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       this.lastBlastPos.copy(pos);
     }
     if (this.sky.weight < 0.05 && !this.realmAt(pos.x, pos.z)) return;
+    if (radius >= 15) this.whales.blastAt(pos, radius);
     // grid burn: blasts near the ground
     let ground = pos.y;
     try {
@@ -197,7 +220,11 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       }
       this.near = w > 0 || this.sky.weight > 0.01 || NEON_CFG.sky === 'on';
     }
-    this.kit.update(dt, this.near || this.sky.weight > 0.01, this.beat.surge);
+    const active = this.near || this.sky.weight > 0.01;
+    this.kit.update(dt, active, this.beat.surge);
+    this.whales.update(dt, active, this.kit.viewDistance());
+    this.trails.update(dt, this.sky.weight > 0.3);
+    this.tintMotes();
     // grid pattern phase: origin offset mod 3200 m in doubles (exact across shifts, no float32 loss far out)
     const o = this.ctx.origin.offset;
     NEON_UNIFORMS.uNeonOrigin.value.set(((o.x % 3200) + 3200) % 3200, ((o.z % 3200) + 3200) % 3200);
@@ -217,6 +244,18 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     } else W.w = 0;
   }
 
+  private moteDistrict = -1;
+  /** The realm's floating light motes take the colour of the district you are in (env re-fades them on a change). */
+  private tintMotes(): void {
+    if (this.sky.weight < 0.5) return;
+    const D = this.sky.districtEdge > 120 ? this.sky.district : this.moteDistrict;
+    if (D === this.moteDistrict || D < 0) return;
+    this.moteDistrict = D;
+    const i = biomeIndexOf('neon');
+    const def = i >= 0 ? BIOMES[i] : null;
+    if (def?.particles) def.particles.color = NEON_DISTRICT_COLORS[D];
+  }
+
   uiUpdate(realDt: number): void {
     this.glitch.update(realDt);
   }
@@ -232,6 +271,8 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       wave: this.wave.on ? Math.round(this.wave.t * NEON_CFG.waveSpeed) : null,
       burns: this.burn.count,
       kit: this.kit.stats(),
+      whales: this.whales.list.length,
+      whaleGlitches: this.whales.glitches,
       skyMode: NEON_CFG.sky,
       seed: CONFIG.game.seed,
     };
@@ -245,6 +286,8 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     this.burn.dispose();
     this.beat.dispose();
     this.kit.dispose();
+    this.whales.dispose();
+    this.trails.dispose();
     NEON_UNIFORMS.uGridWave.value.w = 0;
   }
 }

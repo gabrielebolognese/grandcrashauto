@@ -93,6 +93,8 @@ export class NeonSky {
   /** Camera district (smoothed tint, linear). */
   readonly tint = new THREE.Color(0xff2fa0);
   district = 0;
+  /** Distance from the camera to its district's border (m). */
+  districtEdge = 0;
   private readonly sun: THREE.Mesh;
   private readonly sunMat: THREE.ShaderMaterial;
   private readonly isNeon: boolean[];
@@ -196,6 +198,7 @@ export class NeonSky {
     const o = this.ctx.origin.offset;
     const d = neonDistrictAt(cam.position.x + o.x, cam.position.z + o.z, this.D, CONFIG.game.seed);
     this.district = d.index;
+    this.districtEdge = d.edge;
     this.tmp.setRGB(d.r, d.g, d.b, THREE.SRGBColorSpace);
     this.tint.lerp(this.tmp, 1 - Math.exp(-Math.max(0, realDt) / 1.2));
 
