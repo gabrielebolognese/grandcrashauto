@@ -15,6 +15,7 @@ import { columnOf, GIANT_MODELS, type GiantColumn, type GiantModel } from './mod
 import { newInfo, sampleTerrain } from '../gen/height';
 import { len2, len3 } from '../../core/math';
 import '../sites/lattice'; // W05: the landmark lattice rides this runtime (registers itself as the extra site source)
+import { LM_RUIN } from '../sites/models';
 
 const INFO = newInfo();
 
@@ -131,6 +132,95 @@ interface ModelRT {
   queued: boolean;
   /** Model-space bounding sphere (union of the built bands): per-instance frustum culling of mid / far. */
   sphere: THREE.Sphere | null;
+  /** W05-b · a landmark ('lm.*'): its mid / far bands live in the shared landmark batches (geometry id per band). */
+  lm: boolean;
+  batchGeo: number[];
+}
+
+/** A hidden warm-up BatchedMesh (disposed with the runtime). */
+class LmBatchRef {
+  constructor(private m: THREE.BatchedMesh) {}
+  dispose(): void {
+    this.m.removeFromParent();
+    this.m.dispose();
+  }
+}
+
+/**
+ * W05-b · ONE BatchedMesh per band (mid / far) for every landmark model ('lm.*') + the ruin stump: 2 draw calls instead
+ * of up to 2 per landmark type in view. Same material (and band uniforms) as the per-model InstancedMeshes; the
+ * instance data rides the batching colour (giant material: r = tint, g = glow + 4 × force, b / a = clip lo / hi).
+ * Instances are rewritten from scratch on every refresh (geometry id swapped in place, the rest hidden).
+ */
+class LmBatch {
+  readonly mesh: THREE.BatchedMesh;
+  private used = 0;
+  private alloc = 0;
+  private verts = 0;
+  private maxVerts: number;
+  tris = 0;
+  constructor(
+    mat: THREE.Material,
+    readonly cap: number,
+    verts: number,
+    name: string,
+  ) {
+    this.maxVerts = verts;
+    const m = new THREE.BatchedMesh(cap, verts, 0, mat);
+    m.perObjectFrustumCulled = false; // the far squash draws past the camera's far plane: refresh() culls by side planes
+    m.sortObjects = false;
+    m.frustumCulled = false;
+    m.visible = false;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.name = name;
+    m.userData.owner = 'giants';
+    this.mesh = m;
+  }
+  /** Copy a band geometry in (grows the buffers when needed); returns its geometry id. */
+  add(geo: THREE.BufferGeometry): number {
+    const n = geo.getAttribute('position').count;
+    if (this.verts + n > this.maxVerts) {
+      this.maxVerts = Math.max(this.maxVerts * 2, this.verts + n);
+      this.mesh.setGeometrySize(this.maxVerts, 0);
+    }
+    const id = this.mesh.addGeometry(geo);
+    this.verts += n;
+    return id;
+  }
+  begin(): void {
+    this.used = 0;
+    this.tris = 0;
+  }
+  put(geoId: number, m: THREE.Matrix4, tint: number, glow: number, force: number, lo: number, hi: number, tris: number): number {
+    if (this.used >= this.cap || geoId < 0) return -1;
+    const i = this.used++;
+    const B = this.mesh;
+    if (i >= this.alloc) {
+      B.addInstance(geoId);
+      this.alloc++;
+    } else {
+      B.setGeometryIdAt(i, geoId);
+      B.setVisibleAt(i, true);
+    }
+    B.setMatrixAt(i, m);
+    B.setColorAt(i, _v4.set(tint, glow + (force > 0.5 ? 4 : 0), lo, hi));
+    this.tris += tris;
+    return i;
+  }
+  /** Hide what this refresh didn't use; true when it draws. */
+  end(): boolean {
+    for (let i = this.used; i < this.alloc; i++) this.mesh.setVisibleAt(i, false);
+    this.mesh.visible = this.used > 0;
+    return this.used > 0;
+  }
+  get count(): number {
+    return this.used;
+  }
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+  }
 }
 
 interface Site {
@@ -217,6 +307,8 @@ interface Broken {
   dirX: number;
   dirZ: number;
   theta: number;
+  /** W05-b · performance.now() of the break (fresh ruins glow). */
+  at?: number;
 }
 
 const BANDS = 3;
@@ -249,6 +341,9 @@ const _rp = new THREE.Vector3();
 const _p0 = new THREE.Vector3();
 const _p1 = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _v4 = new THREE.Vector4();
+/** W05-b · landmark batch instance caps (mid / far: the far one also holds forced mid overflow and ruin stumps). */
+const LM_CAPS = [0, 320, 720];
 
 export class Giants implements GiantsApi {
   private sites = new Map<number, Site>();
@@ -287,7 +382,11 @@ export class Giants implements GiantsApi {
   private syncEX = 1e18;
   private syncEZ = 1e18;
   private farModels: { id: string; mesh: THREE.InstancedMesh; inst: THREE.InstancedBufferAttribute; list: { ax: number; ay: number; az: number; yaw: number; scale: number }[] }[] = [];
-  readonly stats = { sites: 0, near: 0, mid: 0, far: 0, culled: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0 };
+  readonly stats = { sites: 0, near: 0, mid: 0, far: 0, culled: 0, glow: 0, colliders: 0, bodies: 0, falling: 0, fallen: 0, jobs: 0, jobMs: 0, drawCalls: 0, tris: 0, lmMid: 0, lmFar: 0, ruins: 0 };
+  /** W05-b · the landmark batches per band (index 1 mid, 2 far; built lazily with the first landmark model). */
+  private lmBatch: (LmBatch | null)[] = [null, null, null];
+  private ruinGeo = [-1, -1, -1];
+  private ruinTris = 0;
   /** W04 × B16: the giants feature's titan sweep (cross-kind dominoes). */
   sweep: GiantSweep | null = null;
   /** W05 (see GiantsApi). */
@@ -346,9 +445,21 @@ export class Giants implements GiantsApi {
     wm.name = 'warmup:terrain.giantDepth';
     this.group.add(wm);
     this.warmMesh = wm;
+    // W05-b: the landmark batches' program (batched + batching colour), opt-in hidden mesh drawn in the warm frames
+    const wb = new THREE.BatchedMesh(1, 3, 0, this.mats[2]);
+    wb.addInstance(wb.addGeometry(g));
+    wb.setColorAt(0, _v4.set(1, 0.15, -NO_CLIP, NO_CLIP));
+    wb.perObjectFrustumCulled = false;
+    wb.frustumCulled = false;
+    wb.visible = false;
+    wb.userData.warmup = true;
+    wb.name = 'warmup:terrain.giant.lm';
+    this.group.add(wb);
+    this.warmBatch = new LmBatchRef(wb);
     for (const r of giantRules()) this.modelRT(r.model);
   }
   private warmMesh: THREE.InstancedMesh | null = null;
+  private warmBatch: LmBatchRef | null = null;
 
   // ─────────────────────────────── models ───────────────────────────────
 
@@ -357,7 +468,7 @@ export class Giants implements GiantsApi {
     if (mt) return mt;
     const model = GIANT_MODELS[key];
     if (!model) return null;
-    mt = { key, model, shapes: giantShapes(model), meshes: [null, null, null], inst: [null, null, null], counts: [0, 0, 0], tris: [0, 0, 0], ready: false, queued: false, sphere: null };
+    mt = { key, model, shapes: giantShapes(model), meshes: [null, null, null], inst: [null, null, null], counts: [0, 0, 0], tris: [0, 0, 0], ready: false, queued: false, sphere: null, lm: key.startsWith('lm.'), batchGeo: [-1, -1, -1] };
     this.models.set(key, mt);
     this.queueBuild(mt);
     return mt;
@@ -373,6 +484,20 @@ export class Giants implements GiantsApi {
       const built = buildGiantGeometry(mt.model, b as 0 | 1 | 2, mt.key);
       const cap = CAPS[b];
       const geo = built.geometry;
+      if (mt.lm && b > 0) {
+        // W05-b: a landmark's mid / far band goes into the shared landmark batch of that band
+        const batch = this.lmBatchOf(b);
+        mt.batchGeo[b] = batch.add(geo);
+        mt.tris[b] = built.tris;
+        const bs = geo.boundingSphere;
+        if (bs) {
+          if (!mt.sphere) mt.sphere = bs.clone();
+          else mt.sphere.union(bs);
+        }
+        geo.dispose();
+        b--;
+        return false;
+      }
       const inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * IS), IS);
       inst.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aInst', inst);
@@ -405,6 +530,20 @@ export class Giants implements GiantsApi {
       }
       return false;
     });
+  }
+
+  /** W05-b · the landmark batch of band 1 (mid) / 2 (far), created on first use with the ruin stump geometry. */
+  private lmBatchOf(b: number): LmBatch {
+    let batch = this.lmBatch[b];
+    if (batch) return batch;
+    batch = new LmBatch(this.mats[b], LM_CAPS[b], b === 1 ? 65536 : 32768, `terrain.giant.lm.${b === 1 ? 'mid' : 'far'}`);
+    this.lmBatch[b] = batch;
+    this.group.add(batch.mesh);
+    const ruin = buildGiantGeometry(LM_RUIN, b === 1 ? 1 : 2, 'lm.ruin');
+    this.ruinGeo[b] = batch.add(ruin.geometry);
+    this.ruinTris = ruin.tris;
+    ruin.geometry.dispose();
+    return batch;
   }
 
   // ─────────────────────────────── records ───────────────────────────────
@@ -653,6 +792,9 @@ export class Giants implements GiantsApi {
     const cap = CONFIG.terrain.giants.farCap[lvl === 'low' ? 'low' : lvl === 'high' ? 'high' : 'medium'];
     const midCap = E.hasMid ? CONFIG.terrain.giants.midCap[lvl === 'high' ? 'high' : 'medium'] : 0;
     for (const mt of this.models.values()) mt.counts[0] = mt.counts[1] = mt.counts[2] = 0;
+    for (const lb of this.lmBatch) lb?.begin();
+    let ruins = 0;
+    const ruinFrom = CONFIG.terrain.sites.ruin.from;
     const off = this.ctx.origin.offset;
     const far = this.scratch;
     const mid = this.scratch2;
@@ -669,7 +811,12 @@ export class Giants implements GiantsApi {
       s.d = Math.sqrt(dx * dx + dz * dz);
       s.slot = -1;
       s.forced = false;
-      if (s.state === 'shattered' || !s.mt.ready) continue;
+      if (s.state === 'shattered') {
+        // W05-b: a shattered landmark leaves its ruin stump on the skyline (near: the D01 rubble pile)
+        if (s.ref.extra && s.d > ruinFrom && s.d <= horizon + 500 && this.inView(s, off.x, off.z) && this.putRuin(s, off.x, off.z) >= 0) ruins++;
+        continue;
+      }
+      if (!s.mt.ready) continue;
       const g = s.seg;
       if (g && g.broken) {
         d03Down++;
@@ -730,6 +877,13 @@ export class Giants implements GiantsApi {
     // flush
     let calls = 0;
     let tris = 0;
+    for (let b = 1; b < BANDS; b++) {
+      const lb = this.lmBatch[b];
+      if (lb && lb.end()) {
+        calls++;
+        tris += lb.tris;
+      }
+    }
     for (const mt of this.models.values()) {
       for (let b = 0; b < BANDS; b++) {
         const mesh = mt.meshes[b];
@@ -755,6 +909,9 @@ export class Giants implements GiantsApi {
     S.culled = culled;
     S.drawCalls = calls;
     S.tris = tris;
+    S.lmMid = this.lmBatch[1]?.count ?? 0;
+    S.lmFar = this.lmBatch[2]?.count ?? 0;
+    S.ruins = ruins;
     S.falling = this.falls.length + this.d03Moving.length;
     S.fallen = this.broken.size + d03Down;
     for (const fm of this.farModels) this.writeFarModel(fm, off.x, off.z);
@@ -777,6 +934,10 @@ export class Giants implements GiantsApi {
   /** Write one instance; returns its slot. force = falling (always fully visible in the near band). */
   private put(s: Site, b: number, force: number, offX: number, offZ: number): number {
     const mt = s.mt;
+    if (mt.lm && b > 0) {
+      const lb = this.lmBatch[b];
+      return lb ? lb.put(mt.batchGeo[b], this.poseOf(s, offX, offZ, _m), s.tint, s.glow ? 1 : 0.15, force, -NO_CLIP, NO_CLIP, mt.tris[b]) : -1;
+    }
     const mesh = mt.meshes[b];
     if (!mesh) return -1;
     const i = mt.counts[b];
@@ -796,6 +957,13 @@ export class Giants implements GiantsApi {
   /** W04-b · one run of a D03 giant (forced visible, clipped to its segments' height range); returns its slot. */
   private putRun(s: Site, g: SegState, r: number, b: number, offX: number, offZ: number): number {
     const mt = s.mt;
+    if (mt.lm && b > 0) {
+      const lb = this.lmBatch[b];
+      if (!lb) return -1;
+      const lo = g.runA[r] === 0 ? -NO_CLIP : g.col.y[g.runA[r]];
+      const hi = g.runB[r] === g.n - 1 ? NO_CLIP : g.col.y[g.runB[r] + 1];
+      return lb.put(mt.batchGeo[b], this.runPose(s, g, r, offX, offZ, _m), s.tint, s.glow ? 1 : 0.15, 1, lo, hi, mt.tris[b]);
+    }
     const mesh = mt.meshes[b];
     if (!mesh) return -1;
     const i = mt.counts[b];
@@ -810,6 +978,22 @@ export class Giants implements GiantsApi {
     A[i * IS + 2] = g.runA[r] === 0 ? -NO_CLIP : g.col.y[g.runA[r]];
     A[i * IS + 3] = g.runB[r] === g.n - 1 ? NO_CLIP : g.col.y[g.runB[r] + 1];
     return i;
+  }
+
+  /** W05-b · the ruin stump of a shattered landmark in the far batch (always fully drawn: no band fade). */
+  private putRuin(s: Site, offX: number, offZ: number): number {
+    const lb = this.lmBatchOf(2);
+    const geo = this.ruinGeo[2];
+    const m = s.mt.model;
+    const R = Math.max(14, Math.min(120, m.radius * s.scale * 1.3));
+    const H = Math.max(10, Math.min(45, s.height * 0.1));
+    _p.set(s.ax - offX, s.ay, s.az - offZ);
+    _q.setFromAxisAngle(UP, s.yaw);
+    _s.set(R / LM_RUIN.radius, H / LM_RUIN.height, R / LM_RUIN.radius);
+    _m.compose(_p, _q, _s);
+    const at = this.broken.get(s.num)?.at;
+    const fresh = at !== undefined && performance.now() - at < CONFIG.terrain.sites.ruin.embers * 1000;
+    return lb.put(geo, _m, 0.8 + 0.25 * (s.tint - 0.88), fresh ? 1 : 0.1, 1, -NO_CLIP, NO_CLIP, this.ruinTris);
   }
 
   /** Instance pose (LOCAL with offX/offZ; ABSOLUTE with 0, 0) of run r: its first segment's frame × the segment's
@@ -1262,6 +1446,12 @@ export class Giants implements GiantsApi {
         const b = g.runBand[r];
         const slot = g.runSlot[r];
         if (b < 0 || slot < 0 || g.state[g.runA[r]] !== 1) continue;
+        if (s.mt.lm && b > 0) {
+          // W05-b: a landmark's mid / far blocks live in the landmark batch
+          const lb = this.lmBatch[b];
+          if (lb && slot < lb.count) lb.mesh.setMatrixAt(slot, this.runPose(s, g, r, off.x, off.z, _m));
+          continue;
+        }
         const mesh = s.mt.meshes[b];
         if (!mesh || slot >= mesh.count) continue;
         mesh.setMatrixAt(slot, this.runPose(s, g, r, off.x, off.z, _m));
@@ -1704,7 +1894,7 @@ export class Giants implements GiantsApi {
     s.state = 'shattered';
     s.dirX = dirX;
     s.dirZ = dirZ;
-    this.broken.set(s.num, { state: 'shattered', dirX, dirZ, theta: 0 });
+    this.broken.set(s.num, { state: 'shattered', dirX, dirZ, theta: 0, at: performance.now() });
     this.dropColliders(s);
     this.dirty = true;
     this.onBroken?.(s.id, s.num, 'shatter');
@@ -2019,6 +2209,10 @@ export class Giants implements GiantsApi {
     this.models.clear();
     for (const fm of this.farModels) fm.mesh.geometry.dispose();
     this.farModels.length = 0;
+    for (const lb of this.lmBatch) lb?.dispose();
+    this.lmBatch = [null, null, null];
+    this.warmBatch?.dispose();
+    this.warmBatch = null;
     this.glowMesh.geometry.dispose();
     this.glowMat.dispose();
     for (const m of this.mats) m.dispose();

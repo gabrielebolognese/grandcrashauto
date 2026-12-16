@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 506 · 2026-12-16
+Endpoint version: 507 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6177,6 +6177,21 @@ Filmable scenes:
   (a 3–4 km titan tree with its canopy city goes over; any titan or giant in its path goes too)
 - "Jumbo into the trunk": `time 18:00; biome go titans agl 1200; wait 4; fly jumbo target giant tree` (aims at 60 % of the trunk)
 
+### W05-b · Landmark polish (one-draw skyline, ruin stumps)
+
+What it is: the landmark skyline got cheaper and more readable. **Every landmark silhouette beyond 2.5 km now draws in
+two calls total** (one batch for the 2.5–10 km band, one for the far band to the horizon), whatever mix of masts,
+arches, pyramids and skulls is in view. **Shattered landmarks leave a ruin stump on the horizon**: a soot-dark broken
+base with jagged stubs and a leaning slab, sized to the landmark that stood there, drawn from 600 m out to the horizon
+(nearer, the rubble pile shows). For 15 minutes after the blast its **embers glow orange at night**, so a night flight
+over a ruined valley shows where you've been.
+
+Commands (W05's): `landmark fell nearest` (pick a shattering type: `landmark fell arch`, `landmark fell skull`,
+`landmark fell pyramid`), then fly away 1 km+ and look back: the stump stands in the smoke column.
+
+Filmable scene: `time 22; landmark fell skull; wait 3; landmark go skull agl 400` → a dusk/night pass over a burning
+ruin stump under its smoke column.
+
 ### W05 · Landmarks everywhere (the 3 km guarantee)
 
 What it is: **wherever you point the nose, something is waiting on the horizon.** Every 3 × 3 km cell of the world
@@ -6772,6 +6787,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v507 · 2026-12-16:** Every landmark silhouette past 2.5 km now draws in two batched calls, and shattered landmarks leave a sooty ruin stump on the horizon whose embers glow at night. Try: landmark fell skull, then fly 1 km away and look back.
 
 - **v506 · 2026-12-16:** Every S05 town now has its own glass car showroom on the main street (named after the town), with ramps up from the street: smash through it or drive in at the side door. Try: towns go; wait 3; showroom go nearest; showroom smash.
 

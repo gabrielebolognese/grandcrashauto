@@ -406,3 +406,29 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
 };
 
 for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);
+
+/**
+ * W05-b · the ruin stump of a SHATTERED landmark (far / mid silhouette: the W04 runtime draws it from ~600 m out to the
+ * horizon, near the D01 rubble pile shows). Model space: footprint radius 100, height 100 (instances scale x/z by the
+ * landmark's footprint and y by its height), soot-dark broken stubs, a leaning slab, rubble and ember blobs that glow
+ * at night while the ruin is fresh. Not a giant (never registered): Giants builds its geometry straight into its
+ * landmark batches.
+ */
+export const LM_RUIN: GiantModel = {
+  height: 100,
+  radius: 100,
+  material: 'stone',
+  surface: 'rock',
+  parts: [
+    box([0, 6, 0], [205, 16, 185], 0x6f6a63, { jitter: 0.08 }),
+    tube([-48, 0, 30], [-55, 100, 36], 30, 18, 0x5d5852, { seg: 5, jitter: 0.35 }),
+    tube([45, 0, -26], [52, 64, -31], 26, 19, 0x67615a, { seg: 5, jitter: 0.35 }),
+    tube([12, 0, 62], [4, 44, 76], 20, 15, 0x57524c, { seg: 5, jitter: 0.35 }),
+    box([18, 40, -2], [12, 80, 90], 0x625d56, { yaw: 0.5, jitter: 0.12 }),
+    blob([22, 18, -12], [58, 30, 48], 0x4c4842, { jitter: 0.35 }),
+    blob([-62, 14, -52], [44, 24, 38], 0x58534c, { jitter: 0.35 }),
+    blob([70, 12, 50], [40, 20, 34], 0x4a4640, { jitter: 0.35 }),
+    blob([-20, 26, 8], [22, 12, 20], 0xff5a1e, { glow: 1, col: false }),
+    blob([40, 22, 34], [16, 10, 14], 0xff7a2a, { glow: 1, col: false }),
+  ],
+};

@@ -727,7 +727,7 @@ export function createGiantMaterial(band: GiantBandUniforms, doubleSided = false
   // a cut trunk reads as a solid broken core, not a hollow tube
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0, fog: false, side: doubleSided ? THREE.DoubleSide : THREE.FrontSide });
   mat.name = 'terrain.giant';
-  chain(mat, 'terrain-giant-v2', (shader) => {
+  chain(mat, 'terrain-giant-v3', (shader) => {
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uGBand = band.uGBand;
     shader.uniforms.uGDither = band.uGDither;
@@ -745,18 +745,41 @@ varying float vFade;
 varying float vGMy;
 varying vec2 vGClip;`,
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow * aInst.y;\nvGMy = position.y;\nvGClip = aInst.zw;');
+      .replace(
+        '#include <color_vertex>',
+        // W05-b: a landmark BatchedMesh band (mid / far of every 'lm.*' model) packs the instance data into the batching
+        // colour (r = tint, g = glow + 4 × force, b / a = clip lo / hi): undo three's vColor × batching colour
+        `#include <color_vertex>
+#ifdef USE_BATCHING_COLOR
+vColor = vec4(color.rgb * getBatchingColor(getIndirectIndex(gl_DrawID)).r, 1.0);
+#endif`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+#ifdef USE_BATCHING_COLOR
+vec4 gBI = getBatchingColor(getIndirectIndex(gl_DrawID));
+vec4 gInst = vec4(gBI.g > 3.0 ? 1.0 : 0.0, gBI.g > 3.0 ? gBI.g - 4.0 : gBI.g, gBI.b, gBI.a);
+#else
+vec4 gInst = aInst;
+#endif
+vGlow = aGlow * gInst.y;
+vGMy = position.y;
+vGClip = gInst.zw;`,
+      );
     addHaze(
       shader,
       /* glsl */ `
 {
   #ifdef USE_INSTANCING
     vec3 gip = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+  #elif defined(USE_BATCHING)
+    vec3 gip = (modelMatrix * vec4(batchingMatrix[3].xyz, 1.0)).xyz;
   #else
     vec3 gip = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   #endif
   float gd = length(gip.xz - cameraPosition.xz);
-  vFade = aInst.x > 0.5 ? 1.0 : smoothstep(uGBand.x, uGBand.y, gd) * (1.0 - smoothstep(uGBand.z, uGBand.w, gd));
+  vFade = gInst.x > 0.5 ? 1.0 : smoothstep(uGBand.x, uGBand.y, gd) * (1.0 - smoothstep(uGBand.z, uGBand.w, gd));
   if (uTHaze.z > 0.5 && vTDist > uTSquash.x) gl_Position = projectionMatrix * farSquash(mvPosition);
 }
 `,
