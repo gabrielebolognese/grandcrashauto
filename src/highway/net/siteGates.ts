@@ -8,6 +8,8 @@ import type { StructureSite } from '../../features/structures/types';
 import '../../features/wonders/gen';
 // S07: the chain-reaction site types (refinery, depot, fireworks, power plant) register here too: same list in every thread.
 import '../../features/chain/gen';
+// S06: the arena types (stadium, racetrack, derby bowl) register here too: same list in every thread.
+import '../../features/arenas/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

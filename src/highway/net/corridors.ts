@@ -3,6 +3,7 @@ import { allEdgesNearRect } from './net';
 import { KIND_NAMES, getRoute, type EdgeRoute } from './route';
 import { checkSeed, onSeedChange } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
+import { arenaPadSegments } from '../../features/arenas/gen';
 import { chainPadSegments } from '../../features/chain/gen';
 import { farmPadSegments } from '../../features/farms/gen';
 import { townPadSegments } from '../../features/towns/gen';
@@ -76,5 +77,7 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   farmPadSegments(minX, minZ, maxX, maxZ, out);
   // S05: town lots beside the main street, squares, cross streets, water towers (level to the road, no trees)
   townPadSegments(minX, minZ, maxX, maxZ, out);
+  // S06: stadiums, racetracks and derby bowls on level pads (no trees; the arena floor sits on top)
+  arenaPadSegments(minX, minZ, maxX, maxZ, out);
   return out;
 }
