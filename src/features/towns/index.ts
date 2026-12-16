@@ -159,8 +159,8 @@ const LANDMARK_WORD: Record<string, string> = { gas: '⛽ gas station', diner: '
 
 // ─────────────────────────────── command ───────────────────────────────
 const DOC =
-  `towns [go [n|id|name] [air] | find <style> | flood [id] | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
-  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns find neon = nearest town of a style (searches that biome) · towns flood = snap a leg of the nearest water tower: it tips over, bursts and a wave runs down the main street · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
+  `towns [go [n|id|name] [air] | find <style> | flood [id] | pop [n] | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
+  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns find neon = nearest town of a style (searches that biome) · towns flood = snap a leg of the nearest water tower: it tips over, bursts and a wave runs down the main street · towns pop [n] = break the n buildings nearest you (voxel towns pop into cubes, others fracture shops first: storefront glass) · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
   'targets for fly: target town | target <town name> | target water tower | target motel | target diner | target chapel | target gas station';
 
 registerAgentCommand(
@@ -193,6 +193,15 @@ registerAgentCommand(
       const focus = ctx.control?.active?.focus;
       if (!t.tower.shootLeg(focus ?? undefined)) return 'error: could not break a leg';
       return `💧 ${t.site.name}: a leg of the water tower snaps · it tips toward you, bursts and floods the main street (${Math.round(t.dist)} m away)`;
+    }
+    if (sub === 'pop' || sub === 'break' || sub === 'smash') {
+      const n = Math.max(1, Math.min(40, parseInt(args[1] ?? '3', 10) || 3));
+      const r = sys.popNearest(n);
+      if (!r) return 'error: no town loaded nearby (towns go first; towns go voxel for the cube towns)';
+      if (!r.popped) return `error: nothing left standing to break near you in ${r.town.site.name} (R restores)`;
+      return r.voxel
+        ? `🧊 ${r.town.site.name}: ${r.popped} building${r.popped > 1 ? 's' : ''} popped into cubes (R stands them back up)`
+        : `🪟 ${r.town.site.name}: ${r.popped} building${r.popped > 1 ? 's' : ''} broken (shops first: the storefront glass bursts)`;
     }
     if (sub === 'find' || sub === 'search') {
       const style = (args[1] ?? '').toLowerCase();
@@ -373,6 +382,10 @@ registerGodItem({ id: 'towns.go', tab: 'world', section: 'Towns', label: 'Drive 
 registerGodItem({ id: 'towns.village', tab: 'world', section: 'Towns', label: 'Nearest village', icon: '🏡', feature: NAME, kind: 'button', onPress: godGo('towns go village'), command: 'towns go village' });
 registerGodItem({ id: 'towns.air', tab: 'world', section: 'Towns', label: 'Above the nearest town', icon: '🪂', feature: NAME, kind: 'button', onPress: godGo('towns go air'), command: 'towns go air' });
 registerGodItem({ id: 'towns.reset', tab: 'world', section: 'Towns', label: 'Rebuild the towns', icon: '♻️', feature: NAME, kind: 'button', onPress: () => sys?.reset(), command: 'towns reset' });
+registerGodItem({
+  id: 'towns.pop', tab: 'chaos', section: 'Towns', label: 'Break the nearest buildings (voxel towns pop into cubes)', icon: '🧊', feature: NAME, kind: 'button',
+  onPress: godGo('towns pop 4'), command: 'towns pop 4',
+});
 registerGodItem({
   id: 'towns.flood', tab: 'chaos', section: 'Towns', label: 'Topple the nearest water tower (flood)', icon: '🌊', feature: NAME, kind: 'button',
   onPress: godGo('towns flood'), command: 'towns flood',

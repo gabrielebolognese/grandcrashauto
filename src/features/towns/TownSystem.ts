@@ -660,6 +660,40 @@ export class TownSystem implements FeatureSystem {
     angular: new THREE.Vector3(3, 5, 2),
   };
 
+  /**
+   * `towns pop [n]` (video maker): break the n buildings of the nearest town nearest to the focus: a voxel town pops
+   * them into cubes (D01 kill), any other town swaps them for their D02 fracture sets (shops first: the storefront
+   * glass bursts). Returns what happened, or null when no town is loaded.
+   */
+  popNearest(n: number): { town: Town; popped: number; voxel: boolean } | null {
+    const t = this.nearest()[0];
+    if (!t) return null;
+    const f = this.focusAbs({ x: 0, z: 0 });
+    const voxel = t.vox.length > 0;
+    const order: number[] = [];
+    for (let i = 0; i < t.L.lots.length; i++) {
+      if (!t.drawn[i] || this.pool.isLotHidden(t.lotBase + i)) continue;
+      if (voxel ? !t.vox[i] || t.vox[i]!.dead : false) continue;
+      order.push(i);
+    }
+    const shopFirst = (i: number) => (voxel ? 0 : t.L.lots[i].kind === 'shop' || t.L.lots[i].kind === 'diner' ? 0 : 1);
+    const d2 = (i: number) => (t.L.lots[i].box.x - f.x) ** 2 + (t.L.lots[i].box.z - f.z) ** 2;
+    order.sort((a, b) => shopFirst(a) - shopFirst(b) || d2(a) - d2(b));
+    let popped = 0;
+    for (const i of order) {
+      if (popped >= n) break;
+      if (voxel) {
+        try {
+          t.vox[i]!.kill();
+          popped++;
+        } catch {
+          /* gone */
+        }
+      } else if (this.ctx.cityDamage?.activate(t.key, t.lotBase + i)) popped++;
+    }
+    return { town: t, popped, voxel };
+  }
+
   /** D01 restore (R, restoreAll, auto-restore): the building stands again. */
   private unpopLot(t: Town, i: number): void {
     if (!t.popped || !t.popped[i]) return;

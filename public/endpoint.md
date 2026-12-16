@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 408 · 2026-12-16
+Endpoint version: 409 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3828,6 +3828,9 @@ Commands:
 - `towns go [n|id|name|village|town|<style>] [air]` → drive into that town on its main street, ~120 m before the centre,
   in the lane (air = 90 m above the square). `towns go neon` = the nearest neon town (searches the neon realm).
 - `towns find <style>` → the nearest town of a style. `towns info [id]` → layout details. `towns reset [id]` → rebuild.
+- `towns pop [n]` (default 3) → break the n buildings of the nearest town nearest to you: a voxel town pops them into
+  cubes, any other town fractures them (D02, shops and the diner first: their storefront glass bursts onto the
+  sidewalk). `R` restores. God menu: Chaos → Towns → Break the nearest buildings.
 - `towns flood [id]` → snap a leg of the nearest standing water tower (the one facing you): it tips over toward you,
   bursts and floods the main street.
 - Places: Teleport → 🏘️ `town-<id>` (the 10 nearest; pins with the names on the map).
@@ -3844,6 +3847,13 @@ Filmable scene — "Gas station chain": `towns go; wait 3; fly hammerhead target
 
 Filmable scene — "Blackout": `night; towns go; wait 4; fly hammerhead target gas station in 6; wait 14`, film the main
 street from the square: the forecourt goes up pump by pump, then every window and lamp in town cuts out.
+
+Filmable scene — "Voxel pop": `towns go voxel; wait 4; towns pop 3; wait 6`, film from the lane ~40 m back: three
+cube houses burst into tumbling cubes that bounce down the street and settle in heaps; then drive straight through
+the next house (≥ 30 km/h): the car keeps going through the cloud of cubes.
+
+Filmable scene — "Cul-de-sac traffic": `towns go; wait 6`, look down a cross street: cars turn in off the main
+street, crawl round the cul-de-sac and wait at the stop line for a gap in the main-street traffic.
 
 Filmable scene — "Water tower flood": `towns go; wait 4; towns flood; wait 9`, film from the street ~80 m from the
 tower: the leg snaps, the tower leans and falls across the lots, the tank bursts, the wave comes down the street and
@@ -5506,6 +5516,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v409 · 2026-12-16:** New command towns pop [n] (and God menu Chaos → Towns → Break the nearest buildings): voxel towns burst into cubes, other towns fracture their shops first with the storefront glass bursting onto the sidewalk.
 
 - **v408 · 2026-12-16:** Town cross streets are now real roads: nav directions use them, traffic turns in, loops the new cul-de-sacs, stops at the main street and waits for a gap (towns go, then watch a cross street); the main street between cross streets is a 50 km/h zone.
 

@@ -407,7 +407,44 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrival point); god World → Towns, Chaos → Towns (flood, jumbo landing); Codex S05; events `towns.loaded|unloaded|
     flood`; state `features.towns`; endpoint `public/endpoint/features/S05.md`.
 
+- **S05-b Towns polish** (same feature `towns` + hooks in my road / traffic / props files):
+  - Cross streets are real roads: `TownLayout.streets` (junction station `s` on the route, side, cul-de-sac centre
+    ABSOLUTE, y, len); every cross street ends in a cul-de-sac (asphalt bulb r 7.5 + sidewalk ring, own pad + rect;
+    main-street parking lanes / sidewalks / lamps open at the mouths). PURE `townStreetsForRoute(r)` (memo per route
+    key; first call lays the town out, ~1–2 ms) is read by BOTH Highways.addToGraph (`addTownGraph`: the country edge
+    becomes pieces A → J1 … → B, inner pieces 50 km/h, + one `street2` 30 km/h edge per street to an 'end' node; S08
+    `setRouteClosed` closes every piece via `routePieces`) and traffic Lanes.addHighway (`addTownRoute`: pieces
+    `h:<key>#k` with `sOff` + `group`, T-junctions `t<key>@k` (`townT`, box 6), town roads `ROAD_TOWN` = 2 to dead-end
+    junctions `te:…`). Streets within 14 m share a junction. Both paths fall back to the plain road on an exception.
+  - TrafficSim: town turns are "slow" (square turns allowed), weight 1 into a street, no kinds > 7 m in streets,
+    dead end → U-turn onto the other lane (`buildCurve` control point 2.2 × Rin past the end), crawl speeds near the
+    cul-de-sac / when about to turn in, give-way at `townT`: only ROAD_TOWN lanes stop; `mainClear(J)` = no main car
+    within 5 + 3.2·v m of J and none < 8 m past it.
+  - Lay-bys: `src/highway/net/townHook.ts` (no imports) `TOWN_HOOK.window` = towns/gen `townWindowForRoute`
+    (installed at load: main thread via chunkBuild, workers via corridors.ts); features.ts skips lay-by spots within
+    ± 60 m of a main street.
+  - Signs: chunkBuild `townPanel()` adds `NAME km` (+ arrow) to highway gantries for `townNearJunction(hKey)` (memo-only
+    verdicts through the junction's T-links: country.ts `teeLinksCached` / `presentIncidentCCached`; null until the
+    towns scan saw the area, a later chunk build asks again); `townBoards()` green `NAME · 1.2 km` boards 40 m in from
+    both ends of a town's country edge (`board(s, text, style, dir)` now takes the travel direction; style 0 = green).
+  - Lamps: `LampSink` got an optional 9th `color` (hex); NightLights tints glow / pool / the pooled real light
+    (`light.color.setHex`, candidate stride 5 with the colour as a float); TownLamp `c` = neon tube / lollipop colour,
+    else the style's `lampColor`.
+  - Storefront glass: `citydamage.activated` on a `town-*` set → glass bursts along the lot's front face (shops /
+    diner / gas shop 2–5, motel 3, house 1; the middle one emits `glassBreak` for audio).
+  - Voxel towns skip D02: `registerVoxels` = one D01 handle per lot (brick, hp 30 + volume / 40 in [40, 160]); hits
+    chip cubes (`voxels.chip`), death = `popLot`: hide lot (pool / labels / kit) + collider off, `Voxels.ts` TownVoxels
+    (ONE InstancedMesh, cap 1800, shell of the boxes on one cube grid, 46 / 120 / 190 cubes per pop by quality, CPU
+    ballistic + bounces + settle flat + shrink, ABSOLUTE Float64), 3 D01 debris cubes, a `voxel` rubble pile, dust, a
+    rammed car keeps 70 % of its pre-impact speed. `onRestore` unpops; drop removes the piles + unregisters.
+  - Command `towns pop [n]` (voxel: kill the nearest handles; others: `cityDamage.activate` shops first), god item
+    Chaos → Towns → Break the nearest buildings; Codex pitch + S05.md updated (filmable "Voxel pop", "Cul-de-sac
+    traffic").
+
 ## Gotchas
+- S05-b: never import towns/gen from `src/highway/net/*` (towns/gen imports route.ts): use `TOWN_HOOK` (townHook.ts).
+  Lanes / Highways / chunkBuild may import towns/gen (main thread). A traffic road key 'h:<route>' may be a GROUP
+  (pieces `#k` + town streets): look roads up through `groups`, never `byKey.get('h:…')` alone.
 - C05: Herds.ts animal clips: locomotion clips are driven by `ph` (strides), the rest by `clipT` (seconds):
   `clipTime(i)` picks. Live rows: 0..ragCap−1 = ragdoll bodies (row = body index), then 16 get-up blend slots.
   A new species = species.ts entry (+ looks) — the rig, clips, mesh and LOD derive from its numbers.
@@ -524,7 +561,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - S03: D05 (T6): `ctx.fire.ignite` is
   used duck-typed by the silo field ring; `fieldFuelAt` / `farms.fieldFuelAt` is the fuel data. V04 (T6): spawnables
   `fleet.tractor` / `fleet.combine` are picked up automatically.
-- S05: cross streets into the nav graph (RoadGraph fragment) + R04 traffic on them; town names on highway gantries;
-  storefront glass → `fx.glassShards` when a lot goes live; voxel houses popping into cubes; neon light colour for the
-  NightLights glows (fixed warm today); W05 `sitesInRect` overlap check (a town may touch a site's yard); lay-bys
-  inside a main street window are not suppressed; D02 'wood' for alpine / stilt houses only.
+- S05: W05 `sitesInRect` overlap check (a town may touch a site's yard); D02 'wood' for alpine / stilt houses only.
+  S05-b: T4's neon laser fences (biome-neon/fences.ts) run along every highway-graph edge in the realm incl. a neon
+  town's main street pieces / cross streets (pre-existing on the main street); the cross-street T-junctions have no
+  painted stop line; left turns at town junctions don't yield to oncoming main-street cars (the sim has no
+  crossing-path conflicts); gantry town panels need the towns scan first (cold start: blank).
