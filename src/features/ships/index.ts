@@ -518,6 +518,10 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     const i = s.sink.spill.info();
     return got ? `📦 #${r.id} ${SHIP_SPECS[r.type].name}: ${got} containers over the side · ${i.floating} floating (${i.bodies} physical)` : `error: no boxes left aboard #${r.id}`;
   }
+  if (sub === 'ducks' || sub === 'duck') {
+    // SH05 Ducks: the nearest box ship (within 2.5 km) drops a duck container, else one bursts on the sea ahead of you
+    return ducksCmd(ctx, args[1]);
+  }
   if (sub === 'sink' || sub === 'damage' || sub === 'flood') {
     const r = findRec(ctx, args[1]);
     if (!r) return 'error: no such ship';
@@ -553,7 +557,17 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     return `#${r.id} released`;
   }
   if (sub === 'sinkspeed') return sinkSpeedCmd(args.slice(1));
-  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship spill [id] [n] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
+  return 'ship spawn <type> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup · ship look <id|nearest|type> · ship clear · ship horn [id] · ship info [id] · ship drop [id] [m] · ship split [id] [0..1] · ship hole [id] [bow|mid|stern] [port|starboard] [m²] · ship scuttle [id] [fast] · ship spill [id] [n] · ship ducks [id|ahead] · ship ram [id] [at x z|here] · ship ram [id] off · ship beach [id] · ship grab|release [id] · ship sinkspeed N';
+}
+
+/** `ship ducks [id|ahead]`: a duck container off the nearest box ship (≤ 2.5 km), else a burst on the sea ahead. */
+function ducksCmd(ctx: GameContext, w: string | undefined): string {
+  const s = sys;
+  if (!s) return 'error: ships not running';
+  let r = w && w !== 'ahead' ? findRec(ctx, w) : w === 'ahead' ? null : findRec(ctx, 'container');
+  if (r && !s.materialise(r.id)) r = null;
+  if (r && r.rail && r.rail.visual.root.position.distanceTo(ctx.engine.camera.position) > 2500) r = null;
+  return s.sink.spill.forceDuck(r);
 }
 
 function sinkSpeedCmd(args: string[]): string {
@@ -639,6 +653,15 @@ registerGodItem({
   command: 'ship spill container 20',
 });
 registerGodItem({
+  id: 'ships.ducks', tab: 'world', section: 'Ships', label: 'Rubber ducks! (a duck container bursts)', icon: '🦆', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx;
+    if (!ctx) return;
+    ctx.events.emit('toast', { text: ducksCmd(ctx, undefined).replace(/^error: /, '⚠️ ') });
+  },
+  command: 'ship ducks',
+});
+registerGodItem({
   id: 'ships.abandon', tab: 'world', section: 'Ships', label: 'ABANDON SHIP (yours, else the nearest)', icon: '🛟', feature: NAME, kind: 'button',
   onPress: () => {
     const ctx = gctx;
@@ -680,7 +703,7 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'SH03',
   title: 'Sink it',
-  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire, and their broken halves keep bending until one snaps again: three pieces. Box ships avalanche their containers into the sea: the torn bays empty into the gap, heeling decks shed their stacks, and hundreds of boxes bob and drift around the wreck. With the director on (O) it films every break, the stern standing up and the plunge.',
+  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire, and their broken halves keep bending until one snaps again: three pieces. Box ships avalanche their containers into the sea: the torn bays empty into the gap, heeling decks shed their stacks, and hundreds of boxes bob and drift around the wreck (one in forty is full of rubber ducks). With the director on (O) it films every break, the stern standing up and the plunge.',
   category: 'Destruction',
   feature: NAME,
   controls: {

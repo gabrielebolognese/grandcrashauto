@@ -311,6 +311,14 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   boxSinkMax: 300,
   /** a floating box drifts at this share of the wind */
   boxLeeway: 0.03,
+  /** SH05 Ducks.ts: one spilled box in 1 / duckChance bursts into rubber ducks when it hits the sea (count per burst,
+   * phones), they float duckLife s, size × (≈ 0.45 m at 1), drift at duckLeeway × the wind */
+  duckChance: 0.025,
+  duckCount: 1500,
+  duckCountPhone: 300,
+  duckLife: 600,
+  duckSize: 1.6,
+  duckLeeway: 0.05,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;

@@ -10,6 +10,7 @@ import { SHIP_SPECS, SHIPS_CFG } from '../config';
 import type { ShipRec, ShipsSystem } from '../Ships';
 import type { ShipRail } from '../ShipRail';
 import '../sink/events';
+import { Ducks } from './Ducks';
 
 /** The hold boxes (template `CargoSlot` hx / hy / hz): a 40 ft box, 2.4 × 2.58 × 12.16 m. */
 const HX = 1.2;
@@ -70,12 +71,15 @@ interface Loose {
   readonly info: WaterInfo;
   infoT: number;
   massT: number;
+  /** full of rubber ducks: it bursts when it hits the sea (SH05 Ducks) */
+  duck: boolean;
 }
 
 function newLoose(): Loose {
   return {
     mode: 0, body: null, col: null, p: new THREE.Vector3(), pp: new THREE.Vector3(), q: new THREE.Quaternion(), pq: new THREE.Quaternion(),
     v: new THREE.Vector3(), w: new THREE.Vector3(), lvl: 0, t: 0, sinkAt: 60, ghost: 0, src: null, wet: false, info: newWaterInfo(), infoT: 0, massT: 10,
+    duck: false,
   };
 }
 
@@ -90,6 +94,8 @@ function newLoose(): Loose {
  */
 export class Spill {
   readonly stats = { spilled: 0, physical: 0, ballistic: 0, splashed: 0, sunk: 0 };
+  /** SH05: the rubber-duck containers */
+  readonly ducks: Ducks;
   private readonly phys: Loose[] = [];
   private readonly fall: Loose[] = [];
   private mesh: THREE.InstancedMesh | null = null;
@@ -105,11 +111,18 @@ export class Spill {
   /** boxes owed by a heeling deck, per hull (fractional accumulation) */
   private readonly owed = new Map<string, number>();
 
-  constructor(private ctx: GameContext, private sys: ShipsSystem) {}
+  constructor(private ctx: GameContext, private sys: ShipsSystem) {
+    this.ducks = new Ducks(ctx);
+  }
 
   init(geo: THREE.BufferGeometry, mat: THREE.Material): void {
     const ctx = this.ctx;
     this.perf = ctx.perf.id('ships.spill');
+    try {
+      this.ducks.init();
+    } catch (err) {
+      console.warn('[ships] ducks init failed', err);
+    }
     const mesh = new THREE.InstancedMesh(geo, mat, CAP);
     mesh.name = 'ships.looseBoxes';
     mesh.count = 0;
@@ -164,6 +177,7 @@ export class Spill {
       this.mesh.dispose();
     }
     this.mesh = null;
+    this.ducks.dispose();
   }
 
   /** Physical boxes allowed by quality (phones / low 16, medium 30, high 60). */
@@ -353,8 +367,9 @@ export class Spill {
   /**
    * Box i of hold h of `r` goes over the side with an extra velocity `kick` (ship frame: x port, y up, z bow) on top of
    * the hull's own motion at that point. A pool body near the camera, else a ballistic box, else just a splash.
+   * `duck` = it is full of rubber ducks (else 1 in 1 / duckChance is).
    */
-  launch(r: ShipRec, h: number, i: number, kind: SpillKind, kick: THREE.Vector3): boolean {
+  launch(r: ShipRec, h: number, i: number, kind: SpillKind, kick: THREE.Vector3, duck = false): boolean {
     const rail = r.rail;
     const mesh = this.mesh;
     if (!rail || !mesh) return false;
@@ -447,6 +462,7 @@ export class Spill {
     L.src = r;
     L.infoT = 0;
     L.massT = massT;
+    L.duck = duck || Math.random() < SHIPS_CFG.duckChance;
     L.sinkAt = L.mode === 1 ? SHIPS_CFG.boxSinkMin + Math.random() * (SHIPS_CFG.boxSinkMax - SHIPS_CFG.boxSinkMin) : 5 + Math.random() * 9;
     // its colour (the hold's box colour)
     const ic = mesh.instanceColor!;
@@ -506,6 +522,15 @@ export class Spill {
       const res = applyBuoyancy(b, PTS, VOL, step, BOPTS);
       BOPTS.info = undefined;
       if (res.submerged > 0.02) {
+        if (!L.wet && L.duck) {
+          // a duck container bursts open as it hits the sea
+          _p.set(t.x, t.y, t.z);
+          const lv = b.linvel(_rv);
+          _v.set(lv.x, lv.y, lv.z);
+          this.ducks.burst(_p, Number.isFinite(res.level) ? res.level : L.lvl, _v);
+          this.free(L, k);
+          continue;
+        }
         L.wet = true;
         // wind leeway: a box drifts at ~3 % of the wind, plus the whirlpools' current is applied by Whirlpool itself
         if (wind) {
@@ -602,7 +627,59 @@ export class Spill {
       this.colorDirty = false;
       setUpdateRange(mesh.instanceColor, CAP * 3);
     }
+    // the ducks part around the boat you drive
+    const pr = this.sys.player.rec;
+    const prail = pr?.rail;
+    if (pr && prail) this.ducks.push.set(prail.curP.x, prail.curP.z, Math.min(60, Math.max(3, SHIP_SPECS[pr.type].L * 0.45)), 1);
+    else this.ducks.push.w = 0;
+    this.ducks.update(dt);
     ctx.perf.end(this.perf);
+  }
+
+  /**
+   * `ship ducks`: the top box of the nearest box ship is a duck container and goes over the side (it bursts when it
+   * hits the sea); no box ship (or no boxes) → a duck container bursts on the water `ahead` m in front of the camera.
+   */
+  forceDuck(r: ShipRec | null, ahead = 45): string {
+    const rail = r?.rail;
+    if (r && rail && rail.visual.holds.length) {
+      const vis = rail.visual;
+      const tpl = rail.tpl;
+      let bh = -1;
+      let bi = -1;
+      let bt = -1;
+      for (let h = 0; h < vis.holds.length; h++) {
+        const hold = vis.holds[h];
+        if (!rail.partIdx.includes(hold.part)) continue;
+        const t = tpl.cargo[h];
+        if (!t) continue;
+        for (let i = hold.mesh.count - 1; i >= 0; i--) {
+          if (t.tiers[i] <= bt || !vis.hasBox(h, i)) continue;
+          bt = t.tiers[i];
+          bh = h;
+          bi = i;
+        }
+      }
+      if (bh >= 0) {
+        const x = tpl.cargo[bh].matrices[bi * 16 + 12];
+        _k.set((x >= 0 ? 1 : -1) * 3, 2.5, 0);
+        if (this.launch(r, bh, bi, 'cmd', _k, true)) {
+          this.announce(r, 1);
+          return `🦆 #${r.id}: a duck container goes over the side…`;
+        }
+      }
+    }
+    const cam = this.ctx.engine.camera;
+    cam.getWorldDirection(_w);
+    _w.y = 0;
+    if (_w.lengthSq() < 1e-6) _w.set(0, 0, -1);
+    _w.normalize();
+    _p.copy(cam.position).addScaledVector(_w, ahead);
+    const info = this.ctx.terrain?.waterInfo?.(_p.x, _p.z);
+    if (!info || info.kind === 'none' || !Number.isFinite(info.level)) return 'error: no water ahead (look at the sea, or stand near a container ship)';
+    _p.y = info.level;
+    this.ducks.burst(_p, info.level, null);
+    return `🦆 ${this.ducks.alive} rubber ducks on the water ${Math.round(ahead)} m ahead`;
   }
 
   /** A ballistic box: tumbles down, splashes, bobs, settles level, then goes under. false = done. */
@@ -620,6 +697,11 @@ export class Spill {
         L.q.premultiply(_q2);
       }
       if (L.p.y - HY < surf) {
+        if (L.duck) {
+          // a duck container bursts open as it hits the sea
+          this.ducks.burst(_p.set(L.p.x, surf, L.p.z), L.lvl, L.v);
+          return false;
+        }
         L.wet = true;
         const sp = Math.min(30, Math.abs(L.v.y) + 0.3 * len2(L.v.x, L.v.z));
         if (sp > 3) this.splash(L.p.x, surf, L.p.z, Math.min(6, 1.5 + sp * 0.25));
@@ -671,9 +753,10 @@ export class Spill {
       this.mesh.count = 0;
       this.mesh.visible = false;
     }
+    this.ducks.clear();
   }
 
-  /** Floating origin: cached LOCAL poses of the boxes (bodies are shifted by core). */
+  /** Floating origin: cached LOCAL poses of the boxes (bodies are shifted by core) and the duck flotillas. */
   shift(dx: number, dz: number): void {
     for (const L of this.phys) {
       if (L.mode === 0) continue;
@@ -687,11 +770,12 @@ export class Spill {
       L.p.x -= dx;
       L.p.z -= dz;
     }
+    this.ducks.shift(dx, dz);
   }
 
-  info(): { floating: number; bodies: number; spilled: number; physical: number; ballistic: number; splashed: number; sunk: number } {
+  info(): { floating: number; bodies: number; spilled: number; physical: number; ballistic: number; splashed: number; sunk: number; ducks: number; duckBursts: number } {
     let bodies = 0;
     for (const L of this.phys) if (L.mode === 1) bodies++;
-    return { floating: this.floating, bodies, ...this.stats };
+    return { floating: this.floating, bodies, ...this.stats, ducks: this.ducks.alive, duckBursts: this.ducks.stats.bursts };
   }
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 397 · 2026-12-16
+Endpoint version: 398 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4128,8 +4128,11 @@ steeper: a stern piece standing up cascades its stacks into the sea), and boxes 
 box leaves its hold and becomes a loose 12 m container: near the camera a real body (≤ 60 / 30 / 16 by quality, 4–28 t,
 floating high on four buoyancy points with the waves, drifting with the wind, pulled into the whirlpools, ramming and
 ramp-able), farther ones tumble ballistically, splash, bob and go under. Floating boxes leak and sink after 30–300 s.
-Event `containerSpill {shipId, position, count, floating}`; `features.ships.sink.spill` = {floating, bodies, spilled,
-physical, ballistic, splashed, sunk}. God → World → Ships → Spill 20 containers.
+**Rubber ducks**: one spilled box in 40 is a duck container: it bursts open as it hits the sea and 1,500 rubber ducks
+(phones 300) fountain out, rain down around it and bob away for 10 minutes, drifting with the wind and parting around
+the boat you drive (one instanced draw, a squeaky chorus). Event `containerSpill {shipId, position, count, floating}`;
+`features.ships.sink.spill` = {floating, bodies, spilled, physical, ballistic, splashed, sunk, ducks, duckBursts}.
+God → World → Ships → Spill 20 containers / Rubber ducks!
 
 Controls at a helm: **X** engine room explodes (fireball, 30 m² below the waterline, the joints there weakened) ·
 **2** SCUTTLE (the bow seacocks) · **3** SPLIT now · **4** ABANDON SHIP (the general alarm: 7 short + 1 long) · pad
@@ -4146,6 +4149,7 @@ and refloats your ship intact at the last safe pose.
 | `ship fire [id] <section>` | set a section burning (`stern aft mid fwd bow` or a part name: `super3`, `funnel`, `tank3`…) |
 | `ship abandon [id]` · `abandon ship [id]` | the general alarm, lifeboats swing out, people go over the side |
 | `ship spill [id\|container] [n]` | n (12, ≤ 40) containers off the top of the stacks over the low side: they splash, float, drift and sink |
+| `ship ducks [id\|ahead]` | a duck container goes over the side of the nearest box ship (≤ 2.5 km) and bursts on the sea; none near (or `ahead`) = it bursts 45 m in front of the camera |
 | `ship sink [id]` | `#4 Solstice Grandeur: 38 % flooded · trim 12.5° · list 2° port · GM 1.7 m · hull girder 84 % · pieces 1 · SINKING …` |
 | `sinkspeed 1\|6\|20` | flooding time scale (also God → World → Ships → Sinking speed) |
 
@@ -4162,6 +4166,8 @@ flicker, she snaps between the funnels with the break camera, the stern stands u
 ship split tanker; wait 25` (the halves bend; one snaps again within ~10–25 s; `ship sink tanker` shows `pieces 3`).
 **Container avalanche**: `day; ship spawn container ahead 700 heading e anchored; wait 2; ship look container; ship split
 container; wait 20` (the torn bays spill into the gap, the rising stern sheds its stacks, boxes bob around the wreck).
+**Duck flotilla**: `day; weather clear; ship spawn container ahead 400 heading e anchored; wait 2; ship ducks; wait 8`
+(then `ship jetski` and ride through them: they part around you).
 **Sucked in**: `ship spawn liner ahead 700 anchored; ship scuttle liner fast; wait 60; ship jetski` then full throttle
 into the whirlpool.
 
@@ -5489,6 +5495,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v398 · 2026-12-16:** One spilled container in forty is full of rubber ducks: it bursts as it hits the sea and 1,500 ducks fountain out, rain down and bob away for ten minutes, parting around the boat you drive. Try: ship spawn container ahead 400 anchored; ship ducks (or God → World → Ships → Rubber ducks!).
 
 - **v397 · 2026-12-16:** The 20 m Rook Behemoth and the Ferro Colossus now flatten every car (and bus) under the full width of their giant tyres, not just under the wheel's centre line. Try: teleport highway; fleet spawn sedan x4 ahead 30; machine behemoth; gas 6
 
