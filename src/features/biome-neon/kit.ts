@@ -345,9 +345,12 @@ export class NeonKit {
     }
     this.decks.count = this.nDecks;
     this.decks.visible = this.nDecks > 0;
-    this.decks.instanceMatrix.needsUpdate = true;
-    if (this.decks.instanceColor) this.decks.instanceColor.needsUpdate = true;
-    this.deckAlong.needsUpdate = true;
+    for (const a of [this.decks.instanceMatrix, this.decks.instanceColor, this.deckAlong]) {
+      if (!a) continue;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, Math.max(1, this.nDecks) * a.itemSize);
+      a.needsUpdate = true;
+    }
     const n = this.nTubes;
     this.tubes.count = n;
     this.halos.count = n;
@@ -357,13 +360,20 @@ export class NeonKit {
     this.tubes.visible = this.halos.visible = n > 0;
     this.bodies.visible = this.nBodies > 0;
     this.rings.visible = this.ringHalos.visible = this.nRings > 0;
-    this.tubes.instanceMatrix.needsUpdate = true;
-    if (this.tubes.instanceColor) this.tubes.instanceColor.needsUpdate = true;
-    this.bodies.instanceMatrix.needsUpdate = true;
-    if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
-    this.rings.instanceMatrix.needsUpdate = true;
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
-    this.spin.needsUpdate = true;
+    // upload only what is used (the buffers are sized for the worst case)
+    const up = (a: THREE.BufferAttribute | null | undefined, count: number) => {
+      if (!a) return;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, Math.max(1, count) * a.itemSize);
+      a.needsUpdate = true;
+    };
+    up(this.tubes.instanceMatrix, n);
+    up(this.tubes.instanceColor, n);
+    up(this.bodies.instanceMatrix, this.nBodies);
+    up(this.bodies.instanceColor, this.nBodies);
+    up(this.rings.instanceMatrix, this.nRings);
+    up(this.rings.instanceColor, this.nRings);
+    up(this.spin, this.nRings);
   }
 
   /** One tube instance from A to B (LOCAL), radius r, linear HDR colour. */
@@ -717,8 +727,9 @@ export class NeonKit {
             /* the drop + burns come from the blast events */
           },
           onDestroyed: (_h, hit) => {
-            const p = hit?.point;
-            this.shatter(it, p ? _a.copy(p) : null);
+            // not inside D01's own loop (the shatter unregisters this destructible): right after it
+            const p = hit?.point ? hit.point.clone() : null;
+            queueMicrotask(() => this.shatter(it, p));
           },
         });
       } catch {
