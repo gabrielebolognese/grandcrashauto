@@ -33,6 +33,8 @@ interface PlayActor {
   savedVisible: boolean;
   savedMatrix: THREE.Matrix4;
   wheels: Float32Array | null;
+  /** The on-foot avatar: one instance of an InstancedMesh (instance 0 carries the pose, not the object). */
+  inst: THREE.InstancedMesh | null;
 }
 
 export interface CardInfo {
@@ -466,7 +468,9 @@ export class AutoReplay {
         a, slotAt: new Int16Array(n).fill(-2), firstI: -1, lastI: -1, ride: null, hideBefore: false,
         parentInv: new THREE.Matrix4(), savedAuto: a.obj.matrixAutoUpdate, savedVisible: a.obj.visible,
         savedMatrix: a.obj.matrix.clone(), wheels: null,
+        inst: (a.obj as THREE.InstancedMesh).isInstancedMesh ? (a.obj as THREE.InstancedMesh) : null,
       };
+      if (pa.inst) pa.inst.getMatrixAt(0, pa.savedMatrix);
       byGen.set(g, pa);
       return pa;
     };
@@ -521,7 +525,7 @@ export class AutoReplay {
           pa.wheels[i * 3 + 2] = w[i].spin.rotation.x;
         }
       }
-      o.matrixAutoUpdate = false;
+      if (!pa.inst) o.matrixAutoUpdate = false;
       this.actors.push(pa);
       if (pa.a.subject && (!this.subjectPA || pa.slotAt[clamp(tape.frameAt(this.tK, 0), 0, n - 1)] === -1)) this.subjectPA = pa;
     }
@@ -563,6 +567,12 @@ export class AutoReplay {
       _ma.fromArray(B, this.at(pa.lastI, pa.slotAt[pa.lastI]));
       vis = this.shown(pa.lastI, pa.slotAt[pa.lastI]);
     }
+    if (pa.inst) {
+      pa.inst.setMatrixAt(0, _ma);
+      pa.inst.instanceMatrix.needsUpdate = true;
+      o.visible = true;
+      return;
+    }
     o.matrix.multiplyMatrices(pa.parentInv, _ma);
     o.matrixWorldNeedsUpdate = true;
     o.visible = vis;
@@ -570,6 +580,12 @@ export class AutoReplay {
 
   private restoreActor(pa: PlayActor): void {
     const o = pa.a.obj;
+    if (pa.inst) {
+      pa.inst.setMatrixAt(0, pa.savedMatrix);
+      pa.inst.instanceMatrix.needsUpdate = true;
+      o.visible = pa.savedVisible;
+      return;
+    }
     o.matrixAutoUpdate = pa.savedAuto;
     o.visible = pa.savedVisible;
     if (pa.savedAuto) o.updateMatrix();
@@ -721,7 +737,7 @@ export class AutoReplay {
     this.lastPose.pos.x -= dx;
     this.lastPose.pos.z -= dz;
     for (const pa of this.actors) {
-      if (pa.savedAuto) continue;
+      if (pa.savedAuto && !pa.inst) continue;
       const e = pa.savedMatrix.elements;
       e[12] -= dx;
       e[14] -= dz;

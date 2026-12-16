@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 516 · 2026-12-16
+Endpoint version: 517 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6870,6 +6870,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v517 · 2026-12-16:** Replays now also show you on foot: the walker's pose is recorded and replayed (crash, run, get blown up, then Enter on the 🎬 REPLAY prompt).
 
 - **v516 · 2026-12-16:** The gravity gun (Tools → Gravity gun, hold ALT) now lifts cows, sheep and other farm animals (legs flailing in the beam, they bounce off walls when thrown; a fully charged cow punches through), tears forest trees out by the roots and rips street signs and lamps out of the pavement. Try god menu Weapons → Gravity gun → 8 cows to levitate, or the command gravitygun farm.
 

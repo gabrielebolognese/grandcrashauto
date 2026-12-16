@@ -182,6 +182,7 @@ const EXCLUDE = new Set([
 
 const _box = new THREE.Box3();
 const _v = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 
 export class TrackRecorder {
   readonly tape: Tape;
@@ -301,6 +302,9 @@ export class TrackRecorder {
       if (this.hasPrev) this.vel.subVectors(this.focus, this.prevFocus).divideScalar(Math.max(1e-3, dt));
       else this.vel.set(0, 0, 0);
       obj = this.genericSubj && this.genericSubj.parent ? this.genericSubj : null;
+      // on foot: the walker's avatar (one instance of an InstancedMesh: its instance matrix is the pose)
+      const av = ctx.walker.active ? (ctx.walker as unknown as { avatar?: { object?: THREE.Object3D } }).avatar?.object : null;
+      if (av && (av as THREE.InstancedMesh).isInstancedMesh && av.parent) obj = av;
     }
     // a teleport (> 120 m in one frame) cuts the take
     if (this.hasPrev && this.prevFocus.distanceToSquared(this.focus) > 120 * 120) this.cutPending = true;
@@ -466,8 +470,13 @@ export class TrackRecorder {
         a.lastT = this.recT;
         a.wheels = this.subjWheels;
       }
-      so.updateWorldMatrix(true, false);
-      B.set(so.matrixWorld.elements, o + S_M);
+      if ((so as THREE.InstancedMesh).isInstancedMesh) {
+        (so as THREE.InstancedMesh).getMatrixAt(0, _m);
+        B.set(_m.elements, o + S_M);
+      } else {
+        so.updateWorldMatrix(true, false);
+        B.set(so.matrixWorld.elements, o + S_M);
+      }
       B[o + S_GEN] = this.subjGen;
     } else B[o + S_GEN] = 0;
     const w = this.subjWheels;
