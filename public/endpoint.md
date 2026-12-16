@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 623 · 2026-12-17
+Endpoint version: 624 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6221,7 +6221,7 @@ seed): `fstate mega` / `gca.json().features.mega` gives where they are; Teleport
   lead-computed minigun streams (X01/X03 rounds: real damage) at any plane diving at her within 2 km (never her own wing).
 
 Commands
-- `jet catapult` · you in a jet on the Dominion's free bow catapult, launched after 3 s (teleports to her deck first
+- `catapult` · you in a jet on the Dominion's free bow catapult, launched after 3 s (teleports to her deck first
   when she is far).
 - `carrier launch [n] [viper|hammerhead|wraith]` (default 6) · `carrier strike <place>` (downtown, beach, a tower, `x z`;
   launches 6 first when nobody is up) · `carrier defence on|off` · `carrier cookoff` · `carrier reset` (24 jets back) · `carrier info` (JSON: decks,
@@ -6235,7 +6235,7 @@ Commands
 
 Filmable scenes:
 - "Megahorn": `day; weather clear; teleport ships.megaliner; wait 3; cam orbit; megahorn; wait 6`.
-- "Catapult": `day; weather clear; jet catapult; wait 8` (cockpit view: C).
+- "Catapult": `day; weather clear; catapult; wait 8` (cockpit view: C).
 - "Strike group": `day; teleport ships.dominion.deck; wait 3; carrier launch 6; wait 45; carrier strike downtown; wait 40`.
 - "Deck fire": `teleport ships.dominion.deck; wait 3; carrier cookoff; wait 25`.
 - "Driftcity": `day; become plane.jumbo; teleport ships.driftcity.approach; wait 60` (land it), then `ship split driftcity`.
@@ -8163,6 +8163,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v624 · 2026-12-17:** `catapult` (Tab → World → Ships: Me: jet on the catapult) puts you in a jet on the Dominion's bow catapult, launched after 3 s; R at the Dominion's helm brings the 24 parked jets back.
 
 - **v623 · 2026-12-17:** The memory torture loops (scripts/perf/leak.mjs) now wait in game time and for the world to finish loading before measuring, so a slow machine reads INCONCLUSIVE instead of a false leak; spawned objects are charged to the feature that made them in `mem events`.
 

@@ -694,6 +694,9 @@ export class ShipPlayer {
     const root = r.root || r.id;
     this.sys.sink.clearAll();
     this.ctx.fx.clearAll();
+    // SH04: your carrier's deck park comes back with her (24 jets, fires out)
+    const deck = this.sys.mega.carrier.decks.get(r.id);
+    if (deck) this.sys.mega.carrier.restore(deck);
     if (!r.dyn || r.kind === 'wreck' || r.rail.piece) {
       // a wreck (broken in two / sunk): a fresh one at the last safe pose, the pieces go
       const p = r.rail.visual.root.position;

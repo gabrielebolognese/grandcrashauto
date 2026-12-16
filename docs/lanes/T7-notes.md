@@ -552,6 +552,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     in the vertex shader: arc → splash → spread → drift → bob → sink after `duckLife` 600 s; `uPush` = the ship you
     drive), warmed via warmMaterials, squeak chorus synth. `ship ducks [id|ahead]`, god button "Rubber ducks!".
 
+- **SH04 mega ships** (ids SH04 on the `ships` feature; `src/features/ships/mega/` + designs `megaliner.ts`,
+  `supercarrier.ts`, `driftcity.ts`). ShipTypeIds `megaliner` (Colossus Aurelia 450 m), `supercarrier` (Dominion 420 m),
+  `driftcity` (1.6 km); `MEGA_TYPES` / `isMega` in types.ts (never in `ship lineup` / lanes; near cap 2, phones 1).
+  - `mega/Homes.ts`: each mega type sails a permanent stadium loop on deep water near a seeded spot (MegaHomes sliced
+    spiral search via ctx.tasks, ≤ 1.5 ms/slice; Driftcity seed (20 km, 36 km) → ~38 km out). Ships.manageHomes creates
+    'lane' recs with `ancId = 'mega.<type>'` (never swept), `homeOf(type)`; a sunk one returns after `megaReturnS` 180 s
+    out of view. Offline check: `node .smoke/t7tpl/b2.mjs home.ts home.mjs && node .smoke/t7tpl/home.mjs`.
+  - `mega/Mega.ts` (`sys.mega`): MEGAHORN (megaliner long blast or any blast of yours: delayed camera shake < 1 km,
+    glass bursts < 300 m, funnel steam), deck crowds (2 Party groups × 48 on the canyon + waterpark, phones 1).
+  - `mega/Carrier.ts` (`sys.mega.carrier`, CarrierDecks): per near supercarrier a Deck (status per park slot: parked /
+    taken / burnt / gone), 3 InstancedMeshes (P04 impostorGeometry clone → position + colour only + flat normals on
+    libMaterial vc.glossy, instance colour = charring) + blast-deflector panels (1 InstancedMesh), matrices from the
+    ship root every frame (noOriginShift). Boarding: ShipPlayer.boardFrom (car via PlaneSystem.shipBoard label
+    "JET · …", foot F, phone context JET) → `playerLaunch` → **`PlaneSystem.launchFrom(type, follow)`** (new, T7's
+    PlaneSystem: SpawnWhere 'catapult', body KinematicPositionBased while `follow(dt, out)` returns true, then dynamic
+    with out.vel, full throttle). Launch phases taxi 3 s (bezier) → hook (JBD up; player: throttle ≥ 0.97 or LAUNCH
+    chip; AI auto 0.6 s) → stroke 2.5 s at 30 m/s² → 75 m/s + deck vel. AI jets = sky planes (`skyTraffic.adopt` +
+    `control`), deck phases by velocity-onto-pose; wing = leader (climb → orbit 1.2 km ahead → flypast at 60 m) +
+    wingmen holding VEE slots (≤ 70 m/s closure); strike = leader to target, peel-off dives, impact deferred to the
+    frame (`L.boom`: never `sky.remove` inside its own ctrl). Cook-off: 'blast' / 'planeExplosion' / 'explosion' events
+    within 15 m + 0.3 r → burnAt; each = fx.blast medium source 'carrier.cookoff' (NOT 'ships.*': ShipDamage ignores
+    those) → D01 → SH03 holes; chain delay 1–3 s; fires (≤ 6) attached to the ship root. Slide past 12° list → falling
+    jets (ballistic, splash). Point defence (`defence`): X01 `fireFrom(host 'turret', 'minigun', { at: lead })` 15 Hz.
+    R on your carrier (`refloat`) restores the deck.
+  - `mega/register.ts`: places ships.megaliner / ships.dominion.deck (ay = deck) / ships.dominion.approach /
+    ships.driftcity / ships.driftcity.approach, commands `megahorn`, `carrier launch|strike|defence|cookoff|reset|info`,
+    `catapult` (NOT `jet`: wondersUi owns `jet`), god World → Ships items, agent state `mega`, Codex SH04, events
+    `carrierLaunch` / `cookOff` (mega/events.ts). Fragment `public/endpoint/features/SH04.md`.
+  - Measured offline (`node .smoke/t7tpl/b.mjs && node .smoke/t7tpl/out.mjs megaliner supercarrier driftcity`):
+    megaliner LOD tris 20k/6.5k/1.2k, L/T/air exact; supercarrier 3.5k/1.7k/0.9k; driftcity 10k/4.8k/1.8k. One smoke
+    boot OK (only error was the `jet` command clash, fixed).
+
 - **X03 guns** (feature `src/features/guns/`, slot postCamera order 4 = after X01; `ctx.features.guns`). GunCore is
   X01's `Weapons.guns` (GunHook in weapons/types.ts): X01 keeps trigger / magazines / heat / mounts; hitscan defs with a
   `gun` block go through `GunCore.shoot` (seeded spread per weapon `Rng.from(seed, hashString(id))`, twinMg 4° auto-aim
@@ -860,8 +892,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G03 hand-over open (never seen in a browser): T2 may now drop its fresh-airframe path (its 30 m dedupe stays safe). A
   becomeNow swap to the SAME plane type is a no-op in planePlayable (no ghost). Hidden debris parts on a handed airframe
   still get a sky collider (AirTraffic.spawnAt only skips parts off the root): harmless, invisible.
-- SH04 (carrier deck, ours): board deck jets with `startAt` (static copies like T5); a MOVING deck needs the departure
-  pose refreshed (respawn reads `departure.p`): add a resolver option to startAt then.
+- SH04 open (never seen in a browser beyond one smoke boot): tune the catapult feel (TAXI_S / STROKE_S / END_SPEED in
+  Carrier.ts; the jet's rest height uses the impostor geometry's min y, may float / sink a little), the vee
+  (VEE slots, leader orbit radius / speeds in `fly`), MEGAHORN shake numbers, Driftcity looks (tower palette, harbour).
+  Not built: deck-park box colliders (cars drive through parked jets), cook-off jets as real TrackedPlanes /
+  breakup pieces (a fuel blast + charred instance instead), deck crew avatars, rotating turret heads, catapult hiss /
+  thump sounds (F11 can listen to `carrierLaunch`), SH05 arrestor wires / deck landing, Driftcity towers toppling
+  (segmented like Towers.ts / D02: they only lean with their split pieces), sh04.mjs scenarios (lead rule).
 - P04/P05 from T5 (S02): `ctx.airports` (list / nearest(ax,az,kind?) / runwayFor(id) / flyAt / resolve / data), events
   `airports.loaded {id, kind, data}` / `airports.unloaded {id}`, pure `airportsNear(ax, az, r)` in
   `src/features/airports/gen.ts` (sky traffic routes between real airports). T5's remote statics are boarded through

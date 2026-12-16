@@ -146,19 +146,18 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
   };
   registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier defence on|off (point defence: 4 mounts fire at planes diving at her within 2 km) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier reset (24 jets back) · carrier info', { feature: NAME });
 
-  registerAgentCommand('jet', (a, _raw, ctx) => {
+  registerAgentCommand('catapult', (a, _raw, ctx) => {
     const sys = getSys();
     if (!sys) return 'error: the ships feature is off';
-    if (a[0] !== 'catapult') return 'error: jet catapult [viper|hammerhead|wraith]';
     const r = nearCarrier(sys, ctx);
     if (!r) {
-      if (sys.homeOf('supercarrier')) return ctx.commands.run(`teleport ships.dominion.deck; wait 3; jet ${a.join(' ')}`);
+      if (sys.homeOf('supercarrier')) return ctx.commands.run(`teleport ships.dominion.deck; wait 3; catapult ${a.join(' ')}`);
       return 'error: no supercarrier (ship spawn supercarrier ahead 900)';
     }
     const deck = sys.mega.carrier.decks.get(r.id);
     if (!deck) return 'error: the deck is not loaded yet (wait a second)';
     return sys.mega.carrier.playerLaunch(deck, -1, 3);
-  }, 'jet catapult · you in a jet on the Dominion\'s free bow catapult, launched after 3 s (75 m/s off the deck)', { feature: NAME });
+  }, 'catapult · you in a jet on the Dominion\'s free bow catapult, launched after 3 s (75 m/s off the deck)', { feature: NAME });
 
   registerGodItem({ id: 'ships.launchAll', tab: 'world', section: 'Ships', label: 'Carrier: launch all (6 jets)', icon: '🛫', feature: NAME, kind: 'button', onPress: () => run('carrier launch 6'), command: 'carrier launch 6' });
   registerGodItem({ id: 'ships.strike', tab: 'world', section: 'Ships', label: 'Carrier strike downtown', icon: '🎯', feature: NAME, kind: 'button', onPress: () => run('carrier strike downtown'), command: 'carrier strike downtown' });
@@ -171,7 +170,7 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
     },
     command: 'carrier defence on|off',
   });
-  registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('jet catapult'), command: 'jet catapult' });
+  registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('catapult'), command: 'catapult' });
 
   registerAgentState('mega', () => {
     const sys = getSys();
@@ -195,6 +194,6 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
       phone: 'JET button next to a parked jet · throttle slider to full or the LAUNCH chip = launch · ☰ GOD → World → Ships: launch all, strike, jet on the catapult',
     },
     actions: ['ship.horn'],
-    tryIt: 'day; weather clear; jet catapult',
+    tryIt: 'day; weather clear; catapult',
   });
 }
