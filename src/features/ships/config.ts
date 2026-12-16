@@ -55,6 +55,12 @@ export function hullStrengthOf(t: ShipTypeId): number {
   return Math.round(5.8 * ((s.displacement * s.L) / (78000 * 300)) * 1000) / 1000;
 }
 
+/**
+ * SH03-b · how many pieces a hull may end in by BENDING (the hull girder): long pieces of these types keep a hull beam
+ * after the first break, so a broken tanker / box ship snaps a second time (3 pieces). Everything else breaks in two.
+ */
+export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3 };
+
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** traffic density 0 off · 1 normal · 2 dense (`ships traffic off|on|dense`) */
@@ -155,7 +161,7 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
 
   // ── SH02 · driving (ShipDynamics.ts / ShipController.ts / ShipPlayer.ts) ──
   /** per type: a, stop, GM, spool, slew… (the SH02 table; Ø = the spec table's turnDia) */
-  types: Object.fromEntries(Object.entries(SHIP_DRIVE).map(([k, d]) => [k, { drive: { ...d }, hullStrength: hullStrengthOf(k as ShipTypeId) }])) as Record<ShipTypeId, { drive: ShipDriveSpec; hullStrength: number }>,
+  types: Object.fromEntries(Object.entries(SHIP_DRIVE).map(([k, d]) => [k, { drive: { ...d }, hullStrength: hullStrengthOf(k as ShipTypeId), breakInto: BREAK_INTO[k as ShipTypeId] ?? 2 }])) as Record<ShipTypeId, { drive: ShipDriveSpec; hullStrength: number; breakInto: number }>,
   /** OVERDRIVE (hold Shift): thrust × and the top speed it reaches (× top speed) */
   overdriveThrust: 4,
   overdriveTop: 1.25,
@@ -234,6 +240,18 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   weakBlast: 0.2,
   /** a flooding intact hull past this trim (deg) snaps at its most loaded joint anyway (the Titanic moment) */
   breakTrimDeg: 13,
+  /** SH03-b: pieces of types that break into 3 (types.<id>.breakInto) keep a hull beam when at least this long (m); their
+   * torn girder holds × pieceWeak; no second snap within pieceBreakMinS (s) of the first; a flooding piece past
+   * pieceBreakTrimDeg (deg, either way) snaps anyway */
+  beamPieceMinL: 90,
+  pieceWeak: 0.5,
+  pieceBreakMinS: 7,
+  pieceBreakTrimDeg: 26,
+  /** SH03-b: F03 director takes (score ≈ worth a take-over next to you; the director × proximity × novelty): the break,
+   * a stern standing up, a big hull going under (× its length / 300 m) */
+  dirBreakScore: 2.6,
+  dirSternScore: 1.8,
+  dirSinkScore: 1.9,
   /** SCUTTLE: the bow seacocks are sized to sink the ship in about this long (s of game time at sinkSpeed 6) */
   scuttleS: 260,
   /** X: engine-room hole (m², both sides) */

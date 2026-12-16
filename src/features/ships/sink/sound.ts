@@ -5,11 +5,14 @@ const _d = new THREE.Vector3();
 const _r = new THREE.Vector3();
 
 /**
- * SH03 · sinking sounds on the game's AudioContext (no assets; TODO(F11): the audio lane can take `shipGroan`,
- * `shipBreak`, `shipSink` over). Every sound is distance-attenuated, panned and DELAYED by the distance (343 m/s).
+ * SH03 · sinking sounds on the game's AudioContext (no assets). Every sound is distance-attenuated, panned and DELAYED
+ * by the distance (343 m/s).
  *  - groan: a deep steel groan sweeping down (the hull girder working), creak: a short high stress squeal,
  *  - tear: the break: a long tearing roar + rivets popping,
  *  - boom: a muffled underwater blast (boilers), roar: air rushing out as a hull goes under.
+ * SH03-b: F11 voices `shipGroan` / `shipBreak` / `shipSink` through the mixer (T7 hook in src/audio/Audio.ts: slow-mo
+ * stretch, ducking, wavefront delay); while F11's cine layer runs (`ctx.audio.cineCreaks`), groan / tear / roar here
+ * stay quiet (creaks and the boilers' boom are still ours).
  */
 export class SinkSound {
   private ac: AudioContext | null = null;
@@ -18,6 +21,11 @@ export class SinkSound {
   private voices = 0;
 
   constructor(private ctx: GameContext) {}
+
+  /** F11's cine layer is live: it plays the ship events (Audio.ts hook). */
+  private get f11(): boolean {
+    return !!this.ctx.audio.cineCreaks;
+  }
 
   private ready(): boolean {
     const a = (this.ctx.audio as unknown as { ac?: AudioContext | null }).ac ?? null;
@@ -76,7 +84,7 @@ export class SinkSound {
 
   /** The hull girder working: k 0..1 (louder, lower and longer as it nears the break). */
   groan(pos: THREE.Vector3, k: number): void {
-    if (!this.ready()) return;
+    if (this.f11 || !this.ready()) return;
     const P = this.place(pos, 900);
     if (!P) return;
     const ac = this.ac!;
@@ -144,7 +152,7 @@ export class SinkSound {
 
   /** The hull tearing in two: a long roar + popping rivets (k = size 0..1). */
   tear(pos: THREE.Vector3, k: number): void {
-    if (!this.ready()) return;
+    if (this.f11 || !this.ready()) return;
     const P = this.place(pos, 1500);
     if (!P) return;
     const ac = this.ac!;
@@ -241,7 +249,7 @@ export class SinkSound {
 
   /** Air roaring out of a hull going under (a long low rush), k 0..1. */
   roar(pos: THREE.Vector3, k: number): void {
-    if (!this.ready()) return;
+    if (this.f11 || !this.ready()) return;
     const P = this.place(pos, 1200);
     if (!P) return;
     const ac = this.ac!;

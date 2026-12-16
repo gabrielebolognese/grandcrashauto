@@ -446,6 +446,26 @@ export class Audio implements IAudio {
     ev.on('collapse.fall', (e) => this.cineCreaks?.onCollapseFall(e));
     ev.on('collapse.impact', (e) => this.cineCreaks?.onCollapseImpact(e));
     ev.on('collapse.boom', (e) => this.cineCreaks?.onCollapseBoom(e));
+    // T7 hook (SH03-b): F11 voices the ships' deaths (SH03's SinkSound stays quiet for these while cineCreaks runs): the
+    // girder groans at the joint, a break = steel cracking + tearing + the sea rushing into the gap + the sub rumble
+    // (the second snap of a tanker a bit smaller), a hull going under = its air roaring out over a rumble
+    ev.on('shipGroan', (e) => this.cineCreaks?.onShipGroan(e.position, e.intensity, e.length));
+    ev.on('shipBreak', (e) => {
+      const sz = Math.min(1, Math.max(0.25, (e.length || 150) / 300)) * (e.nth > 1 ? 0.8 : 1);
+      this.later(e.position, (p) => {
+        this.sfx?.structCrack(p, 'metal', sz, 1.1, 40 + 60 * sz, 9000);
+        this.sfx?.tear(p, 1);
+        this.sfx?.waterRoar(p, 0.5 + 0.5 * sz);
+        this.sfx?.subRumble(p, 2 + 4 * sz, 0.6 + 0.4 * sz, 60 + 100 * sz, 9000);
+      }, 9000);
+    });
+    ev.on('shipSink', (e) => {
+      const sz = Math.min(1, Math.max(0.1, (e.size || 50) / 300));
+      this.later(e.position, (p) => {
+        this.sfx?.waterRoar(p, 0.3 + 0.7 * sz);
+        if (sz > 0.25) this.sfx?.subRumble(p, 1.5 + 4 * sz, 0.5 + 0.4 * sz, 50 + 100 * sz, 8000);
+      }, 8000);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).

@@ -10,7 +10,7 @@ import { HullBeam } from './HullBeam';
 import { Lifeboats } from './Lifeboats';
 import { Crowd } from './People';
 import { OilSpill } from './OilSpill';
-import { splitSetPiece } from './ShipBreakup';
+import { directorTake, splitSetPiece } from './ShipBreakup';
 import { ShipDamage } from './ShipDamage';
 import { SinkSound } from './sound';
 import { Whirlpool } from './Whirlpool';
@@ -62,6 +62,8 @@ export interface SinkState {
   lit: number;
   blinkT: number;
   blink: number;
+  /** SH03-b: the director was asked to film this stern standing up */
+  hangShot: boolean;
 }
 
 function newState(): SinkState {
@@ -69,6 +71,7 @@ function newState(): SinkState {
     beam: null, beamFor: null, beamT: 0, blastZ: [], groanCd: 0, burn: new Float32Array(NPART), spreadT: 9, fireCheckT: 0,
     oilT: null, oilFl: null, selfT: 0, engine: false, tanks: 0, boats: 0, jumped: 0, jumpT: 0, abandon: false, under: false,
     trimMax: 0, splitTrim: NaN, age: 0, split: false, splitAge: 0, slamT: 0, slamWet: 1, lit: 1, blinkT: 0, blink: 1,
+    hangShot: false,
   };
 }
 
@@ -122,7 +125,7 @@ export class SinkSystem {
   readonly crowd: Crowd;
   private clock = 0;
   private readonly timers: { t: number; fn: () => void }[] = [];
-  readonly counts = { groans: 0, breaks: 0, sunk: 0, whirlpools: 0, fires: 0, slicks: 0, jumpers: 0, boats: 0, boilers: 0 };
+  readonly counts = { groans: 0, breaks: 0, sunk: 0, whirlpools: 0, fires: 0, slicks: 0, jumpers: 0, boats: 0, boilers: 0, dirTakes: 0 };
   /** the last split: trim at the break, linear momentum error (%) of the pieces vs the hull before */
   lastSplit: { id: string; pieces: string[]; trim: number; momentumErr: number; pBefore: number; pAfter: number } | null = null;
   private perf = -1;
@@ -245,6 +248,9 @@ export class SinkSystem {
     sa.splitTrim = sb.splitTrim = trim;
     sa.beam = sb.beam = null;
     sa.beamFor = sb.beamFor = null;
+    sa.hangShot = sb.hangShot = false;
+    // blast-weakened joints stay weak in the halves (SH03-b: their beams bend on)
+    sb.blastZ = sa.blastZ.slice();
     sb.engine = sa.engine;
     sb.tanks = sa.tanks;
     sb.abandon = sa.abandon;
@@ -270,7 +276,16 @@ export class SinkSystem {
     const L = SHIP_SPECS[a.type].L;
     const mine = this.sys.player.rec === a || this.sys.player.rec === b;
     const cinematic = mine || cam.distanceTo(at) < SHIPS_CFG.splitCamReach + L;
-    splitSetPiece(this.ctx, { a, b, zCut, secY, at, vel, trim, cinematic }, this.sound);
+    const nth = Math.max(1, this.piecesOf(a) - 1);
+    splitSetPiece(this.ctx, { a, b, zCut, secY, at, vel, trim, cinematic, nth }, this.sound);
+  }
+
+  /** Pieces of r's hull still afloat / sinking (an intact hull = 1). */
+  piecesOf(r: ShipRec): number {
+    const root = r.root || r.id;
+    let n = 0;
+    for (const x of this.sys.recs) if (!x.dead && (x.root || x.id) === root) n++;
+    return n;
   }
 
   /** Ships.manageFree: a body slid under (its top below the surface). */
@@ -295,6 +310,8 @@ export class SinkSystem {
       this.whirl.spawn(at, C.whirlR * f.L, C.whirlS, true);
       this.counts.whirlpools++;
     }
+    // F03: the director films a big hull going under (an orbit round the whirlpool)
+    if (f.L >= 40 && directorTake(this.ctx, 'shipSink', at, f.L, null)) this.counts.dirTakes++;
     // the boilers go 6–10 s after the engine room went under
     let eng = false;
     for (let c = 0; c < f.fl.nc; c++) if (f.fl.engine[c]) eng = true;
@@ -375,6 +392,11 @@ export class SinkSystem {
       const trim = -f.pitch * DEG;
       if (trim > st.trimMax) st.trimMax = trim;
       if (this.beamStep(r, st, f, dt, trim)) continue;
+      // F03: a stern piece standing up against the sky (its hang) is a director take
+      if (f.phase === 3 && !st.hangShot) {
+        st.hangShot = true;
+        if (directorTake(ctx, 'shipStern', _p.set(f.pos.x, r.level + f.L * 0.25, f.pos.z), f.L, rail.visual.root)) this.counts.dirTakes++;
+      }
       this.oilStep(r, st, f, dt);
       this.lights(r, st, f, dt);
       if (st.slamT > 0) this.slam(r, st, f, dt);
@@ -430,16 +452,20 @@ export class SinkSystem {
   private beamStep(r: ShipRec, st: SinkState, f: ShipFloat, dt: number, trim: number): boolean {
     const C = SHIPS_CFG;
     const rail = r.rail!;
-    if (rail.piece || r.lineage >= C.maxPieces) return false;
+    if (r.lineage >= C.maxPieces) return false;
     const spec = SHIP_SPECS[r.type];
-    if (spec.L < C.beamMinL) return false;
+    const piece = rail.piece;
+    if (piece) {
+      // SH03-b: a long piece of a hull that breaks into 3 (tankers, box ships) keeps bending: it snaps once more
+      if (f.L < C.beamPieceMinL || this.piecesOf(r) >= (C.types?.[r.type]?.breakInto ?? 2)) return false;
+    } else if (spec.L < C.beamMinL) return false;
     if (f.floodFrac < 0.003 && f.holes === 0 && !st.engine) return false;
     st.beamT -= dt;
     if (st.beamT > 0) return false;
     const step = C.beamEvery;
     st.beamT = step;
     if (!st.beam || st.beamFor !== f) {
-      st.beam = new HullBeam(f, rail.tpl, rail.partIdx);
+      st.beam = new HullBeam(f, rail.tpl, rail.partIdx, piece ? C.pieceWeak : 1);
       st.beamFor = f;
       for (const z of st.blastZ) st.beam.blast(z, spec.B);
     }
@@ -455,7 +481,7 @@ export class SinkSystem {
     if (j >= 0 && k > C.groanAt && st.groanCd <= 0) {
       const kk = Math.max(0, Math.min(1, (k - C.groanAt) / (1 - C.groanAt)));
       rail.toWorld(_x.set(0, rail.tpl.deckY, beam.zj[j]), _w);
-      this.ctx.events.emit('shipGroan', { shipId: r.id, position: _w, intensity: kk });
+      this.ctx.events.emit('shipGroan', { shipId: r.id, position: _w, intensity: kk, length: f.L });
       this.sound.groan(_w, kk);
       this.counts.groans++;
       st.groanCd = 3.2 - 1.8 * kk + Math.random();
@@ -469,8 +495,18 @@ export class SinkSystem {
       rail.toWorld(_x.set((Math.random() - 0.5) * spec.B, rail.tpl.deckY * Math.random(), beam.zj[j]), _w);
       this.sound.creak(_w, k);
     }
-    // the Titanic moment: a flooding hull past breakTrimDeg lets go at its most loaded joint
-    if (brk < 0 && trim > C.breakTrimDeg && f.floodFrac > 0.05) brk = beam.snapJoint();
+    if (piece) {
+      // SH03-b: a broken half holds for pieceBreakMinS after its break (the beat between the snaps), then lets go when
+      // the girder gives, or anyway near its own middle once it trims past pieceBreakTrimDeg (either end down)
+      if (st.splitAge < C.pieceBreakMinS) return false;
+      if (brk < 0 && Math.abs(trim) > C.pieceBreakTrimDeg && f.floodFrac > 0.05) {
+        const tpl = rail.tpl;
+        brk = beam.snapJoint(((f.z[0] + f.z[f.n - 1]) / 2 - tpl.sternZ) / Math.max(1, tpl.bowZ - tpl.sternZ));
+      }
+    } else if (brk < 0 && trim > C.breakTrimDeg && f.floodFrac > 0.05) {
+      // the Titanic moment: a flooding hull past breakTrimDeg lets go at its most loaded joint
+      brk = beam.snapJoint();
+    }
     if (brk < 0) return false;
     const pieces = this.sys.split(r.id, beam.u[brk]);
     return !!pieces;
@@ -672,9 +708,7 @@ export class SinkSystem {
     const f = r.rail?.float;
     const st = r.sink;
     if (!f) return null;
-    let pieces = 0;
-    const root = r.root || r.id;
-    for (const x of this.sys.recs) if (!x.dead && (x.root || x.id) === root) pieces++;
+    const pieces = this.piecesOf(r);
     let burning = 0;
     if (st) for (let p = 0; p < NPART; p++) if (st.burn[p] > 0) burning++;
     const wp = this.whirl.nearest(r.rail!.curP);

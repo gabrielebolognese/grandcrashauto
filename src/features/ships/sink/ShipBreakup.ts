@@ -101,13 +101,16 @@ export interface SplitInfo {
   trim: number;
   /** the player's ship or near the camera: slow-mo + the break camera */
   cinematic: boolean;
+  /** 1 = the hull's first break, 2 = a broken half snapping again (SH03-b) */
+  nth: number;
 }
 
 /**
  * The split's set piece on top of Ships.split (which already does the momentum-conserving pieces, caps, debris,
  * sparks, a fuel flash, steam and fires): a spray wall across the break at the waterline, steam out of the engine
  * room, the tearing roar + a last groan, `shipBreak`, slow-mo 0.25 for 2.5 s and the break camera when it's yours or
- * near the camera.
+ * near the camera. SH03-b: with the F03 director on, the director films it (a side-on take, its own slow-mo); the
+ * break camera is the fallback when it is off or declines.
  */
 export function splitSetPiece(ctx: GameContext, s: SplitInfo, sound: SinkSound): void {
   const C = SHIPS_CFG;
@@ -140,12 +143,47 @@ export function splitSetPiece(ctx: GameContext, s: SplitInfo, sound: SinkSound):
   }
   sound.tear(s.at, Math.min(1, spec.L / 300));
   sound.groan(s.at, 1);
-  ctx.events.emit('shipBreak', { shipId: s.a.id, position: s.at, pieces: [s.a.id, s.b.id], trim: s.trim });
+  ctx.events.emit('shipBreak', { shipId: s.a.id, position: s.at, pieces: [s.a.id, s.b.id], trim: s.trim, length: spec.L, nth: s.nth });
+  // F03: the director films the break when it is on (it scores proximity itself: far breaks only when big enough)
+  const dir = ctx.director;
+  let took = false;
+  if (dir?.on) {
+    try {
+      took = dir.request({
+        position: s.at, kind: 'shipBreak', prefer: 'side', subject: ra?.visual.root ?? null, duration: C.splitCamS,
+        radius: Math.max(25, spec.L * 0.22), score: C.dirBreakScore * (s.nth > 1 ? 0.85 : 1),
+      });
+    } catch {
+      took = false;
+    }
+  }
   if (s.cinematic) {
-    ctx.game.slowMo(C.splitSlow, C.splitSlowS);
     ctx.cameraRig.shake(0.8, 2.2);
+    if (took) return;
+    ctx.game.slowMo(C.splitSlow, C.splitSlowS);
     if (ctx.cameraRig.setOverride && !(ctx.cameraRig.override && ctx.cameraRig.override.owner !== 'ships.break' && ctx.cameraRig.override.owner !== 'ships.look')) {
       ctx.cameraRig.setOverride(new BreakCam(ctx, s.a, s.b, s.zCut - 0.5, s.zCut + 0.5, s.secY, C.splitCamS));
     }
+  }
+}
+
+/**
+ * SH03-b · F03 director takes for the other big beats (only while the director is on: it scores proximity and novelty,
+ * so a far one may be declined). kind 'shipStern' = a stern piece standing up (wide, side-on), 'shipSink' = a hull
+ * going under (an orbit round the whirlpool). True = the director took it.
+ */
+export function directorTake(ctx: GameContext, kind: 'shipStern' | 'shipSink', at: THREE.Vector3, length: number, subject: THREE.Object3D | null): boolean {
+  const dir = ctx.director;
+  if (!dir?.on) return false;
+  const C = SHIPS_CFG;
+  const size = Math.max(0.35, Math.min(1.3, length / 300));
+  try {
+    return dir.request(
+      kind === 'shipStern'
+        ? { position: at, kind, prefer: 'side', subject, duration: 6, radius: Math.max(20, length * 0.3), score: C.dirSternScore * size }
+        : { position: at, kind, prefer: 'orbit', subject: null, duration: 6, radius: Math.max(15, length * 0.3), score: C.dirSinkScore * size },
+    );
+  } catch {
+    return false;
   }
 }

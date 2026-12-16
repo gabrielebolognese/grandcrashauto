@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 387 · 2026-12-16
+Endpoint version: 388 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3997,7 +3997,13 @@ GM (free surface): she lolls. The **hull girder** is checked 5×/s (bending mome
 strength, weaker where it burns and for good where something blew up): past 80 % she **groans** (deep steel groans,
 creaks, the camera trembles), past 100 % — or a flooding hull past 18° of trim — she **snaps**: the Titanic moment.
 Slow-mo 0.25 for 2.5 s, a break camera side-on to the gap, a spray wall, steam from the engine room, the tearing roar,
-torn decks lit and flickering. Momentum is conserved (`ship sink` / agent state logs the error). The stern falls back
+torn decks lit and flickering. **Tankers and container ships break into 3**: their long broken halves keep a hull beam
+(the torn girder holds half its strength), so 7+ s after the first snap the half that bends hardest (usually the stern
+as it rises) snaps again — or anyway once a half trims past 26°. With the **F03 director on** (`director on`, O) the
+director films the break side-on (its own slow-mo), the stern standing up against the sky and a big hull going under
+(an orbit round the whirlpool); off, the break camera does the snap. F11 voices `shipGroan` (a held steel groan at the
+joint), `shipBreak` (steel cracking + tearing + the sea rushing in + a sub rumble) and `shipSink` (air roaring out)
+through the game's mixer (they stretch in slow-mo and arrive late with the distance). Momentum is conserved (`ship sink` / agent state logs the error). The stern falls back
 (slam ring), floods through the open break, stands up vertical against the sky, hangs and slides under; the bow planes
 away and dives. Where a big piece (> 20,000 t) went under a **whirlpool** spins for 25 s (foam spiral, pulls lifeboats,
 debris, jet skis and you toward the eye), bubbles boil up, deck chairs pop to the surface, and 6–10 s later the
@@ -4039,6 +4045,8 @@ Events for other tools: `shipGroan`, `shipBreak`, `shipSink`, `shipFire`, `shipA
 wait 50; slowmo 0.3; wait 20; cam chase` (at the helm of the liner: she settles by the head, the stern rises, the lights
 flicker, she snaps between the funnels with the break camera, the stern stands up and slides under, the whirlpool).
 **Burning sea**: `day; ship spawn tanker ahead 900 anchored; wait 2; ship explode tanker tanks; ship look tanker; wait 40`.
+**Three pieces**: `day; director on; ship spawn tanker ahead 1000 heading e anchored; wait 2; ship scuttle tanker fast;
+ship split tanker; wait 25` (the halves bend; one snaps again within ~10–25 s; `ship sink tanker` shows `pieces 3`).
 **Sucked in**: `ship spawn liner ahead 700 anchored; ship scuttle liner fast; wait 60; ship jetski` then full throttle
 into the whirlpool.
 
@@ -5353,6 +5361,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v388 · 2026-12-16:** Broken tankers and container ships keep bending after the first snap and break again: three pieces. With the director on (O) it films every ship break side-on, the stern standing up and the plunge; ship groans, breaks and sinkings now play through the game's sound mix. Try: director on; ship spawn tanker ahead 1000 anchored; ship split tanker.
 
 - **v387 · 2026-12-16:** As the hero, press F next to any ship (or aim at one up to 2.5 km away: he swoops onto her bridge) to take her helm; F at the helm and he bursts up off her roof. Command: hero helm nearest.
 

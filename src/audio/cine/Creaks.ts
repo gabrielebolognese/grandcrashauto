@@ -311,6 +311,14 @@ export class CreakSounds {
     this.start(2, '', Math.random() < 0.35 ? 'metal' : 'concrete', pos, 0, 0, L, 0, 0, 9.81, false, 2.5 + L / 35);
   }
 
+  // T7 hook (SH03-b): SH03 'shipGroan': a hull girder working at a joint: a held steel groan (k 0..1 = how near the
+  // break: longer and bigger), sized by the hull length (m), waiting for its wavefront like every creak
+  onShipGroan(pos: Vec3Like, k: number, length: number): void {
+    if (!CINE.creaks.enabled || !this.token()) return;
+    const kk = clamp(k || 0, 0, 1);
+    this.start(2, '', 'metal', pos, 0, 0, Math.max(30, (length || 150) * (0.5 + 0.5 * kk)), 0, 0, 9.81, false, 1.6 + 2.8 * kk);
+  }
+
   // ─────────────────────────────── frame ───────────────────────────────
   update(now: number, dt: number, rdt: number): void {
     this.time += dt;

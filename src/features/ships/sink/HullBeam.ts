@@ -36,7 +36,11 @@ export class HullBeam {
   private readonly L: number;
   private readonly cur: Float32Array;
 
-  constructor(f: ShipFloat, readonly tpl: ShipTemplate, parts: readonly number[]) {
+  /**
+   * `pieceK` (SH03-b): the girder of a broken piece holds × this (cracks run on from the tear): a broken tanker's long
+   * halves bend again and snap into 3.
+   */
+  constructor(f: ShipFloat, readonly tpl: ShipTemplate, parts: readonly number[], pieceK = 1) {
     const hulls = parts.filter((k) => !!tpl.parts[k] && (tpl.parts[k].kind === 'hull' || tpl.parts[k].kind === 'cargo')).sort((a, b) => tpl.parts[a].z0 - tpl.parts[b].z0);
     const nj = Math.max(0, hulls.length - 1);
     this.nj = nj;
@@ -45,7 +49,7 @@ export class HullBeam {
     this.ids = [];
     this.partA = new Int16Array(nj);
     this.partB = new Int16Array(nj);
-    this.weak = new Float32Array(nj).fill(1);
+    this.weak = new Float32Array(nj).fill(Math.max(0.05, Math.min(1, pieceK)));
     this.M = new Float32Array(nj);
     this.ratio = new Float32Array(nj);
     this.over = new Float32Array(nj);
@@ -82,14 +86,15 @@ export class HullBeam {
 
   /**
    * Where a hull past the trim failsafe lets go: its most loaded joint when that one is near its limit, else the joint
-   * nearest midships (a long stern half keeps air enough to stand up and hang before it goes).
+   * nearest midships (a long stern half keeps air enough to stand up and hang before it goes). `uMid` = the middle of
+   * a piece (SH03-b: a broken half snaps near ITS middle).
    */
-  snapJoint(): number {
+  snapJoint(uMid = 0.5): number {
     if (this.worst >= 0 && this.worstRatio > 0.9) return this.worst;
     let best = -1;
     let bd = Infinity;
     for (let j = 0; j < this.nj; j++) {
-      const d = Math.abs(this.u[j] - 0.5);
+      const d = Math.abs(this.u[j] - uMid);
       if (d < bd) {
         bd = d;
         best = j;

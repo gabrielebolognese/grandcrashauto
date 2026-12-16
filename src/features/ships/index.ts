@@ -659,7 +659,7 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'SH03',
   title: 'Sink it',
-  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire.',
+  pitch: 'Hole it, burn it, snap it in two: every ship floods compartment by compartment and sinks for real. The bow settles, she lists toward the damage, water spills over the bulkheads one by one, the stern climbs out of the sea until the propellers hang in the air, then the hull snaps with a groan of steel, the stern falls back, stands up and slides under. A whirlpool spins where she went down, and a few seconds later the boilers dome the sea white. Tankers burn instead: the sea catches fire, and their broken halves keep bending until one snaps again: three pieces. With the director on (O) it films every break, the stern standing up and the plunge.',
   category: 'Destruction',
   feature: NAME,
   controls: {
