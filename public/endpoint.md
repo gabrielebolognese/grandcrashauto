@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 386 · 2026-12-16
+Endpoint version: 387 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2670,6 +2670,12 @@ Forms (H01 basic, H04 adds the auras): gold × 1.6 · blue × 2.4 · **violet ×
   rock, people are bowled over, trees fall in his wake.
 - Blasts push him (a tumble), never hurt him. **R** = hover 2 m above the nearest road. **X / 💥 = ki burst** (D01 +
   F02 ring, people and cars thrown). **F** next to your car = get in. **C** = chase / far / shoulder camera.
+- **Ships (SH02): F takes her helm.** Next to a hull (a boarding point within 12 m, big ships 30 m, or her side) F = a
+  ki streak to her bridge and you drive her (mode `ship`). **Aim at a ship up to 2.5 km away and press F: he SWOOPS to
+  her bridge** (dash acceleration, a sonic boom on long runs, straight through her rigging) and takes the helm on
+  arrival; S / DOWN calls it off, F again blinks the rest of the way. The context button says ⚓ TAKE THE HELM · name
+  (in reach) or FLY TO HER HELM · name (in the sights). **F at a helm he took = Kestrel again**: he bursts up off the
+  roof over her helm with her speed (not the shore car).
 - Become from anything: from a car he steps out beside it; **from a plane in flight he appears 22 m above it** with
   30 % of its speed (`hero dash` gets it back); the plane flies on empty (G03 leave-behind).
 
@@ -2693,7 +2699,8 @@ Y burst. Phone: stick + drag look, FIRE, ▲ UP, BOOST, SLAM, BLINK, ▼ DOWN, P
 | `hero cam chase` · `far` · `shoulder` · `front` · `orbit` | the hero camera |
 | `hero form gold` · `blue` · `violet` · `base` | forms (speed × 1.6 / 2.4 / 3.6) |
 | `hero burst` · `hero blink` · `hero slam` | ki burst · blink to the crosshair · ground pound / dive slam (H02) |
-| `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, lastCrater, smashes, punches, maxSpeed }` (`lastCrater` = `{ kind: dirt\|crater\|molten\|mark, r, rim }` of the last landing, null = none) |
+| `hero helm` · `hero helm 12` · `hero board ship nearest` | take the helm of the nearest ship (≤ 6 km) / ship #12: in reach at once, else the swoop to her bridge (then `ship …` / `horn` / `cam bow` drive her; F or `become hero` = he leaps off) |
+| `hero status` | `{ active, mode, form, pos, speed, agl, dash, supersonic, target, autopilot, cam, booms, landings, lastLanding, lastCrater, smashes, punches, maxSpeed, helm }` (`lastCrater` = `{ kind: dirt\|crater\|molten\|mark, r, rim }` of the last landing, null = none; `helm` = `{ near, sights, swoop, boarded, swoops, leaps, last }`: the ship in reach / in the sights) |
 
 `gca.json().features.hero` = the same object (`mode` is `air` after take-off, `ground` after landing; `speed` > 343
 during a dash). Commands typed while a teleport warp runs wait for it to land.
@@ -2703,6 +2710,8 @@ during a dash). Commands typed while a teleport warp runs wait for it to land.
 **Scene "Molten meteor":** `day; farms go; wait 3; hero; wait 1; hero form violet; hero slam from 1500; wait 8`
 (farmland: a Violet dive at several hundred m/s, the ground is cut into a 25–33 m bowl with a glowing molten floor, chunks of soil
 fly over the rim, he stands in the hole; `teleport downtown` instead of `farms go` = a 4 m rim kicker across the street).
+**Scene "Hero takes the helm":** `day; ship liner at sea heading e speed 18; wait 4; hero; wait 1; hero fly s agl 60 speed 120; wait 4; hero helm nearest; wait 3; horn 2; wait 6; become hero; wait 4`
+(he swoops back onto the liner's bridge, takes her helm, two long blasts, then bursts up off her roof).
 **Scene "Car bowling":** `day; teleport downtown; hero; wait 1; hero punch nearest car; wait 1.5; hero punch nearest car; wait 4`.
 
 ### H02 · Ki blasts & Nova Beam
@@ -5344,6 +5353,8 @@ less garbage collection while driving through busy places. Nothing to do when fi
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v387 · 2026-12-16:** As the hero, press F next to any ship (or aim at one up to 2.5 km away: he swoops onto her bridge) to take her helm; F at the helm and he bursts up off her roof. Command: hero helm nearest.
 
 - **v386 · 2026-12-16:** Become ▸ Machines ▸ Rook Grader (bulldozer: V drops the blade, push into a building and it crumbles in front of you) and Rook Reach (excavator: the bucket goes where you look, J digs, I lifts). Try: teleport city.downtown; machine excavator; drive up to a building; machine dig 4
 

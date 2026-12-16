@@ -410,6 +410,7 @@ export class ShipPlayer {
     const r = this.rec;
     this.rec = null;
     this.exitShore = false;
+    this.heroHelm = false; // T8 hook (SH02 hero helm)
     this.auto.cancel();
     const rp = r?.rail?.visual.root.position;
     this.prevShip = r && rp ? { x: rp.x, z: rp.z, yaw: r.yaw, B: SHIP_SPECS[r.type].deckB, L: SHIP_SPECS[r.type].L } : null;
@@ -547,8 +548,12 @@ export class ShipPlayer {
     if (!c) return false;
     // on foot next to your own car (closer than the hull): the car wins
     if (from === 'foot' && ctx.vehicle.active && !ctx.vehicle.state.exploded && ctx.vehicle.state.position.distanceTo(p) < Math.min(7, c.dist)) return false;
-    return this.drive(c.rec) === '';
+    const ok = this.drive(c.rec) === '';
+    if (ok) this.heroHelm = from === 'hero'; // T8 hook (SH02 hero helm): F at this helm = the hero again
+    return ok;
   }
+  /** T8 hook (SH02 hero helm): the hero took this helm: F gives him back (leaping off her bridge), not the shore car. */
+  heroHelm = false;
 
   /** Take the helm of this hull now ('' = ok, else the error). */
   drive(r: ShipRec): string {
@@ -578,6 +583,11 @@ export class ShipPlayer {
   exitToShore(): boolean {
     if (!this.rec) return false;
     const ctx = this.ctx;
+    // T8 hook (SH02 hero helm): the hero took this helm: F = Kestrel again, up off her bridge (HeroSystem.enter)
+    if (this.heroHelm && ctx.hero) {
+      void ctx.control.become('hero');
+      return true;
+    }
     ctx.ui.fade(() => {
       this.exitShore = true;
       void ctx.control.become('car');
@@ -842,8 +852,9 @@ export class ShipPlayer {
     if (!r) return;
     if (r.dead || !r.rail) {
       // the hull is gone (sunk deep / removed): back to the car
+      const hero = this.heroHelm && !!ctx.hero; // T8 hook (SH02 hero helm): the hero took her: he rises instead
       this.release();
-      if (ctx.game.mode === 'ship') void ctx.control.become('car');
+      if (ctx.game.mode === 'ship') void ctx.control.become(hero ? 'hero' : 'car');
       return;
     }
     if (ctx.game.mode !== 'ship') {

@@ -11,6 +11,7 @@ import { HeroBody } from './HeroBody';
 import { HeroCamera } from './HeroCamera';
 import { HeroFx, KI } from './HeroFx';
 import { HeroHud } from './HeroHud';
+import { HeroHelm } from './Helm';
 import { Melee, type MeleeHost } from './Melee';
 import { Targeting } from './Targeting';
 import type { HeroActionId, HeroCameraFn, HeroPower, HeroState, HeroTarget, IHero } from './types';
@@ -66,8 +67,13 @@ export class HeroSystem implements FeatureSystem, IHero {
   readonly melee: Melee;
   readonly aim: Targeting;
   readonly hud: HeroHud;
+  /** T7 SH02: F takes a ship's helm (in reach, or a swoop to the ship in the crosshair); leaving it = a leap off her bridge. */
+  readonly helm: HeroHelm;
   readonly playable: Playable;
   active = false;
+  /** the player mode before the current one (enter: from a ship's helm = the leap) */
+  private modeBefore = '';
+  private modeNow = '';
   private powers: HeroPower[] = [];
   private scaleHolds = new Map<string, number>();
   private locks = new Set<string>();
@@ -117,6 +123,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.melee = new Melee(ctx);
     this.aim = new Targeting(ctx);
     this.hud = new HeroHud(ctx);
+    this.helm = new HeroHelm(ctx, this);
     const sys = this;
     this.mh = {
       ctx,
@@ -442,6 +449,10 @@ export class HeroSystem implements FeatureSystem, IHero {
         if (to !== 'driving') this.releaseHolds();
       }),
       ev.on('modeChanged', ({ mode }) => {
+        if (mode !== this.modeNow) {
+          this.modeBefore = this.modeNow;
+          this.modeNow = mode;
+        }
         if (mode !== 'hero' && this.active) this.deactivate();
       }),
     );
@@ -485,6 +496,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     }
     this.powers = [];
     this.releaseHolds();
+    this.helm.dispose();
     this.fxs.dispose();
     this.hud.dispose();
     this.body.dispose();
@@ -521,6 +533,8 @@ export class HeroSystem implements FeatureSystem, IHero {
       onLongPress: () => this.action('puppet'),
       active: () => this.form !== 'base',
     }));
+    // T7 SH02: ⚓ TAKE THE HELM / FLY TO HER HELM (context slot, F badge on desktop); Helm.ts owns and removes it
+    this.helm.register();
   }
 
   /** Per frame: edges the fixed steps consume, registered actions, the double-tap dash, look. */
@@ -714,6 +728,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     }
     this.readInput(realDt);
     flushHeroPending(this);
+    this.helm.update(realDt);
+    if (!this.active) return; // the helm was taken this frame (Become → ship)
     // C cycles the hero camera: the rig's own cycle runs under it, its mode change is our cue
     const rm = ctx.cameraRig.mode;
     if (this.rigMode && rm !== this.rigMode && rm !== 'cinematic' && rm !== 'showcase') {
@@ -1073,10 +1089,16 @@ export class HeroSystem implements FeatureSystem, IHero {
   // ───────────────────────────── Playable ─────────────────────────────
   private enter(h: Handoff): void {
     const ctx = this.ctx;
-    const air = !h.grounded && h.agl > 2;
-    _c.copy(h.position);
-    _v.copy(h.velocity);
-    if (air) {
+    // from a ship's helm (F there / Become): up off the roof over her helm with her speed and a leap (Helm.ts)
+    const leap = this.modeBefore === 'ship' && this.helm.leap(h, _c, _v);
+    const air = leap || (!h.grounded && h.agl > 2);
+    if (!leap) {
+      _c.copy(h.position);
+      _v.copy(h.velocity);
+    }
+    if (leap) {
+      // keep her full speed: he leaves the bridge as fast as she sails
+    } else if (air) {
       // out of a plane: above it, clear of the fin; out of a falling car: right there
       if (h.agl > 50 && _v.length() > 40) _c.y += 22;
       _v.multiplyScalar(HERO.becomeKeep);
@@ -1114,6 +1136,11 @@ export class HeroSystem implements FeatureSystem, IHero {
     });
     this.fxs.flare(this.center, 0.6, this.kiColor);
     this.emitAction('aura', this.center, 0.5);
+    if (leap) {
+      this.emitAction('takeoff', this.center, 1);
+      this.cam.shake(0.35);
+      this.cam.punch(6);
+    }
     this.hud.entered();
   }
 
@@ -1209,16 +1236,22 @@ export class HeroSystem implements FeatureSystem, IHero {
     });
   }
 
-  /** F: next to your car = get in (H06 adds boarding planes / ships). */
+  /**
+   * F: a ship's helm in reach (unless your car is nearer) · next to your car = get in · a ship in the crosshair = swoop
+   * to her helm (Helm.ts; H06 adds boarding planes).
+   */
   private interact(): boolean {
     const ctx = this.ctx;
     if (this.powerAction('interact', 'press')) return true;
     const v = ctx.vehicle;
-    if (v.active && !v.state.exploded && v.state.position.distanceTo(this.center) < 7) {
+    const carD = v.active && !v.state.exploded ? v.state.position.distanceTo(this.center) : Infinity;
+    if (this.helm.interact(carD)) return true;
+    if (carD < 7) {
       void ctx.control.become('car');
       return true;
     }
-    ctx.events.emit('toast', { text: '🚗 F next to your car gets you in · "become car" brings it here', ms: 1800 });
+    const ships = ctx.ships?.boardFrom ? ' · aim at a ship: F takes her helm' : '';
+    ctx.events.emit('toast', { text: `🚗 F next to your car gets you in · "become car" brings it here${ships}`, ms: 2000 });
     return false;
   }
 }

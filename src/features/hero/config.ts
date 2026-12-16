@@ -65,6 +65,18 @@ export const HERO = defineFeatureConfig('hero', {
   lockSmall: 2.5,
   /** Wind rush loudness (0 = off). */
   windLevel: 0.55,
+  // ── ships (T7 SH02: F takes a helm; Helm.ts) ──
+  /** F with a ship in the crosshair within this (m) = the swoop to her helm. */
+  helmReach: 2500,
+  /** `hero helm nearest` looks this far (m). */
+  helmCommandReach: 6000,
+  /** Swoop: aim to arrive in about this many s (speed = d / t, ≥ boost), capped at helmMaxSpeed m/s. */
+  helmTime: 1.1,
+  helmMaxSpeed: 1600,
+  /** Swoop timeout (s): then he blinks the rest of the way. */
+  helmTimeout: 5,
+  /** Leaving a helm: the kick up off her bridge (m/s, on top of her speed). */
+  helmLeap: 14,
 });
 
 export type HeroConfig = typeof HERO;

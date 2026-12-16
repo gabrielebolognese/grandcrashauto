@@ -9,7 +9,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer', 'helm', 'board']);
 
 /** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
 const pending: { args: string[]; raw: string }[] = [];
@@ -21,7 +21,8 @@ export const HERO_DOC =
   'hero blast [n] [at <target>] · hero beam [charge 0.4–2.5] [at <target>] [sweep left|right <deg>] · hero pound · ' +
   'hero grab [nearest plane|<id>|nearest ship|ship <id>] · hero throw [at <target>] · hero drag down · hero slam (holding a ship) · hero snap · hero ride [wing left|wing right|tail] · ' +
   'hero punch engine <n>|wing left|wing right|through|tail · hero lift · hero release · hero puppet [send|nearest to <target>] · ' +
-  'hero combo [nearest car|nearest person|nearest plane|nearest ship|target] · hero uppercut <target> · hero rush <target> · hero hammer · hero status';
+  'hero combo [nearest car|nearest person|nearest plane|nearest ship|target] · hero uppercut <target> · hero rush <target> · hero hammer · ' +
+  'hero helm [nearest|<ship id>] (alias hero board ship …: take her helm, a swoop from far) · hero status';
 
 /** The number after `key` in args (NaN = absent). */
 function numAfter(args: readonly string[], key: string): number {
@@ -301,6 +302,12 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
     case 'slam':
       sys.slam();
       return s.mode === 'ground' ? 'stomp' : 'meteor dive';
+    case 'helm':
+    case 'board': {
+      // T7 SH02: take a ship's helm (in reach: at once; else the swoop to her bridge)
+      const w = (args[1] ?? 'nearest').toLowerCase();
+      return sys.helm.command(w === 'ship' ? (args[2] ?? 'nearest').toLowerCase() : w);
+    }
     default:
       return `error: ${HERO_DOC}`;
   }
@@ -332,6 +339,7 @@ export function heroStatus(sys: HeroSystem): Record<string, unknown> {
     smashes: sys.stats.smashes,
     punches: sys.melee.punches,
     maxSpeed: Math.round(sys.stats.maxSpeed),
+    helm: sys.helm.status(),
   };
   sys.powerStatus(out);
   return out;
