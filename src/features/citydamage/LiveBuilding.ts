@@ -59,6 +59,8 @@ export interface LiveHost {
   buildingDown(b: LiveBuilding): void;
   /** The falling block is all crushed but a stump still stands (the director's impact beat). */
   stackLanded(b: LiveBuilding): void;
+  /** D03: a toppled block hit the ground and shattered (stats, ruin when no stump is left). */
+  toppleDown(b: LiveBuilding): void;
 }
 
 const _v = new THREE.Vector3();
@@ -165,6 +167,12 @@ export class LiveBuilding {
   paperT = 0;
   paperUntil = 0;
   hasStack = false;
+  // ── D03 topple: the stack is driven by an external rigid transform (LOCAL x' = extQ·x + extT) ──
+  toppling = false;
+  /** Bumped by build() / release(): D03 drops a fall whose building was released or reused. */
+  gen = 0;
+  readonly extQ = new THREE.Quaternion();
+  readonly extT = new THREE.Vector3();
   // ── scratch ──
   private slx = new Float32Array(MAX_SEC);
   private sly = new Float32Array(MAX_SEC);
@@ -201,6 +209,10 @@ export class LiveBuilding {
   build(lot: LotRec, cm: ChunkMesh, slot0: number, rSlot0: number, t: number): void {
     this.lot = lot;
     this.cm = cm;
+    this.gen++;
+    this.toppling = false;
+    this.extQ.identity();
+    this.extT.set(0, 0, 0);
     this.slot0 = slot0;
     this.rSlot0 = rSlot0;
     this.n = 0;
@@ -1058,7 +1070,7 @@ export class LiveBuilding {
 
   /** Fixed step of the collapse: the stack falls (g), crushes slab after slab at the crush front. */
   stepCollapse(dt: number, t: number): void {
-    if (!this.collapsing) return;
+    if (!this.collapsing || this.toppling) return;
     const lot = this.lot;
     const C = CITY.pancake;
     this.blockFor(1); // crush pieces spawn where the stack is now
@@ -1327,6 +1339,10 @@ export class LiveBuilding {
   }
 
   private blockFor(alpha: number): void {
+    if (this.toppling) {
+      this.extBlock(this.cm.root.position, this.bt);
+      return;
+    }
     const off = this.offPrev + (this.off - this.offPrev) * alpha;
     const th = this.thetaPrev + (this.theta - this.thetaPrev) * alpha;
     const R = this.R;
@@ -1399,7 +1415,8 @@ export class LiveBuilding {
       const main = this.host.chunks;
       let T2 = T;
       if (main !== this.cm) {
-        this.translationFor(main.rootAbsX, main.rootAbsZ, this.bt2);
+        if (this.toppling) this.extBlock(main.root.position, this.bt2);
+        else this.translationFor(main.rootAbsX, main.rootAbsZ, this.bt2);
         T2 = this.bt2;
       }
       for (let k = 0; k < this.nR; k++) {
@@ -1469,6 +1486,8 @@ export class LiveBuilding {
     this.hasStack = false;
     this.lightsActive = false;
     this.paperUntil = 0;
+    this.toppling = false;
+    this.gen++;
   }
 
   /** Re-base of the chunk mesh: root-relative matrices move by (dx, dz) (the root went back to 0). */
@@ -1499,6 +1518,280 @@ export class LiveBuilding {
         rm.mark(this.rSlot0 + k);
       }
     }
+  }
+
+  // ─────────────────────────────── D03 topple hand-off ───────────────────────────────
+  /** R / translation (root-relative, root at LOCAL rp) of the external block transform. */
+  private extBlock(rp: THREE.Vector3, out: Float32Array): void {
+    _m.makeRotationFromQuaternion(this.extQ);
+    const e = _m.elements, R = this.R;
+    R[0] = e[0];
+    R[1] = e[1];
+    R[2] = e[2];
+    R[3] = e[4];
+    R[4] = e[5];
+    R[5] = e[6];
+    R[6] = e[8];
+    R[7] = e[9];
+    R[8] = e[10];
+    // root-relative: X'rr = R (Xrr + rp) + T − rp
+    const x = rp.x, y = rp.y, z = rp.z;
+    out[0] = R[0] * x + R[3] * y + R[6] * z + this.extT.x - x;
+    out[1] = R[1] * x + R[4] * y + R[7] * z + this.extT.y - y;
+    out[2] = R[2] * x + R[5] * y + R[8] * z + this.extT.z - z;
+  }
+
+  /** D03 drives the stack: this frame's LOCAL block transform. */
+  setExternalBlock(Q: THREE.Quaternion, T: THREE.Vector3): void {
+    this.extQ.copy(Q);
+    this.extT.copy(T);
+  }
+
+  /**
+   * Balance of slab k (LOCAL): support centroid of its intact structural chunks, mass centroid of everything intact
+   * from slab k up (volume-weighted). n = support chunks left.
+   */
+  balance(k: number, out: { sx: number; sz: number; cx: number; cy: number; cz: number; n: number }): void {
+    let sw = 0, sx = 0, sz = 0, mw = 0, cx = 0, cy = 0, cz = 0, n = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.state[i] !== ST_ALIVE) continue;
+      const j = this.slab[i];
+      if (j < k || this.slabState[j] !== SL_STAND) continue;
+      this.centre(i, _v);
+      const m = this.sx[i] * this.sy[i] * this.sz[i];
+      mw += m;
+      cx += _v.x * m;
+      cy += _v.y * m;
+      cz += _v.z * m;
+      if (j === k && this.kind[i] !== K_ATTACH) {
+        sw += m;
+        sx += _v.x * m;
+        sz += _v.z * m;
+        n++;
+      }
+    }
+    out.n = n;
+    out.sx = sw > 0 ? sx / sw : 0;
+    out.sz = sw > 0 ? sz / sw : 0;
+    out.cx = mw > 0 ? cx / mw : 0;
+    out.cy = mw > 0 ? cy / mw : 0;
+    out.cz = mw > 0 ? cz / mw : 0;
+  }
+
+  /**
+   * Lot-frame boxes of the structural layers from slab k up, ≤ max consecutive slab groups: per box
+   * [x0, x1, y0, y1, z0, z1] (x/z in the lot frame, y LOCAL). Returns the count.
+   */
+  stackBoxes(k: number, max: number, out: Float64Array): number {
+    const lot = this.lot;
+    const ns = lot.nSlabs;
+    let top = -1;
+    for (let j = k; j < ns; j++) if (this.slabState[j] === SL_STAND || this.slabState[j] === SL_STACK) top = j;
+    if (top < k) return 0;
+    const span = top - k + 1;
+    const nb = Math.max(1, Math.min(max, span));
+    let n = 0;
+    for (let g = 0; g < nb; g++) {
+      const j0 = k + Math.floor((g * span) / nb), j1 = k + Math.floor(((g + 1) * span) / nb) - 1;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let L = 0; L < this.nL; L++) {
+        const j = this.lSlab[L];
+        if (j < j0 || j > j1) continue;
+        const s = lot.secs[this.lSec[L]];
+        if (!s.structural) continue;
+        const dx = s.ax - lot.ax, dz = s.az - lot.az;
+        const lx = lot.cos * dx - lot.sin * dz, lz = lot.sin * dx + lot.cos * dz;
+        const dy = s.yaw - lot.yaw;
+        const c = Math.abs(Math.cos(dy)), sn = Math.abs(Math.sin(dy));
+        const hx = c * s.w * 0.5 + sn * s.d * 0.5, hz = sn * s.w * 0.5 + c * s.d * 0.5;
+        x0 = Math.min(x0, lx - hx);
+        x1 = Math.max(x1, lx + hx);
+        z0 = Math.min(z0, lz - hz);
+        z1 = Math.max(z1, lz + hz);
+        y0 = Math.min(y0, s.y + this.lY[L]);
+        y1 = Math.max(y1, s.y + this.lY[L] + this.lH[L]);
+      }
+      if (!Number.isFinite(x0)) continue;
+      const o = n * 6;
+      out[o] = x0;
+      out[o + 1] = x1;
+      out[o + 2] = y0;
+      out[o + 3] = y1;
+      out[o + 4] = z0;
+      out[o + 5] = z1;
+      n++;
+    }
+    return n;
+  }
+
+  /** Slab k fails unbalanced and D03 fells it: slab k (what is left of it) and everything above become one block. */
+  startTopple(k: number, t: number): void {
+    const lot = this.lot;
+    const ns = lot.nSlabs;
+    k = Math.max(0, Math.min(ns - 1, k));
+    this.toppling = true;
+    this.collapsing = true;
+    this.colT = 0;
+    this.vel = 0;
+    this.off = this.offPrev = 0;
+    this.theta = this.thetaPrev = 0;
+    this.leanX = this.leanZ = this.leanMax = 0;
+    this.unbalanced = true;
+    this.extQ.identity();
+    this.extT.set(0, 0, 0);
+    this.lastCrush = -1;
+    this.stumpTop = k - 1;
+    this.stackBottom = k;
+    let top = k - 1;
+    for (let j = k; j < ns; j++) {
+      if (this.slabState[j] !== SL_STAND) continue;
+      this.slabState[j] = SL_STACK;
+      top = j;
+    }
+    this.stackTop = Math.max(k, top);
+    this.hasStack = top >= k;
+    for (let L = 0; L < this.nL; L++) if (this.slabState[this.lSlab[L]] !== SL_STAND) this.clearColliders(L);
+    const step = CITY.lights.step;
+    for (let j = 0; j < ns; j++) this.slabDie[j] = t + 0.4 + (ns - 1 - j) * step + CITY.lights.flicker;
+    this.lightsActive = true;
+    if (lot.top >= CITY.paperMinH) {
+      this.paperUntil = t + CITY.paperTime;
+      this.paperT = 0;
+      this.paper(lot.slabY[k] + (lot.top - lot.slabY[k]) * 0.5, 80);
+    }
+    this.blockFor(1);
+  }
+
+  /** D03 (cancel): the fall stopped without landing (restore, release): the stack is just gone. */
+  cancelTopple(): void {
+    if (!this.toppling) return;
+    for (let i = 0; i < this.n; i++) {
+      if (this.state[i] !== ST_ALIVE || this.slabState[this.slab[i]] !== SL_STACK) continue;
+      this.state[i] = ST_GONE;
+      this.cm.hide(this.slot0 + i);
+    }
+    for (let k = 0; k < this.nR; k++) if (this.rState[k] === ST_ALIVE && this.slabState[this.rSlab[k]] === SL_STACK) {
+      this.rState[k] = ST_GONE;
+      this.host.roofs.hide(this.rSlot0 + k);
+    }
+    for (let j = 0; j < this.lot.nSlabs; j++) if (this.slabState[j] === SL_STACK) this.slabState[j] = SL_GONE;
+    this.toppling = false;
+    this.collapsing = false;
+    this.hasStack = false;
+  }
+
+  /**
+   * D03: the toppled block hit the ground: every stack chunk goes, up to `maxPieces` of them fly on as facade debris
+   * (velocity: along dir at up to `speed`, a hop up, spread), then the host counts it (ruin when no stump is left).
+   */
+  shatterTopple(dirX: number, dirZ: number, speed: number, maxPieces: number): void {
+    if (!this.toppling) return;
+    this.blockFor(1); // pieces leave from where the block is now
+    const dmg = this.ctx.damage;
+    let alive = 0;
+    for (let i = 0; i < this.n; i++) if (this.state[i] === ST_ALIVE && this.slabState[this.slab[i]] === SL_STACK) alive++;
+    const want = Math.min(alive, Math.max(0, maxPieces));
+    let spawned = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.state[i] !== ST_ALIVE || this.slabState[this.slab[i]] !== SL_STACK) continue;
+      if (dmg && spawned < want && this.kind[i] !== K_CORE && Math.random() < (want - spawned) / Math.max(1, alive)) {
+        const k = 0.2 + Math.random() * 0.45;
+        this.spawnBlockPiece(i, dirX * speed * k + (Math.random() - 0.5) * 6, 2 + Math.random() * 5, dirZ * speed * k + (Math.random() - 0.5) * 6);
+        spawned++;
+      }
+      alive--;
+      this.state[i] = ST_GONE;
+      this.cm.hide(this.slot0 + i);
+    }
+    for (let k = 0; k < this.nR; k++) if (this.rState[k] === ST_ALIVE && this.slabState[this.rSlab[k]] === SL_STACK) {
+      this.rState[k] = ST_GONE;
+      this.host.roofs.hide(this.rSlot0 + k);
+    }
+    for (let j = 0; j < this.lot.nSlabs; j++) if (this.slabState[j] === SL_STACK) {
+      this.slabState[j] = SL_GONE;
+      this.perimA[j] = 0;
+      this.coreA[j] = 0;
+    }
+    this.toppling = false;
+    this.collapsing = false;
+    this.hasStack = false;
+    this.host.toppleDown(this);
+  }
+
+  /** A stack chunk as facade debris where the block holds it now (block-transformed pose). */
+  private spawnBlockPiece(i: number, vx: number, vy: number, vz: number): void {
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    const s = this.lot.secs[this.sec[i]];
+    const sp = this.spawnTmp;
+    this.centre(i, sp.position);
+    sp.quaternion!.setFromAxisAngle(_UP, s.yaw).premultiply(this.extQ);
+    const K = 0.47;
+    const sx = this.sx[i], sy = this.sy[i], sz = this.sz[i];
+    sp.half.set(sx * K, sy * K, sz * K);
+    sp.look = 'facade';
+    sp.shape = 'box';
+    sp.velocity = _v2.set(vx, vy, vz);
+    sp.angular = undefined;
+    sp.life = CITY.debrisLife;
+    sp.hot = 0;
+    sp.mass = undefined;
+    sp.collide = undefined;
+    sp.settle = undefined;
+    const f = this.facadeTmp;
+    f.style = s.style;
+    f.seed = s.seed;
+    f.floorH = s.floorH;
+    f.baseOff = s.baseOff;
+    f.groundH = s.groundH;
+    f.lit = 0;
+    f.color = s.color;
+    f.accent = s.accent;
+    f.parent.set(s.w, s.h, s.d);
+    f.offset.set(this.px[i] - sx * K + s.w / 2, this.py[i] + sy * (0.5 - K), this.pz[i] - sz * K + s.d / 2);
+    sp.facade = f;
+    try {
+      dmg.debris.spawn(sp);
+    } catch (err) {
+      reportError('[citydamage] topple debris failed', err);
+    }
+  }
+
+  /**
+   * D03 command: blow out the half of slab k facing (dx, dz) (perimeter bays + its core) so it fails toward that
+   * side. Debris + collider rebuild now; returns the chunks broken.
+   */
+  cutSide(k: number, dx: number, dz: number): number {
+    const lot = this.lot;
+    const o = this.ctx.origin.offset;
+    const cx = lot.ax - o.x, cz = lot.az - o.z;
+    this.dbN = 0;
+    this.pkN = 0;
+    let n = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.state[i] !== ST_ALIVE || this.slab[i] !== k || this.slabState[k] !== SL_STAND) continue;
+      this.centre(i, _v);
+      const proj = (_v.x - cx) * dx + (_v.z - cz) * dz;
+      if (proj < -1 && this.kind[i] !== K_CORE) continue;
+      this.breakChunk(i, dx * 7, 2, dz * 7, 0.6);
+      n++;
+    }
+    if (n) {
+      this.flushPhysics();
+      this.supportDirty = true;
+    }
+    return n;
+  }
+
+  /** Any intact standing chunk within r of LOCAL p (D03 sweeps: is there still something to hit here?). */
+  solidNear(p: THREE.Vector3, r: number): boolean {
+    for (let i = 0; i < this.n; i++) {
+      if (this.state[i] !== ST_ALIVE || this.slabState[this.slab[i]] !== SL_STAND) continue;
+      this.centre(i, _v);
+      const h = 0.5 * Math.hypot(this.sx[i], this.sy[i], this.sz[i]);
+      if (Math.hypot(_v.x - p.x, _v.y - p.y, _v.z - p.z) - h < r) return true;
+    }
+    return false;
   }
 
   /** Alive structural chunks (stats / restore checks). */

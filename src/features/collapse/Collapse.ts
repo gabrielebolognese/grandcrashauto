@@ -3,17 +3,21 @@ import { G, RAPIER, groups, type SurfaceMaterial } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import type { DamageHit, DamageMaterial, DestructibleHandle, DestructibleKind } from '../damage/types';
+import type { DamageHit, DamageMaterial, DebrisLook, DestructibleHandle, DestructibleKind } from '../damage/types';
 import { COLLAPSE } from './config';
+import type { LiveBuilding } from '../citydamage/LiveBuilding';
+import { toppleBuilding } from './buildingTopple';
 import { buildChain } from './chain';
 import { buildColumn } from './column';
 import { S_BROKEN, S_DOOMED, S_FALLING, S_INTACT, S_LANDED, Structure, aabbHalf, type StructureHost } from './Structure';
-import { P_DONE, P_HINGE, P_LANDED, Toppler } from './Toppler';
+import { P_DONE, P_FREE, P_HINGE, P_LANDED, Toppler } from './Toppler';
 import type { ChainOpts, ColumnOpts, CollapseStats, ICollapse, StructureHandle, StructureSpec } from './types';
 
 const PEND = 64;
 const CRUSH_Q = 128;
 const RING = 32;
+/** Ring entry: ax0, az0, ax1, az1, r, t, chain n, fall dir x, z. */
+const RS = 9;
 const MAX_ACTIVE = 48;
 
 interface Pending {
@@ -64,12 +68,13 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   private nextId = 1;
   private pend: Pending[] = [];
   private nPend = 0;
-  /** Queued crush applies (ABSOLUTE x/z): x, y, z, r, impulse, structure id. */
+  /** Queued crush applies (ABSOLUTE x/z): x, y, z, r, impulse, unused; + the D01 sourceRef per slot. */
   private crushQ = new Float64Array(CRUSH_Q * 6);
+  private crushRef: unknown[] = new Array(CRUSH_Q).fill(undefined);
   private crushHead = 0;
   private crushN = 0;
-  /** Recent contacts / landings (dominoes): ax0, az0, ax1, az1, r, t, chain n. */
-  private ring = new Float64Array(RING * 7);
+  /** Recent contacts / landings (dominoes), RS floats each. */
+  private ring = new Float64Array(RING * RS);
   private ringHead = 0;
   private offs: (() => void)[] = [];
   private ready = false;
@@ -81,6 +86,12 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   private ufTmp = new Int32Array(64);
   private groundFn = (x: number, z: number): number => this.groundAt(x, z);
   private crushThisFrame = 0;
+  /** Rigid blocks' collider handles → their fall. */
+  private rigidCols = new Map<number, Toppler>();
+  private kPos = { x: 0, y: 0, z: 0 };
+  private kRot = { x: 0, y: 0, z: 0, w: 1 };
+  /** The D02 building D03 just took over (its own citydamage.collapse event is not a second domino). */
+  lastToppled: unknown = null;
 
   constructor(readonly ctx: GameContext) {
     for (let i = 0; i < PEND; i++) this.pend.push({ st: null, seg: 0, hasDir: false, dx: 0, dz: 0, impulse: 0, tilt0: NaN, omega0: NaN });
@@ -95,8 +106,18 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     const ev = this.ctx.events;
     this.offs.push(
       ev.on('originShift', (e) => this.onShift(e.delta.x, e.delta.z)),
-      // a D02 building that comes down where a falling block just passed = a domino link
-      ev.on('citydamage.collapse', (e) => this.dominoAt(e.position, 0.5 * Math.max(10, e.height * 0.3), e.height)),
+      // a D02 building that pancakes where a falling block just passed = a domino link (topples count themselves)
+      ev.on('citydamage.collapse', (e) => {
+        if (this.lastToppled !== null) {
+          this.lastToppled = null;
+          return;
+        }
+        const k = this.dominoFind(e.position, 0.5 * Math.max(10, e.height * 0.3));
+        if (k >= 0) this.dominoCount(k, e.position);
+      }),
+      ev.on('contact', (e) => {
+        if (this.rigidCols.size) this.onContact(e.h1, e.h2, e.tag1?.kind, e.tag2?.kind);
+      }),
     );
     const dmg = this.ctx.damage;
     if (dmg) this.offs.push(dmg.onRestore((o) => this.onRestoreAll(o)));
@@ -107,8 +128,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     for (const off of this.offs) off();
     this.offs.length = 0;
     for (const st of [...this.structs]) this.unregisterStructure(st);
-    for (const t of this.active) t.subject.removeFromParent();
-    this.active.length = 0;
+    for (let k = this.active.length - 1; k >= 0; k--) this.releaseToppler(k);
     if (this.slowT > 0) this.ctx.game.holdTimeScale('collapse', null);
     this.ready = false;
   }
@@ -556,31 +576,188 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
     t.tipR = Math.max(1, tipR);
     t.height = Math.max(tall, topY - t.pivot.y);
+    t.phiRaw = Math.atan2(hx, vy);
     // initial tilt / ω: defaults + the hit's kick
     const C = COLLAPSE;
     const tilt0 = Number.isFinite(p.tilt0) ? p.tilt0 : (C.tilt0Deg * Math.PI) / 180;
     const kick = Math.min(C.kickMax, (p.impulse * C.kickK) / Math.max(1, t.L));
     const omega0 = Number.isFinite(p.omega0) ? p.omega0 : C.omega0 + kick;
-    t.mode = 'kinematic'; // rigid mode: slice B
+    t.boxesFromMembers();
     t.setup(tilt0, omega0);
     t.claim();
     for (const i of comp) st.setColliders(i, false);
+    // domino: did a falling block just pass here?
+    _v.set(cx, lowY, cz);
+    const dk = this.dominoFind(_v, 0.5 * width + 4);
+    t.chainN = dk >= 0 ? this.dominoCount(dk, _v) : 1;
+    this.activate(t, st.spec.kind, st.spec.mode ?? 'auto');
+    try {
+      st.spec.onFall?.(t.members);
+    } catch (err) {
+      reportError('[collapse] onFall threw', err);
+    }
+  }
+
+  /** Common start of every fall (structures, D02 buildings): rigid or kinematic, bookkeeping, events, director. */
+  activate(t: Toppler, kind: string, mode: 'rigid' | 'kinematic' | 'auto'): void {
+    t.mode = 'kinematic';
+    if (this.wantRigid(t, mode)) this.makeRigid(t);
     this.active.push(t);
     this.stats.falling = this.active.length;
     if (!t.dropOnly) this.stats.toppled++;
     t.updateTip();
     this.ctx.engine.scene.add(t.subject);
     t.subject.position.copy(t.tip);
-    // domino: did a falling block just pass here?
-    _v.set(cx, lowY, cz);
-    t.chainN = this.dominoAt(_v, 0.5 * width + 4, t.height);
-    this.ctx.events.emit('collapse.fall', { position: _v.set(t.pivot.x, t.pivot.y, t.pivot.z), height: t.height, kind: st.spec.kind, mode: t.dropOnly ? 'drop' : t.mode });
-    try {
-      st.spec.onFall?.(t.members);
-    } catch (err) {
-      reportError('[collapse] onFall threw', err);
-    }
+    this.ctx.events.emit('collapse.fall', { position: _v.set(t.pivot.x, t.pivot.y, t.pivot.z), height: t.height, kind, mode: t.dropOnly ? 'drop' : t.mode });
     this.announce(t);
+  }
+
+  /** D02 hand-off (CityDamage.startCollapse duck-types this): true = D03 topples the stack above slab k. */
+  toppleBuilding(b: LiveBuilding, k: number): boolean {
+    if (!this.ready) return false;
+    return toppleBuilding(this, b, k);
+  }
+
+  /** Give back a Toppler that never started. */
+  recycle(t: Toppler): void {
+    t.sink = null;
+    t.st = null;
+    t.phase = P_DONE;
+    this.pool.push(t);
+  }
+
+  /** A fresh Toppler from the pool (D02 buildings build theirs in buildingTopple.ts). */
+  newToppler(): Toppler {
+    const t = this.pool.pop() ?? new Toppler();
+    t.begin(++this.serial, null, null);
+    return t;
+  }
+
+  get activeCount(): number {
+    return this.active.length;
+  }
+
+  // ─────────────────────────────── rigid blocks ───────────────────────────────
+  private wantRigid(t: Toppler, mode: 'rigid' | 'kinematic' | 'auto'): boolean {
+    const R = COLLAPSE.rigid;
+    if (!R.on || mode === 'kinematic' || t.dropOnly || !this.world || t.nb === 0) return false;
+    if (mode !== 'rigid') {
+      if (t.height > R.maxH) return false;
+      const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+      if (Math.hypot(f.x - t.pivot.x, f.z - t.pivot.z) > R.maxDist) return false;
+    }
+    let n = 0;
+    for (const a of this.active) if (a.mode === 'rigid') n++;
+    const lvl = this.ctx.quality?.level ?? 'medium';
+    return n < Math.max(0, R.max[lvl] ?? 3);
+  }
+
+  /** A kinematic body (origin = the rest pivot) with a cuboid per box; contact forces → crush; released later. */
+  private makeRigid(t: Toppler): void {
+    const w = this.world;
+    if (!w) return;
+    const P = t.pivot;
+    try {
+      const body = w.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(P.x, P.y, P.z));
+      t.body = body;
+      const thr = 0.5 * t.mass * 9.81;
+      const look = t.sink ? t.sink.look : t.st?.spec.debrisLook ?? 'concrete';
+      for (let k = 0; k < t.nb; k++) {
+        const hx = t.bh[k * 3], hy = t.bh[k * 3 + 1], hz = t.bh[k * 3 + 2];
+        const rho = Math.max(30, Math.min(20000, t.bm[k] / Math.max(0.01, 8 * hx * hy * hz)));
+        const o = k * 4;
+        const desc = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+          .setTranslation(t.bx[k] - P.x, t.by[k] - P.y, t.bz[k] - P.z)
+          .setRotation({ x: t.bq[o], y: t.bq[o + 1], z: t.bq[o + 2], w: t.bq[o + 3] })
+          .setDensity(rho)
+          .setFriction(0.8)
+          .setRestitution(0.05)
+          .setCollisionGroups(groups(G.DEBRIS, G.ALL))
+          .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+          .setContactForceEventThreshold(thr);
+        const col = w.createCollider(desc, body);
+        this.ctx.physics.tag(col, { kind: 'building', material: SURF[look as DamageMaterial] ?? 'concrete', data: { collapse: t.serial } });
+        t.cols.push(col.handle);
+        this.rigidCols.set(col.handle, t);
+      }
+      t.mode = 'rigid';
+      // released past releaseDeg, and only once its CoM is well past the hinge (a wide block would rock back)
+      t.releaseAt = Math.max((COLLAPSE.rigid.releaseDeg * Math.PI) / 180, -Math.min(0, t.phiRaw) + 0.14);
+      this.stats.rigid++;
+    } catch (err) {
+      reportError('[collapse] rigid block failed (kinematic instead)', err);
+      this.dropRigid(t);
+      t.mode = 'kinematic';
+    }
+  }
+
+  /** Hinge → free: the body turns dynamic with the hinge's velocities. */
+  private release(t: Toppler): void {
+    const b = t.body;
+    if (!b) return;
+    try {
+      b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      const w = t.omega;
+      const com = b.worldCom();
+      const rx = com.x - t.pivot.x, ry = com.y - (t.pivot.y - t.drop), rz = com.z - t.pivot.z;
+      const ax = t.axis.x * w, ay = t.axis.y * w, az = t.axis.z * w;
+      // v = ω × r
+      b.setLinvel({ x: ay * rz - az * ry, y: az * rx - ax * rz - t.dropV, z: ax * ry - ay * rx }, true);
+      b.setAngvel({ x: ax, y: ay, z: az }, true);
+      t.phase = P_FREE;
+      t.freeT = 0;
+      t.settleT = 0;
+    } catch (err) {
+      reportError('[collapse] rigid release failed', err);
+      this.dropRigid(t);
+      t.mode = 'kinematic';
+    }
+  }
+
+  private dropRigid(t: Toppler): void {
+    for (const h of t.cols) this.rigidCols.delete(h);
+    t.cols.length = 0;
+    if (t.body) {
+      try {
+        this.ctx.physics.removeBody(t.body);
+      } catch {
+        /* gone */
+      }
+      t.body = null;
+      if (this.stats.rigid > 0) this.stats.rigid--;
+    }
+  }
+
+  /** Contact force of a rigid block (> ½ M g): crush what it hit; a far box on the ground after release = landed. */
+  private onContact(h1: number, h2: number, k1: string | undefined, k2: string | undefined): void {
+    let t = this.rigidCols.get(h1);
+    let mine = h1, other = k2;
+    if (!t) {
+      t = this.rigidCols.get(h2);
+      mine = h2;
+      other = k1;
+    }
+    if (!t || (t.phase !== P_HINGE && t.phase !== P_FREE)) return;
+    const k = t.cols.indexOf(mine);
+    if (k < 0) return;
+    if (other === 'ground' || other === 'road' || other === 'water') {
+      if (t.phase === P_FREE && t.bR[k] >= 0.3 * t.L) t.landNow = true;
+      return;
+    }
+    if (this.clock - t.lastHitT < 0.08) return;
+    t.lastHitT = this.clock;
+    const col = this.world?.getCollider(mine);
+    if (!col) return;
+    const p = col.translation();
+    const o = this.ctx.origin.offset;
+    const speed = Math.max(2, t.tipSpeed * Math.min(1, t.bR[k] / Math.max(1, t.tipR)));
+    this.queueCrush(p.x + o.x, p.y, p.z + o.z, t.boxSize(k) + 2 + t.height / 20, speed * Math.sqrt(t.bm[k] / 1000) * COLLAPSE.crushK, this.refOf(t));
+    this.ringAdd(p.x + o.x, p.z + o.z, p.x + o.x, p.z + o.z, t.boxSize(k) + 6, t.chainN, t.dir.x, t.dir.z);
+  }
+
+  /** D01 sourceRef of a fall's own pieces (its crush never hits itself). */
+  private refOf(t: Toppler): unknown {
+    return t.sink ? t.sink.ref : t.st ?? undefined;
   }
 
   /** F03: a side-on shot of big falls near the camera (anticipation until the predicted impact). */
@@ -626,8 +803,31 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   }
 
   private stepToppler(t: Toppler, dt: number): void {
+    if (t.sink && !t.sink.alive()) {
+      // the building was restored / released under it
+      t.sink = null;
+      t.phase = P_DONE;
+      return;
+    }
     if (t.phase !== P_HINGE) return;
     const stump = t.stepHinge(dt);
+    if (t.mode === 'rigid' && t.body) {
+      if (t.theta >= t.releaseAt && !t.dropOnly) this.release(t);
+      else {
+        // drive the kinematic body along the hinge: pose = (Qc, Qc·pivot + Tc)
+        _v.copy(t.pivot).applyQuaternion(t.Qc).add(t.Tc);
+        const kp = this.kPos, kr = this.kRot;
+        kp.x = _v.x;
+        kp.y = _v.y;
+        kp.z = _v.z;
+        kr.x = t.Qc.x;
+        kr.y = t.Qc.y;
+        kr.z = t.Qc.z;
+        kr.w = t.Qc.w;
+        t.body.setNextKinematicTranslation(kp);
+        t.body.setNextKinematicRotation(kr);
+      }
+    }
     if (stump) this.stumpThud(t);
     // a span swinging past hanging tears off its hinge and drops
     if (!t.dropOnly && t.theta + t.phi0 > 2.6) {
@@ -643,9 +843,34 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       t.crushT = Math.max(0.03, COLLAPSE.crushEvery);
       this.sweep(t);
     }
-    if (t.drop >= t.gap - 1e-6 || t.theta > 0.05 || t.dropOnly) {
+    if (t.phase === P_HINGE && (t.drop >= t.gap - 1e-6 || t.theta > 0.05 || t.dropOnly)) {
       const k = t.contact(this.groundFn);
       if (k >= 0 || t.t > 120) this.land(t);
+    }
+  }
+
+  /** Rigid free phase: read the body, boom, landing (far box on the ground, settled, timeout, fell through). */
+  postStep(dt: number): void {
+    if (!this.ready) return;
+    for (let a = 0; a < this.active.length; a++) {
+      const t = this.active[a];
+      if (t.phase !== P_FREE || !t.body) continue;
+      try {
+        t.readBody();
+        t.freeT += dt;
+        t.t += dt;
+        t.updateTip();
+        if (!t.boomed && t.tipSpeed > COLLAPSE.boomSpeed) this.sonicBoom(t);
+        t.settleT = t.tipSpeed < 1.2 ? t.settleT + dt : 0;
+        const R = COLLAPSE.rigid;
+        let land = t.landNow || t.settleT > 0.5 || t.freeT > Math.max(2, R.maxS);
+        if (!land) land = t.contact(this.groundFn) >= 0;
+        if (!land && t.tip.y < this.groundAt(t.tip.x, t.tip.z) - 30) land = true;
+        if (land) this.land(t);
+      } catch (err) {
+        reportError('[collapse] rigid step failed', err);
+        t.phase = P_DONE;
+      }
     }
   }
 
@@ -663,32 +888,50 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   /** Every crushEvery s: each sample queries D01 around it; hits = 'crush' applies (queued) + drag on solid ones. */
   private sweep(t: Toppler): void {
     const dmg = this.ctx.damage;
-    const st = t.st;
-    if (!dmg || !st || t.tipSpeed < 1.5) return;
+    if (!dmg || t.tipSpeed < 1.5) return;
     let touching = false;
     const out = this.dmgOut;
     const o = this.ctx.origin.offset;
-    for (let k = 0; k < t.ns; k++) {
-      const i = t.sI[k];
-      if (st.state[i] !== S_FALLING) continue;
-      t.pointOf(i, t.Qc, t.Tc, _v);
-      const r = Math.max(st.ax[i], st.az[i], st.ay[i]) + 1;
+    const self = this.refOf(t);
+    const cd = this.ctx.cityDamage as unknown as { solidAt?: (owner: unknown, p: THREE.Vector3, r: number) => boolean | null } | undefined;
+    for (let k = 0; k < t.nb; k++) {
+      t.boxPoint(k, t.Qc, t.Tc, _v);
+      const r = t.boxSize(k) + 1;
       const n = dmg.query(_v, r, out);
       let hit = false;
       for (let j = 0; j < n; j++) {
         const h = out[j];
-        if (h === st.handle || h.dead || h.spec.owner === st) continue;
+        const own = h.spec.owner;
+        if (h.dead || own === self || (t.st && h === t.st.handle)) continue;
+        // is anything of it still standing here? (a lot's handle outlives its chunks, a structure's its segments)
+        let solid: boolean | null = null;
+        if (own instanceof Structure) solid = this.structSolidNear(own, _v, r);
+        else if (cd?.solidAt) solid = cd.solidAt.call(cd, own, _v, r);
+        if (solid === false) continue;
         hit = true;
         if (SOLID.includes(h.spec.kind)) touching = true;
       }
       out.length = 0;
       if (!hit) continue;
-      const speed = t.omega * (t.sR[k] || 1) + t.dropV;
-      this.queueCrush(_v.x + o.x, _v.y, _v.z + o.z, r + 2 + t.height / 20, speed * Math.sqrt(st.mass[i] / 1000) * COLLAPSE.crushK, st.id);
-      this.ringAdd(_v.x + o.x, _v.z + o.z, _v.x + o.x, _v.z + o.z, r + 6, t.chainN);
+      const speed = t.omega * Math.max(1, t.bR[k]) + t.dropV;
+      this.queueCrush(_v.x + o.x, _v.y, _v.z + o.z, r + 2 + t.height / 20, speed * Math.sqrt(t.bm[k] / 1000) * COLLAPSE.crushK, self);
+      this.ringAdd(_v.x + o.x, _v.z + o.z, _v.x + o.x, _v.z + o.z, r + 6, t.chainN, t.dir.x, t.dir.z);
     }
     if (touching && !t.dropOnly) t.omega *= 1 - Math.max(0, Math.min(0.9, COLLAPSE.hitDrag));
     t.touching = touching;
+  }
+
+  /** Any intact segment of `st` within r of LOCAL p. */
+  private structSolidNear(st: Structure, p: THREE.Vector3, r: number): boolean {
+    for (let i = 0; i < st.n; i++) {
+      const s = st.state[i];
+      if (s !== S_INTACT && s !== S_DOOMED && s !== S_LANDED) continue;
+      const dx = Math.max(0, Math.abs(p.x - st.px[i]) - st.ax[i]);
+      const dy = Math.max(0, Math.abs(p.y - st.py[i]) - st.ay[i]);
+      const dz = Math.max(0, Math.abs(p.z - st.pz[i]) - st.az[i]);
+      if (dx * dx + dy * dy + dz * dz < r * r) return true;
+    }
+    return false;
   }
 
   update(dt: number, alpha: number): void {
@@ -697,9 +940,15 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     this.flushCrush();
     for (let a = 0; a < this.active.length; a++) {
       const t = this.active[a];
-      if (t.phase !== P_HINGE || !t.st) continue;
+      if (t.phase !== P_HINGE && t.phase !== P_FREE) continue;
       t.interpolate(alpha);
+      t.subject.position.copy(t.tip);
+      if (t.sink) {
+        t.sink.setBlock(t.Q, t.T);
+        continue;
+      }
       const st = t.st;
+      if (!st) continue;
       const mem = t.members;
       for (let k = 0; k < mem.length; k++) {
         const i = mem[k];
@@ -717,7 +966,6 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         _m.compose(_v, _q, _one);
         st.writeSeg(i, _m);
       }
-      t.subject.position.copy(t.tip);
     }
     this.colT -= dt;
     if (this.colT <= 0) {
@@ -743,7 +991,23 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   /** The block reached the ground: pieces settle where they fell, then the show along the whole length. */
   private land(t: Toppler): void {
     const st = t.st;
+    const wasRigid = t.mode === 'rigid' && t.phase === P_FREE;
     t.phase = P_LANDED;
+    // the body goes at once (the landed pieces get their own static colliders)
+    this.dropRigid(t);
+    if (t.sink) {
+      const energy = t.energyMJ();
+      const sink = t.sink;
+      t.sink = null;
+      try {
+        sink.landed(t, false);
+      } catch (err) {
+        reportError('[collapse] building landing failed', err);
+      }
+      this.landingShow(t, energy, sink.look, sink.color, sink.kind);
+      t.phase = P_DONE;
+      return;
+    }
     if (!st) {
       t.phase = P_DONE;
       return;
@@ -773,7 +1037,9 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       aabbHalf(st.pq, o, st.hx[i], st.hy[i], st.hz[i], _v2);
       const g = this.groundAt(_v.x, _v.z);
       const bottom = _v.y - _v2.y;
-      if (bottom < g - 0.2 || bottom > g + 0.2) _v.y += g - 0.15 - bottom;
+      // kinematic: the rod breaks and its pieces follow the terrain; rigid: they stay where physics left them
+      // (leaning on a neighbour), never under the ground
+      if (bottom < g - 0.2 || (!wasRigid && bottom > g + 0.2)) _v.y += g - 0.15 - bottom;
       st.px[i] = _v.x;
       st.py[i] = _v.y;
       st.pz[i] = _v.z;
@@ -798,19 +1064,19 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       this.rebuildLandColliders(st);
       this.reposeDamage(st);
     }
-    this.landingShow(t, energy);
+    this.landingShow(t, energy, st.spec.debrisLook ?? st.spec.segments[t.members[0] ?? 0]?.material ?? 'concrete', st.spec.color, st.spec.kind);
     t.phase = P_DONE;
   }
 
   /** Dust wall along the length, crush + felled trees in the strip, debris, shock ring, shake, slow-mo, director. */
-  private landingShow(t: Toppler, energy: number): void {
-    const st = t.st!;
+  private landingShow(t: Toppler, energy: number, look: DebrisLook, color: number | undefined, kind: string): void {
+    const st = t.st;
     const C = COLLAPSE;
     const fx = this.ctx.fx;
     const o = this.ctx.origin.offset;
     // the landed line: pivot → tip (a drop: first → last member, chains are built in order)
     let ax = t.pivot.x, az = t.pivot.z, bx = t.tip.x, bz = t.tip.z;
-    if (t.dropOnly && t.members.length > 1) {
+    if (st && t.dropOnly && t.members.length > 1) {
       const i0 = t.members[0], i1 = t.members[t.members.length - 1];
       ax = st.px[i0];
       az = st.pz[i0];
@@ -818,7 +1084,10 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       bz = st.pz[i1];
     }
     const len = Math.max(1, Math.hypot(bx - ax, bz - az));
-    const halfW = Math.max(1, 0.5 * Math.min(len, Math.max(st.ax[t.members[0]] ?? 2, st.az[t.members[0]] ?? 2) * 2));
+    // half-width of the strip: the widest box across the fall line
+    let hwMax = 1;
+    for (let k = 0; k < t.nb; k++) hwMax = Math.max(hwMax, Math.min(t.bh[k * 3], t.bh[k * 3 + 2]));
+    const halfW = Math.max(1, Math.min(len * 0.5, hwMax));
     const big = t.height;
     const lvl = this.ctx.quality?.level ?? 'medium';
     const dustCap = lvl === 'low' ? 10 : lvl === 'medium' ? 18 : 28;
@@ -836,12 +1105,13 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     // crush along the line (queued, ≤ crushPerFrame per frame) + trees in the strip
     const cStep = Math.max(halfW * 2, Math.min(Math.max(5, C.crushStep), len / 2));
     const massPerM = t.mass / Math.max(1, t.height);
+    const ref = this.refOf(t);
     for (let d = Math.min(len, cStep * 0.5); d <= len + 0.1; d += cStep) {
       const u = d / len;
       const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
       const y = this.groundAt(x, z) + halfW;
       const speed = t.omega * d + t.dropV + 4;
-      this.queueCrush(x + o.x, y, z + o.z, halfW + 2 + big / 20, speed * Math.sqrt((massPerM * cStep) / 1000) * C.crushK, st.id);
+      this.queueCrush(x + o.x, y, z + o.z, halfW + 2 + big / 20, speed * Math.sqrt((massPerM * cStep) / 1000) * C.crushK, ref);
     }
     const terr = this.ctx.terrain;
     if (terr?.blastTrees) {
@@ -857,13 +1127,12 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
     // big chunks out of the impact
     const dmg = this.ctx.damage;
-    const look = st.spec.debrisLook ?? st.spec.segments[t.members[0] ?? 0]?.material ?? 'concrete';
     const nb = Math.min(4, 1 + Math.floor(len / 40));
     for (let k = 0; k < nb; k++) {
       const u = (k + 0.5) / nb;
       const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
       try {
-        dmg?.debris.burst(_v.set(x, this.groundAt(x, z) + 1.5, z), { count: Math.min(10, 3 + Math.round(big / 25)), size: Math.min(2.2, 0.6 + halfW * 0.25), look, color: st.spec.color, speed: 7 + Math.min(12, t.tipSpeed * 0.15) });
+        dmg?.debris.burst(_v.set(x, this.groundAt(x, z) + 1.5, z), { count: Math.min(10, 3 + Math.round(big / 25)), size: Math.min(2.2, 0.6 + halfW * 0.25), look, color, speed: 7 + Math.min(12, t.tipSpeed * 0.15) });
       } catch {
         /* pool */
       }
@@ -881,8 +1150,8 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
     this.shake(_v3, big, 1.2);
     this.ctx.events.emit('vibrate', { pattern: [90, 50, 200] });
-    this.ctx.events.emit('collapse.impact', { position: _v3, energy, size: big, kind: st.spec.kind });
-    this.ringAdd(ax + o.x, az + o.z, bx + o.x, bz + o.z, halfW + 8, t.chainN);
+    this.ctx.events.emit('collapse.impact', { position: _v3, energy, size: big, kind });
+    this.ringAdd(ax + o.x, az + o.z, bx + o.x, bz + o.z, halfW + 8, t.chainN, t.dir.x, t.dir.z);
     // giants: slow-mo dip at impact + the director's impact beat
     if (big >= C.slowmo.minH) {
       this.ctx.game.holdTimeScale('collapse', Math.max(0.05, Math.min(1, C.slowmo.scale)));
@@ -890,7 +1159,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
     if (big >= 30) this.ctx.events.emit('bigMoment', { position: _v3, score: Math.min(2.6, 1 + big / 90), kind: 'collapse', radius: Math.max(20, big * 0.5) });
     try {
-      st.spec.onLand?.(_v3, energy);
+      st?.spec.onLand?.(_v3, energy);
     } catch (err) {
       reportError('[collapse] onLand threw', err);
     }
@@ -932,21 +1201,23 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
   }
 
   // ─────────────────────────────── crush queue / dominoes ───────────────────────────────
-  private queueCrush(ax: number, y: number, az: number, r: number, impulse: number, sid: number): void {
+  private queueCrush(ax: number, y: number, az: number, r: number, impulse: number, ref: unknown): void {
     if (!(impulse > 0.5)) return;
     if (this.crushN >= CRUSH_Q) {
       // full: drop the oldest
       this.crushHead = (this.crushHead + 1) % CRUSH_Q;
       this.crushN--;
     }
-    const k = ((this.crushHead + this.crushN) % CRUSH_Q) * 6;
+    const slot = (this.crushHead + this.crushN) % CRUSH_Q;
+    const k = slot * 6;
     const Q = this.crushQ;
     Q[k] = ax;
     Q[k + 1] = y;
     Q[k + 2] = az;
     Q[k + 3] = r;
     Q[k + 4] = impulse;
-    Q[k + 5] = sid;
+    Q[k + 5] = 0;
+    this.crushRef[slot] = ref;
     this.crushN++;
   }
 
@@ -960,15 +1231,17 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     const o = this.ctx.origin.offset;
     const Q = this.crushQ;
     while (this.crushN > 0 && this.crushThisFrame < max) {
-      const k = this.crushHead * 6;
+      const slot = this.crushHead;
+      const k = slot * 6;
       this.crushHead = (this.crushHead + 1) % CRUSH_Q;
       this.crushN--;
       this.crushThisFrame++;
-      const st = this.byId.get(Q[k + 5]) ?? null;
+      const ref = this.crushRef[slot];
+      this.crushRef[slot] = undefined;
       try {
         dmg.apply({
           position: _v.set(Q[k] - o.x, Q[k + 1], Q[k + 2] - o.z), radius: Q[k + 3], impulse: Math.min(400, Q[k + 4]), kind: 'crush',
-          source: 'collapse', sourceRef: st ?? undefined, falloff: 'smooth',
+          source: 'collapse', sourceRef: ref, falloff: 'smooth',
         });
       } catch (err) {
         reportError('[collapse] crush failed', err);
@@ -976,8 +1249,8 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
   }
 
-  private ringAdd(ax0: number, az0: number, ax1: number, az1: number, r: number, n: number): void {
-    const R = this.ring, k = this.ringHead * 7;
+  private ringAdd(ax0: number, az0: number, ax1: number, az1: number, r: number, n: number, dx: number, dz: number): void {
+    const R = this.ring, k = this.ringHead * RS;
     R[k] = ax0;
     R[k + 1] = az0;
     R[k + 2] = ax1;
@@ -985,31 +1258,42 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     R[k + 4] = r;
     R[k + 5] = this.clock;
     R[k + 6] = n;
+    R[k + 7] = dx;
+    R[k + 8] = dz;
     this.ringHead = (this.ringHead + 1) % RING;
   }
 
-  /**
-   * A new fall at LOCAL p (radius r): the chain number it joins (1 = a fresh fall). Links ≥ 2 count as dominoes
-   * (stats + "DOMINO ×N" toast).
-   */
-  dominoAt(p: THREE.Vector3, r: number, height: number): number {
+  /** The recent fall contact / landing nearest in chain terms to LOCAL p (radius r): ring index, -1 = none. */
+  dominoFind(p: THREE.Vector3, r: number, maxAge = COLLAPSE.chainS): number {
     const R = this.ring;
     const o = this.ctx.origin.offset;
     const px = p.x + o.x, pz = p.z + o.z;
-    let best = 0;
+    let best = -1, bestN = 0;
     for (let k = 0; k < RING; k++) {
-      const b = k * 7;
-      if (R[b + 6] <= 0 || this.clock - R[b + 5] > COLLAPSE.chainS) continue;
+      const b = k * RS;
+      if (R[b + 6] <= 0 || this.clock - R[b + 5] > maxAge) continue;
       const d = segDist(px, pz, R[b], R[b + 1], R[b + 2], R[b + 3]);
       if (d > R[b + 4] + r) continue;
-      best = Math.max(best, R[b + 6]);
+      if (R[b + 6] > bestN) {
+        bestN = R[b + 6];
+        best = k;
+      }
     }
-    if (best <= 0) return 1;
-    const n = best + 1;
+    return best;
+  }
+
+  /** Fall direction (x, z) stored with ring entry k → out (y = 0). */
+  dominoDir(k: number, out: THREE.Vector3): THREE.Vector3 {
+    const b = k * RS;
+    return out.set(this.ring[b + 7], 0, this.ring[b + 8]);
+  }
+
+  /** A fall joins chain entry k: link n = entry + 1, counted as a domino ("DOMINO ×N" toast). Returns n. */
+  dominoCount(k: number, p: THREE.Vector3): number {
+    const n = this.ring[k * RS + 6] + 1;
     this.stats.domino++;
-    if (n >= 2) this.ctx.events.emit('toast', { text: `🁢 DOMINO ×${n}`, ms: 2200 });
+    this.ctx.events.emit('toast', { text: `🁢 DOMINO ×${n}`, ms: 2200 });
     this.ctx.events.emit('collapse.domino', { position: p, count: n });
-    void height;
     return n;
   }
 
@@ -1166,13 +1450,16 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     const last = this.active.pop()!;
     if (last !== t) this.active[k] = last;
     t.subject.removeFromParent();
-    if (t.body) {
+    this.dropRigid(t);
+    if (t.sink) {
+      // released before it landed (restore, error): the building drops its stack
+      const sink = t.sink;
+      t.sink = null;
       try {
-        this.ctx.physics.removeBody(t.body);
+        if (sink.alive()) sink.landed(t, true);
       } catch {
-        /* gone */
+        /* building gone */
       }
-      t.body = null;
     }
     const st = t.st;
     if (st) {

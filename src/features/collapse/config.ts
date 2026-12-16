@@ -52,6 +52,14 @@ export const COLLAPSE = defineFeatureConfig('collapse', {
   flipMax: 600,
   /** Domino toasts from ×2; a chain link counts if it starts within chainS s of the previous impact. */
   chainS: 14,
+  /** D02 buildings: an unbalanced failure of a tall stack topples (lots ≥ minH m, the stack ≥ minStack m and ≥ minAspect
+   *  × its footprint across the fall); a building hit by a falling block within pushS s falls on in that block's
+   *  direction (ω0 + pushOmega). density = kg/m³ of a building block; pieces = facade debris per shatter (by quality);
+   *  ≤ rubbleMax piles along the fall line. */
+  buildings: {
+    on: true, minH: 24, minStack: 12, minAspect: 1.1, pushS: 3.5, pushOmega: 0.06, density: 260,
+    pieces: { low: 12, medium: 24, high: 40 } as Record<string, number>, rubbleMax: 6,
+  },
   /** Demo chimney (collapse.chimney) and the test column. */
   chimney: { height: 120, baseR: 5.5, topR: 3.2, segments: 16, hp: 130, massPerM: 26000, smokeEvery: 0.35 },
   column: { radius: 9, hp: 900, massPerM: 60000 },

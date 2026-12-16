@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
+import type { CityDamage } from '../citydamage/CityDamage';
+import type { LotRec } from '../citydamage/lots';
 import { focusPose, groundAt } from '../damage/agent';
+import { forceTopple, halfAlong } from './buildingTopple';
 import type { Chimneys } from './Chimneys';
 import type { Collapse } from './Collapse';
 import { S_INTACT, type Structure } from './Structure';
 
 export const COLLAPSE_DOC =
+  'collapse topple tallest|nearest|ahead|<lotId> [toward nearest | dir DEG | away | at me] [floor N] · a city building: the charge blows out that side of floor N (default 2) and the tower topples that way (default: onto its nearest neighbour, which may fall on: DOMINO) · ' +
   'collapse spawn chimney [ahead 80] [h 120] · a 120 m brick chimney (blast or ram its base: it topples away from you) · ' +
   'collapse spawn column [1000] [ahead 300] [stand] · a 1 km concrete test column that topples at once (stand = it waits) · ' +
-  'collapse topple <id|nearest|chimney|column> [dir DEG | toward nearest | away] [segment N] · cut it at that segment and fell it (DEG: 0 = north, 90 = east; default: to the right of your view) · ' +
+  'collapse topple chimney|column|#<id> [dir DEG | toward nearest | away | at me] [segment N] · cut a structure at that segment and fell it (DEG: 0 = north, 90 = east; default: to the right of your view) · ' +
   'collapse break <id> <segment> · destroy one segment (support solve) · collapse list · collapse stats → registered, falling, toppled, domino · collapse restore';
 
 /** `collapse …` agent command. args = words after "collapse" (lowercased). */
@@ -85,7 +89,8 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
     case 'stats':
     case 'state': {
       const s = sys.stats;
-      return `registered ${s.registered}, falling ${s.falling}, toppled ${s.toppled}, domino ${s.domino}, rigid ${s.rigid}, landed ${s.landed}`;
+      const cs = ctx.cityDamage?.stats;
+      return `registered ${s.registered}, falling ${s.falling}, toppled ${s.toppled}, domino ${s.domino}, rigid ${s.rigid}, landed ${s.landed}${cs ? ` · city collapsed ${cs.collapsed}, live ${cs.live}` : ''}`;
     }
     case 'list': {
       if (!sys.structs.length) return 'no structures registered (collapse spawn chimney ahead 80)';
@@ -124,7 +129,10 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
     case 'topple':
     case 'fell':
     case 'drop': {
-      const st = pick(w[1]);
+      const q = w[1];
+      const isStruct = !!q && (q === 'chimney' || q === 'column' || q.startsWith('#') || q === 'structure');
+      if (!isStruct && ctx.cityDamage) return toppleLot(ctx, sys, w, pos);
+      const st = pick(q === 'structure' ? w[2] : q);
       if (!st) return 'error: collapse topple <id|nearest|chimney|column> [dir DEG | toward nearest | away]';
       const seg = Math.max(0, Math.min(st.n - 1, Math.round(num('segment', 0))));
       const d = dirFrom(st, new THREE.Vector3());
@@ -152,4 +160,116 @@ export function runCollapseCommand(ctx: GameContext, sys: Collapse, chim: Chimne
     default:
       return `error: unknown "collapse ${sub}". ${COLLAPSE_DOC}`;
   }
+}
+
+const _cut = new THREE.Vector3();
+
+/** `collapse topple <building> …`: blow out one side of floor N and fell the tower that way (D02 + D03). */
+function toppleLot(ctx: GameContext, sys: Collapse, w: string[], pos: THREE.Vector3): string {
+  const cd = ctx.cityDamage as unknown as CityDamage | undefined;
+  if (!cd || typeof cd.lots !== 'function') return 'error: destructible cities not ready';
+  const o = ctx.origin.offset;
+  const fx0 = pos.x + o.x, fz0 = pos.z + o.z;
+  const lots = cd.lots();
+  const dist = (l: LotRec) => Math.hypot(l.ax - fx0, l.az - fz0);
+  const q = w[1] ?? 'tallest';
+  let lot: LotRec | null = null;
+  if (q === 'tallest' || q === 'tall' || q === 'tower') {
+    let g: LotRec | null = null;
+    for (const l of lots) {
+      if (l.ruined || l.live?.collapsing) continue;
+      if (!g || l.top > g.top) g = l;
+      if (dist(l) < 1500 && (!lot || l.top > lot.top)) lot = l;
+    }
+    lot = lot ?? g;
+  } else if (q === 'ahead' || q === 'view' || q === 'front') {
+    const cam = ctx.engine.camera;
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const hl = Math.hypot(dir.x, dir.z) || 1;
+    const vx = dir.x / hl, vz = dir.z / hl;
+    const cx = cam.position.x + o.x, cz = cam.position.z + o.z;
+    let bs = Infinity;
+    for (const l of lots) {
+      if (l.ruined || l.top < 15) continue;
+      const dx = l.ax - cx, dz = l.az - cz;
+      const d = Math.hypot(dx, dz);
+      if (d < 25 || d > 600) continue;
+      const c = (dx * vx + dz * vz) / d;
+      if (c < 0.8) continue;
+      const sc = Math.acos(Math.min(1, c)) + d / 700;
+      if (sc < bs) {
+        bs = sc;
+        lot = l;
+      }
+    }
+  } else if (q === 'nearest' || q === 'near') {
+    let bd = Infinity;
+    for (const l of lots) {
+      if (l.ruined || l.top < 20) continue;
+      const d = dist(l);
+      if (d < bd) {
+        bd = d;
+        lot = l;
+      }
+    }
+  } else {
+    const id = parseInt(q, 10);
+    const si = w.indexOf('set');
+    if (Number.isFinite(id)) lot = cd.lotOf(si >= 0 ? w[si + 1] ?? 'city' : 'city', id);
+  }
+  if (!lot) return 'error: no building found (collapse topple tallest|nearest|ahead|<lotId>; city list shows ids)';
+  // direction
+  const d = new THREE.Vector3();
+  let onto: LotRec | null = null;
+  const di = w.indexOf('dir');
+  if (di >= 0 && Number.isFinite(parseFloat(w[di + 1] ?? ''))) {
+    const a = (parseFloat(w[di + 1]) * Math.PI) / 180;
+    d.set(Math.sin(a), 0, -Math.cos(a));
+  } else if (w.includes('away')) d.set(lot.ax - fx0, 0, lot.az - fz0);
+  else if (w.includes('me') || w.includes('at')) d.set(fx0 - lot.ax, 0, fz0 - lot.az);
+  else {
+    // toward the nearest real neighbour (default): the domino setup
+    let bd = Infinity;
+    for (const l of lots) {
+      if (l === lot || l.ruined || l.top < 12) continue;
+      const dd = Math.hypot(l.ax - lot.ax, l.az - lot.az);
+      if (dd < 4 || dd > Math.max(60, lot.top * 1.1)) continue;
+      // prefer tall neighbours a little
+      const sc = dd - Math.min(20, l.top * 0.15);
+      if (sc < bd) {
+        bd = sc;
+        onto = l;
+      }
+    }
+    if (onto) d.set(onto.ax - lot.ax, 0, onto.az - lot.az);
+    else sys.sideOfView(d);
+  }
+  if (d.lengthSq() < 1e-6) d.set(1, 0, 0);
+  d.normalize();
+  const floor = (() => {
+    const fi = w.indexOf('floor');
+    const n = fi >= 0 ? parseFloat(w[fi + 1] ?? '') : NaN;
+    return Number.isFinite(n) ? Math.max(1, Math.round(n)) : 2;
+  })();
+  const k = Math.max(0, Math.min(lot.nSlabs - 1, lot.slabAt(lot.floorMid(floor))));
+  forceTopple(sys, lot, d.x, d.z);
+  if (!cd.activateLot(lot)) return `error: #${lot.id} could not go live (budget)`;
+  const b = lot.live;
+  if (!b) return 'error: activation failed';
+  if (b.collapsing) return `#${lot.id} is already coming down`;
+  const cut = b.cutSide(k, d.x, d.z);
+  cd.collapse(lot.set.name, lot.id, k);
+  // the charges going off on that side
+  const ha = halfAlong(lot, d.x, d.z);
+  _cut.set(lot.ax - o.x + d.x * (ha + 0.5), lot.y + lot.floorMid(floor), lot.az - o.z + d.z * (ha + 0.5));
+  const fx = ctx.fx as unknown as { blast?: (o: Record<string, unknown>) => unknown; explosion: (p: THREE.Vector3, s: number) => void };
+  try {
+    if (typeof fx.blast === 'function') fx.blast.call(ctx.fx, { position: _cut, radius: 9, impulse: 9, damage: false, source: 'collapse' });
+    else fx.explosion(_cut, 2.5);
+  } catch {
+    /* fx */
+  }
+  const deg = Math.round(((Math.atan2(d.x, -d.z) * 180) / Math.PI + 360) % 360);
+  const toppling = !!lot.live?.toppling;
+  return `${toppling ? 'toppling' : 'collapsing (it pancaked: too short or wide to tip)'} ${lot.set.name} #${lot.id} (${Math.round(lot.top)} m) toward ${deg}°${onto ? ` onto #${onto.id} (${Math.round(onto.top)} m)` : ''} · floor ${floor} cut (${cut} chunks)`;
 }

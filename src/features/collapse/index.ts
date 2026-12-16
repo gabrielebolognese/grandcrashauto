@@ -6,7 +6,7 @@
  * (bridges, walls) builders. Slot postVehicle, order −5 (after D01 at −10, before D02 at 0).
  */
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerSpawnable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
 import { Chimneys } from './Chimneys';
 import { Collapse } from './Collapse';
 import { COLLAPSE_DOC, runCollapseCommand } from './agent';
@@ -14,6 +14,7 @@ import './types';
 
 let sys: Collapse | null = null;
 let chim: Chimneys | null = null;
+let gctx: import('../../game/contracts').GameContext | null = null;
 
 class CollapseFeature extends Collapse {
   override init(): void {
@@ -45,6 +46,7 @@ registerFeature({
   slot: 'postVehicle',
   order: -5,
   create(ctx) {
+    gctx = ctx;
     sys = new CollapseFeature(ctx);
     ctx.collapse = sys;
     return sys;
@@ -95,10 +97,24 @@ registerCodex({
   category: 'Destruction',
   feature: 'collapse',
   controls: {
-    pc: 'Destroy the base on ONE side (weapons J / left mouse, crash into it, X next to it): it hinges over away from the hit and lands in pieces you can drive into. Tab ▸ World ▸ Restore destruction rebuilds it.',
-    pad: 'FIRE, EXPLODE or crash into the base. GOD ▸ World ▸ Restore destruction.',
-    phone: 'FIRE, 💥 or crash into the base. ☰ ▸ World ▸ Restore destruction.',
+    pc: 'Destroy one side of a tower\'s lower floors (weapons J / left mouse, X next to it, crash into it): it leans, hinges over toward the missing side and slams into its neighbour, which may topple on (DOMINO ×N). Chimneys (Spawn ▸ Structures) tip away from the hit. Tab ▸ World ▸ Topple the tallest tower / Restore destruction.',
+    pad: 'FIRE, EXPLODE or crash into one side of the base. GOD ▸ World ▸ Topple the tallest tower / Restore destruction.',
+    phone: 'FIRE, 💥 or crash into one side of the base. ☰ ▸ World ▸ Topple the tallest tower / Restore destruction.',
   },
   actions: ['explode'],
-  tryIt: 'collapse spawn chimney ahead 80; wait 1; damage blast ahead 74 r 6 power 20; wait 9',
+  tryIt: 'teleport city.downtown; wait 2; collapse topple tallest toward nearest; wait 12',
+});
+
+registerGodItem({
+  id: 'collapse.topple',
+  tab: 'world',
+  section: 'Destruction',
+  label: 'Topple the tallest tower',
+  icon: '🏚️',
+  feature: 'collapse',
+  kind: 'button',
+  onPress: () => {
+    if (sys && gctx) gctx.events.emit('toast', { text: runCollapseCommand(gctx, sys, chim, ['topple', 'tallest', 'toward', 'nearest']).slice(0, 90), ms: 2600 });
+  },
+  command: 'collapse topple tallest toward nearest',
 });

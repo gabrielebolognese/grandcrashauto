@@ -671,6 +671,24 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   }
 
   private startCollapse(b: LiveBuilding, k: number): void {
+    // D03: an unbalanced failure of a tall block topples over (hinged fall, dominoes) instead of pancaking
+    const d03 = this.ctx.collapse as unknown as { toppleBuilding?: (b: LiveBuilding, k: number) => boolean } | undefined;
+    if (d03?.toppleBuilding && !b.collapsing) {
+      let took = false;
+      try {
+        took = d03.toppleBuilding(b, k);
+      } catch (err) {
+        reportError('[citydamage] topple hand-off failed', err);
+        if (b.toppling) b.cancelTopple();
+      }
+      if (took) {
+        const lot = b.lot;
+        const o = this.ctx.origin.offset;
+        this.ctx.events.emit('citydamage.collapse', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y + lot.slabY[k], lot.az - o.z), height: lot.top, lean: true });
+        this.ctx.events.emit('vibrate', { pattern: [60, 40, 120, 40, 200] });
+        return;
+      }
+    }
     b.startCollapse(k, this.clock);
     const lot = b.lot;
     const o = this.ctx.origin.offset;
@@ -685,6 +703,30 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
   }
 
   private eta = { t: 0, groundHit: false };
+
+  /** LiveHost (D03): a toppled block shattered on the ground. Counts as a collapse; no stump left → rubble. */
+  toppleDown(b: LiveBuilding): void {
+    this.stats.collapsed++;
+    const lot = b.lot;
+    if (b.stumpTop < 0) {
+      this.ruinLot(lot, true);
+      return;
+    }
+    const o = this.ctx.origin.offset;
+    this.ctx.events.emit('citydamage.down', { set: lot.set.name, lot: lot.id, position: _p.set(lot.ax - o.x, lot.y, lot.az - o.z), height: lot.top });
+    b.supportDirty = true;
+  }
+
+  /**
+   * D03 sweeps: is there still something solid of this D01 owner within r of LOCAL p? null = not one of our lots.
+   * Intact lots: their box; live ones: any standing chunk; ruined: nothing.
+   */
+  solidAt(owner: unknown, p: THREE.Vector3, r: number): boolean | null {
+    if (!(owner instanceof LotRec)) return null;
+    if (owner.ruined) return false;
+    if (owner.live) return owner.live.solidNear(p, r);
+    return true;
+  }
 
   /** LiveHost: the falling block is all crushed, a stump still stands (impact beat at the crush front). */
   stackLanded(b: LiveBuilding): void {

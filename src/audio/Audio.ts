@@ -285,6 +285,18 @@ export class Audio implements IAudio {
     ev.on('citydamage.collapse', (e) => this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.35 + e.height / 120), d), CONFIG.audio.farMaxDistance * 1.5));
     ev.on('citydamage.crush', (e) => this.later(e.position, (p) => this.live()?.bang(p, Math.min(12, 3 + e.size * 0.25))));
     ev.on('citydamage.down', (e) => this.later(e.position, (p) => this.sfx?.bigBoom(p, Math.min(60, 12 + e.height * 0.4), 'secondary'), CONFIG.audio.farMaxDistance * 1.5));
+    // T6 hook (D03): structural collapse (chimneys, columns, trees, bridges; buildings are voiced by D02 above): a
+    // groaning rumble as a big block starts to tip, a thud when it drops onto its stump, a layered boom when it lands,
+    // a double crack when a giant's tip breaks the sound barrier
+    ev.on('collapse.fall', (e) => {
+      if (e.kind !== 'building' && e.height >= 20) this.later(e.position, (p, d) => this.sfx?.thunder(p, Math.min(1.2, 0.3 + e.height / 160), d), CONFIG.audio.farMaxDistance * 1.5);
+    });
+    ev.on('collapse.impact', (e) => {
+      if (e.kind === 'building') return;
+      if (e.kind === 'stump') this.later(e.position, (p) => this.live()?.bang(p, Math.min(12, 3 + e.size)));
+      else this.later(e.position, (p) => this.sfx?.bigBoom(p, Math.min(80, 10 + e.size * 0.35), 'secondary'), CONFIG.audio.farMaxDistance * 1.5);
+    });
+    ev.on('collapse.boom', (e) => this.later(e.position, (p) => this.live()?.meteorBoom(p, 1), CONFIG.audio.farMaxDistance * 2));
     ev.on('turbo', (e) => {
       this.turboEvt = e.on;
       const s = this.live();

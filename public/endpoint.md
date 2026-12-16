@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 225 · 2026-12-16
+Endpoint version: 226 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -913,15 +913,28 @@ turn: "DOMINO ×N"), cars, gas tanks, other chimneys. It lands **in pieces that 
 into them, blow them apart further), with a dust wall along the whole length, a shock ring, felled trees in the strip,
 slow motion for anything over 100 m, and a side-on director shot.
 
+**City towers topple too.** When a floor of a live building fails lopsided (one side of it blown out), D02 no longer
+just pancakes it: the whole top **leans, groans, hinges over its fall-side edge and topples like a felled tree**,
+lights dying floor by floor, office paper streaming out. It **slams into whatever stands in the way**: the neighbour
+fractures, and if its own floors fail it **falls on in the same direction** ("DOMINO ×2", "×3" …). The toppled block
+shatters on the street into a line of rubble hills and flying facade pieces under a dust wall. Blocks up to 120 m near
+you fall as real rigid bodies after the first 28° (they bounce off what they hit, shove cars, rest on stumps); taller
+or far ones follow the hinge exactly. Short or wide buildings and evenly destroyed floors still pancake (D02).
+
 | Command | Effect |
 |---|---|
+| `collapse topple tallest toward nearest` | the tallest building within 1.5 km: demolition charges blow out the side of floor 2 facing its nearest neighbour and the tower falls onto it (the domino setup). Also Tab ▸ World ▸ Topple the tallest tower |
+| `collapse topple ahead dir 90` | the building in the middle of your view, felled toward the east (compass degrees); `away` = away from you, `at me` = onto you, `floor 5` = cut higher up; `collapse topple <lotId>` (ids from `city list`) |
+| `collapse stats` | `registered, falling, toppled, domino, rigid, landed · city collapsed, live` |
 | `collapse spawn chimney ahead 80` | a 120 m brick factory chimney (smoking, red-and-white bands) 80 m ahead; `h 200` makes it taller. Also in the Spawn menu (`spawn collapse.chimney`) |
 | `damage blast ahead 74 r 6 power 20` | (with the chimney above) blows out the side of its base facing you: it falls **away from you**. A blast right on its axis drops it to the side of your view; ramming its base at 100+ km/h works too |
-| `collapse topple chimney dir 90` | cut it at the base and fell it toward the east (compass degrees: 0 north, 90 east); `toward nearest` = onto the nearest other structure, `away` = away from you, `at me` = onto you; default = to the right of your view (side-on) |
+| `collapse topple chimney dir 90` | (structures: `chimney`, `column`, `#<id>`) cut it at the base and fell it toward the east (compass degrees: 0 north, 90 east); `toward nearest` = onto the nearest other structure, `away` = away from you, `at me` = onto you; default = to the right of your view (side-on) |
 | `collapse spawn column 1000` | a 1 km concrete test column 300 m ahead that topples at once to the right of your view (`stand` = it waits; `collapse spawn column 3000` breaks the sound barrier) |
 | `collapse break <id> <segment>` | destroy one segment (`collapse segments <id>` lists their states) |
-| `collapse list` / `collapse stats` | registered structures near you with ids / `registered, falling, toppled, domino, rigid, landed` (also `gca.json().features.collapse`) |
+| `collapse list` | registered structures (chimneys, columns, other features' towers / trees / bridges) near you with ids (also `gca.json().features.collapse`) |
 | `collapse restore` | everything stands again (same as `damage restore`, Tab ▸ World ▸ Restore destruction) |
+
+Scene (14 s, the downtown domino, slow-mo at the big impacts): `teleport city.downtown; wait 2; collapse topple tallest toward nearest; wait 12`
 
 Scene (10 s, a chimney felled toward the camera's right, dust wall along its length):
 `collapse spawn chimney ahead 90; wait 1.5; collapse topple chimney; wait 9`
@@ -3287,6 +3300,8 @@ re-select their shader every frame, and the floating-origin shift's core part is
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v226 · 2026-12-16:** D03: knock out one side of a tower's lower floors and it now leans, hinges over and slams into its neighbour, which can fall on in turn (DOMINO ×N toast); try Tab ▸ World ▸ Topple the tallest tower or 'collapse topple tallest toward nearest' downtown. Falls under 120 m near you are real rigid bodies after 28° (they shove cars and bounce off stumps).
 
 - **v225 · 2026-12-16:** Due north 300–700 km (biome go titans, or Teleport → Places → Canopy City): a forest of 2–4 km titan trees on arching roots, with canopy cities on their decks. Fell one with 'titan fell nearest e' (30 s fall, city raining down, dust wall, dominoes) or snap a limb with 'limb snap'.
 
