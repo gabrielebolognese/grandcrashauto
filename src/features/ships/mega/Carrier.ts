@@ -1,0 +1,1107 @@
+import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { CONFIG } from '../../../config';
+import type { FireHandle, GameContext } from '../../../game/contracts';
+import { libMaterial, sharedStandard } from '../../../core/materials';
+import { warmMaterials } from '../../../core/warm';
+import type { PlaneSystem, CatapultPose } from '../../../plane/PlaneSystem';
+import type { PlaneFactory } from '../../../plane/models/PlaneFactory';
+import { JET_TYPES, type JetTypeId } from '../../../plane/types';
+import type { SkyPlane } from '../../../missiles/AirTraffic';
+import { kinematicStep } from '../../../missiles/AirTraffic';
+import { DOMINION } from '../models/designs/supercarrier';
+import type { ShipRec, ShipsSystem } from '../Ships';
+import { SHIPS_CFG } from '../config';
+import './events';
+
+/**
+ * SH04 slice B · the Dominion's flight deck (owned by MegaShips as `mega.carrier`):
+ * - DECK PARK: 24 parked jets (8 Viper, 8 Hammerhead, 8 Wraith) per supercarrier = 3 InstancedMeshes (P04 impostor
+ *   geometry on the shared vc.glossy program, instance colour = charring) riding the hull (matrices from the ship's
+ *   root every frame). Only the jet you board becomes a real plane.
+ * - BOARD: F next to a parked jet (car / on foot) → `PlaneSystem.launchFrom`: 3 s auto-taxi to the nearest free
+ *   catapult, hook-up (the blast deflector rises, steam hisses), throttle to full (Shift / pad throttle / phone slider
+ *   or the LAUNCH chip) → 2.5 s stroke to 75 m/s RELATIVE to the deck (≈ 3 g), steam along the track, off the bow.
+ * - LAUNCH ALL: AI jets (P04 sky planes, `skyTraffic.adopt` + `control`) 2 at a time every 8 s, joining a vee 1 km
+ *   ahead, circling, flying past the island at 60 m. STRIKE <place>: the vee flies there and dives in one by one.
+ * - COOK-OFF: a blast near the park ignites jets one by one every 1–3 s (each a fuel blast that holes the deck → SH03
+ *   flooding). Past 12° of list the parked jets slide and fall into the sea.
+ */
+
+const N_PARK = DOMINION.park.length;
+const PARKED = 0;
+const TAKEN = 1;
+const BURNT = 2;
+const GONE = 3;
+const FALL = 4;
+const CAP = 56;
+const TAXI_S = 3;
+const STROKE_S = 2.5;
+const END_SPEED = 75;
+const HOOK_S = 1.2;
+
+const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _m = new THREE.Matrix4();
+const _l = new THREE.Matrix4();
+const _s = new THREE.Vector3(1, 1, 1);
+const _c = new THREE.Color();
+const _rt: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _z: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const Y = new THREE.Vector3(0, 1, 0);
+
+export const jetOfSlot = (i: number): JetTypeId => JET_TYPES[i % 3];
+
+interface Falling {
+  type: number;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  q: THREE.Quaternion;
+  spin: THREE.Vector3;
+  charred: boolean;
+}
+
+export interface Deck {
+  rec: ShipRec;
+  status: Uint8Array;
+  /** sideways slide (root x offset, m) + its speed */
+  slide: Float32Array;
+  slideV: Float32Array;
+  /** game time a parked jet cooks off (Infinity = not lit) */
+  burnAt: Float64Array;
+  fires: (FireHandle | null)[];
+  fireObjs: (THREE.Object3D | null)[];
+  /** blast deflector raise 0..1 per catapult + target */
+  jbd: Float32Array;
+  jbdT: Float32Array;
+  busy: (Launch | null)[];
+}
+
+interface Launch {
+  deck: Deck;
+  slot: number;
+  cat: number;
+  type: JetTypeId;
+  phase: 'taxi' | 'hook' | 'stroke' | 'air';
+  t: number;
+  /** seconds in 'hook' before launching by itself (Infinity: waits for the player's throttle) */
+  auto: number;
+  player: boolean;
+  skyId: number;
+  /** root-space taxi start (the park spot) */
+  x0: number;
+  z0: number;
+  yaw0: number;
+  /** launch log: game time the LAUNCH came */
+  goAt: number;
+  steamT: number;
+  /** formation */
+  slotI: number;
+  dead: boolean;
+  /** strike dive: target LOCAL point, active */
+  dive: THREE.Vector3 | null;
+  /** AI: airspeed (ramps after the shot) */
+  spd: number;
+  /** strike impact waiting for the frame (never remove a sky plane inside its own step) */
+  boom: THREE.Vector3 | null;
+}
+
+interface Wing {
+  launches: Launch[];
+  /** the leader's job */
+  mode: 'climb' | 'orbit' | 'flypast' | 'strike' | 'dive';
+  t: number;
+  deck: Deck | null;
+  target: THREE.Vector3 | null;
+  targetName: string;
+  formedAt: number;
+  diveNext: number;
+  /** flypast waypoint index */
+  wp: number;
+}
+
+/** vee slots (right, up, back) for wingmen 1..5 */
+const VEE: [number, number, number][] = [[-22, 0, 18], [22, 0, 18], [-44, 2, 36], [44, 2, 36], [-66, 4, 54]];
+
+export class CarrierDecks {
+  readonly decks = new Map<string, Deck>();
+  private meshes: THREE.InstancedMesh[] = [];
+  private jbdMesh: THREE.InstancedMesh | null = null;
+  private restH: number[] = [0, 0, 0];
+  private launches: Launch[] = [];
+  private queue: { deck: Deck; type: JetTypeId | null; at: number }[] = [];
+  private wing: Wing | null = null;
+  private falling: Falling[] = [];
+  private clock = 0;
+  private ready = false;
+  /** acceptance log: the last catapult shot */
+  lastLaunch: { type: string; relSpeed: number; seconds: number; player: boolean } | null = null;
+  readonly counts = { launches: 0, cookoffs: 0, slid: 0, strikes: 0 };
+
+  constructor(private ctx: GameContext, private sys: ShipsSystem) {}
+
+  private get planes(): PlaneSystem {
+    return this.ctx.planes as unknown as PlaneSystem;
+  }
+
+  init(): void {
+    const ctx = this.ctx;
+    const pf = ctx.planeModels as unknown as PlaneFactory;
+    if (typeof pf.impostorGeometry !== 'function') return;
+    const mat = libMaterial('vc.glossy', ctx);
+    JET_TYPES.forEach((t, i) => {
+      const geo = pf.impostorGeometry(t).clone();
+      for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'color') geo.deleteAttribute(a);
+      geo.computeVertexNormals();
+      geo.computeBoundingBox();
+      this.restH[i] = -(geo.boundingBox?.min.y ?? -1.5);
+      const mesh = new THREE.InstancedMesh(geo, mat, CAP);
+      mesh.name = `ships:deckpark-${t}`;
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.userData.noOriginShift = true;
+      mesh.userData.owner = 'ships';
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, _c.setRGB(1, 1, 1));
+      mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      mesh.receiveShadow = true;
+      ctx.engine.scene.add(mesh);
+      this.meshes.push(mesh);
+      try {
+        warmMaterials(ctx, [{ material: mat, instanced: 'color', geometry: geo }]);
+      } catch {
+        /* best effort */
+      }
+    });
+    // blast deflector panels (4 per near carrier)
+    const pg = new THREE.BoxGeometry(12, 0.35, 4.2);
+    pg.translate(0, 0, 2.1); // hinge at the panel's aft edge… raised toward the bow it shields the deck behind
+    const pm = sharedStandard({ color: 0x6b737c, roughness: 0.55, metalness: 0.5 });
+    const jm = new THREE.InstancedMesh(pg, pm, 8);
+    jm.name = 'ships:jbd';
+    jm.count = 0;
+    jm.frustumCulled = false;
+    jm.userData.noOriginShift = true;
+    jm.userData.owner = 'ships';
+    jm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ctx.engine.scene.add(jm);
+    this.jbdMesh = jm;
+    try {
+      warmMaterials(ctx, [{ material: pm, instanced: true, geometry: pg }]);
+    } catch {
+      /* best effort */
+    }
+    const ev = ctx.events;
+    ev.on('blast', ({ position, radius, source }) => this.onBlast(position, radius ?? 8, source ?? ''));
+    ev.on('planeExplosion', ({ position, radius }) => this.onBlast(position, radius, 'plane'));
+    ev.on('explosion', ({ position, radius }) => this.onBlast(position, radius, 'explosion'));
+    // phone: the LAUNCH chip while you sit hooked up on a catapult
+    ctx.ui.addButton?.({
+      id: 'carrier.launch', slot: 'chip', label: 'LAUNCH', icon: '🚀', modes: ['plane'], priority: 9,
+      visible: () => !!this.playerHooked(),
+      onPress: () => {
+        const L = this.playerHooked();
+        if (L) this.go(L);
+      },
+    });
+    // on foot next to a parked jet: JET (phones tap it; desktop F)
+    ctx.ui.addButton?.({
+      id: 'carrier.jet', slot: 'context', label: 'JET', icon: '✈️', modes: ['foot'], priority: 9,
+      visible: () => {
+        const f = ctx.walker?.focus;
+        return !!f && this.decks.size > 0 && !!this.nearJet(f);
+      },
+      onPress: () => {
+        const f = ctx.walker?.focus;
+        if (f) this.boardNear(f);
+      },
+    });
+    this.ready = true;
+  }
+
+  // ─────────────────────────────── decks ───────────────────────────────
+
+  private deckOf(r: ShipRec): Deck {
+    let d = this.decks.get(r.id);
+    if (!d) {
+      d = {
+        rec: r, status: new Uint8Array(N_PARK), slide: new Float32Array(N_PARK), slideV: new Float32Array(N_PARK),
+        burnAt: new Float64Array(N_PARK).fill(Infinity), fires: new Array(N_PARK).fill(null), fireObjs: new Array(N_PARK).fill(null),
+        jbd: new Float32Array(4), jbdT: new Float32Array(4), busy: [null, null, null, null],
+      };
+      const phone = this.ctx.quality.isMobile;
+      // phones park 12 (every other spot)
+      if (phone) for (let i = 0; i < N_PARK; i++) if (i % 2) d.status[i] = GONE;
+      this.decks.set(r.id, d);
+    }
+    return d;
+  }
+
+  /** Back to 24 intact parked jets (R on your carrier, `carrier reset`). */
+  restore(d: Deck): void {
+    const phone = this.ctx.quality.isMobile;
+    for (let i = 0; i < N_PARK; i++) {
+      if (d.status[i] === TAKEN) continue;
+      d.status[i] = phone && i % 2 ? GONE : PARKED;
+      d.slide[i] = 0;
+      d.slideV[i] = 0;
+      d.burnAt[i] = Infinity;
+      this.putOut(d, i);
+    }
+  }
+
+  private putOut(d: Deck, i: number): void {
+    d.fires[i]?.stop();
+    d.fires[i] = null;
+    d.fireObjs[i]?.removeFromParent();
+    d.fireObjs[i] = null;
+  }
+
+  /** root-space point of a deck spot (design x, z) at the deck + h */
+  private rootPt(r: ShipRec, x: number, z: number, h: number, out: THREE.Vector3): THREE.Vector3 {
+    const com = r.rail!.tpl.com;
+    return out.set(x - com.x, DOMINION.deckY - com.y + h, z - com.z);
+  }
+
+  /** the nearest supercarrier deck with a parked jet within reach of a LOCAL point → its slot */
+  nearJet(p: THREE.Vector3, reach = 12): { deck: Deck; slot: number } | null {
+    for (const d of this.decks.values()) {
+      const rail = d.rec.rail;
+      if (!rail || d.rec.dead || rail.piece) continue;
+      rail.frame(p, _u);
+      const com = rail.tpl.com;
+      if (Math.abs(_u.y - (DOMINION.deckY - com.y)) > 8) continue;
+      let best = -1;
+      let bd = reach * reach;
+      for (let i = 0; i < N_PARK; i++) {
+        if (d.status[i] !== PARKED) continue;
+        const s = DOMINION.park[i];
+        const dx = _u.x - (s.x - com.x + d.slide[i]);
+        const dz = _u.z - (s.z - com.z);
+        const dd = dx * dx + dz * dz;
+        if (dd < bd) {
+          bd = dd;
+          best = i;
+        }
+      }
+      if (best >= 0) return { deck: d, slot: best };
+    }
+    return null;
+  }
+
+  /** F next to a parked jet: board it → taxi → catapult. */
+  boardNear(p: THREE.Vector3): boolean {
+    const n = this.nearJet(p);
+    if (!n) return false;
+    return this.playerLaunch(n.deck, n.slot, Infinity) === '';
+  }
+
+  private freeCat(d: Deck, prefer: number[] = [0, 1, 2, 3]): number {
+    for (const c of prefer) if (!d.busy[c]) return c;
+    return -1;
+  }
+
+  /** You in the jet of `slot` (taxi first) or on a catapult at once (slot < 0); auto = launch by itself after hook-up. */
+  playerLaunch(d: Deck, slot: number, auto: number, catPick = -1): string {
+    const ctx = this.ctx;
+    const ps = this.planes;
+    if (typeof ps.launchFrom !== 'function') return 'error: the planes system has no catapult';
+    if (!d.rec.rail) return 'error: the carrier is too far (get within 2 km)';
+    // the nearest free catapult to the jet (bow ones first when you start on one)
+    let cat = catPick;
+    if (cat < 0) {
+      if (slot >= 0) {
+        const s = DOMINION.park[slot];
+        let bd = Infinity;
+        DOMINION.catapults.forEach((c, i) => {
+          if (d.busy[i]) return;
+          const dd = (c.x - s.x) ** 2 + (c.z - s.z) ** 2;
+          if (dd < bd) {
+            bd = dd;
+            cat = i;
+          }
+        });
+      } else cat = this.freeCat(d, [0, 1, 2, 3]);
+    }
+    if (cat < 0) return 'error: every catapult is busy';
+    if (slot < 0) {
+      // a jet from the park nearest that catapult (its spot empties)
+      let bd = Infinity;
+      const c = DOMINION.catapults[cat];
+      for (let i = 0; i < N_PARK; i++) {
+        if (d.status[i] !== PARKED) continue;
+        const s = DOMINION.park[i];
+        const dd = (c.x - s.x) ** 2 + (c.z - s.z) ** 2;
+        if (dd < bd) {
+          bd = dd;
+          slot = i;
+        }
+      }
+    }
+    const type: JetTypeId = slot >= 0 ? jetOfSlot(slot) : 'viper';
+    const c = DOMINION.catapults[cat];
+    const L: Launch = {
+      deck: d, slot, cat, type, phase: slot >= 0 && auto === Infinity ? 'taxi' : 'hook', t: 0, auto, player: true, skyId: -1,
+      x0: slot >= 0 ? DOMINION.park[slot].x : c.x, z0: slot >= 0 ? DOMINION.park[slot].z : c.z, yaw0: slot >= 0 ? DOMINION.park[slot].yaw : Math.atan2(c.dx, c.dz),
+      goAt: -1, steamT: 0, slotI: -1, dead: false, dive: null, spd: 0, boom: null,
+    };
+    // from foot / a helm: the car takes over first (it stays where you stood), then the jet
+    if (ctx.game.mode !== 'car' && ctx.game.mode !== 'plane') {
+      const cm = ctx.control as unknown as { becomeNow?: (id: string) => string };
+      const rep = cm.becomeNow?.('car') ?? 'error: cannot leave this mode';
+      if (rep.startsWith('error')) return rep;
+    }
+    const ok = ps.launchFrom(type, (dt, out) => this.follow(L, dt, out));
+    if (!ok) return 'error: the plane system is busy';
+    if (slot >= 0) d.status[slot] = TAKEN;
+    d.busy[cat] = L;
+    this.launches.push(L);
+    ctx.events.emit('toast', { text: L.phase === 'taxi' ? '🛫 Taxiing to the catapult…' : '🛫 On the catapult: full throttle (Shift) = LAUNCH', ms: 2600 });
+    return `in a ${type} on catapult ${cat + 1}${auto < Infinity ? `, launching in ${Math.round(auto + (L.phase === 'taxi' ? TAXI_S : 0))} s` : ': full throttle = LAUNCH'}`;
+  }
+
+  /** The player's launch waiting on its catapult (LAUNCH chip / throttle). */
+  private playerHooked(): Launch | null {
+    for (const L of this.launches) if (L.player && L.phase === 'hook' && L.t > HOOK_S * 0.5) return L;
+    return null;
+  }
+
+  /** LAUNCH: the shuttle fires. */
+  go(L: Launch): void {
+    if (L.phase !== 'hook') return;
+    L.phase = 'stroke';
+    L.t = 0;
+    L.goAt = this.clock;
+    const rail = L.deck.rec.rail;
+    if (rail) {
+      const c = DOMINION.catapults[L.cat];
+      this.rootPt(L.deck.rec, c.x, c.z, 1, _w);
+      rail.toWorld(_w, _w);
+      this.ctx.fx.steam?.(_w, 9);
+    }
+  }
+
+  /**
+   * The jet's pose on the deck at this step (LOCAL), for PlaneSystem (player) or the sky-plane controller (AI).
+   * Returns false once it has left the shuttle (out.vel = deck velocity + 75 m/s along the track + a little climb).
+   */
+  follow(L: Launch, dt: number, out: CatapultPose): boolean {
+    const r = L.deck.rec;
+    const rail = r.rail;
+    if (!rail || r.dead || L.dead) {
+      // the carrier went away under you: let go where you are
+      out.vel.set(0, 0, 0);
+      L.phase = 'air';
+      return false;
+    }
+    const c = DOMINION.catapults[L.cat];
+    const cyaw = Math.atan2(c.dx, c.dz);
+    const h = this.restH[JET_TYPES.indexOf(L.type)] + 0.12;
+    L.t += dt;
+    let x = c.x;
+    let z = c.z;
+    let yaw = cyaw;
+    let vRel = 0;
+    let pitch = 0;
+    if (L.phase === 'taxi') {
+      // quadratic curve: park spot → 28 m behind the shuttle → the shuttle, nose swinging onto the track
+      const u = Math.min(1, L.t / TAXI_S);
+      const s = u * u * (3 - 2 * u);
+      const px = c.x - c.dx * 28;
+      const pz = c.z - c.dz * 28;
+      const a = (1 - s) * (1 - s);
+      const b = 2 * (1 - s) * s;
+      const cc = s * s;
+      x = a * L.x0 + b * px + cc * c.x;
+      z = a * L.z0 + b * pz + cc * c.z;
+      const tx = 2 * (1 - s) * (px - L.x0) + 2 * s * (c.x - px);
+      const tz = 2 * (1 - s) * (pz - L.z0) + 2 * s * (c.z - pz);
+      yaw = tx * tx + tz * tz > 1e-4 ? Math.atan2(tx, tz) : cyaw;
+      if (u >= 1) {
+        L.phase = 'hook';
+        L.t = 0;
+        this.ctx.fx.steam?.(this.worldOf(r, c.x, c.z, 0.5, _w), 4);
+        if (L.player) this.ctx.events.emit('toast', { text: '🛫 Hooked up: full throttle (Shift / RT / slider) = LAUNCH', ms: 3000 });
+      }
+    } else if (L.phase === 'hook') {
+      L.deck.jbdT[L.cat] = 1;
+      const throttle = L.player ? this.planes.throttleCmd ?? 0 : 0;
+      if (L.t > HOOK_S && (L.t > L.auto || (L.player && throttle >= 0.97))) this.go(L);
+      // a nose-down squat on the hold-back bar
+      pitch = -0.015;
+    } else if (L.phase === 'stroke') {
+      const a = END_SPEED / STROKE_S;
+      const t = Math.min(L.t, STROKE_S);
+      const s = 0.5 * a * t * t;
+      x = c.x + c.dx * s;
+      z = c.z + c.dz * s;
+      vRel = a * t;
+      pitch = 0.02 + 0.03 * (t / STROKE_S);
+      L.steamT -= dt;
+      if (L.steamT <= 0) {
+        L.steamT = 0.12;
+        this.ctx.fx.steam?.(this.worldOf(r, x - c.dx * 6, z - c.dz * 6, 0.3, _w), 3 + vRel * 0.05);
+      }
+      if (L.t >= STROKE_S) {
+        // off the bow: deck velocity + the end speed along the track + a little climb
+        this.rootPt(r, x, z, h, _w);
+        rail.toWorld(_w, out.pos);
+        out.yaw = r.yaw + cyaw;
+        out.pitch = 0.07;
+        out.vel.set(Math.sin(out.yaw) * END_SPEED, 2.5, Math.cos(out.yaw) * END_SPEED).add(rail.vel);
+        L.phase = 'air';
+        L.deck.jbdT[L.cat] = 0;
+        L.deck.busy[L.cat] = null;
+        this.counts.launches++;
+        this.lastLaunch = { type: L.type, relSpeed: Math.round(END_SPEED * 10) / 10, seconds: Math.round((this.clock - L.goAt) * 100) / 100, player: L.player };
+        this.ctx.events.emit('carrierLaunch', { position: out.pos.clone(), type: L.type });
+        this.ctx.fx.steam?.(this.worldOf(r, c.x + c.dx * c.len, c.z + c.dz * c.len, 0.3, _w), 12);
+        if (L.player) {
+          this.ctx.cameraRig.shake(0.35, 0.6);
+          console.info(`[SH04] catapult: ${L.type} left the shuttle ${this.lastLaunch.seconds} s after LAUNCH at ${END_SPEED} m/s relative to the deck`);
+        }
+        return false;
+      }
+    }
+    this.rootPt(r, x, z, h, _w);
+    rail.toWorld(_w, out.pos);
+    out.yaw = r.yaw + yaw;
+    out.pitch = pitch;
+    out.vel.copy(rail.vel);
+    if (vRel > 0) out.vel.x += Math.sin(out.yaw) * vRel;
+    if (vRel > 0) out.vel.z += Math.cos(out.yaw) * vRel;
+    return true;
+  }
+
+  private worldOf(r: ShipRec, x: number, z: number, h: number, out: THREE.Vector3): THREE.Vector3 {
+    this.rootPt(r, x, z, h, out);
+    return r.rail ? r.rail.toWorld(out, out) : out;
+  }
+
+  // ─────────────────────────────── launch all / strike ───────────────────────────────
+
+  /** `carrier launch n [type]`: AI jets, 2 at a time every 8 s, forming a vee. */
+  launchAll(r: ShipRec, n: number, type: JetTypeId | null): string {
+    const sky = this.ctx.skyTraffic;
+    if (!sky) return 'error: no sky traffic (P04) to fly the jets';
+    if (!r.rail) return 'error: the carrier is too far (get within 2 km)';
+    const d = this.deckOf(r);
+    const free = Array.from(d.status).filter((s, i) => s === PARKED && (!type || jetOfSlot(i) === type)).length;
+    n = Math.max(1, Math.min(n, free, 12));
+    if (!free) return 'error: no parked jets left (carrier reset)';
+    if (!this.wing || this.wing.launches.every((l) => l.dead)) this.wing = { launches: [], mode: 'climb', t: 0, deck: d, target: null, targetName: '', formedAt: -1, diveNext: 0, wp: 0 };
+    for (let k = 0; k < n; k++) this.queue.push({ deck: d, type, at: this.clock + Math.floor(k / 2) * 8 });
+    return `launching ${n} jet${n > 1 ? 's' : ''} from the ${r.info.name}: 2 every 8 s, forming a vee overhead`;
+  }
+
+  private launchAi(d: Deck, type: JetTypeId | null): boolean {
+    const sky = this.ctx.skyTraffic;
+    const r = d.rec;
+    if (!sky || !r.rail) return false;
+    const cat = this.freeCat(d, [0, 1, 2, 3]);
+    if (cat < 0) return false;
+    const c = DOMINION.catapults[cat];
+    let slot = -1;
+    let bd = Infinity;
+    for (let i = 0; i < N_PARK; i++) {
+      if (d.status[i] !== PARKED || (type && jetOfSlot(i) !== type)) continue;
+      const s = DOMINION.park[i];
+      const dd = (c.x - s.x) ** 2 + (c.z - s.z) ** 2;
+      if (dd < bd) {
+        bd = dd;
+        slot = i;
+      }
+    }
+    if (slot < 0) return false;
+    const jt = jetOfSlot(slot);
+    const s = DOMINION.park[slot];
+    const L: Launch = {
+      deck: d, slot, cat, type: jt, phase: 'taxi', t: 0, auto: 0.6, player: false, skyId: -1, x0: s.x, z0: s.z, yaw0: s.yaw,
+      goAt: -1, steamT: 0, slotI: -1, dead: false, dive: null, spd: 0, boom: null,
+    };
+    const P: CatapultPose = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vel: new THREE.Vector3() };
+    this.rootPt(r, s.x, s.z, this.restH[JET_TYPES.indexOf(jt)] + 0.12, _w);
+    r.rail.toWorld(_w, P.pos);
+    _e.set(0, r.yaw + s.yaw, 0);
+    _q.setFromEuler(_e);
+    let id = -1;
+    try {
+      id = sky.adopt({ type: jt, pos: P.pos, quat: _q, vel: _v.copy(r.rail.vel) });
+    } catch {
+      id = -1;
+    }
+    if (id < 0) return false;
+    L.skyId = id;
+    let onDeck = true;
+    const ctrl = (p: SkyPlane, b: RAPIER_T.RigidBody, dt: number) => {
+      if (onDeck) {
+        onDeck = this.follow(L, dt, P);
+        if (onDeck) {
+          // exact pose next step: velocity onto it
+          const tr = b.translation(_rt);
+          _v.set((P.pos.x - tr.x) / dt, (P.pos.y - tr.y) / dt, (P.pos.z - tr.z) / dt);
+          if (_v.lengthSq() > 640000) b.setTranslation(P.pos, true);
+          b.setLinvel(_v, true);
+          _e.set(-P.pitch, P.yaw, 0);
+          _q.setFromEuler(_e);
+          b.setRotation(_q, true);
+          b.setAngvel(_z, true);
+          p.yaw = P.yaw;
+          p.vel.copy(_v);
+          p.speed = _v.length();
+          return;
+        }
+        b.setLinvel(P.vel, true);
+        p.yaw = P.yaw;
+        p.speed = len(P.vel);
+        L.spd = p.speed;
+        p.bank = 0;
+        p.vel.copy(P.vel);
+        return;
+      }
+      if (L.boom) {
+        b.setLinvel(_z, true);
+        return;
+      }
+      this.fly(L, p, b, dt);
+    };
+    sky.control(id, ctrl);
+    d.status[slot] = TAKEN;
+    d.busy[cat] = L;
+    this.launches.push(L);
+    if (this.wing) this.wing.launches.push(L);
+    return true;
+  }
+
+  /** AI jet in the air: the leader flies the wing's job, wingmen hold their vee slot. */
+  private fly(L: Launch, p: SkyPlane, b: RAPIER_T.RigidBody, dt: number): void {
+    const W = this.wing;
+    const tr = b.translation(_rt);
+    if (L.dive) {
+      this.diveStep(L, p, b, dt);
+      return;
+    }
+    if (!W || W.launches.indexOf(L) < 0) {
+      kinematicStep(p, b, 0, Math.max(tr.y, 300), 150, dt, 12, 0);
+      return;
+    }
+    const lead = this.leader();
+    if (lead !== L && lead) {
+      const lp = this.ctx.skyTraffic?.byId(lead.skyId);
+      if (lp && !lp.gone && !lp.hit) {
+        const i = Math.max(0, Math.min(VEE.length - 1, W.launches.indexOf(L) - W.launches.indexOf(lead) - 1));
+        this.holdSlot(p, b, lp, VEE[i], dt);
+        return;
+      }
+    }
+    // the leader
+    const r = W.deck?.rec ?? null;
+    const lvl = CONFIG.world.waterLevel;
+    let aimX = tr.x + Math.sin(p.yaw) * 1000;
+    let aimZ = tr.z + Math.cos(p.yaw) * 1000;
+    let alt = lvl + 320;
+    let speed = 165;
+    if (W.mode === 'strike' && W.target) {
+      aimX = W.target.x;
+      aimZ = W.target.z;
+      alt = W.target.y + 420;
+      speed = 190;
+      const d = len2(aimX - tr.x, aimZ - tr.z);
+      if (d < 2600) {
+        W.mode = 'dive';
+        W.diveNext = 0;
+      }
+    } else if (W.mode === 'dive') {
+      aimX = W.target?.x ?? aimX;
+      aimZ = W.target?.z ?? aimZ;
+      alt = (W.target?.y ?? lvl) + 420;
+    } else if (r && r.rail && !r.dead) {
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      const cp = r.rail.curP;
+      if (W.mode === 'climb') {
+        W.t += dt;
+        alt = lvl + 260;
+        if (W.t > 9) W.mode = 'orbit';
+      } else if (W.mode === 'orbit') {
+        // circle 1.2 km ahead of the carrier, radius 1.4 km, counter-clockwise
+        const ox = cp.x + fx * 1200;
+        const oz = cp.z + fz * 1200;
+        const ang = Math.atan2(tr.x - ox, tr.z - oz) + 0.55;
+        aimX = ox + Math.sin(ang) * 1400;
+        aimZ = oz + Math.cos(ang) * 1400;
+        if (W.formedAt < 0 && this.formed()) W.formedAt = this.clock;
+        if (W.formedAt >= 0 && this.clock - W.formedAt > 6) {
+          W.mode = 'flypast';
+          W.wp = 0;
+        }
+      } else if (W.mode === 'flypast') {
+        // 2.2 km astern on the island's side → along the hull at 60 m → out ahead
+        const rx = -Math.cos(r.yaw);
+        const rz = Math.sin(r.yaw);
+        const side = 70;
+        const ax = W.wp === 0 ? cp.x - fx * 2600 + rx * side : cp.x + fx * 2200 + rx * side;
+        const az = W.wp === 0 ? cp.z - fz * 2600 + rz * side : cp.z + fz * 2200 + rz * side;
+        aimX = ax;
+        aimZ = az;
+        alt = W.wp === 0 ? lvl + 200 : lvl + 60 + DOMINION.deckY;
+        if (W.wp === 1) speed = 200;
+        if (len2(ax - tr.x, az - tr.z) < 350) {
+          if (W.wp === 0) W.wp = 1;
+          else {
+            W.mode = 'orbit';
+            W.formedAt = this.clock + 60;
+          }
+        }
+      }
+    }
+    const want = Math.atan2(aimX - tr.x, aimZ - tr.z);
+    let dy = want - p.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const turn = Math.max(-0.32, Math.min(0.32, dy * 0.8));
+    L.spd += Math.max(-10 * dt, Math.min(14 * dt, speed - L.spd));
+    kinematicStep(p, b, turn, alt, L.spd, dt, 14, 0);
+    // strike: peel off one by one
+    if (W.mode === 'dive' && W.target) {
+      W.diveNext -= dt;
+      if (W.diveNext <= 0) {
+        W.diveNext = 1.3;
+        const next = W.launches.find((x) => !x.dead && !x.dive && x.phase === 'air');
+        if (next) {
+          const k = W.launches.indexOf(next);
+          next.dive = new THREE.Vector3(W.target.x + ((k % 3) - 1) * 26, W.target.y, W.target.z + (((k / 3) | 0) - 0.5) * 30);
+        }
+      }
+    }
+  }
+
+  private leader(): Launch | null {
+    const W = this.wing;
+    if (!W) return null;
+    for (const l of W.launches) if (!l.dead && !l.dive && l.phase === 'air') return l;
+    return null;
+  }
+
+  private formed(): boolean {
+    const W = this.wing;
+    const sky = this.ctx.skyTraffic;
+    if (!W || !sky) return false;
+    const lead = this.leader();
+    if (!lead) return false;
+    const lp = sky.byId(lead.skyId);
+    if (!lp) return false;
+    let n = 0;
+    for (const l of W.launches) {
+      if (l === lead || l.dead) continue;
+      if (l.phase !== 'air') return false;
+      const p = sky.byId(l.skyId);
+      if (!p) continue;
+      const i = Math.max(0, Math.min(VEE.length - 1, W.launches.indexOf(l) - W.launches.indexOf(lead) - 1));
+      this.slotPos(lp, VEE[i], _w);
+      if (p.pos.distanceTo(_w) > 45) return false;
+      n++;
+    }
+    return n > 0 || W.launches.length === 1;
+  }
+
+  private slotPos(lp: SkyPlane, s: [number, number, number], out: THREE.Vector3): THREE.Vector3 {
+    const fx = Math.sin(lp.yaw);
+    const fz = Math.cos(lp.yaw);
+    const rx = -Math.cos(lp.yaw);
+    const rz = Math.sin(lp.yaw);
+    return out.set(lp.pos.x + rx * s[0] - fx * s[2], lp.pos.y + s[1], lp.pos.z + rz * s[0] - fz * s[2]);
+  }
+
+  /** Wingman: close on the slot (≤ 70 m/s faster than the leader), nose along the velocity. */
+  private holdSlot(p: SkyPlane, b: RAPIER_T.RigidBody, lp: SkyPlane, s: [number, number, number], dt: number): void {
+    const tr = b.translation(_rt);
+    this.slotPos(lp, s, _w);
+    _u.set((_w.x - tr.x) * 0.45, (_w.y - tr.y) * 0.45, (_w.z - tr.z) * 0.45);
+    if (_u.lengthSq() > 4900) _u.setLength(70);
+    _v.copy(lp.vel).add(_u);
+    b.setLinvel(_v, true);
+    const sp = _v.length() || 1;
+    const yaw = Math.atan2(_v.x, _v.z);
+    let dy = yaw - p.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    p.yaw = yaw;
+    p.turn = dt > 0 ? dy / dt : 0;
+    p.bank += (lp.bank - p.bank) * Math.min(1, dt * 2);
+    const pitch = Math.asin(THREE.MathUtils.clamp(_v.y / sp, -0.5, 0.5));
+    _e.set(-pitch, yaw, p.bank);
+    _q.setFromEuler(_e);
+    b.setRotation(_q, true);
+    b.setAngvel(_z, true);
+    p.vel.copy(_v);
+    p.speed = sp;
+  }
+
+  /** Strike dive: straight at the point at 230 m/s; within 18 m (or into the ground) → a big fuel blast. */
+  private diveStep(L: Launch, p: SkyPlane, b: RAPIER_T.RigidBody, dt: number): void {
+    const tr = b.translation(_rt);
+    const T = L.dive!;
+    _v.set(T.x - tr.x, T.y - tr.y, T.z - tr.z);
+    const d = _v.length();
+    const g = this.ctx.world.groundHeightAt(tr.x, tr.z);
+    if (d < 18 || tr.y < g + 2) {
+      L.boom = new THREE.Vector3(tr.x, Math.max(tr.y, g + 1), tr.z);
+      b.setLinvel(_z, true);
+      return;
+    }
+    // swing onto the line over ~1.5 s
+    const want = _v.multiplyScalar(1 / d);
+    _u.copy(p.vel).normalize().lerp(want, Math.min(1, dt * 1.6)).normalize();
+    _u.multiplyScalar(230);
+    b.setLinvel(_u, true);
+    const yaw = Math.atan2(_u.x, _u.z);
+    const pitch = Math.asin(THREE.MathUtils.clamp(_u.y / 230, -1, 1));
+    p.yaw = yaw;
+    p.bank *= 0.95;
+    _e.set(-pitch, yaw, p.bank);
+    _q.setFromEuler(_e);
+    b.setRotation(_q, true);
+    b.setAngvel(_z, true);
+    p.vel.copy(_u);
+    p.speed = 230;
+  }
+
+  private impact(L: Launch, at: THREE.Vector3): void {
+    L.dead = true;
+    const sky = this.ctx.skyTraffic;
+    const got = sky?.remove(L.skyId) ?? null;
+    void got;
+    this.counts.strikes++;
+    this.ctx.fx.blast?.({ position: at.clone(), velocity: _v.set(0, 0, 0), tier: 'huge', radius: 38, fireball: 18, impulse: 30, source: 'carrier.strike' });
+    this.ctx.fx.debrisBurst?.({ position: at, velocity: _v.set(0, 20, 0), count: 30, size: 1.1, kind: 'metal' });
+  }
+
+  /** `carrier strike <place>`: the vee (launching 6 first when nobody is up) flies to the ABSOLUTE point and dives in. */
+  strike(r: ShipRec, ax: number, az: number, name: string): string {
+    if (!this.wing || !this.leader()) {
+      const rep = this.launchAll(r, 6, null);
+      if (rep.startsWith('error')) return rep;
+    }
+    const W = this.wing!;
+    const o = this.ctx.origin.offset;
+    const x = ax - o.x;
+    const z = az - o.z;
+    const y = this.ctx.commands.aimAt?.(ax, az) ?? this.ctx.world.groundHeightAt(x, z);
+    W.target = new THREE.Vector3(x, y, z);
+    W.targetName = name;
+    W.mode = 'strike';
+    return `carrier strike: the vee is on its way to ${name} (${Math.round(len2(x - r.rail!.curP.x, z - r.rail!.curP.z))} m)`;
+  }
+
+  // ─────────────────────────────── cook-off ───────────────────────────────
+
+  private onBlast(pos: THREE.Vector3, radius: number, source: string): void {
+    if (!this.ready) return;
+    const cook = source === 'carrier.cookoff';
+    for (const d of this.decks.values()) {
+      const r = d.rec;
+      const rail = r.rail;
+      if (!rail || r.dead) continue;
+      if (rail.curP.distanceToSquared(pos) > 300 * 300) continue;
+      rail.frame(pos, _u);
+      const com = rail.tpl.com;
+      const reach = 15 + radius * 0.3;
+      for (let i = 0; i < N_PARK; i++) {
+        if (d.status[i] !== PARKED || d.burnAt[i] !== Infinity) continue;
+        const s = DOMINION.park[i];
+        const dx = _u.x - (s.x - com.x + d.slide[i]);
+        const dz = _u.z - (s.z - com.z);
+        const dy = _u.y - (DOMINION.deckY - com.y);
+        if (dx * dx + dz * dz + dy * dy > reach * reach) continue;
+        d.burnAt[i] = this.clock + (cook ? 1 + Math.random() * 2 : 0.15 + Math.random() * 0.4);
+      }
+    }
+  }
+
+  /** `carrier cookoff`: light the jet nearest the island. */
+  ignite(d: Deck, slot = -1): string {
+    if (slot < 0) {
+      for (let i = 0; i < N_PARK; i++) if (d.status[i] === PARKED) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot < 0) return 'error: no parked jets left';
+    d.burnAt[slot] = this.clock;
+    return `cook-off: jet ${slot + 1} (${jetOfSlot(slot)}) is burning; its neighbours go off every 1–3 s`;
+  }
+
+  private cookOff(d: Deck, i: number): void {
+    const r = d.rec;
+    const rail = r.rail;
+    d.burnAt[i] = Infinity;
+    if (!rail) return;
+    d.status[i] = BURNT;
+    this.counts.cookoffs++;
+    const s = DOMINION.park[i];
+    this.rootPt(r, s.x + d.slide[i], s.z, 1.5, _w);
+    const at = rail.toWorld(_w, new THREE.Vector3());
+    this.ctx.fx.blast?.({ position: at, velocity: rail.vel, tier: 'medium', radius: 16, fireball: 9, impulse: 18, source: 'carrier.cookoff' });
+    this.ctx.fx.debrisBurst?.({ position: at, velocity: _v.copy(rail.vel).setY(14), count: 16, size: 0.8, kind: 'metal' });
+    this.ctx.events.emit('cookOff', { position: at });
+    // a fire stays on the charred airframe (it rides the ship)
+    let fires = 0;
+    for (const f of d.fires) if (f) fires++;
+    if (fires < 6) {
+      const o = new THREE.Object3D();
+      this.rootPt(r, s.x, s.z, 1, o.position);
+      rail.visual.root.add(o);
+      d.fireObjs[i] = o;
+      try {
+        d.fires[i] = this.ctx.fx.attachFire(o, undefined, 1.6);
+      } catch {
+        d.fires[i] = null;
+      }
+    }
+  }
+
+  // ─────────────────────────────── per step / frame ───────────────────────────────
+
+  update(dt: number): void {
+    if (!this.ready) return;
+    this.clock += dt;
+    const ctx = this.ctx;
+    // decks of the near supercarriers
+    for (const r of this.sys.recs) if (r.type === 'supercarrier' && r.rail && !r.dead && !r.rail.piece) this.deckOf(r);
+    for (const [id, d] of this.decks) {
+      if (!d.rec.dead && d.rec.rail) continue;
+      for (let i = 0; i < N_PARK; i++) this.putOut(d, i);
+      for (const L of this.launches) if (L.deck === d && L.phase !== 'air') L.dead = true;
+      this.decks.delete(id);
+    }
+    // the launch queue (2 at a time every 8 s)
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      const q = this.queue[i];
+      if (q.at > this.clock) continue;
+      if (!this.decks.has(q.deck.rec.id)) {
+        this.queue.splice(i, 1);
+        continue;
+      }
+      if (this.launchAi(q.deck, q.type)) this.queue.splice(i, 1);
+      else q.at = this.clock + 1;
+    }
+    // launches that ended
+    for (let i = this.launches.length - 1; i >= 0; i--) {
+      const L = this.launches[i];
+      if (L.boom && !L.dead) this.impact(L, L.boom);
+      if (L.player && L.phase !== 'air' && !this.planes.onCatapult) {
+        // you left the jet / crashed / R on the deck: the catapult frees up
+        L.dead = true;
+      }
+      if (!L.player && L.skyId >= 0) {
+        const p = ctx.skyTraffic?.byId(L.skyId);
+        if (!p || p.gone || p.hit) L.dead = true;
+      }
+      if (L.dead || (L.player && L.phase === 'air')) {
+        if (L.deck.busy[L.cat] === L) {
+          L.deck.busy[L.cat] = null;
+          L.deck.jbdT[L.cat] = 0;
+        }
+        if (L.player || L.dead) this.launches.splice(i, 1);
+      }
+    }
+    if (this.wing && this.wing.launches.length && this.wing.launches.every((l) => l.dead)) this.wing = null;
+    // cook-offs, sliding, the deflectors
+    for (const d of this.decks.values()) {
+      for (let i = 0; i < N_PARK; i++) if (d.burnAt[i] <= this.clock) this.cookOff(d, i);
+      this.slideStep(d, dt);
+      for (let c = 0; c < 4; c++) d.jbd[c] += Math.max(-dt / 1.2, Math.min(dt / 1.2, d.jbdT[c] - d.jbd[c]));
+    }
+    this.fallStep(dt);
+    this.render();
+  }
+
+  /** Past 12° of list the parked jets slide downhill (friction 0.25 g) and go over the edge. */
+  private slideStep(d: Deck, dt: number): void {
+    const rail = d.rec.rail;
+    if (!rail) return;
+    _q.copy(rail.curQ).invert();
+    _v.set(0, -1, 0).applyQuaternion(_q);
+    const gx = _v.x * 9.81;
+    const steep = Math.abs(_v.x) > Math.sin((12 * Math.PI) / 180);
+    const com = rail.tpl.com;
+    for (let i = 0; i < N_PARK; i++) {
+      const st = d.status[i];
+      if (st !== PARKED && st !== BURNT) continue;
+      if (!steep && d.slideV[i] === 0) continue;
+      let a = gx - Math.sign(d.slideV[i] || gx) * 0.25 * 9.81;
+      if (!steep && Math.abs(d.slideV[i]) < 0.3) {
+        d.slideV[i] = 0;
+        continue;
+      }
+      if (!steep) a = -Math.sign(d.slideV[i]) * 2.5;
+      d.slideV[i] += a * dt;
+      d.slide[i] += d.slideV[i] * dt;
+      const s = DOMINION.park[i];
+      const x = s.x + d.slide[i];
+      if (Math.abs(x) > 47) {
+        // over the edge: it falls
+        d.status[i] = GONE;
+        this.counts.slid++;
+        this.putOut(d, i);
+        if (this.falling.length < 24) {
+          this.rootPt(d.rec, x, s.z, this.restH[i % 3], _w);
+          const pos = rail.toWorld(_w, new THREE.Vector3());
+          _q2.setFromAxisAngle(Y, d.rec.yaw + s.yaw);
+          const vel = new THREE.Vector3(d.slideV[i], 0, 0).applyQuaternion(rail.curQ).add(rail.vel);
+          this.falling.push({ type: i % 3, pos, vel, q: rail.curQ.clone().multiply(_q2.setFromAxisAngle(Y, s.yaw)), spin: new THREE.Vector3(Math.random() - 0.5, 0, Math.sign(x) * -1.2), charred: st === BURNT });
+        }
+      }
+      void com;
+    }
+  }
+
+  private fallStep(dt: number): void {
+    const lvl = CONFIG.world.waterLevel;
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      f.vel.y -= 9.81 * dt;
+      f.pos.addScaledVector(f.vel, dt);
+      _e.set(f.spin.x * dt, f.spin.y * dt, f.spin.z * dt);
+      f.q.multiply(_q.setFromEuler(_e));
+      if (f.pos.y < lvl - 1) {
+        this.ctx.fx.splash?.({ position: f.pos, velocity: f.vel, size: 6 });
+        this.falling[i] = this.falling[this.falling.length - 1];
+        this.falling.pop();
+      }
+    }
+  }
+
+  private render(): void {
+    const meshes = this.meshes;
+    if (!meshes.length) return;
+    const n = [0, 0, 0];
+    let nj = 0;
+    const camP = this.ctx.engine.camera.position;
+    for (const d of this.decks.values()) {
+      const rail = d.rec.rail;
+      if (!rail || rail.visual.lod > 1 || rail.curP.distanceTo(camP) > 3500) continue;
+      const root = rail.visual.root;
+      root.updateMatrixWorld();
+      const com = rail.tpl.com;
+      for (let i = 0; i < N_PARK; i++) {
+        const st = d.status[i];
+        if (st !== PARKED && st !== BURNT) continue;
+        const t = i % 3;
+        if (n[t] >= CAP) continue;
+        const s = DOMINION.park[i];
+        _q.setFromAxisAngle(Y, s.yaw);
+        _v.set(s.x - com.x + d.slide[i], DOMINION.deckY - com.y + this.restH[t] + 0.05, s.z - com.z);
+        _l.compose(_v, _q, _s);
+        _m.multiplyMatrices(root.matrixWorld, _l);
+        meshes[t].setMatrixAt(n[t], _m);
+        meshes[t].setColorAt(n[t], st === BURNT ? _c.setRGB(0.13, 0.12, 0.11) : _c.setRGB(1, 1, 1));
+        n[t]++;
+      }
+      // blast deflectors: hinged on the deck behind each catapult start, raised 55°
+      if (this.jbdMesh) {
+        for (let c = 0; c < 4; c++) {
+          if (nj >= 8) break;
+          const cd = DOMINION.catapults[c];
+          const cyaw = Math.atan2(cd.dx, cd.dz);
+          // the hinge 14 m behind the shuttle; the panel lies aft of it (yaw + 180°) and tilts up about its hinge
+          _e.set(-d.jbd[c] * 0.96, cyaw + Math.PI, 0);
+          _q.setFromEuler(_e);
+          _v.set(cd.x - cd.dx * 14 - com.x, DOMINION.deckY - com.y + 0.2, cd.z - cd.dz * 14 - com.z);
+          _l.compose(_v, _q, _s);
+          _m.multiplyMatrices(root.matrixWorld, _l);
+          this.jbdMesh.setMatrixAt(nj++, _m);
+        }
+      }
+    }
+    for (const f of this.falling) {
+      if (n[f.type] >= CAP) continue;
+      _l.compose(f.pos, f.q, _s);
+      meshes[f.type].setMatrixAt(n[f.type], _l);
+      meshes[f.type].setColorAt(n[f.type], f.charred ? _c.setRGB(0.13, 0.12, 0.11) : _c.setRGB(1, 1, 1));
+      n[f.type]++;
+    }
+    for (let t = 0; t < 3; t++) {
+      const m = meshes[t];
+      m.count = n[t];
+      m.visible = n[t] > 0;
+      if (n[t]) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+    }
+    if (this.jbdMesh) {
+      this.jbdMesh.count = nj;
+      this.jbdMesh.visible = nj > 0;
+      if (nj) this.jbdMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** Floating origin: falling jets are LOCAL (the decks ride their ships; the sky planes are core's). */
+  shift(dx: number, dz: number): void {
+    for (const f of this.falling) {
+      f.pos.x -= dx;
+      f.pos.z -= dz;
+    }
+    const W = this.wing;
+    if (W?.target) {
+      W.target.x -= dx;
+      W.target.z -= dz;
+    }
+    for (const L of this.launches) {
+      if (L.boom) {
+        L.boom.x -= dx;
+        L.boom.z -= dz;
+      }
+      if (L.dive) {
+        L.dive.x -= dx;
+        L.dive.z -= dz;
+      }
+    }
+  }
+
+  info(): Record<string, unknown> {
+    const decks = [...this.decks.values()].map((d) => {
+      let parked = 0;
+      let burnt = 0;
+      for (const s of d.status) {
+        if (s === PARKED) parked++;
+        else if (s === BURNT) burnt++;
+      }
+      return { id: d.rec.id, parked, burnt, flood: Math.round((d.rec.rail?.float?.floodFrac ?? 0) * 1000) / 10 };
+    });
+    const W = this.wing;
+    return {
+      decks, counts: { ...this.counts }, lastLaunch: this.lastLaunch, queued: this.queue.length,
+      wing: W ? { mode: W.mode, jets: W.launches.filter((l) => !l.dead).length, airborne: W.launches.filter((l) => !l.dead && l.phase === 'air').length, formed: W.formedAt >= 0, target: W.targetName } : null,
+    };
+  }
+
+  dispose(): void {
+    for (const d of this.decks.values()) for (let i = 0; i < N_PARK; i++) this.putOut(d, i);
+    this.decks.clear();
+    for (const m of this.meshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.dispose();
+    }
+    this.meshes.length = 0;
+    if (this.jbdMesh) {
+      this.jbdMesh.removeFromParent();
+      this.jbdMesh.geometry.dispose();
+      this.jbdMesh.dispose();
+    }
+    this.jbdMesh = null;
+  }
+}
+
+function len(v: THREE.Vector3): number {
+  return Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+function len2(x: number, z: number): number {
+  return Math.sqrt(x * x + z * z);
+}
+void SHIPS_CFG;

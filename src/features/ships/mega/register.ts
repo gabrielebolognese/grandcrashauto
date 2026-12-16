@@ -1,5 +1,6 @@
 import type { GameContext } from '../../../game/contracts';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../../game/registry';
+import { JET_TYPES, type JetTypeId } from '../../../plane/types';
 import { len2 } from '../../../core/math';
 import { SHIP_SPECS } from '../config';
 import { yawToHeading, type ShipRec, type ShipsSystem } from '../Ships';
@@ -39,7 +40,8 @@ function nearestOf(sys: ShipsSystem, ctx: GameContext, type: 'megaliner' | 'supe
   return best;
 }
 
-export function registerMega(getSys: () => ShipsSystem | null): void {
+export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => GameContext | null): void {
+  const run = (c: string) => void getCtx()?.commands.run(c);
   registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     const sys = getSys();
     if (!sys || !ctx.origin) return [];
@@ -85,6 +87,63 @@ export function registerMega(getSys: () => ShipsSystem | null): void {
     return sys.mega.lastHorn;
   }, 'megahorn · the nearest Colossus Aurelia (or yours) blows its MEGAHORN: 4 s, heard 10 km away, the camera shakes within 1 km, glass bursts within 300 m', { feature: NAME });
 
+  /** the near supercarrier (rail) with a deck, else null */
+  const nearCarrier = (sys: ShipsSystem, ctx: GameContext): ShipRec | null => {
+    const r = nearestOf(sys, ctx, 'supercarrier');
+    return r && r.rail && !r.rail.piece ? r : null;
+  };
+  const jetWord = (w: string | undefined): JetTypeId | null => (w && (JET_TYPES as readonly string[]).includes(w) ? (w as JetTypeId) : null);
+
+  const carrierCmd = (a: string[], _raw: string, ctx: GameContext): string => {
+    const sys = getSys();
+    if (!sys) return 'error: the ships feature is off';
+    const C = sys.mega.carrier;
+    const verb = a[0] ?? 'info';
+    if (verb === 'info') return JSON.stringify(C.info());
+    const r = nearCarrier(sys, ctx);
+    if (!r) {
+      const home = sys.homeOf('supercarrier');
+      if (home && verb !== 'reset') return ctx.commands.run(`teleport ships.dominion.deck; wait 3; carrier ${a.join(' ')}`);
+      return 'error: no supercarrier near (teleport ships.dominion.deck, or ship spawn supercarrier ahead 900)';
+    }
+    const deck = C.decks.get(r.id);
+    if (verb === 'launch') {
+      const n = Number(a.find((w) => /^\d+$/.test(w)) ?? 6);
+      return C.launchAll(r, n, jetWord(a.find((w) => !!jetWord(w))));
+    }
+    if (verb === 'strike') {
+      const t = ctx.commands.findTarget(a.slice(1));
+      if (!t) return 'error: carrier strike <place> (downtown, beach, airport, a tower, x z…)';
+      return C.strike(r, t.x, t.z, t.name);
+    }
+    if (!deck) return 'error: the deck is not loaded yet (wait a second)';
+    if (verb === 'reset') {
+      C.restore(deck);
+      return 'deck park restored: 24 jets';
+    }
+    if (verb === 'cookoff' || verb === 'fire') return C.ignite(deck);
+    return 'error: carrier launch [n] [viper|hammerhead|wraith] · carrier strike <place> · carrier cookoff · carrier reset · carrier info';
+  };
+  registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier reset (24 jets back) · carrier info', { feature: NAME });
+
+  registerAgentCommand('jet', (a, _raw, ctx) => {
+    const sys = getSys();
+    if (!sys) return 'error: the ships feature is off';
+    if (a[0] !== 'catapult') return 'error: jet catapult [viper|hammerhead|wraith]';
+    const r = nearCarrier(sys, ctx);
+    if (!r) {
+      if (sys.homeOf('supercarrier')) return ctx.commands.run(`teleport ships.dominion.deck; wait 3; jet ${a.join(' ')}`);
+      return 'error: no supercarrier (ship spawn supercarrier ahead 900)';
+    }
+    const deck = sys.mega.carrier.decks.get(r.id);
+    if (!deck) return 'error: the deck is not loaded yet (wait a second)';
+    return sys.mega.carrier.playerLaunch(deck, -1, 3);
+  }, 'jet catapult · you in a jet on the Dominion\'s free bow catapult, launched after 3 s (75 m/s off the deck)', { feature: NAME });
+
+  registerGodItem({ id: 'ships.launchAll', tab: 'world', section: 'Ships', label: 'Carrier: launch all (6 jets)', icon: '🛫', feature: NAME, kind: 'button', onPress: () => run('carrier launch 6'), command: 'carrier launch 6' });
+  registerGodItem({ id: 'ships.strike', tab: 'world', section: 'Ships', label: 'Carrier strike downtown', icon: '🎯', feature: NAME, kind: 'button', onPress: () => run('carrier strike downtown'), command: 'carrier strike downtown' });
+  registerGodItem({ id: 'ships.jetCat', tab: 'world', section: 'Ships', label: 'Me: jet on the catapult', icon: '✈️', feature: NAME, kind: 'button', onPress: () => run('jet catapult'), command: 'jet catapult' });
+
   registerAgentState('mega', () => {
     const sys = getSys();
     if (!sys) return null;
@@ -92,21 +151,21 @@ export function registerMega(getSys: () => ShipsSystem | null): void {
       const r = sys.homeOf(t);
       return r ? { id: r.id, ax: Math.round(r.ax), az: Math.round(r.az), heading: Math.round(yawToHeading(r.yaw)), kn: Math.round(r.v / 0.514444), state: sys.stateOf(r) } : null;
     };
-    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), megahorns: sys.mega.hornCount, searching: sys.homes.busy };
+    return { megaliner: one('megaliner'), supercarrier: one('supercarrier'), megahorns: sys.mega.hornCount, searching: sys.homes.busy, carrier: sys.mega.carrier.info() };
   });
 
   registerCodex({
     id: 'SH04',
     title: 'Mega ships',
-    pitch: 'A 450 m liner, a supercarrier that launches jets: drive them, launch from them, sink them. The Colossus Aurelia is a floating city block: two white towers twenty decks high with a canyon of trees between them, a glass dome theatre on the bow, a waterpark with three spiral slides, forty lifeboats and a crowd on deck. Its MEGAHORN is heard 10 km away and rattles your camera from a kilometre. Scuttle it and it breaks twice: three pieces, three whirlpools. The Dominion supercarrier runs at 30 knots with 24 jets parked on deck.',
+    pitch: 'A 450 m liner and a supercarrier that launches jets: drive them, launch from them, sink them. The Colossus Aurelia is a floating city block: two white towers twenty decks high with a canyon of trees between them, a glass dome theatre on the bow, a waterpark with three spiral slides, forty lifeboats and a crowd on deck. Its MEGAHORN is heard 10 km away and rattles your camera from a kilometre. Scuttle it and it breaks twice: three pieces, three whirlpools. The Dominion supercarrier runs at 30 knots with 24 jets parked on deck: walk up to one and press F, it taxis onto a catapult, the blast deflector rises, steam hisses, full throttle and you are flung off the bow at 270 km/h. Order a launch and six jets roar off two by two and form a vee overhead, then fly past the island at 60 m; send them on a strike and they dive into the target one after another. Set the deck park on fire and the jets cook off one by one, holing the deck until she floods.',
     category: 'Vehicles',
     feature: NAME,
     controls: {
-      pc: 'Tab → Spawn → Ships → Colossus Aurelia / Dominion · Tab → Teleport → Colossus Aurelia, Dominion (deck), Dominion (approach) · drive them like any ship (F board, W/S telegraph, A/D rudder) · H on the mega-liner = MEGAHORN',
-      pad: 'GOD → Spawn → Ships · GOD → Teleport → Colossus Aurelia / Dominion · at the helm D-pad → = MEGAHORN',
-      phone: '☰ GOD → Spawn → Ships · ☰ GOD → Teleport → Colossus Aurelia / Dominion · at the helm: HORN = MEGAHORN',
+      pc: 'Tab → Teleport → Colossus Aurelia / Dominion (deck) / Dominion (approach) · Tab → Spawn → Ships · F next to a parked jet = board → taxi → catapult → Shift to full throttle = LAUNCH · H at the Aurelia\'s helm = MEGAHORN · Tab → World → Ships: Carrier launch all / strike / me on the catapult',
+      pad: 'X (INTERACT) next to a parked jet = board · RT throttle to full = LAUNCH · GOD → World → Ships: launch all, strike, jet on the catapult',
+      phone: 'JET button next to a parked jet · throttle slider to full or the LAUNCH chip = launch · ☰ GOD → World → Ships: launch all, strike, jet on the catapult',
     },
     actions: ['ship.horn'],
-    tryIt: 'day; weather clear; teleport ships.megaliner; wait 3; megahorn',
+    tryIt: 'day; weather clear; jet catapult',
   });
 }

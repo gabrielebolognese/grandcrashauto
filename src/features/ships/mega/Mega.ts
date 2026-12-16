@@ -3,6 +3,7 @@ import type { GameContext } from '../../../game/contracts';
 import { Party } from '../Life';
 import type { ShipRec, ShipsSystem } from '../Ships';
 import { SHIP_SPECS } from '../config';
+import { CarrierDecks } from './Carrier';
 
 /**
  * SH04 · mega ships: what the big ones add on top of SH01–SH03 (owned by ShipsSystem as `sys.mega`).
@@ -34,9 +35,19 @@ export class MegaShips {
   hornCount = 0;
   lastHorn = '';
 
-  constructor(private ctx: GameContext, private sys: ShipsSystem) {}
+  /** slice B: the supercarrier's deck (park, catapults, launch all, cook-offs) */
+  readonly carrier: CarrierDecks;
+
+  constructor(private ctx: GameContext, private sys: ShipsSystem) {
+    this.carrier = new CarrierDecks(ctx, sys);
+  }
 
   init(): void {
+    try {
+      this.carrier.init();
+    } catch (err) {
+      console.warn('[ships] carrier deck init failed', err);
+    }
     const n = this.ctx.quality.isMobile ? 1 : 2;
     for (let i = 0; i < n; i++) this.crowds.push(new Party(this.ctx));
   }
@@ -92,6 +103,7 @@ export class MegaShips {
   /** Every frame (ships update): pending horn effects + the deck crowds. */
   update(dt: number): void {
     const ctx = this.ctx;
+    this.carrier.update(dt);
     const q = this.pending;
     for (let i = q.length - 1; i >= 0; i--) {
       const e = q[i];
@@ -128,6 +140,7 @@ export class MegaShips {
 
   /** floating origin: pending effects are LOCAL positions */
   shift(dx: number, dz: number): void {
+    this.carrier.shift(dx, dz);
     for (const e of this.pending) {
       e.x -= dx;
       e.z -= dz;
@@ -135,6 +148,7 @@ export class MegaShips {
   }
 
   dispose(): void {
+    this.carrier.dispose();
     for (const c of this.crowds) c.dispose();
     this.crowds.length = 0;
     this.pending.length = 0;

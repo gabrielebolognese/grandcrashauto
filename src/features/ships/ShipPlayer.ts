@@ -280,6 +280,9 @@ export class ShipPlayer {
     if (ps) {
       ps.shipBoard = {
         near: (car) => {
+          // SH04: a parked jet on a carrier deck wins over the hull it stands on
+          const j = this.sys.mega.carrier.nearJet(car);
+          if (j) return `JET · ${j.slot % 3 === 0 ? 'Viper' : j.slot % 3 === 1 ? 'Hammerhead' : 'Wraith'} → catapult`;
           const c = this.candidate(car);
           return c ? LABEL[c.rec.type] : null;
         },
@@ -544,6 +547,8 @@ export class ShipPlayer {
       else p = ctx.control.active.focus;
     }
     if (!p) return false;
+    // SH04: F next to a parked jet on a carrier deck: board it → taxi → catapult
+    if (from !== 'hero' && this.sys.mega.carrier.boardNear(p)) return true;
     const c = this.candidate(p);
     if (!c) return false;
     // on foot next to your own car (closer than the hull): the car wins

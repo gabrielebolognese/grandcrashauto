@@ -38,7 +38,7 @@ registerFeature({
 // SH02: the ship camera runs after the rig (postCamera, before the director composes overrides), Become → Ships,
 // the helm commands (telegraph, overdrive, rudder, course, anchor, horn, beach), Codex: ./drive.ts
 registerShipDrive(() => sys);
-registerMega(() => sys); // SH04: places, megahorn, Codex
+registerMega(() => sys, () => gctx); // SH04: places, megahorn, Codex
 for (const type of SHIP_TYPES) {
   const spec = SHIP_SPECS[type];
   registerPlayable({

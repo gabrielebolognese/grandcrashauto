@@ -72,7 +72,7 @@ interface EngineRt {
   tearAt: number;
 }
 
-type SpawnWhere = 'parked' | 'stand' | 'runway' | 'air';
+type SpawnWhere = 'parked' | 'stand' | 'runway' | 'air' | 'catapult'; // SH04: catapult = on a carrier deck (launchFrom)
 
 /** SH02: the BOARD candidate type of a ship (not a plane type: board() routes it to shipBoard). */
 export const SHIP_BOARD = 'ship' as unknown as PlaneTypeId;
@@ -94,6 +94,19 @@ const _rv: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _fv: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _catE = new THREE.Euler(0, 0, 0, 'YXZ');
+const _catQ = new THREE.Quaternion();
+const _catZ: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+
+/** SH04 · a jet riding a carrier deck: LOCAL position, yaw (0 = +Z), pitch (+ = nose up), velocity (m/s). */
+export interface CatapultPose {
+  pos: THREE.Vector3;
+  yaw: number;
+  pitch: number;
+  vel: THREE.Vector3;
+}
+/** Fills `out` for this fixed step; false = the shuttle lets go (fly on with out.vel). */
+export type CatapultFollow = (dt: number, out: CatapultPose) => boolean;
 const KMH = 3.6;
 /** A live tunable read from a feature config block (Record<string, unknown>), else the default. */
 const cfgNum = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -205,6 +218,9 @@ export class PlaneSystem implements IPlaneSystem {
    * null = the type's home stand.
    */
   private departure: { type: PlaneTypeId; p: THREE.Vector3; yaw: number; remote: boolean } | null = null;
+  /** SH04: riding a carrier deck / catapult (launchFrom): the body is kinematic and follows this until it lets go. */
+  private catapult: CatapultFollow | null = null;
+  private readonly catOut: CatapultPose = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vel: new THREE.Vector3() };
   /** Set right before startFlight by respawn / retry / startAt: the departure survives that restart. */
   private keepDeparture = false;
   private instT = 0;
@@ -533,7 +549,11 @@ export class PlaneSystem implements IPlaneSystem {
     const vel = new THREE.Vector3();
     let air = false;
     const rest = PlaneGear.restHeight(visual, cfg);
-    if (where === 'runway' || where === 'air') {
+    if (where === 'catapult' && pose) {
+      // SH04: on a carrier deck (the caller's follow() moves it from the first step on)
+      pos.copy(pose.pos);
+      yaw = Math.atan2(pose.dir.x, pose.dir.z);
+    } else if (where === 'runway' || where === 'air') {
       const rw = this.takeoffRunway();
       if (where === 'runway' && rw) {
         pos.copy(rw.start).addScaledVector(rw.dir, visual.dims.length * 0.5 + 25);
@@ -606,7 +626,7 @@ export class PlaneSystem implements IPlaneSystem {
     this.gearCollapsed = false;
     this.autoGearUpDone = air;
     this.manualGearT = -99;
-    this.parking = !air && where !== 'runway';
+    this.parking = !air && where !== 'runway' && where !== 'catapult';
     this.holdStillT = 0;
     this.onGround = !air;
     this.airborneT = air ? 5 : 0;
@@ -994,6 +1014,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   private teardownFlight(): void {
     const { ctx } = this;
+    this.catapult = null;
     this.blast.reset();
     if ((this.crashed || this.wrecked) && this.visual && this.tracked && this.rec) this.retireWreck();
     // ends intact (re-parked + repaired): a torn half-wing's endless stub fire goes out (wrecks / hand-overs converted theirs)
@@ -1975,6 +1996,68 @@ export class PlaneSystem implements IPlaneSystem {
     return true;
   }
 
+  /**
+   * SH04 · catapult launch: your flight starts in `type` on a carrier deck. Every fixed step `follow(dt, out)` gives
+   * the jet's LOCAL pose + velocity while it taxis / hooks up / rides the shuttle (the body is kinematic: no gear
+   * raycast forces, no contacts with the deck); when it returns false the shuttle lets go and the jet flies on with
+   * `out.vel` (deck velocity + the stroke's end speed). False while a transition runs.
+   */
+  launchFrom(type: PlaneTypeId, follow: CatapultFollow): boolean {
+    if (this.busy) return false;
+    const o = this.catOut;
+    follow(0, o);
+    this.startFlight(type, 'catapult', { pos: o.pos.clone(), dir: new THREE.Vector3(Math.sin(o.yaw), 0, Math.cos(o.yaw)), speed: 0 });
+    const b = this.body;
+    if (!b || this.type !== type) return false;
+    b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    this.catapult = follow;
+    this.departure = null;
+    return true;
+  }
+
+  /** The jet you fly is on a carrier deck / catapult (SH04). */
+  get onCatapult(): boolean {
+    return !!this.catapult;
+  }
+
+  /** Commanded throttle 0..1 (SH04 reads it on the catapult: full = launch). */
+  get throttleCmd(): number {
+    return this.throttle;
+  }
+
+  private stepCatapult(dt: number, body: RAPIER_T.RigidBody): void {
+    const o = this.catOut;
+    let on = true;
+    try {
+      on = this.catapult!(dt, o);
+    } catch (err) {
+      reportError('[planes] catapult follow failed', err);
+      on = false;
+    }
+    _catE.set(-o.pitch, o.yaw, 0);
+    _catQ.setFromEuler(_catE);
+    if (on) {
+      body.setNextKinematicTranslation(o.pos);
+      body.setNextKinematicRotation(_catQ);
+      return;
+    }
+    // the shuttle lets go: a dynamic body again, flying at the deck's velocity + the stroke's end speed
+    this.catapult = null;
+    body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    body.setTranslation(o.pos, true);
+    body.setRotation(_catQ, true);
+    body.setLinvel(o.vel, true);
+    body.setAngvel(_catZ, true);
+    this.interp.reset(body);
+    this.parking = false;
+    this.onGround = false;
+    this.autoGearUpDone = false;
+    this.flaps = this.flapsTarget = 0.5;
+    // flung off the bow at full power (afterburner on the jets): pull up, then throttle back yourself
+    this.throttle = 1;
+    for (const e of this.engines) e.st.spool = Math.max(e.st.spool, 0.9);
+  }
+
   /** Lined up on the start airport's runway, engines spooled to 60 % (Codex TRY IT, `runway <type>`). */
   startOnRunway(type: PlaneTypeId): void {
     if (!this.parked.has(type) || this.busy) return;
@@ -2247,6 +2330,12 @@ export class PlaneSystem implements IPlaneSystem {
     const bb = this.body;
     if (bb && !this.crashed) this.blast.step(dt, bb, this.engines, this.agl, this.groundY);
     else this.blast.reach = 0;
+
+    // SH04: on a carrier deck / catapult shuttle the caller moves the (kinematic) jet; it flies once it lets go
+    if (this.catapult) {
+      this.stepCatapult(dt, bb ?? body);
+      if (this.onCatapult) return;
+    }
 
     // Fire escalation: several engine fires engulf the airframe, then it comes apart (no explosion at the end).
     if (this.updateEngulf(dt)) return;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 617 · 2026-12-17
+Endpoint version: 618 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6148,13 +6148,35 @@ seed): `fstate mega` / `gca.json().features.mega` gives where they are; Teleport
 - Drive them like any ship (SH02): `ship megaliner` / `ship supercarrier` puts you at the helm; spawn with
   `ship spawn megaliner ahead 900` (Spawn → Ships). Phones keep one mega ship near at a time (desktop 2).
 
+- **Deck park**: 24 jets (8 Viper, 8 Hammerhead, 8 Wraith; phones 12) ride the Dominion's deck. F (car / on foot,
+  phone JET) next to one = **board** → 3 s auto-taxi to the nearest free catapult → hook-up (the blast deflector rises,
+  steam) → **full throttle** (Shift / RT / slider, phone LAUNCH chip) → a 2.5 s stroke to **75 m/s relative to the
+  deck** (≈ 3 g, steam along the track) → off the bow at full afterburner. The console logs
+  `[SH04] catapult: … left the shuttle 2.5 s after LAUNCH at 75 m/s relative to the deck`; `carrier info` has `lastLaunch`.
+- **Launch all**: AI jets (sky planes) 2 at a time every 8 s from the 4 catapults, climbing out, joining a **vee**
+  (leader + 5 slots, 22 m apart) circling 1.2 km ahead of the carrier, then a **flypast** along the island side at
+  60 m above the deck, then circling again. **Strike**: the vee flies to the place and the jets peel off one by one
+  (1.3 s apart) into a dive: each one a huge fuel blast on the target.
+- **Cook-off**: any blast within ~15 m of a parked jet lights it; every burning jet blows up (medium fuel blast, burning
+  wreck left on deck) and lights its neighbours 1–3 s later: a chain down the deck park. Each blast holes the deck →
+  SH03 flooding (`carrier info` → decks[].flood %). Past 12° of list the parked jets slide downhill and fall into the sea.
+
 Commands
+- `jet catapult` · you in a jet on the Dominion's free bow catapult, launched after 3 s (teleports to her deck first
+  when she is far).
+- `carrier launch [n] [viper|hammerhead|wraith]` (default 6) · `carrier strike <place>` (downtown, beach, a tower, `x z`;
+  launches 6 first when nobody is up) · `carrier cookoff` · `carrier reset` (24 jets back) · `carrier info` (JSON: decks,
+  counts, lastLaunch, wing mode / airborne / formed).
 - `megahorn` · the nearest mega-liner (or yours) blows the MEGAHORN.
 - `teleport ships.megaliner` (Colossus Aurelia, 520 m off her beam, 60 m up) · `teleport ships.dominion.deck` (on the
   flight deck) · `teleport ships.dominion.approach` (3 km astern down the angled deck, 250 m up, 75 m/s).
 - `ship megaliner [at x z|ahead m] [heading h] [speed kn]` · `ship supercarrier …` (drive), `ship scuttle megaliner`.
 
-Filmable scene "Megahorn": `day; weather clear; teleport ships.megaliner; wait 3; cam orbit; megahorn; wait 6`.
+Filmable scenes:
+- "Megahorn": `day; weather clear; teleport ships.megaliner; wait 3; cam orbit; megahorn; wait 6`.
+- "Catapult": `day; weather clear; jet catapult; wait 8` (cockpit view: C).
+- "Strike group": `day; teleport ships.dominion.deck; wait 3; carrier launch 6; wait 45; carrier strike downtown; wait 40`.
+- "Deck fire": `teleport ships.dominion.deck; wait 3; carrier cookoff; wait 25`.
 
 ### U01 · One control scheme
 
@@ -8055,6 +8077,8 @@ fly jumbo agl 300` then blast it with the hero: the phone buzzes when the shockw
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v618 · 2026-12-17:** The Dominion supercarrier has 24 jets on deck: F next to one (or `jet catapult`) taxis you onto a catapult, full throttle flings you off the bow at 75 m/s. Tab → World → Ships: launch all (6 jets form a vee), carrier strike, and `carrier cookoff` sets the deck park cooking off.
 
 - **v617 · 2026-12-17:** Explosions now pop building windows at the speed of sound (a ring of breaking glass racing outward), bullets and crashes break the windows they hit, glass towers pour glass waterfalls, and broken windows stay as jagged holes that glow warm at night. Try Tab ▸ World ▸ Destruction ▸ Shatter wave, or 'night; teleport city.downtown; glass wave r 500'.
 
