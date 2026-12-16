@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 117 · 2026-12-16
+Endpoint version: 118 · 2026-12-16
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1281,6 +1281,29 @@ Country roads appear within ~4 km of you (map and directions included) and as a 
 Filmable: drive off a highway at a T-junction (the median gap), floor it up a country road, launch off the overpass
 hump onto the highway below.
 
+**Spurs:** every airport (and, as they land, every wonder / town / farm / landmark site with a gate) has its own
+two-lane access road from its gate to the nearest country junction within 3 km, so every place on the map is
+reachable by road and by directions. **Junction cards:** on a highway, a "🛣️ <name> junction ahead" card pops up
+~300 m before each junction.
+
+Commands (`gca.do("…")`):
+- `roads [km]` — the nearest highway, country road and site spur: `name A → B · distance · road/bridge/tunnel ·
+  lanes · heading your way · next junction in … · style · edge key`, plus how many edges are routed around you.
+- `drive road [highway|country|spur] [north|east|south|west] [speed N [kmh]]` — fade, then the car is on the nearest
+  road of that class (middle lane), facing your current heading (or the compass word) at N m/s (default 25). Plain
+  `drive` is still "back in the car".
+- `route <place | id | at X Z>` — map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes,
+  coordinates; the route extends as the network generates toward the target. `route off` clears them.
+- God menu: World → Roads → "Drive the nearest highway (200 km/h)" / "Drive the nearest country road".
+- State: `gca.json().features.roads` = `{ routed: { highway, country, spur, km }, nearestHighwayM, nearestCountryM }`.
+
+Recipes:
+- Endless drive: `drive road highway speed 60; turbo on; wait 60` — a minute of uninterrupted highway.
+- Country chase: `drive road country speed 25; wait 2; turbo on; wait 20` (T-junctions, overpasses, curve chevrons).
+- Sky-high crossing: `sea` (nearest sea), fly along its shore at 300 m until a highway bridge humps over the water,
+  then `drive road highway speed 70; turbo on` near it and launch off the 55 m crest.
+- Road trip with directions: `route nearest airport` (or `route <airport id>`), then drive the ribbon.
+
 ### R04 · Dense traffic
 
 **Dense traffic.** City streets and highways are full of traffic: hatchbacks, sedans, cruisers, SUVs, taxis, vans,
@@ -1793,6 +1816,8 @@ the jam; the camera rides behind it, the impact plays at 0.3× speed).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v118 · 2026-12-16:** R01: every airport now has its own access road to the network; on highways a card announces each junction ahead. Tab → World → Roads drops you on the nearest highway or country road at speed; the map's directions reach any place.
 
 - **v117 · 2026-12-16:** New showpiece + stress test: type `bench` (or god menu ▸ Chaos ▸ Showpieces) to pack the nearest highway with every vehicle kind and a roadside crowd, then watch a jumbo dive into it in slow motion; a result card shows fps, worst frame and draw calls. Developers: `node scripts/perf/run.mjs --quick` compares 3 perf scenarios with the new baseline.
 

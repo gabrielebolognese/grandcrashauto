@@ -3,7 +3,7 @@ import { Rng, hashString } from '../../core/rng';
 import { cfg, edgesNearRect, isMinor, netOf, type EdgeClass, type EdgeDesc, type RoadNet } from './lattice';
 import { edgeDescAny } from './net';
 import { countryCellKeys, getCNode } from './country';
-import { H, WATER, checkSeed, onSeedChange, sampleStats, waterLevelAt } from './terrainSample';
+import { H, WATER, checkSeed, onSeedChange, roadStyleAt, sampleStats, waterLevelAt } from './terrainSample';
 import { placeFeaturesGen, type Features } from './features';
 import { planGen, type PlanOut } from './plan';
 
@@ -409,7 +409,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     features: { rest: [], kickers: [], megas: [], gantries: [], laybys: [], lightsA: false, lightsB: false },
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, segs: new Float64Array(0), nSegs: 0,
     stats: { minRadius: plan.minRadius, maxGrade, samples: 0, ms: 0, windows: plan.windows },
-    cls: d.ref.cls, net: netOf(d.ref.cls), trimA: d.endA.trim ?? 0, trimB: d.endB.trim ?? 0, noPier, style: '', crossings: crossOut,
+    cls: d.ref.cls, net: netOf(d.ref.cls), trimA: d.endA.trim ?? 0, trimB: d.endB.trim ?? 0, noPier, style: roadStyleAt(x[n >> 1], z[n >> 1]), crossings: crossOut,
   };
   yield;
   // ── features ──

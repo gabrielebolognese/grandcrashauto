@@ -5,7 +5,9 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
 import { EXITS, edgesNearRect, isMinor, parseIJ, type MNode } from './net/lattice';
-import { countryCellKeys, getCNode, nodeAny, presentIncidentC } from './net/country';
+import { countryCellKeys, getCNode, presentIncidentC } from './net/country';
+import { nodeAnyNet } from './net/net';
+import { spursNearRect } from './net/spurs';
 import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, routeGen, storeRoute, type EdgeRoute } from './net/route';
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
@@ -175,7 +177,7 @@ export class Highways implements IHighways {
   }
 
   private *routeListGen(): Generator<EdgeRoute> {
-    for (const rec of this.routes.values()) yield rec.r;
+    for (const rec of this.routes.values()) if (rec.r.cls !== 'spur') yield rec.r; // spurs dead-end at a gate: no traffic
   }
 
   /** R04 traffic: every routed edge currently registered (absolute coordinates). */
@@ -212,7 +214,7 @@ export class Highways implements IHighways {
   }
 
   private edgeDist(a: string, b: string): number {
-    const A = nodeAny(a), B = nodeAny(b);
+    const A = nodeAnyNet(a), B = nodeAnyNet(b);
     if (!A || !B) return 1e9;
     const fx = this.focusAbs.x, fz = this.focusAbs.z;
     const dx = B.x - A.x, dz = B.z - A.z, l2 = dx * dx + dz * dz || 1;
@@ -236,6 +238,10 @@ export class Highways implements IHighways {
     // 1. routes (highways within routeRadius; R01 country roads + T-links within country.routeRadius, found by a
     //    time-sliced scan: building a country junction costs ~25 terrain samples)
     for (const e of edgesNearRect(fx - RR, fz - RR, fx + RR, fz + RR, 0)) this.wantRoute(e.key, e.a, e.b, 0);
+    // R01 slice C: access spurs of the sites already placed near you (airports: their placement worker primes them)
+    const SR = C.spur.routeRadius;
+    // (only between country scans: the scan pre-warms every junction a spur may pick, so this never stalls)
+    if (SR > 0 && CR > 0 && !this.cScanJob) for (const e of spursNearRect(fx - SR, fz - SR, fx + SR, fz + SR, true)) this.wantRoute(e.key, e.a, e.b, 200);
     if (CR > 0 && !this.cScanJob && (force || Math.hypot(fx - this.cScanAt.x, fz - this.cScanAt.z) > 300)) {
       this.cScanAt.set(fx, 0, fz);
       this.cScanJob = { pri: 300, key: 'cscan', it: this.countryScanIter(fx, fz, CR) };
@@ -247,7 +253,7 @@ export class Highways implements IHighways {
     const altitude = this.focusAbs.y;
     for (const rec of this.routes.values()) {
       const rd = this.boxDist(rec.r.minX, rec.r.minZ, rec.r.maxX, rec.r.maxZ);
-      if (rd > (isMinor(rec.r.cls) ? CR : RR) * 1.7) {
+      if (rd > (rec.r.cls === 'spur' ? SR : isMinor(rec.r.cls) ? CR : RR) * 1.7) {
         this.unregister(rec);
         continue;
       }
@@ -921,6 +927,57 @@ export class Highways implements IHighways {
     // meshes (top-level) and bodies are shifted by core; absolute caches need nothing
   }
 
+  // ───────────────────────────── R01 queries (roads / drive road / route) ─────────────────────────────
+  /** Nearest point of a routed road (optionally one family) to an ABSOLUTE position within maxD, else null. */
+  nearestRoad(ax: number, az: number, maxD: number, net?: 'highway' | 'country' | 'spur'): { r: EdgeRoute; s: number; l: number; d: number } | null {
+    let best: EdgeRoute | null = null, bi = -1, bd = maxD * maxD;
+    for (const rec of this.routes.values()) {
+      const r = rec.r;
+      if (net && r.net !== net) continue;
+      const dx = Math.max(r.minX - ax, 0, ax - r.maxX), dz = Math.max(r.minZ - az, 0, az - r.maxZ);
+      if (dx * dx + dz * dz > bd) continue;
+      for (let i = 0; i <= r.n; i += 2) {
+        const ex = r.x[i] - ax, ez = r.z[i] - az, d2 = ex * ex + ez * ez;
+        if (d2 < bd) {
+          bd = d2;
+          best = r;
+          bi = i;
+        }
+      }
+    }
+    if (!best) return null;
+    const r = best;
+    let bs = bi * r.ds, bdd = Infinity, bl = 0;
+    for (let i = Math.max(0, bi - 3); i < Math.min(r.n, bi + 3); i++) {
+      const x0 = r.x[i], z0 = r.z[i], dx = r.x[i + 1] - x0, dz = r.z[i + 1] - z0, l2 = dx * dx + dz * dz || 1;
+      const u = Math.max(0, Math.min(1, ((ax - x0) * dx + (az - z0) * dz) / l2));
+      const px = x0 + dx * u, pz = z0 + dz * u, d = Math.hypot(px - ax, pz - az);
+      if (d < bdd) {
+        bdd = d;
+        bs = (i + u) * r.ds;
+        const tl = Math.hypot(dx, dz) || 1;
+        bl = ((ax - px) * -dz + (az - pz) * dx) / tl;
+      }
+    }
+    return { r, s: bs, l: bl, d: bdd };
+  }
+
+  /** Road surface height of route r at station s, lateral l (ABSOLUTE y). */
+  roadY(r: EdgeRoute, s: number, l: number): number {
+    return this.surfaceY(r, s, l);
+  }
+
+  /** Routed edges per family + total length (km). */
+  routeCounts(): { highway: number; country: number; spur: number; km: number } {
+    const c = { highway: 0, country: 0, spur: 0, km: 0 };
+    for (const rec of this.routes.values()) {
+      c[rec.r.net]++;
+      c.km += rec.r.L / 1000;
+    }
+    c.km = Math.round(c.km);
+    return c;
+  }
+
   /** Debug stats (also used by smoke scripts). */
   debugStats(): Record<string, number> {
     let tris = 0;
@@ -949,9 +1006,14 @@ export class Highways implements IHighways {
     const t0 = performance.now();
     if (x !== undefined && z !== undefined) this.setFocus(this.tmpV.set(x, this.focusAbs.y, z));
     this.refresh(true);
+    let tr = performance.now();
     while (this.jobs.length && performance.now() - t0 < ms) {
       this.runJobs(40);
-      if (this.jobs.length === 0) this.refresh(true);
+      // re-plan often: chunks built here need their collider jobs queued (refresh does that) before far routes
+      if (this.jobs.length === 0 || performance.now() - tr > 100) {
+        this.refresh(true);
+        tr = performance.now();
+      }
     }
     return this.jobs.length;
   }

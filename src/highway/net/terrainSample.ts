@@ -3,6 +3,8 @@ import * as TH from '../../terrain/gen/height';
 import { seaC } from '../../terrain/gen/geo';
 import { newRiverInfo, riverAt } from '../../terrain/gen/river';
 import { PAD_STATE } from '../../features/airports/padHook';
+import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
+import { BIOMES } from '../../terrain/biomes/registry';
 const { baseHeight, lakeLevelAt } = TH;
 
 /**
@@ -150,4 +152,18 @@ export function coastXAt(z: number): number {
   }
   coastXCache.set(key, res);
   return res;
+}
+
+const MIX = newBiomeMix();
+/** R01 → R02: the road style of the dominant biome at (ax, az): W03 `BiomeDef.road.id`, else the biome key. */
+export function roadStyleAt(ax: number, az: number): string {
+  try {
+    const m = sampleBiome(ax, az, CONFIG.game.seed, MIX);
+    const def = BIOMES[m.a];
+    if (!def) return '';
+    const id = (def.road as { id?: unknown } | undefined)?.id;
+    return typeof id === 'string' && id ? id : def.key;
+  } catch {
+    return '';
+  }
 }

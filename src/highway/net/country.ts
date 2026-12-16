@@ -158,6 +158,9 @@ function latticeEdgeC(i0: number, j0: number, i1: number, j1: number, seed: numb
 }
 
 /** Unit tangent of the highway through junction hKey (its main pair), or null. */
+export function hwJunctionTangent(hKey: string): { x: number; z: number } | null {
+  return hwMainDir(hKey);
+}
 function hwMainDir(hKey: string): { x: number; z: number } | null {
   const fr = nodeFrame(hKey);
   let any: { x: number; z: number } | null = null;

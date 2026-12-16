@@ -535,6 +535,39 @@ export function airportPadSegments(minX: number, minZ: number, maxX: number, max
   }
 }
 
+/** R01: site-frame x' of the landside gate per kind (airportSite.ts lays the access road there, on the +z' edge). */
+const GATE_X: Record<AirportKind, number> = { hub: 200, regional: -60, island: -60, branch: 180, desert: 600, military: 400, altiport: 500 };
+
+/**
+ * R01: the landside gate of a site (ABSOLUTE): position on the pad's +z' edge, road height there and the unit
+ * direction pointing out of the airport (where its access spur leaves).
+ */
+export function airportGate(s: AirportSite): { x: number; z: number; y: number; dirX: number; dirZ: number } {
+  const th = s.yaw - Math.PI / 2, c = Math.cos(th), sn = Math.sin(th);
+  const gx = GATE_X[s.kind] ?? 0, gz = s.hw;
+  return {
+    x: s.ax + gx * c + gz * sn,
+    z: s.az - gx * sn + gz * c,
+    y: s.prof ? profileY(s.elevation, s.prof, gx) : s.elevation,
+    dirX: sn,
+    dirZ: c,
+  };
+}
+
+/** R01: like airportSitesInRect, but only cells already placed (never places one: main-thread spur discovery). */
+export function knownAirportSitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: AirportSite[] = []): AirportSite[] {
+  checkMemo();
+  const i0 = Math.floor(minX / CELL), i1 = Math.floor(maxX / CELL);
+  const j0 = Math.floor(minZ / CELL), j1 = Math.floor(maxZ / CELL);
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const s = memo.get(cellKey(i, j));
+      if (s) out.push(s);
+    }
+  if (sources.length) externalSitesInRect(minX, minZ, maxX, maxZ, out);
+  return out;
+}
+
 /** Inside (or within `margin` m of) any airport pad — the highway planner routes around it. */
 export function insideAirportPad(ax: number, az: number, margin: number): boolean {
   checkMemo();
