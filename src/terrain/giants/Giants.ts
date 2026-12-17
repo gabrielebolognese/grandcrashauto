@@ -561,7 +561,7 @@ export class Giants implements GiantsApi {
     const radius = horizon + 2000;
     const moved = len2(camX - this.reqX, camZ - this.reqZ);
     if (moved < G2.jobEvery && Math.abs(radius - this.reqR) < this.reqR * 0.2) {
-      if (this.pendingKey >= 0 && this.pool.isPending(this.pendingKey)) this.pool.want(this.pendingKey, 950, () => ({ type: 'giants', cx: this.reqX, cz: this.reqZ, radius: this.reqR }));
+      if (this.pendingKey >= 0 && this.pool.isPending(this.pendingKey)) this.pool.want(this.pendingKey, 950, () => ({ type: 'giants', cx: this.reqX, cz: this.reqZ, radius: this.reqR, exact: G2.exactRadius }));
       return;
     }
     const cx = Math.round(camX / 1000) * 1000;
@@ -572,7 +572,7 @@ export class Giants implements GiantsApi {
     this.reqR = rq;
     this.gen++;
     this.pendingKey = KEY_GIANTS + this.gen;
-    this.pool.want(this.pendingKey, 950, () => ({ type: 'giants', cx, cz, radius: rq }));
+    this.pool.want(this.pendingKey, 950, () => ({ type: 'giants', cx, cz, radius: rq, exact: G2.exactRadius }));
   }
 
   /** A forced biome / restore: ask again at once. */

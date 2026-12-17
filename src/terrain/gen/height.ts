@@ -791,6 +791,12 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
   return h;
 }
 
+/**
+ * ASK-T1-mxr8yytm: > 0 = sampleTerrain skips the pad hooks (airport + landmark pads). The far giants ring (giants/gen
+ * FARC) samples 60–70 km out: each new airport cell placed itself against the highway plan there (5 s cold).
+ */
+export const NO_PADS = { n: 0 };
+
 /** Full natural height with lakes and flat-zone blending; fills `out`. */
 export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = CONFIG.game.seed): number {
   // T4 hook (B22): a uniform voxel rect samples each point at its 4 m column's centre and quantises (gen/voxel.ts)
@@ -848,8 +854,10 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
     const edge = out.zone > 0 && az > BEACH_START_Z ? cityBeach(ax, az) : zoneGround;
     h = mix(edge, h, sstep(0, 300, flat));
   }
-  if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
-  if (LM_PAD.fn && LM_PAD.off === 0) h = LM_PAD.fn(ax, az, h); // W05-b: level pads under wide landmarks
+  if (NO_PADS.n === 0) {
+    if (PAD_HOOK.fn) h = PAD_HOOK.fn(ax, az, h); // T5 hook (S02): airport pads flatten every LOD (TODO(W05): padsInRect)
+    if (LM_PAD.fn && LM_PAD.off === 0) h = LM_PAD.fn(ax, az, h); // W05-b: level pads under wide landmarks
+  }
   // W06 Slice B: cave mouths cut into the desert canyon walls (free unless the desert is in the mix here)
   if (DESERT_IX === -2) DESERT_IX = biomeIndexOf('desert');
   if (DESERT_IX >= 0) {

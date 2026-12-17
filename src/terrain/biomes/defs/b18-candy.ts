@@ -66,6 +66,8 @@ function blend(c: RGB, t: number): void {
   cg += (c[1] - cg) * k;
   cb += (c[2] - cb) * k;
 }
+// T3 hook (ASK-T1-mxr8yytm): non-negative modulo for palette picks by (possibly negative) cell index
+const pmod = (a: number, n: number): number => ((a % n) + n) % n;
 function set(c: RGB): void {
   cr = c[0];
   cg = c[1];
@@ -120,18 +122,18 @@ function candyShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
         // a tier wall: sponge with fillings, icing dripping from the top edge
         const t = k + 1;
         const f = CAKE_HIT.wall;
-        set(SPONGES[(t + site.i * 3 + site.j) % SPONGES.length]);
+        set(SPONGES[pmod(t + site.i * 3 + site.j, SPONGES.length)]); // T3 hook (ASK-T1-mxr8yytm): cells < 0 gave undefined (ring job crash)
         const band = (f * 3) % 1;
         if (band > 0.47 && band < 0.58) set(CREAM);
         else if (band >= 0.58 && band < 0.64) set(JAM);
         const ang = CAKE_HIT.ang;
         const drip = 0.08 + 0.3 * Math.max(0, n.n(ang * (site.R / 26) + t * 3.1, t * 1.7 - 5.5)) + 0.08 * Math.max(0, n.n(ang * (site.R / 7), t * 2.3));
-        if (f > 1 - drip) set(ICINGS[(t + site.j) % ICINGS.length]);
+        if (f > 1 - drip) set(ICINGS[pmod(t + site.j, ICINGS.length)]);
         cover = BIOME.candy;
         surf = SURF.dirt;
       } else {
         // a ledge / the top: icing with sprinkles
-        set(ICINGS[(k + site.j) % ICINGS.length]);
+        set(ICINGS[pmod(k + site.j, ICINGS.length)]);
         if (s.cell <= 16) {
           const sp = n.n(g.ax / 3.1 - 7.3, g.az / 3.1 + 3.9);
           if (sp > 0.74) blend(SPRINKLES[Math.floor((sp - 0.74) * 200) % SPRINKLES.length], 0.9);

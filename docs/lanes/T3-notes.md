@@ -1133,3 +1133,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (ground < sea + rise) into 'sea' so cars float on the flooded beach. Command `tide [h] [r] [s] | off` (water feature,
   WaterSystem.setTide eases it, shifts with originShift). Follow-up if a +12 m flood should climb higher land:
   bake a 2nd coarse channel (RG8) for ground up to ~25 m.
+
+- **ASK-T1-mxr8yytm cold giants job** (2026-12-17): `giantsAround` (worker job 'giants', horizon + 2 km) cost 0.5–13 s
+  cold (Node; 98 % = `fetchCorridors`: road plan, cold routes, airport / town / pad generators for every far site).
+  Now cells beyond `exact` (`CONFIG.terrain.giants.exactRadius` 12 km, passed in the job msg; default
+  `GIANT_EXACT_R`) take the terrain test only (`FAR` flag → `FARC` memo, deterministic; CELLS wins over it) with
+  `NO_PADS.n++` (new counter in gen/height.ts: sampleTerrain skips PAD_HOOK + LM_PAD). Peek (main-thread) results
+  are now memoized in `PROV` (peek queries only). `buildRing` skips pads beyond 12 km too.
+  genbench --far cold: giants 60000,-40000 12.8 s → 0.19 s, others 0.14–0.47 s; ring 3.6 s → 0.25 s (≤ 0.9 s).
+  Cost left: the exact 12 km zone near highway-dense places (≈ 2.5 s cold at -21000,9000 for 4 sites' routes).
+  Trade-off: a far giant that a road / pad would reject vanishes when it crosses 12 km (0 of the sampled sites did).
+  Fixed on the way: b18-candy `candyShade` negative modulo (cake cells < 0 → undefined colour → the ring job threw;
+  T3 hook `pmod` in T4's file).

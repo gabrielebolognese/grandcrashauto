@@ -2072,6 +2072,9 @@ export const CONFIG = {
       maxColliders: 60,
       glowPx: 0.0028,
       jobEvery: 1500,
+      // ASK-T1-mxr8yytm: highway / pad clearance only within this of the job centre (beyond: terrain test only, a cold
+      // 60–70 km job went 0.5–13 s → ~0.2 s); a far giant a road rejects leaves when it crosses this line
+      exactRadius: 12000,
       refreshMove: 120,
       fall: { theta0: 0.035, omega0: 0.025, gravityMul: 1, maxFalling: 2, crushEvery: 0.3 },
       impactSlowmo: { scale: 0.45, seconds: 1.6, within: 6000 },

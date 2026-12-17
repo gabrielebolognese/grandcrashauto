@@ -25,7 +25,7 @@ type Msg =
   | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rMid: number; rOut: number; segments: number; rings: number; outerRings: number }
   | { type: 'seam'; id: number; b: number; blk: number }
   | { type: 'river'; id: number; cx: number; cz: number }
-  | { type: 'giants'; id: number; cx: number; cz: number; radius: number }
+  | { type: 'giants'; id: number; cx: number; cz: number; radius: number; exact?: number }
   | { type: 'cancel'; ids: number[] };
 
 const scope = self as unknown as {
@@ -146,7 +146,7 @@ function run(m: Msg): void {
       }
       case 'giants': {
         // W04: every giant within the horizon of a 1 km-snapped centre (ABSOLUTE records)
-        const r = giantsAround(m.cx, m.cz, m.radius, seed);
+        const r = giantsAround(m.cx, m.cz, m.radius, seed, true, false, m.exact); // ASK-T1-mxr8yytm: roads tested within `exact` only
         scope.postMessage({ type: 'giants', id: m.id, ms: performance.now() - t0, data: r }, [r.recs.buffer]);
         return;
       }

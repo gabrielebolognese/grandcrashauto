@@ -1,7 +1,7 @@
 import { BIOME_FLAGS, BIOMES, mixOn } from '../biomes/registry';
 import { GROUND_STYLES } from '../biomes/types';
 import { shadeAt } from './biome';
-import { InfoGrid, newInfo, sampleTerrain } from './height';
+import { InfoGrid, newInfo, NO_PADS, sampleTerrain } from './height';
 import { hash2, sstep } from './noise';
 
 /**
@@ -61,21 +61,29 @@ export function buildRing(cx: number, cz: number, rIn: number, rMid: number, rOu
   // ── pass 1: heights + per-vertex info ──
   for (let r = 0; r < nR; r++) {
     const rad = radii[r];
-    for (let s = 0; s < segments; s++) {
-      const v = r * segments + s;
-      const x = cosA[s] * rad;
-      const z = sinA[s] * rad;
-      let h = sampleTerrain(cx + x, cz + z, INFO, seed);
-      if (INFO.flat < 0) h = 0;
-      INFO.h = h;
-      IG.save(v, INFO);
-      let k = 0;
-      if (INFO.flat >= 0 && h < -0.25 && INFO.coast < 60) k = 1;
-      else if (INFO.lake === INFO.lake && h < INFO.lake - 0.1) k = 2;
-      kind[v] = k;
-      hs[v] = k === 1 ? SEA_Y : k === 2 ? INFO.lake - 2 : h;
-      positions[v * 3] = x;
-      positions[v * 3 + 2] = z;
+    // ASK-T1-mxr8yytm: no airport / landmark pads beyond 12 km (sub-sample there; every new airport cell placed itself
+    // against the highway plan: most of a cold ring job)
+    const noPads = rad > 12000;
+    if (noPads) NO_PADS.n++;
+    try {
+      for (let s = 0; s < segments; s++) {
+        const v = r * segments + s;
+        const x = cosA[s] * rad;
+        const z = sinA[s] * rad;
+        let h = sampleTerrain(cx + x, cz + z, INFO, seed);
+        if (INFO.flat < 0) h = 0;
+        INFO.h = h;
+        IG.save(v, INFO);
+        let k = 0;
+        if (INFO.flat >= 0 && h < -0.25 && INFO.coast < 60) k = 1;
+        else if (INFO.lake === INFO.lake && h < INFO.lake - 0.1) k = 2;
+        kind[v] = k;
+        hs[v] = k === 1 ? SEA_Y : k === 2 ? INFO.lake - 2 : h;
+        positions[v * 3] = x;
+        positions[v * 3 + 2] = z;
+      }
+    } finally {
+      if (noPads) NO_PADS.n--;
     }
   }
   // ── pass 2: shading (normals from the polar neighbours) ──

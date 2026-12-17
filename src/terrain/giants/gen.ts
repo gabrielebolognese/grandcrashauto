@@ -2,7 +2,7 @@ import { BIOMES } from '../biomes/registry';
 import type { GiantRule } from '../biomes/types';
 import { fetchCorridors, type CorridorQuery } from '../gen/carve';
 import { biomeFieldForRect, newBiomeMix, sampleBiome, weightOf } from '../gen/field';
-import { genFromInfo, newGen, newInfo, sampleTerrain } from '../gen/height';
+import { genFromInfo, newGen, newInfo, NO_PADS, sampleTerrain } from '../gen/height';
 import { hash2 } from '../gen/noise';
 import { GIANT_MODELS } from './models';
 
@@ -131,6 +131,20 @@ export function giantRules(): GiantRuleRef[] {
 
 /** Per-cell result: the record (GREC doubles) or null (no giant there). */
 const CELLS = new Map<number, Float64Array | null>();
+/**
+ * ASK-T1-mxr8yytm: PROVISIONAL per-cell results (highway clearance tested against cached routes only, at least one
+ * route was cold). Read only by peek queries (the main-thread fill after a teleport); an exact query
+ * ignores them and memoizes its own answer in CELLS.
+ */
+const PROV = new Map<number, Float64Array | null>();
+/**
+ * ASK-T1-mxr8yytm: FAR per-cell results: the terrain test only (no highway / pad clearance: corridorsInRect's road
+ * plan, routes and pad generators cost 7–45 s cold over a 60–70 km ring). Deterministic, so memoized like CELLS;
+ * an exact answer in CELLS wins over it.
+ */
+const FARC = new Map<number, Float64Array | null>();
+/** Set while a far cell is computed (computeSite skips the corridor test). */
+let FAR = false;
 /** 4 km blocks: −1 = mixed, else the uniform biome index. */
 const BLOCKS = new Map<number, number>();
 const BLOCK = 4000;
@@ -139,6 +153,8 @@ const blockKey = (bi: number, bj: number) => (bi + 50000) * 100000 + (bj + 50000
 /** Forget every memo (a forced biome / config change). */
 export function resetGiantCaches(): void {
   CELLS.clear();
+  PROV.clear();
+  FARC.clear();
   BLOCKS.clear();
   EXTRA?.reset();
 }
@@ -166,11 +182,27 @@ function cellSite(R: GiantRuleRef, i: number, j: number, seed: number): Float64A
   const id = siteIdOf(R.idx, i, j);
   const hit = CELLS.get(id);
   if (hit !== undefined) return hit;
-  if (PEEK) PEEK.misses = 0; // T4 hook (ASK-T5-mxr4ft9z): cachedOnly query, misses are per call
+  if (FAR) {
+    const far = FARC.get(id);
+    if (far !== undefined) return far;
+    const res = computeSite(R, i, j, seed, salt, id);
+    if (FARC.size > 120000) FARC.clear();
+    FARC.set(id, res);
+    return res;
+  }
+  if (PEEK) {
+    const prov = PROV.get(id);
+    if (prov !== undefined) return prov;
+    PEEK.misses = 0; // T4 hook (ASK-T5-mxr4ft9z): cachedOnly query, misses are per call
+  }
   const res = computeSite(R, i, j, seed, salt, id);
-  // ASK-T1-mxr3fqsy: a site tested against cached routes only is provisional (never memoized: the next exact query
-  // recomputes it; the worker block replaces the sync one)
-  if (PEEK && PEEK.misses! > 0) return res;
+  // ASK-T1-mxr3fqsy: a site tested against cached routes only is provisional (never in CELLS: the next exact query
+  // recomputes it; the worker block replaces the sync one). ASK-T1-mxr8yytm: remembered in PROV for peek queries.
+  if (PEEK && PEEK.misses! > 0) {
+    if (PROV.size > 120000) PROV.clear();
+    PROV.set(id, res);
+    return res;
+  }
   if (CELLS.size > 250000) CELLS.clear();
   CELLS.set(id, res);
   return res;
@@ -223,7 +255,8 @@ function computeSite(R: GiantRuleRef, i: number, j: number, seed: number, salt: 
     const ny = 1;
     if (!R.rule.accept(genFromInfo(GEN, px, pz, INFO, seed), h, ny)) return null;
   }
-  // keep the highways clear
+  // keep the highways clear (not in the far ring: ASK-T1-mxr8yytm)
+  if (FAR) return siteRecord(R, i, j, seed, salt, id, px, ay, pz, sc);
   const pad = rad + 60;
   const segs = fetchCorridors(px - pad, pz - pad, px + pad, pz + pad, PEEK ?? undefined);
   for (const g of segs) {
@@ -236,6 +269,10 @@ function computeSite(R: GiantRuleRef, i: number, j: number, seed: number, salt: 
     const qz = g.az + dz * t - pz;
     if (Math.sqrt(qx * qx + qz * qz) - g.halfWidth < rad + 40) return null;
   }
+  return siteRecord(R, i, j, seed, salt, id, px, ay, pz, sc);
+}
+
+function siteRecord(R: GiantRuleRef, i: number, j: number, seed: number, salt: number, id: number, px: number, ay: number, pz: number, sc: number): Float64Array {
   const f = R.rule.float;
   if (f) ay += f[0] + (f[1] - f[0]) * hash2(seed, i, j, salt + 105);
   const rec = new Float64Array(GREC);
@@ -261,9 +298,18 @@ export interface GiantsBlock {
 }
 
 /**
- * Every giant within `radius` m of (cx, cz) (each rule also limited to its own reach). The worker job 'giants'.
+ * ASK-T1-mxr8yytm: cells farther than this from the query centre skip the highway / pad clearance (FARC): a cold
+ * route costs 0.1–1 s and the horizon ring (60–70 km) touched hundreds of them plus every pad generator (13–45 s per
+ * cold job). The exact zone moves with the player (1.5 km job steps), so a site is exact long before it is close; a
+ * far one that a road rejects leaves when it crosses this line (hazy, in the far band).
  */
-export function giantsAround(cx: number, cz: number, radius: number, seed: number, extras = true, peek = false): GiantsBlock {
+export const GIANT_EXACT_R = 12000;
+
+/**
+ * Every giant within `radius` m of (cx, cz) (each rule also limited to its own reach). The worker job 'giants'.
+ * `exact` = the radius (m) of exact highway / pad clearance (beyond: the terrain test only, FARC); `peek` = none exact at all.
+ */
+export function giantsAround(cx: number, cz: number, radius: number, seed: number, extras = true, peek = false, exact = GIANT_EXACT_R): GiantsBlock {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const rules = giantRules();
   const found: Float64Array[] = [];
@@ -273,7 +319,7 @@ export function giantsAround(cx: number, cz: number, radius: number, seed: numbe
   const prevPeek = PEEK;
   if (peek) PEEK = PEEK_OBJ;
   try {
-    giantRulesAround(rules, cx, cz, radius, seed, found);
+    giantRulesAround(rules, cx, cz, radius, seed, found, peek ? -1 : exact);
   } finally {
     PEEK = prevPeek;
   }
@@ -287,7 +333,9 @@ export function giantsAround(cx: number, cz: number, radius: number, seed: numbe
 // T4 hook (ASK-T5-mxr4ft9z): cachedOnly = no cold routes AND no airport-cell placement / S01 settles here
 const PEEK_OBJ: CorridorQuery = { cachedOnly: true, misses: 0 };
 
-function giantRulesAround(rules: readonly GiantRuleRef[], cx: number, cz: number, radius: number, seed: number, found: Float64Array[]): void {
+function giantRulesAround(rules: readonly GiantRuleRef[], cx: number, cz: number, radius: number, seed: number, found: Float64Array[], exact: number): void {
+  // cell centres within exact (+ half a diagonal: any part of the cell) get the exact test, the rest the far test
+  // (a peek query: exact < 0, PEEK for every cell)
   for (const R of rules) {
     if (R.extra) continue;
     const reach = Math.min(radius, R.reach);
@@ -301,8 +349,20 @@ function giantRulesAround(rules: readonly GiantRuleRef[], cx: number, cz: number
       const dxc = (i + 0.5) * c - cx;
       for (let j = j0; j <= j1; j++) {
         const dzc = (j + 0.5) * c - cz;
-        if (dxc * dxc + dzc * dzc > r2) continue;
-        const rec = cellSite(R, i, j, seed);
+        const d2 = dxc * dxc + dzc * dzc;
+        if (d2 > r2) continue;
+        let rec: Float64Array | null;
+        if (exact < 0 || d2 <= (exact + c * 0.71) * (exact + c * 0.71)) rec = cellSite(R, i, j, seed);
+        else {
+          FAR = true;
+          NO_PADS.n++;
+          try {
+            rec = cellSite(R, i, j, seed);
+          } finally {
+            FAR = false;
+            NO_PADS.n--;
+          }
+        }
         if (!rec) continue;
         const dx = rec[2] - cx;
         const dz = rec[4] - cz;
