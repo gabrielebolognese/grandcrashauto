@@ -130,6 +130,8 @@ export function meteorsCommand(sys: Meteors | null, w: string[], ctx: GameContex
   const a0 = w[0] ?? '';
   if (!a0 || a0 === 'status') return JSON.stringify(sys.status());
   if (a0 === 'help' || a0 === '?') return METEORS_DOC;
+  // T7 hook (F16): the shooting-star shower in the sky (no rocks): meteors intense / meteors sky on|intense|off|bolide
+  if (a0 === 'intense' || a0 === 'sky' || a0 === 'stars') return ctx.commands.exec(`shootingstars ${a0 === 'intense' ? 'intense' : w.slice(1).join(' ') || 'on'}`);
   if (a0 === 'off' || a0 === 'stop') {
     sys.stopShower();
     return 'meteor shower off (rocks already in the sky still land; "meteors cancel" removes them)';

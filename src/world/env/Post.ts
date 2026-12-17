@@ -39,6 +39,29 @@ void main() {
 }
 `;
 
+// F16 god rays (High): radial blur toward the sun's screen position over the bright (HDR sky / sun / cloud-gap) pixels.
+const RAYS_GLSL = /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform vec2 uSun;
+uniform float uStrength;
+varying vec2 vUv;
+void main() {
+  vec3 base = texture2D(tDiffuse, vUv).rgb;
+  vec2 st = (uSun - vUv) * (0.92 / 24.0);
+  vec2 uv = vUv;
+  vec3 acc = vec3(0.0);
+  float w = 1.0;
+  for (int i = 0; i < 24; i++) {
+    uv += st;
+    vec3 c = texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).rgb;
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    acc += c * smoothstep(1.1, 3.2, l) * w;
+    w *= 0.93;
+  }
+  gl_FragColor = vec4(base + acc * (uStrength * 0.11), 1.0);
+}
+`;
+
 const VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -64,6 +87,7 @@ export class BloomPost implements PostProcessor {
   private output: OutputPass;
   private renderPass: RenderPass;
   private heat: ShaderPass; // T8 hook (F01): blast heat haze + shock chromatic split (src/fx/blast/HeatHaze.ts)
+  private rays: ShaderPass; // F16 god rays (enabled only while strength > 0)
 
   private renderer: THREE.WebGLRenderer;
 
@@ -81,7 +105,10 @@ export class BloomPost implements PostProcessor {
     this.turbo.enabled = false;
     this.output = new OutputPass();
     this.heat = createHeatPass(); // T8 hook (F01): disabled until a blast's heat source lives
+    this.rays = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uStrength: { value: 0 } }, vertexShader: VERT, fragmentShader: RAYS_GLSL });
+    this.rays.enabled = false;
     this.composer.addPass(this.renderPass);
+    this.composer.addPass(this.rays);
     this.composer.addPass(this.heat);
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.turbo);
@@ -93,6 +120,13 @@ export class BloomPost implements PostProcessor {
     this.bloom.strength = strength;
     this.bloom.radius = radius;
     this.bloom.threshold = threshold;
+  }
+
+  /** F16: god rays toward the sun at screen uv (x, y), strength 0..1 (0 = pass off). */
+  setRays(strength: number, x: number, y: number): void {
+    this.rays.enabled = strength > 0.01;
+    this.rays.uniforms.uStrength.value = strength;
+    (this.rays.uniforms.uSun.value as THREE.Vector2).set(x, y);
   }
 
   setTurbo(blur: number, aberr: number): void {
@@ -124,6 +158,7 @@ export class BloomPost implements PostProcessor {
     geo.deleteAttribute('normal');
     scene.add(new THREE.Mesh(geo, this.turbo.material));
     scene.add(new THREE.Mesh(geo, this.heat.material)); // T8 hook (F01)
+    scene.add(new THREE.Mesh(geo, this.rays.material)); // F16
     r.setRenderTarget(this.target);
     r.compile(scene, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
     r.setRenderTarget(prev);
@@ -139,6 +174,7 @@ export class BloomPost implements PostProcessor {
     this.bloom.dispose();
     this.turbo.dispose();
     disposeHeatPass(this.heat); // T8 hook (F01)
+    this.rays.dispose(); // F16
     this.output.dispose();
     this.renderPass.dispose();
     this.composer.dispose();

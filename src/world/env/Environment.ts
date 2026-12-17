@@ -11,6 +11,8 @@ import { Clock } from './Clock';
 import { Clouds } from './Clouds';
 import { CloudDeck } from './CloudDeck';
 import { CloudFlight } from './cloudFlight';
+import { Spectacle } from './spectacle/Spectacle';
+import { warmMaterials, type WarmItem } from '../../core/warm';
 import { Lightning } from './Lightning';
 import { Ocean } from './Ocean';
 import { BloomPost, TurboDirect } from './Post';
@@ -71,6 +73,8 @@ export class Environment implements IEnvironment {
   // F17 (T7): fly through clouds: wisps, turbulence, tunnels, storm cells, the sea of clouds
   private deck: CloudDeck | null = null;
   private flight: CloudFlight | null = null;
+  // F16 (T7): sky spectacle (aurora, meteors, eclipses, rainbows, god rays, comet)
+  private show: Spectacle | null = null;
   private scenery: Scenery | null = null;
   private precip: Precip | null = null;
   private lightning: Lightning | null = null;
@@ -193,6 +197,10 @@ export class Environment implements IEnvironment {
   }
   get cloudField(): Clouds | null {
     return this.clouds;
+  }
+  /** F16: the sky spectacle (the `aurora` / `meteors` / `eclipse` / `rainbow` / `godrays` / `comet` commands). */
+  get spectacle(): Spectacle | null {
+    return this.show;
   }
   /** F17 → E03: is the LOCAL point inside a storm cell (× 2 strike attraction)? */
   insideStormCell(p: THREE.Vector3): boolean {
@@ -510,6 +518,45 @@ export class Environment implements IEnvironment {
     scene.add(this.deck.mesh, this.deck.wilsonMesh);
     this.flight = new CloudFlight(this.ctx, this.clouds, this.deck);
     scene.add(this.flight.mesh);
+    const env = this;
+    this.show = new Spectacle(this.ctx, {
+      get sunElevation() {
+        return env.clock.sunElevation;
+      },
+      get night() {
+        return env.nightFactor;
+      },
+      get rain() {
+        return env.eff.rain;
+      },
+      get cover() {
+        return env.eff.cloudCover;
+      },
+      get agl() {
+        return env.agl;
+      },
+      get qLevel() {
+        return env.qLevel;
+      },
+      get aboveClouds() {
+        const y = env.ctx.engine.camera.position.y;
+        const d = env.deck;
+        if (d && d.mesh.visible && y > d.topLevel + 20) return true;
+        return env.eff.cloudCover > 0.3 && y > CONFIG.env.clouds.altitudeMax + 450;
+      },
+      get hours() {
+        return env.clock.hours;
+      },
+      setTime: (h) => this.setTime(h),
+      push: (id, w, fade) => this.override.push(id, w, fade),
+      setWeight: (h, w) => {
+        if (h) this.override.setHandleWeight(h, w);
+      },
+      release: (h, fade) => this.override.release(h, fade),
+      addFlash: (p, d, c) => this.addFlash(p, d, c),
+      setRays: (st, x, y) => this.bloomPost?.setRays(st, x, y),
+    });
+    for (const o of this.show.objects) scene.add(o);
 
     this.scenery = new Scenery(CONFIG.world.coast.southZ);
     scene.add(this.scenery.mesh);
@@ -574,6 +621,12 @@ export class Environment implements IEnvironment {
     // W01: the far land mask (where seas are) is baked before the first frame — no open-water holes, no sea inland
     if (this.bindSeabed()) this.ocean?.bakeMaskNow(engine.camera);
     if (!this.envMap) this.refreshEnvMap();
+    // F16 / F17: the sky-show and cloud-flight materials appear later (deck, wisps, meteors, rainbow, Wilson cloud)
+    const warm: WarmItem[] = [];
+    if (this.deck) warm.push({ material: this.deck.material, geometry: this.deck.mesh.geometry }, { material: this.deck.wilsonMesh.material as THREE.Material });
+    if (this.flight) warm.push({ material: this.flight.material, instanced: true, geometry: this.flight.mesh.geometry });
+    if (this.show) warm.push({ material: this.show.meteors.material, geometry: this.show.meteors.mesh.geometry }, { material: this.show.rainbow.material });
+    warmMaterials(this.ctx, warm);
     try {
       this.bloomPost?.warm();
       const q = this.ctx.quality.current as { postFx?: boolean };
@@ -616,6 +669,11 @@ export class Environment implements IEnvironment {
 
     // ── sky & light ──
     this.updateSky(realDt);
+    try {
+      this.show?.update(dt, realDt); // F16
+    } catch (err) {
+      console.warn('[env] spectacle failed', err);
+    }
     if (this.envNeedsRefresh()) this.refreshEnvMap();
 
     // ── seabed sampler (world inits after env) ──
@@ -1336,6 +1394,7 @@ export class Environment implements IEnvironment {
     this.ocean?.setDetail(q.waterDetail, CONFIG.env.maxFar);
     if (this.clouds) this.clouds.mesh.visible = q.clouds;
     this.flight?.setQuality(this.qLevel);
+    this.show?.setQuality(this.qLevel);
     const wl = THREE.MathUtils.clamp(Math.round(q.weatherLevel ?? this.qLevel), 0, 2);
     this.precip?.setMax(CONFIG.env.weather.drops[wl]);
     this.particles?.setLevel(wl);
@@ -1433,6 +1492,8 @@ export class Environment implements IEnvironment {
     this.deck?.mesh.removeFromParent();
     this.deck?.wilsonMesh.removeFromParent();
     this.deck?.dispose();
+    for (const o of this.show?.objects ?? []) o.removeFromParent();
+    this.show?.dispose();
     this.scenery?.dispose();
     this.precip?.dispose();
     this.lightning?.dispose();

@@ -32,6 +32,26 @@ export const SKY_UNIFORMS = {
   uWhiteout: { value: 0 },
   /** F17: 0..1 the camera is above the sea of clouds (CloudDeck): the dome's weather deck fades (the slab is the floor). */
   uDeckHide: { value: 0 },
+  // ── F16 · sky spectacle (src/world/env/spectacle writes them; 0 = off, uniform-gated branches) ──
+  /** Aurora curtains (already × night), storm mode 0..1, ray detail (octaves 1..3). */
+  uAurora: { value: 0 },
+  uAuroraStorm: { value: 0 },
+  uAuroraDetail: { value: 2 },
+  /** Solar eclipse: coverage 0..1, the moon disc's direction, corona 0..1, diamond ring 0..1 (+ its bead direction). */
+  uEclipse: { value: 0 },
+  uEclipseDir: { value: new THREE.Vector3(0, 1, 0) },
+  uCorona: { value: 0 },
+  uDiamond: { value: 0 },
+  /** The moon's shadow sweeping over the dome: xyz = where the darkness comes from, w = 0..1 how far it has come. */
+  uEclipseSweep: { value: new THREE.Vector4(1, 0, 0, 0) },
+  /** Moon colour multiplier (lunar eclipse: copper). */
+  uMoonTint: { value: new THREE.Color(1, 1, 1) },
+  /** Medium-quality god-ray fan in the sky (0..1). */
+  uRays: { value: 0 },
+  /** The great comet: weight 0..1, head direction, tail direction (unit, tangent at the head). */
+  uComet: { value: 0 },
+  uCometDir: { value: new THREE.Vector3(0.3, 0.4, -0.86).normalize() },
+  uCometTail: { value: new THREE.Vector3(0, 1, 0) },
   /** Sun radiance (colour × intensity, linear) — for env materials doing their own lighting. */
   uSunLight: { value: new THREE.Color(3, 3, 3) },
   /** Ambient irradiance (hemisphere sky colour × intensity). */
@@ -120,6 +140,19 @@ uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uWhiteout;
 uniform float uDeckHide;
+uniform float uAurora;
+uniform float uAuroraStorm;
+uniform float uAuroraDetail;
+uniform float uEclipse;
+uniform vec3 uEclipseDir;
+uniform float uCorona;
+uniform float uDiamond;
+uniform vec4 uEclipseSweep;
+uniform vec3 uMoonTint;
+uniform float uRays;
+uniform float uComet;
+uniform vec3 uCometDir;
+uniform vec3 uCometTail;
 uniform vec3 uSunLight;
 uniform vec3 uAmbient;
 uniform vec3 uAmbientGround;
@@ -251,22 +284,80 @@ vec3 ovPlanet(vec3 dir, vec3 col, float px) {
   return col + vec3(1.0, 0.3, 0.9) * (smoothstep(0.72, 1.0, r) * disc * 0.5 + halo) * w;
 }
 
-// Aurora curtains between ~15° and 60° elevation: a wandering hem, folds and vertical rays (F16 upgrades them).
+// F16 aurora curtains (W07's weight or F16's): curtain centre line e0(φ) = 28° + 10°·n1, folds φ' = φ + 0.25·n2,
+// vertical rays pow(n3(φ'·60), 3), sharp bottom hem, soft top 15–25°, green → magenta above; storm ×2.5, faster,
+// two bands over ~70 % of the sky. u = φ / 2π with integer frequencies: seamless around the horizon.
+float auroraBand(float u, float el, float t, float off, float storm) {
+  float n1 = textureLod(uCloudTex, vec2(u * 1.0 + t + off, 0.17 + off), 0.0).b;
+  float n2 = textureLod(uCloudTex, vec2(u * 4.0 - t * 4.0 + off, 0.53), 0.0).b;
+  float uf = u + 0.04 * (n2 * 2.0 - 1.0);
+  float e0 = radians(28.0 + 10.0 * (n1 * 2.0 - 1.0)) + off * 0.9;
+  float above = el - e0;
+  float hem = smoothstep(-0.012, 0.004, above);
+  float H = radians(15.0 + 10.0 * n2);
+  float body = hem * exp(-max(above, 0.0) / H);
+  float r3 = textureLod(uCloudTex, vec2(uf * 60.0, 0.71 + t * 30.0), 0.0).b;
+  float rays = pow(r3, 3.0) * 2.2;
+  if (uAuroraDetail > 1.5) rays += pow(textureLod(uCloudTex, vec2(uf * 140.0, 0.31 - t * 50.0), 0.0).b, 4.0) * 1.4;
+  float patchy = smoothstep(0.42 - 0.35 * storm, 0.68 - 0.2 * storm, textureLod(uCloudTex, vec2(u * 2.0 + t * 0.5 + off, 0.91), 0.0).b);
+  return body * (0.3 + rays) * patchy;
+}
 vec3 ovAurora(vec3 dir, vec3 col) {
+  float A = max(uOvAurora, uAurora);
   float h = dir.y;
-  if (h < 0.2) return col;
+  if (h < 0.02) return col;
   float el = asin(min(h, 1.0));
-  float u = atan(dir.x, -dir.z) / 6.2831853; // one texture period per turn: seamless
-  float t = uTime * 0.012;
-  float n1 = textureLod(uCloudTex, vec2(u * 3.0 + t, 0.17), 0.0).b;
-  float fold = textureLod(uCloudTex, vec2(u * 7.0 - t * 1.7, 0.53), 0.0).b;
-  float rays = textureLod(uCloudTex, vec2(u * 23.0 + t * 0.6, 0.71), 0.0).b;
-  float base = 0.42 + 0.32 * (n1 - 0.5);
-  float above = el - base;
-  float curtain = smoothstep(-0.02, 0.02, above) * exp(-max(above, 0.0) * (5.0 - 2.5 * fold));
-  curtain *= (0.45 + 0.75 * smoothstep(0.35, 0.8, rays)) * smoothstep(0.26, 0.4, el) * (1.0 - smoothstep(0.85, 1.05, el));
-  vec3 ac = mix(vec3(0.12, 0.95, 0.42), vec3(0.45, 0.2, 0.95), smoothstep(0.05, 0.3, above));
-  return col + ac * curtain * uOvAurora * 0.9;
+  float u = atan(dir.x, -dir.z) / 6.2831853;
+  float storm = uAuroraStorm;
+  float t = uTime * 0.0016 * (1.0 + 2.0 * storm);
+  float c = auroraBand(u, el, t, 0.0, storm);
+  if (storm > 0.01) c = max(c, auroraBand(u, el, t * 1.3, 0.27, storm) * storm);
+  float e0 = radians(28.0);
+  float above = el - e0;
+  vec3 ac = mix(vec3(0.15, 1.0, 0.45), vec3(0.9, 0.2, 0.75), smoothstep(0.08, 0.4, above));
+  ac = mix(ac, vec3(1.0, 0.25, 0.3), smoothstep(0.45, 0.8, above) * 0.5);
+  return col + ac * c * A * (1.0 + 1.5 * storm) * smoothstep(0.02, 0.1, h);
+}
+
+// F16 the great comet: a bright head, a curved white-yellow dust tail and a straight blue ion tail (25–40°).
+vec3 ovComet(vec3 dir, vec3 col) {
+  vec3 hd = uCometDir;
+  float cosA = dot(dir, hd);
+  if (cosA < 0.8) return col;
+  vec3 tl = normalize(uCometTail - hd * dot(uCometTail, hd));
+  vec3 sd = cross(hd, tl);
+  vec3 v = dir - hd * cosA;
+  float s = dot(v, tl);
+  float y = dot(v, sd);
+  float r = length(v);
+  float head = exp(-r * r / 0.000004) * 6.0 + exp(-r / 0.006) * 0.9;
+  float L = 0.62;
+  float dust = 0.0;
+  float ion = 0.0;
+  if (s > 0.0 && s < L) {
+    float q = s / L;
+    float yc = 0.09 * q * q;
+    float w = 0.004 + 0.06 * q;
+    dust = exp(-pow((y - yc) / w, 2.0)) * (1.0 - q) * (1.0 - q) * 0.9 * (0.8 + 0.2 * sin(s * 90.0));
+    float wi = 0.0025 + 0.008 * q;
+    ion = exp(-pow(y / wi, 2.0)) * (1.0 - q) * 0.75 * (0.7 + 0.3 * sin(s * 260.0 - uTime * 0.2));
+  }
+  vec3 cc = vec3(1.0, 0.95, 0.8) * (head + dust) + vec3(0.35, 0.6, 1.0) * ion;
+  return col + cc * uComet * smoothstep(-0.01, 0.06, dir.y);
+}
+
+// F16 medium-quality god rays: a fan of light / shadow streaks from the sun through the deck's gaps (sky only).
+vec3 ovRays(vec3 dir, vec3 col) {
+  float sd = dot(dir, uSkySun);
+  if (sd < 0.2 || uSkySun.y < -0.05) return col;
+  vec3 rt = normalize(cross(uSkySun, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
+  vec3 up = cross(rt, uSkySun);
+  float ang = atan(dot(dir, up), dot(dir, rt)) / 6.2831853;
+  float n = textureLod(uCloudTex, vec2(ang * 9.0 + uCloudOff.x * 0.3, 0.44), 0.0).b;
+  float n2 = textureLod(uCloudTex, vec2(ang * 23.0 - uCloudOff.y * 0.2, 0.62), 0.0).b;
+  float fan = smoothstep(0.35, 0.8, n * 0.65 + n2 * 0.35);
+  float fall = pow(max(sd, 0.0), 6.0);
+  return col + uGlow * uGlowStrength * fan * fall * uRays * 0.9;
 }
 
 // Cumulonimbus anvils on the horizon: dark towers with flat spreading tops, lit from inside by the flashes.
@@ -290,7 +381,14 @@ vec3 ovAnvils(vec3 dir, vec3 col) {
 
 // Everything above in one call (uniform branches: ~5 tests when every weight is 0). px = angular pixel size (rad).
 vec3 skyExtras(vec3 dir, vec3 col, float px) {
-  if (uOvAurora > 0.001) col = ovAurora(dir, col);
+  if (uOvAurora > 0.001 || uAurora > 0.001) col = ovAurora(dir, col);
+  if (uComet > 0.001) col = ovComet(dir, col);
+  if (uRays > 0.001) col = ovRays(dir, col);
+  if (uEclipseSweep.w > 0.001) {
+    // F16: the moon's shadow racing across the dome from one side
+    float k = smoothstep(1.0 - 2.2 * uEclipseSweep.w, 1.15 - 2.2 * uEclipseSweep.w, dot(dir, uEclipseSweep.xyz));
+    col *= 1.0 - 0.75 * k * uEclipseSweep.w;
+  }
   if (uOvPlanet > 0.001) col = ovPlanet(dir, col, px);
   if (uOvNeon > 0.001) {
     col = ovRetroSun(dir, col, px);

@@ -84,6 +84,33 @@ void main() {
     float sqDisk = (1.0 - smoothstep(sunR * 0.97, sunR * 1.03, sq)) * step(0.0, cosA);
     disk = mix(disk, sqDisk, uPixelSky);
   }
+  // F16: the solar eclipse: the moon's disc slides over the sun, corona, prominences, the diamond ring
+  vec3 ecl = vec3(0.0);
+  float occ = 0.0;
+  if (uEclipse > 0.001) {
+    float am = sqrt(max(0.0, 2.0 * (1.0 - dot(dir, uEclipseDir))));
+    float moonR = sunR * 1.03;
+    occ = 1.0 - smoothstep(moonR * 0.97, moonR * 1.01, am);
+    disk *= 1.0 - occ;
+    if (uCorona > 0.001 && a < sunR * 5.0) {
+      vec3 crt = normalize(cross(uSkySun, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
+      vec3 cup = cross(crt, uSkySun);
+      float ang = atan(dot(dir, cup), dot(dir, crt));
+      float rr = a / sunR;
+      float streak = 0.5 + 0.5 * sin(ang * 7.0 + 1.3) * sin(ang * 13.0 + 0.4) + 0.25 * sin(ang * 31.0 + uTime * 0.05);
+      float cor = exp(-(rr - 1.0) * 1.5) * smoothstep(0.98, 1.06, rr) * (0.45 + 0.7 * max(streak, 0.0));
+      ecl += vec3(0.9, 0.94, 1.0) * cor * uCorona * 2.4;
+      float prom = smoothstep(0.6, 0.95, sin(ang * 17.0 + 2.0) * sin(ang * 5.0 + 0.7)) * smoothstep(0.98, 1.0, rr) * (1.0 - smoothstep(1.02, 1.1, rr));
+      ecl += vec3(1.0, 0.22, 0.42) * prom * uCorona * 3.5;
+    }
+    if (uDiamond > 0.001) {
+      vec3 off = uSkySun - uEclipseDir;
+      float ol = length(off);
+      vec3 bd = normalize(uSkySun + (ol > 1e-6 ? off / ol : vec3(0.0, 1.0, 0.0)) * sunR * 0.98);
+      float db = sqrt(max(0.0, 2.0 * (1.0 - dot(dir, bd))));
+      ecl += vec3(1.0, 0.97, 0.9) * (exp(-db / (sunR * 0.16)) * 30.0 + exp(-db / (sunR * 2.0)) * 1.6) * uDiamond;
+    }
+  }
   float diskScale = uEnvPass > 0.5 ? 0.25 : 1.0;
   vec3 sunCol = uGlow * uSunDisk * disk * horizonCut * diskScale;
 
@@ -105,7 +132,7 @@ void main() {
       float lit = smoothstep(-0.08, 0.12, dot(normalize(n), uSkySun));
       vec3 mp = v / moonR;
       float mott = 0.82 + 0.18 * sin(mp.x * 9.0 + 1.3) * sin(mp.y * 7.0 + mp.z * 8.0 + 0.7);
-      moonCol += vec3(0.95, 0.97, 1.0) * 3.0 * md * mott * (0.04 + 0.96 * lit);
+      moonCol += vec3(0.95, 0.97, 1.0) * uMoonTint * 3.0 * md * mott * (0.04 + 0.96 * lit);
     }
     float mc = max(dot(dir, uMoonDir), 0.0);
     moonCol += vec3(0.35, 0.45, 0.75) * pow(mc, 90.0) * 0.5;
@@ -114,6 +141,7 @@ void main() {
 
   // W07 biome sky extras (retro sun, ringed planet, aurora, anvils, lava glow), behind the clouds.
   col = skyExtras(dir, col, spx / 190.0);
+  if (uEclipse > 0.001) col = col * (1.0 - occ * 0.85 * uEclipse) + ecl * horizonCut; // F16
 
   // Weather cloud deck in front of everything.
   vec3 deckCol;

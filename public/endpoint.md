@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 938 · 2026-12-17
+Endpoint version: 939 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4105,6 +4105,42 @@ booms with a ground carpet that shatters windows and knocks people over on low p
 streaks in low, the windows of the street burst in a line behind it, alarms start, people drop.
 Sunset lines: `sunset; weather clear; fly jumbo agl 3000; wait 30` (fly level, throttle up; a second camera angle
 shows four pink lines). At 400 m (`boompass 400 1.3`) the street only gets dust and alarms.
+
+### F16 · Sky spectacle
+
+What it is: **the sky becomes a show** (all of it sky / post work: no lights, no recompiles).
+
+- **Aurora**: green curtains with magenta hems ripple across the stars at night (sharp hem, soft top, vertical rays,
+  slow folds); **storm** = 2.5× brighter, faster, two bands over ~70 % of the sky and a green tint on the land. Mirrored
+  in the sea and lakes. Automatic on tundra nights.
+- **Shooting stars**: 30 / 90 streaks a minute from one radiant per night; 1 in 40 is a **bolide** (bright, breaks into
+  fragments, flashes the land, leaves a glowing train); 1 bolide in 100 does not burn up and **lands** (F04 meteor).
+- **Solar eclipse** (`eclipse solar 90`, the clock jumps to noon if the sun is low): the moon's disc slides over the
+  sun, the sky dims to a dark-blue dome with a 360° sunset ring, the moon's shadow sweeps over the sky, **totality**
+  (12 s per 90 s) with a pearly **corona** and pink **prominences**, the **diamond ring** 1 s before and after,
+  `env.nightFactor` ≈ 0.85 (streetlights and windows come on at noon). **Lunar eclipse**: the moon turns copper-red.
+- **Rainbow**: after rain (sun 0–42° up) a double rainbow opposite the sun (primary 42°, red outside; secondary 51°,
+  reversed; Alexander's dark band between; supernumeraries); from ~400 m up it closes into a **full circle**. Above
+  the clouds a **glory** rings the antisolar point.
+- **God rays**: a low sun through broken clouds throws light shafts (High: a post pass; Medium: a ray fan in the sky).
+- **The great comet**: a bright head, a curved white-yellow dust tail and a straight blue ion tail, all night long.
+
+| Command | Example / what it prints |
+|---|---|
+| `aurora storm` · `aurora on` · `off` · `auto` | the curtains (night) |
+| `shootingstars intense` · `on` · `off` · `bolide` · `land` (also `meteors intense`, `meteors sky on\|off`; alias `starfall`) | a shooting-star shower · one bolide now · one that lands |
+| `eclipse solar 60` · `eclipse lunar 120` · `eclipse stop` | a 60 s total solar eclipse · a 2-minute blood moon |
+| `rainbow force` · `auto` · `off` | a double rainbow now (day) |
+| `godrays on` · `auto` · `off` (alias `rays`) | light shafts from a low sun |
+| `comet on` · `off` | the great comet (night) |
+| `spectacle` · `spectacle off` | `{aurora {mode, level}, meteorsPerMin, bolides, eclipse {kind, phase, coverage}, rainbow {level, glory}, rays, comet}` · all back to automatic |
+
+Tab → Time & Weather → Sky spectacle (Aurora, Meteor shower, Solar / Lunar eclipse now, Rainbow, God rays, Great
+comet); pad GOD → Time & Weather; phone ☰ GOD → Time & Weather. `gca.json().features.spectacle`.
+
+Filmable scenes: "Aurora storm" — `night; fly prop agl 60; aurora storm; shootingstars intense; comet on; cam
+director; wait 30`. "Totality" — `eclipse solar 60; cam orbit; wait 32` (the city's lights come on at noon, the corona,
+the diamond ring). "Full-circle rainbow" — `time 16:30; rainbow force; fly viper agl 800; wait 15`.
 
 ### F17 · Fly through clouds
 
@@ -12354,6 +12390,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v939 · 2026-12-17:** F16: aurora storms, shooting-star showers with bolides, a noon total eclipse (corona, diamond ring), a full-circle rainbow from the air, god rays and a great comet. Try 'night; aurora storm; shootingstars intense; comet on' or 'eclipse solar 60' (Tab → Time & Weather → Sky spectacle).
 
 - **v938 · 2026-12-17:** The heaviest frames of a session (every system's first build, the spawn view's shaders) now run behind the loading screen, so the game appears already smooth; gca.ready() waits for it. perf/audit.mjs gained a spawn viewpoint and --both.
 
