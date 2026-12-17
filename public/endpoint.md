@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1173 · 2026-12-17
+Endpoint version: 1174 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1350,6 +1350,24 @@ never snow. Roads cross on raised levees and plank bridges.
 - **Water**: shallow water (< 1.1 m) is wadeable (spray sheets when you drive through it); a lagoon's middle is
   deeper (the O01 float → sink → reset). `oceanDistance > 0` on swamp water, 0 on the hummocks.
 
+- **The bayou village** (one per ~5 km of swamp, on a hummock at a bayou bend, facing the water): 6–14 stilt houses
+  with rust-streaked tin roofs on an arc along the shore, porch lamps glowing, a sagging plank **boardwalk** (2.6 m)
+  running in front of their porches over the water, 2–3 **jetties** out into the bayou with **airboats** tied up, crab-trap
+  floats, the **bait shop** (bigger, a red-and-cream BAIT sign) and its red **fuel tank** on legs. Houses are D03
+  segments: blast, ram or burn one and it goes over into the water. Each boardwalk / jetty section is solid (drive along
+  it) until a hit breaks it into ≤ 20 tumbling plank bodies + splinters and a splash. The fuel tank explodes on any hit:
+  fireball, burning fuel on the water, the bait shop catches — and the swamp gas under the village ignites.
+- **The sunken riverboat** (one per ~6 km, in the biggest lagoon): a 60 m stern-wheel paddle steamer settled into the
+  mud, listing ~9°, bow up, the lower hull under the water: three decks of grey-white cabins with dark window rows and
+  rail posts, a pilot house, twin black funnels with gold crowns, the big red stern wheel half in the water, her name
+  in gold on the paddle boxes ("the Delta Belle", "the Magnolia Queen"…). Solid: drive / land on her decks. Every hit
+  knocks pieces off; enough damage (a jumbo, a few rockets) **shatters** her: decks and funnels burst into tumbling
+  debris, a spray pillar, fire on the water, and the gas under her lights the lagoon.
+- **Planes on the water**: the player's plane low (centre ≤ 7 m over the surface) and fast (> 15 m/s) over swamp water
+  skates: shallow-water drag (a jumbo touching down at 85 m/s skids ~400 m; 200–600 m by speed), a slow slew sideways, a
+  nose-down moment from the wetted belly (×2 with the gear down: it digs in), a spray wall behind it and sheets off the
+  wingtips. Banked past ~25° above 30 m/s a **wingtip digs in**: violent yaw + roll, a splash, slow-mo — it cartwheels
+  (the wing slams the bed: the breakup's own wing damage). Cypress trunks near the player are solid.
 - **Swamp gas** (the destructive touch): methane pockets lie under the water on a 60 m lattice; the ones within
   ~220 m of the camera **bubble** visibly. Any explosion, beam or lightning over the swamp within ~45 m of a pocket
   (and ≤ ~25 m above the water) ignites it: a methane **whump** (flash, a spray pillar, a jolt of slow-mo within 160 m),
@@ -1368,13 +1386,25 @@ Commands:
 - `biome go swamp` — teleport into the swamp (ring 1, NE).
 - `swamp` (alias `bayou`) — status: swamp weight around you, wetland water under you (depth, oceanDistance), the
   bayou / pond, the mud. `swamp mud` — the mud state only (sunk m, stuck s, cars swallowed).
+- `village [go [foot|hero|air]|info|burn|tank|list]` (alias `bayouvillage`) — go = teleport to the nearest bayou
+  village's shore (finds the swamp first when you are far; a car unless foot / hero; air = a Viper 500 m out, 80 m up),
+  info, burn = every house alight, tank = blow the bait shop's fuel tank (→ gas flash), list.
+- `riverboat [go [foot|hero|air]|info|blast]` (alias `sunkenboat`) — go = 110 m off the nearest sunken riverboat's bow
+  quarter, 25 m up (finds the swamp first when far), info, blast = shatter her now.
+- Places (Tab → Teleport → Places, while in the swamp): `swamp.village` "Bayou village · <name>", `swamp.riverboat`
+  "Sunken riverboat · <name>". Target words: `riverboat` / `wreck`, `village` / `bayou` (e.g. `fly jumbo target riverboat`).
 - `gasflash [r]` (alias `swampgas`) — ignite the nearest gas pocket within r m (default 300, ≥ 25 m away) now.
 - `wisps [on|off|info]` (alias `wisp`) — light the wisps now (day or night) and see where they lead; off; info.
 - `gca.json().features.swamp` = `{ near, weight, mud: { on, sunk, stuck, swallowing, swallowed }, gas: { pockets,
-  burning, flashes }, wisps: { phase: 'off'|'guide'|'swirl', popped, arrivals, boat } }`;
+  burning, flashes }, wisps: { phase: 'off'|'guide'|'swirl', popped, arrivals, boat }, sites: { live, built },
+  skid: { active, dist, cartwheels } }`;
   `gca.json().features.world.biome === 'swamp'` inside it.
 
-Filmable scene — "Gas flash": `time 22:00; biome go swamp; wait 4; gasflash; cam director; wait 10` (the sheet rolls
+Filmable scene — "Bayou belly-landing": `time 07:00; weather fog; biome go swamp agl 40; fly jumbo agl 12 speed 85
+heading 50; gear up; dive; wait 15` (it skates on the water throwing a spray wall, slews, digs a wing and cartwheels).
+
+Filmable scene — "Gas flash": `time 22:00; village go; wait 4; gasflash; cam director; wait 10` (or `village tank`:
+the fuel tank blows, then the gas) (the sheet rolls
 across the black water under the mist). "Follow the lights": `time 23:00; biome go swamp; wisps; wait 3`, then drive
 after them.
 
@@ -15374,6 +15404,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1174 · 2026-12-17:** B10: stilt-house villages on the bayous (boardwalks break into planks, houses collapse into the water, the bait shop's fuel tank lights the swamp gas) and a 60 m sunken paddle steamer in a lagoon. Planes skate on the swamp water and cartwheel. Try: village go; village tank — or riverboat go
 
 - **v1173 · 2026-12-17:** Supply boats now circle the Wildcat platform and fight its fire with water-cannon arcs; tanker slicks and fuel barrels on the water join the burning sea, and unlit crude (wildcat sheen) goes up on the first spark. Try: wildcat nearest; wildcat sheen 80, then shoot it.
 

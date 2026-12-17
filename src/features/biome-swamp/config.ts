@@ -43,6 +43,41 @@ export const CFG = defineFeatureConfig('swamp', {
     bubbleRadius: 220,
     bubbleEvery: 0.12,
   },
+  boat: {
+    /** D01 hp of the sunken riverboat (a jumbo / a few rockets shatter it) and its flying debris bodies */
+    hp: 3500,
+    debris: 30,
+    /** built within this distance (m) */
+    view: 1700,
+  },
+  village: {
+    view: 1400,
+    /** D01 hp: a boardwalk section, the fuel tank; D03 hp of a house */
+    walkHp: 60,
+    tankHp: 30,
+    houseHp: 900,
+    /** planks of a broken section that fly as bodies (spec ≤ 20) */
+    plankBodies: 20,
+    /** a burning house gives way after this (s) */
+    burnS: 9,
+  },
+  skid: {
+    enabled: true,
+    /** the plane's centre within this height over the water (m) and faster than minSpeed (m/s) skates */
+    reach: 7,
+    minSpeed: 15,
+    /** spec shallowDrag 3.5 × dragK = horizontal drag per s (a jumbo at 85 m/s skids ~400 m) */
+    shallowDrag: 3.5,
+    dragK: 0.06,
+    /** nose-down moment (rad/s², × 2 with the gear down), slew (rad/s²) */
+    noseDown: 0.35,
+    slew: 0.18,
+    /** banked past digRoll (rad) above digSpeed (m/s): a wingtip digs in → yaw / roll kicks (rad/s) */
+    digRoll: 0.44,
+    digSpeed: 30,
+    digYaw: 1.4,
+    digRoll2: 2.2,
+  },
   wisps: {
     enabled: true,
     /** they come out when env.nightFactor is above this */
