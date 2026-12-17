@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 795 · 2026-12-17
+Endpoint version: 796 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10645,6 +10645,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v796 · 2026-12-17:** Planned: Atlas form (the hero grows to 80 m and wrestles the Kaiju), a Giant Balloon Parade whose marching band goes quiet as you knock its players over, and a Big Top circus with a human cannon and a Globe of Speed that rolls loose.
 
 - **v795 · 2026-12-17:** Lane notes for the jumbo formation (no gameplay change).
 
