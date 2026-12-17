@@ -15,6 +15,7 @@ import { Show } from './Show';
 import { Screen } from './Screen';
 import { Wreck, type WreckHost } from './Wreck';
 import { dropPulse, reachOf } from './Drop';
+import { Intruders, StageDive } from './Extras';
 
 /**
  * T8-N11 · Bassquake: one festival at a time. Owns the site, the crowd, the show, the LED wall, the wreck and the set;
@@ -55,6 +56,10 @@ export interface BassquakeStats {
   trucksDown: number;
   fencesDown: number;
   atDecks: boolean;
+  /** You crowd-surfing (the stage dive), dives so far, people knocked by other bodies. */
+  surfingYou: boolean;
+  dives: number;
+  intruderHits: number;
   feed: string;
   feedFrames: number;
 }
@@ -72,6 +77,7 @@ export interface BassquakeApi {
   end(): string;
   stats(): BassquakeStats;
   decks(on?: boolean): string;
+  stageDive(): string;
   /** T8 hook (footPlayable / HeroSystem.interact): F near the DJ booth takes the decks. */
   boardFrom(from: 'foot' | 'hero'): boolean;
   /** LOCAL world position of the stage front (centre), null when no festival. */
@@ -107,6 +113,8 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
   screen: Screen | null = null;
   readonly wreck: Wreck;
   readonly set = new FestivalSet();
+  private readonly intruders: Intruders;
+  readonly dive: StageDive;
   volume = BQ.volume;
   drops = 0;
   private on = false;
@@ -153,6 +161,8 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
   constructor(readonly ctx: GameContext) {
     this.site = new Site(ctx);
     this.wreck = new Wreck(ctx, this);
+    this.intruders = new Intruders(ctx, this.site);
+    this.dive = new StageDive(ctx, this.site, () => this.crowd);
     for (let i = 0; i < 8; i++) this.towerPos.push(new THREE.Vector3());
     this.camO = {
       owner: 'bassquake',
@@ -192,7 +202,8 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
       ctx.events.on('damage.hit', (e) => {
         if (!this.on || !this.crowd) return;
         const inp = e.input;
-        if (inp.source === 'bassquake.drop') return;
+        // our own drop, and shock-front annuli (F02 rings: they'd throw the whole field) are not blasts here
+        if (inp.innerRadius !== undefined || (inp.source && (inp.source.startsWith('bassquake') || inp.source.startsWith('shockwave')))) return;
         const k = inp.kind;
         if (k !== 'explosion' && k !== 'impact' && k !== 'crush' && k !== 'beam') return;
         const S = this.site;
@@ -282,6 +293,23 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     return 'bassquake: DROP at the next bar (2-bar build)';
   }
 
+  /** On foot at the stage lip, facing the crowd: run off it (W) and they catch you. */
+  stageDive(): string {
+    if (!this.on) return 'error: no festival';
+    const ctx = this.ctx;
+    void ctx.control.become('foot').then(() => {
+      if (!this.on) return;
+      this.site.toWorld(0, DECK_H + 0.3, DECK_Z + 1.5, _hd2.position);
+      _hd2.velocity.set(0, 0, 0);
+      _hd2.yaw = this.site.yaw + Math.PI;
+      _hd2.pitch = 0;
+      _hd2.agl = 0;
+      _hd2.grounded = true;
+      ctx.control.place(_hd2);
+    });
+    return 'bassquake: at the stage lip, facing 15 000 people: run off it (W / Space) and they catch you';
+  }
+
   build(): string {
     if (!this.on) return 'error: no festival';
     this.set.buildNow();
@@ -346,6 +374,8 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     this.on = false;
     if (this.atDecks) this.decks(false);
     this.stopCam();
+    this.dive.sync(false);
+    this.intruders.clear();
     this.set.stop();
     this.wreck.unregister();
     this.crowd?.dispose();
@@ -389,6 +419,9 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
       trucksDown: this.wreck.trucksDown,
       fencesDown: this.wreck.fencesDown,
       atDecks: this.atDecks,
+      surfingYou: this.dive.surfing,
+      dives: this.dive.dives,
+      intruderHits: this.intruders.hits,
       feed: this.screen ? (this.screen.feed ? this.screen.framing : 'visualiser') : 'off',
       feedFrames: this.screen?.frames ?? 0,
     };
@@ -580,6 +613,14 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
 
   private onBeat(beat: number, b: BarInfo): void {
     if (!this.on) return;
+    // streetlights for a kilometre stutter on every beat of a loud drop
+    if (b.phase === 'drop' && this.volume >= 6) {
+      try {
+        this.ctx.features.shockwave?.surge?.(this.stage.x, this.stage.z, BQ.lampReach * (this.volume / 11), 0.22, this.volume >= 10 ? 0.8 : 0.45);
+      } catch {
+        /* optional */
+      }
+    }
     // flame bars punch on the drop's downbeats (every 2 beats in its first 2 bars)
     if (b.phase === 'drop' && b.k < 2 && (beat & 1) === 0 && b.k + beat > 0) {
       this.show?.pyro(0.35);
@@ -756,6 +797,7 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     const C = this.crowd!;
     C.update(dt);
     this.playerStep(dt);
+    this.intruders.update(dt, C);
     this.wreck.update(dt);
     // the GPU beat
     const energy = this.set.energy();
@@ -799,6 +841,9 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
       this.screen.update(realDt, this.t, this.set.vbeat, energy, this.show?.strobe ?? 0, this.nightK, px, py, pz, pvx, pvz, seen, this.moment, this.focusFn);
     }
     this.placeDj();
+    this.dive.energy = U.uEnergy.value;
+    this.dive.beat = this.set.vbeat;
+    this.dive.sync(true);
     if (this.atDecks) this.deckInput();
     // sound: the PA channels at the hang points
     for (let i = 0; i < 8; i++) {

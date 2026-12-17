@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1156 · 2026-12-17
+Endpoint version: 1157 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12199,6 +12199,10 @@ people jumping as one).
 - **The crowd parts** in a wave around anything you drive through it; the ones you hit fly. **Crowd surfers** ride
   the hands to the barrier. **Wall of death** every 4th drop (or `bassquake pit`): two walls 60 m apart, the silent
   beat, then they charge each other. At night: 1 500 phone lights; every 6th drop = the **encore** (fireworks finale).
+- **Stage dive** (on foot): run off the front of the stage (or jump in the packed front rows) and the crowd **catches
+  you**: you ride their hands, bobbing on the beat, passed back over their heads (walk to steer); jumping in the middle
+  of the pack lifts you and passes you toward the stage. Any heavy body (spawned cars, thrown wrecks) ploughing
+  through the crowd parts it too.
 - **Take the decks**: on foot / as the hero at the DJ booth press **F** (pad INTERACT, phone TAKE THE DECKS):
   1 build · 2 drop · 3 pyro · 4 wall of death · wheel / [ ] volume · F leave (pad D-pad ← drop, → pyro, ↑ pit,
   RT / LT volume; phone DROP / PYRO / PIT / VOL+ / VOL−).
@@ -15115,6 +15119,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1157 · 2026-12-17:** At a Bassquake festival, on foot run off the front of the stage (or 'bassquake dive'): the crowd catches you and passes you over their heads, bobbing on the beat. Spawned cars and wrecks now part the crowd too, and streetlights stutter on every beat of a loud drop.
 
 - **v1156 · 2026-12-17:** Garage ▸ Junkworks: bolt ~40 parts onto a grid (click to bolt, R rotate, M mirror, Ctrl+Z undo; phone: tap twice; pad: stick + A), live mass / thrust / top-speed bars, 12 blueprints, 8 save slots, share codes, then DRIVE it out. Spawn ▸ Junkworks parks driverless machines to crash into.
 

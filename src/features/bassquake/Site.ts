@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
 import { libMaterial } from '../../core/materials';
-import { G, groups } from '../../core/Physics';
+import { G, groups, RAPIER } from '../../core/Physics';
 import { GeoBuilder, mat, h01 } from './geo';
 
 /**
@@ -598,9 +598,9 @@ export class Site {
     this.colIds.push(cs.addStaticLocal('bassquake', aabb, () => self.buildColliders()));
   }
 
-  private buildColliders(): RAPIER.Collider[] {
+  private buildColliders(): RAPIER_T.Collider[] {
     const ctx = this.ctx;
-    const out: RAPIER.Collider[] = [];
+    const out: RAPIER_T.Collider[] = [];
     const world = ctx.physics.world;
     const make = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, pitch: number) => {
       const desc = RAPIER.ColliderDesc.cuboid(hx, hy, hz);

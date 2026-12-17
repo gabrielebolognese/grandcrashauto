@@ -138,6 +138,7 @@ god('pyro', 'Pyro', '🔥', 'bassquake pyro', (s) => s.pyro());
 god('pit', 'Wall of death', '🌀', 'bassquake pit', (s) => s.pit());
 god('encore', 'Encore (fireworks)', '🎆', 'bassquake encore', (s) => s.encore());
 god('decks', 'Take the decks', '🎧', 'bassquake decks', (s) => s.decks(true));
+god('dive', 'Stage dive (on foot)', '🙌', 'bassquake dive', (s) => s.stageDive());
 god('cam', 'Crane camera', '🎥', 'bassquake cam', (s) => s.crane(true));
 god('end', 'End the festival', '🧹', 'bassquake end', (s) => s.end());
 
@@ -174,7 +175,7 @@ registerCodex({
   id: 'T8-N11', title: 'Bassquake', category: 'People', feature: NAME,
   pitch: 'Fifteen thousand people, one stage, and a drop you can feel two kilometres away.',
   controls: {
-    pc: 'Tab ▸ Spawn ▸ People ▸ Bassquake festival (at the crosshair, the stage at the far end) · Tab ▸ World ▸ Bassquake: DROP NOW, Volume 1–11, Pyro, Wall of death, Encore, End · on foot / hero at the DJ booth: F = TAKE THE DECKS, then 1 build · 2 drop · 3 pyro · 4 wall of death · mouse wheel or [ ] volume · F leave',
+    pc: 'Tab ▸ Spawn ▸ People ▸ Bassquake festival (at the crosshair, the stage at the far end) · Tab ▸ World ▸ Bassquake: DROP NOW, Volume 1–11, Pyro, Wall of death, Encore, End · on foot / hero at the DJ booth: F = TAKE THE DECKS, then 1 build · 2 drop · 3 pyro · 4 wall of death · mouse wheel or [ ] volume · F leave · on foot: run off the front of the stage = STAGE DIVE (the crowd catches you and passes you over their heads; Space in the packed front rows lifts you too)',
     pad: 'GOD ▸ Spawn ▸ People ▸ Bassquake · INTERACT at the booth takes the decks · at the decks: SPECIAL1 (D-pad ←) drop · SPECIAL2 (→) pyro · SPECIAL3 (↑) wall of death · UP / DOWN (RT / LT) volume · INTERACT leave',
     phone: '☰ GOD ▸ Spawn ▸ People ▸ Bassquake · TAKE THE DECKS (context button at the booth) · at the decks the right column: DROP · PYRO · PIT · VOL+ · VOL− · the 🔊 BASSQUAKE chip: tap = the crane over the crowd, hold = DROP NOW',
   },
@@ -183,7 +184,7 @@ registerCodex({
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'bassquake [n] [here|at <place>] [night|dusk] [nocam] [vol N] · bassquake drop · bassquake build · bassquake volume <1..11> · bassquake pyro · bassquake pit · bassquake encore · ' +
+  'bassquake [n] [here|at <place>] [night|dusk] [nocam] [vol N] · bassquake dive (on foot to the stage lip: run off it) · bassquake drop · bassquake build · bassquake volume <1..11> · bassquake pyro · bassquake pit · bassquake encore · ' +
   'bassquake decks [off] · bassquake cam [off] · bassquake wreck tower|truss|tanks|booth · bassquake end · bassquake stats · T8-N11 Bassquake: an open-air festival on the flattest 400 m near the crosshair ' +
   '(or the place): a 70 m truss arch, six hanging line arrays + two delay towers, a 40 × 18 m LED wall showing a LIVE drone feed of YOU (NOW ON STAGE · your name; the kiss cam otherwise), ' +
   'barrier, ramps at both wings, pyro tanks, food trucks, flags, and n people (default 15 000, phones 4 000) bouncing on the beat of a 128 BPM set: 16-bar groove → 16-bar build → one silent beat → THE DROP ' +
@@ -202,6 +203,7 @@ registerAgentCommand(
     if (w === 'end' || w === 'off' || w === 'clear') return s.end();
     if (w === 'drop' || w === 'dropnow') return s.drop();
     if (w === 'build') return s.build();
+    if (w === 'dive' || w === 'stagedive') return s.stageDive();
     if (w === 'volume' || w === 'vol') {
       const n = Number(a[1]);
       if (!Number.isFinite(n)) return `bassquake: volume ${s.volume} (reach ${Math.round(reachOf(s.volume))} m)`;

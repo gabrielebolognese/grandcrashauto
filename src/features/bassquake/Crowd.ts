@@ -183,6 +183,19 @@ export class Crowd implements CrowdLike {
     }
   }
 
+  /** People standing in the 4 m cell of a site point (capped at 8; the 10 Hz grid). */
+  countAt(x: number, z: number): number {
+    const gi = Math.floor((x - GX0) / GC), gj = Math.floor((z - GZ0) / GC);
+    if (gi < 0 || gj < 0 || gi >= GN || gj >= GM) return 0;
+    let n = 0;
+    let i = this.head[gj * GN + gi];
+    while (i >= 0 && n < 8) {
+      n++;
+      i = this.next[i];
+    }
+    return n;
+  }
+
   private step(h: number): void {
     const t = this.t;
     const S = this.site;

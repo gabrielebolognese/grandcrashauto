@@ -62,7 +62,7 @@ export function dropPulse(S: BassquakeSystem, n: number): void {
         const tp = site.towerP[i];
         site.toWorld(tp.x, 3, tp.z - 6, _q);
         try {
-          D.apply({ position: _q, radius: reach, impulse: BQ.impulse11 * k11, kind: 'impact', source: 'bassquake.drop', skip: (h) => S.wreck.isStage(h), legacyEvent: i === 0 });
+          D.apply({ position: _q, radius: reach, impulse: BQ.impulse11 * k11, kind: 'impact', source: 'bassquake.drop', skip: (h) => S.wreck.isStage(h) });
         } catch {
           /* optional */
         }

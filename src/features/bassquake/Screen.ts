@@ -195,7 +195,7 @@ export class Screen {
       const x = SCREEN_W / 2 - TW * (c + 0.5), y = SCREEN_Y + TH * (r + 0.5);
       this.T.push({ state: 0, x, y, z: SCREEN_Z, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, hp: BQ.tileHp });
     }
-    this.cam = new THREE.PerspectiveCamera(42, SCREEN_W / SCREEN_H, 0.5, 420);
+    this.cam = new THREE.PerspectiveCamera(42, SCREEN_W / SCREEN_H, 0.5, 300);
     this.cam.name = 'bassquake.drone';
     site.root.add(this.tiles, this.cam);
     this.reset();

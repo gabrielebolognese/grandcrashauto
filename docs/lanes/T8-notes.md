@@ -1372,6 +1372,45 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (no wall prefab), toys / snow skip the F01 blast (dust / powder + radial knock). Nothing seen on screen (build rule):
     tune live in ?debug `clash.*`.
 
+- **T8-N11 Bassquake** (2026-12-17; no smoke run). `src/features/bassquake/` (feature 'bassquake', slot postVehicle; the
+  system IS `ctx.features.bassquake` = BassquakeApi; config `CONFIG.features.bassquake` = BQ). Command `bassquake`
+  (aliases rave / megafestival; plain `festival` is T8-N05's), spawnables `festival.bassquake|bassquakeNight|bassquake11`
+  (People), god World ▸ Bassquake, chip 🔊 BASSQUAKE n (tap crane cam, hold drop), places `bassquake.gate|pit|stage|decks|sky`,
+  target provider `bassquake`.
+  - `Site.ts`: ONE root group (scene child: the origin shifts it; NOTHING in the festival needs an originShift handler):
+    site frame x lateral, z toward the stage (stage front z 110, barrier 94, crowd 91..−158, gate −178), y from the window
+    mean. Flattest-window search (4 rings × 10). Lazy 8 m height grid (`ground()` ×0.85 levelled). Static merged mesh
+    (vc.flat) + InstancedMeshes truss / towers (6 hanging + 2 delay, pivot = hang point) / fences / trucks / tanks + booth
+    + flags/banner (canvas). `Piece` = rest matrix + live fall state, `writePiece` rotates about the pivot. Colliders:
+    deck + 3 ramps (wings + a centre runway) via `colliders.addStaticLocal`, built from the root's CURRENT pose.
+  - `Crowd.ts` + `CrowdRender.ts`: tide renderer re-cut (programs 'bq-far-v1' / 'bq-near-v1'), meshes are children of
+    the root (site-frame agents). GPU dance: `uBeat` (Set.vbeat) + `uEnergy` + `uHands` + `uNight` (phone light emissive);
+    styles jumper / swayer / filmer by seed. CPU states home/flee/ret/fly/lie/surf/pit/gone (10 Hz), 4 m grid (10 Hz),
+    `sweep()` (parting + hits), `radial()`, `frontRows()`, `openPit()`, surfers, `countAt()`. Ragdolled = gone 25–35 s then
+    back home. The drone pass turns the billboards to the drone (`Screen.onPass` → `feedPass`).
+  - `Set.ts`: real-time clock, bars COMMITTED 0.3 s ahead (sound look-ahead 0.25 s reads `phaseAt`); groove 16 → build 16
+    (last beat silent) → drop 8; `dropNow` (build's last 2 bars), `buildNow`, `stopBars` (scratched stop).
+  - `Drop.ts`: volume tiers (1–5 / 6–9 F02 medium no damage / 10–11 F02 huge + D01 impact per tower skipping the stage
+    owner + glass 400 m + alarm ring via `shockwave.alarm` events + front rows + slowMo + flash). `Show.ts`: beams / lasers
+    (ShaderMaterial instanced additive), dust ring, kit particles (flames glow pool, CO2 BILLOW/STEAM, confetti CHIP/LEAF).
+  - `Screen.ts`: 12×6 tiles (InstancedMesh + iTile), RT 256×112 HalfFloat at 10 Hz (shadow autoUpdate off, tiles hidden),
+    framings player / incoming (camera behind the wall) / moment / crowd (kiss cam); phones + low = visualiser.
+  - `Wreck.ts`: D01 targets (stage owner {bassquake:'stage'} vs field owner): towers (pendulum swing, chains snap, fall,
+    crush), truss legs (half the arch falls), tanks (D01 `explodes` = chain cook-off), booth (DJ ragdoll), LED wall
+    (hp ∞, hits knock tiles), trucks (tip + fire), fences. Kinematic falls, no bodies.
+  - `Extras.ts`: `Intruders` (5 Hz Rapier cuboid scan, ≤ 24 heavy dynamic bodies sweep the crowd), `StageDive` (Walker
+    carrier: off the stage over the pit / a jump in the pack = on the hands, bobbing on the beat).
+  - Decks: F through hooks in footPlayable (T1, marked) + HeroSystem.interact → `boardFrom`; at the decks
+    `game.blockInput('bassquake')` and RAW reads (isKeyDown 1-4 [ ] F Esc, padDown SPECIAL1-3 UP DOWN INTERACT, window
+    wheel), phone r1..r5 (visible only at the decks). DJ = C01 actor 'dance'.
+  - Audio: `src/audio/cine/BassquakeSounds.ts` = `IAudio.cineBassquake` (own 128 BPM sequencer, 8 panned channels, roar,
+    scratch, squeal, one-shots). F14: `MusicEngine.duck(owner, k)` (cached min) ducks the soundtrack within 1.5 km.
+  - DEVIATIONS: no F14 'festival' mood (the PA is its own diegetic sequencer, the soundtrack ducks); deck keys are raw
+    reads under blockInput, not registerAction (1–4 / [ ] are taken by hero forms / weapons); truss falls are ours (no
+    ctx.collapse); trucks tip as an animation (no ctx.props bodies); the encore uses Y10 `start('finale')` (not beat-synced
+    shells). Nothing seen on screen (build rule): tune in ?debug `bassquake.*`; if the LED image is mirrored flip `iTile`
+    columns in Screen; if beams point backwards check Show's cone rotateX.
+
 - **T8-N07 Human Tide** (2026-12-17, landed v1047 / v1054 / +; one smoke run: boots, no GLSL errors). `src/features/tide/`
   (feature 'tide', slot preVehicle, `ctx.features.tide` = TideApi; config `CONFIG.features.tide` = TIDE). Command is
   **`humantide`** (aliases horde / throng): plain `tide` belongs to O01's sea rise (src/features/water, T3).
