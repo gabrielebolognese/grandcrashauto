@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 696 · 2026-12-17
+Endpoint version: 697 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -796,7 +796,8 @@ blazing stars and the Milky Way at night, drifting dust motes. Weather: mostly c
 - **Salt basins**: blinding white crust 6–25 km across (raised polygon cracks), a **dead-straight road** down the middle
   (white edge lines, dashed yellow centre; at midday a **mirage** shimmers on the asphalt ahead of a driver, watery pools
 of sky that recede as you close in; the road network joins both ends, so the salt highway is a through route you can
-  reach by road) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
+  reach by road; it is a real **GPS / nav edge** between its two gates: map directions and `route` across a desert run
+  straight down the basin, with a "🧂 Route across the … salt flat: N km dead straight" toast) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
   whose pole sign's neon arrow buzzes and flickers at night. Ram a tanker into the pumps: the chain reaction walks on —
   the sign sparks and topples, the diner blows, then the motel.
 - **Open-pit mines**: 1.4 km wide, 7 terraced benches of 43 m (301 m deep), a spiral haul road with **yellow haul trucks**
@@ -833,7 +834,7 @@ of sky that recede as you close in; the road network joins both ends, so the sal
 | `mine blast [bench 1–6]` | `💥 blast line on bench 3 (172 m above the floor): 12 holes over 176 m in 6.4 s` |
 | `mine store` | `💥 the explosives store goes up (…) and takes the whole of bench 2 with it: 34 holes in ~3.1 s, then the wall slides onto the pit floor` |
 | `haboob` · `haboob 3` · `haboob now` · `haboob stop` (alias `sandwall`) | a wall of dust 1.5 km / 3 km / 450 m away rolling toward you (`haboob 2 90` = from the west, heading east) · dissolve it |
-| `salt` · `salt go` · `salt fly` · `salt info` (alias `saltflat`) | on the salt highway 1.2 km before the stop · a jumbo 300 m over the basin along the road · the basin |
+| `salt` · `salt go` · `salt fly` · `salt route` · `salt info` (alias `saltflat`) | on the salt highway 1.2 km before the stop · a jumbo 300 m over the basin along the road · `🧭 directions to the far end of the <name> salt highway 9.8 km NE · route 10.4 km …` (GPS ribbon down the whole basin road; salt highways within 24 km are nav edges) · the basin |
 | `ghosttown` · `ghosttown go` · `ghosttown fly` | `🏚️ on the salt highway 700 m before Rattlebone: the road IS its main street …` (a car facing the town) · a Viper 25 m up 2.5 km out, lined up with main street |
 | `ghosttown wreck` · `ghosttown info` | `🏚️ Rattlebone comes down: the barn first, then the false fronts one after another down main street, the water tower, the chapel last (slow-mo)` (~10 s; within 6 km) · how many buildings stand |
 | `tumbleweeds [n]` · `tumbleweeds off` (alias `tumbleweed`) | release n tumbleweeds upwind of you (≤ 20) |
@@ -843,7 +844,7 @@ Places (Teleport → Places): **Canyon · Arch Gauntlet** (`teleport canyon`), *
 **Salt basin** (`teleport salt`), **Ghost town · <name>** (`teleport ghost`), **Meteor crater** (`teleport crater`) — the nearest ones (searched from the red desert
 when you are far away). Targets: `fly viper target mine` · `target gauntlet` · `target motel` · `target saloon` (the ghost town).
 God → World → Desert: fly the Arch Gauntlet, Viper down the deepest canyon, mine blast, blow the explosives store,
-haboob, salt highway & motel, ghost town (drive main street / bring it down), tumbleweed storm.
+haboob, salt highway & motel, GPS route down the salt highway, ghost town (drive main street / bring it down), tumbleweed storm.
 State: `gca.json().features.desert` = `{ near, weight, mines, mineKm, blasts, storeGone, roads, stops, ghostTowns, ghostWrecked, haboob,
 haboobInside, tumbleweeds, hoodoos, gauntlet {threaded, of, seconds}, gauntletBest, lastRun }`;
 `features.world.biome === 'desert'` in the red desert.
@@ -856,6 +857,7 @@ Filmable scenes:
 - **Ghost town run**: `time 17:30; weather clear; ghosttown go; wait 3; gas; turbo on; wait 15` (straight down main street at full turbo; swerve into the false fronts).
 - **Domino street**: `time 18:00; ghosttown go; wait 3; cam orbit; ghosttown wreck; wait 14`.
 - **Sandstorm ghost town**: `weather sandstorm; ghosttown go; wait 4; gas; wait 12` (orange gale, ~120 m visibility, the false fronts loom out of the dust).
+- **GPS across the salt**: `time 12:00; weather clear; salt go; wait 2; salt route; gas; turbo on; wait 25` (the nav ribbon runs dead straight to the horizon over the white crust, mirage ahead).
 - **Motel chain**: `salt go; become trucks.tanker; gas; wait 40` — a tanker into the pumps at the stop.
 
 ### B06-rope · Jungle ravines & rope bridges
@@ -9351,6 +9353,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v697 · 2026-12-17:** The desert's salt highways are now real GPS/nav roads between their two gates: map directions and route across a desert run dead straight down the basin (with a toast). Try salt route (or GOD → World → Desert → GPS route down the salt highway).
 
 - **v696 · 2026-12-17:** Hold . (pad View+LB, phone ⏪ chip) and the live world runs backwards up to 20 s: wrecks fly back together, fireballs shrink, your car un-explodes; let go to branch from that instant while a gold echo replays the future you undid. Try: x; wait 2; rewind 3
 

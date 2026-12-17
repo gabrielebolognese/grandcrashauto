@@ -743,6 +743,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     [go|fly|wreck|info]`, place desert.ghost, targets ghost/ghosttown/saloon, 2 god buttons, Codex B05-ghost,
     state ghostTowns / ghostWrecked. CFG.ghost.
 
+- **B05-c salt highway = nav edge** (2026-12-17): `src/terrain/navGraphs.ts` (leaf registry: `registerNavGraph({ id,
+  version(), graph() })`, ABSOLUTE RoadGraph; Nav sums the versions in its graph signature) + T3 hook in src/nav/Nav.ts
+  (T2's: import + signature + sources, hw: true, ox/oz 0). `biome-desert/saltnav.ts` SaltNav (refreshed from the
+  desert scan every 1.5 s, even far from the desert): one 'street2' edge per live basin within `CFG.salt.navRadius`
+  24 km, gate a → gate b, points every 500 m at floorY, 120 km/h; the end nodes sit EXACTLY on the spur gates, so
+  NavGraph merges them (2 m, |dy| < 3) with the spur routes' gate nodes. Spurs of gates within `navKeep` 4.5 km kept
+  routed via `highways.ensureRoute` (Highways routes spurs ≤ 3 km and unregisters > 5.1 km: no thrash). A route that
+  runs ≥ 1.5 km down a salt road → toast once per destination × basin. `salt route` (pin at the far gate) + god button.
+  Other features can feed nav extra graphs through the same registry (A* edges with no Highways route).
+
 ## Gotchas
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
@@ -861,8 +871,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - **B05 follow-ups:** heat shimmer POST (postFx owner) not done (the salt road has its own mirage band); V04 drivable
   haul trucks are data only; `scripts/scenarios/b05.mjs` not written (user rule); F01 "orange dust skirts" explosion
   style; mine trucks are kinematic boxes (no wheels physics). S12 rocket = T5's (asked them to add biome 'desert' to
-  place.rocket and keep clear of basins / mines). The salt road between its two spur gates is still the painted strip
-  (not a nav-graph edge: A* routes stop at the gates). G10 is otherwise NOT built (only the sandstorm kind): blizzard /
+  place.rocket and keep clear of basins / mines). The salt road is a nav edge (B05-c) but NOT a Highways route: no R04
+  traffic on it, `drive road` doesn't find it, the far gate's onward roads exist only within the streaming radius.
+  G10 is otherwise NOT built (only the sandstorm kind): blizzard /
   thickFog / hail / moods / eclipse / the time page are still G10's.
 - **W05 follow-ups:** near band is still one InstancedMesh per landmark type (≤ 2.5 km: few). `landmark random` beyond
   30 km computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line /

@@ -15,6 +15,7 @@ import { Ribbon } from './Ribbon';
 import { Route, type TurnDir } from './Route';
 import { TurnCard } from './TurnCard';
 import { len2 } from '../core/math';
+import { navGraphSources, navGraphsVersion } from '../terrain/navGraphs'; // T3 hook (B05-c): salt highways in A*
 
 type NextTurn = { direction: TurnDir; distance: number };
 
@@ -488,7 +489,8 @@ export class Nav implements INav {
     } catch {
       hw = 'x';
     }
-    return `${r?.nodes?.length ?? 0}|${r?.edges?.length ?? 0}|${hw}`;
+    // T3 hook (B05-c): extra graphs (salt highways between their spur gates) rebuild the graph when they change
+    return `${r?.nodes?.length ?? 0}|${r?.edges?.length ?? 0}|${hw}|${navGraphsVersion()}`;
   }
 
   /** (Re)build the combined graph if the sources changed (at most once per `minInterval` s while a graph exists). */
@@ -506,6 +508,15 @@ export class Nav implements INav {
       if (hg && hg.nodes?.length) sources.push({ graph: hg, ox: o.x, oz: o.z, hw: true });
     } catch {
       /* highways not ready */
+    }
+    // T3 hook (B05-c): extra network graphs in ABSOLUTE coords (salt highways: their ends merge with the spur gates)
+    for (const s of navGraphSources()) {
+      try {
+        const g = s.graph();
+        if (g && g.nodes.length) sources.push({ graph: g, ox: 0, oz: 0, hw: true });
+      } catch (err) {
+        console.error(`[nav] graph source ${s.id} failed`, err);
+      }
     }
     const t0 = performance.now();
     try {

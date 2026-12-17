@@ -42,6 +42,7 @@ import { SaltRoad, SaltStop, basinName, mirageMaterial, neonMaterial } from './s
 import { Tumbleweeds } from './tumbleweed';
 import { DesertWind } from './sound';
 import { GhostTown, ghostLampMaterial, ghostTownOf } from './ghosttown';
+import { SaltNav } from './saltnav';
 
 const NAME = 'desert';
 const MIX = newBiomeMix();
@@ -91,6 +92,8 @@ class Desert implements FeatureSystem {
   readonly haboob: Haboob;
   readonly run: GauntletRun;
   readonly wind: DesertWind;
+  /** B05-c: the salt highways as nav-graph edges between their spur gates */
+  readonly saltNav: SaltNav;
   near = false;
   here01 = 0;
   private nearT = 0;
@@ -118,6 +121,7 @@ class Desert implements FeatureSystem {
     this.tumble = new Tumbleweeds(ctx);
     this.haboob = new Haboob(ctx);
     this.wind = new DesertWind(ctx);
+    this.saltNav = new SaltNav(ctx);
     this.run = new GauntletRun(
       ctx,
       () => this.save?.data.gauntletBest ?? 0,
@@ -263,6 +267,7 @@ class Desert implements FeatureSystem {
   private scan(fx: number, fz: number): void {
     if (this.hidden) return;
     const seed = CONFIG.game.seed;
+    this.saltNav.refresh(fx, fz, CFG.on);
     // mines within view (desert-dominant centres only)
     if (this.near) {
       for (const M of minesNear(fx, fz, CFG.mine.view + 400, seed)) {
@@ -430,6 +435,7 @@ class Desert implements FeatureSystem {
     this.towns.clear();
     this.tumble.clear();
     this.haboob.stop();
+    this.saltNav.refresh(0, 0, false);
   }
 
   /** Slow-mo + a toast for the big moments within 2 km of the camera. */
@@ -688,6 +694,7 @@ class Desert implements FeatureSystem {
     this.haboob.dispose();
     this.wind.dispose();
     this.run.dispose();
+    this.saltNav.dispose();
     if (this.hawks) {
       this.hawks.removeFromParent();
       this.hawks.geometry.dispose();
@@ -699,6 +706,12 @@ class Desert implements FeatureSystem {
 }
 
 /** Distance from a point to a basin's road segment (ABSOLUTE). */
+/** Length (m) of a nav route polyline. */
+function routeLen(r: readonly THREE.Vector3[]): number {
+  let L = 0;
+  for (let i = 1; i < r.length; i++) L += r[i].distanceTo(r[i - 1]);
+  return L;
+}
 function segDist(x: number, z: number, B: SaltBasin): number {
   const L = B.a * 0.7;
   const dx = x - B.cx;
@@ -918,6 +931,16 @@ registerAgentCommand(
     const name = basinName(B);
     const h = headingOf(B.ux, B.uz);
     if (sub === 'list' || sub === 'info') return `🧂 ${name} salt basin ${km(len2(B.cx - p.x, B.cz - p.z))} ${compass(B.cx - p.x, B.cz - p.z)} · ${km(B.a * 2)} × ${km(B.b * 2)} of white crust, a dead-straight road ${km(B.a * 1.4)} long (${h}°) · the ${name} stop: gas station, diner, motel`;
+    if (sub === 'route' || sub === 'nav') {
+      // B05-c: directions to the far end of the nearest salt highway (A* runs down the basin road, a nav edge)
+      const fe = S.saltNav.farEnd(p.x, p.z);
+      const nav = ctx.nav as unknown as { setPin?(ax: number, az: number): { id: string } };
+      if (!fe) return `error: no salt highway within ${km(CFG.salt.navRadius)} (salt go first)`;
+      if (!nav.setPin) return 'error: the nav has no pins';
+      ctx.nav.setDestination(nav.setPin(fe.x, fe.z).id);
+      const L = ctx.nav.route ? routeLen(ctx.nav.route) : 0;
+      return `🧭 directions to the far end of the ${basinName(fe.B)} salt highway ${km(len2(fe.x - p.x, fe.z - p.z))} ${compass(fe.x - p.x, fe.z - p.z)}${L > 0 ? ` · route ${km(L)}` : ' · no road route yet (drive toward it)'} · the road across the basin is a real nav edge between its two gates`;
+    }
     if (sub === 'fly') {
       const r = ctx.commands.exec(`fly jumbo at ${Math.round(B.cx)} ${Math.round(B.cz)} agl 300 heading ${h}`);
       return `${r}\n🧂 a jumbo 300 m over the ${name} salt basin, along its road`;
@@ -929,7 +952,7 @@ registerAgentCommand(
     const r = groundAt(ctx, 'desert.salt', `${name} salt flat`, '🧂', x, z, h);
     return r.startsWith('error') ? r : `🧂 on the salt highway across the ${name} basin, the stop (gas station, diner, motel) 1.2 km ahead · floor it`;
   },
-  'salt [go|fly|info] · the salt basin of the red desert: blinding white crust 6–25 km across, a dead-straight road down the middle and a lonely stop halfway (S07 gas station: a tanker into the pumps walks the fire into the diner and the motel; the neon sign buzzes at night) · go = on the road 1.2 km before the stop · fly = a jumbo 300 m over the basin',
+  'salt [go|fly|route|info] · the salt basin of the red desert: blinding white crust 6–25 km across, a dead-straight road down the middle and a lonely stop halfway (S07 gas station: a tanker into the pumps walks the fire into the diner and the motel; the neon sign buzzes at night) · go = on the road 1.2 km before the stop · fly = a jumbo 300 m over the basin · route = GPS directions to the far end of the nearest salt highway (the road between its two gates is a nav edge: every A* route across a desert can take it)',
   { feature: NAME, aliases: ['saltflat'] },
 );
 
@@ -1014,6 +1037,8 @@ registerAgentState(NAME, (ctx) => {
     blasts: M?.blasts ?? 0,
     storeGone: M?.storeGone ?? false,
     roads: S.roads.size,
+    saltNavEdges: S.saltNav.edges,
+    saltSpursKept: S.saltNav.ensured,
     stops: S.stops.size,
     ghostTowns: [...S.towns.values()].filter((t) => t.built).length,
     ghostWrecked: [...S.towns.values()].reduce((a, t) => a + t.wrecked, 0),
@@ -1107,6 +1132,7 @@ for (const it of [
   { id: 'store', label: 'Mine: blow the explosives store', icon: '🧨', cmd: 'mine store' },
   { id: 'haboob', label: 'Haboob! (wall of dust)', icon: '🌪️', cmd: 'haboob' },
   { id: 'salt', label: 'Salt highway & motel', icon: '🧂', cmd: 'salt go' },
+  { id: 'saltRoute', label: 'GPS route down the salt highway', icon: '🧭', cmd: 'salt route' },
   { id: 'ghost', label: 'Ghost town: drive main street', icon: '🏚️', cmd: 'ghosttown go' },
   { id: 'ghostWreck', label: 'Ghost town: bring it down', icon: '💥', cmd: 'ghosttown wreck' },
   { id: 'tumble', label: 'Tumbleweed storm', icon: '🌾', cmd: 'tumbleweeds 12' },

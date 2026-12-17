@@ -66,6 +66,11 @@ export const CFG = defineFeatureConfig('desert', {
     stop: 2600,
     stopDrop: 3400,
     buildingHp: 380,
+    /** B05-c · nav: salt highways within `navRadius` m of you are nav-graph edges between their spur gates (A* runs
+     * across the basin at `navKmh`); the gate spurs within `navKeep` m stay routed (Highways streams them within 3 km). */
+    navRadius: 24000,
+    navKmh: 120,
+    navKeep: 4500,
   },
   gauntlet: {
     /** The run: a pass counts below the crown within this share of the span. Slow-mo on the last arch. */
