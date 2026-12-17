@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1097 · 2026-12-17
+Endpoint version: 1098 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1360,7 +1360,19 @@ horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostl
   headlights on plus two headlight flares that read to the horizon (at night: two stars on the mirror racing at you);
   within ~360 m it becomes the real AI vehicle. The last 70 m of a fast closing go slow-mo.
 
+- **Salt shatter**: any blast ≥ 10 m on the flats cracks the crust — up to 24 hexagon plates (2–5 m, white tops,
+  grey edges) flip up out of the crater, tumble and clatter down around it (reflected in the mirror while they fly),
+  a white salt-dust ring rolls out, and the crater stays on the mirror as a ragged pattern of missing plates over dark
+  wet mud (up to 8 craters, ~4 min each). The joust's tanker fireball does it too.
+- **The mirage city**: around noon on dry days a shimmering city floats on the horizon ~15 km ahead — pale blue-lilac
+  towers with their upside-down twin wobbling under them and a hot shimmering line between. Drive or fly at it: it
+  thins out and is gone by 3 km. One time in five something was really there: a lone 180 m art-deco tower stands on the
+  salt where the city was (solid; a 12 m+ blast at its foot topples it in a long dust wall).
+
 Commands:
+- `saltflats crack [r]` — a r m blast (10–60, default 22) ahead of you: the crust shatters.
+- `mirage [on|tower|off]` — a mirage city on the horizon now (90 s, whatever the clock); `tower` = the lone tower 1.5 km
+  ahead; `off` clears.
 - `joust [tanker|bus|jumbo] [km]` — start a joust (default 4 km); off the strip it takes you to the start gate first
   and starts on arrival. `joust stop` cancels, `joust info` = state + how many jousts / impacts.
 - `biome go saltflats` — teleport onto the flats (facing outward).
@@ -1369,13 +1381,17 @@ Commands:
 - `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
   strip, your best 20 km and top speed.
 - Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target words: `speedstrip` / `speed strip` (km 10).
-- God → World → Salt flats: Speed Strip start gate · Joust: fuel tanker / school bus / jumbo · Mirror salt flats.
+- God → World → Salt flats: Speed Strip start gate · Joust: fuel tanker / school bus / jumbo · Mirage city · Crack the
+  salt crust · Mirror salt flats.
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
-`{ near, weight, level, joust: { kind, phase, speedKmh } | null, jousts, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
+`{ near, weight, level, joust: { kind, phase, speedKmh } | null, jousts, shatter: { plates, craters, blasts },
+mirage: { on, shown, tower, towerFallen }, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
 (the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
 Filmable scenes:
+- **"Crust shatter"**: `time 16:00; weather clear; speedstrip go; gas; wait 3; saltflats crack 30; cam director; wait 6`.
+- **"Mirage"**: `time 12:30; weather clear; biome go saltflats; mirage; cam chase; gas; wait 15`.
 - **"Mirror joust"**: `time 18:45; weather clear; speedstrip go; turbo on; gas; joust tanker; cam director; wait 20`.
 - **"Strip run at sunset"**: `time 18:45; weather clear; speedstrip go; turbo on; gas; cam chase; wait 25`.
 - **"Floating in stars"**: `time 23:30; weather clear; speedstrip go; gas; cam chase; wait 10`.
@@ -14372,6 +14388,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1098 · 2026-12-17:** B11: blasts on the mirror salt flats crack the crust into flipping hexagon plates and leave dark wet craters on the mirror; at noon a mirage city shimmers on the horizon and fades as you approach (1 in 5 hides a real tower). Try: saltflats crack 30, or mirage.
 
 - **v1097 · 2026-12-17:** Z10: an auto quality governor keeps live play at the target fps by trimming far crowds, far view, effects, shadow map, street lights and bloom one step at a time (never during a big blast near you, never in recordings). Settings → Graphics → Auto quality; commands quality auto on|off, quality governor.
 

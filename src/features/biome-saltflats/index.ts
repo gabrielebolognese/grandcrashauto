@@ -22,6 +22,8 @@ import { CFG } from './config';
 import { SpeedStrip, clock, distToStrip, gateU, headingOf } from './strip';
 import { MirrorReflection } from './reflect';
 import { JoustSystem, type JoustKind } from './joust';
+import { SaltShatter } from './shatter';
+import { Mirage } from './mirage';
 
 const NAME = 'saltflats';
 const _f = new THREE.Vector3();
@@ -47,6 +49,8 @@ export class SaltFlats implements FeatureSystem {
   strip: SpeedStrip | null = null;
   reflect: MirrorReflection | null = null;
   joust: JoustSystem | null = null;
+  shatter: SaltShatter | null = null;
+  mirage: Mirage | null = null;
   /** a joust asked for while a teleport runs: starts once you're on the strip */
   pendingJoust: { kind: JoustKind; dist: number; t: number } | null = null;
   save: { data: SaltSave; update(fn: (d: SaltSave) => void): void } | null = null;
@@ -66,6 +70,8 @@ export class SaltFlats implements FeatureSystem {
     S.onBest = (t) => this.save?.update((d) => (d.stripBest = t));
     this.reflect = new MirrorReflection(ctx);
     this.joust = new JoustSystem(ctx, S);
+    this.shatter = new SaltShatter(ctx);
+    this.mirage = new Mirage(ctx);
     this.unsub.push(ctx.events.on('originShift', () => this.strip?.place()));
   }
 
@@ -125,6 +131,8 @@ export class SaltFlats implements FeatureSystem {
     const speed = ctx.game.mode === 'car' ? Math.abs(ctx.vehicle.state.speed) : 0;
     S.update(dt, p.x, p.z, speed);
     this.joust?.update(dt, p.x, p.z, p.y);
+    this.shatter?.update(dt);
+    this.mirage?.update(dt, this.weight);
     const pj = this.pendingJoust;
     if (pj) {
       pj.t -= ctx.engine.realDt;
@@ -174,6 +182,10 @@ export class SaltFlats implements FeatureSystem {
     this.reflect = null;
     this.joust?.dispose();
     this.joust = null;
+    this.shatter?.dispose();
+    this.shatter = null;
+    this.mirage?.dispose();
+    this.mirage = null;
   }
 }
 
@@ -232,9 +244,33 @@ function stripGo(ctx: GameContext, s: Strip, as: string | null, back = 150, then
 
 registerAgentCommand(
   'saltflats',
-  (_args, _raw, ctx) => {
+  (args, _raw, ctx) => {
     const S = sys;
     if (!S) return 'error: the salt flats module is not running';
+    if ((args[0] ?? '').toLowerCase() === 'crack') {
+      // a blast ahead of you: the crust shatters into hex plates (and everything else a blast does)
+      const r = Math.max(10, Math.min(60, Number(args[1]) || 22));
+      let yaw = 0;
+      try {
+        yaw = ctx.control.handoff().yaw;
+      } catch {
+        /* none */
+      }
+      const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+      const ahead = r * 2 + 25;
+      const o = ctx.origin.offset;
+      const x = f.x + Math.sin(yaw) * ahead;
+      const z = f.z + Math.cos(yaw) * ahead;
+      const y = S.levelAt(x + o.x, z + o.z) + 1;
+      const pos = new THREE.Vector3(x, y, z);
+      if (ctx.damage) ctx.damage.apply({ position: pos, radius: r, impulse: r * 220, kind: 'explosion', source: 'saltflats.crack', legacyEvent: true });
+      else {
+        ctx.fx.explosion(pos, Math.max(1, r / 8));
+        S.shatter?.crack(x + o.x, z + o.z, y - 1, r);
+      }
+      const on = (ctx.terrain?.biomeWeightNear?.('saltflats', 3000) ?? 0) > 0.3;
+      return on ? `💥 a ${r} m blast ${Math.round(ahead)} m ahead: the salt crust shatters into hexagon plates, a dark wet crater stays on the mirror` : `💥 a ${r} m blast ${Math.round(ahead)} m ahead (the crust only shatters on the mirror salt flats: biome go saltflats)`;
+    }
     const p = S.here();
     const w = ctx.terrain?.biomeWeightNear?.('saltflats', 3000) ?? 0;
     const lv = S.levelAt(p.x, p.z);
@@ -244,10 +280,11 @@ registerAgentCommand(
       `🪞 salt-flat weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go saltflats: ring 2, due east)'} · mirror level here ${lv.toFixed(2)} m`,
       s ? `Speed Strip ${km(distToStrip(s, p.x, p.z))} ${compass(s.cx - p.x, s.cz - p.z)} · runs ${headingOf(s.ux, s.uz)}° · ${st?.strip?.id === s.id ? 'built' : 'not built yet'}` : 'no Speed Strip within 60 km (speedstrip go finds the nearest)',
       `strip best ${st?.best ? clock(st.best) : '—'} · top speed ${st?.topKmh ?? 0} km/h`,
-      'commands: speedstrip go [car|<playable>] · speedstrip info · joust [tanker|bus|jumbo] · biome go saltflats',
+      `crust cracked ${S.shatter?.count ?? 0}× (plates flying / lying ${S.shatter?.stats.plates ?? 0}) · mirage ${S.mirage?.active ? 'ON' : 'off'}${S.mirage?.towerAt ? ' · a lone tower stands where one was' : ''}`,
+      'commands: speedstrip go [car|<playable>] · speedstrip info · joust [tanker|bus|jumbo] · mirage · saltflats crack [r] · biome go saltflats',
     ].join('\n');
   },
-  'saltflats · the B11 status: salt-flat weight around you, the mirror plane level, the nearest Speed Strip, your best 20 km and top speed',
+  'saltflats [crack [r]] · the B11 status: salt-flat weight around you, the mirror plane level, the nearest Speed Strip, your best 20 km and top speed, cracked crust, the mirage · crack = a r m (10–60, default 22) blast ahead of you: on the salt flats the crust shatters into flipping hexagon plates and leaves a dark wet crater pattern on the mirror',
   { feature: NAME, aliases: ['mirrorflats'] },
 );
 
@@ -319,6 +356,35 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'mirage',
+  (args, _raw, ctx) => {
+    const M = sys?.mirage;
+    if (!M || !sys) return 'error: the salt flats module is not running';
+    const a0 = (args[0] ?? 'on').toLowerCase();
+    if (a0 === 'off' || a0 === 'clear') {
+      M.removeTower();
+      M.ax = NaN;
+      return '🌆 mirage cleared';
+    }
+    if (a0 === 'tower') {
+      let yaw = 0;
+      try {
+        yaw = ctx.control.handoff().yaw;
+      } catch {
+        /* none */
+      }
+      const p = sys.here();
+      M.placeTower(p.x + Math.sin(yaw) * 1500, p.z + Math.cos(yaw) * 1500);
+      return '🗼 a lone 180 m tower stands on the salt 1.5 km ahead (a 12 m+ blast at its foot topples it)';
+    }
+    const w = ctx.terrain?.biomeWeightNear?.('saltflats', 3000) ?? 0;
+    return M.force() + (w > 0.3 ? '' : ' (best seen on the mirror salt flats: biome go saltflats)');
+  },
+  'mirage [on|tower|off] · B11 the mirage city: a shimmering skyline with its upside-down twin floats on the horizon ~15 km ahead (on the salt flats it appears by itself around noon on dry days); fly or drive at it and it fades out by 3 km — one in five hides a real lone 180 m tower (solid; a 12 m+ blast at its foot topples it) · tower = put that tower 1.5 km ahead now · off = clear',
+  { feature: NAME },
+);
+
 // ─────────────────────────────── state ───────────────────────────────
 
 registerAgentState(NAME, (ctx) => {
@@ -334,6 +400,8 @@ registerAgentState(NAME, (ctx) => {
     level: Math.round(S.levelAt(p.x, p.z) * 100) / 100,
     joust: S.joust?.j ? { kind: S.joust.j.kind, phase: S.joust.j.phase, speedKmh: Math.round(S.joust.j.speed * 3.6) } : null,
     jousts: S.joust?.count ?? 0,
+    shatter: S.shatter?.stats ?? null,
+    mirage: S.mirage ? { on: S.mirage.active, shown: S.mirage.shown, tower: !!S.mirage.towerAt, towerFallen: (S.mirage.towerAt?.fallen ?? -1) >= 1 } : null,
     reflection: S.reflect ? { on: S.reflect.active, calls: S.reflect.calls, ms: Math.round(S.reflect.ms * 100) / 100 } : null,
     strip: s
       ? {
@@ -409,6 +477,8 @@ for (const it of [
   { id: 'joust', label: 'Joust: fuel tanker head-on', icon: '⚔️', cmd: 'joust tanker' },
   { id: 'joustBus', label: 'Joust: school bus head-on', icon: '🚸', cmd: 'joust bus' },
   { id: 'joustJumbo', label: 'Joust: jumbo skimming the mirror', icon: '✈️', cmd: 'joust jumbo' },
+  { id: 'mirage', label: 'Mirage city on the horizon', icon: '🌆', cmd: 'mirage' },
+  { id: 'crack', label: 'Crack the salt crust (blast ahead)', icon: '💥', cmd: 'saltflats crack 25' },
   { id: 'flats', label: 'Mirror salt flats', icon: '🪞', cmd: 'biome go saltflats' },
 ]) {
   registerGodItem({
