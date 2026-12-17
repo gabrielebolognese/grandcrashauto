@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 777 · 2026-12-17
+Endpoint version: 778 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10381,6 +10381,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v778 · 2026-12-17:** Skydiving from space now falls with no drag above 15 km (peak ~540 m/s), then the air thickens smoothly and brakes you through Mach 1 with a sonic boom. Try: command 'space jump'.
 
 - **v777 · 2026-12-17:** In the Voxel lands the sun and moon are squares, the sky bands into 8 flat colour steps at sunset, clouds become stacks of cubes and lightning comes down as stepped pixel bolts. Try: biome go voxel agl 120; time 19.2.
 

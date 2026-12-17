@@ -2,19 +2,22 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
-import { approach, clamp, dampAngle, len2, len3 } from '../../core/math';
+import { approach, clamp, dampAngle, len2, len3, smoothstep } from '../../core/math';
 import type { ControlState } from '../../core/Input';
 import type { AvatarHandle, GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { PlaneTypeId } from '../../plane/types';
 import type { Walker, WalkerFallHook } from '../../walk/Walker';
 import { BECOME } from '../become/config';
+import { airRatio } from '../spacejump/air';
 import { CanopyKit } from './Canopy';
 import { SKY } from './config';
 import { Formation } from './Formation';
 import { HIP, bodyMatrix, canopyPose } from './pose';
 import { Streaks } from './Streaks';
 import type { SkyPhase, SkydiveApi } from './types';
+
+const AIR_3KM = airRatio(3000);
 
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -450,20 +453,26 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
     return true;
   }
 
-  /** Air density factor at absolute height y: 1 below 3 km, 0 above thinAir (a space jump falls without drag). */
+  /**
+   * Air density factor at absolute height y (1 = the sea-level tuning). Below 3 km: 1 (every normal jump). Above: the
+   * shared Y07 air model ρ(h)/ρ(3 km) (e^(−h / 8,500)). Above thinAir: 0 (a space jump falls without drag to ~540 m/s),
+   * faded in over thinAirFade m so the thickening air bites smoothly (the Mach-1 crossing below 15 km).
+   */
   private rho(y: number): number {
-    const top = SKY.freefall.thinAir;
+    const F = SKY.freefall;
     if (y <= 3000) return 1;
-    if (y >= top) return 0.02;
-    return Math.max(0.02, 1 - (y - 3000) / (top - 3000));
+    if (y >= F.thinAir) return 0;
+    return (airRatio(y) / AIR_3KM) * (1 - smoothstep(F.thinAir - F.thinAirFade, F.thinAir, y));
   }
 
   private freefall(dt: number, wv: THREE.Vector3, moveX: number, moveY: number, dive: boolean, g: number, rho: number, yaw: number): void {
     const F = SKY.freefall;
     this.diveK = approach(this.diveK, dive ? 1 : 0, dt * 1.6);
-    const k = F.drag * rho * (1 + (F.diveDrag - 1) * this.diveK) * (this.flailT > 0 ? 0.92 : 1);
+    let k = F.drag * rho * (1 + (F.diveDrag - 1) * this.diveK) * (this.flailT > 0 ? 0.92 : 1);
     wv.y -= g * dt;
     const sp = wv.length();
+    // re-entering thick air from a space jump: brake at ≤ maxDragG (no 20 g wall at 540 m/s)
+    if (rho < 1 && sp > 1) k = Math.min(k, (F.maxDragG * g) / (sp * sp));
     wv.multiplyScalar(1 / (1 + k * sp * dt));
     // body flight: accelerate along the input (camera frame) up to the tracking speed
     const fx = Math.sin(yaw), fz = Math.cos(yaw);

@@ -14,7 +14,9 @@ export const SKY = defineFeatureConfig('skydive', {
     trackSide: 11, // m/s sideways / back
     flailS: 2, // s of tumbling after a violent exit (> flailSpeed m/s relative wind)
     flailSpeed: 38,
-    thinAir: 15000, // m: no drag above this (space jump), full drag below 3 km
+    thinAir: 15000, // m: no drag above this (space jump: ~540 m/s from 30 km), e^(−h/8,500) air below, full drag below 3 km
+    thinAirFade: 2500, // m below thinAir over which the drag fades in
+    maxDragG: 4, // × g: cap of the drag braking (a space jump slows from ~540 m/s in ~10 s, crossing Mach 1 near 12 km)
   },
   wingsuit: {
     openS: 0.6,

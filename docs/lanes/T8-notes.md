@@ -725,6 +725,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     canopy is upside down / backwards, check `point()` in Canopy.ts (LE at +Z, arc top at origin); membranes in
     `buildMembrane` are guessed from the skydive clip's hand/feet positions. Not built: Y07 space jump entry, P01
     ejection seat, reset (R) back to the last vehicle mode (R = foot reset), helmet-cam canopy framing tweaks.
+  - Thin air (2026-12-17, ask from T5 for Y07): `rho(y)` = 1 below 3 km, `airRatio(y) / airRatio(3 km)` (Y07's shared
+    `spacejump/air.ts`, e^(−h/8,500)) above, 0 above `freefall.thinAir` 15 km (space jump free-falls to ~540 m/s),
+    smoothstep fade-in over `thinAirFade` 2.5 km; freefall drag braking capped at `maxDragG` 4 g above 3 km (no 20 g
+    wall at 15 km). Y07 fires the Mach-1 boom itself below 15 km.
 
 - **F09 huge water impacts** (2026-12-17, landed v610 + slice B). Two halves:
   - fx half (`src/fx/water/`, exists even with ?no=waterfx): `config.ts` = `CONFIG.features.waterfx` (= WFX; meteors
