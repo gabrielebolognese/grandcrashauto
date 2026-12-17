@@ -449,12 +449,11 @@ export class SummitSlabs {
 
   /** World restore: every slab goes. */
   clear(): void {
-    const W = this.ctx.physics.world;
     for (const run of this.runs) {
       for (const s of run.slabs) {
         if (s.body) {
           try {
-            W.removeRigidBody(s.body);
+            this.ctx.physics.removeBody(s.body);
           } catch {
             /* already gone */
           }

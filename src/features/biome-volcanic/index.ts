@@ -21,6 +21,7 @@ import { noiseFor } from '../../terrain/gen/noise';
 import { riverNearSteps, type RiverHit } from '../../terrain/gen/river';
 import { fissureAt, type VolcanoPhase } from '../../terrain/gen/volcano';
 import { FissureCurtains } from './fissures';
+import { GeothermalPlant } from './geothermal';
 import { LavaContact, type LavaProvider, type LavaStats } from './lava';
 import { AshPlumes } from './plumes';
 import { SummitSlabs } from './summit';
@@ -93,6 +94,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   plumes: AshPlumes | null = null;
   readonly summit: SummitSlabs;
   fissures: FissureCurtains | null = null;
+  readonly geo: GeothermalPlant;
   /** a fissure to tear open after a teleport (s left, length) */
   private pendingFissure: { t: number; len: number } | null = null;
   /** registered volcanoes within 15 km of the focus (2 Hz) */
@@ -117,6 +119,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   constructor(private ctx: GameContext) {
     this.lava = new LavaContact(ctx);
     this.summit = new SummitSlabs(ctx);
+    this.geo = new GeothermalPlant(ctx, this.registry);
   }
 
   init(): void {
@@ -124,6 +127,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.plumes = new AshPlumes(ctx, (ax, az, r) => this.registry.near(ax, az, r));
     this.fissures = new FissureCurtains(ctx, this.lava);
     this.summit.warm();
+    this.geo.warm();
     this.unsubs.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
@@ -291,6 +295,11 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.plumes?.update(dt);
     this.summit.update(dt);
     this.fissures?.update(dt);
+    try {
+      this.geo.update(dt, this.nearList[0] ?? null, fx, fz);
+    } catch (err) {
+      reportError('[volcanoes] geothermal failed', err);
+    }
     if (this.pendingFissure && (this.pendingFissure.t -= ctx.engine.realDt) <= 0) {
       const len = this.pendingFissure.len;
       this.pendingFissure = null;
@@ -478,6 +487,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     const bz = rec.az + Math.sin(br) * bd;
     out.push({ id: 'volcano.base', name: `Volcano foot · ${rec.name}`, icon: '⛰️', category: 'biome', feature: NAME, ax: bx, az: bz, ring: 1, blurb: 'the black plains under the cone, facing the summit', arrive: { agl: 0.5, heading: headingTo(bx, bz, rec.ax, rec.az) } });
     if (this.river && this.river.forId === rec.id) out.push({ id: 'volcano.river', name: 'Lava river', icon: '🔥', category: 'biome', feature: NAME, ax: this.river.x, az: this.river.z, ring: 1, blurb: 'molten rock winding to the sea: push a car in', arrive: { agl: 2, heading: this.river.heading } });
+    const plant = this.geo.siteOf(rec);
+    if (plant) out.push({ id: 'volcano.geothermal', name: plant.name, icon: '🏭', category: 'biome', feature: NAME, ax: plant.ax + Math.cos(plant.yaw) * 160, az: plant.az - Math.sin(plant.yaw) * 160, ring: 1, blurb: 'cooling towers, a turbine hall and 2 km of steam pipe: burst it', arrive: { agl: 1, heading: headingTo(plant.ax + Math.cos(plant.yaw) * 160, plant.az - Math.sin(plant.yaw) * 160, plant.ax, plant.az) } });
     if (this.fissure && this.fissure.forId === rec.id) out.push({ id: 'volcano.fissure', name: 'Glowing fissure', icon: '🌋', category: 'biome', feature: NAME, ax: this.fissure.x, az: this.fissure.z, ring: 1, blurb: 'a crack full of lava: a big bomb tears it open', arrive: { agl: 1, heading: this.fissure.heading } });
     return out;
   }
@@ -500,6 +511,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.registry.restoreAll();
     this.summit.clear();
     this.fissures?.clear();
+    this.geo.restore();
     this.lava.clear();
     this.belowId = '';
     this.nearT = 0;
@@ -518,6 +530,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       lava: this.lava.stats() as LavaStats,
       plumes: this.plumes?.info2() ?? null,
       fissures: { open: this.fissures?.curtains.length ?? 0, opened: this.fissures?.opened ?? 0 },
+      geothermal: this.geo.stats(),
       summit: this.summit.runs.map((r) => ({ id: r.id, t: Math.round(r.t), sliding: r.slabs.filter((s) => !s.done).length })),
     };
   }
@@ -531,6 +544,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.summit.dispose();
     this.fissures?.dispose();
     this.fissures = null;
+    this.geo.drop();
   }
 }
 
@@ -565,7 +579,8 @@ function volcanoesCmd(args: string[]): string {
 function goVolcano(S: Volcanoes, ctx: GameContext, kind: string, rest: string[]): string {
   const rec = S.focusVolcano();
   if (!rec) return 'error: no volcano found';
-  const id = kind === 'air' ? 'volcano.air' : kind === 'base' || kind === 'foot' ? 'volcano.base' : kind === 'river' || kind === 'lava' ? 'volcano.river' : kind === 'fissure' ? 'volcano.fissure' : 'volcano.rim';
+  const id = kind === 'air' ? 'volcano.air' : kind === 'base' || kind === 'foot' ? 'volcano.base' : kind === 'river' || kind === 'lava' ? 'volcano.river' : kind === 'fissure' ? 'volcano.fissure' : kind === 'geothermal' || kind === 'plant' ? 'volcano.geothermal' : 'volcano.rim';
+  if (id === 'volcano.geothermal' && !S.geo.siteOf(rec)) return 'error: no geothermal plant at ' + rec.name;
   if (id === 'volcano.river' && (!S.river || S.river.forId !== rec.id)) return 'error: still looking for a lava river near ' + rec.name + ' (try again in a second)';
   if (id === 'volcano.fissure' && (!S.fissure || S.fissure.forId !== rec.id)) return 'error: no fissure found near ' + rec.name;
   const r = ctx.commands.exec(`teleport ${id}${rest.length ? ' ' + rest.join(' ') : ''}`);
@@ -586,7 +601,7 @@ function volcanoCmd(args: string[], _raw: string, ctx: GameContext): string {
       return volcanoesCmd(args.slice(1));
     case 'go':
     case 'goto': {
-      const kinds = ['rim', 'air', 'base', 'foot', 'river', 'lava', 'fissure'];
+      const kinds = ['rim', 'air', 'base', 'foot', 'river', 'lava', 'fissure', 'geothermal', 'plant'];
       const kind = args[1] && kinds.includes(args[1]) ? args[1] : 'rim';
       const rest = args.slice(args[1] && kinds.includes(args[1]) ? 2 : 1);
       return goVolcano(S, ctx, kind, rest);
@@ -650,6 +665,24 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'geothermal',
+  (args) => {
+    const S = sys;
+    if (!S) return 'error: volcanoes are off';
+    const sub = args[0] ?? 'go';
+    if (sub === 'go') return goVolcano(S, CTX!, 'geothermal', args.slice(1));
+    if (sub === 'burst') {
+      if (!S.geo.site) return 'error: no geothermal plant built near you (geothermal go first)';
+      const h = S.hereAbs();
+      return S.geo.burstNear(h.x, h.z) ? 'the steam pipeline bursts: the burst races along the pipe both ways until a valve holds' : 'error: every segment has already burst';
+    }
+    return JSON.stringify(S.geo.stats());
+  },
+  'geothermal [go] (teleport to the nearest volcano\'s geothermal plant: 3 cooling towers, turbine hall, 6 wells, 2 km of steam pipe) · geothermal burst (the pipe nearest to you bursts: a steam chain races along it) · geothermal status · everything there is destructible (towers sink in dust and steam, wells blow out as geysers, the hall squashes and burns)',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, () => sys?.status() ?? { on: false });
 
 // `fly … target crater` / `target crater`: the nearest crater; homing aims at its lava lake
@@ -689,6 +722,7 @@ registerGodItem({ id: 'volcanoes.dive', tab: 'world', section: 'Volcanic', label
 registerGodItem({ id: 'volcanoes.rim', tab: 'world', section: 'Volcanic', label: 'Crater rim', icon: '⛰️', feature: NAME, kind: 'button', onPress: run('volcano go rim'), command: 'volcano go rim' });
 registerGodItem({ id: 'volcanoes.blow', tab: 'world', section: 'Volcanic', label: 'Blow the summit apart', icon: '💥', feature: NAME, kind: 'button', hold: 0.6, onPress: run('volcano blow'), command: 'volcano blow' });
 registerGodItem({ id: 'volcanoes.river', tab: 'world', section: 'Volcanic', label: 'Lava river', icon: '🔥', feature: NAME, kind: 'button', onPress: run('volcano go river'), command: 'volcano go river' });
+registerGodItem({ id: 'volcanoes.geothermal', tab: 'world', section: 'Volcanic', label: 'Geothermal plant', icon: '🏭', feature: NAME, kind: 'button', onPress: run('geothermal go'), command: 'geothermal go' });
 registerGodItem({ id: 'volcanoes.fissure', tab: 'world', section: 'Volcanic', label: 'Tear a fissure open', icon: '🌋', feature: NAME, kind: 'button', onPress: run('fissure'), command: 'fissure' });
 
 registerCodex({
