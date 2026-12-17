@@ -133,6 +133,11 @@ export interface IHero {
   charge(k: number): void;
   /** Camera trauma from outside (0..1, decays ~1.2/s): F11's ground roll when a giant's landing rumble arrives. */
   shake?(k: number): void;
+  /**
+   * ASK-T2-mxrcnaro (T2-N14 pocket planets): the radial up where he is (null = world up). While set he walks the sphere,
+   * jumps / takes off / lands along it, flies in its frame; state.yaw / pitch stay WORLD angles of the look.
+   */
+  setUp?(up: THREE.Vector3 | null, g?: number): void;
   /** LOCAL right-hand position (strings, beams, grabs); left = true for the left hand. */
   handPosition(out: THREE.Vector3, left?: boolean): THREE.Vector3;
   /** Agent / video maker: run a `hero …` sub-command (same words as the command). */

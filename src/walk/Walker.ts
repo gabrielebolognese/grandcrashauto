@@ -157,6 +157,13 @@ declare module '../game/contracts' {
     giantLanded?: number;
     /** T8-N07: something you can stand on that moves (the Human Tide's pile): null = plain ground. */
     carrier?: WalkerCarrier | null;
+    /**
+     * ASK-T2-mxrcnaro (T2-N14 pocket planets): the radial "up" where the walker stands (unit-ish, LOCAL direction),
+     * null = world up. While set: walk along the sphere, jump along up, gravity = -up; the body, the camera and the
+     * ragdoll launch follow the frame. Call it every frame (cheap: a copy); look yaw then is relative to the frame.
+     * g = the local pull there (m/s², optional: Twin's moon makes you bound like an astronaut).
+     */
+    setUp?(up: THREE.Vector3 | null, g?: number): void;
   }
 }
 
@@ -285,6 +292,19 @@ export class Walker implements IWalker {
   private readonly rbAv = { x: 0, y: 0, z: 0 };
   private readonly rbT = { x: 0, y: 0, z: 0 };
   private readonly rbHv = { x: 0, y: 0, z: 0 };
+  // ASK-T2-mxrcnaro: radial up (pocket planets). upOn = walk the sphere; the frame (fxV, upV, fzV) is parallel
+  // transported every frame, yaw / bodyYaw are relative to it, wv stays a LOCAL world vector.
+  private upOn = false;
+  private readonly upV = new THREE.Vector3(0, 1, 0);
+  private readonly fzV = new THREE.Vector3(0, 0, 1);
+  private readonly fxV = new THREE.Vector3(1, 0, 0);
+  /** Planet mode: radial speed (+ = up) and the tangent velocity in frame coordinates (this frame). */
+  private vUp = 0;
+  private tvx = 0;
+  private tvz = 0;
+  private gRay: RAPIER_T.Ray | null = null;
+  /** The sphere's local pull (m/s²), 0 = the walker's own gravity. */
+  private upG = 0;
   private readonly onHitCollider = (c: RAPIER_T.Collider): boolean => {
     const rb = c.parent();
     if (!rb || !rb.isDynamic()) return true;
@@ -794,6 +814,199 @@ export class Walker implements IWalker {
     } else planes.quickFly?.(t);
   }
 
+  // ───────────────────────────── ASK-T2-mxrcnaro: radial up (pocket planets) ─────────────────────────────
+  setUp(up: THREE.Vector3 | null, g?: number): void {
+    this.upG = up && g !== undefined && g > 0.05 && Number.isFinite(g) ? g : 0;
+    if (!up) {
+      if (!this.upOn) return;
+      // back to world up: the look / body headings become world yaws again (the cabin keeps its plane-relative yaw)
+      if (this.mode === 'ground' || this.mode === 'fall') {
+        this.yaw = this.frameToWorldYaw(this.yaw, this.yaw);
+        this.bodyYaw = this.frameToWorldYaw(this.bodyYaw, this.bodyYaw);
+      }
+      this.upOn = false;
+      this.upV.set(0, 1, 0);
+      return;
+    }
+    const l = up.length();
+    if (!(l > 1e-6)) return;
+    if (!this.upOn) {
+      // the frame starts as world axes projected on the tangent plane: headings carry over near the pole
+      this.upOn = true;
+      this.upV.copy(up).divideScalar(l);
+      this.fzV.set(0, 0, 1);
+      this.transport();
+      if (this.mode === 'ground' || this.mode === 'fall') {
+        this.yaw = this.worldToFrameYaw(this.yaw);
+        this.bodyYaw = this.worldToFrameYaw(this.bodyYaw);
+      }
+      return;
+    }
+    this.upV.copy(up).divideScalar(l);
+  }
+
+  /** Keep fzV tangent (parallel transport by projection) and fxV = up × fz. */
+  private transport(): void {
+    const u = this.upV, f = this.fzV;
+    f.addScaledVector(u, -f.dot(u));
+    if (f.lengthSq() < 1e-8) {
+      f.set(0, 0, 1).addScaledVector(u, -u.z);
+      if (f.lengthSq() < 1e-8) f.set(1, 0, 0).addScaledVector(u, -u.x);
+    }
+    f.normalize();
+    this.fxV.crossVectors(u, f);
+  }
+
+  /** A world yaw → the frame yaw of its horizontal direction projected on the tangent plane. */
+  private worldToFrameYaw(yaw: number): number {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const a = dx * this.fxV.x + dz * this.fxV.z, b = dx * this.fzV.x + dz * this.fzV.z;
+    return a * a + b * b > 1e-8 ? Math.atan2(a, b) : yaw;
+  }
+
+  /** A frame yaw → the world yaw of that tangent direction (fallback when it points straight up / down). */
+  private frameToWorldYaw(yaw: number, fallback: number): number {
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    const x = this.fxV.x * s + this.fzV.x * c, z = this.fxV.z * s + this.fzV.z * c;
+    return x * x + z * z > 1e-6 ? Math.atan2(x, z) : fallback;
+  }
+
+  /** The body matrix (feet at wp, facing bodyYaw, scale sz) in the current up frame. */
+  private bodyMatrix(out: THREE.Matrix4, scale: number): THREE.Matrix4 {
+    out.makeRotationY(this.bodyYaw);
+    if (this.upOn) out.premultiply(_m2.makeBasis(this.fxV, this.upV, this.fzV));
+    if (scale !== 1) out.scale(_sc.set(scale, scale, scale));
+    return out.setPosition(this.wp);
+  }
+
+  /** A point h m above the feet (along up). */
+  private aboveFeet(h: number, out: THREE.Vector3): THREE.Vector3 {
+    return this.upOn ? out.copy(this.wp).addScaledVector(this.upV, h) : out.set(this.wp.x, this.wp.y + h, this.wp.z);
+  }
+
+  /** Planet: metres from the feet down to the surface along -up (negative = feet below it), Infinity = nothing within reach. */
+  private planetGround(lift: number, reach: number): number {
+    const r = (this.gRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    const u = this.upV;
+    r.origin.x = this.wp.x + u.x * lift;
+    r.origin.y = this.wp.y + u.y * lift;
+    r.origin.z = this.wp.z + u.z * lift;
+    r.dir.x = -u.x;
+    r.dir.y = -u.y;
+    r.dir.z = -u.z;
+    let hit: RAPIER_T.RayColliderHit | null = null;
+    try {
+      hit = this.ctx.physics.world.castRay(r, lift + reach, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, ROOF_GROUPS);
+    } catch {
+      return Infinity;
+    }
+    return hit ? hit.timeOfImpact - lift : Infinity;
+  }
+
+  /** ASK-T2-mxrcnaro: one frame on a sphere (ground mode only: no skydive hooks, no water, no tilt topple). */
+  private updatePlanet(dt: number, inp: ControlState): void {
+    const W = CONFIG.walk;
+    const wp = this.wp, wv = this.wv, u = this.upV;
+    if (this.mode === 'fall') {
+      this.mode = 'ground';
+      this.onGround = false;
+    }
+    this.inWater = false;
+    this.carried = false;
+    this.transport();
+    const sz = this.sz;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    let mx = -fz * inp.moveX + fx * inp.moveY;
+    let mz = fx * inp.moveX + fz * inp.moveY;
+    const ml = len2(mx, mz);
+    if (ml > 1) {
+      mx /= ml;
+      mz /= ml;
+    }
+    let vn = wv.dot(u);
+    let tx = wv.dot(this.fxV), tz = wv.dot(this.fzV);
+    if (this.landStage > 0) {
+      this.landT += dt;
+      tx = approach(tx, 0, 8 * dt);
+      tz = approach(tz, 0, 8 * dt);
+      mx = mz = 0;
+    }
+    const gunK = this.ctx.weapons?.moveK ?? 1;
+    const speed = (inp.run ? W.run : W.walk) * W.outsideMul * gunK * Math.pow(sz, 0.75);
+    if (this.landStage === 0) {
+      const a = W.accel * Math.max(1, Math.sqrt(sz)) * dt;
+      tx = approach(tx, mx * speed, a);
+      tz = approach(tz, mz * speed, a);
+    }
+    // walls / buildings in the way (knee-high ray along the tangent motion)
+    const hs = len2(tx, tz);
+    if (hs > 0.05) {
+      const o = this.aboveFeet(0.5 * sz, _v);
+      const d = _v2.copy(this.fxV).multiplyScalar(tx / hs).addScaledVector(this.fzV, tz / hs);
+      if (this.ctx.physics.raycast(o, d, hs * dt + R * sz + 0.05)) tx = tz = 0;
+    }
+    // the surface under the feet (before the move); feet up to 0.6 m under it climb back on
+    const lift = 0.6 * Math.max(1, sz);
+    let h = this.planetGround(lift, 1.5 * Math.max(1, sz) + Math.max(0, -vn) * dt);
+    const wasOn = this.onGround;
+    const airborne = h > 0.02 || vn > 0;
+    if (airborne) vn -= (this.upG > 0 ? this.upG : gWalk(this.ctx, wp)) * dt;
+    else {
+      vn = 0;
+      if (inp.jump && !this.jumpHeld && this.landStage === 0) vn = W.jump * Math.sqrt(sz);
+    }
+    wv.copy(this.fxV).multiplyScalar(tx).addScaledVector(this.fzV, tz).addScaledVector(u, vn);
+    wp.addScaledVector(wv, dt);
+    h += vn * dt;
+    if (h <= 0) {
+      if (vn < -(sz >= 2.5 ? 4 : W.hardLanding)) {
+        if (this.planetLand(-vn)) return;
+      }
+      wp.addScaledVector(u, -h);
+      if (vn < 0) vn = 0;
+      this.onGround = true;
+    } else if (wasOn && vn <= 0 && h < 0.45 * Math.max(1, sz)) {
+      wp.addScaledVector(u, -h); // glued down a slope / the curve
+      vn = 0;
+      this.onGround = true;
+    } else this.onGround = false;
+    wv.copy(this.fxV).multiplyScalar(tx).addScaledVector(this.fzV, tz).addScaledVector(u, vn);
+    this.vUp = vn;
+    this.tvx = tx;
+    this.tvz = tz;
+    this.landSequence();
+    this.jumpHeld = inp.jump;
+    this.focusV.copy(wp);
+    this.checkHits();
+  }
+
+  /** Planet touch-down at `impact` m/s. True = became a ragdoll (stop the frame). */
+  private planetLand(impact: number): boolean {
+    const { ctx } = this;
+    if (this.sz >= 2.5) {
+      this.giantLanded = impact;
+      return false;
+    }
+    if (impact > 25) {
+      const v = this.wv;
+      if (this.toRagdoll(v.x, v.y, v.z, 'fall')) {
+        ctx.fx.dust(this.wp, Math.min(3, 0.8 + impact / 20), 0xcbb89a);
+        this.shakeT = 0.6;
+        this.shakeK = Math.min(1.2, impact / 40);
+        this.focusV.copy(this.wp);
+        return true;
+      }
+    }
+    ctx.fx.dust(this.wp, Math.min(3, 0.8 + impact / 20), 0xcbb89a);
+    this.shakeT = 0.6;
+    this.shakeK = Math.min(1.2, impact / 40);
+    ctx.events.emit('vibrate', { pattern: [90, 30, 60] });
+    this.landStage = 1;
+    this.landT = 0;
+    this.avatar?.play('fallBack', 0.05, 1, true);
+    return false;
+  }
+
   // T1 hook (Z00): the core 'foot' playable (become foot, src/game/control/footPlayable.ts) puts the character straight
   // into the world with the walker's own fall / land / walk code: falling when above the ground, else standing.
   enterWorld(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): void {
@@ -802,6 +1015,19 @@ export class Walker implements IWalker {
     this.visual = this.cabin = this.tracked = null;
     this.yaw = this.bodyYaw = yaw;
     this.pitch = -0.12;
+    if (this.upOn) {
+      // ASK-T2-mxrcnaro: on a planet: drop in where we are, the planet step settles the feet along up
+      this.transport();
+      this.yaw = this.bodyYaw = this.worldToFrameYaw(yaw);
+      this.wp.copy(pos);
+      this.wv.copy(vel);
+      this.mode = 'ground';
+      this.onGround = false;
+      this.landStage = 0;
+      this.focusV.copy(pos);
+      this.avatar?.play('idle', 0);
+      return;
+    }
     const gy = this.surfaceAt(pos.x, pos.z);
     if (pos.y > gy + 1.5 || vel.y > 1) this.ejectToWorld(pos, vel, 'world');
     else {
@@ -819,7 +1045,7 @@ export class Walker implements IWalker {
     return this.wv;
   }
   get worldYaw(): number {
-    return this.yaw;
+    return this.upOn && (this.mode === 'ground' || this.mode === 'fall') ? this.frameToWorldYaw(this.yaw, 0) : this.yaw;
   }
 
   // ───────────────────────────── helpers ─────────────────────────────
@@ -1301,6 +1527,10 @@ export class Walker implements IWalker {
       this.focusV.copy(this.wp);
       return;
     }
+    if (this.upOn) {
+      this.updatePlanet(dt, inp);
+      return;
+    }
     const W = CONFIG.walk;
     const wp = this.wp, wv = this.wv;
     let gy = this.surfaceAt(wp.x, wp.z);
@@ -1413,29 +1643,37 @@ export class Walker implements IWalker {
         if (wv.y < 0) wv.y = 0;
       }
       this.onGround = wp.y <= gy + 0.02;
-      // landing sequence: fall flat → lie a moment → get up
-      if (this.landStage === 1 && (this.avatar?.clipDone ?? true) && this.landT > 0.6) {
-        this.landStage = 2;
-        this.landT = 0;
-        this.avatar?.play('lieBack', 0.15);
-      } else if (this.landStage === 2 && this.landT > 0.9) {
-        this.landStage = 3;
-        this.landT = 0;
-        this.avatar?.play('getUpBack', 0.15, 1, true);
-      } else if (this.landStage === 3 && ((this.avatar?.clipDone ?? true) || this.landT > 2.6)) {
-        this.landStage = 0;
-        if (this.ragShift !== 0) {
-          // the get-up clip ends standing a little away from its origin: move the origin there (no pop)
-          wp.x += Math.sin(this.bodyYaw) * this.ragShift;
-          wp.z += Math.cos(this.bodyYaw) * this.ragShift;
-          this.ragShift = 0;
-          this.avatar?.play('idle', 0, 1, true);
-        }
-      }
+      this.landSequence();
     }
     this.jumpHeld = inp.jump;
     this.focusV.copy(wp);
     this.checkHits();
+  }
+
+  /** Landing sequence: fall flat → lie a moment → get up. */
+  private landSequence(): void {
+    if (this.landStage === 1 && (this.avatar?.clipDone ?? true) && this.landT > 0.6) {
+      this.landStage = 2;
+      this.landT = 0;
+      this.avatar?.play('lieBack', 0.15);
+    } else if (this.landStage === 2 && this.landT > 0.9) {
+      this.landStage = 3;
+      this.landT = 0;
+      this.avatar?.play('getUpBack', 0.15, 1, true);
+    } else if (this.landStage === 3 && ((this.avatar?.clipDone ?? true) || this.landT > 2.6)) {
+      this.landStage = 0;
+      if (this.ragShift !== 0) {
+        // the get-up clip ends standing a little away from its origin: move the origin there (no pop)
+        const s = Math.sin(this.bodyYaw) * this.ragShift, c = Math.cos(this.bodyYaw) * this.ragShift;
+        if (this.upOn) this.wp.addScaledVector(this.fxV, s).addScaledVector(this.fzV, c);
+        else {
+          this.wp.x += s;
+          this.wp.z += c;
+        }
+        this.ragShift = 0;
+        this.avatar?.play('idle', 0, 1, true);
+      }
+    }
   }
 
   // ───────────────────────────── C03: player ragdoll ─────────────────────────────
@@ -1444,7 +1682,7 @@ export class Walker implements IWalker {
     const rd = this.ctx.ragdolls;
     const a = this.avatar;
     if (!rd || this.ragId >= 0 || this.mode === 'cabin' || this.mode === 'off' || !a?.appearance) return false;
-    _m.makeRotationY(this.bodyYaw).setPosition(this.wp);
+    this.bodyMatrix(_m, 1);
     const ref = { id: -1 };
     const id = rd.launch({
       look: a.appearance,
@@ -1452,7 +1690,7 @@ export class Walker implements IWalker {
       from: { matrix: _m, clip: a.clipId ?? 0, t: a.clipTime ?? 0 },
       velocity: { x: vx, y: vy, z: vz },
       spin: { x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 6 },
-      hit: hitY >= 0 ? { point: { x: this.wp.x, y: this.wp.y + hitY, z: this.wp.z } } : undefined,
+      hit: hitY >= 0 ? { point: this.aboveFeet(hitY, _pl) } : undefined,
       source,
       owner: {
         kind: 'player',
@@ -1484,11 +1722,20 @@ export class Walker implements IWalker {
     this.mode = 'ground';
     if (!r) {
       this.landStage = 0;
-      this.wp.y = this.surfaceAt(this.wp.x, this.wp.z);
+      if (!this.upOn) this.wp.y = this.surfaceAt(this.wp.x, this.wp.z);
       return;
     }
-    this.wp.set(r.x, Math.max(r.y, this.surfaceAt(r.x, r.z) - 0.05), r.z);
-    this.bodyYaw = r.yaw;
+    if (this.upOn) {
+      // ASK-T2-mxrcnaro: on a planet the ragdoll lies on the sphere: its world yaw → the frame
+      this.wp.set(r.x, r.y, r.z);
+      this.transport();
+      const f = r.fwd;
+      const a = f ? f.x * this.fxV.x + f.y * this.fxV.y + f.z * this.fxV.z : 0, c = f ? f.x * this.fzV.x + f.y * this.fzV.y + f.z * this.fzV.z : 0;
+      this.bodyYaw = a * a + c * c > 1e-6 ? Math.atan2(a, c) : this.worldToFrameYaw(r.yaw);
+    } else {
+      this.wp.set(r.x, Math.max(r.y, this.surfaceAt(r.x, r.z) - 0.05), r.z);
+      this.bodyYaw = r.yaw;
+    }
     if (r.standing) {
       this.landStage = 0;
       this.avatar?.play('idle', 0, 1, true);
@@ -1519,7 +1766,8 @@ export class Walker implements IWalker {
     }
     this.ragT += dt;
     this.focusV.copy(_v);
-    this.wp.set(_v.x, this.surfaceAt(_v.x, _v.z), _v.z);
+    if (this.upOn) this.wp.copy(_v);
+    else this.wp.set(_v.x, this.surfaceAt(_v.x, _v.z), _v.z);
     const anyKey = Math.abs(inp.moveX) + Math.abs(inp.moveY) > 0.3 || inp.jump;
     if (this.ragT > 1.5 && anyKey) rd.standUp(this.ragId);
     this.jumpHeld = inp.jump;
@@ -1529,9 +1777,10 @@ export class Walker implements IWalker {
   private checkHits(): void {
     if (this.ragId >= 0 || !this.ctx.ragdolls || this.landStage > 0 || this.sz >= 2.5 || this.sz < 0.6) return; // giants: cars hit the shin capsule; tiny: under everything
     this.ragBall ??= new RAPIER.Ball(0.5);
-    _hp.x = this.wp.x;
-    _hp.y = this.wp.y + 0.9;
-    _hp.z = this.wp.z;
+    this.aboveFeet(0.9, _v3);
+    _hp.x = _v3.x;
+    _hp.y = _v3.y;
+    _hp.z = _v3.z;
     this.ragHit = false;
     try {
       this.ctx.physics.world.intersectionsWithShape(_hp, _hr, this.ragBall, this.onHitCollider, undefined, HIT_GROUPS);
@@ -1540,6 +1789,16 @@ export class Walker implements IWalker {
     }
     if (!this.ragHit) return;
     const v = this.ragHitV;
+    if (this.upOn) {
+      // ASK-T2-mxrcnaro: thrown up along the planet's up
+      const u = this.upV;
+      const vn = v.dot(u);
+      const sp = Math.sqrt(Math.max(0, v.lengthSq() - vn * vn));
+      const k = Math.max(vn, 0) - vn * 0.95 + Math.min(9, 2.5 + sp * 0.17);
+      this.toRagdoll(v.x * 0.95 + u.x * k, v.y * 0.95 + u.y * k, v.z * 0.95 + u.z * k, 'car', 0.5);
+      this.ctx.events.emit('npcHit', { position: this.aboveFeet(0.9, _v), speed: sp });
+      return;
+    }
     const sp = len2(v.x, v.z);
     this.toRagdoll(v.x * 0.95, Math.max(v.y, 0) + Math.min(9, 2.5 + sp * 0.17), v.z * 0.95, 'car', 0.5);
     this.ctx.events.emit('npcHit', { position: _v.set(this.wp.x, this.wp.y + 0.9, this.wp.z), speed: sp });
@@ -1554,6 +1813,12 @@ export class Walker implements IWalker {
     if (this.sz >= 2.5 && radius < 5 * this.sz) return; // Gulliver: small blasts don't move a giant
     const f = Math.pow(Math.max(0, 1 - d / (radius * 1.1)), 0.7);
     const sp = blastSpeed(radius) * f + 3;
+    if (this.upOn) {
+      // ASK-T2-mxrcnaro: away from the blast + a lift along the planet's up
+      const u = this.upV, k = Math.max(0, (dx * u.x + dy * u.y + dz * u.z) / d) * sp + sp * 0.5;
+      this.toRagdoll(this.wv.x + (dx / d) * sp + u.x * k, this.wv.y + (dy / d) * sp + u.y * k, this.wv.z + (dz / d) * sp + u.z * k, 'blast');
+      return;
+    }
     this.toRagdoll(this.wv.x + (dx / d) * sp, this.wv.y + Math.max(0, dy / d) * sp + sp * 0.5, this.wv.z + (dz / d) * sp, 'blast');
   }
 
@@ -1620,6 +1885,9 @@ export class Walker implements IWalker {
     if (this.mode === 'cabin') {
       vx = this.v.x;
       vz = this.v.z;
+    } else if (this.upOn) {
+      vx = this.tvx;
+      vz = this.tvz;
     } else {
       vx = this.wv.x;
       vz = this.wv.z;
@@ -1645,7 +1913,7 @@ export class Walker implements IWalker {
       a.play('tumble', 0.2);
     } else if (this.mode === 'ground' && this.landStage > 0) {
       /* sequence clips set in updateWorld */
-    } else if (this.mode === 'ground' && !this.onGround && this.wv.y < -4) {
+    } else if (this.mode === 'ground' && !this.onGround && (this.upOn ? this.vUp : this.wv.y) < -4) {
       a.play('tumble', 0.2);
     } else if (sp > 2.4 * szG) a.play('run', 0.2, (0.66 * sp) / (2.7 * szA));
     else if (sp > 0.15 * szG) a.play('walk', 0.2, (this.inWater ? 0.7 : 1) * Math.max(0.5, sp / (1.36 * szA)));
@@ -1660,8 +1928,7 @@ export class Walker implements IWalker {
         a.setMatrix(_m2);
       }
     } else {
-      if (this.sz !== 1) _m.scale(_sc.set(this.sz, this.sz, this.sz));
-      _m.setPosition(this.wp);
+      this.bodyMatrix(_m, this.sz);
       a.setMatrix(_m);
     }
     a.update(dt);
@@ -1718,6 +1985,8 @@ export class Walker implements IWalker {
       po.obj.matrixWorld.decompose(_s, _q2, _v3);
       cam.quaternion.multiplyQuaternions(_q2, _q);
       cam.position.copy(eye).sub(po.rest).applyMatrix4(po.obj.matrixWorld);
+    } else if (this.upOn) {
+      this.planetCamera(cam);
     } else if (!(hookFov = this.mode === 'fall' && this.ragId < 0 ? (this.fallHook?.camera?.(cam, dt, this.firstPerson) ?? 0) : 0)) {
       const lying = this.landStage === 1 || this.landStage === 2;
       const rag = this.ragId >= 0;
@@ -1774,13 +2043,46 @@ export class Walker implements IWalker {
       const show = this.firstPerson && this.seat < 0 && this.ragId < 0 && !(this.mode === 'ground' && this.landStage > 0);
       hand.root.visible = show;
       if (show) {
-        const sp = this.mode === 'cabin' ? len2(this.v.x, this.v.z) : len2(this.wv.x, this.wv.z);
+        const sp = this.mode === 'cabin' ? len2(this.v.x, this.v.z) : this.upOn ? len2(this.tvx, this.tvz) : len2(this.wv.x, this.wv.z);
         const runK = clamp((sp - W.walk * 1.05) / (W.walk * 0.5), 0, 1);
         const night = GLOBAL_UNIFORMS.uNight.value;
         const fill = this.mode === 'cabin' ? 0.1 + 0.6 * smoothstep(0.12, 0.6, night) : 0.22 * night;
         hand.update(cam, dt, this.bob, this.bobK, runK, this.floatK, fill);
       }
     }
+  }
+
+  /** ASK-T2-mxrcnaro: the outside camera on a planet (look yaw / pitch in the up frame, the frame's up on screen). */
+  private planetCamera(cam: THREE.PerspectiveCamera): void {
+    const W = CONFIG.walk;
+    const u = this.upV;
+    this.transport();
+    const cp = Math.cos(this.pitch);
+    const dir = _v.copy(this.fxV).multiplyScalar(Math.sin(this.yaw) * cp).addScaledVector(this.fzV, Math.cos(this.yaw) * cp).addScaledVector(u, Math.sin(this.pitch));
+    const eye = _v2;
+    const sz = this.sz;
+    if (this.ragId >= 0) {
+      const tgt = _v3.copy(this.focusV).addScaledVector(u, 0.35);
+      eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * 1.45 * sz).addScaledVector(u, 1.1 * sz);
+    } else if (this.firstPerson) {
+      const lying = this.landStage === 1 || this.landStage === 2;
+      eye.copy(this.wp).addScaledVector(u, (lying ? 0.35 : W.eye) * sz).addScaledVector(dir, 0.1);
+      if (this.bobK >= 0.01) {
+        const k = this.bobK;
+        const s = Math.sin(this.bob) * 0.025 * k, c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+        eye.addScaledVector(u, Math.sin(this.bob * 2) * 0.035 * k).addScaledVector(this.fxV, -c * s).addScaledVector(this.fzV, sn * s);
+      }
+    } else {
+      const tgt = _v3.copy(this.wp).addScaledVector(u, 1.2 * sz);
+      eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * sz).addScaledVector(u, 0.5 * sz);
+    }
+    // never under the feet plane (the sphere curves away from it: safe)
+    const base = this.ragId >= 0 ? this.focusV : this.wp;
+    const e = (eye.x - base.x) * u.x + (eye.y - base.y) * u.y + (eye.z - base.z) * u.z;
+    if (e < 0.4 * sz) eye.addScaledVector(u, 0.4 * sz - e);
+    _m.lookAt(eye, _v3.copy(eye).add(dir), u);
+    cam.quaternion.setFromRotationMatrix(_m);
+    cam.position.copy(eye);
   }
 
   /** Head bob while walking (user request): one up-down per step, a gentle side sway per stride. */
@@ -1795,7 +2097,7 @@ export class Walker implements IWalker {
   /** Walk cycle for the bob and the hand: steps of ~0.9 m, at most ~5.5 steps a second. */
   private updateBob(dt: number): void {
     const cabin = this.mode === 'cabin';
-    const sp = cabin ? len2(this.v.x, this.v.z) : len2(this.wv.x, this.wv.z);
+    const sp = cabin ? len2(this.v.x, this.v.z) : this.upOn ? len2(this.tvx, this.tvz) : len2(this.wv.x, this.wv.z);
     const grounded = cabin ? this.seat < 0 && !this.floating && !this.stumbling : this.mode === 'ground' && this.onGround && this.landStage === 0;
     const want = grounded ? clamp(sp / 2.2, 0, 1) : 0;
     this.bobK += (want - this.bobK) * Math.min(1, dt * 6);

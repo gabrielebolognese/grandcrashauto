@@ -56,6 +56,21 @@ registerCodex({
   tryIt: 'hero at downtown agl 600; wait 2; hero look park',
 });
 
+// ASK-T2-mxrcnaro: on foot and as Kestrel on T2-N14's pocket planets (walker / hero / ragdolls take the radial up)
+registerCodex({
+  id: 'H01-planets',
+  title: 'Walk around a tiny planet',
+  pitch: 'On a pocket planet you can step out and walk all the way round it, or take off as Kestrel and fly over its curved horizon: up is always away from the core, on Twin\'s moon you bound like an astronaut, and a ragdoll tumbles back down to the sphere wherever it was thrown.',
+  category: 'Hero',
+  feature: NAME,
+  controls: {
+    pc: 'On a planet: Tab → Become → On foot / Kestrel · WASD walk around the sphere · Space jump (Kestrel: hold = take off) · Ctrl land · the camera keeps the planet under your feet',
+    pad: 'On a planet: GOD → Become → On foot / Kestrel · left stick walk · A jump (Kestrel: RT up, LT down)',
+    phone: 'On a planet: ☰ GOD → Become → On foot / Kestrel · stick walk · JUMP (Kestrel: ▲ UP / ▼ DOWN)',
+  },
+  tryIt: 'planet twin; wait 6; become hero',
+});
+
 registerAgentCommand('hero', (args, raw, ctx) => (sys ? sys.command(args, raw) : ctx.hero ? ctx.hero.command(args, raw) : 'error: the hero feature is off'), HERO_DOC, { feature: NAME, aliases: ['kestrel'] });
 
 registerAgentState(NAME, () => (sys ? heroStatus(sys) : null));

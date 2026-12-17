@@ -20,6 +20,12 @@ export interface RagdollReturn {
   soot: number;
   /** clear() / reset: put the owner back STANDING at x, y, z (no get-up clip). */
   standing?: boolean;
+  /**
+   * ASK-T2-mxrcnaro (pocket planets): the lie clip's +Z (the `yaw` direction) as a unit LOCAL vector on the sphere's
+   * tangent plane, and the radial up it lies on. Set only on a planet (yaw is then that direction's world yaw).
+   */
+  fwd?: { x: number; y: number; z: number };
+  up?: { x: number; y: number; z: number };
 }
 
 /** Who a body belongs to. The owner hides its own character while the body flies and takes it back at onReturn. */

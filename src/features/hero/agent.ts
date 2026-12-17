@@ -255,7 +255,10 @@ export function runHeroCommand(sys: HeroSystem, args: string[], raw: string): st
       ap.hasTarget = false;
       ap.onArrive = null;
       ap.speed = THREE.MathUtils.clamp(s.agl * 0.35, 60, 450 * sys.powerScale());
-      s.pitch = -1.1;
+      if (sys.ctl.upOn) {
+        sys.ctl.fpitch = -1.1; // ASK-T2-mxrcnaro: look down at the planet
+        sys.ctl.writeAim();
+      } else s.pitch = -1.1;
       return `diving ${Math.round(s.agl)} m at ${Math.round(ap.speed)} m/s`;
     }
     case 'look': {

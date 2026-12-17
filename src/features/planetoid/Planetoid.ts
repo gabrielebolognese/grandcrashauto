@@ -23,6 +23,11 @@ import { mapHooks } from '../../ui/map/live';
 import { PlanetSound } from './Sound';
 
 const OWNER = 'planetoid';
+// T8 hook (ASK-T2-mxrcnaro): the walker / the hero walk the sphere through a duck-typed setUp (null = world up)
+type UpTaker = { setUp?(v: THREE.Vector3 | null, g?: number): void } | undefined;
+const radialModes = (ctx: GameContext): boolean => !!(ctx.walker as UpTaker)?.setUp && !!(ctx.hero as UpTaker)?.setUp;
+const spherical = (ctx: GameContext, mode: string): boolean =>
+  (mode === 'foot' && !!(ctx.walker as UpTaker)?.setUp) || (mode === 'hero' && !!(ctx.hero as UpTaker)?.setUp);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _u = new THREE.Vector3();
@@ -175,13 +180,13 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
       }),
       // walkers / heroes keep world up (T8's walker has no setUp yet): on a planet you get a car back
       ctx.events.on('modeChanged', ({ mode }) => {
-        if (!this.active || mode === 'car' || mode === 'plane' || this.backToCar) return;
+        if (!this.active || mode === 'car' || mode === 'plane' || spherical(ctx, mode) || this.backToCar) return; // T8 hook (ASK-T2-mxrcnaro)
         this.backToCar = true;
         setTimeout(() => {
           this.backToCar = false;
-          if (!this.active || ctx.game.mode === 'car' || ctx.game.mode === 'plane') return;
+          if (!this.active || ctx.game.mode === 'car' || ctx.game.mode === 'plane' || spherical(ctx, ctx.game.mode)) return;
           void ctx.control.become('car');
-          this.toast('🚶 walking on planets soon: here is a car');
+          this.toast(radialModes(ctx) ? '🚗 this one rides a car here' : '🚶 walking on planets soon: here is a car');
         }, 400);
       }),
       ctx.events.on('carReset', () => {
@@ -212,7 +217,7 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     const r = this.active ? null : this.captureReturn();
     const other = activeOtherWorld();
     const plane = ctx.game.mode === 'plane';
-    const carOrPlane = ctx.game.mode === 'car' || plane;
+    const carOrPlane = ctx.game.mode === 'car' || plane || spherical(ctx, ctx.game.mode); // T8 hook (ASK-T2-mxrcnaro)
     const dest: Dest = { id: `planet-${kind}`, name: def.name, icon: def.icon, ax: PL.ax, az: PL.az, blurb: `pocket planet · ${def.blurb}` };
     const swap = this.active;
     const before = () => {
@@ -255,7 +260,7 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
       if (rep.startsWith('error')) return rep;
     }
     this.stats.enters++;
-    if (!carOrPlane) setTimeout(() => this.toast('🚶 walking on planets soon: here is a car'), 1500);
+    if (!carOrPlane) setTimeout(() => this.toast(radialModes(ctx) ? '🚗 this one rides a car here' : '🚶 walking on planets soon: here is a car'), 1500);
     return `${def.icon} off to ${def.name}: ${def.blurb} ("planet leave" or "earth" goes back)`;
   }
 
@@ -616,6 +621,8 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     this.line.visible = false;
     ctx.cameraRig.setUpFrame?.(OWNER, null);
     (ctx.vehicle as { setUp?(v: THREE.Vector3 | null): void }).setUp?.(null);
+    (ctx.walker as UpTaker)?.setUp?.(null); // T8 hook (ASK-T2-mxrcnaro)
+    (ctx.hero as UpTaker)?.setUp?.(null);
   }
 
   /** Earth comes back (at full cover); `resume` false = another world takes over in the same warp. */
@@ -903,6 +910,7 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
   private upFrame(dt: number, p: Planet): void {
     const { ctx } = this;
     const i = this.grav.accel(this.focus, _a);
+    const gHere = _a.length(); // T8 hook (ASK-T2-mxrcnaro): the local pull for the walker / hero
     const s = this.grav.sources[i] ?? this.grav.sources[0];
     if (!s) return;
     _v.subVectors(this.focus, s.c);
@@ -921,6 +929,9 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     this.pull += (target - this.pull) * (1 - Math.exp(-dt / O.ease));
     ctx.cameraRig.setUpFrame?.(OWNER, this.up, s.c, this.pull);
     if (ctx.game.mode === 'car') (ctx.vehicle as { setUp?(v: THREE.Vector3 | null): void }).setUp?.(this.up);
+    // T8 hook (ASK-T2-mxrcnaro): every frame, whatever the mode (Become foot / hero lands already on the sphere)
+    (ctx.walker as UpTaker)?.setUp?.(this.up, gHere);
+    (ctx.hero as UpTaker)?.setUp?.(this.up, gHere);
   }
 
   /** The orbit ahead: a dashed circle through you in your velocity's plane (shown while orbiting). */

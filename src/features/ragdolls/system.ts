@@ -22,6 +22,19 @@ import { frameFromParticles, partPoint, pointVsBody, segSphere, segVsBody } from
 import { len2, len3, fix } from '../../npc/nogc';
 
 /** Body states. */
+// ASK-T2-mxrcnaro (T2-N14 pocket planets): radial gravity + the sphere as the ground plane
+const _pc = new Float32Array(3);
+const _pp = new THREE.Vector3();
+const _pu = new THREE.Vector3();
+const _pRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+const PLANET_RAY_GROUPS = groups(G.DEBRIS, G.WORLD);
+/** pelvisGround on a planet: the lie frame (facing on the tangent plane, up); pfOn = the last call was on a planet. */
+const _pf = new THREE.Vector3();
+const _pfu = new THREE.Vector3();
+const _pfx = new THREE.Vector3();
+let pfOn = false;
+type RadialWorld = { readonly active: boolean; surfaceUp(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 };
+
 const ACTIVE = 0; // simulated in a solver slot, live row
 const FREEZING = 1; // settled: frozen row written, still showing the live row until the frozen texture uploads
 const FROZEN = 2; // scenery: frozen row, no CPU
@@ -1100,6 +1113,8 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const gd = CONFIG.physics.gravityDir;
     const tilt = !!gd && gd.y > -0.99999;
     const tgy = tilt ? -gd.y : 1, tax = tilt ? -g * gd.x * dt * dt : 0, taz = tilt ? -g * gd.z * dt * dt : 0;
+    // ASK-T2-mxrcnaro: on a pocket planet every body falls along -surfaceUp at its centroid
+    const pl = this.radial();
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
       if (!b || b.stamp === stamp) continue; // (a drop may swap an already stepped body down)
@@ -1109,7 +1124,14 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
         if (b.ice <= 0) this.thawBody(b);
         else if (b.st === ACTIVE) continue; // held in ice: not stepped
       }
-      if (b.st === ACTIVE) {
+      if (b.st === ACTIVE && pl) {
+        S.centroid(b.slot, _pc);
+        pl.surfaceUp(_pp.set(_pc[0], _pc[1], _pc[2]), _pu);
+        const gp = zoned ? g * gz.gravityAt(_pc[0], _pc[1], _pc[2]) : g;
+        this.stepBody(b, dt, gp * _pu.y, iters);
+        const px = gp * _pu.x * dt * dt, pz = gp * _pu.z * dt * dt;
+        if (b.st === ACTIVE) for (let q = b.slot * N3, e = q + N3; q < e; q += 3) (S.p[q] += px), (S.p[q + 2] += pz);
+      } else if (b.st === ACTIVE) {
         this.stepBody(b, dt, (zoned ? g * gz.gravityAt(S.p[b.slot * N3], S.p[b.slot * N3 + 1], S.p[b.slot * N3 + 2]) : g) * tgy, iters);
         if (tilt && b.st === ACTIVE) for (let q = b.slot * N3, e = q + N3; q < e; q += 3) (S.p[q] += tax), (S.p[q + 2] += taz); // T2 hook (T2-N11)
       } else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
@@ -1232,10 +1254,64 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     else if (b.t > limit * 2.5) this.freeze(b, true);
   }
 
+  /** ASK-T2-mxrcnaro: the active pocket planet (radial gravity), else null. */
+  private radial(): RadialWorld | null {
+    const pl = (this.ctx.features as { planetoid?: RadialWorld }).planetoid;
+    return pl && pl.active ? pl : null;
+  }
+
+  /**
+   * ASK-T2-mxrcnaro: the planet's tangent plane under the body (one ray along -up): the ground plane while it can be
+   * written as h(x, z) (up.y > 0.35), else the contact plane (the sides / underside of the sphere). Nothing within
+   * 7 m: no ground (in flight / orbit).
+   */
+  private planetGround(b: Body, pl: RadialWorld, x: number, y: number, z: number): void {
+    const S = this.solver!;
+    const s = b.slot;
+    const u = pl.surfaceUp(_pp.set(x, y, z), _pu);
+    S.ga[s] = -1e6;
+    S.gb[s] = 0;
+    S.gc[s] = 0;
+    S.gnx[s] = 0;
+    S.gny[s] = 1;
+    S.gnz[s] = 0;
+    S.gmu[s] = RAG_CFG.friction;
+    S.water[s] = NaN;
+    _pRay.origin.x = x + u.x;
+    _pRay.origin.y = y + u.y;
+    _pRay.origin.z = z + u.z;
+    _pRay.dir.x = -u.x;
+    _pRay.dir.y = -u.y;
+    _pRay.dir.z = -u.z;
+    this.casts++;
+    let hit: RAPIER_T.RayColliderHit | null = null;
+    try {
+      hit = this.ctx.physics.world.castRay(_pRay, 8, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, PLANET_RAY_GROUPS);
+    } catch {
+      hit = null;
+    }
+    if (!hit) return;
+    const t = hit.timeOfImpact;
+    const px = _pRay.origin.x - u.x * t, py = _pRay.origin.y - u.y * t, pz = _pRay.origin.z - u.z * t;
+    if (u.y > 0.35) {
+      S.ga[s] = py + (u.x * px + u.z * pz) / u.y;
+      S.gb[s] = -u.x / u.y;
+      S.gc[s] = -u.z / u.y;
+      S.gnx[s] = u.x;
+      S.gny[s] = u.y;
+      S.gnz[s] = u.z;
+    } else if (S.cT[s] <= 1) this.setPlane(b, px, py, pz, u.x, u.y, u.z, hit.collider, 3);
+  }
+
   /** Ground plane under the body from 3 height samples (+ surface friction, water). */
   private refreshGround(b: Body, x: number, y: number, z: number): void {
     const S = this.solver!;
     const s = b.slot;
+    const pl = this.radial();
+    if (pl) {
+      this.planetGround(b, pl, x, y, z);
+      return;
+    }
     const w = this.ctx.world;
     const x1 = x + 0.7, z1 = z;
     const x2 = x - 0.35, z2 = z + 0.6;
@@ -1628,10 +1704,14 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   /** Pelvis pivot (from the torso) and the ground under it → out (x, ground y, z); sets b.yaw / b.front. */
   private pelvisGround(b: Body, out: THREE.Vector3): void {
     let minY = Infinity;
+    let src: Float32Array = _X;
+    let sb = 0;
     if (b.slot >= 0 && this.solver) {
       const S = this.solver, base = b.slot * N3;
       torsoFrameOf(S.p, base, _R, _C);
       for (let i = 1; i < N3; i += 3) minY = Math.min(minY, S.p[base + i]);
+      src = S.p;
+      sb = base;
     } else {
       for (let i = 0; i < N3; i += 3) {
         _X[i] = b.ax + b.local[i];
@@ -1645,6 +1725,30 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     const lx = (pv[0] - TORSO_C[0]) * b.s, ly = (pv[1] - TORSO_C[1]) * b.s, lz = (pv[2] - TORSO_C[2]) * b.s;
     const x = _C[0] + _R[0] * lx + _R[3] * ly + _R[6] * lz;
     const z = _C[2] + _R[2] * lx + _R[5] * ly + _R[8] * lz;
+    // ASK-T2-mxrcnaro: on a planet everything is measured along the radial up (lie on the sphere, not on world Y)
+    const pl = this.radial();
+    pfOn = !!pl;
+    if (pl) {
+      const y = _C[1] + _R[1] * lx + _R[4] * ly + _R[7] * lz;
+      const u = pl.surfaceUp(_pp.set(x, y, z), _pfu);
+      let minH = Infinity;
+      for (let i = 0; i < N3; i += 3) minH = Math.min(minH, src[sb + i] * u.x + src[sb + i + 1] * u.y + src[sb + i + 2] * u.z);
+      b.front = _R[6] * u.x + _R[7] * u.y + _R[8] * u.z < 0;
+      const hd = _R[3] * u.x + _R[4] * u.y + _R[5] * u.z;
+      _pf.set(_R[3] - u.x * hd, _R[4] - u.y * hd, _R[5] - u.z * hd);
+      if (_pf.lengthSq() < 1e-6) {
+        const cd = _R[6] * u.x + _R[7] * u.y + _R[8] * u.z;
+        _pf.set(_R[6] - u.x * cd, _R[7] - u.y * cd, _R[8] - u.z * cd);
+      }
+      if (_pf.lengthSq() < 1e-8) _pf.set(1, 0, 0).addScaledVector(u, -u.x);
+      _pf.normalize();
+      if (!b.front) _pf.negate();
+      _pfx.crossVectors(u, _pf);
+      b.yaw = Math.atan2(_pf.x, _pf.z);
+      const ph = x * u.x + y * u.y + z * u.z;
+      out.set(x, y, z).addScaledVector(u, minH - 0.09 * b.s - 0.01 - ph);
+      return;
+    }
     // up axis = head direction; front = chest facing down
     const ux = _R[3], uz = _R[5];
     b.front = _R[7] < 0;
@@ -1682,6 +1786,13 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
       S.r[base + i + 2] = z;
       // local[0..38] = absolute start, local[39..77] = absolute target
       const mx = src[i] * b.s, my = src[i + 1] * b.s, mz = src[i + 2] * b.s;
+      if (pfOn) {
+        // ASK-T2-mxrcnaro: the lie clip in the planet's tangent frame (x = up × facing, y = up, z = facing)
+        b.local[N3 + i] = _v.x + _pfx.x * mx + _pfu.x * my + _pf.x * mz;
+        b.local[N3 + i + 1] = _v.y + _pfx.y * mx + _pfu.y * my + _pf.y * mz;
+        b.local[N3 + i + 2] = _v.z + _pfx.z * mx + _pfu.z * my + _pf.z * mz;
+        continue;
+      }
       b.local[N3 + i] = _v.x + c * mx + sn * mz;
       b.local[N3 + i + 1] = _v.y + my;
       b.local[N3 + i + 2] = _v.z - sn * mx + c * mz;
@@ -1716,6 +1827,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.pelvisGround(b, _v);
     b.owner = null;
     const r: RagdollReturn = { x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: b.front, soot: b.soot };
+    if (pfOn) {
+      r.fwd = { x: _pf.x, y: _pf.y, z: _pf.z };
+      r.up = { x: _pfu.x, y: _pfu.y, z: _pfu.z };
+    }
     try {
       ow?.onReturn?.(r);
     } catch {
@@ -1731,7 +1846,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.pelvisGround(b, _v);
     b.owner = null;
     try {
-      ow?.onReturn?.({ x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: b.front, soot: b.soot });
+      ow?.onReturn?.({ x: _v.x, y: _v.y, z: _v.z, yaw: b.yaw, front: b.front, soot: b.soot, fwd: pfOn ? { x: _pf.x, y: _pf.y, z: _pf.z } : undefined, up: pfOn ? { x: _pfu.x, y: _pfu.y, z: _pfu.z } : undefined });
     } catch {
       /* owner gone */
     }

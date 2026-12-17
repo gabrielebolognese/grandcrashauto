@@ -62,6 +62,8 @@ export class HeroBody {
   private strike: Strike | null = null;
   private strikeT = 0;
   private strikeYaw: number | null = null;
+  /** ASK-T2-mxrcnaro: the pocket planet's frame while he is on one (hand estimates rotate with it), else null. */
+  private upQ: THREE.Quaternion | null = null;
   /** H03: the striking fist(s) reach for this LOCAL point (IK over the clip) while strikeAimT > 0: 0 L, 1 R, 2 both. */
   private readonly strikeAt = new THREE.Vector3();
   private strikeArm = -1;
@@ -203,7 +205,7 @@ export class HeroBody {
       if (speed > 6) targetYaw = Math.atan2(v.x, v.z);
       else targetYaw = s.yaw;
     } else targetYaw = ctl.bodyYaw;
-    if (this.strikeT > 0) targetYaw = this.strikeYaw ?? s.yaw; // strikes face the target (or the aim)
+    if (this.strikeT > 0) targetYaw = this.strikeYaw !== null ? ctl.frameYawOf(this.strikeYaw) : s.yaw; // strikes face the target (or the aim); world yaw → the planet frame
     else if (this.faceAim && this.holdClip) targetYaw = s.yaw; // H02 charging / firing: square up to the aim
     this.yaw = turnToward(this.yaw, targetYaw, (air ? 7 : 11) * dt);
     const climbWant = air && speed > 1 ? Math.asin(THREE.MathUtils.clamp(v.y / Math.max(1e-3, speed), -1, 1)) * flyK : 0;
@@ -230,7 +232,9 @@ export class HeroBody {
     } else {
       _e.set(-this.climb + this.lean, this.yaw, this.roll, 'YXZ');
       _q.setFromEuler(_e);
+      if (ctl.upOn) _q.premultiply(ctl.frameQ); // ASK-T2-mxrcnaro: posed in the pocket planet's frame
     }
+    this.upQ = ctl.upOn && !this.frameOn ? ctl.frameQ : null;
     _p.copy(center);
     if (air && speed < 16) _p.y += 0.04 * Math.sin(performance.now() * 0.0021); // a breath of hover bob
     _m.compose(_p, _q, _s.setScalar(this.scaleK));
@@ -266,6 +270,11 @@ export class HeroBody {
     const y = this.yaw;
     const k = this.scaleK;
     const sd = (left ? -0.3 : 0.3) * k;
+    if (this.upQ) {
+      // ASK-T2-mxrcnaro: the frame-local offset rotated onto the planet
+      out.set(Math.sin(y) * 0.45 * k - Math.cos(y) * sd, 0.35 * k, Math.cos(y) * 0.45 * k + Math.sin(y) * sd).applyQuaternion(this.upQ);
+      return out.add(center);
+    }
     return out.set(center.x + Math.sin(y) * 0.45 * k - Math.cos(y) * sd, center.y + 0.35 * k, center.z + Math.cos(y) * 0.45 * k + Math.sin(y) * sd);
   }
 

@@ -307,9 +307,13 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.ctl.ap.on = false;
     this.cam.shake(Math.min(0.8, v.length() / 40));
   }
+  /** ASK-T2-mxrcnaro (T2-N14 pocket planets): radial up (null = world up); every frame while on a sphere. */
+  setUp(up: THREE.Vector3 | null, g?: number): void {
+    this.ctl.setUp(up, g);
+  }
   teleport(pos: THREE.Vector3, vel?: THREE.Vector3): void {
     const g = this.ctl.floorAt(pos.x, pos.z);
-    const air = pos.y - HIP - g > 0.6;
+    const air = !this.ctl.upOn && pos.y - HIP - g > 0.6;
     this.ctl.place(pos, vel ?? null, air);
     this.cam.snap();
   }
@@ -363,6 +367,12 @@ export class HeroSystem implements FeatureSystem, IHero {
   settle(within = 1.6): void {
     const s = this.ctl.state;
     if (!this.active || this.ctl.external) return;
+    if (this.ctl.upOn) {
+      // ASK-T2-mxrcnaro: on a planet the next ground step finds the sphere along up
+      if (s.agl < within) this.ctl.place(s.position, null, false);
+      else if (s.mode === 'ground') this.ctl.toAir();
+      return;
+    }
     const feet = s.position.y - HIP;
     const g = this.ctl.supportAt(s.position.x, feet, s.position.z);
     if (feet - g < within && feet - g > -1.5) {
@@ -707,14 +717,27 @@ export class HeroSystem implements FeatureSystem, IHero {
     const locked = this.locks.size > 0;
     // look (mouse: pointer lock; pad: right stick; touch: drag) — keyboard players without a lock turn with A / D
     const k = HERO.lookK;
-    s.yaw -= st.lookX * k;
-    s.pitch -= st.lookY * k;
     const keyTurn = !document.pointerLockElement && input.lastDevice === 'keyboard';
-    if (keyTurn && !locked) s.yaw -= st.moveX * HERO.keyTurn * realDt;
-    if (s.yaw > Math.PI) s.yaw -= Math.PI * 2;
-    else if (s.yaw < -Math.PI) s.yaw += Math.PI * 2;
     const lim = s.mode === 'ground' ? 1.25 : 1.53;
-    s.pitch = Math.max(-lim, Math.min(lim, s.pitch));
+    const ctl = this.ctl;
+    if (ctl.upOn) {
+      // ASK-T2-mxrcnaro: on a pocket planet the look turns in the sphere's frame (state.yaw / pitch = its world angles)
+      ctl.syncAim();
+      ctl.fyaw -= st.lookX * k;
+      ctl.fpitch -= st.lookY * k;
+      if (keyTurn && !locked) ctl.fyaw -= st.moveX * HERO.keyTurn * realDt;
+      if (ctl.fyaw > Math.PI) ctl.fyaw -= Math.PI * 2;
+      else if (ctl.fyaw < -Math.PI) ctl.fyaw += Math.PI * 2;
+      ctl.fpitch = Math.max(-lim, Math.min(lim, ctl.fpitch));
+      ctl.writeAim();
+    } else {
+      s.yaw -= st.lookX * k;
+      s.pitch -= st.lookY * k;
+      if (keyTurn && !locked) s.yaw -= st.moveX * HERO.keyTurn * realDt;
+      if (s.yaw > Math.PI) s.yaw -= Math.PI * 2;
+      else if (s.yaw < -Math.PI) s.yaw += Math.PI * 2;
+      s.pitch = Math.max(-lim, Math.min(lim, s.pitch));
+    }
     const it = this.intent;
     const still = locked || this.stances.size > 0;
     it.moveX = still || keyTurn ? 0 : st.moveX;
@@ -931,8 +954,12 @@ export class HeroSystem implements FeatureSystem, IHero {
       s.pitch += (climb * 0.7 - 0.12 - s.pitch) * k;
     }
     this.center.lerpVectors(this.ctl.prev, this.ctl.curr, Math.min(1, Math.max(0, alpha)));
-    this.body.update(dt, this.center, s, this.ctl);
-    this.cam.update(realDt, this.center, s);
+    // ASK-T2-mxrcnaro: on a pocket planet the body + camera work in the sphere's frame (then rotated into the world)
+    const planet = this.ctl.upOn;
+    if (planet) this.ctl.syncAim();
+    const vs = planet ? this.ctl.localView() : s;
+    this.body.update(dt, this.center, vs, this.ctl);
+    this.cam.update(realDt, this.center, vs, planet ? this.ctl.frameQ : null, this.ctl.upV);
     this.fxs.update(dt, this.center, s.velocity);
     this.fxs.wake(dt, this.center, s.velocity, s.speed, s.agl);
     const aura = this.form === 'base' ? 0 : this.form === 'gold' ? 0.7 : this.form === 'blue' ? 0.85 : 1;
@@ -1047,13 +1074,18 @@ export class HeroSystem implements FeatureSystem, IHero {
       ap.land = true;
       ap.hasTarget = false;
       ap.speed = Math.max(HERO.boost * 1.5, Math.min(HERO.dash * this.powerScale(), s.speed + s.agl * 0.6));
-      s.velocity.set(s.velocity.x * 0.2, -Math.max(30, s.speed * 0.5), s.velocity.z * 0.2);
+      if (this.ctl.upOn) {
+        // ASK-T2-mxrcnaro: the meteor dive goes down the planet's up
+        const u = this.ctl.upV, vn = s.velocity.dot(u);
+        s.velocity.addScaledVector(u, -vn).multiplyScalar(0.2).addScaledVector(u, -Math.max(30, s.speed * 0.5));
+      } else s.velocity.set(s.velocity.x * 0.2, -Math.max(30, s.speed * 0.5), s.velocity.z * 0.2);
       this.fxs.flare(this.center, 0.6, this.kiColor);
       this.emitAction('slam', this.center, 1);
       return;
     }
     // stomp: a ki ring at the feet
-    _a.set(this.center.x, this.ctl.support, this.center.z);
+    if (this.ctl.upOn) _a.copy(this.center).addScaledVector(this.ctl.upV, -HIP); // ASK-T2-mxrcnaro
+    else _a.set(this.center.x, this.ctl.support, this.center.z);
     this.fxs.takeoff(_a, 1.4);
     this.fxs.ringPush(_a, 14, 9, 0.9);
     const ctx = this.ctx;
@@ -1206,7 +1238,7 @@ export class HeroSystem implements FeatureSystem, IHero {
    * crater while the dust wall races out behind; any look input or C ends it.
    */
   private landingShot(at: THREE.Vector3, rc = 0, rim = 0): void {
-    if (this.cam.override || this.cam.mode !== 'chase') return;
+    if (this.cam.override || this.cam.mode !== 'chase' || this.ctl.upOn) return; // (ASK-T2-mxrcnaro: world-up shot)
     const yaw = this.body.bodyYaw;
     const side = Math.random() < 0.5 ? 1 : -1;
     const camAt = this.landCamAt.set(at.x + Math.sin(yaw) * 5.2 + Math.cos(yaw) * 2.2 * side, at.y + 0.5, at.z + Math.cos(yaw) * 5.2 - Math.sin(yaw) * 2.2 * side);
@@ -1257,7 +1289,7 @@ export class HeroSystem implements FeatureSystem, IHero {
       then();
       // back on the ground if the target stood there
       const s = this.ctl.state;
-      const floor = this.ctl.floorUnder();
+      const floor = this.ctl.upOn ? s.position.y - HIP - s.agl : this.ctl.floorUnder();
       if (s.position.y - HIP - floor < 1.6) {
         this.ctl.place(s.position, null, false);
       }
@@ -1311,7 +1343,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     const s = this.ctl.state;
     s.yaw = h.yaw;
     s.pitch = air ? 0 : -0.12;
-    this.ctl.bodyYaw = h.yaw;
+    this.ctl.bodyYaw = this.ctl.frameYawOf(h.yaw); // ASK-T2-mxrcnaro: the planet frame's yaw (= h.yaw on Earth)
     this.ctl.ap.on = false;
     this.center.copy(s.position);
     this.active = true;

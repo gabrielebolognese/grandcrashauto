@@ -74,7 +74,11 @@ export class HeroCamera {
   }
 
   /** realDt drives the smoothing (slow-mo keeps a live camera). */
-  update(realDt: number, center: THREE.Vector3, s: Readonly<HeroState>): void {
+  /**
+   * `s` is the hero state; on a pocket planet (ASK-T2-mxrcnaro) it is the frame-local view and `frameQ` / `upV` rotate
+   * the result onto the sphere (offsets, orientation, the frame's up on screen).
+   */
+  update(realDt: number, center: THREE.Vector3, s: Readonly<HeroState>, frameQ: THREE.Quaternion | null = null, upV: THREE.Vector3 | null = null): void {
     const ctx = this.ctx;
     const cam = ctx.engine.camera;
     const dt = Math.min(0.1, Math.max(0, realDt));
@@ -103,7 +107,8 @@ export class HeroCamera {
     const boostK = smooth01((speed - HERO.cruise) / Math.max(1, HERO.boost - HERO.cruise));
     const dashK = smooth01((speed - HERO.boost) / Math.max(1, HERO.dash - HERO.boost));
     // pivot: a bit above the pelvis (chest), lower when flying flat
-    this.pivot.set(center.x, center.y + (air ? 0.35 : 0.62), center.z);
+    if (frameQ && upV) this.pivot.copy(center).addScaledVector(upV, air ? 0.35 : 0.62);
+    else this.pivot.set(center.x, center.y + (air ? 0.35 : 0.62), center.z);
     // look direction from the hero's aim
     const cp = Math.cos(s.pitch);
     _f.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
@@ -138,6 +143,7 @@ export class HeroCamera {
     // speed lag: the camera falls back along the velocity (the hero leads), capped
     const lag = Math.min(7, speed * 0.012) * (this.mode === 'chase' ? 1 : 0.4);
     if (speed > 1) _want.addScaledVector(_d.copy(s.velocity).multiplyScalar(1 / speed), -lag);
+    if (frameQ) _want.applyQuaternion(frameQ);
     // smoothing of the relative offset (snap on mode changes / teleports)
     const k = 1 - Math.exp(-dt * HERO.camLag * (this.mode === 'shoulder' ? 2 : 1));
     if (this.snapNext) {
@@ -171,12 +177,14 @@ export class HeroCamera {
     } catch {
       g = 0;
     }
-    if (Number.isFinite(g) && _pv.y < g + 0.4) _pv.y = g + 0.4;
+    if (!frameQ && Number.isFinite(g) && _pv.y < g + 0.4) _pv.y = g + 0.4;
     cam.position.copy(_pv);
     // orientation: front / orbit look at the hero, the others look along the aim (crosshair = screen centre)
     if (this.mode === 'front' || this.mode === 'orbit') {
-      cam.up.set(0, 1, 0);
+      if (frameQ && upV) cam.up.copy(upV);
+      else cam.up.set(0, 1, 0);
       cam.lookAt(this.pivot);
+      cam.up.set(0, 1, 0);
     } else {
       // a little bank into fast turns
       let dy = s.yaw - this.lastYaw;
@@ -186,6 +194,7 @@ export class HeroCamera {
       this.roll += (want - this.roll) * (1 - Math.exp(-dt * 4));
       _e.set(s.pitch, s.yaw + Math.PI, this.roll, 'YXZ');
       cam.quaternion.setFromEuler(_e);
+      if (frameQ) cam.quaternion.premultiply(frameQ);
     }
     this.lastYaw = s.yaw;
     // trauma shake (squared), decays

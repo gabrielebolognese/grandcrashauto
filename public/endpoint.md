@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1081 · 2026-12-17
+Endpoint version: 1082 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -604,6 +604,28 @@ then rebuilds whole in the air and flies on. Event `planes.rewound {type}` fires
 
 Filmable scene: a jumbo over the city, `split`, let the two halves fall 3 s, `rewind 5`: the halves dissolve
 and the whole jumbo is back in the sky, engines spooled, cruising on.
+
+### ASK-T2-mxrcnaro · Walk and fly on pocket planets
+
+**Step out of the car and walk round a tiny planet.** On a pocket planet (T2-N14) the player on foot and Kestrel the
+hero both take the planet's radial "up": walk / run along the curve, jump along up, gravity pulls toward the core,
+the body stands on the sphere and the camera keeps the planet under your feet on whatever side you are. Walk 1.5 km on
+Pebble and you are back where you started. Kestrel walks, jumps, holds Space to take off, flies in the planet's frame
+(W toward where you look, Space / Ctrl up and down along the planet's up), lands with Ctrl, smashes through houses and
+dives into superhero landings anywhere on the sphere (E / Q in the air = meteor dive toward the core). On **Twin's moon**
+the pull is 0.6 g: you bound like an astronaut. Ragdolls (run over, blown up, falls > 25 m/s) fall toward the core and
+lie on the sphere, and the player gets up from there along the planet's up.
+
+How to try: `planet pebble`, then `become foot` (or `become hero`); god menu Become → On foot / Kestrel while on a
+planet. Back on Earth (`planet leave`) everything is world-up again.
+
+Commands (all existing): `planet pebble|town|twin` · `become foot` · `become hero` · `planet leave`. On a planet
+`hero fly n|e|s|w|deg [speed N] [agl N]` flies a great circle around it (holding `agl` over the surface) and `hero land`
+dives toward the core into a superhero landing.
+
+Filmable scene: `planet pebble; wait 6; become hero; wait 1; hero fly e speed 60 agl 25; wait 25; hero land` (Kestrel
+laps the whole planet low over the houses, then meteors into the ground). On foot: `planet twin; wait 6; become foot`
+and walk: the horizon curves away a few hundred metres ahead.
 
 ### ASK-T2 · Tilted people & sparks
 
@@ -9411,7 +9433,8 @@ planet hanging in the sky. Gravity points to its centre: drive forward and the h
 keep going and you come back round to where you started. Three planets: **🪐 Pebble** (R 250 m: a ring road on the
 equator, two meridian roads, a lake, a dozen houses), **🏘 Townlet** (R 600 m: 40–70 buildings wrapped around it, tall
 ones too) and **🌗 Twin** (R 400 m + a 120 m moon 1.4 km away with three houses on it). You arrive on the north-pole
-plaza in what you drive (planes keep flying 150 m up; on foot / as a hero you get a car).
+plaza in what you drive (planes keep flying 150 m up; on foot and as the hero you walk / fly the sphere: see
+ASK-T2-mxrcnaro; other playables get a car).
 
 - **Orbit**: the yellow kicker on the equator. Hit it at ~180 km/h with turbo (Pebble; ~280 on Townlet) and you do not
   come down: an orbit assist holds the circle (slow-mo, "ORBIT!", a glowing orbit line drawn ahead, the camera pulls
@@ -14161,6 +14184,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1082 · 2026-12-17:** On a pocket planet you can now step out and walk all the way round it, or fly over its curved horizon as Kestrel: up follows the sphere, ragdolls fall back to it, Twin's moon is floaty. Try: planet pebble, then Become → On foot or Kestrel (or 'become hero; hero fly e agl 25').
 
 - **v1081 · 2026-12-17:** B11: a 20 km dead-straight ten-lane Speed Strip crosses every mirror salt flat, gantries every km with split-flap boards that flip to your speed, HUD 'STRIP · KM 7 · 312 km/h', timed 20 km runs. Try: strip go; turbo on; gas (or Teleport → Places → Speed Strip).
 

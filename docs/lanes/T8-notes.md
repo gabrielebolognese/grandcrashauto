@@ -1378,6 +1378,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     god item "Ride the tide (hero)". Far band: agents > farBand (160 m) from the camera move every other 30 Hz step
     (2h, alternating i parity; load / bbox still counted; contact chance × stepK); not while draining.
 
+- **ASK-T2-mxrcnaro · walker / hero / ragdolls on T2-N14 pocket planets** (2026-12-17). Duck-typed
+  `setUp(up | null, g?)` on `IWalker` (Walker.ts) and `IHero` (HeroSystem → `HeroController.setUp`); T8 hook in T2's
+  Planetoid.ts calls both EVERY frame in `upFrame` (whatever the mode, so Become foot / hero lands already radial) with
+  the up at the focus and `gHere` = |grav.accel| (Twin's moon 0.6 g = floaty), null in `teardown`; its modeChanged
+  back-to-car and enter()'s `as: 'car'` skip foot / hero (`spherical()`).
+  - Walker: `upOn` + frame (fxV, upV, fzV), fz parallel-transported by projection; `yaw` / `bodyYaw` are FRAME yaws
+    while upOn in ground/fall (converted on setUp on/off; cabin yaw untouched), `worldYaw` converts back. `updatePlanet`
+    (ground mode only: no skydive hook / water / tilt / roofs): ray along -up (`planetGround`, ROOF_GROUPS) for the
+    feet, knee ray along the tangent motion, jump along up, glue within 0.45 m, `planetLand` (> 25 m/s ragdoll, >
+    hardLanding fall-flat). `bodyMatrix()` (frame × rotY), `aboveFeet()`, `planetCamera()` (lookAt with up = upV, eye
+    kept ≥ 0.4 m over the feet plane). tvx/tvz/vUp feed the avatar clips / bob.
+  - Hero: `HeroController` upOn / frameQ / fyaw / fpitch. `state.yaw / pitch` stay WORLD angles of the look (all the
+    powers aim right); external writes are adopted by `syncAim()` (compares with the last written wYaw / wPitch),
+    readInput turns fyaw / fpitch with the frame clamp then `writeAim()`. `stepPlanetGround` / `stepPlanetAir` reuse
+    `sweep` (groundish = n·up > 0.75), `planetFeet` (own `_pray`; `_ray` must stay straight down), no ceiling / analytic
+    floor; takeOff / land / slam / stomp / settle / teleport / autopilot (land = -up, heading = great circle + agl) are
+    planet-aware. Body + camera get `ctl.localView()` (velocity / yaw / pitch in the frame) and rotate by frameQ
+    (HeroBody `_q.premultiply`, `upQ` for `hand()`, strikeYaw via `frameYawOf`; HeroCamera `_want.applyQuaternion`,
+    no ground clamp, cam.up = upV for front / orbit). landingShot skipped on planets.
+  - Ragdolls: `radial()` = `features.planetoid` when active: gravity along −surfaceUp(centroid) (y part through g, x/z
+    pushed after the step like the tilt hook); `planetGround` replaces refreshGround (ray along −up 8 m, WORLD group:
+    the plates are kind 'ground' = invisible to the sweeps' notGround filter): ground plane when up.y > 0.35, else the
+    contact plane (cT ≤ 1). `pelvisGround` measures along up and fills the lie frame (`_pf` facing, `_pfu` up, pfOn) →
+    beginBlend places the lie clip in that frame, `RagdollReturn.fwd / up` → Walker.ragReturn sets bodyYaw from fwd.
+  - Codex H01-planets, endpoint fragment `ASK-T2-planetwalk.md` (+ one sentence in T2-N14.md). Not seen on screen.
+  - Known gaps: NPC / char ragdolls get up with world-up clips (none live on planets); HeroBody hover bob is world-Y
+    (4 cm); H08 overdrive on a planet is a simple level-flight approximation; Walker first person bob along the frame.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
