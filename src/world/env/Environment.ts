@@ -594,7 +594,7 @@ export class Environment implements IEnvironment {
       },
       ground: (x, z) => {
         try {
-          return env.ctx.world?.groundHeightAt(x, z) ?? 0;
+          return env.groundCoarse(x, z) ?? 0;
         } catch {
           return 0;
         }
@@ -647,12 +647,29 @@ export class Environment implements IEnvironment {
     void settings;
   }
 
+  /**
+   * ASK-T1-mxr54yp3 (Z09-h: env 980 ms in one teleport hop): every env ground query (seabed bake, precip ground, the
+   * bio sampler, strike points) is COARSE: uncollided points carve with cached highway routes only, so a hop never
+   * routes a cold highway edge on the main thread for a rain splash height (as trackCamera already did).
+   */
+  private groundCoarse(x: number, z: number): number | undefined {
+    const world = this.ctx.world;
+    if (!world) return undefined;
+    const t = this.ctx.terrain;
+    t?.setCoarse?.(true);
+    try {
+      return world.groundHeightAt(x, z);
+    } finally {
+      t?.setCoarse?.(false);
+    }
+  }
+
   /** Seabed depth + far land-mask samplers (once the world exists; world inits after env). */
   private bindSeabed(): boolean {
     if (this.seabedReady || !this.ctx.world?.data) return this.seabedReady;
     this.seabedReady = true;
     const world = this.ctx.world;
-    this.ocean?.setSampler((x, z) => world.groundHeightAt(x, z));
+    this.ocean?.setSampler((x, z) => this.groundCoarse(x, z) ?? world.groundHeightAt(x, z));
     const terrain = this.ctx.terrain;
     if (terrain?.oceanDistance) this.ocean?.setMaskSampler((x, z) => terrain.oceanDistance(x, z));
     else if (world.oceanDistance) this.ocean?.setMaskSampler((x, z) => world.oceanDistance!(x, z));
@@ -1125,7 +1142,7 @@ export class Environment implements IEnvironment {
       const cam = this.ctx.engine.camera;
       let gy = -1e4;
       try {
-        gy = this.ctx.world?.groundHeightAt(cam.position.x, cam.position.z) ?? -1e4;
+        gy = this.groundCoarse(cam.position.x, cam.position.z) ?? -1e4;
       } catch {
         gy = -1e4;
       }
@@ -1211,7 +1228,7 @@ export class Environment implements IEnvironment {
     const z = cam.position.z + (fwd.x * sa + fwd.z * ca) * dist;
     let gy = 0;
     try {
-      gy = Math.max(CONFIG.world.waterLevel, this.ctx.world?.groundHeightAt(x, z) ?? 0);
+      gy = Math.max(CONFIG.world.waterLevel, this.groundCoarse(x, z) ?? 0);
     } catch {
       gy = 0;
     }
@@ -1235,7 +1252,7 @@ export class Environment implements IEnvironment {
     const x = cam.position.x + dx * dist, z = cam.position.z + dz * dist;
     let gy = 0;
     try {
-      gy = Math.max(CONFIG.world.waterLevel, this.ctx.world?.groundHeightAt(x, z) ?? 0);
+      gy = Math.max(CONFIG.world.waterLevel, this.groundCoarse(x, z) ?? 0);
     } catch {
       gy = 0;
     }

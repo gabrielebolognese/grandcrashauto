@@ -1072,3 +1072,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   src/core/Streaming.ts (ctx.streaming): WorkerPool.cancelWhere / typeBias / discarded in-flight results,
   TileManager.rush (coarse first) + prefetch(), Terrain.prioritize / setBoost / prefetchAt / arrivalReady /
   selectFrame, Colliders.requestArea(pri). KEEP them (and their signatures) in any terrain refactor.
+
+- ASK-T1-mxr54yp3 (Z09-h: 'water' 689 ms / env 980 ms in one teleport hop): the water + terra place providers are now
+  T4's `lazyPlaces` (search in ctx.tasks steps after the arrival settles, last list answered meanwhile). New step
+  generators (the sync versions drain them, same results): `lakesInRectSteps` (height.ts, per lake cell),
+  `riverNearSteps` (river.ts, per scan row) / `riverShoreSteps` (water/shore.ts), `shippingInRectSteps` +
+  `shipCellSteps` (water.ts, per sea cell / depth row / lane attempt; DEEP_X/Z scratch now LOCAL so interleaved
+  searches can't clobber it), `harbourOfCellSteps` (harbour.ts, per candidate; `harbourOfCell` keeps an
+  allocation-free cache-hit fast path: workers call it per sea sample), `islandsInRectSteps` /
+  `islandHarboursInRectSteps` (islands.ts), `seasNearSteps` (geo.ts). shippingInRect skips the once-per-session
+  `halcyonAnchorage` (~0.4 s cold) unless the rect is within 4.5 km of the Halcyon centre. Node bench (cold, far):
+  provider total 0.2–0.9 s → max single step ~2–12 ms. Env: every ground query (seabed bake sampler, precip ground,
+  biolum sampler, lightning strike points) goes through `Environment.groundCoarse` (setCoarse: cached highway routes
+  only), like trackCamera; the mega biome rains a lot → precip setGround under the camera was an exact cold-route carve.
+  Not measured in game (build-don't-test): T1's teleport-timing re-checks. Gotcha: a quick pure-gen bench can be built
+  with vite's `build({ build: { ssr: entry } , ssr: { noExternal: true } })` (handles import.meta.glob) and run in node.

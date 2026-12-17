@@ -11,7 +11,8 @@ import { playerPose } from '../../game/coreCommands';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
 import { cliffZonesInRect, straitsInRect } from '../../terrain/gen/coastSites';
-import { halcyonSea, newSeaInfo, seaAt, seasNear, seaSigned, type SeaPlace } from '../../terrain/gen/geo';
+import { halcyonSea, newSeaInfo, seaAt, seasNear, seasNearSteps, seaSigned, type SeaPlace } from '../../terrain/gen/geo';
+import { lazyPlaces } from '../structures/lazyPlaces';
 import { riverAt, riverNear } from '../../terrain/gen/river';
 import { len2 } from '../../core/math';
 
@@ -63,10 +64,10 @@ function placeOf(s: SeaPlace): PlaceDef {
 
 // ─────────────────────────────── Teleport → Seas ───────────────────────────────
 
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
-  if (!ctx.game || !ctx.origin) return [];
-  const p = playerAbs(ctx);
-  const out = seasNear(p.x, p.z, 45000, 6).map(placeOf);
+// ASK-T1-mxr54yp3 (Z09-h): a lazy provider (T4's lazyPlaces): the cold 45 km sea search (40–200 ms far from home)
+// runs as ctx.tasks steps after an arrival settled; the last list answers meanwhile.
+function* seaPlaceSteps(ctx: GameContext, ax: number, az: number): Generator<void, PlaceDef[], void> {
+  const out = (yield* seasNearSteps(ax, az, 45000, 6)).map(placeOf);
   // the home sea is always listed (its far shore, the cliff line across the water)
   if (!out.some((d) => d.id === 'sea.halcyon')) {
     const shore = ctx.terrain?.pois?.find((q) => q.id === 'halcyon-shore');
@@ -77,7 +78,9 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     }
   }
   return out;
-}, { feature: NAME }));
+}
+
+registerPlace(lazyPlaces({ feature: NAME, reuse: 3000, steps: seaPlaceSteps }));
 
 // ─────────────────────────────── video-maker commands ───────────────────────────────
 

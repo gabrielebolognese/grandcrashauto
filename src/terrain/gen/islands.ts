@@ -951,6 +951,35 @@ export function islandsInRect(minX: number, minZ: number, maxX: number, maxZ: nu
   return out;
 }
 
+/** ASK-T1-mxr54yp3 (Z09-h): `islandsInRect` as steps (yields per 4 km cell: a cold one is ~1–5 ms far from home). */
+export function* islandsInRectSteps(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: Island[] = []): Generator<void, Island[], void> {
+  const cell = CONFIG.terrain.islands.cell;
+  const i0 = Math.floor(minX / cell);
+  const i1 = Math.floor(maxX / cell);
+  const j0 = Math.floor(minZ / cell);
+  const j1 = Math.floor(maxZ / cell);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 40000) return out;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      if (i > i0 || j > j0) yield;
+      const I = islandAtCell(i, j, seed);
+      if (I && I.ax >= minX && I.ax <= maxX && I.az >= minZ && I.az <= maxZ) out.push(I);
+    }
+  return out;
+}
+
+/** ASK-T1-mxr54yp3: `islandHarboursInRect` as steps (see islandsInRectSteps). */
+export function* islandHarboursInRectSteps(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: HarbourSite[] = []): Generator<void, HarbourSite[], void> {
+  const R = 2600;
+  for (const I of yield* islandsInRectSteps(minX - R, minZ - R, maxX + R, maxZ + R, seed)) {
+    const Q = I.harbour;
+    if (!Q || Q.ax < minX || Q.ax > maxX || Q.az < minZ || Q.az > maxZ) continue;
+    const H = islandHarbourSite(I);
+    if (H) out.push(H);
+  }
+  return out;
+}
+
 /** Islands within `radius` m of an ABSOLUTE point, nearest first (≤ max). */
 export function islandsNear(ax: number, az: number, radius: number, max = 64, seed = CONFIG.game.seed): { island: Island; dist: number }[] {
   const list = islandsInRect(ax - radius, az - radius, ax + radius, az + radius, seed);

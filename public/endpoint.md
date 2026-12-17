@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 965 · 2026-12-17
+Endpoint version: 966 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5930,6 +5930,9 @@ velocity, mass, depth, kind}` (LOCAL position on the surface) fires once per ent
 
 Teleport: Tab → Teleport → **Seas & sites** lists the seas (W01), the 5 nearest lakes (on their best bank), the
 nearest river bank, harbours (on the quay facing the sea) and anchorages ("Anchorage n", 150 m above the spot).
+After a long jump these lists (and the seas list) are refreshed in the background a few seconds after the arrival
+settles: right after a teleport they still show the previous region's places (all still valid, ABSOLUTE). For a
+scene that needs the new neighbourhood, `wait 6` after the teleport before `places` / `teleport <place>`.
 
 Shipping (for ship scenes, SH01–SH05): lanes are straight runs 3–9 km long through water ≥ 20 m deep (8 km sea cells
 with ≥ 35 % of their area deeper than 25 m get 1–3); harbours sit on straight open coasts (one per ~20 km of shore)
@@ -12700,6 +12703,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v966 · 2026-12-17:** Long teleports no longer freeze for up to a second while the Seas & sites lists (lakes, rivers, harbours, seas) and the weather's ground checks catch up: they now refresh in the background after you arrive. Try it: Tab → Teleport far away, then Teleport → Seas & sites a few seconds later.
 
 - **v965 · 2026-12-17:** The circus now draws as 3 meshes from more than 300 m away (lot, poles and cannon merged; rigging, bikes and gondolas dropped), and small parts no longer cast shadows: fewer draw calls at the city spawn. Fly toward the Big Top east of the city to see it swap to full detail.
 

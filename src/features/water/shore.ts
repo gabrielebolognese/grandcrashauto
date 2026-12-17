@@ -2,7 +2,7 @@ import { CONFIG } from '../../config';
 import { seasNear } from '../../terrain/gen/geo';
 import { baseHeight, type Lake, lakesInRect, lakeWobble } from '../../terrain/gen/height';
 import { noiseFor } from '../../terrain/gen/noise';
-import { riverNear } from '../../terrain/gen/river';
+import { riverNear, riverNearSteps } from '../../terrain/gen/river';
 import { lakeName, newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
 import { len2 } from '../../core/math';
 
@@ -107,10 +107,19 @@ const riverCache = new Map<string, ReturnType<typeof riverNear>>();
 
 /** The nearest river bank: `back` m from the water's edge, facing across the river (search cached per 2 km cell). */
 export function riverShore(ax: number, az: number, back = 50): ShorePose | null {
+  const g = riverShoreSteps(ax, az, back);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** ASK-T1-mxr54yp3: `riverShore` as steps (the cold 12 km river search yields per scan row) for the lazy places. */
+export function* riverShoreSteps(ax: number, az: number, back = 50): Generator<void, ShorePose | null, void> {
   const key = `${Math.floor(ax / 2000)},${Math.floor(az / 2000)}`;
   let r = riverCache.get(key);
   if (r === undefined) {
-    r = riverNear(ax, az, 12000);
+    r = yield* riverNearSteps(ax, az, 12000);
     if (riverCache.size > 64) riverCache.clear();
     riverCache.set(key, r);
   }

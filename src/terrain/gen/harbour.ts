@@ -67,6 +67,23 @@ const cellKey = (ci: number, cj: number) => ci * 1048583 + cj;
 
 /** The harbour of an 8 km cell (null for most cells). Cached; ~1 ms the first time a coastal cell is asked. */
 export function harbourOfCell(ci: number, cj: number, seed = CONFIG.game.seed): HarbourSite | null {
+  // hot path (harbourDredge, every sea sample in the workers): a cache hit allocates no generator
+  if (cacheSeed === seed) {
+    const hit = cache.get(cellKey(ci, cj));
+    if (hit !== undefined) return hit;
+  }
+  const g = harbourOfCellSteps(ci, cj, seed);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * ASK-T1-mxr54yp3 (Z09-h): `harbourOfCell` as steps (yields between its 36 candidate points: a cold cell far from
+ * home is up to ~120 ms of sea-lattice work) for lazy place searches. Cached once complete.
+ */
+export function* harbourOfCellSteps(ci: number, cj: number, seed = CONFIG.game.seed): Generator<void, HarbourSite | null, void> {
   if (cacheSeed !== seed || cache.size > 4000) {
     cache.clear();
     cacheSeed = seed;
@@ -74,16 +91,18 @@ export function harbourOfCell(ci: number, cj: number, seed = CONFIG.game.seed): 
   const key = cellKey(ci, cj);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
-  let res: HarbourSite | null = null;
+  let res: HarbourSite | null;
   try {
-    res = computeSite(ci, cj, seed);
-  } finally {
-    cache.set(key, res);
+    res = yield* computeSite(ci, cj, seed);
+  } catch (err) {
+    cache.set(key, null); // a throw caches "no harbour" (as before); an abandoned search (return()) caches nothing
+    throw err;
   }
+  cache.set(key, res);
   return res;
 }
 
-function computeSite(ci: number, cj: number, seed: number): HarbourSite | null {
+function* computeSite(ci: number, cj: number, seed: number): Generator<void, HarbourSite | null, void> {
   const H = CONFIG.terrain.harbour;
   const cell = H.cell;
   if (hash2(seed, ci, cj, 611) >= H.chance) return null;
@@ -95,6 +114,7 @@ function computeSite(ci: number, cj: number, seed: number): HarbourSite | null {
   const berths = H.berthsMin + Math.floor(hash2(seed, ci, cj, 613) * (H.berthsMax - H.berthsMin + 1));
   const quayLen = berths * H.berthLen;
   for (let k = 0; k < N * N; k++) {
+    if (k > 0) yield;
     const idx = (start + k * 7) % (N * N);
     const px = x0 + margin + ((idx % N) + 0.5) * ((cell - 2 * margin) / N);
     const pz = z0 + margin + (Math.floor(idx / N) + 0.5) * ((cell - 2 * margin) / N);

@@ -2,10 +2,10 @@ import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import { lakeCityHarbour } from '../../features/biome-lakecity/gen';
 import { halcyonSea, newSeaInfo, seasNear, seaSigned } from './geo';
-import { harbourOfCell, type Berth, type HarbourSite } from './harbour';
+import { harbourOfCellSteps, type Berth, type HarbourSite } from './harbour';
 import { baseHeight, lakeAt, lakesInRect, type Lake } from './height';
 import { hash2 } from './noise';
-import { islandHarboursInRect } from './islands';
+import { islandHarboursInRectSteps } from './islands';
 import { newRiverInfo, riverAt, riverNear } from './river';
 import { len2 } from '../../core/math';
 
@@ -297,8 +297,6 @@ interface CellShipping {
 
 const shipCells = new Map<number, CellShipping>();
 let shipSeed = NaN;
-const DEEP_X: number[] = [];
-const DEEP_Z: number[] = [];
 
 /** Sea depth at an ABSOLUTE point (natural seabed, dredges included); 0 on land, lakes and rivers. */
 export function seaDepthAbs(ax: number, az: number, seed = CONFIG.game.seed): number {
@@ -307,7 +305,12 @@ export function seaDepthAbs(ax: number, az: number, seed = CONFIG.game.seed): nu
   return d > 0 ? d : 0;
 }
 
-function shipCell(ci: number, cj: number, seed: number): CellShipping {
+/**
+ * ASK-T1-mxr54yp3 (Z09-h): one 8 km sea cell as steps. A cold cell far from home is up to ~0.5 s of `seaDepthAbs`
+ * (full terrain samples: islands, biome field, relief) — it yields every few depth samples. Its scratch is local:
+ * two searches stepping at once (or a sync call between yields) must not share DEEP_X / DEEP_Z.
+ */
+function* shipCellSteps(ci: number, cj: number, seed: number): Generator<void, CellShipping, void> {
   if (shipSeed !== seed || shipCells.size > 3000) {
     shipCells.clear();
     shipSeed = seed;
@@ -319,13 +322,14 @@ function shipCell(ci: number, cj: number, seed: number): CellShipping {
   const cell = P.cell;
   const N = 8;
   const step = cell / N;
-  DEEP_X.length = 0;
-  DEEP_Z.length = 0;
+  const DEEP_X: number[] = [];
+  const DEEP_Z: number[] = [];
   let bestOff = 0;
   let ancX = 0;
   let ancZ = 0;
   let ancD = 0;
   for (let j = 0; j < N; j++) {
+    yield;
     for (let i = 0; i < N; i++) {
       const x = ci * cell + (i + 0.5) * step;
       const z = cj * cell + (j + 0.5) * step;
@@ -350,6 +354,7 @@ function shipCell(ci: number, cj: number, seed: number): CellShipping {
     const n = rng.int(1, 3);
     for (let k = 0; k < n; k++) {
       for (let attempt = 0; attempt < 5; attempt++) {
+        yield;
         const pick = Math.floor(rng.next() * DEEP_X.length);
         const px = DEEP_X[pick] + rng.range(-300, 300);
         const pz = DEEP_Z[pick] + rng.range(-300, 300);
@@ -362,12 +367,14 @@ function shipCell(ci: number, cj: number, seed: number): CellShipping {
         let a = 0;
         let b = 0;
         for (let s = 100; s <= half; s += 100) {
+          if (s % 1500 === 0) yield;
           const dd = seaDepthAbs(px + dx * s, pz + dz * s, seed);
           if (dd < P.laneDepth) break;
           if (dd < minD) minD = dd;
           b = s;
         }
         for (let s = 100; s <= half; s += 100) {
+          if (s % 1500 === 0) yield;
           const dd = seaDepthAbs(px - dx * s, pz - dz * s, seed);
           if (dd < P.laneDepth) break;
           if (dd < minD) minD = dd;
@@ -451,6 +458,18 @@ export function lakeCityHarbourSite(seed = CONFIG.game.seed): HarbourSite {
  * carrier hook. Cells are cached; a new 8 km cell costs ~1–3 ms (time-slice big rectangles).
  */
 export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): Shipping {
+  const g = shippingInRectSteps(minX, minZ, maxX, maxZ, seed);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * ASK-T1-mxr54yp3 (Z09-h): `shippingInRect` as steps (yields after every 8 km sea cell, ~10–25 ms cold each: the
+ * 32 km search was 0.1–0.65 s in one frame after a far teleport) for lazy place searches.
+ */
+export function* shippingInRectSteps(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed): Generator<void, Shipping, void> {
   const out: Shipping = { lanes: [], harbours: [], anchorages: [] };
   const cell = CONFIG.terrain.shipping.cell;
   const reach = CONFIG.terrain.shipping.laneMax / 2;
@@ -461,8 +480,9 @@ export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: n
   const inRect = (x: number, z: number) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
+      if (i > i0 || j > j0) yield;
       const own = i * cell + cell > minX && i * cell < maxX && j * cell + cell > minZ && j * cell < maxZ;
-      const C = shipCell(i, j, seed);
+      const C = yield* shipCellSteps(i, j, seed);
       for (const L of C.lanes) {
         if (Math.max(L.ax0, L.ax1) < minX || Math.min(L.ax0, L.ax1) > maxX || Math.max(L.az0, L.az1) < minZ || Math.min(L.az0, L.az1) > maxZ) continue;
         out.lanes.push(L);
@@ -471,7 +491,7 @@ export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: n
       if (C.anchorage && inRect(C.anchorage.ax, C.anchorage.az)) out.anchorages.push(C.anchorage);
       const hc = CONFIG.terrain.harbour.cell;
       if (hc === cell) {
-        const H = harbourOfCell(i, j, seed);
+        const H = yield* harbourOfCellSteps(i, j, seed);
         if (H && inRect(H.ax, H.az)) out.harbours.push(H);
       }
     }
@@ -480,15 +500,25 @@ export function shippingInRect(minX: number, minZ: number, maxX: number, maxZ: n
   if (hc !== cell) {
     for (let j = Math.floor(minZ / hc); j <= Math.floor(maxZ / hc); j++) {
       for (let i = Math.floor(minX / hc); i <= Math.floor(maxX / hc); i++) {
-        const H = harbourOfCell(i, j, seed);
+        yield;
+        const H = yield* harbourOfCellSteps(i, j, seed);
         if (H && inRect(H.ax, H.az)) out.harbours.push(H);
       }
     }
   }
-  islandHarboursInRect(minX, minZ, maxX, maxZ, seed, out.harbours); // O02-b: resort / cliff island ferry quays
+  yield;
+  yield* islandHarboursInRectSteps(minX, minZ, maxX, maxZ, seed, out.harbours); // O02-b: resort / cliff island ferry quays
   const lc = lakeCityHarbourSite(seed);
   if (inRect(lc.ax, lc.az)) out.harbours.unshift(lc);
-  const ha = halcyonAnchorage(seed);
-  if (ha && inRect(ha.ax, ha.az)) out.anchorages.unshift(ha);
+  // the Halcyon anchorage lies on a ≤ 4.4 km spiral around the sea's centre (halcyonSea: homeSouth.x, homeSouth.z ×
+  // 0.85); its once-per-session search is ~0.4 s cold, so a rect far from home never pays it (ASK-T1-mxr54yp3)
+  const G = CONFIG.terrain.geo;
+  const hx = G.homeSouth.x;
+  const hz = G.homeSouth.z * 0.85;
+  if (hx > minX - 4500 && hx < maxX + 4500 && hz > minZ - 4500 && hz < maxZ + 4500) {
+    yield;
+    const ha = halcyonAnchorage(seed);
+    if (ha && inRect(ha.ax, ha.az)) out.anchorages.unshift(ha);
+  }
   return out;
 }

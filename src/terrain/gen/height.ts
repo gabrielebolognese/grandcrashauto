@@ -587,6 +587,27 @@ export function lakesInRect(minX: number, minZ: number, maxX: number, maxZ: numb
   return out;
 }
 
+/** ASK-T1-mxr54yp3 (Z09-h): `lakesInRect` as steps (yields after every lake cell: a cold one is 2–10 ms) for lazy place searches. */
+export function* lakesInRectSteps(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: Lake[] = []): Generator<void, Lake[], void> {
+  const cell = CONFIG.terrain.lake.cell;
+  const m = 420;
+  const i0 = Math.floor((minX - m) / cell);
+  const i1 = Math.floor((maxX + m) / cell);
+  const j0 = Math.floor((minZ - m) / cell);
+  const j1 = Math.floor((maxZ + m) / cell);
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      if (i > i0 || j > j0) yield;
+      const L = lakeAtCell(seed, i, j);
+      if (!L) continue;
+      const ext = (L.R + L.W) * 1.3;
+      if (L.x + ext < minX || L.x - ext > maxX || L.z + ext < minZ || L.z - ext > maxZ) continue;
+      out.push(L);
+    }
+  }
+  return out;
+}
+
 /** Lake wobble radius multiplier at an absolute point (organic shorelines). */
 export function lakeWobble(n: Noise2, L: Lake, ax: number, az: number): number {
   return 1 + 0.2 * n.n(ax / 140 + L.x * 0.0007, az / 140 - L.z * 0.0009);

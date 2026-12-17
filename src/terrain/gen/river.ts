@@ -233,7 +233,21 @@ export function riversInRect(minX: number, minZ: number, maxX: number, maxZ: num
  * Nearest river to an ABSOLUTE point within `radius` (coarse 200 m scan, then the closest sample refined).
  * Returns null when none.
  */
-export function riverNear(ax: number, az: number, radius = 12000, seed = CONFIG.game.seed): { x: number; z: number; dist: number; info: RiverInfo } | null {
+export function riverNear(ax: number, az: number, radius = 12000, seed = CONFIG.game.seed): RiverHit | null {
+  const g = riverNearSteps(ax, az, radius, seed);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+export type RiverHit = { x: number; z: number; dist: number; info: RiverInfo };
+
+/**
+ * ASK-T1-mxr54yp3 (Z09-h): `riverNear` as steps (yields after every scan row, ~1 ms): a 12 km search far from home
+ * is 60–120 ms of cold lattice work, sliced by lazy place providers. Scratch is only read inside one step.
+ */
+export function* riverNearSteps(ax: number, az: number, radius = 12000, seed = CONFIG.game.seed): Generator<void, RiverHit | null, void> {
   const n = noiseFor(seed);
   const step = 200;
   const k = Math.ceil(radius / step);
@@ -241,6 +255,7 @@ export function riverNear(ax: number, az: number, radius = 12000, seed = CONFIG.
   let bx = 0;
   let bz = 0;
   for (let j = -k; j <= k; j++) {
+    if (j > -k) yield;
     for (let i = -k; i <= k; i++) {
       const x = ax + i * step;
       const z = az + j * step;

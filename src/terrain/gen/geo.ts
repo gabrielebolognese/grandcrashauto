@@ -738,6 +738,18 @@ function sameSea(desc: SeaDesc, x: number, z: number, seed: number): boolean {
  * water, as close to the query point as possible. Cached per 4 km cell of the query point.
  */
 export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed = CONFIG.game.seed): SeaPlace[] {
+  const g = seasNearSteps(ax, az, radius, max, seed);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * ASK-T1-mxr54yp3 (Z09-h): `seasNear` as steps (yields per scan row, along the shore walk and per shore march; a
+ * cold 45 km search far from home is 40–200 ms) for lazy place searches. The shared scratch is read inside a step.
+ */
+export function* seasNearSteps(ax: number, az: number, radius = 60000, max = 6, seed = CONFIG.game.seed): Generator<void, SeaPlace[], void> {
   if (listSeed !== seed || listCache.size > 200) {
     listCache.clear();
     gridSea.clear();
@@ -752,6 +764,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
   const j0 = Math.floor((az - radius) / SCAN);
   const j1 = Math.ceil((az + radius) / SCAN);
   for (let j = j0; j <= j1; j++) {
+    if (j > j0) yield;
     for (let i = i0; i <= i1; i++) {
       const x = i * SCAN;
       const z = j * SCAN;
@@ -777,7 +790,8 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
     if (gl > 1e-6) {
       gx /= -gl;
       gz /= -gl;
-      for (let t = 50; t < radius; t += Math.max(50, Math.min(1500, seaSigned(ax + gx * t, az + gz * t, seed, LST).c * 0.5))) {
+      for (let t = 50, n = 0; t < radius; t += Math.max(50, Math.min(1500, seaSigned(ax + gx * t, az + gz * t, seed, LST).c * 0.5))) {
+        if (++n % 16 === 0) yield;
         const x = ax + gx * t;
         const z = az + gz * t;
         if (seaSigned(x, z, seed, LST).c < -40) {
@@ -818,6 +832,7 @@ export function seasNear(ax: number, az: number, radius = 60000, max = 6, seed =
         dx = Math.cos((k / 8) * Math.PI * 2);
         dz = Math.sin((k / 8) * Math.PI * 2);
       }
+      yield;
       const sh = marchShore(b.x, b.z, dx, dz, 60000, seed);
       if (!sh || !sameSea(desc, sh.lx, sh.lz, seed)) continue;
       const d = len2(sh.x - ax, sh.z - az);
