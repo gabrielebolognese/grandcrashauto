@@ -2231,6 +2231,74 @@ export class Sfx {
     return true;
   }
 
+  // ─────────────────────────────── Y10 fireworks ───────────────────────────────
+  // Every recipe takes `delay` (s): scheduled late on the audio clock (distance / 343: no queue slot needed).
+
+  /** Y10: a mortar fires: the deep tube THUMP + a short powder hiss as the shell leaves. */
+  fwLaunch(pos: Vec3Like, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', 3, pos, { send: 0.45, ref, maxDist });
+    if (!v) return false;
+    this.count('fwLaunch');
+    const t = this.now + 0.004 + Math.max(0, Math.min(20, delay));
+    const d = this.farLp(v, this.sp.dist);
+    this.thump(v, d, t, level, rnd(105, 135), 38, 0.13);
+    this.noise(v, d, t, 'brown', 'lowpass', 900, 220, 0.7, level * 0.6, 0.002, 0.07);
+    this.noise(v, d, t + 0.01, 'pink', 'highpass', 1400, 3800, 0.6, level * 0.18, 0.02, 0.18);
+    return true;
+  }
+
+  /** Y10: a whistling shell climbing (a rising glide that wavers), `dur` s. */
+  fwWhistle(pos: Vec3Like, dur: number, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', 2, pos, { send: 0.5, ref, maxDist });
+    if (!v) return false;
+    this.count('fwWhistle');
+    const t = this.now + 0.004 + Math.max(0, Math.min(20, delay));
+    const d = this.farLp(v, this.sp.dist);
+    const f0 = rnd(700, 950);
+    this.osc(v, d, t, 'triangle', f0, f0 * rnd(2.4, 3.1), dur, level * 0.22, 0.08, 0.12, dur);
+    this.osc(v, d, t, 'sine', f0 * 2.01, f0 * 6, dur, level * 0.05, 0.1, 0.1, dur);
+    this.noise(v, d, t, 'white', 'bandpass', 2400, 5200, 3, level * 0.06, 0.1, 0.1, dur);
+    return true;
+  }
+
+  /**
+   * Y10: a shell bursts: the BOOM (sharp crack + baked body + sub thump), its echo off the city a beat later, and for
+   * k ≥ 1.4 (salutes) a white-hot report that rattles. sz 0.5..2.
+   */
+  fwBoom(pos: Vec3Like, sz: number, salute: boolean, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', salute ? 7 : 5, pos, { send: 0.7, ref, maxDist });
+    if (!v) return false;
+    this.count('fwBoom');
+    const t = this.now + 0.004 + Math.max(0, Math.min(20, delay));
+    const d = this.farLp(v, this.sp.dist);
+    const a = level * (salute ? 1.35 : 1);
+    this.noise(v, d, t, 'white', 'highpass', salute ? 1200 : 1800, 1500, 0.7, a * (salute ? 0.95 : 0.55), 0.0004, salute ? 0.03 : 0.018);
+    if (!this.play(v, d, t, pick(this.bank.boom), rnd(1.05, 1.35) / Math.sqrt(sz), a * 0.75, salute ? 12000 : 7000)) {
+      this.noise(v, d, t, 'brown', 'lowpass', 2200, 140, 0.7, a, 0.003, 0.5);
+    }
+    this.thump(v, d, t, a * 0.7, salute ? 95 : 70, 28, 0.2 + 0.15 * sz);
+    // the city answers: a softer, darker copy
+    const echo = t + rnd(0.45, 1.1);
+    if (!this.play(v, d, echo, pick(this.bank.boom), rnd(0.8, 1.0), a * 0.28, 900)) this.noise(v, d, echo, 'brown', 'lowpass', 600, 120, 0.7, a * 0.3, 0.01, 0.6);
+    if (salute) this.noise(v, d, t + 0.02, 'white', 'bandpass', 3200, 1800, 1.2, a * 0.2, 0.005, 0.35);
+    return true;
+  }
+
+  /** Y10: crackle: a fizzing run of `n` tiny pops spread over `spread` s (one voice). */
+  fwCrackle(pos: Vec3Like, n: number, spread: number, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', 2, pos, { send: 0.5, ref, maxDist });
+    if (!v) return false;
+    this.count('fwCrackle');
+    const t = this.now + 0.004 + Math.max(0, Math.min(20, delay));
+    const d = this.farLp(v, this.sp.dist);
+    const m = Math.max(4, Math.min(48, Math.round(n)));
+    const g: Grain[] = [];
+    for (let k = 0; k < m; k++) g.push([Math.random() * Math.random() * spread, level * rnd(0.25, 1), rnd(0.002, 0.007)]);
+    this.grains(v, d, t, 'white', 'highpass', rnd(1800, 3200), 0.8, g);
+    this.noise(v, d, t, 'white', 'bandpass', 5200, 3000, 0.9, level * 0.07, 0.05, spread * 0.4, spread * 0.3);
+    return true;
+  }
+
   /**
    * A structure / giant gives way at its base. sz 0..1 (≈ log size: 20 m chimney → 0, 3 km titan → 1): bigger = deeper
    * and longer. Wood / bone splinter in an accelerating run of cracks before the trunk lets go; soft (giant mushrooms)

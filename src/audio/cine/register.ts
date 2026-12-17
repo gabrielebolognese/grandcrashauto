@@ -3,6 +3,7 @@ import type { CreakMat } from '../Sfx';
 import type { CineMix } from './CineMix';
 import type { CreakSounds } from './Creaks';
 import type { FireSounds } from './FireSounds';
+import type { FireworkSounds } from './FireworkSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
@@ -28,6 +29,8 @@ declare module '../../game/contracts' {
      * `cineFire?.active`, D05's fallback FireSound stays quiet. Null until audio starts.
      */
     readonly cineFire?: FireSounds | null;
+    /** Y10 (T8): fireworks show sounds (LOCAL positions, distance-delayed inside). Null until audio starts. */
+    readonly cineFireworks?: FireworkSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
     readonly cineMix?: CineMix | null;
   }
@@ -163,6 +166,7 @@ export function registerCineSound(): void {
   registerAgentState('audio.creaks', (ctx) => ctx.audio.cineCreaks?.state() ?? null);
   registerAgentState('audio.ships', (ctx) => ctx.audio.cineShips?.state() ?? null);
   registerAgentState('audio.fire', (ctx) => ctx.audio.cineFire?.state() ?? null);
+  registerAgentState('audio.fireworks', (ctx) => ctx.audio.cineFireworks?.state() ?? null);
   registerAgentState('cinesound', (ctx) => ctx.audio.cineMix?.state() ?? { on: ctx.settings.values.cineMix !== false, pending: 0, duck: 0, stretch: 1, started: false });
   registerAgentCommand(
     'mix',

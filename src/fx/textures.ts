@@ -57,6 +57,12 @@ export const RAMP = {
   MIST: 25,
   /** H02: the glassed trench (molten ground cooling to black glass). */
   MOLTEN: 26,
+  /** Y10 fireworks: a coloured star (white-hot pop → the tint, then sputters out). Tint = the star colour. */
+  FW_STAR: 27,
+  /** Y10 fireworks: strobe stars (hard on / off blinks, white). */
+  FW_STROBE: 28,
+  /** Y10 fireworks: the burst's core flash (big, quick, colour-tinted). */
+  FW_FLASH: 29,
 } as const;
 
 /** Rows reserved in the ramp texture (2 per ramp). Room for part-2 ramps (steam, foam, mist, fuel fire...). */
@@ -665,6 +671,27 @@ RAMPS[RAMP.MOLTEN] = {
     [0.8, 0.45, 0.2, 0.2],
     [1, 0, 0, 0.5],
   ],
+};
+
+// Y10 fireworks: a star in its colour (the tint), holds, then sputters out.
+RAMPS[RAMP.FW_STAR] = {
+  color: (t) => {
+    // colour rows clamp at 1: the white-hot pop is the burst's FW_FLASH sprite, the star brightness is `heat`
+    const sputter = t < 0.72 ? 1 : 0.55 + 0.45 * Math.sin(t * 173) * Math.sin(t * 61 + 0.7);
+    return [1, 1, 1, sstep(0, 0.02, t) * sputter * (1 - sstep(0.62, 1, t))];
+  },
+  params: [[0, 1, 1, 0]],
+};
+RAMPS[RAMP.FW_STROBE] = {
+  color: (t) => {
+    const on = Math.sin(t * 90) > 0.35 ? 1 : 0.04;
+    return [1, 1, 1, on * sstep(0, 0.05, t) * (1 - sstep(0.75, 1, t))];
+  },
+  params: [[0, 1, 1, 0]],
+};
+RAMPS[RAMP.FW_FLASH] = {
+  color: (t) => [1, 1, 1, sstep(0, 0.04, t) * Math.pow(1 - t, 2.2)],
+  params: [[0, 1, 1, 0]],
 };
 
 /**

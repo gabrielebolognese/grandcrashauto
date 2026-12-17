@@ -15,6 +15,7 @@ import { CreakSounds } from './cine/Creaks';
 import { CineMix } from './cine/CineMix';
 import { ShipSounds } from './cine/ShipSounds';
 import { FireSounds } from './cine/FireSounds';
+import { FireworkSounds } from './cine/FireworkSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -107,6 +108,8 @@ export class Audio implements IAudio {
   cineShips: ShipSounds | null = null;
   /** F11 slice 6: wildfire (T6 D05): the nearest fires roar / crackle / pop at their edge, whirls howl, ignitions WHOOMP. */
   cineFire: FireSounds | null = null;
+  /** Y10: fireworks (mortar thumps, whistles, bursts + echoes, crackle; distance-delayed, token-bucketed). */
+  cineFireworks: FireworkSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
   /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
@@ -854,6 +857,7 @@ export class Audio implements IAudio {
       this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineFireworks = new FireworkSounds(this.ctx, this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
       this.music.onState(this.state);
@@ -1353,6 +1357,7 @@ export class Audio implements IAudio {
     this.cineCreaks?.update(now, this.state === 'driving' ? Math.max(0, dt || 0) : 0, rdt);
     this.cineShips?.update(now, rdt);
     this.cineFire?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
+    this.cineFireworks?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;

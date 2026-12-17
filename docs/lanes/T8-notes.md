@@ -121,6 +121,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `plume` / `plumes`, states `farplumes` + `farplumes.stats`, god item World → Clear smoke plumes, Codex F10.
   Follow-ups: U02 map smoke icons (listen to `plumeAdded` / read `fx.plumes`), ash decal on the ground (not built).
 
+- **Y10 fireworks show** (2026-12-17). `src/features/fireworks/` (feature 'fireworks', slot fx, `ctx.features.fireworks`).
+  - `FireworksSystem.ts`: program (seeded `Rng.from(seed, hashString('fireworks'), showN)`: opening / body (rate random
+    walk 2–4) / build / finale; finale-only 20 s), shells = SoA (CAP 160 LOCAL, closed-form ballistic WITH drag k:
+    `riseTime(h)` bisection so the apex = the burst; the GPU head spark uses the same a/k closed form), trails 30 Hz
+    (12 on low), flat chaos / factory shells raycast at 20 Hz + ground/water floor → `impact()` (F01 small + scorch).
+    Star budget = ring of (death time, count) per burst vs pool cap × 0.85 (stars dropped, flash/sound stay).
+    Burst = pattern stars + FW_FLASH core sprite + `kit.flash` coloured pooled light (token 4/s, salutes always) +
+    water reflection streak (5 ground-aligned glows from the mirror point toward the camera) + a smoke puff in
+    fx.main + sound + C04 `cheerAway` (big / salutes) + recent-burst ring for `planeCheck` (sparks, shake, D01 fire).
+    Last shell of a full show = sky writing "GCA" (shapes.ts word, staggered delays). End → F10 smoke-ceiling plume.
+  - DECISION: NOT `Fx.emitGlow` into the shared glow pool (spec): a dedicated ParticlePool sharing fx's glow
+    material + root (like S07's chain Shells): no new program, 1 draw call only while alive, and a 6k-star finale
+    never evicts explosion particles from the ring buffer. Pool cap 6500/4000/2000 (phones 2000).
+  - `Patterns.ts` (Burster: peony, chrys + delayed tails, willow (EMBER + tails), ring (faces camera), palm comets,
+    crossette (children born at the closed-form point at 0.8 s), strobe (RAMP.FW_STROBE), heart / smiley / word
+    (camera plane), crackle (GLINT pops at each star's end), salute), `shapes.ts`, `Barge.ts` (merged vc.flat mesh
+    ~1.5k tris, 72 tube tops, static cuboid collider, D01 'structure' 1200 HP owner = the Barge (sourceRef for our
+    own blasts), sink animation), `config.ts` (`CONFIG.features.fireworks`), `index.ts` (command `fireworks` alias
+    `firework`, Spawn → Wild ×3, God → Chaos → Fireworks ×5, target provider 'barge' / 'fireworks', state, Codex Y10).
+  - New ramps in src/fx/textures.ts: FW_STAR 27, FW_STROBE 28, FW_FLASH 29 (colour rows clamp at 1: brightness = heat).
+  - Audio: `src/audio/cine/FireworkSounds.ts` = `IAudio.cineFireworks` (token buckets, delay = d/343 passed INTO the
+    Sfx recipes `fwLaunch / fwWhistle / fwBoom (+ city echo) / fwCrackle` = scheduled on the audio clock, no queue),
+    config `CINE.fireworks`, state `audio.fireworks`.
+  - Follow-ups (not built): H05 hero catching shells, plane breakup after 10+ hits (only D01 fire damage per hit),
+    scripts/scenarios/y10.mjs (build rule), F09 proper sinking (own tilt/sink animation instead).
+
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
     never a second 'cinesound' config), `TrafficSounds.ts` (typed-array queue delayed by distance / 343, own cap 48:

@@ -252,4 +252,16 @@ export const CINE = defineFeatureConfig('cinesound', {
   hit: { enabled: true, minScore: 1.5, level: 0.42, gap: 9 },
   /** Falling trees (D01 'damage.destroyed' kind tree, size ≥ minSize): a deep wooden crack. */
   trees: { enabled: true, minSize: 4, level: 0.8, perSecond: 2 },
+  /**
+   * Y10 fireworks (FireworkSounds): mortar thumps, whistles, bursts + their echo, crackle, all distance-delayed
+   * (d / 343 on the audio clock). Token buckets per kind (per second, burst): a 12-shell/s finale is a rolling
+   * barrage, not 30 stacked voices.
+   */
+  fireworks: {
+    enabled: true,
+    launch: { level: 0.55, ref: 30, maxDist: 2600, perSecond: 4, burst: 3 },
+    whistle: { level: 0.5, ref: 25, maxDist: 1600, perSecond: 1.5, burst: 2 },
+    boom: { level: 0.85, ref: 70, maxDist: 6000, perSecond: 5, burst: 4 },
+    crackle: { level: 0.5, ref: 40, maxDist: 2500, perSecond: 2, burst: 2 },
+  },
 });
