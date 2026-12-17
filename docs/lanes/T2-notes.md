@@ -1175,11 +1175,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   sound, Great Baobab / termite cathedral landmark types (W05 append-only list). G10: a round sun/moon dial needs a
   'custom' GodItem kind (registry is T1's); blizzard odds for B08 arctic (T3's def). Hail windows ray only hits
   colliders tagged 'building'.
-- **N10 left**: city parked cars (world/props: POOLED bodies shared between items, per-item `store.scale` exists) and
-  R04 traffic need their owner's `registerScalable` (asked T5); player car "me" needs `vehicle.setScale?` (asked T6);
-  T7's `skyTraffic.setScale?` not needed (AirTraffic.rescale used). F01 pooled debris is instanced (refused: no visual).
-  Not done: static-overlap lift (only bottom anchoring), wormholes / strings don't know about scale (they carry bodies
-  as they are), the phone "factor sheet" is long-press = next mode.
+- **N10-b (landed)**: owners plugged in: T5 `src/features/traffic/scalable.ts` (R04 cars, kinematic keeps its lane) and
+  `src/world/props/scalable.ts` (parked cars + props with a pooled body, incl. FIXED heavy ones: `Size.aim` now accepts a
+  fixed hit when `ownerMatches`), T6 `vehicle.setScale` (me, duck-typed in `meSetter`). Static-overlap lift =
+  `Size.lift(body, R)` (each collider's shape cast DOWN from R×2.2+1 m above onto ONLY_FIXED WORLD|PROP; overlap >
+  liftMin + liftK·R → body lifted, vy ≥ 0; start-inside = no answer) on every grow apply + your own body. Event
+  `'size.scaled' {body, ratio, scale, me}` (reused payload) on every collider apply / restore → Strings.rescaled scales
+  End.local + `joint.setAnchor1/2`. SizeApi `radiusOf(handle)` / `scaleOf(handle)`; `me(op,k,beam=false)` and
+  `sizeBody(…,'none')` don't steal the POWER button. Portals: `jam()` (radiusOf × jamK > ring r → centre back on the
+  entry side, normal speed bounced, sparks / dust / D01 knock / toast) and `sizeThrough()` (exit r / entry r ≥ 1.25
+  either way → size ray ×ratio, skipped in the infinite-drop loop). Config `portals.jamK/jamBounce/sizeThrough/
+  sizeThroughMin`, `size.liftMin/liftK/liftMax/liftColliders`.
+- **N10 left**: F01 pooled debris is instanced (refused: no visual); sky planes / plane "me" via `control.active.setScale?`
+  only; the phone "factor sheet" is long-press = next mode; `nearestBodies` (Ends.ts) skips FIXED props (commands can't
+  target a lamp post: the crosshair can); string rope LENGTH does not scale (anchors only, per spec).
 - **N12 left**: F01 pooled debris (`fx.debrisList?()`) is not ridden (no such API yet; TODO in Candidates.gather);
   G15 has no `capture?(caption)` (the postcard isn't saved to a gallery); riding pieces inside a replay = later.
 - **N04 left**: crown "twist off" of D03 buildings (top 15 % as a held piece) not done: a press / impact goes through

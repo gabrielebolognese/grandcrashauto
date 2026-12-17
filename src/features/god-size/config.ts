@@ -40,6 +40,13 @@ export const SZ = defineFeatureConfig('size', {
   impactCooldown: 0.5,
   shockScale: 8,
   stopScale: 12,
+  /** Static-overlap lift (N10-b): a grow step that sinks a thing into a static collider (a wall top, a kerb, a roof,
+   *  bumpy terrain) deeper than liftMin + liftK × its radius is lifted onto it (shape cast down from above, ≤ liftMax m,
+   *  first liftColliders colliders). */
+  liftMin: 0.3,
+  liftK: 0.04,
+  liftMax: 120,
+  liftColliders: 6,
   /** Beam life (s) and the shell (fresnel glow) life after a step (s). */
   beamS: 0.35,
   shellS: 1.4,

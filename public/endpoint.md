@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 961 · 2026-12-17
+Endpoint version: 962 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8660,6 +8660,10 @@ warm up then; your own car / plane warm up as you approach a ring).
 - **Meteors keep their id**: a rock through a ring flies on from the twin in free flight (same id, a fresh trail from
   the exit ring); a rock about to hit a hole on the ground goes in.
 - **The guillotine** also slaps ragdolls and animals in the disc out of it.
+- **Size-aware (T2-N10-b)**: rings of different sizes resize what goes through by exit / entry radius (×1.25 or more
+  either way: a small ring A and a big ring B make A a grow gate, B a shrink gate), through the size ray's spring. A
+  thing the size ray made wider than a ring JAMS half-through (bounces off the rim with sparks and a crunch).
+  Config: `portals.sizeThrough`, `sizeThroughMin`, `jamK`, `jamBounce`.
 - State: `gca.json().features.portals.halfThrough` = bodies drawn cut this frame.
 - Config (`?debug`): `portals.halfThrough`, `halfWarmDist`, `halfMax`, `softBodies`, `holePeopleHz`.
 
@@ -8667,6 +8671,7 @@ Scene (people into a hole, out of the sky): `portal a ahead 40 flat size 20; por
 Scene (a herd falls through): `portal a ahead 60 flat size 30; portal b sky; animals herd cows 20 ahead 60`
 Scene (the meteor that comes back for you): `portal a ahead 200 flat size 40; portal b sky; meteor big ahead 200`
 Scene (half-through): `become plane.jumbo agl 300; wait 1; portal a ahead 500 size 60; portal b ahead 1500 size 60; director on`
+Scene (the grow gate): `portal a ahead 60 size 8; portal b ahead 400 size 80; wait 1; spawn bus ahead 30; wait 6` (drive through A: you come out of B ×10)
 
 ### T2-N07 · Wormhole gates
 
@@ -8836,12 +8841,20 @@ a director "reveal" cut and a beat of slow-mo. Below ×0.05 a thing **pops out o
   within 50 kg–400 t: a jumbo shrinks to a toy, a small plane grows to an airliner; a resized plane breaks into
   resized pieces), plane wreck pieces, debris and any other moving body whose visual can be found, **farm animals**
   (a 30 m cow, up to ×24) and **people** (a walking person keeps walking and grows into a striding giant, see
-  ASK-T2 · Gulliver; a flying / lying ragdoll grows / shrinks as a ragdoll, up to ×12). Static things (buildings, terrain, trees) answer with a "rooted" fizzle. City parked cars and road traffic:
-  not yet (their owner's hook is pending: the ray says so).
+  ASK-T2 · Gulliver; a flying / lying ragdoll grows / shrinks as a ragdoll, up to ×12). Static things (buildings, terrain, trees) answer with a "rooted" fizzle. **City parked cars, street props
+  (lamps, signs, benches…) and road traffic** too (N10-b): a sized traffic car keeps driving its lane at its new size
+  (the queue behind it keeps a giant's distance), a sized parked car / prop stays that size until it respawns far
+  away unseen.
 - Range ×0.05 … ×24 (phones ×16). Up to 24 things at a non-unit size (phones 10); the next one "bakes" the oldest
   (it keeps its size and leaves the list).
 - "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form; on foot: you, see Gulliver). The chase
-  camera pulls back with your size. Your car too (ASK-T2 car size: ×0.1–×12, wheels, suspension, engine and mass follow). Planes: not yet (says so).
+  camera pulls back with your size. Your car too (×0.1–×12, wheels, suspension, engine and mass follow). Planes: not yet (says so).
+- N10-b: a grow step that sinks a thing into something static (a wall top, a kerb, a roof, bumpy ground under a
+  giant crate) lifts it onto it instead of exploding out of it. God strings tied to a sized thing keep their anchor
+  on its surface (the rope keeps its length: a growing end yanks the other one). Wormholes (T2-N07) carry sized things
+  at their size; one wider than the ring **jams** half-through (bounces off the rim: sparks, crunch, a D01 knock), and
+  **rings of different sizes resize what goes through** by exit / entry radius (`portal a ahead 60 size 8; portal b
+  ahead 400 size 80`: drive through A, come out ×10; back through B = back to normal).
 
 Controls: PC **5** fires at the crosshair with the current mode (mouse wheel while 5 is held = mode: GROW ×2 · GROW ×4
 · SHRINK ×½ · SET ×16 · SET ×0.1 · ME bigger · ME smaller · RESET) · **hold 5** on a target = keeps growing / shrinking
@@ -8866,6 +8879,7 @@ Commands:
 Scene (the giant bus): `teleport city; spawn bus ahead 40; wait 1.5; sizeray grow x8 bus nearest; wait 3; sizeray grow x2 bus nearest; director on`
 Scene (the size drop): `teleport city; spawn bus ahead 60 sky; wait 1.2; sizeray set 16 spawned last; wait 5` (a bus dropped from the sky, grown ×16 mid-air: the landing is a D01 impact + shockwave + hit-stop)
 Scene (toy plane): `map plane nearest; sizeray shrink x0.1 plane nearest; wait 2`
+Scene (the jam of giants): `teleport city; wait 2; sizeray set 8 car nearest; wait 3` (the nearest traffic or parked car swells to ×8 in the street)
 
 ### T2-N11 · Tilt
 
@@ -12632,6 +12646,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v962 · 2026-12-17:** The size ray (5) now works on road traffic, parked cars and street props, and on your own car (ME modes); grown things lift onto walls instead of exploding out of them, god strings keep their anchors, and wormhole rings of different sizes resize what goes through (portal a size 8, portal b size 80: drive through A, come out x10).
 
 - **v961 · 2026-12-17:** Floating isles: flocks of swifts dart between the isles (isles scatter), a cut isle's trees and cottages slide off its tilting meadows, snapping chains throw real iron links and isle collisions throw boulders. At night, glowing seas now light up lakes and rivers too (night; biolum on).
 

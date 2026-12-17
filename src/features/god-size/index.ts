@@ -82,7 +82,7 @@ function pickShrink(s: SizeSystem): string {
 registerCodex({
   id: 'T2-N10',
   title: 'Size ray',
-  pitch: 'Grow a bus to 190 m. Shrink a jumbo to a toy. Then crash into it.',
+  pitch: 'Grow a bus to 190 m, the traffic jam ahead into a wall of giants, your own car into a monster. Shrink a jumbo to a toy. Then crash into it.',
   category: 'God mode',
   feature: NAME,
   controls: {

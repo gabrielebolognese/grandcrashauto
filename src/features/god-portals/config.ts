@@ -76,5 +76,13 @@ export const PT = defineFeatureConfig('portals', {
   halfMaxPhone: 2,
   /** T2-N07-b: C03 verlet ragdolls and C05 animals cross too; people standing on a hole fall in (checks / s). */
   softBodies: true,
+  /** T2-N10-b (size ray): a body whose radius × jamK is wider than the ring JAMS half-through (bounces back off the
+   *  rim: sparks, a crunch, a D01 knock) instead of crossing; jamBounce = share of its speed into the disc sent back. */
+  jamK: 0.8,
+  jamBounce: 0.3,
+  /** T2-N10-b: rings of different sizes re-size what goes through by exit / entry radius (small → big ring = it comes
+   *  out bigger, through the size ray's spring), when the ratio is past sizeThroughMin either way. */
+  sizeThrough: true,
+  sizeThroughMin: 1.25,
   holePeopleHz: 4,
 });

@@ -28,12 +28,24 @@ export interface SizeApi {
   fireAt(op: 'mul' | 'set' | 'reset', k: number): string;
   /** Re-size a body (handle) by ×k (op 'mul') or to ×k (op 'set'). Report text. */
   sizeBody(handle: number, op: 'mul' | 'set', k: number, beam?: 'aim' | 'sky' | 'none', collider?: number): string;
-  /** Re-size yourself (×k, or to k with set). */
-  me(op: 'mul' | 'set', k: number): string;
+  /** Re-size yourself (×k, or to k with set). beam false = no ray drawn (a portal did it). */
+  me(op: 'mul' | 'set', k: number, beam?: boolean): string;
+  /** N10-b: the bounding radius (m) of a body the ray (or your own size) changed, NaN = it is its own size. */
+  radiusOf(handle: number): number;
+  /** N10-b: the size-ray factor of a body (1 = its own size; your body = your size). */
+  scaleOf(handle: number): number;
   /** Back to ×1: one body (handle) or 'all'. instant = no ease. */
   reset(which: number | 'all', instant?: boolean): string;
   /** Everything the ray holds at a non-unit size. */
   list(): SizedInfo[];
+}
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** T2-N10-b: a body's colliders were just re-sized by the ray (×ratio since the last one; scale = the ray's factor
+     *  now). Things tied to body-space points (string anchors…) scale them by ratio. The payload object is reused. */
+    'size.scaled': { body: number; ratio: number; scale: number; me: boolean };
+  }
 }
 
 export interface SizedInfo {
@@ -103,7 +115,10 @@ interface Entry {
 
 const HIT_FILTER = groups(G.ALL, G.WORLD | G.PROP | G.PARKED | G.DEBRIS | G.PLANE | G.PLAYER);
 const BODY_FILTER = groups(G.ALL, G.PROP | G.PARKED | G.DEBRIS | G.PLANE | G.PLAYER);
+const STATIC_FILTER = groups(G.ALL, G.WORLD | G.PROP);
+const LIFT_FLAGS = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
 const LN2 = Math.log(2);
+const _rot2 = { x: 0, y: 0, z: 0, w: 1 } as RAPIER_T.Rotation;
 
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -179,6 +194,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   private assistBall: RAPIER_T.Ball | null = null;
   private btn: HudButtonHandle | null = null;
   private slowBeat = 0;
+  private readonly scaledEv = { body: NaN, ratio: 1, scale: 1, me: false };
+  private readonly meR = { h: NaN, r: 2, s: 1 };
 
   constructor(readonly ctx: GameContext) {
     this.phone = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -253,6 +270,33 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     return out;
   }
 
+  radiusOf(handle: number): number {
+    const e = this.entryOfHandle(handle);
+    if (e) return e.r0 * e.applied;
+    const pb = playerBody(this.ctx);
+    if (pb && pb.handle === handle && Math.abs(this.meApplied - 1) > 1e-3) return this.bodyRadius(pb);
+    return NaN;
+  }
+
+  scaleOf(handle: number): number {
+    const e = this.entryOfHandle(handle);
+    if (e) return e.applied;
+    const pb = playerBody(this.ctx);
+    return pb && pb.handle === handle ? this.meApplied : 1;
+  }
+
+  /** Your body's bounding radius now (measured once per body, then × your size since). */
+  private bodyRadius(pb: RAPIER_T.RigidBody): number {
+    const m = this.meR;
+    if (m.h !== pb.handle) {
+      const g = GenericShape.capture(pb);
+      m.h = pb.handle;
+      m.r = g ? g.radius0 : 2;
+      m.s = this.meApplied;
+    }
+    return (m.r * this.meApplied) / m.s;
+  }
+
   json(): unknown {
     return { mode: this.mode.id, scaled: this.list(), me: round2(Math.pow(2, this.meLs)), meHook: this.meHook() };
   }
@@ -314,8 +358,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   sizeBody(handle: number, op: 'mul' | 'set', k: number, beam: 'aim' | 'sky' | 'none' = 'aim', collider = -1): string {
     const b = this.ctx.physics.world.getRigidBody(handle);
     if (!b) return 'error: that thing is gone';
-    this.used();
-    if (this.isMe(b)) return this.me(op, k);
+    if (beam !== 'none') this.used(); // a portal / script sizing quietly keeps your POWER button as it is
+    if (this.isMe(b)) return this.me(op, k, beam !== 'none');
     const t = b.translation();
     _p.set(t.x, t.y, t.z);
     if (beam === 'sky') {
@@ -442,11 +486,12 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     this.meLs = this.meLt = this.meLv = 0;
     this.meApplied = 1;
     this.contMe = false;
+    this.meR.h = NaN;
     CHASE_SIZE.k = 1;
   }
 
-  me(op: 'mul' | 'set', k: number): string {
-    this.used();
+  me(op: 'mul' | 'set', k: number, beam = true): string {
+    if (beam) this.used();
     const ctx = this.ctx;
     const mode = ctx.game.mode as string;
     // the hero: Atlas form for "bigger" (T8-N01), his own scale for "smaller"
@@ -467,7 +512,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     this.meLt = log2(next);
     this.sound.zap(next >= cur, next);
     this.camOrigin(_o);
-    const me = playerBody(ctx);
+    const me = beam ? playerBody(ctx) : null;
     if (me) {
       const t = me.translation();
       _p.set(t.x, t.y, t.z);
@@ -543,7 +588,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     }
     if (hit) {
       const b = hit.collider.parent();
-      if (b && (!b.isFixed() || ctx.physicsBudget.isFrozen(b))) {
+      // fixed bodies an owner can size (T5's lamp posts / signs / parked cars on pooled fixed bodies) count too
+      if (b && (!b.isFixed() || ctx.physicsBudget.isFrozen(b) || this.ownerMatches(b, hit.collider.handle))) {
         pk.body = b;
         pk.collider = hit.collider.handle;
         return pk;
@@ -572,6 +618,19 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     }
     if (hit) pk.rooted = true;
     return pk;
+  }
+
+  /** Does an owner's scalable claim this body? (once per fire: owners' match may allocate) */
+  private ownerMatches(b: RAPIER_T.RigidBody, collider: number): boolean {
+    for (const d of scalables()) {
+      try {
+        const m = d.match(b, this.ctx, collider);
+        if (m !== null && m !== undefined) return true;
+      } catch {
+        /* next */
+      }
+    }
+    return false;
   }
 
   /** C05 animals / C03 people on the ray before maxD → pk (free def + handle, or a walking person to knock). */
@@ -893,12 +952,70 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       _t.z = t.z;
       b2.setTranslation(_t, true);
     }
+    // static-overlap lift: grown into a wall top / kerb / roof / a bump → onto it (owners that anchor: their call)
+    if (s > prev && !anchored && (b2.isDynamic() || ctx.physicsBudget.isFrozen(b2))) this.lift(b2, e.r0 * s);
     if (b2.isDynamic()) b2.wakeUp();
     const dt = Math.max(1 / 60, this.clock - e.lastApplyT);
     e.lastApplyT = this.clock;
     e.applied = s;
     if (s > prev) this.shove(e, b2, prev, s, dt);
+    this.emitScaled(b2.handle, s / prev, s, false);
     return true;
+  }
+
+  /** Tell the world a body's colliders changed size (strings re-anchor…). One reused payload. */
+  private emitScaled(body: number, ratio: number, scale: number, me: boolean): void {
+    if (!(ratio > 0) || Math.abs(ratio - 1) < 1e-6) return;
+    const ev = this.scaledEv;
+    ev.body = body;
+    ev.ratio = ratio;
+    ev.scale = scale;
+    ev.me = me;
+    this.ctx.events.emit('size.scaled', ev);
+  }
+
+  /**
+   * A grow step sank the body into something static (a wall top, a kerb, a roof, terrain bumps under a giant box):
+   * each collider's shape is cast down from above onto the fixed world; the deepest overlap above liftMin + liftK × R
+   * lifts the whole body onto it (no downward speed kept). A collider whose cast starts inside something (a tunnel, a
+   * tall building) gives no answer: Rapier's own contact resolution takes those.
+   */
+  private lift(b: RAPIER_T.RigidBody, R: number): void {
+    const world = this.ctx.physics.world;
+    const H = Math.min(SZ.liftMax, Math.max(2, R * 2.2 + 1));
+    const n = Math.min(b.numColliders(), SZ.liftColliders);
+    let need = 0;
+    _v.x = 0;
+    _v.y = -1;
+    _v.z = 0;
+    try {
+      for (let k = 0; k < n; k++) {
+        const c = b.collider(k);
+        if (!c || c.isSensor()) continue;
+        const t = c.translation(_t);
+        _t.y = t.y + H;
+        const r = c.rotation(_rot2);
+        const hit = world.castShape(_t, r, _v, c.shape, 0, H, true, LIFT_FLAGS, STATIC_FILTER, undefined, b);
+        if (!hit) continue;
+        const toi = hit.time_of_impact;
+        if (toi < 1e-3) continue;
+        const d = H - toi;
+        if (d > need) need = d;
+      }
+    } catch {
+      return;
+    }
+    if (need <= SZ.liftMin + SZ.liftK * R || need >= H * 0.98) return;
+    const t = b.translation(_bt);
+    _t.x = t.x;
+    _t.y = t.y + need + 0.05;
+    _t.z = t.z;
+    b.setTranslation(_t, true);
+    const lv = b.linvel(_bv);
+    if (lv.y < 0) {
+      _bv.y = 0;
+      b.setLinvel(_bv, true);
+    }
   }
 
   /** Growth shoves neighbours outward (mass-scaled, capped) so they slide away instead of tunnelling. */
@@ -972,6 +1089,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
         e.gen?.restore(this.ctx.physics.world);
         if (e.obj) e.obj.scale.copy(e.objS0);
       }
+      const b = e.free ? null : this.bodyOf(e);
+      if (b) this.emitScaled(b.handle, 1 / e.applied, 1, false);
     } catch {
       /* gone */
     }
@@ -1178,8 +1297,14 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       this.meApplyT = this.clock;
       if (set) {
         try {
+          const prev = this.meApplied;
           set(s);
           this.meApplied = s;
+          const pb = playerBody(this.ctx);
+          if (pb) {
+            if (s > prev && pb.isDynamic()) this.lift(pb, this.bodyRadius(pb));
+            this.emitScaled(pb.handle, s / prev, s, true);
+          }
         } catch {
           /* owner refused */
         }

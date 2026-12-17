@@ -200,6 +200,8 @@ export class Strings implements FeatureSystem, StringsApi {
       ev.on('carReset', () => this.snapMe()),
       ev.on('controlChanged', () => (this.rebind = true)),
       ev.on('modeChanged', () => (this.rebind = true)),
+      // T2-N10-b: the size ray re-sized a body: its string anchors move with its surface
+      ev.on('size.scaled', (e) => this.rescaled(e.body, e.ratio)),
     );
     window.addEventListener('wheel', this.onWheel, { capture: true, passive: false });
   }
@@ -379,6 +381,28 @@ export class Strings implements FeatureSystem, StringsApi {
     const o = this.ctx.origin.offset;
     const b = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(e.abs.x - o.x, e.abs.y, e.abs.z - o.z));
     return b;
+  }
+
+  /** T2-N10-b: a body grew / shrank ×ratio: body-space anchors on it scale with it (the rope keeps its length, so a
+   *  growing end pulls the string taut: the other end gets yanked). */
+  private rescaled(body: number, ratio: number): void {
+    if (!(body === body) || !(ratio > 0)) return;
+    for (const s of this.list_) {
+      const onA = s.a.kind !== 'world' && s.a.body === body;
+      const onB = s.b.kind !== 'world' && s.b.body === body;
+      if (!onA && !onB) continue;
+      if (onA) s.a.local.multiplyScalar(ratio);
+      if (onB) s.b.local.multiplyScalar(ratio);
+      const j = s.joint;
+      if (!j) continue;
+      try {
+        if (!j.isValid()) continue;
+        if (onA) j.setAnchor1(vec(_vt, s.a.local));
+        if (onB) j.setAnchor2(vec(_wt, s.b.local));
+      } catch {
+        /* the joint went with its body */
+      }
+    }
   }
 
   /** Bodies + joint for a fresh (or rebound) string. */

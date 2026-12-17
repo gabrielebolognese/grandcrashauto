@@ -919,9 +919,17 @@ export class Portals implements FeatureSystem, PortalsApi {
       if (vn > -PT.holeSpeed) _pv.addScaledVector(from.n, -PT.holeSpeed - vn);
       exitSign = 1;
     }
+    // T2-N10-b: a size-rayed body wider than this ring jams half-through
+    const sz = ctx.features.size;
+    const rad = sz ? sz.radiusOf(b.handle) : NaN;
+    if (rad === rad && PT.jamK > 0 && rad * PT.jamK > from.r * Math.max(0.05, from.open)) {
+      this.jam(b, slot, from, kind, rad, isPlayer);
+      return;
+    }
     let mass = b.mass();
     if (!(mass > 0)) mass = 1000;
-    const ext = THREE.MathUtils.clamp(Math.cbrt(mass / 400), 0.5, 14);
+    let ext = THREE.MathUtils.clamp(Math.cbrt(mass / 400), 0.5, 14);
+    if (rad === rad) ext = Math.max(ext, Math.min(60, rad * 0.6));
     const speedIn = _pv.length();
     this.mapState(from, to, exitSign, ext, _p, _pv, _pw, _q);
     // the infinite drop: faster every pass
@@ -941,6 +949,7 @@ export class Portals implements FeatureSystem, PortalsApi {
     if (isPlayer && far && to.pos.y - this.groundAt(to.pos.x, to.pos.z) < PT.farSkyAgl) {
       this.warpPlayer(to, exitSign, ext, _pv, _pw, _q);
       this.cool[slot] = this.time + 2;
+      this.sizeThrough(null, from, to, true);
       return;
     }
     const sky = this.skyPlaneOf(b);
@@ -948,6 +957,7 @@ export class Portals implements FeatureSystem, PortalsApi {
       this.queue(b, to, _p, _pv, _pw, _q);
       this.untrack(slot);
       this.effects(from, to, _p, speedIn, mass, isPlayer, false);
+      this.sizeThrough(b, from, to, false);
       return;
     }
     this.apply(b, _p, _pv, _pw, _q);
@@ -958,6 +968,91 @@ export class Portals implements FeatureSystem, PortalsApi {
     this.cool[slot] = this.time + PT.cooldown;
     if (isPlayer) this.playerAfter(_pv.length());
     this.effects(from, to, _p, _pv.length(), mass, isPlayer, loop);
+    if (!loop) this.sizeThrough(b, from, to, isPlayer);
+  }
+
+  private jamToastT = -99;
+
+  /**
+   * T2-N10-b: too big for the ring. Its centre goes back just on the side it came from (the rest of it stays through
+   * the disc: the half-through draw shows it poking out of the twin), the speed into the disc bounces back off the rim
+   * with sparks, a crunch and a D01 knock. A hole (kind 2) just holds it up.
+   */
+  private jam(b: RAPIER_T.RigidBody, slot: number, from: Ring, kind: number, rad: number, isPlayer: boolean): void {
+    const ctx = this.ctx;
+    this.cool[slot] = this.time + 0.5;
+    if (kind === 2) return;
+    const t = b.translation(_t);
+    const lv = b.linvel(_v);
+    _p.set(t.x, t.y, t.z);
+    _pv.set(lv.x, lv.y, lv.z);
+    const n = from.n;
+    const d = side(from, _p.x, _p.y, _p.z);
+    const vn = _pv.dot(n);
+    const entry = vn > 0.01 ? -1 : vn < -0.01 ? 1 : d >= 0 ? 1 : -1;
+    _p.addScaledVector(n, entry * Math.min(2, rad * 0.25) - d);
+    _pv.addScaledVector(n, -vn * (1 + PT.jamBounce));
+    const speed = Math.abs(vn);
+    try {
+      b.setTranslation(_p, true);
+      b.setLinvel(_pv, true);
+      const av = b.angvel(_w);
+      _pw.set(av.x * 0.5 + (Math.random() - 0.5) * 0.6, av.y * 0.5, av.z * 0.5 + (Math.random() - 0.5) * 0.6);
+      b.setAngvel(_pw, true);
+    } catch (err) {
+      reportError('[portals] jam', err);
+      return;
+    }
+    this.px[slot] = _p.x;
+    this.py[slot] = _p.y;
+    this.pz[slot] = _p.z;
+    from.flash = 1;
+    // the rim point nearest the body: sparks + dust + a knock
+    _a.copy(_p).addScaledVector(n, -side(from, _p.x, _p.y, _p.z)).sub(from.pos);
+    if (_a.lengthSq() < 1e-4) _a.copy(from.ux);
+    _a.normalize().multiplyScalar(from.r).add(from.pos);
+    try {
+      _c.copy(n).multiplyScalar(entry);
+      ctx.fx.sparks(_a, _c, Math.min(1.6, 0.5 + speed * 0.04));
+      ctx.fx.dust(_a, Math.min(2, 0.5 + rad * 0.03));
+    } catch {
+      /* fx */
+    }
+    if (speed > 3) {
+      try {
+        ctx.damage?.apply({ position: _a, radius: Math.max(3, Math.min(30, rad * 0.4)), impulse: Math.min(400, 20 + speed * 4), kind: 'impact', source: 'portals.jam', legacyEvent: false });
+      } catch {
+        /* damage */
+      }
+    }
+    this.sound.shut(false);
+    if (isPlayer) {
+      try {
+        ctx.cameraRig.shake(Math.min(1, 0.3 + speed * 0.02), 0.5);
+      } catch {
+        /* rig */
+      }
+    }
+    if (this.clock - this.jamToastT > 3) {
+      this.jamToastT = this.clock;
+      this.toast(`🌀 jammed: ${Math.round(rad * 2)} m wide, the ring is ${Math.round(from.r * 2)} m (shrink it with 5 or widen the ring)`);
+    }
+  }
+
+  /** T2-N10-b: rings of different sizes re-size what goes through (exit radius / entry radius) via the size ray. */
+  private sizeThrough(b: RAPIER_T.RigidBody | null, from: Ring, to: Ring, isPlayer: boolean): void {
+    if (!PT.sizeThrough) return;
+    const sz = this.ctx.features.size;
+    if (!sz) return;
+    const ratio = to.r / Math.max(0.1, from.r);
+    const min = Math.max(1.01, PT.sizeThroughMin);
+    if (ratio < min && ratio > 1 / min) return;
+    try {
+      const r = isPlayer ? sz.me('mul', ratio, false) : b ? sz.sizeBody(b.handle, 'mul', ratio, 'none') : '';
+      if (isPlayer && r && !r.startsWith('error')) this.toast(`🌀 ${r}`);
+    } catch (err) {
+      reportError('[portals] size through', err);
+    }
   }
 
   /** p / v / w / q (world, LOCAL) through from → to, pushed clear of the exit disc on the exit side. */
@@ -1067,6 +1162,7 @@ export class Portals implements FeatureSystem, PortalsApi {
       this.pCool = this.time + PT.cooldown;
       this.playerAfter(_pv.length());
       this.effects(r, to, _p, _pv.length(), 80, true, loop);
+      if (!loop) this.sizeThrough(null, r, to, true);
       return;
     }
   }
