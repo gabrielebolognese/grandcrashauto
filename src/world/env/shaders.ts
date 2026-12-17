@@ -48,6 +48,8 @@ export const SKY_UNIFORMS = {
   uOvAnvil: { value: 0 },
   /** Square-ish stars (B23) 0..1. */
   uStarSquare: { value: 0 },
+  /** T4 hook (B22): the pixel sky 0..1 (square sun / moon, 8 flat bands, cube clouds > 0.5, stepped bolts). */
+  uPixelSky: { value: 0 },
   uRetroSunDir: { value: new THREE.Vector3(0, 0.05, 1).normalize() },
   uPlanetDir: { value: new THREE.Vector3(0.2, 0.6, -0.8).normalize() },
   /** Where the planet is lit from (the retro sun, else the preset light). */
@@ -124,6 +126,7 @@ uniform float uOvAsh;
 uniform float uOvAurora;
 uniform float uOvAnvil;
 uniform float uStarSquare;
+uniform float uPixelSky; // T4 hook (B22)
 uniform vec3 uRetroSunDir;
 uniform vec3 uPlanetDir;
 uniform vec3 uPlanetLight;

@@ -82,6 +82,7 @@ const COPY_KEYS = [
   'label', 'mode', 'sunElevation', 'tintStrength', 'nightDim', 'nightOnly', 'light', 'glowDir', 'weatherFloor', 'weatherCeil',
   'weatherKind', 'fogFarMul', 'cloudsMul', 'precip', 'lightningMul', 'clampSunElevation', 'underglow', 'districtTint',
   'edge', 'starSquare', 'retroSun', 'planet',
+  'pixelSky', // T4 hook (B22)
 ] as const;
 const FX_KEYS = ['retroSun', 'ringedPlanet', 'ash', 'aurora', 'anvils'] as const;
 const DAY_SUN = 3.3; // = Environment's DAY_SUN_INTENSITY (palette sunIntensity of the full day sun)
@@ -851,6 +852,7 @@ export class SkyOverride {
     let aurora = 0;
     let anvil = 0;
     let square = 0;
+    let pixel = 0; // T4 hook (B22)
     let sunE: Entry | null = null;
     let planetE: Entry | null = null;
     _c2.setRGB(0, 0, 0);
@@ -870,6 +872,7 @@ export class SkyOverride {
         anvil += s * (fx.anvils ?? 0);
       }
       square += s * (e.p.starSquare ?? 0);
+      pixel += s * (e.p.pixelSky ?? 0); // T4 hook (B22)
       if (e.p.underglow !== undefined) {
         const c = hexColor(e.p.underglow);
         _c2.r += c.r * s;
@@ -883,6 +886,7 @@ export class SkyOverride {
     U.uOvAurora.value = Math.min(1, aurora) * worldNight;
     U.uOvAnvil.value = Math.min(1, anvil);
     U.uStarSquare.value = Math.min(1, square);
+    U.uPixelSky.value = Math.min(1, pixel); // T4 hook (B22)
     // the retro sun rises out of the haze as the realm fades in
     const rs = sunE?.p.retroSun;
     if (rs) {

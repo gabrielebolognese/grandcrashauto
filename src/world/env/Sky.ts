@@ -30,6 +30,12 @@ void main() {
   vec3 sp = dir * 190.0;
   float spx = length(fwidth(sp)); // derivatives in uniform control flow only
   vec3 col = skyColor(dir);
+  // T4 hook (B22): the pixel sky bands into 8 flat colour steps (narrower toward the horizon: sunsets read striped)
+  if (uPixelSky > 0.001 && dir.y > -0.02) {
+    float hb = (floor(sqrt(max(dir.y, 0.0)) * 8.0) + 0.5) / 8.0;
+    vec3 dq = normalize(vec3(dir.x, hb * hb, dir.z));
+    col = mix(col, skyColor(dq), uPixelSky);
+  }
   float h = dir.y;
   float horizonCut = smoothstep(-0.02, 0.01, h);
 
@@ -70,6 +76,14 @@ void main() {
   float sunR = 0.0095 * uSunSize;
   float a = sqrt(max(0.0, 2.0 * (1.0 - cosA))); // ≈ angle for small angles
   float disk = 1.0 - smoothstep(sunR * 0.75, sunR * 1.15, a);
+  if (uPixelSky > 0.001) {
+    // T4 hook (B22): a square sun (Chebyshev distance in the sun's frame, a crisp edge)
+    vec3 pxR = normalize(vec3(-uSkySun.z, 0.0, uSkySun.x) + vec3(1e-5, 0.0, 0.0));
+    vec3 pxU = cross(pxR, uSkySun);
+    float sq = max(abs(dot(dir, pxR)), abs(dot(dir, pxU))) * 1.15;
+    float sqDisk = (1.0 - smoothstep(sunR * 0.97, sunR * 1.03, sq)) * step(0.0, cosA);
+    disk = mix(disk, sqDisk, uPixelSky);
+  }
   float diskScale = uEnvPass > 0.5 ? 0.25 : 1.0;
   vec3 sunCol = uGlow * uSunDisk * disk * horizonCut * diskScale;
 
@@ -79,6 +93,12 @@ void main() {
     float moonR = 0.017;
     vec3 v = dir - uMoonDir * dot(dir, uMoonDir);
     float r = length(v) / moonR;
+    if (uPixelSky > 0.001) {
+      // T4 hook (B22): a square moon
+      vec3 pmR = normalize(vec3(-uMoonDir.z, 0.0, uMoonDir.x) + vec3(1e-5, 0.0, 0.0));
+      vec3 pmU = cross(pmR, uMoonDir);
+      r = mix(r, max(abs(dot(v, pmR)), abs(dot(v, pmU))) / moonR * 1.1, uPixelSky);
+    }
     if (r < 1.2 && dot(dir, uMoonDir) > 0.0) {
       float md = 1.0 - smoothstep(0.88, 1.0, r);
       vec3 n = v / moonR - uMoonDir * sqrt(max(0.0, 1.0 - r * r));

@@ -19,6 +19,7 @@ uniform float uRMax;     // pull-in radius (inside camera.far)
 uniform vec4 uHole0;     // cloud holes (H07 Sky Orb): ABSOLUTE x, z, current radius (0 = off), unused
 uniform vec4 uHole1;
 uniform vec3 uOrigin;    // floating origin (absolute = local + uOrigin)
+uniform float uPixelSky; // T4 hook (B22): > 0.5 = cube clouds (box geometry swapped in by update())
 attribute vec4 aCloud;   // cloud centre x, z, base y, cloud height
 varying vec3 vN;
 varying vec3 vWorld;
@@ -44,11 +45,13 @@ void main() {
   float hk = h0.x * h1.x;
   centre += h0.yz + h1.yz;
   vec4 lp = instanceMatrix * vec4(position * uGrow, 1.0);
+  // T4 hook (B22): cube clouds: axis-aligned blocks on a 40 m grid, flat faces
+  if (uPixelSky > 0.5) lp = vec4(floor(instanceMatrix[3].xyz / 40.0 + 0.5) * 40.0 + position * uGrow * length(instanceMatrix[2].xyz), 1.0);
   // whole clouds shrink toward their base centre inside a hole (no per-puff holes, no new geometry)
   lp.xz *= hk;
   lp.y = aCloud.z + (lp.y - aCloud.z) * hk;
   vec3 wp = vec3(centre.x + lp.x, lp.y, centre.y + lp.z);
-  vec3 n = normalize(position);
+  vec3 n = uPixelSky > 0.5 ? normal : normalize(position); // T4 hook (B22): flat cube faces
   float base = aCloud.z;
   if (wp.y < base) {
     wp.y = base + (wp.y - base) * 0.06; // flat cumulus bottoms
@@ -129,6 +132,9 @@ interface CloudInfo {
 export class Clouds {
   readonly mesh: THREE.InstancedMesh;
   private geo: THREE.BufferGeometry;
+  /** T4 hook (B22): the cube-cloud geometry (same attributes, swapped in while the pixel sky is > 0.5). */
+  private cubeGeo: THREE.BufferGeometry;
+  private cubeOn = false;
   private mat: THREE.ShaderMaterial;
   private clouds: CloudInfo[] = [];
   private puffEnd: number[] = []; // cumulative instance count after cloud i
@@ -214,6 +220,10 @@ export class Clouds {
     for (let i = 0; i < mats.length; i++) this.mesh.setMatrixAt(i, mats[i]);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.geo.setAttribute('aCloud', new THREE.InstancedBufferAttribute(new Float32Array(info), 4));
+    // T4 hook (B22): cube clouds share the instance attribute
+    this.cubeGeo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+    this.cubeGeo.deleteAttribute('uv');
+    this.cubeGeo.setAttribute('aCloud', this.geo.getAttribute('aCloud'));
     this.mesh.name = 'env.clouds';
     this.mesh.frustumCulled = false;
     this.mesh.matrixAutoUpdate = false;
@@ -335,6 +345,12 @@ export class Clouds {
     u.uGrow.value = 1 + 0.3 * cover;
     const camH = Math.max(0, camera.position.y);
     u.uCloudHaze.value = 2600 * (1 + camH / 1200);
+    // T4 hook (B22): the Voxel lands' cube clouds
+    const cube = (u.uPixelSky?.value ?? 0) > 0.5;
+    if (cube !== this.cubeOn) {
+      this.cubeOn = cube;
+      this.mesh.geometry = cube ? this.cubeGeo : this.geo;
+    }
   }
 
   /** 0..1 how deep the camera is inside a cloud (for the whiteout fog). */
@@ -373,6 +389,7 @@ export class Clouds {
 
   dispose(): void {
     this.geo.dispose();
+    this.cubeGeo.dispose(); // T4 hook (B22)
     this.mat.dispose();
     this.mesh.dispose();
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKY_UNIFORMS } from '../../world/env/shaders';
 
 /**
  * E03 bolt renderer: every lightning bolt in the game (storm strikes, E01 ash lightning, F05 strikes around you, E08)
@@ -376,6 +377,21 @@ export class BoltPool {
         P[m] = (P[i0] + P[i1]) * 0.5 + _u.x * r1 * upBias + _w.x * r2 + _d.x * r3;
         P[m + 1] = (P[i0 + 1] + P[i1 + 1]) * 0.5 + _u.y * r1 * upBias + _w.y * r2 + _d.y * r3;
         P[m + 2] = (P[i0 + 2] + P[i1 + 2]) * 0.5 + _u.z * r1 * upBias + _w.z * r2 + _d.z * r3;
+      }
+    }
+    // B22: under the pixel sky (Voxel lands) the channel becomes a staircase of axis-aligned steps on a 6 m grid
+    if (SKY_UNIFORMS.uPixelSky.value > 0.5 && n >= 4) {
+      const G = 6;
+      for (let i = 1; i < n; i++) {
+        const k = i * 3;
+        P[k] = Math.round(P[k] / G) * G;
+        P[k + 1] = Math.round(P[k + 1] / G) * G;
+        P[k + 2] = Math.round(P[k + 2] / G) * G;
+        if (i & 1) P[k + 1] = P[k - 2]; // odd: a sideways step at the previous height
+        else {
+          P[k] = P[k - 3]; // even: straight down under the previous point
+          P[k + 2] = P[k - 1];
+        }
       }
     }
     return n;

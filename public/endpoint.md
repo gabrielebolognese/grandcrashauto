@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 776 · 2026-12-17
+Endpoint version: 777 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1504,7 +1504,12 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
   tower, posts). Everything POPS into tumbling cubes when rammed, shot or blasted (explosion style `voxel`).
 - **Giants (W04):** floating cube islands 260–340 m up (grass top, block trees, a little house, a waterfall column) and
   150 m cube trees; both shatter.
-- **Sky:** crisp blue (zenith #4a9aff, horizon #c8ecff), clear haze (view × 1.3), square stars. Weather mostly clear.
+- **Square sky (the pixel sky, while the Voxel lands dominate the view):** the sun and the moon are SQUARES, the
+  stars are tiny squares, the sky is banded into 8 flat colour steps (narrower toward the horizon, so sunrise and
+  sunset read as striped pixel art), the cumulus turn into stacks of soft-shaded cube clouds on a 40 m grid, and
+  every lightning bolt (storms, `lightning strike`, weapons) comes down as a stepped staircase of 6 m pixel steps.
+  Crisp blue by day (zenith #4a9aff, horizon #c8ecff), clear haze (view × 1.3). Weather mostly clear (45 % clear,
+  30 % few clouds; light rain 8 %, snow 3 %, storm 2 %).
 - **Cubes (the destruction):** every `voxel`-style blast (any blast in the Voxel lands, `blast.voxel` spawned
   anywhere, `cuberain`) throws min(80, 3 × radius) bevelled cubes of 4 / 2 / 1 m in the land's colours (grass,
   soil, sand; stone and snow high up). The ≤ 48 nearest the camera are real physics boxes (20 on low quality), the
@@ -1548,6 +1553,9 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
 - **Filmable scene — Pixel tower:** `day; tower go big; fly jumbo agl 150 target pixel tower in 10; wait 15` (the
   jumbo punches through the keep, the top half leans and topples in chunks, every chunk bursts into cubes on the
   ground). Without a plane: `tower go; wait 2; tower fall; cam orbit; wait 10`.
+- **Filmable scene — Square sky:** `biome go voxel agl 120 hero; time 19.2; wait 4; cam orbit; wait 8` (a square sun
+  sinking through 8 bands over the block hills, cube clouds lit orange). Night: `time 23; lightning strike` = a
+  stepped pixel bolt under square stars.
 
 ### B23 · Neon realm
 
@@ -10373,6 +10381,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v777 · 2026-12-17:** In the Voxel lands the sun and moon are squares, the sky bands into 8 flat colour steps at sunset, clouds become stacks of cubes and lightning comes down as stepped pixel bolts. Try: biome go voxel agl 120; time 19.2.
 
 - **v776 · 2026-12-17:** Brinehorn's thrown cars no longer allocate per frame (smoother long fights). Try: kaiju from sea to me, then kaiju grab me.
 

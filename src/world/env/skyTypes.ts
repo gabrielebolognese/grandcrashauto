@@ -99,6 +99,9 @@ export interface SkyPreset {
   edge?: number;
   /** Square-ish stars (B23) 0..1. */
   starSquare?: number;
+  /** T4 hook (B22): the pixel sky 0..1: square sun and moon, the sky banded into 8 flat steps, cube clouds (> 0.5),
+   *  stepped lightning (E03). */
+  pixelSky?: number;
   /** The striped synthwave sun (features.retroSun). */
   retroSun?: { azimuthDeg: number; elevationDeg: number; radiusDeg: number; top?: SkyHex; bottom?: SkyHex };
   /** The ringed planet (features.ringedPlanet). */

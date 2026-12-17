@@ -354,7 +354,7 @@ export default defineBiome({
   // R02 (T5): smooth grey-blue slab roads with white dashed pixels and cube posts
   road: { id: 'voxel', surface: P.road, dash: 0xffffff, dashStyle: 'pixels', posts: 'cube', postColor: 0xfff4e0 },
   townStyle: 'voxel',
-  // W07: crisp pixel sky (sun / clouds / bands: the live module's square-sky extras read these keys)
+  // W07: crisp pixel sky
   sky: {
     zenith: 0x4a9aff,
     skyMid: 0x7ab8ff,
@@ -367,10 +367,9 @@ export default defineBiome({
     tintStrength: 0.85,
     nightDim: 0.5,
     starSquare: 1,
-    sunShape: 'square',
-    cloudStyle: 'cubes',
-    bands: 8,
-    nightZenith: 0x0a1440,
+    // the pixel sky (T4 hooks in src/world/env): square sun and moon, 8 flat colour bands (striped sunsets), cube
+    // clouds while it dominates, stepped lightning bolts (E03)
+    pixelSky: 1,
   },
   fog: { color: 0xd8f0ff, distanceMul: 1.3 },
   particles: { kind: 'pollen', density: 0.15, color: 0xfff4a0 },
