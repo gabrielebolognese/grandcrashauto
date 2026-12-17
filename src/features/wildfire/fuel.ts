@@ -45,7 +45,7 @@ export interface CellSample {
 const FOREST: ReadonlySet<string> = new Set(['forest', 'pine', 'jungle', 'violet', 'fungus']);
 /** Grass fuel by biome (cover name from terrain.biomeAt); unknown → 0.5. */
 const GRASS: Readonly<Record<string, number>> = {
-  meadow: 0.6, savanna: 0.75, suburbs: 0.5, farmland: 0.6, cliffs: 0.45, rockyHills: 0.45, alpine: 0.4, tundra: 0.35,
+  meadow: 0.6, savanna: 1.2 /* T2 hook (B07): dry savanna grass burns fast */, suburbs: 0.5, farmland: 0.6, cliffs: 0.45, rockyHills: 0.45, alpine: 0.4, tundra: 0.35,
   dunes: 0.12, beach: 0.04, mud: 0.08, candy: 0.55, voxel: 0.5, bone: 0.1, desert: 0.06, neon: 0.25, airport: 0.4,
   ocean: 0, lake: 0, river: 0, road: 0, salt: 0, ice: 0, lava: 0, crystal: 0, ash: 0, glass: 0, metal: 0, cloud: 0,
   snow: 0, rock: 0, grid: 0,

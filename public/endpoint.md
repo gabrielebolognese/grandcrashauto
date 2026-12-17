@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 915 · 2026-12-17
+Endpoint version: 916 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -995,6 +995,42 @@ Commands:
 Filmable scene: **"Through the falls"**: `time 16:00; weather clear; falls go; fly viper agl 120 speed 160 target
 falls in 6; wait 12` (the autopilot dives at the curtain at cave height: through the water into the cave). Variant:
 `falls go top; gas 8; turbo 4` (a car flies off the 400 m lip with the river).
+
+### B07 · Savanna
+
+What it is: **south-east, 40–120 km out (ring 1, bearing ~145°), the world flattens into an ocean of golden grass**
+under the biggest sky in the game: a flat plain (60–180 m, broad 25 m swells) of gold, dry and pale grass, green flush
+along the rivers and round the muddy **waterholes**, bare red-earth patches and game trails. **Flat-topped umbrella
+acacias** stand alone or in loose groves (weaver nests under the limbs), fat **bottle-trunked baobabs** mark the rises,
+**red termite chimneys 3–12 m** (ram or blast one: a red dust burst), thorn bushes, bleached bones in the grass, granite
+**kopjes** (piles of 3–9 rounded boulders 6–20 m) scattered across the plain, and the **escarpment**: a 300 m wall
+running for 14 km across the horizon. **Safari lodges** (a thatched hall, a viewing deck on stilts, 8 thatched huts:
+the thatch burns) and **ranger stations** with a 25 m water tower (it topples). Wild herds of striders, leapers and oxen
+graze everywhere (C05). Big skies: a warm peach horizon, a huge orange sunset sun sinking behind the acacias, clear
+star-filled nights, drifting dust motes. Dry grass burns fast: a blast at sunset starts a fire line that races downwind.
+
+- **Dust devils**: on hot afternoons (12:00–17:00, clear) 3–6 spinning dust columns 100–300 m tall drift across the
+  plain at 4–8 m/s. Drive into one: anything within 25 m (your car, debris, people, animals) is lifted 2–6 m and spun,
+  then dropped when it passes. `dustdevil` makes one anywhere.
+- **The great crossing**: every 10 game minutes near the ford, 300–500 animals walk to the river ford (a waterhole if
+  no river is near) in a long column and cross it; a car parked in the ford gets swept along; bomb the bank and the
+  column splits into stampedes.
+- **Lion Rock**: a 140 m granite kopje with a 40 m boulder balanced on its shoulder (Y03). Hit it with anything (gun,
+  missile, a car at speed) and it rolls off across the plain, flattening everything (`lionrock release`).
+
+Commands:
+- `biome go savanna [agl N] [car|jet]` · `savanna` (status: devils, lifted bodies, ford, crossing, Lion Rock) ·
+  `savanna ford | waterhole | escarpment` (teleport there) · `savanna clear`.
+- `crossing` (the migration starts now, toward the ford near you) · `crossing stop`. Target word: `ford` (also
+  `waterhole`, `lion rock`): `fly hammerhead agl 60 speed 160 target ford`.
+- `dustdevil [ahead m]` (a 300 m devil 300 m ahead, drifting toward you; works anywhere) · `dustdevil clear`.
+- `lionrock` (teleport to Lion Rock, the boulder waits on top) · `lionrock release`.
+- Places: The Ford, Waterhole, Lion Rock, Escarpment. God menu: World → Savanna. `gca.json().features.savanna`.
+
+Filmable scenes:
+- "Bombing the plain": `time 17:30; weather clear; savanna ford; crossing; wait 3; fly hammerhead agl 60 speed 160 target ford; wait 25`
+- "Dust devil car": `time 14:00; weather clear; biome go savanna car; dustdevil 200; gas; wait 10`
+- "Lion Rock": `time 18:00; lionrock; wait 3; lionrock release; wait 15`
 
 ### B14-b · Violet forest structures
 
@@ -12024,6 +12060,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v916 · 2026-12-17:** New savanna biome (ring 1, south-east): golden grass, acacias, baobabs, termite mounds, kopjes, a 300 m escarpment, safari lodges. Dust devils lift your car (dustdevil), the great crossing herds animals over the ford (crossing), and Lion Rock's balanced boulder rolls off when hit (lionrock). Tab → Teleport → Savanna.
 
 - **v915 · 2026-12-17:** Waterfalls pour off table hills all over the jungle into jade pools (foam, mist, spray, roar), and Thunder Falls drops 400 m as a 180 m wide curtain with a cave behind it you can fly into. Try: falls go (Viper in front of it), falls go top (drive off the lip), Teleport → Places → Thunder Falls.
 
