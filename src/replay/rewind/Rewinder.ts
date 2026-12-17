@@ -52,6 +52,7 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _v3 = new THREE.Vector3();
 const ZERO = { x: 0, y: 0, z: 0 };
+const _t = { x: 0, y: 0, z: 0 };
 
 export class Rewinder {
   readonly ring: BodyRing;
@@ -456,6 +457,7 @@ export class Rewinder {
     if (only) return;
     // born after the cursor: hidden + disabled (back again when the cursor passes their birth forward)
     if (this.born.size) {
+      this.dissolves = 0;
       this.serNow = r.fser[r.idx(fNew)];
       this.born.forEach(this.bornVisit);
     }
@@ -476,6 +478,7 @@ export class Rewinder {
   }
 
   private serNow = 0;
+  private dissolves = 0;
   private readonly bornVisit = (ser: number, h: number): void => {
     const hide = ser > this.serNow;
     if (hide === this.hidden.has(h)) return;
@@ -487,6 +490,13 @@ export class Rewinder {
     if (hide) {
       this.hidden.add(h);
       this.erased.add(h);
+      // a gold dissolve where it vanishes (a few per frame: an explosion's debris is born at once)
+      if (this.dissolves < 3) {
+        this.dissolves++;
+        const t = b.translation(_t);
+        _v3.set(t.x, t.y, t.z);
+        this.inhale.add(_v3, 2.5);
+      }
       b.setEnabled(false);
     } else {
       this.hidden.delete(h);

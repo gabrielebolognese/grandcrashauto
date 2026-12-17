@@ -20,6 +20,7 @@ export class RewindView {
   private sBar = '';
   private edgeT = 0;
   private playT = 0;
+  private textT = 0;
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -79,6 +80,9 @@ export class RewindView {
       if (this.playT <= 0) this.play?.classList.remove('on');
     }
     if (!on) return;
+    this.textT -= rdt;
+    if (this.textT > 0 && !rw.atEdge && this.edgeT <= 0) return;
+    this.textT = 0.05; // 20 Hz text (no per-frame strings)
     const back = rw.back;
     const t = `−${back < 10 ? '0' : ''}${back.toFixed(1)} s`;
     if (t !== this.sTime && this.time) this.time.textContent = this.sTime = t;

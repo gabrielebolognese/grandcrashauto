@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 703 · 2026-12-17
+Endpoint version: 704 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9377,6 +9377,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v704 · 2026-12-17:** Things born after the rewind point (debris, spawned cars) now vanish in a small gold dissolve as you rewind past their birth (hold . after an explosion).
 
 - **v703 · 2026-12-17:** Destruction you rewind over now sucks back in with a gold shell (hold . after a big blast), vehicles can plug in exact rewind state, and the storyboard command is now 'storyboard …' (alias sb; 'board' boards sky planes).
 
