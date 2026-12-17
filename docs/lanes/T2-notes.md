@@ -1087,6 +1087,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   go|lift|fly|station|fell|smash|status`, places, target words, god items (World → Mushroom forest), Codex B12-b,
   fragment `public/endpoint/features/B12-b.md`.
 
+- **T2-N15 Sky roads** (feature `src/features/skyroads/`, name 'skyroads', ids ['T2-N15'], slot postVehicle,
+  `ctx.features.skyroads: SkyRoadsApi` = the system itself (never return a wrapper from create(): Game overwrites
+  `ctx.features[name]` with the returned system); config `SR` = CONFIG.features.skyroads). `Path.ts` (pure: RoadSpec =
+  ABSOLUTE ctrl + optional rolls + raw flag + elements (loop / corkscrew / gap / boost at a fraction) + ending
+  (kicker / wall / into) → RoadPath: samples every 4 m, up per sample, flags F_*; loops are inserted (the rest of the
+  road shifts 15 m sideways), corkscrews and gaps reshape base samples, gap lip / landing from the ballistic of a
+  design speed √(gL / sin 2α)). `Road.ts` (40 m segments = streamed trimesh via `colliders.addStatic` + one D01
+  sphere destructible each (noTarget, resist impact 0.15); pylons every 60 m under 300 m AGL (InstancedPool +
+  streamed cylinder + D01 box), sky hooks above (additive instanced beams); 1 km chunks = ONE draw each incl. the rail
+  glow (emissive via vertex attr `aE` in the deck material's onBeforeCompile, chained before `env.patchMaterial`
+  'road'); flip-in = per-vertex reveal time `aT` + pivot `aPv` on `SKY_CLOCK`). `Grip.ts` (findDeck with a hint +
+  rationed full scans, press = g × (assist + max(0, −U.y)) on steep / inverted / loop decks, loop top-up, lane hold
+  when U.y < 0.5, roof → deck; traffic `steer` sets linvel along T at 30.5 m/s + angvel nose/roof). `Destruction.ts`
+  (queued breaks (D01 callbacks), 3 slabs + 2 rail bars tracked with `bury`, neighbours hinge = kinematic body +
+  own trimesh + own mesh about the far joint, 35° in 1.2 s, load 4 s → breaks; pylon down = V sag of the two
+  segments at its joint). `Paver.ts` (car: steerable head 30 m ahead, W/S pitch, A/D yaw + bank, flattens near the
+  ground, path rebuilt every 3 samples; plane / other: real path 2.6 m under you, roll unwrapped, 40 m lag buffer;
+  release = kicker via `refreshTail`). `Painter.ts` (own modal on G05 BrushCam 'skyroads', drag → points at the
+  brush height, keys 1–4 elements, mouse release builds / touch = 🛣 Build button, pad raw polling). `Code.ts`
+  (`sr1.` varint codes; paved roads keep every 3rd point → spline). `Presets.ts` (tower / loops / drop / bay /
+  spiral from your pose; tower = `findTarget(['tallest','tower'])` + `aimAt`). Input: F9 registered (`skyroads.pave`,
+  hold) unless `?featuretest` (T1's test feature binds F9 there), Shift / Ctrl+F9 + Delete raw window listener, pad
+  POWER when `god.power === 'skyroads'`, touch fire-slot 🛣 (priority 21, visible when armed from the god menu).
+  Extras: sky-traffic planes within 10 m of a deck (5 Hz sweep) → `markHit` + break; off a kicker > 25 m/s → time
+  hold 'skyroads.launch' 0.4 for 1.3 real s + bigMoment. Commands `skyroad …` (alias skyroads), map line actions
+  `skyroads.line` / `skyroads.coaster`, bookmark part (`skyroad load <code>`, codes parsed from `raw`), Codex T2-N15,
+  fragment `public/endpoint/features/T2-N15.md`. The one smoke (bm: preset tower, traffic 6, break): boots, no page
+  / shader errors.
+  Not done: pad LT+POWER presets (presets are in the god menu: Ctrl+F9 opens World), the pad stick does not pitch the
+  head (triggers do, via throttle / brake), hinge shadows use the plain depth material (a flipping segment's shadow
+  pops in whole), traffic has no V01 `followPath` (our own steering), "into" ending does not trigger D03 collapse
+  itself (the car / D01 impact does).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1211,8 +1244,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - **INVENT 2026-12-17 (3rd round)**: specs T2-N13 Petrify (F6, statues in 4 materials, shatter, Midas car), T2-N14
   Pocket planets (radial gravity via `CONFIG.physics.gravityOff` in my Physics hook + per-body impulses, shares a
-  `suspendEarth` extracted from flatworld, CameraRig `setUpFrame`), T2-N15 Sky roads (F9 pave / Shift+F9 paint, reuse
-  wrath Brush/Stroke + G08 LoopAssist). Queued (task.mjs put each on top: run order N15, N14, N13).
+  `suspendEarth` extracted from flatworld, CameraRig `setUpFrame`), T2-N15 Sky roads (done 2026-12-17). Queued:
+  N14, N13.
 - B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. G10: hail windows ray only hits
   colliders tagged 'building'; eclipse streetlight flicker (needs a uNight term in env) not done; Agent.ts help line
   (T1) still lists the old weather kinds.
