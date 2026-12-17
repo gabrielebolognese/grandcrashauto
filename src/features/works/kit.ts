@@ -16,6 +16,9 @@ export interface WorksKit {
   barrier: THREE.BufferGeometry;
   block: THREE.BufferGeometry;
   truss: THREE.BufferGeometry;
+  /** the two halves of a folded Launcher (rear: no nose, front: nose), 60 m each, centred */
+  halfRear: THREE.BufferGeometry;
+  halfFront: THREE.BufferGeometry;
 }
 
 /** Vertex / instance colours, flat, double-sided; the floodlight colour (1, 0.98, 0.9) glows at night; W04 squash. */
@@ -59,6 +62,8 @@ export function worksKit(ctx: GameContext): WorksKit {
     barrier: barrierGeometry(),
     block: blockGeometry(),
     truss: trussGeometry(),
+    halfRear: trussGeometry(60, false),
+    halfFront: trussGeometry(60, true),
   };
   warmMaterials(ctx, [
     { material: kit.mat, instanced: true, geometry: kit.span, shadow: true },

@@ -1005,7 +1005,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     gap assist (velocity blend toward 18 m onto the far deck), barriers (proximity burst), ⬆ DECK / ⚡ UNZIP context
     buttons, ⚡ COLLAPSE chip, yard wake (< 300 m: 3 sleeping dynamic girders), night welding sparks, `sound.ts` synth.
   - Carrier: `carrier.ts` fleet VehicleDef `girdercarrier` registered via `ctx.fleet.registerDef` (Spawn + Become come
-    from the fleet: id `fleet.girdercarrier`, not `works.carrier`); no girder drawn on it (follow-up).
+    from the fleet: id `fleet.girdercarrier`, not `works.carrier`); its girder = WorksSystem `carrierMesh` (span geo,
+    noOriginShift, LOCAL matrices from `fleet.near` bodies every 0.5 s + the driven chassis when `vehicle.defId` matches).
+  - Fallen Launcher folds on landing: the one body → two 300 t halves (kit halfRear / halfFront) on a revolute joint
+    at the top chord, opposite angular kicks.
   - Commands `works [list|go start|gap|launcher|yard|end|unzip [v]|drop|topple|cycle <s|pause>|build n|reset]`, places
     `works-<id>-start|gap|launcher`, targets launcher / girder / works pier / launcher leg, god World ▸ Destruction +
     Roads, Codex T5-N06, state `features.works`, events `works.outran|spanLaid|girderDown` (no R05 `stunt` kind:
@@ -1125,8 +1128,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
-- T5-N06 left: the Launcher's fold into two bodies on landing (one body today), the girder drawn on the fleet carrier,
-  `worksCorridorSegments` (terrain / scatter clearing under the ramp), R05 aim-assist reuse + `stunt` 'outran' scoring,
+- T5-N06 left: `worksCorridorSegments` (terrain / scatter clearing under the ramp), R05 aim-assist reuse + `stunt` 'outran' scoring,
   tune by eye (pier heights, ramp grade, assist strength, cycle look). Untested in a browser (user rule).
 - T5-N02 left (untested in a browser beyond one smoke boot that found the aState bug: user rule): tune the catapult /
   aim assist (`PARKING.jump`), slide friction and promotion by eye; the ramp grade is 3.6 % (spec said 7 %: two turns per

@@ -72,6 +72,10 @@ const _v = new THREE.Vector3();
 const _n = new THREE.Vector3(0, 1, 0);
 const _lv = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+const _q = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _sc = new THREE.Vector3();
 const _seg = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
 export class WorksSystem implements FeatureSystem {
@@ -103,6 +107,11 @@ export class WorksSystem implements FeatureSystem {
   readonly stats = { sites: 0, near: 0, built: 0, fallen: 0, laid: 0, girders: 0, unzips: 0 };
   readonly sound: WorksSound;
   private sparkT = 0;
+  /** girders drawn on girder carriers (fleet `girdercarrier`: spawned ones + the one you drive) */
+  private carrierMesh: THREE.InstancedMesh | null = null;
+  private carriers: { body: { translation(t?: never): { x: number; y: number; z: number }; rotation(t?: never): { x: number; y: number; z: number; w: number } } }[] = [];
+  private carrierT = 0;
+  private fleetTmp: unknown[] = [];
 
   constructor(private ctx: GameContext) {
     this.marks = new LiveMarks(ctx, 2, 6);
@@ -141,6 +150,16 @@ export class WorksSystem implements FeatureSystem {
     } catch (err) {
       reportError('[works] carrier def failed', err);
     }
+    const cm = new THREE.InstancedMesh(this.kit.span, this.kit.mat, 8);
+    cm.count = 0;
+    cm.frustumCulled = false;
+    cm.castShadow = !!this.ctx.quality.current.shadows;
+    cm.receiveShadow = true;
+    cm.userData.owner = NAME;
+    cm.userData.noOriginShift = true; // LOCAL matrices rewritten every frame from the bodies
+    cm.name = 'works.carrierGirders';
+    this.ctx.engine.scene.add(cm);
+    this.carrierMesh = cm;
     this.offs.push(
       this.ctx.events.on('physicsBudget.cleanup', () => {
         /* the fallen Launcher / girders are budget-tracked: the budget removes them itself */
@@ -190,6 +209,7 @@ export class WorksSystem implements FeatureSystem {
     if (this.farDirty) this.rebuildFar();
     this.player(dt, rdt);
     this.siteLife(rdt);
+    this.carrierGirders(rdt);
     if (this.unzip) this.stepUnzip(dt, rdt);
     if (this.slowT > 0) {
       this.slowT -= rdt;
@@ -580,6 +600,46 @@ export class WorksSystem implements FeatureSystem {
       if (ch && r.w.gap) this.gapAssist(r, s, ch, vx, vy, vz, speed, dt);
     }
     void rdt;
+  }
+
+  /** A 34 m girder on every girder carrier near you (and on the one you drive). */
+  private carrierGirders(rdt: number): void {
+    const cm = this.carrierMesh, ctx = this.ctx;
+    if (!cm) return;
+    this.carrierT -= rdt;
+    if (this.carrierT <= 0) {
+      this.carrierT = 0.5;
+      this.carriers.length = 0;
+      const fl = ctx.fleet;
+      if (fl) {
+        const out = this.fleetTmp as Parameters<typeof fl.near>[2];
+        out.length = 0;
+        const n = fl.near(ctx.engine.camera.position, 1500, out);
+        for (let i = 0; i < n && this.carriers.length < 7; i++) {
+          const h = out[i];
+          if (h.alive && h.def.id === CARRIER_DEF.id && h.body) this.carriers.push({ body: h.body as never });
+        }
+      }
+    }
+    let k = 0;
+    const put = (b: { translation(t?: never): { x: number; y: number; z: number }; rotation(t?: never): { x: number; y: number; z: number; w: number } }) => {
+      const t = b.translation(_rv as never), r = b.rotation(_rq as never);
+      _q.set(r.x, r.y, r.z, r.w);
+      _v.set(0, 1.8, -1.5).applyQuaternion(_q);
+      _m.compose(_lv.set(t.x + _v.x, t.y + _v.y, t.z + _v.z), _q, _sc.set(0.55, 1, 34));
+      cm.setMatrixAt(k++, _m);
+    };
+    for (const c of this.carriers) {
+      try {
+        put(c.body);
+      } catch {
+        /* removed body */
+      }
+    }
+    const driven = (ctx.vehicle as unknown as { defId?: string | null }).defId;
+    if (ctx.game.mode === 'car' && driven === CARRIER_DEF.id && ctx.vehicle?.chassis && k < 8) put(ctx.vehicle.chassis as never);
+    cm.count = k;
+    if (k) cm.instanceMatrix.needsUpdate = true;
   }
 
   /** Yard girders wake near the player; welding sparks at the deck front at night. */
@@ -988,5 +1048,10 @@ export class WorksSystem implements FeatureSystem {
     }
     this.marks.clearAll();
     this.ctx.game.holdTimeScale(NAME, null);
+    if (this.carrierMesh) {
+      this.carrierMesh.removeFromParent();
+      this.carrierMesh.dispose();
+      this.carrierMesh = null;
+    }
   }
 }

@@ -97,6 +97,8 @@ export class Launcher {
   private q0 = new THREE.Quaternion();
   private c0 = new THREE.Vector3();
   private body: RAPIER.RigidBody | null = null;
+  /** folded on landing: rear + front halves on a hinge */
+  private halves: { body: RAPIER.RigidBody | null; mesh: THREE.Mesh }[] = [];
   private kin: RAPIER.RigidBody | null = null;
   private gBody: RAPIER.RigidBody | null = null;
   private gMesh: THREE.Mesh | null = null;
@@ -151,7 +153,18 @@ export class Launcher {
       this.syncKinematic();
       this.syncDamage();
     } else if (this.state === 'tilt') this.tilt(dt);
-    else if (this.body) {
+    else if (this.halves.length) {
+      // the folded truss: two jointed halves
+      const rp = site.root.position;
+      for (let i = 0; i < this.halves.length; i++) {
+        const hv = this.halves[i];
+        if (!hv.body) continue;
+        const t = hv.body.translation(_rt as RAPIER.Vector);
+        const r = hv.body.rotation(_rq as RAPIER.Rotation);
+        hv.mesh.position.set(t.x - rp.x, t.y - rp.y, t.z - rp.z);
+        hv.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      }
+    } else if (this.body) {
       // the dynamic truss
       const b = this.body;
       const t = b.translation(_rt as RAPIER.Vector);
@@ -164,6 +177,7 @@ export class Launcher {
       if (!this.trussLanded && this.tVy < -6 && vy > -1.5) {
         this.trussLanded = true;
         this.cb.onTrussLand(this, _v.set(t.x, t.y, t.z));
+        this.fold();
       }
       this.tVy = vy;
     }
@@ -526,6 +540,80 @@ export class Launcher {
     }
   }
 
+  /** The landing breaks the truss in the middle: two 300 t halves on a hinge that folds (a dying insect). */
+  private fold(): void {
+    const b = this.body;
+    if (!b) return;
+    const ctx = this.ctx, wd = ctx.physics.world, rp = this.site.root.position;
+    const t = b.translation(_rt as RAPIER.Vector);
+    const r = b.rotation(_rq as RAPIER.Rotation);
+    _q.set(r.x, r.y, r.z, r.w);
+    const lv = b.linvel(_rv as RAPIER.Vector);
+    const lvx = lv.x, lvy = lv.y, lvz = lv.z;
+    const av = b.angvel();
+    try {
+      wd.removeRigidBody(b);
+    } catch {
+      /* */
+    }
+    this.body = null;
+    this.truss.visible = false;
+    const grp = groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.DEBRIS | G.PLANE);
+    const dens = 300000 / (2 * 1.6 * LAUNCHER.h * 60 + 2 * 1.2 * 18);
+    const made: RAPIER.RigidBody[] = [];
+    for (const half of [-1, 1]) {
+      _v.set(0, 0, half * 30).applyQuaternion(_q);
+      try {
+        const hb = wd.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic().setTranslation(t.x + _v.x, t.y + _v.y, t.z + _v.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }).setCcdEnabled(true).setAngularDamping(0.3),
+        );
+        for (const sx of [-LAUNCHER.gx, LAUNCHER.gx]) {
+          const c = wd.createCollider(RAPIER.ColliderDesc.cuboid(0.8, LAUNCHER.h / 2, 29.5).setTranslation(sx, LAUNCHER.h / 2, 0).setDensity(dens).setCollisionGroups(grp).setFriction(0.6), hb);
+          ctx.physics.tag(c, { kind: 'debris', material: 'metal', data: { works: this.site.w.id, launcher: 1 } });
+        }
+        const x = wd.createCollider(RAPIER.ColliderDesc.cuboid(LAUNCHER.gx, 0.6, 1.2).setTranslation(0, LAUNCHER.h, 0).setDensity(dens).setCollisionGroups(grp), hb);
+        ctx.physics.tag(x, { kind: 'debris', material: 'metal', data: { works: this.site.w.id, launcher: 1 } });
+        // the fold: each half kicks its free end down about the hinge
+        _sc.set(1, 0, 0).applyQuaternion(_q);
+        const k = 0.55 * half;
+        hb.setLinvel({ x: lvx, y: lvy - 2, z: lvz }, true);
+        hb.setAngvel({ x: av.x + _sc.x * k, y: av.y + _sc.y * k, z: av.z + _sc.z * k }, true);
+        const mesh = new THREE.Mesh(half < 0 ? this.kit.halfRear : this.kit.halfFront, this.kit.mat);
+        mesh.castShadow = !!ctx.quality.current.shadows;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        mesh.userData.owner = 'works';
+        mesh.name = 'works.launcherHalf';
+        mesh.position.set(t.x + _v.x - rp.x, t.y + _v.y - rp.y, t.z + _v.z - rp.z);
+        mesh.quaternion.copy(_q);
+        this.site.root.add(mesh);
+        const rec = { body: hb as RAPIER.RigidBody | null, mesh };
+        this.halves.push(rec);
+        made.push(hb);
+        ctx.physicsBudget?.track(hb, { owner: 'works', priority: 7, onRemove: () => (rec.body = null) });
+      } catch (err) {
+        reportError('[works] fold failed', err);
+      }
+    }
+    if (made.length === 2) {
+      try {
+        const jd = RAPIER.JointData.revolute({ x: 0, y: LAUNCHER.h, z: 30 }, { x: 0, y: LAUNCHER.h, z: -30 }, { x: 1, y: 0, z: 0 });
+        wd.createImpulseJoint(jd, made[0], made[1], true);
+      } catch (err) {
+        reportError('[works] fold hinge failed', err);
+      }
+    }
+    // the break: sparks + debris at the kink
+    _v.set(t.x, t.y + LAUNCHER.h, t.z);
+    try {
+      ctx.damage?.debris.burst(_v, { count: 16, size: 0.8, look: 'metal', color: 0xf09a18, speed: 10, hot: 0.5 });
+      ctx.fx.sparks(_v, _a.set(0, 1, 0), 2);
+    } catch {
+      /* */
+    }
+    this.cb.onSnap(this, _v);
+  }
+
   /** Slings snap: the 900 t girder falls (flung toward the old road). */
   dropGirder(): void {
     if (this.girder !== 'hang' || this.gBody) return;
@@ -607,6 +695,17 @@ export class Launcher {
       }
       this.body = null;
     }
+    for (const hv of this.halves) {
+      if (hv.body) {
+        try {
+          wd.removeRigidBody(hv.body);
+        } catch {
+          /* */
+        }
+      }
+      hv.mesh.removeFromParent();
+    }
+    this.halves.length = 0;
     if (this.gBody) {
       try {
         wd.removeRigidBody(this.gBody);

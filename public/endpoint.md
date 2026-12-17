@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 970 · 2026-12-17
+Endpoint version: 971 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12750,6 +12750,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v971 · 2026-12-17:** A toppled Launcher now breaks in two on landing and folds over like a dying insect ('works topple'), and the Girder carrier (Spawn ▸ Trucks or Become) now carries a 34 m girder.
 
 - **v970 · 2026-12-17:** God menu → Time & Weather now has a round sun/moon dial: drag the sun and the sky follows live, tap the ring or Dawn/Noon/Golden/Sunset/Midnight and the sun glides there in 3 s (gca: time sunset sweep 3). Timelapses (timespeed 120) now make the clouds race across the sky, and the arctic brews its own blizzards.
 

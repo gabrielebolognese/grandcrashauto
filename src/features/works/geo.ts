@@ -184,9 +184,9 @@ export function blockGeometry(): THREE.BufferGeometry {
 
 /** The Launcher's twin steel trusses: 120 m long (z −60 … 60), main girders at x ±LAUNCHER.gx, bottom chord at y 0. */
 export const LAUNCHER = { len: 120, gx: 8.2, h: 6.5, chord: 0.45 };
-export function trussGeometry(): THREE.BufferGeometry {
+export function trussGeometry(len = LAUNCHER.len, nose = true): THREE.BufferGeometry {
   const b = new GeoB();
-  const { len, gx, h, chord } = LAUNCHER;
+  const { gx, h, chord } = LAUNCHER;
   const z0 = -len / 2;
   const panel = 5;
   const n = Math.round(len / panel);
@@ -209,9 +209,9 @@ export function trussGeometry(): THREE.BufferGeometry {
     b.bar([-gx, chord, z], [gx, h, z], 0.12, C.steelDark);
   }
   // nose (launching beak) taper at the front
-  b.bar([-gx, h, len / 2], [-gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
-  b.bar([gx, h, len / 2], [gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
-  b.bar([-gx * 0.6, chord + 1.5, len / 2 + 8], [gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
+  if (nose) b.bar([-gx, h, len / 2], [-gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
+  if (nose) b.bar([gx, h, len / 2], [gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
+  if (nose) b.bar([-gx * 0.6, chord + 1.5, len / 2 + 8], [gx * 0.6, chord + 1.5, len / 2 + 8], 0.3, C.steel);
   // walkway along the right girder
   b.box(gx + 1.3, h + 0.1, 0, 0.9, 0.06, len / 2, C.dark);
   return b.geometry();
