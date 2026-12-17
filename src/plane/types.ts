@@ -264,7 +264,8 @@ export interface PlaneState {
   hook?: number;
 }
 
-export type CrashOutcome = 'landing' | 'hardLanding' | 'groundCrash' | 'waterCrash' | 'ditching' | 'building';
+export type CrashOutcome = 'landing' | 'hardLanding' | 'groundCrash' | 'waterCrash' | 'ditching' | 'building'
+  | 'bellySlide'; // T7-N05 Mayday: a controlled gear-up / collapsed-gear slide (one body, no impact break, no fireball)
 export type ImpactSurface = 'runway' | 'ground' | 'water' | 'building' | 'other';
 
 export interface ImpactInfo {
@@ -363,3 +364,25 @@ export interface AutopilotCmd {
 /** P02 · the autopilot hook: called every fixed step with the body's position + velocity (LOCAL, live); fill `out`
  * and return true to fly this step, false to leave the controls to the pilot. */
 export type AutopilotFn = (dt: number, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, out: AutopilotCmd) => boolean;
+
+/**
+ * T7-N05 · Mayday failures on the player's flight (`PlaneSystem.failures`, written by src/features/mayday; null = a
+ * healthy plane, reset by every new flight). Multipliers are 1 when the system works.
+ */
+export interface PlaneFailures {
+  /** Pitch / roll authority × (hydraulics gone: 0.35). */
+  ctl: number;
+  /** Stick lag (s) before the surfaces follow (hydraulics: 0.6). */
+  lag: number;
+  /** Rudder authority × (tail torn: 0). */
+  yaw: number;
+  /** Fixed sideslip the torn tail holds (rad, + = nose left of the flight path; tail: 3°). */
+  slip: number;
+  /** Engine thrust × (fuel out: 1 → 0 over 20 s). */
+  thrust: number;
+  /** Hydraulics gone: G free-falls the gear in `gearS` s and it never comes back up. */
+  gearFreeFall: boolean;
+  gearS: number;
+  /** Extra drag coefficient (the glide autopilot's spoilers / dirty configuration to lose height): 0 = clean. */
+  drag: number;
+}

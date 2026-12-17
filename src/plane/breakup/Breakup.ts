@@ -510,9 +510,25 @@ export class Breakup implements IBreakup {
     this.updateFocus(true);
   }
 
+  /**
+   * T7-N05 Mayday: true = this plane's ground contact is a controlled belly slide (outcome 'bellySlide': one body, no
+   * impact break, no fireball, no crack; under 8 m/s into the ground and 20° bank a would-be ground crash slides too;
+   * ditching thresholds relax). The mayday feature sets it.
+   */
+  slideHook: ((plane: TrackedPlane) => boolean) | null = null;
+
+  private slides(plane: TrackedPlane): boolean {
+    try {
+      return !!this.slideHook?.(plane);
+    } catch {
+      return false;
+    }
+  }
+
   hardLanding(plane: TrackedPlane, info: ImpactInfo): void {
     const rt = this.findRT(plane);
     if (!rt || !rt.tracked) return;
+    const slide = this.slides(plane); // T7-N05
     let gearDown = true;
     try {
       gearDown = plane.isGearDown();
@@ -528,8 +544,9 @@ export class Breakup implements IBreakup {
       }
     }
     rt.belly = true;
-    this.reportCrash(rt, 'hardLanding', info);
-    this.emitImpact(rt, rt.tracked, info.position, info.velocity, 'hardLanding', info.surface, info.energy, info.normalSpeed, true);
+    this.reportCrash(rt, slide ? 'bellySlide' : 'hardLanding', info);
+    this.emitImpact(rt, rt.tracked, info.position, info.velocity, slide ? 'bellySlide' : 'hardLanding', info.surface, info.energy, info.normalSpeed, true);
+    if (slide) return; // T7-N05: the mayday feature runs the slide (meter, wing tears, splits, fire clock)
     // moderate fire around the wing box / an engine
     const t = rt.tracked;
     const center = rt.s.partIndex.get('fuselageCenter') ?? t.parts[0];
@@ -1944,7 +1961,8 @@ export class Breakup implements IBreakup {
     const gearTouch = a.tracked && pd.kind === 'gear' && vn < 9;
     const energy = 0.5 * a.mp.mass * (vn * vn + vt * vt);
     if (!gearTouch) {
-      const sev = vn * hard + vt * hard * cfg.damage.tangentFactor;
+      // T7-N05: a Mayday airframe's slide hits wear it at half rate (the structure meter tears wings / splits it)
+      const sev = (vn * hard + vt * hard * cfg.damage.tangentFactor) * (a.tracked && surface !== 'building' && this.slides(rt.plane) ? 0.5 : 1);
       this.accumulateDamage(rt, a, point, sev, true);
     }
     // SH05: a ship takes the hit (hole, fire, heel); a superstructure block may let the wreck punch through
@@ -1996,6 +2014,8 @@ export class Breakup implements IBreakup {
         }
         if (vn >= cfg.crash.hardMaxVn || angle >= cfg.crash.hardMaxAngle || Math.abs(this.bankDeg(a)) >= 35) outcome = 'groundCrash';
         else if (!gearDown || vn > 4) outcome = 'hardLanding'; // belly / collapsing gear (a light tail strike is just a scrape)
+        // T7-N05 Mayday: under 8 m/s and 20° of bank a would-be ground crash is a belly slide
+        if (outcome === 'groundCrash' && !rt.belly && vn < 8 && Math.abs(this.bankDeg(a)) < 20 && this.slides(rt.plane)) outcome = 'hardLanding';
       } else if (vn > 4) outcome = 'groundCrash';
     }
     if (outcome && big) {
@@ -2278,7 +2298,8 @@ export class Breakup implements IBreakup {
     if (a.tracked) {
       const stall = CONFIG.planes[rt.type].stallKmh / 3.6;
       const pitch = this.pitchDeg(a);
-      if (speed < cfg.water.ditchStallFactor * stall && Math.abs(this.bankDeg(a)) < 12 && pitch > -3 && pitch < 15 && vn < 6) outcome = 'ditching';
+      const md = this.slides(rt.plane); // T7-N05 Mayday: a stricken airliner ditches more readily (it is flown for it)
+      if (speed < cfg.water.ditchStallFactor * stall * (md ? 1.35 : 1) && Math.abs(this.bankDeg(a)) < (md ? 20 : 12) && pitch > (md ? -5 : -3) && pitch < 15 && vn < (md ? 8 : 6)) outcome = 'ditching';
     }
     const part = rt.s.parts[this.nearestPart(rt, a, point)]?.name ?? 'fuselageCenter';
     const info = this.makeInfo(a, pos, vel, vn, vh, angle, part, energy, 'water');

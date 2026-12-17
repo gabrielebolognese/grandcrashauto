@@ -8,6 +8,7 @@ import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, Trai
 import {
   ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, isSpecialPlane, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
   type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece, type AutopilotCmd, type AutopilotFn,
+  type PlaneFailures,
 } from './types';
 import { FloatGear, type FloatCfg } from './FloatGear';
 import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
@@ -179,6 +180,11 @@ export class PlaneSystem implements IPlaneSystem {
    */
   liftAt: ((x: number, y: number, z: number, type: PlaneTypeId) => number) | null = null;
   airLift = 0;
+  /** T7-N05 Mayday: failures on this flight (hydraulics, fuel, torn tail); null = healthy. Reset by every new flight. */
+  failures: PlaneFailures | null = null;
+  /** T7-N05 Mayday: F / EXIT after a belly slide = evacuate (true = handled, exit() does nothing else). */
+  exitHook: (() => boolean) | null = null;
+  private readonly fLag = { p: 0, r: 0, y: 0 };
   private model: FlightModel | null = null;
   private interp = new BodyInterpolator();
   private inputs: FlightInputs = defaultInputs();
@@ -688,6 +694,8 @@ export class PlaneSystem implements IPlaneSystem {
     this.fireSpotParts.clear();
     this.wingFail = null;
     this.gearLock = null;
+    this.failures = null; // T7-N05: a new flight is a healthy plane
+    this.fLag.p = this.fLag.r = this.fLag.y = 0;
     this.breakNextT = Infinity;
     this.breakInterval = 0;
     this.breakCount = 0;
@@ -1169,6 +1177,7 @@ export class PlaneSystem implements IPlaneSystem {
 
   exit(): boolean {
     const { ctx } = this;
+    if (this.exitHook?.()) return true; // T7-N05: after a Mayday slide F = evacuate
     if (!this.active || !this.state.canExit || this.busy || !this.body || !this.rec || !this.visual) return false;
     const car = ctx.vehicle;
     const bt = this.body.translation();
@@ -2532,10 +2541,11 @@ export class PlaneSystem implements IPlaneSystem {
     for (let i = 0; i < this.engines.length; i++) {
       const e = this.engines[i];
       const ok = e.st.status === 'ok';
-      const target = ok ? dryCmd : 0;
+      const FT = this.failures ? this.failures.thrust : 1; // T7-N05: fuel starvation spools them down
+      const target = ok ? dryCmd * FT : 0;
       const rate = (target > e.st.spool ? 1 : 1.5) / cfg.spoolS;
       e.st.spool = approach(e.st.spool, target, rate * dt);
-      const T = ok ? cfg.thrust * (cfg.idle + (1 - cfg.idle) * e.st.spool) * this.lapse(V) * ceil * abMul : 0;
+      const T = ok ? cfg.thrust * (cfg.idle + (1 - cfg.idle) * e.st.spool) * this.lapse(V) * ceil * abMul * FT : 0;
       e.st.thrust = T;
       thrusts[i] = T;
       const spinT = ok ? (e.info.propeller ? lerp(45, 260, e.st.spool) : lerp(20, 90, e.st.spool)) : e.windmill ? V * (e.info.propeller ? 0.9 : 0.4) : 0;
@@ -2601,7 +2611,8 @@ export class PlaneSystem implements IPlaneSystem {
     if (this.gearLock !== null && cfg.retractable && !this.gearCollapsed && !this.onGround) this.gearTarget = this.gearLock;
     if (!cfg.retractable) this.gearTarget = 1;
     if (this.onGround && !this.gearCollapsed) this.gearTarget = 1;
-    this.gearPos = approach(this.gearPos, this.gearTarget, dt / (this.type === 'jumbo' ? 7 : this.jet ? 3.5 : 5));
+    const gS = this.failures?.gearFreeFall ? this.failures.gearS : this.type === 'jumbo' ? 7 : this.jet ? 3.5 : 5; // T7-N05: free fall
+    this.gearPos = approach(this.gearPos, this.gearTarget, dt / gS);
 
     // Flaps (automatic schedule by speed; the HUD shows them).
     const kmh = V * KMH;
@@ -2767,6 +2778,7 @@ export class PlaneSystem implements IPlaneSystem {
     fi.flaps = this.flaps;
     fi.liftScale = liftScale;
     fi.extraCd = this.damageDrag + failCd + (this.tailLost ? 0.004 + 0.0004 * this.tailT : 0);
+    if (this.failures) fi.extraCd += this.failures.drag; // T7-N05: Mayday spoilers (glide autopilot)
     // P01 speed brake (in the air: B / pad BRAKE / phone SPEED BRAKE / `speedbrake N`; on the ground B stays the wheel brake)
     if (J) {
       if (this.speedBrakeTimer > 0) this.speedBrakeTimer = Math.max(0, this.speedBrakeTimer - dt);
@@ -2797,6 +2809,20 @@ export class PlaneSystem implements IPlaneSystem {
     fi.tailLost = this.tailLost;
     fi.tailTime = this.tailT;
     fi.controlScale.set(0.3 + 0.7 * ht, fin, this.tailLost ? 0.6 + 0.3 * ht : 1);
+    // T7-N05 Mayday: hydraulics = weak, lagging surfaces; torn tail = no rudder
+    const FF = this.failures;
+    if (FF) {
+      const lk = FF.lag > 0.01 ? 1 - Math.exp(-dt / FF.lag) : 1;
+      this.fLag.p += (fi.pitch - this.fLag.p) * lk;
+      this.fLag.r += (fi.roll - this.fLag.r) * lk;
+      this.fLag.y += (fi.yaw - this.fLag.y) * lk;
+      fi.pitch = this.fLag.p;
+      fi.roll = this.fLag.r;
+      fi.yaw = this.fLag.y * FF.yaw;
+      fi.controlScale.x *= FF.ctl;
+      fi.controlScale.z *= FF.ctl;
+      fi.controlScale.y *= FF.yaw;
+    }
     fi.rotationHelp = true;
     fi.liftScale *= this.wingFailInputs(dt, fi);
     if (this.autopilotGamma !== null && fi.assisted && Math.abs(fi.pitch) < 0.06 && !this.onGround) model.gammaHold = this.autopilotGamma;
@@ -2845,7 +2871,7 @@ export class PlaneSystem implements IPlaneSystem {
         ok++;
         sp += e.st.spool;
       }
-      let a = speedPush(model, model.airspeed, ok ? sp / ok : 0, this.engines.length ? ok / this.engines.length : 0, this.ab);
+      let a = speedPush(model, model.airspeed, ok ? sp / ok : 0, (this.engines.length ? ok / this.engines.length : 0) * (this.failures ? this.failures.thrust : 1), this.ab);
       if (a > 0 && this.speedBrake > 0) a *= 1 - this.speedBrake; // P01: the speed push never fights the speed brake
       if (a !== 0) {
         const v = body.linvel(_rv);
@@ -2857,6 +2883,7 @@ export class PlaneSystem implements IPlaneSystem {
       }
     }
     this.wingFailTorque(dt, body);
+    if (this.failures && this.failures.slip !== 0 && !this.onGround && !this.crashed) this.slipTorque(body, model, this.failures.slip);
     // P07: the water carries the floats / hull (FlightModel.step reset the forces; add them on top)
     if (FG && FG.wet > 0 && this.body === body) FG.apply(body);
     // P07: rising air carries light planes up (the air mass moves, the airflow over the wing stays the same)
@@ -3007,7 +3034,22 @@ export class PlaneSystem implements IPlaneSystem {
     const info = this.impactInfo(body, surface, wheel, gear.contactPoint);
     info.normalSpeed = vs;
     info.tangentSpeed = gs;
-    if (vs < L.normalVs && bank < L.maxBankDeg && model.pitch > -3 * DEG) {
+    // T7-N05 Mayday: the gear folds on a firm (> 4 m/s) or crabbed (> 25°) touchdown: the breakup turns it into a belly slide
+    let crab = 0;
+    if (this.failures && gs > 10) {
+      const r = body.rotation(_rr);
+      _v.set(0, 0, 1).applyQuaternion(_q.set(r.x, r.y, r.z, r.w));
+      const lv = body.linvel(_rv);
+      crab = Math.acos(clamp((_v.x * lv.x + _v.z * lv.z) / Math.max(1e-3, len2(_v.x, _v.z) * len2(lv.x, lv.z)), -1, 1)) / DEG;
+    }
+    if (this.failures && (vs > 4 || crab > 25) && vs < 8) {
+      ctx.events.emit('touchdown', { position: info.position, verticalSpeed: vs, hard: true });
+      try {
+        ctx.breakup.hardLanding(this.tracked, info);
+      } catch (err) {
+        reportError('[planes] hardLanding failed', err);
+      }
+    } else if (vs < L.normalVs && bank < L.maxBankDeg && model.pitch > -3 * DEG) {
       ctx.events.emit('touchdown', { position: info.position, verticalSpeed: vs, hard: false });
       for (const w of gear.wheels) {
         if (w.steerable || !w.contact) continue;
@@ -3177,9 +3219,30 @@ export class PlaneSystem implements IPlaneSystem {
     this.updateBoardCandidate();
   }
 
+  /** T7-N05: a torn tail holds a fixed sideslip the rudder can't take out (the plane crabs). PD on beta about body up. */
+  private slipTorque(body: RAPIER_T.RigidBody, model: FlightModel, slip: number): void {
+    const V = model.airspeed;
+    if (V < 20) return;
+    const q = body.rotation(_rr);
+    _v.set(0, 1, 0).applyQuaternion(_q.set(q.x, q.y, q.z, q.w));
+    const w = body.angvel(_rv);
+    const r = w.x * _v.x + w.y * _v.y + w.z * _v.z;
+    const k = model.inertia.y * Math.min(1, V / 60) * (1.6 * (slip - model.beta) - 1.8 * r);
+    body.addTorque({ x: _v.x * k, y: _v.y * k, z: _v.z * k }, true);
+  }
+
   private toggleGear(): void {
     const cfg = this.cfg;
     if (!cfg || !cfg.retractable || this.crashed || this.gearCollapsed || !this.body) return;
+    // T7-N05 Mayday: the gear is locked up (no auto gear); G drops it (hydraulics gone: free fall, never back up)
+    const FF = this.failures;
+    if (FF && this.gearLock !== null) {
+      if (this.gearLock === 1 && FF.gearFreeFall) return;
+      this.gearLock = this.gearLock === 1 ? 0 : 1;
+      this.manualGearT = this.simTime;
+      this.ctx.events.emit('toast', { text: this.gearLock ? (FF.gearFreeFall ? '⚙ GEAR · free fall (8 s)' : '⚙ GEAR DOWN') : '⚙ GEAR UP · belly landing', ms: 1400 });
+      return;
+    }
     if (this.gearTarget === 1) {
       if (this.onGround) return;
       this.gearTarget = 0;
