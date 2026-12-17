@@ -3,6 +3,7 @@ import { CONFIG } from '../config';
 import { clamp, wrapAngle, len2 } from '../core/math';
 import type { GameContext } from '../game/contracts';
 import { expK } from './camMath';
+import { UP_FRAME, upToVirtual } from './UpFrame';
 
 /**
  * Everything the cameras need to know about the player car this frame, derived ONLY from the vehicle contract
@@ -110,10 +111,16 @@ export class CarFrame {
     if (this.rigHeight > 0) this.center.y = Math.max(0.67, this.rigHeight * 0.45);
     this.pos.copy(s.position);
     this.quat.copy(s.quaternion);
+    const upf = UP_FRAME.on; // T2-N14: pocket planets: the car seen from the planet's virtual north pole
+    if (upf) {
+      upToVirtual(this.pos);
+      this.quat.premultiply(UP_FRAME.qi);
+    }
     this.fwd.set(0, 0, 1).applyQuaternion(this.quat);
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
     this.pivot.copy(this.center).applyQuaternion(this.quat).add(this.pos);
     this.vel.copy(s.velocity);
+    if (upf) this.vel.applyQuaternion(UP_FRAME.qi);
 
     const fh = len2(this.fwd.x, this.fwd.z);
     this.yawValid = fh > 0.3;

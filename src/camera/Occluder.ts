@@ -3,9 +3,12 @@ import { CONFIG } from '../config';
 import { G, groups } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
 import { camGround, expK } from './camMath';
+import { UP_FRAME, upToReal } from './UpFrame';
 
 const _dir = new THREE.Vector3();
 const _o = new THREE.Vector3();
+const _ro = new THREE.Vector3();
+const _rd = new THREE.Vector3();
 const WORLD_FILTER = groups(G.ALL, G.WORLD);
 
 /**
@@ -36,7 +39,8 @@ export class Occluder {
     _dir.divideScalar(full);
     const margin = c.occlusionMargin;
     let allowed = full;
-    const hitDist = castSolid(ctx, origin, _dir, full + margin);
+    // T2-N14: in the planet's virtual frame the ray is cast in the real world
+    const hitDist = UP_FRAME.on ? castSolid(ctx, upToReal(_ro.copy(origin)), _rd.copy(_dir).applyQuaternion(UP_FRAME.q), full + margin) : castSolid(ctx, origin, _dir, full + margin);
     if (hitDist !== null) allowed = Math.max(Math.min(c.occlusionMinDist, full), hitDist - margin);
     allowed = Math.min(allowed, full);
 
@@ -84,6 +88,7 @@ export function castSolid(ctx: GameContext, origin: THREE.Vector3, dir: THREE.Ve
  * a few meters above it is an overhead deck (highway overpass), not something to climb on top of.
  */
 export function clampAboveGround(ctx: GameContext, p: THREE.Vector3, refY: number, clearance: number, maxAbove = 3): void {
+  if (UP_FRAME.on) return; // T2-N14: a virtual point on a pocket planet (the occlusion rays keep it out of the ground)
   let g = -Infinity;
   try {
     g = camGround(ctx, p.x, p.z);

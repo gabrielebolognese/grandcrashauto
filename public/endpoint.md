@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1038 · 2026-12-17
+Endpoint version: 1039 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9247,6 +9247,55 @@ Commands:
 Filmable scene: `teleport city; spawn tnt x8 ahead 40; spawn car x6 ahead 45; wait 2; explode; wait 0.15;
 shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for the GoPro version).
 
+### T2-N14 · Pocket planets
+
+**A whole world 500 m wide. Drive off the edge into orbit.** A god card takes you off Earth (one warp, Earth is put
+away exactly like the flat worlds) onto a tiny planet floating in deep space at a low sun, stars overhead and a ringed
+planet hanging in the sky. Gravity points to its centre: drive forward and the horizon curves away in front of you;
+keep going and you come back round to where you started. Three planets: **🪐 Pebble** (R 250 m: a ring road on the
+equator, two meridian roads, a lake, a dozen houses), **🏘 Townlet** (R 600 m: 40–70 buildings wrapped around it, tall
+ones too) and **🌗 Twin** (R 400 m + a 120 m moon 1.4 km away with three houses on it). You arrive on the north-pole
+plaza in what you drive (planes keep flying 150 m up; on foot / as a hero you get a car).
+
+- **Orbit**: the yellow kicker on the equator. Hit it at ~180 km/h with turbo (Pebble; ~280 on Townlet) and you do not
+  come down: an orbit assist holds the circle (slow-mo, "ORBIT!", a glowing orbit line drawn ahead, the camera pulls
+  out until the planet fills the frame and stays "upright" on the planet whatever side you are on). S / brake = retro
+  burn: you fall back and land on the far side. The two orange kickers on the meridians are ordinary jumps.
+- **Twin's moon launcher** (the pink ramp on the equator): leave it above 120 km/h and the "space cannon" fires you on a
+  computed arc across space; the moon's gravity grabs you and you land upside down among its three houses.
+- **Debris ring**: any explosion near the planet throws a cloud of glittering shards into orbit at its spot; inner
+  shards orbit faster, so the cloud smears into a ring around the planet within a minute or two and slowly decays.
+  Real physics pieces (wreck parts, debris) flying at about orbital speed are tagged too: they flatten into the ring
+  plane, decay, and on re-entry burn in streaks of fire with a small blast where they land.
+- **Crack the core**: 2 s of rumble with the seams glowing up through the ground, then the planet bursts into 12 plates
+  drifting apart around a lava core that lights the plate walls (slow-mo, a spherical shockwave, buildings on the
+  seams break into debris that tumbles into the gaps and onto the core). You can drive off a plate edge and fly through
+  the gaps. **Reform** pulls every plate back in 3 s and slams it shut (THUD, a shockwave shell, everything bounces).
+- Everything dynamic falls toward the centre: spawns (`spawn …`), wrecks, debris, meteors' leftovers, parked planes.
+  Buildings are destructible (weapons, crashes, the crack). R = back on the north pole (planes: 150 m above it).
+
+Controls: PC **Tab → World → Pocket planets** (🪐 Pebble, 🏘 Townlet, 🌗 Twin, 🌋 Crack the core, 🧲 Reform,
+🛰 Put me in orbit, 💫 Debris ring, 🌍 Back to Earth); pad GOD → World → Pocket planets; phone ☰ GOD → World → Pocket
+planets. While on a planet a **🪐 chip** in the top bar opens that list. Driving, flying, turbo and weapons work as
+everywhere. `earth` (or the flat worlds' Back to Earth) also leaves a planet.
+
+Commands:
+- `planet pebble|town|twin` — go there (one warp; switching planets keeps your Earth return point)
+- `planet leave` (also `earth`) — back on Earth exactly where you left (position, height, heading, speed)
+- `planet crack` · `planet reform`
+- `planet orbit [alt]` — your vehicle in a circular orbit `alt` m up (default 60) at the right speed, for filming
+- `planet ring [n]` — seed the debris ring with n shards (default 600)
+- `planet gravity <m/s²>` — surface gravity (default 9.81; the moon has 0.6 ×); `planet` = state JSON
+- `gca.json().features.planetoid` = `{ active, kind, R, altitude, orbiting, ringPieces, orbitingBodies, cracked, phase,
+  plates, buildings, moon, g }`
+
+Filmable scene: `planet pebble; wait 3; director on; planet orbit; wait 8; spawn jumbo ahead 400 sky; wait 10;
+planet crack; wait 8; planet reform` — orbit with the planet wheeling below, a jumbo crash leaving a ring of shards,
+the planet bursting open around its lava core, then slamming shut.
+
+Limits: walking on a planet is not there yet (you get a car); plane assists still level to world up (fly by hand);
+the lake has no water physics (it is a dip with a water skin); Twin's moon does not move; the map still shows Earth.
+
 ### T2-N15 · Sky roads
 
 **Pave the sky. Drive your flight path.** Build a 12 m wide stunt road anywhere: asphalt deck, cream rails with
@@ -13629,6 +13678,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1039 · 2026-12-17:** New god cards: Tab/☰ → World → Pocket planets (🪐 Pebble, 🏘 Townlet, 🌗 Twin). Drive around a 500 m world with radial gravity, turbo off the yellow equator kicker into orbit, crack the core into 12 lava-lit plates and reform them (commands: planet pebble · planet orbit · planet crack · planet reform · earth).
 
 - **v1038 · 2026-12-17:** The Jackpot Strip boulevard now has its own traffic loop with limousines and party buses (the loose roulette ball runs them over: strip go roundabout; strip release), sidewalk crowds that cheer implosions, and two new spawnables: Spawn ▸ Props ▸ Neon sign / Roulette ball.
 

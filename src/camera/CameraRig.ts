@@ -13,6 +13,7 @@ import { PlaneRig } from './PlaneRig';
 import { ScreenFlash } from './ScreenFlash';
 import { Shake } from './Shake';
 import { Showcase } from './Showcase';
+import { UP_FRAME, upToReal, upToVirtual } from './UpFrame';
 
 /** Which controller currently produces the pose ('hold' = freeze on the last pose, nothing to follow). */
 type Ctrl = 'chase' | 'hood' | 'orbit' | 'cine' | 'show' | 'plane' | 'hold';
@@ -21,6 +22,9 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3();
 const _zAxis = new THREE.Vector3(0, 0, 1);
+const _yAxis = new THREE.Vector3(0, 1, 0);
+const _q2 = new THREE.Quaternion();
+const _g = new THREE.Vector3();
 
 /**
  * Camera rig (SPEC §10, §11, §13; PART2 cameras/crash camera; PART3 turbo/stunts/floating origin). Owner: camera.
@@ -94,6 +98,11 @@ export class CameraRig implements ICameraRig {
   tiltRoll = 0;
   private readonly rollWrote = new THREE.Quaternion();
   private rolled = false;
+  // ── T2-N14 pocket planets: the up frame (see UpFrame.ts) ──
+  private upOwner: string | null = null;
+  private readonly upTarget = new THREE.Vector3(0, 1, 0);
+  /** The eased "up" the camera uses now (unit, world). */
+  private readonly upE = new THREE.Vector3(0, 1, 0);
   private slowFovTarget = 0;
   /** The current car death already got its cinematic; cleared as soon as the car is whole again. */
   private deathCine = false;
@@ -431,13 +440,61 @@ export class CameraRig implements ICameraRig {
     this.tiltEase = Math.max(0.05, easeS);
   }
 
+  /**
+   * T2-N14 pocket planets: the local "up" (unit, world; null = back to world up) for `owner`, the rotation centre
+   * (LOCAL, the planet's) and the chase pull-back (orbit view). Car views are composed upright in a virtual frame and
+   * turned onto the planet (slerp `upEaseS`, parallel transport); other modes get the horizon roll of −up.
+   */
+  setUpFrame(owner: string, up: THREE.Vector3 | null, centre?: THREE.Vector3, pull = 1): void {
+    if (!up) {
+      if (this.upOwner !== owner) return;
+      this.upOwner = null;
+      UP_FRAME.on = false;
+      UP_FRAME.q.identity();
+      UP_FRAME.qi.identity();
+      UP_FRAME.pull = 1;
+      this.upE.set(0, 1, 0);
+      this.snapPending = true;
+      return;
+    }
+    if (centre) UP_FRAME.c.copy(centre);
+    UP_FRAME.pull = Number.isFinite(pull) && pull > 0 ? pull : 1;
+    this.upTarget.copy(up).normalize();
+    if (this.upOwner !== owner) {
+      this.upOwner = owner;
+      this.upE.copy(this.upTarget);
+      UP_FRAME.q.setFromUnitVectors(_yAxis, this.upE);
+      UP_FRAME.qi.copy(UP_FRAME.q).invert();
+      this.snapPending = true;
+    }
+  }
+
+  /** Per frame: ease the up toward its target (parallel transport of the frame), decide virtual vs roll. */
+  private stepUp(dt: number, planeMode: boolean): void {
+    if (!this.upOwner) {
+      UP_FRAME.on = false;
+      return;
+    }
+    const ease = Math.max(0.02, (CONFIG.camera as { upEaseS?: number }).upEaseS ?? 0.25);
+    _q.setFromUnitVectors(this.upE, this.upTarget);
+    _q2.identity().slerp(_q, dt > 0 ? 1 - Math.exp(-dt / ease) : 1);
+    this.upE.applyQuaternion(_q2).normalize();
+    UP_FRAME.q.premultiply(_q2).normalize();
+    UP_FRAME.qi.copy(UP_FRAME.q).invert();
+    const on = !planeMode && this._mode !== 'showcase';
+    if (on !== UP_FRAME.on) this.snapPending = true; // car ⇄ plane / character on a planet: no blend across spaces
+    UP_FRAME.on = on;
+  }
+
   private applyTilt(dt: number): void {
     const cam = this.ctx.engine.camera;
     if (this.rolled && cam.quaternion.equals(this.rollWrote)) return; // nobody rewrote the camera: rolled already
     this.rolled = false;
     let target = this.tiltRoll - wrapPi(this.tiltRoll); // off: the nearest level
-    if (this.tiltOn) {
-      const g = this.tiltG;
+    const upRoll = !!this.upOwner && !UP_FRAME.on; // T2-N14: planes / characters on a planet: the horizon follows −up
+    const follow = this.tiltOn || upRoll;
+    if (follow) {
+      const g = upRoll ? _g.copy(this.upE).negate() : this.tiltG;
       const gx = g.dot(_v.set(1, 0, 0).applyQuaternion(cam.quaternion));
       const gy = g.dot(_v.set(0, 1, 0).applyQuaternion(cam.quaternion));
       // gravity along the view axis: no screen direction, hold the last target
@@ -445,7 +502,7 @@ export class CameraRig implements ICameraRig {
     }
     this.tiltTarget = target;
     this.tiltRoll += (target - this.tiltRoll) * (1 - Math.exp((-4 * dt) / this.tiltEase));
-    if (!this.tiltOn && Math.abs(this.tiltRoll - target) < 1e-4) {
+    if (!follow && Math.abs(this.tiltRoll - target) < 1e-4) {
       this.tiltRoll = this.tiltTarget = 0;
       return;
     }
@@ -620,8 +677,9 @@ export class CameraRig implements ICameraRig {
     const dt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     const f = this.frame;
     perf.begin(sp.frame);
-    const hasCar = f.update(ctx, dt);
     const planeMode = this.planeMode();
+    this.stepUp(dt, planeMode); // T2-N14: before the car frame (it reads the virtual space)
+    const hasCar = f.update(ctx, dt);
 
     if (this._mode === 'showcase' && !this.show.active) this.show.start();
     if (!planeMode && hasCar && this._mode !== 'showcase' && (this.snapPending || f.fresh)) this.doSnap(true);
@@ -732,6 +790,11 @@ export class CameraRig implements ICameraRig {
     const cam = this.ctx.engine.camera;
     cam.position.copy(this.out.pos);
     cam.quaternion.copy(this.out.quat);
+    if (UP_FRAME.on && this.active !== 'plane' && this.active !== 'show') {
+      // T2-N14: the virtual (upright) pose turned onto the planet
+      upToReal(cam.position);
+      cam.quaternion.premultiply(UP_FRAME.q);
+    }
     const s = this.shakeFx;
     let kick = 0;
     if (shakeScale > 0) {
@@ -798,6 +861,8 @@ export class CameraRig implements ICameraRig {
       p.pos.z -= dz;
     }
     this.ovr?.shift?.(dx, dz);
+    UP_FRAME.c.x -= dx; // T2-N14 (the planet feature re-sets it every frame anyway)
+    UP_FRAME.c.z -= dz;
     this.frame.shift(dx, dz);
     this.chase.shift(dx, dz);
     this.hood.shift(dx, dz);
@@ -840,7 +905,9 @@ export class CameraRig implements ICameraRig {
     if (ownDeath && this.ctx.game?.mode === 'car' && c.cineEnabled > 0) {
       // a chain reaction can reach us first (nested emits): then orbit the wreck, not the neighbour's blast
       const car = v.state.position;
-      this.startCinematic(car.distanceTo(pos) < 8 ? pos : car, c.cineDuration);
+      const at = _g.copy(car.distanceTo(pos) < 8 ? pos : car);
+      if (UP_FRAME.on) upToVirtual(at); // T2-N14: the death orbit runs in the planet's virtual frame
+      this.startCinematic(at, c.cineDuration);
       return;
     }
     if (this._mode !== 'cinematic') this.blastPush(pos, d, radius, force);

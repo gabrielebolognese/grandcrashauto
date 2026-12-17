@@ -12,20 +12,10 @@ import { FLAT_UNIFORMS, FlatGround } from './ground';
 import { ICE_DEEP, IceSheet } from './IceSheet';
 import { LampColliders } from './lamps';
 import { QueryOverride, type FlatAnswers } from './queries';
+import { activeOtherWorld, dropOtherWorlds, registerOtherWorld, suspendEarth, type EarthReturn, type OtherWorld } from './earth';
 
 /** Where you were on Earth (ABSOLUTE), how you moved: `earth` / Back to Earth lands you there exactly (G02 exact). */
-interface ReturnPose {
-  ax: number;
-  az: number;
-  /** deg, 0 = north */
-  heading: number;
-  speed: number;
-  /** In the air: metres over the ground; 0 = on the ground. */
-  alt: number;
-  /** On a deck / roof above the terrain: its height (absolute y). */
-  deckY?: number;
-  playable: string;
-}
+type ReturnPose = EarthReturn;
 
 /** ctx.features.flatworld (G07). */
 export interface FlatApi {
@@ -76,7 +66,7 @@ const OWNER = 'flatworld';
  *    not saved). Queries answer flat through QueryOverride (instance overrides on world / terrain / highways).
  *  - Physics: ONE fixed cuboid (16 km square, 2 m thick, top at y 0) tagged ground, re-centred on every origin shift.
  */
-export class FlatWorld implements FeatureSystem, FlatApi {
+export class FlatWorld implements FeatureSystem, FlatApi, OtherWorld {
   readonly name = OWNER;
   active = false;
   kind: FlatKind | null = null;
@@ -87,8 +77,6 @@ export class FlatWorld implements FeatureSystem, FlatApi {
   private body: RAPIER.RigidBody | null = null;
   private colliders: RAPIER.Collider[] = [];
   private ret: ReturnPose | null = null;
-  private earthHour: number | undefined;
-  private skyDensity: number | null = null;
   private pending: FlatKind | null = null;
   private h: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
   private ripI = 0;
@@ -116,6 +104,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
   init(): void {
     const { ctx } = this;
     this.offs.push(
+      registerOtherWorld(this),
       ctx.events.on('originShift', () => {
         // the floor is uniform: re-centring it under the new local origin (= near you) is invisible (ice holes are
         // re-cut at their absolute spots)
@@ -164,6 +153,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     // where you are on Earth, how you move (bookmark rules: air = off the ground by 1.5 m; a deck = 2.5 m over it)
     const r = this.captureReturn();
     const air = r.alt > 0;
+    const other = activeOtherWorld(); // T2-N14: from a pocket planet: its Earth pose is the one to keep
     const dest: Dest = {
       id: `flat-${kind}`,
       name: K.name,
@@ -182,7 +172,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
       keepFlat: true,
       coverText: `Flat world · ${K.blurb}`,
       beforeAnchor: () => {
-        this.ret = r;
+        const carried = other ? dropOtherWorlds(OWNER) : null;
+        this.ret = carried ?? r;
         this.activate(kind);
       },
     });
@@ -196,7 +187,7 @@ export class FlatWorld implements FeatureSystem, FlatApi {
 
   leave(): string {
     const { ctx } = this;
-    if (!this.active) return 'already on Earth';
+    if (!this.active) return activeOtherWorld()?.leave() ?? 'already on Earth';
     const r = this.ret;
     const tp = ctx.features.teleport;
     if (tp?.busy) return 'error: a teleport is already running';
@@ -242,14 +233,27 @@ export class FlatWorld implements FeatureSystem, FlatApi {
   }
 
   restoreEarth(): void {
-    if (!this.active) return;
+    if (!this.active) {
+      activeOtherWorld()?.restoreEarth(); // T2-N14: a pocket planet
+      return;
+    }
     this.deactivate();
     this.ret = null;
   }
 
+  /** T2-N14: another world takes over inside its warp: the floor goes, Earth stays suspended; our Earth pose goes along. */
+  dropForSwap(): EarthReturn | null {
+    if (!this.active) return null;
+    const r = this.ret;
+    this.ret = null;
+    this.deactivate(false);
+    return r;
+  }
+
   reset(): boolean {
     const { ctx } = this;
-    if (!this.active || ctx.game.mode !== 'plane') return false;
+    if (!this.active) return activeOtherWorld()?.reset() ?? false;
+    if (ctx.game.mode !== 'plane') return false;
     const c = this.centreLocal(this.tmp);
     const hh = ctx.control.handoff(this.h);
     const yaw = hh.yaw;
@@ -314,14 +318,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     const entering = !this.active;
     if (entering) {
       this.active = true;
-      this.earthHour = ctx.env.clockHours;
-      const tr = CONFIG.missiles?.traffic as { density?: number } | undefined;
-      if (tr && typeof tr.density === 'number') {
-        this.skyDensity = tr.density;
-        tr.density = 0; // a CONFIG write, not the saved setting: the sky refills when you leave (or reload)
-      }
       this.q.install(ctx, this.answers);
-      this.suspend(true);
+      suspendEarth(ctx, true);
       this.ice.reset();
       this.makeFloor();
     }
@@ -331,8 +329,8 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     this.profile(entering ? 'enter' : 'kind');
   }
 
-  /** Earth comes back (at full cover). */
-  private deactivate(): void {
+  /** Earth comes back (at full cover); `resume` false = another world takes over in the same warp (T2-N14). */
+  private deactivate(resume = true): void {
     const { ctx } = this;
     this.pending = null;
     if (!this.active) return;
@@ -342,27 +340,11 @@ export class FlatWorld implements FeatureSystem, FlatApi {
     this.lamps.clear();
     this.ice.reset();
     this.ground?.setVisible(false);
-    this.suspend(false);
-    const tr = CONFIG.missiles?.traffic as { density?: number } | undefined;
-    if (tr && this.skyDensity !== null) tr.density = this.skyDensity;
-    this.skyDensity = null;
-    ctx.events.emit('worldProfile', { profile: 'earth', hours: this.earthHour, change: 'leave' });
-    this.kind = null;
-  }
-
-  private suspend(on: boolean): void {
-    const { ctx } = this;
-    for (const [what, fn] of [
-      ['terrain', () => ctx.terrain?.setSuspended?.(on)],
-      ['world', () => ctx.world.setSuspended?.(on)],
-      ['highways', () => ctx.highways?.setSuspended?.(on)],
-    ] as const) {
-      try {
-        fn();
-      } catch (err) {
-        reportError(`[flatworld] ${what} ${on ? 'suspend' : 'resume'} failed`, err);
-      }
+    if (resume) {
+      const hours = suspendEarth(ctx, false);
+      ctx.events.emit('worldProfile', { profile: 'earth', hours, change: 'leave' });
     }
+    this.kind = null;
   }
 
   private profile(change: 'enter' | 'kind'): void {

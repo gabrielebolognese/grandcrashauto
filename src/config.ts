@@ -33,6 +33,8 @@ export const CONFIG = {
     gravity: -14, // arcade-leaning: snappier jumps than -9.81
     // T2 (T2-N11 tilt): unit direction of gravity (magnitude = |gravity|); the tilt feature writes it, Physics.step reads it
     gravityDir: { x: 0, y: -1, z: 0 },
+    // T2 (T2-N14 pocket planets): world gravity off (the planet feature applies radial gravity per body itself)
+    gravityOff: false,
     contactForceThreshold: 4000, // N — default threshold for contact force events
     // Z05 · physics budget (src/core/PhysicsBudget.ts = ctx.physicsBudget; caps per quality: presets below)
     blastMaxBodies: 120, // applyRadialImpulse wakes + kicks at most this many bodies, nearest first

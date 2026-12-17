@@ -344,6 +344,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   lock: { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; cycle: number } | null = null;
   /** T6-N06: while it returns true (on a pinball table) Q / E / pad D-pad ← → are the flippers: no barrel roll. */
   flipperOwner: (() => boolean) | null = null;
+  // T2 hook (T2-N14): pocket planets hand the radial "up" (null = world up) to the air auto-level + upside-down checks
+  private upOv: THREE.Vector3 | null = null;
+  setUp(v: THREE.Vector3 | null): void {
+    this.upOv = v ? (this.upOv ?? new THREE.Vector3()).copy(v).normalize() : null;
+  }
   /** Chassis height over the surface the wheels stand on, settled (place the lock pose with it: the wheels are drawn
    *  at static sag while locked, so the tyres touch the deck; the spawn drop would leave them 12 cm in the air). */
   get lockLift(): number {
@@ -1577,15 +1582,16 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     // landing surface normal (ray down every few steps)
     if (this.stepCount % 3 === 0) {
       const t = body.translation(this.rt);
-      this.ray.origin.x = t.x;
-      this.ray.origin.y = t.y + 0.5;
-      this.ray.origin.z = t.z;
-      this.ray.dir.x = 0;
-      this.ray.dir.y = -1;
-      this.ray.dir.z = 0;
+      const U = this.upOv ?? UP; // T2 hook (T2-N14): "down" = toward the planet's centre
+      this.ray.origin.x = t.x + U.x * 0.5;
+      this.ray.origin.y = t.y + U.y * 0.5;
+      this.ray.origin.z = t.z + U.z * 0.5;
+      this.ray.dir.x = -U.x;
+      this.ray.dir.y = -U.y;
+      this.ray.dir.z = -U.z;
       const hit = this.ctx.physics.world.castRayAndGetNormal(this.ray, 40, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.ALL, G.WORLD), undefined, body);
-      if (hit && hit.normal.y > 0.5) this.landingN.set(hit.normal.x, hit.normal.y, hit.normal.z);
-      else this.landingN.copy(UP);
+      if (hit && hit.normal.x * U.x + hit.normal.y * U.y + hit.normal.z * U.z > 0.5) this.landingN.set(hit.normal.x, hit.normal.y, hit.normal.z);
+      else this.landingN.copy(U);
     }
     const yawIn = hb ? 0 : -steerIn;
     const rollIn = hb && !rolling ? steerIn : 0;
@@ -1647,7 +1653,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const r = body.rotation(this.rq);
     this.q.set(r.x, r.y, r.z, r.w);
     const fwd = this.fwd.set(0, 0, 1).applyQuaternion(this.q);
-    const upY = this.up.set(0, 1, 0).applyQuaternion(this.q).y;
+    const upV = this.up.set(0, 1, 0).applyQuaternion(this.q);
+    const upY = this.upOv ? upV.dot(this.upOv) : upV.y; // T2 hook (T2-N14)
     s.speed = s.velocity.dot(fwd);
     s.speedKmh = len2(s.velocity.x, s.velocity.z) * KMH;
     const t = body.translation(this.rt);

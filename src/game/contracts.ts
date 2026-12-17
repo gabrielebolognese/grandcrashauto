@@ -824,6 +824,12 @@ export interface ICameraRig extends GameSystem {
    * world), eased over `easeS`, composed last in lateUpdate; `follow` false = eases back level.
    */
   setTilt?(x: number, y: number, z: number, follow: boolean, easeS?: number): void;
+  /**
+   * Part 4 (T2-N14, T2): pocket planets. The local "up" (unit, world; null = world up again) for `owner`, the frame's
+   * rotation centre (LOCAL) and the chase pull-back multiplier: car views are composed upright and turned onto the
+   * planet, other modes roll the horizon to −up.
+   */
+  setUpFrame?(owner: string, up: THREE.Vector3 | null, centre?: THREE.Vector3, pull?: number): void;
 }
 
 /** F03: the pose an override writes each frame (CamPose satisfies it). LOCAL coordinates, design FOV (16:9, deg). */

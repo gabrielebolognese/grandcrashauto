@@ -5,6 +5,7 @@ import type { GameContext } from '../game/contracts';
 import { CamPose, critStep, expK, smooth01, smoothDamp, smoothDampAngle, type SpringState } from './camMath';
 import type { CarFrame } from './CarFrame';
 import { clampAboveGround, Occluder } from './Occluder';
+import { UP_FRAME } from './UpFrame';
 
 /** T2-N10 size ray: the player's own size (×, eased by the size feature); the chase distance and height follow it. */
 export const CHASE_SIZE = { k: 1 };
@@ -115,6 +116,7 @@ export class ChaseCam {
     else d *= 1 + c.airPullback * this.airWide;
     d *= 1 + c.turboPullback * f.turbo;
     d *= 1 - c.tunnelCloser * f.tunnel;
+    if (UP_FRAME.on) d *= UP_FRAME.pull; // T2-N14: orbit view
     return d * this.zoom;
   }
 
@@ -125,7 +127,7 @@ export class ChaseCam {
     if (f.exploded) h *= c.wreckHeight;
     h *= 1 - c.turboLower * f.turbo;
     h *= 1 - c.tunnelLower * f.tunnel;
-    return h * lerp(1, this.zoom, 0.7) * CHASE_SIZE.k;
+    return h * lerp(1, this.zoom, 0.7) * CHASE_SIZE.k * (UP_FRAME.on ? UP_FRAME.pull : 1);
   }
 
   private targetFov(f: CarFrame): number {

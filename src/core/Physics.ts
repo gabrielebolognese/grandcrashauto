@@ -149,7 +149,8 @@ export class Physics {
     // T2 hook (T2-N11): gravity direction (tilt): world.gravity = gravityDir × |gravity| (sign of gravity kept)
     const gd = CONFIG.physics.gravityDir, gm = -CONFIG.physics.gravity;
     const wg = this.world.gravity;
-    if (gd) (wg.x = gd.x * gm), (wg.y = gd.y * gm), (wg.z = gd.z * gm);
+    if (CONFIG.physics.gravityOff) wg.x = wg.y = wg.z = 0; // T2 hook (T2-N14): pocket planets pull bodies radially
+    else if (gd) (wg.x = gd.x * gm), (wg.y = gd.y * gm), (wg.z = gd.z * gm);
     else wg.y = CONFIG.physics.gravity;
     const t0 = performance.now();
     this.world.step(this.eventQueue);
