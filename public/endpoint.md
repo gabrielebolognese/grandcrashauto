@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 823 · 2026-12-17
+Endpoint version: 824 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1404,6 +1404,56 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   - "Breach": `time 20:30; wall go air; panel drop nearest; cam director; wait 30` (sirens, horns, searchlights, slam).
   - "The crawler wakes": `day; crawler go; wait 3; crawler wake; wait 30`.
   - "The hive comes down": `day; arcology go air; wait 4; arcology collapse; cam director; wait 20`.
+
+### B20 · Clockwork plains
+
+**Clockwork plains.** Ring 3 (fantasy), north-west (home bearing 300°): the ground is a machine under a golden steam
+haze. A land of giant turning gears, pistons and pendulums: time it or get crushed. `time 11:59; mainspring go; overclock`.
+
+- **Where:** `biome go clockwork [agl N]`, `clockwork go [air|car]` (above / beside the nearest landmark),
+  `clockwork tower|orrery|gearbridge|cogwheel [car]`, `pendulum go [car|air|hero]` (default: a car on Pendulum Road
+  200 m before the first gate, facing along it), `mainspring go [car|air]` (a car 420 m from the Mainspring),
+  `piston go [car]`, `turntable go [car]` (a car parked on the rim of a big turntable: it turns with the gear).
+  Places → Clockwork plains · Pendulum Road / The Mainspring / Clock Tower / The Orrery / Gear Bridge
+  (`clockwork.pendulum-road` …).
+- **The land:** flat brass-dusted plains (± 2 m, ochre grass, oil stains, brass glints) cut by machined grooves;
+  riveted steel roads (brass edge strips, a dashed brass centre line, yellow-black **timing marks** across the lane
+  45–70 m before every pendulum and drawbridge); oil-black lakes, copper-green river banks; scatter: grass tufts, bolts,
+  riveted plates, small cogs that pop and roll, scrap, glowing lamp posts; steam vents puff every 3–8 s near you.
+- **The mechanisms** (2–6 per 2 km, pure layout: the same poses for everyone at the same mechanism time):
+  **turntable gears** Ø 40–300 m flush with the plain, many meshing with a neighbour that turns the other way
+  (cars ride them and get flung off the rim) · **upright cogwheels** Ø 100–400 m half out of slots as deep as their
+  radius (fall in and the teeth grind you) · **piston presses** (heads Ø 22–50 m, strokes 36–76 m, every 6–14 s:
+  an eased rise, a slam, 1 s on the anvil) · **pendulum gates** (150–300 m rods, 28–43 m brass bobs swinging 40°
+  across the road at up to 45 m/s, period 2π√(L/14) = 21–28 s; signal lamps on the arches: green = safe gap) ·
+  **drawbridges** (80–160 m spans over 46 m canyons, a 60 s cycle: rising at 30 s, 20 s up — hit one as it rises
+  for a ramp jump) · **clock towers** 150–340 m whose hands show the game time (faces glow at night).
+- **Landmarks** (one per 6 km): the **Clock Tower** (300+ m), **Pendulum Road** (1.6 km, six gates, staggered
+  phases), **the Mainspring** (a 200 m coiled steel spring with a turning ratchet), **the Orrery** (brass planets on
+  arms 400 m wide), the **Gear Bridge** (a road across five meshing 140 m turntables).
+- **Crush rule:** a body under a piston head in its last 2 m → D01 impact (radius 4, impulse 6e5, a crushed car /
+  bus crumples) and the head hisses back up; a bob sweeping through a car swats it at the bob's speed; anything in a
+  cogwheel slot near the rim is ground and thrown out. Event `clockwork.crush {kind, position}`.
+- **Overclock:** shoot the Mainspring (any weapon) or `overclock [here]`: every mechanism within 5 km speeds up × 3
+  over 3 s (pairs keep meshing), glows red-hot, screams; at +30 s the **cascade failure** races outward over 5 s:
+  30 % of the gears shed 4–12 teeth (real flying debris near you), pistons jam and burst in steam, drawbridges slam
+  down, **one upright cogwheel jumps its axle and rolls away across the plain for 60 s** crushing everything on its
+  path, then wobbles and falls flat. Everything overclocked **seizes** until `clockwork restore` (or a world
+  restore). `clockwork status` → `overclock.state` (idle / ramp / fail / seized), `rolling`.
+- **The strike of twelve:** at 12:00 and 00:00 game time (in the plains) every clock tower chimes twelve times, every
+  piston fires at once, the ground shakes, loose cars hop and a ring of steam vents blasts outward. Now:
+  `clockwork strike`.
+- **Timing:** `phase` = seconds until the nearest pendulum bob sweeps the road / piston head hits its anvil.
+  `gears <0..3>` = mechanism speed (god menu → World → Gear speed; 0 freezes everything mid-motion).
+  `piston bus` parks a city bus under the nearest press.
+- **State:** `gca.json().features.clockwork` = `{ near, active, gearSpeed, shown, bodies, crushes, overclock, mul,
+  rolling }`; `gca.json().features.world.biome === 'clockwork'` inside the plains.
+- **Filmable scenes:**
+  - *Pendulum dash:* `day; pendulum go car; gas; turbo on; wait 10` (watch `phase` to hit the gap).
+  - *Overclock:* `time 11:59; mainspring go; overclock; cam director; wait 40` (the cascade, flying teeth, the
+    runaway wheel; with a short day it lands on the strike of twelve).
+  - *Bus under a press:* `piston go car; piston bus; wait 12`.
+  - *Turntable fling:* `turntable go car; wait 4; gas; turbo on; wait 6`.
 
 ### B21 · Giant's table
 
@@ -11063,6 +11113,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v824 · 2026-12-17:** New fantasy biome north-west: brass turntable gears you can ride, 400 m cogwheels in slots, piston presses that crush, 300 m pendulums swinging over steel roads, drawbridges, clock towers, the Orrery. Try: pendulum go car (gas, turbo) or Tab → Chaos → Clockwork plains → OVERCLOCK; shoot the Mainspring to overclock everything ×3 until it breaks.
 
 - **v823 · 2026-12-17:** Planned: Dreadnought battleship broadsides, the Halcyon flying aircraft carrier that crashes into cities, and the Hivemind 600-drone swarm weapon (specs only, nothing playable yet).
 

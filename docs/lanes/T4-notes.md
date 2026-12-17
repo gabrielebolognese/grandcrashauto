@@ -904,6 +904,41 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     banded sky / square sun / moon, cube clouds), the mesher budget fallback rate, pile drivability (45° max between
     column centres), the tower support wave, cube rain arcs.
 
+- **B20 Clockwork plains** — def `src/terrain/biomes/defs/b20-clockwork.ts` (ring 3, 300°; plain at CW.plain = 230 m
+  so the 200 m wheel slots keep floors above the sea; ± 2 m swells, two machined groove families; shade zones from the
+  probe: riveted steel roads + brass edges + timing marks, pits, slots / canyons (banded iron walls, oil floors),
+  anvil plates with hazard rings, plinths; scatter tufts / bolts / rivets / cogs (`builder: 'gear'` =
+  `src/terrain/models/builders/gear.ts`) / scrap / glow lamps; road data `{ id: 'clockwork' }` for R02; `giants: []`),
+  PURE layout `src/terrain/gen/mechanisms.ts` (salts 7700+, imports only Rng: NO field import): regular 2 km cells
+  (2–6 mechanisms, footprints INSIDE their cell → height() checks one cell + one landmark), 6 km landmark cells
+  (clock / pendulumroad / mainspring / orrery / gearbridge), kinds MK (turntable, cogwheel, piston, pendulum,
+  drawbridge, clock, mainspring, orrery, road), meshing via `master/ratio/off` (θB = off + ratio·θA), pure motion
+  `gearAngle / pistonLift / pendulumAngle / bridgeAngle` + `…DownIn / bridgeRiseIn`, `mechProbe` (ground + zone for
+  the def), `mechsInRect`. Variants: PISTON_R × PISTON_STROKE (vi = r·3 + s), PEND_L (bob radius fixed per L).
+  Live `src/features/biome-clockwork/` (feature `clockwork`, postVehicle order 10, config `CC`):
+  - `kit.ts`: every part as flat geometry + `aMat` (kind, param, glow); conventions in its header (turntable top at 0,
+    cogwheel axle = local Y, pendulum arm swings about local Z, leaf along +Z, clock / spring height 1).
+  - `material.ts`: one patched MeshStandard (brass patina, copper, verdigris, steel, rust iron, clock face / glow ×
+    night, hazard stripes; batching colour = rgb tint (signals) + a = overclock heat) + far squash + haze (B21 style).
+  - `mechanisms.ts` MechSystem: sliced 'clockwork' scan (cells + landmarks nearest first, accept = pure B20 at the
+    centre + 4 points), TWO BatchedMeshes (static frames: texel-range writes; moving parts: every matrix each frame
+    from the pure pose), kinematic bodies within physDist (≤ 30, nearest first; `prepare(rec)` pins one for 12 s —
+    teleports onto turntables use it), parentless fixed colliders for frames / towers; crush rule (piston query
+    cylinder in the last 2 m → D01 impact r 4 / 6e5 once per stroke + squeeze out; bob ball query → D01 by speed +
+    swat; slot cuboid → grind). Mechanism clock `T` in fixedUpdate × gearSpeed; `extra` / `frozen` per chain root.
+  - `overclock.ts`: ramp ×3, heat tint, sparks, cascade by distance (teeth = D01 debris wedges ≤ 40 near the camera,
+    broken geometry swap `ttx*/cogx*`, piston jam + small blast, bridge slam), the runaway wheel (scripted roll over
+    `terrain.heightAt`, crush every 0.15 s, falls flat), seize = frozen until restore.
+  - `system.ts` ClockworkSystem: strike of twelve (clockHours crossing 12 / 24 while near: bells ×12, pistons slam via
+    `slamT`, shake, radial hop, steam ring), signals (green / red from the pure phase), steam vents (160 m lattice,
+    free static parts), 3 tick tempos + hum, Mainspring D01 handle (hp ∞, onHit queues the overclock), director proxy.
+  - Commands `clockwork [status|go|tower|orrery|gearbridge|cogwheel|strike|restore]`, `pendulum go`, `mainspring go`,
+    `overclock [here]`, `gears <0..3>`, `phase`, `piston [go|bus]`, `turntable go`; places clockwork.*; god World →
+    Gear speed + Chaos → Clockwork plains; Codex B20; fragment B20.md; agent state `clockwork`; events
+    `clockwork.crush / overclock / strike` (types.ts).
+  - Unverified in a browser (user rule, no smoke run): every shader / geometry winding of the kit, turntable riding
+    (Rapier vehicle friction on a kinematic disc), the crush squeeze, the roll pose, the scan cost on arrival.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -960,6 +995,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- B20 follow-ups: `scripts/scenarios/b20.mjs` skipped (user rule). W04 far bands for clock towers / big wheels not
+  registered (drawn to 10 km / 7.5 medium only). Mechanisms ignore highways (a highway may carve through a slot or
+  pit); R01 could route around `mechsInRect` footprints. F11 ambience beds 'ticking' / 'machineHum' and F14
+  'clockwork-march' are data only (sound.ts plays its own ticks / hum). Clock towers have no D01 collapse yet (W05's
+  clockTower landmarks do). NPC ragdoll squash pose (C03) not wired: D01 impact only. Copper-green rivers = bank tint.
 
 - O03: unverified in a browser (user rule): skull SDF look + tunnel alignment with the real autopilot, domino chain
   rate (acceptance ≥ 250/300 in 60 s), duck bob amplitude, UFO crater flooding (needs the ocean to draw below 0 inside
