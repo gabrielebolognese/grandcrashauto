@@ -111,7 +111,7 @@ export class Site implements CraneSiteInfo {
       m.name = name;
       m.castShadow = true;
       m.receiveShadow = true;
-      m.frustumCulled = false;
+      m.frustumCulled = true; // T1 hook (HEALTH-923-b): culled; spheres refreshed on every instance write
       this.root.add(m);
       return m;
     };
@@ -219,6 +219,7 @@ export class Site implements CraneSiteInfo {
     }
     mesh.setMatrixAt(slot, _m);
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere(); // T1 hook (HEALTH-923-b)
   }
 
   private cabin(slot: number, lx: number, lz: number): void {
@@ -231,6 +232,7 @@ export class Site implements CraneSiteInfo {
       _m.compose(_p.sub(this.root.position), _q.setFromAxisAngle(UP, this.yaw), _s.setScalar(on ? 1 : 0));
       this.cabins.setMatrixAt(slot, _m);
       this.cabins.instanceMatrix.needsUpdate = true;
+      this.cabins.computeBoundingSphere(); // T1 hook (HEALTH-923-b)
     };
     show(true);
     const dmg = ctx.damage;
@@ -285,6 +287,7 @@ export class Site implements CraneSiteInfo {
     _m.compose(_o.position, _o.quaternion, _s.set(1, 1, 1));
     p.mesh.setMatrixAt(p.slot, _m);
     p.mesh.instanceMatrix.needsUpdate = true;
+    p.mesh.computeBoundingSphere(); // T1 hook (HEALTH-923-b)
   }
 
   postStep(): void {

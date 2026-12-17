@@ -95,12 +95,12 @@ function makeMaterial(): THREE.MeshStandardMaterial {
     sh.vertexShader = sh.vertexShader.replace(
       '#include <color_vertex>',
       `#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
-  vColor = vec3( 1.0 );
+  vColor = vec4( 1.0 ); // T1 hook (HEALTH-923-b): r187's vColor is a vec4
 #endif
 #if defined( USE_INSTANCING_COLOR ) && defined( USE_COLOR )
-  vColor = mix( vec3( 0.97, 0.95, 0.9 ), instanceColor.rgb, color.r ) * color.g;
+  vColor.rgb = mix( vec3( 0.97, 0.95, 0.9 ), instanceColor.rgb, color.r ) * color.g;
 #elif defined( USE_COLOR )
-  vColor = vec3( color.g );
+  vColor.rgb = vec3( color.g );
 #endif`,
     );
   };

@@ -119,7 +119,7 @@ export class TowerCrane implements Crane {
     this.mast.name = 'cranes.mast';
     this.mast.userData.owner = 'cranes';
     this.mast.castShadow = true;
-    this.mast.frustumCulled = false;
+    this.mast.frustumCulled = true; // T1 hook (HEALTH-923-b): culled; sphere refreshed in write()
     const mesh = (geo: THREE.BufferGeometry, name: string) => {
       const m = new THREE.Mesh(geo, g.mat);
       m.name = name;
@@ -202,6 +202,7 @@ export class TowerCrane implements Crane {
       }
       this.mast.setMatrixAt(i, _m2);
       this.mast.instanceMatrix.needsUpdate = true;
+      this.mast.computeBoundingSphere(); // T1 hook (HEALTH-923-b)
       return;
     }
     if (!m) {

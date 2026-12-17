@@ -8,16 +8,27 @@
     "spawn": {
      "status": "ok",
      "camera": {
-      "x": 237,
-      "y": 19,
-      "z": -16
+      "x": 221,
+      "y": 3,
+      "z": -44
      },
-     "calls": 108,
-     "tris": 446732,
-     "mainDraws": 82,
-     "shadowDraws": 26,
-     "programs": 485,
+     "calls": 186,
+     "tris": 770273,
+     "mainDraws": 146,
+     "shadowDraws": 40,
+     "programs": 501,
      "owners": [
+      [
+       "props",
+       14,
+       83932,
+       7,
+       3,
+       3,
+       14,
+       14,
+       151
+      ],
       [
        "postfx",
        14,
@@ -30,15 +41,70 @@
        0
       ],
       [
+       "vehicle",
+       13,
+       25282,
+       1,
+       7,
+       6,
+       13,
+       2,
+       8
+      ],
+      [
        "world",
-       9,
-       32817,
+       10,
+       39112,
        5,
        6,
        6,
+       10,
+       8,
+       1711
+      ],
+      [
+       "circus",
+       10,
+       20164,
+       3,
        9,
+       5,
+       10,
+       3,
+       48
+      ],
+      [
+       "cranes",
+       10,
+       7036,
+       9,
+       4,
+       3,
+       10,
+       10,
+       70
+      ],
+      [
+       "highways",
+       9,
+       23392,
+       0,
+       2,
+       3,
+       9,
+       0,
+       0
+      ],
+      [
+       "npcs",
        7,
-       1700
+       114784,
+       0,
+       5,
+       7,
+       7,
+       7,
+       988
       ],
       [
        "parking",
@@ -52,33 +118,33 @@
        1440
       ],
       [
-       "terrain",
-       7,
-       21541,
+       "showrooms",
+       6,
+       4292,
        1,
        6,
        4,
-       7,
        4,
-       1625
+       3,
+       43
       ],
       [
-       "props",
-       6,
-       48735,
+       "lakecity",
        5,
-       2,
-       2,
-       6,
-       6,
-       87
+       30694,
+       1,
+       5,
+       3,
+       5,
+       4,
+       341
       ],
       [
-       "highways",
+       "terrain",
        5,
-       16032,
-       0,
-       2,
+       3247,
+       1,
+       5,
        3,
        5,
        0,
@@ -87,29 +153,29 @@
       [
        "env",
        4,
-       58043,
+       75643,
        0,
        4,
        4,
        4,
        1,
-       245
+       465
       ],
       [
-       "lakecity",
+       "traffic",
        3,
-       3576,
+       24989,
        1,
-       5,
+       2,
+       1,
        3,
        3,
-       3,
-       116
+       194
       ],
       [
        "towers",
        3,
-       3130,
+       3438,
        0,
        3,
        3,
@@ -129,9 +195,20 @@
        34
       ],
       [
+       "dams",
+       3,
+       594,
+       2,
+       2,
+       2,
+       3,
+       2,
+       48
+      ],
+      [
        "missiles",
        2,
-       4982,
+       11814,
        0,
        2,
        2,
@@ -149,28 +226,6 @@
        2,
        1,
        88
-      ],
-      [
-       "traffic",
-       2,
-       1872,
-       1,
-       2,
-       1,
-       2,
-       2,
-       18
-      ],
-      [
-       "dams",
-       2,
-       576,
-       2,
-       1,
-       1,
-       2,
-       2,
-       48
       ],
       [
        "chain",
@@ -206,6 +261,17 @@
        20
       ],
       [
+       "untagged:characters/BufferGeometry",
+       1,
+       2520,
+       0,
+       1,
+       1,
+       1,
+       1,
+       7
+      ],
+      [
        "rocket",
        1,
        2160,
@@ -217,15 +283,37 @@
        60
       ],
       [
-       "npcs",
+       "creatures",
        1,
-       720,
+       1248,
+       0,
+       2,
+       1,
+       1,
+       1,
+       3
+      ],
+      [
+       "animals",
+       1,
+       1116,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "bases",
+       1,
+       684,
        0,
        1,
        1,
        1,
        1,
-       2
+       1
       ],
       [
        "ships",
@@ -292,35 +380,81 @@
        1,
        0,
        0
-      ],
-      [
-       "showrooms",
-       0,
-       0,
-       1,
-       0,
-       0,
-       0,
-       0,
-       0
-      ],
-      [
-       "vehicle",
-       0,
-       0,
-       1,
-       0,
-       0,
-       0,
-       0,
-       0
       ]
      ],
      "kinds": {
+      "props": [
+       [
+        "props/props:streetlight",
+        2
+       ],
+       [
+        "props/props:impostor",
+        2
+       ],
+       [
+        "props/props:palm",
+        2
+       ],
+       [
+        "props/props:busStop",
+        1
+       ],
+       [
+        "props/props:trafficLight",
+        1
+       ],
+       [
+        "props/props:treeRound",
+        1
+       ],
+       [
+        "props/props:car:suv",
+        1
+       ],
+       [
+        "props/props:car:hatch",
+        1
+       ]
+      ],
       "postfx": [
        [
         "Mesh",
         14
+       ]
+      ],
+      "vehicle": [
+       [
+        "car/shadowProxy",
+        1
+       ],
+       [
+        "car/trim",
+        1
+       ],
+       [
+        "car/lights",
+        1
+       ],
+       [
+        "car/wheelRims",
+        1
+       ],
+       [
+        "car/wheelTyres",
+        1
+       ],
+       [
+        "car/trunk",
+        1
+       ],
+       [
+        "car/bumperR",
+        1
+       ],
+       [
+        "car/body",
+        1
        ]
       ],
       "world": [
@@ -329,15 +463,19 @@
         3
        ],
        [
+        "world-root/world-highway-elevated",
+        1
+       ],
+       [
         "world-root/world-lod",
         1
        ],
        [
-        "world-root/world-ground-chunks",
+        "world-root/world-highway",
         1
        ],
        [
-        "world-root/world-highway",
+        "world-root/world-ground-chunks",
         1
        ],
        [
@@ -350,6 +488,114 @@
        ],
        [
         "world-root/airport/airport-lights",
+        1
+       ]
+      ],
+      "circus": [
+       [
+        "circus.city/circus.cannon/circus.barrel",
+        1
+       ],
+       [
+        "circus.city/circus.cannon",
+        1
+       ],
+       [
+        "circus.globeRoot/circus.globe",
+        1
+       ],
+       [
+        "circus.ferrisRoot/circus.ferris",
+        1
+       ],
+       [
+        "circus.globeRoot/circus.bikes",
+        1
+       ],
+       [
+        "circus.ferrisRoot/circus.gondolas",
+        1
+       ],
+       [
+        "circus.city/circus.lot",
+        1
+       ],
+       [
+        "circus.city/circus.poles",
+        1
+       ]
+      ],
+      "cranes": [
+       [
+        "cranes.mast",
+        1
+       ],
+       [
+        "cranes.site/cranes.columns",
+        1
+       ],
+       [
+        "cranes.site/cranes.frames",
+        1
+       ],
+       [
+        "cranes.site/cranes.beams",
+        1
+       ],
+       [
+        "cranes.site/cranes.pipes",
+        1
+       ],
+       [
+        "cranes.site/cranes.cabins",
+        1
+       ],
+       [
+        "cranes.hooks",
+        1
+       ],
+       [
+        "cranes.balls",
+        1
+       ]
+      ],
+      "highways": [
+       [
+        "hw:xCE>jCE##",
+        4
+       ],
+       [
+        "hw:xE>jCE##",
+        4
+       ],
+       [
+        "hw:far",
+        1
+       ]
+      ],
+      "npcs": [
+       [
+        "npc-crowd/npc-lod#",
+        2
+       ],
+       [
+        "npc-crowds/npc-crowd-mid",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-far",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-stick",
+        1
+       ],
+       [
+        "npc-crowd/npc-blobs",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-blobs",
         1
        ]
       ],
@@ -383,21 +629,37 @@
         1
        ]
       ],
+      "showrooms": [
+       [
+        "showroom.#/Mesh",
+        6
+       ]
+      ],
+      "lakecity": [
+       [
+        "lakecity.static",
+        1
+       ],
+       [
+        "lakecity.batch",
+        1
+       ],
+       [
+        "lakecity.ferries",
+        1
+       ],
+       [
+        "lakecity.bulbs",
+        1
+       ],
+       [
+        "lakecity.ferryWakes",
+        1
+       ]
+      ],
       "terrain": [
        [
-        "terrain.scatter/terrain.round#",
-        2
-       ],
-       [
         "terrain.ring",
-        1
-       ],
-       [
-        "terrain.tiles",
-        1
-       ],
-       [
-        "terrain.scatter/terrain.bush",
         1
        ],
        [
@@ -405,43 +667,15 @@
         1
        ],
        [
-        "terrain.features/terrain.lake",
-        1
-       ]
-      ],
-      "props": [
-       [
-        "props/props:busStop",
+        "terrain.features/terrain.pier",
         1
        ],
        [
-        "props/props:farCar",
+        "terrain.features/terrain.lighthouse",
         1
        ],
        [
-        "props/props:car:coupe",
-        1
-       ],
-       [
-        "props/props:car:muscle",
-        1
-       ],
-       [
-        "props/props:car:hatch",
-        1
-       ],
-       [
-        "props/props:car:suv",
-        1
-       ]
-      ],
-      "highways": [
-       [
-        "hw:xE>jCE##",
-        4
-       ],
-       [
-        "hw:far",
+        "terrain.features/terrain.lighthouse/Mesh",
         1
        ]
       ],
@@ -464,9 +698,41 @@
        ]
       ]
      },
-     "flags": [],
-     "untagged": [],
-     "auditMs": 34.1,
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "npcs",
+       "count": 7,
+       "text": "over budget: npcs 7 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "untagged:characters/BufferGeometry ×1, npcs ×1",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard #ffffff r0.85 m0 (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "npcs",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard #ffffff r0.85 m0 (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "untagged",
+       "owner": "untagged",
+       "count": 1,
+       "text": "untagged: 1 top-level object(s) without an owner (characters): set userData.owner = '<feature>' where they are added"
+      }
+     ],
+     "untagged": [
+      {
+       "name": "characters",
+       "type": "Group",
+       "draws": 1,
+       "tris": 2520
+      }
+     ],
+     "auditMs": 47.9,
      "setup": []
     },
     "city": {
@@ -474,18 +740,18 @@
      "camera": {
       "x": -33,
       "y": 2,
-      "z": -62
+      "z": -51
      },
-     "calls": 210,
-     "tris": 757833,
-     "mainDraws": 161,
-     "shadowDraws": 49,
-     "programs": 487,
+     "calls": 208,
+     "tris": 889781,
+     "mainDraws": 160,
+     "shadowDraws": 48,
+     "programs": 501,
      "owners": [
       [
        "missiles",
        20,
-       14304,
+       14038,
        0,
        5,
        10,
@@ -495,14 +761,14 @@
       ],
       [
        "props",
-       15,
-       69498,
-       5,
+       14,
+       71179,
+       4,
        3,
        3,
-       15,
-       15,
-       300
+       14,
+       14,
+       321
       ],
       [
        "postfx",
@@ -527,26 +793,26 @@
        8
       ],
       [
+       "cranes",
+       12,
+       10600,
+       17,
+       4,
+       3,
+       12,
+       10,
+       70
+      ],
+      [
        "world",
        11,
-       67424,
+       68599,
        5,
        6,
        6,
        11,
        8,
        1775
-      ],
-      [
-       "cranes",
-       11,
-       9352,
-       17,
-       4,
-       3,
-       11,
-       10,
-       70
       ],
       [
        "highways",
@@ -584,24 +850,35 @@
       [
        "terrain",
        6,
-       15053,
+       100173,
        1,
        6,
        4,
        6,
        3,
-       1500
+       3134
       ],
       [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
+       307
+      ],
+      [
+       "npcs",
+       4,
+       31568,
+       0,
+       4,
+       4,
+       4,
+       4,
+       210
       ],
       [
        "skyshow",
@@ -617,35 +894,13 @@
       [
        "traffic",
        3,
-       37177,
+       39817,
        1,
        2,
        1,
        3,
        3,
-       209
-      ],
-      [
-       "gasmains",
-       3,
-       24840,
-       0,
-       2,
-       1,
-       3,
-       3,
-       179
-      ],
-      [
-       "npcs",
-       3,
-       13516,
-       0,
-       3,
-       3,
-       3,
-       3,
-       199
+       192
       ],
       [
        "towers",
@@ -703,9 +958,20 @@
        48
       ],
       [
+       "gasmains",
+       2,
+       21096,
+       0,
+       2,
+       1,
+       2,
+       2,
+       151
+      ],
+      [
        "hyperloop",
        2,
-       4732,
+       4020,
        0,
        2,
        2,
@@ -789,17 +1055,6 @@
        1,
        1,
        3
-      ],
-      [
-       "knots",
-       1,
-       900,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
       ],
       [
        "bases",
@@ -969,6 +1224,40 @@
         1
        ]
       ],
+      "cranes": [
+       [
+        "cranes.site/Mesh",
+        1
+       ],
+       [
+        "cranes.crawlerBoom",
+        1
+       ],
+       [
+        "cranes.hooks",
+        1
+       ],
+       [
+        "cranes.site/cranes.pipes",
+        1
+       ],
+       [
+        "cranes.site/cranes.frames",
+        1
+       ],
+       [
+        "cranes.site/cranes.columns",
+        1
+       ],
+       [
+        "cranes.site/cranes.cabins",
+        1
+       ],
+       [
+        "cranes.site/cranes.beams",
+        1
+       ]
+      ],
       "world": [
        [
         "world-root/Group/Mesh",
@@ -1000,40 +1289,6 @@
        ],
        [
         "concert-stage-parts",
-        1
-       ]
-      ],
-      "cranes": [
-       [
-        "cranes.crawlerBoom",
-        1
-       ],
-       [
-        "cranes.hooks",
-        1
-       ],
-       [
-        "cranes.site/cranes.pipes",
-        1
-       ],
-       [
-        "cranes.site/cranes.frames",
-        1
-       ],
-       [
-        "cranes.site/cranes.columns",
-        1
-       ],
-       [
-        "cranes.site/cranes.cabins",
-        1
-       ],
-       [
-        "cranes.site/cranes.beams",
-        1
-       ],
-       [
-        "cranes.mast",
         1
        ]
       ],
@@ -1134,6 +1389,24 @@
         "env.ocean",
         1
        ]
+      ],
+      "npcs": [
+       [
+        "npc-crowd/npc-lod#",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-mid",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-stick",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-blobs",
+        1
+       ]
       ]
      },
      "flags": [
@@ -1154,7 +1427,7 @@
       }
      ],
      "untagged": [],
-     "auditMs": 37,
+     "auditMs": 35.3,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
@@ -1168,15 +1441,15 @@
     "highway300": {
      "status": "ok",
      "camera": {
-      "x": 359,
+      "x": 358,
       "y": 323,
-      "z": 38
+      "z": -51
      },
-     "calls": 167,
-     "tris": 662218,
-     "mainDraws": 115,
-     "shadowDraws": 52,
-     "programs": 488,
+     "calls": 151,
+     "tris": 627282,
+     "mainDraws": 107,
+     "shadowDraws": 44,
+     "programs": 502,
      "owners": [
       [
        "postfx",
@@ -1212,6 +1485,28 @@
        45
       ],
       [
+       "world",
+       7,
+       17384,
+       4,
+       6,
+       5,
+       7,
+       5,
+       741
+      ],
+      [
+       "bases",
+       7,
+       6282,
+       6,
+       2,
+       2,
+       7,
+       7,
+       255
+      ],
+      [
        "ships",
        6,
        29388,
@@ -1223,81 +1518,48 @@
        42
       ],
       [
-       "world",
-       6,
-       11534,
-       5,
-       6,
-       5,
-       6,
-       4,
-       730
-      ],
-      [
-       "bases",
-       6,
-       5598,
-       6,
-       1,
-       1,
-       6,
-       6,
-       254
-      ],
-      [
        "terrain",
        5,
-       18491,
+       41323,
        1,
        5,
        3,
        5,
        3,
-       1591
-      ],
-      [
-       "giants",
-       5,
-       3931,
-       2,
-       4,
-       4,
-       5,
-       5,
-       155
+       4035
       ],
       [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
-      ],
-      [
-       "rails",
-       4,
-       36512,
-       2,
-       1,
-       1,
-       4,
-       4,
-       791
+       307
       ],
       [
        "missiles",
        4,
-       16592,
+       16888,
        0,
        4,
        4,
        4,
        1,
        984
+      ],
+      [
+       "highways",
+       4,
+       15044,
+       1,
+       2,
+       3,
+       4,
+       0,
+       0
       ],
       [
        "planes",
@@ -1311,37 +1573,15 @@
        0
       ],
       [
-       "highways",
-       3,
-       11502,
-       2,
-       2,
-       3,
-       3,
-       0,
-       0
-      ],
-      [
        "hyperloop",
        3,
-       9220,
+       7824,
        0,
        4,
        3,
        3,
        2,
-       1552
-      ],
-      [
-       "fx",
-       3,
-       4250,
-       0,
-       1,
-       2,
-       3,
-       0,
-       0
+       1548
       ],
       [
        "lakecity",
@@ -1377,26 +1617,15 @@
        34
       ],
       [
-       "knots",
+       "props",
        2,
-       39020,
-       1,
-       2,
-       2,
-       2,
+       4368,
        0,
-       0
-      ],
-      [
-       "craters",
-       2,
-       1032,
-       1,
        2,
        2,
        2,
-       0,
-       0
+       2,
+       29
       ],
       [
        "dams",
@@ -1432,6 +1661,17 @@
        8
       ],
       [
+       "knots",
+       1,
+       38300,
+       1,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
        "desert",
        1,
        24400,
@@ -1445,13 +1685,13 @@
       [
        "npcs",
        1,
-       17664,
+       16512,
        0,
        1,
        1,
        1,
        1,
-       368
+       344
       ],
       [
        "aerofx",
@@ -1509,15 +1749,15 @@
        0
       ],
       [
-       "scrapyard",
+       "fx",
        1,
-       384,
-       1,
-       1,
-       1,
+       434,
+       0,
        1,
        1,
-       32
+       1,
+       0,
+       0
       ],
       [
        "eruption",
@@ -1529,6 +1769,17 @@
        1,
        1,
        2
+      ],
+      [
+       "traffic",
+       1,
+       96,
+       0,
+       2,
+       1,
+       1,
+       1,
+       1
       ],
       [
        "towers",
@@ -1545,6 +1796,17 @@
        "heli",
        1,
        10,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "skyshow",
+       1,
+       2,
        0,
        1,
        1,
@@ -1638,6 +1900,62 @@
         1
        ]
       ],
+      "world": [
+       [
+        "world-root/Group/Mesh",
+        2
+       ],
+       [
+        "world-root/world-lod",
+        1
+       ],
+       [
+        "world-root/world-highway-elevated",
+        1
+       ],
+       [
+        "world-root/airport/Group/Mesh",
+        1
+       ],
+       [
+        "concert-stage-parts",
+        1
+       ],
+       [
+        "world-root/airport/airport-lights",
+        1
+       ]
+      ],
+      "bases": [
+       [
+        "bases-far",
+        1
+       ],
+       [
+        "bases-cyl/bases-cyl##",
+        1
+       ],
+       [
+        "bases-dish/bases-dish##",
+        1
+       ],
+       [
+        "bases-prism/bases-prism##",
+        1
+       ],
+       [
+        "bases-box/bases-box##",
+        1
+       ],
+       [
+        "bases-arch/bases-arch##",
+        1
+       ],
+       [
+        "bases-half/bases-half##",
+        1
+       ]
+      ],
       "ships": [
        [
         "ships:far:yacht",
@@ -1664,54 +1982,6 @@
         1
        ]
       ],
-      "world": [
-       [
-        "world-root/Group/Mesh",
-        2
-       ],
-       [
-        "world-root/world-lod",
-        1
-       ],
-       [
-        "world-root/airport/Group/Mesh",
-        1
-       ],
-       [
-        "concert-stage-parts",
-        1
-       ],
-       [
-        "world-root/airport/airport-lights",
-        1
-       ]
-      ],
-      "bases": [
-       [
-        "bases-cyl/bases-cyl##",
-        1
-       ],
-       [
-        "bases-dish/bases-dish##",
-        1
-       ],
-       [
-        "bases-prism/bases-prism##",
-        1
-       ],
-       [
-        "bases-box/bases-box##",
-        1
-       ],
-       [
-        "bases-arch/bases-arch##",
-        1
-       ],
-       [
-        "bases-half/bases-half##",
-        1
-       ]
-      ],
       "terrain": [
        [
         "terrain.scatter/terrain.round#",
@@ -1727,28 +1997,6 @@
        ],
        [
         "terrain.features/terrain.seawall",
-        1
-       ]
-      ],
-      "giants": [
-       [
-        "terrain.giants/terrain.giant.lm.radioMast.near",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giant.lm.seaStack.near",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giant.lm.mid",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giant.lm.far",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giants.glow",
         1
        ]
       ],
@@ -1770,24 +2018,6 @@
         1
        ]
       ],
-      "rails": [
-       [
-        "rails.track/rails.track.far",
-        1
-       ],
-       [
-        "rails.track/rails.track.earth",
-        1
-       ],
-       [
-        "rails.viaducts/rails.viaduct.girders",
-        1
-       ],
-       [
-        "rails.viaducts/rails.viaduct.piers",
-        1
-       ]
-      ],
       "missiles": [
        [
         "sky-impostors",
@@ -1805,15 +2035,19 @@
         "sky-impostor-lights",
         1
        ]
+      ],
+      "highways": [
+       [
+        "hw:xCE>jCE##",
+        3
+       ],
+       [
+        "hw:far",
+        1
+       ]
       ]
      },
      "flags": [
-      {
-       "kind": "share",
-       "owner": "giants",
-       "count": 2,
-       "text": "share me: 2 separate MeshStandard \"terrain.giant.mid: per-band uniforms\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
-      },
       {
        "kind": "share",
        "owner": "planes ×1, missiles ×1",
@@ -1822,30 +2056,41 @@
       }
      ],
      "untagged": [],
-     "auditMs": 23.5,
+     "auditMs": 34.8,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
       "chaos off → chaos off: calm, every running event stopped",
       "autoslowmo off → auto slow-mo off",
       "car → back in the car",
-      "teleport highway → teleporting to Highway Interchange (390 m E) · control in ~1–3 s",
-      "fly jumbo at 358 -116 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -116"
+      "teleport highway → teleporting to Highway Interchange (400 m E) · control in ~1–3 s",
+      "fly jumbo at 358 -117 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -117"
      ]
     },
     "sky3000": {
      "status": "ok",
      "camera": {
-      "x": 1133,
-      "y": 3027,
-      "z": 171
+      "x": 1398,
+      "y": 3026,
+      "z": 170
      },
-     "calls": 170,
-     "tris": 590778,
-     "mainDraws": 127,
-     "shadowDraws": 43,
-     "programs": 488,
+     "calls": 161,
+     "tris": 595057,
+     "mainDraws": 121,
+     "shadowDraws": 40,
+     "programs": 502,
      "owners": [
+      [
+       "missiles",
+       14,
+       34520,
+       0,
+       4,
+       14,
+       8,
+       1,
+       984
+      ],
       [
        "postfx",
        14,
@@ -1858,17 +2103,6 @@
        0
       ],
       [
-       "missiles",
-       12,
-       32726,
-       0,
-       4,
-       12,
-       8,
-       1,
-       984
-      ],
-      [
        "cranes",
        10,
        7036,
@@ -1878,17 +2112,6 @@
        10,
        10,
        70
-      ],
-      [
-       "ships",
-       8,
-       29905,
-       0,
-       2,
-       2,
-       8,
-       8,
-       42
       ],
       [
        "airports",
@@ -1903,14 +2126,25 @@
       ],
       [
        "planes",
-       6,
-       55146,
+       7,
+       58636,
        1,
        3,
-       6,
-       6,
+       7,
+       7,
        0,
        0
+      ],
+      [
+       "ships",
+       6,
+       28785,
+       0,
+       2,
+       2,
+       6,
+       6,
+       41
       ],
       [
        "world",
@@ -1935,37 +2169,26 @@
        254
       ],
       [
-       "giants",
-       5,
-       3583,
-       2,
-       4,
-       4,
-       5,
-       5,
-       161
-      ],
-      [
-       "rails",
-       4,
-       45532,
-       2,
-       1,
-       1,
-       4,
-       4,
-       978
-      ],
-      [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
+       307
+      ],
+      [
+       "rails",
+       4,
+       36512,
+       2,
+       1,
+       1,
+       4,
+       4,
+       791
       ],
       [
        "lakecity",
@@ -1992,13 +2215,13 @@
       [
        "hyperloop",
        3,
-       6228,
+       6028,
        0,
        4,
        3,
        3,
        2,
-       1544
+       1540
       ],
       [
        "circus",
@@ -2023,43 +2246,21 @@
        34
       ],
       [
-       "knots",
+       "terrain",
        2,
-       39020,
+       7849,
+       0,
+       2,
        1,
        2,
-       2,
-       2,
-       0,
-       0
+       1,
+       332
       ],
       [
        "heli",
        2,
        3486,
        0,
-       2,
-       2,
-       2,
-       0,
-       0
-      ],
-      [
-       "terrain",
-       2,
-       1983,
-       0,
-       2,
-       1,
-       2,
-       1,
-       232
-      ],
-      [
-       "craters",
-       2,
-       1032,
-       1,
        2,
        2,
        2,
@@ -2078,6 +2279,17 @@
        48
       ],
       [
+       "halcyon",
+       2,
+       432,
+       0,
+       1,
+       2,
+       1,
+       0,
+       0
+      ],
+      [
        "glass",
        2,
        16,
@@ -2087,6 +2299,17 @@
        1,
        2,
        8
+      ],
+      [
+       "knots",
+       1,
+       38300,
+       1,
+       1,
+       1,
+       1,
+       0,
+       0
       ],
       [
        "desert",
@@ -2113,7 +2336,7 @@
       [
        "highways",
        1,
-       7362,
+       7494,
        0,
        1,
        1,
@@ -2210,6 +2433,17 @@
        2
       ],
       [
+       "skyshow",
+       1,
+       18,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
        "towers",
        1,
        14,
@@ -2219,28 +2453,6 @@
        1,
        1,
        7
-      ],
-      [
-       "skyshow",
-       1,
-       6,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
-      ],
-      [
-       "fx",
-       1,
-       6,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
       ],
       [
        "mega",
@@ -2255,12 +2467,6 @@
       ]
      ],
      "kinds": {
-      "postfx": [
-       [
-        "Mesh",
-        14
-       ]
-      ],
       "missiles": [
        [
         "plane-airliner/plane-lod#",
@@ -2271,6 +2477,14 @@
         3
        ],
        [
+        "plane-viper/plane-lod#",
+        2
+       ],
+       [
+        "plane-viper/plane-lights",
+        2
+       ],
+       [
         "sky-impostors",
         1
        ],
@@ -2279,20 +2493,18 @@
         1
        ],
        [
-        "plane-viper/plane-lod#",
-        1
-       ],
-       [
         "plane-jumbo/plane-lights",
-        1
-       ],
-       [
-        "plane-viper/plane-lights",
         1
        ],
        [
         "sky-impostor-lights",
         1
+       ]
+      ],
+      "postfx": [
+       [
+        "Mesh",
+        14
        ]
       ],
       "cranes": [
@@ -2329,40 +2541,6 @@
         1
        ]
       ],
-      "ships": [
-       [
-        "ships:far:liner",
-        1
-       ],
-       [
-        "ships:far:megaliner",
-        1
-       ],
-       [
-        "ships:far:yacht",
-        1
-       ],
-       [
-        "ships:far:carrier",
-        1
-       ],
-       [
-        "ships:far:container",
-        1
-       ],
-       [
-        "ships:far:supercarrier",
-        1
-       ],
-       [
-        "ships:far:tanker",
-        1
-       ],
-       [
-        "ships:wakes",
-        1
-       ]
-      ],
       "airports": [
        [
         "airport-apron/Mesh",
@@ -2387,6 +2565,10 @@
       ],
       "planes": [
        [
+        "plane-airliner/plane-lod#",
+        1
+       ],
+       [
         "plane-jumbo/plane-lod#",
         1
        ],
@@ -2408,6 +2590,32 @@
        ],
        [
         "plane-jumbo/plane-lights",
+        1
+       ]
+      ],
+      "ships": [
+       [
+        "ships:far:liner",
+        1
+       ],
+       [
+        "ships:far:yacht",
+        1
+       ],
+       [
+        "ships:far:carrier",
+        1
+       ],
+       [
+        "ships:far:container",
+        1
+       ],
+       [
+        "ships:far:tanker",
+        1
+       ],
+       [
+        "ships:wakes",
         1
        ]
       ],
@@ -2459,25 +2667,21 @@
         1
        ]
       ],
-      "giants": [
+      "env": [
        [
-        "terrain.giants/terrain.giant.lm.radioMast.near",
+        "env.clouds",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.seaStack.near",
+        "env.scenery",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.mid",
+        "env.sky",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.far",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giants.glow",
+        "env.ocean",
         1
        ]
       ],
@@ -2496,24 +2700,6 @@
        ],
        [
         "rails.viaducts/rails.viaduct.piers",
-        1
-       ]
-      ],
-      "env": [
-       [
-        "env.clouds",
-        1
-       ],
-       [
-        "env.scenery",
-        1
-       ],
-       [
-        "env.sky",
-        1
-       ],
-       [
-        "env.ocean",
         1
        ]
       ],
@@ -2554,24 +2740,18 @@
       {
        "kind": "budget",
        "owner": "missiles",
+       "count": 14,
+       "text": "over budget: missiles 14 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "missiles ×6, planes ×5, heli ×1",
        "count": 12,
-       "text": "over budget: missiles 12 main draws (target ≤ 6 at medium)"
-      },
-      {
-       "kind": "share",
-       "owner": "missiles ×5, planes ×4, heli ×1",
-       "count": 10,
-       "text": "share me: 10 separate MeshStandard \"plane: per-plane uniforms\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
-      },
-      {
-       "kind": "share",
-       "owner": "giants",
-       "count": 2,
-       "text": "share me: 2 separate MeshStandard \"terrain.giant.mid: per-band uniforms\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+       "text": "share me: 12 separate MeshStandard \"plane: per-plane uniforms\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
       }
      ],
      "untagged": [],
-     "auditMs": 16,
+     "auditMs": 29.8,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
@@ -2582,44 +2762,57 @@
     }
    },
    "boot": {
-    "sinceReset": 46.7,
-    "frames": 3,
-    "fps": 0.8,
+    "sinceReset": 55,
+    "frames": 23,
+    "fps": 2.6,
     "frameMs": {
-     "p50": 766.6,
-     "p95": 2849.9,
-     "max": 2849.9
+     "p50": 150.1,
+     "p95": 983.3,
+     "max": 2633.2
     },
     "jsMs": {
-     "p50": 235.9,
-     "p95": 2521.6,
-     "max": 2521.6
+     "p50": 92.4,
+     "p95": 992.9,
+     "max": 2279.2
     },
     "renderMs": {
-     "p50": 31.9,
-     "p95": 1294.8,
-     "max": 1294.8
+     "p50": 30.3,
+     "p95": 222.6,
+     "max": 1339.2
     },
     "physicsMs": {
-     "p50": 19.1,
-     "p95": 155.5,
-     "max": 155.5
+     "p50": 3.3,
+     "p95": 12.5,
+     "max": 198.3
     },
-    "over33": 3,
-    "over100": 2,
-    "hitchCount": 0,
-    "hitches": [],
+    "over33": 22,
+    "over100": 17,
+    "hitchCount": 13,
+    "hitches": [
+     "57.4s 83.3ms system: giants 5 ms (wondersUi.catalog 2 ms)",
+     "57.4s 183.3ms browser: outside the game loop 125 ms (GC / GPU / browser)",
+     "57.2s 583.4ms browser: outside the game loop 522 ms (GC / GPU / browser)",
+     "56.6s 333.2ms gc: GC -23.8 MB (busiest: giants 10 ms)",
+     "56.3s 316.7ms browser: outside the game loop 235 ms · layout 3 ms · e 82 ms",
+     "55.9s 116.6ms system: weapons 26 ms (rewind.record 0 ms)",
+     "55.8s 83.4ms system: physics 5 ms (police.units 1 ms)",
+     "55.7s 983.3ms system: wondersUi 901 ms (wondersUi.places 901 ms)",
+     "54.7s 83.3ms gc: GC -27.2 MB (busiest: dams 4 ms)",
+     "54.7s 333.3ms upload: GPU upload +4 geo (render 223 ms)",
+     "54.3s 100.1ms system: desert 17 ms (wondersUi.places 1 ms)",
+     "54.2s 116.6ms system: alpine 12 ms (airports.scan 0 ms)"
+    ],
     "top": [
-     "audio p50 12.4 p95 275.4 max 275.4",
-     "physics p50 19.1 p95 155.6 max 155.6",
-     "jungle p50 35.9 p95 121.5 max 121.5",
-     "missiles p50 8.2 p95 112.7 max 112.7",
-     "lakecity p50 2.4 p95 85.6 max 85.6",
-     "towers p50 0.2 p95 74.7 max 74.7",
-     "traffic p50 6.9 p95 63.4 max 63.4",
-     "props p50 1.6 p95 55.8 max 55.8",
-     "mounts p50 0.1 p95 46.9 max 46.9",
-     "weapons p50 1.9 p95 37.4 max 37.4"
+     "wondersUi p50 0.3 p95 67.8 max 901.3",
+     "wondersUi.places p50 0.1 p95 1.2 max 901.3",
+     "physics p50 3 p95 12.5 max 198.4",
+     "audio p50 1.6 p95 15.7 max 161.5",
+     "jungle p50 0.2 p95 31.3 max 140.4",
+     "missiles p50 1.9 p95 12.9 max 118.6",
+     "lakecity p50 0.6 p95 1.8 max 97.6",
+     "towers p50 0.1 p95 0.3 max 89.9",
+     "traffic p50 4.6 p95 9.6 max 65.8",
+     "parking p50 0.3 p95 1.4 max 57"
     ]
    }
   },
@@ -2632,14 +2825,14 @@
      "status": "ok",
      "camera": {
       "x": 221,
-      "y": 2,
+      "y": 3,
       "z": -44
      },
-     "calls": 138,
-     "tris": 591561,
-     "mainDraws": 108,
-     "shadowDraws": 30,
-     "programs": 478,
+     "calls": 173,
+     "tris": 693688,
+     "mainDraws": 131,
+     "shadowDraws": 42,
+     "programs": 493,
      "owners": [
       [
        "props",
@@ -2675,9 +2868,31 @@
        878
       ],
       [
+       "circus",
+       10,
+       16096,
+       3,
+       9,
+       5,
+       10,
+       3,
+       48
+      ],
+      [
+       "cranes",
+       10,
+       7036,
+       9,
+       4,
+       3,
+       10,
+       10,
+       70
+      ],
+      [
        "highways",
        9,
-       20690,
+       20764,
        0,
        2,
        3,
@@ -2687,14 +2902,14 @@
       ],
       [
        "npcs",
-       6,
-       72812,
+       7,
+       96332,
        0,
        5,
-       6,
-       6,
-       6,
-       112
+       7,
+       7,
+       7,
+       850
       ],
       [
        "parking",
@@ -2732,35 +2947,24 @@
       [
        "env",
        4,
-       58043,
+       75643,
        0,
        4,
        4,
        4,
        1,
-       245
-      ],
-      [
-       "terrain",
-       4,
-       5441,
-       1,
-       4,
-       2,
-       4,
-       1,
-       33
+       465
       ],
       [
        "traffic",
        3,
-       8070,
+       16383,
        1,
        2,
        1,
        3,
        3,
-       78
+       97
       ],
       [
        "fleet",
@@ -2772,6 +2976,17 @@
        3,
        3,
        10
+      ],
+      [
+       "terrain",
+       3,
+       2837,
+       1,
+       4,
+       2,
+       3,
+       0,
+       0
       ],
       [
        "islands",
@@ -2798,7 +3013,7 @@
       [
        "missiles",
        2,
-       12540,
+       12170,
        0,
        2,
        2,
@@ -2862,6 +3077,17 @@
        20
       ],
       [
+       "untagged:characters/BufferGeometry",
+       1,
+       2520,
+       0,
+       1,
+       1,
+       1,
+       1,
+       7
+      ],
+      [
        "rocket",
        1,
        2160,
@@ -2871,6 +3097,39 @@
        1,
        1,
        60
+      ],
+      [
+       "creatures",
+       1,
+       1248,
+       0,
+       2,
+       1,
+       1,
+       1,
+       3
+      ],
+      [
+       "animals",
+       1,
+       1116,
+       0,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
+       "bases",
+       1,
+       684,
+       0,
+       1,
+       1,
+       1,
+       1,
+       1
       ],
       [
        "ships",
@@ -2887,17 +3146,6 @@
        "ports",
        1,
        506,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
-      ],
-      [
-       "fx",
-       1,
-       114,
        0,
        1,
        1,
@@ -3042,6 +3290,74 @@
         1
        ]
       ],
+      "circus": [
+       [
+        "circus.city/circus.cannon/circus.barrel",
+        1
+       ],
+       [
+        "circus.city/circus.cannon",
+        1
+       ],
+       [
+        "circus.globeRoot/circus.globe",
+        1
+       ],
+       [
+        "circus.ferrisRoot/circus.ferris",
+        1
+       ],
+       [
+        "circus.globeRoot/circus.bikes",
+        1
+       ],
+       [
+        "circus.ferrisRoot/circus.gondolas",
+        1
+       ],
+       [
+        "circus.city/circus.lot",
+        1
+       ],
+       [
+        "circus.city/circus.poles",
+        1
+       ]
+      ],
+      "cranes": [
+       [
+        "cranes.mast",
+        1
+       ],
+       [
+        "cranes.site/cranes.columns",
+        1
+       ],
+       [
+        "cranes.site/cranes.frames",
+        1
+       ],
+       [
+        "cranes.site/cranes.beams",
+        1
+       ],
+       [
+        "cranes.site/cranes.pipes",
+        1
+       ],
+       [
+        "cranes.site/cranes.cabins",
+        1
+       ],
+       [
+        "cranes.hooks",
+        1
+       ],
+       [
+        "cranes.balls",
+        1
+       ]
+      ],
       "highways": [
        [
         "hw:xCE>jCE##",
@@ -3067,6 +3383,10 @@
        ],
        [
         "npc-crowds/npc-crowd-far",
+        1
+       ],
+       [
+        "npc-crowds/npc-crowd-stick",
         1
        ],
        [
@@ -3149,29 +3469,43 @@
         "env.ocean",
         1
        ]
-      ],
-      "terrain": [
-       [
-        "terrain.ring",
-        1
-       ],
-       [
-        "terrain.tiles",
-        1
-       ],
-       [
-        "terrain.features/terrain.seawall",
-        1
-       ],
-       [
-        "terrain.features/terrain.pier",
-        1
-       ]
       ]
      },
-     "flags": [],
-     "untagged": [],
-     "auditMs": 15.8,
+     "flags": [
+      {
+       "kind": "budget",
+       "owner": "npcs",
+       "count": 7,
+       "text": "over budget: npcs 7 main draws (target ≤ 6 at medium)"
+      },
+      {
+       "kind": "share",
+       "owner": "untagged:characters/BufferGeometry ×1, npcs ×1",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard #ffffff r0.85 m0 (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "share",
+       "owner": "npcs",
+       "count": 2,
+       "text": "share me: 2 separate MeshStandard #ffffff r0.85 m0 (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+      },
+      {
+       "kind": "untagged",
+       "owner": "untagged",
+       "count": 1,
+       "text": "untagged: 1 top-level object(s) without an owner (characters): set userData.owner = '<feature>' where they are added"
+      }
+     ],
+     "untagged": [
+      {
+       "name": "characters",
+       "type": "Group",
+       "draws": 1,
+       "tris": 2520
+      }
+     ],
+     "auditMs": 42.7,
      "setup": []
     },
     "city": {
@@ -3181,33 +3515,33 @@
       "y": 2,
       "z": -58
      },
-     "calls": 182,
-     "tris": 746259,
-     "mainDraws": 131,
-     "shadowDraws": 51,
-     "programs": 481,
+     "calls": 175,
+     "tris": 725445,
+     "mainDraws": 125,
+     "shadowDraws": 50,
+     "programs": 493,
      "owners": [
       [
+       "props",
+       15,
+       64345,
+       6,
+       3,
+       3,
+       15,
+       15,
+       268
+      ],
+      [
        "vehicle",
-       14,
-       25392,
+       13,
+       25282,
        1,
        7,
        6,
-       14,
+       13,
        2,
        8
-      ],
-      [
-       "props",
-       12,
-       54887,
-       3,
-       3,
-       3,
-       12,
-       12,
-       247
       ],
       [
        "cranes",
@@ -3232,26 +3566,26 @@
        923
       ],
       [
-       "airports",
-       9,
-       28884,
-       6,
-       7,
-       6,
-       9,
-       6,
-       45
-      ],
-      [
        "highways",
        8,
-       19921,
+       20017,
        0,
        3,
        4,
        8,
        0,
        0
+      ],
+      [
+       "airports",
+       7,
+       28788,
+       5,
+       7,
+       6,
+       7,
+       5,
+       37
       ],
       [
        "parking",
@@ -3265,37 +3599,26 @@
        1120
       ],
       [
-       "terrain",
-       4,
-       49745,
-       1,
-       5,
-       3,
-       4,
-       2,
-       1469
-      ],
-      [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
+       307
       ],
       [
-       "bases",
+       "terrain",
        4,
-       1346,
+       4557,
+       1,
+       5,
        3,
-       2,
-       2,
        4,
-       4,
-       11
+       2,
+       101
       ],
       [
        "skyshow",
@@ -3311,24 +3634,24 @@
       [
        "traffic",
        3,
-       32319,
+       31363,
        1,
        2,
        1,
        3,
        3,
-       125
+       121
       ],
       [
        "gasmains",
        3,
-       27960,
+       25144,
        0,
        2,
        1,
        3,
        3,
-       213
+       181
       ],
       [
        "towers",
@@ -3386,9 +3709,20 @@
        48
       ],
       [
+       "npcs",
+       2,
+       15720,
+       0,
+       2,
+       2,
+       2,
+       2,
+       217
+      ],
+      [
        "missiles",
        2,
-       12488,
+       13156,
        0,
        2,
        2,
@@ -3397,37 +3731,15 @@
        984
       ],
       [
-       "npcs",
-       2,
-       11352,
-       0,
-       2,
-       2,
-       2,
-       2,
-       191
-      ],
-      [
        "hyperloop",
        2,
-       3688,
+       1620,
        0,
        2,
        2,
        2,
        1,
        30
-      ],
-      [
-       "fx",
-       2,
-       556,
-       0,
-       1,
-       1,
-       2,
-       0,
-       0
       ],
       [
        "chain",
@@ -3507,15 +3819,15 @@
        3
       ],
       [
-       "knots",
+       "bases",
        1,
-       900,
+       684,
        0,
        1,
        1,
        1,
-       0,
-       0
+       1,
+       1
       ],
       [
        "ships",
@@ -3574,40 +3886,6 @@
       ]
      ],
      "kinds": {
-      "vehicle": [
-       [
-        "car/shadowProxy",
-        1
-       ],
-       [
-        "bumperF/plate",
-        1
-       ],
-       [
-        "car/trim",
-        1
-       ],
-       [
-        "car/lights",
-        1
-       ],
-       [
-        "car/wheelRims",
-        1
-       ],
-       [
-        "car/wheelTyres",
-        1
-       ],
-       [
-        "car/trunk",
-        1
-       ],
-       [
-        "car/bumperR",
-        1
-       ]
-      ],
       "props": [
        [
         "props/props:streetlight",
@@ -3639,6 +3917,40 @@
        ],
        [
         "props/props:palm",
+        1
+       ]
+      ],
+      "vehicle": [
+       [
+        "car/shadowProxy",
+        1
+       ],
+       [
+        "car/trim",
+        1
+       ],
+       [
+        "car/lights",
+        1
+       ],
+       [
+        "car/wheelRims",
+        1
+       ],
+       [
+        "car/wheelTyres",
+        1
+       ],
+       [
+        "car/trunk",
+        1
+       ],
+       [
+        "car/bumperR",
+        1
+       ],
+       [
+        "car/body",
         1
        ]
       ],
@@ -3710,6 +4022,16 @@
         1
        ]
       ],
+      "highways": [
+       [
+        "hw:xN>#,###",
+        7
+       ],
+       [
+        "hw:far",
+        1
+       ]
+      ],
       "airports": [
        [
         "airport-apron/Mesh",
@@ -3724,25 +4046,7 @@
         1
        ],
        [
-        "airport--#_-#/Group/Mesh",
-        1
-       ],
-       [
-        "airport--#_-#/airport-lights",
-        1
-       ],
-       [
         "airport-#_-#/airport-lights",
-        1
-       ]
-      ],
-      "highways": [
-       [
-        "hw:xN>#,###",
-        7
-       ],
-       [
-        "hw:far",
         1
        ]
       ],
@@ -3772,24 +4076,6 @@
         1
        ]
       ],
-      "terrain": [
-       [
-        "terrain.ring",
-        1
-       ],
-       [
-        "terrain.tiles",
-        1
-       ],
-       [
-        "terrain.scatter/terrain.round#",
-        1
-       ],
-       [
-        "terrain.features/terrain.seawall",
-        1
-       ]
-      ],
       "env": [
        [
         "env.clouds",
@@ -3808,28 +4094,28 @@
         1
        ]
       ],
-      "bases": [
+      "terrain": [
        [
-        "bases-far",
+        "terrain.ring",
         1
        ],
        [
-        "bases-box/bases-box##",
+        "terrain.tiles",
         1
        ],
        [
-        "bases-half/bases-half##",
+        "terrain.scatter/terrain.round#",
         1
        ],
        [
-        "bases-arch/bases-arch##",
+        "terrain.features/terrain.seawall",
         1
        ]
       ]
      },
      "flags": [],
      "untagged": [],
-     "auditMs": 30.9,
+     "auditMs": 28.2,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
@@ -3845,13 +4131,13 @@
      "camera": {
       "x": 359,
       "y": 323,
-      "z": 85
+      "z": -1
      },
-     "calls": 140,
-     "tris": 518150,
-     "mainDraws": 92,
-     "shadowDraws": 48,
-     "programs": 481,
+     "calls": 130,
+     "tris": 542073,
+     "mainDraws": 85,
+     "shadowDraws": 45,
+     "programs": 494,
      "owners": [
       [
        "cranes",
@@ -3876,21 +4162,10 @@
        45
       ],
       [
-       "ships",
-       7,
-       17420,
-       0,
-       2,
-       2,
-       7,
-       7,
-       22
-      ],
-      [
        "world",
        6,
        11534,
-       5,
+       4,
        6,
        5,
        6,
@@ -3909,37 +4184,48 @@
        245
       ],
       [
+       "ships",
+       5,
+       16477,
+       0,
+       2,
+       2,
+       5,
+       5,
+       21
+      ],
+      [
        "terrain",
        5,
-       11595,
+       8531,
        1,
        5,
        3,
        5,
        3,
-       1491
+       1079
       ],
       [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
+       307
       ],
       [
-       "rails",
+       "highways",
        4,
-       4792,
+       12618,
        2,
-       1,
-       1,
+       2,
+       3,
        4,
-       4,
-       96
+       0,
+       0
       ],
       [
        "planes",
@@ -3953,26 +4239,15 @@
        0
       ],
       [
-       "highways",
-       3,
-       9542,
-       2,
-       2,
-       3,
-       3,
-       0,
-       0
-      ],
-      [
        "hyperloop",
        3,
-       5620,
+       5560,
        0,
        4,
        3,
        3,
        2,
-       1492
+       1491
       ],
       [
        "lakecity",
@@ -3989,7 +4264,7 @@
        "circus",
        3,
        2832,
-       3,
+       4,
        4,
        2,
        3,
@@ -4006,17 +4281,6 @@
        3,
        2,
        34
-      ],
-      [
-       "knots",
-       2,
-       25204,
-       1,
-       2,
-       2,
-       2,
-       0,
-       0
       ],
       [
        "missiles",
@@ -4063,6 +4327,17 @@
        8
       ],
       [
+       "knots",
+       1,
+       24484,
+       1,
+       1,
+       1,
+       1,
+       0,
+       0
+      ],
+      [
        "desert",
        1,
        24400,
@@ -4074,6 +4349,17 @@
        20
       ],
       [
+       "npcs",
+       1,
+       18432,
+       0,
+       1,
+       1,
+       1,
+       1,
+       384
+      ],
+      [
        "aerofx",
        1,
        9600,
@@ -4083,17 +4369,6 @@
        1,
        0,
        0
-      ],
-      [
-       "npcs",
-       1,
-       3456,
-       0,
-       1,
-       1,
-       1,
-       1,
-       72
       ],
       [
        "rocket",
@@ -4131,7 +4406,7 @@
       [
        "fx",
        1,
-       634,
+       580,
        0,
        1,
        1,
@@ -4149,17 +4424,6 @@
        1,
        0,
        0
-      ],
-      [
-       "scrapyard",
-       1,
-       384,
-       1,
-       1,
-       1,
-       1,
-       1,
-       32
       ],
       [
        "eruption",
@@ -4197,7 +4461,7 @@
       [
        "skyshow",
        1,
-       2,
+       6,
        0,
        1,
        1,
@@ -4285,36 +4549,6 @@
         1
        ]
       ],
-      "ships": [
-       [
-        "ships:far:supercarrier",
-        1
-       ],
-       [
-        "ships:far:yacht",
-        1
-       ],
-       [
-        "ships:far:container",
-        1
-       ],
-       [
-        "ships:far:carrier",
-        1
-       ],
-       [
-        "ships:far:liner",
-        1
-       ],
-       [
-        "ships:far:megaliner",
-        1
-       ],
-       [
-        "ships:wakes",
-        1
-       ]
-      ],
       "world": [
        [
         "world-root/Group/Mesh",
@@ -4363,6 +4597,28 @@
         1
        ]
       ],
+      "ships": [
+       [
+        "ships:far:yacht",
+        1
+       ],
+       [
+        "ships:far:container",
+        1
+       ],
+       [
+        "ships:far:carrier",
+        1
+       ],
+       [
+        "ships:far:liner",
+        1
+       ],
+       [
+        "ships:wakes",
+        1
+       ]
+      ],
       "terrain": [
        [
         "terrain.scatter/terrain.round#",
@@ -4399,50 +4655,42 @@
         1
        ]
       ],
-      "rails": [
+      "highways": [
        [
-        "rails.track/rails.track.far",
-        1
+        "hw:xCE>jCE##",
+        3
        ],
        [
-        "rails.track/rails.track.earth",
-        1
-       ],
-       [
-        "rails.viaducts/rails.viaduct.girders",
-        1
-       ],
-       [
-        "rails.viaducts/rails.viaduct.piers",
+        "hw:far",
         1
        ]
       ]
      },
      "flags": [],
      "untagged": [],
-     "auditMs": 15.6,
+     "auditMs": 24.4,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
       "chaos off → chaos off: calm, every running event stopped",
       "autoslowmo off → auto slow-mo off",
       "car → back in the car",
-      "teleport highway → teleporting to Highway Interchange (400 m E) · control in ~1–3 s",
-      "fly jumbo at 358 -111 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -111"
+      "teleport highway → teleporting to Highway Interchange (390 m E) · control in ~1–3 s",
+      "fly jumbo at 358 -117 agl 300 heading 180 → Jumbo (747) in the air, 300 m above the ground, at 358 -117"
      ]
     },
     "sky3000": {
      "status": "ok",
      "camera": {
-      "x": 864,
-      "y": 3029,
-      "z": 171
+      "x": 1264,
+      "y": 3026,
+      "z": 170
      },
-     "calls": 135,
-     "tris": 431716,
-     "mainDraws": 93,
-     "shadowDraws": 42,
-     "programs": 481,
+     "calls": 132,
+     "tris": 459721,
+     "mainDraws": 92,
+     "shadowDraws": 40,
+     "programs": 494,
      "owners": [
       [
        "cranes",
@@ -4467,17 +4715,6 @@
        45
       ],
       [
-       "ships",
-       7,
-       15145,
-       0,
-       2,
-       2,
-       7,
-       7,
-       21
-      ],
-      [
        "world",
        6,
        8194,
@@ -4500,37 +4737,70 @@
        245
       ],
       [
-       "giants",
-       6,
-       3717,
+       "ships",
+       5,
+       15415,
+       0,
        2,
-       4,
-       4,
-       6,
-       6,
-       164
+       2,
+       5,
+       5,
+       20
       ],
       [
        "env",
        4,
-       45403,
+       63003,
        0,
        4,
        4,
        4,
        1,
-       87
+       307
+      ],
+      [
+       "missiles",
+       4,
+       18226,
+       0,
+       4,
+       4,
+       4,
+       1,
+       984
       ],
       [
        "rails",
        4,
-       5506,
+       5960,
        2,
        1,
        1,
        4,
        4,
-       119
+       137
+      ],
+      [
+       "lakecity",
+       4,
+       4984,
+       1,
+       6,
+       3,
+       4,
+       4,
+       130
+      ],
+      [
+       "carcannon",
+       4,
+       4756,
+       0,
+       3,
+       1,
+       4,
+       0,
+       0
       ],
       [
        "planes",
@@ -4542,17 +4812,6 @@
        3,
        0,
        0
-      ],
-      [
-       "lakecity",
-       3,
-       4144,
-       1,
-       6,
-       3,
-       3,
-       3,
-       118
       ],
       [
        "circus",
@@ -4588,26 +4847,26 @@
        0
       ],
       [
-       "missiles",
+       "heli",
        2,
-       14462,
+       3486,
        0,
        2,
        2,
        2,
-       1,
-       984
+       0,
+       0
       ],
       [
        "hyperloop",
        2,
-       3408,
+       3088,
        0,
        2,
        2,
        2,
        1,
-       23
+       15
       ],
       [
        "terrain",
@@ -4618,7 +4877,7 @@
        1,
        2,
        1,
-       169
+       145
       ],
       [
        "dams",
@@ -4678,7 +4937,7 @@
       [
        "highways",
        1,
-       5342,
+       6510,
        0,
        1,
        1,
@@ -4775,20 +5034,9 @@
        2
       ],
       [
-       "fx",
-       1,
-       66,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
-      ],
-      [
        "skyshow",
        1,
-       16,
+       18,
        0,
        1,
        1,
@@ -4806,17 +5054,6 @@
        1,
        1,
        7
-      ],
-      [
-       "heli",
-       1,
-       10,
-       0,
-       1,
-       1,
-       1,
-       0,
-       0
       ],
       [
        "mega",
@@ -4887,36 +5124,6 @@
         1
        ]
       ],
-      "ships": [
-       [
-        "ships:far:megaliner",
-        1
-       ],
-       [
-        "ships:far:liner",
-        1
-       ],
-       [
-        "ships:far:yacht",
-        1
-       ],
-       [
-        "ships:far:container",
-        1
-       ],
-       [
-        "ships:far:carrier",
-        1
-       ],
-       [
-        "ships:far:supercarrier",
-        1
-       ],
-       [
-        "ships:wakes",
-        1
-       ]
-      ],
       "world": [
        [
         "world-root/Group/Mesh",
@@ -4965,29 +5172,25 @@
         1
        ]
       ],
-      "giants": [
+      "ships": [
        [
-        "terrain.giants/terrain.giant.lm.radioMast.near",
+        "ships:far:liner",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.seaStack.near",
+        "ships:far:yacht",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.mid",
+        "ships:far:container",
         1
        ],
        [
-        "terrain.giants/terrain.giant.lm.far",
+        "ships:far:carrier",
         1
        ],
        [
-        "terrain.giants/terrain.giant.sentinel.far",
-        1
-       ],
-       [
-        "terrain.giants/terrain.giants.glow",
+        "ships:wakes",
         1
        ]
       ],
@@ -5009,6 +5212,24 @@
         1
        ]
       ],
+      "missiles": [
+       [
+        "sky-impostors",
+        1
+       ],
+       [
+        "plane-airliner/plane-lod#",
+        1
+       ],
+       [
+        "plane-airliner/plane-lights",
+        1
+       ],
+       [
+        "sky-impostor-lights",
+        1
+       ]
+      ],
       "rails": [
        [
         "rails.track/rails.track.far",
@@ -5026,18 +5247,50 @@
         "rails.viaducts/rails.viaduct.piers",
         1
        ]
+      ],
+      "lakecity": [
+       [
+        "lakecity.ferries",
+        1
+       ],
+       [
+        "lakecity.ferryCars",
+        1
+       ],
+       [
+        "lakecity.bulbs",
+        1
+       ],
+       [
+        "lakecity.ferryWakes",
+        1
+       ]
+      ],
+      "carcannon": [
+       [
+        "carcannon.airport/Mesh",
+        2
+       ],
+       [
+        "Mesh/Object#D/Mesh/Mesh",
+        1
+       ],
+       [
+        "carcannon.airport/Mesh/Object#D/Mesh",
+        1
+       ]
       ]
      },
      "flags": [
       {
        "kind": "share",
-       "owner": "giants",
-       "count": 2,
-       "text": "share me: 2 separate MeshStandard \"terrain.giant.mid: per-band uniforms\" #ffffff r0.86 m0 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
+       "owner": "planes ×1, heli ×1, missiles ×1",
+       "count": 3,
+       "text": "share me: 3 separate MeshStandard \"plane: per-plane uniforms\" #ffffff r1 m1 vc (hooked: check its uniforms) with identical params → sharedMaterial() (core/materials.ts)"
       }
      ],
      "untagged": [],
-     "auditMs": 17.6,
+     "auditMs": 25.8,
      "setup": [
       "weather clear → weather clear (blends in ~3 s)",
       "time 12 → time 12:00",
@@ -5048,48 +5301,55 @@
     }
    },
    "boot": {
-    "sinceReset": 44.2,
-    "frames": 4,
-    "fps": 1,
+    "sinceReset": 62.6,
+    "frames": 36,
+    "fps": 4.5,
     "frameMs": {
-     "p50": 333.2,
-     "p95": 2783.2,
-     "max": 2783.2
+     "p50": 83.4,
+     "p95": 1216.7,
+     "max": 2616.5
     },
     "jsMs": {
-     "p50": 302.7,
-     "p95": 2532.2,
-     "max": 2532.2
+     "p50": 80.8,
+     "p95": 1210.6,
+     "max": 2379.1
     },
     "renderMs": {
-     "p50": 33.2,
-     "p95": 1187.3,
-     "max": 1187.3
+     "p50": 29.8,
+     "p95": 67,
+     "max": 1266.2
     },
     "physicsMs": {
-     "p50": 1.9,
-     "p95": 184,
-     "max": 184
+     "p50": 2.4,
+     "p95": 13.9,
+     "max": 238.2
     },
-    "over33": 3,
-    "over100": 3,
-    "hitchCount": 0,
-    "hitches": [],
+    "over33": 35,
+    "over100": 12,
+    "hitchCount": 6,
+    "hitches": [
+     "64.9s 100ms system: physics 3 ms (ships.frame 0 ms)",
+     "64.3s 133.3ms upload: GPU upload +1 geo (render 67 ms)",
+     "63.9s 166.8ms gc: GC -21 MB (busiest: timeloops 28 ms)",
+     "63.8s 133.2ms system: giants 17 ms (rewind.record 0 ms)",
+     "63.6s 83.3ms system: physics 5 ms (ships.frame 1 ms)",
+     "63.5s 1216.7ms gc: GC -5.4 MB (busiest: wondersUi 1093 ms)"
+    ],
     "top": [
-     "timeloops p50 0.7 p95 383.1 max 383.1",
-     "physics p50 1.9 p95 184.1 max 184.1",
-     "jungle p50 10.2 p95 145.6 max 145.6",
-     "missiles p50 8.9 p95 133.4 max 133.4",
-     "lakecity p50 1.1 p95 102.2 max 102.2",
-     "ui p50 0.3 p95 76.3 max 76.3",
-     "traffic p50 4.3 p95 74.3 max 74.3",
-     "towers p50 0.1 p95 71.1 max 71.1",
-     "audio p50 4.4 p95 53.2 max 53.2",
-     "mounts p50 0.1 p95 48.8 max 48.8"
+     "wondersUi p50 0.2 p95 18.8 max 1093.1",
+     "wondersUi.places p50 0.1 p95 0.9 max 1093",
+     "physics p50 1.9 p95 13.9 max 238.3",
+     "jungle p50 0.1 p95 34 max 126.6",
+     "missiles p50 1.5 p95 12.1 max 123.4",
+     "lakecity p50 0.5 p95 2 max 112.3",
+     "timeloops p50 0.1 p95 27.7 max 94.2",
+     "towers p50 0.1 p95 0.4 max 90",
+     "traffic p50 2.5 p95 6.4 max 84",
+     "audio p50 1 p95 10.9 max 63.5"
     ]
    }
   }
  },
- "date": "2026-12-17T06:26:58.214Z",
- "commit": "598d89fb"
+ "date": "2026-12-17T06:49:45.486Z",
+ "commit": "110a7c1b"
 }

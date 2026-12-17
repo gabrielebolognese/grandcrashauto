@@ -43,7 +43,7 @@ export class CraneDraw {
     m.name = name;
     m.userData.owner = 'cranes';
     m.userData.noOriginShift = true;
-    m.frustumCulled = false;
+    m.frustumCulled = true; // T1 hook (HEALTH-923-b): culled (was always drawn + always in the shadow map); sphere refreshed in end()
     m.castShadow = shadow;
     m.count = 0;
     return m;
@@ -59,7 +59,10 @@ export class CraneDraw {
   }
 
   end(): void {
-    for (const m of this.all) if (m.count > 0) m.instanceMatrix.needsUpdate = true;
+    for (const m of this.all) if (m.count > 0) {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingSphere(); // T1 hook (HEALTH-923-b): no alloc once the sphere exists
+    }
   }
 
   ball(p: THREE.Vector3, q: THREE.Quaternion, r: number): void {

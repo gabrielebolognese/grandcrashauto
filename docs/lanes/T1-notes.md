@@ -833,3 +833,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   HEALTH-923-b (GPU `perf/audit.mjs --both --gpu`, compare per-owner spawn draws with 909-b's 108+30). Smoke fps
   11.8 / 10.5 (v925: 35 / 32) at similar CPU load: watch it, SwiftShader fps is noisy. Desktop letterboxed far shots
   after W = F03 director auto-cuts (save default mode 'on'), not a bug. health.mjs --static: WARN dams lacks ids (S-lane).
+- HEALTH-923-b (GPU audit --both, v938 → perf/audit.json): spawn view phone 138 → 173 calls / desktop 108 → 186 vs
+  909-b. Owners: `cranes` (T6) 10 + 9 shadow draws while OFF screen (all meshes frustumCulled=false: they also fill
+  the shadow map from anywhere) and `circus` (T8, in frame) 10 + 3. Fixed by T1 hooks: crane Site / TowerCrane mast /
+  CraneDraw + circus poles call `computeBoundingSphere()` after their instance writes (no alloc once the sphere
+  exists), Ferris gondolas / Globe bikes get fixed spheres; all culled again. Also: duplicate `eclipse` (F16 vs G10,
+  boot overlay) was fixed by T7 concurrently (F16 = `skyeclipse`, G10's `eclipse solar|lunar` forwards); arena-stand + skydive.canopy shaders
+  assigned vec3 into r187's vec4 `vColor` (never compiled) → `.rgb`. Lesson: grep new features for
+  `frustumCulled = false` + `castShadow` first; any custom `color_vertex` must write `vColor` as a vec4.
+

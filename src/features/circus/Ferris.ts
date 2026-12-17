@@ -62,7 +62,7 @@ export class Ferris {
     this.gondolas = new THREE.InstancedMesh(gondGeo, gondMat, this.N);
     this.gondolas.name = 'circus.gondolas';
     this.gondolas.castShadow = true;
-    this.gondolas.frustumCulled = false;
+    this.gondolas.boundingSphere = new THREE.Sphere(new THREE.Vector3(), this.R + 4); // T1 hook (HEALTH-923-b): fixed sphere (gondolas orbit the hub), culled
     this.group.add(this.wheel, this.gondolas);
     this.group.name = 'circus.ferrisRoot';
     this.group.userData.owner = 'circus';

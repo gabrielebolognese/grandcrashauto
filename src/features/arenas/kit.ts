@@ -61,12 +61,12 @@ function patchArena(mat: THREE.MeshStandardMaterial, kind: 'bowl' | 'stand' | 'p
       vs = vs.replace(
         '#include <color_vertex>',
         /* glsl */ `
-vColor = vec3(1.0);
+vColor = vec4(1.0); // T1 hook (HEALTH-923-b): r187's vColor is a vec4 (vec3 assigns failed to compile)
 #ifdef USE_COLOR
-  vColor = color.rgb;
+  vColor.rgb = color.rgb;
 #endif
 #ifdef USE_INSTANCING_COLOR
-  if (min(min(color.r, color.g), color.b) > 0.985) vColor = instanceColor.rgb;
+  if (min(min(color.r, color.g), color.b) > 0.985) vColor.rgb = instanceColor.rgb;
 #endif
 `,
       );

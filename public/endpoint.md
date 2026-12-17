@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 956 · 2026-12-17
+Endpoint version: 957 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12603,6 +12603,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v957 · 2026-12-17:** Construction-site cranes no longer draw (or cast shadows) when off screen: the phone spawn view loses ~19 draw calls. Arena stands and skydive canopies render again (their shaders failed to compile).
 
 - **v956 · 2026-12-17:** The Technicolor Codex entry now lists the photo-mode 🎨 Paint poster chip.
 

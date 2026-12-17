@@ -123,7 +123,7 @@ export class Site {
     this.poles = new THREE.InstancedMesh(A.poleGeo, A.poleMat, NPOLE);
     this.poles.castShadow = true;
     this.poles.name = 'circus.poles';
-    this.poles.frustumCulled = false;
+    // // T1 hook (HEALTH-923-b): poles frustum-culled; sphere refreshed after each write
     const cK = new THREE.Color(0xd9433b), cS = new THREE.Color(0xf3dcb2);
     for (let k = 0; k < NPOLE; k++) {
       this.poles.setColorAt(k, k < 4 ? cK : cS);
@@ -833,6 +833,7 @@ export class Site {
       this.poles.setMatrixAt(k, _m);
     }
     this.poles.instanceMatrix.needsUpdate = true;
+    this.poles.computeBoundingSphere(); // T1 hook (HEALTH-923-b)
   }
 
   private updatePoles(dt: number): void {
