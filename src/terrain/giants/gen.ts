@@ -89,8 +89,10 @@ export function giantRules(): GiantRuleRef[] {
   const out: GiantRuleRef[] = [];
   // B14: `late` rules go after every other one, so a newly added rule never shifts the salts / ids of the existing ones
   const order: [number, GiantRule][] = [];
-  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (!rule.late) order.push([b, rule]);
-  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (rule.late) order.push([b, rule]);
+  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (!rule.late && !rule.latest) order.push([b, rule]);
+  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (rule.late && !rule.latest) order.push([b, rule]);
+  // T2 hook (B12): `latest` rules after the late ones (B12's bells / Elder must not shift B14 / B19 / B22 late rules)
+  for (let b = 0; b < BIOMES.length; b++) for (const rule of BIOMES[b].giants ?? []) if (rule.latest) order.push([b, rule]);
   {
     for (const [b, rule] of order) {
       const d = BIOMES[b];

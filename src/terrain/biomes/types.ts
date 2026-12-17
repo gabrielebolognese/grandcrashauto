@@ -28,10 +28,11 @@ export type Ring = 0 | 1 | 2 | 3 | 4;
 export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'collapse' | 'none';
 
 /** Ground shader style (per-vertex `aStyle`, one terrain program for all). Index = the byte in the tile meshes. */
-export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins' | 'wheat' | 'salt';
+export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins' | 'wheat' | 'salt' | 'mycelium';
 /** Append only (the index is baked into the tiles). 'wheat' (B02): wind waves rolling across the tall crops. 'salt'
- *  (B05): blinding white crust broken into raised polygons, a faint noon glare. */
-export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins', 'wheat', 'salt'];
+ *  (B05): blinding white crust broken into raised polygons, a faint noon glare. 'mycelium' (B12): matte moss by day,
+ *  branching mycelium threads glowing ice-cyan at night with slow pulses running along them. */
+export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins', 'wheat', 'salt', 'mycelium'];
 
 /**
  * One point of the generator, shared by every def's height / shade / scatter masks (REUSED scratch object: read,

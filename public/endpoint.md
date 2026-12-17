@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 921 · 2026-12-17
+Endpoint version: 922 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1031,6 +1031,38 @@ Filmable scenes:
 - "Bombing the plain": `time 17:30; weather clear; savanna ford; crossing; wait 3; fly hammerhead agl 60 speed 160 target ford; wait 25`
 - "Dust devil car": `time 14:00; weather clear; biome go savanna car; dustdevil 200; gas; wait 10`
 - "Lion Rock": `time 18:00; lionrock; wait 3; lionrock release; wait 15`
+
+### B12 · Giant mushroom forest
+
+What it is: **south, past the Halcyon Sea, 120–300 km out (ring 2, bearing ~170°), the trees give way to mushrooms,
+then the mushrooms get BIG**: soft rolling moss hills (100–400 m) with damp hollows and faintly glowing ponds, fungus
+cliffs 40–90 m stepped with orange shelf fungi. **Parasols 100–400 m** on pale stems (red / violet caps with cream
+spots), **clusters of 60–180 m bell caps** (violet, cyan gill rims), and every ~16 km the **Elder Parasol**: 450 m
+tall with a 360 m cap you can land on. Underfoot: small glowing parasols, violet bell clusters, teal night-markers,
+**puffballs 3–9 m** in the clearings, fungus fans, fallen caps. A lavender haze full of drifting spores; at night the
+gills glow pink and cyan and **mycelium threads light up across the whole ground** (pulses run along them).
+
+- **Trampoline caps**: land on any parasol or bell cap and you are thrown back up at **1.12 × your fall + 4 m/s**
+  (≤ 60 m/s): a car dropped on a cap bounces higher than it fell and hops cap to cap across the canopy; planes skip off
+  them like stones (a toast counts the hops: `🍄 BOING ×3 · 34 m/s`).
+- **Puffball minefield**: touch a puffball and it pops into a 40 m spore cloud (a green-gold fog bubble that drifts for
+  20 s); every pop sets off the puffballs around it, so one missile into a field swallows the clearing.
+- **The cap slam**: fell a parasol (`giant fell nearest`, `elder fell`): when the cap hits the ground, a ring shockwave
+  rolls out and a 300 m burst of glowing spores flattens the small mushrooms around it.
+
+Commands:
+- `biome go mushrooms [agl N] [car|jet]` · `mushrooms` (status: bounces, best bounce, clouds, slams) ·
+  `mushrooms hollow` (Spore Hollow) · `mushrooms slam` (a cap-slam burst next to you) · `mushrooms clear`.
+- `capgarden [drop m]`: your car 35 m above a big parasol cap, rolling toward the next cap → BOING, hop, hop.
+- `elder` (fly at the Elder Parasol in a jet) · `elder top` (drop onto its cap) · `elder fell [n|e|s|w]`.
+- `puffs`: pops the nearest puffball field within 400 m (a chain of spore clouds).
+- Target words: `elder`, `caps` / `cap garden`. Places: Cap Garden, Elder Parasol, Spore Hollow. God menu: World →
+  Mushroom forest. `gca.json().features.mushrooms`.
+
+Filmable scenes:
+- "Cap hopping": `day; capgarden; wait 2; turbo on; gas; cam director; wait 20`
+- "Cap slam": `time 21:30; elder; wait 4; elder fell e; wait 30`
+- "Puffball chain": `time 22:00; mushrooms hollow; wait 3; puffs; wait 10`
 
 ### B14-b · Violet forest structures
 
@@ -12148,6 +12180,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v922 · 2026-12-17:** New mushroom forest biome (ring 2, south): 100–400 m parasols, bell-cap giants and the 450 m Elder Parasol. Caps are trampolines (capgarden), puffballs pop into chain spore clouds (puffs), felling a parasol slams its cap in a spore burst (elder fell). Glowing mycelium ground at night.
 
 - **v921 · 2026-12-17:** God menu ▸ World ▸ Thin Ice now has 'Go to the hockey rink' and 'Pressure ridge around me'.
 

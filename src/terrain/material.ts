@@ -206,7 +206,7 @@ ${GROUND_STYLE_COLOR}`,
 
 /**
  * W03 ground styles (per-vertex aStyle → vStyle): 0 standard · 1 mirror · 2 grid · 3 voxel · 4 gloss · 5 lava ·
- * 6 ice · 7 crystal · 8 ash · 9 veins · 10 wheat (B02: wind waves rolling across the tall crops) · 11 salt (B05 crust). ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
+ * 6 ice · 7 crystal · 8 ash · 9 veins · 10 wheat (B02: wind waves rolling across the tall crops) · 11 salt (B05 crust) · 12 mycelium (B12, T2). ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
  * positions (vTWorld + uOrigin) so they never jump on an origin shift.
  */
 const GROUND_STYLE_FNS = /* glsl */ `
@@ -336,6 +336,39 @@ if (st != 0 && stW > 0.01) {
     vec3 salt = vec3(0.86, 0.83, 0.78) * (0.95 + 0.07 * cellH);
     diffuseColor.rgb = mix(stBase, mix(stBase * (0.95 + 0.06 * cellH), salt * 1.12, ridge), stW * vis);
     stRough = mix(0.78, 0.5, stW);
+  } else if (st == 12) {
+    // B12 mycelium: matte moss by day; branching threads (cell edges at two scales, warped) glow ice-cyan at night,
+    // slow pulses run along them, faint pink knots where threads meet; fades out where a texel spans a thread
+    vec2 mw = stP + 6.0 * vec2(stNoise(stP * 0.05), stNoise(stP * 0.05 + 7.7));
+    float th = 0.0;
+    float knot = 0.0;
+    for (int L = 0; L < 2; L++) {
+      float sc = L == 0 ? 0.055 : 0.16;
+      vec2 q = mw * sc;
+      vec2 qi = floor(q);
+      vec2 qf = fract(q);
+      float d1 = 8.0;
+      float d2 = 8.0;
+      for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+          vec2 o = vec2(float(i), float(j));
+          vec2 c = o + 0.2 + 0.6 * vec2(stHash(qi + o + float(L) * 3.7), stHash(qi + o + 11.3));
+          vec2 dd = qf - c;
+          float d = dot(dd, dd);
+          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+        }
+      }
+      float e = sqrt(d2) - sqrt(d1);
+      float fw = clamp(length(fwidth(q)) * 1.2, 0.0, 1.0);
+      float vis = 1.0 - smoothstep(0.2, 0.7, fw);
+      float w = L == 0 ? 0.035 : 0.05;
+      th = max(th, (1.0 - smoothstep(0.0, w + fw, e)) * vis * (L == 0 ? 1.0 : 0.55));
+      knot = max(knot, (1.0 - smoothstep(0.0, 0.08 + fw, sqrt(d2) - 0.35)) * vis * float(L == 0));
+    }
+    float pulse = 0.55 + 0.45 * sin(dot(stP, vec2(0.013, 0.009)) * 6.0 - uTime * 0.9);
+    diffuseColor.rgb = mix(stBase, stBase * 0.82 + vec3(0.02, 0.03, 0.02) * th, stW);
+    stEmit = (vec3(0.55, 0.92, 1.0) * th * pulse + vec3(1.0, 0.45, 0.85) * knot * th * 0.6) * (0.04 + 1.9 * uNight) * stW;
+    stRough = 0.97;
   }
 }
 `;
