@@ -363,13 +363,15 @@ export class Teleporter implements FeatureSystem, TeleportApi {
         this.queueWarms();
       }
       if (this.warmI < this.warmN) {
-        // T1 hook (Z09-o): the target's height from its collider chunk (a worker builds it since early()) instead of
-        // exact main-thread routing; the old warm frame only when it is late
-        if (this.warmI === 0 && this.warmWaitUntil > 0 && this.dest) {
+        // T1 hook (Z09-o/p): each arrival height from its collider chunk (isReady asks a worker for it) instead of
+        // exact main-thread routing (Z09-p GPU run: teleport.warm = 8.6 s of hitch frames, 400-1300 ms each); the old
+        // warm frame only for the points still missing at the deadline
+        if (this.warmWaitUntil > 0 && this.dest) {
           const o = ctx.origin.offset;
+          const wi = this.warmI * 2;
           let have = false;
           try {
-            have = !!ctx.terrain?.isReady?.(this.warm[0] - o.x, this.warm[1] - o.z, 1);
+            have = !!ctx.terrain?.isReady?.(this.warm[wi] - o.x, this.warm[wi + 1] - o.z, 1);
           } catch {
             have = false;
           }
@@ -527,9 +529,11 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const d = this.dest;
     if (!d || this.opts.beforeAnchor || this.meteor || !this.ctx.terrain?.setExact) return;
     this.queueWarm(d.ax, d.az);
-    // T1 hook (Z09-o): ground arrivals with ctx.streaming.early wait for the collider chunk first (see uiUpdate)
+    // T1 hook (Z09-o/p): arrivals with ctx.streaming.early wait for the collider chunks first (see uiUpdate); air ones
+    // shorter (no ground collider gates their reveal, so a long wait would only add time)
     const groundArrival = this.alt <= 0.5 && !this.opts.jet && this.ctx.game.mode !== 'plane' && !(this.opts.as && registry.playable(this.opts.as)?.air);
-    this.warmWaitUntil = groundArrival && this.ctx.streaming?.early && !!this.ctx.terrain && TP.warmWaitMs > 0 ? performance.now() + TP.warmWaitMs : -1;
+    const waitMs = groundArrival ? TP.warmWaitMs : TP.airWarmWaitMs;
+    this.warmWaitUntil = this.ctx.streaming?.early && !!this.ctx.terrain?.isReady && waitMs > 0 ? performance.now() + waitMs : -1;
     const back = this.alt > 0.5 && !this.explicitYaw && !this.opts.exact ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
     if (back > 0) this.queueWarm(d.ax - Math.sin(this.yaw) * back, d.az - Math.cos(this.yaw) * back);
   }

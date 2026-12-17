@@ -11,8 +11,12 @@ export const TP = defineFeatureConfig('teleport', {
    * T1 hook (Z09-o): a ground arrival waits up to this (ms, wall clock) behind the opaque warp for the target's collider
    * chunk (streaming.early asked the workers for it) instead of routing its exact height on the main thread (250–1100 ms
    * frames in the Z09-o GPU run); 0 = always warm at once (the old way). Timed out → the warm frame as before.
+   * Z09-p: 900 → 2000 (a cold chunk took 1-2 s in the GPU run: 13 of 20 hops still paid a 400-1300 ms warm; the
+   * reveal waits for the same chunks anyway, so waiting for them before the anchor costs no extra time).
    */
-  warmWaitMs: 900,
+  warmWaitMs: 2000,
+  /** Z09-p: the same wait for an air arrival's heights (target + run-up point), shorter: nothing else waits for them. */
+  airWarmWaitMs: 1200,
   /** Colliders that must be loaded around a ground arrival before the reveal (m). */
   readyRadius: 160,
   /** Re-centre the floating origin on the target when it is farther than this from the local origin (m). */

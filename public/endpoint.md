@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1061 · 2026-12-17
+Endpoint version: 1062 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13864,6 +13864,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1062 · 2026-12-17:** Far teleports (ground and air) now read the arrival height from the worker-built ground instead of a 0.4-1.3 s main-thread freeze behind the warp cover. Try: teleport ring.4 alt ground, or teleport ring.3 alt 500.
 
 - **v1061 · 2026-12-17:** Become Ships ▸ Marlin / Kraken (or 'sub marlin 15') and dive: the world goes green-blue with god rays, caustics, bubbles and the surface seen from below. Torpedoes (LMB) lift a ship on a gas bubble and snap her in two; the Kraken ripples 16 silo missiles (wheel ▸ Silo ×16), hold B to breach, V ping, H whale decoy, 'hunters 3' for depth-charge hunters.
 

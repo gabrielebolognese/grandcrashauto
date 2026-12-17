@@ -693,6 +693,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   route jobs for the arrival cells without re-focus). NOT measured (one smoke run spent). Next (Z09-p): re-run; read
   the teleport sub-spans in the hitch owners (span:teleport.*) now that the cap is gone.
 
+- **Z09-p GPU timing re-run** (2026-12-17, v1050, after Z09-o; T5's highways.early still OPEN): FAIL, loaded machine
+  (median 8 fps, 241 s, 20 hops, no hang). Ground control median cold 3.82 s / prefetch 4.44, air 1.37 / 1.25, stream
+  1.09 / 2.07 (5 timeouts), complete 10.4; holes@ctl 0 in 20 of 20, no fall-through. With the 768-name cap the
+  teleport sub-span is named: **`teleport.warm` = 8.6 s of the 9.1 s teleport hitch time** (400-1300 ms frames on 13
+  of 20 hops): Z09-o's 900 ms chunk wait timed out on most far ground hops (cold chunk 1-2 s) and AIR arrivals never
+  waited (hop 5 air r4 1285 ms, hop 18 902 ms). Fixed (T1 hook in src/features/teleport, Z09-p): every warm point
+  (ground target, air target + run-up point) waits for its own collider chunk (`terrain.isReady(p, 1)` requests it)
+  until a deadline, `TP.warmWaitMs` 900 → 2000 (ground: the reveal waits for those chunks anyway) and new
+  `TP.airWarmWaitMs` 1200; missing points still warm on timeout. Other owners asked: T4 (neonforest.scan 2.0 s,
+  neon.kit 795 ms frame, bones.toll 833 ms), T7 (missiles 1761 ms frame + 12 MB GC at Giant's Fiesta), T2
+  (livefeeds.pass 783 ms, wondersUi.catalog 390 ms). Also water 2.8 s, structures 2.3 s, terrain 2.5 s spread thin.
+  NOT measured after the fix (one smoke run spent). Next (Z09-q): re-run after T5's highways.early + the T2/T4/T7
+  asks; expect teleport.warm near 0; if ground control is still > 2 s, read stream vs control (calm-frame gate).
+
 ## Gotchas
 - HEALTH-1025: Input.findClash lets two actions share a pad button when BOTH have `when` gates (plane mode had no
   free pad button: mayday.radio vs spacejump.warpJet on SPECIAL3). Keys still clash strictly.
