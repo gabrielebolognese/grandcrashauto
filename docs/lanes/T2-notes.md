@@ -1387,8 +1387,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (it pools per geometry: a unique chunk geometry each = a draw call each; our rubble stays in the paste's one draw but
   has no collider once Z05 removes the body); textured materials are baked to their colour (no texture sampling);
   ghost has no drop-line / ground ring; matrices are not interpolated between physics steps.
-- **N18 left**: fleet `driveTo?` (asked T6; we write the cruise heading / speed duck-typed: TODO(T2-N18) in
-  Orders.takeCar), C04 crowds `crowdTo?` (T8, not asked yet), X01 loadouts firing at the target, a health ARC (rings
+- **N18 left**: (DONE ASK-T6-mxrgikmx: cars now use fleet `driveTo?(wx, wz, v)` = next route waypoint + planned
+  speed each mover step; the fleet re-aims every physics step + backs up when stuck; `driveLegacy` keeps the old
+  heading/speed writes for fleets without it; setAi() on arrive / release clears the goal), C04 crowds `crowdTo?` (T8, not asked yet), X01 loadouts firing at the target, a health ARC (rings
   only dim with damage), map box select in 2D (the map only shows the live lines + has 'War table here' / 'Send N
   here'), physics budget may sleep far ordered cars over its cap (we wake them each step; untested at 90 cars).
 - **N14 left**: walker / heroes on planets (asked T8 for `setUp?`; until then Become foot → car); plane assists and

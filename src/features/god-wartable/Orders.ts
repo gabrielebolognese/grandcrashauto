@@ -15,9 +15,9 @@ import type { Unit, Units } from './Units';
 /**
  * T2-N18 · orders and their movers. One `Order` per command (kind, ABSOLUTE target, optional moving target unit,
  * Sync), one `Mover` per unit. Cars (V01 fleet vehicles; R04 traffic cars are taken over as fleet vehicles first) are
- * driven by the fleet's own 'cruise' controller: we write its heading + speed every fixed step (≤ driveCap per step,
- * round-robin) along an A* road route (ctx.nav graph, built through ctx.tasks ≤ 4 a frame) or straight, with stuck
- * detection (reverse) and a turbo shove for kamikaze. Planes are flown through `skyTraffic.control` (turn-limited,
+ * driven by the fleet's `driveTo` (goal = the next waypoint + the planned speed, every fixed step ≤ driveCap per step,
+ * round-robin; the fleet re-aims every physics step and backs up when stuck) along an A* road route (ctx.nav graph, built through ctx.tasks ≤ 4 a frame) or straight, with
+ * a turbo shove for kamikaze (older fleets: heading + speed writes with our own stuck reverse). Planes are flown through `skyTraffic.control` (turn-limited,
  * a straight dive onto the target, loiter circles to burn time when synchronised). Ships ram through `ships.ram`.
  * Sync: every unit re-plans its speed each step = remaining path / time left to the common ETA (≥ minSync × cruise).
  */
@@ -280,8 +280,11 @@ export class Orders {
     m.prevSpeed = f.speed ?? 0;
     m.prevPinned = !!f.pinned;
     f.pinned = true;
-    // TODO(T2-N18): replace with fleet `driveTo?(x, z, speed)` once T6 adds it (asked)
-    h.setAi('cruise', m.cruise * 0.6);
+    // fleet driveTo (T6 v1122): the vehicle re-aims at its goal every physics step (first goal = the target; drive()
+    // moves it along the road route); older fleets: plain cruise, drive() writes heading + speed
+    const o = this.ctx.origin.offset;
+    if (h.driveTo) h.driveTo(m.order.ax + m.ox - o.x, m.order.az + m.oz - o.z, m.cruise * 0.6);
+    else h.setAi('cruise', m.cruise * 0.6);
   }
 
   private takePlane(m: Mover): boolean {
@@ -432,7 +435,8 @@ export class Orders {
     // the physics budget sleeps far bodies over its cap: an ordered car keeps waking up (a frozen one thaws)
     if (b.isSleeping()) b.wakeUp();
     const f = h as unknown as CruiseFields;
-    if (f.ai !== 'cruise') h.setAi('cruise', f.speed);
+    const goTo = h.driveTo ? true : false;
+    if (!goTo && f.ai !== 'cruise') h.setAi('cruise', f.speed);
     const o = this.ctx.origin.offset;
     const ord = m.order;
     const px = h.position.x, pz = h.position.z;
@@ -481,26 +485,14 @@ export class Orders {
       h.setAi('none');
       return;
     }
-    // stuck → reverse a moment
     const lv = b.linvel(_rv);
     const sp = len2(lv.x, lv.z);
     const yaw = this.yawOf(h);
-    if (m.revT > 0) {
-      m.revT -= dt;
-      f.speed = -6;
-      f.heading = yaw;
-      return;
-    }
-    if (sp < 1 && m.age > 2.5 && v > 2) {
-      m.stuckT += dt;
-      if (m.stuckT > WT.stuckS) {
-        m.stuckT = 0;
-        m.revT = WT.reverseS;
-      }
-    } else m.stuckT = 0;
     const want = Math.atan2(wx - px, wz - pz);
-    f.heading = want;
-    f.speed = v;
+    if (goTo) {
+      // the fleet steers to the waypoint every step, slows into sharp turns and backs up when stuck by itself
+      h.driveTo!(wx, wz, v);
+    } else if (!this.driveLegacy(m, f, dt, sp, yaw, want, v)) return;
     // kamikaze / late sync: a turbo shove along the nose while below speed and roughly aligned
     if ((ord.kind === 'kamikaze' || (ord.sync && v > m.cruise)) && sp < v && Math.abs(wrap(want - yaw)) < 0.5) {
       const a = 5 * dt * b.mass();
@@ -509,6 +501,26 @@ export class Orders {
       _imp.z = Math.cos(yaw) * a;
       b.applyImpulse(_imp, true);
     }
+  }
+
+  /** Fleets without driveTo: write the cruise controller's heading + speed, reverse a moment when stuck. false = reversing. */
+  private driveLegacy(m: Mover, f: CruiseFields, dt: number, sp: number, yaw: number, want: number, v: number): boolean {
+    if (m.revT > 0) {
+      m.revT -= dt;
+      f.speed = -6;
+      f.heading = yaw;
+      return false;
+    }
+    if (sp < 1 && m.age > 2.5 && v > 2) {
+      m.stuckT += dt;
+      if (m.stuckT > WT.stuckS) {
+        m.stuckT = 0;
+        m.revT = WT.reverseS;
+      }
+    } else m.stuckT = 0;
+    f.heading = want;
+    f.speed = v;
+    return true;
   }
 
   /** Sky plane controller (AirTraffic calls it every fixed step instead of its own steering). */
