@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 841 · 2026-12-17
+Endpoint version: 842 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11316,6 +11316,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v842 · 2026-12-17:** Planned: Railbreaker (a freight train that lays its own track wherever you steer, then concertinas or runs off a cliff), Thin Ice (freeze any lake; it cracks and swallows trucks) and Pinball Valley (a 1.6 km pinball table where your car is the ball).
 
 - **v841 · 2026-12-17:** Hive attacks on planes now follow each engine / wing as the plane breaks apart, so the swarm splits to chase the wreckage (hive attack sky). Painting caps at 12 targets.
 

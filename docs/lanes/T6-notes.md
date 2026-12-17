@@ -1034,6 +1034,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- Queued by the INVENT session (2026-12-17): T6-N04 Railbreaker (track-laying freight train, reuses R03 wagonGeo /
+  derail recipe, adds a RailSystem.addLine hook for the ghost train), T6-N05 Thin Ice (freezable lake sheets, stress /
+  crack / floe model, PlayerVehicle ice-grip hook), T6-N06 Pinball Valley (1.6 km table, Q / E routed to flippers via a
+  PlayerVehicle hook instead of new bindings). Specs in docs/part4/T6-N04..06.md.
 - Y06 NEVER SEEN: first live look `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5`
   (swing speed ≥ 15? tune `CONFIG.features.cranes.ball.pumpN / maxSwing / hitK`; does the facade crumble chunk by
   chunk?), `crane tower; crane lift car; wait 7; crane drop` (sling look, drop kill), `crane tower` + X (mast fall,
