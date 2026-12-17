@@ -726,6 +726,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Next (Z09-r): re-run; expect control ≈ cover-in + stream (ground ~2 s, air ~1 s), stream rises to ~1.5 s, teleport
   .warm 0; if ground stream times out often, raise Streaming groundTimeoutS a little or shrink readyRadius (160 → 96).
 
+- **Z09-r GPU timing re-run** (2026-12-17, after Z09-q's coarse anchor): FAIL, loaded machine (7.9 fps median, 214 s,
+  20 hops, no hang). Ground control median cold 3.46 s / prefetch 3.08 (gain 11 %), air 1.39 / 1.06, stream 2.01 /
+  2.02 (**8 of 14 ground hops timed out at groundTimeoutS 2.0**, `oldest` 1.5-4.4 s = pinned workers), complete 8.8;
+  holes@ctl 0 in 19 of 20 (hop 6 air r0: 1), no fall-through. **teleport.warm 0** (gone) but **`teleport.pose` = 6.0 s
+  of the 6.7 s teleport hitch time** (400-820 ms frames on the timed-out ground hops + air hops 5 / 18). genbench
+  `--pose` (new: main-thread pose cost per cold spot) says why: (1) ONE cold height sample = 0.5-1.4 s at some spots =
+  the W05 landmark pad cells (LM_PAD), coarse or not; (2) the coarse corridor cell (`CorridorPeek`) still enumerated the
+  region's edges and placed every pad kind cold (airports, chain, arenas, parks, rockets, malls, strips): 0.2-1.5 s
+  at other spots; (3) a timed-out ground arrival released the coarse hold before its pose = exact routing + pads.
+  Fixed (T1 hooks, Z09-r, NOT measured: one smoke run spent): Terrain.heightAbs skips the landmark pads under a coarse
+  hold (LM_PAD.off, as the tile workers' coarse tiles do); Terrain.corridorsAt uses T5's strict `CorridorQuery
+  {cachedOnly}` under a coarse hold (always provisional: exact queries rebuild the cell at once; carve.ts forRect takes
+  it); Teleporter keeps coarse heights for a ground pose whose chunk is missing (`TP.coarseOnTimeout`; the car is
+  frozen and unfreeze() ray-snaps it onto the real ground) and lingers one coarse ref after that reveal until the chunk
+  is in (`TP.coarseLingerS` 4). Not changed: groundTimeoutS (a timeout is now cheap on the main thread, raising it only
+  adds control time) and TP.readyRadius (Streaming already caps the wait at `CONFIG.streaming.radius` 96, and zReady
+  wins over the readyRadius check). Other owners: water 4.1 s (330-660 ms arrival frames, T3 O01: asked to slice +
+  sub-spans), hyperloop 1.2 s, neonforest.scan 1.7 s (T4, open), volcanoes 612 + neon.kit 507 at hop 20.
+  Next (Z09-s): re-run; expect teleport.pose < 50 ms on every hop; then the control wall is the stream (pinned
+  workers, `oldest`) and the T3 / T4 main-thread owners.
+
 - **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
   `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
   (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack

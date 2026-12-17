@@ -161,6 +161,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private warmWaitUntil = -1;
   /** T1 hook (Z09-q): this teleport holds terrain.setCoarse(true) (anchored at once; released once its chunk is in). */
   private coarseHeld = false;
+  /** T1 hook (Z09-r): a timed-out ground arrival keeps one coarse ref past the reveal until its chunk is in (ms, 0 = none). */
+  private lingerUntil = 0;
+  private lingerAx = 0;
+  private lingerAz = 0;
   /** perf span ids (perf.id once in init). */
   private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1, go: -1, idle: -1, hold: -1, early: -1, wait: -1, reveal: -1 };
   private cover: WarpCover | null = null;
@@ -351,6 +355,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   uiUpdate(realDt: number): void {
     const { ctx } = this;
+    if (this.lingerUntil > 0) this.stepLinger();
     // Z02-b (T1's IUI.holdCover): while the warp is opaque, ctx.tasks run their 6 ms budget under it and perf flags
     // stalls as invisible ('· behind the fade'). On from the full fade-in to the reveal frame (released on the frame
     // after it: the fade-out starts opaque). The ☄ ride is on camera: no hold there.
@@ -751,7 +756,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     }
     // T1 hook (Z09-q): ground arrivals place on exact heights (the chunk's; timed out = routed now, the old warm cost);
     // flying ones keep coarse heights through their pose (a few metres off at 500 m AGL is nothing)
-    if (this.kind !== 'plane' && this.alt <= 0.5) this.holdCoarse(false);
+    // Z09-r: ... but only once the chunk is in. A timed-out one (8 of 14 ground hops in the Z09-r GPU run) routed and
+    // sampled the landmark pads cold here = 400-720 ms `teleport.pose` frames: it keeps coarse heights instead (the
+    // car is frozen until its colliders exist and unfreeze() ray-snaps it onto the real ground; on foot = +40 m drop)
+    if (this.kind !== 'plane' && this.alt <= 0.5 && (!TP.coarseOnTimeout || this.chunkIn())) this.holdCoarse(false);
     const h = this.h;
     const perf = ctx.perf;
     const sp = this.sp;
@@ -795,11 +803,49 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.holdT = TP.holdS;
       this.holdSpeed = roll;
     }
+    // T1 hook (Z09-r): chunk still missing: the frames after the reveal (camera AGL, vehicle, props near the focus)
+    // would route the cold cell exactly on the main thread: one coarse ref lingers until the chunk is in (uiUpdate)
+    if (this.coarseHeld && this.kind !== 'plane' && this.alt <= 0.5 && TP.coarseLingerS > 0 && this.lingerUntil === 0 && !this.chunkIn()) {
+      const o = ctx.origin.offset;
+      this.lingerAx = h.position.x + o.x;
+      this.lingerAz = h.position.z + o.z;
+      this.lingerUntil = performance.now() + TP.coarseLingerS * 1000;
+      ctx.terrain?.setCoarse?.(true);
+    }
     this.holdCoarse(false);
     if (this.meteor) this.protect();
     perf.begin(sp.reveal);
     this.reveal();
     perf.end(sp.reveal);
+  }
+
+  /** T1 hook (Z09-r): drop the post-reveal coarse ref once the arrival's chunk is in (or after TP.coarseLingerS). */
+  private stepLinger(): void {
+    const o = this.ctx.origin.offset;
+    let done = performance.now() >= this.lingerUntil;
+    if (!done) {
+      try {
+        done = !this.ctx.terrain?.isReady || this.ctx.terrain.isReady(this.lingerAx - o.x, this.lingerAz - o.z, 1);
+      } catch {
+        done = true;
+      }
+    }
+    if (!done) return;
+    this.lingerUntil = 0;
+    try {
+      this.ctx.terrain?.setCoarse?.(false);
+    } catch {
+      /* terrain */
+    }
+  }
+
+  /** T1 hook (Z09-r): the target's collider chunk is loaded (exact heights read it: no routing, no pad cells). */
+  private chunkIn(): boolean {
+    try {
+      return this.ctx.terrain?.isReady ? this.ctx.terrain.isReady(this.tx, this.tz, 1) : true;
+    } catch {
+      return true;
+    }
   }
 
   /** Cars dropped from altitude: the vehicle's reset snaps onto the ground, so lift the chassis back up. */
@@ -1105,6 +1151,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   dispose(): void {
     this.ctx.tasks.cancel(OWNER + '.seen');
     if (this.phase !== 'idle') this.abort('unloaded');
+    if (this.lingerUntil > 0) {
+      this.lingerUntil = 0;
+      this.ctx.terrain?.setCoarse?.(false); // T1 hook (Z09-r): never leave terrain coarse
+    }
     this.ctx.ui.holdCover?.(OWNER, false); // no uiUpdate after this: never leave the tasks budget / perf flag on
     for (const f of this.offs) f();
     this.offs.length = 0;

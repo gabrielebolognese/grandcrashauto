@@ -7,7 +7,8 @@ import type { Pose } from '../world/types';
 import { ColliderChunks } from './Colliders';
 import { Features } from './Features';
 import { BIOME, BIOME_NAMES, shadeAt, SURF_NAMES } from './gen/biome';
-import { CorridorSet } from './gen/carve';
+import { CorridorSet, type CorridorQuery } from './gen/carve';
+import { LM_PAD } from './sites/padHook'; // T1 hook (Z09-r): coarse heights skip the landmark pads
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
 import { addMod, clearMods, modsCount, modsList, modsVersion, type TerrainMod } from './gen/mods';
@@ -116,6 +117,8 @@ export class Terrain implements ITerrain {
   /** ASK-T1-mxr3fqsy: provisional corridor cells (built from cached routes only) → next retry time (performance.now ms). */
   private corrProv = new Map<number, number>();
   private corrPeek = { missed: 0 };
+  /** T1 hook (Z09-r): the strict cached-only corridor query of coarse holds (see corridorsAt). */
+  private corrQuery: CorridorQuery = { cachedOnly: true, misses: 0 };
   private coarseDepth = 0;
   private exactDepth = 0;
   private camAbs = new THREE.Vector3();
@@ -559,8 +562,15 @@ export class Terrain implements ITerrain {
     if (c && !exact && now < retry!) return c;
     const P = this.corrPeek;
     P.missed = 0;
-    const set = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, exact ? undefined : P);
-    if (!exact && P.missed > 0) this.corrProv.set(k, now + 1000);
+    // T1 hook (Z09-r): under a coarse hold (teleport anchor / air pose) the STRICT cached-only query: the peek still
+    // enumerated the region's edges and placed every pad kind cold (airports, chain sites, arenas, parks, malls…:
+    // 0.2-1.5 s main-thread `teleport.pose` frames in the Z09-r GPU run). Always provisional (S01 sites are skipped
+    // uncounted): an exact query rebuilds the cell at once, a coarse / far one after the 1 s retry.
+    const strict = !exact && this.coarseDepth > 0;
+    const Q = this.corrQuery;
+    Q.misses = 0;
+    const set = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, exact ? undefined : strict ? Q : P);
+    if (strict || (!exact && P.missed > 0)) this.corrProv.set(k, now + 1000);
     else this.corrProv.delete(k);
     if (!c) {
       if (this.corrCache.size >= 32) this.pruneCorridors(ax, az);
@@ -594,7 +604,16 @@ export class Terrain implements ITerrain {
     if (this.inFlat(ax, az)) return this.flatLevel(ax, az);
     const h = this.ready ? this.colliders.heightAt(ax, az) : NaN;
     if (h === h) return h;
-    let n = sampleTerrain(ax, az, this.info);
+    // T1 hook (Z09-r): coarse uncollided heights skip the W05 landmark pads (a cold pad cell = 0.5-1.4 s on the main
+    // thread in the Z09-r run; the tile workers' coarse tiles skip them too). Exact queries keep them.
+    const noPads = this.coarseDepth > 0 && this.exactDepth === 0;
+    if (noPads) LM_PAD.off++;
+    let n: number;
+    try {
+      n = sampleTerrain(ax, az, this.info);
+    } finally {
+      if (noPads) LM_PAD.off--;
+    }
     if (this.info.flat >= 0) {
       const c = this.corridorsAt(ax, az);
       if (!c.empty) n = c.carve(n, ax, az);

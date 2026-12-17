@@ -102,7 +102,7 @@ export class CorridorSet {
     this.binStart = start;
   }
 
-  static forRect(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSet {
+  static forRect(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek | CorridorQuery): CorridorSet { // T1 hook (Z09-r): + CorridorQuery
     return new CorridorSet(fetchCorridors(minX, minZ, maxX, maxZ, peek), minX, minZ, maxX, maxZ);
   }
 

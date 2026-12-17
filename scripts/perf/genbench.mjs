@@ -29,6 +29,9 @@ const noLattice = process.argv.includes('--no-lattice');
 // Z09-n: --chunk = a COLD collider chunk first at each spot (what a ground arrival's colliders pay), split into lattice
 // (landmark pad cells, LATTICE_STATS.ms) / corridors (corridorsInRect again = cached → the chunk's own first touch) / rest
 const chunkCold = process.argv.includes('--chunk');
+// Z09-r: --pose = what the Teleporter's pose pays on the MAIN thread at a cold spot: one height sample (sampleTerrain,
+// lattice pads included), the 256 m corridor cell from cached routes only (coarse) and exact (sync routing)
+const pose = process.argv.includes('--pose');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -41,6 +44,8 @@ import { corridorsInRect } from '${root}/src/highway/net/corridors';
 import { buildRing } from '${root}/src/terrain/gen/ring';
 import { giantsAround } from '${root}/src/terrain/giants/gen';
 import { CONFIG } from '${root}/src/config';
+import { sampleTerrain, newInfo } from '${root}/src/terrain/gen/height';
+import { CorridorSet } from '${root}/src/terrain/gen/carve';
 ${noLattice ? 'const LATTICE_STATS = { ms: 0, cells: 0 };' : `import { LATTICE_STATS } from '${root}/src/terrain/sites/lattice'; // Z09-m: the worker imports it (landmark pads in every height sample)`}
 const seed = CONFIG.game.seed;
 const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
@@ -52,6 +57,20 @@ for (const [x, z] of ${JSON.stringify(spots)}) {
     const ring = (h: number) => t(() => buildRing(Math.round(x / 256) * 256, Math.round(z / 256) * 256, 2000, Math.max(R.outer, 2200 * 3.2), Math.max(R.outer, h), R.segments, R.rings, R.outerRings, seed));
     const gi = (h: number) => t(() => giantsAround(Math.round(x / 1000) * 1000, Math.round(z / 1000) * 1000, h + 2000, seed));
     console.log(\`[gen] \${x},\${z}: FAR giants \${gi(60000)} ms · ring \${ring(60000)} ms · again giants \${gi(60000)} ring \${ring(60000)} · air 70 km giants \${gi(70000)} ring \${ring(70000)}\`);
+    continue;
+  }
+  if (${pose}) {
+    const info = newInfo();
+    const l0 = LATTICE_STATS.ms;
+    const h1 = t(() => sampleTerrain(x, z, info));
+    const lat = Math.round(LATTICE_STATS.ms - l0);
+    const h2 = t(() => sampleTerrain(x + 30, z + 30, info));
+    const cs = 256, i = Math.floor(x / cs), j = Math.floor(z / cs);
+    const peek = { missed: 0 } as any;
+    const kc = t(() => CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, peek));
+    const ke = t(() => CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs));
+    const back = t(() => sampleTerrain(x - 2000, z, info));
+    console.log(\`[gen] \${x},\${z}: POSE height \${h1} ms (lattice \${lat}) · next \${h2} · cell coarse \${kc} (missed \${peek.missed}) · exact \${ke} · run-up 2 km \${back}\`);
     continue;
   }
   if (${chunkCold}) {

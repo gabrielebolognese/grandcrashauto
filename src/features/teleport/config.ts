@@ -25,6 +25,14 @@ export const TP = defineFeatureConfig('teleport', {
    * timed out place with exact heights (the old warm cost, rare). false = the Z09-p wait + warm frames.
    */
   anchorCoarse: true,
+  /**
+   * T1 hook (Z09-r): a ground arrival whose chunk is still missing at the reveal (stream timed out) places on coarse
+   * heights too (frozen car, snapped onto the real ground when its colliders come) instead of exact main-thread
+   * routing + landmark pads (400-720 ms frames on 8 of 14 ground hops in the Z09-r GPU run). false = exact as before.
+   */
+  coarseOnTimeout: true,
+  /** Z09-r: … and terrain stays coarse after that reveal until the chunk is in, at most this long (s; 0 = release at once). */
+  coarseLingerS: 4,
   /** Colliders that must be loaded around a ground arrival before the reveal (m). */
   readyRadius: 160,
   /** Re-centre the floating origin on the target when it is farther than this from the local origin (m). */
