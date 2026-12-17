@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 959 · 2026-12-17
+Endpoint version: 960 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12624,6 +12624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v960 · 2026-12-17:** Planned: slice any skyscraper along a plane and watch the top slide off, a tunnel-boring machine that tears the city open from below and bursts out of a plaza, and a robot car plant that rebuilds your car around you and welds Frankencars when it goes haywire.
 
 - **v959 · 2026-12-17:** Lake ice now cracks with a real whale-song chirp racing under the sheet (it reaches your tyres before the air report), tips ping away, the lake keeps singing after big cracks, and going through muffles the world under bubbles. Freeze a lake (ice freeze nearest) and drive on it, or try 'sound ice boom 300' / 'sound ice under'.
 
