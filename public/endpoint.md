@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 920 · 2026-12-17
+Endpoint version: 921 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8915,7 +8915,7 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
   through every hole, 2.4 m deep (the under-ice camera works there too), with a hockey rink in the middle.
 - Phone: stop within 300 m of an unfrozen lake / the sea → a **FREEZE ❄️** button for 8 s. God menu: World ▸ Thin
   Ice (Freeze the nearest lake, Ice thickness 0.15 / 0.5 / 1.2 / 3, Thaw, Ice road convoy, Crack it all, Go to the
-  ice road).
+  ice road, Go to the hockey rink, Pressure ridge around me).
 
 **Commands**
 - `ice freeze [here|nearest|<place>|at X Z] [thickness]` · freeze where you stand (`here`), the nearest lake / sea
@@ -12148,6 +12148,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v921 · 2026-12-17:** God menu ▸ World ▸ Thin Ice now has 'Go to the hockey rink' and 'Pressure ridge around me'.
 
 - **v920 · 2026-12-17:** Every explosion can now splatter paint over the world (ground, walls with drips, water slicks, your car, people). Turn it on in God menu (Tab) ▸ World ▸ Paint, pick a palette (Neon UV glows at night), or try `paint on; paint here`.
 

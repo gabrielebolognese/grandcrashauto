@@ -164,6 +164,23 @@ registerGodItem({
   command: 'ice go',
 });
 
+registerGodItem({
+  id: 'thinice.rink', tab: 'world', section: 'Thin Ice', label: 'Go to the hockey rink', icon: '🏒', feature: 'thinice', kind: 'button',
+  onPress: () => {
+    if (!sys) return;
+    sys.ctxToast(sys.command('rink go'));
+  },
+  command: 'ice rink go',
+});
+registerGodItem({
+  id: 'thinice.ridge', tab: 'world', section: 'Thin Ice', label: 'Pressure ridge around me', icon: '🏔️', feature: 'thinice', kind: 'button',
+  onPress: () => {
+    if (!sys) return;
+    sys.ctxToast(sys.command('ridge here 45'));
+  },
+  command: 'ice ridge here 45',
+});
+
 registerCodex({
   id: 'T6-N05',
   title: 'Thin Ice',
@@ -171,8 +188,8 @@ registerCodex({
   category: 'World',
   feature: 'thinice',
   controls: {
-    pc: 'Drive on it like any road, only slipperier (handbrake = 360° spins). Heavy and fast is dangerous: ~60 km/h on shallow ice makes the flexural wave that cracks it. X on the ice blows a hole. Tab ▸ World ▸ Thin Ice: freeze, thickness, thaw, convoy, crack it all.',
-    pad: 'Drive normally. GOD ▸ World ▸ Thin Ice (freeze, thickness, thaw, convoy, crack it all).',
+    pc: 'Drive on it like any road, only slipperier (handbrake = 360° spins). Heavy and fast is dangerous: ~60 km/h on shallow ice makes the flexural wave that cracks it. X on the ice blows a hole. Tab ▸ World ▸ Thin Ice: freeze, thickness, thaw, convoy, crack it all, go to the hockey rink, pressure ridge around me.',
+    pad: 'Drive normally. GOD ▸ World ▸ Thin Ice (freeze, thickness, thaw, convoy, crack it all, hockey rink, pressure ridge).',
     phone: 'Stop near a lake or the sea: the FREEZE ❄️ button appears for 8 s. ☰ GOD ▸ World ▸ Thin Ice for the rest.',
   },
   actions: [],
