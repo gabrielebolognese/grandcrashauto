@@ -655,6 +655,11 @@ export class ApocalypseSystem implements FeatureSystem {
       return pick.length ? '' : 'error: no sky plane within 8 km';
     });
     add(A[2] + 6, 'an airliner falls on the city', 'skyfall', () => this.chaos('skyfall', null));
+    // T4-N04: the ground tears open through the city centre and the sea pours in
+    if (ctx.commands.has('rift')) add(A[2] + 9, 'a rift splits the city', 'quake', () => {
+      const r = ctx.commands.exec('rift rift city sea');
+      return r.startsWith('error') ? r : '';
+    });
     add(A[2] + 11, 'volcanoes erupt', '', () => {
       const er = ctx.features.eruption;
       if (!er) return 'error: E01 eruptions not loaded';

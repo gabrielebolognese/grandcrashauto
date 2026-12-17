@@ -9,6 +9,7 @@ import { BIOLUM_UNIFORMS, GLSL_BIOLUM } from './biolum';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { GLSL_SEA_ICE, SEA_ICE_UNIFORMS, leadsTexture, updateSeaIceOrigin } from './seaIce';
 import { OCEAN_HOLE } from '../../features/maw/hooks'; // T4 hook (T4-N02)
+import { RIFT_GLSL, RIFT_UNIFORMS } from '../../features/rift/hooks'; // T4 hook (T4-N04)
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -263,6 +264,7 @@ uniform vec3 uUnderSky;    // T7-N04 · Snell's window colour
 ${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
 ${GLSL_SEA_ICE}
+${RIFT_GLSL}
 varying vec3 vWorld;
 varying float vHeight;
 
@@ -277,6 +279,7 @@ void main() {
   float depth = sb - dipAt(xz) + riseAt(xz, sb);
   if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
   if (uMawHole.w > 0.0 && dot(xz - uMawHole.xy, xz - uMawHole.xy) < uMawHole.z * uMawHole.z) discard; // T4 hook (T4-N02)
+  if (riftHole(xz)) discard; // T4 hook (T4-N04): the sea pours into a rift's gap (its falls draw there)
   if (!gl_FrontFacing && uUnder.x < 0.5) discard; // T7-N04: double-sided only for the view from below
   // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
   vec3 si = vec3(1.0, 0.0, 0.0);
@@ -693,6 +696,7 @@ export class Ocean {
         uUnderSky: { value: new THREE.Color(0.7, 0.9, 1) },
         uGlowRip: WATER_RIPPLES,
         ...SEA_ICE_UNIFORMS, // B08 (shared objects: the far material spreads the same ones)
+        ...RIFT_UNIFORMS, // T4 hook (T4-N04)
         ...BIOLUM_UNIFORMS, // F18
         uRain: GLOBAL_UNIFORMS.uRain,
         // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)

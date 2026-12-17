@@ -15,6 +15,7 @@ import { addMod, clearMods, modsCount, modsList, modsVersion, type TerrainMod } 
 import { newWaterInfo, waterInfoAbs, type WaterInfo } from './gen/water';
 import { FLOOD_HOOK } from '../features/dams/floodHook'; // T5 hook (S08-b): the dam-burst flood raises the water
 import { MAW_WATER } from '../features/maw/hooks'; // T4 hook (T4-N02): the whirlpool's funnel is the water surface
+import { RIFT_WATER } from '../features/rift/hooks'; // T4 hook (T4-N04): no sea over a rift's gap
 import { WATER_COLORS } from '../world/env/waterColors';
 import { GEO_STATS, halcyonSea, seaSigned, shoreToward } from './gen/geo';
 import { ISLAND_STATS, islandAt as islandAtAbs, islandsInRect as islandsInRectAbs, type Island } from './gen/islands';
@@ -987,6 +988,7 @@ export class Terrain implements ITerrain {
     }
     if (FLOOD_HOOK.fn) FLOOD_HOOK.fn(x, z, out); // T5 hook (S08-b): a running valley flood (cars float in the wave)
     if (MAW_WATER.fn) MAW_WATER.fn(x, z, out); // T4 hook (T4-N02): inside a Maw the funnel wall is the surface
+    if (RIFT_WATER.fn) RIFT_WATER.fn(x, z, out); // T4 hook (T4-N04): over a rift's gap only its fill holds water
     return out;
   }
 
