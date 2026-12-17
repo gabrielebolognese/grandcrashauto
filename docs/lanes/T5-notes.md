@@ -282,6 +282,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     100 m, stampede 40 m), `heroLand` (ring of airborne animals), `carReset` (stand up).
   - Commands `animals herd|stampede|launch|calm|wild|list|clear …` (+ birds), spawnables `animals.herd.<species>` +
     birds, god World → Animals, Codex C05 "Animals" + C05b "Birds", state `features.animals` {total, ragdolls, flocks…}.
+  - Petrify (T2-N13-b hook, T2 owns the herd side: `Herds.stone` Uint8Array, launch un-stones). Birds (ASK-T2-mxreawxg,
+    T5): `Birds.petrify` knocks the birds in the radius with char = -1 (aSlot.y < 0 = stone in the shader: `uStoneCol`
+    = last petrify tint, no flap, slow spin, hidden on landing) + `stoneHits` queue (≤ 16, LOCAL, shifted) → debris +
+    dust + `animals.knock {source:'petrify'}` at the flock's landing time. unpetrify does not touch birds (they fell).
 
 - **Z02 perf (ASK-T1-mxpwvikp, hitch tour)**:
   - Highways: jobs run as ONE `ctx.tasks` slice 'highways' (`CONFIG.highway.buildBudgetMs` 2 / `buildBudgetFadeMs` 6);

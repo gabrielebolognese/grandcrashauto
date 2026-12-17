@@ -119,6 +119,7 @@ const newMover = (): Mover => ({
   eng: new Float64Array(8 * 7), hit: new Uint8Array(8), idx: new Uint8Array(8), part: new Array<string>(8).fill(''),
 });
 
+const STONE_HITS = 16;
 const _q = { x: 0, y: 0, z: 0 };
 const _q2 = { x: 0, y: 0, z: 0 };
 const _v = new THREE.Vector3();
@@ -202,7 +203,14 @@ export class Birds {
     uFG: { value: Array.from({ length: MAXF }, () => new THREE.Vector4()) },
     uFH: { value: Array.from({ length: MAXF }, () => new THREE.Vector4()) },
     uPal: { value: [] as THREE.Vector3[] },
+    /** Tint of petrified birds (the last petrify's colour, linear). */
+    uStoneCol: { value: new THREE.Color(0.78, 0.76, 0.72) },
   };
+  /** Petrified birds' landings (one per flock per call): x, y, z LOCAL, bird time of landing, count. */
+  private readonly stoneHits = new Float64Array(STONE_HITS * 5);
+  private stoneN = 0;
+  /** Last knockBird's landing (LOCAL x/z, ground y, bird time). */
+  private readonly land = { x: 0, y: 0, z: 0, t: 0 };
   readonly sound: BirdSound;
   readonly stats = { knocked: 0, strikes: 0, engineFires: 0, scatters: 0, hits: 0 };
   private readonly player = newMover();
@@ -469,6 +477,7 @@ export class Birds {
 
   clear(): void {
     for (let i = this.flocks.length - 1; i >= 0; i--) this.remove(this.flocks[i]);
+    this.stoneN = 0;
   }
 
   private refreshCount(): void {
@@ -550,7 +559,11 @@ export class Birds {
     B[i4 + 1] = vy;
     B[i4 + 2] = vz;
     B[i4 + 3] = tl;
-    S[i4 + 1] = Math.max(0, Math.min(1, char));
+    S[i4 + 1] = char < 0 ? -1 : Math.max(0, Math.min(1, char));
+    this.land.x = px + vx * xf;
+    this.land.y = gy;
+    this.land.z = pz + vz * xf;
+    this.land.t = this.t + tl;
     S[i4 + 2] = k;
     this.mark(slot, 1);
     f.corpsesUntil = Math.max(f.corpsesUntil, this.t + tl + ANIMALS.lieSeconds + 4);
@@ -634,6 +647,74 @@ export class Birds {
     if (total > 0) this.feathers(source);
     perf.end(this.perfId);
     return total;
+  }
+
+  /**
+   * T5 (ASK-T2 petrify): birds within radius of center (LOCAL) turn to stone in mid-air (tint hex, packed sRGB), keep a
+   * little of their momentum, drop like rocks and burst into stone chips where they land. The rest of each flock flees.
+   */
+  petrify(center: THREE.Vector3, radius: number, hex: number): number {
+    if (!this.mesh || !(radius > 0) || !this.flocks.length) return 0;
+    this.U.uStoneCol.value.setHex(hex);
+    let total = 0;
+    const r2 = radius * radius;
+    for (let fi = 0; fi < this.flocks.length; fi++) {
+      const f = this.flocks[fi];
+      if (f.alive <= 0) continue;
+      const p = f.p;
+      const dx = p.cx - center.x, dy = p.cy - center.y, dz = p.cz - center.z;
+      if (Math.sqrt(dx * dx + dy * dy + dz * dz) - f.rb > radius) continue;
+      let n = 0, lx = 0, ly = 0, lz = 0, lt = 0;
+      const end = p.start + f.count;
+      for (let slot = p.start; slot < end; slot++) {
+        if (this.knocked[slot]) continue;
+        birdPos(_q, slot, p, this.t);
+        const ex = _q.x - center.x, ey = _q.y - center.y, ez = _q.z - center.z;
+        if (ex * ex + ey * ey + ez * ez > r2) continue;
+        const px = _q.x, py = _q.y, pz = _q.z;
+        this.birdVel(f, slot, px, py, pz, _q);
+        this.knockBird(f, slot, px, py, pz, _q.x * 0.35, Math.max(0, _q.y) * 0.3 + 0.5, _q.z * 0.35, 0.08, -1);
+        lx += this.land.x;
+        ly += this.land.y;
+        lz += this.land.z;
+        lt = Math.max(lt, this.land.t);
+        n++;
+      }
+      if (n > 0) {
+        total += n;
+        this.burst(f, center.x, center.y, center.z, 1);
+        if (this.stoneN < STONE_HITS) {
+          const h = this.stoneN++ * 5;
+          this.stoneHits[h] = lx / n;
+          this.stoneHits[h + 1] = ly / n;
+          this.stoneHits[h + 2] = lz / n;
+          this.stoneHits[h + 3] = lt;
+          this.stoneHits[h + 4] = n;
+        }
+      }
+    }
+    return total;
+  }
+
+  /** Stone birds that have landed this frame: chips + dust where the flock's stones came down. */
+  private stoneLandings(): void {
+    for (let i = this.stoneN - 1; i >= 0; i--) {
+      const h = i * 5;
+      if (this.t < this.stoneHits[h + 3]) continue;
+      const n = this.stoneHits[h + 4];
+      _ev.set(this.stoneHits[h], this.stoneHits[h + 1] + 0.2, this.stoneHits[h + 2]);
+      _v.set(0, 3 + Math.min(4, n * 0.2), 0);
+      try {
+        this.ctx.fx.debrisBurst?.({ position: _ev, velocity: _v, count: Math.min(60, 6 + n * 2), size: 0.16, kind: 'panel' });
+        this.ctx.fx.dust(_ev, Math.min(3, 0.6 + n * 0.08));
+      } catch {
+        /* fx busy */
+      }
+      this.ctx.events.emit('animals.knock', { position: _ev, count: n, source: 'petrify' });
+      // swap-remove
+      const last = --this.stoneN * 5;
+      if (h !== last) for (let k = 0; k < 5; k++) this.stoneHits[h + k] = this.stoneHits[last + k];
+    }
   }
 
   /** Startle every flock whose bounds come within radius of center. Returns flocks scattered. */
@@ -801,6 +882,7 @@ export class Birds {
       this.readPlayer(dt);
       for (let i = this.flocks.length - 1; i >= 0; i--) this.stepFlock(this.flocks[i], dt);
       if (this.playerOk) this.strike(this.player, -1);
+      if (this.stoneN) this.stoneLandings();
       this.skyPlanes(dt);
       // retire emptied flocks once their fallen birds faded
       for (let i = this.flocks.length - 1; i >= 0; i--) {
@@ -1041,6 +1123,10 @@ export class Birds {
     }
     this.prev.x -= dx;
     this.prev.z -= dz;
+    for (let i = 0; i < this.stoneN; i++) {
+      this.stoneHits[i * 5] -= dx;
+      this.stoneHits[i * 5 + 2] -= dz;
+    }
     this.writeUniforms();
   }
 

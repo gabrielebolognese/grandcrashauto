@@ -231,6 +231,7 @@ uniform vec4 uFF[${MAXF}];
 uniform vec4 uFG[${MAXF}];
 uniform vec4 uFH[${MAXF}];
 uniform vec3 uPal[20];
+uniform vec3 uStoneCol;
 attribute vec4 aSlot;
 attribute vec4 aKnockA;
 attribute vec4 aKnockB;
@@ -343,6 +344,8 @@ if (aSlot.x > -0.5) {
   float li = float(gl_InstanceID) - B.z;
   bS = B.w * (0.85 + 0.3 * r6);
   float tk = aKnockA.w;
+  // petrified (aSlot.y < 0): a rigid statue that drops like a rock, no flapping, a slow lazy spin, gone on landing (shattered)
+  float stn = step(aSlot.y, -0.5);
   if (tk > 0.0 && t >= tk) {
     float tau = t - tk;
     float tl = aKnockB.w;
@@ -353,18 +356,18 @@ if (aSlot.x > -0.5) {
     bP.y += (9.81 / (kd * kd)) * (1.0 - e) - (9.81 / kd) * tc;
     if (tau < tl) {
       vec3 ax3 = normalize(vec3(r0 - 0.5, r1 - 0.5, r2 - 0.5) + vec3(0.0, 0.0, 0.01));
-      float ang = (5.0 + 9.0 * r3) * tau;
+      float ang = (5.0 + 9.0 * r3) * tau * (1.0 - 0.85 * stn);
       bR = bRotAxis(vec3(1.0, 0.0, 0.0), ax3, ang);
       bU = bRotAxis(vec3(0.0, 1.0, 0.0), ax3, ang);
       bF = bRotAxis(vec3(0.0, 0.0, 1.0), ax3, ang);
-      bFlap = 0.75 * sin(31.0 * tau + r5 * 6.2831853) * exp(-1.1 * tau);
+      bFlap = 0.75 * sin(31.0 * tau + r5 * 6.2831853) * exp(-1.1 * tau) * (1.0 - stn);
     } else {
       float yw = r0 * 6.2831853;
       bF = vec3(sin(yw), 0.0, cos(yw));
       bR = vec3(cos(yw), 0.0, -sin(yw));
       bP.y += 0.03 + 0.02 * B.w;
       bFlap = -0.1;
-      bS *= 1.0 - smoothstep(tl + uLie, tl + uLie + 3.0, tau);
+      bS *= (1.0 - smoothstep(tl + uLie, tl + uLie + 3.0, tau)) * (1.0 - stn);
     }
   } else {
     float air;
@@ -421,7 +424,7 @@ if (aSlot.x > -0.5) {
   bS = max(bS, distance(bP, cameraPosition) * uPixK) * step(0.001, bS);
   int reg = int(aRegion + 0.5);
   vec3 col = uPal[int(kind + 0.5) * 5 + reg] * (0.84 + 0.32 * r6);
-  vBirdCol = mix(col, vec3(0.035, 0.028, 0.022), aSlot.y);
+  vBirdCol = mix(mix(col, vec3(0.035, 0.028, 0.022), max(aSlot.y, 0.0)), uStoneCol * (0.85 + 0.3 * r6), stn);
 }
 vec3 bLp = position;
 float bAx = abs(bLp.x);

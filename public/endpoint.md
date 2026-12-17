@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1109 · 2026-12-17
+Endpoint version: 1110 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2828,6 +2828,9 @@ sun), **gulls** over the coast and on the beaches, **V's of geese**, **pigeons**
 the air when you come, a horn flushes them, a plane / the hero passing within 40 m scatters a flock, explosions and
 huge / nuke shock fronts knock birds out of the sky. **Bird strike:** a plane through a flock rolls 35 % per engine
 that swallowed birds to catch fire (feathers out of the intake, a thump, a short slow-mo); sky-traffic airliners too.
+**Petrify (T2-N13) turns birds to stone too:** the birds in the radius freeze mid-air in the statue's material, drop
+like rocks and burst into chips + dust where they land; the rest of the flock flees. Scene: `animals murmuration 800
+ahead 200; wait 4; petrify ahead 200 r 150 marble`.
 
 | Command | Effect |
 |---|---|
@@ -14456,6 +14459,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1110 · 2026-12-17:** Petrify now catches birds too: the ones in the radius freeze in the statue's material, drop like rocks and burst into chips and dust where they land. Try: animals murmuration 800 ahead 200, then petrify ahead 200 r 150 marble (or F6 at a flock).
 
 - **v1109 · 2026-12-17:** Tab ▸ Become ▸ Machines ▸ Flattener (or Tamper): drive over traffic and it comes out the back as flat full-colour stickers on a mirror-polished road; hold G to uncouple the 1 800 t drum and let it roll, hold Space for VIBRO, and explosions peel the stickers up like leaves. Try: teleport highway; traffic jam; flattener mega; flattener gas 1
 

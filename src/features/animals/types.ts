@@ -122,6 +122,7 @@ export interface AnimalsApi {
   herdPos?(id: number, out: THREE.Vector3): THREE.Vector3 | null;
   // T2 hook (T2-N13-b): petrify. Herd animals within radius of a LOCAL point hold still (pose, mid-air tumble) in
   // the packed sRGB colour hex; unpetrify lets them go (shatter > 0 = thrown at ~shatter m/s). Any hit breaks the stone.
+  // Birds in the radius turn to stone too and drop like rocks, shattering where they land (T5; unpetrify skips them).
   petrify?(center: THREE.Vector3, radius: number, hex: number): number;
   unpetrify?(center: THREE.Vector3, radius: number, shatter?: number): number;
   /** Animals in every herd. */
