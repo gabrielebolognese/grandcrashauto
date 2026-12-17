@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 988 · 2026-12-17
+Endpoint version: 989 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12938,6 +12938,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v989 · 2026-12-17:** The gigafactory hall now has hi-vis line workers walking between stations: hit them and they ragdoll, in HAYWIRE they run for the doors and the robot arms snatch and fling them (giga go; giga haywire on).
 
 - **v988 · 2026-12-17:** Terrain generation now has a dedicated worker for the far horizon landmarks and a fast lane for the coarse cover tiles, so the ground around a teleport arrival no longer waits behind minute-long background jobs. Try it: open the map and teleport far away.
 

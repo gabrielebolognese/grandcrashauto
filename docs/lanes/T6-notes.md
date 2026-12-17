@@ -239,6 +239,51 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrival-boom take) owned the camera → the lab now `director.suspend('crashlab')` from boarding to the end of the
     hold and `cancel()`s a running shot when the payload locks on. The hit itself is still unseen.
   - Still unseen in motion: mach / headon / tower / `lab here`. Read-through only.
+- **T6-N09 Gigafactory** (landed v982 + workers) `src/features/gigafactory/` (feature `gigafactory`, slot postVehicle
+  order 8, `ctx.gigafactory` / `ctx.features.gigafactory` = GigaSystem (IGigafactory in types.ts), events
+  `gigafactory.build|haywire|weld|silo`, config `CONFIG.features.gigafactory`, command `giga …` (aliases gigafactory /
+  factory), agent state, Codex T6-N09, places `gigafactory.city|<id>`, spawnables `gigafactory.plant` (town size) /
+  `gigafactory.frankencar`, playable `gigafactory.frankencar` (Become ▸ Cars), god items World ▸ Gigafactory + Chaos,
+  phone context button `giga.build`, F via the carInteract chain).
+  - `layout.ts` (pure): site frame u = line (entry plate west at −u), v across (+v south). City 640×260: hall
+    u −240..200, line A v −7 (hanging bodies), line B v +7 (customer lane = the ride), 20 stations × 20 m (kinds
+    list), 48 arms (4 per arm station, ±3.5 u stagger, ±6 v from their line), 3 paint booths (stations 10–12), control
+    room (station 6, y 10.5), lift at lineU1+6, deck (roof track) from lineU1+10, exit plateau SE + ramp down −u along
+    v 40..51, silo (u deck.cu+6, v 92, r 12, h 60, 20 levels × 4), press shop NW (4 presses), yard trucks N. Town
+    300×130 (spec said 260×120): 10 stations, 12 arms, 2 presses, no silo / yard.
+  - `Plant.ts`: root group in the site frame (statics vc + wall glass + glow merged, 6 arm InstancedMeshes, hangers,
+    roof/control panes (InstancedMesh, glass), parts InstancedMesh (SLOT: booths 0–14, presses 15–34, lifts 35–36,
+    ride shuttle 37), silo group (frame + glass, pivoted for the lean)). Colliders: one static entry (pad, walls with
+    gaps, pedestals, press shop, deck + banks + ramp, plinth, trucks) + Breakables' own entry (booths, presses, silo;
+    removed + re-added when one breaks).
+  - `Line.ts`: bodies = plain fleet batch slots (3 defs sedan / hatch / coupe2), LOCAL poses written every frame when
+    within animR; look by station (hide mask for doors, F_NOWHEELS before wheels, booth colour). Roll-off → runner
+    (lift, lap, ramp, silo door; far away = straight to a shelf) → silo shelf (80, rotating). Silo cars: st 0 shelf,
+    1 sliding inside, 2 poured (ballistic visual), 3 resting, 4 taken by a live fleet car. Tumblers are LOCAL →
+    `originShift` handled.
+  - `Robots.ts`: IK = yaw + analytic 2-link + wrist pitched BETA down; modes work (weld cycles on line-A bodies;
+    line-B arms swarm the ride car) / haywire: scan (player car, fleet cars, rip a body off its hook → live fleet car,
+    else snatch a worker) → reach → grab (player: `PlayerVehicle.lockTo`, fleet: editorHold + editorPose) → hold →
+    weld (a holding neighbour within ~12 m → `GigaSystem.fuse`) / windup+fling / spray / drop. Arms are D01 300 hp.
+  - `Ride.ts`: lockTo pinned ride on line B, speed profile (slow at swap / paint), camera = rig override (orbit),
+    blockInput + setCinematic, stations (tearPanel, booth paint + curtain particles, repairTyres, SWAP via
+    `control.becomeNow('fleet.<id>')` / vehicle.spawn(order build) / Frankencar), lift, roll onto the deck. Window
+    keydown / pointerdown = skip (fast-forward ×7) after 3 s.
+  - `Franken.ts`: Frankencar = a hidden fleet def `franken<N>_<rand>` built from a recipe (base + weld poses): L0 =
+    base L0 + other bodies' L0 baked in their own paint (part bits → misc, quirks collapsed) + baked wheel units;
+    L1 = all L1s. Flat nose-to-tail welds lend real axles (≤ 6). Colliders = per-body AABBs. Recipes saved in
+    `ctx.save.feature('gigafactory')` {recent, count} (NOT a CarBuild field: decision, keeps CarBuild untouched).
+  - `Breakables.ts`: booths (D01, coloured fireball = F01 blast + tinted glow particles + fuelFire + debris, they
+    chain), presses (stroke 6 s / haywire 2.4 s stamping fleet `crush()` / player crushRoof; destroyed = topple about
+    the south foot), control room (glass, destroyed = HAYWIRE), panes (lift on any damage.hit near the hall, flight in
+    the site frame, glassShards on landing, cap paneFly), silo (hits slide cars inside; D01 death or my ram check
+    ≥ siloRamKmh closing speed → lean about the base edge, glass bursts, pour: ≤ siloLive real fleet cars + tumblers,
+    lands with crush damage along the fall line + a lying collider).
+  - `Workers.ts`: C01 characters (hi-vis + helmet) on walkways v ±(halfW − 9); car hit / blast → C03 ragdoll (owner
+    'char', onReturn puts them back), HAYWIRE = flee to the hall ends.
+  - Garage hook (mine): `Garage.openFactoryOrder(cb)` ("Factory order" mode: Drive = cb({build, defId?, color?}),
+    Back = cb(null)). GigaSystem.openOrder spawns your previous car back on the plate and starts the build.
+  - Smoke (the one run): booted clean, no page errors, but the screenshot caught the teleport warp. NEVER SEEN.
 - **T6-N03 Colossus BW-1** (landed v781 + slice 2) `src/features/colossus/` (feature `colossus`, slot postCamera order 6,
   mode `colossus` by PlayerModes augmentation, `ctx.colossus` / `ctx.features.colossus` = IColossus (types.ts), events
   `colossus.bite|crush|runaway|collapse`, config `CONFIG.features.colossus`, command `colossus …` (agent.ts), deep link
@@ -1163,6 +1208,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- **T6-N09 Gigafactory NEVER SEEN ON SCREEN** (one smoke: boots clean). First live look: `giga go; wait 3` (where did
+  the survey put it? north z ≈ −760 in the smoke; pad skirt height, glass look, arm proportions vs the line), `giga
+  build surprise` (orbit camera inside the hall, lock height on the shuttle (lockLift), panel tearing, booth curtains,
+  the swap via becomeNow while locked, lift + roll onto the deck), `giga haywire on` (grab offsets: the car hangs
+  `drop` 1.25 m under the tool; weld pairing distance; throw feel), `giga silo ram` / `giga silo fall` (lean pivot,
+  pour direction), `giga booth 2` (fireball colours). Ideas: D03 portal frames (columns that buckle), a conveyor you
+  ride on foot, neon-realm factory, worker clipboards / forklifts.
 - **T6-N04 Railbreaker NEVER SEEN ON SCREEN** (typecheck only, no smoke). First live look: `breaker here; breaker gas
   1; wait 5; breaker steer -1 for 2; wait 8` (gantry + boom look vs the arms position ARM_Z / BOOM_Y in geo.ts, ballast
   ribbon colours, sleeper spacing, does the consist follow cleanly, sway sign), `breaker overdrive on` + hard steer

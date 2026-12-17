@@ -15,6 +15,7 @@ import { Line } from './Line';
 import { Robots, type Arm } from './Robots';
 import { Breakables } from './Breakables';
 import { Ride } from './Ride';
+import { Workers } from './Workers';
 import { Frankens, weldPose } from './Franken';
 import type { FrankenRecipe, GigaSiteInfo, IGigafactory, LineOrder, PlantSize } from './types';
 import { gigaCommand } from './agent';
@@ -49,6 +50,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
   readonly robots: Robots;
   readonly breaks: Breakables;
   readonly ride: Ride;
+  readonly workers: Workers;
   readonly frankens: Frankens;
   readonly stats = { builds: 0, haywires: 0, welds: 0, thrown: 0, stamped: 0, poured: 0 };
   /** LINE ORDER (giga order / the garage's factory mode); null = surprise. */
@@ -71,6 +73,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
     this.robots = new Robots(this);
     this.breaks = new Breakables(this);
     this.ride = new Ride(this);
+    this.workers = new Workers(this);
     this.frankens = new Frankens(ctx);
     ctx.gigafactory = this;
   }
@@ -96,6 +99,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
           const dx = input.position.x - p.position.x, dz = input.position.z - p.position.z;
           if (dx * dx + dz * dz > (p.radius + input.radius + 40) ** 2) continue;
           this.breaks.onDamage(p, input);
+          if (input.kind === 'explosion' || input.kind === 'shake') this.workers.blast(p, input.position, input.radius * 2 + 4, Math.min(30, (input.impulse || 10) * 1.2));
           // a rocket / bomb inside the hall = HAYWIRE at once
           if (input.kind === 'explosion' && input.radius >= 3 && p.inHall(input.position.x, input.position.z, 4)) this.haywire(p, true, 'damage');
         }
@@ -381,6 +385,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
           this.line.siteBuilt(p);
           this.robots.siteBuilt(p);
           this.breaks.siteBuilt(p);
+          this.workers.siteBuilt(p);
           p.building = false;
           return true;
         }
@@ -400,6 +405,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
     if (this.ride.plant === p) this.ride.end(false);
     if (!p.built && !p.root) return;
     this.robots.siteGone(p);
+    this.workers.siteGone(p);
     this.breaks.siteGone(p);
     this.line.siteGone(p);
     if (p.staticId >= 0) this.ctx.colliders.remove(p.staticId);
@@ -427,6 +433,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
       this.line.update(p, dt, animate);
       if (animate || h?.on) this.robots.update(p, dt, animate, this.time);
       this.breaks.update(p, dt, animate);
+      this.workers.update(p, dt, animate);
     }
     this.ride.update(dt);
     if (ctx.game.state === 'driving') this.plateCheck();
@@ -672,7 +679,8 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
       w.color = parts[i].color;
       recipe.parts.push(w);
     }
-    const id = this.frankens.make(recipe);
+    const player0 = items.some((h) => h.player);
+    const id = this.frankens.make(recipe, player0);
     // where: between the tool tips, under them
     p.toWorld((a.tx + b.tx) / 2, Math.min(a.ty, b.ty) - 1.6, (a.tz + b.tz) / 2, _p);
     const at = _p.clone();
@@ -857,6 +865,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
     for (const p of [...this.list]) this.unbuild(p);
     this.line.dispose();
     this.robots.dispose();
+    this.workers.dispose();
     this.breaks.dispose();
     if (this.ctx.gigafactory === this) this.ctx.gigafactory = undefined;
   }

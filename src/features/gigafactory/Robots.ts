@@ -420,7 +420,20 @@ export class Robots {
         if (f) best = { player: false, f, drop: 1.4, spin: 0, q: new THREE.Quaternion() };
       }
     }
-    if (!best) return;
+    if (!best) {
+      // a worker in reach: snatched and flung across the hall
+      if (Math.random() < 0.35) {
+        const ang = Math.random() * Math.PI * 2;
+        const sp = 9 + Math.random() * 10;
+        if (sys.workers.snatch(p, _w.x, _w.z, reach, Math.cos(ang) * sp, 7 + Math.random() * 5, Math.sin(ang) * sp)) {
+          p.toWorld(a.spot.u, 3, a.spot.v, _p);
+          clunkSound(ctx, _p, 0.7);
+          sys.stats.thrown++;
+          this.cool(a);
+        }
+      }
+      return;
+    }
     a.held = best;
     a.mode = 'reach';
     a.t = 0;
