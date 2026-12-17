@@ -219,6 +219,14 @@ export class CameraRig implements ICameraRig {
     this.shakeFx.add(intensity, duration);
   }
 
+  // T4 hook (F13): continuous ground vibration (quakes) on the Shake vibration channel, in every view
+  private extVib = 0;
+  private extVibT = 0;
+  vibrate(amount: number, seconds: number): void {
+    this.extVib = amount > 0 ? amount : 0;
+    this.extVibT = seconds;
+  }
+
   /** T8 hook (F01): an fx.blast's shake + FOV kick, called by fx when its boom reaches the camera (d / 343 s). */
   blastShake(trauma: number, duration: number, fovKick: number): void {
     if (this._mode === 'showcase') return;
@@ -691,6 +699,10 @@ export class CameraRig implements ICameraRig {
     else if (this.ovr) vib = 0; // F03: a director lens is not riding the car (full trauma shake, no engine rumble)
     else if (this.active === 'hood') scale = c.hoodShake;
     else if (this.active === 'plane' && this.plane.isMounted && !ctx.planes?.inCockpitSequence) scale = c.planeCockpitShake;
+    if (this.extVibT > 0) { // T4 hook (F13): quake vibration
+      this.extVibT -= dt;
+      vib += this.extVib;
+    }
     this.shakeFx.sample(dt, vib, scale);
     if (this.pushOn) this.stepPush(dt);
     // bullet time: lens tightens slowly as time sinks, releases fast when it snaps back

@@ -760,6 +760,8 @@ export interface IPlayerVehicle extends GameSystem {
   setHitchLoad?(kg: number, z: number): void;
   /** Part 4 (T6 · ASK-T2 rewind): the car's exact state beyond its chassis body (T2-N05, src/replay/rewind/types.ts). */
   readonly rewindable?: import('../replay/rewind/types').IRewindable;
+  /** T4 (F13 sinkholes): drop / restore G.WORLD from the chassis colliders AND the wheel ray filter (reset restores it). */
+  groundless?(on: boolean): void;
 }
 
 // ─────────────────────────────── camera (src/camera) ─────────────────────────────
@@ -771,6 +773,8 @@ export interface ICameraRig extends GameSystem {
   cycleMode(): void;
   setMode(mode: CameraMode): void;
   shake(intensity: number, duration: number): void;
+  /** T4 (F13): continuous ground vibration (quakes): `amount` on the Shake vibration channel (1 = top-speed buzz) for `seconds`. */
+  vibrate?(amount: number, seconds: number): void;
   /** Short orbit around a point (explosion); ends by itself or on skipCinematic(). */
   startCinematic(target: THREE.Vector3, duration: number): void;
   skipCinematic(): void;

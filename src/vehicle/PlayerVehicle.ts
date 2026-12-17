@@ -2816,9 +2816,25 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.ctx.events.emit('vibrate', { pattern: [120, 50, 220] });
   }
 
+  // T4 hook (F13): sinkholes: the car stops touching G.WORLD (chassis + wheel rays) and drops below the street
+  private groundlessOn = false;
+  groundless(on: boolean): void {
+    if (this.groundlessOn === on) return;
+    this.groundlessOn = on;
+    this.wheelGroups = groups(G.ALL, on ? G.PARKED : G.WORLD | G.PARKED);
+    const b = this.chassis;
+    if (!b) return;
+    for (let i = 0, n = b.numColliders(); i < n; i++) {
+      const c = b.collider(i);
+      const g = c ? c.collisionGroups() : 0;
+      if (c && (g >>> 16) & G.PLAYER) c.setCollisionGroups(on ? g & ~G.WORLD : g | G.WORLD);
+    }
+  }
+
   reset(pose?: Pose): void {
     const body = this.chassis;
     if (!this.active || !body || !this.build || !this.visual) return;
+    this.groundless(false); // T4 hook (F13)
     if (this.flipAnim) this.endFlip();
     const p = pose ?? this.ctx.world.findRespawn(this.state.position, this.currentYaw());
     if (!pose && this.build.body === 'cube' && this.build.uncube) {
