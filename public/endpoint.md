@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1096 · 2026-12-17
+Endpoint version: 1097 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -524,6 +524,10 @@ locked or sleeping Windows screen should not stall a long render.
   clockwork, voxel, candy, storm, table, titans, upside-down, eruption rims, eggs…) are searched in the background
   once the arrival has settled; until then they list the previous neighbourhood's spots (still valid, just farther).
   Right after loading, give them ~5 s (`wait 5`) before teleporting to one by id.
+- **Live play may lower detail under heavy load; recordings are always full quality.** The auto quality governor
+  (Z10) trims far crowds, far view, effects, shadows and bloom one step at a time when the frame rate drops; film mode
+  (`gca.film.start()`) restores every knob. `quality auto off` turns it off for live Chrome play; `quality governor`
+  prints its step and log.
 - **Phone presets show fewer people and fragments** (crowds and traffic × 0.5, debris × 0.6, ragdolls × 0.75, a nearer
   far view): film on desktop `medium` (or `high`), never with a phone user agent. `phone` prints the tier in use.
 
@@ -14345,9 +14349,31 @@ Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 3; cam
 the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
 become jet.viper; wait 8`.
 
+### Z10 · Auto quality governor ("Always smooth")
+
+What it is: a quiet controller that keeps live play at the preset's target frame rate (30 / 40 / 55 fps). When the
+frame runs slow for 2 s it lowers one knob, the cheapest to lose first, and decides whether the frame is CPU-bound
+(people, traffic, physics bodies) or GPU-bound (resolution, effects, far view, shadow map, street lights, bloom). When
+there is headroom for 8 s it raises them back in reverse order (at most one step every 3 s). It never toggles
+anything that recompiles shaders, pauses itself for 5 s after a teleport, Become or origin shift, and for 3 s after a
+big blast near the camera (≥ 15 m within 300 m) it only cuts the background: the nuke always gets its full fireball,
+debris and bloom. **Recordings are always full quality**: film mode restores every knob. Settings → Graphics →
+"Auto quality" (on by default); `?debug` shows a chip like `Q −3 (gpu · far view)`, `?perfhud` a `Q-3g` tag.
+
+| Command | What it does |
+|---|---|
+| `quality auto on` / `quality auto off` | the governor on (default) / off (presets only, like before) |
+| `quality governor` (alias `quality gov`) | step (0 = preset, −3 = three knobs lowered), CPU / GPU bound, what is lowered, the last transitions |
+| `quality governor json` | the same as JSON (`gca.perf().governor` in `?agent`) |
+
+Filmable scene: none needed (the recorder runs in film mode, always at full quality). For live Chrome play under a heavy
+load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `quality governor` shows what was trimmed.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1097 · 2026-12-17:** Z10: an auto quality governor keeps live play at the target fps by trimming far crowds, far view, effects, shadow map, street lights and bloom one step at a time (never during a big blast near you, never in recordings). Settings → Graphics → Auto quality; commands quality auto on|off, quality governor.
 
 - **v1096 · 2026-12-17:** Old mountain roads now climb over long highway tunnels: up to 36 stacked hairpins, stone parapets you can burst through (the LEGS counter tracks your tumble), rockfall nets, avalanche galleries, runaway trucks and a valley that echoes. Try: pass go face; pass runaway tanker (or World ▸ Roads ▸ Nearest switchback pass).
 

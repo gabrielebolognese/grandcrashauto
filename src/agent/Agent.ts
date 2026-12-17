@@ -223,7 +223,7 @@ export class Agent implements IAgent, ICommands {
        * ms, draw calls, triangles, per-system ms, bodies, programs, heap); start / stop / reset / show(on) / text().
        * Z02: gca.perf().hitches (newest first) / gca.perf.hitches() / .marks() / .shift() (last origin shift cost).
        */
-      perf: Object.assign(() => ctx.perf.summary(), {
+      perf: Object.assign(() => Object.assign(ctx.perf.summary(), { governor: ctx.quality.governor.json(!!ctx.settings.values.autoQuality) }), { // Z10: + governor log
         start: () => ctx.perf.start(),
         stop: () => ctx.perf.stop(),
         reset: () => {

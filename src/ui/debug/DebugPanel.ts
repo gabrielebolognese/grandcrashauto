@@ -123,7 +123,7 @@ export class DebugPanel {
       `scale ${st.renderScale.toFixed(2)}  × pr ${st.pixelRatio.toFixed(2)}`,
       `npcs ${c.npcs?.activeCount ?? 0}   bodies ${bodies}`,
       `geo ${mem.geometries}  tex ${mem.textures}${heap ? `  heap ${Math.round(heap.usedJSHeapSize / 1e6)}MB` : ''}`,
-      `state ${c.game.state}   q ${c.quality.level}   cam ${c.cameraRig?.mode}`,
+      `state ${c.game.state}   q ${c.quality.level} ${c.quality.governor.chip()}   cam ${c.cameraRig?.mode}`, // Z10 chip "Q −3 (gpu)"
       `car ${v.position.x.toFixed(0)},${v.position.y.toFixed(1)},${v.position.z.toFixed(0)}  ${Math.round(v.speedKmh)} km/h  g${v.gear}`,
       `rpm ${Math.round(v.rpm)}  thr ${c.input.state.throttle.toFixed(1)} brk ${c.input.state.brake.toFixed(1)} str ${c.input.state.steer.toFixed(2)}${c.input.state.handbrake ? ' HB' : ''}`,
       `dev ${c.input.lastDevice}  ${v.exploded ? 'EXPLODED' : v.upsideDown ? 'upside-down' : v.airborne ? 'airborne' : ''}`,

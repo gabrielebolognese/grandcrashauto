@@ -82,6 +82,18 @@ export function installMobileCommands(ctx: GameContext): void {
     (args) => {
       const w = args[0] ?? '';
       if (!w) return phoneText(ctx);
+      // Z10: quality auto on | off = the governor (Settings → Graphics → Auto quality); quality governor [json] = its state
+      if (w === 'auto' && (args[1] === 'on' || args[1] === 'off')) {
+        ctx.settings.set({ autoQuality: args[1] === 'on' });
+        return `auto quality ${args[1]}${args[1] === 'on' ? ' (live play may trim far crowds, view and effects under load; recordings are always full quality)' : ' (presets only)'}`;
+      }
+      if (w === 'governor' || w === 'gov') {
+        const j = ctx.quality.governor.json(!!ctx.settings.values.autoQuality);
+        if (args[1] === 'json') return JSON.stringify(j);
+        const c = Object.entries(j.counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} −${n}`).join(' · ') || 'nothing lowered';
+        const log = j.log.slice(0, 6).map((e) => `  ${e.t.toFixed(1)} s ${e.dir} ${e.knob} → ${e.step} (${e.bound}, ${e.why})`);
+        return [`auto quality ${j.enabled ? 'on' : 'off'} · step ${j.step} · ${j.bound}-bound${j.spectacle ? ' · spectacle (effects protected)' : ''} · ${c} · ${j.transitions} transitions`, ...log].join('\n');
+      }
       if (w === 'auto') {
         ctx.settings.applyPreset(ctx.save.data.detectedQuality ?? ctx.quality.level, false);
         return `quality auto → ${ctx.quality.level}`;
@@ -90,7 +102,7 @@ export function installMobileCommands(ctx: GameContext): void {
       ctx.settings.applyPreset(w as QualityLevel, true);
       return `quality ${ctx.quality.level}${ctx.quality.isMobile ? ' (phone tier)' : ''}`;
     },
-    'quality [low | medium | high | auto] · switch the graphics preset live (same as Settings → Graphics; phones apply the phone multipliers on top). Film on desktop medium or high',
+    'quality [low | medium | high | auto] · switch the graphics preset live (same as Settings → Graphics; phones apply the phone multipliers on top). Film on desktop medium or high. quality auto on | off = the auto quality governor (trims far crowds, view, effects under load; never while filming) · quality governor [json] = its step, bound and log',
   );
 
   registerAgentCommand(

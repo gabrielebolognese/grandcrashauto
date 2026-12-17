@@ -24,11 +24,14 @@ export interface PostProcessor {
   render(dt: number): void;
   setSize(width: number, height: number, pixelRatio: number): void;
   dispose(): void;
+  /** Z10: the governor's post step: skip the costly passes (bloom) but keep the same targets (no recompile). */
+  lite?: boolean;
 }
 
 export interface FrameStats {
   fps: number;
   frameMs: number; // smoothed real frame time
+  jsMs: number; // Z10: smoothed JS time of a frame (fixed steps + update + render submit)
   calls: number;
   triangles: number;
   renderScale: number;
@@ -55,7 +58,7 @@ export class Engine {
   /** Z02-b: the normal frame interval (ms, slow average over frames under 100 ms). */
   paceMs = 1000 / 60;
   frame = 0;
-  readonly stats: FrameStats = { fps: 60, frameMs: 16.7, calls: 0, triangles: 0, renderScale: 1, pixelRatio: 1 };
+  readonly stats: FrameStats = { fps: 60, frameMs: 16.7, jsMs: 4, calls: 0, triangles: 0, renderScale: 1, pixelRatio: 1 };
 
   /** Called every fixed tick (game logic + physics). */
   onFixed: (dt: number) => void = () => {};
@@ -275,8 +278,14 @@ export class Engine {
   }
 
   /** Film mode on/off: frame-exact offline rendering at full resolution (every step = exactly dt of game time). */
+  /** Z10: told when film mode starts / stops (the quality governor restores every knob for recordings). */
+  onFilming: ((on: boolean) => void) | null = null;
+  /** Z10: quality governor's post step (bloom pass skipped). */
+  postLite = false;
+
   setFilming(on: boolean): void {
     this.filming = on;
+    this.onFilming?.(on);
     if (on) this.setRenderScale(1);
     this.last = performance.now();
     this.acc = 0;
@@ -357,8 +366,10 @@ export class Engine {
     this.onUpdate(scaled, alpha, realDt);
     const t2 = timing ? performance.now() : 0;
     if (!this.hidden) this.render(scaled);
+    const tEnd = performance.now();
+    this.stats.jsMs += (tEnd - this.lastTickAt - this.stats.jsMs) * 0.05; // Z10: CPU- vs GPU-bound
     if (timing && perf.enabled) {
-      const t3 = performance.now();
+      const t3 = tEnd;
       perf.frame(Math.max(0, Math.min(5000, rawMs)), t1 - t0, steps, t2 - t1, t3 - t2, this.stats.calls, this.stats.triangles);
     }
   }
@@ -366,7 +377,10 @@ export class Engine {
   render(dt = 0): void {
     tickPools(this.camera); // Z03: InstancedPool uploads / distance bands, right before the frame is drawn
     this.renderer.info.reset();
-    if (this.post && this.view.scene === this.scene) this.post.render(dt);
+    if (this.post && this.view.scene === this.scene) {
+      if (this.post.lite !== this.postLite) this.post.lite = this.postLite;
+      this.post.render(dt);
+    }
     else this.renderer.render(this.view.scene, this.view.camera);
     this.stats.calls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;

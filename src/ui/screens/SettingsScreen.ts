@@ -170,6 +170,7 @@ export class SettingsScreen implements Screen {
       }, (v) => ({ npcDensity: v, qualityUserSet: true })),
       this.slider('Render scale', 'Maximum resolution — lower is faster', 'renderScale', 0.5, 1, 0.05, pct, (v) => ({ renderScale: v, qualityUserSet: true })),
       this.toggle('Dynamic resolution', 'Lowers the resolution when the frame rate drops', 'dynamicResolution'),
+      this.toggle('Auto quality', 'Trims what you won\'t miss (far crowds, horizon, effects) to keep every crash fluid', 'autoQuality'),
       this.toggle(`Battery saver (${CONFIG.quality.batterySaverFps} fps)`, 'Half the frames, cooler phone, longer battery: physics stays smooth', 'batterySaver'),
       this.toggle('Show FPS', null, 'showFps'),
     );

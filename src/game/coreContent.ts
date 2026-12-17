@@ -65,6 +65,18 @@ export function installCoreContent(): void {
     tryIt: 'places',
   });
 
+  // Z10 · auto quality governor
+  registerCodex({
+    id: 'core.autoquality', title: 'Always smooth', category: 'Basics', feature: 'core',
+    pitch: "The game trims what you won't miss to keep every crash fluid: far crowds thin, the horizon pulls in a little, the resolution dips. A big blast near you always keeps its full fireball, and recordings are always full quality.",
+    controls: {
+      pc: 'Settings → Graphics → Auto quality (on by default) · ?debug shows "Q −3 (gpu)"',
+      pad: 'Settings → Graphics → Auto quality',
+      phone: 'Settings → Graphics → Auto quality',
+    },
+    tryIt: 'quality governor',
+  });
+
   // ── bookmarks (G14): each part returns the gca lines that recreate it ──
   registerBookmarkPart('core.time', (ctx) => {
     const h = ctx.env.clockHours;

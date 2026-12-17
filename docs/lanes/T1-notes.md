@@ -726,6 +726,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Next (Z09-r): re-run; expect control ≈ cover-in + stream (ground ~2 s, air ~1 s), stream rises to ~1.5 s, teleport
   .warm 0; if ground stream times out often, raise Streaming groundTimeoutS a little or shrink readyRadius (160 → 96).
 
+- **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
+  `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
+  (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack
+  (`write`, pure, no alloc). Groups: effects / crowd / far / shadow / lights / post (bloom pass skipped via
+  `Engine.postLite` → `PostProcessor.lite`, T1 hook in env/Post.ts) / bodies; GPU ladder skips crowd + bodies, CPU
+  ladder skips pixels; GPU-bound waits while dynamic resolution can still drop; dynRes only raises once the governor
+  is back at 0. Bound: `engine.stats.jsMs` (new smoothed JS ms) > 0.7 × frameMs. Quiet 5 s after originShift /
+  carReset / controlChanged / stateChanged / film end; spectacle 3 s after explosion / planeExplosion / damage.hit
+  r ≥ 15 within 300 m of the camera (effects + post frozen). Film start (`Engine.onFilming`) and Auto quality off reset
+  to 0. Governed steps emit `qualityChanged { governed: true }`: listener audit (2026-12-17) found every handler
+  idempotent or keyed on `level` (unchanged by the governor); env.applyQuality only resizes the shadow map.
+  Commands `quality auto on|off`, `quality governor [json]`, `gca.perf().governor`; chip in ?debug panel + perfhud.
+  Not measured (build-don't-test): the z10 scenario / programsDelta / phone tour acceptance → Z11 full run.
+
 ## Gotchas
 - HEALTH-1025: Input.findClash lets two actions share a pad button when BOTH have `when` gates (plane mode had no
   free pad button: mayday.radio vs spacejump.warpJet on SPECIAL3). Keys still clash strictly.

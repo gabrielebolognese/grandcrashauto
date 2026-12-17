@@ -88,6 +88,11 @@ export const CONFIG = {
     // when r ≥ rumbleR). Scale 1 − d / (r × reach), skipped below minScale; delayed by d / speedOfSound; ≤ 1 per gapMs.
     haptics: { smallR: 8, midR: 40, rumbleR: 120, reach: 30, minScale: 0.1, speedOfSound: 343, gapMs: 250, maxDelayS: 4 },
     dynRes: { upAfter: 4, downAfter: 1.5, step: 0.1, hysteresis: 0.78 },
+    // Z10 auto quality governor (Settings → Graphics → Auto quality): smoothed frame ms > budget × downRatio for
+    // downAfter s → one knob down; < budget × upRatio for upAfter s → one back up; ≥ minGap s between steps; CPU-bound
+    // when JS ms > cpuShare × frame ms; quietS after boot / teleport / Become / origin shift; spectacle window after a
+    // blast ≥ spectacleR m within spectacleDist m of the camera (effects + bloom are not lowered for spectacleS s)
+    governor: { downAfter: 2, upAfter: 8, minGap: 3, downRatio: 1.1, upRatio: 0.75, cpuShare: 0.7, quietS: 5, spectacleS: 3, spectacleR: 15, spectacleDist: 300 },
     presets: {
       low: {
         pixelRatioCap: 1.0, renderScaleMin: 0.6, targetFps: 30,

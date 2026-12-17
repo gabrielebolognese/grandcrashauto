@@ -5,6 +5,7 @@ import type { GameEvents } from './events';
 import type { SaveStore } from './Save';
 import type { SettingsStore } from './Settings';
 import { gpuMemory } from './gpuMemory';
+import { Governor } from './Governor';
 
 /**
  * Quality presets, first-launch auto-detection (GPU tier + 3 s frame probe) and dynamic resolution (spec §4).
@@ -20,8 +21,12 @@ export const isMobileDevice = (): boolean =>
 
 export class Quality {
   level: QualityLevel = 'medium';
-  /** Effective preset values (preset + user overrides). Treat as read-only. */
+  /** Effective preset values (preset + user overrides + Z10 governor steps). Treat as read-only. */
   current: QualityPreset = { ...CONFIG.quality.presets.medium };
+  /** Z10: the ungoverned values (preset + user overrides + phone tier): the governor's ceiling. */
+  base: QualityPreset = { ...CONFIG.quality.presets.medium };
+  /** Z10: auto quality governor (Settings → Graphics → Auto quality). */
+  readonly governor = new Governor();
   readonly isMobile = isMobileDevice();
   gpuName = 'unknown';
 
@@ -49,9 +54,35 @@ export class Quality {
     private events: EventBus<GameEvents>,
   ) {
     events.on('settingsChanged', ({ keys }) => {
-      if (keys.some((k) => ['quality', 'shadows', 'bloom', 'npcDensity', 'renderScale', 'dynamicResolution', 'postFx'].includes(k))) this.applyFromSettings();
+      if (keys.some((k) => ['quality', 'shadows', 'bloom', 'npcDensity', 'renderScale', 'dynamicResolution', 'postFx'].includes(k))) {
+        this.governor.reset('settings');
+        this.applyFromSettings();
+      }
       if (keys.includes('batterySaver')) this.applyBatterySaver();
+      if (keys.includes('autoQuality') && !this.settings.values.autoQuality) this.resetGovernor('auto quality off');
     });
+    // Z10: streaming spikes after a teleport / Become / origin shift / state change are not the device's pace
+    const gcfg = () => CONFIG.quality.governor;
+    const quiet = () => this.governor.quiet(gcfg().quietS);
+    events.on('originShift', quiet);
+    events.on('carReset', quiet);
+    events.on('controlChanged', quiet);
+    events.on('stateChanged', quiet);
+    // Z10 spectacle priority: a big blast near the camera keeps its full effects for spectacleS
+    const blast = (p: { x: number; y: number; z: number }, r: number) => {
+      const c = gcfg();
+      if (!(r >= c.spectacleR)) return;
+      const cam = this.engine.camera.position;
+      const dx = p.x - cam.x, dy = p.y - cam.y, dz = p.z - cam.z;
+      if (dx * dx + dy * dy + dz * dz <= c.spectacleDist * c.spectacleDist) this.governor.onSpectacle();
+    };
+    events.on('explosion', (e) => blast(e.position, e.radius));
+    events.on('planeExplosion', (e) => !e.replay && blast(e.position, e.radius));
+    events.on('damage.hit', (e) => blast(e.input.position, e.input.radius));
+    engine.onFilming = (on) => {
+      if (on) this.resetGovernor('film');
+      else this.governor.quiet(gcfg().quietS); // film frames are not the live pace
+    };
   }
 
   /** Initial level before the renderer exists (decides antialias). */
@@ -150,6 +181,10 @@ export class Quality {
     // Z07 memory guard steps (phones over the GPU budget): smaller sun shadow map, then a smaller impostor atlas
     if (this.memoryDrops >= 1) this.current.shadowMapSize = Math.min(this.current.shadowMapSize, 512);
     if (this.memoryDrops >= 2) this.current.impostorAtlasSize = Math.max(256, Math.min(this.current.impostorAtlasSize, 1024) >> 1);
+    // Z10: the ungoverned copy is the governor's ceiling; current = base with the governor's steps on top
+    this.base = { ...this.current };
+    this.governor.write(this.base, this.current);
+    this.engine.postLite = this.governor.postLite;
     this.engine.setPixelRatioCap(cap);
     this.dynScale = Math.min(this.dynScale, s.renderScale);
     this.engine.setRenderScale(s.dynamicResolution ? this.dynScale : s.renderScale);
@@ -180,7 +215,28 @@ export class Quality {
     this.applyFromSettings();
   }
 
-  /** Per-frame: runs the first-launch probe and the dynamic resolution controller. */
+  /** Z10: back to step 0 (film mode, Auto quality off): every knob at its preset value again. */
+  resetGovernor(why: string): void {
+    if (!this.governor.reset(why)) return;
+    this.applyGoverned();
+  }
+
+  /** Z10: rewrite the governed knobs from base + steps and tell listeners (governed: heavy rebuilds may skip it). */
+  private applyGoverned(): void {
+    this.governor.write(this.base, this.current);
+    this.engine.postLite = this.governor.postLite;
+    this.events.emit('qualityChanged', { level: this.level, governed: true });
+  }
+
+  /** Z10: one governor tick (after dynamic resolution, which is its ladder step 1). */
+  private govern(realDt: number, budget: number): void {
+    if (!this.settings.values.autoQuality) return;
+    const st = this.engine.stats;
+    const dynLeft = this.settings.values.dynamicResolution && this.dynScale > this.current.renderScaleMin + 1e-3;
+    if (this.governor.update(realDt, st.frameMs, st.jsMs, budget, dynLeft, this.base)) this.applyGoverned();
+  }
+
+  /** Per-frame: runs the first-launch probe, the dynamic resolution controller and the Z10 governor. */
   update(realDt: number, simulating: boolean): void {
     const ms = realDt * 1000;
     this.memoryGuard(realDt);
@@ -199,10 +255,12 @@ export class Quality {
       return;
     }
     const s = this.settings.values;
-    if (!s.dynamicResolution || !simulating) return;
+    if (!simulating) return;
     // Z07: under the battery saver's frame cap every frame takes ≥ minFrameMs by design: judge against the cap
     const floor = this.engine.minFrameMs;
     const budget = Math.max(1000 / this.current.targetFps, floor * 1.2);
+    this.govern(realDt, budget);
+    if (!s.dynamicResolution) return;
     const fastBelow = floor > 0 ? floor * 1.06 : budget * CONFIG.quality.dynRes.hysteresis;
     const frameMs = this.engine.stats.frameMs;
     const dr = CONFIG.quality.dynRes;
@@ -220,7 +278,8 @@ export class Quality {
       this.dynScale = Math.max(this.current.renderScaleMin, this.dynScale - dr.step);
       this.engine.setRenderScale(this.dynScale);
       this.slowT = 0;
-    } else if (this.fastT > dr.upAfter && this.dynScale < s.renderScale) {
+    } else if (this.fastT > dr.upAfter && this.dynScale < s.renderScale && this.governor.step === 0) {
+      // Z10: reverse order: the governor's knobs come back before the resolution
       this.dynScale = Math.min(s.renderScale, this.dynScale + dr.step * 0.5);
       this.engine.setRenderScale(this.dynScale);
       this.fastT = 0;

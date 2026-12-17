@@ -16,6 +16,7 @@ export interface Settings {
   dynamicResolution: boolean;
   timeOfDay: 'day' | 'sunset' | 'night';
   showFps: boolean;
+  autoQuality: boolean; // Z10: the governor trims far crowds / view / effects to hold the target fps (off = presets only)
   batterySaver: boolean; // Z07: render at most CONFIG.quality.batterySaverFps (30) frames per second; physics stays 60 Hz
   // controls
   steeringMode: 'slider' | 'buttons' | 'tilt';
@@ -62,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeOfDay: 'day',
   showFps: false,
   batterySaver: false,
+  autoQuality: true,
   steeringMode: 'slider',
   leftHanded: false,
   controlsScale: 1,

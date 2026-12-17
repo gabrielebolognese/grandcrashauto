@@ -137,6 +137,8 @@ export class PerfHud {
       }
     }
     g.fillStyle = calls > 150 && this.ctx.quality.isMobile ? '#ffb1a6' : '#cfe6f0';
-    g.fillText(`${Math.round(calls)} dc  ${(tris / 1000).toFixed(0)}k tri  ${this.ctx.quality.level[0]}`, 4, 11);
+    const gov = this.ctx.quality.governor; // Z10: governor step + bound, e.g. "Q−3g"
+    const q = gov.step < 0 ? ` Q${gov.step}${gov.bound[0]}` : '';
+    g.fillText(`${Math.round(calls)} dc  ${(tris / 1000).toFixed(0)}k tri  ${this.ctx.quality.level[0]}${q}`, 4, 11);
   }
 }

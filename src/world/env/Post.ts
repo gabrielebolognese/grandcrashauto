@@ -135,7 +135,11 @@ export class BloomPost implements PostProcessor {
     this.turbo.uniforms.uAberr.value = aberr;
   }
 
+  /** T1 hook (Z10): the quality governor's post step skips the bloom pass (same target, no recompile). */
+  lite = false;
+
   render(dt: number): void {
+    this.bloom.enabled = !this.lite; // T1 hook (Z10)
     this.composer.render(dt);
   }
 
