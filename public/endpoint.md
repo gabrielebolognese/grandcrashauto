@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 678 · 2026-12-17
+Endpoint version: 679 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -790,7 +790,9 @@ blazing stars and the Milky Way at night, drifting dust motes. Weather: mostly c
 
 - **Arch Gauntlet**: chains of **3–5 stone arches in one canyon reach** (150–420 m openings, 380–650 m apart; every one
   breakable). Thread them all with anything you control: each arch passed pops a counter (`🌉 Arch Gauntlet 2/5 · 6.1 s`),
-  the last one drops into slow-mo and the run is timed — your best time is kept.
+  the last one drops into slow-mo and the run is timed — your best time is kept. Every arch (gauntlets and single
+  ones) stands on the skyline as a hazy silhouette up to 24 km away, so from altitude you can pick out a gauntlet's
+  chain of arches and dive for it.
 - **Salt basins**: blinding white crust 6–25 km across (raised polygon cracks), a **dead-straight road** down the middle
   (white edge lines, dashed yellow centre; at midday a **mirage** shimmers on the asphalt ahead of a driver, watery pools
 of sky that recede as you close in) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
@@ -9026,6 +9028,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v679 · 2026-12-17:** Desert arches (and the Arch Gauntlet chains) now show as hazy silhouettes on the horizon up to 24 km away: climb over the red desert and pick out a gauntlet to dive for ('gauntlet fly').
 
 - **v678 · 2026-12-17:** Groundwork for the rocket launch site: its pads will sit in the red desert and salt flats but never on a salt basin or open-pit mine. Nothing new to see yet.
 

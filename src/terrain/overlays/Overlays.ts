@@ -27,6 +27,18 @@ const DRAW_MAX = 4;
 /** B05: gauntlet arches drawn on top of the DRAW_MAX ordinary ones (within GAUNTLET_DRAW m of the camera). */
 const GAUNTLET_MAX = 5;
 const GAUNTLET_DRAW = 7000;
+/** B05-b: far silhouettes (W04 far band: haze + horizon squash) of every known arch beyond the drawn ones. */
+const FAR_R = 24000;
+/** rise / span of the silhouette buckets (one far model each, scale = span). */
+const FAR_ASPECT = [0.5, 0.66, 0.82];
+const FAR_MAX = 60;
+interface FarEntry {
+  ax: number;
+  ay: number;
+  az: number;
+  yaw: number;
+  scale: number;
+}
 
 interface Piece {
   mesh: THREE.Mesh;
@@ -99,13 +111,20 @@ export class Overlays {
   private pending: number[] = [];
   /** B05: gauntlet cells still to compute (same packing as `pending`, 9 km cells). */
   private pendingG: number[] = [];
+  /** B05-b: far silhouettes: arch / gauntlet cells still to compute beyond the draw range, the far model handles. */
+  private pendingFar: number[] = [];
+  private pendingGFar: number[] = [];
+  private farH: (import('../giants/Giants').FarModelHandle | null)[] | null = null;
+  private farLists: FarEntry[][] = FAR_ASPECT.map(() => []);
+  private farKey = '';
+  private farDirty = true;
   private frame = 0;
   private lastX = NaN;
   private lastZ = NaN;
   private offs: (() => void)[] = [];
   private hidden = false;
   private slowT = 0;
-  readonly stats = { cells: 0, near: 0, drawn: 0, colliders: 0, collapsed: 0, pending: 0, gauntlet: 0 };
+  readonly stats = { cells: 0, near: 0, drawn: 0, colliders: 0, collapsed: 0, pending: 0, gauntlet: 0, far: 0 };
   /** Boulder fields on every steep slope (blasts / crashes / quakes within 80 m let them go). */
   readonly rockfall: Rockfall;
   /** Cave mouths cut into the canyon walls: their rock roofs (the slot itself is in the heightfield). */
@@ -218,6 +237,7 @@ export class Overlays {
       this.lastX = camAx;
       this.lastZ = camAz;
       this.collect(camAx, camAz, C.archDrawDist);
+      this.collectFar(camAx, camAz);
     }
     // missing cells: a few per frame (each ≤ ~0.3 ms)
     if (this.pending.length) {
@@ -232,6 +252,18 @@ export class Overlays {
       const k = this.pendingG.pop()!;
       gauntletAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
       if (!this.pendingG.length) this.lastX = NaN;
+    } else if (this.pendingFar.length) {
+      // B05-b: far silhouettes: ordinary cells beyond the draw range (≤ 0.5 ms per frame)
+      const t0 = performance.now();
+      while (this.pendingFar.length && performance.now() - t0 < 0.5) {
+        const k = this.pendingFar.pop()!;
+        if (archAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768)) this.farDirty = true;
+      }
+      if (!this.pendingFar.length && this.farDirty) this.lastX = NaN;
+    } else if (this.pendingGFar.length && this.frame % 3 === 0) {
+      const k = this.pendingGFar.pop()!;
+      if (gauntletAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768)) this.farDirty = true;
+      if (!this.pendingGFar.length && this.farDirty) this.lastX = NaN;
     }
     this.stats.pending = this.pending.length;
     this.sync(focusAx, focusAz, C.archColliderDist);
@@ -298,6 +330,99 @@ export class Overlays {
     this.stats.gauntlet = gBest ? gBest.length : 0;
     this.stats.cells = cells;
     this.stats.near = near.length;
+  }
+
+  /**
+   * B05-b: far silhouettes. Every known arch within FAR_R that is not drawn for real (the near list) and not broken
+   * becomes an instance of a low-poly arch in the W04 far band (hazed, squashed onto the horizon like the giants), so a
+   * gauntlet's chain of arches stands on the skyline long before the real ones build. Missing cells are queued
+   * (pendingFar / pendingGFar, computed after the near work). Rebuilt with the near list (every 30 frames / 250 m).
+   */
+  private collectFar(cx: number, cz: number): void {
+    this.pendingFar.length = 0;
+    this.pendingGFar.length = 0;
+    const g = this.ctx.terrain?.giants;
+    if (!g || !CONFIG.terrain.relief.archFar) {
+      this.setFar(false);
+      return;
+    }
+    const lists = this.farLists;
+    for (const l of lists) l.length = 0;
+    let n = 0;
+    const r = FAR_R * (this.ctx.quality.level === 'low' ? 0.6 : 1);
+    const r2 = r * r;
+    const push = (a: ArchSite) => {
+      if (n >= FAR_MAX || this.broken.has(a.id) || this.near.includes(a)) return;
+      const d2 = (a.ax - cx) ** 2 + (a.az - cz) ** 2;
+      if (d2 > r2) return;
+      const asp = a.rise / a.span;
+      let b = 0;
+      for (let k = 1; k < FAR_ASPECT.length; k++) if (Math.abs(FAR_ASPECT[k] - asp) < Math.abs(FAR_ASPECT[b] - asp)) b = k;
+      lists[b].push({ ax: a.ax, ay: a.floorY + (a.hA + a.hB - 2 * a.floorY) * 0.25, az: a.az, yaw: Math.atan2(-a.uz, a.ux), scale: a.span });
+      n++;
+    };
+    const i0 = Math.floor((cx - r) / ARCH_CELL), i1 = Math.floor((cx + r) / ARCH_CELL);
+    const j0 = Math.floor((cz - r) / ARCH_CELL), j1 = Math.floor((cz + r) / ARCH_CELL);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const mx = (i + 0.5) * ARCH_CELL - cx, mz = (j + 0.5) * ARCH_CELL - cz;
+        if (mx * mx + mz * mz > (r + ARCH_CELL) ** 2) continue;
+        const c = archCached(i, j);
+        if (c === undefined) this.pendingFar.push((i + 32768) * 65536 + (j + 32768));
+        else if (c) push(c);
+      }
+    }
+    for (let j = Math.floor((cz - r) / GAUNTLET_CELL); j <= Math.floor((cz + r) / GAUNTLET_CELL); j++) {
+      for (let i = Math.floor((cx - r) / GAUNTLET_CELL); i <= Math.floor((cx + r) / GAUNTLET_CELL); i++) {
+        const c = gauntletCached(i, j);
+        if (c === undefined) this.pendingGFar.push((i + 32768) * 65536 + (j + 32768));
+        else if (c) for (const a of c.arches) push(a);
+      }
+    }
+    // nearest cells first (popped from the end)
+    const far = (k: number, cell: number) => {
+      const x = (Math.floor(k / 65536) - 32768 + 0.5) * cell - cx;
+      const z = ((k % 65536) - 32768 + 0.5) * cell - cz;
+      return x * x + z * z;
+    };
+    if (this.pendingFar.length > 1) this.pendingFar.sort((a, b) => far(b, ARCH_CELL) - far(a, ARCH_CELL));
+    if (this.pendingGFar.length > 1) this.pendingGFar.sort((a, b) => far(b, GAUNTLET_CELL) - far(a, GAUNTLET_CELL));
+    this.stats.far = n;
+    // only hand the lists over when they changed (the handle rewrites its instances)
+    let key = '';
+    for (const l of lists) {
+      key += `${l.length}|`;
+      for (const e of l) key += `${Math.round(e.ax)},${Math.round(e.az)};`;
+    }
+    if (key === this.farKey && !this.farDirty) return;
+    this.farKey = key;
+    this.farDirty = false;
+    this.setFar(true);
+  }
+
+  private setFar(on: boolean): void {
+    if (!on) {
+      if (this.farH && this.farKey !== '') for (const h of this.farH) h?.set([]);
+      this.farKey = '';
+      this.stats.far = 0;
+      return;
+    }
+    const g = this.ctx.terrain?.giants;
+    if (!g) return;
+    if (!this.farH) {
+      this.farH = FAR_ASPECT.map((asp, k) => {
+        try {
+          const geo = farArchGeometry(asp);
+          const h = g.registerFarModel(`terrain.archFar${k}`, geo);
+          geo.dispose();
+          return h;
+        } catch (err) {
+          console.warn('[overlays] far arch model failed', err);
+          return null;
+        }
+      });
+    }
+    for (let k = 0; k < this.farH.length; k++) this.farH[k]?.set(this.farLists[k]);
   }
 
   private rtOf(a: ArchSite): ArchRT {
@@ -644,6 +769,7 @@ export class Overlays {
     this.rockfall.setHidden(on);
     this.caves.setHidden(on);
     this.ledges.setHidden(on);
+    if (on) this.setFar(false);
     if (on) {
       for (const rt of this.rts.values()) this.dropRT(rt);
       this.rts.clear();
@@ -660,6 +786,33 @@ export class Overlays {
     this.ledges.dispose();
     for (const rt of this.rts.values()) this.dropRT(rt);
     this.rts.clear();
+    if (this.farH) for (const h of this.farH) h?.dispose();
+    this.farH = null;
     if (this.slowT > 0) this.ctx.game.holdTimeScale('terrain.arch', null);
   }
+}
+
+/**
+ * B05-b: a low-poly arch of span 1 (the far silhouette: a few hundred triangles, rock tints paler toward the crown)
+ * with rise / span `aspect`; the legs dive below 0 into the canyon walls.
+ */
+function farArchGeometry(aspect: number): THREE.BufferGeometry {
+  const site: ArchSite = { id: 'far', key: 0, ax: 0, az: 0, ux: 1, uz: 0, span: 1, rise: aspect, thick: 0.1, width: 0.12, floorY: 0, hA: 0.06, hB: 0.06, depth: 2, seed: 1234 };
+  const ag = buildArch(site, 0.3);
+  for (const p of ag.pieces) p.dispose();
+  const g = ag.merged;
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const col = new Float32Array(pos.count * 3);
+  const lo = new THREE.Color(ROCK);
+  const hi = new THREE.Color(0xd98a5a);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, pos.getY(i) / (aspect + 0.1)));
+    c.copy(lo).lerp(hi, t * 0.6);
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
 }

@@ -2149,6 +2149,7 @@ export const CONFIG = {
     // W06 · terrain at real scale: overlays (stone arches over the desert canyons) + rockfall on steep slopes
     relief: {
       archDrawDist: 9000, // m: the ≤ 4 nearest arches within this are drawn
+      archFar: true, // B05-b: every other known arch within 24 km (low: 14 km) stands on the skyline as a W04 far silhouette
       archColliderDist: 1200, // m (beyond the span's half) from the focus: trimesh collider + D01 destructible
       archHp: 30000, // keystone HP: the span collapses in 3 pieces
       rockfall: {
