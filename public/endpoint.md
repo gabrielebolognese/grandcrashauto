@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1193 · 2026-12-17
+Endpoint version: 1194 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1328,10 +1328,24 @@ Filmable scenes:
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
 
-### B10-b · Swamp extras: airboats, rusted water towers
+### B10-b · Swamp extras: airboats, lift bridges, rusted water towers, far riverboats
 
-What it is: the bayou's working kit. **Airboats** you can drive (every bayou village has 2–3 tied up at its jetties)
-and the swamp's **rusted water towers** (W05 landmark `rustyWaterTower`, replaces the standard tower in the swamp).
+What it is: the bayou's working kit. **Airboats** you can drive (every bayou village has 2–3 tied up at its jetties),
+**lift bridges** over the wide bayous, the swamp's **rusted water towers** (W05 landmark `rustyWaterTower`, replaces
+the standard tower in the swamp), and **far silhouettes** of the sunken riverboats and lift bridges (W05 proxy
+landmarks `swampRiverboat` / `liftBridge`: seen from kilometres away, swapped for the real thing within ~1.5 km; when
+you wreck the real one it joins the ruin log).
+
+- **Lift bridge** (one per ~7 km of swamp, where a wide bayou runs): two rust-streaked steel towers on the banks, red
+  lights on top, an operator's cabin, a 50–180 m truss span on cables that **rises 30 m in ~10 s** while the concrete
+  counterweights sink in the towers (lights flash while it moves), plank approaches down to the banks. Cars cross it
+  when it is down; drive onto the span and raise it with you on it (🔔 context button within ~260 m, or
+  `liftbridge raise`), then drive off the end. **It lifts by itself for your airboat** (or a ship) heading for the
+  crossing and comes down 10 s after you passed. Each tower is a D01 structure (2,600 hp: rockets, bombs, a jet):
+  destroyed, it **topples sideways into the bayou** (explosion, splashes all along where it lands, crush damage, slow-mo
+  when you are near), its counterweight plunges, and that end of the span **drops: raised, the span becomes a steep
+  RAMP from up to 30 m down into the water** (airboat up it at full noise). Both towers down, or the span destroyed:
+  the span crashes flat into the bayou. Restored with the world (`cleanup`).
 
 - **Airboat** (mode `airboat`, Become → Ships → Bayou airboat): a flat aluminium hull pushed by a caged aircraft fan,
   steered by twin rudders in its wash, the driver up on the high seat. Floats on any water (swamp wetland, rivers,
@@ -1351,6 +1365,11 @@ Controls: W fan · S a little reverse · A / D rudders · Shift full noise · mo
 R reset. Pad: left stick up = fan, sideways = rudders, BOOST, INTERACT. Phone: move stick, 💨 FULL, 🚶 STEP OFF.
 
 Commands:
+- `liftbridge [go [boat|foot|hero|air]|info|raise [s]|lower|toggle|blow [a|b|both]]` (alias `lift`) — go = on the
+  bank-A approach in a car, looking along the span (`liftbridge go boat` = in an airboat 140 m down the bayou, heading
+  for it: it lifts for you) · raise (stays up s seconds, default 30) · lower · toggle · blow a / b / both = a tower
+  goes over (`liftbridge raise; wait 11; liftbridge blow a` = the ramp). Places: Teleport → Biomes → Lift bridge
+  (while you are in the swamp). Target word `liftbridge` / `lift`.
 - `airboat go` — teleport onto the bayou in front of the nearest bayou village and drive an airboat.
 - `airboat here` — an airboat under you, anywhere (water or land).
 - `airboat board` — take the nearest parked airboat (jetty or the one you left).
@@ -1358,7 +1377,10 @@ Commands:
   wrecks, people blown away, km driven (also `gca.json().features.airboat`).
 - `landmarks` / `landmark go` near the swamp list and reach the rusted water towers.
 
-Filmable scene: `time 19:30; weather clear; airboat go; wait 1; hold moveY 1 4` — the fan spools up, mist rooster-tails off
+Filmable scenes: `liftbridge go boat; wait 1; hold moveY 1 8` — the bridge lifts as your airboat races for it and you
+pass under the raised span; `liftbridge go; liftbridge raise; wait 11; liftbridge blow a` — a tower crashes into the
+bayou and the span swings down into a ramp.
+Also: `time 19:30; weather clear; airboat go; wait 1; hold moveY 1 4` — the fan spools up, mist rooster-tails off
 the wash and the hull skims away across the dark bayou between the cypresses; then `gasflash` behind it for a fire
 sheet chasing the boat.
 
@@ -15575,6 +15597,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1194 · 2026-12-17:** Lift bridges cross the swamp's wide bayous: the 30 m truss span rises by itself for your airboat (or with the 🔔 button / 'liftbridge raise' with you on it); blow a tower ('liftbridge blow a') and it topples into the bayou while the span swings down into a ramp. Sunken riverboats and lift bridges now show on the horizon from kilometres away.
 
 - **v1193 · 2026-12-17:** Integration health check: desktop and phone boot, drive, explode and reset with no errors; endpoint and command docs coherent. Nothing new to try.
 

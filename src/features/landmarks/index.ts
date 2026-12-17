@@ -224,7 +224,7 @@ function landmarkCmd(args: string[], _raw: string, ctx: GameContext): string {
     // W05-b: structure proxies break through their own module (the real thing is built within a few km)
     const px = t.live.meta.type.proxy;
     if (px) {
-      const how = px === 'arch' ? 'arch go; arch collapse' : px === 'garden' ? 'pillars go; pillars topple' : 'ropebridge go; ropebridge cut';
+      const how = px === 'arch' ? 'arch go; arch collapse' : px === 'garden' ? 'pillars go; pillars topple' : px === 'riverboat' ? 'riverboat go; riverboat blast' : px === 'liftbridge' ? 'liftbridge go; liftbridge blow' : 'ropebridge go; ropebridge cut';
       return `${t.icon} ${t.name} is a ${t.label.toLowerCase()} built where you are: "${how}" brings it down (it joins the ruin log)`;
     }
     const DIRS: Record<string, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0], ne: [0.7071, -0.7071], nw: [-0.7071, -0.7071], se: [0.7071, 0.7071], sw: [-0.7071, 0.7071], north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };

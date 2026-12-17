@@ -85,6 +85,9 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     T({ id: 'grandCypress', model: 'lm.grandCypress', label: 'Grandfather cypress', noun: 'Grandfather', icon: '🌳', rings: [1, 2], radius: 24, slope: 0.3, rule: { hp: 9000 } }),
     // B10-b: the swamp's rusted, leaning water tower (appended: old indices / ids unchanged)
     T({ id: 'rustyWaterTower', model: 'lm.rustyWaterTower', label: 'Rusted water tower', noun: 'Tank', icon: '🚰', rings: [1, 2], radius: 30, slope: 0.3, rule: { hp: 8000, glow: 0xff3020 } }),
+    // B10-b: far silhouettes of the swamp's own sites (riverboat: 60 m wreck; lift bridge: towers + raised span)
+    T({ id: 'swampRiverboat', model: 'lm.swampRiverboat', label: 'Sunken riverboat', noun: 'Wreck', icon: '⛴️', rings: [1, 2], radius: 34, water: true, waterOnly: true, proxy: 'riverboat', rule: { collider: 'none', breaks: 'none', glow: 0xffc870, proxyHide: 1550 } }),
+    T({ id: 'liftBridge', model: 'lm.liftBridge', label: 'Lift bridge', noun: 'Lift', icon: '🌉', rings: [1, 2], radius: 60, spans: true, proxy: 'liftbridge', rule: { collider: 'none', breaks: 'none', glow: 0xff3020, proxyHide: 1450 } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));

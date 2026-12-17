@@ -653,6 +653,57 @@ function rustyWaterTower(): GiantModel {
   };
 }
 
+/** B10-b · far silhouette of a sunken riverboat (the live one: src/features/biome-swamp/boat.ts, same frame: origin
+ *  3.4 m under the water, bow +Z). No colliders, hidden within `proxyHide`. */
+function swampRiverboat(): GiantModel {
+  const WHITE = 0xd8d2c4;
+  const HULL = 0x5e3428;
+  const parts: GiantPart[] = [
+    box([0, 2, -3], [14, 4, 50], HULL),
+    box([0, 2, 21], [9.9, 3.96, 9.9], HULL, { yaw: Math.PI / 4 }),
+    box([0, 5.95, -4], [11, 3.2, 34], WHITE),
+    box([0, 7.65, -3], [13.6, 0.3, 42], 0xb8b2a6),
+    box([0, 9.15, -6], [9.5, 2.8, 26], WHITE),
+    box([0, 11.95, -4], [7, 2.4, 12], WHITE),
+    box([0, 14.2, 4], [4, 2.4, 4], WHITE),
+    tube([-2.4, 12, 8], [-2.4, 21, 8], 0.9, 0.9, 0x2a2624, { seg: 6 }),
+    tube([2.4, 12, 8], [2.4, 21, 8], 0.9, 0.9, 0x2a2624, { seg: 6 }),
+    torus([0, 4.5, -32], 5.2, 0.6, 0xa84a3a, { seg: 12 }),
+    box([0, 4.5, -32], [10, 1, 1], 0xa84a3a, { minor: true }),
+    box([0, 4.5, -32], [1, 10, 1], 0xa84a3a, { minor: true }),
+    blob([0, 14, 4], [0.8, 0.8, 0.8], 0xffc870, { glow: 1, col: false, seg: 0 }),
+  ];
+  return { height: 22, radius: 30, parts, glowAt: [0, 14, 4], glowColor: 0xffc870, glowSize: 10, material: 'wood', surface: 'wood', lieDrop: 2 };
+}
+
+/** B10-b · far silhouette of a bayou lift bridge (live: src/features/biome-swamp/liftbridge.ts): two steel towers
+ *  84 m apart at scale 1, the truss span raised between them, counterweights down, low approaches on the banks. Span
+ *  axis = +X. Scale = (gap + 8) / 80. */
+function liftBridge(): GiantModel {
+  const STEEL = 0x6e7a72;
+  const RUSTY = 0x7a5a48;
+  const parts: GiantPart[] = [];
+  for (const sx of [-1, 1]) {
+    const x = sx * 44;
+    for (const z of [-5.5, 5.5]) parts.push(tube([x, -1, z], [x, 50, z], 1.1, 0.9, STEEL, { seg: 4 }));
+    for (const y of [10, 24, 38]) {
+      parts.push(tube([x, y, -5.5], [x, y + 12, 5.5], 0.35, 0.35, RUSTY, { seg: 3, minor: true, col: false }));
+      parts.push(tube([x, y, 5.5], [x, y + 12, -5.5], 0.35, 0.35, RUSTY, { seg: 3, minor: true, col: false }));
+    }
+    parts.push(box([x, 52, 0], [7, 5, 14], 0x8a8478));
+    parts.push(tube([x, 55, -6], [x, 55, 6], 2.2, 2.2, 0x3a3a3a, { seg: 8, minor: true, col: false }));
+    parts.push(box([x, 7, 0], [4, 6, 8], 0x5a5a58));
+    parts.push(box([x + sx * 22, 1.6, 0], [38, 1, 8.5], 0x9a948a));
+    parts.push(blob([x, 55.5, 0], [0.9, 0.9, 0.9], 0xff3020, { glow: 1, col: false, seg: 0 }));
+  }
+  parts.push(box([0, 37, 0], [84, 1.2, 9], 0x9a948a));
+  for (const z of [-4.6, 4.6]) {
+    parts.push(box([0, 42, z], [80, 0.6, 0.5], STEEL));
+    for (let k = -4; k <= 4; k++) parts.push(tube([k * 9.5, 37.5, z], [k * 9.5 + 4.75, 42, z], 0.25, 0.25, STEEL, { seg: 3, minor: true, col: false }));
+  }
+  return { height: 58, radius: 64, parts, glowAt: [44, 55.5, 0], glowColor: 0xff3020, glowSize: 8, material: 'concrete', surface: 'concrete', lieDrop: 2 };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.violetArch': violetArch(),
   'lm.violetGarden': violetGarden(),
@@ -691,6 +742,8 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   // B10 swamp
   'lm.grandCypress': grandCypress(),
   'lm.rustyWaterTower': rustyWaterTower(),
+  'lm.swampRiverboat': swampRiverboat(),
+  'lm.liftBridge': liftBridge(),
   // T2 hook (B12): mushroom forest
   ...B12_LANDMARK_MODELS,
   // B13 crystal fields: The Prism, the Singing Ring, the crystal cathedral

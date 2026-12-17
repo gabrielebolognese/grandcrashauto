@@ -11,6 +11,7 @@ import { LM_PAD } from './padHook';
 import { ropeBridgeAt, ropeBridgeCell } from '../gen/jungleSites';
 import { installJungleSites } from '../gen/jungleSitesSampler';
 import { archAt, gardenAt, VSITES } from '../gen/violetSites';
+import { BOAT_CELL, LIFT_CELL, liftBridgeInCell, riverboatInCell } from '../../features/biome-swamp/sites';
 import { installVioletSites } from '../gen/violetSitesSampler';
 import { cellOfSite, GREC, giantRules, giantsInRect, registerExtraSites, ruleOfSite, siteIdOf } from '../giants/gen';
 import { LANDMARK_MODELS } from './models';
@@ -309,6 +310,23 @@ function proxyOf(i: number, j: number, seed: number): LandmarkSite | null {
     const g = gardenAt(ci, cj, seed);
     if (!g || !inCell(g.x, g.z)) return false;
     out = proxySite(i, j, 'violetGarden', g.x, sampleTerrain(g.x, g.z, INFO, seed) - 2, g.z, hash2(seed, ci, cj, S.salt + 8) * Math.PI * 2, g.R / 170, seed);
+    return true;
+  });
+  if (out) return out;
+  // B10-b: the swamp's sunken riverboats and bayou lift bridges (src/features/biome-swamp builds them near)
+  eachCell(BOAT_CELL, x0, z0, x1, z1, (ci, cj) => {
+    const b = riverboatInCell(ci, cj, seed);
+    if (!b || !inCell(b.x, b.z)) return false;
+    out = proxySite(i, j, 'swampRiverboat', b.x, CONFIG.world.waterLevel - 3.4, b.z, b.yaw, 1, seed);
+    return true;
+  });
+  if (out) return out;
+  eachCell(LIFT_CELL, x0, z0, x1, z1, (ci, cj) => {
+    const b = liftBridgeInCell(ci, cj, seed);
+    if (!b || !inCell(b.x, b.z)) return false;
+    const cx = b.x + Math.cos(b.yaw) * b.off;
+    const cz = b.z - Math.sin(b.yaw) * b.off;
+    out = proxySite(i, j, 'liftBridge', cx, CONFIG.world.waterLevel, cz, b.yaw, Math.max(0.6, Math.min(2.2, (b.gap + 8) / 80)), seed);
     return true;
   });
   if (out || hash2(seed, i, j, S.salt + 7) >= S.bridgeShare) return out;

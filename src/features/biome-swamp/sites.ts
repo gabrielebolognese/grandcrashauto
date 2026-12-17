@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import { hash2, mix, noiseFor } from '../../terrain/gen/noise';
-import { SWAMP, swampLand } from '../../terrain/gen/swamp';
+import { SWAMP, SWAMP_LAST, swampLand } from '../../terrain/gen/swamp';
 import { wetlandAt } from '../../terrain/gen/wetland';
 
 /**
@@ -194,5 +194,93 @@ export function villageInCell(i: number, j: number, seed = CONFIG.game.seed): Vi
   }
   if (villageMemo.size > 512) villageMemo.clear();
   villageMemo.set(k, site);
+  return site;
+}
+
+// ─────────────────────────────── B10-b · the lift bridge over the main bayou ───────────────────────────────
+
+export interface LiftBridgeSite {
+  key: string;
+  /** ABSOLUTE centre of the crossing (mid-channel) and the span's direction (yaw of the span axis: +X of the frame). */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Bank-to-bank gap (m) and the offset of the gap's centre from (x, z) along the span axis. */
+  gap: number;
+  off: number;
+  /** The bayou's half-width there. */
+  chanW: number;
+  name: string;
+}
+
+/** One lift bridge per 7 km cell (70 %) where a WIDE bayou (half-width ≥ 26 m) runs: the shortest bank-to-bank line. */
+export const LIFT_CELL = 7000;
+const liftMemo = new Map<string, LiftBridgeSite | null>();
+const LIFT_NAMES = ['Bayou Gris Lift', 'Old Heron Span', 'Cypremort Lift', 'Marais Crossing', 'Rust Bucket Bridge', 'Lac Noir Lift', 'Gator Gate', 'Chenier Span'];
+
+export function liftCached(i: number, j: number): boolean {
+  return liftMemo.has(`${i},${j}`);
+}
+
+/** Distance (m) from (x, z) along (ux, uz) to dry ground (swampLand > 0.25), stepping 4 m up to `max` (NaN = none). */
+function toDry(n: ReturnType<typeof noiseFor>, x: number, z: number, ux: number, uz: number, max: number, seed: number): number {
+  for (let d = 4; d <= max; d += 4) if (swampLand(n, x + ux * d, z + uz * d, seed) > 0.25) return d;
+  return NaN;
+}
+
+export function liftBridgeInCell(i: number, j: number, seed = CONFIG.game.seed): LiftBridgeSite | null {
+  const k = `${i},${j}`;
+  if (liftMemo.has(k)) return liftMemo.get(k) ?? null;
+  let site: LiftBridgeSite | null = null;
+  if (hash2(seed, i, j, 5501) < 0.7) {
+    const n = noiseFor(seed);
+    let best = 1e9;
+    for (let t = 0; t < 10 && !site; t++) {
+      let x = (i + 0.1 + 0.8 * hash2(seed, i * 13 + t, j, 5502)) * LIFT_CELL;
+      let z = (j + 0.1 + 0.8 * hash2(seed, i, j * 13 + t, 5503)) * LIFT_CELL;
+      // walk onto the nearest bayou centreline (the channel distance field's gradient points away from it)
+      let ok = true;
+      for (let it = 0; it < 4; it++) {
+        swampLand(n, x, z, seed);
+        const d = SWAMP_LAST.chan;
+        if (d > 400) {
+          ok = false;
+          break;
+        }
+        if (d < 3) break;
+        swampLand(n, x + 3, z, seed);
+        const gx = (SWAMP_LAST.chan - d) / 3;
+        swampLand(n, x, z + 3, seed);
+        const gz = (SWAMP_LAST.chan - d) / 3;
+        const g2 = gx * gx + gz * gz;
+        if (g2 < 0.04) break;
+        x -= (gx * d) / g2;
+        z -= (gz * d) / g2;
+      }
+      if (!ok || Math.floor(x / LIFT_CELL) !== i || Math.floor(z / LIFT_CELL) !== j) continue;
+      const h = swampLand(n, x, z, seed);
+      if (h > -0.9 || SWAMP_LAST.chan > 8 || SWAMP_LAST.chanW < 26 || SWAMP_LAST.pond < 1.4) continue;
+      const chanW = SWAMP_LAST.chanW;
+      if (!wetlandAt(x, z, seed)) continue;
+      // the shortest bank-to-bank line through this point (12 bearings)
+      for (let a = 0; a < 12; a++) {
+        const yaw = (a / 12) * Math.PI;
+        const ux = Math.cos(yaw);
+        const uz = -Math.sin(yaw);
+        const d1 = toDry(n, x, z, -ux, -uz, 150, seed);
+        if (!(d1 === d1)) continue;
+        const d2 = toDry(n, x, z, ux, uz, 150, seed);
+        if (!(d2 === d2)) continue;
+        const gap = d1 + d2;
+        if (gap < 40 || gap > 170 || gap >= best) continue;
+        // both banks really dry a little further out (the towers and approaches stand there)
+        if (swampLand(n, x - ux * (d1 + 14), z - uz * (d1 + 14), seed) < 0.2 || swampLand(n, x + ux * (d2 + 14), z + uz * (d2 + 14), seed) < 0.2) continue;
+        best = gap;
+        site = { key: `lift.${i}.${j}`, x, z, yaw, gap, off: (d2 - d1) / 2, chanW, name: `the ${LIFT_NAMES[Math.floor(hash2(seed, i, j, 5504) * LIFT_NAMES.length)]}` };
+      }
+    }
+  }
+  if (liftMemo.size > 512) liftMemo.clear();
+  liftMemo.set(k, site);
   return site;
 }

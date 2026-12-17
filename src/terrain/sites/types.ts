@@ -42,7 +42,7 @@ export interface LandmarkType {
    * Pillar Garden (B14-b) and jungle rope bridges (B06). Their modules build the real thing near the player; the
    * lattice gives it a name, a beacon, a ruin log entry and its far silhouette (`rule.proxyHide`).
    */
-  proxy?: 'arch' | 'garden' | 'bridge';
+  proxy?: 'arch' | 'garden' | 'bridge' | 'riverboat' | 'liftbridge';
   /**
    * W05-b · terrain pad: the ground within this radius (m at scale 1) is levelled to the site's base (cut and fill,
    * a smoothstep skirt around it) in every terrain LOD, so a wide landmark never floats or sinks on a slope.

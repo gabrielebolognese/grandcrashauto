@@ -61,6 +61,18 @@ export const CFG = defineFeatureConfig('swamp', {
     /** a burning house gives way after this (s) */
     burnS: 9,
   },
+  lift: {
+    /** B10-b lift bridge: lift height (m), lift speed (m/s), D01 hp of a tower / the span, bayou bed (m) */
+    height: 30,
+    speed: 3,
+    towerHp: 2600,
+    spanHp: 3200,
+    bed: -1.3,
+    /** a boat (airboat / ship) this far up or down the bayou (m, across the span) lifts it */
+    boatReach: 170,
+    /** built within this distance (m) */
+    view: 1600,
+  },
   skid: {
     enabled: true,
     /** the plane's centre within this height over the water (m) and faster than minSpeed (m/s) skates */

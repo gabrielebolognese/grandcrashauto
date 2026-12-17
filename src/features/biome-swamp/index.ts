@@ -20,7 +20,8 @@ import '../../terrain/api';
 import { CFG } from './config';
 import { SwampGas } from './gasflash';
 import { SwampMud } from './mud';
-import { BOAT_CELL, boatCached, gasPocketsInRect, nearestRiverboat, riverboatInCell, VILLAGE_CELL, villageCached, villageInCell, type RiverboatSite, type VillageSite } from './sites';
+import { BOAT_CELL, boatCached, gasPocketsInRect, LIFT_CELL, liftBridgeInCell, liftCached, nearestRiverboat, riverboatInCell, VILLAGE_CELL, villageCached, villageInCell, type LiftBridgeSite, type RiverboatSite, type VillageSite } from './sites';
+import { LiftBridge } from './liftbridge';
 import { SwampWisps } from './wisps';
 import { SiteStreamer, type SiteRef, type SiteSource } from '../biome-jungle/streamer';
 import { SunkenRiverboat } from './boat';
@@ -33,13 +34,14 @@ import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 export interface SwampRef extends SiteRef {
   boat?: RiverboatSite;
   village?: VillageSite;
+  lift?: LiftBridgeSite;
 }
 const REFS = new Map<string, SwampRef>();
-function refOf(s: RiverboatSite | VillageSite | null, kind: 'boat' | 'village'): SwampRef | null {
+function refOf(s: RiverboatSite | VillageSite | LiftBridgeSite | null, kind: 'boat' | 'village' | 'lift'): SwampRef | null {
   if (!s) return null;
   let r = REFS.get(s.key);
   if (!r) {
-    r = kind === 'boat' ? { kind, key: s.key, x: s.x, z: s.z, boat: s as RiverboatSite } : { kind, key: s.key, x: s.x, z: s.z, village: s as VillageSite };
+    r = kind === 'boat' ? { kind, key: s.key, x: s.x, z: s.z, boat: s as RiverboatSite } : kind === 'lift' ? { kind, key: s.key, x: s.x, z: s.z, lift: s as LiftBridgeSite } : { kind, key: s.key, x: s.x, z: s.z, village: s as VillageSite };
     if (REFS.size > 256) REFS.clear();
     REFS.set(s.key, r);
   }
@@ -63,7 +65,24 @@ export class Swamp implements FeatureSystem {
   sites: SiteStreamer<SwampRef> | null = null;
   private readonly unsub: (() => void)[] = [];
 
-  constructor(readonly ctx: GameContext) {}
+  /** B10-b: the built lift bridge within reach of the player (context button), refreshed with the weight. */
+  nearLift: LiftBridge | null = null;
+
+  constructor(readonly ctx: GameContext) {
+    ctx.ui.addButton({
+      id: 'swamp.lift',
+      slot: 'context',
+      label: 'Raise / lower the bridge',
+      icon: '🔔',
+      modes: ['car', 'foot', 'airboat'],
+      priority: 1,
+      visible: () => !!this.nearLift && !this.nearLift.wrecked,
+      onPress: () => {
+        const L = this.nearLift;
+        if (L) ctx.events.emit('toast', { text: L.toggle().replace(/^error: /, ''), ms: 2200 });
+      },
+    });
+  }
 
   init(): void {
     const ctx = this.ctx;
@@ -76,16 +95,17 @@ export class Swamp implements FeatureSystem {
     this.skid = new SwampSkid(ctx);
     const source: SiteSource<SwampRef> = {
       owner: 'swamp.sites',
-      kinds: ['boat', 'village'],
-      cell: (k) => (k === 'boat' ? BOAT_CELL : VILLAGE_CELL),
-      siteOfCell: (k, i, j, seed) => (k === 'boat' ? refOf(riverboatInCell(i, j, seed), 'boat') : refOf(villageInCell(i, j, seed), 'village')),
-      cached: (k, i, j) => (k === 'boat' ? boatCached(i, j) : villageCached(i, j)),
-      view: (k) => (k === 'boat' ? CFG.boat.view : CFG.village.view) * (ctx.quality.current.particleScale < 0.4 ? 0.75 : 1),
+      kinds: ['boat', 'village', 'lift'],
+      cell: (k) => (k === 'boat' ? BOAT_CELL : k === 'lift' ? LIFT_CELL : VILLAGE_CELL),
+      siteOfCell: (k, i, j, seed) => (k === 'boat' ? refOf(riverboatInCell(i, j, seed), 'boat') : k === 'lift' ? refOf(liftBridgeInCell(i, j, seed), 'lift') : refOf(villageInCell(i, j, seed), 'village')),
+      cached: (k, i, j) => (k === 'boat' ? boatCached(i, j) : k === 'lift' ? liftCached(i, j) : villageCached(i, j)),
+      view: (k) => (k === 'boat' ? CFG.boat.view : k === 'lift' ? CFG.lift.view : CFG.village.view) * (ctx.quality.current.particleScale < 0.4 ? 0.75 : 1),
       near: () => this.near,
     };
     const st = (this.sites = new SiteStreamer<SwampRef>(ctx, source));
     st.register('boat', (ref) => (ref.boat ? new SunkenRiverboat(ctx, ref.boat, { onShatter: (b) => this.onBoatShatter(b) }) : null));
     st.register('village', (ref) => (ref.village ? new BayouVillage(ctx, ref.village, { onTank: (_v, p) => this.onTank(p) }) : null));
+    st.register('lift', (ref) => (ref.lift ? new LiftBridge(ctx, ref.lift) : null));
     this.unsub.push(ctx.events.on('originShift', (e) => this.sites?.shift(e.delta.x, e.delta.z)));
   }
 
@@ -107,6 +127,8 @@ export class Swamp implements FeatureSystem {
   }
 
   private onBoatShatter(b: SunkenRiverboat): void {
+    // B10-b: the W05 far silhouette becomes a ruin entry
+    this.ctx.terrain?.giants?.markRuin(b.site.x, b.site.z, 300);
     const G = this.gas;
     if (!G) return;
     G.ignite(b.site.x, b.site.z, true);
@@ -127,6 +149,20 @@ export class Swamp implements FeatureSystem {
       this.weightT = 0.5;
       this.weight = ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0;
       this.near = this.weight > CFG.nearWeight;
+      this.nearLift = null;
+      const f = ctx.control?.active?.focus;
+      if (this.near && f && this.sites) {
+        let bd = 260;
+        this.sites.forEachBuilt((st) => {
+          if (st.kind !== 'lift') return;
+          const L = st as LiftBridge;
+          const d = L.center(_f).distanceTo(f);
+          if (d < bd) {
+            bd = d;
+            this.nearLift = L;
+          }
+        });
+      }
     }
     this.mud?.update(dt, this.near);
     this.gas?.update(dt);
@@ -147,7 +183,7 @@ export class Swamp implements FeatureSystem {
   }
 
   /** The nearest site of a kind (ABSOLUTE search from the focus; far from the swamp: around the nearest swamp). */
-  findSite(kind: 'boat' | 'village', radius = 30000): SwampRef | null {
+  findSite(kind: 'boat' | 'village' | 'lift', radius = 30000): SwampRef | null {
     const p = this.here();
     const st = this.sites;
     if (!st) return null;
@@ -289,7 +325,15 @@ function siteGo(ctx: GameContext, ref: SwampRef, mode: string): string {
   let x: number;
   let z: number;
   let heading: number;
-  if (ref.boat) {
+  if (ref.lift) {
+    const L = ref.lift;
+    const ux = Math.cos(L.yaw);
+    const uz = -Math.sin(L.yaw);
+    const d = L.gap / 2 + 52;
+    x = L.x + ux * (L.off - d);
+    z = L.z + uz * (L.off - d);
+    heading = ((Math.atan2(ux, -uz) * 180) / Math.PI + 360) % 360;
+  } else if (ref.boat) {
     const b = ref.boat;
     const a = b.yaw + 0.7;
     x = b.x + Math.sin(a) * 110;
@@ -309,6 +353,23 @@ function siteGo(ctx: GameContext, ref: SwampRef, mode: string): string {
   if (mode === 'foot' || mode === 'hero') {
     if (cur !== mode) ctx.commands.exec(`become ${mode}`);
   } else if (cur === 'plane' || cur === 'ship' || cur === 'heli') ctx.commands.exec('become car');
+  if (mode === 'boat' || mode === 'airboat') {
+    // B10-b: arrive on the water in an airboat, heading for the crossing
+    const r = ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} agl 1 heading ${Math.round(heading)}`);
+    const ab = ctx.features.airboat;
+    if (ab && ref.lift) {
+      const L = ref.lift;
+      const ux = Math.cos(L.yaw);
+      const uz = -Math.sin(L.yaw);
+      // 140 m down the bayou from the crossing, bow toward it
+      const bx = L.x + uz * 140;
+      const bz = L.z - ux * 140;
+      if (ab.boat.exists && !ab.boat.active) ab.giveBack();
+      ab.boat.pending = { ax: bx, az: bz, yaw: Math.atan2(L.x - bx, L.z - bz), from: null };
+      void ctx.control.become(ab.boat.id);
+    }
+    return r;
+  }
   return ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} ${ref.boat ? 'agl 25' : 'agl 0.8'} heading ${Math.round(heading)}`);
 }
 
@@ -374,17 +435,52 @@ registerAgentCommand(
   { feature: NAME, aliases: ['sunkenboat'] },
 );
 
+registerAgentCommand(
+  'liftbridge',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S?.sites) return 'error: the swamp module is not running';
+    const sub = (args[0] ?? 'go').toLowerCase();
+    const p = S.here();
+    const ref = S.findSite('lift');
+    if (!ref?.lift) return 'error: no lift bridge found within 30 km (the swamp is ring 1, north-east: biome go swamp)';
+    const d = Math.sqrt((ref.x - p.x) ** 2 + (ref.z - p.z) ** 2);
+    const built = S.sites.get(ref.key) as LiftBridge | null;
+    if (sub === 'go') return `${siteGo(ctx, ref, (args[1] ?? '').toLowerCase())}\n🌉 ${ref.lift.name}: a lift bridge over a ${Math.round(ref.lift.chanW * 2)} m bayou`;
+    if (sub === 'info' || sub === 'status') return built ? built.info() : `🌉 ${ref.lift.name} ${kmStr(d)} away (not built yet: liftbridge go)`;
+    if (!built) return 'error: the lift bridge is not built here (liftbridge go first)';
+    if (sub === 'raise' || sub === 'up' || sub === 'lift') return built.raise(Number(args[1]) || 30);
+    if (sub === 'lower' || sub === 'down') return built.lower();
+    if (sub === 'toggle') return built.toggle();
+    if (sub === 'blow' || sub === 'tower' || sub === 'destroy') {
+      const w = (args[1] ?? '').toLowerCase();
+      const which = w === 'a' || w === '1' ? 0 : w === 'b' || w === '2' ? 1 : w === 'both' ? -1 : 1;
+      if (!built.blow(which)) return 'that tower is already down (cleanup restores it)';
+      return `💥 ${which < 0 ? 'both towers go' : 'a tower goes'} over into the bayou: the counterweight plunges and ${which < 0 ? 'the span crashes flat into the water' : built.h > 5 ? `the span drops off it into a ${Math.round(built.h + 3)} m RAMP down into the water` : 'that end of the span drops into the water'}`;
+    }
+    return 'usage: liftbridge [go [boat]|info|raise [s]|lower|toggle|blow [a|b|both]]';
+  },
+  'liftbridge [go [boat|foot|hero|air]|info|raise [s]|lower|toggle|blow [a|b|both]] · B10-b the bayou lift bridge (one per ~7 km where a wide bayou runs): two rusted steel towers on the banks, a 50–180 m truss span that rises 30 m on its cables (10 s) while the counterweights sink, plank approaches down to the banks; it lifts by itself for your airboat / a ship heading for it · go = on the bank-A approach as a car (boat = in an airboat 140 m down the bayou, heading for it) · raise / lower / toggle (cars on the span ride it up: drive off the end) · blow a|b|both = a tower topples sideways into the bayou, its counterweight plunges and that end of the span drops: raised, it becomes a steep RAMP into the water; both down = the span crashes flat. Each tower is also a D01 structure (rockets, bombs, a jet)',
+  { feature: NAME, aliases: ['lift', 'bridgelift'] },
+);
+
 function* swampPlaceSteps(_ctx: GameContext, ax: number, az: number): PlaceSteps {
   const S = sys;
   if (!S?.sites) return [];
   const out: PlaceDef[] = [];
-  for (const kind of ['village', 'boat'] as const) {
+  for (const kind of ['village', 'boat', 'lift'] as const) {
     yield;
     const r = S.sites.nearestSite(kind, ax, az, 40000, 900);
     if (!r) continue;
     if (r.village) {
       const v = r.village;
       out.push({ id: 'swamp.village', name: `Bayou village · ${v.name}`, icon: '🏘️', category: 'biome', feature: NAME, ax: v.x - Math.sin(v.yaw) * 16, az: v.z - Math.cos(v.yaw) * 16, ring: 1, blurb: `${v.houses} stilt houses on a bayou bend, boardwalks, jetties with airboats, a bait shop with a fuel tank (village go)`, arrive: { agl: 1, heading: ((Math.atan2(Math.sin(v.yaw), -Math.cos(v.yaw)) * 180) / Math.PI + 360) % 360 } });
+    } else if (r.lift) {
+      const L = r.lift;
+      const ux = Math.cos(L.yaw);
+      const uz = -Math.sin(L.yaw);
+      const d = L.gap / 2 + 52;
+      out.push({ id: 'swamp.liftbridge', name: `Lift bridge · ${L.name}`, icon: '🌉', category: 'biome', feature: NAME, ax: L.x + ux * (L.off - d), az: L.z + uz * (L.off - d), ring: 1, blurb: 'a rusted lift bridge over a wide bayou: raise it with a car on the span, or blow a tower and the span drops into a ramp (liftbridge go)', arrive: { agl: 1, heading: ((Math.atan2(ux, -uz) * 180) / Math.PI + 360) % 360 } });
     } else if (r.boat) {
       const b = r.boat;
       const a = b.yaw + 0.7;
@@ -401,7 +497,7 @@ registerTargetProvider((words) => {
   const S = sys;
   if (!S?.sites) return null;
   const w0 = words[0] ?? '';
-  const kind = w0 === 'riverboat' || w0 === 'wreck' ? 'boat' : w0 === 'village' || w0 === 'bayou' ? 'village' : null;
+  const kind = w0 === 'riverboat' || w0 === 'wreck' ? 'boat' : w0 === 'village' || w0 === 'bayou' ? 'village' : w0 === 'liftbridge' || w0 === 'lift' ? 'lift' : null;
   if (!kind) return null;
   let r: SwampRef | null = null;
   S.sites.forEachBuilt((s) => {
@@ -409,7 +505,7 @@ registerTargetProvider((words) => {
   });
   const ref = (r as SwampRef | null) ?? (S.near ? S.findSite(kind, 12000) : null);
   if (!ref) return null;
-  return { x: ref.x, z: ref.z, name: ref.boat ? ref.boat.name : `the village of ${ref.village!.name}` };
+  return { x: ref.x, z: ref.z, name: ref.boat ? ref.boat.name : ref.lift ? ref.lift.name : `the village of ${ref.village!.name}` };
 }, NAME);
 
 // ─────────────────────────────── state ───────────────────────────────
@@ -438,6 +534,9 @@ for (const it of [
   { id: 'gas', label: 'Ignite the swamp gas', icon: '🔥', cmd: 'gasflash' },
   { id: 'tank', label: 'Blow the bait shop fuel tank', icon: '💥', cmd: 'village tank' },
   { id: 'wisps', label: 'Wisps: follow the lights', icon: '✨', cmd: 'wisps' },
+  { id: 'lift', label: 'Lift bridge over the bayou', icon: '🌉', cmd: 'liftbridge go' },
+  { id: 'liftup', label: 'Raise / lower the lift bridge', icon: '🔔', cmd: 'liftbridge toggle' },
+  { id: 'liftblow', label: 'Blow a lift-bridge tower (span → ramp)', icon: '💥', cmd: 'liftbridge blow' },
 ]) {
   registerGodItem({
     id: `swamp.${it.id}`,
