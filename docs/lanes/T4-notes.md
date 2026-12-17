@@ -1051,6 +1051,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `{ cachedOnly }` instead of the routes-only CorridorPeek (no airport/S01 work either). Still sync on cold routes:
   neonforest `nearestRoad` (fell-onto-highway command) and bones toll gates (`corridorsInRect` per 2.2 km cell).
 
+- **E07 Lava meets the sea** — `src/features/lava/` (feature `lava`, fx order 4 = after E01, ids ['E07'],
+  `ctx.features.lava` = LavaSystem). B09 has NOT landed: contact rules applied locally (TODO(E07/B09) in LavaSystem).
+  - `LavaSystem.ts`: ≤ 4 sources (5th freezes the oldest: slot gen bump), ≤ 12 lobes (6 / source), all ABSOLUTE.
+    10 Hz lobe step: central-difference gradient (s = 10 m) of `world.groundHeightAt`, 55/45 inertia, v = k√sinθ·rate
+    clamped [vFlat, vMax], width toward w0..w1 by flatness, rise > 2.5 m ahead = pond (spreads, stops after 20+ s),
+    ridge (both ±43° probes 1.2 m under straight-on) splits, drop > 4 m/tick = lavafall (glows + falling spatter).
+    Water (`terrain.waterInfo` depth > 0.6) → Entry: littoral blasts every 0.5–2 s (E01 AshPuffs plume / spatter with
+    buoy −9.8, `eruption.bomb()`, D01 explosion r 12, flash, shake, car launch ≤ 26 m), steady steam + glow, bubbles,
+    `env.addHotSpot` every 12 s, delta = W06 mounds (shade 1, top level + 2, depth from the CURRENT height so they
+    stack; a new one each 0.45 r of tip travel; ≤ 12 / entry, ≤ 40 in all). Contact: `LavaMesh.hotAt` (row scan)
+    → car drag + fuelFire + `game.explodeOrReset` after 3 s; plane low over lava → engines 0/1. Plume turbulence on
+    `planes.currentTracked.body` + whiteout div. E01 `eruptionStage` 'waning' → 2–4 flank sources. Full
+    `damage.restored` → clearAll.
+  - `LavaMesh.ts`: ONE ring buffer of rows (5 verts across, rows 1024/1536/2560, phones low), rows link to the row
+    behind (index quads written with the row; recycling cuts the follower loose), `owner[]` = lobe uid (a lobe whose
+    head row was recycled restarts its strip). `aLava` = (side, birth on the lava clock, tag = gen·4 + slot);
+    `uFed[slot]` = (fed, gen): fed channels age ×0.12. Top-level mesh moved by core: vertices = local − mesh.position.
+    Shader: abs coords mod 4096, discard lobed edges, fresh → crust (3–13 s) → basalt (35–90 s), far squash + haze,
+    lifted 0.003·distance over coarse far tiles. Unverified in a browser (no smoke run, user rule).
+  - D01 trick: front / steam applies pass `innerRadius: 0.01` so D04 treats them as fronts (no molten crater / W06 cut
+    every 0.5 s — W06 caps 96 mods and would evict volcanoes + deltas).
+  - Commands `lava <here|crosshair|X Z> [rate] [s]`, `lava island` (TRY IT: raises an E01 island if none, become
+    heli.mantis + teleport off the coast), `lava stop [last|now]`, `lava clear`, `lava status`; spawnable `lava.flow`
+    (Spawn → Volcano); god items Chaos → Volcano; Codex E07; fragment E07.md.
+  - Deviations: no merge of cooled ribbons into static chunks (the ring holds ~18 km of ribbon on high; the oldest
+    rows vanish), no heat-shimmer sprites (E01 glow pool instead), no wet canopy droplets, scenario e07.mjs skipped.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").

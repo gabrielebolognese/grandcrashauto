@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 966 · 2026-12-17
+Endpoint version: 967 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3324,6 +3324,43 @@ Filmable scenes:
 - `glacier goto shelf air 200; fly prop; wait 2; shelf collapse nearest; cam director; wait 40`
 - `glacier goto front along; wait 1; calve nearest 6; wait 20` (the seracs fall one after another behind you)
 - `glacier raise shelf ufo; glacier goto shelf ground as truck; wait 3; shelf collapse nearest; wait 30`
+
+### E07 · Lava meets the sea
+
+**Lava flows.** `lava crosshair 2 120` pours lava anywhere: it flows downhill, burns everything, and where it meets
+water it explodes into steam and builds new land.
+
+- A **source** emits for 60 s (10–300) at rate 1 (0.3–3). Up to 6 fronts per source (12 in all, 4 sources: a 5th
+  freezes the oldest to basalt) follow the steepest descent of the terrain at v = 14·√(sin slope)·rate (2–12 m/s on
+  slopes, 0.3 m/s on flats), 20 m wide in valleys to 120 m on flats; ridges split a front in two. Max 8 km of front
+  per source. After the source stops, the fronts creep on ~25 s and the channel cools.
+- **Look**: fresh lava is a bright churning orange-yellow skin (blooms on High), after ~8 s black crust plates with
+  glowing cracks form, after ~90 s it is cold blue-black basalt. Lobed, toed edges. A cliff makes a glowing
+  **lavafall** with spray.
+- **Burns**: along the front D01 'lava' every 0.5 s (parked / traffic cars burn and burst, buildings catch fire from
+  the base through D05, props break), trees knocked flat, wildfires lit at the edges, people flee. Your car on hot lava
+  melts its tyres, drags, burns and **explodes after 3 s**; a plane touching it loses its engines.
+- **Meets water** (sea, lake, river): littoral **steam explosions** every 0.5–2 s (white plume 50–300 m, black
+  spatter, 1–3 glowing bombs, a blast that rocks boats and launches a car parked on the shore 20–40 m into the air),
+  the water glows and boils, steam drifts downwind. A **black delta** grows seaward ~1 m/s (new terrain, drivable).
+- **Planes in a steam plume** are thrown upward (+8 to +20 m/s gusts) and jolted, with a 1 s white-out.
+- Erupting volcanoes (E01) leak 2–4 flank flows as they calm down (waning stage).
+- God → World → Restore removes the lava and the deltas. R resets only you.
+
+| Command | What |
+|---|---|
+| `lava <here\|crosshair\|X Z> [rate] [seconds]` | a source at you / the crosshair / an ABSOLUTE point (`lava 1200 -5400 2 120`) |
+| `lava island` | the nearest volcanic island (raised in the nearest sea if none within 40 km): a rate-2 source 600 m uphill of the shore facing you, and you hover 250 m up in a helicopter 900 m off that coast |
+| `lava stop [last\|now]` | stop every source (or the newest; `now` freezes them at once) |
+| `lava status` | `{sources, lobes, frontKm, steamBlasts, newLandM2, entries, rows, fronts:[{ax, az, y, state, v, w}]}` |
+
+`gca.json().features.lava` = the same status. Events: `lavaFront {position, state: flowing|water|stopped}`,
+`steamBlast {position, size}`. God menu: Tab → Chaos → Volcano → Lava flow at the crosshair / Lava meets the sea /
+Stop; Spawn → Volcano → Lava flow (U repeats).
+
+**Scene · lava meets the sea.** `lava island; wait 5; cam director; wait 60` — the front runs down the island's flank
+and reaches the sea after ~1 min; steam explosions pop along the shore and the black delta grows. At night
+(`time 22:00`) the river glows. **Lava through the streets:** stand on a hill above a town, `lava crosshair 3 180`.
 
 ### E08 · Apocalypse button
 
@@ -12703,6 +12740,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v967 · 2026-12-17:** Pour lava anywhere: it runs downhill, crusts black with glowing cracks, burns trees, cars and buildings, and where it hits the sea the water explodes into steam and a new black delta grows that you can drive onto. Tab → Spawn → Volcano → Lava flow (U repeats), or Tab → Chaos → Volcano → Lava meets the sea (command: lava island).
 
 - **v966 · 2026-12-17:** Long teleports no longer freeze for up to a second while the Seas & sites lists (lakes, rivers, harbours, seas) and the weather's ground checks catch up: they now refresh in the background after you arrive. Try it: Tab → Teleport far away, then Teleport → Seas & sites a few seconds later.
 
