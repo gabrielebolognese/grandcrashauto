@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1108 · 2026-12-17
+Endpoint version: 1109 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10666,6 +10666,64 @@ Filmable scenes:
 - The silo pour: `giga go; wait 3; giga silo ram; wait 15`
 - Frankencars: `giga franken 3; wait 2; giga franken drive`
 
+### T6-N10 · Flattener (flattener)
+
+A road roller the size of a city block, and its little brother. Player mode `roller`. Tab ▸ Become ▸ Machines ▸
+**Flattener (60 m road roller)** or **Tamper roller (12 t)**. A new machine starts just BEHIND what you were driving,
+facing the same way: drive forward and you roll over your own parked car.
+
+- **Flattener**: a 22 m butter-yellow drum with black chevrons, 48 m wide, pushed by a six-storey cab tower that leans
+  forward, two smoking stacks, a brass steam whistle. 30 km/h (Shift = steam boost 48 km/h), steers through its
+  articulated frame (the cab swings ±25°). Kinematic: it follows the ground (5 samples across the drum + the rear
+  axle, low-passed: it rides over rubble) and **nothing stops it**. Deep water (> 8 m) stops it in a plume of steam.
+- **Tamper**: a 12 t tandem roller, 2.1 m drums, 12 km/h. Flattens cars one at a time; a building facade stops it.
+- **Everything under the drum becomes a sticker**: fleet cars and R04 traffic (buses, trucks, tankers, the whole jam)
+  burst their glass sideways, their wheels squirt out of both sides (fleet cars throw their real wheels), 15 % flash
+  into a small fireball, and come out the back as a 6 cm thick, full-colour flat copy of THEMSELVES (their own model,
+  paint and painted windows, 18 % wider) lying on the road at their own angle. Lamp posts, signs, props, kiosks fall
+  flat (and leave a sticker). Trees are felled flat. Buildings: the drum front entering a lot presses it from the base
+  (D02 pancake collapse), the windows burst, and once the drum is past the lot centre the rubble is ironed flat.
+  People are NEVER flattened: a bow wave ahead of the drum sweeps them aside, tumbling.
+- **The ironed road**: a 48 m (Tamper 2 m) strip behind the drum, polished to a mirror (it reflects the sky; rain
+  makes it shinier), full of stickers. Visible from a plane.
+- **VIBRO** (hold Space / pad SPECIAL1 / phone VIBRO): a ground-shaking pulse every 0.5 s (60 m / 12 m): a shock
+  ring, cars hop, stickers hop, road dents, glass shatters on every 3rd pulse, camera shake; 6 s of it = a micro-quake.
+- **Runaway drum** (Flattener; hold G 0.6 s / pad SPECIAL2 / phone DRUM): the drum drops off its yoke as a real
+  1 800 t rolling cylinder, the cab rocks back on its jacks. It rolls down any slope, flattening everything on its
+  line (it climbs what it crushes), presses buildings it meets and rides through the pile (slow-mo on hits at speed),
+  director shots above 120 km/h. The camera follows it. **G again** = re-couple: a short glide if it is at rest
+  within 40 m, else a 3 s steam-winch cutscene that rolls it back onto the yoke (Enter skips).
+- **The pancaked player car**: a machine that rolls over YOUR car pancakes it (never removed): drawn at 16 % height,
+  wobbly, its chassis 30 % tall (it slides under truck trailers, barriers, half-open doors), the horn squeaks like a
+  toy. **3 horn taps within 1.2 s or R = PFOOMP**: it pumps back up with a ring of dust and a hop.
+- **Stickers are paper**: any explosion or beam near the strip peels them up (up to 24 per blast, 48 in the air):
+  flat cars lift off and flutter down like giant autumn leaves, rocking and drifting, and land face down on whatever
+  is below: rooftops, other cars, the road.
+- Controls: W/S drive · A/D steer · Shift steam · Ctrl brake · Space VIBRO · G drum · T whistle · V swap Tamper ⇄
+  Flattener (dust puff) · C camera (chase · drum close-up from the side · rear "ironing" view · overhead) · F exit.
+  Pad: stick, BOOST, DOWN brake, SPECIAL1 VIBRO, SPECIAL2 drum, HORN whistle, SPECIAL3 size, CAM, INTERACT. Phone:
+  move stick + VIBRO · DRUM · WHISTLE · SIZE.
+- God menu: Spawn ▸ Machines ▸ "Flattener (AI, drives forward)" (follows the road at 24 km/h, whistles, gone after
+  6 km), "Runaway drum (on the steepest slope nearby)", "Roller parade" (5 Flatteners abreast, 300 m up the nearest
+  highway, coming toward you; 2 on phones). World ▸ Flattener ▸ Peel the stickers · Clear stickers + the ironed
+  road · Pancake my car.
+
+Commands (`flattener …`, alias `roller`):
+- `flattener mega` / `flattener tamper` (Become; `flattener mega downtown` teleports first) · `flattener ai [place]` ·
+  `flattener parade` · `flattener runaway`
+- `flattener gas 1` (autopilot throttle −1…1, `gas off`) · `flattener steer -0.3` · `flattener vibro 6` ·
+  `flattener whistle` · `flattener size` · `flattener drum` (uncouple / re-couple) · `flattener cam chase|drum|rear|top`
+- `flattener peel [R]` (a gust lifts the stickers within R m, default 300) · `flattener pancake me` · `flattener pump` ·
+  `flattener clear` · `flattener status`
+- State: `gca.json().features.flattener = { mode, speed, drum: 'coupled'|'rolling'|'rest', drumSpeed, stickers,
+  flattened: { cars, buildings, props }, pancaked, ai, flutter }`. Deep link: `?flattener=<commands>`.
+
+Filmable scenes:
+- The ironed jam: `teleport highway; traffic jam; flattener mega; flattener gas 1; wait 25` then `flattener cam rear`.
+- The runaway: `teleport alpine pass; flattener mega; flattener drum; wait 40` (the camera rides with the drum).
+- Peel: on a strip of stickers, `flattener cam top; damage blast` (or an airstrike) → the stickers flutter like leaves.
+- Pancake: `flattener tamper; flattener gas 1; wait 6; become car; flattener pump`.
+
 ### T6-N11 · Clingtread (clingtread)
 
 Tyres that stick to anything. With Clingtread on, the car's gravity is replaced by a stick force (1.8 g) toward
@@ -14398,6 +14456,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1109 · 2026-12-17:** Tab ▸ Become ▸ Machines ▸ Flattener (or Tamper): drive over traffic and it comes out the back as flat full-colour stickers on a mirror-polished road; hold G to uncouple the 1 800 t drum and let it roll, hold Space for VIBRO, and explosions peel the stickers up like leaves. Try: teleport highway; traffic jam; flattener mega; flattener gas 1
 
 - **v1108 · 2026-12-17:** Planned: Bulwark (the hero's ki dome that catches meteors and throws them back), Bassquake (a 15 000-person festival whose drop is a shockwave), Clash (two armies charge, and then charge you).
 

@@ -768,6 +768,13 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     P.comForward *= s;
   }
 
+  /** T6 hook (T6-N10): Flattener pancake: chassis boxes keep their floor and shrink to flatK of their height. */
+  flatK = 1;
+  setFlat(k: number): void {
+    this.flatK = clamp(k, 0.1, 1);
+    this.applyColliderScale();
+  }
+
   /** Chassis boxes at the current size, in place (handles kept: contacts, D01, debris filters stay valid). */
   private applyColliderScale(): void {
     const visual = this.visual;
@@ -783,7 +790,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       if (!c) continue;
       const he = boxes ? boxes[k].half : d.halfExtents;
       const off = boxes ? boxes[k].offset : d.colliderOffset;
-      const hx = he.x * s, hy = he.y * s, hz = he.z * s;
+      const hx = he.x * s, hy = he.y * s * this.flatK, hz = he.z * s; // T6 hook (T6-N10): × flatK
       const br = Math.min(B, hy * 0.45, hx * 0.45, hz * 0.45);
       c.setRoundRadius(br);
       this.rv.x = hx - br;
@@ -791,7 +798,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       this.rv.z = hz - br;
       c.setHalfExtents(this.rv);
       this.rv.x = off.x * s;
-      this.rv.y = off.y * s;
+      this.rv.y = off.y * s - he.y * s * (1 - this.flatK); // T6 hook (T6-N10): the floor stays
       this.rv.z = off.z * s;
       c.setTranslationWrtParent(this.rv);
     }
