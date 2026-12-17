@@ -865,6 +865,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `dropAfter(t)` (fires, emitters, fireLog, F01 cook-offs `born`, HeatHaze.dropAfter, uCut); Rewinder calls them
   (marked T8 hooks; duck-typed fallback kept).
 
+- **C08 reactions & passengers** (2026-12-17, task C08, slices A/B/C landed v719 / v720 / v724). `src/features/reactions/`
+  (feature 'reactions', slot fx, `ctx.features.reactions` = ReactionsApi, config `CONFIG.features.reactions` = REACT).
+  - Threat registry: `npcs.addThreat(fn)` (NpcSystem; `NpcThreat` box + velocity + heading, fresh every frame, ≤ 64
+    reported, nearest `threats.max` 24 tested). `dangerScan(dt)` → `scanMover(box, isCar)` (car = threat 0, unchanged
+    rules; `pathHit(c, …)` takes the box). `big` (hx·hz > 3.6) = no freezing, more dives. `trySave` = the action-movie
+    save (5 %, cooldown 6 s, partner ≤ 2.4 m, `Npc.saved` = extra dive metres) → event `heroicSave` (feature: slow-mo
+    0.3 for 0.6 s + toast within 60 m). `npcs.debug.evasions / saves / threats`. Cover: blast within 3 r → pending kind
+    8 (cower 1–2 s, flee queued after it).
+  - `Threats.ts`: ONE generic source = every dynamic body ≥ 300 kg moving ≥ 6 m/s (or big kinematic) within 90 m of the
+    camera (broadphase `collidersWithAabbIntersectingAabb`, 8 Hz; extents from colliders cached per handle) + the hero
+    below 20 m above 60 m/s. No hooks in other lanes' movers (traffic / trucks / wreck pieces / your plane all count).
+  - `BailOut.ts`: T5 hook in TrafficSystem (`traffic.carFire` event in the fire branch, `ignite(pos, r)`, `carPose(car,
+    seed, out)`). Driver = C01 handle: wait 1–3 s → door (debrisBurst panel + smoke + `reactions.bail` sound) → dive →
+    run 30–40 m → turn → `phoneFilm` 14 s → walk off. Blast near → C03 ragdoll (owner 'char', back up and running).
+  - Cabin (`src/walk/Cabin.ts`): `eject()` → `toRagdoll` (C03, conscious) within 260 m; `spill()` after `planeBreak`
+    (≤ 4 nearest each cabin tear); `screamLevel()` (descent, bank, spin from the quaternion, lurch = |gApp + g|, split
+    spike); `ragdolled` counter. `Passengers.ts`: torn SKY cabins (hit, brokenJoints, ≤ 260 m) → ragdolls from each new
+    cabin joint (world pos via part a's matrix), ≤ 7 per plane, ≤ 2 planes.
+  - Scream bed: feature sends `reactions.scream {level, position}` at 10 Hz → Audio `cabinScream` (CrowdBed.scream =
+    panic formants + vocal voices ≤ 4). Sfx `seatRocket`, `doorBurst`.
+  - `Eject.ts`: seats = ONE InstancedMesh (4), canopy = jet joint `cockpit|canopy` via `breakup.breakJoints` (fallback
+    hide + panel), trail = `fx.attachTrail` on a proxy, AI pilot = C01 'pilot' handle (sitPilot → flail → freefall to
+    1.2 km → chute from C07's SHARED CanopyKit (`skydive.canopies`) → wave). Player: `skydive.ejectTo(pos, vel, yaw)`
+    (toFoot with leave-behind) — the `planes.leftBehind` id is caught synchronously and `Pilotless.take(id)` overrides
+    G03's ghost controller. Hold detection: `input.isKeyDown('KeyF')` / NEW `input.padDown('INTERACT')` (T1 hook in
+    Input.ts); phone chip `reactions.eject` (long-press 500 ms, visible while the jet is damaged).
+  - `Pilotless.ts`: `skyTraffic.control` ctrl: hold 10–20 s, then `steer()` (missiles/guidance) at the nearest city
+    building (taller wins) / tower / crowd spot within 3 km, else the ground 1.5 km ahead → markHit + explodeTotal.
+  - AI auto-eject: hit jets (hitT < 3 s) within 2.5 km of the camera, ≤ 1 per jet, ≤ 3 at once.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -872,6 +902,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- C08 (nothing seen on screen, build rule; one smoke run = boot, 0 errors): tune live in ?debug `reactions.*`. Not
+  done: a registered `jet.eject` action (F / INTERACT are core keys: the hold is read raw instead), C05 stampedes as
+  threats (the generic body scan misses kinematic-free herds), V05 player-fleet `carFire`, AI pilots gathering (C04)
+  after landing, a pilot cam for `react eject` on sky jets (they fly at 6–9 km: far from the camera), sky-plane
+  cabins seated by CabinPeople.forPlane (Passengers throws ragdolls straight from the tears instead).
 - C06 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `creatures.*` (strider.hip / upper /
   lower if the legs over-stretch on slopes, step.shake if footfalls shake too hard, topple.tilt if it sinks into the
   ground, glow / glowNight). Not done: B15 floating isles are a stub biome (sky whales loop over the 'isles' biome
