@@ -1046,6 +1046,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Highway malls: `sites.ts` PURE S01 type `mall.highway` (25 km, guarantee 4–11 km, gate = R01-c spur, pad strips;
     imported by siteGates.ts, called in corridors.ts + warmRegion PADS), built by `registerStructureBuilder` (sliced
     `Mall.buildSteps`), lot slab + ~900 lot cars (props) + a 4-floor deck via `parking.addDeckAbs` (new ParkingApi).
+  - Shoppers: `Mall.setCrowds` = C04 `npcs.addCrowdArea` rects (walkways per floor, end galleries, food court) within
+    450 m (+150), `npcs.scare` at lockdown. Lot-car rams scale the chassis linvel (Props.heavy). Sliced builds add the
+    root to the scene in the FIRST slice (an origin shift mid-build would otherwise misplace it).
   - Commands `mall [list|go doors|atrium|roof|deck|nearest|lockdown|tree|vault|carts|reset|info]`, places
     `mall-galleria-*`, `mall-nearest`, context buttons 🚨 LOCKDOWN / 🎄 TREE, god World ▸ Destruction + Galleria,
     spawnable `mall.carts`, Codex T5-N05, state `features.mall`, endpoint `features/T5-N05.md`.
@@ -1167,7 +1170,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - T5-N05 left (one smoke boot only, user rule): tune by eye (pane tint/opacity, shafts, strobe, door slide, tree fall
   speed, prop fling numbers in CONFIG.features.mall); flagship is 180 × 84 m (spec 240 × 140: the merged 2 × 3 cells
   are 129 × 199 m); highway mall builds are 5 coarse slices (buildShell is one ~10–20 ms step); props are analytic only
-  (no Rapier promotion ≤ 30 / carts ≤ 20); no shopper crowds (C04 addArea) / C08 mannequin ragdolls; outer shell walls
+  (no Rapier promotion ≤ 30 / carts ≤ 20); no C08 mannequin ragdolls (shoppers on walkways stay up when a section
+  falls); outer shell walls
   are not D02 breakable panels; shop shutters have no colliders (entrances do); escalator steps don't move; the
   camera relies on its Occluder raycast + the cutaway (no rig ceiling clamp); lot cars don't slow the player's car.
 - T5-N06 left: tune by eye (pier heights, ramp grade, the gap assist numbers in CONFIG.features.works, cycle look). Untested
