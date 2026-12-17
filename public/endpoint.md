@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 995 · 2026-12-17
+Endpoint version: 996 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12993,6 +12993,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v996 · 2026-12-17:** Planned: a 20 000-person Human Tide that floods streets and climbs towers, the hero's Maelstrom ki cyclone, and a 400-way skydive record you can fly a jet through.
 
 - **v995 · 2026-12-17:** Touch a giant mushroom cap in a plane at under 25 m/s vertical and it now skips off like a stone on water instead of crashing into it (harder hits still crash). Try 'elder' and dive onto the Elder Parasol's cap.
 
