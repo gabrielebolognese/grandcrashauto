@@ -261,6 +261,8 @@ function hoodooMask(g: GenSample, h: number, ny: number): number {
   const p = sstep(0.32, 0.55, g.n.fbm(g.ax / 1400 + 3.7, g.az / 1400 - 8.3, 2));
   return p * sstep(0.84, 0.93, ny) * openGround(g) * (1 - sstep(200, 420, h - plainOf(g)));
 }
+/** Mesa-top observatories: high on the table land, on open flat rock. */
+const obsAccept = (g: GenSample, h: number): boolean => h - plainOf(g) > 150 && openGround(g) > 0.9;
 function pumpAccept(g: GenSample, h: number): boolean {
   return openGround(g) > 0.9 && h - plainOf(g) < 40 && g.n.n(g.ax / 2400 - 9.9, g.az / 2400 + 1.2) > 0.1;
 }
@@ -351,6 +353,22 @@ export default defineBiome({
     // hoodoo 10–40 m: soft stacked strata pinched under a dark caprock (builders/hoodoo.ts); collapses in 3 blocks
     hoodoo: { builder: 'hoodoo', mat: 'rock', height: 20, breaks: 'collapse', collider: 'hull', tough: 3 },
     windpump: { mat: 'solid', height: 11, breaks: 'squash', collider: 'box', tough: 1.5, parts: windpumpParts() },
+    // a mesa-top observatory: white dome on a drum, the shutter slit, an annex and a mast
+    observatory: {
+      mat: 'solid',
+      height: 12,
+      breaks: 'squash',
+      collider: 'box',
+      tough: 2.5,
+      parts: [
+        { prim: 'cyl', size: [5.6, 5.8, 5], color: 0xe8e2d4, seg: 16 },
+        { prim: 'sphere', size: [5.6, 5.6, 5.6], at: [0, 5, 0], color: 0xf4f2ee, seg: 14 },
+        { prim: 'box', size: [1.5, 5.6, 0.5], at: [0, 7.4, 4.6], rot: [-0.55, 0, 0], color: 0x2a2e36 },
+        { prim: 'box', size: [7, 3.2, 5], at: [8.2, 1.6, 0], color: 0xd8d0c0 },
+        { prim: 'box', size: [7.4, 0.3, 5.4], at: [8.2, 3.3, 0], color: 0x9c4423, minor: true },
+        { prim: 'cyl', size: [0.08, 0.1, 6], at: [10.5, 3.3, 1.5], color: 0x8c9096, seg: 4, minor: true },
+      ],
+    },
     trough: {
       mat: 'solid',
       height: 1,
@@ -376,6 +394,8 @@ export default defineBiome({
   clusters: [
     // wind pumps over a stock trough on the open plain
     { id: 'windpump', chance: 0.012, footprint: 7, flatTol: 2, accept: pumpAccept, parts: [{ model: 'windpump', at: [0, 0] }, { model: 'trough', at: [3.6, 1.2] }] },
+    // mesa-top observatories (W05 data names it; a cluster stands in)
+    { id: 'observatory', chance: 0.006, footprint: 14, flatTol: 2.5, accept: obsAccept, parts: [{ model: 'observatory', at: [0, 0] }] },
   ],
   // W05: + BIOME_LANDMARKS' rock arches / needles / radio masts: the radio telescope "Ear of the Plain", Balanced Rock
   landmarks: [

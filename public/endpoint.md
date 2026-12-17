@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 668 · 2026-12-17
+Endpoint version: 669 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8917,6 +8917,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v669 · 2026-12-17:** Mesa-top observatories dot the red desert's table land; the salt highway's lines now follow only the truly flat floor and the motel stop sits on the real ground (salt go).
 
 - **v668 · 2026-12-17:** Planned: a giant Hand of God that grabs and throws buses and jets, a hold-to-Rewind that runs the live world backwards, and a Storyboard trailer maker.
 

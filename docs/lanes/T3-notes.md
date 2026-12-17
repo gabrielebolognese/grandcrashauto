@@ -259,7 +259,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - B04 `alpineHeight/alpineShade` (600 m plateau + mega ranges 5000/14000, U-valleys from g.valley, fade near seas /
     flat zones, snowLine 2200, glacier ice style > 3 km, seas 0.6, shore cliff). B05 `desertHeight/desertShade/
     desertRef` (plain 420 m, table land +560–760 terraced 45 m, mesas, buttes, canyons 1 km, strata, depth darkening,
-    cave-slot darkening, `scatter: []` (bare until B05), rivers 1.5, lakes 0.2, seas 0.4, no snow). Alps: max ~5 km in
+    cave-slot darkening (B05 adds scatter + sites, see below), rivers 1.5, lakes 0.2, seas 0.4, no snow). Alps: max ~5 km in
     a 20 km square, +~1 µs/sample; river gorges cut through the valleys (W01 river level ~8 m).
   - tile.ts skirts + 0.25·(maxY − minY)/N. Terrain: view boost `max(agl, 0.7·(camY − regionalBase))` (9 samples over
     ±3 km every 30 frames, `regionalGround`), `steepNear(x, z, r)` (deg, memo per frame), `reliefAt`, `overlays`.
@@ -677,6 +677,45 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     cablecar / gondola / cable / resort / chalet / village / summit + aim provider; God → World → Alpine (4 buttons);
     Codex B04; gca.json().features.alpine; fragment B04.md. `avalanche` is E05's alias (crosshair), `dam` is S08's.
 
+- **B05 Red desert & canyons** (2026-12-17, v664+): def `defs/b05-desert.ts` (W06 height/shade kept + sites) + pure
+  `gen/desertSites.ts` (noise/hash only, def-safe: NO terrain sampling) + live module `src/features/biome-desert/`
+  (feature `desert`, postVehicle).
+  - Sites (`desertSitesAt(ax, az, seed, n)` → `DSITE` scratch, 3×3 memo cells): SALT BASINS 30 km cells (70 %),
+    wobbly ellipses a 3–12.5 km × b 2–6 km, constant `floorY` 255–320 m, weight 1 − sstep(0.82, 1, q), relief (mesas,
+    canyons, buttes) faded by sstep(1.0, 1.4, q); the road = the long axis (|v| < 7 m: crust noise 0 within ~11 m).
+    MINES 18 km cells (65 %): pad 260 m round R 700 levelled to the post-basin plain, `minePitDepth` = 7 benches × 43 m
+    (wall share 0.38) + one ramp per wall cut along the angle (`rampA/rampL`, min(wall, ramp) per band: continuous),
+    `mineHaulPath` / `mineBlastLine` return (x, z, depth) TRIPLETS. CRATERS 36 km cells (45 %) `craterOffset`.
+    `basinStop` = the stop 40 m off the road (+v side). Live code filters sites whose CENTRE is desert-dominant
+    (`siteOk` cache, sampleBiome t + u < 0.2): the carve happens wherever the def's height runs.
+  - Def: scatter sage (fine, 300 m) / cactus (builder `cactus`, mat rock = no sway, 3 LODs, topple) / yucca / legacy
+    boulder (red tints) / hoodoo (builder `hoodoo`, `collapse` → the live module splits it in the 3 blocks of
+    `models/desertDims.ts HOODOO`); clusters windpump + trough, mesa-top observatory; ground style **'salt'** (index
+    11, material.ts st == 11 voronoi crust, fwidth fade; key terrain-ground-v6); shore 'salt'; sky / fog / dust
+    particles / weather (sandstorm 8, ignored until G10 has it) / ambience / R02 road data / structures data.
+  - W05: landmark types `radioDish` (120 m, pad 48) + `balancedRock` (600 m) APPENDED after the proxies (old type
+    indices unchanged), models appended at the END of LANDMARK_MODELS.
+  - Arch Gauntlets (overlays/sites.ts): `gauntletAtCell` per 9 km cell (80 %): onCentreline → walk back, then 3–5
+    arches every 380–650 m via `canyonWalk` + `archAt` (span 150–420, depth > 300, rise ≥ 70), ids `g<i>_<j>_<k>`, keys
+    2^45 + cell·8 + k; skips arches within 420 m of the 3 km cell's own arch. Overlays draws the nearest gauntlet's
+    arches (≤ 5 within 7 km) ON TOP of the 4 ordinary ones, computes cells one per frame after the arch cells;
+    `archesNear` / `archById` include them. ~2–6 ms per cold gauntlet cell (≈ 250 sampleTerrain).
+  - Live: `mine.ts` MineRt (root Group at the pit centre LOCAL y 0; static merged mesh + crusher + store meshes, one
+    fixed body of cuboids, trucks InstancedMesh + kinematic cuboids within 1.5 km, D01 for crusher / store / each truck,
+    deferred out of D01 callbacks; blast lines = timeline of fx.blast + debris + dust + columns; store → huge blast +
+    34-hole bench + E05 `slides.start` rock 1.6 s later (rockfall fallback)), `saltstop.ts` (SaltRoad lines only on 100 m
+    stretches whose ground is within 0.25 m of floorY; SaltStop root at the sampled ground, +Z along the road, road
+    centre at local x = +40, facades face +X; `chain.addGasStation` ABSOLUTE; 'chain.blast' within 140 m walks the fire
+    to sign → diner → motel; shared `neonMaterial()` emissive × vColor, buzz flicker), `haboob.ts` (ShaderMaterial shell
+    with FAR_SQUASH, ABSOLUTE front placed every frame (noOriginShift), sky preset 'desert.haboob' pushed and its weight
+    driven through the new `env.setSkyOverrideWeight`, particle override 'dust'), `tumbleweed.ts` (pooled balls, wind
+    force on the slip + hops, burst by a fast car), `gauntlet.ts` (plane-crossing test per arch, real-time clock only in
+    'driving', best in `ctx.save.feature('desert')`), hawks (3 instanced, circling a thermal), hoodoo interceptor.
+  - Commands `desert`, `canyon [go|drive|info]`, `gauntlet [fly|go|list]` (alias archgauntlet), `mine [go|blast|store]`,
+    `haboob [km|now|stop|status]` (alias sandwall), `salt [go|fly|info]` (alias saltflat), `tumbleweeds` (alias
+    tumbleweed); places desert.canyon / mine / salt / crater; targets mine / gauntlet / salt|motel|diner; God → World →
+    Desert (7 buttons); Codex B05; fragment B05.md.
+
 ## Gotchas
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
@@ -746,6 +785,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B04: the ski-jump deck's side walls / caps must face the track (inner) / away (outer) / up: Kit.quad windings were
   inverted once (invisible walls from the deck). Never unregister a D01 destructible or remove its colliders' body
   inside its own onHit / onPartDestroyed (defer to the next update).
+- B05: the def's height must never sample the terrain: every desert structure that shapes the land (basins, mine
+  pits, craters) is hash + noise only (gen/desertSites.ts). Anything drawn on the salt floor checks `sampleTerrain`
+  first (rivers, lakes, craters and biome borders bend the floor). Gauntlet cells are main-thread only (sampleTerrain).
 
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
@@ -789,6 +831,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `scripts/scenarios/b04.mjs` not written (user rule: no scenario scripts); S08 picks its own dams (no B04-specific
   250 × 600 m dam above a resort); 4 of 12 bench resorts have no cable car (no clear 1.5–2.5 km line); far silhouettes
   of the jump (W04) not done; cows / cowbells are data for C05 / F11.
+- **B05 follow-ups:** heat shimmer post (postFx owner) not done; S12 launch site / S05 ghost town / V04 drivable haul
+  trucks are data only; `scripts/scenarios/b05.mjs` not written (user rule); haboob audio (wind roar) for F11; F01
+  "orange dust skirts" explosion style; G10 must add the 'sandstorm' kind (the desert module starts a haboob when
+  `env.weather.kind === 'sandstorm'`, cooldown 240 s); the salt road is a painted strip + line mesh (R01/R02 may route a
+  real highway along `basin.ux/uz`); mine trucks are kinematic boxes (no wheels physics); the gauntlet's arches have no
+  far silhouettes (pop in at 7 km, hazed).
 - **W05 follow-ups:** near band is still one InstancedMesh per landmark type (≤ 2.5 km: few). `landmark random` beyond
   30 km computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line /
   airport climb-out / city sea front are kept clear (lattice `blocksLane`). W05-b: pads have no own ground style

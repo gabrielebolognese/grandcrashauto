@@ -6,6 +6,7 @@ import { reportError } from '../../core/debugOverlay';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
+import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { DESERT_SITES, basinStop, type SaltBasin } from '../../terrain/gen/desertSites';
 import { CFG } from './config';
 import { GeoKit } from './geo';
@@ -19,6 +20,7 @@ import { GeoKit } from './geo';
  * diner and the motel blow one after the other. Root Groups at ABSOLUTE anchors (core shifts them).
  */
 
+const INFO = newInfo();
 const _p = new THREE.Vector3();
 const _h = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -47,6 +49,8 @@ interface Bldg {
 export class SaltRoad {
   readonly root = new THREE.Group();
   private mesh: THREE.Mesh | null = null;
+  /** Metres of road with lines (the flat stretches). */
+  length = 0;
 
   constructor(private ctx: GameContext, readonly basin: SaltBasin) {
     this.root.name = 'desert.saltroad';
@@ -63,13 +67,33 @@ export class SaltRoad {
       pos.push(x0, 0, z0, x1, 0, z1, x1, 0, z0, x0, 0, z0, x0, 0, z1, x1, 0, z1);
       for (let i = 0; i < 6; i++) col.push(r, g, b);
     };
-    // edge lines (white), continuous
-    for (const s of [-1, 1]) quad(s * (half - 0.5) - 0.11, s * (half - 0.5) + 0.11, -L, L, 0.85, 0.84, 0.8);
-    // centre: dashed yellow (6 m dash, 9 m gap)
-    for (let z = -L; z < L - 6; z += 15) quad(-0.1, 0.1, z, z + 6, 0.9, 0.62, 0.12);
+    // only where the ground really is the flat floor (a river, a crater or a biome border can cut the road): 100 m
+    // stretches whose ends sit within 0.25 m of it (≈ 2 ms once per basin, pure natural ground)
+    const STEP = 100;
+    const n = Math.floor((2 * L) / STEP);
+    let prevOk = false;
+    let runStart = -L;
+    const runs: [number, number][] = [];
+    for (let k = 0; k <= n; k++) {
+      const z = -L + k * STEP;
+      const ok = Math.abs(sampleTerrain(B.cx + B.ux * z, B.cz + B.uz * z, INFO) - B.floorY) < 0.25;
+      if (ok && !prevOk) runStart = z;
+      if (!ok && prevOk && z - STEP > runStart) runs.push([runStart, z - STEP]);
+      prevOk = ok;
+    }
+    if (prevOk && -L + n * STEP > runStart) runs.push([runStart, -L + n * STEP]);
+    for (const [z0, z1] of runs) {
+      // edge lines (white), continuous
+      for (const s of [-1, 1]) quad(s * (half - 0.5) - 0.11, s * (half - 0.5) + 0.11, z0, z1, 0.85, 0.84, 0.8);
+      // centre: dashed yellow (6 m dash, 9 m gap)
+      for (let z = z0; z < z1 - 6; z += 15) quad(-0.1, 0.1, z, z + 6, 0.9, 0.62, 0.12);
+    }
+    this.length = runs.reduce((a, r) => a + r[1] - r[0], 0);
     const g = new THREE.BufferGeometry();
+    const nor = new Float32Array(pos.length);
+    for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeBoundingSphere();
     const mat = sharedMaterial('desert.roadLines', () => {
@@ -124,7 +148,8 @@ export class SaltStop {
     this.name = basinName(basin);
     this.ax = S.x;
     this.az = S.z;
-    this.y = basin.floorY;
+    // the sampled ground (the floor, unless a river / border bends it there)
+    this.y = sampleTerrain(S.x, S.z, INFO);
     this.fx = S.fx;
     this.fz = S.fz;
     this.ox = S.ox;
@@ -132,7 +157,7 @@ export class SaltStop {
     this.root.name = 'desert.saltstop';
     this.root.userData.owner = 'desert';
     const o = ctx.origin.offset;
-    this.root.position.set(S.x - o.x, basin.floorY, S.z - o.z);
+    this.root.position.set(S.x - o.x, this.y, S.z - o.z);
     this.root.rotation.y = Math.atan2(S.fx, S.fz); // local +Z along the road, local +X = (fz, −fx)
     ctx.engine.scene.add(this.root);
     try {
