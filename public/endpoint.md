@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1128 · 2026-12-17
+Endpoint version: 1129 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11264,6 +11264,8 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   3 000 m, 115 m/s. Far ones are one instanced draw; the nearest 6 (phone 3) are REAL sky planes (shoot them, ram
   them) that open their bays and walk real 250 kg bombs across the streets. Flak wears them down: they burn, roll
   over and fall into the city.
+- **Pathfinder flares**: when each wave is 2.5 km out, 6–8 parachute marker flares light up over the target at
+  1.3–1.6 km and drift down for over a minute (bright white-gold, a smoke wisp above each): the city glows under them.
 
 - **Barrage balloons** (40, phone 20): a silver curtain grid over the centre (180 m apart, 600–1 500 m up, rising at
   6 m/s once the defences start; `quick` raids have them up at once), each on a steel cable to a winch truck. The
@@ -14646,6 +14648,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1129 · 2026-12-17:** Before each bomber wave reaches the raid, pathfinder bombers hang 6–8 bright parachute flares over the city that drift down for a minute. Try raid downtown night quick and wait ~20 s.
 
 - **v1128 · 2026-12-17:** On a pocket planet (or wall-riding with Clingtread), Flip car (the prompt / F when upside down) now rights the car onto the planet's surface instead of world up.
 

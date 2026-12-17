@@ -70,6 +70,11 @@ export class Raid {
   private offs: (() => void)[] = [];
   private shrapT = 0;
   private madeNight = false;
+  /** Pathfinder marker flares (the surprise): x y z age, LOCAL. Dropped once per wave as it nears the centre. */
+  private fl = new Float32Array(24 * 4);
+  private nfl = 0;
+  private flareWave = 0;
+  flaresDropped = 0;
 
   constructor(private ctx: GameContext) {
     const low = ctx.quality.isMobile || ctx.quality.level === 'low';
@@ -137,6 +142,10 @@ export class Raid {
     this.lights.shift(dx, dz);
     this.flak.shift(dx, dz);
     this.parts.balloons?.shift(dx, dz);
+    for (let i = 0; i < this.nfl; i++) {
+      this.fl[i * 4] -= dx;
+      this.fl[i * 4 + 2] -= dz;
+    }
     for (let i = 0; i < this.sirenPosts.length; i += 3) {
       this.sirenPosts[i] -= dx;
       this.sirenPosts[i + 2] -= dz;
@@ -173,6 +182,8 @@ export class Raid {
     this.active = true;
     this.t = 0;
     this.phase = 'sirens';
+    this.flareWave = 0;
+    this.nfl = 0;
     this.madeNight = false;
     if (o.night && (ctx.env.nightFactor ?? 0) < 0.5 && ctx.env.setTime) {
       ctx.env.setTime(23);
@@ -333,6 +344,7 @@ export class Raid {
     this.flak.update(dt, T, this.sprites);
     this.stream.update(dt, this.sprites, this.active);
     this.parts.balloons?.update(dt, this);
+    this.flares(dt);
     this.sprites.end();
     // the player in a cone: glare + warble
     const lit = this.active ? this.lights.playerLit : 0;
@@ -352,6 +364,58 @@ export class Raid {
         this.chip?.setLabel(txt);
       }
     } else this.sound.update(-1, 0, false);
+  }
+
+  /** Pathfinders: when a wave is 2.5 km from the centre, 6–8 parachute flares hang over the target and drift down. */
+  private flares(dt: number): void {
+    const S = this.stream;
+    const off = this.ctx.origin.offset;
+    if (this.active && S.waves > this.flareWave) {
+      // the nearest live bomber of the stream to the centre (horizontal)
+      let near = Infinity;
+      for (let i = 0; i < S.n; i++) {
+        if (!(S.flags[i] & 1) || S.flags[i] & 6) continue;
+        const d = (S.ax[i] - this.ax) ** 2 + (S.az[i] - this.az) ** 2;
+        if (d < near) near = d;
+      }
+      if (near < 2500 * 2500) {
+        this.flareWave = S.waves;
+        const n = 6 + Math.floor(Math.random() * 3);
+        const a0 = Math.random() * 6.28;
+        for (let k = 0; k < n && this.nfl < 24; k++) {
+          const a = a0 + (k / n) * 6.28, r = 120 + Math.random() * this.R * 0.45;
+          const o = this.nfl++ * 4;
+          this.fl[o] = this.ax - off.x + Math.cos(a) * r;
+          this.fl[o + 1] = this.gy + 1300 + Math.random() * 300;
+          this.fl[o + 2] = this.az - off.z + Math.sin(a) * r;
+          this.fl[o + 3] = -k * 0.6;
+          this.flaresDropped++;
+        }
+        this.ctx.events.emit('toast', { text: '✨ Pathfinder flares over the target · the wave is 20 s out', ms: 2000 });
+      }
+    }
+    if (!this.nfl) return;
+    const F = this.fl;
+    const spr = this.sprites;
+    for (let i = 0; i < this.nfl; ) {
+      const o = i * 4;
+      F[o + 3] += dt;
+      const age = F[o + 3];
+      if (age > 75 || F[o + 1] < this.gy + 40 || !this.active) {
+        this.nfl--;
+        if (i !== this.nfl) F.copyWithin(o, this.nfl * 4, this.nfl * 4 + 4);
+        continue;
+      }
+      i++;
+      if (age < 0) continue;
+      F[o + 1] -= 3.2 * dt;
+      F[o] += 1.5 * dt;
+      const fl = 0.85 + 0.15 * Math.sin(age * 23 + i * 3.7) * Math.sin(age * 7.1 + i);
+      const k = Math.min(1, age * 2) * (age > 68 ? (75 - age) / 7 : 1);
+      spr.glow(F[o], F[o + 1], F[o + 2], 38 * fl, 2.6 * k, 2.3 * k, 1.5 * k, 1);
+      spr.glow(F[o], F[o + 1], F[o + 2], 9, 4 * k, 3.8 * k, 3.2 * k, 1);
+      spr.smoke(F[o], F[o + 1] + 14, F[o + 2], 16, 0.3, 0.29, 0.27, 0.35 * k, (i * 0.13) % 1);
+    }
   }
 
   private enterDefences(quick: boolean): void {
@@ -514,6 +578,7 @@ export class Raid {
       bursts: this.flak.bursts,
       balloons: this.parts.balloons?.count ?? 0,
       cablesDown: this.parts.balloons?.down ?? 0,
+      flares: this.flaresDropped,
       bombers: { alive: this.stream.alive, down: this.stream.down, waves: this.stream.waves, bombs: this.stream.bombsDropped },
       playerConed: this.lights.playerLit,
     };

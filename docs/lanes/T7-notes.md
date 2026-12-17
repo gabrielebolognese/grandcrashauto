@@ -1324,6 +1324,54 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hull mesh); the towed sonar array line; Kraken in the harbour place only teleports (the `sub kraken harbour` command
     surfaces the boat there).
 
+- **T7-N09 SEARCHLIGHT / AIR RAID** (feature `src/features/searchlight/`, slot postVehicle order 16 + helper
+  `searchlightcam` postCamera −2 (the flak gun camera before X01); ids T7-N09; `ctx.features.searchlight` =
+  SearchlightSystem (SearchlightApi in `types.ts`); mode `'flak'`; events `searchlight.phase|cut|coned`). Landed
+  v1119 / v1121 / v1127 + this one. Never seen in a browser (build-don't-test, no smoke run).
+  - `Raid.ts` director (ABSOLUTE centre, phases sirens 20 s → defences → stream at 90 s, `quick` = straight to the
+    stream with balloons up + the first wave 3.6 km out; max 15 min; dawn 6.2 h only after a night it made). Sites from
+    CityData buildings (tallest roofs) else ground rings. Sirens = F11 `audio.cineSirens.exodusRaid(posts)` (T8's
+    towers), synth fallback in `sound.ts`. Owns `TargetList` (pooled, keys: bombers 100000 + i, sky ids, player −1),
+    rebuilt every frame (also around a manned flak gun without a raid: `gunAt`). Flak damage: impostor bomber HP,
+    sky planes `skyTraffic.damage(nearestPart)`, you `breakup.damagePart` + shrapnel ticks, heli `damageHeli`.
+    Pathfinder flares (the surprise) when a wave is 2.5 km out. Glare = DOM `.sl-glare` (mix-blend screen).
+  - `squash.ts`: everything is 600–3 600 m up, beyond car/foot camera.far on low/medium → the terrain's radial squash
+    (TERRAIN_UNIFORMS, else from cam.far like SkyImpostors) in the shaders (`uSq`, `sqMv`) and on the CPU
+    (`squashPoint`) for instanced balloons / bombers / cable vertices.
+  - Draws: `Sprites.ts` (puffs, flashes, glows, flares, fires: premultiplied alpha, 1 draw), `Lights.ts` beams (1, open
+    cone ShaderMaterial, additive, fog off) + lamps (1), `Flak.ts` guns (1), `Stream.ts` bomber impostors (1, PlaneFactory
+    `impostorGeometry('bomber')` stripped like Carrier), `Balloons.ts` balloons (1, instance colours) + winch trucks (1) +
+    cables AND falling ropes in ONE LineSegments (1) = 8. Flak tracer streams / cut spark lines / flak-gun shells go into
+    X01's tracer batch (`addRenderHook`).
+  - `Stream.ts`: SoA ABSOLUTE bombers (no shift needed), real tier = `skyTraffic.adopt('bomber') + control` (straight,
+    kinematicStep), nearest ≤ 6 / 3 within 2.5 km horizontal of the camera, pinned every 5 s, demoted by `remove`.
+    Real ones drop X01 `bomb250` (spawnProjectile); impostors schedule cheap ground blasts (1 F01 blast / 0.28 s, the rest
+    damage.apply only). Release = P06 `simFall` throw. Raider box: `leader` + `inBox` + `box` slots, `stick` = keep
+    releasing.
+  - `Balloons.ts` states up / drag / burn / gone / loose; `Cables.ts` 20 Hz wing test in the PLANE frame (cable point at
+    the plane's height, now vs pos − vel·dt; crossing of the mean wing-part z inside half-span, |dy| < 6): you →
+    `PlaneSystem.breakWing(side, < 60 % ? 'half' : 'far')`, sky → markHit + `breakJoints` of the outermost wing joint
+    inboard of the cut (else the root). Heli rotor (player only), hero snaps. `raid cut nearest` MOVES the nearest
+    balloon's winch 3 s ahead of the plane (8 m right of its track): the cut on demand. `FallingCable.ts` verlet 48
+    nodes, 30 Hz, pull-only constraints, ground via groundHeightAt only for low nodes, roofs via a 64 m grid of CityData
+    boxes, slices = D01 'impact' (Δv clamp(v²/40, 6, 30), r 3) + `features.traffic.blast`, yank at 2 s (winch tips over:
+    visual + D01).
+  - `FlakGun.ts` playable `searchlight.flak` (Become ▸ Other): takes the nearest quad battery (`manned` = AI skips it)
+    or `flak.addBattery` on the nearest roof; own lamp `lights.addLight` (mode 2 manual); X01 defs
+    `searchlight.quad40` / `searchlight.flak88` (hosts 'turret', custom fire → own shell pool, alt 'mark' = our zoom);
+    proximity + altitude-band fuse → `flak.burst(…, 0)`. Lead ring DOM `.sl-lead` (green within 1.1°). C cycles views
+    by watching cameraRig.mode (gyre trick). `Raid.onRebuilt` re-takes a gun when a raid starts / ends under you.
+  - `Raider.ts` playable `searchlight.raider` (Become ▸ Planes) = a wrapper of `planePlayable(ctx, 'bomber')` that
+    rewrites the handoff to 7 km out at stream height before `inner.enter`, then spawns the box; `weaponFired`
+    'bombBay' → `stream.dropAll()`. `Cams.ts` CameraOverride views roof / cone / curtain / street.
+  - Commands `raid …` (alias airraid), `flak …`; god Chaos ▸ Air raid (start, night, dawn, end, parts, gun, lead); map
+    action `searchlight.raid`; chip 🚨 + DOM menu (man a gun, watch, lead, end); Codex T7-N09; fragment T7-N09.md.
+  - Decisions: reused P06's Stormcrow as the stream bomber (no second bomber design: same impostor / real / bay code);
+    no 2D grid for the cable test (40 cables × ≤ 20 planes brute force with an xz reject); no night fighters yet; the
+    hero snap is player-only (Hivemind not wired); AI helis are not tested against cables (player heli only).
+  - Tune by eye later: beam levels (beamNight 0.11 / cloudBoost 2.2), catch radius 60 m, puff sizes 9 / 16, flak σ,
+    bomber HP 260 vs dmg 34 / 95, glare strength, rope slice rate, lamp drum size, balloon envelope 7 m.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

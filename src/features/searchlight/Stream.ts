@@ -115,6 +115,9 @@ export class Stream {
   }
 
   setCentre(ax: number, az: number, R: number, gy: number): void {
+    this.waves = 0;
+    this.down = 0;
+    this.bombsDropped = 0;
     this.cx = ax;
     this.cz = az;
     this.R = R;
