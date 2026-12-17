@@ -2260,6 +2260,9 @@ export const CONFIG = {
     farExtra: 1500, // m far ribbon beyond quality.terrainViewDistance
     buildBudgetMs: 2, // main-thread generation/upload budget per frame (Z02: one ctx.tasks slice 'highways')
     buildBudgetFadeMs: 6, // … while the reset / teleport fade covers the screen
+    // Z09 · highways.prioritize (teleport arrivals): the road there streams first for `seconds`, its chunk colliders
+    // within min(radius, pinRadius) pinned, the slice grows to budgetMs while the cover hides the screen
+    rush: { on: true as boolean, seconds: 3, budgetMs: 9, pinRadius: 220 },
     flashHz: 2.2, // ramp warning arrows
     traffic: { perKm: 2.2, speedKmh: [95, 140], maxCars: 26, radius: 900 },
     // R01 · endless road network (all directions, W01 water rules, country roads, spurs)

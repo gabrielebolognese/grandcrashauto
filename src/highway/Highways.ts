@@ -105,6 +105,8 @@ interface Job {
   /** Z02: route jobs: the edge's end points (ABSOLUTE x0, z0, x1, z1) for isReady / the airport gate, + pri extra */
   seg?: [number, number, number, number];
   extra?: number;
+  /** Z09: chunk / collider jobs: their chunk (prioritize re-ranks them by the distance from the arrival) */
+  c?: ChunkRec;
 }
 
 /** Z02: a job yields this while it waits on a worker (the runner moves on to the next job). */
@@ -189,9 +191,19 @@ export class Highways implements IHighways {
   private pinX = 0;
   private pinZ = 0;
   private pinUntil = 0;
+  /** Z09: chunks within pinR m of the pin get colliders (prioritize widens it to the arrival radius) */
+  private pinR = 120;
+  /** Z09 · prioritize: the teleport arrival (ABSOLUTE) streams first until rushUntil; the focus stays there until the
+   * player shows up near it (rushHere), so the streamer never bounces back to the place you left */
+  private rushX = 0;
+  private rushZ = 0;
+  private rushUntil = 0;
+  private rushHere = false;
   private readonly taskFn = (): boolean => {
     const C = CONFIG.highway;
-    this.runJobs(this.ctx.tasks.covered() ? C.buildBudgetFadeMs : C.buildBudgetMs);
+    const covered = this.ctx.tasks.covered();
+    // (Z09: behind the teleport cover, a rushed arrival gets a bigger slice: the screen is hidden anyway)
+    this.runJobs(covered ? (this.rushUntil > this.time ? Math.max(C.buildBudgetFadeMs, C.rush.budgetMs) : C.buildBudgetFadeMs) : C.buildBudgetMs);
     if (this.jobs.length) return false;
     this.task = null;
     return true;
@@ -205,7 +217,7 @@ export class Highways implements IHighways {
   private netClient = new NetClient(() => {
     this.refreshT = Math.min(this.refreshT, 0.05);
   });
-  private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0 };
+  private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0, prioritized: 0 };
 
   constructor(private ctx: GameContext) {}
 
@@ -347,7 +359,66 @@ export class Highways implements IHighways {
 
   setFocus(pos: THREE.Vector3): void {
     const o = this.ctx.origin.offset;
-    this.focusAbs.set(pos.x + o.x, pos.y, pos.z + o.z);
+    const ax = pos.x + o.x, az = pos.z + o.z;
+    if (this.rushUntil > this.time && !this.rushHere) {
+      // Z09: the player is not at the prioritised arrival yet (placed right after prepare): keep streaming there
+      if (len2(ax - this.rushX, az - this.rushZ) > 1500) return;
+      this.rushHere = true;
+    }
+    this.focusAbs.set(ax, pos.y, az);
+  }
+
+  /**
+   * Z09 (asked by T1: `ctx.streaming.prepare` calls it once per teleport, at full cover): a teleport lands at ABSOLUTE
+   * (ax, az). The streamer re-plans there at once (leaving > 1.5 km drops the old place's scans, out-of-reach route
+   * jobs and far chunks), the route jobs passing within radius + 600 m and the chunks under the arrival jump the
+   * queue, their colliders are pinned (built even beyond physRadius) and, while the cover hides the screen, the slice
+   * grows to `rush.budgetMs` for `rush.seconds`. G02 waits on isReady() for the deck under the car.
+   */
+  prioritize(ax: number, az: number, radius: number): void {
+    const R = CONFIG.highway.rush;
+    if (!this.ready || this.suspended || !R.on || !Number.isFinite(ax) || !Number.isFinite(az)) return;
+    this.rushX = ax;
+    this.rushZ = az;
+    this.rushHere = false;
+    this.rushUntil = this.time + R.seconds;
+    this.stats.prioritized++;
+    this.pinX = ax;
+    this.pinZ = az;
+    this.pinUntil = this.time + R.seconds;
+    this.pinR = Math.max(120, Math.min(radius || 0, R.pinRadius));
+    // (altitude 0: the ground arrival is what waits; the next setFocus near here brings the real height)
+    this.focusAbs.set(ax, 0, az);
+    this.refresh(false);
+    this.rerank(ax, az, radius || 0);
+    if (this.jobs.length && (!this.task || this.task.done || this.task.cancelled)) this.task = this.ctx.tasks.enqueue('highways', this.taskFn, 0);
+  }
+
+  /** Z09: re-rank the queue for an arrival at ABSOLUTE (ax, az): the road there first, stale chunk jobs dropped. */
+  private rerank(ax: number, az: number, radius: number): void {
+    const jobs = this.jobs;
+    const near = radius + 600;
+    for (let k = jobs.length - 1; k >= 0; k--) {
+      const j = jobs[k];
+      const c = j.c;
+      if (c) {
+        const dx = Math.max(c.minX - ax, 0, ax - c.maxX), dz = Math.max(c.minZ - az, 0, az - c.maxZ);
+        const d = len2(dx, dz);
+        if (j.key.charCodeAt(0) === 99 /* 'chunk:' */) {
+          // (unloaded meanwhile, or re-queued with a newer job: this one would only return, or build it twice)
+          if (c.state !== 'queued') this.dropJob(j);
+          else j.pri = d < this.pinR ? -2200 + d : d;
+        } else if (d < this.pinR) j.pri = -2100; // 'phys:' under the arrival
+        continue;
+      }
+      const sg = j.seg;
+      if (!sg) continue;
+      const d = segDist(ax, az, sg[0], sg[1], sg[2], sg[3]);
+      // (a route passing the arrival is what isReady waits for: before everything but the netscan it came from)
+      j.pri = d < near ? -2500 + d * 0.1 : d + (j.extra ?? 0);
+    }
+    // the country scan right after the roads under the arrival (a country road arrival needs its junctions)
+    if (this.cScanJob && this.cScanJob.pri > near) this.cScanJob.pri = near;
   }
 
   private *routeListGen(): Generator<EdgeRoute> {
@@ -377,6 +448,8 @@ export class Highways implements IHighways {
     this.farT -= realDt;
     this.netClient.update(realDt);
     const moved = len2(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
+    // (Z09: a rushed arrival re-plans 10× a second: its routes register → their chunks queue → their colliders)
+    if (this.rushUntil > this.time && this.refreshT > 0.1) this.refreshT = 0.1;
     if (this.refreshT <= 0 || moved > 60) this.refresh(false);
     // ASK-T1 (Z08-e leak): drop the graph edges of unregistered routes, at most every 8 s (a nav rebuild follows)
     this.compactT -= realDt;
@@ -491,12 +564,16 @@ export class Highways implements IHighways {
         if (d < nearR) {
           if (c.state === 'idle') {
             c.state = 'queued';
-            this.jobs.push(this.newJob(d, 'chunk:' + c.key, this.chunkJobIter(c)));
+            const cj = this.newJob(d, 'chunk:' + c.key, this.chunkJobIter(c));
+            cj.c = c;
+            // (Z09: the chunks under a rushed arrival first)
+            if (pinned && this.pinDist(c) < this.pinR) cj.pri = -2200 + d;
+            this.jobs.push(cj);
           }
         } else if (d > nearR + 250 && c.state !== 'idle') this.unloadChunk(c);
         if (c.state === 'built') {
           // (Z02: a teleport arrival pinned through isReady gets its deck colliders before the car is put there)
-          const pin = pinned && this.pinDist(c) < 120;
+          const pin = pinned && this.pinDist(c) < this.pinR;
           const wantPhys = (d < physR && altitude < 2500) || pin;
           if (wantPhys && !c.body && !c.physQueued) this.queuePhys(c, pin ? -2100 : d - 2000);
           else if (!wantPhys && c.body && d > physR + 150) this.removeBody(c);
@@ -576,7 +653,9 @@ export class Highways implements IHighways {
 
   private queuePhys(c: ChunkRec, pri: number): void {
     c.physQueued = true;
-    this.jobs.push(this.newJob(pri, 'phys:' + c.key, this.physJobIter(c)));
+    const j = this.newJob(pri, 'phys:' + c.key, this.physJobIter(c));
+    j.c = c;
+    this.jobs.push(j);
   }
 
   /** Distance from the isReady pin (ABSOLUTE) to a chunk's box. */
@@ -594,7 +673,10 @@ export class Highways implements IHighways {
     const ax = x + o.x, az = z + o.z;
     this.pinX = ax;
     this.pinZ = az;
-    if (this.pinUntil <= this.time) this.refreshT = 0; // first ask: plan its colliders on the next frame
+    if (this.pinUntil <= this.time) {
+      this.refreshT = 0; // first ask: plan its colliders on the next frame
+      if (this.rushUntil <= this.time) this.pinR = 120;
+    }
     this.pinUntil = this.time + 2;
     const B = CONFIG.world.cityBounds;
     const inCity = ax > B.minX - 150 && ax < B.maxX + 150 && az > B.minZ - 150 && az < B.maxZ + 150;
@@ -1060,7 +1142,7 @@ export class Highways implements IHighways {
     this.stats.built++;
     // Z02: its colliders right away when you are near (no wait for the next re-plan: arrivals land on a deck)
     const d = this.boxDist(c.minX, c.minZ, c.maxX, c.maxZ);
-    const pin = this.pinUntil > this.time && this.pinDist(c) < 120;
+    const pin = this.pinUntil > this.time && this.pinDist(c) < this.pinR;
     if (!c.body && !c.physQueued && ((d < CONFIG.highway.physRadius && this.focusAbs.y < 2500) || pin)) this.queuePhys(c, pin ? -2100 : d - 2000);
     const tA = performance.now();
     if (!this.suspended) this.addAmbient(c);
@@ -1977,6 +2059,7 @@ export class Highways implements IHighways {
     const ns = this.netClient.stats;
     return {
       ...this.stats, meshes, tris: Math.round(tris), jobs: this.jobs.length, gridCells: this.grid.size, graphNodes: this.graph.nodes.length, graphEdges: this.graph.edges.length, pois: this.pois.length,
+      rushLeft: Math.max(0, Math.round((this.rushUntil - this.time) * 10) / 10), pinR: this.pinR,
       netCells: ns.cells, netSites: ns.sites, netMaxMs: Math.round(ns.maxMs), netMain: ns.mainThread,
     };
   }

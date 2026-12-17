@@ -1093,3 +1093,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   scale over the design radius) and `nearTableObstacle` (lattice/country junction candidates, pads 265 / 205 m; town
   `addLot`). Off switch `CONFIG.highway.tableAvoid`. Rugs ignored. Untested in a browser (user rule). If a B21 node
   loses all 25 candidates it simply disappears (rescue edges), like a water node.
+- **Z09 highways.prioritize (ASK-T1-mxqy4s09)**: `Highways.prioritize(ax, az, radius)` (ABSOLUTE, called once per
+  teleport by `ctx.streaming.prepare`): focus jumps to the arrival and `refresh()` runs at once (> 1.5 km → leftArea
+  drops the old scans / out-of-reach routes; far chunks unload), `rerank()`: route jobs passing within radius + 600 m
+  → pri -2500 (after nothing but the netscan's own queueing), chunk jobs under the arrival -2200, their phys -2100,
+  stale chunk jobs (state ≠ queued) dropped, cscan capped at radius + 600. Pin radius `pinR` = clamp(radius, 120,
+  `CONFIG.highway.rush.pinRadius` 220) for `rush.seconds` (3); refresh every 0.1 s while rushing; slice
+  `rush.budgetMs` (9) while the cover is up. `setFocus` ignores positions > 1.5 km from the arrival until the player
+  shows up there once (no bounce back before placement). Jobs carry `c` (their ChunkRec). debugStats: prioritized,
+  rushLeft, pinR. Not measured (user rule): `node scripts/perf/teleport-timing.mjs` would show it.
