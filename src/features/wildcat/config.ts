@@ -52,6 +52,8 @@ export const WC = defineFeatureConfig('wildcat', {
   seaMax: 1200,
   seaDrift: 0.03,
   seaBurnOut: 90,
+  /** N08-b: an unlit crude sheen (hose spill, unlit slick) waits this long for a spark (s) */
+  sheenS: 240,
   tuftsDesk: 600,
   tuftsPhone: 150,
   tuftSpacing: 15,
@@ -71,6 +73,13 @@ export const WC = defineFeatureConfig('wildcat', {
   waveH: 7,
   /** life */
   supplyBoats: 2,
+  /** N08-b: supply boats circle at this radius (+110 m each), knots; the helm holds them within boatHelmDist of the camera */
+  boatCircleR: 330,
+  boatKn: 8,
+  boatHelmDist: 3000,
+  /** while the well burns they hold a fire station this far off and spray it */
+  boatFightR: 230,
+  boatFleeR: 700,
   hoseSnap: 80,
   volume: 0.9,
 });

@@ -30,6 +30,8 @@ export class Puffs {
   private s0: Float32Array;
   private s1: Float32Array;
   private a0: Float32Array;
+  /** N08-b: per-puff gravity (m/s², 0 = rides the wind): water-cannon arcs */
+  private g: Float32Array;
   private alpha: THREE.InstancedBufferAttribute;
   private next = 0;
   live = 0;
@@ -47,6 +49,7 @@ export class Puffs {
     this.s0 = new Float32Array(cap);
     this.s1 = new Float32Array(cap);
     this.a0 = new Float32Array(cap);
+    this.g = new Float32Array(cap);
     const geo = new THREE.PlaneGeometry(2, 2);
     this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     this.alpha.setUsage(THREE.DynamicDrawUsage);
@@ -67,8 +70,9 @@ export class Puffs {
   }
 
   /** ABSOLUTE position; colour hex; sizes (radius m) start → end; alpha; life s */
-  spawn(ax: number, y: number, az: number, vx: number, vy: number, vz: number, s0: number, s1: number, hex: number, alpha: number, life: number): void {
+  spawn(ax: number, y: number, az: number, vx: number, vy: number, vz: number, s0: number, s1: number, hex: number, alpha: number, life: number, grav = 0): void {
     const i = this.next;
+    this.g[i] = grav;
     this.next = (this.next + 1) % this.N;
     this.x[i] = ax;
     this.y[i] = y;
@@ -111,9 +115,22 @@ export class Puffs {
       live++;
       const t = a / L;
       // drift with the wind (puffs ride it), slow down their own push
-      const k = Math.min(1, dt * 0.6);
-      this.vx[i] += (windX - this.vx[i]) * k;
-      this.vz[i] += (windZ - this.vz[i]) * k;
+      const gi = this.g[i];
+      if (gi > 0) {
+        // a heavy spray: falls, barely rides the wind
+        this.vy[i] -= gi * dt;
+        const kw = Math.min(1, dt * 0.08);
+        this.vx[i] += (windX - this.vx[i]) * kw;
+        this.vz[i] += (windZ - this.vz[i]) * kw;
+        if (this.y[i] < 0.5 && this.vy[i] < 0) {
+          this.vy[i] = 0;
+          this.y[i] = 0.5;
+        }
+      } else {
+        const k = Math.min(1, dt * 0.6);
+        this.vx[i] += (windX - this.vx[i]) * k;
+        this.vz[i] += (windZ - this.vz[i]) * k;
+      }
       this.x[i] += this.vx[i] * dt;
       this.y[i] += this.vy[i] * dt;
       this.z[i] += this.vz[i] * dt;

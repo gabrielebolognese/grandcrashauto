@@ -21,6 +21,8 @@ declare module '../../../core/events' {
     shipAbandon: { shipId: string; jumpers: number; boats: number };
     /** SH03-b / SH05: containers went over the side (LOCAL point, how many this time, loose ones floating now). */
     containerSpill: { shipId: string; position: THREE.Vector3; count: number; floating: number };
+    /** T7-N08-b · a burning oil slick was lit on the sea (LOCAL point, REUSED vector; size m): the Wildcat sea grows. */
+    shipSlick: { position: THREE.Vector3; size: number };
   }
 }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1172 · 2026-12-17
+Endpoint version: 1173 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11794,6 +11794,12 @@ the horizon.
   (damage every 0.5 s + a fire trail).
 - **Burning sea**: grows 2 m/s around the column (max 1.2 km), drifts with the wind, flame tufts on the water, a bright
   fire edge; ships sailing into it catch fire (SH03 fires spread, they sink); the FPSO's tanks blow like a tanker's.
+- **The sea feeds** (N08-b): burning oil slicks from any holed tanker (SH03), X04 fuel barrels blowing on the water and
+  the snapped loading hose JOIN the field's burning sea (it grows by their area and leans toward them). Crude that isn't
+  lit yet lies as a dark **sheen** for 4 minutes: any spark inside it (a tracer, a rocket, a barrel) sets the whole
+  sheen on fire at once.
+- **Supply boats** circle the platform on their own helms (~330 m and 440 m out, 8 kn). In the gas phase they run out to
+  700 m; while the well burns they hold a fire station bow-on and arc **fire-monitor water cannons** at the platform.
 - **Topple**: two adjacent legs destroyed (or `wildcat topple`) → the platform goes over slowly (a side-on camera), the
   derrick tears loose at 12° and falls first, crates slide off, at 55° the decks hit the sea: slow-mo, a wall of spray,
   a shock ring, a wave through the field (boats roll), then three burning wrecks that sink in 1–2 minutes. A diagonal
@@ -11817,8 +11823,9 @@ Commands:
 - `wildcat topple [ne|nw|se|sw]` (that leg + its neighbour are cut: the platform falls toward them)
 - `wildcat rupture [valve 0–5]` (1 = ~600 m from the platform)
 - `wildcat view orbit|deck|sea|top|off` (a director-style camera on the field) · `wildcat ships <n>` (more boats)
+- `wildcat sheen [m]` (unlit crude 250 m off the platform: shoot it) · `wildcat slick [m]` (a burning slick joins the sea)
 - `wildcat list` · `wildcat info`; state: `gca.json().features.wildcat = { fields: [{ id, x, z, state:
-  'calm'|'gas'|'fire'|'toppling'|'down', seaRadius, legs, ruptured, capped }], nearest, realised }`.
+  'calm'|'gas'|'fire'|'toppling'|'down', seaRadius, sheen, joins, legs, ruptured, capped }], nearest, realised }`.
 - `ship spawn fpso` spawns the FPSO anywhere; `ship fpso` drives one.
 
 Filmable scenes:
@@ -11826,6 +11833,8 @@ Filmable scenes:
 - `wildcat nearest; wait 8; wildcat topple ne; wait 15`
 - `wildcat nearest; wait 8; wildcat rupture 0; ship spawn tanker ahead 300; wait 40` (a tanker sinking in the froth)
 - `wildcat blowout; wait 12; wildcat snuff` (the capping blast)
+- `wildcat nearest; wait 8; wildcat sheen 80; wait 2; weapon rocket; trigger 1` (a sheen lighting in one flash)
+- `wildcat nearest; wait 10; wildcat ignite; wait 25; wildcat view sea` (the supply boats' water-cannon arcs)
 
 ### T7-N09 · Air raid (searchlights, flak, balloon curtain, bomber stream)
 
@@ -15365,6 +15374,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1173 · 2026-12-17:** Supply boats now circle the Wildcat platform and fight its fire with water-cannon arcs; tanker slicks and fuel barrels on the water join the burning sea, and unlit crude (wildcat sheen) goes up on the first spark. Try: wildcat nearest; wildcat sheen 80, then shoot it.
 
 - **v1172 · 2026-12-17:** Bassquake's encore now fires shells off the PA towers with every burst landing on the beat, ending in a wall of salutes on the last downbeat (bassquake encore, or every 6th drop at night); from 1.5–3 km away the soundtrack switches to a new 'festival' house mood (music mood festival). Lasers no longer roll and fallen speaker towers land face-up across the front rows.
 

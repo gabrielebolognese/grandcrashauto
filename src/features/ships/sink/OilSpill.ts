@@ -55,6 +55,7 @@ export class OilSpill {
     }
     this.exp[slot] = this.clock + dur;
     this.total++;
+    this.ctx.events.emit('shipSlick', { position: _p, size });
     return true;
   }
 

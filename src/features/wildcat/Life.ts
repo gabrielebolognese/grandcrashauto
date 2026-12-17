@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { AvatarGroupHandle, GameContext } from '../../game/contracts';
 import { registry, type SpawnHandle } from '../../game/registry';
+import { KN } from '../ships/config';
+import type { ShipsSystem } from '../ships/Ships';
 import { WC } from './config';
 import type { Site, WildcatSystem } from './System';
 
@@ -21,6 +23,18 @@ const _s = new THREE.Vector3(1, 1, 1);
 const _y = new THREE.Vector3(0, 1, 0);
 const HOSE_N = 16;
 
+/** N08-b · a supply boat on the SH02 helm ('fleet' driver): circles the platform, fights its fire. */
+interface Circ {
+  id: string;
+  R: number;
+  dir: 1 | -1;
+  taken: boolean;
+  /** the player / someone else took her: leave her alone */
+  done: boolean;
+  /** fire monitor puff timer */
+  sprayT: number;
+}
+
 interface Hand {
   x: number;
   z: number;
@@ -39,6 +53,9 @@ export class Life {
   fpso: string | null = null;
   tanker: string | null = null;
   private boats: string[] = [];
+  private circ: Circ[] = [];
+  private helmT = 0;
+  private fightToast = false;
   private hose: THREE.Line | null = null;
   private hoseGeo: THREE.BufferGeometry | null = null;
   private hoseMat: THREE.LineBasicMaterial | null = null;
@@ -79,10 +96,19 @@ export class Life {
       const tk = S.spawn('tanker', { position: new THREE.Vector3(cx, 0, cz), yaw, speedKn: 0, exact: false });
       if (tk) this.tanker = tk.id;
     }
+    // supply boats on a circle round the platform (anchored until the helm takes them: see steerBoats)
+    const rp = rig.root.position;
     for (let i = 0; i < WC.supplyBoats; i++) {
-      rig.toLocal(i ? 170 : -200, 0, i ? -260 : 230, _v);
-      const b = S.spawn('trawler', { position: _v.clone(), yaw: f.yaw + i * 2.2, speedKn: 0, exact: false });
-      if (b) this.boats.push(b.id);
+      const R = WC.boatCircleR + i * 110;
+      const dir: 1 | -1 = i % 2 ? -1 : 1;
+      const a = f.yaw + 0.6 + (i * Math.PI * 2) / Math.max(1, WC.supplyBoats);
+      const ty = Math.atan2(Math.cos(a) * dir, -Math.sin(a) * dir);
+      _p.set(rp.x + Math.sin(a) * R, 0, rp.z + Math.cos(a) * R);
+      const b = S.spawn('trawler', { position: _p.clone(), yaw: ty, speedKn: 0, exact: false });
+      if (b) {
+        this.boats.push(b.id);
+        this.circ.push({ id: b.id, R, dir, taken: false, done: false, sprayT: 0 });
+      }
     }
     if (this.fpso && this.tanker) this.makeHose();
   }
@@ -133,11 +159,103 @@ export class Life {
     this.updateHose();
     const cam = ctx.engine.camera.position;
     const d = cam.distanceTo(this.s.rig.root.position);
+    this.helmT -= dt;
+    if (this.helmT <= 0) {
+      this.helmT = 0.25;
+      this.steerBoats(d);
+    }
+    this.sprays(dt);
     if (!this.heliTried && d < 420 && this.s.rigReady && this.sys.state(this.s.f) !== 'down') {
       const cols = ctx.colliders.collidersOf(this.s.rig.mainCol);
       if (cols && cols.length) this.spawnHeli();
     }
     this.updateCrew(dt, d);
+  }
+
+  /** 4 Hz · SH02 helm holds: the supply boats circle the platform (pure pursuit on the circle); while the well burns
+   * they close to a fire station 230 m off and point their monitors at it. Out of camera reach the helm lets go. */
+  private steerBoats(camD: number): void {
+    const sys = this.ctx.ships as unknown as ShipsSystem | undefined;
+    if (!sys?.rec || !sys.takeHelm) return;
+    const f = this.s.f;
+    const st = this.sys.state(f);
+    const gas = st === 'gas';
+    const fight = gas || st === 'fire' || (f.seaBurn > 0.3 && f.seaR > 30);
+    const near = camD < WC.boatHelmDist;
+    for (const c of this.circ) {
+      if (c.done) continue;
+      const r = sys.rec(c.id);
+      if (!r || r.dead || r.kind === 'wreck') {
+        c.done = true;
+        continue;
+      }
+      if (!c.taken) {
+        if (!near || r.hold || r.driver) continue;
+        if (!sys.takeHelm(r, 'fleet')) continue;
+        c.taken = true;
+      }
+      if (r.driver !== 'fleet' || !r.wheel) {
+        c.done = true; // someone took her helm (you, a hero, a squadron)
+        continue;
+      }
+      if (!near) {
+        sys.releaseHelm(r);
+        c.taken = false;
+        continue;
+      }
+      const w = r.wheel;
+      const dx = r.ax - f.ax, dz = r.az - f.az;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (fight) {
+        // gas on the water: run out of the cloud (700 m) · fire: a fire station on her own bearing, bow on to it
+        const sr = gas ? WC.boatFleeR : Math.max(WC.boatFightR, f.seaR > 1 ? Math.min(600, f.seaR + 60) : 0);
+        const sx = f.ax + (dx / Math.max(1, dist)) * sr;
+        const sz = f.az + (dz / Math.max(1, dist)) * sr;
+        const ex = sx - r.ax, ez = sz - r.az;
+        const e = Math.sqrt(ex * ex + ez * ez);
+        w.courseYaw = e > 60 ? Math.atan2(ex, ez) : Math.atan2(-dx, -dz);
+        w.speedHold = e > 60 ? Math.min(gas ? 14 : 11, e * 0.05) * KN * 1.6 : 0;
+        if (!this.fightToast && camD < 3000 && st === 'fire') {
+          this.fightToast = true;
+          this.sys.toast(`🚒 the standby boats turn their fire monitors on ${f.name}`);
+        }
+      } else {
+        const th = Math.atan2(dx, dz) + c.dir * 0.32;
+        const px = f.ax + Math.sin(th) * c.R, pz = f.az + Math.cos(th) * c.R;
+        w.courseYaw = Math.atan2(px - r.ax, pz - r.az);
+        w.speedHold = WC.boatKn * KN;
+      }
+    }
+  }
+
+  /** the fire monitors: heavy white arcs from each fighting boat's bow toward the platform */
+  private sprays(dt: number): void {
+    const f = this.s.f;
+    const st = this.sys.state(f);
+    if (st !== 'fire' && !(f.seaBurn > 0.3 && f.seaR > 30)) return;
+    const P = this.sys.puffs;
+    const sys = this.ctx.ships as unknown as ShipsSystem | undefined;
+    if (!P || !sys?.rec) return;
+    for (const c of this.circ) {
+      if (c.done || !c.taken) continue;
+      const r = sys.rec(c.id);
+      if (!r || r.driver !== 'fleet') continue;
+      const dx = f.ax - r.ax, dz = f.az - r.az;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d > Math.max(WC.boatFightR, Math.min(600, f.seaR + 60)) + 140) continue;
+      c.sprayT -= dt;
+      while (c.sprayT <= 0) {
+        c.sprayT += 0.11;
+        const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw);
+        const bx = r.ax + fx * 12, bz = r.az + fz * 12;
+        // flat range R = 2 vh vy / g: aim the arc to land at the platform's edge
+        const vy = 27 + Math.random() * 3;
+        const vh = Math.min(48, (Math.max(60, d - 30) * 9.81) / (2 * vy));
+        const ux = dx / Math.max(1, d), uz = dz / Math.max(1, d);
+        const j = (Math.random() - 0.5) * 2.4;
+        P.spawn(bx, 14, bz, ux * vh - uz * j, vy, uz * vh + ux * j, 1.2, 7 + Math.random() * 3, 0xf4fbff, 0.5, 5.2, 9.81);
+      }
+    }
   }
 
   private spawnHeli(): void {
@@ -186,14 +304,9 @@ export class Life {
     at.y = 0;
     this.ctx.fx.splash?.({ position: at, velocity: new THREE.Vector3(0, -12, 0), size: 14 });
     this.sys.toast('⚠ the loading hose snapped · crude sprays across the water');
-    // the spray feeds the sea: a burning slick if the sea already burns, else a dark sheen that a spark lights
-    if (f.seaR < 60) {
-      const o = this.ctx.origin.offset;
-      f.seaAx = at.x + o.x;
-      f.seaAz = at.z + o.z;
-      f.seaR = 60;
-      f.seaBurn = f.state === 'fire' ? 1 : 0.02;
-    }
+    // the spray joins the field's sea: a burning slick if the well burns, else a dark sheen that waits for a spark
+    const o = this.ctx.origin.offset;
+    this.sys.feedSea(at.x + o.x, at.z + o.z, 30, f.state === 'fire' || f.seaBurn > 0.3, 'hose');
     this.ctx.fx.fuelFire?.({ position: at, size: 18, duration: 50, onWater: true });
   }
 
@@ -292,7 +405,9 @@ export class Life {
     this.off?.();
     this.off = null;
     const S = this.ctx.ships;
-    if (S) for (const id of [this.fpso, this.tanker, ...this.boats]) if (id && S.get(id)) S.despawn(id);
+    // never pull the ship you're driving out from under you
+    if (S) for (const id of [this.fpso, this.tanker, ...this.boats]) if (id && S.get(id) && S.driving?.id !== id) S.despawn(id);
+    this.circ.length = 0;
     this.boats.length = 0;
     this.fpso = this.tanker = null;
     if (this.ctx.game.mode !== 'heli') this.heli?.despawn(); // never pull the heli out from under the player

@@ -4,6 +4,7 @@ import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { PlaneSystem } from '../../plane/PlaneSystem';
+import { newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
 import { WC } from './config';
 import { FieldIndex, type FieldRec } from './Fields';
 import { Pipeline } from './Pipeline';
@@ -43,6 +44,7 @@ const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _wind = new THREE.Vector3();
+const _wi = newWaterInfo();
 
 export class WildcatSystem implements FeatureSystem, WildcatApi {
   readonly name = 'wildcat';
@@ -146,6 +148,18 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
           f.seaBurn = 1;
           this.seaFeedT.set(f.id, 60);
         }
+      }),
+      // N08-b: SH03 burning slicks (any holed tanker) and X04 fuel barrels blowing on the water join the sea
+      ev.on('shipSlick', (e) => {
+        const o = this.ctx.origin.offset;
+        this.feedSea(e.position.x + o.x, e.position.z + o.z, e.size, true, 'slick');
+      }),
+      ev.on('explosives.barrel', (e) => {
+        if (e.position.y > 12) return;
+        const o = this.ctx.origin.offset;
+        const ax = e.position.x + o.x, az = e.position.z + o.z;
+        if (!this.overSea(ax, az)) return;
+        this.feedSea(ax, az, 14, true, 'barrel');
       }),
       ev.on('originShift', () => {
         this.tuftT = 0;
@@ -427,6 +441,10 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
         r.toLocal(r.wellbay.x, r.wellbay.y, r.wellbay.z, _w);
         if (p.distanceTo(_w) <= WC.snuffReach + 0.15 * radius) this.snuff(f.id);
       }
+      if (f.seaSheenT > 0 && f.seaBurn < 0.3 && f.seaR > 5 && p.y < 40 && !own) {
+        const dx = p.x + o.x - f.seaAx, dz = p.z + o.z - f.seaAz;
+        if (dx * dx + dz * dz < (f.seaR + radius) * (f.seaR + radius)) this.lightSheen(f, p);
+      }
       if (f.ruptured && f.boilBurnT <= 0 && f.valve >= 0) {
         const s = this.sites.get(f);
         const b = s?.pipe?.boilAbs(f.valve);
@@ -488,6 +506,69 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
   }
   private seaFeedT = new Map<string, number>();
 
+  /** ABSOLUTE point over the open sea (no land under it) */
+  private overSea(ax: number, az: number): boolean {
+    return waterInfoAbs(ax, az, _wi).kind === 'sea';
+  }
+
+  /**
+   * N08-b · crude joins a field's sea: a slick / barrel / spill at an ABSOLUTE point (size m) within reach of the
+   * nearest field (its sea's edge + 120 m, or 1.5 km of the platform when the sea is out). The disc grows by the
+   * spill's area and its centre leans toward it; burning = lit now, else an unlit sheen waits 4 min for a spark.
+   */
+  feedSea(ax: number, az: number, size: number, burning: boolean, why: string): boolean {
+    let best: FieldRec | null = null;
+    let bd = Infinity;
+    for (const f of this.index.list) {
+      const live = f.seaR > 1;
+      const dx = ax - (live ? f.seaAx : f.ax), dz = az - (live ? f.seaAz : f.az);
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const reach = live ? f.seaR + size + 120 : 1500;
+      if (d < reach && d < bd) {
+        bd = d;
+        best = f;
+      }
+    }
+    const f = best;
+    if (!f) return false;
+    const add = Math.max(10, size) * 2.2;
+    if (f.seaR > 1) {
+      const R2 = Math.min(WC.seaMax, Math.sqrt(f.seaR * f.seaR + add * add));
+      const k = (add * add) / (R2 * R2);
+      f.seaAx += (ax - f.seaAx) * k;
+      f.seaAz += (az - f.seaAz) * k;
+      f.seaR = R2;
+    } else {
+      f.seaAx = ax;
+      f.seaAz = az;
+      f.seaR = Math.max(25, add);
+      f.seaBurn = 0;
+    }
+    f.seaJoins++;
+    if (burning) {
+      const wasLit = f.seaBurn > 0.3;
+      f.seaBurn = 1;
+      f.seaSheenT = 0;
+      this.seaFeedT.set(f.id, Math.max(this.seaFeedT.get(f.id) ?? 0, why === 'barrel' ? 8 : 15));
+      if (!wasLit && this.distTo(f) < 3000) this.toast(`🔥 ${f.name}: burning crude (${why}) joins the sea · it spreads`);
+    } else {
+      if (f.seaBurn < 0.05) f.seaBurn = 0.03;
+      f.seaSheenT = Math.max(f.seaSheenT, WC.sheenS);
+    }
+    return true;
+  }
+
+  /** an unlit sheen catches: a spark inside it (LOCAL p) */
+  private lightSheen(f: FieldRec, p: THREE.Vector3): void {
+    f.seaBurn = 1;
+    f.seaSheenT = 0;
+    this.seaFeedT.set(f.id, 20);
+    this.quietT = this.ctx.engine.time + 0.6;
+    _w.set(p.x, 3, p.z);
+    this.ctx.fx.blast?.({ position: _w.clone(), tier: 'medium', radius: Math.min(60, 20 + f.seaR * 0.1), sourceRef: f, source: 'wildcat.sheen', shock: false });
+    this.toast(`🔥 ${f.name}: the crude on the water catches · ${Math.round(f.seaR)} m of sea on fire`);
+  }
+
   topple(id?: string, legs?: LegId): string {
     const f = this.field(id);
     if (!f) return 'error: no oil field';
@@ -547,6 +628,7 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
     f.seaR = 0;
     f.seaBurn = 0;
     f.seaFed = false;
+    f.seaSheenT = 0;
     f.legs = 0xf;
     f.ruptured = false;
     f.valve = -1;
@@ -740,6 +822,10 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
     if (f.seaFed || fed > 0) {
       if (f.state === 'fire' || fed > 0) f.seaR = Math.min(WC.seaMax, f.seaR + WC.seaGrow * (f.state === 'fire' ? 1 : 0.5) * dt);
       f.seaBurn = Math.min(1, f.seaBurn + dt * 0.5);
+    } else if (f.seaSheenT > 0 && f.seaBurn <= 0.05) {
+      // an unlit sheen: it waits for a spark, then thins away
+      f.seaSheenT -= dt;
+      if (f.seaSheenT <= 0) f.seaBurn = 0;
     } else {
       f.seaBurn -= dt / WC.seaBurnOut;
       if (f.seaBurn <= 0) {
@@ -947,7 +1033,7 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
     return {
       fields: this.index.list.slice(0, 12).map((x) => {
         const i = this.infoOf(x);
-        return { id: i.id, x: i.x, z: i.z, state: i.state, seaRadius: i.seaRadius, legs: i.legs, ruptured: i.ruptured, capped: i.capped };
+        return { id: i.id, x: i.x, z: i.z, state: i.state, seaRadius: i.seaRadius, sheen: x.seaSheenT > 0 && x.seaBurn < 0.3, joins: x.seaJoins, legs: i.legs, ruptured: i.ruptured, capped: i.capped };
       }),
       nearest: f ? { id: f.id, name: f.name, dist: Math.round(this.distTo(f)) } : null,
       realised: [...this.sites.keys()].map((x) => x.id),

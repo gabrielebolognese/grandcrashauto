@@ -31,6 +31,10 @@ export interface FieldRec {
   seaR: number;
   seaBurn: number;
   seaFed: boolean;
+  /** N08-b: an unlit crude sheen stays this long (s) waiting for a spark (seaBurn ≤ 0.05 while it lasts) */
+  seaSheenT: number;
+  /** N08-b: slicks / barrels / spills that joined the sea (agent state) */
+  seaJoins: number;
   /** legs alive (bit i = leg i) */
   legs: number;
   ruptured: boolean;
@@ -99,6 +103,8 @@ export class FieldIndex {
       seaR: 0,
       seaBurn: 0,
       seaFed: false,
+      seaSheenT: 0,
+      seaJoins: 0,
       legs: 0xf,
       ruptured: false,
       valve: -1,
