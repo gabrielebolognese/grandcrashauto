@@ -93,6 +93,7 @@ export function footPlayable(ctx: GameContext): Playable {
       if (ctx.ships?.boardFrom?.('foot')) return true;
       if (ctx.features.heli?.boardFrom?.('foot')) return true; // T7 hook (P05): F next to a parked heli flies it
       if (ctx.features.bases?.boardFrom?.('foot')) return true; // T5 hook (S09): F next to a parked base tank drives it
+      if (ctx.features.circus?.boardFrom('foot')) return true; // T8 hook (T8-N03): F at the circus cannon / Globe of Speed
       // F next to your parked car: get back in (the car stays where it is)
       const f = walker.focus;
       if (!f || !ctx.vehicle.active || ctx.vehicle.state.exploded) return false;

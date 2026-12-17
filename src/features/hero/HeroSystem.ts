@@ -1429,6 +1429,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     const v = ctx.vehicle;
     const carD = v.active && !v.state.exploded ? v.state.position.distanceTo(this.center) : Infinity;
     if (this.helm.interact(carD)) return true;
+    if (ctx.features.circus?.boardFrom('hero')) return true; // T8-N03: F at the circus cannon / Globe
     if (carD < 7) {
       void ctx.control.become('car');
       return true;

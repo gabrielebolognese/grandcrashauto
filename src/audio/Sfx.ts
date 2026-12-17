@@ -2893,4 +2893,157 @@ export class Sfx {
         break;
     }
   }
+
+  // ─────────────────────────────── T8-N03 · the circus ───────────────────────────────
+  /** The human cannon: a deep black-powder BOOM, a sharp crack and a rolling tail. k 0..1 (powder). */
+  circusBoom(pos: Vec3Like, k: number, delay = 0): void {
+    const v = this.voice('sfx', 8, pos, { send: 0.35, ref: 30, maxDist: 2600 });
+    if (!v) return;
+    this.count('circusBoom');
+    const t = this.now + 0.004 + delay;
+    const d = this.farLp(v, this.sp.dist);
+    const a = clamp(0.6 + 0.5 * k, 0.5, 1.1);
+    this.thump(v, d, t, a * 1.1, 70, 26, 0.32);
+    this.noise(v, d, t, 'white', 'highpass', 1800, 900, 0.7, a * 0.8, 0.0006, 0.05);
+    this.noise(v, d, t, 'brown', 'lowpass', 600, 120, 0.7, a * 1.2, 0.003, 0.5);
+    this.noise(v, d, t + 0.05, 'pink', 'lowpass', 900, 200, 0.6, a * 0.45, 0.05, 1.1, 0.2);
+  }
+
+  /** Circus one-shots (all procedural): kind picks the recipe, k = strength 0..1. */
+  circusFx(kind: 'whoomp' | 'rip' | 'crack' | 'snap' | 'collapse' | 'flap' | 'clang' | 'boing' | 'cymbal', pos: Vec3Like, k: number): void {
+    const big = kind === 'collapse' || kind === 'clang';
+    const v = this.voice('sfx', big ? 7 : 5, pos, { send: 0.2, ref: big ? 25 : 12, maxDist: big ? 1800 : 900 });
+    if (!v) return;
+    this.count(`circus.${kind}`);
+    const t = this.now + 0.004;
+    const d = v.out;
+    const a = clamp(0.35 + 0.65 * k, 0.2, 1.1);
+    switch (kind) {
+      case 'whoomp': // canvas catching fire: a rising breathy roar
+        this.noise(v, d, t, 'pink', 'bandpass', 250, 1100, 0.8, a * 0.9, 0.08, 0.5, 0.15);
+        this.noise(v, d, t, 'brown', 'lowpass', 300, 160, 0.7, a * 0.8, 0.03, 0.6);
+        break;
+      case 'rip': { // canvas tearing: a fast ragged train of grains
+        const g: Grain[] = [];
+        for (let i = 0; i < 14; i++) g.push([i * 0.022 + Math.random() * 0.01, a * (0.4 + Math.random() * 0.6), 0.012]);
+        this.grains(v, d, t, 'white', 'bandpass', 2400, 1.1, g);
+        this.noise(v, d, t, 'pink', 'bandpass', 900, 600, 1.2, a * 0.35, 0.01, 0.18);
+        break;
+      }
+      case 'crack': // a king pole splitting
+        this.wood(v, d, t, 1, a * 0.9);
+        this.noise(v, d, t + 0.02, 'white', 'highpass', 2500, 1500, 0.7, a * 0.6, 0.0006, 0.04);
+        this.noise(v, d, t + 0.05, 'brown', 'lowpass', 400, 150, 0.7, a * 0.7, 0.02, 0.4);
+        break;
+      case 'snap': // a guy rope parting: the snap and the twang
+        this.noise(v, d, t, 'white', 'highpass', 3000, 2000, 0.7, a * 0.9, 0.0004, 0.025);
+        this.osc(v, d, t, 'triangle', 220 + Math.random() * 60, 70, 0.25, a * 0.35, 0.002, 0.18);
+        break;
+      case 'collapse': { // the canvas coming down: a long soft WHUMP, fabric flutter, wood groans
+        this.noise(v, d, t, 'brown', 'lowpass', 260, 90, 0.7, a * 1.2, 0.3, 1.4, 0.4);
+        const g: Grain[] = [];
+        for (let i = 0; i < 18; i++) g.push([i * 0.09 + Math.random() * 0.04, a * (0.3 + Math.random() * 0.4), 0.03]);
+        this.grains(v, d, t, 'pink', 'bandpass', 700, 0.9, g);
+        this.osc(v, d, t + 0.4, 'sawtooth', 70, 48, 1.2, a * 0.12, 0.2, 0.6);
+        break;
+      }
+      case 'flap': { // the canvas bellying in a jet's wake
+        const g: Grain[] = [];
+        for (let i = 0; i < 6; i++) g.push([i * (0.07 + Math.random() * 0.03), a * (0.5 - i * 0.06), 0.03]);
+        this.grains(v, d, t, 'pink', 'bandpass', 600, 1, g);
+        break;
+      }
+      case 'clang': // the Globe / the wheel off its mount: steel ring
+        this.metal(v, d, t, 1, a * 1.1, 180);
+        this.partials(v, d, t, 140, [1, 2.76, 5.4, 8.9], [1, 0.5, 0.3, 0.15], [1.4, 0.9, 0.5, 0.3], a * 0.22);
+        break;
+      case 'boing': // the landing net
+        this.osc(v, d, t, 'sine', 90, 210, 0.16, a * 0.5, 0.004, 0.22, 0.06);
+        this.osc(v, d, t + 0.14, 'sine', 210, 150, 0.2, a * 0.2, 0.01, 0.2);
+        this.thump(v, d, t, a * 0.5, 80, 45, 0.08);
+        break;
+      case 'cymbal':
+        this.noise(v, d, t, 'white', 'highpass', 5200, 4000, 0.6, a * 0.55, 0.001, 0.9);
+        this.partials(v, d, t, 420, [1, 1.47, 2.09, 2.83, 3.71], [1, 0.8, 0.6, 0.4, 0.3], [0.8, 0.7, 0.6, 0.5, 0.4], a * 0.06);
+        break;
+    }
+  }
+
+  /** A snare roll of `dur` s, building up (the drum roll before the cannon). */
+  circusRoll(pos: Vec3Like, dur: number): void {
+    const v = this.voice('sfx', 5, pos, { send: 0.2, ref: 14, maxDist: 700 });
+    if (!v) return;
+    this.count('circusRoll');
+    const t = this.now + 0.004;
+    const g: Grain[] = [];
+    const n = Math.min(90, Math.floor(dur * 24));
+    for (let i = 0; i < n; i++) g.push([i / 24 + Math.random() * 0.006, 0.15 + 0.6 * (i / n), 0.018]);
+    this.grains(v, v.out, t, 'white', 'bandpass', 2200, 0.8, g);
+  }
+
+  /**
+   * One beat of the circus band (one voice): tuba on the downbeats, a cornet + calliope chord stab on the off-beats,
+   * two calliope melody eighths, snare / bass drum. t = audio time; freqs in Hz (0 = rest); pitch scales everything
+   * (the wheezing calliope slides down); breath adds the leaking-bellows hiss.
+   */
+  circusBeat(pos: Vec3Like, t: number, beat: number, bass: number, c1: number, c2: number, m1: number, m2: number, pitch: number, amp: number, breath: number, solo: boolean): void {
+    const v = this.voice('sfx', 3, pos, { send: 0.25, ref: 26, maxDist: 650, gain: amp });
+    if (!v) return;
+    this.count('circusBeat');
+    const d = v.out;
+    const q = 60 / 140 / Math.max(0.3, pitch);
+    const p = pitch;
+    if (!solo) {
+      const down = beat % 2 === 0;
+      if (down && bass) {
+        this.osc(v, d, t, 'triangle', bass * p, bass * p, 0, 0.42, 0.012, 0.14, q * 0.35);
+        this.osc(v, d, t, 'sine', bass * p * 0.5, bass * p * 0.5, 0, 0.3, 0.01, 0.12, q * 0.3);
+        this.thump(v, d, t, 0.35, 85, 42, 0.09);
+      } else {
+        if (c1) this.osc(v, d, t, 'sawtooth', c1 * p, c1 * p, 0, 0.07, 0.006, 0.07, q * 0.2);
+        if (c2) this.osc(v, d, t, 'sawtooth', c2 * p, c2 * p, 0, 0.06, 0.006, 0.07, q * 0.2);
+        this.noise(v, d, t, 'white', 'bandpass', 2000, 1800, 0.9, 0.22, 0.001, 0.06);
+      }
+    }
+    // the calliope: square + an octave sine, slightly sharp pipes
+    if (m1) {
+      this.osc(v, d, t, 'square', m1 * p * 1.003, m1 * p, 0.02, 0.06, 0.008, 0.1, q * 0.3);
+      this.osc(v, d, t, 'sine', m1 * p * 2, m1 * p * 2, 0, 0.05, 0.006, 0.1, q * 0.3);
+    }
+    if (m2) {
+      const t2 = t + q * 0.5;
+      this.osc(v, d, t2, 'square', m2 * p * 1.003, m2 * p, 0.02, 0.06, 0.008, 0.1, q * 0.25);
+      this.osc(v, d, t2, 'sine', m2 * p * 2, m2 * p * 2, 0, 0.05, 0.006, 0.1, q * 0.25);
+    }
+    if (breath > 0.01) this.noise(v, d, t, 'pink', 'bandpass', 900, 500, 1.4, 0.12 * breath, 0.05, q * 0.6);
+  }
+
+  /** The Globe's bikes: a held two-stroke buzz (3 detuned saws through a lowpass); set rate with the returned params. */
+  circusEngines(pos: Vec3Like): { h: Held; f: AudioParam[] } | null {
+    const h = this.holdVoice('sfx', 6, pos, { send: 0.15, ref: 12, maxDist: 600 });
+    if (!h) return null;
+    this.count('circusEngines');
+    const ac = this.ac;
+    const v = h.v;
+    const t = this.now;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    lp.Q.value = 2;
+    lp.connect(v.out);
+    const f: AudioParam[] = [];
+    for (let i = 0; i < 3; i++) {
+      const o = ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 95 + i * 7;
+      const g = v.add(ac.createGain());
+      g.gain.value = 0.09;
+      o.connect(g);
+      g.connect(lp);
+      v.src(o, t, t + 3600);
+      f.push(o.frequency);
+    }
+    v.end = t + 3600;
+    return { h, f };
+  }
 }

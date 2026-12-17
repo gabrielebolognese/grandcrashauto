@@ -16,6 +16,7 @@ import { CineMix } from './cine/CineMix';
 import { ShipSounds } from './cine/ShipSounds';
 import { FireSounds } from './cine/FireSounds';
 import { FireworkSounds } from './cine/FireworkSounds';
+import { CircusSounds } from './cine/CircusSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -110,6 +111,8 @@ export class Audio implements IAudio {
   cineFire: FireSounds | null = null;
   /** Y10: fireworks (mortar thumps, whistles, bursts + echoes, crackle; distance-delayed, token-bucketed). */
   cineFireworks: FireworkSounds | null = null;
+  /** T8-N03: the circus band, calliope, Globe engines, cannon and canvas. */
+  cineCircus: CircusSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
   /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
@@ -858,6 +861,7 @@ export class Audio implements IAudio {
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFireworks = new FireworkSounds(this.ctx, this.sfx, this.listener);
+      this.cineCircus = new CircusSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
       this.music.onState(this.state);
@@ -1358,6 +1362,7 @@ export class Audio implements IAudio {
     this.cineShips?.update(now, rdt);
     this.cineFire?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
     this.cineFireworks?.update(rdt);
+    this.cineCircus?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;

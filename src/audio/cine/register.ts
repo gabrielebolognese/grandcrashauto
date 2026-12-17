@@ -4,6 +4,7 @@ import type { CineMix } from './CineMix';
 import type { CreakSounds } from './Creaks';
 import type { FireSounds } from './FireSounds';
 import type { FireworkSounds } from './FireworkSounds';
+import type { CircusSounds } from './CircusSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
@@ -31,6 +32,8 @@ declare module '../../game/contracts' {
     readonly cineFire?: FireSounds | null;
     /** Y10 (T8): fireworks show sounds (LOCAL positions, distance-delayed inside). Null until audio starts. */
     readonly cineFireworks?: FireworkSounds | null;
+    /** T8-N03 (T8): the circus (band + calliope, Globe engines, cannon boom, canvas, ropes, the net). Null until audio starts. */
+    readonly cineCircus?: CircusSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
     readonly cineMix?: CineMix | null;
   }

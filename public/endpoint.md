@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 816 · 2026-12-17
+Endpoint version: 817 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8241,6 +8241,51 @@ Filmable scenes:
 - `teleport downtown; colossus here; wait 3; slowmo 0.5; colossus collapse; wait 10` (the biggest single collapse)
 - `colossus here; colossus cam belt; wait 30` after eating (ride the rubble down the conveyor)
 
+### T8-N03 · Big Top (the circus that comes apart)
+
+A whole **travelling circus** on the meadow east of the start city (Teleport ▸ Places ▸ **Big Top (city meadow)**, or
+`teleport circus`), and anywhere you pitch one (`circus here`, Spawn ▸ Spectacle ▸ Circus here): a red-and-cream
+striped **big top** 64 m across and 28 m tall on 4 king poles and 24 side poles with guy ropes, ~1,200 people in four
+tiered bleacher blocks, a sawdust ring, a band stand (an original oom-pah gallop, 140 BPM), a **human cannon** on a
+wagon with a loading ramp, a landing net, the steel **Globe of Speed** (9 m lattice ball, 3 bikes looping inside), a
+32 m **ferris wheel**, wagons and caravans. A **120 s show** loops: band → stilt walkers → fire juggler → **flying
+trapeze** 22 m up (release, somersault, catch, the drop into the net) → **human pyramid** (12) → **high wire** (40 s
+crossing) → **Globe of Speed** → **human cannonball** into the net → the bow.
+
+Everything comes apart: **king poles** (400 HP each) → that quarter of the canvas swings down and wobbles; 3 kings
+down = the whole canvas folds onto the bleachers; side poles / stake ropes sag the wall. **Fire** (blasts, fire
+weapons, `circus burn`, shoot the juggler's torch pile at the back) climbs the stripes (the red dye burns faster),
+chars, burns holes, glows the tent from inside like a lantern at night, raises a smoke column, and brings it down.
+**A low fast pass** (jet / plane / hero under 60 m over it) or a big blast bellies the roof up: past the threshold the
+24 guy ropes snap one by one and the whole canvas **flies off like a kite** until it drapes over the ferris wheel (or
+whatever tall thing it meets). The **Globe of Speed** stand (600 HP) or `circus loose globe` → a 3 t ball that the
+looping bikes drive out through the canvas wall at ~70 km/h, leaning toward the city, sparks spraying, crushing cars
+and bowling people over; when it stops the riders tumble out. The **ferris wheel** (2,500 HP) rolls off its axle,
+flinging gondolas. Performers hit by blasts or shots fall as ragdolls (the pyramid goes as a domino).
+
+**The cannon**: F next to it on foot / as the hero (or drive up the ramp behind it and F: it takes your car), aim with
+WASD / mouse, hold Shift for powder (28–75 m/s), Space / click FIRE → you fly (up to ~400 m), punch holes through the
+canvas on the way, and bounce in the net. X in the cannon blows it up with you in it. F at the Globe's gate = ride a
+4th bike on the wall of death (A / D lean; once loose, you steer the rolling ball).
+
+| Command | Effect |
+|---|---|
+| `circus` / `circus status` | sites, show time, current act, tent / Globe / wheel states (JSON) |
+| `circus city` · `circus here` · `circus clear` | the city circus / pitch one 75 m ahead / remove pitched ones (the city one rebuilds) |
+| `circus act trapeze` | start an act now: `stilts juggler trapeze pyramid wire globe cannon bow` |
+| `circus cannon` · `circus cannon 0 40 0.7` | fire the NPC cannonball at the net / at yaw° elev° power 0..1 (fires YOU if you are in it) |
+| `circus load me` · `circus load car` | climb into the cannon / put your car in the breech (from anywhere) |
+| `circus pole 1` | knock out king pole 1..4 (no number = the next one) |
+| `circus burn` | light the canvas on the side facing the camera |
+| `circus kite` | the guy ropes snap, the canvas lifts off |
+| `circus loose globe` · `circus loose wheel` | break the Globe of Speed / the ferris wheel loose |
+| `circus ride` | ride a bike inside the Globe of Speed |
+
+Become ▸ **Human cannonball** puts you in the nearest cannon. Targets: `target circus` / `fly … target big top`.
+
+**Scene (20 s):** `time 19:30; teleport circus; cam director; wait 3; circus burn; wait 8; circus loose globe; wait 8`
+— the tent glowing from inside, then the Globe rolling out through the burning wall with the bikes still looping.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -10945,6 +10990,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v817 · 2026-12-17:** A whole circus on the meadow east of the city (Teleport ▸ Places ▸ Big Top): a striped big top that sags, burns and kites away, a 120 s show (trapeze, pyramid, high wire, Globe of Speed, cannonball), a human cannon that takes you or your car (F at it, Space fires), a Globe of Speed and ferris wheel that break loose and roll. Try: circus load me · circus burn · circus loose globe · circus kite.
 
 - **v816 · 2026-12-17:** Performance: the Sunrise Balloon Fiesta's balloons are no longer drawn while the camera looks away from them (fewer triangles on phones). Nothing changes on screen.
 
