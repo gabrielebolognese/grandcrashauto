@@ -747,6 +747,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Next (Z09-s): re-run; expect teleport.pose < 50 ms on every hop; then the control wall is the stream (pinned
   workers, `oldest`) and the T3 / T4 main-thread owners.
 
+- **Z09-s GPU timing re-run** (2026-12-17, v1145 build, after Z09-r): FAIL, loaded machine (10.1 fps median, 199 s,
+  20 hops, no hang). Ground control median cold 3.37 s / prefetch 2.46 (**gain 27 %, first pass**), air 1.34 / 1.01,
+  stream 2.03 / 2.02 (7 of 14 ground hops timed out, all r3 / r4 + hop 4), complete 8.65 / 7.66; holes@ctl 0 in
+  20 of 20, no fall-through. **teleport.pose 6.0 s → 2.6 s** but still 200-440 ms on the timed-out far hops + air
+  5 / 18. NOTE: the timing JSON's `ax/az` are the registry place's; providers resolve to another instance at teleport
+  time (hop 10 "Storm sky border": 28545,652376 listed, the stream prepared 547123,497548): `stream.ax/az` = the
+  real target. genbench `--pose --coarse` (new, at those real targets) says why: the strict cachedOnly corridor cell
+  still enumerates the region's road graph cold (countryEdgesNearRect → buildCNode → teeLinks → rawHeight, town pads,
+  airport cells placed) = 85-530 ms per cold cell; a second query 0 ms; coarse sampleTerrain 30-100 ms cold. AND the
+  anchor's (covered) standAt ran under the same `teleport.pose` span. Fixed (T1 hooks, NOT measured: one smoke run
+  spent): Terrain.corridorsAt under a coarse hold never builds a cold cell (`EMPTY_CORRIDORS`, uncached: natural
+  height; cached cells used as they are; highways' roadHeightAt still gives a road's height; exact queries unchanged);
+  the anchor's pose is now span `teleport.apose`, `teleport.pose` = the reveal's only.
+  Stream wall (timeouts): only on far r3 / r4 cold regions: `fast` lane 0-90 ms (fine), `oldest` 1.6-4.9 s with
+  `far` small = a queued NORMAL job, `here` 1-3 = the target's own collider chunk still pending at 2 s = the worker's
+  first-touch corridor routing in a cold region (genbench Z09-l: 1.3-3.7 s). Next lever (Z09-t idea): provisional
+  collider chunks from cachedOnly corridors under the arrival rush, rebuilt exact once routes are in (risk: collider
+  swap under a parked car → needs a re-snap). Other owners: water 3.4 s (T3's v1152 slice landed AFTER this build:
+  re-measure), neonforest.scan 1.36 s (460 ms frame at Neon night border hop 5, 127-129 at hops 7 / 14, after T4's
+  v1100 slicing: asked T4 again), titans 296 / creatures 253 / breakup 675 (hop 13, once), hyperloop 770 total.
+
 - **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
   `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
   (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack

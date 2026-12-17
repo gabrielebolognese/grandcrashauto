@@ -32,6 +32,9 @@ const chunkCold = process.argv.includes('--chunk');
 // Z09-r: --pose = what the Teleporter's pose pays on the MAIN thread at a cold spot: one height sample (sampleTerrain,
 // lattice pads included), the 256 m corridor cell from cached routes only (coarse) and exact (sync routing)
 const pose = process.argv.includes('--pose');
+// Z09-s: --pose --coarse = the same under a teleport's coarse hold (LM_PAD.off + the strict cachedOnly corridor query),
+// split into sampleTerrain (natural height + biome code) and the cell, at the targets the stream really prepared
+const coarse = process.argv.includes('--coarse');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -46,6 +49,7 @@ import { giantsAround } from '${root}/src/terrain/giants/gen';
 import { CONFIG } from '${root}/src/config';
 import { sampleTerrain, newInfo } from '${root}/src/terrain/gen/height';
 import { CorridorSet } from '${root}/src/terrain/gen/carve';
+import { LM_PAD } from '${root}/src/terrain/sites/padHook';
 ${noLattice ? 'const LATTICE_STATS = { ms: 0, cells: 0 };' : `import { LATTICE_STATS } from '${root}/src/terrain/sites/lattice'; // Z09-m: the worker imports it (landmark pads in every height sample)`}
 const seed = CONFIG.game.seed;
 const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
@@ -57,6 +61,23 @@ for (const [x, z] of ${JSON.stringify(spots)}) {
     const ring = (h: number) => t(() => buildRing(Math.round(x / 256) * 256, Math.round(z / 256) * 256, 2000, Math.max(R.outer, 2200 * 3.2), Math.max(R.outer, h), R.segments, R.rings, R.outerRings, seed));
     const gi = (h: number) => t(() => giantsAround(Math.round(x / 1000) * 1000, Math.round(z / 1000) * 1000, h + 2000, seed));
     console.log(\`[gen] \${x},\${z}: FAR giants \${gi(60000)} ms · ring \${ring(60000)} ms · again giants \${gi(60000)} ring \${ring(60000)} · air 70 km giants \${gi(70000)} ring \${ring(70000)}\`);
+    continue;
+  }
+  if (${pose} && ${coarse}) {
+    const info = newInfo();
+    LM_PAD.off++;
+    const h1 = t(() => sampleTerrain(x, z, info));
+    const flat = info.flat;
+    const h2 = t(() => sampleTerrain(x + 30, z + 30, info));
+    const cs = 256, i = Math.floor(x / cs), j = Math.floor(z / cs);
+    const q = { cachedOnly: true, misses: 0 } as any;
+    const kc = t(function coarseCell() { return CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, q); });
+    const kc2 = t(() => CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, q));
+    const kn = t(() => CorridorSet.forRect((i + 1) * cs, j * cs, (i + 2) * cs, (j + 1) * cs, q));
+    const back = t(() => sampleTerrain(x - 2000, z, info));
+    LM_PAD.off--;
+    const hp = t(() => sampleTerrain(x + 60, z + 60, info));
+    console.log(\`[gen] \${x},\${z}: COARSE height \${h1} ms (flat \${flat}) · next \${h2} · cell cachedOnly \${kc} (misses \${q.misses}) · again \${kc2} · next cell \${kn} · run-up 2 km \${back} · with pads \${hp}\`);
     continue;
   }
   if (${pose}) {

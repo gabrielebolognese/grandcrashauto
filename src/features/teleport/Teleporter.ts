@@ -166,7 +166,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private lingerAx = 0;
   private lingerAz = 0;
   /** perf span ids (perf.id once in init). */
-  private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1, go: -1, idle: -1, hold: -1, early: -1, wait: -1, reveal: -1 };
+  private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1, go: -1, idle: -1, hold: -1, early: -1, wait: -1, reveal: -1, apose: -1 }; // T1 (Z09-s): apose = the anchor's (covered) pose, pose = the reveal's
   private cover: WarpCover | null = null;
   private ride: MeteorRide;
   private rideMax = 0;
@@ -524,7 +524,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       /* fx */
     }
     perf.end(sp.fx);
-    perf.begin(sp.pose);
+    perf.begin(sp.apose);
     const h = this.h;
     // ☄: wait aside (out of the rock's path, the near-miss launch and the blast wave) while the camera rides it
     const aside = this.meteor ? this.anchorAside() : null;
@@ -533,7 +533,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       if (aside) h.position.set(aside.x, this.ground(aside.x, aside.z) + h.agl, aside.z);
     } else if (aside) this.standAt(h, aside.x, aside.z, 0);
     else this.standAt(h, this.tx, this.tz, 0);
-    perf.end(sp.pose);
+    perf.end(sp.apose);
     perf.begin(sp.place);
     ctx.control.place(h);
     perf.end(sp.place);

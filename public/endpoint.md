@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1153 · 2026-12-17
+Endpoint version: 1154 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15057,6 +15057,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1154 · 2026-12-17:** Teleporting to far rings (ring.3 / ring.4 / biome borders) no longer freezes 0.2-0.4 s at the arrival while the destination's roads are worked out. Try: teleport ring.4 alt ground.
 
 - **v1153 · 2026-12-17:** New god power: hold Delete (pad View+RB, phone ☰ → World → Void) to erase the ground at the crosshair: roads and terrain vanish into a strata shaft over a bottomless starfield, everything on it falls in and rains back out of a sky mouth 1 km up. Ctrl+Delete = Hungry rims that chase you, Shift+Delete heals; try `void hole ahead 60 r 40`.
 

@@ -7,7 +7,7 @@ import type { Pose } from '../world/types';
 import { ColliderChunks } from './Colliders';
 import { Features } from './Features';
 import { BIOME, BIOME_NAMES, shadeAt, SURF_NAMES } from './gen/biome';
-import { CorridorSet, type CorridorQuery } from './gen/carve';
+import { CorridorSet } from './gen/carve';
 import { LM_PAD } from './sites/padHook'; // T1 hook (Z09-r): coarse heights skip the landmark pads
 import type { ChunkData } from './gen/chunk';
 import { cityBeach, newInfo, oceanDistanceAbs, rectDist, sampleTerrain, SEA_WALL_Z, SHORE_Z } from './gen/height';
@@ -36,6 +36,8 @@ import { Rivers, type RiverSurge } from './Rivers';
 import { warmMaterials } from '../core/warm';
 
 const NO_SURGES: RiverSurge[] = [];
+/** T1 hook (Z09-s): a cold corridor cell under a coarse hold (see corridorsAt): no carving, never cached. */
+const EMPTY_CORRIDORS = new CorridorSet([], 0, 0, 0, 0);
 /** O01: rivers are a little greener / murkier than the ocean palette */
 const RIVER_TINT = new THREE.Color(0.9, 1.0, 0.86);
 import type { RiverBlockData } from './gen/riverStrip';
@@ -117,8 +119,6 @@ export class Terrain implements ITerrain {
   /** ASK-T1-mxr3fqsy: provisional corridor cells (built from cached routes only) → next retry time (performance.now ms). */
   private corrProv = new Map<number, number>();
   private corrPeek = { missed: 0 };
-  /** T1 hook (Z09-r): the strict cached-only corridor query of coarse holds (see corridorsAt). */
-  private corrQuery: CorridorQuery = { cachedOnly: true, misses: 0 };
   private coarseDepth = 0;
   private exactDepth = 0;
   private camAbs = new THREE.Vector3();
@@ -560,17 +560,17 @@ export class Terrain implements ITerrain {
     const exact = this.exactCarve(ax, az);
     const now = performance.now();
     if (c && !exact && now < retry!) return c;
+    // T1 hook (Z09-s): under a coarse hold (teleport anchor / pose, camera / env ground probes) a cold cell is NOT built
+    // on the main thread: even the strict cachedOnly query (Z09-r) still enumerated the region's road graph (country
+    // nodes + tee links, town pads, airport cells: 100-500 ms cold per cell in genbench --pose --coarse = the 200-440 ms
+    // `teleport.pose` frames of the Z09-s GPU run). Natural height then (a car on a highway still gets roadHeightAt;
+    // the frozen car ray-snaps onto its colliders); a cached cell, even provisional, is used as it is. Exact queries
+    // build the cell at once as before.
+    if (!exact && this.coarseDepth > 0) return c ?? EMPTY_CORRIDORS;
     const P = this.corrPeek;
     P.missed = 0;
-    // T1 hook (Z09-r): under a coarse hold (teleport anchor / air pose) the STRICT cached-only query: the peek still
-    // enumerated the region's edges and placed every pad kind cold (airports, chain sites, arenas, parks, malls…:
-    // 0.2-1.5 s main-thread `teleport.pose` frames in the Z09-r GPU run). Always provisional (S01 sites are skipped
-    // uncounted): an exact query rebuilds the cell at once, a coarse / far one after the 1 s retry.
-    const strict = !exact && this.coarseDepth > 0;
-    const Q = this.corrQuery;
-    Q.misses = 0;
-    const set = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, exact ? undefined : strict ? Q : P);
-    if (strict || (!exact && P.missed > 0)) this.corrProv.set(k, now + 1000);
+    const set = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, exact ? undefined : P);
+    if (!exact && P.missed > 0) this.corrProv.set(k, now + 1000);
     else this.corrProv.delete(k);
     if (!c) {
       if (this.corrCache.size >= 32) this.pruneCorridors(ax, az);
