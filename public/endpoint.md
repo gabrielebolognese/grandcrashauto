@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 769 · 2026-12-17
+Endpoint version: 770 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10270,6 +10270,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v770 · 2026-12-17:** Internal: God strings no longer allocate memory every physics step while a cable pulls on a building (no visible change; try 9 on a tower, 9 on your jet).
 
 - **v769 · 2026-12-17:** Press 9 on something, then 9 on something else: a rope, steel cable or bungee ties them (Shift+9 = kind, hold 9 = cut, Alt+9 = chain; pad View+RB; phone ☰ → World → Strings). A cable between two towers is a clothesline that cuts plane wings, a pulled tower topples, and 'Wedding cans' ties 6 cars to your tail.
 

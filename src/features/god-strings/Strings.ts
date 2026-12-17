@@ -646,7 +646,8 @@ export class Strings implements FeatureSystem, StringsApi {
   private towerPull(s: Str, dt: number): void {
     const hz = Math.sqrt(s.n.x * s.n.x + s.n.z * s.n.z);
     s.pull = s.pull * (1 - STR.towerLeak * dt) + s.load * hz * dt;
-    for (const e of [s.a, s.b]) {
+    for (let k = 0; k < 2; k++) {
+      const e = k === 0 ? s.a : s.b;
       if (e.kind !== 'world' || (!e.dh && e.height <= 0)) continue;
       if (e.dh?.dead) continue;
       const need = STR.towerPull * Math.max(0.5, e.height / 50);
@@ -895,7 +896,8 @@ export class Strings implements FeatureSystem, StringsApi {
     const pb = playerBody(ctx);
     for (let i = this.list_.length - 1; i >= 0; i--) {
       const s = this.list_[i];
-      for (const e of [s.a, s.b]) {
+      for (let k = 0; k < 2; k++) {
+        const e = k === 0 ? s.a : s.b;
         if (e.kind !== 'me' || s.dead) continue;
         if (pb && pb.handle === e.body) continue;
         if (!pb) {
@@ -1081,7 +1083,7 @@ export class Strings implements FeatureSystem, StringsApi {
           s.sparkTick = 0.04;
           sparks--;
           const run = (0.45 - s.sparkT) * (60 / Math.max(20, d));
-          for (const sgn of [-1, 1]) {
+          for (let sgn = -1; sgn <= 1; sgn += 2) {
             const u = s.sparkU + sgn * run;
             if (u < 0 || u > 1) continue;
             _c.copy(_a).lerp(_b, u).addScaledVector(s.bow, Math.sin(Math.PI * u));
