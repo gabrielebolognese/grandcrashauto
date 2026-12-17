@@ -694,6 +694,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the teleport sub-spans in the hitch owners (span:teleport.*) now that the cap is gone.
 
 ## Gotchas
+- HEALTH-1025: Input.findClash lets two actions share a pad button when BOTH have `when` gates (plane mode had no
+  free pad button: mayday.radio vs spacejump.warpJet on SPECIAL3). Keys still clash strictly.
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
   Python edits on Windows: open(..., newline='') or the file turns CRLF.

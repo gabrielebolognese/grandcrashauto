@@ -15,7 +15,8 @@ import { PAD, PAD_BUTTONS, PAD_CHORD_HOLD, PAD_CHORD_PARTNERS, PAD_LOOK_BACK, PA
  *    read zero (+ handbrake on) and the GENERIC block is filled: moveX/moveY, lookX/lookY, up, down, boost.
  *  - Part 4 (Z00): features register named actions (`registerAction('hero.slam', { keys, pad, touch, modes })`) and
  *    read them with pressed() / released() / held() / heldFor(). A key, pad button or claimed mouse button bound twice
- *    in one mode is a boot error (debug overlay); the second registration is ignored.
+ *    in one mode is a boot error (debug overlay); the second registration is ignored. Exception: a pad button shared
+ *    by two actions that BOTH have a `when` gate (keep the gates exclusive).
  *  - U01 (one control scheme): the gamepad speaks LOGICAL buttons (src/core/padMap.ts: FIRE, ALT, BOOST, SPECIAL1–3,
  *    View chords, Y tap / hold…). A live registered action owns its logical buttons; the core meaning of a button
  *    (barrel roll, gear, next engine…) only fires when no live action claims it. `spec.when` gates an action (weapons:
@@ -365,6 +366,9 @@ export class Input {
       if (!(p in PAD)) return `action "${id}": unknown pad button ${p}`;
       for (const o of this.actionList) {
         if (!o.spec.pad?.includes(p)) continue;
+        // HEALTH-1025: two GATED actions may share a pad button (each owns it only while its when() is open; the
+        // owners keep the gates exclusive: mayday radio while a mayday flies vs space-jump warp while a dive falls)
+        if (o.spec.when && spec.when) continue;
         const m = meets(o.spec.modes, spec.modes);
         if (m) return `pad ${p} bound twice in ${m === 'all' ? 'every mode' : `mode ${m}`}: "${o.id}" (${ownerOf(o.id)}) and "${id}" (${ownerOf(id)})`;
       }

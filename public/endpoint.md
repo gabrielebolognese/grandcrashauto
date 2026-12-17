@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1049 · 2026-12-17
+Endpoint version: 1050 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9642,7 +9642,7 @@ after a jackpot), a pink glow dome on the horizon at night, the lit silhouette o
   bulbs chasing, the equalizer, the beam). No runtime lights.
 
 **Commands**
-- `strip` / `strip list`: the known strips (distance, bearing, towers standing).
+- `strip` / `strip list` (aliases `jackpot`, `vegas`): the known strips (distance, bearing, towers standing).
 - `strip go sign|roundabout|crown|liner|lake|giant`: teleport (north gate facing the welcome sign and the whole
   strip · beside the roundabout · the Crown roof (280 m) · the Liner's deck · the promenade facing the lake · in front
   of the One-Armed Giant's lever). Roofs need the strip built: from far away you arrive in front of that tower first.
@@ -13759,6 +13759,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1050 · 2026-12-17:** Fixed the boot error about the plane D-pad ↑ (mayday radio vs space-dive warp): both now share the button, each only while it is live. The strip command's vegas alias is documented.
 
 - **v1049 · 2026-12-17:** The Jackpot Strip's white sky beam, pink night glow and tower silhouette now show from up to 16 km away instead of vanishing past the view distance. Try at night: strip go sign, then fly away from it.
 

@@ -161,7 +161,7 @@ conventions, ownership and how to verify your work.
 - **Input** `ctx.input.registerAction('<name>.<x>', { label, keys, pad, touch, modes, kind?, ui? })` then `pressed()`
   (consumes; unconsumed presses expire after 0.35 s) · `released()` (read `heldFor()` first) · `held()` · `heldFor()` ·
   `tap()` · `setHeld()`. Non-`ui` actions don't fire while input is blocked (menus, `ctx.game.blockInput(owner, on)`).
-  A key / pad button already bound in an intersecting mode (incl. core keys, see `BUILTIN` in Input.ts) = boot error.
+  A key / pad button already bound in an intersecting mode (incl. core keys, see `BUILTIN` in Input.ts) = boot error (a pad button shared by two actions that BOTH have `when` gates is allowed: keep them exclusive).
   Pad buttons are logical (`src/core/padMap.ts`, U01 grammar table there). Modes other than car/plane get the generic
   block in `input.state`: `moveX/moveY`, `lookX/lookY`, `up`, `down`, `boost` (+ `run`, `jump`). New modes: augment
   `PlayerModes`. A live action OWNS its pad buttons (the core meaning is off): gate context actions with
