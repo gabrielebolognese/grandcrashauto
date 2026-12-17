@@ -240,7 +240,16 @@ export class Breaker implements FeatureSystem, IRailbreaker {
     } catch {
       /* best effort */
     }
-    this.off.push(ctx.events.on('originShift', (e) => this.cam.shift(e.delta.x, e.delta.z)));
+    this.off.push(
+      ctx.events.on('originShift', (e) => {
+        this.cam.shift(e.delta.x, e.delta.z);
+        const pp = this.pinPending;
+        if (pp) {
+          pp.x -= e.delta.x;
+          pp.z -= e.delta.z;
+        }
+      }),
+    );
     this.off.push(
       ctx.events.on('qualityChanged', () => {
         const on = !!ctx.quality.current.shadows;
@@ -707,6 +716,8 @@ export class Breaker implements FeatureSystem, IRailbreaker {
       u.body.setNextKinematicTranslation(u.car.pos);
       u.body.setNextKinematicRotation(u.car.quat);
     }
+    // a loop drawn back across your own line: the nose T-bones your own wagons
+    if (L.state === ON && L.v > 0.5 && units.length > 4) this.selfHit(L);
     // the gantry vs what stands on the line ahead
     if (L.state === ON && L.v > 1) {
       if (++this.scanN % 3 === 0) this.scanGantry(L);
@@ -724,6 +735,46 @@ export class Breaker implements FeatureSystem, IRailbreaker {
   }
 
   private stepN = 0;
+  /** The surprise: steer a full circle and the loco rams its own train broadside (a horn blast first). */
+  private selfHit(L: Unit): void {
+    const units = this.units;
+    _p.set(0, 1.5, L.len / 2 + 0.6).applyQuaternion(L.car.quat).add(L.car.pos);
+    for (let i = 3; i < units.length; i++) {
+      const u = units[i];
+      if (u.state === DYN) continue;
+      const c = u.car.pos;
+      const dx = _p.x - c.x, dz = _p.z - c.z, dy = _p.y - c.y - 1.5;
+      if (dy * dy > 16 || dx * dx + dz * dz > (u.len / 2 + 4) ** 2) continue;
+      _z.set(0, 0, 1).applyQuaternion(u.car.quat);
+      const along = dx * _z.x + dz * _z.z;
+      const side = dx * _z.z - dz * _z.x;
+      if (Math.abs(along) > u.len / 2 + 0.6 || Math.abs(side) > u.w / 2 + 1.2) continue;
+      const v = L.v;
+      if (v < 3) {
+        L.v = 0;
+        L.s = L.sPrev;
+        return;
+      }
+      this.derail(u, 'tbone');
+      if (u.body && u.state === DYN) {
+        _v.set(0, 0, 1).applyQuaternion(L.car.quat).multiplyScalar(v * 0.7 * u.mass);
+        u.body.applyImpulse({ x: _v.x, y: u.mass * (2 + v * 0.1), z: _v.z }, true);
+        u.body.applyTorqueImpulse({ x: 0, y: (this.rng.next() - 0.5) * u.mass * 6, z: u.mass * 4 }, true);
+      }
+      this.derail(L, 'tbone');
+      const ctx = this.ctx;
+      ctx.events.emit('bigMoment', { position: c.clone(), score: 3, kind: 'collision', radius: 40, subject: null });
+      ctx.events.emit('toast', { text: `🐍 OUROBOROS · you rammed your own train at ${Math.round(v * 3.6)} km/h`, ms: 3000 });
+      if (this.camNear(c, 600)) {
+        ctx.game.holdTimeScale('railbreaker', 0.3);
+        this.slowT = 1.8;
+        this.sound.crunch(1.3);
+      }
+      this.cam.shake(1.1);
+      return;
+    }
+  }
+
   postStep(dt: number): void {
     this.stepN++;
     this.loose?.postStep(dt);

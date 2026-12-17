@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 954 · 2026-12-17
+Endpoint version: 955 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12603,6 +12603,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v955 · 2026-12-17:** Railbreaker: steer a full circle and your gantry lays track straight into your own train: the loco T-bones its own wagons in slow-mo. Try: breaker here; breaker gas 0.5; breaker steer 1 (hold it).
 
 - **v954 · 2026-12-17:** Far teleports no longer freeze a frame while the camera or the arrival routes fresh highways: the arrival heights warm one per frame behind the warp, the camera uses cheap ground heights. Try: teleport ring.3 alt ground.
 

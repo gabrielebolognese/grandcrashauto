@@ -4,6 +4,36 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N04 Railbreaker** `src/features/railbreaker/` (feature `railbreaker`, slot postCamera (it drives the camera),
+  mode `breaker`, playable `railbreaker` (Become ▸ Machines), spawnable `railbreaker.train` (driverless, autopilot gas
+  0.6), `ctx.features.railbreaker` = Breaker (IRailbreaker in types.ts), events `railbreaker.derail|lay|cut|tanker`,
+  config `CONFIG.features.railbreaker` (config.ts), command `breaker …` (alias railbreaker), agent state, Codex T6-N04,
+  god items World ▸ Railbreaker + Chaos ▸ Trains ▸ concertina).
+  - `Path.ts`: ABSOLUTE ring buffer (8 000 nodes × 2 m), node i at s = i·step (O(1) sample), flags BROKEN / START /
+    TRESTLE / PONTOON / NOTCH. `brokenAt(s)` = past the end or a gap; BEFORE the first node = virtual straight track
+    (Breaker.sampleExt extrapolates: +WAGONS at the tail can hang behind the start).
+  - `TrackMesh.ts`: ballast (or deck over trestles / pontoons) + 2 rails as ribbons in 128-segment chunks (one
+    preallocated geometry each, 9 quads per segment, shared index, top-level mesh anchored at its first node, recycled
+    via a free list, hidden beyond `drawDist`); sleepers / trestle bents (y-scaled unit bent, instance colour timber /
+    steel) / pontoons = 3 InstancedPools, slot per ring slot (Int32Array). Gaps collapse the quads.
+  - `Breaker.ts`: units (loco 'engine' + wagons wrapping R03 `Car` for the R03 WagonRenderer; own instance of it,
+    LooseContainers, RailSound). States ON (coupled: s = prev.s − len − 1.2) / ROLL (own v, tailBrake, clamped behind the
+    unit ahead, derails at `jam`) / DYN. Derail = setBodyType Dynamic + spherical joint to the unit ahead (yank life
+    0.25–0.6 s when that one is still on the rails); every unit behind becomes ROLL with jam = this unit's front s →
+    they leave the rails one by one at the same spot (concertina / cliff pour). Lateral g per kind (config derailG) held
+    0.3 s; gaps derail at any speed > 0.3, the end of the line only > 2.5 m/s (slower = stop at the end).
+    Laying: κ = −steerFrac / rMin(v), grade-limited height (12 m look, 0.4 %/node rate), trestle / pontoon / notch flags;
+    a notch run = ONE terrain trench (≤ 30 per session: the terrain keeps 96 modifiers for everyone).
+    Gantry: shape query at the lay point every 3 steps (dynamic bodies shoved + D01 impact), D01 query r 7 every 0.25 s
+    (buildings / structures / props / trees / vehicles; tower > 90 m below 70 km/h = stop dead, wagons pile in), trees via
+    terrain.hitTrees. `explosion` events tear 6–20 node gaps. Tankers: D01 explodes (r 34), cook 0.4–1.2 s after the
+    derail, chain within 14 m, V03 fire river via `(ctx.trucks as …).river.start`, first one = F02 'huge' (×0.75) +
+    bigMoment. Hoppers → rubble.addPile; car flats → fleet.spawn live cars (batch slots while riding); containers → Loose.
+    Surprise: OUROBOROS (selfHit): a loop back across your own line = the nose T-bones your own wagon.
+  - `Cam.ts`: chase / gantry / side / tail, cycled by watching `cameraRig.mode` change (core C / R3); pins on the lip
+    0.25 s after the loco runs off a CUT end.
+  - R03 hook (mine, rails): `RailLine.openEnd`, `RailSystem.addExternalLine / removeExternalLine / trainsOn` (no ambient
+    spawns, no end braking, no shuttle, syncR01 keeps it). Ghost = snapshot of the path every 10 m, gaps → Track.broken.
 - **T6-N05 Thin Ice** `src/features/thinice/` (feature `thinice`, slot postVehicle order 8, `ctx.features.thinice` =
   IThinIce (IceSystem.ts), events `thinice.freeze|crack|break|through`, config `CONFIG.features.thinice`, command `ice …`
   (ICE_DOC), agent state `thinice`, Codex T6-N05, places `thinice.<sheetId>` (with `ay` = ice top), spawnable
@@ -1133,6 +1163,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- **T6-N04 Railbreaker NEVER SEEN ON SCREEN** (typecheck only, no smoke). First live look: `breaker here; breaker gas
+  1; wait 5; breaker steer -1 for 2; wait 8` (gantry + boom look vs the arms position ARM_Z / BOOM_Y in geo.ts, ballast
+  ribbon colours, sleeper spacing, does the consist follow cleanly, sway sign), `breaker overdrive on` + hard steer
+  (concertina feel: tune `derailG`, `couplerLife`, `tailBrake`; the zig-zag kick in makeDynamic 'pile'), a lake / gully
+  (trestle heights, pontoons), a hill (notch trench depth / rate), `breaker cut on` at a cliff (pin camera framing),
+  `breaker ghost` after ~1 km (R03 freight on the line, runs off the end), a full circle (OUROBOROS). Watch: the gantry
+  D01 impact numbers vs D02 lots (`hitDamageK`), R03 D01 rail segments on the ghost line can be broken by the gantry's
+  query near its end, the loco has no collider for the boom (only the shape query shoves).
 - **T6-N06 NEVER SEEN ON SCREEN**: first live look `pinball go; pinball cam table; pinball launch 1; wait 6` (the
   table look, legs, board, does the car leave the lane and arc over the top?), `pinball flip both` with the car on
   a flipper (swat feel: `CONFIG.features.pinball.flipper.minSwat/maxSwat/upS`), bumper kicks, `pinball multiball`,
