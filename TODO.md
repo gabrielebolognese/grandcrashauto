@@ -1,6 +1,6 @@
 # TODO · Grand Crash Auto
 
-Where the build stopped on 17 Dec 2026, when the usage limit ran out. 178 of the 182 part-4 feature specs are built.
+Where the build stopped on 17 Dec 2026 at 14:45, when the lanes were shut down with the usage limit almost gone (endpoint v1210). 178 of the 182 part-4 feature specs are built.
 Each line below is still to do. Specs live in `docs/part4/` and the lane system can pick them up again
 (`docs/LANES.md`). Before adding one back to a lane queue, check
 `public/endpoint.md`'s changelog in case it landed after this list was written.
@@ -31,18 +31,11 @@ The lanes invented these after their spec queues ran out. Every one has a full s
 | T8-N14 | Occupied: people in every lit window, roof and balcony; hits throw them out and snow paper over the city |
 | T8-N15 | Walk Away: 8 action-movie tropes staged for real (walk away from blasts, sunglasses, Director's Cut) |
 
-## In progress at shutdown
+## Last tasks before shutdown: all landed
 
-The lanes were told to finish these and then stop. If one is missing from the changelog, it did not land.
-
-| Lane | Task |
-|---|---|
-| T1 | Z09-v teleport-timing re-run (ground timeouts at ring 3, the Neon realm fall-through check) |
-| T2 | T2-N21 Sky lens: a 400 m magnifying glass that burns, glasses and slices the city |
-| T3 | B10-b Swamp extras: pumping station, lift bridge, rusted water tower, airboats, riverboat |
-| T4 | T4-N09 Deep Freeze: a polar blast freezes sea and city, a tsunami stops mid-curl |
-| T5 | T5-N12 Zenith: a 1.2 km supertall with a car elevator, a cuttable damper ball, a full-city topple |
-| T7 | T7-N07 Leviathan: a 500 t ground-effect sea-skimmer |
+The lanes finished their last task before they were stopped, and no lane had unlanded work left:
+Sky lens (T2-N21), swamp extras (B10-b), Deep Freeze (T4-N09), Zenith (T5-N12), Leviathan (T7-N07) and a
+teleport-timing fix (Z09-v). Deep Freeze may still lack the last polish its session planned.
 
 ## Open performance and bug notes
 
