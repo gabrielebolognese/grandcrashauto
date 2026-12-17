@@ -222,6 +222,8 @@ registerAgentCommand(
     if (k === 'nearest' || k === '') id = nearestId(ctx);
     else if ((ALL_PLANE_TYPES as readonly string[]).includes(k)) id = nearestId(ctx, k as PlaneTypeId);
     else id = parseInt(k.replace('#', ''), 10);
+    // T1 hook (HEALTH-676): T2-N06's storyboard shares 'board' (board play / add / auto …): any other word goes there
+    if (Number.isNaN(id) && ctx.commands.has('storyboard')) return ctx.commands.exec(`storyboard ${_raw.trim().replace(/^\S+\s*/, '')}`);
     if (id === null || !Number.isFinite(id)) return 'error: board nearest | <plane #> | <type: airliner jumbo bizjet prop viper hammerhead wraith>';
     for (const c of ['ap off', 'release']) {
       try {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 707 · 2026-12-17
+Endpoint version: 708 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1379,7 +1379,7 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   kinematic body shoves cars), then its **boom collapses** to the ground, the reactor whines and **blows** (F01 huge,
   150 m) and the burnt hulk burns where it stopped. Once per machine (until a world restore). `crawler go [air|car]`
   (in front of its tracks), `crawler list`.
-- **Commands:** `mega [status|go|restore]`, `wall go …`, `panel drop [nearest] [toward]` (= `wallpanel drop` / `breach`), `crawler go|wake|list`,
+- **Commands:** `mega [status|go|restore]` (aliases `megastructure`, `wastes`), `wall go …` (aliases `greatwall`, `longwall`), `panel drop [nearest] [toward]` (= `wallpanel drop` / `breach`), `crawler go|wake|list`,
   `arcology go|collapse`, `monolith go`; target words `wall` / `panel` / `crawler` (`fly … target wall`); god items Chaos →
   Megastructure wastes (fly along the Long Wall, breach the nearest panel, drive to a wall gate, wake a crawler, fly to
   an arcology, stand every panel again); `gca.json().features.wastes` = { near, panels, instances, towers, colliders,
@@ -7135,6 +7135,8 @@ heaving deck). The two carriers (Bastion `carrier`, Dominion `supercarrier`) hav
   puts you on final 2.6 km astern on the angled deck's centreline, on the 3.5° glide path at the type's approach speed
   relative to the ship (jets 68 m/s, the trainer ~31 m/s); the **LSO autopilot** flies the ball down to a wire (any
   stick input = you have control; `manual` = you fly). No carrier near: one is spawned ahead first. Map: ship card → LAND.
+- `landcarrier …` = the same command under its own name (`land` is shared with O02 islands: `land carrier …` /
+  `land supercarrier …` come here, `land [sandbar|resort|name]` lands on an island strip).
 - The hook drops by itself within 3 km. The **meatball** (Fresnel lens) on the port edge: orange ball vs two rows of
   green datum lights; ball above = high, below = low, red = dangerously low.
 - Crossing a wire low (wheels within ~2.5 m of the deck) = **TRAP**: slow-mo beat, toast with the wire (3-wire =
@@ -7291,7 +7293,7 @@ take (hold = loop), the ⟲ LOOP chip loops again (hold = new take).
 
 | Command | Effect |
 |---|---|
-| `loops take` | start a take: rewind + 3-2-1 + record (again while recording = end it) |
+| `loops take` (alias `timeloop take`) | start a take: rewind + 3-2-1 + record (again while recording = end it) |
 | `loops end` | end the take (kept; during the countdown = cancel) |
 | `loops go` | rewind, every take plays again, you keep control (drive among them) |
 | `loops watch` | the same, you spectate: the F03 director follows one past self after another |
@@ -7402,6 +7404,7 @@ Storyboard (full-screen sheet), big ▶ ACTION, tap = stop while it plays. Board
 | `storyboard demo sky\|highway\|neon` | three demo boards (Sky attack downtown; Highway apocalypse in a storm; Neon night in the rain) |
 | `storyboard auto` | Make me a trailer from your last 3 minutes |
 | `storyboard remove <n>` · `storyboard clear` · `storyboard undo` · `storyboard open\|close` | edit / the sheet |
+| `board play` · `board auto` · `board <any word above>` | the same (P04 sky traffic owns `board`: `board nearest` / `board 12` / `board jumbo` board a sky plane, any other word is handed to the storyboard) |
 
 State: `gca.json().features.storyboard = { open, playing, phase (setup|count|play|sting), beat, t, take, board: { name, beats, length }, moments }`.
 URL: `?board=<code>` opens that board with ▶ ACTION armed.
@@ -9440,6 +9443,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v708 · 2026-12-17:** Health fix: 'land' was claimed twice, so trap landings on the carriers ('land carrier …' and its god-menu buttons) did nothing. They work again ('landcarrier' too), 'land sandbar' still lands on an island, and old 'board play / auto' lines are handed to the Storyboard.
 
 - **v707 · 2026-12-17:** Riderless 12 m hamster balls: Spawn ▸ Absurd ▸ Orbit Ball, or God ▸ Chaos ▸ Hamster-ball avalanche (command 'absurd balls 6'); shoot one and it pops, popping the next. Comet Sled now breaks Mach 1 in ~7 s, the jet car's V blast opens with a SLAM, the wrecking-ball chain is steadier, and the sofa's couch potatoes wave their arms.
 

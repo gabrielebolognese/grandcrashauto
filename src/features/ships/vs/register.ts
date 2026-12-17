@@ -101,7 +101,8 @@ export function registerVs(getSys: () => ShipsSystem | null, getCtx: () => GameC
     }
     return sys.mega.carrier.approach(r, pt, !w.includes('manual'));
   };
-  registerAgentCommand('land', landCmd, 'land carrier [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual] — you on final 2.6 km astern of a carrier on the 3.5° glide path; the LSO autopilot flies the ball down to a wire (stick = take over; manual = you fly). No carrier near: one is spawned ahead. Over 90 m/s (or a jumbo) the wire snaps', { feature: NAME });
+  // T1 hook (HEALTH-676): 'land' belongs to O02 islands, which hands 'land carrier …' over to this one
+  registerAgentCommand('landcarrier', landCmd, 'landcarrier (= land carrier) [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual] — you on final 2.6 km astern of a carrier on the 3.5° glide path; the LSO autopilot flies the ball down to a wire (stick = take over; manual = you fly). No carrier near: one is spawned ahead. Over 90 m/s (or a jumbo) the wire snaps', { feature: NAME });
 
   const waveCmd = (a: string[], _raw: string, ctx: GameContext): string => {
     const sys = getSys();

@@ -452,7 +452,11 @@ function landCmd(ctx: GameContext, I: Island, type: string): string {
 
 registerAgentCommand(
   'land',
-  (args, raw, ctx) => islandCmd(['land', ...(args.length ? args : ['sandbar'])], raw, ctx),
+  (args, raw, ctx) => {
+    // T1 hook (HEALTH-676): SH05's 'land carrier …' shares this word: carrier / ship words go to its 'landcarrier'
+    if (/^(carrier|supercarrier|ship|on)$/.test(args[0] ?? '') && ctx.commands.has('landcarrier')) return ctx.commands.exec(`landcarrier ${raw.trim().replace(/^\S+\s*/, '')}`);
+    return islandCmd(['land', ...(args.length ? args : ['sandbar'])], raw, ctx);
+  },
   'land [sandbar|resort|<island name>] [prop|jet|airliner|jumbo] · a plane on final approach to the nearest sandbar (default) / resort runway: 900 m out, 26 m above the water, gear down, idle; "gear" then raises the gear for a belly slide',
   { feature: NAME },
 );

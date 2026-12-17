@@ -20,6 +20,23 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 00:55 UTC · HEALTH-676 · main ca845b8 (endpoint v691) · YELLOW → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone: both reach `driving`, screenshots starved (machine 95–97 % CPU,
+  0.8–3.4 GB free: not a game bug) · overlay: 4 registry boot errors (below) · static: 7 FAIL → 0 after the fixes.
+- Perf (smoke, medium, desktop / phone): 112 / 106 calls · 381k / 308k tris · 375 / 401 bodies · 392 / 389 MB heap ·
+  148 / 146 programs.
+- Broke (boot errors, every load): agent state `mega` registered by SH04 ships AND B19 Megastructure wastes (B19's was
+  ignored) · command `land` by O02 islands AND SH05 ships (`land carrier` was dead) · command `board` by P04 sky traffic
+  AND T2-N06 storyboard (the whole storyboard command, incl. its `storyboard` alias, was dead: god items "board open /
+  auto / demo" did nothing) · B19 `panel` = a built-in agent word (the debug panel ran: god item "Breach the nearest wall
+  panel" and the Codex TRY IT did nothing).
+- Action: the mega state + `panel` were fixed by T4 in parallel (B19 state `wastes`, `wallpanel`/`breach` + Agent hook for `panel drop`): took main's side · SH05 → `landcarrier`, islands' `land carrier|supercarrier|ship|on …`
+  forwards to it · storyboard → `storyboard`, sky traffic's `board <non-plane word>` forwards to it (`board play` works
+  again) · docs: mega/wall/timeloop aliases, landcarrier,
+  storyboard · `@keyframes cl-pulse` duplicate → hero-struggle `hs-pulse` · storyboard BeatCamera gets `originShift`.
+- Watch: shared-file "removed" lines since e8cdcc4 are union / record widenings (weather kinds, plane types, LOD /
+  maxBodies maps) · `dams`, `rocket` feature folders lack ids / Codex · next run: `--since ca845b8`.
+
 ## 2026-12-17 00:12 UTC · HEALTH-639 · main d3066c4 (endpoint v654) · YELLOW → fixed
 - Checks: typecheck ok (land gate) · build ok · smoke desktop ok (drive, explode, wreck, reset; load 85 s at 95 % CPU,
   1.8 GB free) · smoke phone ok (load 38 s) · page errors none · overlay none · console: SwiftShader ReadPixels stalls

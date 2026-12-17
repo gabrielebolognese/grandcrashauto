@@ -137,6 +137,8 @@ export class StoryboardPlayer {
     private readonly sound: StoryboardSound,
   ) {
     for (const n of IMPACT_EVENTS) this.offs.push(ctx.events.on(n as 'explosion', () => (this.lastImpact = this.real)));
+    // T1 hook (HEALTH-676): the beat camera's cached pos / target must follow a floating-origin shift
+    this.offs.push(ctx.events.on('originShift', ({ delta }) => this.cam.shift(delta.x, delta.z)));
   }
 
   get playing(): boolean {

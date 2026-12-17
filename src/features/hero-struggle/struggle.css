@@ -28,7 +28,7 @@
   letter-spacing: 0.12em;
   font-weight: 800;
   margin-bottom: 8px;
-  animation: cl-pulse 0.22s ease-in-out infinite alternate;
+  animation: hs-pulse 0.22s ease-in-out infinite alternate;
 }
 .clash-hud .cl-keys {
   font-size: 12px;
@@ -74,7 +74,8 @@
 .clash-hud .cl-rate {
   font-variant-numeric: tabular-nums;
 }
-@keyframes cl-pulse {
+/* T1 hook (HEALTH-676): renamed from cl-pulse (ui.css owns that name) */
+@keyframes hs-pulse {
   from { transform: scale(1); }
   to { transform: scale(1.12); }
 }
