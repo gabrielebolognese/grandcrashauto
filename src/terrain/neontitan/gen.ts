@@ -171,6 +171,28 @@ function spaced(i: number, j: number, seed: number, c: Cand): boolean {
 
 /** Ground acceptance at a site (dry, not steep, off the highways): the base height or NaN. */
 function groundAt(x: number, z: number, R0: number, seed: number): number {
+  const lo = groundPre(x, z, R0, seed);
+  return lo === lo ? groundClear(x, z, R0, lo) : NaN;
+}
+
+/**
+ * ASK-T1-mxr2b6m4: a sliced region warm-up (src/features/structures/warmRegion.ts, passed in by the main-thread
+ * scans: this file stays import-free of features) run before `fetchCorridors`, whose first call in a region routes
+ * every highway around it in one go (B26's 2 s frame after an air arrival at the forest border).
+ */
+export type NTWarm = (minX: number, minZ: number, maxX: number, maxZ: number) => Generator<void, void, void>;
+
+/** `groundAt` with the corridor region warmed first (yields only inside `warm`). */
+function* groundAtJob(x: number, z: number, R0: number, seed: number, warm: NTWarm): Generator<void, number, void> {
+  const lo = groundPre(x, z, R0, seed);
+  if (!(lo === lo)) return NaN;
+  const pad = R0 + 60;
+  yield* warm(x - pad, z - pad, x + pad, z + pad);
+  return groundClear(x, z, R0, lo);
+}
+
+/** The terrain part of the acceptance (no corridors): the lowest probe or NaN. */
+function groundPre(x: number, z: number, R0: number, seed: number): number {
   const h = sampleTerrain(x, z, INFO, seed);
   if (INFO.flat < 1500 + R0) return NaN;
   if (INFO.coast < R0 + 80 || h < 0.5) return NaN;
@@ -186,7 +208,11 @@ function groundAt(x: number, z: number, R0: number, seed: number): number {
     if (hk > hi) hi = hk;
   }
   if ((hi - lo) / (2 * rr) > 0.6) return NaN;
-  // highways keep clear of the trunk (roots may arch over them)
+  return lo;
+}
+
+/** Highways keep clear of the trunk (roots may arch over them): the site's base height or NaN. */
+function groundClear(x: number, z: number, R0: number, lo: number): number {
   const pad = R0 + 60;
   const segs = fetchCorridors(x - pad, z - pad, x + pad, z + pad);
   for (const g of segs) {
@@ -214,12 +240,30 @@ function heartPos(hi: number, hj: number, seed: number, out: Cand): void {
   out.p = 2;
 }
 
+/** Run a job to completion now (the synchronous API). */
+function drainNT<T>(g: Generator<void, T, void>): T {
+  let r = g.next();
+  while (!r.done) r = g.next();
+  return r.value;
+}
+
 /** The Heart Tree of a 20 km cell, or null (memoized). */
 export function heartCell(hi: number, hj: number, seed = CONFIG.game.seed): NTSite | null {
   checkMemo(seed);
+  const got = heartMemo.get(cellKey(hi, hj));
+  return got !== undefined ? got : drainNT(heartCellCore(hi, hj, seed, null));
+}
+
+/** `heartCell` as a sliced job: a cold cell warms its corridor region (`warm`) in slices first. */
+export function* heartCellJob(hi: number, hj: number, warm: NTWarm, seed = CONFIG.game.seed): Generator<void, NTSite | null, void> {
+  checkMemo(seed);
+  const got = heartMemo.get(cellKey(hi, hj));
+  return got !== undefined ? got : yield* heartCellCore(hi, hj, seed, warm);
+}
+
+function* heartCellCore(hi: number, hj: number, seed: number, warm: NTWarm | null): Generator<void, NTSite | null, void> {
   const k = cellKey(hi, hj);
-  const got = heartMemo.get(k);
-  if (got !== undefined) return got;
+  const gen = memoGen;
   let out: NTSite | null = null;
   const idx = neonTitanIdx();
   heartPos(hi, hj, seed, CA);
@@ -230,7 +274,8 @@ export function heartCell(hi: number, hj: number, seed = CONFIG.game.seed): NTSi
     if (w > 0.75) {
       const H = NT.heartH;
       const R0 = NT.rK * H;
-      const ay = groundAt(x, z, R0, seed);
+      const ay = warm ? yield* groundAtJob(x, z, R0, seed, warm) : groundAt(x, z, R0, seed);
+      if (gen !== memoGen) return null; // the memo was rebuilt while it waited (seed / force change)
       if (ay === ay) {
         const key = -(k + 1);
         out = {
@@ -248,7 +293,7 @@ export function heartCell(hi: number, hj: number, seed = CONFIG.game.seed): NTSi
 }
 
 /** Is a Heart Tree within NT.heartClear of this ABSOLUTE point? */
-function nearHeart(x: number, z: number, seed: number): boolean {
+function* nearHeart(x: number, z: number, seed: number, warm: NTWarm | null): Generator<void, boolean, void> {
   const C = NT.heartCell;
   const hi0 = Math.floor(x / C);
   const hj0 = Math.floor(z / C);
@@ -259,7 +304,9 @@ function nearHeart(x: number, z: number, seed: number): boolean {
       const dx = CB.x - x;
       const dz = CB.z - z;
       if (dx * dx + dz * dz > r2) continue;
-      if (heartCell(hi0 + di, hj0 + dj, seed)) return true;
+      const got = heartMemo.get(cellKey(hi0 + di, hj0 + dj));
+      const h = got !== undefined ? got : yield* heartCellCore(hi0 + di, hj0 + dj, seed, warm);
+      if (h) return true;
     }
   return false;
 }
@@ -267,9 +314,23 @@ function nearHeart(x: number, z: number, seed: number): boolean {
 /** The titan of lattice cell (i, j), or null (memoized). */
 export function ntCell(i: number, j: number, seed = CONFIG.game.seed): NTSite | null {
   checkMemo(seed);
+  const got = memo.get(cellKey(i, j));
+  return got !== undefined ? got : drainNT(ntCellCore(i, j, seed, null));
+}
+
+/**
+ * `ntCell` as a sliced job (main-thread scans): a cold cell that reaches the highway test warms its corridor region
+ * (`warm`, e.g. warmRegionJob) in slices first, so `fetchCorridors` finds every route cached. Memo hits: no yield.
+ */
+export function* ntCellJob(i: number, j: number, warm: NTWarm, seed = CONFIG.game.seed): Generator<void, NTSite | null, void> {
+  checkMemo(seed);
+  const got = memo.get(cellKey(i, j));
+  return got !== undefined ? got : yield* ntCellCore(i, j, seed, warm);
+}
+
+function* ntCellCore(i: number, j: number, seed: number, warm: NTWarm | null): Generator<void, NTSite | null, void> {
   const k = cellKey(i, j);
-  const got = memo.get(k);
-  if (got !== undefined) return got;
+  const gen = memoGen;
   let out: NTSite | null = null;
   const idx = neonTitanIdx();
   if (idx >= 0 && cand(i, j, seed, CA)) {
@@ -279,11 +340,12 @@ export function ntCell(i: number, j: number, seed = CONFIG.game.seed): NTSite | 
     if (!blockOther(x, z, seed) && spaced(i, j, seed, CC)) {
       const w = weightOf(sampleBiome(x, z, seed, MIX), idx);
       // ragged forest edge: the giants thin out through the border band
-      if (w > 0.45 && hash2(seed, i, j, NT.salt + 4) < sstep(0.45, 0.85, w) && !nearHeart(x, z, seed)) {
+      if (w > 0.45 && hash2(seed, i, j, NT.salt + 4) < sstep(0.45, 0.85, w) && !(yield* nearHeart(x, z, seed, warm))) {
         const S = NT.salt;
         const H = NT.hMin + (NT.hMax - NT.hMin) * hash2(seed, i, j, S + 5);
         const R0 = NT.rK * H;
-        const ay = groundAt(x, z, R0, seed);
+        const ay = warm ? yield* groundAtJob(x, z, R0, seed, warm) : groundAt(x, z, R0, seed);
+        if (gen !== memoGen) return null;
         if (ay === ay) {
           out = {
             key: k, i, j, ax: x, ay, az: z, H, R0,
@@ -296,6 +358,7 @@ export function ntCell(i: number, j: number, seed = CONFIG.game.seed): NTSite | 
       }
     }
   }
+  if (gen !== memoGen) return null;
   memo.set(k, out);
   return out;
 }

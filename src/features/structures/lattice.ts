@@ -7,6 +7,7 @@ import { airportSitesInRect, padDistance, type AirportSite } from '../airports/g
 import { PAD_STATE } from '../airports/padHook';
 import type { StructureProbe, StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
+import { warmAirportsJob } from './warmAirports';
 
 /**
  * S01 · Minimal `sitesInRect` (W05 replaces it with its tiered lattice in src/terrain/sites/lattice.ts, keeping the
@@ -170,6 +171,30 @@ function candidate(t: StructureType, i: number, j: number, seed: number): Struct
   return out;
 }
 
+/**
+ * ASK-T1-mxr2b6m4: `candidate` as a sliced job. A cold candidate that reaches `settle` lists the airport sites within
+ * radius + 3.4 km (and non-wonder accepts read the airport pads): the cold 9 km airport cells there are placed first,
+ * one per step, so the settle itself is only its own probes.
+ */
+function* candidateJob(t: StructureType, i: number, j: number, seed: number): Generator<void, StructureSite | null, void> {
+  const got = memo.get(`${t.id}|${i}|${j}`);
+  if (got !== undefined) return got;
+  const salt = saltOf(t);
+  if (hash2(seed, i, j, salt) < t.weight) {
+    const S = t.spacing;
+    const ax = (i + 0.18 + 0.64 * hash2(seed, i, j, salt + 1)) * S;
+    const az = (j + 0.18 + 0.64 * hash2(seed, i, j, salt + 2)) * S;
+    const ring = ringAt(ax, az, seed);
+    if (ring >= t.rings[0] && ring <= t.rings[1]) {
+      const gen = memoGen;
+      const r = t.radius + 3400;
+      yield* warmAirportsJob(ax - r, az - r, ax + r, az + r);
+      if (gen !== memoGen) return null;
+    }
+  }
+  return candidate(t, i, j, seed);
+}
+
 /** The guaranteed sites (one per type with `guarantee`), in priority order, spread apart. */
 function guaranteedSites(seed: number): StructureSite[] {
   if (guaranteed) return guaranteed;
@@ -253,7 +278,8 @@ function* survivesJob(s: StructureSite, t: StructureType, seed: number): Generat
     for (let i = i0; i <= i1 && ok; i++) {
       for (let j = j0; j <= j1 && ok; j++) {
         w = work;
-        const o = candidate(u, i, j, seed);
+        const o = yield* candidateJob(u, i, j, seed);
+        if (gen !== memoGen) return false;
         if (work !== w) {
           yield;
           if (gen !== memoGen) return false;
@@ -336,7 +362,8 @@ export function* cellSiteJob(t: StructureType, i: number, j: number, seed = CONF
   checkSeed(seed);
   const gen = memoGen;
   const w = work;
-  const s = candidate(t, i, j, seed);
+  const s = yield* candidateJob(t, i, j, seed);
+  if (gen !== memoGen) return null;
   if (work !== w) {
     yield;
     if (gen !== memoGen) return null;

@@ -8,9 +8,12 @@ import { cellSiteCached, cellSiteJob, guaranteedStructureSites, latticeGeneratio
 import type { StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
 import { arrivalHold } from './lazyPlaces';
+import { warmRegionJob } from './warmRegion';
 
 /** Cells (centre distance, m) the scan settles even during an arrival; farther cold ones wait (arrivalHold). */
 const ARRIVAL_NEAR = 8000;
+/** Sites (m from the focus) that build even during an arrival; farther ones wait for the hold (ASK-T1-mxr2b6m4). */
+const BUILD_NEAR = 3000;
 
 /**
  * S01 · Structure streamer (main thread, postVehicle slot). Every 0.5 s it rescans the lattice around the focus and
@@ -366,16 +369,29 @@ export class StructureStreamer implements FeatureSystem {
     this.live.delete(k);
   }
 
+  /**
+   * ASK-T1-mxr2b6m4: the builders' ground probes (terrain.heightAt / world.groundHeightAt away from the loaded
+   * colliders) run corridorsInRect on the main thread: a far site's first probe routed every highway around it in one
+   * frame (300–780 ms per teleport hop). The region is warmed first in slices (warmRegion.ts), then the build runs.
+   */
+  private *warmThenBuild(b: StructureBuilder, site: StructureSite): Generator<void, StructureInstance | null, void> {
+    const r = (structureType(site.type)?.radius ?? 500) + 300;
+    yield* warmRegionJob(site.ax - r, site.az - r, site.ax + r, site.az + r);
+    return yield* b.build(site, this.ctx);
+  }
+
   /** Step builds, nearest pending site first, until `end` (at least one step). */
   private buildUntil(end: number): void {
     let first = true;
+    // during an arrival only the sites around you start (the wonder you landed at); the far ones wait for the hold
+    const hold = arrivalHold(this.ctx);
     while (first || performance.now() < end) {
       first = false;
       let rec = this.current;
       if (!rec) {
         let best: LiveStructure | null = null;
         for (const r of this.live.values()) if (!r.inst && !r.failed && (!best || r.dist < best.dist)) best = r;
-        if (!best) {
+        if (!best || (hold && best.dist > BUILD_NEAR)) {
           this.stats.building = 0;
           return;
         }
@@ -385,7 +401,7 @@ export class StructureStreamer implements FeatureSystem {
           continue;
         }
         try {
-          best.job = b.build(best.site, this.ctx);
+          best.job = this.warmThenBuild(b, best.site);
         } catch (err) {
           reportError(`[structures] build ${best.site.key} failed`, err);
           best.failed = true;

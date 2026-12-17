@@ -10,7 +10,8 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
-import { heartCell, neonTitanIdx, NT, ntCandidate, ntCell, ntCellKnown, type NTSite } from '../../terrain/neontitan/gen';
+import { heartCellJob, neonTitanIdx, NT, ntCandidate, ntCellJob, ntCellKnown, type NTSite } from '../../terrain/neontitan/gen';
+import { warmRegionJob } from '../structures/warmRegion';
 import { drain, lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { newBiomeMix, sampleBiome, weightOf } from '../../terrain/gen/field';
 import { nearestDistrictOf } from '../../terrain/neon/districts';
@@ -121,7 +122,8 @@ function* cellJob(i: number, j: number): Generator<void, NTSite | null, void> {
   const k = ntCellKnown(i, j);
   if (k !== undefined) return k;
   if (!ntCandidate(i, j)) return null;
-  const s = ntCell(i, j);
+  // ASK-T1-mxr2b6m4: the highway region is warmed in slices before the cell's corridor test
+  const s = yield* ntCellJob(i, j, warmRegionJob);
   yield;
   return s;
 }
@@ -149,7 +151,7 @@ function* findSiteJob(ctx: GameContext, col: number, heart: boolean, p: { x: num
       for (let di = -r; di <= r; di++)
         for (let dj = -r; dj <= r; dj++) {
           if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-          const h = heartCell(hi0 + di, hj0 + dj);
+          const h = yield* heartCellJob(hi0 + di, hj0 + dj, warmRegionJob);
           yield;
           if (!h) continue;
           const d = len2(h.ax - from.x, h.az - from.z);

@@ -1192,6 +1192,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrival, one per frame with gaps, instead of inside it.
   - Gotcha: python `open(..., 'w')` on Windows writes CRLF: pass `newline='\n'` (or `sed -i 's/\r$//'`).
 
+- **ASK-T1-mxr2b6m4 (Z09-e teleport timing: 'structures' 0.3–0.8 s / hop, 'neonforest' 2 s)**: the cold atomic step was
+  `corridorsInRect` (every highway / country route around a far point + airport cells + pad lattices) reached through
+  far builder ground probes (`terrain.heightAt` / `world.groundHeightAt` beyond the colliders) and B26's
+  `fetchCorridors` site test. Fix = do the same work first in slices:
+  - `structures/warmRegion.ts` `warmRegionJob(rect)` (pure): airport cells → `allEdgesNearRect` → each missing route via
+    the sliced `routeGen` + `storeRoute` (shared cache) → each pad feature's PadSegments, a yield between pieces; 60 s
+    per-rect memo. `structures/warmAirports.ts` = the airport-cell part (own file: lattice.ts imports it, warmRegion
+    imports the pad gens, which import lattice.ts → TDZ cycle).
+  - Streamer: every build = `warmThenBuild` (site ± radius + 300 warmed, then the builder: covers other lanes' builders
+    too); during `arrivalHold` only sites ≤ `BUILD_NEAR` 3 km start. lattice.ts `candidateJob` warms the airport
+    cells (radius + 3.4 km) before a cold `settle`.
+  - neontitan/gen.ts: `ntCellJob` / `heartCellJob(i, j, warm)` (sync `ntCell` / `heartCell` drain the same core with
+    no warm; gen stays feature-import-free: the warm fn is a parameter). NeonForest scan: one cold cell per slice,
+    cold cells > 4 km wait for `arrivalHold` (`parked` ends the slice), a 2 km jump drops the running scan + old titans.
+  - Still atomic: one route's own `routeGen` steps are fine; `allEdgesNearRect` cold junctions and a pad lattice's cold
+    cell are single steps (ms-scale). Far wonder runtime collapses (`Wonder.groundAt`) still read cold corridors.
+
 - **ASK-T1-mxr3fqxe (Z09-g profile)**: its bones / neonforest / neoncity stacks predate v873 (old line numbers):
   those providers were already lazy. Left: wonder `accept` probes → `airportPadBlend` placing cold 9 km airport cells
   around every candidate. `lattice.ts settle()` now runs `family === 'wonder'` accepts with `PAD_STATE.off` (natural

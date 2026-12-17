@@ -11,7 +11,9 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
-import { heartCell, NT, ntCell, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier } from '../../terrain/neontitan/gen';
+import { heartCellJob, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier } from '../../terrain/neontitan/gen';
+import { arrivalHold } from '../structures/lazyPlaces';
+import { warmRegionJob } from '../structures/warmRegion';
 import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { NF } from './config';
 import { createMaterials, NF_UNIFORMS, type NFMaterials } from './material';
@@ -209,6 +211,9 @@ class Pool {
   }
 }
 
+/** Titan cells (centre distance, m) the scan settles even during an arrival; farther cold ones wait (ASK-T1-mxr2b6m4). */
+const ARRIVAL_NEAR = 4000;
+
 export class NeonForest implements FeatureSystem {
   readonly name = 'neonforest';
   readonly trees = new Map<number, Tree>();
@@ -237,6 +242,8 @@ export class NeonForest implements FeatureSystem {
   private offs: (() => void)[] = [];
   // scan
   private scanning = false;
+  /** The scan waits for an arrival hold (ASK-T1-mxr2b6m4): the task slice ends at once. */
+  private parked = false;
   private scanGen = 0;
   private scanX = NaN;
   private scanZ = NaN;
@@ -444,10 +451,7 @@ export class NeonForest implements FeatureSystem {
     const gen = ++this.scanGen;
     const job = this.scanJob(p.x, p.z, reach, gen);
     this.ctx.tasks.enqueue('neonforest', () => {
-      if (gen !== this.scanGen) {
-        this.scanning = false;
-        return true;
-      }
+      if (gen !== this.scanGen) return true; // a stale scan: whoever bumped scanGen reset `scanning` (a new scan may run)
       const t0 = performance.now();
       for (;;) {
         let r: IteratorResult<void, void>;
@@ -462,6 +466,10 @@ export class NeonForest implements FeatureSystem {
           this.scanning = false;
           this.stats.scanMs = Math.round(performance.now() - t0);
           return true;
+        }
+        if (this.parked) {
+          this.parked = false; // waiting for the arrival hold: end this slice
+          return false;
         }
         if (performance.now() - t0 > 1.6) return false;
       }
@@ -511,7 +519,8 @@ export class NeonForest implements FeatureSystem {
     let hk = 0;
     for (let di = -hr; di <= hr; di++)
       for (let dj = -hr; dj <= hr; dj++) {
-        const h = heartCell(hi0 + di, hj0 + dj, seed);
+        // ASK-T1-mxr2b6m4: a cold heart warms its highway region in slices before its corridor test
+        const h = yield* heartCellJob(hi0 + di, hj0 + dj, warmRegionJob, seed);
         if (++hk % 6 === 0) yield;
         if (gen !== this.scanGen) return;
         if (!h) continue;
@@ -530,8 +539,22 @@ export class NeonForest implements FeatureSystem {
     for (let q = 0; q < m; q++) {
       if (gen !== this.scanGen) return;
       const c = CO[q];
-      const s = ntCell(CI[c], CJ[c], seed);
-      if (++k % 48 === 0) yield;
+      const ci = CI[c], cj = CJ[c];
+      let s: NTSite | null | undefined = ntCellKnown(ci, cj, seed);
+      if (s === undefined) {
+        if (ntCandidate(ci, cj, seed)) {
+          // ASK-T1-mxr2b6m4: cold far cells wait for the arrival to end (the titans around you come first); a cold cell
+          // warms its highway region in slices (routes, airport cells, pads) and ends its slice
+          while (CD[c] > ARRIVAL_NEAR && arrivalHold(this.ctx)) {
+            this.parked = true;
+            yield;
+            if (gen !== this.scanGen) return;
+          }
+          s = yield* ntCellJob(ci, cj, warmRegionJob, seed);
+          yield;
+          if (gen !== this.scanGen) return;
+        } else s = null;
+      } else if (++k % 48 === 0) yield;
       if (!s) continue;
       const d = len2(s.ax - x, s.az - z);
       if (d > reach) continue;
@@ -606,6 +629,15 @@ export class NeonForest implements FeatureSystem {
     }
     const p = this.camAbs(_v3);
     this.scanT -= dt;
+    // a jump (teleport) while a scan runs / waits for the arrival hold: that scan is for the old place, drop it
+    if (this.scanning && Math.max(Math.abs(p.x - this.scanX), Math.abs(p.z - this.scanZ)) > 2000) {
+      this.scanGen++;
+      this.scanning = false;
+      this.parked = false;
+      // the old place's titans go now (the new scan may wait for the hold before its own dropFar)
+      this.seen.clear();
+      this.dropFar(p.x, p.z, this.reach * 1.15, false);
+    }
     if (!this.scanning && (!(len2(p.x - this.scanX, p.z - this.scanZ) < NF.rescanMove) || this.scanT <= 0)) this.startScan();
     if (this.frame % 60 === 0) {
       try {
