@@ -10,6 +10,8 @@ import '../../features/wonders/gen';
 import '../../features/chain/gen';
 // S06: the arena types (stadium, racetrack, derby bowl) register here too: same list in every thread.
 import '../../features/arenas/gen';
+// S10: the theme-park type registers here too: same list in every thread.
+import '../../features/themepark/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

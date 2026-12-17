@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 673 · 2026-12-17
+Endpoint version: 674 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6439,6 +6439,68 @@ Filmable scenes:
   comes within 4 km.
 - **Hangar fold:** `bases go; wait 3; fly hammerhead agl 200 target hangar in 10; wait 8`.
 
+### S10 · Theme park
+
+**Theme parks** (about one per 30 km of land near the country roads the towns live on, one guaranteed 3.5–13 km from
+the city, on a level pad with its own access road): a colourful funfair behind a striped gate with chasing bulbs and
+the park's name ("Velmar Funland"), a car park, a plaza with food stalls, and:
+- a **roller coaster**: a 1.1 km track (60 m lift hill at 4 m/s, a 60 m first drop, a **vertical loop** r 14 m, three
+  airtime hills, a 1.5-turn helix, a brake run), banked turns, running lights, white support columns, and a 6-car
+  train with **24 riders** who throw their arms up and scream on the drops (~120 km/h before the loop, a lap ≈ 90 s);
+- a **70 m ferris wheel** (24 gondolas, bulbs on the rims, two A-frame legs) turning slowly;
+- a **90 m drop tower** (a ring of 12 seats rises 12 s, hangs 3 s, free-falls 3.5 s, magnetic brakes);
+- a **carousel** (16 horses bobbing on poles, a striped canopy, a calliope tune);
+- three **giant inflatable mascots** bobbing on four tethers each: **Bloop** the blue blob, **Sunny** the smiling sun,
+  **Pip** the cloud-cat (low quality: two).
+
+**Destruction:** the coaster track is 36 pieces + supports (a D03 structure: shoot / ram / blast a piece and it drops
+with its supports; unsupported runs fold after it). A broken piece ahead of the train, or a hit of ≥ 300 damage on
+the train, **derails** it: the six cars fly off with their speed as real bodies (they crush what they land on) and the
+riders cartwheel out as ragdolls, slow-mo; a fresh train leaves the station 30 s later. The **ferris wheel's hub**
+(1,500 hp: a jet clipping it) or both A-frame legs gone → the wheel **breaks loose and rolls**: it drops off its axle,
+rolls out of the park (along the hit, else downhill, else through the gate) at ~55 km/h, crushing cars, buildings and
+trees in its path, gondolas flying off on every bump, wobbling as it slows until it leans over and slams flat
+(≤ 60 s). Any big hit on the rim knocks the nearest gondola off. The drop tower is a D03 column (6 sections): it
+topples away from the hit and the seat ring slides off and slams into the plaza. Stalls splinter.
+**Mascot escape (the touch):** hit a mascot's tether (the ground around its anchor) and it slips free and drifts up
+with the wind (gone above 1 km). Shoot the mascot itself and it **deflates**: a 4 s squealing, spinning, wrinkling
+flight around the park that ends **flopped onto the carousel**, which spins up wild and flings its horses off one by
+one.
+
+**Controls:** F (pad INTERACT, phone RIDE button) in a car at the coaster station or next to the wheel boards it (an
+on-board camera: front seat of the train / a gondola); F again steps off. ☰ GOD → Teleport → the park (🎡) · God
+menu World / Chaos → Theme park.
+
+**Commands** (`park` aliases: `themepark funfair coaster wheel mascot ride carousel droptower`; after a teleport, wait
+~4 s for the park to build):
+- `park` — the parks near you: `🎡 park-<id> · <name> · <distance> · coaster on the lift hill · 14 km/h · lap 3 · wheel
+  turning (24 gondolas) · tower ride at 61 m · mascots Bloop tethered, …` · `park info [id]` (JSON: coaster
+  state/kmh/lap/derails/piecesDown, wheel state/travelled m/gondolas, tower, carousel, mascots, stalls)
+- `park go [id] [coaster|wheel|tower|carousel|loop|air]` — teleport (default: inside the gate facing the park; `loop` =
+  beside the coaster loop; `air` = 220 m up, 650 m out) · `park reset` — rebuild everything
+- `coaster` — status · `coaster derail now` — off the rails where it is · **`coaster derail loop`** — the train jumps
+  to 70 m before the loop at 120 km/h and the piece at the loop entry breaks: ~1 s later the cars fly · `coaster relaunch`
+- `ride coaster` · `ride wheel` · `ride off` — the on-board camera (C does not cancel it)
+- `wheel` — status (`ROLLING · 184 m from its stand at 52 km/h`) · **`wheel free`** — breaks it loose now ·
+  **`wheel watch [s]`** — a camera that follows the rolling wheel (40 s, C cancels) · `wheel free watch` — both
+- `mascot` — status · `mascot free <1-3|Bloop|Sunny|Pip|all>` · `mascot pop <…>` — the deflate flight
+- `carousel mad` — spin it up until the horses fly · `droptower topple` — a charge at its base
+- Targets (`target …`, `fly … target …`): `theme park`, `roller coaster` / `coaster` (the train), `loop`,
+  `ferris wheel` / `wheel` (the hub), `drop tower` (the seat ring), `carousel`, `mascot` / `bloop` / `sunny` / `pip`,
+  `park-<id>`.
+- State: `gca.json().features.themepark` → `{ live, built, derails, rides, riding, live: [{ id, name, dist, coaster,
+  wheel, tower, carousel, mascots, stallsDown }] }`; events `themepark.derail`, `themepark.wheel`, `themepark.mascot`.
+
+**Filmable scenes:**
+- *Runaway wheel:* `park go wheel; wait 5; wheel free; wheel watch` — it drops off its axle, rolls out through the
+  gate and the car park and on through whatever is downhill, gondolas flying.
+- *Off the rails:* `park go loop; wait 5; coaster derail loop` (camera on the loop: the train arrives at 120 km/h,
+  flies off into the air, riders cartwheeling).
+- *Front seat:* `park go coaster; wait 5; ride coaster` (the lift hill climb, then the drop and the loop).
+- *Jet vs wheel:* `park go air; wait 3; fly viper target ferris wheel in 8`.
+- *Mascot escape:* `park go; wait 5; mascot pop Bloop` (it squeals around the park and lands on the carousel, horses
+  flying) · `mascot free all` at sunset.
+
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
 The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
@@ -8926,6 +8988,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v674 · 2026-12-17:** New theme parks near the country roads (one 3.5–13 km from the city): a looping roller coaster with screaming riders, a 70 m ferris wheel, a drop tower, a carousel and three giant inflatable mascots. Try ☰ GOD ▸ Chaos ▸ Theme park, or 'park go wheel; wait 5; wheel free; wheel watch', 'coaster derail loop', 'mascot pop Bloop'; F at the station rides the coaster.
 
 - **v673 · 2026-12-17:** Internal notes for the red desert (no gameplay change).
 

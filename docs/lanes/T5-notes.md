@@ -679,6 +679,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     pool meshes `frustumCulled = false`: a loaded base reads out to 12 km. `far.ts` BaseFar: ONE InstancedMesh of a
     merged site-frame silhouette (baseLayout of a th = 0 site) per known, not-built base within 14/17/20 km.
 
+- **S10 Theme park** (`src/features/themepark/`, feature `themepark`, slot postVehicle, `ctx.features.themepark`):
+  - `gen.ts` PURE: S01 type `place.themepark` (rings 0–2, spacing 30 km, guarantee 3.5–13 km, accept: dry, ±16 m,
+    clear of road chords, a COUNTRY chord within 1.6 km = "edge of a town" proxy: towns/gen can't be imported from
+    worker-side code), pad strips (`parkPadSegments` → corridors.ts), `LAYOUT` (site frame, gate +Z), `coasterPath()`
+    (CR through hand points + loop/helix modules, 1 m samples, energy speed, bank, frames transported through the
+    loop; probe: `.smoke/s10/probe.ts`), `coasterPieces` (~30 m), `coasterSupports`. Imported by siteGates.ts.
+  - `Park.ts` = one live park: root (LOCAL pos + yaw) → static mesh + name sign + `parts.ts` ONE BatchedMesh (all
+    rides, SITE-frame matrices; `fromLocal` converts D03 / physics LOCAL matrices). `geo.ts` builder (pos/normal/
+    colour/aGlow, glow ≥ 1.5 = chasing bulbs), `materials.ts` (park + mascot wobble). Physics built < 700 m (floor,
+    stalls, station; ride colliders); ~6 draws per park.
+  - `Coaster.ts`: pieces + supports = ONE D03 `register` (neighbours 0.25, supports 0.35, ground 1 for low pieces,
+    support ← piece 0.6 so a dead piece drops its supports); train kinematic by arc length (dwell, chain, brake),
+    D01 'train' handle (≥ 300 → derail); derail = 6 dynamic cuboids + ragdoll riders (AvatarGroup of 24 while seated);
+    relaunch after 30 s; `derailCmd('loop')` = place 70 m before the loop + breakSegment(loop entry piece).
+  - `Wheel.ts`: hub/rim D01, legs = D03 (2 segments), kinematic compound body; free → OWN rolling-disc model (terrain
+    height query, no colliders needed far away): slope, drag, lean wobble/precession, crush D01 every 0.15 s, gondolas
+    → dynamic bodies, topple + slam. `Tower.ts`: D03 column + seat ring cycle. `Carousel.ts`: rotor + 16 horses
+    (flung as bodies above flingSpin). `Mascots.ts`: own float model (buoyancy, damping toward env.wind, 4 spring
+    tethers), kinematic ball body, D01 body (→ deflate flight homing onto the carousel roof) + tether box (→ free).
+  - `ParkSystem.ts`: S01 builder, warm-up, ride cam (CameraOverride, `ctx.carInteract` chained in init, context
+    button RIDE), wheel watch cam, ragdoll budget, slow-mo. `sound.ts` synth on `ctx.audio.ac`.
+  - Commands `park|coaster|wheel|mascot|ride|carousel|droptower` (one handler, `raw` head word), target + aim
+    providers (generic words only while a park is loaded < 5 km), places `park-<key>`, god World/Chaos → Theme park,
+    Codex S10, state `features.themepark`, endpoint S10.md.
+
 ## Gotchas
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
@@ -751,6 +776,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   scan / commands (kept verdicts build country junctions). `layoutTown` memo is an LRU of 64: keep your own reference.
 - S05: D02 lot ids must be globally unique (D02 matches colliders by tag id): towns allocate from 7 000 000 up.
 
+- Python edits on Windows: ALWAYS `open(p, encoding='utf-8', newline='')` for read AND write: the default cp1252
+  write of a non-ASCII replacement truncated a file to 0 bytes mid-write (S10 lost Carousel.ts once).
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -773,6 +801,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 - S06: Geo.boxR yaw = THREE yaw (local +X → (cos, −sin)): a ring wall block at angle a uses yaw a (not a + π/2).
 - S06: FleetVehicle cruise AI reads public `heading` / `speed` every fixed step: negative speed reverses.
+
+- S10: wheel roll + mascots are my own kinematic models (not Rapier dynamics / spring joints as the spec said): a far
+  wheel has no ground colliders and town buildings would stop a dynamic disc dead; tethers as joints fight the
+  physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
 - S09 left: untested in a browser (user rule): tune hangar fold / tower topple / mushroom / SAM salvo rates by eye;
@@ -853,3 +885,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `mobileFarPlanesRadius` 4 km (toggled in `plan()` with 500 m hysteresis; `showFar` guards), `mobileDetailDist` 900.
   - Measuring without a browser: a vite `createServer({ server: { middlewareMode: true } })` + `ssrLoadModule` script
     can run `generateCity` / `ChunkBuilder` / `buildHighwayMeshes` in node to count triangles (no DOM needed).
+- S10 left (untested in a browser: user rule): tune coaster bank / rider seat offsets / wheel roll feel / mascot float
+  heights by eye; D03 column frames may not carry the site yaw (drop-tower sections could twist on the fall); park
+  placement ignores real town positions (country road proxy); no far LOD (parks pop in at 3.8 km); riders on the drop
+  tower are painted boxes; ride cam on foot not wired (car F only).
