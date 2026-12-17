@@ -59,6 +59,39 @@ function strip(src: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** The farthest LOD: a 28-tri painted box (body + glass cabin + lamp faces + dark tyre block), batch attributes. */
+function buildBoxCar(): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], pm: number[] = [];
+  const c = new THREE.Color();
+  const quad = (a: number[], b: number[], cc: number[], d: number[], hex: number, mask: number): void => {
+    c.setHex(hex);
+    for (const v of [a, b, cc, a, cc, d]) {
+      pos.push(v[0], v[1], v[2]);
+      col.push(c.r, c.g, c.b);
+      pm.push(mask);
+    }
+  };
+  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, side: number, sideMask: number, top: number, topMask: number, front: number, back: number, endMask: number, withTop: boolean): void => {
+    quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], side, sideMask);
+    quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], side, sideMask);
+    quad([x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1], front, endMask);
+    quad([x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z0], back, endMask);
+    if (withTop) quad([x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], top, topMask);
+  };
+  box(-0.92, 0.92, 0.32, 0.98, -2.15, 2.15, 0xffffff, 1, 0xffffff, 1, 0xfff1d0, 0xff2a1a, 0.25, true);
+  box(-0.8, 0.8, 0.98, 1.42, -1.3, 0.6, 0x223040, 0.5, 0xffffff, 1, 0x223040, 0x223040, 0.5, true);
+  box(-0.9, 0.9, 0.0, 0.32, -1.7, 1.7, 0x1a1a1a, 0, 0x1a1a1a, 0, 0x1a1a1a, 0x1a1a1a, 0, false);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('paintMask', new THREE.Float32BufferAttribute(pm, 1));
+  g.setAttribute('aEdge', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 4), 4));
+  g.computeVertexNormals();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
 export class ParkCars {
   readonly root = new THREE.Group();
   batch: THREE.BatchedMesh | null = null;
@@ -66,6 +99,8 @@ export class ParkCars {
   private depthMat: THREE.MeshDepthMaterial | null = null;
   private geoNear: number[] = [];
   private geoFar = -1;
+  private geoBox = -1;
+  private boxGeo: THREE.BufferGeometry | null = null;
   private farGeo: THREE.BufferGeometry | null = null;
   private nearGeos: THREE.BufferGeometry[] = [];
   readonly cap: number;
@@ -159,7 +194,8 @@ export class ParkCars {
       const far = (this.farGeo = strip(farGeometries()[0]));
       const mat = makeTrafficMaterial();
       this.material = mat;
-      let verts = far.getAttribute('position').count;
+      const boxG = (this.boxGeo = buildBoxCar());
+      let verts = far.getAttribute('position').count + boxG.getAttribute('position').count;
       const kinds = [...new Set(MODELS)];
       for (const k of kinds) verts += kindOf(k).geo?.getAttribute('position').count ?? 0;
       const b = new THREE.BatchedMesh(this.cap + 1, verts + 64, 0, mat);
@@ -173,6 +209,7 @@ export class ParkCars {
       b.customDepthMaterial = this.depthMat;
       b.userData.warmup = true;
       b.userData.perfOwner = 'parking';
+      this.geoBox = b.addGeometry(boxG);
       this.geoFar = b.addGeometry(far);
       this.geoNear = MODELS.map(() => this.geoFar);
       for (const k of kinds) {
@@ -186,7 +223,7 @@ export class ParkCars {
         });
       }
       // a dummy far instance (warm frames compile the batching-colour program)
-      const d = b.addInstance(this.geoFar);
+      const d = b.addInstance(this.geoBox);
       b.setMatrixAt(d, _m.makeTranslation(0, -900, 0));
       b.setColorAt(d, _v4.set(1, 1, 1, 0));
       this.root.name = 'parking-cars';
@@ -204,6 +241,7 @@ export class ParkCars {
     this.root.removeFromParent();
     this.batch?.dispose();
     this.farGeo?.dispose();
+    this.boxGeo?.dispose();
     for (const g of this.nearGeos) g.dispose();
     this.nearGeos.length = 0;
     this.material?.dispose();
@@ -265,7 +303,7 @@ export class ParkCars {
       this.state[i] = 0;
       this.near[i] = 0;
       try {
-        this.inst[i] = b.addInstance(this.geoFar);
+        this.inst[i] = b.addInstance(this.geoBox);
       } catch {
         this.inst[i] = -1;
       }
@@ -671,10 +709,11 @@ export class ParkCars {
       if (this.calm[i] > 2.5 && !(this.state[i] & S_CRUSH) && sp < 0.3) this.setState(i, 0, ST_FLASH);
       this.writeCar(i);
     }
-    // LOD: a slice of cars per frame (near models within PARKING.nearCars m of the camera)
+    // LOD: a slice of cars per frame: detailed model (near) · 60-tri silhouette (mid) · 28-tri box (far)
     const cam = this.ctx.engine.camera.position;
-    const nr = this.ctx.quality.isMobile ? PARKING.nearCars.phone : PARKING.nearCars.desktop;
-    const n2 = nr * nr, f2 = (nr + 6) * (nr + 6);
+    const phone = this.ctx.quality.isMobile;
+    const nr = phone ? PARKING.nearCars.phone : PARKING.nearCars.desktop;
+    const mr = phone ? PARKING.midCars.phone : PARKING.midCars.desktop;
     const slice = Math.min(this.cap, 160);
     for (let s = 0; s < slice; s++) {
       const i = this.lodCursor;
@@ -683,12 +722,20 @@ export class ParkCars {
       if (!d || this.inst[i] < 0 || this.mode[i] === M_GONE) continue;
       this.carPos(d, i, _fx);
       const dx = _fx.x + d.root.position.x - cam.x, dy = _fx.y + d.root.position.y - cam.y, dz = _fx.z + d.root.position.z - cam.z;
-      const q = dx * dx + dy * dy + dz * dz;
-      const want = q < n2 ? 1 : q > f2 ? 0 : this.near[i];
-      if (want !== this.near[i]) {
+      const q = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const cur = this.near[i];
+      // hysteresis: 6 m around each band edge
+      let want = cur;
+      if (cur === 2) {
+        if (q > nr + 6) want = q < mr ? 1 : 0;
+      } else if (cur === 1) {
+        if (q < nr - 6) want = 2;
+        else if (q > mr + 6) want = 0;
+      } else if (q < mr - 6) want = q < nr ? 2 : 1;
+      if (want !== cur) {
         this.near[i] = want;
         try {
-          b.setGeometryIdAt(this.inst[i], want ? this.geoNear[this.kind[i] % this.geoNear.length] : this.geoFar);
+          b.setGeometryIdAt(this.inst[i], want === 2 ? this.geoNear[this.kind[i] % this.geoNear.length] : want === 1 ? this.geoFar : this.geoBox);
         } catch {
           /* ignore */
         }

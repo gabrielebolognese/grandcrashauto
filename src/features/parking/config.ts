@@ -9,6 +9,8 @@ export const PARKING = defineFeatureConfig('parking', {
   capacity: { desktop: 1700, phone: 700 },
   /** Detailed car models within this distance of the camera (m), else the low silhouette. */
   nearCars: { desktop: 42, phone: 22 },
+  /** The 60-tri silhouette within this distance (m), the 28-tri box beyond. */
+  midCars: { desktop: 140, phone: 60 },
   /** Static colliders exist within this distance of a deck (m, + 150 m hysteresis). */
   colliderR: 520,
   /** Town decks are built within this distance (m, hysteresis + 300). */

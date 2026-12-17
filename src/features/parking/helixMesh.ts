@@ -31,11 +31,11 @@ const C = {
 export function buildSlab(): THREE.BufferGeometry {
   const b = new GB();
   const flat = (): number => T2;
-  b.sector(HX.rHole, HX.rDisc, 0, TAU, 56, flat, HX.slabT, C.top, C.fascia, C.under, 15);
+  b.sector(HX.rHole, HX.rDisc, 0, TAU, 36, flat, HX.slabT, C.top, C.fascia, C.under, 15);
   // bridge plate across the column slit at the ramp opening
   b.sector(HX.rDisc, HX.rIn + 0.05, -HX.open, HX.open, 4, flat, HX.slabT, C.top, C.fascia, C.under, 7);
   // curb (0.45 m) all round except the opening
-  b.sector(HX.rDisc - 0.3, HX.rDisc, HX.open, TAU - HX.open, 50, () => T2 + 0.45, 0.45, C.curb, C.curb, C.curb, 13);
+  b.sector(HX.rDisc - 0.3, HX.rDisc, HX.open, TAU - HX.open, 30, () => T2 + 0.45, 0.45, C.curb, C.curb, C.curb, 9);
   // bay lines (radial, between bays)
   for (let j = 0; j < HX.bays; j++) {
     const a = (j / HX.bays) * TAU;
@@ -56,12 +56,12 @@ export function buildSlab(): THREE.BufferGeometry {
 /** Ramp of one floor (frame angle 0 → sweep): deck, inner wall, outer curb, centre dashes. */
 export function buildRamp(): THREE.BufferGeometry {
   const b = new GB();
-  b.sector(HX.rIn, HX.rOut, 0, HX.sweep, 40, rampY, 0.3, C.asphalt, C.fascia, C.under, 15);
-  b.sector(HX.rIn, HX.rIn + 0.22, HX.open, HX.sweep - HX.open, 34, (t) => rampY(t) + 0.6, 0.6, C.wall, C.wall, C.wall, 13);
-  b.sector(HX.rOut - 0.22, HX.rOut, 0, HX.sweep, 40, (t) => rampY(t) + 0.18, 0.18, C.curb, C.curb, C.curb, 13);
+  b.sector(HX.rIn, HX.rOut, 0, HX.sweep, 26, rampY, 0.3, C.asphalt, C.fascia, C.under, 15);
+  b.sector(HX.rIn, HX.rIn + 0.22, HX.open, HX.sweep - HX.open, 22, (t) => rampY(t) + 0.6, 0.6, C.wall, C.wall, C.wall, 13);
+  b.sector(HX.rOut - 0.22, HX.rOut, 0, HX.sweep, 26, (t) => rampY(t) + 0.18, 0.18, C.curb, C.curb, C.curb, 9);
   const rm = (HX.rIn + HX.rOut) / 2;
-  for (let j = 0; j < 40; j += 2) {
-    const a0 = (j / 40) * HX.sweep, a1 = ((j + 0.8) / 40) * HX.sweep;
+  for (let j = 0; j < 26; j += 2) {
+    const a0 = (j / 26) * HX.sweep, a1 = ((j + 0.8) / 26) * HX.sweep;
     b.sector(rm - 0.07, rm + 0.07, a0, a1, 1, (t) => rampY(t) + 0.012, 0, C.dash, C.dash, C.dash, 1);
   }
   return b.build();
@@ -70,7 +70,7 @@ export function buildRamp(): THREE.BufferGeometry {
 /** Neon strip on the ramp's outer face (white: instance colours tint it). */
 export function buildRampGlow(): THREE.BufferGeometry {
   const b = new GB();
-  b.sector(HX.rOut + 0.005, HX.rOut + 0.02, 0, HX.sweep, 40, (t) => rampY(t) - 0.08, 0.12, 0xffffff, 0xffffff, 0xffffff, 4);
+  b.sector(HX.rOut + 0.005, HX.rOut + 0.02, 0, HX.sweep, 26, (t) => rampY(t) - 0.08, 0.12, 0xffffff, 0xffffff, 0xffffff, 4);
   return b.build();
 }
 
@@ -79,14 +79,14 @@ export function buildRail(): THREE.BufferGeometry {
   const b = new GB();
   const r = HX.rail.r, h = HX.rail.h, span = 30 * DEG;
   const rise = (HX.floorH * span) / HX.sweep;
-  for (let p = 0; p < 3; p++) {
-    const a = (p / 3) * span, y = (rise * p) / 3;
+  for (let p = 0; p < 2; p++) {
+    const a = (p / 2) * span, y = (rise * p) / 2;
     b.box(r * Math.cos(a), y + h / 2, r * Math.sin(a), 0.06, h / 2, 0.06, C.post, Math.PI / 2 - a);
   }
-  for (const ch of [0.45, 0.75, 1.05]) {
-    for (let q = 0; q < 3; q++) {
-      const a0 = (q / 3) * span, a1 = ((q + 1) / 3) * span;
-      const y0 = (rise * q) / 3 + ch, y1 = (rise * (q + 1)) / 3 + ch;
+  for (const ch of [0.55, 1.05]) {
+    for (let q = 0; q < 2; q++) {
+      const a0 = (q / 2) * span, a1 = ((q + 1) / 2) * span;
+      const y0 = (rise * q) / 2 + ch, y1 = (rise * (q + 1)) / 2 + ch;
       const x0 = r * Math.cos(a0), z0 = r * Math.sin(a0), x1 = r * Math.cos(a1), z1 = r * Math.sin(a1);
       b.quad([x0, y0 - 0.02, z0], [x1, y1 - 0.02, z1], [x1, y1 + 0.02, z1], [x0, y0 + 0.02, z0], C.cable);
     }

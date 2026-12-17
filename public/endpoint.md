@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 881 · 2026-12-17
+Endpoint version: 882 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8353,7 +8353,9 @@ shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for 
 ~100 m from the spawn): 134 m tall, a concrete corkscrew (one floor = 2/3 of a turn, ramp 6.5 m wide with a cable
 rail and a neon strip that spirals up the tower at night) wrapped round a **glass elevator shaft**, ~1 300 parked cars
 nose-out on 40 floors (visible through the open sides), a roof with a helipad and a **striped ski jump aimed at the
-tallest downtown tower**. Street level: open lobby, elevator lane chevrons, four corner kiosks.
+tallest downtown tower**. Street level: open lobby, elevator lane chevrons, four corner kiosks with D06 glass shop
+windows (they burst with blasts / rams), red-and-white barrier arms at the ramp foot and across the elevator lane (drive
+through them: they snap off).
 
 - **Drive up the helix**: enter the ramp foot at street level and keep turning (every 2/3 turn opens onto a floor).
   Hit the cable rail faster than 8 m/s and you punch through it (sparks, the rail section gone).
@@ -11715,6 +11717,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v882 · 2026-12-17:** Drive through Vertigo's red-and-white barrier arms (ramp foot and elevator lane) and they snap off; the corner kiosks have breakable glass; distant parked cars are lighter on the GPU.
 
 - **v881 · 2026-12-17:** The three railway lines now survey the land from the terrain generator in tiny background slices, so far teleports and the first seconds no longer hitch while the rails are planned. Try it: teleport far away, then 'train go lakeside'.
 

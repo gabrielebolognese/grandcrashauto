@@ -92,6 +92,11 @@ export class Deck {
   private glass: THREE.InstancedMesh | null = null;
   private roof: THREE.Mesh | null = null;
   private base: THREE.Mesh | null = null;
+  /** Entry barrier arms (helix): deck-local pivot x, z, direction angle (my convention), length; broken flags. */
+  private arms: THREE.InstancedMesh | null = null;
+  private armDef: number[] = [];
+  private armBroken: Uint8Array = new Uint8Array(0);
+  private panes: { unregister(): void } | null = null;
   private colsPer = 0;
   // physics
   body: RAPIER_T.RigidBody | null = null;
@@ -273,6 +278,7 @@ export class Deck {
     for (let k = 0; k < F; k++) glow.setColorAt(k, _c.setHex(NEON[k % NEON.length]));
     this.glow = glow;
     this.rails = inst(buildRail(), conc, F * HX.rail.n, false, 'rails');
+    if (this.ctx.quality.isMobile) this.rails.visible = false; // phones: the cable rails are colliders only (tris)
     this.colsPer = this.m.rings[0].cols.length / 2;
     this.cols = inst(buildColumn(), conc, F * 4 * this.colsPer, true, 'columns');
     const glass = inst(buildCoreBand(), libMaterial('glass'), F - 1, false, 'core');
@@ -294,6 +300,82 @@ export class Deck {
     base.userData.owner = 'parking';
     this.root.add(base);
     this.base = base;
+    this.buildArms(conc);
+    this.buildPanes();
+  }
+
+  /** Red / white barrier arms at the ramp foot and across the elevator lane (they snap when driven through). */
+  private buildArms(mat: THREE.Material): void {
+    const rm = (HX.rIn + HX.rOut) / 2;
+    const a0 = 5 * DEG;
+    // [pivot x, pivot z, direction (my angle), length, height]
+    this.armDef = [
+      Math.cos(a0) * (HX.rIn + 0.2), Math.sin(a0) * (HX.rIn + 0.2), a0, HX.rOut - HX.rIn - 0.6, 1.05,
+      Math.cos(HX.doorG) * 10 - Math.sin(HX.doorG) * 2.6, Math.sin(HX.doorG) * 10 + Math.cos(HX.doorG) * 2.6, HX.doorG - Math.PI / 2, 5.0, 1.0,
+    ];
+    void rm;
+    const n = this.armDef.length / 5;
+    this.armBroken = new Uint8Array(n);
+    const b = new GB();
+    for (let x = 0; x < 6; x++) b.box(0.5 + x, 0, 0, 0.5, 0.06, 0.06, x % 2 ? 0xffffff : 0xd8433a);
+    b.box(-0.15, -0.5, 0, 0.15, 0.55, 0.15, 0x8a9099);
+    const im = this.inst(b.build(), mat, n, false, 'arms');
+    this.arms = im;
+    this.armVisuals();
+  }
+
+  private armVisuals(): void {
+    const im = this.arms;
+    if (!im) return;
+    for (let i = 0; i < this.armBroken.length; i++) {
+      const o = i * 5;
+      if (this.armBroken[i]) {
+        im.setMatrixAt(i, ZERO);
+        continue;
+      }
+      // arm local +x along the direction (my angle a → three rotY(−a)), scaled to its length / 6
+      _m.makeRotationY(-this.armDef[o + 2]).scale(_v.set(this.armDef[o + 3] / 6, 1, 1));
+      _m.setPosition(this.armDef[o], this.armDef[o + 4], this.armDef[o + 1]);
+      _m.premultiply(_m3.makeRotationY(this.m.yaw));
+      im.setMatrixAt(i, _m);
+    }
+    im.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Kiosk shop windows are D06 glass (they burst with blasts / rams). */
+  private buildPanes(): void {
+    const g = this.ctx.glass;
+    if (!g) return;
+    const panes = this.kiosks().map((k) => {
+      const fx = Math.sin(k.yaw), fz = Math.cos(k.yaw);
+      const n = rot(this.m.yaw, fx, fz, new THREE.Vector3());
+      const c = rot(this.m.yaw, k.x + fx * 3.47, k.z + fz * 3.47, new THREE.Vector3(), 1.5).add(this.root.position);
+      return { center: c, normal: n, up: new THREE.Vector3(0, 1, 0), w: 5.4, h: 1.9 };
+    });
+    try {
+      this.panes = g.registerPanes({ panes, tint: 0xbfe6f2, render: true, owner: 'parking' });
+    } catch (err) {
+      reportError('[parking] kiosk glass failed', err);
+    }
+  }
+
+  /** A car drove through an arm (deck-local position, speed): it snaps off. */
+  private armCheck(p: THREE.Vector3, speed: number): void {
+    if (speed < 1.5) return;
+    for (let i = 0; i < this.armBroken.length; i++) {
+      if (this.armBroken[i]) continue;
+      const o = i * 5;
+      const ax = this.armDef[o], az = this.armDef[o + 1], dir = this.armDef[o + 2], len = this.armDef[o + 3];
+      const ux = Math.cos(dir), uz = Math.sin(dir);
+      const t = (p.x - ax) * ux + (p.z - az) * uz;
+      const l = -(p.x - ax) * uz + (p.z - az) * ux;
+      if (t < -0.5 || t > len + 0.5 || Math.abs(l) > 1.6 || p.y > this.armDef[o + 4] + 2.5) continue;
+      this.armBroken[i] = 1;
+      this.armVisuals();
+      rot(this.m.yaw, ax + ux * t, az + uz * t, _fxp, this.armDef[o + 4]).add(this.root.position);
+      this.ctx.fx.debrisBurst?.({ position: _fxp.clone(), velocity: new THREE.Vector3(0, 4 + speed * 0.3, 0), count: 6, size: 0.3, kind: 'panel' });
+      this.sys.sound.snap(_fxp);
+    }
   }
 
   /** Kiosks in the 4 corners of the lot (world-aligned lot → deck axes). */
@@ -310,6 +392,14 @@ export class Deck {
 
   dispose(): void {
     this.ctx.tasks.cancel(`parking.${this.m.id}`);
+    try {
+      this.panes?.unregister();
+    } catch {
+      /* gone */
+    }
+    this.panes = null;
+    this.arms?.geometry.dispose();
+    this.arms?.dispose();
     try {
       this.handle?.unregister();
     } catch {
@@ -597,6 +687,8 @@ export class Deck {
     this.sys.cars.reparkDeck(this);
     this.elevator?.restore();
     this.poured = 0;
+    this.armBroken.fill(0);
+    this.armVisuals();
   }
 
   /** `parking reset`: the structure (D03) and everything else. */
@@ -926,6 +1018,7 @@ export class Deck {
       const vr = (_v.x * _p.x + _v.z * _p.z) / Math.max(1e-3, r);
       if (vr > PARKING.railBreak && r + vr * dt * 4 > HX.rail.r - 1.1) this.breakRailAt(_p, r, vr);
     }
+    if (this.armBroken.length && _p.y < 4) this.armCheck(_p, Math.sqrt(_v.x * _v.x + _v.z * _v.z));
     if (this.m.jump && this.m.kind === 'helix') this.jumpAssist(dt, ch, _p, _v, r);
   }
 
