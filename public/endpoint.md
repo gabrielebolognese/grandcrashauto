@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 987 · 2026-12-17
+Endpoint version: 988 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12938,6 +12938,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v988 · 2026-12-17:** Terrain generation now has a dedicated worker for the far horizon landmarks and a fast lane for the coarse cover tiles, so the ground around a teleport arrival no longer waits behind minute-long background jobs. Try it: open the map and teleport far away.
 
 - **v987 · 2026-12-17:** The mushroom forest gets fairy rings of 7 bouncy bell caps, mushroom arches to fly through, Spore Hollows with a giant puffball and shelf-fungus stairs up the cliffs; every cap bounce now rings out with a BOING and glowing ripples, and big hops hang in slow motion. Try God menu → World → Mushroom forest → Hop round a fairy ring (or 'fairyring').
 

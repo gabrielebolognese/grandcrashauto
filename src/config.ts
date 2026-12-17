@@ -2474,6 +2474,13 @@ export const CONFIG = {
     // Z09-h: jobs per worker during the rush (normal 3). Workers run their messages in order: a cover tile queued
     // behind two first-touch collider chunks waited 1+ s each; a result refills its worker at once, so 1 costs ~nothing
     rushInFlight: 1,
+    // Z09-k (GPU timing run): the horizon jobs (giants = landmarks out to the horizon + 2 km: 0.5–13 s in Node at a new
+    // place, 10–125 s in a busy worker; horizon ring 0.1–1.4 s) ran on the tile workers → one of 3 was gone for every
+    // rush. They get their own extra worker (one job at a time); false = back on the shared workers.
+    farWorker: true,
+    // Z09-k: + a fast-lane worker (≥ 8 cores) that takes only uncarved coarse tiles (≤ ~0.1 s each): a teleport's cover
+    // tiles start within one short job instead of behind the tile workers' first-touch carved tiles (1–5 s each)
+    coverWorker: true,
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles

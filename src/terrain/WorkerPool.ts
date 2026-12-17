@@ -62,6 +62,19 @@ export function needsRegen(gen: number, x: number, z: number): boolean {
 
 const MAX_IN_FLIGHT = 3;
 
+/**
+ * T1 hook (Z09-k): worker lanes. 0 = shared (no lanes), 1 = FAR worker (giants / ring only: seconds to minutes at a new
+ * place), 2 = tile worker (anything but far jobs), 3 = FAST lane (uncarved coarse tiles only, ≤ ~0.1 s each: free in
+ * a few ms when a teleport's cover tiles arrive, while the tile workers grind first-touch carved tiles / chunks).
+ */
+function accepts(lane: number, m: JobMsg): boolean {
+  if (lane === 0) return true;
+  const far = m.type === 'giants' || m.type === 'ring';
+  if (lane === 1) return far;
+  if (lane === 2) return !far;
+  return m.type === 'tile' && (m.level as number) > CONFIG.terrain.carveMaxLevel;
+}
+
 export class WorkerPool {
   private workers: { w: Worker; inFlight: number }[] = [];
   private queue = new Map<number, Job>();
@@ -78,12 +91,16 @@ export class WorkerPool {
   private frame = 0;
   private fallback = false;
   private oneOff = new Map<number, (data: unknown) => void>();
+  /** T1 hook (Z09-k): index of the far worker (giants / ring jobs only, one at a time), -1 = none (shared workers). */
+  private farIdx = -1;
+  /** T1 hook (Z09-k): index of the fast-lane worker (uncarved coarse tiles only), -1 = none. */
+  private fastIdx = -1;
   stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0, skipped: 0 };
 
   constructor(private onResult: ResultHandler) {}
 
   get size(): number {
-    return this.workers.length;
+    return this.workers.length - (this.farIdx >= 0 ? 1 : 0) - (this.fastIdx >= 0 ? 1 : 0);
   }
 
   get busy(): boolean {
@@ -113,10 +130,29 @@ export class WorkerPool {
         w.postMessage({ type: 'init', seed, config });
         this.workers.push({ w, inFlight: 0 });
       }
+      // T1 hook (Z09-k): + a fast lane for the uncarved coarse tiles (teleport cover; ≥ 8 cores), + a far worker for
+      // the horizon jobs (giants / ring): neither ever waits behind a tile worker's long job
+      const S = (CONFIG as { streaming?: { farWorker?: boolean; coverWorker?: boolean } }).streaming;
+      const extra = (name: string): number => {
+        const idx = this.workers.length;
+        const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name });
+        w.onmessage = (e) => this.handle(idx, e.data);
+        w.onerror = (e) => {
+          console.error('[terrain] worker error', e.message);
+          this.stats.errors++;
+        };
+        w.postMessage({ type: 'init', seed, config });
+        this.workers.push({ w, inFlight: 0 });
+        return idx;
+      };
+      if (S?.coverWorker !== false && cfg <= 0 && hc >= 8) this.fastIdx = extra('terrain-fast');
+      if (S?.farWorker !== false) this.farIdx = extra('terrain-far');
     } catch (err) {
       console.warn('[terrain] workers unavailable, generating on the main thread', err);
       for (const { w } of this.workers) w.terminate();
       this.workers = [];
+      this.farIdx = -1;
+      this.fastIdx = -1;
       this.fallback = true;
     }
   }
@@ -192,8 +228,14 @@ export class WorkerPool {
   /** T1 hook (Z09-j): ms since the oldest in-flight job was posted (a worker stuck on a long first-touch job). */
   get oldestInFlightMs(): number {
     let t = Infinity;
-    for (const f of this.inFlight.values()) if (f.t < t) t = f.t;
+    for (const f of this.inFlight.values()) if (f.t < t && f.worker !== this.farIdx) t = f.t; // Z09-k: not the far worker
     return t === Infinity ? 0 : Math.round(performance.now() - t);
+  }
+
+  /** T1 hook (Z09-k): ms the far worker's current job (giants / ring) has been running, 0 = idle / none. */
+  get farJobMs(): number {
+    for (const f of this.inFlight.values()) if (f.worker === this.farIdx) return Math.round(performance.now() - f.t);
+    return 0;
   }
 
   isPending(key: number): boolean {
@@ -225,9 +267,12 @@ export class WorkerPool {
   /** Keep a worker busy (also called right when it returns a result, independent of the frame rate). */
   private refill(wi: number): void {
     const wk = this.workers[wi];
-    const cap = this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
+    // Z09-k: the far worker takes only giants / ring and the fast lane only uncarved tiles, one at a time each (a
+    // result refills at once; the newest request wins the next slot); the tile workers never take far jobs
+    const lane = wi === this.farIdx ? 1 : wi === this.fastIdx ? 3 : this.farIdx >= 0 ? 2 : 0;
+    const cap = lane === 1 || lane === 3 ? 1 : this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
     while (wk.inFlight < cap && this.queue.size) {
-      const j = this.popBest();
+      const j = this.popBest(lane);
       if (!j) break;
       const id = this.nextId++;
       this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion(), msg: j.msg, t: performance.now() });
@@ -237,9 +282,13 @@ export class WorkerPool {
     }
   }
 
-  private popBest(): Job | null {
+  /** lane: see `accepts` (T1 hook, Z09-k; 0 = any job). */
+  private popBest(lane = 0): Job | null {
     let best: Job | null = null;
-    for (const j of this.queue.values()) if (!best || j.priority < best.priority) best = j;
+    for (const j of this.queue.values()) {
+      if (lane !== 0 && !accepts(lane, j.msg)) continue;
+      if (!best || j.priority < best.priority) best = j;
+    }
     if (best) this.queue.delete(best.key);
     return best;
   }
@@ -250,7 +299,7 @@ export class WorkerPool {
    */
   warmAll(msg: JobMsg): void {
     // T1 hook (Z09-h): worker 0 stays free: an arrival right after the hover needs one worker for its cover tiles
-    for (let i = this.workers.length > 1 ? 1 : 0; i < this.workers.length; i++) void this.runOnce(msg, i);
+    for (let i = this.workers.length > 1 ? 1 : 0; i < this.workers.length; i++) if (i !== this.farIdx && i !== this.fastIdx) void this.runOnce(msg, i);
   }
 
   /** One-off job outside the queue (debug / determinism checks). Resolves with the raw result. */
@@ -270,7 +319,7 @@ export class WorkerPool {
         return;
       }
       this.oneOff.set(id, resolve);
-      this.workers[worker % this.workers.length].w.postMessage({ ...msg, id });
+      this.workers[worker % this.size].w.postMessage({ ...msg, id }); // Z09-k: size = the tile workers (lanes come last)
     });
   }
 
@@ -337,6 +386,8 @@ export class WorkerPool {
   dispose(): void {
     for (const { w } of this.workers) w.terminate();
     this.workers = [];
+    this.farIdx = -1;
+    this.fastIdx = -1;
     this.queue.clear();
     this.inFlight.clear();
     this.inFlightKeys.clear();

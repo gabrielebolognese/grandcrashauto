@@ -21,6 +21,9 @@ const dir = join(root, '.smoke', 'genbench').replace(/\\/g, '/');
 const arg = process.argv.indexOf('--spots');
 // Z09-i: --cold = the cover tiles FIRST at each spot (what a teleport arrival's first job pays in a fresh worker region)
 const cold = process.argv.includes('--cold');
+// Z09-k: --far = the horizon ring (HorizonRing: 192 × 19 samples out to the horizon) and the giants job (horizon + 2 km)
+// per spot, ground (60 km, quality high) and air (500 m: 70 km); the in-flight job that held a worker 10–80 s
+const far = process.argv.includes('--far');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -30,12 +33,21 @@ writeFileSync(
   `import { buildTile } from '${root}/src/terrain/gen/tile';
 import { buildChunk } from '${root}/src/terrain/gen/chunk';
 import { corridorsInRect } from '${root}/src/highway/net/corridors';
+import { buildRing } from '${root}/src/terrain/gen/ring';
+import { giantsAround } from '${root}/src/terrain/giants/gen';
 import { CONFIG } from '${root}/src/config';
 const seed = CONFIG.game.seed;
 const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
 buildTile(6, 0, 0, seed); buildChunk(0, 0, seed); buildTile(3, 0, 0, seed); // JIT + home region
 const T = (L: number, x: number, z: number) => { const S = 64 * 2 ** L; return t(() => buildTile(L, Math.floor(x / S), Math.floor(z / S), seed)); };
 for (const [x, z] of ${JSON.stringify(spots)}) {
+  if (${far}) {
+    const R = CONFIG.terrain.ring;
+    const ring = (h: number) => t(() => buildRing(Math.round(x / 256) * 256, Math.round(z / 256) * 256, 2000, Math.max(R.outer, 2200 * 3.2), Math.max(R.outer, h), R.segments, R.rings, R.outerRings, seed));
+    const gi = (h: number) => t(() => giantsAround(Math.round(x / 1000) * 1000, Math.round(z / 1000) * 1000, h + 2000, seed));
+    console.log(\`[gen] \${x},\${z}: FAR giants \${gi(60000)} ms · ring \${ring(60000)} ms · again giants \${gi(60000)} ring \${ring(60000)} · air 70 km giants \${gi(70000)} ring \${ring(70000)}\`);
+    continue;
+  }
   if (${cold}) { const l6 = T(6, x, z); const l6b = T(6, x + 4096, z); const l5 = T(5, x, z); console.log(\`[gen] \${x},\${z}: COLD L6 \${l6} · L6 neighbour \${l6b} · L5 \${l5}\`); }
   const k = t(() => corridorsInRect(x - 200, z - 200, x + 200, z + 200));
   const c = t(() => buildChunk(Math.floor(x / 128), Math.floor(z / 128), seed));

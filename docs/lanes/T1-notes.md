@@ -617,6 +617,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   uploads even past the frame deadline. teleport-timing.mjs prints `oldest N ms` (pool.oldestInFlightMs at control).
   NOT measured (budget spent). Next (Z09-k): re-run; if `oldest` at control is still > 1 s, the running first-touch
   job is the wall → a spare rush-only worker or split corridor routing out of chunk jobs (T5 corridorsInRect).
+- **Z09-k GPU timing re-run** (2026-12-17, v977, with Z09-j's cancel/skip): FAIL. 20 hops, no hang, 294 s. Ground
+  control median cold 3.05 s / prefetch 2.82 (gain 8 %), air 2.16 / 1.60, holes@ctl in 17 of 20 (170–198 on ground),
+  every stream timed out, ~10.8 fps. **`oldest` at control 1–125 s, growing hop after hop** = ONE in-flight job held a
+  worker for minutes. `genbench --far` (new flag: the giants job + horizon ring per spot, in Node): **giantsAround
+  (W04, horizon + 2 km) 0.5–12.8 s cold** (60000,-40000: 12.8 s, air 70 km +4.6 s), ring 0.1–1.4 s → in a busy worker
+  10–125 s. With rushInFlight 1 that worker took no cover tile → 2 of 3 workers for every rush, both often mid-way
+  in a first-touch carved tile / chunk (1–5 s here). Fixed (T1 hooks in src/terrain/WorkerPool.ts, Z09-k):
+  `CONFIG.streaming.farWorker`: an extra worker takes ONLY giants / ring (one at a time), the tile workers never do;
+  `coverWorker` (≥ 8 cores, terrain.workers auto): an extra FAST-lane worker takes only uncarved coarse tiles
+  (level > carveMaxLevel, ≤ ~0.1 s) one at a time → a cover tile waits at most one short job. Desktop = 3 + 2 workers,
+  4-core phone = 2 + far. `pool.size` = the tile workers; `pool.farJobMs`; `oldest` now excludes the far worker and the
+  script prints `(far N)`. Asked T3 for a cheaper giantsAround. NOT measured (budget spent). Next (Z09-l): re-run;
+  if holes@ctl are still ~190 with `oldest` < 1 s, look at upload / select (cover tiles ready but not drawn).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
