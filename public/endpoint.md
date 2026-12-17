@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 749 · 2026-12-17
+Endpoint version: 750 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9957,6 +9957,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v750 · 2026-12-17:** Swinging pendulums, falling chairs and dominoes on the giant's table now upload only the pieces that move (not the whole furniture buffer every frame): smoother near the clocks on phones.
 
 - **v749 · 2026-12-17:** The god hand is now a solid gold hand with an amber outline that reads from the high camera (F3 / hand on, then hand cam high), and 'teleport city' now takes you to the start city's downtown instead of a city 1.5 km up a titan tree.
 

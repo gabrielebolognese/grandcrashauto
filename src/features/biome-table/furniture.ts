@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
+import { addUpdateRange, type RangedBuffer } from '../../core/nogc';
 import { G, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
@@ -255,7 +256,7 @@ export class Furniture {
       for (let i = G.i0; i < G.i0 + G.n; i++) {
         const it = f.r.items[i];
         it.tint.w = g.flash;
-        if (it.slot >= 0) this.mesh.setColorAt(it.slot, it.tint);
+        if (it.slot >= 0) this.putColor(it.slot, it.tint);
       }
       if (g.flash <= 0) this.flashing.splice(k, 1);
     }
@@ -527,7 +528,7 @@ export class Furniture {
         it.slot = -1;
         return; // full: skip (the next refresh retries)
       }
-      M.setColorAt(it.slot, it.tint);
+      this.putColor(it.slot, it.tint);
       it.band = band;
       this.writeMatrix(r, it);
       return;
@@ -546,13 +547,29 @@ export class Furniture {
     r.shown = false;
   }
 
+  /**
+   * Instance data writes upload ONLY their texels (BatchedMesh's setMatrixAt / setColorAt flag the whole data texture:
+   * ~0.5 MB a frame while a pendulum swings). Matrix rows are multiples of 4 texels, so a matrix never spans rows.
+   */
+  private putMatrix(id: number, m: THREE.Matrix4): void {
+    this.mesh.setMatrixAt(id, m);
+    const t = (this.mesh as unknown as { _matricesTexture: THREE.DataTexture | null })._matricesTexture;
+    if (t) addUpdateRange(t as unknown as RangedBuffer, id * 16, 16);
+  }
+
+  private putColor(id: number, c: THREE.Vector4): void {
+    this.mesh.setColorAt(id, c);
+    const t = (this.mesh as unknown as { _colorsTexture: THREE.DataTexture | null })._colorsTexture;
+    if (t) addUpdateRange(t as unknown as RangedBuffer, id * 4, 4);
+  }
+
   /** Write an item's instance matrix (cur ?? rest, relative to the set → the anchor). */
   writeMatrix(r: SetRec, it: ItemRt): void {
     if (it.slot < 0) return;
     _m.copy(it.cur ?? it.rest);
     _m.elements[12] += r.offX;
     _m.elements[14] += r.offZ;
-    this.mesh.setMatrixAt(it.slot, _m);
+    this.putMatrix(it.slot, _m);
   }
 
   /** Re-write the matrices of a group's items (animation). */
@@ -572,7 +589,7 @@ export class Furniture {
 
   setTint(r: SetRec, i: number): void {
     const it = r.items[i];
-    if (it.slot >= 0) this.mesh.setColorAt(it.slot, it.tint);
+    if (it.slot >= 0) this.putColor(it.slot, it.tint);
   }
 
   // ─────────────────────────────── physics + D01 ───────────────────────────────
@@ -872,7 +889,7 @@ export class Furniture {
         it.tint.w = 0;
         if (it.slot >= 0) {
           this.writeMatrix(r, it);
-          this.mesh.setColorAt(it.slot, it.tint);
+          this.putColor(it.slot, it.tint);
         }
       }
       for (let gi = 0; gi < r.groups.length; gi++) {
