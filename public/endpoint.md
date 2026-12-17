@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 680 · 2026-12-17
+Endpoint version: 681 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -795,7 +795,8 @@ blazing stars and the Milky Way at night, drifting dust motes. Weather: mostly c
   chain of arches and dive for it.
 - **Salt basins**: blinding white crust 6–25 km across (raised polygon cracks), a **dead-straight road** down the middle
   (white edge lines, dashed yellow centre; at midday a **mirage** shimmers on the asphalt ahead of a driver, watery pools
-of sky that recede as you close in) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
+of sky that recede as you close in; the road network joins both ends, so the salt highway is a through route you can
+  reach by road) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
   whose pole sign's neon arrow buzzes and flickers at night. Ram a tanker into the pumps: the chain reaction walks on —
   the sign sparks and topples, the diner blows, then the motel.
 - **Open-pit mines**: 1.4 km wide, 7 terraced benches of 43 m (301 m deep), a spiral haul road with **yellow haul trucks**
@@ -9080,6 +9081,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v681 · 2026-12-17:** Both ends of every desert salt-flat highway now connect to the real road network: drive in from the country roads and blast straight across the white flats ('salt go').
 
 - **v680 · 2026-12-17:** New trailer maker: press F7 (or GOD → World → Storyboard), add beats from any god-menu card, give each a camera, title card and slow-mo, then ▶ ACTION (Space / pad Y) plays it with letterbox, clapper and logo sting. Try ✨ Make me a trailer after blowing things up, or 'board demo sky; board play'.
 

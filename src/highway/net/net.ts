@@ -7,6 +7,8 @@ import { causewayEdgeDesc, causewayEdgesNearRect, causewayNode, isCausewayKey } 
 import './siteGates';
 // T4 hook (B16-b): titan spiral-road feet (+ B16 landmark gates) register as a worker-safe spur source in every thread
 import '../../terrain/titans/spurs';
+// T3 hook (B05-b): both ends of every desert salt highway are spur gates (worker-safe spur source)
+import '../../terrain/gen/desertSpurs';
 
 /**
  * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),
