@@ -8,7 +8,8 @@ import type { FeatureSystem } from '../../game/features';
 import { CW, MK, ZONE, bridgeAngle, bridgeRiseIn, mechProbe, newMechProbe, pendulumAngle, pendulumDownIn } from '../../terrain/gen/mechanisms';
 import type { DestructibleHandle } from '../damage/types';
 import { CC } from './config';
-import { MechSystem, NAME, type Part, type Rec } from './mechanisms';
+import { Breaks } from './breaks';
+import { CLOCK_OWNER, MechSystem, NAME, type Part, type Rec } from './mechanisms';
 import { Overclock } from './overclock';
 import { ClockSound } from './sound';
 import './types';
@@ -36,6 +37,7 @@ export class ClockworkSystem implements FeatureSystem {
   readonly mech: MechSystem;
   readonly oc: Overclock;
   readonly sound: ClockSound;
+  readonly breaks: Breaks;
   near = false;
   private nearT = 0;
   private compiled = false;
@@ -60,6 +62,11 @@ export class ClockworkSystem implements FeatureSystem {
     this.mech = new MechSystem(ctx);
     this.oc = new Overclock(ctx, this.mech);
     this.sound = new ClockSound(ctx);
+    this.breaks = new Breaks(ctx, this.mech, this.oc);
+    this.breaks.onBreak = (r, at) => {
+      if (r.m.kind === MK.piston) this.sound.burst(at);
+      else this.sound.shed(at);
+    };
     this.proxy.name = 'clockwork.proxy';
     this.proxy.userData.owner = NAME;
     const M = this.mech;
@@ -171,6 +178,7 @@ export class ClockworkSystem implements FeatureSystem {
     this.signals(realDt);
     this.ambience(dt);
     this.springHandles(realDt);
+    this.breaks.update(realDt);
     this.updateVents(dt, realDt);
     this.director();
   }
@@ -368,7 +376,7 @@ export class ClockworkSystem implements FeatureSystem {
         half: new THREE.Vector3(m.r * 0.33, m.r * 0.5, m.r * 0.33),
         yaw: m.yaw,
         hp: Infinity,
-        owner: this,
+        owner: CLOCK_OWNER,
         onHit: (_h, hit) => {
           // queue (never start things inside a D01 callback)
           if (hit.amount > 5 && !this.oc.running) this.pendingOC = { x: m.ax, z: m.az };
@@ -549,6 +557,7 @@ export class ClockworkSystem implements FeatureSystem {
   // ─────────────────────────────── restore / status ───────────────────────────────
 
   restore(): void {
+    this.breaks.restore();
     this.oc.restore();
     this.mech.raiseTowers();
     this.mech.slamT = -1;
@@ -588,6 +597,7 @@ export class ClockworkSystem implements FeatureSystem {
     this.offs.length = 0;
     for (const h of this.springs.values()) h.unregister();
     this.springs.clear();
+    this.breaks.dispose();
     this.dropVents();
     this.sound.dispose();
     this.mech.dispose();

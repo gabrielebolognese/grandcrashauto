@@ -456,10 +456,19 @@ export function pendFrameGeo(li: number, lod: number): THREE.BufferGeometry {
 }
 
 /** The swinging arm: a flat bar from the pivot (origin) down to the brass lens bob (centre at y = −L), swing plane XY. */
-export function pendArmGeo(li: number, lod: number): THREE.BufferGeometry {
+export function pendArmGeo(li: number, lod: number, snapped = false): THREE.BufferGeometry {
   const a = new KAcc();
   const P = pendDims(li);
   a.set(COL.steel, MAT.steel);
+  if (snapped) {
+    // the rod torn off a third of the way down: a jagged stump
+    const L = P.L * 0.62;
+    box(a, 0, -L / 2, 0, 1.6, L / 2, 1.0);
+    a.set(COL.iron, MAT.iron);
+    a.tri(-1.6, -L, 1.0, 1.6, -L, 1.0, 0.4, -L - 6, 1.0);
+    a.tri(1.6, -L, -1.0, -1.6, -L, -1.0, -0.4, -L - 5, -1.0);
+    return a.geometry();
+  }
   box(a, 0, -P.L / 2, 0, 1.6, P.L / 2, 1.0);
   if (lod === 0) {
     a.set(COL.brass, MAT.brass, 0.3);
@@ -779,6 +788,8 @@ export function buildKit(): Kit {
   for (let li = 0; li < PEND_L.length; li++) {
     statics.set(`pendf${li}`, [pendFrameGeo(li, 0), pendFrameGeo(li, 1)]);
     moving.set(`penda${li}`, [pendArmGeo(li, 0), pendArmGeo(li, 1)]);
+    const snap = pendArmGeo(li, 0, true);
+    moving.set(`pendr${li}`, [snap, snap]);
   }
   moving.set('leaf', [leafGeo(0), leafGeo(1)]);
   statics.set('gate', [gateGeo(0), gateGeo(1)]);

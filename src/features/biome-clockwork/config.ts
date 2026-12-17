@@ -38,8 +38,13 @@ export const CC = defineFeatureConfig('clockwork', {
   teethCap: 40,
   rollTime: 60,
   rollSpeed: 24,
-  /** Clock tower D01 hp (a 300 m tower; scaled by height), handles within 2.5 km. */
-  towerHp: 60000,
+  /** Clock tower D01 hp (a 300 m tower; scaled by height), handles within 2.5 km. A medium blast ≈ 240 dp. */
+  towerHp: 2600,
+  /** Weapons vs mechanisms within breakDist (m): gear (× size), piston press, pendulum rod hp. */
+  breakDist: 1400,
+  gearHp: 900,
+  pistonHp: 700,
+  pendulumHp: 520,
   /** Steam vents within (m) of the camera (not on low), puff every 3–8 s. */
   ventDist: 900,
   /** The strike of twelve at 12:00 / 00:00. */

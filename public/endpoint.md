@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 831 · 2026-12-17
+Endpoint version: 832 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1434,6 +1434,11 @@ haze. A land of giant turning gears, pistons and pendulums: time it or get crush
 - **Crush rule:** a body under a piston head in its last 2 m → D01 impact (radius 4, impulse 6e5, a crushed car /
   bus crumples) and the head hisses back up; a bob sweeping through a car swats it at the bob's speed; anything in a
   cogwheel slot near the rim is ground and thrown out. Event `clockwork.crush {kind, position}`.
+- **Weapons vs the machine:** within 1.4 km every gear, press and pendulum takes D01 damage (metal): blast a gear
+  and it sheds 4–12 teeth (flying debris, it keeps turning gap-toothed), a press bursts in steam and jams on its
+  anvil, a pendulum rod snaps and its 30–45 m brass bob flies off along its swing and rolls across the plain. Clock
+  towers (≈ 10 medium blasts) topple about their base, land with a last bell and spill rolling brass gears:
+  `clockwork fell [toward]` does it now. All of it comes back with `clockwork restore`.
 - **Overclock:** shoot the Mainspring (any weapon) or `overclock [here]`: every mechanism within 5 km speeds up × 3
   over 3 s (pairs keep meshing), glows red-hot, screams; at +30 s the **cascade failure** races outward over 5 s:
   30 % of the gears shed 4–12 teeth (real flying debris near you), pistons jam and burst in steam, drawbridges slam
@@ -1454,6 +1459,7 @@ haze. A land of giant turning gears, pistons and pendulums: time it or get crush
     runaway wheel; with a short day it lands on the strike of twelve).
   - *Bus under a press:* `piston go car; piston bus; wait 12`.
   - *Turntable fling:* `turntable go car; wait 4; gas; turbo on; wait 6`.
+  - *Tower fall:* `clockwork tower car; wait 6; clockwork fell toward; cam director; wait 14`.
 
 ### B21 · Giant's table
 
@@ -11195,6 +11201,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v832 · 2026-12-17:** Gears, piston presses and pendulums in the Clockwork plains now break: blast a gear and its teeth fly, a press bursts in steam, a pendulum rod snaps and its huge brass bob rolls away. Try: pendulum go car, then fire at the nearest bob.
 
 - **v831 · 2026-12-17:** Every scrapyard now has a 22 m magnet crane: F at its foot (or yard crane / Become ▸ Machines ▸ Yard magnet crane), A/D slew, W/S trolley, V/T winch, M magnet. Hover over a car tower to pull its top slab loose, then drop it in the shredder.
 

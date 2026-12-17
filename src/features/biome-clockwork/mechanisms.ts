@@ -32,6 +32,9 @@ import { CLOCKWORK_UNIFORMS, createClockworkMaterial } from './material';
  */
 
 export const NAME = 'clockwork';
+/** Owner of every clockwork D01 handle: the machine's own crushes / swats pass it as sourceRef (a press never breaks
+ *  itself on the car it flattens). The runaway wheel and a falling tower do NOT: they wreck what they hit. */
+export const CLOCK_OWNER = { clockwork: true };
 
 export interface Part {
   moving: boolean;
@@ -87,6 +90,8 @@ export interface Rec {
   roll: Roll | null;
   /** Picked as the overclock's runaway wheel. */
   runaway?: boolean;
+  /** A pendulum whose rod was shot through: the bob flew off. */
+  snapped?: boolean;
   /** Clock towers: toppling (angle, rate, fall direction ABSOLUTE unit xz) / down for good until restore. */
   fall: { th: number; w: number; fx: number; fz: number; landed: boolean } | null;
   lastLift: number;
@@ -834,7 +839,7 @@ export class MechSystem {
             half: new THREE.Vector3(H * 0.085, H * 0.5, H * 0.085),
             yaw: m.yaw,
             hp: CC.towerHp * (H / 300),
-            owner: this,
+            owner: CLOCK_OWNER,
             onHit: () => {
               /* flashes are D01's */
             },
@@ -1104,8 +1109,11 @@ export class MechSystem {
         case MK.pendulum: {
           const D = pendDims(m.vi);
           const b = addBody(0);
-          this.onBody(b, R.ColliderDesc.cuboid(1.6, D.L / 2, 1.0).setTranslation(0, -D.L / 2, 0));
-          this.onBody(b, R.ColliderDesc.cylinder(D.bobR * 0.33, D.bobR).setTranslation(0, -D.L, 0).setRotation({ x: Q_BOB.x, y: Q_BOB.y, z: Q_BOB.z, w: Q_BOB.w }));
+          if (r.snapped) this.onBody(b, R.ColliderDesc.cuboid(1.6, D.L * 0.31, 1.0).setTranslation(0, -D.L * 0.31, 0));
+          else {
+            this.onBody(b, R.ColliderDesc.cuboid(1.6, D.L / 2, 1.0).setTranslation(0, -D.L / 2, 0));
+            this.onBody(b, R.ColliderDesc.cylinder(D.bobR * 0.33, D.bobR).setTranslation(0, -D.L, 0).setRotation({ x: Q_BOB.x, y: Q_BOB.y, z: Q_BOB.z, w: Q_BOB.w }));
+          }
           const top = D.pivot + 10;
           for (const su of [-1, 1]) {
             for (const sv of [-1, 1]) this.fixedBox(r, su * D.D, sv * D.legV * 1.25, r.y + top / 2, 2.5 + D.legV * 0.25, top / 2, 2.5, ph.fixed);
@@ -1283,7 +1291,7 @@ export class MechSystem {
 
   /** A pendulum bob sweeping low: hits what it passes through (D01 by bob speed). */
   private bobStep(r: Rec): void {
-    if (r.jam) return;
+    if (r.jam || r.snapped) return;
     const m = r.m;
     const t = this.timeOf(m);
     const a = pendulumAngle(m, t);
@@ -1319,7 +1327,7 @@ export class MechSystem {
       const dmg = this.ctx.damage;
       _v.set(p.x, p.y, p.z);
       _w.set(sx * dir, 0.25, sz * dir).normalize();
-      dmg?.apply({ position: _v, radius: 4, impulse: CC.bobImpulse * speed, kind: 'impact', source: 'clockwork.pendulum', dir: _w, velocity: _w.clone().multiplyScalar(speed) });
+      dmg?.apply({ position: _v, radius: 4, impulse: CC.bobImpulse * speed, kind: 'impact', source: 'clockwork.pendulum', sourceRef: CLOCK_OWNER, dir: _w, velocity: _w.clone().multiplyScalar(speed) });
       // the swat: the body leaves with the bob's speed (and a lift)
       const lv = b.linvel(_lv);
       _lv.x = lv.x * 0.3 + sx * dir * speed * 1.05;
@@ -1354,7 +1362,7 @@ export class MechSystem {
       const dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (dd < tip - 14 || dd > tip + 6) continue;
       _v.set(p.x, p.y, p.z);
-      this.ctx.damage?.apply({ position: _v, radius: 3, impulse: CC.crushImpulse * 0.25, kind: 'crush', source: 'clockwork.cogwheel' });
+      this.ctx.damage?.apply({ position: _v, radius: 3, impulse: CC.crushImpulse * 0.25, kind: 'crush', source: 'clockwork.cogwheel', sourceRef: CLOCK_OWNER });
       // the teeth carry it up and fling it out
       const lv = b.linvel(_lv);
       _lv.x = lv.x * 0.5;
@@ -1370,7 +1378,7 @@ export class MechSystem {
     this.stats.crushes++;
     _v.set(x, y, z);
     _w.set(0, -1, 0);
-    this.ctx.damage?.apply({ position: _v, radius: CC.crushRadius, impulse: CC.crushImpulse, kind: 'impact', source: `clockwork.${what}`, dir: _w });
+    this.ctx.damage?.apply({ position: _v, radius: CC.crushRadius, impulse: CC.crushImpulse, kind: 'impact', source: `clockwork.${what}`, sourceRef: CLOCK_OWNER, dir: _w });
     this.ctx.events.emit('clockwork.crush', { kind: what, position: _v.clone(), key: r.m.key });
     this.onCrush?.(r, _v, what);
   }

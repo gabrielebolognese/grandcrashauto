@@ -256,8 +256,8 @@ export class Overclock {
     }
   }
 
-  /** A gear sheds 4–12 teeth: the broken geometry + real flying teeth near the camera. */
-  private shed(r: Rec, near: boolean): void {
+  /** A gear sheds teeth (overclock cascade or a weapon): `cap` = teeth bodies allowed for this one. */
+  shed(r: Rec, near: boolean, cap = CC.teethCap - this.teeth): void {
     const m = r.m;
     r.broken = true;
     this.stats.shed++;
@@ -268,7 +268,7 @@ export class Overclock {
     }
     const dmg = this.ctx.damage;
     if (!near || !dmg) return;
-    const n = Math.min(4 + Math.floor(Math.random() * 9), CC.teethCap - this.teeth);
+    const n = Math.min(4 + Math.floor(Math.random() * 9), cap);
     if (n <= 0) return;
     const o = this.ctx.origin.offset;
     const tip = tipRadius(m);
@@ -458,7 +458,7 @@ export class Overclock {
     }
     for (const r of this.recs) this.restoreRec(r);
     // also any rec touched outside the list (a rolled wheel scanned out)
-    for (const r of S.recs.values()) if (r.broken || r.jam || r.roll || r.heat > 0) this.restoreRec(r);
+    for (const r of S.recs.values()) if (r.broken || r.jam || r.roll || r.heat > 0 || r.snapped) this.restoreRec(r);
     this.keys.clear();
     this.recs.length = 0;
     this.fails.length = 0;
@@ -479,7 +479,12 @@ export class Overclock {
     r.heat = 0;
     r.roll = null;
     r.runaway = false;
+    if (r.snapped) {
+      r.snapped = false;
+      S.dropPhys(r);
+    }
     for (const p of r.parts) {
+      if (p.geo.startsWith('pendr')) S.swapGeo(p, `penda${p.geo.slice(5)}`);
       if (p.geo.startsWith('ttx')) S.swapGeo(p, `tt${p.geo.slice(3)}`);
       else if (p.geo.startsWith('cogx')) S.swapGeo(p, `cog${p.geo.slice(4)}`);
       p.tint.set(1, 1, 1, 0);
