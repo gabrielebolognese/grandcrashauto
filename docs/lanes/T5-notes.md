@@ -1146,3 +1146,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `rush.budgetMs` (9) while the cover is up. `setFocus` ignores positions > 1.5 km from the arrival until the player
   shows up there once (no bounce back before placement). Jobs carry `c` (their ChunkRec). debugStats: prioritized,
   rushLeft, pinR. Not measured (user rule): `node scripts/perf/teleport-timing.mjs` would show it.
+- **Z09-d corridorsInRect first touch (ASK-T1-mxr194iy)**: genbench 0.6–1.75 s → 0.21–0.39 s per cold region,
+  output identical (every change checked bit-for-bit in node against the slow path / the old code). Where it went
+  (CPU profile, home warm): airport-cell placement 45 % (clearOfHighways), structure-site gate cells 33 %, routes 34 %
+  (nested). Changes, all EXACT:
+  - `plan.ts planHull(d, margin, out)` = conservative bbox of the final route from the Dubins base + lead-ins (shared
+    `planBase`) + MH × the DP's exact step (`dpStep`, shared with planGen: incl. B21 table widening) × 1.35 (real
+    routes use ≤ ~0.9×). `route.ts routeHull(key)` (memo, margin 320 for formations / rest stops / parks) +
+    `routeMayMeet(key, rect)` (cached bbox, else hull): corridorsInRect skips edges that can't reach the rect;
+    `highwaysAround` boxes to the country edge's own hull (+100) ∩ the old chord box.
+  - `lattice.ts edgesNearRectWhere(rect, reach, test, first)` = edgesNearRect().filter(test) with the test BEFORE
+    presence (rescue rule = 2nd ring of junctions); slow fallback when j0 ≤ 1 / city specials / a mega-bridge near.
+    Used by airports `clearOfHighways` and country `hwChords` (buildCNode: chord within clr + lowSearch·√2 of x0;
+    latticeEdgeC: first hit).
+  - `siteGates.ts`: gated types only (`sitesInRect` `types`), grouped by their own gate reach (wonders 8.3 km vs
+    arenas ~300 m: one global pad placed every arena / chain site of a 23 km box); workers (`known` false) query
+    the box directly (`gatesInBox`, sorted like the cell walk, gateOfSite memo) instead of whole 4 km cells.
+  - airports `insideAirportPad`: neighbour cells whose central [0.1, 0.9] box is > PAD_DIAG + margin away are not
+    placed (site centres always lie there).
+  - Left: ~75 % of what remains is raw terrain sampling (H / rawHeight / sampleBiome, T1/T3 code) for junctions,
+    T-links (teeLinks scans every country cell within teeReach) and the routes that do meet the rect. Bench scripts:
+    `.smoke/t5bench/` (run.mjs per-class detail, `MODE=plain`; ana2/ana3 = cpuprofile breakdowns; g.mjs = ENTRY env).
