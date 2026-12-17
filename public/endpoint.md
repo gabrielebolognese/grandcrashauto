@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 664 · 2026-12-17
+Endpoint version: 665 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4724,6 +4724,8 @@ Commands:
   buildings, ships }, knockdowns, hitsTaken, defeats }` (also `gca.json().features.rival`, + `line`, `dodges`,
   `clashes`, `throws`, `lastThrow`)
 - Spawn menu: Characters → Rival fighter (Vantor); god menu Chaos → Hero: spawn / send away.
+- The hero's scripted moves find him: `hero combo` (no words, rival ≤ 400 m) / `hero combo rival`, `hero rush rival`,
+  `hero blast at rival`, `hero beam charge 2 at rival`.
 
 Filmable scene (35 s of AI fight, let the text timeline pick moments):
 `day; hero at downtown agl 50; rival spawn at downtown; wait 30; cam far`. Eclipse + ship: `hero at harbour agl 30;
@@ -8891,6 +8893,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v665 · 2026-12-17:** With the rival around, `hero combo` / `hero rush rival` / `hero blast at rival` go straight for Vantor, and your ki blasts and Nova Beam snap onto him near the crosshair.
 
 - **v664 · 2026-12-17:** The red desert (biome go desert) gets cacti, hoodoos, tumbleweeds, white salt basins with a straight highway + gas station/motel (salt go), open-pit mines that blast a bench every 5 min (mine go; mine blast; mine store), Arch Gauntlets (gauntlet fly) and the haboob dust wall (haboob).
 

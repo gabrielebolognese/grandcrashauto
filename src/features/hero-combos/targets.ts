@@ -558,8 +558,13 @@ export function acquire(ctx: GameContext, sys: HeroSystem, t: ComboTarget, reach
 
 /** Commands: the nearest car (≤ 400 m), person (≤ 300 m), sky plane (≤ 8 km), ship (≤ 6 km) or the crosshair target. */
 export function acquireWords(ctx: GameContext, sys: HeroSystem, t: ComboTarget, words: string[]): string | null {
-  const what = words.join(' ').trim() || 'nearest car';
   const c = sys.ctl.state.position;
+  // H09: no words while a rival fights within 400 m = him
+  if (!words.join('').trim()) {
+    const f = nearestFoe(c, 0, 1, 400, -2, 400);
+    if (f && setFoe(t, f)) return f.label;
+  }
+  const what = words.join(' ').trim() || 'nearest car';
   if (what.includes('person') || what.includes('people') || what.includes('npc')) {
     const d = ctx.npcs.nearestPerson?.(c.x, c.y - HIP + 1, c.z, 300, 0, 1, -2, _p) ?? -1;
     if (d < 0) return null;
