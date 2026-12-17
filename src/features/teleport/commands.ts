@@ -2,7 +2,7 @@ import type { GameContext } from '../../game/contracts';
 import { registry, type PlaceDef } from '../../game/registry';
 import type { Nav } from '../../nav/Nav';
 import { BIOMES } from '../../terrain/biomes/registry';
-import { CATEGORIES, biomeDest, destAt, distanceLabel, hereAbs, randomDest, ringAt } from './places';
+import { CATEGORIES, allPlaces, biomeDest, destAt, distanceLabel, hereAbs, randomDest, ringAt } from './places';
 import type { AltChoice, TeleportOpts, Teleporter } from './Teleporter';
 import { len2 } from '../../core/math';
 
@@ -161,12 +161,7 @@ const CAT_WORDS: Record<string, PlaceDef['category']> = {
 export function placesCommand(args: string[], ctx: GameContext): string {
   const want = args[0] ? CAT_WORDS[args[0]] : undefined;
   if (args[0] && !want) return `error: places [${Object.keys(CAT_WORDS).filter((k, i, a) => a.indexOf(k) === i).join('|')}]`;
-  let all: readonly PlaceDef[] = [];
-  try {
-    all = registry.places(ctx);
-  } catch {
-    all = [];
-  }
+  const all = allPlaces(ctx);
   const here = hereAbs(ctx);
   const per = want ? 400 : 14;
   const lines = [

@@ -1232,3 +1232,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   its own masks own the frame, and `#ui-root.g15-photo > *` hides U03's bars anyway. The ⏱ chip sits in the topbar
   (opacity 0 under the letterbox, so `keep` on it would not help): a tap reveals it for 3 s. Director Overlay still
   has its dead TODO(U03) local-letterbox fallback (harmless, u3 always exists now).
+- ASK-T1-mxqz3rct (2026-12-17): G02 'unknown place' for ids listed earlier: most place providers list only what is
+  near the player. `places.ts` now keeps a SEEN map (id → PlaceDef, 4000 max) filled by `allPlaces(ctx)` (use it instead
+  of `registry.places` in teleport code) + `Teleporter.sampleSeen` (idle uiUpdate, every 4 s once moved > 2.5 km, via
+  ctx.tasks). `decodeId` rebuilds `anchorage.<ci>_<cj>` / `anchorage.halcyon` / `island.<key>[.ferry]` from the pure
+  gens (island = its centre, not the islands feature's beach pose). Ground cars: `groundRoll(d)` uses a place's
+  arrive.speed only if its agl ≤ 5, capped `TP.maxGroundRoll` 40 m/s (sky borders carry the jet's 250 m/s).

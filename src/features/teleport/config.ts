@@ -13,6 +13,8 @@ export const TP = defineFeatureConfig('teleport', {
   recentreDist: 1000,
   /** Ground arrival: cars / trucks roll along the road at this speed (m/s; 16.7 = 60 km/h) for holdS seconds. */
   groundSpeed: 16.7,
+  /** A place's own arrival speed is used for a ground vehicle only up to this (m/s; 40 = 144 km/h). */
+  maxGroundRoll: 40,
   holdS: 1.1,
   /** Search radius for a road at the destination (m), outside the city. */
   roadSearch: 600,

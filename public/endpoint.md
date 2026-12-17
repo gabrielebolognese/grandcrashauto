@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 829 · 2026-12-17
+Endpoint version: 830 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3881,6 +3881,10 @@ Places (`places` lists them with ids): **Cities** (`city.downtown city.beach cit
 (`tower.<id>`), **Sites** (air-defence turrets `site.<id>`, the lighthouse / pier / summit, seas `sea.<id>`),
 **Roads** (`road.<id>` highway places, `bridge-halcyon`, `city.jump`, `city.highway`). The old map ids still work
 (`teleport beach`, `teleport highway`, `teleport jump`), from a car, a plane or on foot.
+Most lists only show the places near you, but any id the game listed once this session keeps working from anywhere,
+and cell ids resolve from anywhere even if never listed (`teleport anchorage.-1_-1`, `teleport anchorage.halcyon`,
+`teleport island.-1_1`, `teleport island.-1_1.ferry`). A car put on the ground rolls in at the place's own speed only
+when that speed is meant for the ground (max 144 km/h), otherwise at 60 km/h.
 
 | Command | Effect |
 |---|---|
@@ -11186,6 +11190,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v830 · 2026-12-17:** Place ids copied from 'places' (anchorages, islands, ferry quays, sky borders…) now teleport from anywhere in the world, e.g. 'teleport anchorage.-1_-1'; a car dropped on the ground at a sky border no longer rolls in at 900 km/h.
 
 - **v829 · 2026-12-17:** Clock towers in the Clockwork plains now topple when you blast them (or 'clockwork fell'), land with a last bell and spill rolling brass gears; every mechanism now sits on the real ground level. Try: clockwork tower car, then fire away.
 

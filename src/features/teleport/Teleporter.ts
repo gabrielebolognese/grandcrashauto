@@ -9,7 +9,7 @@ import type { Pose } from '../../world/types';
 import { kindOf } from '../flatworld/config';
 import { TP } from './config';
 import { MeteorRide } from './MeteorRide';
-import { destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
+import { allPlaces, destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
 import { WarpCover } from './WarpCover';
 import { len2 } from '../../core/math';
 
@@ -133,6 +133,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   /** Z02-b: the warp has finished fading in (opaque) and the anchor runs on the next frame. */
   private opaque = false;
   private holdT = 0;
+  private seenT = 1.5;
+  private seenX = NaN;
+  private seenZ = NaN;
+  private seenQueued = false;
   private holdSpeed = 0;
   private cover: WarpCover | null = null;
   private ride: MeteorRide;
@@ -280,6 +284,16 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
+  /**
+   * A ground vehicle's arrival speed (m/s): yours when given, else the place's own when it is a ground place (a sky
+   * border's 250 m/s is a jet's: a car put on the ground there rolled in at 900 km/h), capped at maxGroundRoll.
+   */
+  private groundRoll(d: Dest): number {
+    if (this.opts.speed !== undefined) return Math.max(0, this.opts.speed);
+    const own = d.speed && d.speed > 0 && !((d.agl ?? 0) > 5) ? Math.min(d.speed, TP.maxGroundRoll) : 0;
+    return own > 0 ? own : TP.groundSpeed;
+  }
+
   update(dt: number): void {
     // ground arrival: a car keeps its 60 km/h for the first second (the driver has not touched the pedals yet)
     if (this.holdT > 0) this.stepHold(dt);
@@ -296,7 +310,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     // stalls as invisible ('· behind the fade'). On from the full fade-in to the reveal frame (released on the frame
     // after it: the fade-out starts opaque). The ☄ ride is on camera: no hold there.
     ctx.ui.holdCover?.(OWNER, this.phase === 'stream' || (this.phase === 'cover' && this.opaque));
-    if (this.phase === 'idle') return;
+    if (this.phase === 'idle') {
+      this.sampleSeen(realDt);
+      return;
+    }
     if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
     this.t += Math.min(0.1, realDt);
     if (this.phase === 'cover') {
@@ -574,7 +591,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
     } else if (this.kind === 'vehicle') {
       const p = this.meteor || this.opts.exact || (d.road && d.ay !== undefined && d.yaw !== undefined) ? null : this.road ?? (this.roadTried ? null : this.findRoad());
-      roll = Math.max(0, this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : this.meteor ? 0 : TP.groundSpeed));
+      roll = this.meteor && this.opts.speed === undefined ? 0 : this.groundRoll(d);
       if (p) {
         this.yaw = p.yaw;
         this.standAt(h, p.position.x, p.position.z, roll, p.position.y);
@@ -688,7 +705,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.last = { id: d.id ?? '', name: d.name, ax: Math.round(d.ax), az: Math.round(d.az), alt: altS, kind: this.kind, ms };
     if (!this.opts.quiet) {
       const where = d.ring !== undefined ? `ring ${d.ring} · ${ringWord(d.ring)}` : d.blurb ?? '';
-      const roll = this.opts.speed ?? (d.speed && d.speed > 0 ? d.speed : TP.groundSpeed);
+      const roll = this.groundRoll(d);
       const how = this.meteor ? 'arrived as a meteor' : this.alt > 0.5 ? altText(this.alt) : this.kind === 'vehicle' && roll > 1 ? `rolling at ${Math.round(roll * 3.6)} km/h` : 'on the ground';
       this.cover?.caption(d.icon || '📍', d.name, [where, how].filter(Boolean).join(' · '), TP.captionS);
     }
@@ -837,7 +854,26 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     return { busy: this.busy, phase: this.phase, to: this.dest?.name ?? null, count: this.count, last: this.last };
   }
 
+  /** G02-c: every few km you move, remember the places listed around you (an id from `places` keeps working). */
+  private sampleSeen(realDt: number): void {
+    this.seenT -= realDt;
+    if (this.seenT > 0 || this.seenQueued) return;
+    this.seenT = 4;
+    const ctx = this.ctx;
+    if (ctx.game.state === 'boot') return;
+    const here = hereAbs(ctx);
+    if (Number.isFinite(this.seenX) && len2(here.x - this.seenX, here.z - this.seenZ) < 2500) return;
+    this.seenX = here.x;
+    this.seenZ = here.z;
+    this.seenQueued = true;
+    ctx.tasks.enqueue(OWNER + '.seen', () => {
+      this.seenQueued = false;
+      allPlaces(ctx);
+    }, -1);
+  }
+
   dispose(): void {
+    this.ctx.tasks.cancel(OWNER + '.seen');
     if (this.phase !== 'idle') this.abort('unloaded');
     this.ctx.ui.holdCover?.(OWNER, false); // no uiUpdate after this: never leave the tasks budget / perf flag on
     for (const f of this.offs) f();
@@ -849,6 +885,6 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
 /** A registry place by id → destination (the menu's cards run it directly). */
 export function placeDest(ctx: GameContext, id: string): Dest | null {
-  const p = registry.places(ctx).find((x) => x.id === id);
+  const p = allPlaces(ctx).find((x) => x.id === id);
   return p ? destOfPlace(p) : resolvePlace(ctx, id);
 }

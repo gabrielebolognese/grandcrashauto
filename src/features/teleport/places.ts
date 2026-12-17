@@ -7,6 +7,8 @@ import { iconFor, type NavPoi } from '../../nav/pois';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { RING_WORDS } from '../../terrain/biomes/types';
 import { biomeSearchKm, findBiome as findBiomeSite, sampleBiome } from '../../terrain/gen/field';
+import { halcyonAnchorage, shippingInRect } from '../../terrain/gen/water';
+import { ISLAND_ICONS, islandByKey, islandHarbourSite, QUAY_IN } from '../../terrain/gen/islands';
 import { len2 } from '../../core/math';
 
 /**
@@ -226,6 +228,85 @@ export function biomeDest(ctx: GameContext, q: string): Dest | null {
   return { id: `biome.${d.key}`, name: d.name, icon: d.icon, ax: site.ax, az: site.az, ring: d.ring, cat: 'biome', heading: d.centre ? 0 : Math.round(out), blurb: `${d.id} · ring ${d.ring} ${ringWord(d.ring)}` };
 }
 
+// ─────────────── G02-c · places seen this session (dynamic providers only list what is near you) ───────────────
+
+/**
+ * Most providers (lakes, harbours, anchorages, islands, sky borders, biome sites…) list only the places around the
+ * player, so an id copied from `places` stopped resolving once you moved away ("teleport anchorage.-1_-1" → unknown
+ * place). Every place list we read is remembered here (ABSOLUTE poses are deterministic), and the Teleporter samples
+ * the registry again whenever you moved a few km: any place listed once this session stays a teleport target.
+ */
+const SEEN = new Map<string, PlaceDef>();
+const SEEN_MAX = 4000;
+
+function remember(list: readonly PlaceDef[]): void {
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    if (!p || !p.id || p.category === 'custom') continue;
+    const k = p.id.toLowerCase();
+    if (SEEN.get(k) === p) continue;
+    SEEN.delete(k); // re-insert = most recent (the oldest go first past SEEN_MAX)
+    SEEN.set(k, p);
+  }
+  while (SEEN.size > SEEN_MAX) {
+    const first = SEEN.keys().next().value;
+    if (first === undefined) break;
+    SEEN.delete(first);
+  }
+}
+
+/** registry.places(ctx), remembered (never throws). */
+export function allPlaces(ctx: GameContext): readonly PlaceDef[] {
+  try {
+    const all = registry.places(ctx);
+    remember(all);
+    return all;
+  } catch {
+    return [];
+  }
+}
+
+/** Places remembered this session (`places seen`). */
+export const seenCount = () => SEEN.size;
+
+const headingOfDir = (dx: number, dz: number) => Math.round(((((Math.atan2(dx, -dz) * 180) / Math.PI) % 360) + 360) % 360);
+
+/**
+ * Ids that encode where they are, rebuilt from the pure generators wherever you stand: `anchorage.<ci>_<cj>`,
+ * `anchorage.halcyon`, `island.<ci>_<cj>` (its centre: the crater of a volcano) and `island.<ci>_<cj>.ferry`.
+ */
+function decodeId(s: string): Dest | null {
+  try {
+    if (s === 'anchorage.halcyon') {
+      const A = halcyonAnchorage();
+      return A ? { id: A.id, name: A.name, icon: '⚓', ax: A.ax, az: A.az, agl: 150, cat: 'site', blurb: `open-water anchorage · ${A.depth} m deep` } : null;
+    }
+    const am = /^anchorage\.(-?\d+)_(-?\d+)$/.exec(s);
+    if (am) {
+      const cell = CONFIG.terrain.shipping.cell;
+      const ci = Number(am[1]);
+      const cj = Number(am[2]);
+      const A = shippingInRect(ci * cell, cj * cell, (ci + 1) * cell, (cj + 1) * cell).anchorages.find((a) => a.id === s);
+      return A ? { id: A.id, name: A.name, icon: '⚓', ax: A.ax, az: A.az, agl: 150, cat: 'site', blurb: `open-water anchorage · ${A.depth} m deep` } : null;
+    }
+    const im = /^island\.(-?\d+_-?\d+)(\.ferry)?$/.exec(s);
+    if (im) {
+      const I = islandByKey(im[1]);
+      if (!I) return null;
+      if (im[2]) {
+        const Q = I.harbour;
+        if (!Q || !islandHarbourSite(I)) return null;
+        const a = QUAY_IN + 4; // on the deck, like the islands feature's own ferry place
+        return { id: s, name: `${I.name} ferry quay`, icon: '⛴️', ax: Q.ax + Q.nx * a, az: Q.az + Q.nz * a, yaw: Math.atan2(Q.nx, Q.nz), heading: headingOfDir(Q.nx, Q.nz), ring: I.ring, cat: 'island', blurb: `${I.type} island ferry quay` };
+      }
+      return { id: s, name: I.name, icon: ISLAND_ICONS[I.type] ?? '🏝️', ax: I.ax, az: I.az, ring: I.ring, cat: 'island', blurb: `${I.type} island` };
+    }
+  } catch {
+    /* generation not ready */
+  }
+  return null;
+}
+
 /** Bare words meaning the start city (resolved to city.downtown before the name-fragment match). */
 const START_CITY_WORDS = new Set(['city', 'town', 'the city', 'start city', 'city centre', 'city center', 'downtown city']);
 
@@ -236,14 +317,14 @@ const START_CITY_WORDS = new Set(['city', 'town', 'the city', 'start city', 'cit
 export function resolvePlace(ctx: GameContext, q: string): Dest | null {
   const s = q.toLowerCase().trim();
   if (!s) return null;
-  let all: readonly PlaceDef[] = [];
-  try {
-    all = registry.places(ctx);
-  } catch {
-    all = [];
-  }
+  const all = allPlaces(ctx);
   const exact = all.find((p) => p.id.toLowerCase() === s);
   if (exact) return destOfPlace(exact);
+  // G02-c: an id listed earlier somewhere else (providers list what is near you), or one that encodes its cell
+  const seen = SEEN.get(s);
+  if (seen) return destOfPlace(seen);
+  const coded = decodeId(s);
+  if (coded) return coded;
   // N04-d: a bare "city" / "town" is the START city (downtown). It used to fall through to the name match below and
   // hit the first name containing "city" (the titans' "Canopy City", 1.5 km up a tree in another biome).
   if (START_CITY_WORDS.has(s)) {
@@ -304,12 +385,7 @@ function wonderDest(ctx: GameContext, all: readonly PlaceDef[], q: string): Dest
 
 /** A random place of the registry (optionally one ring), never the one you stand in. */
 export function randomDest(ctx: GameContext, ring?: number): Dest | null {
-  let all: readonly PlaceDef[] = [];
-  try {
-    all = registry.places(ctx);
-  } catch {
-    all = [];
-  }
+  const all = allPlaces(ctx);
   const here = hereAbs(ctx);
   const pool = all.filter((p) => !p.id.endsWith('-rwy') && len2(p.ax - here.x, p.az - here.z) > 500 && (ring === undefined || (p.ring ?? ringAt(p.ax, p.az)) === ring));
   if (pool.length) return destOfPlace(pool[Math.floor(Math.random() * pool.length)]);
