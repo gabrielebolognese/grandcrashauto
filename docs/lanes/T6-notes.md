@@ -38,7 +38,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     suspension rest × 0.35 (spec) — the flat collider already fits under trailers.
   - Pad: RT/LT = gas/brake in roller mode (generic up/down re-read when `input.lastDevice === 'gamepad'`), Space =
     VIBRO on keyboard only. `flattener gas/steer` = autopilot override for the video maker.
-  - NEVER SEEN ON SCREEN (no smoke). First live look: `teleport highway; traffic jam; flattener mega; flattener gas 1`
+  - The one smoke (`--params "flattener=flattener mega;flattener gas 1;flattener vibro 3"`): no page errors / overlay;
+    the drum renders (chevrons) and drove into a downtown block with dust. Stickers, strip, runaway, pancake, peel
+    NOT seen yet. First live look: `teleport highway; traffic jam; flattener mega; flattener gas 1`
     (sticker orientation / scale: fleet batch matrices with y 0.06/height; ribbon z-fight; drum spin direction),
     `flattener cam rear`, `flattener drum` on a slope, `flattener tamper; flattener gas 1` over your own car.
 - **T6-N11 Clingtread** `src/features/clingtread/` (feature `clingtread`, slot preVehicle order 5 = its fixedUpdate runs

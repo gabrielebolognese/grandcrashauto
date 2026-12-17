@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1115 · 2026-12-17
+Endpoint version: 1116 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14513,6 +14513,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1116 · 2026-12-17:** Flattener lane notes updated (no gameplay change).
 
 - **v1115 · 2026-12-17:** Press End (pad View+B, phone ☰ → World → War table): the camera rises into a tilted tactical view. Drag a box over cars, buses, tanks, sky planes, right-click a tower to send them all; Y = Sync makes them all arrive at the same second (countdown + ground shot), double-click a unit to become it. Commands: wartable on / select / order / sync.
 
