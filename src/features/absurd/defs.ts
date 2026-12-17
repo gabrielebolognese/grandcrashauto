@@ -88,8 +88,10 @@ function buildSled(lod: 0 | 1): THREE.BufferGeometry {
   return b.build();
 }
 
-/** Sled: drag solved for the rocket alone (thrust = drag × v² at 1,360 km/h: rolling + skid losses take it to ≈ 1,320). */
-const SLED_TOP_MS = 1360 / 3.6;
+/** Sled: drag solved for the rocket alone (thrust = drag × v² at 1,450 km/h: rolling + skid losses take it to ≈ 1,400).
+ *  V07-b: 60 kN (ABSURD.sled.thrust) → v(t) = vt·tanh(a0·t / vt), a0 = 75 m/s², vt = 403 m/s → Mach 1 at ≈ 6.8 s. */
+const SLED_THRUST = 60000;
+const SLED_TOP_MS = 1450 / 3.6;
 
 export const SLED_DEF: VehicleDef = {
   id: DEF_IDS.sled, name: 'Comet Sled', brand: 'Halcyon', cls: 'absurd', icon: '🚀', mass: 800, hp: 150,
@@ -100,7 +102,7 @@ export const SLED_DEF: VehicleDef = {
     palette: [PASTEL.coral, PASTEL.butter, PASTEL.aqua, PASTEL.white, PASTEL.orange],
   },
   // a weak push motor (rolls at walking pace without the rocket); the rocket (Shift) is the V07 special hook
-  engine: { torquePerT: 120, redline: 6000, finalDrive: 4, topKmh: 60, drag: 45000 / (SLED_TOP_MS * SLED_TOP_MS) / 0.8, brake: 0.7 },
+  engine: { torquePerT: 120, redline: 6000, finalDrive: 4, topKmh: 60, drag: SLED_THRUST / (SLED_TOP_MS * SLED_TOP_MS) / 0.8, brake: 0.7 },
   handling: { gripF: 0.7, gripR: 0.7, sideF: 0.6, sideR: 0.6, comH: 0.3, steerMax: 0.22, stiffness: 1.3, damping: 1.3, rollAssist: 1.6, rest: 0.18, travel: 0.1 },
   seats: 1, sound: 'jet', special: 'absurd.sled', hidden: true,
   explodes: { radius: 14, impulse: 16 },

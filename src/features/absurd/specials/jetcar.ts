@@ -9,15 +9,16 @@ import type { AbsurdHost, ToyHook } from '../types';
 /**
  * V07 · Ferro Thrust (special 'absurd.jetcar'): a roof turbojet. W spools it (18 kN), Shift lights the afterburner
  * (30 kN, a ×3 flame with shock diamonds). Hold Space at a standstill to rev it against the brakes: above 80 %
- * the exhaust cone (9° × 40 m) blows parked cars, traffic, props, debris and people backwards every 0.1 s (a wind
- * that drags toward 60 m/s, not a kick) and the afterburner sets what's right behind the nozzle on fire.
- * Shift alone (no W) at a standstill revs it in place too. V = JET BLAST (a 2 s full-power burst on the brakes).
+ * the exhaust cone (11° × 48 m, ABSURD.jet) blows parked cars, traffic, props, debris and people backwards every 0.1 s (a wind
+ * that drags toward 64 m/s, not a kick) and the afterburner sets what's right behind the nozzle on fire.
+ * Shift alone (no W) at a standstill revs it in place too. V = JET BLAST (a 2 s full-power burst on the brakes, opening with a SLAM: one hard shove down the cone).
  */
 
 const _q = new THREE.Quaternion();
 const _f = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _e = new THREE.Vector3();
 const _imp = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rt = { x: 0, y: 0, z: 0 };
@@ -34,6 +35,8 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
   let pushed = 0; // bodies pushed by the last tick
   let blasting = false;
   let roared = false;
+  let slamDue = false; // V: one SLAM when the turbine reaches full song
+  let slams = 0;
   const roar = new Roar(ctx, 'jet');
   const label: [string, string] = ['JET BLAST', ''];
   const icon: [string, string] = ['🌪️', '✧'];
@@ -44,6 +47,7 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
     icon,
     onSpecial: () => {
       burstT = 2.2;
+      slamDue = true;
       host.event('jetBlast', 1);
     },
     fixedUpdate(dt, h) {
@@ -84,7 +88,8 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
       // the blast cone, every tick at > minThrottle
       blasting = alive && spool > cfg.minThrottle;
       if (!blasting) return;
-      if ((tickT -= dt) > 0) return;
+      const slam = slamDue && spool > 0.85;
+      if (!slam && (tickT -= dt) > 0) return;
       tickT = cfg.tick;
       const t = b.translation(_rt);
       _p.set(JET_NOZZLE.x * s, JET_NOZZLE.y * s, JET_NOZZLE.z * s).applyQuaternion(_q);
@@ -99,14 +104,29 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
       const len = cfg.coneLen * s * (0.7 + 0.3 * pw);
       pushed = conePush(ctx, {
         apex: _p, dir: _d, length: len, halfAngle: cfg.coneDeg * DEG, baseR: 1.4 * s,
-        wind: 60 * pw, share: 0.35, maxDv: cfg.dv * pw, lift: 0.22, skip: b, heavy: 6000,
+        wind: cfg.wind * pw, share: slam ? 1 : cfg.share, maxDv: (slam ? cfg.slamDv : cfg.dv) * pw, lift: cfg.lift, skip: b, heavy: cfg.heavy,
       });
+      if (slam) {
+        // V07-b: the opening SLAM: one hard shove down the whole cone, a dust wall, a jolt for the camera
+        slamDue = false;
+        slams++;
+        for (let i = 1; i <= 6; i++) {
+          const along = (len * i) / 7;
+          ctx.fx.dust(_e.copy(_p).addScaledVector(_d, along), 1.2 + i * 0.25, 0xd9d2c5);
+        }
+        try {
+          ctx.cameraRig.shake(0.45, 0.4);
+        } catch {
+          /* camera */
+        }
+        host.event('jetSlam', pushed, _p);
+      }
       // people: knocked into ragdolls, flying bodies carried along
       const rag = ctx.ragdolls;
       for (const a of [0.18, 0.45, 0.75]) {
         const along = len * a;
         const rr = 1.4 * s + Math.tan(cfg.coneDeg * DEG) * along + 0.8;
-        const wv = 22 * pw * (1 - a * 0.6);
+        const wv = cfg.people * pw * (1 - a * 0.6) * (slam ? 1.5 : 1);
         const x = _p.x + _d.x * along, y = _p.y + _d.y * along, z = _p.z + _d.z * along;
         ctx.npcs.ragdollHit?.(x, Math.max(y - 1.2, y - along * 0.06), z, rr + 0.6, _d.x * wv, 3 + wv * 0.15, _d.z * wv);
         _imp.x = x;
@@ -149,7 +169,7 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
       if (host.meterDue()) host.meter(ab > 0.5 ? '🔥' : '✈️', spool, `${Math.round(speed * 3.6)} km/h · ${Math.round(spool * 100)}%${blasting ? ` · blast ${pushed}` : ''}`);
     },
     stats() {
-      return { speedKmh: Math.round(speed * 3.6), mach: +(speed / 343).toFixed(3), spool: +spool.toFixed(2), afterburner: ab > 0.5, blasting, pushed };
+      return { speedKmh: Math.round(speed * 3.6), mach: +(speed / 343).toFixed(3), spool: +spool.toFixed(2), afterburner: ab > 0.5, blasting, pushed, slams };
     },
     dispose() {
       roar.stop();

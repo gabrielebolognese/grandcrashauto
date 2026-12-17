@@ -7,8 +7,8 @@ import { chuteSound, Roar } from '../sound';
 import type { AbsurdHost, ToyHook } from '../types';
 
 /**
- * V07 · Comet Sled (special 'absurd.sled'): Shift = rocket (45 kN for 12 s per charge, refills in 6 s), aero lift above
- * 1,000 km/h (hops on bumps), a fin-stability yaw damper (the steering asks a small yaw rate), V = brake chute (drag ×12
+ * V07 · Comet Sled (special 'absurd.sled'): Shift = rocket (60 kN for 12 s per charge, refills in 6 s), aero lift above
+ * 1,100 km/h (hops on bumps), a fin-stability yaw damper (the steering asks a small yaw rate), V = brake chute (drag ×12
  * for 4 s; it tears above 900 km/h). Flames with shock diamonds, a smoke ribbon (fx attachTrail), salt rooster tail.
  */
 

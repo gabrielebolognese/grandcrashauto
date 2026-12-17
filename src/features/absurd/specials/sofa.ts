@@ -18,6 +18,7 @@ import type { AbsurdHost, ToyHook } from '../types';
  * seated on it, one on the phone). The TV on its stand in front flies off first in any crash (one step's velocity
  * change > 6 m/s: a real tumbling body for 20 s); a crash > 14 m/s or an explosion throws the couch potatoes too (C03)
  * with a burst of cushions. V = LAUNCH them (18 m/s up + forward), V again = two fresh ones. R puts it all back.
+ * V07-b: they wave: hello when cruising, both arms up and swaying when quick, arms flung up when flat out / airborne.
  */
 
 const _m = new THREE.Matrix4();
@@ -28,6 +29,7 @@ const _f = new THREE.Vector3();
 const _lv = { x: 0, y: 0, z: 0 };
 const _tp = { x: 0, y: 0, z: 0 };
 const SEEDS = [0x50fa1, 0x50fa7];
+const _arm = new THREE.Vector3();
 
 /** The flying TV (one at a time, shared mesh). */
 class FlyingTv {
@@ -194,6 +196,44 @@ export function sofaHook(ctx: GameContext, host: AbsurdHost, tv: FlyingTv): ToyH
     return n;
   };
   const offReset = ctx.events.on('carReset', reseat);
+  /** V07-b: arms. Clips carry it at every LOD; the C01 animator (near the camera) adds the waves on top. */
+  const lastMood = [-1, -1];
+  const wave = (h: CharacterHandle, i: number, mood: number) => {
+    const t = host.time;
+    if (mood === 2) {
+      h.play('sitPanic', 0.2);
+      // the baked clip does it all: release the arms once, then let the live row go
+      if (lastMood[i] !== 2) h.live()?.aimArm('L', null).aimArm('R', null).headLook(0, 0);
+      lastMood[i] = 2;
+      return;
+    }
+    lastMood[i] = mood;
+    const an = h.live();
+    if (mood === 1) {
+      if (!an) {
+        h.play('sitPanic', 0.3);
+        return;
+      }
+      h.play('sit', 0.3);
+      // both hands above the head, swaying in big arcs (model space: +X = its left, shoulders at y ≈ 1.04 seated)
+      const ph = t * 4.2 + i * 1.7;
+      an.aimArm('L', _arm.set(0.32 + 0.13 * Math.sin(ph), 1.5 + 0.05 * Math.cos(ph * 2), 0.14));
+      an.aimArm('R', _arm.set(-0.32 + 0.13 * Math.sin(ph + 0.6), 1.5 + 0.05 * Math.sin(ph * 2), 0.14));
+      an.headLook(18 * Math.sin(ph * 0.5), -8);
+      return;
+    }
+    h.play(i ? 'sitPhone' : 'sit', 0.4);
+    if (!an) return;
+    // passenger 0 waves hello for 2.4 s every 6 s (its right hand, a quick side-to-side wrist wave)
+    const cyc = (t + i * 3) % 6;
+    if (i === 0 && cyc < 2.4) {
+      an.aimArm('R', _arm.set(-0.44 + 0.11 * Math.sin(t * 10), 1.44 + 0.03 * Math.cos(t * 20), 0.16));
+      an.headLook(-25, -4);
+    } else {
+      an.aimArm('L', null).aimArm('R', null);
+      an.headLook(0, 0);
+    }
+  };
 
   return {
     kind: 'sofa',
@@ -250,12 +290,18 @@ export function sofaHook(ctx: GameContext, host: AbsurdHost, tv: FlyingTv): ToyH
       if (!o) return;
       o.updateMatrixWorld();
       const s = scale();
+      // V07-b: the couch potatoes' mood: 0 = cruising (one waves hello now and then, one on the phone), 1 = quick
+      // (both arms up, swaying like a rollercoaster), 2 = wild (airborne / flat out / turbo: arms flung up, panic)
+      const kmh = speed * 3.6;
+      const S = ABSURD.sofa;
+      const mood = st.airborne || st.turboActive || kmh > S.wildKmh ? 2 : kmh > S.helloKmh ? 1 : 0;
       for (let i = 0; i < 2; i++) {
         const h = seated[i];
         if (!h || gone[i]) continue;
         const p = SOFA_SEATS[i];
         _m.multiplyMatrices(o.matrixWorld, _t.makeTranslation(p.x * s, p.y * s, p.z * s));
         h.setMatrix(_m);
+        wave(h, i, mood);
       }
       label[0] = gone[0] && gone[1] ? 'RESEAT' : 'LAUNCH';
       icon[0] = gone[0] && gone[1] ? '🛋️' : '🚀';

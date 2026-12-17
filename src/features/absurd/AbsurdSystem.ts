@@ -12,6 +12,7 @@ import { ballTruckHook } from './specials/balltruck';
 import { plowHook } from './specials/plow';
 import { FlyingTv, sofaHook } from './specials/sofa';
 import { HamsterBall } from './HamsterBall';
+import { FreeBalls } from './FreeBalls';
 import { Wrecker } from './Wrecker';
 import { boomSound } from './sound';
 import { jetcarHook } from './specials/jetcar';
@@ -45,6 +46,8 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   readonly fx: AbsurdFx;
   readonly wrecker: Wrecker;
   readonly hamster: HamsterBall;
+  /** V07-b: riderless free-rolling Orbit Balls (spawn absurd.ball, `absurd balls`). */
+  readonly freeBalls: FreeBalls;
   readonly tv: FlyingTv;
   private bladeMesh: THREE.Mesh | null = null;
   private bladeSeen = false;
@@ -74,6 +77,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.fx = new AbsurdFx(ctx);
     this.wrecker = new Wrecker(ctx);
     this.hamster = new HamsterBall(ctx, this);
+    this.freeBalls = new FreeBalls(ctx);
     this.tv = new FlyingTv(ctx);
     this.chip = ctx.ui.addButton({
       id: 'absurd.meter', slot: 'chip', label: '', icon: '🚀', modes: ['car', 'ball'], priority: 6,
@@ -164,6 +168,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.fx.init();
     this.wrecker.init();
     this.hamster.init();
+    this.freeBalls.init();
     this.offs.push(
       this.ctx.events.on('carReset', () => {
         this.armed = true;
@@ -173,6 +178,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
       this.ctx.events.on('originShift', ({ delta }) => {
         this.wrecker.originShift(delta.x, delta.z);
         this.hamster.originShift(delta.x, delta.z);
+        this.freeBalls.originShift(delta.x, delta.z);
       }),
     );
   }
@@ -182,6 +188,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     const truck = this.live?.kind === 'balltruck' && this.ctx.game.mode === 'car' ? this.ctx.vehicle.chassis : null;
     if (truck || this.wrecker.exists) this.wrecker.fixedUpdate(dt, truck, this.drivenScale());
     this.tv.step(dt);
+    this.freeBalls.fixedUpdate(dt);
     if (this.ctx.control.active === this.hamster) this.hamster.fixedUpdate(dt);
     // the sonic boom: any car (absurd or not) crossing machKmh, rearmed below rearmKmh
     const ctx = this.ctx;
@@ -243,6 +250,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   postStep(): void {
     this.wrecker.postStep();
     this.tv.postStep();
+    this.freeBalls.postStep();
     this.hamster.postStep();
   }
 
@@ -251,6 +259,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.time += dt;
     this.wrecker.update(interp, this.tipWorld());
     this.tv.update(interp);
+    this.freeBalls.update(interp);
     if (ctx.control.active === this.hamster) this.hamster.update(dt, interp);
     if (!this.bladeSeen && this.bladeMesh) this.bladeMesh.visible = false;
     this.bladeSeen = false;
@@ -304,8 +313,9 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   /** `absurd stats` / agent state. */
   stats(): Record<string, unknown> {
     const kmh = this.speed * 3.6;
-    if (this.ctx.control.active === this.hamster) return { driving: 'ball', booms: this.booms, ...this.hamster.stats() };
-    return { driving: this.live?.kind ?? null, speedKmh: Math.round(kmh), mach: +(this.speed / 343).toFixed(3), booms: this.booms, ...(this.live?.stats() ?? {}) };
+    const free = this.freeBalls.count ? { freeBalls: this.freeBalls.stats() } : {};
+    if (this.ctx.control.active === this.hamster) return { driving: 'ball', booms: this.booms, ...this.hamster.stats(), ...free };
+    return { driving: this.live?.kind ?? null, speedKmh: Math.round(kmh), mach: +(this.speed / 343).toFixed(3), booms: this.booms, ...(this.live?.stats() ?? {}), ...free };
   }
 
   // ─────────────────────────────── playables ───────────────────────────────
@@ -356,6 +366,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.fx.dispose();
     this.wrecker.dispose();
     this.hamster.dispose();
+    this.freeBalls.dispose();
     this.tv.dispose();
     if (this.bladeMesh) {
       this.bladeMesh.removeFromParent();

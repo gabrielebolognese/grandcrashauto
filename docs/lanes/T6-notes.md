@@ -25,9 +25,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `HamsterBall.ts` = its own Playable, mode 'ball' (PlayerModes augmented), own chase camera written in the fx slot,
     touch-only HOP (r2) / SPRINT (r3) buttons (core has no generic UP touch button), X = pop (ragdoll + new ball 3 s).
   - Meter chip `absurd.meter` (modes car + ball): hooks call `host.meterDue()` (~6 Hz) before building the text.
-  - Not done / follow-ups: no free-rolling spawnable `absurd.ball` (only Become); no scenario script (user rule: build,
-    don't test); numbers untested in play (sled thrust vs drag → Mach 1 in ~10 s by the maths, chain mass ratio
-    350 kg links / 4 t ball / 16 t truck, jet blast wind 60 m/s · share 0.35 · maxDv 3.2 per 0.1 s).
+  - **V07-b** (polish): `FreeBalls.ts` = riderless Orbit Balls (spawnable `absurd.ball`, `absurd balls [n|pop|clear]`,
+    god item Hamster-ball avalanche): ≤ 8, TWO InstancedMeshes (shell ShaderMaterial with a USE_INSTANCING vertex
+    path + hoops `instanced: 'color'`), both `noOriginShift` (matrices written from interpolators); each ball = D01
+    'misc'/'soft' destructible (hp 70, pushBody, bound collider, resist impact 0.12) → onDestroyed sets `popDue`
+    (popped in fixedUpdate, never inside D01's apply), pop = glass ring + `damage.schedule` explosion 0.08 s later
+    (chains). `hoopGeometry` / `SHELL_FS` exported from HamsterBall.ts. Tuning BY MATHS, not playtested (user rule):
+    sled 60 kN vs drag solved for 1,450 km/h → Mach 1 ≈ 6.8 s (defs `SLED_THRUST` must match `ABSURD.sled.thrust`),
+    lift from 1,100; jet cone 11° × 48 m, wind/share/lift/heavy/people in `ABSURD.jet`, V = SLAM (one share-1 push,
+    slamDv 9, when spool > 0.85); chain: link 700 kg, `setAdditionalSolverIterations(4)`, link damping 0.15, ball
+    speed relative to the truck capped 34 m/s while hung, `chainBroken` (link beyond snapK × reach or NaN) → re-attach;
+    Wrecker `linkMesh.noOriginShift` (was double-shifted after an origin shift). Sofa: `wave()` per passenger, mood
+    0 hello (animator aimArm R 2.4 s every 6 s) / 1 both arms up swaying (animator; `sitPanic` when no live row) /
+    2 `sitPanic` (airborne, turbo, > 70 km/h).
+  - Follow-ups: a real playtest of the numbers above (all live in ?debug `CONFIG.features.absurd`).
 
 - **V06 motorbikes & quads** (landed v656) `src/features/bikes/` → `ctx.features.bikes` (IBikes in `types.ts`, mode
   `bike`, events `bikes.engine|eject|flip`, config `CONFIG.features.bikes`). Each bike = a V01 fleet vehicle (class

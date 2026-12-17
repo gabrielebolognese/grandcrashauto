@@ -4,7 +4,8 @@ import { ABSURD_KINDS } from './AbsurdSystem';
 export const ABSURD_DOC =
   'absurd sled|jetcar|balltruck|plow|ball|sofa · become that toy on the nearest road · absurd special / special2 · the ' +
   'driven toy\'s V / G (sled chute, jet blast, swing, cut the chain, blade, launch the couch potatoes) · absurd stats → ' +
-  'speed, mach, fuel, chain… · absurd boom (a sonic boom right here, for filming)';
+  'speed, mach, fuel, chain… · absurd boom (a sonic boom right here, for filming) · absurd balls [n] (n ≤ 8 riderless ' +
+  'hamster balls dropped on the road ahead, bouncing back at you) · absurd balls pop|clear';
 
 const ALIAS: Record<string, AbsurdKind> = {
   sled: 'sled', rocket: 'sled', comet: 'sled', jetcar: 'jetcar', jet: 'jetcar', ferro: 'jetcar', balltruck: 'balltruck',
@@ -34,6 +35,23 @@ export function absurdCommand(sys: AbsurdSystem, args: string[]): string {
       if (!live?.onSpecial2) return `error: ${live ? `the ${live.kind} has no special 2` : 'not driving an absurd vehicle'}`;
       live.onSpecial2();
       return `${live.kind}: special 2`;
+    case 'balls':
+    case 'avalanche': {
+      const fb = sys.freeBalls;
+      const a = (args[1] ?? '').toLowerCase();
+      if (a === 'clear') {
+        const n = fb.count;
+        fb.clear();
+        return `cleared ${n} free balls`;
+      }
+      if (a === 'pop') {
+        const n = fb.count;
+        fb.popAll();
+        return `popped ${n} free balls`;
+      }
+      const n = a ? Number.parseInt(a, 10) : 5;
+      return `${fb.avalanche(Number.isFinite(n) ? n : 5)} free balls dropped ahead`;
+    }
     case 'boom':
       sys.boom(sys.ctx.vehicle.state.speedKmh);
       return 'boom';

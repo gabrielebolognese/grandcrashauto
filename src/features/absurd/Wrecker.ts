@@ -73,6 +73,8 @@ export class Wrecker {
     this.linkMesh.userData.owner = 'absurd';
     this.linkMesh.count = 0;
     this.linkMesh.frustumCulled = false;
+    // V07-b: instance matrices are LOCAL world poses written every frame (core must not shift the mesh itself)
+    this.linkMesh.userData.noOriginShift = true;
     this.linkMesh.castShadow = true;
     for (let i = 0; i < 6; i++) this.linkInterp.push(new BodyInterpolator());
   }
@@ -108,28 +110,33 @@ export class Wrecker {
     const t = chassis.translation(_rt);
     const tip = _a.copy(BALL_TIP).multiplyScalar(s).applyQuaternion(_q).add(_p.set(t.x, t.y, t.z));
     const lv = chassis.linvel(_rv);
-    const dyn = (x: number, y: number, z: number) =>
-      world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(lv.x, lv.y, lv.z).setLinearDamping(0.02).setAngularDamping(0.6).setCanSleep(true));
+    // V07-b stability: extra solver iterations on every chain body, damped links
+    const iters = Math.max(0, Math.min(8, B.solverIters | 0));
+    const dyn = (x: number, y: number, z: number, damp: number) =>
+      world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(lv.x, lv.y, lv.z).setLinearDamping(damp).setAngularDamping(0.6).setCanSleep(true)
+          .setAdditionalSolverIterations(iters),
+      );
     // links (no collisions: the ball is what hits)
     if (!this.ropeOnly) {
       let prev: RAPIER.RigidBody = chassis;
       let prevAnchor = { x: BALL_TIP.x * s, y: BALL_TIP.y * s, z: BALL_TIP.z * s };
       for (let i = 0; i < n; i++) {
-        const b = dyn(tip.x, tip.y - (i + 0.5) * L, tip.z);
-        world.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.05, L / 2 - 0.08 * s), 0.08 * s).setMass(350 * s * s * s).setCollisionGroups(groups(G.DEBRIS, 0)), b);
+        const b = dyn(tip.x, tip.y - (i + 0.5) * L, tip.z, B.linkDamping);
+        world.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.05, L / 2 - 0.08 * s), 0.08 * s).setMass(B.linkMass * s * s * s).setCollisionGroups(groups(G.DEBRIS, 0)), b);
         const j = world.createImpulseJoint(RAPIER.JointData.spherical(prevAnchor, { x: 0, y: L / 2, z: 0 }), prev, b, true);
         if (i === 0) this.top = j;
         this.links.push(b);
         prev = b;
         prevAnchor = { x: 0, y: -L / 2, z: 0 };
       }
-      const ball = dyn(tip.x, tip.y - n * L - R, tip.z);
+      const ball = dyn(tip.x, tip.y - n * L - R, tip.z, 0.02);
       ball.enableCcd(true);
       this.makeBallCollider(ball, R);
       world.createImpulseJoint(RAPIER.JointData.spherical(prevAnchor, { x: 0, y: R, z: 0 }), prev, ball, true);
       this.ball = ball;
     } else {
-      const ball = dyn(tip.x, tip.y - n * L - R, tip.z);
+      const ball = dyn(tip.x, tip.y - n * L - R, tip.z, 0.02);
       ball.enableCcd(true);
       this.makeBallCollider(ball, R);
       this.ball = ball;
@@ -202,8 +209,14 @@ export class Wrecker {
       this.remove();
       return;
     }
+    if (chassis && !this.cut && this.chainBroken(chassis)) {
+      // V07-b: the solver blew the chain apart (a huge blast, a teleport): hang a fresh one
+      this.attach(chassis, scale);
+      return;
+    }
     const lv = ball.linvel(_rv);
     _v.set(lv.x, lv.y, lv.z);
+    if (chassis && !this.cut) this.capHung(ball, chassis);
     const sp = _v.length();
     this.speedNow = sp;
     this.maxSpeed = Math.max(this.maxSpeed, sp);
@@ -247,6 +260,40 @@ export class Wrecker {
     }
     this.prevV.copy(_v);
     this.hasPrev = true;
+  }
+
+  /** A link (or the ball) far beyond where the chain can reach, or NaN: the joints exploded. */
+  private chainBroken(chassis: RAPIER.RigidBody): boolean {
+    const B = ABSURD.ball;
+    const s = this.scale;
+    const r = chassis.rotation(_rq);
+    _q.set(r.x, r.y, r.z, r.w);
+    const ct = chassis.translation(_rt);
+    _a.copy(BALL_TIP).multiplyScalar(s).applyQuaternion(_q).add(_p.set(ct.x, ct.y, ct.z));
+    const L = B.linkLen * s;
+    const k = Math.max(1.2, B.snapK);
+    for (let i = 0; i < this.links.length; i++) {
+      const t = this.links[i].translation(_rt);
+      const d2 = (t.x - _a.x) ** 2 + (t.y - _a.y) ** 2 + (t.z - _a.z) ** 2;
+      const reach = (i + 1) * L * k;
+      if (!(d2 <= reach * reach)) return true;
+    }
+    const bt = this.ball!.translation(_rt);
+    const d2 = (bt.x - _a.x) ** 2 + (bt.y - _a.y) ** 2 + (bt.z - _a.z) ** 2;
+    const reach = (Math.max(1, this.links.length) * L + B.radius * s) * k;
+    return !(d2 <= reach * reach);
+  }
+
+  /** While hung: the ball's speed relative to the truck stays ≤ maxHungSpeed (_v = the ball's velocity, updated). */
+  private capHung(ball: RAPIER.RigidBody, chassis: RAPIER.RigidBody): void {
+    const cv = chassis.linvel(_rv);
+    const rx = _v.x - cv.x, ry = _v.y - cv.y, rz = _v.z - cv.z;
+    const rel = Math.sqrt(rx * rx + ry * ry + rz * rz);
+    const cap = ABSURD.ball.maxHungSpeed;
+    if (!(rel > cap)) return; // (NaN too: chainBroken catches it next step)
+    const k = cap / rel;
+    _v.set(cv.x + rx * k, cv.y + ry * k, cv.z + rz * k);
+    ball.setLinvel({ x: _v.x, y: _v.y, z: _v.z }, true);
   }
 
   private hit(ball: RAPIER.RigidBody, pv: THREE.Vector3, dir: THREE.Vector3, dv: number, pre: number): void {

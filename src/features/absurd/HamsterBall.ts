@@ -39,7 +39,7 @@ const _rv = { x: 0, y: 0, z: 0 };
 const _rw = { x: 0, y: 0, z: 0 };
 const _imp = { x: 0, y: 0, z: 0 };
 
-const SHELL_VS = /* glsl */ `
+export const SHELL_VS = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vV;
@@ -50,7 +50,7 @@ void main() {
   vV = normalize(-mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
-const SHELL_FS = /* glsl */ `
+export const SHELL_FS = /* glsl */ `
 uniform float uPop;
 varying vec2 vUv;
 varying vec3 vN;
@@ -63,6 +63,26 @@ void main() {
   vec3 col = mix(vec3(0.86, 0.95, 1.0), vec3(1.0), pow(fres, 3.0));
   gl_FragColor = vec4(col, a * (1.0 - uPop));
 }`;
+
+/** Three crossed unit hoops (non-indexed, position + normal): the roll reads. Shared shape of the Orbit Ball and the free balls. */
+export function hoopGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const t = new THREE.TorusGeometry(1, 0.022, 6, 64);
+    if (i === 1) t.rotateX(Math.PI / 2);
+    if (i === 2) t.rotateY(Math.PI / 2);
+    const ng = t.toNonIndexed();
+    pos.push(...(ng.getAttribute('position').array as Float32Array));
+    nrm.push(...(ng.getAttribute('normal').array as Float32Array));
+    ng.dispose();
+    t.dispose();
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  rg.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return rg;
+}
 
 const wrap = (a: number) => {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -119,25 +139,7 @@ export class HamsterBall implements Playable {
     this.shell.renderOrder = 5;
     this.shell.visible = false;
     // three hoops (coral, metallic) so the roll reads
-    const parts: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 3; i++) {
-      const t = new THREE.TorusGeometry(1, 0.022, 6, 64);
-      if (i === 1) t.rotateX(Math.PI / 2);
-      if (i === 2) t.rotateY(Math.PI / 2);
-      parts.push(t);
-    }
-    const pos: number[] = [];
-    const nrm: number[] = [];
-    for (const g of parts) {
-      const ng = g.toNonIndexed();
-      pos.push(...(ng.getAttribute('position').array as Float32Array));
-      nrm.push(...(ng.getAttribute('normal').array as Float32Array));
-      ng.dispose();
-      g.dispose();
-    }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    rg.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    const rg = hoopGeometry();
     this.rings = new THREE.Mesh(rg, sharedStandard({ color: 0xff7a6b, roughness: 0.35, metalness: 0.6 }));
     this.rings.name = 'absurd.hamsterHoops';
     this.rings.userData.owner = 'absurd';
