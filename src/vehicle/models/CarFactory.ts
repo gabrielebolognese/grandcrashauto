@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { CarBuild, CarModelId } from '../CarBuild';
 import type { CarModelInfo, CarVisual, GameContext, ICarFactory } from '../../game/contracts';
 import { CarVisualImpl, type VisualHost } from './CarVisualImpl';
+import { CubeVisual } from '../CubeBuild';
 import { SPECS } from './specs';
 import { getBeamGeometry, getHighTemplate, getInstancingGeometry, getLowTemplate, templateStats } from './templates';
 
@@ -51,6 +52,7 @@ export class CarFactory implements ICarFactory {
   }
 
   create(build: CarBuild, opts?: { lod?: 'high' | 'low' }): CarVisual {
+    if (build.body === 'cube') return new CubeVisual(build); // T6-N01: the crusher's cube car
     const v = new CarVisualImpl(this.host, build, opts?.lod ?? 'high');
     this.live.add(v);
     return v;

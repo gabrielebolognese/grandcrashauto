@@ -820,7 +820,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       this.lightsDirty = true;
       return;
     }
-    if (this.build && build.model !== this.build.model) {
+    if (this.build && (build.model !== this.build.model || (this.build.body === 'cube') !== (build.body === 'cube'))) {
+      // (T6-N01: a garage build over the cube car, or a cube build over a car: a new body)
       const t = this.chassis.translation();
       this.spawn(build, { position: { x: t.x, y: t.y - this.params.rideOffset, z: t.z }, yaw: this.currentYaw() });
       return;
@@ -2690,6 +2691,11 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (!this.active || !body || !this.build || !this.visual) return;
     if (this.flipAnim) this.endFlip();
     const p = pose ?? this.ctx.world.findRespawn(this.state.position, this.currentYaw());
+    if (!pose && this.build.body === 'cube' && this.build.uncube) {
+      // T6-N01: R (a reset without a pose; teleports keep the cube) un-cubes the car: the build it was made from
+      this.spawn(this.build.uncube, p);
+      return;
+    }
     this.restoreCar();
     this.placeAt(p);
   }

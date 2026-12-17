@@ -67,6 +67,10 @@ export interface CarBuild {
     suspension: number;
     turbo: number; // part 3: 0..2 turbo upgrade (more boost force + top speed)
   };
+  /** T6-N01: 'cube' = crushed by the scrapyard crusher (CubeBuild.ts). normalizeBuild drops it (never saved). */
+  body?: 'cube';
+  /** T6-N01: the build before it was cubed (R resets back to it). */
+  uncube?: CarBuild;
 }
 
 export const STOCK_BUILD: CarBuild = {

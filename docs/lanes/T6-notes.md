@@ -4,6 +4,45 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N01 scrapyard** `src/features/scrapyard/` (feature `scrapyard`, slot postVehicle order 7, `ctx.scrapyards` =
+  IScrapyards {addSite/removeSite/sites/nearest/topple/crush/shred/command}, events `scrapyard.topple|crush|shred`,
+  config `CONFIG.features.scrapyard`, command `yard …` (aliases scrapyard/s), agent state `scrapyard`, Codex T6-N01,
+  places `scrapyard.city|<id>` (category site), spawnables `scrapyard.tower` / `scrapyard.yard`, playable `car.cube`,
+  god items World ▸ Destruction topple / Chaos ▸ Vehicles jam + crush, phone context button `scrapyard.use`).
+  - Site frame: u = local X (main aisle, gates at u = ±W/2), v = local Z; `Site.toWorld/toSite`; ABSOLUTE ax/az kept,
+    `sync()` = LOCAL position each frame (no originShift handler needed: root, pools, parentless colliders shift).
+    `layout.ts` (pure, seeded): canyon rows at |v| ≈ 6 from u = W·0.1 westward, crusher bay north at u = W·0.2,
+    shredder plinth south at u = W/2 − 25 (ramp from the aisle), crane base, tyre cone NW, drums N fence, cabins SW.
+    Sizes city 260×160 / town 120×80 / 'tower' (spawned free-standing column, no statics).
+  - City yard: sliced survey (`scrapyard.survey` task, starts on first 'driving') of x ∈ cityMaxX+150…+470,
+    z −300…160: flatness, dry, then the first with no `isOnHighway`/`roadHeightAt` sample (9 m grid). Town yards:
+    `towns.loaded` → `layoutCached(key)` → beside the town across its main street (lots' principal axis), 10 cands.
+  - Draws per site: statics (vc.flat merged), glow (emissive.neon), shredder (own mesh: hidden when it blows up),
+    moving parts (InstancedMesh unit box, slots crusher 0–3 / rotors 4–15 / crane 16–31). Shared pools: slabs (2 LOD
+    bands, cap 900 / 360 low), cubes (96), drums (120).
+  - `Stacks.ts`: column = static cuboid (only within colNear 420 m); hit → queue (≤ 6 cols/frame) → slabs from the
+    hit height up become dynamic DEBRIS cuboids (1.4 t, live cap 60 / 24; over cap the slowest settle), their pool
+    slot follows the body (BodyInterpolator); falling slabs > 2.2 m/s hit-test columns (domino), aisle lean; settled
+    slab = instance + fixed cuboid collider (`site.heap`; deviation from physicsBudget bury: my own rubble so it can
+    be re-lifted by the player / blasts). physicsBudget onRemove → settle in place. D01 `damage.hit` (not
+    `scrapyard.*` sources) → `blast()`; D01 restoreAll / `physicsBudget.cleanup` → `restack`.
+  - Crusher: player car on the bed 0.8 s < 2 m/s, or F (carInteract chain) / phone CRUSH / `yard crush`: chassis
+    pinned (setTranslation each frame), input blocked, hood cam, cinematic; strokes: crushRoof / crumpleAt nose+tail /
+    flanks; stroke 3 → `vehicle.spawn(cubeBuild(build))`. Fleet cars: `editorHold(true)` + `editorPose` while pressed,
+    `crush()`, dents, despawn → cube instance → ram → belt → bin (12, oldest recycled).
+  - Cube car: `src/vehicle/CubeBuild.ts` (`cubeBuild`, `CubeVisual` implements CarVisual: 1.3 m cube, wheels at
+    the corners, mass × 0.8). `CarBuild.body?: 'cube'` + `uncube` (normalizeBuild drops them: never saved).
+    T6 hooks in my own files: CarFactory.create → CubeVisual; PlayerVehicle.reset WITHOUT pose (R / auto reset) →
+    spawn(uncube); applyBuild re-spawns when cube-ness changes (garage over a cube).
+  - Shredder: kill box = hole ± 0.3 m, y top−4.5 … top+2.5 (scan 10 Hz): fleet → editorHold + editorPose sinking
+    1.2 m/s × rotor speed; live slabs → `stacks.takeLive`; D01 impact r 3 dp 25 every 0.25 s (sparks), chute debris
+    (DebrisPool 'metal' 6/s), fuel fireball (fx.blast small, 40 % / tankers). Player car 1.5 s → splitCar + explode;
+    other modes thrown up (control.place with velocity). > 30 t → stall 1 s → overload 2 s (alarm, sparks) → fx.blast
+    'huge' r 18 + 8 concrete blocks + 3 hopper plates + D01 rubble pile; colliders entry re-added (broken → none).
+    `yard shred jam` = bus + dumptruck (37 t).
+  - Extras: drums = D01 'prop' destructibles (explodes r 9, delay 0.3–0.8; < 30 % hp → own fuse), instanced, fixed
+    cylinder colliders. Tyre mountain: explosion / beam hit within r → 7 `fx.fuelFire` (240 s) + `fx.plume` smoke
+    300 m glow 0.9 + a borrowed fx light. TODO: the yard magnet crane (Y08 Magnet with a crane mount).
 - **T6-N02 Crash Lab** (slice 1) `src/features/crashlab/` (feature `crashlab`, slot postCamera order 8, `ctx.crashlab` /
   `ctx.features.crashlab` = ICrashLab (types.ts), events `crashlab.fire|impact|report`, config `CONFIG.features.crashlab`,
   command `lab …` (alias `crashlab`, LAB_DOC in CrashLab.ts), agent state `crashlab`, Codex T6-N02, place `crashlab`
