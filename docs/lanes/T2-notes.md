@@ -975,6 +975,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (24, touch), chip ⊾ angle (tap = level). God items World → Tilt, Codex T2-N11, map action `tilt.here`, command
   `tilt` (alias tip), agent state, bookmark part. Fragment `public/endpoint/features/T2-N11.md`.
 
+- **T2-N10 Size ray** (feature `src/features/god-size/`, name 'size', ids ['T2-N10'], slot postVehicle order 12,
+  `ctx.features.size: SizeApi` {mode, setMode, fire, fireAt, sizeBody, me, reset, list}; config `SZ` =
+  CONFIG.features.size). `Size.ts` (system): entries (≤ 24, phones 10; the next one BAKES the oldest) with a spring in
+  LOG2 space (ω 9, ζ 0.5; reset ω 4.2 ζ 1) stepped with GAME dt (slow-mo slows the swell); generic visuals scaled every
+  frame, colliders at 20 Hz (owners that rebuild bodies: 10 Hz, `heavy`); bottom anchor = GenericShape.lowest1 × (prev −
+  s) (growth always up, shrink only near the ground); growth shoves neighbours (ball query on rebuild ticks, Δv =
+  expansion rate × 1.4 ≤ 40); owner limits read back after setScale (the spring settles where it really is); grown
+  (≥ ×4) bodies landing > 6 m/s → D01 impact r = 3 s + dust ring + boom (≥ 8 F02 ring, ≥ 12 hit-stop + director cut);
+  first swell past ×8 = director cut + 0.9 s `holdTimeScale('size', 0.45)`; below ×0.05 = pop (owner despawn / sky
+  remove / hidden + body disabled). `generic.ts` GenericShape: per-collider original shape + offset + mass (handles as
+  plain numbers), in-place setters (cuboid / ball / capsule / cylinder / cone + round), convex rebuilt with setShape,
+  mass m0 × s^2.2. `registry.ts` **registerScalable** (match / scaleOf / setScale ABSOLUTE / alive / despawn / bodyOf /
+  objectOf / positionOf + radiusOf for body-less things / maxScale / anchored / heavy). `builtins.ts`: 'spawn' (my G04
+  crates + dumb cars: new `Spawner.sizeHandle(collider)` → `Crates.byCollider` / `DumbCars.byCollider`, live
+  `scaleBy(ratio)` keeping pose + velocity), 'fleet' (V01 `editorRescale`, velocity carried over), 'skyplane' (T7's
+  X08-c `AirTraffic.rescale`, 50 kg–400 t), 'animals' (C05 herd `scl[i]` via T7's AnimalGrip), 'people' (C03
+  `ragdolls.rescale`, a walking person is knocked with `npcs.ragdollHit`, the zap lands 0.35 s later on the nearest
+  ragdoll). Visual finder for generic bodies: breakup pieces → sky plane root → `physicsBudget.meshOf` → top-level
+  scene child on the body's pose (≤ 0.8 m + speed × 0.06, quaternion dot ≥ 0.96). `Look.ts` beam (additive open
+  cylinder, ripple) + instanced fresnel shells (4) = 2 draws; `Sound.ts`. **ChaseCam `CHASE_SIZE.k`** (new export in
+  my camera module) = your size (distance + height). Me: car `vehicle.setScale?` (asked T6), `control.active.setScale?`,
+  hero: bigger = Atlas `grow('cine')`, smaller = `HeroSystem.setScale`; `modeChanged` forgets your size.
+  Input: Digit5 raw window capture listener (yields to the Hive while armed and to Atlas in hero mode), wheel capture
+  while 5 is down = mode, hold 0.6 s = continuous (whine), Shift+5 = reset all; pad POWER when `god.power === 'size'`,
+  raw View + LT / RT = shrink / grow steps; touch context 📏 (priority 22, after any Size card; long-press = next mode).
+  God items World → Size ray, Codex T2-N10, map actions `size.grow` / `size.shrink` (vehicle / plane / ship, beam from
+  the sky), command **`sizeray`** (alias godsize), agent state `size`, fragment `public/endpoint/features/T2-N10.md`.
+  The task's one smoke (bm: spawn bus, sizeray grow / set / shrink): booted to driving, screenshots timed out (machine
+  77 % CPU): the scenario itself is unverified in a browser. It caught the `resize` alias clash.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1037,6 +1067,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - T2-N04 bindings: Mouse0 / Mouse2 and pad FIRE / ALT are weapons' ('all' modes, a registered clash = boot error even
   with `when`), so the hand reads them raw; Comma is Time loops' (turn = V / B). Claiming pad UP / DOWN in a mode makes
   `input.state.up` keyboard-only (Space = clap edge) while the raw triggers stay analog.
+
+- **Command names are global**: T7's X08 weapon owns `size` and the alias `resize` (a duplicate = boot overlay error,
+  "the second one is ignored"). grep `registerAgentCommand(` AND every `aliases:` before naming a command.
+
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
 - Auto dips also on today's events: `planeImpact` crash outcomes, `planeExplosion` total (600 m) / nuke (2.5 km).
@@ -1093,6 +1127,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **N10 left**: city parked cars (world/props: POOLED bodies shared between items, per-item `store.scale` exists) and
+  R04 traffic need their owner's `registerScalable` (asked T5); player car "me" needs `vehicle.setScale?` (asked T6);
+  T7's `skyTraffic.setScale?` not needed (AirTraffic.rescale used). F01 pooled debris is instanced (refused: no visual).
+  Not done: static-overlap lift (only bottom anchoring), wormholes / strings don't know about scale (they carry bodies
+  as they are), the phone "factor sheet" is long-press = next mode.
 - **N12 left**: F01 pooled debris (`fx.debrisList?()`) is not ridden (no such API yet; TODO in Candidates.gather);
   G15 has no `capture?(caption)` (the postcard isn't saved to a gallery); riding pieces inside a replay = later.
 - **N04 left**: crown "twist off" of D03 buildings (top 15 % as a held piece) not done: a press / impact goes through

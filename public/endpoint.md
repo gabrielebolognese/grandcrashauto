@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 901 · 2026-12-17
+Endpoint version: 902 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11869,6 +11869,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v902 · 2026-12-17:** Notes only: how the size ray is built (no gameplay change).
 
 - **v901 · 2026-12-17:** The tsunami's surge now flattens palms, trees and fences as it rolls inland (Tab → Chaos → Tsunami → Watch it from the beach).
 
