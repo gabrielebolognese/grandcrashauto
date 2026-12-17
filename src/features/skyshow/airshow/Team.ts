@@ -874,6 +874,12 @@ export class AirShows {
     return n;
   }
 
+  /** The team a sky plane flies in (map card JOIN), or null. */
+  teamOfPlane(id: number): Team | null {
+    for (const t of this.teams) for (const m of t.members) if (m.id === id && !m.lost) return t;
+    return null;
+  }
+
   leadId(t: Team): number {
     return this.lead(t)?.id ?? -1;
   }

@@ -10,6 +10,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable } from '../../game/registry';
 import { designate, type Designation } from '../airstrikes/Designator';
+import { registerMapAction } from '../../ui/map/actions';
 import { headingOf, playerAt, surfaceAt } from '../airstrikes/util';
 import { len2 } from '../../core/math';
 import { SCFG } from './config';
@@ -648,6 +649,14 @@ registerGodItem({
     if (ctx) say(ctx.commands.exec(`airshow show ${v}`));
   },
   command: 'airshow show heart',
+});
+
+// N map → the team card (any member of a team) → JOIN
+registerMapAction({
+  id: 'skyshow.join', label: (t) => `JOIN ${sys?.shows.teamOfPlane(parseInt(t.id ?? '', 10))?.name ?? 'the team'}`, icon: '🛩', targets: ['plane'], feature: NAME,
+  when: (t, ctx) => !!sys?.shows.teamOfPlane(parseInt(t.id ?? '', 10)) && ctx.game.mode === 'plane' && ctx.planes.active,
+  run: (t) => (sys ? sys.shows.join(sys.shows.teamOfPlane(parseInt(t.id ?? '', 10))) : 'error: sky shows are off'),
+  toast: 'all', tone: 'mint', order: 20, aliases: ['join'], doc: 'fly in the left-wing slot of the air show team this plane belongs to (Y14)',
 });
 
 registerCodex({

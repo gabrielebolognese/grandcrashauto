@@ -961,6 +961,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Breakup: `explodeTotal(plane, { maxBodies })` + `TrackedPlane.maxBodies` (Breakup.maxBodies honours it, min 1).
   - `FormationCam.ts`: head → cockpit (rear-centre jet) → side → impact (slow-mo first impact) → crane; flyby: pass lens.
   - No pad button for LEAD IT (SPECIAL1 is taken in car + plane modes = boot error): the context button covers pads.
+- **Y14 SKY SHOWS** (feature `src/features/skyshow/`, slot postVehicle order 5, `ctx.features.skyshow` = { fiestas, shows };
+  never seen in a browser except one boot smoke: no shader errors). Commands `fiesta …` (T3's farmland owns `balloons` /
+  `balloon` = its balloon morning: a marked T7 hook in biome-farmland/index.ts hands the fiesta words over), `airshow …`,
+  `pyro`; `watch airshow` = T7 hook in Agent.ts `watch`. Map action `skyshow.join` (plane card of a team member).
+  - `balloons/Fiesta.ts`: fiestas in ABSOLUTE coords (no originShift handler), phases flat → inflating → ready → flying →
+    landing → down → wreck (relaunch) / tethered (glow) / pierced / burning. Analytic hits each fixed step: player plane +
+    every `skyTraffic.all()` plane = OBB (pose + dims) vs envelope spheres (specials 1–3, SPECIAL_SPHERES) + basket
+    sphere; engine thrustPoint inside a sphere = ingest (`planes.explodeEngine` / `skyTraffic.damage(id, part, 70)`);
+    breakup pieces (> 12 m/s, r from mass) and the hero (non car/plane modes) = spheres. Fiesta AABB broad phase.
+    Fire spread every frame from burning ones (25 m, 2–4 s fuse); tanks = explosionEx 'secondary' + planeExplosion.
+    3 hits in 0.6 s = holdTimeScale('skyshow', 0.4) 1.3 s real (cooldown 20 s). Crew = ctx.ragdolls.launch (cap 14 / 10 s).
+    Fixed site (0, −2600) auto-created within 18 km (so it exists from boot near the city), dropped beyond 24 km.
+  - `balloons/BalloonMesh.ts`: ONE InstancedMesh of envelopes (lathe 24 × 15, Lambert + onBeforeCompile: iState =
+    inflate / deflate / glow / burn, iMisc = pattern / seed, iColA–C), 4 special InstancedMeshes (cow / whale / teapot /
+    hotdog, vertex colours, `#define BSPECIAL`), baskets merged + instanced (vc.flat), flames = instanced billboards.
+    No LOD1 (60 × 670 tris = 40k, within budget); no shadows (the morph would need a custom depth material).
+  - `airshow/Program.ts` (pure): show frame x = u along the crowd line, y = h, z = w toward the crowd. Path (lines, arcs,
+    polylines by arc length, extrapolated past both ends), `pathFrame` (up = accel + g ⊥ F: loops go inverted by
+    themselves), manoeuvres = formation slots round a leader path (rigid, `rollAt` = barrel roll) or own paths (heart
+    lobes from the parametric heart, bomb-burst rays, mirror / opposition pairs) + smoke windows + pyro cue.
+  - `airshow/Team.ts`: members = skyTraffic adopt + pin + control; my fixedUpdate (before AirTraffic) evaluates every
+    role's pose for the END of the step, the ctrl sets linvel = Δ/dt + rotation (slot error ≈ 0, `slotErr` in state).
+    Between manoeuvres: 2-part Hermite connectors from the REAL states (reversal = wingover up + away from the crowd).
+    A member hit/gone → escape connector (9 s out + up), then `rebuild` (roles = order among survivors) and re-form.
+    JOIN: auto (behind the lead 3 s), chip, map action, `airshow join`; holdPlayer() writes the player's body linvel /
+    rotation onto the left-wing slot (blend 2.5 s) after planes' model.step; pilotInput > 0.55 leaves.
+  - `SmokeRibbons.ts`: one mesh, 20 ribbons × 256 (128 low) ABSOLUTE points, CPU camera-facing strips each frame.
+  - Teleport "Air show (city beach)" (place `skyshow.airshow`) starts Sunburst Nine on `teleport.arrived`. Beach show
+    centre (0, 640) ABSOLUTE, crowd north (S = (0, −1)).
+  - Not built: W03 biome fiesta sites (ring 1 valley, violet forest, fantasy, neon: palettes `neon` / `violet` + `giant`
+    exist on the command), `scripts/scenarios/y14.mjs` (user rule: no scenario scripts), G05 crowds, F11 sounds (burner
+    roar, jet passes: the existing planeExplosion audio only).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
