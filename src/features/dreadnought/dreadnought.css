@@ -1,0 +1,69 @@
+/* T7-N01 · range finder overlay (no backdrop-filter over the canvas: near-opaque backgrounds only) */
+.dn-rf {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  z-index: 30;
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(8, 12, 18, 0.55) 53%, rgba(8, 12, 18, 0.92) 70%);
+}
+.dn-rf-ret {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46vmin;
+  height: 46vmin;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 214, 110, 0.55);
+  border-radius: 50%;
+}
+.dn-rf-ret::before,
+.dn-rf-ret::after {
+  content: '';
+  position: absolute;
+  background: rgba(255, 214, 110, 0.75);
+}
+.dn-rf-ret::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+}
+.dn-rf-ret::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+}
+.dn-rf-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: #ffd25a;
+  box-shadow: 0 0 8px #ffb030;
+}
+.dn-rf-txt {
+  position: absolute;
+  left: 50%;
+  bottom: 9vh;
+  transform: translateX(-50%);
+  white-space: pre;
+  text-align: center;
+  font: 600 13px/1.45 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: 0.06em;
+  color: #ffe3a0;
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid rgba(255, 214, 110, 0.35);
+  border-radius: 8px;
+  padding: 8px 14px;
+}
+@media (max-width: 700px) {
+  .dn-rf-txt {
+    font-size: 11px;
+    bottom: 22vh;
+  }
+}

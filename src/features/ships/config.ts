@@ -15,6 +15,9 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
   // SH04 · mega ships
   megaliner: { type: 'megaliner', name: 'Colossus Aurelia', kind: 'Mega-liner', icon: '🛳️', L: 450, B: 66, T: 11, deckB: 66, airDraft: 96, displacement: 280000, topSpeed: 44.4, turnDia: 1600, color: '#ffe39a' },
   supercarrier: { type: 'supercarrier', name: 'Dominion', kind: 'Supercarrier', icon: '⚓', L: 420, B: 52, T: 13, deckB: 92, airDraft: 74, displacement: 160000, topSpeed: 63, turnDia: 1400, color: '#8a96a3' },
+  // T7-N01 · warships
+  dreadnought: { type: 'dreadnought', name: 'Tempest', kind: 'Dreadnought battleship', icon: '⚔️', L: 270, B: 36, T: 10, deckB: 36, airDraft: 52, displacement: 58000, topSpeed: 55.6, turnDia: 1100, color: '#6f8294' },
+  cruiser: { type: 'cruiser', name: 'Corsair', kind: 'Heavy cruiser', icon: '🗡️', L: 190, B: 21, T: 6.5, deckB: 21, airDraft: 38, displacement: 17000, topSpeed: 63, turnDia: 800, color: '#8796a6' },
   driftcity: { type: 'driftcity', name: 'Driftcity', kind: 'Floating city', icon: '🏙️', L: 1600, B: 600, T: 12, deckB: 600, airDraft: 354, displacement: 10_000_000, topSpeed: 18.5, turnDia: 6000, color: '#b8a6e8' },
 };
 
@@ -50,6 +53,8 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
   carrier: { a: 90, stop: 600, GM: 3.0, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   megaliner: { a: 150, stop: 900, GM: 2.5, spool: 14, slew: 7, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   supercarrier: { a: 100, stop: 750, GM: 3.2, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
+  dreadnought: { a: 100, stop: 700, GM: 2.6, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
+  cruiser: { a: 70, stop: 450, GM: 1.6, spool: 7, slew: 10, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
   driftcity: { a: 400, stop: 2000, GM: 40, spool: 30, slew: 4, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.3 },
 };
 

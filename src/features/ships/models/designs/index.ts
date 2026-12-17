@@ -8,6 +8,7 @@ import { DRIFTCITY } from './driftcity';
 import { SUPERCARRIER } from './supercarrier';
 import { FERRY, YACHT } from './mid';
 import { JETSKI, SPEEDBOAT, TRAWLER } from './small';
+import { CRUISER, DREADNOUGHT } from './warships';
 
 /** SH01 · the nine designs by type. */
 export const DESIGNS: Record<ShipTypeId, ShipDesign> = {
@@ -23,4 +24,6 @@ export const DESIGNS: Record<ShipTypeId, ShipDesign> = {
   megaliner: MEGALINER,
   supercarrier: SUPERCARRIER,
   driftcity: DRIFTCITY,
+  dreadnought: DREADNOUGHT,
+  cruiser: CRUISER,
 };

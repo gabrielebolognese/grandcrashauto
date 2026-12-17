@@ -75,7 +75,8 @@ export interface ShipRec extends RailSource {
   /** SH02: a driven hull (player helm or autopilot): its hydrodynamics, its helm, who drives, this frame's inputs */
   dyn: ShipDynamics | null;
   wheel: Helm | null;
-  driver: '' | 'player' | 'auto';
+  /** 'fleet' = T7-N01 squadrons (the dreadnought feature steers them; SH02's AI leaves them alone) */
+  driver: '' | 'player' | 'auto' | 'fleet';
   input: ShipInputs | null;
   /** shipImpact: strongest contact this frame (N), its direction + the other collider, cooldown (s) */
   impF: number;
@@ -1958,7 +1959,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
    * Put a hull under a helm (the player or the autopilot): off the rails as a free body (it keeps its way: the shaft
    * order matches its speed), ShipDynamics + Helm attached, contact force events on. false = a wreck / piece / no model.
    */
-  takeHelm(r: ShipRec, driver: 'player' | 'auto', v0?: THREE.Vector3): boolean {
+  takeHelm(r: ShipRec, driver: 'player' | 'auto' | 'fleet', v0?: THREE.Vector3): boolean {
     if (r.dead || r.kind === 'wreck') return false;
     const rail = this.real(r);
     if (!rail || !rail.body || rail.piece) return false;
