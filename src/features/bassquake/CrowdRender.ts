@@ -268,6 +268,28 @@ export interface CrowdLike {
   readonly urgent: Uint8Array;
 }
 
+function makeUniforms() {
+  return {
+    uTT: { value: 0 },
+    uBeat: { value: 0 },
+    uEnergy: { value: 0.35 },
+    uHands: { value: 0 },
+    uNight: { value: 0 },
+    uCamXZ: { value: new THREE.Vector2() },
+    uCamR: { value: new THREE.Vector2(1, 0) },
+    uNear2: { value: 0 },
+    uFar2: { value: 1e12 },
+    uShirt: { value: colors(SHIRTS) },
+    uPants: { value: colors(PANTS) },
+    uSkin: { value: colors(SKIN) },
+    uHair: { value: colors(HAIR) },
+  };
+}
+type CrowdUniforms = ReturnType<typeof makeUniforms>;
+
+/** Session cache: the two crowd materials + their uniforms (compiled once; a new festival reuses them). */
+let cache: { U: CrowdUniforms; far: THREE.MeshLambertMaterial; near: THREE.MeshLambertMaterial } | null = null;
+
 export class CrowdRender {
   readonly far: THREE.Mesh;
   readonly near: THREE.Mesh;
@@ -285,21 +307,7 @@ export class CrowdRender {
   nearN = 0;
   /** People within 150 m of the camera (weighted, for the roar). */
   hear = 0;
-  readonly U = {
-    uTT: { value: 0 },
-    uBeat: { value: 0 },
-    uEnergy: { value: 0.35 },
-    uHands: { value: 0 },
-    uNight: { value: 0 },
-    uCamXZ: { value: new THREE.Vector2() },
-    uCamR: { value: new THREE.Vector2(1, 0) },
-    uNear2: { value: 0 },
-    uFar2: { value: 1e12 },
-    uShirt: { value: colors(SHIRTS) },
-    uPants: { value: colors(PANTS) },
-    uSkin: { value: colors(SKIN) },
-    uHair: { value: colors(HAIR) },
-  };
+  readonly U: CrowdUniforms = cache?.U ?? makeUniforms();
 
   constructor(ctx: GameContext, readonly cap: number, parent: THREE.Object3D) {
     const mobile = ctx.quality.isMobile;
@@ -318,7 +326,7 @@ export class CrowdRender {
     fg.instanceCount = 0;
     fg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     this.farGeo = fg;
-    this.farMat = this.material('bq-far-v1', FAR_PARS, FAR_POSE, true);
+    this.farMat = cache?.far ?? this.material('bq-far-v1', FAR_PARS, FAR_POSE, true);
     this.far = new THREE.Mesh(fg, this.farMat);
 
     const base = buildPersonGeometry();
@@ -328,7 +336,9 @@ export class CrowdRender {
     ng.instanceCount = 0;
     ng.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     this.nearGeo = ng;
-    this.nearMat = this.material('bq-near-v1', NEAR_PARS, NEAR_POSE, false);
+    this.nearMat = cache?.near ?? this.material('bq-near-v1', NEAR_PARS, NEAR_POSE, false);
+    const fresh = !cache;
+    cache = { U: this.U, far: this.farMat, near: this.nearMat };
     this.near = new THREE.Mesh(ng, this.nearMat);
     base.dispose();
 
@@ -340,13 +350,15 @@ export class CrowdRender {
     }
     this.far.name = 'bassquake.crowdFar';
     this.near.name = 'bassquake.crowdNear';
-    try {
-      warmMaterials(ctx, [
-        { material: this.farMat, geometry: fg },
-        { material: this.nearMat, geometry: ng },
-      ]);
-    } catch {
-      /* best effort */
+    if (fresh) {
+      try {
+        warmMaterials(ctx, [
+          { material: this.farMat, geometry: fg },
+          { material: this.nearMat, geometry: ng },
+        ]);
+      } catch {
+        /* best effort */
+      }
     }
   }
 
@@ -503,7 +515,6 @@ export class CrowdRender {
     this.near.removeFromParent();
     this.farGeo.dispose();
     this.nearGeo.dispose();
-    this.farMat.dispose();
-    this.nearMat.dispose();
+    // the materials stay for the session (cache): disposing would delete their programs
   }
 }

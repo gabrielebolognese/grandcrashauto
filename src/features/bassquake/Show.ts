@@ -90,6 +90,9 @@ const _w = new THREE.Vector3();
 const _Z = new THREE.Vector3(0, 0, 1);
 const _c = new THREE.Color();
 
+/** Session cache of the show's materials (compiled once). */
+let mats: { beam: THREE.ShaderMaterial; laser: THREE.ShaderMaterial; ring: THREE.ShaderMaterial } | null = null;
+
 export class Show {
   readonly beams: THREE.InstancedMesh;
   readonly lasers: THREE.InstancedMesh;
@@ -132,7 +135,8 @@ export class Show {
     cone.rotateX(Math.PI / 2);
     cone.translate(0, 0, 0.5);
     this.geos.push(cone);
-    this.beamMat = new THREE.ShaderMaterial({
+    const fresh = !mats;
+    this.beamMat = mats?.beam ?? new THREE.ShaderMaterial({
       uniforms: { uK: { value: 0.6 } }, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
@@ -160,7 +164,7 @@ export class Show {
     fan.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
     fan.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(P.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     this.geos.push(fan);
-    this.laserMat = new THREE.ShaderMaterial({
+    this.laserMat = mats?.laser ?? new THREE.ShaderMaterial({
       uniforms: { uK: { value: 0 }, uRays: { value: 9 } }, vertexShader: LASER_VERT, fragmentShader: LASER_FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
@@ -173,7 +177,7 @@ export class Show {
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 96, 1, true);
     cyl.translate(0, 0.5, 0);
     this.geos.push(cyl);
-    this.ringMat = new THREE.ShaderMaterial({
+    this.ringMat = mats?.ring ?? new THREE.ShaderMaterial({
       uniforms: { uA: { value: 0 }, uCol: { value: new THREE.Color(0xd8c8a8) }, uT: { value: 0 } },
       vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
@@ -189,7 +193,8 @@ export class Show {
       site.root.add(m);
     }
     site.root.add(this.ring);
-    try {
+    mats = { beam: this.beamMat, laser: this.laserMat, ring: this.ringMat };
+    if (fresh) try {
       warmMaterials(ctx, [
         { material: this.beamMat, instanced: 'color', geometry: cone },
         { material: this.laserMat, instanced: 'color', geometry: fan },
@@ -420,8 +425,6 @@ export class Show {
     }
     this.ring.removeFromParent();
     for (const g of this.geos) g.dispose();
-    this.beamMat.dispose();
-    this.laserMat.dispose();
-    this.ringMat.dispose();
+    // materials stay for the session (cache)
   }
 }

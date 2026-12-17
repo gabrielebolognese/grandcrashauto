@@ -124,6 +124,9 @@ export interface TileState {
   hp: number;
 }
 
+/** Session cache of the LED material + its uniforms (compiled once). */
+let cached: { mat: THREE.ShaderMaterial; U: Record<string, THREE.IUniform> } | null = null;
+
 export class Screen {
   readonly tiles: THREE.InstancedMesh;
   private mat: THREE.ShaderMaterial;
@@ -172,7 +175,7 @@ export class Screen {
     this.textCv.height = 64;
     this.textTex = new THREE.CanvasTexture(this.textCv);
     this.textTex.colorSpace = THREE.SRGBColorSpace;
-    this.U = {
+    this.U = cached?.U ?? {
       tFeed: { value: null },
       tText: { value: this.textTex },
       uFeedOn: { value: 0 },
@@ -185,8 +188,11 @@ export class Screen {
       uRes: { value: new THREE.Vector2(BQ.screenW, BQ.screenH) },
       uBright: { value: 1 },
     };
-    this.mat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: VERT, fragmentShader: FRAG });
+    this.U.tText.value = this.textTex;
+    const fresh = !cached;
+    this.mat = cached?.mat ?? new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: VERT, fragmentShader: FRAG });
     this.mat.name = 'bassquake-led';
+    cached = { mat: this.mat, U: this.U };
     this.tiles = new THREE.InstancedMesh(ig, this.mat, COLS * ROWS);
     this.tiles.name = 'bassquake.screen';
     this.tiles.frustumCulled = false;
@@ -199,10 +205,12 @@ export class Screen {
     this.cam.name = 'bassquake.drone';
     site.root.add(this.tiles, this.cam);
     this.reset();
-    try {
-      warmMaterials(ctx, [{ material: this.mat, geometry: ig, instanced: true }]);
-    } catch {
-      /* best effort */
+    if (fresh) {
+      try {
+        warmMaterials(ctx, [{ material: this.mat, geometry: ig, instanced: true }]);
+      } catch {
+        /* best effort */
+      }
     }
     g.dispose();
   }
@@ -428,7 +436,8 @@ export class Screen {
     this.cam.removeFromParent();
     this.tiles.dispose();
     this.geo.dispose();
-    this.mat.dispose();
+    this.U.tFeed.value = null;
+    this.U.tText.value = null;
     this.rt?.dispose();
     this.rt = null;
     this.textTex.dispose();

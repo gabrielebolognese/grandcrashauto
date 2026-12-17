@@ -3,7 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
 import type { WalkerCarrier } from '../../walk/Walker';
 import { RAPIER } from '../../core/Physics';
-import { CROWD_FRONT, CROWD_BACK, DECK_Z, type Site } from './Site';
+import { CROWD_FRONT, CROWD_BACK, DECK_Z, RAMP_CX, RAMP_X0, RAMP_X1, RAMP_Z0, type Site } from './Site';
 import type { Crowd } from './Crowd';
 
 /**
@@ -145,6 +145,8 @@ export class StageDive {
     if (pit) {
       // off the stage, over the pit: the front row reaches over the barrier and pulls you onto the hands
       if (Math.abs(sx) > 60 || (!this.surfing && y < g + 0.75)) return this.off();
+      // walking up a ramp is not a dive
+      if (sz > RAMP_Z0 - 0.5) for (let k = 0; k < RAMP_CX.length; k++) if (Math.abs(sx - RAMP_CX[k]) < (RAMP_X1 - RAMP_X0) / 2 + 0.6) return this.off();
       this.dir = -1;
     } else {
       if (C.countAt(sx, sz) < 2) return this.off();

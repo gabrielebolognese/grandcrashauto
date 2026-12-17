@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1158 · 2026-12-17
+Endpoint version: 1159 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15162,6 +15162,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1159 · 2026-12-17:** Bassquake festivals reuse their compiled materials (no hitch on the second festival) and walking up the stage ramps no longer counts as a stage dive.
 
 - **v1158 · 2026-12-17:** New disaster: Tab → Chaos → Rift (Crack / Rift / Continental through the crosshair, options Through the city + Pour the sea). The ground splits into a widening chasm with magma 400 m down, cars and buildings fall in, the sea pours in at the coast; drive at it for the JUMP IT ring (command: rift rift city sea, then rift run).
 
