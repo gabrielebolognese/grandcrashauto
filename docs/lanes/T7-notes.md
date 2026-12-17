@@ -1189,6 +1189,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the same emission (own uniform names, no leviathan) hooked into T3's lake + river materials (src/terrain/material.ts,
   2 marked lines, injected before `<aomap_fragment>`). CONFIG.env.ocean.biolum default now 1 (auto: 35 % of 8 km cells in rings 1–3 +
   Neon lakes). Commands `biolum …` in `src/features/biolum/`.
+  F18 queue re-run (2026-12-17, duplicate line): gap pass only: `lightning` on water (|y − level| < 3) → 80 m ring
+  (25 m/s × 3.2 s) + droplets; D01 `damage.hit` surface 'water' → stamp r = clamp(radius, 2, 30) (+ ring when ≥ 8 m).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

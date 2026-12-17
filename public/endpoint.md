@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 973 · 2026-12-17
+Endpoint version: 974 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4369,8 +4369,8 @@ What it is: **at night some seas come alive** (automatic: about a third of the s
 every sea and lake). The water glows electric cyan-blue where it is disturbed: breaking crests and the surf line, the
 **wake** of anything in it (a plane skimming < 3 m leaves a glowing ribbon its wingspan wide that fades over ~10 s),
 **splashes** (cars, boats, debris, people: `waterEntry`) with **glowing droplets** thrown up, **water crashes**
-(an expanding ring of light), **explosions at the surface** (a ring racing out at 25 m/s), **rain** (the whole sea
-sparkles). **Fish schools** (glowing dots) circle near you and scatter from your plane. Every 4–8 minutes, over deep
+(an expanding ring of light), **explosions at the surface** (a ring racing out at 25 m/s), **lightning striking the sea** (an 80 m ring of light), **gunfire and blasts that hit the water** (a glowing
+stamp where each round lands), **rain** (the whole sea sparkles). **Fish schools** (glowing dots) circle near you and scatter from your plane. Every 4–8 minutes, over deep
 glowing water, **the leviathan**: a 60 m whale-shaped outline of soft light glides under the surface for 40 s (a
 jumbo ditching on top of it makes it dive in a swirl of light). **Lakes and rivers glow too** (the
 same light on every lake polygon and river strip in a glowing stretch: shimmer along the shallows, the rapids and the
@@ -12752,6 +12752,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v974 · 2026-12-17:** On bioluminescent seas at night, lightning striking the water now throws an 80 m ring of light, and gunfire or blasts hitting the water leave glowing stamps. Try: night; biolum on; then shoot the sea or wait for a storm.
 
 - **v973 · 2026-12-17:** Flying through clouds now bumps helicopters and the flying hero too, hail rattles on the airframe inside storm cells, and wisps start streaming earlier at high speed. Try: clouds cell here, then fly into it.
 

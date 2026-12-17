@@ -300,6 +300,20 @@ export class Biolum {
         this.splash(e.position, Math.min(40, e.radius), 1, true);
       }),
       ev.on('waterDisturb', (e) => this.stamp(e.position.x, e.position.z, e.radius, e.strength)),
+      // lightning striking the sea: an 80 m ring (25 m/s for 3.2 s) + a flash of droplets
+      ev.on('lightning', (e) => {
+        if (Math.abs(e.position.y - this.host.waterLevel) > 3) return;
+        this.ring(e.position.x, e.position.z, 3.2, 25, 1);
+        this.splash(e.position, 14, 1, true);
+      }),
+      // D01 hits that reached the water (shots, blasts, beams): a glow stamp sized by the hit
+      ev.on('damage.hit', (e) => {
+        if (e.surface !== 'water') return;
+        const p = e.input.position;
+        const r = Math.min(30, Math.max(2, e.input.radius));
+        this.stamp(p.x, p.z, r, Math.min(1, 0.45 + e.input.impulse * 0.002));
+        if (r >= 8) this.ring(p.x, p.z, 2, 25, 0.8);
+      }),
     );
   }
 
