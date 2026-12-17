@@ -3,6 +3,8 @@ import type { GameContext } from '../../../game/contracts';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../../game/registry';
 import { registerMapAction } from '../../../ui/map/actions';
 import { SHIP_SPECS } from '../config';
+import { ALL_PLANE_TYPES, type PlaneTypeId } from '../../../plane/types';
+import { DECK_GEO } from './Arrestor';
 import type { ShipsSystem } from '../Ships';
 import { AIMS, aimWorld, defaultAim, pickShip, ramAim, shipSource, type AimKey } from './ShipTargets';
 
@@ -69,6 +71,38 @@ export function registerVs(getSys: () => ShipsSystem | null, getCtx: () => GameC
   };
   registerAgentCommand('shootship', shootCmd, 'shootship <id|nearest|type> [n 1..6] [aim …] — an air-defence salvo of seeker missiles homes on a ship and holes it (same as "shoot ship …")', { feature: NAME });
 
+  const landCmd = (a: string[], _raw: string, ctx: GameContext): string => {
+    const sys = getSys();
+    if (!sys) return 'error: the ships feature is off';
+    const w = a[0] === 'carrier' || a[0] === 'ship' || a[0] === 'on' ? a.slice(1) : a;
+    const typeWord = w.find((x) => (ALL_PLANE_TYPES as readonly string[]).includes(x) || x === 'trainer');
+    const flying = ctx.game.mode === 'plane' && ctx.planes.active && !ctx.planes.crashed ? ctx.planes.state.type : null;
+    const type = (typeWord === 'trainer' ? 'prop' : typeWord) as PlaneTypeId | undefined;
+    const pt: PlaneTypeId = type ?? flying ?? 'prop';
+    const pick = w.find((x) => x !== typeWord && x !== 'auto' && x !== 'manual');
+    let r = pick && pick !== 'nearest' ? sys.rec(pick.replace('#', '')) : null;
+    if (!r) {
+      // the nearest real (near) carrier of either kind
+      const me = ctx.game.mode === 'plane' && ctx.planes.active ? ctx.planes.state.position : ctx.engine.camera.position;
+      let bd = 6000 * 6000;
+      for (const q of sys.recs) {
+        if (q.dead || !q.rail || q.rail.piece || !DECK_GEO[q.type]) continue;
+        if (pick && pick !== 'nearest' && q.type !== pick) continue;
+        const d = me.distanceToSquared(q.rail.curP);
+        if (d < bd) {
+          bd = d;
+          r = q;
+        }
+      }
+    }
+    if (!r || !r.rail || !DECK_GEO[r.type]) {
+      if (a.includes('__retry')) return 'error: no carrier could be spawned here (look at the sea)';
+      return ctx.commands.run(`ship spawn carrier ahead 1800 speed 12; wait 2; land carrier nearest ${pt} __retry`);
+    }
+    return sys.mega.carrier.approach(r, pt, !w.includes('manual'));
+  };
+  registerAgentCommand('land', landCmd, 'land carrier [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual] — you on final 2.6 km astern of a carrier on the 3.5° glide path; the LSO autopilot flies the ball down to a wire (stick = take over; manual = you fly). No carrier near: one is spawned ahead. Over 90 m/s (or a jumbo) the wire snaps', { feature: NAME });
+
   // ── map: RAM / LAND on a ship card ──
   registerMapAction({
     id: 'ships.ram',
@@ -99,10 +133,12 @@ export function registerVs(getSys: () => ShipsSystem | null, getCtx: () => GameC
   registerAgentState('shipvs', () => {
     const sys = getSys();
     if (!sys) return null;
-    return { hits: sys.hits.info(), trap: sys.mega.carrier.lastTrap };
+    return { hits: sys.hits.info(), trap: sys.mega.carrier.lastTrap, arrest: sys.mega.carrier.arrestInfo() };
   });
 
   registerGodItem({ id: 'ships.ramNearest', tab: 'world', section: 'Ships', label: 'Ram the nearest ship (flying)', icon: '💥', feature: NAME, kind: 'button', onPress: () => run('ram ship nearest'), command: 'ram ship nearest' });
+  registerGodItem({ id: 'ships.landCarrier', tab: 'world', section: 'Ships', label: 'Trainer: land on the carrier (wires)', icon: '🪝', feature: NAME, kind: 'button', onPress: () => run('land carrier nearest prop'), command: 'land carrier nearest prop' });
+  registerGodItem({ id: 'ships.snapWire', tab: 'world', section: 'Ships', label: 'Jumbo onto the carrier (wire snaps)', icon: '🧨', feature: NAME, kind: 'button', onPress: () => run('land carrier nearest jumbo'), command: 'land carrier nearest jumbo' });
   registerGodItem({ id: 'ships.throughLiner', tab: 'world', section: 'Ships', label: 'Jumbo through a liner', icon: '🛳️', feature: NAME, kind: 'button', onPress: () => run(THROUGH), command: THROUGH });
 
   registerCodex({
@@ -116,7 +152,7 @@ export function registerVs(getSys: () => ShipsSystem | null, getCtx: () => GameC
       pad: 'Fly as usual · MAP → ship → RAM / LAND · GOD → World → Ships',
       phone: 'Flight controls unchanged · ☰ MAP → ship card → RAM or LAND · ☰ GOD → World → Ships',
     },
-    tryIt: 'day; weather clear; ship spawn supercarrier ahead 900; wait 2; land carrier nearest',
+    tryIt: 'day; weather clear; land carrier nearest prop',
   });
 }
 

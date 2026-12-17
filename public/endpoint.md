@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 665 · 2026-12-17
+Endpoint version: 666 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6769,6 +6769,28 @@ Lock-on: ships are X01 / X02 lock targets (heat 0.3) once they are near (real). 
 Events: `shipHit {shipId, part, energy, passThrough, torn, heelDeg, deck}`. State: `fstate shipvs` →
 `{hits: {counts, last, punched, torn, deckFires}, trap}`.
 
+**Landing on ships**: any plane, any deck (velocities relative to the deck: touchdowns are judged against the moving,
+heaving deck). The two carriers (Bastion `carrier`, Dominion `supercarrier`) have **4 arresting wires**:
+- `land carrier [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual]`
+  puts you on final 2.6 km astern on the angled deck's centreline, on the 3.5° glide path at the type's approach speed
+  relative to the ship (jets 68 m/s, the trainer ~31 m/s); the **LSO autopilot** flies the ball down to a wire (any
+  stick input = you have control; `manual` = you fly). No carrier near: one is spawned ahead first. Map: ship card → LAND.
+- The hook drops by itself within 3 km. The **meatball** (Fresnel lens) on the port edge: orange ball vs two rows of
+  green datum lights; ball above = high, below = low, red = dangerously low.
+- Crossing a wire low (wheels within ~2.5 m of the deck) = **TRAP**: slow-mo beat, toast with the wire (3-wire =
+  perfect), stops in 83–95 m relative to the deck while the ship sails on; parked on deck you ride her exactly.
+  Full throttle after the stop: Dominion jets taxi to a catapult and launch; anything else is let go to take off.
+- Faster than **90 m/s** relative (or a heavy plane: a jumbo always) = the **wire snaps**: `cableSnap` event, both
+  halves whip across the deck for a second, the nearest parked jets on the Dominion cook off, the plane rolls on off the
+  angled deck. Low past the last wire = **BOLTER** (`carrierBolter` event, the LSO hands you the plane).
+- Events `carrierTrap {wire, speed}`, `cableSnap {position, speed}`, `carrierBolter`. State `fstate shipvs` → `arrest
+  {hook, ball (−1 low … +1 high), trapped {ship, wire, v, stopped}, lso, bolters, snaps, lastSnap}` + `trap` (last trap:
+  wire, speed, runout, seconds, grade).
+- God menu World → Ships: *Trainer: land on the carrier (wires)*, *Jumbo onto the carrier (wire snaps)*.
+
+**Scene · Carrier trap at sunset**: `sunset; land carrier nearest viper; cam chase; wait 40` (then `carrier launch 4`
+behind you on the Dominion). **Scene · Wire snap**: `day; land carrier nearest jumbo; cam chase; wait 45`.
+
 **Scene · Through the liner**:
 `day; fly jumbo over sea agl 35 speed 120; wait 1; ship spawn liner ahead 3000 speed 8; wait 1; ram ship nearest aim bridge; cam chase; wait 9; slowmo 0.3`
 (faster = more destruction: `speed 230` tears the upper block off).
@@ -8893,6 +8915,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v666 · 2026-12-17:** Arresting wires on both carriers for every plane: 'land carrier nearest prop' (or ship card → LAND) puts you on final with the LSO autopilot, a meatball lens on the deck edge, TRAP slow-mo; too fast and the wire snaps and whips through the parked jets (God → World → Ships → Jumbo onto the carrier).
 
 - **v665 · 2026-12-17:** With the rival around, `hero combo` / `hero rush rival` / `hero blast at rival` go straight for Vantor, and your ki blasts and Nova Beam snap onto him near the crosshair.
 

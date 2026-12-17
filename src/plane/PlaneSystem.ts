@@ -78,6 +78,9 @@ type SpawnWhere = 'parked' | 'stand' | 'runway' | 'air' | 'catapult'; // SH04: c
 export const SHIP_BOARD = 'ship' as unknown as PlaneTypeId;
 /** P05: the BOARD candidate type of a helicopter (board() routes it to heliBoard). */
 export const HELI_BOARD = 'heli' as unknown as PlaneTypeId;
+/** SH05 classifyTouchdown temps (deck velocity, a Rapier read) */
+const _tdV = new THREE.Vector3();
+const _tdL = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -1630,6 +1633,8 @@ export class PlaneSystem implements IPlaneSystem {
 
   /** Ram autopilot target provider (missiles system: a sky plane's intercept point). */
   ramTarget: (() => THREE.Vector3 | null) | null = null;
+  /** SH05: the approach assist's deck target (the carrier LSO sets it while it flies you down; others may read it). */
+  approachTarget: (() => { point: THREE.Vector3; dir: THREE.Vector3; slope: number; deckVel: THREE.Vector3 } | null) | null = null;
   ramSpeed: (() => number | null) | null = null;
 
   // ── P02 SHOOT DOWN: the intercept autopilot (src/missiles/Intercept.ts) flies through this hook ──
@@ -2660,6 +2665,20 @@ export class PlaneSystem implements IPlaneSystem {
     };
   }
 
+  /** SH05: velocity (LOCAL) of the body under a ground collider at a point (a ship's deck); false = static ground. */
+  private deckVel(handle: number, p: THREE.Vector3, out: THREE.Vector3): boolean {
+    const c = handle >= 0 ? this.ctx.physics.world.getCollider(handle) : null;
+    const b = c?.parent();
+    if (!b || b.isFixed()) return false;
+    const tr = b.translation(_tdL);
+    const rx = p.x - tr.x, ry = p.y - tr.y, rz = p.z - tr.z;
+    const w = b.angvel(_tdL);
+    const wx = w.x, wy = w.y, wz = w.z;
+    const v = b.linvel(_tdL);
+    out.set(v.x + wy * rz - wz * ry, v.y + wz * rx - wx * rz, v.z + wx * ry - wy * rx);
+    return true;
+  }
+
   private classifyTouchdown(vyPre: number, gs: number, t: { x: number; y: number; z: number }): void {
     const { ctx } = this;
     const body = this.body;
@@ -2667,13 +2686,20 @@ export class PlaneSystem implements IPlaneSystem {
     const gear = this.gear;
     if (!body || !model || !gear || !this.tracked) return;
     const L = CONFIG.planes.landing;
-    const vs = Math.max(0, -vyPre);
+    let vs = Math.max(0, -vyPre);
     const bank = Math.abs(model.bank) / DEG;
     const tag = gear.groundHandle >= 0 ? ctx.physics.tagOf(gear.groundHandle) : null;
+    // SH05: a ship's deck moves (and heaves): sink rate and ground speed relative to it
+    const onShip = !!(tag?.data as { ship?: unknown } | undefined)?.ship;
+    if (onShip && this.deckVel(gear.groundHandle, gear.contactPoint, _tdV)) {
+      vs = Math.max(0, _tdV.y - vyPre);
+      const lv = body.linvel(_tdL);
+      gs = len2(lv.x - _tdV.x, lv.z - _tdV.z);
+    }
     const water = this.waterAt(t.x, t.z);
-    if (water !== null && gear.contactPoint.y < water - 0.1) return; // in the sea: the breakup handles water
+    if (water !== null && gear.contactPoint.y < water - 0.1 && !onShip) return; // in the sea: the breakup handles water
     const surface: ImpactSurface =
-      tag?.material === 'water' ? 'water' : tag && (tag.kind === 'road' || tag.material === 'asphalt' || tag.material === 'concrete') ? 'runway' : 'ground';
+      onShip ? 'runway' : tag?.material === 'water' ? 'water' : tag && (tag.kind === 'road' || tag.material === 'asphalt' || tag.material === 'concrete') ? 'runway' : 'ground';
     const wheel = gear.wheels[Math.max(0, gear.firstContact)]?.name ?? 'gearL';
     const info = this.impactInfo(body, surface, wheel, gear.contactPoint);
     info.normalSpeed = vs;
