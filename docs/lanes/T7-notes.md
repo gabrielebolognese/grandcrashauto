@@ -877,6 +877,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `dogfight`, F06 chaos event `dogfight` (minLevel 2), Codex P08, agent state `dogfight`, fragment P08.md, join panel
     (DOM `.df-join`, inline styles, 14 s).
 
+- **X08 WEIRD WEAPONS** (feature `src/features/weirdweapons/`, slot postCamera order 10 = after X01 / X07,
+  `ctx.features.weirdweapons` = WeirdWeapons). Five X01 defs (category 'weird', `custom` handlers, mag 999, sound 'none':
+  own synth `Sound.ts`), registered in init() only when their dependency exists (C03 ragdolls, V01 fleet, C05 spawnLoose).
+  - `Launcher.ts`: ragdoll cannon (`ragdolls.launch`, source 'other' = capBlast 120; ALT charge timed by us:
+    `altHoldT` 0–1.5 s → 30–90 m/s, X01 alt 'charge' fires on release; tap = 60), car launcher (`FleetSystem.randomDef`
+    + `spawn(id, pose, { ai:'none', velocity })`, angvel tumble, CCD; 1 Hz gate in `fireCar` until FIRE held 1 s, the
+    def's rate 5 does the auto), cow catapult (`animals.spawnLoose('cow')`, herd ids FIFO → removeHerd). Spawn point =
+    muzzle + dir·(gap + half + host half by kind) (+1.2 m up on vehicles; no no-collide window). Thrown cars: speed drop
+    > impactDv → D01 'impact' apply ½mΔv²/3500 at the nose (`weirdweapons.car`); cows swept vs G.WORLD each step.
+    `trackDrop(body)` = the same tracking for bodies a popped bubble drops. `cine()` = slow-mo hold
+    'weirdweapons.cine' 0.3 for 0.55 s real on a ≥ 1500 dp hit within 90 m (not agent / filming), ≥ 5 s apart.
+  - `Bubbles.ts`: SoA (24), one InstancedMesh (thin-film ShaderMaterial, noOriginShift, warmed), wrap = gravity scale
+    floatGravity −0.45 (spec −0.25 only rises 1.6 m/s: decision) + damping 1.5 + bob impulse, pop on dv > popDv,
+    8 s, `weaponHit` / `damage.hit` near it (not our own sources). People: `ragdolls.pin` of the pelvis on a rising
+    target; walking NPCs knocked (`ragdollHit`) then found by `ragdolls.nearest` (ST_SEEK). Animals: X07's AnimalGrip
+    (lift + pin). Ball query uses one bound visitor (no closure per query).
+  - `SizeRay.ts`: zap = beam 0.6 s then apply. Fleet → `FleetVehicle.editorRescale` (≤ 10×, V01 clamp; mass is V01's
+    def.mass·s³, NOT capped at 400 t), animals → `Herds.scl[i]` (giants ≥ 2.5× tracked: 10 Hz landing / tumble crush +
+    walking stomp D01 applies), people → T7 hook `ragdolls.rescale(id, s)` in C03 system.ts (ACTIVE bodies only).
+    Sky planes / own vehicle → toast. ALT edge toggles grow/shrink (X01 alt 'none'); new X01 `WeaponDef.altText`
+    (phone ALT label + chip "ALT = …", Weapons.syncButtons / Hud.altChip).
+  - `models.ts`: one merged vc.glossy mesh per weapon at the 'pod' mount looking at `w.aimPoint` (×2.2 on cars/trucks,
+    ×3 ship), recoil kick. Commands `bubble …`, `size …` (alias resize), `weird setup|farm|clear|info` (x08); Codex X08;
+    god Weapons → Weird weapons; fragment X08.md. Never seen in a browser (build-don't-test, no smoke run).
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -949,6 +973,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- X08 open (never seen in a browser): tune CONFIG.features.weirdweapons (impactJPerDp, float numbers, crushK), the
+  models' look / grip offsets (models.ts), the bubble shader. Not built: X08-c sky planes under the size ray (AirTraffic
+  collider rebuild at scale + Breakup part com/box/mass × s, s³: Breakup builds pieces from unscaled part data), the 400 t
+  mass cap on fleet giants (V01 owns the mass), scripts/scenarios/x08.mjs (lead rule), screams for fired people (C03 voice).
 - P06 open (never seen in a browser; one smoke boot OK): tune the bomber's look (designs.ts bomberDesign: wing y /
   sweep, nacelle positions, glazing rects), BOMBER CAM framing (config cam.*, BomberCam.compose), escort slot feel.
   Not built: BOMBER CAM in the C camera cycle (U01 spectator rule), r2 BOMBER CAM while Become-played, Y11 formation

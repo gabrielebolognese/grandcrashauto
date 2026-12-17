@@ -106,6 +106,21 @@ export class Bubbles {
   /** The host's own body (no wrapping it during the first 0.4 s). */
   private excl: Float64Array;
   private n = 0;
+  /** Ball query state (one bound visitor: no closure per query). */
+  private qBest: RAPIER_T.RigidBody | null = null;
+  private qMass = 0;
+  private qExcl = -1;
+  private readonly qVisit = (col: RAPIER_T.Collider): boolean => {
+    const b = col.parent();
+    if (b && b.isDynamic() && b.handle !== this.qExcl) {
+      const m = b.mass();
+      if (m > this.qMass) {
+        this.qMass = m;
+        this.qBest = b;
+      }
+    }
+    return true;
+  };
   readonly stats = { fired: 0, wrapped: 0, popped: 0, lastRise: 0, lastWrapKind: null as string | null };
 
   constructor(private ctx: GameContext, private sound: WeirdSound, private launcher: Launcher) {
@@ -477,25 +492,16 @@ export class Bubbles {
     _rt.x = nx;
     _rt.y = ny;
     _rt.z = nz;
-    let found: RAPIER_T.RigidBody | null = null;
-    let bestM = 0;
-    const excl = this.age[i] < 0.4 ? this.excl[i] : -1;
+    this.qBest = null;
+    this.qMass = 0;
+    this.qExcl = this.age[i] < 0.4 ? this.excl[i] : -1;
     try {
-      world.intersectionsWithShape(_rt, _rot, this.ball, (col) => {
-        const b = col.parent();
-        if (b && b.isDynamic() && b.handle !== excl) {
-          const m = b.mass();
-          if (m > bestM) {
-            bestM = m;
-            found = b;
-          }
-        }
-        return true;
-      }, undefined, BODY_GROUPS);
+      world.intersectionsWithShape(_rt, _rot, this.ball, this.qVisit, undefined, BODY_GROUPS);
     } catch {
-      found = null;
+      this.qBest = null;
     }
-    const fb = found as RAPIER_T.RigidBody | null;
+    const fb = this.qBest as RAPIER_T.RigidBody | null;
+    this.qBest = null;
     if (fb && !this.holds(fb.handle)) {
       this.wrapBody(fb, i);
       return;
