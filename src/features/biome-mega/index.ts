@@ -16,6 +16,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { WALL, junctionsInRect, type WallJunction } from '../../terrain/gen/walls';
 import { WonderDust } from '../wonders/Dust';
 import { MC } from './config';
+import { Arcologies } from './arcology';
 import { CrawlerSystem } from './crawler';
 import { Sirens } from './sirens';
 import { MegaSound } from './sound';
@@ -47,6 +48,7 @@ export class MegaSystem implements FeatureSystem {
   readonly sirens: Sirens;
   readonly dust: WonderDust;
   readonly crawlers: CrawlerSystem;
+  readonly arcologies: Arcologies;
   /** B19 within 30 km of the camera (checked every second; walls are drawn while it is). */
   near = false;
   private nearT = 0;
@@ -68,6 +70,7 @@ export class MegaSystem implements FeatureSystem {
     this.sirens = new Sirens(ctx, this.walls, this.sound);
     this.dust = new WonderDust(ctx, { cap: 320, color: 0xb8b0a0, name: 'mega.dust' });
     this.crawlers = new CrawlerSystem(ctx, this.sound, this.dust);
+    this.arcologies = new Arcologies(ctx, this.dust);
     this.proxy.name = 'mega.proxy';
     this.proxy.userData.noOriginShift = true;
     this.walls.onRebuilt = () => this.sirens.rebuildBeacons();
@@ -80,12 +83,18 @@ export class MegaSystem implements FeatureSystem {
     ctx.engine.scene.add(this.walls.mesh, this.sirens.points, this.sirens.beams);
     this.dust.init();
     this.crawlers.init();
+    this.arcologies.init();
     const ev = ctx.events;
     this.offs.push(
       ev.on('damage.restored', (e) => {
         if (e.near) return;
         this.walls.restore();
         this.crawlers.restore();
+        this.arcologies.restore();
+      }),
+      ev.on('planeImpact', (e) => {
+        if (!this.near || e.replay) return;
+        this.arcologies.onPlaneImpact(e.position);
       }),
       ev.on('originShift', (e) => {
         this.crawlers.onOriginShift(e.delta.x, e.delta.z);
@@ -99,6 +108,7 @@ export class MegaSystem implements FeatureSystem {
       { material: this.sirens.beaconMat, points: true, geometry: this.sirens.points.geometry },
       { material: this.sirens.beamMat, instanced: true, geometry: this.sirens.beams.geometry },
       ...this.crawlers.materials(),
+      ...this.arcologies.materials(),
     ]);
   }
 
@@ -121,6 +131,7 @@ export class MegaSystem implements FeatureSystem {
     this.walls.update(dt, realDt);
     this.sirens.update(realDt);
     this.crawlers.update(dt, realDt, this.near);
+    this.arcologies.update(dt, realDt, this.near);
     this.dust.update(dt);
     this.fallFx(dt);
     // the delayed shakes (the boom arrives at 343 m/s)
@@ -323,6 +334,7 @@ export class MegaSystem implements FeatureSystem {
       walls: { ...this.walls.stats, broken: this.walls.broken.size, view: Math.round(this.walls.view) },
       sirens: this.sirens.status(),
       crawlers: this.crawlers.status(),
+      arcologies: { ...this.arcologies.stats },
       show: { ...this.stats },
     };
   }
@@ -334,6 +346,7 @@ export class MegaSystem implements FeatureSystem {
     this.walls.dispose();
     this.sirens.dispose();
     this.crawlers.dispose();
+    this.arcologies.dispose();
     this.dust.dispose();
     this.sound.dispose();
     this.proxy.removeFromParent();
@@ -539,11 +552,12 @@ function megaCommand(args: string[], ctx: GameContext): string {
   if (sub === 'wall') return wallCommand(w, ctx);
   if (sub === 'panel') return panelCommand(w, ctx);
   if (sub === 'crawler') return S.crawlers.command(w);
-  if (sub === 'arcology') return giantGo(w, ctx, ['megaArcology', 'megaArcologyTall'], 'arcology');
+  if (sub === 'arcology') return arcologyCommand(w, ctx);
   if (sub === 'monolith') return giantGo(w, ctx, ['megaSlab', 'megaSlabWide'], 'monolith');
   if (sub === 'restore') {
     S.walls.restore();
     S.crawlers.restore();
+    S.arcologies.restore();
     return '🧱 every wall panel stands again, the crawlers are dead again';
   }
   return `error: mega ${sub}? (${DOC_MEGA})`;
@@ -553,7 +567,13 @@ registerAgentCommand('mega', (a, _r, ctx) => megaCommand(a, ctx), DOC_MEGA, { fe
 registerAgentCommand('wall', (a, _r, ctx) => wallCommand(a, ctx), DOC_WALL, { feature: NAME, aliases: ['greatwall', 'longwall'] });
 // `panel drop …` reaches this through a T4 hook in src/agent/Agent.ts (`panel` is a built-in word: the debug panel)
 registerAgentCommand('wallpanel', (a, _r, ctx) => panelCommand(a, ctx), DOC_PANEL, { feature: NAME, aliases: ['breach'] });
-registerAgentCommand('arcology', (a, _r, ctx) => giantGo(a[0] === 'go' ? a.slice(1) : a, ctx, ['megaArcology', 'megaArcologyTall'], 'arcology'), 'arcology go [air|car] — the nearest arcology of the Megastructure wastes (a stepped concrete hive 800–2,000 m tall): from the air, or at its foot', { feature: NAME });
+function arcologyCommand(a: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return 'error: the wastes are not running';
+  if (a[0] === 'collapse' || a[0] === 'pancake' || a[0] === 'drop') return S.arcologies.collapseNearest(numAfter(a, 'tier'));
+  return giantGo(a[0] === 'go' ? a.slice(1) : a, ctx, ['megaArcology', 'megaArcologyTall'], 'arcology');
+}
+registerAgentCommand('arcology', (a, _r, ctx) => arcologyCommand(a, ctx), 'arcology go [air|car] — the nearest arcology of the Megastructure wastes (a stepped concrete hive 800–2,000 m tall, 8–10 tiers): from the air, or at its foot · arcology collapse [tier N] — the nearest one (≤ 6 km) pancakes tier by tier from tier N (default a third up): the stack rides down, every tier above crushes in turn, dust curtains pour off its faces (a plane crashing into a tier does the same)', { feature: NAME });
 registerAgentCommand('monolith', (a, _r, ctx) => giantGo(a[0] === 'go' ? a.slice(1) : a, ctx, ['megaSlab', 'megaSlabWide'], 'monolith'), 'monolith go [air|car] — the nearest black monolith of the Megastructure wastes (250–1,000 m; 1 in 5 hovers and hums)', { feature: NAME });
 
 // key 'wastes': 'mega' is T7's mega ships
@@ -633,6 +653,7 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'mega.gate', label: 'Drive to a wall gate', icon: '🚪', command: 'wall go gate car' },
   { id: 'mega.crawler', label: 'Wake the nearest dead crawler', icon: '🚜', command: 'crawler wake' },
   { id: 'mega.arcology', label: 'Fly to an arcology', icon: '🏛️', command: 'arcology go air' },
+  { id: 'mega.arcologyCollapse', label: 'Bring down the nearest arcology', icon: '🏚️', command: 'arcology collapse' },
   { id: 'mega.restore', label: 'Stand every wall panel again', icon: '♻️', command: 'mega restore' },
 ];
 for (const g of GOD) {
@@ -656,7 +677,7 @@ registerCodex({
   id: 'B19',
   title: 'Megastructure wastes',
   pitch:
-    '3 km walls that run for 50 km, dead machines and black monoliths: brutal scale. South-west in the fantasy ring the land turns grey and straight: concrete plains, dead-flat plateaus, square trenches 200 m deep, drained reservoirs and rubble fields under a brutal overcast. Across it run the great walls: concrete 3 km high and 120 m thick, buttressed every 2 km, gated where the roads pass, crossing at 4 km junction towers, their tops blinking with thousands of red lights at night; fly a jet along one and it never ends. Bomb the base of a 500 m panel and it tips over in 25 s, its top edge breaking the sound barrier before the slam rolls a dust wall over the plain; the neighbours crack and lean, and the WALL SIREN wakes: warning beacons race along the wall top both ways at 2 km/s, horns boom across the waste one after another as the sound reaches you, searchlights on the buttresses swing to the breach. Between the walls stand black monoliths (one in five hovers and hums), stepped arcologies with a million dark windows, and the rusting carcasses of colossal crawlers frozen mid-task: hit one in the reactor housing and it wakes, grinding 150 m forward in a shower of sparks and rust, crushing whatever is in front, until its boom collapses and the reactor blows.',
+    '3 km walls that run for 50 km, dead machines and black monoliths: brutal scale. South-west in the fantasy ring the land turns grey and straight: concrete plains, dead-flat plateaus, square trenches 200 m deep, drained reservoirs and rubble fields under a brutal overcast. Across it run the great walls: concrete 3 km high and 120 m thick, buttressed every 2 km, gated where the roads pass, crossing at 4 km junction towers, their tops blinking with thousands of red lights at night; fly a jet along one and it never ends. Bomb the base of a 500 m panel and it tips over in 25 s, its top edge breaking the sound barrier before the slam rolls a dust wall over the plain; the neighbours crack and lean, and the WALL SIREN wakes: warning beacons race along the wall top both ways at 2 km/s, horns boom across the waste one after another as the sound reaches you, searchlights on the buttresses swing to the breach. Between the walls stand black monoliths (one in five hovers and hums), stepped arcologies with a million dark windows (crash a jumbo into one and its floors pancake, the ziggurat slumping tier by tier in curtains of dust), and the rusting carcasses of colossal crawlers frozen mid-task: hit one in the reactor housing and it wakes, grinding 150 m forward in a shower of sparks and rust, crushing whatever is in front, until its boom collapses and the reactor blows.',
   category: 'World',
   feature: NAME,
   controls: {

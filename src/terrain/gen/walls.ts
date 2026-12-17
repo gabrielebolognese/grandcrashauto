@@ -447,3 +447,14 @@ export function gridBlock(seed: number, ax: number, az: number): number {
   BLOCK.level = -36;
   return -36 * w;
 }
+
+// ─────────────────────────────── arcologies (W04 giant models of the def) ───────────────────────────────
+
+/** Arcology dimensions per W04 model key (the def builds the giant models, the live module the near ones: tiers,
+ *  tier-stack height H, base half-size R, model height incl. the antenna crown). */
+export const ARCOLOGY: Record<string, { tiers: number; H: number; R: number; height: number }> = {
+  megaArcology: { tiers: 8, H: 1500, R: 620, height: 1500 * 1.12 },
+  megaArcologyTall: { tiers: 10, H: 2000, R: 700, height: 2000 * 1.12 },
+};
+/** W04 draws the arcologies only beyond this (m; × 0.75 on low): the live module builds them nearer. */
+export const ARCOLOGY_PROXY = 6000;

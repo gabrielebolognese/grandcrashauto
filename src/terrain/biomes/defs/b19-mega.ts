@@ -1,6 +1,6 @@
 import { BIOME, SURF } from '../../gen/codes';
 import { sstep } from '../../gen/noise';
-import { BLOCK, TRENCH, WALL_HIT, gridBlock, trenchCut, wallFamilies, wallLineDist } from '../../gen/walls';
+import { ARCOLOGY, ARCOLOGY_PROXY, BLOCK, TRENCH, WALL_HIT, gridBlock, trenchCut, wallFamilies, wallLineDist } from '../../gen/walls';
 import { GIANT_RULES, registerGiantModel, type GiantModel, type GiantPart } from '../../giants/models';
 import { defineBiome } from '../define';
 import type { GenSample, GiantRule, ModelPart, ShadeIn, ShadeOut } from '../types';
@@ -293,8 +293,7 @@ function arcology(tiers: number, H: number, R: number): GiantModel {
 
 registerGiantModel('megaSlab', slab(220, 760, 46, true));
 registerGiantModel('megaSlabWide', slab(420, 300, 60, true));
-registerGiantModel('megaArcology', arcology(8, 1500, 620));
-registerGiantModel('megaArcologyTall', arcology(10, 2000, 700));
+for (const [k, a] of Object.entries(ARCOLOGY)) registerGiantModel(k, arcology(a.tiers, a.H, a.R));
 
 const offWalls = (g: GenSample) => wallLineDist(g.seed, g.ax, g.az) > 1500;
 
@@ -307,9 +306,10 @@ const MEGA_GIANTS: GiantRule[] = [
   { ...GIANT_RULES.monolith, model: 'megaSlab', cell: 5000, chance: 0.42, scale: [0.33, 1.3], collider: 'segments', breaks: 'shatter', hp: 150000, glow: 0x8ab8ff, glowShare: 0.4, accept: offWalls },
   // 1 · 1 in 5: the wide hovering slabs (5–40 m above the plain, humming: the live module)
   { model: 'megaSlabWide', cell: 11000, chance: 0.5, scale: [0.6, 1.4], collider: 'segments', breaks: 'shatter', hp: 150000, float: [5, 40], glow: 0x8ab8ff, accept: offWalls, late: true },
-  // 2 · ziggurat arcologies 800–2,000 m
-  { model: 'megaArcology', mid: 'megaArcology', cell: 14000, chance: 0.4, scale: [0.55, 1.3], collider: 'segments', breaks: 'shatter', hp: 1600000, glow: MEGA.beacon, slope: 0.3, accept: offWalls, late: true },
-  { model: 'megaArcologyTall', cell: 26000, chance: 0.35, scale: [0.8, 1.0], collider: 'segments', breaks: 'shatter', hp: 2000000, glow: MEGA.beacon, slope: 0.3, accept: offWalls, late: true },
+  // 2 · ziggurat arcologies 800–2,000 m: W04 draws the far proxy, the live module (arcology.ts) builds them within
+  //     ARCOLOGY_PROXY (tiers that pancake one by one) and marks the proxy a ruin when one comes down
+  { model: 'megaArcology', mid: 'megaArcology', cell: 14000, chance: 0.4, scale: [0.55, 1.3], collider: 'none', breaks: 'none', glow: MEGA.beacon, slope: 0.3, accept: offWalls, late: true, proxyHide: ARCOLOGY_PROXY, ruinable: true },
+  { model: 'megaArcologyTall', cell: 26000, chance: 0.35, scale: [0.8, 1.0], collider: 'none', breaks: 'none', glow: MEGA.beacon, slope: 0.3, accept: offWalls, late: true, proxyHide: ARCOLOGY_PROXY, ruinable: true },
 ];
 
 // ─────────────────────────────── the def ───────────────────────────────

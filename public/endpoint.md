@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 697 · 2026-12-17
+Endpoint version: 698 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1365,8 +1365,13 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   buttresses (≤ 8, one draw) swing to the breach and track the falling top edge, then the dust.
 - **Monoliths:** black slabs 250–1,000 m with a seam of cold light (shatter, 150,000 HP); 1 in 5 is a wide slab
   **hovering 5–40 m above the plain, humming** (you hear it within ~1 km). `monolith go [air|car]`.
-- **Arcologies:** stepped ziggurat hives 800–2,000 m, 8–10 tiers, dark window bands with sparse sodium / cold lit
-  floors, antennas on top (W04 giants: they shatter). `arcology go [air|car]`.
+- **Arcologies (destruction):** stepped ziggurat hives 800–2,000 m, 8–10 tiers of poured concrete with a million dark
+  slot windows (a sparse few lit at night), terrace ledges, an antenna crown. Each tier has 200,000 HP (D01 hits on it):
+  at 0 — or when a **plane crashes into a tier** (a jumbo through the hive) — that tier **pancakes** (crushes to 12 % of
+  its height in 1.6 s, bulging, dust curtains pouring off all four faces), the whole stack above rides down on it, and
+  the tiers above pancake in turn, 1.1 s apart, up to the crown; the falling mass breaks the tiers below one by one
+  (60 % each). The ziggurat slumps tier by tier into a terraced rubble heap (its far silhouette becomes a ruin).
+  `arcology go [air|car]`, `arcology collapse [tier N]` (the nearest ≤ 6 km, default a third up).
 - **Dead crawlers (destruction):** one per 25 km²: tracked crawlers with a dragline boom and bucket-wheel diggers
   (wheel 120 m at 500 m), **300–800 m long**, faded yellow steel flaking to rust. **The crawler wakes:** hit its reactor
   housing (the drum behind the cab) or `crawler wake` (the nearest ≤ 20 km): it shudders, the reactor glows, the tracks
@@ -1375,7 +1380,7 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   150 m) and the burnt hulk burns where it stopped. Once per machine (until a world restore). `crawler go [air|car]`
   (in front of its tracks), `crawler list`.
 - **Commands:** `mega [status|go|restore]`, `wall go …`, `panel drop [nearest] [toward]` (= `wallpanel drop` / `breach`), `crawler go|wake|list`,
-  `arcology go`, `monolith go`; target words `wall` / `panel` / `crawler` (`fly … target wall`); god items Chaos →
+  `arcology go|collapse`, `monolith go`; target words `wall` / `panel` / `crawler` (`fly … target wall`); god items Chaos →
   Megastructure wastes (fly along the Long Wall, breach the nearest panel, drive to a wall gate, wake a crawler, fly to
   an arcology, stand every panel again); `gca.json().features.wastes` = { near, panels, instances, towers, colliders,
   falling, fallen, beacons, sirens, crawlersAwake }; `?megatest` runs the chain after autostart.
@@ -1383,6 +1388,7 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   - "Wall run": `day; weather overcast; wall go air viper speed 280; wait 30` (the reply's wall heading: fly it).
   - "Breach": `time 20:30; wall go air; panel drop nearest; cam director; wait 30` (sirens, horns, searchlights, slam).
   - "The crawler wakes": `day; crawler go; wait 3; crawler wake; wait 30`.
+  - "The hive comes down": `day; arcology go air; wait 4; arcology collapse; cam director; wait 20`.
 
 ### B23 · Neon realm
 
@@ -9353,6 +9359,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v698 · 2026-12-17:** B19: the Megastructure wastes' 2 km ziggurat arcologies now collapse floor by floor: crash a plane into one (or bomb a tier) and the tiers pancake one after another in curtains of dust. Try 'arcology go air; wait 4; arcology collapse' or Tab → Chaos → Megastructure wastes → Bring down the nearest arcology.
 
 - **v697 · 2026-12-17:** The desert's salt highways are now real GPS/nav roads between their two gates: map directions and route across a desert run dead straight down the basin (with a toast). Try salt route (or GOD → World → Desert → GPS route down the salt highway).
 

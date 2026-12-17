@@ -741,6 +741,52 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     gumball-globe` resolves by id tail); target words soda / cake / globe / gumball + aim provider (middle of the glass);
     god items Chaos → Pastel Sugarlands; Codex B18; fragment B18.md; `?candytest` runs the chain after autostart.
 
+- **B19 Megastructure wastes** — def `src/terrain/biomes/defs/b19-mega.ts` (ring 3, 240°, base plain 240 m so the 200 m
+  trenches keep their floors above the sea), pure lattice `src/terrain/gen/walls.ts` (salts 7100+, no field import:
+  the caller passes the biome `accept`): two line families ~60° apart (`wallFamilies`), line k at `lineOffset` (9–14 km
+  apart), 500 m panels (`panelAt`: height 3,000 ± 400 wander, buttress every 4th, seeded gate 7 %, breach 1.2 %,
+  junction cut + tower centre), `panelsInRect` (f,k,p triples), `junctionsInRect`, `wallGatesInRect` (for R01),
+  ground helpers for the def (`wallLineDist`, `trenchCut` midway trenches, `gridBlock` plateaus 60–240 m / reservoirs
+  on family 0's 2.4 km grid), `ARCOLOGY` dims + `ARCOLOGY_PROXY` 6 km. Def giants: rule 0 replaced in place
+  (`megaSlab`, shatter 150k), late `megaSlabWide` (float 5–40 m: hums), late `megaArcology` / `megaArcologyTall` =
+  far PROXIES (`proxyHide` 6 km, `ruinable`, collider/breaks none). Road style `{ id: 'mega', … }` (R02 data).
+  Live `src/features/biome-mega/` (feature `mega` = `ctx.features.mega`, postVehicle order 8, config `MC`):
+  - `walls.ts` WallSystem: active while `biomeWeightNear('mega', 30 km)`; sliced 'mega' task scan (panels ≤ 5 km
+    first, then the view = W04 horizon clamped 30–90 km, low 18 km), recs Map keyed `f.k.p` (biome check margin-cached
+    along lines, ground = 3 × `baseHeight`, y0 = min − 40). ONE InstancedMesh (unit boxes, `aSlab` = kind / crack /
+    seed / lit) for panels (≤ 12 km one by one, 2 km groups ≤ 30 km, 4 km beyond), stumps (3 jagged steps at a breach /
+    biome end), buttresses, crenellations + antenna forests + gate hazard frames (≤ 3.2 km), junction towers, fallen
+    slabs + stumps + rubble. Translations relative to an ABSOLUTE anchor (mesh at anchor − offset: shift-free).
+    Colliders (≤ 1.5 km, ≤ 60) + one D01 handle per standing panel (hp ∞, own HP 300k, base hits ×1.6, neighbours
+    30 %); falls queued from D01 callbacks (`toFall`) and started in update. Fall = scripted angle (25 s, 0.25 linear +
+    0.75 exponential), kinematic body on the pivot (base edge on the fall side), lands as a lying slab collider.
+    Road gates: `isOnHighway` sampled along near panels' base lines (8 m) → extra gate holes (rate-limited per panel).
+  - `sirens.ts`: beacons = ONE Points (≤ 48k, along-line phase so no seams, depth squash, pixel floor), 4 chase slots
+    (`uChase` lineId / t0 / start / w) racing 2 km/s for 14 km; horns per buttress every 2 km scheduled at
+    (front time + distance / 343) through WebAudio; searchlights = ONE additive instanced cone draw (≤ 8, low 2) on the
+    nearest buttress tops, sweeping at night, tracking the falling top edge on a breach.
+  - `material.ts`: ONE MeshStandard patch for walls / arcologies / crawlers (kinds 0 panel · 1 buttress · 2 tower ·
+    3 metal · 4 hazard · 5 rubble · 6 machine steel; windows on 40 m bands, pour lines, joints, cracks, haze + uTSquash
+    like S01). `crawler.ts`: 5 km lattice (salt 7200), ≤ 14 km drawn as 2 instanced draws (boxes + cylinders), wake =
+    shudder 3 s → 150 m kinematic move 18 s (sparks, rust plates, D01 impact ahead) → boom collapse 3.2 s → whine →
+    F01 huge 150 m + fuelFire, burnt hulk persists (`woken`). `arcology.ts`: near arcologies from `giants.near` (yaw =
+    hash2(seed, cell, 4000 + rule + 106), scale = height / ARCOLOGY.height), drawn only within 6 km of the CAMERA (W04's
+    proxy beyond: no overlap), tiers pancake (12 % in 1.6 s, 1.1 s apart upward, 60 % chance per tier downward), dust
+    curtains, D01 parts per tier (200k each), `planeImpact` inside a tier → collapse, `giants.markRuin` when done.
+    `sound.ts`: horns, klaxon, grind, whine, hovering-monolith hum loop.
+  - Show (index.ts): fall start = base dust, groan, director request on a proxy riding the top edge, toast; top edge
+    > 343 m/s → `sonicBoom` event + crack; landing = 8 dust impacts + rolling dust wall along ±d, D01 crush along the
+    slab, F02 'huge', `collapse.impact`, `bigMoment`, delayed shake, slow-mo < 5 km, neighbours hurt 30 % (dominoes).
+  - Commands: `mega [status|go|restore]`, `wall go [air|gate|tower]`, `panel drop [nearest] [toward]` (= `wallpanel` /
+    `breach`; **T4 hook in T1's src/agent/Agent.ts** built-in `panel` case forwards non on/off words), `crawler
+    go|wake|list`, `arcology go|collapse [tier N]`, `monolith go`; agent state key **`wastes`** ('mega' = T7's mega
+    ships); places mega.long-wall / wall-gate / junction-tower / dead-crawler; target words wall / panel / crawler; god
+    items Chaos → Megastructure wastes; Codex B19; fragment B19.md; `?megatest`.
+  - The one B19 smoke run (`--params megatest --scenario idle --seconds 150`, medium): no page / shader errors, 64 draws;
+    the shot shows a wall with its slot windows + pour lines and a crawler (yellow steel + boom) in the haze. `panel`
+    still hit the built-in then (fixed after: the Agent.ts hook), so the fall / sirens / arcology pancake / crawler wake
+    are UNVERIFIED in a browser (re-read before changing them).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -798,7 +844,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `meteors.sfx` roar of slides with a proper rumble loop. E04: `eruption.tsunami()` already prefers `tsunami.spawn`.
 - B17: R02 roads routed through the cages (T5) still open. Toll-gate placement calls `corridorsInRect` on the main
   thread (one 2.2 km cell per ctx.tasks call): if `perf hitches` names `bones` on arrival, move it to a worker.
-- B19 / B26 defs carry W04's giant rules since W04-b (`giants: [GIANT_RULES.monolith | neonTitan]`; B17 now has its own three skeleton rules,
+- B26's def carries W04's giant rule since W04-b (`giants: [GIANT_RULES.neonTitan]`; B19 replaced its monolith rule in place; B17 now has its own three skeleton rules,
   src/terrain/giants/models.ts): when building those biomes, keep them, replace them with own rules, or set
   `giants: []` (the B16 pattern) if the biome draws its own giants. W04 does fell / dominoes / shatter / D01 /
   colliders for rule giants; `registerGiantModel(key, model)` adds a model; `giantCandidates(biomeKey, minX, minZ,
@@ -806,6 +852,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   around rule giants (B16 uses its own `titanGround` instead). W04 × B16 dominoes both ways live in T3's
   src/features/giants/titans.ts (never add a W04 rule to B16). E01 calderas / E05 slide mounds / E09 moonfall:
   cut W06 modifiers (see the gotcha).
+- B19 follow-ups: W04 `shape: 'wall'` NOT built (the walls are our own instancing; the W04 far band never sees them:
+  W04's horizon ring / haze could adopt them). R01 (T5) should route roads through `wallGatesInRect` (we cut road
+  gates where highways already cross, so nothing is blocked today). D07 (T6) charges only know D02 buildings: wall
+  panels / arcology tiers have D01 handles (owner = WallSystem / Arcologies) a charge could hit through `damage.apply({
+  target })`. F11 ambience bed 'concreteWind' / 'lowDrone' and F14 'brutal-drone' are data only. Arcology / crawler /
+  monolith far LOD at night: W04 glow points only. `scripts/scenarios/b19.mjs` skipped (user rule).
 - B16: the whole-tree fell stays ours (scars must be planned before the landing; D03 lands blocks with jitter). The
   cuts are D03's. Unverified in a browser (user rule: no smoke): the band seams / heartwood caps, the stump drop
   (≈ the broken band's height, ~4 s) and the lean-on-stump landing. Landmark pieces (lmWreck) could move to D03 too.
