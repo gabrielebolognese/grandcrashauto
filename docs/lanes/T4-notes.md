@@ -4,6 +4,19 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **F13 Earthquakes & sinkholes** — `src/features/quake/` (feature `quake`, preVehicle). `Quake.ts` QuakeSystem
+  (phases P/S/tail, a = 0.4 g·10^(0.5(M−7))/(1+d/2 km); nearest ≤ 20/40/60 dynamic bodies round the PLAYER rescanned
+  every 0.5 s, oscillating shoves + jolts in fixedUpdate; D01 'shake' every 0.5 s (glass, D02 chunks, E05 slides react);
+  weak lots → `cityDamage.collapse` one per 1.5 s; liquefaction = parked/prop bodies set kinematic + lowered, R releases;
+  aftershocks / surprise sinkhole via a pending queue; emits `quake`, `heavy.quake` (parking alarms + E05), `bigMoment`,
+  F02 shockwave). `Fault.ts` (one ribbon mesh per crack revealed by draw range, segments ordered by distance from the
+  epicentre; effects per point passed; W06 trenches outside flat zones; geysers in the fx main pool). `Sinkhole.ts`
+  (fake pit = InstancedMesh void discs, noOriginShift + matrices from ABSOLUTE; swallowed bodies lose G.WORLD in their
+  collider filters, originals kept in Float64Arrays; 25 m down → setEnabled(false), the player → requestReset; real W06
+  bowl on open unpaved terrain, 6 crater cuts summing to 0.45 r). `sound.ts` own rumble bed + F11 `cineGround` tear/crunch.
+  Hooks: T2 `CameraRig.vibrate(amount, s)` (+ optional `ICameraRig.vibrate`), T6 `PlayerVehicle.groundless(on)` (+
+  optional `IPlayerVehicle.groundless`; reset() clears it). Chaos: overrides catalog's 'quake' (imports catalog first),
+  adds 'sinkhole' (road, minLevel 2).
 - **O03 Easter-egg islands** — `src/features/eggs/` (feature `eggs`, postVehicle order 4, ids ['O03']).
   - Pure placement + island masks: T4 hook section "O03 · egg slots" in T3's `src/terrain/gen/islands.ts` (`EggSite`,
     `eggSlots(seed)` = the 8: slot k at 9 + 3.5·k km on a seeded bearing, spiral-snapped (500 m steps, ≤ 10 km) to sea
@@ -1192,6 +1205,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- F13 follow-ups: `scripts/scenarios/f13.mjs` skipped (user rule); unverified in a browser (shove strength `bodyK`,
+  camera `camK`, D01 `dmgK` calibration vs D02 overkill 1400). Not built: the swallowed bus (wait for an R04 bus on a
+  giant road sinkhole), tower sway / D03 lean, F02 foliage shake, ragdolls (C03 verlet) are only knocked, not pulled
+  into the pit; fake pits read as a black disc (no pit walls).
 
 - E06 follow-ups: B08 `iceCliffsInRect` (replace the lattice in gen.ts, TODO(E06/B08)); `scripts/scenarios/e06.mjs`
   skipped (user rule); crash ≥ 50 MJ is only the accumulated D01 damage (no own crash energy); cells/bergs ignore

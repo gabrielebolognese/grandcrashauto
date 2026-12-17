@@ -42,7 +42,7 @@ export const QC = defineFeatureConfig('quake', {
   /** Buildings: D01 'shake' every dmgS s within dmgR m; damage = dmgK · a² · env. */
   dmgS: 0.5,
   dmgR: 650,
-  dmgK: 42,
+  dmgK: 24,
   /** Weak buildings that fall per quake (by magnitude: M ≥ 6 → collapses[M − 6]), at a ≥ collapseG, ≥ collapseGap s apart. */
   collapses: [1, 3, 6, 10] as [number, number, number, number],
   collapseG: 0.3,
