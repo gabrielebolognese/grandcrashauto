@@ -3,6 +3,7 @@ import { countryEdgeDesc, countryEdgesNearRect, nodeAny } from './country';
 import { gateNode, spurEdgeDesc, spursNearRect } from './spurs';
 import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode } from './narrows';
 import { causewayEdgeDesc, causewayEdgesNearRect, causewayNode, isCausewayKey } from './causeways';
+import { isPassKey, passEdgeDesc, passEdgesNearRect, passNode } from './pass';
 // R01-c: structure-site gates (S01 / W05 sitesInRect) register as a spur source in every thread that builds the net
 import './siteGates';
 // ASK-T4 (B19): the seeded great-wall gates are spur-gate pairs (a through road per gate)
@@ -31,6 +32,7 @@ export function isMinorKey(key: string): boolean {
 export function edgeDescAny(key: string): EdgeDesc | null {
   if (isNarrowsBridgeKey(key)) return narrowsEdgeDesc(key);
   if (isCausewayKey(key)) return causewayEdgeDesc(key);
+  if (isPassKey(key)) return passEdgeDesc(key); // T5-N09
   if (key.startsWith('g:')) return spurEdgeDesc(key);
   if (isMinorKey(key)) return countryEdgeDesc(key);
   return edgeDesc(key);
@@ -38,7 +40,7 @@ export function edgeDescAny(key: string): EdgeDesc | null {
 
 /** Any network node: highway, country junction, site gate or Narrows bridgehead. */
 export function nodeAnyNet(key: string): MNode | null {
-  return key.startsWith('g:') ? gateNode(key) ?? narrowsNode(key) ?? causewayNode(key) : nodeAny(key);
+  return key.startsWith('g:') ? gateNode(key) ?? narrowsNode(key) ?? causewayNode(key) ?? passNode(key) : nodeAny(key);
 }
 
 export interface NetQuery {
@@ -74,6 +76,7 @@ export function allEdgesNearRect(minX: number, minZ: number, maxX: number, maxZ:
       add('spurs', () => spursNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
       add('narrows', () => narrowsEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
       add('causeways', () => causewayEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known));
+      add('passes', () => passEdgesNearRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, !!q?.known)); // T5-N09
     }
   }
   return out;

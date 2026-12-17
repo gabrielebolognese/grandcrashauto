@@ -7,6 +7,7 @@ import { H, WATER, checkSeed, onSeedChange, roadStyleAt, sampleStats, waterLevel
 import { PARK, placeFeaturesGen, type Features } from './features';
 import { planGen, planHull, type PlanOut } from './plan';
 import { len2 } from '../../core/math';
+import { PASS_HOOK } from './passHook';
 
 /**
  * Edge routing (PURE, worker-safe, ABSOLUTE coordinates). For one macro edge:
@@ -174,6 +175,8 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   const calls0 = sampleStats.calls;
   const d = edgeDescAny(key);
   if (!d) return null;
+  // T5-N09: a Switchback Pass is a forced polyline (the hairpin ladder): no plan, no profile, no structures
+  if (d.ref.pass) return PASS_HOOK.route ? yield* PASS_HOOK.route(key, d) : null;
   const C = cfg();
   const CC = CONFIG.highway.country;
   const minor = isMinor(d.ref.cls);
@@ -515,7 +518,7 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   return route;
 }
 
-function buildSegments(r: EdgeRoute): void {
+export function buildSegments(r: EdgeRoute): void {
   const segs: number[] = [];
   const hwPave = halfPavedMax(r.lanes, r.cls);
   const hwMain = hwPave + 2.2;
@@ -650,7 +653,9 @@ export function routeHull(key: string): Float64Array | null {
   let h: Float64Array | null = null;
   try {
     const d = edgeDescAny(key);
-    if (d) h = Float64Array.from(planHull(d, HULL_MARGIN, HULL_TMP));
+    const pb = d?.ref.pass; // T5-N09: a pass's bbox comes with its edge (the ladder is nowhere near the a → b chord)
+    if (pb) h = Float64Array.of(pb.minX - 60, pb.minZ - 60, pb.maxX + 60, pb.maxZ + 60);
+    else if (d) h = Float64Array.from(planHull(d, HULL_MARGIN, HULL_TMP));
   } catch {
     h = null;
   }

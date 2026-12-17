@@ -18,6 +18,7 @@ import { GeoBuf, rgb } from './build/GeoBuf';
 import { NetClient, type NetCellKind } from './NetClient';
 import { SITE_CELL, siteGateCellKnown, siteGatesOn } from './net/siteGates';
 import { causewayCellKnown, causewayCellSize, causewayEdgesNearRect } from './net/causeways';
+import { PASS_CELL, passCellKnown, passEdgesNearRect, passOfRoute } from './net/pass';
 import { NEON_KIND_TUBE, NEON_MINOR, isNeonStyle, mixHex, roadStyle } from './style/styles';
 import type { SurfaceMaterial } from '../core/Physics';
 import { NeonRoadFx, initNeonRoadUniforms, neonWarmGeometry } from './style/neonMaterial';
@@ -609,6 +610,12 @@ export class Highways implements IHighways {
     if (C.causeway?.on && CR > 0 && CONFIG.terrain.islands.on) {
       this.requestCells('causeways', causewayCellSize(), causewayCellKnown, fx, fz, C.causeway.radius);
       for (const e of causewayEdgesNearRect(fx - CR, fz - CR, fx + CR, fz + CR, true)) this.wantRoute(e.key, e.a, e.b, 150);
+    }
+    // T5-N09 · Switchback Passes: the worker computes the pass cells around you (highway routes + the hairpin ladder);
+    // the pass edge is routed within the country radius (its feet are spur gates: the access roads come with the spurs)
+    if (C.pass?.on && CR > 0) {
+      this.requestCells('passes', PASS_CELL, passCellKnown, fx, fz, C.pass.radius);
+      for (const e of passEdgesNearRect(fx - CR, fz - CR, fx + CR, fz + CR, true)) this.wantRoute(e.key, e.a, e.b, 120);
     }
     const cScanD = len2(fx - this.cScanAt.x, fz - this.cScanAt.z);
     if (this.cScanJob && cScanD > 1500) {
@@ -2125,6 +2132,12 @@ export class Highways implements IHighways {
     if (sky) {
       const sMid = r.pylons.length === 2 ? (r.pylons[0] + r.pylons[1]) / 2 : r.L / 2;
       this.addPoi(`hw-narrows-${sky.id}`, `${sky.name} Bridge`, '🌉', r, sMid, laneStart(r.cls) + 0.5 * laneWOf(r.cls), 1);
+    }
+    // T5-N09: a Switchback Pass's col (name + altitude)
+    const pz = r.desc.ref.pass;
+    if (pz) {
+      const pp = passOfRoute(r);
+      if (pp) this.addPoi(`hw-pass-${pz.id}`, `${pz.name} · ${Math.round(pz.alt)} m`, '⛰️', r, pp.summitS, 1.7, 1);
     }
     for (const m of r.features.megas) this.addPoi(`hw-jump-${r.key}`, 'Mega Jump', '🚀', r, m.sA + m.side * 10, m.laneL, m.side);
     for (const rs of r.features.rest) {

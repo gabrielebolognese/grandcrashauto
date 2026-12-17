@@ -12,6 +12,8 @@ const POPUPS: Record<string, { text: string; cls: string } | undefined> = {
   // T5 hook (T5-N06-b): Viaduct Works stunts (feature works emits them)
   outran: { text: 'Outran the collapse!', cls: 'coral' },
   gapJump: { text: 'Cleared the gap!', cls: 'mint' },
+  // T5 hook (T5-N09): Switchback Pass tumble down the stacked legs (feature pass emits it)
+  switchback: { text: 'Switchback tumble!', cls: 'coral' },
 };
 
 /**

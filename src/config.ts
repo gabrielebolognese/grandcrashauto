@@ -2310,6 +2310,10 @@ export const CONFIG = {
     // maxGap of the mainland shore gets a straight causeway with this chance (seeded per island): a low trestle deck
     // `deck` m over the water with a humpback navigation arch `hump` m high (flat top ± humpHalf) over the middle
     causeway: { on: true, chance: 0.3, maxGap: 1500, deck: 4.5, hump: 17, humpHalf: 35, radius: 9000 },
+    // T5-N09 · Switchback Passes (src/highway/net/pass.ts): the old road over a long mountain tunnel (≥ minTunnel m,
+    // ridge ≥ minRidge m over the chord ends), seeded per highway edge with `probability`, ≥ spacing m apart; the
+    // main thread asks its worker for pass cells within `radius` (placement lives here: the workers get this section)
+    pass: { on: true, probability: 0.4, minTunnel: 900, minRidge: 250, spacing: 6000, radius: 9000, grade: 0.085, maxLegs: 18 },
     narrows: {
       on: true,
       radius: 7000, // m around the focus the main thread asks its worker for Narrows cells

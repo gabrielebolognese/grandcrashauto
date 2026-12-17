@@ -3,6 +3,7 @@ import { reportError } from '../core/debugOverlay';
 import { narrowsCellCompute, primeNarrowsCell, type NarrowsCrossing } from './net/narrows';
 import { primeSiteGateCell, siteGateCellCompute } from './net/siteGates';
 import { causewayCellCompute, primeCausewayCell, type Causeway } from './net/causeways';
+import { passCellCompute, primePassCell, type Pass } from './net/pass';
 import type { SpurGate } from './net/spurs';
 import { airportSiteAtCell, primeAirportCell, type AirportSite } from '../features/airports/gen';
 import { peekRoute, storeRoute, type EdgeRoute } from './net/route';
@@ -12,7 +13,7 @@ import { peekRoute, storeRoute, type EdgeRoute } from './net/route';
  * an S02 airport lattice cell (9 km): country junctions keep off airport pads, and placing a cell costs 3–15 ms, so the
  * streamer has the worker place the cells around it before its jobs need them.
  */
-export type NetCellKind = 'narrows' | 'sites' | 'airport' | 'causeways';
+export type NetCellKind = 'narrows' | 'sites' | 'airport' | 'causeways' | 'passes';
 
 /**
  * R01-b · main-thread side of the road-network discovery worker (netWorker.ts): ≤ 2 cells in flight (Narrows cells
@@ -82,6 +83,7 @@ export class NetClient {
         if (kind === 'narrows') narrowsCellCompute(i, j);
         else if (kind === 'sites') siteGateCellCompute(i, j);
         else if (kind === 'causeways') causewayCellCompute(i, j);
+        else if (kind === 'passes') passCellCompute(i, j);
         else airportSiteAtCell(i, j);
         this.stats.mainThread++;
       } catch (err) {
@@ -89,6 +91,7 @@ export class NetClient {
         if (kind === 'narrows') primeNarrowsCell(i, j, [], CONFIG.game.seed);
         else if (kind === 'sites') primeSiteGateCell(i, j, [], CONFIG.game.seed);
         else if (kind === 'causeways') primeCausewayCell(i, j, null, CONFIG.game.seed);
+        else if (kind === 'passes') primePassCell(i, j, [], CONFIG.game.seed);
         else primeAirportCell(i, j, null, CONFIG.game.seed);
       }
       this.onCell(kind, i, j);
@@ -161,7 +164,7 @@ export class NetClient {
       this.handleRoute(m as unknown as { type: string; id: number; key?: string; route?: EdgeRoute | null; seed: number });
       return;
     }
-    if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport' && m.type !== 'causeways')) return;
+    if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport' && m.type !== 'causeways' && m.type !== 'passes')) return;
     const kind: NetCellKind = m.type;
     this.lastReply = performance.now();
     this.timeouts = 0; // T1 hook (HEALTH-726): answering again = not stuck
@@ -189,6 +192,7 @@ export class NetClient {
     }
     const arr = Array.isArray(list) ? list : [];
     if (kind === 'narrows') primeNarrowsCell(m.i, m.j, arr as NarrowsCrossing[], m.seed);
+    else if (kind === 'passes') primePassCell(m.i, m.j, arr as Pass[], m.seed); // T5-N09
     else {
       primeSiteGateCell(m.i, m.j, arr as SpurGate[], m.seed);
       this.stats.sites += arr.length;

@@ -2,6 +2,7 @@ import { CONFIG } from '../config';
 import { narrowsCellCompute } from './net/narrows';
 import { siteGateCellCompute } from './net/siteGates';
 import { causewayCellCompute } from './net/causeways';
+import { passCellCompute } from './net/pass';
 import { airportSiteAtCell } from '../features/airports/gen';
 import { allEdgesNearRect } from './net/net';
 import { getRoute, routeMayMeet } from './net/route';
@@ -18,7 +19,7 @@ import { getRoute, routeMayMeet } from './net/route';
 
 type Msg =
   | { type: 'init'; seed: number; config: { world?: unknown; terrain?: unknown; highway?: unknown } }
-  | { type: 'narrows' | 'sites' | 'airport' | 'causeways'; i: number; j: number; seed: number }
+  | { type: 'narrows' | 'sites' | 'airport' | 'causeways' | 'passes'; i: number; j: number; seed: number }
   | { type: 'routes'; id: number; rect: [number, number, number, number]; seed: number };
 
 const scope = self as unknown as {
@@ -50,7 +51,7 @@ scope.onmessage = (e) => {
     routesRect(m.id, m.rect, m.seed);
     return;
   }
-  if (m.type === 'narrows' || m.type === 'sites' || m.type === 'airport' || m.type === 'causeways') {
+  if (m.type === 'narrows' || m.type === 'sites' || m.type === 'airport' || m.type === 'causeways' || m.type === 'passes') {
     if (CONFIG.game.seed !== m.seed) CONFIG.game.seed = m.seed; // the net caches drop on a seed change
     const t0 = performance.now();
     let list: unknown = [];
@@ -58,7 +59,8 @@ scope.onmessage = (e) => {
     try {
       // (Z02 'airport': an S02 lattice cell's site or null, primed into the main thread's memo)
       // (ASK-T3 'causeways': an O02 island cell's causeway or null)
-      list = m.type === 'narrows' ? narrowsCellCompute(m.i, m.j) : m.type === 'sites' ? siteGateCellCompute(m.i, m.j) : m.type === 'causeways' ? causewayCellCompute(m.i, m.j) : airportSiteAtCell(m.i, m.j);
+      // (T5-N09 'passes': a pass cell's Switchback Passes, highway routes included)
+      list = m.type === 'passes' ? passCellCompute(m.i, m.j) : m.type === 'narrows' ? narrowsCellCompute(m.i, m.j) : m.type === 'sites' ? siteGateCellCompute(m.i, m.j) : m.type === 'causeways' ? causewayCellCompute(m.i, m.j) : airportSiteAtCell(m.i, m.j);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }

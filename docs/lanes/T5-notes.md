@@ -1081,6 +1081,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     drawn rotated +90° (canvas x = round the drum = screen up on the front face).
   - Strip commands call `ready()`: a pending near build is flushed on the spot (teleport → command right away).
 
+- **T5-N09 Switchback Pass** (pure `src/highway/net/pass.ts` + `passHook.ts`, feature `pass` in `src/features/pass/`, slot postVehicle order 12):
+  - Placement per lattice highway edge: `candidate` (seeded `CONFIG.highway.pass.probability` 0.4 + chord ridge ≥ minRidge
+    250 over the nodes, memo) → `realCandidate` (its route has a tunnel ≥ 900 m, ≥ 200 m from the ends; routes it) →
+    `winner` (no stronger REAL candidate within `spacing` 6 km). Placement config lives in CONFIG.highway.pass (workers
+    get that section), the runtime one in CONFIG.features.pass. Probe: `.smoke/r01b/pass.ts` (bundle with build.mjs):
+    4 passes within ~30 km of home (nearest ~8.6 km, (7951, −3203)), 13–34 hairpins, cells ~30 ms avg in node.
+  - `buildPassGen(e, route)`: col = lowest ridge (max H along the tunnel axis, ±1.5 km lateral, + 0.06·|l|); foot gates
+    250 m (else 190/320/140/400) outside each portal, hwHalf + 42 m beside the highway on the col's side; per face
+    `planFace`: frame O (70 m + 140·|c·u| past the portal) → C, averaged face profile (5 points across the ladder) running
+    max, leg k at height yK0 + V(k + ½) placed where the profile reaches it (spacing ≥ 2r), last half leg ends ~Ll/4 + 40 m
+    of road below the col. Corners (hairpin = two 90° corners, tags 1/3) → `fillet()` (straights + arcs, radii clamped)
+    → heights by weighted arc length between controls (hairpin arcs weight 0.3 = flattening) → uniform resample ~3 m.
+    Rejects: water under the line, any sample within hwHalf + 14 m of an open highway sample (|dy| < 16).
+  - Network: edge `g:pass.<id>.a>g:pass.<id>.b` (cls country, forced, `EdgeRef.pass` with bbox), feet = spur gates
+    (cls country → spurs join them, traffic runs). net.ts dispatch + allEdgesNearRect 'passes'; route.ts `PASS_HOOK.route`
+    (no plan / profile: K_BRIDGE where y − g > 8 m ≥ 30 m runs, else K_ROAD; car park + runaway ramps appended to segs);
+    routeHull uses the EdgeRef bbox. netWorker / NetClient kind 'passes' (PASS_CELL 4096, passes keyed by the edge
+    chord midpoint's cell), Highways.refresh requests cells within `pass.radius` 9 km and routes pass edges within CR;
+    POI `hw-pass-<id>` (name · altitude). chunkBuild: no guard posts on pass routes (chevrons on the hairpins stay).
+  - Feature: `Site.ts` (parapets = instanced 2.5 m blocks, 10 m panels = one cuboid collider each (ctx.colliders, tag
+    data {pass, panel}), galleries/slabs = one instanced unit-box mesh, nets = one merged mesh rebuilt on release, static
+    merged dressing, hut roof + mast own meshes, signs = one canvas atlas per site, barrels instanced), `Rocks.ts`
+    (analytic, ≤ 120 moving, settle → cuboid collider when on a road (≤ 40)), `Runaway.ts` (own trucks: kinematic
+    crawlers near you, dynamic runaways with a min-combined 0.02 friction box + our tyre model; logs = capsule bodies
+    tracked by the budget; mounds), `echo.ts` (synth echoes on the game AudioContext), `PassSystem.ts` (1 Hz scan of
+    `passesKnownNear`, sites built sliced within 1.8 km, damage.hit → own hp on panels / pieces / slabs / anchors / hut /
+    mast, impact → panel burst > 9 m/s, tumble tracker → chip + slow-mo + `stunt` kind 'switchback' (events.ts + Stunts.ts
+    POPUPS hooks), go / goFar (sliced main-thread `passCellGen` search ±37 km → teleport exact)), `playables.ts` (fleet
+    defs `passbus` / `passlogger`, specials 'pass.bus' / 'pass.logs', registered in PassSystem.init).
 - **Teleport route pre-fill (ASK-T1-mxrc7rbt, Z09-o)**: `highways.early(ax, az, r)` (ABSOLUTE, IHighways optional;
   T1's `ctx.streaming.early` calls it at cover-opaque) fills route.ts's cache for the 256 m corridor cells within r
   (+ CARVE_MARGIN) WITHOUT re-focusing. netWorker `'routes'` {id, rect} routes every highway + country edge meeting

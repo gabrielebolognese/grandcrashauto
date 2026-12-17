@@ -2642,6 +2642,7 @@ export class ChunkBuilder {
     const r = this.r, g = this.out.main;
     const step = Math.max(1, Math.round(24 / r.ds));
     const town = townWindowForRoute(r); // S05: no guard posts / chevrons on a main street (sidewalks, parked cars)
+    const pass = !!r.desc.ref.pass; // T5-N09: stone parapets (feature pass) instead of posts; the hairpin chevrons stay
     for (let i = this.i0; i < this.i1; i++) {
       if (i % step !== 0 || r.kind[i] !== K_ROAD) continue;
       const s = this.sOf(i);
@@ -2649,6 +2650,7 @@ export class ChunkBuilder {
       if (town && s > town[0] - 24 && s < town[1] + 24) continue;
       const fx = r.tx[i], fz = r.tz[i];
       for (const side of [1, -1]) {
+        if (pass) break;
         if (this.laybyAt(s, side) || this.parkAt(s, side)) continue; // R05: open frontage of a stunt park
         this.pt(i, side * (this.hw + 0.45), 0.5, this.t3, 0);
         // R02: the style's roadside marker

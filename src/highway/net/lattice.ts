@@ -72,6 +72,8 @@ export interface EdgeRef {
   vista?: { x: number; z: number };
   /** ASK-T3 (O02) · island causeway (causeways.ts): low trestle deck + a humpback navigation arch over the middle */
   causeway?: { id: string; name: string; island: string; gap: number };
+  /** T5-N09 · Switchback Pass (pass.ts): a forced hairpin-ladder route over a highway tunnel; bbox ABSOLUTE */
+  pass?: { id: string; name: string; alt: number; minX: number; minZ: number; maxX: number; maxZ: number };
 }
 
 /** How an edge leaves a node. */
