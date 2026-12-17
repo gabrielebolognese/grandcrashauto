@@ -5,6 +5,8 @@ import { GLSL_ENV_PARS, GLSL_OUTPUT, envUniforms } from './shaders';
 import { makeWaterTexture } from './textures';
 import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from './waterColors';
 import { len2 } from '../../core/math';
+import { BIOLUM_UNIFORMS, GLSL_BIOLUM } from './biolum';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -220,6 +222,7 @@ const FRAG = /* glsl */ `
 #define MAX_WAVES ${MAX_WAVES}
 ${GLSL_ENV_PARS}
 ${GLSL_SEABED}
+${GLSL_BIOLUM}
 uniform vec4 uWaveA[MAX_WAVES];
 uniform vec4 uWaveB[MAX_WAVES];
 uniform int uFragWaves;
@@ -376,6 +379,12 @@ void main() {
     haze = max(haze, smoothstep(uOcean.y, uOcean.z, dist));
   }
   col = envHaze(col, -V, haze);
+  // F18 · bioluminescence: wakes, splashes, rings, rain sparkle, the leviathan (glow carries through the haze at 50 %)
+  if (uBiolum > 0.001) {
+    vec3 bio = bioEmission(xz, foam, caps, depth) * step(0.0, depth + 0.3);
+    col += bio * (1.0 - 0.5 * haze);
+    alpha = max(alpha, min(0.9, dot(bio, vec3(0.3, 0.55, 0.15)) * 1.5) * smoothstep(0.0, 0.3, depth));
+  }
   alpha = mix(alpha, 1.0, haze);
   alpha *= edgeA;
   // No water at all over land that sits at / just above the water level (no fresnel or haze veil on flat ground).
@@ -614,6 +623,8 @@ export class Ocean {
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uWaterGlow: { value: new THREE.Color(0, 0, 0) },
         uGlowRip: WATER_RIPPLES,
+        ...BIOLUM_UNIFORMS, // F18
+        uRain: GLOBAL_UNIFORMS.uRain,
         // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)
         uTSquash: HORIZON_UNIFORMS.uTSquash,
         uTHaze: HORIZON_UNIFORMS.uTHaze,

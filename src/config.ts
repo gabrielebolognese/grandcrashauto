@@ -202,7 +202,7 @@ export const CONFIG = {
       // O01 · seas, lakes & rivers
       activeRadius: 3000, // m: the ocean grid moves to the body under / nearest the camera within this (seas first)
       lakeWaves: 0.45, // wave amplitude on an active lake (× the sea's)
-      biolum: 0, // F18 bioluminescence: 0 = off, 1 = auto, 2 = always (reserved, F18 reads it)
+      biolum: 1, // F18 bioluminescence: 0 = off, 1 = auto (35 % of the seas of rings 1–3 at night, Neon Realm lakes), 2 = always
       biolumColor: 0x4fe0ff,
     },
     clouds: {

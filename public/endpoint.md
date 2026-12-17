@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 943 · 2026-12-17
+Endpoint version: 944 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4219,6 +4219,34 @@ Filmable scenes: "Sea of clouds" — `weather overcast; clouds deck on; fly airl
 alt 1320; cam chase; wait 20` (through the grey, out into the sun, skimming the white floor with a wake). "Punch-out"
 — `weather fewclouds; fly viper agl 700 speed 160; cam chase; wait 20` (aim at a cumulus: wisps, whiteout, burst out,
 tunnel). "Into the storm" — `clouds cell here; fly prop agl 900; cam hood; wait 25`.
+
+### F18 · Bioluminescent seas
+
+What it is: **at night some seas come alive** (automatic: about a third of the seas in rings 1–3, deterministic per
+~8 km stretch of coast, and every Neon Realm lake in its district colour: pink, toxic green or cyan; `biolum on` =
+every sea and lake). The water glows electric cyan-blue where it is disturbed: breaking crests and the surf line, the
+**wake** of anything in it (a plane skimming < 3 m leaves a glowing ribbon its wingspan wide that fades over ~10 s),
+**splashes** (cars, boats, debris, people: `waterEntry`) with **glowing droplets** thrown up, **water crashes**
+(an expanding ring of light), **explosions at the surface** (a ring racing out at 25 m/s), **rain** (the whole sea
+sparkles). **Fish schools** (glowing dots) circle near you and scatter from your plane. Every 4–8 minutes, over deep
+glowing water, **the leviathan**: a 60 m whale-shaped outline of soft light glides under the surface for 40 s (a
+jumbo ditching on top of it makes it dive in a swirl of light). Daytime: no glow (except the Neon Realm, always night).
+Other features can stir it with the event `waterDisturb { position, radius, strength }`.
+
+| Command | Example / what it prints |
+|---|---|
+| `biolum` · `biolum status` | `{mode, active, intensity, stamps, rings, schools, leviathan, color}` |
+| `biolum on` · `off` · `auto` | every sea glows / none / automatic |
+| `biolum color pink` · `#ff8800` · `neon` | the glow colour (neon = default) |
+| `biolum leviathan` | a leviathan glides under the surface near you now (deep water) |
+| `biolum splash` | a splash + light ring 40 m ahead (test) |
+
+Tab → World → Bioluminescence (Glowing seas auto / always / off, Glow colour, Summon the leviathan); pad GOD → World;
+phone ☰ GOD → World.
+
+Filmable scenes: "Glowing wake" — `night; biolum on; fly prop agl 25; heading 180; wait 3; agl 2; cam chase; wait 20`.
+"Ring of light" — `night; biolum on; fly viper agl 300; bomb; cam director; wait 10` (over the sea). "Leviathan" —
+`night; biolum on; fly heli agl 40; wait 2; biolum leviathan; cam orbit; wait 30`.
 
 ### G01 · God menu
 
@@ -12435,6 +12463,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v944 · 2026-12-17:** F18: at night some seas glow where disturbed: wakes of skimming planes, splashes with glowing droplets, crash and explosion rings, rain sparkle, fish schools, and a 60 m glowing leviathan. Try 'night; biolum on; fly prop agl 25' then skim the water, or 'biolum leviathan' (Tab → World → Bioluminescence).
 
 - **v943 · 2026-12-17:** Ice shelves now have a broken, ragged seaward edge and always split into at least 24 floes. Try: glacier raise shelf; shelf collapse nearest.
 

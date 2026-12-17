@@ -12,6 +12,7 @@ import { Clouds } from './Clouds';
 import { CloudDeck } from './CloudDeck';
 import { CloudFlight } from './cloudFlight';
 import { Spectacle } from './spectacle/Spectacle';
+import { Biolum } from './biolum';
 import { warmMaterials, type WarmItem } from '../../core/warm';
 import { Lightning } from './Lightning';
 import { Ocean } from './Ocean';
@@ -75,6 +76,8 @@ export class Environment implements IEnvironment {
   private flight: CloudFlight | null = null;
   // F16 (T7): sky spectacle (aurora, meteors, eclipses, rainbows, god rays, comet)
   private show: Spectacle | null = null;
+  // F18 (T7): bioluminescent seas
+  private bio: Biolum | null = null;
   private scenery: Scenery | null = null;
   private precip: Precip | null = null;
   private lightning: Lightning | null = null;
@@ -201,6 +204,10 @@ export class Environment implements IEnvironment {
   /** F16: the sky spectacle (the `aurora` / `meteors` / `eclipse` / `rainbow` / `godrays` / `comet` commands). */
   get spectacle(): Spectacle | null {
     return this.show;
+  }
+  /** F18: bioluminescent seas (the `biolum` command). */
+  get biolum(): Biolum | null {
+    return this.bio;
   }
   /** F17 → E03: is the LOCAL point inside a storm cell (× 2 strike attraction)? */
   insideStormCell(p: THREE.Vector3): boolean {
@@ -557,6 +564,31 @@ export class Environment implements IEnvironment {
       setRays: (st, x, y) => this.bloomPost?.setRays(st, x, y),
     });
     for (const o of this.show.objects) scene.add(o);
+    this.bio = new Biolum(this.ctx, {
+      get waterLevel() {
+        return env.water.level;
+      },
+      get waterId() {
+        return env.water.id;
+      },
+      get waterKind() {
+        return env.water.kind;
+      },
+      get night() {
+        return env.nightFactor;
+      },
+      get qLevel() {
+        return env.qLevel;
+      },
+      ground: (x, z) => {
+        try {
+          return env.ctx.world?.groundHeightAt(x, z) ?? 0;
+        } catch {
+          return 0;
+        }
+      },
+    });
+    scene.add(this.bio.dropMesh, this.bio.fishMesh);
 
     this.scenery = new Scenery(CONFIG.world.coast.southZ);
     scene.add(this.scenery.mesh);
@@ -626,6 +658,7 @@ export class Environment implements IEnvironment {
     if (this.deck) warm.push({ material: this.deck.material, geometry: this.deck.mesh.geometry }, { material: this.deck.wilsonMesh.material as THREE.Material });
     if (this.flight) warm.push({ material: this.flight.material, instanced: true, geometry: this.flight.mesh.geometry });
     if (this.show) warm.push({ material: this.show.meteors.material, geometry: this.show.meteors.mesh.geometry }, { material: this.show.rainbow.material });
+    if (this.bio) warm.push({ material: this.bio.dropMesh.material as THREE.Material, geometry: this.bio.dropMesh.geometry }, { material: this.bio.fishMesh.material as THREE.Material, geometry: this.bio.fishMesh.geometry });
     warmMaterials(this.ctx, warm);
     try {
       this.bloomPost?.warm();
@@ -681,6 +714,13 @@ export class Environment implements IEnvironment {
     // ── O01: which water body the ocean grid shows (sea / a lake at any height); a flat world has none ──
     if (this.seabedReady && !this.flat) this.pickWater(realDt);
     this.updateWaterFx(realDt);
+    if (!this.flat) {
+      try {
+        this.bio?.update(dt, realDt); // F18
+      } catch (err) {
+        console.warn('[env] biolum failed', err);
+      }
+    }
 
     // ── camera-dependent pieces ──
     const origin = this.ctx.origin?.offset ?? this.v1.set(0, 0, 0);
@@ -1395,6 +1435,7 @@ export class Environment implements IEnvironment {
     if (this.clouds) this.clouds.mesh.visible = q.clouds;
     this.flight?.setQuality(this.qLevel);
     this.show?.setQuality(this.qLevel);
+    this.bio?.setQuality(this.qLevel);
     const wl = THREE.MathUtils.clamp(Math.round(q.weatherLevel ?? this.qLevel), 0, 2);
     this.precip?.setMax(CONFIG.env.weather.drops[wl]);
     this.particles?.setLevel(wl);
@@ -1494,6 +1535,9 @@ export class Environment implements IEnvironment {
     this.deck?.dispose();
     for (const o of this.show?.objects ?? []) o.removeFromParent();
     this.show?.dispose();
+    this.bio?.dropMesh.removeFromParent();
+    this.bio?.fishMesh.removeFromParent();
+    this.bio?.dispose();
     this.scenery?.dispose();
     this.precip?.dispose();
     this.lightning?.dispose();
