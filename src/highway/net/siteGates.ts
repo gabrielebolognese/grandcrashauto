@@ -58,10 +58,10 @@ function remember(i: number, j: number, list: SpurGate[]): SpurGate[] {
 
 let reachN = -1;
 let reachM = 0;
-/** ASK-T1 (Z09-d): ids of the types that declare a gate — the only ones placed for gates (sitesInRect `types`:
- * same sites, the overlap verdicts still ask the other types on demand; placing every type cost ~1/3 of a corridor
- * query's first touch for sites that can never have a gate). */
-let gated: string[] = [];
+/** ASK-T1 (Z09-d): the types that declare a gate, grouped by gate reach — the only ones placed for gates
+ * (sitesInRect `types`: same sites, the overlap verdicts still ask the other types on demand; placing every type
+ * cost ~1/3 of a corridor query's first touch for sites that can never have a gate). */
+let gated: { types: string[]; reach: number }[] = [];
 /** m: the farthest a declared gate lies from its site centre (cell queries pad the site rect by it). */
 function gateReach(): number {
   const T = structureTypes();
@@ -70,11 +70,29 @@ function gateReach(): number {
     reachM = 0;
     gated = [];
     for (const t of T) if (t.gate) {
-      reachM = Math.max(reachM, t.gate.dist ?? t.radius * 1.6);
-      gated.push(t.id);
+      const r = (t.gate.dist ?? t.radius * 1.6) + 80;
+      reachM = Math.max(reachM, r - 80);
+      const g = gated.find((q) => q.reach === r);
+      if (g) g.types.push(t.id);
+      else gated.push({ types: [t.id], reach: r });
     }
   }
   return reachM > 0 ? reachM + 80 : 0;
+}
+
+const GROUP: StructureSite[] = [];
+/**
+ * ASK-T1 (Z09-d) · every gated site whose gate CAN lie in the ABSOLUTE rect: each group of types padded by its own
+ * gate distance (a wonder's gate stands up to 8.3 km out, an arena's ~300 m: one global pad placed every arena and
+ * chain site of a ~23 km box for a 400 m corridor query). Appends to `out` (groups in type order).
+ */
+function gatedSitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: StructureSite[]): void {
+  gateReach();
+  for (const g of gated) {
+    sitesInRect(minX - g.reach, minZ - g.reach, maxX + g.reach, maxZ + g.reach, CONFIG.game.seed, GROUP, g.types);
+    for (const s of GROUP) out.push(s);
+  }
+  GROUP.length = 0;
 }
 
 const clean = (s: string) => s.replace(/[>,]/g, '_');
@@ -115,7 +133,8 @@ export function siteGateCellCompute(i: number, j: number): SpurGate[] {
     const x0 = i * SITE_CELL, z0 = j * SITE_CELL, x1 = x0 + SITE_CELL, z1 = z0 + SITE_CELL;
     busy++;
     try {
-      const list = sitesInRect(x0 - D, z0 - D, x1 + D, z1 + D, CONFIG.game.seed, [], gated);
+      const list: StructureSite[] = [];
+      gatedSitesInRect(x0, z0, x1, z1, list);
       for (const s of list) {
         const g = s.gate;
         if (!g || g.ax < x0 || g.ax >= x1 || g.az < z0 || g.az >= z1) continue;
@@ -184,7 +203,8 @@ function gatesInBox(minX: number, minZ: number, maxX: number, maxZ: number, out:
   if (D <= 0) return;
   busy++;
   try {
-    sitesInRect(minX - D, minZ - D, maxX + D, maxZ + D, CONFIG.game.seed, SITES, gated);
+    SITES.length = 0;
+    gatedSitesInRect(minX, minZ, maxX, maxZ, SITES);
     BOX.length = 0;
     for (const s of SITES) {
       const g = s.gate;

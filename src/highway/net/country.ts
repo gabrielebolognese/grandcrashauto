@@ -3,7 +3,7 @@ import { hash32 } from '../../core/rng';
 import { insideAirportPad } from '../../features/airports/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import {
-  chordWater, edgesNearRect, getNode, latticeRange, nearHome, nodeFrame, nodeY, otherEnd, parseIJ,
+  chordWater, edgesNearRect, edgesNearRectWhere, getNode, latticeRange, nearHome, nodeFrame, nodeY, otherEnd, parseIJ,
   type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode,
 } from './lattice';
 import { len2 } from '../../core/math';
@@ -69,9 +69,11 @@ interface Chord {
   bz: number;
 }
 
-function hwChords(x: number, z: number, R: number): Chord[] {
+/** Present highway chords near (x, z); `test` (ASK-T1 Z09-d): only chords passing it (checked before the edge's
+ * presence: lattice.edgesNearRectWhere, same chords as filtering afterwards), `first`: stop at the first. */
+function hwChords(x: number, z: number, R: number, test?: (a: MNode, b: MNode) => boolean, first = false): Chord[] {
   const out: Chord[] = [];
-  for (const e of edgesNearRect(x - R, z - R, x + R, z + R, 0)) {
+  for (const e of test ? edgesNearRectWhere(x - R, z - R, x + R, z + R, 0, test, first) : edgesNearRect(x - R, z - R, x + R, z + R, 0)) {
     const A = getNode(e.a), B = getNode(e.b);
     if (A && B) out.push({ ax: A.x, az: A.z, bx: B.x, bz: B.z });
   }
@@ -109,8 +111,10 @@ function buildCNode(key: string, seed: number): MNode | null {
   const x0 = (i + 0.5) * cell + (h01(seed, 0xc0a1, i, j) * 2 - 1) * C.jitter * cell;
   const z0 = (j + 0.5) * cell + (h01(seed, 0xc0a2, i, j) * 2 - 1) * C.jitter * cell;
   if (nearHome(x0, z0, 600)) return null;
-  const hw = hwChords(x0, z0, 2600);
   const clr = C.hwClear, R = C.lowSearch, minSea = CONFIG.highway.nodeMinSea;
+  // only chords within clr of a candidate point can reject it (candidates lie within R·√2 of x0, z0)
+  const reachHw = clr + R * Math.SQRT2 + 1;
+  const hw = hwChords(x0, z0, 2600, (A, B) => segDist(x0, z0, A.x, A.z, B.x, B.z) < reachHw);
   let best = Infinity, bx = 0, bz = 0, by = 0;
   for (let a = -2; a <= 2; a++) {
     for (let b = -2; b <= 2; b++) {
@@ -154,9 +158,8 @@ function latticeEdgeC(i0: number, j0: number, i1: number, j1: number, seed: numb
   // never straight through a highway junction (the T-links serve those)
   const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2;
   const half = len2(B.x - A.x, B.z - A.z) / 2;
-  for (const s of hwChords(mx, mz, half + 600)) {
-    if (segDist(s.ax, s.az, A.x, A.z, B.x, B.z) < 260 || segDist(s.bx, s.bz, A.x, A.z, B.x, B.z) < 260) return null;
-  }
+  const near = (P: MNode, Q: MNode) => segDist(P.x, P.z, A.x, A.z, B.x, B.z) < 260 || segDist(Q.x, Q.z, A.x, A.z, B.x, B.z) < 260;
+  if (hwChords(mx, mz, half + 600, near, true).length) return null;
   return mk(a, b, false, h01(seed, 0xc0e, i0, j0, i1, j1), water);
 }
 

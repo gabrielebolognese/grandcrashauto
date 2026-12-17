@@ -3,7 +3,7 @@ import { hash32 } from '../../core/rng';
 import type { CorridorSegment } from '../../core/genTypes';
 import { lakeLevelAt, newInfo, rawHeight, rectDist, type TerrainInfo } from '../../terrain/gen/height';
 import { climate } from '../../terrain/gen/biome';
-import { edgePresent, edgesNearRect, getNode, ij, incident, latticeRange, megaBridges } from '../../highway/net/lattice';
+import { edgesNearRectWhere } from '../../highway/net/lattice';
 import { KIND_LABEL, PROFILE, RUNWAYS, SITE_SIZE, headingOfYaw, profileY } from '../../world/gen/airportSite';
 import type { SiteProfile } from '../../world/gen/airport';
 import type { AirportKind } from '../../world/types';
@@ -379,24 +379,13 @@ function padStats(x: number, z: number, yaw: number, hl: number, hw: number, inf
 function clearOfHighways(x: number, z: number, yaw: number, hl: number, hw: number): boolean {
   const R = len2(hl, hw) + 600;
   const s = { ax: x, az: z, yaw, hl, hw };
+  // ASK-T1 (Z09-d): the chord test runs before each edge's presence (edgesNearRectWhere: same answer, the rescue
+  // rule's second ring of junctions is only built for chords near the pad)
   try {
-    const fast = clearFast(s, x - R, z - R, x + R, z + R);
-    if (fast !== null) return fast;
-  } catch {
-    /* the exact slow path below decides */
-  }
-  let edges;
-  try {
-    edges = edgesNearRect(x - R, z - R, x + R, z + R, 0);
+    return edgesNearRectWhere(x - R, z - R, x + R, z + R, 0, (A, B) => chordNearPad(s, A, B), true).length === 0;
   } catch {
     return true;
   }
-  for (const e of edges) {
-    const A = getNode(e.a), B = getNode(e.b);
-    if (!A || !B) continue;
-    if (chordNearPad(s, A, B)) return false;
-  }
-  return true;
 }
 
 /** The node-to-node chord A → B passes within 320 m of the pad (sampled every ≤ 90 m). */
@@ -408,46 +397,6 @@ function chordNearPad(s: { ax: number; az: number; yaw: number; hl: number; hw: 
     if (padDistance(s, px, pz) < 320) return true;
   }
   return false;
-}
-
-/**
- * ASK-T1 (Z09-d) · clearOfHighways without the edge-presence work for chords that are nowhere near the pad: the
- * same edge set as edgesNearRect(rect, 0) (lattice edges touching a junction of latticeRange, same pad filter) but
- * the geometry runs first and only a chord near the pad asks whether its edge is present (presence = the rescue
- * rule = the neighbours' neighbours: ~2/3 of an airport cell's placement cost on a region's first touch). Same
- * answer as the slow path; null (= use it) near the south-coast rows / the city specials / a mega-bridge.
- */
-function clearFast(s: { ax: number; az: number; yaw: number; hl: number; hw: number }, minX: number, minZ: number, maxX: number, maxZ: number): boolean | null {
-  const r = latticeRange(minX, minZ, maxX, maxZ);
-  if (r.j0 <= 1) return null; // row 0 / 1 carry the coastal-bridge, Seaview and city-north special edges
-  if (minX < 9000 && maxX > -1500 && minZ < 1500 && maxZ > -3500) return null;
-  for (const m of megaBridges()) {
-    const A = getNode(m.a), B = getNode(m.b);
-    if (!A || !B) continue;
-    const p = 1500;
-    if (Math.max(A.x, B.x) + p < minX || Math.min(A.x, B.x) - p > maxX || Math.max(A.z, B.z) + p < minZ || Math.min(A.z, B.z) - p > maxZ) continue;
-    return null;
-  }
-  const near = (aKey: string, bKey: string): boolean => {
-    const a = getNode(aKey), b = getNode(bKey);
-    if (!a || !b) return false;
-    const len = len2(b.x - a.x, b.z - a.z);
-    const pad = 0.42 * len + 900; // edgesNearRect's filter (reach 0)
-    if (Math.max(a.x, b.x) + pad < minX || Math.min(a.x, b.x) - pad > maxX) return false;
-    if (Math.max(a.z, b.z) + pad < minZ || Math.min(a.z, b.z) - pad > maxZ) return false;
-    if (!chordNearPad(s, a, b)) return false;
-    const key = `${aKey}>${bKey}`;
-    for (const e of incident(aKey)) if (e.key === key) return edgePresent(e);
-    return false; // the edge does not exist (a long water crossing)
-  };
-  for (let j = r.j0; j <= r.j1; j++)
-    for (let i = r.i0; i <= r.i1; i++) {
-      const k = ij(i, j);
-      if (!getNode(k)) continue;
-      for (const kb of megaBridges()) if (kb.a === k || kb.b === k) return null;
-      if (near(k, ij(i + 1, j)) || near(ij(i - 1, j), k) || near(k, ij(i, j + 1)) || near(ij(i, j - 1), k)) return false;
-    }
-  return true;
 }
 
 // ─────────────────────────────── external sources (O02 islands, B16 branches) ───────────────────────────────

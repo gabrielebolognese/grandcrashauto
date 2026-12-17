@@ -661,6 +661,79 @@ export function latticeRange(minX: number, minZ: number, maxX: number, maxZ: num
   };
 }
 
+/**
+ * ASK-T1 (Z09-d) · `edgesNearRect(rect, reach).filter((e) => test(nodeA, nodeB))`, EXACTLY, but the test runs before
+ * the edge's presence: presence = the rescue rule = the neighbours' neighbours (most of a cold region's lattice
+ * cost), so chords the caller doesn't care about (far from an airport pad / a country junction) never pay it.
+ * `first`: stop at the first hit (an "any" query). Order may differ from edgesNearRect. Falls back to the full
+ * query near the south-coast rows (special edges), the city exits and a mega-bridge.
+ */
+export function edgesNearRectWhere(
+  minX: number, minZ: number, maxX: number, maxZ: number, reach: number, test: (a: MNode, b: MNode) => boolean, first = false,
+): EdgeRef[] {
+  checkSeed();
+  const out: EdgeRef[] = [];
+  const x0 = minX - reach, z0 = minZ - reach, x1 = maxX + reach, z1 = maxZ + reach;
+  const r = latticeRange(x0, z0, x1, z1);
+  let slow = r.j0 <= 1 || (x0 < 9000 && x1 > -1500 && z0 < 1500 && z1 > -3500);
+  if (!slow) {
+    for (const m of megaBridges()) {
+      const A = getNode(m.a), B = getNode(m.b);
+      if (!A || !B) continue;
+      const p = reach + 1500;
+      const near = !(Math.max(A.x, B.x) + p < minX || Math.min(A.x, B.x) - p > maxX || Math.max(A.z, B.z) + p < minZ || Math.min(A.z, B.z) - p > maxZ);
+      const ia = parseIJ(m.a), ib = parseIJ(m.b);
+      const inR = (q: [number, number] | null) => !!q && q[0] >= r.i0 - 1 && q[0] <= r.i1 + 1 && q[1] >= r.j0 - 1 && q[1] <= r.j1 + 1;
+      if (near || inR(ia) || inR(ib)) slow = true;
+    }
+  }
+  if (slow) {
+    for (const e of edgesNearRect(minX, minZ, maxX, maxZ, reach)) {
+      const a = getNode(e.a), b = getNode(e.b);
+      if (a && b && test(a, b)) {
+        out.push(e);
+        if (first) break;
+      }
+    }
+    return out;
+  }
+  const done = new Set<string>();
+  // one lattice chord a → b (a = the lower / left junction, like latticeEdge): edgesNearRect's pad filter, the
+  // caller's test, then presence
+  const chord = (aKey: string, bKey: string): boolean => {
+    const key = `${aKey}>${bKey}`;
+    if (done.has(key)) return false;
+    done.add(key);
+    const a = getNode(aKey), b = getNode(bKey);
+    if (!a || !b) return false;
+    const len = len2(b.x - a.x, b.z - a.z);
+    const pad = reach + 0.42 * len + 900;
+    if (Math.max(a.x, b.x) + pad < minX || Math.min(a.x, b.x) - pad > maxX) return false;
+    if (Math.max(a.z, b.z) + pad < minZ || Math.min(a.z, b.z) - pad > maxZ) return false;
+    if (!test(a, b)) return false;
+    for (const e of incident(aKey)) if (e.key === key) {
+      if (!edgePresent(e)) return false;
+      out.push(e);
+      return true;
+    }
+    return false; // no such edge (a long water crossing)
+  };
+  for (let j = r.j0; j <= r.j1; j++)
+    for (let i = r.i0; i <= r.i1; i++) {
+      const k = ij(i, j);
+      if (!getNode(k)) continue;
+      const hit = chord(k, ij(i + 1, j));
+      if (hit && first) return out;
+      const hit2 = chord(ij(i - 1, j), k);
+      if (hit2 && first) return out;
+      const hit3 = chord(k, ij(i, j + 1));
+      if (hit3 && first) return out;
+      const hit4 = chord(ij(i, j - 1), k);
+      if (hit4 && first) return out;
+    }
+  return out;
+}
+
 /** Keys of all present edges whose endpoints' lattice cells intersect the (expanded) rectangle. */
 export function edgesNearRect(minX: number, minZ: number, maxX: number, maxZ: number, reach: number): EdgeRef[] {
   checkSeed();

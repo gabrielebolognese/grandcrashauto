@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 844 · 2026-12-17
+Endpoint version: 845 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11319,6 +11319,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v845 · 2026-12-17:** A never-visited region now carves its roads about 4x faster (landmark gates and highway clearance checks only look where they matter), so far ground teleports land sooner. Same world, same roads.
 
 - **v844 · 2026-12-17:** Hive ESCORT mode now meets SAMs and dogfight missiles homing at you up to 1.5 km out (try: become plane.viper; hive escort; sam here). LIFT mode on people grabs up to 6 and carries them dangling under the drone cloud; FIRE again lobs them at the crosshair (hive lift person).
 
