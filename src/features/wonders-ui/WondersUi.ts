@@ -76,7 +76,6 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
   lastJumbo: { id: string; name: string } | null = null;
   private pcQueue: WonderEntry | null = null;
   private pPlaces = 0;
-  private pCatalog = 0;
   private pLabels = 0;
 
   constructor(readonly ctx: GameContext) {
@@ -91,7 +90,6 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
     this.save = ctx.save.feature<WuiSave>('wondersUi', { seen: [], wrecks: {}, jet: 'viper', postcards: null });
     for (const id of this.save.data.seen ?? []) this.seen.add(id);
     this.pPlaces = ctx.perf.id('wondersUi.places');
-    this.pCatalog = ctx.perf.id('wondersUi.catalog');
     this.pLabels = ctx.perf.id('wondersUi.labels');
     this.labels.init();
     this.postcard.init();
@@ -172,15 +170,13 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
         /* providers */
       }
       perf.end(this.pPlaces);
-      if (this.refreshT <= 0) {
+      // ASK-T1-mxrd93ev: no rebuild while the warp is up / the arrival streams (the labels keep the last list), and
+      // the rebuild itself is sliced through ctx.tasks (one source per slice: 390 + 196 ms frames after an anchor)
+      if (ctx.streaming?.quiet || ctx.features.teleport?.busy || ctx.tasks.covered()) {
+        if (this.refreshT < 0.6) this.refreshT = 0.6;
+      } else if (this.refreshT <= 0) {
         this.refreshT = Math.max(0.5, WUI.refreshS);
-        perf.begin(this.pCatalog);
-        try {
-          this.catalog.refresh(Math.max(40, WUI.labelMax / 1000 + 5));
-        } catch {
-          /* sources not ready */
-        }
-        perf.end(this.pCatalog);
+        this.catalog.refreshSliced(Math.max(40, WUI.labelMax / 1000 + 5));
       }
     }
     perf.begin(this.pLabels);
@@ -413,6 +409,7 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
+    this.catalog.cancelRefresh();
     this.postcard.dispose();
     this.labels.dispose();
     this.thumbs.clearQueue();

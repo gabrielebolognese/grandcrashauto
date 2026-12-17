@@ -269,10 +269,14 @@ export class PipRenderer {
       const sw = _size.x;
       const sh = _size.y;
       // 1 · scene passes into the render targets (only the views due this frame)
+      // ASK-T1-mxrd93ev: no scene pass while a warp / fade covers the screen, the teleport is busy or an arrival
+      // streams (ctx.streaming.quiet): every new chunk's first draw in a feed was up to 783 ms of hitch frames right
+      // after the anchor. The insets keep their last image (refresh stays set: they catch up once it is calm).
+      const hold = ctx.tasks.covered() || !!ctx.streaming?.quiet || !!ctx.features.teleport?.busy;
       let anyPass = false;
       for (let i = 0; i < this.count; i++) {
         const v = this.views[i];
-        if (v.slot === 'main' || !v.refresh) continue;
+        if (hold || v.slot === 'main' || !v.refresh) continue;
         if (!anyPass) {
           anyPass = true;
           r.shadowMap.autoUpdate = false;

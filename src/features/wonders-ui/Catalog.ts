@@ -1,4 +1,5 @@
 import type { GameContext } from '../../game/contracts';
+import type { TaskHandle } from '../../core/Tasks';
 import { registry, type PlaceDef } from '../../game/registry';
 import { len2 } from '../../core/math';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
@@ -65,6 +66,8 @@ const JUMP_HOLD_MS = 3000;
 /** ASK-T1-mxr31erj: until this long after an arrival (ms) the sweep makes at most one real call per SLOW_STEP_MS. */
 const SLOW_WINDOW_MS = 10000;
 const SLOW_STEP_MS = 500;
+/** ASK-T1-mxrd93ev: terrain samples (new places without a height) per rebuild slice. */
+const PLACES_PER_STEP = 4;
 const GIANT_ICON: Record<string, string> = { titanTree: '🌳', neonTitan: '🌠', parasol: '🍄', colossus: '💎', ribGiant: '💀', sentinel: '🗿', berg: '🧊', monolith: '⬛' };
 
 export const bearingOf = (dx: number, dz: number) => Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360);
@@ -229,97 +232,195 @@ export class Catalog {
     }
   }
 
-  /** Rebuild from the sources (cheap, cached ones only: never a cold lattice scan). maxKm = the catalog radius. */
+  // ── ASK-T1-mxrd93ev: the rebuild is a staged job (one stage per ctx.tasks slice, ≤ PLACES_PER_STEP new places) ──
+  /** -1 = idle; 0 wonders · 1 giants · 2 landmarks · 3 places · 4 distances / prune / sort. */
+  private stage = -1;
+  private rKm = 60;
+  private rSt = 0;
+  private rI = 0;
+  private rFresh = 0;
+  private job: TaskHandle | null = null;
+  private pStep = -1;
+  /** A sliced rebuild is queued / running. */
+  get refreshing(): boolean {
+    return this.stage >= 0;
+  }
+
+  /** Rebuild from the sources NOW (command time). maxKm = the catalog radius. */
   refresh(maxKm = 60): void {
-    const ctx = this.ctx;
-    const f = this.focusAbs(this.f);
-    const st = ++this.stamp;
-    const R = maxKm * 1000;
-    // ── S01 wonders (exact centres) ──
-    const W = ctx.features.wonders;
-    if (W) {
+    this.beginRefresh(maxKm);
+    for (let k = 0; k < 10000 && !this.refreshStep(); k++);
+  }
+
+  /**
+   * The per-2 s rebuild, sliced through ctx.tasks (a whole rebuild right after a teleport was 390 + 196 ms frames in a
+   * fresh ring: cold lattice cells, terrain samples for the new places). No-op while one is still running.
+   */
+  refreshSliced(maxKm = 60): void {
+    if (this.stage >= 0 && this.job && !this.job.done && !this.job.cancelled) return;
+    this.beginRefresh(maxKm);
+    const perf = this.ctx.perf;
+    if (this.pStep < 0) this.pStep = perf.id('wondersUi.catalog');
+    this.job = this.ctx.tasks.enqueue('wondersUi', () => {
+      if (this.stage < 0) return true;
+      perf.begin(this.pStep);
+      let done = true;
       try {
-        for (const e of W.nearest(maxKm, undefined, true)) {
-          const s = e.site;
-          const kind = kindOf(s.type);
-          const id = `wonder-${s.key}`;
-          const live = W.live.get(s.key);
-          const ent = this.get(id, s.name, KIND_ICON[kind] ?? '🏛️', kind, KIND_LABEL[kind] ?? 'Wonder', s.ax, s.ay, s.az, S01_HEIGHT[kind] ?? 1000, id, true, st);
-          ent.state = live ? live.stateText() : 'intact';
-        }
+        done = this.refreshStep();
       } catch {
-        /* S01 off / lattice not ready */
+        this.stage = -1; // sources not ready: the next tick starts over
       }
-    }
-    // ── W04 giants ──
-    // after a jump (teleport / warp) wait ~4 s: `giants.list` generates a 9 km block on the main thread until W04's
-    // worker block arrives, and that is not G12's frame to spend
-    const jump = len2(f.x - this.lastFx, f.z - this.lastFz);
-    this.lastFx = f.x;
-    this.lastFz = f.z;
+      perf.end(this.pStep);
+      return done;
+    }, -1);
+  }
+
+  /** Drop a pending sliced rebuild (dispose). */
+  cancelRefresh(): void {
+    this.job?.cancel();
+    this.job = null;
+    this.stage = -1;
+  }
+
+  private beginRefresh(maxKm: number): void {
+    this.focusAbs(this.f);
+    this.rSt = ++this.stamp;
+    this.rKm = maxKm;
+    this.rI = 0;
+    this.rFresh = 0;
+    this.stage = 0;
+    // giants: after a jump (teleport / warp) wait ~4 s: `giants.list` generates a 9 km block on the main thread until
+    // W04's worker block arrives, and that is not G12's frame to spend
+    const jump = len2(this.f.x - this.lastFx, this.f.z - this.lastFz);
+    this.lastFx = this.f.x;
+    this.lastFz = this.f.z;
     if (jump > 1500) this.giantHold = 2;
-    const G = this.giantHold-- > 0 ? null : ctx.terrain?.giants;
-    if (G) {
-      try {
-        for (const g of G.list(12, f.x, f.z)) {
-          if (g.distance > R) continue;
-          const name = `${GIANT_NAMES[g.kind] ?? 'Giant'} ${g.id}`;
-          const ent = this.get(`giant.${g.id}`, name, GIANT_ICON[g.kind] ?? '🗿', 'giant', GIANT_NAMES[g.kind] ?? 'Giant', g.ax, g.ay, g.az, g.height, `giant ${g.id}`, true, st);
-          ent.state = g.state;
-        }
-      } catch {
-        /* W04 off */
-      }
-    }
-    // T3 hook (W05): the 40 nearest landmarks at their exact base + height (their Teleport places sit 1.6 km out)
-    const LM = ctx.features.landmarks;
-    if (LM) {
-      for (let k = 0; k < LM.live.length && k < 40; k++) {
-        const l = LM.live[k];
-        if (l.d > R) break;
-        const t = l.meta.type;
-        const ent = this.get(`lm.${l.meta.key.slice(3)}`, l.meta.name, t.icon, 'landmark', t.label, l.view.ax, l.view.ay, l.view.az, l.view.height, `landmark ${l.meta.key}`, false, st);
-        ent.state = l.view.state === 'standing' ? 'intact' : 'ruin';
-      }
-    }
-    // ── registry places of the big categories (swept one provider per frame by pumpPlaces(), every 6 s) ──
-    let fresh = 0;
-    for (const p of this.placeCache) {
-      if (len2(p.ax - f.x, p.az - f.z) > R) continue;
-      let ent = this.byId.get(p.id);
-      if (!ent) {
-        // ≤ 24 new places per refresh (the rest join 2 s later); natural height, never the corridor-carving heightAt
-        if (fresh++ >= 24) continue;
-        let ay = p.ay ?? NaN;
-        if (!Number.isFinite(ay)) {
+  }
+
+  /** One stage of the rebuild; true = finished. Cached sources only (never a cold lattice scan). */
+  private refreshStep(): boolean {
+    const ctx = this.ctx;
+    const f = this.f;
+    const st = this.rSt;
+    const maxKm = this.rKm;
+    const R = maxKm * 1000;
+    switch (this.stage) {
+      case 0: {
+        // ── S01 wonders (exact centres): within what the structure streamer settled (a fresh ring right after a
+        // teleport has only a few km settled: a 40 km cached-only rect walk there was the hitch) ──
+        this.stage = 1;
+        const W = ctx.features.wonders;
+        if (W) {
           try {
-            ay = sampleTerrain(p.ax, p.az, this.tinfo);
+            const settled = (ctx.features.structures?.settledRadius() ?? R) / 1000;
+            const km = Math.max(2, Math.min(maxKm, settled));
+            for (const e of W.nearest(km, undefined, true)) {
+              const s = e.site;
+              const kind = kindOf(s.type);
+              const id = `wonder-${s.key}`;
+              const live = W.live.get(s.key);
+              const ent = this.get(id, s.name, KIND_ICON[kind] ?? '🏛️', kind, KIND_LABEL[kind] ?? 'Wonder', s.ax, s.ay, s.az, S01_HEIGHT[kind] ?? 1000, id, true, st);
+              ent.state = live ? live.stateText() : 'intact';
+            }
           } catch {
-            ay = 0;
+            /* S01 off / lattice not ready */
           }
         }
-        if (!Number.isFinite(ay)) ay = 0;
-        const t = p.ax.toFixed(0) + ' ' + p.az.toFixed(0);
-        ent = this.get(p.id, p.name, p.icon || '📍', p.category, CAT_LABEL[p.category] ?? 'Place', p.ax, Math.max(0, ay), p.az, CAT_HEIGHT[p.category] ?? 60, t, false, st);
-      } else ent.stamp = st;
-    }
-    // ── distances, prune, sort ──
-    const out = this.list;
-    out.length = 0;
-    for (const [id, e] of this.byId) {
-      if (e.stamp !== st && st - e.stamp > 3) {
-        if ((e.seenAcc <= 0 && e.lookT < 0) || this.byId.size > 600) this.byId.delete(id);
-        continue;
+        return false;
       }
-      if (e.stamp !== st) continue;
-      const dx = e.ax - f.x, dz = e.az - f.z;
-      e.d = len2(dx, dz);
-      e.bearing = bearingOf(dx, dz);
-      out.push(e);
+      case 1: {
+        // ── W04 giants ──
+        this.stage = 2;
+        const G = this.giantHold-- > 0 ? null : ctx.terrain?.giants;
+        if (G) {
+          try {
+            for (const g of G.list(12, f.x, f.z)) {
+              if (g.distance > R) continue;
+              const name = `${GIANT_NAMES[g.kind] ?? 'Giant'} ${g.id}`;
+              const ent = this.get(`giant.${g.id}`, name, GIANT_ICON[g.kind] ?? '🗿', 'giant', GIANT_NAMES[g.kind] ?? 'Giant', g.ax, g.ay, g.az, g.height, `giant ${g.id}`, true, st);
+              ent.state = g.state;
+            }
+          } catch {
+            /* W04 off */
+          }
+        }
+        return false;
+      }
+      case 2: {
+        // T3 hook (W05): the 40 nearest landmarks at their exact base + height (their Teleport places sit 1.6 km out)
+        this.stage = 3;
+        const LM = ctx.features.landmarks;
+        if (LM) {
+          for (let k = 0; k < LM.live.length && k < 40; k++) {
+            const l = LM.live[k];
+            if (l.d > R) break;
+            const t = l.meta.type;
+            const ent = this.get(`lm.${l.meta.key.slice(3)}`, l.meta.name, t.icon, 'landmark', t.label, l.view.ax, l.view.ay, l.view.az, l.view.height, `landmark ${l.meta.key}`, false, st);
+            ent.state = l.view.state === 'standing' ? 'intact' : 'ruin';
+          }
+        }
+        return false;
+      }
+      case 3: {
+        // ── registry places of the big categories (swept one provider per frame by pumpPlaces(), every 6 s) ──
+        // ≤ 24 new places per rebuild (the rest join 2 s later), ≤ PLACES_PER_STEP terrain samples per slice;
+        // natural height, never the corridor-carving heightAt
+        const pc = this.placeCache;
+        let samples = 0;
+        while (this.rI < pc.length) {
+          const p = pc[this.rI++];
+          if (len2(p.ax - f.x, p.az - f.z) > R) continue;
+          const ent = this.byId.get(p.id);
+          if (ent) {
+            ent.stamp = st;
+            continue;
+          }
+          if (this.rFresh++ >= 24) continue;
+          let ay = p.ay ?? NaN;
+          if (!Number.isFinite(ay)) {
+            try {
+              ay = sampleTerrain(p.ax, p.az, this.tinfo);
+            } catch {
+              ay = 0;
+            }
+            if (++samples >= PLACES_PER_STEP && this.rI < pc.length) {
+              this.addPlace(p, ay, st);
+              return false;
+            }
+          }
+          this.addPlace(p, ay, st);
+        }
+        this.stage = 4;
+        return false;
+      }
+      default: {
+        // ── distances, prune, sort ──
+        this.stage = -1;
+        const out = this.list;
+        out.length = 0;
+        for (const [id, e] of this.byId) {
+          if (e.stamp !== st && st - e.stamp > 3) {
+            if ((e.seenAcc <= 0 && e.lookT < 0) || this.byId.size > 600) this.byId.delete(id);
+            continue;
+          }
+          if (e.stamp !== st) continue;
+          const dx = e.ax - f.x, dz = e.az - f.z;
+          e.d = len2(dx, dz);
+          e.bearing = bearingOf(dx, dz);
+          out.push(e);
+        }
+        out.sort((a, b) => a.d - b.d);
+        if (out.length > 200) out.length = 200;
+        this.version++;
+        return true;
+      }
     }
-    out.sort((a, b) => a.d - b.d);
-    if (out.length > 200) out.length = 200;
-    this.version++;
+  }
+
+  private addPlace(p: PlaceDef, ay: number, st: number): void {
+    if (!Number.isFinite(ay)) ay = 0;
+    const t = p.ax.toFixed(0) + ' ' + p.az.toFixed(0);
+    this.get(p.id, p.name, p.icon || '📍', p.category, CAT_LABEL[p.category] ?? 'Place', p.ax, Math.max(0, ay), p.az, CAT_HEIGHT[p.category] ?? 60, t, false, st);
   }
 
   private get(id: string, name: string, icon: string, kind: string, kindLabel: string, ax: number, ay: number, az: number, height: number, target: string, wonder: boolean, st: number): WonderEntry {

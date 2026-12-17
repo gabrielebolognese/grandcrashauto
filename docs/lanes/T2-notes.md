@@ -1620,3 +1620,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   MapScreen redraws on stamp change / hot at the 10 Hz live tick. Fuse hook = `src/features/fuse/Render.ts` (charSeg
   / clearChar / dispose, marked T2 hook). Glow colours must be '#rrggbb' (glow sprite appends alpha hex).
 
+
+## ASK-T1-mxrd93ev (2026-12-17) · teleport hitches: live feeds + wonders catalog
+- `src/camera/pip/PipRenderer.ts` after(): no scene pass while `ctx.tasks.covered()` (fade / warp holdCover),
+  `ctx.streaming.quiet` or `features.teleport.busy`; insets keep their last image (`refresh` stays set → catch up after).
+- `src/features/wonders-ui/Catalog.ts`: `refresh()` is now a staged machine (`beginRefresh` + `refreshStep`:
+  wonders · giants · landmarks · places (≤ 4 terrain samples per slice) · sort). `refreshSliced()` runs it through
+  `ctx.tasks` (owner wondersUi, priority -1, span `wondersUi.catalog` per slice); sync `refresh()` stays for commands.
+  The S01 wonders query is capped to `structures.settledRadius()` (≥ 2 km): right after a jump only a few km are settled.
+- WondersUi.uiUpdate: no rebuild while quiet / teleport busy / covered (refresh 0.6 s after it calms).
