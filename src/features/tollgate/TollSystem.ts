@@ -8,7 +8,7 @@ import type { FeatureSystem } from '../../game/features';
 import type { Highways } from '../../highway/Highways';
 import { isMinor } from '../../highway/net/lattice';
 import { getRoute, type EdgeRoute } from '../../highway/net/route';
-import { TOLL, TOLL_GUARANTEE, tollOf, tollPointAt, tollRoll, type TollGate, type TollPt } from '../../highway/net/tollgate';
+import { TOLL, TOLL_GUARANTEE, tollFan, tollOf, tollPointAt, tollRoll, type TollGate, type TollPt } from '../../highway/net/tollgate';
 import { laneStart, laneWOf } from '../../highway/net/route';
 import { earthHidden } from '../../world/flat';
 import { blankHandoff } from '../../game/control/carPlayable';
@@ -514,7 +514,12 @@ export class TollSystem implements FeatureSystem {
     const shoulder = a0 + g.K * laneW + 1.5;
     const head = g.jamB;
     const jamLen = Math.abs(g.jamB - g.jamA);
-    let s = head - σ * 220, l = σ * (g.lat[Math.min(g.lat.length - 1, g.K + 6)]), speed = 0, label = 'the plaza approach (outbound)';
+    // a booth lane's lateral where the fan is open by f (the booth roads ease out with the taper)
+    const latK = a0 + (g.K - 0.5) * laneW;
+    const laneAt = (q: number, st: number) => latK + (g.lat[Math.min(g.lat.length - 1, q)] - latK) * tollFan(g, st, σ);
+    const sIn = σ > 0 ? g.b0 : g.b1;
+    let s = sIn - σ * 120, l = σ * laneAt(g.K + 3, sIn - σ * 120), speed = 0, label = 'the plaza approach (outbound)';
+    void head;
     if (what === 'shoulder' || what === 'run') {
       s = head - σ * Math.min(TOLLCFG.runBack, jamLen - 30);
       l = σ * shoulder;
@@ -525,11 +530,11 @@ export class TollSystem implements FeatureSystem {
       l = σ * shoulder;
       label = `the tail of the jam (${(jamLen / 1000).toFixed(1)} km of cars ahead)`;
     } else if (what === 'tankers') {
-      s = σ > 0 ? g.b0 - 150 : g.b1 + 150;
-      l = σ * (g.half - 2.5);
+      s = sIn - σ * 150;
+      l = σ * laneAt(TOLL.booths - 3, s);
       label = 'beside the tanker queue';
     } else if (what === 'booths') {
-      s = g.bc - σ * 60;
+      s = sIn - σ * 25;
       l = σ * g.lat[Math.min(g.lat.length - 1, g.K + 3)];
       label = 'in front of the booths';
     }

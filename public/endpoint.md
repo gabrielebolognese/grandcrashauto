@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1147 · 2026-12-17
+Endpoint version: 1148 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14949,6 +14949,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1148 · 2026-12-17:** toll go plaza / booths / tankers now drop you on the plaza pavement (in a booth lane, beside the tanker queue). Try: toll go tankers; toll tankers.
 
 - **v1147 · 2026-12-17:** Air raids now scramble night fighters that rake coned bombers from below and hunt you too (God ▸ Chaos ▸ Air raid ▸ Night fighters, or raid fighters on); AI helicopters and Hivemind swarms meet the balloon cables, beams brighten at the real cloud base, and Places ▸ any city ▸ 🚨 Air raid here.
 
