@@ -795,6 +795,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ≤ 1.2 s with ~0 timeouts, `prov.swapped` ≈ `prov.got` (fstate streaming); if a car drops / pops at the swap, tune
   resnap's −2…+4 band.
 
+- **Z09-u GPU timing re-run** (2026-12-17, v1180 build, after Z09-t's exactReady + fastInFlight 3 + `|| r.prov` re-want):
+  FAIL on the old absolute bars, loaded machine (9.1 fps median, 213 s, 20 hops, no hang). Ground control median cold
+  2.49 s (Z09-t 3.01) / prefetch 2.52, air 1.15 / 1.17, **ground stream 1.59 cold / 1.06 prefetch (Z09-t 1.98 / 1.84),
+  2 of 14 ground timeouts (Z09-t 5; hops 9 Bone wastes + 14 Ring 3, both r3, holes@ctl 0, prov all in)**, complete
+  9.35; holes@ctl 0 in 20 of 20. **`teleport.ready` gone** from every hop's hitch owners (Z09-t fix confirmed).
+  **Provisional chunks: got 63 · swapped 62 · resnapped 1** (hop 8: 6/5); after every swap the car's agl was 0…0.6 m
+  (no drop, no pop). Swap-frame dy 15.2 m (hop 4 Megastructure) / 5.0 (hop 7 crane cab) = swaps BEFORE control: the
+  reveal posing the frozen car from coarse to exact under the warp, not a visible pop (resnapped 0 there). The one
+  resnap (hop 13, Strider path) moved 0.23 m. → the −2…+4 band needs no tuning.
+  **NEW: hop 20 Neon realm (`teleport biome.neon alt ground`, 954 km S, ax −297373 az 604677) FELL: agl −39 at
+  control + 2.5 s** (agl 0 ten frames after its 4 swaps; control 5.56 s, violet.structures 703 ms frame). Cause
+  unknown (no data): could be a fall-through or a raised surface groundHeightAt reports there.
+  Built (script + T1 core, for the next run): teleport-timing.mjs prints `prov got/swapped/resnapped (pre N)` per hop,
+  the post-control swap watch (dy + agl 10 frames after), two new checks (swapped ≥ 90 % of got; no pop / drop at a
+  swap), `prov` + `swapBad` in history.jsonl, and on a FELL `fellInfo {y, gy, rayY (first solid from +600 m), exact,
+  ready, mode, active}`. `Streaming.last.why` / `.holes` on a timeout (sel · frames · holes · colliders · replaced):
+  the script prints `TO(why)`.
+  Next (Z09-v): re-run; read `TO(why)` on the r3 timeouts (colliders = prov chunk not in at 2 s → fast-lane / far
+  worker; holes = cover tiles) and the Neon realm `fellInfo` (rayY ≈ y − 1 → a real surface; rayY null / far below →
+  fall-through: which collider was missing).
+
 - **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
   `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
   (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack

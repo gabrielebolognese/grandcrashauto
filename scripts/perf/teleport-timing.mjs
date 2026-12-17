@@ -201,7 +201,24 @@ function hop(page, cmd, capMs) {
         const key0 = last0 ? JSON.stringify(last0) : '';
         const count0 = j0?.count ?? 0;
         window.__ttHere0 = terr?.pool?.stats?.here ?? 0; // Z09-l
-        const T = (window.__tt = { cmd, reply: '', t0: performance.now(), frames: 0, framesToControl: null, fps: null, control: null, complete: null, tpMs: null, stream: null, holesAtControl: null, pendingAtControl: null, oldestAtControl: null, farAtControl: null, fastAtControl: null, hereAtControl: null, holesMax: 0, slow50: 0, worstMs: 0, fell: null, agl: null, done: false });
+        // Z09-u: provisional collider chunks (Z09-t): got / swapped / resnapped this hop + the car around each exact swap
+        const provNow = () => terr?.provisionalStats ?? null;
+        const pv0 = provNow() ? { ...provNow() } : null;
+        const focusY = () => {
+          const f = c.control?.active?.focus;
+          return f && Number.isFinite(f.y) ? f.y : NaN;
+        };
+        const aglNow = () => {
+          try {
+            const f = c.control?.active?.focus;
+            if (!f) return NaN;
+            const gy = c.world.groundHeightAt(f.x, f.z);
+            return Number.isFinite(gy) ? f.y - gy : NaN;
+          } catch {
+            return NaN;
+          }
+        };
+        const T = (window.__tt = { cmd, reply: '', t0: performance.now(), frames: 0, framesToControl: null, fps: null, control: null, complete: null, tpMs: null, stream: null, holesAtControl: null, pendingAtControl: null, oldestAtControl: null, farAtControl: null, fastAtControl: null, hereAtControl: null, prov: null, swaps: 0, swapsPre: 0, swapDy: 0, fellInfo: null, swapAglMin: null, swapAglMax: null, holesMax: 0, slow50: 0, worstMs: 0, fell: null, agl: null, done: false });
         try {
           T.reply = String(c.commands.exec(cmd)).split('\n')[0].slice(0, 160);
         } catch (e) {
@@ -215,6 +232,9 @@ function hop(page, cmd, capMs) {
         let prev = performance.now();
         let resolved = false;
         let aglAt = 0;
+        let swPrev = pv0?.swapped ?? 0;
+        let yPrev = focusY();
+        let swapCheck = 0;
         const tick = () => {
           const now = performance.now();
           const dtf = now - prev;
@@ -223,6 +243,30 @@ function hop(page, cmd, capMs) {
           T.frames++;
           const h = holes();
           if (h > T.holesMax) T.holesMax = h;
+          // Z09-u: an exact chunk swapped over a provisional one this frame → the car's jump + its height above ground 10 frames later
+          const pv = provNow();
+          const yNow = focusY();
+          if (pv && pv0) {
+            T.prov = { got: pv.got - pv0.got, swapped: pv.swapped - pv0.swapped, resnapped: pv.resnapped - pv0.resnapped };
+            if (pv.swapped > swPrev && !(T.control !== null && T.control >= 0)) T.swapsPre += pv.swapped - swPrev; // behind the warp: the reveal poses the car
+            else if (pv.swapped > swPrev) {
+              T.swaps += pv.swapped - swPrev;
+              const dy = Math.abs(yNow - yPrev);
+              if (Number.isFinite(dy) && dy > T.swapDy) T.swapDy = Math.round(dy * 100) / 100;
+              swapCheck = T.frames + 10;
+            }
+            swPrev = pv.swapped;
+          }
+          if (swapCheck && T.frames >= swapCheck) {
+            swapCheck = 0;
+            const a = aglNow();
+            if (Number.isFinite(a)) {
+              const ar = Math.round(a * 10) / 10;
+              if (T.swapAglMin === null || ar < T.swapAglMin) T.swapAglMin = ar;
+              if (T.swapAglMax === null || ar > T.swapAglMax) T.swapAglMax = ar;
+            }
+          }
+          yPrev = yNow;
           if (T.control === null) {
             const j = tp();
             // the reveal writes a new teleport.last (count moves at the command, last at the reveal)
@@ -259,6 +303,19 @@ function hop(page, cmd, capMs) {
                   const gy = c.world.groundHeightAt(f.x, f.z);
                   T.agl = Math.round(f.y - gy);
                   T.fell = Number.isFinite(gy) && f.y < gy - 3;
+                  if (T.fell) {
+                    // Z09-u: what was (not) under the car: the first solid surface from 600 m above, the terrain's exact / any data
+                    let rayY = null;
+                    try {
+                      const hit = c.physics.raycast({ x: f.x, y: f.y + 600, z: f.z }, { x: 0, y: -1, z: 0 }, 2000);
+                      rayY = hit ? Math.round((f.y + 600 - hit.toi) * 10) / 10 : null;
+                    } catch {
+                      /* physics */
+                    }
+                    const ex = terr?.exactReady ? terr.exactReady(f.x, f.z, 8) : null;
+                    const any = terr?.isReady ? terr.isReady(f.x, f.z, 8) : null;
+                    T.fellInfo = { y: Math.round(f.y * 10) / 10, gy: Math.round(gy * 10) / 10, rayY, exact: ex, ready: any, mode: c.game?.mode ?? null, active: c.control?.active?.id ?? null };
+                  }
                 }
               } catch {
                 /* world */
@@ -383,7 +440,7 @@ export default async function (page, h) {
       await stallStacks(page, `hop ${i + 1} after control ${cmd}`);
       break;
     }
-    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, oldestAtControl: r.oldestAtControl, farAtControl: r.farAtControl, fastAtControl: r.fastAtControl, hereAtControl: r.hereAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, hitch: r.hitch, shot: reached ? shot : null };
+    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, oldestAtControl: r.oldestAtControl, farAtControl: r.farAtControl, fastAtControl: r.fastAtControl, hereAtControl: r.hereAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, prov: r.prov, swaps: r.swaps, swapDy: r.swapDy, swapAglMin: r.swapAglMin, swapAglMax: r.swapAglMax, swapsPre: r.swapsPre, fellInfo: r.fellInfo, fell: r.fell, hitch: r.hitch, shot: reached ? shot : null };
     hops.push(row);
     // Z09-c: the rows so far, after every hop (a run stopped by a tool timeout still leaves its numbers)
     try {
@@ -393,7 +450,7 @@ export default async function (page, h) {
       /* fs */
     }
     say(
-      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ' TO' : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'} fast ${row.fastAtControl ?? '-'}) · here ${row.hereAtControl ?? '-'} · agl ${row.agl ?? '-'} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ' FELL' : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
+      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ` TO(${row.stream.why ?? '?'})` : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'} fast ${row.fastAtControl ?? '-'}) · here ${row.hereAtControl ?? '-'} · agl ${row.agl ?? '-'} · prov ${row.prov ? `${row.prov.got}/${row.prov.swapped}/${row.prov.resnapped} (pre ${row.swapsPre ?? 0})` : '-'}${row.swaps ? ` (swap dy ${row.swapDy} agl ${row.swapAglMin}..${row.swapAglMax})` : ''} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ` FELL ${JSON.stringify(row.fellInfo ?? {})}` : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
     );
     const ho = Object.entries(r.hitch?.owners ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (r.hitch?.n) say(`     hitches ${r.hitch.n} (${r.hitch.covered} covered, ${r.hitch.ms} ms) ${Object.entries(r.hitch.kinds).map(([k, v]) => `${k} ${v}`).join(' ')} · top ${ho.map(([o, ms]) => `${o} ${ms}`).join(' · ')} · worst ${r.hitch.worst}${Object.keys(r.hitch.places ?? {}).length ? ` · places ${Object.keys(r.hitch.places).join(' ')}` : ''}`);
@@ -423,6 +480,10 @@ export default async function (page, h) {
   const fell = hops.filter((x) => x.fell).length;
   const lost = hops.filter((x) => x.control < 0).length;
   const voidRisk = hops.filter((x) => (x.holesAtControl ?? 0) > 0).length;
+  // Z09-u: provisional chunks: every one should be swapped for the exact one; a swap must not pop / drop the car
+  const pvSum = hops.reduce((a, x) => (x.prov ? { got: a.got + x.prov.got, swapped: a.swapped + x.prov.swapped, resnapped: a.resnapped + x.prov.resnapped } : a), { got: 0, swapped: 0, resnapped: 0 });
+  const swapBad = hops.filter((x) => !x.air && x.swaps && ((x.swapAglMin ?? 0) < -0.5 || (x.swapAglMax ?? 0) > 3)).length;
+  const swapDyMax = Math.max(0, ...hops.map((x) => x.swapDy ?? 0));
   say('');
   say(`pass        n  control  stream complete  timeouts   (medians, s)`);
   for (const [k, v] of Object.entries(sum)) say(`${k.padEnd(10)} ${String(v.n).padStart(2)}   ${s1(v.control)}   ${s1(v.stream)}   ${s1(v.complete)}   ${v.timeouts}`);
@@ -434,6 +495,8 @@ export default async function (page, h) {
     { what: 'no fall-through', ok: fell === 0, val: String(fell) },
     { what: 'every hop reached control', ok: lost === 0, val: String(lost) },
     { what: 'no tile holes at control (void)', ok: voidRisk === 0, val: String(voidRisk) },
+    { what: 'provisional chunks swapped for exact ones (≥ 90 %)', ok: pvSum.got === 0 || pvSum.swapped >= 0.9 * pvSum.got, val: `got ${pvSum.got} · swapped ${pvSum.swapped} · resnapped ${pvSum.resnapped}` },
+    { what: 'no car pop / drop at an exact swap (agl −0.5…3 m)', ok: swapBad === 0, val: `${swapBad} bad · max swap-frame dy ${swapDyMax} m` },
   ];
   for (const c of checks) say(`${c.ok ? 'ok  ' : 'MISS'} ${c.what}: ${c.val}`);
   // Z09-e: the owners of every slow frame of the run (exclusive ms summed over hitches, top 3 per hitch)
@@ -458,7 +521,7 @@ export default async function (page, h) {
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(result, null, 2));
     const git = (a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }).stdout?.trim() ?? '';
-    const metrics = { fps: Number.isFinite(fpsMed) ? fpsMed : null, ctlGnd: sum.Agnd.control, ctlGndPrefetch: sum.Bgnd.control, ctlAir: airMed, streamGnd: sum.Agnd.stream, complete: cmpMed, prefetchGain: gain, timeouts: hops.filter((x) => x.stream?.timedOut).length, fell, lost, voidRisk, verdict };
+    const metrics = { fps: Number.isFinite(fpsMed) ? fpsMed : null, ctlGnd: sum.Agnd.control, ctlGndPrefetch: sum.Bgnd.control, ctlAir: airMed, streamGnd: sum.Agnd.stream, complete: cmpMed, prefetchGain: gain, timeouts: hops.filter((x) => x.stream?.timedOut).length, prov: pvSum, swapBad, fell, lost, voidRisk, verdict };
     mkdirSync(join(root, 'perf'), { recursive: true });
     appendFileSync(join(root, 'perf', 'history.jsonl'), JSON.stringify({ date: result.at, commit: git(['rev-parse', '--short', 'HEAD']), profile, gpu, scenario: 'teleport-timing', metrics }) + '\n');
   } catch (e) {

@@ -31,7 +31,9 @@ export class Streaming implements IStreaming {
   private boostT = 0;
   /** A caller turned the boost on itself (boost(true)): it stays until boost(false). */
   private manual = false;
-  last: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number } | null = null;
+  /** Z09-u: `why` = what the arrival still waited for when it timed out (sel · frames · holes · colliders · prov = exact chunks only missing). */
+  last: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number; why?: string; holes?: number } | null = null;
+  private notReady = '';
   readonly stats = { prepares: 0, prefetches: 0, timeouts: 0, shifts: 0, msSum: 0, earlies: 0 };
 
   constructor(private ctx: GameContext) {}
@@ -174,17 +176,27 @@ export class Streaming implements IStreaming {
     const { ctx } = this;
     // a tile selection from the NEW camera (the player is placed right after prepare) must have run
     const sel = ctx.terrain.selectFrame;
-    if (sel !== undefined && sel - job.sel0 < 2) return false;
-    if (job.frames < 3) return false;
+    if (sel !== undefined && sel - job.sel0 < 2) return this.why('sel');
+    if (job.frames < 3) return this.why('frames');
     const off = ctx.origin.offset;
     const x = job.ax - off.x;
     const z = job.az - off.z;
     try {
-      if (ctx.terrain.arrivalReady) return ctx.terrain.arrivalReady(x, z, job.radius, job.air);
-      return job.air || ctx.terrain.isReady(x, z, job.radius);
+      const ok = ctx.terrain.arrivalReady ? ctx.terrain.arrivalReady(x, z, job.radius, job.air) : job.air || ctx.terrain.isReady(x, z, job.radius);
+      if (!ok) {
+        // Z09-u: name the wall (cheap: only while a job waits)
+        const t = ctx.terrain as { tiles?: { stats?: { holes?: number } } };
+        this.notReady = (t.tiles?.stats?.holes ?? 0) > 0 ? 'holes' : 'colliders';
+      }
+      return ok;
     } catch {
       return true;
     }
+  }
+
+  private why(w: string): false {
+    this.notReady = w;
+    return false;
   }
 
   private settle(timedOut: boolean): void {
@@ -196,6 +208,11 @@ export class Streaming implements IStreaming {
     if (timedOut) this.stats.timeouts++;
     this.stats.msSum += ms;
     this.last = { ms, timedOut, air: job.air, ax: Math.round(job.ax), az: Math.round(job.az) };
+    if (timedOut) {
+      this.last.why = this.notReady || 'replaced';
+      this.last.holes = (this.ctx.terrain as { tiles?: { stats?: { holes?: number } } }).tiles?.stats?.holes ?? -1;
+    }
+    this.notReady = '';
     job.resolve({ ms, timedOut });
   }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1187 · 2026-12-17
+Endpoint version: 1188 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15429,9 +15429,9 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 | `streaming places [n]` | the place providers (towns, sites, biome spots…) by their slowest call in ms: what makes the first frames after a long jump stutter. While an arrival streams they answer their previous list |
 | `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
 
-In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air }, prepares, prefetches,
+In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air, why?, holes? }, prepares, prefetches,
 timeouts, avgMs, quiet, prov: { got, swapped, resnapped }, booms, boom, slowPlaces }` (`prov` = provisional
-natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled).
+natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled; `last.why` on a timeout = what the arrival still waited for: `holes` (terrain tiles) or `colliders`).
 
 Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 3; cam director; wait 4` (the boom knocks
 the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
@@ -15476,6 +15476,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1188 · 2026-12-17:** Far-teleport timing re-measured on the GPU: provisional ground is swapped for the real ground with no car drop. The streaming command now says why a slow arrival timed out (last.why).
 
 - **v1187 · 2026-12-17:** New god toy WHIPLASH (= key, god menu ▸ Chaos ▸ Whiplash, phone WHIP chip): every car you touch couples on behind you with a steel cable; handbrake + steer whips the tail through the city, Q+E (pad LB+RB) CUTs it like a broken necklace, and a supersonic tip CRACKS. Try: teleport highway; whiplash grow 30; gas 1.
 
