@@ -4,6 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import { libMaterial, sharedMaterial } from '../../core/materials';
 import { reportError } from '../../core/debugOverlay';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { FAR_SQUASH_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
@@ -106,14 +107,123 @@ export class SaltRoad {
     m.receiveShadow = true;
     this.root.add(m);
     this.mesh = m;
+    // the MIRAGE: a shimmering, sky-coloured band over the asphalt ahead (grazing views at midday; off on low)
+    const mp: number[] = [];
+    const hw = half - 1;
+    for (const [z0, z1] of runs) {
+      for (let z = z0; z < z1; z += 200) {
+        const ze = Math.min(z1, z + 200);
+        mp.push(-hw, 0.01, z, hw, 0.01, ze, hw, 0.01, z, -hw, 0.01, z, -hw, 0.01, ze, hw, 0.01, ze);
+      }
+    }
+    if (mp.length) {
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3));
+      mg.computeBoundingSphere();
+      const mm = new THREE.Mesh(mg, mirageMaterial());
+      mm.name = 'desert.saltroad.mirage';
+      mm.renderOrder = 2;
+      mm.frustumCulled = false;
+      this.root.add(mm);
+      this.mirage = mm;
+    }
     ctx.engine.scene.add(this.root);
+  }
+
+  private mirage: THREE.Mesh | null = null;
+
+  /** Per frame: the mirage's strength (sun height, rain, quality) and the camera's height over the road. */
+  update(): void {
+    const mm = this.mirage;
+    if (!mm) return;
+    const U = (mm.material as THREE.ShaderMaterial).uniforms;
+    const sunY = GLOBAL_UNIFORMS.uSunDir.value.y;
+    const wet = Math.max(GLOBAL_UNIFORMS.uRain.value, GLOBAL_UNIFORMS.uFogDensity.value);
+    const k = this.ctx.quality.level === 'low' ? 0 : smooth01(0.35, 0.8, sunY) * (1 - wet) * (1 - GLOBAL_UNIFORMS.uNight.value);
+    U.uStrength.value = k;
+    mm.visible = k > 0.01;
+    U.uCamH.value = Math.max(0.5, this.ctx.engine.camera.position.y - this.basin.floorY);
   }
 
   dispose(): void {
     this.mesh?.geometry.dispose();
     this.mesh = null;
+    this.mirage?.geometry.dispose();
+    this.mirage = null;
     this.root.removeFromParent();
   }
+}
+
+const smooth01 = (a: number, b: number, v: number): number => {
+  const t = v <= a ? 0 : v >= b ? 1 : (v - a) / (b - a);
+  return t * t * (3 - 2 * t);
+};
+
+/** B05 · the salt-highway mirage (one shared ShaderMaterial; uniforms written by the nearest road). */
+export function mirageMaterial(): THREE.ShaderMaterial {
+  return sharedMaterial('desert.mirage', () => {
+    const m = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: GLOBAL_UNIFORMS.uTime,
+        uTSquash: HORIZON_UNIFORMS.uTSquash,
+        uFog: GLOBAL_UNIFORMS.uFogColor,
+        uStrength: { value: 0 },
+        uCamH: { value: 2 },
+      },
+      vertexShader: /* glsl */ `
+${FAR_SQUASH_PARS}
+varying vec3 vMv;
+varying vec2 vRoad;
+void main() {
+  vRoad = position.xz;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vMv = mv.xyz;
+  gl_Position = projectionMatrix * farSquash(mv);
+}`,
+      fragmentShader: /* glsl */ `
+uniform float uTime;
+uniform float uStrength;
+uniform float uCamH;
+uniform vec3 uFog;
+varying vec3 vMv;
+varying vec2 vRoad;
+float mh(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float mn(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mh(i), mh(i + vec2(1.0, 0.0)), f.x), mix(mh(i + vec2(0.0, 1.0)), mh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+  float d = length(vMv);
+  // a band from ~150 m out to ~2 km, only at grazing angles (a driver's eye, not a plane's)
+  float band = smoothstep(110.0, 360.0, d) * (1.0 - smoothstep(1200.0, 2400.0, d));
+  float graze = 1.0 - smoothstep(0.01, 0.045, uCamH / max(d, 1.0));
+  // watery pools drifting down the road, trembling in the heat
+  float n1 = mn(vec2(vRoad.y * 0.011 + uTime * 0.04, vRoad.x * 0.07));
+  float n2 = mn(vec2(vRoad.y * 0.06 - uTime * 0.5, vRoad.x * 0.35 + uTime * 0.3));
+  float pool = smoothstep(0.32, 0.68, n1) * (0.7 + 0.3 * n2);
+  float side = 1.0 - smoothstep(4.0, 6.0, abs(vRoad.x));
+  float a = band * graze * pool * side * uStrength;
+  vec3 col = mix(vec3(0.6, 0.74, 0.92), uFog, 0.45) * (1.02 + 0.12 * n2);
+  gl_FragColor = vec4(col, a * 0.82);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -8,
+      fog: false,
+    });
+    m.name = 'desert.mirage';
+    return m;
+  });
 }
 
 /** The stop halfway down the salt highway: gas station (S07), diner, motel, the buzzing pole sign. */

@@ -76,6 +76,7 @@ const CRATERS = new Map<number, CraterSite | null>();
 
 /** Forget every computed site (a new seed / a forced biome). */
 export function resetDesertSites(): void {
+  lastAx = NaN;
   BASINS.clear();
   MINES.clear();
   CRATERS.clear();
@@ -192,8 +193,16 @@ export function basinQ(B: SaltBasin, ax: number, az: number, n: Noise2 | null): 
 }
 
 /** Everything a desert sample needs from the sites (fills DSITE). ~0.2 µs warm. */
+let lastAx = NaN;
+let lastAz = NaN;
+let lastSeed = NaN;
 export function desertSitesAt(ax: number, az: number, seed: number, n: Noise2): typeof DSITE {
   const D = DSITE;
+  // the shade asks for the same point 2–3 times (desertRef, the shade itself, the masks)
+  if (ax === lastAx && az === lastAz && seed === lastSeed) return D;
+  lastAx = ax;
+  lastAz = az;
+  lastSeed = seed;
   D.basinW = 0;
   D.basinRelief = 1;
   D.basin = null;

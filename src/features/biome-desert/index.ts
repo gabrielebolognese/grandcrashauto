@@ -38,7 +38,7 @@ import { GauntletRun } from './gauntlet';
 import { GeoKit } from './geo';
 import { Haboob } from './haboob';
 import { MineRt, mineGround } from './mine';
-import { SaltRoad, SaltStop, basinName, neonMaterial } from './saltstop';
+import { SaltRoad, SaltStop, basinName, mirageMaterial, neonMaterial } from './saltstop';
 import { Tumbleweeds } from './tumbleweed';
 
 const NAME = 'desert';
@@ -154,6 +154,7 @@ class Desert implements FeatureSystem {
       { material: vc, instanced: 'color', shadow: true },
       { material: vc, instanced: true, shadow: true },
       { material: neonMaterial() },
+      { material: mirageMaterial() },
     ];
     const hm = this.haboob.material;
     if (hm) items.push({ material: hm });
@@ -192,6 +193,7 @@ class Desert implements FeatureSystem {
     if (this.building() || this.gJob) this.ensureTask();
     for (const m of this.mines.values()) m.update(dt, f.x, f.z);
     for (const s of this.stops.values()) s.update(dt);
+    for (const r of this.roads.values()) r.update();
     // the 5-minute blast lines of the nearest built mine
     this.blastT -= dt;
     if (this.blastT <= 0) {

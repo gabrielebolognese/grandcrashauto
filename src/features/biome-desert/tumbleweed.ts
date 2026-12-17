@@ -43,9 +43,9 @@ function weedGeometry(): THREE.BufferGeometry {
     geo.rotateX(rx);
     geo.rotateY(ry);
     geo.rotateZ(rz);
-    const P = geo.toNonIndexed();
-    geo.dispose();
-    P.computeVertexNormals();
+    // Icosahedra are already non-indexed in three (no toNonIndexed warning)
+    const P = geo.index ? geo.toNonIndexed() : geo;
+    if (P !== geo) geo.dispose();
     const pos = P.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i += 3) {
       k.beam(pos.getX(i), pos.getY(i), pos.getZ(i), pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1), 0.035, color);

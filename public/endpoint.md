@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 671 · 2026-12-17
+Endpoint version: 672 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -792,7 +792,8 @@ blazing stars and the Milky Way at night, drifting dust motes. Weather: mostly c
   breakable). Thread them all with anything you control: each arch passed pops a counter (`🌉 Arch Gauntlet 2/5 · 6.1 s`),
   the last one drops into slow-mo and the run is timed — your best time is kept.
 - **Salt basins**: blinding white crust 6–25 km across (raised polygon cracks), a **dead-straight road** down the middle
-  (white edge lines, dashed yellow centre) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
+  (white edge lines, dashed yellow centre; at midday a **mirage** shimmers on the asphalt ahead of a driver, watery pools
+of sky that recede as you close in) and a lonely **stop halfway**: an S07 gas station, a chrome diner and a motel
   whose pole sign's neon arrow buzzes and flickers at night. Ram a tanker into the pumps: the chain reaction walks on —
   the sign sparks and topples, the diner blows, then the motel.
 - **Open-pit mines**: 1.4 km wide, 7 terraced benches of 43 m (301 m deep), a spiral haul road with **yellow haul trucks**
@@ -8925,6 +8926,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v672 · 2026-12-17:** Drive the red desert's salt highway at midday (salt go): watery mirage pools shimmer on the asphalt ahead and recede as you close in.
 
 - **v671 · 2026-12-17:** The Codex now lists 'Plane vs ship' (ram, land on and spill ships) with its TRY IT: the trainer on final behind a carrier.
 
