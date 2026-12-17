@@ -14,6 +14,23 @@ import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plan
 import { FpHand } from './FpHand';
 import { CabinPeople } from './Cabin';
 import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
+import type { IRewindable } from '../replay/rewind/types';
+
+declare module '../game/contracts' {
+  interface IWalker {
+    /** ASK-T2 (T2-N05 rewind): the on-foot player's exact state (the core 'foot' playable hands it to the rewind). */
+    readonly rewindable?: IRewindable;
+  }
+  interface AvatarHandle {
+    /** ASK-T2 rewind scrub: the current clip shows time t (crossfade dropped). */
+    scrubClip?(t: number): void;
+  }
+}
+
+/** Rewind sample layout (floats): abs pos 0-2, vel 3-5, yaw, pitch, bodyYaw, mode (1 ground / 2 fall), landStage,
+ *  landT, onGround, ragdolled, fallTop, inWater, clip time. */
+const RW_FLOATS = 17;
+const LAND_CLIPS = ['', 'fallBack', 'lieBack', 'getUpBack'];
 
 type Mode = 'off' | 'cabin' | 'fall' | 'ground';
 const G = 9.81;
@@ -261,6 +278,76 @@ export class Walker implements IWalker {
 
   constructor(private ctx: GameContext) {
     this.people = new CabinPeople(ctx);
+  }
+
+  // ───────────────────────────── ASK-T2: rewind (T2-N05) ─────────────────────────────
+  /** performance.now() of the last scrub pose (the walker's own physics / hits / landings pause while it is recent). */
+  private rwAt = -1;
+  private get scrubbing(): boolean {
+    return this.rwAt > 0 && performance.now() - this.rwAt < 250;
+  }
+  readonly rewindable: IRewindable = {
+    rewindFloats: RW_FLOATS,
+    rewindWrite: (b, o) => {
+      const off = this.ctx.origin.offset;
+      const wp = this.wp, wv = this.wv;
+      b[o] = wp.x + off.x; // ABSOLUTE: the rewind's ring only shifts its own blocks
+      b[o + 1] = wp.y;
+      b[o + 2] = wp.z + off.z;
+      b[o + 3] = wv.x;
+      b[o + 4] = wv.y;
+      b[o + 5] = wv.z;
+      b[o + 6] = this.yaw;
+      b[o + 7] = this.pitch;
+      b[o + 8] = this.bodyYaw;
+      b[o + 9] = this.mode === 'ground' ? 1 : this.mode === 'fall' ? 2 : 0;
+      b[o + 10] = this.landStage;
+      b[o + 11] = this.landT;
+      b[o + 12] = this.onGround ? 1 : 0;
+      b[o + 13] = this.ragId >= 0 ? 1 : 0;
+      b[o + 14] = this.fallTop;
+      b[o + 15] = this.inWater ? 1 : 0;
+      b[o + 16] = this.avatar?.clipTime ?? 0;
+    },
+    rewindRead: (b, o, final) => this.rewindRead(b, o, final),
+  };
+
+  private rewindRead(b: Float64Array, o: number, final: boolean): void {
+    const m = b[o + 9];
+    this.rwAt = final ? -1 : performance.now();
+    if ((m !== 1 && m !== 2) || (this.mode !== 'ground' && this.mode !== 'fall')) return;
+    const off = this.ctx.origin.offset;
+    const x = b[o] - off.x, y = b[o + 1], z = b[o + 2] - off.z;
+    if (!Number.isFinite(x + y + z)) return;
+    const rag = b[o + 13] > 0;
+    // ragdolled then and now: the rewind poses its bodies itself (the focus rides the pelvis)
+    if (rag && this.ragId >= 0) return;
+    this.endRagdoll();
+    this.wp.set(x, y, z);
+    this.wv.set(b[o + 3], b[o + 4], b[o + 5]);
+    this.yaw = b[o + 6];
+    this.pitch = b[o + 7];
+    this.bodyYaw = b[o + 8];
+    this.mode = m === 2 ? 'fall' : 'ground';
+    this.onGround = b[o + 12] > 0;
+    this.fallTop = b[o + 14];
+    this.inWater = b[o + 15] > 0;
+    // a ragdoll moment we can't rebuild: lying where it lay (it gets up after the release)
+    this.landStage = rag ? 2 : b[o + 10] | 0;
+    this.landT = rag ? 0 : b[o + 11];
+    if (rag) this.wv.set(0, 0, 0);
+    this.ragShift = 0;
+    this.focusV.copy(this.wp);
+    const a = this.avatar;
+    if (a) {
+      if (this.landStage > 0) a.play(LAND_CLIPS[this.landStage] ?? 'idle', 0);
+      a.scrubClip?.(rag ? 0 : b[o + 16]);
+    }
+    if (final) {
+      this.hist = 0;
+      this.jumpHeld = true; // a held jump does not fire on the first live frame
+      this.dashT = 0;
+    }
   }
 
   init(): void {
@@ -1173,6 +1260,11 @@ export class Walker implements IWalker {
       this.updateRagdolled(dt, inp);
       return;
     }
+    // ASK-T2: the rewind poses the walker while it scrubs (no steps, landings, hits)
+    if (this.scrubbing) {
+      this.focusV.copy(this.wp);
+      return;
+    }
     const W = CONFIG.walk;
     const wp = this.wp, wv = this.wv;
     let gy = this.surfaceAt(wp.x, wp.z);
@@ -1388,7 +1480,7 @@ export class Walker implements IWalker {
 
   /** A blast near the player on foot (not their own self-destruct, which has its own skydive throw). */
   private onBlast(pos: THREE.Vector3, radius: number): void {
-    if ((this.mode !== 'ground' && this.mode !== 'fall') || this.ragId >= 0 || !this.ctx.ragdolls) return;
+    if ((this.mode !== 'ground' && this.mode !== 'fall') || this.ragId >= 0 || !this.ctx.ragdolls || this.scrubbing) return;
     const dx = this.wp.x - pos.x, dy = this.wp.y + 0.9 - pos.y, dz = this.wp.z - pos.z;
     const d = len3(dx, dy, dz);
     if (d < 1.5 || d > radius * 1.1) return;

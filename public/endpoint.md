@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 711 · 2026-12-17
+Endpoint version: 712 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4296,6 +4296,23 @@ mask, dof, ev, sweeping, lastShot: { name, width, height, bytes } }`.
 Filmable scene (frozen nuke-size fireball, Matrix sweep): `car; teleport highway; wait 2; blast huge ahead 300; wait 0.4;
 photo time 0; freecam at ahead 260 look ahead 300; photo filter tealorange; photo letterbox 2.39; sweep` (8 s real time;
 `freecam off` afterwards). Drone clip: `drone on; gas 8; wait 6; explode; wait 4; drone off`.
+
+### H01-rewind · Rewind on foot and as the hero
+
+The T2-N05 rewind now poses **Kestrel** (`become hero`) and **the player on foot** (`become foot`) exactly while it
+scrubs, not just on release: the hero glides back along his flight path with his speed, look, dash, tumble, landing
+crouch and ki charge glow, and on release resumes flying / standing at that instant with that velocity and the form
+he had then (gold / blue / violet come back quietly, no transformation). On foot the walker runs back along their
+path with the walk / run cycle playing backwards, falls rise back up, a landing roll un-rolls; a ragdoll moment comes
+back as the player lying where they lay, getting up after the release. Fire, smoke, skid marks and F01 fireballs
+born after the cursor die on the branch (fires, burning slicks, crater cook-offs, heat haze), the particles' clock
+follows the cursor while scrubbing.
+
+Commands: the rewind's own (`rewind 3`, `rewind hold`, `rewind to 2`, `rewind stop`), now in any of these modes.
+
+Filmable scene (the meteor landing, undone and redone):
+`hero at downtown agl 600; wait 1; hero pound; wait 4; rewind 3; wait 0.5; hero look park; hero fly to park`
+— Kestrel rises back out of his crater into the sky, then flies off somewhere else.
 
 ### H01 · Ki hero (Kestrel)
 
@@ -9466,6 +9483,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v712 · 2026-12-17:** Holding rewind (.) now runs Kestrel and the on-foot player backwards along their real path (pose, speed, form, landing roll); releasing resumes from there. Fires, cook-offs and heat haze from the undone future die cleanly.
 
 - **v711 · 2026-12-17:** New: the Marigold, a 120 m sunflower-yellow airship (Become → Other → Marigold airship; Space up, Ctrl down, W/S/A/D steer). Any hot hit — or X — ignites a gas cell and the fire races along the envelope, peeling it to a glowing skeleton until it crashes onto whatever is below. Try: airship agl 300 over city; damage cell3 200 fire
 

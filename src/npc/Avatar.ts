@@ -155,6 +155,13 @@ export class Avatar implements AvatarHandle {
     this.rateA = rate;
   }
 
+  /** ASK-T2 rewind scrub: the current clip shows time t (any crossfade dropped). */
+  scrubClip(t: number): void {
+    if (!Number.isFinite(t)) return;
+    this.tA = t;
+    this.wB = 0;
+  }
+
   setFill(level: number): void {
     this.fill.value = level;
   }

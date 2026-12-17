@@ -510,6 +510,20 @@ export class HeatHaze {
     }
   }
 
+  /** T2-N05 rewind branch: sources born after fx time t go (swap-remove). */
+  dropAfter(t: number): void {
+    const S = this.src;
+    for (let i = 0; i < this.count; ) {
+      if (S[i * STRIDE + 4] <= t) {
+        i++;
+        continue;
+      }
+      const o = i * STRIDE, last = (this.count - 1) * STRIDE;
+      for (let k = 0; k < STRIDE; k++) S[o + k] = S[last + k];
+      this.count--;
+    }
+  }
+
   clear(): void {
     this.count = 0;
     this.ringN = 0;

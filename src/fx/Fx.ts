@@ -387,7 +387,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.time += dt;
     this.kit?.update();
     const u = this.u;
-    u.uFxTime.value = this.time;
+    u.uFxTime.value = this.rwClock ?? this.time;
     u.uNearFade.value.set(cfg.nearFade[0], cfg.nearFade[1]);
     u.uDim.value = 1 + (cfg.nightDim - 1) * GLOBAL_UNIFORMS.uNight.value;
     const cam = this.ctx.engine.camera;
@@ -1307,6 +1307,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   }
 
   // ─────────────────────────────── crash replay (rewind) ───────────────────────────────
+  /** T2-N05 rewind: the scrubbed fx time the particles show (null = live). */
+  private rwClock: number | null = null;
   private rpClock: number | null = null; // the replayed moment (fx clock); fires / fuel fires born later are dormant
   private rpFrom = 0; // fx clock of the start of the replayed window
   private rpBegan = 0; // fx clock when the replay began
@@ -1379,6 +1381,25 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
     if (restart && cut) cut.set(this.rpFrom, this.time);
     this.rpClock = fxClock;
+  }
+
+  /** T2-N05 rewind: while scrubbing the particles (and skids, F01 fireballs) show this fx time; null = live. */
+  rewindClock(fxClock: number | null): void {
+    this.rwClock = fxClock !== null && Number.isFinite(fxClock) ? fxClock : null;
+    if (this.ok && this.u) this.u.uFxTime.value = this.rwClock ?? this.time;
+  }
+
+  /**
+   * T2-N05 rewind branch at fx time t: the undone future's fires, burning slicks, emitters, cook-offs and heat haze
+   * die, and every GPU particle / skid / fireball born in (t, now) vanishes (uCut).
+   */
+  dropAfter(t: number): void {
+    if (!Number.isFinite(t)) return;
+    for (const f of this.fires) if (f.active && f.born > t) f.kill();
+    for (const e of this.emitters) if (e.kind !== EmKind.None && e.born > t) e.kind = EmKind.None;
+    for (const l of this.fireLog) if (l.born > t && l.died === Infinity) l.died = t;
+    this.kit?.dropAfter(t);
+    if (this.ok && this.u && t < this.time) this.u.uCut.value.set(t, this.time + 0.001);
   }
 
   // T5 hook (R06): firefighters' water puts out attached fires and burning fuel patches within radius (LOCAL).

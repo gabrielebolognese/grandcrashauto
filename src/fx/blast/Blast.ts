@@ -66,6 +66,8 @@ const STYLE_CHUNK: Record<BlastStyle, DebrisLook> = {
 interface Cookoff {
   active: boolean;
   due: number;
+  /** fx clock when queued (T2-N05 rewind: dropAfter). */
+  born: number;
   x: number;
   y: number;
   z: number;
@@ -150,7 +152,7 @@ export class BlastKit {
       this.inputs.push({ position: new THREE.Vector3(), radius: 1, impulse: 0, kind: 'explosion' });
       this.evPos.push(new THREE.Vector3());
     }
-    for (let i = 0; i < 24; i++) this.cookoffs.push({ active: false, due: 0, x: 0, y: 0, z: 0, style: 'default' });
+    for (let i = 0; i < 24; i++) this.cookoffs.push({ active: false, due: 0, born: 0, x: 0, y: 0, z: 0, style: 'default' });
     for (let i = 0; i < 16; i++) this.shakes.push({ active: false, due: 0, trauma: 0, time: 0, fov: 0, born: 0 });
     for (let i = 0; i < 4; i++) this.waves.push({ active: false, due: 0, strength: 0 });
     this.haze = new HeatHaze(ctx);
@@ -715,6 +717,7 @@ export class BlastKit {
       const ang = rnd(0, Math.PI * 2);
       const d = rnd(0.3, 1) * BLAST.cookoffSpread * R;
       c.active = true;
+      c.born = this.host.time;
       c.due = this.host.time + rnd(d0, d1);
       c.x = p.x + Math.cos(ang) * d;
       c.z = p.z + Math.sin(ang) * d;
@@ -811,6 +814,12 @@ export class BlastKit {
       c.z -= dz;
     }
     this.haze.shift(dx, dz);
+  }
+
+  /** T2-N05 rewind branch: cook-offs queued and heat born after fx time t never happened. */
+  dropAfter(t: number): void {
+    for (const c of this.cookoffs) if (c.active && c.born > t) c.active = false;
+    this.haze.dropAfter(t);
   }
 
   /** Water on the crater (fx.extinguish): pending cook-offs within radius of a LOCAL point are cancelled. */

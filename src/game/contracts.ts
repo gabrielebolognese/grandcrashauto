@@ -864,6 +864,10 @@ export interface IFx extends GameSystem {
   flash?(x: number, y: number, z: number, peak: number, decay: number, distance: number): void;
   /** Crash replay rewind: the fx clock of the replayed moment, or null when the replay ends (see Fx.replayClock). */
   replayClock?(fxClock: number | null, restart?: boolean): void;
+  /** T2-N05 rewind: hold the particles' clock (uFxTime) at this fx time while scrubbing (null = live again). */
+  rewindClock?(fxClock: number | null): void;
+  /** T2-N05 rewind branch: fires / emitters / cook-offs / heat born after this fx time die, their particles vanish. */
+  dropAfter?(fxClock: number): void;
 }
 
 export interface TrailHandle extends FireHandle {

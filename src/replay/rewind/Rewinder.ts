@@ -474,6 +474,7 @@ export class Rewinder {
       const fa = r.ffx[r.idx(fNew)], fb = r.ffx[r.idx(fNext)];
       this.fxCursor = fa + (fb - fa) * u;
       ctx.fx.replayClock?.(this.fxCursor);
+      ctx.fx.rewindClock?.(this.fxCursor); // T8 hook (ASK-T2): fx holds uFxTime at the cursor itself
     }
   }
 
@@ -626,6 +627,7 @@ export class Rewinder {
       this.sound.stop();
     }
     if (this.fxOn) ctx.fx.replayClock?.(null);
+    if (this.fxOn) ctx.fx.rewindClock?.(null); // T8 hook (ASK-T2): particles back on the live fx clock
     if (branch && back > 0.05 && this.fxOn) {
       const u2 = (ctx.fx as unknown as FxPeek).u?.uCut?.value;
       if (u2) u2.set(this.fxCursor, this.fxNow + 0.001);
@@ -663,6 +665,8 @@ export class Rewinder {
     const fx = this.ctx.fx as unknown as FxPeek;
     const c = this.fxCursor;
     try {
+      // T8 hook (ASK-T2): the official fx API (fires, emitters, F01 cook-offs + heat haze, uCut) when present
+      if (this.ctx.fx.dropAfter) return this.ctx.fx.dropAfter(c);
       if (fx.fires) for (const f of fx.fires) if (f.active && f.born > c) f.kill();
       if (fx.emitters) for (const e of fx.emitters) if (e.kind !== 0 && e.born > c) e.kind = 0;
     } catch {

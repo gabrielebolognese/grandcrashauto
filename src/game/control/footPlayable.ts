@@ -61,6 +61,10 @@ export function footPlayable(ctx: GameContext): Playable {
     get focus() {
       return walker.focus;
     },
+    // T8 hook (ASK-T2): the rewind poses the walker exactly (pose, velocity, fall / ground, landing stage, clip)
+    get rewindable() {
+      return walker.rewindable;
+    },
     explode() {
       if (ctx.features.skydive?.cutAway()) return; // T8 hook (C07): X under a canopy cuts it away
       // self-destruct: a car-sized blast where you stand, and it throws you high into the air

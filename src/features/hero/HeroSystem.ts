@@ -15,6 +15,7 @@ import { HeroHelm } from './Helm';
 import { Melee, type MeleeHost } from './Melee';
 import { Targeting } from './Targeting';
 import type { HeroActionId, HeroCameraFn, HeroFormSource, HeroPower, HeroState, HeroTarget, IHero } from './types';
+import type { IRewindable } from '../../replay/rewind/types';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _c = new THREE.Vector3();
@@ -32,6 +33,12 @@ const FORM_DAMAGE: Record<Form, number> = { base: 1, gold: 1.6, blue: 2.5, viole
 const FORM_EFFECT: Record<Form, number> = { base: 1, gold: 1.3, blue: 1.7, violet: 2.2 };
 /** blinkTo only (its `to` may be a caller's temp). */
 const _bf = new THREE.Vector3();
+/** ASK-T2 rewind sample (floats): abs pos 0-2, vel 3-5, yaw, pitch, bodyYaw, mode (0 ground / 1 air / 2 knocked),
+ *  grounded, support, dash, tumble, landT, form index, charging, agl, boosting. */
+const RW_FLOATS = 19;
+const RW_MODES = ['ground', 'air', 'knocked'] as const;
+const _rp = new THREE.Vector3();
+const _rv = new THREE.Vector3();
 const _bt = new THREE.Vector3();
 
 /**
@@ -155,12 +162,91 @@ export class HeroSystem implements FeatureSystem, IHero {
       get focus() {
         return sys.focusPoint();
       },
+      rewindable: this.rewind,
       explode: () => this.burst(),
       reset: () => this.reset(),
       interact: () => this.interact(),
     };
     this.registerInput();
     ctx.hero = this;
+  }
+
+  // ───────────────────────────── ASK-T2: rewind (T2-N05) ─────────────────────────────
+  /** The rewind poses Kestrel exactly: pose, velocity, flying / grounded, dash, tumble, landing crouch, form, charge. */
+  readonly rewind: IRewindable = {
+    rewindFloats: RW_FLOATS,
+    rewindWrite: (b, o) => {
+      const s = this.ctl.state;
+      const off = this.ctx.origin.offset;
+      b[o] = s.position.x + off.x; // ABSOLUTE: the ring only shifts its own blocks
+      b[o + 1] = s.position.y;
+      b[o + 2] = s.position.z + off.z;
+      b[o + 3] = s.velocity.x;
+      b[o + 4] = s.velocity.y;
+      b[o + 5] = s.velocity.z;
+      b[o + 6] = s.yaw;
+      b[o + 7] = s.pitch;
+      b[o + 8] = this.ctl.bodyYaw;
+      b[o + 9] = s.mode === 'air' ? 1 : s.mode === 'knocked' ? 2 : 0;
+      b[o + 10] = this.ctl.grounded ? 1 : 0;
+      b[o + 11] = this.ctl.support;
+      b[o + 12] = s.dash;
+      b[o + 13] = this.ctl.tumble;
+      b[o + 14] = s.landT;
+      b[o + 15] = Math.max(0, FORMS.indexOf(this.form));
+      b[o + 16] = s.charging ? 1 : 0;
+      b[o + 17] = s.agl;
+      b[o + 18] = s.boosting ? 1 : 0;
+    },
+    rewindRead: (b, o, final) => this.rewindRead(b, o, final),
+  };
+
+  private rewindRead(b: Float64Array, o: number, final: boolean): void {
+    if (!this.active) return;
+    const off = this.ctx.origin.offset;
+    _rp.set(b[o] - off.x, b[o + 1], b[o + 2] - off.z);
+    _rv.set(b[o + 3], b[o + 4], b[o + 5]);
+    if (!Number.isFinite(_rp.x + _rp.y + _rp.z + _rv.x + _rv.y + _rv.z)) return;
+    const ctl = this.ctl;
+    const s = ctl.state;
+    const mode = RW_MODES[b[o + 9] | 0] ?? 'air';
+    ctl.ap.on = false;
+    if (final) {
+      // physics resumes from here: place() clears the controller's own latches (jump charge, smash-through list)
+      ctl.place(_rp, _rv, mode !== 'ground');
+      ctl.support = b[o + 11];
+      // the release frame: fresh presses only (a held boost / jump does not re-fire)
+      this.jumpLatch = false;
+      this.boostPrev = true;
+      this.upPrev = true;
+      const f = FORMS[b[o + 15] | 0] ?? 'base';
+      if (f !== this.form) {
+        // H04 owns the form when loaded (its quiet path: no transformation, aura lit); else H01's, without the flare
+        const r = this.ctx.features.heroForms ? this.command(['form', f, 'quiet'], `form ${f} quiet`) : '';
+        if (!r || r.startsWith('error')) this.setForm(f, false);
+      }
+    } else {
+      s.position.copy(_rp);
+      s.velocity.copy(_rv);
+      ctl.prev.copy(_rp);
+      ctl.curr.copy(_rp);
+      ctl.grounded = b[o + 10] > 0;
+      ctl.support = b[o + 11];
+      // the aura glows as it did (the beam / orb powers own the flag again live)
+      s.charging = b[o + 16] > 0;
+    }
+    s.mode = mode;
+    s.yaw = b[o + 6];
+    s.pitch = b[o + 7];
+    ctl.bodyYaw = b[o + 8];
+    s.dash = b[o + 12];
+    ctl.tumble = b[o + 13];
+    s.landT = b[o + 14];
+    s.agl = b[o + 17];
+    s.boosting = b[o + 18] > 0;
+    s.speed = s.velocity.length();
+    s.supersonic = s.speed > 343;
+    this.center.copy(s.position);
   }
 
   // ───────────────────────────── IHero ─────────────────────────────
