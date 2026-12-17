@@ -30,6 +30,7 @@ import '../../terrain/events';
 import { RoadArches } from './arches';
 import { CrystalBridges } from './bridge';
 import { CrystalMines } from './mine';
+import { Observatories } from './observatory';
 import { CFG } from './config';
 import { PrismShafts } from './prism';
 import { Pulses } from './pulses';
@@ -98,6 +99,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
   arches!: RoadArches;
   bridges!: CrystalBridges;
   mines!: CrystalMines;
+  observatories!: Observatories;
   private cracks: Crack[] = [];
   private charging: Charge[] = [];
   private novaIds = new Set<string>();
@@ -120,6 +122,22 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches.onBurst = (segs, x, y, z, h, key) => this.archBurst(segs, x, y, z, h, key);
     this.bridges = new CrystalBridges(ctx, this.shards, this.pulses, this.sound);
     this.mines = new CrystalMines(ctx, this.shards, this.pulses, this.sound);
+    this.observatories = new Observatories(ctx, { giants: (ax, az) => this.crystalGiants(ax, az, 80), crack: (g, dx, dz, delay) => this.crack(g, dx, dz, delay) }, this.shards, this.pulses, this.sound);
+    ctx.ui.addButton({
+      id: 'crystals.lens',
+      slot: 'context',
+      label: 'Fire the crystal lens',
+      icon: '🔭',
+      modes: ['car', 'foot', 'plane'],
+      priority: 2,
+      visible: () => !!this.observatories?.nearOne,
+      onPress: () => {
+        const o = this.observatories?.nearOne;
+        if (!o) return;
+        const r = this.observatories.fire(o);
+        ctx.events.emit('toast', { text: r.startsWith('error') ? r.slice(7) : `🔭 ${r}`, ms: 2400 });
+      },
+    });
     ctx.engine.scene.add(this.shards.mesh, this.prism.mesh, this.arches.mesh);
     this.offs.push(
       ctx.events.on('giantShatter', (e) => this.onGiantShatter(e)),
@@ -155,6 +173,8 @@ class Crystals implements FeatureSystem, CrystalsApi {
       { material: this.mines.crystalMat, shadow: true },
       { material: this.mines.crystalMat, instanced: true, shadow: true },
       { material: this.mines.vc, instanced: true, shadow: true },
+      { material: this.observatories.crystalMat, shadow: true },
+      { material: this.observatories.beamMat },
     ]);
   }
 
@@ -175,6 +195,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches.update(dt, this.near);
     this.bridges.update(dt, this.near);
     this.mines.update(dt, this.near);
+    this.observatories.update(dt, this.near);
     if (this.cracks.length) this.stepCracks(dt);
     if (this.charging.length) this.stepCharges(dt);
     if (this.near) this.humPass(dt);
@@ -312,7 +333,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
   }
 
   /** Crack a crystal giant: a ping, a flash of light on it, then (after `delay` s) it bursts. */
-  private crack(g: GiantInfo, dx: number, dz: number, delay: number): boolean {
+  crack(g: GiantInfo, dx: number, dz: number, delay: number): boolean {
     if (this.cracks.some((c) => c.id === g.id)) return false;
     this.cracks.push({ id: g.id, t: delay, t0: delay, dx, dz, leaned: false });
     // it cracks and starts to lean away from the blow
@@ -529,6 +550,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
       arches: this.arches.stats,
       bridges: this.bridges.stats,
       mines: this.mines.stats,
+      observatories: this.observatories.stats,
       pulses: this.pulses.active,
       ...this.stats,
       charging: this.charging.length,
@@ -554,6 +576,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches.restore();
     this.bridges.restore();
     this.mines.restore();
+    this.observatories.restore();
     this.cracks.length = 0;
     this.charging.length = 0;
     this.novaIds.clear();
@@ -575,6 +598,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches.dispose();
     this.bridges.dispose();
     this.mines.dispose();
+    this.observatories.dispose();
     this.ready = false;
   }
 }
@@ -738,6 +762,42 @@ function mineCmd(ctx: GameContext, args: string[]): string {
   return 'error: crystalmine [go|derail|cavein|status]';
 }
 
+function obsCmd(ctx: GameContext, args: string[]): string {
+  const S = sys;
+  if (!S?.observatories) return 'error: crystals is off';
+  const sub = args[0] ?? 'go';
+  let { x, z } = S.focusAbs();
+  if (sub === 'go') {
+    let list = S.observatories.lattice.near(x, z, 12000, [], true);
+    if (!list.length) {
+      const b = ctx.terrain?.findBiome?.(BIOME_KEY, x, z);
+      if (!b) return 'error: no crystal fields found';
+      x = b.ax;
+      z = b.az;
+      list = S.observatories.lattice.near(x, z, 18000, [], true);
+    }
+    const o = list[0];
+    if (!o) return 'error: no observatory near the crystal anchor (try biome go crystals, then observatory go)';
+    const v = S.observatories.viewOf(o);
+    return go(ctx, v.x, v.z, 1, headingOf(v.dx, v.dz), '', 'The crystal observatory: its dome turns, its crystal lens studies the sky (observatory fire: it shatters the nearest crystal colossus)');
+  }
+  const live = S.observatories.nearestLive(x, z);
+  if (!live || len2(live.site.ax - x, live.site.az - z) > 3000) return 'error: no observatory within 3 km (observatory go)';
+  if (sub === 'fire' || sub === 'shoot') {
+    if (args[1] === 'me') {
+      const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+      return S.observatories.fire(live, f.clone().add(new THREE.Vector3(10, 0, 6)));
+    }
+    return S.observatories.fire(live);
+  }
+  if (sub === 'wreck' || sub === 'blast') {
+    S.observatories.wreck(live);
+    return 'the observatory is wrecked: the lens bursts, the dome blows off and tumbles down the mesa';
+  }
+  if (sub === 'status') return JSON.stringify(S.observatories.stats);
+  return 'error: observatory [go|fire [me]|wreck|status]';
+}
+
 function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
   const S = sys;
   if (!S) return 'error: crystals is off';
@@ -773,6 +833,7 @@ function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
 
 registerAgentCommand('crystals', crystalsCmd, 'crystals [status] · {near, shards, resonance, prism, arches, bridges…} · crystals go [agl N] (biome go crystals) · crystals rain (a shard rain bursting overhead) · crystals rod (a bolt into the tallest crystal: violet charge 3 s, shard nova) · crystals arch [break] (nearest arches / shatter one) · crystals bridge [go [speed N]|break|collapse] (the singing bridge over a crystal gorge: on the approach / burst the middle slab / blow the arch, the deck falls into the gorge) · crystals clear', { feature: NAME, aliases: ['crystal'] });
 registerAgentCommand('crystalmine', (args, _raw, ctx) => mineCmd(ctx, args), 'crystalmine [go|derail|cavein|status] · go: beside the rail loop of the nearest crystal mine, looking at the portals (ore carts heaped with glowing crystal roll round for ever) · derail: every visible cart thrown off the rails, spilling glowing ore · cavein: the portals collapse, a geyser of crystal erupts from the mountain, the headframe topples', { feature: NAME });
+registerAgentCommand('observatory', (args, _raw, ctx) => obsCmd(ctx, args), 'observatory [go|fire [me]|wreck|status] · go: 130 m from the nearest crystal-fields observatory, facing its dome · fire: the dome swings to the nearest crystal giant within 2.5 km, the crystal lens charges 2 s and its beam cracks it (it bursts, the resonance chain rolls out); fire me = a near miss on you · wreck: the lens bursts, the dome blows off and tumbles (shoot it yourself: it fires back first)', { feature: NAME });
 registerAgentCommand('crystalbridge', (args, _raw, ctx) => bridgeCmd(ctx, args), 'crystalbridge [go [speed N]|break|collapse|status] · the singing crystal bridge over a 150 m gorge (same as crystals bridge …)', { feature: NAME });
 registerAgentCommand('prism', prismCmd, 'prism go [air] · Prism Valley: on the ground 650 m from the crystal colossus with the most crystals round it (air = 1.1 km out at 60 % of its height) · prism top (12 m above the flat top facet of The Prism, the 400 m landmark crystal) · prism force [off] (rainbow shafts at any hour) · prism status', { feature: NAME });
 registerAgentCommand('archroad', (args, _raw, ctx) => archroad(ctx, args), 'archroad [speed N = 40] · your car on a crystal road, ~300 m before the nearest singing arch (each arch rings a note as you pass under, the chord climbs with your speed); far from one: drive style crystal first', { feature: NAME });
@@ -843,6 +904,12 @@ function* crystalPlaceSteps(ctx: GameContext, fx: number, fz: number): PlaceStep
     out.push({ id: 'crystals.mine', name: 'Crystal Mine', icon: '⛏️', category: 'biome', feature: NAME, ax: v.x, az: v.z, ring: 2, blurb: 'ore carts of glowing crystal on a rail loop out of the mountain (crystalmine cavein)', arrive: { agl: 1, heading: headingOf(v.dx, v.dz) } });
   }
   yield;
+  const obs = S.observatories?.lattice.near(a.x, a.z, 14000)[0];
+  if (obs) {
+    const v = S.observatories.viewOf(obs);
+    out.push({ id: 'crystals.observatory', name: 'Crystal Observatory', icon: '🔭', category: 'biome', feature: NAME, ax: v.x, az: v.z, ring: 2, blurb: 'a research observatory whose crystal lens fires a beam (observatory fire)', arrive: { agl: 1, heading: headingOf(v.dx, v.dz) } });
+  }
+  yield;
   const arch = S.arches.nearest(1)[0];
   if (arch) out.push({ id: 'crystals.archroad', name: 'Arch Road', icon: '🌈', category: 'road', feature: NAME, ax: arch.rx, az: arch.rz, ring: 2, blurb: 'singing crystal arches over the road (archroad)', arrive: { agl: 1, speed: 40, heading: headingOf(Math.sin(arch.yaw), Math.cos(arch.yaw)) } });
   return out;
@@ -865,6 +932,8 @@ registerGodItem({ id: 'crystals.bridge', tab: 'world', section: 'Crystal fields'
 registerGodItem({ id: 'crystals.bridgeCollapse', tab: 'world', section: 'Crystal fields', label: 'Collapse the crystal bridge', icon: '💥', feature: NAME, kind: 'button', onPress: run('crystalbridge collapse'), command: 'crystalbridge collapse' });
 registerGodItem({ id: 'crystals.mine', tab: 'world', section: 'Crystal fields', label: 'Crystal mine (ore carts)', icon: '⛏️', feature: NAME, kind: 'button', onPress: run('crystalmine go'), command: 'crystalmine go' });
 registerGodItem({ id: 'crystals.cavein', tab: 'world', section: 'Crystal fields', label: 'Mine cave-in', icon: '🪨', feature: NAME, kind: 'button', onPress: run('crystalmine cavein'), command: 'crystalmine cavein' });
+registerGodItem({ id: 'crystals.observatory', tab: 'world', section: 'Crystal fields', label: 'Crystal observatory', icon: '🔭', feature: NAME, kind: 'button', onPress: run('observatory go'), command: 'observatory go' });
+registerGodItem({ id: 'crystals.lensfire', tab: 'world', section: 'Crystal fields', label: 'Fire the crystal lens', icon: '✴️', feature: NAME, kind: 'button', onPress: run('observatory fire'), command: 'observatory fire' });
 registerGodItem({ id: 'crystals.rain', tab: 'world', section: 'Crystal fields', label: 'Shard rain on me', icon: '✨', feature: NAME, kind: 'button', onPress: run('crystals rain'), command: 'crystals rain' });
 
 registerCodex({
@@ -874,9 +943,9 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Singing Bridge / Crystal Mine / Arch Road. Tab → World → Crystal fields (resonate, singing arches, singing bridge + collapse, crystal mine + cave-in, lightning rod, shard rain). Fire a rocket at the foot of a colossus, or at the arch under a crystal bridge.',
-    pad: 'GOD → Teleport → Places → Prism Valley. GOD → World → Crystal fields.',
-    phone: '☰ GOD → Teleport → Places → Prism Valley. ☰ GOD → World → Crystal fields.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Singing Bridge / Crystal Mine / Crystal Observatory / Arch Road. Near an observatory: the 🔭 context button fires its crystal lens. Tab → World → Crystal fields (resonate, singing arches, singing bridge + collapse, crystal mine + cave-in, observatory + lens, lightning rod, shard rain). Fire a rocket at the foot of a colossus, or at the arch under a crystal bridge.',
+    pad: 'GOD → Teleport → Places → Prism Valley / Singing Bridge / Crystal Mine / Crystal Observatory. GOD → World → Crystal fields. Near an observatory: the context button fires its crystal lens.',
+    phone: '☰ GOD → Teleport → Places → Prism Valley / Singing Bridge / Crystal Mine / Crystal Observatory. ☰ GOD → World → Crystal fields. Near an observatory: tap 🔭 to fire its crystal lens.',
   },
   tryIt: 'time 18:00; prism go; wait 2; resonate',
 });

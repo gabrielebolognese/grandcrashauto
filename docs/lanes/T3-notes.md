@@ -928,6 +928,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands crystals [status|go|rain|rod|arch [break]|clear], prism [go [air]|top|force|status], archroad [speed N],
     resonate; places crystals.prism / crystals.archroad (lazyPlaces, no sync giants job); target words prism / colossus /
     crystal; God → World → Crystal fields (5); Codex B13; state features.crystals. Fragment B13.md.
+- **B13-b Crystal fields extras** (2026-12-17), all in `src/features/biome-crystals/`:
+  - shards.ts state BODY: the nearest big chunks of a burst within `shards.bodies.range` 350 m (≤ 4, low 2) get a
+    dynamic Rapier body (convex hull of the 5-sided shard prism × instance scale, mass clamped 2.5–45 t, CCD), the
+    instanced slot reads the body each frame; a speed drop > `impactDv` = crush + dust; after 9 s (or asleep) → Fixed
+    (collider stays until the glitter fades, slot→record map `bodyOf`); impact event tag `data.crystalChunk` ≥ 14 m/s
+    or `blastChunks` = bursts into shards (queued, never inside physics callbacks).
+  - Gorges: PURE leaf `src/terrain/gen/crystalGorge.ts` (6 km cell, chance 0.55, 1.8 km × 150 m, walls 85 m, gorge
+    entirely inside its cell → one memo lookup per sample) carved in `crystalHeight` before the plate fade.
+    bridge.ts: per gorge where crystal weight ≥ 0.85 + rims ≥ 50 m above the floor → 200 m deck of 10 slabs
+    (InstancedMesh) on a prism arch (merged mesh), fixed body (3 cuboids per slab) + a D01 per slab; arch blast →
+    unsupported slabs (cantilever 3) fall as bodies (≤ 4) and burst on the floor; xylophone notes per slab.
+  - sites.ts `SiteLattice`: own lattice per kind (cell, chance, tries judged by natural ground + crystal weight ≥ 0.85),
+    cells settle in ctx.tasks one try per call; `near(…, sync)` for commands.
+  - mine.ts (cell 8 km): outcrop + twin portals + headframe group + gantry + heap, rail loop (150 m straights, hidden
+    turn inside the rock, rails at smoothed ground heights with trestles), 6 carts (2 instanced draws), kinematic
+    bodies within 350 m (tag `data.mineCart/mine`), derail (→ dynamic, tracked) / pop; cave-in (blast at the portals)
+    = rubble mesh + nova shards + headframe topple (θ'' = 3g/2H sin θ; also D01 on its own). Built as a generator in
+    ctx.tasks.
+  - observatory.ts (cell 11 km, highest flat spot): drum/annex/dish static, dome group (azimuth) → scope group
+    (elevation) → lens + additive beam; phases idle/aim/charge/fire/cool/dead; hits crack crystal giants through the
+    module's `crack` (host interface); D01 3.5k hp (onHit > 40 → fires back at the player, near miss), destroyed → dome
+    = dynamic convex hull body (Fixed after 12 s). Context button `crystals.lens`.
+  - Commands crystalbridge / crystalmine / observatory (+ `crystals bridge …`), places crystals.bridge / .mine /
+    .observatory, 6 more God items, CFG.bridge / .mine / .observatory / shards.bodies. NO 'mine' alias (desert owns it).
 
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
@@ -1051,9 +1075,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
-- **B13 follow-ups:** `scripts/scenarios/b13.mjs` not written (user rule). Big shard chunks are scripted (no dynamic
-  bodies, no colliders once landed: cars drive through the glitter). No crystal bridge over a gorge, no crystal mine /
-  observatory (structures data only). 'crystalHum' / 'prism-chimes' ambience + the 'crystal' explosion style are data
+- **B13 follow-ups:** `scripts/scenarios/b13.mjs` not written (user rule). B13-b added chunk bodies, gorge bridges,
+  mines, observatories (never seen running: no smoke run; first visit may need placement tuning — gorge rim check,
+  mine flatness 18 m, observatory flatness 7 m). Roads may cross a gorge (highway decides bridge vs dip). 'crystalHum' / 'prism-chimes' ambience + the 'crystal' explosion style are data
   for F11 / F14 / F01. Arches exist only where the road graph has streamed (archroad falls back to `drive style crystal`).
   The glitter carpet is landed shard instances (not a ground decal).
 - **B11 follow-ups:** `scripts/scenarios/b11.mjs` not written (user rule); the B11 tyre "salt crunch" one-shot and

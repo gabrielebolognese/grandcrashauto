@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1149 · 2026-12-17
+Endpoint version: 1150 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1524,6 +1524,13 @@ glints in the air, a cold blue sky, a faint cyan haze.
   **derails**, tumbling and spilling its ore as shards; ram it at ≥ 26 m/s or blast it point-blank and it **bursts**.
   A blast at the portals = **CAVE-IN**: rubble seals them, a geyser of crystal erupts out of the mountain, the
   headframe topples (it is also destructible on its own) and the line stops. One per ~8 km of crystal fields.
+- **Research observatories** on the highest flat mesas (one per ~11 km): a white drum, a silver dome that slowly
+  turns, a telescope whose objective is a great cyan crystal lens, a lab annex, a radio dish. By night a faint beam
+  sweeps the sky from the lens. **Fire the lens** (🔭 context button within 600 m, or the command): the dome swings
+  round to the nearest crystal giant within 2.5 km, the lens charges for 2 s (violet ring, sparks, rising whine) and a
+  blinding beam cracks it: it bursts and the **resonance chain** rolls out from there (no crystal in reach: it scorches
+  the plateau 500 m out). **Shoot the observatory and it turns its lens on you** (a near miss). Destroy it and the lens
+  bursts into shards while **the dome blows off and tumbles down the mesa**.
 - **Lightning rods**: in a storm, bolts favour the tallest crystal within 2 km: it **charges violet for 3 s** (a
   rising whine, sparks) and explodes in a **shard nova** (shards blasted outward, then the chain). 15 s cooldown.
 
@@ -1543,8 +1550,10 @@ Commands:
   shatters, the deck falls into the gorge, slow motion) · `crystalbridge status`.
 - `crystalmine go` (beside the rail loop of the nearest crystal mine, looking at the portals) · `crystalmine derail`
   (every visible cart thrown off the rails) · `crystalmine cavein` · `crystalmine status`.
+- `observatory go` (130 m from the nearest observatory, facing the dome) · `observatory fire` (the beam into the
+  nearest crystal giant) · `observatory fire me` (a near miss on you) · `observatory wreck` · `observatory status`.
 - Target words: `prism`, `colossus`, `crystal` (nearest crystal giant). Places: Prism Valley, Singing Bridge, Crystal Mine,
-  Arch Road (once an arch has streamed in). God menu → World → Crystal fields (9 buttons).
+  Crystal Observatory, Arch Road (once an arch has streamed in). God menu → World → Crystal fields (11 buttons).
 
 Filmable scene: **Resonance cascade** — `time 18:00; weather clear; prism go; resonate; cam director; wait 15`
 (rainbow shafts at dusk, the colossus cracks and rains shards, rings of light roll out, the valley shatters in
@@ -1552,7 +1561,9 @@ waves). **Singing arches** — `time 20:00; archroad; turbo on; gas; wait 12` (e
 speed up, the crystals glowing in the dusk). **Bridge collapse** — `time 18:30; crystalbridge go speed 25; wait 5;
 crystalbridge collapse; cam director; wait 8` (you ring across the first slabs, the arch shatters below you, the deck
 drops into the gorge slab by slab). **Cave-in** — `time 17:00; crystalmine go; wait 4; crystalmine derail; wait 3;
-crystalmine cavein; wait 6` (carts flip off the rails spilling glowing ore, then the mountain erupts in crystal).
+crystalmine cavein; wait 6` (carts flip off the rails spilling glowing ore, then the mountain erupts in crystal). **Lens beam** —
+`time 21:00; observatory go; wait 3; observatory fire; cam director; wait 10` (the dome swings round, the lens charges
+violet, a beam crosses the night and the colossus bursts into a resonance cascade).
 
 ### B14-b · Violet forest structures
 
@@ -14958,6 +14969,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1150 · 2026-12-17:** Crystal fields now have research observatories: the dome turns, and its giant crystal lens charges and fires a beam that shatters the nearest crystal colossus (resonance chain). Shoot the observatory and it fires back; wreck it and the dome tumbles off (observatory go / observatory fire, or the 🔭 button nearby).
 
 - **v1149 · 2026-12-17:** Crystal fields now have mines: glowing ore carts roll out of a mountain on a rail loop. Ram a cart to derail it (spilling glowing ore), blast the portals for a cave-in with a crystal geyser and a toppling headframe (crystalmine go / crystalmine cavein, God → World → Crystal fields).
 

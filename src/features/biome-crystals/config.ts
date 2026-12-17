@@ -62,4 +62,10 @@ export const CFG = defineFeatureConfig('crystals', {
    * derail when rammed at ≥ derailSpeed, burst at ≥ popSpeed; headframe D01 hp).
    */
   mine: { on: true, range: 3000, bodies: 350, speed: 5, derailSpeed: 6, popSpeed: 26, headHp: 1500 },
+  /**
+   * B13-b: research observatories (built within `range` m; the context button within `button` m; the lens reaches
+   * crystal giants within `reach` m, turns at turnRate rad/s, charges `charge` s, rests `cooldown` s; D01 hp;
+   * `angry` = shoot it and it fires back, a near miss).
+   */
+  observatory: { on: true, range: 3000, button: 600, reach: 2500, turnRate: 0.9, charge: 2, cooldown: 4, hp: 3500, angry: true },
 });
