@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 754 · 2026-12-17
+Endpoint version: 755 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10009,6 +10009,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v755 · 2026-12-17:** T6 lane notes for the helicopter magnet (no gameplay change).
 
 - **v754 · 2026-12-17:** 50 explode/reset cycles on the GPU now keep the heap flat (+1.6 MB). The leak checker (node scripts/perf/leak.mjs) no longer reports a one-time warm-up step in the first cycles as a leak.
 

@@ -4,6 +4,31 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **Y08 helicopter magnet** (landed v753) `src/features/magnet/` (feature `magnet`, slot postVehicle order 1 = after
+  P05's heli, config `CONFIG.features.magnet`, events `magnet.grab|impact`, command `magnet …`, agent state `magnet`,
+  Codex Y08, god items World/Chaos ▸ Helicopters, playable `magnet.chopper` = wrapper of `heli.atlas` that sets
+  `fitted`, X01 tool weapon `magnet` (hosts heli; FIRE edge = toggle, ALT held 1.5 s = super, read via
+  `Weapons.fireHeld/altHeld` like the gravity gun)).
+  - P05 exposes no hook API: `Magnet.heliSys` duck-casts `ctx.features.heli` to HeliSystem → `playerHeli` (body,
+    model.bottomY, place(), spec.mass, visual.root). TODO(Y08) marked. NO fallback drone (P05 exists).
+  - `Magnet.ts`: disc = dynamic cylinder 1.2 t (DEBRIS, not vs PLAYER, CCD, +4 solver iters) on ONE rope joint from
+    the heli belly (0, bottomY − 0.1, 0) to the shackle; winch = `cranes/Ball.ts setRopeLength`. Query Ball(6|25)
+    every 0.1 s (metal tag, dynamic, not props parked cars / player / intact planes; fleet frozen → unfreeze);
+    distance = `collider.projectPoint(centre)` − cylinder support; lock = fixed joint at the CURRENT relative pose
+    (contacts off), fleet `pinned` (old value restored) + cruise → ai none, damping raised. Weight: the magnet
+    levitates disc + load by (1 − feel/total) × taut (feel = min(0.15 × total, 0.35 × heli mass)) so even the
+    Skyline lifts 40 t; over capacity = pulled, never locked, reaction on the disc capped 0.55 × heli weight (strain).
+    Swing hits = per-step Δv > 8 → D01 impact. Mode change away from heli = unfitted; heli change / crash / reset =
+    detach with the load WATCHED (it falls).
+  - `DropWatch.ts`: CCD 20 s, first Δv > 45 % above 25 m/s = D01 impact (speed × √t), fleet explode > 35 m/s,
+    crater > 45 m/s (D01 'impact' makes none), drop height = above groundHeightAt under the LOAD (the heli's AGL ray
+    hits the hung load). > 150 m: one `bigMoment` with predictedAt + a subject Object3D riding the body, slow-mo hold
+    'magnet' 0.4 for 0.8 real s at impact.
+  - Keys: spec's `,` `.` are taken ('all': time loops / rewind) → winch = V / T, pad SPECIAL2 / SPECIAL3 (SPECIAL1 is
+    heli.special). Phone: 🧲 chip (hold action), WINCH ▼ in r6 over heli.special (priority 2: NEWS CAM / ramp
+    button hidden on phones while the magnet hangs), WINCH ▲ in context (priority 5).
+  - Not done: 5-link chain look (one cable + 4 slings, 11 instances / 1 draw), scenario y08.mjs (user rule: no
+    tests). Nothing was seen on screen: tuning numbers are by maths.
 - **Y06 wrecking-ball cranes** (landed v733 / v736 / slice C) `src/features/cranes/` (feature `cranes`, slot postCamera
   order 5, `ctx.cranes` = ICranes {addSite, removeSite, sites}, mode `crane` by PlayerModes augmentation, events
   `cranes.hit|cut`, config `CONFIG.features.cranes`, command `crane …` (`cranes go|tower|…` = B01 lakecity's harbour command forwarding here, T1 HEALTH-712), agent state
