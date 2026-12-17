@@ -311,14 +311,14 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   }
 
   /** Put the payload on the sled (become the fleet payload first). */
-  private async board(snap: boolean): Promise<void> {
+  private async board(snap: boolean, direct = false): Promise<void> {
     this.boardBusy++;
     try {
-      await this.boardInner(snap);
+      await this.boardInner(snap, direct);
     } finally {
       this.boardBusy--;
     }
-    if (this.boardBusy === 0 && this.pendingFire) {
+    if (this.boardBusy === 0 && this.pendingFire && this.phase === 'armed') {
       this.pendingFire = false;
       this.startCountdown();
     }
@@ -327,7 +327,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   private boardBusy = 0;
   private pendingFire = false;
 
-  private async boardInner(snap: boolean): Promise<void> {
+  private async boardInner(snap: boolean, direct: boolean): Promise<void> {
     const ctx = this.ctx;
     const want = this.payload === 'current' ? null : this.payload.startsWith('fleet.') ? this.payload : `fleet.${this.payload}`;
     try {
@@ -342,6 +342,13 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     const lab = this.lab;
     this.sled.park(SLED_HALF);
     this.poseLock(SLED_HALF, 0);
+    // far away: the game's own teleport (fade, streaming prepare, origin re-centre); its carReset boards us
+    const far = ctx.vehicle.state.position.distanceToSquared(this.lock.p) > 800 * 800;
+    if (snap && far && !direct && ctx.game.state === 'driving' && ctx.vehicle.active && !ctx.vehicle.state.exploded) {
+      this.arriving = 6;
+      ctx.game.teleportCar({ position: { x: this.lock.p.x, y: this.lock.p.y - v.lockLift, z: this.lock.p.z }, yaw: lab.f.yaw });
+      return;
+    }
     if (snap) {
       // full health, placed on the deck (vehicle.reset restores the car)
       v.reset({ position: { x: this.lock.p.x, y: this.lock.p.y - v.lockLift, z: this.lock.p.z }, yaw: lab.f.yaw });
@@ -359,7 +366,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
 
   fire(): string {
     if (!this.lab) return 'error: no lab (lab go / lab here)';
-    if (this.boardBusy > 0) {
+    if (this.boardBusy > 0 || this.arriving > 0) {
       this.pendingFire = true;
       return `boarding, then firing at ${this.speedKmh} km/h into ${this.target}`;
     }
@@ -463,6 +470,10 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     if (!lab || !sled) return;
     const pv = this.pv;
     const ph = this.phase;
+    if (ph === 'idle') {
+      this.stepOpp(dt, false);
+      return;
+    }
     if (ph === 'boarding') {
       this.boardT = Math.min(1, this.boardT + dt / 0.5);
       this.poseLock(sled.s, 0);
@@ -684,8 +695,9 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     const mj = (0.5 * this.massKg * v * v) / 1e6;
     ctx.events.emit('crashlab.impact', { position: this.contact.clone(), kmh: Math.round(kmh), mj, target: this.target });
     ctx.events.emit('bigMoment', { position: this.contact.clone(), score: Math.min(3, 1.2 + v / 150), kind: 'crashlab', subject: ctx.vehicle.object, radius: 25 });
-    // airbags + dummies
+    // airbags + dummies + the stand
     if (kmh > 25) this.bagT = 0;
+    this.cheerT = 0;
     this.contactSteps = 0;
     this.phase = 'impact';
     this.measureT = 0;
@@ -761,6 +773,8 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     const ctx = this.ctx;
     const rdt = ctx.engine.realDt;
     this.testClock += dt;
+    // the teleport never reported back (refused / interrupted): board right where we are
+    if (this.arriving > 0 && (this.arriving -= rdt) <= 0) void this.board(true, true);
     // build / drop the main site by distance
     if (this.main && (!this.lab || this.lab.f.portable === false)) {
       const f = this.main;
@@ -773,7 +787,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       if (!this.lab && d2 < S.buildR * S.buildR) {
         ctx.events.emit('perf.prewarm', { key: 'crashlab' });
         this.buildSite(f);
-      } else if (this.lab && d2 > S.dropR * S.dropR && (this.phase === 'idle' || (this.phase === 'impact' && !this.report.open))) this.dropSite();
+      } else if (this.lab && this.arriving <= 0 && d2 > S.dropR * S.dropR && (this.phase === 'idle' || (this.phase === 'impact' && !this.report.open))) this.dropSite();
     }
     const lab = this.lab;
     const sled = this.sled;
@@ -786,7 +800,14 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       const d = cam.distanceTo(_p);
       this.sound.rocket(sled.burn, 1 / (1 + d / 120));
     }
+    if (this.phase !== 'idle' && ctx.vehicle.active) this.lastPos.copy(ctx.vehicle.state.position);
     this.controls(rdt);
+    // the stand: duck at Mach 1, then leap and cheer (real time, after the hit)
+    if (this.cheerT >= 0) {
+      this.cheerT += rdt;
+      this.lab?.cheer(this.cheerT, this.mach || this.vBefore > 110);
+      if (this.cheerT > 5) this.cheerT = -1;
+    }
     this.stepHold(rdt, dt);
     this.updateDummies(dt);
     this.launchDummies();
@@ -876,6 +897,10 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   }
 
   private turboWas = false;
+  private arriving = 0;
+  private cardShown = false;
+  private readonly lastPos = new THREE.Vector3();
+  private cheerT = -1;
   private lastCountShown = false;
 
   leave(): void {
@@ -927,6 +952,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       this.oppDelay = Math.max(0, t1 - t2);
     }
     this.phase = 'run';
+    this.cardShown = false;
     lab.toLocal(0, lab.railY(sled.s), sled.s, _p);
     ctx.events.emit('crashlab.fire', { position: _p.clone(), target: this.target, kmh });
     ctx.events.emit('toast', { text: `🚀 ${kmh} km/h → ${this.target.toUpperCase()}` });
@@ -986,6 +1012,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       dummies: this.seatN, thrown: this.thrownIds.length, furthest: Math.round(this.furthest), mach: this.mach, broke: this.broke,
     };
     this.last = r;
+    this.cardShown = true;
     this.setCam('none');
     this.report.record(r);
     this.report.show(r);
@@ -1037,7 +1064,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       cam.lookAt(_v);
       fov = 72;
     } else if (v === 'after') {
-      const at = obj ? obj.position : c;
+      const at = obj && obj.position.distanceToSquared(c) < 300 * 300 ? obj.position : c;
       const fc = lab.toLocal(0, 0, lab.f.L + 6, _v);
       cam.position.set(fc.x + rx * 34, c.y + 7, fc.z + rz * 34);
       cam.lookAt(at.x, at.y + 0.5, at.z);
@@ -1232,23 +1259,46 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.clearDummies();
     this.gateDone = this.contactDone = this.machDone = this.backDone = false;
     this.contactSteps = -1;
-    const b = this.ctx.vehicle.chassis;
-    if (b) b.enableCcd(false);
     this.phase = 'idle';
   }
 
   /** Game R: if the payload belongs to the lab, R restarts the test. */
   private onCarReset(): void {
     const lab = this.lab;
+    if (lab && this.arriving > 0) {
+      this.arriving = 0;
+      void this.board(true, true);
+      return;
+    }
     if (!lab || this.phase === 'idle') return;
-    // far from the lab (drove away after a test): a normal reset, the lab rests
-    lab.toLab(this.ctx.vehicle.state.position, _lab);
+    // far from the lab before the reset (drove away after a test): a normal reset, the lab rests
+    lab.toLab(this.lastPos, _lab);
     if (_lab.s < -400 || _lab.s > lab.f.L + 900 || Math.abs(_lab.x) > 600) {
       this.restoreTest();
       return;
     }
+    // during the aftermath (auto-reset 6 s after the payload blew up, or R before the card): a fresh payload goes
+    // back on the sled, the wreckage, dummies and the coming card stay
+    if (this.phase === 'impact' && !this.cardShown) {
+      this.repark();
+      return;
+    }
     // the reset left the payload elsewhere: back onto the sled, everything whole
     void this.board(true);
+  }
+
+  /** The payload back on the parked sled at full health (no restore of the test). */
+  private repark(): void {
+    const lab = this.lab;
+    const sled = this.sled;
+    if (!lab || !sled) return;
+    sled.park(SLED_HALF);
+    this.poseLock(SLED_HALF, 0);
+    const v = this.pv;
+    v.reset({ position: { x: this.lock.p.x, y: this.lock.p.y - v.lockLift, z: this.lock.p.z }, yaw: lab.f.yaw });
+    v.lockTo(this.lock);
+    for (const h of this.seated) h.visible = false;
+    this.bagT = -1;
   }
 
   private release(keepPhase: boolean): void {
@@ -1270,6 +1320,8 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.boardFrom.z -= dz;
     this.contact.x -= dx;
     this.contact.z -= dz;
+    this.lastPos.x -= dx;
+    this.lastPos.z -= dz;
     for (const l of this.launchQ) {
       l.m.elements[12] -= dx;
       l.m.elements[14] -= dz;

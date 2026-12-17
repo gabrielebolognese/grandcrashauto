@@ -148,6 +148,7 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();
 const _s1 = new THREE.Vector3(1, 1, 1);
+const _sc = new THREE.Vector3(1, 1, 1);
 
 /** Panel layout: 32 on the back wall (8 × 4 of 5 × 6 m), 8 on each side wall (4 × 2). Lab frame, relative to the face. */
 interface PanelDef {
@@ -172,6 +173,8 @@ export class LabSite {
   private blastGlass: GlassPaneGroup | null = null;
   panesBroken = 0;
   panelsLost = 0;
+  private readonly crowdBase = new Float32Array(60 * 3);
+  private crowdRest = true;
   private geos: THREE.BufferGeometry[] = [];
 
   constructor(private ctx: GameContext, readonly f: LabFrame) {
@@ -525,7 +528,11 @@ export class LabSite {
       const k = Math.floor(i / 5);
       _e.set(0, -Math.PI / 2, 0);
       _q.setFromEuler(_e);
-      _m.compose(_v.set(xs - r * 1.2 + 0.25, yF + 0.4 + r * 0.7 + 0.25, this.f.L - 9 + k * 2.4 + (r % 2) * 1.1), _q, _s1);
+      _v.set(xs - r * 1.2 + 0.25, yF + 0.4 + r * 0.7 + 0.25, this.f.L - 9 + k * 2.4 + (r % 2) * 1.1);
+      this.crowdBase[i * 3] = _v.x;
+      this.crowdBase[i * 3 + 1] = _v.y;
+      this.crowdBase[i * 3 + 2] = _v.z;
+      _m.compose(_v, _q, _s1);
       im.setMatrixAt(i, _m);
       im.setColorAt(i, col.setHex(cols[(i * 7 + r) % cols.length]));
     }
@@ -533,6 +540,39 @@ export class LabSite {
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     this.crowd = im;
     this.group.add(im);
+  }
+
+  /**
+   * The stand reacts: t = real seconds since the hit (< 0 = rest). They duck behind the blast glass for the first
+   * 0.9 s of a big one (`duck`), then leap and wave for ~4 s, each with its own rhythm.
+   */
+  cheer(t: number, duck: boolean): void {
+    const im = this.crowd;
+    if (!im) return;
+    const n = im.count;
+    const rest = t < 0 || t > 4.5;
+    if (rest && this.crowdRest) return;
+    this.crowdRest = rest;
+    _e.set(0, -Math.PI / 2, 0);
+    _q.setFromEuler(_e);
+    for (let i = 0; i < n; i++) {
+      const b = this.crowdBase;
+      let dy = 0;
+      let sy = 1;
+      if (!rest) {
+        if (duck && t < 0.9) {
+          sy = 0.55;
+          dy = -0.05;
+        } else {
+          const ph = ((i * 0.618) % 1) * 6.28;
+          const fade = Math.min(1, (4.5 - t) / 1.2);
+          dy = Math.max(0, Math.sin(t * (6.5 + (i % 4) * 0.6) + ph)) * 0.5 * fade;
+        }
+      }
+      _m.compose(_v.set(b[i * 3], b[i * 3 + 1] + dy, b[i * 3 + 2]), _q, _sc.set(1, sy, 1));
+      im.setMatrixAt(i, _m);
+    }
+    im.instanceMatrix.needsUpdate = true;
   }
 
   /** A fixed cuboid collider in the lab frame (lab centre, half extents, pitch). */

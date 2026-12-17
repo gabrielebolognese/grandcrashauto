@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 808 · 2026-12-17
+Endpoint version: 809 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10850,6 +10850,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v809 · 2026-12-17:** Crash Lab tests now keep their aftermath when the payload blows up (a fresh car waits on the sled), lab go travels with the proper teleport fade, the stand ducks and cheers after every hit, and the card shows your lab records. Try: lab go; lab speed mach; lab fire.
 
 - **v808 · 2026-12-17:** Lane notes for the easter-egg islands (no gameplay change).
 

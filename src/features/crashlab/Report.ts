@@ -62,6 +62,8 @@ export class Report {
       + 'background:#fff8ec;color:#1d1e22;border:3px solid #1d1e22;border-radius:14px;box-shadow:0 12px 40px #0008;font:500 14px/1.35 system-ui,sans-serif;overflow:hidden';
     const row = (k: string, v: string, big = false) => `<div style="display:flex;justify-content:space-between;gap:14px;padding:3px 0;border-bottom:1px dashed #0002"><span style="opacity:.7">${k}</span><b style="${big ? 'font-size:20px' : ''}">${v}</b></div>`;
     const btn = (id: string, label: string, bg: string) => `<button data-a="${id}" style="flex:1;min-height:52px;font:800 17px system-ui,sans-serif;border:2px solid #1d1e22;border-radius:10px;background:${bg};color:#1d1e22;cursor:pointer">${label}</button>`;
+    const d = this.save?.data;
+    const best = d && d.tests > 1 ? `<div style="margin-top:8px;font-size:12px;opacity:.75">LAB RECORDS · ${d.tests} tests · best ${d.bestKmh} km/h · furthest dummy ${d.furthest} m</div>` : '';
     el.innerHTML = `
       <div style="background:repeating-linear-gradient(45deg,#1d1e22 0 14px,#f2c230 14px 28px);height:12px"></div>
       <div style="padding:12px 16px 4px">
@@ -75,6 +77,7 @@ export class Report {
         ${row('glass panes', String(r.panes))}
         ${row('dummies thrown', `${r.thrown} / ${r.dummies}`)}
         ${row('furthest dummy', r.thrown ? `${r.furthest} m` : '—')}
+        ${best}
       </div>
       <div style="display:flex;gap:8px;padding:10px 12px 12px">${btn('next', 'NEXT: 2×', '#ffe39a')}${btn('again', 'AGAIN', '#9ee0c8')}${btn('close', 'CLOSE', '#fff4e0')}</div>`;
     el.addEventListener('pointerdown', (e) => e.stopPropagation());

@@ -28,6 +28,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     blend like F08) + DOM (`keep`), booth cams written after the rig (`setCam('none')` restores fov + rig snap).
   - Controls without new keys: Shift / BOOST / phone FIRE hold = fire, Space = abort, Q / E = target / speed (through
     the lock), hold S = leave, R = carReset → re-board (only within ~600 m of the rail), Shift on the card = NEXT 2×.
+  - Far boarding (`lab go` from > 800 m) = `ctx.game.teleportCar` (fade + Z09 prepare); its `carReset` boards with
+    `arriving` set (else the reset path would see a far car and drop the test). Auto-reset (6 s after the payload
+    blows up) during the aftermath only re-parks a fresh payload on the sled (`repark`): wreckage + card stay.
+    The player chassis ALWAYS has CCD (W06): never `enableCcd(false)` it.
+  - The ONE smoke run (`?colossus=lab go;lab speed 200;lab fire` deep link, idle 40 s, machine at 95 % CPU) booted
+    clean (no page / overlay errors) but the shot showed a G12 wonder postcard over a parking lot and the car at local
+    (228, 0.1, −44): the lab was NOT confirmed (the far reset of slice 1 was the suspect → teleportCar since).
   - NEVER SEEN ON SCREEN (typecheck only). First live look: `lab go; lab speed 120; lab fire` (deck height vs the car:
     `lockLift`, seat / airbag placement, booth cam framing), `lab speed mach; lab fire`, `lab target tower; lab speed 400`,
     `lab target headon`, `lab here` at a tower. Tune `CONFIG.features.crashlab`.
