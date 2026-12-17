@@ -38,7 +38,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 /**
  * T6-N01 · Yard extras: the tyre mountain (X / a fire or explosion hit / `yard tyres` lights it: flames all over the
  * heap for minutes and a black column 300 m high lit orange from below) and the rusty fuel drums (D01 destructibles,
- * instanced; past 70 % damage they cook off 0.3–0.8 s later and chain through the row). TODO: the magnet crane.
+ * instanced; past 70 % damage they cook off 0.3–0.8 s later and chain through the row).
  */
 export class Extras {
   drums: InstancedPool | null = null;
@@ -168,11 +168,6 @@ export class Extras {
     if (!d || !d.handle) return 'no drums left (yard list; restore with cleanup)';
     d.handle.kill();
     return `the fuel drums at ${s.name} are cooking off`;
-  }
-
-  /** Car-mode F near the crane cab (TODO: the yard magnet crane). */
-  interact(_p: THREE.Vector3): boolean {
-    return false;
   }
 
   update(dt: number): void {

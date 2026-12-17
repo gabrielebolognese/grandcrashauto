@@ -123,7 +123,14 @@ export class Magnet {
   }
 
   /** The heli the magnet should hang from now (null = none). */
+  /**
+   * T6-N01: another mount instead of the player's heli (the scrapyard's magnet crane): a Heli-shaped stand-in
+   * (body, model.bottomY = hook height, spec.mass, visual.root, vel, place, heading) or null = no rig now.
+   */
+  mountOverride: (() => Heli | null) | null = null;
+
   private wantHeli(): Heli | null {
+    if (this.mountOverride) return this.fitted && this.ctx.game.state === 'driving' ? this.mountOverride() : null;
     if (!this.fitted || this.ctx.game.state !== 'driving' || this.ctx.game.mode !== 'heli') return null;
     const h = this.heliSys?.playerHeli ?? null;
     if (!h || h.crashed || h.disposed || !h.body) return null;

@@ -42,7 +42,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `yard shred jam` = bus + dumptruck (37 t).
   - Extras: drums = D01 'prop' destructibles (explodes r 9, delay 0.3–0.8; < 30 % hp → own fuse), instanced, fixed
     cylinder colliders. Tyre mountain: explosion / beam hit within r → 7 `fx.fuelFire` (240 s) + `fx.plume` smoke
-    300 m glow 0.9 + a borrowed fx light. TODO: the yard magnet crane (Y08 Magnet with a crane mount).
+    300 m glow 0.9 + a borrowed fx light.
+  - Yard crane (`YardCrane.ts`): own mode `yardcrane` (PlayerModes augmentation; NOT Y06's 'crane': its UP/DOWN/
+    PUMP touch buttons have no visible() and would show), playable `scrapyard.crane`. A second `Magnet` instance with
+    `Magnet.mountOverride` (T6 change in magnet/Magnet.ts) returning a Heli-shaped stand-in: kinematic tip body under
+    the trolley (setNextKinematicTranslation), model.bottomY 0.1, spec.mass 80 t, visual.root = an off-scene Object3D.
+    Keys M / V / T (pad SPECIAL1–3), Space/Ctrl winch too, Shift supermagnet; camera written in uiUpdate (after the
+    rig). Magnet over a tower top (≤ 3 m) → `stacks.lift` (top slab loose → the magnet grabs it). Moving slots 16–25.
 - **T6-N02 Crash Lab** (slice 1) `src/features/crashlab/` (feature `crashlab`, slot postCamera order 8, `ctx.crashlab` /
   `ctx.features.crashlab` = ICrashLab (types.ts), events `crashlab.fire|impact|report`, config `CONFIG.features.crashlab`,
   command `lab …` (alias `crashlab`, LAB_DOC in CrashLab.ts), agent state `crashlab`, Codex T6-N02, place `crashlab`

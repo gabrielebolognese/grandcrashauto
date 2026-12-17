@@ -9,6 +9,7 @@ export const YARD_DOC = [
   'yard feed <fleet id> [x N] · drop vehicles into the shredder hopper from 20 m (yard feed bus x 3)',
   'yard tyres · light the tyre mountain (black smoke column, minutes of fire)',
   'yard drums · cook off the fuel drum row (it chains)',
+  'yard crane · take the yard\'s magnet crane (A/D slew, W/S trolley, V/T winch, M magnet, Shift supermagnet, F out)',
   'yard list · the yards and their state',
 ].join('\n');
 
@@ -116,6 +117,13 @@ export function yardCommand(sys: YardSystem, args: string[], _raw: string): stri
       const s = builtNear(sys);
       if (!s) return 'error: no scrapyard loaded nearby (yard go, then wait 2)';
       return sys.extras.ignite(s) ? `the tyre mountain at ${s.name} is burning` : 'it is already burning';
+    }
+    case 'crane': {
+      const s = builtNear(sys);
+      if (!s) return 'error: no scrapyard loaded nearby (yard go, then wait 2)';
+      sys.crane.prefer = s;
+      void ctx.control.become('scrapyard.crane');
+      return `in the magnet crane at ${s.name}: A/D slew, W/S trolley, V/T winch, M magnet`;
     }
     case 'drums': {
       const s = builtNear(sys);

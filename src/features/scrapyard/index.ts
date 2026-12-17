@@ -120,6 +120,14 @@ registerPlayable({
   },
 });
 
+registerPlayable({
+  id: 'scrapyard.crane', name: 'Yard magnet crane', icon: '🧲', group: 'Machines', mode: 'yardcrane', feature: 'scrapyard',
+  get: () => {
+    if (!sys) throw new Error('scrapyard not created');
+    return sys.crane.playable();
+  },
+});
+
 registerGodItem({
   id: 'scrapyard.topple', tab: 'world', section: 'Destruction', label: 'Topple every stack in sight', icon: '🏭', feature: 'scrapyard', kind: 'button',
   onPress: () => {
@@ -144,10 +152,10 @@ registerCodex({
   category: 'Places',
   feature: 'scrapyard',
   controls: {
-    pc: 'Drive into the stacks (faster than 15 km/h topples them). Park on the crusher bed (or F at its yellow box) → 3 strokes → the CUBE car; R = your car back. F at the shredder box toggles it; drive up the ramp into the hopper. X near the drums / the tyre mountain. Tab ▸ Teleport ▸ Sites.',
-    pad: 'Drive into the stacks. INTERACT at a control box (crusher / shredder). GOD ▸ Teleport ▸ Sites.',
-    phone: 'The CRUSH / SHRED button appears beside a control box. ☰ GOD ▸ Teleport ▸ Sites.',
+    pc: 'Drive into the stacks (faster than 15 km/h topples them). Park on the crusher bed (or F at its yellow box) → 3 strokes → the CUBE car; R = your car back. F at the shredder box toggles it; drive up the ramp into the hopper. X near the drums / the tyre mountain. F at the crane foot = the magnet crane: A/D slew, W/S trolley, V/T (or Space/Ctrl) winch, M magnet, Shift supermagnet, F out. Tab ▸ Teleport ▸ Sites.',
+    pad: 'Drive into the stacks. INTERACT at a control box (crusher / shredder) or the crane foot. Crane: left stick slew / trolley, SPECIAL1 magnet, SPECIAL2 / SPECIAL3 winch, BOOST supermagnet, right stick camera. GOD ▸ Teleport ▸ Sites.',
+    phone: 'The CRUSH / SHRED button appears beside a control box. Crane (Become ▸ Machines ▸ Yard magnet crane): stick slew / trolley, MAGNET, UP / DOWN, drag = camera. ☰ GOD ▸ Teleport ▸ Sites.',
   },
-  actions: ['interact'],
+  actions: ['interact', 'scrapyard.magnet', 'scrapyard.winchDown', 'scrapyard.winchUp'],
   tryIt: 'yard go city; wait 2; gas 8; turbo 2',
 });

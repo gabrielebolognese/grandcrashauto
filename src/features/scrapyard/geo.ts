@@ -305,5 +305,7 @@ function tyreMountain(g: Geo, L: YardLayout, R: Rng): void {
 function craneBase(g: Geo, L: YardLayout): void {
   const c = L.crane;
   g.box(4.4, 0.8, 4.4, c.u, 0.4, c.v, C.concrete);
-  g.lattice(0.8, 13, 1.6, 1.4, 0.16, 0.06, C.yellow, c.u, c.v);
+  g.lattice(0.8, 22, 1.9, 1.7, 0.18, 0.07, C.yellow, c.u, c.v);
+  // a ladder cage and a little site office at the foot
+  g.box(0.6, 21, 0.06, c.u + 1.1, 11.3, c.v + 1.05, C.grey);
 }

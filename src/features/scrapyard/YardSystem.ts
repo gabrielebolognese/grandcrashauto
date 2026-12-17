@@ -13,6 +13,7 @@ import { Stacks } from './Stacks';
 import { Crusher } from './Crusher';
 import { Shredder } from './Shredder';
 import { Extras } from './Extras';
+import { YardCrane } from './YardCrane';
 import type { IScrapyards, ScrapyardSiteInfo, ScrapyardSiteSpec } from './types';
 import { yardCommand } from './agent';
 
@@ -33,6 +34,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
   readonly crusher: Crusher;
   readonly shredder: Shredder;
   readonly extras: Extras;
+  readonly crane: YardCrane;
   private nextId = 1;
   private citySurveyed = false;
   private surveyJob = false;
@@ -53,6 +55,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
     this.crusher = new Crusher(this);
     this.shredder = new Shredder(this);
     this.extras = new Extras(this);
+    this.crane = new YardCrane(this);
     ctx.scrapyards = this;
   }
 
@@ -66,6 +69,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
     this.crusher.init();
     this.shredder.init();
     this.extras.init();
+    this.crane.init();
     // F in the car at a control box / the crane cab (chained: other features keep theirs)
     const prev = ctx.carInteract;
     ctx.carInteract = () => this.interact() || (prev ? prev() : false);
@@ -88,6 +92,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
         }
       }),
       ctx.events.on('physicsBudget.cleanup', () => this.restoreAll()),
+      ctx.events.on('originShift', ({ delta }) => this.crane.originShift(delta.x, delta.z)),
     );
     const dmg = ctx.damage;
     if (dmg) this.offs.push(dmg.onRestore((o) => this.restoreAll(o?.near ?? null, o?.radius ?? 0)));
@@ -363,6 +368,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
           this.crusher.siteBuilt(s);
           this.shredder.siteBuilt(s);
           this.extras.siteBuilt(s);
+          this.crane.siteBuilt(s);
           s.building = false;
           return true;
         }
@@ -384,6 +390,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
       this.crusher.siteGone(s);
       this.shredder.siteGone(s);
       this.extras.siteGone(s);
+      this.crane.siteGone(s);
     }
     this.stacks.clear(s);
     if (s.staticId >= 0) this.ctx.colliders.remove(s.staticId);
@@ -420,8 +427,13 @@ export class YardSystem implements FeatureSystem, IScrapyards {
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
+  fixedUpdate(dt: number): void {
+    this.crane.fixedUpdate(dt);
+  }
+
   postStep(): void {
     this.stacks.postStep();
+    this.crane.postStep();
   }
 
   update(dt: number, alpha: number): void {
@@ -435,9 +447,11 @@ export class YardSystem implements FeatureSystem, IScrapyards {
     this.crusher.update(dt);
     this.shredder.update(dt);
     this.extras.update(dt);
+    this.crane.update(dt, alpha);
   }
 
   uiUpdate(realDt: number): void {
+    this.crane.camera(realDt);
     this.useT -= realDt;
     if (this.useT > 0) return;
     this.useT = 0.2;
@@ -519,7 +533,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
   interact(): boolean {
     if (!this.ctx.vehicle.active) return false;
     const p = this.ctx.vehicle.state.position;
-    return this.crusher.interact(p) || this.shredder.interact(p) || this.extras.interact(p);
+    return this.crusher.interact(p) || this.shredder.interact(p) || this.crane.interact(p);
   }
 
   // ─────────────────────────────── API ───────────────────────────────
@@ -579,6 +593,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
     this.crusher.dispose();
     this.shredder.dispose();
     this.extras.dispose();
+    this.crane.dispose();
     this.stacks.dispose();
     if (this.ctx.scrapyards === this) this.ctx.scrapyards = undefined;
   }

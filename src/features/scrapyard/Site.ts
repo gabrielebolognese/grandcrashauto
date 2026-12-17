@@ -265,7 +265,7 @@ export class Site implements ScrapyardSiteInfo {
     }
     // crane base + mast
     box(L.crane.u, 0.4, L.crane.v, 2.2, 0.4, 2.2, 'building', 'concrete');
-    box(L.crane.u, 7, L.crane.v, 0.85, 6.2, 0.85, 'building', 'metal');
+    box(L.crane.u, 11.4, L.crane.v, 0.95, 10.6, 0.95, 'building', 'metal');
     return out;
   }
 

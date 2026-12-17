@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 830 · 2026-12-17
+Endpoint version: 831 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8291,6 +8291,10 @@ aisle, floodlight masts, a lit gate sign) and a smaller one beside **every S05 t
   whole shredder **explodes** (big blast, the plinth flies apart in 8 blocks).
 - **The tyre mountain** (a 9 m heap): a blast lights it: flames all over it for 4 minutes and a black smoke column
   300 m high lit orange from below (best at night). **Fuel drums** along the north fence cook off and chain.
+- **The magnet crane** (a 22 m slewing tower crane by the shredder, Y08's magnet on its hook): F at its foot (or
+  `yard crane`, Become ▸ Machines ▸ Yard magnet crane). A/D slew, W/S trolley, V/T (Space/Ctrl) winch, M magnet,
+  Shift supermagnet, F out. The magnet over a car tower pulls its top slab loose and grabs it; carry cars and slabs
+  over the hopper and let go.
 - Become **Cube car** (🧊, Cars) starts already cubed. Spawn ▸ Props ▸ **Car tower** (a free-standing 10-high tower)
   and **Scrapyard** (a whole yard at the crosshair). God menu: World ▸ Destruction ▸ "Topple every stack in sight",
   Chaos ▸ Vehicles ▸ "Jam the shredder", "Crush my car into a cube". Teleport ▸ Sites ▸ "Scrapyard (city)" and
@@ -8303,6 +8307,7 @@ Commands:
 - `yard shred [on|off|jam]` · `jam` drops a bus and a heavy truck in: jam → overload → explosion.
 - `yard feed <fleet id> [x N]` · drop vehicles into the hopper from 20 m (`yard feed bus x 3`, `yard feed fleet.sedan`).
 - `yard tyres` · light the tyre mountain · `yard drums` · cook off the drum row · `yard list` · state.
+- `yard crane` · take the nearest yard's magnet crane (then `magnet`-style driving: no gca crane commands yet).
 - `gca.json().features.scrapyard = { sites, built, slabs, physical, crushed, shredded, jammed, cubed, topples }`.
 
 Filmable scenes:
@@ -11190,6 +11195,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v831 · 2026-12-17:** Every scrapyard now has a 22 m magnet crane: F at its foot (or yard crane / Become ▸ Machines ▸ Yard magnet crane), A/D slew, W/S trolley, V/T winch, M magnet. Hover over a car tower to pull its top slab loose, then drop it in the shredder.
 
 - **v830 · 2026-12-17:** Place ids copied from 'places' (anchorages, islands, ferry quays, sky borders…) now teleport from anywhere in the world, e.g. 'teleport anchorage.-1_-1'; a car dropped on the ground at a sky border no longer rolls in at 900 km/h.
 

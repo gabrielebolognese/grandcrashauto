@@ -27,6 +27,8 @@ interface Pending {
   dv: number;
   speed: number;
   player: boolean;
+  /** A blast: `speed` is the Δv itself (m/s), thrown up and out. */
+  blast: boolean;
 }
 
 const PALETTE = [0xff7a6b, 0xffb38a, 0xf3dcb2, 0x9ee0c8, 0x5cc8d6, 0xb8a6e8, 0xffe39a, 0xfff4e0, 0x8fd0ec, 0xd94a3a, 0x3a64b8, 0xe8e6e0, 0x2a2b30, 0xb8bcc2, 0x4f9a5a, 0xf2b134];
@@ -68,7 +70,7 @@ export class Stacks {
 
   constructor(private ctx: GameContext) {
     for (let i = 0; i < 96; i++) this.live.push({ body: null, slot: -1, site: null, slow: 0, age: 0, interp: new BodyInterpolator() });
-    for (let i = 0; i < 256; i++) this.queue.push({ site: null, col: 0, k: 0, du: 0, dv: 0, speed: 0, player: false });
+    for (let i = 0; i < 256; i++) this.queue.push({ site: null, col: 0, k: 0, du: 0, dv: 0, speed: 0, player: false, blast: false });
   }
 
   get phone(): boolean {
@@ -278,7 +280,7 @@ export class Stacks {
       if (d > r + 2) continue;
       const reach = Math.sqrt(Math.max(0, (r + 2) * (r + 2) - d * d));
       const k = Math.max(0, Math.min(col.n - 1, Math.floor((y - site.y - reach) / Y.slabH)));
-      this.enqueue(site, ci, k, du / (d || 1), dv / (d || 1), push * Math.max(0.2, 1 - d / (r + 2)), false);
+      this.enqueue(site, ci, k, du / (d || 1), dv / (d || 1), push * Math.max(0.2, 1 - d / (r + 2)), false, true);
       n++;
     }
     // heap slabs and live slabs in the blast get thrown
@@ -339,7 +341,14 @@ export class Stacks {
     this.makeLive(site, h.slot, _p, _q, (dx / d) * push, push * 0.3 + 1, (dz / d) * push, true);
   }
 
-  private enqueue(site: Site, col: number, k: number, du: number, dv: number, speed: number, player: boolean): void {
+  /** The yard magnet over a tower: its top slab comes loose (a small hop up). */
+  lift(site: Site, ci: number): void {
+    const c = site.cols[ci];
+    if (!c || c.n <= 0 || c.queued) return;
+    this.enqueue(site, ci, c.n - 1, 0, 0, 0, false);
+  }
+
+  private enqueue(site: Site, col: number, k: number, du: number, dv: number, speed: number, player: boolean, blast = false): void {
     if (this.qLen >= this.queue.length) return;
     const q = this.queue[(this.qHead + this.qLen++) % this.queue.length];
     q.site = site;
@@ -349,6 +358,7 @@ export class Stacks {
     q.dv = dv;
     q.speed = speed;
     q.player = player;
+    q.blast = blast;
     site.cols[col].queued = true;
     if (player) {
       this.cascadeT = 3.5;
@@ -380,12 +390,12 @@ export class Stacks {
       _m.decompose(_p, _q, _s);
       const f = 1 - (0.7 * (k - from)) / Math.max(1, m);
       const up = (k - from) / Math.max(1, m);
-      const push = Math.min(14, q.speed * Y.pushK * (q.player ? 1.6 : 1)) * f;
+      const push = q.blast ? Math.min(25, q.speed) * (0.6 + 0.4 * up) : Math.min(14, q.speed * Y.pushK * (q.player ? 1.6 : 1)) * f;
       const pu = q.du * push + (Math.random() - 0.5) * 2 * Y.nudge;
       const pv = q.dv * push + aisleK * 0.9 * up + (Math.random() - 0.5) * 2 * Y.nudge;
       const vx = pu * site.c + pv * site.s;
       const vz = -pu * site.s + pv * site.c;
-      this.makeLive(site, slot, _p, _q, vx, (Math.random() - 0.3) * 0.5, vz, false);
+      this.makeLive(site, slot, _p, _q, vx, q.blast ? push * 0.45 + 1 : (Math.random() - 0.3) * 0.5, vz, false);
     }
     col.n = from;
     this.columnCollider(site, col);
