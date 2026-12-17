@@ -1070,3 +1070,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   PlaneVisualImpl.dispose), `breakup.piece` (free Assembly → released in removeAsm / dropBuried), `ships.<type>`
   (ShipFactory.create → released in ShipVisualImpl.dispose / buryBeached; pooled visuals stay "in use"), `ships.rail`
   (ShipRail ctor/dispose), `ships.rec` (newRec / remove). Check: `mem alive` after `cleanup`.
+
+## ASK-T1 Z08-d · bomber run leak (2026-12-17)
+- `BomberRuns.spawn()` first ctx.tasks job now checks `r.over` itself (no adopt after a cancel).
+- `cancel(remove)` / `cancelRun(r)` / private `removePlanes(r)`: despawn (spawnable `bomber.run`, = 'despawn all')
+  and `physicsBudget.cleanup` take the bomber + escorts out with `skyTraffic.remove` (control null first) instead of
+  the 20 s pinned fly-away. `bomber cancel` (command) keeps the cinematic fly-away. Despawn now ends only ITS run.

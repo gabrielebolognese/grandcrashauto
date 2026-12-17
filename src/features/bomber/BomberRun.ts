@@ -262,13 +262,24 @@ export class BomberRuns {
     return `✈ bomber run on ${o.name}: Stormcrow B-12${sky ? '' : ' (no sky traffic: an unseen bomber)'} at ${Math.round(alt - hi)} m over the ground, ${Math.round(v * 3.6)} km/h, heading ${hdg}°, ${n} bombs walking ${Math.round(len)} m (every ${Math.round(len / (n - 1))} m)${run.def === BOMB_INC ? ', incendiary' : ''} · bay opens in ≈ ${Math.max(0, Math.round(run.tFirstRel - BCFG.run.bayOpenDist / v))} s, first impact in ≈ ${Math.round(run.tFirstImpact)} s, last in ≈ ${Math.round(run.tLastImpact)} s · the last bomb is a dud (${R.dudFuseS} s)${run.close ? ' · DANGER CLOSE' : ''}`;
   }
 
-  /** Stop the releases still to come (bombs already falling land; the bomber flies on). */
-  cancel(): number {
+  /** Stop the releases still to come (bombs already falling land; the bomber flies on). `remove` (despawn / world
+   * clean-up): the run's bomber + escorts leave the sky at once instead of flying away. */
+  cancel(remove = false): number {
     const n = this.runs.length;
-    for (const r of this.runs) this.end(r, true);
+    for (const r of this.runs) this.end(r, true, remove);
     this.runs.length = 0;
     this.last = null;
     return n;
+  }
+
+  /** End one run (the spawnable's despawn): its planes go at once. */
+  cancelRun(r: BomberRunState): void {
+    const i = this.runs.indexOf(r);
+    if (i >= 0) this.runs.splice(i, 1);
+    if (this.last === r) this.last = this.runs[this.runs.length - 1] ?? null;
+    this.end(r, true, true);
+    // ended earlier (done / called off): its planes may still be flying away pinned → take them out too
+    this.removePlanes(r);
   }
 
   /** The bomber + escorts: one adopt per ctx.tasks slice (no hitch). */
@@ -278,6 +289,8 @@ export class BomberRuns {
     const R = BCFG.run;
     const jobs: (() => void)[] = [];
     jobs.push(() => {
+      // called off / despawned before this slice ran: never adopt a controlled, pinned bomber nobody releases
+      if (r.over) return;
       const off = this.ctx.origin.offset;
       // where the route says it is now (it may have been queued a frame or two)
       const s = r.spawnS + r.v * r.t;
@@ -410,10 +423,11 @@ export class BomberRuns {
   }
 
   /** Hand the planes back to the sky (they climb on and get recycled far away). */
-  private end(r: BomberRunState, cancelled: boolean): void {
+  private end(r: BomberRunState, cancelled: boolean, remove = false): void {
     if (r.over) return;
     r.over = true;
     const sky = this.ctx.skyTraffic;
+    if (remove) this.removePlanes(r);
     const all = r.bomberId >= 0 ? [r.bomberId, ...r.escortIds] : r.escortIds;
     for (const id of all) {
       const sp = sky?.byId(id);
@@ -429,7 +443,24 @@ export class BomberRuns {
       this.ctx.events.emit('bomber.run', { phase: 'done', id: r.id, name: r.name, bombs: r.bombs.length - r.next });
     }
     this.onEvent?.('end', r);
-    if (cancelled) this.ctx.events.emit('toast', { text: `✈ Bomber run on ${r.name} called off`, ms: 1400 });
+    if (cancelled && !remove) this.ctx.events.emit('toast', { text: `✈ Bomber run on ${r.name} called off`, ms: 1400 });
+  }
+
+  /** Take the run's bomber + escorts out of the sky outright (visual, body, colliders: SkyFlights.remove). */
+  private removePlanes(r: BomberRunState): void {
+    const sky = this.ctx.skyTraffic;
+    if (sky) {
+      if (r.bomberId >= 0) {
+        sky.control(r.bomberId, null);
+        sky.remove(r.bomberId);
+      }
+      for (const id of r.escortIds) {
+        sky.control(id, null);
+        sky.remove(id);
+      }
+    }
+    r.bomberId = -1;
+    r.escortIds.length = 0;
   }
 
   update(dt: number): void {

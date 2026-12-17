@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 728 · 2026-12-17
+Endpoint version: 729 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9644,6 +9644,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v729 · 2026-12-17:** Despawning a bomber run (or God menu → Clean up world) now removes the Stormcrow and its escorts at once instead of leaving them flying away; a run called off before its bomber appeared no longer spawns one.
 
 - **v728 · 2026-12-17:** Internal notes for the reactions feature (no gameplay change).
 

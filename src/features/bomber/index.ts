@@ -89,7 +89,12 @@ class BomberFeature implements FeatureSystem, BomberApi {
     this.offs.push(
       // Reset (R) ends the cinematic; bombs already falling land, the bomber flies on
       ctx.events.on('carReset', () => this.cam.stop()),
-      ctx.events.on('physicsBudget.cleanup', () => this.duds.clear()),
+      ctx.events.on('physicsBudget.cleanup', () => {
+        this.duds.clear();
+        // Z08-d: the runs' bombers + escorts leave the sky outright (not a 20 s pinned fly-away)
+        this.cam.stop();
+        this.runs.cancel(true);
+      }),
       // T1 hook (HEALTH-583): the cinematic's smoothed pose is LOCAL: shift it with the world (else a 128 m jump)
       ctx.events.on('originShift', (e) => this.cam.shift(e.delta.x, e.delta.z)),
     );
@@ -402,7 +407,11 @@ registerSpawnable({
         const sp = run ? sys?.runs.bomber(run) : null;
         return sp ? sp.pos : null;
       },
-      despawn: () => void sys?.cancel(),
+      despawn: () => {
+        if (!run || !sys) return;
+        if (sys.cam.active) sys.cam.stop();
+        sys.runs.cancelRun(run);
+      },
     };
   },
 });
