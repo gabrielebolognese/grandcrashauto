@@ -4,6 +4,31 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **V07 absurd vehicles** (landed v676 / v684 / v690) `src/features/absurd/` (feature `absurd`, slot fx, config
+  `CONFIG.features.absurd`, events `absurd.sonicBoom` / `absurd.toy`, command `absurd …`, agent state `absurd`).
+  - Cars = V01 defs with `hidden: true` (defs.ts: `cometsled`, `ferrothrust`, `brambleswing`, `lumoplow`, `couchrocket`;
+    custom `build` = recipe L0/L1 of a private base def + `addRaw` + extras), registered in AbsurdSystem.init (absurd <
+    fleet alphabetically: ctx.fleet doesn't exist in create). Playables `absurd.<kind>` (group Other) = `fleetPlayable(ctx,
+    defId, id)` (NEW optional id param in fleet/playable.ts) with a snap-to-road enter wrapper; spawnables `absurd.<kind>`.
+  - Special hooks (`specials/*.ts`, wrapped so `AbsurdSystem.live` = the driven toy's hook): sled (rocket impulse + coast
+    compensation, aero lift, fin yaw damper, chute drag / tear), jetcar (spool lag, afterburner, brakes hold it at a
+    standstill, `push.ts conePush` = wind cone on every dynamic body + traffic wake, ragdollHit / throwAt, D01 impact +
+    afterburner fire), balltruck (→ `Wrecker.ts`: 6 capsule links no-collide + spherical joints + safety rope; phones
+    rope only; hits = per-step velocity loss → D01 impact + punch-through 55 %; a cut ball outlives the hook, 30 s),
+    plow (two convexHull blade colliders on the PLAYER chassis, PLAYER vs PROP|PARKED|NPC|DEBRIS|PLANE, lift via
+    setTranslationWrtParent, D01 crush round robin 3 of 9 points / 0.15 s, `wakeNear`), sofa (2 seated C01 chars,
+    `FlyingTv` body, GenVisual.setExtraHide(1 << PART.hood) hides the batch TV).
+  - Generic sonic boom in AbsurdSystem.fixedUpdate for ANY car (machKmh 1235, rearm 1150): glass.shatterSphere 250,
+    D01 shake, slow-mo hold 'absurd.boom', vapour cone (AbsurdFx), mist / dust rings, people knocked, bigMoment.
+  - `AbsurdFx.ts` = ONE top-level group posed by the hooks each frame (flame cones with shock diamonds, vapour cone,
+    chute); hidden when no hook posed it (frame() runs in the fx slot after fleet's update).
+  - `HamsterBall.ts` = its own Playable, mode 'ball' (PlayerModes augmented), own chase camera written in the fx slot,
+    touch-only HOP (r2) / SPRINT (r3) buttons (core has no generic UP touch button), X = pop (ragdoll + new ball 3 s).
+  - Meter chip `absurd.meter` (modes car + ball): hooks call `host.meterDue()` (~6 Hz) before building the text.
+  - Not done / follow-ups: no free-rolling spawnable `absurd.ball` (only Become); no scenario script (user rule: build,
+    don't test); numbers untested in play (sled thrust vs drag → Mach 1 in ~10 s by the maths, chain mass ratio
+    350 kg links / 4 t ball / 16 t truck, jet blast wind 60 m/s · share 0.35 · maxDv 3.2 per 0.1 s).
+
 - **V06 motorbikes & quads** (landed v656) `src/features/bikes/` → `ctx.features.bikes` (IBikes in `types.ts`, mode
   `bike`, events `bikes.engine|eject|flip`, config `CONFIG.features.bikes`). Each bike = a V01 fleet vehicle (class
   'bike', custom `build` from `BikeBuilder.ts` in the VehGeoBuilder layout, `hidden: true`, hp 60, explodes r 6) made

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 694 · 2026-12-17
+Endpoint version: 695 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9309,6 +9309,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v695 · 2026-12-17:** Internal notes for the absurd vehicles (no gameplay change).
 
 - **v694 · 2026-12-17:** Power lines and wind turbines are now physical: ram or blast a pylon and its cables snap in arc flashes and drag the line down pylon after pylon, and the nearest town goes dark street by street; turbines fold and fling their blades. Try: Tab > Chaos > Power > Domino line, or 'power go line' then 'power break pylon nearest; power watch'.
 
