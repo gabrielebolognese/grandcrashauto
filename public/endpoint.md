@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 791 · 2026-12-17
+Endpoint version: 792 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10550,6 +10550,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v792 · 2026-12-17:** Internal notes only: teleport arrivals checked against the new streaming system.
 
 - **v791 · 2026-12-17:** Press 8 to drop a time-stop dome where you aim (wheel = size, Shift+8 = around you): everything inside hangs, rams / shots / blasts load glowing force arrows, explosions inside hang as one fireball; 8 again (or hold 8, or the 💥 POP button) lets it all go at once. Also ☰ GOD → World → Stasis and `stasis ahead 60` / `stasis pop all`.
 

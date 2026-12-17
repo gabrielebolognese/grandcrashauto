@@ -1053,8 +1053,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - G04 left: Z05 (`ctx.physicsBudget`) / Z07 (`quality.current.spawnedCap`) adapters in `spawn/budget.ts` (TODO): when
   they land, check `track()` owner 'god' shows in `stats.byOwner.god` and evicted wrecks go to Z05's freeze instead of
   despawn. G06 / G08 want `SpawnAt.rotation/scale/frozen` + `SpawnHandle.object/setFrozen` (T1 registry, additive).
-- G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). When
-  Z09 lands, check its boom skips `alt === 'meteor'` and that `control.place` does not prepare a second time. Pad
+- G02 left: when T6 lands `vehicle.invincible`, delete the local shield (`shieldT` / `stepShield`, TODO(G02-b)). Z09
+  checked (v779): arrival boom (src/features/arrival) fires on `alt === 'ground'` only (meteor skipped), and
+  control.place does not prepare (only Game's reset flow does). T1 hook in Teleporter.ts: `zLate` lifts a character
+  arrival 40 m when prepare() timed out. Pad
   D-pad ←/→ for the arrival (spec) is LT/RT instead (D-pad moves the grid focus).
 - G14 rest: thumbnails (out of scope). `wait` in the agent is game time: during an edge freeze
   use `bookmark load … hold S` or `bookmark unleash` (documented).
