@@ -299,6 +299,12 @@ export class Input {
     return this.keys.has(code);
   }
 
+  // T8 hook (C08): hold INTERACT in a jet = eject (core triggers only give the press edge)
+  /** A logical pad button is held right now (and not owned by a live registered action). */
+  padDown(b: PadButton): boolean {
+    return this.lgOn(b);
+  }
+
   // ─────────────────────────────── part 4: registered actions ───────────────────────────────
   /**
    * Register a named action (`<feature>.<thing>`). Returns false (and reports both owners on the debug overlay) when

@@ -19,6 +19,11 @@ registerFeature({
   slot: 'fx',
   create: (ctx) => {
     const s = (sys = new ReactionsSystem(ctx));
+    // phone: EJECT chip in the top bar while a damaged jet flies (long-press 0.5 s); PC / pad hold F / INTERACT
+    ctx.ui.addButton({
+      id: 'reactions.eject', slot: 'chip', label: 'EJECT', icon: '⏏', modes: ['plane'], priority: 8, touchOnly: true,
+      visible: () => s.jetDamaged(), longPressMs: 500, onLongPress: () => s.touchEjectNow(), onPress: () => {},
+    });
     return s;
   },
 });

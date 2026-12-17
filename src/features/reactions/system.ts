@@ -6,6 +6,10 @@ import { Threats } from './Threats';
 import { BailOut } from './BailOut';
 import { Passengers } from './Passengers';
 import type { Walker } from '../../walk/Walker';
+import { Eject } from './Eject';
+import { Pilotless } from './Pilotless';
+import { isJet } from '../../plane/types';
+import type { SkyPlane } from '../../missiles/AirTraffic';
 import type { ReactionsApi, ReactionsStats } from './types';
 
 /**
@@ -14,6 +18,8 @@ import type { ReactionsApi, ReactionsStats } from './types';
  *  - The action-movie save (NpcSystem.trySave → 'heroicSave'): near the camera a 0.6 s slow-mo + a toast.
  *  - Bail-outs (BailOut): burning traffic cars ('traffic.carFire', T5 hook) → the driver dives out, runs, films.
  *  - Passengers: torn sky cabins spill C03 ragdolls (Passengers); the player's cabin is src/walk/Cabin.ts.
+ *  - Ejections (Eject): hold F / INTERACT 0.5 s in a jet (phone: EJECT chip), AI jets hit near the camera, `react
+ *    eject`; the empty jet flies on, then dives into the nearest building / tower / crowd (Pilotless).
  *  - The scream bed: max(cabin level, torn sky cabins, `react scream`) → 'reactions.scream' ~10 Hz → Audio.
  */
 export class ReactionsSystem implements FeatureSystem, ReactionsApi {
@@ -22,6 +28,12 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
   private threats: Threats;
   private bailOut: BailOut;
   private passengers: Passengers;
+  private eject: Eject;
+  private pilotless: Pilotless;
+  private holdT = 0;
+  private touchEject = false;
+  private aiT = 0;
+  private ejected = new Set<number>();
   private screamT = 0;
   private screamEv = { level: 0, position: new THREE.Vector3() };
   private offs: (() => void)[] = [];
@@ -33,6 +45,29 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
     this.threats = new Threats(ctx);
     this.bailOut = new BailOut(ctx);
     this.passengers = new Passengers(ctx);
+    this.eject = new Eject(ctx);
+    this.pilotless = new Pilotless(ctx);
+  }
+
+  /** Flying a jet in the air (the eject hold / chip). */
+  inJet(): boolean {
+    const { ctx } = this;
+    const P = ctx.planes;
+    return ctx.game.mode === 'plane' && P.active && !ctx.walker.active && isJet(P.currentType ?? null) && !P.state.onGround && P.state.altitudeAgl > 12;
+  }
+
+  /** The phone chip shows when the jet is hurt (an engine out / burning, a part lost, a split). */
+  jetDamaged(): boolean {
+    if (!this.inJet()) return false;
+    const P = this.ctx.planes;
+    const s = P.state;
+    if (P.crashed || s.damage.split || s.damage.tailLost || s.damage.drag > 0.02) return true;
+    for (const e of s.engines) if (e.status !== 'ok') return true;
+    return (P.currentTracked?.brokenJoints.size ?? 0) > 0;
+  }
+
+  touchEjectNow(): void {
+    this.touchEject = true;
   }
 
   get screamLevel(): number {
@@ -42,6 +77,7 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
   init(): void {
     const { ctx } = this;
     this.threats.init();
+    this.eject.init();
     this.offs.push(
       ctx.events.on('heroicSave', (e) => this.onSave(e.position)),
       ctx.events.on('traffic.carFire', (e) => this.bailOut.onFire(e.car, e.seed, e.position)),
@@ -49,6 +85,8 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
       ctx.events.on('originShift', ({ delta }) => {
         this.bailOut.shift(delta);
         this.passengers.shift(delta);
+        this.eject.shift(delta);
+        this.pilotless.shift(delta);
       }),
       ctx.events.on('physicsBudget.cleanup', () => this.bailOut.clear()),
     );
@@ -60,6 +98,8 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
     this.threats.dispose();
     this.bailOut.clear();
     this.passengers.clear();
+    this.eject.dispose();
+    this.pilotless.release();
   }
 
   update(dt: number): void {
@@ -69,6 +109,29 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
     if (this.forcedScream > 0) this.forcedScream -= dt;
     this.bailOut.update(dt);
     this.passengers.update(dt);
+    this.eject.update(dt);
+    this.pilotless.update();
+    this.stats.ejections = this.eject.ejections;
+    this.stats.pilotless = this.pilotless.made;
+    // hold F / pad INTERACT 0.5 s in a jet = eject (the phone chip long-press sets touchEject)
+    const inp = this.ctx.input;
+    if (this.inJet() && (inp.isKeyDown('KeyF') || inp.padDown('INTERACT'))) {
+      this.holdT += dt;
+      if (this.holdT >= REACT.eject.holdS) {
+        this.holdT = -1e9;
+        this.ejectPlayer();
+      }
+    } else if (!inp.isKeyDown('KeyF') && !inp.padDown('INTERACT')) this.holdT = 0;
+    if (this.touchEject) {
+      this.touchEject = false;
+      if (this.inJet()) this.ejectPlayer();
+    }
+    // AI jets hit near the camera: their pilots punch out
+    this.aiT -= dt;
+    if (this.aiT <= 0) {
+      this.aiT = 0.25;
+      this.autoEject();
+    }
     this.stats.bails = this.bailOut.bails;
     const cab = (this.ctx.walker as unknown as Walker | undefined)?.cabinPeople;
     this.stats.passengers = this.passengers.thrown + (cab?.ragdolled ?? 0);
@@ -110,12 +173,82 @@ export class ReactionsSystem implements FeatureSystem, ReactionsApi {
 
   // ───────────────────────────── slices B / C (filled below) ─────────────────────────────
   ejectPlayer(): boolean {
-    return false;
+    const { ctx } = this;
+    if (!this.inJet()) return false;
+    const sd = ctx.features.skydive;
+    const P = ctx.planes;
+    const visual = P.visual;
+    if (!sd?.ejectTo || !visual) return false;
+    const q = visual.root.quaternion.clone();
+    const vel = P.state.velocity.clone();
+    const eye = Eject.seatOf(visual, new THREE.Vector3());
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    if (up.y < 0.2) up.set(0, 1, 0);
+    // you go up with the seat's whole kick at once (the walker's fall takes over), clear of the jet
+    const start = eye.clone().addScaledVector(up, 2.5);
+    const launch = vel.clone().multiplyScalar(0.8).addScaledVector(up, REACT.eject.rocketV);
+    const yaw = Math.atan2(vel.x, vel.z);
+    let skyId = -1;
+    const off = ctx.events.on('planes.leftBehind', (e) => (skyId = e.skyId));
+    let ok = false;
+    try {
+      ok = sd.ejectTo(start, launch, yaw);
+    } finally {
+      off();
+    }
+    if (!ok) return false;
+    const sp = skyId >= 0 ? ctx.skyTraffic?.byId(skyId) ?? null : null;
+    this.eject.start(sp?.visual ?? null, sp?.tracked ?? null, eye, vel, q, true);
+    if (sp) this.pilotless.take(sp.id);
+    ctx.game.slowMo(0.35, 0.9);
+    ctx.events.emit('toast', { text: '⏏ EJECT! Space wingsuit · G chute — your jet flies on with nobody in it', ms: 2600 });
+    return true;
   }
 
   ejectSky(id?: number): string {
-    void id;
-    return 'error: ejections are not built yet';
+    const { ctx } = this;
+    const sky = ctx.skyTraffic;
+    if (!sky) return 'error: no sky traffic';
+    let p: SkyPlane | null = null;
+    if (id !== undefined) p = sky.byId(id) ?? sky.pin(id);
+    else {
+      const cam = ctx.engine.camera.position;
+      let bd = Infinity;
+      for (const q of sky.all()) {
+        if (q.gone || q.hit || !isJet(q.type) || this.ejected.has(q.id)) continue;
+        const d = q.pos.distanceToSquared(cam);
+        if (d < bd) {
+          bd = d;
+          p = q;
+        }
+      }
+    }
+    if (!p) return 'error: no jet in the sky near you (fly viper agl 600 to eject yourself)';
+    if (!isJet(p.type)) return `error: flight ${p.id} is a ${p.type}, not a jet`;
+    if (this.ejected.has(p.id)) return `error: jet ${p.id}'s pilot is already out`;
+    if (!this.eject.ejectSky(p)) return 'error: too many ejections at once';
+    this.ejected.add(p.id);
+    const pl = !p.hit && this.pilotless.take(p.id);
+    const d = Math.round(p.pos.distanceTo(ctx.engine.camera.position));
+    return `jet ${p.id} (${p.type}, ${d} m away): canopy off, seat out, chute${pl ? '; the empty jet flies on 10–20 s, then dives into the nearest building or crowd' : ''}`;
+  }
+
+  /** AI jets hit within 2.5 km of the camera: their pilots eject (≤ 1 per jet). */
+  private autoEject(): void {
+    const sky = this.ctx.skyTraffic;
+    if (!sky || this.eject.active >= REACT.eject.max) return;
+    const cam = this.ctx.engine.camera.position;
+    for (const p of sky.all()) {
+      if (!p.hit || p.gone || !isJet(p.type) || this.ejected.has(p.id)) continue;
+      if (p.hitT > 3 || p.pos.distanceToSquared(cam) > 2500 * 2500) continue;
+      this.ejected.add(p.id);
+      if (this.ejected.size > 256) this.ejected.clear();
+      if (this.eject.ejectSky(p)) {
+        // the moment: a beat of slow-mo when it is close
+        if (p.pos.distanceToSquared(cam) < 600 * 600) this.ctx.game.slowMo(0.3, 0.8);
+        break;
+      }
+    }
   }
 
   bail(): string {

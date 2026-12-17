@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 723 · 2026-12-17
+Endpoint version: 724 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2063,6 +2063,38 @@ away, INTERACT plane. Phone: WINGSUIT · CHUTE · DIVE (hold) · CUT · ✈ PLAN
 Filmable scene (40 s): `dusk; fly jumbo agl 3000; walk; wait 1; jump; wait 8; wingsuit; wait 22; chute; wait 12` —
 out of the jumbo's door with the passengers in a ring, the empty jumbo flying on, the wingsuit dive, eight canopies
 blooming below. Human missile: `jump agl 400 at downtown; wait 2; wingsuit; skydive dive 3` (aim with `skydive steer`).
+
+### C08 · Reactions & passengers
+
+The little human beats that sell every crash. Nothing to press: people react on their own.
+
+**Reactions**
+
+| What | When | What you see |
+|---|---|---|
+| Dive away | anything heavy and fast heads for people: your car, a traffic car or truck thrown around, a sliding plane wreck or breakup piece, your plane on its belly, the hero skimming below 20 m above 60 m/s | they step aside, hop, run or **dive** out of its predicted path (1.7 s ahead); bigger than a car = more dives, nobody freezes |
+| Action-movie save | a threat bigger than a car is about to hit a group | one bystander in twenty grabs the person next to them and **both dive together**; within 60 m of the camera: 0.6 s slow-mo + "🦸 Action-movie save!" (event `heroicSave`) |
+| Cover | an explosion within 3× its radius | people cower 1–2 s, then run |
+| Bail-out | a traffic car catches fire (shot, `react bail`) within 200 m of the camera | 1–3 s later the door bursts open (a panel flies, smoke), the driver dives out, runs 30–40 m, turns and **films it on their phone**; if the car cooks off next to them they are a ragdoll, get up and keep running (≤ 6 per 10 s) |
+| Ejection | hold **F** 0.5 s in a jet (pad: hold INTERACT; phone: ⏏ EJECT chip when the jet is damaged), an AI jet hit within 2.5 km, `react eject` | the canopy jettisons (a real tumbling piece), the **seat rocket** fires 0.4 s at 45 m/s with a smoke trail, the seat falls away at the apex, the pilot flails 1.5 s, then a striped chute (AI pilots high up freefall to 1.2 km first), lands and waves. You: the C07 skydive takes over (Space wingsuit, G chute) |
+| Pilotless jet | after an ejection that leaves the jet intact | it flies on 10–20 s with nobody at the controls, then noses over into the **nearest building, tower or crowd within 3 km** and breaks up there |
+| Passengers | your airliner / jumbo falling (descent > 20 m/s, bank > 60°, spinning, lurching, splitting); sky planes torn open within 260 m | a **scream bed** rises and falls with every lurch (formant crowd + up to 4 screaming voices); at each split the people by the tear are thrown out as flailing **ragdolls** (sky planes: up to 7 each) |
+
+| Command | What it does |
+|---|---|
+| `react bail` | sets the nearest traffic car (≤ 150 m from you) on fire: its driver bails out (needs traffic: `jam here` first) |
+| `react eject` | flying a jet: eject yourself (it flies on and dives into a building) · else: the pilot of the nearest sky jet ejects |
+| `react eject nearest` / `react eject <sky id>` | that AI jet's pilot ejects (its empty jet then dives into the nearest building / crowd) |
+| `react scream [s]` | force the cabin scream bed for s seconds (default 8) |
+| `react saves on\|off` | the action-movie saves on / off |
+| `react` / `react status` | bails, ejections, pilotless jets, passengers thrown, saves, evasions (people who dodged), threats tested |
+
+`gca.json().features.reactions` has the same counters.
+
+**Scene · Ejection**: `fly viper agl 600; wait 2; react eject; wait 12` — canopy off, seat rocket on a smoke trail,
+you tumble then fall (`chute` to open), the empty Viper flies on and finds a building.
+**Scene · Bail-out**: `jam here length 300; wait 2; become foot; wait 1; react bail; wait 8` — stand 40 m away: the
+door bursts open, the driver dives out, runs and films the burning car.
 
 ### D01 · Everything breaks (destruction core)
 
@@ -9591,6 +9623,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v724 · 2026-12-17:** Hold F (pad: hold INTERACT, phone: EJECT chip when damaged) in a fighter jet to eject: the canopy blows off, a seat rocket punches you out on a smoke trail and your empty jet flies on, then dives into the nearest building or crowd. AI jets shot down near you eject their pilots under striped chutes. Try: fly viper agl 600; react eject.
 
 - **v723 · 2026-12-17:** A 120 m hand of light reaches down from the clouds: press F3 (or Become → Hand of God), move it with the mouse, hold left to grab a bus or a jet and let go mid-swing to throw it; right click flicks, Q slaps, hold E presses a tower down, Space claps a shockwave. Commands: hand on / hand grab bus / hand throw <place> / hand clap.
 

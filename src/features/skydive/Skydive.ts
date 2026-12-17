@@ -320,6 +320,20 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
     return true;
   }
 
+  /** C08: the shared canopy kit (ejected pilots' chutes take free slots). */
+  get canopies(): CanopyKit | null {
+    return this.kit;
+  }
+
+  /** C08 ejection: out of the plane (it flies on, empty: leave-behind), falling from pos at vel (LOCAL). */
+  ejectTo(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): boolean {
+    if (!this.toFoot()) return false;
+    const w = this.w;
+    if (!w?.enterWorld) return false;
+    w.enterWorld(pos, vel, yaw);
+    return true;
+  }
+
   /** Become on foot keeping the plane flying (its airframe flies on, empty). */
   toFoot(): boolean {
     const { ctx } = this;

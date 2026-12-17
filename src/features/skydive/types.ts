@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CanopyKit } from './Canopy';
 
 export type SkyPhase = 'off' | 'freefall' | 'wingsuit' | 'canopy';
 
@@ -17,6 +18,10 @@ export interface SkydiveApi {
   primary(): boolean;
   /** Pull the chute (freefall / wingsuit). */
   pull(): boolean;
+  /** C08: the shared canopy kit (ejected pilots' chutes use free slots; set() them every frame, alloc / free). */
+  readonly canopies?: CanopyKit | null;
+  /** C08 ejection: out of the plane (it flies on, empty), falling from pos at vel (LOCAL). */
+  ejectTo?(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): boolean;
 }
 
 declare module '../../core/events' {
