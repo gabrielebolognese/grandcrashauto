@@ -944,6 +944,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `cannon park|airport|nearest|fire at …|target|ammo|arc|off|info` (aliases skyshot, carcannon),
     `cannoncam on|off`; god Chaos → Skyshot Cannon; Codex Y01; fragment Y01.md; agent state `carcannon`.
 
+- **Y11 JUMBO FORMATION** (feature `src/features/formation/`, slot postVehicle order 4, `ctx.features.formation` =
+  { call(FormationOpts ABSOLUTE), lead, cancel, camOn }). SHARED module for SH04 / Y14: `shapes.ts` (pure slot tables,
+  slot = r right / u up / b back in the leader frame, slot 0 = leader) + `Follower.ts` (`followCtrl(leader, slot)` →
+  `{ fn: SkyCtrl, slot (mutable), floorY, err }`, rotates the slot by the leader's FULL quat; `PoseHistory` = ABSOLUTE
+  ring buffer for lagged leaders). NOT built: `followPlayer(slot)` (Y14's JOIN via planes.ramTarget) — Y14 adds it.
+  - `JumboFormation.ts`: a VIRTUAL leader (ABSOLUTE state) stepped in the feature's fixedUpdate (postVehicle runs
+    BEFORE missiles/AirTraffic, so followers read this step's pose); the leader jet is just slot 0's follower (shoot it,
+    the formation flies on). Adopt 1 plane per ctx.tasks slice. Break `breakDist` out: aims topology-kept over
+    max(60, tr), impact times leader first + gapS; `diveStep` (rate-limited turn, speed for the time) flags `due`, the
+    crash runs in update (markHit + body vel × 0.12 + explodeTotal({maxBodies})). Budget: 4 Hz, the `full` nearest the
+    camera get fullCap 12, others cheapCap 1 (written on `tracked.maxBodies` so physical crashes obey too). Domino:
+    planeExplosion queued → wing damage (skyTraffic.damage) on members in reach; a member hit in formation explodes
+    0.35–1 s later with p 0.65. LEAD IT = skyTraffic.board(slot-0-nearest member), slots re-centred on it, pose = your
+    plane 0.6 s ago carried forward along its velocity; you crash → they dive on your crash point; you leave → 'leave'.
+  - Breakup: `explodeTotal(plane, { maxBodies })` + `TrackedPlane.maxBodies` (Breakup.maxBodies honours it, min 1).
+  - `FormationCam.ts`: head → cockpit (rear-centre jet) → side → impact (slow-mo first impact) → crane; flyby: pass lens.
+  - No pad button for LEAD IT (SPECIAL1 is taken in car + plane modes = boot error): the context button covers pads.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -1016,6 +1034,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- Y11 open (never seen in a browser: build-don't-test, no smoke run, no y11.mjs): tune FCFG (rise, dive rate 0.5/1.4
+  rad/s in diveStep, domino energy 1800 vs real part HP, cam distances). Formation shots far from you show unstreamed
+  terrain (eyes kept under the jets looking up). F11 should cap plane engine voices (20 jumbos). `followPlayer` for Y14.
+
 - Y01 open (never seen in a browser: build-don't-test): tune the cannon look (Cannon.ts geometry), breechSeat height
   (`BORE_R - 1.0` under the axis), the pad pin height (+0.75), CannonCam framing (CC.camBack / camUp, apex side 70 m,
   ground cam 34 m side + 46 m past). Park placement = park centre (trees may poke through the ramp). Not built:

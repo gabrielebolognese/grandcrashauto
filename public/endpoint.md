@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 794 · 2026-12-17
+Endpoint version: 795 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10645,6 +10645,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v795 · 2026-12-17:** Lane notes for the jumbo formation (no gameplay change).
 
 - **v794 · 2026-12-17:** Twenty jumbos in formation (wall, V, line, column, diamond) fly at any target and break into a rolling chain of dives; or a flyby over you, or LEAD IT and they fly as your wingmen. Try: Tab → Chaos → Spectacle → Jumbo formation, or 'formation 20 jumbo wall at downtown in 30'.
 
