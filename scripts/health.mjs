@@ -227,12 +227,14 @@ if (!handleHits) ok('no Rapier handle stored in an int / float32 typed array (bi
       const rest = t.slice(m.index + m[0].length);
       const end = rest.search(/\n(?:export\s+)?(?:abstract\s+)?class\s+\w+/);
       const body = end < 0 ? rest : rest.slice(0, end);
-      if (m[1] || !/\n\s+(?:public\s+)?shift\s*\(\s*\w+\s*:\s*number\s*,/.test(body) || /\bthis\.shift\s*\(\s*[\w.$-]/.test(body)) continue;
+      if (m[1] || !/\n(?: {2}|\t)(?:public\s+)?shift\s*\(\s*\w+\s*:\s*number\s*,/.test(body) || /\bthis\.shift\s*\(\s*[\w.$-]/.test(body)) continue;
       // HEALTH-446: an empty `shift(_dx, _dz) {}` (relative-only state, e.g. ShipCam) needs no caller; a class that
       // implements an interface declaring `shift(` is called through it (biome-violet structures: `r.s?.shift(…)`)
+      // HEALTH-810: optional `shift?(` counts (CameraOverride: the rig forwards it); a `shift(` nested deeper than a
+      // class member (an object-literal override built inside a method) is not the class's own
       if (/\n\s+(?:public\s+)?shift\s*\([^)]*\)\s*(?::\s*void\s*)?\{\s*\}/.test(body)) continue;
       const impl = /\bimplements\s+([^{]+)/.exec(m[0]);
-      if (impl && impl[1].split(',').map((x) => x.trim().replace(/<.*$/, '')).some((n) => [...text.values()].some((u) => new RegExp('interface\\s+' + n + '\\b[^{]*\\{[^}]*\\bshift\\s*\\(').test(u)))) continue;
+      if (impl && impl[1].split(',').map((x) => x.trim().replace(/<.*$/, '')).some((n) => [...text.values()].some((u) => new RegExp('interface\\s+' + n + '\\b[^{]*\\{[^}]*\\bshift\\??\\s*\\(').test(u)))) continue;
       const base = p.replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
       const impName = new RegExp('import[^;]*\\b' + name + '\\b[^;]*from');
       const impMod = new RegExp('from\\s+[\'"][^\'"]*/' + base + '[\'"]');

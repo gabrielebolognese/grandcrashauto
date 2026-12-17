@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 836 · 2026-12-17
+Endpoint version: 837 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1461,6 +1461,8 @@ haze. A land of giant turning gears, pistons and pendulums: time it or get crush
   - *Turntable fling:* `turntable go car; wait 4; gas; turbo on; wait 6`.
   - *Tower fall:* `clockwork tower car; wait 6; clockwork fell toward; cam director; wait 14`.
 
+Aliases: `clockworks` = `clockwork`, `gearspeed` = `gears`.
+
 ### B21 · Giant's table
 
 **Giant's table.** Ring 4, north-north-east (home bearing 30°, beyond 700 km): a room without walls scaled 1,300×.
@@ -1617,6 +1619,8 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
 - **Filmable scene — Square sky:** `biome go voxel agl 120 hero; time 19.2; wait 4; cam orbit; wait 8` (a square sun
   sinking through 8 bands over the block hills, cube clouds lit orange). Night: `time 23; lightning strike` = a
   stepped pixel bolt under square stars.
+
+Aliases: `cubeblast` = `cuberain`, `pixeltower` = `tower`.
 
 ### B23 · Neon realm
 
@@ -8276,6 +8280,8 @@ Filmable scenes:
 - **Truck convoy T-bone**: `port go nearest; wait 6; port convoy out; wait 3`, then drive out the gate into them.
 - **Crane operator**: `port crane; wait 4` then hold Space / A, E over a box, Q to throw it at the ship.
 
+Aliases: `megaport` / `megaports` / `terminal` = `ports`.
+
 ### T6-N01 · Scrapyard
 
 A huge scrapyard just **east of the start city** (260 × 160 m, corrugated fence, two gates at the ends of the main
@@ -8321,6 +8327,8 @@ Filmable scenes:
 - The cube: `yard go city; wait 3; yard crush; wait 5; gas 6; turbo 2`.
 - The jam: `yard go city; wait 3; yard shred jam; wait 9` (stand back by the ramp foot).
 - The smoke column: `yard go city; wait 3; time 22:00; yard tyres; wait 20`.
+
+Aliases: `scrapyard` / `scrapyards` = `yard`.
 
 ### T6-N02 · Crash Lab (crashlab)
 
@@ -8533,6 +8541,8 @@ Become ▸ **Human cannonball** puts you in the nearest cannon. Targets: `target
 
 **Scene (20 s):** `time 19:30; teleport circus; cam director; wait 3; circus burn; wait 8; circus loose globe; wait 8`
 — the tent glowing from inside, then the Globe rolling out through the burning wall with the bikes still looping.
+
+Aliases: `bigtop` = `circus`.
 
 ### U01 · One control scheme
 
@@ -10377,6 +10387,8 @@ CANNON, tap the map, FIRE (hold = car rain), ALT arc, WEAPON chip ammo, 🎯 chi
 apex in slow motion, and comes down on the beach stage. Variants: `cannon park; cannon fire at downtown salvo; wait 30`
 (car rain), `cannon park; cannon fire at airport ammo tanker; wait 30`.
 
+Aliases: `skyshot` / `carcannon` = `cannon`.
+
 ### Y02 · It's raining cars
 
 **Absurd weather.** For 15 / 30 / 60 s it rains **cars**, **cows**, **grand pianos** or **explosive barrels** (or a
@@ -10550,6 +10562,8 @@ an Apocalypse event (`chaos event kaiju`).
 kaiju down; wait 15` — it rises out of the bay, wades ashore throwing ring waves, cuts a tower with its breath and falls
 onto the tallest building in a dust wall.
 
+Aliases: `brinehorn` = `kaiju`.
+
 ### Y06 · Wrecking-ball cranes (cranes)
 
 Crawler cranes swinging a 6 t wrecking ball, and tower cranes that hoist cars 60 m up and drop them. Become them from
@@ -10643,6 +10657,8 @@ Filmable scene: **"Orbital strike"** — `space jet wraith over arch then target
 warp off` (the dive glows white over the clouds, a sonic boom, the arch takes a 100 m fireball; the camera cuts wide
 by itself). Or **"Fall from space"**: `space jump over city.downtown; wait 6; warp on; wait 25; chute` (curved horizon,
 stars at noon, then the city growing beneath you).
+
+Aliases: `spacejump` = `space`.
 
 ### Y08 · Helicopter magnet (magnet)
 
@@ -11028,6 +11044,8 @@ manoeuvre names, pyro, breakaway, reformed, join, leave, threaded).
   fire jumping across the field with whoomphs and screams)
 - *Valley ascension*: `dawn; weather clear; fiesta go valley; wait 60; cam orbit` (balloons rising past the peaks)
 
+Aliases: `skyballoons` / `balloonfiesta` = `fiesta`, `airshows` = `airshow`.
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -11257,6 +11275,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v837 · 2026-12-17:** Integration health check: 13 command aliases (bigtop, megaports, spacejump, airshows…) are now listed in the endpoint, and the circus band sounds follow the floating origin.
 
 - **v836 · 2026-12-17:** Big scrapyard moments (a canyon of car towers folding, the shredder blowing up) now get the director's cinematic shot; fire and lava hits light the tyre mountain too. Try: yard go city, then yard shred jam.
 

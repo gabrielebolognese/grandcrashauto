@@ -1057,6 +1057,7 @@ export class Audio implements IAudio {
     this.cineShips?.shift(dx, dz);
     this.cineFire?.shift(dx, dz);
     this.cineParade?.shift(dx, dz);
+    this.cineCircus?.shift(dx, dz); // T1 hook (HEALTH-810): band positions follow the shift like the other cine sounds
     this.oceanT = 0;
   }
 

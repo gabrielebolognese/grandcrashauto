@@ -20,6 +20,21 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 04:14 UTC · HEALTH-810 · main 534a81c (endpoint v826), static to d74848d · YELLOW
+- Checks: typecheck ok · build ok · smoke desktop: full scenario, 0 page / overlay errors, top bar clean · smoke phone:
+  reached driving, 0 game errors, first screenshot starved (machine 86–95 % CPU, 1.7 GB free: not a game bug) ·
+  endpoint: 826 consecutive changelog lines, no duplicate headings · static (`--since 860fa935`, 19 lands): 13 FAIL =
+  undocumented aliases (fixed), 5 WARN shift() never called (4 false positives, 1 real: fixed).
+- Perf (smoke, medium, desktop / phone): 161 / 106 calls · 554k / 298k tris · 493 / 363 bodies · 480 / 433 MB heap ·
+  178 / 156 programs (desktop +13 calls / +24k tris vs HEALTH-797: Big Top, megaports, scrapyard, clockwork).
+- Broke: nothing visible. 13 command aliases missing from endpoint.md (clockworks, gearspeed, cubeblast, pixeltower,
+  skyshot, carcannon, bigtop, brinehorn, megaports, scrapyards, balloonfiesta, airshows, spacejump).
+- Action: alias lines in the owning fragments (B20 B22 Y01 T8-N03 Y05 T5-N03 T6-N01 Y14 Y07); CircusSounds.shift
+  forwarded from Audio.onOriginShift (T1 hook); health.mjs: `shift?(` in an interface counts (CameraOverride is
+  shifted by the rig), a `shift(` nested inside a method (object-literal override) is not the class's own.
+- Watch: phone tris 298k (budget 300k); allocations ports `position` getter `translation()`, Crusher lock
+  `rotation()` (one-shot); next run `--since d74848d`.
+
 ## 2026-12-17 02:20 UTC · HEALTH-739 · main 96c379f (endpoint v754) · YELLOW
 - Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 84–91 % CPU) ·
   page errors 0 · overlay errors 0 · top bar clean on every frame · static (`--since 02ec3ef`, 13 lands): no FAIL;
