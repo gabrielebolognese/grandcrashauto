@@ -1323,6 +1323,48 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `cityDamage.collapse` (D03 picks the lean, not the spin direction); no aura-ring mesh (the funnel grows from 15 %).
     Not seen on screen (build rule): tune in ?debug `heroVortex.*`.
 
+- **T8-N12 Clash** (2026-12-17; one smoke run: boots, no GLSL / page errors). `src/features/clash/` (feature 'clash',
+  slot postVehicle, `ctx.features.clash` = ClashApi; config `CONFIG.features.clash` = CLASH). Command `clash` (aliases
+  battle / armies), spawnables `clash.battle|small|huge|dusk|robots|toys|bones|snow` (group People), god World ▸ Clash,
+  chip ⚔ CLASH a · b (tap = front cam, hold = charge), places `clash.front|iron|ember|hill|sky` (registerPlace provider,
+  only while a battle lives), target provider `clash`.
+  - `Field.ts`: frame (centre, axis a = Iron → Ember, lateral p = (−az, ax); u/v coords), flattest-window search (4 rings
+    × 8 dirs, 9 × 5 ground samples of the rotated rect), LAZY 8 m height grid (NaN = not sampled), 4 m melee grid
+    (`head` + Army.next/cell) over the field AABB + 420 m margin. The axis is perpendicular to the view (p points back
+    at the player: v > 0 = your side of the lines).
+  - `Army.ts`: one SoA for both sides, allocated contiguously per block at deploy (no free list). Blocks (26 at any size:
+    4 spear + 4 shield + 3 archer lines + 2 cavalry wedges per side): anchor = FRONT-centre, facing, slot su (lateral) /
+    sv (depth behind the front). ST form/fight/fallen/fly/flee/cheer/hunt/down/shoot; `up[side]` = standing count
+    (leave() on fall / fly / kill). Bodies FIFO (bodiesKeep 2000 / phones 300) → the oldest fade.
+  - `Render.ts`: the tide renderer re-cut (own shaders 'clash-far-v1' / 'clash-near-v1'): iC.y = side + 2·unit + seed;
+    uniforms uBang (per side, the shield-bang arm), uTheme (0 legion 1 robots 2 toys 3 bones 4 snow), uTruce (mixed
+    shields). Far quad width / height by unit (cavalry 2.9 × 3.05 with a horse cut in the fragment, flipped by run dir).
+    Near = 20-box soldier (parts 0..13: shield 6, weapon 7 (spear / sword ×0.34 / bow ×0.5 in the LEFT hand), helmet+crest
+    8, horse 9–13 only for mounted).
+  - `ClashSystem.ts`: 10 Hz steps (phaseStep → blocksStep → agentsStep → gridBuild → meleeStep), per frame playerStep,
+    arrows, siege, banners, beat (music beatPhase or own 96 / 132 bpm), render, audio feed. Phases standoff → charge →
+    (truce) → champion / over. Camera override owner 'clash' (standoff dolly → crane → side tracking to contact + 4 s;
+    'front' = 7 s from the chip). First contact: slowMo(0.3, 2.2) + director (if our cam is off) + music 'hit'.
+  - `Melee.ts` (pairs, exchanges, cavalry trample at > 6 m/s, the contact ripple per block), `Player.ts` (sweep like the
+    tide plough, jet wake lane, D01 `damage.hit` + legacy `explosion` (deduped) → radial / beam / bullet, F02
+    `shockwave.spawned` → knock-down ring; C03 via `ragdolls.launch` with 6 soldier looks per side), `Truce.ts`
+    (back 6 s → crescent (mixed blocks, cavalry at the tips, R 150) → bang 4.5 s → charge; champion = out of the far
+    side + nobody within 90 m, or 300 kills since the truce).
+  - `Arrows.ts`: 1 draw, closed-form GPU flight (iP x0 y0 z0 t0 · iV v + flag (1 flying / 3 stuck) · iL tLand + side +
+    2·burn), CPU = landing (onLand: nearest foe within 0.9 m falls by arrowKill, shields up ×0.35) + you (stick to the
+    body in its frame / deflect / ping / jet wake scatter). The hedgehog = the last `stuckMax` slots, rewritten per frame.
+  - `Siege.ts`: 4 InstancedMeshes (frames, arms, towers, boulders; geometry per theme, built per battle), fixed cuboid
+    colliders + D01 `register` (catapult hp 70, tower 160): tower ignites < 70 % (plume + attachFire on a scene
+    anchor riding the top), falls on its front hinge (2.4 s) → D01 'crush' ×3; catapult wreck = 3 cook-off blasts.
+    Boulders: Rapier balls (CCD), ribbon trail, impact = `fx.blast` small (D01 inside → Player.onDamage flings).
+  - `Banners.ts`: 1 draw, side in instanceColor.r, cloth wave in the vertex shader, emblem in the fragment, uTruce split.
+  - Audio: `src/audio/cine/ClashSounds.ts` = `IAudio.cineClash` (bed, clang bucket, bang, horn, volley, rain, ping,
+    catapult, impact, bounce, champion). Music: mood `war` (kit 'war': taiko + timpani) in Moods.ts + MusicEngine
+    `sceneMood(owner, mood|null, level?)` (below the user lock, above biome / chaos).
+  - DEVIATIONS: no C01 pool fighters (box soldiers only), no Z06 ember particles (fx.sparks instead), no battering ram
+    (no wall prefab), toys / snow skip the F01 blast (dust / powder + radial knock). Nothing seen on screen (build rule):
+    tune live in ?debug `clash.*`.
+
 - **T8-N07 Human Tide** (2026-12-17, landed v1047 / v1054 / +; one smoke run: boots, no GLSL errors). `src/features/tide/`
   (feature 'tide', slot preVehicle, `ctx.features.tide` = TideApi; config `CONFIG.features.tide` = TIDE). Command is
   **`humantide`** (aliases horde / throng): plain `tide` belongs to O01's sea rise (src/features/water, T3).

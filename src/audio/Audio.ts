@@ -22,6 +22,7 @@ import { ParadeSounds } from './cine/ParadeSounds';
 import { FestivalSounds } from './cine/FestivalSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
 import { TideSounds } from './cine/TideSounds';
+import { ClashSounds } from './cine/ClashSounds';
 import { GroundSounds } from './cine/GroundSounds';
 import { VortexSounds } from './cine/VortexSounds';
 import { SkyRecordSounds } from './cine/SkyRecordSounds';
@@ -130,6 +131,7 @@ export class Audio implements IAudio {
   /** T8-N06: Exodus (jam horn chorus, alarm wave, panic bed, air-raid poles). */
   cineExodus: ExodusSounds | null = null;
   cineTide: TideSounds | null = null;
+  cineClash: ClashSounds | null = null;
   /** T8-N04: Groundbreaker (earth tearing, held rock groan, slab whoosh / crunch). */
   cineGround: GroundSounds | null = null;
   cineVortex: VortexSounds | null = null;
@@ -951,6 +953,7 @@ export class Audio implements IAudio {
       this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
       this.cineTide = new TideSounds(ac, this.mixer, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
+      this.cineClash = new ClashSounds(ac, this.mixer, this.sfx, this.listener, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
       this.cineGround = new GroundSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineVortex = new VortexSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineSkyRecord = new SkyRecordSounds(this.sfx, this.listener);
@@ -1167,6 +1170,7 @@ export class Audio implements IAudio {
       this.cineSirens?.clear();
       this.cineExodus?.clear();
       this.cineTide?.clear();
+      this.cineClash?.clear();
       this.cineCreaks?.clear();
       this.cineShips?.clear();
       this.cineFire?.clear();
@@ -1471,6 +1475,7 @@ export class Audio implements IAudio {
     this.cineFestival?.update(rdt);
     this.cineExodus?.update(rdt);
     this.cineTide?.update(rdt, this.state === 'driving');
+    this.cineClash?.update(rdt, this.state === 'driving');
     this.cineSkyRecord?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
@@ -1626,6 +1631,7 @@ export class Audio implements IAudio {
     this.cineVortex?.dispose();
     this.cineSkyRecord?.dispose();
     this.cineTide?.dispose();
+    this.cineClash?.dispose();
     this.skyWind?.dispose();
     this.galeWind?.dispose();
     this.crowdBed?.dispose();

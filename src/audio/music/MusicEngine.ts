@@ -81,6 +81,10 @@ export class MusicEngine {
   private autoMood: MoodId = 'coastal';
   lockMood: MoodId | null = null;
   lockLevel: number | null = null;
+  /** T8-N12 · a scene's mood (below the user's lock, above the biome) + its level, by owner. */
+  private sceneOwner = '';
+  private sceneMoodId: MoodId | null = null;
+  private sceneLvl: number | null = null;
   level = 0;
   private I = 0;
   private target = 0;
@@ -350,6 +354,24 @@ export class MusicEngine {
     };
   }
 
+  /**
+   * T8-N12 · a scene asks for a mood (and a level 0..3) while it runs: Clash's war drums. Below the user's lock, above
+   * the biome / chaos. null = release (only the owner that set it).
+   */
+  sceneMood(owner: string, mood: MoodId | null, level?: number): void {
+    if (mood === null) {
+      if (this.sceneOwner === owner || !this.sceneOwner) {
+        this.sceneOwner = '';
+        this.sceneMoodId = null;
+        this.sceneLvl = null;
+      }
+      return;
+    }
+    this.sceneOwner = owner;
+    this.sceneMoodId = mood;
+    this.sceneLvl = level === undefined ? null : clamp(Math.round(level), 0, 3);
+  }
+
   /** Arm the victory lap by hand (`music victory`). */
   victory(): void {
     this.victoryArmed = true;
@@ -487,6 +509,7 @@ export class MusicEngine {
   /** Mood the music wants now (lock > chaos Apocalypse > biome). */
   private wantMood(): MoodId {
     if (this.lockMood) return this.lockMood;
+    if (this.sceneMoodId) return this.sceneMoodId;
     if (this.chaos >= 4 && this.gs === 'driving') return 'epic';
     return this.autoMood;
   }
@@ -819,6 +842,10 @@ export class MusicEngine {
         if ((st & 1) === 0) s.tick(t, 0.6);
         if (lvl < 3 && (st === 0 || st === 8)) s.tom(t, 38, 0.7, s.layer.perc);
         break;
+      case 'war':
+        if (lvl < 3 && (st === 0 || st === 8 || st === 11)) s.taiko(t, st === 0 ? 0.85 : 0.55);
+        if ((st & 3) === 2) s.tick(t, 0.4, true);
+        break;
     }
   }
 
@@ -861,6 +888,11 @@ export class MusicEngine {
         if (st === 4 || st === 12) s.snare(t, 0.9, true);
         s.hat(t, st % 4 === 2 ? 0.9 : 0.35, st % 4 === 2, s.layer.drums);
         break;
+      case 'war':
+        if (st === 0 || st === 3 || st === 6 || st === 8 || st === 10 || st === 12 || st === 14) s.taiko(t, st === 0 || st === 8 ? 1 : 0.7);
+        if (st === 4 || st === 12) s.timpani(t, m.root - 12, 0.85);
+        if (fill) s.tom(t, 40 - (st & 3) * 2, 0.8);
+        break;
       case 'epic':
         if (st === 0 || st === 3 || st === 6 || st === 8 || st === 11 || st === 14) s.kick(t, 1, st === 0 || st === 8);
         if (st === 4 || st === 12) s.snare(t, 1);
@@ -884,6 +916,7 @@ export class MusicEngine {
     // level: the smoothed intensity, the lock, the build (≥ tension), the victory lap (calm, once)
     let lvl = clamp(Math.floor(this.I + 0.5), 0, 3);
     if (this.lockLevel !== null) lvl = this.lockLevel;
+    else if (this.sceneLvl !== null && this.sceneMoodId === this.mood) lvl = this.sceneLvl;
     if (this.drop >= 1 && this.drop <= 2) lvl = Math.max(lvl, 2);
     if (this.mood === 'epic') lvl = Math.max(lvl, 2);
     this.level = lvl;

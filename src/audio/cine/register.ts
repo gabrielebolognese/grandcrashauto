@@ -10,6 +10,7 @@ import type { CircusSounds } from './CircusSounds';
 import type { ParadeSounds } from './ParadeSounds';
 import type { ExodusSounds } from './ExodusSounds';
 import type { TideSounds } from './TideSounds';
+import type { ClashSounds } from './ClashSounds';
 import type { GroundSounds } from './GroundSounds';
 import type { VortexSounds } from './VortexSounds';
 import type { SkyRecordSounds } from './SkyRecordSounds';
@@ -56,6 +57,8 @@ declare module '../../game/contracts' {
     readonly cineExodus?: ExodusSounds | null;
     /** T8-N07 (T8): Human Tide: the roar of the sea of people, the footfall rumble, the climb chant. Null until audio starts. */
     readonly cineTide?: TideSounds | null;
+    /** T8-N12 (T8): Clash: shield bangs, war horns, the roar + clang of the front, volleys, catapults, pings. Null until audio starts. */
+    readonly cineClash?: ClashSounds | null;
     /** T8-N04 (T8): Groundbreaker: the earth tearing, the held slab's groan, the throw whoosh, the landing crunch. Null until audio starts. */
     readonly cineGround?: GroundSounds | null;
     /** T8-N08 (T8): Maelstrom: the cyclone's roar (muffled in the eye), clatter, spin-up, Burst / Drop / Spear. Null until audio starts. */

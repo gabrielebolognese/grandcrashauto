@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1130 · 2026-12-17
+Endpoint version: 1131 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11876,6 +11876,66 @@ Filmable scenes:
   the heart: slow-mo hole, ragdolls, twisted smoke.
 - (25 s) `skyrecord 400 mandala; wait 60; skyrecord breakoff; wait 20` — the starburst and the bloom.
 
+### T8-N12 · Clash
+
+Two armies face each other across an open field: **4 000 soldiers a side** (1 000 on phones, up to 8 000) in blocks
+and lines, banners up: spear lines in front, four shield blocks, three archer lines behind, cavalry wedges on the wings,
+**four catapults** (one per side throws **soldiers** instead of stones) and a **12 m siege tower** per side. You are the
+third side. All of them are drawn (two draw calls: silhouette quads far away with helmets, shields, spears and
+galloping horses; ~20-box soldiers with real poses near the camera).
+
+- **The standoff**: both lines bang their shields on the war drum's beat (Iron on the beat, Ember answers), the horn,
+  a single banner falls, and they **CHARGE** (auto after 11 s, or `clash charge`): 8 000 people running at each
+  other across 600 m, cavalry at 12 m/s. The lines meet in a **line of impact** that ripples down the front (slow
+  motion on the first contact), then they **fight in pairs**, fall, and blocks **rout** when their morale breaks
+  (banners dropped, everyone running). An army down to 4 % = the other one holds the field and cheers.
+- **Archers**: a volley every 8 s per side, ~600 arrows in one black cloud; at dusk they are **fire arrows**.
+- **Catapults**: flaming boulders (Rapier balls, 900 kg) arc onto the densest enemy block: F01 blast, scorch, soldiers
+  flung, then the boulder rolls on through the ranks. The **human catapult** throws three soldiers 200 m as ragdolls.
+- **Siege towers** roll forward at 0.6 m/s; hit them hard and they **burn** (plume + fire), then **fall** onto the
+  block in front. Wrecked catapults tilt and their boulder pile cooks off.
+- **You**: anything you drive, fly or are flings them (a corridor of flying soldiers behind a truck; a jet's low pass
+  knocks a lane flat; the hero's landing throws a ring out like petals; the Nova Beam ploughs a furrow; every weapon
+  works). Their **arrows stick in your car** (up to 60: a hedgehog), ping off everything else, the hero's aura bats
+  them away, a fast jet's wake scatters them. Blocks within 120 m of you turn and **charge you**.
+- **The truce** (the surprise): scatter 600 of them (or wreck 2 siege engines, or `clash truce`) and both armies stop,
+  fall back, **merge into one crescent** round you (the banners of both sides mixed, every banner now in both
+  colours), bang their shields in one rhythm and **charge YOU**, every catapult re-aimed at you. Get out through the
+  far side alive (or drop 300 more) = the **champion ending**: they raise their weapons and cheer you, confetti of
+  torn banners, the music turns triumphant.
+- **Join a side**: `clash side iron|ember` (your side cheers your kills, never targets you, skips the truce).
+- **Themes**: `legion` (default), `robots` (box heads + antennas, cannons firing shells), `toys` (wind-up keys, cork
+  boulders that bounce), `bones` (skeletons; default in the bones biome), `snow` (snowmen in top hats throwing
+  snowballs; default in the arctic).
+- Sound: shield bangs per side, war horns (the truce horn in a minor third), the roar and footfall of the charge,
+  the clang along the front, volley whooshes and the rain of arrows, catapult creaks, pings on your car; the music
+  switches to a **war-drums mood** (taiko + timpani, 96 → 132 bpm).
+
+Controls: PC Tab ▸ Spawn ▸ People ▸ **Clash** (`clash.battle` 4 000, `clash.small` 1 000, `clash.huge` 8 000,
+`clash.dusk`, `clash.robots`, `clash.toys`, `clash.bones`, `clash.snow`; placed ahead of you at the crosshair, the
+armies side-on to your view) · Tab ▸ World ▸ **Clash** (Clash here, Clash at dusk, Charge now, Volley, Catapults,
+Human catapult, Truce, End, Join a side, Next battle theme) · pad GOD ▸ Spawn ▸ People ▸ Clash / GOD ▸ World ▸ Clash ·
+phone ☰ GOD ▸ the same, the top-bar **⚔ CLASH 3 812 · 3 640** chip (live counts per side; tap = the front-line
+camera, hold = charge now). No new keys: you fight with whatever you are. C takes the camera back from the battle cam.
+
+Commands (`clash`, aliases `battle` / `armies`):
+- `clash [n] [legion|robots|toys|bones|snow] [here|at <place>] [dusk] [nocam]` — a battle of n a side (default 4000;
+  `8k` works) on the flattest open ground near the crosshair (or the place). It starts with the standoff camera (a low
+  dolly between the lines, then a crane) unless `nocam`. Examples: `clash 4000 dusk`, `clash 8000 robots`,
+  `clash 1000 at airport`.
+- `clash charge` · `clash volley` · `clash catapult [human]` · `clash side iron|ember|none` · `clash truce` ·
+  `clash rout iron|ember` · `clash wreck [catapult|tower]` (the nearest one to you) · `clash cam` · `clash end` ·
+  `clash stats` (phase, soldiers per side, fallen, your kills, engines, arrows in the air / on you, truce stage,
+  centre ABSOLUTE x/z). State key `clash` in gca.json().features.
+- Places while a battle is on: `teleport clash front` (the end of the front line, facing along it: `gas 15` drives you
+  down the whole front), `clash iron`, `clash ember` (behind the archers), `clash hill` (the spectators), `clash sky`
+  (in the air for a low pass). `fly … target clash` aims at the front.
+
+Filmable scenes:
+- 30 s, the standoff and the charge: `clash 4000 dusk; wait 8; clash charge; wait 10; slowmo on; wait 4`.
+- 20 s, a truck through the line at contact: `clash 4000 nocam; clash charge; become trucks.dump; teleport clash front; wait 9; gas 15`.
+- The truce: `clash truce` then drive out the far side (`gas 20`) for the champion ending.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -14711,6 +14771,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1131 · 2026-12-17:** Tab ▸ Spawn ▸ People ▸ Clash (or clash 4000 dusk): two armies bang shields, charge and meet in a line of impact; arrows, flaming catapults, a human catapult, siege towers. Drive through them; scatter 600 and both armies turn on YOU (the truce).
 
 - **v1130 · 2026-12-17:** Mega toll plazas on long highway straights: 48 booths, a wave canopy, a 4 km holiday jam with a tanker queue, and an itemized receipt of everything you break. Try: gate go shoulder; turbo 6 (or the 🚧 GATE RUN button near a gate).
 

@@ -3,12 +3,12 @@
  * built on the bar's degree; motifs are degrees relative to the bar's chord root (R = rest), 2 bars × 16 steps.
  */
 
-export type MoodId = 'coastal' | 'wild' | 'eerie' | 'mythic' | 'absurd' | 'neon' | 'epic';
-export const MOOD_IDS: readonly MoodId[] = ['coastal', 'wild', 'eerie', 'mythic', 'absurd', 'neon', 'epic'];
+export type MoodId = 'coastal' | 'wild' | 'eerie' | 'mythic' | 'absurd' | 'neon' | 'epic' | 'war';
+export const MOOD_IDS: readonly MoodId[] = ['coastal', 'wild', 'eerie', 'mythic', 'absurd', 'neon', 'epic', 'war'];
 
 export type PadKind = 'warm' | 'glass' | 'choir' | 'gated';
 export type LeadKind = 'bell' | 'pluck' | 'glass' | 'horn' | 'toy' | 'arp';
-export type KitKind = 'pop' | 'toms' | 'low' | 'bouncy' | 'synth' | 'epic';
+export type KitKind = 'pop' | 'toms' | 'low' | 'bouncy' | 'synth' | 'epic' | 'war';
 
 export const R = -99;
 
@@ -82,6 +82,13 @@ export const MOODS: Record<MoodId, Mood> = {
     pad: 'choir', lead: 'horn', kit: 'epic', leadOct: 12,
     motif: [0, R, R, R, R, R, R, R, R, R, 2, R, 4, R, R, R, 3, R, R, R, R, R, 2, R, R, R, R, R, 1, R, R, R],
     bass: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 5, 0],
+  },
+  // T8-N12 · Clash: war drums (taiko + timpani), low brass calls, the choir on the charge; 96 → 132 bpm
+  war: {
+    id: 'war', label: 'War drums', root: 45, scale: AEOLIAN, prog: [0, 5, 6, 0], voicing: 'fifths', bpm: [96, 132],
+    pad: 'choir', lead: 'horn', kit: 'war', leadOct: 12,
+    motif: [0, R, R, R, 0, R, 2, R, 3, R, R, R, 2, R, 0, R, 4, R, R, R, 3, R, 2, R, 0, R, R, R, R, R, R, R],
+    bass: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 5, 0, 0, 0],
   },
 };
 
