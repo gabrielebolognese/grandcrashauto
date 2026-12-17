@@ -1,0 +1,58 @@
+# TODO · Grand Crash Auto
+
+Where the build stopped on 17 Dec 2026, when the usage limit ran out. 178 of the 182 part-4 feature specs are built.
+Each line below is still to do. Specs live in `docs/part4/` and the lane system can pick them up again
+(`docs/LANES.md`). Before adding one back to a lane queue, check
+`public/endpoint.md`'s changelog in case it landed after this list was written.
+
+## Missing part-4 features (4)
+
+| ID | Feature | Priority | What it is |
+|---|---|---|---|
+| Z04 | Impostors & giant LOD | P1 | A far render pass for the 30 km horizon (titan trees, megastructures, mountain ranges, whole cities) with its own near/far planes. One LOD service swaps full → mid → far mesh → impostor card by screen size, and an impostor baker turns any object into a 16-view billboard atlas. |
+| Z10 | Auto quality governor | P1 | Watches frame time and JS time, decides CPU-bound vs GPU-bound, and lowers the cheapest knob first (render scale, particles, crowds/traffic, far view, shadows, pooled lights, post fx, active bodies), one step at a time. It raises them back when there's headroom and never toggles anything that recompiles shaders. |
+| Z11 | Integration health | P1 | The full referee for 8 lanes merging. The quick health runs exist (`scripts/health.mjs`, the HEALTH-n tasks). Still missing: the full runs every few merges (phone tour, leak loops, hitch tour, draw audit, fuzz soak), automatic revert of a breaking merge with a filed repro task, and a perf compare on every merge. |
+| Z12 | Load time & bundle | P2 | Faster first start on phones: measure load on a throttled 4G profile, attribute bundle bytes per folder, split rarely used systems (agent, garage, map, editor, customizer, hero, flat worlds…) into on-demand chunks, and cut the boot shader-compile wait. |
+
+## Bonus features the lanes specced but did not build
+
+The lanes invented these after their spec queues ran out. Every one has a full spec in `docs/part4/`.
+
+| Spec | Feature |
+|---|---|
+| T2-N19 | Centuries: paint up to 10 000 years onto the world (rust, ivy, towers fall in time-lapse, fossilize a district) |
+| T2-N20 | Jelly ray: towers, bridges and peaks turn to wobbling jelly that bounces trucks, then set mid-swing and crack |
+| T4-N07 | Landfall: a Cat 5 hurricane comes ashore, storm surge floods the streets, roofs fly, the calm eye, the back wall |
+| T4-N08 | Parting: split the sea into two 300 m walls of water, drive the seabed past wrecks, then the walls collapse |
+| T5-N10 | Cascade: hillside stack-towns of 1,800 houses that avalanche into the sea and float |
+| T5-N11 | Ladderlock: a nine-lock ship staircase that bursts like dominoes, an aqueduct over the motorway, a boat-lift wheel that rolls away |
+| T6-N13 | Junkborn: every wreck in the city assembles into a 70 m giant of real cars you pilot |
+| T8-N13 | Comet: the hero climbs to 100 km and falls on the city at Mach 20 |
+| T8-N14 | Occupied: people in every lit window, roof and balcony; hits throw them out and snow paper over the city |
+| T8-N15 | Walk Away: 8 action-movie tropes staged for real (walk away from blasts, sunglasses, Director's Cut) |
+
+## In progress at shutdown
+
+The lanes were told to finish these and then stop. If one is missing from the changelog, it did not land.
+
+| Lane | Task |
+|---|---|
+| T1 | Z09-v teleport-timing re-run (ground timeouts at ring 3, the Neon realm fall-through check) |
+| T2 | T2-N21 Sky lens: a 400 m magnifying glass that burns, glasses and slices the city |
+| T3 | B10-b Swamp extras: pumping station, lift bridge, rusted water tower, airboats, riverboat |
+| T4 | T4-N09 Deep Freeze: a polar blast freezes sea and city, a tsunami stops mid-curl |
+| T5 | T5-N12 Zenith: a 1.2 km supertall with a car elevator, a cuttable damper ball, a full-city topple |
+| T7 | T7-N07 Leviathan: a 500 t ground-effect sea-skimmer |
+
+## Open performance and bug notes
+
+- **Water hitch after far teleports** (T3): `water.car` still costs up to about 1.2 s in one frame on a cold ground
+  arrival (hop 9 of the Z09 teleport tour). Slice it through `ctx.tasks` or add sub-spans.
+  Check: `node scripts/perf/teleport-timing.mjs`.
+- **Teleport cost** (T1, Z09 series): far ground arrivals at ring 3 still sometimes time out waiting for colliders.
+  Each run's report is in `perf/history.jsonl` under "teleport-timing".
+- **Neon realm wet roads** (T3): T2-N16 added a small marked hook in `src/world/env/wet.ts` (void uniforms for
+  'road' and 'ground'). Keep it when that file changes.
+- **Duplicate input / commands** (reported by T8): Digit0 was bound by both shrapnel cam and hivemind recall, and
+  `drones` was registered twice. It looks fixed (shrapnel cam now reads Digit0 raw), but check the boot overlay
+  with `?debug` once.

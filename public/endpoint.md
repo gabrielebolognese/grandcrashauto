@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1198 · 2026-12-17
+Endpoint version: 1199 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15666,6 +15666,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1199 · 2026-12-17:** TODO.md lists what is still to build: 4 part-4 features (Z04, Z10, Z11, Z12), 10 bonus features the lanes specced, and open performance notes.
 
 - **v1198 · 2026-12-17:** New: lens write <TEXT> makes the sky lens burn words onto the city in 60 m fire letters (god menu: World → Sky lens → ✍ Write GOD WAS HERE). Line burns now lift the pen between strokes and always leave a mark.
 
