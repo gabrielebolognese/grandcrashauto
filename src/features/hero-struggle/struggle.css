@@ -88,7 +88,9 @@
   pointer-events: none;
   z-index: 4;
 }
-.fin-bars > div {
+/* T1 hook (HEALTH-712): only the two bars are black bands (`> div` also painted .fb-skip: a black strip over the top HUD on every screen) */
+.fin-bars .fb-top,
+.fin-bars .fb-bot {
   position: absolute;
   left: 0;
   right: 0;
@@ -122,4 +124,7 @@
   font-size: 11px;
   letter-spacing: 0.15em;
   color: rgba(255, 241, 220, 0.6);
+  opacity: 0; /* T1 hook (HEALTH-712): hidden until the finisher plays */
+  transition: opacity 0.3s ease;
 }
+.fin-bars.on .fb-skip { opacity: 1; }

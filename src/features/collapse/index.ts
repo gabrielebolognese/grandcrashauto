@@ -72,7 +72,11 @@ registerAgentCommand(
     if (!sys) return 'error: collapse not ready';
     const a = args.map((x) => x.toLowerCase());
     // the `topple …` alias: its own name is the sub-command
-    if (/^\s*topple\b/i.test(raw) && a[0] !== 'topple') a.unshift('topple');
+    if (/^\s*topple\b/i.test(raw) && a[0] !== 'topple') {
+      // T1 hook (HEALTH-712): B21's giant-table things go to its 'tabletopple' (it shared this word)
+      if (/^(chairs?|books?|lamp|clock|toy|ball|teapot)$/.test(a[0] ?? '') && ctx.commands.has('tabletopple')) return ctx.commands.exec(`tabletopple ${raw.trim().replace(/^\S+\s*/, '')}`);
+      a.unshift('topple');
+    }
     return runCollapseCommand(ctx, sys, chim, a, bridges);
   },
   COLLAPSE_DOC,

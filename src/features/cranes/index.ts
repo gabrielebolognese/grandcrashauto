@@ -86,7 +86,7 @@ registerCodex({
   tryIt: 'crane go; crane aim tallest; crane swing 8',
 });
 
-registerAgentCommand('crane', (args, _raw, ctx) => craneCommand(sys, args, ctx), CRANE_DOC, { feature: 'cranes', aliases: ['cranes'] });
+registerAgentCommand('crane', (args, _raw, ctx) => craneCommand(sys, args, ctx), CRANE_DOC, { feature: 'cranes' }); // T1 hook (HEALTH-712): alias 'cranes' = B01's harbour command (it forwards crane words here)
 registerAgentState('cranes', () => {
   if (!sys) return null;
   const c = sys.cab.active ? sys.cab.crane : null;

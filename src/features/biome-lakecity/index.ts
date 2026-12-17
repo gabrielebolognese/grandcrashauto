@@ -226,7 +226,9 @@ const NOT_YET = 'error: Lake City is not built yet (start driving first)';
 
 registerAgentCommand(
   'cranes',
-  (args) => {
+  (args, raw, ctx) => {
+    // T1 hook (HEALTH-712): Y06's wrecking-ball cranes shared this word: its sub-commands go to 'crane'
+    if (/^(go|crawler|tower|spawn|aim|swing|pump|cable|hook|cut|release|drop|lift|exit|out|stats|status)$/.test(args[0] ?? '') && ctx.commands.has('crane')) return ctx.commands.exec(`crane ${raw.trim().replace(/^\S+\s*/, '')}`);
     const s = need();
     if (!s?.harbour) return NOT_YET;
     const H = s.harbour;

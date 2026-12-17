@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 736 · 2026-12-17
+Endpoint version: 737 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1432,7 +1432,7 @@ You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoe
   Viper) starts you on it: take off, then dive off the table edge into the 1 km drop. Landing works on the table top
   anywhere (it is ground). `table go top car` = drive to the edge and off it.
 - **Destruction:** everything is breakable at giant scale. **Furniture falls** (D01 hits, bombs, a jumbo, or
-  `topple [chair|books|lamp|clock|tower|toy|ball|teapot] [toward]`): a chair / lamp / clock tips about the edge of its
+  `tabletopple [chair|books|lamp|clock|tower|toy|ball|teapot] [toward]`; `topple chair|books|lamp|clock|toy|ball|teapot` forwards to it): a chair / lamp / clock tips about the edge of its
   footprint under rod physics at 1,300× scale (a slow lean, then the slam: a 1.2 km chair takes ~10 s, a 2 km lamp
   ~13 s and its shade hits the floor near Mach 1 → sonic boom), a kinematic box rides the fall and shoves cars and
   planes, the landing throws dust along its length, crushes what's under it (D01 crush), booms (the sound arrives at
@@ -1448,8 +1448,8 @@ You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoe
 - **The house of cards:** fly / drive into it, blast it, or `cards collapse`: a **~20 s collapse**, the bottom story
   slides out first, every card leans, slides and **flutters down like paper** (sway, spin, ~40–60 m/s), turning flat,
   settling in a fan away from the blow. `cards go [air|car|jumbo]`. Event `table.cards`.
-- **Commands:** `table [status | go … | restore]` (aliases `gianttable`, `room`), `tabletop go [type]`, `dominoes`,
-  `cards`, `topple`. `table restore` (or a world restore) stands everything again. Target words for
+- **Commands:** `table [status | go … | restore]` (aliases `gianttable`, `room`), `tabletop go [type]`, `dominoes` (alias
+  `dominos`), `cards` (aliases `houseofcards`, `cardhouse`), `tabletopple`. `table restore` (or a world restore) stands everything again. Target words for
   `target` / `fly … target`: table, cup / coffee, dominoes, cards, lamp. Feature state `table` in `gca.json().features`.
 
 **Filmable scene — "Domino line":** `day; dominoes go air; wait 3; dominoes; cam director; wait 55`.
@@ -9481,7 +9481,7 @@ Tab ▸ Become ▸ Machines (Crawler crane / Tower crane) or spawn them (Spawn �
   along the boom, so pumping swings the ball toward what the boom points at.
 - Phone: stick = slew / boom, UP / DOWN = cable, PUMP (hold), CUT. Pad: left stick, UP / DOWN, BOOST, SPECIAL2.
 
-Commands (`crane …`, alias `cranes`):
+Commands (`crane …`; `cranes go|tower|aim|swing|cut|…` forwards here, plain `cranes` = B01's harbour cranes):
 - `crane go` — become the nearest crawler crane (a construction site's, else one spawned ahead).
 - `crane spawn [crawler|tower|site] [ahead N]` — e.g. `crane spawn crawler ahead 40`.
 - `crane aim tallest|nearest|ahead|X Z` — slew toward the building (tallest within the boom's reach), set the boom so
@@ -9789,6 +9789,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v737 · 2026-12-17:** Health fix: a black strip hid the top HUD bar on every screen (desktop and phone); it's gone. 'topple' and 'cranes' were each claimed twice (boot error): the giant table's command is now 'tabletopple' ('topple chair / lamp / ball…' still reaches it) and 'cranes go / tower / swing…' forwards to the wrecking-ball 'crane'.
 
 - **v736 · 2026-12-17:** Tower crane: Tab ▸ Become ▸ Machines ▸ Tower crane (or 'crane tower'). V hooks a car within 4 m of the hook and V again drops it; try 'crane tower; crane lift car; wait 7; crane drop'. Its 60 m mast is a collapsible column: X or a plane fells it.
 

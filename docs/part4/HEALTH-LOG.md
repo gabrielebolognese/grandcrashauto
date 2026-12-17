@@ -20,6 +20,24 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 01:45 UTC · HEALTH-712 · main c8ebce9 (endpoint v727), static to 052fb88 · RED → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 90–95 % CPU) ·
+  page errors 0 · overlay errors 0 · static (`--since 2433e41`, 18 lands): no FAIL; re-run `--since c8ebce9` on the
+  9 lands that arrived during the smoke: 5 FAIL (below). WARN GodHand.findIn `col.translation()` (grab / flick only,
+  not per frame: left), `dams` lacks ids (S08 is bridges' id: cosmetic).
+- Perf (smoke, medium, desktop / phone): 123 / 117 calls · 470k / 347k tris · 474 / 453 bodies · 441 / 419 MB heap ·
+  161 / 159 programs (flat vs HEALTH-694).
+- Broke: (1) a black strip across the top of the screen (3.5–14.5 vh, the top HUD hidden under it) on EVERY screen,
+  desktop + phone, since bfa767c9 (T5 hero-struggle "Beam struggles & finishers", 01:33): `.fin-bars > div` gave the
+  always-visible `.fb-skip` hint div the letterbox bar's black 11vh band (missed in HEALTH-694's screenshots).
+  Screenshots `.smoke/T1-health712/*-02-driving.png`. (2) B21 (T4, giant table) registered `topple` = D03 collapse's
+  alias, and Y06 (T6, cranes) aliased `cranes` = B01's harbour command: two boot-overlay errors on every load (one of
+  each pair dead). (3) B21 aliases `dominos`, `houseofcards`, `cardhouse` undocumented.
+- Action: fixed (T1 hooks): struggle.css bars scoped to `.fb-top/.fb-bot`, `.fb-skip` hidden until `.on`; B21's
+  command is `tabletopple` (god items too), collapse's `topple chair|books|lamp|clock|toy|ball|teapot` forwards to it;
+  Y06 drops the `cranes` alias, B01's `cranes go|tower|aim|swing|cut|…` forwards to `crane`; B21 / Y06 fragments.
+- Watch: next run `--since 052fb88`. Look at the TOP of every screenshot (HUD bar covered = a CSS bleed).
+
 ## 2026-12-17 01:20 UTC · HEALTH-694 · main 2433e41 (endpoint v709) · YELLOW → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 86–88 % CPU) ·
   page errors 0 · overlay: 1 boot error (below) · static (`--since ca845b8`, 18 lands): no FAIL; WARN `rocket` = T5's

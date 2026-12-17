@@ -238,7 +238,7 @@ function cardsCommand(args: string[], ctx: GameContext): string {
 }
 
 const TOPPLE_KINDS: Record<string, string> = { chair: 'chair', chairs: 'chair', stack: 'stack', books: 'stack', book: 'stack', lamp: 'lamp', clock: 'clock', tower: 'tower', toy: 'toy', car: 'toy', ball: 'ball', teapot: 'teapot' };
-const DOC_TOPPLE = 'topple [chair|books|lamp|clock|tower|toy|ball|teapot] [toward] — knock over the nearest such thing of the giant\'s table (≤ 30 km from the camera): away from you (toward = at you). Chairs and lamps take 10–13 s to go over (rod physics at 1,300× scale), the tips go supersonic, landings shake the floor and knock over whatever they land on (a chair onto a book stack onto the domino line…); the ball rolls, the teapot shatters';
+const DOC_TOPPLE = 'tabletopple [chair|books|lamp|clock|tower|toy|ball|teapot] [toward] — knock over the nearest such thing of the giant\'s table (≤ 30 km from the camera): away from you (toward = at you). Chairs and lamps take 10–13 s to go over (rod physics at 1,300× scale), the tips go supersonic, landings shake the floor and knock over whatever they land on (a chair onto a book stack onto the domino line…); the ball rolls, the teapot shatters (`topple chair|books|lamp|clock|toy|ball|teapot` forwards here)';
 
 function toppleCommand(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -280,7 +280,8 @@ function toppleCommand(args: string[], ctx: GameContext): string {
 
 registerAgentCommand('dominoes', (a, _r, ctx) => dominoesCommand(a, ctx), DOC_DOMINOES, { feature: NAME, aliases: ['dominos'] });
 registerAgentCommand('cards', (a, _r, ctx) => cardsCommand(a, ctx), DOC_CARDS, { feature: NAME, aliases: ['houseofcards', 'cardhouse'] });
-registerAgentCommand('topple', (a, _r, ctx) => toppleCommand(a, ctx), DOC_TOPPLE, { feature: NAME });
+// T1 hook (HEALTH-712): 'topple' is D03 collapse's alias since part 4 began (a boot error on every load); it forwards the table words here
+registerAgentCommand('tabletopple', (a, _r, ctx) => toppleCommand(a, ctx), DOC_TOPPLE, { feature: NAME });
 
 registerAgentState('table', () =>
   sys
@@ -398,9 +399,9 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'table.floor', label: 'Under the table', icon: '🪑', command: 'table go floor car' },
   { id: 'table.dominoes', label: 'Push the first domino', icon: '🁫', command: 'dominoes' },
   { id: 'table.cards', label: 'Bring down the house of cards', icon: '🃏', command: 'cards collapse' },
-  { id: 'table.chair', label: 'Knock over the nearest chair', icon: '🪑', command: 'topple chair' },
-  { id: 'table.lamp', label: 'Topple the floor lamp', icon: '💡', command: 'topple lamp' },
-  { id: 'table.ball', label: 'Kick the ball', icon: '⚽', command: 'topple ball' },
+  { id: 'table.chair', label: 'Knock over the nearest chair', icon: '🪑', command: 'tabletopple chair' },
+  { id: 'table.lamp', label: 'Topple the floor lamp', icon: '💡', command: 'tabletopple lamp' },
+  { id: 'table.ball', label: 'Kick the ball', icon: '⚽', command: 'tabletopple ball' },
   { id: 'table.restore', label: 'Put the room back in order', icon: '♻️', command: 'table restore' },
 ];
 for (const g of GOD) {
