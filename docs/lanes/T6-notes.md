@@ -4,6 +4,41 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N14 Whiplash** `src/features/whiplash/` (feature `whiplash`, slot preVehicle order 7, `ctx.features.whiplash` =
+  WhiplashSystem (IWhiplash in Whiplash.ts), events `whiplash.couple|cut|crack`, config `CONFIG.features.whiplash`
+  (config.ts), command `whiplash …` (alias `whip`, WHIP_DOC), agent state `whiplash`, Codex T6-N14, god items Chaos ▸
+  Whiplash (toggle, grow 40, cut, snakes, crack speed choice)).
+  - `Chain.ts`: head (PV chassis: rear hitch from `visual.dims` halfExtents / colliderOffset × sizeScale; bikes /
+    machines: the ridden fleet vehicle) + links = fleet cars on `JointData.rope(cable, prevRear, front)` (NO spherical
+    joint: a rope alone slackens / snaps taut, the towbar look comes from steering the front wheels along the cable in
+    the link's `driveHook`). Coupled = setAi none, pinned, Z05 track priority ∞ (owner 'whiplash'), mass × massScale
+    via the PRIVATE `FleetVehicle.applyMass` (cast), tyre side grip × 0.35 (the tail slides out = the whip), CCD on
+    the last 6. Release restores mass / grip / owner 'fleet' priority 6. `LINKED` (module Set) = every coupled fv +
+    snake heads (never grabbed twice). A link dead / despawned / body swapped / joint gone / > 40 m = cutFrom(i).
+    Whip assist = tangential impulse about the head ∝ (i/n)² while flicking (handbrake+steer at > 10 m/s or |ωy| >
+    1.1), last 3 × crackAssist. Speeds capped at 420 m/s.
+  - `Whiplash.ts`: coupling 20 Hz (tail rear hitch vs fleet box ≤ 0.9 m; 8 samples round your own box ≤ 0.6 m;
+    closing < 25 m/s), R04 traffic promotion 10 Hz (duck-typed `traffic.sim`, like Convoy), `grow` = one fleet spawn
+    per step laid along the head's own trail (LOCAL ring 512 × 1.5 m, shifted on originShift; straight back past
+    it; `add(fv, spawned)` clears `awaitGround`), snakes (cruise fleet cars, head pinned + in LINKED, tail grown
+    straight back from the current tail 2 spawns/step, head pushed by chain mass × snakeAssist while below its cruise
+    speed). Sweep 20 Hz (each link every other tick): hard-hit self damage (Δv > 30), D01 'impact' with a skip of
+    every link + the head, batting fleet cars (impulse along the link velocity + up), facades (glass shatterAt every
+    4th tick; D02 `forEachSection` is a LINEAR scan of every lot: ≤ 6 calls per tick, my own footprint test in the
+    callback, activate + glass r 12 + D01 lobby hit, per-lot 4 s cooldown). Crack / soft crack from `chain.tipSpeed`
+    (fx.blast, fv.explode, shockwave, 18 fx.mist puffs = vapour ring, glass r 150, `aerofx.crack` event = Audio's
+    sonic N-wave, director side + slow-mo). Camera written in uiUpdate AFTER the rig (pull back along cam−pivot ×
+    camK, lean to the centroid, ground clamp; B = chain cam). Controls: `=` (Equal, the only free key in car + generic
+    modes), Q+E / LB+RB chord edge (isKeyDown / padDown) = CUT (pad: toggle when no chain), reel = handbrake held
+    0.8 s under 2 m/s. HUD: chip (touchOnly, label CHAIN n · m · TIP) + r5 WHIP (visible while on, prio 4).
+  - `Cable.ts`: ONE InstancedPool (cylinder, MeshBasic toneMapped:false, instance colours > 1 bloom), 2 segments per
+    link (sag = slack), + the hitch puck. `sound.ts`: clank / couple twang / cut / crack / whistle voice.
+  - Decisions: no Clingtread links (follow-up), pad SPECIAL1 not used (it is barrel-left / fleet special2 in car mode:
+    the LB+RB chord toggles instead), the toggle key is `=` (Comma is Time loops), off = CUT, the player explode
+    (exploded head) drops the chain quietly. NEVER SEEN ON SCREEN (typecheck only). First live look:
+    `teleport highway; whiplash grow 30; gas 1` (rope stability with 30 bodies, do links track or jackknife, the
+    head's pull: `torquePer10` / `linkDrive`), then `steer 1; handbrake 1` (does the tail whip out: `linkSideGrip`,
+    `whipAssist`), `whiplash crack 120` for the crack, `whiplash snakes 6` downtown.
 - **T6-N15 Junkworks** `src/features/junkworks/` (feature `junkworks`, slot preVehicle order 6, `ctx.features.junkworks` =
   JunkSystem (IJunkworks in System.ts), events `junkworks.built|detach|exploded`, config `CONFIG.features.junkworks`,
   command `junk …` (JUNK_DOC in agent.ts, alias `junkworks`), agent state `junkworks`, deep link `?junkcmd=<gca cmds>`
