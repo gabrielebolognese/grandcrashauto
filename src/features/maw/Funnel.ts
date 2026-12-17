@@ -145,7 +145,8 @@ void main() {
   col += uSunColor * pow(max(dot(n, Hh), 0.0), 120.0) * 1.6 * day * (1.0 - vDepth);
   // foam: streaks wound by the flow, thicker on the steep inner wall and on the rim crest
   float foam = smoothstep(0.62, 0.92, p) * (0.3 + 0.7 * smoothstep(0.05, 0.6, steep)) * spin;
-  float rim = exp(-pow((r - R) / (0.03 * R), 2.0)) * (0.6 + 0.4 * n2(vec2(cos(th), sin(th)) * 40.0 + vec2(uF.x * 0.7, 0.0)));
+  float rq = (r - R) / (0.03 * R);
+  float rim = exp(-rq * rq) * (0.6 + 0.4 * n2(vec2(cos(th), sin(th)) * 40.0 + vec2(uF.x * 0.7, 0.0)));
   foam = max(foam, rim * smoothstep(0.0, 0.3, spin));
   foam *= 1.0 - smoothstep(0.55, 0.95, vDepth);
   vec3 white = vec3(0.93, 0.96, 1.0) * (0.55 + 0.45 * lam) * (0.25 + 0.75 * day);

@@ -4,6 +4,33 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T4-N02 The Maw** — `src/features/maw/` (feature `maw`, preVehicle, ids ['T4-N02']; API `ctx.features.maw` = MawSystem:
+  `open(localX, localZ, size) / close(s) / endNow / startDrain / spout / feed(n) / escape / setBlowhole / status`).
+  - `shape.ts` = THE surface (pure): base = still − dipB (drain) ; rel(r) = min(funnel, −dipA) + lip. Funnel.ts's vertex
+    shader computes the same from uniforms (uC/uS/uDA/uDB), FunnelCollider samples it (trimesh 48×20 via
+    `colliders.addStatic('maw')`, member WORLD / filter ~WORLD so ship hulls never touch it, rebuilt on shape steps).
+  - Hooks in T3 files (both marked `T4 hook (T4-N02)`): Ocean.ts `uMawHole` (= `OCEAN_HOLE` in maw/hooks.ts, the ocean
+    grid discards inside the rim; the funnel mesh draws there), Terrain.waterInfo → `MAW_WATER.fn` (inside the rim the
+    level = the wall − 1.2 m and the current = the vortex: ships / buoyancy / planes float IN the funnel, cars drive ON
+    it). Tyre grip on the wall through thin-ice's `addIceGripLayer` (else the wheels read 'water': grip 0.45 + 5 m/s² drag).
+  - A W06 crater (rim 0) under every Maw so the seabed, its heightfield colliders and the car's kill floor sit below the
+    funnel; lakes cap it at ~0 m absolute (cells under −3.2 m are not drawn → a drained bed would show the void) and cap
+    the funnel depth to it. Craters stay after close (invisible under water).
+  - Flow: 4 Hz ball query (1.3 R) → 64/40/24 nearest to the camera, impulses k·m·(v* − v); ships ≤ 8 freed with
+    grab+release, mass capped 5e6, heel torque; long hulls `ships.split(id, 0.5)` at the lip; throat = setEnabled(false)
+    → Blowhole queue (Blowhole.ts) → re-enabled + launched 60–90 m/s up with a cataclysm column (`events: false`, else
+    E04 makes a tsunami). Player car: 2 s DOM dark dive (held at the throat) → launched 77 m/s out of the Blowhole.
+  - Drain.ts: dip slot 1 (radius 3 × lake R, 0.6 m/s, ≤ 60 m = O01's clamp), BatchedMesh bed props + cuboid colliders,
+    refill 12 s + converging spray ring → 'huge' column. Funnel fades as a lake empties (spinE). Dip slot 0 = the sea
+    sag round the rim; both re-issued every frame (LOCAL) — a tsunami (E04) fights for the same 2 slots.
+  - Registered: command `maw` (alias whirlpool), god items maw.whirl/maw/abyss/drain/blowhole/spout/feed/close, spawnable
+    `maw`, chaos `maw` (Wild+, water 600–3000 m, closes after 70 s), Codex T4-N02, places `maw` / `blowhole` (provider),
+    targets maw/whirlpool/throat/blowhole, context button ESCAPE (touch). carReset closes it ONLY when it has you
+    (teleports emit carReset too).
+  - Follow-ups (unverified in a browser, user rule): shader look, wall drivability (grip 0.95, collider friction 0.12),
+    ship heel / split feel, lake drains on real lakes; no far decal LOD (> 3 km the funnel itself draws), no fantasy
+    throat glow (uGlow wired, never set), no ragdoll C03 launch for people (bodies only), F06 chaos lives in index.ts.
+
 - **F13 Earthquakes & sinkholes** — `src/features/quake/` (feature `quake`, preVehicle). `Quake.ts` QuakeSystem
   (phases P/S/tail, a = 0.4 g·10^(0.5(M−7))/(1+d/2 km); nearest ≤ 20/40/60 dynamic bodies round the PLAYER rescanned
   every 0.5 s, oscillating shoves + jolts in fixedUpdate; D01 'shake' every 0.5 s (glass, D02 chunks, E05 slides react);

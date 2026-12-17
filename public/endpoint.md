@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1057 · 2026-12-17
+Endpoint version: 1058 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9415,7 +9415,7 @@ Commands:
 - `maw drain` · `maw spout` · `maw blowhole [on|off]` (off = things come back up its own throat) · `maw close [now]`
   (15 s spin-down; `now` = at once) · `maw escape` (one 25 m/s outward kick while it has you, 1 per 8 s) · `maw status`
   (JSON: phase, size, spin, captured, ships, swallowed, ejected, blowhole km / bearing, drain depth).
-- `teleport maw` (you arrive rolling over the rim toward the throat) · `teleport blowhole` (220 m above it) ·
+- `teleport maw` (you drop onto the upper funnel wall on your side, facing along the flow at 40 m/s) · `teleport blowhole` (220 m above it) ·
   `target maw` / `target blowhole` (and `fly … target blowhole`).
 - State: `gca.json().features.maw`. God menu: Tab → Chaos → The Maw (Whirl / Maw / Abyss on the water at the
   crosshair, Drain, Blowhole, Waterspout, Feed it, Close). Spawn → Disasters → The Maw. Chaos event `maw` (Wild and up).
@@ -13808,6 +13808,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1058 · 2026-12-17:** `teleport maw` now drops you onto the funnel wall facing along the flow, so you ride the whirlpool at once; funnel foam shader fix.
 
 - **v1057 · 2026-12-17:** Bring down the Liner tower on the Jackpot Strip and its cruise ship breaks off and slides down the facade bow first before crashing onto the boulevard (strip implode liner). Fireworks, dust and coins no longer stutter the first time they appear.
 

@@ -16,6 +16,7 @@ import { playerPose } from '../../game/coreCommands';
 import { registerChaosEvent } from '../chaos/registry';
 import { MAW_LABEL, MAW_SIZES, MC, type MawSize } from './config';
 import { MawSystem } from './Maw';
+import { surfaceY } from './shape';
 
 /**
  * T4-N02 · The Maw: a drivable whirlpool (600 m – 2 km) anywhere there is water. Its walls are a real collider (drive
@@ -175,16 +176,23 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!s || !s.alive) return [];
   const o = ctx.origin.offset;
   const R = s.shape.R;
-  // the rim on your side
+  // on the upper wall on your side, facing along the flow: you drop onto the funnel and ride it
   const me = ctx.engine.camera.position;
   let dx = me.x - s.shape.cx, dz = me.z - s.shape.cz;
   const d = Math.sqrt(dx * dx + dz * dz) || 1;
   dx /= d;
   dz /= d;
-  const rx = s.ax + dx * R * 1.08, rz = s.az + dz * R * 1.08;
-  const heading = (((Math.atan2(-dx, dz) * 180) / Math.PI) + 360) % 360;
+  const lx = s.shape.cx + dx * R * 0.85, lz = s.shape.cz + dz * R * 0.85;
+  const sign = s.dirSign;
+  const heading = (((Math.atan2(dz * sign, dx * sign) * 180) / Math.PI) + 360) % 360;
+  let agl = 30;
+  try {
+    agl = Math.max(4, surfaceY(s.shape, lx, lz) + 10 - ctx.world.groundHeightAt(lx, lz));
+  } catch {
+    /* world not ready */
+  }
   return [
-    { id: 'maw', name: 'The Maw (on the rim)', icon: '🌀', category: 'custom', feature: 'maw', ax: rx, az: rz, arrive: { agl: 25, speed: 38, heading }, blurb: 'Roll over the lip onto the funnel wall' },
+    { id: 'maw', name: 'The Maw (on the wall)', icon: '🌀', category: 'custom', feature: 'maw', ax: lx + o.x, az: lz + o.z, arrive: { agl, speed: 40, heading }, blurb: 'Drop onto the funnel wall and ride it' },
     { id: 'blowhole', name: 'The Blowhole', icon: '⛲', category: 'custom', feature: 'maw', ax: s.blow.x + o.x + 300, az: s.blow.z + o.z, arrive: { agl: 220, heading: 270 }, blurb: 'Where the Maw spits everything out' },
   ];
 }, { feature: 'maw' }));
