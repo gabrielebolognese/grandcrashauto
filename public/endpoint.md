@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 942 · 2026-12-17
+Endpoint version: 943 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12435,6 +12435,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v943 · 2026-12-17:** Ice shelves now have a broken, ragged seaward edge and always split into at least 24 floes. Try: glacier raise shelf; shelf collapse nearest.
 
 - **v942 · 2026-12-17:** Planned: a desert neon casino strip with a rolling 9 m roulette ball, a three-floor megamall you drive through, and unfinished sky highways with a walking girder machine and a deck that collapses behind you.
 

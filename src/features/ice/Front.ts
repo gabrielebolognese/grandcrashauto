@@ -257,7 +257,7 @@ export class Front {
     }
     // shelf cells
     if (d.shelf && !mem.shelfGone) {
-      this.cells = shelfCells(d, this.host.cellsWanted());
+      this.cells = shelfCells(d, Math.round(this.host.cellsWanted() * 1.25)) // +25 %: the ragged edge drops ~1 in 5;
       yield;
       const sh = d.shelf;
       const h = sh.y1 - sh.y0;
