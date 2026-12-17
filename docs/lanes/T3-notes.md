@@ -1159,3 +1159,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   make E07 drop its own lava contact and E01 drop its cones. The contract (`addLavaSurface(provider, owner?)` →
   remover, `removeLavaSurface`, providers consulted by `lavaSurfaceAt` + the generic contact) is written into
   docs/part4/B09.md "Contract asks": build it with B09's lava.ts.
+
+- **B09 volcanic lands** (2026-12-17):
+  - Pure gen `src/terrain/gen/volcano.ts` (salts 4800–4849): `plainAt` (basalt plains 50–400 m), big volcanoes per 12 km
+    cell (`volcanoCell` memo: chance [0.95, 0.6], ≥ 6 km by priority, rejected within 2.4 km of a W01 river line via the
+    river noise's pseudo-distance, so no gorge through a crater), `coneOuter` (H·(1−q)^1.4, rim wobble + breach, lip,
+    8 gullies), crater floor = rim − 250 flat inside 0.42 cr, cinder cones (Worley 1400 m), fissures (`fissureAt`:
+    zero-lines of a warped noise in zones, `FISS.s` signed pseudo-distance + unit gradient), `volcanicLand` (height,
+    fills `VS`), `volcanicMasks` (shade / scatter, memo on the last point), `coneGround`, `fallLines`, `ventPoints`,
+    `traceFissure` (Newton projection + tangent walk). Sites are hash-only: the def raises every cone; the live
+    registry keeps the ones whose centre + summit ring are pure volcanic and ≥ 1.8 km from a sea.
+  - Def `b09-volcanic.ts`: shade (basalt/ash, tephra on cones, dark fresh gullies, moss, obsidian = 'gloss' style,
+    cinder red, sulfur rims, crater floor + fissure slots = 'lava' style), 7 scatter rules, hut cluster, landmarks
+    obsidianSpire / coolingTowers / obsTower, road style 'volcanic', water `lava: true` (seas stay dark water).
+  - LAVA RIVERS: `waterGlow.ts` `waterLavaAny / waterLavaOf`; river strips bake a NEGATIVE red glow channel (−lava
+    share) → river shader `rvLava` branch (crust plates, seams, white-hot core, glows day + night); `waterInfoAbs`
+    returns kind 'none' + `lava` = level in a lava river (WaterInfo.lava optional; Terrain.waterInfo resets it).
+  - Feature `src/features/biome-volcanic/` (feature NAME `volcanoes` → `ctx.features.volcanoes` = the system):
+    volcanoes.ts (VolcanoRegistry: near ≤ 90 km, measure via sampleTerrain, markBlown, restoreAll), lava.ts
+    (LavaContact: providers + crater lakes + rivers + fissures + open curtains; car / plane / foot / 16 bodies scan),
+    plumes.ts (AshPlumes, adapted O02 Plumes), summit.ts (8 wedge slabs, 1 draw via `uSec[8]` matrices, fixed hull
+    colliders at rest), fissures.ts (curtain ribbon + 300 blobs; `damage.hit` ≥ 20 m on a fissure opens one).
+    `craterEnter` emitted here (E02 stops its own when `ctx.features.volcanoes` exists). Commands volcanoes, volcano,
+    fissure; places volcano.rim/air/base/river/fissure; target 'crater' + aim provider (lava lake y).
+  - Gotchas: E01 duck-types records (`fromB09`); blowApart must return true or E01 cuts its own caldera. The player's
+    crater-lake contact is E02's when it is loaded (`surfaceAt(…, lakes=false)` for the player then).
+  - Follow-ups: W04 summit-cap giant (far silhouette) not built (the heightfield carries the summit; the slabs are
+    built from `coneGround` at blow time); geothermal plant / steam pipes / fumarole steam puffs / observatory on a rim
+    not built yet; `scripts/scenarios/b09.mjs` not written (user rule); lava rivers have no heat shimmer of their own.

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1036 · 2026-12-17
+Endpoint version: 1037 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13624,6 +13624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1037 · 2026-12-17:** Blowing a volcano (`volcano blow`, or E01's paroxysm) now breaks its summit into 8 km-scale glowing slabs that fly, land and slide down the flanks crushing everything; any big bomb on a glowing fissure tears it open into a 300–1000 m curtain of lava fountains (or type `fissure`, Tab → World → Volcanic).
 
 - **v1036 · 2026-12-17:** AI maydays that ditch now float and sink properly and stopped AI wrecks clear away once you leave; try `mayday ai`.
 

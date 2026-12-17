@@ -20,8 +20,10 @@ import '../../terrain/api';
 import { noiseFor } from '../../terrain/gen/noise';
 import { riverNearSteps, type RiverHit } from '../../terrain/gen/river';
 import { fissureAt, type VolcanoPhase } from '../../terrain/gen/volcano';
+import { FissureCurtains } from './fissures';
 import { LavaContact, type LavaProvider, type LavaStats } from './lava';
 import { AshPlumes } from './plumes';
+import { SummitSlabs } from './summit';
 import { VolcanoRegistry, volcanicAt, type VolcanoRecord } from './volcanoes';
 
 const NAME = 'volcanoes';
@@ -89,6 +91,10 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   readonly registry = new VolcanoRegistry();
   readonly lava: LavaContact;
   plumes: AshPlumes | null = null;
+  readonly summit: SummitSlabs;
+  fissures: FissureCurtains | null = null;
+  /** a fissure to tear open after a teleport (s left, length) */
+  private pendingFissure: { t: number; len: number } | null = null;
   /** registered volcanoes within 15 km of the focus (2 Hz) */
   nearList: VolcanoRecord[] = [];
   biomeNear = false;
@@ -110,15 +116,31 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
 
   constructor(private ctx: GameContext) {
     this.lava = new LavaContact(ctx);
+    this.summit = new SummitSlabs(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
     this.plumes = new AshPlumes(ctx, (ax, az, r) => this.registry.near(ax, az, r));
+    this.fissures = new FissureCurtains(ctx, this.lava);
+    this.summit.warm();
     this.unsubs.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
         this.restore();
+      }),
+      // a big blast on a glowing fissure tears it open into a lava curtain
+      ctx.events.on('damage.hit', (e) => {
+        const I = e.input;
+        if (!this.biomeNear || !this.fissures || I.radius < 20) return;
+        if (I.kind !== 'explosion' && I.kind !== 'beam' && I.kind !== 'impact') return;
+        if (typeof I.source === 'string' && I.source.startsWith('volcanoes')) return;
+        const off = ctx.origin.offset;
+        try {
+          this.fissures.open(I.position.x + off.x, I.position.z + off.z, 300 + (I.radius - 20) * 12, Math.max(40, I.radius));
+        } catch (err) {
+          reportError('[volcanoes] fissure open failed', err);
+        }
       }),
     );
   }
@@ -139,7 +161,10 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
 
   sectors(id: string): VolcanoSector[] {
     const r = this.registry.get(id);
-    if (!r || r.blown) return [];
+    if (!r) return [];
+    if (r.blown) {
+      return this.summit.sectorsOf(id).map((s) => ({ index: s.k, x: s.x, y: s.y, z: s.z, px: s.x, py: s.y, pz: s.z, mass: 0, a0: 0, a1: 0, state: s.done ? 'fixed' : 'sliding' }));
+    }
     const out: VolcanoSector[] = [];
     const cr = r.craterR;
     const outer = cr * 2.5;
@@ -189,8 +214,16 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     const cr0 = e ? e.site.craterR : r.craterR;
     const rim0 = r.rimY;
     T.addModifier({ kind: 'caldera', ax: r.ax, az: r.az, r: 3 * cr0, depth: 700, rim: 90, source: `B09:${id}` });
+    // the 8 summit sectors break off along the gullies and slide down the flanks (the blast side hardest)
+    if (e) {
+      try {
+        const h = this.hereAbs();
+        this.summit.start(id, e.site, dir?.x ?? h.x - r.ax, dir?.z ?? h.z - r.az);
+      } catch (err) {
+        reportError('[volcanoes] summit sectors failed', err);
+      }
+    }
     this.registry.markBlown(id);
-    void dir;
     const off = ctx.origin.offset;
     _p.set(r.ax - off.x, rim0, r.az - off.z);
     ctx.events.emit('volcanoes.blown', { id, position: _p });
@@ -256,6 +289,33 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.craterEnter();
     this.lava.update(dt);
     this.plumes?.update(dt);
+    this.summit.update(dt);
+    this.fissures?.update(dt);
+    if (this.pendingFissure && (this.pendingFissure.t -= ctx.engine.realDt) <= 0) {
+      const len = this.pendingFissure.len;
+      this.pendingFissure = null;
+      ctx.events.emit('toast', { text: this.openFissure(len), ms: 2400 });
+    }
+  }
+
+  /** Tear the nearest fissure (≤ 1.5 km from you) open. */
+  openFissure(len = 600): string {
+    const F = this.fissures;
+    if (!F) return 'error: fissures are off';
+    const h = this.hereAbs();
+    const p = F.nearest(h.x, h.z, 1500);
+    if (!p) return 'error: no fissure within 1.5 km';
+    return F.open(p.x, p.z, len, 80);
+  }
+
+  /** `fissure`: open the nearest one, or go to one first and open it 3 s after the arrival. */
+  fissureCmd(len: number): string {
+    const h = this.hereAbs();
+    if (this.fissures?.nearest(h.x, h.z, 1500)) return this.openFissure(len);
+    const r = goVolcano(this, this.ctx, 'fissure', []);
+    if (r.startsWith('error')) return r;
+    this.pendingFissure = { t: 3.5, len };
+    return `${r} · the fissure tears open 3.5 s after you arrive`;
   }
 
   /** The subject you play (LOCAL position into out) and its kind, or null. */
@@ -438,6 +498,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
 
   restore(): void {
     this.registry.restoreAll();
+    this.summit.clear();
+    this.fissures?.clear();
     this.lava.clear();
     this.belowId = '';
     this.nearT = 0;
@@ -455,6 +517,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       below: this.belowId || null,
       lava: this.lava.stats() as LavaStats,
       plumes: this.plumes?.info2() ?? null,
+      fissures: { open: this.fissures?.curtains.length ?? 0, opened: this.fissures?.opened ?? 0 },
+      summit: this.summit.runs.map((r) => ({ id: r.id, t: Math.round(r.t), sliding: r.slabs.filter((s) => !s.done).length })),
     };
   }
 
@@ -464,6 +528,9 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.ctx.tasks.cancel(NAME);
     this.plumes?.dispose();
     this.plumes = null;
+    this.summit.dispose();
+    this.fissures?.dispose();
+    this.fissures = null;
   }
 }
 
@@ -570,6 +637,19 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'fissure',
+  (args) => {
+    const S = sys;
+    if (!S) return 'error: volcanoes are off';
+    if (args[0] === 'go') return goVolcano(S, CTX!, 'fissure', args.slice(1));
+    const len = Math.max(300, Math.min(1000, Number(args.find((a) => /^\d/.test(a))) || 600));
+    return S.fissureCmd(len);
+  },
+  'fissure [open] [length m = 600, 300–1000] · tears the nearest glowing fissure (≤ 1.5 km) open into a curtain of lava fountains 40–80 m high for 20 s, igniting everything within 30 m (no fissure near: teleports to one and opens it 3.5 s later) · fissure go (teleport to a fissure) · any blast ≥ 20 m on a fissure does it too',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, () => sys?.status() ?? { on: false });
 
 // `fly … target crater` / `target crater`: the nearest crater; homing aims at its lava lake
@@ -609,6 +689,7 @@ registerGodItem({ id: 'volcanoes.dive', tab: 'world', section: 'Volcanic', label
 registerGodItem({ id: 'volcanoes.rim', tab: 'world', section: 'Volcanic', label: 'Crater rim', icon: '⛰️', feature: NAME, kind: 'button', onPress: run('volcano go rim'), command: 'volcano go rim' });
 registerGodItem({ id: 'volcanoes.blow', tab: 'world', section: 'Volcanic', label: 'Blow the summit apart', icon: '💥', feature: NAME, kind: 'button', hold: 0.6, onPress: run('volcano blow'), command: 'volcano blow' });
 registerGodItem({ id: 'volcanoes.river', tab: 'world', section: 'Volcanic', label: 'Lava river', icon: '🔥', feature: NAME, kind: 'button', onPress: run('volcano go river'), command: 'volcano go river' });
+registerGodItem({ id: 'volcanoes.fissure', tab: 'world', section: 'Volcanic', label: 'Tear a fissure open', icon: '🌋', feature: NAME, kind: 'button', onPress: run('fissure'), command: 'fissure' });
 
 registerCodex({
   id: 'B09',
