@@ -239,6 +239,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     march = skySurface; projectiles `groundFor(x, z, y)` = exact only within 90 m of the natural height).
   - SkyFlights promotions / demotions are queued (`queueOp`, `Flight.qOp` 1 demote / 2 promote, checked by id at run
     time) and run in a ctx.tasks job 'missiles' (~1 ms per frame, ≥ 1 op); spawn refill 12 flights per tick (was 24).
+  - **ASK-T1-mxrd933p** (far teleport into titan land: 'missiles' 1.7 s frame): `SkyFlights.refreshAirports` no longer
+    calls `airports.listKnown` — despite "no placement work" it runs every registered external airport source
+    (biome-titans branch strips: titansInRect + titanLayout + a terrain probe per city, islands, table) over the whole
+    ~130 km square in ONE call. Now: lattice cells via `airportCellKnown` + memo `airportSiteAtCell` (worker-primed
+    lookups), HOME_SITE, and external sources in 10 km tiles (`EXT_TILE`) cached in SkyFlights, cold tiles queued
+    nearest first and scanned one per ctx.tasks 'missiles' slice (≤ 1 ms, ≥ 1 tile), re-scanned after 60 s. Replacement
+    flights no longer sample the terrain floor in `start()` (12 × 2 cold samples per tick): `floorGuess` until the
+    round robin samples them. Found with one `profile.mjs --cpu "teleport skyshow.fiesta.giants alt ground"` run; the
+    source map of that build sits in %TEMP%/crashgame-smoke-perf-profile (resolve .cpuprofile nodes with
+    scripts/perf/sourcemap.mjs `makeResolver` + a fetch stub reading the .map).
   - PlaneSystem.updateBoardCandidate: no per-frame arrays. "planes 18 ms" in the first-jumbo frame = 4 catch-up steps
     after the shader stall T1 fixed (warm group kept), not a one-time build; the lazy InstrumentPanel (first cockpit
     view) is the only lazy build left there.

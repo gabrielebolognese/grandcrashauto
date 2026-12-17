@@ -4,7 +4,7 @@ import { Rng, hashString } from '../core/rng';
 import type { GameContext, SkyPlaneInfo } from '../game/contracts';
 import type { TaskHandle } from '../core/Tasks';
 import { type PartDamageKind, type PlaneTypeId, JET_TYPES } from '../plane/types';
-import { airportSiteById } from '../features/airports/gen';
+import { airportCellKnown, airportSiteAtCell, airportSiteById, externalSitesInRect, HOME_SITE, CELL as APT_CELL, type AirportSite } from '../features/airports/gen';
 import { SKY_ALT, SKY_LABEL, SKY_SPEED, skyScale, type AirTraffic, type SkyPlane } from './AirTraffic';
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
 import { SkyFlyover } from './SkyFlyover';
@@ -15,6 +15,9 @@ import { len2, len3 } from '../core/math';
 const MAXP = 6;
 /** Synthetic corridor fixes: one per 16 km cell (seeded), used where no airport is known. */
 const CELL = 16000;
+/** ASK-T1-mxrd933p: external airport sources (titan strips, islands…) are scanned and cached in tiles of this size (m). */
+const EXT_TILE = 10000;
+const tileKey = (ti: number, tj: number): number => (ti + 1e5) * 2e5 + (tj + 1e5);
 
 /**
  * One flight of the busy sky (P04). Pure data: the position is analytic, `s = s0 + speed·(t − t0)` along a straight
@@ -504,30 +507,139 @@ export class SkyFlights implements ISkyTraffic {
     return this.synth(x, z, out);
   }
 
-  /** Known airports (S02, no placement work: what the airport worker found) + home, refreshed every 5 s. */
+  /**
+   * Known airports + home, refreshed every 5 s. ASK-T1-mxrd933p: no more `airports.listKnown` here — it runs the
+   * registered external sources (titan branch strips, islands, table) over the whole ~130 km square in one call, and a
+   * cold square (a far teleport into titan land) cost 0.4–1.8 s in one frame. Now: lattice cells = the placement memo
+   * only (what the airport worker placed, a lookup), external sources = `EXT_TILE` tiles cached here, each cold tile
+   * scanned in its own ctx.tasks slice (nearest first; re-scanned after 60 s for destroyed strips).
+   */
   private refreshAirports(fx: number, fz: number): void {
-    type Known = { id: string; name: string; ax: number; az: number; elevation: number; kind?: string };
-    const A = this.ctx.airports as unknown as { listKnown?: (km: number) => Known[]; list?: (km: number) => Known[] } | undefined;
-    let list: Known[] = [];
-    try {
-      list = A?.listKnown?.(Math.max(30, CONFIG.missiles.traffic.dataR[this.level()] / 1000 + 25)) ?? [];
-    } catch {
-      list = [];
-    }
     this.apts.length = 0;
     this.home = null;
-    for (const a of list) {
-      if (!Number.isFinite(a.ax) || !Number.isFinite(a.az)) continue;
-      const k: KnownAirport = { id: a.id, x: a.ax, z: a.az, name: a.name, elev: Number.isFinite(a.elevation) ? a.elevation : 0, kind: a.kind ?? 'regional' };
-      if (a.id === 'home') this.home = k;
-      this.apts.push(k);
+    if (this.ctx.airports) {
+      const r = Math.max(30, CONFIG.missiles.traffic.dataR[this.level()] / 1000 + 25) * 1000;
+      try {
+        const i0 = Math.floor((fx - r) / APT_CELL), i1 = Math.floor((fx + r) / APT_CELL);
+        const j0 = Math.floor((fz - r) / APT_CELL), j1 = Math.floor((fz + r) / APT_CELL);
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            if (!airportCellKnown(i, j)) continue; // never placed on the main thread here
+            const s = airportSiteAtCell(i, j); // memo hit
+            if (s && len2(s.ax - fx, s.az - fz) <= r) this.apts.push(this.knownOf(s));
+          }
+      } catch {
+        /* no lattice airports this time */
+      }
+      if (len2(HOME_SITE.ax - fx, HOME_SITE.az - fz) <= r) this.apts.push(this.knownOf(HOME_SITE));
+      this.extTiles(fx, fz, r);
     }
+    for (const k of this.apts) if (k.id === 'home') this.home = k;
     // the home airport is always known (pure constant: determinism of the first flights)
     if (!this.home) {
       this.home = { id: 'home', x: -2250, z: -250, name: 'Coastline International', elev: 1.2, kind: 'hub' };
       if (len2(this.home.x - fx, this.home.z - fz) < 80000) this.apts.push(this.home);
     }
   }
+
+  // ── ASK-T1-mxrd933p: external airport sources by cached tiles, cold tiles in ctx.tasks slices ──
+  private knownBy = new Map<string, KnownAirport>();
+  private tileSites = new Map<number, { sites: KnownAirport[]; t: number }>();
+  private tileQ: number[] = []; // flat (ti, tj) pairs, nearest first per refresh
+  private tileQueued = new Set<number>();
+  private tileJob: TaskHandle | null = null;
+  private tileTmp: AirportSite[] = [];
+
+  /** One KnownAirport per site id (pure sites: built once). */
+  private knownOf(s: AirportSite): KnownAirport {
+    let k = this.knownBy.get(s.id);
+    if (!k) {
+      k = { id: s.id, x: s.ax, z: s.az, name: s.name, elev: Number.isFinite(s.elevation) ? s.elevation : 0, kind: s.kind ?? 'regional' };
+      if (this.knownBy.size > 3000) this.knownBy.clear();
+      this.knownBy.set(s.id, k);
+    }
+    return k;
+  }
+
+  /** Cached external sites within r of the focus go into `apts`; missing / stale tiles are queued (nearest first). */
+  private extTiles(fx: number, fz: number, r: number): void {
+    const ti0 = Math.floor((fx - r) / EXT_TILE), ti1 = Math.floor((fx + r) / EXT_TILE);
+    const tj0 = Math.floor((fz - r) / EXT_TILE), tj1 = Math.floor((fz + r) / EXT_TILE);
+    // a new place: the old region's queue is pointless (its tiles stay cached if they were done)
+    if (this.tileHead < this.tileQ.length) {
+      let near = false;
+      for (let q = this.tileHead; q + 1 < this.tileQ.length && !near; q += 2) near = this.tileQ[q] >= ti0 && this.tileQ[q] <= ti1 && this.tileQ[q + 1] >= tj0 && this.tileQ[q + 1] <= tj1;
+      if (!near) {
+        this.tileQ.length = 0;
+        this.tileHead = 0;
+        this.tileQueued.clear();
+      }
+    }
+    const miss = this.tileTmpQ;
+    miss.length = 0;
+    for (let tj = tj0; tj <= tj1; tj++)
+      for (let ti = ti0; ti <= ti1; ti++) {
+        const key = tileKey(ti, tj);
+        const e = this.tileSites.get(key);
+        if (e) {
+          for (const k of e.sites) if (len2(k.x - fx, k.z - fz) <= r) this.apts.push(k);
+          if (this.t - e.t < 60) continue;
+        }
+        if (this.tileQueued.has(key)) continue;
+        miss.push(ti, tj);
+      }
+    if (!miss.length) return;
+    // nearest tiles first (the approach streams and route ends next to you get theirs first)
+    const cx = fx / EXT_TILE - 0.5, cz = fz / EXT_TILE - 0.5;
+    const order = this.tileOrder;
+    order.length = 0;
+    for (let q = 0; q < miss.length; q += 2) order.push(q);
+    order.sort((a, b) => (miss[a] - cx) ** 2 + (miss[a + 1] - cz) ** 2 - ((miss[b] - cx) ** 2 + (miss[b + 1] - cz) ** 2));
+    for (const q of order) {
+      this.tileQ.push(miss[q], miss[q + 1]);
+      this.tileQueued.add(tileKey(miss[q], miss[q + 1]));
+    }
+    const j = this.tileJob;
+    if (!j || j.done || j.cancelled) this.tileJob = this.ctx.tasks.enqueue('missiles', this.runTiles);
+  }
+  private tileTmpQ: number[] = [];
+  /** The highest terrain floor sampled lately (decays): a replacement flight's floor until its own sample. */
+  private floorGuess = 0;
+  private tileOrder: number[] = [];
+  private tileHead = 0;
+
+  /** ctx.tasks: one tile of the external sources per call (≤ ~1 ms of them, at least one). */
+  private runTiles = (): boolean => {
+    const t0 = performance.now();
+    while (this.tileHead + 1 < this.tileQ.length) {
+      const ti = this.tileQ[this.tileHead++], tj = this.tileQ[this.tileHead++];
+      const key = tileKey(ti, tj);
+      this.tileQueued.delete(key);
+      const out = this.tileTmp;
+      out.length = 0;
+      try {
+        externalSitesInRect(ti * EXT_TILE, tj * EXT_TILE, (ti + 1) * EXT_TILE, (tj + 1) * EXT_TILE, out);
+      } catch {
+        out.length = 0;
+      }
+      const prev = this.tileSites.get(key);
+      const e = prev ?? { sites: [] as KnownAirport[], t: 0 };
+      e.sites.length = 0;
+      for (const s of out) if (Number.isFinite(s.ax) && Number.isFinite(s.az)) e.sites.push(this.knownOf(s));
+      e.t = this.t;
+      out.length = 0;
+      if (!prev) {
+        if (this.tileSites.size > 600) this.tileSites.delete(this.tileSites.keys().next().value!);
+        this.tileSites.set(key, e);
+      }
+      if (performance.now() - t0 > 1) break;
+    }
+    if (this.tileHead + 1 < this.tileQ.length) return false;
+    this.tileQ.length = 0;
+    this.tileHead = 0;
+    this.tileQueued.clear();
+    return true;
+  };
 
   /**
    * Pick a route that crosses the data disc around (fx, fz): a point P in the ring [rMin, R], a direction, its ends
@@ -668,8 +780,15 @@ export class SkyFlights implements ISkyTraffic {
       f.floorAt = 1e12;
     } else {
       this.evalAt(f, f.s0);
-      f.floor = this.terrainFloor(f.x, f.z, f.hdg);
-      f.floorAt = this.t + 3 + (f.id % 7) * 0.4;
+      if (initial) {
+        f.floor = this.terrainFloor(f.x, f.z, f.hdg);
+        f.floorAt = this.t + 3 + (f.id % 7) * 0.4;
+      } else {
+        // ASK-T1-mxrd933p: a teleport's refill (12 flights a tick, 2 cold terrain samples each) sampled in one frame;
+        // the per-frame round robin (≤ 2 / frame) picks it up first instead. Replacements spawn ≥ 8 km out at cruise.
+        f.floor = this.floorGuess;
+        f.floorAt = 0;
+      }
       f.y = this.targetAlt(f, f.s0);
       f.pitch = 0;
     }
@@ -805,6 +924,7 @@ export class SkyFlights implements ISkyTraffic {
       if (f.real || f.floorAt > this.t) continue;
       f.floor = this.terrainFloor(f.x, f.z, f.hdg);
       f.floorAt = this.t + 3;
+      this.floorGuess = Math.max(f.floor, this.floorGuess - 40); // new flights start over the recent highest floors
       sampled++;
     }
     this.manageT -= ctx.engine.realDt || dt;
@@ -2336,6 +2456,11 @@ export class SkyFlights implements ISkyTraffic {
     this.flyover.dispose();
     this.opJob?.cancel();
     this.opJob = null;
+    this.tileJob?.cancel();
+    this.tileJob = null;
+    this.tileQ.length = 0;
+    this.tileHead = 0;
+    this.tileQueued.clear();
     this.opF.length = 0;
     this.opId.length = 0;
     this.opK.length = 0;
