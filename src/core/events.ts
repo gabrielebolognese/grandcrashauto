@@ -101,7 +101,7 @@ export interface GameEvents extends Record<string, unknown> {
   /** Lightning strike (env) — audio plays thunder delayed by distance / 343 m/s. */
   lightning: { position: THREE.Vector3; intensity: number };
   /** Stunt moments (vehicle → ui pop-ups, audio, camera). T5-N06-b: 'outran' (beat the Viaduct Works unzip; airTime = seconds of margin) and 'gapJump' (cleared a works gap) come from feature works. */
-  stunt: { kind: 'airborne' | 'cleanLanding' | 'crashLanding' | 'barrelRoll' | 'airGlide' | 'outran' | 'gapJump' | 'switchback' | 'tollrun'; airTime: number; distance: number; rolls?: number };
+  stunt: { kind: 'airborne' | 'cleanLanding' | 'crashLanding' | 'barrelRoll' | 'airGlide' | 'outran' | 'gapJump' | 'switchback' | 'tollrun' | 'zenith'; airTime: number; distance: number; rolls?: number };
   /** Turbo started/stopped (vehicle → fx/audio/camera/ui). */
   turbo: { on: boolean };
   /** A point of interest was discovered (nav → ui toast, save). */

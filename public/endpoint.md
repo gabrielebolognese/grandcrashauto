@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1203 · 2026-12-17
+Endpoint version: 1204 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10923,6 +10923,64 @@ Filmable scenes:
 Limits: passes exist only where a long highway tunnel runs under a high ridge (none near the start city; `pass go`
 finds the nearest). The site (parapets, nets, galleries…) is built within 1.8 km; trucks crawl only near a built pass.
 
+### T5-N12 · Zenith (1.2 km supertall)
+
+**A 1 200 m supertall on its own plaza in Lake City**, just south-east of the garage (the spawn faces it): three
+slender glass lobes round a concrete core, stepping in at 8 setbacks, 200 floors to the 1 020 m roof, then a 180 m
+steel needle with a blinking red beacon (red aviation lights on every setback). Visible from the whole city and from
+the horizon (far silhouette beyond ~7 km). Plaza: two fountains, flag poles, a drive-in canopy over the car elevator
+on the east side (from the east street, `zenith-plaza`).
+
+- **Glass car elevator**: drive into the glass cab under the east canopy and stop (1 s), or tap ⬆ ELEVATOR: it rides
+  the outside of the east lobe at 30 m/s with ease, ≈ 45 s to the top, the city shrinking under your wheels. Stops:
+  plaza · 560 m café deck (parasols, `⏸ STOP 560 m` while rising) · 1 020 m top deck. Waiting at a stop calls it.
+- **Top deck (1 020 m)**: a 72 m disc round the needle, a parapet, a **launch ramp on the south edge pointed at the
+  lake** (gas: ~30 m/s at the lip = the longest free fall in the city, slow-mo at the lip, a `zenith` stunt on the
+  landing) and a **glass-floored cantilever** on the west edge (24 panes: park on them or land a jump on them and
+  they give way: 1 km of nothing).
+- **Sway**: a 2-DOF modal model (11 s period) driven by the wind (mean lean ∝ wind², gusts near the mode) and every
+  F01 blast within 1.5 km. The **900 t gold damper ball** hangs on 8 glowing cables in the glass atrium at
+  918–969 m and swings against it.
+- **Cut the damper**: shoot the 8 cable anchors (D01 hp 180 each: one missile into the atrium does it), the
+  ⛓ CUT DAMPER context button (on a deck or within 400 m of the atrium) or `zenith damper`. Each cut cable lets it
+  swing wider (it smashes the atrium glass); 5 cut = **it falls**: slow-mo, glass spraying out of the lobes every
+  five floors as it crushes through, out of the lake lobe at ~640 m, bouncing down the setbacks (craters of glass
+  and concrete), a 22 m crater on the plaza, then it **rolls down the street into the lake** flattening cars and
+  buildings (splash column). The facade LED shows a red ⚠ and a countdown meanwhile.
+- **Resonance**: without the damper the tower barely damps itself: in wind / `zenith storm` the sway builds (HUD
+  `zenith sway`), above 3 m it sheds glass panels that rain onto the plaza.
+- **Topple**: kill a core module (D01 hp 2 600 per 51 m module: missiles, D07 charges, nukes) or fly a jet into it
+  (any plane explosion ≥ 15 m radius in the facade hinges it at once; `fly … target zenith` aims at floor 70). The
+  hinge goes in a fireball, the top tilts (gravity + real mass distribution), **bends at 2–3 joints into an arc**,
+  then every 51 m module falls free and lands on the city in turn (crush spheres along each one, craters, dust,
+  shock rings, glass storms, traffic flung), the **needle spears in last**. ≈ 12 s, slow-mo at the hinge, the
+  director follows the beacon down. The fallen modules stay lying across the streets.
+- **Implosion**: the base pancakes module by module (0.3 s each), the stack dropping into its own footprint, every
+  window popping out in rings, a dust column climbing, a rubble mountain at the end.
+- **LED facade (the surprise)**: after dusk the three lobes are a 360 × 400-pixel screen: slow colour waves and
+  sweeping bands, a ticker round the tower at ~600 m with YOUR chaos (`CITY DAMAGE $412M · LAST STUNT: 4× BARREL ·
+  SWAY 0.4 m`), a giant red ⚠ + countdown when the damper goes, a 24 × 24 pixel-art silhouette of your vehicle on
+  every lobe when you land a stunt within 2.5 km. Broken panels are black holes in the picture.
+- **Window cradle** (Become → Other → Window cradle, `zenith cradle`): a gondola on two ropes along a lobe: W/S up /
+  down (Shift ×3), A/D along the lobe, X (pad Y, phone SMASH) smashes the panel in front, G (pad D-pad ↑, phone CUT
+  ROPE) cuts a rope (it swings on the other), again = a 1 km fall. F = out.
+- **Spawn → Props → Damper ball (900 t)**: the tower's ball dropped from 300 m anywhere (it rolls on).
+
+Commands:
+- `zenith go top|deck|plaza|lake` (places `zenith-top`, `zenith-deck`, `zenith-plaza`, `zenith-lake`, `zenith-lift`)
+- `zenith elevator [top|deck|street]` · `zenith cradle`
+- `zenith sway 6` · `zenith storm [seconds]` · `zenith damper` · `zenith cut 3`
+- `zenith topple [downtown|lake|north|east|<heading°>] [floor N]` · `zenith implode` · `zenith reset` · `zenith info`
+- targets: `zenith`, `supertall`, `damper`, `tower` (within 9 km) · god menu: World ▸ Zenith / Destruction /
+  Weather ("Storm on Zenith")
+- state: `gca.json().features.zenith = { sway, damper: { cut, state }, modules, broken, falling, fall, elevator, storm, dist }`
+
+Filmable scenes:
+- `zenith go lake; time 21:30; wait 3; zenith damper; wait 25` (the LED ⚠, the ball falls, bounces and rolls into the lake)
+- `zenith go plaza; wait 2; zenith topple downtown; wait 20` (the 1.2 km fall across the city)
+- `zenith go top; wait 2; gas 12; wait 18` (the ramp off the top deck)
+- `zenith go deck; zenith storm; zenith cut 8; wait 30` (resonance, glass rain)
+
 ### T6-N01 · Scrapyard
 
 A huge scrapyard just **east of the start city** (260 × 160 m, corrugated fence, two gates at the ends of the main
@@ -15770,6 +15828,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1204 · 2026-12-17:** Lake City gets Zenith, a 1,200 m glass supertall south of the garage: drive into its glass car elevator (east canopy) to the 1,020 m top deck and launch off the ramp at the lake, cut its 900-tonne damper ball (⛓ CUT DAMPER / zenith damper), topple it across downtown (zenith topple) or implode it; at night the facade is an LED screen. Try: zenith go top.
 
 - **v1203 · 2026-12-17:** A polar blast freezes the city: the sea turns to drivable ice with pressure ridges, cars and people freeze under ice shells and shatter when you hit them, and a tsunami freezes mid-curl into a drivable ice wave. Tab → Chaos → Deep Freeze (or `deepfreeze wave here` at the beach); Thaw / Flash thaw on the same page or the ❄ chip.
 

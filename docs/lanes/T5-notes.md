@@ -1203,6 +1203,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   then routes whatever is still cold, sliced. Assumes worker routes == main routes for lattice / country keys
   (pure; terrain mods / craters are not sent to the net worker: a fresh route through a crater could differ).
 
+- **T5-N12 Zenith** (`src/features/zenith/`, feature `zenith`, slot postVehicle order 15, `ctx.features.zenith`):
+  - Lot: `L.ZENITH_CELLS` (7..8 × 4..5, south of the hub) merged in CityGen like MALL_CELLS (no inner streets, block
+    'none', interior 'plaza', furniture discs) + nav POI `zenith`. `gen.ts` PURE: `homeSite()` (axis 6 m W / 2 m N of the
+    island centre), Y-plan (LOBE_A 0 / 120 / 240°, `tipR(s)` 46 − 3.5 s, `lobeW`), 8 sections × 127.5 m, 20 modules × 51 m
+    + needle = module 20 (DECISION: 21 modules, not 24; floor 5.1 m), `wallR(ang, h)` analytic outline (ledges = section
+    tops), `registerZenithSource` (registry only: the system builds the home tower alone; B27 neon cores = follow-up).
+  - Render: ONE facade draw for the whole tower: `towerGeometry()` (union outline sampled by angle, 120 pts) with
+    `aFac` = (perimeter m, kind, module); `facade.ts` material: `uMod[21]` per-module matrices (standing = sway SHEAR
+    piecewise-linear in h, continuous across modules; rigid = falling pose; gone = zero scale), customDepthMaterial with
+    the same transform, `addTerrainFar` (fog off: haze + W04 squash, never far-clipped, frustumCulled off), mullions /
+    lit offices / broken-panel mask (256 × 256 R8, `breakAt`), LED at night (uLed from uNight; ticker canvas 1024 × 16
+    at ~600 m; ⚠ alarm mode; 24 × 24 silhouette). HAZE_PARS already declares `uNight`: never redeclare it.
+  - Atrium glass (module 18 frame `atriumG`, transparent) + damper (ball child of root, cables LineSegments, 8 D01
+    anchors hp 180). Crown frame `crownG` (module 19): glass-floor InstancedMesh (24 panes, colliders toggled).
+  - Physics: one KINEMATIC body per module (21, not the spec's 6 bands: falling modules keep their own pose) with
+    cuboids (core cyl, 3 lobes, mast columns, café / crown / ramp planks / parapet / panes); standing = translation at
+    10 Hz, rigid = every step. D01 handle per module (hp 2 600, owner = Zenith: our own applies pass sourceRef = Zenith).
+  - `Sway.ts` 2-DOF TMD (wind mean ∝ w², gusts near the mode, blast kicks); `Damper.ts` hung → dropping (floors) → out
+    (ledge bounces via `wallR`) → rolling (steers down the nearest N-S street, D01 crush ahead) → sinking;
+    `Fall.ts` topple (segments: rods on rods, joints break at θ 0.16 / 0.34 / 0.55, release at 62°, free modules land
+    flat and stay as walls, needle spears), implode (stack drop, rings of windows); `Elevator.ts` kinematic cab riding
+    its module's matrix (stops 0 / 560 / 1 020; `hold` = no auto-return after arrival); `Cradle.ts` playable
+    'zenith.cradle' (mode 'cradle', camera written in uiUpdate after the rig).
+  - Launch watch + glass floor in `Zenith.watchLaunch`; stunt kind 'zenith' added to core `stunt` union.
+  - Commands `zenith [...]`, places `zenith-top|deck|lift|plaza|lake`, targets zenith / supertall / damper / tower
+    (≤ 9 km), aim provider (floor 70), spawnable `zenith.ball`, god World ▸ Zenith / Destruction / Weather, Codex
+    T5-N12, state `features.zenith`, endpoint `features/T5-N12.md`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old

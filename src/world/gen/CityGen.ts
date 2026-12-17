@@ -84,10 +84,10 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   const NX = L.X_LINES.length, NZ = L.Z_LINES.length;
   const internal = (c: { i0: number; i1: number; j0: number; j1: number }, axis: 'x' | 'z', line: number, cell: number) =>
     axis === 'x' ? line > c.i0 && line <= c.i1 && cell >= c.j0 && cell <= c.j1 : line > c.j0 && line <= c.j1 && cell >= c.i0 && cell <= c.i1;
-  const segX = (i: number, j: number) => j >= 0 && j < NZ - 1 && !internal(L.PARK_CELLS, 'x', i, j) && !internal(L.HUB_CELLS, 'x', i, j) && !internal(L.MALL_CELLS, 'x', i, j);
+  const segX = (i: number, j: number) => j >= 0 && j < NZ - 1 && !internal(L.PARK_CELLS, 'x', i, j) && !internal(L.HUB_CELLS, 'x', i, j) && !internal(L.MALL_CELLS, 'x', i, j) && !internal(L.ZENITH_CELLS, 'x', i, j);
   const segZ = (j: number, i: number) => {
     if (j === L.BEACH_LINE && (i === -1 || i === NX - 1)) return true; // beach boulevard extensions
-    return i >= 0 && i < NX - 1 && !internal(L.PARK_CELLS, 'z', j, i) && !internal(L.HUB_CELLS, 'z', j, i) && !internal(L.MALL_CELLS, 'z', j, i);
+    return i >= 0 && i < NX - 1 && !internal(L.PARK_CELLS, 'z', j, i) && !internal(L.HUB_CELLS, 'z', j, i) && !internal(L.MALL_CELLS, 'z', j, i) && !internal(L.ZENITH_CELLS, 'z', j, i);
   };
 
   const grid: (GridNode | null)[][] = [];
@@ -277,6 +277,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     if (i === L.PLAZA_CELL.i && j === L.PLAZA_CELL.j) return 'plaza';
     if (i === L.VERTIGO_CELL.i && j === L.VERTIGO_CELL.j) return 'none'; // T5-N02: Vertigo stands here (features/parking)
     if (inC(L.MALL_CELLS)) return 'none'; // T5-N05: the Galleria stands here (features/mall)
+    if (inC(L.ZENITH_CELLS)) return 'none'; // T5-N12: the Zenith plaza (features/zenith)
     if (j === 7) return 'hotel';
     if (j === 6) return i >= 2 && i <= 6 ? 'mixed' : 'house';
     if (i >= 3 && i <= 5) return j === 0 ? 'midrise' : 'tower';
@@ -293,7 +294,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   for (let j = 0; j < NZ - 1; j++)
     for (let i = 0; i < NX - 1; i++) {
       let c = { i0: i, i1: i, j0: j, j1: j };
-      for (const m of [L.PARK_CELLS, L.HUB_CELLS, L.MALL_CELLS]) {
+      for (const m of [L.PARK_CELLS, L.HUB_CELLS, L.MALL_CELLS, L.ZENITH_CELLS]) {
         if (i >= m.i0 && i <= m.i1 && j >= m.j0 && j <= m.j1) c = m;
       }
       if (c.i0 !== i || c.j0 !== j) continue;
@@ -308,7 +309,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
         r: L.ISLAND_R,
         top: L.ISLAND_TOP,
         sw: [L.Z_PROF[c.j0].sw, L.X_PROF[c.i1 + 1].sw, L.Z_PROF[c.j1 + 1].sw, L.X_PROF[c.i0].sw],
-        interior: interiorOf(b),
+        interior: c === L.ZENITH_CELLS ? 'plaza' : interiorOf(b), // T5-N12: paved plaza
         block: b,
         district: districtOf(b),
       };
@@ -459,6 +460,10 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     const mc = L.MALL_CELLS;
     const m0x = L.X_LINES[mc.i0] + 9, m1x = L.X_LINES[mc.i1 + 1] - 9, m0z = L.Z_LINES[mc.j0] + 9, m1z = L.Z_LINES[mc.j1 + 1] - 9;
     for (let z = m0z + 3; z <= m1z; z += 6) for (let x = m0x + 3; x <= m1x; x += 6) ctx.space.add(x, z, 4.5);
+    // T5-N12: the Zenith plaza (features/zenith) keeps its sidewalk furniture, nothing inside
+    const zc = L.ZENITH_CELLS;
+    const z0x = L.X_LINES[zc.i0] + 9, z1x = L.X_LINES[zc.i1 + 1] - 9, z0z = L.Z_LINES[zc.j0] + 12, z1z = L.Z_LINES[zc.j1 + 1] - 9;
+    for (let z = z0z + 3; z <= z1z; z += 6) for (let x = z0x + 3; x <= z1x; x += 6) ctx.space.add(x, z, 4.5);
   }
   stuntRamps(ctx);
   concertGrounds(ctx);
@@ -477,6 +482,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     { id: 'park', name: 'Park', pose: pose(-105 + L.P_BOULEVARD.median / 2 + L.P_BOULEVARD.laneW / 2, 0, -120, Math.PI) },
     { id: 'highway', name: 'Highway Interchange', pose: pose(L.HW.xEdge - L.HW.laneW / 2, L.HW.gradeY, -120, 0) },
     { id: 'jump', name: 'Big Jump', pose: { position: { ...data.jumpRamp!.position }, yaw: data.jumpRamp!.yaw } },
+    { id: 'zenith', name: 'Zenith', pose: pose(L.X_LINES[9] + L.P_STREET2.laneW / 2, 0, 150, Math.PI) }, // T5-N12
   ];
   if (data.concert) {
     // on the sand behind the crowd, facing the stage (city POI → always teleportable)

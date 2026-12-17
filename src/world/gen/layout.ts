@@ -55,6 +55,8 @@ export const PLAZA_CELL = { i: 4, j: 3 };
 export const VERTIGO_CELL = { i: 6, j: 2 };
 /** T5-N05: the Galleria megamall lot (merged cells, no inner streets; built by features/mall), beside Vertigo. */
 export const MALL_CELLS = { i0: 7, i1: 8, j0: 0, j1: 2 };
+/** T5-N12: the Zenith supertall plaza (merged cells, no inner streets; built by features/zenith), south of the hub. */
+export const ZENITH_CELLS = { i0: 7, i1: 8, j0: 4, j1: 5 };
 
 // ── coast ──
 export const SEA_WALL_Z = 300; // promenade ends / wall centre
