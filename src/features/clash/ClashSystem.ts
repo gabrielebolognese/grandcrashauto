@@ -170,6 +170,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
   private cheerT = 0;
   private offs: (() => void)[] = [];
   private readonly archerIds: number[] = [];
+  private readonly groundFn = (x: number, z: number): number => this.F.ground(x, z);
 
   constructor(readonly ctx: GameContext) {
     const mobile = ctx.quality.isMobile;
@@ -523,7 +524,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     if (this.landN > 0) this.ctx.audio.cineClash?.rain(_v.set(this.landX / this.landN, this.F.ground(this.landX / this.landN, this.landZ / this.landN), this.landZ / this.landN), this.landN);
     const active = this.phase === 'charge' || (this.phase === 'truce' && this.truceStage === 'charge');
     this.siege.update(dt, this.t, active);
-    this.banners?.update(A, this.t, dt, (x, z) => this.F.ground(x, z));
+    this.banners?.update(A, this.t, dt, this.groundFn);
     this.beat();
     const cam = this.ctx.engine.camera.position;
     this.hands?.pick(A, R, this.looks, cam.x, cam.z, dt);

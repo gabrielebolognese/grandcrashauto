@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1137 · 2026-12-17
+Endpoint version: 1138 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14866,6 +14866,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1138 · 2026-12-17:** Clash banners no longer allocate every frame (smoother long battles). Try it: Tab ▸ Spawn ▸ People ▸ Clash.
 
 - **v1137 · 2026-12-17:** Crystal fields: a cracked colossus now leans away from the blast before it bursts, and every crystal giant you drive or fly past rings its own note with a ring of light. Try: biome go crystals, then drive between the crystals.
 
