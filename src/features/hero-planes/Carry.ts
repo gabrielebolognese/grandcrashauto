@@ -40,7 +40,7 @@ const _qi = new THREE.Quaternion();
 
 export type TypeKey = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'jet';
 export function typeKey(t: PlaneTypeId): TypeKey {
-  return t === 'viper' || t === 'hammerhead' || t === 'wraith' ? 'jet' : t === 'bomber' || t === 'cargo' ? 'airliner' : t === 'flyingboat' ? 'jumbo' : t === 'seaplane' || t === 'glider' ? 'prop' : t; // T7 hook (P06/P07): bomber / cargo carry like an airliner, the flying boat like a jumbo, seaplane / glider like the prop
+  return t === 'viper' || t === 'hammerhead' || t === 'wraith' ? 'jet' : t === 'bomber' || t === 'cargo' || t === 'gyre' ? 'airliner' : t === 'flyingboat' ? 'jumbo' : t === 'seaplane' || t === 'glider' ? 'prop' : t; // T7 hook (P06/P07): bomber / cargo carry like an airliner, the flying boat like a jumbo, seaplane / glider like the prop
 }
 
 export function bodyOf(ctx: GameContext, p: SkyPlane): RAPIER_T.RigidBody | null {

@@ -1,0 +1,91 @@
+/* T7-N06 · Gyre gunship HUD (sensor station). Never backdrop-filter (it sits over the WebGL canvas). */
+.gy-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  font: 600 12px/1.25 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: #d8ffe0;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.04em;
+}
+.gy-hud.off { display: none; }
+.gy-hud .gy-tl {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  top: 64px;
+  white-space: pre;
+  background: rgba(10, 16, 12, 0.55);
+  border: 1px solid rgba(216, 255, 224, 0.35);
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+.gy-hud .gy-gun { font-size: 15px; color: #fff; }
+.gy-hud .gy-warn { color: #ff8a6b; }
+.gy-hud .gy-north {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  top: 120px;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(216, 255, 224, 0.5);
+  border-radius: 50%;
+}
+.gy-hud .gy-north i {
+  position: absolute;
+  left: 19px;
+  top: 3px;
+  width: 2px;
+  height: 17px;
+  background: #ff7a6b;
+  transform-origin: 1px 17px;
+}
+.gy-hud .gy-north b { position: absolute; left: 15px; top: -15px; font-size: 10px; }
+.gy-hud .gy-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+}
+.gy-hud .gy-ring circle { fill: none; stroke: #fff2c4; stroke-width: 3; transform: rotate(-90deg); transform-origin: 32px 32px; }
+.gy-hud .gy-ring text { fill: #fff2c4; font-size: 11px; text-anchor: middle; }
+.gy-hud .gy-box {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 1.5px solid #9ee0c8;
+  display: none;
+}
+.gy-hud .gy-box span { position: absolute; left: 0; top: -15px; white-space: nowrap; font-size: 11px; }
+.gy-hud .gy-box.lock { border-color: #ff7a6b; border-width: 2px; }
+.gy-hud .gy-orbit {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: 140px;
+  pointer-events: auto;
+  background: rgba(10, 16, 12, 0.7);
+  border: 1px solid rgba(216, 255, 224, 0.35);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: none;
+}
+.gy-hud .gy-orbit.on { display: block; }
+.gy-hud .gy-orbit label { display: block; font-size: 11px; }
+.gy-hud .gy-orbit input { width: 150px; }
+.gy-scan {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 29;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+  animation: gy-grain 0.18s steps(2) infinite;
+}
+@keyframes gy-grain {
+  0% { background-position: 0 0, 0 0; }
+  100% { background-position: 0 2px, 0 0; }
+}

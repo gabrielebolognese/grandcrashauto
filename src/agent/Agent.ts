@@ -55,7 +55,7 @@ type Plan =
 declare const __ENDPOINT_VERSION__: number;
 const PULSE = 1; // s of hold per key tap
 const MAX_HOLD = 20;
-const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber', cargo: 'Packhorse C-7 cargo plane', seaplane: 'Gullwing S seaplane', flyingboat: 'Leviathan flying boat', glider: 'Thermal 3 glider' }; // T7 hook (P01/P06/P07): jets + bomber + more aircraft
+const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber', cargo: 'Packhorse C-7 cargo plane', seaplane: 'Gullwing S seaplane', flyingboat: 'Leviathan flying boat', glider: 'Thermal 3 glider', gyre: 'Gyre AC-9 gunship' }; // T7 hook (P01/P06/P07/N06): jets + bomber + more aircraft
 const TYPE_ALIAS: Record<string, PlaneTypeId> = {
   prop: 'prop', propeller: 'prop', cessna: 'prop', small: 'prop',
   jet: 'bizjet', bizjet: 'bizjet', private: 'bizjet', privatejet: 'bizjet',

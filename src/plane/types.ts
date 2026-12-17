@@ -30,8 +30,8 @@ export const AI_PLANE_TYPES: readonly AiPlaneTypeId[] = ['bomber'];
  * flying boat (hull + tip floats, 8 engines), Thermal 3 glider (no engines). Like the bomber they are never parked on
  * stands (Become / spawn / `fly` build them on demand) and never in the civil pickers or ALL_PLANE_TYPES.
  */
-export type ExtraPlaneTypeId = 'cargo' | 'seaplane' | 'flyingboat' | 'glider';
-export const EXTRA_PLANE_TYPES: readonly ExtraPlaneTypeId[] = ['cargo', 'seaplane', 'flyingboat', 'glider'];
+export type ExtraPlaneTypeId = 'cargo' | 'seaplane' | 'flyingboat' | 'glider' | 'gyre';
+export const EXTRA_PLANE_TYPES: readonly ExtraPlaneTypeId[] = ['cargo', 'seaplane', 'flyingboat', 'glider', 'gyre'];
 /** P07 · every type without a parking stand (AI + extra): built on demand, out of the scene when not flown. */
 export const SPECIAL_PLANE_TYPES: readonly PlaneTypeId[] = [...AI_PLANE_TYPES, ...EXTRA_PLANE_TYPES];
 export const isSpecialPlane = (t: PlaneTypeId | null | undefined): boolean => !!t && (SPECIAL_PLANE_TYPES as readonly string[]).includes(t);

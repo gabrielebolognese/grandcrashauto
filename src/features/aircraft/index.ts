@@ -37,7 +37,7 @@ declare module '../../game/features' {
   }
 }
 
-const INFO: Record<ExtraPlaneTypeId, { name: string; icon: string; minAgl: number; cruise: number; blurb: string }> = {
+const INFO: Record<Exclude<ExtraPlaneTypeId, 'gyre'>, { name: string; icon: string; minAgl: number; cruise: number; blurb: string }> = {
   cargo: { name: 'Packhorse C-7 cargo plane', icon: '📦', minAgl: 250, cruise: 150, blurb: 'four turboprops, rear ramp: drop cars, crates, cows, barrels' },
   seaplane: { name: 'Gullwing S seaplane', icon: '🛩', minAgl: 120, cruise: 60, blurb: 'two floats: lands and takes off on any sea or lake' },
   flyingboat: { name: 'Leviathan flying boat', icon: '🛳', minAgl: 250, cruise: 140, blurb: '92 m gull wing, eight props, boat hull: lands on the giant seas' },
@@ -299,6 +299,7 @@ registerPlayable({
 
 // ───────────────────────────── Become → Planes ─────────────────────────────
 for (const t of EXTRA_PLANE_TYPES) {
+  if (t === 'gyre') continue; // T7-N06: the gunship is its own playable (mode 'gyre', src/features/gyre)
   const I = INFO[t];
   registerPlayable({ id: `plane.${t}`, name: I.name, icon: I.icon, group: 'Planes', mode: 'plane', feature: NAME, air: true, minAgl: I.minAgl, cruise: I.cruise, get: (ctx) => planePlayable(ctx, t) });
   // Spawn → Aircraft: a pilotless one in the air (board it from the map / `board nearest`, shoot it down, ram it)

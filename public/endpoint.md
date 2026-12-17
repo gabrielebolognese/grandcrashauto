@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1009 · 2026-12-17
+Endpoint version: 1010 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10052,6 +10052,59 @@ Missile shield: `become plane.viper; hive escort; wait 3; sam here; wait 15` —
 in a drone burst hundreds of metres out. People: `teleport downtown; hive lift person; wait 6; hive throw` — a ring of
 people dangling under the cloud, then lobbed at the crosshair.
 
+### T7-N06 · Gyre gunship (the orbiting god's-eye wrecker)
+
+An original heavy four-turboprop gunship, the **Gyre AC-9** (48 m wing, dark grey-green, long nose radome, a sensor
+ball under the chin, three guns out of the LEFT side, beacon only), flies a perfect left-hand circle 2 500 m above any
+point while you sit at the sensor station. The view is a **stabilised sensor camera** under the nose that stays locked on
+the crosshair point and slowly turns as the plane circles: the city rotates under the crosshair. Bank = atan(v² / g r)
+at 133 m/s. Terrain floor = ground + 600 m. The wind drifts the circle a little.
+
+- **Guns** (X01 weapons, host 'gyre', every round led automatically: the plane's own velocity + the target's velocity
+  × time of flight, gravity and drag solved): **25 mm gatling** `gyre.gatling` (70 rounds/s, 1 000-round belt, sparks,
+  cars flip after ~20 hits), **40 mm autocannon** `gyre.cannon` (4-round clips at 2 Hz, small explosions that walk
+  through car parks), **105 mm howitzer** `gyre.howitzer` (one shell every 6 s, 6–10 s of flight shown as a countdown
+  ring on the crosshair, F01 huge blast, D01 r 22: towers fold).
+- **Brass rain**: ejected casings fall from the ports (one instanced mesh), glinting, all the way to the ground.
+- **Thermal** (T): white-hot → black-hot → off. Grey world (a CSS filter on the game canvas), every engine, car,
+  truck, ship, plane, burning wreck and crowd glows white; blasts bloom white and leave a hot patch for 25 s; a big
+  blast flares the whole frame for a beat. Switches off when you leave the gunship.
+- **Pylon lock** (G on what is under the crosshair, again = release): the orbit centre follows a train / bus / ship /
+  truck, led by its velocity, and the crosshair rides it.
+- **Threats**: god menu Chaos ▸ Airstrikes ▸ "Air defences" (`gyre threat on`) puts 3 SAM sites around the orbit; one
+  fires every ~7 s (H = flares: 3 per press, 6 presses then 20 s reload, each decoys a SAM with p 0.8). A hit sets the
+  nearest engine on fire. One engine out = the orbit sinks 100 m a minute; two = **the long fall**: 6 s of slow motion,
+  a tightening, steepening spiral onto the orbit centre, guns live until 200 m above the ground, then a cut to a ground
+  camera looking up for the impact (D01 r 40). R = a fresh gunship at the same orbit.
+- **AI gunships**: Spawn ▸ Planes ▸ "Gyre (AI, circles here)" or `gyre ai <place>`: they orbit and shoot on their own
+  (moving cars → 25 mm, parked cars / people / planes on the ground → 40 mm, buildings → 105 mm). They are ordinary sky
+  planes: shoot them down, ram them. Max 3.
+- Views (C): sensor → outside chase → wing (out by the left engines, the guns and the city below) → ground, looking up.
+- F = bail out of the rear ramp (skydive); the gunship stays on station as an AI one.
+
+Controls: PC mouse = crosshair (click to capture the pointer) · LMB / J fire · RMB / I zoom step (2× · 6× · 20×) ·
+wheel / [ ] gun · T thermal · W/S orbit altitude (1 200–4 500 m) · A/D orbit radius (900–3 000 m) · G pylon lock ·
+Space re-centre the orbit on the crosshair · H flares · C view · F bail out · X the long fall · R fresh gunship.
+Pad: right stick crosshair, left stick altitude / radius, FIRE, ALT zoom, WHEEL gun, SPECIAL1 thermal, SPECIAL2 lock,
+SPECIAL3 flares, UP re-centre, CAM view. Phone: drag on the right = crosshair, FIRE / ALT / weapon chip, r1 THERMAL,
+r2 LOCK, r3 FLARES, r4 ORBIT ⌖, ⚙ chip = altitude / radius sliders. Map ▸ any point ▸ "Gunship orbit here".
+
+Commands:
+- `gyre [here | <place words> | x z] [alt m] [radius m]` · become the gunship over it (in the gunship: move the orbit).
+  `gyre downtown 2500`, `gyre highway 1800`, `gyre 1200 -400 3000 2200`. Alias `gunship`.
+- `gyre gun 25|40|105` · `gyre fire <nearest car|bus|truck|train|ship|tower|plane | place words | x z> [n]` (aims and
+  fires n rounds; the 25 mm: n seconds; default 3 s / 8 / 1) · `gyre thermal white|black|off` ·
+  `gyre lock <nearest train|bus|ship…>|off` · `gyre view sensor|outside|wing|ground` · `gyre threat on|off` ·
+  `gyre flares` · `gyre fall` (force the long fall) · `gyre alt N` · `gyre radius N` · `gyre recentre` ·
+  `gyre ai [here|<place>]` · `gyre info`.
+- State: `gca.json().features.gyre = { active, centre: {x, z}, alt, r, gun, thermal, locked, shellsInFlight, hp,
+  engOut, phase: orbit|fall|down, view, zoom, ai: [...], threat: {on, launched, hits, decoyed, flares}, brass }`.
+
+Filmable scenes:
+- `time 22:00; gyre downtown 2500; wait 3; gyre thermal white; gyre gun 105; gyre fire nearest tower 6; wait 40`
+- `gyre highway 1800; wait 3; gyre lock nearest truck; gyre gun 25; gyre fire nearest truck 4; gyre view outside; wait 20`
+- `gyre downtown; wait 3; gyre threat on; wait 20; gyre fall; wait 15` (the long fall)
+
 ### T8-N01 · Atlas form (the hero grows to 80 m)
 
 A fourth transformation beyond gold, blue and violet. **Kestrel kneels, the street cracks in a 60 m amber ring, rocks
@@ -13119,6 +13172,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1010 · 2026-12-17:** New playable Gyre AC-9 gunship (Become ▸ Planes ▸ Gyre gunship, map ▸ Gunship orbit here, or 'gyre downtown 2500'): it circles 2.5 km up while you aim a stabilised sensor camera, with 25/40/105 mm guns that lead automatically, brass rain, T = thermal white/black-hot, G = pylon lock on moving things, SAMs + H flares and a slow-mo long fall (X).
 
 - **v1009 · 2026-12-17:** Drive any car into a Mole portal or launch shaft: it rides the bored tunnel and pops out of the other end (shafts fire it straight up). The Mole's X-ray view now lays a cyan blueprint grid over the streets.
 

@@ -194,22 +194,22 @@ const MIX_W: readonly number[] = [0.38, 0.2, 0.2, 0.12, 0.06, 0.04];
 const LEG: Record<PlaneTypeId, [number, number]> = {
   prop: [6000, 22000], bizjet: [12000, 40000], airliner: [14000, 45000], jumbo: [28000, 70000],
   viper: [15000, 50000], hammerhead: [15000, 50000], wraith: [20000, 60000], bomber: [20000, 60000],
-  cargo: [14000, 45000], seaplane: [5000, 18000], flyingboat: [20000, 60000], glider: [3000, 9000],
+  cargo: [14000, 45000], seaplane: [5000, 18000], flyingboat: [20000, 60000], glider: [3000, 9000], gyre: [20000, 60000],
 };
-const PAX: Record<PlaneTypeId, [number, number]> = { prop: [1, 6], bizjet: [2, 14], airliner: [110, 220], jumbo: [280, 520], viper: [1, 1], hammerhead: [1, 2], wraith: [1, 1], bomber: [4, 6], cargo: [3, 5], seaplane: [1, 4], flyingboat: [120, 260], glider: [1, 1] };
+const PAX: Record<PlaneTypeId, [number, number]> = { prop: [1, 6], bizjet: [2, 14], airliner: [110, 220], jumbo: [280, 520], viper: [1, 1], hammerhead: [1, 2], wraith: [1, 1], bomber: [4, 6], cargo: [3, 5], seaplane: [1, 4], flyingboat: [120, 260], glider: [1, 1], gyre: [12, 13] };
 const AIRLINES = ['SW', 'CL', 'TW', 'PG', 'LX', 'BX', 'MK', 'CU', 'AQ', 'PX', 'DV', 'HZ'];
-const CALLSIGN: Record<string, string> = { viper: 'VIPER', hammerhead: 'HAMMER', wraith: 'GHOST', bomber: 'CROW', cargo: 'PACK' };
+const CALLSIGN: Record<string, string> = { viper: 'VIPER', hammerhead: 'HAMMER', wraith: 'GHOST', bomber: 'CROW', cargo: 'PACK', gyre: 'SPECTRE' };
 const PLACE_A = ['Cloud', 'Neon', 'Glass', 'Ember', 'Moon', 'Vapor', 'Titan', 'Lantern', 'Copper', 'Violet', 'Aurora', 'Thunder', 'Mirror', 'Coral', 'Saffron', 'Hollow', 'Velvet', 'Storm', 'Amber', 'Echo', 'Opal', 'Salt', 'Cobalt', 'Paper'];
 const PLACE_B = ['Atoll', 'Reach', 'Bay', 'Spires', 'Mesa', 'Fjord', 'Harbour', 'Plateau', 'Gardens', 'Steppe', 'Falls', 'Keys', 'Crown', 'Basin', 'Point', 'Shelf', 'Isles', 'Canyon', 'Dunes', 'Haven'];
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-const TYPE_IDX: Record<PlaneTypeId, number> = { prop: 0, bizjet: 1, airliner: 2, jumbo: 3, viper: 4, hammerhead: 5, wraith: 6, bomber: 7, cargo: 8, seaplane: 9, flyingboat: 10, glider: 11 };
+const TYPE_IDX: Record<PlaneTypeId, number> = { prop: 0, bizjet: 1, airliner: 2, jumbo: 3, viper: 4, hammerhead: 5, wraith: 6, bomber: 7, cargo: 8, seaplane: 9, flyingboat: 10, glider: 11, gyre: 12 };
 /** Impostor types (P06: the bomber too, so a called run shows from the horizon; random traffic never picks it). */
-export const SKY_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo', 'viper', 'hammerhead', 'wraith', 'bomber', 'cargo', 'seaplane', 'flyingboat', 'glider'];
+export const SKY_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo', 'viper', 'hammerhead', 'wraith', 'bomber', 'cargo', 'seaplane', 'flyingboat', 'glider', 'gyre'];
 
 const byDist = (a: Flight, b: Flight) => a.dist - b.dist;
 /** Approach speed (m/s) per type; take-off rotation at 0.95 × it. */
-const VAPP: Record<PlaneTypeId, number> = { prop: 38, bizjet: 62, airliner: 70, jumbo: 78, viper: 74, hammerhead: 76, wraith: 74, bomber: 76, cargo: 62, seaplane: 34, flyingboat: 76, glider: 24 };
+const VAPP: Record<PlaneTypeId, number> = { prop: 38, bizjet: 62, airliner: 70, jumbo: 78, viper: 74, hammerhead: 76, wraith: 74, bomber: 76, cargo: 62, seaplane: 34, flyingboat: 76, glider: 24, gyre: 66 };
 const GLIDE = Math.tan((3 * Math.PI) / 180);
 const CLIMB = Math.tan((8 * Math.PI) / 180);
 /** Touchdown past the threshold (m), roll-out deceleration, take-off acceleration (m/s²), taxi speed (m/s). */
@@ -226,9 +226,9 @@ const FAF = 2500;
 /** Circuit: downwind leg offset (m), upwind past the runway end (m), height above the runway (m). */
 const CIRC_W = 3200;
 const CIRC_UP = 1600;
-const CIRC_H: Record<PlaneTypeId, number> = { prop: 320, bizjet: 450, airliner: 480, jumbo: 560, viper: 520, hammerhead: 520, wraith: 520, bomber: 520, cargo: 450, seaplane: 300, flyingboat: 520, glider: 300 };
+const CIRC_H: Record<PlaneTypeId, number> = { prop: 320, bizjet: 450, airliner: 480, jumbo: 560, viper: 520, hammerhead: 520, wraith: 520, bomber: 520, cargo: 450, seaplane: 300, flyingboat: 520, glider: 300, gyre: 480 };
 /** Max turn rate while vectored (rad/s). */
-const TURN: Record<PlaneTypeId, number> = { prop: 0.1, bizjet: 0.075, airliner: 0.062, jumbo: 0.052, viper: 0.11, hammerhead: 0.1, wraith: 0.11, bomber: 0.055, cargo: 0.07, seaplane: 0.1, flyingboat: 0.05, glider: 0.12 };
+const TURN: Record<PlaneTypeId, number> = { prop: 0.1, bizjet: 0.075, airliner: 0.062, jumbo: 0.052, viper: 0.11, hammerhead: 0.1, wraith: 0.11, bomber: 0.055, cargo: 0.07, seaplane: 0.1, flyingboat: 0.05, glider: 0.12, gyre: 0.07 };
 /** Go-around: an arrival this close to the threshold (m) with something on the runway goes around (≈ 38 m up: a balked
  * landing that thunders ~90 m over whoever sits on the runway numbers). */
 const GA_DECIDE = 450;

@@ -20,7 +20,7 @@ import type { BlastInfo, PartDamageKind, PartDamageOpts, PlanePartInfo, PlaneTyp
  * falloff 1 − d/r). O(parts) per hit, no allocations on the hit path.
  */
 
-const TYPE_SIZE: Record<PlaneTypeId, number> = { prop: 0.4, bizjet: 0.7, airliner: 1, jumbo: 1.4, viper: 0.8, hammerhead: 0.8, wraith: 0.8, bomber: 1.2, cargo: 1.0, seaplane: 0.45, flyingboat: 1.5, glider: 0.35 };
+const TYPE_SIZE: Record<PlaneTypeId, number> = { prop: 0.4, bizjet: 0.7, airliner: 1, jumbo: 1.4, viper: 0.8, hammerhead: 0.8, wraith: 0.8, bomber: 1.2, cargo: 1.0, seaplane: 0.45, flyingboat: 1.5, glider: 0.35, gyre: 1.1 };
 const R_ENGINE = 1, R_WING = 2, R_TAIL = 3, R_FUSE = 4, R_NOSE = 5, R_OTHER = 6;
 const F_FIRE = 1, F_GONE = 2;
 const ENGINE_FIRE = 0.35;

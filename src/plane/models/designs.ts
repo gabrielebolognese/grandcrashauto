@@ -1062,6 +1062,91 @@ function cargoDesign(): Design {
   };
 }
 
+// ================================================================================================ T7-N06 Gyre gunship
+const GY = {
+  top: rgb(0x4e5a4c),
+  dark: rgb(0x3a4339),
+  belly: rgb(0x5f685d),
+  stripe: rgb(0x2b302a),
+  gun: rgb(0x25282a),
+  radome: rgb(0x6b7166),
+  glass: rgb(0x1a2024),
+};
+/** Gun ports (design space, left side = +X) of the Gyre's 25 / 40 / 105 mm guns: muzzle point + barrel direction. */
+export const GYRE_PORTS: readonly { name: string; muzzle: [number, number, number]; r: number; len: number }[] = [
+  { name: 'gun25', muzzle: [4.25, -1.15, -1.6], r: 0.07, len: 1.6 },
+  { name: 'gun40', muzzle: [4.45, -1.25, -4.6], r: 0.11, len: 1.9 },
+  { name: 'gun105', muzzle: [4.9, -1.35, -7.4], r: 0.17, len: 2.5 },
+];
+/** The sensor ball under the nose (design space). */
+export const GYRE_TURRET: [number, number, number] = [0, -2.95, 14.2];
+
+/** Gyre AC-9: the Packhorse airframe grown 20 % into a dark grey-green gunship: long nose radome, a sensor ball under
+ * the chin, three guns out of the left side (25 mm gatling, 40 mm autocannon, 105 mm howitzer), beacon only. */
+function gyreDesign(): Design {
+  const base = scaleDesign(cargoDesign(), 1.2);
+  const radome = (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    const tip = base.profile.zNose;
+    b.set({ color: GY.radome, mat: PAINT });
+    b.cylinder(v3(0, -0.15, tip - 0.6), v3(0, -0.35, tip + 2.6), 0.85, 0.08, lod === 2 ? 6 : 12, false);
+  };
+  const turret = (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    const [x, y, z] = GYRE_TURRET;
+    const m = new THREE.Matrix4().makeTranslation(x, y, z);
+    b.set({ color: GY.dark, mat: METAL });
+    b.push(m);
+    const r = 0.62;
+    b.lathe([[0.02, -r], [r * 0.6, -r * 0.8], [r * 0.92, -r * 0.38], [r, 0], [r * 0.92, r * 0.38], [r * 0.6, r * 0.8], [0.02, r]], lod === 2 ? 6 : 12);
+    b.pop();
+    if (lod < 2) {
+      // stub mount + the glass eye looking forward-down
+      b.box(x, y + 0.55, z, 0.22, 0.25, 0.3);
+      b.set({ color: GY.glass, mat: METAL });
+      b.box(x, y - 0.18, z + 0.56, 0.18, 0.14, 0.08);
+    }
+  };
+  const guns = (i: number) => (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    {
+      const g = GYRE_PORTS[i];
+      const [mx, my, mz] = g.muzzle;
+      const root = v3(mx - g.len, my + g.len * 0.05, mz);
+      b.set({ color: GY.stripe, mat: METAL });
+      // port blister on the skin
+      b.box(root.x - 0.1, root.y, root.z, 0.32, g.r * 3 + 0.12, g.r * 3 + 0.25);
+      b.set({ color: GY.gun, mat: METAL });
+      if (g.name === 'gun25' && lod < 2) {
+        // gatling: a ring of five thin barrels
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2;
+          const oy = Math.cos(a) * 0.09, oz = Math.sin(a) * 0.09;
+          b.cylinder(v3(root.x, root.y + oy, root.z + oz), v3(mx, my + oy, mz + oz), 0.028, 0.028, 5, false);
+        }
+      } else {
+        b.cylinder(root, v3(mx, my, mz), g.r * 1.15, g.r, lod === 2 ? 5 : 10, true);
+        if (g.name === 'gun105' && lod < 2) b.box(mx - 0.12, my, mz, 0.14, g.r * 1.5, g.r * 1.5); // muzzle brake
+      }
+    }
+  };
+  return {
+    ...base,
+    type: 'gyre', name: 'Gyre AC-9', livery: 'Gyre Air Support', description: 'Four-turboprop orbiting gunship (25 / 40 / 105 mm, sensor ball)',
+    liv: { ...base.liv, colors: [GY.top, GY.stripe, GY.top, GY.belly], rects: base.liv.rects.filter((r) => r.kind === 'glass') },
+    wing: { ...base.wing, tipColor: GY.dark },
+    tailplane: { ...base.tailplane, tipColor: GY.dark },
+    custom: [
+      { part: 'nose', kind: 'fuselage', build: radome },
+      { part: 'cockpit', kind: 'cockpit', build: turret },
+      { part: 'fuselageCenter', kind: 'fuselage', build: guns(0) },
+      { part: 'fuselageRear', kind: 'fuselage', build: guns(1) },
+      { part: 'fuselageRear', kind: 'fuselage', build: guns(2) },
+    ],
+    colors: {
+      ...base.colors, wingTop: GY.top, wingBottom: GY.belly, wingLE: GY.dark, flap: GY.top, tail: GY.top, nacelle: GY.dark, nacelleLip: GY.belly,
+      pylon: GY.top, gearDoor: GY.belly, belly: GY.belly, tailEnd: GY.stripe,
+    },
+  };
+}
+
 /** Uniform scale of a design (curves resampled, lengths × k; airfoil thickness ratios and exponents unchanged). */
 function scaleDesign(D: Design, k: number): Design {
   const sc = (f: Curve): Curve => (x) => k * f(x / k);
@@ -1350,7 +1435,7 @@ export function getDesign(t: PlaneTypeId): Design {
     cache = {
       prop: propDesign(), bizjet: bizjetDesign(), airliner: airlinerDesign(), jumbo: jumboDesign(),
       viper: viperDesign(), hammerhead: hammerheadDesign(), wraith: wraithDesign(), bomber: bomberDesign(),
-      cargo: cargoDesign(), seaplane: seaplaneDesign(), flyingboat: flyingboatDesign(), glider: gliderDesign(),
+      cargo: cargoDesign(), seaplane: seaplaneDesign(), flyingboat: flyingboatDesign(), glider: gliderDesign(), gyre: gyreDesign(),
     };
   }
   return cache[t];

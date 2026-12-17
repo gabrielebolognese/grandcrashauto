@@ -48,7 +48,7 @@ const jetRects = {
 export function atlasRegion(type: PlaneTypeId, which: 'title' | 'reg' | 'fin'): UVRect {
   // P06 bomber: no art region of its own (the atlas is full): the plain white strip above the titles (vertex colours)
   // P07 more aircraft: the same plain strip (painted rects + vertex colours only)
-  if (type === 'bomber' || type === 'cargo' || type === 'seaplane' || type === 'flyingboat' || type === 'glider') return toUV({ x: 16, y: 2, w: 400, h: 18 });
+  if (type === 'bomber' || type === 'cargo' || type === 'seaplane' || type === 'flyingboat' || type === 'glider' || type === 'gyre') return toUV({ x: 16, y: 2, w: 400, h: 18 });
   const j = JETS.indexOf(type);
   if (j >= 0) return toUV(which === 'fin' ? jetRects.fin(j) : jetRects.reg(j));
   const k = TYPES.indexOf(type);
@@ -95,6 +95,7 @@ export const TEXT_INFO: Record<PlaneTypeId, { title: string; reg: string; titleF
   seaplane: { title: 'GULLWING', reg: 'S', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#5cc8d6', regColor: '#5cc8d6', titleBg: '#ffffff', regBg: '#ffffff' },
   flyingboat: { title: 'LEVIATHAN', reg: 'LV-1', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#d9a843', regColor: '#d9a843', titleBg: '#fff4e0', regBg: '#fff4e0' },
   glider: { title: 'THERMAL', reg: 'T3', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#ff7a6b', regColor: '#ff7a6b', titleBg: '#ffffff', regBg: '#ffffff' },
+  gyre: { title: 'GYRE', reg: 'AC-9', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#2b302a', regColor: '#2b302a', titleBg: '#4e5a4c', regBg: '#4e5a4c' },
 };
 
 export function getAtlas(): THREE.CanvasTexture {

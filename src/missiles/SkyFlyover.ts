@@ -11,7 +11,7 @@ const _h = new THREE.Vector3();
 const _right = new THREE.Vector3();
 
 /** Size class per type: roar reach / loudness, wake strength. */
-const SIZE: Record<PlaneTypeId, number> = { prop: 0.45, bizjet: 0.7, airliner: 1, jumbo: 1.45, viper: 0.9, hammerhead: 1, wraith: 0.85, bomber: 1.3, cargo: 1.0, seaplane: 0.5, flyingboat: 1.6, glider: 0.3 };
+const SIZE: Record<PlaneTypeId, number> = { prop: 0.45, bizjet: 0.7, airliner: 1, jumbo: 1.45, viper: 0.9, hammerhead: 1, wraith: 0.85, bomber: 1.3, cargo: 1.0, seaplane: 0.5, flyingboat: 1.6, glider: 0.3, gyre: 1.15 };
 
 /**
  * P04-b · LOW PASSES. Every real sky plane in an airport phase (take-off, approach, go-around, joining) that passes

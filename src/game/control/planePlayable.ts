@@ -5,7 +5,7 @@ import type { Handoff, Playable } from '../registry';
 import { blankHandoff } from './carPlayable';
 
 /** Cruise speeds (m/s) the adapter uses when you become a plane from a standstill. */
-export const PLANE_CRUISE: Record<PlaneTypeId, number> = { prop: 55, bizjet: 120, airliner: 110, jumbo: 110, viper: 250, hammerhead: 236, wraith: 305, bomber: 200, cargo: 150, seaplane: 60, flyingboat: 140, glider: 31 }; // T7 hook (P01/P06/P07): jets + bomber + more aircraft
+export const PLANE_CRUISE: Record<PlaneTypeId, number> = { prop: 55, bizjet: 120, airliner: 110, jumbo: 110, viper: 250, hammerhead: 236, wraith: 305, bomber: 200, cargo: 150, seaplane: 60, flyingboat: 140, glider: 31, gyre: 133 }; // T7 hook (P01/P06/P07/N06): jets + bomber + more aircraft
 /** Minimum height above the ground when you become a plane (it never appears in the trees). */
 export const PLANE_MIN_AGL = 120;
 
