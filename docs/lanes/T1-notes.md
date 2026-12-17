@@ -681,6 +681,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Terrain.heightAbs) but findRoad → highways.findRespawn would then route cold in a ready() frame → ask T5 for a
   worker / sliced route for the arrival cell, or move the warm into ctx.tasks slices.
 
+- **Z09-o GPU timing re-run** (2026-12-17, after Z09-n's streaming.early): FAIL, machine loaded (median 8 fps, 235 s,
+  20 hops, no hang). Ground control median cold 3.21 s / prefetch 2.70 (gain 16 %), air 2.03 / 1.67, stream 1.18 /
+  0.80, complete 10.3 / 8.2; **holes@ctl 0 in 20 of 20**, no fall-through, 5 stream timeouts. Top hitch owners:
+  span:other 14.5 s, **teleport 9.0 s** (400–1100 ms frames on most far hops), water 3.0, terrain 2.3, neonforest 2.0.
+  `span:other` = Perf's 256-name cap overflowed (every late perf.id → "other", incl. the Teleporter's own sub-spans):
+  `MAX_SYS` 256 → 768 (src/core/Perf.ts) so the next run names them. Fixed (T1 hook in src/features/teleport, Z09-o):
+  `TP.warmWaitMs` (900): a GROUND arrival waits (wall clock) behind the opaque warp for the target's collider chunk
+  (early() asked the workers for it; `terrain.isReady(target, 1)`) and skips the exact main-thread warm when it comes;
+  timeout → the old warm frame. `streaming.early` also calls an optional `highways.early?(ax, az, r)` (asked T5: sliced
+  route jobs for the arrival cells without re-focus). NOT measured (one smoke run spent). Next (Z09-p): re-run; read
+  the teleport sub-spans in the hitch owners (span:teleport.*) now that the cap is gone.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.

@@ -31,7 +31,8 @@ import type { Physics } from './Physics';
 
 export const PERF_FRAMES = 1200;
 export const PERF_SYS_FRAMES = 240;
-const MAX_SYS = 256;
+/** Z09-o: 256 overflowed (every feature + its spans): "span:other" was the top hitch owner of the teleport runs, hiding them. */
+const MAX_SYS = 768;
 const SAMPLE_EVERY = 30;
 const SAMPLES = 96;
 const HITCH_RING = 64;

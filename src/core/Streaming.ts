@@ -124,6 +124,13 @@ export class Streaming implements IStreaming {
     } catch {
       /* terrain */
     }
+    // Z09-o (asked T5): the arrival cell's highway routes in sliced jobs, no re-focus (the warm / anchor then read the
+    // route cache instead of routing in one main-thread frame). Optional: absent until T5 adds it.
+    try {
+      (this.ctx.highways as { early?: (ax: number, az: number, r: number) => void } | undefined)?.early?.(ax, az, radius);
+    } catch {
+      /* highways */
+    }
   }
 
   boost(on: boolean): void {

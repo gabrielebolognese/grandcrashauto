@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1039 · 2026-12-17
+Endpoint version: 1040 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13678,6 +13678,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1040 · 2026-12-17:** Ground teleports no longer freeze for up to a second behind the warp: the arrival's height now comes from its terrain collider built in a worker (wait capped by teleport.warmWaitMs). Try: teleport to any far place, e.g. 'teleport ring.3 alt ground'.
 
 - **v1039 · 2026-12-17:** New god cards: Tab/☰ → World → Pocket planets (🪐 Pebble, 🏘 Townlet, 🌗 Twin). Drive around a 500 m world with radial gravity, turbo off the yellow equator kicker into orbit, crack the core into 12 lava-lit plates and reform them (commands: planet pebble · planet orbit · planet crack · planet reform · earth).
 
