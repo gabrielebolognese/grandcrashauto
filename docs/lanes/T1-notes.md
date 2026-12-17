@@ -528,6 +528,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   prints per-hop hitch owners + `place providers, slowest call` + json hitchOwners / placeStats. Asked T2 (wondersUi /
   Teleporter sweeps: slice allPlaces, placeDest without a full sweep), T4 (structures, neonforest), T6 (gasmains,
   rails). Follow-up Z09-f = re-run + ask the owners of the providers it names. NOT measured after the fix (budget spent).
+- **Z09-f GPU timing re-run** (2026-12-17, v~855, after Z09-e + T5's road-carving / airport fixes): FAIL, 20 hops all
+  done (327 s, build 7 s, no hang). Ground control median cold 3.07 s (Z09-e 3.58) / prefetch 3.86, air 5.18 / 1.35
+  (overall 2.54), prefetch gain −26 % (stream 1 %), every stream timed out, holes@control 36–197, complete never, 0
+  fall-through, 2.5–22 fps. Over 628 slow frames: wondersUi.places 33.2 s, teleport 12.1 s, police 9.9 s, structures
+  7.4 s, neonforest 5.5 s, breakup 3.3 s, biomeStorm 2.9 s. Place providers' slowest cold call: bones 4010 ms,
+  neonforest 2958, eruption 2008, forest 1959, clockwork 1744, neon 1547, voxel 1421, neoncity 1146, giants 703
+  (titans 141); `quiet` held them only ~10 of ~56 calls each: the stream settles (2 s timeout) + 1.5 s, but control
+  comes later and the warp keeps waiting, so the cold calls still land under the cover. NOT changed in core on purpose:
+  holding them longer only moves ~15 s of main-thread freezes per far jump to right after the reveal (worse to see).
+  Not a shared cause either (forest / eruption / neoncity / giants never call terrain.findBiome). Prefetch can't win
+  while the main thread freezes 1–4 s per provider. Asked T4 (bones neonforest eruption clockwork neon voxel neoncity
+  giants structures: cold call < 20 ms, region work sliced in ctx.tasks), T3 (forest), T5 (police R06: 2–4 s
+  frames after far jumps, no sub-span), T2 (teleport placeDest / sampleSeen still 1–3.6 s frames; Catalog sweep: pause
+  while quiet / teleport busy, then slow). Next run (when those land): same command; expect ground ≤ 2 s once the
+  providers are cheap. If the streams still time out with a free main thread, tune CONFIG.streaming / rush levels.
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 859 · 2026-12-17
+Endpoint version: 860 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11451,6 +11451,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v860 · 2026-12-17:** Internal: measured teleport times again on the GPU (ground ~3.1 s, place lookups of the new region are the bottleneck); no gameplay change.
 
 - **v859 · 2026-12-17:** Planned: the hero tears city blocks out of the ground and throws or surfs them, a paint mode where every explosion splatters colour (plus a colour festival and a rainbow nuke), and a city-wide evacuation with a 5 km traffic jam to crash into.
 
