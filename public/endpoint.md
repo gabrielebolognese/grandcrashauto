@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1083 · 2026-12-17
+Endpoint version: 1084 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1336,6 +1336,10 @@ bleached driftwood, survey stakes; then the flats rise into low pale hills. Lone
 **salt cathedral** of crystal spires stands somewhere. Crystal air (haze twice as far), deep blue zenith over a pale
 horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostly clear (rain 4 %). Grip 0.9 (fast).
 
+- **Real reflections**: on High and Medium quality the mirror also shows what's above it — the cumulus clouds, your
+  car (its reflection races beneath you), traffic, planes, fireballs and smoke, the strip's gantries, signal towers and
+  giants — rendered from the mirrored camera (½ res on High, ¼ on Medium, only while the flats fill the view). Low
+  quality: the analytic sky only. `gca.json().features.saltflats.reflection = { on, calls, ms }`.
 - **The Speed Strip** (one per salt-flat region): 28 km of dead-straight ten-lane asphalt on the mirror (5 lanes each
   way, painted double median with chevrons, dashed lanes, faint rubber streaks): **20 km timed** between a green START
   gantry (km 0, checkered line) and a gold FINISH gantry (km 20), plus 4 km of runoff each end. A red-and-white
@@ -14184,6 +14188,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1084 · 2026-12-17:** B11: the mirror salt flats now reflect the clouds, your car racing beneath you, traffic, planes, fireballs and the strip's gantries (High/Medium quality). Try: time 18:45; strip go; turbo on; gas; cam chase.
 
 - **v1083 · 2026-12-17:** Planned: Leviathan (a 500-tonne sea-skimmer that slides ashore through the beach town), Wildcat (offshore oil fields with blowouts, a burning sea and rigs that topple), Searchlight (air raids with searchlights, flak and balloon cables that cut wings off).
 

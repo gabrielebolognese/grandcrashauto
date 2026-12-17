@@ -20,6 +20,7 @@ import '../../terrain/api';
 import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { CFG } from './config';
 import { SpeedStrip, clock, distToStrip, gateU, headingOf } from './strip';
+import { MirrorReflection } from './reflect';
 
 const NAME = 'saltflats';
 const _f = new THREE.Vector3();
@@ -43,6 +44,7 @@ export class SaltFlats implements FeatureSystem {
   near = false;
   private weightT = 0;
   strip: SpeedStrip | null = null;
+  reflect: MirrorReflection | null = null;
   save: { data: SaltSave; update(fn: (d: SaltSave) => void): void } | null = null;
   private unsub: (() => void)[] = [];
 
@@ -58,6 +60,7 @@ export class SaltFlats implements FeatureSystem {
     const S = (this.strip = new SpeedStrip(ctx));
     S.best = this.save?.data.stripBest ?? 0;
     S.onBest = (t) => this.save?.update((d) => (d.stripBest = t));
+    this.reflect = new MirrorReflection(ctx);
     this.unsub.push(ctx.events.on('originShift', () => this.strip?.place()));
   }
 
@@ -116,6 +119,10 @@ export class SaltFlats implements FeatureSystem {
     S.refresh(dt, this.near, p.x, p.z);
     const speed = ctx.game.mode === 'car' ? Math.abs(ctx.vehicle.state.speed) : 0;
     S.update(dt, p.x, p.z, speed);
+    // the mirror's planar reflection (camera-relative: the plane under the camera)
+    const cam = ctx.engine.view.camera.position;
+    const o = ctx.origin.offset;
+    this.reflect?.update(dt, this.weight, this.levelAt(cam.x + o.x, cam.z + o.z));
   }
 
   uiUpdate(): void {
@@ -128,6 +135,8 @@ export class SaltFlats implements FeatureSystem {
     this.unsub.length = 0;
     this.strip?.dispose();
     this.strip = null;
+    this.reflect?.dispose();
+    this.reflect = null;
   }
 }
 
@@ -247,6 +256,7 @@ registerAgentState(NAME, (ctx) => {
     near: S.near,
     weight: Math.round((ctx.terrain?.biomeWeightNear?.('saltflats', 3000) ?? 0) * 100) / 100,
     level: Math.round(S.levelAt(p.x, p.z) * 100) / 100,
+    reflection: S.reflect ? { on: S.reflect.active, calls: S.reflect.calls, ms: Math.round(S.reflect.ms * 100) / 100 } : null,
     strip: s
       ? {
           id: s.id,
