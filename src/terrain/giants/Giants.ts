@@ -94,6 +94,11 @@ export interface GiantsApi {
    * toward dir like a domino (queued while the fall slots are full). False when it is unknown / not standing.
    */
   strike(id: string, dirX: number, dirZ: number, kick?: number): boolean;
+  /**
+   * B13: break a standing giant NOW by its rule (shatter / fell / collapse) with no demolition blast (a resonance
+   * chain, a lightning rod's nova). `quiet` = no toast (the caller shows its own). False when unknown / not standing.
+   */
+  breakNow(id: string, dirX: number, dirZ: number, quiet?: boolean): boolean;
   /** W04 × B16: called every frame while a giant's trunk falls (the giants feature sets it; null = nobody). */
   sweep: GiantSweep | null;
   /**
@@ -1928,6 +1933,8 @@ export class Giants implements GiantsApi {
 
   private shatter(s: Site, dirX: number, dirZ: number): void {
     const off = this.ctx.origin.offset;
+    const quiet = this.quietBreak;
+    this.quietBreak = false;
     s.state = 'shattered';
     s.dirX = dirX;
     s.dirZ = dirZ;
@@ -1953,7 +1960,31 @@ export class Giants implements GiantsApi {
     dmg?.apply({ position: base, radius: Math.max(30, r * 2), impulse: 8000, kind: 'crush', source: 'giant.shatter', legacyEvent: true });
     this.ctx.features?.shockwave?.spawn({ position: _v.set(base.x, base.y + 2, base.z), tier: 'medium', reach: Math.min(900, Math.max(90, s.height * 0.6)), source: 'giant.shatter', damage: false });
     this.ctx.events.emit('giantImpact', { position: base.clone(), length: s.height, energy: s.height * s.height * r });
-    if (!s.ref.extra) this.ctx.events.emit('toast', { text: `💥 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} shattered` }); // W05: landmarks show their own ruin card
+    // B13: the crystal fields turn a shattered crystal into the shard rain + resonance chain
+    this.ctx.events.emit('giantShatter', { id: s.id, kind: s.ref.model, biome: s.ref.biomeKey, position: _v.set(base.x, base.y, base.z), height: s.height, radius: r, yaw: s.yaw, scale: s.scale, dirX, dirZ, extra: !!s.ref.extra });
+    // W05: landmarks show their own ruin card; B13: no toast for small giants (a crystal cascade breaks dozens)
+    if (!s.ref.extra && !quiet && s.height >= 70) this.ctx.events.emit('toast', { text: `💥 ${GIANT_NAMES[s.ref.model] ?? 'Giant'} shattered` });
+  }
+
+  /** B13: set by breakNow(quiet) for the shatter it starts (no toast). */
+  private quietBreak = false;
+
+  breakNow(id: string, dirX: number, dirZ: number, quiet = false): boolean {
+    const q = String(id ?? '').toLowerCase().replace(/^giant\./, '');
+    let s: Site | null = null;
+    for (const o of this.sites.values()) {
+      if (o.id === q) {
+        s = o;
+        break;
+      }
+    }
+    if (!s || s.state !== 'standing') return false;
+    this.quietBreak = quiet;
+    try {
+      return this.breakSite(s, dirX, dirZ, 1);
+    } finally {
+      this.quietBreak = false;
+    }
   }
 
   /** D01 restore: every giant stands again. */
@@ -2274,6 +2305,8 @@ export const GIANT_NAMES: Record<string, string> = {
   neonTitan: 'Neon titan',
   parasol: 'Giant mushroom',
   colossus: 'Crystal colossus',
+  crystalNeedle: 'Crystal spire',
+  crystalTower: 'Crystal cluster',
   ribGiant: 'Bone giant',
   sentinel: 'Granite sentinel',
   berg: 'Tabular iceberg',

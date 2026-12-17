@@ -468,12 +468,21 @@ if (st != 0 && stW > 0.01) {
     stRough = 0.1;
     stMetal = 0.12;
   } else if (st == 7) {
-    // crystal: twinkling glints
-    float h = stHash(floor(stP * 1.3));
-    float tw = step(0.93, h) * (0.5 + 0.5 * sin(uTime * 3.0 + h * 50.0));
-    stEmit = vec3(0.8, 0.95, 1.0) * tw * (0.6 + 1.6 * uNight) * stW;
-    stRough = 0.22;
-    stMetal = 0.2;
+    // B13 crystal: pale quartz gravel of tiny mirror facets (a hashed normal per 0.8 m cell) that flash when they
+    // catch the sun (glints stronger toward it), cyan / magenta shard specks glowing softly at night
+    vec2 crC = floor(stP * 1.25);
+    float h = stHash(crC);
+    float h2 = stHash(crC + 17.3);
+    vec3 crFn = normalize(vec3((h - 0.5) * 1.2, 1.0, (h2 - 0.5) * 1.2));
+    vec3 crV = normalize(cameraPosition - vTWorld);
+    float crG = pow(max(dot(reflect(-crV, crFn), uSunDir), 0.0), 90.0) * step(0.7, h) * smoothstep(-0.05, 0.1, uSunDir.y);
+    float tw = 0.6 + 0.4 * sin(uTime * 3.0 + h * 50.0);
+    vec3 crSp = mix(vec3(0.37, 0.94, 1.0), vec3(1.0, 0.31, 0.85), step(0.5, h2));
+    float crK = step(0.962, h);
+    diffuseColor.rgb = mix(stBase, crSp * 0.85, crK * 0.6 * stW);
+    stEmit = (vec3(1.0, 0.98, 0.94) * crG * 3.2 * (1.0 - uNight) + crSp * crK * tw * (0.06 + 1.3 * uNight)) * stW;
+    stRough = 0.28;
+    stMetal = 0.15;
   } else if (st == 8) {
     // ash: matte, darker, embers winking at night
     float h = stHash(floor(stP * 0.7) + floor(uTime * 0.25));
@@ -725,7 +734,72 @@ totalEmissiveRadiance += vGlowC * (vGlowK + 2.4 * smoothstep(0.15, 0.75, uNight)
   return mat;
 }
 
-/** W03 glass / crystal models: glossy, env-reflective, a fresnel rim that glows a little (more at night). */
+// ─────────────────────────────── B13 · crystal look (glass, giants, arches, shards) ───────────────────────────────
+
+/**
+ * B13 · crystal resonance pulses (written by src/features/biome-crystals, LOCAL coordinates, shifted on originShift):
+ * `uCrPulse[i]` = x, z, ring radius, ring width (m; width 0 = slot off), `uCrPulseC[i]` = rgb + intensity. Every crystal
+ * surface (glass scatter, crystal giants, arches, shards) lights up where a ring passes: the visible hum of a
+ * resonance chain; a ring of radius 0 and a wide width = a crystal charging up (lightning rods).
+ */
+export const CRYSTAL_UNIFORMS = {
+  uCrPulse: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+  uCrPulseC: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
+};
+
+/** Crystal fragment helpers (needs HAZE_PARS: uSunDir, uNight). `fs` = the fragment so far (declares what's missing). */
+function crystalPars(fs: string): string {
+  const decl = (u: string) => (fs.includes(u) ? '' : u + '\n');
+  return `${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}uniform vec4 uCrPulse[4];
+uniform vec4 uCrPulseC[4];
+vec3 crPulse(vec3 wp) {
+  vec3 e = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec4 p = uCrPulse[i];
+    if (p.w <= 0.0) continue;
+    float q = (length(wp.xz - p.xy) - p.z) / p.w;
+    e += uCrPulseC[i].rgb * (uCrPulseC[i].a * exp(-q * q));
+  }
+  return e;
+}
+// tiny mirror facets: a hashed normal per ~1.6 m cell of the ABSOLUTE position flashes when it reflects the sun
+float crGlint(vec3 ap, vec3 n, vec3 toEye) {
+  vec3 c = floor(ap * 0.6);
+  float h1 = fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float h2 = fract(h1 * 17.31 + 0.13);
+  float h3 = fract(h1 * 31.77 + 0.71);
+  vec3 fn = normalize(n + (vec3(h1, h2, h3) - 0.5) * 0.8);
+  float s = pow(max(dot(reflect(-toEye, fn), uSunDir), 0.0), 160.0);
+  return s * step(0.5, h2) * (0.6 + 0.4 * sin(uTime * 6.0 + h1 * 40.0)) * smoothstep(-0.05, 0.1, uSunDir.y);
+}
+// sun low over the horizon: crystals glow from inside (0 by day and at night, where uNight takes over)
+float crDusk() {
+  return smoothstep(0.42, 0.06, uSunDir.y) * smoothstep(-0.14, 0.02, uSunDir.y);
+}
+`;
+}
+
+/** The emissive block of a crystal surface (`col` = its colour, view-space `normal`, vTWorld from addHaze). */
+const CRYSTAL_EMIT = /* glsl */ `
+{
+  vec3 crN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  vec3 crE = normalize(cameraPosition - vTWorld);
+  totalEmissiveRadiance += CR_COL * (crDusk() * 0.85 + uNight * 0.3);
+  totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * crGlint(vTWorld + uOrigin, crN, crE) * 5.0 * (1.0 - uNight);
+  totalEmissiveRadiance += crPulse(vTWorld);
+}`;
+
+function crystalUniforms(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.uCrPulse = CRYSTAL_UNIFORMS.uCrPulse;
+  shader.uniforms.uCrPulseC = CRYSTAL_UNIFORMS.uCrPulseC;
+  shader.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
+  shader.uniforms.uOrigin = GLOBAL_UNIFORMS.uOrigin;
+}
+
+/**
+ * W03 glass / crystal models: glossy, env-reflective, a fresnel rim that glows a little (more at night). B13: facet
+ * sparkle (sun-aligned hashed normals), inner glow at dusk, the resonance pulses (CRYSTAL_UNIFORMS).
+ */
 export function createGlassMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.3, fog: false, envMapIntensity: 1.8 });
   mat.name = 'terrain.glass';
@@ -734,9 +808,10 @@ export function createGlassMaterial(ctx: GameContext): THREE.MeshStandardMateria
   } catch {
     /* optional */
   }
-  chain(mat, 'terrain-glass-v1', (shader) => {
+  chain(mat, 'terrain-glass-v2', (shader) => {
     addHaze(shader);
-    shader.fragmentShader = shader.fragmentShader.replace(
+    crystalUniforms(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', crystalPars(shader.fragmentShader) + '\nvoid main() {').replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
 #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
@@ -744,6 +819,37 @@ export function createGlassMaterial(ctx: GameContext): THREE.MeshStandardMateria
   float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
   totalEmissiveRadiance += vColor.rgb * (0.1 + 0.7 * fr) * (0.45 + 0.9 * uNight);
 }
+#define CR_COL vColor.rgb
+${CRYSTAL_EMIT}
+#undef CR_COL
+#endif`,
+    );
+  });
+  return mat;
+}
+
+/**
+ * B13 · a crystal object of a live module (road arches, the shard rain): vertex colours (× instance colours), glossy,
+ * env-reflective, facet sparkle, inner glow at dusk / night, the resonance pulses, terrain haze + far squash. ONE
+ * program per variant; create it once and warm it (warmMaterials, instanced 'color' for the shard pool).
+ */
+export function createCrystalMaterial(name: string): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.28, fog: false, envMapIntensity: 1.7 });
+  mat.name = name;
+  chain(mat, 'terrain-crystal-v1', (shader) => {
+    addTerrainFar(shader);
+    crystalUniforms(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', crystalPars(shader.fragmentShader) + '\nvoid main() {').replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+{
+  float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
+  totalEmissiveRadiance += vColor.rgb * (0.12 + 0.6 * fr) * (0.4 + 1.1 * uNight);
+}
+#define CR_COL vColor.rgb
+${CRYSTAL_EMIT}
+#undef CR_COL
 #endif`,
     );
   });
@@ -1032,8 +1138,9 @@ export function createGiantMaterial(band: GiantBandUniforms, doubleSided = false
   // window, uGDither half); every band already shares the one program, and each (model, band) InstancedMesh is one
   // draw whatever its material, so sharing would save nothing. The name says so in 'draws flags'.
   mat.name = bandName ? `terrain.giant.${bandName}: per-band uniforms` : 'terrain.giant';
-  chain(mat, 'terrain-giant-v3', (shader) => {
+  chain(mat, 'terrain-giant-v4', (shader) => {
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
+    crystalUniforms(shader); // B13: crystal parts (aGlow ≥ 2) sparkle, glow at dusk and ring with the resonance pulses
     shader.uniforms.uGBand = band.uGBand;
     shader.uniforms.uGDither = band.uGDither;
     shader.vertexShader = shader.vertexShader
@@ -1048,7 +1155,8 @@ ${FAR_SQUASH_PARS}
 varying float vGlow;
 varying float vFade;
 varying float vGMy;
-varying vec2 vGClip;`,
+varying vec2 vGClip;
+varying float vCrys;`,
       )
       .replace(
         '#include <color_vertex>',
@@ -1068,7 +1176,9 @@ vec4 gInst = vec4(gBI.g > 3.0 ? 1.0 : 0.0, gBI.g > 3.0 ? gBI.g - 4.0 : gBI.g, gB
 #else
 vec4 gInst = aInst;
 #endif
-vGlow = aGlow * gInst.y;
+float gCr = step(1.5, aGlow);
+vCrys = gCr;
+vGlow = (aGlow - 2.0 * gCr) * gInst.y;
 vGMy = position.y;
 vGClip = gInst.zw;`,
       );
@@ -1098,7 +1208,17 @@ varying float vGlow;
 varying float vFade;
 varying float vGMy;
 varying vec2 vGClip;
+varying float vCrys;
 const float G_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);`,
+      )
+      .replace('void main() {', crystalPars(shader.fragmentShader) + '\nvoid main() {')
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+if (vCrys > 0.5) {
+  roughnessFactor = 0.16;
+  metalnessFactor = 0.22;
+}`,
       )
       .replace(
         '#include <clipping_planes_fragment>',
@@ -1126,6 +1246,10 @@ if (!gl_FrontFacing) diffuseColor.rgb *= 0.2;
 if (gl_FrontFacing)
 #endif
 totalEmissiveRadiance += vColor.rgb * vGlow * (0.12 + 2.2 * smoothstep(0.15, 0.75, uNight));
+if (vCrys > 0.5)
+#define CR_COL vColor.rgb
+${CRYSTAL_EMIT}
+#undef CR_COL
 #endif`,
       );
   });

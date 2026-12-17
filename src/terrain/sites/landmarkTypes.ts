@@ -77,6 +77,10 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     T({ id: 'fairyRing', model: 'lm.fairyRing', label: 'Fairy ring', noun: 'Ring', icon: '🍄', rings: [1, 3], radius: 160, slope: 0.25, pad: 150, rule: { hp: 12000, breaks: 'shatter', bounce: 0.92, glow: 0x7af0ff } }),
     T({ id: 'mushroomArch', model: 'lm.mushroomArch', label: 'Mushroom arch', noun: 'Arch', icon: '🍄', rings: [1, 3], radius: 130, slope: 0.3, rule: { hp: 12000, breaks: 'shatter', bounce: 0.92, glow: 0xff9ae0 } }),
     T({ id: 'sporeHollow', model: 'lm.sporeHollow', label: 'Spore Hollow', noun: 'Hollow', icon: '🫧', rings: [1, 3], radius: 165, slope: 0.3, pad: 150, rule: { hp: 9000, breaks: 'shatter', bounce: 0.92, glow: 0xc8ff9a } }),
+    // B13 crystal fields: appended (old indices / ids unchanged); they shatter into the shard rain + a resonance chain
+    T({ id: 'prism', model: 'lm.prism', label: 'The Prism', noun: 'Prism', icon: '💎', rings: [2, 3], radius: 70, slope: 0.4, scale: [1.12, 1.22], rule: { hp: 14000, breaks: 'shatter', glow: 0xe8fcff } }),
+    T({ id: 'singingRing', model: 'lm.singingRing', label: 'Singing Ring', noun: 'Ring', icon: '🔔', rings: [2, 3], radius: 175, slope: 0.25, pad: 160, rule: { hp: 12000, breaks: 'shatter', glow: 0x9af4ff } }),
+    T({ id: 'crystalCathedral', model: 'lm.crystalCathedral', label: 'Crystal cathedral', noun: 'Cathedral', icon: '⛪', rings: [2, 3], radius: 140, slope: 0.3, rule: { hp: 14000, breaks: 'shatter', glow: 0xff9af0 } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));
@@ -98,7 +102,7 @@ export const BIOME_LANDMARKS: Record<string, [string, number][]> = {
   swamp: [['templePyramid', 2], ['waterTower', 1], ['statue', 1]],
   saltflats: [['stele', 2], ['radioMast', 1], ['crystalSpire', 1]],
   mushrooms: [['rockSpire', 1], ['stele', 1], ['lanternSpire', 1]],
-  crystals: [['crystalSpire', 3], ['stele', 1]],
+  crystals: [['crystalSpire', 2], ['prism', 2], ['singingRing', 2], ['crystalCathedral', 2]],
   violet: [['lanternSpire', 3], ['stele', 1]],
   isles: [['rockSpire', 2], ['statue', 1]],
   titans: [['stele', 1], ['statue', 1], ['clockTower', 1]],
@@ -162,6 +166,8 @@ const BIOME_NAMES: Record<string, NameSet> = {
   savanna: { pre: ['Lion', 'Red', 'Sun', 'Dust', 'Gold', 'Thorn', 'Ember', 'Amber', 'Long', 'Grass', 'Copper', 'Kudu'], post: ['kop', 'veld', 'pan', 'ridge', 'crest', 'gate', 'reach', 'well', 'hollow', 'spur', 'mark', 'drift'], join: '' },
   // T2 (B12): mushroom names ("Glimmercap Ring", "Mosswhisper Hollow")
   mushrooms: { pre: ['Glimmer', 'Moss', 'Spore', 'Velvet', 'Dew', 'Puff', 'Toad', 'Gill', 'Hush', 'Fern', 'Lantern', 'Mellow'], post: ['cap', 'whisper', 'dell', 'shade', 'gill', 'bell', 'moor', 'glen', 'bloom', 'stool', 'drift', 'nook'], join: '' },
+  // B13: crystal names ("Glimmersong Ring", "Quartzlight Prism")
+  crystals: { pre: ['Prism', 'Quartz', 'Glimmer', 'Opal', 'Shard', 'Facet', 'Halo', 'Glass', 'Spark', 'Lumen', 'Echo', 'Crystal'], post: ['song', 'light', 'spire', 'glow', 'peak', 'gate', 'heart', 'crown', 'chime', 'veil', 'mere', 'fall'], join: '' },
   arctic: { pre: ['Frost', 'Rime', 'Snow', 'Ice', 'White', 'Glacier', 'Polar', 'Hail', 'Winter', 'Silver', 'Pale', 'Cold'], post: ['watch', 'spire', 'horn', 'reach', 'crown', 'gate', 'peak', 'call', 'fall', 'mark', 'hold', 'light'], join: '' },
 };
 

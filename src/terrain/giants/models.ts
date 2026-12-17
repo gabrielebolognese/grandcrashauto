@@ -33,6 +33,8 @@ export interface GiantPart {
   jitter?: number;
   minor?: boolean;
   col?: boolean;
+  /** B13: a crystal surface (glossy facets, sun sparkle, inner glow at dusk, resonance pulses). */
+  crystal?: boolean;
 }
 export interface GiantModel {
   /** Height at scale 1 (m). */
@@ -220,29 +222,65 @@ function parasol(): GiantModel {
   };
 }
 
-/** Crystal colossus (B13): a 420 m cluster of hexagonal prisms. */
+/**
+ * B13 · one hexagonal crystal prism (seg 6) from a base point along a leaning axis: a deep-coloured foot, a bright
+ * body tapering a little, a pale pointed tip. `col`: colliders for the body + tip too (the big ones), else the foot only.
+ */
+const CR_PAL: [number, number, number][] = [
+  [0x1fa8d0, 0x5ff0ff, 0xd8fbff], // cyan
+  [0xa01f9a, 0xff4fd8, 0xffd8f6], // magenta
+  [0x5a3ad0, 0x8a5aff, 0xe8dcff], // violet
+  [0x8ab8d8, 0xf0f6ff, 0xffffff], // quartz
+];
+export function prism(parts: GiantPart[], bx: number, bz: number, yaw: number, tilt: number, L: number, r: number, pal: number, col: boolean): void {
+  const [deep, body, tip] = CR_PAL[pal % CR_PAL.length];
+  const sx = Math.sin(tilt) * Math.cos(yaw);
+  const sz = Math.sin(tilt) * Math.sin(yaw);
+  const sy = Math.cos(tilt);
+  const at = (t: number): V3 => [bx + sx * t, sy * t, bz + sz * t];
+  const sink = Math.min(18, r * 1.4);
+  parts.push({ k: 'tube', a: at(-sink), b: at(L * 0.42), r0: r, r1: r * 0.97, seg: 6, color: deep, glow: 0.32, crystal: true });
+  parts.push({ k: 'tube', a: at(L * 0.42 - 0.5), b: at(L), r0: r * 0.97, r1: r * 0.9, seg: 6, color: body, glow: 0.5, crystal: true, col });
+  parts.push({ k: 'cone', a: at(L - 0.5), b: at(L + r * 2.4), r0: r * 0.9, seg: 6, color: tip, glow: 0.75, crystal: true, col });
+}
+
+/**
+ * Crystal colossus (B13): a cluster of seven hexagonal prisms (60–300 m at scale 1) leaning 5–35° out of a quartz
+ * mound, cyan / magenta / violet / quartz, glowing from inside at dusk and at night. Shatters (the live module
+ * src/features/biome-crystals turns it into the shard rain + resonance chain).
+ */
 function colossus(): GiantModel {
   const rnd = prng(1301);
-  const cols = [0xa6d8ff, 0xc8a6ff, 0x9ef0e6];
-  const parts: GiantPart[] = [];
-  const add = (bx: number, bz: number, dx: number, dz: number, L: number, r: number, ci: number) => {
-    const n = len3(dx, 1, dz);
-    const ux = dx / n;
-    const uy = 1 / n;
-    const uz = dz / n;
-    const tx = bx + ux * L;
-    const ty = uy * L;
-    const tz = bz + uz * L;
-    parts.push({ k: 'tube', a: [bx - ux * 30, -30 * uy, bz - uz * 30], b: [tx, ty, tz], r0: r, r1: r * 0.92, seg: 6, color: cols[ci % 3], glow: 0.35 });
-    parts.push({ k: 'cone', a: [tx, ty, tz], b: [tx + ux * r * 2.6, ty + uy * r * 2.6, tz + uz * r * 2.6], r0: r * 0.92, seg: 6, color: cols[(ci + 1) % 3], glow: 0.5 });
-  };
-  add(0, 0, 0.06, 0.03, 300, 46, 0);
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.5708 + rnd() * 0.6;
-    const t = 0.45 + rnd() * 0.35;
-    add(Math.cos(a) * 55, Math.sin(a) * 55, Math.cos(a) * t, Math.sin(a) * t, 150 + rnd() * 110, 20 + rnd() * 12, i + 1);
+  const parts: GiantPart[] = [{ k: 'blob', c: [0, -6, 0], s: [62, 22, 56], seg: 1, color: 0xc8c4d4, jitter: 0.3, col: false }];
+  prism(parts, 0, 0, 0.6, 0.09, 300, 22, 0, true);
+  const L = [220, 170, 140, 110, 85, 60];
+  for (let i = 0; i < L.length; i++) {
+    const a = i * GOLDEN + 0.4;
+    const d = 16 + rnd() * 22;
+    prism(parts, Math.cos(a) * d, Math.sin(a) * d, a + (rnd() - 0.5) * 0.5, 0.2 + rnd() * 0.42, L[i], 17 - i * 1.6, i + 1, i < 2);
   }
-  return { height: 420, radius: 60, parts, glowAt: [0, 330, 0], glowColor: 0x9ad8ff, glowSize: 220, material: 'crystal', surface: 'glass', lieDrop: 30 };
+  return { height: 352, radius: 58, parts, glowAt: [0, 300, 0], glowColor: 0x9af4ff, glowSize: 200, material: 'crystal', surface: 'glass', lieDrop: 30 };
+}
+
+/** B13 · a single crystal spire (150–260 m): one tall violet-cyan prism and two small ones at its foot. */
+function crystalNeedle(): GiantModel {
+  const parts: GiantPart[] = [{ k: 'blob', c: [0, -4, 0], s: [30, 12, 28], seg: 1, color: 0xc8c4d4, jitter: 0.3, col: false }];
+  prism(parts, 0, 0, 1.1, 0.07, 200, 16, 2, true);
+  prism(parts, 14, 8, 0.5, 0.45, 42, 6.5, 0, false);
+  prism(parts, -12, -9, 3.6, 0.55, 30, 5, 1, false);
+  return { height: 238, radius: 22, parts, glowAt: [0, 210, 0], glowColor: 0xb89aff, glowSize: 120, material: 'crystal', surface: 'glass', lieDrop: 12 };
+}
+
+/** B13 · a house-size crystal cluster (20–60 m): the dense middle size that carries a resonance chain across a valley. */
+function crystalTower(): GiantModel {
+  const rnd = prng(1303);
+  const parts: GiantPart[] = [{ k: 'blob', c: [0, -2, 0], s: [12, 5, 11], seg: 0, color: 0xd8d4e4, jitter: 0.3, col: false, minor: true }];
+  prism(parts, 0, 0, 0.3, 0.12, 40, 6, rnd() < 0.5 ? 0 : 1, true);
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.1 + rnd();
+    prism(parts, Math.cos(a) * 6, Math.sin(a) * 6, a, 0.35 + rnd() * 0.35, 26 - i * 6, 4.2 - i * 0.7, i + 1, false);
+  }
+  return { height: 48, radius: 9, parts, glowAt: [0, 40, 0], glowColor: 0x9af4ff, glowSize: 40, material: 'crystal', surface: 'glass', lieDrop: 4 };
 }
 
 /** Bone giant (B17): a 900 m skeleton, spine arch, ribs and a skull, half sunk in the waste. */
@@ -341,6 +379,8 @@ export const GIANT_MODELS: Record<string, GiantModel> = {
   neonTitan: titanTree(true),
   parasol: parasol(),
   colossus: colossus(),
+  crystalNeedle: crystalNeedle(),
+  crystalTower: crystalTower(),
   ribGiant: ribGiant(),
   sentinel: sentinel(),
   berg: berg(),
@@ -364,7 +404,8 @@ export const GIANT_RULES = {
   neonTitan: { model: 'neonTitan', cell: 3000, chance: 0.7, scale: [0.6, 1.15], collider: 'segments', breaks: 'fell', hp: 300000, glow: 0xff4fd8 },
   // B12: cell 600 / chance 0.75 / bounce 0.92 per spec; reach 16 km keeps the dense forest's job + far band cheap
   parasol: { model: 'parasol', cell: 600, chance: 0.75, scale: [0.4, 1.5], collider: 'segments', breaks: 'fell', hp: 30000, bounce: 0.92, glow: 0xffa6e0, glowShare: 0.6, reach: 16000 },
-  colossus: { model: 'colossus', cell: 900, chance: 0.7, scale: [0.5, 1.4], collider: 'segments', breaks: 'shatter', hp: 60000, glow: 0x9ad8ff },
+  // B13: brittle (the live module also shatters any colossus a blast reaches at its foot), drawn to 30 km
+  colossus: { model: 'colossus', cell: 900, chance: 0.7, scale: [0.4, 0.95], collider: 'segments', breaks: 'shatter', hp: 6000, glow: 0x9af4ff, glowShare: 0.8, reach: 30000 },
   ribGiant: { model: 'ribGiant', cell: 5000, chance: 0.85, scale: [0.6, 1.4], collider: 'segments', breaks: 'shatter', hp: 150000, slope: 0.35 },
   sentinel: { model: 'sentinel', cell: 4000, chance: 0.45, scale: [0.6, 1.4], collider: 'segments', breaks: 'fell', hp: 200000, slope: 1.4 },
   berg: { model: 'berg', cell: 2500, chance: 0.5, scale: [0.7, 1.5], collider: 'segments', breaks: 'shatter', hp: 80000, on: 'sea' },

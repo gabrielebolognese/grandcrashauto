@@ -897,6 +897,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     [on|tower|off]; place saltflats.strip (lazyPlaces); target speedstrip; God → World → Salt flats (6); Codex B11;
     state features.saltflats; event saltflats.gate. Fragment B11.md.
 
+- **B13 Crystal fields** (2026-12-17): def `defs/b13-crystals.ts` (pure: `crystalHeight` plateau 150–400 + terraced
+  mesas + basins, `crystalShade` quartz sand / cyan-pink-violet casts / milky basins / banded mesa walls, ground style
+  'crystal' everywhere) + live `src/features/biome-crystals/` (feature `crystals`, slot fx, `ctx.features.crystals`).
+  - Giants: `colossus` REDESIGNED in giants/models.ts (7 hex prisms, `prism()` helper exported: foot / body / tip parts
+    flagged `crystal: true`), new `crystalNeedle` + `crystalTower` (rules NEEDLE_RULE / TOWER_RULE in the def,
+    `latest: true` → no other rule's salt moved; colossus keeps its old rule slot). `GiantPart.crystal` → build.ts adds
+    +2 to aGlow → giant material decodes `vCrys` (roughness 0.16, metal 0.22, sun glint, dusk glow, pulses). Brittle
+    by design: hp 6000 / 4500 / 1500 + the live module shatters any crystal giant whose FOOT a blast reaches.
+  - W04 additions (Giants.ts): event `giantShatter` (src/terrain/events.ts, every shatter incl. landmarks: id, kind,
+    biome, LOCAL base, height, radius, yaw, scale, blow dir, extra) and `giants.breakNow(id, dx, dz, quiet)` (break by
+    rule, no demolition blast; quiet = no toast). No W04 toast for giants < 70 m any more (cascades).
+  - Materials (material.ts): `CRYSTAL_UNIFORMS` (4 pulse rings, LOCAL x/z, radius, width + rgb/intensity), `crystalPars`
+    (crPulse / crGlint / crDusk; declares uTime / uOrigin only when missing), `CRYSTAL_EMIT`; glass material v2 (scatter
+    crystals sparkle + pulse), giant material v4, NEW `createCrystalMaterial(name)` (vertex/instance colours, terrain far
+    squash + haze). Ground style 7 rewritten (hashed facet glints toward the sun + cyan/magenta specks glowing at night).
+  - Builders: leaf `models/crystalPrism.ts` (`pushPrism` hex prism soup, `soupGeometry`), `crystalCluster` (scatter,
+    near-white so rule tints colour it), `geode` (partsGeometry, glow), `crystalArch` (+ exported `crystalArchGeometry`).
+  - W05 landmarks APPENDED: `prism` (The Prism, 340 m × 1.12–1.22, flat lathe top facet), `singingRing` (pad 160),
+    `crystalCathedral` (sites/b13Models.ts), BIOME_LANDMARKS.crystals + BIOME_NAMES.crystals.
+  - Live: shards.ts (ONE instanced pool 150/400/600, 5×5 ground grid per burst, landing height predicted at spawn,
+    D01 impact per 40 landings, chunks = crush, glitter 60 s), resonance.ts (jobs ABSOLUTE, chains, `tagged` ids for our
+    own breakNow, ≤ 1 break / 0.1 s, depth 4 / low 2, ≤ 40, scatter `crystals.crystal` via scatterNear + breakAt
+    'shake'), pulses.ts (the 4 uniform slots), prism.ts (additive ribbon ShaderMaterial, instance matrix = start / axis ×
+    L / width), arches.ts (graph edges, arc-length spots hashed from the edge's ABSOLUTE first point, crystal weight ≥ 0.6,
+    no bridges / cuts / tunnels, capsule leg colliders + D01 within 450 m, breaks queued — never inside D01), sound.ts
+    (bells / hum / shatter / tinkle / charge on `ctx.audio.ac`), lightning rods in index.ts (stormstrike
+    `targeting.providers`, `strike` event → 3 s violet charge → breakNow + nova; 15 s cooldown).
+  - Commands crystals [status|go|rain|rod|arch [break]|clear], prism [go [air]|top|force|status], archroad [speed N],
+    resonate; places crystals.prism / crystals.archroad (lazyPlaces, no sync giants job); target words prism / colossus /
+    crystal; God → World → Crystal fields (5); Codex B13; state features.crystals. Fragment B13.md.
+
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
@@ -1019,6 +1050,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- **B13 follow-ups:** `scripts/scenarios/b13.mjs` not written (user rule). Big shard chunks are scripted (no dynamic
+  bodies, no colliders once landed: cars drive through the glitter). No crystal bridge over a gorge, no crystal mine /
+  observatory (structures data only). 'crystalHum' / 'prism-chimes' ambience + the 'crystal' explosion style are data
+  for F11 / F14 / F01. Arches exist only where the road graph has streamed (archroad falls back to `drive style crystal`).
+  The glitter carpet is landed shard instances (not a ground decal).
 - **B11 follow-ups:** `scripts/scenarios/b11.mjs` not written (user rule); the B11 tyre "salt crunch" one-shot and
   'stillWind' / 'mirror-calm' ambience are data for F11 / F14; R04 traffic doesn't drive the strip (it's a nav edge, not
   a Highways route); signal towers / salt cathedral = W05 radioMast / crystalSpire (no own models); the strip is drawn

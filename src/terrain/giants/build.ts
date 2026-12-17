@@ -141,7 +141,8 @@ export function buildGiantGeometry(model: GiantModel, band: 0 | 1 | 2, key: stri
     g.computeVertexNormals(); // non-indexed → face normals
     const N = g.getAttribute('normal') as THREE.BufferAttribute;
     _c.set(p.color);
-    const glow = Math.max(0, Math.min(1, p.glow ?? 0));
+    // B13: crystal parts ride +2 in aGlow (the giant material decodes it: glossy facets, sparkle, dusk glow, pulses)
+    const glow = Math.max(0, Math.min(1, p.glow ?? 0)) + (p.crystal ? 2 : 0);
     for (let i = 0; i + 2 < P.count; i += 3) {
       const ny = (N.getY(i) + N.getY(i + 1) + N.getY(i + 2)) / 3;
       const k = (0.84 + 0.16 * (ny * 0.5 + 0.5)) * (0.94 + 0.12 * vhash(P.getX(i), P.getY(i), P.getZ(i), kseed));

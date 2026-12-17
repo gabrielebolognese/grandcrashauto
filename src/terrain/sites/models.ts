@@ -2,6 +2,7 @@ import type { Hex } from '../biomes/types';
 import { registerGiantModel, type GiantModel, type GiantPart, type V3 } from '../giants/models';
 // T2 hook (B12): the mushroom forest's landmark models (fairy ring, mushroom arch, Spore Hollow)
 import { B12_LANDMARK_MODELS } from './b12Models';
+import { B13_LANDMARK_MODELS } from './b13Models';
 
 /**
  * W05 · Landmark models (PURE data: both threads import this file; the W04 runtime builds the three bands, colliders
@@ -262,10 +263,10 @@ function neonPyramid(): GiantModel {
 
 function crystalSpire(col: Hex, tip: Hex): GiantModel {
   const parts: GiantPart[] = [];
-  parts.push(cone([0, -8, 0], [10, 230, 6], 30, col, { seg: 6, glow: 0.35 }));
-  parts.push(cone([26, -8, 12], [60, 150, 24], 18, tip, { seg: 6, glow: 0.35 }));
-  parts.push(cone([-22, -8, -14], [-54, 126, -34], 16, col, { seg: 6, glow: 0.35 }));
-  parts.push(cone([6, -8, -26], [12, 96, -60], 12, tip, { seg: 5, glow: 0.35, minor: true }));
+  parts.push(cone([0, -8, 0], [10, 230, 6], 30, col, { seg: 6, glow: 0.35, crystal: true }));
+  parts.push(cone([26, -8, 12], [60, 150, 24], 18, tip, { seg: 6, glow: 0.35, crystal: true }));
+  parts.push(cone([-22, -8, -14], [-54, 126, -34], 16, col, { seg: 6, glow: 0.35, crystal: true }));
+  parts.push(cone([6, -8, -26], [12, 96, -60], 12, tip, { seg: 5, glow: 0.35, minor: true, crystal: true }));
   parts.push(blob([0, -4, 0], [44, 14, 40], 0x6a6a80, { jitter: 0.3, minor: true }));
   return { height: 230, radius: 30, parts, glowAt: [10, 228, 6], glowColor: tip, glowSize: 50, material: 'crystal', surface: 'glass', lieDrop: 12 };
 }
@@ -595,6 +596,8 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.termiteCathedral': termiteCathedral(),
   // T2 hook (B12): mushroom forest
   ...B12_LANDMARK_MODELS,
+  // B13 crystal fields: The Prism, the Singing Ring, the crystal cathedral
+  ...B13_LANDMARK_MODELS,
 };
 
 for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);
