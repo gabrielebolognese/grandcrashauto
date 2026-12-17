@@ -83,6 +83,10 @@ export class VortexSystem implements FeatureSystem {
   private readonly tipTo = new THREE.Vector3();
   /** Where he holds still while the funnel tips over (LOCAL). */
   private readonly heroHold = new THREE.Vector3();
+  /** Where we posed him last step (a teleport / blink from outside = we let go). */
+  private readonly lastPose = new THREE.Vector3();
+  private posed = false;
+  private filmT = 0;
   private spearDist = 0;
   private spearLen = VX.spearLen;
   private spearHitAt = 0;
@@ -217,7 +221,7 @@ export class VortexSystem implements FeatureSystem {
   }
 
   private shift(dx: number, dz: number): void {
-    for (const v of [this.base, this.prevBase, this.camPos, this.camLook, this.walkTarget, this.tipFrom, this.tipTo, this.heroHold]) {
+    for (const v of [this.base, this.prevBase, this.camPos, this.camLook, this.walkTarget, this.tipFrom, this.tipTo, this.heroHold, this.lastPose]) {
       v.x -= dx;
       v.z -= dz;
     }
@@ -653,6 +657,7 @@ export class VortexSystem implements FeatureSystem {
       h.bodyFrame?.(null);
       this.extOn = false;
     }
+    this.posed = false;
     h.pose(null);
   }
 
@@ -733,6 +738,12 @@ export class VortexSystem implements FeatureSystem {
       this.endNow();
       return;
     }
+    // something moved him far away (a teleport, a command flight): the storm lets go
+    if (this.extOn && this.posed && h.state.position.distanceToSquared(this.lastPose) > Math.max(80, this.H * 0.6) ** 2) {
+      this.say(this.drop());
+      this.posed = false;
+      return;
+    }
     this.time += dt;
     this.t += dt;
     this.prevBase.copy(this.base);
@@ -803,6 +814,15 @@ export class VortexSystem implements FeatureSystem {
   }
 
   private stepAlive(dt: number, h: HeroSystem): void {
+    this.filmT -= dt;
+    if (this.filmT <= 0) {
+      this.filmT = 3;
+      try {
+        (this.ctx.npcs as unknown as { film?(p: THREE.Vector3, force?: boolean, near?: number, far?: number): number }).film?.(this.base, true, this.r0 * 2.2, 420);
+      } catch {
+        /* npcs */
+      }
+    }
     this.grow = 1;
     this.spinRate = 2.2;
     this.spinAng += this.spinRate * dt * this.spin;
@@ -831,6 +851,7 @@ export class VortexSystem implements FeatureSystem {
       // he holds still, arms out, while the storm swings over in front of him
       _v.set(0, 0, 0);
       h.setPose(this.heroHold, _v, Math.max(0, this.heroHold.y - this.floor(this.heroHold.x, this.heroHold.z)));
+      this.lastPose.copy(this.heroHold);
       _q.identity();
       h.bodyFrame?.(_q, Math.atan2(this.spearDir.x, this.spearDir.z), 0);
     }
@@ -989,6 +1010,8 @@ export class VortexSystem implements FeatureSystem {
     // a breath of bob
     _p.y += Math.sin(this.time * 1.7) * 0.4;
     h.setPose(_p, this.vel, _p.y - this.base.y);
+    this.lastPose.copy(_p);
+    this.posed = true;
     _q.identity();
     const yaw = spinning ? this.spinAng * 1.6 : h.state.yaw + Math.sin(this.time * 0.4) * 0.25;
     h.bodyFrame?.(_q, yaw, 0);

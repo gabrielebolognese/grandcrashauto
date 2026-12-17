@@ -80,21 +80,21 @@ void main() {
   vec3 cq = vec3(mod(floor(u * 35.0), 35.0), floor(y * 34.0 - uTime * 1.2), vShell);
   float cell = h31(cq);
   vec2 cf = vec2(fract(u * 35.0), fract(y * 34.0 - uTime * 1.2)) - 0.5;
-  float blob = (cell > 1.0 - 0.18 * uLoad) ? smoothstep(0.32, 0.12, length(cf)) : 0.0;
+  float blob = (cell > 1.0 - 0.18 * uLoad) ? (1.0 - smoothstep(0.12, 0.32, length(cf))) : 0.0;
   // ki ribbons
   float rib = pow(abs(sin(s * 3.0 + y * 14.0 - uTime * 2.0)), 48.0) * (1.0 - vShell * 0.5);
   // glitter (glass sucked out of the windows)
-  float gl = step(0.985 - 0.02 * uGlass, h31(vec3(mod(floor(u * 251.0), 251.0), floor(y * 160.0), floor(uTime * 12.0))));
+  float glit = step(0.985 - 0.02 * uGlass, h31(vec3(mod(floor(u * 251.0), 251.0), floor(y * 160.0), floor(uTime * 12.0))));
   vec3 dust = mix(uDust, vec3(0.80, 0.90, 1.0), uWater);
   vec3 col = dust * (0.55 + 0.6 * n) + uKi * (0.25 * (1.0 - y) + 0.15 * vShell);
   col = mix(col, vec3(0.06, 0.05, 0.05), blob * 0.85);
   col += uKi * rib * 2.6;
-  col += vec3(1.6, 1.8, 2.0) * gl * (0.35 + uGlass);
+  col += vec3(1.6, 1.8, 2.0) * glit * (0.35 + uGlass);
   // rain pulled into the spiral
   float rain = uRain * pow(abs(sin(s * 23.0 + y * 90.0 - uTime * 6.0)), 18.0);
   col = mix(col, vec3(0.62, 0.68, 0.78), rain * 0.6);
   float a = dens * (0.45 + 0.75 * vFres);
-  a = max(a, blob * 0.9) + rib * 0.5 + gl * 0.6;
+  a = max(a, blob * 0.9) + rib * 0.5 + glit * 0.6;
   a *= smoothstep(0.0, 0.05, y) * (1.0 - smoothstep(0.86, 1.0, y));
   a *= uAlpha * smoothstep(0.0, 0.25, uGrow);
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));

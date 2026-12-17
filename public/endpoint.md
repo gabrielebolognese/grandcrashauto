@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1028 · 2026-12-17
+Endpoint version: 1029 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13360,6 +13360,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1029 · 2026-12-17:** Crowds film the Maelstrom from outside the wall; a teleport lets the storm go.
 
 - **v1028 · 2026-12-17:** As the hero hold M (pad D-pad ↑+→, phone VORTEX): a ki cyclone sucks up cars, people, planes and ships (whirlpool on water) and you walk it through the city; left mouse = Spear, right mouse = Burst, let go = Drop, hold still 2 s = the eye. Command: hero vortex on.
 

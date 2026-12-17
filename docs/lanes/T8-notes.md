@@ -1292,6 +1292,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     the 24 nearest (all instanced), no C08 seat ride (car roofs follow the body), no H05 carry, no photo gallery (G15
     has none).
 
+- **T8-N08 Maelstrom** (2026-12-17, landed v1028+). `src/features/hero-vortex/` (feature `heroVortex`, postCamera order −1.42,
+  `ctx.features.heroVortex` = VortexSystem; config `CONFIG.features.heroVortex` = VX) = a HeroPower of priority **28** (claims
+  fire / alt / blast / burst / interact / blink / slam… only while a vortex lives; forms pass through; swallows blink /
+  formNext / orb while the pad chord D-pad ↑ + → is down + 0.6 s). Phases idle → spinup (2.6 s) → alive → tip (0.4 s) →
+  spear → wind (1.5 s); a tap < 0.3 s with nothing caught = dust devil (size 0.22, no capture, hero released).
+  - `VortexSystem.ts`: base (LOCAL ground / water point of the axis) walks with WASD relative to the look (8 / boost 16,
+    accel 10), Space / Ctrl move him in the eye (eyeH 0.15..0.8 H). Hero = `external` + `setPose` + `bodyFrame(identity,
+    yaw)` (spins during the spin-up). Atlas giant: NO external, the base follows his feet (Atlas keeps walking + its camera).
+    FIRE / ALT = edges of `weapon.fire` / `weapon.alt` read in uiUpdate (onAction just swallows them). Camera = HeroCameraFn
+    (wide orbit D = 2.4 r + 35 on the look; spear chase; the eye = shoulder looking up 70°), installed only when `h.cam.override`
+    isn't someone else's (re-checked every frame; never for taps / devils). A teleport (hero moved > max(80, 0.6 H) from
+    our last pose) = drop. Eye = idle 2 s (no move / look / fire / alt) or the command: holdTimeScale 0.35, setCinematic,
+    `cineMix.muffle(0.45, 400, 9)` refreshed 4×/s, exit = `muffle(0.05, 8000, 0)` (the slam) + whoosh.
+  - `Capture.ts`: SoA ≤ 96 slots (kind body / person / plane, Float64 handles). Ball query rotating base / 0.35 H / 0.7 H
+    every 0.1 s (after `physicsBudget.thawNear`), traffic.wake for kinematic hits, props.topple for fixed props; bodies →
+    KinematicPositionBased (wakeUp if the budget slept them), people = peopleNear → personRemove → `ragdolls.launch` +
+    `pin` every step (+ `ragdolls.flying` bodies within reach), sky planes = `skyTraffic.control(id, planeCtrl)` (velocity to
+    the slot, bank 60°). Orbit frame (base, axis, U, V) is shared by upright and Spear (axis = −dir). Top / cap = fountain
+    (tangential 32 m/s). Releases: burst / drop / throwAlong / clear (planes markHit).
+  - `Wall.ts` (CityDamage.forEachSection → D01 impact at 3 heights + glass shatterAt + shardBurst along the spin, linger
+    3 s on towers > 25 m → `cd.collapse`, terrain.blastTrees 2 Hz, craters.mark 'dirt' every 10 m), `Whirlpool.ts` (annulus
+    mesh, waterRing every 2 s, ships via `ships.grab` kinematic round the rim → `ships.damage` ×3 + release down),
+    `Funnel.ts` (1 draw, 2 shells, aU attribute so every pattern is 2π-periodic: no seam), `Eye.ts` (disc + god-ray cone).
+  - Audio `src/audio/cine/VortexSounds.ts` = `IAudio.cineVortex` (roar bed 3 bands through our own low-pass, clatter,
+    spinUp / burst / drop / spear). Commands `hero vortex …` (QUEUED in hero/agent.ts) + `vortex` / `maelstrom`. Phone r4
+    VORTEX only while he is slow (< 8 m/s) so BLINK keeps r4 in flight (deviation from the spec's always-on r4).
+  - DEVIATIONS: pad Spear / Burst = RB / LB (the weapon FIRE / ALT), RT / LT raise / lower (the spec said RT / LT); no
+    explicit Z05 `track` priority 2 (default priorities kept: 2 would make cars sleep first); towers collapse through
+    `cityDamage.collapse` (D03 picks the lean, not the spin direction); no aura-ring mesh (the funnel grows from 15 %).
+    Not seen on screen (build rule): tune in ?debug `heroVortex.*`.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
