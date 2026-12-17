@@ -1457,6 +1457,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Follow-ups: `perf.prewarm` key 'wildcat' still has no owner; tune by eye (boat circle radii vs the FPSO 700 m
     off, the heli autopilot gains, swimmers' depth vs the avatar height, monitor arc range).
 
+- **T7-N07 LEVIATHAN** (feature `src/features/leviathan/`, slot postVehicle order 17 + helper `leviathancam` postCamera −2;
+  ids T7-N07; `ctx.features.leviathan` = LeviathanSystem (LeviathanApi in `types.ts`); mode `'wig'`; events
+  `leviathan.skip|wreck|ashore|beached`). Landed v1201 + this one. Never seen in a browser (build-don't-test).
+  - Decisions: OWN model (`model.ts`, PartGeo kit: lofted hull stations with a planing step, wings, T-tail, tubes,
+    turret) instead of a P01 design + `ExtraPlaneTypeId`: the craft is no PlaneSystem plane (no Record hooks needed).
+    Intact = 1 merged vc.glossy mesh + 2 nacelle rows (rotate for PAR) + turret head = 4 draws. Body = KINEMATIC
+    (position based) driven by `WigSim` (pure, `Wig.ts`): a 500 t dynamic body would jam on static buildings; the
+    kinematic hull shoves every loose body. Colliders member G.PLANE, filter excludes WORLD (no static pairs).
+  - `Wig.ts`: lift ½ρv²·S·CL(α)·(1 + kGE·g(h/b)), h = mean float height over water+waves / ground (4 samples per step:
+    2 floats, nose keel, the step). Over land the cushion leaks (ge × 0.15, PAR aug × 0.3, trim −1°) → she settles
+    and SLIDES (landfall = slide, not a crash). Attitude = rate-limited autopilot (cushion trim kH/kV; Space / Ctrl
+    command pitch; out of the cushion rates drop + coordinated turns). Skip window: step contact with pitch −2°…−9°
+    at > 250 km/h; nose-dig check is −6 m (else a −5° dip noses in before the step touches). Forced skip (command)
+    holds −3.5° for 3 bounces (vy ≥ 16 × 0.72ⁿ). Wave drag below 3 m × (1 + 2·sea), storm slams every ~2 s.
+  - `Leviathan.ts` Craft (player / AI / retired hulk): Sampler (waterInfo level cached 4 Hz / 40 m; groundHeightAt per
+    sample; env.waveHeightAt), D01 'vehicle' hp ∞ + own hp in onHit (sources `leviathan.*` ignored), 30 Hz spray /
+    foam emitters, 10 Hz `Wake.walls` + `Wake.blast` + `Ashore.sweep` / nose probe (building or a cliff > 6 m = breakup),
+    `Pieces.ts` breakup (5 parts + 8 engines, visual objects integrated here: water skips → float → sink; land → rest
+    → `physicsBudget.bury`). `Foam.ts` = additive fading quad ring (1 draw, re-tinted 5 Hz). Trench = mayday `Ribbon`.
+  - Wake walls: ships via `ctx.ships.list()` → rail ships `grab` + `release(linvel, roll ω = k·(up × n))`, free hulls
+    setAngvel/Linvel, 4 s cooldown per ship. Loose bodies: ball query 40 m per tip.
+  - Weapons: HostKind `'wig'` (weapons/types.ts). `leviathan.cannon` ballistic 'camera' aim from 2 turret mounts;
+    `leviathan.missile` custom → pairs of `leviathan.skimmer` (homing def + `flight` hook: 6 m over water / ground + 20,
+    fan closing with distance, waterline terminal). `weaponHit` → `ships.damage` 40 m², 2nd hit splits container /
+    tanker / ferry / trawler / yacht / cruiser. AI crafts = X01 target source 'leviathan' (kind 'ship').
+  - Keys: **K and J are global (slow-mo / fire)** → salvo = **V** (pad SPECIAL1, r4), beach = **B** (pad SPECIAL2, r5);
+    r1 CLIMB / r2 DIVE / r3 BLOW (onHold). Shift (BOOST) = PAR blow, also lifts the throttle to 90 % below 60 m/s.
+  - AI: patrol count by `ships.traffic` (1 normal / 2 dense; phones only dense), 9 km ring, land look-ahead 2 Hz;
+    assault = 3.5 km out on the line camera → nearest sea, hHold 3 → settles on the beach → slides at you.
+  - Follow-ups / tune by eye: lift / trim numbers (cruise h, lift-off ~180 km/h with blow), spray intensities, foam
+    widths, the beach cam lead, turret aim feel, the slide length (μ + 0.03·v plough + D01 slowdown), an impostor for far
+    AI (now the full mesh, ≤ 2), nav lights / engine glow at night, a slipway model at the base place.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

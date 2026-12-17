@@ -45,6 +45,7 @@ export interface CraftHost {
 class Sampler implements WigSampler {
   wet = false;
   hard = false;
+  sea = 0;
   level = NaN;
   private lx = 1e9;
   private lz = 1e9;
@@ -69,6 +70,8 @@ class Sampler implements WigSampler {
     }
     // the sea, lakes and rivers all carry it (a river is narrow: the hull grounds on its banks)
     this.level = I.kind !== 'none' && I.level === I.level ? I.level : NaN;
+    const w = this.ctx.env.weather;
+    this.sea = w ? Math.min(1, w.storm * 0.8 + Math.max(0, (w.windSpeed + w.gust - 8) / 20)) : 0;
   }
 
   invalidate(): void {

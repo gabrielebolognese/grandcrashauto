@@ -125,7 +125,7 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
   init(): void {
     this.ashore.init();
     this.foam.attach();
-    warmMaterials(this.ctx, [{ material: libMaterial('vc.glossy', this.ctx), shadow: true }, { material: this.foam.material }]);
+    warmMaterials(this.ctx, [{ material: libMaterial('vc.glossy', this.ctx), shadow: true }, { material: this.foam.material }, { material: this.ashore.scar.mesh.material as THREE.Material }]);
     const w = this.ctx.weapons;
     if (w) {
       const src: TargetSource = {
@@ -352,7 +352,7 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
     const hv = Math.sqrt(h.velocity.x * h.velocity.x + h.velocity.z * h.velocity.z);
     let speed = P?.speed ?? (h.agl < 60 && hv > 40 ? Math.min(130, hv) : 0);
     if (!this.deep(x, z, 4)) {
-      const f = this.findSea(x, z) ?? this.findSea(0, 2600 - o.z, 30000);
+      const f = this.findSea(x, z) ?? this.findSea(-o.x, 2600 - o.z, 30000);
       if (f) {
         // started on land: from the nearest sea, facing open water
         x = f.x;

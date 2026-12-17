@@ -31,6 +31,8 @@ export interface WigSampler {
   wet: boolean;
   /** Ground material under the hull (slide friction), refreshed by the caller. */
   hard: boolean;
+  /** Sea state 0..1 (env storm + wind), refreshed by the caller. */
+  sea: number;
 }
 
 export interface WigControl {
@@ -84,6 +86,7 @@ export class WigSim {
   readonly prevQ = new THREE.Quaternion();
   readonly curQ = new THREE.Quaternion();
   private wasClear = 2;
+  private slamT = 2;
   private tipLc = 3;
   private tipRc = 3;
   private noseC = 3;
@@ -259,6 +262,18 @@ export class WigSim {
     const top = C.topKmh / 3.6;
     let D = qd * (C.cd0S + (C.area * C.kInd * CL * CL) / ge);
     if (V > top) D += qd * C.cd0S * ((V / top) * (V / top) - 1) * 6;
+    // wave drag below 3 m, growing with the sea state; in a storm the hull slams the crests every ~2 s at 1 m
+    if (wet && h < 3) {
+      D += qd * 9 * (1 - h / 3) * (1 + 2 * S.sea);
+      this.slamT -= dt;
+      if (S.sea > 0.3 && h < 1.2 && V > 30 && this.slamT <= 0) {
+        this.slamT = 1.6 + Math.random() * 0.9;
+        this.vel.y += 1.5 + 2.5 * S.sea;
+        this.at.copy(_p);
+        this.atVy = vy;
+        this.events.push('slam');
+      }
+    }
     // heavy turns out of the cushion burn speed
     D += m * Math.abs(this.yawRate) * V * 0.12 * (1 - ck);
     const T = C.thrust * this.spool;
