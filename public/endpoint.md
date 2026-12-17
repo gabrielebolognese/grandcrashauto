@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1168 · 2026-12-17
+Endpoint version: 1169 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15343,6 +15343,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1169 · 2026-12-17:** A burning FPSO or shuttle tanker on an oil field now spills burning crude that grows the burning sea. Try: wildcat nearest; wildcat sea 300
 
 - **v1168 · 2026-12-17:** The Sea Tube's glass gallery now looks out on kelp forests, circling fish schools (they scatter when the glass breaks), a sunken freighter you can blow up, god-rays, and a whale that glides over the roof every ~90 s; a 🌊 FLOOD chip counts how many seconds the water is behind you. Try: tube go gallery.
 

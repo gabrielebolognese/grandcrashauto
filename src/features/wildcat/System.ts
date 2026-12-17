@@ -131,6 +131,22 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
         if (s.startsWith('wildcat.')) return;
         this.onSpark(e.input.position, e.input.radius, e.input.kind === 'explosion');
       }),
+      // a burning FPSO / shuttle tanker spills burning crude: it feeds the field's sea
+      ev.on('shipFire', (e) => {
+        for (const s of this.sites.values()) {
+          const L = s.life;
+          if (!L || (e.shipId !== L.fpso && e.shipId !== L.tanker)) continue;
+          const f = s.f;
+          const o = this.ctx.origin.offset;
+          if (f.seaR < 80) {
+            f.seaAx = e.position.x + o.x;
+            f.seaAz = e.position.z + o.z;
+            f.seaR = 80;
+          }
+          f.seaBurn = 1;
+          this.seaFeedT.set(f.id, 60);
+        }
+      }),
       ev.on('originShift', () => {
         this.tuftT = 0;
         this.glowVersion = -1;
@@ -722,7 +738,7 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
     if (fed > 0) this.seaFeedT.set(f.id, fed - dt);
     if (f.seaR <= 0) return;
     if (f.seaFed || fed > 0) {
-      if (f.state === 'fire') f.seaR = Math.min(WC.seaMax, f.seaR + WC.seaGrow * dt);
+      if (f.state === 'fire' || fed > 0) f.seaR = Math.min(WC.seaMax, f.seaR + WC.seaGrow * (f.state === 'fire' ? 1 : 0.5) * dt);
       f.seaBurn = Math.min(1, f.seaBurn + dt * 0.5);
     } else {
       f.seaBurn -= dt / WC.seaBurnOut;

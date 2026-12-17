@@ -1385,6 +1385,51 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     9 / 16, flak σ, bomber HP 260 vs dmg 34 / 95 vs fighterDmg 16, glare (max 0.7 now), rope slice rate, lamp drum,
     balloon envelope 7 m, the fighters' pass geometry (run from 700 m, break 2.5–4 s).
 
+- **T7-N08 WILDCAT oil fields** (feature `src/features/wildcat/`, slot postVehicle order 16, ids T7-N08;
+  `ctx.features.wildcat` = WildcatSystem / WildcatApi). Never seen in a browser (one smoke boot: no errors).
+  - `Fields.ts` FieldIndex: field 1 = spiral search around (0, 350 + 7000) for depth 60–300 (sync, boot); then one
+    candidate per 12 km cell, checked on ctx.tasks (depth, `oceanDistanceAbs` > 3 km, lanes via
+    `shippingInRectSteps` ±1 km). Records ABSOLUTE, mutable state on the record (a burning field keeps burning while
+    not built). `scan` every 2 s (±2 cells), realise ≤ 8 km (2, phones 1), drop > 9.5 km; `ensure()` pins 15 s.
+  - `Rig.ts` + `rigGeometry.ts` (own GeoBuilder: flat vc boxes / beams / lattices): root (scene child, origin shifts it;
+    `place()` re-derives it from ABSOLUTE on originShift too) → pivot (topple hinge) → body. Legs: lower (seabed →
+    buckle line `hinge` 44 m down) 12 instances, upper main 4 (on body), upper wellheads 8. Modules 0 C drilling
+    (wellbay + flare boom), 1 B process (+ bridges + crane pedestal), 2 A quarters + helideck. Derrick, crane (slews),
+    lights (emissive.neon, night only), flare flame (shared `flameMaterial`, bent by `env.wind`). ~10 task slices.
+    Colliders: `colliders.addStatic('wildcat')` main (removed at topple) + wellheads. D01 parts in damage points
+    (legs 1600, wellbay 320, flare 260, derrick 500, decks 1200 / quarters 700): the spec's 1.2e6-style hp would never
+    break with X01 dp (rocket 160): DECISION.
+  - System.ts: gas phase (plume = segment source→downwind centre, r 15 + 22 t ≤ 180; sparks = `explosion` / `blast` /
+    `damage.hit` inside, the flare tip, a burning sea, 4–8 s) → `vce()` (fx.blast huge sourceRef field so the rig's own
+    parts skip it, 7 fireballs, flash, slow-mo < 2 km, DOM orange flash `.wildcat-flash`, sky planes + player plane /
+    heli damage) → fire column (ShaderMaterial cone on rig.root at the wellbay, drops pool, F10 smoke plume, D01 fire
+    ticks, column hits at 2 Hz) → sea (disc ShaderMaterial, noOriginShift, ABSOLUTE centre, grows 2 m/s while fed,
+    burns out 90 s; tufts relaid at 2 Hz around the camera; ships inside → `sink.fire`, once per ship id).
+    `quietT` = our own blasts never snuff our own column (the VCE centre can sit within 15 m of the base).
+    Snuff = explosion / blast radius ≥ 12 within 15 + 0.15 r of the wellbay. A snuffed well with wellOpen → 'gas' again
+    with no auto timer / flare (only a NEW spark).
+  - `Topple.ts`: kinematic deck body (mainBoxes), crates = D01 debris, derrick tears at 12°, impact at 55°: slow-mo,
+    splashes, F02 shockwave (`features.shockwave.spawn`), `ships.applyWave` ×3, D01 'flood', 3 scripted wreck pieces
+    (attach() the module meshes into groups, sink 60–120 s, fire trails). ToppleCam = F03 override 'wildcat.topple'.
+  - `Pipeline.ts`: traced toward (0, 0) every 50 m until depth < 3 (≤ 300 pts), merged beams, visible only with the
+    camera under water / mode 'sub'. 6 D01 valves → `rupture(vi)` → boiling sea (froth disc + bubble puffs).
+    **ShipFloat hook**: `FLOAT_HOOKS.aerated(x, z)` (ShipFloat.ts, multiplies the shell buoyancy; set by wildcat's
+    create); rail ships inside are `cripple()`d so they go free and sink.
+  - `Life.ts`: FPSO (`fpso` ShipTypeId, design `models/designs/fpso.ts`, `isMoored()` keeps it out of the lineup;
+    tables: SHIP_SPECS, SHIP_DRIVE, HORN_HZ, BREAK_INTO 3, DESIGNS, alias) + shuttle tanker anchored astern + hose Line
+    (snaps > rest + 80 m → slick / fuelFire), 2 trawlers anchored (NOT circling: no circling helm in SH02; follow-up),
+    a P05 'heli.atlas' spawned through the registry spawnable on the helideck once the deck colliders exist (< 420 m),
+    12 crew (avatar group) wander, run to the lifeboat stations at the first explosion and vanish there.
+    `shipFire` on the FPSO / tanker feeds the sea 60 s.
+  - Controls: `wildcat.well` keys IntlBackslash (`<`, Italian keyboard) + NumpadMultiply (KeyY is Become's in every
+    mode), `wildcat.wellPad` SPECIAL3 only in car / foot / heli (every other mode has an UNGATED SPECIAL3), context
+    button WELL ⚠. God Chaos ▸ Oil field (9), places wildcat.field / wildcat.night (`teleport.arrived` id → setTime 23),
+    map markers `wildcat.fields` (kind 'vehicle', ref = FieldRec) + actions wildcat.fly / wildcat.blow, command
+    `wildcat` (aliases oilfield, rig), views.ts WildcatCam (`wildcat view`), agent state `wildcat`.
+  - Not built (follow-ups): circling supply boats, the coast ↔ pad heli shuttle every 4 min, SH03 slicks joining the
+    disc, X04 fuel charges growing it, swimmers / real lifeboat launches, `perf.prewarm` key 'wildcat' (emitted, no
+    owner), per-field draw budget not audited (≈ 12 draws + ships).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

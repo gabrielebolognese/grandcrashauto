@@ -195,7 +195,7 @@ export function glowMaterial(): THREE.ShaderMaterial {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float flick = 0.85 + 0.15 * sin(uTime * 7.0 + position.x * 0.01);
         vF = flick;
-        gl_PointSize = clamp(aSize * 9000.0 / max(1.0, -mv.z), 2.0, 40.0) * flick;
+        gl_PointSize = aSize <= 0.0 ? 0.0 : clamp(aSize * 9000.0 / max(1.0, -mv.z), 2.0, 40.0) * flick;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
