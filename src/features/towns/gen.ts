@@ -6,6 +6,7 @@ import { nearHome, parseIJ, type EdgeRef } from '../../highway/net/lattice';
 import { K_ROAD, getRoute, halfPavedAt, peekRoute, type EdgeRoute } from '../../highway/net/route';
 import { H, checkSeed, onSeedChange } from '../../highway/net/terrainSample';
 import { TOWN_HOOK } from '../../highway/net/townHook';
+import { nearTableObstacle } from '../../highway/net/tableObstacles';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { newBiomeMix, ringAt, sampleBiome } from '../../terrain/gen/field';
 import { lakeLevelAt } from '../../terrain/gen/height';
@@ -761,6 +762,7 @@ function buildLayout(site: TownSite, r: EdgeRoute): TownLayout | null {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const rc: Rect = { x, z, hw: w / 2, hd: d / 2, c, s };
     for (const q of rects) if (rectOverlap(rc, q, 1.2)) return null;
+    if (nearTableObstacle(x, z, Math.max(w, d) * 0.71 + 6)) return null; // ASK-T4 (B21): no house inside a chair leg
     if (checkRoad) {
       // corners stay off the road (curves): hp + parking + 1 m
       for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {

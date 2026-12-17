@@ -7,6 +7,7 @@ import {
   type EdgeDesc, type EdgeEnd, type EdgeRef, type MNode,
 } from './lattice';
 import { len2 } from '../../core/math';
+import { TABLE_CLEAR, nearTableObstacle } from './tableObstacles';
 
 /**
  * R01 · Country roads (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -125,6 +126,7 @@ function buildCNode(key: string, seed: number): MNode | null {
         }
       }
       if (!ok || !dryLand(px, pz, minSea) || insideAirportPad(px, pz, 260)) continue;
+      if (nearTableObstacle(px, pz, TABLE_CLEAR + 160)) continue; // ASK-T4 (B21): keep junctions off the table furniture
       best = v;
       bx = px;
       bz = pz;

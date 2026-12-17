@@ -1016,3 +1016,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (herd of 1, `Herd.loose` until it lands: `landLoose` re-centres cx/cz in standUp / tumble landing / standAll; the
   ground grid doesn't chase it while falling, gridAt falls back to direct samples). `herdPos(id, out)` follows it.
   Command `animals rain <species> [n] [high H] [here|ahead D|at …]`. T7 switches Cargo.ts dropCow (TODO(C05)) itself.
+- **ASK-T4 B21 table-furniture avoidance**: `src/highway/net/tableObstacles.ts` (PURE): per 6 km roomsets cell,
+  same acceptance as the live module (`furniture.ts accept`: table + 8 points on a 2.7 km ring pure B21), gated by one
+  biome sample at the cell centre (B21-dominant) before `roomSet()`; discs = 4 legs (r 57) + floor groups (!onTable,
+  not 'table'). `tableObstaclesInRect` (plan.ts: DP cost 4000 inside r + TABLE_CLEAR 45 inflated by half a station,
+  lateral step widened up to 32 (minor) / 44 m so a 420 m clock can be passed, scale loop prefers a CLEAR fairing
+  scale over the design radius) and `nearTableObstacle` (lattice/country junction candidates, pads 265 / 205 m; town
+  `addLot`). Off switch `CONFIG.highway.tableAvoid`. Rugs ignored. Untested in a browser (user rule). If a B21 node
+  loses all 25 candidates it simply disappears (rescue edges), like a water node.

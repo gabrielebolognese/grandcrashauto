@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { hash32 } from '../../core/rng';
 import { H, checkSeed, coastXAt, coastZAt, dryLand, lakeAt, onSeedChange, seaDist } from './terrainSample';
 import { len2 } from '../../core/math';
+import { TABLE_CLEAR, nearTableObstacle } from './tableObstacles';
 
 /**
  * Macro network topology (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -243,6 +244,7 @@ function buildNode(key: string, seed: number): MNode | null {
       const v = h + 0.05 * len2(a, b) * (R / 2);
       // never in (or right by) the sea, a lake, a river, the city or the home airport
       if (v >= best || h < 2 || nearHome(px, pz, clear) || !dryLand(px, pz, minSea)) continue;
+      if (nearTableObstacle(px, pz, TABLE_CLEAR + 220)) continue; // ASK-T4 (B21): never under a chair / beside a table leg
       best = v;
       bx = px;
       bz = pz;

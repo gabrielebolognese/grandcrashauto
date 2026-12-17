@@ -4,6 +4,7 @@ import { cfg, isMinor, type EdgeDesc } from './lattice';
 import { H, lakeAt } from './terrainSample';
 import { insideAirportPad } from '../../features/airports/gen';
 import { len2 } from '../../core/math';
+import { TABLE_CLEAR, tableObstaclesInRect } from './tableObstacles';
 
 /**
  * Plan (x/z centreline) of one macro edge — PURE, worker-safe, ABSOLUTE coordinates.
@@ -192,7 +193,35 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   // ── 2nd-order DP over lateral offsets (state = offset, previous step) ──
   const K = Math.max(2, Math.round(Lb / (minor ? 110 : 200)));
   const Mh = 22, M = 2 * Mh + 1, T = 3, NS = 2 * T + 1;
-  const step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
+  let step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
+  // ASK-T4 (B21): giant's-table floor furniture near the base path → hard DP cost (discs inflated by half a station
+  // so no station-to-station chord cuts one) and a lateral search wide enough to swing around a 420 m clock
+  const obst: number[] = [];
+  let obMax = 0;
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway) {
+    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+    for (let k = 0; k < nb; k++) {
+      const bx = base[3 * k], bz = base[3 * k + 1];
+      if (bx < bx0) bx0 = bx;
+      if (bx > bx1) bx1 = bx;
+      if (bz < bz0) bz0 = bz;
+      if (bz > bz1) bz1 = bz;
+    }
+    const pad = Mh * (minor ? 32 : 44) + TABLE_CLEAR + 100;
+    obMax = tableObstaclesInRect(bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad, obst);
+    if (obMax > 0) {
+      const half = Lb / K / 2;
+      for (let q = 0; q < obst.length; q += 3) obst[q + 2] = Math.sqrt((obst[q + 2] + TABLE_CLEAR) ** 2 + half * half);
+      step = Math.max(step, Math.min(minor ? 32 : 44, (obMax + TABLE_CLEAR + half + 80) / (Mh - 3)));
+    }
+  }
+  const obstCost = (px: number, pz: number): number => {
+    for (let q = 0; q < obst.length; q += 3) {
+      const dx = obst[q] - px, dz = obst[q + 1] - pz, r = obst[q + 2];
+      if (dx * dx + dz * dz < r * r) return 4000;
+    }
+    return 0;
+  };
   const gradeTol = minor ? 0.08 : 0.045;
   const offs = new Float64Array(K + 1);
   // (R01-b: a Narrows crossing stays dead straight along the strait's axis — no lateral search)
@@ -230,6 +259,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
         }
         if (inForbidden(px, pz)) c += 1e5;
         if (avoid) c += avoid(px, pz);
+        if (obMax > 0) c += obstCost(px, pz);
         c += 0.25 * (o / 100) * (o / 100);
         nodeC[k * M + m] = c;
       }
@@ -322,10 +352,24 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   yield;
   // ── build, fair, verify (scale offsets down on failure) ──
   let result: { P: Float64Array; m: number; h: number; worst: number; windows: number } | null = null;
+  // ASK-T4 (B21): with furniture around, the first CLEAR scale that meets the design radius wins; else the first
+  // clear one (a tighter curve beats driving into a book stack); else the usual pick
+  let clearFallback: ReturnType<typeof buildAndFair> | null = null;
   for (const scale of [1, 0.55, 0.25, 0]) {
-    result = buildAndFair(d, rng, baseAt, Lb, offs, K, scale, lA, lB);
-    if (planDebug.on) planDebug.log.push(d.ref.key + " scale " + scale + " R " + (1 / result.worst).toFixed(0) + " Lb " + Lb.toFixed(0) + " K " + K);
-    if (result.worst <= 1 / R || scale === 0) break;
+    const res = buildAndFair(d, rng, baseAt, Lb, offs, K, scale, lA, lB);
+    result = res;
+    if (planDebug.on) planDebug.log.push(d.ref.key + " scale " + scale + " R " + (1 / res.worst).toFixed(0) + " Lb " + Lb.toFixed(0) + " K " + K);
+    if (obMax > 0) {
+      const clear = !polyHitsTable(res.P, res.m, obst, Lb / K / 2);
+      if (clear && !clearFallback) clearFallback = res;
+      if (res.worst <= 1 / R && clear) break;
+      if (scale === 0) result = clearFallback ?? res;
+      else {
+        yield;
+        continue;
+      }
+    }
+    if (res.worst <= 1 / R || scale === 0) break;
     yield;
   }
   const { P, m, h } = result!;
@@ -399,6 +443,20 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
     }
   }
   return { x, z, tx, tz, n, ds, L, minRadius: result!.worst > 0 ? 1 / result!.worst : Infinity, windows: result!.windows };
+}
+
+/** ASK-T4 (B21): does the control polygon come within the (un-inflated) clearance disc of any obstacle? */
+function polyHitsTable(P: Float64Array, m: number, obst: number[], half: number): boolean {
+  for (let q = 0; q < obst.length; q += 3) {
+    // obst radii carry the station inflation: take it back out (r = sqrt(R² + half²))
+    const R0 = Math.sqrt(Math.max(0, obst[q + 2] * obst[q + 2] - half * half)) - TABLE_CLEAR * 0.4;
+    const ox = obst[q], oz = obst[q + 1], r2 = R0 * R0;
+    for (let k = 0; k <= m; k++) {
+      const dx = P[2 * k] - ox, dz = P[2 * k + 1] - oz;
+      if (dx * dx + dz * dz < r2) return true;
+    }
+  }
+  return false;
 }
 
 function buildAndFair(

@@ -2223,6 +2223,7 @@ export const CONFIG = {
   // ───────────────────────────── highway network (owner: src/highway) ──────────
   // Pure generation (src/highway/net, also run inside terrain workers) reads the network block in ABSOLUTE coords.
   highway: {
+    tableAvoid: true as boolean, // ASK-T4 (B21): roads + junctions keep off the giant's-table floor furniture (net/tableObstacles.ts)
     cell: 4000, // m macro lattice cell: one junction node per cell → branches ≥ 3 km apart
     rowZ0: 1300, // lattice row j centre z = rowZ0 − j·cell (row 1 ≈ −2700: north of the city and the airport)
     jitter: 0.11, // node jitter (fraction of a cell)

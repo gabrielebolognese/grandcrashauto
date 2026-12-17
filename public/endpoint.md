@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 751 · 2026-12-17
+Endpoint version: 752 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5954,6 +5954,12 @@ junction, runs dead straight and flat through the tunnel and out the other side,
 wall instead of around it. Filmable: `teleport mega.wall-gate; car` then drive through the opening at speed with
 the 3 km wall towering over you.
 
+**Roads around the giant's table (B21).** On the Giant's-table floor, roads and their junctions swing around every
+piece of furniture standing on the floorboards (the table legs, chairs, book stacks, the floor lamp, toys, the domino
+line, the house of cards, the grandfather clock / teapot / book tower) and may pass UNDER the 1 km table top between
+its legs; town houses never stand inside a chair. Filmable: drive a tape road on the B21 floor and film it curving
+past a 400 m book stack, then running beneath the table.
+
 ### R02 · Biome road styles
 
 **Road styles**: roads change with the biome they cross (ice, crystal, candy, neon light-trails, bone, plank & chain,
@@ -9957,6 +9963,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v752 · 2026-12-17:** On the Giant's-table floor (B21) roads and junctions now swing around the table legs, chairs, book stacks, lamp, toys, dominoes and landmarks (and can pass under the table top); town houses never stand inside furniture. Teleport to a giant's table and follow a tape road.
 
 - **v751 · 2026-12-17:** Lane notes for the giant's table (no game change).
 
