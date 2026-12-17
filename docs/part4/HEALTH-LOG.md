@@ -20,6 +20,19 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 01:20 UTC · HEALTH-694 · main 2433e41 (endpoint v709) · YELLOW → fixed
+- Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 86–88 % CPU) ·
+  page errors 0 · overlay: 1 boot error (below) · static (`--since ca845b8`, 18 lands): no FAIL; WARN `rocket` = T5's
+  S12 groundwork helper (no index.ts yet), spur config change only widens, T5 S11 hook in Scatter.ts +33 lines.
+- Perf (smoke, medium, desktop / phone): 122 / 116 calls · 463k / 329k tris · 473 / 453 bodies · 431 / 421 MB heap ·
+  160 / 159 programs (desktop tris 381k → 463k, programs 148 → 160, heap 392 → 431 MB vs HEALTH-676).
+- Broke: S11 (T5) registered `power` = a built-in agent word (the plane throttle synonym): boot overlay on every load
+  and the whole `power …` wind-farm command was dead (the built-in ran). Repro: any `?debug` load.
+- Action: fixed (T1 hook in src/features/power/index.ts): `override: true` + `power 80|+10|max|full|idle` forwards to
+  `throttle` (fragment documents it). health.mjs now FAILs a command / alias named like a built-in agent word without
+  override (static missed this class).
+- Watch: desktop triangles 463k and programs 160 rising (Z03 / Z02), heap 431 MB; S12 rocket site when it lands.
+
 ## 2026-12-17 00:55 UTC · HEALTH-676 · main ca845b8 (endpoint v691) · YELLOW → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone: both reach `driving`, screenshots starved (machine 95–97 % CPU,
   0.8–3.4 GB free: not a game bug) · overlay: 4 registry boot errors (below) · static: 7 FAIL → 0 after the fixes.

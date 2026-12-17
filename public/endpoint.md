@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 715 · 2026-12-17
+Endpoint version: 716 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6812,6 +6812,7 @@ starts a line collapse; at night the town it fed goes dark.
 - `power` → nearest wind farm (`windfarm-<key>`, name, offshore?, distance, direction; built farms and turbines
   standing), nearest power line (id, distance, direction), pylons / turbines standing near you, pylons / turbines down,
   rotors sheared, the longest domino, wreck bodies, cables whipping, towns dark.
+- `power 80` / `power +10` / `power max|idle` (in a plane) → the plane throttle, same as `throttle …`.
 - `power go farm [name|windfarm-<key>] [air]` → 900 m out from a wind farm, facing it (offshore farms: 160 m up).
 - `power go line [air]` → 300 m beside the nearest pylon line, facing it (ground: drive at it; `air`: 250 m up).
 - `power break pylon [nearest]` → the nearest pylon (≤ 2.5 km) falls away from you and starts the domino (p 0.9).
@@ -9488,6 +9489,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v716 · 2026-12-17:** The boot error about "power" is gone: `power` runs the wind-farm / pylon command again (power break pylon nearest, power watch), and in a plane `power 80` / `power max` still sets the throttle.
 
 - **v715 · 2026-12-17:** Fix: destroyed / streamed-out structures (bridges etc.) are no longer kept alive by the damage system's scratch lists after a blast or query; no gameplay change.
 

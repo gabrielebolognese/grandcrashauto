@@ -162,8 +162,10 @@ function report(ctx: GameContext): string {
 }
 
 function cmd(args: string[], _raw: string, ctx: GameContext): string {
-  if (!sys) return 'error: power is off (?no=power)';
   const a0 = (args[0] ?? '').toLowerCase();
+  // T1 hook (HEALTH-694): 'power' is also the built-in plane throttle word (power 80 / +10 / max / idle): forward those
+  if (/^[+-]?\d/.test(a0) || a0 === 'max' || a0 === 'full' || a0 === 'idle') return ctx.commands.exec(`throttle ${args.join(' ')}`);
+  if (!sys) return 'error: power is off (?no=power)';
   const a1 = (args[1] ?? '').toLowerCase();
   switch (a0) {
     case '':
@@ -202,7 +204,7 @@ registerAgentCommand(
   'power · nearest power line, pylons / turbines standing and down, towns dark · power break pylon [nearest] (it falls, its cables snap and drag the line down: ~8 pylons) · ' +
     'power break turbine (folds, blades fly) · power clip (shear the nearest rotor off) · power watch [s] (camera follows the falling line) · power go line [air] (300 m beside a pylon line) · ' +
     'power go farm [name|windfarm-<key>] [air] (a wind farm, 900 m out; offshore ones in the air) · power reset (everything stands again, towns relit)',
-  { feature: NAME, aliases: ['pylons', 'turbines'] },
+  { feature: NAME, aliases: ['pylons', 'turbines'], override: true }, // T1 hook (HEALTH-694): replaces the built-in plane 'power' (= throttle), forwarded above
 );
 
 registerTargetProvider((words, ctx) => {

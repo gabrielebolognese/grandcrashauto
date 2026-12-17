@@ -117,6 +117,13 @@ for (const [f, s] of texts) {
   }
 }
 for (const d of cmdDupes) fail(`command name registered twice (boot error on every load): ${d}`);
+// HEALTH-694: a name / alias equal to a built-in agent word (Agent.ts BUILTIN_COMMANDS) without override = boot error too
+const agentSrc = texts.find(([f]) => f === 'src/agent/Agent.ts')?.[1] ?? '';
+const builtinBlock = /const BUILTIN_COMMANDS = new Set\(\[([\s\S]*?)\]\)/.exec(agentSrc);
+const builtins = new Set(builtinBlock ? [...builtinBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : []);
+if (!builtins.size) warn('built-in agent words not found in src/agent/Agent.ts (BUILTIN_COMMANDS): shadow check skipped');
+const shadowed = [...names].filter(([n, { f, override }]) => builtins.has(n) && !override && !f.includes('featureTest'));
+for (const [n, { f }] of shadowed) fail(`command "${n}" (${f}) is a built-in agent word without override: true (boot error on every load)`);
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const docs = ep + '\n' + body; // fragments count: land.mjs compiles them into §13
 const undoc = [...names].filter(([n, { f }]) => !/featureTest|z03Test/.test(f) && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
