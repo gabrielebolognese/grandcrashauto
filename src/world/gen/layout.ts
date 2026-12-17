@@ -53,6 +53,8 @@ export const HUB_CELLS = { i0: 7, i1: 8, j0: 3, j1: 3 };
 export const PLAZA_CELL = { i: 4, j: 3 };
 /** T5-N02: the Vertigo helix car park's block (downtown edge, east of the towers): no buildings, paved. */
 export const VERTIGO_CELL = { i: 6, j: 2 };
+/** T5-N05: the Galleria megamall lot (merged cells, no inner streets; built by features/mall), beside Vertigo. */
+export const MALL_CELLS = { i0: 7, i1: 8, j0: 0, j1: 2 };
 
 // ── coast ──
 export const SEA_WALL_Z = 300; // promenade ends / wall centre

@@ -84,10 +84,10 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   const NX = L.X_LINES.length, NZ = L.Z_LINES.length;
   const internal = (c: { i0: number; i1: number; j0: number; j1: number }, axis: 'x' | 'z', line: number, cell: number) =>
     axis === 'x' ? line > c.i0 && line <= c.i1 && cell >= c.j0 && cell <= c.j1 : line > c.j0 && line <= c.j1 && cell >= c.i0 && cell <= c.i1;
-  const segX = (i: number, j: number) => j >= 0 && j < NZ - 1 && !internal(L.PARK_CELLS, 'x', i, j) && !internal(L.HUB_CELLS, 'x', i, j);
+  const segX = (i: number, j: number) => j >= 0 && j < NZ - 1 && !internal(L.PARK_CELLS, 'x', i, j) && !internal(L.HUB_CELLS, 'x', i, j) && !internal(L.MALL_CELLS, 'x', i, j);
   const segZ = (j: number, i: number) => {
     if (j === L.BEACH_LINE && (i === -1 || i === NX - 1)) return true; // beach boulevard extensions
-    return i >= 0 && i < NX - 1 && !internal(L.PARK_CELLS, 'z', j, i) && !internal(L.HUB_CELLS, 'z', j, i);
+    return i >= 0 && i < NX - 1 && !internal(L.PARK_CELLS, 'z', j, i) && !internal(L.HUB_CELLS, 'z', j, i) && !internal(L.MALL_CELLS, 'z', j, i);
   };
 
   const grid: (GridNode | null)[][] = [];
@@ -276,6 +276,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     if (inC(L.HUB_CELLS)) return 'hub';
     if (i === L.PLAZA_CELL.i && j === L.PLAZA_CELL.j) return 'plaza';
     if (i === L.VERTIGO_CELL.i && j === L.VERTIGO_CELL.j) return 'none'; // T5-N02: Vertigo stands here (features/parking)
+    if (inC(L.MALL_CELLS)) return 'none'; // T5-N05: the Galleria stands here (features/mall)
     if (j === 7) return 'hotel';
     if (j === 6) return i >= 2 && i <= 6 ? 'mixed' : 'house';
     if (i >= 3 && i <= 5) return j === 0 ? 'midrise' : 'tower';
@@ -292,7 +293,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   for (let j = 0; j < NZ - 1; j++)
     for (let i = 0; i < NX - 1; i++) {
       let c = { i0: i, i1: i, j0: j, j1: j };
-      for (const m of [L.PARK_CELLS, L.HUB_CELLS]) {
+      for (const m of [L.PARK_CELLS, L.HUB_CELLS, L.MALL_CELLS]) {
         if (i >= m.i0 && i <= m.i1 && j >= m.j0 && j <= m.j1) c = m;
       }
       if (c.i0 !== i || c.j0 !== j) continue;
@@ -448,11 +449,16 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
   }
   // T5-N02: keep street furniture off the Vertigo helix footprint (the car park is built by features/parking)
   {
-    const v = blockIslands.find((b) => b.block === 'none');
+    const vx = (L.X_LINES[L.VERTIGO_CELL.i] + L.X_LINES[L.VERTIGO_CELL.i + 1]) / 2, vz = (L.Z_LINES[L.VERTIGO_CELL.j] + L.Z_LINES[L.VERTIGO_CELL.j + 1]) / 2;
+    const v = blockIslands.find((b) => b.block === 'none' && vx > b.minX && vx < b.maxX && vz > b.minZ && vz < b.maxZ);
     if (v) {
       const cx = (v.minX + v.maxX) / 2, cz = (v.minZ + v.maxZ) / 2;
       for (let z = -27; z <= 27; z += 6) for (let x = -27; x <= 27; x += 6) if (x * x + z * z < 29 * 29) ctx.space.add(cx + x, cz + z, 4.5);
     }
+    // T5-N05: the Galleria lot (features/mall) keeps its sidewalk furniture, nothing inside
+    const mc = L.MALL_CELLS;
+    const m0x = L.X_LINES[mc.i0] + 9, m1x = L.X_LINES[mc.i1 + 1] - 9, m0z = L.Z_LINES[mc.j0] + 9, m1z = L.Z_LINES[mc.j1 + 1] - 9;
+    for (let z = m0z + 3; z <= m1z; z += 6) for (let x = m0x + 3; x <= m1x; x += 6) ctx.space.add(x, z, 4.5);
   }
   stuntRamps(ctx);
   concertGrounds(ctx);
