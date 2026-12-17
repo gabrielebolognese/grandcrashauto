@@ -8,6 +8,7 @@ import { len2 } from '../../core/math';
 import { BIOLUM_UNIFORMS, GLSL_BIOLUM } from './biolum';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { GLSL_SEA_ICE, SEA_ICE_UNIFORMS, leadsTexture, updateSeaIceOrigin } from './seaIce';
+import { OCEAN_HOLE } from '../../features/maw/hooks'; // T4 hook (T4-N02)
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -255,6 +256,7 @@ uniform vec4 uDepthParams; // shallowDepth, deepDepth, clearDepth, foamWidth
 uniform vec4 uOcean;       // hazeDist, fadeStart, fadeEnd, glitter
 uniform vec2 uOrgMod;      // floating origin mod 1024 (texture continuity)
 uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, intensity
+uniform vec4 uMawHole;     // T4 hook (T4-N02): x, z (local), radius, on: the Maw's funnel mesh draws the water there
 uniform vec3 uWaterGlow;   // O01 · liquid light: camera biome's shallow colour × water.glow (linear; × night here)
 ${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
@@ -272,6 +274,7 @@ void main() {
   float sb = seabedDepth(xz);
   float depth = sb - dipAt(xz) + riseAt(xz, sb);
   if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
+  if (uMawHole.w > 0.0 && dot(xz - uMawHole.xy, xz - uMawHole.xy) < uMawHole.z * uMawHole.z) discard; // T4 hook (T4-N02)
   // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
   vec3 si = vec3(1.0, 0.0, 0.0);
   float iceK = 0.0;
@@ -672,6 +675,7 @@ export class Ocean {
         uRise: { value: this.noRise },
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uWaterGlow: { value: new THREE.Color(0, 0, 0) },
+        uMawHole: { value: OCEAN_HOLE }, // T4 hook (T4-N02): the Maw's funnel (shared by the far material)
         uGlowRip: WATER_RIPPLES,
         ...SEA_ICE_UNIFORMS, // B08 (shared objects: the far material spreads the same ones)
         ...BIOLUM_UNIFORMS, // F18
