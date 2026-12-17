@@ -418,6 +418,11 @@ export interface BiomeInput {
   particles?: { kind: ParticleKind; density: number; color?: Hex; nightOnly?: boolean };
   /** Odds per weather kind (+ G10 kinds); default `CONFIG.env.weather.weights`. */
   weather?: Record<string, number>;
+  /**
+   * B06-b: a daily afternoon storm (auto weather while this biome dominates the camera): thunderheads build from
+   * `build` h, a storm from ~`peak` h until `clear` h, then it rains out over 1.5 h; `chance` = share of days.
+   */
+  stormHours?: { build: number; peak: number; clear: number; chance: number };
   /** F11 / F14. */
   ambience?: { bed: string[]; birds: number; insects: number; night: string; wind: number; hum?: number; music: string };
   /** F01. */

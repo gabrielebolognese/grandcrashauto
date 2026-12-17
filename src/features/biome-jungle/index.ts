@@ -25,6 +25,8 @@ import { weaponDef } from '../weapons/registry';
 import { CFG } from './config';
 import { StoneBalls } from './balls';
 import { JungleFalls, type FallsRt } from './falls';
+import { FarFalls } from './farfalls';
+import { Lianas } from './lianas';
 import { ParrotFlock } from './parrots';
 import { JungleTemple, type TempleHooks } from './temple';
 import type { DamageInput } from '../damage/types';
@@ -67,6 +69,10 @@ class Jungle implements FeatureSystem {
   readonly structures: SiteStreamer<JRef>;
   /** B06 waterfalls (falls.ts). */
   readonly falls: JungleFalls;
+  /** B06-b Thunder Falls on the horizon (farfalls.ts). */
+  readonly farFalls: FarFalls;
+  /** B06-b vines between the canopy trees (lianas.ts). */
+  readonly lianas: Lianas;
   private offs: (() => void)[] = [];
   private nearT = 0;
   /** The jungle is within reach of the focus (checked every second). */
@@ -132,6 +138,8 @@ class Jungle implements FeatureSystem {
     };
     this.structures = new SiteStreamer(ctx, source);
     this.falls = new JungleFalls(ctx);
+    this.farFalls = new FarFalls(ctx, this.falls);
+    this.lianas = new Lianas(ctx);
     this.balls = new StoneBalls(ctx);
     this.parrots = new ParrotFlock(ctx);
   }
@@ -149,6 +157,7 @@ class Jungle implements FeatureSystem {
         this.structures.shift(delta.x, delta.z);
         this.balls.shift(delta.x, delta.z);
         this.parrots.shift(delta.x, delta.z);
+        this.lianas.shift(delta.x, delta.z);
         this.ring.x -= delta.x;
         this.ring.z -= delta.z;
       }),
@@ -159,6 +168,7 @@ class Jungle implements FeatureSystem {
         if (e.near) return; // a partial restore (one chain site) is not ours
         this.structures.restore();
         this.balls.clear();
+        this.lianas.restore();
       }),
       ev.on('weaponFired', (e) => {
         if (!this.structures.live.size) return;
@@ -195,6 +205,16 @@ class Jungle implements FeatureSystem {
       this.falls.update(dt, this.isNear);
     } catch (err) {
       reportError('[jungle] falls', err);
+    }
+    try {
+      this.farFalls.update(dt);
+    } catch (err) {
+      reportError('[jungle] far falls', err);
+    }
+    try {
+      this.lianas.update(dt, this.isNear);
+    } catch (err) {
+      reportError('[jungle] lianas', err);
     }
     this.balls.update(dt);
     this.parrots.update(dt);
@@ -263,6 +283,7 @@ class Jungle implements FeatureSystem {
       this.structures.forEachBuilt(this.hitEach);
       this.hitIn = null;
     }
+    if (input.kind === 'explosion' && this.isNear) this.lianas.blast(input.position, Math.max(6, input.radius * 1.3));
     const B = CFG.burst;
     if (input.kind !== 'explosion' || input.radius < B.minRadius || this.burstCd > 0 || surface === 'water' || !this.isNear) return;
     const p = input.position;
@@ -442,6 +463,8 @@ class Jungle implements FeatureSystem {
     this.offs.length = 0;
     this.structures.dispose();
     this.falls.dispose();
+    this.farFalls.dispose();
+    this.lianas.dispose();
     this.balls.dispose();
     this.parrots.dispose();
     this.findingT = null;
@@ -837,7 +860,7 @@ registerAgentCommand(
     const S = sys;
     if (!S) return 'error: the jungle module is not running';
     const sub = (args[0] ?? 'list').toLowerCase();
-    if (sub === 'stats') return `🌊 falls: ${JSON.stringify(S.falls.stats)} · roar ${S.falls.nearest ? Math.round(S.falls.nearest.d) + ' m' : 'off'}`;
+    if (sub === 'stats') return `🌊 falls: ${JSON.stringify(S.falls.stats)} · far (horizon) ${JSON.stringify(S.farFalls.stats)} · roar ${S.falls.nearest ? Math.round(S.falls.nearest.d) + ' m' : 'off'}`;
     if (sub === 'list' || sub === 'ls') {
       const o = jungleOrigin(ctx);
       if (!o) return 'error: no jungle found (biome go jungle)';
@@ -948,6 +971,64 @@ registerAgentState(NAME, () => {
   };
 });
 
+// ─────────────────────────────── B06-b · lianas + the afternoon storm ───────────────────────────────
+
+registerAgentCommand(
+  'lianas',
+  (args, _raw, ctx) => {
+    if (!sys) return 'error: the jungle module is not running';
+    const S = sys;
+    const sub = (args[0] ?? '').toLowerCase();
+    const st = S.lianas.stats;
+    if (sub === 'go' || sub === 'drive') {
+      const p = playerAbs(ctx);
+      if (!jungleDominant(p.x, p.z)) return 'error: no jungle under you: biome go jungle first, wait ~2 s for the vines, then lianas go';
+      const low = S.lianas.nearestLow(S.here());
+      if (!low) return 'error: no low vine strung around you yet (wait ~2 s near the canopy trees; low quality has no vines)';
+      const o = ctx.origin.offset;
+      const back = 40;
+      const x = low.x - low.uz * back + o.x;
+      const z = low.z + low.ux * back + o.z;
+      const heading = Math.round((((Math.atan2(low.uz, -low.ux) * 180) / Math.PI) % 360 + 360) % 360);
+      if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+      const res = ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} agl 0.6 heading ${heading}`);
+      if (res.startsWith('error')) return res;
+      return `🌿 a low liana hangs across the forest floor 40 m ahead (its lowest point ${Math.round(low.y - (ctx.world.groundHeightAt?.(low.x, low.z) ?? low.y))} m up): gas through it and it snaps · lianas snap = tear the nearest ones`;
+    }
+    if (sub === 'snap' || sub === 'cut' || sub === 'tear') {
+      const n = Math.max(1, Math.min(60, Number(args[1]) || 6));
+      const k = S.lianas.snapNear(S.here(), n);
+      return k ? `🌿 ${k} liana${k > 1 ? 's' : ''} snap and drop as hanging strands (Tab → World → Restore destruction regrows them)` : 'error: no intact liana around you (they hang between the canopy trees in the jungle; not on low quality)';
+    }
+    return `🌿 lianas: ${st.spans} vines strung between ${st.trees} canopy trees around you, ${st.strands} hanging strands, ${st.snapped} snapped this session · lianas go = drive at a low one · lianas snap [n]`;
+  },
+  'lianas [info|go|snap [n]] · B06-b vines strung between the jungle canopy trees (thin sagging spans just under the crowns, ~1 in 5 hangs low across the floor): info = counts around you · go = your car 40 m before the nearest low vine, facing it · snap = tear the n nearest (default 6). Anything fast through a vine (car, plane, hero) or a blast tears it: leaves burst, both halves drop as hanging strands',
+  { feature: NAME, aliases: ['vines'] },
+);
+
+registerAgentCommand(
+  'afternoon',
+  (args, _raw, ctx) => {
+    if (!sys) return 'error: the jungle module is not running';
+    const sub = (args[0] ?? '').toLowerCase();
+    if (sub === 'now' || sub === 'go' || sub === 'build') {
+      const p = playerAbs(ctx);
+      const pre = jungleDominant(p.x, p.z) ? '' : ctx.commands.exec('biome go jungle').split('\n')[0] + ' · ';
+      ctx.commands.exec('weather auto');
+      ctx.commands.exec(`time ${sub === 'build' ? '13:50' : '15:40'}`);
+      return `${pre}⛈️ ${sub === 'build' ? '13:50 in the jungle: in a few minutes thunderheads climb the sky (cloudy → overcast → rain → storm by ~16:00)' : '15:40 in the jungle: the thunderheads are towering, the storm breaks within a minute or two'} (auto weather; afternoon info = the cycle; most days, not all)`;
+    }
+    const c = ctx.env.stormCycle?.();
+    const h = ctx.env.clockHours ?? 0;
+    const hh = `${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+    if (!c) return `☀️ no afternoon storm cycle here (the jungle has one: storms build after 14:00) · now ${hh}`;
+    const ph = ['none right now', 'thunderheads BUILDING', 'STORM', 'clearing'][c.phase] ?? '?';
+    return `⛈️ afternoon storms here: build-up from ${c.build}:00, storm ~${Math.floor(c.peak)}:${c.peak % 1 ? '30' : '00'}–${Math.floor(c.clear)}:${c.clear % 1 ? '30' : '00'}, rain-out after · today: ${c.today ? 'yes' : 'a dry day'} · now ${hh}: ${ph} · weather ${ctx.env.weather?.kind ?? '?'}${ctx.settings.values.weather && ctx.settings.values.weather !== 'auto' ? ' (LOCKED: weather auto to let the cycle run)' : ''} · afternoon now | build`;
+  },
+  'afternoon [info|now|build] · B06-b the jungle\'s afternoon storm cycle (auto weather): from 14:00 the clouds climb a ladder (cloudy → overcast → light rain → heavy rain → storm by ~16:00), the storm holds until 18:30 and rains out by 20:00, on most days · info = today\'s cycle and phase · now = jungle (biome go jungle if needed) + 15:40 + weather auto (the storm breaks within ~2 min at the default day length) · build = 13:50 (watch it build)',
+  { feature: NAME, aliases: ['thunderheads'] },
+);
+
 // ─────────────────────────────── Teleport → places ───────────────────────────────
 
 registerPlace(
@@ -1014,6 +1095,9 @@ for (const it of [
   { id: 'canopy', label: 'Canopy burst (parrots + falling giants)', icon: '🦜', cmd: 'canopyburst' },
   { id: 'fallstop', label: 'Drive off the top of Thunder Falls', icon: '🚗', cmd: 'falls go top' },
   { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
+  { id: 'storm', label: 'Afternoon storm (jungle, 15:40)', icon: '⛈️', cmd: 'afternoon now' },
+  { id: 'liana', label: 'Drive through a low liana', icon: '🌿', cmd: 'lianas go' },
+  { id: 'lsnap', label: 'Snap the lianas around you', icon: '✂️', cmd: 'lianas snap 12' },
   { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },
   { id: 'drop', label: 'Blow the far gate of the rope bridge', icon: '💥', cmd: 'ropebridge drop' },
 ]) {
@@ -1061,4 +1145,18 @@ registerCodex({
     phone: 'No new buttons: ☰ GOD → Teleport → Places → Thunder Falls (or ☰ GOD → World → Jungle → Fly through Thunder Falls / Take the golden idol), then FIRE at the temple.',
   },
   tryIt: 'time 16:00; weather clear; falls go; fly viper agl 120 speed 160 target falls in 6; wait 12',
+});
+
+registerCodex({
+  id: 'B06-b',
+  title: 'Jungle extras: storms, lianas, Thunder Falls on the horizon',
+  pitch: 'Afternoon thunderheads, vines you can snap, a 400 m waterfall visible from 30 km.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys. In the jungle the sky builds up after 14:00 (auto weather): clouds → rain → a storm by ~16:00 that holds until 18:30. Lianas hang between the canopy trees: drive, fly or punch through one fast and it snaps; blasts tear them. Thunder Falls show on the horizon up to ~36 km away: fly toward the white streak. Tab → World → Jungle has the buttons.',
+    pad: 'No new buttons: GOD → World → Jungle → Afternoon storm / Drive through a low liana / Snap the lianas.',
+    phone: 'No new buttons: ☰ GOD → World → Jungle → Afternoon storm / Drive through a low liana / Snap the lianas.',
+  },
+  tryIt: 'afternoon now; wait 3; lianas go; wait 1; gas 6 0.6; wait 4',
 });

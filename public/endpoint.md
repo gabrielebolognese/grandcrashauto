@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 944 · 2026-12-17
+Endpoint version: 945 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -936,6 +936,36 @@ Filmable scenes:
 - **Sandstorm ghost town**: `weather sandstorm; ghosttown go; wait 4; gas; wait 12` (orange gale, ~120 m visibility, the false fronts loom out of the dust).
 - **GPS across the salt**: `time 12:00; weather clear; salt go; wait 2; salt route; gas; turbo on; wait 25` (the nav ribbon runs dead straight to the horizon over the white crust, mirage ahead).
 - **Motel chain**: `salt go; become trucks.tanker; gas; wait 40` — a tanker into the pumps at the stop.
+
+### B06-b · Jungle extras: afternoon storms, lianas, Thunder Falls on the horizon
+
+What it is: three things that make the jungle feel alive.
+- **Afternoon storms**: in the jungle (auto weather) the sky **builds up after 14:00** on most days: cloudy at
+  14:00, then overcast, light rain, heavy rain and a **full thunderstorm by ~16:00** (lightning, wind), holding until
+  18:30, then it rains itself out by ~20:00. Toasts mark the build-up ("thunderheads are building…") and the break.
+  Locked weather (the `weather` command / settings) wins; `weather auto` hands control back to the cycle.
+- **Lianas**: vines strung between the canopy trees and the kapok giants, thin sagging spans just under the crowns
+  like power cables, some with a dangling strand; about **one in five hangs low across the forest floor**. Anything
+  fast through a vine (a car, a plane under the canopy, a hero) **snaps it**: a burst of leaves and splinters, and both
+  halves drop and hang from their trunks. Blasts tear every vine in range. A felled tree takes its vines with it.
+  Restore destruction regrows them. Not drawn on low quality.
+- **Thunder Falls on the horizon**: every great fall within ~36 km (20 km on low) shows as a **white curtain over a
+  billowing spray plume** in the far haze, so you can see them from far away and fly toward them. Within ~10 km the
+  real falls take over.
+
+Commands:
+- `afternoon` (alias `thunderheads`) · today's storm cycle here (hours, phase, whether today is a storm day, weather
+  kind). `afternoon now` · jungle (biome go jungle when needed) + 15:40 + weather auto: the storm breaks within ~2 min.
+  `afternoon build` · 13:50: watch the clouds build.
+- `lianas` (alias `vines`) · vines / trees / strands / snapped around you. `lianas go` · your car 40 m before the
+  nearest low vine, facing it (gas through it). `lianas snap [n]` · tear the n nearest (default 6).
+- `falls stats` adds `far` { drawn, known, rejected } (horizon silhouettes).
+- God → World → Jungle: **Afternoon storm (jungle, 15:40)**, **Drive through a low liana**, **Snap the lianas around you**.
+
+Filmable scene: **"The storm builds"**: `afternoon build; fly viper agl 300 speed 90; wait 40` (the sky closes over the
+canopy, rain, then lightning). **"Snap the vines"**: `biome go jungle; wait 3; lianas go; wait 1; gas 6 0.6; wait 4`.
+**"The white streak"**: `falls info` (Thunder Falls' x z), then `teleport at <x + 20000> <z> agl 800 heading 270;
+fly viper agl 800 target falls; wait 30` (the curtain grows out of the haze).
 
 ### B06-rope · Jungle ravines & rope bridges
 
@@ -12463,6 +12493,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v945 · 2026-12-17:** The jungle now builds a thunderstorm every afternoon after 14:00 (try: afternoon now), lianas hang between the canopy trees and snap when you drive or fly through them (lianas go), and Thunder Falls show on the horizon from up to 36 km. God → World → Jungle has the buttons.
 
 - **v944 · 2026-12-17:** F18: at night some seas glow where disturbed: wakes of skimming planes, splashes with glowing droplets, crash and explosion rings, rain sparkle, fish schools, and a 60 m glowing leviathan. Try 'night; biolum on; fly prop agl 25' then skim the water, or 'biolum leviathan' (Tab → World → Bioluminescence).
 

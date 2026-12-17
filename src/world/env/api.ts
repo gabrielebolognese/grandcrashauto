@@ -28,6 +28,11 @@ declare module '../../game/contracts' {
     readonly activeWater?: { id: string; kind: 'sea' | 'lake'; level: number; name: string };
     /** O01: a short local rain burst (dam-burst river column falling back as rain): strength 0..1 for `seconds`. */
     rainBurst?(strength: number, seconds: number): void;
+    /**
+     * B06-b: the camera biome's afternoon storm cycle (jungle: thunderheads from 14:00, storm ~16:00–18:30, then it
+     * rains out): phase 0 none · 1 build-up · 2 storm · 3 clearing, the hours; null when the biome has none.
+     */
+    stormCycle?(): { phase: number; build: number; peak: number; clear: number; today: boolean } | null;
     /** W04: the camera biome's fog distance multiplier (smoothed; thick jungle air < 1, clear salt flats > 1). */
     readonly biomeDistanceMul?: number;
     /**

@@ -339,6 +339,8 @@ export default defineBiome({
   fog: { color: 0xd8e6d0, distanceMul: 0.7, ground: 0.8 },
   particles: { kind: 'fireflies', density: 0.8, color: 0xd8ff7a, nightOnly: true },
   weather: { clear: 12, fewClouds: 18, cloudy: 18, overcast: 10, lightRain: 15, heavyRain: 12, storm: 10, fog: 5, snow: 0 },
+  // B06-b: storms build after 14:00 (the env weather hook climbs the cloud ladder; most days)
+  stormHours: { build: 14, peak: 16.5, clear: 18.5, chance: 0.8 },
   ambience: { bed: ['jungle', 'rainLeaves'], birds: 1.0, insects: 1.0, night: 'frogs', wind: 0.2, music: 'green-drums' },
   explosionStyle: 'default',
   surface: { grip: 0.92 },

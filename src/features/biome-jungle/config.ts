@@ -12,7 +12,14 @@ export const CFG = defineFeatureConfig('jungle', {
    * B06 waterfalls (falls.ts): draw distance of the falls massifs / Thunder Falls (m, × 0.65 / 0.75 on low), how many
    * small falls at most, mist puffs per small fall (scaled by its width) and per Thunder Falls (none on low).
    */
-  falls: { view: 4500, viewGreat: 9500, max: 14, mistSmall: 18, mistGreat: 150 },
+  falls: { view: 4500, viewGreat: 10200, max: 14, mistSmall: 18, mistGreat: 150 },
+  /** B06-b far Thunder Falls (farfalls.ts): W04 far silhouettes of every great fall within reach (m, × lowMul on low). */
+  farFalls: { on: true, reach: 36000, lowMul: 0.55, minDist: 0 },
+  /**
+   * B06-b lianas (lianas.ts): rescan period (s), canopy-tree search radius (m), caps, span range (m), shares of trees
+   * with 2 / 1 vines, low vines (across the floor), dangling strands; snap: focus speed (m/s) and hit radius (m).
+   */
+  lianas: { on: true, every: 1.5, radius: 150, maxTrees: 320, maxItems: 560, minSpan: 8, maxSpan: 26, twoShare: 0.2, oneShare: 0.55, lowShare: 0.2, strandShare: 0.35, snapSpeed: 5, hitR: 1.7 },
   /**
    * B06 temples (temple.ts): D03 hp per tier (× 2.5 for the plinth, the great temple's own), shell blocks popped per
    * hit at most, the share of a tier's shell that must be blown out before it gives way, debris life (s), the impulse

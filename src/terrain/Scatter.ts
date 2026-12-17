@@ -907,6 +907,7 @@ export class ScatterRenderer {
         const off: number = D.offsets[t];
         const M2 = D.mats;
         for (let i = 0; i < cnt && n < max; i++) {
+          if (TREE_MODEL[t] && D.ranks[off + i] >= this.density) break; // B06-b: a tree not drawn at this quality (ranks ascend)
           const o = (off + i) * ST_MAT;
           if (M2[o] === 0 && M2[o + 5] === 0 && M2[o + 10] === 0) continue;
           const x = cx * CH + M2[o + 12], z = cz * CH + M2[o + 14];

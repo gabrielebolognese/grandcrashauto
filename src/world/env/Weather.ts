@@ -43,6 +43,23 @@ const NEXT: Record<WeatherKind, WeatherKind[]> = {
   hail: ['heavyRain', 'storm', 'overcast'],
 };
 
+/** B06-b: the storm ladder (afternoon build-up climbs it, the clearing walks back down). */
+const LADDER: WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm'];
+function rank(k: WeatherKind): number {
+  const i = LADDER.indexOf(k);
+  if (i >= 0) return i;
+  return k === 'fog' || k === 'thickFog' || k === 'sandstorm' ? 1 : k === 'hail' ? 5 : 3;
+}
+
+/** B06-b: a biome's daily storm cycle (BiomeDef.stormHours): build-up from `build` h, storm `peak`…`clear` h, rain-out. */
+export interface DiurnalStorm {
+  build: number;
+  peak: number;
+  clear: number;
+  /** Share of days it happens (0..1, rolled per game day). */
+  chance: number;
+}
+
 function params(kind: WeatherKind, out: Params): Params {
   const k = (CONFIG.env.weather.kinds as unknown as Record<string, Partial<Params>>)[kind] ?? {};
   out.cover = k.cover ?? 0;
@@ -102,6 +119,14 @@ export class Weather {
   onChange: ((kind: WeatherKind) => void) | null = null;
   /** W03: the camera biome's odds per weather kind (null = the global CONFIG.env.weather.weights). */
   odds: Record<string, number> | null = null;
+  /** B06-b: the camera biome's afternoon storm cycle (null = none) + the clock (set by the environment each frame). */
+  diurnal: DiurnalStorm | null = null;
+  hours = 12;
+  day = 0;
+  /** Real seconds per game hour. */
+  hourSec = 60;
+  /** B06-b: 0 = none, 1 = build-up, 2 = storm, 3 = clearing (auto weather only). */
+  phase = 0;
 
   constructor(initial: WeatherKind) {
     this.state.kind = initial;
@@ -194,6 +219,44 @@ export class Weather {
     return options[0];
   }
 
+  /** B06-b: today's phase of the biome's storm cycle (0 none · 1 build · 2 storm · 3 clearing). */
+  diurnalPhase(): number {
+    const d = this.diurnal;
+    if (!d) return 0;
+    const r = Math.sin((this.day + 1) * 12.9898 + 78.233) * 43758.5453;
+    if (r - Math.floor(r) > d.chance) return 0;
+    const h = this.hours;
+    if (h >= d.build && h < d.peak) return 1;
+    if (h >= d.peak && h < d.clear) return 2;
+    if (h >= d.clear && h < d.clear + 1.5) return 3;
+    return 0;
+  }
+
+  /**
+   * B06-b: the afternoon storm cycle in auto mode: thunderheads climb the cloud ladder one step at a time (cloudy at
+   * `build`, a storm by ~80 % of the way to `peak`), the storm holds until `clear`, then rains itself out over 1.5 h.
+   * Transitions scale with the clock speed; random changes wait while the cycle runs.
+   */
+  private diurnalStep(): number {
+    const ph = this.diurnalPhase();
+    const d = this.diurnal;
+    if (!ph || !d) return ph;
+    if (ph !== 3 && this.remaining < 20) this.remaining = 20;
+    if (this.t < 1) return ph;
+    const cur = rank(this.state.kind);
+    const sec = Math.min(90, Math.max(6, this.hourSec * 0.35));
+    if (ph === 1 || ph === 2) {
+      const f = ph === 2 ? 1 : (this.hours - d.build) / Math.max(0.1, d.peak - d.build);
+      const want = Math.min(6, 2 + Math.floor(f * 5));
+      if (cur < want) this.set(LADDER[Math.min(want, cur + 2)], sec);
+    } else {
+      const f = (this.hours - d.clear) / 1.5;
+      const want = Math.max(2, 6 - Math.ceil(f * 4));
+      if (cur > want && cur <= 6) this.set(LADDER[cur - 1], sec);
+    }
+    return ph;
+  }
+
   /**
    * @param locked null = auto, else the player's chosen weather
    * @param focusY altitude of the player (snow instead of rain above the snow line)
@@ -205,6 +268,7 @@ export class Weather {
       if (locked !== this.state.kind) this.set(locked, cfg.lockedTransition);
     } else {
       this.remaining -= realDt;
+      this.phase = this.diurnalStep();
       if (this.remaining <= 0 && this.t >= 1) {
         this.set(this.pickNext(), cfg.transitionMin + Math.random() * (cfg.transitionMax - cfg.transitionMin));
       }

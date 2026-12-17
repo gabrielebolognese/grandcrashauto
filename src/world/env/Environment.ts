@@ -288,6 +288,18 @@ export class Environment implements IEnvironment {
   }
 
   /** The EFFECTIVE local weather (W07: biome-sky floors / ceilings on the world sim): grip, wipers, rain sound. */
+  /** B06-b: the camera biome's afternoon storm cycle (api.ts). */
+  stormCycle(): { phase: number; build: number; peak: number; clear: number; today: boolean } | null {
+    const d = this.weatherSim.diurnal;
+    if (!d) return null;
+    const ws = this.weatherSim;
+    const saved = ws.hours;
+    ws.hours = (d.build + d.peak) * 0.5;
+    const today = ws.diurnalPhase() > 0;
+    ws.hours = saved;
+    return { phase: ws.diurnalPhase(), build: d.build, peak: d.peak, clear: d.clear, today };
+  }
+
   get weather(): WeatherState {
     return this.eff;
   }
@@ -689,7 +701,15 @@ export class Environment implements IEnvironment {
     // ── weather ──
     // the player's own lock (settings) > the newest G10 hold (a flat world's kind…) > auto
     const locked = this.playerWeather() ?? this.holds.weatherHold;
-    this.weatherSim.update(realDt, locked, this.focus.y);
+    // B06-b: the clock for the biome's afternoon storm cycle (a held clock in a flat world: no cycle)
+    const wsim = this.weatherSim;
+    wsim.hours = this.clock.hours;
+    wsim.day = this.clock.day;
+    wsim.hourSec = (Math.max(0.2, sv.dayLengthMin ?? 24) * 60) / 24;
+    const ph0 = wsim.phase;
+    wsim.update(realDt, locked, this.focus.y);
+    if (wsim.phase === 1 && ph0 !== 1 && !locked) this.ctx.events.emit('toast', { text: '⛈️ Afternoon thunderheads are building over the jungle…', ms: 3200 });
+    else if (wsim.phase === 2 && ph0 === 1 && !locked) this.ctx.events.emit('toast', { text: '🌩️ The afternoon storm breaks', ms: 2400 });
 
     // ── W07: biome / forced / event sky weights → the effective local weather ──
     this.trackCamera();
@@ -921,6 +941,8 @@ export class Environment implements IEnvironment {
     this.biomeSky = A?.sky ?? null;
     // a biome's own odds (B01's lake-mist mornings…); a def without them keeps the global, live-tunable weights
     this.weatherSim.odds = A && !DEFAULT_WEATHER.has(A.weather) ? A.weather : null;
+    // B06-b: the dominant biome's afternoon storm cycle (jungle: build-up after 14:00)
+    this.weatherSim.diurnal = A?.stormHours && wa > 0.45 && !this.flat ? A.stormHours : null;
     // targets
     let fw = 0;
     let far = 1 - wa - wb;
