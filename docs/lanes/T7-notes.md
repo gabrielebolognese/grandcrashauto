@@ -1161,6 +1161,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     disabled and re-used (links 20 cuboids, rocks 16 balls sized by slot), cleared on 'physicsBudget.cleanup'.
     `swifts.ts`: flocks × 14 birds (2/4/6 by quality, only with ≥ 2 near isles), ABSOLUTE legs between near isles
     (dip under rims, S-curve), wingbeat = instance x-scale; `scatter()` on every isles blast + `isles scatter`.
+  - **B15 gap pass** (2026-12-17, queue re-run; never seen in a browser): `traffic.ts` IsleTraffic = the falling sky
+    road. Rail graph = the isles' dirt roads (pad → centre, geo.ts ribbon wobble tapered to 0 at the pad) + decks:
+    legs OUT / DECK / IN / TURN (quadratic Bézier at the centre, hairpin 9 m past it at a dead end). ≤ 16 cars
+    (IC.trafficLow/Med/High 4/8/12, 1 bus), KINEMATIC rails (follow only same-direction cars → no deadlocks; wrecks +
+    the player block), go DYNAMIC (setBodyType + physicsBudget.track onRemove) on impact tag `{isles:'car', c}`,
+    player proximity at > 4 m/s, weaponHit ≤ 3 m, blasts (kick), isle drift, bridge break (slow-mo 0.35 × 1.8 s +
+    toast when near). Below sea − 30 → `carPuff` (splash + dust + whump). Spawns only on `routable` bridges (deck
+    body + both isle bodies), all at once after 6 s without rail cars, else out of the frustum / > 480 m.
+    `isles bridge drop` fills the bridge with 4 cars and breaks it 2.5 s later (`now` skips). `isles traffic
+    [fill n|on|off]`. `isleGraph()` = R01's hook. Marked hooks: islands `isle cut|snap|bridge …` → `isles …`,
+    bridges (S08) `bridge drop|break|blow` → `isles bridge drop` while `features.isles.here > 0.5`.
 - **F17 FLY THROUGH CLOUDS** (moved from T3; env module): `Clouds.ts` storm-cell slots FIRST in the instance buffer
   (2 × 110 zero-scale puffs, cloud height > 1.5 km = `vCell`), `aCarve` per-instance carve (tunnels, 64 max, heal 60 s),
   `uHoles[16]` blast holes (LOCAL, `shift()` on originShift), `uCloudFlash`, `probe()` (inside / near / h / cell; carve +

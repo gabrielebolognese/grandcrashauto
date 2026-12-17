@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 983 · 2026-12-17
+Endpoint version: 984 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1324,8 +1324,13 @@ out of the clouds below; **High Isle** (≥ 1,380 m) carries a lighthouse; some 
   slow-motion crash (dust, shake, **boulders breaking off both rims** as real bodies that bounce off the isles below,
   both meadows shaken loose), and the hit isle comes loose too (dominoes). Into the cloud sea it goes with a huge puff and a
   crater in the cloud tops.
-- **Drop a bridge**: bomb a chain bridge (hp 4,000) and the deck splits: both halves swing down like pendulums,
-  whatever was on them slides into the clouds.
+- **Isle traffic (the falling sky road)**: cars (and the odd bus) drive the dirt roads from isle to isle over the
+  chain bridges (4 / 8 / 12 by quality), queueing behind wrecks and behind you. Ram one, shoot it (it stalls and
+  skids) or blast it and it becomes a real physical car. A car heading for a bridge that is gone stops at the edge,
+  nose over the void.
+- **Drop a bridge**: bomb a chain bridge (hp 4,000) and the deck splits: both halves swing down like pendulums, and
+  the cars on it slide off the planks and rain into the clouds (slow motion when you are near), each vanishing with a
+  puff of cloud.
 - **Fall**: below −200 m in a car or on foot = "Lost in the cloud sea" and the reset (planes may fly under the clouds,
   between the spires, down to the abyss floor at −800 m).
 
@@ -1334,20 +1339,22 @@ out of the clouds below; **High Isle** (≥ 1,380 m) carries a lighthouse; some 
 | `isles` · `isles status` (aliases `skyisles`, `floatingisles`) | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, slidOff, falling, debris {links, rocks}, swifts, cloudSea, draws…}` |
 | `isles go` · `isles go jumbo` · `isles go hero` · `isles go air high` | flying at an isle (a Viper 1.4 km out, level with its top; `high` = the highest around, `cathedral`, `pyramid`, `arch`, `agl N`, `speed N`) |
 | `isles go car` | your car ON an isle (centre, facing a chain bridge): drive the isle road across the bridges |
-| `isles cut` · `isles cut nearest` | half the chains of the nearest anchored isle snap: tilt, drift, collision, sink |
-| `isles bridge drop` | the nearest chain bridge splits, both halves swing down |
+| `isles cut` · `isles cut nearest` · `isle cut nearest` | half the chains of the nearest anchored isle snap: tilt, drift, collision, sink (its road traffic rides the tilting meadow) |
+| `isles bridge drop` · `bridge drop` · `isle bridge drop` | 4 cars roll onto the nearest chain bridge, 2.5 s later it splits and both halves swing them down into the clouds (`now` = at once, with whatever is on it) |
+| `isles traffic` · `isles traffic fill [n]` · `isles traffic off` / `on` | the isle traffic `{rail, loose, fell, spawned, stranded}`; fill = n (default 4) cars onto the nearest chain bridge now |
 | `isles scatter` (aliases `isles swifts`, `isles birds`) | every swift flock near you bursts away to another isle |
 | `isles restore` | every isle hangs again |
 | `edge go` · `edge go air` · `edge go hero` | a car 160 m from the Edge facing the void (then `gas`), or a jet / the hero over it |
 
 Places: **Floating isles · The Edge / High Isle / Chain Cathedral / Isle Road**. `gca.json().features.isles` = the
-status above.
+status above (+ `traffic`).
 
 Filmable scenes: "Thread the isles" — `day; weather clear; isles go jumbo agl 1400 speed 150; wait 25`.
 "Isle collision" — `time 17:30; isles go air; wait 6; isles cut nearest; cam director; wait 40` (the isle tilts,
 drifts into its neighbour in slow motion, both sink into the golden cloud sea). "Off the Edge" — `edge go car; gas 8`
-(the car flies off the cliff and falls 800 m into the clouds). "The falling sky road" — `isles go car; wait 3;
-isles bridge drop; cam orbit`. "Meadow slide" — `day; isles go air; wait 6; isles cut nearest; wait 12; cam orbit; wait 20`
+(the car flies off the cliff and falls 800 m into the clouds). "The falling sky road" — `isles go car; wait 4;
+bridge drop; cam orbit; wait 12` (cars roll onto the chain bridge, it splits, they ride the swinging halves down and
+vanish into the clouds in puffs). "Meadow slide" — `day; isles go air; wait 6; isles cut nearest; wait 12; cam orbit; wait 20`
 (the cut isle tilts, its cottages and trees slide off the rim one by one and tumble into the clouds).
 
 ### B16 · Titan trees
@@ -12875,6 +12882,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v984 · 2026-12-17:** Cars now drive the floating isles' dirt roads and chain bridges; bomb a bridge with traffic on it and the cars ride the swinging halves down into the clouds in slow motion. Try: isles go car, then bridge drop (or Tab → Chaos → Floating isles → Drop the nearest chain bridge).
 
 - **v983 · 2026-12-17:** As the hero, hold T (phone: SLAB, pad: LT + D-pad up) to aim a ring and release to tear a disc of the world out with its buildings, trees, cars and people; left mouse throws it, right mouse shatters it into a rock rain, Q slams it back as a plateau, F sets it down, tap Space to SURF it. Commands: hero slab 70; hero slab throw stadium; hero slab surf 15.
 

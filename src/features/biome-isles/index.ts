@@ -14,7 +14,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { topH } from './geo';
 import { ISLE, forIslesInRect, type IsleRec } from './layout';
-import { IslesSystem, NAME } from './system';
+import { IC, IslesSystem, NAME } from './system';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -142,7 +142,7 @@ function findEdge(S: IslesSystem, sx: number, sz: number): { x: number; z: numbe
 // ─────────────────────────────── commands ───────────────────────────────
 
 const DOC_ISLES =
-  'isles [status | go [car|air|jumbo|hero] [high|cathedral|pyramid|arch|nearest] | cut [nearest] | bridge drop | restore] — B15 Floating isles (ring 2, north-west): status; go = onto an isle by car (on its top: drive its road onto a chain bridge) or flying at it (air default: a jet; jumbo; hero = floating beside it); cut = half the anchor chains of the nearest isle snap: it tilts toward the cut side, drifts into its neighbour (a grinding slow-motion collision that frees that one too) and sinks into the cloud sea; bridge drop = the nearest chain bridge splits, both halves swing down like pendulums; scatter = every swift flock near you bursts away; restore = every isle hangs again. Weapons / rams cut chains too (hp 6,000 each). See also: edge';
+  'isles [status | go [car|air|jumbo|hero] [high|cathedral|pyramid|arch|nearest] | cut [nearest] | bridge drop | restore] — B15 Floating isles (ring 2, north-west): status; go = onto an isle by car (on its top: drive its road onto a chain bridge) or flying at it (air default: a jet; jumbo; hero = floating beside it); cut = half the anchor chains of the nearest isle snap: it tilts toward the cut side, drifts into its neighbour (a grinding slow-motion collision that frees that one too) and sinks into the cloud sea; bridge drop [now] = the nearest chain bridge splits, both halves swing down like pendulums (cars roll onto it first and ride the halves down into the clouds, 2.5 s later; now = at once, with whatever is on it); traffic [fill | on | off] = the cars driving the isle roads and chain bridges (fill = 4 onto the nearest bridge now); scatter = every swift flock near you bursts away; restore = every isle hangs again. Weapons / rams cut chains too (hp 6,000 each). See also: edge';
 
 function islesCmd(args: string[], _raw: string, ctx: GameContext): string {
   const S = sys;
@@ -177,6 +177,21 @@ function islesCmd(args: string[], _raw: string, ctx: GameContext): string {
     }
     return run();
   }
+  if (sub === 'traffic' || sub === 'cars') {
+    const v = w[0] ?? 'status';
+    if (v === 'off' || v === 'on') {
+      IC.traffic = v === 'on';
+      if (!IC.traffic) S.traffic.clear();
+      return `🚗 isle traffic ${v}`;
+    }
+    if (v === 'fill' || v === 'jam') {
+      const B = S.nearestBridge();
+      if (!B) return 'error: no intact chain bridge loaded near you (isles go car first)';
+      const n = S.traffic.fill(B, Math.max(1, Math.min(8, parseInt(w[1] ?? '4', 10) || 4)));
+      return `🚗 ${n} cars roll onto the nearest chain bridge (${km(B.len)}) · isles bridge drop now`;
+    }
+    return JSON.stringify(S.traffic.stats);
+  }
   if (sub === 'scatter' || sub === 'swifts' || sub === 'birds') {
     const f = S.focus(new THREE.Vector3());
     const o = ctx.origin.offset;
@@ -187,7 +202,16 @@ function islesCmd(args: string[], _raw: string, ctx: GameContext): string {
     const run = (): string => {
       const B = S.nearestBridge();
       if (!B) return 'error: no intact chain bridge loaded near you (isles go first)';
-      S.breakBridge(B, 0.35 + Math.random() * 0.3);
+      const t = 0.35 + Math.random() * 0.3;
+      // the falling sky road: traffic rolls onto the deck first (unless `now`)
+      const cars = w.includes('now') || !IC.traffic ? 0 : S.traffic.fill(B, 4);
+      if (cars > 0) {
+        window.setTimeout(() => {
+          if (S.bridges.get(B.key) === B) S.breakBridge(B, t);
+        }, 2500);
+        return `🌉 ${cars} cars roll onto the chain bridge (${km(B.len)}): in 2.5 s it splits and both halves swing them down into the clouds`;
+      }
+      S.breakBridge(B, t);
       return `🌉 the chain bridge (${km(B.len)}) splits: both halves swing down into the clouds`;
     };
     if (!S.active || S.bridges.size === 0) {
@@ -286,7 +310,8 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'isles.drive', label: 'Drive on an isle', icon: '🚗', command: 'isles go car' },
   { id: 'isles.edge', label: 'Drive off the Edge', icon: '🧗', command: 'edge go car' },
   { id: 'isles.cut', label: 'Cut the nearest isle loose', icon: '⛓️', command: 'isles cut nearest' },
-  { id: 'isles.bridge', label: 'Drop the nearest chain bridge', icon: '🌉', command: 'isles bridge drop' },
+  { id: 'isles.bridge', label: 'Drop the nearest chain bridge (with traffic)', icon: '🌉', command: 'isles bridge drop' },
+  { id: 'isles.traffic', label: 'Send cars onto the nearest chain bridge', icon: '🚗', command: 'isles traffic fill' },
   { id: 'isles.restore', label: 'Hang every isle again', icon: '🔗', command: 'isles restore' },
 ];
 for (const g of GOD) {
@@ -310,11 +335,11 @@ registerCodex({
   id: 'B15',
   title: 'Floating isles',
   pitch:
-    'Islands hanging over a cloud abyss: cut their chains and watch them collide. North-west in the uncanny ring the land ends at the Edge, an 800 m cliff dropping into a void filled with a sea of white cloud. Out over it hang islands of rock 60 to 600 m across, 200 to 1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, waterfalls pouring off their rims and unravelling into mist before they reach the clouds. Iron chains as thick as a car anchor them into the depths; plank chain bridges swing from isle to isle. Shoot or ram the chains and they snap with a whip of links (real iron links tumbling into the void): with half of them gone the isle tilts (trees and cottages slide off its meadows and tumble over the rim), drifts into its neighbour in a grinding slow-motion crash that throws boulders off both rims and tears that one loose too, and sinks into the cloud sea, waterfalls still pouring. Bomb a chain bridge and both halves swing down like pendulums. Flocks of swifts dart between the isles, diving under the rims, and scatter at every blast. Drive off the Edge and you fall, and fall, into the clouds.',
+    'Islands hanging over a cloud abyss: cut their chains and watch them collide. North-west in the uncanny ring the land ends at the Edge, an 800 m cliff dropping into a void filled with a sea of white cloud. Out over it hang islands of rock 60 to 600 m across, 200 to 1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, waterfalls pouring off their rims and unravelling into mist before they reach the clouds. Iron chains as thick as a car anchor them into the depths; plank chain bridges swing from isle to isle. Shoot or ram the chains and they snap with a whip of links (real iron links tumbling into the void): with half of them gone the isle tilts (trees and cottages slide off its meadows and tumble over the rim), drifts into its neighbour in a grinding slow-motion crash that throws boulders off both rims and tears that one loose too, and sinks into the cloud sea, waterfalls still pouring. Cars potter along the dirt roads of the isles and over the chain bridges, queueing behind wrecks and behind you: bomb a bridge with traffic on it and both halves swing down like pendulums, the cars sliding off the planks and raining into the clouds, each vanishing with a puff. Cars heading for a bridge that is gone stop at the edge, nose over the void. Flocks of swifts dart between the isles, diving under the rims, and scatter at every blast. Drive off the Edge and you fall, and fall, into the clouds.',
   category: 'World',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Floating isles, or Places → The Edge / High Isle / Isle Road / Chain Cathedral. Tab → Chaos → Floating isles → Cut the nearest isle loose, Drop the nearest chain bridge, Drive off the Edge.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Floating isles, or Places → The Edge / High Isle / Isle Road / Chain Cathedral. Tab → Chaos → Floating isles → Cut the nearest isle loose, Drop the nearest chain bridge (with traffic), Send cars onto the nearest chain bridge, Drive off the Edge. Ram the isle cars, shoot them (they stall and skid), or blow up the bridge under them.',
     pad: 'GOD → Teleport → Places → The Edge · GOD → Chaos → Floating isles.',
     phone: '☰ GOD → Teleport → Places → The Edge · ☰ → Chaos → Floating isles.',
   },

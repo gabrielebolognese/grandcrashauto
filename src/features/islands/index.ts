@@ -358,6 +358,8 @@ function islandsCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 function islandCmd(args: string[], _raw: string, ctx: GameContext): string {
+  // T7 hook (B15): `isle cut [nearest]` / `isle bridge drop` are the floating isles' video-maker words
+  if (/^(cut|snap|bridge)$/.test(args[0] ?? '') && ctx.commands.has('isles')) return ctx.commands.exec(`isles ${args.join(' ')}`);
   const VERBS = ['go', 'goto', 'tp', 'teleport', 'air', 'fly', 'info', 'land', 'approach', 'topple', 'ferry', 'quay', 'airport', 'airstrip'];
   let verb = 'info';
   const words: string[] = [];

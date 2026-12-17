@@ -96,6 +96,8 @@ function cmdBridges(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
+  // T7 hook (B15): over the floating isles `bridge drop|break` drops the nearest chain bridge (its traffic rides it down)
+  if (/^(drop|break|blow)$/.test(args[0] ?? '') && !/^(pylon|tower)$/.test(args[1] ?? '') && (ctx.features.isles?.here ?? 0) > 0.5 && ctx.commands.has('isles')) return ctx.commands.exec(`isles bridge drop${args.includes('now') ? ' now' : ''}`);
   if (!sys) return 'error: bridges not ready';
   const sub = args[0] ?? 'break';
   const { p, fx, fz } = viewer(ctx);

@@ -15,6 +15,7 @@ import { DebrisPool, rockGeometry } from './debris';
 import { Swifts, type SwiftHost } from './swifts';
 import { ISLE, forIslesInRect, isleCand, rimR, type IsleRec } from './layout';
 import { IsleSound } from './sound';
+import { IsleTraffic } from './traffic';
 
 export const NAME = 'isles';
 
@@ -58,6 +59,11 @@ export const IC = defineFeatureConfig(NAME, {
   /** B15-b: trees / cottages slide when tan(tilt) > their friction (random in [slideMuMin, slideMuMax]). */
   slideMuMin: 0.16,
   slideMuMax: 0.5,
+  /** B15 gap pass: cars on the isle roads + chain bridges (rail cars wanted, low / medium / high; ≤ 16). */
+  traffic: true,
+  trafficLow: 4,
+  trafficMed: 8,
+  trafficHigh: 12,
 });
 
 /** B15-b faller stride: kind, px py pz (LOCAL), vx vy vz, qx qy qz qw, wx wy wz, sx sy sz, colour, age. */
@@ -249,6 +255,8 @@ export class IslesSystem implements FeatureSystem {
   private walls: Inst;
   private roofs: Inst;
   readonly swifts: Swifts;
+  /** B15 gap pass: the falling sky road (cars on the isle roads and the chain bridges). */
+  readonly traffic: IsleTraffic;
   private linkDebris: DebrisPool;
   private rockDebris: DebrisPool;
   private swiftMat: THREE.Material;
@@ -300,6 +308,23 @@ export class IslesSystem implements FeatureSystem {
       },
     }, NAME);
     this.swiftHost = { pickIsle: (ax, az, r, not, out) => this.pickIsle(ax, az, r, not, out) };
+    this.traffic = new IsleTraffic(
+      ctx,
+      {
+        live: this.live,
+        bridges: this.bridges,
+        focus: (out) => this.focus(out),
+        deckAt: (B, u, out) => this.deckAt(B as Bridge, u, out),
+        seaLevel: () => this.sea.level,
+        puff: (p, size) => this.carPuff(p, size),
+        target: () => {
+          if (!IC.traffic) return 0;
+          const q = this.ctx.quality?.level ?? 'medium';
+          return Math.min(16, q === 'low' ? IC.trafficLow : q === 'high' ? IC.trafficHigh : IC.trafficMed);
+        },
+      },
+      NAME,
+    );
   }
 
   init(): void {
@@ -307,6 +332,7 @@ export class IslesSystem implements FeatureSystem {
     this.idx = biomeIndexOf('isles');
     ctx.engine.scene.add(this.sea.mesh, this.trees.mesh, this.imps.mesh, this.fallsI.mesh, this.links.mesh, this.rods.mesh, this.planks.mesh);
     ctx.engine.scene.add(this.walls.mesh, this.roofs.mesh, this.swifts.mesh, this.linkDebris.mesh, this.rockDebris.mesh);
+    ctx.engine.scene.add(this.traffic.cars, this.traffic.buses);
     const ev = ctx.events;
     this.offs.push(
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius)),
@@ -316,6 +342,7 @@ export class IslesSystem implements FeatureSystem {
       ev.on('impact', (e) => {
         const d = e.other?.data as { isles?: string; key?: number; c?: number } | undefined;
         if (d?.isles === 'chain' && d.key !== undefined && d.c !== undefined && e.speed > 10) this.damageChain(d.key, d.c, e.speed * e.speed * 5, e.position);
+        else if (d?.isles === 'car' && d.c !== undefined && e.speed > 2) this.traffic.impact(d.c);
       }),
       ev.on('planeImpact', (e) => {
         if (!e.replay) this.onBlast(e.position, 14, 9000);
@@ -324,13 +351,16 @@ export class IslesSystem implements FeatureSystem {
         if (!this.active) return;
         const dmg = e.kind === 'bullet' ? 160 : e.kind === 'beam' ? 220 : e.kind === 'explosion' ? 1800 : 300;
         this.hitNear(e.position, 5, dmg);
+        this.traffic.hit(e.position);
       }),
       ev.on('physicsBudget.cleanup', () => {
         this.linkDebris.clear();
         this.rockDebris.clear();
+        this.traffic.clearLoose();
       }),
       ev.on('originShift', (e) => {
         this.sea.onOriginShift(e.delta.x, e.delta.z);
+        this.traffic.shift(e.delta.x, e.delta.z);
         for (let i = 0; i < this.nFall; i++) {
           this.fall[i * FS + 1] -= e.delta.x;
           this.fall[i * FS + 3] -= e.delta.z;
@@ -355,6 +385,7 @@ export class IslesSystem implements FeatureSystem {
       { material: this.wallMat, instanced: 'color', shadow: true, geometry: this.walls.mesh.geometry },
       { material: this.ironMat, instanced: true, shadow: true },
       { material: this.swiftMat, instanced: true, geometry: this.swifts.mesh.geometry },
+      ...this.traffic.warmList(),
     ]);
   }
 
@@ -451,6 +482,7 @@ export class IslesSystem implements FeatureSystem {
     this.stepFallers(dt);
     this.poses();
     this.updateBridges(dt);
+    this.traffic.update(dt);
     if (this.dirty) this.writeStatic();
     if (this.chainsDirty || cam.position.distanceToSquared(this.lastCam) > 64 || this.anyAnim()) this.writeChains();
     this.writeSeaShadows();
@@ -925,6 +957,7 @@ export class IslesSystem implements FeatureSystem {
     this.swifts.scatter(this.swiftHost, p.x + o0.x, p.y, p.z + o0.z, 250 + radius * 4);
     const reach = radius + 6;
     const base = dmgOverride ?? 2600 * Math.max(0.5, radius / 8);
+    this.traffic.blast(p, radius);
     this.hitNear(p, reach, base);
     if (radius >= 60) {
       for (const L of this.live.values()) {
@@ -1101,7 +1134,8 @@ export class IslesSystem implements FeatureSystem {
         L.chainCols[c] = null;
       }
     }
-    // bridges to this isle break at its end
+    // its road traffic rides the tilting meadow; bridges to this isle break at its end
+    this.traffic.onIsleDrift(I.key);
     for (const B of this.bridges.values()) {
       if (B.split >= 0) continue;
       if (B.a === I.key) this.breakBridge(B, 0.04);
@@ -1611,6 +1645,12 @@ export class IslesSystem implements FeatureSystem {
     this.ctx.fx.dust(p, 1.5, 0xa07a52);
     this.sound.snap(dist);
     if (dist < 800) this.ctx.cameraRig.shake(0.5 * (1 - dist / 800), 0.8);
+    // the falling sky road: the cars on the deck ride the swinging halves down into the clouds
+    const cars = this.traffic.onBridgeBreak(B);
+    if (cars > 0 && dist < 900) {
+      this.ctx.game.slowMo(0.35, 1.8);
+      this.ctx.events.emit('toast', { text: `🌉 The sky road falls: ${cars} ${cars === 1 ? 'car rides' : 'cars ride'} the deck into the clouds` });
+    }
     this.ctx.events.emit('isles.bridgeDrop', { key: B.key });
   }
 
@@ -1802,6 +1842,33 @@ export class IslesSystem implements FeatureSystem {
     return pick.length;
   }
 
+  /** A car / anything vanishing into the cloud sea at a LOCAL point: a crater in the tops, a puff, a whump. */
+  private carPuff(p: THREE.Vector3, size: number): void {
+    this.sea.splash(p.x, p.z, size * 1.6, 8);
+    this.ctx.fx.dust(p, size / 5, ISLES_PAL.cloud);
+    this.sound.puff(p.distanceTo(this.ctx.engine.camera.position), size);
+  }
+
+  /**
+   * R01 hook: the isles' road graph around the focus (ABSOLUTE): isle centres (top height, radius) and the chain
+   * bridges between them (pads at deck level, intact or not). Each isle's dirt roads run from its centre to its pads.
+   */
+  isleGraph(): {
+    isles: { key: number; x: number; z: number; top: number; R: number; drifting: boolean }[];
+    links: { key: string; a: number; b: number; ax: number; ay: number; az: number; bx: number; by: number; bz: number; len: number; intact: boolean }[];
+  } {
+    const isles: { key: number; x: number; z: number; top: number; R: number; drifting: boolean }[] = [];
+    for (const L of this.live.values()) {
+      if (!L.near || L.fate.fallen) continue;
+      isles.push({ key: L.I.key, x: L.I.ax, z: L.I.az, top: L.I.top, R: L.I.R, drifting: !!L.fate.drift });
+    }
+    const links: { key: string; a: number; b: number; ax: number; ay: number; az: number; bx: number; by: number; bz: number; len: number; intact: boolean }[] = [];
+    for (const B of this.bridges.values()) {
+      links.push({ key: B.key, a: B.a, b: B.b, ax: B.pa.x, ay: B.pa.y, az: B.pa.z, bx: B.pb.x, by: B.pb.y, bz: B.pb.z, len: B.len, intact: B.split < 0 });
+    }
+    return { isles, links };
+  }
+
   nearestBridge(): Bridge | null {
     const f = this.focus(_a);
     const o = this.ctx.origin.offset;
@@ -1871,6 +1938,7 @@ export class IslesSystem implements FeatureSystem {
   }
 
   private clearAll(): void {
+    this.traffic.clear();
     for (const L of this.live.values()) this.dropNear(L);
     this.live.clear();
     for (const B of this.bridges.values()) this.dropBridgeBodies(B);
@@ -1912,6 +1980,7 @@ export class IslesSystem implements FeatureSystem {
       falling: this.nFall,
       debris: { links: this.linkDebris.alive, rocks: this.rockDebris.alive },
       swifts: this.swifts.mesh.count,
+      traffic: { ...this.traffic.stats },
       draws: { links: this.links.n, rods: this.rods.n, planks: this.planks.n, trees: this.trees.n, far: this.imps.n, falls: this.fallsI.n, cottages: this.walls.n },
     };
   }
@@ -1929,6 +1998,7 @@ export class IslesSystem implements FeatureSystem {
     this.rockDebris.dispose();
     this.rockDebris.mesh.geometry.dispose();
     this.swifts.dispose();
+    this.traffic.dispose();
     this.fallMat.dispose();
     this.sea.mesh.removeFromParent();
     this.sea.dispose();
