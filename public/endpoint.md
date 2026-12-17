@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 851 · 2026-12-17
+Endpoint version: 852 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8552,7 +8552,7 @@ cars roll off the ring, the crowd screams and films. Cloud wisps rise off his sh
 - **Camera**: giant chase 220 m back / 90 m up, FOV 55, never under the terrain, pulled in by buildings; C = worm's-eye
   (30 m from his feet, looking up).
 
-Controls: PC **5** grow / shrink · pad D-pad ↑ past Violet = ATLAS · phone POWER long-press → **ATLAS** petal.
+Controls: PC **5** (or **H**; with the hive-mind weapon in hand only H) grow / shrink · pad D-pad ↑ past Violet = ATLAS · phone POWER long-press → **ATLAS** petal.
 Become ▸ Characters ▸ "Kestrel (Atlas form, 80 m)" (already grown) · Spawn ▸ Wild ▸ "Kaiju vs Atlas" · God ▸ Chaos ▸
 Hero ▸ Atlas form.
 
@@ -11402,6 +11402,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v852 · 2026-12-17:** Atlas form's toggle no longer clashes with the hive-mind weapon's 5 key: press 5 (or H) as the hero to grow to 80 m / shrink back.
 
 - **v851 · 2026-12-17:** Kestrel's 4th transformation: press 5 as the hero (phone: POWER long-press → ATLAS; pad: D-pad ↑ past Violet) to grow to 80 m. Every step is an earthquake, punch facades in, E grabs ships / planes / buses / people and throws them, Q stomps, hold B for a hurricane gale breath, and Spawn ▸ Wild ▸ Kaiju vs Atlas lets you grapple and SUPLEX Brinehorn.
 

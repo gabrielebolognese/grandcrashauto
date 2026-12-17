@@ -120,6 +120,7 @@ export class AtlasSystem implements FeatureSystem {
   private offs: (() => void)[] = [];
   private btns: HudButtonHandle[] = [];
   private galeHeld = false;
+  private d5Prev = true;
   private padUpT = 0;
   private wasActive = false;
 
@@ -238,7 +239,9 @@ export class AtlasSystem implements FeatureSystem {
   private registerInput(): void {
     const { input, ui } = this.ctx;
     const H = ['hero'] as const;
-    input.registerAction('heroAtlas.toggle', { label: 'Atlas form: grow to 80 m / shrink back', keys: ['Digit5', 'Numpad5'], modes: H });
+    // 5 is the spec's key, but X01's hive-mind weapon owns Digit5 in every mode (its `when` = armed) → the registered key
+    // is H; Digit5 / Numpad5 are read raw in uiUpdate while the hive weapon is not in hand
+    input.registerAction('heroAtlas.toggle', { label: 'Atlas form: grow to 80 m / shrink back (also 5)', keys: ['KeyH'], modes: H });
     input.registerAction('heroAtlas.gale', { label: 'Atlas form: gale breath (hold)', keys: ['KeyB'], modes: H, kind: 'hold', when: () => this.giant });
     const b = ui.addButton({
       id: 'heroAtlas.gale', slot: 'r5', label: 'GALE', icon: '🌬️', modes: H, touchOnly: true, priority: 5,
@@ -1042,7 +1045,10 @@ export class AtlasSystem implements FeatureSystem {
       return;
     }
     // keys (5 toggles, B holds the gale)
-    if (ctx.input.pressed('heroAtlas.toggle')) this.toggle('cine');
+    const d5 = ctx.input.enabled && (ctx.input.isKeyDown('Digit5') || ctx.input.isKeyDown('Numpad5')) && ctx.weapons?.current?.id !== 'hive';
+    const d5Edge = d5 && !this.d5Prev;
+    this.d5Prev = d5;
+    if (ctx.input.pressed('heroAtlas.toggle') || d5Edge) this.toggle('cine');
     const galeKey = ctx.input.held('heroAtlas.gale') || this.galeHeld || (ctx.input.lastDevice === 'gamepad' && this.padUpT >= 0.35);
     if (this.giant) {
       if (galeKey && !this.gale.on && !this.gale.spent) this.gale.start(0);

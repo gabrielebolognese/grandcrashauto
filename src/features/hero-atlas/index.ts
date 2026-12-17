@@ -130,7 +130,7 @@ registerCodex({
   category: 'Hero',
   feature: NAME,
   controls: {
-    pc: '5 grow / shrink · WASD walk (Shift = giant stride 25 m/s) · Space hop 40 m (hold in the air = fly) · left mouse punch what you look at (nothing in reach: a ki shockwave cone) · right mouse hold = a 30 m wide Nova Beam · E grab / throw (ships, planes, buses, cars, people; facing the Kaiju = GRAPPLE, mash left mouse / E) · Q stomp · B hold = GALE breath · V blink 300 m · C chase ⇄ worm\'s-eye cam. Ki drains while giant (0 = you shrink); `drain: 0` in ?debug heroAtlas = forever',
+    pc: '5 (or H) grow / shrink · WASD walk (Shift = giant stride 25 m/s) · Space hop 40 m (hold in the air = fly) · left mouse punch what you look at (nothing in reach: a ki shockwave cone) · right mouse hold = a 30 m wide Nova Beam · E grab / throw (ships, planes, buses, cars, people; facing the Kaiju = GRAPPLE, mash left mouse / E) · Q stomp · B hold = GALE breath · V blink 300 m · C chase ⇄ worm\'s-eye cam. Ki drains while giant (0 = you shrink); `drain: 0` in ?debug heroAtlas = forever',
     pad: 'D-pad ↑ past Violet = ATLAS (again = shrink) · RB punch · LB beam · B grab / throw / grapple · D-pad ← stomp · D-pad → blink · RT tap hop, hold standing = GALE breath (hold in the air = fly) · R3 camera',
     phone: 'POWER long-press → ATLAS petal (again = shrink) · FIRE punch · ⚡ beam · GRAB / THROW · BLINK · 🌬️ GALE (hold, only while giant: it takes the DOWN slot)',
   },
