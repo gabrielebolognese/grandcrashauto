@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 845 · 2026-12-17
+Endpoint version: 846 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11319,6 +11319,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v846 · 2026-12-17:** Country junctions in a never-visited region no longer lay out every airport in a 27 km block to check they're clear of runways (only the cells that can reach them), so far teleports carve their roads a little sooner. Same world.
 
 - **v845 · 2026-12-17:** A never-visited region now carves its roads about 4x faster (landmark gates and highway clearance checks only look where they matter), so far ground teleports land sooner. Same world, same roads.
 

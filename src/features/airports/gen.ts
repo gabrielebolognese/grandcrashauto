@@ -26,6 +26,8 @@ import { len2 } from '../../core/math';
  */
 
 export const CELL = 9000;
+/** m: the farthest any pad point lies from its site centre (half-diagonal of the biggest SITE_SIZE) + 1. */
+const PAD_DIAG = Math.max(...Object.values(SITE_SIZE).map((z) => len2(z.hl, z.hw))) + 1;
 const TRIES = 12;
 /** Terrain blend distance beyond the pad (m). */
 export const PAD_BLEND = 260;
@@ -582,8 +584,19 @@ export function knownAirportSitesInRect(minX: number, minZ: number, maxX: number
 export function insideAirportPad(ax: number, az: number, margin: number): boolean {
   checkMemo();
   const i = Math.floor(ax / CELL), j = Math.floor(az / CELL);
+  // ASK-T1 (Z09-d): a cell's site centre always lies in the cell's central [0.1, 0.9] box (regular tries and
+  // altiport spots alike) and a pad reaches ≤ PAD_DIAG from it: a neighbour cell whose box is farther than that
+  // (+ margin) can't answer yes, so it is never placed (every country junction asked all 9 cells: ~27 km of
+  // airport placement around any cold point)
+  const lim = PAD_DIAG + Math.max(0, margin);
   for (let dj = -1; dj <= 1; dj++)
     for (let di = -1; di <= 1; di++) {
+      if (di !== 0 || dj !== 0) {
+        const bx0 = (i + di + 0.1) * CELL, bx1 = (i + di + 0.9) * CELL, bz0 = (j + dj + 0.1) * CELL, bz1 = (j + dj + 0.9) * CELL;
+        const dx = ax < bx0 ? bx0 - ax : ax > bx1 ? ax - bx1 : 0;
+        const dz = az < bz0 ? bz0 - az : az > bz1 ? az - bz1 : 0;
+        if (dx * dx + dz * dz >= lim * lim) continue;
+      }
       const s = airportSiteAtCell(i + di, j + dj);
       if (s && padDistance(s, ax, az) < margin) return true;
     }
