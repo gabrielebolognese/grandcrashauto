@@ -448,6 +448,7 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
       if (!s) continue;
       const m = s.m;
       m.setDrumFilter(pancaked ? DRUM_FILTER & ~G.PLAYER : DRUM_FILTER);
+      s.drum?.letPlayerPass(pancaked);
       if (m.ai) this.aiStep(s, dt);
       if (!m.alive) continue;
       m.fixedUpdate(dt);
@@ -530,7 +531,7 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
     const c = _p.copy(m.pos);
     const shock = ctx.features.shockwave;
     try {
-      shock?.spawn({ position: c.clone(), tier: mega ? 'medium' : 'small', reach: r, strength: mega ? 0.35 : 0.15, source: 'flattener.vibro', damage: false, pure: true });
+      shock?.spawn({ position: c.clone(), tier: mega ? 'medium' : 'small', reach: r, strength: mega ? 0.35 : 0.15, source: 'flattener.vibro', damage: false });
     } catch {
       /* F02 */
     }
@@ -557,11 +558,9 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
     }
     // stickers hop, the road cracks, glass gives on the 3rd pulse
     this.stickers.peel(c, r * 0.6, 0.22, null);
-    if (ctx.craters) {
-      for (let k = 0; k < (mega ? 3 : 1); k++) {
-        const a = Math.random() * Math.PI * 2, d = r * (0.3 + Math.random() * 0.5);
-        ctx.craters.mark(_v.set(c.x + Math.sin(a) * d, c.y, c.z + Math.cos(a) * d), mega ? 3 : 0.8, 'dirt', 180);
-      }
+    if (ctx.craters && this.vibroN % 2 === 0) {
+      const a = Math.random() * Math.PI * 2, d = r * (0.3 + Math.random() * 0.5);
+      ctx.craters.mark(_v.set(c.x + Math.sin(a) * d, c.y, c.z + Math.cos(a) * d), mega ? 3 : 0.8, 'dirt', 180);
     }
     if (this.vibroN % 3 === 0) ctx.glass?.shatterSphere(_v.copy(c).addScaledVector(UP, 4), r * 0.5);
     emitDustRing(ctx, c, m.D.W * 0.55, 14, mega ? 6 : 2, 0.78, mega ? 4 : 1);
@@ -636,13 +635,15 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
     const s = this.player!;
     const m = s.m;
     const st = ctx.input.state;
-    const my = st.moveY || 0, mx = st.moveX || 0;
+    const pad = (ctx.input as { lastDevice?: string }).lastDevice === 'gamepad';
+    // pad: RT / LT (the generic up / down) are gas / brake-reverse like in a car; VIBRO is SPECIAL1
+    const my = THREE.MathUtils.clamp((st.moveY || 0) + (pad ? (st.up || 0) - (st.down || 0) : 0), -1, 1), mx = st.moveX || 0;
     m.input.fwd = THREE.MathUtils.clamp(this.gasCmd !== null && Math.abs(my) < 0.05 ? this.gasCmd : my, -1, 1);
     m.input.turn = THREE.MathUtils.clamp(this.steerCmd !== null && Math.abs(mx) < 0.05 ? this.steerCmd : mx, -1, 1);
     m.input.boost = !!st.boost;
-    m.input.brake = (st.down || 0) > 0.3;
+    m.input.brake = !pad && (st.down || 0) > 0.3;
     // VIBRO: Space (generic up) or the action (pad SPECIAL1 / touch)
-    const vib = (st.up || 0) > 0.3 || ctx.input.held('flattener.vibro');
+    const vib = (!pad && (st.up || 0) > 0.3) || ctx.input.held('flattener.vibro');
     this.vibroHeld = vib ? this.vibroHeld + ctx.engine.realDt : 0;
     if (ctx.input.pressed('flattener.whistle')) this.whistleNow(s);
     if (ctx.input.pressed('flattener.size')) this.swapSize();

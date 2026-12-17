@@ -57,11 +57,11 @@ export const DIMS: Record<RollerSize, RollerDims> = {
   },
   tamper: {
     R: 1.05, W: 2.1, jointZ: -1.7, rearZ: -3.4, rearR: 1.05,
-    stacks: [new THREE.Vector3(0.6, 3.0, -2.9)],
-    whistle: new THREE.Vector3(-0.5, 3.25, -1.9),
-    eye: new THREE.Vector3(0, 2.6, -2.1),
-    boxes: [{ c: new THREE.Vector3(0, 1.25, -1.7), h: new THREE.Vector3(0.95, 0.55, 1.3) }],
-    height: 3.3, length: 5.6,
+    stacks: [new THREE.Vector3(0.6, 3.45, -3.3)],
+    whistle: new THREE.Vector3(-0.5, 3.25, -3.6),
+    eye: new THREE.Vector3(0, 3.1, -2.6),
+    boxes: [{ c: new THREE.Vector3(0, 2.0, -2.8), h: new THREE.Vector3(1.0, 0.5, 1.5) }],
+    height: 4.1, length: 5.6,
   },
 };
 
@@ -168,12 +168,14 @@ function buildMega(): { drum: THREE.BufferGeometry; front: THREE.BufferGeometry;
     // rear tyres
     for (let k = 0; k < 10; k++) {
       const a = (k / 10) * Math.PI;
-      gr.box(s * 12.5, D.rearR, D.rearZ, 2.4, D.rearR * 0.98, D.rearR * 0.35, COL.rubber, a, 0, 0);
+      gr.box(s * 17.6, D.rearR, D.rearZ, 2.4, D.rearR * 0.98, D.rearR * 0.35, COL.rubber, a, 0, 0);
     }
-    gr.box(s * 12.5 + s * 2.45, D.rearR, D.rearZ, 0.1, 2, 2, COL.yellow);
+    gr.box(s * 20.05, D.rearR, D.rearZ, 0.1, 2, 2, COL.yellow);
+    gr.box(s * 16, D.rearR, D.rearZ, 1.2, 0.8, 0.8, COL.black);
+    gr.box(s * 17.6, D.rearR * 2 + 0.6, D.rearZ, 2.8, 0.3, D.rearR * 1.1, COL.yellowD);
     // jacks (hydraulic legs folded along the chassis)
-    gr.box(s * 14.2, 5.5, D.rearZ + 7, 0.9, 3, 0.9, COL.steel);
-    gr.box(s * 14.2, 2.2, D.rearZ + 7, 1.8, 0.4, 1.8, COL.black);
+    gr.box(s * 15.9, 5.5, D.rearZ + 7, 0.9, 3, 0.9, COL.steel);
+    gr.box(s * 15.9, 2.2, D.rearZ + 7, 1.8, 0.4, 1.8, COL.black);
   }
   // the tower: 6 storeys, each smaller and further forward (it leans into the drive)
   const win = new Geo(14, 0);
@@ -232,35 +234,37 @@ function buildTamper(): { drum: THREE.BufferGeometry; front: THREE.BufferGeometr
     gf.beam(s * hx, R, 0, s * 0.6, R + 0.1, D.jointZ, 0.16, 0.5, COL.yellow);
     gf.box(s * hx, R, 0, 0.1, 0.22, 0.22, COL.black);
   }
-  gf.box(0, R + 0.45, 0.25, hx, 0.14, 0.5, COL.yellow, -0.25, 0, 0);
-  gf.box(0, R + 0.6, 0.72, hx - 0.1, 0.05, 0.08, COL.black);
+  gf.box(0, 2 * R + 0.14, -0.1, hx, 0.07, 0.75, COL.yellow, 0.12, 0, 0);
+  gf.box(0, 2 * R + 0.1, 0.62, hx - 0.1, 0.05, 0.08, COL.black);
+  for (const s of [-1, 1]) gf.beam(s * hx, R + 0.2, 0, s * hx, 2 * R + 0.1, -0.2, 0.1, 0.1, COL.yellow);
   const gr = new Geo(23, 0);
   gr.rust = 0;
   // body over the rear drum, engine hood, seat, ROPS frame + canopy, a flashing beacon base
-  gr.box(0, R + 0.35, D.rearZ + 0.5, 1.0, 0.35, 1.25, COL.yellow);
-  gr.box(0, R + 0.82, D.rearZ - 0.2, 0.85, 0.3, 0.7, COL.yellowD);
-  for (let k = 0; k < 4; k++) gr.box(0.86, R + 0.82, D.rearZ - 0.6 + k * 0.28, 0.02, 0.2, 0.06, COL.black);
-  gr.box(0, R + 0.95, D.rearZ + 0.85, 0.35, 0.25, 0.3, COL.black);
-  gr.box(0, R + 1.25, D.rearZ + 0.7, 0.35, 0.3, 0.06, COL.black);
-  for (const s of [-1, 1]) for (const z of [D.rearZ + 0.25, D.rearZ + 1.35]) gr.box(s * 0.85, R + 1.5, z, 0.05, 0.85, 0.05, COL.black);
-  gr.box(0, R + 2.4, D.rearZ + 0.8, 1.0, 0.06, 0.8, COL.coral);
+  const rz = D.rearZ;
+  gr.box(0, R + 0.95, rz + 0.6, 1.0, 0.45, 1.5, COL.yellow);
+  gr.box(0, R + 1.6, rz - 0.3, 0.85, 0.2, 0.6, COL.yellowD);
+  for (let k = 0; k < 4; k++) for (const s of [-1, 1]) gr.box(s * 1.01, R + 1.0, rz - 0.4 + k * 0.28, 0.02, 0.25, 0.06, COL.black);
+  gr.box(0, R + 1.65, rz + 1.0, 0.35, 0.2, 0.3, COL.black);
+  gr.box(0, R + 2.0, rz + 0.75, 0.35, 0.3, 0.06, COL.black);
+  for (const s of [-1, 1]) for (const z of [rz + 0.45, rz + 1.45]) gr.box(s * 0.85, R + 2.2, z, 0.05, 0.75, 0.05, COL.black);
+  gr.box(0, R + 2.98, rz + 0.95, 1.0, 0.06, 0.8, COL.coral);
   gr.box(0, R + 0.7, D.jointZ, 0.35, 0.3, 0.25, COL.black);
   for (const s of [-1, 1]) {
-    gr.box(s * (W / 2 + 0.1), R, D.rearZ, 0.1, 0.22, 0.22, COL.black);
-    gr.box(s * (W / 2 + 0.05), R + 0.25, D.rearZ, 0.06, 0.12, 0.6, COL.yellow);
+    gr.box(s * (W / 2 + 0.1), R, rz, 0.1, 0.22, 0.22, COL.black);
+    gr.box(s * (W / 2 + 0.05), R + 0.4, rz + 0.3, 0.06, 0.12, 0.9, COL.yellow);
   }
   // a little stack and the brass whistle
   const s0 = D.stacks[0];
-  gr.box(s0.x, R + 1.3, s0.z, 0.07, 0.55, 0.07, COL.black);
-  gr.box(s0.x, R + 1.88, s0.z, 0.09, 0.05, 0.09, COL.red);
-  gr.box(D.whistle.x, D.whistle.y - 0.1, D.whistle.z, 0.06, 0.16, 0.06, COL.brass);
+  gr.box(s0.x, s0.y - 0.4, s0.z, 0.07, 0.4, 0.07, COL.black);
+  gr.box(s0.x, s0.y - 0.05, s0.z, 0.09, 0.05, 0.09, COL.red);
+  gr.box(D.whistle.x, D.whistle.y - 0.12, D.whistle.z, 0.06, 0.14, 0.06, COL.brass);
   // the rear drum (part of the body mesh: it does not need to spin visibly in the rear view)
   const v0 = gr.verts;
   drum(gr, R, W, 20, 4, false);
   translateFrom(gr, v0, 0, R, D.rearZ);
   const win = new Geo(24, 0);
   win.rust = 0;
-  win.box(0, R + 2.48, D.rearZ + 0.8, 0.12, 0.05, 0.12, 0xffa020);
+  win.box(0, R + 3.08, D.rearZ + 0.95, 0.12, 0.05, 0.12, 0xffa020);
   return { drum: gd.toGeometry(), front: gf.toGeometry(), rear: gr.toGeometry(), win: win.toGeometry() };
 }
 

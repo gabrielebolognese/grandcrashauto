@@ -4,6 +4,43 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N10 Flattener** `src/features/flattener/` (feature `flattener`, slot postCamera order 8 (it writes the camera),
+  mode `roller` (PlayerModes augmentation, generic block), playables `flattener.tamper` / `flattener.mega` (Machines),
+  spawnables `flattener.ai` / `flattener.runaway` / `flattener.parade`, `ctx.flattener` / `ctx.features.flattener` =
+  FlattenerSystem (IFlattener in types.ts), events `flattener.crush|uncouple|runawayHit`, config
+  `CONFIG.features.flattener`, command `flattener …` (alias `roller`, FLATTENER_DOC in agent.ts), deep link
+  `?flattener=`, agent state `flattener`, Codex T6-N10, god items World ▸ Flattener (peel / clear / pancake my car)).
+  - `Machine.ts` Roller: BOTH sizes are kinematic (decision: the spec's dynamic TrackedRig Tamper skipped; a 12 t
+    roller at 12 km/h reads the same and shares one code path). One kinematic body: drum cylinder (member G_COLOSSUS
+    bit 12, filter PROP|NPC|DEBRIS|PLANE|PLAYER: NOT PARKED, cars are crushed by the crush line, never bulldozed; the
+    PLAYER bit drops while the player car is pancaked so the drum rolls over it) + cab boxes. Origin = ground under the
+    drum contact line; fit = 5 samples across the drum + 2 at the rear axle, low-passed. Articulation is visual only
+    (rearPivot about Y at jointZ). The drum is its own top-level group (posed from the machine or the runaway body).
+  - `geo.ts`: procedural vc boxes via colossus `Geo` + my own drum quads (chevrons). Draws per machine: front, rear,
+    drum (+ windows at night, emissive.neon).
+  - `CrushLine.ts`: box from `back` behind the contact to the drum face at 2.4 m height ahead (+ speed margin), 30 Hz
+    per source; buildings/settle piles + trees every 3rd sweep, bow wave every 6th (per-source `tick`). Fleet cars:
+    real wheels thrown via `fleet.flyWheel`, then `despawnVehicle`. R04 traffic: `traffic.sim` duck-typed (queryNear /
+    remove / x z y yaw col seed kind), kind → fleet def map TRAFFIC_DEF. D01 props: directed impact (target) + a pool
+    sticker (≤ 6/sweep). D02: drum front 5 points inside a section footprint → activate + collapse(0) (Tamper: blocked
+    instead), a flat 0.5 m rubble pile + a sticker once the drum is past the lot centre.
+  - `Stickers.ts`: vehicles = a PLAIN slot in their own FLEET BATCH (`fleet.batch(def).add`) with a flattened matrix
+    (× 1.18, 6 cm): the real model as a sticker, 0 extra draws (decision instead of per-class silhouette pools);
+    `whHide = 0xffff` when the real wheels flew. Props / rubble: ONE InstancedPool (ic.flat plank). Ring of records
+    (cap 1200 high / 300 else). Peel: `damage.hit` explosion/beam (not source flattener*) → sheets (leaf sim, ray every
+    0.25 s vs WORLD|PARKED|PROP|PLANE, land face down). VIBRO peels with power 0.22 (a hop).
+  - `Strip.ts`: the ironed road = my OWN ribbon mesh (decision: D04 marks cap at 128 and the strip would evict every
+    scorch), ring buffer 700 / 220 points × 5 across, runs per machine / drum, metal 0.72 rough 0.1 (wet → 0.03).
+  - `Drum.ts`: dynamic cylinder 1 800 t (density from volume), CCD, priority Infinity, member G_COLOSSUS|DEBRIS; rest
+    after 4 s < 0.4 m/s; winch = kinematic glide (0.9 s near, 3 s cutscene with setCinematic) then removed + coupled.
+  - `Pancake.ts` + PlayerVehicle hook (`flatK` / `setFlat(k)` in applyColliderScale: height × k, the floor kept):
+    visual root scale (0.16 y, wobble spring) written in uiUpdate; horn ×3 / carReset = pump. NOT done: top speed × 0.85,
+    suspension rest × 0.35 (spec) — the flat collider already fits under trailers.
+  - Pad: RT/LT = gas/brake in roller mode (generic up/down re-read when `input.lastDevice === 'gamepad'`), Space =
+    VIBRO on keyboard only. `flattener gas/steer` = autopilot override for the video maker.
+  - NEVER SEEN ON SCREEN (no smoke). First live look: `teleport highway; traffic jam; flattener mega; flattener gas 1`
+    (sticker orientation / scale: fleet batch matrices with y 0.06/height; ribbon z-fight; drum spin direction),
+    `flattener cam rear`, `flattener drum` on a slope, `flattener tamper; flattener gas 1` over your own car.
 - **T6-N11 Clingtread** `src/features/clingtread/` (feature `clingtread`, slot preVehicle order 5 = its fixedUpdate runs
   BEFORE the vehicle steps, `ctx.features.clingtread` = ClingtreadSystem (IClingtread), events `clingtread.grip|letGo|
   landing|convoy`, config `CONFIG.features.clingtread`, command `cling …` (CLING_DOC, alias `clingtread`), agent state

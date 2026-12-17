@@ -125,7 +125,7 @@ export class Stickers {
   private pool: InstancedPool | null = null;
   private geo: THREE.BufferGeometry | null = null;
   private mat: THREE.Material | null = null;
-  private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  private rayObj: RAPIER.Ray | null = null;
   private near: number[] = [];
   private nearD: number[] = [];
   /** Stats. */
@@ -386,10 +386,11 @@ export class Stickers {
         } catch {
           /* world */
         }
-        this.ray.origin.x = r.x;
-        this.ray.origin.y = r.y + 0.5;
-        this.ray.origin.z = r.z;
-        const hit = world.castRay(this.ray, 400, true, undefined, RAY_GROUPS);
+        const ray = (this.rayObj ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+        ray.origin.x = r.x;
+        ray.origin.y = r.y + 0.5;
+        ray.origin.z = r.z;
+        const hit = world.castRay(ray, 400, true, undefined, RAY_GROUPS);
         if (hit) floor = Math.max(floor, r.y + 0.5 - hit.timeOfImpact);
         s.floor = floor;
       }

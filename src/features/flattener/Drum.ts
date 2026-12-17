@@ -53,6 +53,8 @@ export class RunawayDrum {
   private wSpin = 0;
   crushed = 0;
   onDone: (() => void) | null = null;
+  private col: RAPIER.Collider | null = null;
+  private pass = false;
 
   constructor(private ctx: GameContext, readonly machine: Roller) {
     const D = machine.D;
@@ -67,10 +69,11 @@ export class RunawayDrum {
     const rq = new THREE.Quaternion().setFromAxisAngle(ZAX, Math.PI / 2);
     const col = world.createCollider(
       RAPIER.ColliderDesc.cylinder(D.W / 2, D.R).setRotation({ x: rq.x, y: rq.y, z: rq.z, w: rq.w }).setDensity((C.massT * 1000) / vol)
-        .setFriction(C.friction).setRestitution(0.04).setCollisionGroups(groups(G_COLOSSUS | G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.PLANE)),
+        .setFriction(C.friction).setRestitution(0.04).setCollisionGroups(groups(G_COLOSSUS | G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.PLANE | G.DEBRIS)),
       b,
     );
     ctx.physics.tag(col, { kind: 'misc', material: 'metal', data: { flattener: 'drum' } });
+    this.col = col;
     // it keeps the machine's speed plus a shove off the yoke, already rolling
     const f = _v.set(Math.sin(machine.yaw), 0, Math.cos(machine.yaw));
     const v0 = Math.max(0, machine.speed) + C.kick;
@@ -84,6 +87,14 @@ export class RunawayDrum {
     this.pP.copy(_p);
     this.pQ.copy(_q);
     this.src = { c: new THREE.Vector3(), fx: 0, fz: 1, up: UP.clone(), halfW: D.W / 2, back: 1.5, front: 6, speed: 0, R: D.R, mega: true, buildings: true, key: this.key };
+  }
+
+  /** A pancaked player car: the drum rolls over it (no contact) instead of squashing it into the ground. */
+  letPlayerPass(on: boolean): void {
+    if (on === this.pass || !this.col || !this.body) return;
+    this.pass = on;
+    const f = G.WORLD | G.PROP | G.PARKED | G.NPC | G.PLANE | G.DEBRIS | (on ? 0 : G.PLAYER);
+    this.col.setCollisionGroups(groups(G_COLOSSUS | G.DEBRIS, f));
   }
 
   get position(): THREE.Vector3 {

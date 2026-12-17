@@ -32,6 +32,8 @@ export interface CrushSource {
   buildings: boolean;
   /** Owner key (cool-downs, rubble bookkeeping). */
   key: number;
+  /** Sweep counter (set by the crush line: buildings / trees every 3rd sweep, the bow wave every 6th). */
+  tick?: number;
 }
 
 export interface CrushResult {
@@ -100,8 +102,6 @@ export class CrushLine {
   private cool = new Map<number, number>();
   private lotDone = new Map<string, number>();
   private piles: PendingPile[] = [];
-  private treeT = 0;
-  private bowT = 0;
   private time = 0;
   private propStickers = 0;
   /** Hook: the player car went under (system pancakes it). */
@@ -113,8 +113,6 @@ export class CrushLine {
 
   tick(dt: number): void {
     this.time += dt;
-    this.treeT -= dt;
-    this.bowT -= dt;
     this.propStickers = 0;
     if (this.cool.size > 256) for (const [k, t] of this.cool) if (t < this.time) this.cool.delete(k);
     if (this.lotDone.size > 512) this.lotDone.clear();
@@ -133,14 +131,17 @@ export class CrushLine {
     out.cars = out.buildings = out.props = 0;
     out.blocked = false;
     out.building = null;
+    const t = (s.tick = (s.tick ?? 0) + 1);
     this.player(s);
     this.fleet(s, out);
     this.traffic(s, out);
     this.props(s, out);
-    this.buildings(s, out);
-    this.trees(s);
-    this.bow(s);
-    this.settlePiles(s);
+    if (t % 3 === 0) {
+      this.buildings(s, out);
+      this.settlePiles(s);
+    }
+    if (t % 3 === 1) this.trees(s);
+    if (t % 6 === 2) this.bow(s);
   }
 
   // ─────────────────────────────── the player car ───────────────────────────────
@@ -397,8 +398,7 @@ export class CrushLine {
   // ─────────────────────────────── trees ───────────────────────────────
   private trees(s: CrushSource): void {
     const terr = this.ctx.terrain;
-    if (!terr?.hitTrees || this.treeT > 0) return;
-    this.treeT = 0.1;
+    if (!terr?.hitTrees) return;
     const yaw = Math.atan2(s.fx, s.fz);
     _quat.setFromAxisAngle(_up, yaw);
     const hl = (s.front + s.back) * 0.5 + 1;
@@ -415,8 +415,6 @@ export class CrushLine {
 
   // ─────────────────────────────── people: the bow wave (never flattened) ───────────────────────────────
   private bow(s: CrushSource): void {
-    if (this.bowT > 0) return;
-    this.bowT = 0.2;
     const ctx = this.ctx;
     const [b0, b1] = FLAT.crush.bowV;
     const ahead = s.front + (s.mega ? FLAT.crush.bow : 2);
