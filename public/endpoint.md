@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1150 · 2026-12-17
+Endpoint version: 1151 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11164,6 +11164,51 @@ Filmable scenes:
 - Race the spark: `become car; fuse slow; fuse lay on; gas 1; wait 12; fuse lay off; fuse light near; wait 20`.
 - Thermite ring round a tower: `teleport downtown; fuse ring here radius 40 kind thermite; fuse light all; wait 30`.
 
+### T6-N15 · Junkworks (junkworks)
+
+Bolt anything to anything, drive it, watch it shed its parts. A machine is a JunkBuild: ~40 original parts on a
+0.5 m grid (girders, decks, ballast, roll cage · kart / road / off-road / spiked / monster / 3 m mining wheels, 4 m
+and 8 m crawler tracks · 45 kN jet engines, 90 kN rocket boosters (12 s burn, refilled on reset), propellers, wings,
+spoilers, V8 / diesel / electric engines · 2 m saw blades, a spiked ram, a wrecking ball on a real chain, a boom arm,
+a mounted gun, a turret, a spike bar, a plough · a bus body, a sedan shell, a shipping container, a driver cab,
+armour plates (bolts × 4), a bathtub, a sofa, a racing seat · fuel tanks, a light bar, an air horn, balloons, a
+magnet, a drag chute, a flag). Driven, it IS the player car (mode `car`, the normal car controls and camera): one
+chassis box per part, any number of raycast wheels (up to 32; tracks = 4 each; wheels in the front 40 % steer, all
+drive; no steering wheel at all = skid steer), mass / centre of mass / power from the parts.
+
+- Thrust acts at each part's own point: an asymmetric build yaws. Shift (pad BOOST, phone TURBO) = every jet and
+  rocket; propellers follow the throttle. Wings lift ∝ speed² and stall; spoilers push down; balloons lift 2 kN.
+- ALT (right mouse / I, pad ALT, phone ALT button) = swing the wrecking ball, open the drag chute (in the air or
+  above 70 km/h), hold for the magnet (pulls cars, props and debris within 9 m).
+- Bolts: every contact on a part's collider adds impulse (decays over 0.3 s), blasts nearby add more; over the
+  part's bolt strength it TEARS OFF: its own body with its own mesh and velocity. Torn-off rockets / jets keep
+  firing and blow up on the first hard hit, wheels roll away, fuel tanks explode (r 10 m) after 0.6 s, balloons
+  float off. The machine drives on with what is left (lost engines = less power, lost wheels = the corner scrapes).
+- Saws cut whatever they touch above 2 m/s (D01 impact, sparks); the ram doubles its impact; the plough and the
+  spike bar hit too. The wrecking ball (4 t) hits buildings and cars through D01; the chain cuts when its mast
+  tears off.
+- **X = the EXPLODED VIEW**: every bolt lets go at once in slow-mo (0.15 for 1.6 s real), each part drifts out
+  along its offset from the centre of mass, turning slowly, thin white leader lines to where it was bolted and part
+  labels next to the biggest parts (24, phones 10), a pop of charges at every bolt; then real time: the frame blows
+  up (bigger with fuel tanks aboard) and everything crashes down as debris. R puts it all back together.
+- 12 blueprints: `rocket-truck`, `ram-bus`, `bathtub` (twin-jet), `harvester` (saw blades), `monowheel`, `wingcar`,
+  `centipede` (30 wheels), `sofa-tank` (crawler tracks), `pendulum` (wrecking ball), `tower` (containers on legs),
+  `bobsled` (rockets + chute), `everything` (one of every part).
+- Become ▸ Machines ▸ "Junkworks: …" (every blueprint + your build). God menu ▸ World ▸ Junkworks (exploded view,
+  drive my build, boosters 6 s, drive a blueprint).
+
+Commands:
+- `junk list` · `junk parts` · `junk drive [blueprint|code]` (no argument = the current studio build)
+- `junk add <part> <x> <y> <z> [rot r] [mirror]` (cells, min corner, rot 0–23) · `junk remove <i>` · `junk clear` ·
+  `junk load <blueprint|code>` · `junk name <text>` · then `junk drive`
+- `junk boost [s]` (all boosters, default 6 s) · `junk explode` · `junk detach <part|index>` · `junk code` · `junk status`
+- `gca.json().features.junkworks` = `{ build, driving, parts, attached, mass, wheels, thrustKN, detached, loose, boosting, exploding }`
+- Share codes start with `J` (`?junk=<code>` loads one into the studio).
+
+Filmable scene: `junk drive rocket-truck; teleport highway; junk boost 8; wait 7; junk explode; wait 4` (the rocket
+truck at full burn, then the exploded view: slow-mo, leader lines and labels, then the crash-down).
+Also: `junk drive pendulum; teleport downtown; gas 0.6; wait 4; handbrake 1; wait 3` (the ball through a facade).
+
 ### T7-N01 · Dreadnought (Tempest battleship, Corsair cruisers, broadsides 34 km away, shell cam, magazines)
 
 Two new ship types (SH01 ships: they sail, can be boarded and driven like any SH02 ship, flood, sink and split through
@@ -14969,6 +15014,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1151 · 2026-12-17:** 12 bolt-together machines you can drive (rocket truck, battering-ram bus, twin-jet bathtub, saw harvester, monowheel, 30-wheel centipede, pendulum wrecking ball…): parts tear off at their bolts in crashes, Shift fires every booster, X plays a slow-mo exploded-view blueprint. Try Become ▸ Machines ▸ Junkworks or 'junk drive rocket-truck; junk boost 8; junk explode'.
 
 - **v1150 · 2026-12-17:** Crystal fields now have research observatories: the dome turns, and its giant crystal lens charges and fires a beam that shatters the nearest crystal colossus (resonance chain). Shoot the observatory and it fires back; wreck it and the dome tumbles off (observatory go / observatory fire, or the 🔭 button nearby).
 

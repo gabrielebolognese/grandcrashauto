@@ -58,6 +58,9 @@ export class Wrecker {
   private readonly linkInterp: BodyInterpolator[] = [];
   private readonly pos = new THREE.Vector3();
   private readonly linkObj = new THREE.Object3D();
+  /** T6-N15: where the chain hangs (chassis space, unscaled): Bramble Swing's boom tip, or a Junkworks boom / mast. */
+  private readonly tip = BALL_TIP.clone();
+  private nLinks = 0;
 
   constructor(private ctx: GameContext) {
     const steel = sharedStandard({ color: 0x3a3d42, roughness: 0.42, metalness: 0.75 });
@@ -93,8 +96,9 @@ export class Wrecker {
   }
 
   /** Hang a fresh ball from this chassis (scale = the truck's Become scale). */
-  attach(chassis: RAPIER.RigidBody, scale: number): void {
+  attach(chassis: RAPIER.RigidBody, scale: number, hang?: THREE.Vector3, links?: number): void {
     this.remove();
+    if (hang) this.tip.copy(hang); // T6-N15
     const world = this.ctx.physics.world;
     const B = ABSURD.ball;
     const s = scale;
@@ -104,11 +108,12 @@ export class Wrecker {
     this.ropeOnly = this.ctx.quality.level === 'low';
     const L = B.linkLen * s;
     const R = B.radius * s;
-    const n = Math.max(2, Math.min(8, B.links | 0));
+    const n = Math.max(2, Math.min(8, (links ?? B.links) | 0)); // T6-N15: a Junkworks boom picks its chain length
+    this.nLinks = n;
     const r = chassis.rotation(_rq);
     _q.set(r.x, r.y, r.z, r.w);
     const t = chassis.translation(_rt);
-    const tip = _a.copy(BALL_TIP).multiplyScalar(s).applyQuaternion(_q).add(_p.set(t.x, t.y, t.z));
+    const tip = _a.copy(this.tip).multiplyScalar(s).applyQuaternion(_q).add(_p.set(t.x, t.y, t.z));
     const lv = chassis.linvel(_rv);
     // V07-b stability: extra solver iterations on every chain body, damped links
     const iters = Math.max(0, Math.min(8, B.solverIters | 0));
@@ -120,7 +125,7 @@ export class Wrecker {
     // links (no collisions: the ball is what hits)
     if (!this.ropeOnly) {
       let prev: RAPIER.RigidBody = chassis;
-      let prevAnchor = { x: BALL_TIP.x * s, y: BALL_TIP.y * s, z: BALL_TIP.z * s };
+      let prevAnchor = { x: this.tip.x * s, y: this.tip.y * s, z: this.tip.z * s };
       for (let i = 0; i < n; i++) {
         const b = dyn(tip.x, tip.y - (i + 0.5) * L, tip.z, B.linkDamping);
         world.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.05, L / 2 - 0.08 * s), 0.08 * s).setMass(B.linkMass * s * s * s).setCollisionGroups(groups(G.DEBRIS, 0)), b);
@@ -143,7 +148,7 @@ export class Wrecker {
     }
     // the safety rope: the chain never stretches (and on phones it IS the chain)
     const ropeLen = n * L + R + 0.02;
-    this.rope = world.createImpulseJoint(RAPIER.JointData.rope(ropeLen, { x: BALL_TIP.x * s, y: BALL_TIP.y * s, z: BALL_TIP.z * s }, { x: 0, y: 0, z: 0 }), chassis, this.ball, true);
+    this.rope = world.createImpulseJoint(RAPIER.JointData.rope(ropeLen, { x: this.tip.x * s, y: this.tip.y * s, z: this.tip.z * s }, { x: 0, y: 0, z: 0 }), chassis, this.ball, true);
     this.ballInterp.reset(this.ball);
     for (let i = 0; i < this.links.length; i++) this.linkInterp[i].reset(this.links[i]);
     this.hasPrev = false;
@@ -229,7 +234,7 @@ export class Wrecker {
       const r = chassis.rotation(_rq);
       _q.set(r.x, r.y, r.z, r.w);
       const ct = chassis.translation(_rt);
-      _a.copy(BALL_TIP).multiplyScalar(this.scale).applyQuaternion(_q).add(_p.set(ct.x, ct.y, ct.z));
+      _a.copy(this.tip).multiplyScalar(this.scale).applyQuaternion(_q).add(_p.set(ct.x, ct.y, ct.z));
       const bt = ball.translation(_rt);
       _p.set(bt.x - _a.x, bt.y - _a.y, bt.z - _a.z).normalize(); // radial (tip → ball)
       _d.addScaledVector(_p, -_d.dot(_p));
@@ -269,7 +274,7 @@ export class Wrecker {
     const r = chassis.rotation(_rq);
     _q.set(r.x, r.y, r.z, r.w);
     const ct = chassis.translation(_rt);
-    _a.copy(BALL_TIP).multiplyScalar(s).applyQuaternion(_q).add(_p.set(ct.x, ct.y, ct.z));
+    _a.copy(this.tip).multiplyScalar(s).applyQuaternion(_q).add(_p.set(ct.x, ct.y, ct.z));
     const L = B.linkLen * s;
     const k = Math.max(1.2, B.snapK);
     for (let i = 0; i < this.links.length; i++) {
@@ -350,7 +355,7 @@ export class Wrecker {
         this.linkMesh.setMatrixAt(n++, lo.matrix);
       }
     } else if (tipWorld && !this.cut) {
-      const N = Math.max(2, ABSURD.ball.links | 0);
+      const N = this.nLinks || Math.max(2, ABSURD.ball.links | 0);
       this.pos.copy(this.ballMesh.position);
       _d.subVectors(this.pos, tipWorld);
       const len = _d.length();

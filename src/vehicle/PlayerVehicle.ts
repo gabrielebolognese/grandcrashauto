@@ -26,6 +26,7 @@ import { EngineStall } from './Stall';
 import { Tyres } from './Tyres';
 import { Shield } from './Shield';
 import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01)
+import { JUNK_HOOK, type JunkHost } from './junkHook';
 
 /**
  * The player car (spec §6, §10, part 3 §6–§8b). Owner: src/vehicle.
@@ -46,7 +47,7 @@ import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01)
 
 const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'];
 /** V03: most raycast wheels a driven vehicle can have (6 axles); per-wheel arrays are sized to it once. */
-export const MAX_WHEELS = 12;
+export const MAX_WHEELS = 32; // T6-N15: Junkworks builds (tracks = 4 rays each); hero / fleet ≤ 12
 const perWheel = <T>(v: () => T): T[] => Array.from({ length: MAX_WHEELS }, v);
 /** T6 (ASK-T2 · T2-N05 rewind): floats per sample and their layout (see PlayerVehicle.rewindWrite). */
 const REWIND_FLOATS = 32;
@@ -115,6 +116,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   /** V01: the Become entry that owns the car (fleet.<id>), null = the core car. */
   playable: Playable | null = null;
   private gen: { def: GenPhysicsDef; scale: number; model: CarModelId } | null = null;
+  /** T6-N15: the Junkworks machine being driven (build.junk), else null. */
+  junk: JunkHost | null = null;
   readonly state: VehicleState;
   /** Chassis velocity before the current physics step (impact speeds). */
   readonly preVelocity = new THREE.Vector3();
@@ -660,6 +663,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   // ─────────────────────────────── lifecycle ───────────────────────────────
   spawn(build: CarBuild, pose: Pose): void {
     this.despawn();
+    // T6-N15: a Junkworks machine: its own visual + physics def through the generated-vehicle path
+    const jh = build.junk && JUNK_HOOK.make ? JUNK_HOOK.make(build.junk) : null;
+    if (jh) {
+      this.junk = jh;
+      this.gen = { def: jh.def, scale: 1, model: 'suv' };
+      this.spawnWith(build, pose, jh.visual);
+      if (this.chassis && this.chassisCollider) jh.attached(this.chassis, [this.chassisCollider, ...this.extraCols]);
+      return;
+    }
     this.spawnWith(build, pose, this.ctx.cars.create(build));
   }
 
@@ -954,6 +966,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.gen = null;
     this.defId = null;
     this.playable = null;
+    const jh = this.junk; // T6-N15
+    this.junk = null;
+    jh?.despawn();
     this.sz = this.szM = 1; // T2-N10: a new body starts at stock size
   }
 
@@ -1009,11 +1024,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const n = Math.min(MAX_WHEELS, d.wheelPositions.length);
     this.nW = n;
     const axles = this.gen?.def.axles;
-    const fromDef = !!axles && axles.length >= 2 && n === axles.length * 2;
+    const roles = this.gen?.def.wheels; // T6-N15: Junkworks: one role per wheel
+    const fromDef = !roles && !!axles && axles.length >= 2 && n === axles.length * 2;
     let total = 0;
     if (fromDef) for (const a of axles!) total += a.drive;
     this.axleDrive = fromDef && axles!.length > 2 ? [] : null;
-    const r0 = fromDef ? Math.max(0.05, axles![0].radius) : 1;
+    const r0 = fromDef ? Math.max(0.05, axles![0].radius) : roles ? Math.max(0.05, axles?.[0]?.radius ?? 0.35) : 1;
+    let roleDrive = 0;
+    if (roles) for (let i = 0; i < n; i++) roleDrive += roles[i]?.drive ?? 0;
+    if (roles) this.axleDrive = [];
     for (let i = 0; i < MAX_WHEELS; i++) {
       this.loadK[i] = 1;
       if (i >= n) {
@@ -1022,7 +1041,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
         this.radiusK[i] = 1;
         continue;
       }
-      if (fromDef) {
+      if (roles) {
+        // T6-N15: per-wheel steer / handbrake / radius; drive shares sum to 2 (driveShare × 0.5 per wheel)
+        const wr = roles[i];
+        this.steerK[i] = wr?.steer ?? 0;
+        this.frontW[i] = this.steerK[i] > 0;
+        this.hbW[i] = wr?.handbrake ?? !this.frontW[i];
+        this.radiusK[i] = (wr?.radius ?? r0) / r0;
+        this.axleDrive!.push(roleDrive > 0 ? (2 * (wr?.drive ?? 0)) / roleDrive : 0);
+      } else if (fromDef) {
         const a = axles![i >> 1];
         const steer = a.steer ?? (i < 2 ? 1 : 0);
         this.steerK[i] = steer;
@@ -2248,6 +2275,17 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const wv = visual.wheels[i];
     if (!wv || !wv.pivot.visible) return false;
     const s = this.state;
+    if (this.junk) {
+      // T6-N15: the Junkworks part flies (its own body); the raycast wheel becomes a stub like below
+      wv.pivot.visible = false;
+      this.wheelGone[i] = true;
+      this.wheelsOffMask |= 1 << i;
+      s.wheelsOff = this.wheelsOffMask;
+      this.contact[i] = false;
+      s.wheels[i].contact = false;
+      this.junk.wheelOff(i, null);
+      return true;
+    }
     visual.root.updateMatrixWorld(true);
     wv.spin.updateWorldMatrix(true, false);
     const clone = wv.spin.clone(true);
@@ -2778,6 +2816,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const body = this.chassis;
     const visual = this.visual;
     if (!this.active || !body || !visual || this.state.exploded) return;
+    if (this.junk?.explode()) return; // T6-N15: the exploded view runs first (it calls explode() again at its end)
     if (this.flipAnim) this.endFlip();
     if (this.frozen) this.unfreeze();
     const X = CONFIG.vehicle.explosion;
@@ -2821,6 +2860,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     for (let i = 0; i < visual.wheels.length; i++) {
       const wv = visual.wheels[i];
       if (!wv || !wv.pivot.visible) continue;
+      if (this.junk) {
+        // T6-N15: Junkworks throws its own wheel parts (real meshes, rolling bodies)
+        wv.pivot.visible = false;
+        this.junk.wheelOff(i, outward(wv.pivot.getWorldPosition(new THREE.Vector3()), new THREE.Vector3()));
+        continue;
+      }
       wv.spin.updateWorldMatrix(true, false);
       const clone = wv.spin.clone(true);
       wv.spin.matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
@@ -2926,6 +2971,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.charT = 1;
     this.resetRequested = false;
     this.lightsDirty = true;
+    this.junk?.repair(); // T6-N15: bolts back on, colliders back, mass back
   }
 
   /** Teleport upright and still onto `pose` (ground position), reset the driving state, freeze until terrain is ready. */

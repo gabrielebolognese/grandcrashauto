@@ -33,7 +33,7 @@ interface AudioInternals {
 
 export const WHEEL_IDS = ['fl', 'fr', 'rl', 'rr'] as const;
 /** V03: tyre slots (= PlayerVehicle MAX_WHEELS). */
-const TYRE_SLOTS = 12;
+const TYRE_SLOTS = 32; // T6-N15: Junkworks builds drive up to 32 raycast wheels
 const ZERO = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _evPos = new THREE.Vector3();

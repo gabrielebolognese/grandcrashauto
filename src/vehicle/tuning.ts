@@ -162,6 +162,10 @@ export interface GenPhysicsDef {
   handling: { gripF: number; gripR: number; sideF: number; sideR: number; comH: number; steerMax: number; stiffness: number; damping: number; rollAssist?: number; rest?: number; travel?: number };
   /** V04: the body size (m, unscaled): the chase camera frames multi-box defs by it. */
   body?: { length: number; height: number };
+  /** T6-N15 Junkworks: one role per raycast wheel (any count, any radius) instead of 2 per axle. */
+  wheels?: { steer: number; drive: number; handbrake: boolean; radius: number }[];
+  /** T6-N15: centre of mass z (m, model space) instead of CONFIG.vehicle.chassis.comForward. */
+  comZ?: number;
 }
 
 /**
@@ -212,7 +216,7 @@ export function resolveParamsDef(def: GenPhysicsDef, model: CarModelId, scale: n
   out.maxSuspForce = S.maxForceG * mass * g;
   out.rollAssist = h.rollAssist ?? 1;
   out.comHeight = h.comH * s;
-  out.comForward = V.chassis.comForward * s;
+  out.comForward = def.comZ !== undefined ? def.comZ * s : V.chassis.comForward * s; // T6-N15
   let total = 0;
   for (const a of def.axles) total += a.drive;
   out.driveFront = total > 0 ? Math.min(1, (def.axles[0]?.drive ?? 0) / total) : 0;

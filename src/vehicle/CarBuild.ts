@@ -73,6 +73,11 @@ export interface CarBuild {
   body?: 'cube';
   /** T6-N01: the build before it was cubed (R resets back to it). */
   uncube?: CarBuild;
+  /**
+   * T6-N15: a Junkworks machine (src/features/junkworks JunkBuild): PlayerVehicle drives the parts instead of a model.
+   * normalizeBuild drops it (never saved in the garage's current car; Junkworks keeps its own slots).
+   */
+  junk?: unknown;
 }
 
 export const STOCK_BUILD: CarBuild = {
