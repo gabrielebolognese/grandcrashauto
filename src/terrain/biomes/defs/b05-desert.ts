@@ -406,8 +406,8 @@ export default defineBiome({
     { id: 'desert.basin', family: 'B05', note: 'gen/desertSites.ts: salt basins (30 km cells, 70 %), the straight salt highway + its gas station (S07 chain site), diner and motel: src/features/biome-desert' },
     { id: 'desert.mine', family: 'B05', note: 'open-pit mine (18 km cells, 65 %): 1.4 km, 7 benches × 43 m, spiral haul ramp, crusher, conveyor, explosives store, haul trucks; blast lines every 5 game minutes' },
     { id: 'desert.crater', family: 'B05', note: 'meteor crater (36 km cells, 45 %): 0.9–1.5 km bowl with a raised rim' },
-    { id: 'desert.launchSite', family: 'B05', note: 'S12 rocket launch site (weight 3 here, when S12 lands)', weight: 3 },
-    { id: 'desert.ghostTown', family: 'B05', note: 'S05 ghost town (when S05 has the style)' },
+    { id: 'desert.launchSite', family: 'B05', note: 'S12 rocket launch site (T5: place.rocket biomes include desert; asked B05-b), weight 3 here', weight: 3 },
+    { id: 'desert.ghostTown', family: 'B05', note: 'B05-b ghost town on 75 % of the salt highways (src/features/biome-desert/ghosttown.ts, ±0.45 a along the road, opposite the stop)' },
   ],
   fauna: [{ species: 'hawk', herdsPerKm2: 0.05, size: [1, 3] }, { species: 'coyote', herdsPerKm2: 0.1, size: [1, 4] }],
   // R02 (T5): sun-bleached asphalt, white edge lines, red dirt tracks, cattle guards, wooden power poles, no guardrails

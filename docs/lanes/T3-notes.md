@@ -718,6 +718,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     tumbleweed); places desert.canyon / mine / salt / crater; targets mine / gauntlet / salt|motel|diner; God → World →
     Desert (7 buttons); Codex B05; fragment B05.md.
 
+- **B05-b desert follow-ups** (2026-12-17, v675–v687):
+  - G10 **'sandstorm'** WeatherKind (contracts + WEATHER_KINDS + Settings union/validator + SettingsScreen + Agent /
+    trythis / bookmarks / coreContent word maps: marked T3 hooks). Weather.ts Params `dust` (NEXT: clear/fewClouds ↔
+    sandstorm; global weight 0, only biome odds roll it: b05 8, b17 8), `WeatherState.dust?`, grip min 0.8.
+    `CONFIG.env.weather.dust` {visibility 120, sunDim, grip, color, streaks}. atmosphere.ts `applyDust` (ochre sky /
+    fog / hemi at their own brightness, sun ×0.4) after applyWeather; Environment visibility lerps to 120 m (thins
+    above 300–1400 m AGL); Precip.ts `setDust(share, color, streak)`: dust = a share of the streak buffer (flat on the
+    wind, wide warm streaks, vSnow = 2 marks them). skyOverride.effectiveWeather copies `dust`.
+  - Haboob roar: `biome-desert/sound.ts` DesertWind (WebAudio on the sfx bus via fleet/special/audio): roar + sub
+    (haboob.wall: nearness over the last 4 km), hiss + howl (inside / sandstorm dust, gusts). Fed from update,
+    faded from uiUpdate when the world isn't simulating. F11 may take it over.
+  - Far arch silhouettes: Overlays `collectFar` → 3 W04 `registerFarModel` aspect buckets (rise/span 0.5/0.66/0.82,
+    scale = span, yaw = atan2(−uz, ux)) for every known arch within 24 km (low 14 km) not in the near list / broken;
+    far cells computed after the near work (pendingFar ≤ 0.5 ms/frame, gauntlet cells every 3rd frame).
+    `CONFIG.terrain.relief.archFar`.
+  - R01: `src/terrain/gen/desertSpurs.ts` (pure) spur gates `g:salt.<id>.a|b` at u = ±0.7 a (cls 'country'),
+    imported by src/highway/net/net.ts (T3 hook). Desert test = sampleBiome at the basin centre (memo).
+  - Ghost towns: `biome-desert/ghosttown.ts` `ghostTownOf(B)` (75 %, ±0.45 a opposite the stop, needs the floor
+    within 0.6 m), built sliced (generator, one building per slice) by the desert task; ONE merged vc.flat mesh, a dead
+    piece collapses its vertex range (addUpdateRange); one fixed body, a cuboid + D01 per piece; false fronts fall as
+    D01 slabs toward the road, the water tower (behind the left row) falls onto it; `wreck()` = dominoes by cz, the
+    chapel last (slow-mo); saloon glow = `ghostLampMaterial` (same program as the neon). Command `ghosttown
+    [go|fly|wreck|info]`, place desert.ghost, targets ghost/ghosttown/saloon, 2 god buttons, Codex B05-ghost,
+    state ghostTowns / ghostWrecked. CFG.ghost.
+
 ## Gotchas
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
@@ -833,12 +858,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `scripts/scenarios/b04.mjs` not written (user rule: no scenario scripts); S08 picks its own dams (no B04-specific
   250 × 600 m dam above a resort); 4 of 12 bench resorts have no cable car (no clear 1.5–2.5 km line); far silhouettes
   of the jump (W04) not done; cows / cowbells are data for C05 / F11.
-- **B05 follow-ups:** heat shimmer POST (postFx owner) not done (the salt road has its own mirage band); S12 launch site / S05 ghost town / V04 drivable haul
-  trucks are data only; `scripts/scenarios/b05.mjs` not written (user rule); haboob audio (wind roar) for F11; F01
-  "orange dust skirts" explosion style; G10 must add the 'sandstorm' kind (the desert module starts a haboob when
-  `env.weather.kind === 'sandstorm'`, cooldown 240 s); the salt road is a painted strip + line mesh (R01/R02 may route a
-  real highway along `basin.ux/uz`); mine trucks are kinematic boxes (no wheels physics); the gauntlet's arches have no
-  far silhouettes (pop in at 7 km, hazed).
+- **B05 follow-ups:** heat shimmer POST (postFx owner) not done (the salt road has its own mirage band); V04 drivable
+  haul trucks are data only; `scripts/scenarios/b05.mjs` not written (user rule); F01 "orange dust skirts" explosion
+  style; mine trucks are kinematic boxes (no wheels physics). S12 rocket = T5's (asked them to add biome 'desert' to
+  place.rocket and keep clear of basins / mines). The salt road between its two spur gates is still the painted strip
+  (not a nav-graph edge: A* routes stop at the gates). G10 is otherwise NOT built (only the sandstorm kind): blizzard /
+  thickFog / hail / moods / eclipse / the time page are still G10's.
 - **W05 follow-ups:** near band is still one InstancedMesh per landmark type (≤ 2.5 km: few). `landmark random` beyond
   30 km computes the cell on the main thread (corridor fetch: can hitch on a cold region). Lake City ferry line /
   airport climb-out / city sea front are kept clear (lattice `blocksLane`). W05-b: pads have no own ground style

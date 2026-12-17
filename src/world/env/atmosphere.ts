@@ -113,6 +113,16 @@ export function applyWeather(p: Palette, w: WeatherMix): void {
 
 const _ochre = new THREE.Color();
 const _dustT = new THREE.Color();
+let _ochreKey = '';
+/** CONFIG.env.weather.dust.color, parsed only when it changes (no per-frame string parsing). */
+export function dustColor(out: THREE.Color): THREE.Color {
+  const k = String(CONFIG.env.weather.dust.color);
+  if (k !== _ochreKey) {
+    _ochreKey = k;
+    _ochre.set(k);
+  }
+  return out.copy(_ochre);
+}
 /** Pull `c` toward the dust colour at its own brightness (× k), by t. */
 function dusty(c: THREE.Color, t: number, k = 1): void {
   if (t <= 0) return;
@@ -128,7 +138,7 @@ function dusty(c: THREE.Color, t: number, k = 1): void {
 export function applyDust(p: Palette, dust: number): void {
   if (dust <= 0.001) return;
   const D = CONFIG.env.weather.dust;
-  _ochre.set(D.color);
+  dustColor(_ochre);
   const d = THREE.MathUtils.clamp(dust, 0, 1);
   dusty(p.zenith, d * 0.75, 0.9);
   dusty(p.skyMid, d * 0.85);

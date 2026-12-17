@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext, IEnvironment, WeatherKind, WeatherState } from '../../game/contracts';
-import { applyDust, applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
+import { applyDust, applyWeather, dustColor, makePalette, samplePalette, type Palette } from './atmosphere';
 import { AmbientParticles, type ParticleWant } from './AmbientParticles';
 import { DEFAULT_WEATHER } from '../../terrain/biomes/define';
 import { biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
@@ -979,7 +979,7 @@ export class Environment implements IEnvironment {
       const share = dust > 0.001 && burst <= amount ? dust / Math.max(1e-4, total + dust) : 0;
       if (share > 0) {
         const D = CONFIG.env.weather.dust;
-        this.c3.set(D.color).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor * 0.85));
+        dustColor(this.c3).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor * 0.85));
         total = Math.min(1, total + dust);
         this.precip.setDust(share, this.c3, D.streaks);
       } else this.precip.setDust(0, this.c3, 1);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 688 · 2026-12-17
+Endpoint version: 689 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9249,6 +9249,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v689 · 2026-12-17:** Sandstorm colours no longer re-parse every frame (smoother sandstorms); lane notes for the desert follow-ups.
 
 - **v688 · 2026-12-17:** New aircraft (Become → Planes): Packhorse C-7 freighter — I / right mouse lowers the rear ramp, J / left mouse pushes cars, crates, cows or explosive barrels out ([ ] picks), plus the Gullwing S seaplane, the 92 m Leviathan flying boat and the silent Thermal 3 glider. Try: fly cargo agl 500 over city; ramp open; unload all
 
