@@ -476,8 +476,8 @@ export class GantryCrane {
   /** Fixed-rate fall (game dt). Returns true while it moves. */
   step(dt: number): boolean {
     if (this.state === 1) {
-      const K = 0.26;
-      this.omega += K * (Math.sin(this.theta) + 0.12) * dt;
+      const C = PORTS.crane;
+      this.omega += C.K * (Math.sin(this.theta) + C.lean) * dt;
       this.theta += this.omega * dt;
       this.thetaRest = this.restAngle();
       // the apex reaches the neighbour: domino
@@ -490,7 +490,7 @@ export class GantryCrane {
           _p.set(this.dir * reach, APEX.y * Math.cos(this.theta), APEX.z).applyMatrix4(this.F);
           n.topple(this.dir, this.omega * PORTS.crane.dominoKick + 0.08);
           this.host.onContact(this, _p);
-          this.omega *= 0.82;
+          this.omega *= PORTS.crane.contactDamp;
         }
       }
       if (this.theta >= this.thetaRest) {

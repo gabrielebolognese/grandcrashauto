@@ -1,6 +1,6 @@
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { TRAFFIC } from './config';
-import { KINDS, MIX_CITY, MIX_HIGHWAY, pickKind, type KindId } from './kinds';
+import { KINDS, MIX_CITY, MIX_HIGHWAY, MIX_PORT, pickKind, type KindId } from './kinds';
 import { ROAD_HIGHWAY, ROAD_TOWN, type Junction, type Lane, type LaneNetwork, type Road, type Sample } from './Lanes';
 
 /**
@@ -436,7 +436,7 @@ export class TrafficSim {
     }
     if (!cRoad.length) {
       // S05-b: the cul-de-sac at the end of a town street: turn round onto the other lane
-      if (r.kind === ROAD_TOWN && J.ends.length === 1) {
+      if ((r.kind === ROAD_TOWN || r.port) && J.ends.length === 1) {
         const back = this.net.lane(r, -lane.dir, 0);
         this.nextLane[i] = back ? back.id : -1;
       }
@@ -1453,7 +1453,7 @@ export class TrafficSim {
     if (dx * dx + dz * dz > this.rEff * this.rEff) return false;
     if (hidden && this.visible(t.x, t.z, 80)) return false;
     if (!hidden && dx * dx + dz * dz < 14 * 14) return false;
-    const mix = r.kind === ROAD_HIGHWAY || r.vmax > 25 ? MIX_HIGHWAY : MIX_CITY;
+    const mix = r.port ? MIX_PORT : r.kind === ROAD_HIGHWAY || r.vmax > 25 ? MIX_HIGHWAY : MIX_CITY;
     const kind = pickKind(mix, Math.random());
     if (r.kind === ROAD_TOWN && KINDS[kind.index].len > 7) return false; // S05-b: cars and vans in the cul-de-sacs
     return this.spawnAt(lane, p, kind.index, -1) >= 0;

@@ -869,6 +869,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     NEW ChainApi `launchShellsAt`. Commands `port …` (aliases megaport / terminal), places `port-nearest`,
     `port-<id>`, `port-<id>-cab`, god World ▸ Megaports / Destruction, Chaos ▸ Duck flood / Container avalanche,
     spawnables `ports.stack` / `ports.ducks`, Codex T5-N03, state `features.ports`, endpoint T5-N03.md.
+- **T5-N03-b Megaports polish**: R04 traffic on port access spurs (`Highways.routeListGen` lets `g:port.` spurs
+  through, `Road.port` → `MIX_PORT` trucks + the cul-de-sac U-turn at the gate junction), `TrafficApi.portConvoy(gateKey,
+  n, inbound)`; PortSystem sends one every ~55 s (`PORTS.convoy`) within 2.6 km + `port convoy [in|out]`. Static ship
+  (`Port.addStaticShip`, `staticShipGeo` in the port group, 4 colliders with the port's others; far shell gets a slab
+  silhouette) when `ctx.features.ships` is absent / refuses the spawn. RTGs tip (`Life.tip` generalized: portal body,
+  side spin, `lifeShove` loosens its own block from tier 1, `crushT` 2.1 s → D01 crush 31 m to the side); blasts tip
+  carriers / RTGs (`Life.blast` from the damage.hit handler); `port tip`. Machines tip only while colliders are on.
+  Pads: `insidePortPad` / `onPortPad` (ports/gen) → plan.ts DP cost 6000 (bbox list per edge, port spurs exempt),
+  towns/gen rejects towns near pads. Crane fall K / lean / contactDamp + ramShare / ramMax now in `PORTS` (live).
 
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
@@ -984,11 +993,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
-- T5-N03 left (untested in a browser: user rule): tune crane fall K / domino kick / fold, box push speeds and burst
-  threshold by eye; no R04 port-truck convoy on the access road (spur traffic only); no static ship silhouette when
-  SH01 is off; a highway / town crossing a terminal pad is not avoided (corridor blend); far yard = 1 draw per port
-  (not one for all); the yard is rebuilt fresh on reload (only fallen cranes are remembered); `perf.prewarm 'ports'`
-  has no onPrewarm handler (warmMaterials at kit creation covers the programs); RTGs don't tip.
+- T5-N03 left (untested in a browser: user rule): crane / box knobs are live in ?debug (`crane.K/lean/contactDamp`,
+  `ramShare/ramMax`, `burstSpeed`) but were set by reasoning, not by eye; far yard = 1 draw per port; the yard is
+  rebuilt fresh on reload (only fallen cranes are remembered); `perf.prewarm 'ports'` has no onPrewarm handler; port
+  convoy trucks pop in on the spur (not fed from the main road); highway planning only avoids pads on edges > 500 m
+  (the DP); a tipped RTG far from the player (no colliders) can't tip (by design).
 
 - Y09 left (untested in a browser beyond one smoke boot: user rule): tune glass alpha / rib look / far ribbon width by
   eye; no R01 spur road to the stations (drive cross-country to the lift); lines are straight (spec allowed gentle

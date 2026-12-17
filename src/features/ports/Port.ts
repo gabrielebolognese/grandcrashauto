@@ -8,11 +8,11 @@ import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { PORTS } from './config';
 import { APRON_STRIP, BOX, CARGO, DECK_Y, FACE_V, LIVERIES, portU, portV, portX, portZ, portYard, type PortSite, type Yard } from './gen';
 import type { PortKit } from './kit';
-import { farShellGeo, farYardGeo, groundGeo } from './models';
+import { farShellGeo, farYardGeo, groundGeo, staticShipGeo, type ShipDims } from './models';
 import { GantryCrane, type CraneHost } from './Crane';
 import type { BoxOwner, Boxes, LiveBox } from './Boxes';
 import type { ChainSite } from '../chain/Chain';
-import { Life } from './Life';
+import { Life, type LifeHost } from './Life';
 
 /**
  * T5-N03 · One loaded container terminal (≤ 2.5 km from the focus): ground (1 draw), boxes in the shared pool, cranes
@@ -63,9 +63,11 @@ export interface PortHost {
   boomDown(port: Port, c: GantryCrane, tip: THREE.Vector3): void;
   /** a box bursts right away (blast core): spill its cargo at LOCAL p */
   burstAt(cargo: number, color: THREE.Color, p: THREE.Vector3, v: THREE.Vector3): void;
+  /** T5-N03-b: a straddle carrier (0) / yard gantry (1) tipped over at LOCAL p */
+  lifeTipped(port: Port, kind: 0 | 1, p: THREE.Vector3): void;
 }
 
-export class Port implements BoxOwner, CraneHost {
+export class Port implements BoxOwner, CraneHost, LifeHost {
   readonly ctx: GameContext;
   readonly kit: PortKit;
   Y: Yard | null = null;
@@ -88,6 +90,10 @@ export class Port implements BoxOwner, CraneHost {
   readonly rubbleList: Rubble[] = [];
   private queue: Pending[] = [];
   private deck: RAPIER_T.Collider | null = null;
+  /** T5-N03-b: the static ship at berth (SH01 off): dims in the port frame, its mesh, its colliders */
+  ship: ShipDims | null = null;
+  private shipMesh: THREE.Mesh | null = null;
+  private shipCols: RAPIER_T.Collider[] = [];
   /** S07 hazmat row (ISO tanks) and its blast count */
   hazmat: ChainSite | null = null;
   life: Life | null = null;
@@ -228,7 +234,7 @@ export class Port implements BoxOwner, CraneHost {
       }
     }
     this.buildHazmat();
-    this.life = new Life(ctx, this.kit, P, Y);
+    this.life = new Life(ctx, this.kit, P, Y, this);
     this.built = true;
   }
 
@@ -272,6 +278,74 @@ export class Port implements BoxOwner, CraneHost {
     if (!this.hazmat || !chain) return `error: ${this.P.name} has no hazmat row (the chain feature is off)`;
     this.hazBlasts = 0;
     return `☣️ ${chain.ignite(this.hazmat)}`;
+  }
+
+  // LifeHost
+  lifeTipped(kind: 0 | 1, p: THREE.Vector3): void {
+    this.host.lifeTipped(this, kind, p);
+  }
+  lifeCrush(p: THREE.Vector3, dx: number, dz: number): void {
+    this.ctx.fx.dust(p, 2.6, 0xc9c0b2);
+    _d.set(p.x - dx * 12, p.y, p.z - dz * 12);
+    this.ctx.fx.dust(_d, 1.8, 0xc9c0b2);
+    try {
+      this.ctx.damage?.apply({ position: p, radius: 15, impulse: 26, kind: 'crush', source: 'ports.rtg', sourceRef: this, falloff: 'smooth' });
+    } catch {
+      /* damage optional */
+    }
+    this.ctx.events.emit('collapse.impact', { position: p.clone(), energy: 300, size: 26, kind: 'crane' });
+    this.ctx.events.emit('vibrate', { pattern: [40, 30, 80] });
+  }
+
+  lifeShove(p: THREE.Vector3, r: number, dx: number, dz: number): void {
+    if (!this.Y) return;
+    for (let c = 0; c < this.colTop.length; c++) {
+      if (this.colTop[c] <= 1) continue;
+      this.columnCenter(c, _w);
+      const ex = _w.x - p.x, ez = _w.z - p.z;
+      if (ex * ex + ez * ez > r * r) continue;
+      this.promote(c, 1, dx, dz, 2.5, 0.2);
+    }
+  }
+
+  /**
+   * A static container ship at the berth (u = berth centre) when SH01 is off: one merged mesh in the port group (it
+   * goes with the port), colliders (hull, deck cargo, accommodation) with the port's other colliders.
+   */
+  addStaticShip(u: number, L: number, B: number): ShipDims {
+    const D: ShipDims = { uc: u, vc: FACE_V - 12 - B / 2, L, B, deck: 10, top: 10, bay0: 0, bay1: 0 };
+    const mesh = new THREE.Mesh(staticShipGeo(D, this.P.seed ^ 0x5a17), this.kit.mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData.owner = 'ports';
+    mesh.name = 'port-ship';
+    this.group.add(mesh);
+    this.shipMesh = mesh;
+    this.ship = D;
+    if (this.collidersOn) this.shipColliders();
+    return D;
+  }
+
+  private shipColliders(): void {
+    const D = this.ship;
+    if (!D || this.shipCols.length) return;
+    const w = this.ctx.physics.world;
+    const add = (u: number, y: number, v: number, hx: number, hy: number, hz: number) => {
+      _p.set(u, y, v).applyMatrix4(this.frame);
+      const c = w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(_p.x, _p.y, _p.z).setRotation(this.frameQ).setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.8));
+      this.ctx.physics.tag(c, { kind: 'building', material: 'metal' });
+      this.shipCols.push(c);
+    };
+    add(D.uc - 18, (D.deck - 4) / 2, D.vc, D.L / 2 - 18, (D.deck + 4) / 2, D.B / 2);
+    add(D.uc + D.L / 2 - 18, (D.deck - 4) / 2, D.vc, 18, (D.deck + 4) / 2, D.B / 4);
+    if (D.top > D.deck + 0.5) add((D.bay0 + D.bay1) / 2, (D.deck + D.top) / 2, D.vc, (D.bay1 - D.bay0) / 2, (D.top - D.deck) / 2, D.B / 2 - 1.3);
+    add(D.uc - D.L / 2 + 21, D.deck + 14, D.vc, 9, 14, D.B / 2 - 2);
+  }
+
+  private dropShipColliders(): void {
+    for (const c of this.shipCols) this.removeCollider(c);
+    this.shipCols.length = 0;
   }
 
   /** LOCAL point over the harbour water in front of the quay middle. */
@@ -635,6 +709,7 @@ export class Port implements BoxOwner, CraneHost {
         // crane colliders
         for (const cr of this.cranes) cr.addColliders();
         for (const r of this.rubbleList) if (!r.col) r.col = this.rubbleCollider(r);
+        this.shipColliders();
       }
       const n = this.colTop.length;
       const end = Math.min(n, this.colBuild + 260);
@@ -663,6 +738,7 @@ export class Port implements BoxOwner, CraneHost {
     }
     this.removeCollider(this.deck);
     this.deck = null;
+    this.dropShipColliders();
     for (const cr of this.cranes) if (cr.up) cr.dropColliders();
     this.collidersOn = false;
     this.colBuild = -1;
@@ -686,7 +762,7 @@ export class Port implements BoxOwner, CraneHost {
         if (c < 0 || this.colTop[c] <= 0) continue;
         if (p.y > DECK_Y + this.colTop[c] * BOX.h + 0.5) continue;
         const t = Math.max(0, Math.floor((p.y - DECK_Y - 1.2) / BOX.h));
-        this.promote(c, t, ux, uz, Math.min(22, sp * 0.4), sp > 30 ? 2 : 0.6);
+        this.promote(c, t, ux, uz, Math.min(PORTS.ramMax, sp * PORTS.ramShare), sp > 30 ? 2 : 0.6);
       }
     }
   }
@@ -777,6 +853,7 @@ export class Port implements BoxOwner, CraneHost {
     }
     if (this.hazmat) this.ctx.features.chain?.restore(this.hazmat);
     this.hazBlasts = 0;
+    this.life?.reset();
     this.down.clear();
     this.stats.cranesDown = 0;
     this.firstFall = true;
@@ -820,5 +897,7 @@ export class Port implements BoxOwner, CraneHost {
     this.group.removeFromParent();
     disposeObject(this.group);
     this.ground = this.farYard = null;
+    this.shipMesh = null;
+    this.ship = null;
   }
 }

@@ -68,6 +68,8 @@ export const CRUSH = { sill: 0.3, k: 0.35, bulge: 1.06 } as const;
 /** Mix weights by road type (sum need not be 1). */
 export const MIX_CITY: Partial<Record<KindId, number>> = { hatch: 20, coupe: 16, muscle: 8, suv: 14, taxi: 12, van: 16, bus: 8, box: 6 };
 export const MIX_HIGHWAY: Partial<Record<KindId, number>> = { hatch: 13, coupe: 19, muscle: 12, suv: 17, taxi: 2, van: 7, semi: 12, tanker: 4, carrier: 2, bus: 5 };
+/** T5-N03-b: a megaport access road: container trucks (semis + box trucks), a few vans and staff cars. */
+export const MIX_PORT: Partial<Record<KindId, number>> = { semi: 55, box: 20, van: 10, hatch: 8, suv: 7 };
 
 export function pickKind(mix: Partial<Record<KindId, number>>, u: number): Kind {
   let sum = 0;

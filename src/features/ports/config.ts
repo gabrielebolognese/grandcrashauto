@@ -19,6 +19,9 @@ export const PORTS = defineFeatureConfig('ports', {
   live: { desktop: 80, phone: 30 },
   promotePerFrame: 8,
   rammingSpeed: 5,
+  /** Push of a rammed column: share of the car speed and the cap (m/s). */
+  ramShare: 0.45,
+  ramMax: 24,
   /** Container mass (t): empty / full (a 40 ft box = 2 × a 20 ft box). Nudge (m/s) when a column promotes. */
   massEmpty: 3.8,
   massFull: 24,
@@ -28,8 +31,14 @@ export const PORTS = defineFeatureConfig('ports', {
   settle: 1.6,
   /** Settled boxes kept as static rubble (pool + collider) per session; beyond it the oldest lose their collider. */
   rubbleMax: 900,
-  /** Gantry cranes: leg / boom hp (D01), fall kick (rad/s), domino kick share, first-fall slow-mo. */
-  crane: { legHp: 1600, boomHp: 2600, omega0: 0.16, dominoKick: 0.75, slowScale: 0.45, slowSeconds: 1.5, fold: 0.42 },
+  /**
+   * Gantry cranes: leg / boom hp (D01), fall kick (rad/s), domino kick share, first-fall slow-mo, fold (rad).
+   * K = fall stiffness (θ'' = K·(sin θ + lean)): 0.3 ≈ a 4 s fall for an 82 m crane, the booms groaning over.
+   * contactDamp = the faller's angular speed kept after it hits its neighbour.
+   */
+  crane: { legHp: 1600, boomHp: 2600, omega0: 0.18, dominoKick: 0.8, slowScale: 0.45, slowSeconds: 1.6, fold: 0.42, K: 0.3, lean: 0.12, contactDamp: 0.82 },
+  /** T5-N03-b: R04 port-truck convoys on the access road (the nearest loaded terminal within radius m), every ~s. */
+  convoy: { on: true, radius: 2600, every: 55 },
   /** Cargo spill particles per burst container (by kind) and the pool caps. */
   spill: { ducks: 420, balls: 160, sneakers: 220, planks: 90, tvs: 40 },
   cargoCap: { ducks: 3000, balls: 1000, sneakers: 1000, planks: 1000, tvs: 400 },

@@ -155,6 +155,34 @@ export function portById(id: string, seed = CONFIG.game.seed): PortSite | null {
 const SCRATCH: PortSite[] = [];
 let busy = false;
 
+/** Distance-ish test: is the ABSOLUTE point within `margin` m of a terminal pad (quay face → back fence + gate apron)? */
+export function onPortPad(P: PortSite, ax: number, az: number, margin: number): boolean {
+  const u = portU(P, ax, az), v = portV(P, ax, az);
+  return Math.abs(u) < P.L / 2 + margin && v > FACE_V - margin && v < P.D + 30 + margin;
+}
+
+/**
+ * T5-N03-b: towns / highway planning keep off the terminals. Checks the 3 × 3 harbour cells around the point (cached
+ * lookups). Pure + worker-safe.
+ */
+export function insidePortPad(ax: number, az: number, margin: number, seed = CONFIG.game.seed): boolean {
+  if (busy) return false;
+  try {
+    const cell = CONFIG.terrain.harbour.cell;
+    const i = Math.floor(ax / cell), j = Math.floor(az / cell);
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        const H = harbourOfCell(i + di, j + dj, seed);
+        if (!H) continue;
+        const P = portOfHarbour(H, seed);
+        if (P && onPortPad(P, ax, az, margin)) return true;
+      }
+  } catch {
+    /* never break generation */
+  }
+  return false;
+}
+
 /**
  * Terrain pads (highway/net/corridors.ts, every terrain worker): the terminal = level 'road' strips at DECK_Y from the
  * quay face to the back fence (+ the gate apron), so the yard is flat, tree-free reclaimed land.

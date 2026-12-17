@@ -252,9 +252,19 @@ export function farYardGeo(Y: Yard): THREE.BufferGeometry {
 }
 
 /** Far shell: deck slab + cranes (standing, or lying where they fell). */
-export function farShellGeo(P: PortSite, down: ReadonlySet<number>): THREE.BufferGeometry {
+export function farShellGeo(P: PortSite, down: ReadonlySet<number>, ship = false): THREE.BufferGeometry {
   const g = new Geo();
   const D = DECK_Y;
+  if (ship && P.berths.length) {
+    // T5-N03-b: SH01 off: the static ship's silhouette at the middle berth (hull, deck cargo, accommodation)
+    const b = P.berths[Math.floor(P.berths.length / 2)];
+    const L = Math.max(170, Math.min(300, Math.max(b.len, P.L * 0.4)));
+    const B = Math.round(L / 7.2);
+    const vc = FACE_V - 12 - B / 2, u0 = b.u - L / 2;
+    g.box(u0, -2, vc - B / 2, u0 + L, 10, vc + B / 2, [0x24476b, 0x24476b, 0x8a8f96, 0x24476b, 0x24476b, 0x24476b]);
+    g.box(u0 + 34, 10, vc - B / 2 + 1.5, u0 + L - 20, 22, vc + B / 2 - 1.5, 0xd9503f, 0.85);
+    g.box(u0 + 12, 10, vc - B / 2 + 2, u0 + 30, 38, vc + B / 2 - 2, 0xfff4e0);
+  }
   g.quad([-P.L / 2, D + 0.02, FACE_V], [P.L / 2, D + 0.02, FACE_V], [P.L / 2, D + 0.02, P.D + 24], [-P.L / 2, D + 0.02, P.D + 24], 0x8a8a8c);
   for (let k = 0; k < P.craneU.length; k++) {
     const u = P.craneU[k];
@@ -271,3 +281,81 @@ export function farShellGeo(P: PortSite, down: ReadonlySet<number>): THREE.Buffe
   }
   return g.build();
 }
+
+/** Static ship at berth (SH01 off), port frame: hull dims + the top of its deck cargo, for colliders. */
+export interface ShipDims {
+  uc: number;
+  vc: number;
+  L: number;
+  B: number;
+  /** deck height, top of the container stacks (y) */
+  deck: number;
+  top: number;
+  /** u range of the cargo bays */
+  bay0: number;
+  bay1: number;
+}
+
+/**
+ * T5-N03-b · a container ship moored at the quay when SH01 is off (one merged mesh in the port frame, ~4k tris): navy
+ * hull with a red boot-top, raked bow, accommodation block + funnel aft, bays of stacked boxes in the yard liveries.
+ */
+export function staticShipGeo(D: ShipDims, seed: number): THREE.BufferGeometry {
+  const g = new Geo();
+  const { uc, vc, L, B, deck } = D;
+  const u0 = uc - L / 2, ub = uc + L / 2 - 36, ut = uc + L / 2;
+  const NAVY = 0x24476b, RED = 0xb8403a, GREY = 0x8a8f96, WHITE = 0xfff4e0, DARK = 0x2a3440;
+  const v0 = vc - B / 2, v1 = vc + B / 2;
+  g.box(u0, -4, v0, ub, 1.2, v1, RED);
+  g.box(u0, 1.2, v0, ub, deck, v1, [NAVY, NAVY, GREY, RED, NAVY, NAVY]);
+  // raked bow (both windings: the wedge is seen from every side)
+  const both = (a: number[], b: number[], c: number[], hex: number) => {
+    g.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], hex);
+    g.tri(a[0], a[1], a[2], c[0], c[1], c[2], b[0], b[1], b[2], hex);
+  };
+  const P1 = [ub, -4, v0], P2 = [ub, -4, v1], P3 = [ub, deck, v1], P4 = [ub, deck, v0], T1 = [ut - 10, -4, vc], T2 = [ut, deck + 2.5, vc];
+  both(P1, T1, T2, NAVY);
+  both(P1, T2, P4, NAVY);
+  both(P2, P3, T2, NAVY);
+  both(P2, T2, T1, NAVY);
+  both(P4, T2, P3, GREY);
+  // white sheer line
+  g.box(u0, deck - 0.6, v0 - 0.05, ub, deck - 0.2, v1 + 0.05, WHITE);
+  // accommodation aft: block, window bands, bridge wings, funnel
+  const a0 = u0 + 12, a1 = u0 + 30;
+  g.box(a0, deck, v0 + 2, a1, deck + 28, v1 - 2, WHITE);
+  for (let y = deck + 3; y < deck + 27; y += 3.4) g.box(a0 - 0.1, y, v0 + 1.9, a1 + 0.1, y + 1.1, v1 - 1.9, DARK);
+  g.box(a1 - 5, deck + 25, v0 - 1, a1 + 1, deck + 27, v1 + 1, WHITE);
+  g.box(u0 + 4, deck, vc - 3, u0 + 10, deck + 22, vc + 3, 0xe8604f);
+  g.box(u0 + 4, deck + 22, vc - 3, u0 + 10, deck + 24, vc + 3, 0x222428);
+  g.box(a0 + 6, deck + 28, vc - 0.3, a0 + 6.6, deck + 36, vc + 0.3, 0xb9c0c7); // mast
+  // deck cargo: bays of 40 ft stacks, a hatch-cover rim each
+  let h = (seed >>> 0) || 1;
+  const rnd = () => ((h = (Math.imul(h, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const rows = Math.max(6, Math.floor((B - 3) / 2.5));
+  const rw = (B - 3) / rows;
+  let top = deck;
+  for (let u = a1 + 4; u + 12.4 < ub + 18; u += 13.2) {
+    // the bays narrow into the bow
+    const narrow = u + 12.4 > ub ? Math.min(rows - 2, Math.ceil(((u + 12.4 - ub) / 36) * rows)) : 0;
+    const r0 = Math.floor(narrow / 2), r1 = rows - Math.ceil(narrow / 2);
+    g.box(u - 0.2, deck, v0 + 1.3, u + 12.4, deck + 0.6, v1 - 1.3, GREY, 0.85);
+    const base = 3 + Math.floor(rnd() * 4);
+    for (let r = r0; r < r1; r++) {
+      const tiers = Math.max(1, base + Math.floor(rnd() * 3) - 1 - (r === r0 || r === r1 - 1 ? 1 : 0));
+      const vv = v0 + 1.5 + r * rw;
+      const split = 1 + Math.floor(rnd() * tiers);
+      const c1 = LIVERY_HEX[Math.floor(rnd() * LIVERY_HEX.length)], c2 = LIVERY_HEX[Math.floor(rnd() * LIVERY_HEX.length)];
+      const y0 = deck + 0.6, ym = y0 + split * BOX.h, y1 = y0 + tiers * BOX.h;
+      g.box(u, y0, vv + 0.08, u + 12.2, ym, vv + rw - 0.08, c1, 0.92);
+      if (tiers > split) g.box(u, ym, vv + 0.08, u + 12.2, y1, vv + rw - 0.08, c2, 0.92);
+      if (y1 > top) top = y1;
+    }
+  }
+  D.top = top;
+  D.bay0 = a1 + 4;
+  D.bay1 = Math.min(ut - 8, ub + 16);
+  return g.build();
+}
+
+const LIVERY_HEX = [0xd9503f, 0x2f6fb0, 0x3f8f5a, 0xe2a33b, 0x8a4f9e, 0x1f8a8f, 0xc9c3b8, 0xf08a5d, 0x4d5d73, 0xff7a6b, 0x5cc8d6];

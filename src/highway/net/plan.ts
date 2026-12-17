@@ -3,6 +3,7 @@ import type { Rng } from '../../core/rng';
 import { cfg, isMinor, type EdgeDesc } from './lattice';
 import { H, lakeAt } from './terrainSample';
 import { insideAirportPad } from '../../features/airports/gen';
+import { onPortPad, portsInRect, type PortSite } from '../../features/ports/gen';
 import { len2 } from '../../core/math';
 import { TABLE_CLEAR, tableObstaclesInRect } from './tableObstacles';
 
@@ -215,6 +216,28 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
       step = Math.max(step, Math.min(minor ? 32 : 44, (obMax + TABLE_CLEAR + half + 80) / (Mh - 3)));
     }
   }
+  // T5-N03-b: keep off the megaport pads (the terminal's own access spur starts at its gate: exempt)
+  const portList: PortSite[] = [];
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.a.key.startsWith('g:port.') && !d.b.key.startsWith('g:port.')) {
+    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+    for (let k = 0; k < nb; k++) {
+      const bx = base[3 * k], bz = base[3 * k + 1];
+      if (bx < bx0) bx0 = bx;
+      if (bx > bx1) bx1 = bx;
+      if (bz < bz0) bz0 = bz;
+      if (bz > bz1) bz1 = bz;
+    }
+    const pad = Mh * (minor ? 32 : 44) + 900;
+    try {
+      portsInRect(bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad, portList);
+    } catch {
+      portList.length = 0;
+    }
+  }
+  const portCost = (px: number, pz: number): number => {
+    for (let q = 0; q < portList.length; q++) if (onPortPad(portList[q], px, pz, 60)) return 6000;
+    return 0;
+  };
   const obstCost = (px: number, pz: number): number => {
     for (let q = 0; q < obst.length; q += 3) {
       const dx = obst[q] - px, dz = obst[q + 1] - pz, r = obst[q + 2];
@@ -260,6 +283,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
         if (inForbidden(px, pz)) c += 1e5;
         if (avoid) c += avoid(px, pz);
         if (obMax > 0) c += obstCost(px, pz);
+        if (portList.length) c += portCost(px, pz);
         c += 0.25 * (o / 100) * (o / 100);
         nodeC[k * M + m] = c;
       }

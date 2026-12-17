@@ -88,6 +88,8 @@ export interface TrafficApi {
   carPose?(car: number, seed: number, out: THREE.Vector3): number;
   spawnJam(where: string, length: number): string;
   spawnConvoy(where: string, kind: KindId, n: number): string;
+  /** T5-N03-b: a port-truck convoy on a megaport access road (`g:port.<id>` spur), inbound (to the gate) or out. */
+  portConvoy?(gateKey: string, n: number, inbound: boolean): string;
   pileupSetup(): string;
   setDensity(d: TrafficDensity): void;
   readonly density: TrafficDensity;
@@ -1301,6 +1303,47 @@ export class TrafficSystem implements GameSystem, TrafficApi {
       p -= k.len + C.spacing;
     }
     return `convoy: ${placed} × ${k.name} in the right lane, ${Math.round(start.p - (at.lane === start.lane ? at.p : 0))} m ahead`;
+  }
+
+  /**
+   * T5-N03-b: n container trucks (semis, a box truck at the tail) nose to tail on a megaport access road. Inbound
+   * starts them near the junction heading for the gate (they U-turn in the gate apron and leave); outbound starts at
+   * the gate. Placed out of sight when the lane allows it.
+   */
+  portConvoy(gateKey: string, count: number, inbound: boolean): string {
+    if (!this.ready) return 'error: traffic not ready';
+    let road: Road | null = null;
+    for (const r of this.net.roads) {
+      if (!r?.alive || !r.port || !r.route) continue;
+      if (r.route.desc.a.key === gateKey || r.route.desc.b.key === gateKey) {
+        road = r;
+        break;
+      }
+    }
+    if (!road || !road.route) return 'error: the access road is not streamed in yet';
+    const gateAtA = road.route.desc.a.key === gateKey;
+    // lane dir +1 runs sample 0 → n: toward the gate = −1 when the gate is sample 0
+    const dir: 1 | -1 = (gateAtA ? -1 : 1) * (inbound ? 1 : -1) as 1 | -1;
+    const lane = this.net.lane(road, dir, this.net.lanesIn(road, dir) - 1);
+    if (!lane) return 'error: no lane';
+    const C = TRAFFIC.convoy;
+    const num = Math.max(2, Math.min(C.max, count || 5));
+    const semi = kindOf('semi'), box = kindOf('box');
+    const gap = 14;
+    let p = Math.min(road.L - 30, 12 + num * (semi.len + gap));
+    let placed = 0;
+    const v = Math.min(road.vmax * 0.7, 17);
+    for (let q = 0; q < num && p > 6; q++) {
+      const k = q === num - 1 && num > 2 ? box : semi;
+      const i = this.sim.spawnAt(lane, p, k.index, v, 3);
+      if (i >= 0) {
+        placed++;
+        this.sim.flags[i] |= F_CONVOY;
+        this.sim.v0f[i] = 0.72;
+      }
+      p -= k.len + gap;
+    }
+    return `port convoy: ${placed} trucks ${inbound ? 'heading for' : 'leaving'} the gate (${Math.round(road.L)} m access road)`;
   }
 
   /** Fog + dense fast highway + a jackknifed tanker 400 m ahead of you. */

@@ -422,7 +422,8 @@ export class Highways implements IHighways {
   }
 
   private *routeListGen(): Generator<EdgeRoute> {
-    for (const rec of this.routes.values()) if (rec.r.cls !== 'spur') yield rec.r; // spurs dead-end at a gate: no traffic
+    // spurs dead-end at a gate: no traffic, except the megaport access roads (T5-N03-b: trucks U-turn at the gate)
+    for (const rec of this.routes.values()) if (rec.r.cls !== 'spur' || rec.r.desc.a.key.startsWith('g:port.') || rec.r.desc.b.key.startsWith('g:port.')) yield rec.r;
   }
 
   /** R04 traffic: every routed edge currently registered (absolute coordinates). */

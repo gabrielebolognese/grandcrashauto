@@ -80,6 +80,8 @@ export interface Road {
   sOff: number;
   /** S05-b: the route group ('h:<route key>') of a split road's pieces and its town streets, else null. */
   group: string | null;
+  /** T5-N03-b: a megaport access spur ('g:port.<id>'): port trucks, the dead end at the gate is a turnaround. */
+  port: boolean;
 }
 
 export interface JEnd {
@@ -144,7 +146,7 @@ export class LaneNetwork {
       x: new Float64Array(n + 1), z: new Float64Array(n + 1), y: new Float64Array(n + 1),
       tx: new Float32Array(n + 1), tz: new Float32Array(n + 1), bank: null,
       laneW: 3.5, lat0: 1.75, nF: 1, nB: 1, vmax: 13, jA: null!, jB: null!, lanes: [],
-      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false, sOff: 0, group: null,
+      minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false, sOff: 0, group: null, port: false,
     };
     this.roads[id] = r;
     this.byKey.set(key, r);
@@ -358,6 +360,7 @@ export class LaneNetwork {
     r.sOff = i0 * rt.ds;
     r.route = rt;
     r.neon = isNeonStyle(rt.style);
+    r.port = rt.desc.a.key.startsWith('g:port.') || rt.desc.b.key.startsWith('g:port.');
     if (whole) {
       r.x.set(rt.x);
       r.z.set(rt.z);

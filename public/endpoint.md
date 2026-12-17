@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 827 · 2026-12-17
+Endpoint version: 828 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8224,8 +8224,14 @@ by an access road to its gate:
 - A **hazmat row** of 12–24 ISO tank containers behind a red fence (an S07 chain site: the row unzips 0.3–0.9 s per
   tank, then one last fireball that brings every stack within 80 m down), reefer racks, lamp masts, a gatehouse.
 - **Straddle carriers** thread the aisles and **yard gantries** creep along the blocks; ram a carrier at speed and the
-  60 t machine tips over.
-- A **container ship** (SH01) moored at the middle berth when the terminal loads.
+  60 t machine tips over. Ram a yard gantry's leg (> 10 m/s) or blast it and the 25 m portal **goes over sideways**:
+  the stack under it tumbles with it and its girder crushes the next block across the aisle.
+- A **container ship** (SH01) moored at the middle berth when the terminal loads; without SH01 a static container ship
+  (navy hull, deck cargo, accommodation tower; solid to drive / crash into) stands there instead, and a falling boom
+  slamming across it knocks boxes over the side.
+- **Port-truck convoys**: the access road carries R04 traffic (mostly container semis and box trucks): every ~minute
+  a convoy of 3–6 trucks heads for the gate (they U-turn in the gate apron) or leaves it. Pile into them.
+- Highways and towns route around the terminal pads.
 - **Playable gantry crane** (Become `ports.crane`, `port crane`, F / pad INTERACT / phone **CRANE** at a crane foot):
   W/S roll along the rails (Shift ×4), A/D trolley in / out, Space / Ctrl hoist (phone ▲ ▼), **E** (pad SPECIAL1,
   phone GRAB) locks the spreader onto the box, car or truck under it (a yard box is lifted off its stack), **Q** (pad
@@ -8241,19 +8247,23 @@ Commands:
   harbour in front of the quay: the ducks float).
 - `port avalanche` · the nearest block's top tiers come down toward you.
 - `port hazmat` · light the hazmat row.
+- `port convoy [in|out]` · 3–6 container trucks on the access road, heading for the gate (in) or leaving it (out).
+- `port tip [rtg|carrier]` · the nearest yard gantry (default) / straddle carrier topples (within ~600 m of the yard).
 - `port crane` / `port go cab` · climb into the nearest gantry crane (teleports to the nearest port first if needed).
 - `port reset` · cranes up, stacks refilled, spills swept. `port info` · JSON of the nearest terminal.
 - Targets: `fly viper target crane` / `target container terminal`. Places: Teleport ▸ "Nearest megaport", each
-  terminal by name, "Crane cab". God menu: World ▸ Megaports, World ▸ Destruction ▸ Crane dominoes / Hazmat row,
+  terminal by name, "Crane cab". God menu: World ▸ Megaports, World ▸ Destruction ▸ Crane dominoes / Hazmat row / Topple a yard gantry, World ▸ Megaports ▸ Port-truck convoy,
   Chaos ▸ Duck flood / Container avalanche. Spawn ▸ Props ▸ Container stack (5 high), Duck container (drops from 16 m
   and bursts).
-- State: `gca.json().features.ports = { near, loaded, containers, physical, cranesDown, spills, ducks, floating, cookoffs }`.
+- State: `gca.json().features.ports = { near, loaded, containers, physical, cranesDown, spills, ducks, floating, cookoffs, tipped, convoys, staticShip }`.
 
 Filmable scenes:
 
 - **Nine-crane domino**: `port go nearest; wait 6; fly viper; wait 2; port dominoes; slowmo 0.5; wait 12`.
 - **Canyon run + duck flood**: `port go nearest; wait 6; car; gas 8; turbo 2; wait 3; port spill ducks`, then
   `port spill ducks sea` and orbit the harbour full of bobbing ducks.
+- **Gantry over**: `port go nearest; wait 6; port tip; wait 5` (slow-mo on the first one; the stack goes with it).
+- **Truck convoy T-bone**: `port go nearest; wait 6; port convoy out; wait 3`, then drive out the gate into them.
 - **Crane operator**: `port crane; wait 4` then hold Space / A, E over a box, Q to throw it at the ship.
 
 ### T6-N01 · Scrapyard
@@ -11176,6 +11186,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v828 · 2026-12-17:** Container trucks now run on every megaport access road in convoys (port convoy), yard gantries topple sideways onto the stacks when rammed or blasted (port tip / god World ▸ Destruction), and a static container ship sits at the berth when ships are off. Highways and towns now keep off the terminal pads.
 
 - **v827 · 2026-12-17:** A huge scrapyard east of the city (and one by every town): topple the towers of crushed cars, park on the crusher bed to become a drivable CUBE car (R = your car back), drop buses in the shredder until it jams and explodes. Try: yard go city, then yard crush or yard shred jam; Become ▸ Cube car.
 

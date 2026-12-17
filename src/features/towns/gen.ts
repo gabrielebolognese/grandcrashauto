@@ -11,6 +11,7 @@ import { BIOMES } from '../../terrain/biomes/registry';
 import { newBiomeMix, ringAt, sampleBiome } from '../../terrain/gen/field';
 import { lakeLevelAt } from '../../terrain/gen/height';
 import { STEMS, styleForBiome, townStyle, type TownStyle } from './styles';
+import { insidePortPad } from '../ports/gen';
 
 /**
  * S05 · Towns & villages: the PURE part (worker-safe: no three.js, no DOM, no main-thread state). ABSOLUTE metres.
@@ -399,6 +400,7 @@ function buildCandidate(e: EdgeRef, seed: number): TownSite | null {
   const t = 0.5 + (h01(seed, eh, SALT + 2) - 0.5) * free * 0.8;
   const ax = A.x + (B.x - A.x) * t, az = A.z + (B.z - A.z) * t;
   if (nearHome(ax, az, 1500)) return null;
+  if (insidePortPad(ax, az, mainLen / 2 + 160, seed)) return null; // T5-N03-b: no town across a megaport pad
   const ring = ringAt(ax, az, seed);
   if (ring > 3) return null;
   sampleBiome(ax, az, seed, MIX);

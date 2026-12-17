@@ -41,6 +41,7 @@ interface CookOff {
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const _t = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -111,7 +112,11 @@ export class PortSystem implements FeatureSystem, PortHost {
   readonly vel = new THREE.Vector3();
   private cookoffs: CookOff[] = [];
   readonly ships = new Map<string, string>();
-  readonly stats = { spills: 0, cranesDown: 0, cookoffs: 0, bursts: 0 };
+  readonly stats = { spills: 0, cranesDown: 0, cookoffs: 0, bursts: 0, tipped: 0, convoys: 0 };
+  /** T5-N03-b: next port-truck convoy (game s) and its direction */
+  private convoyT = 5;
+  private convoyIn = true;
+  private rtgSlow = true;
   private flat = false;
   private readonly scratch: PortSite[] = [];
   readonly loose = new LooseOwner(this);
@@ -154,7 +159,11 @@ export class PortSystem implements FeatureSystem, PortHost {
         const k = e.input.kind;
         if ((k !== 'explosion' && k !== 'shake') || e.input.radius < 3 || !this.ports.size) return;
         const c = e.input.position, r = e.input.radius, imp = e.input.impulse || 10;
-        for (const port of this.ports.values()) if (port.built && port.inYard(c.x, c.z, r + 20)) port.liftRubble(c, r, imp);
+        for (const port of this.ports.values()) {
+          if (!port.built || !port.inYard(c.x, c.z, r + 30)) continue;
+          port.liftRubble(c, r, imp);
+          if (k === 'explosion') port.life?.blast(c, r, imp);
+        }
         if (imp > 12) this.boxes?.forEachNear(c, r * 0.45, (lb) => this.boxes!.burst(lb));
       }),
     );
@@ -323,7 +332,7 @@ export class PortSystem implements FeatureSystem, PortHost {
     const o = this.ctx.origin.offset;
     g.position.set(P.ax - o.x, 0, P.az - o.z);
     g.quaternion.setFromAxisAngle(UP, P.yaw + Math.PI);
-    const shell = new THREE.Mesh(farShellGeo(P, this.memory.get(P.id) ?? new Set()), kit.mat);
+    const shell = new THREE.Mesh(farShellGeo(P, this.memory.get(P.id) ?? new Set(), !this.ctx.features.ships), kit.mat);
     shell.frustumCulled = false;
     shell.userData.owner = 'ports';
     g.add(shell);
@@ -358,23 +367,36 @@ export class PortSystem implements FeatureSystem, PortHost {
   private moorShip(port: Port): void {
     const ships = this.ctx.features.ships;
     const P = port.P;
-    if (!ships || this.ships.has(P.id) || !P.berths.length) return;
-    try {
-      const spec = ships.specs.container;
-      const beam = spec ? spec.B : 40;
-      const b = P.berths[Math.floor(P.berths.length / 2)];
-      const v = FACE_V - 12 - beam / 2;
-      const o = this.ctx.origin.offset;
-      _p.set(portX(P, b.u, v) - o.x, 0, portZ(P, b.u, v) - o.z);
-      const info = ships.spawn('container', { position: _p.clone(), yaw: Math.atan2(P.tx, P.tz), speedKn: 0, exact: true });
-      if (info) {
-        this.ships.set(P.id, info.id);
-        const half = (spec ? spec.L : 300) / 2;
-        for (const cr of port.cranes) if (Math.abs(cr.u - b.u) < half) cr.limitFold(0.07);
+    if (this.ships.has(P.id) || port.ship || !P.berths.length) return;
+    const b = P.berths[Math.floor(P.berths.length / 2)];
+    let half = 0;
+    if (ships) {
+      try {
+        const spec = ships.specs.container;
+        const beam = spec ? spec.B : 40;
+        const v = FACE_V - 12 - beam / 2;
+        const o = this.ctx.origin.offset;
+        _p.set(portX(P, b.u, v) - o.x, 0, portZ(P, b.u, v) - o.z);
+        const info = ships.spawn('container', { position: _p.clone(), yaw: Math.atan2(P.tx, P.tz), speedKn: 0, exact: true });
+        if (info) {
+          this.ships.set(P.id, info.id);
+          half = (spec ? spec.L : 300) / 2;
+        }
+      } catch (err) {
+        reportError('[ports] moor ship', err);
       }
-    } catch (err) {
-      reportError('[ports] moor ship', err);
     }
+    // T5-N03-b: SH01 off (or it refused): a static container ship at the berth
+    if (!half) {
+      try {
+        const L = Math.max(170, Math.min(300, Math.max(b.len, P.L * 0.4)));
+        const D = port.addStaticShip(b.u, L, Math.round(L / 7.2));
+        half = D.L / 2;
+      } catch (err) {
+        reportError('[ports] static ship', err);
+      }
+    }
+    for (const cr of port.cranes) if (half && Math.abs(cr.u - b.u) < half) cr.limitFold(0.07);
   }
 
   // ─────────────────────────────── PortHost (crane drama) ───────────────────────────────
@@ -436,6 +458,21 @@ export class PortSystem implements FeatureSystem, PortHost {
       this.ctx.events.emit('toast', { text: `🚢 the boom slams across the ship at berth`, ms: 1800 });
       return;
     }
+    if (port.ship && c.foldWTarget < 0.1) {
+      // the static ship: sparks, a fireball in the deck cargo, boxes knocked off into the harbour
+      this.sound.clang(tip, 2);
+      this.ctx.fx.sparks(tip, UP, 1.8);
+      this.ctx.fx.explosion(tip, 0.9);
+      _v.set(port.P.nx, 0, port.P.nz).multiplyScalar(6);
+      _v.y = 3;
+      for (let k = 0; k < 3; k++) {
+        _t.set(tip.x + (Math.random() - 0.5) * 16, Math.max(tip.y + 4, port.ship.top + 2), tip.z + (Math.random() - 0.5) * 16);
+        const lb = this.spawnStack(_t, port.P.yaw + Math.PI, 1, -1, 0)[0];
+        if (lb?.body) lb.body.setLinvel(_v, true);
+      }
+      this.ctx.events.emit('toast', { text: `🚢 the boom slams across the ship at berth: boxes go over the side`, ms: 1800 });
+      return;
+    }
     if (tip.y < 3) {
       _v.set(0, -14, 0);
       this.ctx.fx.splash?.({ position: _p.set(tip.x, 0, tip.z), velocity: _v, size: 22 });
@@ -447,6 +484,48 @@ export class PortSystem implements FeatureSystem, PortHost {
       }
       this.sound.thud(tip, 1);
     }
+  }
+
+  lifeTipped(port: Port, kind: 0 | 1, p: THREE.Vector3): void {
+    this.stats.tipped++;
+    if (kind === 1) {
+      this.sound.groan(p);
+      _q.set(p.x, p.y + 12, p.z);
+      this.ctx.fx.sparks(_q, UP, 1.2);
+      if (this.rtgSlow) {
+        this.rtgSlow = false;
+        const f = this.ctx.control.active.focus;
+        if (f && f.distanceTo(p) < 400) this.ctx.game.slowMo(0.5, 1.1);
+      }
+      this.ctx.events.emit('toast', { text: `🏗️ ${port.P.short}: a yard gantry goes over onto the stacks!`, ms: 1800 });
+    } else {
+      this.sound.clang(p, 1.2);
+      this.ctx.events.emit('toast', { text: '🏗️ straddle carrier down!', ms: 1200 });
+    }
+  }
+
+  /** T5-N03-b: send a port-truck convoy up / down the nearest terminal's access road (R04). */
+  convoy(inbound?: boolean): string {
+    const port = this.nearestPort();
+    if (!port) return 'error: no container terminal loaded (port go first)';
+    const tr = this.ctx.features.traffic;
+    if (!tr?.portConvoy) return 'error: no traffic (the traffic feature is off)';
+    const dirIn = inbound ?? this.convoyIn;
+    const r = tr.portConvoy(`g:port.${port.P.id}`, 3 + Math.floor(Math.random() * 4), dirIn);
+    if (!r.startsWith('error')) {
+      this.convoyIn = !dirIn;
+      this.stats.convoys++;
+    }
+    return r.startsWith('error') ? r : `🚛 ${port.P.short}: ${r}`;
+  }
+
+  private updateConvoys(dt: number): void {
+    if ((this.convoyT -= dt) > 0) return;
+    this.convoyT = 10;
+    const port = this.nearestPort();
+    if (!port || port.dist > PORTS.convoy.radius || !PORTS.convoy.on) return;
+    const r = this.convoy();
+    if (!r.startsWith('error')) this.convoyT = PORTS.convoy.every * (0.75 + Math.random() * 0.5);
   }
 
   burstAt(cargo: number, color: THREE.Color, p: THREE.Vector3, v: THREE.Vector3): void {
@@ -527,6 +606,7 @@ export class PortSystem implements FeatureSystem, PortHost {
       port.update(dt, rdt, f, this.vel);
       if (f && port.built && port.dist < 2600) port.ram(f, this.vel, ctx.game.mode === 'plane' ? 6 : 1.1);
     }
+    if (this.ports.size) this.updateConvoys(dt);
     this.boxes?.update(dt);
     this.cargo?.update(dt);
     if (this.cookoffs.length) this.updateCookoffs(dt);
@@ -599,6 +679,7 @@ export class PortSystem implements FeatureSystem, PortHost {
     this.cargo?.clear();
     this.cookoffs.length = 0;
     this.memory.clear();
+    this.rtgSlow = true;
     for (const [id, p] of this.ports) this.memory.set(id, p.down);
     return n;
   }

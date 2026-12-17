@@ -159,9 +159,9 @@ function craneCmd(ctx: GameContext): string {
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'port [list | go nearest|<n>|<name>|cab | dominoes | hazmat | spill ducks|balls|sneakers|planks|tvs|fireworks [sea] | crane | avalanche | reset] · megaports: a container terminal on every long harbour quay (cranes, container canyons, hazmat row, a moored container ship) · ' +
+  'port [list | go nearest|<n>|<name>|cab | dominoes | hazmat | convoy [in|out] | tip [rtg|carrier] | spill ducks|balls|sneakers|planks|tvs|fireworks [sea] | crane | avalanche | reset] · megaports: a container terminal on every long harbour quay (cranes, container canyons, hazmat row, a moored container ship) · ' +
   'port go = teleport to the canyon start inside the gate (facing inland down an aisle 6 boxes high), go cab = into the nearest gantry crane · port dominoes = cut crane 1\'s legs: it topples along the quay into the next one, and the next… (booms slam into the ship / the water) · ' +
-  'port spill <kind> = a container bursts 30 m ahead (sea = over the harbour: ducks float and drift forever) · port avalanche = the nearest block\'s top tiers come down · port crane = become the gantry crane · port reset = cranes up, stacks refilled';
+  'port spill <kind> = a container bursts 30 m ahead (sea = over the harbour: ducks float and drift forever) · port avalanche = the nearest block\'s top tiers come down · port convoy = 3–6 container trucks up / down the access road (R04 traffic: they U-turn at the gate) · port tip = the nearest yard gantry topples onto the stacks (ram a leg > 10 m/s or blast it too) · port crane = become the gantry crane · port reset = cranes up, stacks refilled';
 
 registerAgentCommand(
   NAME,
@@ -184,6 +184,18 @@ registerAgentCommand(
       return `🏗️ ${e.P.name} (port-${e.P.id}): at the quay end of a container canyon, facing inland · ${e.P.craneU.length} gantry cranes behind you on the quay`;
     }
     if (sub === 'dominoes' || sub === 'domino') return dominoes(ctx);
+    if (sub === 'convoy' || sub === 'trucks') {
+      if (!ensureNear(ctx)) return 'error: no container terminal within 3 km (port go first)';
+      return s.convoy(args[1] === 'out' ? false : args[1] === 'in' ? true : undefined);
+    }
+    if (sub === 'tip' || sub === 'topple') {
+      const port = ensureNear(ctx);
+      const f = ctx.control.active.focus;
+      if (!port || !f || !port.life) return 'error: no container terminal within 3 km';
+      const kind: 0 | 1 = args[1] === 'carrier' || args[1] === 'straddle' ? 0 : 1;
+      if (!port.collidersOn) return 'error: get within 600 m of the yard first (the machines only tip near you)';
+      return port.life.tipNearest(f, kind) ? (kind ? '🏗️ the nearest yard gantry goes over sideways onto the stacks' : '🏗️ the nearest straddle carrier tips over') : `error: every ${kind ? 'yard gantry' : 'straddle carrier'} is already down (port reset)`;
+    }
     if (sub === 'hazmat') {
       const port = ensureNear(ctx);
       if (!port) return 'error: no container terminal within 3 km';
@@ -283,6 +295,8 @@ registerGodItem({ id: 'ports.crane', tab: 'world', section: 'Megaports', label: 
 registerGodItem({ id: 'ports.reset', tab: 'world', section: 'Megaports', label: 'Rebuild the terminal', icon: '♻️', feature: NAME, kind: 'button', onPress: () => run('port reset'), command: 'port reset' });
 registerGodItem({ id: 'ports.dominoes', tab: 'world', section: 'Destruction', label: 'Crane dominoes', icon: '🏗️', feature: NAME, kind: 'button', hold: 0.5, onPress: () => run('port dominoes'), command: 'port dominoes' });
 registerGodItem({ id: 'ports.hazmat', tab: 'world', section: 'Destruction', label: 'Hazmat row', icon: '☣️', feature: NAME, kind: 'button', hold: 0.5, onPress: () => run('port hazmat'), command: 'port hazmat' });
+registerGodItem({ id: 'ports.tip', tab: 'world', section: 'Destruction', label: 'Topple a yard gantry', icon: '🏗️', feature: NAME, kind: 'button', hold: 0.5, onPress: () => run('port tip'), command: 'port tip' });
+registerGodItem({ id: 'ports.convoy', tab: 'world', section: 'Megaports', label: 'Port-truck convoy', icon: '🚛', feature: NAME, kind: 'button', onPress: () => run('port convoy'), command: 'port convoy' });
 registerGodItem({ id: 'ports.ducks', tab: 'chaos', section: 'Megaports', label: 'Duck flood', icon: '🦆', feature: NAME, kind: 'button', onPress: () => run('port spill ducks sea'), command: 'port spill ducks sea' });
 registerGodItem({ id: 'ports.avalanche', tab: 'chaos', section: 'Megaports', label: 'Container avalanche', icon: '📦', feature: NAME, kind: 'button', onPress: () => run('port avalanche'), command: 'port avalanche' });
 
@@ -339,6 +353,9 @@ registerAgentState(NAME, () => {
     ducks: s.cargo?.stats.ducks ?? 0,
     floating: s.cargo?.stats.floating ?? 0,
     cookoffs: s.stats.cookoffs,
+    tipped: s.stats.tipped,
+    convoys: s.stats.convoys,
+    staticShip: !!p?.ship,
   };
 });
 
