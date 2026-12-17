@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1175 · 2026-12-17
+Endpoint version: 1176 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15404,6 +15404,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1176 · 2026-12-17:** Sea Tube floods now pour in fast: lights short out section by section right behind the foam front, cars float and get shoved by the jet at the breach. Try: tube go gallery; tube breach.
 
 - **v1175 · 2026-12-17:** Rift (Tab → Chaos → Rift): internal test hook ?rifttest opens a half-open crack 120 m ahead; no gameplay change.
 

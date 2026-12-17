@@ -142,6 +142,7 @@ export class Flood {
     this.pointAt(s, 0, 2, _v);
     const tr = this.traffic();
     tr?.panic(_v, 600);
+    tr?.dropCars(_v, 40, 3); // the cars at the hole turn physical: the jet shoves them
     if (first) {
       this.sys.stats.floods++;
       const d = ctx.engine.camera.position.distanceTo(_v);
@@ -312,7 +313,7 @@ export class Flood {
       if (dead && tube.powerTarget[k] > 0) {
         tube.powerTarget[k] = 0;
       }
-      const run = f > 0.45 ? 0 : 1;
+      const run = dead || tube.powerTarget[k] === 0 ? 0 : 1;
       if (tube.fanRun[k] !== run) {
         tube.fanRun[k] = run;
         tube.fanDirty = true;
@@ -452,6 +453,18 @@ export class Flood {
     if (s < t.c0 || s > t.c1 || hh < -2 || hh > KH) return;
     const i = this.cellOf(s), bo = l >= 0 ? 0 : 1;
     const d = this.h[bo][i];
+    // the breach jet: the sea comes in sideways and shoves whatever is beside the hole toward the centre wall
+    for (let j = 0; j < this.breaches.length; j++) {
+      const br = this.breaches[j];
+      if (Math.abs(s - br.s) > 9 + br.area * 0.3 || (br.side !== 0 && (br.side > 0 ? 0 : 1) !== bo) || d > HFULL * 0.85) continue;
+      tubePointAt(t.route, s, 0, _pt);
+      const sg = l >= 0 ? -1 : 1; // toward the centre wall
+      const m0 = Math.min(b.mass(), 30000);
+      const dv = Math.min(14, 2 + br.area * 0.4) * dt * 4;
+      _v.set(-_pt.tz * sg * dv * m0, dv * 0.25 * m0, _pt.tx * sg * dv * m0);
+      b.applyImpulse(_v as unknown as RAPIER.Vector, true);
+      break;
+    }
     if (d < 0.25 || d > HFULL * 0.82) return; // (full: T3's water physics for the player; the sea for the rest)
     const sub = Math.max(0, Math.min(1, (d - Math.max(0, hh - 0.6)) / 1.6));
     if (sub <= 0) return;
@@ -466,7 +479,7 @@ export class Flood {
     const rel = vf - vAlong;
     // F = ρ·A·(v_flow − v)² (A ~ 2.5 m² × submerged), as an impulse over dt, capped at the velocity change
     const push = Math.sign(rel) * Math.min(Math.abs(rel), (1000 * 2.5 * sub * rel * rel * dt) / m);
-    const lift = Math.max(0, 9.81 * 1.15 * sub - 9.81 * 0.4) * dt; // a car floats once it is ~half under
+    const lift = 9.81 * 1.3 * sub * dt; // a car floats with ~¾ of it under (equilibrium sub = 0.77)
     const dragY = -lv.y * 0.6 * sub * dt * 4;
     _v.set(_pt.tx * push * m, (lift + dragY) * m, _pt.tz * push * m);
     b.applyImpulse(_v as unknown as RAPIER.Vector, true);

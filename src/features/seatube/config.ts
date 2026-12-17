@@ -16,16 +16,16 @@ export const TUBE = defineFeatureConfig('seatube', {
   paneArea: 7,
   jointArea: 22,
   ventArea: 12,
-  /** inflow (m³/s) = inflowK × area × √(depth under the surface) */
-  inflowK: 2.4,
+  /** inflow (m³/s) = inflowK × area × √(depth under the surface) (real orifice: 4.4; ×3 for the show) */
+  inflowK: 12,
   /** flood cells (m) and the fixed step rate while you are within simRadius m (beyond: 1 Hz) */
   cell: 10,
   simHz: 30,
   simRadius: 2000,
   /** how fast the water runs along the bore (m/s cap) and the front's foam threshold (m of depth) */
   flowMax: 22,
-  /** section lights die at this fill (0..1 of the bore height) */
-  lightsDie: 0.6,
+  /** section lights short out at this fill (0..1 of the bore height: the cable trays are low) */
+  lightsDie: 0.15,
   /** a car fully under water this long (s) is reset */
   drownS: 8,
   /** the air blast: front within blastReach m of a still-sealed portal → a blastS s jet pushing blastPush m/s within blastR */

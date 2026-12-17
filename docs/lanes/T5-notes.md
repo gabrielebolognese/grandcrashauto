@@ -1157,6 +1157,40 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `toll …` (`gate` / `tollgate` are taken by biome-storm / biome-bones), aliases gridlock / tolls; places
     `toll-<id>`, `-tail`, `-tankers`; god World ▸ Traffic / Destruction / Chaos / Roads; target provider; Codex T5-N08;
     state `features.tollgate`; stunt kind 'tollrun' (events.ts + Stunts.ts POPUPS hooks); endpoint `features/T5-N08.md`.
+- **T5-N07 Sea Tube** (pure `src/highway/net/seatube.ts` + lattice `tubeRoll`, feature `seatube` in `src/features/seatube/`, slot postVehicle order 10):
+  - Placement: `latticeEdge` → an edge dropped by `chordWater` (> maxWaterCrossing) becomes a TUBE edge (same key "i,j>…",
+    forced, trunk/branch like the edge would be, `EdgeRef.tube` {id, name, wa, wb}) when `tubeRoll` passes: water
+    1.2–9 km, hash < `CONFIG.highway.tube.probability` (0.7: 0.45 gave 2 tubes in 40 km), not near home / the Halcyon
+    chord (3 km), both junctions ≥ (baseY − water level − 2)/(1.4·grade) + 120 m from the first / last wet chord sample
+    (lakes use the lake level). `tubeStats` counters (probe `.smoke/r01b/tube.ts`, `tube2.ts`): default seed → 3 tubes
+    within 40 km, nearest "Puffin Deep" 7,2>7,3 at (27.6 km, −8.6 km), 29 m down.
+  - route.ts: plan straight (plan.ts `!d.ref.tube` ×3), `tubeProfile` replaces the profile (min-envelope of targets:
+    wet = min(floor − cover, surf − minDepth) ≥ surf − maxDepth, surf − 4 within 260 m of a shore, land = smoothed
+    ground; grade 5 %, ends pinned by a 7.5 % cone), `tubeKinds` (K_TUNNEL where wet / below surf + 1.5 / 14 m under
+    ground; the covered run around the water contiguous). buildSegments: wet K_TUNNEL rows → 'road' corridor at
+    y − 1.2, width + 5 = the TRENCH carved in the sea bed (tunnel segments would RAISE terrain to road + 10).
+  - `tubeOf(route)` (WeakMap memo): covered span c0..c1 (= coveredRun, not the kind walk: a hill tunnel can continue
+    it, chunkBuild lines that part), wet span, joints (~120 m), gallery = 2 segments (shallowest near the middle),
+    vents (one per ventEvery of water ≥ 1.5 km, off the gallery). chunkBuild `tubeLiningRow` skips lining / strips /
+    lamps on covered rows (keeps the wall cuboids + road + portals). Highways POI `hw-tube-<id>` 🌊.
+  - Shelter: `src/world/shelter.ts` `SHELTER.fn(x, y, z LOCAL)` → 0 sea / 1 dry bore / 2 gallery; hooks in T3
+    WaterSystem (inWater) and T7 abyss Underwater (sh 1 = no underwater look, 2 = softened). isDeepWater / surfaceAt
+    already answer "road" above a highway (2D).
+  - Runtime: `Tube.ts` (root at a rounded ABSOLUTE anchor; instanced segments: bore / gallery frame / 40 glass panes
+    (aCrack shader) / lights (instanceColor = power) / fans (aRun spin shader) / signals arrows ↔ crosses; vent islands
+    merged + tower InstancedMesh (own fall anim); boards (canvas) over the land portals; colliders per segment via
+    ctx.colliders (roof, upper walls, centre wall), vents (cylinder + towers); D01 panes 220 / joints 2800 / towers 1600,
+    deaths deferred to update). `Flood.ts` (virtual-pipe 1D column per bore, 30 Hz on the fixed step; inflow
+    inflowK·area·√head; door exchange; water mesh CPU-written strip; `route.down` rows → traffic `bridgeChanged`;
+    setRouteClosed; dropCars / panic at the fronts; forces (forEachRigidBody every 0.1 s: buoyancy, flow drag, breach
+    jet); air blast (front within blastReach of a portal sealed toward it); vent geysers). `Float.ts` (one dynamic
+    body, hollow compound, ignores WORLD until 16 m up, 4-corner buoyancy, breach fx + slow-mo; TubeCam watch).
+    `Outside.ts` (kelp / fish shader schools / wreck D01 / god-ray blades / whale, shown within 520 m of the gallery).
+    `TubeSystem.ts` (1 Hz scan of trafficRoutes, build ≤ 2.4 km / drop 3.4 km (kept while flooding), floated segment
+    memory per rec, 🌊 TUBE context, 🌊 FLOOD chip, go / goFar (sliced spiral lattice search ±22 cells)).
+  - Commands `tube …` (aliases seatube / tubes), places `tube-<id>-portal|gallery|vent`, targets, god World ▸
+    Destruction / Roads (+ toggle CONFIG.highway.tube.on: new areas only, workers keep their copy), Codex T5-N07, state
+    `features.seatube`, endpoint `features/T5-N07.md`.
 - **Teleport route pre-fill (ASK-T1-mxrc7rbt, Z09-o)**: `highways.early(ax, az, r)` (ABSOLUTE, IHighways optional;
   T1's `ctx.streaming.early` calls it at cover-opaque) fills route.ts's cache for the 256 m corridor cells within r
   (+ CARVE_MARGIN) WITHOUT re-focusing. netWorker `'routes'` {id, rect} routes every highway + country edge meeting
@@ -1283,6 +1317,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N07 left (one smoke boot only, clean; never seen in a browser): tune by eye the flood numbers (inflowK 12,
+  flowMax, lightsDie 0.15), glass crack shader, fish loops, god-ray strength, whale path height, kelp density, island
+  scale, board height (12.2 m over the portal), float buoyancy / roll torque. Decisions: tube edges keep the plain lattice
+  key (not `g:tube.…`: junction frames, traffic and nav just work); retaining walls / portal building / height gantry
+  / lay-by not built (terrain cut slopes + R01's art-deco facade + our name board); no neighbour sag (they flood); no
+  walkable cross-passages; no far "pale ribbon"; draws near the gallery ~15 (spec ≤ 10): merge islands+towers or cull
+  the outside group harder if T1 flags it; narrows crossings not checked against tubes (rare overlap).
 - T5-N08 left (one smoke boot only, clean after the fixes; never seen in a browser: user rule): tune by eye the
   canopy wave (roofH), panel hinge angles, LED size / height (LED_Y 7.4), booth / arm scale, jam paint + creep
   (jamCycle / jamWave / jamSpacing), receipt CSS on phones. Decisions: canopy / tower / footbridge use our own fall
