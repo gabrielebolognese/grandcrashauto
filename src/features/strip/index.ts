@@ -191,29 +191,44 @@ export class StripSystem implements FeatureSystem, StripApi {
     return list.map((site) => ({ site, dist: Math.sqrt((site.ax - fx) ** 2 + (site.az - fz) ** 2) })).sort((a, b) => a.dist - b.dist);
   }
 
+  /** The nearest strip, its near build finished now if it was still slicing (commands right after a teleport). */
+  private ready(): Strip | null {
+    const s = this.nearest();
+    if (!s) return null;
+    if (s.nearState !== 2 && s.dist < 8000) {
+      s.startNear();
+      try {
+        this.ctx.tasks.flush('strip');
+      } catch {
+        /* best effort */
+      }
+    }
+    return s.nearState === 2 ? s : null;
+  }
+
   // ── API
   implode(kind?: string): string {
-    const s = this.nearest();
-    if (!s || s.nearState !== 2) return 'error: no Jackpot Strip built nearby (strip go sign first)';
+    const s = this.ready();
+    if (!s) return 'error: no Jackpot Strip built nearby (strip go sign first)';
     if (!s.show) return 'error: the implosion show is not available';
     return s.show.implode(kind);
   }
 
   spin(force = false): string {
-    const s = this.nearest();
-    if (!s || s.nearState !== 2 || !s.slot) return 'error: no Jackpot Strip built nearby (strip go giant first)';
+    const s = this.ready();
+    if (!s || !s.slot) return 'error: no Jackpot Strip built nearby (strip go giant first)';
     return s.slot.pull(force ? 'win' : null);
   }
 
   release(): string {
-    const s = this.nearest();
-    if (!s || s.nearState !== 2 || !s.roulette) return 'error: no Jackpot Strip built nearby (strip go roundabout first)';
+    const s = this.ready();
+    if (!s || !s.roulette) return 'error: no Jackpot Strip built nearby (strip go roundabout first)';
     return s.roulette.release();
   }
 
   fountain(): string {
-    const s = this.nearest();
-    if (!s || s.nearState !== 2 || !s.fountain) return 'error: no Jackpot Strip built nearby (strip go lake first)';
+    const s = this.ready();
+    if (!s || !s.fountain) return 'error: no Jackpot Strip built nearby (strip go lake first)';
     return s.fountain.start(40);
   }
 

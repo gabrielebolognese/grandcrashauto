@@ -269,7 +269,12 @@ export class Show implements StripPart {
         this.lastBeep = left;
         s.sound?.beep(left === 0);
         if (this.banner) this.banner.textContent = `💥 IMPLOSION · ${t.def.name.toUpperCase()} · ${left}`;
-        if (left === 3) this.fireworks(SHELLS, 2.5);
+        if (left === 3) {
+          this.fireworks(SHELLS, 2.5);
+          // F03: an anticipation lens for the drop
+          const c = s.local(t.def.x, s.dy(t.def.z) + TOWERS[t.index].h * 0.4, t.def.z, new THREE.Vector3());
+          ctx.events.emit('bigMoment', { position: c, score: 3, kind: 'strip.implode', predictedAt: 4, radius: 160 });
+        }
       }
       STRIP_U.uFlicker.value = 0.15 + 0.35 * Math.max(0, 1 - (C - this.t) / 3);
       if (s.tubes) s.tubes.visible = s.isNear && (C - this.t > 3 || Math.floor(this.t * 4) % 2 === 0);

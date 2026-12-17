@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1054 · 2026-12-17
+Endpoint version: 1055 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9657,9 +9657,12 @@ after a jackpot), a pink glow dome on the horizon at night, the lit silhouette o
 
 **Filmable scenes**
 1. Night run: `strip go sign; time 22:00; gas 10; turbo 3; wait 8` (the river of light).
-2. The ball: `strip go roundabout; wait 3; strip release; slowmo 0.6; wait 25` (it rolls the strip into the lake).
-3. Implosion: `strip go lake; time 21:00; wait 3; strip implode liner; wait 16`.
-4. Jackpot: `strip go giant; wait 3; strip jackpot; wait 8` (reels, coins, fireworks, the gold beam).
+2. The ball: `strip go roundabout; wait 5; strip release; slowmo 0.6; wait 25` (it rolls the strip into the lake).
+3. Implosion: `strip go lake; time 21:00; wait 5; strip implode liner; wait 16`.
+4. Jackpot: `strip go giant; wait 5; strip jackpot; wait 8` (reels, coins, fireworks, the gold beam).
+
+Notes: after a teleport give the strip ~5 s to stream in (the S01 streamer builds it, then its near detail); the
+action commands (`spin`, `jackpot`, `release`, `implode`, `fountain`) finish a pending near build on the spot.
 
 ### T5-N05 · Galleria (the megamall you drive through)
 
@@ -13759,6 +13762,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1055 · 2026-12-17:** Jackpot Strip implosions, jackpots and the escaping roulette ball now call the auto-director for a shot (anticipation lens before an implosion drops). Commands right after arriving no longer fail while the strip streams in. Try: strip go lake; wait 5; strip implode liner.
 
 - **v1054 · 2026-12-17:** Any heavy body (traffic, trucks, buses you drive) now ploughs a bow wave through the Human Tide and feels its drag; stalled cars float on the pile and drift with it; crowds ahead of the flood panic and props get shoved; crowd-surfing gets a low rolling 'on the hands' camera. Try: tide 20000 toward me, then become a truck.
 

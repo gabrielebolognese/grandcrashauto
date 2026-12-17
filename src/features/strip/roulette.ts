@@ -318,6 +318,7 @@ export class Roulette implements StripPart {
           const ox = ux * 9, oz = uz * 9 + 6;
           b.setLinvel({ x: ox * cs + oz * sn, y: 1, z: -ox * sn + oz * cs }, true);
           s.ctx.events.emit('strip.ball', { strip: s.key, state: 'free' });
+          s.ctx.events.emit('bigMoment', { position: new THREE.Vector3(pos.x, pos.y, pos.z), score: 1.5, kind: 'strip.ball', subject: this.mesh, radius: 30 });
           s.ctx.cameraRig.shake(0.35, 0.8);
           return;
         }
