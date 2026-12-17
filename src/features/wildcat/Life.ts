@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { AvatarGroupHandle, GameContext } from '../../game/contracts';
-import { registry, type SpawnHandle } from '../../game/registry';
 import { KN } from '../ships/config';
 import type { ShipsSystem } from '../ships/Ships';
 import { WC } from './config';
+import { Shuttle } from './Shuttle';
 import type { Site, WildcatSystem } from './System';
 
 /**
@@ -61,8 +61,8 @@ export class Life {
   private hoseMat: THREE.LineBasicMaterial | null = null;
   private hoseRest = 0;
   private snapped = false;
-  private heli: SpawnHandle | null = null;
-  private heliTried = false;
+  /** N08-b: the coast ↔ helideck crew shuttle (owns the helideck heli) */
+  readonly shuttle: Shuttle;
   private crew: AvatarGroupHandle | null = null;
   private crewTried = false;
   private hands: Hand[] = [];
@@ -71,6 +71,7 @@ export class Life {
   private off: (() => void) | null = null;
 
   constructor(private ctx: GameContext, private sys: WildcatSystem, private s: Site) {
+    this.shuttle = new Shuttle(ctx, sys, s);
     this.off = ctx.events.on('explosion', (e) => {
       if (!this.panic && e.position.distanceTo(this.s.rig.root.position) < 400) this.panic = true;
     });
@@ -165,10 +166,8 @@ export class Life {
       this.steerBoats(d);
     }
     this.sprays(dt);
-    if (!this.heliTried && d < 420 && this.s.rigReady && this.sys.state(this.s.f) !== 'down') {
-      const cols = ctx.colliders.collidersOf(this.s.rig.mainCol);
-      if (cols && cols.length) this.spawnHeli();
-    }
+    if (this.panic || this.s.f.state !== 'calm') this.shuttle.scramble();
+    this.shuttle.update(dt, d);
     this.updateCrew(dt, d);
   }
 
@@ -255,19 +254,6 @@ export class Life {
         const j = (Math.random() - 0.5) * 2.4;
         P.spawn(bx, 14, bz, ux * vh - uz * j, vy, uz * vh + ux * j, 1.2, 7 + Math.random() * 3, 0xf4fbff, 0.5, 5.2, 9.81);
       }
-    }
-  }
-
-  private spawnHeli(): void {
-    this.heliTried = true;
-    const def = registry.spawnable('heli.atlas') ?? registry.spawnable('heli.skyline');
-    if (!def) return;
-    const rig = this.s.rig;
-    const p = rig.bodyToLocal(rig.helipad.x, rig.helipad.y + 1.2, rig.helipad.z, new THREE.Vector3());
-    try {
-      this.heli = def.spawn({ position: p, yaw: this.s.f.yaw + Math.PI / 2, how: 'command' }, this.ctx);
-    } catch (err) {
-      console.warn('[wildcat] helideck heli failed', err);
     }
   }
 
@@ -410,8 +396,7 @@ export class Life {
     this.circ.length = 0;
     this.boats.length = 0;
     this.fpso = this.tanker = null;
-    if (this.ctx.game.mode !== 'heli') this.heli?.despawn(); // never pull the heli out from under the player
-    this.heli = null;
+    this.shuttle.dispose();
     this.hose?.removeFromParent();
     this.hoseGeo?.dispose();
     this.hoseMat?.dispose();

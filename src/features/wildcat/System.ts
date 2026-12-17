@@ -1037,6 +1037,7 @@ export class WildcatSystem implements FeatureSystem, WildcatApi {
       }),
       nearest: f ? { id: f.id, name: f.name, dist: Math.round(this.distTo(f)) } : null,
       realised: [...this.sites.keys()].map((x) => x.id),
+      shuttle: f ? (this.sites.get(f)?.life?.shuttle.info() ?? null) : null,
     };
   }
 

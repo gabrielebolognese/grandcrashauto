@@ -225,6 +225,13 @@ registerAgentCommand(
         S.feedSea(f.ax + Math.sin(a) * 250, f.az + Math.cos(a) * 250, r, burn, burn ? 'slick' : 'sheen');
         return burn ? `🔥 a burning slick joins ${f.name}'s sea (now ${Math.round(f.seaR)} m)` : `🛢️ a crude sheen spreads ${Math.round(f.seaR)} m on the water off ${f.name} · any spark lights it (4 min)`;
       }
+      case 'shuttle':
+      case 'heli': {
+        const f = S.field();
+        const s = f ? S.site(f) : null;
+        if (!s?.life) return 'error: the field is not built (wildcat nearest first)';
+        return s.life.shuttle.call();
+      }
       case 'list':
         return S.fields().map((f) => `${f.id} · ${f.name} · ${f.x} ${f.z} · ${f.depth} m · ${f.state}${f.realised ? ' · built' : ''}`).join('\n') || 'no fields yet';
       case 'info':
@@ -232,11 +239,11 @@ registerAgentCommand(
       default: {
         const f = S.index.byId(a0) ?? S.index.byId(`f${a0}`);
         if (f) return flyTo(ctx, f);
-        return 'error: wildcat [nearest|<n>|night] · blowout · ignite · sea [m] · topple [ne|nw|se|sw] · rupture [valve 0–5] · snuff · reset · view orbit|deck|sea|top|off · ships <n> · sheen|slick [m] · list · info';
+        return 'error: wildcat [nearest|<n>|night] · blowout · ignite · sea [m] · topple [ne|nw|se|sw] · rupture [valve 0–5] · snuff · reset · view orbit|deck|sea|top|off · ships <n> · sheen|slick [m] · shuttle · list · info';
       }
     }
   },
-  'wildcat [nearest|<n>|night] (a heli 600 m off an oil field, 200 m up) · wildcat blowout (gas cloud → it ignites in 4–8 s or on any spark → 120 m fire column) · wildcat ignite · wildcat sea [radius m] (burning sea now) · wildcat topple [ne|nw|se|sw] (cut two legs: the platform goes over) · wildcat rupture [valve] (boiling sea: ships sink in it) · wildcat snuff (a big charge at the column base caps the well) · wildcat reset · wildcat view orbit|deck|sea|top|off · wildcat ships <n> · wildcat sheen [m] (unlit crude on the water: any spark lights it) · wildcat slick [m] (a burning slick joins the sea) · wildcat list|info (T7-N08)',
+  'wildcat [nearest|<n>|night] (a heli 600 m off an oil field, 200 m up) · wildcat blowout (gas cloud → it ignites in 4–8 s or on any spark → 120 m fire column) · wildcat ignite · wildcat sea [radius m] (burning sea now) · wildcat topple [ne|nw|se|sw] (cut two legs: the platform goes over) · wildcat rupture [valve] (boiling sea: ships sink in it) · wildcat snuff (a big charge at the column base caps the well) · wildcat reset · wildcat view orbit|deck|sea|top|off · wildcat ships <n> · wildcat sheen [m] (unlit crude on the water: any spark lights it) · wildcat slick [m] (a burning slick joins the sea) · wildcat shuttle (the crew heli, next leg now: off the pad to the coast, or in from the coast) · wildcat list|info (T7-N08)',
   { feature: NAME, aliases: ['oilfield', 'rig'] },
 );
 

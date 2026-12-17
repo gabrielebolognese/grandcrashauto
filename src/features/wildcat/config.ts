@@ -81,5 +81,11 @@ export const WC = defineFeatureConfig('wildcat', {
   boatFightR: 230,
   boatFleeR: 700,
   hoseSnap: 80,
+  /** N08-b: crew shuttle (P05 Atlas) coast ↔ helideck: on the pad (s), ashore (s), cruise (km/h), cruise altitude (m) */
+  shuttleEvery: 240,
+  shuttlePadS: 90,
+  shuttleAwayS: 75,
+  shuttleKmh: 190,
+  shuttleAlt: 140,
   volume: 0.9,
 });

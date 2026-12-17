@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1177 · 2026-12-17
+Endpoint version: 1178 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11841,6 +11841,10 @@ the horizon.
   sheen on fire at once.
 - **Supply boats** circle the platform on their own helms (~330 m and 440 m out, 8 kn). In the gas phase they run out to
   700 m; while the well burns they hold a fire station bow-on and arc **fire-monitor water cannons** at the platform.
+- **Crew shuttle** (N08-b): about every 4 minutes an Atlas helicopter flies the crew change between the nearest coast
+  and the helideck: it sits on the pad ~90 s (real: F to take it), lifts, climbs out toward the coast (follow it and it
+  lands on the beach), and the next one comes in low from the coast, flares and settles on the deck. At the first
+  blowout / explosion the parked one scrambles off the deck.
 - **Topple**: two adjacent legs destroyed (or `wildcat topple`) → the platform goes over slowly (a side-on camera), the
   derrick tears loose at 12° and falls first, crates slide off, at 55° the decks hit the sea: slow-mo, a wall of spray,
   a shock ring, a wave through the field (boats roll), then three burning wrecks that sink in 1–2 minutes. A diagonal
@@ -11864,9 +11868,10 @@ Commands:
 - `wildcat topple [ne|nw|se|sw]` (that leg + its neighbour are cut: the platform falls toward them)
 - `wildcat rupture [valve 0–5]` (1 = ~600 m from the platform)
 - `wildcat view orbit|deck|sea|top|off` (a director-style camera on the field) · `wildcat ships <n>` (more boats)
-- `wildcat sheen [m]` (unlit crude 250 m off the platform: shoot it) · `wildcat slick [m]` (a burning slick joins the sea)
+- `wildcat shuttle` (the crew heli's next leg now) · `wildcat sheen [m]` (unlit crude 250 m off the platform: shoot it) · `wildcat slick [m]` (a burning slick joins the sea)
 - `wildcat list` · `wildcat info`; state: `gca.json().features.wildcat = { fields: [{ id, x, z, state:
-  'calm'|'gas'|'fire'|'toppling'|'down', seaRadius, sheen, joins, legs, ruptured, capped }], nearest, realised }`.
+  'calm'|'gas'|'fire'|'toppling'|'down', seaRadius, sheen, joins, legs, ruptured, capped }], nearest, realised,
+  shuttle: { phase: 'pad'|'lift'|'out'|'coastLand'|'coast'|'away'|'in'|'descend', t, heli, arrivals, coastKm } }`.
 - `ship spawn fpso` spawns the FPSO anywhere; `ship fpso` drives one.
 
 Filmable scenes:
@@ -11875,6 +11880,7 @@ Filmable scenes:
 - `wildcat nearest; wait 8; wildcat rupture 0; ship spawn tanker ahead 300; wait 40` (a tanker sinking in the froth)
 - `wildcat blowout; wait 12; wildcat snuff` (the capping blast)
 - `wildcat nearest; wait 8; wildcat sheen 80; wait 2; weapon rocket; trigger 1` (a sheen lighting in one flash)
+- `wildcat nearest; wait 6; wildcat shuttle; wait 30; wildcat shuttle; wait 40` (the crew heli leaving and landing)
 - `wildcat nearest; wait 10; wildcat ignite; wait 25; wildcat view sea` (the supply boats' water-cannon arcs)
 
 ### T7-N09 · Air raid (searchlights, flak, balloon curtain, bomber stream)
@@ -15415,6 +15421,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1178 · 2026-12-17:** An Atlas helicopter now flies the crew change between the coast and the Wildcat helideck about every 4 minutes (and scrambles off the deck at the first blowout). Try: wildcat nearest; wildcat shuttle.
 
 - **v1177 · 2026-12-17:** Voids now take the walker, heroes, motorbikes, heavy machines and big trucks too (on foot you skydive out of the sky mouth); the rim slumps in real terrain slabs, props inside vanish until it heals, voids save in bookmarks and editor layouts, and phones get a width sheet (tap the 🕳 chip). Try: become foot; void hole here r 20
 
