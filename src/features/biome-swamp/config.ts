@@ -73,6 +73,15 @@ export const CFG = defineFeatureConfig('swamp', {
     /** built within this distance (m) */
     view: 1600,
   },
+  pump: {
+    /** B10-b pumping station: D01 hp of the hall, the chimney, the transformer yard, the diesel tank; geysers (s) */
+    hallHp: 4000,
+    chimneyHp: 1400,
+    yardHp: 250,
+    tankHp: 250,
+    geyserS: 10,
+    view: 1300,
+  },
   skid: {
     enabled: true,
     /** the plane's centre within this height over the water (m) and faster than minSpeed (m/s) skates */

@@ -276,6 +276,8 @@ export default defineBiome({
   structures: [
     { id: 'swamp.village', family: 'B10', note: 'bayou village (src/features/biome-swamp/village.ts): 6–14 stilt houses that collapse into the water, plank boardwalks that break into planks, jetties with airboats, a bait shop with a fuel tank' },
     { id: 'swamp.riverboat', family: 'B10', note: 'the sunken paddle riverboat (60 m, half submerged, shatter) in a lagoon: the wisps lead to it' },
+    { id: 'swamp.liftbridge', family: 'B10', note: 'B10-b lift bridge over a wide bayou (src/features/biome-swamp/liftbridge.ts): 30 m lift span, towers topple, span → ramp; W05 proxy liftBridge far' },
+    { id: 'swamp.pump', family: 'B10', note: 'B10-b pumping station (src/features/biome-swamp/pump.ts): hall, 3 discharge pipes (gush / burst geysers), chimney, transformer yard, diesel tank' },
     { id: 'swamp.shack', family: 'B10', note: 'fishing shacks on stilts with a jetty (cluster fishingShack)' },
   ],
   fauna: [{ species: 'heron', herdsPerKm2: 0.6, size: [1, 4] }],

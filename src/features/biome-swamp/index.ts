@@ -20,8 +20,9 @@ import '../../terrain/api';
 import { CFG } from './config';
 import { SwampGas } from './gasflash';
 import { SwampMud } from './mud';
-import { BOAT_CELL, boatCached, gasPocketsInRect, LIFT_CELL, liftBridgeInCell, liftCached, nearestRiverboat, riverboatInCell, VILLAGE_CELL, villageCached, villageInCell, type LiftBridgeSite, type RiverboatSite, type VillageSite } from './sites';
+import { BOAT_CELL, boatCached, gasPocketsInRect, LIFT_CELL, liftBridgeInCell, liftCached, nearestRiverboat, PUMP_CELL, pumpCached, pumpInCell, riverboatInCell, VILLAGE_CELL, villageCached, villageInCell, type LiftBridgeSite, type PumpSite, type RiverboatSite, type VillageSite } from './sites';
 import { LiftBridge } from './liftbridge';
+import { PumpStation } from './pump';
 import { SwampWisps } from './wisps';
 import { SiteStreamer, type SiteRef, type SiteSource } from '../biome-jungle/streamer';
 import { SunkenRiverboat } from './boat';
@@ -35,13 +36,14 @@ export interface SwampRef extends SiteRef {
   boat?: RiverboatSite;
   village?: VillageSite;
   lift?: LiftBridgeSite;
+  pump?: PumpSite;
 }
 const REFS = new Map<string, SwampRef>();
-function refOf(s: RiverboatSite | VillageSite | LiftBridgeSite | null, kind: 'boat' | 'village' | 'lift'): SwampRef | null {
+function refOf(s: RiverboatSite | VillageSite | LiftBridgeSite | PumpSite | null, kind: 'boat' | 'village' | 'lift' | 'pump'): SwampRef | null {
   if (!s) return null;
   let r = REFS.get(s.key);
   if (!r) {
-    r = kind === 'boat' ? { kind, key: s.key, x: s.x, z: s.z, boat: s as RiverboatSite } : kind === 'lift' ? { kind, key: s.key, x: s.x, z: s.z, lift: s as LiftBridgeSite } : { kind, key: s.key, x: s.x, z: s.z, village: s as VillageSite };
+    r = kind === 'pump' ? { kind, key: s.key, x: s.x, z: s.z, pump: s as PumpSite } : kind === 'boat' ? { kind, key: s.key, x: s.x, z: s.z, boat: s as RiverboatSite } : kind === 'lift' ? { kind, key: s.key, x: s.x, z: s.z, lift: s as LiftBridgeSite } : { kind, key: s.key, x: s.x, z: s.z, village: s as VillageSite };
     if (REFS.size > 256) REFS.clear();
     REFS.set(s.key, r);
   }
@@ -95,17 +97,19 @@ export class Swamp implements FeatureSystem {
     this.skid = new SwampSkid(ctx);
     const source: SiteSource<SwampRef> = {
       owner: 'swamp.sites',
-      kinds: ['boat', 'village', 'lift'],
-      cell: (k) => (k === 'boat' ? BOAT_CELL : k === 'lift' ? LIFT_CELL : VILLAGE_CELL),
-      siteOfCell: (k, i, j, seed) => (k === 'boat' ? refOf(riverboatInCell(i, j, seed), 'boat') : k === 'lift' ? refOf(liftBridgeInCell(i, j, seed), 'lift') : refOf(villageInCell(i, j, seed), 'village')),
-      cached: (k, i, j) => (k === 'boat' ? boatCached(i, j) : k === 'lift' ? liftCached(i, j) : villageCached(i, j)),
-      view: (k) => (k === 'boat' ? CFG.boat.view : k === 'lift' ? CFG.lift.view : CFG.village.view) * (ctx.quality.current.particleScale < 0.4 ? 0.75 : 1),
+      kinds: ['boat', 'village', 'lift', 'pump'],
+      cell: (k) => (k === 'boat' ? BOAT_CELL : k === 'lift' ? LIFT_CELL : k === 'pump' ? PUMP_CELL : VILLAGE_CELL),
+      siteOfCell: (k, i, j, seed) =>
+        k === 'boat' ? refOf(riverboatInCell(i, j, seed), 'boat') : k === 'lift' ? refOf(liftBridgeInCell(i, j, seed), 'lift') : k === 'pump' ? refOf(pumpInCell(i, j, seed), 'pump') : refOf(villageInCell(i, j, seed), 'village'),
+      cached: (k, i, j) => (k === 'boat' ? boatCached(i, j) : k === 'lift' ? liftCached(i, j) : k === 'pump' ? pumpCached(i, j) : villageCached(i, j)),
+      view: (k) => (k === 'boat' ? CFG.boat.view : k === 'lift' ? CFG.lift.view : k === 'pump' ? CFG.pump.view : CFG.village.view) * (ctx.quality.current.particleScale < 0.4 ? 0.75 : 1),
       near: () => this.near,
     };
     const st = (this.sites = new SiteStreamer<SwampRef>(ctx, source));
     st.register('boat', (ref) => (ref.boat ? new SunkenRiverboat(ctx, ref.boat, { onShatter: (b) => this.onBoatShatter(b) }) : null));
     st.register('village', (ref) => (ref.village ? new BayouVillage(ctx, ref.village, { onTank: (_v, p) => this.onTank(p) }) : null));
     st.register('lift', (ref) => (ref.lift ? new LiftBridge(ctx, ref.lift) : null));
+    st.register('pump', (ref) => (ref.pump ? new PumpStation(ctx, ref.pump) : null));
     this.unsub.push(ctx.events.on('originShift', (e) => this.sites?.shift(e.delta.x, e.delta.z)));
   }
 
@@ -183,7 +187,7 @@ export class Swamp implements FeatureSystem {
   }
 
   /** The nearest site of a kind (ABSOLUTE search from the focus; far from the swamp: around the nearest swamp). */
-  findSite(kind: 'boat' | 'village' | 'lift', radius = 30000): SwampRef | null {
+  findSite(kind: 'boat' | 'village' | 'lift' | 'pump', radius = 30000): SwampRef | null {
     const p = this.here();
     const st = this.sites;
     if (!st) return null;
@@ -325,7 +329,12 @@ function siteGo(ctx: GameContext, ref: SwampRef, mode: string): string {
   let x: number;
   let z: number;
   let heading: number;
-  if (ref.lift) {
+  if (ref.pump) {
+    const P = ref.pump;
+    x = P.x - Math.sin(P.yaw) * 45 + Math.cos(P.yaw) * 20;
+    z = P.z - Math.cos(P.yaw) * 45 - Math.sin(P.yaw) * 20;
+    heading = ((Math.atan2(P.x - x, -(P.z - z)) * 180) / Math.PI + 360) % 360;
+  } else if (ref.lift) {
     const L = ref.lift;
     const ux = Math.cos(L.yaw);
     const uz = -Math.sin(L.yaw);
@@ -367,7 +376,7 @@ function siteGo(ctx: GameContext, ref: SwampRef, mode: string): string {
       if (ab.boat.exists && !ab.boat.active) ab.giveBack();
       ab.boat.pending = { ax: bx, az: bz, yaw: Math.atan2(L.x - bx, L.z - bz), from: null };
       void ctx.control.become(ab.boat.id);
-    }
+    } else if (ab) ctx.commands.exec('airboat here');
     return r;
   }
   return ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} ${ref.boat ? 'agl 25' : 'agl 0.8'} heading ${Math.round(heading)}`);
@@ -464,17 +473,48 @@ registerAgentCommand(
   { feature: NAME, aliases: ['lift', 'bridgelift'] },
 );
 
+registerAgentCommand(
+  'pumpstation',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S?.sites) return 'error: the swamp module is not running';
+    const sub = (args[0] ?? 'go').toLowerCase();
+    const p = S.here();
+    const ref = S.findSite('pump');
+    if (!ref?.pump) return 'error: no pumping station found within 30 km (the swamp is ring 1, north-east: biome go swamp)';
+    const d = Math.sqrt((ref.x - p.x) ** 2 + (ref.z - p.z) ** 2);
+    const built = S.sites.get(ref.key) as PumpStation | null;
+    const nm = `${ref.pump.name} No. ${ref.pump.no}`;
+    if (sub === 'go') return `${siteGo(ctx, ref, (args[1] ?? '').toLowerCase())}\n💧 ${nm}: a pumping station on the bayou`;
+    if (sub === 'info' || sub === 'status') return built ? built.info() : `💧 ${nm} ${kmStr(d)} away (not built yet: pumpstation go)`;
+    if (!built) return 'error: the pumping station is not built here (pumpstation go first)';
+    if (sub === 'on' || sub === 'start') return built.setPumps(true);
+    if (sub === 'off' || sub === 'stop') return built.setPumps(false);
+    const part = sub === 'blow' || sub === 'hall' ? 'hall' : sub === 'chimney' ? 'chimney' : sub === 'arc' || sub === 'yard' || sub === 'power' ? 'yard' : sub === 'tank' || sub === 'diesel' ? 'tank' : sub === 'all' ? 'all' : null;
+    if (!part) return 'usage: pumpstation [go|info|on|off|blow|chimney|arc|tank|all]';
+    if (!built.blow(part)) return 'already down (cleanup restores it)';
+    return part === 'hall' ? `💥 ${nm}: the pump hall slumps into rubble and the three discharge pipes burst — water geysers 30 m high` : part === 'chimney' ? '🧱 the brick chimney topples away from the hall' : part === 'yard' ? '⚡ the transformer yard arcs out (an electric blast that lights the swamp gas) and the pumps die' : part === 'tank' ? '🔥 the diesel tank goes up' : `💥 ${nm} goes up: tank, transformers, chimney, hall`;
+  },
+  'pumpstation [go [foot|hero|air|boat]|info|on|off|blow|chimney|arc|tank|all] · B10-b the swamp pumping station (one per ~6 km, on a bank facing a bayou): a concrete pump hall with its name band, three huge discharge pipes over the bank that GUSH into the bayou while the pumps run, a brick chimney, a transformer yard, a diesel tank · go = 45 m behind it, looking at the hall · on / off = the pumps · blow (the hall: it slumps into rubble and the pipes burst into three 30 m water geysers) · chimney (topples) · arc (the transformers: arc flash + an electric blast that lights the swamp gas; the pumps die) · tank (fireball) · all. Every part is also a D01 target',
+  { feature: NAME, aliases: ['pumps', 'pumphouse'] },
+);
+
 function* swampPlaceSteps(_ctx: GameContext, ax: number, az: number): PlaceSteps {
   const S = sys;
   if (!S?.sites) return [];
   const out: PlaceDef[] = [];
-  for (const kind of ['village', 'boat', 'lift'] as const) {
+  for (const kind of ['village', 'boat', 'lift', 'pump'] as const) {
     yield;
     const r = S.sites.nearestSite(kind, ax, az, 40000, 900);
     if (!r) continue;
     if (r.village) {
       const v = r.village;
       out.push({ id: 'swamp.village', name: `Bayou village · ${v.name}`, icon: '🏘️', category: 'biome', feature: NAME, ax: v.x - Math.sin(v.yaw) * 16, az: v.z - Math.cos(v.yaw) * 16, ring: 1, blurb: `${v.houses} stilt houses on a bayou bend, boardwalks, jetties with airboats, a bait shop with a fuel tank (village go)`, arrive: { agl: 1, heading: ((Math.atan2(Math.sin(v.yaw), -Math.cos(v.yaw)) * 180) / Math.PI + 360) % 360 } });
+    } else if (r.pump) {
+      const P = r.pump;
+      const x = P.x - Math.sin(P.yaw) * 45 + Math.cos(P.yaw) * 20;
+      const z = P.z - Math.cos(P.yaw) * 45 - Math.sin(P.yaw) * 20;
+      out.push({ id: 'swamp.pump', name: `Pumping station · ${P.name}`, icon: '💧', category: 'biome', feature: NAME, ax: x, az: z, ring: 1, blurb: 'a concrete pump hall whose three pipes gush into the bayou; blow it and they burst into geysers (pumpstation go)', arrive: { agl: 1, heading: ((Math.atan2(P.x - x, -(P.z - z)) * 180) / Math.PI + 360) % 360 } });
     } else if (r.lift) {
       const L = r.lift;
       const ux = Math.cos(L.yaw);
@@ -497,7 +537,7 @@ registerTargetProvider((words) => {
   const S = sys;
   if (!S?.sites) return null;
   const w0 = words[0] ?? '';
-  const kind = w0 === 'riverboat' || w0 === 'wreck' ? 'boat' : w0 === 'village' || w0 === 'bayou' ? 'village' : w0 === 'liftbridge' || w0 === 'lift' ? 'lift' : null;
+  const kind = w0 === 'riverboat' || w0 === 'wreck' ? 'boat' : w0 === 'village' || w0 === 'bayou' ? 'village' : w0 === 'liftbridge' || w0 === 'lift' ? 'lift' : w0 === 'pumpstation' || w0 === 'pumps' ? 'pump' : null;
   if (!kind) return null;
   let r: SwampRef | null = null;
   S.sites.forEachBuilt((s) => {
@@ -505,7 +545,7 @@ registerTargetProvider((words) => {
   });
   const ref = (r as SwampRef | null) ?? (S.near ? S.findSite(kind, 12000) : null);
   if (!ref) return null;
-  return { x: ref.x, z: ref.z, name: ref.boat ? ref.boat.name : ref.lift ? ref.lift.name : `the village of ${ref.village!.name}` };
+  return { x: ref.x, z: ref.z, name: ref.boat ? ref.boat.name : ref.lift ? ref.lift.name : ref.pump ? `${ref.pump.name} pumping station` : `the village of ${ref.village!.name}` };
 }, NAME);
 
 // ─────────────────────────────── state ───────────────────────────────
@@ -537,6 +577,8 @@ for (const it of [
   { id: 'lift', label: 'Lift bridge over the bayou', icon: '🌉', cmd: 'liftbridge go' },
   { id: 'liftup', label: 'Raise / lower the lift bridge', icon: '🔔', cmd: 'liftbridge toggle' },
   { id: 'liftblow', label: 'Blow a lift-bridge tower (span → ramp)', icon: '💥', cmd: 'liftbridge blow' },
+  { id: 'pump', label: 'Pumping station', icon: '💧', cmd: 'pumpstation go' },
+  { id: 'pumpblow', label: 'Blow the pump hall (pipes → geysers)', icon: '⛲', cmd: 'pumpstation blow' },
 ]) {
   registerGodItem({
     id: `swamp.${it.id}`,
@@ -563,9 +605,23 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys: Tab → Teleport → Biomes → Swamp (or Tab → World → Swamp). Drive off the levee road into the mud: below 8 m/s the car sinks; floor it (W + Shift) to crawl out onto firmer ground.',
+    pc: 'No new keys: Tab → Teleport → Biomes → Swamp (or Tab → World → Swamp). Drive off the levee road into the mud: below 8 m/s the car sinks; floor it (W + Shift) to crawl out onto firmer ground. Near a lift bridge: click 🔔 to raise / lower it (it also lifts by itself for your airboat). Airboats: F beside one at a village jetty.',
     pad: 'No new buttons: GOD → Teleport → Biomes → Swamp. Full throttle crawls a stuck car out of the mud.',
-    phone: 'No new buttons: ☰ GOD → Teleport → Biomes → Swamp. Hold GAS to crawl a stuck car out of the mud.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Biomes → Swamp. Hold GAS to crawl a stuck car out of the mud. Near a lift bridge: 🔔 raises / lowers it; beside a jetty airboat: 🛶.',
   },
   tryIt: 'time 22:00; village go; wait 4; gasflash',
+});
+
+registerCodex({
+  id: 'B10-c',
+  title: 'Bayou works: lift bridges & pumping stations',
+  pitch: 'The swamp is worked: rusted lift bridges cross the wide bayous and concrete pumping stations drain them. Drive onto a lift span and raise it with you on it, race your airboat under it as it lifts, or blow a tower and watch the span swing down into a 30 m ramp. Blow a pump hall and its three discharge pipes burst into water geysers; arc out its transformers and the swamp gas lights.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'Near a lift bridge: click 🔔 Raise / lower the bridge (or just drive an airboat at it). Everything else is weapons and commands: Tab → World → Swamp has lift bridge, raise, blow a tower, pumping station, blow the pump hall.',
+    pad: 'GOD → World → Swamp (lift bridge, raise / lower, blow a tower, pumping station, blow the hall).',
+    phone: '🔔 near a lift bridge · ☰ GOD → World → Swamp for the rest.',
+  },
+  tryIt: 'liftbridge go; liftbridge raise; wait 11; liftbridge blow a',
 });

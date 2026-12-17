@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1196 · 2026-12-17
+Endpoint version: 1197 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1328,10 +1328,10 @@ Filmable scenes:
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
 
-### B10-b · Swamp extras: airboats, lift bridges, rusted water towers, far riverboats
+### B10-b · Swamp extras: airboats, lift bridges, pumping stations, rusted water towers, far riverboats
 
 What it is: the bayou's working kit. **Airboats** you can drive (every bayou village has 2–3 tied up at its jetties),
-**lift bridges** over the wide bayous, the swamp's **rusted water towers** (W05 landmark `rustyWaterTower`, replaces
+**lift bridges** over the wide bayous, **pumping stations** on the banks, the swamp's **rusted water towers** (W05 landmark `rustyWaterTower`, replaces
 the standard tower in the swamp), and **far silhouettes** of the sunken riverboats and lift bridges (W05 proxy
 landmarks `swampRiverboat` / `liftBridge`: seen from kilometres away, swapped for the real thing within ~1.5 km; when
 you wreck the real one it joins the ruin log).
@@ -1347,6 +1347,14 @@ you wreck the real one it joins the ruin log).
   RAMP from up to 30 m down into the water** (airboat up it at full noise). Both towers down, or the span destroyed:
   the span crashes flat into the bayou. Restored with the world (`cleanup`).
 
+- **Pumping station** (one per ~6 km of swamp, on a bank facing a bayou): a weathered concrete pump hall with tall dark
+  windows and its painted name band ("Marais Drainage No. 7"), motor houses on the roof, **three huge discharge pipes**
+  arcing over the bank into the water that **gush** while the pumps run, a brick chimney, a transformer yard on a pole
+  line, a red diesel tank. The pipes are solid (drive up them). Four D01 parts: **the hall** (4,000 hp) slumps into
+  rubble in a dust cloud and **the pipes burst: three water geysers ~30 m high for 10 s** (slow-mo when you are near);
+  **the chimney** (1,400 hp) topples away from the hall and crushes what it lands on; **the transformer yard** (250 hp)
+  arcs out: a blue-white flash, sparks, an electric blast that **lights the swamp gas** around, the pumps die; **the
+  diesel tank** (250 hp) is a fireball with burning fuel. Restored with the world.
 - **Airboat** (mode `airboat`, Become → Ships → Bayou airboat): a flat aluminium hull pushed by a caged aircraft fan,
   steered by twin rudders in its wash, the driver up on the high seat. Floats on any water (swamp wetland, rivers,
   lakes, the sea) on four corner springs; on a low-friction hull it **slides over mud and grass** too, so it crosses
@@ -1370,6 +1378,10 @@ Commands:
   for it: it lifts for you) · raise (stays up s seconds, default 30) · lower · toggle · blow a / b / both = a tower
   goes over (`liftbridge raise; wait 11; liftbridge blow a` = the ramp). Places: Teleport → Biomes → Lift bridge
   (while you are in the swamp). Target word `liftbridge` / `lift`.
+- `pumpstation [go [foot|hero|air|boat]|info|on|off|blow|chimney|arc|tank|all]` (aliases `pumps`, `pumphouse`) — go = 45 m
+  behind the hall, looking at it · on / off = the pumps (the pipes gush) · blow = the hall (pipes burst into geysers) ·
+  chimney · arc = the transformers (electric blast, gas) · tank · all. Places: Teleport → Biomes → Pumping station.
+  Target word `pumpstation`.
 - `airboat go` — teleport onto the bayou in front of the nearest bayou village and drive an airboat.
 - `airboat here` — an airboat under you, anywhere (water or land).
 - `airboat board` — take the nearest parked airboat (jetty or the one you left).
@@ -1380,6 +1392,8 @@ Commands:
 Filmable scenes: `liftbridge go boat; wait 1; hold moveY 1 8` — the bridge lifts as your airboat races for it and you
 pass under the raised span; `liftbridge go; liftbridge raise; wait 11; liftbridge blow a` — a tower crashes into the
 bayou and the span swings down into a ramp.
+`pumpstation go; wait 2; pumpstation arc; wait 3; pumpstation blow` — the arc flash lights the swamp gas, then the hall
+slumps and the pipes burst into geysers.
 Also: `time 19:30; weather clear; airboat go; wait 1; hold moveY 1 4` — the fan spools up, mist rooster-tails off
 the wash and the hull skims away across the dark bayou between the cypresses; then `gasflash` behind it for a fire
 sheet chasing the boat.
@@ -15646,6 +15660,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1197 · 2026-12-17:** Concrete pumping stations stand on the bayou banks, three big pipes gushing into the water ('pumpstation go'). Blow the hall and the pipes burst into 30 m water geysers; arc out the transformers ('pumpstation arc') and the swamp gas lights; the brick chimney topples.
 
 - **v1196 · 2026-12-17:** Planned: the hero falls from orbit as a Mach-20 comet, towers full of people that snow paper when hit, and one-button action-movie tropes (walk away from the explosion).
 

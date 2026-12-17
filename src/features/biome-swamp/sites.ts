@@ -284,3 +284,68 @@ export function liftBridgeInCell(i: number, j: number, seed = CONFIG.game.seed):
   liftMemo.set(k, site);
   return site;
 }
+
+// ─────────────────────────────── B10-b · the pumping station ───────────────────────────────
+
+export interface PumpSite {
+  key: string;
+  /** ABSOLUTE centre on a bank hummock, facing (yaw: local +Z) the water its pipes discharge into. */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Station number (painted on it). */
+  no: number;
+  name: string;
+}
+
+/** One pumping station per 6 km cell (65 %): a dry bank (0.3–1.8 m) with water on 2–4 of 8 sides at 40 m. */
+export const PUMP_CELL = 6000;
+const pumpMemo = new Map<string, PumpSite | null>();
+const PUMP_NAMES = ['Marais Drainage', 'Bayou Gris Pumps', 'Lower Basin Station', 'Levee District', 'Cypress Point Pumps', 'Black Water Station'];
+
+export function pumpCached(i: number, j: number): boolean {
+  return pumpMemo.has(`${i},${j}`);
+}
+
+export function pumpInCell(i: number, j: number, seed = CONFIG.game.seed): PumpSite | null {
+  const k = `${i},${j}`;
+  if (pumpMemo.has(k)) return pumpMemo.get(k) ?? null;
+  let site: PumpSite | null = null;
+  if (hash2(seed, i, j, 5601) < 0.65) {
+    const n = noiseFor(seed);
+    let bestScore = 0;
+    for (let t = 0; t < 14; t++) {
+      const x = (i + 0.15 + 0.7 * hash2(seed, i * 19 + t, j, 5602)) * PUMP_CELL;
+      const z = (j + 0.15 + 0.7 * hash2(seed, i, j * 19 + t, 5603)) * PUMP_CELL;
+      const h = swampLand(n, x, z, seed);
+      if (h < 0.3 || h > 1.8) continue;
+      // the footprint (±14 m) stays dry
+      let dry = true;
+      for (const [dx, dz] of [[-14, -14], [14, -14], [-14, 10], [14, 10]] as const) if (swampLand(n, x + dx, z + dz, seed) < 0.1) dry = false;
+      if (!dry) continue;
+      let wet = 0;
+      let wx = 0;
+      let wz = 0;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        if (swampLand(n, x + c * 40, z + s * 40, seed) < -0.3) {
+          wet++;
+          wx += c;
+          wz += s;
+        }
+      }
+      if (wet < 2 || wet > 4) continue;
+      if (!wetlandAt(x, z, seed)) continue;
+      const score = 10 - Math.abs(wet - 3) - Math.abs(h - 0.9);
+      if (score > bestScore) {
+        bestScore = score;
+        site = { key: `pump.${i}.${j}`, x, z, yaw: Math.atan2(wx, wz), no: 1 + Math.floor(hash2(seed, i, j, 5604) * 19), name: PUMP_NAMES[Math.floor(hash2(seed, i, j, 5605) * PUMP_NAMES.length)] };
+      }
+    }
+  }
+  if (pumpMemo.size > 512) pumpMemo.clear();
+  pumpMemo.set(k, site);
+  return site;
+}
