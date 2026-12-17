@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 922 · 2026-12-17
+Endpoint version: 923 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1173,6 +1173,45 @@ Filmable scenes:
 - **Light painting**: `time 23:00; weather clear; biome go violet agl 40; fly jumbo agl 18 speed 90; wait 8; dive; wait 20; cam orbit`.
 - **Pod chain**: `time 22:00; grove go; pods; cam director; wait 8`.
 - **Magenta wildfire**: `time 22:30; weather clear; biome go violet; forest fire 200; cam director; wait 30`.
+
+### B15 · Floating isles
+
+What it is: **north-west in ring 2 (~120–300 km out) the land ends at THE EDGE**: an ~800 m cliff dropping into a
+void filled with a **sea of white cloud** (y −150 m; fog weather lifts it 80 m). Out over it hang **islands of rock**
+60–600 m across, 200–1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, 1–3
+**waterfalls** pouring off each rim and unravelling into mist. Iron **anchor chains** as thick as a car (3–6 per
+isle, 12 on the **Chain Cathedral**) hold them into the depths; **plank chain bridges** swing between neighbours and a
+dirt road crosses each isle from bridge to bridge (drivable, colliders seamless). Rock spires rise out of the clouds
+below; **High Isle** (≥ 1,380 m) carries a lighthouse; some isles are inverted pyramids, some carry a stone arch.
+
+- **Cut the anchors**: shoot, bomb or ram a chain (hp 6,000; a car at ~35 m/s snaps it) and it breaks with a whip of
+  links and sparks. With half an isle's chains gone it **tilts toward the cut side (to 25°), drifts toward its
+  neighbour and sinks**; the other chains give one by one. When it **hits another isle**: a grinding slow-motion crash
+  (dust, rock, shake), and the hit isle comes loose too (dominoes). Into the cloud sea it goes with a huge puff and a
+  crater in the cloud tops.
+- **Drop a bridge**: bomb a chain bridge (hp 4,000) and the deck splits: both halves swing down like pendulums,
+  whatever was on them slides into the clouds.
+- **Fall**: below −200 m in a car or on foot = "Lost in the cloud sea" and the reset (planes may fly under the clouds,
+  between the spires, down to the abyss floor at −800 m).
+
+| Command | Example / what it prints |
+|---|---|
+| `isles` · `isles status` | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, cloudSea, draws…}` |
+| `isles go` · `isles go jumbo` · `isles go hero` · `isles go air high` | flying at an isle (a Viper 1.4 km out, level with its top; `high` = the highest around, `cathedral`, `pyramid`, `arch`, `agl N`, `speed N`) |
+| `isles go car` | your car ON an isle (centre, facing a chain bridge): drive the isle road across the bridges |
+| `isles cut` · `isles cut nearest` | half the chains of the nearest anchored isle snap: tilt, drift, collision, sink |
+| `isles bridge drop` | the nearest chain bridge splits, both halves swing down |
+| `isles restore` | every isle hangs again |
+| `edge go` · `edge go air` · `edge go hero` | a car 160 m from the Edge facing the void (then `gas`), or a jet / the hero over it |
+
+Places: **Floating isles · The Edge / High Isle / Chain Cathedral / Isle Road**. `gca.json().features.isles` = the
+status above.
+
+Filmable scenes: "Thread the isles" — `day; weather clear; isles go jumbo agl 1400 speed 150; wait 25`.
+"Isle collision" — `time 17:30; isles go air; wait 6; isles cut nearest; cam director; wait 40` (the isle tilts,
+drifts into its neighbour in slow motion, both sink into the golden cloud sea). "Off the Edge" — `edge go car; gas 8`
+(the car flies off the cliff and falls 800 m into the clouds). "The falling sky road" — `isles go car; wait 3;
+isles bridge drop; cam orbit`.
 
 ### B16 · Titan trees
 
@@ -12180,6 +12219,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v923 · 2026-12-17:** B15: north-west in ring 2 the land ends at the Edge, an 800 m cliff over a sea of clouds, with floating isles on anchor chains, waterfalls and chain bridges. Try 'isles go air', 'isles cut nearest' (it tilts, drifts, collides, sinks) or 'edge go car' (Tab → Chaos → Floating isles).
 
 - **v922 · 2026-12-17:** New mushroom forest biome (ring 2, south): 100–400 m parasols, bell-cap giants and the 450 m Elder Parasol. Caps are trampolines (capgarden), puffballs pop into chain spore clouds (puffs), felling a parasol slams its cap in a spore burst (elder fell). Glowing mycelium ground at night.
 
