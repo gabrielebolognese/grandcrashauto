@@ -16,8 +16,6 @@ import { len3 } from '../../../core/math';
  */
 
 const SEATS = 20;
-const _m = new THREE.Matrix4();
-const _t = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 /** Rapier getter targets (fixedUpdate, per step). */
 const _lv = { x: 0, y: 0, z: 0 };
@@ -37,6 +35,131 @@ interface Launch {
   m: THREE.Matrix4;
   vel: THREE.Vector3;
   seed: number;
+}
+
+const _sm = new THREE.Matrix4();
+const _sm2 = new THREE.Matrix4();
+
+/**
+ * Seated crash-test dummies riding in a vehicle: lazily created C01 characters (DUMMY_LOOK), seats in MODEL space
+ * (unscaled), `ride()` follows the vehicle every frame (optional forward pitch = the belted jerk). Shared by the V02
+ * school bus and the T6-N02 Crash Lab (`seatDummies`). No allocation after the first `seat()`.
+ */
+export class DummySeats {
+  readonly chars: (CharacterHandle | null)[] = [];
+  readonly seats: THREE.Vector3[] = [];
+  /** 1 = left the seat (thrown / hidden until the next `seat()`). */
+  readonly gone: Uint8Array;
+  /** Seats in use. */
+  count = 0;
+
+  constructor(private readonly ctx: GameContext, private readonly seedBase: number, readonly max = SEATS, private readonly clipOf: (i: number) => string = () => 'sit') {
+    this.gone = new Uint8Array(max);
+  }
+
+  /** Seat n dummies (creates the missing characters), laid out by `layout(i, n, out)` (model space). Returns the count seated. */
+  seat(n: number, layout: (i: number, n: number, out: THREE.Vector3) => THREE.Vector3): number {
+    const ch = this.ctx.characters;
+    n = Math.max(0, Math.min(this.max, n));
+    while (this.chars.length < n) {
+      let h: CharacterHandle | null = null;
+      try {
+        h = ch ? ch.create({ look: DUMMY_LOOK, seed: this.seedBase + this.chars.length, shadow: false, rubberneck: false, clip: this.clipOf(this.chars.length) }) : null;
+      } catch {
+        h = null;
+      }
+      this.chars.push(h);
+      this.seats.push(new THREE.Vector3());
+    }
+    for (let i = 0; i < this.chars.length; i++) {
+      const h = this.chars[i];
+      const on = i < n;
+      if (on) layout(i, n, this.seats[i]);
+      this.gone[i] = on ? 0 : 1;
+      if (h) h.visible = on;
+    }
+    this.count = n;
+    return n;
+  }
+
+  /** Seat i leaves (thrown): hidden until the next `seat()`. */
+  leave(i: number): void {
+    if (i < 0 || i >= this.count || this.gone[i]) return;
+    this.gone[i] = 1;
+    const h = this.chars[i];
+    if (h) h.visible = false;
+  }
+
+  /** Everyone out of sight (count 0). */
+  hide(): void {
+    for (let i = 0; i < this.chars.length; i++) {
+      this.gone[i] = 1;
+      const h = this.chars[i];
+      if (h) h.visible = false;
+    }
+    this.count = 0;
+  }
+
+  /** Every seated dummy follows the vehicle (world matrix, model scale, forward pitch in radians). */
+  ride(world: THREE.Matrix4, scale = 1, pitch = 0): void {
+    for (let i = 0; i < this.count; i++) {
+      const h = this.chars[i];
+      if (!h || this.gone[i]) continue;
+      const p = this.seats[i];
+      if (pitch !== 0) _sm2.makeRotationX(pitch).setPosition(p.x * scale, p.y * scale, p.z * scale);
+      else _sm2.makeTranslation(p.x * scale, p.y * scale, p.z * scale);
+      h.setMatrix(_sm.multiplyMatrices(world, _sm2));
+    }
+  }
+
+  dispose(): void {
+    for (const h of this.chars) h?.dispose();
+    this.chars.length = 0;
+    this.seats.length = 0;
+    this.count = 0;
+  }
+}
+
+/**
+ * Seat i of n in the PLAYER vehicle, model space (unscaled): a fleet body uses its profile (rows between the
+ * A-pillar and the rear glass, window seats), any other car its collider box. Feet on the floor, facing +Z.
+ */
+export function playerSeat(ctx: GameContext, i: number, n: number, out: THREE.Vector3): THREE.Vector3 {
+  const defId = (ctx.vehicle as unknown as { defId?: string | null }).defId;
+  const def = defId ? ctx.fleet?.def(defId) : null;
+  const rows = Math.max(1, Math.ceil(n / 2));
+  const row = Math.floor(i / 2);
+  const side = i % 2 ? -1 : 1;
+  if (def) {
+    if (def.id === 'schoolbus') return seatOf(def, i, out);
+    const p = profileOf(def);
+    const zF = p.zAT - 0.55, zB = Math.min(zF, p.zRG + 0.45);
+    const z = rows <= 1 ? zF : zF + ((zB - zF) * row) / (rows - 1);
+    const x = side * Math.max(0.28, Math.min(p.W / 2 - 0.42, p.W * 0.21));
+    // the sit clips put the butt 0.46 m over the feet and the head top ~1.4 m: sink them into low cars so no head pokes the roof
+    return out.set(x, Math.max(-0.15, Math.min(p.ground + 0.1, p.H - DUMMY_HEAD)), z);
+  }
+  const vis = ctx.vehicle.visual;
+  const he = vis?.dims.halfExtents, off = vis?.dims.colliderOffset;
+  const hx = he ? he.x : 0.85, hy = he ? he.y : 0.6, hz = he ? he.z : 2.1;
+  const ox = off ? off.x : 0, oy = off ? off.y : 0.6, oz = off ? off.z : 0;
+  const zF = oz + hz * (rows > 2 ? 0.6 : 0.1), zB = oz - hz * (rows > 2 ? 0.8 : 0.45);
+  const z = rows <= 1 ? zF : zF + ((zB - zF) * row) / (rows - 1);
+  return out.set(ox + side * hx * 0.42, Math.max(-0.15, Math.min(oy - hy * 0.55, oy + hy - DUMMY_HEAD)), z);
+}
+
+/** A seated dummy's head top over its feet (sit clip, DUMMY_LOOK) + a little headroom. */
+const DUMMY_HEAD = 1.44;
+
+/** Seat n dummies in the player vehicle (`DummySeats.seat` with `playerSeat`). Returns the count seated. */
+export function seatDummies(ctx: GameContext, seats: DummySeats, n: number): number {
+  return seats.seat(n, (i, k, out) => playerSeat(ctx, i, k, out));
+}
+
+/** The player vehicle's model scale (fleet GenVisual), 1 otherwise. */
+export function playerScale(ctx: GameContext): number {
+  const v = ctx.vehicle.visual;
+  return v instanceof GenVisual ? v.scale : 1;
 }
 
 /** Seat i in model space (unscaled): 10 rows × window seats on both sides, feet on the floor. */
@@ -107,20 +230,9 @@ export class Dummies {
   /** The driven school bus: 20 seated dummies following the bus, bail-outs, crash / explosion launches. */
   hook(def: VehicleDef): SpecialHook {
     const ctx = this.ctx;
-    const seated: (CharacterHandle | null)[] = [];
-    const seats: THREE.Vector3[] = [];
-    const gone = new Uint8Array(SEATS);
-    const ch = ctx.characters;
-    for (let i = 0; i < SEATS; i++) {
-      seats.push(seatOf(def, i, new THREE.Vector3()));
-      let h: CharacterHandle | null = null;
-      try {
-        h = ch ? ch.create({ look: DUMMY_LOOK, seed: 7000 + i, shadow: false, rubberneck: false, clip: i % 3 ? 'sit' : 'sitBrace' }) : null;
-      } catch {
-        h = null;
-      }
-      seated.push(h);
-    }
+    const seated = new DummySeats(ctx, 7000, SEATS, (i) => (i % 3 ? 'sit' : 'sitBrace'));
+    seated.seat(SEATS, (i, _n, out) => seatOf(def, i, out));
+    const gone = seated.gone;
     const prevVel = new THREE.Vector3();
     const prevPos = new THREE.Vector3();
     const crashVel = new THREE.Vector3();
@@ -131,17 +243,14 @@ export class Dummies {
     let next = 0;
     const scale = () => (ctx.vehicle.visual instanceof GenVisual ? ctx.vehicle.visual.scale : 1);
     const reseat = () => {
-      gone.fill(0);
+      seated.seat(SEATS, (i, _n, out) => seatOf(def, i, out));
       next = 0;
       first = true;
       crash = false;
-      for (const h of seated) if (h) h.visible = true;
     };
     const fly = (i: number, vel: THREE.Vector3, burst: number) => {
       if (gone[i]) return;
-      gone[i] = 1;
-      const h = seated[i];
-      if (h) h.visible = false;
+      seated.leave(i);
       const o = ctx.vehicle.object;
       if (!o || !ctx.ragdolls) return;
       o.getWorldQuaternion(_q);
@@ -201,19 +310,11 @@ export class Dummies {
         // the seated ones ride along
         if (!o) return;
         o.updateMatrixWorld();
-        const s = scale();
-        for (let i = 0; i < SEATS; i++) {
-          const h = seated[i];
-          if (!h || gone[i]) continue;
-          const p = seats[i];
-          _m.multiplyMatrices(o.matrixWorld, _t.makeTranslation(p.x * s, p.y * s, p.z * s));
-          h.setMatrix(_m);
-        }
+        seated.ride(o.matrixWorld, scale());
       },
       dispose: () => {
         offReset();
-        for (const h of seated) h?.dispose();
-        seated.length = 0;
+        seated.dispose();
       },
     };
   }

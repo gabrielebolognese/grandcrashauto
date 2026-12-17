@@ -6,6 +6,7 @@ import { G, groups } from '../../core/Physics';
 import { libMaterial } from '../../core/materials';
 import type { DestructibleHandle, DamageHit } from '../damage/types';
 import type { GlassPaneGroup, PaneDef } from '../glass/types';
+import { townsInRect, type TownSite } from '../towns/gen';
 import { CRASHLAB } from './config';
 import { Geo } from './Geo';
 
@@ -82,13 +83,37 @@ export function fitGrade(ctx: GameContext, f: { ax: number; az: number; yaw: num
   return { a, b, rough, water };
 }
 
-/** Sliced survey of the flattest strip NE of the city (deterministic: ABSOLUTE samples only). */
+interface Ranked {
+  ax: number;
+  az: number;
+  yaw: number;
+  a: number;
+  b: number;
+  score: number;
+}
+
+/** Town footprint radius (m) around its centre: the layout's square + streets (as the G12 landmarks keep clear). */
+function townReach(t: TownSite): number {
+  return Math.max(400, t.len * 0.6) + 60;
+}
+
+/**
+ * Sliced survey of the flattest strip NE of the city (deterministic: ABSOLUTE samples only).
+ * Pass 1 fits the grade of every candidate (water / city / quarry out), pass 2 walks them best first and asks S05
+ * (`townsInRect`, one candidate per slice: a cold area builds R01 junctions) until one keeps clear of every town.
+ */
 export class Survey {
   done = false;
   best: LabFrame | null = null;
-  private bestScore = Infinity;
+  /** Towns the chosen strip had to dodge (lab status / notes). */
+  dodged = 0;
   private i = 0;
   private readonly cands: { ax: number; az: number; yaw: number }[] = [];
+  private readonly ranked: Ranked[] = [];
+  private k = 0;
+  private readonly towns: TownSite[] = [];
+  private fallback: Ranked | null = null;
+  private fallbackClear = -Infinity;
 
   constructor(private ctx: GameContext) {
     const S = CRASHLAB.site;
@@ -107,38 +132,82 @@ export class Survey {
     }
   }
 
-  /** Evaluate up to n candidates. */
+  /** Evaluate up to n candidates (pass 1) or one town check (pass 2). Returns true when the site is chosen. */
   step(n = 6): boolean {
+    if (this.done) return true;
     const S = CRASHLAB.site;
-    for (let k = 0; k < n && this.i < this.cands.length; k++, this.i++) {
-      const c = this.cands[this.i];
-      const fit = fitGrade(this.ctx, c, -30, S.rail + FAR_RAIL);
-      if (fit.water) continue;
-      // keep clear of the city and of the Colossus quarry
-      const cb = CONFIG.world.cityBounds;
-      let bad = false;
-      for (let s = 0; s <= S.rail + FAR_RAIL; s += 100) {
-        const x = c.ax + Math.sin(c.yaw) * s, z = c.az + Math.cos(c.yaw) * s;
-        if (x > cb.minX - 300 && x < cb.maxX + 300 && z > cb.minZ - 300 && z < cb.maxZ + 300) bad = true;
-        if ((x - 1900) ** 2 + (z + 950) ** 2 < 450 * 450) bad = true;
-      }
-      if (bad) continue;
-      const score = fit.rough + Math.max(0, Math.abs(fit.b) - S.maxSlope) * 4000;
-      if (score < this.bestScore) {
-        this.bestScore = score;
-        this.best = { ax: c.ax, az: c.az, yaw: c.yaw, L: S.rail, a: fit.a, b: fit.b, hall: true, portable: false };
-      }
-    }
-    if (this.i >= this.cands.length) {
-      this.done = true;
-      if (!this.best) {
-        // nowhere dry and flat (an odd seed): due east of the city, whatever the ground does
-        const c = { ax: 2600, az: -1400, yaw: Math.PI / 2 };
+    if (this.i < this.cands.length) {
+      for (let k = 0; k < n && this.i < this.cands.length; k++, this.i++) {
+        const c = this.cands[this.i];
         const fit = fitGrade(this.ctx, c, -30, S.rail + FAR_RAIL);
-        this.best = { ...c, L: S.rail, a: fit.a, b: fit.b, hall: true, portable: false };
+        if (fit.water) continue;
+        // keep clear of the city and of the Colossus quarry
+        const cb = CONFIG.world.cityBounds;
+        let bad = false;
+        for (let s = 0; s <= S.rail + FAR_RAIL; s += 100) {
+          const x = c.ax + Math.sin(c.yaw) * s, z = c.az + Math.cos(c.yaw) * s;
+          if (x > cb.minX - 300 && x < cb.maxX + 300 && z > cb.minZ - 300 && z < cb.maxZ + 300) bad = true;
+          if ((x - 1900) ** 2 + (z + 950) ** 2 < 450 * 450) bad = true;
+        }
+        if (bad) continue;
+        const score = fit.rough + Math.max(0, Math.abs(fit.b) - S.maxSlope) * 4000;
+        this.ranked.push({ ax: c.ax, az: c.az, yaw: c.yaw, a: fit.a, b: fit.b, score });
       }
+      if (this.i >= this.cands.length) this.ranked.sort((p, q) => p.score - q.score);
+      return false;
     }
-    return this.done;
+    // pass 2: best first, the first one clear of every S05 town wins
+    if (this.k < this.ranked.length) {
+      const r = this.ranked[this.k++];
+      const clear = this.townClearance(r);
+      if (clear >= 0) return this.choose(r);
+      if (clear > this.fallbackClear) {
+        this.fallbackClear = clear;
+        this.fallback = r;
+      }
+      this.dodged++;
+      return false;
+    }
+    // every strip touches a town (or nothing dry and flat at all): the least crowded one, else due east of the city
+    if (this.fallback) return this.choose(this.fallback);
+    const c = { ax: 2600, az: -1400, yaw: Math.PI / 2 };
+    const fit = fitGrade(this.ctx, c, -30, S.rail + FAR_RAIL);
+    return this.choose({ ...c, a: fit.a, b: fit.b, score: 0 });
+  }
+
+  private choose(r: Ranked): boolean {
+    this.best = { ax: r.ax, az: r.az, yaw: r.yaw, L: CRASHLAB.site.rail, a: r.a, b: r.b, hall: true, portable: false };
+    this.done = true;
+    return true;
+  }
+
+  /**
+   * Metres between the strip (rail + hall + stand, a capsule ~45 m wide) and the nearest town's footprint: < 0 = it
+   * runs through a town. A lattice that is not ready yet = no towns known there (the lab stands).
+   */
+  private townClearance(r: Ranked): number {
+    const S = CRASHLAB.site;
+    const s0 = -60, s1 = S.rail + FAR_RAIL + 20;
+    const ux = Math.sin(r.yaw), uz = Math.cos(r.yaw);
+    const x0 = r.ax + ux * s0, z0 = r.az + uz * s0, x1 = r.ax + ux * s1, z1 = r.az + uz * s1;
+    const pad = 900;
+    const T = this.towns;
+    try {
+      townsInRect(Math.min(x0, x1) - pad, Math.min(z0, z1) - pad, Math.max(x0, x1) + pad, Math.max(z0, z1) + pad, T);
+    } catch {
+      return Infinity;
+    }
+    let best = Infinity;
+    for (const t of T) {
+      // distance from the town centre to the strip segment
+      const dx = t.ax - r.ax, dz = t.az - r.az;
+      const s = Math.min(s1, Math.max(s0, dx * ux + dz * uz));
+      const ex = t.ax - (r.ax + ux * s), ez = t.az - (r.az + uz * s);
+      const d = Math.sqrt(ex * ex + ez * ez) - townReach(t) - 45;
+      if (d < best) best = d;
+    }
+    T.length = 0;
+    return best;
   }
 }
 

@@ -6,9 +6,8 @@ import type { PlayerVehicle } from '../../vehicle/PlayerVehicle';
 import { G, groups } from '../../core/Physics';
 import { sharedStandard } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
-import type { CharacterHandle } from '../characters/types';
 import type { FleetVehicleHandle } from '../fleet/types';
-import { DUMMY_LOOK } from '../fleet/special/Dummies';
+import { DUMMY_LOOK, DummySeats, playerScale, seatDummies } from '../fleet/special/Dummies';
 import { CRASHLAB } from './config';
 import { Grade } from './Grade';
 import { Report } from './Report';
@@ -106,9 +105,8 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   private savedFov = 0;
   last: LabReport | null = null;
   // dummies / airbags
-  private seated: CharacterHandle[] = [];
-  private seatPos: THREE.Vector3[] = [];
-  private seatN = 0;
+  private readonly seats: DummySeats;
+  private testDummies = 0;
   private jerkT = -1;
   private thrownIds: number[] = [];
   private furthest = 0;
@@ -126,6 +124,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   private offs: (() => void)[] = [];
 
   constructor(readonly ctx: GameContext) {
+    this.seats = new DummySeats(ctx, 7100, 20);
     this.grade = new Grade(ctx);
     this.sound = new LabSound(ctx);
     this.report = new Report(ctx, { next: () => this.next(), again: () => this.reset(), close: () => this.closeCard() });
@@ -344,6 +343,11 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.poseLock(SLED_HALF, 0);
     // far away: the game's own teleport (fade, streaming prepare, origin re-centre); its carReset boards us
     const far = ctx.vehicle.state.position.distanceToSquared(this.lock.p) > 800 * 800;
+    // not playing yet (title / menu / garage: a deep link at boot): board once the drive starts, through the teleport
+    if (snap && far && !direct && ctx.game.state !== 'driving' && ctx.game.state !== 'paused') {
+      this.wantBoard = true;
+      return;
+    }
     if (snap && far && !direct && ctx.game.state === 'driving' && ctx.vehicle.active && !ctx.vehicle.state.exploded) {
       this.arriving = 6;
       ctx.game.teleportCar({ position: { x: this.lock.p.x, y: this.lock.p.y - v.lockLift, z: this.lock.p.z }, yaw: lab.f.yaw });
@@ -366,7 +370,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
 
   fire(): string {
     if (!this.lab) return 'error: no lab (lab go / lab here)';
-    if (this.boardBusy > 0 || this.arriving > 0) {
+    if (this.boardBusy > 0 || this.arriving > 0 || this.wantBoard) {
       this.pendingFire = true;
       return `boarding, then firing at ${this.speedKmh} km/h into ${this.target}`;
     }
@@ -500,6 +504,18 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       const stopped = sled.step(dt);
       this.stepOpp(dt, true);
       this.poseLock(sled.s, sled.v);
+      // transit → test speed: the water brakes scream (spray sheets every 0.2 s)
+      if (sled.braking) {
+        if (!this.braking) {
+          this.braking = true;
+          this.sprayT = 0;
+          this.sound.hiss(1);
+        }
+        if ((this.sprayT -= dt) <= 0) {
+          this.sprayT = 0.2;
+          sled.spray(lab, sled.v * 0.6);
+        }
+      } else this.braking = false;
       // Mach: the hall's glass goes as the shock arrives with the payload
       const front = this.payloadFront();
       if (this.mach && !this.machDone && front > lab.f.L - 160) this.machShatter();
@@ -702,7 +718,8 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.phase = 'impact';
     this.measureT = 0;
     this.furthest = 0;
-    if (this.seatN) {
+    this.testDummies = this.seats.count;
+    if (this.seats.count) {
       if (kmh < H.beltKmh) this.jerkT = 0;
       else this.ejectDummies(v, fw);
     }
@@ -775,6 +792,10 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.testClock += dt;
     // the teleport never reported back (refused / interrupted): board right where we are
     if (this.arriving > 0 && (this.arriving -= rdt) <= 0) void this.board(true, true);
+    if (this.wantBoard && ctx.game.state === 'driving' && this.boardBusy === 0) {
+      this.wantBoard = false;
+      if (this.lab) void this.board(true);
+    }
     // build / drop the main site by distance
     if (this.main && (!this.lab || this.lab.f.portable === false)) {
       const f = this.main;
@@ -787,7 +808,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       if (!this.lab && d2 < S.buildR * S.buildR) {
         ctx.events.emit('perf.prewarm', { key: 'crashlab' });
         this.buildSite(f);
-      } else if (this.lab && this.arriving <= 0 && d2 > S.dropR * S.dropR && (this.phase === 'idle' || (this.phase === 'impact' && !this.report.open))) this.dropSite();
+      } else if (this.lab && this.arriving <= 0 && !this.wantBoard && this.boardBusy === 0 && d2 > S.dropR * S.dropR && (this.phase === 'idle' || (this.phase === 'impact' && !this.report.open))) this.dropSite();
     }
     const lab = this.lab;
     const sled = this.sled;
@@ -809,6 +830,15 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       if (this.cheerT > 5) this.cheerT = -1;
     }
     this.stepHold(rdt, dt);
+    // F03: no automatic take-overs from boarding to the end of the hold (the booth cams own that), a running shot
+    // (the teleport's arrival boom) is cut when the payload locks on; the aftermath is the director's again
+    const hold = this.locked || this.phase === 'flight' || this.holdT >= 0;
+    if (hold !== this.dirHeld) {
+      this.dirHeld = hold;
+      const d = ctx.director;
+      d?.suspend?.('crashlab', hold);
+      if (hold && d?.shot) d.cancel();
+    }
     this.updateDummies(dt);
     this.launchDummies();
     this.updateBags(dt);
@@ -897,7 +927,11 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   }
 
   private turboWas = false;
+  private braking = false;
+  private sprayT = 0;
+  private dirHeld = false;
   private arriving = 0;
+  private wantBoard = false;
   private cardShown = false;
   private readonly lastPos = new THREE.Vector3();
   private cheerT = -1;
@@ -941,13 +975,14 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     this.keep = null;
     this.broke = false;
     this.cardT = -1;
+    this.testDummies = 0;
     this.massKg = this.pv.mass || 1500;
     this.payloadName = this.payload === 'current' ? (ctx.fleet?.def((this.pv as unknown as { defId?: string }).defId ?? '')?.name ?? 'your car') : this.payload.replace('fleet.', '');
     // head-on: both noses meet at the face together
     if (this.target === 'headon' && this.opp) {
-      const t1 = this.travelTime(sled, sStop);
+      const t1 = this.travelTime(sled);
       this.opp.launch(this.V, lab.f.L + CRASHLAB.sled.brakeGap + SLED_HALF);
-      const t2 = this.travelTime(this.opp, lab.f.L + CRASHLAB.sled.brakeGap + SLED_HALF);
+      const t2 = this.travelTime(this.opp);
       this.opp.park(this.opp.s);
       this.oppDelay = Math.max(0, t1 - t2);
     }
@@ -958,11 +993,9 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     ctx.events.emit('toast', { text: `🚀 ${kmh} km/h → ${this.target.toUpperCase()}` });
   }
 
-  /** Game seconds from launch to the brake point. */
-  private travelTime(s: Sled, sStop: number): number {
-    const d = Math.abs(sStop - s.s);
-    const ramp = (s.V * s.T) / 3;
-    return d <= ramp ? s.T * Math.cbrt(d / Math.max(1e-3, ramp)) : s.T + (d - ramp) / Math.max(1, s.V);
+  /** Game seconds from launch to the stop (a dry run of the sled's planned profile). */
+  private travelTime(s: Sled): number {
+    return s.timeToStop();
   }
 
   /** Hold curve (real time): ease in → 3 % for 2 s → ease to the linger scale → linger → back to 1. */
@@ -984,7 +1017,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     void dt;
     // cameras: side booth → overhead (or the dummy cam every 3rd test in a row) at half the hold
     if (t >= t1 + Gt.holdS * 0.5 && this.camView === 'side') {
-      if (this.streak % 3 === 0 && this.seatN && this.ctx.vehicle.object) {
+      if (this.streak % 3 === 0 && this.seats.count && this.ctx.vehicle.object) {
         this.setCam('dummy');
         this.grade.setCam('4 · DUMMY');
       } else {
@@ -1009,7 +1042,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       n: this.testN, payload: this.payloadName, target: this.target, kmh: Math.round(this.vBefore * KMH), peakG: this.peakG,
       mj: Math.round(((0.5 * this.massKg * this.vBefore * this.vBefore) / 1e6) * 100) / 100, massT: Math.round(this.massKg / 100) / 10,
       parts: this.parts + (this.lab?.panelsLost ?? 0) + this.destroyed, panes: (this.lab?.panesBroken ?? 0) + (this.targets?.panes ?? 0) + this.carPanes,
-      dummies: this.seatN, thrown: this.thrownIds.length, furthest: Math.round(this.furthest), mach: this.mach, broke: this.broke,
+      dummies: this.testDummies, thrown: this.thrownIds.length, furthest: Math.round(this.furthest), mach: this.mach, broke: this.broke,
     };
     this.last = r;
     this.cardShown = true;
@@ -1051,7 +1084,11 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       cam.position.set(c.x + rx * B, c.y + 1.2, c.z + rz * B);
       cam.lookAt(c.x, c.y, c.z);
     } else if (v === 'over') {
-      cam.position.set(c.x - fw.x * 1, c.y + CRASHLAB.cam.overheadH, c.z - fw.z * 1);
+      // the hall: the lens under the gantry booth (the roof purlin runs right above it); portable: a drone 22 m up
+      if (lab.f.hall) {
+        lab.toLocal(0, lab.railY(lab.f.L) + CRASHLAB.cam.overheadH - 1.7, lab.f.L + 1, _p);
+        cam.position.copy(_p);
+      } else cam.position.set(c.x - fw.x * 1, c.y + CRASHLAB.cam.overheadH, c.z - fw.z * 1);
       cam.up.set(fw.x, 0, fw.z);
       cam.lookAt(c.x + fw.x * 2, c.y, c.z + fw.z * 2);
       cam.up.copy(UP);
@@ -1065,8 +1102,14 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
       fov = 72;
     } else if (v === 'after') {
       const at = obj && obj.position.distanceToSquared(c) < 300 * 300 ? obj.position : c;
-      const fc = lab.toLocal(0, 0, lab.f.L + 6, _v);
-      cam.position.set(fc.x + rx * 34, c.y + 7, fc.z + rz * 34);
+      if (lab.f.hall) {
+        // from the back of the stand: the cheering heads in the foreground, the blast glass, the wreck in the hall
+        lab.toLocal(-(CRASHLAB.cam.after), lab.railY(lab.f.L) + 5.9, lab.f.L + 3, _v);
+        cam.position.copy(_v);
+      } else {
+        const fc = lab.toLocal(0, 0, lab.f.L + 6, _v);
+        cam.position.set(fc.x + rx * 34, c.y + 7, fc.z + rz * 34);
+      }
       cam.lookAt(at.x, at.y + 0.5, at.z);
       fov = 50;
     }
@@ -1079,46 +1122,18 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   }
 
   // ─────────────────────────────── dummies + airbags ───────────────────────────────
-  /** Seat the dummies (C01 characters) in the payload: 2 / 4 / 20. The school bus brings its own 20. */
+  /** Seat the dummies (C01 characters, the fleet's shared `seatDummies`) in the payload: 2 / 4 / 20. The school bus brings its own 20. */
   private seatDummies(): void {
     this.clearDummies();
     const ctx = this.ctx;
-    const ch = ctx.characters;
-    const pv = this.pv;
-    const vis = ctx.vehicle.visual;
-    const defId = (pv as unknown as { defId?: string | null }).defId;
-    if (!ch || !vis || defId === 'schoolbus') return;
-    const n = this.dummies;
-    if (!n) return;
-    const he = vis.dims.halfExtents, off = vis.dims.colliderOffset;
-    while (this.seated.length < n) {
-      let h: CharacterHandle | null = null;
-      try {
-        h = ch.create({ look: DUMMY_LOOK, seed: 7100 + this.seated.length, shadow: false, rubberneck: false, clip: 'sit' });
-      } catch {
-        h = null;
-      }
-      if (!h) break;
-      this.seated.push(h);
-      this.seatPos.push(new THREE.Vector3());
-    }
-    const N = Math.min(n, this.seated.length);
-    const rows = Math.ceil(N / 2);
-    for (let i = 0; i < N; i++) {
-      const row = Math.floor(i / 2);
-      const side = i % 2 ? -1 : 1;
-      const zF = off.z + he.z * (rows > 2 ? 0.6 : 0.1), zB = off.z - he.z * (rows > 2 ? 0.8 : 0.45);
-      const z = rows <= 1 ? zF : zF + ((zB - zF) * row) / (rows - 1);
-      this.seatPos[i].set(off.x + side * he.x * 0.42, off.y - he.y * 0.55, z);
-      this.seated[i].visible = true;
-    }
-    this.seatN = N;
+    const defId = (this.pv as unknown as { defId?: string | null }).defId;
+    if (!ctx.characters || !ctx.vehicle.visual || defId === 'schoolbus' || !this.dummies) return;
+    seatDummies(ctx, this.seats, this.dummies);
     this.jerkT = -1;
   }
 
   private clearDummies(): void {
-    for (const h of this.seated) h.visible = false;
-    this.seatN = 0;
+    this.seats.hide();
     const rd = this.ctx.ragdolls;
     if (rd) for (const id of this.thrownIds) rd.release(id);
     this.thrownIds.length = 0;
@@ -1131,14 +1146,15 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     if (!obj || !this.ctx.ragdolls) return;
     obj.updateMatrixWorld();
     const D = CRASHLAB.dummies;
-    for (let i = 0; i < this.seatN; i++) {
-      const h = this.seated[i];
-      if (!h.visible) continue;
-      h.visible = false;
+    const S = this.seats;
+    const k = playerScale(this.ctx);
+    for (let i = 0; i < S.count; i++) {
+      if (S.gone[i]) continue;
+      S.leave(i);
       const l = this.launchSpare.pop() ?? { m: new THREE.Matrix4(), vel: new THREE.Vector3(), seed: 0 };
       // out through the windscreen: from the seat, forward to the glass line
-      const sp = this.seatPos[i];
-      _m2.makeTranslation(sp.x, sp.y + 0.35, sp.z + 0.9 + (i >> 1) * 0.15);
+      const sp = S.seats[i];
+      _m2.makeTranslation(sp.x * k, sp.y * k + 0.35, sp.z * k + 0.9 + (i >> 1) * 0.15);
       l.m.multiplyMatrices(obj.matrixWorld, _m2);
       l.vel.copy(fw).multiplyScalar(v * D.keep);
       l.vel.y += D.up + Math.random() * 1.5;
@@ -1169,7 +1185,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   private updateDummies(dt: number): void {
     const obj = this.ctx.vehicle.object;
     // seated: ride along (belted jerk after a slow hit)
-    if (this.seatN && obj) {
+    if (this.seats.count && obj) {
       obj.updateMatrixWorld();
       let a = 0;
       if (this.jerkT >= 0) {
@@ -1178,14 +1194,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
         a = t < 0.12 ? 0.75 * Math.sin((t / 0.12) * Math.PI * 0.5) : t < 0.5 ? 0.75 * Math.cos(((t - 0.12) / 0.38) * Math.PI * 0.6) : 0;
         if (t > 0.5) this.jerkT = -1;
       }
-      for (let i = 0; i < this.seatN; i++) {
-        const h = this.seated[i];
-        if (!h.visible) continue;
-        const p = this.seatPos[i];
-        _m2.makeRotationX(a).setPosition(p.x, p.y, p.z);
-        _m.multiplyMatrices(obj.matrixWorld, _m2);
-        h.setMatrix(_m);
-      }
+      this.seats.ride(obj.matrixWorld, playerScale(this.ctx), a);
     }
     // thrown: furthest (horizontal) from the contact point
     const rd = this.ctx.ragdolls;
@@ -1297,7 +1306,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     const v = this.pv;
     v.reset({ position: { x: this.lock.p.x, y: this.lock.p.y - v.lockLift, z: this.lock.p.z }, yaw: lab.f.yaw });
     v.lockTo(this.lock);
-    for (const h of this.seated) h.visible = false;
+    this.seats.hide();
     this.bagT = -1;
   }
 
@@ -1342,7 +1351,7 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
     const f = this.main;
     return {
       armed: this.armed, firing: this.firing, phase: this.phase, speed: this.speedKmh, target: this.target, payload: this.payload, dummies: this.dummies,
-      site: f ? { ax: Math.round(f.ax), az: Math.round(f.az), yaw: Math.round((f.yaw * 180) / Math.PI) } : null, built: !!this.lab, portable: !!this.lab?.f.portable,
+      site: f ? { ax: Math.round(f.ax), az: Math.round(f.az), yaw: Math.round((f.yaw * 180) / Math.PI), townsDodged: this.survey?.dodged ?? 0 } : null, built: !!this.lab, portable: !!this.lab?.f.portable,
       lastReport: this.last,
     };
   }
@@ -1366,12 +1375,13 @@ export class CrashLabSystem implements FeatureSystem, ICrashLab {
   }
 
   dispose(): void {
+    if (this.dirHeld) this.ctx.director?.suspend?.('crashlab', false);
+    this.dirHeld = false;
     this.dropSite();
     for (const o of this.offs) o();
     this.offs.length = 0;
     this.ctx.tasks.cancel('crashlab');
-    for (const h of this.seated) h.dispose();
-    this.seated.length = 0;
+    this.seats.dispose();
     this.grade.dispose();
     this.report.dispose();
     this.sound.dispose();

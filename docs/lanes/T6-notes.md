@@ -32,12 +32,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `arriving` set (else the reset path would see a far car and drop the test). Auto-reset (6 s after the payload
     blows up) during the aftermath only re-parks a fresh payload on the sled (`repark`): wreckage + card stay.
     The player chassis ALWAYS has CCD (W06): never `enableCcd(false)` it.
-  - The ONE smoke run (`?colossus=lab go;lab speed 200;lab fire` deep link, idle 40 s, machine at 95 % CPU) booted
-    clean (no page / overlay errors) but the shot showed a G12 wonder postcard over a parking lot and the car at local
-    (228, 0.1, −44): the lab was NOT confirmed (the far reset of slice 1 was the suspect → teleportCar since).
-  - NEVER SEEN ON SCREEN (typecheck only). First live look: `lab go; lab speed 120; lab fire` (deck height vs the car:
-    `lockLift`, seat / airbag placement, booth cam framing), `lab speed mach; lab fire`, `lab target tower; lab speed 400`,
-    `lab target headon`, `lab here` at a tower. Tune `CONFIG.features.crashlab`.
+  - T6-N02-b polish: `Survey` pass 2 = ranked candidates, best first, ONE `townsInRect` (S05, non-cached: builds R01
+    junctions on a cold area) per slice until a strip keeps ≥ 45 m off every town footprint (max(400, len·0.6) + 60);
+    all touch a town → the least crowded; a throwing lattice = no towns known (the lab stands). `site.townsDodged` in
+    `lab status`. Sled transit profile (Sled.launch / step, integrated, `timeToStop()` = a dry run for the head-on
+    sync): slower tests cruise at `sled.transitKmh` 800, the water brakes (`decel` 100 m/s², spray every 0.2 s + hiss)
+    take them to V for the last max(30 m, `finalS`·V): 120 km/h = ~11 s from FIRE (was 40). `lockLift` = rideOffset
+    only (settled; the lock branch pins the wheel lengths at static sag) → tyres on the deck. Overhead cam = under the
+    gantry booth (it sat inside the roof purlin), aftermath cam = behind the stand (`cam.after` 36.5 m right, yF + 5.9:
+    the cheering heads in the foreground). Gate lead 0.05 s (the ease-in eats ~0.04 game s), maxDist 18, card 2 s.
+    Deep link at boot (title / menu): `wantBoard` waits for 'driving' then boards through the teleport (the slice-1
+    smoke showed the far direct reset losing the car to the city).
+  - Shared dummies: `fleet/special/Dummies.ts` `DummySeats` (lazy C01 characters, model-space seats, `ride(matrix,
+    scale, pitch)`, `leave(i)`, `hide()`), `playerSeat()` (fleet profile rows between A-pillar and rear glass, else the
+    collider box; sunk so the head top (1.44 m over the feet) stays under the roof), `seatDummies(ctx, seats, n)`,
+    `playerScale()`. The V02 bus hook and the lab both use it.
+  - The T6-N02-b smoke (`?colossus=lab speed 120;lab go;lab fire`, idle 60 s, SwiftShader, boot 58 s): no errors, the
+    deep link boarded through the teleport and the 3-2-1 was running ON the sled (car at rail height y 33) = boarding
+    + countdown confirmed. But the frame was letterboxed sky: an F03 director shot (most likely the teleport's
+    arrival-boom take) owned the camera → the lab now `director.suspend('crashlab')` from boarding to the end of the
+    hold and `cancel()`s a running shot when the payload locks on. The hit itself is still unseen.
+  - Still unseen in motion: mach / headon / tower / `lab here`. Read-through only.
 - **T6-N03 Colossus BW-1** (landed v781 + slice 2) `src/features/colossus/` (feature `colossus`, slot postCamera order 6,
   mode `colossus` by PlayerModes augmentation, `ctx.colossus` / `ctx.features.colossus` = IColossus (types.ts), events
   `colossus.bite|crush|runaway|collapse`, config `CONFIG.features.colossus`, command `colossus …` (agent.ts), deep link

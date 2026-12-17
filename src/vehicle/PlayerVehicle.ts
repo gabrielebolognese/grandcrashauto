@@ -335,9 +335,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   // T6 hook (T6-N02): crash-lab payload lock. While set, the chassis follows `lock` every step (pose p / q of the
   // body, velocity v; wheels spin to match, input ignored); Q / E (pad SPECIAL1 / 2) land in `lock.cycle` (−1 / +1).
   lock: { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; cycle: number } | null = null;
-  /** Chassis height over the surface the wheels stand on (place the lock pose with it). */
+  /** Chassis height over the surface the wheels stand on, settled (place the lock pose with it: the wheels are drawn
+   *  at static sag while locked, so the tyres touch the deck; the spawn drop would leave them 12 cm in the air). */
   get lockLift(): number {
-    return this.params.rideOffset + CONFIG.vehicle.chassis.spawnLift;
+    return this.params.rideOffset;
   }
   lockTo(l: PlayerVehicle['lock']): void {
     this.lock = l;
@@ -1028,7 +1029,13 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       body.setLinvel(l.v, true);
       body.setAngvel(this.lockW0, true);
       const w = l.v.length() / Math.max(0.1, this.params.wheelRadius);
-      for (let i = 0; i < this.nW; i++) this.spinVel[i] = w;
+      // wheels drawn at static sag (tyres on the deck at lockLift)
+      const Pl = this.params;
+      const eq = Pl.restLength - Math.min(Pl.travel * 0.9, Math.abs(CONFIG.physics.gravity) / (this.nW * Math.max(1, Pl.stiffness)));
+      for (let i = 0; i < this.nW; i++) {
+        this.spinVel[i] = w;
+        this.suspPrev[i] = this.suspCurr[i] = eq;
+      }
       return;
     }
     if (this.state.exploded) return;

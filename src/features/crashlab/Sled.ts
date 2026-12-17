@@ -11,8 +11,9 @@ export const SLED_HALF = 6;
 /**
  * T6-N02 · the rocket sled: a visual carriage (deck, skids, 4 nozzles; flames = a second emissive mesh scaled by the
  * burn) moved along the rail by a speed profile in RAIL metres (never a world position: floating-origin free).
- * Profile: 0 → V in T s with an ease-in (v = V·(t/T)², s = V·t³ / 3T²), cruise, rockets cut for the last `coast` m,
- * water brakes stop it dead at `sStop`. `dir` −1 = the head-on sled running back along the far rail.
+ * Profile: 0 → Vc in T s with an ease-in (v = Vc·(t/T)²), cruise at Vc, the water brakes take it down to the test
+ * speed V (Vc = the transit speed when the test is slower: a 120 km/h test doesn't crawl 1.4 km for 40 s), a final
+ * run at V (rockets cut for the last `coast` m), stopped dead at `sStop`. `dir` −1 = the head-on sled on the far rail.
  */
 export class Sled {
   readonly root = new THREE.Group();
@@ -23,6 +24,11 @@ export class Sled {
   sPrev = 0;
   v = 0;
   V = 0;
+  /** Transit (cruise) speed m/s ≥ V, braking deceleration m/s², the final run at V (m). */
+  Vc = 0;
+  decel = 100;
+  final = 40;
+  braking = false;
   T = 1;
   t = 0;
   s0 = 0;
@@ -80,16 +86,31 @@ export class Sled {
     this.endTrail();
   }
 
-  /** Launch toward V (m/s), the ease-in fitted into `room` m, brakes at sStop (rail metre, centre). */
+  /** Launch toward V (m/s): the transit profile fitted into the room before sStop (rail metre, centre). */
   launch(V: number, sStop: number): void {
     const S = CRASHLAB.sled;
-    const room = Math.abs(sStop - this.s) - S.coast;
-    const kmh = V * 3.6;
-    let T = Math.min(S.rampMax, Math.max(S.rampMin, kmh / S.rampK));
-    T = Math.min(T, (3 * Math.max(20, room)) / Math.max(1, V));
+    const room = Math.max(20, Math.abs(sStop - this.s));
+    const final = Math.max(30, V * S.finalS);
+    const decel = S.decel;
+    const rampT = (vc: number) => Math.min(S.rampMax, Math.max(S.rampMin, (vc * 3.6) / S.rampK));
+    let Vc = Math.max(V, S.transitKmh / 3.6);
+    // shrink the transit speed until ramp + brakes + final run fit (the short head-on rail, a portable rail)
+    for (let k = 0; k < 40 && Vc > V; k++) {
+      const need = (Vc * rampT(Vc)) / 3 + (Vc * Vc - V * V) / (2 * decel) + final;
+      if (need <= room) break;
+      Vc = Math.max(V, Vc * 0.9);
+    }
+    let T = rampT(Vc);
+    // a test faster than the room allows: squeeze the ramp (the old rule)
+    T = Math.min(T, (3 * Math.max(20, room - final)) / Math.max(1, Vc));
     this.V = V;
+    this.Vc = Vc;
+    this.decel = decel;
+    this.final = Vc > V ? final : 0;
+    this.braking = false;
     this.T = Math.max(0.3, T);
     this.t = 0;
+    this.v = 0;
     this.s0 = this.s;
     this.sStop = sStop;
     this.running = true;
@@ -101,30 +122,58 @@ export class Sled {
     this.sPrev = this.s;
     if (!this.running) return false;
     this.t += dt;
-    const { V, T } = this;
-    let d: number;
+    const { V, Vc, T } = this;
+    let left = (this.sStop - this.s) * this.dir;
+    let v: number;
     if (this.t < T) {
       const k = this.t / T;
-      this.v = V * k * k;
-      d = (V * this.t * k * k) / 3;
+      v = Vc * k * k;
+      this.burn = 1;
+    } else if (this.braking || this.v > V + 1e-3) {
+      const need = (this.v * this.v - V * V) / (2 * this.decel);
+      if (this.braking || left - this.final <= need) {
+        this.braking = true;
+        v = Math.max(V, this.v - this.decel * dt);
+        if (v <= V) this.braking = false;
+        this.burn = 0;
+      } else {
+        v = Vc;
+        this.burn = 0.55;
+      }
     } else {
-      this.v = V;
-      d = (V * T) / 3 + V * (this.t - T);
+      v = V;
+      this.burn = left > CRASHLAB.sled.coast ? 0.55 : 0;
     }
-    let s = this.s0 + this.dir * d;
-    const left = (this.sStop - s) * this.dir;
-    this.burn = this.t < T ? 1 : left > CRASHLAB.sled.coast ? 0.55 : 0;
+    this.v = v;
+    const s = this.s + this.dir * v * dt;
+    left = (this.sStop - s) * this.dir;
     if (left <= 0) {
-      s = this.sStop;
       this.v = 0;
       this.running = false;
       this.stopped = true;
+      this.braking = false;
       this.burn = 0;
-      this.s = s;
+      this.s = this.sStop;
       return true;
     }
     this.s = s;
     return false;
+  }
+
+  /** Game seconds from now to the stop at the current plan (a dry run of `step`; once per launch). */
+  timeToStop(dt = 1 / 60): number {
+    const keep = { s: this.s, sPrev: this.sPrev, v: this.v, t: this.t, running: this.running, stopped: this.stopped, burn: this.burn, braking: this.braking };
+    let time = 0;
+    if (!this.running) {
+      this.running = true;
+      this.stopped = false;
+    }
+    for (let i = 0; i < 60 * 180; i++) {
+      time += dt;
+      if (this.step(dt)) break;
+    }
+    Object.assign(this, keep);
+    return time;
   }
 
   /** Draw at the interpolated rail position. */
