@@ -35,6 +35,8 @@ const pose = process.argv.includes('--pose');
 // Z09-s: --pose --coarse = the same under a teleport's coarse hold (LM_PAD.off + the strict cachedOnly corridor query),
 // split into sampleTerrain (natural height + biome code) and the cell, at the targets the stream really prepared
 const coarse = process.argv.includes('--coarse');
+// Z09-v: --prov = a COLD provisional (natural-ground) chunk first at each spot (the fast lane's job at a ground arrival)
+const provCold = process.argv.includes('--prov');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -92,6 +94,17 @@ for (const [x, z] of ${JSON.stringify(spots)}) {
     const ke = t(() => CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs));
     const back = t(() => sampleTerrain(x - 2000, z, info));
     console.log(\`[gen] \${x},\${z}: POSE height \${h1} ms (lattice \${lat}) · next \${h2} · cell coarse \${kc} (missed \${peek.missed}) · exact \${ke} · run-up 2 km \${back}\`);
+    continue;
+  }
+  if (${provCold}) {
+    // Z09-v: what the FAST lane pays at a cold arrival: a provisional (natural) chunk first, then its neighbours, a cover tile
+    const cx = Math.floor(x / 128), cz = Math.floor(z / 128);
+    const p1 = t(() => buildChunk(cx, cz, seed, true));
+    const p2 = t(() => buildChunk(cx + 1, cz, seed, true));
+    const p3 = t(() => buildChunk(cx - 1, cz + 1, seed, true));
+    const l6 = T(6, x, z);
+    const ex = t(() => buildChunk(cx, cz - 1, seed));
+    console.log(\`[gen] \${x},\${z}: PROV cold \${p1} ms · next \${p2} · \${p3} · L6 \${l6} · exact chunk then \${ex}\`);
     continue;
   }
   if (${chunkCold}) {

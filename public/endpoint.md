@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1201 · 2026-12-17
+Endpoint version: 1202 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15678,7 +15678,9 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 
 In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air, why?, holes? }, prepares, prefetches,
 timeouts, avgMs, quiet, prov: { got, swapped, resnapped }, booms, boom, slowPlaces }` (`prov` = provisional
-natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled; `last.why` on a timeout = what the arrival still waited for: `holes` (terrain tiles) or `colliders`).
+natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled; `last.why` on a timeout = what the arrival still waited for: `holes` (terrain tiles) or `colliders`). After a far ground jump the car first stands on quick natural ground; within a few
+seconds the exact ground (roads cut in, the level pad under a big landmark) replaces it and lifts or lowers the car with
+it, so film from `wait 4` on.
 
 Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 3; cam director; wait 4` (the boom knocks
 the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
@@ -15723,6 +15725,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1202 · 2026-12-17:** Far ground teleports get their quick temporary ground about 10x faster, so the arrival waits less for colliders. Try: teleport ring.3 alt ground, then streaming (prov counts).
 
 - **v1201 · 2026-12-17:** Become ▸ Planes ▸ Leviathan (or 'leviathan here'): a 92 m ground-effect monster. Hold Shift to blow it out of the water, skim at 450 km/h, Ctrl-dip to skip like a stone, B = beach mode slides it ashore through the town, V = six-missile salvo; Spawn ▸ Ships ▸ Leviathan beach assault.
 

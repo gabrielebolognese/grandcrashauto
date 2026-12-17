@@ -2531,6 +2531,9 @@ export const CONFIG = {
     // first-touch corridor routing ends (1.3–3.7 s cold = Z09-s's far r3 / r4 ground timeouts). The exact chunk swaps in
     // after the reveal and re-snaps the bodies on it. 0 = off.
     provisional: 96,
+    // Z09-v: provisional chunks sample the natural height every N cells (2 m each; 4 = 8 m, 19×19 samples, ~12× cheaper
+    // than the full 67×67 lattice: 120–540 ms → ~10–45 ms a chunk in a worker) and fill the collider grid bilinearly
+    provisionalStep: 4,
     provisionalPriority: -3.4e6, // worker priority (+ distance): right behind the 4 km cover tiles (-3.5e6)
     fastInFlight: 3, // Z09-t: jobs posted at once to the fast lane during a rush (1 = one round trip per short job)
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …

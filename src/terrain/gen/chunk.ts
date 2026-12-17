@@ -2,6 +2,7 @@ import { CARVE, shadeAt, SURF } from './biome';
 import { CorridorSet } from './carve';
 import { beginGenRect, endGenRect, InfoGrid, newInfo, sampleTerrain } from './height';
 import { hash2 } from './noise';
+import { buildProvisionalChunk } from './provChunk'; // T1 hook (Z09-v)
 import { LM_PAD } from '../sites/padHook'; // T1 hook (Z09-t): provisional chunks skip the landmark pads
 
 /**
@@ -49,7 +50,7 @@ export function buildChunk(cx: number, cz: number, seed: number, provisional = f
   if (!provisional) return buildChunkInner(cx, cz, seed, false);
   LM_PAD.off++;
   try {
-    return buildChunkInner(cx, cz, seed, true);
+    return buildProvisionalChunk(cx, cz, seed, CHUNK, CHUNK_CELL, CHUNK_V); // T1 hook (Z09-v): coarse lattice, ~12× cheaper
   } finally {
     LM_PAD.off--;
   }

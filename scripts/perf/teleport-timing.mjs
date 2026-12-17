@@ -302,19 +302,35 @@ function hop(page, cmd, capMs) {
                 if (f) {
                   const gy = c.world.groundHeightAt(f.x, f.z);
                   T.agl = Math.round(f.y - gy);
-                  T.fell = Number.isFinite(gy) && f.y < gy - 3;
-                  if (T.fell) {
+                  const below = Number.isFinite(gy) && f.y < gy - 3;
+                  T.fell = below;
+                  if (below) {
                     // Z09-u: what was (not) under the car: the first solid surface from 600 m above, the terrain's exact / any data
                     let rayY = null;
+                    let under = null;
                     try {
                       const hit = c.physics.raycast({ x: f.x, y: f.y + 600, z: f.z }, { x: 0, y: -1, z: 0 }, 2000);
                       rayY = hit ? Math.round((f.y + 600 - hit.toi) * 10) / 10 : null;
+                      // Z09-v: a solid surface right under the car (≤ 4 m) = it STANDS on something real: the exact height
+                      // (groundHeightAt: W05 landmark pads / a deck) is not built under it yet (a provisional natural-ground
+                      // chunk, a highway deck still streaming) = no fall-through. Fell = nothing under it.
+                      const h2 = c.physics.raycast({ x: f.x, y: f.y + 0.5, z: f.z }, { x: 0, y: -1, z: 0 }, 4.5);
+                      under = h2 ? Math.round((f.y + 0.5 - h2.toi) * 10) / 10 : null;
                     } catch {
                       /* physics */
                     }
+                    if (under !== null) T.fell = false;
+                    const road = (() => {
+                      try {
+                        const r = c.highways?.roadHeightAt?.(f.x, f.z);
+                        return r == null ? null : Math.round(r * 10) / 10;
+                      } catch {
+                        return null;
+                      }
+                    })();
                     const ex = terr?.exactReady ? terr.exactReady(f.x, f.z, 8) : null;
                     const any = terr?.isReady ? terr.isReady(f.x, f.z, 8) : null;
-                    T.fellInfo = { y: Math.round(f.y * 10) / 10, gy: Math.round(gy * 10) / 10, rayY, exact: ex, ready: any, mode: c.game?.mode ?? null, active: c.control?.active?.id ?? null };
+                    T.fellInfo = { y: Math.round(f.y * 10) / 10, gy: Math.round(gy * 10) / 10, rayY, under, road, standing: under !== null, exact: ex, ready: any, mode: c.game?.mode ?? null, active: c.control?.active?.id ?? null };
                   }
                 }
               } catch {
@@ -450,7 +466,7 @@ export default async function (page, h) {
       /* fs */
     }
     say(
-      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ` TO(${row.stream.why ?? '?'})` : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'} fast ${row.fastAtControl ?? '-'}) · here ${row.hereAtControl ?? '-'} · agl ${row.agl ?? '-'} · prov ${row.prov ? `${row.prov.got}/${row.prov.swapped}/${row.prov.resnapped} (pre ${row.swapsPre ?? 0})` : '-'}${row.swaps ? ` (swap dy ${row.swapDy} agl ${row.swapAglMin}..${row.swapAglMax})` : ''} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ` FELL ${JSON.stringify(row.fellInfo ?? {})}` : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
+      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ` TO(${row.stream.why ?? '?'})` : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'} fast ${row.fastAtControl ?? '-'}) · here ${row.hereAtControl ?? '-'} · agl ${row.agl ?? '-'} · prov ${row.prov ? `${row.prov.got}/${row.prov.swapped}/${row.prov.resnapped} (pre ${row.swapsPre ?? 0})` : '-'}${row.swaps ? ` (swap dy ${row.swapDy} agl ${row.swapAglMin}..${row.swapAglMax})` : ''} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ` FELL ${JSON.stringify(row.fellInfo ?? {})}` : row.fellInfo ? ` BELOW-EXACT (standing) ${JSON.stringify(row.fellInfo)}` : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
     );
     const ho = Object.entries(r.hitch?.owners ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (r.hitch?.n) say(`     hitches ${r.hitch.n} (${r.hitch.covered} covered, ${r.hitch.ms} ms) ${Object.entries(r.hitch.kinds).map(([k, v]) => `${k} ${v}`).join(' ')} · top ${ho.map(([o, ms]) => `${o} ${ms}`).join(' · ')} · worst ${r.hitch.worst}${Object.keys(r.hitch.places ?? {}).length ? ` · places ${Object.keys(r.hitch.places).join(' ')}` : ''}`);

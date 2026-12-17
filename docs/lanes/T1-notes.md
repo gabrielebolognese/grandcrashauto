@@ -816,6 +816,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   worker; holes = cover tiles) and the Neon realm `fellInfo` (rayY ≈ y − 1 → a real surface; rayY null / far below →
   fall-through: which collider was missing).
 
+- **Z09-v GPU timing re-run** (2026-12-17, after Z09-u): FAIL on the old absolute bars, loaded machine (7 fps median,
+  259 s, 20 hops, no hang). Ground control median cold 3.14 s / prefetch 3.48, air 1.98, stream 1.43 / 0.98, complete
+  10.8; holes@ctl 0 in 20 of 20, no fall-through, prov got 61 · swapped 60 · resnapped 1, 0 bad swaps. **Neon realm
+  (hop 20): agl 0, no fall this time.** Timeouts by `TO(why)`: holes ×3 (hop 1 r0, hop 3 r2 with the fast lane stuck
+  3017 ms, hop 11 air), colliders ×2 (hop 13 r2 Strider path, hop 14 r3), sel ×1 (hop 5 air at 4.6 fps).
+  **Cause of the colliders / fast-lane walls** (new `genbench --prov`, Node, no browser): a provisional chunk at the full
+  2 m lattice (67² samples + shading) cost 120–540 ms cold, 64–305 warm, NOT "as cheap as a cover tile" (Z09-t's
+  assumption); an arrival queues 4–7 of them on the ONE fast-lane worker = 1–2 s. **Fixed** (T1 file
+  `src/terrain/gen/provChunk.ts` + 2-line hook in gen/chunk.ts): provisional chunks sample every
+  `CONFIG.streaming.provisionalStep` (4) cells = 8 m (19² samples) and fill the 2 m grid bilinearly, shading = nearest
+  coarse sample → **4–75 ms cold, 1–7 warm** at the same spots. The exact chunk still swaps in + re-snaps.
+  **Neon realm agl −39 (Z09-u)**, explained from the code (not reproduced): `groundHeightAt` is EXACT (a provisional
+  chunk answers only coarse callers → `sampleTerrain` WITH the W05 landmark pad) while the car stands on the NATURAL
+  provisional collider (no pads). A ~39 m pad at the realm's landmark = agl −39 until the exact chunk swaps in (then
+  resnap lifts the car: a visible rise, rare, landmark pads only). Measurement artifact, not a fall-through. Script:
+  a "below exact" car with a solid surface ≤ 4 m under it (ray) = standing, not FELL (`BELOW-EXACT (standing)` +
+  fellInfo `under`, `road`). Vehicle killFloor (60 m below groundHeightNear) would reset a car on a prov chunk under
+  a pad > 60 m: none seen; watch for it (follow-up idea: killFloor reads the coarse height while the chunk is prov).
+  NOT measured after the fix (one smoke run spent). Next (Z09-w): re-run; expect 0 `colliders` timeouts, fast ≤ 0.3 s.
+
 - **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
   `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
   (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack
