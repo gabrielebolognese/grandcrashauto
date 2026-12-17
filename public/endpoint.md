@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 779 · 2026-12-17
+Endpoint version: 780 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1517,6 +1517,9 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
   note as they land and **stay where they land** (≤ 2,000 settled cubes, 600 on low; the oldest shrink away).
   Settled cubes caught in a later blast fly again. Blasts of 6–57 m in the Voxel lands also cut a **stepped
   crater** (bigger ones are D04's craters, stepped too).
+- **Block ripples:** blasts of 10 m or more in the Voxel lands send a SQUARE shockwave through the ground: the top
+  block of every column on an expanding square ring pops up out of the terrain (up to ~4 m) and drops back as the
+  ring passes, running out to ~4 × the blast radius (≤ 170 m) at ~70 m/s, over the cube piles too.
 - **Cube rain builds hills:** blasts of radius ≥ 25 m throw their cubes in high arcs (up to 200 m) onto 3–4 pile
   anchors 50–120 m around the blast; later rains near the same spot reuse the same anchors. 4 m cubes stack on the
   4 m column grid and slump to a lower neighbour rather than make a 2-cube cliff, so piles grow as 45° block
@@ -1546,7 +1549,7 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
   - God menu: Chaos → Voxel lands → Cube rain, Drive in the Voxel lands, Stair Mountain, Pixel Tower, Jumbo through
     the Pixel Tower, Fell the nearest pixel tower, Clear the settled cubes.
   - `gca.json().features.voxel`: near, cubes, flying, bodies, piles, pileColliders, tallestPile, thrown, rains,
-    blasts, craters, meshLevel. `gca.json().features.world.biome` = `voxel` while you are there.
+    blasts, craters, meshLevel, towers, towerChunks, chunksBroken, chunksFalling, towersFelled, ripples. `gca.json().features.world.biome` = `voxel` while you are there.
 - **Filmable scene — Build a mountain:** `day; biome go voxel car; wait 2; cuberain 30; wait 3; cuberain 30; wait 3;
   cuberain 30; wait 3; cuberain 30; cam orbit; wait 6` (cubes arc out, rain onto three piles, pluck as they land;
   then `cubes go; gas` to drive up the pile).
@@ -10405,6 +10408,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v780 · 2026-12-17:** Big blasts in the Voxel lands now send a square shockwave through the ground: the blocks pop up and drop back in an expanding ring. Try: biome go voxel car; cuberain 40.
 
 - **v779 · 2026-12-17:** Teleports now stream the ground and coarse terrain first behind the warp (air arrivals under a second, hovering a place in the god menu / map warms it up), and every ground arrival ends in a sonic boom that knocks over props, people and parked cars within 25 m (never you). Try: god menu → Teleport → any place, or `streaming` for the timing.
 

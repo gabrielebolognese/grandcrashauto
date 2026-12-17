@@ -19,6 +19,7 @@ import { STAIR, stairsInRect, type StairSite, type TowerSite } from '../../terra
 import { VC } from './config';
 import { CUBE_PAL, CubeSystem } from './cubes';
 import { VoxelSound } from './sound';
+import { BlockRipples } from './ripple';
 import { PixelTowers } from './towers';
 
 const NAME = 'voxel';
@@ -43,6 +44,7 @@ export class VoxelSystem implements FeatureSystem {
   readonly cubes: CubeSystem;
   readonly sound: VoxelSound;
   readonly towers: PixelTowers;
+  readonly ripples: BlockRipples;
   /** Voxel lands within 9 km (checked every second). */
   near = false;
   private nearT = 0;
@@ -56,6 +58,7 @@ export class VoxelSystem implements FeatureSystem {
     this.cubes = new CubeSystem(ctx);
     this.sound = new VoxelSound(ctx);
     this.towers = new PixelTowers(ctx, this.cubes, this.sound);
+    this.ripples = new BlockRipples(ctx, this.cubes);
     this.applyLevel();
   }
 
@@ -67,7 +70,7 @@ export class VoxelSystem implements FeatureSystem {
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.cubes.mesh, this.towers.mesh);
+    ctx.engine.scene.add(this.cubes.mesh, this.towers.mesh, this.ripples.mesh);
     this.cubes.onLand = (x, y, z, s, sp) => {
       const cam = ctx.engine.camera.position;
       const d = Math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z));
@@ -80,7 +83,10 @@ export class VoxelSystem implements FeatureSystem {
     const ev = ctx.events;
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.style, e.source)),
-      ev.on('physicsBudget.cleanup', () => this.cubes.clear()),
+      ev.on('physicsBudget.cleanup', () => {
+        this.cubes.clear();
+        this.ripples.clear();
+      }),
       ev.on('damage.restored', (e) => {
         if (!e.near) this.towers.restore();
       }),
@@ -117,7 +123,12 @@ export class VoxelSystem implements FeatureSystem {
     const pal = source.startsWith('voxel.tower') ? CUBE_PAL.tower : !land ? CUBE_PAL.ground : g > 380 ? CUBE_PAL.snow : g > 260 ? CUBE_PAL.high : CUBE_PAL.ground;
     const n = this.cubes.eject(p.x, Math.max(p.y, g), p.z, R, count, rain, pal, 1, R * VC.rethrowK);
     const cam = ctx.engine.camera.position;
-    if (rain) this.sound.rain(cam.distanceTo(p));
+    if (rain) {
+      this.sound.rain(cam.distanceTo(p));
+      if (n >= 40) ctx.events.emit('bigMoment', { position: p.clone(), score: 1.1, kind: 'voxel.rain', radius: VC.rainReach });
+    }
+    // the square shockwave: the ground's blocks ripple out from big blasts
+    if (land && R >= 10) this.ripples.start(p.x, p.z, R);
     ctx.events.emit('voxel.cubes', { position: p, radius: R, cubes: n, rain });
     // a stepped crater (W06, quantised by the voxel columns); D04 cuts the big ones itself
     if (land && R >= VC.craterMin && R < VC.craterMax && ctx.terrain?.addModifier && this.tokens >= 1 && Math.abs(p.y - g) < R * 0.6) {
@@ -148,6 +159,7 @@ export class VoxelSystem implements FeatureSystem {
     }
     this.cubes.update(dt);
     this.towers.update(dt, this.near);
+    this.ripples.update(dt);
   }
 
   /** A cube rain (a voxel blast of radius r) at a LOCAL point. */
@@ -180,6 +192,7 @@ export class VoxelSystem implements FeatureSystem {
       chunksBroken: this.towers.stats.broken,
       chunksFalling: this.towers.stats.falling,
       towersFelled: this.towers.stats.felled,
+      ripples: this.ripples.stats.ripples,
       meshLevel: (CONFIG.terrain as unknown as { voxelMaxLevel?: number }).voxelMaxLevel ?? 2,
     };
   }
@@ -188,6 +201,7 @@ export class VoxelSystem implements FeatureSystem {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.towers.dispose();
+    this.ripples.dispose();
     this.cubes.dispose();
     this.sound.dispose();
   }
