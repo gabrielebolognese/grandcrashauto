@@ -51,6 +51,9 @@ interface RampRt {
   /** stand-in slot per segment (−1 = none) */
   slot: Int32Array;
   colIds: number[];
+  /** parapet collider handle per piece side (piece·2 + 0 left / 1 right), −1 = none; punched walls */
+  parCol: number[];
+  punched: Uint8Array;
   closDirty: boolean;
   closed: boolean;
   road: boolean;
@@ -102,6 +105,8 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _lv = new THREE.Vector3();
+const _pv = new THREE.Vector3();
+const _pp = new THREE.Vector3();
 
 export class KnotSystem implements FeatureSystem {
   readonly name = NAME;
@@ -130,6 +135,9 @@ export class KnotSystem implements FeatureSystem {
   assist = false;
   private assistKick = false;
   private nearLip: KnotRt | null = null;
+  private anyNear = false;
+  private prevV = new THREE.Vector3();
+  private prevSpeed = 0;
   /** `knot go …` waiting for the near build */
   pendingGo: { key: string; what: 'ramp' | 'seaview' | 'deck'; until: number } | null = null;
   readonly stats = { knots: 0, near: 0, ramps: 0, fallen: 0, cascades: 0, tris: 0, builds: 0 };
@@ -186,6 +194,15 @@ export class KnotSystem implements FeatureSystem {
       ctx.events.on('physicsBudget.cleanup', () => {
         /* D03 owns its landed pieces */
       }),
+      // a fast car into a parapet goes THROUGH it (the wall bursts): the fall past the lit decks below
+      ctx.events.on('impact', (e) => {
+        const d = e.other?.data as { knot?: string; parapet?: number; ramp?: number; piece?: number; side?: number } | undefined;
+        if (!d?.parapet || ctx.game.mode !== 'car' || this.prevSpeed < 22) return;
+        const k = this.knots.get(d.knot ?? '');
+        const rr = k?.nearReady ? k.ramps[d.ramp ?? -1] : undefined;
+        if (!k || !rr) return;
+        this.punch(k, rr, d.piece ?? 0, d.side ?? 1, e.position);
+      }),
     );
   }
 
@@ -224,6 +241,13 @@ export class KnotSystem implements FeatureSystem {
     }
     if (this.farDirty) this.rebuildFar();
     this.nearLipCheck(dt);
+    // the car's velocity before this frame's contacts (a parapet punch keeps most of it)
+    const ch = this.nearLip !== null || this.anyNear ? ctx.vehicle?.chassis : null;
+    if (ch && ctx.game.mode === 'car') {
+      const v = ch.linvel(_pv as never) as unknown as THREE.Vector3;
+      this.prevV.copy(v);
+      this.prevSpeed = len2(v.x, v.z);
+    } else this.prevSpeed = 0;
     this.marks.update();
   }
 
@@ -289,6 +313,9 @@ export class KnotSystem implements FeatureSystem {
       }
     }
     Object.assign(this.stats, { knots: this.knots.size, near: nNear, ramps: nRamps, fallen, tris });
+    let anyNear = false;
+    for (const k of this.list) if (k.nearReady && k.dist < 2500) anyNear = true;
+    this.anyNear = anyNear;
     // knot go: placed once the near build is done
     const pg = this.pendingGo;
     if (pg) {
@@ -407,6 +434,7 @@ export class KnotSystem implements FeatureSystem {
       const rr: RampRt = {
         idx: ri, ramp: r, key: `kr:${r.key}`, h: null, nDeck, nPier, down: new Uint8Array(nDeck + nPier), sched: new Uint8Array(nDeck),
         slot: new Int32Array(nDeck + nPier).fill(-1), colIds: [], closDirty: false, closed: false, road: false, nav: [], navAbs: [],
+        parCol: new Array<number>(nDeck * 2).fill(-1), punched: new Uint8Array(nDeck * 2),
       };
       k.ramps.push(rr);
       try {
@@ -547,8 +575,61 @@ export class KnotSystem implements FeatureSystem {
     this.standDirty = true;
   }
 
+  /** The parapet wall of piece p (side ±1) and its neighbours burst: colliders off, walls hidden, concrete flies. */
+  private punch(k: KnotRt, rr: RampRt, p: number, side: number, at: THREE.Vector3): void {
+    const geo = k.geo;
+    if (!geo) return;
+    const w = this.ctx.physics.world;
+    let any = false;
+    for (let q = Math.max(0, p - 1); q <= Math.min(rr.nDeck - 1, p + 1); q++) {
+      const pk = q * 2 + (side < 0 ? 0 : 1);
+      if (rr.punched[pk]) continue;
+      rr.punched[pk] = 1;
+      any = true;
+      const h = rr.parCol[pk];
+      if (h >= 0 || h !== -1) {
+        const c = w.getCollider(h);
+        if (c) c.setEnabled(false);
+      }
+      const par = geo.parapet[rr.idx];
+      const o = side < 0 ? 0 : 2;
+      if (!rr.down[q]) this.hideRange(k, par[q * 4 + o], par[q * 4 + o + 1], true);
+    }
+    if (!any) return;
+    const ctx = this.ctx;
+    _pp.copy(at);
+    try {
+      ctx.damage?.debris.burst(_pp, { count: 14, size: 0.7, look: 'concrete', speed: 7, velocity: this.prevV });
+      ctx.fx.dust(_pp, 1.2);
+    } catch {
+      /* pools */
+    }
+    // keep the car's momentum: it goes through, not back
+    const ch = ctx.vehicle?.chassis;
+    if (ch) ch.setLinvel({ x: this.prevV.x * 0.82, y: this.prevV.y, z: this.prevV.z * 0.82 }, true);
+    const drop = at.y - (k.topo.y - 0);
+    if (drop > 18 && this.slowT <= 0) {
+      this.slowT = 0.9;
+      ctx.game.holdTimeScale(NAME, 0.4);
+    }
+    ctx.events.emit('toast', { text: `💥 THROUGH THE PARAPET · ${Math.round(drop)} m to the ground`, ms: 1800 });
+    ctx.events.emit('vibrate', { pattern: [90, 30, 60] });
+  }
+
   private onRestore(k: KnotRt, rr: RampRt): void {
     rr.sched.fill(0);
+    if (rr.punched.some((v) => v === 1)) {
+      const w = this.ctx.physics.world;
+      const par = k.geo?.parapet[rr.idx];
+      for (let pk = 0; pk < rr.punched.length; pk++) {
+        if (!rr.punched[pk]) continue;
+        rr.punched[pk] = 0;
+        const c = rr.parCol[pk] !== -1 ? w.getCollider(rr.parCol[pk]) : null;
+        if (c) c.setEnabled(true);
+        const q = pk >> 1, o = pk & 1 ? 2 : 0;
+        if (par && !rr.down[q]) this.hideRange(k, par[q * 4 + o], par[q * 4 + o + 1], false);
+      }
+    }
     for (let i = this.pend.length - 1; i >= 0; i--) if (this.pend[i].rr === rr) this.pend.splice(i, 1);
     for (let i = 0; i < rr.down.length; i++) {
       if (!rr.down[i]) continue;
@@ -770,9 +851,12 @@ export class KnotSystem implements FeatureSystem {
           const pc = w.createCollider(
             RAPIER.ColliderDesc.cuboid(0.2, ph / 2, pl / 2 + 0.1).setTranslation((ax + ex) / 2, cy + ph / 2, (az + ez) / 2).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }).setCollisionGroups(grp).setFriction(0.4),
           );
-          physics.tag(pc, { kind: 'staticProp', material: 'concrete', data: { knot: k.key, parapet: 1 } });
+          physics.tag(pc, { kind: 'staticProp', material: 'concrete', data: { knot: k.key, parapet: 1, ramp: rr.idx, piece: p, side: sd } });
           out.push(pc);
           handles.push(pc.handle);
+          const pk = p * 2 + (sd < 0 ? 0 : 1);
+          rr.parCol[pk] = pc.handle;
+          if (rr.punched[pk]) pc.setEnabled(false);
         }
       }
       rr.h?.bindColliders?.(p, handles);
@@ -1061,13 +1145,14 @@ export class KnotSystem implements FeatureSystem {
     return `🏗️ ${k.topo.name}: on ${lv}`;
   }
 
-  /** Charge every level-1 pier (or one level), 0.4 s apart. Returns how many. */
+  /** Charge every pier of the top level (or of level n), 0.4 s apart: the top decks drop onto the ones below and the
+   *  cascade takes it from there. Returns how many. */
   collapse(k: KnotRt, level = -1): number {
     if (!k.nearReady) return 0;
     let lv = level;
     if (lv < 0) {
-      lv = 99;
-      for (const rr of k.ramps) if (rr.nPier && rr.ramp.kind !== 'nowhere') lv = Math.min(lv, rr.ramp.level);
+      lv = -1;
+      for (const rr of k.ramps) if (rr.nPier) lv = Math.max(lv, rr.ramp.level);
     }
     let n = 0;
     for (const rr of k.ramps) {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 924 · 2026-12-17
+Endpoint version: 925 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8649,8 +8649,11 @@ Commands:
   lip) = launch assist (holds ~160 km/h and lifts you at the edge).
 - `knot go nearest` → the nearest knot (teleports there first if it is far; you are put on its top deck once it has
   streamed in).
-- `knot collapse [level n]` → every pier of the lowest flyover level (or level n) of the nearest built knot blows,
-  0.4 s apart: the cascade. `knot cascade` = the same with the director on.
+- `knot collapse [level n]` → every pier of the TOP flyover level (or of level n) of the nearest built knot blows,
+  0.4 s apart: the top decks drop onto the levels below and the cascade pancakes them. `knot cascade` = the same with
+  the director on.
+- Drive into a parapet faster than ~80 km/h: the wall bursts and you go through it (slow-motion breath when it is a
+  long way down: "💥 THROUGH THE PARAPET · 52 m to the ground").
 - `knot rush` → rush hour: every ramp of the nearest knot packed with cars.
 - `knot rebuild` → every knot ramp restored (also Tab ▸ World ▸ Restore destruction).
 - `target knot` / `fly <jet> target knot` → a pier on the middle level of the nearest knot.
@@ -12219,6 +12222,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v925 · 2026-12-17:** Hit a knot flyover's parapet above ~80 km/h and the wall bursts: you fly off the deck past the levels below (slow-mo when it's a long drop). 'knot collapse' now blows the TOP level so the decks pancake all the way down.
 
 - **v924 · 2026-12-17:** Teleport arrivals reveal sooner: the terrain counts the far 4 km tiles as cover (cold ground arrivals always waited the full 2 s), a god-menu hover now really warms the destination, and air arrivals get coverage out to their whole view. Try: god menu Teleport, hover a far place, then go.
 

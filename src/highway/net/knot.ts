@@ -211,7 +211,10 @@ function buildTopo(key: string, seed: number): KnotTopo | null {
   const add = (from: number, to: number, kind: RampKind): void => {
     const lanes = kind === 'express' || (kind === 'through' && levels >= 4) ? 2 : 1;
     let level = LEVEL_OF[kind];
-    if (levels === 3) level = kind === 'right' ? 1 : 2; // trumpet-stack: two flyover levels
+    // a 4-level stack: right turns + the second through road on level 1, left turns on 2 (the clearance check puts the
+    // ones that cross onto 3); a 3-level trumpet-stack: rights on 1, the rest on 2
+    if (levels === 4) level = kind === 'right' || kind === 'through' ? 1 : kind === 'left' || kind === 'uturn' ? 2 : level;
+    if (levels === 3) level = kind === 'right' ? 1 : 2;
     ramps.push({ id: ramps.length, from, to, kind, level: Math.min(level, levels - 1), lanes, exitK: 0, entryK: 0 });
   };
   for (let a = 0; a < arms.length; a++)
@@ -531,7 +534,7 @@ export function* knotModelGen(t: KnotTopo, routeOf: (edgeKey: string) => EdgeRou
     // clearance: re-lay one level up while it fails (the Ramp to Nowhere keeps its height)
     let level = rt.level;
     let y = profile(n, ds, P0.y, P3.y, top(level), level >= 4 || nowhere ? KNOT.gradeTop : KNOT.grade, nowhere);
-    const maxLevel = Math.max(rt.level, t.levels - 1);
+    const maxLevel = 4;
     const conflicts = (yy: Float64Array): number => {
       let c = 0;
       const L = n * ds;

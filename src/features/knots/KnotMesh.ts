@@ -69,6 +69,8 @@ export interface KnotGeo {
   /** per ramp (model order): vertex ranges [v0, v1) of each deck piece, then of each pier (D03 order) */
   deck: Int32Array[];
   pier: Int32Array[];
+  /** per ramp: per deck piece [left v0, v1, right v0, v1] of its parapet walls (inside the piece's deck range) */
+  parapet: Int32Array[];
   /** the Ramp to Nowhere's barricade (cones + sawhorse + sign): vertex range, centre (ABSOLUTE) */
   barricade: { v0: number; v1: number; x: number; y: number; z: number } | null;
   tris: number;
@@ -81,6 +83,7 @@ export function* knotGeoGen(m: KnotModel, detail: number): Generator<void, KnotG
   const b = new Buf(ax, az);
   const deck: Int32Array[] = [];
   const pier: Int32Array[] = [];
+  const parapet: Int32Array[] = [];
   let barricade: KnotGeo['barricade'] = null;
   const Q: number[] = new Array(12).fill(0);
   for (const r of m.ramps) {
@@ -92,34 +95,44 @@ export function* knotGeoGen(m: KnotModel, detail: number): Generator<void, KnotG
     const lampAt = new Map<number, number>();
     for (let q = 0; q < r.lamps.length; q += 2) lampAt.set(r.lamps[q], r.lamps[q + 1]);
     const top = r.level >= 4 ? ASPH_HI : ASPH;
+    let i = 0, j = 0;
+    const L = (k: number, l: number, h: number, o: number) => {
+      Q[o] = r.x[k] - r.tz[k] * l;
+      Q[o + 1] = r.y[k] + h;
+      Q[o + 2] = r.z[k] + r.tx[k] * l;
+    };
+    const strip = (la: number, lb: number, ha: number, hb: number, col: readonly number[]) => {
+      L(i, la, ha, 0);
+      L(i, lb, hb, 3);
+      L(j, lb, hb, 6);
+      L(j, la, ha, 9);
+      b.quad(Q, col);
+    };
+    const par = new Int32Array(nP * 4);
     for (let p = 0; p < nP; p++) {
       dr[p * 2] = b.verts;
       const i0 = r.points[p], i1 = r.points[p + 1];
-      for (let i = i0; i < i1; i += step) {
-        const j = Math.min(i1, i + step);
-        const L = (k: number, l: number, h: number, o: number) => {
-          Q[o] = r.x[k] - r.tz[k] * l;
-          Q[o + 1] = r.y[k] + h;
-          Q[o + 2] = r.z[k] + r.tx[k] * l;
-        };
-        const strip = (la: number, lb: number, ha: number, hb: number, col: readonly number[]) => {
-          L(i, la, ha, 0);
-          L(i, lb, hb, 3);
-          L(j, lb, hb, 6);
-          L(j, la, ha, 9);
-          b.quad(Q, col);
-        };
+      // parapets first, each side its own vertex range (a car punching through hides just that wall)
+      for (const sd of [-1, 1]) {
+        par[p * 4 + (sd < 0 ? 0 : 2)] = b.verts;
+        for (i = i0; i < i1; i += step) {
+          j = Math.min(i1, i + step);
+          // the gore: no highway-side (left) parapet where the ramp leaves / joins the carriageway
+          const sm = i * r.ds;
+          const gore = sm < KNOT.gore || (r.cutB !== null && r.L - sm < KNOT.gore);
+          if (sd < 0 && gore) continue;
+          strip(sd * (hw - 0.35), sd * (hw - 0.35), 0, ph, CONC); // parapet inner face
+          strip(sd * (hw - 0.35), sd * hw, ph, ph, CONC); // parapet top
+          strip(sd * hw, sd * hw, ph, 0, CONC_D); // its outer face
+        }
+        par[p * 4 + (sd < 0 ? 1 : 3)] = b.verts;
+      }
+      for (i = i0; i < i1; i += step) {
+        j = Math.min(i1, i + step);
         strip(-hw, hw, 0, 0, top); // deck top
         strip(-hw, hw, -th, -th, SOFF); // soffit
-        // the gore: no highway-side (left) parapet where the ramp leaves / joins the carriageway
-        const sm = i * r.ds;
-        const gore = sm < KNOT.gore || (r.cutB !== null && r.L - sm < KNOT.gore);
         for (const sd of [-1, 1]) {
-          if (sd > 0 || !gore) {
-            strip(sd * (hw - 0.35), sd * (hw - 0.35), 0, ph, CONC); // parapet inner face
-            strip(sd * (hw - 0.35), sd * hw, ph, ph, CONC); // parapet top
-            strip(sd * hw, sd * hw, ph, -th, CONC_D); // fascia
-          } else strip(sd * hw, sd * hw, 0, -th, CONC_D); // fascia only
+          strip(sd * hw, sd * hw, 0, -th, CONC_D); // fascia
           if (!lowDetail) strip(sd * (hw - 0.75), sd * (hw - 0.57), 0.02, 0.02, r.lanes >= 2 ? LINE : sd < 0 ? YEL : LINE); // edge line
         }
         if (!lowDetail && r.lanes >= 2 && i % 2 === 0) strip(-0.09, 0.09, 0.02, 0.02, LINE); // dashes
@@ -139,6 +152,7 @@ export function* knotGeoGen(m: KnotModel, detail: number): Generator<void, KnotG
       dr[p * 2 + 1] = b.verts;
     }
     deck.push(dr);
+    parapet.push(par);
     // piers (D03 order = the model's pier list)
     const pr = new Int32Array(r.piers.length * 2);
     r.piers.forEach((pIdx, q) => {
@@ -193,7 +207,7 @@ export function* knotGeoGen(m: KnotModel, detail: number): Generator<void, KnotG
     yield;
   }
   return {
-    ax, az, pos: Float32Array.from(b.p), col: Float32Array.from(b.c), deck, pier, barricade, tris: b.p.length / 9,
+    ax, az, pos: Float32Array.from(b.p), col: Float32Array.from(b.c), deck, pier, parapet, barricade, tris: b.p.length / 9,
   };
 }
 

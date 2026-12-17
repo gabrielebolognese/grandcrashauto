@@ -137,7 +137,7 @@ function cmdKnot(args: string[], _raw: string, ctx: GameContext): string {
 registerAgentCommand(
   'knot',
   cmdKnot,
-  'knot [list] · the stack interchanges near you · knot go seaview|ramp|nearest · on the top deck of the hero knot / 420 m before the Ramp to Nowhere\'s lip / the nearest knot · knot collapse [level n] · every pier of the lowest (or level n) deck blows, 0.4 s apart: the decks above pancake · knot cascade · the same, director on · knot rush · rush hour on every ramp · knot rebuild',
+  'knot [list] · the stack interchanges near you · knot go seaview|ramp|nearest · on the top deck of the hero knot / 420 m before the Ramp to Nowhere\'s lip / the nearest knot · knot collapse [level n] · every pier of the top level (or level n) blows, 0.4 s apart: the decks pancake level by level · knot cascade · the same, director on · knot rush · rush hour on every ramp · knot rebuild',
   { feature: NAME, aliases: ['knots'] },
 );
 
