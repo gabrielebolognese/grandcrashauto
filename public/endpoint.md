@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1064 · 2026-12-17
+Endpoint version: 1065 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13895,6 +13895,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1065 · 2026-12-17:** Far teleports no longer freeze the frame while the roads at the arrival are planned: the road network routes them in a background worker before you land. Try it: Map → teleport 50 km away.
 
 - **v1064 · 2026-12-17:** Volcanic lands polish: far volcanoes now stand on the horizon with glowing lava tongues at night, embers and heat shimmer rise off lava rivers, your car glows red-hot as it sinks in lava, and fumaroles puff steam (smash one for a geyser). Try: God → World → Volcanic → 'Sink the car in lava' (or `time 21:30; volcano sink`).
 

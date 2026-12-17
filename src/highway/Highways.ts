@@ -7,10 +7,11 @@ import type { GameContext, IHighways } from '../game/contracts';
 import type { Pose, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../world/types';
 import { EXITS, edgesNearRect, ij, incident, isMinor, latticeRange, nodeExistsIJ, parseIJ, type MNode } from './net/lattice';
 import { countryCellKeys, getCNode, isCountryNode, presentIncidentC } from './net/country';
-import { nodeAnyNet } from './net/net';
+import { allEdgesNearRect, nodeAnyNet } from './net/net';
 import { spursNearRect } from './net/spurs';
 import { NARROWS_CELL, narrowsCellKnown, narrowsEdgesNearRect } from './net/narrows';
-import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, pylonHeightOf, routeGen, storeRoute, type EdgeRoute } from './net/route';
+import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, pylonHeightOf, routeGen, routeMayMeet, storeRoute, type EdgeRoute } from './net/route';
+import { CARVE_MARGIN } from '../terrain/gen/carve';
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
 import { createHighwayMaterials, type HighwayMaterials } from './build/materials';
 import { GeoBuf, rgb } from './build/GeoBuf';
@@ -108,6 +109,8 @@ interface Job {
   extra?: number;
   /** Z09: chunk / collider jobs: their chunk (prioritize re-ranks them by the distance from the arrival) */
   c?: ChunkRec;
+  /** ASK-T1-mxrc7rbt: false = an early() route job (cache only: registers once wantRoute asks for that key) */
+  want?: boolean;
 }
 
 /** Z02: a job yields this while it waits on a worker (the runner moves on to the next job). */
@@ -200,6 +203,8 @@ export class Highways implements IHighways {
   private rushZ = 0;
   private rushUntil = 0;
   private rushHere = false;
+  /** ASK-T1-mxrc7rbt · early(): the job filling the route cache around a coming teleport arrival */
+  private earlyJob: Job | null = null;
   private readonly taskFn = (): boolean => {
     const C = CONFIG.highway;
     const covered = this.ctx.tasks.covered();
@@ -218,7 +223,7 @@ export class Highways implements IHighways {
   private netClient = new NetClient(() => {
     this.refreshT = Math.min(this.refreshT, 0.05);
   });
-  private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0, prioritized: 0 };
+  private stats = { routes: 0, chunks: 0, bodies: 0, jobsMs: 0, routeMs: 0, built: 0, maxJobMs: 0, prioritized: 0, earlies: 0 };
 
   constructor(private ctx: GameContext) {}
 
@@ -393,6 +398,77 @@ export class Highways implements IHighways {
     this.refresh(false);
     this.rerank(ax, az, radius || 0);
     if (this.jobs.length && (!this.task || this.task.done || this.task.cancelled)) this.task = this.ctx.tasks.enqueue('highways', this.taskFn, 0);
+  }
+
+  /**
+   * ASK-T1-mxrc7rbt (Z09-o; `ctx.streaming.early` calls it next to terrain.prioritize, as the teleport cover goes
+   * opaque): fill the route cache for the 256 m corridor cells within r of the ABSOLUTE arrival WITHOUT re-focusing
+   * the streamer, so the Teleporter's exact-height warm (Terrain.corridorsAt → CorridorSet.forRect, sync routing) and
+   * the anchor's prioritize find every route there cached. The network worker routes the highway + country edges
+   * (off the main thread); a sliced job meanwhile builds the country junctions there, routes the spur / Narrows /
+   * causeway edges ('g:', their gate sources live on the main thread) and, when the worker is missing, slow (> 2.5 s)
+   * or failed on an edge, routes what is still cold itself. Routes are cached only: they register (meshes, colliders)
+   * when the streamer wants them.
+   */
+  early(ax: number, az: number, r: number): void {
+    if (!this.ready || this.suspended || !Number.isFinite(ax) || !Number.isFinite(az)) return;
+    const cs = 256;
+    const rr = Math.max(0, Math.min(r || 0, 600));
+    const M = CARVE_MARGIN;
+    const minX = Math.floor((ax - rr) / cs) * cs - M, maxX = (Math.floor((ax + rr) / cs) + 1) * cs + M;
+    const minZ = Math.floor((az - rr) / cs) * cs - M, maxZ = (Math.floor((az + rr) / cs) + 1) * cs + M;
+    this.stats.earlies++;
+    if (this.earlyJob) this.dropJob(this.earlyJob); // (an older arrival: the new one matters)
+    this.earlyJob = null;
+    const id = this.netClient.requestRoutes(minX, minZ, maxX, maxZ);
+    const job = this.newJob(-2600, 'early:' + Math.round(ax) + ',' + Math.round(az), NO_IT);
+    job.it = this.earlyIter(job, minX, minZ, maxX, maxZ, id);
+    this.earlyJob = job;
+    this.jobs.push(job);
+    if (!this.task || this.task.done || this.task.cancelled) this.task = this.ctx.tasks.enqueue('highways', this.taskFn, 0);
+  }
+
+  private *earlyIter(self: Job, minX: number, minZ: number, maxX: number, maxZ: number, workerId: number): Generator<unknown, void> {
+    try {
+      // the airport cells its country junctions look at (the worker places them), then those junctions, one per step
+      yield* this.airportGate(minX - 2000, minZ - 2000, maxX + 2000, maxZ + 2000, 1500);
+      const C = CONFIG.highway.country;
+      const pad = C.teeReach + C.cell;
+      for (const k of countryCellKeys(minX - pad, minZ - pad, maxX + pad, maxZ + pad)) {
+        getCNode(k);
+        yield;
+      }
+      let edges: { key: string; a: string; b: string }[] = [];
+      try {
+        edges = allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country: true, known: true });
+      } catch (err) {
+        reportError('[highways] early: edge query failed', err);
+        return;
+      }
+      yield;
+      // spur / Narrows / causeway edges here (the worker leaves them), then wait for the worker's routes
+      const t0 = performance.now();
+      for (let pass = 0; pass < 2; pass++) {
+        if (pass === 1) while (workerId && !this.flushing && this.netClient.routesPending(workerId) && performance.now() - t0 < 2500) yield WAIT;
+        for (const e of edges) {
+          if (pass === 0 && workerId && !e.key.startsWith('g:')) continue;
+          if (peekRoute(e.key) !== undefined || !routeMayMeet(e.key, minX, minZ, maxX, maxZ)) continue;
+          const rj = this.routeJobs.get(e.key);
+          if (rj) {
+            if (rj.pri > self.pri + 1) rj.pri = self.pri + 1; // (the streamer's job for it: right after this one)
+            continue;
+          }
+          const job = this.newJob(self.pri + 1, 'route:' + e.key, NO_IT);
+          job.want = false;
+          job.it = this.routeJobIter(e.key, job);
+          this.routeJobs.set(e.key, job);
+          this.jobs.push(job);
+          yield;
+        }
+      }
+    } finally {
+      if (this.earlyJob === self) this.earlyJob = null;
+    }
   }
 
   /** Z09: re-rank the queue for an arrival at ABSOLUTE (ax, az): the road there first, stale chunk jobs dropped. */
@@ -773,7 +849,19 @@ export class Highways implements IHighways {
   }
 
   private wantRoute(key: string, a: string, b: string, extra: number): void {
-    if (this.routes.has(key) || this.routeJobs.has(key)) return;
+    if (this.routes.has(key)) return;
+    const ej = this.routeJobs.get(key);
+    if (ej) {
+      if (ej.want === false) {
+        // ASK-T1-mxrc7rbt: an early() job routes it already: it registers when done, ranked like a streamer job
+        ej.want = true;
+        const A = nodeAnyNet(a), B = nodeAnyNet(b);
+        if (A && B) ej.seg = [A.x, A.z, B.x, B.z];
+        ej.extra = extra;
+        if (ej.pri > this.edgeDist(a, b) + extra) ej.pri = this.edgeDist(a, b) + extra;
+      }
+      return;
+    }
     const cached = peekRoute(key);
     if (cached) {
       this.register(cached);
@@ -902,8 +990,10 @@ export class Highways implements IHighways {
       r = it.next();
     }
     this.routeJobs.delete(key);
-    storeRoute(key, r.value);
-    if (r.value) this.register(r.value);
+    // (ASK-T1-mxrc7rbt: the worker may have delivered it meanwhile: same route, keep the cached copy)
+    if (peekRoute(key) === undefined) storeRoute(key, r.value);
+    const rv = peekRoute(key);
+    if (rv && job.want !== false) this.register(rv);
   }
 
   private routeNow(key: string): void {

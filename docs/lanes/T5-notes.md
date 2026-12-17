@@ -1081,6 +1081,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     drawn rotated +90° (canvas x = round the drum = screen up on the front face).
   - Strip commands call `ready()`: a pending near build is flushed on the spot (teleport → command right away).
 
+- **Teleport route pre-fill (ASK-T1-mxrc7rbt, Z09-o)**: `highways.early(ax, az, r)` (ABSOLUTE, IHighways optional;
+  T1's `ctx.streaming.early` calls it at cover-opaque) fills route.ts's cache for the 256 m corridor cells within r
+  (+ CARVE_MARGIN) WITHOUT re-focusing. netWorker `'routes'` {id, rect} routes every highway + country edge meeting
+  the rect (highways first, `spurs: false`), posts each `'route'` as done (structured clone, no transfer: the
+  worker's cache keeps its arrays for country routes' inline highways) + `'routesDone'`; NetClient `requestRoutes` /
+  `routesPending`, stores only when the main cache lacks the key, stale requests dropped after 20 s of silence.
+  Main `earlyIter` job (pri −2600, no `seg` → leftArea / rerank leave it): airportGate (1.5 s max) → getCNode per
+  country cell (one per step) → `allEdgesNearRect(known)` → routes 'g:' keys (gate sources are main-thread only)
+  as `want: false` route jobs (cache only; `wantRoute` upgrades them to register), waits ≤ 2.5 s for the worker,
+  then routes whatever is still cold, sliced. Assumes worker routes == main routes for lattice / country keys
+  (pure; terrain mods / craters are not sent to the net worker: a fresh route through a crater could differ).
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old

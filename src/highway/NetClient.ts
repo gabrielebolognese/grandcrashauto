@@ -5,6 +5,7 @@ import { primeSiteGateCell, siteGateCellCompute } from './net/siteGates';
 import { causewayCellCompute, primeCausewayCell, type Causeway } from './net/causeways';
 import type { SpurGate } from './net/spurs';
 import { airportSiteAtCell, primeAirportCell, type AirportSite } from '../features/airports/gen';
+import { peekRoute, storeRoute, type EdgeRoute } from './net/route';
 
 /**
  * What the network worker computes per cell: W01 narrows crossings (R01-b), structure-site spur gates (R01-c) or (Z02)
@@ -32,7 +33,10 @@ export class NetClient {
   /** T1 hook (HEALTH-446): last worker reply (ms): a queued request only times out while the worker is SILENT. */
   private lastReply = 0;
   private fallbackT = 0;
-  readonly stats = { cells: 0, sites: 0, airports: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0 };
+  readonly stats = { cells: 0, sites: 0, airports: 0, avgMs: 0, maxMs: 0, errors: 0, restarts: 0, mainThread: 0, routes: 0, routeReqs: 0, routeMaxMs: 0 };
+  /** ASK-T1-mxrc7rbt: 'routes' requests in flight (id → performance.now() when posted) */
+  private routeReqs = new Map<number, number>();
+  private routeId = 0;
 
   constructor(private onCell: (kind: NetCellKind, i: number, j: number) => void) {}
 
@@ -109,7 +113,54 @@ export class NetClient {
     return true;
   }
 
+  /**
+   * ASK-T1-mxrc7rbt (Z09-o): route every highway + country edge that can meet the ABSOLUTE rect in the worker; each
+   * route lands in route.ts's cache as it arrives (the main thread's corridor / road queries then find it there).
+   * Returns the request id (`routesPending(id)`), or 0 when there is no worker.
+   */
+  requestRoutes(minX: number, minZ: number, maxX: number, maxZ: number): number {
+    if (!this.ok) return 0;
+    const w = this.ensure();
+    if (!w) return 0;
+    const id = ++this.routeId;
+    this.routeReqs.set(id, performance.now());
+    this.idle = 0;
+    try {
+      w.postMessage({ type: 'routes', id, rect: [minX, minZ, maxX, maxZ], seed: CONFIG.game.seed });
+    } catch (err) {
+      reportError('[highways] network worker route request failed', err);
+      this.fail();
+      return 0;
+    }
+    this.stats.routeReqs++;
+    return id;
+  }
+
+  routesPending(id: number): boolean {
+    return this.routeReqs.has(id);
+  }
+
+  private handleRoute(m: { type: string; id: number; key?: string; route?: EdgeRoute | null; seed: number; ms?: number }): void {
+    this.lastReply = performance.now();
+    this.timeouts = 0;
+    if (m.type === 'routesDone') {
+      const t = this.routeReqs.get(m.id);
+      if (t !== undefined && performance.now() - t > this.stats.routeMaxMs) this.stats.routeMaxMs = performance.now() - t;
+      this.routeReqs.delete(m.id);
+      return;
+    }
+    if (m.seed !== CONFIG.game.seed || !m.key) return;
+    // (the main thread may have routed it meanwhile: keep its copy, the streamer may hold it)
+    if (peekRoute(m.key) !== undefined) return;
+    storeRoute(m.key, m.route ?? null);
+    this.stats.routes++;
+  }
+
   private handle(m: { type?: string; i: number; j: number; seed: number; list: unknown; error?: string; ms: number }): void {
+    if (m && (m.type === 'route' || m.type === 'routesDone')) {
+      this.handleRoute(m as unknown as { type: string; id: number; key?: string; route?: EdgeRoute | null; seed: number });
+      return;
+    }
     if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport' && m.type !== 'causeways')) return;
     const kind: NetCellKind = m.type;
     this.lastReply = performance.now();
@@ -152,6 +203,13 @@ export class NetClient {
   update(realDt: number): void {
     if (this.fallbackT > 0) this.fallbackT -= realDt;
     if (!this.w) return;
+    if (this.routeReqs.size) {
+      // ASK-T1-mxrc7rbt: a route request outlives a busy worker for 20 s at most (the streamer routes it itself then)
+      const now = performance.now();
+      for (const [id, t] of this.routeReqs) if (now - Math.max(t, this.lastReply) > 20000) this.routeReqs.delete(id);
+      this.idle = 0;
+      if (!this.pending.size) return;
+    }
     if (this.pending.size) {
       const now = performance.now();
       let expired = false;
@@ -183,6 +241,7 @@ export class NetClient {
     this.w?.terminate();
     this.w = null;
     this.pending.clear();
+    this.routeReqs.clear();
     this.airportsInFlight = 0;
   }
 
@@ -190,6 +249,7 @@ export class NetClient {
     this.w?.terminate();
     this.w = null;
     this.pending.clear();
+    this.routeReqs.clear();
     this.airportsInFlight = 0;
   }
 }

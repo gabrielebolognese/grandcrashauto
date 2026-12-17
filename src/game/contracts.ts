@@ -1359,4 +1359,7 @@ export interface IHighways extends GameSystem {
   isReady?(x: number, z: number, radius: number): boolean;
   /** Z09 (T1 calls it, R lane implements it): a teleport lands at ABSOLUTE (ax, az): stream the road there first. */
   prioritize?(ax: number, az: number, radius: number): void;
+  /** ASK-T1-mxrc7rbt (Z09-o, T5): fill the route cache for the corridor cells within r of the ABSOLUTE arrival (worker +
+   * sliced jobs) WITHOUT re-focusing the streamer: the exact-height warm then finds the routes cached. */
+  early?(ax: number, az: number, r: number): void;
 }

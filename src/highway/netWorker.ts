@@ -3,6 +3,8 @@ import { narrowsCellCompute } from './net/narrows';
 import { siteGateCellCompute } from './net/siteGates';
 import { causewayCellCompute } from './net/causeways';
 import { airportSiteAtCell } from '../features/airports/gen';
+import { allEdgesNearRect } from './net/net';
+import { getRoute, routeMayMeet } from './net/route';
 
 /**
  * R01-b · road-network discovery worker (Vite module worker). Work the streamer must not do on the main thread:
@@ -16,7 +18,8 @@ import { airportSiteAtCell } from '../features/airports/gen';
 
 type Msg =
   | { type: 'init'; seed: number; config: { world?: unknown; terrain?: unknown; highway?: unknown } }
-  | { type: 'narrows' | 'sites' | 'airport' | 'causeways'; i: number; j: number; seed: number };
+  | { type: 'narrows' | 'sites' | 'airport' | 'causeways'; i: number; j: number; seed: number }
+  | { type: 'routes'; id: number; rect: [number, number, number, number]; seed: number };
 
 const scope = self as unknown as {
   postMessage(msg: unknown): void;
@@ -43,6 +46,10 @@ scope.onmessage = (e) => {
     }
     return;
   }
+  if (m.type === 'routes') {
+    routesRect(m.id, m.rect, m.seed);
+    return;
+  }
   if (m.type === 'narrows' || m.type === 'sites' || m.type === 'airport' || m.type === 'causeways') {
     if (CONFIG.game.seed !== m.seed) CONFIG.game.seed = m.seed; // the net caches drop on a seed change
     const t0 = performance.now();
@@ -58,3 +65,40 @@ scope.onmessage = (e) => {
     scope.postMessage({ type: m.type, i: m.i, j: m.j, seed: m.seed, list, error, ms: performance.now() - t0 });
   }
 };
+
+/**
+ * ASK-T1-mxrc7rbt (Z09-o) · 'routes': every highway + country edge route that can meet the ABSOLUTE rect (a teleport
+ * arrival's corridor cells), highways first (country routes route their neighbouring highways inline), each posted as
+ * soon as it is done ({type:'route', id, key, route, seed}), then {type:'routesDone', id, n, ms}. Spur / Narrows /
+ * causeway edges ('g:') are left to the main thread: their gates come from sources registered there only.
+ */
+function routesRect(id: number, rect: [number, number, number, number], seed: number): void {
+  if (CONFIG.game.seed !== seed) CONFIG.game.seed = seed;
+  const t0 = performance.now();
+  const [minX, minZ, maxX, maxZ] = rect;
+  let n = 0;
+  let error = '';
+  try {
+    const edges = allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country: true, spurs: false, onError: () => undefined });
+    const keys: string[] = [];
+    for (const e of edges) if (!e.key.startsWith('g:') && keys.indexOf(e.key) < 0) keys.push(e.key);
+    // highways (lattice / exit keys) before country edges ('c…' junctions on both ends)
+    keys.sort((a, b) => (a.charCodeAt(0) === 99 ? 1 : 0) - (b.charCodeAt(0) === 99 ? 1 : 0));
+    for (const key of keys) {
+      if (!routeMayMeet(key, minX, minZ, maxX, maxZ)) continue;
+      let route: unknown = null;
+      let ok = true;
+      try {
+        route = getRoute(key);
+      } catch {
+        ok = false; // (the main thread routes it itself, and reports)
+      }
+      if (!ok) continue;
+      n++;
+      scope.postMessage({ type: 'route', id, key, route, seed });
+    }
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+  scope.postMessage({ type: 'routesDone', id, n, seed, error, ms: performance.now() - t0 });
+}
