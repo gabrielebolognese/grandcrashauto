@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 675 · 2026-12-17
+Endpoint version: 676 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7750,6 +7750,38 @@ Filmable scene: `teleport jump; bike sport; gas 6; turbo 2; wait 3; bike flip ba
 — the superbike launches off the jump, backflips mid-air, the rider bails and tumbles in slow motion while the empty
 bike torpedoes on. Also: `bike sport; gas 8; turbo 3` straight down an avenue into a bus = the rider sails over the roof.
 
+### V07 · Absurd vehicles (absurd)
+
+Pure crash toys that make no sense, all available from the first second (Tab ▸ Become ▸ Other, Spawn ▸ Absurd).
+They drive like cars (mode `car`: WASD, Space, R reset, X explode); Shift and the vehicle specials (V / G, pad
+SPECIAL2 / SPECIAL1, phone r5 / r4) do the absurd part. A HUD chip shows speed, Mach and the rocket / turbine meter.
+
+- **Comet Sled** (`absurd.sled`): a 5 m, 800 kg rocket sled on four skids. Shift = rocket (45 kN ≈ 5.6 g for 12 s
+  per charge, refills in 6 s): Mach 1 in ~10 s, tops out around 1,320 km/h. Above 1,000 km/h aero lift makes it hop
+  on bumps. Three flames with shock diamonds, a smoke ribbon, a salt / dust rooster tail.
+  **V = brake chute** (drag × 12 for 4 s); deploy it above 900 km/h and it tears off in shreds (V again when slow =
+  repack).
+- **Sonic boom** (any car crossing 1,235 km/h): a white vapour cone wraps the vehicle, the double crack of the
+  N-wave, slow motion, every window within 250 m shatters outward from the track at the speed of sound (D06), a D01
+  shake (r 60), people within 40 m knocked down, a mist ring and a dust ring. Event `absurd.sonicBoom`.
+- **Ferro Thrust** (`absurd.jetcar`): a 1.7 t sedan with a turbojet on the roof. W spools the turbine (18 kN, with
+  lag), Shift lights the afterburner (30 kN, a ×3 orange flame with shock diamonds), top ~420 km/h.
+  **Jet blast**: at a standstill hold Space (or Shift alone, or V = a 2 s JET BLAST burst on the brakes) and above
+  80 % power the 40 m exhaust cone behind the nozzle throws parked cars, traffic, props, debris and people
+  backwards (a 60 m/s wind), the afterburner sets what's right behind it on fire.
+- All explode (fuel, r 14) and reset with X / R like any car.
+
+Commands:
+- `absurd sled|jetcar` — become it on the nearest road (heading along it).
+- `absurd special` (V) · `absurd special2` (G) · `absurd boom` (a sonic boom right here, for filming).
+- `absurd stats` → `{ driving, speedKmh, mach, booms, fuel, burning, chute | spool, afterburner, blasting, pushed }`.
+- `spawn absurd.sled` / `spawn absurd.jetcar` — parked ones.
+
+Filmable scenes:
+- Mach 1 on the highway: `teleport highway; absurd sled; turbo 12; wait 11; absurd special; wait 4` (the boom
+  around second 10, then the chute: torn above 900 km/h, so wait until it slows or film it tearing).
+- Jet blast: `absurd jetcar; fleet spawn sedan x3 behind 12; wait 2; absurd special; wait 3`.
+
 ### V08 · Vehicle weapon mounts (mounts)
 
 Bolt weapons onto anything that drives: the garage car, any `fleet.<id>` vehicle you Become (bus, pickup, kart…),
@@ -8994,6 +9026,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v676 · 2026-12-17:** V07 absurd vehicles, slice A: Tab ▸ Become ▸ Other ▸ Comet Sled (Shift = rocket, Mach 1 sonic boom shatters every window within 250 m, V = brake chute) and Ferro Thrust (roof turbojet; Shift alone at a standstill or V = JET BLAST throws the street behind you). Try: absurd sled; turbo 12.
 
 - **v675 · 2026-12-17:** New weather 'sandstorm' (Settings → Weather, or 'weather sandstorm'): orange dust streaks on an 18 m/s gale, ochre sky, ~120 m visibility; deserts roll it on their own and it sends a haboob. The haboob now roars as it comes, then sand hisses and the wind howls.
 

@@ -18,7 +18,8 @@ export function setNextBecome(scale: number, color: string, finish = ''): void {
   opts.finish = finish;
 }
 
-export function fleetPlayable(ctx: GameContext, defId: string): Playable {
+/** `id` (V07): a playable id other than `fleet.<defId>` (absurd.sled drives the hidden def 'cometsled'). */
+export function fleetPlayable(ctx: GameContext, defId: string, id = `fleet.${defId}`): Playable {
   const focus = new THREE.Vector3();
   const groundAt = (x: number, z: number) => {
     try {
@@ -29,7 +30,7 @@ export function fleetPlayable(ctx: GameContext, defId: string): Playable {
     }
   };
   const self: Playable = {
-    id: `fleet.${defId}`,
+    id,
     mode: 'car',
     enter(h: Handoff) {
       const v = ctx.vehicle;
