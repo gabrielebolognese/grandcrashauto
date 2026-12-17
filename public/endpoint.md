@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1030 · 2026-12-17
+Endpoint version: 1031 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10667,6 +10667,7 @@ Commands:
   Green light ~15 s after the command, formation complete ~40–50 s after, breakoff at 1,500 m (~70 s).
 - `skyrecord join` · `skyrecord dock` · `skyrecord breakoff` (bloom now) · `skyrecord photo` (freeze-frame now) ·
   `skyrecord end` · `skyrecord stats` (JSON: phase, agl, docked, hits, ragdolls, canopies, wrapped, landed…).
+- Aliases: `thousandway`, `bigway` (= `skyrecord`).
 - Targets: `fly to skyrecord` / `target formation` home on the falling formation (moving target, aim height = the
   formation's altitude); `director watch skyrecord`.
 - State: `gca.json().features.skyrecord`; sounds `audio.skyrecord`.
@@ -13410,6 +13411,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1031 · 2026-12-17:** Integration health check: build and desktop + phone smoke green; the Thousand-Way aliases thousandway / bigway are now listed in the endpoint.
 
 - **v1030 · 2026-12-17:** New Sever wire (weapon wheel): FIRE cuts a tower along a slanted plane, the top holds a beat then slides off and falls; hold ALT to draw your own cut. Also God menu ▸ World ▸ Sever ▸ Cut the skyline, and Become ▸ Machines ▸ Wire Saw. Try: sever at nearest tilt 45
 
