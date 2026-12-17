@@ -1120,6 +1120,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pops in whole), traffic has no V01 `followPath` (our own steering), "into" ending does not trigger D03 collapse
   itself (the car / D01 impact does).
 
+- **T2-N14 Pocket planets** (feature `src/features/planetoid/`, name 'planetoid', ids ['T2-N14'], slot preVehicle,
+  `ctx.features.planetoid: PlanetApi`; config `PL` = CONFIG.features.planetoid, kinds table PLANETS: pebble R 250,
+  town R 600, twin R 400 + moon R 120 at 1.4 km). The planet floats at a FIXED remote spot (PL.ax/az = −15360, 30720,
+  multiples of 128), centre LOCAL y = 600 + R (every surface y > 0). `Planetoid.ts`: enter/leave = one G02 warp with
+  `beforeAnchor` (as flat worlds; foot/hero arrive `as: 'car'`), QueryOverride reused from flatworld/queries.ts
+  (heightAt = top of the sphere where the vertical hits it; when the FOCUS (player) is near the planet and below
+  C.y − 0.15 R it answers −1e4, far away = the top: arrivals), orbit assist (captured at 0.7–1.5 × circular speed when
+  > 12 m up or just off the orbit kicker; eases to circular + climbs to PL.orbit.alt; brake = retro burn), the moon
+  launcher (velocity from a shooting search over elevation × speed with both gravities), orbit line (1 Line),
+  parked fleet cars (spawnable `fleet.random` + the G06 handle's `setPose` = radial pose), `modeChanged` to a walker
+  → `control.become('car')` + toast, SECTION_RANK.world['Pocket planets'] = −2 while on a planet, the 🪐 chip opens
+  god World. `Planet.ts`: icosphere (subdiv per quality), 12 Voronoi plates by face centroid, each = surface + walls to
+  the centre (rock → magma colours, aGlow) + road ribbons (smooth driving surface, also in the collider) → one mesh +
+  one KINEMATIC body with a trimesh (FIX_INTERNAL_EDGES, plain fallback) at the centre; kickers = convex hulls on their
+  plate; lamps + houses merged per plate (houses: cuboid colliders on the plate body + D01 sphere destructibles,
+  destroyed = collider off + mesh rebuilt + D01 debris burst); lake water shell; Twin's moon (one kinematic body, 3
+  houses). `shape.ts`: surface radius = R + Σ seeded plane waves, flattened on roads (equator, meridians x = 0 / z = 0),
+  plaza (north pole) and lake. `mesh.ts`: ONE shared material (sharedMaterial 'planetoid.surface', vertex colours, flat)
+  with aGlow: > 0 seam glow × uSeam (lava), < 0 always-on emission (lamp heads, lit windows) + a SHADER CORE LIGHT
+  (uCorePos / uCoreI, lambert from the core) instead of a scene light. `Gravity.ts`: world gravity off through
+  `CONFIG.physics.gravityOff` (T2 hook in core Physics.step), forEachActiveRigidBody → one impulse per dynamic body
+  (g (R/r)², × gravityScale × G09 scale), tether drag beyond 3 km, ring tagging (≤ 64, flatten into `ringN`, drag,
+  re-entry trails on pooled dummies ≤ 8, small blast on a sudden stop). `Ring.ts`: 1500 (phone 600) instanced
+  tetrahedra on Kepler circles (matrices written by hand), seeded by every explosion / planeExplosion within 3 R.
+  `Crack.ts`: rumble → burst (plates drift, kinematic, decay 8 s, spin; core ball collider on; 12 seam buildings break;
+  flash + F02 airOnly shell + slowMo + bigMoment) → reform (ease-in 3 s) → slam (F02 shell, D01 'shake' rings,
+  hitStop). `MapView.ts` + **T2 hook `mapHooks.view`** in `ui/map/live.ts` / `MapRenderer.render`: the disc map.
+  `Sound.ts`: hum, rumble, crack, pull, slam, whoosh. **Shared Earth switch** `src/features/flatworld/earth.ts`:
+  `suspendEarth(ctx, on)` (saves Earth's hour + sky density on the first suspend, returns the hour on resume),
+  `registerOtherWorld` / `activeOtherWorld` / `dropOtherWorlds`: FlatWorld's `leave` / `restoreEarth` / `reset`
+  delegate to an active other world when flat is off (so `earth`, G02 teleports, Game's R and `leaveFlatWorld` work on
+  planets), and each world's warp drops the other with `dropForSwap()` (Earth stays suspended, the Earth pose carries
+  over). **Camera** (mine): `src/camera/UpFrame.ts` + `CameraRig.setUpFrame(owner, up|null, centre, pull)`: car views
+  run in a VIRTUAL frame (CarFrame rotates pos / quat / vel about the planet centre by `qi`, the rig writes
+  `q × pose` back in writeCamera before shake; `q` parallel-transported, eased 0.25 s; Occluder casts its ray in real
+  space, clampAboveGround is skipped, ChaseCam × `pull`; the death cinematic target goes virtual); planes /
+  characters get the horizon roll (applyTilt with −up). **T6 hook** `PlayerVehicle.setUp(v)` (air auto-level ray +
+  landing normal, upY for upside-down / Flip prompt; told T6). Tilt refuses on planets (set / globe / zone).
+  Smoke (v1039 code): `planet pebble` placed the car at (0, 1100, 0), no page errors (the shot caught the warp cover:
+  machine at 98 % CPU). Fragment `public/endpoint/features/T2-N14.md`, Codex T2-N14.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1242,6 +1283,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **N14 left**: walker / heroes on planets (asked T8 for `setUp?`; until then Become foot → car); plane assists and
+  PlaneRig compose with world up (only the horizon rolls); C03 ragdolls fall along −Y; the lake has no water physics
+  (`water()` answers null: a y-level water body on a sphere would reset cars); Twin's moon is static (a moving moon
+  would make landings a lottery); lamps have no colliders; D01 centres of planet buildings stay at rest while cracked;
+  the spec's ONE pooled point light is a shader core light (a global light would tax every material of the game);
+  G14's bookmark loader does not wait after a `planet` line; lava core has a collider but no burn effect.
 - **INVENT 2026-12-17 (3rd round)**: specs T2-N13 Petrify (F6, statues in 4 materials, shatter, Midas car), T2-N14
   Pocket planets (radial gravity via `CONFIG.physics.gravityOff` in my Physics hook + per-body impulses, shares a
   `suspendEarth` extracted from flatworld, CameraRig `setUpFrame`), T2-N15 Sky roads (done 2026-12-17). Queued:

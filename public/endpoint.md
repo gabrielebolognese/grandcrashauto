@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1050 · 2026-12-17
+Endpoint version: 1051 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13759,6 +13759,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1051 · 2026-12-17:** Pocket planets now glow at dusk: street lamps line every road and most house windows are lit. Try: Tab → World → Pocket planets → Townlet, then the map (N) for the planet view.
 
 - **v1050 · 2026-12-17:** Fixed the boot error about the plane D-pad ↑ (mayday radio vs space-dive warp): both now share the button, each only while it is live. The strip command's vegas alias is documented.
 

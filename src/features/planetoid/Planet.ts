@@ -132,6 +132,7 @@ export class Planet {
     this.surface(subdiv, soups, cols);
     this.roads(lvl, soups, cols);
     this.makeKickers(soups);
+    this.lamps(lvl, soups);
     this.town(rng, lvl);
     const mat = planetMaterial();
     const world = ctx.physics.world;
@@ -397,6 +398,42 @@ export class Planet {
     }
   }
 
+  /** Street lamps along the roads (alternating sides, every `step` m): a pole + a glowing head (aGlow < 0). */
+  private lamps(lvl: number, soups: Soup[]): void {
+    const S = this.shape;
+    const R = S.R;
+    const step = lvl === 2 ? 90 : 46;
+    const n = Math.max(12, Math.round((Math.PI * 2 * R) / step));
+    const pole = new THREE.Color(0x5a5f6e);
+    const head = new THREE.Color(0xffe0a0);
+    const off = (PL.roadW + 1.6) / R;
+    const up = new THREE.Vector3(), tan = new THREE.Vector3(), side = new THREE.Vector3(), ax = new THREE.Vector3();
+    const c = new THREE.Vector3(), hy = new THREE.Vector3(), hz = new THREE.Vector3(), hx = new THREE.Vector3();
+    for (let which = 0; which < 3; which++) {
+      for (let i = 0; i < n; i++) {
+        const t = ((i + 0.5 * which) / n) * Math.PI * 2;
+        Planet.circle(which, t, up, tan);
+        side.crossVectors(tan, up).normalize();
+        const sg = i & 1 ? 1 : -1;
+        up.addScaledVector(side, sg * off).normalize();
+        if (up.y > S.plazaCos - 0.005 && which > 0) continue;
+        if (S.lakeW(up.x, up.y, up.z) > 0) continue;
+        // not on another road (crossings), not on a kicker
+        let bad = Math.min(Math.abs(up.x), Math.abs(up.y), Math.abs(up.z)) < S.roadA * 0.9;
+        for (const k of this.kickers) if (k.up.dot(up) > Math.cos(28 / R)) bad = true;
+        if (bad) continue;
+        const r0 = S.r(up.x, up.y, up.z) - 0.3;
+        tan.addScaledVector(up, -tan.dot(up)).normalize();
+        ax.crossVectors(up, tan); // ax × up = tan (right-handed box)
+        c.copy(up).multiplyScalar(r0 + 3.2);
+        soups[this.plateOf(up.x, up.y, up.z)].box(c, hx.copy(ax).multiplyScalar(0.14), hy.copy(up).multiplyScalar(3.2), hz.copy(tan).multiplyScalar(0.14), pole);
+        // the head leans over the road
+        c.copy(up).multiplyScalar(r0 + 6.3).addScaledVector(side, -sg * 0.9);
+        soups[this.plateOf(up.x, up.y, up.z)].box(c, hx.copy(ax).multiplyScalar(0.5), hy.copy(up).multiplyScalar(0.18), hz.copy(tan).multiplyScalar(0.5), head, -1.6);
+      }
+    }
+  }
+
   /** Cross-section points of a road at circle param t (on the sphere of radius r). */
   private ribbonEnd(which: number, t: number, r: number, lanes: number[], out: THREE.Vector3[]): void {
     Planet.circle(which, t, _d, _t);
@@ -607,8 +644,12 @@ export class Planet {
     s.quad(p0, p3, p7, p4, wall); // -x
     // window bands on the front (slightly proud)
     const wc = new THREE.Color(0x3a4a6a);
+    const lit = new THREE.Color(0xffc978);
+    let k = Math.floor(Math.abs(b.c.x * 13.7 + b.c.z * 7.1 + b.c.y * 3.3)) | 0;
     for (let y0 = -hh + 1.2; y0 + 1.3 < hh - 0.4; y0 += 3.2) {
-      s.quad(v(-hw * 0.8, y0, hd + 0.05), v(hw * 0.8, y0, hd + 0.05), v(hw * 0.8, y0 + 1.3, hd + 0.05), v(-hw * 0.8, y0 + 1.3, hd + 0.05), wc);
+      k = (Math.imul(k + 1, 2654435761) >>> 0) % 1000;
+      const on = k < 560; // dusk: most windows are lit
+      s.quad(v(-hw * 0.8, y0, hd + 0.05), v(hw * 0.8, y0, hd + 0.05), v(hw * 0.8, y0 + 1.3, hd + 0.05), v(-hw * 0.8, y0 + 1.3, hd + 0.05), on ? lit : wc, on ? -1.1 : 0);
     }
     if (b.pitched) {
       const rise = Math.min(hw, hd) * 0.7;

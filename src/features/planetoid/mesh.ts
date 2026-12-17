@@ -46,7 +46,9 @@ export function planetMaterial(): THREE.MeshStandardMaterial {
           `#include <emissivemap_fragment>
           {
             float flick = 0.82 + 0.18 * sin(uPlTime * 7.0 + vPlW.x * 0.11 + vPlW.z * 0.07);
-            totalEmissiveRadiance += uLava * (vGlow * vGlow * uSeam * 2.6 * flick);
+            // aGlow < 0 = a lamp / lit window (always on, its own colour); > 0 = seam glow (lava, ramps with uSeam)
+            if (vGlow < 0.0) totalEmissiveRadiance += diffuseColor.rgb * (-vGlow);
+            else totalEmissiveRadiance += uLava * (vGlow * vGlow * uSeam * 2.6 * flick);
             if (uCoreI > 0.0) {
               vec3 toC = uCorePos - vPlW;
               float d = length(toC);
@@ -58,7 +60,7 @@ export function planetMaterial(): THREE.MeshStandardMaterial {
           }`,
         );
     };
-    m.customProgramCacheKey = () => 'planetoid.surface.v1';
+    m.customProgramCacheKey = () => 'planetoid.surface.v2';
     return m;
   });
 }
@@ -109,9 +111,22 @@ export class Soup {
     this.vert(c.x, c.y, c.z, col, gc);
   }
 
-  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, col: THREE.Color): void {
-    this.tri(a, b, c, col);
-    this.tri(a, c, d, col);
+  quad(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, col: THREE.Color, glow = 0): void {
+    this.tri(a, b, c, col, glow, glow, glow);
+    this.tri(a, c, d, col, glow, glow, glow);
+  }
+
+  /** A box: centre + half-axis vectors (right-handed: ax × ay = az), outward faces. */
+  box(c: THREE.Vector3, ax: THREE.Vector3, ay: THREE.Vector3, az: THREE.Vector3, col: THREE.Color, glow = 0): void {
+    const P: THREE.Vector3[] = [];
+    for (const [sx, sy, sz] of BOX_SIGNS) P.push(c.clone().addScaledVector(ax, sx).addScaledVector(ay, sy).addScaledVector(az, sz));
+    const [p0, p1, p2, p3, p4, p5, p6, p7] = P;
+    this.quad(p3, p2, p6, p7, col, glow);
+    this.quad(p1, p0, p4, p5, col, glow);
+    this.quad(p2, p1, p5, p6, col, glow);
+    this.quad(p0, p3, p7, p4, col, glow);
+    this.quad(p7, p6, p5, p4, col, glow);
+    this.quad(p0, p1, p2, p3, col, glow);
   }
 
   geometry(): THREE.BufferGeometry {
@@ -124,6 +139,8 @@ export class Soup {
     return g;
   }
 }
+
+const BOX_SIGNS: [number, number, number][] = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]];
 
 /** Indexed collider mesh builder (positions relative to the body). */
 export class ColMesh {
