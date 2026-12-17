@@ -9,11 +9,18 @@ import { CraneCab } from './CraneCab';
 import { CrawlerCrane, type CrawlerGeos } from './CrawlerCrane';
 import { CraneDraw } from './Draw';
 import { CRANES } from './config';
-import { crawlerBaseGeo, crawlerBoomGeo, crawlerHouseGeo } from './geo';
+import { blockGeo, bundleGeo, crawlerBaseGeo, crawlerBoomGeo, crawlerHouseGeo, footingGeo, mastSegGeo, towerTopGeo, trolleyGeo } from './geo';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { BodyInterpolator, G, groups } from '../../core/Physics';
+import { thudSound } from '../absurd/sound';
+import { TowerCrane, type Load, type TowerGeos } from './TowerCrane';
 import type { CraneKind, CraneSiteInfo, CraneSiteSpec, ICranes } from './types';
 
 const _o = new THREE.Object3D();
 const _f = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const _rt = { x: 0, y: 0, z: 0 };
+const _lp = new THREE.Vector3();
 
 /**
  * Y06 · Wrecking-ball cranes (feature `cranes`, slot postCamera: the cab writes the camera after the rig). Owns every
@@ -30,6 +37,11 @@ export class CraneSystem implements FeatureSystem, ICranes {
   private simT = 0;
   private offs: (() => void)[] = [];
   private crawlerGeos: CrawlerGeos | null = null;
+  private towerGeos: TowerGeos | null = null;
+  /** Site loads (blocks, bundles) and released loads being watched for their landing. */
+  readonly loads: Load[] = [];
+  private readonly drops: Load[] = [];
+  carKills = 0;
   readonly siteList: CraneSiteInfo[] = [];
   cuts = 0;
   bestFlight = 0;
@@ -78,6 +90,128 @@ export class CraneSystem implements FeatureSystem, ICranes {
     return (this.crawlerGeos ??= { base: crawlerBaseGeo(), house: crawlerHouseGeo(), boom: crawlerBoomGeo(CRANES.crawler.boomLen), mat: libMaterial('vc.flat', this.ctx) });
   }
 
+  private geosTower(): TowerGeos {
+    const T = CRANES.tower;
+    return (this.towerGeos ??= {
+      seg: mastSegGeo(T.mastH / T.segs), top: towerTopGeo(T.jib, T.counterJib), trolley: trolleyGeo(), footing: footingGeo(),
+      block: blockGeo(), bundle: bundleGeo(), mat: libMaterial('vc.flat', this.ctx),
+    });
+  }
+
+  // ─────────────────────────────── loads ───────────────────────────────
+  makeLoad(kind: 'block' | 'bundle', x: number, y: number, z: number, yaw: number): Load | null {
+    const T = CRANES.tower;
+    if (this.loads.length >= 10) {
+      const old = this.loads.findIndex((l) => !this.onHook(l));
+      if (old < 0) return null;
+      this.dropLoad(old);
+    }
+    const g = this.geosTower();
+    const world = this.ctx.physics.world;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCanSleep(true).setCcdEnabled(true).setAdditionalSolverIterations(2),
+    );
+    const block = kind === 'block';
+    const c = world.createCollider(
+      (block ? RAPIER.ColliderDesc.cuboid(1.2, 0.8, 0.8) : RAPIER.ColliderDesc.cuboid(0.7, 0.45, 4))
+        .setMass(block ? T.blockMass : T.bundleMass).setFriction(0.7).setCollisionGroups(groups(G.DEBRIS, G.ALL)),
+      body,
+    );
+    this.ctx.physics.tag(c, { kind: 'debris', material: block ? 'concrete' : 'metal', data: { cranes: kind } });
+    const mesh = new THREE.Mesh(block ? g.block : g.bundle, g.mat);
+    mesh.name = `cranes.${kind}`;
+    mesh.userData.owner = 'cranes';
+    mesh.castShadow = true;
+    mesh.position.set(x, y, z);
+    mesh.quaternion.copy(q);
+    this.ctx.engine.scene.add(mesh);
+    const interp = new BodyInterpolator();
+    interp.reset(body);
+    const l: Load = { kind, body, mesh, fleet: null, interp, top: block ? 0.8 : 0.45, dropT: 0, prevVy: 0, fallFrom: 0 };
+    this.loads.push(l);
+    return l;
+  }
+
+  private onHook(l: Load): boolean {
+    for (const c of this.cranes) if (c instanceof TowerCrane && c.load === l) return true;
+    return false;
+  }
+
+  loadsNear(x: number, y: number, z: number, r: number): Load | null {
+    let best: Load | null = null;
+    let bd = r * r;
+    for (const l of this.loads) {
+      if (this.onHook(l)) continue;
+      const t = l.body.translation(_rt);
+      const d = (t.x - x) ** 2 + (t.y - y) ** 2 + (t.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+
+  private dropLoad(i: number): void {
+    const l = this.loads[i];
+    this.loads.splice(i, 1);
+    const j = this.drops.indexOf(l);
+    if (j >= 0) this.drops.splice(j, 1);
+    if (this.ctx.physics.world.getRigidBody(l.body.handle)) this.ctx.physics.removeBody(l.body);
+    l.mesh?.removeFromParent();
+  }
+
+  dropped(l: Load): void {
+    if (!this.drops.includes(l)) this.drops.push(l);
+  }
+
+  /** Released loads: a hard landing (fell ≥ ~25 m) crushes what is under it; a car blows up. */
+  private watchDrops(dt: number): void {
+    const T = CRANES.tower;
+    const world = this.ctx.physics.world;
+    for (let i = this.loads.length - 1; i >= 0; i--) if (!world.getRigidBody(this.loads[i].body.handle)) this.dropLoad(i);
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const l = this.drops[i];
+      if (!world.getRigidBody(l.body.handle) || (l.fleet && !l.fleet.alive) || (l.dropT -= dt) <= 0) {
+        this.drops.splice(i, 1);
+        continue;
+      }
+      const vy = l.body.linvel(_rv).y;
+      if (l.prevVy < -T.dropKill && vy - l.prevVy > 8) {
+        this.drops.splice(i, 1);
+        this.landed(l, -l.prevVy);
+        continue;
+      }
+      l.prevVy = vy;
+    }
+  }
+
+  private landed(l: Load, speed: number): void {
+    const ctx = this.ctx;
+    const t = l.body.translation(_rt);
+    const at = _lp.set(t.x, t.y, t.z);
+    const mt = l.body.mass() / 1000;
+    if (l.fleet) {
+      this.carKills++;
+      try {
+        l.fleet.explode();
+      } catch {
+        /* fleet */
+      }
+    }
+    try {
+      ctx.damage?.apply({ position: at, radius: l.kind === 'bundle' ? 5 : 4, impulse: Math.min(200, speed * Math.sqrt(Math.max(0.5, mt)) * 1.4), kind: 'crush', source: 'cranes.drop', sourceRef: l, noDedupe: true });
+    } catch {
+      /* damage optional */
+    }
+    ctx.fx.dust(at, 2.6, 0xd9d2c5);
+    thudSound(ctx, 1);
+    const d = ctx.engine.camera.position.distanceTo(at);
+    if (d < 150) ctx.cameraRig.shake(Math.min(1, speed / 30) * (1 - d / 150), 0.5);
+    ctx.events.emit('bigMoment', { position: at.clone(), score: 1.4, kind: 'craneDrop', radius: 15 });
+  }
+
   // ─────────────────────────────── cranes ───────────────────────────────
   spawn(kind: CraneKind, x: number, z: number, yaw: number, site = -1): Crane | null {
     // standalone cranes: at most 3 of each kind (the oldest one not operated goes)
@@ -87,6 +221,7 @@ export class CraneSystem implements FeatureSystem, ICranes {
     }
     let c: Crane | null = null;
     if (kind === 'crawler') c = new CrawlerCrane(this.ctx, this.nextId++, site, x, z, yaw, (b) => this.addFree(b), this.geosCrawler());
+    else c = new TowerCrane(this.ctx, this.nextId++, site, x, z, yaw, this, this.geosTower());
     if (!c) return null;
     this.cranes.push(c);
     return c;
@@ -179,11 +314,13 @@ export class CraneSystem implements FeatureSystem, ICranes {
       }
       if (b.flight > this.bestFlight) this.bestFlight = b.flight;
     }
+    this.watchDrops(dt);
   }
 
   postStep(): void {
     for (const c of this.cranes) c.postStep();
     for (const b of this.free) b.postStep();
+    for (const l of this.loads) l.interp?.capture(l.body);
   }
 
   update(dt: number, alpha: number): void {
@@ -195,6 +332,7 @@ export class CraneSystem implements FeatureSystem, ICranes {
       b.sync(alpha, _o);
       d.ball(b.pos, b.quat, b.R);
     }
+    for (const l of this.loads) if (l.mesh && l.interp) l.interp.apply(l.mesh, alpha);
     d.end();
     this.cab.update(this.ctx.engine.realDt);
   }
@@ -204,7 +342,11 @@ export class CraneSystem implements FeatureSystem, ICranes {
     this.offs.length = 0;
     for (const c of this.cranes.slice()) this.removeCrane(c);
     this.clearFree();
+    while (this.loads.length) this.dropLoad(this.loads.length - 1);
     this.draw.dispose();
+    const t = this.towerGeos;
+    if (t) for (const x of [t.seg, t.top, t.trolley, t.footing, t.block, t.bundle]) x.dispose();
+    this.towerGeos = null;
     const g = this.crawlerGeos;
     if (g) for (const x of [g.base, g.house, g.boom]) x.dispose();
     this.crawlerGeos = null;

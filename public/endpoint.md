@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 735 · 2026-12-17
+Endpoint version: 736 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9471,6 +9471,12 @@ Tab ▸ Become ▸ Machines (Crawler crane / Tower crane) or spawn them (Spawn �
   (8 km/h, A/D steer; let go 1.5 s to work the boom again). Ball hits: D01 impact = closing speed × √6 (punches on
   through what it broke: facades crumble chunk by chunk, D02 floors fail), glass, dust, sparks, camera shake.
   Wreck the crane (X, or 1,500 hp of damage): the boom crashes down and crushes what is under it.
+- **Tower crane "Skyhook T-60"**: a 60 m lattice mast (12 segments, a D03 column: a plane, a rocket or X through
+  it fells everything above, the 50 m jib swings round as it falls and crushes what it lands on), jib 50 m,
+  counter-jib with 20 t of counterweight, a trolley and a 1.2 t hook (0–58 m drop). A/D slew (10°/s), W/S trolley
+  out / in (2 m/s), Space / Ctrl hook up / down (3 m/s). **V hooks what is within 4 m of the hook** (any fleet car, a
+  concrete block, a beam bundle: 3 m slings) **and V again releases it**: a load landing faster than 22 m/s (a ~25 m
+  fall) crushes what is under it, a car explodes.
 - The camera orbits the crane and turns with the house (drag / right stick to look round): the default view looks
   along the boom, so pumping swings the ball toward what the boom points at.
 - Phone: stick = slew / boom, UP / DOWN = cable, PUMP (hold), CUT. Pad: left stick, UP / DOWN, BOOST, SPECIAL2.
@@ -9481,10 +9487,18 @@ Commands (`crane …`, alias `cranes`):
 - `crane aim tallest|nearest|ahead|X Z` — slew toward the building (tallest within the boom's reach), set the boom so
   the tip sits ~6 m short of its facade and the cable so the ball hangs at a third of its height.
 - `crane swing S` — pump for S seconds (e.g. `crane swing 8`). `crane cable 30` — cable length (8–35 m).
+- `crane tower` — become the nearest tower crane (else one spawned ahead). `crane lift car|block|bundle` — tower: the
+  nearest fleet car within 45 m of the trolley (else a new sedan), or a block / bundle, is put under the hook, hooked
+  and hoisted to the top at 9 m/s (≈ 6 s). `crane drop` — release it. `crane aim X Z` also works for the tower (slew +
+  trolley out to that point).
 - `crane cut` — cut the cable. `crane restore` — cranes back as new (also `damage restore`).
 - `crane stats` — JSON: `speed` (ball m/s now), `swing` (top speed since the last `crane swing`), `hits`, `cable`,
   `boomDeg`, `cuts`, `flight` (m travelled by the farthest cut ball). `crane exit` — climb out (back to the car).
 - Agent state: `gca.json().features.cranes`.
+
+Second scene: `crane tower; crane lift car; wait 7; cam orbit; crane drop; wait 4` — a car hoisted ~55 m on slings,
+released, exploding on the street. Third: `crane tower; wait 1; spawn plane.jumbo` aimed at the mast (or `crane
+tower` then X): the mast buckles and the jib comes down.
 
 Filmable scene: `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5` — the ball
 pumps into a huge swing, smashes into the facade, then flies free in slow motion and rolls down the street.
@@ -9775,6 +9789,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v736 · 2026-12-17:** Tower crane: Tab ▸ Become ▸ Machines ▸ Tower crane (or 'crane tower'). V hooks a car within 4 m of the hook and V again drops it; try 'crane tower; crane lift car; wait 7; crane drop'. Its 60 m mast is a collapsible column: X or a plane fells it.
 
 - **v735 · 2026-12-17:** Hand of God: hold grab with the palm over a building (or 'hand grab crown') and the fist twists its top floors off for you to throw; a clap now crushes cars into metal balls, and the clouds part over the arm.
 

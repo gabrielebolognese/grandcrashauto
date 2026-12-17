@@ -335,3 +335,12 @@ export function cabinGeo(): THREE.BufferGeometry {
   g.box(1.2, 0.08, 1.2, 3.5, 2.7, -1.4, COL.grey);
   return g.build();
 }
+
+/** Tower crane footing: a concrete pad with a fixing-angle base and ballast blocks (origin: ground centre). */
+export function footingGeo(): THREE.BufferGeometry {
+  const g = new Geo();
+  g.box(7, 1.0, 7, 0, 0.5, 0, COL.concrete);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.box(2.2, 1.2, 2.2, sx * 2.3, 1.6, sz * 2.3, COL.concrete);
+  g.box(2.8, 0.5, 2.8, 0, 1.25, 0, COL.red);
+  return g.build();
+}
