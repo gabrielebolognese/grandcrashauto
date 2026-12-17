@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 919 · 2026-12-17
+Endpoint version: 920 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9322,6 +9322,37 @@ Become ▸ **Human cannonball** puts you in the nearest cannon. Targets: `target
 
 Aliases: `bigtop` = `circus`.
 
+### T8-N05 · Technicolor (paint mode, paint weapons, colour festival, rainbow nuke)
+
+A god switch that turns destruction into a painting. With **Paint mode** on, every explosion in the game (car, missile,
+bomb, meteor, ki blast, plane crash: anything that goes off) still destroys, but it also **splatters thick paint** over
+everything in its radius: a big splat on the ground (it hugs slopes, crater bowls and roofs), 3–8 smaller satellite
+splats around it, splats on the building walls it reaches with **drips that run down over ~3 s**, floating slicks on
+water, splashes on your car, and everyone standing in it gets painted too. Each blast picks a palette colour; layered
+blasts read as layered paint. Splats live until the ring buffer recycles them (4096 on desktop, 1024 on phones; the
+oldest fade out), rain slowly washes them off, a D01 world restore clears them.
+
+- **Palettes**: Pastel (the game's own coral / peach / mint / aqua / lilac / butter / sky / cream), **Neon UV** (hot
+  pink, acid green, electric blue, orange, violet: glows like black-light paint at night), Primary, Monochrome ink
+  (black splats with a white rim: comic-book look), Random (any hue).
+- **Rainbow nuke**: in paint mode a nuke-tier blast paints 7 concentric rainbow rings on the ground, red at 3 km
+  inward to violet at ground zero.
+- **Wash the world**: a wave from the camera outward fades every splat (~4 s).
+
+Commands:
+- `paint on` / `paint off` / `paint toggle`
+- `paint palette pastel|uv|primary|ink|random`
+- `paint here [radius] [colour]` · a splat at the crosshair (default r 14; colours red coral orange yellow green mint
+  aqua blue sky lilac violet pink white black, or a hex like `ff2fa8`). Works with paint mode off.
+- `paint wash` · `paint clear` · `paint nuke [here]` (the rainbow rings alone, 600 m ahead) · `paint stats`
+- State: `gca.json().features.technicolor` = `{ on, palette, splats, cap, painted, total, washing }`
+
+God menu: World ▸ Paint (Paint mode toggle, Palette, Wash the world, Splat at the crosshair).
+
+Filmable scene (20 s): `paint on; paint palette pastel; teleport downtown; airstrike carpet downtown; wait 3; cam director; wait 12`
+(the grid blooms block by block). Night version: `night; paint on; paint palette uv; blast medium ahead 40; wait 1;
+blast medium ahead 70; wait 1; blast huge ahead 160; wait 6`.
+
 ### T8-N06 · Exodus
 
 A disaster movie on demand. **Evacuate** and the start city (or the town you're in, or a circle round you) does what
@@ -12117,6 +12148,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v920 · 2026-12-17:** Every explosion can now splatter paint over the world (ground, walls with drips, water slicks, your car, people). Turn it on in God menu (Tab) ▸ World ▸ Paint, pick a palette (Neon UV glows at night), or try `paint on; paint here`.
 
 - **v919 · 2026-12-17:** Spawned frozen ponds are now raised ponds in a snow berm with dark water showing through every hole (2.4 m deep, the under-ice camera works) and a hockey rink in the middle. Try Spawn ▸ Props ▸ Frozen pond, then blow a hole in it.
 

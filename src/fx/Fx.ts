@@ -21,6 +21,7 @@ import { BLAST } from './blast/config';
 import type { BlastHandle, BlastOpts } from './blast/types';
 import { WaterImpacts } from './water/impact';
 import { FarPlumes, type PlumeInfo, type PlumeOpts } from './FarPlumes';
+import { PaintLayer } from './paint/PaintLayer';
 import { AeroFx } from './AeroFx';
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './water/types';
 
@@ -108,6 +109,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   private far: FarPlumes | null = null;
   /** F15 contrails, smoke trails, vortices, vapour cones, boom rings (driven by src/features/aerofx). */
   private aeroFx: AeroFx | null = null;
+  /** T8-N05 paint layer (splats). */
+  private paintLayer: PaintLayer | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -166,6 +169,13 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     } catch (err) {
       reportError('[fx] far plumes init failed', err);
       this.far = null;
+    }
+    try {
+      this.paintLayer = new PaintLayer(ctx);
+      this.paintLayer.init();
+    } catch (err) {
+      reportError('[fx] paint layer init failed', err);
+      this.paintLayer = null;
     }
     try {
       this.aeroFx = new AeroFx(ctx);
@@ -347,6 +357,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.far = null;
     this.aeroFx?.dispose();
     this.aeroFx = null;
+    this.paintLayer?.dispose();
+    this.paintLayer = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -369,6 +381,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       this.aeroFx?.update(dt);
     } catch (err) {
       reportError('[fx] aero fx failed', err);
+    }
+    try {
+      this.paintLayer?.update(dt);
+    } catch (err) {
+      reportError('[fx] paint layer failed', err);
     }
     if (!this.ok) {
       this.time += dt;
@@ -645,6 +662,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   get farPlumes(): FarPlumes | null {
     return this.far;
+  }
+
+  /** T8-N05: the paint layer. */
+  get paint(): PaintLayer | null {
+    return this.paintLayer;
   }
 
   /** F15: contrails / smoke trails / vortices / vapour cones / boom rings (null if it failed to start). */

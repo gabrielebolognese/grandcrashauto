@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { PlumeInfo, PlumeKind, PlumeOpts } from './FarPlumes';
+import type { PaintLayer } from './paint/PaintLayer';
 
 /**
  * Small public fx extras (T8): the pooled-light borrow API and the extinguish event.
@@ -33,6 +34,8 @@ declare module '../game/contracts' {
     clearPlumes?(): number;
     /** F10 · the live far plumes (ABSOLUTE x / z; a fresh array: not for per-frame use). */
     readonly plumes?: readonly PlumeInfo[];
+    /** T8-N05 · the paint layer (splats on the world, the player's car, people). Null until fx init. */
+    readonly paint?: PaintLayer | null;
     borrowLight?(x: number, y: number, z: number, intensity: number, r: number, g: number, b: number, distance: number): boolean;
   }
 }

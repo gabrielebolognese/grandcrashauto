@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import { NUM_BONES, PIVOTS } from './rig';
 import { EXT_PART_BASE } from './model';
+import { PEOPLE_PAINT, PEOPLE_PAINT_GLSL } from '../fx/paint/people';
 
 /**
  * Instanced GPU skinning: MeshStandardMaterial (and a depth material for optional shadow casting) patched via
@@ -34,6 +35,7 @@ attribute vec4 iAnimB;
 attribute vec4 iCol0;
 attribute vec4 iCol1;
 attribute vec4 iExtra;
+${PEOPLE_PAINT_GLSL}
 varying vec3 vNpcColor;
 varying float vNpcFade;
 varying float vNpcRough;
@@ -432,6 +434,8 @@ void npcColor() {
     vNpcEmit *= 1.0 + npcCFilm * (0.8 + pop);
   }
 #endif
+  // T8-N05: fresh paint from a nearby splat (GPU list, every person in it)
+  c = npcPaintTint(c, position);
   // soot (C01): darken skin and clothes toward #2a2622 by up to 60 %, matte
   float soot = npcSoot;
   c = mix(c, vec3(0.165, 0.149, 0.133), soot * 0.6);
@@ -533,7 +537,7 @@ export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = 
   if (statik && crowd) defines.NPC_CROWD = '';
   mat.defines = defines;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, PEOPLE_PAINT);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + PARS)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal; vec3 npcP; npcSkin(npcP, objectNormal); npcColor();')
@@ -548,7 +552,7 @@ export function makeNpcMaterial(uniforms: NpcUniforms, rigid: boolean, statik = 
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vNpcColor * vNpcEmit * (0.25 + 1.4 * uNight) + vNpcGlow;\n' + XRAY_RIM,
       );
   };
-  mat.customProgramCacheKey = () => `npc-skin-v4-${rigid ? 'r' : 's'}${statik ? '-static' : ''}${statik && crowd ? '-c04' : ''}`;
+  mat.customProgramCacheKey = () => `npc-skin-v5-${rigid ? 'r' : 's'}${statik ? '-static' : ''}${statik && crowd ? '-c04' : ''}`;
   return mat;
 }
 

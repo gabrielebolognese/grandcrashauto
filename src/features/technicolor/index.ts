@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { playerPose } from '../../game/coreCommands';
+import { G, groups } from '../../core/Physics';
+import { NAMED, PALETTE_IDS, PALETTE_NAMES, RAINBOW, type PaletteId } from '../../fx/paint/palettes';
+import { PaintMode } from './PaintMode';
+import { TECH } from './config';
+import { Extras } from './Extras';
+
+/**
+ * T8-N05 · Technicolor (feature 'technicolor', slot fx): Paint mode (every blast paints the world; the paint layer is
+ * `ctx.fx.paint`, src/fx/paint), five palettes, the wash, the rainbow nuke, paint weapons, powder, the colour festival
+ * and powder balloons (Extras). `ctx.features.technicolor` = TechnicolorApi.
+ */
+const NAME = 'technicolor';
+
+export interface TechnicolorApi {
+  readonly on: boolean;
+  readonly palette: PaletteId;
+  setOn(on: boolean): void;
+  setPalette(p: string): boolean;
+  /** A colour of the active palette. */
+  pick(): number;
+  /** Paint a blast-style splat at a LOCAL point (works with paint mode off). */
+  splat(x: number, y: number, z: number, r: number, color?: number): void;
+  wash(): void;
+  rainbowNuke(x: number, y: number, z: number): void;
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    technicolor: TechnicolorApi;
+  }
+}
+
+interface Saved {
+  on: boolean;
+  palette: PaletteId;
+}
+
+const _c = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _o = new THREE.Vector3();
+
+export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
+  readonly name = NAME;
+  readonly mode: PaintMode;
+  readonly extras: Extras;
+  private save: { data: Saved; update(fn: (d: Saved) => void): void } | null = null;
+  /** Rainbow nuke ring painting in progress (sliced). */
+  private nuke: { x: number; y: number; z: number; ring: number; k: number; n: number; r: number; R: number } | null = null;
+
+  constructor(private ctx: GameContext) {
+    this.mode = new PaintMode(ctx);
+    this.extras = new Extras(ctx, this);
+    this.mode.onNuke = (x, y, z) => this.rainbowNuke(x, y, z);
+  }
+
+  init(): void {
+    this.save = this.ctx.save.feature<Saved>(NAME, { on: false, palette: 'pastel' });
+    this.mode.on = !!this.save.data.on;
+    this.mode.setPalette(this.save.data.palette ?? 'pastel');
+    this.mode.init();
+    this.extras.init();
+    this.ctx.events.on('originShift', (e) => {
+      if (!this.nuke) return;
+      this.nuke.x -= e.delta.x;
+      this.nuke.z -= e.delta.z;
+    });
+  }
+
+  get on(): boolean {
+    return this.mode.on;
+  }
+
+  get palette(): PaletteId {
+    return this.mode.palette;
+  }
+
+  setOn(on: boolean): void {
+    this.mode.on = on;
+    this.save?.update((d) => (d.on = on));
+    this.ctx.events.emit('toast', { text: on ? `🎨 Paint mode ON (${PALETTE_NAMES[this.mode.palette]}): every blast paints the world` : '🎨 Paint mode off (the paint stays)' });
+  }
+
+  setPalette(p: string): boolean {
+    if (!this.mode.setPalette(p)) return false;
+    this.save?.update((d) => (d.palette = this.mode.palette));
+    return true;
+  }
+
+  pick(): number {
+    return this.mode.pick();
+  }
+
+  splat(x: number, y: number, z: number, r: number, color?: number): void {
+    this.mode.splatAt(x, y, z, r, color ?? this.mode.pick());
+  }
+
+  wash(): void {
+    this.ctx.fx.paint?.wash();
+    this.extras.wash();
+    this.ctx.events.emit('toast', { text: '🌊 Washing the world…' });
+  }
+
+  /** The rainbow nuke: 7 concentric ring splats (red outside → violet at ground zero), painted over ~1.5 s. */
+  rainbowNuke(x: number, y: number, z: number): void {
+    const N = TECH.nuke;
+    this.nuke = { x, y, z, ring: 0, k: 0, n: 0, r: 0, R: 0 };
+    this.startRing();
+    this.ctx.fx.paint?.people(x, y, z, N.outer, RAINBOW[3]);
+    this.extras.rainbowMushroom(x, y, z);
+  }
+
+  private startRing(): void {
+    const nk = this.nuke;
+    if (!nk) return;
+    const N = TECH.nuke;
+    const rings = Math.max(2, N.rings);
+    // outside first (drawn first = under the inner ones)
+    const f = 1 - nk.ring / (rings - 1);
+    nk.R = N.inner + (N.outer - N.inner) * f;
+    nk.r = ((N.outer - N.inner) / (rings - 1)) * 0.75;
+    nk.n = THREE.MathUtils.clamp(Math.round((2 * Math.PI * nk.R) / (nk.r * 1.15)), 10, 64);
+    nk.k = 0;
+  }
+
+  private stepNuke(): void {
+    const nk = this.nuke;
+    const L = this.ctx.fx.paint;
+    if (!nk || !L) return;
+    const rings = Math.max(2, TECH.nuke.rings);
+    let budget = 24;
+    while (budget-- > 0 && this.nuke) {
+      if (nk.k >= nk.n) {
+        nk.ring++;
+        if (nk.ring >= rings) {
+          // ground zero: a violet bloom
+          L.ground(nk.x, nk.y + 50, nk.z, TECH.nuke.inner * 0.9, RAINBOW[RAINBOW.length - 1], 1, 'ring', false);
+          this.nuke = null;
+          return;
+        }
+        this.startRing();
+        continue;
+      }
+      const a = (nk.k / nk.n) * Math.PI * 2 + nk.ring * 0.37;
+      const col = RAINBOW[Math.min(RAINBOW.length - 1, Math.round((nk.ring / (rings - 1)) * (RAINBOW.length - 1)))];
+      const px = nk.x + Math.cos(a) * nk.R, pz = nk.z + Math.sin(a) * nk.R;
+      L.ground(px, nk.y + 400, pz, nk.r, col, this.mode.palette === 'uv' ? 1 : 0, 'ring', false);
+      nk.k++;
+    }
+  }
+
+  update(dt: number): void {
+    this.mode.update(dt);
+    if (this.nuke) this.stepNuke();
+    this.extras.update(dt);
+  }
+
+  uiUpdate(realDt: number): void {
+    this.extras.uiUpdate(realDt);
+  }
+
+  dispose(): void {
+    this.mode.dispose();
+    this.extras.dispose();
+  }
+}
+
+let sys: TechnicolorSystem | null = null;
+let liveCtx: GameContext | null = null;
+registerFeature({
+  name: NAME, ids: [], slot: 'fx',
+  create: (ctx) => {
+    liveCtx = ctx;
+    sys = new TechnicolorSystem(ctx);
+    ctx.features.technicolor = sys;
+    return sys;
+  },
+});
+
+// ── where "here" is: the crosshair (camera ray onto the world), else 25 m ahead of you ──
+export function crosshairPoint(ctx: GameContext, out: THREE.Vector3, max = 600): boolean {
+  const cam = ctx.engine.camera;
+  _o.copy(cam.position);
+  cam.getWorldDirection(_d);
+  const hit = ctx.physics.raycast(_o, _d, max, groups(G.ALL, G.WORLD));
+  if (hit) {
+    out.copy(_o).addScaledVector(_d, hit.toi);
+    return true;
+  }
+  // march onto the ground
+  for (let t = 4; t < max; t *= 1.25) {
+    _c.copy(_o).addScaledVector(_d, t);
+    const gy = ctx.world.groundHeightAt(_c.x, _c.z);
+    if (_c.y <= gy) {
+      out.set(_c.x, gy, _c.z);
+      return true;
+    }
+  }
+  const me = playerPose(ctx);
+  out.copy(me.position).addScaledVector(me.forward, 25);
+  out.y = ctx.world.groundHeightAt(out.x, out.z);
+  return false;
+}
+
+function parseColor(w: string | undefined): number | null {
+  if (!w) return null;
+  const k = w.toLowerCase().replace('#', '');
+  if (NAMED[k] !== undefined) return NAMED[k];
+  if (/^[0-9a-f]{6}$/.test(k)) return parseInt(k, 16);
+  return null;
+}
+
+const DOC =
+  'paint on|off · paint palette <pastel|uv|primary|ink|random> · paint here [radius] [colour] (a splat at the crosshair; colours: ' +
+  'red coral orange yellow green mint aqua blue sky lilac violet pink white black or a hex) · paint wash (a rain wave clears it all) · ' +
+  'paint clear · paint nuke [here] (the rainbow rings without the bomb) · paint stats';
+
+const _p = new THREE.Vector3();
+
+function command(args: string[], _raw: string, ctx: GameContext): string {
+  const s = sys;
+  const L = ctx.fx.paint;
+  if (!s || !L) return 'error: the paint layer is not ready';
+  const w = args.map((a) => a.toLowerCase());
+  if (!w.length) return `${DOC}\nnow: ${s.on ? 'ON' : 'off'}, palette ${s.palette}, ${L.live}/${L.capacity} splats`;
+  switch (w[0]) {
+    case 'on':
+    case 'off':
+      s.setOn(w[0] === 'on');
+      return `paint mode ${w[0]} (palette ${s.palette})`;
+    case 'toggle':
+      s.setOn(!s.on);
+      return `paint mode ${s.on ? 'on' : 'off'}`;
+    case 'palette': {
+      const p = w[1] === 'neon' ? 'uv' : w[1] === 'mono' || w[1] === 'monochrome' ? 'ink' : w[1];
+      if (!p || !s.setPalette(p)) return `error: paint palette ${PALETTE_IDS.join('|')}`;
+      return `palette ${PALETTE_NAMES[s.palette]}${s.palette === 'uv' ? ' (glows at night: try `night`)' : ''}`;
+    }
+    case 'here':
+    case 'at': {
+      const num = parseFloat(w[1] ?? '');
+      const r = Number.isFinite(num) ? THREE.MathUtils.clamp(num, 0.5, 400) : 14;
+      const col = parseColor(Number.isFinite(num) ? w[2] : w[1]) ?? s.pick();
+      const hit = crosshairPoint(ctx, _p);
+      s.splat(_p.x, _p.y + 0.5, _p.z, r, col);
+      return `paint r ${Math.round(r)} m #${col.toString(16).padStart(6, '0')} ${hit ? 'at the crosshair' : '25 m ahead'}`;
+    }
+    case 'wash':
+      s.wash();
+      return `washing ${L.live} splats away (a wave from the camera outward, ~4 s)`;
+    case 'clear':
+      L.clear();
+      return 'paint cleared';
+    case 'nuke': {
+      const me = playerPose(ctx);
+      if (w[1] === 'here') _p.copy(me.position);
+      else _p.copy(me.position).addScaledVector(me.forward, 600);
+      _p.y = ctx.world.groundHeightAt(_p.x, _p.z);
+      s.rainbowNuke(_p.x, _p.y, _p.z);
+      return 'rainbow rings painting (400 m → 3 km), banded mushroom, coloured fallout';
+    }
+    case 'stats':
+      return JSON.stringify(state(ctx));
+  }
+  return DOC;
+}
+
+function state(ctx: GameContext): Record<string, unknown> {
+  const L = ctx.fx.paint;
+  return {
+    on: sys?.on ?? false, palette: sys?.palette ?? 'pastel', splats: L?.live ?? 0, cap: L?.capacity ?? 0,
+    painted: sys?.mode.painted ?? 0, total: L?.splats ?? 0, washing: L?.washing ?? false, ...sys?.extras.state(),
+  };
+}
+
+registerAgentCommand('paint', command, DOC, { feature: NAME });
+registerAgentState(NAME, state);
+
+registerGodItem({
+  id: 'technicolor.on', tab: 'world', section: 'Paint', label: 'Paint mode (every blast paints the world)', icon: '🎨', feature: NAME, kind: 'toggle',
+  get: () => sys?.on ?? false, set: (v) => sys?.setOn(!!v), command: 'paint on',
+});
+registerGodItem({
+  id: 'technicolor.palette', tab: 'world', section: 'Paint', label: 'Palette', icon: '🖌️', feature: NAME, kind: 'choice',
+  options: PALETTE_IDS.map((p) => ({ value: p, label: PALETTE_NAMES[p] })),
+  get: () => sys?.palette ?? 'pastel', set: (v) => sys?.setPalette(String(v)), command: 'paint palette uv',
+});
+registerGodItem({
+  id: 'technicolor.wash', tab: 'world', section: 'Paint', label: 'Wash the world', icon: '🌊', feature: NAME, kind: 'button',
+  onPress: () => sys?.wash(), command: 'paint wash',
+});
+registerGodItem({
+  id: 'technicolor.here', tab: 'world', section: 'Paint', label: 'Splat at the crosshair', icon: '💥', feature: NAME, kind: 'button',
+  onPress: () => liveCtx?.commands.exec('paint here 14'), command: 'paint here 14',
+});
+
+registerCodex({
+  id: 'fx.technicolor', title: 'Technicolor', pitch: 'Every explosion paints the world. At night it glows.', category: 'Spectacle', feature: NAME,
+  controls: {
+    pc: 'Tab ▸ World ▸ Paint: Paint mode, palette (Pastel / Neon UV / Primary / Monochrome ink / Random), Wash the world · weapon wheel (hold Z): Paint bomb, Paint cannon, Powder grenade · Spawn ▸ Spectacle: Colour festival, Powder balloon',
+    pad: 'GOD ▸ World ▸ Paint · WHEEL for the paint weapons · GOD ▸ Spawn ▸ Spectacle',
+    phone: '☰ GOD ▸ World ▸ Paint · the WEAPON chip cycles to the paint weapons · near a festival on foot: 🎨 THROW chip',
+  },
+  tryIt: 'paint on; paint palette uv; night; blast medium ahead 40; wait 1; blast medium ahead 70; wait 1; blast huge ahead 160',
+});
