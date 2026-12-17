@@ -47,6 +47,7 @@ const _rv = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv2 = { x: 0, y: 0, z: 0 };
 const _iceP = { x: 0, y: 0, z: 0 };
+const _gp = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const _paint = new THREE.Color();
 // fitHandle's own temps (it runs inside hit callbacks that still hold the shared ones)
@@ -71,6 +72,14 @@ export class FleetVehicle implements FleetVehicleHandle {
   ai: 'parked' | 'cruise' | 'none' = 'parked';
   speed = 0;
   heading = 0;
+  /** ASK-T2-mxrg6lr5 driveTo: the LOCAL goal the cruise AI re-aims at every step (NaN = none: plain heading hold). */
+  goalX = NaN;
+  goalZ = NaN;
+  /** `fleet chase`: FleetSystem moves the goal onto the player every frame. */
+  chase = false;
+  /** driveTo stuck recovery: s crawling while it should move · s left backing up. */
+  private goalStuck = 0;
+  private goalRev = 0;
   still = 0;
   spawnT = 0;
   lastSeen = 0;
@@ -355,7 +364,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     const lv = b.linvel(_rv);
     this.preVel.set(lv.x, lv.y, lv.z);
     if (b.isSleeping()) {
-      if (!this.driveHook || this.dead) return;
+      // a rider's hook or a driveTo goal keeps it awake (the budget's far-body sleep would park an ordered car)
+      if ((!this.driveHook && !(this.ai === 'cruise' && this.goalX === this.goalX)) || this.dead) return;
       b.wakeUp();
     }
     const av = b.angvel(_rv2);
@@ -381,15 +391,36 @@ export class FleetVehicle implements FleetVehicleHandle {
     } else if (this.ai === 'cruise') {
       const e = this.def.engine;
       const maxF = this.mass * Math.min(4.5, (e.torquePerT * e.finalDrive * 2.2) / (1000 * Math.max(0.2, this.def.axles[0]?.radius ?? 0.33)));
-      engine = THREE.MathUtils.clamp((this.speed - vF) * this.mass * 1.2, -maxF, maxF);
+      const yaw = Math.atan2(fwd.x, fwd.z);
+      let target = this.speed;
+      let rev = false;
+      if (this.goalX === this.goalX) {
+        // driveTo: re-aim at the goal every step (not inside the last few metres: no circling the point)
+        const p = b.translation(_gp);
+        const dx = this.goalX - p.x, dz = this.goalZ - p.z;
+        if (dx * dx + dz * dz > Math.max(4, this.half.z * this.half.z * 0.36)) this.heading = Math.atan2(dx, dz);
+        if (this.goalRev > 0) {
+          // stuck nose-first: back up a moment, wheels turned the other way, then try again
+          this.goalRev -= dt;
+          target = -Math.min(6, Math.max(3, this.speed * 0.4));
+          rev = true;
+        } else if (this.speed > 2 && vF < 0.8) {
+          if ((this.goalStuck += dt) > 1.6) {
+            this.goalStuck = 0;
+            this.goalRev = 1.3;
+          }
+        } else this.goalStuck = 0;
+      }
+      let err = this.heading - yaw;
+      err = Math.atan2(Math.sin(err), Math.cos(err));
+      // slow into sharp turns (a goal behind = a slow U-turn, not a flat-out donut)
+      if (!rev && this.goalX === this.goalX && target > 6) target = Math.max(6, target * Math.max(0.3, Math.cos(err)));
+      engine = THREE.MathUtils.clamp((target - vF) * this.mass * 1.2, -maxF, maxF);
       if (engine < 0 && vF > 0) {
         brake = (-engine * dt) / Math.max(1, this.nCtl);
         engine = 0;
       }
-      const yaw = Math.atan2(fwd.x, fwd.z);
-      let err = this.heading - yaw;
-      err = Math.atan2(Math.sin(err), Math.cos(err));
-      steer = THREE.MathUtils.clamp(err * 1.6, -this.def.handling.steerMax * 0.6, this.def.handling.steerMax * 0.6);
+      steer = THREE.MathUtils.clamp(err * (rev ? -1.6 : 1.6), -this.def.handling.steerMax * 0.6, this.def.handling.steerMax * 0.6);
     }
     if (this.brakeOverride >= 0) brake = this.brakeOverride;
     let driveShare = 0;
@@ -1131,8 +1162,34 @@ export class FleetVehicle implements FleetVehicleHandle {
     else this.onDestroyed(null);
   }
 
+  /** ASK-T2-mxrg6lr5: steer + cruise toward a LOCAL (x, z) (see FleetVehicleHandle.driveTo). */
+  driveTo(x: number, z: number, speed: number): void {
+    if (!this.alive || this.dead || this.held || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    if (this.ai !== 'cruise' || this.goalX !== this.goalX) this.setAi('cruise', speed);
+    else {
+      this.speed = speed;
+      if (this.frozen) this.unfreeze();
+      if (this.body?.isSleeping()) this.body.wakeUp();
+    }
+    this.goalX = x;
+    this.goalZ = z;
+  }
+
+  stop(): void {
+    this.setAi('parked');
+  }
+
+  goalDistance(): number {
+    if (this.goalX !== this.goalX) return -1;
+    const dx = this.goalX - this.position.x, dz = this.goalZ - this.position.z;
+    return Math.sqrt(dx * dx + dz * dz);
+  }
+
   setAi(ai: 'parked' | 'cruise' | 'none', speed?: number): void {
     this.ai = ai;
+    this.goalX = this.goalZ = NaN;
+    this.chase = false;
+    this.goalStuck = this.goalRev = 0;
     if (speed !== undefined) this.speed = speed;
     if (ai !== 'parked') {
       if (this.frozen) this.unfreeze();

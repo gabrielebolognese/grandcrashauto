@@ -557,6 +557,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Smoke (the one run, `--params "fleet=crane go;crane aim tallest;crane swing 8"`, 30 s): boots, no page errors,
     no cranes errors; the boot command never fired on SwiftShader (as with every `?fleet=` run). NOTHING OF Y06 WAS
     SEEN ON SCREEN.
+- **ASK-T2 driveTo (T2-N18 war table)**: `FleetVehicleHandle.driveTo?(x, z, speed)` (LOCAL goal) / `stop?()` /
+  `goalDistance?()` (types.ts) → FleetVehicle `goalX/goalZ` (NaN = none): the cruise AI re-aims `heading` at the goal
+  every fixed step (not within max(2 m, 0.6 half-length): no circling), slows to speed × max(0.3, cos err) (≥ 6 m/s),
+  stuck (speed > 2, vF < 0.8 for 1.6 s) → backs up 1.3 s with mirrored steering. No arrival braking (callers park).
+  A sleeping body with a goal wakes itself. `setAi` clears the goal + `chase`; goals shift on originShift
+  (FleetSystem). `chase` flag: FleetSystem.chaseStep (every 6th frame) moves the goal onto `control.handoff`.
+  Commands `fleet goto <place|me|X Z> [speed V]` · `fleet chase [speed V]` · `fleet stop`. T2's Orders.ts still has
+  its duck-typed TODO(T2-N18): T2 swaps it (told via ask).
 - **ASK-T2 rewind (T2-N05)**: `PlayerVehicle.rewindable` (IRewindable, 32 floats, layout = `RW_*` consts at the top
   of PlayerVehicle.ts) exposed by the playables `car` (T6 hook in game/control/carPlayable.ts), `fleet.*`,
   `trucks.*`, `absurd.*` (fleetPlayable). Body = `DentLog.ts`: every dent / crumple goes through it (Damage →

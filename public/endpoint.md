@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1121 · 2026-12-17
+Endpoint version: 1122 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12024,6 +12024,8 @@ Ids come from `fleet list` (now: `sedan`, `taxi`, `hatch`, `wagon`, `suv`, `pick
 | `fleet drive bus` | become a generated vehicle (= `become fleet.bus`); `fleet drive taxi scale 3` drives a giant one. Normal car controls, HUD and camera; R resets it, X explodes it, `become car` gives your own car back |
 | `fleet explode 3` / `fleet explode all` | blows up the nearest 3 / every spawned vehicle |
 | `fleet ai cruise 20` | every spawned vehicle drives off at 20 m/s |
+| `fleet goto downtown speed 20` | every spawned vehicle drives to a place (any `places` name, `me`, or `X Z` absolute), steering at it every physics step, slowing into sharp turns, backing up and re-trying when it is stuck nose-first. No arrival brake: they plough into whatever is there |
+| `fleet chase speed 25` | **the hunt**: every spawned vehicle re-aims at you ten times a second and rams you. `fleet stop` = they all brake and hold |
 | `fleet repair` · `fleet clear` | repair them all · remove them all |
 | `fleet scale 3` | default scale for the Spawn menu and Become (god menu ▸ World ▸ Vehicles slider) |
 | `fleet wrecks 8` | **the aftermath**: 8 burnt-out wrecks strewn along the road ahead in two staggered lanes, skewed, about a third on their roofs or sides, scorched ground under each, the nearest three still smoking (`fleet wrecks 12 bus ahead 30`, up to 24; god menu ▸ Chaos ▸ Vehicles ▸ Aftermath) |
@@ -14571,6 +14573,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1122 · 2026-12-17:** Spawned fleet vehicles can now be sent anywhere: 'fleet goto downtown speed 20' (or 'me' / X Z) steers them there and backs them out when stuck; 'fleet chase' makes every one of them hunt and ram you, 'fleet stop' calls them off. Powers the war table's car orders.
 
 - **v1121 · 2026-12-17:** The air raid now raises a curtain of 40 barrage balloons on steel cables: fly into one and it cuts your wing at that span (helicopters lose their rotor); shoot a balloon and its cable falls across the city slicing traffic. Try raid downtown night quick, then fly through the curtain or raid balloon shoot.
 

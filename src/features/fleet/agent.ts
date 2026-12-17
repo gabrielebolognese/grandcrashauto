@@ -99,6 +99,31 @@ export function fleetCommand(sys: FleetSystem, args: string[], raw: string, ctx:
     for (const v of sys.vehicles) v.setAi(mode, sp);
     return `${sys.vehicles.length} vehicles: ai ${mode}${mode === 'cruise' ? ` at ${sp} m/s` : ''}`;
   }
+  if (sub === 'goto' || sub === 'chase' || sub === 'stop') {
+    // ASK-T2-mxrg6lr5: driveTo / stop for every spawned vehicle (goto <place | me | X Z> · chase = ram the player)
+    const live = sys.vehicles.filter((v) => v.alive && !v.dead && v.body);
+    if (!live.length) return 'error: no spawned vehicles (fleet spawn … first)';
+    if (sub === 'stop') {
+      for (const v of live) v.stop();
+      return `${live.length} vehicles braking to a stop`;
+    }
+    const si = args.indexOf('speed');
+    const sp = si >= 0 && Number.isFinite(num(args[si + 1])) ? THREE.MathUtils.clamp(num(args[si + 1]), 1, 80) : sub === 'chase' ? 22 : 16;
+    const words = args.slice(1).filter((_, i) => si < 0 || (i + 1 !== si && i + 1 !== si + 1));
+    if (sub === 'chase' || !words.length || words[0] === 'me') {
+      const me = playerPose(ctx);
+      for (const v of live) {
+        v.driveTo(me.position.x, me.position.z, sp);
+        if (sub === 'chase') v.chase = true;
+      }
+      return sub === 'chase' ? `${live.length} vehicles hunting you at ${sp} m/s (fleet stop calls them off)` : `${live.length} vehicles driving to you at ${sp} m/s`;
+    }
+    const t = ctx.commands.findTarget(words[0] === 'at' ? words.slice(1) : words);
+    if (!t) return `error: no place "${words.join(' ')}" (places lists them, or X Z absolute, or me)`;
+    const o = ctx.origin.offset;
+    for (const v of live) v.driveTo(t.x - o.x, t.z - o.z, sp);
+    return `${live.length} vehicles driving to ${t.name} at ${sp} m/s`;
+  }
   if (sub === 'crush') {
     // V05: flatten the nearest spawned vehicles (a monster truck's work)
     const me = playerPose(ctx);

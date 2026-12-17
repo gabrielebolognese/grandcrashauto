@@ -20,6 +20,9 @@ import { finishCode, packDent } from './render/FleetMaterial';
 import { FleetSpecials } from './special';
 import { len3 } from '../../core/math';
 import { leakWatch } from '../../core/leakWatch';
+import { blankHandoff } from '../../game/control/carPlayable';
+
+const _chaseH = blankHandoff();
 
 /**
  * V01 · ctx.fleet: the vehicle generator service. Owns the defs, the instanced renderer, spawned physics vehicles
@@ -161,6 +164,10 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
       for (const v of this.vehicles) {
         v.position.x -= delta.x;
         v.position.z -= delta.z;
+        if (v.goalX === v.goalX) {
+          v.goalX -= delta.x; // ASK-T2-mxrg6lr5: driveTo goals are LOCAL
+          v.goalZ -= delta.z;
+        }
       }
       this.jobs?.shift(delta.x, delta.z);
     });
@@ -225,6 +232,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     this.frame++;
     this.time += dt;
     for (const v of this.vehicles) v.update(dt, alpha);
+    if (this.frame % 6 === 0) this.chaseStep();
     this.damage2.update(dt);
     this.parts.update(dt, alpha);
     this.updateFires(dt);
@@ -748,6 +756,23 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
   private groundBelow(x: number, y: number, z: number): boolean {
     _gp.set(x, y + 1, z);
     return !!this.ctx.physics.raycast(_gp, DOWN, 300, groups(G.ALL, G.WORLD));
+  }
+
+  /** `fleet chase`: every chasing vehicle's driveTo goal = where the player is now (≈ 10 Hz). */
+  private chaseStep(): void {
+    let px = NaN, pz = 0;
+    for (const v of this.vehicles) {
+      if (!v.chase || !v.alive || v.dead) continue;
+      if (px !== px) {
+        const st = this.ctx.game.state;
+        if (st !== 'driving' && st !== 'paused') return;
+        const h = this.ctx.control.handoff(_chaseH);
+        px = h.position.x;
+        pz = h.position.z;
+      }
+      v.driveTo(px, pz, v.speed);
+      v.chase = true;
+    }
   }
 
   private manage(): void {

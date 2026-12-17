@@ -99,6 +99,17 @@ export interface FleetVehicleHandle {
   readonly id: number; readonly def: VehicleDef; readonly body: RAPIER.RigidBody | null;
   readonly alive: boolean; readonly position: THREE.Vector3; readonly destructible: unknown | null;
   setAi(ai: 'parked' | 'cruise' | 'none', speed?: number): void; explode(): void; despawn(): void;
+  /**
+   * ASK-T2-mxrg6lr5 (T2-N18 war table): drive toward a LOCAL (x, z) at `speed` m/s (the cruise AI re-aims at it every
+   * physics step, slows into sharp turns, backs up and re-tries when it is stuck). Call it again to move the goal (cheap,
+   * no reset). The goal follows origin shifts. No arrival braking (rammers ram): brake with `stop()` / a lower speed.
+   * `setAi(…)` clears the goal.
+   */
+  driveTo?(x: number, z: number, speed: number): void;
+  /** Brake to a stop and hold (parked AI); clears a driveTo goal. */
+  stop?(): void;
+  /** The driveTo goal's distance (m, LOCAL xz) or −1 when there is none. */
+  goalDistance?(): number;
 }
 
 export interface FleetBatch {
