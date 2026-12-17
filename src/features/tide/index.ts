@@ -105,7 +105,7 @@ function placeOf(ctx: GameContext, words: string[]): { x: number; z: number; nam
 }
 
 function climbAt(ctx: GameContext, s: TideSystem, target: { x: number; z: number } | 'tallest'): string {
-  if (!s.alive) return 'error: no tide (pour one first: tide 20000)';
+  if (!s.alive) return 'error: no tide (pour one first: humantide 20000)';
   let li = -1;
   if (target === 'tallest') {
     const f = s.front(_o) ?? ctx.control.handoff().position;
@@ -134,23 +134,23 @@ function pourHere(n: number): void {
 const SECTION = 'Human Tide';
 registerGodItem({
   id: 'tide.pour5', tab: 'world', section: SECTION, label: 'Human Tide 5k', icon: '🌊', feature: NAME, kind: 'button',
-  command: 'tide 5000', onPress: () => pourHere(TIDE.small),
+  command: 'humantide 5000', onPress: () => pourHere(TIDE.small),
 });
 registerGodItem({
   id: 'tide.pour10', tab: 'world', section: SECTION, label: 'Human Tide 10k', icon: '🌊', feature: NAME, kind: 'button',
-  command: 'tide 10000', onPress: () => pourHere(TIDE.medium),
+  command: 'humantide 10000', onPress: () => pourHere(TIDE.medium),
 });
 registerGodItem({
   id: 'tide.pour20', tab: 'world', section: SECTION, label: 'Human Tide 20k', icon: '🌊', feature: NAME, kind: 'button',
-  command: 'tide 20000', onPress: () => pourHere(TIDE.big),
+  command: 'humantide 20000', onPress: () => pourHere(TIDE.big),
 });
 registerGodItem({
   id: 'tide.lead', tab: 'world', section: SECTION, label: 'Lead the tide', icon: '🧲', feature: NAME, kind: 'toggle',
-  command: 'tide lead on', get: () => !!sys?.leadOn, set: (v) => sys?.setLead(!!v),
+  command: 'humantide lead on', get: () => !!sys?.leadOn, set: (v) => sys?.setLead(!!v),
 });
 registerGodItem({
   id: 'tide.climb', tab: 'world', section: SECTION, label: 'Climb target', icon: '🧗', feature: NAME, kind: 'button',
-  command: 'tide climb crosshair', onPress: () => {
+  command: 'humantide climb crosshair', onPress: () => {
     const s = sys;
     if (!s) return;
     const ctx = (s as unknown as { ctx: GameContext }).ctx;
@@ -160,7 +160,7 @@ registerGodItem({
 });
 registerGodItem({
   id: 'tide.pyramid', tab: 'world', section: SECTION, label: 'Pyramid here', icon: '🔺', feature: NAME, kind: 'button',
-  command: 'tide pyramid', onPress: () => {
+  command: 'humantide pyramid', onPress: () => {
     const s = sys;
     if (!s) return;
     const ctx = (s as unknown as { ctx: GameContext }).ctx;
@@ -170,7 +170,7 @@ registerGodItem({
 });
 registerGodItem({
   id: 'tide.drain', tab: 'world', section: SECTION, label: 'Drain', icon: '🚿', feature: NAME, kind: 'button',
-  command: 'tide drain', onPress: () => {
+  command: 'humantide drain', onPress: () => {
     const s = sys;
     if (!s) return;
     toast((s as unknown as { ctx: GameContext }).ctx, s.drain());
@@ -233,19 +233,20 @@ registerCodex({
     pad: 'GOD ▸ World ▸ Human Tide (same entries) · AGAIN pours more · walk onto the pile to surf, A jumps off',
     phone: '☰ GOD ▸ World ▸ Human Tide · the 🌊 TIDE chip: tap = director cam on the front, hold = drain · SURF OFF while carried',
   },
-  tryIt: 'teleport downtown; wait 2; tide 20000 toward tallest; wait 6; tide climb tallest',
+  tryIt: 'teleport downtown; wait 2; humantide 20000 toward tallest; wait 6; humantide climb tallest',
 });
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'tide [n] [at <place>] [toward <place>|tallest|me] · tide more · tide lead on|off · tide climb <place|tallest|crosshair> · tide pyramid [at <place>] [height] · ' +
-  'tide drain · tide clear · tide surf · tide stats · T8-N07 Human Tide: n people (default 20000, cap 20k desktop / 5k phones) pour out of a dust burst ' +
+  'humantide [n] [at <place>] [toward <place>|tallest|me] · humantide more · humantide lead on|off · humantide climb <place|tallest|crosshair> · humantide pyramid [at <place>] [height] · ' +
+  'humantide drain · humantide clear · humantide surf · humantide stats · T8-N07 Human Tide: n people (default 20000, cap 20k desktop / 5k phones) pour out of a dust burst ' +
   'at the place (default: the crosshair) and flow like water along the view (or toward a place: round corners, filling the streets), pile up against walls, ' +
   'climb facades floor by floor (windows burst) and topple an overloaded tower toward the crowd. Drive through it (bow wave, ragdolls, drag), blast craters into it, ' +
   'lead it (it follows you), build a pyramid, crowd-surf on top of it, drain it.';
 
+// `tide` is O01's sea rise (src/features/water): the people are `humantide`
 registerAgentCommand(
-  NAME,
+  'humantide',
   (args, _raw, ctx) => {
     const s = sys;
     if (!s) return 'error: the tide feature is off';
@@ -288,7 +289,7 @@ registerAgentCommand(
       const c = crosshair(ctx);
       return s.pour(c.x, c.z, c.dx, c.dz, TIDE.more, true);
     }
-    // tide [n] [at <place>] [toward <place>]
+    // humantide [n] [at <place>] [toward <place>]
     let n = TIDE.big;
     let rest = a;
     if (rest.length && Number.isFinite(Number(rest[0].replace(/k$/, '')))) {
@@ -337,7 +338,7 @@ registerAgentCommand(
     return r;
   },
   DOC,
-  { feature: NAME },
+  { feature: NAME, aliases: ['horde', 'throng'] },
 );
 
 registerAgentState(NAME, () => (sys ? sys.stats() : { off: true }));

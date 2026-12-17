@@ -1323,6 +1323,46 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `cityDamage.collapse` (D03 picks the lean, not the spin direction); no aura-ring mesh (the funnel grows from 15 %).
     Not seen on screen (build rule): tune in ?debug `heroVortex.*`.
 
+- **T8-N07 Human Tide** (2026-12-17, landed v1047 / v1054 / +; one smoke run: boots, no GLSL errors). `src/features/tide/`
+  (feature 'tide', slot preVehicle, `ctx.features.tide` = TideApi; config `CONFIG.features.tide` = TIDE). Command is
+  **`humantide`** (aliases horde / throng): plain `tide` belongs to O01's sea rise (src/features/water, T3).
+  - `Fluid.ts` Grid: n × n cells (384 @ 2 m desktop, 224 @ 3 m phones), LOCAL lower corner x0/z0, follows the crowd
+    (`centre()` shifts the per-cell ground data by whole cells; rows sampled from the centre out, 1.2 ms / frame, via
+    `world.groundHeightAt` / `isDeepWater` / `terrain.waterAt`). Buildings = `cityDamage.forEachSection` box raster
+    (sync, at pour / re-centre) → `wall` (lot index + 1) + `top`; `lots: TideLot[]` (set, id, base, top, climb front,
+    load, contact sums, glassAt, roof, fallen). Density = cloud-in-cell splat per step + region-aware gradient
+    (street ↔ building / roof never exchange). Goal field = indexed-heap Dijkstra on ctx.tasks (owner 'tide'), 8 dirs,
+    double-buffered (`dir` 255 = none → agents go straight to goalX/Z).
+  - `Agents.ts` SoA (x y z v yaw seed frac speed tm lot st mode end next urgent). The agents ARE the fluid particles
+    (PIC-style): pressure −P∇ρ + goal relaxation + wander, walls block (axis slide), cliffs > slope·cs + pile block,
+    y = floor + pile(ρ) × frac. States run / climb / roof / fly (ballistic, GPU gravity) / fallen / cheer.
+  - `Render.ts`: 2 draws. FAR = cylindrical billboard quad per person, fragment cuts a silhouette (modes: run, push,
+    climb, surf, swim, fallen, fly, cheer), program 'tide-far-v1'. NEAR = Exodus `buildPersonGeometry` box people with
+    procedural poses ('tide-near-v1'), K nearest (320 / 96): radius from a 32-bucket histogram so ≤ K inside; the far
+    shader hides d² < uNear2 with the SAME extrapolation as the CPU (`d2()`). 12 floats / person in ONE interleaved
+    buffer (x z vx vz · t0 y vy mode · yaw seed born end); ring re-anchor every refreshS + `urgent` flags; uploads =
+    dirty 128-person blocks coalesced (addUpdateRange). Mesh noOriginShift; originShift shifts agents + grid, all urgent.
+  - `TideSystem.ts`: fixed 30 Hz steps (game time), pour queue (5000/s from a 7 m ring, dust burst, nearestOpen moves a
+    roof pour to the street), goals line / point / lot / lead / pyramid, climbing (contact at a wall with ≥ 3 layers →
+    climb chance; front += climbRate × (layers − 2) m/s; glass `shatterSphere` every 3 floors; roof reached → climbers
+    step onto the roof cells; load ≥ toppleK × H × cap/20k → `collapse topple <id> set <set> dir <deg>` COMMAND (D03,
+    falls back to `cityDamage.collapse`), riders flung, 40 ragdolls, lot cells cleared after 9 s; `citydamage.down`
+    clears too), D01 'impact' on lots with > 4 layers (2 s), plough (player handoff + car chassis / nearest scanned body;
+    10 Hz Rapier cuboid scan over the tide bbox for ≤ 24 dynamic bodies > 400 kg: sweep = ragdolls ≤ 12 / bow-wave
+    fling / shove, drag ≤ 0.6 g; slow bodies in ≥ 3 layers float + drift), blasts (`explosion` + D01 'explosion'
+    deduped; core vaporised for radius ≥ 60), beams (D01 'beam' hits) trenches, pyramid (lot −2 climbers on a swaying
+    cone, mode surf; topples like a tree on any hit within ~14 m), drain, C04 `crowds2.panic` + `crowds2.stampede` at the
+    front every 1.5 s, chip 🌊 TIDE N (tap = director, hold = drain), SURF OFF context button.
+  - Surf: Walker seam `carrier` (src/walk/Walker.ts, `WalkerCarrier`, `carried`): ground mode lifts you to the pile
+    surface + adds the flow; camera "on the hands" (lower, closer, rolling, `surfK`). Only on foot (hero not carried).
+  - Audio: `src/audio/cine/TideSounds.ts` = `IAudio.cineTide` (roar formant bank ∝ people within 150 m (Render.hear),
+    brightness ∝ front speed, brown footfall AM at the cadence, gated chant while climbing; hit / topple → CrowdBed
+    panic, surf → cheer).
+  - DEVIATIONS: own GPU silhouettes / box people instead of the C01 skin + clip rows (no TIDE define in npc/material.ts),
+    no C01 pool swaps near the camera, all agents at 30 Hz (no 15 Hz far band), no soot, no fire avoidance, no hero
+    wave-riding, parked cars / traffic only when dynamic (no `traffic.wake`). Nothing seen on screen (build rule):
+    tune live in ?debug `tide.*` (pressure, relax, climbRate, toppleK, drag).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

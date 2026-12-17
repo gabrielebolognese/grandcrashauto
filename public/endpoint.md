@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1059 · 2026-12-17
+Endpoint version: 1060 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10952,7 +10952,7 @@ swimming / lying / tumbling silhouettes far away, box people with real poses nea
 - **Climbing**: a pile 3+ layers deep against a building grows a **climb front** up the facade; people climb it
   floor by floor, **windows burst** every 3 floors (D06), they pour over the parapet onto the roof. Put enough people
   on one tower (~4 000 for a 40-storey one) and it **topples toward the crowd** (D03), the climbers riding it down.
-  `tide climb tallest` makes the tallest tower near the tide its goal.
+  `humantide climb tallest` makes the tallest tower near the tide its goal.
 - **Plough through it**: drive (or fly the hero) through the tide above 6 m/s: a **bow wave** of people sprays
   sideways, up to 12 per frame fly as C03 ragdolls, the rest tumble and lie down, then get up and the hole closes.
   The car feels the mass (drag up to 0.6 g); stall in a deep pile and the car **floats on the people** like driftwood.
@@ -10962,7 +10962,7 @@ swimming / lying / tumbling silhouettes far away, box people with real poses nea
 - **Lead**: the tide follows you. **Pyramid**: the tide builds a swaying spire of bodies 40 m tall (80 m with 20 000
   people, 25 m on phones) that **topples like a tree** when anything hits it.
 - **Crowd-surf** (on foot / a Become person): walk onto a pile 2+ layers deep and ten thousand hands carry you along
-  on top (Space jumps off, Shift runs across the heads). `tide surf` puts you there.
+  on top (Space jumps off, Shift runs across the heads). `humantide surf` puts you there.
 - **Drain**: everyone stops, cheers and walks off within 20 s.
 - Sound: a crowd roar that swells with the people around the camera and brightens with their speed, a footfall
   rumble, a call-and-response chant while they climb, screams on hits, cheers while you surf.
@@ -10972,17 +10972,17 @@ target; Pyramid here; Drain), Spawn ▸ People ▸ tide.small / tide.big / tide.
 more into a live tide · pad GOD ▸ World ▸ Human Tide · phone ☰ GOD ▸ World ▸ Human Tide, the top-bar **🌊 TIDE 18 400**
 chip (tap = director cam on the front, hold = drain), **SURF OFF** context button while carried.
 
-Commands:
-- `tide [n] [at <place>] [toward <place>|tallest|me]` — pour n (default 20000; `5k` works) at the place (default:
+Commands (`humantide`, aliases `horde` / `throng`; plain `tide` is the sea rise of the water feature):
+- `humantide [n] [at <place>] [toward <place>|tallest|me]` — pour n (default 20000; `5k` works) at the place (default:
   the crosshair), flowing along the view or toward the place; `toward tallest` = climb the tallest tower near;
-  `toward me` = Lead. Examples: `tide 20000 toward tallest`, `tide 5000 at downtown toward airport`.
-- `tide more` (+2 000 at the crosshair) · `tide lead on|off` · `tide climb <place|tallest|crosshair>` ·
-  `tide pyramid [at <place>] [height]` · `tide surf` · `tide drain` · `tide clear` · `tide stats` (people, goal,
+  `toward me` = Lead. Examples: `humantide 20000 toward tallest`, `humantide 5000 at downtown toward airport`.
+- `humantide more` (+2 000 at the crosshair) · `humantide lead on|off` · `humantide climb <place|tallest|crosshair>` ·
+  `humantide pyramid [at <place>] [height]` · `humantide surf` · `humantide drain` · `humantide clear` · `humantide stats` (people, goal,
   climbing, on roofs, piled, max layers, ragdolls, toppled, front ABSOLUTE x/z). State key `tide` in gca.json().features.
 
-Filmable scene (25 s): `day; teleport downtown; wait 2; tide 20000 toward tallest; wait 4; cam director; wait 20` —
+Filmable scene (25 s): `day; teleport downtown; wait 2; humantide 20000 toward tallest; wait 4; cam director; wait 20` —
 the tide floods the avenue, piles at the tower, climbs it (windows bursting) until it falls.
-Scene 2 (15 s): `tide 10000 toward me; become truck.hauler; drive forward 1; slowmo on; wait 10` — the bow wave.
+Scene 2 (15 s): `humantide 10000 toward me; become truck.hauler; drive forward 1; slowmo on; wait 10` — the bow wave.
 
 ### T8-N08 · Maelstrom (the hero's ki cyclone)
 
@@ -13808,6 +13808,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1060 · 2026-12-17:** The Human Tide's video-maker command is humantide (aliases horde / throng): humantide 20000 toward tallest, humantide lead on, humantide surf, humantide drain. Plain tide stays the sea rise.
 
 - **v1059 · 2026-12-17:** Jackpot Strip neon signs (the JACKPOT welcome sign) and the One-Armed Giant's reel symbols now read the right way round. Try: strip go sign at night; strip jackpot.
 

@@ -493,10 +493,10 @@ export class TideSystem implements FeatureSystem {
     return true;
   }
 
-  /** `tide surf`: on foot on top of the deepest pile. */
+  /** `humantide surf`: on foot on top of the deepest pile. */
   surfNow(): string {
     const A = this.A, g = this.grid;
-    if (!A || !g || !this.alive) return 'error: no tide (pour one first: tide 20000)';
+    if (!A || !g || !this.alive) return 'error: no tide (pour one first: humantide 20000)';
     // the deepest cell near the front
     let best = -1, bd = 0;
     const f = this.front(_v) ?? _v.set(this.pourX, 0, this.pourZ);
