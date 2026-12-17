@@ -1042,6 +1042,9 @@ export class Mall {
     if (!this.collidersOn && !this.colJob) this.ensureColliders();
     this.burstTok = Math.min(3, this.burstTok + dt * MALL.burstsPerS);
     const near = this.dist < 60;
+    // shoppers within ~450 m (+150 hysteresis)
+    if (!this.crowdOn && this.dist < 450 && this.root.visible) this.setCrowds(true);
+    else if (this.crowdOn && (this.dist > 600 || !this.root.visible)) this.setCrowds(false);
     // LOD: interior details only within ~650 m
     const det = this.dist < (this.phone ? 260 : 650);
     if (this.shelvesMesh) this.shelvesMesh.visible = det;
@@ -1110,7 +1113,20 @@ export class Mall {
       }
     }
     // props
-    if (sp > 2) this.props.hit(this.px, this.py, this.pz, this.vx, this.vy, this.vz, R * 0.8);
+    if (sp > 2 && this.props.hit(this.px, this.py, this.pz, this.vx, this.vy, this.vz, R * 0.8) > 0 && this.props.heavy > 0 && mode === 'car') {
+      // ramming parked cars costs speed (a crunch + a jolt)
+      const ch = this.ctx.vehicle.chassis;
+      if (ch) {
+        const v = ch.linvel();
+        const k = Math.max(0.55, Math.pow(0.86, this.props.heavy));
+        _tr.x = v.x * k;
+        _tr.y = v.y;
+        _tr.z = v.z * k;
+        ch.setLinvel(_tr, true);
+      }
+      this.sound.crunch(this.toScene(this.px, this.py, this.pz, _sceneP), Math.min(1, sp / 25));
+      this.ctx.cameraRig.shake(Math.min(0.5, sp / 60), 0.25);
+    }
     // tree: brushing it at speed sends it over, away from you
     if (this.tree && this.tree.standing && m.tree) {
       const dx = m.tree.x - this.px, dz = m.tree.z - this.pz;
@@ -1135,7 +1151,8 @@ export class Mall {
     if (glass) {
       this.toScene(p.cx, p.cy, p.cz, _sceneP);
       glass.shatterAt(_sceneP, 0.25);
-      if (this.paneState[i] === P_INTACT) this.breakPane(i, false);
+      // D06 plays the shards + sound when its queue reaches the pane; hide / free it now (the car is through)
+      this.breakPane(i, true);
     } else this.breakPane(i, false);
   }
 
@@ -1345,6 +1362,8 @@ export class Mall {
     this.lockOn = true;
     this.lockT = 0;
     const L = MALL.lockdown;
+    this.toScene(0, m.FH, 0, _sceneP);
+    this.ctx.npcs.scare?.(_sceneP, Math.max(m.hx, m.hz) + 60);
     const ent: Shutter[] = [];
     for (const s of this.shutters) {
       s.drop = 0;
@@ -1520,6 +1539,48 @@ export class Mall {
     ctx.events.emit('mall.escape', { mall: this.m.id, gap, speed });
   }
 
+  /** C04 shoppers on the walkways, the food court and the end galleries (LOCAL rects; C04 shifts them). */
+  private crowdIds: number[] = [];
+  crowdOn = false;
+  setCrowds(on: boolean): void {
+    const npcs = this.ctx.npcs;
+    if (on === this.crowdOn) return;
+    this.crowdOn = on;
+    if (!on) {
+      for (const id of this.crowdIds) if (id >= 0) npcs.removeCrowdArea?.(id);
+      this.crowdIds.length = 0;
+      return;
+    }
+    if (!npcs.addCrowdArea) return;
+    const m = this.m;
+    const dens = MALL.shoppers;
+    if (!(dens > 0)) return;
+    const add = (x0: number, z0: number, x1: number, z1: number, y: number, fx: number, fz: number): void => {
+      if (x1 - x0 < 2 || z1 - z0 < 2) return;
+      this.toScene((x0 + x1) / 2, y, (z0 + z1) / 2, _sceneP);
+      this.toScene(fx, y, fz, _sceneN);
+      try {
+        const id = npcs.addCrowdArea!({ shape: { kind: 'rect', x: _sceneP.x, z: _sceneP.z, hw: (x1 - x0) / 2, hd: (z1 - z0) / 2, yaw: m.yaw }, y: this.root.position.y + y, density: dens, kind: 'plaza', facing: { x: _sceneN.x, z: _sceneN.z } });
+        if (id >= 0) this.crowdIds.push(id);
+      } catch (err) {
+        reportError('[mall] crowd area failed', err);
+      }
+    };
+    const front = m.aw + m.walk;
+    for (let f = 0; f < m.floors; f++) {
+      const y = f * m.FH + 0.02;
+      for (const s of [-1, 1]) {
+        const xa = s > 0 ? m.aw + 1.2 : -front + 1.2, xb = s > 0 ? front - 1.2 : -m.aw - 1.2;
+        add(xa, -m.al + 2, xb, -4, y, 0, -m.al / 2);
+        add(xa, 4, xb, m.al - 2, y, 0, m.al / 2);
+      }
+      const gz = Math.min(m.al + 18, m.hz - 2);
+      if (f > 0) for (const h of [-1, 1]) add(-front + 2, h > 0 ? m.al + 2 : -gz, front - 2, h > 0 ? gz : -m.al - 2, y, 0, 0);
+    }
+    if (m.foodCourt) for (const s of [-1, 1]) add(s > 0 ? m.aw + 1 : -m.hx + 2, m.al + 1, s > 0 ? m.hx - 2 : -m.aw - 1, m.hz - 6, 0.02, s * (m.aw + 12), m.al + 12);
+    if (!this.crowdIds.length) this.crowdIds.push(-1);
+  }
+
   /** G07 flat worlds: hide without disposing. */
   setHidden(on: boolean): void {
     this.root.visible = !on;
@@ -1547,6 +1608,7 @@ export class Mall {
   dispose(): void {
     this.ctx.tasks.cancel(`mall.${this.m.id}`);
     this.colJob = false;
+    this.setCrowds(false);
     if (this.lockOn) this.stopLockdown();
     this.handle?.unregister();
     this.handle = null;

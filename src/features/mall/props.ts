@@ -103,6 +103,8 @@ export class Props {
   private geos: THREE.BufferGeometry[] = [];
   flung = 0;
   dirty = false;
+  /** lot cars hit by the last `hit()` call (the owner slows the player's car) */
+  heavy = 0;
 
   constructor(parent: THREE.Object3D, cap: number, private surf: PropsSurface) {
     this.cap = cap;
@@ -224,7 +226,10 @@ export class Props {
     const sp2 = vx * vx + vz * vz + vy * vy;
     if (sp2 < 4) return 0;
     let n = 0;
+    this.heavy = 0;
     const F = MALL.fling;
+    const sp = Math.sqrt(sp2);
+    const gentle = Math.min(1, sp / 9);
     for (let i = 0; i < this.n; i++) {
       const s = this.state[i];
       if (s === FLY) continue;
@@ -236,8 +241,10 @@ export class Props {
       if (dy > 1.4 || dy < -2.2) continue;
       const d = Math.sqrt(dx * dx + dz * dz) || 1;
       const k = F * K.k * (0.75 + Math.random() * 0.4);
-      const push = 2.5 + Math.random() * 2;
-      this.launch(i, vx * k + (dx / d) * push, Math.max(vy, 0) * 0.5 + 2.5 + Math.random() * 3.5 + Math.sqrt(sp2) * 0.08, vz * k + (dz / d) * push, 9 + Math.sqrt(sp2) * 0.3);
+      const push = (2.5 + Math.random() * 2) * gentle;
+      const up = (1.2 + Math.random() * 3.5) * gentle * K.k + sp * 0.08 * K.k;
+      this.launch(i, vx * k + (dx / d) * push, Math.max(vy, 0) * 0.5 + up, vz * k + (dz / d) * push, (4 + sp * 0.35) * gentle);
+      if (this.kind[i] === 6) this.heavy++;
       n++;
     }
     return n;

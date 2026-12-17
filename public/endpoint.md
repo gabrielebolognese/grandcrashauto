@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1003 · 2026-12-17
+Endpoint version: 1004 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9346,6 +9346,8 @@ outside of both long walls: L1 through a side door halfway along, L2 at the far 
   spare (or under the last one) for a slow-mo "MADE IT!". Hit a closing entrance shutter above 25 m/s and you tear it
   off its guides. Doors reopen after 40 s.
 - **Fountain**: land in it for a geyser.
+- **Shoppers**: C04 crowds stroll the walkways, galleries and food court of a mall within ~450 m (they flee cars and
+  scatter when the lockdown alarm goes off). Ramming parked lot cars costs you speed (crunch + jolt).
 - **Highway malls**: about one per 25 km of open country (one guaranteed 4–11 km from the start), each on a level pad
   with its own access road from the highway network: a two-floor mall (100 m atrium, 32 shops, one escalator pair, one
   service ramp to L1, the food court, a festive tree in December / snowy biomes), a paved lot with ~900 parked cars
@@ -13053,6 +13055,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1004 · 2026-12-17:** Malls now fill with shoppers on every walkway and the food court (they scatter when the lockdown alarm sounds), and ramming parked cars in a highway-mall lot costs you speed. Try: mall go doors, then mall lockdown.
 
 - **v1003 · 2026-12-17:** B08 notes and a small cleanup in the arctic ice roads (no behaviour change).
 

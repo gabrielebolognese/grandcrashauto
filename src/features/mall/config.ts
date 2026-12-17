@@ -27,6 +27,8 @@ export const MALL = defineFeatureConfig('mall', {
   bounce: 0.3,
   /** Shopping carts in the lot corrals (flagship). */
   carts: 300,
+  /** C04 shoppers per m² on the walkways / food court (0 = none). */
+  shoppers: 0.07,
   /** Highway malls: lattice cell (m), build radius (m), far view (m). */
   hwCell: 25000,
   buildR: 1400,
