@@ -1279,6 +1279,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- **INVENT round 2 (2026-12-17)**: specs T7-N04 Abyss (submarines, new mode 'sub', underwater view, keel-break
+  torpedoes, Kraken silos), T7-N05 Mayday (failures, landing sites, belly slide = new CrashOutcome 'bellySlide',
+  evacuation, AI maydays), T7-N06 Gyre (orbiting gunship, mode 'gyre', sensor cam, 25/40/105 mm, thermal = CSS filter
+  on the canvas + instanced heat blobs) queued. Key notes: in plane mode every letter + 1–9 is taken (Hive owns 5/0
+  for 'all', god tools 6–9 raw), so Mayday's radio is Backquote with a `when`; new modes ('sub', 'gyre') read
+  W/S/A/D/Space/Ctrl/Shift from the generic block instead of registering them.
 - **B15/F16/F17/F18 (2026-12-17, never seen in a browser)**: tune by eye: Edge width (ISLE.edgeBand), isle colours, chain
   link scale, falls alpha, cloud-sea amp; F17 wisp density / turbulence numbers; F16 aurora brightness, corona size,
   rainbow intensity; F18 glow strength. Not built: R01 roads over the isle graph, W04 far impostors (own instanced
