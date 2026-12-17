@@ -21,6 +21,9 @@ import { Helm, nearestTel, TEL_STOP, type ShipInputs } from './ShipController';
 import { ShipPlayer } from './ShipPlayer';
 import { WakeRibbons } from './Wakes';
 import { SinkSystem, type SinkState } from './sink/Sinking';
+import { cutShips } from './sink/SeverCut';
+import type { CutPlane } from '../sever/clip';
+import type { CutRegion } from '../sever/types';
 import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
@@ -296,6 +299,15 @@ export class ShipsSystem implements FeatureSystem, IShips {
       console.warn('[ships] cap warm-up failed', err);
     }
     ctx.events.on('ships.horn', ({ position }) => this.gulls?.scare(position, 260));
+    // T6-N07 ask: Sever's planar cuts snap the hulls they cross (sink/SeverCut.ts)
+    this.unSever = ctx.sever?.register({ kind: 'ships', cut: (p, region) => this.cutAt(p, region) }) ?? null;
+  }
+
+  private unSever: (() => void) | null = null;
+
+  /** T6-N07: a planar cut (LOCAL point + unit normal toward the falling side) snaps every hull it crosses across its length at the nearest hull joint. region = only near that segment. → ships split. */
+  cutAt(plane: Readonly<CutPlane>, region: Readonly<CutRegion> | null = null): number {
+    return cutShips(this.ctx, this, plane, region);
   }
 
   /** Behind the loading bar (like PlaneFactory.warmup): every ship template (26–80 ms each), no title-screen hitches. */
@@ -313,6 +325,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
   }
 
   dispose(): void {
+    this.unSever?.();
+    this.unSever = null;
     this.player.dispose();
     this.sink.dispose();
     this.ctx.tasks.cancel('ships');

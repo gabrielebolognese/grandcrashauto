@@ -174,6 +174,8 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   /** split: separation Δv (m/s) and the sag spin of each piece's torn end (rad/s) */
   splitKick: 0.6,
   splitSag: 0.12,
+  /** T6-N07 Sever cut: extra separation Δv (m/s) along the cut normal (the falling side drifts off) */
+  severKick: 1.8,
 
   // ── SH02 · driving (ShipDynamics.ts / ShipController.ts / ShipPlayer.ts) ──
   /** per type: a, stop, GM, spool, slew… (the SH02 table; Ø = the spec table's turnDia) */

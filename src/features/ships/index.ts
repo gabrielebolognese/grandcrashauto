@@ -487,6 +487,26 @@ function shipCmd(args: string[], _raw: string, ctx: GameContext): string {
     if (!Number.isFinite(n)) return s.sink.splitNow(r);
     return splitCmd(r.id, Math.max(0, Math.min(1, n)));
   }
+  if (sub === 'cut' || sub === 'sever') {
+    // T6-N07 ask: a Sever plane across the hull at u (0 stern … 1 bow), tilted `tilt` deg (the bow side falls)
+    const { r, rest } = shipArgs(ctx, args.slice(1));
+    if (!r) return 'error: no such ship';
+    const rail = s.realRail(r);
+    if (!rail) return 'error: that ship is not ready';
+    const nums = rest.map(Number).filter((x) => Number.isFinite(x));
+    const u = Math.max(0.05, Math.min(0.95, nums[0] ?? 0.45));
+    const tilt = (Math.max(-50, Math.min(50, nums[1] ?? 12)) * Math.PI) / 180;
+    const tpl = rail.tpl;
+    const z = tpl.sternZ + (tpl.bowZ - tpl.sternZ) * u;
+    const P = rail.toWorld(new THREE.Vector3(0, 0, z), new THREE.Vector3());
+    const N = new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt)).applyQuaternion(rail.curQ).normalize();
+    const S = new THREE.Vector3(1, 0, 0).applyQuaternion(rail.curQ);
+    const hb = SHIP_SPECS[r.type].B * 0.5 + 4;
+    const plane = { px: P.x, py: P.y, pz: P.z, nx: N.x, ny: N.y, nz: N.z };
+    const region = { ax: P.x - S.x * hb, ay: P.y, az: P.z - S.z * hb, bx: P.x + S.x * hb, by: P.y, bz: P.z + S.z * hb, reach: 6 };
+    const n = ctx.sever ? ctx.sever.cut(plane, { region, only: ['ships'], source: 'command' }) : s.cutAt(plane, region);
+    return n > 0 ? `✂️ ${SHIP_SPECS[r.type].name} severed at ${Math.round(u * 100)} % of her length: two pieces drift apart and flood` : `error: ${SHIP_SPECS[r.type].name} could not be cut there (too short, already in ${SHIPS_CFG.maxPieces} pieces, or the plane missed the piece)`;
+  }
   if (sub === 'hole') {
     const { r, rest } = shipArgs(ctx, args.slice(1));
     if (!r) return 'error: no such ship';
@@ -599,7 +619,7 @@ registerAgentCommand('sinkspeed', (a) => sinkSpeedCmd(a), 'sinkspeed 1|6|20 · f
 registerAgentCommand('abandon', (a, _raw, ctx) => abandonCmd(a, ctx), 'abandon ship [id] · the general alarm, lifeboats swing out, people jump (the ship you drive, else the nearest)', { feature: NAME });
 
 registerAgentCommand('ships', shipsCmd, 'ships [n] · list the ships around you (#id type "name" distance, heading, knots) · ships traffic off|on|dense · ships stats', { feature: NAME });
-registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close · ship drop [id] [m] (lift + let go) · ship split [id] [0..1] (snap in two) · ship hole [id] <bow|fwd|mid|aft|stern> [port|starboard] [m²] · ship scuttle [id] [fast] (bow seacocks: ~3 min at sinkspeed 6) · ship split [id] [now|0..1] · ship explode [id] [engine|tanks] · ship fire [id] <section> · ship abandon [id] · ship sink [id] (flooded %, trim, list, girder, pieces) · ship ram [id] [at <x> <z>|here] / ship ram [id] off · ship beach [id] (OVERDRIVE onto the nearest coast) · ship grab|release [id] · ship sinkspeed <n>', { feature: NAME, aliases: ['boat'] });
+registerAgentCommand('ship', shipCmd, 'ship spawn <speedboat|jetski|trawler|yacht|ferry|container|tanker|liner|carrier> [here|ahead <m>|at <x> <z>] [heading <deg|n|e|s|w>] [speed <kn>|anchored] · ship lineup [dist] [gap] · ship look <id|nearest|type> · ship clear · ship despawn <id> · ship horn [id] [long|2] · ship info [id] · ship lights on|off|auto · ship visor|ramp open|close · ship drop [id] [m] (lift + let go) · ship split [id] [0..1] (snap in two) · ship cut [id] [0..1] [tilt°] (a Sever plane across the hull: snaps her there) · ship hole [id] <bow|fwd|mid|aft|stern> [port|starboard] [m²] · ship scuttle [id] [fast] (bow seacocks: ~3 min at sinkspeed 6) · ship split [id] [now|0..1] · ship explode [id] [engine|tanks] · ship fire [id] <section> · ship abandon [id] · ship sink [id] (flooded %, trim, list, girder, pieces) · ship ram [id] [at <x> <z>|here] / ship ram [id] off · ship beach [id] (OVERDRIVE onto the nearest coast) · ship grab|release [id] · ship sinkspeed <n>', { feature: NAME, aliases: ['boat'] });
 
 // ─────────────────────────────── god menu, state, Codex ───────────────────────────────
 
@@ -631,6 +651,11 @@ registerGodItem({
   id: 'ships.snap', tab: 'world', section: 'Ships', label: 'Snap the nearest ship in two', icon: '💥', feature: NAME, kind: 'button',
   onPress: () => godShip((id) => splitCmd(id, 0.5)),
   command: 'ship split nearest',
+});
+registerGodItem({
+  id: 'ships.sever', tab: 'world', section: 'Ships', label: 'Sever the nearest ship (a planar cut across her hull)', icon: '✂️', feature: NAME, kind: 'button',
+  onPress: () => godShip((id) => (gctx ? shipCmd(['cut', id], '', gctx) : 'error: no ship')),
+  command: 'ship cut nearest',
 });
 registerGodItem({
   id: 'ships.beach', tab: 'world', section: 'Ships', label: 'Beach the nearest ship (OVERDRIVE)', icon: '🏖️', feature: NAME, kind: 'button',

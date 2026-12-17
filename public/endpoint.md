@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1076 · 2026-12-17
+Endpoint version: 1077 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8557,6 +8557,14 @@ container; wait 20` (the torn bays spill into the gap, the rising stern sheds it
 **Sucked in**: `ship spawn liner ahead 700 anchored; ship scuttle liner fast; wait 60; ship jetski` then full throttle
 into the whirlpool.
 
+**Severed hulls (T6-N07 Sever × ships)**: any Sever cut (the Sever wire, the Wire Saw, `sever …`) whose plane crosses a
+real ship across her length snaps her at the hull joint nearest the cut: two free pieces (torn caps, flooding, the break
+set piece), the side the plane's normal points to is shoved off along the cut, a seam of sparks + steam runs across the
+hull. Cuts nearly parallel to the keel (lengthwise, or a flat skyline wire) only beam-hit her. Command
+`ship cut [id|nearest|type] [0..1 along her, default 0.45] [tilt deg, default 12]` (a Sever plane across her at that
+point); god World → Ships "Sever the nearest ship". API `ships.cutAt(plane, region?)` (LOCAL plane point + unit normal).
+**Scene "Clean cut"**: `day; ship spawn liner ahead 600 heading e anchored; wait 2; ship look liner; ship cut liner 0.55 20; wait 20`.
+
 ### SH04 · Mega ships (Colossus Aurelia mega-liner, Dominion supercarrier, Driftcity)
 
 Ships so big they are places. They sail permanent **home loops** on deep water (the same route every session for a
@@ -14084,6 +14092,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1077 · 2026-12-17:** A Sever cut that crosses a ship now snaps her hull in two at the cut: the falling half drifts off, both pieces flood and sink. Try 'ship cut nearest' or god menu World → Ships → Sever the nearest ship.
 
 - **v1076 · 2026-12-17:** Driving through the supercell's white hail carpet throws rooster tails of ice behind your car, and the Apocalypse now sends a supercell over the city in act 1. Try: supercell monster here hunt, then drive through the white ground under the core.
 

@@ -229,6 +229,12 @@ export interface IShips {
    */
   split?(id: string, at: number): string[] | null;
   /**
+   * T6-N07 Sever: a planar cut (LOCAL point px/py/pz + unit normal nx/ny/nz toward the falling side) snaps every real
+   * hull it crosses across its length at the nearest hull joint (the falling side drifts off along the normal).
+   * Optional region = only near the segment a → b within reach. → ships split. Registered as Sever adapter 'ships'.
+   */
+  cutAt?(plane: Readonly<{ px: number; py: number; pz: number; nx: number; ny: number; nz: number }>, region?: Readonly<{ ax: number; ay: number; az: number; bx: number; by: number; bz: number; reach: number }> | null): number;
+  /**
    * Helm at OVERDRIVE (×1.25 top speed) toward an ABSOLUTE point; arriving on a coast it drives up the beach (real
    * grounding: ploughs, heels, flattens trees). ram(id, NaN, NaN) = back to its lane (or straight on). false = no ship.
    */

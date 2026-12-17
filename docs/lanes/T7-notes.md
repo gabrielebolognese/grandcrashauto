@@ -535,6 +535,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     after 120 s, stern ~70° for ~25 s, under at ~165 s; 12 m² port hole lists 7–11° ~30 s then rolls over; 2–3 × 60 m²
     capsize in 10–20 s; tanker / ferry / carrier under in 2–4 min (carrier snaps by bending at ~7°).
 
+- **Sever × ships (ASK-T6, T6-N07)** `sink/SeverCut.ts`: `ShipsSystem.cutAt(plane, region?)` (IShips optional `cutAt`),
+  registered in Ships.init as Sever adapter kind 'ships' (unregistered in dispose). Plane in the ship frame (`rail.frame`),
+  |n·keel| < 0.35 (lengthwise / flat skyline cut) = skipped (Sever's D01 beam hit still holes her); crossing z at
+  mid-section height inside the piece's z-range and within region.reach + B/2 of the segment → `split(id, u)` (nearest
+  hull joint), then a momentum-neutral impulse `severKick` 1.8 m/s along the horizontal normal (falling side off) +
+  spark seam + steam. Command `ship cut [id] [u] [tilt°]` (goes through `ctx.sever.cut` only ['ships']), god World →
+  Ships "Sever the nearest ship". Mega ships (mega/) are not cut. Gotcha: Python `open(...,'w')` on Windows writes CRLF:
+  pass `newline=''` (or sed -i 's/\r$//' after).
 - **SH03-b** (landed v388 / v392 / v398):
   - **3 pieces by bending**: `BREAK_INTO` (config.ts) → `types.<id>.breakInto` (tanker 3, container 3, else 2). Pieces of
     those keep a HullBeam (`pieceK` = `pieceWeak` 0.5 in `weak[]`) when `f.L ≥ beamPieceMinL` 90 m and `piecesOf(root) <
