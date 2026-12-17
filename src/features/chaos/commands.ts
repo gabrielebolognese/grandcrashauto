@@ -70,7 +70,7 @@ function parseWhere(ctx: GameContext, w: string[]): { at: THREE.Vector3 | null; 
       }
       const q = w[i + 1];
       if (!q) return 'error: at X Z or at <place>';
-      const place = registry.places(ctx).find((pl) => pl.id === q || pl.id.endsWith('.' + q) || pl.name.toLowerCase().includes(q));
+      const place = registry.placesCached(ctx).find((pl) => pl.id === q || pl.id.endsWith('.' + q) || pl.name.toLowerCase().includes(q));
       const poi = place ? null : ctx.nav?.pois.find((pp) => pp.id === q || pp.name.toLowerCase().includes(q));
       if (place) at = new THREE.Vector3(place.ax - o.x, 0, place.az - o.z);
       else if (poi) at = new THREE.Vector3(poi.pose.position.x, 0, poi.pose.position.z);

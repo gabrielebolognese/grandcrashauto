@@ -4,6 +4,7 @@ import { ringAt, sampleBiome } from '../../terrain/gen/field';
 import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height';
 import { hash2 } from '../../terrain/gen/noise';
 import { airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
+import { PAD_STATE } from '../airports/padHook';
 import type { StructureProbe, StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
 
@@ -122,7 +123,17 @@ function gateOf(t: StructureType, ax: number, az: number, yaw: number): Structur
 }
 
 function settle(t: StructureType, ax: number, az: number, yaw: number, seed: number, ring: number, key: string, i: number, j: number): StructureSite | null {
-  const ay = t.accept ? t.accept(ax, az, yaw, PROBE) : PROBE.height(ax, az);
+  // ASK-T1-mxr3fqxe: a wonder's accept probes only inside its own radius, and a site whose radius (+400) meets an
+  // airport pad + blend is rejected just below: natural heights give the same verdicts without placing the cold 9 km
+  // airport cells around every rejected candidate (1.2 s of airportPadBlend in T1's far-teleport profile)
+  const natural = t.family === 'wonder';
+  if (natural) PAD_STATE.off++;
+  let ay: number;
+  try {
+    ay = t.accept ? t.accept(ax, az, yaw, PROBE) : PROBE.height(ax, az);
+  } finally {
+    if (natural) PAD_STATE.off--;
+  }
   if (!(ay === ay)) return null;
   // airports win (S02 pads): no overlap with a runway pad + its blend
   const r = t.radius + 400;

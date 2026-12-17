@@ -40,7 +40,7 @@ function where(ctx: GameContext, w: string[], size: MeteorSize, out: THREE.Vecto
     }
     const q = (w[iAt + 1] ?? '').toLowerCase();
     if (!q) return 'error: at <place> or at X Z';
-    const place = registry.places(ctx).find((pl) => pl.id === q || pl.id.endsWith('.' + q) || pl.name.toLowerCase().includes(q));
+    const place = registry.placesCached(ctx).find((pl) => pl.id === q || pl.id.endsWith('.' + q) || pl.name.toLowerCase().includes(q));
     const poi = place ? null : ctx.nav?.pois.find((pp) => pp.id === q || pp.name.toLowerCase().includes(q));
     if (place) out.set(place.ax - o.x, 0, place.az - o.z);
     else if (poi) out.set(poi.pose.position.x, 0, poi.pose.position.z);

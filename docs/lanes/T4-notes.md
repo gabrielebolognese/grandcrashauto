@@ -1191,3 +1191,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     lazyPlaces. Single cold steps (findBiome, giants ensureAround, corridors) are still atomic: they now land after the
     arrival, one per frame with gaps, instead of inside it.
   - Gotcha: python `open(..., 'w')` on Windows writes CRLF: pass `newline='\n'` (or `sed -i 's/\r$//'`).
+
+- **ASK-T1-mxr3fqxe (Z09-g profile)**: its bones / neonforest / neoncity stacks predate v873 (old line numbers):
+  those providers were already lazy. Left: wonder `accept` probes → `airportPadBlend` placing cold 9 km airport cells
+  around every candidate. `lattice.ts settle()` now runs `family === 'wonder'` accepts with `PAD_STATE.off` (natural
+  heights): identical verdicts, since every wonder probe lies inside its radius and a site within radius + 400 of a
+  pad + blend is rejected by the airport check right after. Keep new wonder accepts' probes inside `radius`.
+  meteors / chaos `at <place>` use `registry.placesCached`. Still atomic: T3's `giants.ensureAround` (one step of
+  bones' lazy search, after the arrival hold).

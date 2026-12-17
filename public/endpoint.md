@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 878 · 2026-12-17
+Endpoint version: 879 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11713,6 +11713,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v879 · 2026-12-17:** Wonder sites no longer place far airports while testing their ground, and meteor/chaos 'at <place>' lookups reuse the cached place list: fewer stalls right after a long teleport (god menu Teleport → any far place).
 
 - **v878 · 2026-12-17:** God menu ▸ World ▸ Exodus ▸ Evacuate (or command exodus city): air-raid sirens, people pour out of the buildings and run to the exits, buses leave, and every road out fills with a 1–5 km breathing traffic jam you can plough through (cars become real bodies, alarm waves, glass, fires). Also Traffic jam here, Auto-evacuate on threats (meteors, eruptions, nukes…) and the last stand (exodus laststand).
 
