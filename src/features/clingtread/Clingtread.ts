@@ -100,6 +100,14 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
   private launch = { t: 0, dir: new THREE.Vector3(), speed: 0 };
   private chip: HudButtonHandle | null = null;
   private chipState = '';
+  private bootCmd: string | null = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('cling') : null;
+  private bootT = 1.5;
+  private traceN = 0;
+  private traceT = 0;
+  private tintRoot: THREE.Object3D | null = null;
+  private tintOn = false;
+  private tintT = 0;
+  private readonly tintMats: THREE.MeshStandardMaterial[] = [];
 
   constructor(private ctx: GameContext) {
     this.player = new Clinger(ctx);
@@ -163,6 +171,7 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
   set(on: boolean, quiet = false): string {
     const was = this.player.on;
     this.player.on = on;
+    this.tintT = 0;
     if (!on) {
       if (was && this.player.gripping) this.startFall(false);
       this.player.release();
@@ -301,6 +310,7 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
         this.upSet = false;
       }
     }
+    this.machineUp(gripping);
     if (h && c.on) {
       this.convoy.leadPos.copy(c.pos);
       this.convoy.leadSpeed = Math.abs(c.vF);
@@ -310,6 +320,20 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
     if (h && gripping) this.tyreFx(dt);
     if (this.fall.active && h) this.stepFall(dt, h);
     this.stepLaunch(dt, h);
+  }
+
+  /** Bikes keep their lean / roll-over checks relative to the surface; tracks get the stick as their load. */
+  private machineUp(gripping: boolean): void {
+    const mode = this.ctx.game.mode as string;
+    const f = this.ctx.features as Record<string, unknown>;
+    const c = this.player;
+    if (mode === 'bike') {
+      const rig = (f.bikes as { ride?: { rig?: { up?: THREE.Vector3 } } | null } | undefined)?.ride?.rig;
+      if (rig?.up) rig.up.copy(gripping ? c.n : UP);
+    } else if (mode === 'machine') {
+      const rig = (f.heavy as { machine?: { rig?: { clingG?: number } } | null } | undefined)?.machine?.rig;
+      if (rig && rig.clingG !== undefined) rig.clingG = gripping ? CLING.stick * c.grip : 0;
+    }
   }
 
   private controls(dt: number): void {
@@ -535,6 +559,10 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
   update(dt: number): void {
     this.prints?.update(dt);
     this.camera(dt);
+    if ((this.tintT -= dt) <= 0) {
+      this.tintT = 0.5;
+      this.tint();
+    }
     // HUD chip: green while gripping
     const s = !this.player.on ? 'off' : this.player.gripping ? 'grip' : 'on';
     if (s !== this.chipState && this.chip) {
@@ -544,7 +572,45 @@ export class ClingtreadSystem implements FeatureSystem, IClingtread {
     }
   }
 
+  /** Green glow on the hero car's tyre material while Clingtread is on (emissive is a uniform: no recompile). */
+  private tint(): void {
+    const root = (this.ctx.vehicle as unknown as { visual?: { root?: THREE.Object3D } | null }).visual?.root ?? null;
+    const on = this.player.on;
+    if (root === this.tintRoot && on === this.tintOn) return;
+    if (root !== this.tintRoot) {
+      this.tintMats.length = 0;
+      root?.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m && !Array.isArray(m) && m.name === 'carTyre' && m.emissive && !this.tintMats.includes(m)) this.tintMats.push(m);
+      });
+      this.tintRoot = root;
+    }
+    this.tintOn = on;
+    for (const m of this.tintMats) {
+      m.emissive.setHex(on ? 0x2bff7a : 0x000000);
+      m.emissiveIntensity = on ? 0.45 : 1;
+    }
+  }
+
   uiUpdate(realDt: number): void {
+    // `?cling=<gca commands>` deep link (video maker / smoke): runs once 1.5 s into driving, then traces the state
+    if (this.bootCmd && this.ctx.game.state === 'driving' && (this.bootT -= realDt) <= 0) {
+      const cmd = this.bootCmd;
+      this.bootCmd = null;
+      this.traceN = 12;
+      this.traceT = 1;
+      try {
+        console.warn('[cling] boot command:', cmd, '→', this.ctx.commands.run(cmd));
+      } catch (err) {
+        console.warn('[cling] boot command failed', err);
+      }
+    }
+    if (this.traceN > 0 && (this.traceT -= realDt) <= 0) {
+      this.traceT = 1.5;
+      this.traceN--;
+      const p = this.ctx.vehicle.state.position;
+      console.warn(`[cling] trace y ${p.y.toFixed(1)} ${Math.round(this.ctx.vehicle.state.speedKmh)} km/h ${JSON.stringify(this.stats)}`);
+    }
     if (this.slowT > 0) {
       this.slowT -= realDt;
       if (this.slowT <= 0) this.ctx.game.holdTimeScale(OWNER, null);

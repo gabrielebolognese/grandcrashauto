@@ -1530,7 +1530,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
         if (!this.contact[i] || this.suspCurr[i] > minLen) continue;
         const wp = this.visual.dims.wheelPositions[i];
         const hp = this.v1.set(wp.x * this.sz, this.hardY[i], wp.z * this.sz).applyQuaternion(this.q).add(pos);
-        const vUp = Math.max(0, -body.velocityAtPoint(hp, this.rv).y);
+        // T6-N11: closing speed along the surface normal (walls / ceilings with Clingtread; = −v.y on flat ground)
+        const vp = body.velocityAtPoint(hp, this.rv);
+        const gn = this.groundN;
+        const vUp = Math.max(0, -(vp.x * gn.x + vp.y * gn.y + vp.z * gn.z));
         const mag = P.mass * (1 / nW) * this.loadK[i] * (V.suspension.bumpStop * g + vUp * 6) * dt;
         body.applyImpulseAtPoint(this.v2.copy(up).multiplyScalar(mag), hp, true);
       }

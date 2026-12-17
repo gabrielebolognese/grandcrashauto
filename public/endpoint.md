@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1086 · 2026-12-17
+Endpoint version: 1087 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14214,6 +14214,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1087 · 2026-12-17:** Clingtread now also works on bikes and tracked machines, the tyres glow green when it is on, and climbs ignore kerbs and car flanks (trucks are still climbable). Try: M then drive at a tower, or ?cling=teleport downtown;wait 4;cling climb.
 
 - **v1086 · 2026-12-17:** The supercell now cycles (after a tornado the wall cloud occludes and a new one forms along the flank: supercell cycle / god Chaos → Supercell → Cycle), the hailstone tears a hole in the anvil, planes flame out on the ride and relight 2 km up (fly viper agl 300; supercell ride), hail sends crowds running, chips roof tiles and pops your headlights, and downbursts fan wildfires (burn here r 30; supercell downburst here).
 

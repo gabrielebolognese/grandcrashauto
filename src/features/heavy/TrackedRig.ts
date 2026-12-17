@@ -63,6 +63,9 @@ export class TrackedRig {
   }
 
   /** Take over: side friction off (the servo grips sideways), road wheels spin per track. */
+  /** T6-N11 Clingtread: the stick (g) pressing the tracks onto a wall / ceiling (0 = world gravity only). */
+  clingG = 0;
+
   attach(): void {
     const c = this.fv.controller;
     if (c) for (let i = 0; i < c.numWheels(); i++) c.setWheelSideFrictionStiffness(i, 0);
@@ -143,7 +146,7 @@ export class TrackedRig {
     this.vCmd = approach(this.vCmd, want, rate * dt);
     this.wCmd = approach(this.wCmd, inp.brake && thr === 0 && inp.steer === 0 ? 0 : wT, D.turnAccel * DEG * dt);
     // traction-capped impulses (gravity along a slope is part of what the servo corrects)
-    const gN = 9.81 * frac * Math.max(0.35, _up.y);
+    const gN = 9.81 * frac * Math.max(0.35, _up.y, this.clingG); // T6-N11: Clingtread grips walls / ceilings
     const m = fv.mass;
     const dvF = clamp(this.vCmd - vF, -D.grip * gN * dt, D.grip * gN * dt);
     const dvL = clamp(-vL, -D.side * gN * dt, D.side * gN * dt);

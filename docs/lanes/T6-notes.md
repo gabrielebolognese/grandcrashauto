@@ -4,6 +4,34 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N11 Clingtread** `src/features/clingtread/` (feature `clingtread`, slot preVehicle order 5 = its fixedUpdate runs
+  BEFORE the vehicle steps, `ctx.features.clingtread` = ClingtreadSystem (IClingtread), events `clingtread.grip|letGo|
+  landing|convoy`, config `CONFIG.features.clingtread`, command `cling …` (CLING_DOC, alias `clingtread`), agent state
+  `clingtread`, `?cling=<gca cmds>` deep link (runs 1.5 s into driving, then 12 `[cling] trace` console.warn lines),
+  Codex T6-N11, god items Chaos ▸ Clingtread, Teleport place provider "Tower climb" (tallest city lot, south face)).
+  - `Grip.ts` `Clinger` (one per gripping body; player, convoy followers): reads the raycast controller's contacts of
+    the PREVIOUS update, `setGravityScale(0)` + impulse −n × g × lerp(1, stick × grip, steepness) (level ground stays
+    1 g), coyote 0.35 s, `block` after a let go. New faces = an ARC (virtual quarter pipe): linvel rotated and angvel
+    set about n × m at v / R each step until the angle is used up. Concave: forward probe from the COM (body origin is
+    on the GROUND under PlayerVehicle: probes / radii use `com` = pos + rotated localCom) → R = (d0 − h) / (1 − cos θ),
+    starts when R ≤ v × climbTime / θ; needs a 2nd hit 1.2 m higher on the same face (`faceMin`: no kerbs / car flanks,
+    trucks yes). Convex: front wheels off + rear on → ray down-and-back 60° from the front axle, hit must be ≥ 0.3 m
+    below the surface (`wrapDepth`), no wrap ≥ 45 m/s. Wall flip = hop along n + roll re-imposed every step.
+  - `Clingtread.ts`: host = PlayerVehicle chassis + `raycast` (car / fleet / trucks Become), bikes `ride.fv`, heavy
+    `machine.fv` (+ `BikeRig.up` / `TrackedRig.clingG` hooks, mine); `vehicle.setUp(n)` while gripping (air
+    auto-level + upside-down use it); camera `cameraRig.setUpFrame('clingtread', n, centre once)` on walls, eased back
+    to UP then null; controls (M toggle, hold Space 0.6 s let go, horn 1 s = Follow me / pad toggle, Q/E consumed only
+    on walls = wall flip); tyre fx on faces > 20° (prints / glass.shatterAt ≤ 20/s / D01 debris chips ≤ 6/s); falls
+    (start on let go / grip lost, land = contact or the fall speed collapsing) → D01 impact, dust, debris, shockwave
+    > 80 m, crater > 150 m, `splitCar` > 60 m/s, slow-mo + director side shot on a let go > 100 m; tyre glow = the
+    hero `carTyre` material's emissive (uniform, no recompile; GenVisual cars don't glow).
+  - `Convoy.ts`: crumbs (LOCAL, ring 600, every 2 m while cling is on), followers = fleet cars near you, R04 traffic
+    cars (duck-typed `traffic.sim`: queryNear / kindId / remove → fleet.spawn same pose + speed), top-up cars dropped
+    on the trail before the foot crumb. FleetVehicle.driveHook = own Clinger step + steer to the crumb 12 m ahead +
+    speed PD. letGoAll → falls → D01 directed damage on landing > 30 m.
+  - `Prints.ts` one InstancedPool (2 400 / phone 600) MeshBasic + uNight green mix; `sound.ts` WebAudio.
+  - PlayerVehicle hook: bump stops use the closing speed along groundN (was −v.y). CarBuild `tyres?: { cling }`
+    (normalizeBuild keeps it only when true), garage Wheels page toggle.
 - **T6-N12 Fuse** `src/features/fuse/` (feature `fuse`, slot postVehicle order 10, `ctx.features.fuse` = FuseSystem
   (IFuse in types.ts), events `fuse.lit|knot|ring|done`, config `CONFIG.features.fuse`, command `fuse …` (alias `cord`,
   FUSE_DOC in Fuse.ts; index.ts passes the RAW words so `write "Text"` keeps quotes), agent state `fuse`, Codex T6-N12,
@@ -1313,6 +1341,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- **T6-N11 Clingtread NEVER SEEN CLIMBING** (the one smoke booted clean, but SwiftShader was still in the teleport warp
+  after 32 s). First live look: `?cling=teleport downtown;wait 4;cling climb` and read the `[cling] trace` lines (y must
+  rise, surface wall). Likely tuning: `climbTime`, `faceMin`, `stick`; the camera up frame centre (set once at engage).
 - **T6-N07 Sever NEVER SEEN ON SCREEN**: the one smoke (`--params "sever=teleport+downtown;wait+3;sever+at+nearest…"`)
   booted clean with no shader / page errors (the cut materials warm at boot), but SwiftShader spent the whole run in
   the teleport transition, so no cut was filmed. First live look: discard side + cap normals, the glow line, the hold

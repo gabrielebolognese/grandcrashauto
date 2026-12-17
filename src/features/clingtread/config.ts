@@ -17,6 +17,10 @@ export const CLING = defineFeatureConfig('clingtread', {
   probeLead: 0.12,
   /** Seconds the climb arc (concave edge) wants at speed (its radius = v × t / angle). */
   climbTime: 0.25,
+  /** A climbable face still stands this far (m) above the probe (no climbing kerbs or car flanks; trucks yes). */
+  faceMin: 1.2,
+  /** Convex edge: the next face must reach this far (m) below the surface (no wrapping round a kerb drop). */
+  wrapDepth: 0.3,
   /** Smallest climb arc radius (m). */
   climbMinRadius: 1.1,
   /** Convex edge: probe length (m, + ride height), arc time (s), arc radius floor (m above the ride height). */

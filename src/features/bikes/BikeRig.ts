@@ -63,6 +63,8 @@ export interface RigHost {
 export class BikeRig {
   readonly inp: BikeInput = { throttle: 0, front: 0, rear: 0, steer: 0, boost: false, back: false, fwd: false };
   rider = true;
+  /** T6-N11 Clingtread: the "up" the rolled-over / impact / air checks use (world up unless gripping a wall). */
+  readonly up = new THREE.Vector3(0, 1, 0);
   /** Riderless seconds (game). */
   riderlessT = 0;
   speed = 0;
@@ -207,10 +209,11 @@ export class BikeRig {
     // ── impacts: the velocity jumped in one step (horizontal: landings on the wheels are vertical) ──
     if (this.hasPrev) {
       const dx = _v.x - this.vPrev.x, dy = _v.y - this.vPrev.y, dz = _v.z - this.vPrev.z;
-      const dH = Math.sqrt(dx * dx + dz * dz);
+      const du = dx * this.up.x + dy * this.up.y + dz * this.up.z;
+      const dH = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - du * du));
       const dAll = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (this.rider) {
-        if (dH >= E.dv || (dAll >= E.dv * 1.6 && _u.y < 0.5)) {
+        if (dH >= E.dv || (dAll >= E.dv * 1.6 && _u.dot(this.up) < 0.5)) {
           this.hasPrev = false;
           this.host.eject('crash', this.vPrev);
           return;
@@ -340,13 +343,13 @@ export class BikeRig {
       if (inp.back || inp.fwd) tP = ((inp.back ? 1 : 0) - (inp.fwd ? 1 : 0)) * A.pitchRate * DEG;
       else {
         const sp = _v.length();
-        const gamma = sp > 2 ? clamp(Math.asin(clamp(_v.y / sp, -1, 1)), -0.6, 0.6) : 0;
-        const bp = Math.asin(clamp(_f.y, -1, 1));
+        const gamma = sp > 2 ? clamp(Math.asin(clamp(_v.dot(this.up) / sp, -1, 1)), -0.6, 0.6) : 0;
+        const bp = Math.asin(clamp(_f.dot(this.up), -1, 1));
         // mid-flip (upside down) keep rotating the way it goes; otherwise ease to the flight path
-        tP = _u.y < 0.2 ? Math.sign(wP || 1) * A.pitchRate * DEG * 0.5 : clamp(A.levelK * (gamma - bp), -1.5, 1.5);
+        tP = _u.dot(this.up) < 0.2 ? Math.sign(wP || 1) * A.pitchRate * DEG * 0.5 : clamp(A.levelK * (gamma - bp), -1.5, 1.5);
       }
-      const roll = Math.asin(clamp(_l.y, -1, 1));
-      const tR = Math.abs(inp.steer) > 0.1 ? inp.steer * A.rollRate * DEG : _u.y > 0.2 ? -A.levelK * roll : wR;
+      const roll = Math.asin(clamp(_l.dot(this.up), -1, 1));
+      const tR = Math.abs(inp.steer) > 0.1 ? inp.steer * A.rollRate * DEG : _u.dot(this.up) > 0.2 ? -A.levelK * roll : wR;
       const cap = A.accel * DEG * dt;
       this.torque(b, _p, this.iPitch * clamp(tP - wP, -cap, cap));
       this.torque(b, _f, this.iRoll * clamp(tR - wR, -cap, cap));
@@ -360,7 +363,7 @@ export class BikeRig {
     this.lean += (leanT - this.lean) * (1 - Math.exp(-dt * (grounded ? 9 : 3)));
     fv.visualRoll = this.quad ? 0 : this.lean;
     // ── rolled over / lying on its side with the rider still on ──
-    if (_u.y < 0.3 && (grounded || this.quad || this.airT < 0.05)) this.rollT += dt;
+    if (_u.dot(this.up) < 0.3 && (grounded || this.quad || this.airT < 0.05)) this.rollT += dt;
     else this.rollT = 0;
     if (this.rollT > (this.quad ? 0.4 : 0.25)) {
       this.rollT = 0;

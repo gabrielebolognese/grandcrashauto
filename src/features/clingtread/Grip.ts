@@ -51,6 +51,10 @@ export class Clinger {
   /** Smoothed surface normal (unit, world): the stick pulls along −n. */
   readonly n = new THREE.Vector3(0, 1, 0);
   readonly pos = new THREE.Vector3();
+  /** Centre of mass (world): the arcs and probes are measured from it (the body origin sits on the ground). */
+  readonly com = new THREE.Vector3();
+  private readonly localCom = new THREE.Vector3();
+  private comT = 0;
   readonly quat = new THREE.Quaternion();
   readonly fwd = new THREE.Vector3(0, 0, 1);
   readonly vel = new THREE.Vector3();
@@ -125,6 +129,12 @@ export class Clinger {
       hl = 0;
     }
     this.halfLen = hl > 0.5 ? hl : 2.2;
+    try {
+      const lc = b.localCom();
+      this.localCom.set(lc.x, lc.y, lc.z);
+    } catch {
+      this.localCom.set(0, 0.5, 0);
+    }
     const c = h?.controller;
     this.frontZ = this.halfLen * 0.6;
     this.rearZ = -this.halfLen * 0.6;
@@ -173,6 +183,11 @@ export class Clinger {
     const r = b.rotation(_rq);
     this.quat.set(r.x, r.y, r.z, r.w);
     this.fwd.set(0, 0, 1).applyQuaternion(this.quat);
+    if ((this.comT = (this.comT + 1) % 60) === 0) {
+      const lc = b.localCom(); // mass props change after spawn (PlayerVehicle sets them on its first step)
+      this.localCom.set(lc.x, lc.y, lc.z);
+    }
+    this.com.copy(this.localCom).applyQuaternion(this.quat).add(this.pos);
     const lv = b.linvel(_rv);
     this.vel.set(lv.x, lv.y, lv.z);
     this.vF = this.vel.dot(this.fwd);
@@ -209,7 +224,7 @@ export class Clinger {
     for (let i = 0; i < this.nW; i++) {
       const w = this.wheels[i];
       if (!w.on) continue;
-      s += _v.subVectors(this.pos, w.p).dot(this.n);
+      s += _v.subVectors(this.com, w.p).dot(this.n);
       k++;
     }
     return k ? s / k : 0.6;
@@ -270,7 +285,7 @@ export class Clinger {
     }
     const g = Math.abs(CONFIG.physics.gravity);
     const steep = THREE.MathUtils.clamp((0.94 - this.n.y) / 0.3, 0, 1);
-    const stick = THREE.MathUtils.lerp(1, CLING.stick, steep) * this.grip;
+    const stick = THREE.MathUtils.lerp(1, CLING.stick * this.grip, steep);
     const m = b.mass();
     const k = -g * stick * m * dt;
     _imp.x = this.n.x * k;
@@ -325,7 +340,7 @@ export class Clinger {
   private probeClimb(b: RAPIER.RigidBody): boolean {
     const wb = Math.max(1, this.frontZ - this.rearZ);
     const len = CLING.probeWheelbase * wb + this.vF * CLING.probeLead;
-    _o.copy(this.pos).addScaledVector(this.fwd, this.halfLen - 0.25);
+    _o.copy(this.com).addScaledVector(this.fwd, this.halfLen - 0.25);
     const hit = this.cast(_o, this.fwd, len, b);
     if (!hit) return false;
     const nn = hit.normal;
@@ -336,18 +351,22 @@ export class Clinger {
     const theta = Math.acos(THREE.MathUtils.clamp(cosA, -1, 1));
     // hit point → distance of the body centre to the new plane; arc radius that ends at the ride height
     _w.copy(_o).addScaledVector(this.fwd, hit.timeOfImpact);
-    const d0 = _v.subVectors(this.pos, _w).dot(_m);
+    const d0 = _v.subVectors(this.com, _w).dot(_m);
     const h = this.rideH();
     const R = (d0 - h) / Math.max(0.05, 1 - Math.cos(theta));
     const want = Math.max(CLING.climbMinRadius, (this.vF * CLING.climbTime) / theta);
     if (R > want) return false;
+    // a face, not a kerb or a car's flank: the same face is still there 1.2 m further up
+    _d.copy(_o).addScaledVector(this.n, CLING.faceMin);
+    const hit2 = this.cast(_d, this.fwd, len + 1.5, b);
+    if (!hit2 || hit2.normal.x * _m.x + hit2.normal.y * _m.y + hit2.normal.z * _m.z < 0.85) return false;
     this.startArc('climb', _m, theta, this.vF / Math.max(CLING.climbMinRadius * 0.6, R));
     return true;
   }
 
   private probeWrap(b: RAPIER.RigidBody): void {
     const s = Math.sin(Math.PI / 3), c = Math.cos(Math.PI / 3);
-    _o.copy(this.pos).addScaledVector(this.fwd, this.frontZ);
+    _o.copy(this.com).addScaledVector(this.fwd, this.frontZ);
     _d.copy(this.n).multiplyScalar(-c).addScaledVector(this.fwd, -s).normalize();
     const h = this.rideH();
     const hit = this.cast(_o, _d, CLING.wrapProbe + h, b);
@@ -356,6 +375,9 @@ export class Clinger {
     _m.set(nn.x, nn.y, nn.z);
     const cosA = _m.dot(this.n);
     if (cosA > Math.cos((CLING.climbAngle * Math.PI) / 180) || _m.dot(this.fwd) < 0.1) return;
+    // a real edge: the face goes on below the surface (a kerb drop does not)
+    _w.copy(_o).addScaledVector(_d, hit.timeOfImpact);
+    if (_v.subVectors(this.com, _w).dot(this.n) - h < CLING.wrapDepth) return;
     if (this.slippery(hit)) return;
     const theta = Math.acos(THREE.MathUtils.clamp(cosA, -1, 1));
     const R = Math.max(h + CLING.wrapMinRadius, (this.vF * CLING.wrapTime) / theta);
