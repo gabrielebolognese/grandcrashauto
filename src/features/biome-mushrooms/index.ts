@@ -20,9 +20,13 @@ import { lakesInRect } from '../../terrain/gen/height';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
 import type { GiantInfo } from '../../terrain/giants/Giants';
+import { FAIRY_BELLS } from '../../terrain/sites/b12Models';
+import { landmarkAtCell } from '../../terrain/sites/lattice';
+import type { LandmarkSite } from '../../terrain/sites/types';
 import '../../terrain/api';
 import '../../terrain/events';
 import '../../world/env/api';
+import { Boing } from './boing';
 import { CapBounce } from './bounce';
 import { CFG } from './config';
 import { SporeClouds } from './spores';
@@ -31,6 +35,7 @@ const NAME = 'mushrooms';
 const PUFF = 'mushrooms.puffball';
 const MIX = newBiomeMix();
 const _p = new THREE.Vector3();
+const _v = new THREE.Vector3();
 const _c = new THREE.Color(0xc8ff9a);
 let idx = -2;
 
@@ -46,6 +51,7 @@ class Mushrooms implements FeatureSystem {
   readonly name = NAME;
   readonly bounce: CapBounce;
   readonly spores: SporeClouds;
+  readonly boing: Boing;
   near = false;
   private nearT = 0;
   private offs: (() => void)[] = [];
@@ -59,15 +65,22 @@ class Mushrooms implements FeatureSystem {
   private anchorFrom = { x: NaN, z: NaN };
   private hopN = 0;
   private hopT = 0;
+  /** Best hop streak of the session and the highest rebound (m/s). */
+  bestRun = 0;
+  /** Apex slow-mo: watching for the top of a big hop (s left), then the hold (real s left). */
+  private apexArm = 0;
+  private apexHold = 0;
 
   constructor(private ctx: GameContext) {
     this.bounce = new CapBounce(ctx);
     this.spores = new SporeClouds(ctx);
+    this.boing = new Boing(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
     this.spores.build();
+    this.boing.build();
     ctx.terrain?.scatterIntercept?.(PUFF, (b) => {
       this.pop(b.x, b.y, b.z, b.scale * b.sy);
       return true;
@@ -75,18 +88,21 @@ class Mushrooms implements FeatureSystem {
     this.bounce.onBounce = (x, y, z, speed, plane) => this.onBounce(x, y, z, speed, plane);
     this.offs.push(
       ctx.events.on('giantFall', (e) => {
-        if (e.kind !== 'parasol') return;
+        if (e.kind !== 'parasol' && e.kind !== 'bellcluster') return;
         const o = ctx.origin.offset;
         this.falls.push({ ax: e.position.x + o.x, az: e.position.z + o.z, dx: e.dirX, dz: e.dirZ, h: e.height, t: 0 });
         if (this.falls.length > 6) this.falls.shift();
       }),
       ctx.events.on('giantImpact', (e) => this.onGiantImpact(e.position)),
+      ctx.events.on('carReset', () => this.endApex()),
     );
   }
 
   warmup(): void {
     const m = this.spores.material;
     if (m) warmMaterials(this.ctx, [{ material: m, instanced: true }]);
+    const b = this.boing.material;
+    if (b) warmMaterials(this.ctx, [{ material: b, instanced: true }]);
   }
 
   private readonly hereOut = { x: 0, y: 0, z: 0 };
@@ -125,6 +141,31 @@ class Mushrooms implements FeatureSystem {
     if (this.near) this.bounce.postStep(dt);
   }
 
+  uiUpdate(realDt: number): void {
+    this.boing.update(realDt);
+    // apex slow-mo: a big hop hangs at the top for a beat (real time)
+    if (this.apexArm > 0) {
+      this.apexArm -= realDt;
+      const ch = this.ctx.vehicle.chassis;
+      if (this.ctx.game.mode !== 'car' || !ch || this.ctx.game.state !== 'driving') this.apexArm = 0;
+      else if (ch.linvel(_v).y < 2) {
+        this.apexArm = 0;
+        this.apexHold = CFG.bounce.apexHold;
+        this.held = true;
+        this.ctx.game.holdTimeScale('mushrooms.apex', CFG.bounce.apexScale);
+      }
+    }
+    if (this.apexHold > 0 && (this.apexHold -= realDt) <= 0) this.endApex();
+  }
+
+  private endApex(): void {
+    this.apexArm = 0;
+    if (this.held) this.ctx.game.holdTimeScale('mushrooms.apex', null);
+    this.apexHold = 0;
+    this.held = false;
+  }
+  private held = false;
+
   // ─────────────────────────────── puffballs ───────────────────────────────
 
   /** A puffball popped at a LOCAL base point: a spore cloud + the neighbours go next. */
@@ -149,9 +190,14 @@ class Mushrooms implements FeatureSystem {
   /** `puffs`: pop the nearest puffball field (within 400 m). */
   puffs(): string {
     const ctx = this.ctx;
-    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
-    const n = ctx.terrain?.scatterNear?.(PUFF, f, 400, this.nearBuf, 64) ?? 0;
-    if (!n) return 'error: no puffballs within 400 m (biome go mushrooms; the fields sit in the clearings)';
+    return this.puffsAt(ctx.control?.active?.focus ?? ctx.engine.camera.position, 400);
+  }
+
+  /** Pop the puffball nearest to a LOCAL point (within r m): its field goes up in a chain. */
+  puffsAt(f: THREE.Vector3, r: number): string {
+    const ctx = this.ctx;
+    const n = ctx.terrain?.scatterNear?.(PUFF, f, r, this.nearBuf, 64) ?? 0;
+    if (!n) return `error: no puffballs within ${r} m (biome go mushrooms; the fields sit in the clearings)`;
     let best = 0, bd = Infinity;
     for (let k = 0; k < n; k++) {
       const d = len2(this.nearBuf[k * 5] - f.x, this.nearBuf[k * 5 + 2] - f.z);
@@ -162,7 +208,7 @@ class Mushrooms implements FeatureSystem {
     }
     const x = this.nearBuf[best * 5], y = this.nearBuf[best * 5 + 1], z = this.nearBuf[best * 5 + 2];
     this.chain.push(x, y, z, 0.05);
-    return `popped a puffball ${Math.round(bd)} m away: the field goes up in a chain (${n} puffballs within 400 m)`;
+    return `popped a puffball ${Math.round(bd)} m away: the field goes up in a chain (${n} puffballs within ${r} m)`;
   }
 
   // ─────────────────────────────── caps ───────────────────────────────
@@ -173,12 +219,23 @@ class Mushrooms implements FeatureSystem {
     ctx.fx.dust(_p, Math.min(3, 0.8 + speed / 20), _c);
     this.hopN++;
     this.hopT = 6;
-    if (this.hopN >= 2 || speed > 30) ctx.events.emit('toast', { text: `🍄 ${plane ? 'SKIP' : 'BOING'} ×${this.hopN} · ${Math.round(speed)} m/s`, ms: 1200 });
-    ctx.events.emit('vibrate', { pattern: 40 });
+    if (this.hopN > this.bestRun) this.bestRun = this.hopN;
+    this.boing.hit(x, y, z, speed, this.hopN);
+    // how high this one goes (ballistic): the toast says it
+    const up = Math.round((speed * speed) / 19.62);
+    if (this.hopN >= 2 || speed > 30) ctx.events.emit('toast', { text: `🍄 ${plane ? 'SKIP' : 'BOING'} ×${this.hopN} · ${Math.round(speed)} m/s${plane ? '' : ` · ↑${up} m`}`, ms: 1200 });
+    ctx.events.emit('vibrate', { pattern: speed > 30 ? [30, 40, 60] : 40 });
+    try {
+      ctx.cameraRig.shake(Math.min(0.6, 0.12 + speed / 120), 0.35);
+    } catch {
+      /* optional */
+    }
+    // the director films a hopping run (from the second hop) or any big launch
+    if (this.hopN >= 2 || speed > 32) ctx.events.emit('bigMoment', { position: new THREE.Vector3(x, y + Math.min(60, up * 0.5), z), score: Math.min(2, 0.9 + this.hopN * 0.15 + speed / 120), kind: 'mushrooms.hop', radius: 25 });
+    if (!plane && speed >= CFG.bounce.apexSpeed && CFG.bounce.apexHold > 0) this.apexArm = 4;
   }
 
   private onGiantImpact(pos: THREE.Vector3): void {
-    if (!this.falls.length) return;
     const o = this.ctx.origin.offset;
     const ax = pos.x + o.x, az = pos.z + o.z;
     for (let i = 0; i < this.falls.length; i++) {
@@ -188,6 +245,44 @@ class Mushrooms implements FeatureSystem {
       this.slam(f.ax + f.dx * f.h * 0.88, pos.y, f.az + f.dz * f.h * 0.88, f.h);
       return;
     }
+    // a mushroom landmark shattered (fairy ring / arch / Spore Hollow): it goes up in spores
+    if (!this.near) return;
+    const L = CONFIG.terrain.sites.cell;
+    const ci = Math.floor(ax / L), cj = Math.floor(az / L);
+    for (let i = ci - 1; i <= ci + 1; i++) {
+      for (let j = cj - 1; j <= cj + 1; j++) {
+        const s = landmarkAtCell(i, j);
+        if (!s || !LM_KIND[s.type.id] || len2(s.ax - ax, s.az - az) > 200 * s.scale) continue;
+        if (this.burstDone.has(s.key)) return;
+        // only a landmark that really broke (a shelf stair shattering next to an intact ring must not set it off)
+        const st = this.ctx.terrain?.giants?.get(s.id.toString(36))?.state;
+        if (st !== 'shattered' && st !== 'fallen') continue;
+        this.burstDone.add(s.key);
+        this.burst(s);
+        return;
+      }
+    }
+  }
+
+  private readonly burstDone = new Set<string>();
+
+  /** A mushroom landmark breaks: spore clouds over its whole footprint, the puffballs around pop, a toast. */
+  burst(s: LandmarkSite): void {
+    const ctx = this.ctx;
+    const o = ctx.origin.offset;
+    const lx = s.ax - o.x, lz = s.az - o.z;
+    const hollow = s.type.id === 'sporeHollow';
+    const R = (hollow ? 150 : 120) * s.scale;
+    this.spores.spawn(lx, s.ay, lz, R * 0.8, 30);
+    for (let k = 0; k < (hollow ? 5 : 3); k++) {
+      const a = (k / (hollow ? 5 : 3)) * Math.PI * 2 + s.yaw;
+      this.spores.spawn(lx + Math.cos(a) * R * 0.75, s.ay + (hollow ? 10 : 40), lz + Math.sin(a) * R * 0.75, R * 0.55, 26);
+    }
+    _p.set(lx, s.ay + 4, lz);
+    ctx.fx.dust(_p, 6, _c);
+    if (hollow) this.puffsAt(_p, 300);
+    this.slams++;
+    ctx.events.emit('toast', { text: hollow ? '🫧 SPORE HOLLOW ERUPTS' : `🍄 ${s.name.toUpperCase()} GOES UP IN SPORES`, ms: 2200 });
   }
 
   /** The cap hits the ground (ABSOLUTE x/z): shock ring + a 300 m burst of glowing spores, small mushrooms flattened. */
@@ -303,12 +398,39 @@ class Mushrooms implements FeatureSystem {
     return best;
   }
 
+  /** The nearest mushroom landmark of a type (ABSOLUTE, from the anchor, ≤ 4 cells = 12 km out), or null. */
+  landmark(type: B12Kind): LandmarkSite | null {
+    const a = this.anchorNow();
+    if (!a) return null;
+    const L = CONFIG.terrain.sites.cell;
+    const ci = Math.floor(a.x / L), cj = Math.floor(a.z / L);
+    let best: LandmarkSite | null = null;
+    let bd = Infinity;
+    for (let k = 0; k <= 4; k++) {
+      for (let i = ci - k; i <= ci + k; i++) {
+        for (let j = cj - k; j <= cj + k; j++) {
+          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== k) continue;
+          const s = landmarkAtCell(i, j);
+          if (!s || s.type.id !== type) continue;
+          const d = len2(s.ax - a.x, s.az - a.z);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+      }
+      if (best && bd <= k * L) break;
+    }
+    return best;
+  }
+
   status(): Record<string, unknown> {
     return {
       near: this.near,
       bounces: this.bounce.bounces,
       bestBounce: Math.round(this.bounce.best),
       hops: this.hopN,
+      bestRun: this.bestRun,
       clouds: this.spores.list.length,
       popped: this.spores.popped,
       slams: this.slams,
@@ -319,8 +441,21 @@ class Mushrooms implements FeatureSystem {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.ctx.terrain?.scatterIntercept?.(PUFF, null);
+    this.endApex();
     this.spores.dispose();
+    this.boing.dispose();
   }
+}
+
+type B12Kind = 'fairyRing' | 'mushroomArch' | 'sporeHollow';
+const LM_KIND: Record<string, boolean> = { fairyRing: true, mushroomArch: true, sporeHollow: true };
+
+/** Model space (x, z) of a landmark → ABSOLUTE (yaw about +Y, scale). */
+function lmPoint(s: LandmarkSite, x: number, z: number, out: { x: number; z: number }): { x: number; z: number } {
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+  out.x = s.ax + (x * c + z * n) * s.scale;
+  out.z = s.az + (-x * n + z * c) * s.scale;
+  return out;
 }
 
 let sys: Mushrooms | null = null;
@@ -365,6 +500,12 @@ function mushroomsCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (sub === 'status') return JSON.stringify(S.status());
   if (sub === 'go') return ctx.commands.exec(`biome go mushrooms ${args.slice(1).join(' ')}`.trim());
   if (sub === 'hollow' || sub === 'sporehollow') {
+    const lm = S.landmark('sporeHollow');
+    if (lm) {
+      // outside the front gap of the rim, facing in (drive in among the glowing pools)
+      const p = lmPoint(lm, 0, 210, { x: 0, z: 0 });
+      return go(ctx, p.x, p.z, 3, headingOf(lm.ax - p.x, lm.az - p.z), '', `${lm.name}: a crater of glowing pools with a 50 m puffball in the middle (bouncy) · puffs`);
+    }
     const h = S.sporeHollow();
     if (!h) return 'error: no spore hollow near the mushroom forest';
     return go(ctx, h.x - h.r - 90, h.z, 3, 90, '', 'Spore Hollow');
@@ -400,6 +541,40 @@ registerAgentCommand(
   'elder [go [agl]] · fly at the Elder Parasol (a 450 m mushroom, a 360 m bouncy cap) · elder top (drop onto its cap) · elder fell [n|e|s|w] (fell it: the cap slams down in a ring shockwave + spore burst)',
   { feature: NAME },
 );
+function fairyring(ctx: GameContext, args: string[]): string {
+  const S = sys;
+  if (!S) return 'error: mushrooms is off';
+  const lm = S.landmark('fairyRing');
+  if (!lm) return 'error: no fairy ring within 12 km of the mushroom forest (biome go mushrooms first)';
+  // above the tallest bell, rolling toward the next one round the ring: BOING, hop, hop round the circle
+  let k = 0;
+  for (let i = 1; i < FAIRY_BELLS.length; i++) if (FAIRY_BELLS[i].top > FAIRY_BELLS[k].top) k = i;
+  const b = FAIRY_BELLS[k];
+  const nb = FAIRY_BELLS[(k + 1) % FAIRY_BELLS.length];
+  const p = lmPoint(lm, b.x, b.z, { x: 0, z: 0 });
+  const q = lmPoint(lm, nb.x, nb.z, { x: 0, z: 0 });
+  const drop = Number(args[0]) || 35;
+  return go(ctx, p.x, p.z, b.top * lm.scale + drop, headingOf(q.x - p.x, q.z - p.z), ' speed 12 exact', `${lm.name}: a ring of 7 bell caps, you are ${drop} m above the tallest (${Math.round(b.top * lm.scale)} m); every bell is a trampoline`);
+}
+
+function arch(ctx: GameContext, args: string[]): string {
+  const S = sys;
+  if (!S) return 'error: mushrooms is off';
+  const lm = S.landmark('mushroomArch');
+  if (!lm) return 'error: no mushroom arch within 12 km of the mushroom forest (biome go mushrooms first)';
+  const sub = args[0] ?? 'fly';
+  if (sub === 'top') return go(ctx, lm.ax, lm.az, 250 * lm.scale + 40, 0, ' exact', `${lm.name}: dropping onto its cap (bouncy)`);
+  if (sub === 'car' || sub === 'drive') {
+    const p = lmPoint(lm, 0, 420, { x: 0, z: 0 });
+    return go(ctx, p.x, p.z, 3, headingOf(lm.ax - p.x, lm.az - p.z), ' speed 25', `${lm.name}: drive under the cap between the two stems`);
+  }
+  // a jet 1.4 km out on the arch's axis, at the gap's height: thread the needle
+  const p = lmPoint(lm, 0, 1400, { x: 0, z: 0 });
+  return go(ctx, p.x, p.z, Math.round(Number(args[1]) || 95 * lm.scale), headingOf(lm.ax - p.x, lm.az - p.z), ' jet', `${lm.name}: fly through between the stems, under the ${Math.round(230 * lm.scale)} m cap`);
+}
+
+registerAgentCommand('fairyring', (args, _raw, ctx) => fairyring(ctx, args), 'fairyring [drop m = 35] · your car above the tallest bell of the nearest fairy ring (7 bell caps in a 260 m ring), rolling toward the next: hop round the ring', { feature: NAME, aliases: ['fairy'] });
+registerAgentCommand('mushroomarch', (args, _raw, ctx) => arch(ctx, args), 'mushroomarch [fly [agl] | car | top] · the nearest mushroom arch (two stems leaning into one 230 m cap): fly a jet through it, drive under it, or drop on its bouncy cap', { feature: NAME, aliases: ['sporearch'] });
 registerAgentCommand('puffs', () => sys?.puffs() ?? 'error: mushrooms is off', 'puffs · pops the nearest puffball within 400 m: the whole field goes up in a chain of spore clouds', { feature: NAME, aliases: ['puffballs'] });
 
 registerTargetProvider((words) => {
@@ -409,6 +584,18 @@ registerTargetProvider((words) => {
   if (/\belder\b/.test(w)) {
     const e = S.elder();
     return e ? { x: e.ax, z: e.az, name: 'the Elder Parasol' } : null;
+  }
+  if (/\bfairy( ring)?\b/.test(w)) {
+    const s = S.landmark('fairyRing');
+    return s ? { x: s.ax, z: s.az, name: s.name } : null;
+  }
+  if (/\bmushroom arch\b/.test(w)) {
+    const s = S.landmark('mushroomArch');
+    return s ? { x: s.ax, z: s.az, name: s.name } : null;
+  }
+  if (/\bspore hollow\b/.test(w)) {
+    const s = S.landmark('sporeHollow');
+    return s ? { x: s.ax, z: s.az, name: s.name } : null;
   }
   if (/\b(cap ?garden|caps?)\b/.test(w)) {
     const l = S.capLine();
@@ -440,7 +627,23 @@ registerPlace(
       }
       const e = S.elder();
       if (e) out.push({ id: 'mushrooms.elder', name: 'Elder Parasol', icon: '🍄', category: 'biome', feature: NAME, ax: e.ax - 900, az: e.az + 300, ring: 2, blurb: `${Math.round(e.height)} m, the biggest cap in the world (elder)`, arrive: { agl: Math.round(e.height * 0.7), heading: headingOf(900, -300) } });
-      const s = S.sporeHollow();
+      const fr = S.landmark('fairyRing');
+      if (fr) {
+        const b = FAIRY_BELLS[2];
+        const p = lmPoint(fr, b.x, b.z, { x: 0, z: 0 });
+        out.push({ id: 'mushrooms.fairyring', name: 'Fairy Ring', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${fr.name}: 7 bouncy bell caps in a ring (fairyring)`, arrive: { agl: Math.round(b.top * fr.scale + 35), speed: 12 } });
+      }
+      const ar = S.landmark('mushroomArch');
+      if (ar) {
+        const p = lmPoint(ar, 0, 1400, { x: 0, z: 0 });
+        out.push({ id: 'mushrooms.arch', name: 'Mushroom Arch', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${ar.name}: two stems, one cap: fly through it (mushroomarch)`, arrive: { agl: Math.round(95 * ar.scale), heading: headingOf(ar.ax - p.x, ar.az - p.z) } });
+      }
+      const sh = S.landmark('sporeHollow');
+      const s = sh ? null : S.sporeHollow();
+      if (sh) {
+        const p = lmPoint(sh, 0, 210, { x: 0, z: 0 });
+        out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${sh.name}: glowing pools, a giant puffball, puffball fields (puffs)`, arrive: { agl: 3, heading: headingOf(sh.ax - p.x, sh.az - p.z) } });
+      }
       if (s) out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: s.x - s.r - 90, az: s.z, ring: 2, blurb: 'glowing ponds, puffball fields (puffs)', arrive: { agl: 3, heading: 90 } });
       placeCache = { x: a.x, z: a.z, t: now, list: out };
       return out;
@@ -460,6 +663,9 @@ const run = (cmd: string) => () => {
 registerGodItem({ id: 'mushrooms.capgarden', tab: 'world', section: 'Mushroom forest', label: 'Cap hopping (car above a cap)', icon: '🍄', feature: NAME, kind: 'button', onPress: run('capgarden'), command: 'capgarden' });
 registerGodItem({ id: 'mushrooms.elder', tab: 'world', section: 'Mushroom forest', label: 'Fly at the Elder Parasol', icon: '🛩️', feature: NAME, kind: 'button', onPress: run('elder'), command: 'elder' });
 registerGodItem({ id: 'mushrooms.elderfell', tab: 'world', section: 'Mushroom forest', label: 'Fell the Elder Parasol (cap slam)', icon: '🪓', feature: NAME, kind: 'button', onPress: run('elder fell'), command: 'elder fell' });
+registerGodItem({ id: 'mushrooms.fairyring', tab: 'world', section: 'Mushroom forest', label: 'Hop round a fairy ring', icon: '🧚', feature: NAME, kind: 'button', onPress: run('fairyring'), command: 'fairyring' });
+registerGodItem({ id: 'mushrooms.arch', tab: 'world', section: 'Mushroom forest', label: 'Fly through the mushroom arch', icon: '🌉', feature: NAME, kind: 'button', onPress: run('mushroomarch'), command: 'mushroomarch' });
+registerGodItem({ id: 'mushrooms.hollow', tab: 'world', section: 'Mushroom forest', label: 'Spore Hollow (drive in)', icon: '🫧', feature: NAME, kind: 'button', onPress: run('mushrooms hollow'), command: 'mushrooms hollow' });
 registerGodItem({ id: 'mushrooms.puffs', tab: 'world', section: 'Mushroom forest', label: 'Pop the nearest puffball field', icon: '🫧', feature: NAME, kind: 'button', onPress: run('puffs'), command: 'puffs' });
 
 registerCodex({
@@ -469,9 +675,9 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Mushroom forest, or Places → Cap Garden / Elder Parasol / Spore Hollow. Tab → World → Mushroom forest.',
-    pad: 'GOD → Teleport → Places → Cap Garden. GOD → World → Mushroom forest.',
-    phone: '☰ GOD → Teleport → Places → Cap Garden. ☰ GOD → World → Mushroom forest.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Mushroom forest, or Places → Cap Garden / Fairy Ring / Mushroom Arch / Elder Parasol / Spore Hollow. Tab → World → Mushroom forest (cap hopping, fairy ring, arch fly-through, fell the Elder).',
+    pad: 'GOD → Teleport → Places → Cap Garden / Fairy Ring. GOD → World → Mushroom forest.',
+    phone: '☰ GOD → Teleport → Places → Cap Garden / Fairy Ring. ☰ GOD → World → Mushroom forest.',
   },
   tryIt: 'day; capgarden; wait 2; turbo on; gas',
 });

@@ -18,6 +18,10 @@ export const CFG = defineFeatureConfig('mushrooms', {
     cooldown: 0.25,
     /** Planes bounce too (breakup still judges the touch: < 25 m/s vertical reads as a landing). */
     planes: true,
+    /** Apex slow-mo: a car rebound ≥ apexSpeed m/s hangs at the top at apexScale for apexHold real s (0 = off). */
+    apexSpeed: 36,
+    apexScale: 0.35,
+    apexHold: 0.9,
   },
   spores: {
     /** Live spore clouds (low: 2), their radius (m), growth (s), life (s), drift (× wind). */

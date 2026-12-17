@@ -152,6 +152,43 @@ export const BELL_RULE: GiantRule = { model: 'bellcluster', cell: 900, chance: 0
 /** The Elder Parasol (B12): one per 16 km cell, the 266 m parasol at × 1.7 = 450 m, a 360 m cap. */
 export const ELDER_RULE: GiantRule = { model: 'parasol', cell: 16000, chance: 0.9, scale: [1.68, 1.72], collider: 'segments', breaks: 'fell', hp: 80000, bounce: 0.92, glow: 0xffa6e0, reach: 40000, slope: 0.35, latest: true, elder: true };
 
+/**
+ * Shelf stair (B12 task): a 70 m mossy stump at a fungus cliff with six bracket shelves (20–44 m wide at scale 1)
+ * spiralling up it: platforms stepping up the cliff face (land a plane on one, turbo-jump shelf to shelf). Shatters.
+ */
+function shelfStair() {
+  const parts: GiantPart[] = [
+    { k: 'blob', c: [0, 2, 0], s: [14, 8, 13], seg: 1, color: 0x4a3f36, jitter: 0.3 },
+    { k: 'tube', a: [0, -6, 0], b: [3, 40, 2], r0: 9, r1: 7, seg: 8, color: 0x5a4a3a, jitter: 0.12 },
+    { k: 'tube', a: [3, 38, 2], b: [1, 66, 0], r0: 7, r1: 4.5, seg: 7, color: 0x5a4a3a, jitter: 0.12 },
+    { k: 'blob', c: [1, 67, 0], s: [7, 3, 7], seg: 1, color: PAL.moss, jitter: 0.35, col: false },
+  ];
+  const BAND = [PAL.capOrange, 0xf0a860, 0xd07030];
+  for (let i = 0; i < 6; i++) {
+    const y = 8 + i * 11;
+    const a = i * 1.9 + 0.3;
+    const R = 22 - i * 2;
+    const ox = Math.cos(a) * R * 0.55;
+    const oz = Math.sin(a) * R * 0.55;
+    // a flat bracket (r, y pairs, top → rim → under): the collider is its drum, a flat landing deck
+    parts.push({ k: 'lathe', c: [ox, y, oz], prof: [0, 2.6, R * 0.6, 2.2, R * 0.92, 0.9, R, -0.4, R * 0.9, -1.4, 0, -1.8], seg: 12, color: BAND[i % 3], jitter: 0.05 });
+    // the underside glows faint orange at night, growth bands on top
+    parts.push({ k: 'lathe', c: [ox, y - 0.1, oz], prof: [R * 0.9, -1.4, R * 0.5, -1.7, 0, -1.9], seg: 12, color: 0xffb070, glow: 0.45, minor: true, col: false });
+    parts.push({ k: 'torus', c: [ox, y + 1.4, oz], s: [R * 0.75, 0.5, 0], seg: 14, color: 0xf8d0a0, minor: true, col: false });
+  }
+  return { height: 70, radius: 14, parts, glowAt: [0, 40, 0] as [number, number, number], glowColor: 0xffa860, glowSize: 70, material: 'soft' as const, surface: 'foliage' as const, lieDrop: 6 };
+}
+registerGiantModel('shelfstair', shelfStair());
+
+/** On the fungus-cliff band (the same contour mushroomHeight steps along), where the cliffs are in full. */
+function onCliff(g: GenSample): boolean {
+  if (sstep(200, 2500, g.c) * sstep(1500, 5000, g.flat) < 0.6) return false;
+  const cf = g.n.fbm(g.ax / 1800 + 4.4, g.az / 1800 - 9.9, 3);
+  return cf > 0.165 && cf < 0.245;
+}
+/** Shelf stairs (B12): cell 700 m, only on the cliff band (slope test off: they stand ON the cliff), shatter. */
+export const SHELF_RULE: GiantRule = { model: 'shelfstair', cell: 700, chance: 0.7, scale: [0.7, 1.35], collider: 'segments', breaks: 'shatter', hp: 9000, glow: 0xffa860, glowShare: 0.5, reach: 9000, slope: 4, latest: true, accept: (g) => onCliff(g) };
+
 // ─────────────────────────────── scatter masks + models ───────────────────────────────
 
 const puffMask = (g: GenSample, _h: number, _ny: number) => sstep(0.15, 0.4, g.n.n(g.ax / 420 + 2.2, g.az / 420 - 7.7));
@@ -238,10 +275,13 @@ export default defineBiome({
     { model: 'boulder', density: 1.4, grid: 'coarse', mask: wetMask, scale: [0.6, 2.2], yScale: [0.6, 1.0], tints: [0x90a080, 0x809070, 0xa0b090], radius: 700, breaks: 'shatter', collider: 'hull', slope: [0.6, 1.01], sink: 0.4, tilt: 0.3 },
   ],
   // W04: parasols 100–400 m (cell 600, bouncy caps), bell clusters 60–180 m, the 450 m Elder Parasol per 16 km
-  giants: [GIANT_RULES.parasol, BELL_RULE, ELDER_RULE],
+  giants: [GIANT_RULES.parasol, BELL_RULE, ELDER_RULE, SHELF_RULE],
+  // W05: the forest's own landmarks (sites/b12Models.ts): fairy rings of bell caps, mushroom arches, Spore Hollows
   landmarks: [
-    { type: 'lanternSpire', weight: 2 },
-    { type: 'stele', weight: 1 },
+    { type: 'fairyRing', weight: 4 },
+    { type: 'mushroomArch', weight: 4 },
+    { type: 'sporeHollow', weight: 3 },
+    { type: 'lanternSpire', weight: 1 },
   ],
   structures: [
     { id: 'mushrooms.elder', family: 'B12', note: 'the Elder Parasol: a 450 m parasol per 16 km cell (ELDER_RULE), its 360 m cap is landable' },

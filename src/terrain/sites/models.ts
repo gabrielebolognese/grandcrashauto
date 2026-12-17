@@ -1,5 +1,7 @@
 import type { Hex } from '../biomes/types';
 import { registerGiantModel, type GiantModel, type GiantPart, type V3 } from '../giants/models';
+// T2 hook (B12): the mushroom forest's landmark models (fairy ring, mushroom arch, Spore Hollow)
+import { B12_LANDMARK_MODELS } from './b12Models';
 
 /**
  * W05 · Landmark models (PURE data: both threads import this file; the W04 runtime builds the three bands, colliders
@@ -591,6 +593,8 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   // B07 savanna
   'lm.greatBaobab': greatBaobab(),
   'lm.termiteCathedral': termiteCathedral(),
+  // T2 hook (B12): mushroom forest
+  ...B12_LANDMARK_MODELS,
 };
 
 for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);

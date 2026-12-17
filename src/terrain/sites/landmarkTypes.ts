@@ -73,6 +73,10 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     // B07 savanna: appended (old indices / ids unchanged)
     T({ id: 'greatBaobab', model: 'lm.greatBaobab', label: 'Great Baobab', noun: 'Baobab', icon: '🌳', rings: [1, 2], radius: 34, slope: 0.3, rule: { hp: 9000 } }),
     T({ id: 'termiteCathedral', model: 'lm.termiteCathedral', label: 'Termite cathedral', noun: 'Cathedral', icon: '🏰', rings: [1, 2], radius: 75, slope: 0.35, pad: 60, rule: { hp: 11000, breaks: 'shatter' } }),
+    // T2 hook (B12) mushroom forest: appended (old indices / ids unchanged); bouncy caps (restitution 0.92 = trampolines)
+    T({ id: 'fairyRing', model: 'lm.fairyRing', label: 'Fairy ring', noun: 'Ring', icon: '🍄', rings: [1, 3], radius: 160, slope: 0.25, pad: 150, rule: { hp: 12000, breaks: 'shatter', bounce: 0.92, glow: 0x7af0ff } }),
+    T({ id: 'mushroomArch', model: 'lm.mushroomArch', label: 'Mushroom arch', noun: 'Arch', icon: '🍄', rings: [1, 3], radius: 130, slope: 0.3, rule: { hp: 12000, breaks: 'shatter', bounce: 0.92, glow: 0xff9ae0 } }),
+    T({ id: 'sporeHollow', model: 'lm.sporeHollow', label: 'Spore Hollow', noun: 'Hollow', icon: '🫧', rings: [1, 3], radius: 165, slope: 0.3, pad: 150, rule: { hp: 9000, breaks: 'shatter', bounce: 0.92, glow: 0xc8ff9a } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));
@@ -156,6 +160,8 @@ const BIOME_NAMES: Record<string, NameSet> = {
   desert: { pre: ['Salt', 'Red', 'Sun', 'Dust', 'Copper', 'Scorch', 'Mesa', 'Sand', 'Rust', 'Ochre', 'Dry', 'Burnt'], post: ['glass', 'spur', 'gate', 'fang', 'rock', 'bow', 'horn', 'mark', 'reach', 'claw', 'span', 'crest'], join: '' },
   // T2 (B07): savanna names ("Lionkop Baobab", "Dustveld Cathedral")
   savanna: { pre: ['Lion', 'Red', 'Sun', 'Dust', 'Gold', 'Thorn', 'Ember', 'Amber', 'Long', 'Grass', 'Copper', 'Kudu'], post: ['kop', 'veld', 'pan', 'ridge', 'crest', 'gate', 'reach', 'well', 'hollow', 'spur', 'mark', 'drift'], join: '' },
+  // T2 (B12): mushroom names ("Glimmercap Ring", "Mosswhisper Hollow")
+  mushrooms: { pre: ['Glimmer', 'Moss', 'Spore', 'Velvet', 'Dew', 'Puff', 'Toad', 'Gill', 'Hush', 'Fern', 'Lantern', 'Mellow'], post: ['cap', 'whisper', 'dell', 'shade', 'gill', 'bell', 'moor', 'glen', 'bloom', 'stool', 'drift', 'nook'], join: '' },
   arctic: { pre: ['Frost', 'Rime', 'Snow', 'Ice', 'White', 'Glacier', 'Polar', 'Hail', 'Winter', 'Silver', 'Pale', 'Cold'], post: ['watch', 'spire', 'horn', 'reach', 'crown', 'gate', 'peak', 'call', 'fall', 'mark', 'hold', 'light'], join: '' },
 };
 

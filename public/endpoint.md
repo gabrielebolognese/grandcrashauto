@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 986 · 2026-12-17
+Endpoint version: 987 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1213,7 +1213,17 @@ gills glow pink and cyan and **mycelium threads light up across the whole ground
 
 - **Trampoline caps**: land on any parasol or bell cap and you are thrown back up at **1.12 × your fall + 4 m/s**
   (≤ 60 m/s): a car dropped on a cap bounces higher than it fell and hops cap to cap across the canopy; planes skip off
-  them like stones (a toast counts the hops: `🍄 BOING ×3 · 34 m/s`).
+  them like stones (a toast counts the hops and the height: `🍄 BOING ×3 · 34 m/s · ↑59 m`). Every bounce sends
+  glowing ripple rings racing over the cap with a cartoon BOING (pitched up hop after hop); a car launched at
+  ≥ 36 m/s hangs at the top of its hop in slow motion for a beat, and the director films hopping runs.
+- **Landmarks** (W05 lattice, one per 3 km cell, named "Glimmercap Ring", "Mossnook Arch"…): **fairy rings** (seven
+  70–130 m bell caps in a 260 m ring round a glowing mycelium circle and a glowing pool; every bell is a trampoline),
+  **mushroom arches** (two stems leaning into one 230 m orange cap, 200 m up: fly a jet through, drive under, bounce
+  on top) and **Spore Hollows** (a moss crater with two ways in, glowing pools, spore chimneys and a 50 m bouncy
+  puffball in the middle). Break one (missiles, a jumbo) and it shatters into a cloud of glowing spores; a Spore
+  Hollow erupts and pops every puffball around it.
+- **Shelf stairs**: on the fungus cliffs, 70 m mossy stumps with six orange bracket shelves (20–60 m wide) spiralling
+  up them: flat decks to land on, turbo-jump between, or shatter.
 - **Puffball minefield**: touch a puffball and it pops into a 40 m spore cloud (a green-gold fog bubble that drifts for
   20 s); every pop sets off the puffballs around it, so one missile into a field swallows the clearing.
 - **The cap slam**: fell a parasol (`giant fell nearest`, `elder fell`): when the cap hits the ground, a ring shockwave
@@ -1225,13 +1235,21 @@ Commands:
 - `capgarden [drop m]`: your car 35 m above a big parasol cap, rolling toward the next cap → BOING, hop, hop.
 - `elder` (fly at the Elder Parasol in a jet) · `elder top` (drop onto its cap) · `elder fell [n|e|s|w]`.
 - `puffs`: pops the nearest puffball field within 400 m (a chain of spore clouds).
-- Target words: `elder`, `caps` / `cap garden`. Places: Cap Garden, Elder Parasol, Spore Hollow. God menu: World →
-  Mushroom forest. `gca.json().features.mushrooms`.
+- `fairyring [drop m]` (alias `fairy`): your car 35 m above the tallest bell of the nearest fairy ring, rolling toward
+  the next bell: hop round the ring.
+- `mushroomarch [fly [agl] | car | top]` (alias `sporearch`): a jet 1.4 km out on the arch's axis at the gap's height
+  (thread it), a car driving at it, or a drop onto its cap.
+- `mushrooms hollow`: a car outside the front gap of the nearest Spore Hollow, facing in (falls back to a glowing pond).
+- Target words: `elder`, `caps` / `cap garden`, `fairy ring`, `mushroom arch`, `spore hollow`. Places: Cap Garden,
+  Fairy Ring, Mushroom Arch, Elder Parasol, Spore Hollow. God menu: World → Mushroom forest.
+  `gca.json().features.mushrooms` (bounces, bestBounce, hops, bestRun, clouds, popped, slams).
 
 Filmable scenes:
 - "Cap hopping": `day; capgarden; wait 2; turbo on; gas; cam director; wait 20`
 - "Cap slam": `time 21:30; elder; wait 4; elder fell e; wait 30`
 - "Puffball chain": `time 22:00; mushrooms hollow; wait 3; puffs; wait 10`
+- "Fairy ring hop": `day; fairyring; wait 1; gas; cam director; wait 15`
+- "Thread the arch": `time 19:30; mushroomarch; wait 12`
 
 ### B14-b · Violet forest structures
 
@@ -12920,6 +12938,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v987 · 2026-12-17:** The mushroom forest gets fairy rings of 7 bouncy bell caps, mushroom arches to fly through, Spore Hollows with a giant puffball and shelf-fungus stairs up the cliffs; every cap bounce now rings out with a BOING and glowing ripples, and big hops hang in slow motion. Try God menu → World → Mushroom forest → Hop round a fairy ring (or 'fairyring').
 
 - **v986 · 2026-12-17:** Groundbreaker: people at the rim lose their grip one by one as the slab rises, the camera pulls back while you hold it, music stingers on the tear and the impact, and cars at the pit edge lurch toward the hole. Try: become hero; hero slab 60.
 
