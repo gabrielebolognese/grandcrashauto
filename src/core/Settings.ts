@@ -46,6 +46,8 @@ export interface Settings {
   // T8 hook (F11): Settings → Audio → Cinematic mix (sub layer, pressure duck, slow-mo stretch, hits) / Ear ringing
   cineMix: boolean;
   earRinging: boolean;
+  // T8 hook (F14): Settings → Audio → Music volume (0 = off)
+  musicVolume: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -82,6 +84,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ambienceVolume: 0.7,
   cineMix: true,
   earRinging: true,
+  musicVolume: 0.5,
 };
 
 export function normalizeSettings(raw: unknown): Settings {

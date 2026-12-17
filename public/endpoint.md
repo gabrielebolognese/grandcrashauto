@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 737 · 2026-12-17
+Endpoint version: 738 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3533,6 +3533,49 @@ seconds into the clip; else the last moment's { kind, score }), saved, auto, pro
 Filmable scene ("Mega jump, again like TV", ~25 s): `director off; replay auto off; car; teleport jump; turbo 3; gas 5;
 wait 7; replay; wait 13`. With a tanker at the landing: `car; teleport jump; spawn truck.tanker ahead 120; turbo 3; gas 5;
 wait 7; replay; wait 13`. Crash-anything version: `car; gas 3; wait 2; explode; wait 2; replay; wait 12`.
+
+### F14 · Dynamic music
+
+A soundtrack that plays along, **synthesized live** (nothing downloaded). It follows the action in 4 levels: **calm**
+(pad + melody: idle, walking, cruising under 80 km/h), **explore** (+ bass + soft percussion: driving, flying, chaos
+Lively), **tension** (+ ostinato strings, a pulse, risers: homing / ram autopilot, missile lock, low and fast, a
+predicted impact, chaos Wild), **action** (+ full drums, brass stabs: weapons firing, explosions in the last 10 s,
+hero fights, chaos Mayhem). Changes land on bar lines; tempo 72–96 bpm calm → 110–128 action.
+
+The mood follows the biome under the camera (switches on the next 4-bar line): **coastal** (sunny pop, bells),
+**wild** (open fifths, guitar-like plucks, toms), **eerie** (whole-tone, glassy detuned bells), **mythic** (modal,
+choir pads, horns, low drums), **absurd** (toy piano, kazoo-like lead, oom-pah), **neon** (synthwave arps, gated pads,
+four-on-the-floor; the neon realm's grid pulses on the music's beat), **epic** (chaos Apocalypse: pounding drums,
+choir).
+
+**The drop:** when a predicted impact (your plane homing on a target, an announced meteor, a director anticipation
+moment) is ≤ 4 bars away the music builds (riser, faster ostinato, snare roll), **cuts to silence 0.45 s before
+impact**, and slams in with timpani + brass + sub drop + cymbal the instant the blast / crash happens. Then 2 bars of
+silence with echo, and the calm theme fades back in. No impact within 1.5 s → the tension loop resumes.
+Also: building collapses add a **taiko hit on the next beat** (a chain of collapses = a drum fill), big moments get a
+brass hit, director shots a short swell, $ milestones a fanfare, the Apocalypse a choir hit; after a $50M+ spree in
+30 s the next calm theme plays once as a **triumphant victory lap**.
+
+Settings → Audio → **Music** (volume, 0 = off) · god menu → World → Music (on/off, mood lock, play a stinger).
+The music bus is not muffled by slow-mo / pause filters; it ducks under big booms.
+
+**The recorder runs muted (`--mute-audio`): music is for live play. For edits, read `gca.json().features.music`
+(`stinger` count, `lastStinger`) or F11's cue log to place music hits.**
+
+| Command | Effect |
+|---|---|
+| `music` / `music status` | full state: mood, level, bpm, bar, drop phase, seconds to the predicted impact, oscillators alive |
+| `music on` · `music off` | toggle (saved) |
+| `music volume 0.6` | Settings music volume 0..1 |
+| `music mood tension` | lock: `auto` · `calm` · `explore` · `tension` · `action` · `epic` · `coastal` · `wild` · `eerie` · `mythic` · `absurd` · `neon` |
+| `music stinger drop` | play one now: `drop` · `hit` · `swell` · `fanfare` · `choir` |
+| `music victory` | the next calm theme plays as the victory lap |
+
+State: `gca.json().features.music = { on, mood, level, bpm, bar, drop, lock, osc, stingers, lastStinger }`
+(level 0 calm … 3 action; drop `none | build | cut | hit`).
+
+Scene (live play, sound on): `music on; director on; fly jumbo target wizard in 14` — the strings rise on the climb,
+the tension builds through the dive, silence half a second before the spire, then the slam.
 
 ### F15 · Aero effects: contrails & sonic booms
 
@@ -9789,6 +9832,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v738 · 2026-12-17:** A live-synthesized soundtrack that follows the action and the biome (calm → explore → tension → action; coastal, wild, eerie, mythic, absurd, neon, epic) and does THE DROP: dive at a target and it builds, cuts to silence half a second before impact, then slams in with timpani and brass. Try: fly jumbo target wizard in 14 (sound on); volume in Settings → Audio → Music, mood lock in Tab → World → Music, command music.
 
 - **v737 · 2026-12-17:** Health fix: a black strip hid the top HUD bar on every screen (desktop and phone); it's gone. 'topple' and 'cranes' were each claimed twice (boot error): the giant table's command is now 'tabletopple' ('topple chair / lamp / ball…' still reaches it) and 'cranes go / tower / swing…' forwards to the wrecking-ball 'crane'.
 

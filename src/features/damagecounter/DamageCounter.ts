@@ -406,7 +406,8 @@ export class DamageCounter implements FeatureSystem, DamageCounterApi {
 
   private milestone(i: number): void {
     const value = DC.milestones[i];
-    this.sound.fanfare(i);
+    // T8 hook (F14): the music answers the milestone with its own fanfare stinger while it plays
+    if (!this.ctx.features.music?.stinger('milestone', i)) this.sound.fanfare(i);
     this.view?.confettiBurst();
     this.ctx.events.emit('vibrate', { pattern: [40, 60, 90] });
     const stamp = STAMPS[Math.min(STAMPS.length - 1, i)];

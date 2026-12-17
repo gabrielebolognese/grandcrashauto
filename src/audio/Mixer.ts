@@ -2,8 +2,8 @@ import { CONFIG } from '../config';
 import type { Settings } from '../core/Settings';
 import { keep, setSmooth } from './Voices';
 
-export type BusName = 'engine' | 'sfx' | 'ambience' | 'ui';
-export const BUS_NAMES: readonly BusName[] = ['engine', 'sfx', 'ambience', 'ui'];
+export type BusName = 'engine' | 'sfx' | 'ambience' | 'ui' | 'music';
+export const BUS_NAMES: readonly BusName[] = ['engine', 'sfx', 'ambience', 'ui', 'music'];
 
 export interface Bus {
   /** Voices / loops connect here. */
@@ -27,6 +27,7 @@ export interface DuckState {
  *   engine/sfx/ambience bus → vol ─┐                     ┌→ (analysers in ?debug)
  *   bus.send ─→ convolver ─→ return ┴→ world lowpass ─→ pressure ─→ master → compressor → limiter → destination
  *   ui bus → vol ───────────────────────────────────────↗
+ *   music bus → vol ────────────────────────────────────↗ (F14: never muffled by the world lowpass / pressure stage)
  * The world lowpass muffles everything but UI when paused / in the garage.
  */
 export class Mixer {
@@ -39,6 +40,12 @@ export class Mixer {
    * blast duck), `cutoff` = the world lowpass cap (Hz; pressure duck + slow-mo stretch), `send` = reverb send multiplier.
    */
   readonly cine = { pressure: 1, cutoff: 20000, send: 1 };
+  /**
+   * F14 music bus multipliers, written by MusicEngine every frame and applied in apply(): `level` = the music's own
+   * gain (on/off, state duck: paused / garage, engine-rpm duck). The F11 boom duck is derived here from `cine.pressure`
+   * (−8 dB at the deepest).
+   */
+  readonly music = { level: 0 };
   readonly master: GainNode;
   readonly comp: DynamicsCompressorNode;
   readonly limiter: DynamicsCompressorNode;
@@ -88,9 +95,9 @@ export class Mixer {
       const vol = keep(ac.createGain());
       vol.gain.value = 0;
       input.connect(vol);
-      vol.connect(name === 'ui' ? this.master : this.world);
+      vol.connect(name === 'ui' || name === 'music' ? this.master : this.world);
       let send: GainNode | null = null;
-      if (name !== 'ui') {
+      if (name !== 'ui' && name !== 'music') {
         send = keep(ac.createGain());
         send.gain.value = 0;
         send.connect(this.reverb);
@@ -103,7 +110,7 @@ export class Mixer {
       }
       return { input, vol, send, analyser };
     };
-    this.buses = { engine: mk('engine'), sfx: mk('sfx'), ambience: mk('ambience'), ui: mk('ui') };
+    this.buses = { engine: mk('engine'), sfx: mk('sfx'), ambience: mk('ambience'), ui: mk('ui'), music: mk('music') };
     // tunnel echo
     const T = C.tunnel;
     const echoIn = keep(ac.createGain());
@@ -158,6 +165,8 @@ export class Mixer {
       sfx: curve(s.sfxVolume) * C.busGain.sfx * duck.sfx,
       ambience: curve(s.ambienceVolume) * C.busGain.ambience * duck.ambience * extraAmbience * (1 - tunnel * (1 - C.tunnel.ambienceDuck)),
       ui: curve(s.sfxVolume) * C.busGain.ui,
+      // F14: the boom duck follows the F11 pressure stage (1 = none) down to −8 dB
+      music: curve(s.musicVolume ?? 0.5) * (C.busGain.music ?? 0.6) * this.music.level * (0.4 + 0.6 * Math.max(0, Math.min(1, this.cine.pressure))),
     };
     for (const name of BUS_NAMES) {
       const b = this.buses[name];

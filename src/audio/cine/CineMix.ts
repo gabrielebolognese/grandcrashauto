@@ -192,9 +192,8 @@ export class CineMix {
     const now = this.ac.currentTime;
     if (now - this.hitAt < H.gap) return;
     this.hitAt = now;
-    // TODO(F11): F14 music answers with its own stinger when it lands (features.music?.stinger)
-    const music = (this.ctx.features as { music?: { stinger?: (kind: string, score: number) => boolean } }).music;
-    if (music?.stinger?.(e.kind, e.score)) return;
+    // F14: the music answers with its own stinger (or swallows the moment into its drop) while it plays
+    if (this.ctx.audio.music?.stinger('auto', e.score)) return;
     this.sfx.bigHit(H.level * clamp(0.7 + 0.15 * e.score, 0.8, 1.2));
     this.stats.hits++;
   }

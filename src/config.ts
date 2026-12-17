@@ -1304,7 +1304,7 @@ export const CONFIG = {
     // mix — bus gains are multiplied by settings volumes (slider^volumeCurve) and state ducking
     masterGain: 0.9,
     volumeCurve: 1.7,
-    busGain: { engine: 0.85, sfx: 0.85, ambience: 0.65, ui: 0.5 },
+    busGain: { engine: 0.85, sfx: 0.85, ambience: 0.65, ui: 0.5, music: 0.6 },
     // beach concert live music (ambience bus): level at the stage, 1 / (1 + (d / refDist)^1.5) falloff, silent past maxDist
     concert: { level: 0.6, refDist: 45, maxDist: 850 },
     compressor: { threshold: -18, knee: 12, ratio: 3.5, attack: 0.004, release: 0.22 },

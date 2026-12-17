@@ -215,7 +215,9 @@ export class SirenSounds {
     this.alarmAt = Infinity;
     if (!live || l !== 4) return; // leaving the apocalypse: the towers play the all-clear in updateTowers
     if (CINE.alert.enabled && alertTone(this.ac, this.sfx, CINE.alert.level)) this.stats.alerts++;
-    if (CINE.stinger.enabled && apocalypseStinger(this.ac, this.sfx, this.bank, CINE.stinger.level) > 0) this.stats.stingers++;
+    // F14: the music answers with its own choir hit while it plays; else F11's built-in stinger
+    if (this.ctx.audio.music?.stinger('apocalypse')) this.stats.stingers++;
+    else if (CINE.stinger.enabled && apocalypseStinger(this.ac, this.sfx, this.bank, CINE.stinger.level) > 0) this.stats.stingers++;
     this.towerAt = this.ac.currentTime + 1.6; // the first tower winds up under the hit
     this.spawnAhead = false;
   }

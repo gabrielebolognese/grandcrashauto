@@ -895,6 +895,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     building (taller wins) / tower / crowd spot within 3 km, else the ground 1.5 km ahead → markHit + explodeTotal.
   - AI auto-eject: hit jets (hitT < 3 s) within 2.5 km of the camera, ≤ 1 per jet, ≤ 3 at once.
 
+- **F14 dynamic music** (2026-12-17, task F14). Engine in `src/audio/music/` (owned + updated by Audio, `ctx.audio.music`
+  = MusicEngine, IAudio augmentation at the bottom of MusicEngine.ts), feature `src/features/music/` (save on/lock,
+  `ctx.features.music` = MusicApi facade: `stinger(kind, score)` / `beatPhase()` / `state()`, `music` command, state
+  `music`, Codex F14, god items World → Music: on / mood lock / stinger).
+  - Mixer: NEW bus `'music'` (BusName / BUS_NAMES, `busGain.music 0.6`) → master directly (no world lowpass, no
+    pressure stage, no world reverb); `mixer.music.level` written by the engine (on/off, paused 0.5, garage 0.7, rpm
+    duck −4 dB); the boom duck (−8 dB max) is derived in `Mixer.apply` from `cine.pressure`. Settings `musicVolume`
+    (0.5) + Settings → Audio → Music slider (T8 hooks).
+  - `MusicEngine.ts`: 16th grid 0.25 s ahead on the ctx clock; bar line = mood (4-bar lines; a lock switches at the
+    next bar), level (round of the smoothed intensity), tempo, layer crossfades (`LEVEL_MIX`), chord. Signals every
+    0.25 s (`signals()`): car speed, plane speed / low+fast / altitude (`synth.lift` opens the pad), hero air, homing
+    (`commands.homingTarget` / `planes.ramTarget`, ETA = dist / closing speed), weapons lock, F06 level, memories of
+    blast / weapon fire / hero fight, rival. Mood = lock > chaos 4 'epic' > `terrain.biomeDefAt(camera).ambience.music`
+    (`BIOME_MOOD`) > ring (`ringChanged`, `RING_MOOD`).
+  - Drop state machine (`updateDrop`): due = homing ETA, else `bigMoment.predictedAt` / `meteorIncoming.eta`
+    (`momentDue`) → build (≤ dropBars, riser + crescendo roll + snare roll + 16th ostinato) → cut (main gain → 0 at
+    due − 0.45, echo shut) → `impact()` (blast huge/nuke, planeImpact crash, planeExplosion total, meteorImpact) =
+    `slam()` (drop stinger on `hits`, never cut) → resume on a fresh bar 1 after STINGER_LEN + 2 calm bars, signals
+    held calm `afterHold` s. No impact within 1.5 s → `resumeFromCut`.
+  - `Instruments.ts` (MusicSynth): persistent pad (3 voices × 2 saws, 1 on phones, one lowpass + LFO + vibrato), echo
+    (desktop), per-note oscillators counted in `alive` (cap 24 / 12, `room(n, prio)` skips low priority first).
+    Notes stop themselves; the per-note filters / gains disconnect in `onended`. `Moods.ts` = arrays, `Stingers.ts`
+    (drop / hit / swell / fanfare / choir).
+  - Hand-offs: CineMix.onBigMoment → `music.stinger('auto')` (swallowed when < hitScore / gap / drop armed);
+    SirenSounds.onLevel 4 → `music.stinger('apocalypse')` (choir hit at +1 s) else F11's stinger; T8 hook in Y13
+    `DamageCounter.milestone` → `stinger('milestone')` else Y13's fanfare; H09 rival drums off while music plays;
+    B23's NeonBeat follows `beatPhase()` (its built-in kick stops while the music plays).
+  - Not built (build rule): scripts/scenarios/f14.mjs, nothing heard — levels / mix are ear-less, tune live in
+    ?debug `music.*` (layers, stinger, echo, attack / release).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

@@ -34,6 +34,7 @@ import { RIVAL } from '../features/hero-rival/config';
 /** H09: the fight-drum pattern (16 eighths, level per stroke, 0 = rest). */
 const FIGHT_DRUM = [1, 0, 0, 0.5, 0.7, 0, 0.5, 0, 1, 0, 0.5, 0.5, 0.7, 0, 0.8, 0.4];
 import { WeatherSounds } from './WeatherSounds';
+import { MusicEngine } from './music/MusicEngine';
 import { len2 } from '../npc/nogc';
 
 const _rv = new THREE.Vector3();
@@ -108,6 +109,8 @@ export class Audio implements IAudio {
   cineFire: FireSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
+  /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
+  music: MusicEngine | null = null;
   /** F11 silence beat: a far huge / nuke flash empties the ambience until its wave arrives (ctx time, depth). */
   private silenceUntil = -1;
   private silenceDepth = 1;
@@ -843,6 +846,8 @@ export class Audio implements IAudio {
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
+      this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
+      this.music.onState(this.state);
       const low = this.ctx.quality.level === 'low' || this.ctx.quality.isMobile;
       // Bake order: shared noise → engine loops of the current car → everything else (worker; main-thread fallback).
       const seed = (Math.random() * 1e9) | 0;
@@ -1050,6 +1055,7 @@ export class Audio implements IAudio {
       this.cineShips?.clear();
       this.cineFire?.clear();
       this.cineMix?.clear();
+      this.music?.onState(to);
       this.silenceUntil = -1;
       this.silenceDepth = 1;
     }
@@ -1287,8 +1293,8 @@ export class Audio implements IAudio {
     this.listener.update(engine.camera);
     this.camPos.copy(this.listener.pos);
 
-    // H09: the fight drums while Vantor is on (8ths at ~143 bpm; F14's music should take this over when it lands)
-    if (this.ctx.features.rival?.active && this.state === 'driving' && RIVAL.drums > 0) {
+    // H09: the fight drums while Vantor is on (8ths at ~143 bpm); F14's music (action level) takes over while it plays
+    if (this.ctx.features.rival?.active && this.state === 'driving' && RIVAL.drums > 0 && !this.music?.playing) {
       this.drumT -= rdt;
       if (this.drumT < -0.5) this.drumT = 0;
       if (this.drumT <= 0) {
@@ -1314,6 +1320,7 @@ export class Audio implements IAudio {
     }
     this.tunnel = damp(this.tunnel, this.state === 'driving' ? this.tunnelRaw : 0, 4, rdt);
     this.cineMix?.update(rdt, this.state); // F11: writes mixer.cine (pressure / cutoff / send) + the slow-mo TAPE
+    this.music?.update(rdt, this.state); // F14: schedules the soundtrack, writes mixer.music.level
     this.applyMix();
 
     // delayed (speed-of-sound) one-shots
@@ -1481,6 +1488,8 @@ export class Audio implements IAudio {
     this.cineShips?.clear();
     this.cineFire?.clear();
     this.cineMix?.dispose();
+    this.music?.dispose();
+    this.music = null;
     this.heroWind?.dispose();
     this.skyWind?.dispose();
     this.crowdBed?.dispose();

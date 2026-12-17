@@ -418,6 +418,7 @@ export class SettingsScreen implements Screen {
       this.slider('Effects', 'Crashes, tyres, explosions, horn', 'sfxVolume', 0, 1, 0.05, pct),
       this.slider('Engine', null, 'engineVolume', 0, 1, 0.05, pct),
       this.slider('Ambience', 'City hum, ocean, crowd', 'ambienceVolume', 0, 1, 0.05, pct),
+      this.slider('Music', 'The soundtrack that builds with you (0 = off)', 'musicVolume', 0, 1, 0.05, pct), // T8 hook (F14)
       // T8 hook (F11): the cinematic mix toggles
       this.toggle('Cinematic mix', 'Deep sub booms, the air punched out by close blasts, slow-motion stretch, big-moment hits', 'cineMix'),
       this.toggle('Ear ringing', 'A thin ring in your ears after a close blast', 'earRinging'),
