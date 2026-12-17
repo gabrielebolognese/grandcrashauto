@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1100 · 2026-12-17
+Endpoint version: 1101 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10093,15 +10093,16 @@ side the same way. Low **stone parapets** run along the valley side of every leg
 "n / 36" bend boards on the outside), snow poles, concrete **avalanche galleries** over the top legs (snow slabs above
 them), steel **rockfall nets** (2–5 per face, each holding 40–80 boulders) on the slopes between the legs, and at the
 bottom of each descent a gravel **runaway truck ramp** (straight on where the road turns, 12 % up, sand barrels at the
-end). The pass is a real road of the network: on the map (⛰ col name + altitude), in directions, with traffic.
+end). The pass is a real road of the network: on the map (⛰ col name + altitude), in directions, with R04 traffic at a 30 km/h
+hairpin crawl (a truck-heavy mix: tankers, semis, buses).
 
 **What breaks:** a car into a parapet faster than 9 m/s goes **through** it (the stone blocks spill over the edge).
 Fall off and tumble down the face: every leg you land on counts, the **⬇ LEGS n** chip flashes, the first leg change
 after a > 25 m drop is a slow-motion beat (director "pass tumble"), and the run ends as a scored stunt
 (`stunt` kind `switchback`, rolls = legs, distance = the drop). Blasts burst parapets, bring gallery roofs down
 (columns first), release nets (2 of 4 anchors dead: the boulders pour out and bounce across every leg below, kicking
-cars, smashing parapets, settled boulders stay on the road as obstacles), trigger the snow slabs (an **avalanche** of
-snow lumps and powder down the fall line, burying the open legs below under snow mounds for 2 minutes; safe inside the
+cars, smashing parapets, settled boulders stay on the road as obstacles), trigger the snow slabs (an **avalanche**: E05's snow slide
+runs down the fall line from the slab (our own snow lumps and powder when E05 is off), burying the open legs below under snow mounds for 2 minutes; safe inside the
 galleries), flip the hut roof off and topple the mast.
 
 **Trucks:** logging trucks, fuel tankers, gravel trucks and the yellow mountain bus crawl up (25 km/h) and down
@@ -10120,7 +10121,8 @@ H = three-tone alpine horn) and **Timber Mule** (`fleet.passlogger`, logging tru
 two chains and the 12 logs roll down the hairpins). Both are in Spawn too.
 
 Controls: drive (no new keys). Context buttons: **⛰ PASS** (within 300 m of a pass foot: fade to the col, heading
-down), **🛑 CUT BRAKES** (within 60 m of a pass truck). Any weapon on parapets, net anchors, gallery roofs, snow slabs,
+down), **🛑 CUT BRAKES** (within 60 m of a pass truck: it runs away; or, driving a truck / bus yourself on the pass:
+YOUR brakes are gone for 45 s, braking does nothing, the wheels smoke: aim for the runaway ramp). Any weapon on parapets, net anchors, gallery roofs, snow slabs,
 the hut, the mast. God menu: Teleport ▸ Places "<col> (summit / the stacked face / runaway ramp)"; World ▸ Traffic
 "Runaway tanker down the pass", "Runaway logging truck…", "Truck convoy over the pass", brake-failure interval; World ▸
 Destruction "Release the rockfall nets", "Avalanche on the pass", "Rebuild the switchback pass"; World ▸ Roads
@@ -14388,6 +14390,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1101 · 2026-12-17:** Switchback passes now trigger real E05 snow slides from their slabs (pass avalanche), pass traffic crawls the hairpins with tankers and buses, and in a truck or bus on the pass the CUT BRAKES button takes YOUR brakes away for 45 s. Try: become Timber Mule, pass go summit, CUT BRAKES.
 
 - **v1100 · 2026-12-17:** Teleporting into the neon realm, the neon titan forest or the bone wastes no longer freezes for up to a second: their first scans now run in small slices. Try: teleport biome.neon alt ground.
 

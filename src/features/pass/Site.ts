@@ -522,6 +522,44 @@ export class Site {
       this.lat(i, side * (HW + 1.3), P);
       for (let q = 0; q < 4; q++) b.box(rx(P.x), P.y + 0.45 + q * 0.5, rz(P.z), 0.05, 0.25, 0.05, q % 2 ? PC.white : PC.red);
     }
+    // ledges: the legs that ride out over the cliff stand on stone buttresses (a half viaduct of corbelled piers)
+    {
+      const bstep = Math.max(2, Math.round(7 / p.ds));
+      for (let i = 1; i < p.n; i += bstep) {
+        if (p.kind[i] !== PK_LEDGE) continue;
+        const drop = p.y[i] - p.g[i];
+        if (drop < 3) continue;
+        const a = Math.max(0, i - 1), c = Math.min(p.n, i + 1);
+        let tx = p.x[c] - p.x[a], tz = p.z[c] - p.z[a];
+        const tl = len2(tx, tz) || 1;
+        tx /= tl;
+        tz /= tl;
+        const yaw = Math.atan2(tx, tz);
+        const cx = rx(p.x[i]), cz = rz(p.z[i]);
+        const h = drop + 1.5;
+        // a tapered stone pier under the deck centre (wider at the foot) + a corbel cap under the deck
+        const segs = Math.min(6, Math.max(1, Math.ceil(h / 6)));
+        for (let q = 0; q < segs; q++) {
+          const y0 = p.y[i] - 1.2 - (h * (q + 1)) / segs, y1 = p.y[i] - 1.2 - (h * q) / segs;
+          const wq = 1.1 + 0.7 * ((q + 0.5) / segs);
+          const cxq = cx, czq = cz;
+          // box aligned to the road (yawed): 8 corners by hand
+          const hx = wq, hz = 1.1;
+          const sx2 = Math.cos(yaw), sz2 = -Math.sin(yaw);
+          const P8 = (u: number, v: number, y: number): number[] => [cxq + sx2 * u + tx * v, y, czq + sz2 * u + tz * v];
+          const k = q % 2 ? PC.stone : PC.stoneDark;
+          b.quad(P8(-hx, -hz, y1), P8(hx, -hz, y1), P8(hx, -hz, y0), P8(-hx, -hz, y0), k);
+          b.quad(P8(hx, hz, y1), P8(-hx, hz, y1), P8(-hx, hz, y0), P8(hx, hz, y0), k);
+          b.quad(P8(hx, -hz, y1), P8(hx, hz, y1), P8(hx, hz, y0), P8(hx, -hz, y0), k);
+          b.quad(P8(-hx, hz, y1), P8(-hx, -hz, y1), P8(-hx, -hz, y0), P8(-hx, hz, y0), k);
+        }
+        const sx3 = Math.cos(yaw), sz3 = -Math.sin(yaw);
+        for (const sd of [-1, 1]) {
+          const ox = cx + sx3 * sd * (HW - 0.4), oz = cz + sz3 * sd * (HW - 0.4);
+          b.box(ox, p.y[i] - 1.1, oz, 0.5, 0.5, 0.5, PC.stoneTop);
+        }
+      }
+    }
     // summit car park: asphalt slab + white bays + kerbs
     const pk = p.park;
     const fx = Math.sin(pk.yaw), fz = Math.cos(pk.yaw), sx = Math.cos(pk.yaw), sz = -Math.sin(pk.yaw);

@@ -779,7 +779,10 @@ export class Runaway {
   // ───────────────────────────── drawing ─────────────────────────────
   private write(): void {
     const o = this.ctx.origin.offset;
-    for (const im of this.meshes.values()) im.instanceMatrix.needsUpdate = true;
+    for (const im of this.meshes.values()) {
+      im.instanceMatrix.needsUpdate = true;
+      im.visible = false;
+    }
     for (const t of this.trucks) {
       const im = this.meshes.get(t.type)!;
       if (t.body && t.mode !== 0) {
@@ -795,6 +798,7 @@ export class Runaway {
       }
       _m.compose(_p, _q, _s.set(1, 1, 1));
       im.setMatrixAt(t.slot, _m);
+      im.visible = true;
     }
     if (this.logMesh) this.writeLogs();
   }

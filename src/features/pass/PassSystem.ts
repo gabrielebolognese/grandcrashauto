@@ -65,6 +65,8 @@ interface Avalanche {
   t: number;
   spawned: number;
   mounds: boolean;
+  /** our own snow lumps + powder (false: E05's slide does the flow, we only bury the legs) */
+  own: boolean;
 }
 
 const _v = new THREE.Vector3();
@@ -102,6 +104,9 @@ export class PassSystem implements FeatureSystem {
   private footNear: PassRec | null = null;
   private tum: Tumble = { on: false, legs: 0, lastLeg: -1, t: 0, y0: 0, yMin: 0, air: 0, slowDone: false, lastRoadY: 0, lastRoadT: -99, pass: null };
   private slowT = 0;
+  /** s left with YOUR brakes gone (you drive a truck / bus on the pass) */
+  playerCut = 0;
+  private playerSmokeT = 0;
   private prevV = new THREE.Vector3();
   private prevSpeed = 0;
   private avs: Avalanche[] = [];
@@ -127,9 +132,9 @@ export class PassSystem implements FeatureSystem {
     });
     ctx.ui.addButton({
       id: 'pass.cut', slot: 'context', label: 'CUT BRAKES', icon: '🛑', modes: ['car'], priority: 4,
-      visible: () => !!this.runaway?.cutTarget(),
+      visible: () => !!this.runaway?.cutTarget() || (this.playerCut <= 0 && this.playerHeavyOnPass()),
       onPress: () => {
-        const out = this.runaway?.cutNearest() ?? 'no truck';
+        const out = this.runaway?.cutTarget() ? this.runaway.cutNearest() : this.cutPlayerBrakes();
         ctx.events.emit('toast', { text: out, ms: 2200 });
       },
     });
@@ -347,6 +352,7 @@ export class PassSystem implements FeatureSystem {
       this.prevSpeed = len2(v.x, v.z);
     } else this.prevSpeed = 0;
     this.tumble(dt);
+    if (this.playerCut > 0) this.playerRunaway(dt);
     this.rocks?.update(dt);
     try {
       this.runaway?.update(dt);
@@ -629,14 +635,18 @@ export class PassSystem implements FeatureSystem {
     s.setSlab(slab, true);
     this.stats.avalanches++;
     this.ctx.events.emit('pass.avalanche', { pass: rec.p.id, x: sl.x, z: sl.z });
-    const e05 = (this.ctx.features as unknown as { avalanche?: { trigger?(x: number, z: number, size: number): unknown } }).avalanche;
-    if (e05?.trigger) {
-      // E05 owns avalanches when it exists (LOCAL x/z)
-      const o = this.ctx.origin.offset;
-      e05.trigger(sl.x - o.x, sl.z - o.z, sl.w);
-      return `❄️ avalanche above ${rec.p.name} (E05)`;
+    // E05 (feature slides) owns avalanches when it is there: its snow slide runs down the fall line from the slab
+    let own = true;
+    const e05 = this.ctx.features.slides;
+    if (e05?.start) {
+      try {
+        const r = e05.start({ ax: sl.x, az: sl.z, kind: 'snow', width: Math.max(60, sl.w), snap: 0, source: 'pass' });
+        own = typeof r !== 'number';
+      } catch {
+        own = true;
+      }
     }
-    this.avs.push({ rec, x: sl.x, z: sl.z, y: sl.y, nx: sl.nx, nz: sl.nz, w: sl.w, t: 0, spawned: 0, mounds: false });
+    this.avs.push({ rec, x: sl.x, z: sl.z, y: sl.y, nx: sl.nx, nz: sl.nz, w: sl.w, t: 0, spawned: 0, mounds: false, own });
     s.toLocal(sl.x, sl.y, sl.z, _hitP);
     this.ctx.events.emit('bigMoment', { position: _hitP.clone(), score: 0.8, kind: 'avalanche', radius: 120 });
     this.ctx.events.emit('explosion', { position: _hitP.clone(), radius: 10, force: 0 });
@@ -649,7 +659,7 @@ export class PassSystem implements FeatureSystem {
       const av = this.avs[a];
       av.t += dt;
       // snow lumps pour out for 4 s along the fall line, a powder burst every 0.25 s
-      const want = Math.min(70, Math.floor(av.t * 18));
+      const want = av.own ? Math.min(70, Math.floor(av.t * 18)) : 0;
       while (av.spawned < want && rocks) {
         av.spawned++;
         const u = (Math.random() - 0.5) * av.w;
@@ -657,7 +667,7 @@ export class PassSystem implements FeatureSystem {
         const sp = 6 + Math.random() * 6;
         rocks.spawn(x, av.y + 1 + Math.random() * 2, z, av.nx * sp, 1, av.nz * sp, 0.9 + Math.random() * 1.3, 1);
       }
-      if (Math.floor(av.t * 4) !== Math.floor((av.t - dt) * 4) && av.t < 6) {
+      if (av.own && Math.floor(av.t * 4) !== Math.floor((av.t - dt) * 4) && av.t < 6) {
         const o = this.ctx.origin.offset;
         const fx = av.x + av.nx * av.t * 9, fz = av.z + av.nz * av.t * 9;
         const gy = this.ctx.world.groundHeightAt(fx - o.x, fz - o.z);
@@ -826,6 +836,52 @@ export class PassSystem implements FeatureSystem {
         break;
       }
     }
+  }
+
+  // ───────────────────────────── your own brakes ─────────────────────────────
+  /** You drive a truck / bus (fleet heavy class) on a built pass. */
+  playerHeavyOnPass(): boolean {
+    const ctx = this.ctx;
+    if (ctx.game.mode !== 'car' || !this.near?.site?.ready || this.near.dist > 40) return false;
+    const id = ctx.vehicle?.defId;
+    if (!id) return false;
+    const d = ctx.fleet?.def(id.replace(/^fleet\./, ''));
+    return !!d && (d.cls === 'truck' || d.cls === 'bus' || d.mass > 6000);
+  }
+
+  cutPlayerBrakes(): string {
+    if (!this.playerHeavyOnPass()) return 'drive a truck or a bus on the pass first (Tab ▸ Become ▸ Col Rider / Timber Mule)';
+    this.playerCut = 45;
+    this.ctx.events.emit('vibrate', { pattern: [120, 60, 120] });
+    return '🛑 YOUR brakes are gone: steer, and pray for the runaway ramp';
+  }
+
+  /** Braking does nothing for 45 s (an impulse undoes it), the wheels smoke and spark. */
+  private playerRunaway(dt: number): void {
+    const ctx = this.ctx;
+    this.playerCut -= dt;
+    const ch = ctx.game.mode === 'car' ? ctx.vehicle?.chassis : null;
+    if (!ch) {
+      this.playerCut = 0;
+      return;
+    }
+    const v = ch.linvel(_cv as never) as unknown as { x: number; y: number; z: number };
+    const sp = len3(v.x, v.y, v.z);
+    if (sp < 1.5) return;
+    const brake = Math.max(ctx.vehicle?.state.brake ?? 0, ctx.vehicle?.state.handbrake ? 1 : 0);
+    const k = ch.mass() * (brake * 7 + 0.4) * dt;
+    _cv.x = (v.x / sp) * k;
+    _cv.y = 0;
+    _cv.z = (v.z / sp) * k;
+    ch.applyImpulse(_cv, true);
+    this.playerSmokeT -= dt;
+    if (this.playerSmokeT <= 0) {
+      this.playerSmokeT = 0.1;
+      const t = ch.translation(_ct as never) as unknown as { x: number; y: number; z: number };
+      ctx.fx.smoke(_hitP.set(t.x, t.y - 0.4, t.z), 0.6);
+      if (brake > 0.3) ctx.fx.sparks(_hitP, _n, 0.4);
+    }
+    if (this.playerCut <= 0) ctx.events.emit('toast', { text: '🛑 your brakes are back', ms: 1600 });
   }
 
   // ───────────────────────────── the tumble tracker ─────────────────────────────

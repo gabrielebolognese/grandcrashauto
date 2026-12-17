@@ -8,7 +8,7 @@ import { isNeonStyle } from '../../highway/style/styles';
 import { len2 } from '../../core/math';
 import { townStreetsForRoute, type TownStreet } from '../towns/gen';
 import { knotCutsOf, type KnotCut } from '../../highway/net/knot';
-import type { KindId } from './kinds';
+import { MIX_PASS, type KindId } from './kinds';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -407,6 +407,11 @@ export class LaneNetwork {
     r.lat0 = laneStart(rt.cls) + r.laneW / 2;
     r.nF = r.nB = Math.max(1, rt.lanes);
     r.vmax = (isMinor(rt.cls) ? 80 : rt.desc.ref.cls === 'link' ? 90 : 120) / 3.6;
+    // T5-N09: a switchback pass: 30 km/h hairpin crawl, a truck-heavy mix
+    if (rt.desc.ref.pass) {
+      r.vmax = 32 / 3.6;
+      r.mix = MIX_PASS;
+    }
     return r;
   }
 

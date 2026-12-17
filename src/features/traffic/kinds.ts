@@ -74,6 +74,8 @@ export const MIX_HIGHWAY: Partial<Record<KindId, number>> = { hatch: 13, coupe: 
 /** T5-N03-b: a megaport access road: container trucks (semis + box trucks), a few vans and staff cars. */
 export const MIX_PORT: Partial<Record<KindId, number>> = { semi: 55, box: 20, van: 10, hatch: 8, suv: 7 };
 /** T5-N04: the Jackpot Strip boulevard: city traffic + 30 % limousines and party buses. */
+/** T5-N09: a switchback pass: tankers, trucks and buses crawling over the col among the cars. */
+export const MIX_PASS: Partial<Record<KindId, number>> = { hatch: 18, coupe: 12, suv: 18, van: 10, bus: 10, box: 8, semi: 10, tanker: 14 };
 export const MIX_STRIP: Partial<Record<KindId, number>> = { hatch: 12, coupe: 14, muscle: 9, suv: 10, taxi: 14, van: 4, bus: 3, limo: 22, partybus: 10 };
 
 export function pickKind(mix: Partial<Record<KindId, number>>, u: number): Kind {
