@@ -1612,3 +1612,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   airborne along it, grounded = horizontal push (his groundAccel 70 out-muscles it), gd.y > -0.2 unglues → skid /
   fall up → hover after fallT 1.1 s. NPC topples are T2's (Tilt.tumblePeople → npcs.knockNearest, quality caps): I did
   NOT add a second one. Not done: NPC analytic tumble (far knocks) and hero air mode still ignore the tilt.
+
+## Z06 · GPU particles (moved from T1, 2026-12-17)
+- `src/fx/GpuDebris.ts`: 4 shape buffers (shard / chunk / plank / panel; casing uses plank) = ≤ 4 draws, MeshStandard
+  + onBeforeCompile (state computed in the `beginnormal_vertex` replacement, early `return` for dead slots, 8 re-arm
+  slots kept in time order: `uDbBl/uDbBt`, `uDbLast`). Caps `quality.current.debrisChunks` × `gpudebris.shares`,
+  resized on qualityChanged. Kill paths = the pools' uClear / uCut / uKill. Config `CONFIG.features.gpudebris`.
+- `src/fx/Ribbons.ts`: N trails × 64 instanced segments, 1 draw, root space; commit every life/56 s, tip rewritten
+  between commits; `ctx.fx.ribbon` (never null: no-op stub when off). Streamers (`CpuEmitter.rib`) open a smoke ribbon.
+- Hooks: `spawnExplosion` §7b (concrete / metal / window glass per kind, crystal style = glitter storm) + `rearm`;
+  `glassShards` → GPU glass (half the billboards); `debrisBurst` metal / panel → GPU. Phone fill-rate guard
+  (`CONFIG.features.fillguard`: near fade 2–8 m, billboards ≤ 35 % viewport via `uMaxSize`, main pool sizeK 0.8 on Low).
+- Feature `src/features/shatter`: `shatter …`, `fx stats`, spawnable `shatter.glass`, Codex Z06.
+- One smoke run: boots, both programs compile, no errors. Nothing seen on screen (build rule): if fragments look too
+  big / dark, `gpudebris.kinds.*`, `glint`, `heatGlow`; counts in `gpuFragments()` (Explosion.ts).
+- Asked T7 (MissileFx trails → `fx.ribbon`, X03 tracers) and T6 (D01 visual fragments past the body cap → `fx.debris`).
+- Not done: `scripts/scenarios/z06.mjs` (build rule); fragments ignore tilted gravity (Y only) and drag.

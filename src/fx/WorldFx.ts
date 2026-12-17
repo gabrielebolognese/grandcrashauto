@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
+import type { DebrisOpts } from './GpuDebris';
 import { type FxKit, count, pick, randDir, rnd, rndS } from './kit';
 import { len2 } from '../npc/nogc';
 
@@ -383,6 +384,8 @@ const DEBRIS_TINT: Record<string, number[]> = {
   cushion: [0.32, 0.4, 0.62],
 };
 
+const _gpuDeb: DebrisOpts = { position: new THREE.Vector3(), count: 0, speed: 0, spread: 1, size: 0.3, kind: 'metal' };
+
 /** Small non-colliding fragments inheriting the source velocity (fan blades, cowling, panels, paper, cushions). */
 export function debrisBurst(
   kit: FxKit,
@@ -397,6 +400,19 @@ export function debrisBurst(
   const nearGround = o.position.y - floor < 60;
   const n = Math.max(1, count(o.count, Math.max(0.5, kit.q), 300));
   const v = o.velocity;
+  // Z06: metal / panel bits are real GPU mesh fragments (tumble, bounce twice, settle) when available
+  const gd = kit.gpuDebris;
+  if (gd && (kind === 'metal' || kind === 'panel')) {
+    _gpuDeb.position = o.position;
+    _gpuDeb.velocity = v;
+    _gpuDeb.count = n;
+    _gpuDeb.speed = 9 * Math.min(3, 0.6 + Math.sqrt(S));
+    _gpuDeb.size = S * 1.3;
+    _gpuDeb.color = kind === 'panel' ? '#e0e0e6' : undefined;
+    _gpuDeb.floorY = nearGround ? floor : undefined;
+    gd.emit(_gpuDeb, kit.time);
+    return;
+  }
   for (let i = 0; i < n; i++) {
     randDir(_d);
     const kick = rnd(3, 12) * (paper ? 0.6 : 1) * Math.min(3, 0.6 + Math.sqrt(S));

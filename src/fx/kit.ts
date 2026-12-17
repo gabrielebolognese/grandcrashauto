@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { ParticlePool, Spawn } from './ParticlePool';
+import type { GpuDebris } from './GpuDebris';
+import type { Ribbons } from './Ribbons';
 
 /** What effect builders (explosion, emitters, wheel fx) need from the Fx system. */
 export interface FxKit {
@@ -21,6 +23,10 @@ export interface FxKit {
   readonly wind: THREE.Vector3;
   /** Gravity (negative, m/s²). */
   readonly gravity: number;
+  /** Z06: GPU mesh fragments (null when off / failed). */
+  readonly gpuDebris?: GpuDebris | null;
+  /** Z06: the shared ribbon trails (null when off / failed). */
+  readonly ribbons?: Ribbons | null;
   ground(x: number, z: number): number;
   /** Light flash (pooled point lights). delay in s; color defaults to warm fire white. */
   flash(x: number, y: number, z: number, peak: number, decay: number, distance: number, delay?: number, r?: number, g?: number, b?: number): void;

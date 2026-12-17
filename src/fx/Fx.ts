@@ -23,6 +23,19 @@ import { WaterImpacts } from './water/impact';
 import { FarPlumes, type PlumeInfo, type PlumeOpts } from './FarPlumes';
 import { PaintLayer } from './paint/PaintLayer';
 import { AeroFx } from './AeroFx';
+import { GpuDebris, type DebrisOpts } from './GpuDebris';
+import { Ribbons, type RibbonApi } from './Ribbons';
+import { defineFeatureConfig } from '../game/features';
+
+/** Z06 fill-rate guard (CONFIG.features.fillguard, live in ?debug). */
+const FILL_GUARD = defineFeatureConfig('fillguard', {
+  /** Phones: billboards fade between these distances (m) from the lens. */
+  phoneNear: [2, 8] as [number, number],
+  /** Phones: a camera billboard is never taller than this share of the viewport height. */
+  phoneMaxScreen: 0.35,
+  /** Low quality: smoke / dust (main pool) sizes × this. */
+  lowSmoke: 0.8,
+});
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './water/types';
 
 /**
@@ -111,6 +124,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
   private aeroFx: AeroFx | null = null;
   /** T8-N05 paint layer (splats). */
   private paintLayer: PaintLayer | null = null;
+  /** Z06 GPU mesh fragments (null = off / failed). */
+  gpuDebris: GpuDebris | null = null;
+  /** Z06 shared ribbon trails (null = off / failed). */
+  ribbons: Ribbons | null = null;
+  private static readonly NO_RIBBON: RibbonApi = { open: () => -1, push() {}, close() {} };
 
   constructor(private ctx: GameContext) {}
 
@@ -231,6 +249,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       uAtlas: { value: atlas },
       uNearFade: { value: new THREE.Vector2(0.25, 1.4) },
       uMinSize: { value: 0.002 },
+      uMaxSize: { value: 1e6 },
       uSunView: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: GLOBAL_UNIFORMS.uSunColor,
       uAmbient: { value: new THREE.Color(CONFIG.fx.ambient) },
@@ -246,6 +265,21 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.skid = new SkidMarks(CONFIG.fx.skidCap[this.level] ?? 2000, this.u, this.root);
     this.root.add(this.decals.mesh, this.skid.mesh, this.main.mesh, this.glow.mesh);
     this.vfx = new VehicleFx(ctx, this.skid);
+    // Z06: GPU fragments + ribbons (own try: a failure here must not take the billboard pools down)
+    try {
+      this.gpuDebris = new GpuDebris(this.u, this.root, this.debrisCap(), (x, z) => this.ground(x, z));
+      this.gpuDebris.warmup(4);
+    } catch (err) {
+      reportError('[fx] gpu debris init failed', err);
+      this.gpuDebris = null;
+    }
+    try {
+      this.ribbons = new Ribbons(this.u, this.root, this.trailCap());
+      this.ribbons.warmup(4);
+    } catch (err) {
+      reportError('[fx] ribbons init failed', err);
+      this.ribbons = null;
+    }
     for (let i = 0; i < CONFIG.fx.fire.maxFires; i++) this.fires.push(new FireEmitter());
     for (let i = 0; i < 64; i++) this.emitters.push(new CpuEmitter());
     // Draw every fx mesh for a few frames (no live particles) so programs/buffers exist before the first explosion.
@@ -273,6 +307,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
     for (const p of [this.main, this.glow, this.decals]) p.warmup(4);
     this.skid.warmup(4);
+    this.gpuDebris?.warmup(4);
+    this.ribbons?.warmup(4);
     this.kit?.fireballs?.warmup(4);
     this.water?.rings.warmup(4);
     this.checkFrames = 6;
@@ -297,6 +333,21 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
         fbs.disableInside();
       }
     }
+    // Z06: a failed fragment / ribbon program only turns that system off
+    const runnable = (m: THREE.Material) => {
+      const prog = (r.properties.get(m) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;
+      return !(prog?.diagnostics && prog.diagnostics.runnable === false);
+    };
+    if (this.gpuDebris && !this.gpuDebris.materials.every(runnable)) {
+      reportError('[fx] gpu debris shader failed on this device - fragments off', new Error('fx-debris'));
+      this.gpuDebris.dispose();
+      this.gpuDebris = null;
+    }
+    if (this.ribbons && !runnable(this.ribbons.material)) {
+      reportError('[fx] ribbon shader failed on this device - ribbons off', new Error('fx-ribbons'));
+      this.ribbons.dispose();
+      this.ribbons = null;
+    }
     const mats: THREE.Material[] = [...this.materials, this.skid.mesh.material as THREE.Material];
     for (const m of mats) {
       const prog = (r.properties.get(m) as { currentProgram?: { diagnostics?: { runnable: boolean } } }).currentProgram;
@@ -314,10 +365,21 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     return { main: Math.round(total * (1 - g)), glow: Math.round(total * g) };
   }
 
+  /** Z06 caps: quality.current.debrisChunks / trails (phones already scaled by Z07's mobile tier). */
+  private debrisCap(): number {
+    return Math.max(256, this.ctx.quality.current?.debrisChunks ?? 5000);
+  }
+
+  private trailCap(): number {
+    return Math.max(8, this.ctx.quality.current?.trails ?? 96);
+  }
+
   private onQuality(): void {
     this.kit?.onQuality();
     this.water?.onQuality();
     if (!this.ok || !this.main) return;
+    this.gpuDebris?.resize(this.debrisCap());
+    this.ribbons?.resize(this.trailCap());
     const lvl = this.ctx.quality.level as Level;
     if (lvl === this.level) return;
     this.level = lvl;
@@ -361,6 +423,10 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.aeroFx = null;
     this.paintLayer?.dispose();
     this.paintLayer = null;
+    this.gpuDebris?.dispose();
+    this.gpuDebris = null;
+    this.ribbons?.dispose();
+    this.ribbons = null;
     this.root.removeFromParent();
     if (!this.main) return;
     this.main.dispose();
@@ -407,11 +473,17 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.kit?.update();
     const u = this.u;
     u.uFxTime.value = this.rwClock ?? this.time;
-    u.uNearFade.value.set(cfg.nearFade[0], cfg.nearFade[1]);
+    // Z06 fill-rate guard on phones: near-camera fade 2–8 m, billboards ≤ 35 % of the viewport height, smoke × 0.8 on Low
+    const phone = this.ctx.quality.isMobile === true;
+    const fg = FILL_GUARD;
+    if (phone) u.uNearFade.value.set(Math.max(cfg.nearFade[0], fg.phoneNear[0]), Math.max(cfg.nearFade[1], fg.phoneNear[1]));
+    else u.uNearFade.value.set(cfg.nearFade[0], cfg.nearFade[1]);
+    this.main.sizeK = this.level === 'low' ? fg.lowSmoke : 1;
     u.uDim.value = 1 + (cfg.nightDim - 1) * GLOBAL_UNIFORMS.uNight.value;
     const cam = this.ctx.engine.camera;
     const vh = Math.max(240, this.ctx.engine.renderer.domElement.height || 720);
     u.uMinSize.value = (cfg.minPixels * 2 * Math.tan(((cam.fov || 60) * Math.PI) / 360)) / vh;
+    u.uMaxSize.value = phone ? fg.phoneMaxScreen * 2 * Math.tan(((cam.fov || 60) * Math.PI) / 360) : 1e6;
     u.uSunView.value.copy(GLOBAL_UNIFORMS.uSunDir.value).transformDirection(cam.matrixWorldInverse);
     if (this.ambientKey !== cfg.ambient) {
       this.ambientKey = cfg.ambient;
@@ -451,6 +523,9 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.glow.update(this.time);
     this.water?.update();
     this.skid.update(this.time, weather ? weather.wetness : GLOBAL_UNIFORMS.uWetness.value);
+    // Z06 (after every emitter pushed this frame): uploads of the written ranges only
+    this.gpuDebris?.update(this.time, this.gravity, 1 - 0.85 * GLOBAL_UNIFORMS.uNight.value);
+    this.ribbons?.update(this.time, this.wind, ((cam.fov || 60) * Math.PI) / 180, vh);
   }
 
   private updateLights(): void {
@@ -564,6 +639,9 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     e.scale = scale;
     e.floor = floor;
     e.acc = 0;
+    // Z06: one smoke ribbon per streamer (dark, widening, drifting up on the heat)
+    e.rib = this.ribbons ? this.ribbons.open({ width: 0.45 * Math.max(0.6, scale), color: '#4a4440', life: 2.2 + 1.2 * Math.sqrt(scale), kind: 'smoke', alpha: 0.7 }) : -1;
+    if (e.rib >= 0) this.ribbons?.push(e.rib, x, y, z);
   }
 
   addColumn(x: number, y: number, z: number, scale: number, seconds: number): void {
@@ -992,6 +1070,22 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.skid.gouge(a, b, width, this.time);
   }
 
+  /** Z06: GPU mesh fragments (glass / concrete / wood / metal / casing). Returns how many were written. */
+  debris(o: DebrisOpts): number {
+    if (!this.ok || !this.gpuDebris) return 0;
+    return this.gpuDebris.emit(o, this.time);
+  }
+
+  /** Z06: a blast relaunches settled fragments within `radius` (LOCAL centre) up to `strength` m/s. */
+  rearmDebris(center: THREE.Vector3, radius: number, strength: number): void {
+    this.gpuDebris?.rearm(center, radius, strength, this.time);
+  }
+
+  /** Z06: the shared ribbon trails (open → push every frame → close). Never null: a no-op when off. */
+  get ribbon(): RibbonApi {
+    return this.ribbons ?? Fx.NO_RIBBON;
+  }
+
   debrisBurst(o: { position: THREE.Vector3; velocity: THREE.Vector3; count: number; size: number; kind?: 'metal' | 'panel' | 'paper' | 'cushion' }): void {
     if (!this.ok) return;
     W.debrisBurst(this, o);
@@ -1224,6 +1318,17 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   glassShards(pos: THREE.Vector3, n: number): void {
     if (!this.ok) return;
+    // Z06: real glinting glass fragments that bounce and stay on the ground (the billboard sparkle below stays)
+    const gd = this.gpuDebris;
+    if (gd) {
+      const iv0 = this.ctx.vehicle?.active && this.ctx.vehicle.state.position.distanceToSquared(pos) < 9 ? this.ctx.vehicle.state.velocity : ZERO;
+      _v2.copy(iv0).multiplyScalar(0.8);
+      gd.emit(
+        { position: pos, velocity: _v2, count: Math.round(n * 6 * Math.max(0.4, this.q)), speed: 5.5, spread: 0.75, size: 0.11, kind: 'glass', radius: 0.4 },
+        this.time,
+      );
+      n = Math.ceil(n * 0.5);
+    }
     const cfg = CONFIG.fx.glass;
     const { s, wind } = this;
     const floor = this.ground(pos.x, pos.z) + 0.02;
@@ -1599,8 +1704,13 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.glow.clear();
     this.decals.clear();
     this.skid.clear();
+    this.gpuDebris?.clear();
+    this.ribbons?.clear();
     for (const f of this.fires) if (f.active) f.kill();
-    for (const e of this.emitters) e.kind = EmKind.None;
+    for (const e of this.emitters) {
+      e.kind = EmKind.None;
+      e.rib = -1;
+    }
     for (const f of this.flashes) f.active = false;
     this.lights.off();
     this.vfx.reset();
@@ -1628,6 +1738,9 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       blasts: this.kit?.live ?? 0,
       fireballs: this.kit?.fireballs?.live(this.time) ?? 0,
       visibleMeshes: this.root.children.filter((c) => c.visible).length,
+      debris: this.gpuDebris?.live ?? -1,
+      debrisCap: this.gpuDebris?.capacity ?? 0,
+      ribbons: this.ribbons?.live ?? -1,
       ok: 1,
     };
   }

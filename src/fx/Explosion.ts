@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DEBRIS, type DebrisOpts, type GpuDebris } from './GpuDebris';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
 import { type FxKit, count, pick, randDir, randInBall, rnd, rndS } from './kit';
@@ -507,6 +508,14 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
     }
   }
 
+  // ── 7b. Z06 GPU fragments: real tumbling mesh chunks / panels / glass that bounce twice and settle (≈ 0 CPU) ──
+  const gd = kit.gpuDebris;
+  if (gd && sid !== 1 && sid !== 2 && sid !== 3) {
+    gpuFragments(gd, o, R, sc, cs, ss, near, now, sid);
+    // a blast relaunches settled fragments around it (glitter storm)
+    gd.rearm(tmp.set(o.x, o.y, o.z), R * DEBRIS.rearmK, Math.min(32, 7 + R * 1.4), now);
+  }
+
   // ── 8. embers: glowing motes drifting up on the heat ──
   const nEmb = count(cfg.counts.embers, cs * (sid === 4 ? 2.2 : 1), glowCap);
   for (let i = 0; i < nEmb; i++) {
@@ -541,5 +550,63 @@ export function spawnExplosion(kit: FxKit, o: ExplosionOpts, sink: StreamerSink,
       const sp = rnd(1.5, 2.8) * R * Math.pow(sc, -0.35);
       sink.addStreamer(o.x, o.y + 0.1 * R, o.z, o.vx + dir.x * sp, o.vy + dir.y * sp, o.vz + dir.z * sp, rnd(0.9, 1.8) * ls, sc, floorY);
     }
+  }
+}
+
+const _gv = new THREE.Vector3();
+const _gp = new THREE.Vector3();
+const DEB: DebrisOpts = { position: _gp, velocity: _gv, count: 0, speed: 0, spread: 1, size: 0.3, kind: 'concrete' };
+
+/** Z06: a blast's GPU fragments (counts × quality / size scale `cs`; ring buffers overwrite the oldest). */
+function gpuFragments(gd: GpuDebris, o: ExplosionOpts, R: number, sc: number, cs: number, ss: number, near: boolean, now: number, sid: number): void {
+  const big = 1 + 0.12 * sc;
+  _gp.set(o.x, o.y, o.z);
+  _gv.set(o.vx * 0.6, o.vy * 0.6, o.vz * 0.6);
+  DEB.floorY = o.surface === 'ground' ? o.surfaceY : undefined;
+  DEB.radius = 0.3 * R;
+  DEB.color = undefined;
+  DEB.life = undefined;
+  const sp = 15 * ss;
+  if (sid === 5) {
+    // crystal: a glitter storm of prismatic shards
+    DEB.kind = 'glass';
+    DEB.count = Math.round(260 * cs * big);
+    DEB.speed = sp * 1.2;
+    DEB.spread = 0.9;
+    DEB.size = 0.22 * Math.sqrt(sc);
+    DEB.heat = 0;
+    DEB.color = '#e6d4ff';
+    gd.emit(DEB, now);
+    return;
+  }
+  if (near && o.surface === 'ground') {
+    DEB.kind = 'concrete';
+    DEB.count = Math.round(45 * cs * big);
+    DEB.speed = sp;
+    DEB.spread = 0.55;
+    DEB.size = 0.32 * Math.sqrt(sc);
+    DEB.heat = 0.5;
+    DEB.color = sid === 4 ? '#5a5552' : undefined;
+    gd.emit(DEB, now);
+    DEB.color = undefined;
+  }
+  if (o.kind === 'car' || o.kind === 'plane' || o.kind === 'engine') {
+    DEB.kind = 'metal';
+    DEB.count = Math.round((o.kind === 'plane' ? 70 : o.kind === 'engine' ? 18 : 28) * cs * big);
+    DEB.speed = sp * 1.15;
+    DEB.spread = 1;
+    DEB.size = 0.42 * Math.sqrt(sc);
+    DEB.heat = 0.7;
+    gd.emit(DEB, now);
+  }
+  if (o.kind === 'car' || o.kind === 'plane') {
+    // the windows: a spray of glass that stays glinting on the ground
+    DEB.kind = 'glass';
+    DEB.count = Math.round((o.kind === 'plane' ? 120 : 70) * cs);
+    DEB.speed = sp * 0.9;
+    DEB.spread = 0.8;
+    DEB.size = 0.16 * Math.sqrt(Math.min(sc, 4));
+    DEB.heat = 0;
+    gd.emit(DEB, now);
   }
 }

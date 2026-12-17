@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
 import type { PlumeInfo, PlumeKind, PlumeOpts } from './FarPlumes';
 import type { PaintLayer } from './paint/PaintLayer';
+import type { DebrisOpts } from './GpuDebris';
+import type { RibbonApi } from './Ribbons';
 
 /**
  * Small public fx extras (T8): the pooled-light borrow API and the extinguish event.
@@ -40,6 +42,17 @@ declare module '../game/contracts' {
     powder?(pos: THREE.Vector3, radius: number, color: number, count?: number, life?: number, fall?: number): void;
     /** T8-N04 · soil + gravel pouring off a lifted slab (LOCAL point, its velocity, chip count, chip size m, sRGB hex). */
     dirtFall?(pos: THREE.Vector3, vel: THREE.Vector3, n: number, size: number, color: number): void;
+    /**
+     * Z06 · GPU mesh fragments (LOCAL position): glass shards / concrete chunks / planks / metal panels / shell casings
+     * that tumble, bounce twice and settle entirely on the GPU (glass glints on the ground for 60 s). Returns how many
+     * were written (ring buffers: the oldest are overwritten). D01 uses it past its body cap, F01 for every blast.
+     */
+    debris?(o: DebrisOpts): number;
+    /** Z06 · a blast relaunches RESTING fragments within `radius` (LOCAL centre), up to `strength` m/s. Blasts call it. */
+    rearmDebris?(center: THREE.Vector3, radius: number, strength: number): void;
+    /** Z06 · shared ribbon trails, ONE draw call: `open({ width, color, life, kind })` → id (-1 = none free),
+     *  `push(id, x, y, z)` every frame (LOCAL), `close(id)` (it fades out by itself). */
+    readonly ribbon?: RibbonApi;
     borrowLight?(x: number, y: number, z: number, intensity: number, r: number, g: number, b: number, distance: number): boolean;
   }
 }

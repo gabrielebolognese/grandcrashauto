@@ -108,6 +108,8 @@ uniform vec4 uKillT;
 uniform sampler2D uRamp;
 uniform vec2 uNearFade;
 uniform float uMinSize;
+// Z06 fill-rate guard (phones): camera billboards never taller than this × depth (35 % of the viewport height)
+uniform float uMaxSize;
 attribute vec4 a0;
 attribute vec4 a1;
 attribute vec4 a2;
@@ -173,6 +175,7 @@ void main() {
   // never thinner than ~2 px on screen (tiny sparks/embers would shimmer away under mip filtering)
   float centerDepth = max(0.1, -(modelViewMatrix * vec4(p, 1.0)).z);
   size = max(size, centerDepth * uMinSize * (a5.z > 0.0 ? 1.5 : 1.0));
+  if (a5.z == 0.0) size = min(size, centerDepth * uMaxSize);
 
   vec2 corner = position.xy;
   vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -295,6 +298,8 @@ export interface FxSharedUniforms {
   uNearFade: { value: THREE.Vector2 };
   /** View-space size of ~2 px per metre of depth (set per frame from the camera fov / viewport height). */
   uMinSize: { value: number };
+  /** Z06: max camera-billboard size per metre of depth (phones: 35 % of the viewport height; desktop: off). */
+  uMaxSize: { value: number };
   uSunView: { value: THREE.Vector3 };
   uSunColor: { value: THREE.Color };
   uAmbient: { value: THREE.Color };
@@ -357,6 +362,8 @@ export class ParticlePool {
   private readonly r0 = { start: 0, count: 0 };
   private readonly r1 = { start: 0, count: 0 };
   private warm = 0;
+  /** Z06: size × this at emit (the smoke pool on Low: 0.8, fill-rate). */
+  sizeK = 1;
 
   constructor(
     readonly name: string,
@@ -449,8 +456,9 @@ export class ParticlePool {
       d[o + 10] = s.az;
     }
     d[o + 11] = s.drag;
-    d[o + 12] = s.size0;
-    d[o + 13] = s.size1;
+    const sk = this.sizeK;
+    d[o + 12] = s.size0 * sk;
+    d[o + 13] = s.size1 * sk;
     d[o + 14] = s.rot;
     d[o + 15] = s.spin;
     d[o + 16] = s.r;

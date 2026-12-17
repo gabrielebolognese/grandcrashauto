@@ -271,6 +271,8 @@ export class CpuEmitter {
   seed = 0;
   /** fx clock at start (crash replay: dormant until the replay reaches it). */
   born = 0;
+  /** Z06: streamer smoke ribbon id (-1 = none). */
+  rib = -1;
 
   update(kit: FxKit, dt: number): void {
     if (this.kind === EmKind.Streamer) this.streamer(kit, dt);
@@ -387,7 +389,14 @@ export class CpuEmitter {
     this.z += this.vz * dt;
     this.age += dt;
     const hitGround = this.y < this.floor + 0.1;
-    if (this.age >= this.life || hitGround) this.kind = EmKind.None;
+    // Z06: the continuous smoke trail is one ribbon (billboards below only add puffs)
+    const rb = this.rib >= 0 ? kit.ribbons : null;
+    if (rb) rb.push(this.rib, this.x, this.y, this.z);
+    if (this.age >= this.life || hitGround) {
+      this.kind = EmKind.None;
+      if (rb) rb.close(this.rib);
+      this.rib = -1;
+    }
     const lifeT = Math.min(1, this.age / this.life);
     const S = this.scale;
     const dx = this.x - px;
@@ -428,7 +437,7 @@ export class CpuEmitter {
         kit.glow.emit(s, now);
       }
       // smoke trail
-      if (Math.random() < 0.7) {
+      if (Math.random() < (rb ? 0.3 : 0.7)) {
         s.reset();
         s.x = x;
         s.y = y;

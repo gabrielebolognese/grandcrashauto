@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1094 · 2026-12-17
+Endpoint version: 1095 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14170,6 +14170,31 @@ session. A blast of radius 30 m or more (`blast huge`, a nuke, a big airstrike) 
 wrecks into the air again; they settle and stay where they land. `bodies` lists the graveyard (wrecks, pieces, draw
 pools) and how many city buildings currently have collision near you (static colliders stream with distance).
 
+### Z06 · Shatter everything (GPU fragments + ribbon trails)
+
+Every explosion now throws **real mesh fragments**: concrete chunks off the ground, bent metal panels and a spray of
+car / plane window glass, thousands at a time, each one tumbling, **bouncing twice** and settling, all simulated on
+the GPU (≈ 0 CPU, ≤ 4 draw calls for all of them). Fresh chunks from a blast **glow orange and cool** in ~2 s. Glass
+**stays on the ground for 60 s, glinting in the sun**, and the **next blast nearby throws every settled fragment up
+again** (a block after a fight is a field of sparkle). Burning streamers from big blasts now trail a continuous
+**smoke ribbon** (one draw call for every trail in the game). Phones: near-camera smoke fades 2–8 m from the lens and
+no billboard grows past 35 % of the screen height (no white-out inside a smoke cloud). Counts scale with quality
+(2,000 / 5,000 / 16,000 fragments, 48 / 96 / 256 trails).
+
+| Command | Effect |
+|---|---|
+| `shatter` | 1,500 glass shards burst 20 m ahead, 4 m up |
+| `shatter concrete 800 ahead 30 up 6 speed 20` | any kind: `glass`, `concrete`, `wood`, `metal`, `casing` (brass shell casings); `size M` (m) |
+| `shatter storm 6000 ahead 30 up 30` | a glass tower's worth of shards raining down in four sheets (the glitter storm) |
+| `shatter rearm ahead 30 r 25 speed 18` | a blast wave relaunches every settled fragment within `r` (every real blast does this by itself) |
+| `shatter clear` | every fragment gone |
+| `shatter stats` / `fx stats` | `debris, cap, spawned, bursts, rearms, draws, ribbons, ribbonCap, ribbonsOpened, ribbonsRefused` (`fx stats` adds the particle pools, fires, emitters, lights); also `gca.json().features.shatter` |
+| `spawn shatter.glass` | Spawn → Explosions → Glass shower: 6,000 shards at the crosshair |
+
+**Filmable scene (glitter storm):** `teleport city.downtown; sunset; wait 2; shatter storm 6000 ahead 30; wait 4;
+blast small ahead 30; wait 0.3; slowmo 0.2 3` — the shards rain, bounce and lie sparkling, then the small blast throws
+them all up again in slow motion.
+
 ### Z07 · Mobile tier (phones, battery saver, haptic blasts)
 
 What it is: the god-mode sandbox on a phone. Phones get their own tier on top of the chosen preset: every part-4 cap
@@ -14252,6 +14277,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1095 · 2026-12-17:** Explosions now throw thousands of real tumbling chunks, metal panels and window glass that bounce twice and settle (GPU, ~0 CPU); glass glints on the ground for 60 s and the next blast throws it all up again. Try: shatter storm 6000 ahead 30, then blast small ahead 30 (or Spawn → Explosions → Glass shower).
 
 - **v1094 · 2026-12-17:** Planned: The Void (rub out the ground, everything falls into a starry shaft and rains back from the sky), World clipboard (copy a skyscraper or a mountain and paste it anywhere as a breakable object), War table (command every car, ship and plane from above, all arriving at once).
 
