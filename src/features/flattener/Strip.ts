@@ -55,6 +55,7 @@ export class Strip {
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.renderOrder = -1;
+    this.mesh.visible = false; // nothing ironed yet: no draw call (unculled mesh)
     ctx.engine.scene.add(this.mesh);
   }
 
@@ -91,6 +92,7 @@ export class Strip {
     const i = this.head;
     this.head = (this.head + 1) % this.N;
     if (this.count < this.N) this.count++;
+    this.mesh.visible = true;
     // the point we overwrite was the start of a quad from its predecessor and the end of one to its successor
     this.collapse((i + 1) % this.N);
     this.runOf[i] = run;
@@ -194,6 +196,7 @@ export class Strip {
     this.runOf.fill(-1);
     this.lastOf.clear();
     this.count = 0;
+    this.mesh.visible = false;
     this.head = 0;
     this.idxLo = 0;
     this.idxHi = this.N - 1;

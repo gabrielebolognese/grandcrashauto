@@ -182,6 +182,7 @@ export class Runaway {
     mm.userData.owner = 'pass';
     mm.name = 'pass.mounds'; // LOCAL matrices at creation: core shifts the mesh
     for (let k = 0; k < 8; k++) mm.setMatrixAt(k, _m.makeScale(0, 0, 0));
+    mm.visible = false; // T1 hook (HEALTH-1103): no draw call while no mound is up (unculled mesh)
     this.moundMesh = mm;
     this.moundFree = [7, 6, 5, 4, 3, 2, 1, 0];
     this.ctx.engine.scene.add(mm);
@@ -855,6 +856,7 @@ export class Runaway {
         mm.setMatrixAt(inst, _m.makeScale(0, 0, 0));
         mm.instanceMatrix.needsUpdate = true;
         this.moundFree.push(inst);
+        mm.visible = this.moundFree.length < 8; // T1 hook (HEALTH-1103)
       }
       return -1;
     }
@@ -868,6 +870,7 @@ export class Runaway {
     _m.compose(_p, _q, _s.set(12, 2.6, 19));
     mm.setMatrixAt(k, _m);
     mm.instanceMatrix.needsUpdate = true;
+    mm.visible = true; // T1 hook (HEALTH-1103)
     return k;
   }
 

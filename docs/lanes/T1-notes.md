@@ -1040,3 +1040,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   spawn: `mall` 10 + 2 (Galleria, merge candidate), `volcanoes` 1. Same run: BOOT ERROR overlay = duplicate command
   `strip` (B11 Speed Strip v1081 vs T5-N04 Jackpot Strip) → salt flats' command renamed `speedstrip` (alias `saltstrip`).
   Lesson (again): grep new features for `frustumCulled = false`; an idle InstancedMesh pool still costs a draw: hide it.
+
+- HEALTH-1103 (v1118): GREEN desktop + phone, 0 page / overlay errors (machine 70–80 % CPU). Calls 162 / 160, tris
+  690k / 606k (v1080: 158 / 157, 693k / 594k): phone still ~10 over 150 at the parking-lot view. Static grep of
+  `frustumCulled = false` since the 1065-b land: two always-drawn idle meshes fixed: flattener `Strip` (1 draw + the
+  whole degenerate index in tris until the roller irons something) and pass `Runaway` snow mounds (1 draw of 8 zero
+  matrices, T1 hook). Others checked and gated: saltflats mirage / shatter, pass trucks / rocks / logs (count 0),
+  GpuDebris, Ribbons, lod demo (user-spawned). Impostor / Lod far-squash meshes are intentional. health --static:
+  2 FAIL = undocumented aliases `wt` / `rts` (T2-N18 war table) → documented. New WARN Impostor `handleOf` = internal
+  slot handle, not Rapier (false positive). Next health run: if phone > 150 persists, GPU `perf/audit.mjs --both`.

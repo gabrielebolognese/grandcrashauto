@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1123 · 2026-12-17
+Endpoint version: 1124 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9604,7 +9604,7 @@ white idle, gold selected, orange under orders, grey = no controller. Orders dra
   selected units.
 
 Commands:
-- `wartable on|off|toggle [at <ax> <az>]`
+- `wartable on|off|toggle [at <ax> <az>]` (aliases `wt`, `rts`)
 - `wartable select all|cars|trucks|buses|tanks|planes|ships|traffic|spawned|none [near <ax> <az> | near ahead N | near <place>] [r R]`
   e.g. `wartable select near ahead 300 r 500`, `wartable select planes`, `wartable select all near downtown r 800`
 - `wartable order attack|converge|scatter|formation|kamikaze|halt [<place words> | at <ax> <az> | ahead N | me | cursor]`
@@ -14615,6 +14615,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1124 · 2026-12-17:** Integration health check: the flattener's ironed strip and the mountain pass snow mounds no longer cost a draw call until they appear; war table aliases wt / rts documented.
 
 - **v1123 · 2026-12-17:** The sky can now crack like glass: stadium-sized panes of sky fall, slice towers, burst into skating shard rivers or plant upright, and you can fly through the hole into the stars. Try Tab → Chaos → Skybreak, or `skybreak crack here` then `skybreak climb`.
 
