@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1114 · 2026-12-17
+Endpoint version: 1115 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9576,6 +9576,43 @@ Filmable scene: `teleport city; skyroad preset tower; wait 4; director on; skyro
 break 1 at 0.5; bullettime on 0.3; wait 5; bullettime off`. Pave a flight: `become plane.viper; wait 2; skyroad pave
 on; wait 20; skyroad pave off; become car` (then drive your own flight path from its start).
 
+### T2-N18 · War table
+
+**Command everything that moves, from above.** `wartable on` (End · pad View + B · ☰ GOD → World → War table · the
+map's "⚔ War table here") lifts the camera into a high, tilted tactical view (FOV 35°, 50° → 75° pitch as you zoom
+from 200 m to 6 km, slow orbital drift, toy-town tilt-shift on medium / high) while the world keeps simulating. Every
+unit with a controller gets a glowing base ring: V01 fleet vehicles (spawned cars, buses, trucks, tanks), road
+traffic (taken over as fleet vehicles when ordered), sky-traffic planes, ships (they ram through SH's `ram`). Rings:
+white idle, gold selected, orange under orders, grey = no controller. Orders draw dashed lines unit → next waypoint
+(blue when synchronised) and a pulsing ring + pillar of light on the target.
+
+- Orders: **attack** (ram it), **converge** (everyone to one point), **scatter** (outward 350 m, planes 2.5 km),
+  **formation** (keep the group's shape, stop there), **kamikaze** (cars ×1.5 speed + turbo shove, planes dive at
+  30°), **halt**. Cars follow the road graph (A* when the target is > 150 m and a road is within 60 m), else drive
+  straight; stuck cars reverse and try again; rammers coast on 5 s after impact. Planes cruise high, then dive along
+  a straight line onto the target.
+- **Sync**: every unit's speed is planned so the whole selection arrives at the same second (a jumbo 12 km out and a
+  car 200 m away hit together; planes loiter in circles to burn time). `IMPACT IN 0:14` counts down; at 0:02 with
+  ≥ 10 units the table cuts to a low ground shot beyond the target looking back at the charge, and the first contact
+  plays at 0.3× for 2 s.
+- Double-click / double-tap a unit (or `wartable become`) = you ARE it at its pose and speed, back at street level;
+  the others keep their orders. Leaving the table keeps running orders going (each unit goes back to its owner when
+  its order ends); `wartable release` hands them all back now.
+
+Commands:
+- `wartable on|off|toggle [at <ax> <az>]`
+- `wartable select all|cars|trucks|buses|tanks|planes|ships|traffic|spawned|none [near <ax> <az> | near ahead N | near <place>] [r R]`
+  e.g. `wartable select near ahead 300 r 500`, `wartable select planes`, `wartable select all near downtown r 800`
+- `wartable order attack|converge|scatter|formation|kamikaze|halt [<place words> | at <ax> <az> | ahead N | me | cursor]`
+- `wartable sync on|off` · `wartable become [nearest|<id>]` · `wartable cam high|low|<200–6000>|go|selection`
+- `wartable release` · `wartable units` (JSON list) · `wartable status`
+- `gca.json().features.wartable = { active, selected, sync, units, moving, height, orders: [{ kind, ax, az, units, eta, sync, contact }], goCam }`
+- Map actions: `map act wartable <target>` (open the table there), `map act send <target>` (the selection converges there).
+
+Filmable scene (synchronised pile-up):
+`teleport city; spawn car x30 ahead 350; wait 1; wartable on; wartable cam 900; wartable select near ahead 350 r 500; wartable sync on; wartable order converge ahead 120; wait 14; wartable off`
+(the countdown, the cars streaming in from every street, the ground shot at 0:02, slow-mo on the first hit).
+
 ### T4-N01 · Supercell
 
 **A city-sized thunderstorm that moves across the world.** From 40 km it is a white tower with an anvil 6–15 km wide
@@ -14476,6 +14513,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1115 · 2026-12-17:** Press End (pad View+B, phone ☰ → World → War table): the camera rises into a tilted tactical view. Drag a box over cars, buses, tanks, sky planes, right-click a tower to send them all; Y = Sync makes them all arrive at the same second (countdown + ground shot), double-click a unit to become it. Commands: wartable on / select / order / sync.
 
 - **v1114 · 2026-12-17:** Flattener / Tamper: gamepad RT/LT now drive the roller (VIBRO on D-pad ←), the runaway drum rolls over a pancaked car instead of squashing it, cleaner Tamper body. Try: Tab ▸ Become ▸ Machines ▸ Tamper roller, drive over your own parked car.
 

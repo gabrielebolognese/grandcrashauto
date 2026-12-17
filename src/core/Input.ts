@@ -49,7 +49,8 @@ export type InputMode = PlayerMode;
 export type PadButton = 'FIRE' | 'ALT' | 'WHEEL' | 'BOOST' | 'UP' | 'DOWN' | 'BRAKE' | 'SPECIAL1' | 'SPECIAL2'
   | 'SPECIAL3' | 'INTERACT' | 'HORN' | 'EXPLODE' | 'RESET' | 'GOD' | 'MAP' | 'CAM' | 'SLOWMO' | 'DIRECTOR' | 'CODEX'
   | 'BECOME' | 'AGAIN' | 'PAUSE' | 'REWIND' // T2 hook (T2-N05): REWIND
-  | 'POWER'; // T2 hook (T2-N09): View + RB = the last used god power
+  | 'POWER' // T2 hook (T2-N09): View + RB = the last used god power
+  | 'WARTABLE'; // T2 hook (T2-N18): View + B = the war table
 
 export interface ActionSpec {
   label: string;
@@ -834,7 +835,7 @@ export class Input {
     L.BOOST = raw[PAD.BOOST];
     L.UP = rt > PAD_TRIGGER_ON;
     L.DOWN = lt > PAD_TRIGGER_ON;
-    L.BRAKE = raw[PAD.BRAKE];
+    L.BRAKE = raw[PAD.BRAKE] && !this.padSup[PAD.BRAKE]; // T2 hook (T2-N18): View + B is the WARTABLE chord
     L.SPECIAL1 = raw[PAD.SPECIAL1] && !this.padSup[PAD.SPECIAL1];
     L.SPECIAL2 = raw[PAD.SPECIAL2] && !this.padSup[PAD.SPECIAL2];
     L.SPECIAL3 = raw[PAD.SPECIAL3] && !this.padSup[PAD.SPECIAL3];
@@ -853,6 +854,7 @@ export class Input {
     L.AGAIN = this.chordOn[PAD.AGAIN - 100];
     L.REWIND = this.chordOn[PAD.REWIND - 100]; // T2 hook (T2-N05)
     L.POWER = this.chordOn[PAD.POWER - 100]; // T2 hook (T2-N09)
+    L.WARTABLE = this.chordOn[PAD.WARTABLE - 100]; // T2 hook (T2-N18)
     if (this.pulseExplode > 0) this.pulseExplode--;
     if (this.pulseReset > 0) this.pulseReset--;
     if (this.pulseGod > 0) this.pulseGod--;

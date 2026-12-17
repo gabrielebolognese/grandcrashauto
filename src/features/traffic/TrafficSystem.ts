@@ -94,6 +94,11 @@ export interface TrafficApi {
   setDensity(d: TrafficDensity): void;
   readonly density: TrafficDensity;
   readonly stats: TrafficStats;
+  // T2 hook (T2-N18): the war table rings live cars and takes the ones you order over as fleet vehicles
+  /** Every live, unwrecked car within r of an ABSOLUTE point: index, seed, ABSOLUTE pose, yaw, speed (m/s), kind. */
+  forEachCar?(ax: number, az: number, r: number, fn: (car: number, seed: number, x: number, y: number, z: number, yaw: number, speed: number, kind: KindId) => void): void;
+  /** Remove car (index + seed) from traffic now; false if that slot holds another car / nothing. */
+  take?(car: number, seed: number): boolean;
 }
 
 const _v = new THREE.Vector3();
@@ -681,6 +686,25 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     const i = this.phys.carOf(colliderHandle);
     if (i < 0) return false;
     this.phys.wake(i);
+    return true;
+  }
+
+  // T2 hook (T2-N18): the war table's unit list / take-over (see TrafficApi)
+  forEachCar(ax: number, az: number, r: number, fn: (car: number, seed: number, x: number, y: number, z: number, yaw: number, speed: number, kind: KindId) => void): void {
+    if (!this.ready || this.flat) return;
+    const sim = this.sim, r2 = r * r;
+    for (let i = 0; i < sim.cap; i++) {
+      const f = sim.flags[i];
+      if (!(f & F_ALIVE) || f & F_WRECK || sim.crushed[i] || sim.dmg[i] >= 1) continue;
+      const dx = sim.x[i] - ax, dz = sim.z[i] - az;
+      if (dx * dx + dz * dz <= r2) fn(i, sim.seed[i], sim.x[i], sim.y[i], sim.z[i], sim.yaw[i], sim.v[i], KINDS[sim.kind[i]].id);
+    }
+  }
+
+  take(car: number, seed: number): boolean {
+    const sim = this.sim;
+    if (!this.ready || car < 0 || car >= sim.cap || !(sim.flags[car] & F_ALIVE) || sim.seed[car] !== seed) return false;
+    sim.remove(car);
     return true;
   }
 
