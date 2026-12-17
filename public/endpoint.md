@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 686 · 2026-12-17
+Endpoint version: 687 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -810,6 +810,13 @@ of sky that recede as you close in; the road network joins both ends, so the sal
   race. It comes with sandstorm weather, now and then by itself on desert afternoons, or on command. You HEAR it
   coming: a deep rumble swelling over the last 4 km, a roar as the wall rolls over you, then sand hissing and the
   wind howling in gusts.
+- **Ghost towns** (on 3 of 4 salt basins): the salt highway runs straight down the main street of a dead boom town —
+  two rows of sun-bleached false fronts on boardwalks (saloon with a balcony and batwing doors, hotel, bank, assay
+  office, sheriff, barber, undertaker…), a wooden water tower towering behind the left row, the red livery barn at one
+  end and a white chapel with its steeple at the other, a wagon and two rusted car wrecks. Everything breaks: ram or
+  blast a building and its **false front slams flat onto the street** while planks fly the way you hit it; the water
+  tower topples onto the roofs and bursts; `ghosttown wreck` brings the whole street down like dominoes, the chapel
+  last in slow-mo. At night the saloon's windows glow and flicker… nobody lives there.
 - **Sandstorm weather** (`weather sandstorm`, anywhere in the world; the desert rolls it by itself): horizontal orange
   dust streaks race past on an 18 m/s gale, the sky and haze turn ochre, the sun shrinks to a pale disc, you see
   ~120 m on the ground (planes climb out of it above ~1 km), tyre grip drops to 0.8. In the desert it also sends a
@@ -827,15 +834,17 @@ of sky that recede as you close in; the road network joins both ends, so the sal
 | `mine store` | `💥 the explosives store goes up (…) and takes the whole of bench 2 with it: 34 holes in ~3.1 s, then the wall slides onto the pit floor` |
 | `haboob` · `haboob 3` · `haboob now` · `haboob stop` (alias `sandwall`) | a wall of dust 1.5 km / 3 km / 450 m away rolling toward you (`haboob 2 90` = from the west, heading east) · dissolve it |
 | `salt` · `salt go` · `salt fly` · `salt info` (alias `saltflat`) | on the salt highway 1.2 km before the stop · a jumbo 300 m over the basin along the road · the basin |
+| `ghosttown` · `ghosttown go` · `ghosttown fly` | `🏚️ on the salt highway 700 m before Rattlebone: the road IS its main street …` (a car facing the town) · a Viper 25 m up 2.5 km out, lined up with main street |
+| `ghosttown wreck` · `ghosttown info` | `🏚️ Rattlebone comes down: the barn first, then the false fronts one after another down main street, the water tower, the chapel last (slow-mo)` (~10 s; within 6 km) · how many buildings stand |
 | `tumbleweeds [n]` · `tumbleweeds off` (alias `tumbleweed`) | release n tumbleweeds upwind of you (≤ 20) |
 | `desert` | status: weight, nearest mine / basin / crater, gauntlet run + best time, haboob, tumbleweeds, hoodoos felled |
 
 Places (Teleport → Places): **Canyon · Arch Gauntlet** (`teleport canyon`), **Open-pit mine** (`teleport mine`),
-**Salt basin** (`teleport salt`), **Meteor crater** (`teleport crater`) — the nearest ones (searched from the red desert
-when you are far away). Targets: `fly viper target mine` · `target gauntlet` · `target motel`.
+**Salt basin** (`teleport salt`), **Ghost town · <name>** (`teleport ghost`), **Meteor crater** (`teleport crater`) — the nearest ones (searched from the red desert
+when you are far away). Targets: `fly viper target mine` · `target gauntlet` · `target motel` · `target saloon` (the ghost town).
 God → World → Desert: fly the Arch Gauntlet, Viper down the deepest canyon, mine blast, blow the explosives store,
-haboob, salt highway & motel, tumbleweed storm.
-State: `gca.json().features.desert` = `{ near, weight, mines, mineKm, blasts, storeGone, roads, stops, haboob,
+haboob, salt highway & motel, ghost town (drive main street / bring it down), tumbleweed storm.
+State: `gca.json().features.desert` = `{ near, weight, mines, mineKm, blasts, storeGone, roads, stops, ghostTowns, ghostWrecked, haboob,
 haboobInside, tumbleweeds, hoodoos, gauntlet {threaded, of, seconds}, gauntletBest, lastRun }`;
 `features.world.biome === 'desert'` in the red desert.
 
@@ -844,6 +853,9 @@ Filmable scenes:
 - **Canyon run**: `time 18:30; weather clear; canyon go; fly viper agl 35 speed 200; wait 20`.
 - **Mine**: `day; teleport mine; wait 4; mine blast; cam director; wait 15` (or `mine store` for the whole bench + slide).
 - **Haboob**: `day; salt go; wait 3; haboob 2; wait 90` (the wall looms over the salt flat, then swallows the road).
+- **Ghost town run**: `time 17:30; weather clear; ghosttown go; wait 3; gas; turbo on; wait 15` (straight down main street at full turbo; swerve into the false fronts).
+- **Domino street**: `time 18:00; ghosttown go; wait 3; cam orbit; ghosttown wreck; wait 14`.
+- **Sandstorm ghost town**: `weather sandstorm; ghosttown go; wait 4; gas; wait 12` (orange gale, ~120 m visibility, the false fronts loom out of the dust).
 - **Motel chain**: `salt go; become trucks.tanker; gas; wait 40` — a tanker into the pumps at the stop.
 
 ### B06-rope · Jungle ravines & rope bridges
@@ -9196,6 +9208,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v687 · 2026-12-17:** The desert's salt highways now run down the main street of abandoned boom towns: saloon, hotel, false fronts, water tower, chapel, all breakable (false fronts slam onto the street). Try 'ghosttown go' and floor it, or God → World → Desert → Ghost town: bring it down.
 
 - **v686 · 2026-12-17:** The clash ball's lightning veins render the same on every GPU (no reversed smoothstep).
 

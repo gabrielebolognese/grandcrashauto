@@ -73,4 +73,14 @@ export const CFG = defineFeatureConfig('desert', {
     slowMoS: 1.1,
   },
   hawks: { count: 3, low: 1 },
+  ghost: {
+    /** B05-b ghost towns: share of salt basins with one, built within `view` m, dropped past `drop`. */
+    chance: 0.75,
+    view: 2600,
+    drop: 3400,
+    /** HP of a one-storey false front (saloon / hotel ×1.6, barn ×1.8, chapel ×2, water tower ×0.8). */
+    hp: 300,
+    /** `ghosttown wreck`: seconds between two buildings going down. */
+    wreckStep: 0.32,
+  },
 });

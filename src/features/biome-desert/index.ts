@@ -41,6 +41,7 @@ import { MineRt, mineGround } from './mine';
 import { SaltRoad, SaltStop, basinName, mirageMaterial, neonMaterial } from './saltstop';
 import { Tumbleweeds } from './tumbleweed';
 import { DesertWind } from './sound';
+import { GhostTown, ghostLampMaterial, ghostTownOf } from './ghosttown';
 
 const NAME = 'desert';
 const MIX = newBiomeMix();
@@ -84,6 +85,8 @@ class Desert implements FeatureSystem {
   readonly mines = new Map<string, MineRt>();
   readonly roads = new Map<string, SaltRoad>();
   readonly stops = new Map<string, SaltStop>();
+  /** B05-b ghost towns on the salt highways (key = basin id). */
+  readonly towns = new Map<string, GhostTown>();
   readonly tumble: Tumbleweeds;
   readonly haboob: Haboob;
   readonly run: GauntletRun;
@@ -146,6 +149,11 @@ class Desert implements FeatureSystem {
           s.dispose();
           this.stops.delete(k);
         }
+        for (const [k, t] of this.towns) {
+          if (!t.damaged) continue;
+          t.dispose();
+          this.towns.delete(k);
+        }
         this.scanT = 0;
       }),
     );
@@ -159,6 +167,7 @@ class Desert implements FeatureSystem {
       { material: vc, instanced: true, shadow: true },
       { material: neonMaterial() },
       { material: mirageMaterial() },
+      { material: ghostLampMaterial() },
     ];
     const hm = this.haboob.material;
     if (hm) items.push({ material: hm });
@@ -197,6 +206,7 @@ class Desert implements FeatureSystem {
     if (this.building() || this.gJob) this.ensureTask();
     for (const m of this.mines.values()) m.update(dt, f.x, f.z);
     for (const s of this.stops.values()) s.update(dt);
+    for (const t of this.towns.values()) if (t.built) t.update(dt);
     for (const r of this.roads.values()) r.update();
     // the 5-minute blast lines of the nearest built mine
     this.blastT -= dt;
@@ -284,6 +294,18 @@ class Desert implements FeatureSystem {
           st.dispose();
           this.stops.delete(B.id);
         }
+        // B05-b: the ghost town on the road (built sliced through the desert's task)
+        const gs = ghostTownOf(B, seed);
+        if (gs) {
+          const t = this.towns.get(B.id);
+          const td = len2(gs.ax - fx, gs.az - fz);
+          if (t) t.dist = td;
+          if (!t && td < CFG.ghost.view) this.addTown(B);
+          else if (t && td > CFG.ghost.drop) {
+            t.dispose();
+            this.towns.delete(B.id);
+          }
+        }
       }
     }
     for (const [k, r] of this.roads) {
@@ -296,6 +318,52 @@ class Desert implements FeatureSystem {
       s.dispose();
       this.stops.delete(k);
     }
+    for (const [k, t] of this.towns) {
+      if (seen.has(k)) continue;
+      t.dispose();
+      this.towns.delete(k);
+    }
+  }
+
+  /** The ghost town of a basin (created now, built sliced; `flush()` it for a command). */
+  addTown(B: SaltBasin): GhostTown | null {
+    let t = this.towns.get(B.id);
+    if (t) return t;
+    const gs = ghostTownOf(B, CONFIG.game.seed);
+    if (!gs) return null;
+    t = new GhostTown(this.ctx, B, gs, (text, abs, slow) => this.townMoment(text, abs, slow));
+    const f = this.here();
+    t.dist = len2(gs.ax - f.x, gs.az - f.z);
+    this.towns.set(B.id, t);
+    this.ensureTask();
+    return t;
+  }
+
+  private townMoment(text: string, abs: { x: number; z: number }, slow: boolean): void {
+    const cam = this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
+    if (len2(cam.x + o.x - abs.x, cam.z + o.z - abs.z) > 1500) return;
+    if (slow) {
+      this.ctx.game.holdTimeScale('desert', CFG.mine.slowMo);
+      this.slowT = CFG.mine.slowMoS;
+    }
+    this.ctx.events.emit('toast', { text, ms: 2400 });
+  }
+
+  /** The nearest basin with a ghost town on flat floor (ABSOLUTE search like pickBasin). */
+  pickGhost(): { B: SaltBasin; ax: number; az: number; name: string } | null {
+    const f = this.here();
+    for (const p of [f, this.desertAnchor()]) {
+      if (!p) continue;
+      for (const B of basinsNear(p.x, p.z, 60000, CONFIG.game.seed)) {
+        if (!siteOk('basin', B.id, B.cx, B.cz)) continue;
+        const g = ghostTownOf(B, CONFIG.game.seed);
+        if (!g) continue;
+        if (Math.abs(sampleTerrain(g.ax, g.az, INFO) - B.floorY) > 0.6) continue;
+        return { B, ax: g.ax, az: g.az, name: g.name };
+      }
+    }
+    return null;
   }
 
   addMine(M: MineSite): MineRt {
@@ -321,6 +389,7 @@ class Desert implements FeatureSystem {
 
   private building(): boolean {
     for (const m of this.mines.values()) if (!m.built && !m.failed) return true;
+    for (const t of this.towns.values()) if (t.ok && !t.built && !t.failed) return true;
     return false;
   }
 
@@ -336,6 +405,10 @@ class Desert implements FeatureSystem {
       let best: MineRt | null = null;
       for (const m of this.mines.values()) if (!m.built && !m.failed && (!best || m.dist < best.dist)) best = m;
       while (best && performance.now() < end) if (best.step()) break;
+      // B05-b: ghost towns, nearest first (one building per slice)
+      let tb: GhostTown | null = null;
+      for (const t of this.towns.values()) if (t.ok && !t.built && !t.failed && (!tb || t.dist < tb.dist)) tb = t;
+      while (tb && performance.now() < end) if (tb.step()) break;
       while (this.gJob && performance.now() < end) {
         if (this.gJob.next().done) this.gJob = null;
       }
@@ -353,6 +426,8 @@ class Desert implements FeatureSystem {
     this.roads.clear();
     for (const s of this.stops.values()) s.dispose();
     this.stops.clear();
+    for (const t of this.towns.values()) t.dispose();
+    this.towns.clear();
     this.tumble.clear();
     this.haboob.stop();
   }
@@ -697,7 +772,8 @@ registerAgentCommand(
       C ? `meteor crater ${km(len2(C.cx - p.x, C.cz - p.z))} ${compass(C.cx - p.x, C.cz - p.z)} · ${km(C.R * 2)} across, ${Math.round(C.depth)} m deep` : '',
       g ? `Arch Gauntlet nearby: ${g.arches.length} arches · run ${S.run.progress?.threaded ?? 0}/${g.arches.length} · best ${best ? best.toFixed(1) + ' s' : '—'}` : `Arch Gauntlet best ${best ? best.toFixed(1) + ' s' : '—'} (gauntlet fly)`,
       `haboob: ${S.haboob.active ? `rolling, ${Math.round(S.haboob.inside * 100)} % inside` : 'none'} · tumbleweeds ${S.tumble.live} · hoodoos felled ${S.hoodoos}`,
-      'commands: canyon go · gauntlet fly · mine [go|blast|store] · haboob · salt [go|fly] · tumbleweeds [n]',
+      `ghost towns built ${S.towns.size} · ghosttown go | wreck`,
+      'commands: canyon go · gauntlet fly · mine [go|blast|store] · haboob · salt [go|fly] · ghosttown [go|wreck] · tumbleweeds [n]',
     ]
       .filter(Boolean)
       .join('\n');
@@ -858,6 +934,46 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
+  'ghosttown',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the desert module is not running';
+    const sub = (args[0] ?? 'go').toLowerCase();
+    const G = S.pickGhost();
+    if (!G) return 'error: no ghost town found (they stand on the salt highways of the red desert: biome go desert first)';
+    const p = S.here();
+    const B = G.B;
+    const d = len2(G.ax - p.x, G.az - p.z);
+    // drive in from the end of the street that faces the basin centre (the long run-up on the salt)
+    const along = (G.ax - B.cx) * B.ux + (G.az - B.cz) * B.uz;
+    const dirS = along >= 0 ? 1 : -1;
+    const h = headingOf(B.ux * dirS, B.uz * dirS);
+    if (sub === 'info' || sub === 'list') {
+      const t = S.towns.get(B.id);
+      return `🏚️ ${G.name}, a ghost town on the ${basinName(B)} salt highway ${km(d)} ${compass(G.ax - p.x, G.az - p.z)} · ${t?.built ? t.status() : 'not built (get within 2.6 km)'} · ghosttown go = drive in · ghosttown wreck = bring the street down`;
+    }
+    if (sub === 'wreck' || sub === 'blow' || sub === 'down') {
+      if (d > 6000) return `error: ${G.name} is ${km(d)} away (ghosttown go first)`;
+      const t = S.addTown(B);
+      if (!t || !t.ok) return 'error: no flat ground for the town there';
+      return t.wreck();
+    }
+    if (sub === 'fly') {
+      const x = G.ax - B.ux * dirS * 2500;
+      const z = G.az - B.uz * dirS * 2500;
+      const r = viperAt(ctx, x, z, 25, h, 120);
+      return `${r}\n🏚️ a Viper 25 m over the salt highway, ${G.name}'s main street 2.5 km ahead: thread it between the false fronts`;
+    }
+    const x = G.ax - B.ux * dirS * 700;
+    const z = G.az - B.uz * dirS * 700;
+    const r = groundAt(ctx, 'desert.ghost', G.name, '🏚️', x, z, h);
+    return r.startsWith('error') ? r : `🏚️ on the salt highway 700 m before ${G.name}: the road IS its main street (saloon, hotel, bank, false fronts on both sides, a water tower, the chapel at the end) · floor it — every building breaks`;
+  },
+  'ghosttown [go|fly|wreck|info] · a GHOST TOWN of the red desert: the salt highway runs down the main street of an abandoned boom town (two rows of sun-bleached false fronts on boardwalks: saloon with a balcony, hotel, bank, assay office, sheriff…, a wooden water tower, the livery barn, a white chapel, a wagon, car wrecks) · everything breaks: rammed or blasted, a false front slams flat onto the street and the planks fly · go = a car on the highway 700 m before town, facing it · fly = a Viper 25 m up 2.5 km out · wreck = the whole street goes down like dominoes, the chapel last (slow-mo) · at night the saloon windows glow',
+  { feature: NAME },
+);
+
+registerAgentCommand(
   'tumbleweeds',
   (args, _raw, ctx) => {
     const S = sys;
@@ -899,6 +1015,8 @@ registerAgentState(NAME, (ctx) => {
     storeGone: M?.storeGone ?? false,
     roads: S.roads.size,
     stops: S.stops.size,
+    ghostTowns: [...S.towns.values()].filter((t) => t.built).length,
+    ghostWrecked: [...S.towns.values()].reduce((a, t) => a + t.wrecked, 0),
     haboob: S.haboob.active,
     haboobInside: Math.round(S.haboob.inside * 100) / 100,
     tumbleweeds: S.tumble.live,
@@ -938,6 +1056,12 @@ registerPlace(
         const along = (st.x - B.cx) * B.ux + (st.z - B.cz) * B.uz;
         out.push({ id: 'desert.salt', name: 'Salt basin', icon: '🧂', category: 'biome', feature: NAME, ax: B.cx + B.ux * (along - 1200), az: B.cz + B.uz * (along - 1200), ring: 1, blurb: `${basinName(B)}: white crust, a straight road, gas station + motel`, arrive: { agl: 2, heading: headingOf(B.ux, B.uz) } });
       }
+      const GT = S.pickGhost();
+      if (GT) {
+        const B2 = GT.B;
+        const s = (GT.ax - B2.cx) * B2.ux + (GT.az - B2.cz) * B2.uz >= 0 ? 1 : -1;
+        out.push({ id: 'desert.ghost', name: `Ghost town · ${GT.name}`, icon: '🏚️', category: 'biome', feature: NAME, ax: GT.ax - B2.ux * s * 700, az: GT.az - B2.uz * s * 700, ring: 1, blurb: 'a dead boom town on the salt highway: saloon, false fronts, water tower (all breakable)', arrive: { agl: 2, heading: headingOf(B2.ux * s, B2.uz * s) } });
+      }
       const C = S.pickCrater();
       if (C) out.push({ id: 'desert.crater', name: 'Meteor crater', icon: '☄️', category: 'biome', feature: NAME, ax: C.cx + C.R * 1.35, az: C.cz, ring: 1, blurb: `${km(C.R * 2)} across, ${Math.round(C.depth)} m deep`, arrive: { agl: 2, heading: 270 } });
       placeCache = { x: p.x, z: p.z, t: now, list: out };
@@ -961,6 +1085,10 @@ registerTargetProvider((words) => {
     const g = S.pickGauntlet();
     return g ? { x: g.arches[0].ax, z: g.arches[0].az, name: 'the Arch Gauntlet' } : null;
   }
+  if (w0 === 'ghost' || w0 === 'ghosttown' || w0 === 'saloon') {
+    const G = S.pickGhost();
+    return G ? { x: G.ax, z: G.az, name: `the ghost town of ${G.name}` } : null;
+  }
   if (w0 === 'salt' || w0 === 'motel' || w0 === 'diner') {
     const B = S.pickBasin();
     if (!B) return null;
@@ -979,6 +1107,8 @@ for (const it of [
   { id: 'store', label: 'Mine: blow the explosives store', icon: '🧨', cmd: 'mine store' },
   { id: 'haboob', label: 'Haboob! (wall of dust)', icon: '🌪️', cmd: 'haboob' },
   { id: 'salt', label: 'Salt highway & motel', icon: '🧂', cmd: 'salt go' },
+  { id: 'ghost', label: 'Ghost town: drive main street', icon: '🏚️', cmd: 'ghosttown go' },
+  { id: 'ghostWreck', label: 'Ghost town: bring it down', icon: '💥', cmd: 'ghosttown wreck' },
   { id: 'tumble', label: 'Tumbleweed storm', icon: '🌾', cmd: 'tumbleweeds 12' },
 ]) {
   registerGodItem({
@@ -1011,4 +1141,18 @@ registerCodex({
     phone: 'No new buttons: ☰ GOD → Teleport → Places → Canyon · Arch Gauntlet, or ☰ GOD → World → Desert (gauntlet, mine blast, haboob, salt highway).',
   },
   tryIt: 'time 18:30; weather clear; gauntlet fly',
+});
+
+registerCodex({
+  id: 'B05-ghost',
+  title: 'Ghost towns of the salt highway',
+  pitch: 'The salt highway runs straight down the main street of a dead boom town: two rows of sun-bleached false fronts on boardwalks, a saloon with a balcony, hotel, bank, sheriff, a wooden water tower, the livery barn and a white chapel. Everything breaks — ram a building and its false front slams flat onto the street while the planks fly; knock the water tower over onto the roofs; or bring the whole street down like dominoes. At night the saloon windows glow… nobody lives here.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys: Tab → Teleport → Places → Ghost town, or Tab → World → Desert → Ghost town (drive main street / bring it down). Drive (W) through the buildings, shoot or blast them.',
+    pad: 'No new buttons: GOD → Teleport → Places → Ghost town, or GOD → World → Desert → Ghost town.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Ghost town, or ☰ GOD → World → Desert → Ghost town.',
+  },
+  tryIt: 'time 17:30; weather clear; ghosttown go',
 });
