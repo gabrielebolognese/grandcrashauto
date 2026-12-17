@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1182 · 2026-12-17
+Endpoint version: 1183 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15429,6 +15429,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1183 · 2026-12-17:** Planned: Centuries (paint a thousand years onto the city, it rusts, grows over and falls in time-lapse), Jelly ray (wobbling towers that bounce trucks, set them mid-swing), Sky lens (a 400 m magnifying glass that burns the city with the sun).
 
 - **v1182 · 2026-12-17:** At the first blowout the Wildcat crew run for the orange capsules, which drop 38 m nose-first into the sea and motor out to pick up the crew who jumped and are swimming. Try: wildcat nearest; wildcat view deck; wildcat abandon.
 
