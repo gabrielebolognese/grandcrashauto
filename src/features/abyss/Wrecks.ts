@@ -36,6 +36,8 @@ export interface WreckRec {
 export class Wrecks {
   readonly list: WreckRec[] = [];
   private meshes = new Map<ShipTypeId, THREE.InstancedMesh>();
+  /** the same meshes as a list (per-frame loop without a Map iterator) */
+  private arr: THREE.InstancedMesh[] = [];
   private dirty = false;
   private offs: (() => void)[] = [];
   private seeded = false;
@@ -149,18 +151,32 @@ export class Wrecks {
     m = new THREE.InstancedMesh(tpl.geo[2], f.impostorMat, 8);
     m.name = `abyss.wrecks.${t}`;
     m.count = 0;
-    m.frustumCulled = false;
+    // T1 hook (HEALTH-1065-b): culled on the instances' bounding sphere (refreshed on every rebuild) + hidden beyond
+    // AB.wreckViewDist: the seeded field 2.7 km south was 6 draws in every frame, the spawn view included.
+    m.visible = false;
     m.castShadow = false;
     m.receiveShadow = true;
     m.userData.noOriginShift = true;
     m.userData.owner = 'abyss';
     this.ctx.engine.scene.add(m);
     this.meshes.set(t, m);
+    this.arr.push(m);
     return m;
   }
 
   update(_dt: number): void {
-    if (!this.dirty) return;
+    if (this.dirty) this.rebuild();
+    // T1 hook (HEALTH-1065-b): distance cull (the seabed is only seen from close by / under water)
+    const cam = this.ctx.engine.camera.position;
+    const far = AB.wreckViewDist;
+    for (let i = 0; i < this.arr.length; i++) {
+      const m = this.arr[i];
+      const bs = m.boundingSphere;
+      m.visible = m.count > 0 && !!bs && cam.distanceTo(bs.center) - bs.radius < far;
+    }
+  }
+
+  private rebuild(): void {
     this.dirty = false;
     const o = this.ctx.origin.offset;
     for (const m of this.meshes.values()) m.count = 0;
@@ -172,7 +188,10 @@ export class Wrecks {
       _m.compose(_p.set(w.ax - o.x, w.ay, w.az - o.z), _q, _s);
       m.setMatrixAt(m.count++, _m);
     }
-    for (const m of this.meshes.values()) m.instanceMatrix.needsUpdate = true;
+    for (const m of this.meshes.values()) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.count > 0) m.computeBoundingSphere(); // reuses the sphere after the first call
+    }
   }
 
   dispose(): void {
@@ -183,5 +202,6 @@ export class Wrecks {
       m.dispose(); // the geometry + material belong to SH01's factory
     }
     this.meshes.clear();
+    this.arr.length = 0;
   }
 }

@@ -102,7 +102,7 @@ export class JoustSystem {
   /** Start a joust against the focus (ABSOLUTE fx, fz, its LOCAL yaw / velocity), on the built strip. */
   start(kind: JoustKind, fx: number, fz: number, yaw: number, vel: THREE.Vector3 | null, distance = CFG.joust.distance): string {
     const s = this.strip.strip;
-    if (!s) return 'error: no Speed Strip built here (strip go first)';
+    if (!s) return 'error: no Speed Strip built here (speedstrip go first)';
     this.stop();
     const o = this.strip.uv(fx, fz, { u: 0, v: 0 })!;
     // the way you're heading along the strip (your velocity if you move, else your nose)

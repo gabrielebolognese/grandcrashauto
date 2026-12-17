@@ -95,5 +95,7 @@ export const AB = defineFeatureConfig('abyss', {
   // ── wreck garden ──
   wreckMin: 20,
   wreckMax: 40,
+  /** m: wrecks beyond this (camera to the field's bounding sphere) aren't drawn (T1 HEALTH-1065-b) */
+  wreckViewDist: 1500,
   volume: 0.8,
 });

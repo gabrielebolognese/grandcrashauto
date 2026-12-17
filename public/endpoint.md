@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1090 · 2026-12-17
+Endpoint version: 1091 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1360,8 +1360,8 @@ Commands:
 - `joust [tanker|bus|jumbo] [km]` — start a joust (default 4 km); off the strip it takes you to the start gate first
   and starts on arrival. `joust stop` cancels, `joust info` = state + how many jousts / impacts.
 - `biome go saltflats` — teleport onto the flats (facing outward).
-- `strip go [car|<playable>]` — 150 m before the start gate in the middle lane, facing down the strip (becomes a car
-  unless you're driving one or you name a playable: `strip go truck.semi`). `strip info` — where it is, the run, best.
+- `speedstrip go [car|<playable>]` (alias `saltstrip`; `strip` is the Jackpot Strip) — 150 m before the start gate in the middle lane, facing down the strip (becomes a car
+  unless you're driving one or you name a playable: `speedstrip go truck.semi`). `speedstrip info` — where it is, the run, best.
 - `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
   strip, your best 20 km and top speed.
 - Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target word: `strip` (km 10).
@@ -1372,9 +1372,9 @@ State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json
 (the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
 Filmable scenes:
-- **"Mirror joust"**: `time 18:45; weather clear; strip go; turbo on; gas; joust tanker; cam director; wait 20`.
-- **"Strip run at sunset"**: `time 18:45; weather clear; strip go; turbo on; gas; cam chase; wait 25`.
-- **"Floating in stars"**: `time 23:30; weather clear; strip go; gas; cam chase; wait 10`.
+- **"Mirror joust"**: `time 18:45; weather clear; speedstrip go; turbo on; gas; joust tanker; cam director; wait 20`.
+- **"Strip run at sunset"**: `time 18:45; weather clear; speedstrip go; turbo on; gas; cam chase; wait 25`.
+- **"Floating in stars"**: `time 23:30; weather clear; speedstrip go; gas; cam chase; wait 10`.
 
 ### B12-b · Cap-top village & spore research station
 
@@ -14226,6 +14226,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1091 · 2026-12-17:** Health: the seabed wreck garden and idle torpedo pools no longer cost draw calls from across the map (-8 draw calls at spawn, phone back under budget). The salt flats' Speed Strip command is now speedstrip (strip = Jackpot Strip; the duplicate showed a boot error). Try: speedstrip go; turbo on; gas.
 
 - **v1090 · 2026-12-17:** Video maker: ?cling=<commands> runs a Clingtread scene at boot (e.g. ?cling=teleport downtown;wait 4;cling climb).
 

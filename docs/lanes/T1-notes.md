@@ -990,3 +990,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Calls 152 / 151, tris 697k / 586k (v1027: 149 / 138, 653k / 536k): phone 1 call over 150 at the parking-lot view
   (circus in frame), within the run-to-run swing; next health run: if phone stays > 150, run `perf/audit.mjs --both --gpu`.
   New WARN: maw (Maw.ts:221) D01 restore ignores `e.near` (harmless). Nothing to fix.
+
+- HEALTH-1065-b (GPU `perf/audit.mjs --both --gpu`, v1086 → perf/audit.json): the +6 calls since v1062 = the T7-N04
+  Abyss WRECK GARDEN (v1067): the seeded field 2.7 km south of spawn = 6 InstancedMeshes (one per ship type),
+  frustumCulled=false, drawn in every frame from anywhere (`abyss.wrecks.<type>`). Plus 2 more always-on abyss draws
+  (`abyss.torpedoes`, `abyss.wakes`: idle pools of zero matrices). Fixed (T1 hooks): wrecks culled on a refreshed
+  instance bounding sphere + hidden beyond `AB.wreckViewDist` (1500 m); torpedo / wake pools invisible while idle → −8
+  draws at spawn. Spawn audit before the fix: desktop 160 (130 + 30 shadow), phone 166 (134 + 32). Other owners at
+  spawn: `mall` 10 + 2 (Galleria, merge candidate), `volcanoes` 1. Same run: BOOT ERROR overlay = duplicate command
+  `strip` (B11 Speed Strip v1081 vs T5-N04 Jackpot Strip) → salt flats' command renamed `speedstrip` (alias `saltstrip`).
+  Lesson (again): grep new features for `frustumCulled = false`; an idle InstancedMesh pool still costs a draw: hide it.

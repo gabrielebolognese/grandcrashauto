@@ -108,6 +108,7 @@ export class Torpedoes {
       m.setMatrixAt(i, ZERO);
       m.setColorAt(i, _c.set(0x333333));
     }
+    m.visible = false; // T1 hook (HEALTH-1065-b): shown by render() while a torpedo runs
     ctx.engine.scene.add(m);
     this.mesh = m;
     const wg = new THREE.PlaneGeometry(1, 1);
@@ -123,6 +124,7 @@ export class Torpedoes {
       w.setColorAt(i, _c.set(0));
     }
     w.renderOrder = 2;
+    w.visible = false;
     ctx.engine.scene.add(w);
     this.wakeMesh = w;
     warmMaterials(ctx, [
@@ -559,6 +561,9 @@ export class Torpedoes {
     const w = this.wakeMesh;
     if (!m || !w) return;
     const D = this.D;
+    // T1 hook (HEALTH-1065-b): idle pools cost 2 draws in every frame (all-zero matrices, never culled): hide them
+    m.visible = this.live > 0;
+    w.visible = this.live > 0 || this.dirty;
     if (!this.live && !this.dirty) return;
     this.dirty = false;
     const now = this.ctx.engine.time;

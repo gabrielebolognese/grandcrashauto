@@ -242,9 +242,9 @@ registerAgentCommand(
     const st = S.strip;
     return [
       `🪞 salt-flat weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go saltflats: ring 2, due east)'} · mirror level here ${lv.toFixed(2)} m`,
-      s ? `Speed Strip ${km(distToStrip(s, p.x, p.z))} ${compass(s.cx - p.x, s.cz - p.z)} · runs ${headingOf(s.ux, s.uz)}° · ${st?.strip?.id === s.id ? 'built' : 'not built yet'}` : 'no Speed Strip within 60 km (strip go finds the nearest)',
+      s ? `Speed Strip ${km(distToStrip(s, p.x, p.z))} ${compass(s.cx - p.x, s.cz - p.z)} · runs ${headingOf(s.ux, s.uz)}° · ${st?.strip?.id === s.id ? 'built' : 'not built yet'}` : 'no Speed Strip within 60 km (speedstrip go finds the nearest)',
       `strip best ${st?.best ? clock(st.best) : '—'} · top speed ${st?.topKmh ?? 0} km/h`,
-      'commands: strip go [car|<playable>] · strip info · biome go saltflats',
+      'commands: speedstrip go [car|<playable>] · speedstrip info · biome go saltflats',
     ].join('\n');
   },
   'saltflats · the B11 status: salt-flat weight around you, the mirror plane level, the nearest Speed Strip, your best 20 km and top speed',
@@ -252,7 +252,7 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
-  'strip',
+  'speedstrip', // T1 hook (HEALTH-1065-b): 'strip' is T5-N04 Jackpot Strip's command (duplicate = boot error)
   (args, _raw, ctx) => {
     const S = sys;
     if (!S || !S.strip) return 'error: the salt flats module is not running';
@@ -278,10 +278,10 @@ registerAgentCommand(
       const r = stripGo(ctx, s, as);
       return r.startsWith('error') ? r : `${r}\n🏁 at the Speed Strip's start gate, facing down 20 km of mirror · turbo on; gas · the boards flip to your speed at every km`;
     }
-    return 'usage: strip [go [car|<playable>]|info]';
+    return 'usage: speedstrip [go [car|<playable>]|info]';
   },
-  'strip [go [car|<playable>]|info] · the B11 Speed Strip on the mirror salt flats: go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: strip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best',
-  { feature: NAME },
+  'speedstrip [go [car|<playable>]|info] · the B11 Speed Strip on the mirror salt flats: go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: speedstrip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best',
+  { feature: NAME, aliases: ['saltstrip'] },
 );
 
 registerAgentCommand(
@@ -382,7 +382,7 @@ function* stripPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps 
       ax: pose.x,
       az: pose.z,
       ring: 2,
-      blurb: '20 km of dead-straight ten-lane strip on the mirror salt flats: timing gates every km (strip go)',
+      blurb: '20 km of dead-straight ten-lane strip on the mirror salt flats: timing gates every km (speedstrip go)',
       arrive: { agl: 2, heading: pose.heading },
     },
   ];
@@ -405,7 +405,7 @@ registerTargetProvider((words) => {
 // ─────────────────────────────── God → World → Salt flats ───────────────────────────────
 
 for (const it of [
-  { id: 'strip', label: 'Speed Strip: start gate', icon: '🏁', cmd: 'strip go' },
+  { id: 'strip', label: 'Speed Strip: start gate', icon: '🏁', cmd: 'speedstrip go' },
   { id: 'joust', label: 'Joust: fuel tanker head-on', icon: '⚔️', cmd: 'joust tanker' },
   { id: 'joustBus', label: 'Joust: school bus head-on', icon: '🚸', cmd: 'joust bus' },
   { id: 'joustJumbo', label: 'Joust: jumbo skimming the mirror', icon: '✈️', cmd: 'joust jumbo' },
@@ -440,5 +440,5 @@ registerCodex({
     pad: 'No new buttons: GOD → Teleport → Places → Speed Strip, or GOD → World → Salt flats → Joust.',
     phone: 'No new buttons: ☰ GOD → Teleport → Places → Speed Strip, or ☰ GOD → World → Salt flats → Joust.',
   },
-  tryIt: 'time 18:45; strip go; turbo on; gas; joust tanker',
+  tryIt: 'time 18:45; speedstrip go; turbo on; gas; joust tanker',
 });
