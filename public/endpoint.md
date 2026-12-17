@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 992 · 2026-12-17
+Endpoint version: 993 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1153,6 +1153,17 @@ the aurora ripples green and violet every night; snow drifts in the air.
 - **Thin ice**: anything over 40 t standing on the ice or slower than 20 m/s (a jumbo, a heavy truck) groans, a star
   of cracks spreads under it, and within ~3 s the ice gives way: it breaks through and sinks tail first (O01
   `waterEntry` fires). A car (1.5 t) never breaks it.
+- **Icebergs** (15–120 m: pinnacles, domes, little tables) stand locked in the sea ice all around; blast or ram one
+  hard enough and it SHATTERS into tumbling ice blocks with a splash and a powder cloud.
+- **The research station** (one per ~20 km of arctic coast, 180–700 m inland, facing the sea): five red and yellow
+  domes, two long huts with lit windows, a 12 m radar dome on its tower, a 40 m red-and-white antenna mast with guy
+  wires and a blinking red beacon, three fuel tanks, the generator shed and its transformer, and a **1.6 km ice
+  runway** marked by lights on the sea ice in front (land a plane on it). Fuel tanks EXPLODE and chain each other; the
+  mast TOPPLES about its foot; the radome breaks off its tower and ROLLS away as a 12 m ball; huts and domes collapse
+  into burning rubble; blow the transformer and every light goes out.
+- **Aurora storms**: 1 clear arctic night in 3 the aurora erupts (F16 storm: curtains over most of the sky, the snow
+  glows green, "compasses spin"); near the station the radar dish sparks and arcs for 6 s, then overloads and blows its
+  transformer (a scripted D01 'electric' hit): lights out.
 - Glacier fronts (40–80 m ice cliffs) on the arctic shores calve when you shoot them: that is E06 (`glacier`).
 
 Commands:
@@ -1163,12 +1174,19 @@ Commands:
   the sea ice it first teleports you onto the frozen sea and fires 1.8 s later.
 - `jumboice [plane type = jumbo] [speed = 15]` (alias `breakice`): become a jumbo rolling slowly on the sea ice: it
   breaks through within ~3 s. (`thinice` is T6's command that FREEZES water anywhere: `ice` / `thinice`.)
-- Target words: `sea ice`, `frozen sea`, `ice cap` (`fly viper agl 80 speed 140 target frozen sea`).
-- Places: Frozen Sea, Thin Ice (rolling), Ice Cap. God menu: World → Arctic. `gca.json().features.arctic`.
+- `station [go]` (teleport in front of the research station) · `station info` · `station overload [s]` (the aurora
+  overload now: arcs, then the transformer blows) · `station blast` (a 40 m blast in its middle: the tanks chain).
+  `aurora storm` (F16) makes the sky storm anywhere.
+- Target words: `sea ice`, `frozen sea`, `ice cap`, `station` / `radar` (`fly viper agl 80 speed 140 target station`).
+- Places: Frozen Sea, Thin Ice (rolling), Research Station, Ice Cap. God menu: World → Arctic. `gca.json().features.arctic`
+  (ice, mask, floes, ridges, quakes, throughs, bergs, bergsShattered, station {name, destroyed, lightsOut, runway},
+  auroraStorm).
 
 Filmable scenes:
 - "Ice quake": `time 23:00; weather clear; biome go arctic car; icequake 40; cam director; wait 12`
 - "Thin ice": `time 16:00; jumboice; wait 10`
+- "Aurora overload": `time 23:30; weather clear; station go; aurora storm; wait 4; station overload; cam director; wait 12`
+- "Station strike": `time 15:00; station go; wait 2; fly viper agl 120 speed 150 target station; wait 15`
 - "Bombing run on the pack ice": `time 17:00; weather clear; arctic sea; wait 2; fly hammerhead agl 60 speed 160 target frozen sea; wait 20`
 
 ### B12-b · Cap-top village & spore research station
@@ -12975,6 +12993,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v993 · 2026-12-17:** B08: an arctic research station by the frozen sea (domes, radar, 40 m mast, fuel tanks that chain, a lit 1.6 km ice runway): 'station go', then blow it up; on 1 clear night in 3 an aurora storm overloads its radar ('station overload'). Icebergs now stand locked in the sea ice and shatter when hit.
 
 - **v992 · 2026-12-17:** Giant mushroom caps (and every other domed giant) now collide as their real dome instead of a flat drum, so cars no longer hover 40 m above a cap's rim and the slanted edge throws you off sideways; explosions in the mushroom forest now kick up clouds of glowing spores. Try 'capgarden' then 'turbo on; gas', or fire a missile into the forest.
 

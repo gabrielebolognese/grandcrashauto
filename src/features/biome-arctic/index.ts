@@ -37,6 +37,10 @@ import { CFG } from './config';
 import { CRACK, CrackMask, OPEN } from './crackMask';
 import { Floes, Ridges, iceSlabGeometry } from './floes';
 import { IceTiles } from './iceSheet';
+import { Bergs } from './bergs';
+import { Station, nearestStation, stationWarmList, type StationSite } from './station';
+import { hash2 } from '../../terrain/gen/noise';
+import type { Spectacle } from '../../world/env/spectacle/Spectacle';
 
 const NAME = 'arctic';
 const MIX = newBiomeMix();
@@ -91,6 +95,7 @@ export class Arctic implements FeatureSystem {
   readonly tiles: IceTiles;
   readonly floes: Floes;
   readonly ridges: Ridges;
+  readonly bergs: Bergs;
   private slabGeo: THREE.BufferGeometry;
   private tips: Tip[] = [];
   private glow = 0;
@@ -145,6 +150,17 @@ export class Arctic implements FeatureSystem {
     return this.loadH.length < MAX_LOADS;
   };
   private unsubs: (() => void)[] = [];
+  /** the research station near you (built within 3 km, dropped beyond 4.5 km) */
+  station: Station | null = null;
+  private stationT = 0;
+  // aurora storms: 1 clear night in 3 (a night counter, hashed)
+  private nightIdx = 0;
+  private wasNight = false;
+  private auroraT = 0;
+  private stormSet = false;
+  private stormT = 0;
+  private stormFired = false;
+  stormActive = false;
   /** cached frozen-sea spot for places / commands (ABSOLUTE) */
   private spot: SeaSpot | null = null;
   private spotFrom = { x: NaN, z: NaN };
@@ -156,16 +172,17 @@ export class Arctic implements FeatureSystem {
     this.slabGeo = iceSlabGeometry();
     this.floes = new Floes(ctx, this.slabGeo);
     this.ridges = new Ridges(ctx, this.slabGeo);
+    this.bergs = new Bergs(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.floes.mesh, this.ridges.mesh);
+    ctx.engine.scene.add(this.floes.mesh, this.ridges.mesh, ...this.bergs.meshes);
     SEA_ICE.live = true;
     SEA_ICE.solidAt = this.solidFn;
     SEA_ICE.groundAt = this.groundFn;
     this.tiles.setSheets(() => ctx.features.thinice?.sheets() ?? []);
-    warmMaterials(ctx, [{ material: libMaterial('vc.flat', ctx), instanced: true, geometry: this.slabGeo }]);
+    warmMaterials(ctx, [{ material: libMaterial('vc.flat', ctx), instanced: true, geometry: this.slabGeo }, ...stationWarmList(ctx)]);
     this.unsubs.push(
       ctx.events.on('damage.hit', (e) => this.onHit(e.input, e.surface)),
       ctx.events.on('originShift', () => this.ridges.write()),
@@ -221,6 +238,106 @@ export class Arctic implements FeatureSystem {
       }
     }
     this.sounds(dt);
+    this.stationTick(dt);
+    this.auroraTick(dt);
+    const h = this.hereAbs();
+    this.bergs.update(h.x, h.z, this.near && SEA_ICE_UNIFORMS.uIce.value.x > 0.2);
+  }
+
+  // ─────────────────────────────── station + aurora storms ───────────────────────────────
+  private stationTick(dt: number): void {
+    this.stationT -= dt;
+    if (this.stationT <= 0) {
+      this.stationT = 2;
+      const h = this.hereAbs();
+      const S = this.station;
+      if (S) {
+        const d = len2(S.site.ax - h.x, S.site.az - h.z);
+        if (d > 4500 || !this.near) {
+          S.dispose();
+          this.station = null;
+        }
+      }
+      if (!this.station && this.near) {
+        const site = nearestStation(h.x, h.z, 1);
+        if (site && len2(site.ax - h.x, site.az - h.z) < 3000) this.buildStation(site);
+      }
+    }
+    const S = this.station;
+    if (!S) return;
+    S.update(dt);
+    if (S.wantsRebuild) {
+      const site = S.site;
+      S.dispose();
+      this.station = null;
+      this.buildStation(site);
+    }
+  }
+
+  private buildStation(site: StationSite): void {
+    const S = new Station(this.ctx, site);
+    S.build();
+    this.station = S;
+  }
+
+  private spectacle(): Spectacle | null {
+    return (this.ctx.env as unknown as { spectacle?: Spectacle | null }).spectacle ?? null;
+  }
+
+  /** 1 clear arctic night in 3 is an aurora storm (F16 'storm'): the snow glows green, the station's dish overloads. */
+  private auroraTick(dt: number): void {
+    this.auroraT -= dt;
+    if (this.auroraT > 0) return;
+    this.auroraT = 2;
+    const ctx = this.ctx;
+    const S = this.spectacle();
+    if (!S) return;
+    const nf = ctx.env.nightFactor;
+    if (nf > 0.6 && !this.wasNight) {
+      this.wasNight = true;
+      this.nightIdx++;
+    } else if (nf < 0.3) this.wasNight = false;
+    const k = ctx.env.weather?.kind;
+    const clear = k === 'clear' || k === 'fewClouds';
+    const want = this.near && nf > 0.6 && clear && hash2(CONFIG.game.seed, this.nightIdx, 7, 8960) < 1 / 3;
+    if (want && S.aurora === 'auto') {
+      S.aurora = 'storm';
+      this.stormSet = true;
+      ctx.events.emit('toast', { text: '🌌 Aurora storm — the sky ignites, compasses spin' });
+    } else if (this.stormSet && !want) {
+      if (S.aurora === 'storm') S.aurora = 'auto';
+      this.stormSet = false;
+    }
+    this.stormActive = S.aurora === 'storm' && nf > 0.5;
+    const st = this.station;
+    if (this.stormActive && st) {
+      const h = this.hereAbs();
+      if (len2(st.site.ax - h.x, st.site.az - h.z) < 2500) {
+        this.stormT += 2;
+        if (this.stormT > 14 && !this.stormFired) {
+          this.stormFired = true;
+          st.overload(6);
+        }
+      }
+    } else {
+      this.stormT = 0;
+      this.stormFired = false;
+    }
+  }
+
+  /** Teleport to the research station (in front of it on the shore side, facing it). */
+  goStation(): string {
+    const a = this.anchor();
+    if (!a) return 'error: no arctic found';
+    const s = nearestStation(a.x, a.z, 2);
+    if (!s) return 'error: no research station near the arctic';
+    const r = this.ctx.commands.exec('teleport arctic.station');
+    return r.startsWith('error') ? r : `${s.name} (domes, radar, a 40 m mast, fuel tanks${s.runway ? ', a 1.6 km ice runway' : ''}) · ${r}`;
+  }
+
+  stationSite(): StationSite | null {
+    const a = this.anchor();
+    return a ? nearestStation(a.x, a.z, 2) : null;
   }
 
   /** Window placement + on/off (ice shown ↔ physics; not while you fly high above it). */
@@ -545,17 +662,20 @@ export class Arctic implements FeatureSystem {
   }
 
   // ─────────────────────────────── places / search ───────────────────────────────
-  /** Focus ABSOLUTE. */
+  private readonly hereOut = { x: 0, z: 0 };
+  /** Focus ABSOLUTE (REUSED object: read it at once). */
   hereAbs(): { x: number; z: number } {
     const f = this.focus();
     const o = this.ctx.origin.offset;
-    return { x: f.x + o.x, z: f.z + o.z };
+    this.hereOut.x = f.x + o.x;
+    this.hereOut.z = f.z + o.z;
+    return this.hereOut;
   }
 
   /** The nearest arctic point (focus if in it, else W02's findBiome). */
   anchor(): { x: number; z: number } | null {
     const h = this.hereAbs();
-    if (arcticAt(h.x, h.z, 0.45)) return h;
+    if (arcticAt(h.x, h.z, 0.45)) return { x: h.x, z: h.z };
     const s = this.ctx.terrain?.findBiome?.(NAME, h.x, h.z);
     return s ? { x: s.ax, z: s.az } : null;
   }
@@ -619,6 +739,10 @@ export class Arctic implements FeatureSystem {
       ridges: this.ridges.count,
       quakes: this.quakes,
       throughs: this.throughs,
+      bergs: this.bergs.count,
+      bergsShattered: this.bergs.shattered,
+      station: this.station ? this.station.stats() : null,
+      auroraStorm: this.stormActive,
     };
   }
 
@@ -629,6 +753,13 @@ export class Arctic implements FeatureSystem {
     SEA_ICE.live = false;
     if (SEA_ICE.solidAt === this.solidFn) SEA_ICE.solidAt = null;
     if (SEA_ICE.groundAt === this.groundFn) SEA_ICE.groundAt = null;
+    this.station?.dispose();
+    this.station = null;
+    if (this.stormSet) {
+      const S = this.spectacle();
+      if (S && S.aurora === 'storm') S.aurora = 'auto';
+    }
+    this.bergs.dispose();
     this.tiles.dispose();
     this.floes.dispose();
     this.ridges.dispose();
@@ -742,10 +873,40 @@ registerAgentCommand(
   { feature: NAME, aliases: ['breakice'] },
 );
 
+registerAgentCommand(
+  'station',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: arctic is off';
+    const sub = args[0] ?? 'go';
+    if (sub === 'go') return S.goStation();
+    const st = S.station;
+    if (sub === 'info' || sub === 'status') {
+      const s = S.stationSite();
+      return s ? JSON.stringify({ name: s.name, ax: Math.round(s.ax), az: Math.round(s.az), runway: s.runway, built: st ? st.stats() : null }) : 'no research station near the arctic';
+    }
+    if (!st) return 'error: no station built near you (station go first)';
+    if (sub === 'overload') return st.overload(Number(args[1]) || 6);
+    if (sub === 'blast') {
+      const p = st.aimPoint(new THREE.Vector3());
+      if (!ctx.damage) return 'error: no damage system';
+      ctx.damage.apply({ position: p, radius: 40, impulse: 9000, kind: 'explosion', source: 'arctic.station', legacyEvent: true });
+      return `${st.site.name}: blast in the middle (fuel tanks chain)`;
+    }
+    return 'error: station [go] | info | overload [s] | blast';
+  },
+  'station [go] · teleport to the arctic research station (5 red / yellow domes, 2 huts, a 12 m radar dome, a 40 m mast, 3 fuel tanks that chain, a 1.6 km ice runway on the sea ice) · station info · station overload [s] (the aurora overload: the dish arcs, then the transformer blows, lights out) · station blast',
+  { feature: NAME },
+);
+
 registerTargetProvider((words) => {
   const S = sys;
   if (!S) return null;
   const w = words.join(' ');
+  if (/\b(station|research station|radar|radome)\b/.test(w)) {
+    const s = S.stationSite();
+    return s ? { x: s.ax, z: s.az, name: s.name } : null;
+  }
   if (/\b(sea ice|frozen sea|ice sheet|pack ice)\b/.test(w)) {
     const s = S.seaSpot();
     return s ? { x: s.x, z: s.z, name: 'the frozen sea' } : null;
@@ -775,6 +936,11 @@ registerPlace(
       }
       const a = S.anchor();
       const c = a ? nearestIceCap(a.x, a.z, CONFIG.game.seed) : null;
+      const st = S.stationSite();
+      if (st) {
+        const back = 150;
+        out.push({ id: 'arctic.station', name: 'Research Station', icon: '📡', category: 'biome', feature: NAME, ax: st.ax + st.sx * back, az: st.az + st.sz * back, ring: 1, blurb: `${st.name}: domes, radar, mast, fuel tanks${st.runway ? ', ice runway' : ''}`, arrive: { agl: 0.5, heading: headingOf(-st.sx, -st.sz) } });
+      }
       if (c) out.push({ id: 'arctic.icecap', name: 'Ice Cap', icon: '🏔️', category: 'biome', feature: NAME, ax: c.x, az: c.z, ring: 1, blurb: `a ${Math.round(c.top)} m dome of ice`, arrive: { agl: 3 } });
       return out;
     },
@@ -793,6 +959,8 @@ const run = (cmd: string) => () => {
 registerGodItem({ id: 'arctic.quake', tab: 'world', section: 'Arctic', label: 'Ice quake ahead', icon: '💥', feature: NAME, kind: 'button', onPress: run('icequake 40'), command: 'icequake 40' });
 registerGodItem({ id: 'arctic.jumbo', tab: 'world', section: 'Arctic', label: 'Jumbo on thin ice', icon: '✈️', feature: NAME, kind: 'button', onPress: run('jumboice'), command: 'jumboice' });
 registerGodItem({ id: 'arctic.sea', tab: 'world', section: 'Arctic', label: 'Go to the frozen sea', icon: '🧊', feature: NAME, kind: 'button', onPress: run('arctic sea'), command: 'arctic sea' });
+registerGodItem({ id: 'arctic.station', tab: 'world', section: 'Arctic', label: 'Research station', icon: '📡', feature: NAME, kind: 'button', onPress: run('station go'), command: 'station go' });
+registerGodItem({ id: 'arctic.overload', tab: 'world', section: 'Arctic', label: 'Aurora overload (station)', icon: '⚡', feature: NAME, kind: 'button', onPress: run('aurora storm; station overload'), command: 'aurora storm; station overload' });
 registerGodItem({ id: 'arctic.cap', tab: 'world', section: 'Arctic', label: 'Ice cap summit', icon: '🏔️', feature: NAME, kind: 'button', onPress: run('arctic icecap'), command: 'arctic icecap' });
 
 registerCodex({
