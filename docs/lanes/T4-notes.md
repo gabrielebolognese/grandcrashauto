@@ -1649,3 +1649,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Profiling tool: `.smoke/t4/an.mjs` / `tot.mjs` (bursts + call trees under a needle, maps from the temp build dir).
   - Not measured after the fix (user rule). Possible leftovers: country junction steps in warmEdgeListJob (≤ ~50 ms
     over many steps), the kit's grand placement probes.
+
+- INVENT (2026-12-17): specced + queued T4-N07 Landfall (hurricane: surge flood grid + waterInfo layer, roofs, the
+  eye), T4-N08 Parting (sea split: extends the Maw hooks to lists `OCEAN_HOLES` / `WATER_LAYERS`, keep old names as
+  aliases), T4-N09 Deep Freeze (frost front, sea ice, brittle frozen bodies, `tsunami.freeze/resume` ice wave). N08 and
+  N09 share the hook-list extension: whoever builds first adds it in `maw/hooks.ts` + the marked T3 lines.
