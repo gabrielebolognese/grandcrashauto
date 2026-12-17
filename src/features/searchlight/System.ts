@@ -1,4 +1,9 @@
+import type * as THREE from 'three';
+import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
+import type { Weapons } from '../weapons/Weapons';
+import { Balloons } from './Balloons';
+import { Cables } from './Cables';
 import type { FeatureSystem } from '../../game/features';
 import { SCFG } from './config';
 import { Raid } from './Raid';
@@ -18,6 +23,9 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
   readonly menuItems: { label: string; run: () => void }[] = [];
   /** Balloons.ts: `raid cut nearest` / `raid balloon shoot n`. */
   cutHook: (() => string) | null = null;
+  balloonsSys: Balloons | null = null;
+  cables: Cables | null = null;
+  private offs: (() => void)[] = [];
   shootHook: ((n: number) => string) | null = null;
 
   constructor(readonly ctx: GameContext) {
@@ -26,12 +34,49 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
   }
 
   init(): void {
+    const ctx = this.ctx;
     this.raid.init();
     this.raid.onChip = () => this.toggleMenu();
+    const B = new Balloons(ctx);
+    this.balloonsSys = B;
+    this.raid.parts.balloons = B;
+    const C = new Cables(ctx, B, this.raid);
+    this.cables = C;
+    this.cutHook = () => C.cutNearest();
+    this.shootHook = (n) => C.shoot(n);
+    try {
+      warmMaterials(ctx, [
+        { material: B.mesh.material as THREE.Material, instanced: 'color', geometry: B.mesh.geometry },
+        { material: B.trucks.material as THREE.Material, instanced: true, geometry: B.trucks.geometry },
+        { material: B.lines.material as THREE.Material, line: true, geometry: B.lines.geometry },
+      ]);
+    } catch {
+      /* best effort */
+    }
+    const W = ctx.weapons as unknown as Weapons | undefined;
+    let last = -1;
+    if (W?.addRenderHook) {
+      this.offs.push(
+        W.addRenderHook((t, now) => {
+          const dt = last < 0 ? 0 : Math.max(0, Math.min(0.1, now - last));
+          last = now;
+          C.render(t, dt);
+        }),
+      );
+    }
+    this.offs.push(
+      ctx.events.on('originShift', (e) => C.shift(e.delta.x, e.delta.z)),
+      // any shot fired through a balloon bursts it (rays: guns, cannons, the flak gun's tracers)
+      ctx.events.on('weaponFired', (e) => {
+        if (!this.raid.active || !B.n) return;
+        B.rayHit(e.position.x, e.position.y, e.position.z, e.dir.x, e.dir.y, e.dir.z, 2500);
+      }),
+    );
   }
 
   update(dt: number): void {
     this.raid.update(dt);
+    if (this.raid.active) this.cables?.update(dt);
   }
 
   uiUpdate(): void {
@@ -40,7 +85,10 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
 
   dispose(): void {
     this.closeMenu();
+    for (const o of this.offs) o();
+    this.offs.length = 0;
     this.raid.dispose();
+    this.balloonsSys?.dispose();
   }
 
   // ───────────────────────────── chip menu ─────────────────────────────

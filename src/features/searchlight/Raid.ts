@@ -32,6 +32,7 @@ export interface RaidParts {
     shift(dx: number, dz: number): void;
     clear(): void;
     burstNear(x: number, y: number, z: number, r: number): number;
+    raiseNow(): void;
     readonly count: number;
     readonly down: number;
     readonly on: boolean;
@@ -348,7 +349,10 @@ export class Raid {
     const ctx = this.ctx;
     this.phase = 'defences';
     if (this.opts.lights !== false) this.lights.setOn(true);
-    if (this.opts.balloons !== false) this.parts.balloons?.setOn(true);
+    if (this.opts.balloons !== false) {
+      this.parts.balloons?.setOn(true);
+      if (quick) this.parts.balloons?.raiseNow();
+    }
     if (this.opts.flak !== false) this.flak.on = true;
     ctx.events.emit('searchlight.phase', { phase: 'defences', ax: this.ax, az: this.az });
     if (!quick) ctx.events.emit('toast', { text: '🔦 Searchlights on · balloons going up · guns loading', ms: 2200 });

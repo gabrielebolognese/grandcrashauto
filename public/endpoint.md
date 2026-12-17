@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1120 · 2026-12-17
+Endpoint version: 1121 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11212,6 +11212,18 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   them) that open their bays and walk real 250 kg bombs across the streets. Flak wears them down: they burn, roll
   over and fall into the city.
 
+- **Barrage balloons** (40, phone 20): a silver curtain grid over the centre (180 m apart, 600–1 500 m up, rising at
+  6 m/s once the defences start; `quick` raids have them up at once), each on a steel cable to a winch truck. The
+  cables are thin and dark: invisible until you are on them. **A plane crossing a cable loses that wing at the span
+  where it met it** (inboard of 60 % = the wing breaks at its root joint, outboard = the tip goes): your plane, AI
+  airliners, dogfighters, bombers. A spark line runs along the leading edge, the steel twangs, slow-mo (you or within
+  800 m). The cable then drags its balloon after the falling plane at 25 m/s until it bursts (hydrogen fireball) below
+  300 m. Helicopters lose their main rotor. The hero snaps cables (the balloon drifts away loose).
+- **Shoot a balloon** (any gun ray through it, any blast or flak burst within 20 m): fireball, the burning envelope
+  falls, and its 1 500 m cable **falls across the city** as a whipping verlet rope (≤ 4 at once): it drapes over roofs,
+  slices cars and people it whips through (D01 impacts, traffic flung), and yanks its winch truck over. Fallen cables
+  stay until the raid ends.
+
 **Commands**
 - `raid [here|<place words>|x z] [bombers N] [night] [quick]` — start a raid (default where you are). `night` = make
   it 23:00 if it is day (a grey dawn comes back when it ends). `quick` = skip the build-up: lights, flak and the
@@ -11219,14 +11231,18 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
 - `raid off` — all clear: lights, guns, balloons and bombers go; the fires stay.
 - `raid lights|flak|balloons|stream on|off`, `raid stream 12` (a wave of 12 inbound now, 3.6 km out).
 - `raid cone player|nearest` — the nearest lights cone you / the nearest plane.
+- `raid cut nearest` — the nearest real plane (yours if you fly one, else the nearest sky plane) is 3 s from a
+  balloon cable (the nearest balloon moves into its path, its cable well above it): the wing cut on demand.
+- `raid balloon shoot [n]` — the n balloons nearest the camera burst: falling cables.
 - `raid info` — JSON; also `gca.json().features.searchlight` = `{ active, phase, t, centre: {x, z}, lights, coned,
   batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed }`.
 
 God menu: Chaos ▸ Air raid (start, make it night, grey dawn, end, each part on / off). Map: any point ▸ "Air raid here".
 The 🚨 AIR RAID · N bombers chip (top bar) opens a small menu (end the raid…).
 
-**Filmable scene**: `raid downtown night quick; wait 40` from a rooftop, then `fly jumbo downtown 900; raid cone player`
-(you in the cone, the flak walking in).
+**Filmable scenes**: `raid downtown night quick; wait 40` from a rooftop (the sweep, the stream, the flak);
+`raid downtown night quick; fly jumbo agl 900 over city; wait 4; raid cut nearest; wait 15` (the curtain cuts a jumbo
+wing); `raid downtown night quick; raid balloon shoot; wait 12` (the falling cable through traffic).
 
 ### T8-N01 · Atlas form (the hero grows to 80 m)
 
@@ -14555,6 +14571,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1121 · 2026-12-17:** The air raid now raises a curtain of 40 barrage balloons on steel cables: fly into one and it cuts your wing at that span (helicopters lose their rotor); shoot a balloon and its cable falls across the city slicing traffic. Try raid downtown night quick, then fly through the curtain or raid balloon shoot.
 
 - **v1120 · 2026-12-17:** Pancaked cars now ride on their belly (springs at 35 %) and top out 15 % slower; the ironed road behind the Flattener actually shows now (it was drawn face-down). AI Flatteners follow city streets and highways, and Spawn ▸ Machines ▸ Roller parade comes in staggered ranks on narrow highways (try: flattener parade).
 
