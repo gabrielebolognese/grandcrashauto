@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 775 · 2026-12-17
+Endpoint version: 776 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10373,6 +10373,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v776 · 2026-12-17:** Brinehorn's thrown cars no longer allocate per frame (smoother long fights). Try: kaiju from sea to me, then kaiju grab me.
 
 - **v775 · 2026-12-17:** A 150 m sea titan wades ashore: every step quakes, it roars, tail-sweeps houses, grabs cars (and your jet) and breathes a teal beam that cuts towers; shoot its glowing chest core (x3) and horns. Tab → Spawn → Wild → Kaiju, or command 'kaiju from sea to city'.
 

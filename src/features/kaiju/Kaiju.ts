@@ -71,6 +71,8 @@ const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rt = { x: 0, y: 0, z: 0 };
 const _lv = { x: 0, y: 0, z: 0 };
 const _zero3 = { x: 0, y: 0, z: 0 };
+const _rv = { x: 0, y: 0, z: 0 };
+const _rp = { x: 0, y: 0, z: 0 };
 const _nUp = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
@@ -1036,7 +1038,7 @@ export class Kaiju {
     const body = this.ctx.physics.world.getRigidBody(h);
     if (!body) return;
     const hand = this.handOf(this.actSide);
-    const p = body.translation();
+    const p = body.translation(_rp as RAPIER.Vector);
     const reach = this.heldKind === 'plane' ? KAIJU.attacks.catchHead * 1.6 : KAIJU.attacks.grab.reach;
     if (len3(p.x - hand.x, p.y - hand.y, p.z - hand.z) > reach + 30) return;
     this.heldH = h;
@@ -1163,10 +1165,10 @@ export class Kaiju {
       this.thrownH = -1;
       return;
     }
-    const v = body.linvel();
+    const v = body.linvel(_rv as RAPIER.Vector);
     const sp = len3(v.x, v.y, v.z);
     if ((this.thrownT > 0.3 && sp < this.thrownV * 0.45) || this.thrownT > 4) {
-      const p = body.translation();
+      const p = body.translation(_rp as RAPIER.Vector);
       _v.set(p.x, p.y, p.z);
       ctx.damage?.apply({ position: _v, radius: 20, impulse: 60, damage: KAIJU.attacks.grab.hitDamage, kind: 'impact', source: 'kaiju.throw', sourceRef: this, falloff: 'smooth' });
       if (!this.thrownIsPlayer || this.thrownT > 0.3) ctx.fx.blast?.({ position: _v, tier: 'medium', radius: 18, source: 'kaiju.throw', sourceRef: this });
