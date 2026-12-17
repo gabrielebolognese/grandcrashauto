@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1122 · 2026-12-17
+Endpoint version: 1123 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9773,6 +9773,48 @@ Filmable scenes:
   front races down the avenue, the car ahead is skewered, the horn sings the field into a shard storm.
 - (20 s) `dusk; bloom plague here teal; wait 15; car muscle; turbo` + drive up a leaning ramp spire.
 
+### T4-N06 · Skybreak
+
+**The sky cracks like glass.** A white flash and a frozen-lake crack: a web of glowing white-cyan lines races across
+the blue (300 m/s along a 4 km dome) from a point overhead, Voronoi cells plus radial cracks, covering 9° / 25° / 45° of
+the sky. Then **panes of sky** come loose one by one, whole cells 80–400 m wide and 4 m thick: painted on the inside
+with exactly the sky that was there (gradient, sun glow, cloud deck), starry on the outside, glass edges glowing.
+Each drops 30 m with a groan, then falls ~14 s, slowly spinning and tilting. Behind them the dome shows **the void**:
+deep space with stars and a slow violet nebula, in the middle of the day (the sun hides behind it, the light turns
+violet as the hole grows, clouds over it part).
+
+- **Landings**: **edge-first** a pane slices every tower it passes (D02 collapse at the cut height, the top topples off,
+  windows burst, sparks of sky glass) and plants in the ground. **Flat**: it bursts into a **shard river**: thousands of
+  glittering blue shards skate 80–200 m along the street like ice for 20 s (cars flip in the blast, tyres throw
+  glitter on it, grip −20 %). **In between**: it plants upright, 20–50 % buried, a **sky window** in the ground:
+  solid, drivable when it leans, and a big hit (rocket, crash, blast) shatters it into a river. ≤ 12 stay planted.
+- **Sizes**: chip (1 pane), crack (12, outer ring first), shatter the sky (40, random; 24 on phones). One break at a
+  time: a new one heals the old at once. The hole closes ~50 s after the last pane unless "keep the hole".
+- **Behind the sky**: fly up through an open cell (above 4 km over the break) and you come out in silence and stars:
+  the dome seen from outside, faceted glassy blue with bright cracks, the hole a window onto the city lights below.
+  The intact shell is a soft ceiling from both sides; dive back through the hole (chime + white veil each way).
+- **Heal**: falling and planted panes fly home into their cells, shard rivers stream up into the hole, then the cracks
+  close from the rim inward (damage stays).
+
+Commands:
+- `skybreak [chip|crack|shatter] [here|ahead [m]|crosshair|city|at <place>]` — break the sky over that point (default:
+  the sky above the crosshair; crack). e.g. `skybreak crack here`, `skybreak shatter city`, `skybreak chip at airport`.
+- `skybreak pane [here|ahead [m]|crosshair|at <place>] [flat|edge|plant]` — one pane falls exactly on that point (~15 s)
+  e.g. `skybreak pane ahead 250 flat` (a shard river in front of you), `skybreak pane at downtown edge` (slices).
+- `skybreak climb` — a jet 800 m under the hole, afterburner, autopilot pitching up through it (pull the stick to take
+  over). `skybreak heal` · `skybreak keep on|off` · `skybreak nightside on|off` (flat panes land starry side up) ·
+  `skybreak clear` · `skybreak status` (JSON: break, panes, rivers, hole x/y/z, outside). Alias `skycrack`.
+- Target words: `hole` / `sky hole` (for `fly … target`). Chaos event `skybreak` (Wild+, rare). Apocalypse finale
+  "skycrack" shatters the sky for real; the moonfall finale cracks it after the impact.
+- Phone: a `🌌 HOLE IN THE SKY ↑ 2.4 km` chip while a hole is open (tap in a plane = climb autopilot).
+
+Filmable scenes:
+- (30 s) `noon; teleport downtown; skybreak crack here; cam director; wait 25` — the web spreads, the first pane slides
+  out of the dome, slices a tower, another bursts into a river of blue shards.
+- (25 s) `skybreak shatter city; wait 8; skybreak climb; wait 15` — up through the hole into the stars, the cracked dome
+  below.
+- (15 s) `skybreak pane ahead 300 flat; wait 14` from a car on a straight road, then drive through the glitter.
+
 ### T5-N01 · The Knot (stack interchanges)
 
 **The big highway junctions are stack interchanges**: tangles of curved concrete flyovers on slender piers, every
@@ -14573,6 +14615,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1123 · 2026-12-17:** The sky can now crack like glass: stadium-sized panes of sky fall, slice towers, burst into skating shard rivers or plant upright, and you can fly through the hole into the stars. Try Tab → Chaos → Skybreak, or `skybreak crack here` then `skybreak climb`.
 
 - **v1122 · 2026-12-17:** Spawned fleet vehicles can now be sent anywhere: 'fleet goto downtown speed 20' (or 'me' / X Z) steers them there and backs them out when stuck; 'fleet chase' makes every one of them hunt and ram you, 'fleet stop' calls them off. Powers the war table's car orders.
 

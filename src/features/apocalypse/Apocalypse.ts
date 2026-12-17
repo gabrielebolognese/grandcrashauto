@@ -778,6 +778,11 @@ export class ApocalypseSystem implements FeatureSystem {
         ctx.game.slowMo(AC.slowmo[0], AC.slowmo[1] + 1);
         return 'quiet';
       });
+      // T4-N06: after the moonfall the sky itself gives way (Shatter the sky over the player)
+      if (ctx.commands.has('skybreak') && lvl >= 2) add(A[4] + AC.moonfallEta + 9, 'SKYBREAK: the sky cracks', 'skyfall', () => {
+        const r = ctx.commands.exec(lvl >= 3 ? 'skybreak shatter here' : 'skybreak crack here');
+        return r.startsWith('error') ? r : '';
+      });
     } else if (this.finale === 'skycrack') {
       add(A[4], 'THE SKY CRACKS', '', () => {
         this.omen.tau = 1.6;
@@ -786,7 +791,13 @@ export class ApocalypseSystem implements FeatureSystem {
         this.sound('stinger');
         return '';
       }, { keep: true });
-      const nS = Math.max(6, Math.round(12 * m));
+      // T4-N06: the sky shatters for real (panes of sky fall on the city) when Skybreak is loaded
+      const sky = ctx.commands.has('skybreak');
+      if (sky) add(A[4] + 0.8, 'SKYBREAK: the sky shatters', 'skyfall', () => {
+        const r = ctx.commands.exec(lvl >= 2 ? 'skybreak shatter here' : 'skybreak crack here');
+        return r.startsWith('error') ? r : '';
+      });
+      const nS = sky ? 0 : Math.max(6, Math.round(12 * m));
       for (let i = 0; i < nS; i++) {
         add(A[4] + 1.5 + (i / nS) * 20 + rand(0, 0.8), 'sky shard', 'meteor', () => {
           const mt = ctx.features.meteors;
