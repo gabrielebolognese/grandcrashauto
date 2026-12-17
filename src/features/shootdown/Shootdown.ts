@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { FeatureSave } from '../../core/Save';
 import type { GameContext, HudButtonHandle } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import type { SkyPlane } from '../../missiles/AirTraffic';
+import type { InterceptExternal, InterceptTarget } from '../../missiles/Intercept';
 import type { MissileSystem } from '../../missiles/MissileSystem';
 import { CONFIG } from '../../config';
 import { isJet } from '../../plane/types';
@@ -14,7 +14,9 @@ const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
 
 /** Short type names for the HUD ("Airliner", "Jumbo 747", "Private jet"…). */
-const short = (p: SkyPlane) => p.name.split(' · ')[0];
+const short = (p: InterceptTarget) => p.name.split(' · ')[0];
+/** External candidates (the Halcyon's pods, N02-b), reused. */
+const _ext: InterceptExternal[] = [];
 const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 
 /**
@@ -140,9 +142,11 @@ export class ShootdownSystem implements FeatureSystem {
     const cam = this.ctx.engine.camera;
     cam.getWorldDirection(_fwd);
     const list: { id: number; a: number }[] = [];
-    for (const p of ms.traffic.planes) {
+    const I0 = ms.interceptor;
+    const all: InterceptTarget[] = [...ms.traffic.planes, ...I0.externals(_ext)];
+    for (const p of all) {
       if (p.hit) continue;
-      _d.subVectors(p.pos, cam.position);
+      _d.subVectors(I0.lookOf(p), cam.position);
       const dist = _d.length();
       if (dist < 30 || dist > SD.range) continue;
       list.push({ id: p.id, a: Math.acos(Math.max(-1, Math.min(1, _d.dot(_fwd) / dist))) });
@@ -161,8 +165,8 @@ export class ShootdownSystem implements FeatureSystem {
     this.cand = next;
     if (I.active && next !== I.id) ms.shootDown(next);
     else {
-      const p = I.find(next);
-      if (p) this.ctx.events.emit('toast', { text: `🎯 ${short(p)} · ${km(this.ctx.engine.camera.position.distanceTo(p.pos))} — L = SHOOT DOWN`, ms: 1200 });
+      const p = I.target(next);
+      if (p) this.ctx.events.emit('toast', { text: `🎯 ${short(p)} · ${km(this.ctx.engine.camera.position.distanceTo(I.lookOf(p)))} — L = SHOOT DOWN`, ms: 1200 });
     }
     return true;
   }
@@ -208,11 +212,14 @@ export class ShootdownSystem implements FeatureSystem {
     cam.getWorldDirection(_fwd);
     const cosCone = Math.cos((SD.coneDeg * Math.PI) / 180);
     const cosTight = Math.cos((5 * Math.PI) / 180);
-    let best: SkyPlane | null = null;
+    let best: InterceptTarget | null = null;
     let bc = cosCone;
-    for (const p of ms.traffic.planes) {
+    const L = ms.traffic.planes;
+    const E = I.externals(_ext);
+    for (let i = 0, n = L.length + E.length; i < n; i++) {
+      const p: InterceptTarget = i < L.length ? L[i] : E[i - L.length];
       if (p.hit || (I.active && p.id === I.id)) continue;
-      _d.subVectors(p.pos, cam.position);
+      _d.subVectors(I.lookOf(p), cam.position);
       const dist = _d.length();
       if (dist < 30 || dist > SD.range) continue;
       const c = _d.dot(_fwd) / dist;
@@ -229,15 +236,15 @@ export class ShootdownSystem implements FeatureSystem {
     }
     this.alt = null;
     if (this.manual !== null) {
-      const m = I.find(this.manual);
-      if (m && !m.hit && m.pos.distanceTo(cam.position) < SD.range && this.manualT < 30 && !(best && best.id !== m.id && bc > cosTight)) {
+      const m = I.target(this.manual);
+      if (m && !m.hit && I.lookOf(m).distanceTo(cam.position) < SD.range && this.manualT < 30 && !(best && best.id !== m.id && bc > cosTight)) {
         this.cand = m.id;
         return;
       }
       this.manual = null;
     }
     if (I.designated !== null && !(best && best.id !== I.designated && bc > cosTight)) {
-      const d = I.find(I.designated);
+      const d = I.target(I.designated);
       if (d && !d.hit) {
         this.cand = d.id;
         return;
@@ -279,7 +286,7 @@ export class ShootdownSystem implements FeatureSystem {
     const ms = this.ms();
     const I = ms?.interceptor;
     const id = this.cand;
-    const p = id !== null && ms ? I!.find(id) : null;
+    const p = id !== null && ms ? I!.target(id) : null;
     const show = !!p && this.flying() && !ms!.viewing && !ms!.controlling;
     if (!show) {
       if (this.shown) {
@@ -292,8 +299,9 @@ export class ShootdownSystem implements FeatureSystem {
     const el = this.el!;
     const cam = ctx.engine.camera;
     const W = window.innerWidth, H = window.innerHeight;
-    const dist = cam.position.distanceTo(p!.pos);
-    _p.copy(p!.pos).project(cam);
+    const look = I!.lookOf(p!);
+    const dist = cam.position.distanceTo(look);
+    _p.copy(look).project(cam);
     const on = _p.z < 1 && Math.abs(_p.x) < 0.96 && Math.abs(_p.y) < 0.94;
     let x: number, y: number, rot = 0;
     if (on) {
@@ -333,7 +341,7 @@ export class ShootdownSystem implements FeatureSystem {
     else text = `LOCKED · ${short(p!)} · ${Math.round(dist)} m`;
     if (active && this.alt !== null && ph !== 'yours') {
       // another plane under the view centre: L switches the intercept onto it
-      const q = I!.find(this.alt);
+      const q = I!.target(this.alt);
       if (q) text += ` · L → ${short(q)}`;
     }
     if (text !== this.lblText && this.lbl) {
@@ -376,7 +384,7 @@ export class ShootdownSystem implements FeatureSystem {
       this.cap = c;
     }
     if (on && I) {
-      const p = I.find(I.id);
+      const p = I.target(I.id);
       this.cap.innerHTML = `<b>TARGET</b> · ${p ? short(p) : I.name} · ${Math.round(I.range)} m<span class="sd-yours">YOUR CONTROLS</span>`;
       this.cap.classList.remove('yours');
     }
@@ -397,8 +405,8 @@ export class ShootdownSystem implements FeatureSystem {
       label = 'CANCEL';
       icon = '✖';
     } else if (this.cand !== null && ms) {
-      const p = I!.find(this.cand);
-      if (p) label = `${short(p)} ${km(this.ctx.engine.camera.position.distanceTo(p.pos))}`;
+      const p = I!.target(this.cand);
+      if (p) label = `${short(p)} ${km(this.ctx.engine.camera.position.distanceTo(I!.lookOf(p)))}`;
     }
     const key = `${label}|${icon}`;
     if (key === this.btnKey) return;
@@ -411,7 +419,7 @@ export class ShootdownSystem implements FeatureSystem {
   private onPhase(phase: string, id: number, name: string, reason: string): void {
     const T = name.toUpperCase();
     const ms = this.ms();
-    const p = ms?.interceptor.find(id) ?? null;
+    const p = ms?.interceptor.target(id) ?? null;
     if (id !== this.saidId) {
       this.saidId = id;
       this.said = 0;

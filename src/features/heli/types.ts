@@ -65,6 +65,11 @@ export interface HeliApi {
    * no allocation): read it at use time, don't keep it across frames.
    */
   readonly active: HeliHook | null;
+  /**
+   * The flying-blade pool (P05 Blades): one blade from `hub` (LOCAL) along unit `dir`, `len` m, launched with `vel`,
+   * spinning about `axis` at `spin` rad/s; it slices what it crosses for 2 s. Used by the Halcyon's torn fan pods.
+   */
+  readonly blades?: { spawn(hub: THREE.Vector3, dir: THREE.Vector3, len: number, chord: number, vel: THREE.Vector3, axis: THREE.Vector3, spin: number): void };
 }
 
 /** Stable hook API of the player's heli (`ctx.features.heli.active`). */

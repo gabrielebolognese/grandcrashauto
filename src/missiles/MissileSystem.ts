@@ -11,7 +11,7 @@ import { Launchers, missileModel, type Launcher } from './Launchers';
 import { MissileFx, type MissileTrail } from './MissileFx';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
 import { steer, type GuidanceCfg } from './guidance';
-import { Intercept } from './Intercept';
+import { Intercept, type InterceptTarget } from './Intercept';
 import { SkyFlights } from './SkyFlights';
 import { SkyImpostors } from './SkyImpostors';
 import { skyGround } from './ground';
@@ -955,7 +955,7 @@ export class MissileSystem implements IMissiles {
       I.stop('', true);
       return 'intercept off — the stick is yours';
     }
-    const p = this.pinned(planeId);
+    const p = planeId < 0 ? I.target(planeId) : this.pinned(planeId); // < 0: an external target (the Halcyon, N02-b)
     if (!p) return 'error: that plane is gone';
     if (p.hit) return 'error: that plane is already going down';
     if (ctx.game.state === 'paused') ctx.game.resume(); // the map / pause menu
@@ -984,7 +984,7 @@ export class MissileSystem implements IMissiles {
   }
 
   /** Car / foot / hero / a wreck: Become the jet, placed 4 km behind the target at its height, |vT| + 80 m/s. */
-  private arriveBehind(p: SkyPlane, type: JetTypeId, slot?: number): string {
+  private arriveBehind(p: InterceptTarget, type: JetTypeId, slot?: number): string {
     const { ctx } = this;
     const I = this.interceptor;
     const P = ctx.planes;

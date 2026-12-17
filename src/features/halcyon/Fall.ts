@@ -70,12 +70,18 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _bt = { x: 0, y: 0, z: 0 };
 const UPV = new THREE.Vector3(0, 1, 0);
 const HALF_H = 12;
+const _ax = new THREE.Vector3();
+const _d0 = new THREE.Vector3();
+const _d1 = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _hub = new THREE.Vector3();
+const _bv = new THREE.Vector3();
 
 export class Pieces {
   readonly pods: PodPiece[] = [];
   readonly sections: Section[] = [];
   private blasts: { t: number; sec: Section }[] = [];
-  readonly stats = { splits: 0, ploughM: 0, sunk: 0, damageCalls: 0 };
+  readonly stats = { splits: 0, ploughM: 0, sunk: 0, damageCalls: 0, blades: 0 };
 
   constructor(private sys: HalcyonSystem) {}
 
@@ -202,6 +208,35 @@ export class Pieces {
     ctx.fx.debrisBurst?.({ position: p.pos, velocity: _v.set(0, 12, 0), count: 18, size: 2.2, kind: 'metal' });
     ctx.fx.fuelFire?.({ position: p.pos, size: 14, duration: 40, onWater: false });
     p.proxy.removeFromParent();
+    this.throwBlades(p);
+  }
+
+  /**
+   * N02-b: the two fans shatter on impact: six 9 m blades (P05 Blades pool) scythe out across the ground, slicing
+   * lampposts, trees, car roofs and people for 2 s. Only near the camera (the pool is 8 blades, shared with helis).
+   */
+  private throwBlades(p: PodPiece): void {
+    const { ctx } = this.sys;
+    const B = ctx.features.heli?.blades;
+    if (!B || !this.sys.camNear(p.pos, 1500)) return;
+    _ax.set(0, 1, 0).applyQuaternion(p.quat);
+    if (_ax.y < 0) _ax.negate();
+    // two orthonormal vectors in the fan disc
+    _d0.set(1, 0, 0);
+    if (Math.abs(_ax.x) > 0.9) _d0.set(0, 0, 1);
+    _d0.addScaledVector(_ax, -_d0.dot(_ax)).normalize();
+    _d1.crossVectors(_ax, _d0);
+    for (let k = 0; k < 6; k++) {
+      const a = p.spinA + (k % 3) * ((Math.PI * 2) / 3) + (k >= 3 ? 1 : 0) + Math.random() * 0.4;
+      _dir.copy(_d0).multiplyScalar(Math.cos(a)).addScaledVector(_d1, Math.sin(a));
+      _hub.copy(p.pos).addScaledVector(_ax, 2 + (k >= 3 ? 4 : 0));
+      // tangential (the fan's last spin) + outward fling + a hop
+      _bv.crossVectors(_ax, _dir).multiplyScalar(38 + 30 * p.spool + Math.random() * 10);
+      _bv.addScaledVector(_dir, 14).addScaledVector(p.vel, 0.25);
+      _bv.y = Math.abs(_bv.y) + 5 + Math.random() * 6;
+      B.spawn(_hub, _dir, 9, 1.1, _bv, _ax, 12 + Math.random() * 6);
+    }
+    this.stats.blades += 6;
   }
 
   private stepSection(sec: Section, dt: number): void {

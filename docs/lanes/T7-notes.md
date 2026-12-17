@@ -1086,8 +1086,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Decisions: one missile sets a pod alight (blastMul 6, pod HP 2400); teleport / car / foot onto a moving deck =
     the ship stops dead (setLinvel 0) and holds station while you're aboard; sections are kinematic (dynamic 120 t
     boxes jam on static buildings); deck helis are visual, abandon spawns real P05 helis via their spawnables.
-  - Follow-ups: P02 SHOOT DOWN slot behind pod 1; blade debris from torn pods (P05 Blades); C01 crew ragdolls (T8 crowd
-    API); impostor light dots at night; cargo-ramp car boarding; tune list / PD / trap numbers by eye.
+  - **N02-b polish**: P02 SHOOT DOWN takes external targets: `Intercept.sources` (InterceptSource get / list, NEGATIVE
+    ids), `Intercept.target(id)` (sky plane or external, refreshed) + `lookOf(t)` (diamond / lens / pipper point) +
+    `externals(out)`; `find()` stays sky-only (replay coSubject). `halcyon/Target.ts`: id −1000 − ship id, slot ref =
+    ship-local (pod.x ± 70 outboard, pod.y + 32, stern − 40) so the sight line clears the pod behind (1/5, 2/6 share a
+    line), pod = first healthy (kept while intercepted), hit = that pod burning / lost / falling → SPLASH. Command
+    `shootdown halcyon`. Torn pods hitting the ground (Fall.podDown → throwBlades) throw 6 × 9 m blades through
+    `ctx.features.heli.blades` (new optional HeliApi member; pool of 8 shared with helis; camera < 1.5 km). Crew → C03
+    ragdolls (`ctx.ragdolls.launch`, look 'crew', owner none, lieTime ∞) via `Deck.ragdoll / blastCrew`: overboard,
+    pod fire (70 m), strut blast (45 m), impact (everyone left, thrown forward); far from the camera the instanced
+    figures go on. Night: `ImpLights.ts` Points child of each impostor (~70 dots, own ShaderMaterial per ship for the
+    pod mask `uPod[6]`, System keeps a never-disposed warm copy), visible only when uNight > 0.1.
+  - Tuning (by reading, never seen): attitude PD signs / list 8-25-40° / trap gates checked consistent; numbers left.
+  - Follow-ups: cargo-ramp car boarding; see it in a browser (slot height vs the hull wake, blade size 9 m, dot px 3.2).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

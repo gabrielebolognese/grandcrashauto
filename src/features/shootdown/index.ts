@@ -113,9 +113,20 @@ registerAgentCommand(
     let id: number;
     if (k === 'nearest' || k === '' || k === 'with' || k === 'slot') {
       const cand = sys?.cand ?? null;
-      const p = k === '' && cand !== null ? ms.interceptor.find(cand) : nearest(ctx);
+      const p = k === '' && cand !== null ? ms.interceptor.target(cand) : nearest(ctx);
       if (!p) return 'error: no sky plane to shoot down yet ("traffic" lists them)';
       id = p.id;
+    } else if (k === 'halcyon' || k === 'carrier') {
+      // N02-b: the nearest Halcyon → a firing slot behind (and outboard of) its first healthy fan pod
+      const cam = ctx.engine.camera.position;
+      let best: { id: number; d: number } | null = null;
+      for (const t of ms.interceptor.externals([])) {
+        if (t.hit) continue;
+        const d = t.look.distanceTo(cam);
+        if (!best || d < best.d) best = { id: t.id, d };
+      }
+      if (!best) return 'error: no Halcyon to shoot down (halcyon spawn here)';
+      id = best.id;
     } else {
       id = parseInt(k.replace('#', ''), 10);
       if (!Number.isFinite(id)) return 'error: shootdown nearest | <plane #> | off | setup [with viper|hammerhead|wraith] [slot <m>]';
@@ -123,7 +134,7 @@ registerAgentCommand(
     handOver(ctx);
     return ms.shootDown(id, { type, slot: Number.isFinite(slot) ? slot : undefined });
   },
-  'shootdown nearest | <plane #> | off | setup [with viper|hammerhead|wraith] [slot <m>] — SHOOT DOWN: the jet\'s autopilot converts onto the plane\'s tail, brakes into a firing slot 250 m behind it, a CINE shot, then YOUR CONTROLS with it locked (30–60 s). From the car / on foot you arrive in a jet 4 km behind it. "setup" = the Codex demo (5 km behind an airliner, diamond on it)',
+  'shootdown nearest | <plane #> | halcyon | off | setup [with viper|hammerhead|wraith] [slot <m>] — SHOOT DOWN: the jet\'s autopilot converts onto the plane\'s tail, brakes into a firing slot 250 m behind it, a CINE shot, then YOUR CONTROLS with it locked (30–60 s). From the car / on foot you arrive in a jet 4 km behind it. "setup" = the Codex demo (5 km behind an airliner, diamond on it). "halcyon" = the nearest Halcyon flying carrier: a slot behind and outboard of its first healthy fan pod, the pod locked at the handover',
   { feature: NAME, aliases: ['intercept'] },
 );
 

@@ -6,6 +6,7 @@ import type { DamageHit, DestructibleHandle } from '../damage/types';
 import '../damage/types';
 import { skyGround, skySurface } from '../../missiles/ground';
 import { len2 } from '../../core/math';
+import { impLightMaterial } from './ImpLights';
 import { HCFG } from './config';
 import { DECK_Y, ISLAND, PODS, deckHalfW } from './model';
 import { Deck } from './Deck';
@@ -78,6 +79,9 @@ export class Halcyon {
   /** The far stand-in (1 draw), drawn by the system when the real model is out of range. */
   readonly impostor: THREE.Mesh;
   readonly impMat: THREE.MeshLambertMaterial;
+  /** N02-b: night light dots on the impostor (child of it) + their pod mask (1 = lit). */
+  readonly impLights: THREE.Points;
+  readonly impPod: number[];
   dmg: DestructibleHandle | null = null;
   pilot: 'player' | 'ai' = 'ai';
   hostile = false;
@@ -142,6 +146,13 @@ export class Halcyon {
     this.impostor.userData.noOriginShift = true; // placed from the root every frame
     this.impostor.frustumCulled = false;
     this.impostor.visible = false;
+    const lm = impLightMaterial(3.2 * Math.min(2, sys.ctx.engine.renderer.getPixelRatio()));
+    this.impPod = lm.uniforms.uPod.value as number[];
+    this.impLights = new THREE.Points(sys.impLightGeo!, lm);
+    this.impLights.name = `halcyon-implights-${this.id}`;
+    this.impLights.frustumCulled = false;
+    this.impLights.visible = false;
+    this.impostor.add(this.impLights);
     sys.ctx.engine.scene.add(this.root);
     sys.ctx.engine.scene.add(this.impostor);
     this.deck = new Deck(this);
@@ -305,6 +316,7 @@ export class Halcyon {
     _w.set(Math.sign(PODS[i].x) * 34, 2, PODS[i].z + 10);
     this.toWorld(_w, _w);
     ctx.fx.blast?.({ position: _w, velocity: this.vel, tier: 'medium', radius: 18, fireball: 12, source: 'halcyon.strut', sourceRef: this });
+    if (this.real) this.deck.blastCrew(_w, 45, 16); // N02-b: the strut blast throws the crew near it
     this.sys.pieces.podPiece(this, i);
     // lurch: the ship rolls toward the lost side, nose / tail by the pod's place
     const b = this.body;
@@ -635,6 +647,7 @@ export class Halcyon {
     this.root.removeFromParent();
     this.impostor.removeFromParent();
     this.impMat.dispose();
+    (this.impLights.material as THREE.Material).dispose(); // the program stays alive: System keeps a warm copy
   }
 
   /** On the deck? (LOCAL point → ship frame; true when over the deck within `above` m of it). */

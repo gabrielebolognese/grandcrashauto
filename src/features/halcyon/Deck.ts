@@ -67,7 +67,7 @@ export class Deck {
   tilt = 0;
   private launchQ: number[] = [];
   private launchT = 0;
-  readonly stats = { slid: 0, fell: 0, launched: 0 };
+  readonly stats = { slid: 0, fell: 0, launched: 0, ragdolls: 0 };
 
   constructor(readonly ship: Halcyon) {
     const n = ship.ctx.quality.level === 'low' ? Math.ceil(HCFG.crew / 2) : HCFG.crew;
@@ -226,7 +226,58 @@ export class Deck {
     it.wav.set((Math.random() - 0.5) * 2, (Math.random() - 0.5), (Math.random() - 0.5) * 2).multiplyScalar(person ? 3 : 0.9);
     it.t = 0.1;
     this.stats.fell++;
+    // N02-b: a crew member near the camera goes over as a C03 ragdoll (arms flailing all the way down)
+    if (person && this.ragdoll(it, it.wv, 0)) return;
     if (!person && S.sys.camNear(it.wp, 1500)) S.ctx.events.emit('toast', { text: '✈ A jet slides off the Halcyon’s deck…', ms: 1400 });
+  }
+
+  /**
+   * N02-b · C03: deck crew member `it` (ST_PARKED / ST_SLIDE / ST_FALL) becomes a ragdoll with velocity `vel` (LOCAL
+   * m/s) + `kick` m/s up; only within 1.5 km of the camera (the instanced figure goes on otherwise). true = launched.
+   */
+  ragdoll(it: DeckItem, vel: THREE.Vector3, kick: number): boolean {
+    const S = this.ship;
+    const R = S.ctx.ragdolls;
+    if (!R || it.st === ST_GONE || it.st === ST_TAKEN) return false;
+    if (it.st === ST_FALL) _p.copy(it.wp);
+    else S.toWorld(_p.set(it.x, DECK_Y + 0.05, it.z), _p);
+    if (!S.sys.camNear(_p, 1500)) return false;
+    _e.setFromQuaternion(it.st === ST_FALL ? it.wq : S.root.quaternion, 'YXZ');
+    const id = R.launch({
+      look: 'crew', seed: (S.id * 97 + this.crew.indexOf(it) * 13) | 0,
+      from: { x: _p.x, y: _p.y, z: _p.z, yaw: _e.y + (it.st === ST_FALL ? 0 : it.yaw), clip: it.st === ST_SLIDE ? 'run' : undefined, t: it.t % 1 },
+      velocity: { x: vel.x, y: vel.y + kick, z: vel.z },
+      spin: { x: (Math.random() - 0.5) * 4, y: (Math.random() - 0.5) * 3, z: (Math.random() - 0.5) * 4 },
+      owner: { kind: 'none', lieTime: Infinity },
+      source: 'fall',
+      conscious: true,
+    });
+    if (id < 0) return false;
+    it.st = ST_GONE;
+    this.stats.ragdolls++;
+    return true;
+  }
+
+  /**
+   * A blast at LOCAL `at` (a pod catching fire, the impact): crew within `r` m are thrown, harder the closer
+   * (`dv` m/s at the centre, away from it, + the ship's velocity).
+   */
+  blastCrew(at: THREE.Vector3, r: number, dv: number): number {
+    const S = this.ship;
+    let n = 0;
+    for (const c of this.crew) {
+      if (c.st !== ST_PARKED && c.st !== ST_SLIDE) continue;
+      S.toWorld(_p.set(c.x, DECK_Y + 1, c.z), _p);
+      _v.subVectors(_p, at);
+      const d = _v.length();
+      if (d > r) continue;
+      const k = dv * (1 - d / r) + 3;
+      _v.multiplyScalar(k / Math.max(1, d));
+      _v.y = Math.abs(_v.y) + k * 0.6;
+      _v.add(S.vel);
+      if (this.ragdoll(c, _v, 2)) n++;
+    }
+    return n;
   }
 
   private land(it: DeckItem, person: boolean, gy: number): void {

@@ -17,6 +17,9 @@ import { Pieces } from './Fall';
 import { Fighters } from './Fighters';
 import { HalcyonCam } from './Cam';
 import { HalcyonSound } from './Sound';
+import { HalcyonTargets } from './Target';
+import { buildImpLights, impLightMaterial } from './ImpLights';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 
 /**
  * T7-N02 · HALCYON system: the ships (≤ 1 AI patrol, 2 on desktop high, + the one you fly), the shared GPU kit and
@@ -62,11 +65,16 @@ export class HalcyonSystem {
   readonly pilot: DeckPilot;
   readonly cam: HalcyonCam;
   readonly sound: HalcyonSound;
+  /** P02 SHOOT DOWN candidates (N02-b). */
+  readonly targets: HalcyonTargets;
   private K: HalcyonKit | null = null;
   hullMat!: THREE.Material;
   lightMat!: THREE.Material;
   podMat!: THREE.Material;
   private impWarm: THREE.MeshLambertMaterial | null = null;
+  /** N02-b: the impostor's night light dots (shared geometry; a never-disposed warm copy keeps the program alive). */
+  impLightGeo: THREE.BufferGeometry | null = null;
+  private impLightWarm: THREE.ShaderMaterial | null = null;
   private meshes: { pods: THREE.InstancedMesh; fans: THREE.InstancedMesh; flak: THREE.InstancedMesh; jets: THREE.InstancedMesh; helis: THREE.InstancedMesh; crew: THREE.InstancedMesh } | null = null;
   private jetRest = 1.6;
   private bursts: Burst[] = [];
@@ -91,6 +99,7 @@ export class HalcyonSystem {
     this.pilot = new DeckPilot(() => this.ships);
     this.cam = new HalcyonCam(ctx, this);
     this.sound = new HalcyonSound(ctx);
+    this.targets = new HalcyonTargets(this);
     const inp = ctx.input;
     const M = ['halcyon'] as const;
     inp.registerAction('halcyon.scramble', { label: 'Halcyon: scramble the next jet (AI escort)', keys: ['KeyG'], pad: ['SPECIAL1'], touch: 'r3', modes: M });
@@ -193,6 +202,8 @@ export class HalcyonSystem {
       crew: mk('crew', K.crew, flat, 24, false),
     };
     this.impWarm = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
+    this.impLightGeo = buildImpLights();
+    this.impLightWarm = impLightMaterial(3);
     try {
       warmMaterials(ctx, [
         { material: this.hullMat, geometry: K.intact },
@@ -201,6 +212,7 @@ export class HalcyonSystem {
         { material: flat, instanced: true },
         { material: libMaterial('vc.glossy', ctx), instanced: true },
         { material: this.impWarm, geometry: K.impostor },
+        { material: this.impLightWarm, points: true, geometry: this.impLightGeo },
       ]);
     } catch {
       /* best effort */
@@ -291,6 +303,11 @@ export class HalcyonSystem {
   }
 
   onPodFire(S: Halcyon, i: number): void {
+    if (S.real) {
+      // N02-b: the crew nearest the burning pod are blown off their feet (C03 ragdolls)
+      S.podWorld(i, _p);
+      S.deck.blastCrew(_p, 70, 12);
+    }
     if (S === this.player || this.camNear(S.root.position, 2500)) {
       this.ctx.game.holdTimeScale('halcyon.pod', 0.4);
       this.slowT = 1.4;
@@ -320,6 +337,12 @@ export class HalcyonSystem {
       const r = b.rotation();
       S.root.position.set(t.x, t.y, t.z);
       S.root.quaternion.set(r.x, r.y, r.z, r.w);
+    }
+    // N02-b: whoever is still on the deck is thrown forward off it (C03 ragdolls), before the hull goes
+    for (const c of S.deck.crew) {
+      if (c.st !== ST_PARKED && c.st !== ST_SLIDE) continue;
+      _v.set(S.vel.x * 0.8 + (Math.random() - 0.5) * 8, 10 + Math.random() * 10, S.vel.z * 0.8 + (Math.random() - 0.5) * 8);
+      S.deck.ragdoll(c, _v, 0);
     }
     S.split = true;
     S.root.visible = false;
@@ -372,6 +395,7 @@ export class HalcyonSystem {
     const ctx = this.ctx;
     this.clock += dt;
     if (!this.host && ctx.weapons) this.registerWeapons(); // X01 inits after us (postCamera): register on the first frame
+    this.targets.attach();
     // the player (focus + velocity) for flak, fighters, the broadside
     const f = ctx.control.active?.focus ?? null;
     if (f) {
@@ -651,6 +675,10 @@ export class HalcyonSystem {
         const h = Math.min(0.88, 1 - Math.exp(-d / (9000 / Math.max(0.3, ctx.env?.weather?.fog ?? 1))));
         S.impMat.color.setScalar(1 - h);
         S.impMat.emissive.copy(fog).multiplyScalar(h);
+        // N02-b: light dots after dusk (0 draws by day); a burning / lost pod's lights go dark
+        const lit = GLOBAL_UNIFORMS.uNight.value > 0.1;
+        S.impLights.visible = lit;
+        if (lit) for (let i = 0; i < 6; i++) S.impPod[i] = S.pods[i].burning || S.pods[i].lost ? 0 : 1;
       }
       if (!real) continue;
       S.root.updateMatrixWorld();
@@ -1055,6 +1083,7 @@ export class HalcyonSystem {
     if (this.meshes) for (const m of Object.values(this.meshes)) m.removeFromParent();
     this.meshes = null;
     this.sound.dispose();
+    this.targets.dispose();
     this.ctx.game.holdTimeScale('halcyon.pod', null);
     this.ctx.game.holdTimeScale('halcyon.impact', null);
     this.ctx.game.holdTimeScale('halcyon.trap', null);

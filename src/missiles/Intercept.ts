@@ -25,6 +25,39 @@ import { skySurface } from './ground';
 
 export type InterceptPhase = 'pursue' | 'close' | 'slot' | 'cine' | 'yours';
 
+/** What SHOOT DOWN chases: a sky plane (id ≥ 0) or an external target (negative ids: the Halcyon, T7-N02-b). */
+export interface InterceptTarget {
+  readonly id: number;
+  readonly name: string;
+  /** LOCAL point the firing slot is measured from (a sky plane's CoM; the Halcyon: a point behind its stern). */
+  readonly pos: THREE.Vector3;
+  readonly vel: THREE.Vector3;
+  readonly yaw: number;
+  /** Going down (= the kill when it happens after the handover). */
+  readonly hit: boolean;
+}
+
+/** A non-sky target (N02-b): its own aim point, size and the X01 target key locked at the handover. */
+export interface InterceptExternal extends InterceptTarget {
+  /** What the diamond, the CINE lens and the pipper look at (LOCAL). */
+  readonly look: THREE.Vector3;
+  /** Lens fit size (m). */
+  readonly span: number;
+  /** X01 WeaponTarget key to lock at the handover. */
+  readonly lockKey: string;
+  /** Refresh pos / vel / look / hit from the live object; false = it is gone. */
+  refresh(): boolean;
+}
+
+/** Registered by features that offer SHOOT DOWN targets (negative ids). */
+export interface InterceptSource {
+  get(id: number): InterceptExternal | null;
+  /** Every candidate now (for the diamond / V cycle). */
+  list(out: InterceptExternal[]): void;
+}
+
+const isExt = (t: InterceptTarget): t is InterceptExternal => 'lockKey' in t;
+
 declare module '../core/events' {
   interface GameEvents {
     /** P02: the SHOOT DOWN intercept changed phase ('off' = ended; reason = the toast shown, '' = silent). */
@@ -136,7 +169,38 @@ export class Intercept {
   private camSet = false;
   private readonly camDir = new THREE.Vector3(0, 0, 1);
 
+  /** External target sources (the Halcyon); `target()` asks them for negative ids. */
+  readonly sources: InterceptSource[] = [];
+
   constructor(private ctx: GameContext, private ms: MissileSystem) {}
+
+  /** A sky plane (id ≥ 0) or an external target (id < 0), refreshed; null = gone. */
+  target(id: number | null): InterceptTarget | null {
+    if (id === null) return null;
+    if (id >= 0) return this.find(id);
+    for (const s of this.sources) {
+      const t = s.get(id);
+      if (t) return t.refresh() ? t : null;
+    }
+    return null;
+  }
+
+  /** Every external candidate (refreshed) into `out`. */
+  externals(out: InterceptExternal[]): InterceptExternal[] {
+    out.length = 0;
+    for (const s of this.sources) s.list(out);
+    for (let i = out.length - 1; i >= 0; i--) if (!out[i].refresh()) out.splice(i, 1);
+    return out;
+  }
+
+  /** Where the diamond / lens look (the pod of a Halcyon, a sky plane's CoM). */
+  lookOf(t: InterceptTarget): THREE.Vector3 {
+    return isExt(t) ? t.look : t.pos;
+  }
+
+  private spanOf(t: InterceptTarget): number {
+    return isExt(t) ? t.span : (t as SkyPlane).visual.dims.span;
+  }
 
   init(): void {
     const { ctx } = this;
@@ -180,7 +244,7 @@ export class Intercept {
   start(id: number, opts: { phase?: 'close'; slot?: number } = {}): string {
     const { ctx } = this;
     const P = ctx.planes;
-    const p = this.find(id);
+    const p = this.target(id);
     if (!p) return 'error: that plane is gone';
     if (p.hit) return 'error: that plane is already going down';
     if (ctx.game.mode !== 'plane' || !P.active || P.crashed || !P.currentTracked?.body) return 'error: you need to be flying a jet';
@@ -264,7 +328,7 @@ export class Intercept {
     const { ctx } = this;
     const P = ctx.planes;
     const type = P.currentType ?? null;
-    const p = this.find(this.id);
+    const p = this.target(this.id);
     if (!p) {
       this.stop('TARGET LOST');
       return false;
@@ -276,7 +340,7 @@ export class Intercept {
     const top = cfg.topKmh / 3.6;
     const vFloor = 1.25 * stall;
     // the target, live (its body this step; LOCAL)
-    const b = this.ms.traffic.body(p);
+    const b = isExt(p) ? null : this.ms.traffic.body(p as SkyPlane);
     if (b) b.translation(_pT); // Rapier writes into the target (no allocation)
     else _pT.copy(p.pos);
     _vT.copy(p.vel);
@@ -481,7 +545,7 @@ export class Intercept {
     if (this.id === null) {
       if (this.designated !== null) {
         this.designatedT += realDt;
-        const p = this.find(this.designated);
+        const p = this.target(this.designated);
         if (!p || p.hit || this.designatedT > 25) this.designated = null;
       }
       return;
@@ -492,7 +556,7 @@ export class Intercept {
       this.stop('', true);
       return;
     }
-    const p = this.find(this.id);
+    const p = this.target(this.id);
     if (!p) {
       this.stop('TARGET LOST');
       return;
@@ -504,7 +568,7 @@ export class Intercept {
       else this.stop('TARGET DOWN');
       return;
     }
-    if (this.phase !== 'yours' && this.phase !== 'cine' && this.ms.nukeInbound(p)) {
+    if (this.phase !== 'yours' && this.phase !== 'cine' && !isExt(p) && this.ms.nukeInbound(p as SkyPlane)) {
       const id = p.id;
       this.stop('NUKE INBOUND — watching it from a safe distance');
       this.ms.watchPlane(id);
@@ -548,7 +612,7 @@ export class Intercept {
   }
 
   /** CINE: a slow over-the-shoulder shot past your canopy, the lens closing in on the target, then back out. */
-  private cineCam(p: SkyPlane, dt: number): void {
+  private cineCam(p: InterceptTarget, dt: number): void {
     const { ctx } = this;
     const vis = ctx.planes.visual;
     if (!vis) return;
@@ -566,14 +630,15 @@ export class Intercept {
     _eye.copy(root.position).addScaledVector(fm, -1.4 * len).addScaledVector(UP, 0.45 * len).addScaledVector(_side, 0.35 * len);
     const gy = this.surface(_eye.x, _eye.z) + 2;
     if (_eye.y < gy) _eye.y = gy;
-    const d = Math.max(1, _eye.distanceTo(p.pos));
-    const fit = Math.max(C.cineMinFov, (2 * Math.atan((p.visual.dims.span * 2.2 * 0.5) / d)) / DEG);
+    const look = this.lookOf(p);
+    const d = Math.max(1, _eye.distanceTo(look));
+    const fit = Math.max(C.cineMinFov, (2 * Math.atan((this.spanOf(p) * 2.2 * 0.5) / d)) / DEG);
     const zoomS = Math.max(0.5, C.cineS - 0.4);
     const T = this.cineT;
     const fov = T < zoomS ? 55 + (fit - 55) * smoothstep(0, 1, T / zoomS) : fit + (60 - fit) * smoothstep(0, 1, (T - zoomS) / 0.4);
     this.camSet = true;
     cam.position.copy(_eye);
-    _m.lookAt(_eye, p.pos, UP);
+    _m.lookAt(_eye, look, UP);
     cam.quaternion.setFromRotationMatrix(_m);
     if (Math.abs(cam.fov - fov) > 1e-3) {
       cam.fov = fov;
@@ -595,7 +660,7 @@ export class Intercept {
   }
 
   /** HANDOVER: the stick is yours (a 2 s slot assist holds it steady), the target locked, the right gun up. */
-  private handover(p: SkyPlane): void {
+  private handover(p: InterceptTarget): void {
     const { ctx } = this;
     const C = CONFIG.missiles.intercept;
     this.releaseCamera();
@@ -628,9 +693,10 @@ export class Intercept {
           if (done) break;
         }
         _targets.length = 0;
-        W.targets(p.pos, Math.max(80, p.visual.dims.span), _targets);
+        W.targets(this.lookOf(p), Math.max(80, this.spanOf(p)), _targets);
         let t: WeaponTarget | null = null;
-        for (const x of _targets) if (x.skyId === p.id) t = x;
+        const ext = isExt(p) ? p.lockKey : '';
+        for (const x of _targets) if (ext ? x.key === ext : x.skyId === p.id) t = x;
         if (t) W.lockTarget(t);
         _targets.length = 0;
       } catch {
@@ -642,13 +708,14 @@ export class Intercept {
   }
 
   /** The "breath" beat: the first time the pipper settles on the target after the handover, 0.15 s at 10 % speed. */
-  private breathCheck(p: SkyPlane): void {
+  private breathCheck(p: InterceptTarget): void {
     if (this.breathDone || this.handT < 0.3 || this.handT > 8) return;
     const s = this.ctx.planes.state;
-    const r = s.position.distanceTo(p.pos);
+    const look = this.lookOf(p);
+    const r = s.position.distanceTo(look);
     if (r < 1 || r > 1500) return;
     // where the cannon's rounds (≈ 1 km/s) meet it
-    _a.subVectors(p.pos, s.position).addScaledVector(p.vel, r / 1000).addScaledVector(s.velocity, -r / 1000).normalize();
+    _a.subVectors(look, s.position).addScaledVector(p.vel, r / 1000).addScaledVector(s.velocity, -r / 1000).normalize();
     if (_a.dot(s.forward) < Math.cos(1.2 * DEG)) return;
     this.breathDone = true;
     this.breathT = 0.15;
@@ -684,7 +751,7 @@ export class Intercept {
   }
 
   /** The target went down within the kill window: slow-mo, HIT PLANE CAM on offer (chip / C), the F12 hook. */
-  private kill(p: SkyPlane): void {
+  private kill(p: InterceptTarget): void {
     const { ctx } = this;
     const since = this.handT;
     const name = this.name;
