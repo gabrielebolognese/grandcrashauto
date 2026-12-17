@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1074 · 2026-12-17
+Endpoint version: 1075 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1301,6 +1301,27 @@ Filmable scenes:
 - **Steam chain**: `time 18:30; geothermal go; wait 4; geothermal burst; wait 12`.
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
+
+### B11 · Mirror salt flats
+
+What it is: **due east, 120–300 km out (ring 2, bearing ~100°), the world goes blank and perfect.** A white salt plain
+flat to the centimetre (each salt-flat region sits at one constant level) under a film of water so thin it mirrors the
+whole sky: you drive on clouds, at sunset through pink, at night inside a sphere of stars (the stars, the Milky Way,
+the moon and the sun's glitter path are all in the mirror). Here and there the film has dried into a white crust of
+hexagon plates; rain turns the whole plain back into a mirror. Near the edges: rectangular **evaporation ponds** in
+pastel pink, blue, teal and peach separated by white dykes, white **salt piles** (drive through one: a white burst),
+bleached driftwood, survey stakes; then the flats rise into low pale hills. Lonely **signal towers** blink red, and a
+**salt cathedral** of crystal spires stands somewhere. Crystal air (haze twice as far), deep blue zenith over a pale
+horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostly clear (rain 4 %). Grip 0.9 (fast).
+
+Commands:
+- `biome go saltflats` — teleport onto the flats (facing outward).
+- `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here.
+
+State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
+`{ near, weight, level }`.
+
+Filmable scene — **"Floating in stars"**: `time 23:30; weather clear; biome go saltflats; gas; cam chase; wait 10`.
 
 ### B12-b · Cap-top village & spore research station
 
@@ -14063,6 +14084,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1075 · 2026-12-17:** B11: due east in ring 2 the salt flats are now a perfect mirror: the whole sky (sun glitter, clouds deck, moon, stars, Milky Way) reflects in a film of water on dead-flat white salt, pastel evaporation ponds near the edges. Try: biome go saltflats (at 23:30 for the sphere of stars).
 
 - **v1074 · 2026-12-17:** A city-sized thunderstorm (tower, anvil, shelf + wall cloud, green hail core) drifts across the world: hail from peas to 1.5 m ice boulders that crush cars, a white low-grip hail carpet, downbursts that flatten forests in a starburst, bolts from the blue, tornadoes from the wall cloud, and the hailstone ride (drive into the dust band ahead of the core). Tab → Chaos → Supercell, Spawn → Storms, or `supercell monster here hunt` / `supercell ride`.
 

@@ -11,6 +11,7 @@ import { PAD_HOOK } from '../../features/airports/padHook'; // T5 hook (S02)
 import { LM_PAD } from '../sites/padHook'; // W05-b: landmark pads (installed by sites/lattice.ts)
 import { lakeCityDredge } from '../../features/biome-lakecity/gen'; // B01: dredged harbour / marina / ferry channel
 import { harbourDredge, resetHarbourCaches } from './harbour';
+import { beachLift, cliffBoostBase, resetSaltCaches } from './saltflats';
 import { resetForestSites } from './forestSites';
 import { resetVioletSites } from './violetSites';
 import { resetJungleSites } from './jungleSites';
@@ -564,6 +565,7 @@ export function resetHeightCaches(): void {
   resetAlpineSites(); // B04: ski resorts / avalanche zones follow the alps
   resetIslandCaches(); // O02: island types follow the ring / biome mapping and the seas
   resetCaveSites(); // W06: cave mouths follow the desert
+  resetSaltCaches(); // B11: salt sites / Speed Strips follow the salt flats
   DESERT_IX = -2;
 }
 
@@ -708,13 +710,13 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
     }
 
     // coast shaping: beach rise, dunes, cliffs
-    const beach = Math.min(2.4, c * 0.065);
+    const beach = beachLift(c);
     const duneF = (1 - cl) * sstep(18, 55, c) * (1 - sstep(170, 330, c)) * (1 - zone);
     const dunes = duneF * 3.4 * Math.max(0, n.fbm(ax / 55 + 1.3, az / 55 - 7.7, 2) + 0.2);
     out.dune = duneF;
     const landW = mix(650, 80, cl);
     const t = sstep(mix(25, 0, cl), landW, c);
-    let cliffBoost = cl * (15 + 22 * (0.5 + 0.5 * n.n(ax / 900 + 3.3, az / 900 - 5.1))) * sstep(4, 55, c);
+    let cliffBoost = cliffBoostBase(n, ax, az, cl, c); // B11 undoes these two exactly (gen/saltflats.ts)
     // high cliff country (far Halcyon rim, some noise-sea shores): sea cliffs up to ~200 m, the plateau behind them
     // easing back down over a few km inland
     if (high > 0) cliffBoost *= 1 + 4.5 * high * (1 - sstep(1500, 5000, c));

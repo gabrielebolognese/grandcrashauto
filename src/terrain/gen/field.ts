@@ -2,6 +2,7 @@ import { CONFIG } from '../../config';
 import { BIOMES, biomeIndexOf, ringBiomes } from '../biomes/registry';
 import { homeSeaD, newSeaInfo, seaSigned, setSeasHook } from './geo';
 import { hash2, noiseFor, sstep } from './noise';
+import { setSaltHook } from './saltflats';
 import { len2 } from '../../core/math';
 
 /**
@@ -1063,5 +1064,49 @@ setSeasHook({
     const A = BIOMES[m.a].seas;
     if (!(m.t > 0) && !(m.u > 0)) return A;
     return A * (1 - m.t - m.u) + BIOMES[m.b].seas * m.t + BIOMES[m.c].seas * m.u;
+  },
+});
+
+// ─────────────────────────────── B11 · salt-flat sites (the def's flat level, the Speed Strips) ───────────────────────────────
+// gen/saltflats.ts can't import this file (defs import it; this file imports the registry): it asks through a hook.
+
+let saltIdx = -2;
+const SALT_MIX = newBiomeMix();
+setSaltHook({
+  sites(ax: number, az: number, seed: number, out: Float64Array): number {
+    if (saltIdx === -2) saltIdx = biomeIndexOf('saltflats');
+    if (saltIdx < 0) return 0;
+    ensure(seed);
+    const fi = forced();
+    const all = fi >= 0 && fi === saltIdx;
+    const k0 = BIOMES[saltIdx].ring;
+    const max = out.length >> 1;
+    let n = 0;
+    for (let k = k0; k >= Math.max(0, k0 - 1) && n < max; k--) {
+      if (all && k !== k0) break;
+      const C = CONFIG.terrain.rings.cell[k];
+      const ci = Math.floor(ax / C);
+      const cj = Math.floor(az / C);
+      for (let di = -2; di <= 2 && n < max; di++) {
+        for (let dj = -2; dj <= 2 && n < max; dj++) {
+          const s = site(k, ci + di, cj + dj, seed);
+          if (!all && cB[s] !== saltIdx) continue;
+          out[n * 2] = cX[s];
+          out[n * 2 + 1] = cZ[s];
+          n++;
+        }
+      }
+    }
+    return n;
+  },
+  weight(ax: number, az: number, seed: number): number {
+    if (saltIdx === -2) saltIdx = biomeIndexOf('saltflats');
+    if (saltIdx < 0) return 0;
+    return weightOf(sampleBiome(ax, az, seed, SALT_MIX), saltIdx);
+  },
+  forced(): boolean {
+    if (saltIdx === -2) saltIdx = biomeIndexOf('saltflats');
+    const fi = forced();
+    return fi >= 0 && fi === saltIdx;
   },
 });

@@ -6,6 +6,20 @@ import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS, updateHorizonUniforms } from './horizon';
 import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from '../world/env/waterColors';
 import { patchBiolumWater } from '../world/env/biolumWater'; // T7 hook (F18-b)
+import { SKY_UNIFORMS } from '../world/env/shaders'; // B11: the mirror reflects the analytic sky
+
+/**
+ * B11 · the mirror ground style's live inputs (written by src/features/biome-saltflats): the planar reflection
+ * (texture + the mirrored camera's texture matrix, LOCAL world → uv; uReflectOn 0 = analytic sky only) and the salt
+ * shatter craters (ABSOLUTE x, z, radius, strength 0..1; uSaltHoleN = how many are live).
+ */
+export const MIRROR_UNIFORMS = {
+  uReflectTex: { value: null as THREE.Texture | null },
+  uReflectMat: { value: new THREE.Matrix4() },
+  uReflectOn: { value: 0 },
+  uSaltHoles: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+  uSaltHoleN: { value: 0 },
+};
 
 /**
  * Terrain-module materials (all MeshStandardMaterial + onBeforeCompile patches, created ONCE at init):
@@ -117,8 +131,14 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v6', (shader) => {
+  chain(mat, 'terrain-ground-v7', (shader) => {
     const G = GLOBAL_UNIFORMS;
+    // B11 mirror: the sky's uniform objects (shared, written by the environment) + the reflection / crater inputs
+    for (const k of MIRROR_SKY_KEYS) shader.uniforms[k] = SKY_UNIFORMS[k];
+    Object.assign(shader.uniforms, MIRROR_UNIFORMS);
+    shader.uniforms.uLightning = G.uLightning;
+    shader.uniforms.uFogDensity = G.uFogDensity;
+    if (!shader.uniforms.uWetness) shader.uniforms.uWetness = G.uWetness;
     shader.uniforms.uSnowLine = G.uSnowLine;
     shader.uniforms.uSnow = G.uSnow;
     shader.uniforms.uTime = G.uTime;
@@ -188,9 +208,9 @@ flat varying float vStyle;
 varying float vStyleW;
 varying float vSnowOff;
 #define ENV_SNOW_LINE_OFFSET vSnowOff
-${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}${decl('uniform vec3 uWind;')}${NEON_GRID_PARS}`,
+${decl('uniform float uTime;')}${decl('uniform vec3 uOrigin;')}${decl('uniform vec3 uWind;')}${decl('uniform float uWetness;')}${MIRROR_DECL.map(decl).join('')}${NEON_GRID_PARS}`,
       )
-      .replace('void main() {', GROUND_STYLE_FNS + '\nvoid main() {')
+      .replace('void main() {', GROUND_STYLE_FNS + MIRROR_FNS + '\nvoid main() {')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -223,6 +243,160 @@ float stNoise(vec2 p) {
   return mix(mix(stHash(i), stHash(i + vec2(1.0, 0.0)), f.x), mix(stHash(i + vec2(0.0, 1.0)), stHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 `;
+// ─────────────────────────────── B11 · the mirror ───────────────────────────────
+const MIRROR_SKY_KEYS = [
+  'uZenith', 'uSkyMid', 'uHorizon', 'uGlow', 'uGlowStrength', 'uSkySun', 'uMoonDir', 'uSunDisk', 'uSunSize', 'uMoon',
+  'uStars', 'uMilky', 'uCover', 'uCloudOff', 'uCloudTex', 'uCloudLit', 'uCloudShade', 'uMoonTint', 'uFlashTint',
+] as const;
+const MIRROR_DECL = [
+  'uniform vec3 uZenith;', 'uniform vec3 uSkyMid;', 'uniform vec3 uHorizon;', 'uniform vec3 uGlow;', 'uniform float uGlowStrength;',
+  'uniform vec3 uSkySun;', 'uniform vec3 uMoonDir;', 'uniform float uSunDisk;', 'uniform float uSunSize;', 'uniform float uMoon;',
+  'uniform float uStars;', 'uniform float uMilky;', 'uniform float uCover;', 'uniform vec2 uCloudOff;', 'uniform sampler2D uCloudTex;',
+  'uniform vec3 uCloudLit;', 'uniform vec3 uCloudShade;', 'uniform vec3 uMoonTint;', 'uniform vec3 uFlashTint;',
+  'uniform float uLightning;', 'uniform float uFogDensity;', 'uniform sampler2D uReflectTex;', 'uniform mat4 uReflectMat;',
+  'uniform float uReflectOn;', 'uniform vec4 uSaltHoles[8];', 'uniform float uSaltHoleN;',
+];
+
+/**
+ * The sky seen in the mirror (same gradient / glow / sun / moon / stars / Milky Way / weather deck as Sky.ts, compact):
+ * `dir` = the rippled reflected ray, `dir0` = the flat one (stars stay crisp), `spx` = its angular pixel size.
+ */
+const MIRROR_FNS = /* glsl */ `
+vec3 mirrorSky(vec3 dir, vec3 dir0, float spx) {
+  float hp = max(dir.y, 0.0);
+  vec3 col = mix(uHorizon, uSkyMid, smoothstep(0.0, 0.28, pow(hp, 0.85)));
+  col = mix(col, uZenith, smoothstep(0.18, 1.0, hp));
+  float sdg = max(dot(normalize(vec3(dir.x, hp, dir.z)), uSkySun), 0.0);
+  col += uGlow * uGlowStrength * (0.6 * pow(sdg, 4.0) * exp(-hp * 4.0) + 0.3 * pow(sdg, 20.0) + 0.5 * pow(sdg, 180.0));
+  // night: Milky Way + stars (the flat reflected ray: a sphere of stars all around)
+  if (uMilky > 0.001 || uStars > 0.001) {
+    const vec3 MWN = vec3(0.42, 0.55, -0.72);
+    float bd = dot(dir0, MWN);
+    float mw = exp(-bd * bd * 30.0);
+    if (uMilky > 0.001) {
+      vec3 t1 = normalize(cross(MWN, vec3(0.0, 1.0, 0.0)));
+      vec3 t2 = cross(MWN, t1);
+      vec2 muv = vec2(dot(dir0, t1), dot(dir0, t2)) * 1.6;
+      float glow = textureLod(uCloudTex, muv, 2.0).b;
+      col += vec3(0.42, 0.48, 0.72) * mw * (0.35 + 0.65 * glow) * uMilky * 0.05 * smoothstep(0.0, 0.25, dir0.y);
+    }
+    if (uStars > 0.001) {
+      vec3 sp = dir0 * 190.0;
+      vec3 ip = floor(sp);
+      vec3 fp = fract(sp);
+      vec3 p3 = fract(ip * 0.1031);
+      p3 += dot(p3, p3.zyx + 31.32);
+      float hs = fract((p3.x + p3.y) * p3.z);
+      if (hs > 0.991 - 0.007 * mw * uMilky) {
+        vec3 c = vec3(stHash(ip.xy + 1.7), stHash(ip.yz + 3.1), stHash(ip.zx + 5.3)) * 0.6 + 0.2;
+        float b = 1.0 - smoothstep(spx * 0.3, spx * 1.05, length(fp - c));
+        float tw = 0.65 + 0.35 * sin(uTime * (1.5 + hs * 4.0) + hs * 91.0);
+        float mag = clamp((hs - 0.991) / 0.009, 0.0, 1.0);
+        float skyLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col += mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.85, 1.0), stHash(ip.xz + 9.9)) * b * tw * (0.25 + 2.4 * mag * mag * mag) * uStars
+          * smoothstep(0.0, 0.2, dir0.y) * (1.0 - smoothstep(0.03, 0.25, skyLum));
+      }
+    }
+  }
+  // the sun (a ripple-spread glitter path) and the moon
+  float cosA = dot(dir, uSkySun);
+  float sunR = 0.0095 * uSunSize;
+  float a = sqrt(max(0.0, 2.0 * (1.0 - cosA)));
+  vec3 lights = uGlow * uSunDisk * (1.0 - smoothstep(sunR * 0.8, sunR * 1.3, a)) * smoothstep(-0.02, 0.01, uSkySun.y);
+  if (uMoon > 0.001) {
+    float moonR = 0.017;
+    vec3 v = dir - uMoonDir * dot(dir, uMoonDir);
+    float r = length(v) / moonR;
+    if (r < 1.2 && dot(dir, uMoonDir) > 0.0) {
+      vec3 nn = v / moonR - uMoonDir * sqrt(max(0.0, 1.0 - r * r));
+      float lit = smoothstep(-0.08, 0.12, dot(normalize(nn), uSkySun));
+      lights += vec3(0.95, 0.97, 1.0) * uMoonTint * 3.0 * (1.0 - smoothstep(0.88, 1.0, r)) * (0.04 + 0.96 * lit) * uMoon;
+    }
+    lights += vec3(0.35, 0.45, 0.75) * pow(max(dot(dir, uMoonDir), 0.0), 90.0) * 0.5 * uMoon;
+  }
+  // the weather cloud deck
+  vec2 uv = dir.xz / (hp + 0.09) * 0.22 + uCloudOff;
+  float cn = textureLod(uCloudTex, uv, 0.0).b * 0.62 + textureLod(uCloudTex, uv * 2.9 + 0.37, 0.0).b * 0.38;
+  float th = 1.0 - uCover * 1.05;
+  float deck = mix(smoothstep(th, th + 0.32, cn), 1.0, smoothstep(0.72, 0.98, uCover)) * smoothstep(-0.02, 0.12, dir.y);
+  float dens = smoothstep(0.35, 1.0, cn) * uCover;
+  vec3 deckCol = mix(uCloudLit, uCloudShade, 0.35 + 0.5 * dens) + uGlow * uGlowStrength * pow(max(cosA, 0.0), 6.0) * (1.0 - dens) * 0.6;
+  deckCol += uFlashTint * uLightning * 1.1 * (0.4 + cn);
+  col = mix(col + lights * (1.0 - deck), deckCol, deck);
+  return mix(col, uFogColor, uFogDensity * (0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.6, dir.y))));
+}
+// salt crust hexagons: xy = offset from the cell centre, zw = cell id (hex grid of unit size)
+vec4 mirrorHex(vec2 p) {
+  const vec2 s = vec2(1.0, 1.7320508);
+  vec4 hc = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
+  vec4 h = vec4(p - hc.xy * s, p - (hc.zw + 0.5) * s);
+  return dot(h.xy, h.xy) < dot(h.zw, h.zw) ? vec4(h.xy, hc.xy) : vec4(h.zw, hc.zw + 0.5);
+}
+`;
+
+/**
+ * B11 mirror: a film of water on white salt mirroring the whole sky. Reflected ray off a rippled normal (±0.004, wind-
+ * drifted, from ABSOLUTE positions), the analytic sky for it, the planar reflection RT on top (clouds, vehicles, fx,
+ * towers: premultiplied, off-screen = sky), Fresnel 0.35 → 0.95 at grazing, the vertex colour tints the film (pink
+ * ponds), 25 % dry crust patches with hexagon seams (gone in rain), dark wet craters where blasts shattered the crust.
+ * The reflection is EMISSIVE (the material itself stays rough: no double env-map reflection).
+ */
+const MIRROR_BRANCH = /* glsl */ `
+    vec3 mV = normalize(vTWorld - cameraPosition);
+    vec2 mFwv = fwidth(stP);
+    float mFw = max(mFwv.x, mFwv.y);
+    float mAmp = 0.004 * (1.0 - smoothstep(0.6, 4.0, mFw));
+    vec2 mT = uWind.xz * (uTime * 0.04);
+    vec2 mRip = vec2(stNoise(stP * 0.37 + mT) - 0.5, stNoise(stP * 0.37 + vec2(19.1, 7.3) - mT.yx) - 0.5) * 2.0
+      + vec2(stNoise(stP * 1.9 + mT * 2.5) - 0.5, stNoise(stP * 1.9 + vec2(3.7, 11.9) + mT * 2.5) - 0.5);
+    vec3 mN = normalize(vec3(mRip.x * mAmp, 1.0, mRip.y * mAmp));
+    vec3 mR0 = vec3(mV.x, abs(mV.y), mV.z);
+    vec3 mR = reflect(mV, mN);
+    mR.y = max(mR.y, 0.0004);
+    vec3 mSpx3 = fwidth(mR0 * 190.0);
+    vec3 mSky = mirrorSky(normalize(mR), mR0, length(mSpx3));
+    if (uReflectOn > 0.001) {
+      vec4 mC = uReflectMat * vec4(vTWorld, 1.0);
+      vec2 mUv = mC.xy / mC.w + mRip * mAmp * 3.0;
+      vec4 mRt = textureLod(uReflectTex, mUv, 0.0);
+      mRt *= uReflectOn * step(0.0, mUv.x) * step(mUv.x, 1.0) * step(0.0, mUv.y) * step(mUv.y, 1.0) * step(0.0, mC.w);
+      mSky = mSky * (1.0 - clamp(mRt.a, 0.0, 1.0)) + mRt.rgb;
+    }
+    // crust: hexagons ~3.2 m (seams fade where a texel spans a cell); dry patches (25 %, none in rain)
+    vec4 mH = mirrorHex(stP / 3.2);
+    vec2 mHa = abs(mH.xy);
+    float mEdge = 0.5 - max(dot(mHa, vec2(0.5, 0.8660254)), mHa.x);
+    float mHfw = mFw / 3.2;
+    float mVis = 1.0 - smoothstep(0.15, 0.6, mHfw);
+    float mSeam = (1.0 - smoothstep(0.0, 0.035 + mHfw, mEdge)) * mVis;
+    float mDryN = stNoise(stP * 0.014 + 3.3) * 0.7 + stNoise(stP * 0.045 - 1.7) * 0.3;
+    float mDry = smoothstep(0.585, 0.64, mDryN) * (1.0 - uWetness);
+    // blast craters: shattered plates gone, dark wet mud in a hexagon pattern (ragged rim: plates missing by hash)
+    float mHole = 0.0;
+    if (uSaltHoleN > 0.5) {
+      vec2 mCell = mH.zw * vec2(3.2, 5.5425626);
+      float mHh = stHash(mH.zw * 1.37 + 0.5);
+      for (int i = 0; i < 8; i++) {
+        if (float(i) >= uSaltHoleN) break;
+        vec4 hl = uSaltHoles[i];
+        float q = length(stP - hl.xy) / max(hl.z, 1.0);
+        float frag = 1.0 - smoothstep(0.55, 1.15, q + (mHh - 0.5) * 0.5);
+        mHole = max(mHole, step(0.5, frag) * hl.w);
+      }
+    }
+    float mWet = (1.0 - mDry) * (1.0 - mSeam * 0.45);
+    float mF = 0.35 + 0.6 * pow(1.0 - clamp(dot(-mV, mN), 0.0, 1.0), 5.0);
+    vec3 mTint = clamp(stBase * 1.1, 0.0, 1.0);
+    vec3 mDryCol = mix(stBase, vec3(0.58, 0.54, 0.48), mSeam * 0.6);
+    vec3 mWetCol = stBase * (0.55 - 0.25 * mF);
+    diffuseColor.rgb = mix(stBase, mix(mDryCol, mWetCol, mWet), stW);
+    float mRefl = mF * mWet * (1.0 - mHole * 0.85);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.135, 0.17, 0.215) * (1.0 - mSeam * 0.5), mHole * stW);
+    stEmit = mSky * mTint * mRefl * stW;
+    stRough = mix(0.85, 0.55, mWet);
+    stMetal = 0.0;
+`;
+
 const GROUND_STYLE_COLOR = /* glsl */ `
 float stW = clamp(vStyleW, 0.0, 1.0);
 int st = int(vStyle + 0.5);
@@ -233,10 +407,7 @@ if (st != 0 && stW > 0.01) {
   vec2 stP = vTWorld.xz + uOrigin.xz;
   vec3 stBase = diffuseColor.rgb;
   if (st == 1) {
-    // mirror: a polished plain reflecting the sky (env map)
-    stRough = 0.04;
-    stMetal = 0.9;
-    diffuseColor.rgb = mix(stBase, stBase * 0.5 + 0.45, stW * 0.6);
+    ${MIRROR_BRANCH}
   } else if (st == 2) {
     // T4 hook (B23): grid = the neon grid (40 / 200 m district-coloured lines, contours, beat, drop ripple, burns)
     ${NEON_GRID_BRANCH}
