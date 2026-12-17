@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 822 · 2026-12-17
+Endpoint version: 823 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11063,6 +11063,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v823 · 2026-12-17:** Planned: Dreadnought battleship broadsides, the Halcyon flying aircraft carrier that crashes into cities, and the Hivemind 600-drone swarm weapon (specs only, nothing playable yet).
 
 - **v822 · 2026-12-17:** Container terminals now end in a vertical quay wall over the harbour (the moored container ship sits clear of it), and 'port spill ducks' drops three duck containers side by side. Try: port go nearest; port spill ducks sea.
 
