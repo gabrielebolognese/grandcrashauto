@@ -4,6 +4,26 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T4-N09 Deep Freeze** — `src/features/deepfreeze/` (feature `deepfreeze`, fx slot order 7, ids ['T4-N09']; API
+  `ctx.features.deepfreeze` = DeepFreeze (Freeze.ts): `start(strength, LOCAL at, f0?) / thaw(flash) / freezeTheWave(LOCAL
+  beach) / cleanup / status / waveTarget`; events `deepfreeze.phase`, `deepfreeze.wave`; command `deepfreeze …`
+  (aliases polarblast, iceage: `freeze` is god-stasis'); chaos 'deepfreeze'; E08 act "THE COLD" (A[4] − 8, lvl ≥ 2)).
+  - The frozen SEA is the ocean grid itself: **T4 hook in T3's src/world/env/Ocean.ts** (`FREEZE_GLSL/UNIFORMS/TOP` from
+    deepfreeze/hooks.ts: disc x z LOCAL r amount → B08 sea-ice shading without leads, waves + O01 dips flattened, lift
+    0.35, grey slush band). Physics = SeaIce.ts: toroidal 13×13 grid of 24 m cuboid tiles (parentless, moved with
+    setTranslation, enabled where waterInfo sea/lake under the tile ∩ disc), chained `SEA_ICE.solidAt/groundAt` (B08
+    hooks: buoyancy / water / deep-water reset see ice), grip layer (0.35 on tiles, 0.6 snowy land inside), pressure
+    ridges (ABSOLUTE 260 m lattice, ridge pool instances + one convexHull prism collider each).
+  - Bodies.ts: ball query (PROP|PARKED|NPC|DEBRIS) round the player ≤ 220 m, slow 0.6 s → FIXED, shell = 1 InstancedPool
+    (rounded faceted block scaled to the collider box); shatter = proximity of your vehicle (closing > 6 m/s), any D01
+    hit (`damage.hit` listener), horn ring, flash thaw; chain to neighbours; `spent` set stops re-freezing. People =
+    `npcs.freezePeople` + `ragdolls.freezeWithin` (1e5 s), thaw via `ragdolls.thawWithin(…, shatter)`.
+  - IceWave.ts: E04 exports added (`Wave.crest/setFrozen`, `TsunamiSystem.liveIds/freeze/resume/crest`; crest valid 1 =
+    open front, 2 = surge front). Curl profile table PS/PY (clockwise: inward normal = (dy, −ds)), 9 m stations, slabs
+    per 27 m strip streamed via `colliders.addStatic('deepfreeze.wave')`. Thaw cracks it at 35 %, resume(0.7).
+  - ShipLock.ts: `ships.grab` (held kinematic) + crust heap in the ridge pool; thaw = `hold.release`. Maw: `freeze(on)`
+    (T4 own: held shape, no forces, ice colours via Funnel.setIce). Eruption: `crust(ax, az, r)`. Snow = GLOBAL uSnow /
+    uSnowLine written after env (max / lerp). Sky preset `deepfreeze` + `env.setParticleOverride` snow = diamond dust.
 - **T4-N01 Supercell** — `src/features/supercell/` (feature `supercell`, fx slot order 3, ids ['T4-N01']; API
   `ctx.features.supercell` = Supercell (Storm.ts): `spawn({intensity, at LOCAL, mode, yaw?, over?, back?}) / end(now) /
   setMode / steerTo(abs) / setHail(0..3|null) / tornado(instant) / startRide / coreAt / stageAt / updraft / inInflow /
@@ -1650,6 +1670,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Not measured after the fix (user rule). Possible leftovers: country junction steps in warmEdgeListJob (≤ ~50 ms
     over many steps), the kit's grand placement probes.
 
+- T4-N09 follow-ups: unverified in a browser (user rule): ocean disc look, wave sweep orientation / collider fit,
+  shell sizes, ridge feel. Not built: Parting (N08) `freeze?(on)` (N08 not built yet: add it there), frozen ships heel
+  (held at their current pose only), P04 AI planes' HP loss, NPC traffic headlights, D02 façade frost overlay (roof snow
+  via uSnow only), D03 'ice' collapse look, T6-N05 floes on thaw (the ice retreats from the edge instead), ragdoll
+  4-piece burst (C03 shatter = shards + pop). Bodies inside the ice wave's volume stay FIXED (no visibility pass).
 - INVENT (2026-12-17): specced + queued T4-N07 Landfall (hurricane: surge flood grid + waterInfo layer, roofs, the
   eye), T4-N08 Parting (sea split: extends the Maw hooks to lists `OCEAN_HOLES` / `WATER_LAYERS`, keep old names as
   aliases), T4-N09 Deep Freeze (frost front, sea ice, brittle frozen bodies, `tsunami.freeze/resume` ice wave). N08 and

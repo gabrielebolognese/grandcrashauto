@@ -4,6 +4,11 @@ import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 import { WATER_COLORS } from '../../world/env/waterColors';
+
+// T4-N09: the ice bowl's colours (linear)
+const ICE_DEEP = new THREE.Color(0.32, 0.55, 0.68);
+const ICE_MID = new THREE.Color(0.62, 0.8, 0.9);
+const ICE_SHALLOW = new THREE.Color(0.88, 0.95, 1.0);
 import { MC } from './config';
 import type { MawShape } from './shape';
 
@@ -458,6 +463,15 @@ export class FunnelView {
     this.fGeo = funnelGeometry(segs, rings);
     this.funnel.geometry = this.fGeo;
     old.dispose();
+  }
+
+  /** T4-N09 Deep Freeze: ice colours instead of the sea's (uniform values only: no recompile). */
+  setIce(on: boolean): void {
+    const u = this.fMat?.uniforms;
+    if (!u) return;
+    u.uDeep.value = on ? ICE_DEEP : WATER_COLORS.deep;
+    u.uMid.value = on ? ICE_MID : WATER_COLORS.mid;
+    u.uShallow.value = on ? ICE_SHALLOW : WATER_COLORS.shallow;
   }
 
   /** Write the funnel's uniforms from the live shape (+ clock, Γ, direction, alpha). */

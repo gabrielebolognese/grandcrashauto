@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1207 · 2026-12-17
+Endpoint version: 1208 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15829,6 +15829,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1208 · 2026-12-17:** Deep Freeze now locks ships in the ice with a crust of blocks round their hulls, freezes a running Maw whirlpool into a skateable ice bowl, ices up your plane (heavier, pitot can freeze) and makes every road inside the freeze slippery with packed snow. Try: Tab → Chaos → Deep Freeze → Ice age near the harbour.
 
 - **v1207 · 2026-12-17:** Zenith now groans as it sways or falls, cables twang when they snap, the damper ball and falling modules crunch, landings roll out wide dust walls; a ↔ SWAY chip shows the roof sway within 3 km, and the elevator openings are barred when the cab is away. Try: zenith storm; zenith cut 8.
 

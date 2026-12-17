@@ -17,8 +17,13 @@ export const DF = defineFeatureConfig('deepfreeze', {
   tile: 24,
   tiles: 13,
   tilesPhone: 9,
-  /** Tyre grip on the sea ice (multiplier). */
+  /** Tyre grip on the sea ice / on the snowy land inside the freeze (multipliers). */
   grip: 0.35,
+  snowGrip: 0.6,
+  /** Planes inside the freeze below icingCeil m: lift × (1 − icingLift); every 10 s an icingChance of iced avionics. */
+  icingLift: 0.15,
+  icingCeil: 3000,
+  icingChance: 0.1,
   /** Pressure ridges: lattice cell (m), chance per cell, chunk instances (phones). */
   ridgeCell: 260,
   ridgeChance: 0.5,

@@ -89,8 +89,10 @@ export class SeaIce {
     const o = this.ctx.origin.offset;
     const i = Math.floor((x + o.x) / this.T), j = Math.floor((z + o.z) / this.T);
     const s = this.slotOf(i, j);
-    if (this.ci[s] !== i || this.cj[s] !== j || !this.on[s]) return 0;
-    return Math.abs(y - (this.lvl[s] + FREEZE_TOP)) < 1.6 ? DF.grip : 0;
+    if (this.ci[s] === i && this.cj[s] === j && this.on[s] && Math.abs(y - (this.lvl[s] + FREEZE_TOP)) < 1.6) return DF.grip;
+    // packed snow on every road inside the freeze
+    const dx = x + o.x - this.cax, dz = z + o.z - this.caz;
+    return dx * dx + dz * dz < this.f * this.f ? DF.snowGrip : 0;
   };
   // ── ridges ──
   readonly ridgePool: InstancedPool;

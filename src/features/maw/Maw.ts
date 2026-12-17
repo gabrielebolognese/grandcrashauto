@@ -229,6 +229,17 @@ export class MawSystem implements FeatureSystem {
     return this.phase !== 'none';
   }
 
+  /** T4-N09 Deep Freeze: the funnel freezes into an ice bowl (shape held, no vortex forces, ice colours). */
+  frozen = false;
+  freeze(on: boolean): boolean {
+    if (on && !this.alive) return false;
+    if (on === this.frozen) return true;
+    this.frozen = on;
+    this.view.setIce(on);
+    if (on) this.voice.set(0, 0, 0, 0);
+    return true;
+  }
+
   /** Absolute centre (status, targets). */
   get ax(): number {
     return this.shape.cx + this.ctx.origin.offset.x;
@@ -447,6 +458,7 @@ export class MawSystem implements FeatureSystem {
     const ctx = this.ctx;
     this.blow.flush(this.now);
     if (this.diveT > 0) this.finishDive();
+    if (this.frozen) this.freeze(false); // T4-N09
     this.phase = 'none';
     this.spin = 0;
     this.spinE = 0;
@@ -604,6 +616,19 @@ export class MawSystem implements FeatureSystem {
       if (this.slowT <= 0) ctx.game.holdTimeScale('maw', null);
     }
     if (!this.alive) return;
+    if (this.frozen) {
+      // T4-N09: an ice bowl: the shape is held (re-issued LOCAL every frame for origin shifts), nothing moves
+      const s = this.shape;
+      try {
+        if (s.aD > 0.01) ctx.env.setWaterDip?.(s.cx, s.cz, s.aR, s.aD, this.dipSlotA);
+        if (s.bD > 0.01) ctx.env.setWaterDip?.(s.bx, s.bz, s.bR, s.bD, this.dipSlotB);
+      } catch {
+        /* env gone */
+      }
+      OCEAN_HOLE.set(s.cx, s.cz, s.R * 0.985, this.spinE > 0.02 ? 1 : 0);
+      this.view.setShape(s, this.spinE, this.Dfull, this.clock, this.gamma, this.dirSign, smooth(this.spinE / 0.12));
+      return;
+    }
     this.t += dt;
     this.clock = (this.clock + dt) % 1800;
     // life
@@ -748,7 +773,7 @@ export class MawSystem implements FeatureSystem {
   // ─────────────────────────────── fixed step: forces ───────────────────────────────
 
   fixedUpdate(dt: number): void {
-    if (!this.alive || this.spinE <= 0.01) {
+    if (!this.alive || this.spinE <= 0.01 || this.frozen) {
       this.caught = false;
       this.hiss = 0;
       return;

@@ -17,6 +17,7 @@ import { IceWave } from './IceWave';
 import { chunkGeometry, makeShellIce, makeSolidIce, makeWaveIce, shellGeometry } from './material';
 import { SeaIce } from './SeaIce';
 import { Chunks } from './Shatter';
+import { ShipLock } from './ShipLock';
 import { boomSound, crack, dripSound, frontSound, shatterSound } from './sound';
 
 /**
@@ -45,6 +46,7 @@ export interface FreezeStatus {
   chunks: number;
   seaTiles: number;
   ridges: number;
+  ships: number;
   sea: boolean;
   freezePeople: boolean;
   wave: { state: string; height: number; length: number; armed: boolean };
@@ -54,6 +56,7 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _t = { x: 0, y: 0, z: 0 };
 const WI = newWaterInfo();
+const _w = { x: 0, y: 0, z: 0 };
 const DUST = { kind: 'snow', density: 0.7, color: 0xffffff };
 const BUILDING_ONLY = (h: DestructibleHandle): boolean => h.spec.kind !== 'building' && h.spec.kind !== 'structure';
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -95,6 +98,7 @@ export class DeepFreeze implements FeatureSystem {
   chunks!: Chunks;
   wave!: IceWave;
   frost!: Frost;
+  ships!: ShipLock;
   private solidMat: THREE.MeshStandardMaterial | null = null;
   private shellMat: THREE.MeshStandardMaterial | null = null;
   private waveMat: THREE.MeshStandardMaterial | null = null;
@@ -110,6 +114,8 @@ export class DeepFreeze implements FeatureSystem {
   private soundT = 0;
   private waveT = 0;
   private crustT = 0;
+  private shipT = 0;
+  private iceT = 10;
   private dripT = 0;
   private hornCd = 0;
   private lastPeople = { x: 1e9, z: 1e9, t: -99 };
@@ -143,6 +149,7 @@ export class DeepFreeze implements FeatureSystem {
     this.front.init();
     this.wave = new IceWave(ctx, this.waveMat, this.chunks);
     this.frost = new Frost(ctx);
+    this.ships = new ShipLock(ctx, this.sea, this.chunks);
     // the wave material has its own attributes (aThin, colours): warm it with a matching geometry
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
@@ -155,6 +162,7 @@ export class DeepFreeze implements FeatureSystem {
       ev.on('originShift', ({ delta }) => {
         this.bodies.onOriginShift(delta.x, delta.z);
         this.chunks.onOriginShift(delta.x, delta.z);
+        this.ships.onOriginShift(delta.x, delta.z);
         this.lastPeople.x -= delta.x;
         this.lastPeople.z -= delta.z;
         for (const b of this.brittle) {
@@ -256,6 +264,7 @@ export class DeepFreeze implements FeatureSystem {
         /* optional */
       }
       if (this.wave.state === 'frozen') this.wave.startCrack(0.45);
+      this.ships.thaw(null);
       shatterSound(ctx, me, 2);
       boomSound(ctx, me, 1.5);
       // towers shed a facade layer of ice: windows burst around you
@@ -274,6 +283,7 @@ export class DeepFreeze implements FeatureSystem {
         return S * clamp01(1 - d / F) * 0.95 + Math.random() * 0.4;
       });
       if (this.wave.state === 'frozen') this.waveCrackAt = S * 0.35;
+      this.ships.thaw((x, z) => S * clamp01(1 - Math.sqrt((x - cx) ** 2 + (z - cz) ** 2) / F) * 0.95);
       creakSoundAt(ctx, me);
     }
     ctx.events.emit('deepfreeze.phase', { phase: 'thaw', strength: this.strength });
@@ -285,6 +295,7 @@ export class DeepFreeze implements FeatureSystem {
   /** Everything back at once (cleanup / a new freeze): no fx. */
   stopNow(fx = false): void {
     this.bodies.releaseAll();
+    this.ships.releaseAll();
     if (this.wave.state !== 'none' && this.wave.state !== 'gone') this.releaseWave(fx);
     this.wave.clear();
     try {
@@ -296,6 +307,11 @@ export class DeepFreeze implements FeatureSystem {
   }
 
   private end(): void {
+    try {
+      if (this.ctx.features.maw?.frozen) this.ctx.features.maw.freeze(false);
+    } catch {
+      /* optional */
+    }
     this.phase = 'idle';
     this.flash = false;
     this.f = 0;
@@ -429,6 +445,7 @@ export class DeepFreeze implements FeatureSystem {
     try {
       this.chunks.update(dt);
       this.bodies.update(dt);
+      this.ships.update(dt);
     } catch (err) {
       reportError('[deepfreeze] bodies', err);
     }
@@ -485,6 +502,7 @@ export class DeepFreeze implements FeatureSystem {
       if (thawK >= 1 && this.wave.state !== 'cracking') {
         if (this.wave.state === 'frozen') this.releaseWave(true);
         this.bodies.releaseAll();
+        this.ships.releaseAll();
         this.end();
         this.frost.update(ctx.engine.realDt, 0, 0);
         return;
@@ -534,6 +552,7 @@ export class DeepFreeze implements FeatureSystem {
     }
     // frost on your glass
     const mode = ctx.game.mode;
+    if (mode === 'plane' && dP < this.f && fade > 0.5) this.icing(dt, me);
     this.frost.update(ctx.engine.realDt, dP < this.f && (mode === 'car' || mode === 'plane') ? fade : 0, this.playerSpeed());
     if (this.phase === 'front' || this.phase === 'frozen') {
       // bodies the front holds
@@ -558,6 +577,15 @@ export class DeepFreeze implements FeatureSystem {
         this.waveT = 0.5;
         if (this.wave.state === 'none' || this.wave.state === 'gone') this.catchWave(me, lcx, lcz);
       }
+      // ships locked in the ice
+      this.shipT -= dt;
+      if (this.shipT <= 0) {
+        this.shipT = 1;
+        if (DF.sea) {
+          const fr2 = this.f * this.f;
+          this.ships.scan(me.x, me.z, (ax, az) => (ax - this.cax) ** 2 + (az - this.caz) ** 2 < fr2);
+        }
+      }
       // lava crusts over (E01)
       this.crustT -= dt;
       if (this.crustT <= 0) {
@@ -565,6 +593,11 @@ export class DeepFreeze implements FeatureSystem {
         try {
           const er = ctx.features.eruption as unknown as { crust?(ax: number, az: number, r: number): number } | undefined;
           er?.crust?.(this.cax, this.caz, this.f);
+          // the Maw freezes into an ice bowl (a skate park)
+          const maw = ctx.features.maw;
+          if (maw?.alive && !maw.frozen && (maw.ax - this.cax) ** 2 + (maw.az - this.caz) ** 2 < this.f * this.f && maw.freeze(true)) {
+            ctx.events.emit('toast', { text: '❄ The Maw froze solid: an ice bowl. Skate it.', ms: 3200 });
+          }
         } catch {
           /* optional */
         }
@@ -572,6 +605,45 @@ export class DeepFreeze implements FeatureSystem {
       // brittle towers: the extra damage
       this.brittleTick();
     } else this.brittle.length = 0;
+  }
+
+  /** Your plane in the freeze: lift × 0.85 below 3 km, and every 10 s a 10 % chance the pitot / avionics ice up. */
+  private icing(dt: number, me: THREE.Vector3): void {
+    const ctx = this.ctx;
+    let gy = 0;
+    try {
+      gy = ctx.world.groundHeightAt(me.x, me.z);
+    } catch {
+      /* keep */
+    }
+    if (me.y - gy > DF.icingCeil) return;
+    const b = playerBody(ctx);
+    if (!b || b.isFixed()) return;
+    try {
+      const v = b.linvel(_t);
+      const sp = Math.sqrt(v.x * v.x + v.z * v.z);
+      // lift is ~weight in level flight: take icingLift of it away, faded in with airspeed (no push on the ground)
+      const k = Math.min(1, Math.max(0, (sp - 30) / 40));
+      if (k > 0) {
+        _w.y = -DF.icingLift * b.mass() * 9.81 * dt * k;
+        b.applyImpulse(_w, true);
+      }
+    } catch {
+      /* optional */
+    }
+    this.iceT -= dt;
+    if (this.iceT <= 0) {
+      this.iceT = 10;
+      if (Math.random() < DF.icingChance) {
+        try {
+          ctx.planes.blackout?.(3.5);
+        } catch {
+          /* optional */
+        }
+        ctx.events.emit('toast', { text: '❄ ICING: the pitot froze, the screens are out', ms: 2400 });
+        crack(ctx, me, 0.5);
+      }
+    }
   }
 
   private brittleTick(): void {
@@ -763,6 +835,7 @@ export class DeepFreeze implements FeatureSystem {
       chunks: this.chunks.live,
       seaTiles: this.sea.stats.tiles,
       ridges: this.sea.stats.ridges,
+      ships: this.ships.count,
       sea: DF.sea,
       freezePeople: DF.people,
       wave: { state: this.wave.state, height: Math.round(this.wave.maxH), length: Math.round(this.wave.lengthM), armed: !!this.armed },
