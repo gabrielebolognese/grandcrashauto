@@ -1355,3 +1355,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   augments IFx) → `LightPool.borrow` (8-slot buffer, ranks below every fx request, max `CONFIG.fx.lightBorrow` = 1 lent
   per frame, requests made after fx's `end()` count next frame, shifted on originShift, cleared by `off()`). Caller
   (R06) decides "at night" and calls it every frame while wanted.
+- **ASK-T2 (T2-N11) tilted gravity for T8 movers** (2026-12-17). `src/fx/gravityDir.ts`: `gravityDir()` (never null),
+  `isTilted()`, `toppleAmount()` (1 at ≥ ~25° or gravity up). ParticlePool.emit rotates the record's vertical accel
+  (`s.ay`, gravity/buoyancy) onto -gravityDir (covers every fx path, F01 incl.; wind accel untouched); CpuEmitter
+  streamers integrate along it. Walker: falls / airborne along it; ground mode at toppleAmount 1 → `toRagdoll(…,
+  'other')` (ragdolls follow the tilt via T2's hook), `tiltGrace` 1.6 s after each get-up. Hero Controller.stepGround:
+  airborne along it, grounded = horizontal push (his groundAccel 70 out-muscles it), gd.y > -0.2 unglues → skid /
+  fall up → hover after fallT 1.1 s. NPC topples are T2's (Tilt.tumblePeople → npcs.knockNearest, quality caps): I did
+  NOT add a second one. Not done: NPC analytic tumble (far knocks) and hero air mode still ignore the tilt.

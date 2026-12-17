@@ -12,6 +12,7 @@ import { playerStockLook, type Appearance } from '../npc/appearance';
 import { Rng } from '../core/rng';
 import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import { FpHand } from './FpHand';
+import { gravityDir, toppleAmount } from '../fx/gravityDir';
 import { CabinPeople } from './Cabin';
 import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
 import type { IRewindable } from '../replay/rewind/types';
@@ -262,6 +263,8 @@ export class Walker implements IWalker {
   // C03: the player as a ragdoll (run over, blown up, landing > 25 m/s); the ragdoll draws the body meanwhile
   private ragId = -1;
   private ragT = 0;
+  /** ASK-T2 (world tilt): seconds before a hard tilt throws the player off their feet again (after getting up). */
+  private tiltGrace = 0;
   private ragShift = 0;
   private ragBall: RAPIER_T.Ball | null = null;
   private ragHit = false;
@@ -1301,7 +1304,11 @@ export class Walker implements IWalker {
     if (this.mode === 'fall') {
       const y0 = wp.y;
       if (!this.fallHook?.fall?.(dt, inp)) {
-        wv.y -= gWalk(this.ctx, wp) * dt;
+        // ASK-T2 (world tilt): fall along CONFIG.physics.gravityDir (straight down by default)
+        const gw = gWalk(this.ctx, wp) * dt, gd = gravityDir();
+        wv.x += gd.x * gw;
+        wv.y += gd.y * gw;
+        wv.z += gd.z * gw;
         const sp = wv.length();
         wv.multiplyScalar(1 / (1 + W.airDrag * sp * dt));
         wv.x += mx * W.skydiveSteer * dt;
@@ -1359,8 +1366,23 @@ export class Walker implements IWalker {
         this.focusV.copy(wp);
         return;
       }
-      if (airborne) wv.y -= gWalk(this.ctx, wp) * dt;
-      else {
+      // ASK-T2 (world tilt): a hard tilt (≥ ~25°, sideways or upside down) throws you off your feet: the ragdoll then
+      // falls along the tilted gravity (T2's ragdoll hook); get up and it takes you again after a short grace
+      const gd = gravityDir();
+      if (this.tiltGrace > 0) this.tiltGrace -= dt;
+      if (this.landStage === 0 && this.tiltGrace <= 0 && toppleAmount() >= 1 && !this.inWater) {
+        const gk = gWalk(this.ctx, wp) * 0.35;
+        if (this.toRagdoll(wv.x + gd.x * gk, Math.max(1.2, wv.y + gd.y * gk), wv.z + gd.z * gk, 'other')) {
+          this.focusV.copy(wp);
+          return;
+        }
+      }
+      if (airborne || gd.y > -0.2) {
+        const gw = gWalk(this.ctx, wp) * dt;
+        wv.x += gd.x * gw;
+        wv.y += gd.y * gw;
+        wv.z += gd.z * gw;
+      } else {
         wv.y = 0;
         if (inp.jump && !this.jumpHeld && this.landStage === 0 && !this.inWater) wv.y = W.jump * Math.sqrt(sz);
       }
@@ -1437,6 +1459,7 @@ export class Walker implements IWalker {
     if (this.ragId !== id) return;
     this.ragId = -1;
     this.wv.set(0, 0, 0);
+    this.tiltGrace = 1.6;
     if (this.mode === 'off') return;
     this.mode = 'ground';
     if (!r) {

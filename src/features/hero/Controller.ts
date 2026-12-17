@@ -6,6 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import { HIP_H } from '../../npc/rig';
 import { len2, len3 } from '../../npc/nogc';
 import { HERO } from './config';
+import { gravityDir } from '../../fx/gravityDir';
 import type { HeroState } from './types';
 
 /** Kestrel's body scale (heroic build): the pelvis rides HIP above the feet. */
@@ -358,7 +359,19 @@ export class HeroController {
         return;
       }
     } else this.jumped = false;
-    if (!this.grounded) v.y -= GRAV * dt;
+    // ASK-T2 (world tilt): gravity along CONFIG.physics.gravityDir. Kestrel's footing holds against a tilt his ground
+    // accel can fight; past ~78° (or upside down) his feet lose the ground: he skids / falls "up", then hovers (fallT).
+    const gd = gravityDir();
+    const unglue = gd.y > -0.2;
+    if (unglue) this.grounded = false;
+    if (!this.grounded) {
+      v.x += GRAV * gd.x * dt;
+      v.y += GRAV * gd.y * dt;
+      v.z += GRAV * gd.z * dt;
+    } else if (gd.y > -0.99999) {
+      v.x += GRAV * gd.x * dt;
+      v.z += GRAV * gd.z * dt;
+    }
     // move (sweep: walls slide), then find the support under the feet
     _disp.copy(v).multiplyScalar(dt);
     this.sweep(_disp, false);
@@ -376,8 +389,11 @@ export class HeroController {
         s.position.y = sup + HIP;
         if (!this.grounded && impact > 2) this.touch(impact, s.position, UP);
         v.y = 0;
-        this.grounded = true;
-        this.fallT = 0;
+        if (unglue) this.fallT += dt; // skidding along the tilted ground
+        else {
+          this.grounded = true;
+          this.fallT = 0;
+        }
       }
     } else if (this.grounded && feet - sup < 0.45 && v.y <= 0.5) {
       // walking down a slope / off a kerb: stay glued

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gravityDir } from './gravityDir';
 import { CONFIG } from '../config';
 import { CELL, RAMP } from './textures';
 import { type FxKit, pick, rnd, rndS } from './kit';
@@ -373,7 +374,11 @@ export class CpuEmitter {
     const pz = this.z;
     // integrate (semi-implicit, light drag)
     const drag = Math.exp(-0.35 * dt);
-    this.vy += kit.gravity * dt;
+    // ASK-T2 (world tilt): fall along CONFIG.physics.gravityDir (kit.gravity < 0 = its magnitude)
+    const gd = gravityDir();
+    this.vx -= kit.gravity * gd.x * dt;
+    this.vy -= kit.gravity * gd.y * dt;
+    this.vz -= kit.gravity * gd.z * dt;
     this.vx = (this.vx - wind.x) * drag + wind.x;
     this.vy *= drag;
     this.vz = (this.vz - wind.z) * drag + wind.z;

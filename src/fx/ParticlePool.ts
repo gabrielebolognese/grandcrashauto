@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RAMP_ROWS } from './textures';
+import { CONFIG } from '../config';
 
 /**
  * GPU-simulated billboard particles. The CPU writes ONE record per particle at spawn time (spawn params + birth
@@ -420,9 +421,19 @@ export class ParticlePool {
     d[o + 5] = s.vy;
     d[o + 6] = s.vz;
     d[o + 7] = s.life;
-    d[o + 8] = s.ax;
-    d[o + 9] = s.ay;
-    d[o + 10] = s.az;
+    // ASK-T2 (world tilt): the vertical accel (gravity < 0 / buoyancy > 0) acts along -gravityDir, so sparks fall
+    // sideways / up and smoke rises "away" from the tilted ground. Default gravity = the untouched record.
+    const gd = CONFIG.physics.gravityDir;
+    if (gd && gd.y > -0.99999) {
+      const a = s.ay;
+      d[o + 8] = s.ax - a * gd.x;
+      d[o + 9] = -a * gd.y;
+      d[o + 10] = s.az - a * gd.z;
+    } else {
+      d[o + 8] = s.ax;
+      d[o + 9] = s.ay;
+      d[o + 10] = s.az;
+    }
     d[o + 11] = s.drag;
     d[o + 12] = s.size0;
     d[o + 13] = s.size1;
