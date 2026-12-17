@@ -1227,6 +1227,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     its module's matrix (stops 0 / 560 / 1 020; `hold` = no auto-return after arrival); `Cradle.ts` playable
     'zenith.cradle' (mode 'cradle', camera written in uiUpdate after the rig).
   - Launch watch + glass floor in `Zenith.watchLaunch`; stunt kind 'zenith' added to core `stunt` union.
+  - `sound.ts` ZenSound (snap / crunch / groan / ding); `Zenith.dustRing` uses D02's DustWall structurally
+    (`ctx.cityDamage.dust.ring`, not on ICityDamage) with an fx.dust fallback. `Zenith.gates` = barriers across the
+    café / top-deck lift openings, enabled unless the cab waits there (Elevator toggles them on change).
+  - Follow-ups: `registerZenithSource` towers aren't built (only home: B27 neon cores would need a per-site system);
+    storm is our sway model only (env has no gust hook); viaduct at z 200 is not hit by the rolling ball (no D01 there).
   - Commands `zenith [...]`, places `zenith-top|deck|lift|plaza|lake`, targets zenith / supertall / damper / tower
     (≤ 9 km), aim provider (floor 70), spawnable `zenith.ball`, god World ▸ Zenith / Destruction / Weather, Codex
     T5-N12, state `features.zenith`, endpoint `features/T5-N12.md`.
