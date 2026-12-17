@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1093 · 2026-12-17
+Endpoint version: 1094 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14252,6 +14252,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1094 · 2026-12-17:** Planned: The Void (rub out the ground, everything falls into a starry shaft and rains back from the sky), World clipboard (copy a skyscraper or a mountain and paste it anywhere as a breakable object), War table (command every car, ship and plane from above, all arriving at once).
 
 - **v1093 · 2026-12-17:** The downtown towers now stay on the horizon when you drive or fly away (windows glow at night from 20 km), and a felled building leaves a stump on the far skyline. New LOD + impostor machinery: try 'lod demo 25' for a 720 m Lantern Spire 25 km ahead, 'lod tint' to see the levels.
 

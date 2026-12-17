@@ -1332,6 +1332,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   would make landings a lottery); lamps have no colliders; D01 centres of planet buildings stay at rest while cracked;
   the spec's ONE pooled point light is a shader core light (a global light would tax every material of the game);
   G14's bookmark loader does not wait after a `planet` line; lava core has a collider but no burn effect.
+- **INVENT 2026-12-17 (4th round)**: specs T2-N16 The Void (Delete: rub out ground → strata shaft + starfield, bodies
+  fall via a Rapier contact-pair filter hook, sky-mouth return, hungry rim; needs a T3 discard chunk in wet.ts
+  patchMaterial + a T1 filterContactPair line in the T2 Physics hook block), T2-N17 World clipboard (Insert: scan any
+  box's triangles into a pre-fractured clip, paste anywhere as a heavy breakable body, cut = remove + caldera, stamp
+  mode), T2-N18 War table (End: tactical top-down cam, box-select every unit, orders + synchronised arrival, become;
+  asks T6 `driveTo?`). Queued (followup puts each at the top: N18, N17, N16 run in that order).
 - **INVENT 2026-12-17 (3rd round)**: specs T2-N13 Petrify (F6, statues in 4 materials, shatter, Midas car), T2-N14
   Pocket planets (radial gravity via `CONFIG.physics.gravityOff` in my Physics hook + per-body impulses, shares a
   `suspendEarth` extracted from flatworld, CameraRig `setUpFrame`), T2-N15 Sky roads (done 2026-12-17). Queued:
