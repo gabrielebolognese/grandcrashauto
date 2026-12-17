@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1047 · 2026-12-17
+Endpoint version: 1048 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1228,6 +1228,13 @@ night.
   pipe anywhere and it BURSTS: the burst races along the pipe both ways, a jet of steam every 12 m, until a valve
   post holds. Wells blow out as steam geysers, towers crack and sink into themselves in dust and steam, the hall
   squashes and burns.
+- **Rim observatory**: on the crater lip at the low breach (where `volcano go rim` drops you): a lava-viewing deck
+  cantilevered over the crater (red railings, warning lamps) beside a small observatory with a white dome and an
+  antenna. Hit it hard (or blow the summit) and it **tips over the lip and plunges into the lava lake** with a fiery
+  splash.
+- **Dirty thunderstorm**: at night, in storms, or while a volcano rumbles, violet-white bolts crawl through its ash
+  plume and now and then strike down onto the flank (flash, shake, thunder). Steam hisses out of the fissures around
+  you.
 - Hooks for other features: `ctx.features.volcanoes` (near / get / setState / sectors / ventPoints / fallLines /
   blowApart / lavaSurfaceAt / addLavaSurface / claim / release). E07 lava flows publish their surface here, so B09's
   contact rules burn what drives into fresh flows too.
@@ -1251,12 +1258,15 @@ Commands:
   `volcano.river` Lava river · `volcano.fissure` Glowing fissure · `volcano.geothermal` <name> Geothermal.
 - `gca.json().features.volcanoes`: biomeNear, nearest {id, name, state, blown, km, peakY, rimY, lavaY}, craterEnters,
   lava {providers, claimed, carHeat, planeHeat, bodies, lastContact}, plumes, fissures {open, opened},
-  geothermal {site, towers, segments, burst, hall}, summit [{id, t, sliding}].
+  geothermal {site, towers, segments, burst, hall}, observatory {built, falling, falls}, ashBolts,
+  summit [{id, t, sliding}].
 
 Filmable scenes:
 - **Crater dive**: `time 21:00; volcano go air; fly jumbo agl 900 speed 200 target crater in 12; cam director; wait 30`.
 - **Blow the top**: `time 19:30; volcano go air; volcano blow; wait 40`.
 - **Fissure curtain**: `time 22:00; fissure; wait 2; cam director; wait 18`.
+- **Observatory into the lava**: `time 21:30; volcano go rim; wait 3; cam director` then fire a missile at the
+  deck (or `volcano blow`).
 - **Steam chain**: `time 18:30; geothermal go; wait 4; geothermal burst; wait 12`.
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, sinks and blows up 3 s later.
@@ -13749,6 +13759,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1048 · 2026-12-17:** Each volcano's crater lip now has a lava-viewing deck and observatory that tips over and plunges into the lava lake when hit; at night violet lightning crawls through the ash plumes and steam hisses from the fissures. Try `time 22:00; volcano go rim`, then shoot the deck.
 
 - **v1047 · 2026-12-17:** God menu ▸ World ▸ Human Tide (or `tide 20000 toward tallest`): a flood of people pours from the crosshair, fills the streets, piles against walls, climbs towers (windows burst) until they topple; drive through it for a bow wave of ragdolls, blast craters into it, Lead / Pyramid / Drain, walk onto a pile to crowd-surf.
 

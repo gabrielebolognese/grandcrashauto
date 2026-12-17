@@ -350,6 +350,23 @@ export class AshPlumes {
     this.aQ.needsUpdate = true;
   }
 
+  /**
+   * A random live puff high enough in a smoking column (≥ minUp m above its vent), LOCAL into out; false when none.
+   * The dirty thunderstorm picks its bolt ends here.
+   */
+  randomPuff(out: THREE.Vector3, minUp = 250): boolean {
+    const off = this.ctx.origin.offset;
+    for (let tries = 0; tries < 8; tries++) {
+      const i = Math.floor(Math.random() * N);
+      if (!this.alive[i]) continue;
+      const s = this.slots[(i / PER) | 0];
+      if (!s.isle || !s.want || this.py[i] - s.ventY < minUp) continue;
+      out.set(this.px[i] - off.x, this.py[i], this.pz[i] - off.z);
+      return true;
+    }
+    return false;
+  }
+
   /** Which volcanoes smoke now (gca state). */
   info2(): { plumes: string[]; puffs: number } {
     return { plumes: this.slots.filter((s) => s.isle && s.want).map((s) => s.isle!.name), puffs: this.live };

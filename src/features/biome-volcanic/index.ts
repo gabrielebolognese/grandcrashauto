@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
@@ -24,6 +25,7 @@ import { FissureCurtains } from './fissures';
 import { GeothermalPlant } from './geothermal';
 import { LavaContact, type LavaProvider, type LavaStats } from './lava';
 import { AshPlumes } from './plumes';
+import { RimObservatory } from './rim';
 import { SummitSlabs } from './summit';
 import { VolcanoRegistry, volcanicAt, type VolcanoRecord } from './volcanoes';
 
@@ -95,6 +97,10 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   readonly summit: SummitSlabs;
   fissures: FissureCurtains | null = null;
   readonly geo: GeothermalPlant;
+  readonly rim: RimObservatory;
+  private steamT = 0;
+  private boltT = 6;
+  bolts = 0;
   /** a fissure to tear open after a teleport (s left, length) */
   private pendingFissure: { t: number; len: number } | null = null;
   /** registered volcanoes within 15 km of the focus (2 Hz) */
@@ -120,6 +126,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.lava = new LavaContact(ctx);
     this.summit = new SummitSlabs(ctx);
     this.geo = new GeothermalPlant(ctx, this.registry);
+    this.rim = new RimObservatory(ctx);
   }
 
   init(): void {
@@ -128,6 +135,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.fissures = new FissureCurtains(ctx, this.lava);
     this.summit.warm();
     this.geo.warm();
+    this.rim.warm();
     this.unsubs.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
@@ -296,15 +304,73 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.summit.update(dt);
     this.fissures?.update(dt);
     try {
-      this.geo.update(dt, this.nearList[0] ?? null, fx, fz);
+      const n0 = this.nearList[0] ?? null;
+      this.geo.update(dt, n0, fx, fz);
+      this.rim.update(dt, n0, n0 ? (this.registry.entry(n0.id)?.site.breach ?? 0) : 0, fx, fz);
+      this.ambient(dt, fx, fz);
     } catch (err) {
-      reportError('[volcanoes] geothermal failed', err);
+      reportError('[volcanoes] structures failed', err);
     }
     if (this.pendingFissure && (this.pendingFissure.t -= ctx.engine.realDt) <= 0) {
       const len = this.pendingFissure.len;
       this.pendingFissure = null;
       ctx.events.emit('toast', { text: this.openFissure(len), ms: 2400 });
     }
+  }
+
+  /**
+   * Life in the land: steam hissing out of the fissures around you (2 Hz, 3 probes), and the DIRTY THUNDERSTORM: at
+   * night (or in storm weather) violet-white bolts crawl through the ash plume of a smoking volcano within 25 km, now
+   * and then one strikes down onto its flank (E03 `ashBolt`: flash, shake, thunder).
+   */
+  private ambient(dt: number, fx: number, fz: number): void {
+    const ctx = this.ctx;
+    if (dt <= 0) return;
+    this.steamT -= dt;
+    if (this.biomeNear && this.steamT <= 0 && ctx.fx.steam) {
+      this.steamT = 0.5;
+      const n = noiseFor(CONFIG.game.seed);
+      const off = ctx.origin.offset;
+      for (let k = 0; k < 3; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 30 + Math.random() * 260;
+        const x = fx + Math.cos(a) * r;
+        const z = fz + Math.sin(a) * r;
+        const F = fissureAt(n, x, z);
+        if (F.w < 0.4 || F.d > 12) continue;
+        const g = ctx.world.groundHeightAt(x - off.x, z - off.z);
+        if (!Number.isFinite(g)) continue;
+        _p.set(x - off.x, g + 1.5, z - off.z);
+        ctx.fx.steam(_p, 2.5 + Math.random() * 2);
+      }
+    }
+    // the dirty thunderstorm
+    const P = this.plumes;
+    const S = ctx.features.stormstrike;
+    const v = this.nearList[0];
+    if (!P || !S?.ashBolt || !v) return;
+    const night = GLOBAL_UNIFORMS.uNight.value;
+    const storm = ctx.env.weather?.storm ?? 0;
+    const busy = v.state === 'rumbling' || v.state === 'erupting' ? 2.5 : 1;
+    if (night < 0.45 && storm < 0.3 && busy < 2) return;
+    this.boltT -= dt * busy;
+    if (this.boltT > 0) return;
+    this.boltT = 7 + Math.random() * 14;
+    const h = this.hereAbs();
+    if ((v.ax - h.x) ** 2 + (v.az - h.z) ** 2 > 25000 * 25000) return;
+    if (!P.randomPuff(_p, 300) || !P.randomPuff(_q, 150)) return;
+    let ground = false;
+    if (Math.random() < 0.22) {
+      // down onto the flank below the column
+      const off = ctx.origin.offset;
+      const a = Math.random() * Math.PI * 2;
+      const d = v.craterR * (1.6 + Math.random() * 3);
+      const x = v.ax + Math.cos(a) * d;
+      const z = v.az + Math.sin(a) * d;
+      _q.set(x - off.x, ctx.world.groundHeightAt(x - off.x, z - off.z), z - off.z);
+      ground = true;
+    }
+    if (S.ashBolt(_p, _q, ground, ground ? 1.4 : 0.9)) this.bolts++;
   }
 
   /** Tear the nearest fissure (≤ 1.5 km from you) open. */
@@ -512,6 +578,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.summit.clear();
     this.fissures?.clear();
     this.geo.restore();
+    this.rim.restore();
     this.lava.clear();
     this.belowId = '';
     this.nearT = 0;
@@ -531,6 +598,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       plumes: this.plumes?.info2() ?? null,
       fissures: { open: this.fissures?.curtains.length ?? 0, opened: this.fissures?.opened ?? 0 },
       geothermal: this.geo.stats(),
+      observatory: this.rim.stats(),
+      ashBolts: this.bolts,
       summit: this.summit.runs.map((r) => ({ id: r.id, t: Math.round(r.t), sliding: r.slabs.filter((s) => !s.done).length })),
     };
   }
@@ -545,6 +614,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.fissures?.dispose();
     this.fissures = null;
     this.geo.drop();
+    this.rim.drop();
   }
 }
 
