@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1029 · 2026-12-17
+Endpoint version: 1030 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9888,6 +9888,56 @@ Filmable scenes:
 - `pinball go; pinball cam table; pinball multiball; wait 8; pinball tilt; wait 12` (the table slides into the valley)
 - `pinball go; wait 2; pinball cam table; pinball shot loop; wait 5; pinball shot left; wait 8` (loop-the-loop + wire ramp ride)
 
+### T6-N07 · Sever (sever)
+
+A planar cutter for the whole world. Anything big and solid is cut along a plane: a white-hot line runs across the
+glass, every window on it pops, sparks rain down the facade, then nothing: the tower stands. After a beat (0.8–1.4 s,
+longer for bigger tops) the part above the cut becomes ONE rigid body with the exact cut shape and slides down the cut
+face (real physics, friction tan 12°): flat cuts (< 12°) stay put until something pushes them (rockets nudge a resting
+top off), 15–25° slide slowly then tip, 45° drops like a guillotine. It falls into the street in one piece and crushes
+what it lands on (D01 crush, dust ring, shockwave, rubble, neighbours hit; a falling top that grazes the building
+across the road takes it down). The cut faces are polished hot metal: white → orange → dull concrete grey over 8 s,
+mirror-smooth while hot (they reflect the sky). A second into the slide thin slabs peel off the cut face and clatter
+down. Cars (yours too: front half keeps you), D03 columns / chimneys / pylons / bridge spans (the block above the cut
+falls the slope's way), trees, trains, ships, props (a beam hit at the crossing) cut too.
+
+- **Sever wire** (weapon wheel ▸ Sever wire, hosts foot / hero / car / truck / heli / plane / jet / ship):
+  FIRE (left mouse / J / pad FIRE / phone FIRE) = quick cut through the crosshair, tilted 18° falling away from you
+  (a faint guide line shows it); hold ALT (right mouse / I / pad ALT / phone ALT) = DRAW: the plane goes through the
+  aim point at the press and follows the aim until release (it contains both aim rays, so a flick draws a slant),
+  mouse wheel while drawing tilts it ±60° (6° steps, shown on the chip); a plane disc previews it.
+- **Wire Saw** (Become ▸ Machines ▸ Wire Saw, mode `saw`; Spawn ▸ Machines ▸ Wire Saw): two orange 40 m lattice
+  masts on crawler tracks joined by a glowing diamond wire. You drive the left mast (W / S, A / D pivot-steer,
+  18 km/h, Shift OVERDRIVE ×2), Space / Ctrl move the wire 2–38 m (2 m/s; phone ▲ WIRE / ▼ WIRE / ⚡ OVERDRIVE,
+  pad UP / DOWN / BOOST); the right mast parks itself on the far side of whatever the wire meets (≤ 160 m) and slides
+  along. Drive past a tower: the wire saws in (sparks both faces, glass pops, the machine slows), and when it leaves the
+  far side the swept plane is cut (at least 14° toward where you drove: the top slides off that way). Drive a straight
+  line through a block: every building taller than the wire loses its top. Cars, trees, columns and props on the
+  wire's line are cut as it passes. C cycles chase / wire close-up / opposite side / overhead. F = out.
+- **Horizon cut** (god menu ▸ World ▸ Sever ▸ Cut the skyline at 40 / 80 / 120 m): a 4 km wire strung across the view
+  sweeps forward 1.5 km in 3 s (letterbox + slow-mo): every tower taller than the line lights up along it, windows pop
+  in sequence, and when the wire is through, all the tops slide off at once, each its own way (14–30° seeded slopes).
+- Budgets: 12 severed tops alive (phone 4; older settled ones become rubble), ≤ 48 hull colliders per top, 2 draw calls
+  for every cut piece (one instanced facade with a per-instance discard plane + one cap mesh) + the guide / wire.
+
+Commands:
+- `sever at <place|here|ahead|nearest> [height <m>] [tilt <deg>] [yaw <deg>]`: cut the best building there (tall ones
+  first) at `height` m above its base (default half its height), sloped `tilt`° (default 20) falling toward `yaw`
+  (default away from the camera). `sever at nearest tilt 45` = guillotine.
+- `sever skyline <height>` (alias `horizon`): the horizon cut ahead of the camera.
+- `sever me`: cut your own car in half (car mode).
+- `sever saw [here]` (become the Wire Saw) · `sever saw gas <-1..1>` · `sever saw steer <-1..1>` · `sever saw stop` ·
+  `sever wire <m>` / `sever saw wire <m>` · `sever saw cam chase|wire|opposite|overhead` · `sever saw exit` ·
+  `sever saw status`.
+- `sever weapon` (select the Sever wire) · `sever heal` (every cut building whole again) · `sever status`.
+- `gca.json().features.sever = { pieces, sliding, cuts, severed, lastMass (t), saw: { wire, speed } | null }`.
+- Events: `sever.cut`, `sever.slide`, `sever.fall` (also `collapse.fall` / `collapse.impact` kind 'sever' for audio).
+
+Filmable scenes:
+- The guillotine: `teleport downtown; wait 2; sever at nearest height 60 tilt 20; wait 8`.
+- The skyline: `teleport downtown; wait 2; sever skyline 80; wait 12`.
+- The saw: `teleport downtown; wait 2; sever saw; sever wire 30; sever saw gas 1; sever saw cam opposite; wait 25`.
+
 ### T6-N08 · Mole (mole)
 
 A 14 m tunnel-boring machine you drive UNDER the world (original design): a rotating yellow-and-orange cutter head
@@ -13360,6 +13410,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1030 · 2026-12-17:** New Sever wire (weapon wheel): FIRE cuts a tower along a slanted plane, the top holds a beat then slides off and falls; hold ALT to draw your own cut. Also God menu ▸ World ▸ Sever ▸ Cut the skyline, and Become ▸ Machines ▸ Wire Saw. Try: sever at nearest tilt 45
 
 - **v1029 · 2026-12-17:** Crowds film the Maelstrom from outside the wall; a teleport lets the storm go.
 
