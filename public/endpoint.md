@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1192 · 2026-12-17
+Endpoint version: 1193 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15575,6 +15575,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1193 · 2026-12-17:** Integration health check: desktop and phone boot, drive, explode and reset with no errors; endpoint and command docs coherent. Nothing new to try.
 
 - **v1192 · 2026-12-17:** With Clingtread (M) on, every towed car grips walls too: drive up a tower and your whole chain follows (letting go drops it). Hard hits now rupture tanks; box trucks, campers and ice-cream vans burst into fireballs with burning fuel rivers that set their neighbours off (try 'whiplash ignite'); smoother towing, and God ▸ Chaos ▸ Whiplash ▸ Chain feel stable / whip / wild.
 
