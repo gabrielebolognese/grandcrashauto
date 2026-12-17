@@ -27,6 +27,20 @@ export const WORKSCFG = defineFeatureConfig('works', {
   /** gap jump assist: minimum speed (m/s) and cone half-angle (deg) */
   assistV: 25,
   assistCone: 16,
+  /** N06-b run-up: lateral alignment over the last approachM before the lip (rate 1/s) */
+  approachM: 160,
+  alignRate: 2.2,
+  /** N06-b flight (R05 aim assist): target metres onto the far deck, lip kick cap (m/s), max horizontal homing and
+   *  upward help (m/s²), slow-mo over the middle of the gap (scale, real s) */
+  gapLand: 18,
+  gapKick: 12,
+  gapHoming: 8,
+  gapLift: 7,
+  gapSlow: 0.4,
+  gapSlowS: 0.9,
+  /** N06-b: outran the unzip off a mid-air end: slow-mo scale, real s */
+  outranSlow: 0.35,
+  outranSlowS: 1.3,
   /** slow-mo when the unzip front comes within one span of the car: scale, seconds (real) */
   slowmo: 0.5,
   slowmoS: 1,

@@ -5,6 +5,9 @@ import type { TaskHandle } from '../../core/Tasks';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { HudButtonHandle } from '../../game/contracts';
+import type { FeatureSave } from '../../core/Save';
+import { homingAccel } from '../stunts/gen';
+import { CONFIG } from '../../config';
 import type { Highways } from '../../highway/Highways';
 import { isMinor } from '../../highway/net/lattice';
 import type { EdgeRoute } from '../../highway/net/route';
@@ -63,10 +66,29 @@ interface Unzip {
   outran: boolean;
   pend: { seg: number; t: number }[];
   dustT: number;
+  /** along (m) where the unzip started (the deck length outran) */
+  from: number;
+}
+
+/** N06-b: the gap jump in flight. Target = `tgtA` m along the axis (on the far deck); everything else re-derived. */
+interface GapFlight {
+  rec: WorksRec;
+  t: number;
+  lipA: number;
+  farA: number;
+  tgtA: number;
+  slow: boolean;
 }
 
 const _f = { x: 0, z: 0 };
 const _pr = { along: 0, lat: 0, k: 0, y: 0 };
+/** fixed-step temps (the gap jump) */
+const _pf = { along: 0, lat: 0, k: 0, y: 0 };
+const _fp = { x: 0, y: 0, z: 0 };
+const _fv = { x: 0, y: 0, z: 0 };
+const _lvel = { x: 0, y: 0, z: 0 };
+const _imp = { x: 0, y: 0, z: 0 };
+const _hom = { x: 0, z: 0 };
 const _pt = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3(0, 1, 0);
@@ -103,8 +125,13 @@ export class WorksSystem implements FeatureSystem {
   private onDeck: WorksRec | null = null;
   private deckSpeed = 0;
   private assistToast = false;
+  /** N06-b: the gap jump in flight (R05 aim assist onto the far deck), the lip-crossing tracker */
+  gapFlight: GapFlight | null = null;
+  private lipRec: WorksRec | null = null;
+  private lipAlong = NaN;
+  private save: FeatureSave<{ bestMargin: number; outran: number; gaps: number; longestGap: number }> | null = null;
   pendingGo: { id: string; what: string; until: number } | null = null;
-  readonly stats = { sites: 0, near: 0, built: 0, fallen: 0, laid: 0, girders: 0, unzips: 0 };
+  readonly stats = { sites: 0, near: 0, built: 0, fallen: 0, laid: 0, girders: 0, unzips: 0, outran: 0, gaps: 0, bestMargin: 0, longestGap: 0 };
   readonly sound: WorksSound;
   private sparkT = 0;
   /** girders drawn on girder carriers (fleet `girdercarrier`: spawned ones + the one you drive) */
@@ -144,6 +171,14 @@ export class WorksSystem implements FeatureSystem {
 
   init(): void {
     this.kit = worksKit(this.ctx);
+    try {
+      this.save = this.ctx.save.feature(NAME, { bestMargin: 0, outran: 0, gaps: 0, longestGap: 0 });
+      const d = this.save.data;
+      this.stats.bestMargin = d.bestMargin;
+      this.stats.longestGap = d.longestGap;
+    } catch (err) {
+      reportError('[works] save failed', err);
+    }
     // the girder carrier joins V01's fleet: Spawn ▸ Girder carrier, Become fleet.girdercarrier
     try {
       this.ctx.fleet?.registerDef(CARRIER_DEF);
@@ -682,41 +717,146 @@ export class WorksSystem implements FeatureSystem {
     return k >= f && k < g.k1;
   }
 
+  /** Run-up to the gap (per frame): lines the car up with the axis over the last `approachM` before the lip. */
   private gapAssist(r: WorksRec, s: Site, ch: NonNullable<GameContext['vehicle']>['chassis'], vx: number, vy: number, vz: number, speed: number, dt: number): void {
+    if (this.gapFlight || !ch) return;
     const g = r.w.gap!;
     const f = frontOf(r.w, r.built);
     if (f >= g.k1) return; // closed
-    const a0 = s.alongOf(f), a1 = s.alongOf(g.k1);
+    const a0 = s.alongOf(f);
     const along = _pr.along;
-    if (along < a0 - 2 || along > a1 + 4) return;
+    if (along < a0 - WORKSCFG.approachM || along > a0) return;
     if (speed < WORKSCFG.assistV) return;
     // heading within the cone of the axis
     s.pointAt(along, _pt);
     const c = (vx * _pt.dx + vz * _pt.dz) / (speed || 1);
     if (c < Math.cos((WORKSCFG.assistCone * Math.PI) / 180)) return;
-    const f0 = this.ctx.control?.active?.focus;
-    if (!f0) return;
-    // aim 18 m onto the far deck
-    s.pointAt(a1 + 18, _pt);
-    const D = a1 + 18 - along;
-    const vh = vx * _pt.dx + vz * _pt.dz;
-    if (vh < 5) return;
-    const t = D / vh;
-    const ty = _pt.y + 0.6;
-    const need = (ty - f0.y + 0.5 * 9.81 * t * t) / t;
-    const k = Math.min(1, 2.5 * dt);
-    const nvy = vy + (need - vy) * k;
-    // pull toward the axis
-    const latV = -_pr.lat / Math.max(0.4, t);
+    // pull toward the axis (lateral velocity only: the throttle stays yours)
+    const k = Math.min(1, WORKSCFG.alignRate * dt);
+    const latV = -_pr.lat / Math.max(0.6, (a0 - along) / speed);
     const rx = -_pt.dz, rz = _pt.dx;
-    const curLat = vx * rx + vz * rz;
-    const dl = (latV - curLat) * k;
-    if (ch) ch.setLinvel({ x: vx + rx * dl, y: nvy, z: vz + rz * dl }, true);
+    const dl = (latV - (vx * rx + vz * rz)) * k;
+    _lvel.x = vx + rx * dl;
+    _lvel.y = vy;
+    _lvel.z = vz + rz * dl;
+    ch.setLinvel(_lvel, true);
     if (!this.assistToast) {
       this.assistToast = true;
-      this.ctx.events.emit('toast', { text: `🛬 THE GAP · ${Math.round(g.len)} m`, ms: 1600 });
+      this.ctx.events.emit('toast', { text: `🛬 THE GAP · ${Math.round(g.len)} m · hold it straight`, ms: 1600 });
       window.setTimeout(() => (this.assistToast = false), 6000);
     }
+  }
+
+  // ───────────────────────────── the gap jump (fixed step) ─────────────────────────────
+  /** N06-b: the lip launch (one ballistic kick) and the flight: R05's aim assist (stunts/gen `homingAccel`) onto
+   *  the far deck, upward help only when the arc falls short, slow-mo over the middle of the gap, then the verdict. */
+  fixedUpdate(dt: number): void {
+    const ctx = this.ctx;
+    const ch = ctx.game.state === 'driving' && ctx.game.mode === 'car' && ctx.vehicle?.active && !ctx.vehicle.state.exploded ? ctx.vehicle.chassis : null;
+    if (!ch) {
+      this.gapFlight = null;
+      this.lipRec = null;
+      return;
+    }
+    const p = ch.translation(_fp as never) as unknown as { x: number; y: number; z: number };
+    const px = p.x, py = p.y, pz = p.z;
+    const v = ch.linvel(_fv as never) as unknown as { x: number; y: number; z: number };
+    const vx = v.x, vy = v.y, vz = v.z;
+    if (this.gapFlight) {
+      this.stepGap(ch, px, py, pz, vx, vy, vz, dt);
+      return;
+    }
+    const r = this.onDeck, s = r?.site;
+    if (!r || !s?.ready || !r.w.gap || frontOf(r.w, r.built) >= r.w.gap.k1 || !s.project(px, pz, _pf)) {
+      this.lipRec = null;
+      return;
+    }
+    const a0 = s.alongOf(frontOf(r.w, r.built));
+    const prev = this.lipRec === r ? this.lipAlong : NaN;
+    this.lipRec = r;
+    this.lipAlong = _pf.along;
+    if (!(prev < a0 && _pf.along >= a0)) return;
+    if (Math.abs(_pf.lat) > SPAN.width / 2 + 1.5 || py < _pf.y - 3) return;
+    const speed = len2(vx, vz);
+    if (speed < WORKSCFG.assistV) return;
+    s.pointAt(_pf.along, _pt);
+    const vh = vx * _pt.dx + vz * _pt.dz;
+    if (vh < speed * Math.cos((WORKSCFG.assistCone * Math.PI) / 180)) return;
+    // launch: one kick so the ballistic arc reaches the target height (capped: a slow car still falls short)
+    const farA = s.alongOf(r.w.gap.k1), tgtA = farA + WORKSCFG.gapLand;
+    s.pointAt(tgtA, _pt);
+    const ty = _pt.y + s.root.position.y + 0.6;
+    const t = (tgtA - _pf.along) / vh;
+    const G = Math.abs(CONFIG.physics.gravity);
+    const need = (ty - py + 0.5 * G * t * t) / t;
+    _lvel.x = vx;
+    _lvel.y = Math.min(Math.max(vy, need), vy + WORKSCFG.gapKick);
+    _lvel.z = vz;
+    ch.setLinvel(_lvel, true);
+    this.gapFlight = { rec: r, t: 0, lipA: a0, farA, tgtA, slow: false };
+    this.lipRec = null;
+    ctx.events.emit('vibrate', { pattern: [25] });
+  }
+
+  private stepGap(ch: NonNullable<GameContext['vehicle']['chassis']>, px: number, py: number, pz: number, vx: number, vy: number, vz: number, dt: number): void {
+    const ctx = this.ctx;
+    const f = this.gapFlight!;
+    const s = f.rec.site;
+    f.t += dt;
+    const on = !!s?.ready && s.project(px, pz, _pf);
+    if (!on || (f.t > 0.4 && !ctx.vehicle.state.airborne) || f.t > 10) {
+      this.judgeGap(f, px, py, pz, on);
+      this.gapFlight = null;
+      return;
+    }
+    const rp = s!.root.position;
+    const G = Math.abs(CONFIG.physics.gravity);
+    s!.pointAt(_pf.along, _pt);
+    const vh = Math.max(3, vx * _pt.dx + vz * _pt.dz);
+    if (!f.slow && _pf.along >= (f.lipA + f.farA) * 0.5) {
+      // the hang time over the middle of the gap
+      f.slow = true;
+      this.slowT = WORKSCFG.gapSlowS;
+      ctx.game.holdTimeScale(NAME, Math.max(0.05, WORKSCFG.gapSlow));
+    }
+    if (_pf.along >= f.farA + 2) return; // over the far deck: let it land
+    s!.pointAt(f.tgtA, _pt);
+    const ty = _pt.y + rp.y + 0.6;
+    // R05 aim assist onto the axis at the predicted landing station (never brakes a long jump: aim = max(target, landing))
+    const tF = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, py - ty)))) / G;
+    const aimA = Math.max(f.tgtA, _pf.along + vh * Math.max(0, tF));
+    s!.pointAt(aimA, _pt);
+    homingAccel(px, py, pz, vx, vy, vz, _pt.x + rp.x, ty, _pt.z + rp.z, G, WORKSCFG.gapHoming, _hom);
+    // upward help only while the arc would fall short of the far deck's height
+    const tRem = Math.max(0.3, (f.tgtA - _pf.along) / vh);
+    const needVy = (ty - py + 0.5 * G * tRem * tRem) / tRem;
+    const ay = Math.max(0, Math.min(WORKSCFG.gapLift, (needVy - vy) / tRem));
+    const m = ch.mass();
+    _imp.x = _hom.x * m * dt;
+    _imp.y = ay * m * dt;
+    _imp.z = _hom.z * m * dt;
+    ch.applyImpulse(_imp, true);
+  }
+
+  private judgeGap(f: GapFlight, px: number, py: number, pz: number, on: boolean): void {
+    const ctx = this.ctx;
+    const r = f.rec, s = r.site;
+    if (!s?.ready) return;
+    if (!on && !s.project(px, pz, _pf)) return;
+    const len = f.farA - f.lipA;
+    const ok = _pf.along >= f.farA - 1 && Math.abs(_pf.lat) < SPAN.width / 2 + 1.5 && Math.abs(py - _pf.y) < 4 && spanBuilt(r.w, _pf.k, r.built);
+    if (ok) {
+      this.stats.gaps++;
+      const best = len > this.stats.longestGap + 0.5;
+      if (best) this.stats.longestGap = Math.round(len);
+      this.save?.update((d) => {
+        d.gaps++;
+        if (best) d.longestGap = Math.round(len);
+      });
+      ctx.events.emit('stunt', { kind: 'gapJump', airTime: f.t, distance: len });
+      ctx.events.emit('toast', { text: `🛬 CLEARED THE GAP · ${Math.round(len)} m · ${f.t.toFixed(1)} s${best ? ' · NEW LONGEST' : ''}`, ms: 2600 });
+      ctx.events.emit('vibrate', { pattern: [30, 40, 90] });
+    } else if (py < _pf.y - 6 && _pf.along < f.farA) ctx.events.emit('toast', { text: `📉 THE GAP WINS · ${Math.round(_pf.y - py)} m down`, ms: 2000 });
   }
 
   // ───────────────────────────── the unzip ─────────────────────────────
@@ -734,7 +874,7 @@ export class WorksSystem implements FeatureSystem {
     } else k0 = Math.max(0, r.w.r0 - 2);
     if (fromPier) k0 = Math.max(0, r.w.r0 - 1);
     if (k0 >= f) return 'error: no deck left to unzip';
-    this.unzip = { rec: r, k: k0, kEnd: f - 1, t: 0, next: 0, speed: Math.max(5, speed), front: s.alongOf(k0), slowDone: false, outran: false, pend: [], dustT: 0 };
+    this.unzip = { rec: r, k: k0, kEnd: f - 1, t: 0, next: 0, speed: Math.max(5, speed), front: s.alongOf(k0), slowDone: false, outran: false, pend: [], dustT: 0, from: s.alongOf(k0) };
     this.stats.unzips++;
     const ctx = this.ctx;
     _v.copy(fo ?? ctx.engine.camera.position);
@@ -816,7 +956,22 @@ export class WorksSystem implements FeatureSystem {
       if (!u.outran && _pr.along > endA - 6 && gap > 0) {
         u.outran = true;
         ctx.events.emit('works.outran', { site: r.w.id, margin: gap });
-        ctx.events.emit('toast', { text: `🏁 OUTRAN THE COLLAPSE · ${gap.toFixed(1)} s to spare`, ms: 2600 });
+        // N06-b: a scored stunt (HUD pop-up "Outran the collapse!", director / replay / audio listeners)
+        const dist = Math.max(0, endA - u.from);
+        const best = gap > this.stats.bestMargin + 0.05;
+        this.stats.outran++;
+        if (best) this.stats.bestMargin = Math.round(gap * 10) / 10;
+        this.save?.update((d) => {
+          d.outran++;
+          if (best) d.bestMargin = Math.round(gap * 10) / 10;
+        });
+        ctx.events.emit('stunt', { kind: 'outran', airTime: gap, distance: dist });
+        ctx.events.emit('toast', { text: `🏁 OUTRAN THE COLLAPSE · ${gap.toFixed(1)} s to spare · ${Math.round(dist)} m${best ? ' · NEW BEST' : ''}`, ms: 2600 });
+        // the end of a mid-air deck: hang there a beat (a gap site's flight has its own slow-mo)
+        if (!r.w.gap) {
+          this.slowT = WORKSCFG.outranSlowS;
+          ctx.game.holdTimeScale(NAME, Math.max(0.05, WORKSCFG.outranSlow));
+        }
         ctx.events.emit('bigMoment', { position: new THREE.Vector3(fo.x, fo.y, fo.z), score: 2.8, kind: 'jump', radius: 40, predictedAt: 0.5 });
       }
     }

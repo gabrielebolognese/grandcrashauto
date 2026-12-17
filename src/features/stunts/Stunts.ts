@@ -17,7 +17,7 @@ import { defineFeatureConfig, type FeatureSystem } from '../../game/features';
 import type { Highways } from '../../highway/Highways';
 import type { StuntPark } from '../../highway/net/features';
 import { sitesInRect, structureType } from '../structures/lattice';
-import { AIM, LAYOUT, corkAt, rampP, solveAimed, solveAimedGen, type AimTarget, type AimedRamp } from './gen';
+import { AIM, LAYOUT, corkAt, homingAccel, rampP, solveAimed, solveAimedGen, type AimTarget, type AimedRamp } from './gen';
 import { CHARGES, buildAimRampGeo, buildParkGeo, buildRunGeo, type AimRampGeo, type ParkGeo, type TriSpec } from './geo';
 import { len2 } from '../../core/math';
 
@@ -107,6 +107,7 @@ interface Charge {
 }
 
 const g0 = () => Math.abs(CONFIG.physics.gravity);
+const _hom = { x: 0, z: 0 };
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -766,16 +767,8 @@ export class StuntsSystem implements FeatureSystem, StuntsApi {
     }
     const gliding = !!this.ctx.vehicle.state.airborne3?.gliding;
     const gEff = gliding ? g * 0.2 : g;
-    const h = Math.max(0, ay - T.ay);
-    const tF = Math.max(0.6, (vy + Math.sqrt(Math.max(0, vy * vy + 2 * gEff * h))) / gEff);
-    const ex = T.ax - (ax + vx * tF), ez = T.az - (az + vz * tF);
-    let axx = (2 * ex) / (tF * tF), azz = (2 * ez) / (tF * tF);
-    const a = len2(axx, azz), aMax = STUNTS.homing;
-    if (a > aMax) {
-      axx *= aMax / a;
-      azz *= aMax / a;
-    }
-    this.imp.set(axx * m * dt, 0, azz * m * dt);
+    homingAccel(ax, ay, az, vx, vy, vz, T.ax, T.ay, T.az, gEff, STUNTS.homing, _hom);
+    this.imp.set(_hom.x * m * dt, 0, _hom.z * m * dt);
     body.applyImpulse(this.imp, true);
   }
 

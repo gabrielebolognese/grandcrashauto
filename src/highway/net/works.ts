@@ -1,4 +1,5 @@
 import { CONFIG } from '../../config';
+import type { CorridorSegment } from '../../core/genTypes';
 import { Rng, hash32, hashString } from '../../core/rng';
 import { insideAirportPad } from '../../features/airports/gen';
 import { len2 } from '../../core/math';
@@ -404,4 +405,39 @@ function build(r: EdgeRoute): WorksSite | null {
     foot0: s[0], foot1: pattern === 'B' ? s[N] : NaN,
   };
   return site;
+}
+
+// ───────────────────────────── terrain corridors (N06-b) ─────────────────────────────
+/** clearance strip half width beyond the deck edge (m) and the girder-yard pad half sizes */
+const RAMP_MARGIN = 2;
+const YARD_HALF_L = 25;
+const YARD_HALF_W = 13;
+
+/**
+ * T5-N06-b · corridor strips of a works site for corridorsInRect (PURE, ABSOLUTE, worker-safe; reserved like
+ * `airportPadSegments`): the low access ramp(s) up to two piers past where they reach the sky deck as 'bridge'
+ * strips (natural ground, never above the deck top: no hill pokes through the ramp, no trees under it) and the girder
+ * yard as a level 'road' pad at its own height (gravel, no trees). The high viaduct keeps its trees and terrain.
+ */
+export function worksCorridorSegments(r: EdgeRoute, minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
+  if (!WORKS.on || isMinor(r.cls) || !worksRoll(r.desc.ref)) return;
+  const w = worksSiteOf(r);
+  if (!w || w.maxX < minX || w.minX > maxX || w.maxZ < minZ || w.minZ > maxZ) return;
+  const N = w.n - 1;
+  const hw = WORKS.width / 2 + RAMP_MARGIN;
+  // ya = deck top + 2.4: carve's bridge clamp keeps the ground ≤ deck − 0.1 (never touches the road formation at the foot)
+  const strip = (k0: number, k1: number) => {
+    for (let k = Math.max(0, k0); k < Math.min(N, k1); k++) {
+      const ax = w.x[k], az = w.z[k], bx = w.x[k + 1], bz = w.z[k + 1];
+      if (Math.max(ax, bx) + hw < minX || Math.min(ax, bx) - hw > maxX) continue;
+      if (Math.max(az, bz) + hw < minZ || Math.min(az, bz) - hw > maxZ) continue;
+      out.push({ ax, az, bx, bz, ya: w.y[k] + 2.4, yb: w.y[k + 1] + 2.4, halfWidth: hw, kind: 'bridge' });
+    }
+  };
+  strip(0, w.r0 + 2);
+  if (w.pattern === 'B') strip(N - w.r1 - 2, N);
+  const y = w.yard;
+  const fx = Math.sin(y.yaw) * YARD_HALF_L, fz = Math.cos(y.yaw) * YARD_HALF_L;
+  if (y.x + YARD_HALF_L + YARD_HALF_W >= minX && y.x - YARD_HALF_L - YARD_HALF_W <= maxX && y.z + YARD_HALF_L + YARD_HALF_W >= minZ && y.z - YARD_HALF_L - YARD_HALF_W <= maxZ)
+    out.push({ ax: y.x - fx, az: y.z - fz, bx: y.x + fx, bz: y.z + fz, ya: y.y, yb: y.y, halfWidth: YARD_HALF_W, kind: 'road' });
 }

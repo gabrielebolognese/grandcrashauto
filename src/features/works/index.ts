@@ -171,6 +171,7 @@ registerAgentState(NAME, () => {
       launcherPhase: sys.phaseName(r), d: Math.round(r.dist), ready: !!r.site?.ready, fallen: r.site?.fallen ?? 0,
     } : null,
     unzip: { on: !!u, front: u ? Math.round(u.front) : 0, outran: u?.outran ?? false },
+    gapFlight: sys.gapFlight ? Math.round(sys.gapFlight.t * 10) / 10 : 0,
     stats: { ...sys.stats },
   };
 });

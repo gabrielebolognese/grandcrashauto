@@ -9,6 +9,9 @@ const POPUPS: Record<string, { text: string; cls: string } | undefined> = {
   barrelRoll: { text: 'Barrel roll!', cls: 'coral' },
   airGlide: { text: 'Air glide', cls: 'aqua' },
   crashLanding: { text: 'Crash landing', cls: 'red' },
+  // T5 hook (T5-N06-b): Viaduct Works stunts (feature works emits them)
+  outran: { text: 'Outran the collapse!', cls: 'coral' },
+  gapJump: { text: 'Cleared the gap!', cls: 'mint' },
 };
 
 /**

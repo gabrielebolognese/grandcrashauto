@@ -289,3 +289,23 @@ export function solveAimed(T: AimTarget): AimedRamp[] {
     if (r.done) return r.value;
   }
 }
+
+/**
+ * R05 aim assist (shared with T5-N06's gap jump): the horizontal acceleration (m/s², capped at `aMax`) that moves the
+ * ballistic landing point of a body at (px, py, pz) with velocity (vx, vy, vz) onto the target (tx, ty, tz) under
+ * gravity g. Writes `out.x / out.z`, returns the predicted time of flight (s, ≥ 0.6).
+ */
+export function homingAccel(px: number, py: number, pz: number, vx: number, vy: number, vz: number, tx: number, ty: number, tz: number, g: number, aMax: number, out: { x: number; z: number }): number {
+  const h = Math.max(0, py - ty);
+  const tF = Math.max(0.6, (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * h))) / g);
+  const ex = tx - (px + vx * tF), ez = tz - (pz + vz * tF);
+  let ax = (2 * ex) / (tF * tF), az = (2 * ez) / (tF * tF);
+  const a = Math.sqrt(ax * ax + az * az);
+  if (a > aMax) {
+    ax *= aMax / a;
+    az *= aMax / a;
+  }
+  out.x = ax;
+  out.z = az;
+  return tF;
+}

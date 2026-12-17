@@ -1013,6 +1013,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `works-<id>-start|gap|launcher`, targets launcher / girder / works pier / launcher leg, god World ▸ Destruction +
     Roads, Codex T5-N06, state `features.works`, events `works.outran|spanLaid|girderDown` (no R05 `stunt` kind:
     the union is closed), endpoint `features/T5-N06.md`.
+- **T5-N06-b Viaduct Works polish**:
+  - `worksCorridorSegments(route, rect, out)` (works.ts, PURE) called per routed edge inside corridorsInRect (not on map
+    tiles > 24 km): the access ramp(s) up to r0+2 as 'bridge' strips with ya = deck top + 2.4 (carve keeps ground ≤ deck
+    − 0.1, never touches the road formation at the foot; scatter keeps off them) + the girder yard as a level 'road' pad.
+    Nothing new in warmRegion: the works site is derived from the route the loop already has (memo per route).
+  - Gap jump moved to `WorksSystem.fixedUpdate`: run-up = lateral alignment only (`approachM`, per frame, gapAssist);
+    lip crossing (prev along < a0 ≤ along, cone, speed) → ONE vertical kick (capped `gapKick`) → flight: R05's
+    `homingAccel` (exported from stunts/gen.ts, Stunts.aimStep uses it too) aimed at max(target, predicted landing) on
+    the axis (never brakes a long jump) + upward help only when short (`gapLift`), slow-mo at mid-gap, verdict on
+    landing (`stunt` gapJump / "THE GAP WINS").
+  - Core `stunt` kinds += 'outran' | 'gapJump' (events.ts, add-only; every listener tolerates unknown kinds), HUD pop-ups
+    via a marked hook in src/ui/hud/Stunts.ts POPUPS. Save `works` {bestMargin, outran, gaps, longestGap}; stats too.
 
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
@@ -1128,8 +1140,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
-- T5-N06 left: `worksCorridorSegments` (terrain / scatter clearing under the ramp), R05 aim-assist reuse + `stunt` 'outran' scoring,
-  tune by eye (pier heights, ramp grade, assist strength, cycle look). Untested in a browser (user rule).
+- T5-N06 left: tune by eye (pier heights, ramp grade, the gap assist numbers in CONFIG.features.works, cycle look). Untested
+  in a browser (user rule).
 - T5-N02 left (untested in a browser beyond one smoke boot that found the aState bug: user rule): tune the catapult /
   aim assist (`PARKING.jump`), slide friction and promotion by eye; the ramp grade is 3.6 % (spec said 7 %: two turns per
   3 floors at r 22 can't be steeper); the street ramp foot and lane are not joined to the nav / traffic graph (R04 cars

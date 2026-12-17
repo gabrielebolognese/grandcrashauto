@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 977 · 2026-12-17
+Endpoint version: 978 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9187,8 +9187,9 @@ Aliases: `megaport` / `megaports` / `terminal` = `ports`.
 45 m to the side of the old road. Its **access ramp peels off your carriageway** (a gap in the guardrail, a ROAD
 CLOSED gantry and a row of plastic barriers you smash through) and climbs at 6.5 % to the sky deck. Three patterns
 (seeded per edge): **A** one finished stretch that **ends in mid-air** (then pier caps, lone columns with starter
-bars, rebar cages), **B** two stretches built from both ends with **a 40–120 m gap between them** (the jump: an
-assisted landing on the far deck when you take it straight above ~90 km/h), **C** a long deck and a tail of lone
+bars, rebar cages), **B** two stretches built from both ends with **a 40–120 m gap between them** (the jump: take it straight above ~90 km/h and the R05 aim assist carries you: the run-up lines you up
+with the axis, the lip adds the lift the arc needs, the flight is guided onto the far deck, slow-motion over the
+middle of the gap, then "🛬 CLEARED THE GAP · 86 m" (a scored stunt) or "📉 THE GAP WINS"), **C** a long deck and a tail of lone
 piers into the fields. Every mid-air end has a 4° steel lip. Tower cranes stand at the next piers, mixer trucks and a
 pump below, floodlight towers on the deck (they glow at night), a girder yard of spare 900 t box girders by the ramp.
 
@@ -9203,8 +9204,9 @@ end of the caps (or when the gap is closed).
 lands. Shoot the **slings / trolleys** while a girder hangs: the 900 t girder falls toward the old road (F01 blast,
 70 m shockwave, a crater, traffic thrown). **The unzip**: the deck's tendons snap span after span behind you at 30 m/s
 (rifle-shot sparks, spans swinging down, dust): a ⚡ COLLAPSE chip counts how many seconds it is behind you, a
-slow-motion beat when it gets within one span, "🏁 OUTRAN THE COLLAPSE" when you reach the end of the deck alive (then
-launch off the lip). Blowing the first tall pier while you are on the deck starts the unzip by itself.
+slow-motion beat when it gets within one span, "🏁 OUTRAN THE COLLAPSE" when you reach the end of the deck alive: a scored stunt (HUD pop-up "Outran the
+collapse!" with the seconds of margin and the metres of deck, best margin kept in the save) and a slow-motion beat
+as you launch off the mid-air lip. Blowing the first tall pier while you are on the deck starts the unzip by itself.
 
 Controls: drive (no new keys). Context buttons: **⬆ DECK** (within 120 m of a ramp foot: fade onto the deck start),
 **⚡ UNZIP** (on a deck above 15 m/s). Any weapon at the legs / slings / piers. Spawn ▸ Trucks ▸ **Girder carrier**
@@ -9226,14 +9228,19 @@ Commands:
   (nearest works, the gap, on the Launcher, lay 5 spans, Launcher speed 30 s / 2 min / 4 min / paused); Teleport ▸
   Places: "<name> (deck start)", "(the gap · 86 m)", "(on the Launcher)".
 - State: `gca.json().features.works = { sites, near: {id, name, pattern, spans, built, front, gap, gapOpen,
-  launcherPhase, d, ready, fallen}, unzip: {on, front, outran}, stats }`. Events: `works.outran`, `works.spanLaid`,
-  `works.girderDown`.
+  launcherPhase, d, ready, fallen}, unzip: {on, front, outran}, gapFlight (s in the air, 0 = none), stats: {…, outran, gaps, bestMargin, longestGap} }`. Events: `works.outran`,
+  `works.spanLaid`, `works.girderDown`, and core `stunt` with kind `outran` (airTime = seconds of margin, distance =
+  m of deck outran) / `gapJump` (airTime, distance = gap length).
+- Terrain: no hill pokes through a low access ramp and no trees grow under it; the girder yard stands on a level
+  gravel pad.
 
 Filmable scenes:
 1. Deck run at sunset: `works go start; time 19:30; car; gas 10; turbo 4; wait 7` (barriers burst, the mid-air end /
    the gap jump).
 2. Girder on the highway: `works go launcher; works cycle 30; wait 20; works drop; slowmo 0.5; wait 8`.
 3. Outrun the collapse: `works go start; gas 10; wait 3; works unzip 28; turbo 6; wait 10`.
+4. The gap jump: `works go gap; gas 10; turbo 3; wait 8` (aligned run-up, the lip kick, slow-mo over the gap,
+   "Cleared the gap!").
 
 ### T6-N01 · Scrapyard
 
@@ -12760,6 +12767,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v978 · 2026-12-17:** Viaduct Works gaps now fly like R05 aimed ramps: line up, the lip lifts you, slow-mo over the gap, 'Cleared the gap!' (try: works go gap, floor it). Outrunning the unzip is a scored stunt with a best margin, and no hills or trees poke through the low access ramps any more.
 
 - **v977 · 2026-12-17:** From a plane above ~500 m the rainbow now closes into a full circle over the land (try: rainbow force, then fly up). Lakes mirror moving aurora curtains (night; aurora storm), and people on the street call out at eclipse totality and at a bolide (eclipse solar 60, shootingstars bolide).
 
