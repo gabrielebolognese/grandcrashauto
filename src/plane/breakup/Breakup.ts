@@ -4,7 +4,7 @@ import { CONFIG } from '../../config';
 import { G, RAPIER, groups, type ColliderTag, type SurfaceMaterial } from '../../core/Physics';
 import type { GameEvents } from '../../core/events';
 import type { TaskHandle } from '../../core/Tasks';
-import type { GameContext, IBreakup, TrailHandle } from '../../game/contracts';
+import type { GameContext, IBreakup, ShipImpactQuery, TrailHandle } from '../../game/contracts';
 import type { BlastInfo, CrashOutcome, ImpactInfo, ImpactSurface, PlaneTypeId, TrackedPlane, WreckPiece } from '../types';
 import { Assembly, PieceImpl } from './assembly';
 import { ForceModel } from './forces';
@@ -133,6 +133,18 @@ const SOFT: Partial<Record<SurfaceMaterial, number>> = { grass: 0.25, dirt: 0.3,
 
 let nextId = 1;
 
+/** SH05: a ship collider's tag (ShipRail: kind 'misc' / 'ship', data { ship, part }) → its ids, else null. */
+function shipOf(tag: ColliderTag | null): ShipTagData | null {
+  const d = tag?.data as Partial<ShipTagData> | undefined;
+  return d && typeof d.ship === 'string' && d.ship ? (d as ShipTagData) : null;
+}
+interface ShipTagData {
+  ship: string;
+  part?: string;
+  /** SH04 deck park collider */
+  deckJet?: number;
+}
+
 export class Breakup implements IBreakup {
   readonly name = 'breakup';
   pieces: WreckPiece[] = [];
@@ -180,6 +192,18 @@ export class Breakup implements IBreakup {
   private v4 = new THREE.Vector3();
   private v5 = new THREE.Vector3();
   private smashT = new THREE.Vector3();
+  /** SH05: the ship hook (set by the ships feature), the query it gets, the ship under the impact being handled */
+  shipImpact: ((q: ShipImpactQuery) => number) | null = null;
+  private shipQ: ShipImpactQuery = {
+    shipId: '', part: '', point: new THREE.Vector3(), velocity: new THREE.Vector3(), normal: new THREE.Vector3(),
+    energy: 0, mass: 0, fuelKg: 0, tracked: false, deck: false,
+  };
+  private curShip: ShipTagData | null = null;
+  private punchV = new THREE.Vector3();
+  private shipR = { x: 0, y: 0, z: 0 };
+  private shipW = { x: 0, y: 0, z: 0 };
+  private shipB = new THREE.Vector3();
+  private shipRay: RAPIER_T.Ray | null = null;
   private q1 = new THREE.Quaternion();
   private sumF = new THREE.Vector3();
   private sumT = new THREE.Vector3();
@@ -1634,6 +1658,8 @@ export class Breakup implements IBreakup {
   private surfaceOf(tag: ColliderTag | null): { surface: Surface; material: SurfaceMaterial } {
     if (!tag) return { surface: 'ground', material: 'grass' };
     const m = tag.material;
+    // SH05: a ship's hull / superstructure is a hard metal wall (processContact turns deck hits into 'runway')
+    if (shipOf(tag)) return { surface: 'building', material: 'metal' };
     switch (tag.kind) {
       case 'road':
         return { surface: 'runway', material: m };
@@ -1646,6 +1672,42 @@ export class Breakup implements IBreakup {
         return { surface: 'self', material: 'metal' };
       default:
         return { surface: 'other', material: m };
+    }
+  }
+
+  /** SH05: velocity of a ship collider's body at a LOCAL point (linvel + angvel × r), 0 when unknown. */
+  private shipPointVel(handle: number, p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    out.set(0, 0, 0);
+    const w = this.ctx.physics.world;
+    const c = handle >= 0 ? w.getCollider(handle) : null;
+    const b = c?.parent();
+    if (!b) return out;
+    b.translation(this.shipR);
+    b.linvel(this.shipW);
+    out.set(this.shipW.x, this.shipW.y, this.shipW.z);
+    b.angvel(this.shipW);
+    this.shipB.set(p.x - this.shipR.x, p.y - this.shipR.y, p.z - this.shipR.z);
+    const wx = this.shipW.x, wy = this.shipW.y, wz = this.shipW.z;
+    const r = this.shipB;
+    out.x += wy * r.z - wz * r.y;
+    out.y += wz * r.x - wx * r.z;
+    out.z += wx * r.y - wy * r.x;
+    return out;
+  }
+
+  /** SH05: a contact point on the top of a ship collider (a deck): a short ray down onto that collider only. */
+  private onShipTop(handle: number, p: THREE.Vector3): boolean {
+    const c = handle >= 0 ? this.ctx.physics.world.getCollider(handle) : null;
+    if (!c) return false;
+    const ray = (this.shipRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin.x = p.x;
+    ray.origin.y = p.y + 3;
+    ray.origin.z = p.z;
+    try {
+      const hit = c.castRayAndGetNormal(ray, 6, false);
+      return !!hit && hit.normal.y > 0.7;
+    } catch {
+      return false;
     }
   }
 
@@ -1699,7 +1761,14 @@ export class Breakup implements IBreakup {
 
   private processContact(rt: PlaneRT, a: Assembly, dt: number): void {
     if (a.cPart < 0) return;
-    const { surface, material } = this.surfaceOf(a.cTag);
+    const sr = this.surfaceOf(a.cTag);
+    let surface = sr.surface;
+    const material = sr.material;
+    // SH05: a ship: its velocity at the contact (decks move, hulls roll) + deck vs wall
+    const ship = shipOf(a.cTag);
+    a.cShip = ship ? ship.ship : '';
+    if (ship) this.shipPointVel(a.cOtherHandle, a.pos, a.cRef);
+    else a.cRef.set(0, 0, 0);
     a.cSurface = surface;
     a.cMaterial = material;
     const g = Math.abs(CONFIG.physics.gravity) * a.gScale;
@@ -1709,13 +1778,20 @@ export class Breakup implements IBreakup {
     const queried = fresh && this.queryContact(a);
     if (fresh && !queried) {
       this.lowestCorner(rt, a, a.cPart, a.cPoint);
-      if (surface === 'building' && a.vPre.lengthSq() > 1) a.cNormal.copy(a.vPre).normalize().negate();
+      if (ship && this.onShipTop(a.cOtherHandle, a.cPoint)) a.cNormal.copy(UP);
+      else if (surface === 'building' && a.vPre.lengthSq() > 1) a.cNormal.copy(a.vPre).normalize().negate();
       else a.cNormal.copy(UP);
+    }
+    if (ship) {
+      if (fresh || a.cNormal.y > 0.7) this.shipPointVel(a.cOtherHandle, a.cPoint, a.cRef);
+      // a deck (flight deck, car deck, helipad, pool deck): a runway that moves
+      if (a.cNormal.y > 0.7) a.cSurface = surface = 'runway';
     }
     if (fresh && (queried || CONFIG.breakup.fastHitFallback)) {
       // velocity of the contact point before the step
       const r = this.v1.subVectors(a.cPoint, a.comW);
       const vpt = this.v2.crossVectors(a.wPre, r).add(a.vPre);
+      if (ship) vpt.sub(a.cRef);
       // relative to the other body (self hits / props)
       if (surface === 'self' || surface === 'other') {
         const ref = this.colliderMap.get(a.cOtherHandle);
@@ -1730,7 +1806,12 @@ export class Breakup implements IBreakup {
       const vt = this.v3.copy(vpt).addScaledVector(a.cNormal, -vnSigned).length();
       const cfgC = CONFIG.breakup.crash;
       if (vn > cfgC.minVn && (rt.t - a.lastImpactT > 0.12 || vn > a.lastImpactVn * 1.5)) {
-        this.handleImpact(rt, a, a.cPart, a.cPoint, a.cNormal, vpt, vn, vt, surface, material);
+        this.curShip = ship;
+        try {
+          this.handleImpact(rt, a, a.cPart, a.cPoint, a.cNormal, vpt, vn, vt, surface, material);
+        } finally {
+          this.curShip = null;
+        }
       }
     } else {
       this.lowestCorner(rt, a, a.cPart, a.cPoint);
@@ -1738,7 +1819,7 @@ export class Breakup implements IBreakup {
     // sustained contact: sliding (fx + scrape damage + ploughing). The intact plane rolling on its gear is not sliding.
     const pk = rt.s.parts[a.cPart].kind;
     if (surface !== 'self' && !(a.tracked && pk === 'gear')) {
-      const vh = this.v4.copy(a.vel).addScaledVector(a.cNormal, -a.vel.dot(a.cNormal)).length();
+      const vh = this.v4.copy(a.vel).sub(a.cRef).addScaledVector(a.cNormal, -this.v5.copy(a.vel).sub(a.cRef).dot(a.cNormal)).length();
       a.sliding = vh > 2;
       a.slidePart = a.cPart;
       if (a.sliding) this.slideStep(rt, a, vh, surface, material, dt);
@@ -1848,7 +1929,40 @@ export class Breakup implements IBreakup {
       const sev = vn * hard + vt * hard * cfg.damage.tangentFactor;
       this.accumulateDamage(rt, a, point, sev, true);
     }
-    if (!gearTouch && surface !== 'self' && surface !== 'other' && vn > cfg.smash.minVn) this.smash(rt, a, point, normal, vn);
+    // SH05: a ship takes the hit (hole, fire, heel); a superstructure block may let the wreck punch through
+    let keep = 0;
+    const ship = this.curShip;
+    if (ship && !gearTouch && this.shipImpact && energy > 2e5) {
+      const q = this.shipQ;
+      q.shipId = ship.ship;
+      q.part = ship.deckJet !== undefined ? `jet:${ship.deckJet}` : ship.part ?? '';
+      q.point.copy(point);
+      q.velocity.copy(vpt);
+      q.normal.copy(normal);
+      q.energy = energy;
+      q.mass = a.mp.mass;
+      q.fuelKg = this.fuelLeft(rt);
+      q.tracked = a.tracked;
+      q.deck = surface === 'runway';
+      try {
+        keep = THREE.MathUtils.clamp(this.shipImpact(q) || 0, 0, 1);
+      } catch (err) {
+        console.warn('[breakup] shipImpact failed', err);
+      }
+    }
+    if (keep > 0) {
+      // punched through: the wreck keeps `keep` of its speed (relative to the ship) and shatters on the way
+      const nv = this.v5.copy(a.vPre).sub(a.cRef).multiplyScalar(keep).add(a.cRef);
+      try {
+        if (this.ctx.physics.world.bodies.contains(a.body.handle)) {
+          a.body.setLinvel(nv, true);
+          a.read();
+        }
+      } catch {
+        /* removed */
+      }
+      this.splat(rt, a, point, normal, vn, this.punchV.copy(nv));
+    } else if (!gearTouch && surface !== 'self' && surface !== 'other' && vn > cfg.smash.minVn) this.smash(rt, a, point, normal, vn);
     // classification (intact body, cockpit piece or big pieces)
     let outcome: CrashOutcome | null = null;
     const angle = (Math.atan2(vn, Math.max(0.01, vt)) * 180) / Math.PI;
@@ -1875,8 +1989,9 @@ export class Breakup implements IBreakup {
         this.emitImpact(rt, a, point, vpt, outcome, info.surface, energy, vn, false);
       }
       if ((outcome === 'groundCrash' || outcome === 'building') && !rt.ignited && this.fuelLeft(rt) > 1 && vn > CONFIG.breakup.fire.igniteVn) {
-        // main fireball rolls on with the wreck's tangential velocity
-        this.v4.copy(vpt).addScaledVector(normal, -vpt.dot(normal)).multiplyScalar(0.9);
+        // main fireball rolls on with the wreck's tangential velocity (punched through: out of the far side)
+        if (keep > 0) this.v4.copy(this.punchV).multiplyScalar(0.9);
+        else this.v4.copy(vpt).addScaledVector(normal, -vpt.dot(normal)).multiplyScalar(0.9);
         const wet = this.underwater(point); // seabed hit after punching through the water: burn, don't explode
         this.ignite(rt, point, this.v4, wet ? 'water' : 'ground', THREE.MathUtils.clamp(0.6 + vn / 60, 0.6, 1.1), wet && !!CONFIG.breakup.water.noExplosions);
       }

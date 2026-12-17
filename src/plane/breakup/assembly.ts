@@ -98,6 +98,9 @@ export class Assembly {
   readonly cPoint = new THREE.Vector3();
   cSurface: 'runway' | 'ground' | 'building' | 'other' | 'self' = 'ground';
   cMaterial = 'asphalt';
+  /** SH05: the ship under the last contact ('' = none) + its velocity at the contact point (LOCAL, m/s) */
+  cShip = '';
+  readonly cRef = new THREE.Vector3();
 
   // water
   waterY: number | null = null;

@@ -18,6 +18,7 @@ import { SHIP_TYPES, type ShipTypeId } from './types';
 import { len2 } from '../../core/math';
 import { shipDriveCmd, registerShipDrive } from './drive';
 import { registerMega } from './mega/register';
+import { registerVs } from './vs/register';
 
 const NAME = 'ships';
 let sys: ShipsSystem | null = null;
@@ -39,6 +40,7 @@ registerFeature({
 // the helm commands (telegraph, overdrive, rudder, course, anchor, horn, beach), Codex: ./drive.ts
 registerShipDrive(() => sys);
 registerMega(() => sys, () => gctx); // SH04: places, megahorn, Codex
+registerVs(() => sys, () => gctx); // SH05: ram / shoot / land commands, map RAM + LAND, Codex
 for (const type of SHIP_TYPES) {
   const spec = SHIP_SPECS[type];
   registerPlayable({

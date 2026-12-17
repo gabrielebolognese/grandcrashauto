@@ -1,3 +1,4 @@
+import { ShipHits } from './vs/ShipHits';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { CameraOverride, CameraOverridePose, GameContext, TrailHandle } from '../../game/contracts';
@@ -235,6 +236,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
   readonly sink: SinkSystem;
   /** SH04: MEGAHORN, deck crowds, carrier deck (mega/) */
   readonly mega: MegaShips;
+  /** SH05: plane hits on ships (holes, fires, heel, punch-through, torn blocks) */
+  readonly hits: ShipHits;
   /** SH02: the last shipImpact (agent state) */
   lastImpact: { id: string; energyMJ: number; normalSpeed: number; other: string } | null = null;
 
@@ -243,6 +246,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.player = new ShipPlayer(ctx, this);
     this.sink = new SinkSystem(ctx, this);
     this.mega = new MegaShips(ctx, this);
+    this.hits = new ShipHits(ctx, this);
     this.player.register();
   }
 
@@ -275,6 +279,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.player.init();
     this.sink.init();
     this.mega.init();
+    this.hits.init();
     ctx.events.on('explosion', ({ position, radius }) => this.gulls?.scare(position, Math.max(200, radius * 6)));
     ctx.events.on('ships.sunk', () => this.counts.sunk++);
     ctx.events.on('ships.beached', () => this.counts.beached++);
@@ -318,6 +323,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     this.gulls?.dispose();
     this.party?.dispose();
     this.mega.dispose();
+    this.hits.dispose();
     this.factory?.dispose();
     if (this.ctx.ships === this) this.ctx.ships = undefined;
   }
@@ -1307,6 +1313,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
   update(dt: number, alpha: number): void {
     const { ctx } = this;
     ctx.perf.begin(this.perfFrame);
+    this.hits.update(dt);
     this.manageT -= dt;
     if (this.manageT <= 0) {
       this.manageT = 0.25;

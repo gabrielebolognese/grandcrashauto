@@ -658,6 +658,7 @@ export class Agent implements IAgent, ICommands {
           return (ctx.missiles?.sites ?? []).map((s) => `${s.id} · ${s.name} · ${s.kind} · ${s.ready}/${s.tubes} ready · ${s.blurb}`).join('\n') || 'error: no sites';
         case 'shoot':
         case 'fire': {
+          if (w[1] === 'ship' || w[1] === 'boat') return this.execOne(`shootship ${w.slice(2).join(' ')}`); // T7 hook (SH05): shoot a ship
           const M = ctx.missiles;
           if (!M) return 'error: no missiles';
           // shoot <plane# | nearest> [from <site id | kind>] [n | all] [spread] [aim nose|tail|left|right|middle]
@@ -723,6 +724,13 @@ export class Agent implements IAgent, ICommands {
         }
         case 'ram': {
           const M = ctx.missiles;
+          if (w[1] === 'ship' || w[1] === 'boat') {
+            // T7 hook (SH05): ram a ship (the ram autopilot flies: no holds of ours fighting it)
+            this.ap = { alt: null, heading: null, bank: null, speed: null, target: null };
+            this.throttleCmd = null;
+            this.holds.clear();
+            return this.execOne(`ramship ${w.slice(2).join(' ')}`);
+          }
           if (!M) return 'error: no sky traffic';
           if (w[1] === 'off') return M.ram(null);
           const id = w[1] === 'nearest' ? this.nearestSky('me') : parseInt((w[1] ?? '').replace('#', ''), 10);

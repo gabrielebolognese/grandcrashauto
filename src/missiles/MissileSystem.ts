@@ -109,6 +109,8 @@ export class MissileSystem implements IMissiles {
   private camSet = false;
   private msgT = 0;
   private ramId: number | null = null;
+  /** SH05: ramming a ship (the ships feature's lead-pursuit aim point), null = off */
+  private shipAim: (() => THREE.Vector3 | null) | null = null;
   // WATCH IT (user request): keep a good distance from this sky plane, the camera on it
   private watchId: number | null = null;
   private watchAlong = 0; // m you should move forward (+) / back (-) along its flight line to reach your spot
@@ -376,6 +378,7 @@ export class MissileSystem implements IMissiles {
 
   /** Flying: the plane system's autopilot rams this sky plane (null = off). */
   ram(planeId: number | null): string {
+    this.shipAim = null;
     if (planeId === null) {
       this.ramId = null;
       this.traffic.ramId = null;
@@ -775,8 +778,29 @@ export class MissileSystem implements IMissiles {
     return best.name;
   }
 
+  /** SH05: ram a ship (the aim function leads it), null = off. */
+  ramShip(aim: (() => THREE.Vector3 | null) | null, name = 'ship'): string {
+    if (!aim) {
+      const was = !!this.shipAim;
+      this.shipAim = null;
+      return was ? 'ram autopilot off' : 'not ramming a ship';
+    }
+    if (this.ctx.game.mode !== 'plane' || !this.ctx.planes.active || this.ctx.planes.crashed) return 'error: you need to be flying a plane';
+    this.interceptor.stop('', true); // one autopilot at a time (P02)
+    this.watchId = null;
+    this.ramId = null;
+    this.traffic.ramId = null;
+    this.shipAim = aim;
+    return `autopilot: ramming the ${name}`;
+  }
+
   private ramPoint(): THREE.Vector3 | null {
     if (this.watchId !== null) return this.watchPoint();
+    if (this.shipAim) {
+      const p = this.ctx.planes.crashed || this.ctx.game.mode !== 'plane' ? null : this.shipAim();
+      if (!p) this.shipAim = null;
+      return p;
+    }
     if (this.ramId === null) return null;
     const p = this.traffic.byId(this.ramId);
     if (p && !p.hit && p.pinnedUntil - this.flights.t < 60) this.flights.pin(p.id); // P04: stays real while rammed
@@ -812,6 +836,7 @@ export class MissileSystem implements IMissiles {
     if (this.ctx.game.mode !== 'plane' || !pl.active || pl.crashed) return 'you need to be flying a plane';
     this.interceptor.stop('', true); // one autopilot at a time (P02)
     this.ramId = null;
+    this.shipAim = null;
     this.traffic.ramId = null;
     this.watchId = p.id;
     return `👁 watching the ${p.name.split(' · ')[0]} — your plane keeps its distance, your camera stays on it`;

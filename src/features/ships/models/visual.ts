@@ -161,7 +161,7 @@ export class ShipVisualImpl implements ShipVisual {
     return d < a ? 0 : d < b ? 1 : 2;
   }
 
-  private isHidden(part: number): boolean {
+  isHidden(part: number): boolean {
     if (part < 0) return false;
     return this.U.uPartOff.value[part >> 2].getComponent(part & 3) > 0.5;
   }

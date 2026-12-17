@@ -260,6 +260,62 @@ export class Spill {
     return got;
   }
 
+  /**
+   * SH05: an impact / blast at root-space point `at`: up to n boxes within `reach` m (top tiers and nearest first) are
+   * thrown off, outward from the hit (3–10 m/s, the closer the harder) with a hop. Returns how many went.
+   */
+  spillNear(r: ShipRec, at: THREE.Vector3, reach: number, n: number): number {
+    const rail = r.rail;
+    if (!rail || !rail.visual.holds.length) return 0;
+    const vis = rail.visual;
+    const tpl = rail.tpl;
+    const R2 = reach * reach;
+    const best: number[] = [];
+    const bestS: number[] = [];
+    n = Math.min(40, Math.max(1, n));
+    for (let h = 0; h < vis.holds.length; h++) {
+      const hold = vis.holds[h];
+      if (!rail.partIdx.includes(hold.part)) continue;
+      const t = tpl.cargo[h];
+      if (!t) continue;
+      for (let i = hold.mesh.count - 1; i >= 0; i--) {
+        if (!vis.hasBox(h, i)) continue;
+        const dx = t.matrices[i * 16 + 12] - at.x;
+        const dy = t.matrices[i * 16 + 13] - at.y;
+        const dz = t.matrices[i * 16 + 14] - at.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > R2) continue;
+        const s = t.tiers[i] * 4 - Math.sqrt(d2) / reach * 6 + Math.random();
+        if (best.length < n) {
+          best.push(h * 100000 + i);
+          bestS.push(s);
+        } else {
+          let lo = 0;
+          for (let k = 1; k < bestS.length; k++) if (bestS[k] < bestS[lo]) lo = k;
+          if (s > bestS[lo]) {
+            best[lo] = h * 100000 + i;
+            bestS[lo] = s;
+          }
+        }
+      }
+    }
+    let got = 0;
+    for (const id of best) {
+      const h = Math.floor(id / 100000);
+      const i = id - h * 100000;
+      const t = tpl.cargo[h];
+      const dx = t.matrices[i * 16 + 12] - at.x;
+      const dz = t.matrices[i * 16 + 14] - at.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const k = 3 + 7 * Math.max(0, 1 - d / reach);
+      if (d > 0.5) _k.set((dx / d) * k, 1 + Math.random() * 3, (dz / d) * k * 0.6);
+      else _k.set((Math.random() - 0.5) * k, 2 + Math.random() * 3, (Math.random() - 0.5) * k);
+      if (this.launch(r, h, i, 'cmd', _k)) got++;
+    }
+    if (got > 0) this.announce(r, got);
+    return got;
+  }
+
   /** The top-tier boxes nearest the low side / end go (heel, trim); returns how many left. */
   private pickLow(r: ShipRec, rail: ShipRail, side: number, end: number, n: number, kind: SpillKind): number {
     const vis = rail.visual;

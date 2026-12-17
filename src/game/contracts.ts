@@ -353,6 +353,11 @@ export interface IMissiles extends GameSystem {
   fire(n?: number, opts?: { all?: boolean; spread?: boolean }): string;
   steer(u: number, v: number): void;
   ram(planeId: number | null): string;
+  /**
+   * SH05 · flying: the ram autopilot dives into a ship. `aim` returns the LOCAL point to fly at (the ships feature leads
+   * the moving hull) or null when the ship is gone; null = off. Replaces a plane ram (and vice versa). `name` for HUD text.
+   */
+  ramShip?(aim: (() => THREE.Vector3 | null) | null, name?: string): string;
   nuke(planeId: number | null, at?: { x: number; z: number }): string;
   /** Aim the control room's launcher exactly at its target. */
   autoAim?(): void;
@@ -998,6 +1003,12 @@ export interface IPlaneSystem extends GameSystem {
   ramTarget?: (() => THREE.Vector3 | null) | null;
   /** The speed (m/s) the ram / watch autopilot wants, null = its default (≈ 1.3 × cruise). */
   ramSpeed?: (() => number | null) | null;
+  /**
+   * SH05 · approach assist (consulted like `ramTarget`): a deck to land on: LOCAL touchdown `point`, the deck heading
+   * `dir` (unit, horizontal), glide `slope` (rad) and the deck's velocity. Flaps / gear down, holds the slope, matches
+   * the deck heading. null = off.
+   */
+  approachTarget?: (() => { point: THREE.Vector3; dir: THREE.Vector3; slope: number; deckVel: THREE.Vector3 } | null) | null;
   /** Crashed OR otherwise wrecked (gear collapsed in a hard landing, split, hit the ground): no more engine blasts. */
   readonly wrecked?: boolean;
   readonly crashTime: number;
@@ -1136,6 +1147,33 @@ export interface IBreakup extends GameSystem {
   damagePart?(plane: TrackedPlane, part: string, amount: number, o: PartDamageOpts): void;
   /** P03 · damage fraction of a part (0 intact, ≥ 0.35 engine fire, ≥ 1 broken / torn); 0 when unknown. */
   partDamage?(plane: TrackedPlane, part: string): number;
+  /**
+   * SH05 · a plane or wreck piece hit a ship collider (tag `data.ship`): the ships feature holes / burns / heels the
+   * ship and returns the share (0..1) of the piece's speed it keeps: > 0 = it punched through a superstructure block
+   * (no smash, the wreck flies on out of the far side). Set by the ships feature.
+   */
+  shipImpact?: ((q: ShipImpactQuery) => number) | null;
+}
+
+/** SH05 · one plane / wreck hit on a ship (REUSED object: copy what you keep). LOCAL world coordinates. */
+export interface ShipImpactQuery {
+  shipId: string;
+  /** template part name of the collider hit ('' = unknown) */
+  part: string;
+  point: THREE.Vector3;
+  /** the piece's velocity relative to the ship before the hit (m/s) */
+  velocity: THREE.Vector3;
+  /** contact normal (from the ship toward the piece) */
+  normal: THREE.Vector3;
+  /** ½ m v² relative (J) */
+  energy: number;
+  /** the hitting piece's mass (kg) and the fuel left in the plane (kg) */
+  mass: number;
+  fuelKg: number;
+  /** the intact player plane (or a sky plane being tracked) rather than a loose piece */
+  tracked: boolean;
+  /** the hit was on a deck (normal up): a landing / belly slide, not a wall */
+  deck: boolean;
 }
 
 // --------------------------- navigation + map screen (src/nav, src/ui/map) ---------------------------

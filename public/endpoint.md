@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 656 · 2026-12-17
+Endpoint version: 657 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6632,6 +6632,43 @@ Filmable scenes:
 - "Skyline domino": `day; teleport ships.driftcity; wait 5; cam orbit; driftcity domino; wait 20` (night: `night;` first — lit windows tumbling).
 - "Driftcity": `day; become plane.jumbo; teleport ships.driftcity.approach; wait 60` (land it), then `ship split driftcity`.
 
+### SH05 · Planes vs ships
+
+Planes and ships finally meet. Every ship hull is a hard metal wall for planes and wreck pieces (outcome
+`building`); its decks (flight deck, car deck, helipad, pool deck: any contact whose normal points up) are a moving
+`runway`. Velocities are measured relative to the ship, so a plane parked on a deck rides it.
+
+**Planes vs ships table**
+
+| What | Command | What happens |
+|---|---|---|
+| Ram a ship | `ram ship <id\|nearest\|type> [aim bow\|bridge\|mid\|stern\|funnel\|deckpark\|stacks]` (= `ramship …`; `ram ship off`) | flying: the RAM autopilot dives your plane into the ship, leading it (default aim: liners the bridge, container ships the stacks, carriers the deck park) |
+| Shoot a ship | `shoot ship <id\|nearest> [n 1..6] [aim …]` (= `shootship …`) | an air-defence salvo of seeker missiles from the camera's side, 1.4 km out: they hole her (flooding rises, `ship sink <id>`) |
+| Spill boxes | `ship spill [id] [n]` · `ship ducks [id\|ahead]` | containers over the side; a duck container bursts into 1,500 rubber ducks |
+
+**The hit** (any plane / wreck piece into a ship): energy E = ½ m v² relative to the ship.
+- A **hole** at the contact: area = clamp(E / 4 MJ, 0.1, 40) m² (SH03 floods it); hits under 6 MJ only scorch, deck
+  touches under 60 MJ do nothing (landings).
+- **Fire**: plane fuel lights the section hit **and the next one** along the wreck's path, plus burning wreck patches
+  riding the deck.
+- **Heel**: the ship rolls away from the blow, up to 8° (a 400 t jumbo at 230 m/s into a liner: the full 8°).
+- **Punch-through**: a superstructure block hit past 12 % of its joint energy (a 300 m ship's superstructure: 6 GJ ×
+  (L / 300)²) opens for 1.5 s: the wreck keeps 50–70 % of its speed and comes out of the far side in slow-mo, trailing
+  cushions, paper and panels. A **top** block hit with more than its full joint energy is **torn off** for good (a
+  toast says which). The hull below the main deck never lets anything through: holes only; a hull hit past its joint
+  energy (20 GJ × (L/300)²) **snaps** the ship there.
+- A hit > 50 MJ within 30 m of a **container stack** throws boxes off (so do missile / bomb blasts ≥ 6 m radius).
+- A plane hitting a **parked jet** on the Dominion's deck cooks it off (the deck park chain follows).
+
+Lock-on: ships are X01 / X02 lock targets (heat 0.3) once they are near (real). Map: N → tap a ship → **RAM**
+(flying) or **LAND** (carriers). God menu World → Ships: *Ram the nearest ship (flying)*, *Jumbo through a liner*.
+Events: `shipHit {shipId, part, energy, passThrough, torn, heelDeg, deck}`. State: `fstate shipvs` →
+`{hits: {counts, last, punched, torn, deckFires}, trap}`.
+
+**Scene · Through the liner**:
+`day; fly jumbo over sea agl 35 speed 120; wait 1; ship spawn liner ahead 3000 speed 8; wait 1; ram ship nearest aim bridge; cam chase; wait 9; slowmo 0.3`
+(faster = more destruction: `speed 230` tears the upper block off).
+
 ### T2-N01 · Wrath brush
 
 **Paint destruction onto the world.** Draw strokes on the ground (3D brush, pad cursor, finger, or a line on the god
@@ -8693,6 +8730,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v657 · 2026-12-17:** Planes now really hit ships: holes, fires on two sections, the hull heels, a big plane punches through a liner's superstructure (or tears the top block off) and container stacks avalanche. Try: fly a jumbo low, then N map → tap a ship → RAM, or 'ram ship nearest aim bridge' (God → World → Ships → Jumbo through a liner).
 
 - **v656 · 2026-12-17:** Five rideable bikes (Kestrel R9 superbike, Lumo Zip scooter, Rook Scrambler, Ferro Drifter cruiser, Tundra Mule quad): they lean into corners, Q wheelie / E stoppie, Q/E flips off ramps, and any hard hit throws the rider as a ragdoll in slow-mo while the empty bike runs on. Try: Tab ▸ Become ▸ Cars ▸ Kestrel R9, or 'bike sport'; F at speed = bail, R = back on.
 

@@ -330,6 +330,28 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   duckLife: 600,
   duckSize: 1.6,
   duckLeeway: 0.05,
+
+  // ── SH05 · planes vs ships (vs/ShipHits.ts) ──
+  /** joint energy (GJ) of a 300 m hull's superstructure / hull, scaled by (L / 300)² (0.03..4) */
+  superGJ: 6,
+  hullGJ: 20,
+  /** a superstructure block hit with more than punchFrac × its joint energy lets the wreck through (collider off
+   * punchS s; the wreck keeps punchKeep..punchKeepMax of its speed); ≥ 1 × on a top block tears it off for good */
+  punchFrac: 0.12,
+  punchS: 1.5,
+  punchKeep: 0.5,
+  punchKeepMax: 0.7,
+  /** hits below holeMinMJ only scorch (no hole: a trainer's bump doesn't cripple a liner); decks take deckMinMJ */
+  holeMinMJ: 6,
+  deckMinMJ: 60,
+  /** heel (deg) = heelK · E / (20 · displacement kg), ≤ heelMaxDeg; skipped below 0.4° */
+  heelK: 3,
+  heelMaxDeg: 8,
+  /** impacts / blasts above spillMJ within spillReachImpact (m) of a container stack throw boxes off */
+  spillMJ: 50,
+  spillReachImpact: 30,
+  /** burning wreck patches riding a deck (fx.attachFire), at most */
+  deckFires: 8,
 });
 
 export type ShipsCfg = typeof SHIPS_CFG;
