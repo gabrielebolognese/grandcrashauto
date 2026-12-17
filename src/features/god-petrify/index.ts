@@ -195,7 +195,7 @@ registerMapAction({
       const p = st && Number.isFinite(id) ? st.pin(id, 900) : null;
       const b = p ? missileSystem(ctx)?.traffic?.body(p) : null;
       if (b) {
-        const tt = b.translation();
+        const tt = b.translation(new THREE.Vector3());
         return s.pulse(new THREE.Vector3(tt.x, tt.y, tt.z), 100);
       }
     }
