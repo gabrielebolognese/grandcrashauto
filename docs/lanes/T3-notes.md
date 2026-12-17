@@ -1193,7 +1193,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     between two plume puffs, `AshPlumes.randomPuff`, at night / storm / rumbling, 22 % down onto the flank).
   - craterEnter watches E01's merged list (`eruption.volcanoes`: B09 + O02 islands + raised cones) when E01 is loaded:
     E02 stops emitting its own as soon as `ctx.features.volcanoes` exists.
-  - Follow-ups: W04 summit-cap giant (far silhouette) not built (the heightfield carries the summit; the slabs are
-    built from `coneGround` at blow time); lava rivers have no heat shimmer / ember particles of their own; a car
-    sinking in lava doesn't glow; `scripts/scenarios/b09.mjs` not written (user rule); scatter fumaroles don't puff
-    (the steam comes from fissure probes instead).
+  - Follow-ups: `scripts/scenarios/b09.mjs` not written (user rule).
+- **B09-b volcanic polish** (2026-12-17), all in `src/features/biome-volcanic/`, driven from `Volcanoes.polish()`:
+  - farcap.ts `FarCaps`: W04 `giants.registerFarModel` silhouettes (far band only: > 10 km medium/high, the list
+    keeps > 11.5 km because low's far band starts at 2 km), 4 steepness bins (H/R 0.24/0.32/0.43/0.58, pick the
+    smallest ≥ the cone's → never wider than the real cone; flanks −12 %, rim −40 m, pit deeper than the real one) so
+    it hides inside the tiles. ~600 tris, breach tongue + lava pit via aGlow (vertex colour × glow × night). Scan only
+    when the camera is > 25 km from the origin (first registry.near(90 km) ≈ 400 hash sites); every 2 s / 1 km.
+  - embers.ts `LavaEmbers`: 6 random `LavaContact.surfaceAt` probes / 0.2 s → ≤ 24 ABSOLUTE spots (6 s, 450 m) →
+    ONE additive Points draw (LOCAL, shifted on originShift), cap 180/420/700 × particleScale. Heat haze: Fx hook
+    `fx.heatHaze` (T3 hook in src/fx/Fx.ts → `kit.haze.add`, IFx augmented in embers.ts) on the 2 nearest spots / 0.9 s.
+  - carglow.ts `CarGlow`: additive twin meshes (car geometry, child of each mesh, ≤ 40) while the car is in lava,
+    front climbs with `LavaContact.carCook`; detached on leave / explode / root change (never disposes geometry).
+    lava.ts: `CAR_MELT` 4.2 s (was 3), `carLevel`, `carInLava`, `carCook`, `hasSource`.
+  - fumaroles.ts `Fumaroles`: `terrain.scatterNear('volcanic.fumarole', cam, 220)` every 1.5 s, one puff / 0.18 s
+    round-robin; `scatterIntercept` (returns false: default shatter kept) → steam geyser 6 s + D01 'fire' hits.
+  - Commands `volcano far`, `volcano sink` (= go river), `fumarole [blow]`; god items sink / fumarole; fragment B09-b.md.

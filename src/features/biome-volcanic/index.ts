@@ -21,7 +21,11 @@ import '../../terrain/api';
 import { noiseFor } from '../../terrain/gen/noise';
 import { riverNearSteps, type RiverHit } from '../../terrain/gen/river';
 import { fissureAt, type VolcanoPhase } from '../../terrain/gen/volcano';
+import { CarGlow } from './carglow';
+import { LavaEmbers } from './embers';
+import { FarCaps } from './farcap';
 import { FissureCurtains } from './fissures';
+import { Fumaroles } from './fumaroles';
 import { GeothermalPlant } from './geothermal';
 import { LavaContact, type LavaProvider, type LavaStats } from './lava';
 import { AshPlumes } from './plumes';
@@ -107,6 +111,15 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   fissures: FissureCurtains | null = null;
   readonly geo: GeothermalPlant;
   readonly rim: RimObservatory;
+  /** B09-b: far summit silhouettes, lava embers + heat haze, the glowing car, breathing fumaroles */
+  readonly farCaps: FarCaps;
+  embers: LavaEmbers | null = null;
+  carGlow: CarGlow | null = null;
+  readonly fumaroles: Fumaroles;
+  private carEmberAcc = 0;
+  private carHazeT = 0;
+  private carWasIn = false;
+  private carLastCook = 0;
   private steamT = 0;
   private boltT = 6;
   bolts = 0;
@@ -138,6 +151,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.summit = new SummitSlabs(ctx);
     this.geo = new GeothermalPlant(ctx, this.registry);
     this.rim = new RimObservatory(ctx);
+    this.farCaps = new FarCaps(ctx, this.registry);
+    this.fumaroles = new Fumaroles(ctx);
   }
 
   init(): void {
@@ -147,6 +162,9 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.summit.warm();
     this.geo.warm();
     this.rim.warm();
+    this.embers = new LavaEmbers(ctx, this.lava);
+    this.carGlow = new CarGlow(ctx);
+    this.fumaroles.init();
     this.unsubs.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
@@ -247,6 +265,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       }
     }
     this.registry.markBlown(id);
+    this.farCaps.invalidate();
     const off = ctx.origin.offset;
     _p.set(r.ax - off.x, rim0, r.az - off.z);
     ctx.events.emit('volcanoes.blown', { id, position: _p });
@@ -331,6 +350,11 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     } catch (err) {
       reportError('[volcanoes] structures failed', err);
     }
+    try {
+      this.polish(dt);
+    } catch (err) {
+      reportError('[volcanoes] polish failed', err);
+    }
     if (this.pendingFissure && (this.pendingFissure.t -= ctx.engine.realDt) <= 0) {
       const len = this.pendingFissure.len;
       this.pendingFissure = null;
@@ -391,6 +415,53 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       ground = true;
     }
     if (S.ashBolt(_p, _q, ground, ground ? 1.4 : 0.9)) this.bolts++;
+  }
+
+  /**
+   * B09-b: the far summit silhouettes (camera-relative), embers + heat haze over the lava, the car glowing as it
+   * sinks (embers boiling off it, the air around it shimmering, a lava fountain when it blows), breathing fumaroles.
+   */
+  private polish(dt: number): void {
+    const ctx = this.ctx;
+    const off = ctx.origin.offset;
+    const cam = ctx.engine.camera.position;
+    // the volcanic lands are ring 1+ (40 km out): no far-cap scan (≈ 400 hash sites the first time) around home
+    const cax = cam.x + off.x;
+    const caz = cam.z + off.z;
+    this.farCaps.update(dt, cax, caz, cax * cax + caz * caz > 25000 * 25000);
+    const E = this.embers;
+    E?.update(dt, this.lava.hasSource);
+    this.fumaroles.update(dt, this.biomeNear);
+    const L = this.lava;
+    const inLava = L.carInLava && ctx.game.mode === 'car';
+    this.carGlow?.update(dt, inLava, L.carCook, L.carLevel);
+    const v = ctx.vehicle;
+    if (inLava && v && E) {
+      const p = v.state.position;
+      this.carEmberAcc += dt * (18 + 50 * L.carCook);
+      const n = this.carEmberAcc | 0;
+      if (n > 0) {
+        this.carEmberAcc -= n;
+        _p.set(p.x, Math.max(L.carLevel, p.y - 0.4), p.z);
+        E.fountain(_p, n, 3 + 3 * L.carCook, 0.6, 2.2);
+      }
+      this.carHazeT -= dt;
+      if (this.carHazeT <= 0) {
+        this.carHazeT = 0.5;
+        _p.set(p.x, p.y + 1.2, p.z);
+        E.hazeAt(_p, 5 + 2 * L.carCook, 0.6 + 0.5 * L.carCook);
+      }
+    }
+    // the car cooked through and blew in the lava: a fountain of molten spatter
+    if (this.carWasIn && !inLava && (v?.state.exploded || this.carLastCook > 0.93) && v && E) {
+      const p = v.state.position;
+      _p.set(p.x, L.carLevel + 0.3, p.z);
+      E.fountain(_p, 160, 9, 7, 2.5);
+      E.hazeAt(_p, 14, 1);
+      ctx.fire?.ignite(_p, 10, 1);
+    }
+    this.carWasIn = inLava;
+    this.carLastCook = inLava ? L.carCook : 0;
   }
 
   /** Tear the nearest fissure (≤ 1.5 km from you) open. */
@@ -600,6 +671,10 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.geo.restore();
     this.rim.restore();
     this.lava.clear();
+    this.embers?.clear();
+    this.fumaroles.clear();
+    this.carGlow?.detach();
+    this.farCaps.invalidate();
     this.belowId = '';
     this.nearT = 0;
     this.plumes?.clear();
@@ -620,6 +695,10 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       geothermal: this.geo.stats(),
       observatory: this.rim.stats(),
       ashBolts: this.bolts,
+      farCaps: this.farCaps.drawn,
+      embers: { live: this.embers?.live ?? 0, spots: this.embers?.spotCount ?? 0, bursts: this.embers?.bursts ?? 0 },
+      carGlow: { twins: this.carGlow?.attached ?? 0, heat: Math.round((this.carGlow?.heat ?? 0) * 100) / 100 },
+      fumaroles: { near: this.fumaroles.nearCount, puffs: this.fumaroles.puffs, geysers: this.fumaroles.geysersOn, blown: this.fumaroles.blown },
       summit: this.summit.runs.map((r) => ({ id: r.id, t: Math.round(r.t), sliding: r.slabs.filter((s) => !s.done).length })),
     };
   }
@@ -635,6 +714,12 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     this.fissures = null;
     this.geo.drop();
     this.rim.drop();
+    this.farCaps.dispose();
+    this.embers?.dispose();
+    this.embers = null;
+    this.carGlow?.dispose();
+    this.carGlow = null;
+    this.fumaroles.dispose();
   }
 }
 
@@ -719,6 +804,17 @@ function volcanoCmd(args: string[], _raw: string, ctx: GameContext): string {
       const scale = (args[2] === 'puff' || args[2] === 'paroxysm' ? args[2] : 'eruption') as 'puff' | 'eruption' | 'paroxysm';
       return E.erupt(rec.id, scale) || `${rec.name}: ${scale}`;
     }
+    case 'far': {
+      const n = S.farCaps.drawn;
+      const h = S.hereAbs();
+      const far = S.registry.near(h.x, h.z, 90000).filter((r) => !r.blown && (r.ax - h.x) ** 2 + (r.az - h.z) ** 2 > 11500 * 11500);
+      return `${n} far summit silhouette(s) on the horizon (11.5–45/70/90 km by quality)${far.length ? ': ' + far.slice(0, 8).map((r) => `${r.name} ${km(Math.sqrt((r.ax - h.x) ** 2 + (r.az - h.z) ** 2))} at ${headingTo(h.x, h.z, r.ax, r.az)}°`).join(' · ') : ''}`;
+    }
+    case 'sink':
+    case 'melt': {
+      const r = goVolcano(S, ctx, 'river', args.slice(1));
+      return r.startsWith('error') ? r : `${r} · you land IN the lava river: the car glows from the lava line up, embers boil off it, it explodes after 4 s`;
+    }
     case 'state': {
       const s = args[1] as VolcanoPhase;
       if (!['dormant', 'rumbling', 'erupting'].includes(s)) return 'error: volcano state dormant|rumbling|erupting [id]';
@@ -738,7 +834,7 @@ registerAgentCommand('volcanoes', (a) => volcanoesCmd(a), 'volcanoes [km = 60] �
 registerAgentCommand(
   'volcano',
   volcanoCmd,
-  'volcano [info [id]] · volcano go [rim|air|base|river|fissure] [teleport options: as plane.jumbo, foot…] (the nearest big volcano: rim = on the crater lip facing the lava lake, air = 900 m above the flank facing the crater, the crater-dive start) · volcano blow [id] (E01 paroxysm → the summit blows apart into a caldera) · volcano erupt [id] [puff|eruption|paroxysm] · volcano state dormant|rumbling|erupting [id] · volcano list',
+  'volcano [info [id]] · volcano go [rim|air|base|river|fissure] [teleport options: as plane.jumbo, foot…] (the nearest big volcano: rim = on the crater lip facing the lava lake, air = 900 m above the flank facing the crater, the crater-dive start) · volcano blow [id] (E01 paroxysm → the summit blows apart into a caldera) · volcano erupt [id] [puff|eruption|paroxysm] · volcano state dormant|rumbling|erupting [id] · volcano list · volcano far (the far summit silhouettes on the horizon) · volcano sink (land your car IN the nearest lava river: it glows red-hot as it sinks and blows after 4 s)',
   { feature: NAME },
 );
 
@@ -771,6 +867,19 @@ registerAgentCommand(
   },
   'geothermal [go] (teleport to the nearest volcano\'s geothermal plant: 3 cooling towers, turbine hall, 6 wells, 2 km of steam pipe) · geothermal burst (the pipe nearest to you bursts: a steam chain races along it) · geothermal status · everything there is destructible (towers sink in dust and steam, wells blow out as geysers, the hall squashes and burns)',
   { feature: NAME },
+);
+
+registerAgentCommand(
+  'fumarole',
+  (args) => {
+    const S = sys;
+    if (!S) return 'error: volcanoes are off';
+    const sub = args[0] ?? 'info';
+    if (sub === 'blow' || sub === 'break' || sub === 'geyser') return S.fumaroles.blowNearest();
+    return `${S.fumaroles.nearCount} fumarole(s) breathing within 220 m · ${S.fumaroles.puffs} puffs · ${S.fumaroles.geysersOn} geyser(s) roaring · ${S.fumaroles.blown} blown out`;
+  },
+  'fumarole [info] · fumarole blow (the nearest sulfur fumarole within 220 m shatters and blows out: a roaring steam geyser 25–40 m high for 6 s that scalds what stands in it; smashing one with a car or a blast does the same)',
+  { feature: NAME, aliases: ['fumaroles'] },
 );
 
 registerAgentState(NAME, () => sys?.status() ?? { on: false });
@@ -813,6 +922,8 @@ registerGodItem({ id: 'volcanoes.rim', tab: 'world', section: 'Volcanic', label:
 registerGodItem({ id: 'volcanoes.blow', tab: 'world', section: 'Volcanic', label: 'Blow the summit apart', icon: '💥', feature: NAME, kind: 'button', hold: 0.6, onPress: run('volcano blow'), command: 'volcano blow' });
 registerGodItem({ id: 'volcanoes.river', tab: 'world', section: 'Volcanic', label: 'Lava river', icon: '🔥', feature: NAME, kind: 'button', onPress: run('volcano go river'), command: 'volcano go river' });
 registerGodItem({ id: 'volcanoes.geothermal', tab: 'world', section: 'Volcanic', label: 'Geothermal plant', icon: '🏭', feature: NAME, kind: 'button', onPress: run('geothermal go'), command: 'geothermal go' });
+registerGodItem({ id: 'volcanoes.sink', tab: 'world', section: 'Volcanic', label: 'Sink the car in lava', icon: '🚗', feature: NAME, kind: 'button', onPress: run('volcano sink'), command: 'volcano sink' });
+registerGodItem({ id: 'volcanoes.fumarole', tab: 'world', section: 'Volcanic', label: 'Blow a fumarole (steam geyser)', icon: '♨️', feature: NAME, kind: 'button', onPress: run('fumarole blow'), command: 'fumarole blow' });
 registerGodItem({ id: 'volcanoes.fissure', tab: 'world', section: 'Volcanic', label: 'Tear a fissure open', icon: '🌋', feature: NAME, kind: 'button', onPress: run('fissure'), command: 'fissure' });
 
 registerCodex({
@@ -826,6 +937,6 @@ registerCodex({
     pad: 'GOD → Teleport → Places → Crater rim / Above the crater. GOD → World → Volcanic.',
     phone: '☰ GOD → Teleport → Places → Crater rim / Above the crater. ☰ GOD → World → Volcanic.',
   },
-  tryIt: 'time 21:00; volcano go air; fly jumbo agl 900 speed 200 target crater in 12',
+  tryIt: 'time 21:00; volcano go air; fly jumbo agl 900 speed 200 target crater in 12 · at night: volcano sink (the car glows as it sinks in a lava river, embers boil off it)',
 });
 

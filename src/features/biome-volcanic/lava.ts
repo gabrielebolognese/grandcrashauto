@@ -12,7 +12,8 @@ import type { VolcanoRecord } from './volcanoes';
  * B09 · lava contact. `surfaceAt(ax, az)` (ABSOLUTE) = the highest lava surface there: every published provider
  * (E07's flows: `addLavaSurface`), the registered craters' lava lakes, the LAVA RIVERS (a `water.lava` biome's W01
  * rivers: terrain.waterInfo → `lava`), the fissure slots and the open fissure curtains. Contact (10 Hz checks, ≤ 0.1 ms):
- *  - your car: ignites at once (fuel fire, D05), thick-lava drag × 6, sinks 0.4 m/s, explodes after 3 s;
+ *  - your car: ignites at once (fuel fire, D05), thick-lava drag × 6, sinks 0.4 m/s, glows red-hot from the lava line
+ *    up (B09-b carglow.ts) and explodes after CAR_MELT (4.2) s;
  *  - your plane: both engines catch fire, then the crash (explode) if it stays in;
  *  - on foot / hero / anything else you are: D01 'lava' + D05 fire where you stand;
  *  - loose bodies near you (props, NPC cars, debris, wrecks): D01 'lava' (props / scatter melt and burn) + D05 fire,
@@ -28,6 +29,8 @@ const _t = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
 const _lv = { x: 0, y: 0, z: 0 } as RAPIER.Vector;
 const _imp = { x: 0, y: 0, z: 0 };
 const SCAN_MAX = 16;
+/** B09-b: seconds a car cooks in lava before it explodes (the glow climbs the body meanwhile) */
+export const CAR_MELT = 4.2;
 
 export interface LavaStats {
   providers: number;
@@ -54,6 +57,8 @@ export class LavaContact {
   private scanT = 0;
   private carHeat = 0;
   private carIn = false;
+  /** B09-b: the lava surface under the car at the last check (LOCAL y) */
+  carLevel = 0;
   private carFireT = 0;
   private planeHeat = 0;
   private planeHit = false;
@@ -190,6 +195,7 @@ export class LavaContact {
       const s = this.surfaceAt(p.x + off.x, p.z + off.z, !e02);
       const was = this.carIn;
       this.carIn = s !== null && p.y < s + 0.9 && p.y > s - 14;
+      if (s !== null) this.carLevel = s;
       if (this.carIn && !was) {
         this.lastContact = 'car';
         ctx.events.emit('toast', { text: '🔥 LAVA! The car is melting…', ms: 1600 });
@@ -217,7 +223,7 @@ export class LavaContact {
       _p.set(p.x, p.y + 0.6, p.z);
       ctx.fx.fuelFire?.({ position: _p, size: 1.8 + this.carHeat * 0.8, duration: 3, onWater: false });
     }
-    if (this.carHeat >= 3) {
+    if (this.carHeat >= CAR_MELT) {
       this.carHeat = 0;
       this.carIn = false;
       ctx.game.explodeOrReset();
@@ -321,6 +327,20 @@ export class LavaContact {
     }
     this.bodiesHot = hot;
     if (hot) this.lastContact = 'body';
+  }
+
+  /** B09-b: any lava source near the focus (embers probe only then). */
+  get hasSource(): boolean {
+    return this.anySource();
+  }
+
+  /** B09-b: your car is in lava now (and how far it has cooked, 0..1). */
+  get carInLava(): boolean {
+    return this.carIn;
+  }
+
+  get carCook(): number {
+    return Math.min(1, this.carHeat / CAR_MELT);
   }
 
   claim(h: number): void {

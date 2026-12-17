@@ -975,6 +975,11 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     W.steam(this, position, size);
   }
 
+  // T3 hook (B09-b): lava rivers / a car sinking in lava feed F01's heat-haze pass (LOCAL source born now on the fx clock)
+  heatHaze(x: number, y: number, z: number, r: number, life: number, strength: number, rise: number): void {
+    this.kit?.haze.add(x, y, z, r, this.time, life, strength, rise);
+  }
+
   bubbles(position: THREE.Vector3, size: number): void {
     if (!this.ok) return;
     W.bubbles(this, position, size, this.waterY(position));

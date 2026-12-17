@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1063 · 2026-12-17
+Endpoint version: 1064 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1193,6 +1193,37 @@ Filmable scenes:
 - "Station strike": `time 15:00; station go; wait 2; fly viper agl 120 speed 150 target station; wait 15`
 - "Bombing run on the pack ice": `time 17:00; weather clear; arctic sea; wait 2; fly hammerhead agl 60 speed 160 target frozen sea; wait 20`
 
+### B09-b · Volcanic polish
+
+What it is: the volcanic lands (ring 1, `biome go volcanic` / `volcano go …`) come alive at every distance.
+- **Volcanoes on the horizon**: every big volcano 11.5–45 / 70 / 90 km away (low / medium / high) is drawn as a far
+  silhouette (W04 far band: horizon squash + haze): the concave cone, its rim and pit, the lava lake glowing in the
+  crater and a **lava tongue spilling down from the breach** — dark crust by day, a red-hot thread on the night skyline.
+  You see them from anywhere past 25 km from the city; up close the real terrain takes over seamlessly.
+- **Embers and heat over the lava**: lava rivers, crater lakes, fissure slots and open curtains breathe embers
+  (white-hot → red sparks rising on a swirling updraft, ~3× thicker at night), lava bubbles burst into little
+  fountains, and the air over the nearest lava **shimmers** (F01 heat-haze pass, Medium / High).
+- **The car glows as it sinks**: drive into lava and the body glows from the lava line up, a red → orange →
+  white-hot front with flickering crack lines climbing it for ~4 s while embers boil off it and the whole view
+  shimmers; then it blows in a fountain of molten spatter.
+- **Fumaroles breathe**: the yellow sulfur mounds puff steam from their vents on their own slow rhythm (now and
+  then a big chuff). Smash one (car, blast, bullet) and it **blows out**: a roaring steam geyser 25–40 m high for
+  6 s that scalds whatever stands in it.
+
+Commands:
+- `volcano sink` — teleport your car INTO the nearest lava river (glow, embers, shimmer, boom after ~4 s).
+- `volcano far` — the far summit silhouettes now drawn and the volcanoes beyond 11.5 km (name, distance, bearing).
+- `fumarole` — fumaroles breathing within 220 m, puffs, geysers · `fumarole blow` — the nearest one blows out.
+- `gca.json().features.volcanoes` gains `farCaps` (count), `embers {live, spots, bursts}`, `carGlow {twins, heat}`,
+  `fumaroles {near, puffs, geysers, blown}`.
+
+Filmable scenes:
+- **Glowing car in lava**: `time 21:30; volcano sink; cam chase; wait 7`.
+- **Volcano skyline at night**: `time 22:00; biome go volcanic; wait 4; fly jumbo agl 1500 speed 180; wait 20`
+  (red tongues and glowing pits on the horizon under the lit ash plumes).
+- **Ember river**: `time 23:00; volcano go river; wait 2; cam orbit; wait 10`.
+- **Fumarole geyser**: `volcano go base; wait 3; fumarole blow; wait 7`.
+
 ### B09 · Volcanic lands
 
 What it is: **west-south-west, 40–120 km out (ring 1, bearing ~250°, beyond the Halcyon Sea), the ground turns
@@ -1208,7 +1239,7 @@ canyons to the sea. Black-sand shores, a red ash sky (W07 `volcanic`), ash falli
 night.
 
 - **Lava contact**: a car that rolls into a lava river, a crater lake or a fissure ignites at once, drags (× 6),
-  sinks at 0.4 m/s and **explodes after 3 s**. A plane that touches lava loses both engines to fire, then crashes.
+  sinks at 0.4 m/s, **glows red-hot from the lava line up** and **explodes after ~4 s** (B09-b). A plane that touches lava loses both engines to fire, then crashes.
   On foot / as the hero you burn (D01 'lava'). Loose things near you (props, NPC cars, wrecks, debris) burn, sink and
   melt (scatter included).
 - **Crater dive**: fly anything into a crater: `craterEnter` fires once as you cross below the rim; E02 stages the
@@ -1269,7 +1300,7 @@ Filmable scenes:
   deck (or `volcano blow`).
 - **Steam chain**: `time 18:30; geothermal go; wait 4; geothermal burst; wait 12`.
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
-  bank and push in): it burns, sinks and blows up 3 s later.
+  bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
 
 ### B12-b · Cap-top village & spore research station
 
@@ -13864,6 +13895,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1064 · 2026-12-17:** Volcanic lands polish: far volcanoes now stand on the horizon with glowing lava tongues at night, embers and heat shimmer rise off lava rivers, your car glows red-hot as it sinks in lava, and fumaroles puff steam (smash one for a geyser). Try: God → World → Volcanic → 'Sink the car in lava' (or `time 21:30; volcano sink`).
 
 - **v1063 · 2026-12-17:** Crowd-surfing stops cleanly when the Human Tide drains away (no floating on a vanished pile).
 
