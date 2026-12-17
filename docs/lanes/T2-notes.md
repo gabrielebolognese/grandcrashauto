@@ -715,6 +715,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (High) → plain HalfFloat linear RT (composite tone-maps). Otherwise every material compiles again on the first feed.
   Follow-ups: T3 to register env followers (asked); swap on the wall; F11 radio filter on `livefeeds.start`.
 
+- **T2-N03 Time loops** (v660; feature `src/features/timeloops/`, name 'timeloops', ids ['T2-N03'], slot postVehicle order 20
+  (after the fleet: our kinematic targets + recorded front-wheel steering are written after its step), `ctx.features.timeloops:
+  TimeLoopsApi`; config `CONFIG.features.timeloops` (`LOOPS`); save `timeloops` {keep, world, paradox, length}). Engine in
+  `src/replay/loops/`: `TakeTrack.ts` (Take: ONE Float32Array, stride 18: t, pos relative to an ABSOLUTE anchor ax/az,
+  quat, vel, angvel, e1 steer/throttle/clip, e2 speed/gear/hero, flags turbo/air/dead/PROBE; events explode/crash/horn/
+  turbo/fire; Hermite pos + derived vel, slerp, monotonic index hint), `TakeRecorder.ts` (postStep, 30 Hz game time;
+  `kindNow`: car-mode car/fleet./car./trucks. → 'car' (look = G03 `twinDef`, now exported), plane mode flying → 'plane',
+  hero / foot → 'char'; crash = player `impact` ≥ 0.3 with normal.y < 0.7 (landings stay on rails), `planeImpact`; ends on
+  Become / carReset / a > 25 m jump between samples / limit), `Knock.ts` (10 Hz probe ray vs the take's own F_PROBE flags
+  = NEW obstacles only; `closing()` = intersectionsWithShape of the self's grown box/capsule, ONLY dynamic bodies, best
+  relative momentum ≥ 4500 × mass/1500 → knocked BEFORE the solver treats the kinematic as a wall), `PastSelf.ts`
+  (CarSelf = V01 fleet.spawn + `pinned`/`awaitGround=false`/`frozen=false` duck-typed + KinematicPositionBased (re-asserted
+  every rail step), budget priority Infinity → 6 when free; PlaneSelf = `skyTraffic.adopt` + `pin` + `control(id, ctrl)`,
+  targets stored ABSOLUTE (the sky may step before us across a shift), lost = hit / down / ctrl replaced, end = flies on
+  as traffic, knock = markHit; CharSelf = C01 handle + kinematic capsule (G.NPC), knock = C03 launch, hero gets up),
+  `LoopRunner.ts` (idle → rewind 0.5 s → countdown (holdTimeScale 'timeloops' 0, real time) → run; knock rules in
+  fixedUpdate: recorded explode (only on rails), crash − 0.15 s, track end, closing, probe; `contact` ≥ 25 kN unless a
+  recorded crash ±0.25 s; `damage.hit` reach; first near knock = 'timeloops.knock' hold 0.3 for 1 s; paradox = a NEWER
+  take's path within 10 m after the knock time → 'timeloops.paradox' hold 0 for 0.4 s + wobble; `loops watch` =
+  `director.follow` per self every 4.5 s), `Visuals.ts` (Ribbon: per-strip colour attribute, 1 draw; Halos: InstancedMesh
+  rings, additive, 1 draw). Feature: `TimeLoops.ts` (Comma tap = take / end, hold 0.6 s = loop; END TAKE = a
+  `director.offer` refreshed at 4 Hz while recording → pad DIRECTOR / O / tap; chip touchOnly STOP / ⟲ LOOP n), `View.ts`
+  + css (pill, countdown, smear, PARADOX tear, 4 tags, take list panel), `Sound.ts`, `commands.ts` (`loops …`, aliases
+  timeloops / timeloop), god items tab 'time' section 'Time loops', Codex T2-N03, fragment `public/endpoint/features/T2-N03.md`.
+  Decision: "keep my spot" defaults ON (new takes start where you are; off = beside take 1's start, not ON it).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -820,6 +846,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **N03 left**: G14 bookmark part / G06 layouts for takes (spec: later); truck trailers are not replayed (tractor only);
+  fleet-def takes replay with the def's random paint (garage cars keep your paint); recorded horn / turbo / weapon marks
+  are stored but not re-fired; foot clips are guessed from speed (walker clip not exposed). Not smoke-tested (build-don't-test).
 - **N01 left**: heat haze for the firewall (`env.setHeatHaze` does not exist); the ribbon front of a tornado path runs at
   the stroke speed even while the tornado lags; slow-mo first contact checks the player only (not other cars); strokes
   are not saved in G06 layouts / G14 bookmarks (spec: later). Not smoke-tested (build-don't-test).

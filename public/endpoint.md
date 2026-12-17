@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 660 · 2026-12-17
+Endpoint version: 661 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8829,6 +8829,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v661 · 2026-12-17:** Lane notes for time loops (no gameplay change).
 
 - **v660 · 2026-12-17:** Press , (comma) to record a take, , again to end it; your next take plays alongside a REAL replay of the last one that crashes for real when you hit it (hold , = loop, loops watch = director cuts). Tab → Time → Time loops.
 
