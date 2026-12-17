@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1194 · 2026-12-17
+Endpoint version: 1195 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9948,6 +9948,55 @@ Filmable scene (synchronised pile-up):
 `teleport city; spawn car x30 ahead 350; wait 1; wartable on; wartable cam 900; wartable select near ahead 350 r 500; wartable sync on; wartable order converge ahead 120; wait 14; wartable off`
 (the countdown, the cars streaming in from every street, the ground shot at 0:02, slow-mo on the first hit).
 
+### T2-N21 · Sky lens
+
+**A 400 m magnifying glass in the clouds.** Summon it and a colossal biconvex lens glides in from the sun's direction
+and hangs ~1.2 km above the aim point, on the real line focus → sun (low sun: lower, further, a long orange beam). It
+casts a harmless bright bokeh spot that follows the crosshair; **hold to burn** and the light pulls into a white-hot
+focus that writes fire across the world: grass and parks ignite (D05 wildfire), asphalt glows orange and cools to
+black glass over 30 s, sand turns to glossy glass, concrete scars, cars in the light blister → smoke → burn → **cook
+off** (a rolling chain down a street; ≥ 3 within 8 s = a director cut + "chain reaction" toast), people scatter. When
+the beam meets a wall or a roof on its way down it burns THROUGH it (D01 'beam' along the beam): the **Needle** (2 m)
+slices towers like a welding torch. Water steams. Clouds and rain dim the power (× 1 − cover × 0.7); heavy rain steams
+on roads instead of lighting them. Planes flying through the cone burn (worst near the focus); a plane flying INTO the
+lens shatters it.
+
+- **Widths**: Needle 2 m · Torch 8 m · Burn 25 m · Warm 80 m (a whole park smoulders). Narrower = hotter.
+- **Prism** (the surprise): 7 coloured beams on a 60 m circle that sweeps round at 0.15 rev/s, each burning its own
+  colour = a burnt spirograph seen from the air (red ×1.4 heat, orange lights anything dry, yellow glows, green sets
+  grass alight, blue steams, indigo throws electric sparks + 'electric' damage, violet glasses). Tinted marks.
+- **Moon Prism**: at night the plain lens refuses ("no sun: try the Prism"), the Prism takes the MOON: 7 pale cold
+  beams that frost the ground (blue-white rime marks that sparkle).
+- **Break it**: 3 000 HP (D01 glass destructible + a solid collider): bullets and blasts craze it (cracks light up
+  along its pre-cut seams), a hit of ≥ 800 HP or a plane SHATTERS it: a flash, a ring of light rushing out, slow-mo
+  0.3 for 1.5 s, a director big moment, and 60 panes (phones 24) tumble down for ~15 s throwing rainbow caustic spots
+  on the ground (the ones about to land still burn grass). Each pane smashes into glass shards and crushes what it
+  lands on (D01 impact: cars, roofs). Summon again = a fresh lens.
+- Up to 6 000 heat cells (4 m, decaying 3 %/s) and 1 500 burn marks (phones 400), oldest recycled. `cleanup` clears
+  the lens, the marks and the heat.
+
+Controls: PC **Numpad ÷** tap = summon over the crosshair / dismiss · **hold Numpad ÷ or the left mouse** while it is up =
+burn at the crosshair · while burning: wheel = width, Shift+wheel = intensity, Alt+wheel = prism circle ·
+Ctrl+Numpad ÷ = Lens ⇄ Prism (laptops: ☰ GOD → World → Sky lens, then hold the left mouse). Pad: View + RB (POWER)
+when the lens was the last god power: tap = summon / dismiss, hold = burn at the screen centre, D-pad ↑/↓ width,
+←/→ Lens ⇄ Prism. Phone: ☰ GOD → World → Sky lens (🔍 Summon, 🔥 Needle / Torch, ☀ Wide burn, 🌅 Warm, 🌈 Prism,
+💥 Shatter), then hold the 🔍 BURN button (fire slot) and drag to aim; the chip under the crosshair: tap = width,
+long-press = Prism. Map: ground → **🔍 Burn here** (6 s on the spot), place → **🔍 Burn this place** (a burning ring
+round it), line → **🔥 Burn along this line** (the focus walks it at 40 m/s).
+
+Commands (alias `skylens`):
+- `lens [summon] [here | ahead N | at <ax> <az> | <place words>]`: summon (or move) the lens. `lens dismiss`.
+- `lens burn [on|off] [at <ax> <az> | ahead N]`: burn on a fixed point, or (no point) at the crosshair.
+- `lens hold [ahead N | at <ax> <az>]`: burn one spot for 6 s. `lens ring [r] [<place> | at <ax> <az>]`: trace a circle.
+- `lens line <ax> <az> <bx> <bz> …`: the focus walks the polyline at 40 m/s (a burnt line).
+- `lens width needle|torch|burn|warm|<m>` · `lens intensity 0.25..2` · `lens prism [on|off]`.
+- `lens hit <points>` (craze it; ≥ 800 shatters) · `lens shatter` · `lens status`.
+- `gca.json().features.lens = { up, phase, mode, width, widthName, intensity, focus: { ax, az }, power, burning, cold,
+  cells, marks, hp, craze, panes, cooked, sunDeg }`.
+
+Filmable scene: `time 12; teleport city; lens summon ahead 200; wait 2; lens width torch; lens burn on ahead 150;
+director on; wait 10; lens prism on; wait 8; lens shatter; wait 6`.
+
 ### T4-N01 · Supercell
 
 **A city-sized thunderstorm that moves across the world.** From 40 km it is a white tower with an anvil 6–15 km wide
@@ -15597,6 +15646,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1195 · 2026-12-17:** A 400 m magnifying glass in the clouds focuses the real sun into a white-hot point: tap Numpad ÷ (or ☰ GOD → World → Sky lens) to summon it, hold Numpad ÷ / left mouse / 🔍 to burn (grass ignites, roads glow to black glass, sand glasses, the Needle slices towers, cars cook off in chains); Ctrl+Numpad ÷ = Prism (7 coloured beams, Moon Prism at night); shoot or ram it and it shatters into falling panes. Command: lens summon ahead 200; lens burn on ahead 150.
 
 - **v1194 · 2026-12-17:** Lift bridges cross the swamp's wide bayous: the 30 m truss span rises by itself for your airboat (or with the 🔔 button / 'liftbridge raise' with you on it); blow a tower ('liftbridge blow a') and it topples into the bayou while the span swings down into a ramp. Sunken riverboats and lift bridges now show on the horizon from kilometres away.
 
