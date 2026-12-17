@@ -31,7 +31,7 @@ export interface Settings {
   // part 3: time, weather, traffic, post fx
   dayLengthMin: number; // 4..120 real minutes per game day
   timeLocked: boolean;
-  weather: 'auto' | 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow'; // non-auto = locked
+  weather: 'auto' | 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm'; // non-auto = locked (T3 hook (B05-b): G10 sandstorm)
   traffic: boolean; // optional light highway traffic
   postFx: boolean; // turbo blur / chromatic aberration (Medium/High)
   // gameplay
@@ -96,7 +96,7 @@ export function normalizeSettings(raw: unknown): Settings {
   if (!['day', 'sunset', 'night'].includes(out.timeOfDay)) out.timeOfDay = 'day';
   if (!['slider', 'buttons', 'tilt'].includes(out.steeringMode)) out.steeringMode = 'slider';
   if (!['kmh', 'mph'].includes(out.units)) out.units = 'kmh';
-  if (!['auto', 'clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow'].includes(out.weather)) out.weather = 'auto';
+  if (!['auto', 'clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'].includes(out.weather)) out.weather = 'auto';
   out.dayLengthMin = Math.min(120, Math.max(4, out.dayLengthMin));
   return out;
 }

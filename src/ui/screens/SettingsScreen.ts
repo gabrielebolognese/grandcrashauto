@@ -341,6 +341,7 @@ export class SettingsScreen implements Screen {
       { value: 'storm', label: 'Storm', icon: 'storm' },
       { value: 'fog', label: 'Fog', icon: 'fog' },
       { value: 'snow', label: 'Snow', icon: 'snow' },
+      { value: 'sandstorm', label: 'Sandstorm', icon: 'fog' }, // T3 hook (B05-b): G10 sandstorm
     ];
     const weather = new Segmented<Settings['weather']>('Weather', kinds, (v) => this.set({ weather: v }));
     weather.el.classList.add('seg-wrap');

@@ -18,14 +18,19 @@ uniform float uSnowFrac;
 uniform float uStreak;
 uniform float uGroundY;  // ground height under the camera (splashes)
 uniform float uSplash;   // 0/1
+uniform float uDust;     // G10: share of the particles that are blowing dust (sandstorm)
+uniform float uDustStreak;
 varying float vAlpha;
 varying vec2 vUv;
 varying float vSnow;
 varying float vSplash;
 void main() {
-  float isSnow = step(fract(aOff.w * 7.31), uSnowFrac);
+  float isDust = step(fract(aOff.w * 3.97 + aOff.x * 0.31), uDust);
+  float isSnow = step(fract(aOff.w * 7.31), uSnowFrac) * (1.0 - isDust);
   float speed = mix(10.0 + aOff.w * 3.5, 1.2 + aOff.w * 0.7, isSnow);
   vec3 vel = vec3(0.0, -speed, 0.0) + uWind * mix(0.85, 0.75, isSnow);
+  // dust: rides the gale nearly flat (a little lift and sink per grain), faster near the ground in gusts
+  vel = mix(vel, uWind * (1.05 + 0.35 * aOff.w) + vec3(0.0, (aOff.w - 0.5) * 1.6, 0.0), isDust);
   vec3 p = aOff.xyz * uBox + vel * uTime;
   p.xz += isSnow * vec2(sin(uTime * 1.3 + aOff.w * 40.0), cos(uTime * 1.07 + aOff.w * 31.0)) * 0.7;
   vec3 rel = mod(p - uCamMod, uBox) - 0.5 * uBox;
@@ -38,8 +43,8 @@ void main() {
   side = length(side) > 1e-3 ? normalize(side) : vec3(1.0, 0.0, 0.0);
   vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  float len = clamp(rl * uStreak, 0.35, 4.0);
-  float w = 0.028 + 0.016 * aOff.w;
+  float len = mix(clamp(rl * uStreak, 0.35, 4.0), clamp(rl * uStreak * uDustStreak, 0.5, 7.0), isDust);
+  float w = 0.028 + 0.016 * aOff.w + isDust * (0.03 + 0.05 * fract(aOff.w * 13.1));
   vec3 wp;
   if (isSnow > 0.5) {
     float s = 0.1 + 0.08 * aOff.w;
@@ -51,10 +56,10 @@ void main() {
   float edge = 1.0 - smoothstep(0.7, 1.0, max(max(e.x, e.y), e.z));
   vAlpha = edge * smoothstep(0.4, 1.6, length(rel));
   vUv = position.xy * 2.0;
-  vSnow = isSnow;
+  vSnow = isSnow + isDust * 2.0;
   vSplash = 0.0;
   // ~20 % of the rain drops are splash rings on the ground around the camera.
-  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * uSplash;
+  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * (1.0 - isDust) * uSplash;
   if (isSplash > 0.5) {
     float ph = fract(uTime * 1.9 + aOff.w * 37.0);
     float r = 0.05 + ph * 0.3;
@@ -70,6 +75,7 @@ void main() {
 const FRAG = /* glsl */ `
 uniform vec3 uRainColor;
 uniform vec3 uSnowColor;
+uniform vec3 uDustColor;
 uniform float uOpacity;
 varying float vAlpha;
 varying vec2 vUv;
@@ -82,6 +88,10 @@ void main() {
     float l = length(vUv);
     a = smoothstep(0.55, 0.8, l) * (1.0 - smoothstep(0.85, 1.0, l)) * 1.6;
     c = uRainColor;
+  } else if (vSnow > 1.5) {
+    // dust streak: soft, wide, warm
+    a = (1.0 - abs(vUv.x)) * (1.0 - smoothstep(0.1, 1.0, abs(vUv.y))) * 1.7;
+    c = uDustColor;
   } else if (vSnow > 0.5) {
     a = 1.0 - smoothstep(0.35, 1.0, length(vUv));
     c = uSnowColor;
@@ -129,6 +139,9 @@ export class Precip {
         uOpacity: { value: 0.35 },
         uGroundY: { value: -1e4 },
         uSplash: { value: 0 },
+        uDust: { value: 0 },
+        uDustStreak: { value: 1.6 },
+        uDustColor: { value: new THREE.Color(0.79, 0.54, 0.29) },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -172,6 +185,14 @@ export class Precip {
   setGround(y: number, enabled: boolean): void {
     this.mat.uniforms.uGroundY.value = y;
     this.mat.uniforms.uSplash.value = enabled ? 1 : 0;
+  }
+
+  /** G10 · share of the drawn particles that are blowing dust (0..1), its colour and streak length factor. */
+  setDust(share: number, color: THREE.Color, streak: number): void {
+    const u = this.mat.uniforms;
+    u.uDust.value = THREE.MathUtils.clamp(share, 0, 1);
+    u.uDustColor.value.copy(color);
+    u.uDustStreak.value = streak;
   }
 
   update(realDt: number, time: number, camera: THREE.Camera, camAbs: THREE.Vector3, amount: number, snowFrac: number, wind: THREE.Vector3, rainColor: THREE.Color, snowColor: THREE.Color): void {

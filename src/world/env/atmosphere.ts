@@ -111,6 +111,43 @@ export function applyWeather(p: Palette, w: WeatherMix): void {
   p.bloomThreshold *= 1 - 0.15 * oc;
 }
 
+const _ochre = new THREE.Color();
+const _dustT = new THREE.Color();
+/** Pull `c` toward the dust colour at its own brightness (× k), by t. */
+function dusty(c: THREE.Color, t: number, k = 1): void {
+  if (t <= 0) return;
+  const l = Math.max(0.002, lum(c)) * k;
+  _dustT.copy(_ochre).multiplyScalar(l / Math.max(0.002, lum(_ochre)));
+  c.lerp(_dustT, t);
+}
+
+/**
+ * G10 (B05-b) · sandstorm: the whole sky goes ochre at its own brightness, the sun dims to a pale disc, stars go,
+ * the haze turns orange. `dust` 0..1 = the weather's blowing dust (after applyWeather).
+ */
+export function applyDust(p: Palette, dust: number): void {
+  if (dust <= 0.001) return;
+  const D = CONFIG.env.weather.dust;
+  _ochre.set(D.color);
+  const d = THREE.MathUtils.clamp(dust, 0, 1);
+  dusty(p.zenith, d * 0.75, 0.9);
+  dusty(p.skyMid, d * 0.85);
+  dusty(p.horizon, d * 0.92, 1.05);
+  dusty(p.glow, d * 0.6);
+  dusty(p.fog, d * 0.95, 1.05);
+  dusty(p.ground, d * 0.5);
+  dusty(p.cloudLit, d * 0.7);
+  dusty(p.cloudShade, d * 0.7);
+  dusty(p.hemiSky, d * 0.75);
+  dusty(p.hemiGround, d * 0.5);
+  dusty(p.sunColor, d * 0.55);
+  p.sunIntensity *= 1 - D.sunDim * d;
+  p.sunDisk *= 1 - 0.6 * d;
+  p.stars *= 1 - d;
+  p.glowStrength *= 1 - 0.5 * d;
+  p.hemiIntensity *= 1 + 0.25 * d; // the dust scatters the light around: flat, warm, no hard shade
+}
+
 export function copyPalette(out: Palette, a: Palette): Palette {
   for (const k of COLOR_KEYS) out[k].copy(a[k]);
   for (const k of NUMBER_KEYS) out[k] = a[k];

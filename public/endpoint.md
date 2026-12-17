@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 674 · 2026-12-17
+Endpoint version: 675 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -200,7 +200,7 @@ the 3D view directly, so its videos never contain any buttons.
 |---|---|
 | `night` · `day` · `sunset` · `dawn` | sets the clock to 23:00 · 12:00 · 19:18 · 06:12 |
 | `time 21:30` | any time of day |
-| `weather clear` | also `cloudy`, `overcast`, `rain`, `drizzle`, `storm`, `fog`, `snow`, `auto`. With `auto` (the default) the weather drifts on its own, so set `clear` when the look must be predictable |
+| `weather clear` | also `cloudy`, `overcast`, `rain`, `drizzle`, `storm`, `fog`, `snow`, `sandstorm` (orange dust gale, ~120 m visibility), `auto`. With `auto` (the default) the weather drifts on its own, so set `clear` when the look must be predictable |
 
 **Start**
 
@@ -396,7 +396,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | "engine explodes" / "engines one by one" | `engine 1` / `engine 1; wait 3; engine 2; …` |
 | "wing comes off", "death spiral" | `wing left half` (spins in about 30 s) or `wing left far` (just the tip) |
 | "at night", "sunset", "golden hour", "at dawn" | `night` · `sunset` · `time 18:45` · `dawn` |
-| "in a storm", "foggy", "snowing" | `weather storm` · `weather fog` · `weather snow` |
+| "in a storm", "foggy", "snowing", "sandstorm" | `weather storm` · `weather fog` · `weather snow` · `weather sandstorm` |
 | "slow motion" | `slowmo 0.3 3` at the moment it should start |
 | "from the cockpit" / "wing view" | `cam cockpit` / `cam wing`, sent before the crash |
 | "show it again from another angle" | `replay` after the crash; one pass is about 14–20 s (longer with slow motion), so film long enough. For a specific angle, add `replay next` the right number of times right after `replay` (Chase is first) |
@@ -804,7 +804,13 @@ of sky that recede as you close in) and a lonely **stop halfway**: an S07 gas st
 - **Meteor craters**: 0.9–1.5 km bowls with a raised rim and scorched floor.
 - **The haboob**: a **1.2 km high wall of ochre dust** rolls across the desert at 20 m/s (boiling billows, lit tops),
   swallowing cars and planes; inside, the sky goes ochre, the sun dims, visibility drops to ~80 m and the tumbleweeds
-  race. It comes with sandstorm weather, now and then by itself on desert afternoons, or on command.
+  race. It comes with sandstorm weather, now and then by itself on desert afternoons, or on command. You HEAR it
+  coming: a deep rumble swelling over the last 4 km, a roar as the wall rolls over you, then sand hissing and the
+  wind howling in gusts.
+- **Sandstorm weather** (`weather sandstorm`, anywhere in the world; the desert rolls it by itself): horizontal orange
+  dust streaks race past on an 18 m/s gale, the sky and haze turn ochre, the sun shrinks to a pale disc, you see
+  ~120 m on the ground (planes climb out of it above ~1 km), tyre grip drops to 0.8. In the desert it also sends a
+  haboob wall at you.
 
 | Command | Example / what it prints |
 |---|---|
@@ -8988,6 +8994,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v675 · 2026-12-17:** New weather 'sandstorm' (Settings → Weather, or 'weather sandstorm'): orange dust streaks on an 18 m/s gale, ochre sky, ~120 m visibility; deserts roll it on their own and it sends a haboob. The haboob now roars as it comes, then sand hisses and the wind howls.
 
 - **v674 · 2026-12-17:** New theme parks near the country roads (one 3.5–13 km from the city): a looping roller coaster with screaming riders, a 70 m ferris wheel, a drop tower, a carousel and three giant inflatable mascots. Try ☰ GOD ▸ Chaos ▸ Theme park, or 'park go wheel; wait 5; wheel free; wheel watch', 'coaster derail loop', 'mascot pop Bloop'; F at the station rides the coaster.
 

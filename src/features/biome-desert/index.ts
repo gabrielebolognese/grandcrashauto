@@ -40,6 +40,7 @@ import { Haboob } from './haboob';
 import { MineRt, mineGround } from './mine';
 import { SaltRoad, SaltStop, basinName, mirageMaterial, neonMaterial } from './saltstop';
 import { Tumbleweeds } from './tumbleweed';
+import { DesertWind } from './sound';
 
 const NAME = 'desert';
 const MIX = newBiomeMix();
@@ -86,6 +87,7 @@ class Desert implements FeatureSystem {
   readonly tumble: Tumbleweeds;
   readonly haboob: Haboob;
   readonly run: GauntletRun;
+  readonly wind: DesertWind;
   near = false;
   here01 = 0;
   private nearT = 0;
@@ -97,6 +99,7 @@ class Desert implements FeatureSystem {
   private offs: (() => void)[] = [];
   private hidden = false;
   private slowT = 0;
+  private windFed = false;
   save: FeatureSave<{ gauntletBest: number; blasts: number }> | null = null;
   /** The anchor of the places menu (nearest desert) and the background gauntlet search there. */
   anchor: { x: number; z: number; t: number } | null = null;
@@ -111,6 +114,7 @@ class Desert implements FeatureSystem {
   constructor(private ctx: GameContext) {
     this.tumble = new Tumbleweeds(ctx);
     this.haboob = new Haboob(ctx);
+    this.wind = new DesertWind(ctx);
     this.run = new GauntletRun(
       ctx,
       () => this.save?.data.gauntletBest ?? 0,
@@ -221,11 +225,20 @@ class Desert implements FeatureSystem {
       }
     }
     this.haboob.update(dt, this.tumble.gust);
+    // B05-b: the wind's voice (haboob roar, sand hiss, howl; the sandstorm weather anywhere)
+    const ws = ctx.env.weather as { dust?: number; windSpeed?: number; gust?: number } | undefined;
+    const dust = susp ? 0 : (ws?.dust ?? 0);
+    const gst = Math.min(1, (ws?.gust ?? 0) / Math.max(4, ws?.windSpeed ?? 4));
+    this.wind.update(ctx.engine.realDt, this.haboob.wall, this.haboob.inside, dust, gst);
+    this.windFed = true;
     this.tumble.update(dt, this.near && !susp && this.here01 > 0.5);
     this.updateHawks(dt);
   }
 
   uiUpdate(realDt: number): void {
+    // the world is not simulating (pause, garage): the wind fades out instead of hissing on
+    if (!this.windFed) this.wind.update(realDt, 0, 0, 0, 0);
+    this.windFed = false;
     if (this.slowT > 0) {
       this.slowT -= realDt;
       if (this.slowT <= 0) this.ctx.game.holdTimeScale('desert', null);
@@ -598,6 +611,7 @@ class Desert implements FeatureSystem {
     this.ctx.terrain?.scatterIntercept?.('desert.hoodoo', null);
     this.tumble.dispose();
     this.haboob.dispose();
+    this.wind.dispose();
     this.run.dispose();
     if (this.hawks) {
       this.hawks.removeFromParent();

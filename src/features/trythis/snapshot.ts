@@ -99,6 +99,7 @@ export function restore(ctx: GameContext, s: Snapshot, hour: boolean): void {
 const WEATHER: Record<string, WeatherKind | 'auto'> = {
   clear: 'clear', sunny: 'clear', clouds: 'fewClouds', fewclouds: 'fewClouds', cloudy: 'cloudy', overcast: 'overcast',
   drizzle: 'lightRain', rain: 'heavyRain', storm: 'storm', thunder: 'storm', fog: 'fog', snow: 'snow', auto: 'auto',
+  sandstorm: 'sandstorm', dust: 'sandstorm', // T3 hook (B05-b): G10 sandstorm
 };
 
 export function weatherKind(word: string): WeatherKind | 'auto' | null {

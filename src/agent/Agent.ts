@@ -66,6 +66,7 @@ const TYPE_ALIAS: Record<string, PlaneTypeId> = {
 const WEATHER: Record<string, string> = {
   clear: 'clear', sunny: 'clear', cloudy: 'cloudy', clouds: 'fewClouds', overcast: 'overcast', rain: 'heavyRain', drizzle: 'lightRain',
   storm: 'storm', thunder: 'storm', fog: 'fog', foggy: 'fog', snow: 'snow', auto: 'auto',
+  sandstorm: 'sandstorm', dust: 'sandstorm', duststorm: 'sandstorm', // T3 hook (B05-b): G10 sandstorm
 };
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const HEADINGS: Record<string, number> = { n: 0, north: 0, ne: 45, e: 90, east: 90, se: 135, s: 180, south: 180, sw: 225, w: 270, west: 270, nw: 315 };
@@ -1821,7 +1822,7 @@ function parseSpeed(a?: string, b?: string): number {
 }
 
 const HELP = `GRAND CRASH AUTO — AGENT COMMANDS (gca.do("a; b; wait 2; c") — ";" separates, "wait N" delays what follows by N s of game time)
-WORLD    night · day · sunset · dawn · time 23:30 · weather clear|cloudy|overcast|rain|drizzle|storm|fog|snow|auto
+WORLD    night · day · sunset · dawn · time 23:30 · weather clear|cloudy|overcast|rain|drizzle|storm|fog|snow|sandstorm|auto
 START    fly <prop|jet|airliner|jumbo> [agl 25] [speed 150 | speed 500 kmh] [heading 90|n|e|s|w] [over forest|city|sea] [at X Z]
          (agl < 150 starts over a forest and keeps terrain-following at that height) · switch <type> (mid-air) · car · teleport <place> · places
 FLY      pitch up|down [s] [0..1] · climb [s] · dive [s] · bank left|right [s] · yaw left|right [s] · stick <pitch> <roll> <s>

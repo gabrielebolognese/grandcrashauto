@@ -609,6 +609,7 @@ export class SkyOverride {
     out.visibility = raw.visibility;
     out.windSpeed = raw.windSpeed;
     out.gust = raw.gust;
+    out.dust = raw.dust ?? 0;
     if (this.total < 0.0005) return out;
     const rawP = raw.rain + raw.snow;
     let dCover = 0;

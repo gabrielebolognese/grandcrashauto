@@ -109,6 +109,8 @@ export class Haboob {
   travelled = 0;
   /** 0..1 how deep the camera is in the dust (smoothed). */
   inside = 0;
+  /** B05-b: 0..1 nearness of the wall to the camera (sound: the roar swells over the last 4 km, fades behind it). */
+  wall = 0;
   private sky: SkyOverrideHandle | null = null;
   private hitToast = false;
   private particles = false;
@@ -214,6 +216,7 @@ export class Haboob {
     const mesh = this.mesh;
     const mat = this.mat;
     let target = 0;
+    let wall = 0;
     gust.set(0, 0, 0);
     if (this.active && mesh && mat) {
       const step = C.speed * dt;
@@ -245,6 +248,7 @@ export class Haboob {
       const side = 1 - smooth(C.width * 0.5 - 1200, C.width * 0.5, Math.abs(across));
       const top = 1 - smooth(C.height * 0.75, C.height * 1.05, camAgl);
       target = smooth(0, C.fade, depth) * (1 - smooth(6000, 8000, depth)) * side * top * k;
+      wall = (depth < 0 ? 1 - smooth(0, 4000, -depth) : 1 - smooth(0, 1800, depth)) * side * k * (1 - 0.6 * smooth(C.height * 0.8, C.height * 1.6, camAgl));
       // the gale: ahead of the front (≤ 600 m) and inside
       const g = Math.max(target, (1 - smooth(0, 600, -depth)) * side * k) * 16;
       gust.set(this.dx * g, 0, this.dz * g);
@@ -258,6 +262,8 @@ export class Haboob {
     // smoothed takeover (τ ≈ 0.6 s)
     this.inside += (target - this.inside) * Math.min(1, dt / 0.6 + 0.02);
     if (this.inside < 0.002 && target === 0) this.inside = 0;
+    this.wall += (wall - this.wall) * Math.min(1, dt / 0.3 + 0.02);
+    if (this.wall < 0.002 && wall === 0) this.wall = 0;
     this.applyFog();
   }
 

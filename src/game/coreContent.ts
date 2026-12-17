@@ -75,7 +75,7 @@ export function installCoreContent(): void {
   });
   registerBookmarkPart('core.weather', (ctx) => {
     const w = ctx.settings.values.weather;
-    const word: Record<string, string> = { clear: 'clear', fewClouds: 'clouds', cloudy: 'cloudy', overcast: 'overcast', lightRain: 'drizzle', heavyRain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow' };
+    const word: Record<string, string> = { clear: 'clear', fewClouds: 'clouds', cloudy: 'cloudy', overcast: 'overcast', lightRain: 'drizzle', heavyRain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow', sandstorm: 'sandstorm' }; // T3 hook (B05-b): sandstorm
     return word[w] ? `weather ${word[w]}` : '';
   });
   registerBookmarkPart('core.player', (ctx) => playerLine(ctx));

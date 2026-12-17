@@ -245,8 +245,8 @@ export interface IEnvironment extends GameSystem {
   patchMaterial?(material: THREE.Material, kind: 'road' | 'ground' | 'foliage' | 'building' | 'vehicle'): void;
 }
 
-export type WeatherKind = 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow';
-export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow'];
+export type WeatherKind = 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm';
+export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'];
 
 export interface WeatherState {
   kind: WeatherKind; // current (target) state
@@ -262,6 +262,8 @@ export interface WeatherState {
   visibility: number; // metres
   windSpeed: number; // m/s mean
   gust: number; // m/s current gust on top of the mean
+  /** G10 · 0..1 blowing dust (sandstorm: orange streaks, ochre fog, dimmed sun, ~120 m visibility). */
+  dust?: number;
 }
 
 // ───────────────────────── props & parked cars (src/world/props) ──────────────────

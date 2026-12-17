@@ -84,6 +84,7 @@ const CAM_VIEWS = new Set(['hood', 'orbit', 'cockpit', 'wing']);
 /** Same words as core's 'core.weather' part (the `weather` command). */
 const WEATHER_WORD: Record<WeatherKind, string> = {
   clear: 'clear', fewClouds: 'clouds', cloudy: 'cloudy', overcast: 'overcast', lightRain: 'drizzle', heavyRain: 'rain', storm: 'storm', fog: 'fog', snow: 'snow',
+  sandstorm: 'sandstorm', // T3 hook (B05-b): G10 sandstorm
 };
 
 interface Job {

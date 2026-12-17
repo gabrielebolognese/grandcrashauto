@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext, IEnvironment, WeatherKind, WeatherState } from '../../game/contracts';
-import { applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
+import { applyDust, applyWeather, makePalette, samplePalette, type Palette } from './atmosphere';
 import { AmbientParticles, type ParticleWant } from './AmbientParticles';
 import { DEFAULT_WEATHER } from '../../terrain/biomes/define';
 import { biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
@@ -47,7 +47,7 @@ function sstep(x: number, e0: number, e1: number): number {
   return t * t * (3 - 2 * t);
 }
 const DAY_SUN_INTENSITY = 3.3; // GLOBAL_UNIFORMS.uSunColor is normalised to ≈1 for the full day sun
-const WEATHER_KINDS: WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow'];
+const WEATHER_KINDS: WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'];
 /** G10 hold owner of the flat worlds (G07). */
 const FLAT_OWNER = 'flatworld';
 
@@ -663,6 +663,7 @@ export class Environment implements IEnvironment {
     const ws = this.eff;
     samplePalette(clk.sunElevation, p);
     applyWeather(p, { cover: raw.cloudCover, rain: raw.rain + raw.snow, storm: raw.storm, fog: raw.fog });
+    applyDust(p, raw.dust ?? 0); // G10: sandstorm
     // W07: biome / forced / event sky presets (replace = fixed clock, tint = world clock), mixed by weight
     const ov = this.override;
     try {
@@ -971,7 +972,19 @@ export class Environment implements IEnvironment {
       this.precip.setGround(gy, this.qLevel >= 1);
     }
     const burst = this.burst; // O01: dam-burst column falling back as rain
-    this.precip?.update(realDt, this.ctx.engine.time, this.ctx.engine.camera, this.camAbs, Math.max(burst, lowSnowOverlay ? rain : amount), burst > amount ? 0 : snowFrac, this.wind, this.c1, this.c2);
+    // G10: sandstorm dust streaks share the buffer (×0.5 on low), thinning out above ~1 km over the ground
+    const dust = (ws.dust ?? 0) * (this.qLevel === 0 ? 0.5 : 1) * (1 - THREE.MathUtils.smoothstep(this.agl, 400, 1400));
+    let total = Math.max(burst, lowSnowOverlay ? rain : amount);
+    if (this.precip) {
+      const share = dust > 0.001 && burst <= amount ? dust / Math.max(1e-4, total + dust) : 0;
+      if (share > 0) {
+        const D = CONFIG.env.weather.dust;
+        this.c3.set(D.color).multiplyScalar(0.25 + 0.75 * (1 - this.nightFactor * 0.85));
+        total = Math.min(1, total + dust);
+        this.precip.setDust(share, this.c3, D.streaks);
+      } else this.precip.setDust(0, this.c3, 1);
+    }
+    this.precip?.update(realDt, this.ctx.engine.time, this.ctx.engine.camera, this.camAbs, total, burst > amount ? 0 : snowFrac, this.wind, this.c1, this.c2);
     GLOBAL_UNIFORMS.uRain.value = Math.max(rain, burst);
   }
 
@@ -1095,7 +1108,10 @@ export class Environment implements IEnvironment {
     // Weather: overcast/rain thicken the haze, fog → ~80 m.
     far *= 1 - 0.45 * THREE.MathUtils.smoothstep(ws.cloudCover, 0.5, 1) - 0.2 * (ws.rain + ws.snow);
     far = THREE.MathUtils.lerp(far, 85 + camH * 0.6, Math.pow(ws.fog, 0.6));
-    let near = Math.min(far * cfg.fogNearFrac, 120) * (1 - 0.9 * ws.fog);
+    // G10: sandstorm dust → ~120 m at the ground (the dust layer thins with height: planes climb out of it)
+    const dust = (ws.dust ?? 0) * (1 - THREE.MathUtils.smoothstep(camH, 300, 1400));
+    if (dust > 0.001) far = THREE.MathUtils.lerp(far, CONFIG.env.weather.dust.visibility + camH * 0.15, Math.pow(dust, 0.7));
+    let near = Math.min(far * cfg.fogNearFrac, 120) * (1 - 0.9 * Math.max(ws.fog, dust));
     const w = this.whiteout;
     if (w > 0.001) {
       far = THREE.MathUtils.lerp(far, 30, w);
