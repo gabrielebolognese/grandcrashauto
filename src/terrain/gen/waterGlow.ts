@@ -75,3 +75,37 @@ export function waterGlowMix(m: GlowMix, out: Float32Array | number[], o = 0): n
   out[o + 2] = bl;
   return Math.max(r, g, bl);
 }
+
+// ─────────────────────────────── B09 · lava rivers ───────────────────────────────
+
+let LAVA: Float32Array | null = null;
+let LAVA_ANY = false;
+
+function lavaTable(): Float32Array {
+  if (LAVA) return LAVA;
+  const t = new Float32Array(BIOMES.length);
+  for (let i = 0; i < BIOMES.length; i++) {
+    if (BIOMES[i].water?.lava) {
+      t[i] = 1;
+      LAVA_ANY = true;
+    }
+  }
+  LAVA = t;
+  return t;
+}
+
+/** Does any biome turn its rivers into lava (`water.lava`, B09)? */
+export function waterLavaAny(): boolean {
+  lavaTable();
+  return LAVA_ANY;
+}
+
+/**
+ * B09: 0..1 lava share of a three-slot biome mix (slot indices a/b/c, weights a = 1 − t − u): the rivers of a
+ * `water.lava` biome are molten rock (O01 strips bake it as a NEGATIVE red glow channel, waterInfo reports `lava`).
+ */
+export function waterLavaOf(a: number, b: number, c: number, t: number, u: number): number {
+  const T = lavaTable();
+  if (!LAVA_ANY) return 0;
+  return (T[a] ?? 0) * Math.max(0, 1 - t - u) + (T[b] ?? 0) * t + (T[c] ?? 0) * u;
+}

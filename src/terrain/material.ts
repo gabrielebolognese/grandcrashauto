@@ -676,7 +676,7 @@ export const RIVER_UNIFORMS = {
 export function createRiverMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0x2a8f9e, roughness: 0.1, metalness: 0.04, fog: false, envMapIntensity: 1.15 });
   mat.name = 'terrain.river';
-  chain(mat, 'terrain-river-v2', (shader) => {
+  chain(mat, 'terrain-river-v3', (shader) => {
     shader.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
     shader.uniforms.uOrigin = GLOBAL_UNIFORMS.uOrigin;
     shader.uniforms.uSurge = RIVER_UNIFORMS.uSurge;
@@ -727,6 +727,19 @@ varying float vSurge;
 varying vec3 vGlowC;
 float rvFoam;
 float rvGlowK;
+float rvLava;
+vec3 rvLavaE;
+float rvH(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float rvN(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rvH(i), rvH(i + vec2(1.0, 0.0)), f.x), mix(rvH(i + vec2(0.0, 1.0)), rvH(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 ${GLSL_GLOW_RIPPLES}`,
       )
       .replace(
@@ -750,17 +763,38 @@ ${GLSL_GLOW_RIPPLES}`,
   float ac = abs(vRiver.x);
   float pulse = smoothstep(0.62, 1.0, sin(u * 0.042 + sin(pr.y * 0.011 + u * 0.004) * 1.1) * 0.5 + 0.5);
   rvGlowK = (0.5 + 0.32 * streak + 0.22 * streak2) * (1.0 - 0.4 * smoothstep(0.55, 1.0, ac)) + 0.85 * pulse * (1.0 - 0.5 * ac) + 1.3 * rvFoam;
+  // B09 lava rivers (negative red channel = lava share): black crust plates drifting slowly downstream, glowing
+  // seams between them, a white-hot core down the channel's heart, burning rapids; glows by day, blazes at night
+  rvLava = clamp(-vGlowC.r, 0.0, 1.0);
+  rvLavaE = vec3(0.0);
+  if (rvLava > 0.001) {
+    float ul = pr.x - uTime * (0.6 + vRiver.z * 0.12);
+    float n1 = rvN(vec2(ul * 0.045, pr.y * 0.09));
+    float n2 = rvN(vec2(ul * 0.13 + 7.1, pr.y * 0.24 - 3.3));
+    float seam = 1.0 - smoothstep(0.02, 0.11, abs(n1 * 0.75 + n2 * 0.25 - 0.5));
+    float core = 1.0 - smoothstep(0.1, 0.75, ac);
+    float crust = smoothstep(0.25, 0.75, n1) * (1.0 - 0.75 * core);
+    float hot = clamp(seam * 1.3 + core * (1.0 - crust) * 0.9 + rvFoam * 1.2, 0.0, 2.2);
+    vec3 crustC = vec3(0.045, 0.02, 0.016);
+    vec3 moltenC = mix(vec3(0.85, 0.16, 0.02), vec3(1.0, 0.62, 0.18), core * (1.0 - crust));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(moltenC * 0.35, crustC, crust), rvLava);
+    float flick = 0.85 + 0.15 * sin(uTime * 2.3 + n2 * 11.0);
+    rvLavaE = moltenC * (0.35 + hot * 1.6) * flick * (1.0 + 1.3 * uNight) * rvLava;
+    rvFoam *= 1.0 - rvLava;
+  }
 }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.75, rvFoam);`,
+roughnessFactor = mix(roughnessFactor, 0.75, rvFoam);
+roughnessFactor = mix(roughnessFactor, 0.92, rvLava);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-if (vGlowC.r + vGlowC.g + vGlowC.b > 0.0005) totalEmissiveRadiance += vGlowC * (rvGlowK + 2.2 * glowRipples(vTWorld.xz)) * smoothstep(0.15, 0.75, uNight);`,
+if (vGlowC.r + vGlowC.g + vGlowC.b > 0.0005) totalEmissiveRadiance += vGlowC * (rvGlowK + 2.2 * glowRipples(vTWorld.xz)) * smoothstep(0.15, 0.75, uNight);
+totalEmissiveRadiance += rvLavaE;`,
       )
       .replace(
         '#include <normal_fragment_begin>',
@@ -774,7 +808,7 @@ if (vGlowC.r + vGlowC.g + vGlowC.b > 0.0005) totalEmissiveRadiance += vGlowC * (
   float a = sin(u * 0.55 + sin(pr.y * 0.21) * 1.7) + 0.6 * sin(u * 1.13 - pr.y * 0.37 + 1.3) + 0.35 * sin(u * 2.3 + pr.y * 0.9 - uTime * 0.7);
   float b = 0.6 * cos(pr.y * 0.45 + u * 0.2) + 0.4 * cos(u * 0.9 + pr.y * 1.3);
   vec2 g = fl * (a * 0.055) + sd * (b * 0.035);
-  g *= 1.0 + vRiver.y * 2.2 + vSurge * 0.8;
+  g *= (1.0 + vRiver.y * 2.2 + vSurge * 0.8) * (1.0 - 0.75 * rvLava);
   vec3 wn = normalize(vec3(g.x, 1.0, g.y));
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
 }`,

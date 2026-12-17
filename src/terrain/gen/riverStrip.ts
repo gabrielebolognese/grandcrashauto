@@ -4,7 +4,7 @@ import { noiseFor, sstep } from './noise';
 import { newRiverInfo, riverAt, riversInRect, type RiverSample } from './river';
 import { len2 } from '../../core/math';
 import { beginGenRect, endGenRect, mixInto, newInfo } from './height';
-import { waterGlowAny, waterGlowMix } from './waterGlow';
+import { waterGlowAny, waterGlowMix, waterLavaAny, waterLavaOf } from './waterGlow';
 
 /**
  * O01 Slice C · river water strips. PURE + worker-safe, ABSOLUTE in, block-local geometry out.
@@ -166,11 +166,19 @@ export function buildRiverBlock(bi: number, bj: number, seed = CONFIG.game.seed)
   const rapids = R.rapidsSlope;
   // liquid light: the biome mix per centreline point (one uniform-rect claim makes it O(1) inside one biome; the
   // claim is rigorous, so both blocks of a border agree on the shared cut points)
-  const glows = waterGlowAny();
+  // B09: a lava biome's rivers carry a NEGATIVE red channel (−lava share): the river shader draws molten rock
+  const glows = waterGlowAny() || waterLavaAny();
   if (glows) beginGenRect(gx0, gz0, gx1, gz1, seed);
   const glowAt = (x: number, z: number, p: Pt): void => {
     if (!glows) return;
     mixInto(x, z, seed, GI);
+    const lava = waterLavaOf(GI.ba, GI.bb, GI.bc, GI.bt, GI.bu);
+    if (lava > 0.01) {
+      p.gr = -lava;
+      p.gg = 0;
+      p.gb = 0;
+      return;
+    }
     waterGlowMix(GI, GC);
     p.gr = GC[0];
     p.gg = GC[1];

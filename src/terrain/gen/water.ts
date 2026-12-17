@@ -8,6 +8,8 @@ import { hash2 } from './noise';
 import { islandHarboursInRectSteps } from './islands';
 import { newRiverInfo, riverAt, riverNear } from './river';
 import { len2 } from '../../core/math';
+import { newBiomeMix, sampleBiome } from './field';
+import { waterLavaAny, waterLavaOf } from './waterGlow';
 
 export type { Berth, HarbourSite } from './harbour';
 
@@ -37,14 +39,20 @@ export interface WaterInfo {
   bodyId: string;
   /** ground height used for the depth (m) */
   ground: number;
+  /**
+   * B09: lava surface level (m, absolute y) when the point lies in a LAVA river (a `water.lava` biome's rivers:
+   * molten rock, so `kind` is 'none' there: no buoyancy, no splash), else NaN / absent.
+   */
+  lava?: number;
 }
 
 export function newWaterInfo(): WaterInfo {
-  return { level: NaN, depth: 0, kind: 'none', flowX: 0, flowZ: 0, bodyId: '', ground: 0 };
+  return { level: NaN, depth: 0, kind: 'none', flowX: 0, flowZ: 0, bodyId: '', ground: 0, lava: NaN };
 }
 
 const SEA = newSeaInfo();
 const RIV = newRiverInfo();
+const LMIX = newBiomeMix();
 
 /** Highest water level a river can have (W01's level = a low envelope ≤ 1 + 1.2 + envHill · 87 m). */
 export function riverMaxLevel(): number {
@@ -85,6 +93,7 @@ export function lakeName(L: Lake, seed = CONFIG.game.seed): string {
  */
 export function waterInfoAbs(ax: number, az: number, out: WaterInfo, seed = CONFIG.game.seed, ground = NaN): WaterInfo {
   out.kind = 'none';
+  if (out.lava !== undefined) out.lava = NaN;
   out.level = NaN;
   out.depth = 0;
   out.flowX = 0;
@@ -115,6 +124,14 @@ export function waterInfoAbs(ax: number, az: number, out: WaterInfo, seed = CONF
   if (h < riverMaxLevel()) {
     riverAt(ax, az, seed, RIV);
     if (RIV.d < RIV.halfWidth * 1.02 && RIV.weight > 0.3 && h < RIV.level) {
+      // B09: a lava biome's river is molten rock: dry for the water physics, `lava` = its surface
+      if (waterLavaAny()) {
+        const m = sampleBiome(ax, az, seed, LMIX);
+        if (waterLavaOf(m.a, m.b, m.c, m.t, m.u) > 0.5) {
+          out.lava = RIV.level;
+          return out;
+        }
+      }
       setWater(out, 'river', 'river', RIV.level, h);
       const v = riverSpeed(RIV.halfWidth) * Math.min(1, RIV.weight * 1.4);
       out.flowX = RIV.flowX * v;

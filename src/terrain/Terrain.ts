@@ -925,6 +925,7 @@ export class Terrain implements ITerrain {
     if (this.inFlat(ax, az)) {
       // the city / airport: only the city beach below the waterline (the sea)
       out.kind = 'none';
+      if (out.lava !== undefined) out.lava = NaN;
       out.level = NaN;
       out.depth = 0;
       out.flowX = out.flowZ = 0;
