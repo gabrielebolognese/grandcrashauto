@@ -5,6 +5,7 @@ import type { Weapons } from '../weapons/Weapons';
 import type { WeaponHost, WeaponMount } from '../weapons/types';
 import type { HoodBounce } from './Casings';
 import { GCFG } from './config';
+import { JUNK_HOOK } from '../../vehicle/junkHook';
 
 /**
  * X03 gun models (original designs): the HOOD PAIR (two compact machine guns on yokes that pop out of any car's hood,
@@ -351,7 +352,7 @@ export class GunModels {
     const slot = w.slot;
     const v = ctx.vehicle;
     // ── hood pair on the driven vehicle ──
-    if (v.active && v.object && v.visual) this.attachCar(v.object, v.visual);
+    if (v.active && v.object && v.visual && !JUNK_HOOK.ownsGuns) this.attachCar(v.object, v.visual); // T6 hook (T6-N15-b): a Junkworks build fires from its own gun parts
     else this.attachCar(null, null);
     const carHost = !!host && (host.kind === 'car' || host.kind === 'truck') && host.object === v.object;
     // they pop out when you fire (or aim with ALT) a car gun and fold away a while after the last shot

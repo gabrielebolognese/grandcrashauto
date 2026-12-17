@@ -6,7 +6,7 @@ import type { JunkHost } from '../../vehicle/junkHook';
 import { JUNK } from './config';
 import { physicsDef, type JunkBuild, type JunkDef, type JunkLayout } from './Build';
 import { JunkVisual } from './Visual';
-import type { Loose, LooseParts, LooseOpts } from './Loose';
+import { balloonPop, type Loose, type LooseParts, type LooseOpts } from './Loose';
 import type { JunkSound } from './sound';
 import type { Wrecker } from '../absurd/Wrecker';
 import type { ExplodedOverlay } from './Exploded';
@@ -69,6 +69,12 @@ export class Machine implements JunkHost {
   /** per part: the wheel / track parts bolted to it (they share its contact impulse: wheels have no collider) */
   private wheelNbr: number[][] = [];
   private queue: number[] = [];
+  /** T6-N15-b: balloons that touched something (popped next step: contacts arrive inside the physics drain) */
+  private pops: number[] = [];
+  popped = 0;
+  /** skid steer: wheel span along z (m) and mean grip of the wheel rays */
+  private skidSpan = 1;
+  private skidGrip = 1;
   private hits: { part: number; force: number; other: number }[] = [];
   private enabledCols = 0;
   boosting = false;
@@ -120,6 +126,10 @@ export class Machine implements JunkHost {
       this.wheelNbr.push(list);
     }
     this.refill();
+    let z0 = Infinity, z1 = -Infinity, g = 0;
+    for (const w of L.wheels) (z0 = Math.min(z0, w.pos.z)), (z1 = Math.max(z1, w.pos.z)), (g += w.grip);
+    this.skidSpan = Number.isFinite(z0) ? Math.max(1, z1 - z0 + 0.6) : 1;
+    this.skidGrip = L.wheels.length ? g / L.wheels.length : 1;
     this.hasAlt = L.parts.some((lp) => lp.placed.def.kind === 'ball' || lp.placed.def.kind === 'chute' || lp.placed.def.kind === 'magnet');
     // the wrecking ball hangs from the farthest boom tip (else the first mast's top, a little forward)
     let ball = -1;
@@ -166,6 +176,8 @@ export class Machine implements JunkHost {
       if (!c) continue;
       this.colPart.set(c.handle, i);
       this.enabledCols++;
+      // T6-N15-b: balloons report (almost) every touch: they pop
+      if (lp.placed.def.kind === 'balloon') c.setContactForceEventThreshold(JUNK.balloonPopForce);
     }
     if (this.ballPart >= 0) this.S.wrecker.attach(body, 1, this.ballTip, this.ballLinks);
     this.S.ctx.events.emit('junkworks.built', { parts: this.L.parts.length, mass: Math.round(this.L.mass) });
@@ -184,6 +196,8 @@ export class Machine implements JunkHost {
     this.stress.fill(0);
     this.hitCd.fill(0);
     this.queue.length = 0;
+    this.pops.length = 0;
+    this.popped = 0;
     this.hits.length = 0;
     this.refill();
     this.detached = 0;
@@ -225,8 +239,12 @@ export class Machine implements JunkHost {
     const i = this.colPart.get(handle);
     if (i === undefined || !this.on[i]) return false;
     const dt = this.S.ctx.physics.dt;
-    this.stress[i] += force * dt;
     const k = this.L.parts[i].placed.def.kind;
+    if (k === 'balloon') {
+      if (force >= JUNK.balloonPopForce && this.pops.length < 16) this.pops.push(i);
+      return true;
+    }
+    this.stress[i] += force * dt;
     if ((k === 'ram' || k === 'saw' || k === 'spikes' || k === 'plow') && this.hits.length < 16) this.hits.push({ part: i, force, other });
     if (this.stress[i] > this.boltOf(i)) this.queue.push(i);
     for (const w of this.wheelNbr[i]) {
@@ -257,6 +275,10 @@ export class Machine implements JunkHost {
       const d = _p.distanceTo(at);
       if (d > radius * 1.2) continue;
       const f = 1 - d / (radius * 1.2);
+      if (this.L.parts[i].placed.def.kind === 'balloon') {
+        if (this.pops.length < 16) this.pops.push(i);
+        continue;
+      }
       this.stress[i] += impulse * f * JUNK.blastToBolt * 1000;
       if (this.stress[i] > this.boltOf(i)) this.queue.push(i);
     }
@@ -343,6 +365,36 @@ export class Machine implements JunkHost {
     return loose;
   }
 
+  /** Queue every attached balloon to pop (next step). */
+  popAllBalloons(): number {
+    let n = 0;
+    for (let i = 0; i < this.L.parts.length; i++) if (this.on[i] && this.L.parts[i].placed.def.kind === 'balloon' && this.pops.length < 16) (this.pops.push(i), n++);
+    return n;
+  }
+
+  /** T6-N15-b · A balloon pops: gone (no loose body), its lift with it, shreds + a bang. */
+  private pop(i: number): void {
+    const ctx = this.S.ctx;
+    const b = this.body;
+    if (!b || !this.on[i]) return;
+    const lp = this.L.parts[i];
+    if (lp.collider >= 0 && this.enabledCols <= 1) return; // a balloon-only build keeps its last one
+    this.on[i] = 0;
+    this.detached++;
+    this.popped++;
+    if (lp.collider >= 0) {
+      const c = this.cols[lp.collider];
+      if (c && ctx.physics.world.getCollider(c.handle)) c.setEnabled(false);
+      this.enabledCols--;
+    }
+    this.visual.hidePart(i);
+    this.recompute();
+    this.partPose(i, _p);
+    _p.y += lp.half.y * 0.3;
+    const lv = b.linvel(_lv);
+    balloonPop(ctx, _p, _v.set(lv.x, lv.y, lv.z), this.S.sound);
+  }
+
   /** Mass, COM and power of what is still bolted on (PlayerVehicle re-resolves its params every step). */
   private recompute(): void {
     let m = 0, torque = 0, top = 0;
@@ -371,6 +423,7 @@ export class Machine implements JunkHost {
     const b = this.body;
     if (!b || !this.alive) return;
     // queued tears / weapon hits (contact events arrive inside the physics drain)
+    while (this.pops.length) this.pop(this.pops.pop()!);
     while (this.queue.length) this.detach(this.queue.pop()!);
     for (const h of this.hits) this.weaponHit(h.part, h.force);
     this.hits.length = 0;
@@ -397,7 +450,7 @@ export class Machine implements JunkHost {
     const speed = _v.length();
     let grounded = false;
     for (const w of vs.wheels) if (w.contact) (grounded = true);
-    let thrust = 0, rocketOn = 0, jetOn = 0;
+    let thrust = 0, rocketOn = 0, jetOn = 0, propLvl = 0, props = 0;
     const fadeV = speed / Math.max(10, JUNK.thrustFadeSpeed);
     const fade = Math.max(0, 1 - fadeV * fadeV);
     const L = this.L;
@@ -432,8 +485,10 @@ export class Machine implements JunkHost {
             this.setPower(th, i, 1);
           }
         } else {
-          F = (d.thrust ?? 0) * Math.max(-0.5, Math.min(1, throttle + (this.boosting ? 0.5 : 0)));
-          for (const sp of this.visual.spinners) if (sp.part === i) sp.speed = 8 + Math.abs(F / (d.thrust ?? 1)) * 70;
+          const pk = Math.max(-0.5, Math.min(1, throttle + (this.boosting ? 0.5 : 0)));
+          F = (d.thrust ?? 0) * pk;
+          for (const sp of this.visual.spinners) if (sp.part === i) sp.speed = 8 + Math.abs(pk) * 70;
+          if (driven) (props++, (propLvl = Math.max(propLvl, Math.abs(pk))));
         }
         if (F !== 0) {
           F *= JUNK.thrustScale * fade;
@@ -452,7 +507,7 @@ export class Machine implements JunkHost {
         let F: number;
         if (k === 'wing') {
           const aoa = Math.atan2(-vn, vf);
-          let cl = Math.max(-1.2, Math.min(1.2, 2 * Math.PI * (aoa + 0.06)));
+          let cl = Math.max(-1.2, Math.min(1.2, 2 * Math.PI * (aoa + JUNK.wingIncidence)));
           if (Math.abs(aoa) > JUNK.wingStall) cl *= 0.25;
           F = JUNK.wingLift * (d.area ?? 2) * vf * vf * cl;
           // induced drag
@@ -506,13 +561,21 @@ export class Machine implements JunkHost {
     if (altPress && this.ballPart >= 0 && this.on[this.ballPart]) this.S.wrecker.swing();
     // skid steer: no steerable wheel (tracks, monowheels): yaw by torque while something touches the ground
     if (L.skidSteer && driven && grounded) {
+      // yaw-rate controller that also beats the tyres' scrub torque (the raycast wheels' side friction fights any
+      // spin up to grip × load): impulse = I × Δω (capped at skidSteer) + the scrub share while steering
       _n.copy(UP).applyQuaternion(_q);
-      const want = -inp.steer * 1.25;
+      const topV = Math.max(5, (this.def.engine.topKmh ?? 100) / 3.6);
+      const want = -inp.steer * JUNK.skidRate * (1 - 0.4 * Math.min(1, speed / topV));
       const now = _w.dot(_n);
+      const err = want - now;
       const len = Math.max(1, L.max.z - L.min.z), wid = Math.max(1, L.max.x - L.min.x);
       const I = (this.def.mass * (len * len + wid * wid)) / 12;
-      const dw = Math.max(-JUNK.skidSteer * dt, Math.min(JUNK.skidSteer * dt, want - now));
-      _n.multiplyScalar(I * dw);
+      let dL = I * Math.max(-JUNK.skidSteer * dt, Math.min(JUNK.skidSteer * dt, err));
+      if (Math.abs(inp.steer) > 0.05) {
+        const scrub = JUNK.skidScrub * this.skidGrip * this.def.mass * 9.81 * (this.skidSpan / 4) * dt;
+        dL += scrub * Math.max(-1, Math.min(1, err / 0.25));
+      }
+      _n.multiplyScalar(dL);
       _imp.x = _n.x;
       _imp.y = _n.y;
       _imp.z = _n.z;
@@ -520,7 +583,7 @@ export class Machine implements JunkHost {
     }
     this.sawLevel = 0;
     for (const sp of this.visual.spinners) if (this.L.parts[sp.part].placed.def.kind === 'saw' && this.on[sp.part]) this.sawLevel = Math.max(this.sawLevel, 0.25);
-    this.S.sound.levels(jetOn ? 1 : this.hasKind('jet') && driven ? 0.15 : 0, rocketOn ? 1 : 0, this.sawLevel);
+    this.S.sound.levels(jetOn ? 1 : this.hasKind('jet') && driven ? 0.15 : 0, rocketOn ? 1 : 0, this.sawLevel, props ? 0.18 + propLvl * 0.82 : 0, props);
   }
 
   private hasKind(kind: string): boolean {

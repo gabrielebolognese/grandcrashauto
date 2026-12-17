@@ -45,16 +45,35 @@ const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _rt = { x: 0, y: 0, z: 0 };
+const _rt2 = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _imp = { x: 0, y: 0, z: 0 };
+const _pv = new THREE.Vector3();
 
 const CYL_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+
+/**
+ * T6-N15-b · A balloon pops: a coral shred burst carried by the balloon's velocity, a puff, the bang (sound.ts).
+ * Shared by the driven machine, parked machines and loose balloons.
+ */
+export function balloonPop(ctx: GameContext, at: THREE.Vector3, vel: THREE.Vector3 | null, sound: { pop(): void } | null): void {
+  sound?.pop();
+  try {
+    ctx.fx.debrisBurst?.({ position: at, velocity: vel ?? _pv.set(0, 1, 0), count: 14, size: 0.14, kind: 'paper' });
+    ctx.fx.dust(at, 0.25, '#ff8a7a');
+  } catch {
+    /* fx not ready */
+  }
+  ctx.events.emit('junkworks.pop', { position: at });
+}
 
 export class LooseParts {
   readonly list: Loose[] = [];
   private byCol = new Map<number, Loose>();
   /** flames of flying thrusters: positions + directions read by the system (fx trail) */
   burning = 0;
+  /** T6-N15-b: the bang of a popping loose balloon (set by the system) */
+  popSound: { pop(): void } | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -88,6 +107,8 @@ export class LooseParts {
     const ghost = o.ghost ?? 0.35;
     desc.setMass(Math.max(2, d.mass)).setCollisionGroups(groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.DEBRIS | G.NPC | (ghost > 0 ? 0 : G.PLAYER)));
     if (fast) desc.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(1, d.mass) * 6 * 60);
+    // T6-N15-b: a loose balloon pops on (almost) any touch
+    else if (d.kind === 'balloon') desc.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(JUNK.balloonPopForce);
     const col = physics.world.createCollider(desc, body);
     physics.tag(col, { kind: 'debris', material: d.kind === 'wheel' ? 'plastic' : 'metal' });
     const obj = partObject(d);
@@ -127,12 +148,20 @@ export class LooseParts {
     }
   }
 
-  /** A hard contact on a flying thruster: it blows up. */
+  /** A hard contact on a flying thruster: it blows up. A balloon touching anything pops (next step). */
   onContact(handle: number): boolean {
     const L = this.byCol.get(handle);
-    if (!L || L.age < 0.3 || (L.def.kind !== 'jet' && L.def.kind !== 'rocket')) return false;
+    if (!L || L.age < 0.3 || (L.def.kind !== 'jet' && L.def.kind !== 'rocket' && L.def.kind !== 'balloon')) return false;
     L.hit = true;
     return true;
+  }
+
+  private pop(L: Loose): void {
+    const t = L.body.translation(_rt);
+    const lv = L.body.linvel(_rt2);
+    _p.set(t.x, t.y, t.z);
+    balloonPop(this.ctx, _p, _v.set(lv.x, lv.y, lv.z), this.popSound);
+    this.remove(L, true);
   }
 
   private blow(L: Loose, tier: 'small' | 'medium'): void {
@@ -159,7 +188,8 @@ export class LooseParts {
       }
       L.age += dt;
       if (L.hit) {
-        this.blow(L, 'medium');
+        if (L.def.kind === 'balloon') this.pop(L);
+        else this.blow(L, 'medium');
         continue;
       }
       if (L.ghost > 0 && (L.ghost -= dt) <= 0) L.col.setCollisionGroups(groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.DEBRIS | G.NPC | G.PLAYER));
@@ -184,7 +214,7 @@ export class LooseParts {
         _imp.z = 0;
         b.applyImpulse(_imp, true);
         if (L.age > 25) {
-          this.remove(L, true); // gone into the sky
+          this.pop(L); // high enough: the air is thin up there
           continue;
         }
       }

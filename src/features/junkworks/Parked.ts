@@ -6,7 +6,7 @@ import { G, groups } from '../../core/Physics';
 import { JUNK } from './config';
 import type { JunkLayout } from './Build';
 import { JunkVisual } from './Visual';
-import type { LooseParts } from './Loose';
+import { balloonPop, type LooseParts } from './Loose';
 
 /**
  * T6-N15 · A Junkworks machine parked in the world (Spawn ▸ Junkworks): one dynamic compound body, a collider per
@@ -30,6 +30,8 @@ export class ParkedMachine implements SpawnHandle {
   readonly on: Uint8Array;
   private stress: Float32Array;
   private queue: number[] = [];
+  /** T6-N15-b: balloons that touched something (popped on the next step) */
+  private pops: number[] = [];
   private _pos = new THREE.Vector3();
   dead = false;
 
@@ -61,7 +63,7 @@ export class ParkedMachine implements SpawnHandle {
         .setMass(Math.max(2, lp.mass))
         .setCollisionGroups(groups(G.PARKED, G.ALL))
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(thr);
+        .setContactForceEventThreshold(d.kind === 'balloon' ? JUNK.balloonPopForce : thr);
       const c = world.createCollider(desc, body);
       ctx.physics.tag(c, { kind: 'parkedCar', material: 'metal' });
       this.cols.push(c);
@@ -86,6 +88,10 @@ export class ParkedMachine implements SpawnHandle {
 
   onContact(part: number, force: number): void {
     if (this.dead || !this.on[part]) return;
+    if (this.L.parts[part].placed.def.kind === 'balloon') {
+      if (this.pops.length < 16) this.pops.push(part);
+      return;
+    }
     this.stress[part] += force * this.ctx.physics.dt;
     if (this.stress[part] > this.L.parts[part].placed.def.bolt * JUNK.boltScale) this.queue.push(part);
   }
@@ -101,6 +107,10 @@ export class ParkedMachine implements SpawnHandle {
       _p.copy(this.L.parts[i].pos).applyQuaternion(_q).add(_a.set(t.x, t.y, t.z));
       const d = _p.distanceTo(at);
       if (d > radius * 1.2) continue;
+      if (this.L.parts[i].placed.def.kind === 'balloon') {
+        if (this.pops.length < 16) this.pops.push(i);
+        continue;
+      }
       this.stress[i] += impulse * (1 - d / (radius * 1.2)) * JUNK.blastToBolt * 1000;
       if (this.stress[i] > this.L.parts[i].placed.def.bolt * JUNK.boltScale) this.queue.push(i);
     }
@@ -155,7 +165,31 @@ export class ParkedMachine implements SpawnHandle {
     fx.blast?.({ position: new THREE.Vector3(t.x, t.y + 1, t.z), tier: 'medium', radius: JUNK.frameBlast, source: 'junkworks.frame' });
   }
 
+  /** A balloon pops: collider + mesh range gone, shreds + bang (no loose body). */
+  private pop(i: number): void {
+    const b = this.body;
+    if (this.dead || !b || !this.on[i]) return;
+    let left = 0;
+    for (let k = 0; k < this.on.length; k++) left += this.on[k];
+    if (left <= 1) return;
+    this.on[i] = 0;
+    const c = this.cols[i];
+    const world = this.ctx.physics.world;
+    if (c && world.getCollider(c.handle)) {
+      this.byCol.delete(c.handle);
+      world.removeCollider(c, true);
+    }
+    this.cols[i] = null;
+    this.visual.hidePart(i);
+    const t = b.translation(_rt);
+    const r = b.rotation(_rq);
+    _q.set(r.x, r.y, r.z, r.w);
+    _p.copy(this.L.parts[i].pos).applyQuaternion(_q).add(_a.set(t.x, t.y, t.z));
+    balloonPop(this.ctx, _p, null, this.loose.popSound);
+  }
+
   fixedUpdate(): void {
+    while (this.pops.length) this.pop(this.pops.pop()!);
     while (this.queue.length) this.detach(this.queue.pop()!);
     const decay = Math.exp(-this.ctx.physics.dt / Math.max(0.02, JUNK.boltDecay));
     for (let i = 0; i < this.stress.length; i++) this.stress[i] *= decay;

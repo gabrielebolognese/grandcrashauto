@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1170 · 2026-12-17
+Endpoint version: 1171 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11403,14 +11403,14 @@ drive; no steering wheel at all = skid steer), mass / centre of mass / power fro
   along its offset from the centre of mass, turning slowly, thin white leader lines to where it was bolted and part
   labels next to the biggest parts (24, phones 10), a pop of charges at every bolt; then real time: the frame blows
   up (bigger with fuel tanks aboard) and everything crashes down as debris. R puts it all back together.
-- 12 blueprints: `rocket-truck`, `ram-bus`, `bathtub` (twin-jet), `harvester` (saw blades), `monowheel`, `wingcar`,
+- 13 blueprints: `rocket-truck`, `ram-bus`, `bathtub` (twin-jet), `harvester` (saw blades), `monowheel`, `wingcar`,
   `centipede` (30 wheels), `sofa-tank` (crawler tracks), `pendulum` (wrecking ball), `tower` (containers on legs),
-  `bobsled` (rockets + chute), `everything` (one of every part).
+  `bobsled` (rockets + chute), `gunwagon` (turret + guns + balloons + pusher prop), `everything` (one of every part).
 - Become ▸ Machines ▸ "Junkworks: …" (every blueprint + your build). Spawn ▸ Junkworks ▸ any blueprint = a PARKED
   machine (no driver, up to 6): ram it and it sheds parts the same way. God menu ▸ World ▸ Junkworks (exploded view
   of every machine, drive my build, boosters 6 s, drive a blueprint).
 - **Garage ▸ Junkworks tab (the studio)**: the build stands on the stopped turntable over a 0.5 m grid (coral line =
-  the mirror axis). Top row: part categories, Rotate / Tip / Mirror / Undo / Clear, the 12 blueprints, 8 save slots
+  the mirror axis). Top row: part categories, Rotate / Tip / Mirror / Undo / Clear, the 13 blueprints, 8 save slots
   (💾 Save then a slot; tap a filled slot = load), Copy code / Paste code. Bottom row: the part shelf. A ghost part
   follows the pointer, snapped to the face it points at (or the floor): green = bolts there, red = overlapping /
   touching nothing (the reason shows in the card). The card top-left: the build's name, bars (mass, thrust / weight,
@@ -11419,6 +11419,17 @@ drive; no steering wheel at all = skid steer), mass / centre of mass / power fro
   mirror · Ctrl+Z undo · 1–6 categories · drag orbit · wheel zoom. Phone: tap = ghost, tap the same spot = bolt,
   long-press = remove. Pad: left stick moves a grid cursor, A bolt, B remove, X rotate, Y mirror, LB / RB category,
   D-pad ← / → part, right stick orbit.
+- **Weapon parts are real gun mounts** (N15-b): while a machine with a Mounted gun / Turret is driven, the car's
+  weapon loadout (FIRE, `weapon …`, `trigger …`) shoots out of those barrels: guns from the gun parts' twin barrels
+  (no gun part: the turret), launchers from the turret barrel (no turret: the gun barrels); three gun parts = six
+  barrels in turn. The hood pop-out guns stay folded. Every shot kicks the chassis back at the muzzle (a turret
+  rocket rocks the whole machine; `junk tune recoil`). A torn-off gun stops firing.
+- **Balloons pop** on any touch (a bridge, a wall, a car, a blast; loose balloons too, and they burst on their own
+  high in the sky): coral shreds, a bang, and their lift is gone. Propellers buzz (a motor rasp chopped by the blades,
+  rising with the throttle).
+- **Live tuning** (saved across sessions): `junk tune` lists the knobs, `junk tune <key> <value>` sets one, `junk tune
+  reset`; God menu ▸ World ▸ Junkworks has sliders for bolt strength, wing lift, skid steer and recoil. Skid steer
+  (tracks / no steering wheel) now beats the tracks' own scrub: the tank-tread sofa pivots on the spot.
 
 Commands:
 - `junk list` · `junk parts` · `junk drive [blueprint|code]` (no argument = the current studio build) ·
@@ -11426,11 +11437,15 @@ Commands:
 - `junk add <part> <x> <y> <z> [rot r] [mirror]` (cells, min corner, rot 0–23) · `junk remove <i>` · `junk clear` ·
   `junk load <blueprint|code>` · `junk name <text>` · then `junk drive`
 - `junk boost [s]` (all boosters, default 6 s) · `junk explode` · `junk detach <part|index>` · `junk code` · `junk status`
-- `gca.json().features.junkworks` = `{ build, driving, parts, attached, mass, wheels, thrustKN, detached, loose, parked, boosting, exploding }`
+- `junk guns` (barrels + shots) · `junk pop` (every balloon on the driven machine) · `junk tune [<key> <value>|reset]`
+  (keys: bolts wing stall skid skidrate scrub thrust balloon recoil; e.g. `junk tune bolts 0.4` = parts fly off sooner)
+- `gca.json().features.junkworks` = `{ build, driving, parts, attached, mass, wheels, thrustKN, detached, loose, parked, boosting, exploding, barrels, gunShots, popped }`
 - Share codes start with `J` (`?junk=<code>` loads one into the studio).
 
 Filmable scene: `junk drive rocket-truck; teleport highway; junk boost 8; wait 7; junk explode; wait 4` (the rocket
 truck at full burn, then the exploded view: slow-mo, leader lines and labels, then the crash-down).
+Also: `junk drive gunwagon; teleport downtown; weapon rocket; trigger tap 4; wait 2; weapon mg; trigger 3; wait 3; junk pop`
+(rockets out of the roof turret rocking the wagon, the guns' tracers, then both balloons bang).
 Also: `junk drive pendulum; teleport downtown; gas 0.6; wait 4; handbrake 1; wait 3` (the ball through a facade).
 
 ### T7-N01 · Dreadnought (Tempest battleship, Corsair cruisers, broadsides 34 km away, shell cam, magazines)
@@ -15346,6 +15361,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1171 · 2026-12-17:** Junkworks gun and turret parts are now real weapon mounts: FIRE shoots the car loadout out of their barrels and every shot rocks the machine. Balloons pop on any touch, propellers buzz, tracked builds skid-steer properly, and God ▸ World ▸ Junkworks has live tuning sliders (or junk tune). Try: junk drive gunwagon
 
 - **v1170 · 2026-12-17:** Teleporting into a never-visited region now gives you solid natural ground at once; the highway cuttings and embankments carve in a moment later and whatever stands there is re-settled on top. Try: teleport biome.titan, then streaming (prov counts).
 

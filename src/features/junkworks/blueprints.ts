@@ -2,7 +2,7 @@ import { PARTS, partDef } from './parts';
 import { rotExtents, type JunkBuild, type JunkPart } from './Build';
 
 /**
- * T6-N15 · 12 original ready-made machines (JunkBuild literals: min corners in 0.5 m cells, +z = forward, mirror =
+ * T6-N15 · 13 original ready-made machines (JunkBuild literals: min corners in 0.5 m cells, +z = forward, mirror =
  * also across the centre line). Each has a one-line pitch and a TRY IT script.
  */
 
@@ -104,6 +104,11 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   bp('bobsled', 'Rocket bobsled', '🛷', 'Low, long, two boosters and a drag chute (ALT) for the end of the run.', 'junk drive bobsled; teleport highway; junk boost 6', [
     p('deck', -2, 1, -4), p('road', 2, 0, 2, M), p('road', 2, 0, -4, M), p('rocket', 1, 2, -4, M), p('seat', -1, 2, 0), p('chute', -1, 2, -4),
     p('winglet', -2, 1, 4), p('spoiler', -2, 4, -4),
+  ]),
+  // T6-N15-b: the gun / turret parts are real mounts (FIRE shoots from the barrels, every shot rocks it), balloons pop
+  bp('gunwagon', 'Balloon gunwagon', '🎈', 'A turret, twin roof guns, a pusher prop and two balloons. FIRE shoots from the barrels; anything that touches a balloon pops it.', 'junk drive gunwagon; weapon rocket; trigger tap 3; wait 2; weapon mg; trigger 3; wait 3; junk pop', [
+    p('deck', -2, 2, -4), p('offroad', 2, 1, -4, M), p('offroad', 2, 1, -1, M), p('offroad', 2, 1, 2, M), p('cab', -2, 3, 0),
+    p('turret', -2, 7, 0), p('gun', 0, 9, 1, M), p('balloon', 0, 3, -4, M), p('v8', -1, 3, -2), p('prop', -2, 2, -5),
   ]),
   bp('everything', 'Everything', '★', 'One of every part on one platform. It drives. Mostly.', 'junk drive everything; gas 1; wait 4; junk explode', everything()),
 ];

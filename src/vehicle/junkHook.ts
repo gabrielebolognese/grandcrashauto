@@ -24,4 +24,8 @@ export interface JunkHost {
   despawn(): void;
 }
 
-export const JUNK_HOOK: { make: ((junk: unknown) => JunkHost | null) | null } = { make: null };
+export const JUNK_HOOK: {
+  make: ((junk: unknown) => JunkHost | null) | null;
+  /** T6-N15-b: the driven machine's gun / turret parts are the car's gun mounts (X03's hood pair stays folded away) */
+  ownsGuns: boolean;
+} = { make: null, ownsGuns: false };

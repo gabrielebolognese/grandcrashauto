@@ -4,7 +4,9 @@ import { audioOut, noiseBuffer } from '../fleet/special/audio';
 /**
  * T6-N15 · Junkworks WebAudio (sfx bus, silent until audio runs): bolt clunk (studio place / remove), metal tear (a part
  * lets go), the exploded-view charge pops, the air horn, and three continuous voices driven every frame: jet whine,
- * rocket roar, saw scream (each one gain node, 0 when idle).
+ * rocket roar, saw scream (each one gain node, 0 when idle). N15-b: the propeller buzz (a two-stroke motor rasp chopped
+ * by the blade pass: an LFO on its gain, both rising with the throttle; more props = a thicker, detuned swarm) and the
+ * balloon bang.
  */
 interface Voice {
   g: GainNode;
@@ -17,6 +19,8 @@ export class JunkSound {
   private rocket: Voice | null = null;
   private saw: Voice | null = null;
   private horn: { g: GainNode; o: OscillatorNode[] } | null = null;
+  private prop: { g: GainNode; f: BiquadFilterNode; o: OscillatorNode[]; og: GainNode[]; lfo: OscillatorNode } | null = null;
+  private popT = 0;
 
   constructor(private ctx: GameContext) {}
 
@@ -84,6 +88,19 @@ export class JunkSound {
   charges(n: number): void {
     for (let i = 0; i < Math.min(12, n); i++) this.burst('bandpass', 900 + Math.random() * 1200, 200, 0.18, 0.22, 1.5, i * 0.022);
     this.tone('sine', 90, 35, 0.9, 0.3);
+  }
+
+  /** A balloon pops: a sharp crack, the rubber snap, a low whump (rate-limited: a cluster pops as a ripple). */
+  pop(): void {
+    const o = audioOut(this.ctx);
+    if (!o) return;
+    const now = o.ac.currentTime;
+    const delay = Math.max(0, this.popT - now);
+    if (delay > 0.4) return;
+    this.popT = now + delay + 0.045;
+    this.burst('highpass', 4200, 1800, 0.07, 0.5, 0.7, delay);
+    this.burst('bandpass', 1500, 400, 0.12, 0.3, 1.2, delay + 0.004);
+    this.tone('sine', 140, 45, 0.22, 0.22, delay);
   }
 
   /** Air horn (pitch Hz), held while `on`. */
@@ -158,8 +175,46 @@ export class JunkSound {
     return { g, f, o: osc };
   }
 
-  /** Continuous levels 0..1 (every frame; cheap: three AudioParam writes). */
-  levels(jet: number, rocket: number, saw: number): void {
+  /** The propeller motor: a detuned saw / square pair (+ one per extra prop, ≤ 3) → lowpass → chopped gain. */
+  private propVoice(): JunkSound['prop'] {
+    const o = audioOut(this.ctx);
+    if (!o) return null;
+    const { ac, dest } = o;
+    const g = ac.createGain();
+    g.gain.value = 0;
+    const chop = ac.createGain();
+    chop.gain.value = 0.65;
+    const depth = ac.createGain();
+    depth.gain.value = 0.35;
+    const lfo = ac.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 12;
+    lfo.connect(depth).connect(chop.gain);
+    const f = ac.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 600;
+    f.Q.value = 2.5;
+    const os: OscillatorNode[] = [];
+    const og: GainNode[] = [];
+    const types: OscillatorType[] = ['sawtooth', 'square', 'sawtooth'];
+    for (let k = 0; k < 3; k++) {
+      const x = ac.createOscillator();
+      x.type = types[k];
+      x.frequency.value = 70;
+      const xg = ac.createGain();
+      xg.gain.value = k === 0 ? 0.5 : 0;
+      x.connect(xg).connect(f);
+      x.start();
+      os.push(x);
+      og.push(xg);
+    }
+    f.connect(chop).connect(g).connect(dest);
+    lfo.start();
+    return { g, f, o: os, og, lfo };
+  }
+
+  /** Continuous levels 0..1 (every frame; cheap: a few AudioParam writes). `prop` = motor load 0..1, `props` = count. */
+  levels(jet: number, rocket: number, saw: number, prop = 0, props = 0): void {
     if (jet > 0 && !this.jet) this.jet = this.voice('jet');
     if (rocket > 0 && !this.rocket) this.rocket = this.voice('rocket');
     if (saw > 0 && !this.saw) this.saw = this.voice('saw');
@@ -172,6 +227,18 @@ export class JunkSound {
     }
     if (this.rocket) this.rocket.g.gain.setTargetAtTime(rocket * 0.55, t, 0.06);
     if (this.saw) this.saw.g.gain.setTargetAtTime(saw * 0.22, t, 0.05);
+    if (prop > 0 && !this.prop) this.prop = this.propVoice();
+    const pv = this.prop;
+    if (pv) {
+      pv.g.gain.setTargetAtTime(prop * 0.2, t, 0.12);
+      const f0 = 52 + prop * 118;
+      for (let k = 0; k < pv.o.length; k++) {
+        pv.o[k].frequency.setTargetAtTime(f0 * (k === 1 ? 1.5 : 1) * (1 + k * 0.013), t, 0.25);
+        if (k > 0) pv.og[k].gain.setTargetAtTime(props > k ? 0.32 : 0, t, 0.3);
+      }
+      pv.f.frequency.setTargetAtTime(380 + prop * 1500, t, 0.2);
+      pv.lfo.frequency.setTargetAtTime(9 + prop * 34, t, 0.25);
+    }
   }
 
   stopAll(): void {

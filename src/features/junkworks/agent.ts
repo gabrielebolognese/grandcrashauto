@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { PARTS, partDef } from './parts';
 import { BLUEPRINTS, blueprint } from './blueprints';
 import { cloneJunk, decodeJunk, encodeJunk, junkStats, normalizeJunkBuild, type JunkBuild } from './Build';
-import type { JunkSystem } from './System';
+import { TUNE, type JunkSystem } from './System';
 
 export const JUNK_DOC = [
-  'junk list · the 12 blueprints (+ `junk parts` = the part ids)',
+  'junk list · the 13 blueprints (+ `junk parts` = the part ids)',
   'junk drive [blueprint|code] · drive it now (no argument: the current studio build)',
   'junk spawn [blueprint|code] · park one 14 m ahead (no driver: ram it, blow it up, X / junk explode = exploded view for all)',
   'junk add <part> <x> <y> <z> [rot r] [mirror] · bolt a part onto the current build (0.5 m cells, min corner), then `junk drive`',
@@ -14,6 +14,9 @@ export const JUNK_DOC = [
   'junk explode · the EXPLODED VIEW (slow-mo blueprint in the air, then it all crashes down)',
   'junk detach <part|index> · tear one part off its bolts',
   'junk code · the current build as a share code · junk status',
+  'junk tune [<key> <value>|reset] · live tuning, saved (keys: bolts wing stall skid skidrate scrub thrust balloon recoil); no argument = the list',
+  'junk guns · where the car\'s weapons fire from (gun / turret parts = the X01 mounts while driving)',
+  'junk pop · pop every balloon on the driven machine',
 ].join('\n');
 
 export function junkCommand(sys: JunkSystem, args: string[], raw: string): string {
@@ -109,6 +112,24 @@ export function junkCommand(sys: JunkSystem, args: string[], raw: string): strin
       return sys.detach(rest[0] ?? '');
     case 'code':
       return encodeJunk(sys.build);
+    case 'tune': {
+      const k = (rest[0] ?? '').toLowerCase();
+      if (!k || k === 'list') return Object.keys(TUNE).map((x) => `${x} = ${+sys.tuneGet(x).toFixed(3)} (${TUNE[x].what}, ${TUNE[x].min}..${TUNE[x].max})`).join('\n');
+      if (k === 'reset') {
+        sys.tuneReset();
+        return 'tuning back to the defaults';
+      }
+      if (!TUNE[k]) return `error: unknown tune key "${k}" (${Object.keys(TUNE).join(' ')})`;
+      if (rest[1] === undefined) return `${k} = ${+sys.tuneGet(k).toFixed(3)} (${TUNE[k].what})`;
+      const v = sys.tuneSet(k, Number(rest[1]));
+      return v === null ? `error: "${rest[1]}" is not a number` : `${k} = ${v} (${TUNE[k].what}, live + saved)`;
+    }
+    case 'guns': {
+      const st = sys.state();
+      return st.driving ? `${st.barrels} barrels on gun / turret parts${sys.guns.active ? ' (the car loadout fires from them: FIRE / weapon …)' : ''}, ${st.gunShots} shots so far` : 'error: not driving a Junkworks machine';
+    }
+    case 'pop':
+      return sys.popAll();
     case 'status':
     case 'stats': {
       const s = junkStats(sys.build, sys.cap);

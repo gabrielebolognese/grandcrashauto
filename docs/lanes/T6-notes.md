@@ -49,6 +49,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     First live looks: the studio (picking + ghost on the turntable, the HUD card placement on a phone), the exploded
     view's labels / title block, the pendulum ball over the cab, the wingcar hop (`CONFIG.features.junkworks.wingLift`),
     the centipede steering, track skid steer (`skidSteer`), bolt strengths vs real crashes (`boltScale`).
+  - **N15-b polish** (no live look, maths only): `Guns.ts` JunkGuns (system update = preVehicle, BEFORE X01 fires in
+    postCamera): while a junk machine with gun / turret parts is the X01 car host, every non-store `gun*` / `pod*` mount's
+    local + dir is moved onto the part muzzles (gun part = 2 barrels at (±0.2hx, .05, 0.98hz), turret = 1 at 1.1hz in
+    the part frame; guns → gun parts else turret, pods → turret else guns), extra barrels = pooled extra mounts
+    `gunJ*` / `podJ*`; originals saved in a Map and restored on release (machine gone / no weapon parts / not car).
+    `JUNK_HOOK.ownsGuns` → X03 `guns/models.ts` (T6 hook, 1 line) keeps its hood pop-out pair detached. Recoil:
+    `weaponFired` with one of our mount names → chassis impulse at the muzzle (gun 45 / launcher 420 N·s × `recoil`).
+    Balloons: contact ≥ `balloonPopForce` (400 N; balloon colliders get that event threshold) or any blast in range →
+    `pops` queue → `pop()` (collider off, range hidden, recompute, `balloonPop()` in Loose.ts = paper debrisBurst + dust
+    + sound.pop + event `junkworks.pop`); parked machines and loose balloons too (loose ones also pop at age 25 s).
+    Prop voice in sound.ts (saw/square/saw detuned per prop count → lowpass → LFO chop at blade rate). Skid steer =
+    yaw-rate controller + scrub term (skidScrub × grip × m g × span/4 while steering): the old 2.6 rad/s² never beat
+    the tracks' side friction. wingLift 0.55 → 0.7 + `wingIncidence` 0.07. Live tuning `junk tune` / God sliders,
+    saved in `save.feature('junkworks').tune` (applied in init; `junk tune reset`). Blueprint 13 `gunwagon`.
+    Not handled: V08 hardware drawn on a junk build when the V08 loadout of the car has guns (V08 draws by the
+    vehicle frame; our muzzles still win for firing). First look: `junk drive gunwagon; weapon rocket; trigger tap 4`
+    (muzzle spots vs the merged barrels, recoil feel), `junk drive sofa-tank; steer 1` (pivot speed: `junk tune skid`).
 - **Z06 hand-off (T8 GPU fragments, `ctx.fx.debris` / `rearmDebris`)**: D01 `DebrisPool.gpu()` (private, per-frame
   budget `DAMAGE.debris.gpu.frameBudget` × particleScale, look → kind map `GPU_KIND`): every `burst()` adds `fringe` ×
   count small fragments; past the body cap `burst()` sends the REST of the pieces as GPU fragments (`batching` flag

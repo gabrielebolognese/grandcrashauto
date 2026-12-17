@@ -18,6 +18,7 @@ import { ExplodedOverlay } from './Exploded';
 import { flameAssets } from './Visual';
 import { Studio } from './Studio';
 import { ParkedMachine } from './Parked';
+import { JunkGuns } from './Guns';
 import './junkworks.css';
 
 /**
@@ -53,13 +54,30 @@ declare module '../../core/events' {
     'junkworks.built': { parts: number; mass: number };
     'junkworks.detach': { part: string; speed: number };
     'junkworks.exploded': { parts: number };
+    /** T6-N15-b: a balloon popped (position REUSED) */
+    'junkworks.pop': { position: THREE.Vector3 };
   }
 }
 
 export interface JunkSave {
   current: JunkBuild | null;
   slots: (JunkBuild | null)[];
+  /** T6-N15-b: live tuning (`junk tune`, God ▸ World ▸ Junkworks sliders), kept across sessions */
+  tune?: Record<string, number>;
 }
+
+/** `junk tune <key> <value>`: short key → CONFIG.features.junkworks field, sane range. */
+export const TUNE: Record<string, { field: keyof typeof JUNK; min: number; max: number; what: string }> = {
+  bolts: { field: 'boltScale', min: 0.05, max: 10, what: 'bolt strength ×' },
+  wing: { field: 'wingLift', min: 0, max: 4, what: 'wing lift N/(m/s)²/m²' },
+  stall: { field: 'wingStall', min: 0.1, max: 1, what: 'wing stall angle (rad)' },
+  skid: { field: 'skidSteer', min: 0, max: 20, what: 'skid steer yaw accel (rad/s²)' },
+  skidrate: { field: 'skidRate', min: 0.2, max: 4, what: 'skid steer yaw rate (rad/s)' },
+  scrub: { field: 'skidScrub', min: 0, max: 3, what: 'skid steer scrub share' },
+  thrust: { field: 'thrustScale', min: 0, max: 5, what: 'thrust ×' },
+  balloon: { field: 'balloonLift', min: 0, max: 20000, what: 'balloon lift (N)' },
+  recoil: { field: 'recoil', min: 0, max: 20, what: 'gun recoil ×' },
+};
 
 const _v = new THREE.Vector3();
 
@@ -81,6 +99,10 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
   /** Spawn ▸ Junkworks: parked machines (no AI), and their colliders → part */
   readonly parked: ParkedMachine[] = [];
   private parkedByCol = new Map<number, { pm: ParkedMachine; part: number }>();
+  /** T6-N15-b: gun / turret parts = the car host's weapon mounts */
+  readonly guns: JunkGuns;
+  /** config defaults before any saved tuning (`junk tune reset`) */
+  private tuneDefaults: Record<string, number> = {};
 
   get studio(): Studio {
     return (this.studioObj ??= new Studio(this));
@@ -91,6 +113,8 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     this.sound = new JunkSound(ctx);
     this.wrecker = new Wrecker(ctx);
     this.overlay = new ExplodedOverlay(ctx);
+    this.guns = new JunkGuns(ctx);
+    this.loose.popSound = this.sound;
     this.cur = cloneJunk(BLUEPRINTS[0].build);
     this.playable = this.makePlayable('junkworks.drive', () => this.nextBuild ?? this.cur);
     ctx.ui.addButton({
@@ -123,6 +147,10 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     this.store = ctx.save.feature<JunkSave>('junkworks', { current: null, slots: new Array(8).fill(null) });
     const saved = normalizeJunkBuild(this.store.data.current, this.cap);
     if (saved) this.cur = saved;
+    const J = JUNK as unknown as Record<string, number>;
+    for (const k in TUNE) this.tuneDefaults[k] = J[TUNE[k].field];
+    const tune = this.store.data.tune;
+    if (tune) for (const k in tune) if (TUNE[k] && Number.isFinite(tune[k])) J[TUNE[k].field] = tune[k];
     const qs = new URLSearchParams(location.search);
     this.deepLink = qs.get('junkcmd');
     const url = qs.get('junk');
@@ -183,6 +211,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
 
   gone(m: Machine): void {
     if (this.machine === m) this.machine = null;
+    this.guns.release();
     this.overlay.clear();
     this.touchAlt = false;
   }
@@ -310,6 +339,14 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     return m.detachByName(part);
   }
 
+  /** `junk pop`: every balloon on the driven machine goes bang (a ripple). */
+  popAll(): string {
+    const m = this.machine;
+    if (!m?.alive) return 'error: not driving a Junkworks machine';
+    const n = m.popAllBalloons();
+    return n ? `popping ${n} balloon${n > 1 ? 's' : ''}` : 'no balloons on this machine';
+  }
+
   makePlayable(id: string, get: () => JunkBuild): Playable {
     const ctx = this.ctx;
     const focus = new THREE.Vector3();
@@ -382,6 +419,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     let tip: THREE.Vector3 | null = null;
     if (m?.alive && m.ballPart >= 0 && m.on[m.ballPart] && m.ballTipWorld(_v)) tip = _v;
     this.wrecker.update(alpha, tip);
+    this.guns.update(m ?? null);
     if (!m?.alive) this.sound.levels(0, 0, 0);
     for (let i = this.parked.length - 1; i >= 0; i--) {
       const p = this.parked[i];
@@ -394,6 +432,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     if (JUNK_HOOK.make) JUNK_HOOK.make = null;
     this.loose.clear();
     for (const p of this.parked.splice(0)) p.despawn();
+    this.guns.release();
     this.wrecker.dispose();
     this.overlay.dispose();
     this.sound.stopAll();
@@ -415,7 +454,33 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
       parked: this.parked.length,
       boosting: !!m?.boosting,
       exploding: !!m && m.explodeT >= 0,
+      barrels: this.guns.barrels,
+      gunShots: this.guns.shots,
+      popped: m?.popped ?? 0,
     };
+  }
+
+  // ─────────────────────────── live tuning (T6-N15-b) ───────────────────────────
+  /** Current value of a tune key (NaN = unknown key). */
+  tuneGet(key: string): number {
+    const t = TUNE[key];
+    return t ? (JUNK as unknown as Record<string, number>)[t.field] : NaN;
+  }
+
+  /** Set a tune key (clamped), live + saved. Returns the value set, or null for an unknown key. */
+  tuneSet(key: string, v: number): number | null {
+    const t = TUNE[key];
+    if (!t || !Number.isFinite(v)) return null;
+    const x = Math.max(t.min, Math.min(t.max, v));
+    (JUNK as unknown as Record<string, number>)[t.field] = x;
+    this.store?.update((d) => ((d.tune ??= {})[key] = x));
+    return x;
+  }
+
+  /** Every tune key back to the shipped defaults. */
+  tuneReset(): void {
+    for (const k in TUNE) if (Number.isFinite(this.tuneDefaults[k])) (JUNK as unknown as Record<string, number>)[TUNE[k].field] = this.tuneDefaults[k];
+    this.store?.update((d) => (d.tune = {}));
   }
 
   readonly JUNK = JUNK;
