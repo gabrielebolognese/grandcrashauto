@@ -22,6 +22,7 @@ import { ParadeSounds } from './cine/ParadeSounds';
 import { FestivalSounds } from './cine/FestivalSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
 import { GroundSounds } from './cine/GroundSounds';
+import { VortexSounds } from './cine/VortexSounds';
 import { SkyRecordSounds } from './cine/SkyRecordSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
@@ -129,6 +130,7 @@ export class Audio implements IAudio {
   cineExodus: ExodusSounds | null = null;
   /** T8-N04: Groundbreaker (earth tearing, held rock groan, slab whoosh / crunch). */
   cineGround: GroundSounds | null = null;
+  cineVortex: VortexSounds | null = null;
   /** T8-N09: Thousand-Way (ship drone, freefall wind bed, whoop, canopy-snap ripple, shutter, cheers). */
   cineSkyRecord: SkyRecordSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
@@ -947,6 +949,7 @@ export class Audio implements IAudio {
       this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
       this.cineGround = new GroundSounds(ac, this.mixer, this.sfx, this.bank);
+      this.cineVortex = new VortexSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineSkyRecord = new SkyRecordSounds(this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
@@ -1612,6 +1615,7 @@ export class Audio implements IAudio {
     this.music = null;
     this.heroWind?.dispose();
     this.cineGround?.dispose();
+    this.cineVortex?.dispose();
     this.cineSkyRecord?.dispose();
     this.skyWind?.dispose();
     this.galeWind?.dispose();

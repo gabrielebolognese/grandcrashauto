@@ -10,6 +10,7 @@ import type { CircusSounds } from './CircusSounds';
 import type { ParadeSounds } from './ParadeSounds';
 import type { ExodusSounds } from './ExodusSounds';
 import type { GroundSounds } from './GroundSounds';
+import type { VortexSounds } from './VortexSounds';
 import type { SkyRecordSounds } from './SkyRecordSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
@@ -54,6 +55,8 @@ declare module '../../game/contracts' {
     readonly cineExodus?: ExodusSounds | null;
     /** T8-N04 (T8): Groundbreaker: the earth tearing, the held slab's groan, the throw whoosh, the landing crunch. Null until audio starts. */
     readonly cineGround?: GroundSounds | null;
+    /** T8-N08 (T8): Maelstrom: the cyclone's roar (muffled in the eye), clatter, spin-up, Burst / Drop / Spear. Null until audio starts. */
+    readonly cineVortex?: VortexSounds | null;
     /** T8-N09 (T8): Thousand-Way, the sky record (drone, wind bed, whoop, bloom snaps, shutter, cheers). Null until audio starts. */
     readonly cineSkyRecord?: SkyRecordSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
