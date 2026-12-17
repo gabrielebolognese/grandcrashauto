@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1132 · 2026-12-17
+Endpoint version: 1133 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14815,6 +14815,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1133 · 2026-12-17:** Planned: Junkborn (a 70 m giant built from the city's wrecks, you are its head), Whiplash (every car you touch couples into a whipping chain), Junkworks (bolt-anything vehicle builder in the garage with an exploded-view blast).
 
 - **v1132 · 2026-12-17:** Insert copies whatever is under the crosshair (R while held = cut it out of the world), Shift+Insert pastes it anywhere as a heavy pre-fractured body that falls and breaks into real chunks; Ctrl+Insert = stamp mode (hold + drag = a rain of copies). Phone: ☰ → World → Clipboard; command: clip copy ahead 80; clip paste last ahead 200 alt 900.
 
