@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 867 · 2026-12-17
+Endpoint version: 868 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11585,6 +11585,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v868 · 2026-12-17:** Notes and a profiling helper for the teleport freeze work (no gameplay change).
 
 - **v867 · 2026-12-17:** Fly the Halcyon low and its twelve fans blow dust and roll cars; after X (abandon ship) tap JUMP INTO AN ESCORT JET (or `halcyon escort`) to film the fall from one of its fighters.
 

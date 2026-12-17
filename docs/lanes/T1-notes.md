@@ -543,6 +543,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   frames after far jumps, no sub-span), T2 (teleport placeDest / sampleSeen still 1–3.6 s frames; Catalog sweep: pause
   while quiet / teleport busy, then slow). Next run (when those land): same command; expect ground ≤ 2 s once the
   providers are cheap. If the streams still time out with a free main thread, tune CONFIG.streaming / rush levels.
+- **Z09-g** (2026-12-17, v866): the Z09-f asks (T3 forest, T4 providers, T5 police, T2 sweeps) were all still OPEN,
+  so no timing re-run (it would repeat Z09-f). The task's one smoke run went to a GPU CPU profile of 2 far teleports
+  instead (`profile.mjs --cpu`, which now also prints INCLUSIVE time by source folder / function; `scripts/perf/callers.mjs`
+  offline: callers / --down callees of a regex, with the perf build's maps from %TEMP%/crashgame-smoke-perf-profile).
+  Found: **trythis (T2 G13) = 8.3 s of 23.7 s in ONE frame**: tellNew (8 s after driving starts) → list() →
+  stadiumAbs → `registry.places` = every provider cold; its agent state json() did the same at every gca.json() read
+  > 2 s apart. Fixed in core: `registry.placesOf(ctx, feature)` (one feature's providers; untagged ones asked once)
+  and `registry.placesCached(ctx)` (last lists, never-asked providers only); T1 hooks: trythis (arenas / farms),
+  arenas provider tagged `{ feature }`, NewsCam / LiveFeeds / Bookmarks / kaiju / ufo → placesCached, Agent.findTarget
+  + coreCommands.findPlace cached-first then full. Remaining shared cost: main-thread `corridorsInRect` → sync
+  `getRoute` of cold routes = 9.7 s (giants gen 3.0 via bones, neontitan 2.5 via neonforest, Terrain.heightAt far
+  2.4 incl. env trackCamera 694 ms per arrival, neoncity 1.0); ctx.tasks fns that never yield: hyperloop 1.1 s,
+  rails 0.4. Asked T3 (far/uncarved height path or non-blocking corridor fetch), T4, T5 (cachedOnly corridorsInRect,
+  hyperloop yields), T6 (rails), T2 (FYI hooks). CONFIG.streaming NOT tuned (the main thread, not streaming, is the
+  bottleneck). Follow-up Z09-h = the timing re-run once those land.
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
