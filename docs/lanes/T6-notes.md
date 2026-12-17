@@ -4,6 +4,33 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N02 Crash Lab** (slice 1) `src/features/crashlab/` (feature `crashlab`, slot postCamera order 8, `ctx.crashlab` /
+  `ctx.features.crashlab` = ICrashLab (types.ts), events `crashlab.fire|impact|report`, config `CONFIG.features.crashlab`,
+  command `lab …` (alias `crashlab`, LAB_DOC in CrashLab.ts), agent state `crashlab`, Codex T6-N02, place `crashlab`
+  (only after the background survey: never forced at boot), god items World ▸ Crash Lab (go / fire / next / speed /
+  target / payload / dummies / slow-mo / look / lab here)).
+  - Site = ABSOLUTE frame {ax, az, yaw, L, a, b}: rail top = a + b·s (straight grade fitted ≥ ground + 0.7: W06 flatten is
+    circular + capped at 96 mods, so the plinth IS the design). `Survey` (ctx.tasks, 100 candidates NE 2–5 km, avoids
+    the city and the Colossus quarry). Lab frame for meshes: X = LEFT of the rail, Y = world height, Z = rail metres;
+    the group is top-level (core shifts it), colliders parentless. `LabSite.forward` returns a SHARED vector.
+  - Built when the camera is < 2 km from the strip (sync, one hitch), dropped > 2.6 km when idle. One merged vc mesh
+    (plinth, rails, sleepers, gates, booths, hall frame, stand) + glow mesh + 48 instanced checker panels (ONE D01
+    handle, 48 parts, collider per panel) + 60 instanced crowd + D06 skylights / blast glass.
+  - Payload = ALWAYS the PlayerVehicle (`lab payload <id>` = become fleet.<id>). T6 hook in PlayerVehicle:
+    `lock` / `lockTo()` / `lockLift` (fixedUpdate sets translation / rotation / linvel each step, Q / E land in
+    `lock.cycle`). The lab writes lock.p for the sled position at the END of its step (the vehicle applies it at the
+    start of the next one, physics integrates) → no lag. Head-on payload = a fleet body written directly at `sPrev`.
+  - Contact is analytic (payload front vs face in rail metres, one step ahead) → target `hit()` verdict (block energy
+    rule / glass / tower topple) sets the kept velocity; non-breaking fixed targets are left to Rapier (CCD on at
+    release) so V05 crumples for real. Mach: absurd's generic boom fires by itself (V = 1235/3.6 + 0.02), the lab adds
+    `shatterSphere` at the hall 160 m out and `tearAround` at the back wall.
+  - Gate hold = `holdTimeScale('crashlab')` curve in real time (3 % for 2 s, linger 0.3), Grade.ts quad (multiplier
+    blend like F08) + DOM (`keep`), booth cams written after the rig (`setCam('none')` restores fov + rig snap).
+  - Controls without new keys: Shift / BOOST / phone FIRE hold = fire, Space = abort, Q / E = target / speed (through
+    the lock), hold S = leave, R = carReset → re-board (only within ~600 m of the rail), Shift on the card = NEXT 2×.
+  - NEVER SEEN ON SCREEN (typecheck only). First live look: `lab go; lab speed 120; lab fire` (deck height vs the car:
+    `lockLift`, seat / airbag placement, booth cam framing), `lab speed mach; lab fire`, `lab target tower; lab speed 400`,
+    `lab target headon`, `lab here` at a tower. Tune `CONFIG.features.crashlab`.
 - **T6-N03 Colossus BW-1** (landed v781 + slice 2) `src/features/colossus/` (feature `colossus`, slot postCamera order 6,
   mode `colossus` by PlayerModes augmentation, `ctx.colossus` / `ctx.features.colossus` = IColossus (types.ts), events
   `colossus.bite|crush|runaway|collapse`, config `CONFIG.features.colossus`, command `colossus …` (agent.ts), deep link

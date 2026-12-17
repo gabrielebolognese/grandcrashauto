@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 801 · 2026-12-17
+Endpoint version: 802 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8072,6 +8072,58 @@ Filmable scenes:
 - Pull it down: `teleport city; wait 1; become jet.viper; wait 1; string me to tallest steel; string strength 3`, then
   full power away from the tower.
 
+### T6-N02 · Crash Lab (crashlab)
+
+A real crash-test facility in the flat country north-east of the city: a 1.4 km dead-straight rocket-sled rail on a
+concrete plinth (timing gates every 100 m, camera booths), ending in an open-sided impact hall 60 × 40 × 24 m (steel
+frame, black-and-yellow checker walls that tear out panel by panel, floor scale bars, glass skylights, a side camera
+booth, an overhead gantry) with a 60-person spectator stand behind blast glass. Teleport ▸ Sites ▸ "Crash Lab" (you
+arrive behind the launch ramp), Tab ▸ World ▸ Crash Lab, or `lab go` (puts you ON the sled).
+
+- **Payload**: any car. Drive up the ramp onto the sled and it locks in, or `lab payload <fleet id>` (school bus with
+  its 20 dummies, semi, monster truck, tank, micro car…: you become it and it is loaded at full health).
+- **Fire**: hold Shift (pad BOOST, phone 🚀 FIRE) 1 s → 3-2-1 → the 4 rocket nozzles light (flames + smoke trail +
+  roar), the sled runs up to the set speed with an ease-in, coasts the last 60 m and the water brakes stop it dead 2 m
+  before the target (spray, hiss): the payload flies the last metres into the target with the sled's speed.
+- **Speed**: 50 km/h to 1 235 km/h (Mach 1), ladder 50 / 64 / 100 / 120 / 200 / 400 / 800 / Mach 1 (E / pad SPECIAL2 /
+  tap the 🧪 chip). Mach 1 breaks the sound barrier halfway down the rail (sonic boom + vapour cone), the hall's glass
+  bursts as the shock arrives, the block is destroyed by contact and the payload keeps 35 % of its speed: through the
+  back wall and into the field behind.
+- **Targets** (Q / pad SPECIAL1 / long-press the chip): `block` (90 t concrete, 8 parts, breaks above ≈ 3.6 MJ =
+  a 1.5 t car at 250 km/h), `glass` (12 × 6 m glass wall), `bus` (a parked school bus: its 20 dummies fly), `stack`
+  (10 cars stacked 2 × 5), `tower` (a 40 m concrete column: above ≈ 300 km/h it topples onto the hall), `headon` (a
+  second sled with a semi (or any fleet id) on the far rail, timed so both noses meet at the face), `world` (the
+  portable rail: whatever stands ahead).
+- **The timing gate**: just before contact the world drops to 3 % speed for 2 real seconds with the **high-speed
+  camera look** (cold tint, millimetre grid, corner brackets, "● 12 000 fps", timecode + frame counter): side booth
+  camera (FOV 30, square to the rail), cut to the overhead gantry at half the hold (every 3rd test in a row: the
+  dummy's view from inside), then a slower linger and a wide aftermath shot.
+- **Dummies** (0 / 2 / 4 / bus-full 20, yellow test dummies seated in the car): below 70 km/h the belts hold (they jerk
+  forward), above they leave through the windscreen as ragdolls (payload velocity × 0.9 + 2 m/s up). Airbags pop in
+  0.03 s and deflate over 1 s. Above 200 km/h the front crumple is maxed and the car may tear in two
+  ((v − 200) / 400 chance).
+- **Lab report** (3 s after the hold): impact speed, peak deceleration in g, energy in MJ, mass, target held / broken,
+  parts lost, glass panes, dummies thrown and the furthest one in metres. **NEXT: 2×** doubles the speed and reloads
+  everything (Shift / BOOST on the card), **AGAIN** (or R) resets the test: hall, glass, target, payload back on the
+  sled at full health. The last 8 results + best speed + furthest dummy are saved.
+- **`lab here`**: a portable 800 m rail from where you stand, pointing where you look: rocket-sled into a mega-tower,
+  a titan tree, across the salt flats.
+
+Commands:
+- `lab go` · `lab here` · `lab fire` · `lab next` · `lab reset` · `lab abort` · `lab leave`
+- `lab payload current|<fleet id>` (e.g. `lab payload semi`, `lab payload schoolbus`)
+- `lab target block|glass|bus|stack|tower|headon [<fleet id>]|world` (e.g. `lab target headon tanker`)
+- `lab speed <kmh>|mach` · `lab dummies 0|2|4|bus` · `lab grade on|off` (the high-speed look) · `lab slowmo on|off`
+- `lab report` (the last report as JSON + the saved leaderboard) · `lab status`
+- `gca.json().features.crashlab` = `{ armed, firing, phase, speed, target, payload, dummies, site, built, portable, lastReport }`
+
+Filmable scenes:
+- The textbook test: `lab go; lab payload hatch; lab target block; lab dummies 2; lab speed 120; lab fire; wait 9`
+- Mach 1 through the hall: `lab go; lab payload current; lab speed mach; lab fire; wait 16` (boom halfway, glass,
+  block gone, out through the back wall, director chasing)
+- `lab go; lab payload semi; lab target bus; lab speed 400; lab fire; wait 12`
+- The escalation ladder: `lab go; lab speed 100; lab fire; wait 12; lab next; lab fire; wait 12; lab next; lab fire; wait 12`
+
 ### T6-N03 · Colossus BW-1 (colossus)
 
 The biggest ground machine in the game: an original 240 m strip-mining bucket-wheel excavator, 90 m tall, a lattice of
@@ -10740,6 +10792,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v802 · 2026-12-17:** A 1.4 km rocket-sled rail and impact hall NE of the city: Teleport ▸ Sites ▸ Crash Lab or Tab ▸ World ▸ Crash Lab ▸ Go (or `lab go; lab speed 200; lab fire`). Hold Shift to fire anything into a block, glass wall, bus, car stack, tower or a head-on sled from 50 km/h to Mach 1, watch it at 12 000 fps, then NEXT: 2×.
 
 - **v801 · 2026-12-17:** Skull Island's eyes are real tunnels: `fly viper target skull in 10` threads one. Pyramid Island (gold cap) and the 220 m Golden Dummy crumble section by section when hit (`eggs hit pyramid`, `eggs hit dummy`).
 

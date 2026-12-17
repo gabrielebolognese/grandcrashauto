@@ -227,6 +227,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private surfaceDrag = perWheel(() => 0);
   private spinAngle = perWheel(() => 0);
   private spinVel = perWheel(() => 0);
+  private readonly lockW0 = { x: 0, y: 0, z: 0 }; // T6 hook (T6-N02)
   private absActive = perWheel(() => false);
   // V03 wheel roles (setupWheels): hero cars = steer [1,1,0,0], front grip/brake bias on FL FR, handbrake on RL RR
   /** Share of the steer angle (1 front, 0.6 second steer axle, −0.3 rear steer, 0 fixed). */
@@ -329,6 +330,19 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
   get exploded(): boolean {
     return this.state.exploded;
+  }
+
+  // T6 hook (T6-N02): crash-lab payload lock. While set, the chassis follows `lock` every step (pose p / q of the
+  // body, velocity v; wheels spin to match, input ignored); Q / E (pad SPECIAL1 / 2) land in `lock.cycle` (−1 / +1).
+  lock: { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; cycle: number } | null = null;
+  /** Chassis height over the surface the wheels stand on (place the lock pose with it). */
+  get lockLift(): number {
+    return this.params.rideOffset + CONFIG.vehicle.chassis.spawnLift;
+  }
+  lockTo(l: PlayerVehicle['lock']): void {
+    this.lock = l;
+    this.accInit = false;
+    if (!l) this.chassis?.wakeUp();
   }
 
   // ─────────────────────────────── T2-N05 rewind (ASK-T2) ───────────────────────────────
@@ -1003,6 +1017,18 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     }
     if (this.flipAnim) {
       this.stepFlip(dt);
+      return;
+    }
+    if (this.lock && !this.state.exploded) {
+      // T6 hook (T6-N02): payload lock (see lockTo)
+      const l = this.lock;
+      if (barrel) l.cycle = barrel;
+      body.setTranslation(l.p, true);
+      body.setRotation(l.q, true);
+      body.setLinvel(l.v, true);
+      body.setAngvel(this.lockW0, true);
+      const w = l.v.length() / Math.max(0.1, this.params.wheelRadius);
+      for (let i = 0; i < this.nW; i++) this.spinVel[i] = w;
       return;
     }
     if (this.state.exploded) return;
