@@ -801,7 +801,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     perObjectFrustumCulled off: whole sets culled behind the camera > 7 km, instance per visible item, matrices
     relative to an ABSOLUTE anchor, rebased > 30 km), parentless fixed colliders per group near the focus (table top =
     `ground` for landings; chairs' legs within 950 m), one D01 handle per group (table: 4 leg parts 300k HP). D01
-    callbacks only QUEUE (system.pending): falls unregister handles, never inside D01's loop.
+    callbacks only QUEUE (system.pending): falls unregister handles, never inside D01's loop. Instance writes go
+    through `putMatrix` / `putColor` (pooled texel update ranges on BatchedMesh's private data textures: a
+    setMatrixAt alone re-uploads the whole ~0.5 MB matrix texture).
   - `material.ts`: one MeshStandard patch, `aMat` (kind, param, tinted); the batching colour is DATA (rgb tint / domino
     pips / 8, a = flash), three's vColor × batching colour undone in color_vertex; glow kind × tint sum (lamp out = 0).
   - `falls.ts` (rod dynamics θ'' = 3g·2.5/2L sin θ, kinematic box rides it, stacks fan out, tips > 343 m/s → sonicBoom;
