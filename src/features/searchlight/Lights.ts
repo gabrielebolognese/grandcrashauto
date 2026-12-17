@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { sharedStandard } from '../../core/materials';
 import type { GameContext } from '../../game/contracts';
+import { CONFIG } from '../../config';
 import { SCFG } from './config';
 import { SQ, SQUASH_GLSL } from './squash';
 import type { Sprites } from './Sprites';
@@ -37,6 +38,7 @@ const FRAG = /* glsl */ `
 uniform float uNight;
 uniform vec4 uBeam; // x = night level, y = day level, z = cloud y, w = cloud band
 uniform float uBoost;
+uniform vec2 uCut; // x = solid deck y (the beam dims above it), y = how much
 varying float vT;
 varying float vB;
 varying float vY;
@@ -47,7 +49,7 @@ void main() {
   float cy = (vY - uBeam.z) / uBeam.w;
   float cloud = 1.0 + uBoost * exp(-cy * cy);
   float lvl = mix(uBeam.y, uBeam.x, uNight);
-  float a = soft * along * cloud * lvl * vB;
+  float a = soft * along * cloud * lvl * vB * (1.0 - uCut.y * smoothstep(uCut.x - 30.0, uCut.x + 140.0, vY));
   gl_FragColor = vec4(vec3(0.78, 0.87, 1.0) * a, 1.0);
 }
 `;
@@ -112,6 +114,7 @@ export class Lights {
         uNight: GLOBAL_UNIFORMS.uNight,
         uBeam: { value: new THREE.Vector4(SCFG.beamNight, SCFG.beamDay, SCFG.cloudY, SCFG.cloudBand) },
         uBoost: { value: SCFG.cloudBoost },
+        uCut: { value: new THREE.Vector2(1e5, 0) },
       },
       transparent: true,
       depthWrite: false,
@@ -222,6 +225,49 @@ export class Lights {
   }
 
   /** Cone this target with the n nearest lights (commands). */
+  /**
+   * N09-b · the beams brighten where they meet the REAL cloud base: F17's sea of clouds when it is up (its bottom,
+   * half its thickness as the band; above it the beam dims: the deck swallows it), else the cumulus layer of
+   * CONFIG.env.clouds scaled by the weather's cover. Phones / low: no brightening (spec). Uniform writes only.
+   */
+  private cloudBase(): void {
+    const u = this.beamMat.uniforms;
+    const B = u.uBeam.value as THREE.Vector4;
+    const cut = u.uCut.value as THREE.Vector2;
+    B.x = SCFG.beamNight;
+    B.y = SCFG.beamDay;
+    const ctx = this.ctx;
+    if (ctx.quality.isMobile || ctx.quality.level === 'low') {
+      u.uBoost.value = 0;
+      cut.set(1e5, 0);
+      return;
+    }
+    if (!SCFG.cloudAuto) {
+      B.z = SCFG.cloudY;
+      B.w = SCFG.cloudBand;
+      u.uBoost.value = SCFG.cloudBoost;
+      cut.set(1e5, 0);
+      return;
+    }
+    const env = ctx.env as unknown as { cloudDeck?: { mesh: THREE.Object3D; bottom: number; fade: number; readonly topLevel: number } | null; weather?: { cloudCover?: number } };
+    const cover = THREE.MathUtils.clamp(env.weather?.cloudCover ?? 0.3, 0, 1);
+    const deck = env.cloudDeck;
+    if (deck && deck.mesh.visible && deck.fade > 0.05) {
+      B.z = deck.bottom;
+      B.w = Math.max(90, (deck.topLevel - deck.bottom) * 0.5);
+      u.uBoost.value = SCFG.cloudBoost * (0.6 + 0.6 * deck.fade);
+      cut.set(deck.bottom + 40, SCFG.cloudCut * deck.fade);
+      return;
+    }
+    const C = (CONFIG.env as unknown as { clouds?: { altitudeMin?: number; altitudeMax?: number } }).clouds;
+    const lo = C?.altitudeMin ?? 560, hi = C?.altitudeMax ?? 820;
+    B.z = (lo + hi) * 0.5 + 60;
+    B.w = Math.max(120, (hi - lo) * 0.5 + 110);
+    u.uBoost.value = SCFG.cloudBoost * (0.15 + 0.85 * cover);
+    // overcast: the layer swallows most of the beam above it
+    cut.set(hi + 120, cover > 0.75 ? SCFG.cloudCut * (cover - 0.75) * 4 * 0.8 : 0);
+  }
+
   coneTarget(t: RaidTarget, n: number): number {
     let k = 0;
     const order = this.list.slice().sort((a, b) => (a.x - t.pos.x) ** 2 + (a.z - t.pos.z) ** 2 - ((b.x - t.pos.x) ** 2 + (b.z - t.pos.z) ** 2));
@@ -243,6 +289,7 @@ export class Lights {
       this.lamps.count = 0;
       return;
     }
+    this.cloudBase();
     // 10 Hz: catches, losses, calls
     if ((this.checkT -= dt) <= 0) {
       this.checkT = 0.1;

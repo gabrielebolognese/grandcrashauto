@@ -6,6 +6,7 @@ import { warmMaterials } from '../../core/warm';
 import { SCFG } from './config';
 import { Flak } from './Flak';
 import { Lights } from './Lights';
+import { NightFighters } from './NightFighters';
 import { RaidSound } from './sound';
 import { Sprites } from './Sprites';
 import { updateSquash } from './squash';
@@ -45,6 +46,8 @@ export class Raid {
   readonly flak: Flak;
   readonly stream: Stream;
   readonly sound: RaidSound;
+  /** N09-b: night fighter pairs (P08 pilots) vs the stream and the player. */
+  readonly fighters: NightFighters;
   readonly T = new TargetList(96);
   parts: RaidParts = {};
   /** The flak gun while manned (targets are gathered around it even without a raid). */
@@ -83,6 +86,7 @@ export class Raid {
     this.flak = new Flak(ctx, SCFG.quad + SCFG.heavy + 2, low ? SCFG.puffsLow : SCFG.puffs);
     this.stream = new Stream(ctx);
     this.sound = new RaidSound(ctx);
+    this.fighters = new NightFighters(ctx, this);
     this.flak.onBurst = (x, y, z, heavy) => this.onBurst(x, y, z, heavy);
     this.flak.onFire = (b) => {
       const c = ctx.engine.camera.position;
@@ -100,6 +104,7 @@ export class Raid {
   init(): void {
     const ctx = this.ctx;
     this.stream.init();
+    this.fighters.init();
     const g = document.createElement('div');
     g.className = 'sl-glare';
     document.body.appendChild(g);
@@ -142,6 +147,7 @@ export class Raid {
     this.lights.shift(dx, dz);
     this.flak.shift(dx, dz);
     this.parts.balloons?.shift(dx, dz);
+    this.fighters.shift(dx, dz);
     for (let i = 0; i < this.nfl; i++) {
       this.fl[i * 4] -= dx;
       this.fl[i * 4 + 2] -= dz;
@@ -184,6 +190,7 @@ export class Raid {
     this.phase = 'sirens';
     this.flareWave = 0;
     this.nfl = 0;
+    this.fighters.resetStats();
     this.madeNight = false;
     if (o.night && (ctx.env.nightFactor ?? 0) < 0.5 && ctx.env.setTime) {
       ctx.env.setTime(23);
@@ -217,6 +224,7 @@ export class Raid {
     this.flak.barrage = null;
     const down = this.stream.down;
     this.stream.clear();
+    this.fighters.end(true);
     this.parts.balloons?.clear();
     this.sirens(false);
     ctx.events.emit('searchlight.phase', { phase: 'off', ax: this.ax, az: this.az });
@@ -343,6 +351,7 @@ export class Raid {
     }
     this.flak.update(dt, T, this.sprites);
     this.stream.update(dt, this.sprites, this.active);
+    this.fighters.update(dt, this.sprites);
     this.parts.balloons?.update(dt, this);
     this.flares(dt);
     this.sprites.end();
@@ -435,6 +444,12 @@ export class Raid {
   private enterStream(): void {
     this.phase = 'stream';
     if (this.opts.stream !== false) this.stream.start(this.opts.quick ? 1 : 4, this.opts.bombers ?? 0, !!this.opts.quick);
+    // N09-b: the night fighters scramble with the first wave (phones only when asked)
+    const nf = this.opts.fighters === false ? 0 : typeof this.opts.fighters === 'number' ? this.opts.fighters : this.opts.fighters ? Math.max(1, NightFighters.wanted(this.ctx)) : NightFighters.wanted(this.ctx);
+    if (nf > 0 && this.opts.stream !== false) {
+      const r = this.fighters.launch(nf);
+      if (!r.startsWith('error')) this.ctx.events.emit('toast', { text: r, ms: 2200 });
+    }
     this.ctx.events.emit('searchlight.phase', { phase: 'stream', ax: this.ax, az: this.az });
   }
 
@@ -463,7 +478,18 @@ export class Raid {
       const p = all[i];
       if (p.gone || p.hit || (this.active && p.type === 'bomber' && this.stream.owns(p.id)) || p.pos.y < this.gy + 150) continue;
       if ((p.pos.x - cx) ** 2 + (p.pos.z - cz) ** 2 > lim) continue;
+      if (this.fighters.active && this.fighters.owns(p.id)) continue; // ours: the guns and lights leave them alone
       T.add(p.id, 'sky', p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.id, -1, true);
+    }
+    // N09-b: AI helicopters over the raid (news / spawned hover helis): coned and shot at like any intruder
+    const H = (this.ctx.features as unknown as { heli?: { helis?: readonly AiHeli[] } }).heli;
+    const hl = H?.helis;
+    if (!hl) return;
+    for (let i = 0; i < hl.length; i++) {
+      const h = hl[i];
+      if (h.pilot === 'player' || h.crashed || h.disposed || h.lostBlades || !h.body || h.pos.y < this.gy + 150) continue;
+      if ((h.pos.x - cx) ** 2 + (h.pos.z - cz) ** 2 > lim) continue;
+      T.add(HELI_KEY + h.id, 'heli', h.pos.x, h.pos.y, h.pos.z, h.vel.x, h.vel.y, h.vel.z, -1, -1, true);
     }
   }
 
@@ -524,6 +550,11 @@ export class Raid {
       }
       return;
     }
+    if (t.kind === 'heli' && t.key >= HELI_KEY) {
+      const H = (ctx.features as unknown as { heli?: { damageHeli(part: string, amount: number, id?: number): boolean } }).heli;
+      H?.damageHeli(Math.random() < 0.3 ? 'mainRotor' : Math.random() < 0.5 ? 'cabin' : 'engine', e * 0.8, t.key - HELI_KEY);
+      return;
+    }
     if (t.key === PLAYER_KEY) {
       if (t.kind === 'player') {
         const P = ctx.planes as unknown as PlaneSystem;
@@ -535,7 +566,7 @@ export class Raid {
           ctx.breakup.damagePart?.(tr, part, e, { kind: 'explosion', at: _p, radius: 6, source: 'searchlight.flak' });
         }
       } else if (t.kind === 'heli') {
-        const H = (ctx.features as unknown as { heli?: { damageHeli(part: string, amount: number): boolean } }).heli;
+        const H = (ctx.features as unknown as { heli?: { damageHeli(part: string, amount: number, id?: number): boolean } }).heli;
         H?.damageHeli(Math.random() < 0.5 ? 'cabin' : 'engine', e * 0.8);
       }
       // shrapnel on the airframe
@@ -551,7 +582,7 @@ export class Raid {
   private setGlare(lit: number): void {
     const g = this.glare;
     if (!g) return;
-    const want = lit > 0 ? Math.min(0.85, 0.32 + lit * 0.18) : 0;
+    const want = lit > 0 ? Math.min(0.7, 0.26 + lit * 0.14) : 0; // N09-b: a blinding cone, still flyable on a phone
     this.glareK += (want - this.glareK) * Math.min(1, this.ctx.engine.realDt * 5);
     const k = Math.round(this.glareK * 100) / 100;
     const s = String(k);
@@ -581,6 +612,7 @@ export class Raid {
       flares: this.flaresDropped,
       bombers: { alive: this.stream.alive, down: this.stream.down, waves: this.stream.waves, bombs: this.stream.bombsDropped },
       playerConed: this.lights.playerLit,
+      fighters: this.fighters.info(),
     };
   }
 
@@ -592,12 +624,27 @@ export class Raid {
     this.lights.dispose();
     this.flak.dispose();
     this.stream.dispose();
+    this.fighters.dispose();
     this.sound.dispose();
     this.glare?.remove();
     this.glare = null;
     this.chip?.remove();
     this.chip = null;
   }
+}
+
+/** Raid target keys of AI helicopters: HELI_KEY + the heli's id. */
+export const HELI_KEY = 200000;
+/** The P05 helicopter fields we read (duck-typed, src/features/heli/Heli.ts). */
+export interface AiHeli {
+  id: number;
+  pilot: string;
+  crashed: boolean;
+  disposed: boolean;
+  lostBlades: boolean;
+  body: unknown;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
 }
 
 const HO = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };

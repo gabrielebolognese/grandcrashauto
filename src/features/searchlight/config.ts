@@ -26,7 +26,7 @@ export const SCFG = defineFeatureConfig('searchlight', {
   /** Neighbour lights called onto a coned plane. */
   call: 3,
   /** Beam brightness (night, day), cloud-band boost height (m above the centre ground) and width. */
-  beamNight: 0.11,
+  beamNight: 0.13,
   beamDay: 0.012,
   cloudY: 1400,
   cloudBand: 260,
@@ -94,4 +94,18 @@ export const SCFG = defineFeatureConfig('searchlight', {
   /** End of a raid: a grey dawn (env.setTime 6.2) when a night was made for it. */
   dawn: true,
   stickK: 1.6,
+  /** N09-b night fighters: on with the stream (desktop), pairs desktop / phone (phones: 0 = only when asked), they
+   * also hunt the player flying over the raid, per-round hit chance at point blank, damage per hit (bomber HP
+   * units), the bomber gunners' damage per lucky hit (P03 part energy). */
+  fighters: true,
+  fighterPairs: 2,
+  fighterPairsLow: 0,
+  fighterHunt: true,
+  fighterHit: 0.45,
+  fighterDmg: 16,
+  gunnerDmg: 45,
+  /** N09-b: beam brightening follows the real cloud base (F17 deck / cumulus layer) and its cover; above a solid
+   * deck the beam dims (×(1 − cover · cloudCut)). Off = the fixed cloudY band. */
+  cloudAuto: true,
+  cloudCut: 0.8,
 });

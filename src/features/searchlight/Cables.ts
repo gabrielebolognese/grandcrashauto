@@ -46,6 +46,29 @@ const _iq = new THREE.Quaternion();
 const _w = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3(0, 1, 0);
+/** The P05 helicopter fields we read (duck-typed). */
+interface HeliLike {
+  id: number;
+  pilot: string;
+  crashed: boolean;
+  disposed: boolean;
+  lostBlades: boolean;
+  body: unknown;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  spec?: { rotorD?: number };
+}
+/** The T7-N03 swarm fields we read (duck-typed, src/features/hivemind/Swarm.ts). */
+interface SwarmLike {
+  n: number;
+  team: number;
+  live: number;
+  centroid: THREE.Vector3;
+  st: Uint8Array;
+  px: Float32Array;
+  py: Float32Array;
+  pz: Float32Array;
+}
 const HO = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
 /** A spark line streaking along a leading edge (LOCAL start, unit dir, length, age). */
@@ -92,8 +115,9 @@ export class Cables {
     if (mode === 'plane' && ctx.planes.active && !ctx.planes.crashed && ctx.planes.visual) {
       const s = ctx.planes.state;
       if (!s.onGround) this.testPlane(ctx.planes.visual, s.position, s.quaternion, s.velocity, step, null);
-    } else if (mode === 'heli') this.testHelis();
-    else if (mode === 'hero') this.testHero();
+    } else if (mode === 'hero') this.testHero();
+    this.testHelis();
+    this.testHive();
   }
 
   private testPlane(vis: PlaneVisual, pos: THREE.Vector3, q: THREE.Quaternion, vel: THREE.Vector3, step: number, sky: SkyPlane | null): void {
@@ -181,28 +205,88 @@ export class Cables {
     ctx.events.emit('searchlight.cut', { position: _w, player, what: 'wing' });
   }
 
+  /** N09-b · every helicopter (yours and the AI's): a cable inside the rotor disc takes the rotor (and snaps). */
   private testHelis(): void {
     const ctx = this.ctx;
-    const H = ctx.features.heli as unknown as { player: { id: number; position: THREE.Vector3; state: string } | null; damageHeli(part: string, amount: number, id?: number): boolean } | undefined;
-    const p = H?.player;
-    if (!p || p.state === 'crashed') return;
+    const H = ctx.features.heli as unknown as { helis?: readonly HeliLike[]; damageHeli(part: string, amount: number, id?: number): boolean } | undefined;
+    const hl = H?.helis;
+    if (!H || !hl?.length) return;
     const B = this.B;
-    const R = 7.5;
-    for (let i = 0; i < B.n; i++) {
-      if (B.st[i] !== ST_UP || !B.cableAt(i, p.position.y + 2, _c)) continue;
-      if ((_c.x - p.position.x) ** 2 + (_c.z - p.position.z) ** 2 > R * R) continue;
-      H!.damageHeli('mainRotor', 99999);
-      B.snap(i);
-      this.heliCuts++;
-      _w.copy(_c);
-      ctx.fx.sparks(_w, _n, 2.5);
-      this.raid.sound.twang(_w.distanceTo(ctx.engine.camera.position));
-      ctx.game.slowMo(SCFG.cutSlow, SCFG.cutSlowS);
-      ctx.events.emit('toast', { text: '✂ The cable took your rotor', ms: 2200 });
-      ctx.events.emit('searchlight.cut', { position: _w, player: true, what: 'rotor' });
-      return;
+    const cam = ctx.engine.camera.position;
+    for (let k = 0; k < hl.length; k++) {
+      const h = hl[k];
+      if (h.crashed || h.disposed || h.lostBlades || !h.body) continue;
+      const R = Math.max(4, (h.spec?.rotorD ?? 15) * 0.5);
+      const p = h.pos;
+      for (let i = 0; i < B.n; i++) {
+        if (B.st[i] !== ST_UP) continue;
+        // cheap reject: the cable's footprint
+        if (Math.abs(p.x - B.wx[i]) > Math.abs(B.bx[i] - B.wx[i]) + 80 + R || Math.abs(p.z - B.wz[i]) > Math.abs(B.bz[i] - B.wz[i]) + 80 + R) continue;
+        if (!B.cableAt(i, p.y + 2, _c)) continue;
+        if ((_c.x - p.x) ** 2 + (_c.z - p.z) ** 2 > R * R) continue;
+        const player = h.pilot === 'player';
+        H.damageHeli('mainRotor', 99999, h.id);
+        B.snap(i);
+        this.heliCuts++;
+        _w.copy(_c);
+        ctx.fx.sparks(_w, _n, 2.5);
+        ctx.fx.debrisBurst?.({ position: _w, velocity: h.vel, count: 18, size: 0.6, kind: 'metal' });
+        const dc = _w.distanceTo(cam);
+        this.raid.sound.twang(dc);
+        if (player || dc < SCFG.cutSlowR) ctx.game.slowMo(SCFG.cutSlow, SCFG.cutSlowS);
+        if (player) ctx.events.emit('toast', { text: '✂ The cable took your rotor', ms: 2200 });
+        else if (dc < 2500) ctx.events.emit('toast', { text: '✂ A helicopter flew into a balloon cable · rotor gone', ms: 1800 });
+        ctx.events.emit('searchlight.cut', { position: _w, player, what: 'rotor' });
+        break; // one cable per heli per tick
+      }
     }
   }
+
+  /**
+   * N09-b · the Hivemind wins: a flying drone (any swarm, yours or hostile) crossing a cable snaps it (spark, twang,
+   * the balloon drifts away). Swarm-level reject by the centroid, then the drones near the curtain only; ≤ 3 snaps
+   * per tick.
+   */
+  private testHive(): void {
+    const hive = this.ctx.features.hivemind as unknown as { swarms?: readonly SwarmLike[]; spark?(x: number, y: number, z: number, team: number): void } | undefined;
+    const sws = hive?.swarms;
+    if (!sws?.length) return;
+    const B = this.B;
+    const off = this.ctx.origin.offset;
+    const cx = this.raid.ax - off.x, cz = this.raid.az - off.z, R = this.raid.R + 400;
+    let snapped = 0;
+    for (let s = 0; s < sws.length && snapped < 3; s++) {
+      const sw = sws[s];
+      if (!sw.live) continue;
+      const c = sw.centroid;
+      if ((c.x - cx) ** 2 + (c.z - cz) ** 2 > (R + 600) ** 2) continue;
+      for (let d = 0; d < sw.n && snapped < 3; d++) {
+        const st = sw.st[d];
+        if (st === 0 || st === 7 || st === 8) continue; // docked / falling / spent
+        const x = sw.px[d], y = sw.py[d], z = sw.pz[d];
+        if ((x - cx) ** 2 + (z - cz) ** 2 > R * R) continue;
+        for (let i = 0; i < B.n; i++) {
+          if (B.st[i] !== ST_UP) continue;
+          if (Math.abs(x - B.wx[i]) > Math.abs(B.bx[i] - B.wx[i]) + 30 || Math.abs(z - B.wz[i]) > Math.abs(B.bz[i] - B.wz[i]) + 30) continue;
+          if (!B.cableAt(i, y, _c)) continue;
+          if ((_c.x - x) ** 2 + (_c.z - z) ** 2 > 2.2 * 2.2) continue;
+          B.snap(i);
+          this.snaps++;
+          snapped++;
+          this.ctx.fx.sparks(_c, _n, 1.2);
+          hive?.spark?.(x, y, z, sw.team);
+          this.raid.sound.twang(_c.distanceTo(this.ctx.engine.camera.position));
+          this.ctx.events.emit('searchlight.cut', { position: _c, player: sw.team === 0, what: 'snap' });
+          if (this.hiveToastT <= this.t) {
+            this.hiveToastT = this.t + 3;
+            this.ctx.events.emit('toast', { text: '🐝 The swarm snapped a balloon cable · the balloon drifts away', ms: 1600 });
+          }
+          break;
+        }
+      }
+    }
+  }
+  private hiveToastT = 0;
 
   private testHero(): void {
     const ctx = this.ctx;

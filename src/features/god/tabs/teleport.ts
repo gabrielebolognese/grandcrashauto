@@ -105,6 +105,12 @@ export function teleportCards(env: BuildEnv): Card[] {
     if (p.blurb) card.detail = p.blurb;
     const we = wui?.catalog.byId.get(p.id);
     if (wui && we) decorateWonder(card, we, wui, ring);
+    // T7 hook (T7-N09-b): Places ▸ a city ▸ Air raid here (night raid there; teleports you first when far)
+    const sl = ctx.features.searchlight;
+    if (sl && p.category === 'city') {
+      (card.extra ??= []).push({ id: 'raid', icon: '🚨', label: 'Air raid here', danger: true, run: () => sl.raidPlace(p.ax, p.az, p.name || p.id, p.id) });
+      card.hay += ' air raid';
+    }
     out.push(card);
   }
   // ── anywhere: the map pin, pick a point on the map, a random place ──

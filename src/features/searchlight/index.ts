@@ -82,6 +82,21 @@ registerGodItem({
   onPress: () => sys && sys.toast(sys.stop()),
   command: 'raid off',
 });
+registerGodItem({
+  id: 'searchlight.fighters', tab: 'chaos', section: 'Air raid', label: 'Night fighters (pairs vs the bombers and you)', icon: '🌙', feature: NAME, kind: 'toggle',
+  get: () => !!SCFG.fighters,
+  set: (v) => {
+    if (!sys) return;
+    sys.ctx.events.emit('perf.prewarm', { key: 'searchlight' });
+    sys.toast(sys.fighters(!!v));
+  },
+  command: 'raid fighters on',
+});
+registerGodItem({
+  id: 'searchlight.hunt', tab: 'chaos', section: 'Air raid', label: 'Night fighters hunt you too', icon: '🎯', feature: NAME, kind: 'toggle',
+  get: () => !!SCFG.fighterHunt,
+  set: (v) => (SCFG.fighterHunt = !!v),
+});
 for (const [part, label, icon] of [['lights', 'Searchlights', '🔦'], ['flak', 'Flak batteries', '💥'], ['balloons', 'Barrage balloons', '🎈'], ['stream', 'Bomber stream', '✈']] as const) {
   registerGodItem({
     id: `searchlight.${part}`, tab: 'chaos', section: 'Air raid', label: `${label} (raid on / off)`, icon, feature: NAME, kind: 'toggle',
@@ -125,12 +140,12 @@ registerMapAction({
 registerCodex({
   id: 'T7-N09', title: 'Air raid', pitch: 'Sirens, searchlights, flak and a curtain of steel cables. Fly through it if you dare.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'God menu (Tab) → Chaos → Air raid on this city, or map (N) → any point → Air raid here. Fly any plane through it: the searchlights cone you (white glare), the flak walks in, the balloon cables cut wings (flares on H in a jet). Flak gun (Become → Other → Flak gun, or the 🚨 chip → Man a flak gun): mouse aim (click to capture), LMB / J fire, RMB / I zoom, wheel 40 mm ↔ 88 mm, T lamp, G fuse, C camera, F leave. Lead the raid: Become → Planes → Lead the raid (ALT bay doors, FIRE drops: your box drops with you).',
+    pc: 'God menu (Tab) → Chaos → Air raid on this city, Places → any city → 🚨 Air raid here, or map (N) → any point → Air raid here. Night fighters (Chaos → Air raid → Night fighters) hunt the coned bombers from below and come for you too. Fly any plane through it: the searchlights cone you (white glare), the flak walks in, the balloon cables cut wings (flares on H in a jet). Flak gun (Become → Other → Flak gun, or the 🚨 chip → Man a flak gun): mouse aim (click to capture), LMB / J fire, RMB / I zoom, wheel 40 mm ↔ 88 mm, T lamp, G fuse, C camera, F leave. Lead the raid: Become → Planes → Lead the raid (ALT bay doors, FIRE drops: your box drops with you).',
     pad: 'Flak gun: right stick aim (left stick fine), FIRE, ALT zoom, WHEEL gun, SPECIAL1 lamp, SPECIAL2 fuse, CAM view, INTERACT leave. Planes keep their controls.',
-    phone: 'Tap ☰ GOD → Chaos → Air raid, or MAP → any point → Air raid here. Flak gun: drag the right half to aim, FIRE / ALT (zoom) / the weapon chip (40 / 88 mm), r1 LAMP, r2 FUSE. The 🚨 AIR RAID chip: man a gun, watch the stream, lead the raid, end it.',
+    phone: 'Tap ☰ GOD → Chaos → Air raid (Night fighters toggle there), Places → a city → 🚨 Air raid here, or MAP → any point → Air raid here. Flak gun: drag the right half to aim, FIRE / ALT (zoom) / the weapon chip (40 / 88 mm), r1 LAMP, r2 FUSE. The 🚨 AIR RAID chip: man a gun, watch the stream, lead the raid, end it.',
   },
   actions: ['searchlight.lamp', 'searchlight.fuse', 'weapon.fire', 'weapon.alt'],
-  tryIt: 'raid downtown night quick; wait 2; flak; wait 1; flak aim bomber',
+  tryIt: 'raid downtown night quick fighters; wait 2; flak; wait 1; flak aim bomber',
 });
 
 // ───────────────────────────── video maker ─────────────────────────────
@@ -141,6 +156,8 @@ function parseStart(ctx: GameContext, args: string[]): { ax?: number; az?: numbe
     const a = args[i];
     if (a === 'night') o.night = true;
     else if (a === 'quick' || a === 'now') o.quick = true;
+    else if (a === 'fighters') o.fighters = true;
+    else if (a === 'nofighters') o.fighters = false;
     else if ((a === 'bombers' || a === 'size') && Number.isFinite(+args[i + 1])) o.bombers = Math.max(1, Math.min(40, +args[++i]));
     else words.push(a);
   }
@@ -177,6 +194,16 @@ registerAgentCommand(
         return S.cone(args[1] ?? 'nearest');
       case 'cut':
         return S.cutNearest();
+      case 'fighters':
+      case 'fighter':
+      case 'nightfighters': {
+        if (args[1] === 'hunt' || args[1] === 'you') {
+          SCFG.fighterHunt = on(args[2]);
+          return SCFG.fighterHunt ? '🎯 night fighters hunt you too' : '🕊 night fighters leave you alone (bombers only)';
+        }
+        const nArg = Number.isFinite(+args[args.length - 1]) ? +args[args.length - 1] : undefined;
+        return S.fighters(on(args[1]), nArg);
+      }
       case 'balloon':
         return S.shootBalloons(Number.isFinite(+args[args.length - 1]) ? +args[args.length - 1] : 1);
       case 'lead':
@@ -203,7 +230,7 @@ registerAgentCommand(
       }
     }
   },
-  'raid [here|<place words>|x z] [bombers n] [night] [quick] · an air raid (sirens 20 s, defences to 90 s, then bomber waves; quick = defences up + a wave now) · raid off · raid lights|flak|balloons|stream on|off (stream N = a wave of N now) · raid cone player|nearest · raid cut nearest (the nearest real plane flies into the nearest cable) · raid balloon shoot [n] (falling cables) · raid lead (fly the lead bomber, the box drops with you) · raid view roof|cone|curtain|street|off (director cameras) · raid info (T7-N09)',
+  'raid [here|<place words>|x z] [bombers n] [night] [quick] [fighters|nofighters] · an air raid (sirens 20 s, defences to 90 s, then bomber waves; quick = defences up + a wave now) · raid off · raid lights|flak|balloons|stream on|off (stream N = a wave of N now) · raid cone player|nearest · raid fighters on [pairs]|off · raid fighters hunt on|off (night fighters: P08 pairs vs the stream and you) · raid cut nearest (the nearest real plane flies into the nearest cable) · raid balloon shoot [n] (falling cables) · raid lead (fly the lead bomber, the box drops with you) · raid view roof|cone|curtain|street|off (director cameras) · raid info (T7-N09)',
   { feature: NAME, aliases: ['airraid'] },
 );
 

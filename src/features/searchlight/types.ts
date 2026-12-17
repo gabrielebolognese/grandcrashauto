@@ -24,6 +24,8 @@ export interface RaidStartOpts {
   flak?: boolean;
   balloons?: boolean;
   stream?: boolean;
+  /** N09-b night fighters: false = none, true = on even on phones, a number = that many pairs (default: config). */
+  fighters?: boolean | number;
   name?: string;
 }
 
@@ -40,6 +42,10 @@ export interface SearchlightApi {
   cone(target?: string): string;
   /** The nearest real plane flies into the nearest cable. */
   cutNearest(): string;
+  /** N09-b: Places ▸ a city ▸ Air raid here (ABSOLUTE; teleports you there first when far). Report text. */
+  raidPlace(ax: number, az: number, name: string, placeId?: string): string;
+  /** N09-b: night fighter pairs on (n pairs) / off. Report text. */
+  fighters(on: boolean, pairs?: number): string;
   /** Shoot n balloons (falling cables). */
   shootBalloons(n?: number): string;
   readonly active: boolean;

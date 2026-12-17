@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1146 · 2026-12-17
+Endpoint version: 1147 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11474,7 +11474,8 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
 90 s the city turns into a fortress against the sky:
 
 - **Searchlights** (12, phone 6) on the tallest roofs / open ground: long blue-white beams 4.2 km long (one instanced
-  additive cone, soft edges, brighter where they cross the cloud band ~1.4 km up, no real lights). They sweep slowly;
+  additive cone, soft edges, brighter where they cross the REAL cloud base: the sea of clouds when it is up (above it the beams dim, swallowed by
+  the deck), else the cumulus layer, stronger the more overcast it is; no brightening on phones; no real lights). They sweep slowly;
   when a beam passes within 60 m of a plane it **cones** it: that light tracks it, calls its 3 nearest neighbours, the
   plane glows white, and the flak prefers it (aim error σ 25 m instead of 60 m). A coned plane is lost after 4 s out
   of the beam (a hard break turn escapes). **You** in a cone: white glare over the screen + a lock warble.
@@ -11488,6 +11489,13 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   3 000 m, 115 m/s. Far ones are one instanced draw; the nearest 6 (phone 3) are REAL sky planes (shoot them, ram
   them) that open their bays and walk real 250 kg bombs across the streets. Flak wears them down: they burn, roll
   over and fall into the city.
+- **Night fighters** (2 pairs on desktop, none on phones unless asked: God ▸ Chaos ▸ Air raid ▸ Night fighters, or
+  `raid fighters on`): Wraith and Viper jets scramble with the first wave. They pick the coned bombers first, slide
+  into the blind spot BELOW and behind, then pull up and rake the belly with cannon tracers before breaking away for
+  another pass; the bombers' gunners hose orange tracers back at them (now and then a fighter takes hits and burns).
+  Flying over the raid yourself (plane / heli / hero), they come for you too: gun passes with lead + one heat-seeker
+  each (toast warning; flares on H in a jet). The flak and lights leave them alone. Red / green blinking wingtips and a
+  hot exhaust glow mark them in the dark.
 - **Pathfinder flares**: when each wave is 2.5 km out, 6–8 parachute marker flares light up over the target at
   1.3–1.6 km and drift down for over a minute (bright white-gold, a smoke wisp above each): the city glows under them.
 
@@ -11497,7 +11505,9 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   where it met it** (inboard of 60 % = the wing breaks at its root joint, outboard = the tip goes): your plane, AI
   airliners, dogfighters, bombers. A spark line runs along the leading edge, the steel twangs, slow-mo (you or within
   800 m). The cable then drags its balloon after the falling plane at 25 m/s until it bursts (hydrogen fireball) below
-  300 m. Helicopters lose their main rotor. The hero snaps cables (the balloon drifts away loose).
+  300 m. Helicopters lose their main rotor: yours AND the AI ones (spawned / hovering helis; they are also coned and shot at
+  by the flak). The hero snaps cables (the balloon drifts away loose), and so does the Hivemind: a drone swarm (yours or
+  a hostile one) flying through the curtain snaps every cable it meets.
 - **Shoot a balloon** (any gun ray through it, any blast or flak burst within 20 m): fireball, the burning envelope
   falls, and its 1 500 m cable **falls across the city** as a whipping verlet rope (≤ 4 at once): it drapes over roofs,
   slices cars and people it whips through (D01 impacts, traffic flung), and yanks its winch truck over. Fallen cables
@@ -11514,11 +11524,14 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   with you. Every light and gun is aimed at your box.
 
 **Commands**
-- `raid [here|<place words>|x z] [bombers N] [night] [quick]` (alias `airraid`) — start a raid (default where you are). `night` = make
+- `raid [here|<place words>|x z] [bombers N] [night] [quick] [fighters|nofighters]` (alias `airraid`) — start a raid
+  (default where you are; `fighters` = night fighters even on a phone). `night` = make
   it 23:00 if it is day (a grey dawn comes back when it ends). `quick` = skip the build-up: lights, flak and the
   first wave (3.6 km out) now. Examples: `raid downtown night quick`, `raid 1200 -800 bombers 20`.
 - `raid off` — all clear: lights, guns, balloons and bombers go; the fires stay.
 - `raid lights|flak|balloons|stream on|off`, `raid stream 12` (a wave of 12 inbound now, 3.6 km out).
+- `raid fighters on [pairs]|off` — night fighters: on = default for raids, in a raid that many pairs (1–4) scramble now;
+  off = the ones up break off and climb away. `raid fighters hunt on|off` = they also hunt you (default on).
 - `raid cone player|nearest` — the nearest lights cone you / the nearest plane.
 - `raid cut nearest` — the nearest real plane (yours if you fly one, else the nearest sky plane) is 3 s from a
   balloon cable (the nearest balloon moves into its path, its cable well above it): the wing cut on demand.
@@ -11531,17 +11544,21 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   `trigger` / `trigger off` fire), `flak gun 40|88`, `flak fuse short|medium|long`, `flak lamp on|off`,
   `flak view gunner|shoulder|watch`, `flak info`.
 - `raid info` — JSON; also `gca.json().features.searchlight` = `{ active, phase, t, centre: {x, z}, lights, coned,
-  batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed, gun: { on, gun, fuse,
+  batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed, fighters: { up, kills, lost, rounds, missiles }, gun: { on, gun, fuse,
   lamp, view, shells, shots, proxHits }, raider, view }`.
 
-God menu: Chaos ▸ Air raid (start, make it night, grey dawn, end, each part on / off). Map: any point ▸ "Air raid here".
+God menu: Chaos ▸ Air raid (start, make it night, grey dawn, night fighters, they hunt you, end, each part on / off).
+Places (God ▸ Teleport): any city card ▸ 🚨 "Air raid here" (a night raid there, teleporting you first when you are more
+than 3 km away). Map: any point ▸ "Air raid here".
 The 🚨 AIR RAID · N bombers chip (top bar) opens a small menu: man a flak gun, watch the stream, lead the raid, end it.
 
 **Filmable scenes**: `raid downtown night quick; wait 40` from a rooftop (the sweep, the stream, the flak);
 `raid downtown night quick; fly jumbo agl 900 over city; wait 4; raid cut nearest; wait 15` (the curtain cuts a jumbo
 wing); `raid downtown night quick; raid balloon shoot; raid view street; wait 12` (the falling cable through traffic);
 `raid downtown night quick; wait 30; raid view roof; wait 30` (the sweep, the stream, the flak);
-`raid downtown night quick; flak; flak aim bomber; wait 3; trigger; wait 8; trigger off` (the flak gun's view).
+`raid downtown night quick; flak; flak aim bomber; wait 3; trigger; wait 8; trigger off` (the flak gun's view);
+`raid downtown night quick fighters; wait 25; raid view cone; wait 20` (night fighters raking a coned bomber from below,
+return fire, a Stormcrow burning).
 
 ### T8-N01 · Atlas form (the hero grows to 80 m)
 
@@ -14932,6 +14949,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1147 · 2026-12-17:** Air raids now scramble night fighters that rake coned bombers from below and hunt you too (God ▸ Chaos ▸ Air raid ▸ Night fighters, or raid fighters on); AI helicopters and Hivemind swarms meet the balloon cables, beams brighten at the real cloud base, and Places ▸ any city ▸ 🚨 Air raid here.
 
 - **v1146 · 2026-12-17:** Toll plazas on banked curves now sit flat on their levelled pad (the fan blends back from the banked carriageway). Try: toll go plaza.
 

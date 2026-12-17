@@ -1367,10 +1367,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `raid …` (alias airraid), `flak …`; god Chaos ▸ Air raid (start, night, dawn, end, parts, gun, lead); map
     action `searchlight.raid`; chip 🚨 + DOM menu (man a gun, watch, lead, end); Codex T7-N09; fragment T7-N09.md.
   - Decisions: reused P06's Stormcrow as the stream bomber (no second bomber design: same impostor / real / bay code);
-    no 2D grid for the cable test (40 cables × ≤ 20 planes brute force with an xz reject); no night fighters yet; the
-    hero snap is player-only (Hivemind not wired); AI helis are not tested against cables (player heli only).
-  - Tune by eye later: beam levels (beamNight 0.11 / cloudBoost 2.2), catch radius 60 m, puff sizes 9 / 16, flak σ,
-    bomber HP 260 vs dmg 34 / 95, glare strength, rope slice rate, lamp drum size, balloon envelope 7 m.
+    no 2D grid for the cable test (40 cables × ≤ 20 planes brute force with an xz reject).
+  - **N09-b** (never seen in a browser): `NightFighters.ts` (owned by Raid: `raid.fighters`) = P08 pilots WITHOUT P08's
+    Dogfight (own decide at 10 Hz, P08 `flyStep` + `newPilot`, X01 host kind 'ai' team 'raid', `fireFrom` cannon rounds
+    + one `aam` at the player). Bombers: coned first, blind-spot approach 220 m below / 260 m behind, gun run, break
+    (`passT`); impostor hits analytic (`fighterHit` × range × skill → `raid.hitTarget`), real ones half that + the real
+    rounds. Return fire = own tracer streaks (X01 render hook) + 4 % lucky hits (`skyTraffic.damage` nearestPart).
+    Kept out of the raid TargetList (`owns`): no flak / lights on them. Launched in enterStream (config `fighters`,
+    pairs 2 / phones 0), `raid fighters on|off|hunt`, god toggles Night fighters / hunt you. Sprites: exhaust + blinking
+    wingtips. Cables: `testHelis` = every P05 heli (`features.heli.helis`, rotorD / 2 disc), `testHive` = every swarm
+    drone (centroid reject, ≤ 3 snaps / tick). AI helis are raid targets too (key `HELI_KEY` 200000 + id →
+    `damageHeli(part, e, id)`). Beams: `Lights.cloudBase()` per frame = F17 deck bottom (band = half its thickness,
+    `uCut` dims above it) else CONFIG.env.clouds base × cover; low / phones no boost (env has no cloud-base uniform:
+    we read the deck object). Places hook in `god/tabs/teleport.ts` (city cards → extra 🚨 → `searchlight.raidPlace`,
+    teleports you when > 3 km).
+  - Tune by eye later: beam levels (beamNight 0.13 / cloudBoost 2.2 / cloudCut 0.8), catch radius 60 m, puff sizes
+    9 / 16, flak σ, bomber HP 260 vs dmg 34 / 95 vs fighterDmg 16, glare (max 0.7 now), rope slice rate, lamp drum,
+    balloon envelope 7 m, the fighters' pass geometry (run from 700 m, break 2.5–4 s).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

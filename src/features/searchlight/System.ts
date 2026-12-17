@@ -8,6 +8,7 @@ import type { FeatureSystem } from '../../game/features';
 import { SCFG } from './config';
 import { RaidCams } from './Cams';
 import { FlakGun } from './FlakGun';
+import { NightFighters } from './NightFighters';
 import { Raid } from './Raid';
 import { Raider } from './Raider';
 import { PLAYER_KEY } from './targets';
@@ -245,6 +246,44 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
     if (!t) return target === 'player' ? 'error: you are not flying over the raid (fly in above 120 m)' : 'error: nothing in the sky to cone yet';
     const n = R.lights.coneTarget(t, SCFG.call + 1);
     return `🔦 ${n} lights coning ${t.key === PLAYER_KEY ? 'you' : t.kind}`;
+  }
+
+  /**
+   * N09-b · Places ▸ a city ▸ Air raid here: a night raid on that place (full build-up: sirens first); when you are
+   * more than 3 km away you are teleported there first (on the ground: the sirens wind up around you).
+   */
+  raidPlace(ax: number, az: number, name: string, placeId?: string): string {
+    const ctx = this.ctx;
+    const off = ctx.origin.offset;
+    const f = ctx.control.active.focus ?? ctx.engine.camera.position;
+    const far = (f.x + off.x - ax) ** 2 + (f.z + off.z - az) ** 2 > 3000 * 3000;
+    ctx.events.emit('perf.prewarm', { key: 'searchlight' });
+    const r = this.start(ax, az, { night: true, name });
+    if (far) {
+      const id = placeId && /^[a-z0-9._-]+$/.test(placeId) ? placeId : `at ${Math.round(ax)} ${Math.round(az)}`;
+      try {
+        ctx.commands.run(`teleport ${id}`);
+      } catch {
+        /* the raid runs anyway */
+      }
+    }
+    return r;
+  }
+
+  /**
+   * N09-b · night fighters: on = the default for raids from now (SCFG.fighters) and, in a raid, `pairs` pairs scramble
+   * now (default: the machine's count, at least one); off = the ones up climb away as ordinary traffic.
+   */
+  fighters(on: boolean, pairs?: number): string {
+    SCFG.fighters = on;
+    const F = this.raid.fighters;
+    if (!on) {
+      const n = F.end(false);
+      return n ? `🌙 ${n} night fighters break off and climb away` : '🌙 night fighters off for the next raids';
+    }
+    if (!this.raid.active) return `🌙 night fighters on: they scramble with the first bomber wave${SCFG.fighterHunt ? ' (and they hunt you too)' : ''}`;
+    const n = Math.max(1, Math.min(4, Math.round(pairs ?? Math.max(1, NightFighters.wanted(this.ctx)))));
+    return F.launch(n);
   }
 
   cutNearest(): string {
