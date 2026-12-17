@@ -85,6 +85,14 @@ export class HeroBody {
   private lastHeading = 0;
   private clip = '';
   visible = false;
+  // ── T8-N01 Atlas seams: a giant body (scale), a gait clip the giant controller picks, slower strikes ──
+  /** Uniform body scale (1 = Kestrel; Atlas 45 = 80 m). The pelvis stays at `center`, the feet at center − HIP × k. */
+  scaleK = 1;
+  /** While set: this clip / rate replace the automatic movement clips and the body is posed as on foot (bodyYaw). */
+  gaitClip: string | null = null;
+  gaitRate = 1;
+  /** Strike clip rate multiplier (Atlas 0.55: weight); the strike lasts 1 / k longer. */
+  strikeK = 1;
 
   /** H09: `lookFn` = another fighter's look (the rival); default: the hero's (customizer / Kestrel). */
   constructor(private ctx: GameContext, private readonly lookFn: (() => Appearance) | null = null) {}
@@ -127,8 +135,8 @@ export class HeroBody {
   hit(kind: Strike, faceYaw?: number, at?: THREE.Vector3): void {
     this.strike = kind;
     this.strikeYaw = faceYaw ?? null;
-    this.strikeT = kind === 'kick' ? 0.42 : kind === 'uppercut' || kind === 'hammer' ? 0.4 : kind === 'hook' ? 0.34 : 0.26;
-    this.handle?.play(kind, 0.05, STRIKE_RATE, true);
+    this.strikeT = (kind === 'kick' ? 0.42 : kind === 'uppercut' || kind === 'hammer' ? 0.4 : kind === 'hook' ? 0.34 : 0.26) / this.strikeK;
+    this.handle?.play(kind, 0.05, STRIKE_RATE * this.strikeK, true);
     this.clip = kind;
     if (at && kind !== 'kick') {
       this.strikeAt.copy(at);
@@ -147,7 +155,8 @@ export class HeroBody {
     if (!h || !this.visible) return;
     const v = s.velocity;
     const speed = s.speed;
-    const air = s.mode !== 'ground';
+    const giant = this.gaitClip !== null;
+    const air = s.mode !== 'ground' && !giant;
     const hs = len2(v.x, v.z);
     // ── clip ──
     if (this.strikeT > 0) this.strikeT -= dt;
@@ -158,9 +167,12 @@ export class HeroBody {
     else if (this.holdClip && this.strikeT <= 0) want = this.holdClip;
     else if (this.strikeT > 0 && this.strike) {
       want = this.strike;
-      rate = STRIKE_RATE;
+      rate = STRIKE_RATE * this.strikeK;
     }
-    else if (!air) {
+    else if (giant) {
+      want = this.gaitClip!;
+      rate = this.gaitRate;
+    } else if (!air) {
       if (s.landT < 1.25) want = 'heroLand';
       else if (!ctl.grounded && s.agl > 0.4) want = v.y < -14 ? 'skydive' : 'jump';
       else if (hs < 0.6) want = 'idle';
@@ -220,7 +232,7 @@ export class HeroBody {
     }
     _p.copy(center);
     if (air && speed < 16) _p.y += 0.04 * Math.sin(performance.now() * 0.0021); // a breath of hover bob
-    _m.compose(_p, _q, _s);
+    _m.compose(_p, _q, _s.setScalar(this.scaleK));
     _t.makeTranslation(0, -HIP, 0);
     _m.multiply(_t);
     h.setMatrix(_m);
@@ -251,8 +263,9 @@ export class HeroBody {
   /** LOCAL hand estimate (strings / beams / blasts): forward-right (left = forward-left) of the chest. */
   hand(center: THREE.Vector3, out: THREE.Vector3, left = false): THREE.Vector3 {
     const y = this.yaw;
-    const sd = left ? -0.3 : 0.3;
-    return out.set(center.x + Math.sin(y) * 0.45 - Math.cos(y) * sd, center.y + 0.35, center.z + Math.cos(y) * 0.45 + Math.sin(y) * sd);
+    const k = this.scaleK;
+    const sd = (left ? -0.3 : 0.3) * k;
+    return out.set(center.x + Math.sin(y) * 0.45 * k - Math.cos(y) * sd, center.y + 0.35 * k, center.z + Math.cos(y) * 0.45 * k + Math.sin(y) * sd);
   }
 
   get bodyYaw(): number {

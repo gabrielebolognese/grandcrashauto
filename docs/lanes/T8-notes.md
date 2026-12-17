@@ -1063,6 +1063,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   state), `index.ts` (events `kaiju` / `kaijuStep` / `kaiju.down`, spawnables kaiju.sea / kaiju.here, god items Chaos →
   Kaiju, Codex Y05, target / aim providers `kaiju`, chaos event 'kaiju'). Audio.ts: `kaijuStep` → subRumble +
   structImpact. `kaiju grab me` from > 90 m queues the grab and strides over (fast gait) first.
+- **T8-N01 Atlas form** (2026-12-17). `src/features/hero-atlas/` (feature `heroAtlas`, postCamera order −1.55,
+  `ctx.features.heroAtlas` = AtlasSystem) = a HeroPower of priority **25** (above H04's 20: while giant it claims fire /
+  blast / grab / slam / blink / burst / form keys; growing / shrinking swallows everything). While grown the hero is
+  `external('heroAtlas')`: `AtlasSystem.locomote` is the giant controller (walk 9 / run 25, hop v 21 g 5.5 = 40 m, Space
+  held 0.6 s in the air = fly ≤ 120, Q = stomp hop / dive) writing `setPose` + `ctl.bodyYaw` every step; `quake()` = the
+  footstep / stomp recipe (D01, D04 crater unless `groundHeightNear` finds a deck, F02, traffic.blast, ragdollBlast,
+  water splash + rings, event `heroAtlas {kind}` → Audio.ts sounds). Camera = one HeroCameraFn (grow crane 6 → 380 m,
+  giant chase 220/90 with ground clamp + one pull-in ray, worm's eye on C via NEW `HeroSystem.camCycleFirst`, the
+  suplex side shot from `Wrestle.shot`), re-installed whenever the slot is free (`hero.cameraBusy`).
+  - `Grab.ts` (ship via `ships.grab` hold, sky plane via `skyTraffic.control(noop)`, car via `melee.nearestCar` + traffic
+    wake, people = 5 fresh C03 bodies `ragdolls.launch` pinned in the palm), `Wrestle.ts` (closing → lock (tug, random-walk
+    push-back, the pair slides) → suplex = Kaiju `carry(M)` rigid arc 125° about a pivot 40 m up → slam → recover =
+    slerp/lerp of the decomposed slam matrix to a pure translation `delta`, then `relocate(delta)`), `Gale.ts` (3 bands
+    rotated per 0.1 s tick: `npcs.ragdollBeam`, `ragdolls.alongSegment`, scare, ONE ball query ≤ 40 bodies, NEW
+    `FarPlumes.push`, glass, `fx.extinguish`), `visuals.ts` (light column + shoulder wisps, 1 draw each), Cracks / Rocks
+    reused from H04 (own instances).
+  - Seams added: HeroBody `scaleK / gaitClip / gaitRate / strikeK`; IHero `setScale / scale`; HeroSystem `hideTouch`
+    (r5 DOWN hides for GALE), `cameraBusy`, `camCycleFirst`; HeroHud `cardOverride`; H04 Radial `addRadialPetal`;
+    H02 `widthK`; Kaiju `grip / grappled / stagger(sec) (dazeT) / stunned / carry(M) / relocate / groundY`; KaijuApi
+    `creature / spawnAt`; FarPlumes `push`; hero agent QUEUED + 'atlas'.
 
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
@@ -1071,6 +1091,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- T8-N01 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `heroAtlas.*`. If the giant floats /
+  sinks, the pelvis is `floor + HIP × k` (HIP = Kestrel's hip at scale 1); if the walk clip slides too much, gaitRate in
+  `stepGiantFrame`. If the suplex arcs the wrong way, flip the axis sign in `Wrestle.arc` (_ax = (dir.z, 0, −dir.x)).
+  Deviations: 24 orbiting rocks (H04's Rocks cap, spec 80); pad has no radial (D-pad ↑ past Violet = ATLAS, RT held
+  standing = gale); tower tops / train cars are not grabbable (no D02 twist-off seam / R03 grab API); trees don't bend
+  (no `env.gust`); held ships may clip the ground (long hulls held flatter). Not done: eyes emissive, aura shell ×20,
+  `scripts/scenarios` (build rule).
 - T8-N03 (nothing seen on screen, build rule; ONE smoke run: boots, 0 page errors): tune live in ?debug `circus.*`.
   If the canvas looks inside-out, flip the index winding in Tent (a, b, c → a, c, b); if the stripes run the wrong
   way or the valance sits off the eave, it is `vCv` (u around, v up) in TentMaterial; if the flyers hang wrong, the

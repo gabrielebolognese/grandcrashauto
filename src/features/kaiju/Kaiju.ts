@@ -221,6 +221,16 @@ export class Kaiju {
   disposed = false;
   private slowT = 0;
 
+  // ── T8-N01 Atlas wrestling seams: grappled (locked, facing the hero, pushing back), dazed (stunned, grabbable),
+  // carried (a rigid LOCAL transform over the whole body: the suplex arc), relocate (moved by the throw) ──
+  grip = false;
+  readonly gripAt = new THREE.Vector3();
+  /** Seconds of a non-lethal stagger left (Atlas punches / the suplex): no actions, no walking, sways. */
+  dazeT = 0;
+  private carryOn = false;
+  private readonly carryM = new THREE.Matrix4();
+  private readonly rootInv = new THREE.Matrix4();
+
   constructor(private readonly ctx: GameContext, private readonly as: KaijuAssets, x: number, z: number, yaw: number, fromWater: boolean) {
     this.px = x;
     this.pz = z;
@@ -305,6 +315,54 @@ export class Kaiju {
 
   /** `kaiju grab me` from afar: grab once within reach. */
   private grabQueued = false;
+
+  /** T8-N01: locked in a grapple with the giant hero at LOCAL `at` (stops, faces him, arms on his shoulders). */
+  grappled(on: boolean, at?: THREE.Vector3): void {
+    if (on && !this.alive) return;
+    if (on) {
+      if (this.state === 'rise') this.finishRise();
+      this.endAction();
+      this.grabQueued = false;
+      if (at) this.gripAt.copy(at);
+    }
+    this.grip = on;
+  }
+
+  /** T8-N01: a non-lethal stagger of `sec` s (the Atlas suplex: 6); roars and sways. */
+  stagger(sec: number): void {
+    if (!this.alive) return;
+    if (this.state === 'rise') this.finishRise();
+    this.endAction();
+    this.dazeT = Math.max(this.dazeT, sec);
+    this.headJV -= 2.5;
+    this.as.sound.roar(this.soundGain(9000), this.dist / 343, 2.2, 0.7);
+  }
+
+  /** Grabbable by the Atlas hero: dazed / staggering, or locked in a grapple. */
+  get stunned(): boolean {
+    return this.alive && (this.dazeT > 0 || this.state === 'stagger');
+  }
+
+  /** T8-N01: an extra LOCAL rigid transform of the whole body (the suplex arc); null = none. */
+  carry(m: THREE.Matrix4 | null): void {
+    this.carryOn = !!m;
+    if (m) this.carryM.copy(m);
+  }
+
+  /** T8-N01: move it (shoves, the landing spot of a throw): pelvis + feet by (dx, dz) LOCAL. */
+  relocate(dx: number, dz: number): void {
+    this.px += dx;
+    this.pz += dz;
+    for (const f of this.feet) for (const v of [f.plant, f.from, f.to, f.cur]) {
+      v.x += dx;
+      v.z += dz;
+    }
+  }
+
+  /** Ground height under the pelvis (LOCAL y). */
+  get groundY(): number {
+    return this.baseY;
+  }
 
   hurtPercent(pct: number): void {
     this.hurt(this.hpMax * clamp(pct, 0, 100) / 100, false, 'agent');
@@ -525,8 +583,14 @@ export class Kaiju {
         this.stepRise(dt);
         break;
       case 'walk':
-        this.think(dt);
-        this.stepAction(dt);
+        if (this.carryOn) break; // T8-N01: in the hero's hands (the suplex arc): nothing of its own
+        if (this.dazeT > 0) {
+          this.dazeT = Math.max(0, this.dazeT - dt);
+          if ((this.dazeT * 2.5) % 1 < dt * 2.5) this.kick(Math.random() - 0.5, Math.random() - 0.5, 2.5);
+        } else if (!this.grip) {
+          this.think(dt);
+          this.stepAction(dt);
+        }
         this.locomote(dt);
         break;
       case 'stagger':
@@ -1250,6 +1314,15 @@ export class Kaiju {
         if (this.action !== 'tail' && len2(dx, dz) > 30) this.wantYaw = Math.atan2(dx, dz);
       }
     }
+    if (this.grip || this.dazeT > 0) {
+      // T8-N01: locked with the giant hero (face him) / dazed: no walking
+      wantMove = 0;
+      this.move = Math.min(this.move, 0.2);
+      if (this.grip) {
+        const dx = this.gripAt.x - this.px, dz = this.gripAt.z - this.pz;
+        if (len2(dx, dz) > 4) this.wantYaw = Math.atan2(dx, dz);
+      }
+    }
     this.move += (wantMove - this.move) * Math.min(1, dt * 0.7);
     // heading
     const dy = wrap(this.wantYaw - this.yaw);
@@ -1555,8 +1628,12 @@ export class Kaiju {
     this.root.rotation.set(0, this.yaw, 0);
     this.root.updateMatrix();
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    const toppling = this.theta !== 0;
-    if (toppling) {
+    const toppling = this.theta !== 0 || this.carryOn;
+    if (this.carryOn) {
+      // T8-N01: the LOCAL carry transform expressed in root space: root⁻¹ · M · root
+      this.rootInv.copy(this.root.matrix).invert();
+      this.topple.multiplyMatrices(this.rootInv, this.carryM).multiply(this.root.matrix);
+    } else if (toppling) {
       _v.set(this.fallZ, 0, -this.fallX).normalize();
       this.topple.makeTranslation(this.pivot.x, this.pivot.y, this.pivot.z)
         .multiply(_m.makeRotationAxis(_v, this.theta))
@@ -1650,6 +1727,16 @@ export class Kaiju {
     if (this.convulseT > 0) {
       twist += 0.08 * Math.sin(t * 47);
       jaw = 0.6;
+    }
+    if (this.grip || this.carryOn) {
+      // T8-N01: locked with the giant: leaning in, jaw open, arms forward onto his shoulders
+      lean = 0.28 + 0.04 * Math.sin(t * 5);
+      jaw = 0.55;
+      armUp = 0;
+    } else if (this.dazeT > 0) {
+      lean = 0.05 + 0.12 * Math.sin(t * 2.1);
+      headPitch = 0.3 * Math.sin(t * 2.9);
+      jaw = 0.45;
     }
     // look at the action target (head yaw / pitch, root-relative)
     let wantLY = Math.sin(t * 0.21) * 0.25, wantLP = 0;
@@ -1779,6 +1866,11 @@ export class Kaiju {
     const ph = (this.stepT / (this.enraged ? KAIJU.stepEveryEnraged : KAIJU.stepEvery)) * Math.PI;
     const sw = Math.sin(ph + side * Math.PI) * 6 * this.move;
     out.set(sg * 6, -46, 12 + sw).applyQuaternion(chestQ).add(shoulder);
+    if (this.grip || this.carryOn) {
+      // T8-N01: hands forward and down onto the giant hero's shoulders
+      out.set(sg * 12, -34, 48).applyQuaternion(chestQ).add(shoulder);
+      return;
+    }
     if (armUp > 0) {
       _v.set(sg * 34, 14, 14).applyQuaternion(chestQ).add(shoulder);
       out.lerp(_v, armUp);
@@ -1960,7 +2052,7 @@ export class Kaiju {
       v.x -= dx;
       v.z -= dz;
     }
-    for (const v of [this.goal, this.actTarget, this.center, this.head, this.mouth, this.handL, this.handR, this.heldFrom]) {
+    for (const v of [this.goal, this.actTarget, this.center, this.head, this.mouth, this.handL, this.handR, this.heldFrom, this.gripAt]) {
       v.x -= dx;
       v.z -= dz;
     }

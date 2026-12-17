@@ -127,6 +127,8 @@ export class HeroSystem implements FeatureSystem, IHero {
   /** The last superhero landing (status / video maker). */
   lastLand = { speed: 0, at: new THREE.Vector3() };
   private readonly mh: MeleeHost;
+  /** T8-N01: hero touch slots another power shows its own button in right now (the hero's button hides). */
+  readonly hideTouch = new Set<string>();
 
   constructor(readonly ctx: GameContext) {
     this.ctl = new HeroController(ctx);
@@ -329,6 +331,17 @@ export class HeroSystem implements FeatureSystem, IHero {
   shake(k: number): void {
     if (this.active && k > 0) this.cam.shake(Math.min(1, k));
   }
+  /** T8-N01 Atlas: the body's uniform scale (1 = Kestrel, 45 = 80 m); the Atlas controller moves him meanwhile. */
+  setScale(k: number): void {
+    this.body.scaleK = k > 0 ? k : 1;
+  }
+  scale(): number {
+    return this.body.scaleK;
+  }
+  /** T8-N01: the camera override slot is taken (another power's shot runs). */
+  get cameraBusy(): boolean {
+    return !!this.cam.override;
+  }
   handPosition(out: THREE.Vector3, left = false): THREE.Vector3 {
     return this.body.hand(this.center, out, left);
   }
@@ -370,6 +383,8 @@ export class HeroSystem implements FeatureSystem, IHero {
   private limits = new Map<string, { speed: number; turn: number }>();
   private externals = new Set<string>();
   private cycleHook: (() => boolean) | null = null;
+  /** T8-N01 Atlas: asked before H05's hook when C cycles the camera (its own chase ⇄ worm's-eye). */
+  camCycleFirst: (() => boolean) | null = null;
   private grabBtn: HudButtonHandle | null = null;
   private grabText = '';
   limit(owner: string, speed: number | null, turnDeg = Infinity): void {
@@ -661,7 +676,8 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.grabBtn = ui.addButton({ id: 'hero.grab', slot: 'r3', label: 'SLAM', icon: '✊', modes: H, action: 'hero.grab', touchOnly: true });
     add(this.grabBtn);
     add(ui.addButton({ id: 'hero.blink', slot: 'r4', label: 'BLINK', icon: '✦', modes: H, action: 'hero.blink', touchOnly: true }));
-    add(ui.addButton({ id: 'hero.down', slot: 'r5', label: 'DOWN', icon: '▼', modes: H, touchOnly: true, onHold: (d) => (t.down = d ? 1 : 0) }));
+    // T8-N01: Atlas form takes r5 for GALE (hideTouch), so DOWN has a visible()
+    add(ui.addButton({ id: 'hero.down', slot: 'r5', label: 'DOWN', icon: '▼', modes: H, touchOnly: true, onHold: (d) => (t.down = d ? 1 : 0), visible: () => !this.hideTouch.has('r5') }));
     add(ui.addButton({
       id: 'hero.power', slot: 'r6', label: 'POWER', icon: '✴', modes: H, touchOnly: true, longPressMs: 450,
       onPress: () => this.action('formNext'),
@@ -880,7 +896,7 @@ export class HeroSystem implements FeatureSystem, IHero {
       // H05: while a puppet flies, C brings its camera back instead (the rig's own C already ends it when it is on)
       let taken = false;
       try {
-        taken = !!this.cycleHook?.();
+        taken = !!this.camCycleFirst?.() || !!this.cycleHook?.();
       } catch (err) {
         reportError('[hero] camera cycle hook threw', err);
       }

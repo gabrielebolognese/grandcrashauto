@@ -5,7 +5,9 @@ import { FORM_IDS, type FormId } from './types';
 type SlotRectFn = (slot: HudSlot) => DOMRect | null;
 export type RadialPick = FormId | 'puppet' | 'orb';
 
-const PETALS: { id: RadialPick; label: string; icon: string; color: string }[] = [
+interface Petal { id: RadialPick | string; label: string; icon: string; color: string; pick?: () => void }
+
+const PETALS: Petal[] = [
   { id: 'gold', label: 'GOLD', icon: '✴', color: '#ffd35a' },
   { id: 'blue', label: 'BLUE', icon: '✴', color: '#5cc8ff' },
   { id: 'violet', label: 'VIOLET', icon: '✴', color: '#b06bff' },
@@ -14,6 +16,11 @@ const PETALS: { id: RadialPick; label: string; icon: string; color: string }[] =
   // H07: arms the Sky Orb (then hold FIRE to gather, release to throw)
   { id: 'orb', label: 'SKY ORB', icon: '☀', color: '#fff3b0' },
 ];
+
+/** T8-N01 seam: another hero power adds a petal (Atlas form). Call before the radial first opens (create / init). */
+export function addRadialPetal(p: { id: string; label: string; icon: string; color: string; pick: () => void }): void {
+  if (!PETALS.some((x) => x.id === p.id)) PETALS.push(p);
+}
 
 /**
  * H04 · the phone's POWER long-press: a radial of the forms by colour (GOLD / BLUE / VIOLET / BASE) plus PUPPET (H05's
@@ -55,7 +62,8 @@ export class PowerRadial {
         e.stopPropagation();
         const cb = this.onPick;
         this.close();
-        cb?.(p.id);
+        if (p.pick) p.pick();
+        else cb?.(p.id as RadialPick);
       });
       root.append(b);
       this.petals.push(b);

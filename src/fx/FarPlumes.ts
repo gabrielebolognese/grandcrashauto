@@ -573,6 +573,30 @@ export class FarPlumes {
 
   // ─────────────────────────────── per frame ───────────────────────────────
   /** Game dt (fx update). */
+  /**
+   * T8-N01 Atlas gale: plumes whose base is inside the cone from the LOCAL point (x, z) along (dx, dz) unit, within
+   * `reach` m and cosHalf, lean hard away (k 0..1 per call; the wind eases them back over seconds); within `clearR`
+   * smoke columns thin out (they end within a few seconds). Returns how many were pushed.
+   */
+  push(x: number, z: number, dx: number, dz: number, reach: number, cosHalf: number, k: number, clearR = 0): number {
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x, az = z + off.z;
+    let n = 0;
+    for (const q of this.list) {
+      if (!q.active) continue;
+      const ex = q.ax - ax, ez = q.az - az;
+      const d = Math.sqrt(ex * ex + ez * ez);
+      if (d > reach || (d > 1 && (ex * dx + ez * dz) / d < cosHalf)) continue;
+      const H = this.heightOf(q, this.clock);
+      const m = PLUMES.maxLean * 1.4 * H;
+      q.lx = clamp(q.lx + dx * H * 0.25 * k, -m, m);
+      q.lz = clamp(q.lz + dz * H * 0.25 * k, -m, m);
+      if (clearR > 0 && d < clearR && q.kind !== 1) q.end = Math.min(q.end, this.clock + PLUMES.fadeOut * 0.4);
+      n++;
+    }
+    return n;
+  }
+
   update(dt: number): void {
     this.clock += dt;
     const now = this.clock;

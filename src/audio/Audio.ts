@@ -87,6 +87,8 @@ export class Audio implements IAudio {
   private heroWind: HeroWind | null = null;
   /** C07: the skydiving wind (freefall roar, wingsuit howl near the rock, the canopy's flutter). */
   private skyWind: HeroWind | null = null;
+  /** T8-N01 Atlas gale breath: a deep roaring wind, rising. */
+  private galeWind: HeroWind | null = null;
   /** C04: the crowd's panic / cheer beds. */
   private crowdBed: CrowdBed | null = null;
   /** H02: the Nova Beam's held hum / roar. */
@@ -708,6 +710,60 @@ export class Audio implements IAudio {
       }, 6000);
     });
     // ── part 4 · Y05 kaiju: Brinehorn's footfalls = a deep sub thud + a stone crunch (water: a heavy slosh), heard late
+    // ── T8-N01 Atlas form: giant footfalls, punches, the growth, the suplex (heard late like the kaiju's)
+    ev.on('heroAtlas', (e) => {
+      const s = this.live();
+      if (!s) return;
+      const k = e.k;
+      switch (e.kind) {
+        case 'step':
+        case 'hop':
+          this.later(e.position, (p) => {
+            s.subRumble(p, 1.2 + 0.2 * k, Math.min(1, 0.6 * k), 160, 6500);
+            s.structImpact(p, 'stone', Math.min(1, 0.45 * k), Math.min(1, 0.55 * k), 100, 4500, false);
+          }, 6500);
+          break;
+        case 'stomp':
+        case 'slam':
+          this.later(e.position, (p) => {
+            s.bigBoom(p, 40 * k, 'impact');
+            s.subRumble(p, 2.4, 1, 220, 9000);
+          }, 9000);
+          break;
+        case 'punch':
+          s.heroPunch(e.position, 1, false);
+          this.later(e.position, (p) => s.structImpact(p, 'stone', 0.9, 0.85, 120, 5000, true), 5000);
+          break;
+        case 'cone':
+        case 'clap':
+          s.sonicBoom(e.position, 0.8);
+          break;
+        case 'growStart':
+          s.formStart(e.position, 1);
+          break;
+        case 'growing':
+          s.subRumble(e.position, 3.2, 0.9, 200, 8000);
+          break;
+        case 'grown':
+          s.formBurst(e.position, 1, true);
+          this.later(e.position, (p) => s.bigBoom(p, 60, 'impact'), 9000);
+          break;
+        case 'shrink':
+          s.powerDown(e.position, k);
+          break;
+        case 'grapple':
+        case 'lock':
+        case 'thrown':
+          this.later(e.position, (p) => s.structImpact(p, 'stone', 0.8, 0.8, 120, 5000, true), 5000);
+          break;
+        case 'suplex':
+        case 'throw':
+          s.rollWhoosh(e.position);
+          break;
+        default:
+          break;
+      }
+    });
     ev.on('kaijuStep', (e) => {
       if (!this.live()) return;
       const k = e.strength;
@@ -852,6 +908,7 @@ export class Audio implements IAudio {
       this.plane = new PlaneSounds(ac, this.mixer, this.sfx, this.listener, this.bank);
       this.heroWind = new HeroWind(ac, this.mixer, this.bank);
       this.skyWind = new HeroWind(ac, this.mixer, this.bank);
+      this.galeWind = new HeroWind(ac, this.mixer, this.bank);
       this.crowdBed = new CrowdBed(ac, this.mixer, this.bank);
       this.heroBeam = new HeroBeamSound(ac, this.mixer, this.bank);
       this.heroForm = new HeroFormSound(ac, this.mixer, this.bank);
@@ -1441,6 +1498,9 @@ export class Audio implements IAudio {
     const sd = this.ctx.features.skydive;
     const sl = (CONFIG.features.skydive as { windLevel?: number } | undefined)?.windLevel ?? 0.6;
     this.skyWind?.update(this.state === 'driving' && sd ? sd.windSpeed : 0, sl);
+    // T8-N01: the Atlas gale breath (a 500 m/s "speed" = the full roar + the supersonic rumble), rising over 0.6 s
+    const gale = (this.ctx.features as { heroAtlas?: { gale?: { on: boolean; k: number } } }).heroAtlas?.gale;
+    this.galeWind?.update(this.state === 'driving' && gale?.on ? 200 + 300 * gale.k : 0, 0.95);
     this.cabinScream(rdt);
     this.crowdBed?.update(rdt, this.state === 'driving' ? 1 : 0);
     // H02: the Nova Beam charge hum / roar
@@ -1518,6 +1578,7 @@ export class Audio implements IAudio {
     this.music = null;
     this.heroWind?.dispose();
     this.skyWind?.dispose();
+    this.galeWind?.dispose();
     this.crowdBed?.dispose();
     this.heroBeam?.dispose();
     this.heroForm?.dispose();

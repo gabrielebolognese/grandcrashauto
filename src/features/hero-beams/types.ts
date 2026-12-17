@@ -35,6 +35,8 @@ export interface HeroBeamsApi {
   clashLock?(p: THREE.Vector3 | null, linger?: number): void;
   /** H10: stop charging / firing at once (a finisher takes the hands). */
   cancel?(): void;
+  /** T8-N01 Atlas form: the beam's width multiplier while he is 80 m tall (1 = normal). */
+  widthK?: number;
 }
 
 declare module '../../game/features' {

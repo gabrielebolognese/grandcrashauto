@@ -65,9 +65,14 @@ export class HeroHud {
     this.flareT = performance.now();
   }
 
+  /** T8-N01 Atlas: while set and returning data, this card replaces the hero's (ATLAS height + its ki). */
+  cardOverride: (() => ModeCardData | null) | null = null;
+
   private readonly cardFn = (): ModeCardData | null => {
     const hero = this.ctx.hero;
     if (!hero?.active) return null;
+    const ov = this.cardOverride?.();
+    if (ov) return ov;
     const s = hero.state;
     const c = this.card;
     const kmh = Math.round(s.speed * 3.6);

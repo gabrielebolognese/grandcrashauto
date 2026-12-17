@@ -217,6 +217,10 @@ export interface IHero {
   /** H06: the R that is about to reach the hero's reset() was handled already (the hero left a plane cabin beside it):
    *  his reset skips it (within 0.5 s real time). */
   claimReset?(): void;
+  // ── T8-N01 Atlas seams (optional) ──
+  /** Uniform body scale (1 = Kestrel; Atlas form 45 = 80 m tall): body matrix + hand positions. */
+  setScale?(k: number): void;
+  scale?(): number;
 }
 
 /** `blinkTo` options. */

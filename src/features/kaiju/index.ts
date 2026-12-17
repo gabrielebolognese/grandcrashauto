@@ -16,6 +16,7 @@ import {
 } from '../../game/registry';
 import { registerChaosEvent } from '../chaos/registry';
 import { KaijuSystem } from './system';
+import type { Kaiju } from './Kaiju';
 
 const NAME = 'kaiju';
 
@@ -39,6 +40,10 @@ export interface KaijuApi {
   readonly live: boolean;
   /** LOCAL chest core of a standing kaiju (into out) or null. */
   aim(out: THREE.Vector3): THREE.Vector3 | null;
+  /** T8-N01 (Atlas wrestling): the creature itself (grappled / stagger / carry / relocate seams), null = none. */
+  creature?(): Kaiju | null;
+  /** T8-N01: run `kaiju …` and return the creature it made (Spawn ▸ Kaiju vs Atlas). */
+  spawnAt?(ax: number, az: number): Kaiju | null;
 }
 
 declare module '../../game/features' {
@@ -63,6 +68,11 @@ registerFeature({
         return !!s.k && s.k.alive;
       },
       aim: (out) => s.aim(out),
+      creature: () => (s.k && !s.k.disposed ? s.k : null),
+      spawnAt: (ax, az) => {
+        const r = s.command(['at', `${Math.round(ax)}`, `${Math.round(az)}`, 'to', 'me']);
+        return r.startsWith('error') ? null : s.k;
+      },
     };
     return s;
   },

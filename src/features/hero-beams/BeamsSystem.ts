@@ -126,6 +126,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   beamOn = false;
   beamCharge = 0;
   beamRadius = 0;
+  /** T8-N01 Atlas form: the Nova Beam's width multiplier (×6 at 80 m tall). */
+  widthK = 1;
   readonly beamOrigin = new THREE.Vector3();
   readonly beamEnd = new THREE.Vector3();
   beamT = 0;
@@ -921,7 +923,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.beamOn = true;
     this.beamT = 0;
     this.beamCharge = c;
-    this.beamRadius = B.r0 + (B.r1 - B.r0) * c;
+    this.beamRadius = (B.r0 + (B.r1 - B.r0) * c) * this.widthK;
     this.beamDur = B.dur0 + (B.dur1 - B.dur0) * c;
     this.tickT = 0;
     this.biteT = 0;

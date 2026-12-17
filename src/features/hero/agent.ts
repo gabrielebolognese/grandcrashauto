@@ -10,7 +10,7 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const CAMS: readonly HeroCamMode[] = ['chase', 'far', 'shoulder', 'front', 'orbit'];
 const FORMS = ['base', 'gold', 'blue', 'violet'] as const;
-const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer', 'helm', 'board', 'orb', 'dodge', 'barrage']);
+const QUEUED = new Set(['fly', 'stop', 'dash', 'land', 'look', 'punch', 'burst', 'blink', 'slam', 'cam', 'form', 'blast', 'beam', 'pound', 'grab', 'throw', 'drag', 'ride', 'snap', 'release', 'lift', 'puppet', 'combo', 'uppercut', 'rush', 'hammer', 'helm', 'board', 'orb', 'dodge', 'barrage', 'atlas']);
 
 /** `hero …` sub-commands wait for a running teleport (G02 warp) to land first (in order). */
 const pending: { args: string[]; raw: string }[] = [];
