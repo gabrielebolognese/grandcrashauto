@@ -8,7 +8,7 @@ import type { GameContext, GameSystem } from '../../game/contracts';
  * Frozen once landed: add OPTIONAL members only. The system itself is `ctx.weapons` (src/features/weapons/Weapons.ts).
  */
 
-export type HostKind = 'car' | 'truck' | 'plane' | 'jet' | 'heli' | 'ship' | 'foot' | 'hero' | 'turret' | 'ai' | 'gyre' | 'sub';
+export type HostKind = 'car' | 'truck' | 'plane' | 'jet' | 'heli' | 'ship' | 'foot' | 'hero' | 'turret' | 'ai' | 'gyre' | 'sub' | 'wig';
 export type ProjectileKind = 'hitscan' | 'ballistic' | 'rocket' | 'homing' | 'thrown' | 'dropped' | 'beam';
 /** X01's six kinds (D01's DamageKind is a superset: crush, lava, flood, shake). */
 export type DamageKind = 'explosion' | 'impact' | 'bullet' | 'beam' | 'fire' | 'electric';
