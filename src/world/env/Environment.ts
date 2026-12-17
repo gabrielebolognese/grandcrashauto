@@ -1073,6 +1073,8 @@ export class Environment implements IEnvironment {
       if (rn - this.envRealAt < 500) return false;
     } else if (now - k.time < 1.5) return false;
     if (k.hours < -50) return true;
+    // T7 hook (F16): moving aurora curtains → the lakes' env-map reflection follows every 4 s (aurora > 0.3, not Low)
+    if (this.qLevel >= 1 && now - k.time >= 4 && (this.show?.auroraNow ?? 0) > 0.3) return true;
     // W07: a sky preset weight moved by > 0.12, a crossfade settled, the neon district changed (clock-independent)
     if (this.override.refreshWanted()) return true;
     // Only when the sky actually changed (dawn/dusk, weather), at most every few game minutes.

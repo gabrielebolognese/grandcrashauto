@@ -109,16 +109,22 @@ export class Rainbow {
     this.mesh.onBeforeRender = (_r, _s, camera) => {
       const far = (camera as THREE.PerspectiveCamera).far || 1000;
       pos.setFromMatrixPosition(camera.matrixWorld);
-      const R = far * 0.5;
+      // from the ground: 0.5 × far (near hills stand in front of it); in the air the sphere shrinks to 150 m so the
+      // circle closes over the land below (the ground is ~1 km away at 42° down) while your own plane, 10–40 m from
+      // the chase camera, still stands in front of the bands and the glory
+      const R = far * 0.5 + (150 - far * 0.5) * this.full;
       this.mesh.matrixWorld.makeScale(R, R, R).setPosition(pos);
     };
   }
+
+  private full = 0;
 
   set(rainbow: number, glory: number, full: number): void {
     const u = this.material.uniforms;
     u.uRainbow.value = rainbow;
     u.uGlory.value = glory;
     u.uFull.value = full;
+    this.full = full;
     this.mesh.visible = rainbow > 0.005 || glory > 0.005;
   }
 

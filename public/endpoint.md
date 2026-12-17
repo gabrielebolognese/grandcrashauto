@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 976 · 2026-12-17
+Endpoint version: 977 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12760,6 +12760,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v977 · 2026-12-17:** From a plane above ~500 m the rainbow now closes into a full circle over the land (try: rainbow force, then fly up). Lakes mirror moving aurora curtains (night; aurora storm), and people on the street call out at eclipse totality and at a bolide (eclipse solar 60, shootingstars bolide).
 
 - **v976 · 2026-12-17:** Terrain workers now drop the work of the place you just left the moment you teleport, so the ground around a far ground arrival fills in sooner instead of showing a void. Try it: open the map (N) and teleport to a far place on the ground twice in a row.
 

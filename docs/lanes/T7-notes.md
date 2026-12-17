@@ -1182,6 +1182,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (camera-centred sphere, premultiplied blend), god rays = BloomPost `setRays` pass (High) / sky fan (Medium).
   Commands in `src/features/spectacle/`: aurora, shootingstars (+ `meteors intense|sky …` = T7 hook in T4's meteors
   commands), skyeclipse (+ `eclipse solar|lunar|stop` = T7 hook in T2's timeweather `eclipse`), rainbow, godrays, comet.
+  F16 queue re-run (2026-12-17, duplicate line) gap pass: Rainbow sphere radius 0.5·far → 150 m as `full` → 1 (the
+  circle closes over the land from the air, your own plane still in front); `Spectacle.auroraNow` + a T7 hook in
+  Environment.envNeedsRefresh (PMREM every 4 s while aurora > 0.3, not Low: lakes' reflections follow the curtains);
+  `npcStartled {scream: false}` at the camera (AGL < 60 m) on totality / a bolide (the crowd calls out).
 - **F18 BIOLUMINESCENT SEAS** (moved from T3; env `src/world/env/biolum.ts`): R8 field 256² / 1,024 m (Low 128² / 768)
   recentred in 64 m steps, decay τ 4 s, stamps (wakes, waterEntry, planeImpact water, surface explosions → rings,
   `waterDisturb` event), droplets + fish (1 draw each, GPU-animated), leviathan SDF in the ocean shader. Ocean FRAG

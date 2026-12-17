@@ -266,6 +266,7 @@ export class Spectacle {
     this.meteors.spawn(from, to, 4, 0.8, 2, dur * 0.5);
     this.host.addFlash(0.25, 0.8, 0xbfffd8);
     this.ctx.events.emit('skySpectacle', { kind: 'bolide', phase: 'peak' });
+    this.crowdLooksUp(0.7);
     // 1 bolide in 100 does not burn up: it lands 3–8 km away (F04)
     if (Math.random() < 0.01) this.landBolide();
   }
@@ -308,6 +309,7 @@ export class Spectacle {
     if (!E.peaked && c >= 1) {
       E.peaked = true;
       this.ctx.events.emit('skySpectacle', { kind: E.kind === 'solar' ? 'eclipse' : 'lunarEclipse', phase: 'peak' });
+      this.crowdLooksUp(E.kind === 'solar' ? 1.2 : 0.6);
     }
     this.coverage = c;
     if (E.kind === 'lunar') {
@@ -390,6 +392,19 @@ export class Spectacle {
     } else h.setRays(0, 0.5, 0.5);
   }
 
+  /** Aurora level now (F16's own or W07's tundra weight): Environment refreshes the env map every 4 s above 0.3. */
+  get auroraNow(): number {
+    return Math.max(this.auroraLvl, SKY_UNIFORMS.uOvAurora.value as number);
+  }
+
+  /** People near a ground camera look up and call out (a shout, never a scream) at totality / a bolide. */
+  private crowdLooksUp(level: number): void {
+    if (this.host.agl > 60 || !this.ctx.npcs) return;
+    _crowd.position.copy(this.ctx.engine.camera.position);
+    _crowd.level = level;
+    this.ctx.events.emit('npcStartled', _crowd);
+  }
+
   /** God-ray strength now (agent state). */
   get rays(): number {
     return this.raysLvl;
@@ -440,3 +455,4 @@ export class Spectacle {
 }
 
 const _c = new THREE.Color();
+const _crowd: { position: THREE.Vector3; count: number; scream: boolean; level: number } = { position: new THREE.Vector3(), count: 2, scream: false, level: 1 };
