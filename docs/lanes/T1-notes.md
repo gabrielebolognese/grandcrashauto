@@ -679,3 +679,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-752 (v767): GREEN desktop + phone, 0 page / overlay errors (machine 95 % CPU, loads 87 / 52 s). Calls
   144 desktop / 136 phone (was 142 phone at HEALTH-739), tris 483k / 354k (phone still > 300k, Z07), programs 165,
   heap 445 MB, bodies 492. Endpoint: 5 doubled `### ID ·` headers (E03 P04 S09 V05 W01) are intentional sub-fragments.
+- From HEALTH-797 (v812): GREEN desktop + phone, 0 page / overlay errors (machine 84–90 % CPU). Calls 148 / 143
+  (phone near the 150 budget), tris 530k / 414k (+57k phone since v798). Y14 balloon fiesta runs 2.6 km N of spawn
+  from boot with frustumCulled=false: its instanced batches now cull on their instance bounds (T1 hook in
+  skyshow/balloons/BalloonMesh.ts `cullable`). The phone 9:16 frame on explode shots = F03 witness cam (by design).
+  Next run: if phone tris still > 400k, a `draws` audit (perf/audit.mjs) to find the rest (Crash Lab site NE?).

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 815 · 2026-12-17
+Endpoint version: 816 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10945,6 +10945,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v816 · 2026-12-17:** Performance: the Sunrise Balloon Fiesta's balloons are no longer drawn while the camera looks away from them (fewer triangles on phones). Nothing changes on screen.
 
 - **v815 · 2026-12-17:** Open the map (N), tap any plane of an air show team and press JOIN to slot into its formation with smoke on.
 

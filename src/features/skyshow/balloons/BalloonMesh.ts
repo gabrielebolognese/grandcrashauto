@@ -378,6 +378,19 @@ const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _c = new THREE.Color();
+const NO_EXTRA: THREE.InstancedBufferAttribute[] = [];
+
+/**
+ * T1 hook (HEALTH-797): the fiesta runs from the first second 2.6 km north of the city, so its batches were drawn
+ * (and counted: ~30k tris on phones) even with the camera facing away. Frustum-cull each batch on the union of its
+ * instances (no allocation in three's InstancedMesh.computeBoundingSphere), padded for the shader's inflation sway.
+ */
+function cullable(mesh: THREE.InstancedMesh): void {
+  mesh.computeBoundingSphere();
+  const bs = mesh.boundingSphere;
+  if (bs) bs.radius += 60; // deflated streamers stretch 1.45× tall, lying envelopes rotate: generous pad
+  mesh.frustumCulled = true;
+}
 
 interface EnvBatch {
   mesh: THREE.InstancedMesh;
@@ -513,9 +526,8 @@ export class BalloonRender {
   envelope(x: number, y: number, z: number, yaw: number, scale: number, tilt: number, inflate: number, deflate: number, glow: number, burn: number, pat: number, seed: number, cA: number, cB: number, cC: number): void {
     const i = this.put(this.env, x, y, z, yaw, scale, tilt, inflate, deflate, glow, burn, pat, seed);
     if (i < 0) return;
-    const cols = [cA, cB, cC];
     for (let k = 0; k < 3; k++) {
-      _c.setHex(cols[k]);
+      _c.setHex(k === 0 ? cA : k === 1 ? cB : cC); // T1 hook (HEALTH-797): no per-balloon array per frame
       const a = this.cols[k].array as Float32Array;
       a[i * 3] = _c.r;
       a[i * 3 + 1] = _c.g;
@@ -551,7 +563,7 @@ export class BalloonRender {
     (this.flameH.array as Float32Array)[i] = Math.min(1.5, heat);
   }
 
-  private flush(b: EnvBatch, extra: THREE.InstancedBufferAttribute[] = []): void {
+  private flush(b: EnvBatch, extra: THREE.InstancedBufferAttribute[] = NO_EXTRA): void {
     b.mesh.count = b.n;
     b.mesh.visible = b.n > 0;
     if (!b.n) return;
@@ -559,6 +571,7 @@ export class BalloonRender {
     b.state.needsUpdate = true;
     b.misc.needsUpdate = true;
     for (const a of extra) a.needsUpdate = true;
+    cullable(b.mesh);
   }
 
   end(): void {
@@ -566,7 +579,10 @@ export class BalloonRender {
     for (const k of SPECIALS) this.flush(this.specials[k]);
     this.baskets.count = this.nBasket;
     this.baskets.visible = this.nBasket > 0;
-    if (this.nBasket) this.baskets.instanceMatrix.needsUpdate = true;
+    if (this.nBasket) {
+      this.baskets.instanceMatrix.needsUpdate = true;
+      cullable(this.baskets);
+    }
     this.flameGeo.instanceCount = this.nFlame;
     this.flames.visible = this.nFlame > 0;
     if (this.nFlame) {
