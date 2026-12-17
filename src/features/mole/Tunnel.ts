@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { InstancedPool } from '../../core/InstancedPool';
 import { isMobileDevice } from '../../core/Quality';
 import { libMaterial } from '../../core/materials';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import type { GameContext } from '../../game/contracts';
 import { MOLE } from './config';
 import { buildChamber, buildPortal, buildRing } from './geo';
@@ -201,4 +202,52 @@ export class Tunnel {
     this.mat.dispose();
     this.xrayMat.dispose();
   }
+}
+
+/**
+ * The X-ray blueprint grid: a 300 m plane laid on the ground over the Mole, 10 m lines (ABSOLUTE, so they never
+ * swim), a brighter 50 m grid, radial fade. Additive, depth-tested (it sits on the streets), 1 draw while x-ray is on.
+ */
+export function xrayGrid(color: string): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(300, 300, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uOrigin: GLOBAL_UNIFORMS.uOrigin, uColor: { value: new THREE.Color(color) }, uCenter: { value: new THREE.Vector3() } },
+    vertexShader: `
+      varying vec3 vW;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `
+      uniform vec3 uOrigin;
+      uniform vec3 uColor;
+      uniform vec3 uCenter;
+      varying vec3 vW;
+      float grid(vec2 p, float s, float w) {
+        vec2 g = abs(fract(p / s - 0.5) - 0.5) * s;
+        vec2 fw = fwidth(p) * w;
+        vec2 l = 1.0 - smoothstep(vec2(0.0), fw, g);
+        return max(l.x, l.y);
+      }
+      void main() {
+        vec2 a = vW.xz + uOrigin.xz;
+        float g = grid(a, 10.0, 1.2) * 0.45 + grid(a, 50.0, 2.2);
+        float r = length(vW.xz - uCenter.xz) / 150.0;
+        float fade = 1.0 - smoothstep(0.45, 1.0, r);
+        gl_FragColor = vec4(uColor * g * fade * 0.55, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  mat.name = 'mole.grid';
+  const m = new THREE.Mesh(geo, mat);
+  m.name = 'mole.grid';
+  m.userData.owner = 'mole';
+  m.userData.noOriginShift = true;
+  m.frustumCulled = false;
+  m.visible = false;
+  m.renderOrder = 19;
+  return m;
 }

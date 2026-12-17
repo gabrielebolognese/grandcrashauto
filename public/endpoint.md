@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1008 · 2026-12-17
+Endpoint version: 1009 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9824,6 +9824,13 @@ you, heading where the camera looks, 140 m of tunnel already bored behind it and
   rock chamber looking back at the spinning cutter). F climbs out through the nearest portal (or a fresh emergency
   shaft). Portals and rings stay after you leave (`mole xray on` shows them from anywhere).
 
+- **The tunnel stays, and it is real for cars**: drive your car into a portal (within 9 m, heading into it, ≥ 3 m/s)
+  and it rides the bored line on the walkway at its speed (≥ 65 km/h), the camera behind it inside the lined tube,
+  and comes out of the partner portal with its speed. Portals pair along one bored line (dive ↔ breakout, launch
+  shaft ↔ breakout). Roll over a **shaft** (the launch shaft, or an emergency shaft from F) and the car drops in; come
+  out of one and it is fired straight up out of the ground.
+- **X-ray blueprint**: in the X-ray view a cyan 10 m / 50 m grid is laid over the streets above the Mole.
+
 Commands:
 - `mole here [depth <m>]` · `mole <place> [depth <m>]` (e.g. `mole downtown depth 12`)
 - `mole gas <-1..1>` · `mole steer <-1..1> [for <s>]` · `mole pitch <deg>` · `mole overdrive on|off`
@@ -9841,6 +9848,8 @@ Filmable scenes:
 - The zip: `teleport downtown; mole here depth 12; mole cam surface; mole gas 1; mole overdrive on; wait 15`.
 - The plaza eruption: `mole run downtown; wait 30; mole breakout; wait 8`.
 - The blueprint: `mole here depth 14; mole gas 1; mole cam xray; wait 20` (the city with the bore glowing under it).
+- The shortcut: after a run with a breakout (`mole run downtown; wait 30; mole breakout; wait 8`), `become car`, then
+  drive into the launch shaft 70 m behind the start (or the breakout crater): the car rides the tunnel and pops out.
 
 ### T6-N09 · Gigafactory
 
@@ -13110,6 +13119,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1009 · 2026-12-17:** Drive any car into a Mole portal or launch shaft: it rides the bored tunnel and pops out of the other end (shafts fire it straight up). The Mole's X-ray view now lays a cyan blueprint grid over the streets.
 
 - **v1008 · 2026-12-17:** New 'tide 12' command: the sea climbs up to 30 m around you, drowns the beach and floats your car off the sand ('tide off' drains it). Moonfall's last 30 s can now lift the sea on the fragment's side (env.setWaterRise).
 

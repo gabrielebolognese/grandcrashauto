@@ -14,8 +14,9 @@ import { MoleCamera } from './Cam';
 import { MOLE } from './config';
 import { buildCutter, buildGantry, buildShield, INVERT_Y, R_SHIELD, SHIELD_LEN } from './geo';
 import { MolePath, newSample } from './Path';
+import { TunnelRide } from './Ride';
 import { Surface } from './Surface';
-import { TUNNEL_UNIFORMS, Tunnel, xrayMaterial } from './Tunnel';
+import { TUNNEL_UNIFORMS, Tunnel, xrayGrid, xrayMaterial } from './Tunnel';
 import type { IMole, MoleCam, MoleStats } from './types';
 
 const D2R = Math.PI / 180;
@@ -50,6 +51,7 @@ export class MoleSystem implements FeatureSystem, IMole {
   readonly name = 'mole';
   readonly cam: MoleCamera;
   readonly surface: Surface;
+  readonly ride: TunnelRide;
   tunnel: Tunnel | null = null;
   path: MolePath;
   active = false;
@@ -111,6 +113,7 @@ export class MoleSystem implements FeatureSystem, IMole {
   private shieldMesh: THREE.Mesh | null = null;
   private cutterMesh: THREE.Mesh | null = null;
   private gantries: THREE.InstancedMesh | null = null;
+  private grid: THREE.Mesh | null = null;
   private vcMat: THREE.Material | null = null;
   private xrayMach: THREE.MeshBasicMaterial | null = null;
   private readonly geos: THREE.BufferGeometry[] = [];
@@ -129,6 +132,7 @@ export class MoleSystem implements FeatureSystem, IMole {
   constructor(readonly ctx: GameContext) {
     this.cam = new MoleCamera(ctx);
     this.surface = new Surface(ctx);
+    this.ride = new TunnelRide(ctx);
     this.sound = new MachineSound(ctx);
     this.path = new MolePath(Math.max(400, Math.round(MOLE.pathNodes)), MOLE.ringStep);
     ctx.mole = this;
@@ -154,7 +158,10 @@ export class MoleSystem implements FeatureSystem, IMole {
         meter: Math.min(1, this.S / 2),
       };
     });
-    ctx.events.on('originShift', ({ delta }) => this.cam.originShift(delta.x, delta.z));
+    ctx.events.on('originShift', ({ delta }) => {
+      this.cam.originShift(delta.x, delta.z);
+      this.ride.originShift(delta.x, delta.z);
+    });
   }
 
   // ─────────────────────────────── build ───────────────────────────────
@@ -163,6 +170,8 @@ export class MoleSystem implements FeatureSystem, IMole {
     this.vcMat = libMaterial('vc.flat', ctx);
     this.xrayMach = xrayMaterial(MOLE.xrayMachine);
     this.tunnel = new Tunnel(ctx);
+    this.grid = xrayGrid(MOLE.xrayTunnel);
+    ctx.engine.scene.add(this.grid);
     warmMaterials(ctx, [
       { material: this.vcMat, shadow: true },
       { material: this.vcMat, instanced: true, shadow: true },
@@ -172,6 +181,7 @@ export class MoleSystem implements FeatureSystem, IMole {
       { material: this.xrayMach },
       { material: this.xrayMach, instanced: true },
     ]);
+    if (this.grid) warmMaterials(ctx, [{ material: this.grid.material as THREE.Material }]);
     onPrewarm(ctx, 'became:mole', () => {
       this.ensureBuilt();
       return this.root;
@@ -278,7 +288,7 @@ export class MoleSystem implements FeatureSystem, IMole {
       // the launch shaft above the start
       const sx = ax - Math.sin(yaw) * 70, sz = az - Math.cos(yaw) * 70;
       const sg = this.groundAt(sx - o.x, sz - o.z);
-      this.tunnel?.addPortal({ ax: sx, ay: sg - 0.6, az: sz, yaw, pitch: 0, kind: 'shaft', node: -1, gen: this.gen });
+      this.tunnel?.addPortal({ ax: sx, ay: sg - 0.6, az: sz, yaw, pitch: 0, kind: 'shaft', node: Math.max(0, Math.round((this.s - 70) / this.path.step)), gen: this.gen });
       ctx.craters?.mark(_p.set(sx - o.x, sg, sz - o.z), 9, 'dirt', 600);
     }
   }
@@ -417,7 +427,7 @@ export class MoleSystem implements FeatureSystem, IMole {
       az = p.az;
     } else if (!this.surfaced) {
       const g = this.groundAt(ax - o.x, az - o.z);
-      this.tunnel?.addPortal({ ax, ay: g - 0.6, az, yaw: this.yaw, pitch: 0, kind: 'shaft', node: -1, gen: this.gen });
+      this.tunnel?.addPortal({ ax, ay: g - 0.6, az, yaw: this.yaw, pitch: 0, kind: 'shaft', node: this.path.n - 1, gen: this.gen });
       ctx.craters?.mark(_p.set(ax - o.x, g, az - o.z), 8, 'dirt', 600);
       emitDustRing(ctx, _p, 6, 10, 4, 0.72, 2);
       ax += 6;
@@ -784,6 +794,10 @@ export class MoleSystem implements FeatureSystem, IMole {
       this.shotT -= realDt;
       if (this.shotT <= 0) ctx.ui.setCinematic('mole', false);
     }
+    if (this.tunnel && this.tunnel.portals.length > 1) {
+      this.ride.check(dt, this.tunnel, this.path, this.gen);
+      this.ride.update(dt, realDt, this.path);
+    }
     if (!this.exists || !this.root) return;
     if (this.dead) {
       this.deadT -= dt;
@@ -971,7 +985,7 @@ export class MoleSystem implements FeatureSystem, IMole {
     const ctx = this.ctx;
     const o = ctx.origin.offset;
     _p.set(this.ax - o.x + Math.sin(this.yaw) * 2, this.ay, this.az - o.z + Math.cos(this.yaw) * 2);
-    ctx.damage?.apply({ position: _p, radius: 8, impulse: 16 + Math.abs(this.v) * 2, kind: 'crush', source: 'mole', sourceRef: this, noDedupe: true });
+    ctx.damage?.apply({ position: _p, radius: 8, impulse: 16 + Math.abs(this.v) * 2, kind: 'impact', source: 'mole', sourceRef: this, noDedupe: true });
   }
 
   private render(dt: number): void {
@@ -1063,6 +1077,16 @@ export class MoleSystem implements FeatureSystem, IMole {
   private updateXray(controlled: boolean): void {
     const want = this.xrayForced !== null ? this.xrayForced : controlled && this.cam.view === 'xray' && this.shotT <= 0;
     this.setXray(want);
+    const gr = this.grid;
+    if (gr) {
+      gr.visible = want && this.exists && !this.dead;
+      if (gr.visible) {
+        const o = this.ctx.origin.offset;
+        const x = this.ax - o.x, z = this.az - o.z;
+        gr.position.set(x, this.groundAt(x, z) + 0.15, z);
+        ((gr.material as THREE.ShaderMaterial).uniforms.uCenter.value as THREE.Vector3).copy(gr.position);
+      }
+    }
   }
 
   private setXray(on: boolean): void {
@@ -1112,6 +1136,11 @@ export class MoleSystem implements FeatureSystem, IMole {
     this.sound.stop();
     this.tunnel?.dispose();
     if (this.root) ctx.engine.scene.remove(this.root);
+    if (this.grid) {
+      ctx.engine.scene.remove(this.grid);
+      this.grid.geometry.dispose();
+      (this.grid.material as THREE.Material).dispose();
+    }
     if (this.gantries) {
       ctx.engine.scene.remove(this.gantries);
       this.gantries.dispose();
