@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 945 · 2026-12-17
+Endpoint version: 946 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1104,6 +1104,36 @@ Filmable scenes:
 - "Bombing the plain": `time 17:30; weather clear; savanna ford; crossing; wait 3; fly hammerhead agl 60 speed 160 target ford; wait 25`
 - "Dust devil car": `time 14:00; weather clear; biome go savanna car; dustdevil 200; gas; wait 10`
 - "Lion Rock": `time 18:00; lionrock; wait 3; lionrock release; wait 15`
+
+### B12-b · Cap-top village & spore research station
+
+What it is: **on some 215–320 m parasols of the mushroom forest (seeded: the same ones every visit) sits a village**:
+6–10 round huts with mushroom-cap roofs (coral, orange, violet, teal…) on a wooden deck that follows the dome, a
+lantern pole on the plaza with string lights to every roof, two rope ladders hanging 200 m down the stem, a windsock.
+The deck is NOT a trampoline (the rest of the cap still is): cars and planes can stop there. At night every window
+and string light glows. At the foot of the parasol: the **spore research station** (lab dome, sampling mast with a
+glowing collector, a dish, three glass spore tanks) and the **Spore Lift**, a glowing vent pad that throws a car on a
+ballistic arc over the rim onto the village deck (a spore cushion catches it just above the planks).
+
+- **Smash a hut**: ram it, shoot it, blast it: it collapses, the roof flies off, the walls tumble, planks everywhere.
+- **Fell the parasol** (`capvillage fell`, or `giant fell <id>`): the deck splinters, every hut leans and skids
+  downhill (the downhill ones first), then goes over the rim and tumbles 250 m into the stems, lit windows streaking
+  down at night; each one lands in planks and a spore puff (and crushes what it hits). Brief slow-mo if you're close.
+- **Burst the station**: a tank bursts in a green blast; the lab goes in a big green explosion that takes the tanks.
+
+Commands:
+- `capvillage` / `capvillage go`: drop onto the village deck (whatever you are).
+- `capvillage lift`: your car 60 m from the Spore Lift vent, rolling at it → just `gas`.
+- `capvillage fly`: a jet 1.3 km out, level with the cap, facing it (land on the deck).
+- `capvillage station` · `capvillage fell [n|e|s|w]` · `capvillage smash` (knock the nearest hut over) ·
+  `capvillage status` (`{site, huts, standing, collapsed, fallen, falls, launches, labDown, tanksDown}`, also
+  `gca.json().features.capvillage`).
+- Target words: `village` / `cap village`, `research station` / `spore lab`. Places: Cap-top Village, Spore Research
+  Station. God menu: World → Mushroom forest.
+
+Filmable scenes:
+- "Spore Lift": `day; capvillage lift; wait 2; gas; cam director; wait 16`
+- "The village slides off": `time 20:30; capvillage fly; wait 6; capvillage fell e; wait 25`
 
 ### B12 · Giant mushroom forest
 
@@ -12493,6 +12523,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v946 · 2026-12-17:** Round huts on a 260 m parasol in the mushroom forest, with a spore research station whose Spore Lift vent throws your car onto the village deck. Smash huts, or fell the parasol and watch the village slide off: God menu → World → Mushroom forest, or 'capvillage lift' / 'capvillage fell'.
 
 - **v945 · 2026-12-17:** The jungle now builds a thunderstorm every afternoon after 14:00 (try: afternoon now), lianas hang between the canopy trees and snap when you drive or fly through them (lianas go), and Thunder Falls show on the horizon from up to 36 km. God → World → Jungle has the buttons.
 
