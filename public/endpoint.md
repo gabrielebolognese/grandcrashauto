@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1069 · 2026-12-17
+Endpoint version: 1070 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13968,6 +13968,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1070 · 2026-12-17:** Planned: undersea motorway tunnels with a glass gallery that floods, 48-booth toll plazas with a 4 km holiday jam and a damage receipt, and stacked hairpin mountain passes with runaway trucks and rockfall.
 
 - **v1069 · 2026-12-17:** The people nearest you in a Human Tide pile are now full characters scrambling over shoulders and riding the hands arms-up; blasted people come out sooty. Pour a tide, then god menu World > Human Tide > Ride the tide (or humantide ride): Kestrel stands on the crowd with Lead on and it surges wherever you look.
 
