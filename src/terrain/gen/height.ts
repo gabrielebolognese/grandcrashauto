@@ -17,6 +17,7 @@ import { resetJungleSites } from './jungleSites';
 import { resetAlpineSites } from './alpineSites';
 import { islandSample, newIsleHit, quayCarve, resetIslandCaches } from './islands';
 import { len2 } from '../../core/math';
+import { voxBlend, voxCentre, voxQuant, voxWeight } from './voxel'; // T4 hook (B22)
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
@@ -249,6 +250,10 @@ export function beginGenRect(minX: number, minZ: number, maxX: number, maxZ: num
 }
 export function endGenRect(): void {
   rectOn = false;
+}
+/** T4 hook (B22): the biome index the current gen rect is uniformly made of, or −1 (mixed / none announced). */
+export function genRectBiome(): number {
+  return rectOn ? rectA : -1;
 }
 
 /** The biome mix at a point into info.ba…bu (all 0 while every def is the temperate default: nothing to choose). */
@@ -530,7 +535,9 @@ export function lakeAtCell(seed: number, ci: number, cj: number): Lake | null {
         if (hk < rimMin) rimMin = hk;
         if (hk > rimMax) rimMax = hk;
       }
-      const level = h0 + 2.2;
+      let level = h0 + 2.2;
+      // T4 hook (B22): voxel lakes sit on 4 m multiples (0.5 m under the next block top, gen/voxel.ts)
+      if (voxIx() >= 0 && mixOn() && voxWeight(VOXEL_IX, LAKE_MIX.ba, LAKE_MIX.bb, LAKE_MIX.bc, LAKE_MIX.bt, LAKE_MIX.bu) > 0) level = 4 * Math.round(level / 4);
       // O01: lakes at any height (4 m … CONFIG.terrain.lake.maxLevel, glacier lakes in the high ranges)
       if (level > 4 && level < (T.maxLevel ?? 720) && rimMin > level - 3.0 && rimMax - rimMin < 120) {
         res = { key, x, z, R, W: 46 + 0.15 * R, level, depth: 3 + 7 * hash2(seed, ci, cj, 405) };
@@ -765,6 +772,14 @@ export function rawHeight(ax: number, az: number, out: TerrainInfo, seed = CONFI
 
 /** Full natural height with lakes and flat-zone blending; fills `out`. */
 export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = CONFIG.game.seed): number {
+  // T4 hook (B22): a uniform voxel rect samples each point at its 4 m column's centre and quantises (gen/voxel.ts)
+  if (rectOn && rectA === voxIx() && !voxBusy) {
+    voxBusy = true;
+    const q = voxQuant(sampleTerrain(voxCentre(ax), voxCentre(az), out, seed));
+    voxBusy = false;
+    out.h = q;
+    return q;
+  }
   let h = rawHeight(ax, az, out, seed);
   const flat = out.flat;
   // Ground level of the nearer flat zone: the airport is raised to CONFIG.world.airportElevation (world module).
@@ -821,8 +836,32 @@ export function sampleTerrain(ax: number, az: number, out: TerrainInfo, seed = C
     h = notchCarve(h, ax, az, seed, DESERT_IX, out.ba, out.bb, out.bc, NOTCH_RAW);
   }
   h = applyMods(h, ax, az); // W06 Slice C: runtime craters / trenches / mounds (no-op when none is near)
+  // T4 hook (B22): voxel lands (and their borders, by weight) take their 4 m column's quantised height
+  if (voxIx() >= 0 && !voxBusy && (out.ba === VOXEL_IX || out.bb === VOXEL_IX || out.bc === VOXEL_IX)) h = voxelHeight(ax, az, h, out, seed);
   out.h = h;
   return h;
+}
+
+// T4 hook (B22): voxel quantisation state (single-threaded per worker / main thread)
+let VOXEL_IX = -2;
+let voxBusy = false;
+function voxIx(): number {
+  if (VOXEL_IX === -2) VOXEL_IX = biomeIndexOf('voxel');
+  return VOXEL_IX;
+}
+const VOX_INFO = newInfo();
+function voxelHeight(ax: number, az: number, h: number, out: TerrainInfo, seed: number): number {
+  const k = voxBlend(voxWeight(VOXEL_IX, out.ba, out.bb, out.bc, out.bt, out.bu));
+  if (k <= 0) return h;
+  const cx = voxCentre(ax);
+  const cz = voxCentre(az);
+  let hc = h;
+  if (cx !== ax || cz !== az) {
+    voxBusy = true;
+    hc = sampleTerrain(cx, cz, VOX_INFO, seed);
+    voxBusy = false;
+  }
+  return h + (voxQuant(hc) - h) * k;
 }
 
 // W06: the cave-site search samples the natural height (its own scratch: the caller's `out` is already complete)

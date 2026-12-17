@@ -1,7 +1,8 @@
 import { CONFIG } from '../../config';
 import { CARVE, shadeAt } from './biome';
 import { CorridorSet } from './carve';
-import { beginGenRect, endGenRect, InfoGrid, lakesInRect, newInfo, sampleTerrain, type Lake } from './height';
+import { beginGenRect, endGenRect, genRectBiome, InfoGrid, lakesInRect, newInfo, sampleTerrain, type Lake } from './height';
+import { buildVoxelTile, voxelBiomeIndex } from './voxelTile'; // T4 hook (B22)
 import { hash2 } from './noise';
 
 /**
@@ -54,6 +55,13 @@ export function buildTile(level: number, tx: number, tz: number, seed: number): 
   // ── pass 1: heights (bordered), per-vertex info for the interior ──
   // W03: one biome over the whole bordered tile → no per-sample biome lookups (exact, see beginGenRect)
   beginGenRect(x0 - cell, z0 - cell, x0 + size + cell, z0 + size + cell, seed);
+  // T4 hook (B22): a near tile made only of Voxel lands is built from blocks (gen/voxelTile.ts); else the smooth grid
+  if (genRectBiome() >= 0 && genRectBiome() === voxelBiomeIndex()) {
+    endGenRect();
+    const vox = buildVoxelTile(level, tx, tz, seed);
+    if (vox) return vox;
+    beginGenRect(x0 - cell, z0 - cell, x0 + size + cell, z0 + size + cell, seed);
+  }
   const H = new Float64Array(M * M);
   const IG = InfoGrid.of(V * V);
   const flat = IG.flat;

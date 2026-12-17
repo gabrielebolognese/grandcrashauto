@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 763 · 2026-12-17
+Endpoint version: 764 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1479,6 +1479,30 @@ wave crosses the table, toy cars sail off the edge, the brown curtain pours 1 km
 **Filmable scene — "Off the table":** `time 17:00; tabletop go jet; wait 2; throttle 100; wait 12; dive; wait 10` (the
 Viper climbs off the placemat, the cup and plate slide past, then the nose drops over the edge and the rug rushes up
 from 1 km below).
+
+### B22 · Voxel lands
+
+**Voxel lands.** Ring 4 (absurd), far east: the world snaps to a 4 m grid. Terraced hills of pastel blocks, pixel-step
+cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block tops. `day; biome go voxel agl 250`.
+
+- **Where:** `biome go voxel [agl N] [car|jet|hero]` (the nearest Voxel lands site), Teleport → Biomes → Voxel lands.
+- **The land:** every point of the ground takes its 4 m column's height, quantised to 4 m steps (block tops at
+  4n + 0.5 m). 12 m terraces with stepped risers, hills 100–500 m, stone tops above ~310 m and white cube caps above
+  380 m. Near the camera the ground is meshed as real blocks (flat tops, vertical sides, 18 % darker with a grass →
+  soil / stone gradient down every wall, a seam on every block edge and a bevel highlight on the top edges); far
+  away the blocks get coarser (8 m, 16 m) and then the quantised smooth land. Lakes sit on 4 m multiples, 0.5 m under
+  the next block top (pale aqua beds, sand rims). Roads carve smooth ramps through the blocks. Biome borders melt into
+  blocks (the quantisation fades in with the biome weight).
+- **Driving:** a 4 m step is a wall for a car (the collider is a 63° ramp across one 2 m cell, centred under the
+  drawn wall): drive along the terraces, jump off them, or follow the roads.
+- **Stair Mountains:** perfect square step pyramids, 30 tiers of 20 m on 24 m treads, 1.44 km wide and 700 m tall
+  (one in ~2 cells of 14 km). Snow on the upper tiers.
+- **Scatter:** block trees 6–20 m (trunk column + cubic crowns), tall three-crown trees, cube bushes, pink and yellow
+  cube flowers (1 m), stone blocks, lone block houses; cube villages (flat-roofed block houses round a well, a lilac
+  tower, posts). Everything POPS into tumbling cubes when rammed, shot or blasted (explosion style `voxel`).
+- **Giants (W04):** floating cube islands 260–340 m up (grass top, block trees, a little house, a waterfall column) and
+  150 m cube trees; both shatter.
+- **Sky:** crisp blue (zenith #4a9aff, horizon #c8ecff), clear haze (view × 1.3), square stars. Weather mostly clear.
 
 ### B23 · Neon realm
 
@@ -10097,6 +10121,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v764 · 2026-12-17:** B22 Voxel lands (ring 4, far east): terraced pastel block hills meshed as real cubes, pixel-step cliffs, flat cube lakes, block trees and cube flowers that pop, 700 m Stair Mountains and floating cube islands. Try: biome go voxel agl 250.
 
 - **v763 · 2026-12-17:** Bubble gun queries no longer allocate per step; lane notes for the weird weapons.
 

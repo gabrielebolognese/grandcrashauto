@@ -240,9 +240,27 @@ if (st != 0 && stW > 0.01) {
     // T4 hook (B23): grid = the neon grid (40 / 200 m district-coloured lines, contours, beat, drop ripple, burns)
     ${NEON_GRID_BRANCH}
   } else if (st == 3) {
-    // voxel: 2 m colour cells (normals snapped below)
-    float h = stHash(floor(stP / 2.0));
-    diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * h, stW);
+    // T4 hook (B22): voxel = 4 m blocks (columns walled at ABSOLUTE 4k − 1, block rows every 4 m from 0.5 m, see
+    // src/terrain/gen/voxel.ts): one tone per block, a soft bevel highlight inside the top edges, a dark seam on every
+    // block edge; the lines fade out once a block is under ~8 px (normals snapped below)
+    vec3 vxN = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
+    vec3 vxA = abs(vxN);
+    vec3 vxS = vxA.y >= vxA.x && vxA.y >= vxA.z ? vec3(0.0, sign(vxN.y), 0.0) : vxA.x >= vxA.z ? vec3(sign(vxN.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(vxN.z));
+    vec3 vxP = (vec3(stP.x, vTWorld.y, stP.y) - vxS * 0.12 + vec3(1.0, -0.5, 1.0)) * 0.25;
+    vec3 vxI = floor(vxP);
+    vec3 vxF = vxP - vxI;
+    vec3 vxD = min(vxF, 1.0 - vxF);
+    vec3 vxW = max(fwidth(vxP), vec3(1e-4));
+    vec3 vxIn = 1.0 - abs(vxS);
+    vec3 vxPx = mix(vec3(1e4), vxD / vxW, vxIn);
+    float vxE = min(vxPx.x, min(vxPx.y, vxPx.z));
+    vec3 vxU = mix(vec3(1.0), vxD, vxIn);
+    float vxEdge = min(vxU.x, min(vxU.y, vxU.z));
+    float vxFade = 1.0 - smoothstep(0.06, 0.14, max(vxW.x, max(vxW.y, vxW.z)));
+    float vxTone = 0.95 + 0.1 * stHash(vxI.xz * 1.7 + vxI.y * 7.31);
+    float vxSeam = (1.0 - smoothstep(0.5, 1.6, vxE)) * vxFade;
+    float vxBevel = (1.0 - smoothstep(0.03, 0.09, vxEdge)) * vxFade * step(0.5, vxS.y);
+    diffuseColor.rgb *= mix(1.0, vxTone * (1.0 + 0.08 * vxBevel) * (1.0 - 0.22 * vxSeam), stW);
   } else if (st == 4) {
     stRough = 0.2;
     stMetal = 0.06;
