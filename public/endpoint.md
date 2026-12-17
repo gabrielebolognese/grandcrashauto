@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1046 · 2026-12-17
+Endpoint version: 1047 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10881,6 +10881,50 @@ giant at downtown in 14; wait 16` — the last stand, then the impact.
 Scene 3 (30 s): `exodus city; wait 50; teleport downtown; become foot; wait 10` — the emptied streets, papers blowing;
 then `kaiju` and the stragglers bolt away from it as it wades in.
 
+### T8-N07 · Human Tide
+
+A god power that turns people into a liquid. **Pour a Human Tide** and up to **20 000 people** (5 000 on phones)
+spray out of a dust burst and flow like water: they fill the street wall to wall, go round corners (a goal field
+over the streets), rush down the boulevard as one shoving surface and, where they meet a wall, **pile up**: bodies on
+bodies, a slope that rises against the facade. It IS a fluid (a crowd shallow-water grid that follows the tide,
+2 m cells, 30 Hz) and every person is drawn (two draw calls for all of them: running / pushing / climbing / surfing /
+swimming / lying / tumbling silhouettes far away, box people with real poses near the camera).
+
+- **Climbing**: a pile 3+ layers deep against a building grows a **climb front** up the facade; people climb it
+  floor by floor, **windows burst** every 3 floors (D06), they pour over the parapet onto the roof. Put enough people
+  on one tower (~4 000 for a 40-storey one) and it **topples toward the crowd** (D03), the climbers riding it down.
+  `tide climb tallest` makes the tallest tower near the tide its goal.
+- **Plough through it**: drive (or fly the hero) through the tide above 6 m/s: a **bow wave** of people sprays
+  sideways, up to 12 per frame fly as C03 ragdolls, the rest tumble and lie down, then get up and the hole closes.
+  The car feels the mass (drag up to 0.6 g); stall in a deep pile and the car **floats on the people** like driftwood.
+- **Blasts carve craters** (inner people thrown, up to 30 ragdolls per blast; a nuke vaporises the core and throws a
+  ring of people out), the tide flows back in. **Beams cut trenches**.
+- **Water**: the tide wades in, slows, people swim on the surface.
+- **Lead**: the tide follows you. **Pyramid**: the tide builds a swaying spire of bodies 40 m tall (80 m with 20 000
+  people, 25 m on phones) that **topples like a tree** when anything hits it.
+- **Crowd-surf** (on foot / a Become person): walk onto a pile 2+ layers deep and ten thousand hands carry you along
+  on top (Space jumps off, Shift runs across the heads). `tide surf` puts you there.
+- **Drain**: everyone stops, cheers and walks off within 20 s.
+- Sound: a crowd roar that swells with the people around the camera and brightens with their speed, a footfall
+  rumble, a call-and-response chant while they climb, screams on hits, cheers while you surf.
+
+Controls: PC Tab ▸ World ▸ **Human Tide** (5k / 10k / 20k at the crosshair, along the view; Lead the tide; Climb
+target; Pyramid here; Drain), Spawn ▸ People ▸ tide.small / tide.big / tide.pyramid, **U** (spawn again) pours 2 000
+more into a live tide · pad GOD ▸ World ▸ Human Tide · phone ☰ GOD ▸ World ▸ Human Tide, the top-bar **🌊 TIDE 18 400**
+chip (tap = director cam on the front, hold = drain), **SURF OFF** context button while carried.
+
+Commands:
+- `tide [n] [at <place>] [toward <place>|tallest|me]` — pour n (default 20000; `5k` works) at the place (default:
+  the crosshair), flowing along the view or toward the place; `toward tallest` = climb the tallest tower near;
+  `toward me` = Lead. Examples: `tide 20000 toward tallest`, `tide 5000 at downtown toward airport`.
+- `tide more` (+2 000 at the crosshair) · `tide lead on|off` · `tide climb <place|tallest|crosshair>` ·
+  `tide pyramid [at <place>] [height]` · `tide surf` · `tide drain` · `tide clear` · `tide stats` (people, goal,
+  climbing, on roofs, piled, max layers, ragdolls, toppled, front ABSOLUTE x/z). State key `tide` in gca.json().features.
+
+Filmable scene (25 s): `day; teleport downtown; wait 2; tide 20000 toward tallest; wait 4; cam director; wait 20` —
+the tide floods the avenue, piles at the tower, climbs it (windows bursting) until it falls.
+Scene 2 (15 s): `tide 10000 toward me; become truck.hauler; drive forward 1; slowmo on; wait 10` — the bow wave.
+
 ### T8-N08 · Maelstrom (the hero's ki cyclone)
 
 Kestrel stops, spreads his arms and spins: the aura stretches into a ring, the ring into a funnel, and in 2.6 s a
@@ -13705,6 +13749,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1047 · 2026-12-17:** God menu ▸ World ▸ Human Tide (or `tide 20000 toward tallest`): a flood of people pours from the crosshair, fills the streets, piles against walls, climbs towers (windows burst) until they topple; drive through it for a bow wave of ragdolls, blast craters into it, Lead / Pyramid / Drain, walk onto a pile to crowd-surf.
 
 - **v1046 · 2026-12-17:** On a pocket planet the map (N) now shows the planet from above (roads, kickers, ring, moon); the orbit kicker climbs you to a safe 60 m orbit; parked cars line the ring road. Try: planet town, then turbo off the yellow equator kicker.
 

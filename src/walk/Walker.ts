@@ -155,8 +155,14 @@ declare module '../game/contracts' {
     setScale?(s: number): void;
     /** Gulliver: the last giant landing speed not yet consumed (the stomp feature zeroes it). */
     giantLanded?: number;
+    /** T8-N07: something you can stand on that moves (the Human Tide's pile): null = plain ground. */
+    carrier?: WalkerCarrier | null;
   }
 }
+
+/** T8-N07: a moving surface under the walker. Fill out (y = surface height, vx / vz = its flow m/s); false = none here. */
+export type WalkerCarrier = (x: number, z: number, y: number, out: { y: number; vx: number; vz: number }) => boolean;
+const _carry = { y: 0, vx: 0, vz: 0 };
 
 declare module '../game/contracts' {
   interface AvatarHandle {
@@ -241,6 +247,10 @@ export class Walker implements IWalker {
   heroHooks: WalkerHeroHooks | null = null;
   /** C07: the skydive feature drives falls (null = the plain walker fall). */
   fallHook: WalkerFallHook | null = null;
+  /** T8-N07: the tide carries you (crowd-surf). */
+  carrier: WalkerCarrier | null = null;
+  /** T8-N07: carried this frame. */
+  carried = false;
   private roofRay: RAPIER_T.Ray | null = null;
   /** H06: the phone's JUMP slot button (the walk layer's own JUMP is hidden in hero mode). */
   touchJump = false;
@@ -1356,6 +1366,15 @@ export class Walker implements IWalker {
       if (roof > gy) {
         gy = roof;
         this.inWater = false;
+      }
+      // T8-N07: the tide's pile under you carries you along (crowd-surf); jump / walk off its edge
+      this.carried = false;
+      if (this.carrier && this.landStage === 0 && this.carrier(wp.x, wp.z, wp.y, _carry) && _carry.y > gy - 0.05 && wp.y < _carry.y + 1.2) {
+        gy = _carry.y;
+        this.inWater = false;
+        this.carried = true;
+        wp.x += _carry.vx * dt;
+        wp.z += _carry.vz * dt;
       }
       const airborne = wp.y > gy + 0.02 || wv.y > 0;
       if (airborne && wv.y < -6 && wp.y - gy > 12 * Math.max(1, sz) && this.landStage === 0 && this.fallHook) {
