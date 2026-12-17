@@ -10,8 +10,8 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
-import type { CommandTarget, ICommands } from '../../game/commands';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerTargetProvider } from '../../game/registry';
+import type { CommandTarget } from '../../game/commands';
 import type { Highways } from '../../highway/Highways';
 import { bridgePlanOf } from '../../highway/net/bridgePlan';
 import type { EdgeRoute } from '../../highway/net/route';
@@ -48,10 +48,7 @@ registerFeature({
     sys = new BridgeSystem(ctx);
     const s = sys;
     return Object.assign(s, {
-      uiUpdate: (realDt: number) => {
-        wrapAgent(ctx);
-        s.ui(realDt);
-      },
+      uiUpdate: (realDt: number) => s.ui(realDt),
     });
   },
 });
@@ -284,33 +281,17 @@ for (const it of [
 let lastAim: { x: number; y: number; z: number } | null = null;
 const _segT = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
-function wrapAgent(ctx: GameContext): void {
-  ctxRef = ctx;
-  const cmds = ctx.commands as (ICommands & { __s08?: boolean }) | undefined;
-  if (cmds && !cmds.__s08 && typeof cmds.findTarget === 'function') {
-    cmds.__s08 = true;
-    const of = cmds.findTarget.bind(cmds);
-    cmds.findTarget = (words: readonly string[]) => {
-      try {
-        const t = bridgeTarget(ctx, words);
-        if (t) return t;
-      } catch {
-        /* fall through */
-      }
-      return of(words);
-    };
+registerTargetProvider((words, ctx) => {
+  try {
+    return bridgeTarget(ctx, words);
+  } catch {
+    return null;
   }
-  const tw = ctx.towers as (NonNullable<GameContext['towers']> & { __s08?: boolean }) | undefined;
-  if (tw && !tw.__s08 && typeof tw.aimAt === 'function') {
-    const oa = tw.aimAt.bind(tw);
-    tw.aimAt = (ax: number, az: number) => {
-      const l = lastAim;
-      if (l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30) return l.y;
-      return oa(ax, az);
-    };
-    tw.__s08 = true;
-  }
-}
+}, NAME);
+registerAimProvider((ax, az) => {
+  const l = lastAim;
+  return l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30 ? l.y : null;
+}, NAME);
 
 /** `target bridge` / `fly hammerhead target bridge`: the nearest standing pier of the nearest breakable bridge. */
 function bridgeTarget(ctx: GameContext, words: readonly string[]): CommandTarget | null {

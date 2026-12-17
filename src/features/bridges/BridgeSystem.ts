@@ -103,6 +103,8 @@ interface ChunkUser {
   /** S08-b: cable tags hidden in this chunk (a suspension tower went: ropes whip in their place) */
   cables: Set<number>;
 }
+/** Z08-f: what a dropped Section points at instead of its chunk's state (empty, never written: readers check alive). */
+const DEAD_CU: ChunkUser = { sections: [], runs: new Map(), saved: new Map(), cables: new Set() };
 
 /** Pier propagation: every registered segment standing for pier `routeKey|pierId` (one real, copies elsewhere). */
 interface PierEntry {
@@ -205,6 +207,12 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
     for (const s of cu.sections) this.dropSection(s);
     cu.sections.length = 0;
     cu.saved.clear();
+    // Z08-f: a dropped Section can stay reachable a while from D01 / D03 scratch arrays (stale query slots → the
+    // structure's onFall / onLand closures): let go of the heavy per-chunk data here so it never rides along
+    cu.runs.clear();
+    cu.cables.clear();
+    bc.meshes.length = 0;
+    bc.cols = null;
     bc.user = null;
     leakWatch.released(cu);
   }
@@ -410,6 +418,10 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
       else if (g.kind === K_PIER) this.stats.piers--;
       if (g.hidden) this.stats.down = Math.max(0, this.stats.down - 1);
     }
+    // Z08-f: dead sections may still be reachable from stale D01 / D03 scratch slots: not their chunk state
+    // (every reader of sec.cu is behind sec.alive)
+    s.cu = DEAD_CU;
+    s.cut = null;
   }
 
   // ───────────────────────────── D03 → visuals ─────────────────────────────
@@ -600,6 +612,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
 
   // ───────────────────────────── falls ─────────────────────────────
   private onFall(sec: Section, segIdx: number[]): void {
+    if (!sec.alive) return;
     // S08-b: a cable-stayed / suspension tower went: its span unzips outward, cut cables whip
     for (const i of segIdx) {
       if (!this.isPylon(sec, i)) continue;
@@ -814,6 +827,7 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
   }
 
   private onLand(sec: Section, p: THREE.Vector3, energy: number): void {
+    if (!sec.alive) return;
     void energy;
     // the far end of a span hit the water: a wall of spray (the pieces sink to the bottom)
     const t = this.ctx.terrain;

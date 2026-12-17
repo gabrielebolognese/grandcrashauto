@@ -7,8 +7,8 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import type { CommandTarget, ICommands } from '../../game/commands';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import type { CommandTarget } from '../../game/commands';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, type PlaceDef, registerTargetProvider } from '../../game/registry';
 import { guaranteedStructureSites, siteByKey } from '../structures/lattice';
 import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
 import type { StructureSite } from '../structures/types';
@@ -47,7 +47,7 @@ registerFeature({
     gctx = ctx;
     sys = new ArenaSystem(ctx);
     ctx.features.arenas = sys;
-    return Object.assign(sys, { uiUpdate: () => wrapAgent(ctx) });
+    return sys;
   },
 });
 
@@ -258,37 +258,21 @@ registerAgentCommand('arenas', cmd, DOC, { feature: NAME, aliases: ['arena', 'st
 // ─────────────────────────────── targets (findTarget / towers.aimAt) ───────────────────────────────
 /**
  * `target stadium` (the pitch centre) · `target scoreboard` · `target grandstand|stand` · `target floodlight` ·
- * `target racetrack|track` · `target derby` · `target arena-<key>`: a wrapper over Z00's findTarget (+ towers.aimAt for
- * the aim height), like the chain / farm / town words. TODO(Z00): a target registry.
+ * `target racetrack|track` · `target derby` · `target arena-<key>`: Z00's target registry (+ the aim registry for
+ * the aim height): registerTargetProvider + registerAimProvider (Z00).
  */
-function wrapAgent(ctx: GameContext): void {
-  const cmds = ctx.commands as (ICommands & { __s06?: boolean }) | undefined;
-  if (cmds && !cmds.__s06 && typeof cmds.findTarget === 'function') {
-    cmds.__s06 = true;
-    const of = cmds.findTarget.bind(cmds);
-    cmds.findTarget = (words: readonly string[]) => {
-      try {
-        const t = arenaTarget(ctx, words);
-        if (t) return t;
-      } catch {
-        /* fall through */
-      }
-      return of(words);
-    };
-  }
-  const tw = ctx.towers as (NonNullable<GameContext['towers']> & { __s06?: boolean }) | undefined;
-  if (tw && !tw.__s06 && typeof tw.aimAt === 'function') {
-    const oa = tw.aimAt.bind(tw);
-    tw.aimAt = (ax: number, az: number) => {
-      const l = lastAim;
-      if (l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30) return l.y;
-      return oa(ax, az);
-    };
-    tw.__s06 = true;
-  }
-}
-
 let lastAim: { x: number; y: number; z: number } | null = null;
+registerTargetProvider((words, ctx) => {
+  try {
+    return arenaTarget(ctx, words);
+  } catch {
+    return null;
+  }
+}, NAME);
+registerAimProvider((ax, az) => {
+  const l = lastAim;
+  return l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30 ? l.y : null;
+}, NAME);
 
 const PART_WORDS: Record<string, string> = {
   scoreboard: 'scoreboard', jumbotron: 'scoreboard', screen: 'scoreboard', 'score board': 'scoreboard',

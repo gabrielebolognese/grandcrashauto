@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef, registerTargetProvider } from '../../game/registry';
 import type { ICommands, CommandTarget } from '../../game/commands';
 import { guaranteedStructureSites } from '../structures/lattice';
 import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
@@ -321,44 +321,28 @@ registerAgentCommand('chain', cmd, DOC, { feature: NAME, aliases: ['chains'] });
  */
 function wrapAgent(ctx: GameContext): void {
   const cmds = ctx.commands as (ICommands & { __s07?: boolean }) | undefined;
-  if (cmds && !cmds.__s07) wrapCommands(ctx, cmds);
-  const tw = ctx.towers as (NonNullable<GameContext['towers']> & { __s07?: boolean }) | undefined;
-  if (tw && !tw.__s07 && typeof tw.aimAt === 'function') {
-    const oa = tw.aimAt.bind(tw);
-    tw.aimAt = (ax: number, az: number) => {
-      const l = lastAim;
-      if (l && Math.abs(l.x - ax) < 40 && Math.abs(l.z - az) < 40) return l.y;
-      return oa(ax, az);
-    };
-    tw.__s07 = true;
-  }
-}
-
-function wrapCommands(ctx: GameContext, cmds: ICommands & { __s07?: boolean }): void {
+  if (!cmds || cmds.__s07 || typeof cmds.exec !== 'function') return;
   cmds.__s07 = true;
-  if (typeof cmds.exec === 'function') {
-    const orig = cmds.exec.bind(cmds);
-    cmds.exec = (raw: string) => {
-      const m = /^\s*watch\s+chain(?:s)?\b(.*)$/i.exec(String(raw ?? ''));
-      if (m) return watchChain(ctx, m[1].trim().toLowerCase().split(/\s+/).filter(Boolean));
-      return orig(raw);
-    };
-  }
-  if (typeof cmds.findTarget === 'function') {
-    const of = cmds.findTarget.bind(cmds);
-    cmds.findTarget = (words: readonly string[]) => {
-      try {
-        const t = chainTarget(ctx, words);
-        if (t) return t;
-      } catch {
-        /* fall through */
-      }
-      return of(words);
-    };
-  }
+  const orig = cmds.exec.bind(cmds);
+  cmds.exec = (raw: string) => {
+    const m = /^\s*watch\s+chain(?:s)?\b(.*)$/i.exec(String(raw ?? ''));
+    if (m) return watchChain(ctx, m[1].trim().toLowerCase().split(/\s+/).filter(Boolean));
+    return orig(raw);
+  };
 }
 
 let lastAim: { x: number; y: number; z: number } | null = null;
+registerTargetProvider((words, ctx) => {
+  try {
+    return chainTarget(ctx, words);
+  } catch {
+    return null;
+  }
+}, NAME);
+registerAimProvider((ax, az) => {
+  const l = lastAim;
+  return l && Math.abs(l.x - ax) < 40 && Math.abs(l.z - az) < 40 ? l.y : null;
+}, NAME);
 
 /** `target refinery` / `fly hammerhead target fireworks in 12` / `target gas station`: the site's aim point. */
 function chainTarget(ctx: GameContext, words: readonly string[]): CommandTarget | null {

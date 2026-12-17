@@ -162,8 +162,10 @@ onSeedChange(() => {
   megaCache.clear();
 });
 function trimCaches(): void {
-  // bounded memory for endless travel (workers keep these forever otherwise)
-  const lim = 12000;
+  // bounded memory for endless travel (workers keep these forever otherwise). ASK-T1 (Z08-f): every map is checked on
+  // every insert (it was only when nodeCache passed 12000: a 10-min flight never got there, the edge maps just grew);
+  // the working set is ~50 junctions around the focus (4 km cells, 7.5 km route radius) + site / nav look-ups
+  const lim = 2500;
   for (const m of [nodeCache, incidentCache, rescueCache, presentCache, yCache, frameCache, descCache, waterCache] as Map<string, unknown>[]) {
     if (m.size > lim) {
       let n = m.size - lim * 0.75;
@@ -182,7 +184,7 @@ export function getNode(key: string): MNode | null {
   if (c !== undefined) return c;
   const n = buildNode(key, seed);
   nodeCache.set(key, n); // invalid junctions (sea, lake, city) are cached too: they cost 25 terrain samples
-  if (nodeCache.size > 12000) trimCaches();
+  trimCaches();
   return n;
 }
 
@@ -272,6 +274,7 @@ export function chordWater(key: string, A: { x: number; z: number }, B: { x: num
   }
   const w = (wet * L) / n;
   waterCache.set(key, w);
+  trimCaches();
   return w;
 }
 
@@ -452,6 +455,7 @@ export function incident(key: string): EdgeRef[] {
     }
   }
   incidentCache.set(key, out);
+  trimCaches();
   return out;
 }
 
@@ -472,6 +476,7 @@ function rescueSet(key: string): Set<string> {
     for (let k = 0; k < Math.min(2 - deg0, absent.length); k++) set.add(absent[k].key);
   }
   rescueCache.set(key, set);
+  trimCaches();
   return set;
 }
 
@@ -488,6 +493,7 @@ export function presentIncident(key: string): EdgeRef[] {
   if (c) return c;
   const out = incident(key).filter(edgePresent);
   presentCache.set(key, out);
+  trimCaches();
   return out;
 }
 
@@ -540,6 +546,7 @@ export function nodeY(key: string, round = RELAX_ROUNDS): number {
     if (lo <= hi && y < lo) y = lo;
   }
   yCache.set(ck, y);
+  trimCaches();
   return y;
 }
 
@@ -621,6 +628,7 @@ export function nodeFrame(key: string): Map<string, EdgeEnd> {
     });
   }
   frameCache.set(key, out);
+  trimCaches();
   return out;
 }
 

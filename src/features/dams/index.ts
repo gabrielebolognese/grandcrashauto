@@ -9,7 +9,7 @@
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, type PlaceDef, registerTargetProvider } from '../../game/registry';
 import type { CommandTarget, ICommands } from '../../game/commands';
 import { flatHint } from '../../world/flat';
 import './config';
@@ -181,41 +181,27 @@ god('flood', 'Valley flood', '🌊', 'dam break nearest; wait 6; dam watch', 'Fl
 let lastAim: { x: number; y: number; z: number } | null = null;
 
 function wrapAgent(ctx: GameContext): void {
-  ctxRef = ctx;
   const cmds = ctx.commands as (ICommands & { __s08d?: boolean }) | undefined;
-  if (cmds && !cmds.__s08d) {
-    cmds.__s08d = true;
-    if (typeof cmds.exec === 'function') {
-      const orig = cmds.exec.bind(cmds);
-      cmds.exec = (raw: string) => {
-        if (/^\s*watch\s+(the\s+)?flood\b/i.test(String(raw ?? ''))) return watchFlood(ctx);
-        return orig(raw);
-      };
-    }
-    if (typeof cmds.findTarget === 'function') {
-      const of = cmds.findTarget.bind(cmds);
-      cmds.findTarget = (words: readonly string[]) => {
-        try {
-          const t = damTarget(ctx, words);
-          if (t) return t;
-        } catch {
-          /* fall through */
-        }
-        return of(words);
-      };
-    }
-  }
-  const tw = ctx.towers as (NonNullable<GameContext['towers']> & { __s08d?: boolean }) | undefined;
-  if (tw && !tw.__s08d && typeof tw.aimAt === 'function') {
-    const oa = tw.aimAt.bind(tw);
-    tw.aimAt = (ax: number, az: number) => {
-      const l = lastAim;
-      if (l && Math.abs(l.x - ax) < 40 && Math.abs(l.z - az) < 40) return l.y;
-      return oa(ax, az);
-    };
-    tw.__s08d = true;
-  }
+  if (!cmds || cmds.__s08d || typeof cmds.exec !== 'function') return;
+  cmds.__s08d = true;
+  ctxRef = ctx;
+  const orig = cmds.exec.bind(cmds);
+  cmds.exec = (raw: string) => {
+    if (/^\s*watch\s+(the\s+)?flood\b/i.test(String(raw ?? ''))) return watchFlood(ctx);
+    return orig(raw);
+  };
 }
+registerTargetProvider((words, ctx) => {
+  try {
+    return damTarget(ctx, words);
+  } catch {
+    return null;
+  }
+}, NAME);
+registerAimProvider((ax, az) => {
+  const l = lastAim;
+  return l && Math.abs(l.x - ax) < 40 && Math.abs(l.z - az) < 40 ? l.y : null;
+}, NAME);
 
 /** `target dam` / `fly jumbo target dam`: the middle of the tallest column's downstream face. */
 function damTarget(ctx: GameContext, words: readonly string[]): CommandTarget | null {

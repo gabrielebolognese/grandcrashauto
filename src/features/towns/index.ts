@@ -11,9 +11,9 @@
  */
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
-import type { CommandTarget, ICommands } from '../../game/commands';
+import type { CommandTarget } from '../../game/commands';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { findBiome } from '../../terrain/gen/field';
 import { getRoute } from '../../highway/net/route';
 import { len2 } from '../../core/math';
@@ -69,7 +69,7 @@ registerFeature({
       cutPower: (key, on, ax, az) => sys!.cutPower(key, on, ax, az),
       cutKeys: () => sys!.cutKeys(),
     };
-    return Object.assign(sys, { uiUpdate: () => wrapAgent(ctx) });
+    return sys;
   },
 });
 
@@ -316,36 +316,18 @@ function streetAim(L: TownLayout): { x: number; y: number; z: number } {
   return { x, y: L.square.y, z };
 }
 
-/** findTarget + towers.aimAt wrappers (TODO(Z00): an aim registry). Re-wraps once if another lane wrapped later. */
-function wrapAgent(ctx: GameContext): void {
-  const cmds = ctx.commands as (ICommands & { __s05?: unknown }) | undefined;
-  // T1 hook (Z08-f): wrap ONCE. "Re-wrap if another lane wrapped later" ping-ponged with farms every frame
-  // (uiUpdate): 2 closures + a bind per frame, an endless findTarget chain (leak + stack overflow).
-  if (cmds && typeof cmds.findTarget === 'function' && !cmds.__s05) {
-    const of = cmds.findTarget.bind(cmds);
-    const mine = (words: readonly string[]) => {
-      try {
-        const t = townTarget(ctx, words);
-        if (t) return t;
-      } catch {
-        /* fall through */
-      }
-      return of(words);
-    };
-    cmds.findTarget = mine;
-    cmds.__s05 = mine;
+/** `target <town words>` + its aim height (Z00 registries; were findTarget / towers.aimAt wrappers). */
+registerTargetProvider((words, ctx) => {
+  try {
+    return townTarget(ctx, words);
+  } catch {
+    return null;
   }
-  const tw = ctx.towers as (NonNullable<GameContext['towers']> & { __s05?: boolean }) | undefined;
-  if (tw && !tw.__s05 && typeof tw.aimAt === 'function') {
-    const oa = tw.aimAt.bind(tw);
-    tw.aimAt = (ax: number, az: number) => {
-      const l = lastAim;
-      if (l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30) return l.y;
-      return oa(ax, az);
-    };
-    tw.__s05 = true;
-  }
-}
+}, NAME);
+registerAimProvider((ax, az) => {
+  const l = lastAim;
+  return l && Math.abs(l.x - ax) < 30 && Math.abs(l.z - az) < 30 ? l.y : null;
+}, NAME);
 
 // ─────────────────────────────── places ───────────────────────────────
 const placeCache = { t: -1e9, n: -1, list: [] as PlaceDef[] };

@@ -938,3 +938,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cosine to the target junction, here 0.4: no access road doubling back through the wall). Road y = H at panel centre
   (= live gate floor `yc`). Off switch `CONFIG.highway.spur.wallGates`. Untested in a browser (user rule): check the
   deck vs the gate floor / lintel and that the carve doesn't dig under the wall boxes.
+- **Z08-f (ASK-T1-mxqu6hec)**: towns / farms / arenas / bridges / chain / dams no longer wrap `commands.findTarget` /
+  `towers.aimAt`: module-level `registerTargetProvider` + `registerAimProvider` (registry aim runs AFTER the towers now).
+  chain (`watch chain`) and dams (`watch flood`) keep a ONE-time `exec` wrap (flag-guarded in uiUpdate, no per-frame
+  alloc). Never wrap anything per frame again. Caches: lattice maps capped at 2500 each and checked on EVERY insert
+  (was only when nodeCache passed 12000: the edge maps just grew during a flight); country maps 1500, also checked on
+  every insert. Bridges: `unload` frees cu.runs / cables / bc.meshes / cols, `dropSection` points `s.cu` at an empty
+  `DEAD_CU` (D01 `cands` scratch slots keep stale handles → D03 structure → onFall closure → sec: asked T6 to clear
+  them); onFall / onLand are behind `sec.alive`. Checked bounded (no change): Highways RouteRec (unregister > 1.7×
+  radius), route jobs (`leftArea`), graph (compaction), chunk `cols` (freed on unload), Lanes grid (follows the
+  registered routes). Not re-measured (user rule: no test loops): `node scripts/perf/leak.mjs --mode flight --minutes 10`.

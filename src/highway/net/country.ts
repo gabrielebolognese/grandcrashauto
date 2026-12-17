@@ -49,7 +49,7 @@ onSeedChange(() => {
   for (const m of ALL) m.clear();
 });
 function trimCaches(): void {
-  const lim = 5000; // (ASK-T1 Z08-e leak: was 12000; the country scan needs a few hundred around the focus)
+  const lim = 1500; // (ASK-T1 Z08-e/f leak: was 12000, then 5000; the country scan needs a few hundred around the focus)
   for (const m of ALL) {
     if (m.size <= lim) continue;
     let n = m.size - lim * 0.75;
@@ -91,7 +91,7 @@ export function getCNode(key: string): MNode | null {
   if (c !== undefined) return c;
   const n = buildCNode(key, seed);
   cNodes.set(key, n);
-  if (cNodes.size > 5000) trimCaches();
+  trimCaches();
   return n;
 }
 
@@ -213,6 +213,7 @@ export function teeLinks(hKey: string): EdgeRef[] {
     }
   }
   tees.set(hKey, out);
+  trimCaches();
   return out;
 }
 
@@ -250,6 +251,7 @@ export function incidentC(key: string): EdgeRef[] {
       }
   }
   cIncident.set(key, out);
+  trimCaches();
   return out;
 }
 
@@ -269,6 +271,7 @@ function rescueSetC(key: string): Set<string> {
     for (let k = 0; k < Math.min(2 - deg0, absent.length); k++) set.add(absent[k].key);
   }
   cRescue.set(key, set);
+  trimCaches();
   return set;
 }
 
@@ -284,6 +287,7 @@ export function presentIncidentC(key: string): EdgeRef[] {
   if (c) return c;
   const out = incidentC(key).filter(presentC);
   cPresent.set(key, out);
+  trimCaches();
   return out;
 }
 
@@ -326,6 +330,7 @@ export function cNodeY(key: string, round = 3): number {
     if (lo <= hi && y < lo) y = lo;
   }
   cY.set(k, y);
+  trimCaches();
   return y;
 }
 
@@ -403,6 +408,7 @@ export function cNodeFrame(key: string): Map<string, EdgeEnd> {
     }
   }
   cFrames.set(key, out);
+  trimCaches();
   return out;
 }
 
