@@ -27,7 +27,12 @@ registerFeature({
 
 registerAgentCommand(
   'city',
-  (args, _raw, ctx) => (sys ? runCityCommand(ctx, sys, args.map((a) => a.toLowerCase())) : 'error: destructible cities not ready'),
+  (args, _raw, ctx) => {
+    // T4 hook (B24): `city go [air]` / `city drop` are the Upside-down lands' inverted cities (B24 video-maker verbs)
+    const a0 = (args[0] ?? '').toLowerCase();
+    if ((a0 === 'go' || a0 === 'drop') && ctx.commands.has('invcity')) return ctx.commands.exec(`invcity ${args.join(' ')}`);
+    return sys ? runCityCommand(ctx, sys, args.map((a) => a.toLowerCase())) : 'error: destructible cities not ready';
+  },
   CITY_DOC,
   { feature: 'citydamage' },
 );
