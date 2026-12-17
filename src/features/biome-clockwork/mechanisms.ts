@@ -8,6 +8,7 @@ import type { GameContext } from '../../game/contracts';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
 import { CW, MK, ZONE, addendum, bridgeAngle, cellMechs, gearAngle, landmarkAt, mechProbe, newMechProbe, pendulumAngle, pendulumDownIn, pistonDownIn, pistonLift, rootOf, tipRadius, type Mech } from '../../terrain/gen/mechanisms';
+import type { DestructibleHandle } from '../damage/types';
 import { CC } from './config';
 import { CLOCK_FACE, ORRERY_ARMS, ORRERY_SPEED, buildKit, disposeKit, pendDims, pistonDims, vertexCount, type Kit } from './kit';
 import { CLOCKWORK_UNIFORMS, createClockworkMaterial } from './material';
@@ -37,6 +38,8 @@ export interface Part {
   geo: string;
   /** Distance class: 0 big · 1 mid · 2 small. */
   cls: number;
+  /** Never drawn while set (a fallen tower's hands, the standing tower's falling twin). */
+  hidden: boolean;
   idx: number;
   slot: number;
   band: number;
@@ -63,6 +66,9 @@ export interface Roll {
 
 export interface Rec {
   m: Mech;
+  /** The REAL ground level of the mechanism (m): the terrain adds a coast / cliff offset after the def's height, so
+   *  the designed plain level (m.y) is sampled once at a flat point of its own pad. */
+  y: number;
   /** 0 unknown · 1 accepted · 2 rejected. */
   ok: number;
   parts: Part[];
@@ -81,6 +87,8 @@ export interface Rec {
   roll: Roll | null;
   /** Picked as the overclock's runaway wheel. */
   runaway?: boolean;
+  /** Clock towers: toppling (angle, rate, fall direction ABSOLUTE unit xz) / down for good until restore. */
+  fall: { th: number; w: number; fx: number; fz: number; landed: boolean } | null;
   lastLift: number;
   lastAng: number;
   /** Piston stroke counter (one crush per body per stroke). */
@@ -331,7 +339,9 @@ export class MechSystem {
     if (this.physT <= 0) {
       this.physT = 0.5;
       this.selectPhys();
+      this.towerDamage();
     }
+    this.towers(dt);
     this.writeMoving();
   }
 
@@ -401,7 +411,7 @@ export class MechSystem {
     const VF = this.view() + 6000;
     for (const [k, r] of this.recs) {
       if (len2(r.m.ax - this.scanX, r.m.az - this.scanZ) < VF) continue;
-      if (r.shown || r.phys || r.broken || r.roll || r.jam) continue;
+      if (r.shown || r.phys || r.broken || r.roll || r.jam || r.fall) continue;
       this.recs.delete(k);
     }
     this.scanBusy = false;
@@ -415,14 +425,17 @@ export class MechSystem {
   private consider(m: Mech): void {
     let r = this.recs.get(m.key);
     if (!r) {
-      r = { m, ok: 0, parts: [], shown: false, d: Infinity, fd: Infinity, phys: null, broken: false, heat: 0, jam: false, roll: null, lastLift: m.h, lastAng: 0, stroke: 0, hitT: 9, sig: -1 };
+      r = { m, y: m.y, ok: 0, parts: [], shown: false, d: Infinity, fd: Infinity, phys: null, broken: false, heat: 0, jam: false, roll: null, lastLift: m.h, lastAng: 0, stroke: 0, hitT: 9, sig: -1, fall: null };
       this.recs.set(m.key, r);
     }
     if (r.ok === 0) {
       // a gear chain is accepted as a whole with its root
       const root = m.master ? rootOf(m) : m;
       r.ok = this.accept(root) && (root === m || this.accept(m)) ? 1 : 2;
-      if (r.ok === 1) this.initRec(r);
+      if (r.ok === 1) {
+        r.y = this.groundOf(m);
+        this.initRec(r);
+      }
     }
     if (r.ok === 1 && r.parts.length && !this.visible.includes(r)) {
       this.visible.push(r);
@@ -430,10 +443,45 @@ export class MechSystem {
     }
   }
 
+  /** The real ground at a flat point of a mechanism's own pad (+ the plinth / designed offset of m.y over the plain). */
+  groundOf(m: Mech): number {
+    const sy = Math.sin(m.yaw);
+    const cy = Math.cos(m.yaw);
+    let u = 0;
+    let v = 0;
+    switch (m.kind) {
+      case MK.turntable:
+        v = tipRadius(m) + 4;
+        break;
+      case MK.cogwheel:
+        v = m.h / 2 + CW.slotPad + 5;
+        break;
+      case MK.piston:
+        v = m.r + 12;
+        break;
+      case MK.pendulum:
+        v = CW.roadHalf + 12;
+        break;
+      case MK.drawbridge:
+        u = m.r + 40;
+        break;
+    }
+    const x = m.ax + sy * u + cy * v;
+    const z = m.az + cy * u - sy * v;
+    const o = this.ctx.origin.offset;
+    try {
+      const h = this.ctx.terrain?.heightAt(x - o.x, z - o.z);
+      if (h !== undefined && Number.isFinite(h)) return h;
+    } catch {
+      /* not ready */
+    }
+    return m.y;
+  }
+
   // ─────────────────────────────── parts ───────────────────────────────
 
   private part(moving: boolean, geo: string, cls: number, idx: number, sx = 1, sy = sx, sz = sx): Part {
-    return { moving, geo, cls, idx, slot: -1, band: -1, sx, sy, sz, x: 0, y: 0, z: 0, yaw: 0, tint: ONE.clone() };
+    return { moving, geo, cls, idx, hidden: false, slot: -1, band: -1, sx, sy, sz, x: 0, y: 0, z: 0, yaw: 0, tint: ONE.clone() };
   }
 
   /** A static part at (u, v) along / across the mechanism (+ height), facing yaw + dyaw. */
@@ -460,40 +508,43 @@ export class MechSystem {
         P.push(this.part(true, `cog${m.vi}`, m.r > 90 ? 0 : 1, 0, m.r, m.h, m.r));
         break;
       case MK.piston: {
-        P.push(this.staticAt(r, `pframe${m.vi}`, 1, 0, 0, m.y));
+        P.push(this.staticAt(r, `pframe${m.vi}`, 1, 0, 0, r.y));
         P.push(this.part(true, `phead${m.vi}`, 1, 0));
         break;
       }
       case MK.pendulum: {
         const D = pendDims(m.vi);
-        P.push(this.staticAt(r, `pendf${m.vi}`, 0, 0, 0, m.y));
+        P.push(this.staticAt(r, `pendf${m.vi}`, 0, 0, 0, r.y));
         P.push(this.part(true, `penda${m.vi}`, 0, 0));
         // signal lamps hanging under each crossbeam (both lenses face along the road)
-        for (const su of [-1, 1]) P.push(this.staticAt(r, 'signal', 2, su * (D.D + 3.5), 0, m.y + D.pivot - 6));
+        for (const su of [-1, 1]) P.push(this.staticAt(r, 'signal', 2, su * (D.D + 3.5), 0, r.y + D.pivot - 6));
         break;
       }
       case MK.drawbridge: {
         for (const su of [-1, 1]) {
-          P.push(this.staticAt(r, 'gate', 1, su * (m.r + 8), 0, m.y));
-          P.push(this.staticAt(r, 'signal', 2, su * (m.r + 8), 0, m.y + 20));
+          P.push(this.staticAt(r, 'gate', 1, su * (m.r + 8), 0, r.y));
+          P.push(this.staticAt(r, 'signal', 2, su * (m.r + 8), 0, r.y + 20));
         }
         P.push(this.part(true, 'leaf', 1, 0, 1, 1, m.r));
         P.push(this.part(true, 'leaf', 1, 1, 1, 1, m.r));
         break;
       }
       case MK.clock: {
-        P.push(this.staticAt(r, 'clock', 0, 0, 0, m.y, 0, m.r));
+        P.push(this.staticAt(r, 'clock', 0, 0, 0, r.y, 0, m.r));
         for (let k = 0; k < 8; k++) P.push(this.part(true, 'hand', 2, k, (k & 1 ? 0.062 : 0.042) * m.r));
+        const twin = this.part(true, 'clockm', 0, 0, m.r);
+        twin.hidden = true;
+        P.push(twin);
         break;
       }
       case MK.mainspring: {
-        P.push(this.staticAt(r, 'sbase', 0, 0, 0, m.y, 0, m.r));
+        P.push(this.staticAt(r, 'sbase', 0, 0, 0, r.y, 0, m.r));
         P.push(this.part(true, 'scoil', 0, 0, m.r));
         P.push(this.part(true, 'tt24', 0, 1, m.r * 0.27, 5, m.r * 0.27));
         break;
       }
       case MK.orrery: {
-        P.push(this.staticAt(r, 'obase', 0, 0, 0, m.y));
+        P.push(this.staticAt(r, 'obase', 0, 0, 0, r.y));
         for (let k = 0; k < ORRERY_ARMS.length; k++) P.push(this.part(true, `oarm${k}`, 0, k));
         break;
       }
@@ -508,7 +559,7 @@ export class MechSystem {
             const az = m.az + Math.cos(m.yaw) * u - Math.sin(m.yaw) * v;
             const z = mechProbe(ax, az, seed, CW.plain, this.probe).zone;
             if (z !== ZONE.plain && z !== ZONE.pad) continue;
-            P.push(this.staticAt(r, 'lamp', 2, u, v, m.y));
+            P.push(this.staticAt(r, 'lamp', 2, u, v, r.y));
           }
         }
         break;
@@ -550,7 +601,7 @@ export class MechSystem {
       let any = false;
       for (const p of r.parts) {
         let band = -1;
-        if (!behind) {
+        if (!behind && !p.hidden) {
           const dp = p.cls === 2 && !p.moving ? len2(p.x - cx, p.z - cz) : d - Math.min(m.reach, 300);
           if (dp < near) band = 0;
           else if (dp < this.clsView(p.cls)) band = 1;
@@ -675,7 +726,8 @@ export class MechSystem {
       for (const p of r.parts) {
         if (!p.moving || p.slot < 0) continue;
         if (m.kind === MK.clock) {
-          this.handMatrix(m, p.idx, hours, _m);
+          if (p.geo === 'clockm') this.fallMatrix(r, _m);
+          else this.handMatrix(r, p.idx, hours, _m);
         } else {
           this.pose(r, p.idx, _p, _q);
           _p.x -= this.anchorX;
@@ -687,8 +739,136 @@ export class MechSystem {
     }
   }
 
+  /** A toppling clock tower: pivot on the base edge on the fall side, rotated about the horizontal axis. */
+  private fallMatrix(r: Rec, out: THREE.Matrix4): void {
+    const m = r.m;
+    const F = r.fall;
+    const H = m.r;
+    const fx = F ? F.fx : 0;
+    const fz = F ? F.fz : 1;
+    const th = F ? F.th : 0;
+    const hw = 0.085 * H;
+    const p0x = m.ax + fx * hw;
+    const p0z = m.az + fz * hw;
+    _q.setFromAxisAngle(UP, m.yaw);
+    out.compose(_p.set(m.ax - p0x, 0, m.az - p0z), _q, _s.set(H, H, H));
+    _w.set(fz, 0, -fx);
+    _m2.makeRotationAxis(_w, th);
+    out.premultiply(_m2);
+    out.elements[12] += p0x - this.anchorX;
+    out.elements[13] += r.y;
+    out.elements[14] += p0z - this.anchorZ;
+  }
+
+  /** Clock towers queued to fall by their D01 handle (never started inside the D01 callback). */
+  private toFall: { r: Rec; dx: number; dz: number }[] = [];
+  private towerHandles = new Map<string, DestructibleHandle>();
+  onTowerLand: ((r: Rec, x: number, z: number, fx: number, fz: number) => void) | null = null;
+
+  /** Start a tower's fall toward (dx, dz) (ABSOLUTE direction, any length). */
+  fellTower(r: Rec, dx: number, dz: number): boolean {
+    if (r.m.kind !== MK.clock || r.fall) return false;
+    let l = len2(dx, dz);
+    if (l < 1e-3) {
+      dx = Math.sin(r.m.yaw);
+      dz = Math.cos(r.m.yaw);
+      l = 1;
+    }
+    r.fall = { th: 0.03, w: 0.06, fx: dx / l, fz: dz / l, landed: false };
+    this.dropPhys(r);
+    const h = this.towerHandles.get(r.m.key);
+    if (h) {
+      h.unregister();
+      this.towerHandles.delete(r.m.key);
+    }
+    for (const p of r.parts) {
+      if (p.geo === 'clockm') p.hidden = false;
+      else if (p.geo === 'clock' || p.geo === 'hand') p.hidden = true;
+    }
+    this.refX = NaN;
+    return true;
+  }
+
+  /** Tower falls (rod dynamics, a touch faster than real) + their D01 handles near the focus. */
+  private towers(dt: number): void {
+    while (this.toFall.length) {
+      const q = this.toFall.shift()!;
+      this.fellTower(q.r, q.dx, q.dz);
+    }
+    for (const r of this.visible) {
+      const F = r.fall;
+      if (!F || F.landed) continue;
+      const H = r.m.r;
+      F.w += ((3 * 9.81 * 1.7) / (2 * H)) * Math.sin(F.th) * dt;
+      F.th += F.w * dt;
+      if (F.th >= Math.PI / 2 + 0.015) {
+        F.th = Math.PI / 2 + 0.015;
+        F.landed = true;
+        const hw = 0.085 * H;
+        this.onTowerLand?.(r, r.m.ax + F.fx * hw, r.m.az + F.fz * hw, F.fx, F.fz);
+        this.refX = NaN;
+      }
+    }
+  }
+
+  private towerDamage(): void {
+    const dmg = this.ctx.damage;
+    if (!dmg) return;
+    const f = this.focusAbs();
+    const o = this.ctx.origin.offset;
+    for (const r of this.visible) {
+      const m = r.m;
+      if (m.kind !== MK.clock || r.fall) continue;
+      const key = m.key;
+      const near = len2(m.ax - f.x, m.az - f.z) < 2500;
+      const h = this.towerHandles.get(key);
+      if (near && !h) {
+        const H = m.r;
+        const rr = r;
+        this.towerHandles.set(
+          key,
+          dmg.register({
+            kind: 'structure',
+            material: 'stone',
+            center: new THREE.Vector3(m.ax - o.x, r.y + H * 0.5, m.az - o.z),
+            half: new THREE.Vector3(H * 0.085, H * 0.5, H * 0.085),
+            yaw: m.yaw,
+            hp: CC.towerHp * (H / 300),
+            owner: this,
+            onHit: () => {
+              /* flashes are D01's */
+            },
+            onDestroyed: (_h, hit) => {
+              const d = hit?.dir;
+              this.toFall.push({ r: rr, dx: d ? d.x : 0, dz: d ? d.z : 0 });
+            },
+          }),
+        );
+      } else if (!near && h) {
+        h.unregister();
+        this.towerHandles.delete(key);
+      }
+    }
+  }
+
+  /** Every fallen tower stands again (restore). */
+  raiseTowers(): void {
+    for (const r of this.recs.values()) {
+      if (!r.fall) continue;
+      r.fall = null;
+      this.dropPhys(r);
+      for (const p of r.parts) {
+        if (p.geo === 'clockm') p.hidden = true;
+        else if (p.geo === 'clock' || p.geo === 'hand') p.hidden = false;
+      }
+    }
+    this.toFall.length = 0;
+    this.refX = NaN;
+  }
+
   /** Clock hand idx (face = idx >> 1, minute = idx & 1) of a tower at the game clock, relative to the anchor. */
-  private handMatrix(m: Mech, idx: number, hours: number, out: THREE.Matrix4): void {
+  private handMatrix(r: Rec, idx: number, hours: number, out: THREE.Matrix4): void {
+    const m = r.m;
     const H = m.r;
     const face = idx >> 1;
     const minute = (idx & 1) === 1;
@@ -698,7 +878,7 @@ export class MechSystem {
     _q.copy(_qy).multiply(_q2);
     // face centre: tower frame (yaw + face) offset (0, y, off) · H
     _w.set(0, CLOCK_FACE.y * H, (CLOCK_FACE.off + (minute ? 0.0012 : 0.0004)) * H).applyQuaternion(_qy);
-    _p.set(m.ax - this.anchorX + _w.x, m.y + _w.y, m.az - this.anchorZ + _w.z);
+    _p.set(m.ax - this.anchorX + _w.x, r.y + _w.y, m.az - this.anchorZ + _w.z);
     const len = (minute ? 0.062 : 0.042) * H;
     out.compose(_p, _q, _s.set(len, len, len));
   }
@@ -712,7 +892,7 @@ export class MechSystem {
     const t = this.timeOf(m);
     switch (m.kind) {
       case MK.turntable: {
-        pos.set(m.ax, m.y + 0.25, m.az);
+        pos.set(m.ax, r.y + 0.25, m.az);
         q.setFromAxisAngle(UP, gearAngle(m, t));
         return;
       }
@@ -722,20 +902,20 @@ export class MechSystem {
           q.copy(r.roll.q);
           return;
         }
-        pos.set(m.ax, m.y, m.az);
+        pos.set(m.ax, r.y, m.az);
         _qy.setFromAxisAngle(UP, m.yaw);
         _q2.setFromAxisAngle(UP, gearAngle(m, t));
         q.copy(_qy).multiply(Q_TILT).multiply(_q2);
         return;
       }
       case MK.piston: {
-        pos.set(m.ax, m.y + this.liftOf(r), m.az);
+        pos.set(m.ax, r.y + this.liftOf(r), m.az);
         q.setFromAxisAngle(UP, m.yaw);
         return;
       }
       case MK.pendulum: {
         const D = pendDims(m.vi);
-        pos.set(m.ax, m.y + D.pivot, m.az);
+        pos.set(m.ax, r.y + D.pivot, m.az);
         _qy.setFromAxisAngle(UP, m.yaw);
         _q2.setFromAxisAngle(AZ, r.jam ? 0 : pendulumAngle(m, t));
         q.copy(_qy).multiply(_q2);
@@ -746,7 +926,7 @@ export class MechSystem {
         const s = idx === 0 ? -1 : 1;
         const fx = Math.sin(m.yaw);
         const fz = Math.cos(m.yaw);
-        pos.set(m.ax + fx * m.r * s, m.y, m.az + fz * m.r * s);
+        pos.set(m.ax + fx * m.r * s, r.y, m.az + fz * m.r * s);
         _qy.setFromAxisAngle(UP, m.yaw);
         _q2.setFromAxisAngle(AX, -a);
         q.copy(_qy);
@@ -757,21 +937,21 @@ export class MechSystem {
       case MK.mainspring: {
         const th = gearAngle(m, t);
         if (idx === 0) {
-          pos.set(m.ax, m.y, m.az);
+          pos.set(m.ax, r.y, m.az);
           q.setFromAxisAngle(UP, th * 0.25);
         } else {
-          pos.set(m.ax, m.y + m.r * 0.95 + 5, m.az);
+          pos.set(m.ax, r.y + m.r * 0.95 + 5, m.az);
           q.setFromAxisAngle(UP, -th);
         }
         return;
       }
       case MK.orrery: {
-        pos.set(m.ax, m.y, m.az);
+        pos.set(m.ax, r.y, m.az);
         q.setFromAxisAngle(UP, gearAngle(m, t) * ORRERY_SPEED[idx] + idx * 2.1);
         return;
       }
       default:
-        pos.set(m.ax, m.y, m.az);
+        pos.set(m.ax, r.y, m.az);
         q.identity();
     }
   }
@@ -826,7 +1006,7 @@ export class MechSystem {
       const x = r.roll ? r.roll.x : r.m.ax;
       const z = r.roll ? r.roll.z : r.m.az;
       r.fd = this.pins.has(r.m.key) ? 0 : len2(x - f.x, z - f.z) - Math.min(r.m.reach, 400);
-      if (r.fd < lim && r.m.kind !== MK.road) cand.push(r);
+      if (r.fd < lim && r.m.kind !== MK.road && !(r.fall && !r.fall.landed)) cand.push(r);
       else if (r.phys) this.dropPhys(r);
     }
     cand.sort((a, b) => a.fd - b.fd);
@@ -917,8 +1097,8 @@ export class MechSystem {
           const b = addBody(0);
           this.onBody(b, R.ColliderDesc.cylinder(D.headT / 2, D.r).setTranslation(0, D.headT / 2, 0));
           const lw = Math.max(3, D.r * 0.2);
-          for (const su of [-1, 1]) for (const sv of [-1, 1]) this.fixedBox(r, su * D.leg, sv * D.leg, m.y + D.housingY / 2, lw / 2, D.housingY / 2, lw / 2, ph.fixed);
-          this.fixedCyl(r, m.y + (D.housingY + D.top) / 2, (D.top - D.housingY) / 2, D.housingR + 0.5, ph.fixed);
+          for (const su of [-1, 1]) for (const sv of [-1, 1]) this.fixedBox(r, su * D.leg, sv * D.leg, r.y + D.housingY / 2, lw / 2, D.housingY / 2, lw / 2, ph.fixed);
+          this.fixedCyl(r, r.y + (D.housingY + D.top) / 2, (D.top - D.housingY) / 2, D.housingR + 0.5, ph.fixed);
           break;
         }
         case MK.pendulum: {
@@ -928,8 +1108,8 @@ export class MechSystem {
           this.onBody(b, R.ColliderDesc.cylinder(D.bobR * 0.33, D.bobR).setTranslation(0, -D.L, 0).setRotation({ x: Q_BOB.x, y: Q_BOB.y, z: Q_BOB.z, w: Q_BOB.w }));
           const top = D.pivot + 10;
           for (const su of [-1, 1]) {
-            for (const sv of [-1, 1]) this.fixedBox(r, su * D.D, sv * D.legV * 1.25, m.y + top / 2, 2.5 + D.legV * 0.25, top / 2, 2.5, ph.fixed);
-            this.fixedBox(r, su * D.D, 0, m.y + top - 3, D.legV + 2.5, 3, 2.5, ph.fixed);
+            for (const sv of [-1, 1]) this.fixedBox(r, su * D.D, sv * D.legV * 1.25, r.y + top / 2, 2.5 + D.legV * 0.25, top / 2, 2.5, ph.fixed);
+            this.fixedBox(r, su * D.D, 0, r.y + top - 3, D.legV + 2.5, 3, 2.5, ph.fixed);
           }
           break;
         }
@@ -940,23 +1120,37 @@ export class MechSystem {
           }
           const v = CW.roadHalf + 6;
           for (const su of [-1, 1]) {
-            for (const sv of [-1, 1]) this.fixedBox(r, su * (m.r + 8), sv * v, m.y + 14, 4, 14, 4, ph.fixed);
-            this.fixedBox(r, su * (m.r + 8), 0, m.y + 26, v + 4, 2, 2.5, ph.fixed);
+            for (const sv of [-1, 1]) this.fixedBox(r, su * (m.r + 8), sv * v, r.y + 14, 4, 14, 4, ph.fixed);
+            this.fixedBox(r, su * (m.r + 8), 0, r.y + 26, v + 4, 2, 2.5, ph.fixed);
           }
           break;
         }
         case MK.clock: {
           const H = m.r;
-          this.fixedBox(r, 0, 0, m.y + 0.052 * H + 0.34 * H, 0.07 * H, 0.34 * H, 0.07 * H, ph.fixed);
-          this.fixedBox(r, 0, 0, m.y + 0.81 * H, 0.088 * H, 0.09 * H, 0.088 * H, ph.fixed);
-          this.fixedBox(r, 0, 0, m.y + 0.94 * H, 0.08 * H, 0.05 * H, 0.08 * H, ph.fixed);
+          const F = r.fall;
+          if (F) {
+            if (!F.landed) break;
+            // lying on its side along the fall direction
+            const hw = 0.085 * H;
+            const o = this.ctx.origin.offset;
+            const cx = m.ax + F.fx * (hw + H * 0.5) - o.x;
+            const cz = m.az + F.fz * (hw + H * 0.5) - o.z;
+            _q.setFromAxisAngle(UP, Math.atan2(F.fx, F.fz));
+            const d = R.ColliderDesc.cuboid(H * 0.08, H * 0.08, H * 0.5).setTranslation(cx, r.y + H * 0.05, cz).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w });
+            d.setCollisionGroups(groups(G.WORLD)).setFriction(0.8);
+            ph.fixed.push(this.tag(this.ctx.physics.world.createCollider(d)));
+            break;
+          }
+          this.fixedBox(r, 0, 0, r.y + 0.052 * H + 0.34 * H, 0.07 * H, 0.34 * H, 0.07 * H, ph.fixed);
+          this.fixedBox(r, 0, 0, r.y + 0.81 * H, 0.088 * H, 0.09 * H, 0.088 * H, ph.fixed);
+          this.fixedBox(r, 0, 0, r.y + 0.94 * H, 0.08 * H, 0.05 * H, 0.08 * H, ph.fixed);
           break;
         }
         case MK.mainspring:
-          this.fixedCyl(r, m.y + m.r * 0.475, m.r * 0.475, m.r * 0.32, ph.fixed);
+          this.fixedCyl(r, r.y + m.r * 0.475, m.r * 0.475, m.r * 0.32, ph.fixed);
           break;
         case MK.orrery: {
-          this.fixedCyl(r, m.y + 75, 75, 12, ph.fixed);
+          this.fixedCyl(r, r.y + 75, 75, 12, ph.fixed);
           for (let k = 0; k < ORRERY_ARMS.length; k++) {
             const A = ORRERY_ARMS[k];
             const b = addBody(k);
@@ -1058,13 +1252,13 @@ export class MechSystem {
     if (lift > was + 0.5 && was < 0.5) r.stroke++;
     const o = this.ctx.origin.offset;
     if (was > 0.3 && lift <= 0.3) {
-      _v.set(m.ax - o.x, m.y + 0.5, m.az - o.z);
+      _v.set(m.ax - o.x, r.y + 0.5, m.az - o.z);
       this.onPistonDown?.(r, _v);
     }
     if (lift > 1.9 || lift > was + 0.05) return;
     const D = pistonDims(m.vi);
     const shape = this.shape(`pc${m.vi}`, () => new R.Cylinder(1.6, D.r * 0.92));
-    const n = this.query(m.ax - o.x, m.y + 1.8, m.az - o.z, ROT0, shape, D.r + 4);
+    const n = this.query(m.ax - o.x, r.y + 1.8, m.az - o.z, ROT0, shape, D.r + 4);
     for (let k = 0; k < n; k++) {
       const h = qBody[k];
       const key = (r.m.id % 100000) * 1000 + (r.stroke % 1000);
@@ -1100,7 +1294,7 @@ export class MechSystem {
     // bottom pass (sound / director)
     if ((prev < 0 && a >= 0) || (prev > 0 && a <= 0)) {
       const sp = ((Math.PI * 2) / m.period) * CW.swing * D.L * this.speedMul(m);
-      _v.set(m.ax - o.x, m.y + D.bobR + CW.bobClear, m.az - o.z);
+      _v.set(m.ax - o.x, r.y + D.bobR + CW.bobClear, m.az - o.z);
       this.onBobPass?.(r, _v, sp);
     }
     if (Math.abs(a) > 0.4 || r.hitT < 0.25) return;
@@ -1109,7 +1303,7 @@ export class MechSystem {
     const sz = -Math.sin(m.yaw);
     const bx = m.ax + sx * Math.sin(a) * D.L;
     const bz = m.az + sz * Math.sin(a) * D.L;
-    const by = m.y + D.pivot - Math.cos(a) * D.L;
+    const by = r.y + D.pivot - Math.cos(a) * D.L;
     const shape = this.shape(`bob${m.vi}`, () => new R.Ball(D.bobR + 2));
     const n = this.query(bx - o.x, by, bz - o.z, ROT0, shape, D.bobR + 6);
     if (!n) return;
@@ -1146,7 +1340,7 @@ export class MechSystem {
     const shape = this.shape(`slot${Math.round(half)}_${Math.round(tip)}`, () => new R.Cuboid(tip, tip / 2, half));
     _q.setFromAxisAngle(UP, m.yaw - Math.PI / 2);
     const rq = { x: _q.x, y: _q.y, z: _q.z, w: _q.w };
-    const n = this.query(m.ax - o.x, m.y - tip / 2 - 2, m.az - o.z, rq, shape, tip + 10);
+    const n = this.query(m.ax - o.x, r.y - tip / 2 - 2, m.az - o.z, rq, shape, tip + 10);
     if (!n) return;
     r.hitT = 0;
     for (let k = 0; k < n; k++) {
@@ -1155,7 +1349,7 @@ export class MechSystem {
       const p = b.translation(_bt);
       // near the rim only (distance from the axle ≈ the tip radius)
       const dx = p.x - (m.ax - o.x);
-      const dy = p.y - m.y;
+      const dy = p.y - r.y;
       const dz = p.z - (m.az - o.z);
       const dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (dd < tip - 14 || dd > tip + 6) continue;
@@ -1258,6 +1452,8 @@ export class MechSystem {
   }
 
   dispose(): void {
+    for (const h of this.towerHandles.values()) h.unregister();
+    this.towerHandles.clear();
     this.ctx.tasks.cancel(NAME);
     for (const r of this.recs.values()) this.dropPhys(r);
     if (!this.ready) return;

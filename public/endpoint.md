@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 828 · 2026-12-17
+Endpoint version: 829 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11186,6 +11186,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v829 · 2026-12-17:** Clock towers in the Clockwork plains now topple when you blast them (or 'clockwork fell'), land with a last bell and spill rolling brass gears; every mechanism now sits on the real ground level. Try: clockwork tower car, then fire away.
 
 - **v828 · 2026-12-17:** Container trucks now run on every megaport access road in convoys (port convoy), yard gantries topple sideways onto the stacks when rammed or blasted (port tip / god World ▸ Destruction), and a static container ship sits at the berth when ships are off. Highways and towns now keep off the terminal pads.
 

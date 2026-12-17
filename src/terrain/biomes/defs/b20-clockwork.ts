@@ -140,7 +140,7 @@ function clockShade(g: GenSample, s: ShadeIn, out: ShadeOut): void {
     case ZONE.slot:
     case ZONE.canyon: {
       // riveted iron walls in bands, copper strakes, an oil-black floor
-      const depth = CW.plain - s.h;
+      const depth = CW.plain - P.h;
       set(IRON);
       if (s.ny < 0.6) {
         const band = ((depth / 9) | 0) % 3;

@@ -782,7 +782,10 @@ export function buildKit(): Kit {
   }
   moving.set('leaf', [leafGeo(0), leafGeo(1)]);
   statics.set('gate', [gateGeo(0), gateGeo(1)]);
-  statics.set('clock', [clockTowerGeo(0), clockTowerGeo(1)]);
+  const clockG: [THREE.BufferGeometry, THREE.BufferGeometry] = [clockTowerGeo(0), clockTowerGeo(1)];
+  statics.set('clock', clockG);
+  // the same tower as a moving part (it falls)
+  moving.set('clockm', clockG);
   const hand = handGeo();
   moving.set('hand', [hand, hand]);
   statics.set('sbase', [springBaseGeo(0), springBaseGeo(1)]);

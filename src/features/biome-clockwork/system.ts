@@ -79,6 +79,7 @@ export class ClockworkSystem implements FeatureSystem {
         this.sound.hiss(_v, 0.6);
       }
     };
+    M.onTowerLand = (r, x, z, fx, fz) => this.towerLand(r, x, z, fx, fz);
     M.onBobPass = (r, at, speed) => {
       if (r.d < 900) this.sound.whoosh(at, speed);
     };
@@ -239,7 +240,7 @@ export class ClockworkSystem implements FeatureSystem {
       if (r.m.kind === MK.piston && !r.jam) {
         pistons++;
         if (r.d < 2500) {
-          _v.set(r.m.ax - o.x, r.m.y + 2, r.m.az - o.z);
+          _v.set(r.m.ax - o.x, r.y + 2, r.m.az - o.z);
           ctx.fx.steam?.(_v, 9 + r.m.r * 0.3);
         }
       } else if (r.m.kind === MK.clock) towers++;
@@ -265,7 +266,7 @@ export class ClockworkSystem implements FeatureSystem {
     const towers = this.mech.visible.filter((r) => r.m.kind === MK.clock).sort((a, b) => a.d - b.d);
     for (const r of towers) {
       if (n >= 3) break;
-      _v.set(r.m.ax - o.x, r.m.y + r.m.r * 0.92, r.m.az - o.z);
+      _v.set(r.m.ax - o.x, r.y + r.m.r * 0.92, r.m.az - o.z);
       this.sound.bell(_v, r.m.r / 220);
       n++;
     }
@@ -303,7 +304,7 @@ export class ClockworkSystem implements FeatureSystem {
         M.setTint(p);
       }
       if (m.kind === MK.drawbridge && !green && r.d < 1500) {
-        _v.set(m.ax - this.ctx.origin.offset.x, m.y + 10, m.az - this.ctx.origin.offset.z);
+        _v.set(m.ax - this.ctx.origin.offset.x, r.y + 10, m.az - this.ctx.origin.offset.z);
         if (bridgeAngle(m, t) <= 0.001) this.sound.groan(_v);
       }
     }
@@ -363,7 +364,7 @@ export class ClockworkSystem implements FeatureSystem {
       const h = dmg.register({
         kind: 'structure',
         material: 'metal',
-        center: new THREE.Vector3(m.ax - o.x, m.y + m.r * 0.5, m.az - o.z),
+        center: new THREE.Vector3(m.ax - o.x, r.y + m.r * 0.5, m.az - o.z),
         half: new THREE.Vector3(m.r * 0.33, m.r * 0.5, m.r * 0.33),
         yaw: m.yaw,
         hp: Infinity,
@@ -483,10 +484,73 @@ export class ClockworkSystem implements FeatureSystem {
     } else if (this.proxy.parent) this.proxy.removeFromParent();
   }
 
+  // ─────────────────────────────── a clock tower comes down ───────────────────────────────
+
+  /** Landing: dust down its length, D01 crush, a last clang of the bell, its gears spill out and roll away. */
+  private towerLand(r: Rec, px: number, pz: number, fx: number, fz: number): void {
+    const ctx = this.ctx;
+    const o = ctx.origin.offset;
+    const H = r.m.r;
+    const y = r.y;
+    const near = r.d < 6000;
+    for (let k = 1; k <= 6; k++) {
+      const u = (k / 6) * H;
+      _v.set(px + fx * u - o.x, y + 2, pz + fz * u - o.z);
+      if (near) ctx.fx.dust(_v, 3 + k * 0.4, 0x9a8c70);
+      ctx.damage?.apply({ position: _v.clone(), radius: H * 0.1, impulse: 1.2e6, kind: 'crush', source: 'clockwork.tower' });
+    }
+    _v.set(px + fx * H * 0.81 - o.x, y + H * 0.06, pz + fz * H * 0.81 - o.z);
+    this.sound.bell(_v, H / 200);
+    this.sound.burst(_v);
+    if (r.d < 3000) {
+      ctx.cameraRig.shake(0.8, 2);
+      ctx.game.slowMo(0.45, 1.5);
+    }
+    ctx.events.emit('bigMoment', { position: _v.clone(), score: 2.2, kind: 'clockwork.tower', radius: H * 0.5 });
+    // the clockwork spills out: brass gears that roll away
+    const dmg = ctx.damage;
+    if (!dmg || r.d > 3000) return;
+    const ax = new THREE.Vector3(fz, 0, -fx);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax);
+    const n = 8 + Math.floor(Math.random() * 6);
+    for (let k = 0; k < n; k++) {
+      const rad = 2.5 + Math.random() * 6;
+      const sp = 10 + Math.random() * 14;
+      const side = (Math.random() - 0.5) * 2;
+      dmg.debris.spawn({
+        position: new THREE.Vector3(_v.x + ax.x * side * 8, _v.y + rad + 2, _v.z + ax.z * side * 8),
+        quaternion: q.clone(),
+        half: new THREE.Vector3(rad, 0.9 + Math.random() * 0.8, rad),
+        shape: 'cylinder',
+        look: 'metal',
+        color: Math.random() < 0.6 ? 0xc8a04a : 0xc8743a,
+        velocity: new THREE.Vector3(fx * sp + ax.x * side * 6, 4 + Math.random() * 6, fz * sp + ax.z * side * 6),
+        angular: ax.clone().multiplyScalar(-(sp / rad)),
+        collide: 'full',
+        settle: 'rubble',
+        life: 45,
+      });
+    }
+    ctx.events.emit('toast', { text: '🕰️ A clock tower came down: its gears are rolling across the plain' });
+  }
+
+  /** Bring the nearest standing clock tower down (away from the focus, or toward it). */
+  fellNearest(toward: boolean): string {
+    const M = this.mech;
+    const f = M.focusAbs();
+    const r = M.nearest(f.x, f.z, 12000, (q) => q.m.kind === MK.clock && !q.fall);
+    if (!r) return 'error: no standing clock tower within 12 km';
+    const dx = r.m.ax - f.x;
+    const dz = r.m.az - f.z;
+    M.fellTower(r, toward ? -dx : dx, toward ? -dz : dz);
+    return `🕰️ a ${Math.round(r.m.r)} m clock tower topples ${toward ? 'toward' : 'away from'} you, ${Math.round(len2(dx, dz))} m away`;
+  }
+
   // ─────────────────────────────── restore / status ───────────────────────────────
 
   restore(): void {
     this.oc.restore();
+    this.mech.raiseTowers();
     this.mech.slamT = -1;
   }
 

@@ -170,8 +170,8 @@ export class Overclock {
       if (r.d > 1600 || Math.random() > 0.35) continue;
       const a = Math.random() * Math.PI * 2;
       const tip = tipRadius(m);
-      if (m.kind === MK.turntable) _v.set(m.ax - o.x + Math.cos(a) * tip, m.y + 0.5, m.az - o.z + Math.sin(a) * tip);
-      else _v.set(m.ax - o.x + Math.sin(m.yaw) * tip * (Math.random() < 0.5 ? -1 : 1), m.y + 1, m.az - o.z + Math.cos(m.yaw) * tip * (Math.random() < 0.5 ? -1 : 1));
+      if (m.kind === MK.turntable) _v.set(m.ax - o.x + Math.cos(a) * tip, r.y + 0.5, m.az - o.z + Math.sin(a) * tip);
+      else _v.set(m.ax - o.x + Math.sin(m.yaw) * tip * (Math.random() < 0.5 ? -1 : 1), r.y + 1, m.az - o.z + Math.cos(m.yaw) * tip * (Math.random() < 0.5 ? -1 : 1));
       if (_v.distanceTo(cam) > 1800) continue;
       _w.set(Math.random() - 0.5, 1, Math.random() - 0.5).normalize();
       fx.sparks(_v, _w, 1.2 + this.mul * 0.4);
@@ -228,7 +228,7 @@ export class Overclock {
       case MK.piston: {
         r.jam = true;
         this.stats.bursts++;
-        _v.set(m.ax - o.x, m.y + 4, m.az - o.z);
+        _v.set(m.ax - o.x, r.y + 4, m.az - o.z);
         if (near) {
           this.ctx.fx.blast?.({ position: _v.clone(), tier: 'small', radius: 15, fireball: 4, source: 'clockwork.piston', chunks: false, fires: false });
           this.ctx.fx.steam?.(_v, 26);
@@ -241,7 +241,7 @@ export class Overclock {
         this.stats.slams++;
         if (near) {
           for (const s of [-1, 1]) {
-            _v.set(m.ax - o.x + Math.sin(m.yaw) * m.r * s * 0.2, m.y + 1, m.az - o.z + Math.cos(m.yaw) * m.r * s * 0.2);
+            _v.set(m.ax - o.x + Math.sin(m.yaw) * m.r * s * 0.2, r.y + 1, m.az - o.z + Math.cos(m.yaw) * m.r * s * 0.2);
             this.ctx.fx.dust(_v, 2.5, 0x8a8070);
             this.ctx.damage?.apply({ position: _v.clone(), radius: 14, impulse: 2e5, kind: 'impact', source: 'clockwork.drawbridge' });
           }
@@ -288,7 +288,7 @@ export class Overclock {
       if (m.kind === MK.turntable) {
         px = m.ax - o.x + Math.cos(a) * tip;
         pz = m.az - o.z - Math.sin(a) * tip;
-        py = m.y + 2;
+        py = r.y + 2;
         tx = -Math.sin(a) * Math.sign(m.speed || 1);
         tz = -Math.cos(a) * Math.sign(m.speed || 1);
         ty = 0.6;
@@ -299,7 +299,7 @@ export class Overclock {
         const fz = Math.cos(m.yaw);
         px = m.ax - o.x + fx * Math.cos(b) * tip;
         pz = m.az - o.z + fz * Math.cos(b) * tip;
-        py = m.y + Math.sin(b) * tip;
+        py = r.y + Math.sin(b) * tip;
         const sg = Math.sign(m.speed || 1);
         tx = -fx * Math.sin(b) * sg;
         tz = -fz * Math.sin(b) * sg;
@@ -326,7 +326,7 @@ export class Overclock {
       this.teeth++;
       this.stats.teeth++;
     }
-    _v.set(m.ax - o.x, m.y + 3, m.az - o.z);
+    _v.set(m.ax - o.x, r.y + 3, m.az - o.z);
     this.ctx.fx.sparks(_v, UP, 3);
     this.onShed?.(_v);
   }
@@ -338,20 +338,20 @@ export class Overclock {
     const dir = Math.sign(m.speed || 1);
     const fx = Math.sin(m.yaw) * dir;
     const fz = Math.cos(m.yaw) * dir;
-    this.roll = { r, t: 0, x: m.ax, z: m.az, dx: fx, dz: fz, yaw: m.yaw, sg: dir, spin: gearAngle(m, this.sys.timeOf(m)), lean: 0, y: m.y, hopY0: m.y, crushT: 0, dustT: 0, done: false };
-    r.roll = { x: m.ax, y: m.y, z: m.az, q: new THREE.Quaternion(), speed: 0 };
+    this.roll = { r, t: 0, x: m.ax, z: m.az, dx: fx, dz: fz, yaw: m.yaw, sg: dir, spin: gearAngle(m, this.sys.timeOf(m)), lean: 0, y: r.y, hopY0: r.y, crushT: 0, dustT: 0, done: false };
+    r.roll = { x: m.ax, y: r.y, z: m.az, q: new THREE.Quaternion(), speed: 0 };
     this.stats.rolls++;
     const o = this.ctx.origin.offset;
-    _v.set(m.ax - o.x, m.y, m.az - o.z);
+    _v.set(m.ax - o.x, r.y, m.az - o.z);
     this.onRoll?.(_v, true);
   }
 
   private ground(ax: number, az: number): number {
     const o = this.ctx.origin.offset;
     try {
-      return this.ctx.terrain?.heightAt(ax - o.x, az - o.z) ?? this.roll!.r.m.y;
+      return this.ctx.terrain?.heightAt(ax - o.x, az - o.z) ?? this.roll!.r.y;
     } catch {
-      return this.roll!.r.m.y;
+      return this.roll!.r.y;
     }
   }
 

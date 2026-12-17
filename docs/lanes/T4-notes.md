@@ -936,8 +936,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `overclock [here]`, `gears <0..3>`, `phase`, `piston [go|bus]`, `turntable go`; places clockwork.*; god World →
     Gear speed + Chaos → Clockwork plains; Codex B20; fragment B20.md; agent state `clockwork`; events
     `clockwork.crush / overclock / strike` (types.ts).
-  - Unverified in a browser (user rule, no smoke run): every shader / geometry winding of the kit, turntable riding
-    (Rapier vehicle friction on a kinematic disc), the crush squeeze, the roll pose, the scan cost on arrival.
+  - Clock towers: D01 handle within 2.5 km (hp towerHp × H / 300) → `toFall` queue → rod-dynamics topple about the
+    base edge (moving twin `clockm`, the static tower + hands hidden), landing = dust + D01 crush down its length,
+    a last bell, 8–13 rolling brass gear debris (D01 cylinders); `clockwork fell [toward]`; restore raises them.
+  - The ONE smoke run (`--params clocktest --scenario idle --seconds 150`, medium; `?clocktest` = `day; pendulum go
+    car` after 4 s): no page errors, 94 draws / 423k tris whole scene; the shot shows Pendulum Road, the arches and
+    two swinging verdigris bobs. It also revealed the terrain offset (fixed after: `Rec.y`). Unverified: turntable
+    riding (Rapier vehicle friction on a kinematic disc), the crush squeeze, overclock / roll / tower fall, night.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
@@ -988,6 +993,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   run `registry` / grep the alias arrays, a duplicate is a boot error (T1 renamed B21's `topple` → `tabletopple`).
 - A D01 callback (onHit / onPartDestroyed / onDestroyed) must not unregister handles or start things that do: queue
   and handle it in your update (B21 system.pending, B19 toFall).
+
+- **The terrain adds an offset AFTER a def's height()** (gen/height.ts sampleTerrain inland: `h = beach (≤ 2.4) +
+  (land + cliffBoost) · t`, cliffBoost = nearest coast's cliffiness × 15–37 m on 900 m noise, far inland too): a live
+  module must never place things at the def's designed level. Sample `terrain.heightAt` once at a FLAT point of the
+  thing's own pad (B20 `MechSystem.groundOf` → `Rec.y`; the B20 smoke showed the plain at 260 m, not 230). B21's
+  fixed ROOM.floor items may suffer the same (unchecked).
 
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.

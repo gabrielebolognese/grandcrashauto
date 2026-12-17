@@ -58,7 +58,7 @@ function go(ctx: GameContext, x: number, z: number, heading: number, how: string
 // ─────────────────────────────── commands ───────────────────────────────
 
 const DOC_CLOCKWORK =
-  "clockwork [status | go [air|car] | tower | orrery | gearbridge | cogwheel | strike | restore] — B20 Clockwork plains (ring 3, north-west): status; go = above the nearest landmark (air, default) or beside it (car); tower / orrery / gearbridge / cogwheel = fly to that landmark (car = drive up to it); strike = the strike of twelve now (every bell rings, every piston fires, the ground shakes, loose cars hop, a ring of steam); restore = seized / broken mechanisms run again, the runaway wheel back in its slot";
+  "clockwork [status | go [air|car] | tower | orrery | gearbridge | cogwheel | fell [toward] | strike | restore] — B20 Clockwork plains (ring 3, north-west): status; go = above the nearest landmark (air, default) or beside it (car); tower / orrery / gearbridge / cogwheel = fly to that landmark (car = drive up to it); fell = the nearest clock tower topples (away from you; toward = at you), lands with a clang and spills rolling brass gears (weapons bring towers down too); strike = the strike of twelve now (every bell rings, every piston fires, the ground shakes, loose cars hop, a ring of steam); restore = seized / broken mechanisms run again, the runaway wheel back in its slot";
 
 function clockworkCmd(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -69,6 +69,10 @@ function clockworkCmd(args: string[], ctx: GameContext): string {
   if (sub === 'restore' || sub === 'repair') {
     S.restore();
     return '⚙️ every gear has its teeth back, every piston and bridge runs, the runaway wheel is back in its slot';
+  }
+  if (sub === 'fell' || sub === 'topple' || sub === 'collapse') {
+    if (!S.mech.isActive) return 'error: no clockwork plains near (clockwork tower car first)';
+    return S.fellNearest(w.includes('toward') || w.includes('towards') || w.includes('me'));
   }
   if (sub === 'strike' || sub === 'twelve' || sub === 'noon' || sub === 'midnight') {
     if (!S.near) return 'error: no clockwork plains near (clockwork go first)';
@@ -134,7 +138,7 @@ function pendulumCmd(args: string[], ctx: GameContext): string {
   const m = road.m;
   S.mech.setActive(true);
   const p = along(m, start, -CW.roadHalf * 0.4);
-  const rep = go(ctx, p.x, p.z, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 160, how === 'car' ? CW.plain + 0.8 : undefined);
+  const rep = go(ctx, p.x, p.z, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 160);
   if (rep.startsWith('error')) return rep;
   const nd = S.mech.nextDown(along(m, start + 260).x, along(m, start + 260).z);
   return `⚙️ ${m.lm === 'pendulumroad' ? 'Pendulum Road: six gates over 1.6 km' : 'a pendulum gate ahead'}${nd ? ` · the first bob sweeps the lane in ${nd.s.toFixed(1)} s` : ''} · ${rep}`;
@@ -234,7 +238,7 @@ function turntableCmd(args: string[], ctx: GameContext): string {
   const rr = m.r * 0.8;
   const x = m.ax + Math.cos(m.yaw) * rr;
   const z = m.az - Math.sin(m.yaw) * rr;
-  const rep = how === 'car' ? go(ctx, x, z, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 0, m.y + 1.2) : go(ctx, m.ax - Math.sin(m.yaw) * 900, m.az - Math.cos(m.yaw) * 900, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 200);
+  const rep = how === 'car' ? go(ctx, x, z, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 0, r.y + 1.2) : go(ctx, m.ax - Math.sin(m.yaw) * 900, m.az - Math.cos(m.yaw) * 900, deg(Math.sin(m.yaw), Math.cos(m.yaw)), how, 200);
   const rim = Math.abs(m.speed) * tipRadius(m);
   return rep.startsWith('error') ? rep : `⚙️ on a ${Math.round(m.r * 2)} m turntable gear (rim ${rim.toFixed(0)} m/s, meshing ${m.master ? 'with its neighbour' : 'alone'}) · ${rep}`;
 }
@@ -318,15 +322,15 @@ registerAimProvider((ax, az) => {
   const m = r.m;
   switch (m.kind) {
     case MK.mainspring:
-      return m.y + m.r * 0.5;
+      return r.y + m.r * 0.5;
     case MK.clock:
-      return m.y + m.r * 0.81;
+      return r.y + m.r * 0.81;
     case MK.orrery:
-      return m.y + 120;
+      return r.y + 120;
     case MK.cogwheel:
-      return m.y + m.r * 0.6;
+      return r.y + m.r * 0.6;
     case MK.pendulum:
-      return m.y + pendDims(m.vi).pivot * 0.5;
+      return r.y + pendDims(m.vi).pivot * 0.5;
   }
   return null;
 }, NAME);
@@ -361,6 +365,7 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'clockwork.strike', label: 'The strike of twelve', icon: '🕛', command: 'clockwork strike' },
   { id: 'clockwork.tower', label: 'Fly to the Clock Tower', icon: '🕰️', command: 'clockwork tower' },
   { id: 'clockwork.orrery', label: 'Fly to the Orrery', icon: '🪐', command: 'clockwork orrery' },
+  { id: 'clockwork.fell', label: 'Topple the nearest clock tower', icon: '🕰️', command: 'clockwork fell' },
   { id: 'clockwork.restore', label: 'Restore the clockwork', icon: '♻️', command: 'clockwork restore' },
 ];
 for (const g of GOD) {
