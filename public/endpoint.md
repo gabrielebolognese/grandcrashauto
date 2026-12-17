@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 820 · 2026-12-17
+Endpoint version: 821 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8130,6 +8130,60 @@ Filmable scenes:
 - Pull it down: `teleport city; wait 1; become jet.viper; wait 1; string me to tallest steel; string strength 3`, then
   full power away from the tower.
 
+### T5-N03 · Megaports
+
+**Container terminals on every sea coast.** Every long harbour quay (one per ~20 km of open coast, never the start
+city) is a container terminal 600–1 400 m long and 320–520 m deep on a level reclaimed pad, joined to the road network
+by an access road to its gate:
+
+- **4–10 ship-to-shore gantry cranes** (82 m A-frames, 118 m booms reaching 60 m out over the water, red beacons
+  blinking) on quay rails, some with a box hanging from the spreader. Break a leg (a missile, a bomb, a heavy truck at
+  speed, a plane) or the boom and the crane **topples along the quay**: its apex slams into the next crane, which goes
+  over onto the next… a **domino** down the whole row (~1.6 s per crane), slow-mo on the first fall, the boom slumping
+  over the quay edge into the harbour (huge splashes) or across the moored ship, boxes raining off the spreaders.
+- **Container yards**: 2 000–9 000 boxes in blocks 6 rows wide, 4–6 high, with 22 m aisles: **container canyons**
+  running inland from the quay. Ram a stack (> 5 m/s), blast it or drop something on it and its columns become real
+  30 t bodies: the top tiers lean and topple across the aisle into the next block (an **avalanche** that chases you).
+  Settled boxes stay as rubble for the session.
+- **Cargo spills**: a box that slams in hard (> 14 m/s) or sits in a blast core **bursts**: the doors fly and its cargo
+  pours out, seeded per box: **rubber ducks** (hundreds per box; they float, bob and drift with the wind on the harbour
+  for the rest of the session), beach balls that bounce across the yard, a tide of sneakers, flat-pack planks, TVs that
+  spark when they land, or (1 in 40) **fireworks** that cook off for 15 s.
+- A **hazmat row** of 12–24 ISO tank containers behind a red fence (an S07 chain site: the row unzips 0.3–0.9 s per
+  tank, then one last fireball that brings every stack within 80 m down), reefer racks, lamp masts, a gatehouse.
+- **Straddle carriers** thread the aisles and **yard gantries** creep along the blocks; ram a carrier at speed and the
+  60 t machine tips over.
+- A **container ship** (SH01) moored at the middle berth when the terminal loads.
+- **Playable gantry crane** (Become `ports.crane`, `port crane`, F / pad INTERACT / phone **CRANE** at a crane foot):
+  W/S roll along the rails (Shift ×4), A/D trolley in / out, Space / Ctrl hoist (phone ▲ ▼), **E** (pad SPECIAL1,
+  phone GRAB) locks the spreader onto the box, car or truck under it (a yard box is lifted off its stack), **Q** (pad
+  SPECIAL2, phone SWING) swing-releases it with the trolley's motion (throw a 48 t box into the ship), **C** toggles the
+  cab view / orbit cam, **X** cuts the crane's legs with you in it, **F** climbs down the ladder.
+
+Commands:
+
+- `port` (aliases `megaport`, `terminal`) · list the known terminals (nearest first, cranes up, boxes, distance).
+- `port go [nearest|<n>|<name>|port-<id>] [air]` · teleport to the quay end of a container canyon, facing inland.
+- `port dominoes` · cut crane 1's legs: it topples into crane 2… (builds the nearest terminal first when within 3 km).
+- `port spill ducks|balls|sneakers|planks|tvs|fireworks [sea]` · a container bursts 30 m ahead (`sea` = over the
+  harbour in front of the quay: the ducks float).
+- `port avalanche` · the nearest block's top tiers come down toward you.
+- `port hazmat` · light the hazmat row.
+- `port crane` / `port go cab` · climb into the nearest gantry crane (teleports to the nearest port first if needed).
+- `port reset` · cranes up, stacks refilled, spills swept. `port info` · JSON of the nearest terminal.
+- Targets: `fly viper target crane` / `target container terminal`. Places: Teleport ▸ "Nearest megaport", each
+  terminal by name, "Crane cab". God menu: World ▸ Megaports, World ▸ Destruction ▸ Crane dominoes / Hazmat row,
+  Chaos ▸ Duck flood / Container avalanche. Spawn ▸ Props ▸ Container stack (5 high), Duck container (drops from 16 m
+  and bursts).
+- State: `gca.json().features.ports = { near, loaded, containers, physical, cranesDown, spills, ducks, floating, cookoffs }`.
+
+Filmable scenes:
+
+- **Nine-crane domino**: `port go nearest; wait 6; fly viper; wait 2; port dominoes; slowmo 0.5; wait 12`.
+- **Canyon run + duck flood**: `port go nearest; wait 6; car; gas 8; turbo 2; wait 3; port spill ducks`, then
+  `port spill ducks sea` and orbit the harbour full of bobbing ducks.
+- **Crane operator**: `port crane; wait 4` then hold Space / A, E over a box, Q to throw it at the ship.
+
 ### T6-N02 · Crash Lab (crashlab)
 
 A real crash-test facility in the flat country north-east of the city (the survey keeps the strip clear of every
@@ -11009,6 +11063,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v821 · 2026-12-17:** Every long sea harbour is now a container terminal: 90 m gantry cranes that topple into each other down the quay, container canyons that avalanche when rammed, bursting boxes that spill rubber ducks (they float forever), sneakers, TVs and fireworks, a hazmat row, and a drivable gantry crane. Try: port go nearest; port dominoes · port spill ducks sea · port crane (or F at a crane foot).
 
 - **v820 · 2026-12-17:** Four new balloon fiestas in the biomes (Alpine Valley, Violet Lantern, Giant's Fiesta, synth-pink Neon Night): Teleport → Sites, God → Chaos → Sky show → Go to a biome fiesta, or 'fiesta go neon'. Burners now roar, envelopes rip and whoomph, air show passes thunder and a packed grandstand cheers and screams.
 

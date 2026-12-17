@@ -14,7 +14,7 @@ import { CHAIN } from './config';
 import { ChainFar, type BurnMemo } from './far';
 import { CHAIN_KINDS, SITE_LABEL, SITE_SIZE, kindOfType, type ChainKindDef, type ChainNodeKind, type ChainSiteKind } from './gen';
 import { ChainGlows, GLOW_FLASH } from './glows';
-import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStation, rocketTankFarm, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
+import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStation, hazmatRow, rocketTankFarm, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
 import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
@@ -191,6 +191,10 @@ export interface ChainApi {
   /** S12: a fuel tank farm (launch site) at ABSOLUTE (ax, ay, az): a chain site until `removeSite`. */
   addFuelFarm?(key: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number): ChainSite | null;
   removeSite?(s: ChainSite): void;
+  /** T5-N03: a megaport's hazmat row (ISO tank containers) at ABSOLUTE (ax, ay, az), site +z along yaw. */
+  addHazmatRow?(key: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number, n: number): ChainSite | null;
+  /** T5-N03: fireworks shells from an ABSOLUTE point (a burst fireworks container cooking off). */
+  launchShellsAt?(ax: number, ay: number, az: number, count: number, finale: boolean): void;
 }
 
 declare module '../../core/events' {
@@ -494,6 +498,19 @@ export class ChainSystem implements FeatureSystem, ChainApi {
     return s;
   }
 
+  /** T5-N03: a megaport's hazmat row (kept like a gas station: burn memory, hidden in flat worlds). */
+  addHazmatRow(key: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number, n: number): ChainSite | null {
+    if (!this.render.ok) return null;
+    const old = this.sites.get(key);
+    if (old) return old;
+    const s = this.makeSite(key, 'custom', name, hazmatRow(seed, n), ax, ay, az, yaw, 'gas', null);
+    const job = this.populate(s, this.memory.get(key));
+    let r = job.next();
+    while (!r.done) r = job.next();
+    if (this.flat) this.setHidden(s, true);
+    return s;
+  }
+
   /** Spawnable: a fuel dump (tanks + a pipe rack) on the ground at LOCAL p. */
   spawnDump(p: THREE.Vector3, yaw: number): ChainSite | null {
     if (!this.render.ok) return null;
@@ -511,6 +528,12 @@ export class ChainSystem implements FeatureSystem, ChainApi {
 
   removeSite(s: ChainSite): void {
     this.disposeSite(s);
+  }
+
+  /** T5-N03: shells launched from a loose point (no node): a pseudo node 3 × 6 m wide at (ax, ay, az) ABSOLUTE. */
+  launchShellsAt(ax: number, ay: number, az: number, count: number, finale: boolean): void {
+    if (!this.shells) return;
+    this.shells.launch({ ax, ay, az, spec: { hx: 1.5, hy: 0, hz: 3 }, site: null } as unknown as ChainNode, count, finale);
   }
 
   private setHidden(s: ChainSite, on: boolean): void {

@@ -9,6 +9,7 @@ import { farmPadSegments } from '../../features/farms/gen';
 import { parkPadSegments } from '../../features/themepark/gen';
 import { rocketPadSegments } from '../../features/rocket/gen';
 import { townPadSegments } from '../../features/towns/gen';
+import { portPadSegments } from '../../features/ports/gen';
 
 /** Route keys whose generation threw on this thread: skipped from then on (a throwing route would re-route each query). */
 const FAILED = new Set<string>();
@@ -85,5 +86,7 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   parkPadSegments(minX, minZ, maxX, maxZ, out);
   // S12: rocket launch complexes on a level pad (no trees)
   rocketPadSegments(minX, minZ, maxX, maxZ, out);
+  // T5-N03: container terminals on a level pad at the quay (reclaimed shallows, no trees)
+  portPadSegments(minX, minZ, maxX, maxZ, out);
   return out;
 }

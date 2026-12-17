@@ -11,6 +11,8 @@ import './wallGates';
 import '../../terrain/titans/spurs';
 // T3 hook (B05-b): both ends of every desert salt highway are spur gates (worker-safe spur source)
 import '../../terrain/gen/desertSpurs';
+// T5-N03: container terminal gates (megaports) are worker-safe spur gates
+import './portGates';
 
 /**
  * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),

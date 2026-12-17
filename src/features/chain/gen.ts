@@ -24,7 +24,8 @@ import { len2 } from '../../core/math';
 // ─────────────────────────────── node kinds ───────────────────────────────
 export type ChainNodeKind =
   | 'tank' | 'sphere' | 'column' | 'pipe' | 'pump' | 'buriedTank' | 'crate' | 'shed' | 'magazine'
-  | 'transformer' | 'boiler' | 'canopy' | 'tower' | 'silo' | 'ammo';
+  | 'transformer' | 'boiler' | 'canopy' | 'tower' | 'silo' | 'ammo'
+  | 'isotank'; // T5-N03: ISO tank containers of a megaport's hazmat row (fast fuse: the row unzips)
 
 export interface ChainKindDef {
   hp: number;
@@ -68,6 +69,7 @@ export const CHAIN_KINDS: Record<ChainNodeKind, ChainKindDef> = {
   tower: { hp: 6000, fuse: [1.5, 3], blastR: 0, igniteR: 0, igniteP: 0, impulse: 0, fireball: 0, big: false, fire: 0, pool: 0, poolS: 0, shells: 0, dkind: 'structure' },
   silo: { hp: 900, fuse: [3, 8], blastR: 30, igniteR: 40, igniteP: 0.8, impulse: 18, fireball: 15, big: true, fire: 1.8, pool: 0, poolS: 0, shells: 0, dkind: 'structure' },
   ammo: { hp: 600, fuse: [2, 4], blastR: 20, igniteR: 35, igniteP: 0.9, impulse: 16, fireball: 10, big: true, fire: 1.2, pool: 0, poolS: 0, shells: 0, dkind: 'structure' },
+  isotank: { hp: 420, fuse: [0.3, 0.9], blastR: 22, igniteR: 24, igniteP: 1, impulse: 17, fireball: 12, big: true, fire: 1.4, pool: 6, poolS: 30, shells: 0, dkind: 'structure' },
 };
 
 // ─────────────────────────────── site kinds ───────────────────────────────

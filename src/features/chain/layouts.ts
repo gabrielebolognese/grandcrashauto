@@ -438,6 +438,30 @@ export function rocketTankFarm(seed: number): Layout {
   return b.out(70, 40);
 }
 
+/**
+ * T5-N03 · a megaport hazmat row: `n` ISO tank containers (a tank lying in a 20 ft frame) in two lines along +z,
+ * 13.5 m apart (site frame: +z along the row). Every tank is an 'isotank' node (0.3–0.9 s fuse): the row unzips.
+ */
+export function hazmatRow(seed: number, n: number): Layout {
+  const b = new LB('custom');
+  const rng = Rng.from(seed, 0x4a2a);
+  const per = Math.ceil(n / 2);
+  const TANKS = [WHITE, 0xff9a3c, 0x8fd0ec, 0x9ee0c8, 0xeef3f4];
+  for (let k = 0; k < n; k++) {
+    const row = k % 2, idx = Math.floor(k / 2);
+    const x = row ? 3.4 : -3.4;
+    const z = (idx - (per - 1) / 2) * 13.5;
+    const nd = b.node('isotank', x, 1.3, z, 1.25, 1.3, 3.1);
+    const c = TANKS[Math.floor(rng.next() * TANKS.length)];
+    b.part(CYL, x, 1.3, z - 2.9, 2.3, 5.8, 2.3, c, nd, 2, 0, Math.PI / 2);
+    for (const e of [-2.95, 2.95]) b.box(x, 0, z + e, 2.44, 2.6, 0.22, 0x3a3d44, nd, 0);
+    b.box(x, 0, z, 2.44, 0.25, 6.06, 0x3a3d44, nd, 1);
+    b.box(x + 1.0, 2.35, z, 0.3, 0.3, 0.6, RED, nd, 0);
+  }
+  b.aim = { x: 0, y: 2, z: 0 };
+  return b.out(9, per * 7 + 4);
+}
+
 export function fuelDump(seed: number, n = 6): Layout {
   const b = new LB('custom');
   const rng = Rng.from(seed, 0xd0d0);
