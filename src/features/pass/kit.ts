@@ -43,7 +43,7 @@ export const PC = {
 };
 
 function rockGeometry(): THREE.BufferGeometry {
-  const ico = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
+  const ico = new THREE.IcosahedronGeometry(1, 1); // (polyhedra are non-indexed already)
   const p = ico.getAttribute('position') as THREE.BufferAttribute;
   // squash + lumps (deterministic): a boulder, not a ball
   const col: number[] = [];

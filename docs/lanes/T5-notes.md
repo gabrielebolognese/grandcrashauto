@@ -1236,6 +1236,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N09 left (one smoke boot only, clean; never seen in a browser: user rule): tune by eye the ladder look (leg
+  spacing / ledge share 8–30 % drawn as chunkBuild bridges + our stone buttresses), parapet side choice at hairpin
+  entries, gallery roof roll sign, sign board orientation, truck model + tyre-model numbers (CONFIG.features.pass grip,
+  runawayBrake), rock bounce numbers (Rocks.ts rest/fr). Decisions: pass edge = class country + `EdgeRef.pass` (not a
+  new EdgeClass); the feet join the network through spur gates to the nearest junction (no at-grade join onto the
+  highway carriageway at the portal); parapets / galleries / anchors / slabs / hut / mast use our own hp on
+  `damage.hit` (no per-panel D01 registration, no D03 for galleries); playables are fleet defs `fleet.passbus` /
+  `fleet.passlogger` (not `pass.bus`); placement probability lives in CONFIG.highway.pass (workers), the god toggle only
+  hides passes on the main thread (terrain carving stays until reload); no wingsuit hint at the col kicker; the B19
+  wall / wonder 300 m exclusion is not checked (airport pads and home are).
 - T5-N04: D07 detonators not wired (the implosion breaks bands 0–2 itself); fireworks are our own Points; strip roads
   are not in nav A* (knot-road traffic only); the fountain pushes cars, not the walker; never visually verified (no
   smoke run reached a strip): first visit, check sign text / reel symbols orientation, the deck vs terrain pad height.

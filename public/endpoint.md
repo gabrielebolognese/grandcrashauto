@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1103 · 2026-12-17
+Endpoint version: 1104 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14397,6 +14397,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1104 · 2026-12-17:** Switchback Pass polish: lane notes and a console warning fixed. Try: pass go summit, then hold H on the col and listen to the valley answer.
 
 - **v1103 · 2026-12-17:** B11: the Speed Strip's timing gantries are solid now: ram a post or blast one and it topples across the strip as a steel barrier. Try: speedstrip go; speedstrip fell 1 (or just floor it into a post).
 
