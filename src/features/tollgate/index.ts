@@ -26,7 +26,7 @@ export interface TollgateApi {
   /** Nearest known toll gate: id, name, distance (m), built. */
   nearest(): { id: string; name: string; dist: number; built: boolean } | null;
   /** Print the receipt of the nearest gate now (its total). */
-  receipt(): number;
+  printReceipt(): number;
 }
 
 declare module '../../game/features' {
@@ -49,7 +49,7 @@ registerFeature({
         const r = s.nearestRec();
         return r ? { id: r.g.id, name: r.g.name, dist: Math.round(r.dist), built: !!r.plaza?.ready } : null;
       },
-      receipt: () => {
+      printReceipt: () => {
         const r = s.nearestRec();
         return r ? s.print(r) : 0;
       },
@@ -67,7 +67,7 @@ function describe(r: TollRec): string {
   return `${g.name} (${g.id})${g.guaranteed ? ' ★' : ''} · ${TOLL.booths * 2} booths · ${km(r.dist)} away · ${st} · best receipt ${short(sys!.bestOf(g.id))}`;
 }
 
-/** Commands that need the plaza built: queued until you arrive when a `gate go` is under way. */
+/** Commands that need the plaza built: queued until you arrive when a `toll go` is under way. */
 function needNear(raw: string): string | null {
   const s = sys!;
   const r = s.nearestRec();
@@ -76,7 +76,7 @@ function needNear(raw: string): string | null {
     s.pendingCmds.push(raw);
     return `🚧 queued until you arrive at the gate: ${raw}`;
   }
-  return `error: no toll gate built near you ("gate go plaza" first)${ctxRef ? flatHint(ctxRef) : ''}`;
+  return `error: no toll gate built near you ("toll go plaza" first)${ctxRef ? flatHint(ctxRef) : ''}`;
 }
 
 const WHERE = ['plaza', 'booths', 'tail', 'tankers', 'shoulder', 'run'];
@@ -87,12 +87,12 @@ function cmdGate(args: string[], raw: string, ctx: GameContext): string {
   const sub = (args[0] ?? 'list').toLowerCase();
   if (sub === 'list' || sub === 'info') {
     const L = [...s.recs.values()].sort((a, b) => a.dist - b.dist).slice(0, 6);
-    if (!L.length) return `no toll gate known near you (they sit on long straight highway edges; "gate go plaza" finds the trunk's gate)${flatHint(ctx)}`;
-    return `🚧 ${L.length} toll gate${L.length > 1 ? 's' : ''}:\n${L.map((r, i) => `${i + 1}. ${describe(r)}`).join('\n')}\ngate go plaza|booths|tail|tankers|shoulder · gate jam fill|clear · gate fold · gate tankers · gate crash [n] · gate receipt · gate reset`;
+    if (!L.length) return `no toll gate known near you (they sit on long straight highway edges; "toll go plaza" finds the trunk's gate)${flatHint(ctx)}`;
+    return `🚧 ${L.length} toll gate${L.length > 1 ? 's' : ''}:\n${L.map((r, i) => `${i + 1}. ${describe(r)}`).join('\n')}\ntoll go plaza|booths|tail|tankers|shoulder · toll jam fill|clear · toll fold · toll tankers · toll crash [n] · toll receipt · toll reset`;
   }
   if (sub === 'go') {
     const what = (args[1] ?? 'plaza').toLowerCase();
-    if (!WHERE.includes(what)) return `error: gate go ${WHERE.join('|')}`;
+    if (!WHERE.includes(what)) return `error: toll go ${WHERE.join('|')}`;
     const r = s.nearestRec();
     if (r && r.dist < 40000) return s.go(r, what);
     return s.goFar(what);
@@ -117,7 +117,7 @@ function cmdGate(args: string[], raw: string, ctx: GameContext): string {
   }
   if (sub === 'fold' || sub === 'canopy') {
     const n = p.fold();
-    return n ? `🏗️ two column lines knocked out: the canopy of ${r.g.name} folds across ${TOLL.booths * 2} lanes` : 'the canopy is already down ("gate reset")';
+    return n ? `🏗️ two column lines knocked out: the canopy of ${r.g.name} folds across ${TOLL.booths * 2} lanes` : 'the canopy is already down ("toll reset")';
   }
   if (sub === 'tankers' || sub === 'tanker') {
     const n = r.jam?.lightTankers() ?? 0;
@@ -135,14 +135,14 @@ function cmdGate(args: string[], raw: string, ctx: GameContext): string {
     const n = p.smashBooths(Math.max(1, Math.min(48, parseInt(args[1] ?? '6', 10) || 6)));
     return `💥 ${n} booths burst`;
   }
-  return 'error: gate [list|go plaza|booths|tail|tankers|shoulder|jam fill|clear|fold|tankers|crash [n]|smash [n]|receipt|reset]';
+  return 'error: toll [list|go plaza|booths|tail|tankers|shoulder|jam fill|clear|fold|tankers|crash [n]|smash [n]|receipt|reset]';
 }
 
 registerAgentCommand(
-  'gate',
+  'toll',
   cmdGate,
-  'gate [list] · Gridlock Gate toll plazas near you (booths, jam, tankers, best receipt) · gate go plaza|booths|tail|tankers|shoulder · the outbound approach / in front of the booths / the tail of the 4 km jam / beside the tanker queue / the empty shoulder 1.5 km out at 40 m/s (far: finds the trunk gate) · gate jam fill|clear · the holiday rush on / off · gate fold · two column lines go: the canopy folds over 48 lanes · gate tankers · the tanker queue cooks off · gate crash [n] · n cars ram the booths · gate smash [n] · burst n booths · gate receipt · print the bill now · gate reset · rebuild everything',
-  { feature: NAME, aliases: ['toll', 'tollgate'] },
+  'toll [list] · Gridlock Gate toll plazas near you (booths, jam, tankers, best receipt) · toll go plaza|booths|tail|tankers|shoulder · the outbound approach / in front of the booths / the tail of the 4 km jam / beside the tanker queue / the empty shoulder 1.5 km out at 40 m/s (far: finds the trunk gate) · toll jam fill|clear · the holiday rush on / off · toll fold · two column lines go: the canopy folds over 48 lanes · toll tankers · the tanker queue cooks off · toll crash [n] · n cars ram the booths · toll smash [n] · burst n booths · toll receipt · print the bill now · toll reset · rebuild everything',
+  { feature: NAME, aliases: ['gridlock', 'tolls'] },
 );
 
 registerAgentState(NAME, () => {
@@ -161,19 +161,19 @@ registerCodex({
     pad: 'Drive (RT / LT); the 🚧 GATE RUN button appears near a gate. Any button folds the receipt. GOD ▸ World ▸ Traffic: holiday rush / clear; ▸ Destruction: fold the canopy, light the tanker queue.',
     phone: 'Drive; tap 🚧 GATE RUN near a gate. A tap folds the receipt into the 🧾 chip (tap the chip to read it again). ☰ ▸ World for the jam, the canopy and the tankers.',
   },
-  tryIt: 'gate go shoulder; turbo 6',
+  tryIt: 'toll go shoulder; turbo 6',
 });
 
 const GOD: { id: string; label: string; icon: string; cmd: string; section: string; tab?: string }[] = [
-  { id: 'rush', label: 'Holiday rush at the nearest gate', icon: '🚗', cmd: 'gate jam fill', section: 'Traffic' },
-  { id: 'clear', label: 'Clear the jam at the gate', icon: '🧹', cmd: 'gate jam clear', section: 'Traffic' },
-  { id: 'fold', label: 'Fold the toll canopy', icon: '🏗️', cmd: 'gate fold', section: 'Destruction' },
-  { id: 'tankers', label: 'Light the tanker queue', icon: '🔥', cmd: 'gate tankers', section: 'Destruction' },
-  { id: 'reset', label: 'Rebuild the toll gate', icon: '🔁', cmd: 'gate reset', section: 'Destruction' },
-  { id: 'crash', label: 'Gate crasher (20 cars ram the booths)', icon: '💥', cmd: 'gate crash 20', section: 'Chaos' },
-  { id: 'go', label: 'Nearest toll gate', icon: '🚧', cmd: 'gate go plaza', section: 'Roads' },
-  { id: 'run', label: 'Gate run (shoulder, 40 m/s)', icon: '🚧', cmd: 'gate go shoulder', section: 'Roads' },
-  { id: 'receipt', label: 'Print the toll receipt', icon: '🧾', cmd: 'gate receipt', section: 'Destruction' },
+  { id: 'rush', label: 'Holiday rush at the nearest gate', icon: '🚗', cmd: 'toll jam fill', section: 'Traffic' },
+  { id: 'clear', label: 'Clear the jam at the gate', icon: '🧹', cmd: 'toll jam clear', section: 'Traffic' },
+  { id: 'fold', label: 'Fold the toll canopy', icon: '🏗️', cmd: 'toll fold', section: 'Destruction' },
+  { id: 'tankers', label: 'Light the tanker queue', icon: '🔥', cmd: 'toll tankers', section: 'Destruction' },
+  { id: 'reset', label: 'Rebuild the toll gate', icon: '🔁', cmd: 'toll reset', section: 'Destruction' },
+  { id: 'crash', label: 'Gate crasher (20 cars ram the booths)', icon: '💥', cmd: 'toll crash 20', section: 'Chaos' },
+  { id: 'go', label: 'Nearest toll gate', icon: '🚧', cmd: 'toll go plaza', section: 'Roads' },
+  { id: 'run', label: 'Gate run (shoulder, 40 m/s)', icon: '🚧', cmd: 'toll go shoulder', section: 'Roads' },
+  { id: 'receipt', label: 'Print the toll receipt', icon: '🧾', cmd: 'toll receipt', section: 'Destruction' },
 ];
 for (const it of GOD) {
   registerGodItem({
@@ -187,7 +187,7 @@ for (const it of GOD) {
   });
 }
 registerGodItem({
-  id: 'tollgate.on', tab: 'world', section: 'Roads', label: 'Toll gates (new areas)', icon: '🚧', feature: NAME, kind: 'toggle', command: 'gate list',
+  id: 'tollgate.on', tab: 'world', section: 'Roads', label: 'Toll gates (new areas)', icon: '🚧', feature: NAME, kind: 'toggle', command: 'toll list',
   get: () => TOLL.on,
   set: (v) => {
     TOLL.on = !!v;

@@ -74,7 +74,7 @@ export class Jam {
   private offs: (() => void)[] = [];
   private scanT = 0;
   private pendingChain: { i: number; seed: number; t: number }[] = [];
-  /** cleared by `gate jam clear` */
+  /** cleared by `toll jam clear` */
   on = true;
   readonly stats = { dormant: 0, promoted: 0, tankers: 0, tankersGone: 0, people: 0 };
 
@@ -486,7 +486,7 @@ export class Jam {
     }
   }
 
-  /** `gate tankers`: the first tanker of the queue starts to cook off (the rest follow by themselves). */
+  /** `toll tankers`: the first tanker of the queue starts to cook off (the rest follow by themselves). */
   lightTankers(): number {
     const tr = this.traffic();
     if (!tr) return 0;
@@ -603,7 +603,7 @@ export class Jam {
     if (live > 0) this.flashAttr.needsUpdate = true;
   }
 
-  /** `gate jam clear` / `fill`. */
+  /** `toll jam clear` / `fill`. */
   setOn(on: boolean): void {
     this.on = on;
     const tr0 = this.traffic();
@@ -625,7 +625,7 @@ export class Jam {
     this.tankerT = 0;
   }
 
-  /** Reset (gate reset): every slot back, tankers re-queued. */
+  /** Reset (toll reset): every slot back, tankers re-queued. */
   reset(): void {
     this.gone.fill(0);
     const tr = this.traffic();

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1138 · 2026-12-17
+Endpoint version: 1139 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10320,23 +10320,23 @@ World ▸ Chaos "Gate crasher (20 cars ram the booths)"; World ▸ Roads "Neares
 Spawn ▸ **Gate wrecker** (heavy 3-axle tow truck; Become `fleet.gatewrecker`).
 
 Commands:
-- `gate` / `gate list`: toll gates near you (booths, damage, jam size, tankers, best receipt).
-- `gate go plaza|booths|tail|tankers|shoulder`: the outbound approach 220 m before the booths · in front of the booths ·
+- `toll` / `toll list` (aliases `gridlock`, `tolls`): toll gates near you (booths, damage, jam size, tankers, best receipt).
+- `toll go plaza|booths|tail|tankers|shoulder`: the outbound approach 220 m before the booths · in front of the booths ·
   the tail of the jam (heading in) · beside the tanker queue · the empty shoulder 1.5 km out at 40 m/s. With no gate
   known around you it finds the trunk's guaranteed gate first.
-- `gate jam fill|clear` · `gate fold` (two column lines go: the travelling fold) · `gate tankers` (the first tanker
-  starts leaking; the queue chains) · `gate crash [n]` (n cars barrel into the booths) · `gate smash [n]` (burst n
-  booths) · `gate receipt` (print the bill now) · `gate reset` (rebuild everything, refill the jam).
+- `toll jam fill|clear` · `toll fold` (two column lines go: the travelling fold) · `toll tankers` (the first tanker
+  starts leaking; the queue chains) · `toll crash [n]` (n cars barrel into the booths) · `toll smash [n]` (burst n
+  booths) · `toll receipt` (print the bill now) · `toll reset` (rebuild everything, refill the jam).
 - `target toll gate|toll booth|canopy|tanker queue|toll tower` aims weapons / `fly … target` there.
 - State: `gca.json().features.tollgate = { gates, near: { id, name, d, built, jam: { km, dormant, promoted, tankers,
   tankersGone }, arms, booths, canopy: { panels, columns, folding }, tower, served, receipt: { pending, best } }, stats }`.
 
 Filmable scenes:
-1. `gate go shoulder; wait 3; car; gas 10; turbo 6; wait 12` (the shoulder run past 4 km of stuck families, through the
+1. `toll go shoulder; wait 3; car; gas 10; turbo 6; wait 12` (the shoulder run past 4 km of stuck families, through the
    arms, the receipt).
-2. `gate go tankers; wait 6; camera orbit; gate tankers; slowmo 0.6; wait 14` (12 tankers cook off along the queue).
-3. `gate go plaza; wait 6; time 21:00; gate fold; wait 10` (the canopy folds over 48 lanes at night, LEDs dying).
-4. `gate go booths; wait 6; gate crash 20; wait 10` (the gate crasher volley).
+2. `toll go tankers; wait 6; camera orbit; toll tankers; slowmo 0.6; wait 14` (12 tankers cook off along the queue).
+3. `toll go plaza; wait 6; time 21:00; toll fold; wait 10` (the canopy folds over 48 lanes at night, LEDs dying).
+4. `toll go booths; wait 6; toll crash 20; wait 10` (the gate crasher volley).
 
 Limits: gates are built within ~2.6 km (the jam, tankers and people only near you); the tanker queue forms within
 1.5 km of the gate; the jam is clamped to the highway edge it sits on (often 2–4 km).
@@ -14866,6 +14866,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1139 · 2026-12-17:** Toll gates now show on the map (🚧) and score a TOLL RUN stunt for snapping 3+ barrier arms at speed. Commands are 'toll …' (e.g. toll go shoulder, toll fold, toll tankers).
 
 - **v1138 · 2026-12-17:** Clash banners no longer allocate every frame (smoother long battles). Try it: Tab ▸ Spawn ▸ People ▸ Clash.
 

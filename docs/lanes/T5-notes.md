@@ -1114,6 +1114,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     mast, impact → panel burst > 9 m/s, tumble tracker → chip + slow-mo + `stunt` kind 'switchback' (events.ts + Stunts.ts
     POPUPS hooks), go / goFar (sliced main-thread `passCellGen` search ±37 km → teleport exact)), `playables.ts` (fleet
     defs `passbus` / `passlogger`, specials 'pass.bus' / 'pass.logs', registered in PassSystem.init).
+- **T5-N08 Gridlock Gate** (pure `src/highway/net/tollgate.ts` + `tollHook.ts`, feature `tollgate` in `src/features/tollgate/`, slot postVehicle order 11):
+  - `tollRoll(edge)` (hash < 0.22, or the guarantee edges `2,0>3,0` / `0,2>0,3`; never a works / mega / sky / causeway /
+    pass edge) → `tollOf(route)` (memo per route): best 1.4 km window (1 km guaranteed) of plain dry road, grade < 2 %,
+    curvature R > 2 km, clear of knots (1250) / exits / nodes, rest stops, jumps, kickers, gantries; pad corners within
+    26 m of the road (relief), no sea / lake / airport / home. Winner = farthest along the OUTBOUND side (out = the side
+    travelling away from home: longest jam). Stations: s0 = b0 − 300, booths [b0, b1] (120), s1 = b1 + 300; side σ=+1
+    tapers out over [s0, b0] and in over [b1, b1 + 180] (σ = −1 mirrored). Cross-section: K carriageway lanes keep their
+    lines (1.2 m islands on the lane lines = ETC booths), 24 − K fan lanes of 6 m (2 m islands) beyond; `half` ≈ 143 m.
+  - Hooks (all pure, every thread): `TOLL_HOOK.cuts` (tollHook.ts, set by tollgate.ts) appends two cuts
+    `toll:<id>:a|b` to `knotCutsOf` → Highways nav pieces + R04 Lanes pieces (junctions `ktoll:<id>:a|b`; the piece
+    between them = ETC at 40 km/h, Lanes.addCutRoute hook); net.ts imports tollgate.ts; corridors.ts →
+    `tollCorridorSegments` (level 'road' strips the width of the fan + tower pad); chunkBuild `tollRailGap` (no rails /
+    reflectors / verge over [s0, s1]); Highways POI `hw-toll-<id>` 🚧. TrafficSim junction candidates 16 → 32.
+  - Feature: `kit.ts` (works vc material for everything; LED material = MeshBasic + `aSym` × instanced `aLed` (0 dark,
+    1 arrow, 2 X, 3 CASH, +4 flicker); jam material = standard + `aSlot` (u, −slot, hidden, lane) conveyor creep in the
+    vertex shader (see Jam.ts header), paint / size / roof box / wobble / brake + head lights by identity hash; flash
+    Points material), `Plaza.ts` (root at the gate centre; merged static mesh; booths / arms / LEDs InstancedMesh; ONE
+    unit-box InstancedMesh "canopy" = columns (line·3+row), panel pieces + light strips, LED rods, tower storeys + roof,
+    footbridge segments; colliders via ctx.colliders (fan trimesh per 120 m, island + booth cuboids, columns, storeys,
+    fallen panels); D01 handles: booths 380, arms 25, columns 900, storeys 2200, footbridge 600; R04 booth roads =
+    `addKnotRoad('toll:<id>.<sd>.<q>')` from cut to cut, cash stop = lane.closures toggled by `service()` (10 Hz),
+    ETC lanes lift arms for each car), `Jam.ts`, `Receipt.ts`, `TollSystem.ts` (1 Hz scan of `hw.trafficRoutes()`,
+    build ≤ 2.6 km, drop > 3.4 km, receipt tracking, gate run, gate crasher, tollrun stunt), `tow.ts` (fleet def
+    `gatewrecker`; spawnable `tollgate.tow` delegates to `fleet.spawn`).
+  - Canopy rules (own, no D03): a column lost → its line fails → the panels beside it hinge about their other line
+    (or drop flat); two neighbouring failed lines → `startFold`: every standing panel drops flat, foldPace 0.25 s apart
+    from the start outward, their columns topple; landing = crush R04 cars under the footprint (`crushIndex`), dust,
+    shake, slope / lid cuboid colliders. Tower: 3 storeys lost → pancake + rubble pile + footbridge end falls.
+  - Jam: dormant slots behind the head (`jamB` = the outbound taper start), spacing 10 m, ≤ jamMax (phones ½);
+    promotion within 250 m of you + the head 420 m when you are within 1.2 km (`sim.spawnAt`, crawlT 900,
+    F_SCRIPTED); wrecked promoted cars keep their slot empty; R04 lanes get CLOSURES over the dormant stretches (cars
+    queue at the jam tail / the window edge, never drive through dormant cars). Tankers: 12 R04 tankers on the outermost
+    outbound booth road (first one F_HAZARD), chain via 'explosion' events within chainR → `TrafficSystem.cookOff`.
+  - Commands `toll …` (`gate` / `tollgate` are taken by biome-storm / biome-bones), aliases gridlock / tolls; places
+    `toll-<id>`, `-tail`, `-tankers`; god World ▸ Traffic / Destruction / Chaos / Roads; target provider; Codex T5-N08;
+    state `features.tollgate`; stunt kind 'tollrun' (events.ts + Stunts.ts POPUPS hooks); endpoint `features/T5-N08.md`.
 - **Teleport route pre-fill (ASK-T1-mxrc7rbt, Z09-o)**: `highways.early(ax, az, r)` (ABSOLUTE, IHighways optional;
   T1's `ctx.streaming.early` calls it at cover-opaque) fills route.ts's cache for the 256 m corridor cells within r
   (+ CARVE_MARGIN) WITHOUT re-focusing. netWorker `'routes'` {id, rect} routes every highway + country edge meeting
@@ -1240,6 +1276,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N08 left (one smoke boot only, clean after the fixes; never seen in a browser: user rule): tune by eye the
+  canopy wave (roofH), panel hinge angles, LED size / height (LED_Y 7.4), booth / arm scale, jam paint + creep
+  (jamCycle / jamWave / jamSpacing), receipt CSS on phones. Decisions: canopy / tower / footbridge use our own fall
+  logic (no D03); booth glass = `glass.shardBurst` + fx shards (no D06 panes); no painted lane numbers / chevron
+  hatching (dashed dividers + rumble strips + stop lines only); jam clamped to its edge (often < 4 km); dormant cars
+  have no caravans (a conveyor slot is 10 m); people = one C04 'street' polygon on the shoulder near you (no
+  'between the lanes' people, no dog); horns = `traffic.honk` events while you pass; tow truck = fleet def.
 - T5-N09 left (one smoke boot only, clean; never seen in a browser: user rule): tune by eye the ladder look (leg
   spacing / ledge share 8–30 % drawn as chunkBuild bridges + our stone buttresses), parapet side choice at hairpin
   entries, gallery roof roll sign, sign board orientation, truck model + tyre-model numbers (CONFIG.features.pass grip,

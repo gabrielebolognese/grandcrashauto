@@ -14,6 +14,8 @@ const POPUPS: Record<string, { text: string; cls: string } | undefined> = {
   gapJump: { text: 'Cleared the gap!', cls: 'mint' },
   // T5 hook (T5-N09): Switchback Pass tumble down the stacked legs (feature pass emits it)
   switchback: { text: 'Switchback tumble!', cls: 'coral' },
+  // T5 hook (T5-N08): Gridlock Gate arm run (feature tollgate emits it)
+  tollrun: { text: 'Toll run!', cls: 'mint' },
 };
 
 /**

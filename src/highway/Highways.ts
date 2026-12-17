@@ -31,6 +31,7 @@ import { BRIDGE_HOOK, type BridgeChunk, type BridgeChunkMesh } from './bridgeHoo
 import { len2 } from '../core/math';
 import { townStreetsForRoute, type TownStreet } from '../features/towns/gen';
 import { knotCutsOf, type KnotCut } from './net/knot';
+import { tollOf } from './net/tollgate';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -2138,6 +2139,11 @@ export class Highways implements IHighways {
     if (pz) {
       const pp = passOfRoute(r);
       if (pp) this.addPoi(`hw-pass-${pz.id}`, `${pz.name} · ${Math.round(pz.alt)} m`, '⛰️', r, pp.summitS, 1.7, 1);
+    }
+    // T5-N08: a Gridlock Gate toll plaza (the outbound approach, 220 m before the booths)
+    if (!isMinor(r.cls)) {
+      const tg = tollOf(r);
+      if (tg) this.addPoi(`hw-toll-${tg.id}`, tg.name, '🚧', r, tg.bc - tg.out * 220, tg.out * (laneStart(r.cls) + 1.5 * laneWOf(r.cls)), tg.out);
     }
     for (const m of r.features.megas) this.addPoi(`hw-jump-${r.key}`, 'Mega Jump', '🚀', r, m.sA + m.side * 10, m.laneL, m.side);
     for (const rs of r.features.rest) {

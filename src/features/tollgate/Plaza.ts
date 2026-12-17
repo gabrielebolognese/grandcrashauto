@@ -1530,7 +1530,7 @@ export class Plaza {
   }
 
   // ───────────────────────────── commands ─────────────────────────────
-  /** `gate fold`: knock out the three columns of two neighbouring lines near the middle. */
+  /** `toll fold`: knock out the three columns of two neighbouring lines near the middle. */
   fold(): number {
     const nL = this.lines.length;
     const j = Math.floor(nL / 2) - 1;
@@ -1546,7 +1546,7 @@ export class Plaza {
     return n;
   }
 
-  /** `gate crash`: smash n booths around the middle of the outbound side (from a gate crasher volley). */
+  /** `toll crash`: smash n booths around the middle of the outbound side (from a gate crasher volley). */
   smashBooths(n: number): number {
     let k = 0;
     for (let i = 0; i < NB * 2 && k < n; i++) {
@@ -1568,7 +1568,7 @@ export class Plaza {
     return out.add(this.root.position);
   }
 
-  /** Full restore (D01 restoreAll / `gate reset`): booths, arms, canopy, columns, tower, footbridge. */
+  /** Full restore (D01 restoreAll / `toll reset`): booths, arms, canopy, columns, tower, footbridge. */
   restore(): void {
     if (!this.ready) return;
     for (let b = 0; b < NB * 2; b++) {

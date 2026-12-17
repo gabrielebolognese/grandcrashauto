@@ -61,7 +61,7 @@ export class TollSystem implements FeatureSystem {
   private offs: (() => void)[] = [];
   private marks: LiveMarks;
   receipt: ReceiptCard;
-  private save: FeatureSave<{ best: Record<string, number>; receipts: number; arms: number }> | null = null;
+  private save: FeatureSave<{ best: Record<string, number>; receipts: number; arms: number; bestRun: number }> | null = null;
   pendingGo: { what: string; until: number } | null = null;
   pendingCmds: string[] = [];
   private chip: ReturnType<GameContext['ui']['addButton']> | null = null;
@@ -102,7 +102,7 @@ export class TollSystem implements FeatureSystem {
   init(): void {
     this.kit = tollKit(this.ctx);
     try {
-      this.save = this.ctx.save.feature(NAME, { best: {} as Record<string, number>, receipts: 0, arms: 0 });
+      this.save = this.ctx.save.feature(NAME, { best: {} as Record<string, number>, receipts: 0, arms: 0, bestRun: 0 });
     } catch (err) {
       reportError('[tollgate] save failed', err);
     }
@@ -178,6 +178,10 @@ export class TollSystem implements FeatureSystem {
     this.stepCrashers(dt);
     this.receipt.update(rdt);
     if (this.chipT > 0) this.chipT -= rdt;
+    if (this.runT > 0) {
+      this.runT -= rdt;
+      if (this.runT <= 0) this.endRun();
+    }
     if (this.slowT > 0) {
       this.slowT -= rdt;
       if (this.slowT <= 0) ctx.game.holdTimeScale(NAME, null);
@@ -373,8 +377,10 @@ export class TollSystem implements FeatureSystem {
       if (this.save) this.save.update((d) => {
         d.arms += n;
       });
-      // R05 stunt pop-up for a run of arms at speed
-      if (this.chipArms > 0 && this.chipArms % 5 === 0) this.ctx.events.emit('toast', { text: `🚧 ARMS ×${this.chipArms}`, ms: 1200 });
+      // R05 stunt: a run of arms at speed (scored when no arm snapped for 2.5 s)
+      this.runArms += n;
+      this.runT = 2.5;
+      this.runV = Math.max(this.runV, _pl.speed);
     }
   }
 
@@ -453,6 +459,28 @@ export class TollSystem implements FeatureSystem {
     return total;
   }
 
+  private runArms = 0;
+  private runT = 0;
+  private runV = 0;
+
+  /** R05 stunt `tollrun`: score = arms × speed bonus (best run saved). */
+  private endRun(): void {
+    const arms = this.runArms, v = this.runV;
+    this.runArms = 0;
+    this.runV = 0;
+    if (arms < 3) return;
+    const score = Math.round(arms * 100 * (1 + v / 30));
+    this.ctx.events.emit('stunt', { kind: 'tollrun', airTime: 0, distance: score, rolls: arms });
+    let best = false;
+    if (this.save) this.save.update((d) => {
+      if (score > (d.bestRun ?? 0)) {
+        d.bestRun = score;
+        best = true;
+      }
+    });
+    this.ctx.events.emit('toast', { text: `🚧 TOLL RUN · ${arms} ARMS at ${Math.round(v * 3.6)} km/h · ${score} pts${best ? ' · NEW BEST' : ''}`, ms: 2400 });
+  }
+
   bestOf(id: string): number {
     return this.save?.data.best[id] ?? 0;
   }
@@ -471,7 +499,7 @@ export class TollSystem implements FeatureSystem {
   }
 
   // ───────────────────────────── go / run ─────────────────────────────
-  /** Pose for `gate go <what>` (ABSOLUTE) at a gate. */
+  /** Pose for `toll go <what>` (ABSOLUTE) at a gate. */
   poseFor(r: TollRec, what: string): { x: number; y: number; z: number; yaw: number; speed: number; label: string } {
     const g = r.g, rt = r.r;
     const σ = g.out;
@@ -536,7 +564,7 @@ export class TollSystem implements FeatureSystem {
     return `🚧 ${r.g.name}: ${pose.label}`;
   }
 
-  /** `gate go` far away: route the guarantee edges (behind the fade) and go to the nearest plaza found. */
+  /** `toll go` far away: route the guarantee edges (behind the fade) and go to the nearest plaza found. */
   goFar(what: string): string {
     let best: TollRec | null = null, bd = Infinity;
     const fx = this.focusX(), fz = this.focusZ();
