@@ -7,7 +7,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import { WHIP } from './config';
-import { WHIP_DOC, WhiplashSystem, type IWhiplash } from './Whiplash';
+import { FEEL, WHIP_DOC, WhiplashSystem, type IWhiplash } from './Whiplash';
 
 declare module '../../game/features' {
   interface FeatureMap {
@@ -35,14 +35,14 @@ registerAgentState('whiplash', () => (sys ? sys.stats : null));
 
 registerCodex({
   id: 'T6-N14', title: 'Whiplash', category: 'Chaos', feature: 'whiplash',
-  pitch: 'Every car you touch couples on behind you. Turn hard: the tail is a whip. Switch Whiplash on and your car grows a glowing tow hitch: tap a bumper, get side-swiped, nudge a parked car, and it is grabbed by a steel cable and rolls along behind you; touch another and it couples behind that one. Thirty seconds of rush hour and you are pulling a 300 m train of forty cars and buses that snakes through every turn, slackens, bunches and snaps taut with a clank. Then flick it: handbrake and full lock at speed and the tail swings out wide, the last cars reaching several times your speed, sweeping the pavement like a scythe (lamp posts, parked cars batted into the air, shop windows, a bus through a lobby). CUT and every cable lets go at once: forty cars fan out like a broken necklace. Whip it hard enough and the tip breaks the sound barrier: a supersonic CRACK, a white vapour ring, the tip car gone in a fireball and a cone of glass shattering for 150 m. "Everyone gets a chain" turns the traffic into snakes that whip each other.',
+  pitch: 'Every car you touch couples on behind you. Turn hard: the tail is a whip. Switch Whiplash on and your car grows a glowing tow hitch: tap a bumper, get side-swiped, nudge a parked car, and it is grabbed by a steel cable and rolls along behind you; touch another and it couples behind that one. Thirty seconds of rush hour and you are pulling a 300 m train of forty cars and buses that snakes through every turn, slackens, bunches and snaps taut with a clank. Then flick it: handbrake and full lock at speed and the tail swings out wide, the last cars reaching several times your speed, sweeping the pavement like a scythe (lamp posts, parked cars batted into the air, shop windows, a bus through a lobby). CUT and every cable lets go at once: forty cars fan out like a broken necklace. Switch Clingtread on too and every link grips like you do: drive up a tower and the whole train follows you up the glass; let go and the necklace rains down the facade. Slam a link hard enough and its tank ruptures and burns; box trucks, campers and ice-cream vans burst into a fireball with a river of burning fuel, and the cars next to them cook off one after another. Whip it hard enough and the tip breaks the sound barrier: a supersonic CRACK, a white vapour ring, the tip car gone in a fireball and a cone of glass shattering for 150 m. "Everyone gets a chain" turns the traffic into snakes that whip each other.',
   controls: {
-    pc: '= (Equal) = Whiplash on / off · touch cars to couple them · Space at speed + steer = whip the tail · hold Space 0.8 s while stopped = reel in · hold B = chain cam · Q + E together = CUT',
+    pc: '= (Equal) = Whiplash on / off · touch cars to couple them · Space at speed + steer = whip the tail (a harder yaw = a harder whip) · hold Space 0.8 s while stopped = reel in · hold B = chain cam · Q + E together = CUT · M (Clingtread) = the chain climbs walls with you',
     pad: 'LB + RB together = on / off (no chain) or CUT (with a chain) · B (handbrake) + steer = whip · hold B while stopped = reel in · god menu (View) ▸ Chaos ▸ Whiplash',
     phone: 'WHIP chip in the top bar = on / off (shows CHAIN n · length · TIP speed) · WHIP button (tap = off, long-press = CUT; scissors while you tow) · god menu ▸ Chaos ▸ Whiplash',
   },
   actions: ['whiplash.toggle'],
-  tryIt: 'teleport highway; whiplash grow 30; gas 1',
+  tryIt: 'teleport highway; whiplash grow 30; gas 1; wait 5; whiplash ignite',
 });
 
 const god = (cmd: string) => () => {
@@ -64,3 +64,15 @@ registerGodItem({
   },
   command: 'whiplash crack 200',
 });
+
+registerGodItem({
+  id: 'whiplash.feel', tab: 'chaos', section: 'Whiplash', label: 'Chain feel', icon: '🎚️', feature: 'whiplash', kind: 'choice',
+  options: [{ value: 'stable', label: 'Stable tow' }, { value: 'whip', label: 'Whip (default)' }, { value: 'wild', label: 'Wild' }],
+  get: () => {
+    for (const k in FEEL) if (Math.abs(WHIP.linkSideGrip - FEEL[k].side) < 1e-3 && Math.abs(WHIP.whipAssist - FEEL[k].assist) < 1e-3) return k;
+    return 'whip';
+  },
+  set: (v) => void sys?.command(['feel', String(v)]),
+  command: 'whiplash feel wild',
+});
+registerGodItem({ id: 'whiplash.ignite', tab: 'chaos', section: 'Whiplash', label: 'Set the chain on fire', icon: '🔥', feature: 'whiplash', kind: 'button', onPress: god('whiplash ignite'), command: 'whiplash ignite' });

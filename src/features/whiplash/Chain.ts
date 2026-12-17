@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { FleetVehicleHandle } from '../fleet/types';
+import { Clinger, type ClingHost } from '../clingtread/Grip';
 import { WHIP } from './config';
 import type { WhipSound } from './sound';
 
@@ -54,7 +55,19 @@ export interface Link {
   front1: Uint8Array;
   hook: (dt: number) => void;
   idx: number;
+  /** N14-b: side grip mode applied (0 = towing, 1 = whipping: the tail slides out). */
+  gripMode: number;
+  /** N14-b: its own Clingtread grip (created the first time Clingtread is on while it is coupled). */
+  cl: Clinger | null;
+  host: ClingHost;
+  /** N14-b: fuel: a tanker-class link (bigger burn), ignited (leaking + burning), cook-off time (chain clock, −1 none). */
+  tanker: boolean;
+  lit: boolean;
+  cook: number;
 }
+
+/** N14-b: links that carry a lot of fuel (gas bottles, diesel): they ignite on lighter hits and spread the fire. */
+export const TANKERS = new Set(['boxtruck', 'camper', 'icecream', 'firetruck', 'tow']);
 
 /** Every fleet vehicle coupled into any chain (heads of snakes too: they can't be grabbed by another chain). */
 export const LINKED = new Set<FleetVehicleHandle>();
@@ -97,6 +110,10 @@ export class Chain {
   mass = 0;
   /** Coupled cars that hit something hard enough to take damage (sweep). */
   hardHits = 0;
+  /** N14-b: Clingtread is on: every link grips walls with its own Clinger (the chain follows you up a tower). */
+  cling = false;
+  /** N14-b: seconds the low "whip" side grip stays on after a flick. */
+  private whipT = 0;
 
   constructor(
     private ctx: GameContext,
@@ -143,11 +160,21 @@ export class Chain {
       fv, body, joint: null, front, rear, mass0, massT: fv.def.mass * fv.scale * fv.scale * fv.scale / 1000, len: WHIP.cable,
       taut: false, glow: 1, speed: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, ccd: false,
       front1: new Uint8Array(fv.controller!.numWheels()), hook: () => {}, idx: this.links.length,
+      gripMode: 0, cl: null, host: { body, controller: fv.controller }, tanker: TANKERS.has(fv.def.id), lit: false, cook: -1,
     };
     const c = fv.controller!;
     for (let i = 0; i < link.front1.length; i++) link.front1[i] = (c.wheelChassisConnectionPointCs(i, _rv as RAPIER.Vector)?.z ?? 0) > 0 ? 1 : 0;
-    this.setMass(link, mass0 * WHIP.massScale);
-    this.setGrip(link, WHIP.linkGrip, WHIP.linkSideGrip);
+    // N14-b: the rope solver hates big mass ratios: a 12 t bus behind a 1.4 t hatch jitters and yanks. Clamp each
+    // link between massMin × and massRatioMax × the head's mass (damage still uses the real mass).
+    let hm = 1500;
+    try {
+      hm = Math.max(300, head.body.mass());
+    } catch {
+      /* head body gone */
+    }
+    this.setMass(link, THREE.MathUtils.clamp(mass0 * WHIP.massScale, hm * WHIP.massMin, hm * WHIP.massRatioMax));
+    link.gripMode = this.whipT > 0 ? 1 : 0;
+    this.setGrip(link, WHIP.linkGrip, link.gripMode ? WHIP.linkSideGripWhip : WHIP.linkSideGrip);
     try {
       link.joint = world.createImpulseJoint(RAPIER.JointData.rope(link.len, { x: pRear.x, y: pRear.y, z: pRear.z }, { x: front.x, y: front.y, z: front.z }), pBody, body, true);
     } catch {
@@ -210,28 +237,72 @@ export class Chain {
     }
   }
 
-  /** FleetVehicle.driveHook of a link: a free-rolling trailer, front wheels steered along the cable. */
-  private drive(l: Link, _dt: number): void {
+  /**
+   * FleetVehicle.driveHook of a link: its own Clingtread grip (when on), front wheels steered along the cable like a
+   * towbar, and (N14-b) speed matching: each link drives / brakes toward the speed of the car ahead plus a slack term
+   * (the cable stays gently taut instead of yanking), so a 40-car chain tows smoothly and doesn't rear-end you when
+   * you lift. During a flick the brakes let go (the tail must fly).
+   */
+  private drive(l: Link, dt: number): void {
     const c = l.fv.controller;
     const head = this.head;
     if (!c || !head) return;
-    const prevBody = l.idx > 0 ? this.links[l.idx - 1]?.body : head.body;
-    const prevRear = l.idx > 0 ? this.links[l.idx - 1]?.rear : head.rear;
-    let steer = 0;
-    if (prevBody && prevRear) {
-      anchorWorld(prevBody, prevRear, _a);
-      anchorWorld(l.body, l.front, _b);
-      // into the link's frame (_q = its rotation after anchorWorld)
-      _a.sub(_b).applyQuaternion(_q.invert());
-      steer = THREE.MathUtils.clamp(Math.atan2(_a.x, Math.max(0.5, _a.z)), -0.5, 0.5);
+    // ── Clingtread: the link's own grip (it releases itself when off)
+    if (this.cling || (l.cl && (l.cl.on || l.cl.gripping))) {
+      if (!l.cl) l.cl = new Clinger(this.ctx);
+      l.cl.on = this.cling;
+      l.host.body = l.body;
+      l.host.controller = c;
+      l.cl.step(dt, l.host, 0);
     }
+    const prev = l.idx > 0 ? this.links[l.idx - 1] : null;
+    const prevBody = prev ? prev.body : head.body;
+    const prevRear = prev ? prev.rear : head.rear;
+    let steer = 0;
+    let d = l.len;
+    anchorWorld(prevBody, prevRear, _a);
+    anchorWorld(l.body, l.front, _b);
+    _a.sub(_b);
+    d = _a.length();
+    // into the link's frame (_q = its rotation after anchorWorld)
+    _c.set(0, 0, 1).applyQuaternion(_q); // forward (world) before _q is inverted
+    _a.applyQuaternion(_q.invert());
+    steer = THREE.MathUtils.clamp(Math.atan2(_a.x, Math.max(0.5, _a.z)), -0.5, 0.5);
+    // ── speed matching along the link's forward
+    const lv = l.body.linvel(_lv as RAPIER.Vector);
+    const vMe = lv.x * _c.x + lv.y * _c.y + lv.z * _c.z;
+    let pvx: number, pvy: number, pvz: number;
+    if (prev) {
+      pvx = prev.vx;
+      pvy = prev.vy;
+      pvz = prev.vz;
+    } else {
+      const hv = head.body.linvel(_rv as RAPIER.Vector);
+      pvx = hv.x;
+      pvy = hv.y;
+      pvz = hv.z;
+    }
+    const vAhead = pvx * _c.x + pvy * _c.y + pvz * _c.z;
+    const err = vAhead - vMe + (d - l.len * WHIP.slackTarget) * WHIP.slackGain;
+    const a = THREE.MathUtils.clamp(err * WHIP.matchGain, -WHIP.linkBrake, WHIP.linkDrive);
     const n = c.numWheels();
-    const F = this.kind === 'player' && !this.reel ? (this.throttle * WHIP.linkDrive * l.fv.mass) / Math.max(1, n) : 0;
+    const m = l.fv.mass;
+    let F = 0;
+    let brake = 0;
+    if (!this.reel) {
+      if (a > 0) F = (this.throttle * a * m) / Math.max(1, n);
+      else if (this.whipT <= 0 && vMe > 1 && d < l.len * 0.9) brake = (-a * m * dt) / Math.max(1, n);
+    }
     for (let w = 0; w < n; w++) {
       c.setWheelSteering(w, l.front1[w] ? steer : 0);
       c.setWheelEngineForce(w, F);
-      c.setWheelBrake(w, 0);
+      c.setWheelBrake(w, brake);
     }
+  }
+
+  /** Clingtread let go: every link drops off the wall too (regrip blocked for `block` s). */
+  letGo(block: number): void {
+    for (const l of this.links) l.cl?.release(block);
   }
 
   /** Per fixed step (before the physics step): validity, taut clanks, reel, whip assist, speed cap, stats. */
@@ -248,6 +319,10 @@ export class Chain {
       return;
     }
     const world = this.ctx.physics.world;
+    // N14-b: low side grip only while whipping (+ whipGripHold s): straight towing stays stable, a flick lets go
+    if (this.swing !== 0) this.whipT = WHIP.whipGripHold;
+    else if (this.whipT > 0) this.whipT -= dt;
+    const gm = this.whipT > 0 ? 1 : 0;
     anchorWorld(head.body, head.centre, _hp);
     let len = head.half.z;
     this.centroid.set(0, 0, 0);
@@ -270,6 +345,10 @@ export class Chain {
         break;
       }
       len += d + fv.half.z * 2;
+      if (l.gripMode !== gm) {
+        l.gripMode = gm;
+        this.setGrip(l, WHIP.linkGrip, gm ? WHIP.linkSideGripWhip : WHIP.linkSideGrip);
+      }
       const lv = l.body.linvel(_lv as RAPIER.Vector);
       // snap taut: the hitches separating fast as the cable reaches its length
       const taut = d >= l.len * 0.96;
@@ -364,6 +443,12 @@ export class Chain {
       if (j && j.isValid() && world.getImpulseJoint(j.handle)) world.removeImpulseJoint(j, true);
     } catch {
       /* gone with its body */
+    }
+    if (l.cl) {
+      // gravity back (a link cut loose on a wall falls)
+      l.cl.on = false;
+      l.cl.release();
+      l.cl.attach(null);
     }
     const fv = l.fv;
     LINKED.delete(fv);

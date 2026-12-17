@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1191 · 2026-12-17
+Endpoint version: 1192 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11458,13 +11458,24 @@ a glowing cyan tow hitch. Any fleet / traffic / parked car whose front touches y
 or that touches any part of your car, at a closing speed under 90 km/h, is grabbed: it loses its AI and hangs on a
 real Rapier rope joint (2.2 m of cable between hitch points) behind the chain's tail. R04 traffic cars are swapped for
 real fleet cars in place. Links keep their wheels (free rolling, front wheels steered along the cable like a towbar),
-weigh 60 % while coupled, slide on low side grip (the tail swings out wide) and roll with your throttle; your car pulls
-+30 % per 10 links (cap +150 %). Up to 48 links (phones 20, never more than the physics budget minus 20).
+weigh 60 % while coupled (clamped to 0.35–3 × your car's mass: the rope stays stable behind a hatchback), and drive
+themselves toward the speed of the car ahead (speed matching, × your throttle; they brake when they close in, so a
+long chain doesn't rear-end you when you lift). Side grip 0.7 while towing, 0.22 during a flick (+0.9 s): straight
+towing is stable, a flick lets the tail swing out wide. Your car pulls +20 % per 10 links (cap +100 %). Up to 48 links
+(phones 20, never more than the physics budget minus 20).
+- Clingtread (M) on: every link gets its own wall grip: drive up a tower and the whole chain follows you up the
+  facade; let go (hold Space on the wall) and the chain drops off with you.
+- Fuel: a link jolted by more than 48 m/s ruptures its tank and burns (V05 fuel trail + wreck fire; it blows when the
+  fire reaches it). Tanker-class links (box trucks, campers, ice-cream vans, fire trucks, tow trucks; `grow` mixes
+  some in) light at 32 m/s and burst at once: fireball (F01 blast r 14), a burning fuel river downhill, shock ring,
+  and their neighbours cook off 0.5–1.3 s later (a tanker cluster pops like firecrackers). Event
+  `whiplash.ignite {position, tanker}`.
 
 - Cables: one instanced pool, two segments per link: slack cables sag, taut ones are straight bars; a cable snapping
   taut faster than 6 m/s clanks and flashes hot orange; fast links' cables glow white-blue.
-- The whip: handbrake + steer at speed (or any yaw faster than 1.1 rad/s) pushes the chain round you, stronger toward
-  the tail (∝ (i/n)², the last 3 links × 1.3): the tail reaches several times your speed. Every link faster than
+- The whip: handbrake + steer at speed (or any yaw faster than 1.1 rad/s) pushes the chain round you (22 m/s² at the
+  tip × your yaw rate / 1.1 (0.6–2) × your speed / 25 m/s (0.6–1.4)), stronger toward the tail (∝ (i/n)², the last
+  3 links × 1.5): the tail reaches several times your speed. Every link faster than
   54 km/h sweeps what it passes (D01 impact ∝ speed × √mass: lamp posts, props, glass), bats cars in its way along its
   path and into the air, and above 90 km/h pops windows along facades and blows out the ground floor of a building it
   really hits (D02 activate + D06 glass r 12). A link jolted by more than 30 m/s takes the hit itself (it can blow up).
@@ -11484,19 +11495,25 @@ weigh 60 % while coupled, slide on low side grip (the tail swings out wide) and 
 - Controls: PC `=` (Equal) on / off, touch cars to couple, Space + steer = whip, hold Space still = reel, hold B =
   chain cam, Q + E = CUT. Pad: LB + RB = on / off (no chain) or CUT. Phone: WHIP chip (on / off; shows
   `CHAIN n · length · TIP km/h`), WHIP button (tap = off, long-press = CUT; scissors while towing). God menu ▸ Chaos ▸
-  Whiplash (toggle, Give me a 40-car chain, Cut!, Everyone gets a chain, crack speed).
+  Whiplash (toggle, Give me a 40-car chain, Cut!, Everyone gets a chain, crack speed, Chain feel stable / whip / wild,
+  Set the chain on fire).
 
 Commands:
 - `whiplash on|off|toggle` · `whiplash grow <n>` (n random traffic cars, buses included, coupled behind you one per
   physics step, laid along the road you just drove, moving at your speed) · `whiplash cut` · `whiplash reel on|off|auto`
-  · `whiplash snakes [n]` (0 = clear) · `whiplash crack <m/s>` · `whiplash status`. Alias `whip`.
+  · `whiplash snakes [n]` (0 = clear) · `whiplash crack <m/s>` · `whiplash feel stable|whip|wild` · `whiplash tune`
+  (lists the keys) / `whiplash tune <key> <value>` / `whiplash tune reset` (live, saved: assist tip yaw head headcap
+  drive brake match side whipside mass ratio cable ignite tanker) · `whiplash ignite [i]` (link i's tank lights,
+  default the middle link) · `whiplash status`. Alias `whip`.
 - State: `gca.json().features.whiplash = { on, links, lengthM, tipSpeed, tipKmh, bestTipKmh, cracks, softCracks,
-  coupled, cuts, snakes, snakeLinks, reel, growing }`.
+  coupled, cuts, snakes, snakeLinks, reel, growing, cling, fires, tankers }`.
 - Events: `whiplash.couple {count}`, `whiplash.cut {count, speed}`, `whiplash.crack {position}`.
 
 Filmable scene (the swing and the necklace burst):
 `teleport highway; whiplash grow 30; gas 1; turbo 6; wait 6; steer 1; handbrake 0.6; wait 2; whiplash cut; wait 4`.
 For a guaranteed crack: `whiplash crack 120` first.
+Chain up a tower: `cling climb; whiplash grow 12; gas 1; wait 10; cling letgo; wait 5`.
+Firecracker chain: `teleport highway; whiplash grow 24; gas 1; wait 6; whiplash ignite; wait 4`.
 
 ### T6-N15 · Junkworks (junkworks)
 
@@ -15558,6 +15575,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1192 · 2026-12-17:** With Clingtread (M) on, every towed car grips walls too: drive up a tower and your whole chain follows (letting go drops it). Hard hits now rupture tanks; box trucks, campers and ice-cream vans burst into fireballs with burning fuel rivers that set their neighbours off (try 'whiplash ignite'); smoother towing, and God ▸ Chaos ▸ Whiplash ▸ Chain feel stable / whip / wild.
 
 - **v1191 · 2026-12-17:** As the hero, hold L to raise a 600 m hex ki dome (violet; Atlas ×3) that catches meteors, planes, debris, lightning and blasts; left mouse RELEASES everything back out with a rim shockwave and a sky of falling hex glass, right mouse throws it as a CAGE round your target. Try: become hero, bulwark 600 violet, bulwark siege, bulwark release.
 

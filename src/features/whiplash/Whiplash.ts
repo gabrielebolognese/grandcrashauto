@@ -12,6 +12,7 @@ import { Cable, type PoseLike } from './Cable';
 import { anchorWorld, Chain, LINKED, type Head, type Link } from './Chain';
 import { WHIP } from './config';
 import { WhipSound } from './sound';
+import { CLING } from '../clingtread/config';
 
 export const OWNER = 'whiplash';
 
@@ -30,6 +31,40 @@ export interface WhipStats {
   snakeLinks: number;
   reel: boolean;
   growing: number;
+  /** N14-b: links gripping walls (Clingtread on), fuel fires lit this session, tanker bursts. */
+  cling: boolean;
+  fires: number;
+  tankers: number;
+}
+
+/** N14-b `whiplash tune <key> <value>`: short key → CONFIG.features.whiplash field, sane range (saved). */
+export const TUNE: Record<string, { field: keyof typeof WHIP; min: number; max: number; what: string }> = {
+  assist: { field: 'whipAssist', min: 0, max: 120, what: 'whip assist (m/s² at the tip)' },
+  tip: { field: 'crackAssist', min: 0.5, max: 4, what: 'last 3 links × assist' },
+  yaw: { field: 'whipYawMax', min: 0.6, max: 5, what: 'assist cap × for hard yaw' },
+  head: { field: 'torquePer10', min: 0, max: 2, what: 'head pull + per 10 links' },
+  headcap: { field: 'torqueCap', min: 0, max: 4, what: 'head pull cap' },
+  drive: { field: 'linkDrive', min: 0, max: 20, what: 'link drive (m/s²)' },
+  brake: { field: 'linkBrake', min: 0, max: 20, what: 'link brake (m/s²)' },
+  match: { field: 'matchGain', min: 0, max: 8, what: 'speed-match gain' },
+  side: { field: 'linkSideGrip', min: 0.05, max: 1.5, what: 'link side grip × (towing)' },
+  whipside: { field: 'linkSideGripWhip', min: 0.02, max: 1.5, what: 'link side grip × (flick)' },
+  mass: { field: 'massScale', min: 0.1, max: 1.5, what: 'link mass ×' },
+  ratio: { field: 'massRatioMax', min: 0.5, max: 12, what: 'max link mass / head mass' },
+  cable: { field: 'cable', min: 0.8, max: 8, what: 'cable length (m, new links)' },
+  ignite: { field: 'fuelIgnite', min: 5, max: 200, what: 'fuel ignite Δv (m/s)' },
+  tanker: { field: 'tankerIgnite', min: 5, max: 200, what: 'tanker ignite Δv (m/s)' },
+};
+
+/** God menu "Chain feel" presets (tune keys). */
+export const FEEL: Record<string, Record<string, number>> = {
+  stable: { side: 0.95, whipside: 0.4, assist: 12, tip: 1.2, match: 3 },
+  whip: { side: 0.7, whipside: 0.22, assist: 22, tip: 1.5, match: 2.2 },
+  wild: { side: 0.35, whipside: 0.1, assist: 40, tip: 2.2, match: 1.4 },
+};
+
+interface WhipSave {
+  tune?: Record<string, number>;
 }
 
 export interface IWhiplash {
@@ -50,11 +85,12 @@ declare module '../../core/events' {
     'whiplash.couple': { count: number };
     'whiplash.cut': { count: number; speed: number };
     'whiplash.crack': { position: THREE.Vector3 };
+    'whiplash.ignite': { position: THREE.Vector3; tanker: boolean };
   }
 }
 
 export const WHIP_DOC =
-  'whiplash on|off|toggle · whiplash grow <n> (n random traffic cars coupled behind you, laid along the road you came from) · whiplash cut · whiplash reel on|off|auto · whiplash snakes [n] (every cruising AI car near you grows a 4–8 car tail; 0 = clear) · whiplash crack <m/s> (the tip speed that cracks, default 340) · whiplash status';
+  'whiplash on|off|toggle · whiplash grow <n> (n random traffic cars coupled behind you, laid along the road you came from) · whiplash cut · whiplash reel on|off|auto · whiplash snakes [n] (every cruising AI car near you grows a 4–8 car tail; 0 = clear) · whiplash crack <m/s> (the tip speed that cracks, default 340) · whiplash tune [<key> <value>|reset] (live feel, saved: assist tip yaw head headcap drive brake match side whipside mass ratio cable ignite tanker) · whiplash feel stable|whip|wild · whiplash ignite [i] (set link i on fire, default the middle one) · whiplash status';
 
 const MODES: readonly PlayerMode[] = ['car', 'bike', 'machine'] as PlayerMode[];
 
@@ -67,6 +103,7 @@ const KIND_DEF: Record<string, string> = {
 const GROW_DEFS = [
   'sedan', 'hatch', 'taxi', 'wagon', 'van', 'sports', 'pickup', 'minivan', 'bus', 'cabrio', 'suv2', 'coupe2', 'police', 'muscle2',
   'sedan', 'taxi', 'schoolbus', 'hatch', 'limo', 'van', 'ambulance', 'rally', 'sedan', 'camper', 'icecream', 'wagon', 'decker', 'firetruck',
+  'boxtruck', 'sedan', 'hatch', 'tow',
 ];
 
 interface TrafficSimLike {
@@ -178,6 +215,10 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
   private btn: HudButtonHandle | null = null;
   private hudT = 0;
   private hudKey = '';
+  private fires = 0;
+  private tankers = 0;
+  private store: { data: WhipSave; update(fn: (d: WhipSave) => void): void } | null = null;
+  private readonly tuneDefaults: Record<string, number> = {};
 
   constructor(private ctx: GameContext) {
     this.sound = new WhipSound(ctx);
@@ -205,6 +246,18 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
       this.drop();
       this.clearSnakes();
     });
+    // N14-b: Clingtread let go = the whole chain drops off the wall with you (a necklace falling down a tower)
+    ctx.events.on('clingtread.letGo', () => this.chain.letGo(CLING.regrip));
+    // N14-b: saved live tuning
+    const W = WHIP as unknown as Record<string, number>;
+    for (const k in TUNE) this.tuneDefaults[k] = W[TUNE[k].field as string];
+    try {
+      this.store = ctx.save.feature<WhipSave>('whiplash', {});
+      const tune = this.store.data.tune;
+      if (tune) for (const k in tune) if (TUNE[k] && Number.isFinite(tune[k])) W[TUNE[k].field as string] = tune[k];
+    } catch {
+      this.store = null;
+    }
     ctx.events.on('originShift', ({ delta }) => {
       const t = this.trail;
       for (let i = 0; i < TRAIL; i++) {
@@ -467,6 +520,7 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
     this.headOk = this.resolveHead();
     const ch = this.chain;
     ch.head = this.headOk ? this.head : null;
+    ch.cling = this.headOk && WHIP.cling && !!ctx.features.clingtread?.on;
     const driving = ctx.game.state === 'driving';
     if (this.headOk) {
       this.recordTrail();
@@ -525,7 +579,10 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
       const steer = mode === 'car' ? inp.steer : inp.moveX;
       if ((hb && Math.abs(steer) > 0.4) || Math.abs(wy) > 1.1) {
         const sign = Math.abs(wy) > 0.15 ? Math.sign(wy) : -Math.sign(steer) || 1;
-        ch.swing = sign * WHIP.whipAssist;
+        // N14-b: a harder flick (yaw rate) = a harder whip; the speed you carry into it counts too
+        const yk = THREE.MathUtils.clamp(Math.abs(wy) / 1.1, 0.6, WHIP.whipYawMax);
+        const sk = THREE.MathUtils.clamp(speed / 25, 0.6, 1.4);
+        ch.swing = sign * WHIP.whipAssist * yk * sk;
       }
     }
     // the head pulls harder with a chain on (+torquePer10 per 10 links, capped)
@@ -705,6 +762,7 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
       const speed = Math.sqrt(lv.x * lv.x + lv.z * lv.z);
       const wy = b.angvel(_av as RAPIER.Vector).y;
       ch.swing = ch.count >= 2 && speed > 6 && Math.abs(wy) > 0.45 ? Math.sign(wy) * WHIP.whipAssist * 0.6 : 0;
+      ch.throttle = fv.ai === 'cruise' ? 1 : 0; // N14-b: snake links speed-match their head too
       ch.step(dt);
       // the head still tows its tail at cruise speed
       if (ch.count && fv.ai === 'cruise') {
@@ -762,7 +820,9 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
     const n = ch.count;
     for (let i = 0; i < n; i++) {
       const l = ch.links[i];
+      if (!l) break; // a blast this sweep broke the chain
       if (!l.fv.alive || l.fv.body !== l.body) continue;
+      if (l.cook >= 0 && this.clock >= l.cook) this.ignite(ch, i, 0);
       // a hard hit (the velocity jumped since the last sweep): the link itself takes it, may blow (fuel)
       const dvx = l.vx - l.sx, dvy = l.vy - l.sy, dvz = l.vz - l.sz;
       l.sx = l.vx;
@@ -778,6 +838,9 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
         } catch {
           /* damage off */
         }
+        // N14-b: the tank ruptures and lights (tankers on lighter hits)
+        if (!l.lit && dv > (l.tanker ? WHIP.tankerIgnite : WHIP.fuelIgnite)) this.ignite(ch, i, dv);
+        if (ch.links[i] !== l) break;
       }
       const sp = l.speed;
       if (sp < WHIP.sweepSpeed || ((i + this.sweepTick) & 1) === 1) continue;
@@ -796,6 +859,70 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
       this.bat(l, sp);
       if (sp > WHIP.buildingSpeed) this.facade(l, sp, i);
     }
+  }
+
+  /**
+   * N14-b · Fuel: link i's tank ruptures and burns (V05 leak: fuel trail + wreck fire, it blows when the trail's fire
+   * reaches it). A tanker-class link bursts at once: fireball (F01 blast, damage on: neighbours get hit), a burning fuel
+   * river downhill (V03), a shock ring, and the links next to it start cooking off (they light 0.5–1.3 s later, a
+   * tanker cluster goes like a string of firecrackers).
+   */
+  ignite(ch: Chain, i: number, dv: number): boolean {
+    const ctx = this.ctx;
+    const l = ch.links[i];
+    if (!l || l.lit || !l.fv.alive || l.fv.dead || !l.fv.body) return false;
+    l.lit = true;
+    l.cook = -1;
+    this.fires++;
+    const fv = l.fv;
+    const pos = _p2.copy(fv.position);
+    pos.y += fv.colY;
+    _hc.set(l.vx, l.vy, l.vz);
+    const fleet = ctx.fleet as unknown as { damage2?: { leak?(v: FleetVehicle, tanker?: boolean): void } } | undefined;
+    try {
+      fleet?.damage2?.leak?.(fv, true);
+    } catch {
+      /* fleet damage off */
+    }
+    try {
+      ctx.fx.fuelFire?.({ position: pos, velocity: _hc, size: l.tanker ? 5 : 2.5, duration: l.tanker ? 9 : 5, onWater: false });
+      _u.set(0, 1, 0);
+      ctx.fx.sparks(pos, _u, Math.min(3, 1 + dv / 30));
+    } catch {
+      /* fx */
+    }
+    ctx.events.emit('whiplash.ignite', { position: pos.clone(), tanker: l.tanker });
+    if (!l.tanker) return true;
+    this.tankers++;
+    // the tanker bursts: fireball + the burning river + its neighbours cook off
+    _w.set(0, 0, 1).applyQuaternion(fv.quaternion).setY(0);
+    if (_w.lengthSq() < 1e-4) _w.set(0, 0, 1);
+    _w.normalize();
+    for (let k = -2; k <= 2; k++) {
+      if (!k) continue;
+      const nb = ch.links[i + k];
+      if (!nb || nb.lit || nb.cook >= 0) continue;
+      const near = Math.abs(k) === 1;
+      if (!nb.tanker && Math.random() > (near ? WHIP.spread : WHIP.spread * 0.35)) continue;
+      nb.cook = this.clock + WHIP.cookMin + Math.random() * Math.max(0, WHIP.cookMax - WHIP.cookMin) * Math.abs(k);
+    }
+    const river = (ctx.trucks as unknown as { river?: { start(at: THREE.Vector3, dir: THREE.Vector3): number } } | undefined)?.river;
+    try {
+      river?.start(pos, _w);
+    } catch {
+      /* trucks off */
+    }
+    try {
+      (ctx.fx as unknown as { blast?(o: BlastOpts): unknown }).blast?.({ position: pos, velocity: _hc, radius: 14, tier: 'medium', impulse: 14, source: 'whiplash.tanker', sourceRef: fv });
+    } catch {
+      /* fx */
+    }
+    ctx.cameraRig.shake(0.5, 0.4);
+    if (this.tankers === 1 || ch.count >= 10) {
+      ctx.events.emit('bigMoment', { position: pos.clone(), score: 2.2, kind: 'whiplash.tanker', radius: 30 });
+      this.director(pos, 'whiplash.tanker', 2.6, 2, 30);
+    }
+    return true;
   }
 
   /** Cars in the way of a fast link are batted along its path and up. */
@@ -1080,6 +1207,7 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
       on: this._on, links: this.chain.count, lengthM: Math.round(this.chain.lengthM), tipSpeed: Math.round(this.chain.tipSpeed),
       tipKmh: Math.round(this.chain.tipSpeed * 3.6), bestTipKmh: Math.round(this.bestTip * 3.6), cracks: this.cracks, softCracks: this.softCracks,
       coupled: this.coupled, cuts: this.cuts, snakes: this.snakeList.length, snakeLinks: sl, reel: this.reeling, growing: this.growLeft,
+      cling: this.chain.cling, fires: this.fires, tankers: this.tankers,
     };
   }
 
@@ -1108,11 +1236,57 @@ export class WhiplashSystem implements FeatureSystem, IWhiplash {
         WHIP.softCrackSpeed = Math.min(WHIP.softCrackSpeed, WHIP.crackSpeed * 0.6);
         return `the tip cracks at ${WHIP.crackSpeed} m/s (${Math.round(WHIP.crackSpeed * 3.6)} km/h)`;
       }
+      case 'tune':
+        return this.tune(args[1], args[2]);
+      case 'feel': {
+        const p = FEEL[args[1] ?? ''];
+        if (!p) return `error: whiplash feel ${Object.keys(FEEL).join('|')}`;
+        for (const k in p) this.tuneSet(k, p[k]);
+        return `chain feel: ${args[1]} (${Object.entries(p).map(([k, v]) => `${k} ${v}`).join(', ')})`;
+      }
+      case 'ignite':
+      case 'fire': {
+        const n = this.chain.count;
+        if (!n) return 'error: no chain';
+        const i = args[1] !== undefined ? Math.floor(Number(args[1])) : n >> 1;
+        if (!(i >= 0 && i < n)) return `error: link 0..${n - 1}`;
+        return this.ignite(this.chain, i, 0) ? `link ${i} (${this.chain.links[i]?.fv.def.id ?? '?'}) is burning` : `error: link ${i} already burning`;
+      }
       case 'status':
         return JSON.stringify(this.stats);
       default:
         return `error: ${WHIP_DOC}`;
     }
+  }
+
+  /** Current value of a tune key (NaN = unknown). */
+  tuneGet(key: string): number {
+    const t = TUNE[key];
+    return t ? (WHIP as unknown as Record<string, number>)[t.field as string] : NaN;
+  }
+
+  /** Set a tune key (clamped), live + saved. */
+  tuneSet(key: string, v: number): number | null {
+    const t = TUNE[key];
+    if (!t || !Number.isFinite(v)) return null;
+    const x = THREE.MathUtils.clamp(v, t.min, t.max);
+    (WHIP as unknown as Record<string, number>)[t.field as string] = x;
+    this.store?.update((d) => ((d.tune ??= {})[key] = x));
+    return x;
+  }
+
+  private tune(key: string | undefined, val: string | undefined): string {
+    if (!key) return Object.keys(TUNE).map((k) => `${k} ${+this.tuneGet(k).toFixed(3)} (${TUNE[k].what})`).join(' · ');
+    if (key === 'reset') {
+      const W = WHIP as unknown as Record<string, number>;
+      for (const k in TUNE) if (Number.isFinite(this.tuneDefaults[k])) W[TUNE[k].field as string] = this.tuneDefaults[k];
+      this.store?.update((d) => (d.tune = {}));
+      return 'whiplash tuning back to defaults';
+    }
+    if (!TUNE[key]) return `error: tune keys: ${Object.keys(TUNE).join(' ')}`;
+    if (val === undefined) return `${key} ${this.tuneGet(key)} (${TUNE[key].what}, ${TUNE[key].min}..${TUNE[key].max})`;
+    const x = this.tuneSet(key, Number(val));
+    return x === null ? `error: whiplash tune ${key} <number>` : `${key} = ${x} (${TUNE[key].what}, saved)`;
   }
 
   dispose(): void {

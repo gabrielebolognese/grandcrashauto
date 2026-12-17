@@ -39,6 +39,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `teleport highway; whiplash grow 30; gas 1` (rope stability with 30 bodies, do links track or jackknife, the
     head's pull: `torquePer10` / `linkDrive`), then `steer 1; handbrake 1` (does the tail whip out: `linkSideGrip`,
     `whipAssist`), `whiplash crack 120` for the crack, `whiplash snakes 6` downtown.
+  - **N14-b polish** (no live look, maths only): links speed-match the car ahead (Chain.drive: (vAhead − vMe + (d −
+    0.8 cable) × slackGain) × matchGain → [−linkBrake, linkDrive] m/s², drive × throttle, brakes only when closing and
+    not within whipGripHold of a flick; snakes throttle 1 = their links match too, snakeAssist 1.8 → 0.8). Coupled mass
+    clamped to [massMin 0.35, massRatioMax 3] × the head's mass (rope solver vs a 7 t bus behind a hatch). Side grip
+    0.7 towing / 0.22 during a flick (+0.9 s; `Link.gripMode`, switched in step). Whip assist 22 × yaw/1.1 (0.6–2) ×
+    speed/25 (0.6–1.4), crackAssist 1.5, head pull 0.2/10 cap 1. Clingtread on (`ctx.features.clingtread.on` +
+    `WHIP.cling`): each player-chain link gets its own `Clinger` (lazy, stepped first in the driveHook, wallTop 0),
+    released + detached in restore() (gravity back); event `clingtread.letGo` → `chain.letGo(CLING.regrip)`. Fuel
+    (`Whiplash.ignite`): hard hit Δv > fuelIgnite 48 (TANKERS set in Chain.ts: boxtruck camper icecream firetruck tow
+    at 32) → V05 `fleet.damage2.leak(fv, true)` (trail + fire, blows later) + fx.fuelFire + sparks; tankers also
+    fx.blast r 14 (damage on), V03 river, neighbours ±2 `cook` (sweep lights them at clock ≥ cook). Live tuning
+    `whiplash tune <key> <v>` saved in `save.feature('whiplash').tune`, presets `whiplash feel stable|whip|wild` (god
+    choice "Chain feel"), `whiplash ignite [i]`. First look: `cling climb; whiplash grow 12; gas 1` (do links take the
+    arc onto the facade, or drag along the foot? the rope pulls at colY height), `whiplash feel wild` + flicks.
 - **T6-N15 Junkworks** `src/features/junkworks/` (feature `junkworks`, slot preVehicle order 6, `ctx.features.junkworks` =
   JunkSystem (IJunkworks in System.ts), events `junkworks.built|detach|exploded`, config `CONFIG.features.junkworks`,
   command `junk …` (JUNK_DOC in agent.ts, alias `junkworks`), agent state `junkworks`, deep link `?junkcmd=<gca cmds>`
