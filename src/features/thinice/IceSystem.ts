@@ -5,6 +5,7 @@ import type { FeatureSystem } from '../../game/features';
 import { G, RAPIER as R, groups } from '../../core/Physics';
 import { len2 } from '../../core/math';
 import { warmMaterials } from '../../core/warm';
+import { libMaterial } from '../../core/materials';
 import { CONFIG } from '../../config';
 import { lakesInRect } from '../../terrain/gen/height';
 import { lakeBody, newWaterInfo, waterBodiesNear } from '../../terrain/gen/water';
@@ -127,6 +128,8 @@ export class IceSystem implements FeatureSystem, IThinIce {
   private freezeTarget: { ax: number; az: number } | null = null;
   private stillT = 0;
   private scanT = 0;
+  /** The FREEZE button is touch-only: desktops never pay for the shore scan. */
+  private touch = typeof window !== 'undefined' && ('ontouchstart' in window || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
 
   constructor(private ctx: GameContext) {
     this.floes = new Floes(ctx);
@@ -155,7 +158,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
     this.shaft.frustumCulled = false;
     this.shaft.renderOrder = 5;
     ctx.engine.scene.add(this.shaft);
-    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }, { material: sm }]);
+    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }, { material: sm }, { material: libMaterial('vc.flat', ctx), instanced: 'color' }, { material: libMaterial('vc.flat', ctx), instanced: true }]);
     ICE_HOOK.gripAt = (x, y, z, mass) => this.gripAt(x, y, z, mass);
     this.unsubs.push(
       ctx.events.on('damage.hit', (e) => this.onDamage(e.input)),
@@ -1044,8 +1047,8 @@ export class IceSystem implements FeatureSystem, IThinIce {
       if (this.freezeBtnT <= 0) this.freezeTarget = null;
     }
     this.scanT -= realDt;
-    if (this.scanT > 0 || this.stillT < 1 || this.freezeTarget || this.freezeBtnT < -20) return;
-    this.scanT = 1;
+    if (!this.touch || this.scanT > 0 || this.stillT < 1 || this.freezeTarget || this.freezeBtnT < -20) return;
+    this.scanT = 2;
     const w = this.nearestWater(300);
     if (!w) return;
     const o = this.ctx.origin.offset;

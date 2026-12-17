@@ -36,6 +36,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (does the road chord sit on the ice? convoy heading, crack speed visuals), `ice freeze nearest 0.15; ice go; gas 8`
     (eggshell → under-ice cam), `ice crack centre 6` (floe tipping: tune floeMassK / tipK), the shader (Voronoi scale,
     black vs milky, the freeze front), sea sheets vs ocean waves (freeboardSea 0.55 may still z-fight on rough seas).
+  - Slice 2 (v903+): light shaft cone under the hole during the under cam (additive, `shaftMaterial`), slow-mo dips,
+    > 15 t through = slow-mo + `bigMoment` 'thinice.through'; `ice freeze at X Z` / `<place>` (commands.findTarget),
+    G14 bookmark part 'thinice'. The FREEZE button scan (waterBodiesNear, 2 s) runs only on touch devices.
+  - Not built (follow-ups): the hockey rink, pressure ridges (needs a vertex lift channel: aIce is full), fleet ice grip
+    (FleetVehicle frictionSlip ignores the surface), the pond spawnable's basin (a dark disc: the ice is opaque, so
+    nothing shows yet; through the pond = onto the ground ~0.6 m below), F11 voicing of `thinice.*`.
 - **T6-N06 Pinball Valley** `src/features/pinball/` (feature `pinball`, slot postCamera order 9, `ctx.features.pinball` =
   IPinball, events `pinball.flip|bumper|jackpot|drain|tilt`, config `CONFIG.features.pinball`, command `pinball …`,
   agent state `pinball`, Codex T6-N06, place `pinball` (site), spawnable `pinball.table`, playable `pinball.car`

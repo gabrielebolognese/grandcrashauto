@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 905 · 2026-12-17
+Endpoint version: 906 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11929,6 +11929,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v906 · 2026-12-17:** Thin Ice compiles its hut / pole shaders behind the loading bar and only scans for shores on phones (the FREEZE ❄️ button), so the first freeze no longer stutters.
 
 - **v905 · 2026-12-17:** New warships: the Tempest dreadnought (270 m, nine 40 cm guns) and Corsair cruisers. Board one (ship dreadnought), J / left mouse fires a rippling broadside, hold I / right mouse for the range finder; the shell cam rides the round. Try: battleline, bombard, squadron 3 hostile, salvo fleet downtown.
 
