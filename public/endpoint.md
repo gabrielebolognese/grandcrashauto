@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 667 · 2026-12-17
+Endpoint version: 668 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8917,6 +8917,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v668 · 2026-12-17:** Planned: a giant Hand of God that grabs and throws buses and jets, a hold-to-Rewind that runs the live world backwards, and a Storyboard trailer maker.
 
 - **v667 · 2026-12-17:** Gas pipelines and town mains are now laid only within ~7 km of the camera and freed past 9 km (re-laid when you return), so hour-long flights no longer grow memory. Try: fly a jumbo along a highway, pipelines and storage spheres keep appearing ahead.
 
