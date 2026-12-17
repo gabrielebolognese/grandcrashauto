@@ -4,6 +4,7 @@ import { cfg, getNode, isMinor, nodeFrame, otherEnd, presentIncident } from './l
 import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, halfPavedMax, laneStart, type EdgeRoute } from './route';
 import { len2 } from '../../core/math';
 import { TOWN_HOOK } from './townHook';
+import { TOLL_HOOK } from './tollHook';
 import { H, waterLevelAt } from './terrainSample';
 
 /**
@@ -225,6 +226,13 @@ export function* placeFeaturesGen(r: EdgeRoute, rng: Rng): Generator<void, Featu
   };
   const occupy = (s0: number, s1: number) => busy.push([Math.min(s0, s1), Math.max(s0, s1)]);
   const grade = (s: number) => (yAt(r, s + 6) - yAt(r, s - 6)) / 12;
+  // T5-N08: a Gridlock Gate toll plaza claims its window first (computed from the route alone, memoized on it)
+  try {
+    const tw = TOLL_HOOK.window?.(r) ?? null;
+    if (tw) occupy(tw[0] - 60, tw[1] + 60);
+  } catch {
+    /* no plaza */
+  }
 
   // ── mega jumps ──
   const g = Math.abs(CONFIG.physics.gravity);

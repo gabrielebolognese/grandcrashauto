@@ -17,4 +17,7 @@ export interface TollCut {
 export const TOLL_HOOK: {
   /** The two cut stations of a routed highway edge's toll plaza (window start / end), [] when it has none. */
   cuts: ((r: EdgeRoute) => TollCut[]) | null;
-} = { cuts: null };
+  /** The plaza window [s0, s1] of a highway route (computed BEFORE its roadside features: rest stops, jumps and
+   *  kickers keep off it), or null. */
+  window: ((r: EdgeRoute) => [number, number] | null) | null;
+} = { cuts: null, window: null };

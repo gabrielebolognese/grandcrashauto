@@ -151,6 +151,8 @@ export class Plaza {
   private partRest: THREE.Matrix4[] = [];
   private partsDirty = false;
   folding = false;
+  /** seconds of smoke over the canopy (burning tankers): the LED signals flicker */
+  smoke = 0;
   private foldQueue: { p: number; t: number }[] = [];
   // tower + footbridge
   private storeyPart: number[] = [];
@@ -390,9 +392,12 @@ export class Plaza {
         tollPointAt(this.r, sa, 0, _p2);
         const dx = σ * _p2.tz, dz = -σ * _p2.tx;
         this.armYaw[b] = Math.atan2(-dz, dx);
-        this.armS[b] = sa;
-        this.armLo[b] = σ > 0 ? lo : -li;
-        this.armHi[b] = σ > 0 ? li : -lo;
+        // the crossing test runs in the gate's tangent frame (exact on a curve): project the hinge into it
+        const hs = g.bc + hinge.x * this.tx + hinge.z * this.tz, hl = hinge.x * -this.tz + hinge.z * this.tx;
+        const reach = this.armReach[b];
+        this.armS[b] = hs;
+        this.armLo[b] = σ > 0 ? hl - reach : hl;
+        this.armHi[b] = σ > 0 ? hl : hl + reach;
         this.armMatrix(b);
         arms.setMatrixAt(b, _m);
       }
@@ -736,7 +741,7 @@ export class Plaza {
         onRestore: () => this.restoreBooth(bb),
       });
       // arm (hp 25): blasts snap them too
-      this.loc(this.armS[b], σ * (g.isl[q] - g.islW[q] / 2 - this.armReach[b] / 2), 1.05, _v);
+      this.loc(g.bc + σ * ARM_DS, σ * (g.isl[q] - g.islW[q] / 2 - this.armReach[b] / 2), 1.05, _v);
       toScene(_v);
       this.hArm[b] = D.register({
         kind: 'prop', material: 'metal', center: _v, radius: this.armReach[b] / 2, hp: 25, noTarget: true,
@@ -1003,7 +1008,8 @@ export class Plaza {
     }
     // LEDs: flicker while the canopy is broken / smoke
     let ledDirty = false;
-    const broken = this.folding || this.stats.columns > 0;
+    const broken = this.folding || this.stats.columns > 0 || this.smoke > 0;
+    if (this.smoke > 0) this.smoke -= rdt;
     for (let b = 0; b < NB * 2; b++) {
       const v = this.ledDead[b] ? 0 : this.ledBase[b] + (broken ? 4 : 0);
       if (this.ledState[b] !== v) {

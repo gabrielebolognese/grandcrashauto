@@ -1806,6 +1806,7 @@ export class ChunkBuilder {
     const r = this.r, g = this.out.main;
     for (const gt of r.features.gantries) {
       if (!this.ownsStation(gt.s)) continue;
+      if (tollRailGap(r, gt.s)) continue; // T5-N08: the toll plaza's LED signals replace it
       const side = gt.side;
       const s = gt.s;
       const [fx, fz] = this.tanS(s);

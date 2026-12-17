@@ -1115,13 +1115,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     POPUPS hooks), go / goFar (sliced main-thread `passCellGen` search ±37 km → teleport exact)), `playables.ts` (fleet
     defs `passbus` / `passlogger`, specials 'pass.bus' / 'pass.logs', registered in PassSystem.init).
 - **T5-N08 Gridlock Gate** (pure `src/highway/net/tollgate.ts` + `tollHook.ts`, feature `tollgate` in `src/features/tollgate/`, slot postVehicle order 11):
-  - `tollRoll(edge)` (hash < 0.22, or the guarantee edges `2,0>3,0` / `0,2>0,3`; never a works / mega / sky / causeway /
-    pass edge) → `tollOf(route)` (memo per route): best 1.4 km window (1 km guaranteed) of plain dry road, grade < 2 %,
-    curvature R > 2 km, clear of knots (1250) / exits / nodes, rest stops, jumps, kickers, gantries; pad corners within
-    26 m of the road (relief), no sea / lake / airport / home. Winner = farthest along the OUTBOUND side (out = the side
-    travelling away from home: longest jam). Stations: s0 = b0 − 300, booths [b0, b1] (120), s1 = b1 + 300; side σ=+1
-    tapers out over [s0, b0] and in over [b1, b1 + 180] (σ = −1 mirrored). Cross-section: K carriageway lanes keep their
-    lines (1.2 m islands on the lane lines = ETC booths), 24 − K fan lanes of 6 m (2 m islands) beyond; `half` ≈ 143 m.
+  - `tollRoll(edge)` (hash < 0.22, or a TOLL_GUARANTEE trunk edge: east row 0 / north column 0, cells 2–5; never a
+    works / mega / sky / causeway / pass edge) → `tollOf(route)` (memo per route): best 680 m (640 guaranteed) run of
+    plain dry road, grade ≤ 6 %, curvature R ≥ 450 (everything follows the route by station / lateral, so curves are
+    fine), clear of knots (1250) / exits / nodes; pad corners within 40 m of the road (relief), no sea / lake / airport /
+    home. Winner = farthest along the OUTBOUND side (out = the side travelling away from home: longest jam).
+    Stations: s0 = b0 − 260, booths [b0, b1] (120), s1 = b1 + 260; σ=+1 tapers out over [s0, b0], in over [b1, b1 +
+    170] (σ = −1 mirrored). Cross-section: K carriageway lanes keep their lines (1.2 m islands on the lane lines = ETC
+    booths), 24 − K fan lanes of 6 m (2 m islands) beyond; `half` ≈ 143 m. The window is computed BEFORE the roadside
+    features (`TOLL_HOOK.window` in features.ts occupies [s0 − 60, s1 + 60]: rest stops / megas / kickers keep off;
+    worker routes cloned to the main thread recompute the same window). Sign gantries in the window are dropped
+    (chunkBuild). Probe `.smoke/r01b/toll.ts` (bundle with build.mjs): 5 gates within 24 km of home (east trunk
+    4,0>5,0 at (18973, 1237), 5,0>6,0 at (22532, 948)); the strict spec rule (1.4 km, 2 %, R 2 km) found 0.
   - Hooks (all pure, every thread): `TOLL_HOOK.cuts` (tollHook.ts, set by tollgate.ts) appends two cuts
     `toll:<id>:a|b` to `knotCutsOf` → Highways nav pieces + R04 Lanes pieces (junctions `ktoll:<id>:a|b`; the piece
     between them = ETC at 40 km/h, Lanes.addCutRoute hook); net.ts imports tollgate.ts; corridors.ts →

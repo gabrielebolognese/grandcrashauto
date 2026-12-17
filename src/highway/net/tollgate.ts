@@ -31,16 +31,18 @@ export const TOLL = {
   on: true as boolean,
   chance: 0.22,
   /** route length an edge needs (m) */
-  minLen: 3000,
-  /** straight, flat stretch the plaza sits in the middle of (m); guarantee edges accept `straightMin` */
-  straight: 1400,
-  straightMin: 1000,
-  maxGrade: 0.02,
-  minRadius: 2000,
+  minLen: 2600,
+  /** stretch of plain road the plaza sits in the middle of (m); guarantee edges accept `straightMin`. Everything
+   *  follows the route by station / lateral, so a gentle curve is fine: R ≥ minRadius keeps the inner side of a
+   *  143 m-wide fan sane (probe: ~60 % of the highway edges near home have such a run, ~0 % a 1.4 km 2 % straight). */
+  straight: 680,
+  straightMin: 640,
+  maxGrade: 0.06,
+  minRadius: 450,
   /** stations: taper out, booth zone, taper in (m) */
-  tapOut: 300,
+  tapOut: 260,
   booth: 120,
-  tapIn: 180,
+  tapIn: 170,
   /** booth lanes per side (carriageway lanes included) */
   booths: 24,
   /** fan booth lane pitch (m) and island widths */
@@ -54,7 +56,7 @@ export const TOLL = {
   nodeClear: 600,
   exitClear: 700,
   /** relief allowed between the road and the pad corners (m) */
-  relief: 26,
+  relief: 40,
   /** holiday jam length behind the plaza (m, clamped to the route) */
   jam: 4000,
   /** tower beyond the outer apron (m) */
@@ -106,12 +108,16 @@ export interface TollGate {
   maxZ: number;
 }
 
+/** Rejection counters (debug / tuning, per thread). */
+export const tollStats = { built: 0, short: 0, clear: 0, window: 0, pad: 0, ok: 0, bad: { kind: 0, grade: 0, curve: 0, busy: 0, cand: 0 } };
+
 const memo = new WeakMap<EdgeRoute, TollGate | null>();
 const byKey = new Map<string, TollGate>();
 onSeedChange(() => byKey.clear());
 
-/** Guarantee edges: the east trunk (row 0) i = 2 → 3 and the north trunk (column 0) j = 2 → 3. */
-export const TOLL_GUARANTEE = ['2,0>3,0', '0,2>0,3'];
+/** Guarantee edges: the east trunk (row 0) and the north trunk (column 0), lattice cells 2 … 5 out (≥ ~8 km from
+ *  home): every one tries for a plaza (no hash roll, relaxed window rules), so the trunks get one or more. */
+export const TOLL_GUARANTEE = ['2,0>3,0', '3,0>4,0', '4,0>5,0', '5,0>6,0', '0,2>0,3', '0,3>0,4', '0,4>0,5', '0,5>0,6'];
 
 /** Seeded toll roll of a lattice highway edge (cheap: no route needed). */
 export function tollRoll(e: EdgeRef): boolean {
@@ -187,6 +193,11 @@ function tollCuts(r: EdgeRoute): TollCut[] {
   ];
 }
 TOLL_HOOK.cuts = tollCuts;
+TOLL_HOOK.window = (r) => {
+  if (!TOLL.on || isMinor(r.cls) || !tollRoll(r.desc.ref)) return null;
+  const g = tollOf(r);
+  return g ? [g.s0, g.s1] : null;
+};
 
 // ───────────────────────────── route sampling ─────────────────────────────
 export interface TollPt {
@@ -235,35 +246,51 @@ function build(r: EdgeRoute): TollGate | null {
   const e = r.desc.ref;
   if (!tollRoll(e)) return null;
   const guaranteed = TOLL_GUARANTEE.includes(e.key);
-  if (r.L < (guaranteed ? 2200 : TOLL.minLen) || r.lanes < 2) return null;
+  tollStats.built++;
+  if (r.L < (guaranteed ? 2200 : TOLL.minLen) || r.lanes < 2) {
+    tollStats.short++;
+    return null;
+  }
   const T = TOLL;
   const Ls = guaranteed ? T.straightMin : T.straight;
   const win = T.tapOut * 2 + T.booth; // s0 .. s1
   const sA = Math.max(clearAt(r, true), 200), sB = r.L - Math.max(clearAt(r, false), 200);
-  if (sB - sA < Math.max(Ls, win + 200)) return null;
+  if (sB - sA < Math.max(Ls, win + 20)) {
+    tollStats.clear++;
+    return null;
+  }
   const n = r.n, ds = r.ds;
   // per-sample ok flags: plain dry road, flat, gently curved
   const bad = new Uint8Array(n + 1);
-  const maxK = 1 / (guaranteed ? T.minRadius * 0.6 : T.minRadius);
+  const maxK = 1 / (guaranteed ? T.minRadius * 0.8 : T.minRadius);
   const look = Math.max(1, Math.round(30 / ds));
   for (let i = 0; i <= n; i++) {
-    if (r.kind[i] !== K_ROAD || r.wl[i] === r.wl[i]) bad[i] = 1;
-    else if (i < n && Math.abs(r.y[i + 1] - r.y[i]) / ds > T.maxGrade * (guaranteed ? 1.6 : 1)) bad[i] = 1;
+    if (r.kind[i] !== K_ROAD || r.wl[i] === r.wl[i]) {
+      bad[i] = 1;
+      tollStats.bad.kind++;
+    } else if (i < n && Math.abs(r.y[i + 1] - r.y[i]) / ds > T.maxGrade * (guaranteed ? 1.3 : 1)) {
+      bad[i] = 1;
+      tollStats.bad.grade++;
+    }
     else if (i >= look && i + look <= n) {
       const a0 = Math.atan2(r.tx[i - look], r.tz[i - look]), a1 = Math.atan2(r.tx[i + look], r.tz[i + look]);
       let da = a1 - a0;
       while (da > Math.PI) da -= 2 * Math.PI;
       while (da < -Math.PI) da += 2 * Math.PI;
-      if (Math.abs(da) / (2 * look * ds) > maxK) bad[i] = 1;
+      if (Math.abs(da) / (2 * look * ds) > maxK) {
+        bad[i] = 1;
+        tollStats.bad.curve++;
+      }
     }
   }
   // features on the route (rest stops, jumps, kickers, gantries) keep their own stretch
   const busy: number[] = [];
   const F = r.features;
-  for (const x of F.rest) busy.push(x.s0 - 120, x.s1 + 120);
-  for (const x of F.megas) busy.push(Math.min(x.sA, x.sEnd) - 150, Math.max(x.sA, x.sEnd) + 150);
-  for (const x of F.kickers) busy.push(x.s - 150, x.s + x.len + x.range + 150);
-  for (const x of F.gantries) busy.push(x.s - 80, x.s + 80);
+  for (const x of F.rest) busy.push(x.s0 - 30, x.s1 + 30);
+  for (const x of F.megas) busy.push(Math.min(x.sA, x.sEnd) - 100, Math.max(x.sA, x.sEnd) + 100);
+  // (a kicker may launch you INTO the plaza: only the ramp itself keeps clear; sign gantries are dropped over the
+  // plaza window by chunkBuild instead)
+  for (const x of F.kickers) busy.push(Math.min(x.s, x.s + x.side * x.len) - 30, Math.max(x.s, x.s + x.side * x.len) + 30);
   // prefix sums of bad samples
   const pre = new Int32Array(n + 2);
   for (let i = 0; i <= n; i++) pre[i + 1] = pre[i] + bad[i];
@@ -271,12 +298,16 @@ function build(r: EdgeRoute): TollGate | null {
   const A = r.desc.a, B = r.desc.b;
   const out = B.x * B.x + B.z * B.z >= A.x * A.x + A.z * A.z ? 1 : -1;
   let best = NaN, bestScore = -Infinity;
-  for (let c = sA + Ls / 2; c <= sB - Ls / 2; c += 40) {
+  for (let c = sA + Ls / 2; c <= sB - Ls / 2; c += 20) {
+    tollStats.bad.cand++;
     const i0 = Math.floor((c - Ls / 2) / ds), i1 = Math.min(n, Math.ceil((c + Ls / 2) / ds));
     if (pre[i1 + 1] - pre[i0] > 0) continue;
     let clash = false;
     for (let q = 0; q < busy.length; q += 2) if (busy[q] < c + Ls / 2 && busy[q + 1] > c - Ls / 2) clash = true;
-    if (clash) continue;
+    if (clash) {
+      tollStats.bad.busy++;
+      continue;
+    }
     // the jam side's run-up (the longest jam behind the gate), mild preference for the middle
     const runUp = out > 0 ? c : r.L - c;
     const score = runUp - Math.abs(c - r.L / 2) * 0.15;
@@ -285,7 +316,10 @@ function build(r: EdgeRoute): TollGate | null {
       best = c;
     }
   }
-  if (best !== best) return null;
+  if (best !== best) {
+    tollStats.window++;
+    return null;
+  }
   const bc = best;
   const b0 = bc - T.booth / 2, b1 = bc + T.booth / 2;
   const s0 = b0 - T.tapOut, s1 = b1 + T.tapOut;
@@ -318,8 +352,10 @@ function build(r: EdgeRoute): TollGate | null {
     for (const l of [-(half + 20), 0, half + 20, towerSide * (towerL + 20)]) {
       tollPointAt(r, s, l, _p);
       const x = _p.x, z = _p.z;
-      if (seaDist(x, z) < 160 || lakeAt(x, z) === lakeAt(x, z) || insideAirportPad(x, z, 120) || nearHome(x, z, 700)) return null;
-      if (Math.abs(H(x, z) - _p.y) > relief) return null;
+      if (seaDist(x, z) < 160 || lakeAt(x, z) === lakeAt(x, z) || insideAirportPad(x, z, 120) || nearHome(x, z, 700) || Math.abs(H(x, z) - _p.y) > relief) {
+        tollStats.pad++;
+        return null;
+      }
     }
   }
   // booth kinds (seeded): carriageway lanes ETC; fan lanes outbound mostly cash, inbound mostly ETC, a few closed
@@ -353,6 +389,7 @@ function build(r: EdgeRoute): TollGate | null {
     if (_p.z > maxZ) maxZ = _p.z;
   };
   for (const s of [s0, bc, s1]) for (const l of [-(half + 10), half + 10, towerSide * (towerL + 30)]) grow(s, l);
+  tollStats.ok++;
   const id = `t${(kh >>> 0).toString(36)}`;
   const dest = out > 0 ? B : A;
   const nm = `${NAMES[hash32(seed, kh, 9) % NAMES.length]} · ${(dest.name || 'Highway').replace(/ Junction$/, '')}`;

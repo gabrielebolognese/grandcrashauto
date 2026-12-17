@@ -51,6 +51,9 @@ export class Jam {
   private nSlots = 0;
   private promoted: Int32Array = new Int32Array(0);
   private pSeed: Float32Array = new Float32Array(0);
+  /** ABSOLUTE spawn point of each promoted car */
+  private spX: Float64Array = new Float64Array(0);
+  private spZ: Float64Array = new Float64Array(0);
   private gone: Uint8Array = new Uint8Array(0);
   private slotDirty = false;
   private σ: number;
@@ -113,6 +116,8 @@ export class Jam {
     this.slot = new Float32Array(n * 4);
     this.promoted = new Int32Array(n).fill(-1);
     this.pSeed = new Float32Array(n);
+    this.spX = new Float64Array(n);
+    this.spZ = new Float64Array(n);
     this.gone = new Uint8Array(n);
     const geo = this.kit.car.clone();
     const attr = new THREE.InstancedBufferAttribute(this.slot, 4);
@@ -317,10 +322,20 @@ export class Jam {
           if (!this.gone[i]) this.setHidden(i, false);
           continue;
         }
-        if (!alive && !want) {
+        if (!alive) {
+          // despawned / removed by R04: refilled (or shown dormant again when you are away)
           this.promoted[i] = -1;
-          this.setHidden(i, false);
+          if (!want) this.setHidden(i, false);
           continue;
+        }
+        // crawled on toward the booths: the slot is free again (a new car fills it: the queue keeps coming)
+        if (alive) {
+          const ex = sim.x[pi] - this.spX[i], ez = sim.z[pi] - this.spZ[i];
+          if (ex * ex + ez * ez > 40 * 40) {
+            sim.flags[pi] &= ~F_SCRIPTED;
+            this.promoted[i] = -1;
+            continue;
+          }
         }
         promoted++;
         continue;
@@ -348,6 +363,8 @@ export class Jam {
       if (ci >= 0) {
         this.promoted[i] = ci;
         this.pSeed[i] = sim.seed[ci];
+        this.spX[i] = sim.x[ci];
+        this.spZ[i] = sim.z[ci];
         sim.crawlT[ci] = 900;
         sim.flags[ci] |= F_SCRIPTED;
         promoted++;

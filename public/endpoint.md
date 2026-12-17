@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1141 · 2026-12-17
+Endpoint version: 1142 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10280,8 +10280,9 @@ Filmable scenes:
 
 ### T5-N08 · Gridlock Gate (48-booth toll plazas, a 4 km holiday jam, the tanker queue, the folding canopy, the receipt)
 
-**Mega toll plazas on the highways.** On long straight, flat highway edges (~1 in 5, plus one guaranteed on the east
-trunk ~8–12 km from the city and one on the north trunk) the road opens like a fan: the three lanes of each side keep
+**Mega toll plazas on the highways.** On highway edges with a long plain stretch (no bridge / tunnel, gentle curve and
+grade; ~1 in 5 edges, and every east / north trunk edge 8–24 km out tries for one: the east trunk has gates ~19 and
+~22.5 km from the city) the road opens like a fan: the three lanes of each side keep
 going through slim **ETC booths** (green arrows, 40 km/h), and beside them the pavement widens over 300 m into 21 more
 **booth lanes** per side (48 booths in all, cream cabins with coral roof bands on kerbed islands), then funnels back
 over 180 m. A **wave-shaped white canopy** (~300 m across, 16–21 m high, 12 lines of 3 columns, glowing light strips
@@ -10291,7 +10292,7 @@ A 7-storey **toll tower** with a glass top floor and a staff car park stands bes
 car 4–9 s, then the arm goes up. R04 traffic really fans out into the booth lanes and merges back.
 
 **The holiday jam.** It is the first day of the holidays: the OUTBOUND side (away from the city) is a carpet of
-stopped cars up to **4 km** behind the gate (~1,000 cars: sedans, hatches, SUVs, vans, roof boxes) breathing in
+stopped cars up to **4 km** behind the gate (clamped to the highway edge: usually 1.5–2.5 km; ≤ 1,000 cars: sedans, hatches, SUVs, vans, roof boxes) breathing in
 stop-and-go waves that run back up the queue (brake lights pulse at night). Near you they are real traffic cars
 (crash into them, they crumple, burn, fly); beyond, a GPU-animated jam. The inbound side is empty and fast. A queue of
 **12 fuel tankers** waits in the outermost booth lane. People stand on the hard shoulder out of their cars; pass them
@@ -14866,6 +14867,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1142 · 2026-12-17:** Toll gates now actually appear on the highways (two on the east trunk ~19 and ~22 km out, more on other long stretches); the jam head keeps refilling and the LED signals flicker while the tankers burn. Try: toll go plaza.
 
 - **v1141 · 2026-12-17:** Ordered cars on the war table (End) now steer with the fleet's own driveTo: they re-aim every physics step, slow into sharp turns and back out when stuck on their way to the target.
 

@@ -34,6 +34,8 @@ export interface TollRec {
   busy: boolean;
   near: boolean;
   counts: Partial<Record<ReceiptKind, number>>;
+  /** items counted on the current receipt */
+  items: number;
   inside: boolean;
   stopT: number;
   /** car seeds already counted on this receipt */
@@ -165,6 +167,8 @@ export class TollSystem implements FeatureSystem {
       try {
         r.plaza.update(dt, rdt);
         r.jam?.update(dt, rdt, _pl, nearGate);
+        const tk = r.jam?.tankers;
+        if (tk) for (let k = 0; k < tk.length; k++) if (tk[k].cooking && !tk[k].counted) r.plaza.smoke = 20;
       } catch (err) {
         reportError('[tollgate] plaza update failed', err);
       }
@@ -261,7 +265,7 @@ export class TollSystem implements FeatureSystem {
   }
 
   private addRec(g: TollGate, r: EdgeRoute): void {
-    const rec: TollRec = { g, r, dist: Infinity, plaza: null, jam: null, busy: false, near: false, counts: {}, inside: false, stopT: 0, carSeen: new Set() };
+    const rec: TollRec = { g, r, dist: Infinity, plaza: null, jam: null, busy: false, near: false, counts: {}, items: 0, inside: false, stopT: 0, carSeen: new Set() };
     this.recs.set(g.id, rec);
     this.list = [...this.recs.values()];
   }
@@ -369,6 +373,7 @@ export class TollSystem implements FeatureSystem {
   // ───────────────────────────── receipt ─────────────────────────────
   private count(r: TollRec, k: ReceiptKind, n: number, _at: THREE.Vector3): void {
     r.counts[k] = (r.counts[k] ?? 0) + n;
+    r.items += n;
     if (k === 'arm') {
       this.chipArms = r.counts.arm ?? 0;
       this.chip?.setLabel(`ARMS ${this.chipArms}`);
@@ -431,7 +436,7 @@ export class TollSystem implements FeatureSystem {
     const halfWin = (g.s1 - g.s0) / 2;
     const inside = Math.abs(s) < halfWin + 40 && Math.abs(l) < g.half + 60;
     const out = Math.abs(s) > halfWin + TOLLCFG.receiptLeave || Math.abs(l) > g.half + TOLLCFG.receiptLeave;
-    const any = Object.values(r.counts).some((v) => (v ?? 0) > 0);
+    const any = r.items > 0;
     if (inside) {
       r.inside = true;
       r.stopT = _pl.speed < 1 ? r.stopT + rdt : 0;
@@ -453,6 +458,7 @@ export class TollSystem implements FeatureSystem {
     });
     this.stats.best = Math.max(this.stats.best, total);
     r.counts = {};
+    r.items = 0;
     r.carSeen.clear();
     r.stopT = -1e9;
     this.chipT = 0;
@@ -585,6 +591,7 @@ export class TollSystem implements FeatureSystem {
         bd = d;
         best = r;
       }
+      if (best) break; // (each cold route costs 15–150 ms on this thread: the first trunk gate will do)
     }
     if (!best) return 'error: no toll gate found on the trunk highways (try driving the east trunk: they sit on long straights)';
     return this.go(best, what);
@@ -658,6 +665,7 @@ export class TollSystem implements FeatureSystem {
     r.plaza?.restore();
     r.jam?.reset();
     r.counts = {};
+    r.items = 0;
     r.carSeen.clear();
     r.inside = false;
   }
