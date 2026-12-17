@@ -394,6 +394,8 @@ export class GasSystem implements FeatureSystem, GasApi {
             this.hwJob = false;
             return true;
           }
+          // ASK-T1-mxr2b6oo: an arrival is streaming / just revealed: the window waits (the slice stays queued)
+          if (ctx.streaming?.quiet) return false;
           this.hw.step();
           return false;
         } catch (err) {

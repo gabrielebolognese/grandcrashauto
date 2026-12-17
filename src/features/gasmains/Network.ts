@@ -1,6 +1,8 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import type { GameContext } from '../../game/contracts';
+import { newInfo, sampleTerrain } from '../../terrain/gen/height';
+import { newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
 import type { BuildingLot, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../../world/types';
 import { GAS } from './config';
 
@@ -642,22 +644,37 @@ export class HighwayIngest {
       || (ax > a.minX - m && ax < a.maxX + m && az > a.minZ - m && az < a.maxZ + m);
   }
 
-  private ground(ax: number, az: number): number {
-    const o = this.ctx.origin.offset;
+  // ASK-T1-mxr2b6oo (Z09-e hitch): the pipeline survey spans a 7 km window; world.groundHeightAt there builds cold
+  // highway corridor cells on the main thread (180–950 ms per teleport hop) and thrashes the terrain's corridor cache
+  // (it prunes around the QUERY point = evicts the player's own cells). The pure generator + this edge's own carve
+  // profile (the corridor carve formula: formation, fill 0.62 / cut 1.05 slopes) is microseconds and seed-stable.
+  private readonly tInfo = newInfo();
+  private readonly wInfo = newWaterInfo();
+  private wetMemo = false;
+
+  /**
+   * Ground (ABSOLUTE) at a point `edge` m beyond the paved edge of a road whose surface is at `roadY` there. Sets
+   * `wetMemo` (deep water at that point). City / airport flat zones ask the world (cheap: no corridors there).
+   */
+  private ground(ax: number, az: number, roadY: number, edge: number): number {
+    this.wetMemo = false;
     try {
-      const h = this.ctx.world.groundHeightAt(ax - o.x, az - o.z);
-      return Number.isFinite(h) ? h : NaN;
+      if (this.inFlat(ax, az)) {
+        const o = this.ctx.origin.offset;
+        const h = this.ctx.world.groundHeightAt(ax - o.x, az - o.z);
+        return Number.isFinite(h) ? h : NaN;
+      }
+      const n = sampleTerrain(ax, az, this.tInfo);
+      if (!Number.isFinite(n)) return NaN;
+      const W = waterInfoAbs(ax, az, this.wInfo, CONFIG.game.seed, n);
+      this.wetMemo = W.kind !== 'none' && W.level - n > 1;
+      if (!Number.isFinite(roadY)) return n;
+      const w = Math.max(0, edge - 1.4);
+      const base = roadY - 0.22;
+      const lo = base - w * 0.62, hi = base + w * 1.05;
+      return n < lo ? lo : n > hi ? hi : n;
     } catch {
       return NaN;
-    }
-  }
-
-  private wet(ax: number, az: number): boolean {
-    const o = this.ctx.origin.offset;
-    try {
-      return this.ctx.world.isDeepWater(ax - o.x, az - o.z);
-    } catch {
-      return false;
     }
   }
 
@@ -682,12 +699,13 @@ export class HighwayIngest {
       const s = (k / n) * p.L;
       const a = sample(p, s);
       const x = a.x - a.tz * off, z = a.z + a.tx * off;
-      const gy = this.ground(x, z);
+      const gy = this.ground(x, z, a.y, off - e.width * 0.5);
+      const wet = this.wetMemo;
       const i = net.add(K_PIPE, NET_PIPE, x, (Number.isFinite(gy) ? gy : a.y) + GAS.pipeHeight, z);
       out.push(i);
       net.aux[i] = Number.isFinite(gy) ? gy : a.y;
       net.yaw[i] = Math.atan2(a.tx, a.tz);
-      const hidden = !Number.isFinite(gy) || this.inFlat(x, z) || this.wet(x, z) || Math.abs(gy - a.y) > 14;
+      const hidden = !Number.isFinite(gy) || this.inFlat(x, z) || wet || Math.abs(gy - a.y) > 14;
       if (hidden) net.state[i] = S_HIDDEN;
       net.link(prev, i);
       if (!hidden && prevVis >= 0 && prevVis === prev && Math.abs(gy - prevGy) < 9) net.next[prevVis] = i;
@@ -711,8 +729,8 @@ export class HighwayIngest {
         const along = (q - (nS - 1) / 2) * 36;
         const side = off + 34 + R;
         const x = a.x - a.tz * side + a.tx * along, z = a.z + a.tx * side + a.tz * along;
-        const gy = this.ground(x, z);
-        if (!Number.isFinite(gy) || this.wet(x, z) || this.inFlat(x, z)) continue;
+        const gy = this.ground(x, z, a.y, side - e.width * 0.5);
+        if (!Number.isFinite(gy) || this.wetMemo || this.inFlat(x, z)) continue;
         const i = net.add(K_STATION, NET_PIPE, x, gy + R * 1.4, z);
         out.push(i);
         net.aux[i] = R;

@@ -401,7 +401,8 @@ export class Viaducts {
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
-  update(dt: number, focus: THREE.Vector3): void {
+  /** quiet (Z09-e): an arrival streams / was just revealed: no new D03 registration this tick. */
+  update(dt: number, focus: THREE.Vector3, quiet = false): void {
     const off = this.ctx.origin.offset;
     this.group.position.set(-off.x, 0, -off.z);
     // pending pier breaks (`train viaduct`)
@@ -414,7 +415,7 @@ export class Viaducts {
     }
     // 1 Hz: register the chunks near the focus with D03, let far intact ones go
     this.regT -= dt;
-    if (this.regT <= 0 && this.ctx.collapse) {
+    if (this.regT <= 0 && this.ctx.collapse && !quiet) {
       this.regT = 1;
       let reg = this.registered;
       let added = false;

@@ -1235,3 +1235,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Side effect: profiles ignore highway corridor carving (rails ride the natural ground there). Adding a surveyed line
   is staged (`addLineStep`: Track → TrackMesh → viaducts → crossings, one task call each; `ensureLines` finishes a
   half-added line). Kaiju / UFO `nearestCity` were already switched to `registry.placesCached` by T1.
+- ASK-T1-mxr2b6oo (Z09-e teleport hitches, gasmains 180–950 ms / rails 222 ms after arrivals):
+  - gasmains `HighwayIngest.ground(ax, az, roadY, edge)` no longer calls `world.groundHeightAt/isDeepWater` for the 7 km
+    pipeline window (cold corridor cells + it pruned the terrain's corridor cache around the QUERY point = evicted the
+    player's cells). It samples the pure generator (`sampleTerrain` + `waterInfoAbs`, wet = depth > 1 m) and clamps
+    with the edge's own carve profile (formation 1.4 m, fill 0.62 / cut 1.05 from carve.ts, base = road y − 0.22).
+    Other roads' corridors are ignored (small error at interchanges; deep cuts / fills still hide via |gy − roadY| > 14).
+    Flat zones still ask the world. The highway-window task waits (`return false`) while `ctx.streaming?.quiet`.
+  - rails: while `quiet`, the ambient spawn, bed hulls, D01 segment registration, viaduct D03 registration and the
+    level-crossing scan (`hw.roadHeightAt` = cold corridors) pause; after quiet they restart staggered (spawn 0, seg
+    0.2 s, bed 0.4 s). Crossing checks are capped at 1.5 ms per frame (was a fixed 24).

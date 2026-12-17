@@ -166,8 +166,11 @@ export class Crossings {
       } else this.winN = 0;
     }
     const ver = ((this.ctx.highways as unknown as { graphVersion?: number } | undefined)?.graphVersion ?? 0) + 1;
-    if (this.winN > 0) {
-      for (let k = 0; k < 24; k++) {
+    // ASK-T1-mxr2b6oo (Z09-e): roadHeightAt in a fresh region fetches cold highway corridors: wait while an arrival
+    // streams / was just revealed, then check against a 1.5 ms budget (was a fixed 24 per frame)
+    if (this.winN > 0 && !this.ctx.streaming?.quiet) {
+      const t0 = performance.now();
+      for (let k = 0; k < 24 && performance.now() - t0 < 1.5; k++) {
         this.cursor = (this.cursor + 1) % this.winN;
         const i = T.idx(this.winA + this.cursor);
         if (this.checked[i] === ver || this.ignored[i]) continue;

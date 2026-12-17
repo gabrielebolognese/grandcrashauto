@@ -85,6 +85,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   private earth = new Map<string, Earthworks>();
   private beds = new Map<Track, Bed>();
   private spawnT = 0;
+  private wasQuiet = false;
   private bodyT = 0;
   private bedT = 0;
   private segT = 0;
@@ -1276,9 +1277,20 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     const r = this.renderer;
     if (!r) return;
     const focus = this.focusAbs(_focus);
+    // ASK-T1-mxr2b6oo (Z09-e): first touch of a new region (ambient spawns, bed hulls, D01 segments, viaduct chains)
+    // waits while an arrival streams / was just revealed, then the passes run staggered over the next frames
+    const quiet = !!ctx.streaming?.quiet;
+    if (quiet) {
+      this.wasQuiet = true;
+    } else if (this.wasQuiet) {
+      this.wasQuiet = false;
+      this.spawnT = 0;
+      this.segT = 0.2;
+      this.bedT = 0.4;
+    }
     // 1 Hz: R01's lines (when it streams them), ambient trains, bodies near the focus, beds, rail segments
     this.spawnT -= dt;
-    if (this.spawnT <= 0) {
+    if (this.spawnT <= 0 && !quiet) {
       this.spawnT = 1;
       this.syncR01();
       this.ambient(focus);
@@ -1296,19 +1308,19 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
       }
     }
     this.bedT -= dt;
-    if (this.bedT <= 0) {
+    if (this.bedT <= 0 && !quiet) {
       this.bedT = 2;
       const near = this.nearestTrack(focus.x, focus.z);
       if (near && near.dist < 220) this.ensureBed(near.track, near.s, 120);
       this.trimBeds(focus);
     }
     this.segT -= dt;
-    if (this.segT <= 0) {
+    if (this.segT <= 0 && !quiet) {
       this.segT = 1;
       this.syncSegments(focus);
     }
     this.drawer?.update(dt);
-    this.viaducts?.update(dt, focus);
+    this.viaducts?.update(dt, focus, quiet);
     for (const c of this.crossings) c.update(dt, focus, this.trains);
     // render every train within range
     const off = ctx.origin.offset;

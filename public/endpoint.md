@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 883 · 2026-12-17
+Endpoint version: 884 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11720,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v884 · 2026-12-17:** Gas pipelines and railways no longer stall the frame after a long teleport: they wait for the new region to finish streaming, and pipeline ground is computed from the terrain generator. Try: teleport far away (god menu places) and watch the arrival stay smooth.
 
 - **v883 · 2026-12-17:** Evacuating now buzzes YOUR phone too: an EMERGENCY ALERT banner + alert tone (again 10 s before impact and at the all clear). exodus laststand now fills the street with a crowd that turns and films. Live traffic pauses while a jam stands.
 
