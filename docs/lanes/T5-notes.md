@@ -1231,3 +1231,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Left: ~75 % of what remains is raw terrain sampling (H / rawHeight / sampleBiome, T1/T3 code) for junctions,
     T-links (teeLinks scans every country cell within teeReach) and the routes that do meet the rect. Bench scripts:
     `.smoke/t5bench/` (run.mjs per-class detail, `MODE=plain`; ana2/ana3 = cpuprofile breakdowns; g.mjs = ENTRY env).
+- **ASK-T2 size ray hooks (T2-N10, 2026-12-17)**: `registerScalable` for city props / parked cars
+  (`src/world/props/scalable.ts`, id 'props', order 40) and R04 traffic (`src/features/traffic/scalable.ts`, id
+  'traffic', order 35). Props: `F.SIZED` (64) + `store.scale[i]` (absolute; `store.baseScale(i)` from the base matrix),
+  `PropPhysics.shapeAt(rec, f)` (colliders + offsets × f = scale/base, mass × f^2.2; `rec.colF`), applied on
+  `activate` when SIZED, back to ×1 on `release`; `settleItem` keeps SIZED items MOVED (render uses scale only for
+  moved items); `restoreItem` (respawn / resetAll) resets the scale. Props API: `sizeItemOf / itemScale /
+  setItemScale / itemBody / itemLabel / itemAlive`. Traffic: `sim.scale` (reset in spawn), `setKind` → halfL × scale
+  (lane gaps), `TrafficPhysics.shape()` × scale (every acquire: pooled shape is per car), `resize(i)` /
+  `bodyOfCar(i)`, render multiplies the rotation basis by scale (near / far / glow / beams). Frozen wrecks lose the
+  body → the ray lets go (scale kept: it comes back sized). Untested in a browser (user rule).

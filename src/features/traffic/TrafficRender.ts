@@ -507,6 +507,19 @@ export class TrafficRender {
         r6 = df + ce * sb;
         r10 = ca * cc;
       }
+      // T2-N10 size ray: the whole car × its scale about its ground point (near mesh, far silhouette, glow, beams)
+      const scl = sim.scale[i];
+      if (scl !== 1) {
+        r0 *= scl;
+        r1 *= scl;
+        r2 *= scl;
+        r4 *= scl;
+        r5 *= scl;
+        r6 *= scl;
+        r8 *= scl;
+        r9 *= scl;
+        r10 *= scl;
+      }
       const k = KINDS[sim.kind[i]];
       // state code
       const crushed = sim.crushed[i] !== 0;
@@ -611,7 +624,7 @@ export class TrafficRender {
       sc0.x = x;
       sc0.y = y + 1;
       sc0.z = z;
-      _sphere.radius = k.len * 0.55 + 1;
+      _sphere.radius = (k.len * 0.55 + 1) * scl;
       if (!_frustum.intersectsSphere(_sphere)) continue;
       const box = k.far !== 0;
       if (box ? nb >= this.maxFar : nc >= this.maxFar) continue;

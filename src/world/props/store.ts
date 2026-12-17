@@ -9,6 +9,7 @@ export const F = {
   GLASS: 8, // parked car windows shattered
   HIDDEN: 16, // thinned by density / unknown kind
   ACTIVE: 32, // has a physics record
+  SIZED: 64, // T2-N10 size ray: scale[i] ≠ its base (colliders follow it; restored with the item)
 } as const;
 
 /**
@@ -83,6 +84,12 @@ export class ItemStore {
     const q = ItemStore._q.setFromAxisAngle(ItemStore._y, yaw);
     q.toArray(this.quat, i * 4);
     ItemStore._m.compose(ItemStore._p.set(x, y, z), q, ItemStore._s.set(scale, scale, scale)).toArray(this.mat, i * 16);
+  }
+
+  /** The placement's own scale (from the base matrix). */
+  baseScale(i: number): number {
+    const m = this.mat, o = i * 16;
+    return Math.sqrt(m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2]) || 1;
   }
 
   /** Restore pos/quat to the base pose. */

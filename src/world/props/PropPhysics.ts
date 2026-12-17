@@ -22,6 +22,8 @@ interface Rec {
   awakeT: number;
   ai: number; // index in `active`
   carBodyKey: string;
+  /** T2-N10 size ray: the factor its colliders carry now (× the kind's dims; 1 = pool shape). */
+  colF: number;
 }
 
 export interface PhysHooks {
@@ -36,6 +38,10 @@ const _q = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _ev = new THREE.Vector3();
+/** T2-N10 size ray: Rapier setter scratch (read at once, never kept) */
+const _sv = { x: 0, y: 0, z: 0 };
+const _si = { x: 0, y: 0, z: 0 };
+const _sq = { x: 0, y: 0, z: 0, w: 1 };
 /** postStep's linvel target (Rapier getters without one allocate every call) */
 const _lv = new THREE.Vector3();
 
@@ -124,6 +130,7 @@ export class PropPhysics {
       body, cols, kind: def.id, item: -1, dynamic: !heavy, asleep: true,
       prev: new Float32Array(7), curr: new Float32Array(7), lv: new Float32Array(3), cool: 0, awakeT: 0, ai: -1,
       carBodyKey: this.poolKey(def),
+      colF: 1,
     };
     this.recs.push(rec);
     return rec;
@@ -179,6 +186,7 @@ export class PropPhysics {
     const tagKind = def.car ? 'parkedCar' : def.phys === 'heavy' ? 'staticProp' : 'prop';
     for (const c of rec.cols) physics.tag(c, { kind: tagKind, material: def.surface, id: i, data: { prop: def.event } });
     rec.item = i;
+    if (s.flags[i] & F.SIZED) this.shapeAt(rec, s.scale[i] / s.baseScale(i));
     rec.asleep = true;
     rec.cool = 0;
     rec.awakeT = 0;
@@ -204,6 +212,7 @@ export class PropPhysics {
       this.settleItem(i);
     }
     rec.body.setEnabled(false);
+    if (rec.colF !== 1) this.shapeAt(rec, 1); // the next item gets the pool shape
     if (def.phys === 'heavy' && rec.dynamic) {
       rec.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
       rec.dynamic = false;
@@ -240,6 +249,85 @@ export class PropPhysics {
     }
   }
 
+  // ───────────────────────────── T2-N10 size ray ─────────────────────────────
+  /** The item behind one of our colliders (its tag id, checked against the pooled record), else -1. */
+  itemOfCollider(handle: number): number {
+    const tag = this.ctx.physics.tagOf(handle);
+    const i = tag?.id;
+    if (typeof i !== 'number' || i < 0 || i >= this.store.n) return -1;
+    const ri = this.store.rec[i];
+    if (ri < 0) return -1;
+    const rec = this.recs[ri];
+    if (rec.item !== i) return -1;
+    for (const c of rec.cols) if (c.handle === handle) return i;
+    return -1;
+  }
+
+  /** Item i's body now (null = no record: released / parked). */
+  bodyOfItem(i: number): RAPIER.RigidBody | null {
+    const ri = i >= 0 && i < this.store.n ? this.store.rec[i] : -1;
+    if (ri < 0) return null;
+    const rec = this.recs[ri];
+    return rec.item === i ? rec.body : null;
+  }
+
+  /** Re-shape item i's colliders after store.scale[i] changed (the caller set it + F.SIZED). */
+  resizeItem(i: number): void {
+    const s = this.store;
+    const ri = s.rec[i];
+    if (ri < 0) return;
+    const rec = this.recs[ri];
+    if (rec.item !== i) return;
+    this.shapeAt(rec, s.scale[i] / s.baseScale(i));
+    if (rec.dynamic) {
+      rec.body.wakeUp();
+      rec.awakeT = 0;
+    }
+  }
+
+  /** Colliders at f × the kind's dims (offsets too), mass × f^2.2 (s³ wrecks the solver beside ordinary cars). */
+  private shapeAt(rec: Rec, f: number): void {
+    const def = kinds()[rec.kind];
+    if (!def) return;
+    const n = def.colliders.length;
+    const mk = f === 1 ? 1 : Math.pow(f, 2.2);
+    for (let k = 0; k < rec.cols.length && k < n; k++) {
+      const col = rec.cols[k];
+      const c = def.colliders[k];
+      try {
+        if (c.shape === 'box') {
+          _sv.x = c.hx * f;
+          _sv.y = c.hy * f;
+          _sv.z = c.hz * f;
+          col.setHalfExtents(_sv);
+        } else {
+          col.setHalfHeight(c.hy * f);
+          col.setRadius(c.hx * f);
+        }
+        _sv.x = c.cx * f;
+        _sv.y = c.cy * f;
+        _sv.z = c.cz * f;
+        col.setTranslationWrtParent(_sv);
+        if (def.car) {
+          const m = Math.max(2, def.mass * mk);
+          const w = c.hx * 2 * f, h = c.hy * 2 * f, l = c.hz * 2 * f;
+          _sv.x = 0;
+          _sv.y = -c.hy * 0.35 * f;
+          _sv.z = 0;
+          _si.x = (m * (h * h + l * l)) / 12;
+          _si.y = (m * (w * w + l * l)) / 12;
+          _si.z = (m * (w * w + h * h)) / 12;
+          col.setMassProperties(m, _sv, _si, _sq);
+        } else {
+          col.setMass(f === 1 ? def.mass / n : Math.max(0.5, (def.mass / n) * mk));
+        }
+      } catch {
+        /* a collider went away (pool dropped): the next activate rebuilds */
+      }
+    }
+    rec.colF = f;
+  }
+
   private readBody(rec: Rec): void {
     const s = this.store;
     const i = rec.item;
@@ -258,7 +346,7 @@ export class PropPhysics {
   private settleItem(i: number): void {
     const s = this.store;
     const [d, a] = s.displacement(i);
-    if (d < 0.03 && a < 0.04 && !(s.flags[i] & F.TOPPLED)) {
+    if (d < 0.03 && a < 0.04 && !(s.flags[i] & (F.TOPPLED | F.SIZED))) {
       s.restore(i);
       s.unmarkMoved(i);
       s.flags[i] &= ~F.DISTURBED;

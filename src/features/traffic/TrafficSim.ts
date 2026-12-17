@@ -117,6 +117,8 @@ export class TrafficSim {
   /** R04 crush (TrafficApi.crush): 1 = folded flat (drawn at 35 % height above the sills, glass out, tyres flat,
    *  lights off; a dead wreck that never blows up). The flags word is full, so it lives here; reset by alloc. */
   crushed: Uint8Array;
+  /** T2-N10 size ray (ASK-T2): the car's linear size (1 = its kind's). Box, render, halfL follow it; reset by spawn. */
+  scale: Float32Array;
 
   count = 0;
   private free: number[] = [];
@@ -237,6 +239,7 @@ export class TrafficSim {
     this.d2 = F32();
     this.halfL = F32();
     this.crushed = new Uint8Array(cap);
+    this.scale = new Float32Array(cap).fill(1);
     for (let i = cap - 1; i >= 0; i--) this.free.push(i);
     net.onRemoveRoad = (r) => this.onRoadRemoved(r);
   }
@@ -248,7 +251,7 @@ export class TrafficSim {
   /** Set car i's kind (and its half length). */
   setKind(i: number, kindIdx: number): void {
     this.kind[i] = kindIdx;
-    this.halfL[i] = KINDS[kindIdx].len * 0.5;
+    this.halfL[i] = KINDS[kindIdx].len * 0.5 * this.scale[i];
   }
 
   isAlive(i: number): boolean {
@@ -328,6 +331,7 @@ export class TrafficSim {
     const i = this.free.pop();
     if (i === undefined) return -1;
     this.flags[i] = F_ALIVE;
+    this.scale[i] = 1;
     this.setKind(i, kindIdx);
     const k = KINDS[kindIdx];
     const c = k.palette[Math.floor(Math.random() * k.palette.length)];

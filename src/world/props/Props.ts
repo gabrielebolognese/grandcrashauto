@@ -12,6 +12,7 @@ import { PROP_UNIFORMS, makeCarMaterial, makePropMaterial, sharedPropMaterial } 
 import { buildRegistry, carCollider, carLampsFor, disposeRegistry, kindByName, kinds, type KindDef, type VariantOut } from './registry';
 import { F, ItemStore } from './store';
 import { buildTestLayout } from './testLayout';
+import './scalable';
 import { len2 } from '../../core/math';
 import type { LampSink } from '../../game/contracts';
 
@@ -394,7 +395,8 @@ export class Props implements IProps {
     if (store.rec[i] >= 0) this.phys?.release(i, false);
     store.restore(i);
     store.unmarkMoved(i);
-    store.flags[i] &= ~(F.DISTURBED | F.TOPPLED | F.GLASS);
+    if (store.flags[i] & F.SIZED) store.scale[i] = store.baseScale(i); // T2-N10: back to its own size
+    store.flags[i] &= ~(F.DISTURBED | F.TOPPLED | F.GLASS | F.SIZED);
     const def = kinds()[store.kind[i]];
     if (def?.car) {
       store.inst[i * 4] = 0;
@@ -460,6 +462,48 @@ export class Props implements IProps {
   // T7 hook (X07-b): the gravity gun rips a sign / lamp / tree prop loose (fixed -> dynamic), then grabs it.
   topple(item: number, dir: THREE.Vector3, speed: number): boolean {
     return this.phys?.toppleItem(item, dir, speed) ?? false;
+  }
+
+  // ── T2-N10 size ray (ASK-T2): parked cars + props with a live body are scalable (src/world/props/scalable.ts) ──
+  /** The item behind a collider of ours (−1 = not a prop / parked car with a body). */
+  sizeItemOf(colliderHandle: number): number {
+    return this.phys && !this.phys.parked ? this.phys.itemOfCollider(colliderHandle) : -1;
+  }
+
+  /** Item i's absolute scale (its placement's own size = its base). */
+  itemScale(i: number): number {
+    return i >= 0 && i < this.store.n ? this.store.scale[i] : 1;
+  }
+
+  /** Re-size item i (absolute): drawn and collided at that size until it respawns at its spot. */
+  setItemScale(i: number, sc: number): boolean {
+    const { store, phys, render } = this;
+    if (!phys || i < 0 || i >= store.n || store.kind[i] < 0 || store.flags[i] & F.HIDDEN) return false;
+    store.scale[i] = Math.min(24, Math.max(0.05, sc));
+    store.flags[i] |= F.SIZED | F.DISTURBED;
+    store.markMoved(i);
+    store.awayT[i] = 0;
+    phys.resizeItem(i);
+    if (render) {
+      render.writeItem(i);
+      render.dirty = true;
+    }
+    return true;
+  }
+
+  /** Item i's body now (null once released / parked). */
+  itemBody(i: number): import('@dimforge/rapier3d-compat').RigidBody | null {
+    return this.phys?.bodyOfItem(i) ?? null;
+  }
+
+  /** 'car' for parked cars, else the prop's name. */
+  itemLabel(i: number): string {
+    const def = i >= 0 && i < this.store.n ? kinds()[this.store.kind[i]] : undefined;
+    return !def ? 'prop' : def.car ? 'car' : def.name;
+  }
+
+  itemAlive(i: number): boolean {
+    return i >= 0 && i < this.store.n && this.store.kind[i] >= 0 && !(this.store.flags[i] & F.HIDDEN);
   }
 
   isDisturbed(propIndex: number): boolean {

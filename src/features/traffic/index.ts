@@ -7,6 +7,7 @@ import {
 import { CARS_DOC, CONVOY_DOC, JAM_DOC, PILEUP_DOC, runCars, runConvoy, runJam, runPileup } from './commands';
 import { DENSITIES, TRAFFIC, type TrafficDensity } from './config';
 import { TrafficSystem, type TrafficApi } from './TrafficSystem';
+import './scalable';
 
 /**
  * R04 · Dense traffic. City streets and highways full of cars, vans, buses, semis, tankers and car carriers;

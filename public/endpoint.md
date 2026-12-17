@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 895 · 2026-12-17
+Endpoint version: 896 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11779,6 +11779,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v896 · 2026-12-17:** The size ray now grows and shrinks city parked cars, street props and highway traffic cars in place (collisions, mass and looks follow): aim it at any parked or passing car.
 
 - **v895 · 2026-12-17:** The size ray (key 5, or ☰ → World → Size ray) now also works on farm animals (a 30 m cow), people (knocked loose, then grown as ragdolls) and sky planes (shrink a jumbo to a toy, then ram it). Try: size grow x8 thing nearest.
 

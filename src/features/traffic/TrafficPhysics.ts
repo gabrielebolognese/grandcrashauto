@@ -155,9 +155,37 @@ export class TrafficPhysics {
     const y0 = Math.min(0.35, k.hgt * 0.12);
     const hx = Math.max(0.5, k.wid * 0.48), hz = Math.max(1, k.len * 0.48);
     const hy = this.sim.crushed[i] ? Math.max(0.16, (CRUSH.sill + (k.hgt - CRUSH.sill) * CRUSH.k - y0) * 0.5) : Math.max(0.4, k.hgt * 0.42);
-    s.col.setHalfExtents({ x: hx, y: hy, z: hz });
-    s.col.setTranslationWrtParent({ x: 0, y: hy + y0, z: 0 });
-    s.col.setDensity(k.mass / (8 * hx * hy * hz));
+    // T2-N10 size ray: the box × the car's scale about its ground point, mass × s^2.2 (s³ wrecks the solver)
+    const sc = this.sim.scale[i] || 1;
+    _tv.x = hx * sc;
+    _tv.y = hy * sc;
+    _tv.z = hz * sc;
+    s.col.setHalfExtents(_tv);
+    _tv.x = 0;
+    _tv.y = (hy + y0) * sc;
+    _tv.z = 0;
+    s.col.setTranslationWrtParent(_tv);
+    const m = sc === 1 ? k.mass : Math.max(2, k.mass * Math.pow(sc, 2.2));
+    s.col.setDensity(m / (8 * hx * hy * hz * sc * sc * sc));
+  }
+
+  /** T2-N10 size ray: re-shape car i's body (if it has one) after `sim.scale[i]` changed. The body, or null. */
+  resize(i: number): RAPIER.RigidBody | null {
+    const idx = this.carSlot[i];
+    const s = idx >= 0 ? this.slots[idx] : null;
+    if (!s) return null;
+    this.shape(s, i);
+    if (s.dynamic) {
+      s.rest = 0;
+      s.body.wakeUp();
+    }
+    return s.body;
+  }
+
+  /** The body of car i now (null = none: far, a frozen wreck). */
+  bodyOfCar(i: number): RAPIER.RigidBody | null {
+    const idx = this.carSlot[i];
+    return idx >= 0 ? this.slots[idx].body : null;
   }
 
   /**
