@@ -700,6 +700,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `bones.weepingSkull`, `bones.tollGate` (known gates only: no sync road search in the place list); target words
     weeping / tears / toll; god items Weeping Skull / Crash the bone toll gate / Derby in the Skull Arena.
 
+- **B18 Pastel Sugarlands** — def `src/terrain/biomes/defs/b18-candy.ts` (ring 3, 120°, name 'Pastel Sugarlands'), pure kit
+  `src/terrain/candy/kit.ts` (salts 6900+: palette `CANDY`, `SODA` flavours + `sodaFlavour(seed, lakeKey)`, `fizzField`
+  (1 lake in 5), `plainLevel`, cake lattice 7 km `cakeSite / cakeAt / CAKE_HIT / tierR / tierTop / cakeWobble /
+  cakesInRect` (46 % of cells, 16 % of those = the Great Layer Cake 1.2 km / 6 tiers / cherry), globe lattice 15 km
+  `globeSite / globeNear / globeGround / globePadLevel` (never within cake R·1.4 + 480 m; 300 m pad)), geometry leaf
+  `src/terrain/models/candyGeo.ts` (`Acc` with optional `aGlow`, `swirlDisc`, `tube`, `lathe`, `ball`, `box`,
+  `caneStripe`, `LOLLY`, `lollipopDiscGeometry`: builders AND live code import it), builders `lollipop / gumdrop /
+  candyCane / cupcakeHouse / gumballGlobe` (the village gumball machine) `/ licoriceArch`.
+  - Def: height = plain + smooth dune swells (× (1 − cake footprint)) + cake tiers + globe pad. Shade: tier walls =
+    sponge bands with cream / jam stripes + icing drips (angle noise), ledges icing + sprinkles (crystal style),
+    cherry, cream apron, chocolate banks (`g.river < 90`), lake-shore foam, the pad's checkerboard. `water` colours are
+    CHOCOLATE (rivers / seas: the camera biome's water colours apply to every lake and river); lakes ×2.5 get the live
+    soda overlay. Scatter 9 rules (8 = licorice arch, appended: salts of 0–7 unchanged), clusters sugarVillage /
+    cottonFarm, `giants: []`, `road: { id: 'candy' }` (R02 preset), townStyle candy, explosionStyle candy.
+  - Hooks in T3 files: `scatterRules.ts lookOfRecipe` (every non-foliage `candy.*` model breaks into candy chips),
+    `Scatter.ts wobbleNear` + `wobbleInstance(…, cap = 24)` and `Terrain.ts scatterWobble` (the jelly wobble, ≤ 64).
+  - Live `src/features/biome-candy/` (feature `candy` = `ctx.features.candy`, postVehicle order 7, config
+    `CONFIG.features.candy` = `CC`): `soda.ts` (candy lakes within 9 km, time-budgeted lattice scan, ONE merged overlay
+    mesh with the terrain's exact 48-gon + `lakeWobble`, bubble / foam shader on ABSOLUTE cells, 4 `uErupt` boil slots;
+    records (cooldowns) live in `recs`), `geysers.ts` (≤ 24 instanced foam columns, push = cached Rapier ball scan +
+    `thawNear`, `fields()` = Fizz Lakes within 3 km spout + erupt every 50–80 s), `lolly.ts` (`scatterIntercept
+    ('candy.lollipop')` → rolling Rapier cylinder discs ≤ 16, ω = (v × up) / r), `jelly.ts` (blasts → `scatterWobble`
+    on 6 squashy models), `gumballs.ts` (GumballGlobe: one set of meshes re-posed on the nearest accepted globe,
+    fill sphere shader = packed balls + `uFill` drain, transparent fresnel glass, fixed body + D01 hp 2600, shatter =
+    D06 shardBurst + 240 own panes + slow-mo; GumballFlood: 1,500 / low 400 balls, matrices written straight into the
+    buffer, 121² height grid sliced cell by cell ≤ 0.8 ms/frame, ≤ 64 / 16 nearest are Rapier balls, freeze at 30 s,
+    LOD geometry swap at 450 m, culled as one pile after freezing), `cake.ts` (squish meter Σ blast reach ≥ 40 at a
+    cake's foot → collapse: tier pieces slide / tilt / drop toward the blow with D01 crush, W06 `flatten` stump + two
+    `slide: 1` mounds cut at 0.4 s, E05 `slides.start({ kind: 'snow' })` = the frosting avalanche at 1.4 s, collapsed
+    until world restore), `lighthouse.ts` (waffle-cone lighthouses on ~1 soda lake in 3: tower / lamp / night beam =
+    3 instanced draws, D01 hp 900 within 1.2 km, destroyed until restore), `sound.ts` (fizz / squeak / pop / globe /
+    slump one-shots on `ctx.audio.ac`).
+  - The one B18 smoke run (`--params candytest --scenario idle --seconds 200`, medium): no page / shader errors, 91
+    draws whole scene; the shot shows dunes, swirl lollipops, jelly cubes, sprinkles and the lime Fizz Lake overlay.
+    The queued chain after `soda go car` (geyser, globe, gumballs, cake collapse) was not logged: the geyser / globe
+    fill / glass / cake-piece shaders are UNVERIFIED in a browser (re-read before changing them).
+  - Commands `candy …`, `soda go [fizz] [car|air]`, `geyser`, `cake go [great] [air|top]`, `cake collapse`,
+    `globe go [air]`, `gumballs`; places `candy.soda-lake / fizz-lake / cake-mountain / gumball-globe` (`teleport
+    gumball-globe` resolves by id tail); target words soda / cake / globe / gumball + aim provider (middle of the glass);
+    god items Chaos → Pastel Sugarlands; Codex B18; fragment B18.md; `?candytest` runs the chain after autostart.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -823,3 +864,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B27 follow-ups: traffic-network integration of the expressways (T5 lanes) would replace RealCars' lane following;
   cars spawn per streak index order (not nearest first); the needle's D03 segments are upright boxes (no yaw);
   skyline at > 36 km would need W04's horizon ring; `scripts/scenarios/b27.mjs` skipped (user rule).
+
+- B18: per-lake water tints (O01 / T3) would replace soda.ts' overlay; the chocolate river's `sink 0.3` (V01 per-river
+  surface) and "rain falls as sprinkles" (env) are not done; the candy factory is not an S07 sugar-dust chain site; the
+  lighthouses have no topple animation (they burst); the Great Layer Cake / Gumball Globe / licorice arch / Fizz Lake are live-module or scatter
+  things, not W05 landmark types (W05's own 'lollipop' landmark is the 150 m lollipop). `scripts/scenarios/b18.mjs`
+  skipped (user rule). Globes are drawn only within 16 km (no far LOD beyond).

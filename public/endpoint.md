@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 654 · 2026-12-17
+Endpoint version: 655 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1218,6 +1218,9 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
   shatters it anew).
 - **Fizz Lakes (geyser fields):** 1 soda lake in 5 is a geyser field: within 3 km of you it keeps throwing small
   spouts (20–60 m, up to 3 at once) and erupts on its own every 50–80 s. `soda go fizz [car|air]`, Places → Fizz Lake.
+- **Waffle-cone lighthouses:** about 1 soda lake in 3 has one on its shore: a 30 m checkered waffle-cone tower, a
+  chocolate gallery, a lit lamp under a strawberry scoop with a cherry; at night its beam sweeps over the soda.
+  Destructible (blast / ram / shoot it: it bursts into candy chips with a candy blast), gone until a world restore.
 - **Licorice arches:** red twisted licorice arches 25–50 m tall stand alone on the dunes (1 per ~40 ha): fly or drive
   through them; blasts shatter them into candy chips.
 - **Commands:** `candy [status|go|soda|geyser|cake|globe|gumballs|wobble|restore]`, `soda go [car|air]`, `geyser`,
@@ -8653,6 +8656,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v655 · 2026-12-17:** Soda lakes in Pastel Sugarlands now have waffle-cone lighthouses with a strawberry-scoop lamp whose beam sweeps the soda at night; blast one and it bursts into candy. Try: soda go; time 22:00.
 
 - **v654 · 2026-12-17:** Ran the 10-minute endurance flight memory check (jumbo from the city out to 121 km): no leaked event handlers or DOM nodes, but the heap still grows as you travel. The lanes that own the growing data were asked to fix it.
 

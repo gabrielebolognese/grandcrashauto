@@ -20,6 +20,7 @@ import { CakeCollapse } from './cake';
 import { Geysers } from './geysers';
 import { GumballGlobe } from './gumballs';
 import { JellyWobble } from './jelly';
+import { Lighthouses } from './lighthouse';
 import { LollyDiscs } from './lolly';
 import { SodaLakes, candyAt, type SodaLake } from './soda';
 import { CandySound } from './sound';
@@ -44,6 +45,7 @@ export class CandySystem implements FeatureSystem {
   readonly jelly: JellyWobble;
   readonly globe: GumballGlobe;
   readonly cake: CakeCollapse;
+  readonly lighthouses: Lighthouses;
   /** The sugarlands are within 9 km (checked every second). */
   near = false;
   private nearT = 0;
@@ -58,11 +60,12 @@ export class CandySystem implements FeatureSystem {
     this.jelly = new JellyWobble(ctx, this.sound);
     this.globe = new GumballGlobe(ctx, this.sound);
     this.cake = new CakeCollapse(ctx, this.sound);
+    this.lighthouses = new Lighthouses(ctx, this.soda);
   }
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.soda.mesh, this.geysers.mesh, this.discs.mesh, this.globe.group, this.globe.shardMesh, this.globe.flood.mesh, this.cake.group);
+    ctx.engine.scene.add(this.soda.mesh, this.geysers.mesh, this.discs.mesh, this.globe.group, this.globe.shardMesh, this.globe.flood.mesh, this.cake.group, this.lighthouses.tower, this.lighthouses.lamp, this.lighthouses.beam);
     this.discs.hook();
     const ev = ctx.events;
     this.offs.push(
@@ -93,10 +96,12 @@ export class CandySystem implements FeatureSystem {
         if (e.near) return;
         this.globe.restore();
         this.cake.restore();
+        this.lighthouses.restore();
       }),
       ev.on('originShift', (e) => {
         this.soda.onOriginShift();
         this.globe.onOriginShift(e.delta.x, e.delta.z);
+        this.lighthouses.onOriginShift();
       }),
       ev.on('physicsBudget.cleanup', () => {
         this.discs.clear();
@@ -112,6 +117,7 @@ export class CandySystem implements FeatureSystem {
       { material: this.discs.mesh.material as THREE.Material, instanced: 'color', geometry: this.discs.mesh.geometry },
       ...this.globe.materials(),
       { material: this.cake.material },
+      ...this.lighthouses.materials(),
     ]);
   }
 
@@ -145,6 +151,7 @@ export class CandySystem implements FeatureSystem {
     this.discs.update(dt);
     this.globe.update(dt, realDt, this.near && !suspended);
     this.cake.update(dt, realDt);
+    this.lighthouses.update();
     // ?candytest: the chain after autostart (the one smoke run)
     if (this.testT >= 0 && ctx.game.state === 'driving' && (this.testT += realDt) > 1.5) {
       this.testT = -1;
@@ -163,6 +170,7 @@ export class CandySystem implements FeatureSystem {
       globe: { site: this.globe.site?.key ?? null, broken: this.globe.broken.size, ...this.globe.stats },
       gumballs: { ...this.globe.flood.stats },
       cake: { collapsed: this.cake.collapsed.size, ...this.cake.stats },
+      lighthouses: { ...this.lighthouses.stats },
     };
   }
 
@@ -173,6 +181,7 @@ export class CandySystem implements FeatureSystem {
     this.discs.dispose();
     this.globe.dispose();
     this.cake.dispose();
+    this.lighthouses.dispose();
     this.soda.dispose();
     this.sound.dispose();
   }
