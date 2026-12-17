@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 967 · 2026-12-17
+Endpoint version: 968 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12740,6 +12740,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v968 · 2026-12-17:** Viaduct works sites now have tower cranes you can topple (shoot the mast), a yard of spare 900 t girders that slide when you ram the stack, welding sparks at the deck front at night, and rifle-shot tendon cracks during the unzip. Try 'works go yard'.
 
 - **v967 · 2026-12-17:** Pour lava anywhere: it runs downhill, crusts black with glowing cracks, burns trees, cars and buildings, and where it hits the sea the water explodes into steam and a new black delta grows that you can drive onto. Tab → Spawn → Volcano → Lava flow (U repeats), or Tab → Chaos → Volcano → Lava meets the sea (command: lava island).
 

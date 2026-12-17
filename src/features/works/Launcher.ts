@@ -112,7 +112,7 @@ export class Launcher {
     private ctx: GameContext,
     private site: Site,
     private kit: WorksKit,
-    private cb: { onGirderLand(l: Launcher, p: THREE.Vector3, v: number): void; onTrussLand(l: Launcher, p: THREE.Vector3): void; onTopple(l: Launcher): void },
+    private cb: { onGirderLand(l: Launcher, p: THREE.Vector3, v: number): void; onTrussLand(l: Launcher, p: THREE.Vector3): void; onTopple(l: Launcher): void; onSnap(l: Launcher, p: THREE.Vector3): void },
   ) {
     const m = new THREE.Mesh(kit.truss, kit.mat);
     m.castShadow = !!ctx.quality.current.shadows;
@@ -435,6 +435,7 @@ export class Launcher {
     } catch {
       /* pools */
     }
+    this.cb.onSnap(this, _v);
     if (part === 0 || part === 1) {
       this.startTilt(part === 0 ? 1 : -1);
       return;

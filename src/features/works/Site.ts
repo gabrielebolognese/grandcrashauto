@@ -44,6 +44,41 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const _seg = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
+const _rt = { x: 0, y: 0, z: 0 };
+const _rq = { x: 0, y: 0, z: 0, w: 1 };
+
+interface CranePart {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface CraneRt {
+  k: number;
+  /** relative base */
+  bx: number;
+  bz: number;
+  gy: number;
+  H: number;
+  /** ABSOLUTE base */
+  ax: number;
+  az: number;
+  top: number;
+  segs: number;
+  slot0: number;
+  parts: CranePart[];
+  h: StructureHandle | null;
+  /** crown rest centre (relative) + inverse rest rotation */
+  crownC: THREE.Vector3;
+  crownQi: THREE.Quaternion;
+}
 
 export interface BarrierGroup {
   /** relative centre (to the root) */
@@ -84,6 +119,14 @@ export class Site {
   barrierGroups: BarrierGroup[] = [];
   /** blocks slot of the gap lips / cranes etc. (rebuilt by layout) */
   private blockTop = LAUNCHER_SLOTS;
+  /** first block slot after the Launcher + the cranes (static dressing starts here) */
+  private dressBase = LAUNCHER_SLOTS;
+  /** tower cranes: D03 columns (mast segments + the jib assembly as the crown), drawn as blocks */
+  cranes: CraneRt[] = [];
+  /** yard girders: woken as dynamic bodies when the player comes close */
+  yardBodies: (RAPIER.RigidBody | null)[] = [];
+  yardAwake = false;
+  private yardColId = -1;
   /** slot of the Launcher's girder in `spans` */
   readonly girderSlot: number;
   readonly yardSlot: number;
@@ -147,10 +190,12 @@ export class Site {
     this.barriers = mk(kit.barrier, 64, true, 'barriers', false);
     this.blocks = mk(kit.block, 320, true, 'blocks', true);
     yield;
+    this.layoutCranes();
     this.layout();
     yield;
     ctx.engine.scene.add(this.root);
     this.register();
+    this.registerCranes();
     yield;
     this.addColliders();
     this.ready = true;
@@ -229,8 +274,8 @@ export class Site {
         R.setMatrixAt(k, _m);
       } else R.setMatrixAt(k, ZERO);
     }
-    // yard: 4 spare girders (2 × 2) on timber blocks beside the ramp
-    {
+    // yard: 4 spare girders (2 × 2) on timber blocks beside the ramp (awake: the bodies own them)
+    if (!this.yardAwake) {
       const y = w.yard;
       _q.setFromAxisAngle(UP, y.yaw);
       const fx = Math.sin(y.yaw), fz = Math.cos(y.yaw), rx = -fz, rz = fx;
@@ -271,8 +316,8 @@ export class Site {
   /** Static dressing: ROAD CLOSED gantry, gap / end lips, cranes, mixers, floodlights. */
   layoutBlocks(): void {
     const w = this.w, n = w.n;
-    for (let i = LAUNCHER_SLOTS; i < this.blockTop; i++) this.blocks.setMatrixAt(i, ZERO);
-    this.blockTop = LAUNCHER_SLOTS;
+    for (let i = this.dressBase; i < this.blockTop; i++) this.blocks.setMatrixAt(i, ZERO);
+    this.blockTop = this.dressBase;
     // ROAD CLOSED gantry on the ramp, ~30 m up
     {
       const k = 1;
@@ -292,26 +337,6 @@ export class Site {
       const L = 12, a = (4 * Math.PI) / 180;
       const cx = w.x[k] - this.ax - fx * (L / 2 + 0.5), cz = w.z[k] - this.az - fz * (L / 2 + 0.5);
       this.block(cx, w.y[k] + Math.sin(a) * L * 0.5 - 0.3, cz, yaw, 10.6, 0.6, L, 0.86, 0.62, 0.12, -a);
-    }
-    // tower cranes beside the next piers (tower + jib + counter-jib + weight + cab)
-    for (const k of w.cranes) {
-      if (k >= n) continue;
-      const yaw = this.yawAt(k);
-      const rx = -Math.cos(yaw), rz = Math.sin(yaw);
-      const bx = w.x[k] - this.ax + rx * 13, bz = w.z[k] - this.az + rz * 13;
-      const g = w.g[k];
-      const H = Math.max(30, w.y[k] - g + 24);
-      this.block(bx, g + H / 2 - 2, bz, yaw, 2, H + 4, 2, 0.98, 0.78, 0.1);
-      const jy = yaw + 0.6 + (k % 3) * 0.7;
-      const jx = Math.sin(jy), jz = Math.cos(jy);
-      this.block(bx + jx * 22, g + H + 0.6, bz + jz * 22, jy, 1.3, 1.6, 52, 0.98, 0.78, 0.1);
-      this.block(bx - jx * 9, g + H + 0.6, bz - jz * 9, jy, 1.4, 1.4, 16, 0.98, 0.78, 0.1);
-      this.block(bx - jx * 15, g + H - 0.6, bz - jz * 15, jy, 3, 2.6, 3, 0.5, 0.5, 0.52);
-      this.block(bx + jx * 1.8, g + H - 1.4, bz + jz * 1.8, jy, 1.8, 2, 1.8, 0.95, 0.95, 0.92);
-      this.block(bx, g + H + 4, bz, jy, 0.8, 7, 0.8, 0.98, 0.78, 0.1);
-      // hook line + a load of rebar hanging
-      this.block(bx + jx * 34, g + H - 9, bz + jz * 34, jy, 0.08, 18, 0.08, 0.15, 0.15, 0.15);
-      this.block(bx + jx * 34, g + H - 18.5, bz + jz * 34, jy, 1.2, 0.8, 6, 0.5, 0.26, 0.14);
     }
     // mixers + a pump truck at the ground of the next piers ahead of the front
     {
@@ -555,13 +580,21 @@ export class Site {
     }
     // yard girders (static until the yard wakes)
     const y = w.yard;
-    const id = st.addStatic('works', { minX: y.x - 30, minY: y.y - 2, minZ: y.z - 30, maxX: y.x + 30, maxY: y.y + 12, maxZ: y.z + 30 }, () => this.yardColliders());
-    this.colIds.push(id);
+    if (!this.yardAwake) {
+      this.yardColId = st.addStatic('works', { minX: y.x - 30, minY: y.y - 2, minZ: y.z - 30, maxX: y.x + 30, maxY: y.y + 12, maxZ: y.z + 30 }, () => this.yardColliders());
+      this.colIds.push(this.yardColId);
+    }
+    // crane masts
+    for (const c of this.cranes) {
+      const id = st.addStatic('works', { minX: c.ax - 4, minY: c.gy - 2, minZ: c.az - 4, maxX: c.ax + 4, maxY: c.gy + c.H + 2, maxZ: c.az + 4 }, () => this.craneCollider(c));
+      this.colIds.push(id);
+    }
   }
 
   removeColliders(): void {
     for (const id of this.colIds) this.ctx.colliders?.remove(id);
     this.colIds.length = 0;
+    this.yardColId = -1;
   }
 
   private buildColliders(k0: number, k1: number): RAPIER.Collider[] {
@@ -711,9 +744,207 @@ export class Site {
     out.dz = (w.z[k + 1] - w.z[k]) / L;
   }
 
+  // ───────────────────────────── tower cranes (D03 columns) ─────────────────────────────
+  private layoutCranes(): void {
+    const w = this.w, n = w.n;
+    let slot = LAUNCHER_SLOTS;
+    this.cranes = [];
+    for (const k of w.cranes) {
+      if (k >= n) continue;
+      const yaw = this.yawAt(k);
+      const rx = -Math.cos(yaw), rz = Math.sin(yaw);
+      const bx = w.x[k] - this.ax + rx * 13, bz = w.z[k] - this.az + rz * 13;
+      const gy = w.g[k];
+      const H = Math.max(30, w.y[k] - gy + 24);
+      const jy = yaw + 0.6 + (k % 3) * 0.7;
+      const jx = Math.sin(jy), jz = Math.cos(jy);
+      // crown parts relative to the crown centre (top of the mast + 3 m), yaw jy
+      const top = gy + H;
+      const parts: CranePart[] = [
+        { x: jx * 22, y: 0.6, z: jz * 22, yaw: jy, sx: 1.3, sy: 1.6, sz: 52, r: 0.98, g: 0.78, b: 0.1 },
+        { x: -jx * 9, y: 0.6, z: -jz * 9, yaw: jy, sx: 1.4, sy: 1.4, sz: 16, r: 0.98, g: 0.78, b: 0.1 },
+        { x: -jx * 15, y: -0.6, z: -jz * 15, yaw: jy, sx: 3, sy: 2.6, sz: 3, r: 0.5, g: 0.5, b: 0.52 },
+        { x: jx * 1.8, y: -1.4, z: jz * 1.8, yaw: jy, sx: 1.8, sy: 2, sz: 1.8, r: 0.95, g: 0.95, b: 0.92 },
+        { x: 0, y: 4, z: 0, yaw: jy, sx: 0.8, sy: 7, sz: 0.8, r: 0.98, g: 0.78, b: 0.1 },
+        { x: jx * 34, y: -9, z: jz * 34, yaw: jy, sx: 0.08, sy: 18, sz: 0.08, r: 0.15, g: 0.15, b: 0.15 },
+        { x: jx * 34, y: -18.5, z: jz * 34, yaw: jy, sx: 1.2, sy: 0.8, sz: 6, r: 0.5, g: 0.26, b: 0.14 },
+      ];
+      const segs = 6;
+      const c: CraneRt = { k, bx, bz, gy, H, ax: bx + this.ax, az: bz + this.az, top, segs, slot0: slot, parts, h: null, crownC: new THREE.Vector3(bx, top, bz), crownQi: new THREE.Quaternion() };
+      slot += segs + parts.length;
+      this.cranes.push(c);
+      // rest pose
+      const sh = H / segs;
+      for (let i = 0; i < segs; i++) this.blockAt(c.slot0 + i, bx, gy + sh * (i + 0.5), bz, yaw, 2, sh + 0.02, 2, 0.98, 0.78, 0.1);
+      for (let p = 0; p < parts.length; p++) {
+        const q = parts[p];
+        this.blockAt(c.slot0 + segs + p, bx + q.x, top + q.y, bz + q.z, q.yaw, q.sx, q.sy, q.sz, q.r, q.g, q.b);
+      }
+    }
+    this.dressBase = slot;
+    this.blockTop = slot;
+  }
+
+  private blockAt(i: number, x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number, r: number, g: number, b: number): void {
+    _q.setFromAxisAngle(UP, yaw);
+    _m.compose(_p.set(x, y, z), _q, _sc.set(sx, sy, sz));
+    this.blocks.setMatrixAt(i, _m);
+    this.blocks.setColorAt(i, _col.setRGB(r, g, b));
+  }
+
+  private registerCranes(): void {
+    const col = this.ctx.collapse;
+    if (!col) return;
+    const rp = this.root.position;
+    for (const c of this.cranes) {
+      try {
+        c.h = col.column({
+          base: new THREE.Vector3(c.bx + rp.x, c.gy, c.bz + rp.z), height: c.H, radius: 1.1, segments: c.segs, crown: { radius: 8, mass: 60000 },
+          material: 'metal', massPerM: 1800, hp: 900, kind: 'crane', name: `${this.w.name} tower crane`, color: 0xf5c518,
+          write: (i, m) => this.craneWrite(c, i, m),
+        });
+        if (c.h.segment?.(c.segs, _seg)) {
+          c.crownC.copy(_seg.center).sub(rp);
+          c.crownQi.copy(_seg.quat).invert();
+        }
+      } catch (err) {
+        reportError('[works] crane register failed', err);
+      }
+    }
+  }
+
+  private craneWrite(c: CraneRt, i: number, m: THREE.Matrix4 | null): void {
+    if (this.disposed) return;
+    const B = this.blocks, rp = this.root.position;
+    if (i < c.segs) {
+      if (!m) B.setMatrixAt(c.slot0 + i, ZERO);
+      else {
+        _s.makeScale(2, c.H / c.segs + 0.02, 2);
+        _m.multiplyMatrices(m, _s);
+        _m.elements[12] -= rp.x;
+        _m.elements[13] -= rp.y;
+        _m.elements[14] -= rp.z;
+        B.setMatrixAt(c.slot0 + i, _m);
+      }
+    } else if (i === c.segs) {
+      // the crown: the jib assembly rides the crown frame (rest frame = axis-aligned at crownC)
+      for (let p = 0; p < c.parts.length; p++) {
+        const q = c.parts[p];
+        if (!m) {
+          B.setMatrixAt(c.slot0 + c.segs + p, ZERO);
+          continue;
+        }
+        // the part in the crown's rest frame
+        _q.setFromAxisAngle(UP, q.yaw).premultiply(c.crownQi);
+        _p.set(c.bx + q.x - c.crownC.x, c.top + q.y - c.crownC.y, c.bz + q.z - c.crownC.z).applyQuaternion(c.crownQi);
+        _s.compose(_p, _q, _sc.set(q.sx, q.sy, q.sz));
+        _m.multiplyMatrices(m, _s);
+        _m.elements[12] -= rp.x;
+        _m.elements[13] -= rp.y;
+        _m.elements[14] -= rp.z;
+        B.setMatrixAt(c.slot0 + c.segs + p, _m);
+      }
+    }
+    B.instanceMatrix.needsUpdate = true;
+  }
+
+  private craneCollider(c: CraneRt): RAPIER.Collider[] {
+    if (this.disposed || !c.h) return [];
+    const rp = this.root.position;
+    const wd = this.ctx.physics.world;
+    const col = wd.createCollider(RAPIER.ColliderDesc.cuboid(1, c.H / 2, 1).setTranslation(c.bx + rp.x, c.gy + c.H / 2, c.bz + rp.z).setCollisionGroups(groups(G.WORLD)));
+    this.ctx.physics.tag(col, { kind: 'staticProp', material: 'metal', data: { works: this.w.id, crane: c.k } });
+    for (let i = 0; i < c.segs; i++) c.h.bindColliders?.(i, [col.handle]);
+    if (c.h.broken) col.setEnabled(false);
+    return [col];
+  }
+
+  restoreCranes(): void {
+    for (const c of this.cranes) if (c.h?.broken) c.h.restore();
+  }
+
+  // ───────────────────────────── the girder yard ─────────────────────────────
+  /** The player came close: the three spare girders become sleeping dynamic bodies (knock the stack). */
+  wakeYard(): void {
+    if (this.yardAwake || this.disposed) return;
+    this.yardAwake = true;
+    if (this.yardColId >= 0) {
+      this.ctx.colliders?.remove(this.yardColId);
+      const i = this.colIds.indexOf(this.yardColId);
+      if (i >= 0) this.colIds.splice(i, 1);
+      this.yardColId = -1;
+    }
+    const wd = this.ctx.physics.world, rp = this.root.position;
+    const grp = groups(G.DEBRIS, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.DEBRIS | G.PLANE);
+    for (let i = 0; i < 4; i++) {
+      this.spans.getMatrixAt(this.yardSlot + i, _m);
+      _m.decompose(_p, _q, _sc);
+      if (_sc.z < 1) {
+        this.yardBodies.push(null);
+        continue;
+      }
+      try {
+        const b = wd.createRigidBody(
+          RAPIER.RigidBodyDesc.dynamic().setTranslation(_p.x + rp.x, _p.y + 0.02, _p.z + rp.z).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }).setSleeping(true).setCcdEnabled(true),
+        );
+        const c = wd.createCollider(RAPIER.ColliderDesc.cuboid(SPAN.width / 2 - 0.5, SPAN.thick / 2, 20).setDensity(WORKSCFG.spanMass / ((SPAN.width - 1) * SPAN.thick * 40)).setCollisionGroups(grp).setFriction(0.45), b);
+        this.ctx.physics.tag(c, { kind: 'debris', material: 'concrete', data: { works: this.w.id, yard: i } });
+        const slot = this.yardSlot + i;
+        this.yardBodies.push(b);
+        this.ctx.physicsBudget?.track(b, {
+          owner: 'works', priority: 5,
+          onRemove: () => {
+            const j = this.yardBodies.indexOf(b);
+            if (j >= 0) this.yardBodies[j] = null;
+            this.spans.setMatrixAt(slot, ZERO);
+            this.spans.instanceMatrix.needsUpdate = true;
+          },
+        });
+      } catch (err) {
+        reportError('[works] yard wake failed', err);
+        this.yardBodies.push(null);
+      }
+    }
+  }
+
+  /** Awake yard girders → their span instances. */
+  syncYard(): void {
+    if (!this.yardAwake) return;
+    const rp = this.root.position;
+    let any = false;
+    for (let i = 0; i < this.yardBodies.length; i++) {
+      const b = this.yardBodies[i];
+      if (!b || b.isSleeping()) continue;
+      const t = b.translation(_rt as RAPIER.Vector), r = b.rotation(_rq as RAPIER.Rotation);
+      _q.set(r.x, r.y, r.z, r.w);
+      _m.compose(_p.set(t.x - rp.x, t.y - rp.y, t.z - rp.z), _q, _sc.set(1, 1, 40));
+      this.spans.setMatrixAt(this.yardSlot + i, _m);
+      any = true;
+    }
+    if (any) this.spans.instanceMatrix.needsUpdate = true;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.removeColliders();
+    for (const c of this.cranes) {
+      try {
+        c.h?.unregister();
+      } catch {
+        /* D03 gone */
+      }
+      c.h = null;
+    }
+    const wd = this.ctx.physics.world;
+    for (const b of this.yardBodies) {
+      if (!b) continue;
+      try {
+        wd.removeRigidBody(b);
+      } catch {
+        /* */
+      }
+    }
+    this.yardBodies.length = 0;
     try {
       this.h?.unregister();
     } catch {

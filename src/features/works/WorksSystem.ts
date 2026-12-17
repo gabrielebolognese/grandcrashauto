@@ -18,6 +18,8 @@ import { LAY_AT, Launcher, PHASE_NAMES } from './Launcher';
 import { SEG_BEAR, SEG_COL, SEG_SPAN, Site } from './Site';
 import { WORKSCFG } from './config';
 import { CARRIER_DEF } from './carrier';
+import { WorksSound } from './sound';
+import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -99,9 +101,12 @@ export class WorksSystem implements FeatureSystem {
   private assistToast = false;
   pendingGo: { id: string; what: string; until: number } | null = null;
   readonly stats = { sites: 0, near: 0, built: 0, fallen: 0, laid: 0, girders: 0, unzips: 0 };
+  readonly sound: WorksSound;
+  private sparkT = 0;
 
   constructor(private ctx: GameContext) {
     this.marks = new LiveMarks(ctx, 2, 6);
+    this.sound = new WorksSound(ctx);
     ctx.ui.addButton({
       id: 'works.deck', slot: 'context', label: 'DECK', icon: '⬆', modes: ['car', 'foot'], priority: 4,
       visible: () => !!this.nearRamp,
@@ -184,6 +189,7 @@ export class WorksSystem implements FeatureSystem {
     }
     if (this.farDirty) this.rebuildFar();
     this.player(dt, rdt);
+    this.siteLife(rdt);
     if (this.unzip) this.stepUnzip(dt, rdt);
     if (this.slowT > 0) {
       this.slowT -= rdt;
@@ -352,12 +358,14 @@ export class WorksSystem implements FeatureSystem {
     return new Launcher(this.ctx, site, this.kit!, {
       onGirderLand: (_l, p, v) => this.girderLand(r, p, v),
       onTrussLand: (_l, p) => this.trussLand(r, p),
+      onSnap: (_l, p) => this.sound.crack(p, 1.2),
       onTopple: () => {
         r.launcherDown = true;
         this.ctx.events.emit('toast', { text: `🏗️ ${r.w.name.toUpperCase()} · THE LAUNCHER IS GOING OVER`, ms: 2600 });
         const p = _v.copy(r.launcher!.tc).add(site.root.position);
         this.ctx.events.emit('bigMoment', { position: p.clone(), score: 2.2, kind: 'collapse', radius: 80, predictedAt: 2 });
         this.ctx.cameraRig.shake(0.5, 1);
+        this.sound.groan(p);
       },
     });
   }
@@ -393,6 +401,7 @@ export class WorksSystem implements FeatureSystem {
       } catch {
         /* */
       }
+      this.sound.thud(_v, 0.8);
       const cam = this.ctx.engine.camera.position;
       const d = len2(cam.x - _v.x, cam.z - _v.z);
       if (d < 400) this.ctx.cameraRig.shake(0.25 * (1 - d / 400), 0.4);
@@ -497,6 +506,7 @@ export class WorksSystem implements FeatureSystem {
     const d = len2(cam.x - pos.x, cam.z - pos.z);
     if (d < 1500) ctx.cameraRig.shake(Math.max(0.2, 1.2 - d / 1200), 1.2);
     ctx.events.emit('bigMoment', { position: pos.clone(), score: 2.4, kind: 'impact', radius: 70 });
+    this.sound.thud(pos, 2);
     ctx.events.emit('vibrate', { pattern: [120, 40, 220] });
     ctx.events.emit('toast', { text: `💥 900 t GIRDER DOWN · ${Math.round(v)} m/s`, ms: 2400 });
     ctx.events.emit('works.girderDown', { site: r.w.id, position: pos });
@@ -520,6 +530,7 @@ export class WorksSystem implements FeatureSystem {
     const d = len2(cam.x - p.x, cam.z - p.z);
     if (d < 1200) ctx.cameraRig.shake(Math.max(0.15, 1 - d / 1200), 1);
     ctx.events.emit('toast', { text: `🏗️ ${r.w.name}: the Launcher folds over the pier cap`, ms: 2400 });
+    this.sound.thud(p, 1.5);
   }
 
   // ───────────────────────────── the player on / near the works ─────────────────────────────
@@ -569,6 +580,39 @@ export class WorksSystem implements FeatureSystem {
       if (ch && r.w.gap) this.gapAssist(r, s, ch, vx, vy, vz, speed, dt);
     }
     void rdt;
+  }
+
+  /** Yard girders wake near the player; welding sparks at the deck front at night. */
+  private siteLife(rdt: number): void {
+    const ctx = this.ctx;
+    const cam = ctx.engine.camera.position;
+    this.sparkT -= rdt;
+    const night = GLOBAL_UNIFORMS.uNight.value > 0.35;
+    const L = this.list;
+    for (let i = 0; i < L.length; i++) {
+      const s = L[i].site;
+      if (!s?.ready) continue;
+      const r = L[i];
+      const rp = s.root.position;
+      const y = r.w.yard;
+      if (!s.yardAwake && len2(y.x - s.ax + rp.x - cam.x, y.z - s.az + rp.z - cam.z) < WORKSCFG.yardWakeR) s.wakeYard();
+      s.syncYard();
+      if (night && this.sparkT <= 0) {
+        const f = frontOf(r.w, r.built);
+        if (f >= r.w.n - 1 || spansLeft(r.w, r.built) === 0) continue;
+        const fx = r.w.x[f] - s.ax + rp.x, fz = r.w.z[f] - s.az + rp.z;
+        if (len2(fx - cam.x, fz - cam.z) > 420) continue;
+        const sd = Math.random() < 0.5 ? -1 : 1;
+        const yaw = Math.atan2(r.w.dx[f], r.w.dz[f]);
+        _v.set(fx - Math.cos(yaw) * sd * 5.5, r.w.y[f] + 0.3, fz + Math.sin(yaw) * sd * 5.5);
+        try {
+          ctx.fx.sparks(_v, _n, 0.6 + Math.random() * 0.6);
+        } catch {
+          /* */
+        }
+      }
+    }
+    if (this.sparkT <= 0) this.sparkT = 0.11 + Math.random() * 0.08;
   }
 
   private inGap(r: WorksRec, k: number): boolean {
@@ -677,6 +721,7 @@ export class WorksSystem implements FeatureSystem {
       // tendon snap: sparks along the span edge (+ cheap dust ≤ 2/s)
       if (s.h.segment?.(p.seg, _seg)) {
         _v.copy(_seg.center);
+        this.sound.crack(_v, 1);
         try {
           ctx.fx.sparks(_v, _n, 1.4);
           const cam = ctx.engine.camera.position;
@@ -905,6 +950,7 @@ export class WorksSystem implements FeatureSystem {
     r.launcher?.dispose();
     r.launcher = null;
     s.h?.restore();
+    s.restoreCranes();
     for (const g of s.barrierGroups) g.down = false;
     s.layout();
     s.register();

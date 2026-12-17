@@ -981,6 +981,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `knot-ramp`, `knot-<key>`, god World → Roads, target `knot`, Codex T5-N01, state `features.knots`, endpoint
     `features/T5-N01.md`. TrafficSim hooks: knot ramps weight 2, off a ramp → outer lane; refresh × `r.dens`.
 
+- **T5-N06 Viaduct Works** (pure `src/highway/net/works.ts`, feature `works` in `src/features/works/`, slot postVehicle order 7):
+  - `worksRoll(edgeRef)` (cheap hash, highway, dry, chord > 2 km, 0.17) → `worksSiteOf(route)` (memo per route,
+    ~300 H samples: only in the feature's ctx.tasks job or chunkBuild's rail check): axis offset 45 m to the lower side,
+    runs WITH that side's traffic (pier 0 = ramp foot on the outer shoulder, `dir = side`), clear of knots (1150 m) /
+    exits; valid prefix of plain dry K_ROAD (tunnel / bridge / lake / pad ends it), ≥ 29 piers. Patterns A/B/C,
+    `pierKind(w, k, built)` moves the construction front (caps → columns → rebar) with the Launcher's `built`.
+    `worksRailGap` (chunkBuild railAllowed) opens the old road's guardrail at the ramp feet. NO terrain corridor
+    reservation (decision: viaduct is elevated, ramp is concrete on low piers; trees can poke through the low ramp).
+  - `Site.ts`: one root per site (anchor = pier 0 rounded), InstancedMeshes spans (n−1 + Launcher girder slot + 4 yard)
+    / piers / caps / rebar (+ starter bars) / barriers / blocks (Launcher 28 slots, then crane segments, then dressing).
+    D03: ONE `register()` (re-registered when the deck grows, only while not broken): columns ← ground, caps ← columns,
+    two invisible BEARING segments per span (← cap or ground), span ← bearings 0.4 each. The unzip breaks bearings
+    (back, then front ~0.4 s later). Cranes = `collapse.column` (6 mast segs + crown = jib assembly as blocks).
+    Colliders: addStatic per 6 spans (deck / girder / parapet cuboids, 4° lip cuboid at mid-air ends, column + cap
+    cuboids from D03 rest boxes) + yard + crane masts; all removed + re-added on growth / reset.
+  - `Launcher.ts`: pose = f(front, cycle phase) (pick 20 / run 25 / lower 25 / launch 40 / return 10 of 120);
+    kinematic body (legs, walkway, main girders); D01 parts (legs, 4 slings, 2 trolleys; offsets mutated per frame);
+    leg lost → tilt about the other leg (≤ 2.5 s) → ONE dynamic 600 t body (budget-tracked); slings → 900 t girder
+    body (bury: true), flung toward the old road, landing = blast + F02 + crater + traffic blast.
+  - `WorksSystem.ts`: 1 Hz scan of `hw.trafficRoutes()` (WeakSet), session memory per site id (built, cycleT, down),
+    cycle clocks for EVERY known site (near or not), near < 1.6 km / drop > 2.2 km, far LOD merged (≤ 6 km), unzip,
+    gap assist (velocity blend toward 18 m onto the far deck), barriers (proximity burst), ⬆ DECK / ⚡ UNZIP context
+    buttons, ⚡ COLLAPSE chip, yard wake (< 300 m: 3 sleeping dynamic girders), night welding sparks, `sound.ts` synth.
+  - Carrier: `carrier.ts` fleet VehicleDef `girdercarrier` registered via `ctx.fleet.registerDef` (Spawn + Become come
+    from the fleet: id `fleet.girdercarrier`, not `works.carrier`); no girder drawn on it (follow-up).
+  - Commands `works [list|go start|gap|launcher|yard|end|unzip [v]|drop|topple|cycle <s|pause>|build n|reset]`, places
+    `works-<id>-start|gap|launcher`, targets launcher / girder / works pier / launcher leg, god World ▸ Destruction +
+    Roads, Codex T5-N06, state `features.works`, events `works.outran|spanLaid|girderDown` (no R05 `stunt` kind:
+    the union is closed), endpoint `features/T5-N06.md`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -1095,6 +1125,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N06 left: the Launcher's fold into two bodies on landing (one body today), the girder drawn on the fleet carrier,
+  `worksCorridorSegments` (terrain / scatter clearing under the ramp), R05 aim-assist reuse + `stunt` 'outran' scoring,
+  tune by eye (pier heights, ramp grade, assist strength, cycle look). Untested in a browser (user rule).
 - T5-N02 left (untested in a browser beyond one smoke boot that found the aState bug: user rule): tune the catapult /
   aim assist (`PARKING.jump`), slide friction and promotion by eye; the ramp grade is 3.6 % (spec said 7 %: two turns per
   3 floors at r 22 can't be steeper); the street ramp foot and lane are not joined to the nav / traffic graph (R04 cars
