@@ -13,12 +13,13 @@ import { len2 } from '../../core/math';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { lakesInRect, type Lake } from '../../terrain/gen/height';
-import { STAIR, stairsInRect, type StairSite } from '../../terrain/gen/voxel';
+import { STAIR, stairsInRect, type StairSite, type TowerSite } from '../../terrain/gen/voxel';
 import { VC } from './config';
 import { CUBE_PAL, CubeSystem } from './cubes';
 import { VoxelSound } from './sound';
+import { PixelTowers } from './towers';
 
 const NAME = 'voxel';
 
@@ -41,6 +42,7 @@ export class VoxelSystem implements FeatureSystem {
   readonly name = NAME;
   readonly cubes: CubeSystem;
   readonly sound: VoxelSound;
+  readonly towers: PixelTowers;
   /** Voxel lands within 9 km (checked every second). */
   near = false;
   private nearT = 0;
@@ -53,6 +55,7 @@ export class VoxelSystem implements FeatureSystem {
   constructor(readonly ctx: GameContext) {
     this.cubes = new CubeSystem(ctx);
     this.sound = new VoxelSound(ctx);
+    this.towers = new PixelTowers(ctx, this.cubes, this.sound);
     this.applyLevel();
   }
 
@@ -64,7 +67,7 @@ export class VoxelSystem implements FeatureSystem {
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.cubes.mesh);
+    ctx.engine.scene.add(this.cubes.mesh, this.towers.mesh);
     this.cubes.onLand = (x, y, z, s, sp) => {
       const cam = ctx.engine.camera.position;
       const d = Math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z));
@@ -78,12 +81,18 @@ export class VoxelSystem implements FeatureSystem {
     this.offs.push(
       ev.on('blast', (e) => this.onBlast(e.position, e.radius, e.style, e.source)),
       ev.on('physicsBudget.cleanup', () => this.cubes.clear()),
+      ev.on('damage.restored', (e) => {
+        if (!e.near) this.towers.restore();
+      }),
       ev.on('qualityChanged', () => this.applyLevel()),
     );
   }
 
   warmup(): void {
-    warmMaterials(this.ctx, [{ material: this.cubes.material, instanced: 'color', shadow: true, geometry: this.cubes.geometry }]);
+    warmMaterials(this.ctx, [
+      { material: this.cubes.material, instanced: 'color', shadow: true, geometry: this.cubes.geometry },
+      { material: this.towers.material, instanced: 'color', shadow: true, geometry: this.towers.geometry },
+    ]);
   }
 
   /** Every voxel-style blast throws cubes (big ones rain onto piles) and, in the Voxel lands, cuts a stepped crater. */
@@ -138,6 +147,7 @@ export class VoxelSystem implements FeatureSystem {
       }
     }
     this.cubes.update(dt);
+    this.towers.update(dt, this.near);
   }
 
   /** A cube rain (a voxel blast of radius r) at a LOCAL point. */
@@ -165,6 +175,11 @@ export class VoxelSystem implements FeatureSystem {
       rains: this.cubes.stats.rains,
       blasts: this.stats.blasts,
       craters: this.stats.craters,
+      towers: this.towers.stats.towers,
+      towerChunks: this.towers.stats.chunks,
+      chunksBroken: this.towers.stats.broken,
+      chunksFalling: this.towers.stats.falling,
+      towersFelled: this.towers.stats.felled,
       meshLevel: (CONFIG.terrain as unknown as { voxelMaxLevel?: number }).voxelMaxLevel ?? 2,
     };
   }
@@ -172,6 +187,7 @@ export class VoxelSystem implements FeatureSystem {
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
+    this.towers.dispose();
     this.cubes.dispose();
     this.sound.dispose();
   }
@@ -275,7 +291,52 @@ function ahead(ctx: GameContext, d: number, out: THREE.Vector3): THREE.Vector3 {
   return out;
 }
 
+/** The nearest Pixel Tower of the Voxel lands (the big one first when `big`, else the big one within 6 km). */
+function findTower(ctx: GameContext, big = false): TowerSite | null {
+  const S = sys;
+  const from = searchFrom(ctx);
+  if (!S || !from) return null;
+  const list = S.towers.sitesNear(from.x, from.z, big ? 16000 : 9000);
+  if (!list.length) return null;
+  const b = list.find((t) => t.big);
+  if (b && (big || len2(b.x - from.x, b.z - from.z) < 6000)) return b;
+  return list[0];
+}
+const towerName = (t: TowerSite) => (t.big ? 'the Pixel Tower' : 'a pixel tower');
+
 // ─────────────────────────────── commands ───────────────────────────────
+
+function towerCmd(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return 'error: voxel lands not ready';
+  const a = args[0] ?? 'go';
+  const big = args.includes('big') || args.includes('pixel');
+  const t = findTower(ctx, big);
+  if (!t) return 'error: no pixel tower found near the Voxel lands (voxel go first)';
+  const m = S.towers.measure(t);
+  if (a === 'fall' || a === 'topple' || a === 'fell') {
+    const st = S.towers.tower(t.key);
+    if (!st) return `error: ${towerName(t)} is ${Math.round(len2(t.x - focusAbs(ctx).x, t.z - focusAbs(ctx).z))} m away: come within 8 km (tower go)`;
+    const p = focusAbs(ctx);
+    let dx = p.x - t.x;
+    let dz = p.z - t.z;
+    const l = len2(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    const n = S.towers.topple(t.key, dx, dz);
+    return n ? `🟩 ${towerName(t)} (${Math.round(m.height)} m) falls toward you: ${n} chunks of 4 × 4 × 4 cubes coming down` : `${towerName(t)} has nothing left standing to fell`;
+  }
+  if (a === 'status') {
+    const st = S.towers.tower(t.key);
+    return `🟩 ${towerName(t)}: ${Math.round(m.height)} m on a pad at ${Math.round(m.base)} m (abs ${Math.round(t.x)} ${Math.round(t.z)})${st ? ` · ${st.standing}/${st.total} chunks standing` : ' · not built yet (> 8 km)'} · towers built ${S.towers.stats.towers}, chunks broken ${S.towers.stats.broken}`;
+  }
+  // go: 1.8 km south of it facing north (ground), or in the air
+  const air = args.includes('air') || args.includes('jet');
+  const via = args.includes('car') ? ' car' : args.includes('hero') ? ' hero' : '';
+  const d = air ? 2600 : 1800;
+  const r = ctx.commands.exec(`teleport at ${Math.round(t.x)} ${Math.round(t.z + d)} agl ${air ? Math.round(m.height * 0.6) : 3} heading 0${via}`);
+  return `${r} · 🟩 ${towerName(t)}: ${Math.round(m.height)} m of 4 m cubes, ${(d / 1000).toFixed(1)} km north of you (target tower)`;
+}
 
 function cuberainCmd(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -372,6 +433,7 @@ function stairCmd(args: string[], ctx: GameContext): string {
 
 registerAgentCommand('cuberain', (a, _r, ctx) => cuberainCmd(a, ctx), 'cuberain [r = 30] [here | ahead N | at X Z | pile] · a voxel blast of radius r at the crosshair (else 70 m ahead): cubes fly out, tumble and STAY where they land; r ≥ 25 rains them onto 3–4 pile anchors that later rains reuse, so the same spot ten times builds a drivable cube mountain', { feature: NAME, aliases: ['cubeblast'] });
 registerAgentCommand('cubes', (a, _r, ctx) => cubesCmd(a, ctx), 'cubes [status | clear | go] · the settled voxel cubes (≤ 2,000, oldest fade), the piles and their colliders; clear removes them all; go = drive up to the tallest pile', { feature: NAME });
+registerAgentCommand('tower', (a, _r, ctx) => towerCmd(a, ctx), 'tower [go [big] [air|car|hero] | fall | status] · the nearest pixel tower of the Voxel lands (a cube castle 80–220 m; big = the 220 m Pixel Tower): go = 1.8 km south of it facing it (target tower aims at its middle), fall = it comes down toward you chunk by chunk (4 × 4 × 4 cubes that shatter where they land)', { feature: NAME, aliases: ['pixeltower'] });
 registerAgentCommand('voxel', (a, _r, ctx) => voxelCmd(a, ctx), 'voxel [status | go [car|air|hero] [agl N] | stair [top|car] | lake] · the Voxel lands (B22): status, go there, the nearest Stair Mountain (700 m step pyramid), the nearest cube lake', { feature: NAME, aliases: ['voxels'] });
 
 registerAgentState(NAME, () => (sys ? sys.status() : null));
@@ -391,6 +453,11 @@ registerPlace(
         const R = STAIR.tiers * STAIR.tread;
         list.push({ id: 'voxel.stair-mountain', name: 'Voxel lands · Stair Mountain', icon: '🔺', category: 'biome', feature: NAME, ax: st.x, az: st.z + R + 900, ring: 4, blurb: 'A perfect step pyramid of pastel blocks: 30 tiers of 20 m, 700 m tall, snow on the top tiers.', arrive: { agl: 420, speed: 0, heading: 0 } });
       }
+      const tw = findTower(ctx, true);
+      if (tw) {
+        const m = sys.towers.measure(tw);
+        list.push({ id: 'voxel.pixel-tower', name: `Voxel lands · ${tw.big ? 'Pixel Tower' : 'Pixel tower'}`, icon: '🏰', category: 'biome', feature: NAME, ax: tw.x, az: tw.z + 1800, ring: 4, blurb: `A ${Math.round(m.height)} m castle of pastel cubes. Fly a jumbo through it: it breaks into 4 × 4 × 4 chunks that shatter into cubes where they land.`, arrive: { agl: 3, speed: 0, heading: 0 } });
+      }
       const L = findLake(ctx);
       if (L) list.push({ id: 'voxel.cube-lake', name: 'Voxel lands · Cube Lake', icon: '🟦', category: 'biome', feature: NAME, ax: L.x, az: L.z + L.R + 70, ring: 4, blurb: 'A flat blue lake in a stepped block basin, sand-block shores, block trees all round.', arrive: { agl: 3, speed: 0, heading: 0 } });
     } catch {
@@ -408,9 +475,26 @@ registerTargetProvider((words, ctx) => {
     const t = sys.cubes.tallestPile();
     return t ? { x: t.x, z: t.z, name: 'the cube pile' } : null;
   }
+  if (w0 === 'pixel' || ((w0 === 'tower' || w0 === 'castle') && (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0)) {
+    const t = findTower(ctx, words.includes('big') || w0 === 'pixel');
+    return t ? { x: t.x, z: t.z, name: t.big ? 'the Pixel Tower' : 'the pixel tower' } : null;
+  }
   if (w0 === 'stair' || (w0 === 'stair' && words[1] === 'mountain')) {
     const st = findStair(ctx);
     return st ? { x: st.x, z: st.z, name: 'the Stair Mountain' } : null;
+  }
+  return null;
+}, NAME);
+
+registerAimProvider((ax, az, ctx) => {
+  // a homing plane aimed at a pixel tower flies into its middle
+  const S = sys;
+  if (!S || !S.near) return null;
+  for (const t of S.towers.sitesNear(ax, az, 80)) {
+    if (len2(t.x - ax, t.z - az) > 40) continue;
+    const m = S.towers.measure(t);
+    void ctx;
+    return m.base + m.height * 0.55;
   }
   return null;
 }, NAME);
@@ -421,6 +505,9 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'voxel.rain', label: 'Cube rain at the crosshair', icon: '🟩', command: 'cuberain 30' },
   { id: 'voxel.go', label: 'Drive in the Voxel lands', icon: '🚗', command: 'biome go voxel car' },
   { id: 'voxel.stair', label: 'Fly to a Stair Mountain', icon: '🔺', command: 'voxel stair' },
+  { id: 'voxel.tower', label: 'Go to the Pixel Tower', icon: '🏰', command: 'tower go big' },
+  { id: 'voxel.towerJumbo', label: 'Jumbo through the Pixel Tower', icon: '✈️', command: 'tower go big; fly jumbo agl 150 target pixel tower in 10' },
+  { id: 'voxel.towerFall', label: 'Fell the nearest pixel tower', icon: '💥', command: 'tower fall' },
   { id: 'voxel.lake', label: 'Go to a cube lake', icon: '🟦', command: 'voxel lake' },
   { id: 'voxel.clear', label: 'Clear the settled cubes', icon: '🧹', command: 'cubes clear' },
 ];
@@ -436,7 +523,7 @@ for (const g of GOD) {
     command: g.command,
     onPress: () => {
       const ctx = sys?.ctx;
-      if (ctx) say(ctx, ctx.commands.exec(g.command));
+      if (ctx) say(ctx, ctx.commands.run(g.command).split('\n')[0] ?? '');
     },
   });
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 773 · 2026-12-17
+Endpoint version: 774 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1517,6 +1517,14 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
   4 m column grid and slump to a lower neighbour rather than make a 2-cube cliff, so piles grow as 45° block
   pyramids; every 16 m of pile near the player (≤ 380 m, ≤ 40 cells) gets a collider through the cube tops: drive up
   it. Ten `cuberain 30` at one spot ≈ a 4–6 cube (16–24 m) mountain.
+- **Pixel Towers:** cube castles 80–220 m (one per ~3.6 km cell, on a flat pad): stone base, cream keep with lilac
+  or coral bands, butter tops, corner turrets; **the Pixel Tower** (1 in 7) is 220 m with a 3 × 3 base, turrets and a
+  spire. Every 16 m chunk (4 × 4 × 4 cubes) is drawn with its cube seams; windows glow warm at night. Within 2 km a
+  tower takes damage per chunk (rockets, bombs, crashes, a jumbo); within 1.3 km its chunks are solid (cars, planes,
+  the hero hit them). A broken chunk sprays cubes; every chunk left without support falls in a wave up the tower,
+  leaning away from the blow and tumbling, and **shatters into 4 m cubes where it lands** (crushing what is under
+  it; the cubes pile round the pad). A big collapse = slow-mo near the Pixel Tower, a director big moment. Broken
+  until a world restore.
 - **Commands:**
   - `cuberain [r = 30] [here | ahead N | at X Z | pile]` — a voxel blast of radius r at the crosshair (else 70 m
     ahead; `pile` = on the tallest pile). Report: cubes thrown, settled, tallest pile.
@@ -1524,12 +1532,22 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
     `clear` removes every cube and pile collider; `go` = to the foot of the tallest pile.
   - `voxel [status | go [car|air|hero] [agl N] | stair [top|car] | lake]` — the biome, a jump there, the nearest
     Stair Mountain (in the air, on `top`, or at its foot by `car`), the nearest cube lake.
-  - Places: `voxel.stair-mountain`, `voxel.cube-lake`. Target words: `pile`, `stair` (`fly viper target pile`).
+  - `tower [go [big] [air|car|hero] | fall | status]` — the nearest pixel tower (`big` = the 220 m Pixel Tower):
+    `go` = 1.8 km south of it on the ground facing it (2.6 km out in the air with `air`); `fall` = it comes down
+    toward you from its base, chunk by chunk; `status` = height, pad, chunks standing.
+  - Places: `voxel.stair-mountain`, `voxel.cube-lake`, `voxel.pixel-tower`. Target words: `pile`, `stair`,
+    `pixel tower` (and `tower` / `castle` while you are in the Voxel lands); a plane homing on a pixel tower aims at
+    55 % of its height.
+  - God menu: Chaos → Voxel lands → Cube rain, Drive in the Voxel lands, Stair Mountain, Pixel Tower, Jumbo through
+    the Pixel Tower, Fell the nearest pixel tower, Clear the settled cubes.
   - `gca.json().features.voxel`: near, cubes, flying, bodies, piles, pileColliders, tallestPile, thrown, rains,
     blasts, craters, meshLevel. `gca.json().features.world.biome` = `voxel` while you are there.
 - **Filmable scene — Build a mountain:** `day; biome go voxel car; wait 2; cuberain 30; wait 3; cuberain 30; wait 3;
   cuberain 30; wait 3; cuberain 30; cam orbit; wait 6` (cubes arc out, rain onto three piles, pluck as they land;
   then `cubes go; gas` to drive up the pile).
+- **Filmable scene — Pixel tower:** `day; tower go big; fly jumbo agl 150 target pixel tower in 10; wait 15` (the
+  jumbo punches through the keep, the top half leans and topples in chunks, every chunk bursts into cubes on the
+  ground). Without a plane: `tower go; wait 2; tower fall; cam orbit; wait 10`.
 
 ### B23 · Neon realm
 
@@ -10302,6 +10320,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v774 · 2026-12-17:** Voxel lands now have Pixel Towers, 80–220 m cube castles: shoot or crash into one and it breaks into 4×4×4-cube chunks that tumble down and shatter into cubes where they land. Try: tower go big; fly jumbo agl 150 target pixel tower in 10 (or tower fall).
 
 - **v773 · 2026-12-17:** Bullet time (K), automatic big-moment slow-mo, the photo-mode drone shot and the bullet-time sweep (B) now raise the cinematic letterbox and clear the HUD. Tap to bring the HUD back; 'hud full' turns it off.
 
