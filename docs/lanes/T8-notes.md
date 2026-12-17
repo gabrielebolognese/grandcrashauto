@@ -1775,3 +1775,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Caveat: the kill ring is 4 deep (`killI`); a 5th clearNear while smoke from the 1st sphere still lives brings that
   smoke back. Fine for petrify (one call per cast); if something calls it rapidly, raise the ring or add a min-age gate.
 - Don't touch `uKill*` / `FX_DECAL` when reworking ParticlePool or uClear/uCut.
+
+## INVENT (2026-12-17) → T8-N13 Comet, T8-N14 Occupied, T8-N15 Walk Away (specs in docs/part4/)
+- Keyboard is saturated in hero mode (1–4 forms, 5 raw = Atlas, 6–9 / 0 god tools, H = Atlas, L = dome): Comet uses a
+  gesture (boost + up held 1.2 s) instead of a key. Foot mode still has H and T free (Occupied HEY, Tropes cut).
+- Occupied reads towers only through D02 `forEachSection` + events; Paper is a new fx pool (`ctx.fx.paper?`).

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1195 · 2026-12-17
+Endpoint version: 1196 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15646,6 +15646,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1196 · 2026-12-17:** Planned: the hero falls from orbit as a Mach-20 comet, towers full of people that snow paper when hit, and one-button action-movie tropes (walk away from the explosion).
 
 - **v1195 · 2026-12-17:** A 400 m magnifying glass in the clouds focuses the real sun into a white-hot point: tap Numpad ÷ (or ☰ GOD → World → Sky lens) to summon it, hold Numpad ÷ / left mouse / 🔍 to burn (grass ignites, roads glow to black glass, sand glasses, the Needle slices towers, cars cook off in chains); Ctrl+Numpad ÷ = Prism (7 coloured beams, Moon Prism at night); shoot or ram it and it shatters into falling panes. Command: lens summon ahead 200; lens burn on ahead 150.
 
