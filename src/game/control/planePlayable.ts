@@ -63,6 +63,10 @@ export function planePlayable(ctx: GameContext, type: PlaneTypeId): Playable {
     get crashed() {
       return ctx.planes.crashed;
     },
+    // T7 hook (ASK-T2 · T2-N05): the plane's own rewind state (pose, controls, engines, rebuilt whole after a breakup)
+    get rewindable() {
+      return ctx.planes.rewindable;
+    },
   };
 }
 

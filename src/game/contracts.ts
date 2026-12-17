@@ -1013,6 +1013,8 @@ export interface IPlaneSystem extends GameSystem {
   readonly crashed: boolean;
   /** Ram autopilot (missiles / map "RAM"): where to fly into, or null. */
   ramTarget?: (() => THREE.Vector3 | null) | null;
+  /** Part 4 (T7 · ASK-T2 rewind): the flown plane's exact state + rebuild-whole (T2-N05, src/replay/rewind/types.ts). */
+  readonly rewindable?: import('../replay/rewind/types').IRewindable;
   /** The speed (m/s) the ram / watch autopilot wants, null = its default (≈ 1.3 × cruise). */
   ramSpeed?: (() => number | null) | null;
   /**

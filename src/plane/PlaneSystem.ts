@@ -15,6 +15,7 @@ import { PlaneGear } from './PlaneGear';
 import { TempAirfield, airfieldFromCity, shiftAirfield, type AirfieldInfo } from './airfield';
 import { AvionicsBlackout, registerBlackoutCommands } from './Blackout';
 import { JetBlast } from './JetBlast';
+import type { IRewindable } from '../replay/rewind/types';
 
 /**
  * Flyable planes (SPEC-PART2 §4–§9, §11 flow; SPEC-PART3 §2/§6 geography, weather, night lights). Owner: flight.
@@ -72,6 +73,28 @@ interface EngineRt {
   spread: boolean;
   tearAt: number;
 }
+
+// ASK-T2 · T2-N05 rewind block of the flown plane (src/replay/rewind/types.ts): ABSOLUTE pose (the rewind ring only
+// shifts its own blocks), flight controls, engines alive, structurally intact. No fuel model exists (fuel = blast size).
+const RW_FLAGS = 0; // 1 = flying a body · 2 = structurally intact · 4 = on the ground · 8 = crashed
+const RW_TYPE = 1;
+const RW_POS = 2;
+const RW_Q = 5;
+const RW_LV = 9;
+const RW_AV = 12;
+const RW_THR = 15;
+const RW_GEAR = 16; // gearPos, gearTarget
+const RW_FLAPS = 18; // flaps, flapsTarget
+const RW_ENG = 20; // bit i = engine i+1 ok
+const RW_SPOOL = 21;
+const RW_AIRT = 22;
+const RW_AB = 23;
+const RW_FLOATS = 24;
+const _rwP = new THREE.Vector3();
+const _rwD = new THREE.Vector3();
+const _rwQ = new THREE.Quaternion();
+const _rwV: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const _rwR: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 
 type SpawnWhere = 'parked' | 'stand' | 'runway' | 'air' | 'catapult'; // SH04: catapult = on a carrier deck (launchFrom)
 
@@ -1387,6 +1410,182 @@ export class PlaneSystem implements IPlaneSystem {
     const g = Math.max(0, this.groundAt(x, z, 2000));
     ctx.fx.clearAll();
     this.startFlight(type, 'air', { pos: new THREE.Vector3(x, g + Q.agl, z), dir: new THREE.Vector3(at ? at.dirX : Q.dirX, 0, at ? at.dirZ : Q.dirZ) });
+  }
+
+  // ─────────────────────────────── ASK-T2 · T2-N05 rewind ───────────────────────────────
+  /**
+   * The flown plane's exact state for T2's rewind (the plane playables expose it): pose + velocities, throttle, gear,
+   * flaps, engines alive, afterburner, and whether it is still whole. A plane that broke up / crashed / lost an engine
+   * AFTER the cursor is rebuilt whole at the recorded pose (the retired wreck and its pieces are dropped: that future
+   * never happened); scrubbing (final = false) only poses it, release (final = true) restores everything + velocity.
+   */
+  readonly rewindable: IRewindable = {
+    rewindFloats: RW_FLOATS,
+    rewindWrite: (buf, o) => this.rewindWrite(buf, o),
+    rewindRead: (buf, o, final) => this.rewindRead(buf, o, final),
+  };
+
+  /** Structurally whole (no crash, split, torn part, lost tail, failing wing). Engines are counted apart. */
+  private get rwIntact(): boolean {
+    return !!this.body && !this.wrecked && this.lostParts.size === 0 && !this.tailLost && !this.wingFail;
+  }
+
+  private rwEngineMask(): number {
+    let m = 0;
+    const E = this.engines;
+    for (let i = 0; i < E.length && i < 30; i++) if (E[i].st.status === 'ok') m |= 1 << i;
+    return m;
+  }
+
+  private rewindWrite(buf: Float64Array, o: number): void {
+    const body = this.body;
+    const live = this.active && !!body && this.ctx.physics.world.bodies.contains(body.handle);
+    buf[o + RW_FLAGS] = (live ? 1 : 0) | (live && this.rwIntact ? 2 : 0) | (this.onGround ? 4 : 0) | (this.crashed ? 8 : 0);
+    buf[o + RW_TYPE] = this.type ? ALL_PLANE_TYPES.indexOf(this.type) : -1;
+    if (live && body) {
+      const off = this.ctx.origin.offset;
+      const t = body.translation(_rwV);
+      buf[o + RW_POS] = t.x + off.x;
+      buf[o + RW_POS + 1] = t.y;
+      buf[o + RW_POS + 2] = t.z + off.z;
+      const r = body.rotation(_rwR);
+      buf[o + RW_Q] = r.x;
+      buf[o + RW_Q + 1] = r.y;
+      buf[o + RW_Q + 2] = r.z;
+      buf[o + RW_Q + 3] = r.w;
+      const lv = this.frozenAt?.lv ?? body.linvel(_rwV);
+      buf[o + RW_LV] = lv.x;
+      buf[o + RW_LV + 1] = lv.y;
+      buf[o + RW_LV + 2] = lv.z;
+      const av = this.frozenAt?.av ?? body.angvel(_rwV);
+      buf[o + RW_AV] = av.x;
+      buf[o + RW_AV + 1] = av.y;
+      buf[o + RW_AV + 2] = av.z;
+    } else for (let i = RW_POS; i < RW_THR; i++) buf[o + i] = NaN;
+    buf[o + RW_THR] = this.throttle;
+    buf[o + RW_GEAR] = this.gearPos;
+    buf[o + RW_GEAR + 1] = this.gearTarget;
+    buf[o + RW_FLAPS] = this.flaps;
+    buf[o + RW_FLAPS + 1] = this.flapsTarget;
+    buf[o + RW_ENG] = this.rwEngineMask();
+    let spool = 0;
+    let n = 0;
+    for (const e of this.engines) {
+      if (e.st.status !== 'ok') continue;
+      spool += e.st.spool;
+      n++;
+    }
+    buf[o + RW_SPOOL] = n ? spool / n : 0;
+    buf[o + RW_AIRT] = this.airborneT;
+    buf[o + RW_AB] = this.ab;
+  }
+
+  private rewindRead(buf: Float64Array, o: number, final: boolean): void {
+    const type = this.type;
+    if (!this.active || !type || this.busy) return;
+    const flags = buf[o + RW_FLAGS] | 0;
+    if (!(flags & 1)) return; // already in pieces at the cursor: the rewind poses the pieces itself
+    if (buf[o + RW_TYPE] !== ALL_PLANE_TYPES.indexOf(type)) return;
+    const off = this.ctx.origin.offset;
+    const x = buf[o + RW_POS] - off.x, y = buf[o + RW_POS + 1], z = buf[o + RW_POS + 2] - off.z;
+    _rwQ.set(buf[o + RW_Q], buf[o + RW_Q + 1], buf[o + RW_Q + 2], buf[o + RW_Q + 3]);
+    if (!Number.isFinite(x + y + z + _rwQ.x + _rwQ.y + _rwQ.z + _rwQ.w) || _rwQ.lengthSq() < 0.5) return;
+    _rwQ.normalize();
+    const engT = buf[o + RW_ENG] | 0;
+    // whole then, broken now (crash, split, torn parts, an engine blown after the cursor): rebuilt whole there
+    if (flags & 2 && (!this.rwIntact || (engT & ~this.rwEngineMask()) !== 0)) {
+      if (!this.rewindRebuild(type, x, y, z, buf[o + RW_LV], buf[o + RW_LV + 1], buf[o + RW_LV + 2])) return;
+      this.rewindEngines(engT);
+    }
+    const body = this.body;
+    if (!body || !this.ctx.physics.world.bodies.contains(body.handle)) return;
+    _rwV.x = x;
+    _rwV.y = y;
+    _rwV.z = z;
+    body.setTranslation(_rwV, final);
+    _rwR.x = _rwQ.x;
+    _rwR.y = _rwQ.y;
+    _rwR.z = _rwQ.z;
+    _rwR.w = _rwQ.w;
+    body.setRotation(_rwR, final);
+    this.interp.reset(body);
+    if (this.visual) {
+      this.visual.root.position.set(x, y, z);
+      this.visual.root.quaternion.copy(_rwQ);
+    }
+    // gear / flaps are seen: they follow the cursor while scrubbing too
+    this.gearPos = clamp(buf[o + RW_GEAR], 0, 1);
+    this.gearTarget = clamp(buf[o + RW_GEAR + 1], 0, 1);
+    this.flaps = clamp(buf[o + RW_FLAPS], 0, 1);
+    this.flapsTarget = clamp(buf[o + RW_FLAPS + 1], 0, 1);
+    if (!final) return;
+    // released: physics resumes from here
+    const fz = this.frozenAt; // held still (missile control room): its motion comes back when it lets go
+    const lv = fz ? fz.lv : _rwV;
+    lv.x = buf[o + RW_LV];
+    lv.y = buf[o + RW_LV + 1];
+    lv.z = buf[o + RW_LV + 2];
+    if (!fz) body.setLinvel(lv, true);
+    const av = fz ? fz.av : _rwV;
+    av.x = buf[o + RW_AV];
+    av.y = buf[o + RW_AV + 1];
+    av.z = buf[o + RW_AV + 2];
+    if (!fz) body.setAngvel(av, true);
+    this.throttle = clamp(buf[o + RW_THR], 0, 1);
+    const spool = clamp(buf[o + RW_SPOOL], 0, 1.5);
+    for (const e of this.engines) if (e.st.status === 'ok') e.st.spool = spool;
+    this.onGround = (flags & 4) !== 0;
+    this.airborneT = Math.max(0, buf[o + RW_AIRT] || 0);
+    if (this.jet) this.ab = clamp(buf[o + RW_AB] || 0, 0, 1);
+    if (this.model) this.model.gammaHold = 0;
+    if (flags & 2) this.rewindEngines(engT); // scrubbed forward past an engine kill: it is dead again
+  }
+
+  /**
+   * The plane broke up after the cursor: a fresh airframe at the recorded pose. The teardown retires the wreck (its
+   * pieces were born after the cursor: the rewind hid them); it is dropped here with its pieces and fires, so a
+   * release back at the present doesn't show the whole plane next to its own wreck.
+   */
+  private rewindRebuild(type: PlaneTypeId, x: number, y: number, z: number, vx: number, vy: number, vz: number): boolean {
+    if (!this.recOf(type)) return false;
+    const old = this.tracked;
+    const fires0 = this.looseFires.length;
+    _rwP.set(x, y, z);
+    _rwD.set(0, 0, 1).applyQuaternion(_rwQ);
+    this.keepDeparture = true; // R / Respawn still go where this flight began
+    try {
+      this.startFlight(type, 'air', { pos: _rwP, dir: _rwD, speed: len3(vx, vy, vz) });
+    } catch (err) {
+      reportError('[planes] rewind rebuild failed', err);
+      return false;
+    }
+    if (!this.body) return false;
+    // the undone crash: its wreck, pieces and fires go
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const w = this.wrecks[i];
+      if (old && w.tracked === old) {
+        this.wrecks.splice(i, 1);
+        this.dropWreck(w);
+      }
+    }
+    for (let i = this.looseFires.length - 1; i >= fires0; i--) this.looseFires[i].h.stop();
+    if (this.looseFires.length > fires0) this.looseFires.length = fires0;
+    this.ctx.events.emit('planes.rewound', { type });
+    return true;
+  }
+
+  /** After a rebuild: the engines already dead at the cursor die again, quietly (no new blast). */
+  private rewindEngines(mask: number): void {
+    const visual = this.visual;
+    for (let i = 0; i < this.engines.length && i < 30; i++) {
+      if (mask & (1 << i)) continue;
+      const e = this.engines[i];
+      if (e.st.status !== 'ok') continue;
+      e.st.status = 'destroyed';
+      e.st.spool = 0;
+      e.st.thrust = 0;
+      visual?.setEngineDamaged(i + 1, true);
+    }
   }
 
   /** Agent forecasts: the live flight model, inputs and body (the agent clones them and never mutates). */

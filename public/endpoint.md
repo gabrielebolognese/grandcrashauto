@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 733 · 2026-12-17
+Endpoint version: 734 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -544,6 +544,19 @@ that say "God menu ▸ …" or "Tab → …" are cards in it. For filming, prefe
 card also shows its gca command); `registry` prints every registered god item with its owner.
 
 <!-- features:begin -->
+
+### ASK-T2 · Planes rewind whole
+
+Rewind (T2-N05) now knows your plane exactly: pose, velocity, throttle, gear, flaps, engines alive and afterburner
+come back at the cursor. A plane that broke up, crashed, lost a part or blew an engine AFTER the cursor is rebuilt
+whole at the recorded pose the moment you scrub across the crash (the wreck, its pieces and their fires never
+happened); release = it flies on from there with its recorded speed. Engines already dead at the cursor stay dead.
+
+Commands (all existing): `become plane.airliner; wait 3; split; wait 2; rewind 4` — the airliner splits,
+then rebuilds whole in the air and flies on. Event `planes.rewound {type}` fires on every rebuild.
+
+Filmable scene: a jumbo over the city, `split`, let the two halves fall 3 s, `rewind 5`: the halves dissolve
+and the whole jumbo is back in the sky, engines spooled, cruising on.
 
 ### B01 · Lake City
 
@@ -9753,6 +9766,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v734 · 2026-12-17:** Rewind now restores your plane exactly (pose, speed, throttle, gear, flaps, engines); a plane that broke up after the rewind point is rebuilt whole in the air. Try: fly a jumbo, type split, then hold . (period) to rewind.
 
 - **v733 · 2026-12-17:** Crawler crane with a 6 t wrecking ball: Tab ▸ Become ▸ Machines ▸ Crawler crane (or 'crane go'). Shift pumps the swing toward where you look, V cuts the cable and the ball flies free; try 'crane go; crane aim tallest; crane swing 8'.
 

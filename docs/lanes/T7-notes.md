@@ -1076,3 +1076,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - `cancel(remove)` / `cancelRun(r)` / private `removePlanes(r)`: despawn (spawnable `bomber.run`, = 'despawn all')
   and `physicsBudget.cleanup` take the bomber + escorts out with `skyTraffic.remove` (control null first) instead of
   the 20 s pinned fly-away. `bomber cancel` (command) keeps the cinematic fly-away. Despawn now ends only ITS run.
+
+## ASK-T2 · T2-N05 plane rewind (2026-12-17)
+- `PlaneSystem.rewindable` (IRewindable, 24 floats, section "ASK-T2 · T2-N05 rewind" above flightSnapshot), exposed by
+  `planePlayable` (`get rewindable`, T7 hook in T1's file) → every `plane.<type>` playable (core, jets, bomber, P07).
+  Block: flags (body · structurally intact · onGround · crashed), type index (ALL_PLANE_TYPES), ABSOLUTE pos (the ring
+  doesn't shift owner blocks), quat, linvel, angvel (frozenAt-aware), throttle, gearPos/Target, flaps/Target, engine-ok
+  mask, avg spool, airborneT, afterburner. No fuel: the plane system has no fuel model (fuelKg = blast size only).
+- Rebuild: sample intact + now wrecked / torn / split / an engine dead that was alive → `rewindRebuild` = startFlight
+  'air' at the pose (keepDeparture), then the wreck the teardown retired (matched by old `tracked`) is dropped with its
+  pieces + fires (dropWreck) and the looseFires retireWreck pushed are stopped. Happens while scrubbing too (like T2's
+  car fallback), once per crossing. Engines dead at the cursor die again quietly ('destroyed', no blast). Event
+  `planes.rewound {type}`. Released at the present after a rebuild = the plane stays whole (same as the car).
+- Not covered: airship / paraglider / heli playables (other modes), partial damage at the cursor (a plane already
+  missing parts at the cursor keeps today's damage; only pose/controls rewind). Never run in a browser.
