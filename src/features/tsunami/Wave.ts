@@ -655,6 +655,14 @@ export class Wave {
       } catch (err) {
         reportError('[tsunami] flood damage failed', err);
       }
+      // trees, palms, fences, sheds: W03 ignores 'flood', so the running bore crushes them itself
+      if (!back && A >= 3) {
+        try {
+          ctx.terrain?.breakAt?.(_p, 18 + Math.min(20, A * 0.6), 'crush', 6 + A * 1.4);
+        } catch {
+          /* terrain optional */
+        }
+      }
       try {
         const up = back ? 1 : 2 + A * 0.08;
         ctx.npcs.ragdollHit?.(_p.x, _p.y - 1.5, _p.z, 22, _v.x, up, _v.z);
