@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
 
 /**
  * P05 · helicopters: public types. Mode 'heli' (Z00 PlayerModes), `ctx.features.heli` (HeliApi), events.
@@ -58,6 +59,33 @@ export interface HeliApi {
   damageHeli(part: HeliPart, amount: number, id?: number): boolean;
   /** F near a parked / hovering heli: take it (from 'foot' or 'car'). */
   boardFrom(from: 'foot' | 'car'): boolean;
+  /**
+   * Sling-load hook point of the player's heli (Y08 magnet, winches, tow cables), null while not flying one or
+   * once it crashed / lost its blades / has no body. The SAME object is returned every call (refreshed on read,
+   * no allocation): read it at use time, don't keep it across frames.
+   */
+  readonly active: HeliHook | null;
+}
+
+/** Stable hook API of the player's heli (`ctx.features.heli.active`). */
+export interface HeliHook {
+  /** heli id (changes when the player swaps helis: re-attach joints then) */
+  readonly id: number;
+  readonly type: HeliTypeId;
+  /** the airframe's Rapier body (attach joints here) */
+  readonly body: RAPIER_T.RigidBody;
+  /** hook point in the body's LOCAL frame (under the belly, centre line) */
+  readonly hookLocal: THREE.Vector3;
+  /** airframe mass (kg) */
+  readonly mass: number;
+  /** LOCAL world velocity (m/s, last fixed step) */
+  readonly vel: THREE.Vector3;
+  /** yaw (rad, 0 = +Z) */
+  readonly heading: number;
+  /** interpolated visual root (render pose: draw cables from here) */
+  readonly root: THREE.Object3D;
+  /** teleport the heli (LOCAL position, yaw, velocity) */
+  place(pos: THREE.Vector3, yaw: number, vel: THREE.Vector3): void;
 }
 
 declare module '../../game/contracts' {

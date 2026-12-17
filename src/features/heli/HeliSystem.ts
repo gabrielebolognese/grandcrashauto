@@ -20,7 +20,7 @@ import { NewsCam } from './NewsCam';
 import { Searchlight } from './Searchlight';
 import { registry } from '../../game/registry';
 import { ATGM_DEF } from './defs';
-import { HELI_TYPES, PART, type HeliApi, type HeliInfo, type HeliPart, type HeliTypeId } from './types';
+import { HELI_TYPES, PART, type HeliApi, type HeliHook, type HeliInfo, type HeliPart, type HeliTypeId } from './types';
 
 /**
  * P05 · the helicopter feature (mode 'heli'). Owns every heli in the world (yours, parked ones from Spawn / helipads,
@@ -1080,6 +1080,31 @@ export class HeliSystem implements FeatureSystem, HeliApi, HeliHost {
 
   list(): HeliInfo[] {
     return this.helis.map((h) => this.info(h));
+  }
+
+  /** the one reused `active` object (no allocation per read) */
+  private hook: ({ -readonly [K in keyof HeliHook]: HeliHook[K] } & { h: Heli | null }) | null = null;
+
+  get active(): HeliHook | null {
+    const h = this.playerHeli;
+    if (!h || !h.body || h.crashed || h.lostBlades || h.disposed) return null;
+    let k = this.hook;
+    if (!k) {
+      k = this.hook = {
+        id: h.id, type: h.type, body: h.body, hookLocal: new THREE.Vector3(), mass: h.spec.mass, vel: h.vel, heading: h.heading, root: h.visual.root, h: null,
+        place: (pos, yaw, vel) => this.hook?.h?.place(pos, yaw, vel),
+      };
+    }
+    k.h = h;
+    k.id = h.id;
+    k.type = h.type;
+    k.body = h.body;
+    k.hookLocal.set(0, h.model.bottomY - 0.1, 0);
+    k.mass = h.body.mass() || h.spec.mass;
+    k.vel = h.vel;
+    k.heading = h.heading;
+    k.root = h.visual.root;
+    return k;
   }
 
   byId(id: number | undefined): Heli | null {

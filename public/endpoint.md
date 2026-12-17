@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 765 · 2026-12-17
+Endpoint version: 766 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10126,6 +10126,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v766 · 2026-12-17:** Helicopters expose a stable sling-load hook (body, hook point, mass) so the heli magnet and future winches attach cleanly; no gameplay change.
 
 - **v765 · 2026-12-17:** The grow / shrink ray now resizes sky planes: aim it at an airliner (reaches 3 km) or type 'size grow plane times 3' / 'size #id 4'. Colliders and mass follow (50 kg–400 t) and a giant plane breaks into giant pieces.
 

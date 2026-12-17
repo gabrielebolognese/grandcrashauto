@@ -1152,3 +1152,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `planes.rewound {type}`. Released at the present after a rebuild = the plane stays whole (same as the car).
 - Not covered: airship / paraglider / heli playables (other modes), partial damage at the cursor (a plane already
   missing parts at the cursor keeps today's damage; only pose/controls rewind). Never run in a browser.
+
+## ASK-T6 · Y08 magnet heli hook (2026-12-17)
+- `ctx.features.heli.active: HeliHook | null` (types.ts, getter in HeliSystem "HeliApi" section): `{ id, type, body,
+  hookLocal (body-local belly point = (0, bottomY - 0.1, 0)), mass (body.mass() || spec.mass), vel, heading, root
+  (interpolated visual root), place(pos, yaw, vel) }`. null when no player heli / crashed / lostBlades / no body.
+  ONE reused object refreshed per read (no alloc): read at use time; `id` changes when the player swaps helis.
+- T6's magnet still duck-casts `HeliSystem.playerHeli` (their file, TODO(Y08)); they switch over. Phone WINCH ▼
+  shares slot r6 with heli.special (priority 2) while a magnet hangs: fine as long as theirs has `visible()`.
