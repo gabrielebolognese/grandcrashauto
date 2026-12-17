@@ -169,6 +169,9 @@ function guaranteedSites(seed: number): StructureSite[] {
     const salt = saltOf(t) + 50;
     const b0 = hash2(seed, 0, 0, salt) * Math.PI * 2;
     let got: StructureSite | null = null;
+    // T5 hook (S12): a type may pick its guaranteed spot itself (the flattest legal pad in the annulus: W05 slot override)
+    const gp = t.guaranteePlace?.(seed, out);
+    if (gp) got = settle(t, gp.ax, gp.az, gp.yaw, seed, ringAt(gp.ax, gp.az, seed), `${short(t)}-g`, -1, -1);
     for (let k = 0; k < 24 && !got; k++) {
       const th = b0 + k * 0.65;
       const rr = g.minR + (g.maxR - g.minR) * hash2(seed, k, 1, salt + 1);

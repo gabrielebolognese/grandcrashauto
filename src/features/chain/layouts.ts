@@ -427,6 +427,17 @@ export function gasStation(out: 1 | -1): Layout {
 }
 
 /** A loose ad-hoc fuel dump (spawnable): tanks, drums of pumps, pipes, around the origin. */
+/** S12 launch-site tank farm: LOX / fuel spheres + tall propellant tanks + a pipe rack toward the pad (site frame +X). */
+export function rocketTankFarm(seed: number): Layout {
+  const b = new LB('custom');
+  const rng = Rng.from(seed, 0x512a);
+  for (let k = 0; k < 4; k++) b.sphere(-36 + k * 24, -20, rng.range(15, 19));
+  for (let k = 0; k < 5; k++) b.tank(-44 + k * 22, 18, rng.range(11, 14), rng.range(14, 20), k % 2 ? WHITE : 0xeef3f4);
+  b.rack(-50, 0, 70, 0, 5, 4, 30, rng);
+  b.aim = { x: 0, y: 8, z: 0 };
+  return b.out(70, 40);
+}
+
 export function fuelDump(seed: number, n = 6): Layout {
   const b = new LB('custom');
   const rng = Rng.from(seed, 0xd0d0);

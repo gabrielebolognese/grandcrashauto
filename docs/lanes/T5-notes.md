@@ -730,6 +730,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - S05 hook (mine): `TownSystem.cutPower(key, on, ax, az)` + `cutKeys()`: persistent (re-applied on rebuild),
     1.6 s flicker then a 90 m/s lamp-dark front from the line's side, windows at the end. Exposed on `TownsApi`.
   - `lines.ts`: line lattice from scatter.ts's exported `powerNode / PL_CELL / PL_SPAN` (T3 hook: exports only).
+- **S12 Rocket launch site** (`src/features/rocket/`, feature `rocket`, slot postVehicle, `ctx.features.rocket`):
+  - `gen.ts` PURE (imported by siteGates.ts → every thread; pads in corridors.ts): S01 type `place.rocket` (desert /
+    saltflats, rings 1–3, spacing 20 km weight 1, maxRange 150 m relief), footprint 620 × 980 m (`SITE`), `LAYOUT`
+    (site frame: pad/table at 0, trench +X, tower x −24, tank farm (−210, −150), hall z −400, stands z +400, gate +Z),
+    `rocketWhy` (rejection reason), `rocketPadSegments`. Guaranteed site via NEW S01 hook `StructureType.guaranteePlace`
+    (T5 hook in T4's lattice.ts / types.ts): the flattest legal pad 8–22 km out (default seed: "Nyiel Spaceport",
+    19.2 km NE, farmland). `approved` lets that spot skip the relief test.
+  - `trajectory.ts` PURE: a(t) = a0 + a1·t, pitch smoothstep(vertical..turnEnd) toward ABSOLUTE +X, 0.25 s table
+    (2.6 km at T+20, 34 km at T+70); `fallPoint` Bézier for stage 1.
+  - `Site.ts` LaunchSite: static complex (1 mesh, yaw child), ONE BatchedMesh (2 rockets × 3 stages, crawler, 3 arms,
+    8 tower sections, 4 hall sections), plume (`plume.ts` additive cone), 2 kinematic bodies (3 capsules each; F flies,
+    P stands / rides the crawler), D01 handles (hp 800, onDestroyed DEFERRED one frame via host.later), D03 tower
+    column (axis-aligned sections) + hall register (yaw quat), S07 tank farm (`chain.addFuelFarm`, NEW ChainApi +
+    `rocketTankFarm` layout), C04 'stadium' crowd areas on the stands. Cycle = pure fn of the system clock (fixed
+    steps) + phase: τ ∈ [−pre, period − pre), pre = period − rollout − rolloutS (80 s). Contact test in fixed():
+    player / plane within R + 9 m of the axis (homing planes 40 m) → boom. Pieces: stage-1 fall, breakup bits, stage-2
+    torch (kinematic arc + skid, own integration).
+  - `RocketSystem.ts`: kit + warm-up, clock, chip `rocket.countdown` (≤ 20 km, tap = `rocket go`), LiveMarks
+    `rocket:<key>`, timers (`later`), secondaries, slow-mo, `intercept()` lead point, `Clouds.ts` (ONE instanced draw,
+    640 big puffs: steam / smoke column / dust wall), `Debris.ts` (ONE InstancedMesh, 60 CPU pieces, 10 fire trails).
+  - Moving targets: `CommandTarget.track?()` (T1 hook in commands.ts) re-read every autopilot step (T1 hook in
+    Agent.ts applyControls; cmdTarget / cmdFlyTarget copy `track`). `target rocket` / `fly … target rocket`.
+  - Commands `rocket [launch now|in s|boom [air]|reset|go stand|air|pad|info]`, places `rocket-<key>` (+ `-air`), god
+    World / Chaos ▸ Launch site, Codex S12, events `rocketIgnition|rocketLiftoff|rocketExplode`, endpoint S12.md.
+  - Probes: `.smoke/s12/probe.ts` (guaranteed site + trajectory), `why2.ts` (desert feasibility census).
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -813,6 +839,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   key: `newGeneration()` (reality wave) clears it; `damage.restored` (full) restores the scatter itself.
 
 ## Decisions
+- S12: pad = 620 × 980 m rectangle (not the spec's 1.4 km square: never clears the country lattice); rollout at T+100
+  (not T+150) so the rocket stands on the pad 80 s (venting from T-72, not T-120) within the 240 s period; stage-2
+  torch = own kinematic arc + skid on every quality (no dynamic body: no tunnelling at 200 m/s); desert relief near
+  the start is 200–500 m per km, so lattice sites are rare and the guaranteed one may sit in farmland.
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
 - Long rigid trucks (> 9.5 m) never turn into slow city streets (buses may).
@@ -840,6 +870,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- S12 left (untested in a browser: user rule): tune plume / cloud sizes, debris speeds and the torch skid by eye; the
+  tower sections are axis-aligned (D03 column frames) while arms follow the site yaw; the countdown board has no live
+  screen; T1 may want to fold `CommandTarget.track` into a formal `registerMovingTarget` (ships, sky traffic).
 - S11 left (untested in a browser: user rule): tune blade launch (bladeBoost / bladeOut / bladeUp) and pylon hp by
   eye; scatter turbines only break through the scatter's own toughness rules (impact ≥ impactSpeed × 7) besides the
   rotor clip; dominoes stop where scatter chunks aren't loaded (~structureRadius); far wind farms have no LOD (≤ 5.2 km

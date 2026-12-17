@@ -7,6 +7,7 @@ import { arenaPadSegments } from '../../features/arenas/gen';
 import { chainPadSegments } from '../../features/chain/gen';
 import { farmPadSegments } from '../../features/farms/gen';
 import { parkPadSegments } from '../../features/themepark/gen';
+import { rocketPadSegments } from '../../features/rocket/gen';
 import { townPadSegments } from '../../features/towns/gen';
 
 /** Route keys whose generation threw on this thread: skipped from then on (a throwing route would re-route each query). */
@@ -82,5 +83,7 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   arenaPadSegments(minX, minZ, maxX, maxZ, out);
   // S10: theme parks on a level pad (no trees; the park floor sits on top)
   parkPadSegments(minX, minZ, maxX, maxZ, out);
+  // S12: rocket launch complexes on a level pad (no trees)
+  rocketPadSegments(minX, minZ, maxX, maxZ, out);
   return out;
 }

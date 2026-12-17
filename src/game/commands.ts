@@ -36,6 +36,9 @@ export interface CommandTarget {
   x: number;
   z: number;
   name: string;
+  /** T5 hook (S12): a MOVING target (the rocket): the live ABSOLUTE aim point (y = height), re-read every autopilot
+   *  step while a plane homes on it (null = keep the last point). */
+  track?(): { x: number; y: number; z: number } | null;
 }
 
 /** The autopilot's aim point: x / z ABSOLUTE, y = height of the aim point (tower top or ground; Y never shifts). */

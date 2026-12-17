@@ -12,6 +12,8 @@ import '../../features/chain/gen';
 import '../../features/arenas/gen';
 // S10: the theme-park type registers here too: same list in every thread.
 import '../../features/themepark/gen';
+// S12: the rocket launch site type registers here too: same list in every thread.
+import '../../features/rocket/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

@@ -14,7 +14,7 @@ import { CHAIN } from './config';
 import { ChainFar, type BurnMemo } from './far';
 import { CHAIN_KINDS, SITE_LABEL, SITE_SIZE, kindOfType, type ChainKindDef, type ChainNodeKind, type ChainSiteKind } from './gen';
 import { ChainGlows, GLOW_FLASH } from './glows';
-import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStation, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
+import { BOX, TANK, bestStartOf, chainEstimate, chainSchedule, fuelDump, gasStation, rocketTankFarm, ignitionGraph, siteLayout, type IgnitionGraph, type Layout, type NodeSpec } from './layouts';
 import { ChainPlumes } from './plumes';
 import { ChainRender } from './render';
 import { Shells } from './Shells';
@@ -188,6 +188,9 @@ export interface ChainApi {
   /** Light a site (node index, or the node that gives the longest walk). Report text. */
   ignite(site: ChainSite, node?: number): string;
   restore(site?: ChainSite): void;
+  /** S12: a fuel tank farm (launch site) at ABSOLUTE (ax, ay, az): a chain site until `removeSite`. */
+  addFuelFarm?(key: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number): ChainSite | null;
+  removeSite?(s: ChainSite): void;
 }
 
 declare module '../../core/events' {
@@ -476,6 +479,19 @@ export class ChainSystem implements FeatureSystem, ChainApi {
   removeGasStation(key: string): void {
     const s = this.sites.get(key);
     if (s && s.source === 'gas') this.disposeSite(s);
+  }
+
+  /** S12: a launch site's tank farm (ABSOLUTE); kept like a gas station (burn memory, hidden in flat worlds). */
+  addFuelFarm(key: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number): ChainSite | null {
+    if (!this.render.ok) return null;
+    const old = this.sites.get(key);
+    if (old) return old;
+    const s = this.makeSite(key, 'custom', name, rocketTankFarm(seed), ax, ay, az, yaw, 'gas', null);
+    const job = this.populate(s, this.memory.get(key));
+    let r = job.next();
+    while (!r.done) r = job.next();
+    if (this.flat) this.setHidden(s, true);
+    return s;
   }
 
   /** Spawnable: a fuel dump (tanks + a pipe rack) on the ground at LOCAL p. */

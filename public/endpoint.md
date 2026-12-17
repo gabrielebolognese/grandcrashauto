@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 729 · 2026-12-17
+Endpoint version: 730 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6937,6 +6937,60 @@ at the pylon in front of you with turbo.
 crosses a rotor disc: the rotor pops off the nacelle and the three blades cartwheel away 200–300 m, cutting through
 whatever they land on. `power break turbine nearest; power watch 10` folds one at the waist.
 
+### S12 · Rocket launch site
+
+**Rocket launch site** — `rocket` shows the countdown; `rocket launch now` launches in 10 s; `fly wraith target rocket`
+rams it in flight; `rocket boom` = the biggest pad fireball in the game.
+
+**Where:** one launch complex guaranteed 8–22 km from the start (the flattest legal spot: about 19 km NE on the
+default seed, so its countdown chip shows from the start area), more on the red desert and the salt flats farther out
+(rare: rugged desert rejects most spots). Each sits on a levelled pad ~0.6 × 1 km with its own access road. `rocket`
+lists them: `🚀 rocket-rocket-g · Nyiel Spaceport 19.2 km NE · next launch in 73 s · state venting`.
+
+**The complex:** a 110 m three-stage **"Aurora"** rocket (white, coral bands, four fins, five engine bells) on a launch
+table over a flame trench, a 140 m red-and-white service tower with three swing arms, a tank farm (LOX spheres +
+propellant tanks, an S07 chain site), a 160 m stacking hall with a crawlerway to the pad, four 92 m light masts, a
+deluge water tower and three viewing stands full of people facing the pad.
+
+**The cycle (every 240 s of game time, per-site phase):** the rocket vents white vapour on the pad; the swing arms
+swing back at T-30; **a HUD chip `🚀 LAUNCH IN 42 s` appears from T-60 within 20 km** (tap it: teleport to the
+stands), the Map shows a 🚀 pin with the countdown; ignition at T-3.5 (flash, the pad shakes, a steam cloud pours out
+of the flame trench and swallows the pad); lift-off: a white-hot plume with shock diamonds, a column of smoke left in
+the sky, the crowd films it and cheers. Vertical for 12 s, then a gravity turn east (+X): ~2.6 km up at T+20, stage 1
+separates at T+70 (~34 km), tumbles back trailing smoke and crashes 15–25 km downrange (a blast where it lands, when
+you are within 14 km). The flyer is gone at T+125; the next rocket rolls out of the hall on the crawler (T+100, 60 s)
+and the crawler drives back.
+
+**Mid-air intercept:** the rocket in flight is a kinematic body (planes collide) and a D01 target (800 damage). Ram it
+(any plane within ~9 m of the hull; a plane homing with `fly … target rocket` counts within 40 m) or hit it with
+missiles: it **breaks into its stages**, each a burning, tumbling piece with a fire trail that blasts where it lands, a
+250 m fuel fireball at the break and debris raining down. `rocket` then reads `state destroyed in flight`.
+
+**Pad apocalypse (`rocket boom`, or shoot / ram the rocket on the pad):** a 450 m fireball (D01 damage 450 m),
+staggered secondaries up the stack and in the trench, a 1.5 km shockwave ring, slow-mo, the **service tower peels
+apart** (topples away from the pad, its top breaks off), the **tank farm chains** for ~30 s (S07), the stacking hall
+may lose a section, **stage 2 launches sideways as a burning, spinning torch** that lands and skids ~2 km across the
+desert lighting fires and gouging the ground, and **60 burning debris pieces** (30 on low) rain over a ~3 km circle
+for ~20 s, each landing as a small fire. A mushroom cloud stands over the site for minutes. `rocket reset` rebuilds
+the pad (the cycle restarts on the pad, venting); a destroyed site also comes back whole when it unloads.
+
+Commands:
+- `rocket` — nearest sites: distance, bearing, next launch, state.
+- `rocket launch now` (T-10) · `rocket launch in 30` · `rocket launch now <site>`.
+- `rocket boom` (pad apocalypse; the rocket in flight breaks up instead) · `rocket boom air`.
+- `rocket reset` · `rocket go stand|air|pad [site]` (viewing stand · 2 km up, 1.7 km from the pad, facing it · pad apron)
+  · `rocket info [site]`.
+- Targets: `target rocket` / `fly <type> target rocket [in s]` home on the MOVING rocket (lead intercept, re-aimed
+  every step); `target rocket-<key>` = the pad.
+- Places (Teleport ▸ Launch site): `rocket-<key>` (viewing stand), `rocket-<key>-air` (2 km up beside the pad).
+- God menu: World ▸ Launch site (stand, 2 km up, launch now, rebuild) · Chaos ▸ Launch site (pad apocalypse, mid-air
+  intercept). State: `gca.json().features.rocket` {live, launches, padBooms, airBooms, nearest {id, name, dist,
+  next, state}}. Events: `rocketIgnition`, `rocketLiftoff`, `rocketExplode` {where: pad | air | stage}.
+
+**Filmable scene — "Mid-air intercept":** `rocket go air; rocket launch now; wait 8; fly wraith agl 1500 target rocket in 20; wait 25`
+→ the steam cloud at ignition, the climb, the Wraith closing in, the breakup with three burning stages falling.
+**"Pad apocalypse":** `rocket go stand; rocket launch in 30; wait 20; rocket boom; wait 15`.
+
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
 The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
@@ -9644,6 +9698,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v730 · 2026-12-17:** A desert launch complex ~19 km NE of the start launches a 110 m rocket every 4 min (HUD countdown within 20 km, steam cloud, fire column); ram it mid-air or blow it up on the pad. Tab > Teleport > Launch site, or 'rocket launch now' / 'rocket boom'.
 
 - **v729 · 2026-12-17:** Despawning a bomber run (or God menu → Clean up world) now removes the Stormcrow and its escorts at once instead of leaving them flying away; a run called off before its bomber appeared no longer spawns one.
 

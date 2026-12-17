@@ -355,6 +355,14 @@ export class Agent implements IAgent, ICommands {
     const walking = plane && ctx.walker.active;
     let gamma: number | null = null;
     this.snap = plane ? ctx.planes.flightSnapshot?.() ?? null : null;
+    // T5 hook (S12): moving targets (registerTargetProvider's `track`): re-read the live aim point every step
+    const tg = ap.target;
+    const tq = tg?.track ? tg.track() : null;
+    if (tg && tq) {
+      tg.x = tq.x;
+      tg.y = tq.y;
+      tg.z = tq.z;
+    }
     if (plane) {
       const snap = this.snap;
       if (snap) {
@@ -1117,7 +1125,7 @@ export class Agent implements IAgent, ICommands {
     if (!t) return 'error: target <concert | stage | crowd | city | beach | airport | park | place id | x z>  ("places" lists them)';
     if (!this.flying) return 'error: no plane flying — use "fly <type> target <place> [in s] [from n|e|s|w]"';
     const o = this.ctx.origin.offset;
-    this.ap.target = { x: t.x, z: t.z, y: this.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z), name: t.name };
+    this.ap.target = { x: t.x, z: t.z, y: this.aimAt(t.x, t.z) ?? this.groundY(t.x - o.x, t.z - o.z), name: t.name, track: t.track }; // T5 hook (S12): track
     this.ap.alt = null;
     this.ap.heading = null;
     this.ap.bank = null;
@@ -1261,7 +1269,7 @@ export class Agent implements IAgent, ICommands {
     const g0 = this.groundY(sx, sz);
     const agl = Math.max(20, ty + H - g0);
     ctx.planes.spawnAir(type, sx, sz, agl, -fx, -fz, sp);
-    this.ap = { alt: null, heading: null, bank: null, speed: sp, target: { x: t.x, z: t.z, y: ty, name: t.name } };
+    this.ap = { alt: null, heading: null, bank: null, speed: sp, target: { x: t.x, z: t.z, y: ty, name: t.name, track: t.track } }; // T5 hook (S12): track
     ctx.planes.gearLock = 0;
     return `${PLANE_NAMES[type]} ${f0(D)} m from ${t.name} (coming from the ${COMPASS[Math.round(((hd % 360) + 360) % 360 / 45) % 8]}), ${f0(agl)} m up at ${f0(sp)} m/s, homing — it crashes there in ≈ ${f0(T)} s (target off to stop)`;
   }

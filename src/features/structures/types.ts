@@ -42,6 +42,9 @@ export interface StructureType {
   priority?: number;
   /** Exactly one extra site in this annulus around the world centre (m), e.g. the tether seen from the city. */
   guarantee?: { minR: number; maxR: number };
+  /** T5 hook (S12): pick the guaranteed site's centre + facing yourself (pure, deterministic; `taken` = the guaranteed
+   *  sites placed so far). null / a rejected spot falls back to the 24 seeded tries. */
+  guaranteePlace?(seed: number, taken: readonly StructureSite[]): { ax: number; az: number; yaw: number } | null;
   /**
    * Settle a candidate: return its base height `ay` (m), or NaN to reject. `yaw` is the seeded facing (rad, THREE
    * convention: about +Y, 0 = +Z). May tweak nothing else (pure).
