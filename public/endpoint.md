@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1111 · 2026-12-17
+Endpoint version: 1112 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14457,9 +14457,27 @@ debris and bloom. **Recordings are always full quality**: film mode restores eve
 Filmable scene: none needed (the recorder runs in film mode, always at full quality). For live Chrome play under a heavy
 load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `quality governor` shows what was trimmed.
 
+### Z12 · Load time, bundle & attract mode
+
+What it is: a faster first start and a title screen that is never a static logo. The big libraries (the physics
+engine with its WebAssembly, the 3D engine) ship as their own files: they download in parallel with the game code and
+stay cached for returning players after an update. Physics starts compiling while the interface builds. Part-4
+features may load on first use (`load: 'firstUse'`): their code arrives in idle time a few seconds after the title.
+**Attract mode**: while the title is up, a scripted crash plays in front of the camera on a loop (a doomed airliner
+falls on the spot, a bomber run sweeps over, a jumbo formation thunders past). The first tap ends the show, removes
+what it spawned and repairs the world, so the drive starts in an intact city. Settings → Gameplay → "Attract mode"
+(on). It never runs with `?autostart`, `?agent`, `?rec` or `?noattract`, nor in film mode.
+
+No commands: nothing changes for the recorder (`?agent` skips attract mode).
+
+Filmable scene: open the game without `?autostart` and record the title screen for ~30 s (live play in Chrome):
+the first crash starts ~2.5 s after the title appears.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1112 · 2026-12-17:** Z12: the title screen now plays a scripted crash on a loop (a doomed airliner, a bomber run, a jumbo formation) until you tap, then the world is repaired; physics and 3D engine ship as separate cached files for a faster start. Settings → Gameplay → Attract mode.
 
 - **v1111 · 2026-12-17:** B11: the noon mirage city now stands on the horizon with its upside-down twin floating above it, and the mirror reflects both. Try: time 12:30; biome go saltflats; mirage.
 

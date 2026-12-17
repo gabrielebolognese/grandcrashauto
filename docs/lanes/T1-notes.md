@@ -740,6 +740,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Commands `quality auto on|off`, `quality governor [json]`, `gca.perf().governor`; chip in ?debug panel + perfhud.
   Not measured (build-don't-test): the z10 scenario / programsDelta / phone tour acceptance → Z11 full run.
 
+- **Z12 load time & bundle** (2026-12-17): `scripts/perf/bundle.mjs` (GCA_SOURCEMAP=hidden build in .smoke/bundle,
+  bytes per chunk + per source dir via the map segments, `decode` now exported from perf/sourcemap.mjs) →
+  perf/bundle.json + history "bundle". Measured 16b5e96c: total 28.1 MB (10.2 gzip), initial 7.69 MB gzip; agent
+  52 kB, garage 70 kB, map 119 kB = not worth splitting (agent is always on as the headless command runner since Z00).
+  vite.config `rolldownOptions.output.codeSplitting.groups`: `rapier` (4.2 MB, 1.6 gzip) + `three` chunks → main
+  chunk 7.8 → 6.0 MB gzip, parallel fetch, cached across deploys. Boot: `physics.init()` starts before ui.init.
+  Lazy features: `FeatureDef.load: 'firstUse'` + `module: () => import('./Heavy')` (create optional),
+  `ctx.loadFeature(name)` (Game.loadFeature: create + init + splice after its slot's last feature), idle prefetch 3 s
+  after the settle (skips saveData / 2g / 3g, waits when frameMs > budget − 4). No feature uses it yet (owners opt in).
+  Attract mode `src/game/attract.ts`: title state → every 26 s a spawnable (`CONFIG.game.attract.items`: halcyon.doomed,
+  bomber.run, formation.jumbo) 240 m ahead of the showcase camera; title → menu = despawn + `damage.restoreAll()` +
+  physicsBudget.cleanup. Settings `attractMode`; skipped on ?autostart / ?agent / ?rec / ?noattract / film.
+  `document.documentElement.dataset.gcaReady = '1'` after the boot settle. `scripts/perf/load.mjs` (throttled 4G phone,
+  gzip server, smoke slot) written, NOT run yet (one smoke per task): Z11 full run. Attract mode never seen on screen.
+
 ## Gotchas
 - HEALTH-1025: Input.findClash lets two actions share a pad button when BOTH have `when` gates (plane mode had no
   free pad button: mayday.radio vs spacejump.warpJet on SPECIAL3). Keys still clash strictly.

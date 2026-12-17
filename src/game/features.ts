@@ -26,8 +26,18 @@ export interface FeatureDef {
   slot: FeatureSlot;
   /** Inside the slot, default 0 (lower first). */
   order?: number;
-  /** Cheap (constructors, registrations); real work in init(). May assign `ctx.<service>` (optional members). */
-  create(ctx: GameContext): FeatureSystem;
+  /** Cheap (constructors, registrations); real work in init(). May assign `ctx.<service>` (optional members).
+   * Required for 'boot' features; a 'firstUse' feature gives `module` instead (or both: create = the boot stub). */
+  create?(ctx: GameContext): FeatureSystem;
+  /**
+   * Z12 · load time: 'boot' (default) = created + inited at boot. 'firstUse' = the heavy code is a separate chunk:
+   * index.ts stays tiny and registers its registry entries (playables, spawnables, codex, commands) eagerly; their
+   * handlers call `await ctx.loadFeature?.('<name>')` first (≤ 300 ms on Wi-Fi: show a placeholder). The chunk is also
+   * prefetched in idle time 3 s after the title (not on save-data / 2g / 3g connections).
+   */
+  load?: 'boot' | 'firstUse';
+  /** Z12: the lazy module, e.g. `module: () => import('./Heavy')` whose default export is `(ctx) => FeatureSystem`. */
+  module?: () => Promise<{ default: (ctx: GameContext) => FeatureSystem }>;
 }
 
 /**
@@ -42,8 +52,8 @@ const defs: FeatureDef[] = [];
 const SLOT_RANK: Record<FeatureSlot, number> = { preVehicle: 0, postVehicle: 1, postCamera: 2, fx: 3 };
 
 export function registerFeature(def: FeatureDef): void {
-  if (!def || typeof def.name !== 'string' || !def.name || typeof def.create !== 'function') {
-    reportError('[registry] registerFeature: needs { name, slot, create }', def?.name);
+  if (!def || typeof def.name !== 'string' || !def.name || (typeof def.create !== 'function' && typeof def.module !== 'function')) {
+    reportError('[registry] registerFeature: needs { name, slot, create } (or load: "firstUse" + module)', def?.name);
     return;
   }
   if (!(def.slot in SLOT_RANK)) {

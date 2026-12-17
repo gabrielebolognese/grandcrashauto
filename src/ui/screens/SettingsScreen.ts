@@ -422,6 +422,7 @@ export class SettingsScreen implements Screen {
       sectionTitle('Driving'),
       row('Speed units', null, units.el),
       this.toggle('Auto-reset after explosion', `Respawn automatically ${CONFIG.game.autoResetDelay} s after blowing up`, 'autoReset'),
+      this.toggle('Attract mode', 'Scripted crashes play behind the title screen', 'attractMode'),
       sectionTitle('Data'),
       row('Saved data', 'Settings, garage slots and stats live in this browser only', wipe, 'row-danger'),
     );

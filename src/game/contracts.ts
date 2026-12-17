@@ -91,6 +91,9 @@ export interface GameContext {
   debug: boolean;
   /** Part 4 (Z00): every created feature system by folder name (typed through the augmentable FeatureMap). */
   features: Partial<FeatureMap>;
+  /** Z12: load a `load: 'firstUse'` feature now (import its chunk, create, init, join the update order); resolves to
+   * its system (null = unknown / filtered / failed). Boot features resolve at once. */
+  loadFeature?(name: string): Promise<unknown>;
   /** Part 4 (Z00): the command language of gca.do, ALWAYS present (also without ?agent): Codex TRY IT, bookmarks, attract. */
   commands: ICommands;
   /** Part 4 (Z00): who the player controls (car, plane or any registered playable: Become). */

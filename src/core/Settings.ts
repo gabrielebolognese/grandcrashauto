@@ -39,6 +39,7 @@ export interface Settings {
   // gameplay
   units: 'kmh' | 'mph';
   autoReset: boolean; // auto reset 6 s after explosion
+  attractMode: boolean; // Z12: scripted crashes play behind the title screen
   // audio
   muted: boolean;
   masterVolume: number; // 0..1
@@ -81,6 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   postFx: true,
   units: 'kmh',
   autoReset: false,
+  attractMode: true,
   muted: false,
   masterVolume: 0.8,
   sfxVolume: 0.9,

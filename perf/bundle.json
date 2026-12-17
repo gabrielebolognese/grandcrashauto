@@ -1,0 +1,1108 @@
+{
+ "date": "2026-12-17T10:49:04.860Z",
+ "commit": "16b5e96c",
+ "total": {
+  "bytes": 29474222,
+  "gzip": 10663385
+ },
+ "initial": {
+  "bytes": 22992408,
+  "gzip": 8066552,
+  "files": 5
+ },
+ "lazy": {
+  "bytes": 6481814,
+  "gzip": 2596833
+ },
+ "chunks": [
+  {
+   "file": "assets/index-DIblBW2E.js",
+   "kind": "js",
+   "bytes": 17522846,
+   "gzip": 6153467,
+   "initial": true,
+   "top": [
+    {
+     "dir": "src/features/ships",
+     "bytes": 425592
+    },
+    {
+     "dir": "src/audio",
+     "bytes": 372538
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 239758
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 238303
+    },
+    {
+     "dir": "src/npc",
+     "bytes": 204234
+    }
+   ]
+  },
+  {
+   "file": "assets/rapier-BR_-CEU_.js",
+   "kind": "js",
+   "bytes": 4332815,
+   "gzip": 1642732,
+   "initial": true,
+   "top": [
+    {
+     "dir": "node_modules/@dimforge/rapier3d-compat",
+     "bytes": 4332815
+    }
+   ]
+  },
+  {
+   "file": "endpoint.md",
+   "kind": "md",
+   "bytes": 1625400,
+   "gzip": 627170,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "assets/three-Hu4OA-VZ.js",
+   "kind": "js",
+   "bytes": 807590,
+   "gzip": 201459,
+   "initial": true,
+   "top": [
+    {
+     "dir": "node_modules/three",
+     "bytes": 645938
+    }
+   ]
+  },
+  {
+   "file": "assets/worker-CDoWe2Z0.js",
+   "kind": "js",
+   "bytes": 711964,
+   "gzip": 270802,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 208682
+    },
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 170045
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 95655
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/terrain/sites",
+     "bytes": 45855
+    }
+   ]
+  },
+  {
+   "file": "assets/tileWorker-DSNHl5Zk.js",
+   "kind": "js",
+   "bytes": 599302,
+   "gzip": 229572,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 170112
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 140416
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 95552
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/features/towns",
+     "bytes": 31423
+    }
+   ]
+  },
+  {
+   "file": "assets/cellWorker-BXRt__2E.js",
+   "kind": "js",
+   "bytes": 591123,
+   "gzip": 225388,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 170014
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 132112
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 95536
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/features/towns",
+     "bytes": 31428
+    }
+   ]
+  },
+  {
+   "file": "assets/orbitWorker-bqiOx7dl.js",
+   "kind": "js",
+   "bytes": 559837,
+   "gzip": 214023,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 170102
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 140358
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 84862
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/terrain/titans",
+     "bytes": 16546
+    }
+   ]
+  },
+  {
+   "file": "assets/placeWorker-DgPRB2M5.js",
+   "kind": "js",
+   "bytes": 549296,
+   "gzip": 196066,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 169860
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 127062
+    },
+    {
+     "dir": "node_modules/three",
+     "bytes": 107166
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/world/gen",
+     "bytes": 17319
+    }
+   ]
+  },
+  {
+   "file": "assets/netWorker-D_82XVP-.js",
+   "kind": "js",
+   "bytes": 533431,
+   "gzip": 201537,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/terrain/biomes",
+     "bytes": 170054
+    },
+    {
+     "dir": "src/terrain/gen",
+     "bytes": 131739
+    },
+    {
+     "dir": "src/highway",
+     "bytes": 87913
+    },
+    {
+     "dir": "src/config.ts",
+     "bytes": 55185
+    },
+    {
+     "dir": "src/terrain/titans",
+     "bytes": 16548
+    }
+   ]
+  },
+  {
+   "file": "assets/index-DMgk1vQf.css",
+   "kind": "css",
+   "bytes": 325410,
+   "gzip": 67163,
+   "initial": true,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/F11.md",
+   "kind": "md",
+   "bytes": 19634,
+   "gzip": 8283,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/film.mjs",
+   "kind": "mjs",
+   "bytes": 17660,
+   "gzip": 6835,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B16.md",
+   "kind": "md",
+   "bytes": 17119,
+   "gzip": 7062,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "assets/bakeWorker-CMlju_Pp.js",
+   "kind": "js",
+   "bytes": 16317,
+   "gzip": 6095,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/audio",
+     "bytes": 16305
+    }
+   ]
+  },
+  {
+   "file": "endpoint/features/U02.md",
+   "kind": "md",
+   "bytes": 14983,
+   "gzip": 6502,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/V05.md",
+   "kind": "md",
+   "bytes": 12359,
+   "gzip": 5322,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/R01.md",
+   "kind": "md",
+   "bytes": 11708,
+   "gzip": 4916,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/P07.md",
+   "kind": "md",
+   "bytes": 11618,
+   "gzip": 5390,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/H05.md",
+   "kind": "md",
+   "bytes": 10218,
+   "gzip": 4338,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "assets/harness-BN65lkFh.js",
+   "kind": "js",
+   "bytes": 9989,
+   "gzip": 4309,
+   "initial": false,
+   "top": [
+    {
+     "dir": "src/plane/breakup",
+     "bytes": 9821
+    }
+   ]
+  },
+  {
+   "file": "endpoint/features/Y14.md",
+   "kind": "md",
+   "bytes": 9771,
+   "gzip": 4390,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/SH03.md",
+   "kind": "md",
+   "bytes": 9481,
+   "gzip": 4359,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B05.md",
+   "kind": "md",
+   "bytes": 9454,
+   "gzip": 4231,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/S05.md",
+   "kind": "md",
+   "bytes": 9361,
+   "gzip": 4119,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/P04.md",
+   "kind": "md",
+   "bytes": 9328,
+   "gzip": 4402,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/G13.md",
+   "kind": "md",
+   "bytes": 9243,
+   "gzip": 4183,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B27.md",
+   "kind": "md",
+   "bytes": 9242,
+   "gzip": 4146,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/R04.md",
+   "kind": "md",
+   "bytes": 8762,
+   "gzip": 4101,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/V04.md",
+   "kind": "md",
+   "bytes": 8614,
+   "gzip": 4020,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/G03.md",
+   "kind": "md",
+   "bytes": 8571,
+   "gzip": 3919,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/SH04.md",
+   "kind": "md",
+   "bytes": 8473,
+   "gzip": 3941,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/H01.md",
+   "kind": "md",
+   "bytes": 8456,
+   "gzip": 4123,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/R03.md",
+   "kind": "md",
+   "bytes": 8406,
+   "gzip": 3906,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B23.md",
+   "kind": "md",
+   "bytes": 8211,
+   "gzip": 3835,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/E01.md",
+   "kind": "md",
+   "bytes": 8164,
+   "gzip": 3792,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/F06.md",
+   "kind": "md",
+   "bytes": 8047,
+   "gzip": 3850,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B18.md",
+   "kind": "md",
+   "bytes": 7892,
+   "gzip": 3566,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/B22.md",
+   "kind": "md",
+   "bytes": 7862,
+   "gzip": 3650,
+   "initial": false,
+   "top": []
+  },
+  {
+   "file": "endpoint/features/W06.md",
+   "kind": "md",
+   "bytes": 7795,
+   "gzip": 3569,
+   "initial": false,
+   "top": []
+  }
+ ],
+ "dirs": [
+  {
+   "dir": "node_modules/@dimforge/rapier3d-compat",
+   "bytes": 4332815,
+   "initial": 4332815
+  },
+  {
+   "dir": "src/terrain/biomes",
+   "bytes": 1193225,
+   "initial": 173038
+  },
+  {
+   "dir": "src/terrain/gen",
+   "bytes": 1120127,
+   "initial": 239758
+  },
+  {
+   "dir": "node_modules/three",
+   "bytes": 753104,
+   "initial": 645938
+  },
+  {
+   "dir": "src/highway",
+   "bytes": 709310,
+   "initial": 238303
+  },
+  {
+   "dir": "src/features/ships",
+   "bytes": 425592,
+   "initial": 425592
+  },
+  {
+   "dir": "src/audio",
+   "bytes": 388843,
+   "initial": 372538
+  },
+  {
+   "dir": "src/config.ts",
+   "bytes": 386295,
+   "initial": 55185
+  },
+  {
+   "dir": "src/features/towns",
+   "bytes": 209748,
+   "initial": 104617
+  },
+  {
+   "dir": "src/npc",
+   "bytes": 204234,
+   "initial": 204234
+  },
+  {
+   "dir": "src/features/fleet",
+   "bytes": 193668,
+   "initial": 193668
+  },
+  {
+   "dir": "src/fx",
+   "bytes": 183405,
+   "initial": 183405
+  },
+  {
+   "dir": "src/camera",
+   "bytes": 168480,
+   "initial": 168480
+  },
+  {
+   "dir": "src/plane/models",
+   "bytes": 166208,
+   "initial": 166208
+  },
+  {
+   "dir": "src/core",
+   "bytes": 163435,
+   "initial": 157454
+  },
+  {
+   "dir": "src/missiles",
+   "bytes": 159832,
+   "initial": 159832
+  },
+  {
+   "dir": "src/terrain",
+   "bytes": 150855,
+   "initial": 148378
+  },
+  {
+   "dir": "src/features/eruption",
+   "bytes": 149513,
+   "initial": 149513
+  },
+  {
+   "dir": "src/world/env",
+   "bytes": 149296,
+   "initial": 149296
+  },
+  {
+   "dir": "src/vehicle",
+   "bytes": 147356,
+   "initial": 147356
+  },
+  {
+   "dir": "src/features/strip",
+   "bytes": 146032,
+   "initial": 115107
+  },
+  {
+   "dir": "src/features/biome-titans",
+   "bytes": 142362,
+   "initial": 142362
+  },
+  {
+   "dir": "src/features/hero-planes",
+   "bytes": 136956,
+   "initial": 136956
+  },
+  {
+   "dir": "src/features/animals",
+   "bytes": 132003,
+   "initial": 132003
+  },
+  {
+   "dir": "src/features/arenas",
+   "bytes": 130152,
+   "initial": 117195
+  },
+  {
+   "dir": "src/features/neoncity",
+   "bytes": 129115,
+   "initial": 120393
+  },
+  {
+   "dir": "src/features/biome-violet",
+   "bytes": 127143,
+   "initial": 127143
+  },
+  {
+   "dir": "src/ui/map",
+   "bytes": 122097,
+   "initial": 106083
+  },
+  {
+   "dir": "src/features/biome-jungle",
+   "bytes": 120499,
+   "initial": 120499
+  },
+  {
+   "dir": "src/terrain/titans",
+   "bytes": 119711,
+   "initial": 30295
+  },
+  {
+   "dir": "src/features/traffic",
+   "bytes": 114999,
+   "initial": 114999
+  },
+  {
+   "dir": "src/features/rails",
+   "bytes": 113244,
+   "initial": 113244
+  },
+  {
+   "dir": "src/features/themepark",
+   "bytes": 112673,
+   "initial": 102538
+  },
+  {
+   "dir": "src/features/editor",
+   "bytes": 111692,
+   "initial": 111692
+  },
+  {
+   "dir": "src/plane",
+   "bytes": 111660,
+   "initial": 111660
+  },
+  {
+   "dir": "src/replay",
+   "bytes": 110512,
+   "initial": 110512
+  },
+  {
+   "dir": "src/features/ports",
+   "bytes": 109337,
+   "initial": 97834
+  },
+  {
+   "dir": "src/features/chain",
+   "bytes": 109226,
+   "initial": 94815
+  },
+  {
+   "dir": "src/features/airports",
+   "bytes": 108515,
+   "initial": 59423
+  },
+  {
+   "dir": "src/terrain/giants",
+   "bytes": 107807,
+   "initial": 59751
+  },
+  {
+   "dir": "src/features/heli",
+   "bytes": 106467,
+   "initial": 106467
+  },
+  {
+   "dir": "src/features/biome-table",
+   "bytes": 106321,
+   "initial": 106321
+  },
+  {
+   "dir": "src/features/circus",
+   "bytes": 106051,
+   "initial": 106051
+  },
+  {
+   "dir": "src/features/gigafactory",
+   "bytes": 105003,
+   "initial": 105003
+  },
+  {
+   "dir": "src/features/hero",
+   "bytes": 104823,
+   "initial": 104823
+  },
+  {
+   "dir": "src/features/biome-isles",
+   "bytes": 104186,
+   "initial": 89528
+  },
+  {
+   "dir": "src/features/biome-lakecity",
+   "bytes": 104067,
+   "initial": 83221
+  },
+  {
+   "dir": "src/world/gen",
+   "bytes": 103001,
+   "initial": 81972
+  },
+  {
+   "dir": "src/features/weapons",
+   "bytes": 102990,
+   "initial": 102990
+  },
+  {
+   "dir": "src/features/god-crowdbrush",
+   "bytes": 102752,
+   "initial": 102752
+  },
+  {
+   "dir": "src/features/farms",
+   "bytes": 102747,
+   "initial": 88097
+  },
+  {
+   "dir": "src/features/pinball",
+   "bytes": 100711,
+   "initial": 100711
+  },
+  {
+   "dir": "src/features/mall",
+   "bytes": 100471,
+   "initial": 92425
+  },
+  {
+   "dir": "src/features/heavy",
+   "bytes": 98213,
+   "initial": 98213
+  },
+  {
+   "dir": "src/features/trucks",
+   "bytes": 97354,
+   "initial": 97354
+  },
+  {
+   "dir": "src/plane/breakup",
+   "bytes": 97169,
+   "initial": 87348
+  },
+  {
+   "dir": "src/features/skyshow",
+   "bytes": 96729,
+   "initial": 96729
+  },
+  {
+   "dir": "src/features/abyss",
+   "bytes": 95870,
+   "initial": 95870
+  },
+  {
+   "dir": "src/vehicle/models",
+   "bytes": 94057,
+   "initial": 94057
+  },
+  {
+   "dir": "src/features/halcyon",
+   "bytes": 93475,
+   "initial": 93475
+  },
+  {
+   "dir": "src/terrain/sites",
+   "bytes": 93184,
+   "initial": 47234
+  },
+  {
+   "dir": "src/features/biome-clockwork",
+   "bytes": 93026,
+   "initial": 93026
+  },
+  {
+   "dir": "src/features/biome-bones",
+   "bytes": 88655,
+   "initial": 88655
+  },
+  {
+   "dir": "src/features/biome-desert",
+   "bytes": 88109,
+   "initial": 88109
+  },
+  {
+   "dir": "src/game",
+   "bytes": 86629,
+   "initial": 86629
+  },
+  {
+   "dir": "src/features/thinice",
+   "bytes": 85854,
+   "initial": 85854
+  },
+  {
+   "dir": "src/features/supercell",
+   "bytes": 85609,
+   "initial": 85609
+  },
+  {
+   "dir": "src/features/contraptions",
+   "bytes": 85460,
+   "initial": 85460
+  },
+  {
+   "dir": "src/features/pass",
+   "bytes": 85216,
+   "initial": 85216
+  },
+  {
+   "dir": "src/features/colossus",
+   "bytes": 84830,
+   "initial": 84830
+  },
+  {
+   "dir": "src/features/airstrikes",
+   "bytes": 84269,
+   "initial": 84269
+  },
+  {
+   "dir": "src/features/exodus",
+   "bytes": 83475,
+   "initial": 83475
+  },
+  {
+   "dir": "src/features/wonders",
+   "bytes": 83284,
+   "initial": 69444
+  },
+  {
+   "dir": "src/terrain/bones",
+   "bytes": 83211,
+   "initial": 12267
+  },
+  {
+   "dir": "src/features/eggs",
+   "bytes": 82814,
+   "initial": 62834
+  },
+  {
+   "dir": "src/world/props",
+   "bytes": 82218,
+   "initial": 82218
+  },
+  {
+   "dir": "src/features/biome-storm",
+   "bytes": 82046,
+   "initial": 82046
+  },
+  {
+   "dir": "src/features/parking",
+   "bytes": 81250,
+   "initial": 81250
+  },
+  {
+   "dir": "src/features/aircraft",
+   "bytes": 79283,
+   "initial": 79283
+  },
+  {
+   "dir": "src/features/works",
+   "bytes": 79202,
+   "initial": 79202
+  },
+  {
+   "dir": "src/features/scrapyard",
+   "bytes": 78797,
+   "initial": 78797
+  },
+  {
+   "dir": "src/features/rocket",
+   "bytes": 78600,
+   "initial": 61624
+  },
+  {
+   "dir": "src/features/biome-volcanic",
+   "bytes": 78479,
+   "initial": 78479
+  },
+  {
+   "dir": "src/features/biome-mega",
+   "bytes": 78104,
+   "initial": 78104
+  },
+  {
+   "dir": "src/features/kaiju",
+   "bytes": 77543,
+   "initial": 77543
+  },
+  {
+   "dir": "src/features/skyroads",
+   "bytes": 77534,
+   "initial": 77534
+  },
+  {
+   "dir": "src/features/god",
+   "bytes": 76735,
+   "initial": 76735
+  },
+  {
+   "dir": "src/features/citydamage",
+   "bytes": 75388,
+   "initial": 75388
+  },
+  {
+   "dir": "src/features/god-hand",
+   "bytes": 75143,
+   "initial": 75143
+  },
+  {
+   "dir": "src/features/absurd",
+   "bytes": 74768,
+   "initial": 74768
+  },
+  {
+   "dir": "src/features/hivemind",
+   "bytes": 73495,
+   "initial": 73495
+  },
+  {
+   "dir": "src/features/mounts",
+   "bytes": 73366,
+   "initial": 73366
+  },
+  {
+   "dir": "src/features/demolition",
+   "bytes": 72455,
+   "initial": 72455
+  },
+  {
+   "dir": "src/features/dreadnought",
+   "bytes": 72117,
+   "initial": 72117
+  },
+  {
+   "dir": "src/ui/garage",
+   "bytes": 71904,
+   "initial": 71904
+  },
+  {
+   "dir": "src/features/damage",
+   "bytes": 71628,
+   "initial": 71628
+  },
+  {
+   "dir": "src/features/collapse",
+   "bytes": 71377,
+   "initial": 71377
+  },
+  {
+   "dir": "src/features/sever",
+   "bytes": 71329,
+   "initial": 71329
+  },
+  {
+   "dir": "src/features/parade",
+   "bytes": 70886,
+   "initial": 70886
+  },
+  {
+   "dir": "src/features/god-petrify",
+   "bytes": 70754,
+   "initial": 70754
+  },
+  {
+   "dir": "src/features/crashlab",
+   "bytes": 70116,
+   "initial": 70116
+  },
+  {
+   "dir": "src/features/explosives",
+   "bytes": 69832,
+   "initial": 69832
+  },
+  {
+   "dir": "src/features/neonforest",
+   "bytes": 69724,
+   "initial": 69724
+  },
+  {
+   "dir": "src/features/skyrecord",
+   "bytes": 68758,
+   "initial": 68758
+  },
+  {
+   "dir": "src/features/biome-neon",
+   "bytes": 68518,
+   "initial": 68518
+  },
+  {
+   "dir": "src/features/biome-upsidedown",
+   "bytes": 68389,
+   "initial": 68389
+  },
+  {
+   "dir": "src/features/planetoid",
+   "bytes": 68329,
+   "initial": 68329
+  },
+  {
+   "dir": "src/features/cranes",
+   "bytes": 68279,
+   "initial": 68279
+  },
+  {
+   "dir": "src/features/hyperloop",
+   "bytes": 67833,
+   "initial": 67833
+  },
+  {
+   "dir": "src/features/mayday",
+   "bytes": 67758,
+   "initial": 67758
+  },
+  {
+   "dir": "src/features/god-portals",
+   "bytes": 66953,
+   "initial": 66953
+  },
+  {
+   "dir": "src/features/hero-ground",
+   "bytes": 66419,
+   "initial": 66419
+  },
+  {
+   "dir": "src/features/ufo",
+   "bytes": 65958,
+   "initial": 65958
+  },
+  {
+   "dir": "src/features/ragdolls",
+   "bytes": 64224,
+   "initial": 64224
+  },
+  {
+   "dir": "src/features/doomsday",
+   "bytes": 63879,
+   "initial": 63879
+  },
+  {
+   "dir": "src/features/creatures",
+   "bytes": 63419,
+   "initial": 63419
+  },
+  {
+   "dir": "src/features/biome-candy",
+   "bytes": 63329,
+   "initial": 63329
+  },
+  {
+   "dir": "src/terrain/models",
+   "bytes": 62950,
+   "initial": 62824
+  },
+  {
+   "dir": "src/features/mole",
+   "bytes": 61526,
+   "initial": 61526
+  },
+  {
+   "dir": "src/features/biome-arctic",
+   "bytes": 60735,
+   "initial": 60735
+  }
+ ]
+}

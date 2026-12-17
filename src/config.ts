@@ -17,6 +17,9 @@ export const CONFIG = {
     autoResetDelay: 6, // s after explosion when auto-reset setting is on
     slowMoScale: 0.3, // explosion slow-motion dip time scale
     slowMoDuration: 0.9, // s (real time) to ramp back to 1
+    // Z12 attract mode (title screen): spawnables played `ahead` m in front of the showcase camera, the first after
+    // firstDelay s, then one every `every` s (the previous one is cleared), at most maxRounds; tap = stop + repair
+    attract: { firstDelay: 2.5, every: 26, ahead: 240, maxRounds: 12, items: ['halcyon.doomed', 'bomber.run', 'formation.jumbo'] as string[] },
   },
 
   // ─────────── part 4 feature configs (owner: core; filled by defineFeatureConfig in src/game/features.ts) ──────────

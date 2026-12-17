@@ -34,6 +34,7 @@ import { registry } from './registry';
 import { installDrawCommands } from './drawCommands';
 import { setXray } from '../ui/debug/xray';
 import { registerTestFeature } from './featureTest';
+import { Attract } from './attract';
 
 import { World } from '../world/World';
 import { Environment } from '../world/env/Environment';
@@ -224,10 +225,13 @@ export class Game implements GameActions {
 
   async boot(): Promise<void> {
     const { ctx } = this;
+    // Z12: Rapier's WebAssembly compiles (off the main thread) while the UI shell builds
+    const physicsReady = ctx.physics.init();
+    physicsReady.catch(() => {}); // awaited (and reported) below
     await this.safeInit(ctx.ui);
     ctx.ui.setLoading(0.05, 'Starting physics');
     try {
-      await ctx.physics.init();
+      await physicsReady;
       ctx.physicsBudget.init(); // Z05: body tracking hooks, solver iterations, the step-time guard
     } catch (err) {
       console.error(err);
@@ -291,7 +295,12 @@ export class Game implements GameActions {
     }
     window.addEventListener('pagehide', () => ctx.save.flush());
     await this.settle();
+    this.prefetchLazy(); // Z12: firstUse feature chunks in idle time
+    this.attract.start(); // Z12: scripted crashes behind the title
   }
+
+  /** Z12: attract mode (title screen show). */
+  private attract!: Attract;
 
   /** HEALTH-909-b: true while the first frames run behind the loading screen (smoke / agent readiness wait for it). */
   settling = false;
@@ -316,6 +325,7 @@ export class Game implements GameActions {
       console.info(`[boot] settled after ${ctx.engine.frame - f0} frames`);
     } finally {
       this.settling = false;
+      document.documentElement.dataset.gcaReady = '1'; // Z12: scripts/perf/load.mjs (title ready, no ?debug needed)
       this.blockInput('boot.settle', false);
       ctx.ui.setLoading(1, 'Ready');
       ctx.ui.holdBoot?.(false);
@@ -454,8 +464,17 @@ export class Game implements GameActions {
     const c = this.ctx;
     const core = new Set<string>(['ui', 'garage', 'input', 'focus', 'quality', 'physics', 'tasks', 'control']);
     for (const s of [c.ui, c.env, c.world, c.terrain, c.highways, c.props, c.npcs, c.cars, c.vehicle, c.planeModels, c.planes, c.breakup, c.nav, c.cameraRig, c.walker, c.replay, c.missiles, c.towers, c.fx, c.audio, c.garage, c.commands as unknown as GameSystem]) if (s) core.add(s.name);
+    this.coreNames = core;
+    this.ctx.loadFeature = (name) => this.loadFeature(name);
+    this.attract = new Attract(this.ctx);
     for (const def of featureList()) {
       if (!allow(def.name)) continue;
+      // Z12: a firstUse feature's chunk is imported on its first use (ctx.loadFeature) or by the idle prefetch
+      if (def.load === 'firstUse' && def.module) {
+        this.lazyDefs.push(def);
+        continue;
+      }
+      if (!def.create) continue;
       const perfName = core.has(def.name) ? `feature:${def.name}` : def.name;
       this.perf.owner = perfName; // Z02: what create() subscribes to is timed under the feature
       try {
@@ -478,21 +497,99 @@ export class Game implements GameActions {
   /** Splice the features into the sim order: preVehicle after the npcs, postVehicle after the towers, postCamera
    * after the missiles, fx after the effects (before audio; replay stays last). */
   private spliceFeatures(): void {
-    const { ctx } = this;
     const sys = this.simSystems;
-    const anchors: Record<FeatureSlot, (GameSystem | undefined)[]> = {
-      preVehicle: [ctx.npcs],
-      postVehicle: [ctx.towers, ctx.nav],
-      postCamera: [ctx.missiles, ctx.walker],
-      fx: [ctx.fx],
-    };
     for (const slot of ['preVehicle', 'postVehicle', 'postCamera', 'fx'] as FeatureSlot[]) {
       const list = this.features.filter((f) => f.def.slot === slot).map((f) => f.sys);
       if (!list.length) continue;
-      const anchor = anchors[slot].find((a) => a && sys.includes(a));
+      const anchor = this.slotAnchors(slot).find((a) => a && sys.includes(a));
       const i = anchor ? sys.indexOf(anchor) + 1 : sys.length - 1;
       sys.splice(i, 0, ...list);
     }
+  }
+
+  private slotAnchors(slot: FeatureSlot): (GameSystem | undefined)[] {
+    const { ctx } = this;
+    return slot === 'preVehicle' ? [ctx.npcs] : slot === 'postVehicle' ? [ctx.towers, ctx.nav] : slot === 'postCamera' ? [ctx.missiles, ctx.walker] : [ctx.fx];
+  }
+
+  // ── Z12: lazy ('firstUse') features ──
+  private coreNames = new Set<string>();
+  private lazyDefs: FeatureDef[] = [];
+  private lazyLoads = new Map<string, Promise<FeatureSystem | null>>();
+  private prefetchStarted = false;
+
+  /** Import + create + init a firstUse feature (once; concurrent callers share the promise). */
+  private loadFeature(name: string): Promise<FeatureSystem | null> {
+    const have = this.features.find((f) => f.def.name === name);
+    if (have) return Promise.resolve(have.sys);
+    const pending = this.lazyLoads.get(name);
+    if (pending) return pending;
+    const def = this.lazyDefs.find((d) => d.name === name);
+    if (!def?.module) return Promise.resolve(null);
+    const p = (async (): Promise<FeatureSystem | null> => {
+      const t0 = performance.now();
+      try {
+        const mod = await def.module!();
+        const perfName = this.coreNames.has(def.name) ? `feature:${def.name}` : def.name;
+        this.perf.owner = perfName;
+        let sys: FeatureSystem;
+        try {
+          sys = mod.default(this.ctx);
+        } finally {
+          this.perf.owner = '';
+        }
+        if (!sys || typeof sys.init !== 'function') throw new Error('module default must return a FeatureSystem');
+        const f = { def, sys };
+        this.perfNames.set(sys, perfName);
+        (this.ctx.features as Record<string, unknown>)[def.name] = sys;
+        await this.safeInit(sys);
+        // join the update order after the last feature of its slot (or the slot's anchor)
+        this.features.push(f);
+        const list = this.simSystems;
+        let at = -1;
+        for (const o of this.features) if (o !== f && o.def.slot === def.slot) at = Math.max(at, list.indexOf(o.sys));
+        if (at < 0) {
+          const anchor = this.slotAnchors(def.slot).find((a) => a && list.includes(a));
+          at = anchor ? list.indexOf(anchor) : list.length - 2;
+        }
+        list.splice(at + 1, 0, sys);
+        console.info(`[features] ${def.name} loaded on first use in ${Math.round(performance.now() - t0)} ms`);
+        return sys;
+      } catch (err) {
+        reportError(`[feature ${def.name}] lazy load failed`, err);
+        this.lazyLoads.delete(name);
+        return null;
+      }
+    })();
+    this.lazyLoads.set(name, p);
+    return p;
+  }
+
+  /** Z12: 3 s after the title, import the firstUse chunks one by one in idle time (not on slow / save-data links,
+   * never in a frame without ~4 ms of headroom). */
+  private prefetchLazy(): void {
+    if (this.prefetchStarted || !this.lazyDefs.length) return;
+    this.prefetchStarted = true;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (conn?.saveData || /(^|-)(2g|3g)$/.test(conn?.effectiveType ?? '')) return;
+    const queue = this.lazyDefs.slice();
+    const idle = (fn: () => void) => {
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+      if (ric) ric(fn, { timeout: 4000 });
+      else window.setTimeout(fn, 200);
+    };
+    const next = () => {
+      const def = queue[0];
+      if (!def) return;
+      const budget = 1000 / Math.max(20, this.ctx.quality.current.targetFps);
+      if (this.ctx.engine.stats.frameMs > budget - 4) {
+        window.setTimeout(() => idle(next), 1000);
+        return;
+      }
+      queue.shift();
+      void this.loadFeature(def.name).then(() => idle(next));
+    };
+    window.setTimeout(() => idle(next), 3000);
   }
 
   /** Rare paths (replay, agent freeze): a closure per call. The per-frame phases use call() (no allocation). */
@@ -658,6 +755,7 @@ export class Game implements GameActions {
     // part 4: feature overlays / menus run in every state
     const fs = this.features;
     for (let i = 0; i < fs.length; i++) if (fs[i].sys.uiUpdate) this.call(fs[i].sys, PH_UI, realDt, 0);
+    if (this.state === 'title') this.attract.update(realDt); // Z12
     // Z02: queued background jobs (2 ms budget, 6 ms behind the fade), each timed under its owner
     ctx.tasks.run();
     if (!ctx.engine.filming) {

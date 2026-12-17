@@ -13,7 +13,7 @@ const DEC = new Int8Array(128).fill(-1);
 for (let i = 0; i < B64.length; i++) DEC[B64.charCodeAt(i)] = i;
 
 /** Decode the "mappings" string into per-generated-line sorted segment arrays [genCol, src, srcLine, srcCol, name]. */
-function decode(mappings) {
+export function decode(mappings) {
   const lines = [];
   let line = [];
   let genCol = 0;

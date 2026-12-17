@@ -132,6 +132,19 @@ export default defineConfig({
     chunkSizeWarningLimit: 4000,
     assetsInlineLimit: 0,
     // Z02: scripts/perf/profile.mjs + hitch-tour.mjs build with GCA_SOURCEMAP=1 so CDP profiles resolve to src/ files
-    sourcemap: process.env.GCA_SOURCEMAP === '1',
+    // Z12: the big, rarely changing libraries in their own chunks: fetched in parallel with the game code and still
+    // cached by returning players after a deploy (Rapier's inlined WASM is ~4 MB of the old single 22 MB chunk)
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'rapier', test: /node_modules[\\/]@dimforge[\\/]rapier3d-compat/, priority: 20 },
+            { name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
+    // Z12: scripts/perf/bundle.mjs builds with GCA_SOURCEMAP=hidden (maps on disk, no sourceMappingURL comment)
+    sourcemap: process.env.GCA_SOURCEMAP === '1' ? true : process.env.GCA_SOURCEMAP === 'hidden' ? 'hidden' : false,
   },
 });
