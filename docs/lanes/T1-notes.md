@@ -861,3 +861,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-942 (v957): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 84 % CPU).
   Calls 150 / 141, tris 692k / 546k: phone back under 150 calls after the 923-b culling fixes. Fixed 3 undocumented
   aliases (F18 bioluminescence, B12-b capvillages / mushroomvillage). Phone tris (546k) remain the known Z07 overage.
+
+- From HEALTH-962 (v977): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 78–86 % CPU).
+  Calls 143 / 138, tris 660k / 552k (flat vs v957). Fixed 1 undocumented alias (E07 `lavaflow`). Open WARN:
+  capvillage D01 restore listener ignores `e.near` (harmless full rebuild, T4's).

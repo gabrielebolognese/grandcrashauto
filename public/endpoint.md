@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 980 · 2026-12-17
+Endpoint version: 981 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3373,7 +3373,7 @@ water it explodes into steam and builds new land.
 | `lava status` | `{sources, lobes, frontKm, steamBlasts, newLandM2, entries, rows, basaltRows, chunks, b09Contact, fronts:[{ax, az, y, state, v, w}]}` |
 | `lava clear` | remove every flow and basalt field (deltas stay until a world restore) |
 
-`gca.json().features.lava` = the same status. Events: `lavaFront {position, state: flowing|water|stopped}`,
+`lavaflow` is an alias of `lava`. `gca.json().features.lava` = the same status. Events: `lavaFront {position, state: flowing|water|stopped}`,
 `steamBlast {position, size}`. God menu: Tab → Chaos → Volcano → Lava flow at the crosshair / Lava meets the sea /
 Stop; Spawn → Volcano → Lava flow (U repeats).
 
@@ -12779,6 +12779,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v981 · 2026-12-17:** Integration health check: desktop + phone smoke green; the lavaflow alias of the lava command is now documented.
 
 - **v980 · 2026-12-17:** Thatched viewpoint decks now stand on the savanna escarpment's rim over the 300 m drop ('savanna escarpment'), and the great crossing sweeps away anything parked in the ford, not only your car ('crossing').
 
