@@ -1209,6 +1209,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **INVENT 2026-12-17 (3rd round)**: specs T2-N13 Petrify (F6, statues in 4 materials, shatter, Midas car), T2-N14
+  Pocket planets (radial gravity via `CONFIG.physics.gravityOff` in my Physics hook + per-body impulses, shares a
+  `suspendEarth` extracted from flatworld, CameraRig `setUpFrame`), T2-N15 Sky roads (F9 pave / Shift+F9 paint, reuse
+  wrath Brush/Stroke + G08 LoopAssist). Queued (task.mjs put each on top: run order N15, N14, N13).
 - B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. G10: hail windows ray only hits
   colliders tagged 'building'; eclipse streetlight flicker (needs a uNight term in env) not done; Agent.ts help line
   (T1) still lists the old weather kinds.

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1000 · 2026-12-17
+Endpoint version: 1001 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13047,6 +13047,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1001 · 2026-12-17:** Planned: Petrify (turn a crash into a marble/gold/glass/ice statue, then shatter it), Pocket planets (drive around a 500 m world into orbit, crack its core) and Sky roads (pave a stunt road through the sky as you fly).
 
 - **v1000 · 2026-12-17:** Moonfall polish: the falling fragment now stays locked to the sky in director and photo shots, the moon you crack sits low enough to see from the car, and six ground blasts ring the crater at impact. Try: Tab → Chaos → Moonfall.
 
