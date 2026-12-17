@@ -405,7 +405,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     wakes first; D01 for the rest), `Targeting.ts` (12 Hz camera ray 5 km + 4° sky-plane soft lock), `HeroFx.ts`
     (vapour cone = the ONE mesh, take-off ring, crater + rubble rim + ring push + F02 pure wave, smash bursts, punch
     rings, flares, blink streak, ki trail + form aura motes, wake: dust/leaves, rocked cars, bowled people, trees),
-    `HeroHud.ts` (+ hero.css: km/h, MACH badge, agl, 9 s key hint on desktop), `agent.ts` (`hero …` commands, queued
+    `HeroHud.ts` (+ hero.css: MACH badge, agl, 9 s key hint on desktop; U03 2026-12-17: km/h + ki gauge moved to core's top-right mode card `ui.setModeCard('hero')`: meter = form floor (base .35 / gold .62 / blue .82 / violet 1) raised by heroBeams / heroOrb charge, a firing beam, `hero.charge()` surges via `hud.surge(k)`; `.with-card` hides the centre km/h, root is `fade-cine`), `agent.ts` (`hero …` commands, queued
     while a teleport warp runs; `heroStatus`), `index.ts` (playable 'hero', Codex H01, command + alias `kestrel`,
     agent state, G14 bookmark part).
   - X01: the hero is a weapon host ('hero' provider, camera aim) and his first weapon `ki` "Ki fists" (custom fire →

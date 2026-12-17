@@ -34,6 +34,10 @@
   opacity: 0.85;
   margin-left: 3px;
 }
+.hero-hud.with-card .hh-speed {
+  /* U03: the top-right mode card shows the speed + ki */
+  display: none;
+}
 .hero-hud .hh-sub {
   margin-top: 3px;
   font-size: 12px;

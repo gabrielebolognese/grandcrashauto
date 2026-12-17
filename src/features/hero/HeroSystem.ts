@@ -323,6 +323,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     if (!this.active) return;
     this.fxs.flare(this.center, Math.min(1, Math.max(0.2, k)), KI[this.form === 'base' ? 'blue' : this.form]);
     this.cam.shake(0.3);
+    this.hud.surge(0.5 + 0.5 * Math.min(1, k));
     this.emitAction('aura', this.center, k);
   }
   shake(k: number): void {

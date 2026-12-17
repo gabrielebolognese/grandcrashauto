@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 782 · 2026-12-17
+Endpoint version: 783 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4585,6 +4585,9 @@ launches into the sky with a crack and a ring of dust**. Flying he goes **where 
 **double-tap boost = DASH 420 m/s for 2.5 s** (instant, a crack). Above 200 m/s he turns at ≤ 120°/s. Ceiling 12 km.
 Forms (H04 Ascend forms: a transformation cinematic, an aura, a burst): gold × 1.5 · blue × 2.2 · **violet × 3.5 (dash ≈ 1470 m/s)**.
 
+- **HUD**: the top-right mode card shows his speed (km/h) and a **ki gauge** (`KI 35 %` in base form, up to 100 % in
+  violet; it fills live while the Nova Beam or the Sky Orb charges: `BEAM CHARGING 64 %`). The MACH badge and height
+  stay under the top bar; both hide in cinematic moments.
 - **Sound barrier**: crossing 343 m/s = a white **vapour cone**, a shock ring, a double-crack boom and an F02 pressure
   shell: below 150 m it rocks parked cars, sets off their alarms and breaks glass (`heroBoom` event; F15 adds the
   boom carpet).
@@ -10461,6 +10464,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v783 · 2026-12-17:** As Kestrel (become hero) the top-right card now shows his speed and a ki gauge that grows with each form and fills live while the Nova Beam (hold right mouse / CHARGE) or Sky Orb charges.
 
 - **v782 · 2026-12-17:** Internal notes for the fast-teleport streaming (no gameplay change).
 
