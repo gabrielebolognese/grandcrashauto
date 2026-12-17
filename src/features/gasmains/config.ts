@@ -23,6 +23,12 @@ export const GAS = defineFeatureConfig('gasmains', {
   stationEvery: 5000,
   /** Pipeline instances are drawn (and registered with D01) within this distance (m). */
   pipeDrawRadius: 1600,
+  /**
+   * Z08-e window: highway / town edges are laid as gas nodes only within `windowBuild` m of the camera and freed
+   * beyond `windowDrop` m (re-laid deterministically on the way back), so the net never grows with distance travelled.
+   */
+  windowBuild: 7000,
+  windowDrop: 9000,
 
   // ── ignition ──
   /** A D01 explosion of radius ≥ this within `igniteReach` (+ ¼ of its radius) of a node lights it. */

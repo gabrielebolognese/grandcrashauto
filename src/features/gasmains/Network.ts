@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config';
 import { Rng } from '../../core/rng';
 import type { GameContext } from '../../game/contracts';
-import type { BuildingLot, RoadEdge, RoadGraph, Vec3 } from '../../world/types';
+import type { BuildingLot, RoadEdge, RoadGraph, RoadNode, Vec3 } from '../../world/types';
 import { GAS } from './config';
 
 /**
@@ -16,6 +16,8 @@ export const K_METER = 2; // building gas meter (leaf)
 export const K_PIPE = 3; // pipeline frame node (above ground)
 export const K_STATION = 4; // storage sphere
 export const K_JUNC = 5; // underground pipeline junction (hidden)
+/** Z08-e: a freed slot (on the free list, in no grid cell, no links); reused by the next add(). */
+export const K_FREE = 255;
 
 export const NET_CITY = 0;
 export const NET_PIPE = 1;
@@ -54,6 +56,15 @@ export class GasNet {
   counts = { city: 0, meters: 0, valves: 0, pipe: 0, stations: 0, pipeM: 0 };
   /** Bumped on every growth (x-ray rebuild, streaming). */
   version = 0;
+  /** Z08-e: freed slots (reused LIFO by add): the arrays stay at the high-water mark of the window. */
+  private freeList: number[] = [];
+  /** Z08-e: called for every freed node BEFORE its slot is cleared (render slots, D01 handles, leak refs). */
+  onFree: ((i: number) => void) | null = null;
+
+  /** Nodes alive (n counts freed slots too). */
+  get live(): number {
+    return this.n - this.freeList.length;
+  }
 
   constructor() {
     this.grow(4096);
@@ -77,8 +88,12 @@ export class GasNet {
   }
 
   add(kind: number, net: number, ax: number, y: number, az: number): number {
-    if (this.n >= this.cap) this.grow(this.cap * 2);
-    const i = this.n++;
+    let i: number;
+    if (this.freeList.length) i = this.freeList.pop()!;
+    else {
+      if (this.n >= this.cap) this.grow(this.cap * 2);
+      i = this.n++;
+    }
     this.ax[i] = ax;
     this.az[i] = az;
     this.y[i] = y;
@@ -88,7 +103,9 @@ export class GasNet {
     this.aux[i] = 0;
     this.yaw[i] = 0;
     this.next[i] = -1;
-    this.adj[i] = [];
+    const A = this.adj[i];
+    if (A) A.length = 0;
+    else this.adj[i] = [];
     const k = key(Math.floor(ax / CELL), Math.floor(az / CELL));
     let c = this.grid.get(k);
     if (!c) this.grid.set(k, (c = []));
@@ -100,6 +117,45 @@ export class GasNet {
     if (kind === K_STATION) this.stations.push(i);
     this.version++;
     return i;
+  }
+
+  /**
+   * Z08-e: drop node i: out of its grid cells (empty cells deleted), unlinked from its neighbours (their `next` → -1),
+   * off the station list, counts down; the slot goes on the free list. Callers must not hold i afterwards.
+   */
+  free(i: number): void {
+    if (i < 0 || i >= this.n || this.kind[i] === K_FREE) return;
+    this.onFree?.(i);
+    const k = this.kind[i];
+    const c = this.counts;
+    if (k === K_MAN) c.city--;
+    else if (k === K_VALVE) c.valves--;
+    else if (k === K_METER) c.meters--;
+    else if (k === K_PIPE) c.pipe--;
+    else if (k === K_STATION) {
+      c.stations--;
+      const s = this.stations.indexOf(i);
+      if (s >= 0) this.stations.splice(s, 1);
+    }
+    dropFrom(this.grid, key(Math.floor(this.ax[i] / CELL), Math.floor(this.az[i] / CELL)), i);
+    dropFrom(this.coarse, key(Math.floor(this.ax[i] / COARSE), Math.floor(this.az[i] / COARSE)), i);
+    const A = this.adj[i];
+    for (let t = 0; t < A.length; t++) {
+      const j = A[t];
+      const B = this.adj[j];
+      const q = B.indexOf(i);
+      if (q >= 0) {
+        B[q] = B[B.length - 1];
+        B.pop();
+      }
+      if (this.next[j] === i) this.next[j] = -1;
+    }
+    A.length = 0;
+    this.kind[i] = K_FREE;
+    this.state[i] = S_HIDDEN;
+    this.next[i] = -1;
+    this.freeList.push(i);
+    this.version++;
   }
 
   link(a: number, b: number): void {
@@ -146,7 +202,7 @@ export class GasNet {
     let best = -1, bd = r2;
     for (let i = 0; i < this.n; i++) {
       if (net >= 0 && this.net[i] !== net) continue;
-      if (skipKinds & (1 << this.kind[i])) continue;
+      if (this.kind[i] === K_FREE || skipKinds & (1 << this.kind[i])) continue;
       const dx = this.ax[i] - ax, dz = this.az[i] - az;
       const d2 = dx * dx + dz * dz;
       if (d2 < bd) {
@@ -183,6 +239,16 @@ export class GasNet {
 }
 
 export const COARSE_CELL = COARSE;
+
+function dropFrom(m: Map<number, number[]>, k: number, i: number): void {
+  const c = m.get(k);
+  if (!c) return;
+  const q = c.indexOf(i);
+  if (q < 0) return;
+  c[q] = c[c.length - 1];
+  c.pop();
+  if (!c.length) m.delete(k);
+}
 
 // ─────────────────────────────── builders ───────────────────────────────
 
@@ -229,7 +295,7 @@ function sample(p: Poly, s: number): typeof _at {
 }
 
 /** City / town street mains for one road edge: manholes every 40–70 m, both sides on wide streets. */
-function streetMain(net: GasNet, e: RoadEdge, A: number, B: number, ox: number, oz: number, salt: number): void {
+function streetMain(net: GasNet, e: RoadEdge, A: number, B: number, ox: number, oz: number, salt: number, out?: number[]): void {
   const p = poly(e.points, ox, oz);
   if (p.L < 1) {
     net.link(A, B);
@@ -250,6 +316,7 @@ function streetMain(net: GasNet, e: RoadEdge, A: number, B: number, ox: number, 
       // right of a→b = (-tz, tx)
       const m = net.add(K_MAN, NET_CITY, a.x - a.tz * off, a.y, a.z + a.tx * off);
       net.yaw[m] = Math.atan2(a.tx, a.tz);
+      out?.push(m);
       net.link(prev, m);
       prev = m;
       any = true;
@@ -265,11 +332,16 @@ function streetMain(net: GasNet, e: RoadEdge, A: number, B: number, ox: number, 
 function hubNode(net: GasNet, map: Map<number, number>, id: number, p: Vec3, edges: number, ox: number, oz: number, salt: number): number {
   let g = map.get(id);
   if (g !== undefined) return g;
+  g = makeHub(net, id, p, edges, ox, oz, salt);
+  map.set(id, g);
+  return g;
+}
+
+function makeHub(net: GasNet, id: number, p: Vec3, edges: number, ox: number, oz: number, salt: number): number {
   const valve = edges >= 3 && Rng.from(CONFIG.game.seed, id + salt, 9).next() < GAS.valveChance;
-  g = net.add(valve ? K_VALVE : K_MAN, NET_CITY, p.x + ox, p.y, p.z + oz);
+  const g = net.add(valve ? K_VALVE : K_MAN, NET_CITY, p.x + ox, p.y, p.z + oz);
   if (valve) net.counts.valves++;
   else net.counts.city++;
-  map.set(id, g);
   return g;
 }
 
@@ -334,28 +406,154 @@ export function* buildCity(net: GasNet, ctx: GameContext): Generator<void, void,
   }
 }
 
-/** Incremental: town streets (mains) + highway pipelines from the highway graph's new edges. */
+/** Z08-e: one highway-graph edge the gas net cares about (town street main or highway pipeline). */
+interface EdgeRec {
+  e: RoadEdge;
+  street: boolean;
+  /** ABSOLUTE bounding circle (centre = mid point, r = farthest end + pipeline offset + stations). */
+  cx: number;
+  cz: number;
+  r: number;
+  built: boolean;
+  queued: boolean;
+  building: boolean;
+  /** The edge left the highway graph (pruned / compacted by highways): unbuilt then dropped. */
+  gone: boolean;
+  stamp: number;
+  /** Gas nodes this edge owns (interior mains / pipe frames / stations; hubs + junctions are ref-counted). */
+  nodes: number[];
+  ha: RoadNode | null;
+  hb: RoadNode | null;
+  L: number;
+}
+
+interface HubRef {
+  i: number;
+  refs: number;
+}
+
+/**
+ * Incremental: town streets (mains) + highway pipelines from the highway graph's edges, inside a WINDOW around the
+ * camera (Z08-e): edges within `GAS.windowBuild` are laid, edges beyond `GAS.windowDrop` are freed (their nodes go
+ * back to the GasNet free list) and re-laid when the camera comes back. Edges are tracked by OBJECT (WeakMap), so the
+ * highway graph may prune / compact its arrays: a shrunk / reordered array triggers a full resync.
+ */
 export class HighwayIngest {
-  private done = 0;
   private graph: RoadGraph | null = null;
-  private hubs = new Map<number, number>();
-  private juncs = new Map<number, number>();
+  private version = -1;
+  /** Edges of the graph already looked at (index), with the last one seen (detects compaction). */
+  private seen = 0;
+  private lastEdge: RoadEdge | null = null;
+  private recOf = new WeakMap<RoadEdge, EdgeRec>();
+  private recs: EdgeRec[] = [];
+  private queue: EdgeRec[] = [];
+  private hubs = new Map<RoadNode, HubRef>();
+  private juncs = new Map<RoadNode, HubRef>();
+  private stampGen = 0;
+  private winT = 0;
+  private fx = 0;
+  private fz = 0;
+  private it: Generator<void, void, void> | null = null;
 
   constructor(private net: GasNet, private ctx: GameContext) {}
 
-  private it: Generator<void, void, void> | null = null;
+  /** Records kept (debug / stats). */
+  get edges(): number {
+    return this.recs.length;
+  }
+
+  /**
+   * Every frame (cheap): picks up new graph edges, and ~1 Hz re-windows around the ABSOLUTE focus. `busy` = fronts /
+   * pending pops reference node indices: nothing is freed then (they finish in seconds).
+   */
+  sync(dt: number, fx: number, fz: number, busy: boolean): void {
+    const g = this.ctx.highways?.graph;
+    if (!g) return;
+    const ver = this.ctx.highways?.graphVersion ?? 0;
+    if (g !== this.graph || ver !== this.version || g.edges.length !== this.seen) {
+      const compacted = g !== this.graph || g.edges.length < this.seen || (this.seen > 0 && g.edges[this.seen - 1] !== this.lastEdge);
+      this.graph = g;
+      this.version = ver;
+      if (compacted) this.resync(g);
+      else for (let k = this.seen; k < g.edges.length; k++) this.see(g.edges[k]);
+      this.seen = g.edges.length;
+      this.lastEdge = this.seen ? g.edges[this.seen - 1] : null;
+      this.winT = 0;
+    }
+    this.fx = fx;
+    this.fz = fz;
+    this.winT -= dt;
+    if (this.winT > 0) return;
+    this.winT = 1;
+    const B = GAS.windowBuild, D = GAS.windowDrop;
+    for (let k = this.recs.length - 1; k >= 0; k--) {
+      const r = this.recs[k];
+      if (r.building) continue;
+      const dx = r.cx - fx, dz = r.cz - fz;
+      const d = Math.sqrt(dx * dx + dz * dz) - r.r;
+      if (r.gone) {
+        if (busy) continue;
+        if (r.built) this.unbuild(r);
+        r.queued = false;
+        this.recs[k] = this.recs[this.recs.length - 1];
+        this.recs.pop();
+        continue;
+      }
+      if (r.built) {
+        if (d > D && !busy) this.unbuild(r);
+      } else if (!r.queued && d < B) {
+        r.queued = true;
+        this.queue.push(r);
+      }
+    }
+    if (this.queue.length > 1) {
+      // nearest first (the queue is short: only edges that just came into the window)
+      this.queue.sort((a, b) => {
+        const da = (a.cx - fx) ** 2 + (a.cz - fz) ** 2 - a.r * a.r, db = (b.cx - fx) ** 2 + (b.cz - fz) ** 2 - b.r * b.r;
+        return db - da; // popped from the end
+      });
+    }
+  }
+
+  private see(e: RoadEdge | undefined): void {
+    if (!e || e.points.length < 2 || this.recOf.has(e)) return;
+    const street = e.kind === 'street2' && e.sidewalk > 0;
+    if (!street && e.kind !== 'highway') return;
+    const o = this.ctx.origin.offset;
+    const pts = e.points, m = pts[pts.length >> 1];
+    const cx = m.x + o.x, cz = m.z + o.z;
+    let r = 0;
+    for (let q = 0; q < pts.length; q++) {
+      const dx = pts[q].x + o.x - cx, dz = pts[q].z + o.z - cz;
+      const d = dx * dx + dz * dz;
+      if (d > r) r = d;
+    }
+    const rec: EdgeRec = {
+      e, street, cx, cz, r: Math.sqrt(r) + GAS.pipeOffset + e.width + 90, built: false, queued: false, building: false, gone: false,
+      stamp: this.stampGen, nodes: [], ha: null, hb: null, L: 0,
+    };
+    this.recOf.set(e, rec);
+    this.recs.push(rec);
+  }
+
+  /** The graph was replaced / pruned / compacted: every record whose edge is no longer in it is marked gone. */
+  private resync(g: RoadGraph): void {
+    const gen = ++this.stampGen;
+    for (const e of g.edges) {
+      if (!e) continue;
+      const r = this.recOf.get(e);
+      if (r) r.stamp = gen;
+      else {
+        this.see(e);
+        const n = this.recOf.get(e);
+        if (n) n.stamp = gen;
+      }
+    }
+    for (const r of this.recs) if (r.stamp !== gen) r.gone = true;
+  }
 
   pending(): boolean {
-    const g = this.ctx.highways?.graph;
-    if (!g) return false;
-    if (g !== this.graph) {
-      this.graph = g;
-      this.done = 0;
-      this.hubs.clear();
-      this.juncs.clear();
-      this.it = null;
-    }
-    return !!this.it || this.done < g.edges.length;
+    return !!this.it || this.queue.length > 0;
   }
 
   /** One slice of work (≤ ~24 terrain samples): ctx.tasks calls it until pending() is false. */
@@ -364,40 +562,77 @@ export class HighwayIngest {
     if (this.it.next().done) this.it = null;
   }
 
-  /** New edges in order; the graph is LOCAL, read with the offset of the frame the edge starts in (→ ABSOLUTE). */
+  /** Queued edges, nearest first; the graph is LOCAL, read with the offset of the frame the edge starts in (→ ABSOLUTE). */
   private *run(): Generator<void, void, void> {
-    const g = this.graph;
-    if (!g) return;
-    while (this.done < g.edges.length) {
-      const e = g.edges[this.done++];
-      if (!e || e.points.length < 2) continue;
+    while (this.queue.length) {
+      const r = this.queue.pop()!;
+      r.queued = false;
+      const g = this.graph;
+      if (r.built || r.gone || !g) continue;
+      // left the window while it waited (fast flight): the next 1 Hz pass queues it again if it comes back
+      const qx = r.cx - this.fx, qz = r.cz - this.fz;
+      if (Math.sqrt(qx * qx + qz * qz) - r.r > GAS.windowDrop) continue;
+      const e = r.e;
       const o = this.ctx.origin.offset;
+      r.building = true;
+      r.built = true;
       try {
-        if (e.kind === 'street2' && e.sidewalk > 0) {
-          const na = g.nodes[e.a], nb = g.nodes[e.b];
+        const na = g.nodes[e.a], nb = g.nodes[e.b];
+        if (r.street) {
           if (!na || !nb) continue;
-          const A = hubNode(this.net, this.hubs, na.id, na.p, na.edges.length, o.x, o.z, 100000);
-          const B = hubNode(this.net, this.hubs, nb.id, nb.p, nb.edges.length, o.x, o.z, 100000);
-          streetMain(this.net, e, A, B, o.x, o.z, 100000);
+          const A = this.hubRef(this.hubs, na, true, o.x, o.z);
+          const B = this.hubRef(this.hubs, nb, true, o.x, o.z);
+          r.ha = na;
+          r.hb = nb;
+          streetMain(this.net, e, A, B, o.x, o.z, 100000, r.nodes);
           yield;
-        } else if (e.kind === 'highway') {
-          yield* this.pipeline(g, e, o.x, o.z);
+        } else {
+          yield* this.pipeline(r, na, nb, o.x, o.z);
         }
       } catch {
-        /* a malformed edge: skip it */
+        /* a malformed edge: leave what was laid (freed with the record) */
+      } finally {
+        r.building = false;
       }
     }
   }
 
-  private junc(g: RoadGraph, id: number, ox: number, oz: number): number {
-    let j = this.juncs.get(id);
-    if (j !== undefined) return j;
-    const p = g.nodes[id]?.p;
-    if (!p) return -1;
-    j = this.net.add(K_JUNC, NET_PIPE, p.x + ox, p.y - 2, p.z + oz);
-    this.net.state[j] = S_HIDDEN;
-    this.juncs.set(id, j);
-    return j;
+  /** Hub (street main) or junction (pipeline) node at a road node, shared by every edge there (ref-counted). */
+  private hubRef(map: Map<RoadNode, HubRef>, rn: RoadNode, street: boolean, ox: number, oz: number): number {
+    let h = map.get(rn);
+    if (!h) {
+      let i: number;
+      if (street) i = makeHub(this.net, rn.id, rn.p, rn.edges.length, ox, oz, 100000);
+      else {
+        i = this.net.add(K_JUNC, NET_PIPE, rn.p.x + ox, rn.p.y - 2, rn.p.z + oz);
+        this.net.state[i] = S_HIDDEN;
+      }
+      h = { i, refs: 0 };
+      map.set(rn, h);
+    }
+    h.refs++;
+    return h.i;
+  }
+
+  private unref(map: Map<RoadNode, HubRef>, rn: RoadNode | null): void {
+    if (!rn) return;
+    const h = map.get(rn);
+    if (!h || --h.refs > 0) return;
+    map.delete(rn);
+    this.net.free(h.i);
+  }
+
+  private unbuild(r: EdgeRec): void {
+    const N = r.nodes;
+    for (let k = 0; k < N.length; k++) this.net.free(N[k]);
+    N.length = 0;
+    const map = r.street ? this.hubs : this.juncs;
+    this.unref(map, r.ha);
+    this.unref(map, r.hb);
+    r.ha = r.hb = null;
+    this.net.counts.pipeM -= r.L;
+    r.L = 0;
+    r.built = false;
   }
 
   private inFlat(ax: number, az: number): boolean {
@@ -427,16 +662,20 @@ export class HighwayIngest {
   }
 
   /** A pipeline 25 m to the right of the highway on H-frames every 18 m; maybe a pumping station with spheres. */
-  private *pipeline(g: RoadGraph, e: RoadEdge, ox: number, oz: number): Generator<void, void, void> {
+  private *pipeline(r: EdgeRec, na: RoadNode | undefined, nb: RoadNode | undefined, ox: number, oz: number): Generator<void, void, void> {
     const net = this.net;
+    const e = r.e;
     const p = poly(e.points, ox, oz);
     if (p.L < 40) return;
+    const out = r.nodes;
     const rng = Rng.from(CONFIG.game.seed, Math.round(p.x[0]), Math.round(p.z[0]), 8);
     const off = GAS.pipeOffset + e.width * 0.5;
     const step = GAS.frameSpacing;
     const n = Math.max(2, Math.round(p.L / step));
-    const J0 = this.junc(g, e.a, ox, oz);
-    const J1 = this.junc(g, e.b, ox, oz);
+    const J0 = na ? this.hubRef(this.juncs, na, false, ox, oz) : -1;
+    const J1 = nb ? this.hubRef(this.juncs, nb, false, ox, oz) : -1;
+    r.ha = na ?? null;
+    r.hb = nb ?? null;
     let prev = J0, prevVis = -1, prevGy = NaN;
     let mid = -1;
     for (let k = 1; k < n; k++) {
@@ -445,6 +684,7 @@ export class HighwayIngest {
       const x = a.x - a.tz * off, z = a.z + a.tx * off;
       const gy = this.ground(x, z);
       const i = net.add(K_PIPE, NET_PIPE, x, (Number.isFinite(gy) ? gy : a.y) + GAS.pipeHeight, z);
+      out.push(i);
       net.aux[i] = Number.isFinite(gy) ? gy : a.y;
       net.yaw[i] = Math.atan2(a.tx, a.tz);
       const hidden = !Number.isFinite(gy) || this.inFlat(x, z) || this.wet(x, z) || Math.abs(gy - a.y) > 14;
@@ -460,6 +700,7 @@ export class HighwayIngest {
     }
     net.link(prev, J1);
     net.counts.pipeM += p.L;
+    r.L = p.L;
     // pumping station (2–3 storage spheres) beside the pipe, ≈ one per stationEvery m
     if (mid >= 0 && !(net.state[mid] & S_HIDDEN) && rng.next() < p.L / GAS.stationEvery) {
       const a = sample(p, p.L / 2);
@@ -473,6 +714,7 @@ export class HighwayIngest {
         const gy = this.ground(x, z);
         if (!Number.isFinite(gy) || this.wet(x, z) || this.inFlat(x, z)) continue;
         const i = net.add(K_STATION, NET_PIPE, x, gy + R * 1.4, z);
+        out.push(i);
         net.aux[i] = R;
         net.yaw[i] = Math.atan2(a.tx, a.tz);
         net.link(link, i);

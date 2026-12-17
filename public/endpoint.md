@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 666 · 2026-12-17
+Endpoint version: 667 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2217,7 +2217,9 @@ flying covers, flipped cars) and along countryside pipelines to the storage sphe
   pumping station of 2–3 white **storage spheres** (Ø 20–30 m) about every 5 km. Rupture it (any blast on it,
   `pipeline ignite`) and a **zipper of fireballs** runs along it at **150 m/s** (one every 30 m, pipe spans thrown,
   burning ground, wildfire in dry grass, a 30 s jet fire at the rupture) for up to 6 km. Shooting the pipe starts an
-  8 s jet-fire leak, then it ruptures.
+  8 s jet-fire leak, then it ruptures. Pipelines and town mains exist within ~7 km of the camera (freed beyond 9 km,
+  re-laid identically when you come back, intact again: far damage heals), so `pipeline ignite nearest` only finds
+  stations in that window.
 - **Storage sphere BLEVE**: when the zipper reaches a station (or you destroy a sphere), each sphere goes up one after
   the other: an 80 m fireball rolling up into a mushroom, white-hot shell fragments rocketing hundreds of metres, a
   600 m shock ring that knocks cars over, a burning rubble heap, slow-mo if you are within 1.5 km.
@@ -8915,6 +8917,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v667 · 2026-12-17:** Gas pipelines and town mains are now laid only within ~7 km of the camera and freed past 9 km (re-laid when you return), so hour-long flights no longer grow memory. Try: fly a jumbo along a highway, pipelines and storage spheres keep appearing ahead.
 
 - **v666 · 2026-12-17:** Arresting wires on both carriers for every plane: 'land carrier nearest prop' (or ship card → LAND) puts you on final with the LSO autopilot, a meatball lens on the deck edge, TRAP slow-mo; too fast and the wire snaps and whips through the parked jets (God → World → Ships → Jumbo onto the carrier).
 

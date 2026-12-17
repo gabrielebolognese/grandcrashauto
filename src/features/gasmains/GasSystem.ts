@@ -175,6 +175,12 @@ export class GasSystem implements FeatureSystem, GasApi {
     this.fx = new GasFx(ctx);
     this.leaks = new Leaks(ctx, this.fx);
     this.hw = new HighwayIngest(this.net, ctx);
+    // Z08-e: a node freed by the window (far away): drop its instances / D01 handle / leak + marker refs first
+    this.net.onFree = (i) => {
+      this.draw?.forget(i);
+      this.leaks.forgetNode(i);
+      if (this.markNode === i) this.markNode = -1;
+    };
   }
 
   init(): void {
@@ -211,7 +217,7 @@ export class GasSystem implements FeatureSystem, GasApi {
 
   get stats(): GasApi['stats'] {
     return {
-      nodes: this.net.n, burning: this.burning, frontM: Math.round(this.frontM), covers: this.covers?.count() ?? 0,
+      nodes: this.net.live, burning: this.burning, frontM: Math.round(this.frontM), covers: this.covers?.count() ?? 0,
       leaks: this.leaks.list.length, pipelines: Math.round(this.net.counts.pipeM), stations: this.net.counts.stations,
     };
   }
@@ -346,6 +352,8 @@ export class GasSystem implements FeatureSystem, GasApi {
     const o = ctx.origin.offset;
     const cam = ctx.engine.camera.position;
     const fx = cam.x + o.x, fz = cam.z + o.z;
+    // Z08-e: the highway part of the net lives in a window around the camera (fronts / pops in flight hold indices)
+    this.hw.sync(dt, fx, fz, this.heap.size > 0 || this.pending.length > 0);
     this.draw?.update(dt, fx, fz);
     this.xray?.update(dt, fx, fz, this.time);
     this.runFront();

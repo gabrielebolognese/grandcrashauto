@@ -681,6 +681,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `chaos/catalog.ts gasChain()` (T4) lights the real network when `ctx.features.gasmains` exists; chaos event
     'gasmain' overridden in `index.ts create()`. Commands `gas …`/`gasmain …`, `pipeline …`; spawnable
     `gasmains.leak`; god items World ▸ Gas & pipelines (lines toggle, rupture pipeline, leak ahead); Codex D08.
+  - **Z08-e window (ASK from T1, leak)**: GasNet has a free list (`free(i)`: out of grid + coarse cells, empty cells
+    deleted, unlinked, neighbours' `next` → -1, counts down, kind `K_FREE` 255; `add` reuses slots; `live` = alive
+    count; `onFree` → GasDraw.forget / Leaks.forgetNode / markNode). HighwayIngest keeps one `EdgeRec` per highway /
+    town-street edge (WeakMap by edge OBJECT, absolute bounding circle), `sync(dt, fx, fz, busy)` every frame from
+    GasSystem.update: new edges by index, a shrunk / reordered `graph.edges` (T5 prune) or a new graph → full resync
+    (missing edges marked `gone` → freed + dropped). 1 Hz: built and > `windowDrop` 9 km → freed; unbuilt and <
+    `windowBuild` 7 km → queued (nearest first; skipped if it left the window while queued). Hubs / junctions are
+    ref-counted per RoadNode object. NOTHING is freed while fronts / pending pops exist (`busy`: they hold indices).
+    City (`buildCity`) nodes are never freed. Re-laid edges come back intact (far damage heals). Leak re-check
+    (`node scripts/perf/leak.mjs --mode flight --minutes 10`) NOT run by T6 (BUILD rule): T1 re-checks.
 
 - **Z05 physics budget hooks** (ask from T1): D01 `DebrisPool.bodyCap` = `ctx.physicsBudget.debrisBodies` (quality ×
   capScale; `DAMAGE.debris.bodies` is only the fallback), pool grows on demand in `spawn()` when the cap rises live;

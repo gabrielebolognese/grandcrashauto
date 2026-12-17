@@ -291,6 +291,17 @@ export class GasDraw {
     this.hooks.hide(i);
   }
 
+  /** Z08-e: node i is being freed: its instances / D01 handle go now (it may be reused by the next add). */
+  forget(i: number): void {
+    if (i >= this.visMark.length || !this.visMark[i]) return;
+    this.unshow(i);
+    const q = this.vis.indexOf(i);
+    if (q >= 0) {
+      this.vis[q] = this.vis[this.vis.length - 1];
+      this.vis.pop();
+    }
+  }
+
   isShown(i: number): boolean {
     return i < this.visMark.length && this.visMark[i] === 1;
   }

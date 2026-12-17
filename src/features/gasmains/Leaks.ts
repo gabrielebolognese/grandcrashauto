@@ -80,6 +80,11 @@ export class Leaks {
     this.list.length = 0;
   }
 
+  /** Z08-e: the network freed node i (far away): leaks keep their cloud but no longer point at it. */
+  forgetNode(i: number): void {
+    for (const L of this.list) if (L.node === i) L.node = -1;
+  }
+
   update(dt: number): void {
     const wind = this.ctx.env.wind;
     const wx = wind ? wind.x : 0, wz = wind ? wind.z : 0;
