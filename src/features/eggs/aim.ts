@@ -13,7 +13,7 @@ export function eggAim(kind: EggKind): [number, number, number] {
       return [0, 60, 0];
     case 'skull':
       // the left eye as you face it (−x'), at the face: the dive goes straight down the tunnel
-      return [-SKULL.eyeX, SKULL.eyeY, SKULL.eyeZ + 20];
+      return [-SKULL.eyeX, SKULL.eyeY + 20 * Math.tan(SKULL.slope), SKULL.eyeZ + 20];
     case 'bowling':
       return [0, 25, BOWL.pinZ + 40];
     case 'pyramid':

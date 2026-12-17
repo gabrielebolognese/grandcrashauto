@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 800 · 2026-12-17
+Endpoint version: 801 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5358,7 +5358,15 @@ Eight ridiculous islands exist in every world from the first second (same seed �
 - **Domino Island** `egg-domino`: 300 dominoes 14 m tall (150 on low quality) in a spiral. Knock the first one (car,
   wingtip, missile): the chain runs at ~7 dominoes/s (physics within 1.5 km, a scripted wave beyond), ~40 s for all.
   Blasts knock over every domino in reach.
-- Skull, Pyramid, Crashed UFO, Golden Dummy, Car Island: see below as they land.
+- **Skull Island** `egg-skull`: a 300 m rock skull on a cliff plateau. Its eye sockets are real tunnels (Ø 60 m,
+  dipping 10°) through the whole head: `fly viper target skull in 10` threads the left eye and comes out the back
+  ("💀 Threaded the eye!", the eyes flare red). The skull faces the way `fly … target skull` comes from (south when the
+  egg is south of the city, else east), so the default dive always lines up.
+- **Pyramid Island** `egg-pyramid`: a stepped 400 m pyramid (10 steps, ~250 m tall) with a gold capstone, 5 sections:
+  break one (missiles, a jet, a bomb) and everything above crumbles in stages, gold cap last.
+- **Golden Dummy** `egg-dummy`: a 220 m gold crash-test dummy saluting from a plinth, 6 sections: shoot its knees and
+  it topples away from the hit in a shower of gold debris.
+- Crashed UFO, Car Island: see below as they land.
 
 Commands:
 - `eggs` → the eight (+ repeats within 20 km) with id, distance, bearing, `intact` / `wrecked`, detail
@@ -10732,6 +10740,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v801 · 2026-12-17:** Skull Island's eyes are real tunnels: `fly viper target skull in 10` threads one. Pyramid Island (gold cap) and the 220 m Golden Dummy crumble section by section when hit (`eggs hit pyramid`, `eggs hit dummy`).
 
 - **v800 · 2026-12-17:** The hyperloop tubes (and their colliders) now vanish while a flat world (G07) replaces the Earth, and come back with it.
 

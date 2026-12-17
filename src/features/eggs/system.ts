@@ -14,6 +14,9 @@ import { DuckEgg } from './build/duck';
 import { BowlingEgg } from './build/bowling';
 import { DominoEgg } from './build/domino';
 import { SimpleEgg } from './build/simple';
+import { SkullEgg } from './build/skull';
+import { PyramidEgg } from './build/pyramid';
+import { DummyEgg } from './build/dummy';
 
 export const NAME = 'eggs';
 
@@ -33,11 +36,11 @@ interface Rec {
 
 const MAKERS: Record<EggKind, new (host: EggHost, site: EggSite) => Egg> = {
   duck: DuckEgg,
-  skull: SimpleEgg,
+  skull: SkullEgg,
   bowling: BowlingEgg,
-  pyramid: SimpleEgg,
+  pyramid: PyramidEgg,
   ufo: SimpleEgg,
-  dummy: SimpleEgg,
+  dummy: DummyEgg,
   domino: DominoEgg,
   car: SimpleEgg,
 };
