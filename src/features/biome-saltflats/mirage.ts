@@ -13,8 +13,8 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 
 /**
  * B11 · The mirage city. Around noon, on dry days, a shimmering city floats on the horizon of the salt flats: a band
- * of pale blue-lilac towers 15 km ahead with its upside-down twin under it, wobbling in the heat (one far-squashed
- * billboard, procedural skyline). It is anchored where it first appears: fly or drive at it and it thins out and is
+ * of pale blue-lilac towers 15 km ahead with its upside-down twin floating above it (a superior mirage), wobbling in
+ * the heat (one far-squashed billboard, procedural skyline; the mirror's reflection doubles it once more). It is anchored where it first appears: fly or drive at it and it thins out and is
  * gone by 3 km. One time in five something was really there: a lone 180 m tower stands where the city was (solid; a big
  * enough blast topples it). `mirage` forces one up now.
  */
@@ -52,7 +52,6 @@ export class Mirage {
     this.band = new THREE.Mesh(g, this.mat);
     this.band.name = 'saltflats.mirage';
     this.band.userData.owner = 'saltflats';
-    this.band.userData.noReflect = true;
     this.band.frustumCulled = false;
     this.band.visible = false;
     this.band.renderOrder = 2;
@@ -131,7 +130,7 @@ export class Mirage {
       // billboard about Y, facing the camera, sitting on the horizon (its mirror line = the plain)
       const lx = this.ax - o.x;
       const lz = this.az - o.z;
-      this.band.position.set(lx, this.level + 2, lz);
+      this.band.position.set(lx, this.level + 1 + BAND_H, lz);
       _q.setFromAxisAngle(UP, Math.atan2(cam.position.x - lx, cam.position.z - lz));
       this.band.quaternion.copy(_q);
       this.band.scale.set(BAND_W, BAND_H * 2, 1);
@@ -281,19 +280,21 @@ float sky(float u) {
 }
 void main() {
   float t = uTime;
-  float v = vUv.y * 2.0 - 1.0;            // +1 top … 0 = the mirror line … −1 bottom
-  float wob = sin(vUv.y * 90.0 + t * 3.1) * 0.0016 + sin(vUv.y * 37.0 - t * 1.7) * 0.0012;
-  float u = vUv.x + wob * (1.0 + 2.0 * step(v, 0.0));
-  float up = v > 0.0 ? step(v, sky(u)) : 0.0;
-  // the inverted twin: squashed, broken into shimmering strips
-  float strips = 0.65 + 0.35 * sin(v * 140.0 + t * 5.0);
-  float dn = v < 0.0 ? step(-v, sky(u) * 0.75) * strips : 0.0;
+  float v = vUv.y;                          // 0 = on the salt … 1 = the top of the band
+  float wob = sin(v * 90.0 + t * 3.1) * 0.0016 + sin(v * 37.0 - t * 1.7) * 0.0012;
+  float u = vUv.x + wob;
+  // the city standing on the horizon
+  float up = step(v, sky(u) * 0.5) * (0.75 + 0.25 * smoothstep(0.0, 0.05, v));
+  // its upside-down twin floating above it (a superior mirage), broken into shimmering strips
+  float u2 = vUv.x + wob * 3.0 + 0.004 * sin(t * 0.7);
+  float strips = 0.6 + 0.4 * sin(v * 160.0 + t * 5.0);
+  float dn = step(1.0 - v, sky(u2) * 0.4) * strips * smoothstep(0.55, 0.7, v);
   float edge = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
-  // a hot shimmering line where the two meet
-  float line = exp(-abs(v) * 40.0) * 0.35;
-  float a = (max(up, dn * 0.7) * 0.55 + line) * edge * uFade;
+  // a hot shimmering line on the salt, a faint veil between the two images
+  float line = exp(-v * 60.0) * 0.4 + 0.05 * smoothstep(0.35, 0.6, v) * (1.0 - smoothstep(0.6, 0.8, v));
+  float a = (max(up * 0.55, dn * 0.42) + line) * edge * uFade;
   if (a < 0.003) discard;
-  vec3 tint = mix(vec3(0.62, 0.66, 0.86), vec3(0.78, 0.72, 0.9), step(v, 0.0));
+  vec3 tint = mix(vec3(0.62, 0.66, 0.86), vec3(0.78, 0.72, 0.9), step(0.5, v));
   vec3 col = mix(uFogColor, tint * (uFogColor + 0.1), 0.5 + 0.2 * up);
   gl_FragColor = vec4(col, a);
 }`,

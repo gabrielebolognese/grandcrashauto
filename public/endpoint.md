@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1110 · 2026-12-17
+Endpoint version: 1111 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1369,7 +1369,8 @@ horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostl
   a white salt-dust ring rolls out, and the crater stays on the mirror as a ragged pattern of missing plates over dark
   wet mud (up to 8 craters, ~4 min each). The joust's tanker fireball does it too.
 - **The mirage city**: around noon on dry days a shimmering city floats on the horizon ~15 km ahead — pale blue-lilac
-  towers with their upside-down twin wobbling under them and a hot shimmering line between. Drive or fly at it: it
+  towers standing on the salt with their upside-down twin floating above them (a superior mirage), a hot shimmering
+  line on the salt, and on High / Medium the mirror doubles it all once more. Drive or fly at it: it
   thins out and is gone by 3 km. One time in five something was really there: a lone 180 m art-deco tower stands on the
   salt where the city was (solid; a 12 m+ blast at its foot topples it in a long dust wall).
 
@@ -14459,6 +14460,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1111 · 2026-12-17:** B11: the noon mirage city now stands on the horizon with its upside-down twin floating above it, and the mirror reflects both. Try: time 12:30; biome go saltflats; mirage.
 
 - **v1110 · 2026-12-17:** Petrify now catches birds too: the ones in the radius freeze in the statue's material, drop like rocks and burst into chips and dust where they land. Try: animals murmuration 800 ahead 200, then petrify ahead 200 r 150 marble (or F6 at a flock).
 
