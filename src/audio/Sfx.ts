@@ -3046,4 +3046,179 @@ export class Sfx {
     v.end = t + 3600;
     return { h, f };
   }
+
+  // ─────────────────────────────── T8-N02 · the balloon parade ───────────────────────────────
+  /**
+   * One beat of the marching band (one voice, every section inside): g = section gains (0 snare · 1 bass drum ·
+   * 2 cymbals · 3 tubas · 4 trumpets · 5 trombones · 6 glockenspiel · 7 the twirler's whistle), jit = per-section
+   * timing offsets (s: the band drifts out of time without its drums). q = beat length (s); m1 / m2 = the melody's two
+   * eighths (Hz, 0 = rest); bass = the tuba note; c1..c3 = the trombone chord; crash = a cymbal crash on this beat.
+   */
+  paradeBeat(pos: Vec3Like, t: number, q: number, beat: number, m1: number, m2: number, bass: number, c1: number, c2: number, c3: number,
+    g: Float32Array, jit: Float32Array, crash: boolean, whistle: boolean, level: number, maxDist: number): void {
+    const v = this.voice('sfx', 3, pos, { send: 0.28, ref: 38, maxDist, gain: level });
+    if (!v) return;
+    this.count('paradeBeat');
+    const ac = this.ac;
+    const d = v.out;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    lp.Q.value = 0.6;
+    lp.connect(d);
+    const down = beat === 0 || beat === 2;
+    // bass drum on 1 and 3
+    if (g[1] > 0 && down) {
+      const tt = t + jit[1];
+      this.thump(v, d, tt, 0.6 * g[1], 95, 44, 0.17);
+      this.noise(v, d, tt, 'brown', 'lowpass', 220, 120, 0.7, 0.35 * g[1], 0.002, 0.12);
+    }
+    // snare: backbeat + ghost eighths, a little roll into the phrase
+    if (g[0] > 0) {
+      const tt = t + jit[0];
+      const a = (down ? 0.22 : 0.42) * g[0];
+      this.noise(v, d, tt, 'white', 'bandpass', 2000, 1700, 0.9, a, 0.001, 0.07);
+      this.osc(v, d, tt, 'triangle', 210, 160, 0.04, a * 0.35, 0.001, 0.05);
+      this.noise(v, d, tt + q * 0.5, 'white', 'bandpass', 2100, 1800, 0.9, 0.12 * g[0], 0.001, 0.045);
+      if (beat === 3) this.noise(v, d, tt + q * 0.75, 'white', 'bandpass', 2100, 1800, 0.9, 0.16 * g[0], 0.001, 0.04);
+    }
+    // cymbals
+    if (g[2] > 0 && crash) {
+      const tt = t + jit[2];
+      this.noise(v, d, tt, 'white', 'highpass', 5200, 4000, 0.6, 0.4 * g[2], 0.001, 1.1);
+      this.partials(v, d, tt, 420, [1, 1.47, 2.09, 2.83], [1, 0.8, 0.6, 0.4], [0.9, 0.7, 0.6, 0.5], 0.05 * g[2]);
+    }
+    // tubas: oom on the downbeats
+    if (g[3] > 0 && bass && down) {
+      const tt = t + jit[3];
+      this.osc(v, lp, tt, 'triangle', bass, bass, 0, 0.5 * g[3], 0.02, 0.16, q * 0.45);
+      this.osc(v, lp, tt, 'sawtooth', bass, bass, 0, 0.08 * g[3], 0.03, 0.12, q * 0.4);
+    }
+    // trombones: pah on 2 and 4
+    if (g[5] > 0 && !down) {
+      const tt = t + jit[5];
+      for (const f of [c1, c2, c3]) if (f) this.osc(v, lp, tt, 'sawtooth', f, f, 0, 0.07 * g[5], 0.015, 0.09, q * 0.28);
+    }
+    // trumpets: the tune
+    if (g[4] > 0) {
+      const tt = t + jit[4];
+      if (m1) {
+        this.osc(v, lp, tt, 'sawtooth', m1 * 0.985, m1, 0.03, 0.1 * g[4], 0.012, 0.09, q * 0.32);
+        this.osc(v, lp, tt, 'square', m1, m1, 0, 0.035 * g[4], 0.012, 0.08, q * 0.3);
+      }
+      if (m2) {
+        const t2 = tt + q * 0.5;
+        this.osc(v, lp, t2, 'sawtooth', m2 * 0.985, m2, 0.03, 0.09 * g[4], 0.012, 0.08, q * 0.28);
+        this.osc(v, lp, t2, 'square', m2, m2, 0, 0.03 * g[4], 0.012, 0.07, q * 0.26);
+      }
+    }
+    // glockenspiel: the tune two octaves up, on the beat
+    if (g[6] > 0 && m1) {
+      const tt = t + jit[6];
+      this.osc(v, d, tt, 'sine', m1 * 4, m1 * 4, 0, 0.08 * g[6], 0.001, 0.32);
+      this.osc(v, d, tt, 'sine', m1 * 4 * 2.76, m1 * 4 * 2.76, 0, 0.02 * g[6], 0.001, 0.09);
+    }
+    // the twirler's whistle: two shrill trills before a phrase
+    if (g[7] > 0 && whistle) {
+      const tt = t + jit[7];
+      for (let i = 0; i < 2; i++) {
+        const o = this.osc(v, d, tt + i * q * 0.5, 'sine', 2900, 2900, 0, 0.12 * g[7], 0.004, 0.12, q * 0.25);
+        o.frequency.setValueAtTime(2900, tt + i * q * 0.5);
+        o.frequency.linearRampToValueAtTime(3150, tt + i * q * 0.5 + 0.03);
+        o.frequency.linearRampToValueAtTime(2850, tt + i * q * 0.5 + 0.06);
+        o.frequency.linearRampToValueAtTime(3150, tt + i * q * 0.5 + 0.09);
+      }
+    }
+  }
+
+  /** Parade one-shots (procedural): k = strength 0..1(+). */
+  paradeFx(kind: 'pop' | 'bigpop' | 'flap' | 'snap' | 'gasp' | 'cannon' | 'erupt' | 'puff' | 'squeak' | 'cheer' | 'thud', pos: Vec3Like, k: number, delay = 0): void {
+    const big = kind === 'bigpop' || kind === 'pop' || kind === 'gasp' || kind === 'cheer';
+    const v = this.voice('sfx', big ? 8 : 5, pos, { send: 0.3, ref: big ? 40 : 16, maxDist: big ? 2400 : 900 });
+    if (!v) return;
+    this.count(`parade.${kind}`);
+    const t = this.now + 0.004 + delay;
+    const d = v.out;
+    const a = clamp(0.35 + 0.65 * k, 0.2, 1.3);
+    switch (kind) {
+      case 'pop': // a deep rubbery BANG
+        this.thump(v, d, t, a * 1.1, 120, 32, 0.22);
+        this.noise(v, d, t, 'white', 'highpass', 2200, 900, 0.7, a * 0.7, 0.0005, 0.04);
+        this.noise(v, d, t, 'brown', 'lowpass', 700, 140, 0.7, a * 0.9, 0.003, 0.45);
+        this.osc(v, d, t + 0.01, 'sine', 180, 60, 0.3, a * 0.3, 0.003, 0.2);
+        break;
+      case 'bigpop': // Puff: the biggest bang of the parade, with a long confetti hiss
+        this.thump(v, d, t, a * 1.3, 140, 26, 0.35);
+        this.noise(v, d, t, 'white', 'highpass', 2600, 800, 0.7, a * 0.9, 0.0005, 0.05);
+        this.noise(v, d, t, 'brown', 'lowpass', 900, 90, 0.7, a * 1.2, 0.004, 0.9);
+        this.noise(v, d, t + 0.08, 'pink', 'bandpass', 3500, 1800, 0.8, a * 0.22, 0.2, 2.5, 1.5);
+        break;
+      case 'flap': { // an empty skin flapping as it falls
+        const g: Grain[] = [];
+        for (let i = 0; i < 10; i++) g.push([i * (0.08 + Math.random() * 0.05), a * (0.6 - i * 0.04), 0.03]);
+        this.grains(v, d, t, 'pink', 'bandpass', 420, 1.1, g);
+        this.osc(v, d, t, 'sawtooth', 70, 50, 0.8, a * 0.06, 0.05, 0.5);
+        break;
+      }
+      case 'snap': // a rope out of someone's hands
+        this.noise(v, d, t, 'white', 'highpass', 3000, 2000, 0.7, a * 0.7, 0.0004, 0.025);
+        this.osc(v, d, t, 'triangle', 260, 90, 0.2, a * 0.25, 0.002, 0.15);
+        break;
+      case 'gasp': // the crowd's gasp
+        this.noise(v, d, t, 'pink', 'bandpass', 900, 520, 1.6, a * 0.5, 0.12, 0.9, 0.2);
+        this.noise(v, d, t, 'white', 'bandpass', 2600, 1800, 2, a * 0.12, 0.1, 0.6, 0.1);
+        break;
+      case 'cheer':
+        this.noise(v, d, t, 'pink', 'bandpass', 1200, 1500, 1.2, a * 0.35, 0.25, 1.6, 0.8);
+        break;
+      case 'cannon': // a confetti cannon: a soft thump and a paper whoosh
+        this.thump(v, d, t, a * 0.6, 110, 55, 0.1);
+        this.noise(v, d, t, 'pink', 'bandpass', 1800, 3800, 0.8, a * 0.45, 0.01, 0.45);
+        break;
+      case 'erupt': // the papier-mache volcano: a glittery whoosh for seconds
+        this.noise(v, d, t, 'brown', 'lowpass', 400, 200, 0.7, a * 0.8, 0.05, 1.2, 0.5);
+        this.noise(v, d, t, 'white', 'bandpass', 5000, 7000, 1.2, a * 0.2, 0.2, 2.5, 3);
+        break;
+      case 'puff': // Puff swelling up: a rising rubber squeal
+        this.osc(v, d, t, 'sawtooth', 90, 260, 0.6, a * 0.12, 0.04, 0.3, 0.3);
+        this.noise(v, d, t, 'pink', 'bandpass', 500, 1400, 1.4, a * 0.3, 0.05, 0.4, 0.3);
+        break;
+      case 'squeak': // a rubber squeak (a balloon against a wall)
+        this.osc(v, d, t, 'triangle', 380 + Math.random() * 200, 220, 0.12, a * 0.25, 0.005, 0.12);
+        break;
+      case 'thud':
+        this.thump(v, d, t, a * 0.5, 80, 40, 0.12);
+        break;
+    }
+  }
+
+  /** A hole hissing (held): set `f` (filter Hz) and `g` (0..1) every frame, stop() when empty. */
+  paradeHiss(pos: Vec3Like): { h: Held; f: AudioParam; g: AudioParam } | null {
+    const h = this.holdVoice('sfx', 5, pos, { send: 0.15, ref: 20, maxDist: 900 });
+    if (!h) return null;
+    const buf = this.bank.white;
+    if (!buf) {
+      h.stop(0);
+      return null;
+    }
+    this.count('paradeHiss');
+    const ac = this.ac;
+    const v = h.v;
+    const t = this.now;
+    const bp = v.add(ac.createBiquadFilter());
+    bp.type = 'bandpass';
+    bp.frequency.value = 3000;
+    bp.Q.value = 0.9;
+    const g = v.add(ac.createGain());
+    g.gain.value = 0;
+    bp.connect(g);
+    g.connect(v.out);
+    const s = ac.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.connect(bp);
+    v.src(s, t, t + 3600);
+    v.end = t + 3600;
+    return { h, f: bp.frequency, g: g.gain };
+  }
 }

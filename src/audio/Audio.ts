@@ -17,6 +17,7 @@ import { ShipSounds } from './cine/ShipSounds';
 import { FireSounds } from './cine/FireSounds';
 import { FireworkSounds } from './cine/FireworkSounds';
 import { CircusSounds } from './cine/CircusSounds';
+import { ParadeSounds } from './cine/ParadeSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -113,6 +114,8 @@ export class Audio implements IAudio {
   cineFireworks: FireworkSounds | null = null;
   /** T8-N03: the circus band, calliope, Globe engines, cannon and canvas. */
   cineCircus: CircusSounds | null = null;
+  /** T8-N02: the balloon parade (marching band, hole hisses, pops, the gasp). */
+  cineParade: ParadeSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
   /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
@@ -862,6 +865,7 @@ export class Audio implements IAudio {
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFireworks = new FireworkSounds(this.ctx, this.sfx, this.listener);
       this.cineCircus = new CircusSounds(this.ctx, ac, this.sfx, this.listener);
+      this.cineParade = new ParadeSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
       this.music.onState(this.state);
@@ -1052,6 +1056,7 @@ export class Audio implements IAudio {
     this.cineCreaks?.shift(dx, dz);
     this.cineShips?.shift(dx, dz);
     this.cineFire?.shift(dx, dz);
+    this.cineParade?.shift(dx, dz);
     this.oceanT = 0;
   }
 
@@ -1363,6 +1368,7 @@ export class Audio implements IAudio {
     this.cineFire?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
     this.cineFireworks?.update(rdt);
     this.cineCircus?.update(rdt);
+    this.cineParade?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;

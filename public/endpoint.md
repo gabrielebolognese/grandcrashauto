@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 832 · 2026-12-17
+Endpoint version: 833 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8433,6 +8433,62 @@ Filmable scenes:
 - `teleport downtown; colossus here; wait 3; slowmo 0.5; colossus collapse; wait 10` (the biggest single collapse)
 - `colossus here; colossus cam belt; wait 30` after eating (ride the rubble down the conveyor)
 
+### T8-N02 · The Giant Balloon Parade
+
+A parade marches down the start city's main boulevard (the longest near-straight multi-lane chain of the city road
+graph) at walking pace (1.4 m/s) and loops: **eight giant helium character balloons** (all original): **Sunny** the
+sunglasses duck, **Clank** the tin robot with a wind-up key, **Puff** the pufferfish, **Sir Toast** (a knight made of
+toast, butter shield), **Glim** the jellyfish (long swaying streamers, glows), **Rex** the sleepy green dinosaur in a
+nightcap, **Nana** knitting a scarf, and **the Comet**, a pastel rocket. 18–42 m tall, each held by a team of 14–20
+handlers on ropes (phones: 4 balloons, smaller teams). A **48-piece marching band** (snares, bass drums, cymbals,
+tubas, trumpets, trombones, glockenspiel, a twirler with a whistle) plays an original B♭ march (112 BPM) that is
+heard ~600 m away; **four floats** on flatbed trucks (a papier-mâché volcano, a giant cake, a pirate ship with a
+confetti cannon, a giant record player with dancers); 6 street **confetti cannons** fire every 20 s; barriers at both
+ends; packed sidewalk crowds on both sides that wave and film. At night the balloons glow and the floats' lanterns
+shine; the last float turning out of the boulevard at night sets off a **Y10 fireworks finale**.
+
+It is all made to be crashed into:
+- **Holes**: any hit opens a hole (bullet 0.05, car / punch 0.3–0.4, rocket / blast 0.6). Holes leak pressure and
+  **thrust**: a rocket hole tears the ropes out of the handlers' hands and the balloon rockets off, spinning, farting
+  confetti, hissing, then flaps and **drapes, empty, over whatever is below** (rooftops, cars, billboards). Drapes stay
+  until `parade clear`.
+- **Pops**: a blast ≥ 8 m within reach, a hero beam, or lava = a rubbery BANG, a candy blast, a confetti burst; the
+  crowd gasps and flees.
+- **Ropes**: blasts, beams, blades, punches and bullets near a rope cut it; a car through a handler takes their rope.
+  Under 30 % of its ropes held, the balloon **rises free**, with up to 3 handlers still hanging on: they let go at
+  40–260 m and pop parachutes (or bounce off another balloon).
+- **The band is the music**: every section's volume = its living players. Truck through the drummers → the beat stops
+  and the brass drifts out of time; the last player alive plays alone; the last one down → silence and a gasp.
+- **Floats** (900 HP): the volcano erupts a 30 m pink glitter jet, the cake's dancer pops out (cream splash), the
+  pirate ship fires confetti at whoever hit it, the record rolls off down the street as a 4 m wheel; at 0 HP the float
+  breaks into pieces and its riders tumble.
+- **Puff puffs**: the first hit inflates it to double size with spines out; the second hit pops it with the biggest
+  bang of the parade and a **20 s confetti storm** (300 m).
+- **Take a rope**: on foot, F next to a rope team (phone: ROPE 🎈) = you hold a rope and the balloon + its team follow
+  you; Space / F lets go. If the balloon breaks free while you hold on, you're lifted off the street.
+- Spent balloons and downed people are replaced when the column comes round again.
+
+| Command | Effect |
+|---|---|
+| `parade` / `parade city` | the parade on the city boulevard (replaces a running one) |
+| `parade here` | the parade along the road ahead of you (≤ 2 km; no road = a straight line along your view) |
+| `parade balloon <sunny\|clank\|puff\|toast\|glim\|rex\|nana\|comet>` | one balloon tethered 45 m ahead of you |
+| `parade pop <name>` | burst it (Puff: first call puffs it up, second = the big bang + confetti storm) |
+| `parade cut <name>` | cut its ropes (it rises; 1–3 handlers hang on) |
+| `parade hole <name> [size]` | a hole of 0.05–1.2 m (0.6 = a rocket hit: wild flight) |
+| `parade band` | each band section `alive/total` (JSON) |
+| `parade finale` | Y10 fireworks over the last float |
+| `parade rope` | take / drop the nearest rope (on foot, ≤ 7 m) |
+| `parade status` | route, balloons (state, pressure, holes, ropes), band, floats, counters (JSON) |
+| `parade clear` | remove the parade, loose / draped balloons and solo balloons |
+
+`teleport parade` goes to the column (Teleport ▸ Places ▸ Parade (city) while it runs); `target parade` /
+`target parade rex` aim at it. Agent state: `gca.json().features.parade`. Spawn ▸ Spectacle has the parade, one of
+each balloon and Clear; God ▸ Chaos ▸ Balloon parade has pop Puff / hole Rex / cut Clank / finale / clear.
+
+Filmable scene (18 s): `day; parade city; teleport parade; cam director; wait 4; parade hole rex 0.6; wait 6; parade cut clank; wait 6`
+— Rex rocketing off sideways trailing confetti, Clank rising with handlers dangling, one letting go.
+
 ### T8-N03 · Big Top (the circus that comes apart)
 
 A whole **travelling circus** on the meadow east of the start city (Teleport ▸ Places ▸ **Big Top (city meadow)**, or
@@ -11201,6 +11257,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v833 · 2026-12-17:** Eight giant character balloons, a marching band and four floats march down the city boulevard: Spawn > Spectacle > Balloon parade (or 'parade city'). Shoot holes for wild flights, cut ropes, drive through the band and the music dies with its players; hit Puff twice.
 
 - **v832 · 2026-12-17:** Gears, piston presses and pendulums in the Clockwork plains now break: blast a gear and its teeth fly, a press bursts in steam, a pendulum rod snaps and its huge brass bob rolls away. Try: pendulum go car, then fire at the nearest bob.
 

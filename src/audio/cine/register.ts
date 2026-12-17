@@ -5,6 +5,7 @@ import type { CreakSounds } from './Creaks';
 import type { FireSounds } from './FireSounds';
 import type { FireworkSounds } from './FireworkSounds';
 import type { CircusSounds } from './CircusSounds';
+import type { ParadeSounds } from './ParadeSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
@@ -34,6 +35,8 @@ declare module '../../game/contracts' {
     readonly cineFireworks?: FireworkSounds | null;
     /** T8-N03 (T8): the circus (band + calliope, Globe engines, cannon boom, canvas, ropes, the net). Null until audio starts. */
     readonly cineCircus?: CircusSounds | null;
+    /** T8-N02 (T8): the balloon parade (marching band with per-section gains, hole hisses, pops). Null until audio starts. */
+    readonly cineParade?: ParadeSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
     readonly cineMix?: CineMix | null;
   }

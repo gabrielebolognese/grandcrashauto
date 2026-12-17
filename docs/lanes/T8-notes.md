@@ -147,6 +147,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Follow-ups (not built): H05 hero catching shells, plane breakup after 10+ hits (only D01 fire damage per hit),
     scripts/scenarios/y10.mjs (build rule), F09 proper sinking (own tilt/sink animation instead).
 
+- **T8-N02 Giant Balloon Parade** (2026-12-17). `src/features/parade/` (feature 'parade', slot postVehicle,
+  `ctx.features.parade` = {boardFrom, live, info}; config `CONFIG.features.parade` = PARADE).
+  - `Route.ts`: ABSOLUTE polyline (Float64 ax/az) sampled by arc length (cached segment). `cityRoute` = longest chain of
+    the city road graph turning ≤ 25°/node (boulevards ×1.35); `routeAt` = nearest edge of city + `highways.graph`
+    extended both ways ≤ 2 km, else a straight 700 m line along the view.
+  - `ParadeSystem.ts`: column clock `head` (+1.4 m/s); unit s = (head − off) mod (L + loopGap); hidden in the gap,
+    `renew()` on wrap (spent balloons → `loose` list (cap 8) + a fresh one, downed people back up, floats rebuilt,
+    record re-docked). People = C01 pool handles (handlers 'crew' looks, band uniforms), placed with ONE route sample
+    per unit (linear offsets), `live()` lean + aimArm only < 45 m. Band sections (BAND_N, BAND_SECTIONS order) →
+    `cineParade.band(gains, solo)`. Knocks: player mover (control.handoff) > 4 m/s within 2.4 m, D01 explosions; a
+    knocked handler's rope dangles; > 50 % lost = slip (+8 m, sway ×2). Ropes cut by `damage.hit` (blast 6 m+, beam
+    segment, impact 1.3 m, bullet 0.6 m) + `weaponHit`. < 30 % held → free; `freed()` = 0–3 riders (Faller: ride →
+    let go 40–260 m → C07 canopy kit (`skydive.canopies`) → land / cheer; no kit = ragdoll), bounce on balloons.
+    Floats: kinematic cuboid (moved −60 m when hidden) + D01 structure 900 HP (gags in `floatHit`, cooldown 3 s;
+    record rolls as a Rapier cylinder tracked with `bury`). Street mesh (6 cannons + 4 barrier rows, 1 draw), ropes =
+    one LineSegments (noOriginShift, LOCAL, rewritten each frame). Crowd = 'street' rect areas every 60 m both sides.
+    Player rope: F (footPlayable T8 hook) / ROPE context button; anchor = you, team shifts toward you (≤ 25 m);
+    free balloon → `control.place` every frame (walker enterWorld) = lifted; jump / F = let go.
+  - `Balloon.ts`: body = ≤ 4 ball colliders (biggest lobes), buoyancy lift × (0.45 + 0.55 P), wind drag, rope springs
+    (impulse at the attach point; tension > gripN while holed = torn out), holes SoA (body-local, thrust × wild),
+    righting + yaw torque, D01 'misc'/'soft' hp ∞ (pops DEFERRED to update: never unregister inside a D01 callback),
+    Puff (1st hit puffs ×2 + spines, 2nd pops), drape = 12 × 12 raycast grid → shader. `BalloonMaterial.ts`
+    ('parade-vinyl-v1', per-balloon clone; uGrid = vec4[36]), `BalloonModels.ts` (8 lobe trees, cached merged geo).
+  - Audio: `src/audio/cine/ParadeSounds.ts` = `IAudio.cineParade` (band sequencer, hisses, fx), Sfx `paradeBeat /
+    paradeFx / paradeHiss`.
+  - DEVIATIONS: the band is its own sequencer in ParadeSounds (not an F14 arrangement); barriers are visual only (no
+    traffic close seam, R04 cars may drive through); no ground confetti flecks / windscreen confetti; balloons use
+    D01 'soft' (no 'vinyl' material); no hero F hook (on foot only). Not seen on screen (build rule): tune
+    `parade.balloon.*` live (wild, ropeK, windK) if flights look too tame / too stiff.
+
 - **T8-N03 Big Top circus** (2026-12-17, landed v817+). `src/features/circus/` (feature 'circus', slot postVehicle,
   `ctx.features.circus` = {boardFrom, info}; PlayerMode `circus` = the cannon / a Globe bike; playable `circus.cannon`).
   - `CircusSystem.ts`: anchors (ABSOLUTE): the city meadow (sliced `ctx.tasks` scan east of cityBounds, `flatLot()` =
