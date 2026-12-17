@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { sharedMaterial } from '../../core/materials';
+import { FAR_SQUASH_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 
 /**
  * T5-N04 · Geometry builder + the ONE facade material of the strip. Every strip mesh (deck, podiums, tower bands,
@@ -208,17 +209,26 @@ export const STRIP_U = {
   uFlicker: { value: 0 },
 };
 
-/** The shared facade material (vertex colours + classes). */
-export function stripMaterial(): THREE.MeshStandardMaterial {
-  return sharedMaterial('strip.facade', () => {
+/** W04 far squash on a material's vertex shader (never clipped by the far plane: the sky beam from 15 km). */
+export function squashVertex(sh: { vertexShader: string; uniforms: Record<string, THREE.IUniform> }): void {
+  sh.uniforms.uTSquash = HORIZON_UNIFORMS.uTSquash;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>\n${FAR_SQUASH_PARS}`)
+    .replace('#include <project_vertex>', '#include <project_vertex>\nmvPosition = farSquash(mvPosition);\ngl_Position = projectionMatrix * mvPosition;');
+}
+
+/** The shared facade material (vertex colours + classes). `far`: the silhouette's variant (no fog). */
+export function stripMaterial(far = false): THREE.MeshStandardMaterial {
+  return sharedMaterial(far ? 'strip.facade.far' : 'strip.facade', () => {
     // DoubleSide: hand-built facades never vanish through a flipped quad (three flips the normal on back faces)
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide });
-    m.name = 'strip.facade';
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05, side: THREE.DoubleSide, fog: !far });
+    m.name = far ? 'strip.facade.far' : 'strip.facade';
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = GLOBAL_UNIFORMS.uTime;
       sh.uniforms.uNight = GLOBAL_UNIFORMS.uNight;
       sh.uniforms.uGold = STRIP_U.uGold;
       sh.uniforms.uFlicker = STRIP_U.uFlicker;
+      squashVertex(sh);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float aGlow;\nattribute vec2 aWin;\nvarying float vGlow;\nvarying vec2 vWin;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvWin = aWin;');
@@ -291,7 +301,7 @@ else if (sCls == 7.0) metalnessFactor = 1.0;`,
 }`,
         );
     };
-    m.customProgramCacheKey = () => 'strip.facade.v1';
+    m.customProgramCacheKey = () => (far ? 'strip.facade.far.v2' : 'strip.facade.v2');
     return m;
   });
 }

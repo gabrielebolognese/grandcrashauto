@@ -272,7 +272,7 @@ export class SlotMachine implements StripPart {
     // coins
     const phone = ctx.quality.level === 'low';
     this.cap = phone ? 900 : 2500;
-    const cg = new THREE.CylinderGeometry(0.42, 0.42, 0.09, phone ? 8 : 12);
+    const cg = new THREE.CylinderGeometry(0.42, 0.42, 0.09, phone ? 6 : 8);
     this.coinGeo = cg;
     const cm = sharedStandard({ color: 0xffc94a, metalness: 1, roughness: 0.28 });
     this.pool = new InstancedPool({ owner: 'strip', geometry: cg, material: cm, capacity: this.cap, maxDistance: 600, castShadow: false, name: 'strip-coins', ctx });

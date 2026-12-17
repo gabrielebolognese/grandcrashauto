@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1048 · 2026-12-17
+Endpoint version: 1049 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13759,6 +13759,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1049 · 2026-12-17:** The Jackpot Strip's white sky beam, pink night glow and tower silhouette now show from up to 16 km away instead of vanishing past the view distance. Try at night: strip go sign, then fly away from it.
 
 - **v1048 · 2026-12-17:** Each volcano's crater lip now has a lava-viewing deck and observatory that tips over and plunges into the lava lake when hit; at night violet lightning crawls through the ash plumes and steam hisses from the fissures. Try `time 22:00; volcano go rim`, then shoot the deck.
 

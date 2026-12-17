@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
-import { GL, SG, stripMaterial } from './geo';
+import { GL, SG, squashVertex, stripMaterial } from './geo';
 import { TOWERS } from './layout';
 import type { Strip } from './Strip';
 
@@ -50,10 +50,11 @@ export function buildFar(s: Strip): FarLod {
     g.boxMM(t.x - hx, y0, t.z - hz, t.x + hx, y0 + h, t.z + hz, t.glass, t.kind === 'jukebox' ? GL.eq : GL.window, t.accent, GL.neon);
     if (t.kind === 'liner') g.boxMM(t.x - 13, y0 + h, t.z - 62, t.x + 13, y0 + h + 30, t.z + 62, 0xfff4e0, GL.window);
   }
-  const sil = new THREE.Mesh(g.build(), stripMaterial());
+  const sil = new THREE.Mesh(g.build(), stripMaterial(true));
   sil.name = 'strip-far-silhouette';
   sil.userData.owner = 'strip';
   sil.rotation.y = s.f.yaw;
+  sil.frustumCulled = false; // beyond the far plane: the far squash pulls it in (CPU culling would drop it)
   group.add(sil);
 
   // ── the sky beam (from the Comet's roof)
@@ -63,6 +64,8 @@ export function buildFar(s: Strip): FarLod {
   const beamGeo = cone(4, 70, 3000, 12, 1, 0);
   const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });
   beamMat.name = 'strip.beam';
+  beamMat.onBeforeCompile = squashVertex;
+  beamMat.customProgramCacheKey = () => 'strip.beam.v1';
   const beam = new THREE.Mesh(beamGeo, beamMat);
   beam.name = 'strip-beam';
   beam.userData.owner = 'strip';
@@ -75,6 +78,8 @@ export function buildFar(s: Strip): FarLod {
   const domeGeo = dome(1500, 16, 6);
   const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   domeMat.name = 'strip.dome';
+  domeMat.onBeforeCompile = squashVertex;
+  domeMat.customProgramCacheKey = () => 'strip.dome.v1';
   const dm = new THREE.Mesh(domeGeo, domeMat);
   dm.name = 'strip-dome';
   dm.userData.owner = 'strip';
@@ -82,6 +87,7 @@ export function buildFar(s: Strip): FarLod {
   dm.scale.set(1, 0.35, 2.2);
   dm.rotation.y = s.f.yaw;
   dm.renderOrder = 3;
+  dm.frustumCulled = false;
   group.add(dm);
 
   let goldT = 0;
