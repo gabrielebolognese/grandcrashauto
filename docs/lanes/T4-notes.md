@@ -1012,6 +1012,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Unverified in a browser (user rule): the curl / surge shader look, real sea depths near the start beach (the
     nearest-sea pick prefers the deepest of 32 points at 6 km), car push distance (acceptance ≥ 50 m), scenario
     `scripts/scenarios/e04.mjs` skipped (user rule).
+- **E06 Glacier calving** — `src/features/ice/` (feature `ice`, fx order 6, ids ['E06']; API `ctx.features.ice` =
+  IceSystem: `calve / collapse / raise / status`). Commands `calve`, `shelf`, `glacier` (T6's Thin Ice owns `ice`).
+  - `gen.ts` (pure, ABSOLUTE): B08's `iceCliffsInRect` does NOT exist (B08 is a W02 stub) → own lattice: 4 km cells
+    (salt 6060), arctic weight ≥ 0.55 at a shore found by a Newton walk on W01 `coastDistance` (`toShore`), open sea
+    ahead. `layoutJob` (sliced): front frame = three Ry(yaw) (+x along, +z SEAWARD = D01's part convention), columns
+    20–38 m, per column the shore by bisection along the normal, 3 serac rows + a sloping tongue (row 3, hp ∞), shelf
+    1 in 3 (`Rng.from(seed, hash, 6)` first draw) clipped to open sea, egg 25 % (`Rng.from(seed, hash, 8)`).
+    `shelfCells` = jittered-grid Voronoi by half-plane clipping with edge labels (−2 landward edge, −1 sea/sides).
+    `raiseDef` (IceSystem) puts a front on the nearest shore of ANY point (skips the city ±500 m, slides ±700 m along).
+  - `Front.ts`: ONE BatchedMesh per front (+ crack ribbons child mesh, + clear-ice shell when a secret floats). Poses
+    in MESH space (mesh.position moves with the origin → no shift handler). Static colliders (groups WORLD) while
+    intact; moving ice = groups(WORLD|DEBRIS, ALL & ~WORLD): never touches terrain / the glacier (a column pivoting
+    about a buried base would be shot out of the heightfield) but carries cars, hits other bergs. Calving: D01 part
+    destroyed (serac hp 140 = one rocket; a column behind a standing one redirects to the front one) → queue
+    (staggered) → crack (sound, dust, cyan ribbon on the face behind, shudder 1–2 s) → kinematic topple about the
+    sea-side base edge (θ'' = 1.5·g·sinθ/h from θ0 0.1) → at 1.2 rad a dynamic berg with ω×r (onCalve 'fall': F09
+    waterImpact 'huge' (NOT cataclysm: E04 would add a 2nd wave), E04 `tsunami.spawn` A0 4–12, roar, slow-mo < 1.6 km).
+    Bergs: `applyBuoyancy` with a 2–4-per-axis point grid (8 corners give ~no freeboard), caps physical 12/6/3 →
+    `demote` to kinematic bob/drift, > 36 → `sink`. Shelf: D01 parts = cells (hp ∞), onHit radius ≥ 30 / nuke /
+    acc ≥ 2400 → `collapse` (microtask): Dijkstra crack times on the cell graph, ribbons per edge (3 jagged segs, grow
+    from the earlier side), cells separate 1.2–2 s later: nearest N (precomputed at collapse) dynamic + edge push 6 s,
+    the rest kinematic floes (drift τ 60 s, tilt to 5–35° about up × drift). Egg rises 3 s in (kinematic, shell mesh).
+    Glow = BatchedMesh instance colour ALPHA > 1 (vIceGlow in the patched MeshStandard), env.patchMaterial 'ground'.
+  - `IceSystem.ts`: sliced scan (ctx.tasks 'ice', 1.5 s / 600 m moves), build ≤ 4.2 km, drop > 6.5 km (`keep` 20–30 s
+    for command arrivals), memory per front (calved columns, shelfGone, secret) until `damage.restored` (no near) /
+    `glacier restore`; ambient calving (natural fronts ≤ 3 km, 40–120 s); hidden warm-up meshes (batched ice, cracks,
+    clear) for the boot warm frames; `?icetest` chain. Chaos `calving` (Wild+, needs a built front near).
 - **ASK-T5-mxr4ft9z · cachedOnly corridor queries on the main thread** (T5's `corridorsInRect(…, { cachedOnly,
   misses, missKeys })`: never routes a cold edge / places an airport cell / settles an S01 site). B27 `genCell(m, i, j,
   seed, q?)` takes the query (q.misses > 0 = provisional = a SUPERSET of the exact towers). NeonCity's main-thread job
@@ -1086,6 +1113,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- E06 follow-ups: B08 `iceCliffsInRect` (replace the lattice in gen.ts, TODO(E06/B08)); `scripts/scenarios/e06.mjs`
+  skipped (user rule); crash ≥ 50 MJ is only the accumulated D01 damage (no own crash energy); cells/bergs ignore
+  terrain contact (shallow water: they sink into the seabed out of sight); no F11 creak hooks (own synth sounds).
 
 - B24 follow-ups: `scripts/scenarios/b24.mjs` skipped (user rule). Spec deviations: own analytic falls instead of
   W04 scripted falls / D03 pieces (blocks fall rigid), no T3 shade-mask shader (baked in the def), no
