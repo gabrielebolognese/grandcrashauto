@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 903 · 2026-12-17
+Endpoint version: 904 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11873,6 +11873,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v904 · 2026-12-17:** The jungle (ring 1, south) is now a real jungle: a closed canopy with 60 m kapok giants on buttress roots, palms, tree ferns, red and orange blooms, mangroves on stilt roots in the deltas, stilt huts by the jade rivers, limestone karst towers up to 300 m and table hills with creeks and plunge pools (the water itself lands next). Try: biome go jungle.
 
 - **v903 · 2026-12-17:** Going through the ice now dips into slow-mo with daylight shafts falling through the hole; trucks and jets punching through get a slow-mo burst of white. New: 'ice freeze city.bay 3' or 'ice freeze at X Z'; bookmarks keep frozen lakes.
 

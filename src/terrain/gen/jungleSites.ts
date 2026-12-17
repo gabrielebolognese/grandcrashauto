@@ -1,3 +1,4 @@
+import { fallsClear } from './jungleFalls';
 import { hash2, sstep } from './noise';
 
 /**
@@ -370,6 +371,8 @@ function evaluate(S: JungleSampler, cx: number, cz: number, ux: number, uz: numb
  * gen/scatter.ts (`excluded`) in chunks where the jungle is present.
  */
 export function jungleClear(ax: number, az: number, seed: number): number {
+  // B06: the falls' creeks, plunge pools, outflows and the great caves stay clear (pure, no sampler needed)
+  if (fallsClear(ax, az, seed) < 0.5) return 0;
   if (!SAMPLER) return 1;
   const C = JSITES.ravine.cell;
   const ci = Math.floor(ax / C);
