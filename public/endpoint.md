@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 732 · 2026-12-17
+Endpoint version: 733 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9435,6 +9435,38 @@ null when dry; `chords` counts piano KLANGs, `blasts` barrel / car blasts). Even
 on the street at +12 s, the giant double-decker drops at 27 s and lands ≈ 32 s. Also: `sunset; teleport concert; wait
 2; rain pianos for 30 here`, or `become fleet.sports; rain mix` and drive at full speed through it.
 
+### Y06 · Wrecking-ball cranes (cranes)
+
+Crawler cranes swinging a 6 t wrecking ball, and tower cranes that hoist cars 60 m up and drop them. Become them from
+Tab ▸ Become ▸ Machines (Crawler crane / Tower crane) or spawn them (Spawn ▸ Machines: `cranes.crawler`,
+`cranes.tower`, `cranes.site`). Player mode `crane`.
+
+- **Crawler crane "Rook Pendulum"**: tracked base, slewing house + cab, 40 m lattice boom (30°–80°), a 6 t steel
+  ball (r 0.9 m, CCD) on a 8–35 m cable. A/D slew (12°/s), W/S boom up / down (6°/s), Space / Ctrl cable up / down
+  (3 m/s), **Shift (hold) = pump the swing toward where the camera looks** (18 kN, ≈ 20 m/s in a few swings),
+  **V = cut the cable**: the ball flies on with its momentum, lands, rolls and keeps smashing things until it stops
+  (a free D01 debris body you can push with a car; V again = a fresh ball). Boom fully down + hold S 1 s = DRIVE
+  (8 km/h, A/D steer; let go 1.5 s to work the boom again). Ball hits: D01 impact = closing speed × √6 (punches on
+  through what it broke: facades crumble chunk by chunk, D02 floors fail), glass, dust, sparks, camera shake.
+  Wreck the crane (X, or 1,500 hp of damage): the boom crashes down and crushes what is under it.
+- The camera orbits the crane and turns with the house (drag / right stick to look round): the default view looks
+  along the boom, so pumping swings the ball toward what the boom points at.
+- Phone: stick = slew / boom, UP / DOWN = cable, PUMP (hold), CUT. Pad: left stick, UP / DOWN, BOOST, SPECIAL2.
+
+Commands (`crane …`, alias `cranes`):
+- `crane go` — become the nearest crawler crane (a construction site's, else one spawned ahead).
+- `crane spawn [crawler|tower|site] [ahead N]` — e.g. `crane spawn crawler ahead 40`.
+- `crane aim tallest|nearest|ahead|X Z` — slew toward the building (tallest within the boom's reach), set the boom so
+  the tip sits ~6 m short of its facade and the cable so the ball hangs at a third of its height.
+- `crane swing S` — pump for S seconds (e.g. `crane swing 8`). `crane cable 30` — cable length (8–35 m).
+- `crane cut` — cut the cable. `crane restore` — cranes back as new (also `damage restore`).
+- `crane stats` — JSON: `speed` (ball m/s now), `swing` (top speed since the last `crane swing`), `hits`, `cable`,
+  `boomDeg`, `cuts`, `flight` (m travelled by the farthest cut ball). `crane exit` — climb out (back to the car).
+- Agent state: `gca.json().features.cranes`.
+
+Filmable scene: `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5` — the ball
+pumps into a huge swing, smashes into the facade, then flies free in slow motion and rolls down the street.
+
 ### Y12 · Clone army
 
 **A hundred of you.** Up to 100 copies (phones / low quality: 40) of the **ki hero** (his current look, form colour and
@@ -9721,6 +9753,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v733 · 2026-12-17:** Crawler crane with a 6 t wrecking ball: Tab ▸ Become ▸ Machines ▸ Crawler crane (or 'crane go'). Shift pumps the swing toward where you look, V cuts the cable and the ball flies free; try 'crane go; crane aim tallest; crane swing 8'.
 
 - **v732 · 2026-12-17:** Loose animals: 'animals rain cows 12' (or pigs/sheep/horses…, 'high 150') drops animals out of the sky; they cartwheel as ragdolls and get up to graze where they land. New API ctx.features.animals.spawnLoose for the cargo plane's cow drops.
 
