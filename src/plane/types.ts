@@ -294,6 +294,8 @@ export interface WreckPiece {
  * The breakup system calls the callbacks; the PlaneSystem keeps flying `body` while it is non-null.
  */
 export interface TrackedPlane {
+  /** Y11: per-plane wreck body cap (overrides CONFIG.breakup.maxBodies[type] for every split: formation cheap crashes). */
+  maxBodies?: number;
   /** P06: bomb-bay doors open 0..1 (bombers): hits on fuselageCenter count × CONFIG.planes.bomber.bay.bayHitMul while > 0.5. */
   bayOpen?: number;
   /** Sky traffic: not the player's — kept through the player's respawns, never the crash camera's focus. */

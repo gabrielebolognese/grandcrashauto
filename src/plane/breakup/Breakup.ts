@@ -460,7 +460,9 @@ export class Breakup implements IBreakup {
     return created.map((a) => a.piece!).filter(Boolean);
   }
 
-  explodeTotal(plane: TrackedPlane): void {
+  explodeTotal(plane: TrackedPlane, o?: { maxBodies?: number }): void {
+    // Y11: a per-plane body cap (formation crashes: most of the wall goes up as one hull + non-colliding debris)
+    if (o?.maxBodies !== undefined) plane.maxBodies = o.maxBodies;
     const rt = this.findRT(plane) ?? this.planes.find((r) => r.plane === plane) ?? null;
     if (!rt) return;
     const cfgP = CONFIG.planes[rt.type];
@@ -1470,6 +1472,8 @@ export class Breakup implements IBreakup {
 
   private maxBodies(rt: PlaneRT): number {
     const cfg = CONFIG.breakup;
+    const own = rt.plane.maxBodies;
+    if (own !== undefined && own > 0) return Math.max(1, Math.round(own));
     const base = (cfg.maxBodies as Record<string, number>)[rt.type] ?? 16;
     const low = this.ctx.quality?.level === 'low';
     return Math.max(3, Math.round(base * (low ? cfg.lowQualityBodyScale : 1)));

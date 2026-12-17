@@ -1168,8 +1168,9 @@ export interface IBreakup extends GameSystem {
    * free pieces. If the main body is replaced, plane.onSplit() is called; if only parts fell off, plane.onPartsLost().
    */
   breakJoints(plane: TrackedPlane, jointIds: string[], blast?: BlastInfo): WreckPiece[];
-  /** Total fuel explosion: break every joint, fireball, burning pieces (8a). */
-  explodeTotal(plane: TrackedPlane): void;
+  /** Total fuel explosion: break every joint, fireball, burning pieces (8a). Y11: `maxBodies` = this plane's wreck
+   * body cap from now on (the rest of the pieces become non-colliding debris; sets `plane.maxBodies`). */
+  explodeTotal(plane: TrackedPlane, o?: { maxBodies?: number }): void;
   /** Gear collapse + belly slide (hard landing) - the plane system calls it on a 3-6 m/s touchdown. */
   hardLanding(plane: TrackedPlane, info: ImpactInfo): void;
   /** Ground/water/building crash at an impact (e.g. > 6 m/s touchdown); fuselage/water contacts are detected internally. */

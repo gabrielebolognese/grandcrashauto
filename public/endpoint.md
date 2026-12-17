@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 793 · 2026-12-17
+Endpoint version: 794 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10282,6 +10282,59 @@ Filmable scene (through the finale): `fireworks show; wait 70; fly jumbo agl 120
 (read the barge's x / z from `fireworks status`). The finale gone wrong from the beach:
 `fireworks finale; wait 6; fireworks barge; wait 14`.
 
+### Y11 · Jumbo formation
+
+Pure spectacle: pick a target and up to twenty jumbo jets appear on the horizon in perfect formation, landing lights
+blazing, and fly straight at it. Shapes: **wall** (5 wide, rows stepping up 30 m: a wall of jets filling the sky), **V**
+(35° arms), **line** abreast, **column**, **diamond**. Count: 20 on high quality, 12 medium, 8 low (any number 1–24 on
+the command). Planes: `jumbo` (default), `airliner`, `mix` (jumbos + airliners), `jets` (Viper fighters, faster, tighter).
+
+- **Approach.** They appear ≈ 8 km out (speed × `in`, 4–9.5 km) on the bearing with the lowest terrain (a little
+  preference for coming from in front of your camera), or along `heading` (the compass direction they fly). 600 m over
+  the target (`low` 150, `high` 2,000), terrain clearance ≥ 80 m on the way, speed chosen so they arrive in `in` s
+  (default 35; 120–260 m/s, jets 300). All of them are real sky planes: shoot them, ram them, board them.
+- **Break and dive.** 2 km out the formation breaks: every jet gets its own aim point over the target (radius ≥ 60 m,
+  the formation's layout kept: no crossing paths), dives at it and hits **one after another, 0.4 s apart, leader first**:
+  a rolling chain of fireballs across the target (each one = a jumbo's total breakup + D01 damage, 70 m reach).
+  Towers: they aim at the roof height. `at me`: they dive at you (the aim follows you until the break).
+- **Flyby** (`flyby`): no dives; they pass 150 m over the target (**60 m over you** for `at me`) and fly on 15 km,
+  then leave the sky.
+- **LEAD IT** (context button while they fly, `formation lead`): you board the leader (mode becomes `plane`) and the
+  rest hold their slots around **your** plane as wingmen (0.6 s lag, banking with you). Dive at a city and they dive
+  with you; crash and they follow you in; leave the plane and they fly on and leave.
+- **Domino.** Shoot one jumbo in the middle of the formation: it often goes up in its own fireball 0.35–1 s later, and
+  every fireball damages the neighbours' facing wing (structural breaks, fires, more fireballs): one missile can take
+  down half the wall.
+- **FORMATION CAM** (default on, saved; 🎬 chip; offered to the director first): head-on wall (5 s, a lens ahead of them
+  and under them) → the cockpit of the rear-centre jet, the formation all around (4 s) → tracking alongside → a wide lens
+  700 m beside the target for the impacts (slow motion at the first) → crane up. Flyby: a lens beside the target (you)
+  looking up as they pass. Reset (R) / C hands the camera back; the formation flies on.
+- Budget: the 3 jets nearest the camera at impact get a 12-body breakup, the rest 1 body + non-colliding debris
+  (≤ 60 wreck bodies per formation; low: 1 × 10 + 2 each). At most 3 formations at once.
+
+**Controls.** PC / pad / phone: god menu Chaos → **Spectacle** → ✈ *Jumbo formation · pick the target on the map*,
+🎯 *… at the crosshair*, 🛫 *… flyby over you*, 👨‍✈️ *LEAD IT*, choices *Formation shape / planes / size*, 🎬 FORMATION
+CAM toggle. Spawn → Spectacle → *Jumbo formation* (at the spawn point). LEAD IT = the context button while they fly.
+
+| command | what it does |
+|---|---|
+| `formation 20 jumbo wall at downtown in 30` | 20 jumbos in a 5 × 4 wall, impacts ≈ 30 s later (a number BEFORE `at` = the count) |
+| `formation 12 mix v at nearest building low` | a giant V of jumbos + airliners at 150 m |
+| `formation jumbo line at me flyby` | line abreast passing 60 m over you |
+| `formation 8 jets diamond at 1200 -800 heading 90` | fighter diamond flying east onto an ABSOLUTE point |
+| `formation lead` | board the leader of the newest formation: you fly it (mode plane), the rest follow you |
+| `formation cancel` | the jets still flying leave the sky now (wreckage stays) |
+| `formation log` | phase, impacts, how many within 150 m of the target + their distances, lost, flyby pass height, lead-mode worst slot error |
+| `formationcam on\|off` | the cinematic camera (saved) |
+
+`gca.json().features.formation`: `{ active, called, crashed, cam, camActive, last: { id, name, n, type, shape, phase,
+flying, impacts, near150, lost, flyby, passH, leadErr } }`. Events: `formation.start / break / impact / down / lead /
+pass / end`.
+
+**Proven scene (film 45 s):** `sunset; car; teleport beach; wait 2; formation 20 jumbo wall at downtown in 30` — the
+head-on wall of landing lights, the cockpit view inside the formation, alongside, then the break and the chain of
+fireballs across downtown in slow motion. Variation: `formation 12 jumbo line at me flyby` while standing on a hill.
+
 ### Y12 · Clone army
 
 **A hundred of you.** Up to 100 copies (phones / low quality: 40) of the **ki hero** (his current look, form colour and
@@ -10592,6 +10645,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v794 · 2026-12-17:** Twenty jumbos in formation (wall, V, line, column, diamond) fly at any target and break into a rolling chain of dives; or a flyby over you, or LEAD IT and they fly as your wingmen. Try: Tab → Chaos → Spectacle → Jumbo formation, or 'formation 20 jumbo wall at downtown in 30'.
 
 - **v793 · 2026-12-17:** A 90 s night fireworks show from a barge off the nearest shore (Lake City: in front of the beach concert): peonies, willows, rings, hearts, salutes, sky writing, booms that arrive late. Tab → Spawn → Wild → Fireworks (or God → Chaos → Fireworks, command fireworks show); blow up the barge for the finale gone wrong.
 
