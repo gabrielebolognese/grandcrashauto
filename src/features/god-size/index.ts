@@ -151,8 +151,8 @@ const DOC =
   'sizeray me <s> | me bigger|smaller · sizeray reset [all|<target>] · sizeray list · sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset · sizeray fire. ' +
   'Targets: nothing = the crosshair · ahead N · at <ax> <az> · spawned last · bus|car|truck|plane|thing nearest · me · a place phrase (the nearest thing there)';
 
-// 'size' is T7's X08 weapon command: the god ray is `sizeray` (aliases godsize, resize)
-registerAgentCommand('sizeray', (w, _raw, ctx) => command(w, ctx), DOC, { feature: NAME, aliases: ['godsize', 'resize'] });
+// 'size' is T7's X08 weapon command: the god ray is `sizeray` (alias godsize)
+registerAgentCommand('sizeray', (w, _raw, ctx) => command(w, ctx), DOC, { feature: NAME, aliases: ['godsize', 'sizegod'] });
 
 function factor(w: string): number {
   const m = /^[x×*]?(\d*\.?\d+)$/.exec(w);

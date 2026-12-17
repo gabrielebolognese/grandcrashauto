@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 899 · 2026-12-17
+Endpoint version: 900 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8347,7 +8347,7 @@ Commands:
   `spawned last` · `bus nearest` / `car nearest` / `truck nearest` / `plane nearest` / `thing nearest` · `me` · a
   place phrase (the nearest moving thing there).
 - `sizeray me <s>` · `sizeray me bigger|smaller|reset` · `sizeray reset [all|now|<target>]` · `sizeray list` ·
-  `sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset` · `sizeray fire [mode]`. Aliases: `godsize`, `resize` (`size …` is the X08 grow/shrink weapon's command).
+  `sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset` · `sizeray fire [mode]`. Alias: `godsize` (`size …` / `resize` are the X08 grow/shrink weapon's command).
   Map: `map act grow <target>` / `map act shrink <target>`.
 - State: `gca.json().features.size = { mode, scaled: [{ id, kind, s, target, mass }], me, meHook }`.
 
@@ -11869,6 +11869,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v900 · 2026-12-17:** Fixes a duplicate command alias warning at boot: the god size ray answers to sizeray (alias godsize); size / resize stay the X08 weapon's.
 
 - **v899 · 2026-12-17:** Freeze any lake or sea bay (god menu World ▸ Thin Ice, or 'ice freeze nearest'), drive on the slippery ice, and watch weight and speed crack it with whale-song booms until it breaks into floes that tip you into black water, with an under-ice camera. Try 'ice go; ice convoy; ice thickness 0.4'.
 
