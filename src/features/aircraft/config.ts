@@ -51,6 +51,9 @@ export const ACFG = defineFeatureConfig('aircraft', {
   /** P07 paraglider (mode 'paraglider'): trim / speed-bar / full-brake speeds, sink at trim (m/s), full one-side brake
    * turn rate (deg/s), line length (m). */
   paraglider: { trimKmh: 35, barKmh: 50, minKmh: 25, sink: 1.1, turnRateDeg: 26, lineLen: 7 },
+  /** P07-b Gullwing seaplanes hopping between the lakes (AI sky traffic): on, max at once (× density, quality 1/2/3),
+   * lakes searched within lakeR of the camera, a hopper farther than despawnR leaves the sky. */
+  lakePlanes: { on: true, max: 4, lakeR: 5000, despawnR: 7000 },
   thermals: {
     /** × every thermal's strength (2.5–4.5 m/s by day), ridge lift per m/s of wind blowing up the slope. */
     strength: 1,

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 725 · 2026-12-17
+Endpoint version: 726 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5608,6 +5608,17 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
   5–14 s into a gas cell. The camera trails it 150 m back (drag to look around; `cam orbit` circles it). R = a fresh
   Marigold here. **In the sky**: about one slow pilotless Marigold per 20 km (seeded) drifts into view 2–3.5 km away —
   shoot it, ram it, or Become the airship next to it to take it over.
+  **C → gondola view**: from the chase camera, C once puts you inside the cream gondola behind the brass helm (plank
+  floor, window band with wooden mullions, dials, an open door each side; drag / right stick looks round, it eases back
+  to the bow after 4 s); C again = orbit, again = chase. **Door gun**: the airship is an X01 weapon host (the heli
+  loadout: minigun, rockets, seekers, bombs…, [ ] / wheel to switch), aimed where the camera looks, firing out of the
+  open gondola doors (bombs / rockets from under the gondola). FIRE = J / left mouse · pad FIRE · phone FIRE.
+
+- **Lake seaplanes** (sky traffic): Gullwing seaplanes **hop between the lakes**. Near any lake ≥ 330 m across within
+  5 km of you (1 / 2 / 3 at once by quality, × the sky-traffic density; `traffic density off` = none) one flies a
+  circuit, joins a 4° final into the wind, **touches down with a spray burst**, planes off in a trail of spray, turns
+  round on the water, idles bobbing for a few seconds, then runs its **take-off in a sheet of spray**, climbs out and
+  flies on to the next lake within 12 km. They are real sky planes: shoot them, ram them, `board <id>` them.
 
 - **Paraglider** (Become → Other → *Paraglider*, mode `paraglider`; on foot at a cliff edge — 20 m drop ahead — a
   🪂 PARAGLIDE button launches you off it): an 11 m arc canopy in coral / butter / aqua / cream cells on 7 m of lines,
@@ -5625,6 +5636,8 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
 | `damage cell3 200 fire` (= `airship damage cell3 200 fire`) | a hot hit on gas cell 3: it ignites and the burn races along the envelope |
 | `airship burn cell0` · `airship damage cell5 120` | ignite a cell · hole one (no fire: it deflates over 8 s, the ship lists) |
 | `airship throttle 0.8` · `airship info` · `airship clear` | engines · state (gas per cell, burning cells) · remove pilotless ones |
+| `seaplanes here` (alias `lakeplanes`) | a Gullwing on a 1.6 km final to the nearest lake now (touchdown in ≈ 45 s); reports the lake centre to teleport next to |
+| `seaplanes info` · `seaplanes off` / `on` · `seaplanes clear` | the lake seaplanes now (phase, distance, speed, hops) · stop / restart them · remove them |
 | `spawn aircraft.airship` | a pilotless Marigold floating where you point (shoot it) |
 | `fly cargo agl 500 over city speed 70` | the Packhorse in the air (also `fly packhorse`), any `fly` option works |
 | `fly seaplane over lake` · `fly flyingboat over sea` · `fly glider agl 600` | the other three (aliases gullwing, leviathan, thermal / sailplane) |
@@ -5648,6 +5661,14 @@ the assisted flare do it); `fly flyingboat over sea agl 80 speed 72` for the Lev
 **Scene · the airship burn.** `airship agl 300 over city; wait 3; cam orbit; damage cell3 200 fire; wait 12` → the
 middle cell flares, fire races both ways along the envelope (all 8 burning in ≈ 3 s), the skin peels to the glowing frame
 and the Marigold comes down onto downtown. `burnAllS` / `groundS` in the agent state time it.
+
+**Scene · seaplane on the lake.** `seaplanes here` → it reports `lake centre X Z`; `teleport <X + R> <Z>` (the shore),
+`wait 30; cam orbit` → the Gullwing comes down the final, touches down in a burst of spray and planes across the lake.
+`gca.json().features.aircraft.lakePlanes` = `{ spawned, landings, takeoffs, goArounds, shotDown, now: [{ id, phase, lake,
+kmh, agl }] }`.
+
+**Scene · door gunner.** `airship agl 250 over city; wait 2; cam hood; trigger 4` (`cam hood` = the gondola view) → the current weapon (heli loadout) fires out of the
+open gondola door at the streets below.
 
 **Proven scene · rain of cars.** `fly cargo agl 500 over city speed 70; cargo cars; ramp open; wait 3; unload all; wait 4;
 cam orbit` → six cars tumble out of the ramp one after another and rain onto the city.
@@ -9623,6 +9644,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v726 · 2026-12-17:** Gullwing seaplanes now land and take off on lakes near you as sky traffic (try: seaplanes here). In the Marigold airship press C for the gondola cockpit view and FIRE for the door gun.
 
 - **v725 · 2026-12-17:** Lane notes for the Hand of God (no gameplay change).
 

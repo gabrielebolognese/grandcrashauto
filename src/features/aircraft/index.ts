@@ -17,6 +17,7 @@ import { WaterFx } from './WaterFx';
 import { Thermals } from './Thermals';
 import { AirshipSystem } from './Airship';
 import { ParagliderSystem } from './Paraglider';
+import { LakeHoppers } from './LakeHoppers';
 import type { AutopilotCmd, AutopilotFn, PlaneTypeId } from '../../plane/types';
 import { ACFG, CARGO_KINDS, type CargoKind } from './config';
 import { len2 } from '../../core/math';
@@ -50,6 +51,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   readonly thermals: Thermals;
   readonly airship: AirshipSystem;
   readonly para: ParagliderSystem;
+  readonly lakes: LakeHoppers;
   /** The glider's thermal autopilot (`thermal circle`): on, the column it circles (ABSOLUTE x/z), climb log. */
   circling = false;
   private circleC = new THREE.Vector3();
@@ -64,6 +66,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.thermals = new Thermals(ctx);
     this.airship = new AirshipSystem(ctx, ACFG.airship);
     this.para = new ParagliderSystem(ctx, ACFG.paraglider, this.thermals);
+    this.lakes = new LakeHoppers(ctx);
     this.circleFn = (dt, pos, vel, out) => this.circleStep(dt, pos, vel, out);
     ctx.features.aircraft = this;
   }
@@ -186,6 +189,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.airship.update(dt, alpha);
     this.cargo.update(dt);
     this.water.update(dt);
+    this.lakes.update(dt);
     const P = this.ctx.planes;
     const glider = this.ctx.game.mode === 'plane' && P.active && !P.crashed && P.currentType === 'glider';
     const para = this.ctx.game.mode === 'paraglider' && this.para.active;
@@ -225,6 +229,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.thermals.dispose();
     this.airship.dispose();
     this.para.dispose();
+    this.lakes.dispose();
     const P = this.ctx.planes as unknown as { liftAt: unknown };
     P.liftAt = null;
     if (this.ctx.features.aircraft === this) delete this.ctx.features.aircraft;
@@ -438,6 +443,32 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
+  'seaplanes',
+  (a) => {
+    const H = sys?.lakes;
+    if (!H) return 'error: the aircraft feature is off';
+    const w = a[0] ?? 'info';
+    if (w === 'here' || w === 'land' || w === 'spawn') return H.here();
+    if (w === 'off') {
+      ACFG.lakePlanes.on = false;
+      H.clear();
+      return 'lake seaplanes off';
+    }
+    if (w === 'on') {
+      ACFG.lakePlanes.on = true;
+      return 'lake seaplanes on (they appear at lakes ≥ 330 m across within 5 km of you, sky traffic density > 0)';
+    }
+    if (w === 'clear') {
+      H.clear();
+      return 'lake seaplanes removed (new ones come in a few seconds)';
+    }
+    return H.info();
+  },
+  'seaplanes [info|here|on|off|clear] · Gullwing seaplanes hopping between the lakes (AI sky traffic: circuit, 4° final, touchdown with spray, roll-out, turn round, idle, take-off run, on to the next lake) · here = one on a 1.6 km final to the nearest lake now (reports the lake centre to teleport next to) · they are real sky planes: shoot / ram / board them (board <id>)',
+  { feature: NAME, aliases: ['lakeplanes'] },
+);
+
+registerAgentCommand(
   'thermal',
   (a) => {
     if (!sys) return 'error: the aircraft feature is off';
@@ -468,6 +499,7 @@ registerAgentState(NAME, (ctx) => {
     })() : null,
     paraglider: sys && sys.para.active ? { agl: Math.round(sys.para.agl), kmh: Math.round(sys.para.V * 3.6), vs: Math.round(sys.para.vs * 10) / 10, lift: Math.round(sys.para.lift * 10) / 10, ...sys.para.stats } : sys ? { active: false, ...sys.para.stats } : null,
     thermal: sys ? { circling: sys.circling, lift: Math.round(((ctx.planes as unknown as { airLift?: number }).airLift ?? 0) * 10) / 10, vs: Math.round(ctx.planes.state.verticalSpeed * 10) / 10, alt: Math.round(ctx.planes.state.altitude), ...sys.thermals.stats } : null,
+    lakePlanes: sys ? sys.lakes.state() : null,
     water: { onWater: !!P.onWater, onGround: ctx.planes.state.onGround, kmh: Math.round(ctx.planes.state.groundSpeedKmh), agl: Math.round(ctx.planes.state.altitudeAgl * 10) / 10, ...(sys?.water.stats ?? {}) },
     cargo: {
       kind: C.kind,
@@ -484,9 +516,9 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'P07', title: 'More aircraft', pitch: 'Cargo planes that drop cars, a burning airship, seaplanes, a flying boat, gliders.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, X = set it alight. Become → Other → Paraglider (or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake one side to turn, S both brakes, W speed bar, Space flare.',
-    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed · Paraglider: left stick = brakes / speed bar, UP = flare',
-    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED · Paraglider: move stick, r1 🪂 FLARE; on foot at a drop the 🪂 PARAGLIDE button',
+    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, C = gondola view (inside, behind the helm), J / left mouse = door gun (aimed where you look), X = set it alight. Gullwing seaplanes hop between the lakes on their own (`seaplanes here`). Become → Other → Paraglider (or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake one side to turn, S both brakes, W speed bar, Space flare.',
+    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed, CAM = gondola view, FIRE = door gun · Paraglider: left stick = brakes / speed bar, UP = flare',
+    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED, CAM = gondola view, FIRE = door gun · Paraglider: move stick, r1 🪂 FLARE; on foot at a drop the 🪂 PARAGLIDE button',
   },
   tryIt: 'fly cargo agl 500 over city speed 70; cargo cars; ramp open; wait 3; unload all; wait 4; cam orbit',
 });

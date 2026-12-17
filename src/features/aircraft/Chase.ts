@@ -98,7 +98,8 @@ export class ChaseCam {
     this.lens(cam, vfov, agl, dist);
   }
 
-  private lens(cam: THREE.PerspectiveCamera, vfov: number, height: number, dist: number): void {
+  /** FOV (aspect-corrected), far and near planes like the rig's (cockpit views call it with dist 0). */
+  lens(cam: THREE.PerspectiveCamera, vfov: number, height: number, dist: number): void {
     const c = CONFIG.camera;
     const ref = c.aspectRef > 0 ? c.aspectRef : 16 / 9;
     const aspect = cam.aspect > 0 ? cam.aspect : ref;

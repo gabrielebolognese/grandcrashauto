@@ -14,7 +14,8 @@ import '../damage/types';
 import './types';
 import { ACFG } from './config';
 import { ChaseCam } from './Chase';
-import { SHIP, cellGeometry, cellZ, discGeometry, envR, frameGeometry, gondolaGeometry, intactGeometry } from './AirshipModel';
+import { SHIP, cabinGeometry, cellGeometry, cellZ, discGeometry, envR, frameGeometry, gondolaGeometry, intactGeometry } from './AirshipModel';
+import type { WeaponHost } from '../weapons/types';
 
 /**
  * P07 · MARIGOLD AIRSHIP (mode 'airship', Become → Other). 120 m, sunflower yellow, neutral buoyancy: lift = the gas
@@ -62,12 +63,16 @@ const _fw = new THREE.Vector3();
 const _rt = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0);
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _cq = new THREE.Quaternion();
 
 /** Shared GPU resources (one set for every airship). */
 interface Kit {
   cells: THREE.BufferGeometry[];
   intact: THREE.BufferGeometry;
   gondola: THREE.BufferGeometry;
+  /** P07-b: the gondola's inside (cockpit view). */
+  cabin: THREE.BufferGeometry;
   frame: THREE.BufferGeometry;
   frameRanges: [number, number][];
   discs: THREE.BufferGeometry;
@@ -86,6 +91,7 @@ function kit(ctx: GameContext): Kit {
     cells: Array.from({ length: CELLS }, (_, i) => cellGeometry(i, 28, 5)),
     intact: intactGeometry(28, 5, g),
     gondola: g,
+    cabin: cabinGeometry(),
     frame: f.geo,
     frameRanges: f.ranges,
     discs: discGeometry(),
@@ -114,6 +120,8 @@ export class Ship {
   readonly cellMesh: THREE.Mesh[] = [];
   intactMesh: THREE.Mesh;
   gondolaMesh: THREE.Mesh;
+  /** P07-b: the cabin interior, shown only while you look out of the gondola. */
+  cabinMesh: THREE.Mesh;
   frameMesh: THREE.Mesh;
   discMesh: THREE.Mesh;
   frameColor: THREE.BufferAttribute | null = null;
@@ -162,6 +170,9 @@ export class Ship {
     this.gondolaMesh.visible = false;
     this.gondolaMesh.castShadow = true;
     this.root.add(this.gondolaMesh);
+    this.cabinMesh = new THREE.Mesh(K.cabin, K.skin);
+    this.cabinMesh.visible = false;
+    this.root.add(this.cabinMesh);
     // the frame gets its own colour attribute (per airship glow)
     const fg = K.frame.clone();
     this.frameColor = fg.getAttribute('color') as THREE.BufferAttribute;
@@ -573,6 +584,13 @@ export class AirshipSystem {
   private focusV = new THREE.Vector3();
   private slowT = 0;
   private warmed = false;
+  /** P07-b gondola cockpit view (camera rig 'hood' = C once from the chase view): on, free-look offsets, idle. */
+  private gView = false;
+  private gYaw = 0;
+  private gPitch = -0.08;
+  private gIdle = 0;
+  private gT = 0;
+  private host: WeaponHost | null = null;
 
   constructor(readonly ctx: GameContext, readonly cfg: AirshipCfg) {
     this.cam = new ChaseCam(ctx);
@@ -589,6 +607,7 @@ export class AirshipSystem {
   }
 
   init(): void {
+    this.registerHost();
     if (this.warmed) return;
     this.warmed = true;
     const K = kit(this.ctx);
@@ -740,8 +759,74 @@ export class AirshipSystem {
   /** The camera (aircraftcam feature, postCamera). */
   camera(realDt: number): void {
     const s = this.player;
-    if (!s || this.ctx.game.mode !== 'airship') return;
-    this.cam.update(realDt, s.root, 150, 42, -2, 60, Math.max(0, s.agl));
+    const ctx = this.ctx;
+    const on = !!s && ctx.game.mode === 'airship';
+    const view = on && ctx.cameraRig.mode === 'hood';
+    if (view !== this.gView) {
+      this.gView = view;
+      for (const o of this.ships) o.cabinMesh.visible = view && o === s;
+      if (on) {
+        ctx.events.emit('toast', { text: view ? '🎥 Gondola · drag / right stick to look round · FIRE = door gun (open doors both sides)' : '🎥 Chase', ms: view ? 2600 : 900 });
+        if (!view) this.cam.snap();
+        else {
+          this.gYaw = 0;
+          this.gPitch = -0.08;
+        }
+      }
+    }
+    if (!on || !s) return;
+    if (!view) {
+      this.cam.update(realDt, s.root, 150, 42, -2, 60, Math.max(0, s.agl));
+      return;
+    }
+    // inside the gondola, behind the helm: the ship carries you (its pitch / roll), you look round freely
+    if (!s.cabinMesh.visible) s.cabinMesh.visible = true; // (a reset = a new ship)
+    const dt = Math.min(0.1, Math.max(0, realDt));
+    this.gT += dt;
+    const st = ctx.input.state;
+    const lx = st.lookX || 0, ly = st.lookY || 0;
+    if (Math.abs(lx) + Math.abs(ly) > 0.01) {
+      this.gYaw -= lx * 0.004;
+      this.gPitch = Math.max(-1.25, Math.min(0.7, this.gPitch + ly * 0.003));
+      this.gIdle = 0;
+    } else if ((this.gIdle += dt) > 4 && !ctx.input.held('weapon.fire')) {
+      // eases back to the bow after 4 s (unless the gun is busy)
+      const k = 1 - Math.exp(-dt * 0.8);
+      this.gYaw -= Math.atan2(Math.sin(this.gYaw), Math.cos(this.gYaw)) * k;
+      this.gPitch += (-0.08 - this.gPitch) * k;
+    }
+    const cam = ctx.engine.camera;
+    const G = SHIP.gondola;
+    s.root.updateMatrixWorld();
+    // a gentle sway: the car hangs under the envelope
+    cam.position.set(0.25 * Math.sin(this.gT * 0.37), G.y + 0.55 + 0.04 * Math.sin(this.gT * 0.9), G.z1 - 3.3).applyMatrix4(s.root.matrixWorld);
+    _e.set(this.gPitch, Math.PI + this.gYaw, 0.012 * Math.sin(this.gT * 0.53));
+    cam.quaternion.copy(s.root.quaternion).multiply(_cq.setFromEuler(_e));
+    this.cam.lens(cam, 68, Math.max(0, s.agl), 0);
+  }
+
+  /** P07-b X01 host: the door gun (camera aim from the gondola, rounds out of the open doors), launchers + bombs under
+   * the gondola. The 'heli' loadout (minigun, rockets, seekers, bombs…). */
+  private registerHost(): void {
+    const w = this.ctx.weapons;
+    if (!w || this.host) return;
+    const G = SHIP.gondola;
+    const dz = 15.4;
+    const m = (name: string, x: number, y: number, z: number) => ({ name, local: new THREE.Vector3(x, y, z), dir: new THREE.Vector3(0, 0, 1) });
+    const host: WeaponHost = {
+      id: 'player.airship', kind: 'heli', team: 'player', object: new THREE.Object3D(), aim: 'camera',
+      mounts: [m('gunL', G.hw + 0.9, G.y + 0.1, dz), m('gunR', -G.hw - 0.9, G.y + 0.1, dz), m('podL', 3.2, G.y - 1.2, 20), m('podR', -3.2, G.y - 1.2, 20), m('belly', 0, G.y - G.hh - 0.8, 14)],
+      velocity: (out) => out.copy(this.player?.vel ?? out.set(0, 0, 0)),
+      excludeBody: null,
+    };
+    this.host = host;
+    w.registerHostProvider('airship', () => {
+      const s = this.player;
+      if (!s || s.crashed || s.dead || this.ctx.game.mode !== 'airship') return null;
+      host.object = s.root;
+      host.excludeBody = s.body;
+      return host;
+    });
   }
 
   // ─────────────────────────────── playable ───────────────────────────────
@@ -819,7 +904,7 @@ export class AirshipSystem {
     s.throttle = Math.max(s.throttle, hs > 5 ? 0.6 : 0.3);
     this.player = s;
     this.cam.snap();
-    this.ctx.events.emit('toast', { text: '🎈 Marigold · W/S elevator · A/D rudder · Space ballast (up) · Ctrl vent (down) · Shift full speed, Q/E throttle · X = set it alight', ms: 4200 });
+    this.ctx.events.emit('toast', { text: '🎈 Marigold · W/S elevator · A/D rudder · Space ballast (up) · Ctrl vent (down) · Shift full speed, Q/E throttle · C = gondola view · FIRE = door gun · X = set it alight', ms: 4200 });
   }
 
   private exit(): Handoff {

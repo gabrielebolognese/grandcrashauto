@@ -1052,9 +1052,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cargo / flyingboat proportions, pontoon profile in p07parts.ts), CONFIG.planes.<type> flight numbers, float feel
   (CONFIG.planes.seaplane/flyingboat.float: sag, humpG, planeG, latK, rudder, zeta), CONFIG.features.aircraft (cargo
   backSpeed / tumble / dp, thermals strength / ridgeK, airship controller gains in Airship.ts fixedUpdate, paraglider
-  polar). Not built: Gullwing over lakes in sky traffic (AI seaplanes), a gondola cockpit view for the airship, the
-  airship / paraglider X01 hosts (no weapons there), scripts/scenarios/p07.mjs (lead rule), C05 spawnLoose switch
-  (TODO(C05) in Cargo.ts once T5 adds it). The Leviathan's engines 5–8 have no torn variant (VAR holds 4 engines).
+  polar). Not built: the paraglider X01 host, scripts/scenarios/p07.mjs (lead rule), C05 spawnLoose switch
+  (TODO(C05) in Cargo.ts: still not on main 2026-12-17). The Leviathan's engines 5–8 have no torn variant.
+- **P07-b** (2026-12-17): `LakeHoppers.ts` = Gullwing lake traffic: `skyTraffic.adopt` (real sky plane) +
+  `skyTraffic.control` with our own kinematic controller (ABSOLUTE state, no originShift handler; writes rotation +
+  the linvel that lands it on the state like SkyFlights.kinFn). Phases arrive (race-track by vector field: outbound
+  leg 900 m to the side to 2.8 km out, intercept) → final (4° feed-forward glide + flare −0.8 m/s, go-around rules) →
+  roll → taxi U-turn → dwell → takeoff → climb → nextLake (2.5–12 km, else the same one). Lakes R ≥ 165 within 5 km
+  (`lakesInRect`), cap quality 1/2/3 × density, despawn > 7 km. `tracked.floating` while < 12 m over the water (no
+  ditching outcome), cleared when hit. Cfg `CONFIG.features.aircraft.lakePlanes`. Command `seaplanes` (alias
+  lakeplanes). Airship: `cabinGeometry()` (AirshipModel) mesh per ship shown in the gondola view = camera rig 'hood'
+  (C from chase) in `AirshipSystem.camera`; X01 host 'airship' mode, kind 'heli', aim 'camera', guns at the doors.
+  Never seen in a browser: tune VAPP/GLIDE/rest (float height) in LakeHoppers, the cabin layout / eye (G.z1 − 3.3).
 
 ## Z08 leak guard (ASK from T1, 2026-12-17)
 - `leakWatch` (core/leakWatch, no-op without ?debug/?leak) wired: `planes.visual` (PlaneFactory.create → released in
