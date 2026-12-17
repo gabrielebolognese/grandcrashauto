@@ -925,6 +925,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Not built (build rule): scripts/scenarios/f14.mjs, nothing heard — levels / mix are ear-less, tune live in
     ?debug `music.*` (layers, stinger, echo, attack / release).
 
+- **Y04 UFO mothership** (2026-12-17, landed v760). `src/features/ufo/` (feature 'ufo', postVehicle, `ctx.features.ufo`
+  = UfoApi {command, spawn, dismiss, live}). `system.ts` (UfoSystem: assets built in init (materials + rim/glow/beam/
+  laser/shadow meshes, warmed) + hull/drone geometry on first spawn, kept for the session: spawn/dismiss only add/remove
+  meshes; `ufo` command parser; state; originShift → ship.onShift), `Mothership.ts` (one ship: arrive → hover → open →
+  dying → wreck; ABSOLUTE ax/az/spot/laser aim, group + beam/laser/shadow are noOriginShift and re-placed every frame;
+  kinematic compound (3 hull cylinders + dome + 8 pod balls, + core ball when open), D01 pods (hp 800, owner = ship so
+  its own blasts skip them; onDestroyed → podPending bit, handled next frame; handles unregistered via deadH next
+  update) + core (hp ∞, own coreHp, hero ×2); laser: D01 query buildings/structures/wonders → top-3 tallest random,
+  raycast hit, D01 'beam' apply every 0.1 s + 3 medium blasts; death: tilt/drift fall, split at 1/3 height = shader
+  matrices uHalfA/uHalfB (no body after the split), impact = 2 huge blasts + D01 schedule r 250 + plume + shockwave +
+  fuel fires + 2 fixed wreck boxes), `UfoMesh.ts` (hull = 2 half lathes + cut caps + 2 bay doors in ONE geometry;
+  attributes color / aGlow (<0 = cut face × uCap) / aUfo (part, half); doors hinge at x = ±59 by uOpen), `Beam.ts`
+  (beam cone + ground ring, laser, shadow decal: ShaderMaterials, −Y axis meshes, `aimMesh`), `Lift.ts` (TractorLift:
+  Rapier scan 4 Hz (3 balls up the axis), traffic wake, impulses each step; traffic cars abducted by teleporting to
+  y −1000 (R04 removes them below −400), your car / props spat out; people + cows via `ragdolls.vortex` /
+  `animals.vortex` fields at 10 Hz, people released at the emitter (`ragdolls.nearest` → release), cows HELD inside the
+  dome by a second 'hold' vortex until the split), `Drones.ts` (6 saucers, InstancedMesh with the hull material,
+  kinematic balls + D01 hp 120, ram = medium blast), `BossBar.ts` (DOM), `sound.ts` (synth: arrival chord, hum, beam
+  whine, laser, doors, death). Blackout = F02 `shockwave.surge` every 1.2 s; sky = `env.holdWeather('ufo','cloudy')`.
+  Spawn → Wild (ufo.mothership / ufo.city), god items Chaos → UFO mothership (dismiss / pods / down), Codex Y04, chaos
+  event 'ufo' (level 4), target/aim providers `ufo` / `mothership` / `core`.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -932,6 +954,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- Y04 (nothing seen on screen, build rule; no smoke run: smoke can't spawn it without a scenario script): tune live in
+  ?debug `ufo.*` (beam.lift / liftHigh / pull if things float too slow or jitter, laser.dps, pods.hp if bullets take
+  forever, shadow). If the hull renders black or inside-out, suspect the lathe winding (PROFILE order) or the
+  beginnormal patch in `makeHullMaterial`; if the doors swing into the hull, flip the sign of `ufoAng`. Not done:
+  `scripts/scenarios/y04.mjs` (build rule), window night-glow dimming (only streetlights flicker), real "clouds part"
+  hole (a faint light curtain under the rim stands in), the player's plane / hero are never lifted by the beam
+  (cars only), the wreck has no D01 registration.
 - C08 (nothing seen on screen, build rule; one smoke run = boot, 0 errors): tune live in ?debug `reactions.*`. Not
   done: a registered `jet.eject` action (F / INTERACT are core keys: the hold is read raw instead), C05 stampedes as
   threats (the generic body scan misses kinematic-free herds), V05 player-fleet `carFire`, AI pilots gathering (C04)
@@ -1051,7 +1080,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - F11: all slices landed (core mix above). Slice 4 not heard (build rule): levels in
   `CINE.creaks` are estimates; the crown-boom VISUAL (vapour cone at a > 3.4 km titan's crown) is not built (audio only). Sirens/raid levels are
   ear-less estimates (build rule): tune in ?debug `cinesound.sirens.level` / `raid.level` if too loud.
-- When Y04 / Y05 land: registerChaosEvent 'ufo' / 'kaiju' (minLevel 4) — see their specs' "Chaos hook" section.
+- When Y05 lands: registerChaosEvent 'kaiju' (minLevel 4) — see its spec's "Chaos hook" section (Y04 did 'ufo').
   When R06 lands: it should `attach()` sirens to its units and may set `sirens.respond.enabled = false`.
 - F01 open ends: tyres in the wave (asked T6: V05 should burst 1–2 in `blastWave`), X06 switches the missile nuke to
   `fx.blast({tier:'nuke'})` (in their spec), F10 the persistent far mushroom.
