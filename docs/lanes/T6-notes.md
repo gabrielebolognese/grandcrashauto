@@ -40,7 +40,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Decisions: ALT = X01's `weapon.alt` (no free car key; the mounted gun / turret are looks, FIRE = the car's X01
     loadout); assembly is synchronous (≤ 120 parts, a few ms, at spawn); all collider shapes are boxes (wheels are rays
     when driven, cylinders when loose / parked); detached parts and parked machines are cleared on reset / new build /
-    'Clean up world'; ball = V07 config (4 t).
+    'Clean up world'; ball = V07 config (4 t); bus / sedan / container shells are my own procedural looks (not the
+    fleet batch: a torn part must be a vertex range of the merged mesh); thrust × 0.6 and fading with (v / 130 m/s)²
+    (spec's 45 / 90 kN on a 2 t truck went orbital); wheels have no collider while driven, so a contact on a part
+    also loads the wheels bolted to it (× 0.6); the saw splits fleet cars (damage2.split) above 10 m/s.
+  - The one smoke (`--params "junkcmd=junk+drive+rocket-truck;junk+boost+3"`): no page errors, the deep link drove the
+    rocket truck (15 parts, 2.26 t, 6 rays) through the drive / X / R script. Screenshots not reviewed (lane rule).
+    First live looks: the studio (picking + ghost on the turntable, the HUD card placement on a phone), the exploded
+    view's labels / title block, the pendulum ball over the cab, the wingcar hop (`CONFIG.features.junkworks.wingLift`),
+    the centipede steering, track skid steer (`skidSteer`), bolt strengths vs real crashes (`boltScale`).
 - **Z06 hand-off (T8 GPU fragments, `ctx.fx.debris` / `rearmDebris`)**: D01 `DebrisPool.gpu()` (private, per-frame
   budget `DAMAGE.debris.gpu.frameBudget` × particleScale, look → kind map `GPU_KIND`): every `burst()` adds `fringe` ×
   count small fragments; past the body cap `burst()` sends the REST of the pieces as GPU fragments (`batching` flag

@@ -52,6 +52,7 @@ const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const NEG_Z = new THREE.Vector3(0, 0, -1);
+const _cars: unknown[] = [];
 
 export class Machine implements JunkHost {
   readonly visual: JunkVisual;
@@ -65,6 +66,8 @@ export class Machine implements JunkHost {
   readonly burn: Float32Array;
   private hitCd: Float32Array;
   private wheelPart: Int16Array;
+  /** per part: the wheel / track parts bolted to it (they share its contact impulse: wheels have no collider) */
+  private wheelNbr: number[][] = [];
   private queue: number[] = [];
   private hits: { part: number; force: number; other: number }[] = [];
   private enabledCols = 0;
@@ -103,6 +106,19 @@ export class Machine implements JunkHost {
     this.hitCd = new Float32Array(n);
     this.wheelPart = new Int16Array(L.wheels.length).fill(-1);
     for (let i = 0; i < n; i++) for (const w of L.parts[i].wheels) this.wheelPart[w] = i;
+    for (let i = 0; i < n; i++) {
+      const a = L.parts[i].placed;
+      const list: number[] = [];
+      if (L.parts[i].collider >= 0)
+        for (let j = 0; j < n; j++) {
+          if (!L.parts[j].wheels.length) continue;
+          const b = L.parts[j].placed;
+          let ok = true;
+          for (let k = 0; k < 3 && ok; k++) if (a.min[k] > b.min[k] + b.ext[k] || b.min[k] > a.min[k] + a.ext[k]) ok = false;
+          if (ok) list.push(j);
+        }
+      this.wheelNbr.push(list);
+    }
     this.refill();
     this.hasAlt = L.parts.some((lp) => lp.placed.def.kind === 'ball' || lp.placed.def.kind === 'chute' || lp.placed.def.kind === 'magnet');
     // the wrecking ball hangs from the farthest boom tip (else the first mast's top, a little forward)
@@ -213,6 +229,11 @@ export class Machine implements JunkHost {
     const k = this.L.parts[i].placed.def.kind;
     if ((k === 'ram' || k === 'saw' || k === 'spikes' || k === 'plow') && this.hits.length < 16) this.hits.push({ part: i, force, other });
     if (this.stress[i] > this.boltOf(i)) this.queue.push(i);
+    for (const w of this.wheelNbr[i]) {
+      if (!this.on[w]) continue;
+      this.stress[w] += force * dt * 0.6;
+      if (this.stress[w] > this.boltOf(w)) this.queue.push(w);
+    }
     return true;
   }
 
@@ -492,7 +513,10 @@ export class Machine implements JunkHost {
       const I = (this.def.mass * (len * len + wid * wid)) / 12;
       const dw = Math.max(-JUNK.skidSteer * dt, Math.min(JUNK.skidSteer * dt, want - now));
       _n.multiplyScalar(I * dw);
-      b.applyTorqueImpulse({ x: _n.x, y: _n.y, z: _n.z }, true);
+      _imp.x = _n.x;
+      _imp.y = _n.y;
+      _imp.z = _n.z;
+      b.applyTorqueImpulse(_imp, true);
     }
     this.sawLevel = 0;
     for (const sp of this.visual.spinners) if (this.L.parts[sp.part].placed.def.kind === 'saw' && this.on[sp.part]) this.sawLevel = Math.max(this.sawLevel, 0.25);
@@ -528,6 +552,7 @@ export class Machine implements JunkHost {
     if (d.kind === 'saw') {
       if (speed < 2) return;
       ctx.damage?.apply({ position: at, radius: 2.2, impulse: 30, damage: JUNK.sawDamage * (speed > JUNK.sawSplitSpeed ? 2 : 1), kind: 'impact', source: 'junkworks.saw', sourceRef: ctx.vehicle, velocity: vel, falloff: 'smooth' });
+      if (speed > JUNK.sawSplitSpeed) this.sawSplit(at, vel);
       this.sawLevel = 1;
       try {
         ctx.fx.sparks(at, _f, 1.4);
@@ -548,6 +573,27 @@ export class Machine implements JunkHost {
         /* fx */
       }
     }
+  }
+
+  /** V05: a fleet car the blade meets fast enough is cut in two (FleetSystem.damage2.split, duck-typed). */
+  private sawSplit(at: THREE.Vector3, vel: THREE.Vector3): void {
+    const fs = this.S.ctx.fleet as unknown as { near?(c: THREE.Vector3, r: number, out: unknown[]): number; damage2?: { split(v: unknown, away: THREE.Vector3 | null): boolean } } | undefined;
+    if (!fs?.near || !fs.damage2) return;
+    const n = fs.near(at, 2.8, _cars);
+    for (let k = 0; k < n; k++) {
+      const v = _cars[k] as { alive?: boolean };
+      if (!v?.alive) continue;
+      try {
+        if (fs.damage2.split(v, _a.copy(vel).normalize())) {
+          this.S.sound.tear(1.3);
+          this.S.ctx.cameraRig.shake(0.3, 0.3);
+          break;
+        }
+      } catch {
+        /* a car that cannot split */
+      }
+    }
+    _cars.length = 0;
   }
 
   /** Hold ALT: pull dynamic things near the magnet toward it (10 Hz query, impulses every step). */
@@ -578,7 +624,10 @@ export class Machine implements JunkHost {
       const m = Math.min(pb.mass(), 4000);
       const F = Math.min(JUNK.magnetForce, (JUNK.magnetForce * m) / 2000) / Math.max(1, d * 0.5);
       _a.multiplyScalar((F * dt) / d);
-      pb.applyImpulse({ x: _a.x, y: _a.y, z: _a.z }, true);
+      _imp.x = _a.x;
+      _imp.y = _a.y;
+      _imp.z = _a.z;
+      pb.applyImpulse(_imp, true);
     }
   }
 

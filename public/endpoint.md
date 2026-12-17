@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1163 · 2026-12-17
+Endpoint version: 1164 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15267,6 +15267,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1164 · 2026-12-17:** Junkworks saw blades now cut fleet cars in two above 10 m/s, and wheels bolted to a part that takes a hard hit can tear off and roll away. Try 'junk drive harvester; teleport downtown; gas 1'.
 
 - **v1163 · 2026-12-17:** Some highways now dive UNDER wide straits: twin-bore undersea tubes with a glass gallery, vent islands and towers. Breach the glass and race the flood (lights die, red X signals, the air blasts out of the far portal) or cut a segment free and watch it breach like a whale. Try: tube go gallery; tube breach (or 🌊 TUBE near a portal, God ▸ World ▸ Destruction).
 
