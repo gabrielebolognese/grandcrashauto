@@ -31,6 +31,8 @@ import { sstep as sstep01 } from '../../terrain/gen/noise';
 import { activeBodyAt, lakeName, seaBody } from '../../terrain/gen/water';
 import { lakeAt } from '../../terrain/gen/height';
 import { seaSigned } from '../../terrain/gen/geo';
+import { wetlandAny } from '../../terrain/gen/waterGlow';
+import { wetlandAt } from '../../terrain/gen/wetland';
 import { hasSkyPreset, SkyOverride, type SkyOverrideHandle, type SkyStateView } from './skyOverride';
 import './api';
 import { len2 } from '../../core/math';
@@ -135,6 +137,8 @@ export class Environment implements IEnvironment {
   }
   private bWaterK = 0;
   private bWaves = 1;
+  /** B10: the camera biomes' water opacity depth × (murky swamp water 0.35 / 1.4). */
+  private bClear = 1;
   private bDeep = new THREE.Color();
   private bMid = new THREE.Color();
   private bShallow = new THREE.Color();
@@ -476,8 +480,12 @@ export class Environment implements IEnvironment {
         level: CONFIG.world.waterLevel,
         far: true,
         waves: 1,
-        // river beds and low lake bowls below sea level are not the sea
-        filter: (x, z) => seaSigned(x + origin.offset.x, z + origin.offset.z).c < 150,
+        // river beds and low lake bowls below sea level are not the sea; B10: a wetland's low ground is
+        filter: (x, z) => {
+          const ax = x + origin.offset.x;
+          const az = z + origin.offset.z;
+          return seaSigned(ax, az).c < 150 || (wetlandAny() && wetlandAt(ax, az));
+        },
       });
     }
   }
@@ -996,10 +1004,13 @@ export class Environment implements IEnvironment {
     const glowC = this.bGlowT.setRGB(0, 0, 0);
     let glowS = 0;
     let waves = 1 - wa - wb;
+    let clear = 1 - wa - wb;
+    const clear0 = CONFIG.env.ocean.clearDepth || 1.4;
     let ice = 0;
     const add = (d: BiomeDef | undefined, w: number) => {
       if (!d || w <= 0) return;
       waves += w * (d.water?.waves ?? 1);
+      clear += w * ((d.water?.clear ?? clear0) / clear0);
       if (d.water?.ice) ice += w; // B08: frozen seas
       far += w * (d.fog?.distanceMul ?? 1);
       if (d.fog?.color !== undefined) {
@@ -1071,6 +1082,8 @@ export class Environment implements IEnvironment {
     const wTarget = waves + (1 - waves) * (this.eff.storm ?? 0);
     this.bWaves += (wTarget - this.bWaves) * k;
     if (this.ocean) this.ocean.biomeWaves = this.bWaves;
+    this.bClear += (Math.max(0.1, clear) - this.bClear) * k;
+    if (this.ocean) this.ocean.biomeClear = this.bClear;
     if (this.bFogK > 0.002) {
       // keep the weather's brightness (night, storms): tint toward the biome hue at the palette's luminance
       const lum = p.fog.r * 0.3 + p.fog.g * 0.55 + p.fog.b * 0.15;
@@ -1340,7 +1353,13 @@ export class Environment implements IEnvironment {
     let far = base * altBoost;
     // Dawn mist (calm mornings): thicker, paler haze for a couple of hours after sunrise.
     const hrs = this.clock.hours;
-    const dawn = THREE.MathUtils.smoothstep(hrs, 4.6, 5.8) * (1 - THREE.MathUtils.smoothstep(hrs, 7.2, 8.8)) * (1 - Math.min(1, ws.rain + ws.storm)) * (1 - THREE.MathUtils.smoothstep(camH, 150, 600));
+    let dawn = THREE.MathUtils.smoothstep(hrs, 4.6, 5.8) * (1 - THREE.MathUtils.smoothstep(hrs, 7.2, 8.8)) * (1 - Math.min(1, ws.rain + ws.storm)) * (1 - THREE.MathUtils.smoothstep(camH, 150, 600));
+    // B10: a biome's night mist (the swamp: the same thick mist lies on the water from 21:00 to 05:00)
+    const nmist = (this.bDef?.fog?.nightMist ?? 0) * this.bWeight;
+    if (nmist > 0.001) {
+      const nightW = Math.min(1, THREE.MathUtils.smoothstep(hrs, 20.5, 21.5) + (1 - THREE.MathUtils.smoothstep(hrs, 4.8, 5.8)));
+      dawn = Math.max(dawn, Math.min(1, nmist) * nightW * (1 - Math.min(1, ws.rain + ws.storm)) * (1 - THREE.MathUtils.smoothstep(camH, 150, 600)));
+    }
     // B03: a biome's `fog.ground` (forest 0.6, farmland 0.3) thickens the morning mist in its valleys
     const gfog = Math.max(0, Math.min(1, (this.bDef?.fog?.ground ?? 0) * this.bWeight));
     far *= 1 - (0.5 + 0.35 * gfog) * dawn;

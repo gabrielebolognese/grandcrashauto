@@ -9,7 +9,8 @@ import { islandHarboursInRectSteps } from './islands';
 import { newRiverInfo, riverAt, riverNear } from './river';
 import { len2 } from '../../core/math';
 import { newBiomeMix, sampleBiome } from './field';
-import { waterLavaAny, waterLavaOf } from './waterGlow';
+import { waterLavaAny, waterLavaOf, wetlandAny } from './waterGlow';
+import { wetlandAt } from './wetland';
 
 export type { Berth, HarbourSite } from './harbour';
 
@@ -141,6 +142,8 @@ export function waterInfoAbs(ax: number, az: number, out: WaterInfo, seed = CONF
   }
   // low beach / delta flats next to a sea (the city beach, river mouths)
   if (c < 150 && h < wl) setWater(out, 'sea', 'sea', wl, h);
+  // B10: a wetland's low ground is sea-level water (swamp ponds, bayous, the flooded cypress forest)
+  else if (h < wl && wetlandAny() && wetlandAt(ax, az, seed)) setWater(out, 'sea', 'sea', wl, h);
   return out;
 }
 

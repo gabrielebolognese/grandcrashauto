@@ -81,6 +81,8 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     T({ id: 'prism', model: 'lm.prism', label: 'The Prism', noun: 'Prism', icon: '💎', rings: [2, 3], radius: 70, slope: 0.4, scale: [1.12, 1.22], rule: { hp: 14000, breaks: 'shatter', glow: 0xe8fcff } }),
     T({ id: 'singingRing', model: 'lm.singingRing', label: 'Singing Ring', noun: 'Ring', icon: '🔔', rings: [2, 3], radius: 175, slope: 0.25, pad: 160, rule: { hp: 12000, breaks: 'shatter', glow: 0x9af4ff } }),
     T({ id: 'crystalCathedral', model: 'lm.crystalCathedral', label: 'Crystal cathedral', noun: 'Cathedral', icon: '⛪', rings: [2, 3], radius: 140, slope: 0.3, rule: { hp: 14000, breaks: 'shatter', glow: 0xff9af0 } }),
+    // B10 swamp: appended (old indices / ids unchanged); Grandfather, the 130 m bald cypress (fells into the bayou)
+    T({ id: 'grandCypress', model: 'lm.grandCypress', label: 'Grandfather cypress', noun: 'Grandfather', icon: '🌳', rings: [1, 2], radius: 24, slope: 0.3, rule: { hp: 9000 } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));
@@ -99,7 +101,7 @@ export const BIOME_LANDMARKS: Record<string, [string, number][]> = {
   savanna: [['rockArch', 2], ['waterTower', 1], ['radioMast', 1]],
   arctic: [['radioMast', 2], ['obsTower', 1], ['crystalSpire', 1]],
   volcanic: [['obsidianSpire', 3], ['obsTower', 1]],
-  swamp: [['templePyramid', 2], ['waterTower', 1], ['statue', 1]],
+  swamp: [['grandCypress', 3], ['waterTower', 1]],
   saltflats: [['stele', 2], ['radioMast', 1], ['crystalSpire', 1]],
   mushrooms: [['rockSpire', 1], ['stele', 1], ['lanternSpire', 1]],
   crystals: [['crystalSpire', 2], ['prism', 2], ['singingRing', 2], ['crystalCathedral', 2]],

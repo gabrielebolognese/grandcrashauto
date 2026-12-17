@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1161 · 2026-12-17
+Endpoint version: 1162 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1327,6 +1327,38 @@ Filmable scenes:
 - **Steam chain**: `time 18:30; geothermal go; wait 4; geothermal burst; wait 12`.
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
+
+### B10 · Swamp & bayou
+
+What it is: **north-east, 40–120 km out (ring 1, bearing ~50°), past the farmland, the ground sinks into a drowned
+forest.** A hummocky plain around sea level where about a quarter of the ground lies a hand's depth under the water
+(the flooded cypress forest), cut by wide meandering **bayous** (28–88 m, ~1.2 m deep), narrow sloughs and round
+**lagoons** (~1.5 m). Every point of the swamp below y = 0 is sea-level water: dark green, murky (opaque at 0.35 m),
+glassy (waves × 0.12); duckweed carpets the still shallows. **Bald cypresses** 12–28 m stand in the water on fluted feet
+with their **knees** poking up around them, flat layered crowns and curtains of grey **moss** hanging from the limbs;
+reeds and cattails line every waterline, lily pads (some flowering) float, dead grey snags; **fishing shacks on stilts**
+with tin roofs and their jetties. A 130 m bald cypress, **Grandfather**, rises somewhere (W05 landmark: it fells into
+the bayou), and rusted water towers. Muggy olive haze (view × 0.55), a soft sun, a hazy moon; **mist lies on the water
+at dawn (05:00–09:00) and all night (after 21:00)**; fireflies after dark. Weather: fog 25 %, rain / storms often,
+never snow. Roads cross on raised levees and plank bridges.
+
+- **Mud**: off the roads the ground is mud (`terrain.surfaceInfoAt().sink` 0.6, grip 0.55). Below 8 m/s your car
+  settles into it at 0.4 m/s down to **1.1 m (the doors)** and drags (linear damping up to 2.5), the driven wheels
+  throw brown mud while you floor it, bubbles rise when it settles. Full throttle still crawls it out onto firmer
+  ground (the grassy hummock tops, the roads), where it rises again. **Left stuck to the doors without throttle for
+  10 s, the swamp swallows it**: bubbles, it slides under, the usual reset.
+- **Water**: shallow water (< 1.1 m) is wadeable (spray sheets when you drive through it); a lagoon's middle is
+  deeper (the O01 float → sink → reset). `oceanDistance > 0` on swamp water, 0 on the hummocks.
+
+Commands:
+- `biome go swamp` — teleport into the swamp (ring 1, NE).
+- `swamp` (alias `bayou`) — status: swamp weight around you, wetland water under you (depth, oceanDistance), the
+  bayou / pond, the mud. `swamp mud` — the mud state only (sunk m, stuck s, cars swallowed).
+- `gca.json().features.swamp` = `{ near, weight, mud: { on, sunk, stuck, swallowing, swallowed } }`;
+  `gca.json().features.world.biome === 'swamp'` inside it.
+
+Filmable scene — "Swallowed by the bayou": `time 06:30; weather fog; biome go swamp; wait 4` then drive off the levee
+into the mud and stop: the car settles to the doors in ~3 s; wait 10 s and the swamp swallows it.
 
 ### B11 · Mirror salt flats
 
@@ -15162,6 +15194,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1162 · 2026-12-17:** B10: north-east in ring 1 the land sinks into a swamp — cypresses with grey moss in dark green water, bayous, lagoons, lily pads, stilt shacks, mist at dawn and night. Off-road mud sinks your car to the doors (stay stuck and it's swallowed). Try: biome go swamp
 
 - **v1161 · 2026-12-17:** The Junkworks exploded view (X in any Junkworks machine) now draws like a technical drawing: a faint blueprint grid over the screen and a title block with the machine's name, parts, mass and bolts. Try 'junk drive bathtub; junk boost 4; wait 3; junk explode'.
 

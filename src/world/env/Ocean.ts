@@ -644,6 +644,8 @@ export class Ocean {
   private gridS0 = 1;
   /** W03/B01: the camera biome's wave multiplier (Environment.applyBiome; lakes 0.7, storms push it back to 1). */
   biomeWaves = 1;
+  /** B10: × the clear depth (murky swamp water turns opaque at 0.35 m), set by Environment from the camera biomes. */
+  biomeClear = 1;
   private vertWaves = 4;
   private fragWaves = 6;
   private omegas: number[] = [];
@@ -1218,7 +1220,7 @@ export class Ocean {
     s2.y = (-t * 0.009) % 1;
     s2.z = (t * 1.5) % TAU;
 
-    u.uDepthParams.value.set(cfg.shallowDepth, cfg.deepDepth, cfg.clearDepth, cfg.foamWidth);
+    u.uDepthParams.value.set(cfg.shallowDepth, cfg.deepDepth, cfg.clearDepth * this.biomeClear, cfg.foamWidth);
     if (HORIZON_UNIFORMS.uHHaze.value.w > 0.5) {
       // W04: squashed like the terrain → the grid shows to its own edge / the land mask's, then fades out by alpha
       // over the horizon ring's seas (the far plane no longer clips it)

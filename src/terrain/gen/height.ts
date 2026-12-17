@@ -19,6 +19,8 @@ import { resetAlpineSites } from './alpineSites';
 import { islandSample, newIsleHit, quayCarve, resetIslandCaches } from './islands';
 import { len2 } from '../../core/math';
 import { voxBlend, voxCentre, voxQuant, voxWeight } from './voxel'; // T4 hook (B22)
+import { wetlandDepthEstimate } from './wetland'; // B10: swamp water counts as offshore
+import { wetlandAny } from './waterGlow';
 
 /**
  * NATURAL terrain height (before highway corridor carving) in ABSOLUTE coordinates. PURE + worker-safe.
@@ -371,10 +373,15 @@ export function coastDistance(ax: number, az: number, seed = CONFIG.game.seed): 
   return seaSigned(ax, az, seed, SEA).c;
 }
 
-/** Metres offshore (0 over land). */
+/** Metres offshore (0 over land). B10: wetland water (swamp ponds, bayous, flooded forest) reads 12 m + 10 × depth. */
 export function oceanDistanceAbs(ax: number, az: number, seed = CONFIG.game.seed): number {
   const c = coastDistance(ax, az, seed);
-  return c < 0 ? -c : 0;
+  if (c < 0) return -c;
+  if (wetlandAny()) {
+    const d = wetlandDepthEstimate(ax, az, seed);
+    if (d > 0.02) return 12 + d * 10;
+  }
+  return 0;
 }
 
 /** The world module's city beach profile (z only + a gentle x undulation), valid for z > the sea wall. */

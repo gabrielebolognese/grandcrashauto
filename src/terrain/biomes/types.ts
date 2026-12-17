@@ -228,6 +228,9 @@ export interface ScatterRule {
    * collapse / shatter / pop). A companion model must not be used by another rule.
    */
   attach?: { model: string; at: [number, number, number] }[];
+  /** B10: floats on the water: where the ground is under the sea level (wetland / sea water at y = 0) the instance
+   *  sits on the surface instead of the ground (lily pads, duckweed mats). Pair with an `alt` range below 0. */
+  float?: boolean;
 }
 
 /**
@@ -390,8 +393,9 @@ export interface BiomeInput {
   rivers?: number;
   /** Ground below y = 0 counts as sea-level water (B10). */
   wetland?: boolean;
-  /** Water look: colours, foam, glow; `waves` = wave height × (B01's lake 0.7: softer, choppier only in storms). */
-  water?: { shallow: Hex; mid: Hex; deep: Hex; foam?: Hex; glow?: number; ice?: boolean; lava?: boolean; waves?: number };
+  /** Water look: colours, foam, glow; `waves` = wave height × (B01's lake 0.7: softer, choppier only in storms);
+   *  `clear` (B10) = depth (m) where the water turns opaque (default CONFIG.env.ocean.clearDepth 1.4: murky swamp 0.35). */
+  water?: { shallow: Hex; mid: Hex; deep: Hex; foam?: Hex; glow?: number; ice?: boolean; lava?: boolean; waves?: number; clear?: number };
   /** Model recipes by key (scatter rules and clusters refer to them; the table key is `${biomeKey}.${model}`). */
   models?: Record<string, ModelRecipe>;
   /** Scatter rules (default: today's temperate trees / palms / bushes / rocks + farms, houses, turbines, pylons). */
@@ -413,8 +417,9 @@ export interface BiomeInput {
   townStyle?: string;
   /** W07 owns the type and applies it (forced night, storm sky, sky FX). */
   sky?: BiomeSky;
-  /** Fog tint, view distance × distanceMul, ground fog 0..1. */
-  fog?: { color?: Hex; distanceMul?: number; ground?: number };
+  /** Fog tint, view distance × distanceMul, ground fog 0..1 (the dawn mist); `nightMist` (B10) 0..1 = the same mist
+   *  after dark too (21:00–05:00). */
+  fog?: { color?: Hex; distanceMul?: number; ground?: number; nightMist?: number };
   particles?: { kind: ParticleKind; density: number; color?: Hex; nightOnly?: boolean };
   /** Odds per weather kind (+ G10 kinds); default `CONFIG.env.weather.weights`. */
   weather?: Record<string, number>;

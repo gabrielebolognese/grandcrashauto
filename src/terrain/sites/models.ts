@@ -559,6 +559,49 @@ function termiteCathedral(): GiantModel {
   return { height: 130, radius: 30, parts, material: 'stone', surface: 'rock', lieDrop: 12 };
 }
 
+/** B10 · Grandfather: a 130 m bald cypress standing in the swamp. A fluted, flaring foot 40 m across ringed by knees,
+ *  a straight tapering trunk, level limbs carrying a flat, layered crown of feathery pads, and 20 m curtains of grey
+ *  moss hanging from them. Fells (D03): the whole tree crashes into the bayou. */
+function grandCypress(): GiantModel {
+  const parts: GiantPart[] = [];
+  const BARK = 0x7a6a56;
+  const BARK2 = 0x5e5142;
+  const KNEE = 0x6a5a44;
+  const LEAF = 0x4f6a3a;
+  const LEAF2 = 0x3d5530;
+  const LEAF3 = 0x6a7f44;
+  const MOSS = 0x9aa88a;
+  parts.push(lathe([0, -3, 0], [0, 30, 6, 30, 7, 22, 9.5, 13, 13, 6.5, 18, 2, 21, 0, 0, 0], KNEE, { seg: 11, jitter: 0.18 }));
+  parts.push(tube([0, 26, 0], [0, 118, 0], 6, 2.1, BARK, { seg: 8 }));
+  // knees around the foot
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + 0.3;
+    const r = 24 + (k % 3) * 4;
+    parts.push(cone([Math.sin(a) * r, -1, Math.cos(a) * r], [Math.sin(a) * r, 2.5 + (k % 4), Math.cos(a) * r], 1.4, KNEE, { seg: 4, minor: true, col: false }));
+  }
+  // level limbs + crown pads in tiers
+  const L: [number, number, number, number][] = [
+    // angle, height, length, pad size
+    [0.2, 84, 26, 16],
+    [1.5, 92, 24, 15],
+    [2.8, 80, 22, 14],
+    [4.1, 96, 25, 16],
+    [5.2, 88, 21, 13],
+    [3.5, 104, 18, 12],
+  ];
+  L.forEach(([a, y, len, ps], i) => {
+    const ex = Math.sin(a) * len;
+    const ez = Math.cos(a) * len;
+    parts.push(tube([Math.sin(a) * 2.5, y, Math.cos(a) * 2.5], [ex, y + 5, ez], 1.6, 0.6, BARK2, { seg: 4, col: false }));
+    parts.push(blob([ex * 0.85, y + 7, ez * 0.85], [ps, ps * 0.3, ps * 0.92], i % 3 === 0 ? LEAF : i % 3 === 1 ? LEAF2 : LEAF3, { jitter: 0.35, col: false }));
+    // the moss curtain under the limb
+    parts.push(box([ex * 0.6, y - 8, ez * 0.6], [7, 22, 0.6], MOSS, { yaw: a + Math.PI / 2, col: false, minor: i > 3 }));
+  });
+  parts.push(blob([0, 122, 0], [24, 7, 22], LEAF, { jitter: 0.35, col: false }));
+  parts.push(blob([6, 114, -5], [16, 5, 15], LEAF3, { jitter: 0.35, col: false, minor: true }));
+  return { height: 130, radius: 21, parts, material: 'wood', surface: 'wood', lieDrop: 6, column: { y: [-3, 8, 26, 70, 118, 130], half: [[16, 16], [9, 9], [6, 6], [4, 4], [22, 22]] } };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.violetArch': violetArch(),
   'lm.violetGarden': violetGarden(),
@@ -594,6 +637,8 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   // B07 savanna
   'lm.greatBaobab': greatBaobab(),
   'lm.termiteCathedral': termiteCathedral(),
+  // B10 swamp
+  'lm.grandCypress': grandCypress(),
   // T2 hook (B12): mushroom forest
   ...B12_LANDMARK_MODELS,
   // B13 crystal fields: The Prism, the Singing Ring, the crystal cathedral

@@ -310,7 +310,8 @@ function placeRule(out: Out, c: CRule, lx: number, h: number, lz: number, gx: nu
     gg *= T[ti + 1];
     b *= T[ti + 2];
   }
-  const y = h - (R.sink ?? 0) * sc;
+  // B10: floating things (lily pads) sit on the water where the ground is under it
+  const y = R.float && h < CONFIG.world.waterLevel ? CONFIG.world.waterLevel + 0.01 : h - (R.sink ?? 0) * sc;
   // things with companions keep rank 0: structures ignore the quality density, their companions' buckets must too
   const rank = c.attach ? 0 : hash2(seed, gx, gz, s0 + 4);
   out.trsTilt(c.type, lx, y, lz, yaw, tilt, sc, sc * ys, sc, r, gg, b, rank);

@@ -109,3 +109,37 @@ export function waterLavaOf(a: number, b: number, c: number, t: number, u: numbe
   if (!LAVA_ANY) return 0;
   return (T[a] ?? 0) * Math.max(0, 1 - t - u) + (T[b] ?? 0) * t + (T[c] ?? 0) * u;
 }
+
+// ─────────────────────────────── B10 · wetlands ───────────────────────────────
+
+let WET: Float32Array | null = null;
+let WET_ANY = false;
+
+function wetTable(): Float32Array {
+  if (WET) return WET;
+  const t = new Float32Array(BIOMES.length);
+  for (let i = 0; i < BIOMES.length; i++) {
+    if (BIOMES[i].wetland) {
+      t[i] = 1;
+      WET_ANY = true;
+    }
+  }
+  WET = t;
+  return t;
+}
+
+/** Does any biome flood its low ground (`wetland`, B10)? (false = skip the per-point mix lookups.) */
+export function wetlandAny(): boolean {
+  wetTable();
+  return WET_ANY;
+}
+
+/**
+ * B10: 0..1 wetland share of a three-slot biome mix (slot indices a/b/c, weights a = 1 − t − u): inside a `wetland`
+ * biome (share > 0.5) any ground below the sea level is sea-level water (waterInfo, oceanDistance, the ocean grid).
+ */
+export function wetlandOf(a: number, b: number, c: number, t: number, u: number): number {
+  const T = wetTable();
+  if (!WET_ANY) return 0;
+  return (T[a] ?? 0) * Math.max(0, 1 - t - u) + (T[b] ?? 0) * t + (T[c] ?? 0) * u;
+}
