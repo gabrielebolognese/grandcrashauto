@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 894 · 2026-12-17
+Endpoint version: 895 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8283,9 +8283,12 @@ momentum. Grown things (×4 and more) landing faster than 6 m/s hit like meteors
 a director "reveal" cut and a beat of slow-mo. Below ×0.05 a thing **pops out of existence** (a puff and a pip).
 
 - Works on: spawned crates and dumb cars (`spawn crate`, `spawn car`), V01 fleet vehicles (buses, trucks, `spawn bus`:
-  rebuilt at the new size with their wheels, so they still drive), sky-traffic planes, plane wreck pieces, debris
-  and any other moving body whose visual can be found. Static things (buildings, terrain, trees) answer with a
-  "rooted" fizzle. People: not yet.
+  rebuilt at the new size with their wheels, so they still drive), sky-traffic planes (part colliders and mass follow,
+  within 50 kg–400 t: a jumbo shrinks to a toy, a small plane grows to an airliner; a resized plane breaks into
+  resized pieces), plane wreck pieces, debris and any other moving body whose visual can be found, **farm animals**
+  (a 30 m cow, up to ×24) and **people** (a walking person is knocked loose, then grows / shrinks as a ragdoll, up to
+  ×12). Static things (buildings, terrain, trees) answer with a "rooted" fizzle. City parked cars and road traffic:
+  not yet (their owner's hook is pending: the ray says so).
 - Range ×0.05 … ×24 (phones ×16). Up to 24 things at a non-unit size (phones 10); the next one "bakes" the oldest
   (it keeps its size and leaves the list).
 - "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form). The chase
@@ -11776,6 +11779,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v895 · 2026-12-17:** The size ray (key 5, or ☰ → World → Size ray) now also works on farm animals (a 30 m cow), people (knocked loose, then grown as ragdolls) and sky planes (shrink a jumbo to a toy, then ram it). Try: size grow x8 thing nearest.
 
 - **v894 · 2026-12-17:** Police helicopters, roadblocks and emergency scenes no longer stall the game after a far teleport: choppers fly in again around your new spot, far scenes clear, new units wait until the arrival has streamed. Try: wanted 4; teleport to a far place.
 

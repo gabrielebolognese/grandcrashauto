@@ -13,7 +13,9 @@ import { GenericShape } from './generic';
 import { scalables, type ScalableDef } from './registry';
 import { SizeLook, type BeamKind } from './Look';
 import { SizeSound } from './Sound';
-import { bindBuiltins, skyPlaneOf } from './builtins';
+import { bindBuiltins, skyPlaneOf, type AnimalRef, type PersonRef } from './builtins';
+import { AnimalGrip, type AnimalPick } from '../gravitygun/AnimalGrip';
+import type { RagdollRayHit } from '../ragdolls/types';
 
 /** T2-N10 · public API (`ctx.features.size`). */
 export interface SizeApi {
@@ -65,6 +67,10 @@ export const MODES: readonly SizeMode[] = [
 
 interface Entry {
   id: number;
+  /** Body-less (verlet animals / ragdolls): the owner's positionOf / setScale only. */
+  free: boolean;
+  /** Identity of a body-less thing (def id + its owner's ids). */
+  key: string;
   /** Current body handle (owners that rebuild bodies change it). */
   body: number;
   def: ScalableDef | null;
@@ -113,6 +119,11 @@ const _shoved: number[] = [];
 
 interface Pick {
   body: RAPIER_T.RigidBody | null;
+  /** A body-less thing (animal / ragdoll person) in front of any body. */
+  freeDef: ScalableDef | null;
+  freeH: unknown;
+  /** A walking person: knocked loose now, found as a ragdoll a moment later. */
+  person: boolean;
   collider: number;
   point: THREE.Vector3;
   /** Static hit (a building, the ground…): the rooted fizzle. */
@@ -159,7 +170,12 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   private chipT = 0;
   private lastCut = -99;
   private readonly offs: (() => void)[] = [];
-  private readonly pick: Pick = { body: null, collider: -1, point: new THREE.Vector3(), rooted: false, me: false };
+  private readonly pick: Pick = { body: null, freeDef: null, freeH: null, person: false, collider: -1, point: new THREE.Vector3(), rooted: false, me: false };
+  private readonly grip: AnimalGrip;
+  private readonly apick: AnimalPick = { i: -1, dist: 0, point: new THREE.Vector3() };
+  private readonly rh: RagdollRayHit = { id: -1, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, owner: null };
+  /** A knocked walking person waiting to become a ragdoll (then the zap lands). */
+  private readonly pending = { t: -1, op: 'mul' as 'mul' | 'set', k: 1, point: new THREE.Vector3() };
   private assistBall: RAPIER_T.Ball | null = null;
   private btn: HudButtonHandle | null = null;
   private slowBeat = 0;
@@ -167,6 +183,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   constructor(readonly ctx: GameContext) {
     this.phone = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     this.look = new SizeLook(ctx);
+    this.grip = new AnimalGrip(ctx);
     this.sound = new SizeSound(ctx);
     bindBuiltins(ctx);
     this.btn = ctx.ui.addButton({
@@ -189,6 +206,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     this.offs.push(
       ev.on('originShift', (e) => this.look.shift(e.delta.x, e.delta.z)),
       ev.on('physicsBudget.cleanup', () => this.resetAllNow()),
+      // a new body (Become, board / exit): you are your own size again
+      ev.on('modeChanged', () => this.meForget()),
     );
     window.addEventListener('keydown', this.onKey, true);
     window.addEventListener('keyup', this.onKey, true);
@@ -266,6 +285,16 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       if (m.op === 'reset') return this.me('set', 1);
       return this.me(m.op === 'set' ? 'set' : 'mul', m.k);
     }
+    if (pk.freeDef && m.op !== 'reset') return this.sizeFree(pk.freeDef, pk.freeH, m.op, m.k, _o, pk.point);
+    if (pk.person && m.op !== 'reset') {
+      this.ctx.npcs.ragdollHit?.(pk.point.x, pk.point.y, pk.point.z, 0.8, _d.x * 2, 3, _d.z * 2);
+      this.look.fire(_o, pk.point, m.k >= 1 || m.op === 'set' ? 'grow' : 'shrink', SZ.beamS);
+      this.pending.t = 0.35;
+      this.pending.op = m.op;
+      this.pending.k = m.k;
+      this.pending.point.copy(pk.point);
+      return 'zap! (a person: lands in a moment)';
+    }
     if (!pk.body) {
       this.look.fire(_o, pk.point, 'fizzle', SZ.beamS);
       if (pk.rooted) {
@@ -307,11 +336,26 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       }
       e = r;
     }
-    const max = this.phone ? SZ.maxScalePhone : SZ.maxScale;
+    return this.sizeEntry(e, op, k, from, at);
+  }
+
+  /** A body-less thing (animal / ragdoll person). */
+  private sizeFree(def: ScalableDef, h: unknown, op: 'mul' | 'set', k: number, from: THREE.Vector3 | null, at: THREE.Vector3): string {
+    const key = freeKey(def, h);
+    let e = this.entries.find((x) => x.free && x.key === key) ?? null;
+    if (!e) e = this.captureFree(def, h, key);
+    return this.sizeEntry(e, op, k, from, at);
+  }
+
+  private sizeEntry(e: Entry, op: 'mul' | 'set', k: number, from: THREE.Vector3 | null, at: THREE.Vector3): string {
+    const def = e.def;
+    const max = Math.min(this.phone ? SZ.maxScalePhone : SZ.maxScale, def?.maxScale ? def.maxScale / e.base : Infinity);
+    const canPop = !e.free || !!def?.despawn;
+    const min = def?.minScale ? def.minScale / e.base : 0;
     const cur = Math.pow(2, e.lt);
     let next = op === 'set' ? k : cur * k;
     if (!(next > 0)) next = SZ.minScale * 0.5;
-    next = Math.min(max, next);
+    next = Math.min(max, Math.max(min, canPop ? next : Math.max(SZ.minScale, next)));
     const grow = next >= cur;
     e.kind = grow ? 'grow' : 'shrink';
     e.reset = false;
@@ -327,10 +371,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     // the reveal: a big swell gets a director cut + a beat of slow-mo
     if (grow && next >= 8 && cur < 8 && this.clock - this.lastCut > 4) {
       this.lastCut = this.clock;
-      const b = this.bodyOf(e);
-      if (b) {
-        const t = b.translation();
-        _a.set(t.x, t.y + e.r0 * next * 0.4, t.z);
+      if (this.centreOf(e, _a)) {
+        _a.y += e.r0 * next * 0.4;
         try {
           this.ctx.director?.cut?.(_a, { radius: Math.max(20, e.r0 * next * 1.4), seconds: 3 });
         } catch {
@@ -395,6 +437,14 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     return !!this.meSetter() || (this.ctx.game.mode as string) === 'hero';
   }
 
+  /** A new body (Become, board / exit): your size is forgotten (the old body keeps whatever its owner did with it). */
+  private meForget(): void {
+    this.meLs = this.meLt = this.meLv = 0;
+    this.meApplied = 1;
+    this.contMe = false;
+    CHASE_SIZE.k = 1;
+  }
+
   me(op: 'mul' | 'set', k: number): string {
     this.used();
     const ctx = this.ctx;
@@ -449,6 +499,9 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     pk.collider = -1;
     pk.rooted = false;
     pk.me = false;
+    pk.freeDef = null;
+    pk.freeH = null;
+    pk.person = false;
     const cam = ctx.engine.camera;
     cam.getWorldPosition(_o);
     cam.getWorldDirection(_d);
@@ -462,6 +515,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     }
     const toi = hit ? hit.toi : range;
     pk.point.copy(_o).addScaledVector(_d, toi);
+    // animals and people in front of whatever the ray met (they are not Rapier bodies)
+    if (this.freePick(_o, _d, Math.min(toi, 300), pk)) return pk;
     // sky planes in the cone
     const sky = this.skyInCone(_o, _d, hit ? hit.toi + 30 : SZ.skyRange);
     if (sky) {
@@ -503,6 +558,66 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     }
     if (hit) pk.rooted = true;
     return pk;
+  }
+
+  /** C05 animals / C03 people on the ray before maxD → pk (free def + handle, or a walking person to knock). */
+  private freePick(o: THREE.Vector3, d: THREE.Vector3, maxD: number, pk: Pick): boolean {
+    const ctx = this.ctx;
+    let best = maxD;
+    let found = false;
+    const defs = scalables();
+    const animals = defs.find((x) => x.id === 'animals') ?? null;
+    if (animals && this.grip.ray(o, d, best, 0.4, this.apick) && this.apick.dist < best) {
+      best = this.apick.dist;
+      const ref: AnimalRef = { i: this.apick.i, herd: this.grip.herdOf(this.apick.i), grip: this.grip };
+      pk.freeDef = animals;
+      pk.freeH = ref;
+      pk.point.copy(this.apick.point);
+      found = true;
+    }
+    const R = ctx.ragdolls;
+    const people = defs.find((x) => x.id === 'people') ?? null;
+    if (!R?.rescale || !people) return found;
+    const id = R.rayHit(o, d, best, 0.3, this.rh);
+    if (id >= 0) {
+      const ref: PersonRef = { id, s: 1 };
+      pk.freeDef = people;
+      pk.freeH = ref;
+      pk.point.copy(this.rh.point);
+      return true;
+    }
+    const ph = ctx.npcs.personRay?.(o, d, best, 0.3) ?? null;
+    if (!ph || ph.distance >= best) return found;
+    pk.point.copy(ph.point);
+    if (ph.ragdoll >= 0) {
+      const ref: PersonRef = { id: ph.ragdoll, s: 1 };
+      pk.freeDef = people;
+      pk.freeH = ref;
+      return true;
+    }
+    pk.freeDef = null;
+    pk.freeH = null;
+    pk.person = true;
+    return true;
+  }
+
+  /** The knocked walking person is a ragdoll now: the zap lands. */
+  private landPending(realDt: number): void {
+    const P = this.pending;
+    if (P.t < 0) return;
+    P.t -= realDt;
+    if (P.t > 0) return;
+    P.t = -1;
+    const R = this.ctx.ragdolls;
+    const people = scalables().find((x) => x.id === 'people') ?? null;
+    if (!R || !people) return;
+    const id = R.nearest(P.point.x, P.point.y, P.point.z, 3, this.rh);
+    if (id < 0) {
+      this.toast('error: missed: nobody there');
+      return;
+    }
+    const ref: PersonRef = { id, s: 1 };
+    this.toast(this.sizeFree(people, ref, P.op, P.k, null, P.point));
   }
 
   private skyInCone(o: THREE.Vector3, d: THREE.Vector3, maxDist: number): SkyPlane | null {
@@ -580,6 +695,8 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     const base = def ? Math.max(1e-4, def.scaleOf(h)) : 1;
     const e: Entry = {
       id: ++this.serial,
+      free: false,
+      key: '',
       body: body.handle,
       def,
       h,
@@ -591,6 +708,43 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       base,
       label: def?.label?.(h) ?? (sky ? 'plane' : this.labelOf(body, collider)),
       r0: gen ? gen.radius0 : 2,
+      ls: 0,
+      lv: 0,
+      lt: 0,
+      applied: 1,
+      lastApplyT: this.clock,
+      reset: false,
+      glow: 0,
+      kind: 'grow',
+      vy: 0,
+      cd: 0,
+      popAt: NaN,
+      popped: false,
+      settledBig: false,
+    };
+    this.entries.push(e);
+    return e;
+  }
+
+  private captureFree(def: ScalableDef, h: unknown, key: string): Entry {
+    const cap = this.phone ? SZ.maxScaledPhone : SZ.maxScaled;
+    while (this.entries.length >= cap) this.bake(this.entries[0]);
+    const base = Math.max(1e-4, def.scaleOf(h));
+    const e: Entry = {
+      id: ++this.serial,
+      free: true,
+      key,
+      body: NaN,
+      def,
+      h,
+      gen: null,
+      genOwn: false,
+      obj: null,
+      objS0: new THREE.Vector3(1, 1, 1),
+      sky: null,
+      base,
+      label: def.label?.(h) ?? def.id,
+      r0: Math.max(0.3, (def.radiusOf?.(h) ?? 1) * base),
       ls: 0,
       lv: 0,
       lt: 0,
@@ -650,6 +804,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   }
 
   private bodyOf(e: Entry): RAPIER_T.RigidBody | null {
+    if (e.free) return null;
     if (e.def?.bodyOf) {
       const b = e.def.bodyOf(e.h);
       if (b && b.isValid()) {
@@ -665,6 +820,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     if (e.popped) return false;
     if (e.def?.alive && !e.def.alive(e.h)) return false;
     if (e.sky && e.sky.gone) return false;
+    if (e.free) return !!e.def?.alive?.(e.h);
     return !!this.bodyOf(e);
   }
 
@@ -672,6 +828,13 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   /** Colliders (and owner visuals) to scale s; bottom anchored, neighbours shoved on growth. */
   private applyScale(e: Entry, s: number): boolean {
     const ctx = this.ctx;
+    if (e.free) {
+      const prev = e.applied;
+      if (!e.def || !e.def.setScale(e.h, e.base * s, e.base * prev)) return false;
+      e.applied = s;
+      e.lastApplyT = this.clock;
+      return true;
+    }
     const b = this.bodyOf(e);
     if (!b) return false;
     const prev = e.applied;
@@ -699,6 +862,16 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     if (!ok) return false;
     const b2 = this.bodyOf(e);
     if (!b2) return false;
+    if (e.def) {
+      // the owner's own limits (a sky plane stops at 400 t): the spring settles where it really is
+      const real = e.def.scaleOf(e.h) / e.base;
+      if (real > 0 && Math.abs(real / s - 1) > 0.03) {
+        if (dy !== 0) dy *= (real - prev) / (s - prev || 1);
+        s = real;
+        e.lt = e.ls = log2(real);
+        e.lv = 0;
+      }
+    }
     if (dy !== 0) {
       const t = b2.translation(_bt);
       _t.x = t.x;
@@ -756,6 +929,16 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     _shoved.length = 0;
   }
 
+  /** The centre of a thing now (LOCAL) → out; false = gone. */
+  private centreOf(e: Entry, out: THREE.Vector3): boolean {
+    if (e.free) return !!e.def?.positionOf?.(e.h, out);
+    const b = this.bodyOf(e);
+    if (!b) return false;
+    const t = b.translation(_bt);
+    out.set(t.x, t.y, t.z);
+    return true;
+  }
+
   /** Visual scale of a generic thing (every frame while its spring moves). */
   private setVisual(e: Entry, s: number): void {
     if (!e.genOwn || !e.obj) return;
@@ -768,8 +951,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     if (i >= 0) this.entries.splice(i, 1);
     if (this.cont === e) this.cont = null;
     if (!restore || e.popped) return;
-    const b = this.bodyOf(e);
-    if (!b) return;
+    if (!e.free && !this.bodyOf(e)) return;
     try {
       if (e.def) e.def.setScale(e.h, e.base, e.base * e.applied);
       else {
@@ -793,9 +975,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   private pop(e: Entry): void {
     const ctx = this.ctx;
     const b = this.bodyOf(e);
-    if (b) {
-      const t = b.translation();
-      _a.set(t.x, t.y, t.z);
+    if (this.centreOf(e, _a)) {
       try {
         ctx.fx.smoke(_a, 0.25);
         _n.set(0, 1, 0);
@@ -829,6 +1009,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       if (this.slowBeat <= 0) this.ctx.game.holdTimeScale('size', null);
     }
     this.continuous(realDt);
+    this.landPending(realDt);
     this.step(Math.min(0.05, Math.max(0, dt)));
     this.stepMe(Math.min(0.05, Math.max(0, dt)));
   }
@@ -879,13 +1060,9 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       // a deep creak while something huge settles
       if (s >= 8 && Math.abs(e.lv) > 0.08) this.sound.creak(Math.min(1, s / 16));
       this.impacts(e, s);
-      if (e.glow > 0 || !settled) {
-        const b = this.bodyOf(e);
-        if (b) {
-          const t = b.translation(_bt);
-          const k = Math.min(1, Math.max(0, e.glow / SZ.shellS)) * (settled ? 1 : 1.2);
-          look.shell(t.x, t.y, t.z, e.r0 * s * 1.12, e.kind, k);
-        }
+      if ((e.glow > 0 || !settled) && this.centreOf(e, _p)) {
+        const k = Math.min(1, Math.max(0, e.glow / SZ.shellS)) * (settled ? 1 : 1.2);
+        look.shell(_p.x, _p.y, _p.z, e.r0 * s * 1.12, e.kind, k);
       }
     }
     look.endShells();
@@ -1113,6 +1290,15 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       return;
     }
     const pk = this.aim();
+    if (pk.freeDef) {
+      const key = freeKey(pk.freeDef, pk.freeH);
+      const e = this.entries.find((x) => x.free && x.key === key) ?? this.captureFree(pk.freeDef, pk.freeH, key);
+      this.cont = e;
+      this.contDir = dir;
+      e.reset = false;
+      e.kind = dir > 0 ? 'grow' : 'shrink';
+      return;
+    }
     if (!pk.body || pk.me) {
       if (pk.me && this.meSetter()) {
         this.contMe = true;
@@ -1146,14 +1332,12 @@ export class SizeSystem implements FeatureSystem, SizeApi {
       s = Math.pow(2, this.meLt);
     } else if (this.cont) {
       const e = this.cont;
-      e.lt = Math.max(log2(SZ.minScale), Math.min(log2(max), e.lt + dl));
+      const emax = Math.min(max, e.def?.maxScale ? e.def.maxScale / e.base : Infinity);
+      e.lt = Math.max(log2(SZ.minScale), Math.min(log2(emax), e.lt + dl));
       e.glow = SZ.shellS;
       s = Math.pow(2, e.lt);
       // the beam stays on while held
-      const b = this.bodyOf(e);
-      if (b) {
-        const t = b.translation(_bt);
-        _p.set(t.x, t.y, t.z);
+      if (this.centreOf(e, _p)) {
         this.camOrigin(_o);
         this.look.fire(_o, _p, e.kind, 0.12);
       }
@@ -1229,6 +1413,11 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     this.chip = null;
     bindBuiltins(null);
   }
+}
+
+function freeKey(def: ScalableDef, h: unknown): string {
+  const r = h as { i?: number; herd?: number; id?: number };
+  return `${def.id}:${r.i ?? r.id ?? '?'}:${r.herd ?? ''}`;
 }
 
 function round2(x: number): number {

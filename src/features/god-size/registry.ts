@@ -29,6 +29,13 @@ export interface ScalableDef<H = unknown> {
   objectOf?(h: H): THREE.Object3D | null;
   /** 'bus', 'crate', 'plane'… (agent state, toasts). */
   label?(h: H): string;
+  /** Body-less things (verlet animals / ragdolls): their centre now (LOCAL) → out; false = gone. */
+  positionOf?(h: H, out: THREE.Vector3): boolean;
+  /** Bounding radius at the owner's scale 1 (m): the glow shell, body-less things. */
+  radiusOf?(h: H): number;
+  /** The owner's own limits (absolute scale). */
+  maxScale?: number;
+  minScale?: number;
   /** The owner keeps the ground contact itself (the ray does not lift the body after a step). */
   anchored?: boolean;
   /** The owner rebuilds bodies (slower collider cadence: SZ.rebuildHzOwner). */
