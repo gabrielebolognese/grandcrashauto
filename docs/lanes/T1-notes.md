@@ -707,6 +707,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   NOT measured after the fix (one smoke run spent). Next (Z09-q): re-run after T5's highways.early + the T2/T4/T7
   asks; expect teleport.warm near 0; if ground control is still > 2 s, read stream vs control (calm-frame gate).
 
+- **Z09-q GPU timing re-run** (2026-12-17, v1069, after Z09-p + T5's highways.early; T2/T4 Z09-p asks still OPEN, T7's
+  running): FAIL, loaded machine (11.6 fps median, 215 s, 20 hops, no hang). Ground control median cold 3.19 s /
+  prefetch 3.47, air 2.47 / 1.92, stream 0.54 / 0.54 (1 timeout), complete 7.5 / 7.9; holes@ctl 0 in 20 of 20, no
+  fall-through. **teleport.warm 8.6 s → 2.8 s** (left: air hops 5 / 18 = 739 / 817 ms, ground timeouts 9 / 10 / 13 / 19
+  = 180-540 ms: the chunk took > 2 s while tile workers were pinned, `oldest` 3-6.7 s on those hops). Stream vs
+  control: stream is only 0.3-0.7 s, control − stream = 1.0-4.2 s = all BEFORE the anchor = Z09-p's chunk wait ADDED
+  its time (the reveal then waited 0.5 s more for the rest). Other owners: neonforest.scan 1.6 s, neon.kit 734 ms
+  (T4 ask open), bones.toll 695, missiles 885 / 831 ms frame at Giant's Fiesta (T7 working on it), wondersUi.catalog,
+  livefeeds (T2 open). One 5.6 s 'teleport' frame AFTER control on hop 16 with NO sub-span (unknown: GC / OS stall?).
+  Fixed (T1 hook in src/features/teleport, Z09-q, NOT measured: one smoke run spent): `TP.anchorCoarse` (true): with
+  ctx.streaming the anchor runs AT ONCE (no warm wait / warm frames) while the Teleporter holds `terrain.setCoarse`
+  (uncollided heights = cached routes only, never main-thread routing); released when the target chunk is in
+  (ready()), before a ground arrival's pose (timeout = exact routing then, the old warm cost) or after the air pose,
+  and in finish() (abort / errors). The car is frozen until its colliders exist (PlayerVehicle.stepFrozen) and
+  arrive() re-places it, so the coarse anchor height is harmless. New spans: teleport.go|idle|hold|early|wait|reveal
+  (every teleport-owned path is now under a sub-span: the next 'teleport' hitch names its part).
+  Next (Z09-r): re-run; expect control ≈ cover-in + stream (ground ~2 s, air ~1 s), stream rises to ~1.5 s, teleport
+  .warm 0; if ground stream times out often, raise Streaming groundTimeoutS a little or shrink readyRadius (160 → 96).
+
 ## Gotchas
 - HEALTH-1025: Input.findClash lets two actions share a pad button when BOTH have `when` gates (plane mode had no
   free pad button: mayday.radio vs spacejump.warpJet on SPECIAL3). Keys still clash strictly.
@@ -966,3 +985,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   + `addIceGripLayer` / `removeIceGripLayer` / `iceGripAt()` in `features/thinice/hook.ts`; player car and fleet call
   `iceGripAt`. GOTCHA for any shared function-slot hook: never "re-chain if not on top" every frame — use a list.
   Calls 148 / 146, tris 670k / 600k.
+
+- From HEALTH-1047 (v1062): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 79–94 % CPU).
+  Calls 152 / 151, tris 697k / 586k (v1027: 149 / 138, 653k / 536k): phone 1 call over 150 at the parking-lot view
+  (circus in frame), within the run-to-run swing; next health run: if phone stays > 150, run `perf/audit.mjs --both --gpu`.
+  New WARN: maw (Maw.ts:221) D01 restore ignores `e.near` (harmless). Nothing to fix.

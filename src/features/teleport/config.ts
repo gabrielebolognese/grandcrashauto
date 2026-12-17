@@ -17,6 +17,14 @@ export const TP = defineFeatureConfig('teleport', {
   warmWaitMs: 2000,
   /** Z09-p: the same wait for an air arrival's heights (target + run-up point), shorter: nothing else waits for them. */
   airWarmWaitMs: 1200,
+  /**
+   * T1 hook (Z09-q): with ctx.streaming, anchor at once (no pre-anchor wait / warm frames) while terrain stays in
+   * COARSE mode (uncollided heights from cached routes only: no main-thread routing) until the target's collider chunk
+   * is in; the stream phase's own collider wait then covers what the warm wait did before it (Z09-q GPU run: the
+   * pre-anchor wait ADDED 1-2 s to ground control, air hops paid 1.2 s + their stream). Ground arrivals whose chunk
+   * timed out place with exact heights (the old warm cost, rare). false = the Z09-p wait + warm frames.
+   */
+  anchorCoarse: true,
   /** Colliders that must be loaded around a ground arrival before the reveal (m). */
   readyRadius: 160,
   /** Re-centre the floating origin on the target when it is farther than this from the local origin (m). */

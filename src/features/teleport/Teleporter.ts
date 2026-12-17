@@ -159,8 +159,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private warmI = 0;
   /** T1 hook (Z09-o): performance.now() until which a ground arrival waits for the target's collider chunk (-1 = no wait). */
   private warmWaitUntil = -1;
+  /** T1 hook (Z09-q): this teleport holds terrain.setCoarse(true) (anchored at once; released once its chunk is in). */
+  private coarseHeld = false;
   /** perf span ids (perf.id once in init). */
-  private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1 };
+  private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1, go: -1, idle: -1, hold: -1, early: -1, wait: -1, reveal: -1 };
   private cover: WarpCover | null = null;
   private ride: MeteorRide;
   private rideMax = 0;
@@ -238,6 +240,17 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   }
 
   go(dest: Dest, opts: TeleportOpts = {}): string {
+    // T1 hook (Z09-q): spans on every teleport-owned path (Z09-q's run: one 5.6 s 'teleport' frame with no sub-span)
+    const perf = this.ctx.perf;
+    perf.begin(this.sp.go);
+    try {
+      return this.goNow(dest, opts);
+    } finally {
+      perf.end(this.sp.go);
+    }
+  }
+
+  private goNow(dest: Dest, opts: TeleportOpts): string {
     const { ctx } = this;
     if (!dest || !Number.isFinite(dest.ax) || !Number.isFinite(dest.az)) return 'error: bad coordinates';
     // G13: a Try this! preset armed its hooks + vehicle for whichever command warps it (the armed values win; an armed
@@ -324,8 +337,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   update(dt: number): void {
     // ground arrival: a car keeps its 60 km/h for the first second (the driver has not touched the pedals yet)
-    if (this.holdT > 0) this.stepHold(dt);
-    if (this.shieldT > 0) this.stepShield(dt);
+    if (this.holdT > 0 || this.shieldT > 0) {
+      this.ctx.perf.begin(this.sp.hold);
+      if (this.holdT > 0) this.stepHold(dt);
+      if (this.shieldT > 0) this.stepShield(dt);
+      this.ctx.perf.end(this.sp.hold);
+    }
     if (this.phase === 'ride') {
       // nobody composes the rig override without the director feature: do it here (once per frame anyway)
       if (!this.ctx.features.director) this.ctx.cameraRig.lateUpdate?.();
@@ -339,7 +356,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     // after it: the fade-out starts opaque). The ☄ ride is on camera: no hold there.
     ctx.ui.holdCover?.(OWNER, this.phase === 'stream' || (this.phase === 'cover' && this.opaque));
     if (this.phase === 'idle') {
+      ctx.perf.begin(this.sp.idle);
       this.sampleSeen(realDt);
+      ctx.perf.end(this.sp.idle);
       return;
     }
     this.busyAt = performance.now();
@@ -359,8 +378,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
         this.anchored = true;
         // T1 hook (Z09-n): the workers start on the arrival now, not after the warm frames (anchor → prepare again)
         const d = this.dest;
+        ctx.perf.begin(this.sp.early);
         if (d && !this.opts.beforeAnchor) ctx.streaming?.early?.(d.ax, d.az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 });
         this.queueWarms();
+        ctx.perf.end(this.sp.early);
       }
       if (this.warmI < this.warmN) {
         // T1 hook (Z09-o/p): each arrival height from its collider chunk (isReady asks a worker for it) instead of
@@ -370,11 +391,13 @@ export class Teleporter implements FeatureSystem, TeleportApi {
           const o = ctx.origin.offset;
           const wi = this.warmI * 2;
           let have = false;
+          ctx.perf.begin(this.sp.wait);
           try {
             have = !!ctx.terrain?.isReady?.(this.warm[wi] - o.x, this.warm[wi + 1] - o.z, 1);
           } catch {
             have = false;
           }
+          ctx.perf.end(this.sp.wait);
           if (have) {
             this.warmI++;
             return;
@@ -528,6 +551,11 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.warmWaitUntil = -1;
     const d = this.dest;
     if (!d || this.opts.beforeAnchor || this.meteor || !this.ctx.terrain?.setExact) return;
+    // T1 hook (Z09-q): no warm at all: anchor now on coarse heights, the stream phase waits for the chunks (TP.anchorCoarse)
+    if (TP.anchorCoarse && this.ctx.streaming?.early && this.ctx.terrain.setCoarse) {
+      this.holdCoarse(true);
+      return;
+    }
     this.queueWarm(d.ax, d.az);
     // T1 hook (Z09-o/p): arrivals with ctx.streaming.early wait for the collider chunks first (see uiUpdate); air ones
     // shorter (no ground collider gates their reveal, so a long wait would only add time)
@@ -536,6 +564,17 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.warmWaitUntil = this.ctx.streaming?.early && !!this.ctx.terrain?.isReady && waitMs > 0 ? performance.now() + waitMs : -1;
     const back = this.alt > 0.5 && !this.explicitYaw && !this.opts.exact ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
     if (back > 0) this.queueWarm(d.ax - Math.sin(this.yaw) * back, d.az - Math.cos(this.yaw) * back);
+  }
+
+  /** T1 hook (Z09-q): take / release this teleport's terrain coarse hold (ref-counted in terrain: one count at most). */
+  private holdCoarse(on: boolean): void {
+    if (on === this.coarseHeld) return;
+    this.coarseHeld = on;
+    try {
+      this.ctx.terrain?.setCoarse?.(on);
+    } catch {
+      /* terrain */
+    }
   }
 
   private queueWarm(ax: number, az: number): void {
@@ -659,6 +698,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } catch {
       ok = true;
     }
+    // T1 hook (Z09-q): a ground arrival's chunk is in: exact heights again (they read the chunk now, no routing)
+    if (this.coarseHeld && this.kind !== 'plane' && this.alt <= 0.5 && ctx.terrain?.isReady?.(this.tx, this.tz, 1)) this.holdCoarse(false);
     if (this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && !this.opts.exact && !this.dest?.road && !this.road) {
       this.roadT -= dt;
       if (this.roadT <= 0) {
@@ -708,6 +749,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       // you stand at its centre in the smoke, shielded
       this.boomHere(false);
     }
+    // T1 hook (Z09-q): ground arrivals place on exact heights (the chunk's; timed out = routed now, the old warm cost);
+    // flying ones keep coarse heights through their pose (a few metres off at 500 m AGL is nothing)
+    if (this.kind !== 'plane' && this.alt <= 0.5) this.holdCoarse(false);
     const h = this.h;
     const perf = ctx.perf;
     const sp = this.sp;
@@ -751,8 +795,11 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.holdT = TP.holdS;
       this.holdSpeed = roll;
     }
+    this.holdCoarse(false);
     if (this.meteor) this.protect();
+    perf.begin(sp.reveal);
     this.reveal();
+    perf.end(sp.reveal);
   }
 
   /** Cars dropped from altitude: the vehicle's reset snaps onto the ground, so lift the chassis back up. */
@@ -871,6 +918,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   }
 
   private finish(report: string): void {
+    this.holdCoarse(false); // T1 hook (Z09-q): never leave terrain coarse (abort / error / ride paths)
     this.phase = 'idle';
     this.t = 0;
     this.block(false);

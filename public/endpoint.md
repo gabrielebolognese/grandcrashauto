@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1079 · 2026-12-17
+Endpoint version: 1080 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14145,6 +14145,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1080 · 2026-12-17:** Teleports now jump to the destination at once behind the warp, while the ground streams in, instead of waiting for it first (ground and air arrivals should reveal about a second sooner). Try: teleport random, or pick any place in the god menu Teleport tab.
 
 - **v1079 · 2026-12-17:** Petrify (F6) now turns people and herd animals to stone too, wipes the live fire inside the sphere, 'petrify me on' circles the camera around your own statue, and the size ray (sizeray grow) scales a whole statue into a monument.
 
