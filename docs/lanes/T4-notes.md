@@ -1052,7 +1052,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   neonforest `nearestRoad` (fell-onto-highway command) and bones toll gates (`corridorsInRect` per 2.2 km cell).
 
 - **E07 Lava meets the sea** — `src/features/lava/` (feature `lava`, fx order 4 = after E01, ids ['E07'],
-  `ctx.features.lava` = LavaSystem). B09 has NOT landed: contact rules applied locally (TODO(E07/B09) in LavaSystem).
+  `ctx.features.lava` = LavaSystem). Contact: local until B09 offers addLavaSurface (E07-b below).
   - `LavaSystem.ts`: ≤ 4 sources (5th freezes the oldest: slot gen bump), ≤ 12 lobes (6 / source), all ABSOLUTE.
     10 Hz lobe step: central-difference gradient (s = 10 m) of `world.groundHeightAt`, 55/45 inertia, v = k√sinθ·rate
     clamped [vFlat, vMax], width toward w0..w1 by flatness, rise > 2.5 m ahead = pond (spreads, stops after 20+ s),
@@ -1075,8 +1075,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `lava <here|crosshair|X Z> [rate] [s]`, `lava island` (TRY IT: raises an E01 island if none, become
     heli.mantis + teleport off the coast), `lava stop [last|now]`, `lava clear`, `lava status`; spawnable `lava.flow`
     (Spawn → Volcano); god items Chaos → Volcano; Codex E07; fragment E07.md.
-  - Deviations: no merge of cooled ribbons into static chunks (the ring holds ~18 km of ribbon on high; the oldest
-    rows vanish), no heat-shimmer sprites (E01 glow pool instead), no wet canopy droplets, scenario e07.mjs skipped.
+  - Deviation: scenario e07.mjs skipped.
+- **E07-b** (same folder; B09 still NOT landed when built):
+  - B09 contact: `LavaSystem.publish()` looks up `ctx.features.volcanoes.addLavaSurface?(provider, 'lava')` every 1 s
+    (duck-typed `B09LavaLike`; provider = `surfaceAt(ax, az)` → hot surface y | null, ABSOLUTE x/z; return value: a
+    remover function, else `removeLavaSurface(provider)`). Published → local `contact()` stops (B09's rules). Re-publishes
+    if `ctx.features.volcanoes` changes. When B09 lands: check its real signature against this (`lava status` →
+    `b09Contact`).
+  - `LavaChunks.ts`: cooled rows (effective age ≥ `mergeAge` 125 s, every `mergeEvery` 0.5 s, ring order = oldest
+    first) copy into static per-source chunks (key = tag gen·4+slot, same material, birth −1e6 → basalt, Uint16,
+    doubling to 8192 rows, ≤ 8 chunks: oldest evicted; a full chunk's successor duplicates the shared row → no seam).
+    Ring row owner −1 = MERGED: its ring quads zeroed (one idx upload range per pass), vertices stay until the ring
+    recycles the slot (the hot follower still draws to them). `used` counts unmerged rows only. The merge pass also
+    rebuilds the hot rows' ABSOLUTE bbox (hotAt / hotNear early-out).
+  - `LavaShimmer.ts`: ONE instanced draw (cap 20/40/64), ABSOLUTE positions in the shader (− uOrigin, `noOriginShift`),
+    birth/life on the lava clock; additive wavy streaks. Spawned from `mesh.hotNear` (rows < `shimmerAge` within
+    1.1 km of the camera, list refreshed every 0.5 s).
+  - `CanopyDrops.ts`: DOM droplets (28, Web Animations, blown outward from the centre), `fade-cine`. Plume → `rain()`
+    (speed from the plane's ground speed), shore blast < `dropsNear` m from the camera / car launch → `splash()`.
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`

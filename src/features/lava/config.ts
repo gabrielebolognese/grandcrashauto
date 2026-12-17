@@ -60,4 +60,15 @@ export const LAVA = defineFeatureConfig('lava', {
   /** E01 eruptions spawn 2–4 flank sources in their waning stage (within this many m of the camera). */
   eruptionSources: [2, 4] as [number, number],
   eruptionReach: 25000,
+  /** E07-b: rows whose effective age passed this (s, past black basalt) merge into static per-source chunks. */
+  mergeAge: 125,
+  mergeEvery: 0.5,
+  /** E07-b heat shimmer: sprites over lava younger than shimmerAge (s) within shimmerRange m of the camera. */
+  shimmerAge: 14,
+  shimmerRange: 1100,
+  shimmerEvery: 0.08,
+  shimmerCap: { low: 20, medium: 40, high: 64 },
+  /** E07-b wet canopy: droplets per second inside a steam plume; a shore blast this close to the camera splashes it (m). */
+  dropsRate: 16,
+  dropsNear: 90,
 });

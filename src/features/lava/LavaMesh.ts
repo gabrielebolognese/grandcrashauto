@@ -3,6 +3,7 @@ import { addUpdateRange } from '../../core/nogc';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
+import { LavaChunks } from './LavaChunks';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 
 /**
@@ -15,13 +16,18 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terra
  * ABSOLUTE coordinates (world + uOrigin). The mesh is a top-level scene child: core's floating origin moves it, the
  * vertices are written relative to its position. CPU copy per row (ABSOLUTE centre, flow dir, half width, birth,
  * tag, y) answers `hotAt()` for contact.
+ * E07-b: cooled rows MERGE into static per-source chunks (LavaChunks): the row's owner becomes MERGED (−1), its ring
+ * quads go, its vertices stay in the ring (the hot row that hangs on it still draws its quads to them) until the ring
+ * recycles the slot. The merge pass also rebuilds the hot rows' bounding box (cheap early-out for `hotAt`).
  */
 
 export const ACROSS = 5;
 const QUADS = ACROSS - 1;
 const IPR = QUADS * 6; // indices per row
 /** Per-row CPU record: ax, az, dx, dz, hw, birth, tag, y. */
-const RS = 8;
+export const RS = 8;
+/** Owner marker of a row whose copy lives in a basalt chunk. */
+const MERGED = -1;
 
 const VS = /* glsl */ `
 attribute vec3 aLava;
@@ -143,7 +149,7 @@ export class LavaMesh {
   /** Row linked behind this one (-1 none) / the row that hangs on it (-1 none). */
   private readonly prevOf: Int32Array;
   private readonly nextOf: Int32Array;
-  /** Owner lobe uid of each row (0 = free). */
+  /** Owner lobe uid of each row (0 = free, −1 = merged into a chunk). */
   readonly owner: Float64Array;
   /** CPU records (RS floats per row). */
   readonly rec: Float64Array;
@@ -154,6 +160,18 @@ export class LavaMesh {
   used = 0;
   readonly uLavaT = { value: 0 };
   readonly fed: THREE.Vector2[] = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  /** Static basalt chunks (one per source). */
+  readonly chunks: LavaChunks;
+  /** Rows merged so far (session). */
+  merged = 0;
+  /** Per ring row: serial of the chunk holding its merged copy (0 none) and its base vertex there. */
+  private readonly chunkSerial: Float64Array;
+  private readonly chunkBase: Int32Array;
+  /** ABSOLUTE bounding box of the live (unmerged) rows: hotAt's early-out. */
+  private bx0 = Infinity;
+  private bz0 = Infinity;
+  private bx1 = -Infinity;
+  private bz1 = -Infinity;
 
   constructor(private readonly ctx: GameContext, rows: number) {
     const cap = (this.cap = Math.max(64, rows | 0));
@@ -170,6 +188,8 @@ export class LavaMesh {
     this.nextOf = new Int32Array(cap).fill(-1);
     this.owner = new Float64Array(cap);
     this.rec = new Float64Array(cap * RS);
+    this.chunkSerial = new Float64Array(cap);
+    this.chunkBase = new Int32Array(cap);
     const G = GLOBAL_UNIFORMS;
     this.mat = new THREE.ShaderMaterial({
       name: 'lava.ribbon',
@@ -198,6 +218,7 @@ export class LavaMesh {
     m.userData.owner = 'lava';
     m.receiveShadow = false;
     m.castShadow = false;
+    this.chunks = new LavaChunks(ctx, this.mat, 8);
   }
 
   init(): void {
@@ -211,6 +232,7 @@ export class LavaMesh {
     this.head = (this.head + 1) % this.cap;
     if (this.owner[r] !== 0) this.kill(r);
     this.owner[r] = uid;
+    this.chunkSerial[r] = 0;
     this.prevOf[r] = -1;
     this.nextOf[r] = -1;
     this.used++;
@@ -230,9 +252,10 @@ export class LavaMesh {
     }
     const p = this.prevOf[r];
     if (p >= 0 && this.nextOf[p] === r) this.nextOf[p] = -1;
+    if (this.owner[r] > 0) this.used = Math.max(0, this.used - 1);
     this.owner[r] = 0;
+    this.chunkSerial[r] = 0;
     this.zeroIdx(r);
-    this.used = Math.max(0, this.used - 1);
   }
 
   private zeroIdx(r: number): void {
@@ -303,6 +326,102 @@ export class LavaMesh {
     R[k + 5] = birth;
     R[k + 6] = tag;
     R[k + 7] = ys[ACROSS >> 1];
+    if (ax - hw < this.bx0) this.bx0 = ax - hw;
+    if (ax + hw > this.bx1) this.bx1 = ax + hw;
+    if (az - hw < this.bz0) this.bz0 = az - hw;
+    if (az + hw > this.bz1) this.bz1 = az + hw;
+  }
+
+  /**
+   * Merge every row whose effective age reached `minAge` into its source's basalt chunk (ring order = oldest first,
+   * so a chain merges in one pass and every row finds the row behind it already merged). Rebuilds the hot box.
+   * Returns the rows merged.
+   */
+  mergeCooled(minAge: number, fedAge: (tag: number, age: number) => number): number {
+    const R = this.rec;
+    const now = this.uLavaT.value;
+    let n = 0, i0 = this.cap, i1 = -1;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    const cap = this.cap;
+    for (let i = 0; i < cap; i++) {
+      const r = (this.head + i) % cap;
+      if (this.owner[r] <= 0) continue;
+      const k = r * RS;
+      if (fedAge(R[k + 6], now - R[k + 5]) >= minAge) {
+        this.mergeRow(r);
+        n++;
+        if (r < i0) i0 = r;
+        if (r > i1) i1 = r;
+        continue;
+      }
+      const hw = R[k + 4];
+      if (R[k] - hw < x0) x0 = R[k] - hw;
+      if (R[k] + hw > x1) x1 = R[k] + hw;
+      if (R[k + 1] - hw < z0) z0 = R[k + 1] - hw;
+      if (R[k + 1] + hw > z1) z1 = R[k + 1] + hw;
+    }
+    this.bx0 = x0;
+    this.bz0 = z0;
+    this.bx1 = x1;
+    this.bz1 = z1;
+    if (n > 0) {
+      // the merged rows' ring quads were zeroed in place: ONE upload range for all of them
+      addUpdateRange(this.idx, i0 * IPR, (i1 - i0 + 1) * IPR);
+      this.idx.needsUpdate = true;
+      this.chunks.flush();
+      this.merged += n;
+    }
+    return n;
+  }
+
+  private mergeRow(r: number): void {
+    const P = this.pos.array as Float32Array;
+    const D = this.dat.array as Float32Array;
+    const mp = this.mesh.position;
+    const o = r * ACROSS * 3;
+    const mid = o + (ACROSS >> 1) * 3;
+    const ch = this.chunks.target(this.rec[r * RS + 6], 2, P[mid] + mp.x, 0, P[mid + 2] + mp.z);
+    // the row behind (already merged: ring order) joins it in the chunk; a full / evicted chunk gets a copy of it
+    const p = this.prevOf[r];
+    let pb = -1;
+    if (p >= 0 && this.owner[p] === MERGED && this.nextOf[p] === r) {
+      if (this.chunkSerial[p] === ch.serial) pb = this.chunkBase[p];
+      else pb = ch.pushRow(P, D, p * ACROSS * 3, mp);
+    }
+    const b = ch.pushRow(P, D, o, mp);
+    if (pb >= 0) ch.quads(pb, b);
+    this.chunkSerial[r] = ch.serial;
+    this.chunkBase[r] = b;
+    this.owner[r] = MERGED;
+    this.used = Math.max(0, this.used - 1);
+    (this.idx.array as Uint16Array).fill(0, r * IPR, r * IPR + IPR);
+  }
+
+  /**
+   * Up to `max` rows younger than `maxAge` (effective) within `range` m of the LOCAL point (x, z), written to `out`.
+   * Returns the count. (Heat shimmer candidates.)
+   */
+  hotNear(x: number, z: number, range: number, maxAge: number, fedAge: (tag: number, age: number) => number, out: Int32Array): number {
+    if (this.used === 0) return 0;
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x, az = z + off.z;
+    if (ax < this.bx0 - range || ax > this.bx1 + range || az < this.bz0 - range || az > this.bz1 + range) return 0;
+    const R = this.rec;
+    const now = this.uLavaT.value;
+    const r2 = range * range;
+    let n = 0;
+    const top = this.top;
+    const r0 = (Math.random() * top) | 0; // random start: no bias toward low ring slots when more rows qualify
+    for (let i = 0; i < top && n < out.length; i++) {
+      const r = (r0 + i) % top;
+      if (this.owner[r] <= 0) continue;
+      const k = r * RS;
+      const dx = R[k] - ax, dz = R[k + 1] - az;
+      if (dx * dx + dz * dz > r2) continue;
+      if (fedAge(R[k + 6], now - R[k + 5]) > maxAge) continue;
+      out[n++] = r;
+    }
+    return n;
   }
 
   /**
@@ -311,12 +430,13 @@ export class LavaMesh {
    */
   hotAt(ax: number, az: number, hotAge: number, spacing: number, fedAge: (tag: number, age: number) => number): number {
     if (this.used === 0) return NaN;
+    if (ax < this.bx0 - spacing || ax > this.bx1 + spacing || az < this.bz0 - spacing || az > this.bz1 + spacing) return NaN;
     const R = this.rec;
     const now = this.uLavaT.value;
     const half = spacing * 0.75;
     let best = NaN, bestAge = hotAge;
     for (let r = 0; r < this.top; r++) {
-      if (this.owner[r] === 0) continue;
+      if (this.owner[r] <= 0) continue;
       const k = r * RS;
       const rx = ax - R[k], rz = az - R[k + 1];
       const hw = R[k + 4];
@@ -337,6 +457,10 @@ export class LavaMesh {
   /** Remove every row (world restore). */
   clear(): void {
     this.owner.fill(0);
+    this.chunkSerial.fill(0);
+    this.chunks.clear();
+    this.bx0 = this.bz0 = Infinity;
+    this.bx1 = this.bz1 = -Infinity;
     this.prevOf.fill(-1);
     this.nextOf.fill(-1);
     (this.idx.array as Uint16Array).fill(0);
@@ -350,6 +474,7 @@ export class LavaMesh {
   }
 
   dispose(): void {
+    this.chunks.clear();
     this.mesh.removeFromParent();
     this.geo.dispose();
     this.mat.dispose();

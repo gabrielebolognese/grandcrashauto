@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 974 · 2026-12-17
+Endpoint version: 975 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3336,14 +3336,20 @@ water it explodes into steam and builds new land.
   per source. After the source stops, the fronts creep on ~25 s and the channel cools.
 - **Look**: fresh lava is a bright churning orange-yellow skin (blooms on High), after ~8 s black crust plates with
   glowing cracks form, after ~90 s it is cold blue-black basalt. Lobed, toed edges. A cliff makes a glowing
-  **lavafall** with spray.
+  **lavafall** with spray. **Heat shimmer** wobbles up off the fresh lava (warm wavy haze, stronger at night).
+- **Basalt stays**: cooled lava (~2 min) merges into static basalt fields, one per source, that stay for the whole
+  session (only God → World → Restore or `lava clear` removes them), so long flows never fade at their far end.
 - **Burns**: along the front D01 'lava' every 0.5 s (parked / traffic cars burn and burst, buildings catch fire from
   the base through D05, props break), trees knocked flat, wildfires lit at the edges, people flee. Your car on hot lava
   melts its tyres, drags, burns and **explodes after 3 s**; a plane touching it loses its engines.
 - **Meets water** (sea, lake, river): littoral **steam explosions** every 0.5–2 s (white plume 50–300 m, black
   spatter, 1–3 glowing bombs, a blast that rocks boats and launches a car parked on the shore 20–40 m into the air),
   the water glows and boils, steam drifts downwind. A **black delta** grows seaward ~1 m/s (new terrain, drivable).
-- **Planes in a steam plume** are thrown upward (+8 to +20 m/s gusts) and jolted, with a 1 s white-out.
+- **Planes in a steam plume** are thrown upward (+8 to +20 m/s gusts) and jolted, with a 1 s white-out, and the
+  **canopy beads with droplets** that the airflow streaks off the glass. A shore blast close to the camera splashes
+  the screen too.
+- **Contact** (car / plane on hot lava) is B09's once the volcanic lands publish their lava contact (E07 hands it its
+  hot rows; `lava status` → `b09Contact: true`); until then E07 applies the same rules itself.
 - Erupting volcanoes (E01) leak 2–4 flank flows as they calm down (waning stage).
 - God → World → Restore removes the lava and the deltas. R resets only you.
 
@@ -3352,7 +3358,8 @@ water it explodes into steam and builds new land.
 | `lava <here\|crosshair\|X Z> [rate] [seconds]` | a source at you / the crosshair / an ABSOLUTE point (`lava 1200 -5400 2 120`) |
 | `lava island` | the nearest volcanic island (raised in the nearest sea if none within 40 km): a rate-2 source 600 m uphill of the shore facing you, and you hover 250 m up in a helicopter 900 m off that coast |
 | `lava stop [last\|now]` | stop every source (or the newest; `now` freezes them at once) |
-| `lava status` | `{sources, lobes, frontKm, steamBlasts, newLandM2, entries, rows, fronts:[{ax, az, y, state, v, w}]}` |
+| `lava status` | `{sources, lobes, frontKm, steamBlasts, newLandM2, entries, rows, basaltRows, chunks, b09Contact, fronts:[{ax, az, y, state, v, w}]}` |
+| `lava clear` | remove every flow and basalt field (deltas stay until a world restore) |
 
 `gca.json().features.lava` = the same status. Events: `lavaFront {position, state: flowing|water|stopped}`,
 `steamBlast {position, size}`. God menu: Tab → Chaos → Volcano → Lava flow at the crosshair / Lava meets the sea /
@@ -3360,7 +3367,8 @@ Stop; Spawn → Volcano → Lava flow (U repeats).
 
 **Scene · lava meets the sea.** `lava island; wait 5; cam director; wait 60` — the front runs down the island's flank
 and reaches the sea after ~1 min; steam explosions pop along the shore and the black delta grows. At night
-(`time 22:00`) the river glows. **Lava through the streets:** stand on a hill above a town, `lava crosshair 3 180`.
+(`time 22:00`) the river glows. **Through the plume:** `lava island; wait 60; become plane.jet` then fly low through the
+white column over the delta: the jet is kicked upward, the screen whites out and droplets streak off the canopy. **Lava through the streets:** stand on a hill above a town, `lava crosshair 3 180`.
 
 ### E08 · Apocalypse button
 
@@ -12752,6 +12760,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v975 · 2026-12-17:** Cooled lava now stays as black basalt fields for the whole session, heat shimmer wobbles above fresh lava, and flying through a lava steam plume beads your canopy with droplets. Try: god menu → Chaos → Volcano → Lava meets the sea (or 'lava island').
 
 - **v974 · 2026-12-17:** On bioluminescent seas at night, lightning striking the water now throws an 80 m ring of light, and gunfire or blasts hitting the water leave glowing stamps. Try: night; biolum on; then shoot the sea or wait for a storm.
 

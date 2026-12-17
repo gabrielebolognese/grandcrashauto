@@ -100,7 +100,7 @@ function lavaIsland(ctx: GameContext, S: LavaSystem): string {
 
 export const LAVA_DOC =
   'lava <here|crosshair|<X> <Z>> [rate 0.3..3] [seconds 10..300] · lava island (a rate-2 flow on a volcanic island, you hover off its coast) · ' +
-  'lava stop [all] · lava status → {sources, lobes, frontKm, steamBlasts, newLandM2}';
+  'lava stop [last|now] · lava clear · lava status → {sources, lobes, frontKm, steamBlasts, newLandM2, basaltRows, chunks, b09Contact}';
 
 function lavaCommand(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -205,7 +205,7 @@ registerCodex({
   category: 'Disasters',
   feature: 'lava',
   controls: {
-    pc: 'Tab → Spawn → Volcano → Lava flow, aim and place it at the crosshair (U places another). It runs downhill, crusts black with glowing cracks, burns trees, cars and buildings; at the water it explodes into steam and builds new black land you can drive onto. Tab → Chaos → Volcano → "Lava meets the sea" sets up a volcanic island and hovers you off its coast. Erupting volcanoes leak lava flows on their own as they calm down.',
+    pc: 'Tab → Spawn → Volcano → Lava flow, aim and place it at the crosshair (U places another). It runs downhill, crusts black with glowing cracks, burns trees, cars and buildings; at the water it explodes into steam and builds new black land you can drive onto. Tab → Chaos → Volcano → "Lava meets the sea" sets up a volcanic island and hovers you off its coast. Erupting volcanoes leak lava flows on their own as they calm down. Fly a plane through a steam plume: it kicks you upward and beads the canopy with droplets. Cooled lava stays as black basalt fields.',
     pad: 'GOD → Spawn → Volcano → Lava flow, FIRE places it at the crosshair; AGAIN repeats. GOD → Chaos → Volcano → Lava meets the sea.',
     phone: '☰ GOD → Spawn → Volcano → Lava flow (screen centre); the ↻ AGAIN chip places another. ☰ GOD → Chaos → Volcano → Lava meets the sea.',
   },

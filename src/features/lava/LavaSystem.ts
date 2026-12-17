@@ -5,7 +5,9 @@ import type { FeatureSystem } from '../../game/features';
 import type { WaterInfo } from '../../terrain/gen/water';
 import type { EruptionSystem } from '../eruption/Eruption';
 import { LAVA } from './config';
-import { ACROSS, LavaMesh } from './LavaMesh';
+import { CanopyDrops } from './CanopyDrops';
+import { ACROSS, LavaMesh, RS } from './LavaMesh';
+import { LavaShimmer } from './LavaShimmer';
 
 /**
  * E07 · Lava meets the sea (T4). Sources pour lava fronts ("lobes") down the steepest descent of the live terrain
@@ -18,9 +20,21 @@ import { ACROSS, LavaMesh } from './LavaMesh';
  * land). Planes inside a plume are thrown up and jolted, with a whiteout.
  *
  * Coordinates: sources, lobes and entries are ABSOLUTE (no origin bookkeeping); the ribbon is a top-level scene child
- * moved by core; the steam puffs are E01's AshPuffs (LOCAL, E01 shifts them). B09 has not landed: the contact rules
- * are applied here (TODO(E07/B09): publish the hot rows through `volcanoes.addLavaSurface?` once B09 exists).
+ * moved by core; the steam puffs are E01's AshPuffs (LOCAL, E01 shifts them).
+ *
+ * E07-b: contact. The hot rows are PUBLISHED to B09's lava contact through `ctx.features.volcanoes.addLavaSurface?
+ * (provider, owner)` as soon as B09 offers it (looked up every second, duck-typed: B09 had not landed when this was
+ * written); from then on B09's rules apply everywhere and the local contact below stops. Without B09 the same numbers
+ * are applied here. Cooled rows merge into static basalt chunks (LavaChunks), heat shimmer sprites rise off fresh
+ * lava (LavaShimmer), steam plumes and shore blasts bead your canopy / windscreen with droplets (CanopyDrops).
  */
+
+/** B09's lava contact (duck-typed). provider(ax, az) → lava surface y at an ABSOLUTE point, or null. */
+type LavaSurfaceProvider = (ax: number, az: number) => number | null;
+interface B09LavaLike {
+  addLavaSurface?: (provider: LavaSurfaceProvider, owner?: string) => unknown;
+  removeLavaSurface?: (provider: LavaSurfaceProvider) => void;
+}
 
 export interface LavaSource {
   on: boolean;
@@ -120,6 +134,11 @@ export interface LavaStatus {
   newLandM2: number;
   entries: number;
   rows: number;
+  /** E07-b: rows merged into static basalt chunks (one per source) and the chunk count. */
+  basaltRows: number;
+  chunks: number;
+  /** E07-b: the hot rows are published to B09's lava contact (true) or the local contact runs (false). */
+  b09Contact: boolean;
 }
 
 export class LavaSystem implements FeatureSystem {
@@ -143,6 +162,24 @@ export class LavaSystem implements FeatureSystem {
   private whiteT = 0;
   private offs: (() => void)[] = [];
   private perfId = -1;
+  shimmer: LavaShimmer | null = null;
+  private readonly drops = new CanopyDrops();
+  /** B09 publication: the remover (null = not published) and the volcanoes object it went to. */
+  private unpublish: (() => void) | null = null;
+  private pubTarget: unknown = null;
+  private b09T = 0;
+  private mergeT = 0;
+  private shimT = 0;
+  private nearT = 0;
+  private nNear = 0;
+  private readonly near = new Int32Array(96);
+  /** The provider B09 calls: hot lava surface y (LOCAL y = absolute y) at an ABSOLUTE point, or null. */
+  readonly surfaceAt: LavaSurfaceProvider = (ax, az) => {
+    const M = this.mesh;
+    if (!M) return null;
+    const y = M.hotAt(ax, az, LAVA.hotAge, LAVA.rowSpacing, this.fedAge);
+    return y === y ? y : null;
+  };
 
   constructor(readonly ctx: GameContext) {
     for (let i = 0; i < 16; i++) {
@@ -172,6 +209,10 @@ export class LavaSystem implements FeatureSystem {
     const rows = ctx.quality.isMobile ? LAVA.rows.low : LAVA.rows[l === 'low' ? 'low' : l === 'medium' ? 'medium' : 'high'];
     this.mesh = new LavaMesh(ctx, rows);
     this.mesh.init();
+    const sc = LAVA.shimmerCap;
+    this.shimmer = new LavaShimmer(ctx, ctx.quality.isMobile || l === 'low' ? sc.low : l === 'medium' ? sc.medium : sc.high, this.mesh.uLavaT);
+    this.shimmer.init();
+    this.drops.init();
     this.perfId = ctx.perf?.id?.('lava.sim') ?? -1;
     const ev = ctx.events;
     this.offs.push(
@@ -251,6 +292,9 @@ export class LavaSystem implements FeatureSystem {
       newLandM2: Math.round(this.stats.newLandM2),
       entries,
       rows: this.mesh?.used ?? 0,
+      basaltRows: this.mesh?.chunks.rows() ?? 0,
+      chunks: this.mesh?.chunks.list.length ?? 0,
+      b09Contact: !!this.unpublish,
     };
   }
 
@@ -274,6 +318,9 @@ export class LavaSystem implements FeatureSystem {
     for (const e of this.entries) e.on = false;
     for (let i = 0; i < 4; i++) this.mesh?.fed[i].set(0, -1);
     this.mesh?.clear();
+    this.shimmer?.clear();
+    this.drops.clear();
+    this.nNear = 0;
     this.mods = 0;
     this.carHeat = 0;
     this.stats.steamBlasts = 0;
@@ -658,6 +705,7 @@ export class LavaSystem implements FeatureSystem {
     }
     if (camD < 2500) ctx.fx.flash?.(lx, y + 4, lz, 1.2, 4, 90);
     if (camD < 800) ctx.cameraRig.shake(clamp(0.5 - camD / 2000, 0.05, 0.45), 0.5);
+    if (camD < LAVA.dropsNear) this.drops.splash(Math.round(8 + 10 * (1 - camD / LAVA.dropsNear)), 0.3);
     this.launchNear(lx, y, lz);
   }
 
@@ -677,6 +725,7 @@ export class LavaSystem implements FeatureSystem {
     b.applyImpulse({ x: ((c.x - lx) / d) * m * 6, y: m * dv, z: ((c.z - lz) / d) * m * 6 }, true);
     b.applyTorqueImpulse({ x: rr(-1, 1) * m * 1.5, y: rr(-1, 1) * m, z: rr(-1, 1) * m * 1.5 }, true);
     ctx.events.emit('toast', { text: '♨️ STEAM EXPLOSION!', ms: 1600 });
+    this.drops.splash(18, 0.35);
     ctx.game.slowMo(0.35, 1.2);
   }
 
@@ -753,7 +802,7 @@ export class LavaSystem implements FeatureSystem {
     }
   }
 
-  // ─────────────────────────────── contact (TODO(E07/B09): B09's lava contact) ───────────────────────────────
+  // ─────────────── contact (local: only while the rows are NOT published to B09, see publish()) ───────────────
 
   private contact(dt: number): void {
     const ctx = this.ctx;
@@ -837,8 +886,14 @@ export class LavaSystem implements FeatureSystem {
       body.applyTorqueImpulse({ x: rr(-1, 1) * I * LAVA.jolt, y: 0, z: rr(-1, 1) * I * LAVA.jolt }, true);
       ctx.cameraRig.shake(0.25, 0.3);
     }
-    if (this.whiteT <= 0) ctx.events.emit('toast', { text: '♨️ Steam plume!', ms: 1000 });
+    if (this.whiteT <= 0) {
+      ctx.events.emit('toast', { text: '♨️ Steam plume!', ms: 1000 });
+      this.drops.splash(12, 0.8);
+    }
     this.whiteT = LAVA.whiteout;
+    // the canopy beads up and the airflow streaks it off (faster planes, faster streaks)
+    const sp = Math.sqrt(lv.x * lv.x + lv.z * lv.z);
+    this.drops.rain(dt, LAVA.dropsRate, clamp(sp / 120, 0.2, 1));
   }
 
   // ─────────────────────────────── E01 ───────────────────────────────
@@ -896,12 +951,75 @@ export class LavaSystem implements FeatureSystem {
       if (steps === 3) this.acc = 0;
       for (const L of this.lobes) if (L.on) this.frontEffects(L, dt);
       for (const e of this.entries) if (e.on) this.stepEntry(e, dt);
-      this.contact(dt);
+      this.publish(dt);
+      // B09 owns the contact rules once our rows are published (TODO(E07/B09) done: drop-in when B09 lands)
+      if (!this.unpublish) this.contact(dt);
       this.plumes(dt);
+      this.mergeT -= dt;
+      if (this.mergeT <= 0) {
+        this.mergeT = LAVA.mergeEvery;
+        M.mergeCooled(LAVA.mergeAge, this.fedAge);
+      }
+      this.shimmerStep(dt);
     } catch (err) {
       reportError('[lava] update failed', err);
     }
     if (this.perfId >= 0) perf?.end?.(this.perfId);
+  }
+
+  // ─────────────────────────────── E07-b ───────────────────────────────
+
+  /** Publish the hot rows to B09's lava contact once it exists (checked every second; re-done if B09 reloads). */
+  private publish(dt: number): void {
+    this.b09T -= dt;
+    if (this.b09T > 0) return;
+    this.b09T = 1;
+    const v = (this.ctx.features as unknown as { volcanoes?: B09LavaLike }).volcanoes ?? null;
+    if (this.unpublish) {
+      if (v === this.pubTarget) return;
+      this.unpublish = null; // B09 went away (or was replaced): local contact until it is back
+      this.pubTarget = null;
+    }
+    if (!v || typeof v.addLavaSurface !== 'function') return;
+    try {
+      const r = v.addLavaSurface(this.surfaceAt, 'lava');
+      this.unpublish = typeof r === 'function' ? (r as () => void) : () => v.removeLavaSurface?.(this.surfaceAt);
+      this.pubTarget = v;
+      this.carHeat = 0;
+    } catch (err) {
+      reportError('[lava] volcanoes.addLavaSurface threw', err);
+    }
+  }
+
+  /** Heat shimmer: sprites rise off the fresh lava near the camera. */
+  private shimmerStep(dt: number): void {
+    const S = this.shimmer, M = this.mesh;
+    if (!S || !M) return;
+    S.update();
+    if (dt <= 0) return;
+    const cam = this.ctx.engine.camera.position;
+    this.nearT -= dt;
+    if (this.nearT <= 0) {
+      this.nearT = 0.5;
+      this.nNear = M.hotNear(cam.x, cam.z, LAVA.shimmerRange, LAVA.shimmerAge, this.fedAge, this.near);
+    }
+    if (this.nNear === 0) return;
+    this.shimT -= dt;
+    if (this.shimT > 0) return;
+    const lowQ = this.ctx.quality.isMobile || this.ctx.quality.level === 'low';
+    this.shimT = LAVA.shimmerEvery * (lowQ ? 2 : 1);
+    const n = this.ctx.quality.level === 'high' && !this.ctx.quality.isMobile ? 2 : 1;
+    const R = M.rec;
+    for (let i = 0; i < n; i++) {
+      const r = this.near[(Math.random() * this.nNear) | 0];
+      if (M.owner[r] <= 0) continue;
+      const k = r * RS;
+      const hw = R[k + 4];
+      const s = rr(-0.65, 0.65);
+      const ax = R[k] - R[k + 3] * s * hw + rr(-3, 3), az = R[k + 1] + R[k + 2] * s * hw + rr(-3, 3);
+      const sz = clamp(hw / 30, 0.6, 1.6);
+      S.spawn(ax, R[k + 7] - 0.4, az, rr(5, 11) * sz, rr(10, 22) * sz, rr(1.6, 3));
+    }
   }
 
   uiUpdate(realDt: number): void {
@@ -919,6 +1037,15 @@ export class LavaSystem implements FeatureSystem {
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
+    try {
+      this.unpublish?.();
+    } catch {
+      /* B09 gone */
+    }
+    this.unpublish = null;
+    this.shimmer?.dispose();
+    this.shimmer = null;
+    this.drops.dispose();
     this.mesh?.dispose();
     this.mesh = null;
     this.white?.remove();
