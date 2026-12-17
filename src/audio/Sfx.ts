@@ -3483,4 +3483,89 @@ export class Sfx {
     v.end = t + 3600;
     return { h, f: bp.frequency, g: g.gain };
   }
+
+  // ─────────────── T8-N09 Thousand-Way (the sky record) ───────────────
+  /** T8-N09 · a held loop at pos: 'drone' = the jump ships' props (brown rumble + two beating saws), 'wind' = the
+   *  freefall roar (pink noise band). Drive g (gain) / f (filter) / r (rate) yourself; stop via h.stop(). */
+  skyHeld(kind: 'drone' | 'wind', pos: Vec3Like): { h: Held; f: AudioParam; g: AudioParam; r: AudioParam | null } | null {
+    const drone = kind === 'drone';
+    const h = this.holdVoice('sfx', 4, pos, { send: drone ? 0.25 : 0.1, ref: drone ? 160 : 60, maxDist: drone ? 9000 : 4000 });
+    if (!h) return null;
+    const buf = drone ? this.bank.brown : this.bank.pink;
+    if (!buf) {
+      h.stop(0);
+      return null;
+    }
+    this.count(`sky.${kind}`);
+    const ac = this.ac;
+    const v = h.v;
+    const t = this.now;
+    const f = v.add(ac.createBiquadFilter());
+    f.type = drone ? 'lowpass' : 'bandpass';
+    f.frequency.value = drone ? 260 : 900;
+    f.Q.value = drone ? 0.8 : 0.6;
+    const g = v.add(ac.createGain());
+    g.gain.value = 0;
+    f.connect(g);
+    g.connect(v.out);
+    const s = ac.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.connect(f);
+    v.src(s, t, t + 3600);
+    let r: AudioParam | null = null;
+    if (drone) {
+      // prop blades: two detuned saws through the same lowpass (a slow beat = several ships)
+      for (const hz of [92, 95.5]) {
+        const o = ac.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = hz;
+        const og = v.add(ac.createGain());
+        og.gain.value = 0.18;
+        o.connect(og);
+        og.connect(f);
+        v.src(o, t, t + 3600);
+        r ??= o.frequency;
+      }
+    }
+    v.end = t + 3600;
+    return { h, f: f.frequency, g: g.gain, r };
+  }
+
+  /** T8-N09 one-shots: 'whoop' (hundreds of jumpers cheering out the doors), 'shutter' (the camera plane's big
+   *  mechanical shutter), 'flutter' (a canopy wrap: fabric flogging), 'rip' (links tearing / the jet punching through). */
+  skyRecordFx(kind: 'whoop' | 'shutter' | 'flutter' | 'rip', pos: Vec3Like, k: number, delay = 0): void {
+    const far = kind === 'whoop' || kind === 'rip';
+    const v = this.voice('sfx', far ? 7 : 6, pos, { send: 0.25, ref: far ? 60 : 20, maxDist: far ? 5000 : 1500 });
+    if (!v) return;
+    this.count(`sky.${kind}`);
+    const t = this.now + 0.004 + delay;
+    const d = v.out;
+    const a = clamp(0.35 + 0.65 * k, 0.2, 1.3);
+    switch (kind) {
+      case 'whoop':
+        // a crowd of voices sliding up: layered formant-ish noise bands + rising sines
+        for (let i = 0; i < 6; i++) {
+          const dt = i * 0.05 + Math.random() * 0.08;
+          this.noise(v, d, t + dt, 'pink', 'bandpass', 700 + 250 * i, 1300 + 350 * i, 3.5, a * 0.16, 0.05, 0.5, 0.25);
+          this.osc(v, d, t + dt, 'triangle', 320 + 60 * i + Math.random() * 40, 620 + 90 * i, 0.5, a * 0.035, 0.04, 0.35, 0.2);
+        }
+        break;
+      case 'shutter':
+        this.noise(v, d, t, 'white', 'highpass', 3200, 3000, 0.8, a * 0.8, 0.0005, 0.018);
+        this.thump(v, d, t + 0.004, a * 0.4, 420, 160, 0.03);
+        this.noise(v, d, t + 0.075, 'white', 'bandpass', 2400, 1900, 1.2, a * 0.6, 0.0008, 0.03);
+        this.thump(v, d, t + 0.08, a * 0.3, 300, 120, 0.04);
+        break;
+      case 'flutter':
+        for (let i = 0; i < 7; i++) this.noise(v, d, t + i * (0.05 + 0.03 * Math.random()), 'white', 'bandpass', 1100 + 600 * Math.random(), 600, 1.4, a * (0.55 - i * 0.06), 0.002, 0.045);
+        this.noise(v, d, t, 'pink', 'bandpass', 500, 260, 1.3, a * 0.3, 0.03, 0.7, 0.2);
+        break;
+      case 'rip':
+        this.noise(v, d, t, 'white', 'bandpass', 1800, 700, 0.9, a * 0.7, 0.003, 0.25, 0.1);
+        this.noise(v, d, t, 'brown', 'lowpass', 600, 150, 0.7, a * 0.8, 0.01, 0.6);
+        this.thump(v, d, t, a * 0.7, 90, 34, 0.25);
+        break;
+    }
+  }
 }

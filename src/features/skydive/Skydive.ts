@@ -101,6 +101,11 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
   private label = '';
   private fallTop = 0;
   touchDive = false;
+  /** T8-N09 dock seam: while set (and in freefall), the body follows this LOCAL pose (a formation slot): pose locked,
+   *  camera wide. The owner rewrites pos / vel every frame and clears it (null) to let go. */
+  docked: { pos: THREE.Vector3; vel: THREE.Vector3; yaw: number } | null = null;
+  /** T8-N09: asked first by interact() (F while falling): true = handled (e.g. DOCK into a free formation slot). */
+  dockHook: (() => boolean) | null = null;
   private loose: Loose[] = [];
   private kit: CanopyKit | null = null;
   private formation: Formation | null = null;
@@ -268,6 +273,7 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
 
   /** F while falling: a plane again right here, along your flight path, above its stall speed. */
   interact(): boolean {
+    if (this.dockHook?.()) return true; // T8-N09: dock into the record's free slot first
     return this.becomePlane();
   }
 
@@ -432,6 +438,21 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
     else this.lookIdle += dt;
     const g = CONFIG.planes.gravity || 9.81;
     const rho = this.rho(wp.y); // Y never shifts (floating origin is X/Z)
+    const D = this.docked;
+    if (D && this.phase === 'freefall') {
+      // T8-N09: docked into a formation slot: hands gripped, the picture carries you
+      wp.lerp(D.pos, Math.min(1, dt * 8));
+      wv.copy(D.vel);
+      this.speed = wv.length();
+      this.glide = 0;
+      this.agl = wp.y - (w.surfaceY?.(wp.x, wp.z) ?? 0);
+      this.diveK = approach(this.diveK, 0, dt * 2);
+      this.bodyYaw = dampAngle(this.bodyYaw, D.yaw, 5, dt);
+      this.bodyPitch = approach(this.bodyPitch, 0, dt * 2);
+      this.bodyRoll = approach(this.bodyRoll, 0, dt * 2);
+      this.prox = approach(this.prox, 0, dt * 2);
+      return true;
+    }
     if (this.phase === 'freefall') this.freefall(dt, wv, moveX, moveY, dive, g, rho, w.lookYaw ?? 0);
     else if (this.phase === 'wingsuit') this.wingsuit(dt, wv, moveX, moveY, g, rho);
     else this.canopy(dt, wp, wv, moveX, moveY, flareIn, g);
@@ -804,6 +825,7 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
       } else {
         _tgt.set(wp.x, wp.y + HIP + 0.2, wp.z);
         dist = this.phase === 'wingsuit' ? C.wingsuit : C.freefall + 0.6 * this.diveK;
+        if (this.docked && this.phase === 'freefall') dist *= 4.5; // T8-N09: docked = pull back to show the picture
       }
       _eye.copy(_tgt).addScaledVector(_dir, -dist);
       if (this.phase !== 'canopy') _eye.y += 0.9;

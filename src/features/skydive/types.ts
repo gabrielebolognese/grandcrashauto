@@ -22,6 +22,10 @@ export interface SkydiveApi {
   readonly canopies?: CanopyKit | null;
   /** C08 ejection: out of the plane (it flies on, empty), falling from pos at vel (LOCAL). */
   ejectTo?(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): boolean;
+  /** T8-N09 dock seam: while set (freefall), the body follows this LOCAL pose (rewrite it every frame, null = let go). */
+  docked?: { pos: THREE.Vector3; vel: THREE.Vector3; yaw: number } | null;
+  /** T8-N09: asked first by interact() (F while falling); true = handled. */
+  dockHook?: (() => boolean) | null;
 }
 
 declare module '../../core/events' {

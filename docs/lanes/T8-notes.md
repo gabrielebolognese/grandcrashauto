@@ -1262,6 +1262,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   and static crowd members are not pickable (personRay covers NPCs + C03 only); far giants still LOD to boxes at
   lod1/2 × giant.
 
+- **T8-N09 Thousand-Way** (2026-12-17). `src/features/skyrecord/` (feature 'skyrecord', slot postVehicle; the system IS
+  `ctx.features.skyrecord` (Game overwrites ctx.features[name] with the returned system: put API methods on the class);
+  config `CONFIG.features.skyrecord` = SR).
+  - `SkyRecord.ts`: jumpers = SoA (LOCAL FEET positions; lying bodies pivot about the hip via C07 bodyMatrix), states
+    Aboard / Free / Docked / Tumble / Ragdoll / Track / Canopy / Wrapped / Landed / Gone. Centre = a virtual belly-flyer
+    exited at t0 (v = B tanh(g t / B)), turns 4°/s; Free = critically damped horizontal (stiff, track cap, exit decel
+    max(accel, rel/exitTau)) + vertical rate matching (dive ≤ 80); dock < 1.3 m & < 2.5 m/s. Ships' sectors → each ship
+    builds its own arm (jumper index = ship-contiguous, radius order = exit order). Links = CSR graph (shapes.ts
+    buildLinks); hits break links, BFS ripple queue (FIFO, 0.12 s/hop), ≥ 2 broken = track + pull early. Hitters = player
+    (handoff, rel speed > 14) + sky planes near (not our ships unless down); wake = Trails.wake (shader swirl).
+    Phases inbound → exit → build → complete (photo) → second (+8 s) → breakoff (1.5 km or broken + 6 s) → canopy → done →
+    end. Canopy glide SoA (homing spiral to the drop zone), wraps via 12 m grid, cut-away at 300 m (loose canopies =
+    32 ring slots), landing: 1 ray per jumper < 90 m AGL (≤ 4 / frame) = roofs + car roofs (ride the body 25 s), water
+    (isDeepWater: swim + splash). Player join = skydive.ejectTo at the ramp + `skydive.docked` held to the ramp until its
+    turn; DOCK = skydive.dockHook (F through C07 interact) / context button.
+  - `Jumpers.ts` (3 LOD InstancedMeshes hero/mid/stick on the shared C01 skin, same npc material keys = no compile),
+    `Trails.ts` (ONE ribbon mesh: per-segment 4 verts, tip segment reads a head DataTexture (row 0 pos+state, row 1
+    colour); flares/LEDs = ONE Points mesh on the same texture), `Canopies.ts` (compacted 2-LOD instancing: C07 geometry
+    near < 260 m, 72-tri low-poly far, per-frame colours; lines for the nearest 24), `Ships.ts` (skyTraffic.adopt +
+    control(kinematicStep), ramp door child of the visual), `Photo.ts` (engine.render wrapper: copyFramebufferToTexture
+    once → ortho overlay card, holdTimeScale 0 for holdS), `shapes.ts` (snowflake / mandala / heart / star / ring /
+    word with an original 5×7 A–Z0–9 font).
+  - Seams: C07 `skydive.docked` / `dockHook` (Skydive.ts fall + camera ×4.5 + interact), `buildCanopyGeometry` /
+    `makeCanopyMaterial` exported from skydive/Canopy.ts. Audio `cineSkyRecord` (SkyRecordSounds + Sfx `skyHeld` /
+    `skyRecordFx`).
+  - Not seen on screen (build rule): tune live in ?debug `skyrecord.*`. If the ramp door sits wrong, Ships.addDoor /
+    ramp offsets; if docked bodies face outward, flip the docked yaw (atan2(-rx, -rz)). DEVIATIONS: no hand-IK grips for
+    the 24 nearest (all instanced), no C08 seat ride (car roofs follow the body), no H05 carry, no photo gallery (G15
+    has none).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

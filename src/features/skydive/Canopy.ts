@@ -38,6 +38,11 @@ function point(u: number, xc: number, top: boolean, bulge: number, span: number,
   return out.set((R + y) * Math.sin(th), (R + y) * Math.cos(th) - R, chord * (0.5 - xc));
 }
 
+/** T8-N09: exported so the record's big instanced canopy field shares the look (and the 'sky-canopy-v1' program). */
+export function buildCanopyGeometry(span: number, chord: number): THREE.BufferGeometry {
+  return buildGeometry(span, chord);
+}
+
 function buildGeometry(span: number, chord: number): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
@@ -87,6 +92,11 @@ function buildGeometry(span: number, chord: number): THREE.BufferGeometry {
   g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
+}
+
+/** T8-N09: a fresh canopy material (same program key as the kit's). */
+export function makeCanopyMaterial(): THREE.MeshStandardMaterial {
+  return makeMaterial();
 }
 
 function makeMaterial(): THREE.MeshStandardMaterial {

@@ -10,6 +10,7 @@ import type { CircusSounds } from './CircusSounds';
 import type { ParadeSounds } from './ParadeSounds';
 import type { ExodusSounds } from './ExodusSounds';
 import type { GroundSounds } from './GroundSounds';
+import type { SkyRecordSounds } from './SkyRecordSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
 import type { TrafficSounds } from './TrafficSounds';
@@ -53,6 +54,8 @@ declare module '../../game/contracts' {
     readonly cineExodus?: ExodusSounds | null;
     /** T8-N04 (T8): Groundbreaker: the earth tearing, the held slab's groan, the throw whoosh, the landing crunch. Null until audio starts. */
     readonly cineGround?: GroundSounds | null;
+    /** T8-N09 (T8): Thousand-Way, the sky record (drone, wind bed, whoop, bloom snaps, shutter, cheers). Null until audio starts. */
+    readonly cineSkyRecord?: SkyRecordSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
     readonly cineMix?: CineMix | null;
   }
@@ -202,6 +205,7 @@ export function registerCineSound(): void {
   registerAgentState('audio.fire', (ctx) => ctx.audio.cineFire?.state() ?? null);
   registerAgentState('audio.ice', (ctx) => ctx.audio.cineIce?.state() ?? null);
   registerAgentState('audio.fireworks', (ctx) => ctx.audio.cineFireworks?.state() ?? null);
+  registerAgentState('audio.skyrecord', (ctx) => ctx.audio.cineSkyRecord?.state() ?? null);
   registerAgentState('cinesound', (ctx) => ctx.audio.cineMix?.state() ?? { on: ctx.settings.values.cineMix !== false, pending: 0, duck: 0, stretch: 1, started: false });
   registerAgentCommand(
     'mix',

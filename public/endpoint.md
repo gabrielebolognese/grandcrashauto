@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1012 · 2026-12-17
+Endpoint version: 1013 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10483,6 +10483,51 @@ giant at downtown in 14; wait 16` — the last stand, then the impact.
 Scene 3 (30 s): `exodus city; wait 50; teleport downtown; become foot; wait 10` — the emptied streets, papers blowing;
 then `kaiju` and the stragglers bolt away from it as it wades in.
 
+### T8-N09 · Thousand-Way (the world-record skydive)
+
+Six jump ships (real sky-traffic airliners, phones 3) fly over the spot in a wide V at **4,500 m above the ground**,
+ramp doors swing open and **400 skydivers** (medium 200, phones / low 100) pour out in six streams of coloured smoke,
+one pastel suit colour per ship. They swim into place: late jumpers dive head-down to catch up, everyone tracks to
+their slot, matches the fall rate and **grips hands**. The picture builds arm by arm (each ship builds its own sector)
+and slowly turns at 4°/s: a **snowflake**, a spinning **mandala**, a **heart**, a **star**, a **ring**, or a **word**
+(your customizer name, else "GCA"). At completion the **sky photograph** freezes the screen for one beat: a printed
+photo with a paper border, "WORLD RECORD · 400-WAY", the date and altitude, vignette, grain and a white-flash shutter,
+then it drops away and time runs again. 8 s later the record takes a **second point** (snowflake → mandala, mandala →
+ring): half the grips let go, everyone re-slots, it breathes. At **1,500 m** the **breakoff**: a starburst of smoke as
+everyone tracks out, then **the canopies bloom** in a ripple from the outside in, hundreds of striped parachutes
+spiralling down onto a pastel drop-zone cross, roofs, streets, the lake and car roofs (they ride along), a festive crowd
+cheering the landings; landed jumpers run out, wave / cheer and leave after 30 s.
+
+Break it: any **jet, plane, car, hero, skydiver** moving fast through the picture knocks jumpers out (C03 ragdolls,
+the rest tumble in flail), their links break and a **ripple** runs through the grips (0.12 s per hop): neighbours jolt,
+jumpers who lose two grips track away and pull early; the hole stays and the rest keeps falling around it. A fast jet
+pass = slow motion, a rip, and its **wake vortex twists the smoke trails**. Blasts scatter the picture radially. Fly
+through the **canopy field**: canopies wrap your wings (they ride along 3 s, then tear off fluttering). Canopies that
+touch **wrap** together and spiral down at 20 m/s until both cut away at 300 m and the cream reserves open. Shoot a
+jump ship down: its jumpers bail out at once, tumbling. **Night** (or `night`): LED suits glow, every ankle burns a
+flare, the smoke turns to ember streaks.
+
+**Join it**: `skyrecord join` puts you in the last ship's ramp door; you exit with its stream, your slot **glows**;
+fly to it (WASD, Shift dives) and press **F / INTERACT / DOCK** within 6 m: you're docked into the ring, the camera
+pulls back. At breakoff you're free: track away and pull (G / CHUTE).
+
+Commands:
+- `skyrecord [n] [snowflake|mandala|heart|star|ring|word TEXT] [night] [over <place>]` — e.g. `skyrecord 400 snowflake`,
+  `skyrecord heart over downtown`, `skyrecord 200 word HELLO night`. Default: 400 (tier), snowflake, 350 m ahead of you.
+  Green light ~15 s after the command, formation complete ~40–50 s after, breakoff at 1,500 m (~70 s).
+- `skyrecord join` · `skyrecord dock` · `skyrecord breakoff` (bloom now) · `skyrecord photo` (freeze-frame now) ·
+  `skyrecord end` · `skyrecord stats` (JSON: phase, agl, docked, hits, ragdolls, canopies, wrapped, landed…).
+- Targets: `fly to skyrecord` / `target formation` home on the falling formation (moving target, aim height = the
+  formation's altitude); `director watch skyrecord`.
+- State: `gca.json().features.skyrecord`; sounds `audio.skyrecord`.
+
+Filmable scenes:
+- (40 s) `day; teleport downtown; skyrecord 400 snowflake; cam director; wait 50` — the ships, the exit, smoke streams,
+  the assembly, the photo, the second point.
+- (20 s) `skyrecord 400 heart; wait 35; become plane.wraith; fly to skyrecord; slowmo on; wait 12` — the jet through
+  the heart: slow-mo hole, ragdolls, twisted smoke.
+- (25 s) `skyrecord 400 mandala; wait 60; skyrecord breakoff; wait 20` — the starburst and the bloom.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -13215,6 +13260,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1013 · 2026-12-17:** Tab ▸ Spawn ▸ Wild ▸ Sky record: six jump ships drop 400 skydivers in coloured smoke who build a snowflake / heart / mandala / your name over the city, a sky photograph freezes the moment, then 400 canopies bloom. Fly a jet through it, or 'Join the record' and press F to dock into the glowing slot (command: skyrecord 400 heart).
 
 - **v1012 · 2026-12-17:** Earthquakes (M 4–9: shaking cars, falling lamp posts, collapsing buildings, a fault crack with geysers and gas blasts, aftershocks) and sinkholes that swallow the street. Try Tab → Chaos → Earthquakes & sinkholes, or the commands quake 8 here / sinkhole big ahead 80.
 

@@ -22,6 +22,7 @@ import { ParadeSounds } from './cine/ParadeSounds';
 import { FestivalSounds } from './cine/FestivalSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
 import { GroundSounds } from './cine/GroundSounds';
+import { SkyRecordSounds } from './cine/SkyRecordSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -128,6 +129,8 @@ export class Audio implements IAudio {
   cineExodus: ExodusSounds | null = null;
   /** T8-N04: Groundbreaker (earth tearing, held rock groan, slab whoosh / crunch). */
   cineGround: GroundSounds | null = null;
+  /** T8-N09: Thousand-Way (ship drone, freefall wind bed, whoop, canopy-snap ripple, shutter, cheers). */
+  cineSkyRecord: SkyRecordSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
   /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
@@ -944,6 +947,7 @@ export class Audio implements IAudio {
       this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
       this.cineGround = new GroundSounds(ac, this.mixer, this.sfx, this.bank);
+      this.cineSkyRecord = new SkyRecordSounds(this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
       this.music.onState(this.state);
@@ -1456,6 +1460,7 @@ export class Audio implements IAudio {
     this.cineParade?.update(rdt);
     this.cineFestival?.update(rdt);
     this.cineExodus?.update(rdt);
+    this.cineSkyRecord?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';
     const st = vehicle.state;
@@ -1607,6 +1612,7 @@ export class Audio implements IAudio {
     this.music = null;
     this.heroWind?.dispose();
     this.cineGround?.dispose();
+    this.cineSkyRecord?.dispose();
     this.skyWind?.dispose();
     this.galeWind?.dispose();
     this.crowdBed?.dispose();
