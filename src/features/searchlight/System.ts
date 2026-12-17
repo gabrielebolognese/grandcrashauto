@@ -1,0 +1,187 @@
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import { SCFG } from './config';
+import { Raid } from './Raid';
+import { PLAYER_KEY } from './targets';
+import type { RaidPhase, RaidStartOpts, SearchlightApi } from './types';
+import './searchlight.css';
+
+/**
+ * T7-N09 · the feature system: owns the raid (Raid.ts) and its parts, the AIR RAID chip menu, the public API
+ * (`ctx.features.searchlight`). Commands / god items / Codex live in index.ts.
+ */
+export class SearchlightSystem implements FeatureSystem, SearchlightApi {
+  readonly name = 'searchlight';
+  readonly raid: Raid;
+  private menu: HTMLDivElement | null = null;
+  /** Extra chip-menu entries (flak gun, watch the stream) added by the other parts. */
+  readonly menuItems: { label: string; run: () => void }[] = [];
+  /** Balloons.ts: `raid cut nearest` / `raid balloon shoot n`. */
+  cutHook: (() => string) | null = null;
+  shootHook: ((n: number) => string) | null = null;
+
+  constructor(readonly ctx: GameContext) {
+    this.raid = new Raid(ctx);
+    ctx.features.searchlight = this;
+  }
+
+  init(): void {
+    this.raid.init();
+    this.raid.onChip = () => this.toggleMenu();
+  }
+
+  update(dt: number): void {
+    this.raid.update(dt);
+  }
+
+  uiUpdate(): void {
+    if (this.menu && !this.raid.active) this.closeMenu();
+  }
+
+  dispose(): void {
+    this.closeMenu();
+    this.raid.dispose();
+  }
+
+  // ───────────────────────────── chip menu ─────────────────────────────
+  private toggleMenu(): void {
+    if (this.menu) {
+      this.closeMenu();
+      return;
+    }
+    const m = document.createElement('div');
+    m.className = 'sl-menu keep';
+    const title = document.createElement('div');
+    title.className = 'sl-title';
+    title.textContent = `🚨 AIR RAID · ${this.raid.name}`;
+    m.appendChild(title);
+    const add = (label: string, run: () => void) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeMenu();
+        run();
+      });
+      m.appendChild(b);
+    };
+    for (const it of this.menuItems) add(it.label, it.run);
+    add('🕊 End the raid', () => this.toast(this.stop()));
+    add('✕ Close', () => undefined);
+    document.body.appendChild(m);
+    this.menu = m;
+  }
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
+  toast(text: string, ms = 2000): void {
+    if (text) this.ctx.events.emit('toast', { text: text.replace(/^error:\s*/, '⚠ '), ms });
+  }
+
+  // ───────────────────────────── API ─────────────────────────────
+  get active(): boolean {
+    return this.raid.active;
+  }
+
+  get phase(): RaidPhase {
+    return this.raid.phase;
+  }
+
+  start(ax?: number, az?: number, o?: RaidStartOpts): string {
+    const off = this.ctx.origin.offset;
+    if (ax === undefined || az === undefined) {
+      const f = this.ctx.control.active.focus ?? this.ctx.engine.camera.position;
+      ax = f.x + off.x;
+      az = f.z + off.z;
+    }
+    return this.raid.start(ax, az, o ?? {});
+  }
+
+  stop(): string {
+    return this.raid.stop();
+  }
+
+  private need(): string | null {
+    return this.raid.active ? null : 'error: no raid running (raid here)';
+  }
+
+  lights(on: boolean): string {
+    const e = this.need();
+    if (e) return e;
+    this.raid.lights.setOn(on);
+    return on ? '🔦 searchlights on' : '🔦 searchlights off';
+  }
+
+  flak(on: boolean): string {
+    const e = this.need();
+    if (e) return e;
+    this.raid.flak.on = on;
+    if (!on) this.raid.flak.barrage = null;
+    return on ? '💥 flak batteries firing' : '🔇 flak holds fire';
+  }
+
+  balloons(on: boolean): string {
+    const e = this.need();
+    if (e) return e;
+    const b = this.raid.parts.balloons;
+    if (!b) return 'error: no balloons in this build';
+    b.setOn(on);
+    return on ? '🎈 balloons going up' : '🎈 balloons winched down';
+  }
+
+  stream(on: boolean, size?: number): string {
+    const e = this.need();
+    if (e) return e;
+    const S = this.raid.stream;
+    if (!on) {
+      S.on = false;
+      return '✈ no more waves (the ones in the air fly on)';
+    }
+    S.closeNext = true;
+    const n = S.wave(Math.max(1, Math.min(40, size ?? Math.round(SCFG.sizeMin + Math.random() * (SCFG.sizeMax - SCFG.sizeMin)))));
+    S.start(SCFG.waveMin + Math.random() * (SCFG.waveMax - SCFG.waveMin), size ?? 0);
+    return `✈ bomber wave inbound · ${n} Stormcrows at ${SCFG.streamAlt} m`;
+  }
+
+  cone(target = 'nearest'): string {
+    const e = this.need();
+    if (e) return e;
+    const R = this.raid;
+    if (!R.lights.anyOn) R.lights.setOn(true);
+    const T = R.T;
+    let t = null;
+    if (target === 'player' || target === 'me') t = T.byKey(PLAYER_KEY);
+    else {
+      const c = this.ctx.engine.camera.position;
+      let bd = Infinity;
+      for (let i = 0; i < T.n; i++) {
+        const x = T.list[i];
+        if (x.key === PLAYER_KEY) continue;
+        const d = x.pos.distanceToSquared(c);
+        if (d < bd) {
+          bd = d;
+          t = x;
+        }
+      }
+    }
+    if (!t) return target === 'player' ? 'error: you are not flying over the raid (fly in above 120 m)' : 'error: nothing in the sky to cone yet';
+    const n = R.lights.coneTarget(t, SCFG.call + 1);
+    return `🔦 ${n} lights coning ${t.key === PLAYER_KEY ? 'you' : t.kind}`;
+  }
+
+  cutNearest(): string {
+    return this.cutHook ? this.cutHook() : 'error: no balloon curtain in this build';
+  }
+
+  shootBalloons(n = 1): string {
+    return this.shootHook ? this.shootHook(n) : 'error: no balloon curtain in this build';
+  }
+
+  info(): Record<string, unknown> {
+    return this.raid.info();
+  }
+}
+

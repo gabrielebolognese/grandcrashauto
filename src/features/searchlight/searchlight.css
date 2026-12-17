@@ -1,0 +1,109 @@
+/* T7-N09 · air raid: the searchlight glare when you are coned, the AIR RAID chip menu, the flak gun sight.
+   No backdrop-filter anywhere (it forces a canvas read-back every frame). */
+.sl-glare {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  display: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(235, 244, 255, 0.95) 0%, rgba(200, 222, 255, 0.55) 22%, rgba(150, 180, 230, 0.16) 52%, rgba(0, 0, 0, 0) 75%),
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(220, 235, 255, 0.35) 100%);
+  mix-blend-mode: screen;
+}
+
+.sl-menu {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  min-width: 220px;
+  border-radius: 14px;
+  background: rgba(20, 22, 30, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  font: 600 14px/1.2 system-ui, sans-serif;
+  color: #fff4e0;
+}
+.sl-menu .sl-title {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: #ff9a7a;
+  padding: 2px 4px 6px;
+}
+.sl-menu button {
+  all: unset;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff4e0;
+}
+.sl-menu button:hover,
+.sl-menu button:active {
+  background: rgba(255, 122, 107, 0.35);
+}
+
+.sl-sight {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 35;
+  display: none;
+}
+.sl-sight .sl-ring {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border: 1.5px solid rgba(255, 228, 154, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+}
+.sl-sight .sl-tick {
+  position: absolute;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: rgba(255, 228, 154, 0.9);
+}
+.sl-lead {
+  position: fixed;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 2px solid #ff7a6b;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 36;
+  display: none;
+  box-shadow: 0 0 8px rgba(255, 122, 107, 0.8);
+}
+.sl-lead.locked {
+  border-color: #9ee0c8;
+  box-shadow: 0 0 10px rgba(158, 224, 200, 0.9);
+}
+.sl-gunhud {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 35;
+  pointer-events: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(12, 14, 20, 0.78);
+  color: #ffe39a;
+  font: 600 13px/1.3 ui-monospace, monospace;
+  white-space: nowrap;
+  display: none;
+}

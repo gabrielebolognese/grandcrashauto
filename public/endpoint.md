@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1118 · 2026-12-17
+Endpoint version: 1119 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11190,6 +11190,43 @@ Filmable scenes:
 - `gyre highway 1800; wait 3; gyre lock nearest truck; gyre gun 25; gyre fire nearest truck 4; gyre view outside; wait 20`
 - `gyre downtown; wait 3; gyre threat on; wait 20; gyre fall; wait 15` (the long fall)
 
+### T7-N09 · Air raid (searchlights, flak, balloon curtain, bomber stream)
+
+An air raid on any city, any time. The sirens wind up (F11's siren towers on four posts around the centre), and over
+90 s the city turns into a fortress against the sky:
+
+- **Searchlights** (12, phone 6) on the tallest roofs / open ground: long blue-white beams 4.2 km long (one instanced
+  additive cone, soft edges, brighter where they cross the cloud band ~1.4 km up, no real lights). They sweep slowly;
+  when a beam passes within 60 m of a plane it **cones** it: that light tracks it, calls its 3 nearest neighbours, the
+  plane glows white, and the flak prefers it (aim error σ 25 m instead of 60 m). A coned plane is lost after 4 s out
+  of the beam (a hard break turn escapes). **You** in a cone: white glare over the screen + a lock warble.
+- **Flak** (16 quad 40 mm + 6 heavy 88 mm, phone 8 + 3) on roofs and in the parks: salvos at the predicted point
+  (target + velocity × time of flight), black puffs with an orange flash (≤ 600 puffs, 8 s, drifting with the wind),
+  orange / green tracer streams from the 40 mm guns, cracks arriving at d / 343 s. Bursts within 25 m (40 mm) / 45 m
+  (88 mm) damage plane parts (engines catch fire, wings break) and rattle your airframe with shrapnel. Nothing to
+  shoot: a box barrage at bomber height over the centre while bombers are within 9 km. A blast at a battery
+  silences it.
+- **Bomber stream**: waves of 6–15 Stormcrow bombers (every 40–70 s, from three directions) in loose boxes at
+  3 000 m, 115 m/s. Far ones are one instanced draw; the nearest 6 (phone 3) are REAL sky planes (shoot them, ram
+  them) that open their bays and walk real 250 kg bombs across the streets. Flak wears them down: they burn, roll
+  over and fall into the city.
+
+**Commands**
+- `raid [here|<place words>|x z] [bombers N] [night] [quick]` — start a raid (default where you are). `night` = make
+  it 23:00 if it is day (a grey dawn comes back when it ends). `quick` = skip the build-up: lights, flak and the
+  first wave (3.6 km out) now. Examples: `raid downtown night quick`, `raid 1200 -800 bombers 20`.
+- `raid off` — all clear: lights, guns, balloons and bombers go; the fires stay.
+- `raid lights|flak|balloons|stream on|off`, `raid stream 12` (a wave of 12 inbound now, 3.6 km out).
+- `raid cone player|nearest` — the nearest lights cone you / the nearest plane.
+- `raid info` — JSON; also `gca.json().features.searchlight` = `{ active, phase, t, centre: {x, z}, lights, coned,
+  batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed }`.
+
+God menu: Chaos ▸ Air raid (start, make it night, grey dawn, end, each part on / off). Map: any point ▸ "Air raid here".
+The 🚨 AIR RAID · N bombers chip (top bar) opens a small menu (end the raid…).
+
+**Filmable scene**: `raid downtown night quick; wait 40` from a rooftop, then `fly jumbo downtown 900; raid cone player`
+(you in the cone, the flak walking in).
+
 ### T8-N01 · Atlas form (the hero grows to 80 m)
 
 A fourth transformation beyond gold, blue and violet. **Kestrel kneels, the street cracks in a 60 m amber ring, rocks
@@ -14517,6 +14554,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1119 · 2026-12-17:** New air raid on any city: sirens, sweeping searchlights that cone planes, flak bursts at bomber height and waves of Stormcrow bombers carpet-bombing the streets. God menu ▸ Chaos ▸ Air raid on this city (or map ▸ any point ▸ Air raid here, command raid downtown night quick).
 
 - **v1118 · 2026-12-17:** Z11 (no gameplay change): health.mjs --quick / --full runs (typecheck, static, smoke, HUD overlap, perf, phone tour, scenarios, leak, hitch, audit, bundle, load) plus a seeded chaos soak that saves a screenshot strip; stricter checks for unscoped feature CSS and missing Codex entries.
 
