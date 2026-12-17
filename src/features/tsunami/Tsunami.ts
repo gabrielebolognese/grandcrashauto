@@ -64,6 +64,14 @@ export interface TsunamiApi {
   spawn(o: SpawnOpts): string;
   heightAt(ax: number, az: number): number;
   readonly active: number;
+  /** T4-N09: live wave ids. */
+  liveIds?(): number[];
+  /** T4-N09: hold a wave still (Deep Freeze); false = no such live wave. */
+  freeze?(id: number): boolean;
+  /** T4-N09: release a held wave with `k` of its height (thaw: 0.7). */
+  resume?(id: number, k?: number): boolean;
+  /** T4-N09: crest samples of a wave (see Wave.crest, stride 7) within range of an ABSOLUTE point; 0 = no wave. */
+  crest?(id: number, ax: number, az: number, range: number, out: Float64Array): number;
 }
 
 const RCAP = 64;
@@ -233,6 +241,38 @@ export class TsunamiSystem implements FeatureSystem, WaveHost, TsunamiApi {
     let h = 0;
     for (const w of this.waves) if (w?.on) h += w.heightAt(ax, az);
     return h;
+  }
+
+  // T4-N09 Deep Freeze exports
+  liveIds(): number[] {
+    const out: number[] = [];
+    for (const w of this.waves) if (w?.on) out.push(w.id);
+    return out;
+  }
+
+  private waveOf(id: number): Wave | null {
+    for (const w of this.waves) if (w?.on && w.id === id) return w;
+    return null;
+  }
+
+  freeze(id: number): boolean {
+    const w = this.waveOf(id);
+    if (!w) return false;
+    w.setFrozen(true);
+    return true;
+  }
+
+  resume(id: number, k = 1): boolean {
+    const w = this.waveOf(id);
+    if (!w) return false;
+    w.setFrozen(false, k);
+    return true;
+  }
+
+  crest(id: number, ax: number, az: number, range: number, out: Float64Array): number {
+    const w = this.waveOf(id);
+    if (!w || out.length < w.n * 7) return 0;
+    return w.crest(ax, az, range, out);
   }
 
   stopAll(): number {

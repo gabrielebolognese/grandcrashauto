@@ -764,6 +764,12 @@ export class ApocalypseSystem implements FeatureSystem {
       add(A[3] + 5 + i * rand(1.8, 2.8), `tower collapse ${i + 1}`, 'collapse', () => this.chaos('collapse', this.ring(120, 1500, _p)));
     }
 
+    // T4-N09: "the cold": a polar blast freezes the aftermath (and the wave, if it is still running) before the finale
+    if (lvl >= 2 && ctx.commands.has('deepfreeze')) add(A[4] - 8, 'THE COLD: the aftermath freezes', '', () => {
+      const r = ctx.commands.exec('deepfreeze freeze here');
+      return r.startsWith('error') ? r : '';
+    });
+
     // ── Act 4 · Finale ──
     if (this.finale === 'moonfall') {
       add(A[4], 'MOONFALL', 'moonfall', () => {

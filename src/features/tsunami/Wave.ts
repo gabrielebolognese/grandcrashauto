@@ -68,6 +68,8 @@ export class Wave {
   phaseNow: TsunamiPhase = 'start';
   /** E06 exodus told (once per wave). */
   alerted = false;
+  /** T4-N09 Deep Freeze holds the wave: no step, no draw, no flow, no height (the ice wave stands in). */
+  frozen = false;
   private fadeAll = 1;
   // ── front (per sample) ──
   private rg: Float64Array;
@@ -247,7 +249,7 @@ export class Wave {
 
   /** Extra water height above the still level at an ABSOLUTE point (open-sea front only; pumice, buoys). O(1). */
   heightAt(ax: number, az: number): number {
-    if (!this.on) return 0;
+    if (!this.on || this.frozen) return 0;
     const x = ax - this.cx, z = az - this.cz;
     const rho = Math.sqrt(x * x + z * z);
     const i = this.sampleOf(ax, az);
@@ -268,7 +270,7 @@ export class Wave {
 
   /** Water flow at an ABSOLUTE point / LOCAL y (riders). False = the wave does not reach it. */
   flowAt(ax: number, az: number, by: number, o: Flow): boolean {
-    if (!this.on) return false;
+    if (!this.on || this.frozen) return false;
     const i = this.sampleOf(ax, az);
     const ux = this.ca[i], uz = this.sa[i];
     const s = this.sOn[i];
@@ -315,7 +317,7 @@ export class Wave {
 
   /** Up to `max` query points near the camera where bodies are pushed (ABSOLUTE x, z, LOCAL y, radius). */
   pushPoints(camX: number, camZ: number, range: number, out: Float64Array, max: number): number {
-    if (!this.on) return 0;
+    if (!this.on || this.frozen) return 0;
     let k = 0;
     const r2 = range * range;
     // a cheap stride over the samples: every surging front near the camera, then open faces near it
@@ -350,6 +352,55 @@ export class Wave {
     return k;
   }
 
+  /**
+   * T4-N09: every sample's crest (ring order) into `out` (stride 7: ABSOLUTE x, z, base y, height, ux, uz, valid):
+   * the open front (A ≥ 2, valid 1) and the running / standing surge fronts (valid 2); valid 0 = a gap (dead, shadow, out of `range` m
+   * of (ax, az)). Returns n.
+   */
+  crest(ax: number, az: number, range: number, out: Float64Array): number {
+    const r2 = range * range;
+    for (let i = 0; i < this.n; i++) {
+      const k = i * 7;
+      let x = 0, z = 0, y = this.level, h = 0, ok = 0;
+      const s = this.sOn[i];
+      if (this.st[i] === 0 && this.A[i] >= 2 && this.fade[i] > 0.3) {
+        x = this.cx + this.ca[i] * this.rg[i];
+        z = this.cz + this.sa[i] * this.rg[i];
+        h = this.A[i] * this.fade[i] * this.fadeAll;
+        ok = 1;
+      } else if (s === 1 || s === 2) {
+        x = this.sLx[i] + this.ca[i] * this.sDist[i];
+        z = this.sLz[i] + this.sa[i] * this.sDist[i];
+        y = Math.max(this.level, this.sG[i]);
+        h = this.sH[i];
+        ok = 2;
+      }
+      if (ok && (x - ax) * (x - ax) + (z - az) * (z - az) > r2) ok = 0;
+      out[k] = x;
+      out[k + 1] = z;
+      out[k + 2] = y;
+      out[k + 3] = h;
+      out[k + 4] = this.ca[i];
+      out[k + 5] = this.sa[i];
+      out[k + 6] = ok;
+    }
+    return this.n;
+  }
+
+  /** T4-N09: hold / release the wave (release keeps `k` of its height: the ice gave some back). */
+  setFrozen(on: boolean, k = 1): void {
+    if (on === this.frozen) return;
+    this.frozen = on;
+    this.ring.mesh.visible = !on;
+    this.surge.mesh.visible = !on;
+    if (!on && k !== 1) {
+      for (let i = 0; i < this.n; i++) {
+        this.A[i] *= k;
+        this.sH[i] *= k;
+      }
+    }
+  }
+
   private spacing(i: number): number {
     const s = this.sOn[i];
     const r = s ? Math.sqrt((this.sLx[i] - this.cx) ** 2 + (this.sLz[i] - this.cz) ** 2) : this.rg[i];
@@ -359,7 +410,7 @@ export class Wave {
   // ─────────────────────────────── simulation ───────────────────────────────
 
   update(dt: number, camX: number, camZ: number, camY: number): void {
-    if (!this.on) return;
+    if (!this.on || this.frozen) return;
     if (dt > 0) {
       try {
         this.step(dt, camX, camZ, camY);

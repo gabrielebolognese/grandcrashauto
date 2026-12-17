@@ -469,6 +469,20 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     return n;
   }
 
+  /** T4-N09 Deep Freeze: eruptions within r m of ABSOLUTE (ax, az) crust over (stop + a cooling steam burst). Count. */
+  crust(ax: number, az: number, r: number): number {
+    let n = 0;
+    const off = this.ctx.origin.offset;
+    for (const run of this.runs) {
+      if (run.ended || (run.rec.ax - ax) ** 2 + (run.rec.az - az) ** 2 > r * r) continue;
+      this.endRun(run, true);
+      _ev.set(run.rec.ax - off.x, run.rec.rimY, run.rec.az - off.z);
+      this.ctx.fx.steam?.(_ev, Math.max(20, run.rec.craterR));
+      n++;
+    }
+    return n;
+  }
+
   restore(id?: string): number {
     const all = !id || id === 'all';
     let n = 0;

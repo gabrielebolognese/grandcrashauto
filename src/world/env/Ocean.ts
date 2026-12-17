@@ -10,6 +10,7 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { GLSL_SEA_ICE, SEA_ICE_UNIFORMS, leadsTexture, updateSeaIceOrigin } from './seaIce';
 import { OCEAN_HOLE } from '../../features/maw/hooks'; // T4 hook (T4-N02)
 import { RIFT_GLSL, RIFT_UNIFORMS } from '../../features/rift/hooks'; // T4 hook (T4-N04)
+import { FREEZE_GLSL, FREEZE_TOP, FREEZE_UNIFORMS } from '../../features/deepfreeze/hooks'; // T4 hook (T4-N09)
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -201,6 +202,7 @@ uniform vec2 uGrid;   // inner spacing, growth per metre
 uniform float uAmpNorm;
 uniform vec4 uHHaze;
 uniform vec4 uIce; // B08: y = the ice surface lift (m)
+${FREEZE_GLSL}
 ${FAR_SQUASH_PARS}
 ${GLSL_SEABED}
 varying vec3 vWorld;
@@ -226,8 +228,10 @@ void main() {
     disp.xz += a.xy * (b.x * amp * cos(f));
   }
   disp *= shoreAtt;
-  disp.y -= dip;
-  disp.y += uIce.y;
+  float fzV = freezeK(xz); // T4 hook (T4-N09): a deep-frozen sea is still and lifted to the ice top
+  disp *= 1.0 - fzV;
+  disp.y -= dip * (1.0 - fzV);
+  disp.y += max(uIce.y, fzV * ${FREEZE_TOP.toFixed(2)});
   wp.xyz += disp;
   vHeight = disp.y * uAmpNorm;
   vWorld = wp.xyz;
@@ -265,6 +269,7 @@ ${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
 ${GLSL_SEA_ICE}
 ${RIFT_GLSL}
+${FREEZE_GLSL}
 varying vec3 vWorld;
 varying float vHeight;
 
@@ -284,9 +289,10 @@ void main() {
   // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
   vec3 si = vec3(1.0, 0.0, 0.0);
   float iceK = 0.0;
-  if (uIce.x > 0.001) {
+  float fzF = freezeK(xz); // T4 hook (T4-N09): deep-frozen disc = solid sea ice (no leads)
+  if (uIce.x > 0.001 || fzF > 0.001) {
     si = seaIceAt(xz, fp);
-    iceK = uIce.x * (1.0 - si.x);
+    iceK = max(uIce.x * (1.0 - si.x), fzF);
   }
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
@@ -407,6 +413,7 @@ void main() {
     float NdHi = max(dot(Ni, normalize(L + V)), 0.0);
     ic += uSunLight * pow(NdHi, 500.0) * 0.8 * si.z * sunUp;
     ic += vec3(0.35, 0.75, 1.0) * si.y * uIce.z;
+    ic = mix(ic, ic * vec3(0.62, 0.68, 0.74), fzF * (1.0 - fzF) * 3.2); // T4 hook (T4-N09): grey slush at the front
     col = mix(col, ic, iceK);
     foam *= 1.0 - iceK;
   }
@@ -699,6 +706,7 @@ export class Ocean {
         uGlowRip: WATER_RIPPLES,
         ...SEA_ICE_UNIFORMS, // B08 (shared objects: the far material spreads the same ones)
         ...RIFT_UNIFORMS, // T4 hook (T4-N04)
+        ...FREEZE_UNIFORMS, // T4 hook (T4-N09)
         ...BIOLUM_UNIFORMS, // F18
         uRain: GLOBAL_UNIFORMS.uRain,
         // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)
