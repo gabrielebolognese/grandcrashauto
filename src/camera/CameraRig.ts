@@ -82,6 +82,8 @@ export class CameraRig implements ICameraRig {
   private domCleanup: (() => void)[] = [];
   /** F08 bullet time: FOV offset (deg) easing toward its target; tighter while time crawls, snaps back on exit. */
   private slowFov = 0;
+  /** T2-N07: extra lens (deg, written by the portals' infinite drop; 0 = none). */
+  extraFov = 0;
   private slowFovTarget = 0;
   /** The current car death already got its cinematic; cleared as soon as the car is whole again. */
   private deathCine = false;
@@ -412,7 +414,7 @@ export class CameraRig implements ICameraRig {
       kick = s.fovKick * shake;
     }
     // G15: a photo lens is exact (8–120° vertical, no aspect correction, no bullet-time lens)
-    o.fov = raw ? clamp(p.fov + kick, 1, 150) : this.aspectFov(p.fov + kick + this.slowFov, aspect);
+    o.fov = raw ? clamp(p.fov + kick, 1, 150) : this.aspectFov(p.fov + kick + this.slowFov + this.extraFov, aspect);
     return o;
   }
 
@@ -671,7 +673,7 @@ export class CameraRig implements ICameraRig {
       if (this.pushOn) cam.position.addScaledVector(this.push, Math.min(1, shakeScale));
     }
     let dirty = false;
-    const fov = this.aspectFov(this.out.fov + kick + this.slowFov, cam.aspect);
+    const fov = this.aspectFov(this.out.fov + kick + this.slowFov + this.extraFov, cam.aspect);
     if (Math.abs(fov - cam.fov) > 1e-3) {
       cam.fov = fov;
       dirty = true;

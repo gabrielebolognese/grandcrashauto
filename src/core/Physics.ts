@@ -409,6 +409,8 @@ export class BodyInterpolator {
   // their LIVE body pose; handles in `erased` (born in an undone future) are drawn far below the world.
   static live: Set<number> | null = null;
   static erased: Set<number> | null = null;
+  // T2 hook (T2-N07): bodies teleported through a portal this step: the next capture snaps (no streak between rings).
+  static snap: Set<number> | null = null;
   private body: RAPIER.RigidBody | null = null;
 
   constructor() {
@@ -429,6 +431,10 @@ export class BodyInterpolator {
     this.prevQ.copy(this.currQ);
     this.currP.set(t.x, t.y, t.z);
     this.currQ.set(r.x, r.y, r.z, r.w);
+    if (BodyInterpolator.snap !== null && BodyInterpolator.snap.has(body.handle)) {
+      this.prevP.copy(this.currP); // T2 hook (T2-N07)
+      this.prevQ.copy(this.currQ);
+    }
   }
 
   /** Snap (no interpolation) — call after teleporting a body. */

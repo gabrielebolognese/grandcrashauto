@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 804 · 2026-12-17
+Endpoint version: 805 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7978,6 +7978,55 @@ URL: `?board=<code>` opens that board with ▶ ACTION armed.
 Filmable scene (one take, ~26 s with setup + clapper + sting): `storyboard demo sky; storyboard play` (or build your own:
 `storyboard new BIG DAY; storyboard setup downtown time 18.5; storyboard add 0 title "BIG DAY" cam wide where ahead 250; storyboard add 3 "meteor big {at} in 2.5" cam anticipation where ahead 300 impact; storyboard add 7 "blast huge {at}" cam wide slow 0.3 where ahead 350; storyboard play`).
 
+### T2-N07 · Wormhole gates
+
+**Two glowing rings, anywhere. Whatever goes in one comes out of the other, at the same speed.** A god power that opens
+a pair of portal rings (8–200 m, default 24 m): ring A (orange) and ring B (teal); more pairs get their own colours
+(up to 3 pairs, phones 2; a 4th pair closes the oldest). A ring stands upright facing you, lies flat on the ground
+like a **hole** (drive or walk onto it and you fall in), or hangs face-down in the sky. Every dynamic thing that
+crosses an open disc (your car, plane, hero or walker, buses, crates, debris, ragdolls, sky-traffic planes, meteors)
+comes out of the twin with its speed and spin turned into the exit's frame (a ring twice as big spreads it out).
+Crossing = a chromatic flash on both rings, a "vwomp" (pitch by speed), a dust ring when the exit is near the ground;
+your own fast exits get a short slow-mo and (director on) a take from the side. The disc shows the twin's sky
+swirling in it; on high quality (desktop) the nearest ring is a **live window** into what its twin sees.
+
+- **Far exits**: a ring B more than 600 m from you near the ground = you cross through the warp (the 🌀 Wormhole
+  cover) and come out exactly at the twin with your speed; other bodies wait "in transit" (≤ 16) until you get within
+  400 m of ring B. A ring B high in the sky is crossed directly (you fall while the world streams in).
+- **The guillotine**: shutting a ring (hold 7) while something straddles its disc cuts it: a plane splits at the joints
+  in the cut (the half already through flies out of the twin), cars wreck, ragdolls get flung, and a disc across a
+  tower shears it (D03 topples everything above the cut, city lots collapse, else a D01 cut). Sparks all round the
+  rim, a metal shriek, a hit-stop and a director cut.
+- **The infinite drop**: a flat ring on the ground under its twin facing down (`portal drop`): whatever falls in falls
+  forever, faster every pass (× 1.08, up to 900 km/h), the lens widens, speed lines, a rising wind. Tap 7 (or 🚀
+  EJECT) and the top ring swings to face where you look: what is inside is FIRED sideways into the city.
+
+Controls: PC **7** places a ring at the crosshair: 1st press = A, 2nd = B, then each press moves the older one
+(**Shift+7** = flat: a hole on the ground, face-down when aimed at the sky; aiming at a wall puts the ring flush on
+it) · mouse wheel while 7 is held = size (a ghost ring shows where) · **hold 7** = shut the nearest ring / reopen it.
+Pad: **View + RB** (POWER, when portals were the last god power): tap = place, hold = shut / reopen. Phone: ☰ GOD →
+World → Portals (🌀 Ring here, 🕳 Hole here, ☁ Ring in the sky above me, 🎯 Pick on the map (two taps), ♾ Infinite
+drop, 🚀 Eject, ✂ Shut / reopen, ➕ New pair, size, Clear) + the **🌀 Place B** context button after ring A. Map: a
+spot / place card → **🌀 Portal here** (A, then B).
+
+Commands (ABSOLUTE coordinates):
+- `portal a|b here | ahead N | sky | at <ax> <az> [alt A] [size S] [flat|down|face H]` (default upright facing you;
+  `flat` = lying flat / a hole, `down` = face-down, `face H` = upright facing compass heading H; `ahead N` = N m along
+  your heading, in the air at your height when you fly; `sky` = 600 m above you, face-down) · `portal next …` (the key
+  rule) · `portal a on <place>` · `portal pair <place> <place>` (`portal pair pier tower.0`; long phrases with `to`).
+- `portal drop [gap]` (the infinite drop in front of you, default gap 220 m) · `portal eject` · `portal shut
+  [a|b|nearest|<id>]` · `portal open …` · `portal new` (a new pair) · `portal size <m>` · `portal clear` ·
+  `portal list`. Aliases `portals`, `wormhole`. Map: `map act portal <target>`.
+- Places: `portal.a` / `portal.b` (the newest pair; older: `portal.<pair>.a`) → `teleport portal.b`.
+- State: `gca.json().features.portals = { pairs: [{ id, a, b, size, open, loop, crossings }], crossings, inTransit,
+  candidates, size, liveView }` (a / b = { id, ax, ay, az, r, open, hole, facing }; loop = passes, -1 = not a loop).
+- Events: `portals.crossed {from, to, speed, mass, kind, position}` (> 40 m/s or > 5 t), `portals.placed`.
+
+Scene (buses into a hole, out of the sky): `teleport city; portal a ahead 150 flat size 30; portal b sky; spawn bus x4 ahead 150 sky; director on`
+Scene (the road to the tower): `teleport city; portal a ahead 200 size 30; portal b on tower.0 alt 120 face 180; spawn bus x6 ahead 120 moving; director on`
+Scene (the infinite drop): `portal drop; become foot; wait 1` (walk into the hole), then `portal eject` after ~6 s.
+Scene (the guillotine): `become plane.jumbo agl 300; wait 1; portal a ahead 400 size 60; portal b sky` then `portal shut a` the moment the nose is through.
+
 ### T2-N08 · Stasis domes
 
 **Stop time in a bubble, hit what is inside, then let go.** A god power that drops a glassy dome (12–300 m) where you
@@ -10801,6 +10850,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v805 · 2026-12-17:** Press 7 to open portal ring A where you aim and 7 again for ring B: whatever goes in one comes out of the other at the same speed (Shift+7 = a hole in the ground, hold 7 = snap a ring shut and cut what is half through). Try 'portal drop' for the infinite drop, or ☰ GOD → World → Portals.
 
 - **v804 · 2026-12-17:** The Crashed UFO is a dormant bomb: hit it (or `eggs hit ufo`) and after a 3 s power-up it blows a 600 m green ring that throws every car into the air, then sinks in two halves. Car Island is a 2.4 km car seen from above, with lighthouse headlights you can topple.
 
