@@ -347,7 +347,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
       const dx = f.x - p.position.x, dz = f.z - p.position.z;
       p.dist = Math.max(0, Math.sqrt(dx * dx + dz * dz) - p.radius * 0.5);
       if (!p.built && !p.building && p.dist < GIGA.buildR) this.buildSite(p);
-      else if (p.built && p.dist > GIGA.dropR) this.unbuild(p);
+      else if (p.built && p.dist > GIGA.dropR && p.hold <= 0) this.unbuild(p);
     }
   }
 
@@ -420,6 +420,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
     const ctx = this.ctx;
     this.time += dt;
     if (!this.citySurveyed && ctx.game.state === 'driving') this.surveyCity();
+    for (const p of this.list) if (p.hold > 0) p.hold -= dt;
     this.stream();
     for (const p of this.list) {
       if (!p.built) continue;
@@ -436,7 +437,10 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
       this.workers.update(p, dt, animate);
     }
     this.ride.update(dt);
-    if (ctx.game.state === 'driving') this.plateCheck();
+    if (ctx.game.state === 'driving') {
+      this.plateCheck();
+      this.padRescue();
+    }
     // prune the live list
     for (let i = this.live.length - 1; i >= 0; i--) if (!this.live[i].alive) this.live.splice(i, 1);
   }
@@ -455,6 +459,28 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
         break;
       }
     }
+  }
+
+  /** A car that arrived (teleport) or sank below the pad's top inside the site is put back on top. */
+  private padRescue(): void {
+    const ctx = this.ctx;
+    if (ctx.game.mode !== 'car' || !ctx.vehicle.active || this.ride.active || this.robots.holdingPlayer()) return;
+    const pos = ctx.vehicle.state.position;
+    for (const p of this.list) {
+      if (!p.built || p.dist > 200 || !p.inSite(pos.x, pos.z, -1)) continue;
+      if (pos.y < p.y - 0.4 && pos.y > p.y - p.skirt - 6) {
+        const f = ctx.vehicle.state.forward;
+        ctx.vehicle.reset({ position: { x: pos.x, y: p.y + 0.15, z: pos.z }, yaw: Math.atan2(f.x, f.z) });
+      }
+      return;
+    }
+  }
+
+  /** Build a plant now (commands that teleport there: no wait for the streaming). */
+  prepare(p: Plant): void {
+    p.hold = 12;
+    if (!p.built && !p.building) this.buildSite(p);
+    if (!p.built) this.ctx.tasks.flush(`gigafactory.build${p.id}`);
   }
 
   /** Distance (m) from LOCAL x / z to the plate's centre. */
@@ -519,7 +545,7 @@ export class GigaSystem implements FeatureSystem, IGigafactory {
   // ─────────────────────────────── IGigafactory ───────────────────────────────
   build(order?: LineOrder | null): string {
     const p = this.builtNear();
-    if (!p) return 'error: no gigafactory loaded nearby (giga go, then wait 3)';
+    if (!p || p.dist > 450) return 'error: no gigafactory nearby (giga go, then wait 3)';
     return this.buildAt(p, order === undefined ? this.order : order);
   }
 

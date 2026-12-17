@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 993 · 2026-12-17
+Endpoint version: 994 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12993,6 +12993,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v994 · 2026-12-17:** giga go now builds the gigafactory before you arrive and a car that lands under its pad is lifted back on top; giga build / giga silo ram only work near a plant.
 
 - **v993 · 2026-12-17:** B08: an arctic research station by the frozen sea (domes, radar, 40 m mast, fuel tanks that chain, a lit 1.6 km ice runway): 'station go', then blow it up; on 1 clear night in 3 an aurora storm overloads its radar ('station overload'). Icebergs now stand locked in the sea ice and shatter when hit.
 

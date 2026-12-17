@@ -61,6 +61,7 @@ export function gigaCommand(sys: GigaSystem, args: string[]): string {
       sys.ensureCity();
       const p = pick(sys, args[1] ?? 'city');
       if (!p) return 'error: no gigafactory found (giga status)';
+      sys.prepare(p);
       const L = p.layout;
       const u = L.plate.u - 45, v = L.plate.v;
       const ax = p.ax + u * p.c + v * p.s, az = p.az - u * p.s + v * p.c;
@@ -114,7 +115,7 @@ export function gigaCommand(sys: GigaSystem, args: string[]): string {
       const w = (args[1] ?? 'open').toLowerCase();
       if (w === 'open') return sys.openSilo();
       const p = sys.builtNear();
-      if (!p || !p.layout.silo) return 'error: no plant with a silo nearby (giga go city)';
+      if (!p || !p.layout.silo || p.dist > 450) return 'error: no plant with a silo nearby (giga go city)';
       if (w === 'fall' || w === 'topple' || w === 'pour') {
         p.toWorld(p.layout.silo.u - 20, 5, p.layout.silo.v - 20, _v);
         sys.breaks.siloFall(p, _v.clone());

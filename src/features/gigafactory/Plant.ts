@@ -102,6 +102,8 @@ export class Plant implements GigaSiteInfo {
   s = 0;
   town = '';
   dist = Infinity;
+  /** Seconds the plant stays built however far the focus is (a command is teleporting there). */
+  hold = 0;
   /** Broken state (Breakables writes it; colliders read it). */
   boothDead: boolean[] = [];
   pressTilt: number[] = [];
