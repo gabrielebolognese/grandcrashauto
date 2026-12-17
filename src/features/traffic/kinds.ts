@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import type { CarModelId } from '../../vehicle/CarBuild';
 import { buildFallbackCar } from '../../world/props/carModels';
-import { buildBoxTruck, buildBus, buildCarrier, buildFarBox, buildFarCarLow, buildSemi, buildTanker, buildVan, taxiSign } from './models';
+import { buildBoxTruck, buildBus, buildCarrier, buildFarBox, buildFarCarLow, buildLimo, buildPartyBus, buildSemi, buildTanker, buildVan, taxiSign } from './models';
 import { len3 } from '../../core/math';
 
 /**
@@ -10,8 +10,8 @@ import { len3 } from '../../core/math';
  * geometry (`ctx.cars.instancingGeometry`, fallback: props' parked-car models) and the big vehicles use the
  * procedural fallbacks in models.ts. TODO(V01): map kinds to fleet defs and draw through `fleet.batch(defId)`.
  */
-export type KindId = 'hatch' | 'coupe' | 'muscle' | 'suv' | 'taxi' | 'van' | 'bus' | 'box' | 'semi' | 'tanker' | 'carrier' | 'carrierEmpty';
-export const KIND_IDS: readonly KindId[] = ['hatch', 'coupe', 'muscle', 'suv', 'taxi', 'van', 'bus', 'box', 'semi', 'tanker', 'carrier', 'carrierEmpty'];
+export type KindId = 'hatch' | 'coupe' | 'muscle' | 'suv' | 'taxi' | 'van' | 'bus' | 'box' | 'semi' | 'tanker' | 'carrier' | 'carrierEmpty' | 'limo' | 'partybus';
+export const KIND_IDS: readonly KindId[] = ['hatch', 'coupe', 'muscle', 'suv', 'taxi', 'van', 'bus', 'box', 'semi', 'tanker', 'carrier', 'carrierEmpty', 'limo', 'partybus'];
 
 export interface Kind {
   id: KindId;
@@ -55,6 +55,9 @@ export const KINDS: Kind[] = [
   K('carrier', 'Car carrier', true, 1, 20000, [0x3f6e9e, 0xb8302a, 0xf3f1ec]),
   // what a car carrier looks like after it spilled its cars (never spawned by the mixes)
   K('carrierEmpty', 'Car carrier (empty)', true, 1, 15000, [0x3f6e9e, 0xb8302a, 0xf3f1ec]),
+  // T5-N04: the Jackpot Strip's limousines and party buses (only its boulevard mix spawns them)
+  K('limo', 'Limousine', false, 0, 2900, [0x15171a, 0xf3f1ec, 0x15171a, 0xf6c7d9, 0xc9ccd1]),
+  K('partybus', 'Party bus', true, 1, 13000, [0xb8a6e8, 0xff4fa3, 0x15171a, 0x5cc8d6]),
 ];
 export const kindOf = (id: KindId): Kind => KINDS[KIND_IDS.indexOf(id)];
 
@@ -70,6 +73,8 @@ export const MIX_CITY: Partial<Record<KindId, number>> = { hatch: 20, coupe: 16,
 export const MIX_HIGHWAY: Partial<Record<KindId, number>> = { hatch: 13, coupe: 19, muscle: 12, suv: 17, taxi: 2, van: 7, semi: 12, tanker: 4, carrier: 2, bus: 5 };
 /** T5-N03-b: a megaport access road: container trucks (semis + box trucks), a few vans and staff cars. */
 export const MIX_PORT: Partial<Record<KindId, number>> = { semi: 55, box: 20, van: 10, hatch: 8, suv: 7 };
+/** T5-N04: the Jackpot Strip boulevard: city traffic + 30 % limousines and party buses. */
+export const MIX_STRIP: Partial<Record<KindId, number>> = { hatch: 12, coupe: 14, muscle: 9, suv: 10, taxi: 14, van: 4, bus: 3, limo: 22, partybus: 10 };
 
 export function pickKind(mix: Partial<Record<KindId, number>>, u: number): Kind {
   let sum = 0;
@@ -250,6 +255,8 @@ export function prepareKinds(ctx: GameContext): void {
       else if (k.id === 'tanker') g = sanitize(buildTanker());
       else if (k.id === 'carrier') g = sanitize(buildCarrier(buildFarCarLow()));
       else if (k.id === 'carrierEmpty') g = sanitize(buildCarrier(null));
+      else if (k.id === 'limo') g = sanitize(buildLimo());
+      else if (k.id === 'partybus') g = sanitize(buildPartyBus());
     } catch (err) {
       console.error('[traffic] kind geometry failed', k.id, err);
       g = sanitize(buildFarCarLow());

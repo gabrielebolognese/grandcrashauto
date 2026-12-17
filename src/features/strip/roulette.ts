@@ -330,7 +330,9 @@ export class Roulette implements StripPart {
       // roll boost down the strip, a gentle pull back to the boulevard axis
       const onStrip = Math.abs(_w.x) < 440 && _w.z < LAKE.z + LAKE.hz && _w.z > -1800;
       if (onStrip && this.speed < STRIP.ballMax) fz += STRIP.rollBoost * m;
-      if (onStrip && Math.abs(_w.x) < 60) fx += (-0.012 * _w.x - 0.05 * vx) * m;
+      // drift into the southbound lanes (x −11.4): it runs the traffic down from behind
+      if (onStrip && Math.abs(_w.x) < 60 && _w.z < LAKE.z - LAKE.hz - 120) fx += (-0.012 * (_w.x + 11.4) - 0.05 * vx) * m;
+      else if (onStrip && Math.abs(_w.x) < 60) fx += (-0.02 * _w.x - 0.08 * vx) * m;
       this.hits(dt, pos);
       // the lake
       if (Math.abs(_w.x - LAKE.x) < LAKE.hx && Math.abs(_w.z - LAKE.z) < LAKE.hz && _w.y < s.lakeLevel + ROUND.ballR) {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1037 · 2026-12-17
+Endpoint version: 1038 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9547,6 +9547,11 @@ after a jackpot), a pink glow dome on the horizon at night, the lit silhouette o
   charges flash round the bottom three bands in 0.12 s steps, the bands break and the tower drops into its own
   footprint band after band; slow-mo 0.35 for 2.5 s, a 400 m ground ring and a 60 m dust wall rolling down the
   boulevard both ways at 25 m/s.
+- **Traffic**: the boulevard is a loop of two 3-lane one-way roads (50 km/h, U-turns round the median at both
+  ends, round the roundabout) with limousines (7.2 m) and party buses (12 m, pink kerb lights, a roof deck) among
+  the taxis and cars. Sidewalk crowds (two areas per tower) back off and cheer the implosion countdowns and jackpots.
+- **Spawn ▸ Props**: "Neon sign" (a random 40 m sign wherever you aim: hit it and it falls away from you, tubes
+  shorting out) and "Roulette ball" (a free 9 m chrome ball dropped from 30 m: it rolls and crushes traffic).
 - Day: bleached pastel concrete, pink / aqua glass, soft neon. Night: the strip blazes (lit window grids, every tube,
   bulbs chasing, the equalizer, the beam). No runtime lights.
 
@@ -13624,6 +13629,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1038 · 2026-12-17:** The Jackpot Strip boulevard now has its own traffic loop with limousines and party buses (the loose roulette ball runs them over: strip go roundabout; strip release), sidewalk crowds that cheer implosions, and two new spawnables: Spawn ▸ Props ▸ Neon sign / Roulette ball.
 
 - **v1037 · 2026-12-17:** Blowing a volcano (`volcano blow`, or E01's paroxysm) now breaks its summit into 8 km-scale glowing slabs that fly, land and slide down the flanks crushing everything; any big bomb on a glowing fissure tears it open into a 300–1000 m curtain of lava fountains (or type `fissure`, Tab → World → Volcanic).
 

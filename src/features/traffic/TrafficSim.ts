@@ -1458,7 +1458,7 @@ export class TrafficSim {
     if (dx * dx + dz * dz > this.rEff * this.rEff) return false;
     if (hidden && this.visible(t.x, t.z, 80)) return false;
     if (!hidden && dx * dx + dz * dz < 14 * 14) return false;
-    const mix = r.port ? MIX_PORT : r.kind === ROAD_HIGHWAY || r.vmax > 25 ? MIX_HIGHWAY : MIX_CITY;
+    const mix = r.mix ?? (r.port ? MIX_PORT : r.kind === ROAD_HIGHWAY || r.vmax > 25 ? MIX_HIGHWAY : MIX_CITY);
     const kind = pickKind(mix, Math.random());
     if (r.kind === ROAD_TOWN && KINDS[kind.index].len > 7) return false; // S05-b: cars and vans in the cul-de-sacs
     return this.spawnAt(lane, p, kind.index, -1) >= 0;

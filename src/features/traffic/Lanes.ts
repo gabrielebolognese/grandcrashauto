@@ -8,6 +8,7 @@ import { isNeonStyle } from '../../highway/style/styles';
 import { len2 } from '../../core/math';
 import { townStreetsForRoute, type TownStreet } from '../towns/gen';
 import { knotCutsOf, type KnotCut } from '../../highway/net/knot';
+import type { KindId } from './kinds';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -87,6 +88,8 @@ export interface Road {
   knot: string | null;
   /** T5-N01: spawn density multiplier (knot ramps: rush-hour look). */
   dens: number;
+  /** T5-N04: own kind mix (the Jackpot Strip boulevard: limousines + party buses), null = by road type. */
+  mix?: Partial<Record<KindId, number>> | null;
 }
 
 export interface JEnd {

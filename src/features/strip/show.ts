@@ -234,12 +234,8 @@ export class Show implements StripPart {
     this.charges = 0;
     this.showBanner(true);
     s.ctx.events.emit('strip.implode', { strip: s.key, tower: t.def.kind, phase: 'countdown' });
-    try {
-      const c = s.local(t.def.x, s.dy(t.def.z), t.def.z, new THREE.Vector3());
-      (s.ctx.npcs as unknown as { scare?: (p: THREE.Vector3, r: number) => void }).scare?.(c, 150);
-    } catch {
-      /* crowds off */
-    }
+    // the sidewalk crowds back off to 150 m and cheer the countdown
+    s.crowds?.cheer(s.local(t.def.x, s.dy(t.def.z), t.def.z, new THREE.Vector3()), STRIP.countdown + 6, 150);
     return `💥 ${t.def.name} (${TOWERS[t.index].h} m): implosion in ${STRIP.countdown} s · charges floor by floor, then a 60 m dust wall rolls down the strip`;
   }
 

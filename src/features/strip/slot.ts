@@ -421,6 +421,7 @@ export class SlotMachine implements StripPart {
       STRIP_U.uGold.value = 1;
       s.sound?.fanfare(lp);
       s.show?.fireworks(24, 6);
+      s.crowds?.cheer(lp, 8);
       ctx.events.emit('toast', { text: '🍒🍒🍒 JACKPOT! The One-Armed Giant pays out' });
       ctx.events.emit('strip.jackpot', { strip: s.key, win: true });
       ctx.cameraRig.shake(0.3, 1.2);

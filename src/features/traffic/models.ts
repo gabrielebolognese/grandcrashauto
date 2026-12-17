@@ -154,6 +154,55 @@ export function buildBus(): THREE.BufferGeometry {
   return b.build();
 }
 
+/** T5-N04 · a stretch limousine (7.2 m): long low body, six side windows, chrome trim, a roof antenna. */
+export function buildLimo(): THREE.BufferGeometry {
+  const b = new GeoBuilder('car', 0.22, 0.12);
+  const W = 1.92, r = 0.34, zf = 3.6, zr = -3.6, yb = 0.28;
+  const top = [[zf, yb], [zf + 0.06, 0.55], [zf - 0.05, 0.78], [zf - 1.05, 0.92], [zf - 1.7, 1.42], [zr + 1.0, 1.45], [zr + 0.45, 1.05], [zr + 0.05, 0.88], [zr, yb]];
+  b.add(side(outline(top, yb, [[2.55, r], [-2.65, r]]), W, 0.05), '#ffffff', PAINT);
+  b.add(box(W - 0.2, 0.05, 0.85), '#1a2230', GLASS, M(0, 1.18, zf - 1.42, 0.62));
+  b.add(box(W - 0.24, 0.05, 0.6), '#1a2230', GLASS, M(0, 1.24, zr + 0.72, -0.72));
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 6; k++) b.add(box(0.04, 0.36, 0.78), '#1a2230', GLASS, M(s * (W / 2 + 0.006), 1.15, zf - 2.25 - k * 0.86));
+    b.add(box(0.03, 0.06, 6.6), CHROME, {}, M(s * (W / 2 + 0.012), 0.92, -0.2));
+    b.add(box(0.1, 0.12, 0.08), '#ffffff', PAINT, M(s * (W / 2 + 0.06), 1.0, zf - 1.45));
+  }
+  b.add(box(W * 0.55, 0.22, 0.05), CHROME, {}, M(0, 0.6, zf + 0.04));
+  b.add(box(W + 0.02, 0.2, 0.16), TRIM, {}, M(0, 0.4, zf + 0.02));
+  b.add(box(W + 0.02, 0.2, 0.16), TRIM, {}, M(0, 0.4, zr - 0.02));
+  lampsFront(b, zf + 0.02, 0.66, W / 2 - 0.3, 0.32, 0.12);
+  lampsRear(b, zr - 0.01, 0.74, W / 2 - 0.15, 0.24, 0.14);
+  b.add(cyl(0.02, 0.02, 0.5, 4), '#30343a', {}, M(0, 1.7, zr + 1.4));
+  b.add(box(W - 0.2, 0.1, 6.9), '#121417', {}, M(0, yb + 0.02, 0));
+  wheels(b, [{ z: 2.55, r, w: 0.24, half: W / 2 - 0.14 }, { z: -2.65, r, w: 0.24, half: W / 2 - 0.14 }]);
+  return b.build();
+}
+
+/** T5-N04 · a party bus (12 m): blacked-out glass, a chrome roof rail round an open deck, a disco-ball pod. */
+export function buildPartyBus(): THREE.BufferGeometry {
+  const b = new GeoBuilder('car', 0.3, 0.12);
+  const W = 2.55, r = 0.5, zf = 6.0, zr = -6.0, yb = 0.42, H = 3.15;
+  const top = [[zf, yb], [zf + 0.05, 0.9], [zf, 2.95], [zf - 0.2, H], [zr + 0.15, H], [zr, H - 0.1], [zr, yb]];
+  b.add(side(outline(top, yb, [[3.55, r], [-3.35, r]]), W, 0.08), '#ffffff', PAINT);
+  b.add(box(W - 0.2, 1.45, 0.05), '#10121a', GLASS, M(0, 2.0, zf + 0.02));
+  for (const s of [-1, 1]) {
+    b.add(box(0.05, 1.15, 10.4), '#10121a', GLASS, M(s * (W / 2 + 0.006), 2.15, -0.45));
+    b.add(box(0.06, 0.1, 11.2), '#ff4fa3', LAMP, M(s * (W / 2 + 0.02), 0.62, 0));
+    for (let z = -5.4; z <= 5.4; z += 1.8) b.add(cyl(0.04, 0.04, 0.9, 4), CHROME, {}, M(s * (W / 2 - 0.1), H + 0.45, z));
+    b.add(box(0.06, 0.06, 11.0), CHROME, {}, M(s * (W / 2 - 0.1), H + 0.9, 0));
+  }
+  b.add(box(W - 0.3, 0.1, 10.6), '#2a2333', {}, M(0, H + 0.05, 0));
+  b.add(cyl(0.45, 0.45, 0.1, 10), CHROME, {}, M(0, H + 0.15, 1.5));
+  b.add(box(0.55, 0.55, 0.55), '#e8e8f0', GLASS, M(0, H + 0.6, 1.5));
+  b.add(box(W + 0.02, 0.36, 0.2), TRIM, {}, M(0, 0.55, zf + 0.05));
+  b.add(box(W + 0.02, 0.36, 0.2), TRIM, {}, M(0, 0.55, zr - 0.05));
+  lampsFront(b, zf + 0.06, 0.92, W / 2 - 0.35, 0.36, 0.2);
+  lampsRear(b, zr - 0.04, 1.0, W / 2 - 0.18, 0.2, 0.5);
+  b.add(box(W - 0.2, 0.12, 11.2), '#121417', {}, M(0, yb + 0.02, 0));
+  wheels(b, [{ z: 3.55, r, w: 0.3, half: W / 2 - 0.2 }, { z: -3.35, r, w: 0.28, half: W / 2 - 0.18, dual: true }]);
+  return b.build();
+}
+
 export function buildBoxTruck(): THREE.BufferGeometry {
   const b = new GeoBuilder('car', 0.3, 0.12);
   const W = 2.35, r = 0.46, floor = 0.95, zf = 3.6;

@@ -19,6 +19,7 @@ import type { Roulette } from './roulette';
 import type { Fountain } from './fountain';
 import type { Show } from './show';
 import type { StripSound } from './sound';
+import type { StripCrowds } from './crowd';
 
 /**
  * T5-N04 · One Jackpot Strip (built by the S01 streamer through StripSystem). Far: one silhouette + the sky beam and
@@ -114,6 +115,7 @@ export class Strip {
   fountain: Fountain | null = null;
   show: Show | null = null;
   sound: StripSound | null = null;
+  crowds: StripCrowds | null = null;
   private hidden = false;
   private nearVisible = false;
   private readonly tubeOn = new THREE.Color();

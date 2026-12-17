@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, registerTargetProvider, type PlaceDef, type SpawnHandle } from '../../game/registry';
 import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
 import { guaranteedStructureSites } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
@@ -19,6 +19,7 @@ import { STRIP_TYPE, deckY, frameOf, stripSitesInRect, toAbs } from './gen';
 import { PLACES, ROUND, TOWERS } from './layout';
 import { Strip } from './Strip';
 import { attachParts } from './parts';
+import { LooseBall, LooseSign, type Loose } from './loose';
 
 const NAME = 'strip';
 
@@ -111,8 +112,25 @@ export class StripSystem implements FeatureSystem, StripApi {
     return best;
   }
 
+  /** Spawned neon signs / roulette balls (outside any strip). */
+  readonly loose: Loose[] = [];
+
+  spawnLoose(o: Loose, kind: 'sign' | 'ball'): Loose {
+    const same = this.loose.filter((x) => (kind === 'sign' ? x instanceof LooseSign : x instanceof LooseBall));
+    if (same.length >= (kind === 'sign' ? 6 : 4)) this.dropLoose(same[0]);
+    this.loose.push(o);
+    return o;
+  }
+
+  dropLoose(o: Loose): void {
+    o.dispose();
+    const i = this.loose.indexOf(o);
+    if (i >= 0) this.loose.splice(i, 1);
+  }
+
   fixedUpdate(dt: number): void {
     for (const s of this.strips.values()) s.fixed(dt);
+    for (const o of this.loose) o.fixed(dt);
   }
 
   update(dt: number): void {
@@ -125,6 +143,11 @@ export class StripSystem implements FeatureSystem, StripApi {
     for (const s of this.strips.values()) {
       s.track(_f);
       s.update(dt);
+    }
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const o = this.loose[i];
+      if (o.alive) o.update(dt);
+      else this.loose.splice(i, 1);
     }
   }
 
@@ -208,6 +231,8 @@ export class StripSystem implements FeatureSystem, StripApi {
     this.offs.length = 0;
     for (const s of this.strips.values()) s.dispose();
     this.strips.clear();
+    for (const o of this.loose) o.dispose();
+    this.loose.length = 0;
   }
 }
 
@@ -427,6 +452,24 @@ registerGodItem({ id: 'strip.fountain', tab: 'world', section: 'Destruction', la
 registerGodItem({ id: 'strip.jackpot', tab: 'world', section: 'Places', label: 'Jackpot!', icon: '🎰', feature: NAME, kind: 'button', onPress: () => run('strip jackpot'), command: 'strip jackpot' });
 registerGodItem({ id: 'strip.go', tab: 'world', section: 'Places', label: 'Jackpot Strip', icon: '🌃', feature: NAME, kind: 'button', onPress: () => run('strip go sign'), command: 'strip go sign' });
 registerGodItem({ id: 'strip.reset', tab: 'world', section: 'Places', label: 'Rebuild the strip', icon: '♻️', feature: NAME, kind: 'button', onPress: () => run('strip reset'), command: 'strip reset' });
+
+const handle = (o: Loose): SpawnHandle => ({
+  get alive() {
+    return o.alive;
+  },
+  get position() {
+    return o.position;
+  },
+  despawn: () => sys?.dropLoose(o),
+});
+registerSpawnable({
+  id: 'strip.sign', name: 'Neon sign', icon: '🍸', group: 'Props', feature: NAME, footprint: 14, cost: { bodies: 0, draws: 2 },
+  spawn: (at, ctx) => (sys ? handle(sys.spawnLoose(new LooseSign(ctx, at.position, at.yaw), 'sign')) : null),
+});
+registerSpawnable({
+  id: 'strip.ball', name: 'Roulette ball', icon: '🎱', group: 'Props', feature: NAME, footprint: 10, cost: { bodies: 1, draws: 1 },
+  spawn: (at, ctx) => (sys ? handle(sys.spawnLoose(new LooseBall(ctx, at.position.clone().add(new THREE.Vector3(0, 30, 0)), at.velocity), 'ball')) : null),
+});
 
 registerCodex({
   id: 'T5-N04', title: 'Jackpot Strip', category: 'Places', feature: NAME,
