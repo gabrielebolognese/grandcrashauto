@@ -6,13 +6,29 @@ export const CFG = defineFeatureConfig('jungle', {
   structures: {
     on: true,
     reach: 6000,
-    view: { ropebridge: 1500 } as Record<string, number>,
+    view: { ropebridge: 1500, temple: 1900 } as Record<string, number>,
   },
   /**
    * B06 waterfalls (falls.ts): draw distance of the falls massifs / Thunder Falls (m, × 0.65 / 0.75 on low), how many
    * small falls at most, mist puffs per small fall (scaled by its width) and per Thunder Falls (none on low).
    */
   falls: { view: 4500, viewGreat: 9500, max: 14, mistSmall: 18, mistGreat: 150 },
+  /**
+   * B06 temples (temple.ts): D03 hp per tier (× 2.5 for the plinth, the great temple's own), shell blocks popped per
+   * hit at most, the share of a tier's shell that must be blown out before it gives way, debris life (s).
+   */
+  temple: { hp: 420, hpGreat: 950, popsPerHit: 14, giveWay: 0.33, debrisLife: 14 },
+  /**
+   * B06 stone balls (balls.ts): radius (m), mass (kg), pooled bodies, release stagger (s), initial speed down the stairs
+   * (m/s), the push that keeps them rolling while younger than pushS (to minSpeed m/s), crush damage + push impulse
+   * per hit, freeze age (s).
+   */
+  balls: { radius: 3, mass: 60000, max: 8, stagger: 0.45, speed: 9, pushS: 18, minSpeed: 7, crush: 380, push: 16000, freezeS: 22 },
+  /**
+   * B06 canopy burst (index.ts): any blast ≥ minRadius (m) in the jungle launches a parrot flock (birds, ≤ low/medium/high)
+   * and fells the trees in a ring (× ringMul of the radius, over ringS seconds).
+   */
+  burst: { minRadius: 20, birds: [60, 140, 200] as number[], ringMul: 1.7, ringS: 1.2, cooldown: 4 },
   /**
    * Rope bridges (ropebridge.ts): segments ≈ span / segLen (clamped), solver iterations, node mass (kg: planks + rope),
    * rope hit points (two rifle hits cut one), plank blow-out reach (× blast radius), planks per segment (low quality

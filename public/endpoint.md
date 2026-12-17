@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 926 · 2026-12-17
+Endpoint version: 927 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -978,7 +978,24 @@ about half the time (storms 10 %). Same seed, same jungle: everything is generat
   cave, bank, and out the side (slow-mo + spray burst when you pass through a curtain; smaller falls splash too).
   Drive off the top: `falls go top` puts your car on the shelf with the river running ahead of you to the lip.
 
+- **Temples**: stepped ruins crown the hill tops (one per ~3.4 km of jungle): 4–7 tiers of mossy 4 m stone blocks,
+  30–80 m to a **golden shrine** on top, a staircase with sloped balustrades up the front (facing downhill), a few
+  blocks missing or knocked askew. **The Great Temple** (~1 in 8) is ~110 m of 5 m blocks, 145 m wide. **Rocket it**:
+  blocks blow out of the faces as real stone debris; a tier that loses a third of its shell (or enough damage) gives
+  way and **the tiers above slump and slide down the stairs** (D03, slow-mo when you're close).
+- **The idol**: hit the golden shrine (any weapon, or `idol`) and **4 carved stone balls (6 m, 60 t)** thunder down
+  the stairs and roll on through the jungle for hundreds of metres, **flattening trees, cars and people** in their
+  path; they settle after ~22 s and stay where they stopped (Restore destruction / Clean up world removes them).
+- **Canopy burst**: any blast ≥ 20 m in the jungle (bombs, airstrikes, a crashing jet, `canopy`) launches a flock of
+  up to **200 bright parrots** (red, blue, gold, green) that explode out of the trees and wheel over the canopy for
+  ~30 s, while **the giant trees crash down outward in a growing ring** (1.7 × the blast radius).
+
 Commands:
+- `temple` · the nearest temple (name, tiers, height, distance) · `temple go [car|foot|hero|air] [great]` · 110 m in
+  front of its stairs, facing them (great = the nearest Great Temple) · `temple blast` · three rocket hits walking up
+  its front (blocks fly) · `temple collapse [tier]` · that tier blows out and gives way (default 1: everything above
+  slumps) · `temple idol` / **`idol`** · the stone balls · `temple list`. Aliases `temples`, `pyramid`.
+- `canopy [radius]` · a 20–80 m blast 70 m ahead of you in the jungle (parrots + the falling ring). Alias `parrots`.
 - `falls` / `falls list [km]` · every waterfall within 10 km of the jungle centre (or of you when you are in the
   jungle): name, key, real drop, width, distance and bearing. Thunder Falls ≥ 350 m drop.
 - `falls go` · a **Viper 1 km from Thunder Falls, level with its lip**, flying at the curtain at 70 m/s (from
@@ -988,13 +1005,24 @@ Commands:
   `thunderfalls`.
 - Target words (fly … target / director): `falls`, `thunder`, `curtain` = the middle of Thunder Falls' curtain at
   cave height; `waterfall` = the nearest drawn fall.
-- Teleport → Places → **Thunder Falls** (place id `jungle.thunderfalls`, arrives 1 km out level with the lip).
+- Teleport → Places → **Thunder Falls** (place id `jungle.thunderfalls`, arrives 1 km out level with the lip) and
+  **Jungle temple** / **The Great Temple** (place id `jungle.temple`, 110 m in front of the stairs). God → World →
+  Jungle: fly through Thunder Falls, drive off its top, go to a temple, take the golden idol, collapse the tiers,
+  canopy burst, plus the rope bridge buttons. Rope bridges: `ropebridge go` / `ropebridge cut` (`bridge` is the S08
+  city-bridge command).
 - `gca.json().features.jungle` adds { falls (drawn now), nearestFalls { key, name, drop, dist }, thunder { key, drop },
-  crossings }. `gca.json().features.world.biome === 'jungle'` inside it.
+  crossings, temples (built now), templeShow, balls (rolling now), ballsReleased, ballsBest (metres the farthest
+  ball rolled), parrots (flying), bursts }. `gca.json().features.world.biome === 'jungle'` inside it. Events:
+  `jungle.idol`, `jungle.canopyBurst`, `jungle.templeCollapse`.
 
 Filmable scene: **"Through the falls"**: `time 16:00; weather clear; falls go; fly viper agl 120 speed 160 target
 falls in 6; wait 12` (the autopilot dives at the curtain at cave height: through the water into the cave). Variant:
 `falls go top; gas 8; turbo 4` (a car flies off the 400 m lip with the river).
+**"Rocket the temple"**: `time 15:00; temple go; wait 2; temple blast; wait 3; temple collapse; wait 6` (blocks blow
+out of the faces, then the upper tiers slump down the stairs). **"The idol"**: `temple go; wait 2; cam director;
+idol; wait 14` (four 60 t balls bounce down the stairs and plough through the jungle). **"Rope bridge"**: `day;
+ropebridge go; gas 3; ropebridge cut; cam director; wait 8`. **"Canopy burst"**: `biome go jungle; fly viper agl 200;
+wait 2; canopy 40; wait 10`.
 
 ### B07 · Savanna
 
@@ -12230,6 +12258,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v927 · 2026-12-17:** Stepped temple ruins crown the jungle hills: rocket them and blocks blow out of the faces until the upper tiers slump down the stairs; hit the golden shrine and four 60 t stone balls roll down and flatten the jungle; any 20 m+ blast bursts the canopy into 200 parrots and a ring of falling giants. Try: temple go, temple blast, idol, canopy.
 
 - **v926 · 2026-12-17:** Weapon wheel (hold Z) now has a Paint bomb, a Paint cannon and a Powder grenade (no damage, a 30 m colour cloud). In Paint mode smoke columns take the paint colour and a nuke paints rainbow rings with a rainbow mushroom; try `paint on; blast nuke`.
 

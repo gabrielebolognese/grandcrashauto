@@ -16,23 +16,47 @@ import { registerAgentCommand, registerAgentState, registerAimProvider, register
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { sampleBiome } from '../../terrain/gen/field';
 import { greatFallsOf, JFALLS, type FallsSite } from '../../terrain/gen/jungleFalls';
+import { JTEMPLE, templeAt, templeBase, templeCached, type TempleSite } from '../../terrain/gen/jungleSites';
 import { JSITES, JUNGLE_STATS, ravineOf, ravineOffset, ropeBridgeAt, ropeBridgeCached, ropeBridgeCell, type Ravine, type RopeBridgeSite } from '../../terrain/gen/jungleSites';
 import { installJungleSites } from '../../terrain/gen/jungleSitesSampler';
 import { jungleSampler } from '../../terrain/gen/jungleSites';
 import { warmVioletMaterials } from '../biome-violet/structures/kit';
 import { weaponDef } from '../weapons/registry';
 import { CFG } from './config';
+import { StoneBalls } from './balls';
 import { JungleFalls, type FallsRt } from './falls';
+import { ParrotFlock } from './parrots';
+import { JungleTemple, type TempleHooks } from './temple';
+import type { DamageInput } from '../damage/types';
 import { JungleBridge, ropeBridgeDriveIn } from './ropebridge';
 import { SiteStreamer, type SiteRef, type SiteSource, type SiteStructure } from './streamer';
 
 const NAME = 'jungle';
 
 interface JRef extends SiteRef {
+  /** Rope bridges (kind 'ropebridge'); temple refs carry a placeholder here and the site in `temple`. */
   site: RopeBridgeSite;
+  temple?: TempleSite;
+}
+
+function templeRef(t: TempleSite): JRef {
+  return { kind: 'temple', key: `temple.${t.key}`, x: t.x, z: t.z, site: null as unknown as RopeBridgeSite, temple: t };
+}
+
+// module augmentation: B06 events
+declare module '../../core/events' {
+  interface GameEvents {
+    /** B06: a temple's golden shrine was hit: stone balls released (LOCAL point at the top of the stairs). */
+    'jungle.idol': { position: THREE.Vector3; count: number };
+    /** B06: a big blast in the jungle launched the parrots and felled a ring of trees (LOCAL centre). */
+    'jungle.canopyBurst': { position: THREE.Vector3; radius: number; birds: number };
+    /** B06: a temple tier gave way (D03): the tiers above slump. */
+    'jungle.templeCollapse': { key: string; name: string; tier: number };
+  }
 }
 
 const _f = new THREE.Vector3();
+const _f2 = new THREE.Vector3();
 
 function refOf(s: RopeBridgeSite): JRef {
   return { kind: 'ropebridge', key: `ropebridge.${s.key}`, x: s.x, z: s.z, site: s };
@@ -47,6 +71,32 @@ class Jungle implements FeatureSystem {
   private nearT = 0;
   /** The jungle is within reach of the focus (checked every second). */
   isNear = false;
+  /** B06 temple stone balls + the canopy-burst parrots. */
+  readonly balls: StoneBalls;
+  readonly parrots: ParrotFlock;
+  /** The canopy burst's felling ring (LOCAL centre), cooldown. */
+  private ring = { on: false, x: 0, y: 0, z: 0, r0: 0, r1: 0, t: 0, dur: 1, step: 0 };
+  private burstCd = 0;
+  private burstToastT = 0;
+  private hitIn: Readonly<DamageInput> | null = null;
+  private readonly hitEach = (s: SiteStructure) => {
+    if (s.kind === 'temple' && this.hitIn) (s as JungleTemple).hit(this.hitIn);
+  };
+  readonly templeHooks: TempleHooks = {
+    onIdol: (t) => this.idol(t),
+    onCollapse: (t, tier) => {
+      this.ctx.events.emit('jungle.templeCollapse', { key: t.key, name: t.name, tier });
+      const f = this.here();
+      t.toWorld(0, t.platform * 0.5, 0, _f2);
+      if (f.distanceTo(_f2) < 600) {
+        this.ctx.game.slowMo(0.5, 1.2);
+        this.ctx.events.emit('toast', { text: `🛕 ${t.name}: tier ${tier + 1} gives way, the tiers above slump down the stairs`, ms: 2600 });
+      }
+    },
+  };
+  /** The showcase temple (places / temple go from anywhere). */
+  templeShow: JRef | null = null;
+  private findingT: Generator<void, void, void> | null = null;
   /** The showcase Thunder Falls (places / falls go from anywhere), found once. */
   thunder: FallsRt | null = null;
   private built = false;
@@ -66,35 +116,49 @@ class Jungle implements FeatureSystem {
   constructor(private ctx: GameContext) {
     const source: SiteSource<JRef> = {
       owner: 'jungle.structures',
-      kinds: ['ropebridge'],
-      cell: () => ropeBridgeCell(),
-      siteOfCell: (_k, i, j, seed) => {
+      kinds: ['ropebridge', 'temple'],
+      cell: (kind) => (kind === 'temple' ? JTEMPLE.cell : ropeBridgeCell()),
+      siteOfCell: (kind, i, j, seed) => {
+        if (kind === 'temple') {
+          const t = templeAt(i, j, seed);
+          return t ? templeRef(t) : null;
+        }
         const s = ropeBridgeAt(i, j, seed);
         return s ? refOf(s) : null;
       },
-      cached: (_k, i, j, seed) => ropeBridgeCached(i, j, seed),
+      cached: (kind, i, j, seed) => (kind === 'temple' ? templeCached(i, j, seed) : ropeBridgeCached(i, j, seed)),
       view: (kind) => (CFG.structures.view[kind] ?? 1500) * (ctx.quality.level === 'low' ? 0.75 : 1),
       near: () => CFG.structures.on && (ctx.terrain?.biomeWeightNear?.(NAME, CFG.structures.reach) ?? 0) > 0,
     };
     this.structures = new SiteStreamer(ctx, source);
     this.falls = new JungleFalls(ctx);
+    this.balls = new StoneBalls(ctx);
+    this.parrots = new ParrotFlock(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
     installJungleSites();
     this.structures.register('ropebridge', (ref) => new JungleBridge(ctx, ref.site));
+    this.structures.register('temple', (ref) => (ref.temple ? new JungleTemple(ctx, ref.temple, this.templeHooks) : null));
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => {
         this.touchLast.x -= delta.x;
         this.touchLast.z -= delta.z;
         this.structures.shift(delta.x, delta.z);
+        this.balls.shift(delta.x, delta.z);
+        this.parrots.shift(delta.x, delta.z);
+        this.ring.x -= delta.x;
+        this.ring.z -= delta.z;
       }),
+      ev.on('damage.hit', (e) => this.onHit(e.input, e.surface)),
+      ev.on('physicsBudget.cleanup', () => this.balls.clear()),
       ev.on('qualityChanged', () => this.falls.invalidate()),
       ev.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours
         this.structures.restore();
+        this.balls.clear();
       }),
       ev.on('weaponFired', (e) => {
         if (!this.structures.live.size) return;
@@ -111,6 +175,7 @@ class Jungle implements FeatureSystem {
   warmup(): void {
     warmVioletMaterials(this.ctx);
     this.falls.warmup();
+    this.parrots.warmup();
   }
 
   here(): THREE.Vector3 {
@@ -131,11 +196,29 @@ class Jungle implements FeatureSystem {
     } catch (err) {
       reportError('[jungle] falls', err);
     }
+    this.balls.update(dt);
+    this.parrots.update(dt);
+    this.burstCd -= dt;
+    this.burstToastT -= dt;
+    if (this.ring.on) this.ringStep(dt);
     if (this.structures.live.size && dt > 0) this.touchStructures(dt);
     else this.touchHas = false;
   }
 
   uiUpdate(): void {
+    if (this.findingT) {
+      const t0 = performance.now();
+      try {
+        while (performance.now() - t0 < 1.5) {
+          if (this.findingT.next().done) {
+            this.findingT = null;
+            break;
+          }
+        }
+      } catch {
+        this.findingT = null;
+      }
+    }
     // the showcase search runs in small slices in the background (Teleport → Places from anywhere)
     if (this.finding) {
       const t0 = performance.now();
@@ -171,6 +254,119 @@ class Jungle implements FeatureSystem {
     this.touchMass = mode === 'plane' || mode === 'ship' || mode === 'heli' || mode === 'editor' ? 0 : (M[mode] ?? M.other);
     this.touchLast.copy(f);
     this.structures.forEachBuilt(this.touchEach);
+  }
+
+  /** Every D01 hit: temples pop blocks / fire the idol; a big blast in the jungle bursts the canopy. */
+  private onHit(input: Readonly<DamageInput>, surface: string): void {
+    if (this.structures.live.size) {
+      this.hitIn = input;
+      this.structures.forEachBuilt(this.hitEach);
+      this.hitIn = null;
+    }
+    const B = CFG.burst;
+    if (input.kind !== 'explosion' || input.radius < B.minRadius || this.burstCd > 0 || surface === 'water' || !this.isNear) return;
+    const p = input.position;
+    if (this.ctx.terrain?.biomeDefAt?.(p.x, p.z)?.key !== NAME) return;
+    this.canopyBurst(p, input.radius);
+  }
+
+  /** The canopy burst: parrots out of the trees + a ring of falling giants (LOCAL point). */
+  canopyBurst(p: THREE.Vector3, radius: number): number {
+    const ctx = this.ctx;
+    const B = CFG.burst;
+    this.burstCd = B.cooldown;
+    let gy = p.y;
+    try {
+      gy = ctx.world.groundHeightAt(p.x, p.z);
+    } catch {
+      /* keep */
+    }
+    const lvl = ctx.quality.level === 'low' ? 0 : ctx.quality.level === 'high' ? 2 : 1;
+    const birds = B.birds[lvl] ?? 140;
+    _f2.set(p.x, gy, p.z);
+    this.parrots.burst(_f2, radius, birds);
+    const R = this.ring;
+    R.on = true;
+    R.x = p.x;
+    R.y = gy;
+    R.z = p.z;
+    R.r0 = radius * 0.7;
+    R.r1 = radius * B.ringMul;
+    R.t = 0;
+    R.step = 0;
+    R.dur = B.ringS;
+    ctx.events.emit('jungle.canopyBurst', { position: _f2.clone(), radius, birds });
+    if (this.burstToastT <= 0) {
+      this.burstToastT = 20;
+      ctx.events.emit('toast', { text: `🦜 The canopy bursts: ${birds} parrots explode out of the trees`, ms: 2400 });
+    }
+    return birds;
+  }
+
+  /** The felling ring grows from 0.7 to 1.7 × the blast radius: the giants crash down outward. */
+  private ringStep(dt: number): void {
+    const R = this.ring;
+    R.t += dt;
+    R.step -= dt;
+    if (R.step > 0 && R.t < R.dur) return;
+    R.step = 0.12;
+    const k = Math.min(1, R.t / R.dur);
+    _f2.set(R.x, R.y + 2, R.z);
+    this.ctx.terrain?.breakAt?.(_f2, R.r0 + (R.r1 - R.r0) * k, 'explosion', 90);
+    if (k >= 1) R.on = false;
+  }
+
+  /** The idol: the stone balls roll from the top of the stairs (slow-mo, toast). */
+  idol(t: JungleTemple): number {
+    const ctx = this.ctx;
+    t.idolFired = true;
+    const at = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    t.releasePoint(at, dir);
+    const base = templeBase(t.site);
+    const n = this.balls.release(t.key, at, dir, 4, { x: t.site.x, z: t.site.z, r: base.side / 2 + base.run + 6 });
+    ctx.damage?.debris.burst(at, { count: 12, size: 0.7, look: 'stone', speed: 7 });
+    if (this.here().distanceTo(at) < 700) ctx.game.slowMo(0.4, 1.4);
+    ctx.events.emit('toast', { text: `🗿 The idol of ${t.name} is taken: ${n} stone balls (60 t each) thunder down the stairs`, ms: 3000 });
+    return n;
+  }
+
+  /** Start the background search for the showcase temple near the jungle's centre (once). */
+  findTemple(): void {
+    if (this.templeShow || this.findingT) return;
+    this.findingT = this.templeJob();
+  }
+
+  private *templeJob(): Generator<void, void, void> {
+    const o = jungleOrigin(this.ctx);
+    if (!o) return;
+    yield;
+    const C = JTEMPLE.cell;
+    const seed = CONFIG.game.seed;
+    const ci = Math.floor(o.x / C);
+    const cj = Math.floor(o.z / C);
+    let best: TempleSite | null = null;
+    let bd = Infinity;
+    let stopAt = 6;
+    for (let ring = 0; ring <= stopAt; ring++) {
+      for (let i = ci - ring; i <= ci + ring; i++) {
+        for (let j = cj - ring; j <= cj + ring; j++) {
+          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+          const cached = templeCached(i, j, seed);
+          const t = templeAt(i, j, seed);
+          if (t) {
+            const d = (t.x - o.x) ** 2 + (t.z - o.z) ** 2;
+            if (d < bd) {
+              bd = d;
+              best = t;
+              stopAt = Math.min(stopAt, ring + 1);
+            }
+          }
+          if (!cached) yield;
+        }
+      }
+    }
+    if (best) this.templeShow = templeRef(best);
   }
 
   /** Start the background search for the showcase Thunder Falls around the jungle's nearest site (once). */
@@ -246,6 +442,9 @@ class Jungle implements FeatureSystem {
     this.offs.length = 0;
     this.structures.dispose();
     this.falls.dispose();
+    this.balls.dispose();
+    this.parrots.dispose();
+    this.findingT = null;
     this.finding = null;
     this.built = false;
   }
@@ -430,6 +629,173 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+// ─────────────────────────────── B06 · temples, the idol, the canopy burst ───────────────────────────────
+
+/** The nearest temple (ref): around the player in the jungle, else the showcase near the jungle centre. */
+function nearestTemple(ctx: GameContext, great = false): JRef | null {
+  const S = sys;
+  if (!S) return null;
+  const o = jungleOrigin(ctx);
+  if (!o) return null;
+  if (great) {
+    // rings of temple cells until a great one (memoized; ~1–2 ms per cold cell)
+    const C = JTEMPLE.cell;
+    const seed = CONFIG.game.seed;
+    const ci = Math.floor(o.x / C);
+    const cj = Math.floor(o.z / C);
+    let best: TempleSite | null = null;
+    let bd = Infinity;
+    for (let ring = 0; ring <= 9; ring++) {
+      for (let i = ci - ring; i <= ci + ring; i++) {
+        for (let j = cj - ring; j <= cj + ring; j++) {
+          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+          const t = templeAt(i, j, seed);
+          if (!t || !t.great) continue;
+          const d = (t.x - o.x) ** 2 + (t.z - o.z) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = t;
+          }
+        }
+      }
+      if (best) break;
+    }
+    return best ? templeRef(best) : null;
+  }
+  if (o.far && S.templeShow) return S.templeShow;
+  const ref = S.structures.nearestSite('temple', o.x, o.z, 14000, 800);
+  if (ref && o.far) S.templeShow = ref;
+  return ref;
+}
+
+/** The temple of a ref, built now (streamer flush). */
+function builtTemple(ref: JRef): JungleTemple | null {
+  const S = sys;
+  if (!S) return null;
+  S.structures.expect(ref);
+  let t = S.structures.get(ref.key) as JungleTemple | null;
+  if (!t?.mesh) {
+    S.structures.flush(600);
+    t = S.structures.get(ref.key) as JungleTemple | null;
+  }
+  return t?.mesh ? t : null;
+}
+
+function templeGo(ctx: GameContext, ref: JRef, dist: number, mode: string): string {
+  const t = ref.temple!;
+  const base = templeBase(t);
+  const c = Math.cos(t.yaw);
+  const sn = Math.sin(t.yaw);
+  const f = base.side / 2 + base.run + dist;
+  const x = t.x + sn * f;
+  const z = t.z + c * f;
+  const heading = ((Math.atan2(-sn, c) * 180) / Math.PI + 360) % 360;
+  sys?.structures.expect(ref);
+  const cur = String(ctx.control?.active?.mode ?? ctx.game.mode);
+  if (mode === 'air') {
+    if (cur !== 'plane') ctx.commands.exec('become viper');
+    return ctx.commands.exec(`teleport at ${Math.round(x + sn * 600)} ${Math.round(z + c * 600)} agl 120 heading ${Math.round(heading)} speed 60`);
+  }
+  if (mode === 'foot' || mode === 'hero') {
+    if (cur !== mode) ctx.commands.exec(`become ${mode}`);
+  } else if (cur === 'plane' || cur === 'ship' || cur === 'heli') ctx.commands.exec('become car');
+  return ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} agl 0.8 heading ${Math.round(heading)}`);
+}
+
+registerAgentCommand(
+  'temple',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the jungle module is not running';
+    const words = args.map((a) => a.toLowerCase());
+    const great = words.includes('great');
+    const w = words.filter((a) => a !== 'great');
+    const sub = w[0] ?? 'info';
+    if (sub === 'list') {
+      const p = playerAbs(ctx);
+      const out: string[] = [];
+      for (const s of S.structures.built('temple')) out.push(`${s.info()} · ${km(len2(s.ax - p.x, s.az - p.z))} ${compass(s.ax - p.x, s.az - p.z)}`);
+      return out.length ? out.join('\n') : 'no temple built around you (temple go)';
+    }
+    const ref = nearestTemple(ctx, great);
+    if (!ref?.temple) return `error: no ${great ? 'great ' : ''}temple found (the jungle is ring 1, south across the Halcyon Sea: biome go jungle first)`;
+    const t = ref.temple;
+    const base = templeBase(t);
+    const H = Math.round((Math.ceil((t.top - t.y) / t.b) * t.b + t.layers * t.b) + (t.n - 1) * t.layers * t.b + (t.great ? 11 : 9));
+    if (sub === 'info') {
+      const p = playerAbs(ctx);
+      const b = S.structures.get(ref.key);
+      return `🛕 ${t.name} (${t.key}): ${km(len2(t.x - p.x, t.z - p.z))} ${compass(t.x - p.x, t.z - p.z)} · ${t.n} tiers of ${t.b} m blocks, ${Math.round(base.side)} m wide, ~${H} m to the golden shrine · at ${Math.round(t.x)} ${Math.round(t.z)}${b ? ` · ${b.info()}` : ' · (builds within view)'} · temple go · idol`;
+    }
+    if (sub === 'go') {
+      const mode = w[1] === 'air' || w[1] === 'fly' ? 'air' : w[1] === 'foot' || w[1] === 'walk' ? 'foot' : w[1] === 'hero' ? 'hero' : 'car';
+      const res = templeGo(ctx, ref, t.great ? 160 : 110, mode);
+      if (res.startsWith('error')) return res;
+      return `🛕 ${t.name}: ${mode === 'air' ? 'a Viper 700 m out, 120 m up, facing it' : `${Math.round(t.great ? 160 : 110)} m in front of its stairs`} · ${t.n} tiers, ~${H} m to the golden shrine · rockets blow blocks out of the faces (a tier that loses a third of its shell gives way: the tiers above slump) · hit the golden shrine (or: idol) and 4 stone balls roll down the stairs · temple blast · temple collapse`;
+    }
+    const tb = builtTemple(ref);
+    if (!tb) return 'error: the temple is not built yet (temple go first, then wait a second)';
+    if (sub === 'idol' || sub === 'balls') {
+      if (tb.idolFired) tb.idolFired = false;
+      const n = S.idol(tb);
+      return `🗿 the idol of ${tb.name} is taken: ${n} stone balls (6 m, 60 t) roll down the stairs and on through the jungle (they freeze after ${CFG.balls.freezeS} s; jungle state: ballsBest = metres rolled)`;
+    }
+    if (sub === 'collapse' || sub === 'slump') {
+      const tier = Number(w[1]);
+      return tb.collapseTier(Number.isFinite(tier) && tier >= 0 ? tier : 1) ? `🛕 ${tb.name}: tier ${(Number.isFinite(tier) && tier >= 0 ? tier : 1) + 1} blows out and gives way: everything above it slumps down the stairs` : 'error: that tier is already gone (Tab → World → Restore destruction)';
+    }
+    if (sub === 'blast' || sub === 'rockets') {
+      // three rocket-sized blasts walking up the front face, 0.35 s apart (blocks fly)
+      const dmg = ctx.damage;
+      if (!dmg) return 'error: no damage system';
+      const p = new THREE.Vector3();
+      for (let k = 0; k < 3; k++) {
+        const y = tb.tierTop[Math.min(tb.tierTop.length - 1, 1 + k)] - t.b * 1.2;
+        const s = Math.min(t.n - 1, 1 + k);
+        const half = ((t.T + 2 * t.inset * (t.n - 1 - s)) * t.b) / 2;
+        tb.toWorld((k - 1) * t.b * 2.5, y, half + 1, p);
+        dmg.schedule({ position: p.clone(), radius: 8, impulse: 9000, kind: 'explosion', source: 'jungle.temple', damage: 170, legacyEvent: true }, 0.35 * k);
+      }
+      ctx.fx.blast?.({ position: p, radius: 6, fireball: 3, damage: false, source: 'jungle.temple', fires: false });
+      return `💥 three rockets hit the front of ${tb.name}: blocks blow out of the faces (${tb.popsTotal} so far) · temple collapse = drop the upper tiers · idol = the stone balls`;
+    }
+    return 'error: temple [info|go [car|foot|hero|air]|blast|collapse [tier]|idol|list] [great]';
+  },
+  'temple [info|go [car|foot|hero|air]|blast|collapse [tier]|idol|list] [great] · B06 jungle temples (stepped ruins of 4 m blocks on the hill tops, 30–80 m; "great" = the Great Temple, ~110 m): info = the nearest · go = 110 m in front of its stairs (car; foot / hero / air) · blast = three rocket hits on its front (blocks fly out of the faces) · collapse [tier] = that tier gives way (default 1: everything above slumps down the stairs) · idol = take the golden idol: 4 stone balls (6 m, 60 t) roll down the stairs and through the jungle · list = built ones',
+  { feature: NAME, aliases: ['temples', 'pyramid'] },
+);
+
+registerAgentCommand(
+  'idol',
+  (args, raw, ctx) => ctx.commands.exec(`temple idol${args.includes('great') ? ' great' : ''}`),
+  'idol [great] · take the golden idol of the nearest jungle temple: 4 stone balls (6 m, 60 t) roll down its stairs and flatten the jungle below (= temple idol)',
+  { feature: NAME },
+);
+
+registerAgentCommand(
+  'canopy',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the jungle module is not running';
+    const p = S.here();
+    if (ctx.terrain?.biomeDefAt?.(p.x, p.z)?.key !== NAME) return 'error: you are not in the jungle (biome go jungle)';
+    const r = Math.max(20, Math.min(80, Number(args[1] ?? args[0]) || 28));
+    const fwd = ctx.engine.camera.getWorldDirection(new THREE.Vector3());
+    const c = p.clone().addScaledVector(fwd.setY(0).normalize(), 70);
+    try {
+      c.y = ctx.world.groundHeightAt(c.x, c.z) + 2;
+    } catch {
+      /* keep */
+    }
+    ctx.fx.blast?.({ position: c, radius: r * 0.6, fireball: 6, damage: false, source: 'jungle.canopy', fires: false });
+    ctx.damage?.apply({ position: c, radius: r, impulse: 30000, kind: 'explosion', source: 'jungle.canopy', legacyEvent: true });
+    if (!S.parrots.flying) S.canopyBurst(c, r);
+    return `🦜 a ${r} m blast 70 m ahead: the canopy bursts (parrots wheel over the trees, the giants crash down in a ring)`;
+  },
+  'canopy [burst] [radius] · B06 canopy burst: a 20–80 m blast 70 m ahead of you in the jungle: up to 200 parrots burst out of the trees and wheel over the canopy, the kapok giants within ~1.7 × the radius crash down outward (any blast ≥ 20 m in the jungle does it)',
+  { feature: NAME, aliases: ['parrots'] },
+);
+
 // ─────────────────────────────── B06 · waterfalls ───────────────────────────────
 
 /** Where the jungle is for the player: their own position inside / near it, else the jungle's nearest site centre. */
@@ -572,6 +938,13 @@ registerAgentState(NAME, () => {
     nearestFalls: nf ? { key: nf.rt.site.key, name: nf.rt.site.name, drop: Math.round(nf.rt.drop), dist: Math.round(nf.d) } : null,
     thunder: S.thunder ? { key: S.thunder.site.key, drop: Math.round(S.thunder.drop) } : null,
     crossings: S.falls.stats.crossings,
+    temples: S.structures.built('temple').length,
+    templeShow: S.templeShow?.key ?? null,
+    balls: S.balls.stats.live,
+    ballsReleased: S.balls.stats.released,
+    ballsBest: Math.round(S.balls.stats.best),
+    parrots: S.parrots.flying,
+    bursts: S.parrots.bursts,
   };
 });
 
@@ -598,6 +971,21 @@ registerPlace(
         const g = jungleSampler()?.height(v.x, v.z) ?? th.poolY;
         out.push({ id: 'jungle.thunderfalls', name: 'Thunder Falls', icon: '🌊', category: 'site', feature: NAME, ax: v.x, az: v.z, ring: 1, blurb: `a ${Math.round(th.drop)} m, ${Math.round(th.site.W)} m wide curtain off a table mountain, a cave behind it: fly through`, arrive: { agl: Math.max(30, Math.round(th.topY - g)), heading: Math.round(v.heading) } });
       } else S.findThunder();
+      // B06: the nearest temple (near the jungle) or the showcase one
+      let tref: JRef | null = null;
+      if (near) {
+        const p = playerAbs(ctx);
+        tref = S.structures.nearestSite('temple', p.x, p.z, 6000, 25);
+      }
+      tref ??= S.templeShow;
+      if (tref?.temple) {
+        const t = tref.temple;
+        const base = templeBase(t);
+        const f = base.side / 2 + base.run + 110;
+        const sn = Math.sin(t.yaw);
+        const c = Math.cos(t.yaw);
+        out.push({ id: 'jungle.temple', name: t.great ? 'The Great Temple' : 'Jungle temple', icon: '🛕', category: 'site', feature: NAME, ax: t.x + sn * f, az: t.z + c * f, ring: 1, blurb: `${t.name}: ${t.n} stepped tiers of mossy blocks: rocket it, take the golden idol`, arrive: { agl: 0.8, heading: Math.round(((Math.atan2(-sn, c) * 180) / Math.PI + 360) % 360) } });
+      } else S.findTemple();
       if (!ref) {
         S.findShowcase();
         return out;
@@ -620,6 +1008,10 @@ function ctxOf(): GameContext | null {
 
 for (const it of [
   { id: 'falls', label: 'Fly through Thunder Falls (Viper)', icon: '🌊', cmd: 'falls go' },
+  { id: 'temple', label: 'Go to a jungle temple', icon: '🛕', cmd: 'temple go' },
+  { id: 'idol', label: 'Take the golden idol (stone balls!)', icon: '🗿', cmd: 'idol' },
+  { id: 'tcollapse', label: 'Collapse the temple tiers', icon: '💥', cmd: 'temple collapse' },
+  { id: 'canopy', label: 'Canopy burst (parrots + falling giants)', icon: '🦜', cmd: 'canopy' },
   { id: 'fallstop', label: 'Drive off the top of Thunder Falls', icon: '🚗', cmd: 'falls go top' },
   { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
   { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },
@@ -655,4 +1047,18 @@ registerCodex({
     phone: 'No new buttons: ☰ GOD → Teleport → Places → Rope bridge, then FIRE at the ropes (or ☰ GOD → World → Jungle → Cut the nearest rope bridge).',
   },
   tryIt: 'time 15:00; ropebridge go; wait 2; gas 7 0.45; wait 5; ropebridge cut; wait 6',
+});
+
+registerCodex({
+  id: 'B06',
+  title: 'Jungle & waterfalls',
+  pitch: 'Fly through a 400 m waterfall, blast temples, cut rope bridges.',
+  category: 'Biomes',
+  feature: NAME,
+  controls: {
+    pc: 'No new keys. Tab → Teleport → Biomes → Jungle, or Places → Thunder Falls / Jungle temple / Rope bridge. In a jet, dive at Thunder Falls at ~80 m above its pool and fly THROUGH the curtain into the cave behind it, then bank out the side. Rocket a temple (left mouse / J): blocks blow out of the faces, a tier that loses a third of its blocks gives way and the tiers above slump down the stairs. Hit the golden shrine on top and 4 stone balls (60 t) roll down the stairs and through the jungle. Any blast over 20 m in the jungle bursts the canopy: a flock of parrots and a ring of falling giants.',
+    pad: 'No new buttons: GOD → Teleport → Places → Thunder Falls (or GOD → World → Jungle: fly through Thunder Falls, go to a temple, take the golden idol, canopy burst), then FIRE at the temple.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Thunder Falls (or ☰ GOD → World → Jungle → Fly through Thunder Falls / Take the golden idol), then FIRE at the temple.',
+  },
+  tryIt: 'time 16:00; weather clear; falls go; fly viper agl 120 speed 160 target falls in 6; wait 12',
 });

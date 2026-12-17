@@ -1,4 +1,4 @@
-import { fallsClear } from './jungleFalls';
+import { FALLS_LAST, fallsCarve, fallsClear } from './jungleFalls';
 import { hash2, sstep } from './noise';
 
 /**
@@ -378,6 +378,8 @@ export function jungleClear(ax: number, az: number, seed: number): number {
   // B06: the falls' creeks, plunge pools, outflows and the great caves stay clear (pure, no sampler needed)
   if (fallsClear(ax, az, seed) < 0.5) return 0;
   if (!SAMPLER) return 1;
+  // B06: the temples' footprints (+ their stair runs)
+  if (templeClear(ax, az, seed) < 0.5) return 0;
   const C = JSITES.ravine.cell;
   const ci = Math.floor(ax / C);
   const cj = Math.floor(az / C);
@@ -411,6 +413,7 @@ export function bridgeClear(s: RopeBridgeSite, ax: number, az: number): number {
 /** Forget every memoized bridge site (the biome mapping changed: `biome force`, live def edits). Ravines are pure. */
 export function resetJungleSites(): void {
   bridgeMemo.clear();
+  templeMemo.clear();
 }
 
 /** True when the cell's bridge site is memoized (no terrain probes needed). */
@@ -421,4 +424,140 @@ export function ropeBridgeCached(ci: number, cj: number, seed: number): boolean 
 /** The cell size of the bridge lattice (= the ravine cells). */
 export function ropeBridgeCell(): number {
   return JSITES.ravine.cell;
+}
+
+// ─────────────────────────────── B06 · temples ───────────────────────────────
+
+/**
+ * A stepped temple ruin on a jungle hill top: `n` tiers of `layers` × `b` m blocks, each tier `inset` blocks in from
+ * the one below, a `T`-block top platform with the golden shrine, a staircase up the FRONT face (+Z local, rotated by
+ * `yaw`: the downhill side). Base `y` = the lowest footprint ground − 1.5 (tier 0 is a plinth down to it), `top` = the
+ * highest footprint ground. The great temple (≈ 10 %): b 5, 7 tiers of 3 layers, ~110 m to the shrine.
+ */
+export interface TempleSite {
+  key: string;
+  ci: number;
+  cj: number;
+  name: string;
+  great: boolean;
+  /** ABSOLUTE centre of tier 0 and the stairs' facing (rad, yaw 0 = +Z). */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Lowest / highest footprint ground (m). */
+  y: number;
+  top: number;
+  n: number;
+  layers: number;
+  b: number;
+  T: number;
+  inset: number;
+  stairW: number;
+}
+
+export const JTEMPLE = {
+  cell: 3400,
+  chance: 0.55,
+  great: 0.12,
+  /** Footprint ground range allowed: max(min, share × base side) (m). */
+  rangeMin: 7,
+  rangeShare: 0.12,
+} as const;
+
+const TEMPLE_NAMES = ['Temple of the Jaguar', 'Temple of the Rain', 'House of the Sun', 'Temple of Masks', 'Temple of the Serpent', 'Moss Pyramid', 'Temple of the Jade Owl', 'Temple of Echoes', 'Temple of the Monkey King', 'Temple of the Seven Steps'];
+
+const templeMemo = new CellMemo<TempleSite>();
+const TP: JungleProbe = { h: 0, jungle: false, coast: 1e9, lake: NaN, lakeR: 9, river: 1e9, riverLevel: NaN };
+
+/** Base side of tier 0 (m) and the stair run in front of it (m). */
+export function templeBase(t: { n: number; b: number; T: number; inset: number }): { side: number; run: number } {
+  return { side: (t.T + 2 * t.inset * (t.n - 1)) * t.b, run: t.inset * t.b };
+}
+
+/** The temple of a 3.4 km cell (null = none): the highest acceptable of 5 hashed hill-top candidates. Memoized. */
+export function templeAt(ci: number, cj: number, seed: number): TempleSite | null {
+  const hit = templeMemo.peek(ci, cj, seed);
+  if (hit !== undefined) return hit;
+  const S = SAMPLER;
+  if (!S) return null;
+  const J = JTEMPLE;
+  if (hash2(seed, ci, cj, 5190) > J.chance) return templeMemo.put(ci, cj, null);
+  const C = J.cell;
+  if (S.weight((ci + 0.5) * C, (cj + 0.5) * C) < 0.5) return templeMemo.put(ci, cj, null);
+  const great = hash2(seed, ci, cj, 5191) < J.great;
+  const n = great ? 7 : 4 + Math.floor(hash2(seed, ci, cj, 5192) * 4);
+  const b = great ? 5 : 4;
+  const layers = great ? 3 : n >= 6 ? 2 : 2 + Math.floor(hash2(seed, ci, cj, 5193) * 2);
+  const T = great ? 5 : 3 + Math.floor(hash2(seed, ci, cj, 5194) * 2);
+  const inset = 2;
+  const base = templeBase({ n, b, T, inset });
+  const half = base.side * 0.5;
+  // candidates: highest first
+  const cands: { x: number; z: number; h: number }[] = [];
+  for (let k = 0; k < 5; k++) {
+    const x = (ci + 0.15 + 0.7 * hash2(seed, ci, cj, 5195 + k * 2)) * C;
+    const z = (cj + 0.15 + 0.7 * hash2(seed, ci, cj, 5196 + k * 2)) * C;
+    S.probe(x, z, TP);
+    if (!TP.jungle || TP.coast < 500 || TP.river < half + 160 || (TP.lake === TP.lake && TP.lakeR < 1.6)) continue;
+    if (ravineDepth(x, z, seed) > 0) continue;
+    fallsCarve(x, z, seed, 1e9, 1e9);
+    if (FALLS_LAST.infl > 0) continue;
+    cands.push({ x, z, h: TP.h });
+  }
+  cands.sort((p, q) => q.h - p.h);
+  const R = Math.max(J.rangeMin, J.rangeShare * base.side);
+  for (const c of cands) {
+    // footprint: corners, edge middles, the stair foot; the stairs face the lowest side
+    let lo = Infinity;
+    let hi = -Infinity;
+    let gx = 0;
+    let gz = 0;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const h = S.height(c.x + i * half, c.z + j * half);
+        if (h < lo) lo = h;
+        if (h > hi) hi = h;
+        gx += i * h;
+        gz += j * h;
+      }
+    }
+    if (hi - lo > R) continue;
+    // face downhill (the balls roll that way); flat: hashed
+    const gl = Math.sqrt(gx * gx + gz * gz);
+    const yaw = gl > 1.5 ? Math.atan2(-gx, -gz) : hash2(seed, ci, cj, 5199) * Math.PI * 2;
+    const fx = c.x + Math.sin(yaw) * (half + base.run);
+    const fz = c.z + Math.cos(yaw) * (half + base.run);
+    const hf = S.height(fx, fz);
+    if (hf < lo - R || hf > hi + 2) continue;
+    lo = Math.min(lo, hf);
+    const name = great ? 'The Great Temple' : TEMPLE_NAMES[Math.floor(hash2(seed, ci, cj, 5198) * TEMPLE_NAMES.length) % TEMPLE_NAMES.length];
+    return templeMemo.put(ci, cj, { key: `${ci}_${cj}`, ci, cj, name, great, x: c.x, z: c.z, yaw, y: lo - 1.5, top: hi, n, layers, b, T, inset, stairW: great ? 4 : 3 });
+  }
+  return templeMemo.put(ci, cj, null);
+}
+
+/** True when the cell's temple is memoized. */
+export function templeCached(ci: number, cj: number, seed: number): boolean {
+  return templeMemo.peek(ci, cj, seed) !== undefined;
+}
+
+/** Scatter clearance: 0 on a temple's footprint (+ 6 m) and its stair run. Cheap away from the cell's candidates. */
+export function templeClear(ax: number, az: number, seed: number): number {
+  const C = JTEMPLE.cell;
+  const ci = Math.floor(ax / C);
+  const cj = Math.floor(az / C);
+  if (hash2(seed, ci, cj, 5190) > JTEMPLE.chance) return 1;
+  const t = templeAt(ci, cj, seed);
+  if (!t) return 1;
+  const base = templeBase(t);
+  const dx = ax - t.x;
+  const dz = az - t.z;
+  const c = Math.cos(t.yaw);
+  const s = Math.sin(t.yaw);
+  // local frame: z along the stairs' facing
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const h = base.side * 0.5 + 6;
+  if (Math.abs(lx) < h && lz > -h && lz < h + base.run + 4) return 0;
+  return 1;
 }
