@@ -1,0 +1,946 @@
+import * as THREE from 'three';
+import { reportError } from '../../core/debugOverlay';
+import { len2 } from '../../core/math';
+import type { TaskHandle } from '../../core/Tasks';
+import type { GameContext } from '../../game/contracts';
+import type { FeatureSystem } from '../../game/features';
+import type { HudButtonHandle } from '../../game/contracts';
+import type { Highways } from '../../highway/Highways';
+import { isMinor } from '../../highway/net/lattice';
+import type { EdgeRoute } from '../../highway/net/route';
+import { WORKS, frontOf, pierKind, spanBuilt, spansLeft, worksRoll, worksSiteOf, type WorksSite } from '../../highway/net/works';
+import { earthHidden } from '../../world/flat';
+import { blankHandoff } from '../../game/control/carPlayable';
+import { LiveMarks } from '../../world/liveMarks';
+import { CAP, GeoB, SPAN } from './geo';
+import { worksKit, type WorksKit } from './kit';
+import { LAY_AT, Launcher, PHASE_NAMES } from './Launcher';
+import { SEG_BEAR, SEG_COL, SEG_SPAN, Site } from './Site';
+import { WORKSCFG } from './config';
+import { CARRIER_DEF } from './carrier';
+
+declare module '../../core/events' {
+  interface GameEvents {
+    /** T5-N06: the player outran the unzip to the end of the deck (ABSOLUTE site id, seconds of margin). */
+    'works.outran': { site: string; margin: number };
+    /** T5-N06: a span was laid by the Launcher (site id, spans laid this session). */
+    'works.spanLaid': { site: string; built: number };
+    /** T5-N06: the 900 t girder hit the ground (LOCAL point). */
+    'works.girderDown': { site: string; position: THREE.Vector3 };
+  }
+}
+
+const NAME = 'works';
+
+export interface WorksRec {
+  w: WorksSite;
+  dist: number;
+  site: Site | null;
+  launcher: Launcher | null;
+  busy: boolean;
+  near: boolean;
+  /** session state (kept when the site unloads) */
+  built: number;
+  cycleT: number;
+  launcherDown: boolean;
+  far: { pos: Float32Array; col: Float32Array } | null;
+  farBuilt: number;
+}
+
+interface Unzip {
+  rec: WorksRec;
+  k: number;
+  /** last span index to drop (inclusive) */
+  kEnd: number;
+  t: number;
+  /** time each span's first bearing snaps (s since start) */
+  next: number;
+  speed: number;
+  front: number;
+  slowDone: boolean;
+  outran: boolean;
+  pend: { seg: number; t: number }[];
+  dustT: number;
+}
+
+const _f = { x: 0, z: 0 };
+const _pr = { along: 0, lat: 0, k: 0, y: 0 };
+const _pt = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+const _v = new THREE.Vector3();
+const _n = new THREE.Vector3(0, 1, 0);
+const _lv = new THREE.Vector3();
+const _rv = { x: 0, y: 0, z: 0 };
+const _seg = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
+
+export class WorksSystem implements FeatureSystem {
+  readonly name = NAME;
+  readonly recs = new Map<string, WorksRec>();
+  private list: WorksRec[] = [];
+  private checked = new WeakSet<EdgeRoute>();
+  private jobs: { rec: WorksRec | null; gen: Generator<void, void> }[] = [];
+  private task: TaskHandle | null = null;
+  private kit: WorksKit | null = null;
+  private scanT = 0;
+  private clock = 0;
+  private hidden = false;
+  private farMesh: THREE.Mesh | null = null;
+  private farDirty = false;
+  private marks: LiveMarks;
+  private offs: (() => void)[] = [];
+  /** session memory per site id */
+  private mem = new Map<string, { built: number; cycleT: number; down: boolean }>();
+  unzip: Unzip | null = null;
+  private chip: HudButtonHandle | null = null;
+  private chipT = 0;
+  private slowT = 0;
+  private nearRamp: WorksRec | null = null;
+  private onDeck: WorksRec | null = null;
+  private deckSpeed = 0;
+  private assistToast = false;
+  pendingGo: { id: string; what: string; until: number } | null = null;
+  readonly stats = { sites: 0, near: 0, built: 0, fallen: 0, laid: 0, girders: 0, unzips: 0 };
+
+  constructor(private ctx: GameContext) {
+    this.marks = new LiveMarks(ctx, 2, 6);
+    ctx.ui.addButton({
+      id: 'works.deck', slot: 'context', label: 'DECK', icon: '⬆', modes: ['car', 'foot'], priority: 4,
+      visible: () => !!this.nearRamp,
+      onPress: () => {
+        const r = this.nearRamp;
+        if (r) ctx.events.emit('toast', { text: this.go(r, 'start'), ms: 2000 });
+      },
+    });
+    ctx.ui.addButton({
+      id: 'works.unzip', slot: 'context', label: 'UNZIP', icon: '⚡', modes: ['car'], priority: 5,
+      visible: () => !!this.onDeck && this.deckSpeed > 15 && !this.unzip,
+      onPress: () => {
+        const r = this.onDeck;
+        if (r) ctx.events.emit('toast', { text: this.startUnzip(r, WORKSCFG.unzipSpeed, 250), ms: 2000 });
+      },
+    });
+    this.chip = ctx.ui.addButton({
+      id: 'works.collapse', slot: 'chip', label: 'COLLAPSE', icon: '⚡', modes: 'all', priority: 5,
+      visible: () => !!this.unzip && !this.unzip.outran && this.unzip.front > 0,
+    });
+  }
+
+  private hw(): Highways | null {
+    return (this.ctx.highways as unknown as Highways | undefined) ?? null;
+  }
+
+  init(): void {
+    this.kit = worksKit(this.ctx);
+    // the girder carrier joins V01's fleet: Spawn ▸ Girder carrier, Become fleet.girdercarrier
+    try {
+      this.ctx.fleet?.registerDef(CARRIER_DEF);
+    } catch (err) {
+      reportError('[works] carrier def failed', err);
+    }
+    this.offs.push(
+      this.ctx.events.on('physicsBudget.cleanup', () => {
+        /* the fallen Launcher / girders are budget-tracked: the budget removes them itself */
+      }),
+    );
+  }
+
+  // ───────────────────────────── per frame ─────────────────────────────
+  update(dt: number): void {
+    const ctx = this.ctx;
+    const rdt = ctx.engine.realDt;
+    this.clock += rdt;
+    if (earthHidden(ctx)) {
+      if (!this.hidden) this.setHidden(true);
+      return;
+    }
+    if (this.hidden) this.setHidden(false);
+    this.scanT -= rdt;
+    if (this.scanT <= 0) {
+      this.scanT = 1;
+      try {
+        this.scan();
+      } catch (err) {
+        reportError('[works] scan failed', err);
+      }
+    }
+    // Launcher clocks (every known site, near or not: the deck grows while you play)
+    const T = WORKSCFG.cycleS;
+    const L = this.list;
+    for (let i = 0; i < L.length; i++) {
+      const r = L[i];
+      if (T > 0 && !r.launcherDown && spansLeft(r.w, r.built) > 0 && !r.site?.h?.broken) {
+        const a = r.cycleT / T;
+        r.cycleT += dt;
+        const b = r.cycleT / T;
+        const lays = Math.floor(b - LAY_AT) - Math.floor(a - LAY_AT);
+        if (lays > 0) this.lay(r, Math.min(lays, spansLeft(r.w, r.built)));
+      }
+      if (r.site?.ready && r.launcher) {
+        try {
+          r.launcher.update(dt, r.cycleT, T > 0 ? T : 120, spansLeft(r.w, r.built) === 0);
+        } catch (err) {
+          reportError('[works] launcher failed', err);
+        }
+      }
+    }
+    if (this.farDirty) this.rebuildFar();
+    this.player(dt, rdt);
+    if (this.unzip) this.stepUnzip(dt, rdt);
+    if (this.slowT > 0) {
+      this.slowT -= rdt;
+      if (this.slowT <= 0) ctx.game.holdTimeScale(NAME, null);
+    }
+    this.marks.update();
+  }
+
+  private setHidden(on: boolean): void {
+    this.hidden = on;
+    for (const r of this.recs.values()) if (r.site) r.site.root.visible = !on;
+    if (this.farMesh) this.farMesh.visible = !on;
+  }
+
+  private focusAbs(out: { x: number; z: number }): void {
+    const c = this.ctx.engine.camera.position, o = this.ctx.origin.offset;
+    out.x = c.x + o.x;
+    out.z = c.z + o.z;
+  }
+
+  private scan(): void {
+    const hw = this.hw();
+    if (!hw || !WORKS.on) return;
+    this.focusAbs(_f);
+    // new routed highways that roll a works site: compute the site in a job (≈ 300 terrain samples)
+    for (const r of hw.trafficRoutes()) {
+      if (isMinor(r.cls) || this.checked.has(r)) continue;
+      this.checked.add(r);
+      if (!worksRoll(r.desc.ref)) continue;
+      const route = r;
+      this.queue(null, (function* (sys: WorksSystem) {
+        yield;
+        const w = worksSiteOf(route);
+        if (w && !sys.recs.has(w.id)) sys.addRec(w);
+      })(this));
+    }
+    let near = 0, built = 0, fallen = 0;
+    for (const r of [...this.list]) {
+      const w = r.w;
+      const dx = Math.max(w.minX - _f.x, 0, _f.x - w.maxX), dz = Math.max(w.minZ - _f.z, 0, _f.z - w.maxZ);
+      r.dist = len2(dx, dz);
+      if (r.dist > WORKSCFG.farRadius + 1500) {
+        this.dropRec(r);
+        continue;
+      }
+      if (!r.near && !r.busy && r.dist < WORKSCFG.nearRadius) this.buildSite(r);
+      else if (r.near && !r.busy && r.dist > WORKSCFG.dropRadius) this.unloadSite(r);
+      if (r.site?.ready) {
+        near++;
+        fallen += r.site.fallen;
+      }
+      built += r.built;
+      if (r.farBuilt !== r.built && !r.site?.ready && r.dist <= WORKSCFG.farRadius) this.farDirty = true;
+    }
+    Object.assign(this.stats, { sites: this.recs.size, near, built, fallen });
+    // works go: placed once the near build is done
+    const pg = this.pendingGo;
+    if (pg) {
+      const r = this.recs.get(pg.id) ?? this.nearestRec();
+      if (r?.site?.ready) {
+        this.pendingGo = null;
+        this.go(r, pg.what);
+      } else if (this.clock > pg.until) this.pendingGo = null;
+    }
+  }
+
+  private addRec(w: WorksSite): void {
+    const m = this.mem.get(w.id);
+    const rec: WorksRec = {
+      w, dist: Infinity, site: null, launcher: null, busy: false, near: false,
+      built: m?.built ?? 0, cycleT: m?.cycleT ?? (w.x[0] * 0.37 + w.z[0] * 0.11) % 90, launcherDown: m?.down ?? false,
+      far: null, farBuilt: -1,
+    };
+    this.recs.set(w.id, rec);
+    this.list = [...this.recs.values()];
+    this.farDirty = true;
+  }
+
+  private dropRec(r: WorksRec): void {
+    if (r.busy) return;
+    if (r.site) this.unloadSite(r);
+    this.mem.set(r.w.id, { built: r.built, cycleT: r.cycleT, down: r.launcherDown });
+    this.recs.delete(r.w.id);
+    this.list = [...this.recs.values()];
+    this.farDirty = true;
+  }
+
+  // ───────────────────────────── jobs ─────────────────────────────
+  private queue(rec: WorksRec | null, gen: Generator<void, void>): void {
+    if (rec) rec.busy = true;
+    this.jobs.push({ rec, gen });
+    if (!this.task || this.task.done || this.task.cancelled) this.task = this.ctx.tasks.enqueue(NAME, this.runJobs);
+  }
+
+  private readonly runJobs = (): boolean => {
+    const t0 = performance.now();
+    while (this.jobs.length) {
+      const j = this.jobs[0];
+      let done = true;
+      try {
+        done = !!j.gen.next().done;
+      } catch (err) {
+        reportError('[works] job failed', err);
+      }
+      if (done) {
+        this.jobs.shift();
+        if (j.rec) j.rec.busy = false;
+      }
+      if (performance.now() - t0 > WORKSCFG.budgetMs) return false;
+    }
+    this.task = null;
+    return true;
+  };
+
+  /** Finish queued jobs now (commands behind the fade). */
+  flushJobs(maxMs = 1500): void {
+    const t0 = performance.now();
+    while (this.jobs.length && performance.now() - t0 < maxMs) {
+      const j = this.jobs[0];
+      let done = true;
+      try {
+        done = !!j.gen.next().done;
+      } catch (err) {
+        reportError('[works] job failed', err);
+      }
+      if (done) {
+        this.jobs.shift();
+        if (j.rec) j.rec.busy = false;
+      }
+    }
+  }
+
+  private buildSite(r: WorksRec): void {
+    if (!this.kit) return;
+    r.near = true;
+    const kit = this.kit;
+    const site = new Site(this.ctx, r.w, r.built, kit, {
+      onFall: (s, segs) => this.onFall(r, s, segs),
+      onLand: (s, p, e) => this.onLand(r, s, p, e),
+      onRestore: () => {
+        /* the unzip state is cleared by `works reset` */
+      },
+    });
+    r.site = site;
+    this.ctx.events.emit('perf.prewarm', { key: 'works' });
+    const sys = this;
+    this.queue(r, (function* () {
+      const g = site.buildJob();
+      let st = g.next();
+      while (!st.done) {
+        yield;
+        if (!r.near) {
+          site.dispose();
+          r.site = null;
+          return;
+        }
+        st = g.next();
+      }
+      site.root.visible = !sys.hidden;
+      if (!r.launcherDown) r.launcher = sys.makeLauncher(r, site);
+      sys.farDirty = true;
+    })());
+  }
+
+  private makeLauncher(r: WorksRec, site: Site): Launcher {
+    return new Launcher(this.ctx, site, this.kit!, {
+      onGirderLand: (_l, p, v) => this.girderLand(r, p, v),
+      onTrussLand: (_l, p) => this.trussLand(r, p),
+      onTopple: () => {
+        r.launcherDown = true;
+        this.ctx.events.emit('toast', { text: `🏗️ ${r.w.name.toUpperCase()} · THE LAUNCHER IS GOING OVER`, ms: 2600 });
+        const p = _v.copy(r.launcher!.tc).add(site.root.position);
+        this.ctx.events.emit('bigMoment', { position: p.clone(), score: 2.2, kind: 'collapse', radius: 80, predictedAt: 2 });
+        this.ctx.cameraRig.shake(0.5, 1);
+      },
+    });
+  }
+
+  private unloadSite(r: WorksRec): void {
+    r.near = false;
+    if (this.unzip?.rec === r) this.endUnzip(false);
+    r.launcher?.dispose();
+    r.launcher = null;
+    if (r.site) {
+      r.site.dispose();
+      r.site = null;
+    }
+    this.farDirty = true;
+  }
+
+  /** The Launcher seated n girders: the deck grows. */
+  private lay(r: WorksRec, n: number): void {
+    if (n <= 0) return;
+    r.built += n;
+    this.stats.laid += n;
+    this.mem.set(r.w.id, { built: r.built, cycleT: r.cycleT, down: r.launcherDown });
+    this.ctx.events.emit('works.spanLaid', { site: r.w.id, built: r.built });
+    const s = r.site;
+    if (s?.ready) {
+      s.setBuilt(r.built);
+      // thud + dust where it seated
+      const f = frontOf(r.w, r.built);
+      s.pointAt(s.alongOf(f) - 20, _pt);
+      _v.set(_pt.x, _pt.y - SPAN.thick, _pt.z).add(s.root.position);
+      try {
+        this.ctx.fx.dust(_v, 1.2);
+      } catch {
+        /* */
+      }
+      const cam = this.ctx.engine.camera.position;
+      const d = len2(cam.x - _v.x, cam.z - _v.z);
+      if (d < 400) this.ctx.cameraRig.shake(0.25 * (1 - d / 400), 0.4);
+      if (d < 900) this.ctx.events.emit('toast', { text: `🏗️ ${r.w.name}: span ${f} seated · the deck grows`, ms: 1800 });
+    } else this.farDirty = true;
+  }
+
+  // ───────────────────────────── collapse callbacks ─────────────────────────────
+  private onFall(r: WorksRec, s: Site, segs: number[]): void {
+    const ctx = this.ctx;
+    let n = 0;
+    _v.set(0, 0, 0);
+    let firstPier = false;
+    for (const i of segs) {
+      const t = s.segType[i];
+      if (t === SEG_SPAN || t === SEG_COL) {
+        if (s.h?.segment?.(i, _seg)) _v.add(_seg.center);
+        n++;
+      }
+      if (t === SEG_COL && s.segK[i] <= r.w.r0 + 1) firstPier = true;
+    }
+    if (!n) return;
+    _v.multiplyScalar(1 / n);
+    try {
+      ctx.fx.dust(_v, 2);
+    } catch {
+      /* */
+    }
+    const o = ctx.origin.offset;
+    this.marks.ring('collapse', _v.x + o.x, _v.z + o.z, 80, `🏗️ ${r.w.name}`);
+    // the first tall pier gone while you are on the deck: the whole deck unzips behind you
+    if (firstPier && !this.unzip && this.onDeck === r) this.startUnzip(r, WORKSCFG.unzipSpeed, 0, true);
+    // a Launcher standing on a falling span / its cap goes too
+    const l = r.launcher;
+    if (l?.alive) {
+      const f = frontOf(r.w, r.built);
+      for (const i of segs) {
+        const k = s.segK[i], t = s.segType[i];
+        if ((t === SEG_SPAN && k >= f - 2) || (t !== SEG_SPAN && t !== SEG_BEAR && k >= f - 2 && k <= f + 1)) {
+          l.startTilt(k > f ? 1 : -1);
+          break;
+        }
+      }
+    }
+  }
+
+  private onLand(r: WorksRec, s: Site, p: THREE.Vector3, e: number): void {
+    const ctx = this.ctx;
+    try {
+      ctx.fx.dust(p, Math.min(3, 1 + e / 50));
+    } catch {
+      /* */
+    }
+    const cam = ctx.engine.camera.position;
+    const d = len2(cam.x - p.x, cam.z - p.z);
+    if (d < 900 && e > 20) ctx.cameraRig.shake(Math.min(0.8, e / 300) * (1 - d / 900), 0.6);
+    // the old road under a falling span: traffic drops / closes
+    try {
+      ctx.features.traffic?.blast?.(p, 18, 0.4);
+    } catch {
+      /* */
+    }
+    void r;
+    void s;
+  }
+
+  private girderLand(r: WorksRec, p: THREE.Vector3, v: number): void {
+    const ctx = this.ctx;
+    this.stats.girders++;
+    const pos = p.clone();
+    try {
+      ctx.fx.blast?.({ position: pos, tier: 'huge', radius: WORKSCFG.girderBlast, fireball: WORKSCFG.girderBlast * 0.35, impulse: 30 * WORKSCFG.girderPower, source: 'works.girder', style: 'auto' });
+    } catch (err) {
+      reportError('[works] girder blast failed', err);
+    }
+    try {
+      ctx.features.shockwave?.spawn({ position: pos.clone(), tier: 'huge', reach: WORKSCFG.girderRing, strength: 0.8, source: 'works' });
+    } catch {
+      /* F02 off */
+    }
+    try {
+      ctx.craters?.add({ position: pos.clone(), radius: 13, kind: 'crater', source: 'works.girder' });
+    } catch {
+      /* D04 off */
+    }
+    try {
+      ctx.damage?.apply({ position: pos.clone(), radius: 24, impulse: 30, kind: 'crush', source: 'works.girder', falloff: 'smooth' });
+      ctx.features.traffic?.blast?.(pos, 45, 1);
+      ctx.features.traffic?.dropCars?.(pos, 30, 0.2);
+    } catch {
+      /* */
+    }
+    for (let i = 0; i < 3; i++) {
+      _v.set(pos.x + (i - 1) * 14, pos.y + 1, pos.z);
+      try {
+        ctx.fx.dust(_v, 3);
+      } catch {
+        /* */
+      }
+    }
+    const cam = ctx.engine.camera.position;
+    const d = len2(cam.x - pos.x, cam.z - pos.z);
+    if (d < 1500) ctx.cameraRig.shake(Math.max(0.2, 1.2 - d / 1200), 1.2);
+    ctx.events.emit('bigMoment', { position: pos.clone(), score: 2.4, kind: 'impact', radius: 70 });
+    ctx.events.emit('vibrate', { pattern: [120, 40, 220] });
+    ctx.events.emit('toast', { text: `💥 900 t GIRDER DOWN · ${Math.round(v)} m/s`, ms: 2400 });
+    ctx.events.emit('works.girderDown', { site: r.w.id, position: pos });
+    const o = ctx.origin.offset;
+    this.marks.ring('blast', pos.x + o.x, pos.z + o.z, 70, '💥 girder');
+  }
+
+  private trussLand(r: WorksRec, p: THREE.Vector3): void {
+    const ctx = this.ctx;
+    try {
+      for (let i = -1; i <= 1; i++) {
+        _v.set(p.x + i * 20, p.y, p.z);
+        ctx.fx.dust(_v, 2.5);
+      }
+      ctx.damage?.apply({ position: p.clone(), radius: 40, impulse: 18, kind: 'crush', source: 'works.launcher', falloff: 'smooth' });
+      ctx.features.shockwave?.spawn({ position: p.clone(), tier: 'medium', reach: 60, strength: 0.6, source: 'works' });
+    } catch {
+      /* */
+    }
+    const cam = ctx.engine.camera.position;
+    const d = len2(cam.x - p.x, cam.z - p.z);
+    if (d < 1200) ctx.cameraRig.shake(Math.max(0.15, 1 - d / 1200), 1);
+    ctx.events.emit('toast', { text: `🏗️ ${r.w.name}: the Launcher folds over the pier cap`, ms: 2400 });
+  }
+
+  // ───────────────────────────── the player on / near the works ─────────────────────────────
+  private player(dt: number, rdt: number): void {
+    const ctx = this.ctx;
+    this.nearRamp = null;
+    this.onDeck = null;
+    this.deckSpeed = 0;
+    const f = ctx.control?.active?.focus;
+    if (!f || ctx.game.state !== 'driving') return;
+    const ch = ctx.game.mode === 'car' ? ctx.vehicle?.chassis : null;
+    let vx = 0, vy = 0, vz = 0;
+    if (ch) {
+      const lv = ch.linvel(_rv as never) as unknown as { x: number; y: number; z: number };
+      vx = lv.x;
+      vy = lv.y;
+      vz = lv.z;
+    }
+    const speed = len2(vx, vz);
+    const L = this.list;
+    for (let i = 0; i < L.length; i++) {
+      const r = L[i];
+      const s = r.site;
+      if (!s?.ready || r.dist > 900) continue;
+      const rp = s.root.position;
+      // ramp foot (⬆ DECK)
+      const fx = r.w.x[0] - s.ax + rp.x, fz = r.w.z[0] - s.az + rp.z;
+      if (len2(f.x - fx, f.z - fz) < 120) this.nearRamp = r;
+      // barriers: driven through / walked into
+      for (const g of s.barrierGroups) {
+        if (g.down) continue;
+        const gx = g.x + rp.x, gz = g.z + rp.z;
+        if (len2(f.x - gx, f.z - gz) < 6.5 && Math.abs(f.y - g.y) < 3.5 && (speed > 3 || ctx.game.mode !== 'car')) {
+          _lv.set(vx * 0.8, Math.max(4, speed * 0.25), vz * 0.8);
+          s.burstBarriers(g, _lv);
+          if (g.kind === 'foot') ctx.events.emit('toast', { text: '🚧 ROAD CLOSED · not for you', ms: 1500 });
+          else ctx.events.emit('toast', { text: '🚧 END OF DECK · it ends in mid-air', ms: 1500 });
+        }
+      }
+      // on the deck?
+      if (!s.project(f.x, f.z, _pr) || Math.abs(_pr.lat) > SPAN.width / 2 + 1) continue;
+      if (f.y < _pr.y - 4 || f.y > _pr.y + 12) continue;
+      if (!spanBuilt(r.w, _pr.k, r.built) && !this.inGap(r, _pr.k)) continue;
+      this.onDeck = r;
+      this.deckSpeed = speed;
+      // the gap assist
+      if (ch && r.w.gap) this.gapAssist(r, s, ch, vx, vy, vz, speed, dt);
+    }
+    void rdt;
+  }
+
+  private inGap(r: WorksRec, k: number): boolean {
+    const g = r.w.gap;
+    if (!g) return false;
+    const f = frontOf(r.w, r.built);
+    return k >= f && k < g.k1;
+  }
+
+  private gapAssist(r: WorksRec, s: Site, ch: NonNullable<GameContext['vehicle']>['chassis'], vx: number, vy: number, vz: number, speed: number, dt: number): void {
+    const g = r.w.gap!;
+    const f = frontOf(r.w, r.built);
+    if (f >= g.k1) return; // closed
+    const a0 = s.alongOf(f), a1 = s.alongOf(g.k1);
+    const along = _pr.along;
+    if (along < a0 - 2 || along > a1 + 4) return;
+    if (speed < WORKSCFG.assistV) return;
+    // heading within the cone of the axis
+    s.pointAt(along, _pt);
+    const c = (vx * _pt.dx + vz * _pt.dz) / (speed || 1);
+    if (c < Math.cos((WORKSCFG.assistCone * Math.PI) / 180)) return;
+    const f0 = this.ctx.control?.active?.focus;
+    if (!f0) return;
+    // aim 18 m onto the far deck
+    s.pointAt(a1 + 18, _pt);
+    const D = a1 + 18 - along;
+    const vh = vx * _pt.dx + vz * _pt.dz;
+    if (vh < 5) return;
+    const t = D / vh;
+    const ty = _pt.y + 0.6;
+    const need = (ty - f0.y + 0.5 * 9.81 * t * t) / t;
+    const k = Math.min(1, 2.5 * dt);
+    const nvy = vy + (need - vy) * k;
+    // pull toward the axis
+    const latV = -_pr.lat / Math.max(0.4, t);
+    const rx = -_pt.dz, rz = _pt.dx;
+    const curLat = vx * rx + vz * rz;
+    const dl = (latV - curLat) * k;
+    if (ch) ch.setLinvel({ x: vx + rx * dl, y: nvy, z: vz + rz * dl }, true);
+    if (!this.assistToast) {
+      this.assistToast = true;
+      this.ctx.events.emit('toast', { text: `🛬 THE GAP · ${Math.round(g.len)} m`, ms: 1600 });
+      window.setTimeout(() => (this.assistToast = false), 6000);
+    }
+  }
+
+  // ───────────────────────────── the unzip ─────────────────────────────
+  /** Snap the deck's tendons span after span at `speed` m/s, starting `behind` m behind the player (or span 0). */
+  startUnzip(r: WorksRec, speed: number, behind: number, fromPier = false): string {
+    const s = r.site;
+    if (!s?.ready || !s.h) return `error: ${r.w.name} is not built near you`;
+    if (this.unzip) this.endUnzip(false);
+    const f = frontOf(r.w, r.built);
+    let k0 = 0;
+    const fo = this.ctx.control?.active?.focus;
+    if (behind > 0 && fo && s.project(fo.x, fo.z, _pr)) {
+      const a = Math.max(0, _pr.along - behind);
+      while (k0 < f - 1 && s.alongOf(k0 + 1) < a) k0++;
+    } else k0 = Math.max(0, r.w.r0 - 2);
+    if (fromPier) k0 = Math.max(0, r.w.r0 - 1);
+    if (k0 >= f) return 'error: no deck left to unzip';
+    this.unzip = { rec: r, k: k0, kEnd: f - 1, t: 0, next: 0, speed: Math.max(5, speed), front: s.alongOf(k0), slowDone: false, outran: false, pend: [], dustT: 0 };
+    this.stats.unzips++;
+    const ctx = this.ctx;
+    _v.copy(fo ?? ctx.engine.camera.position);
+    ctx.events.emit('bigMoment', { position: _v.clone(), score: 2.5, kind: 'chase', radius: 60, predictedAt: 1 });
+    try {
+      if (ctx.commands.has('director')) ctx.commands.run('director on');
+    } catch {
+      /* no director */
+    }
+    ctx.events.emit('vibrate', { pattern: [60, 30, 60, 30, 160] });
+    return `⚡ ${r.w.name}: the tendons are snapping · ${Math.round(speed)} m/s behind you · FLOOR IT`;
+  }
+
+  private stepUnzip(dt: number, rdt: number): void {
+    const u = this.unzip!;
+    const r = u.rec, s = r.site;
+    if (!s?.ready || !s.h) {
+      this.endUnzip(false);
+      return;
+    }
+    const ctx = this.ctx;
+    u.t += dt;
+    u.dustT -= rdt;
+    // schedule the next span: its back bearing, then its front one a beat later
+    while (u.k <= u.kEnd && u.t >= u.next) {
+      const k = u.k;
+      const L = s.alongOf(k + 1) - s.alongOf(k);
+      const b0 = s.bearSeg[k * 2], b1 = s.bearSeg[k * 2 + 1];
+      if (b0 >= 0) u.pend.push({ seg: b0, t: u.next });
+      if (b1 >= 0) u.pend.push({ seg: b1, t: u.next + Math.min(0.45, (L / u.speed) * 0.4) });
+      u.next += L / u.speed;
+      u.k++;
+    }
+    for (let i = u.pend.length - 1; i >= 0; i--) {
+      const p = u.pend[i];
+      if (p.t > u.t) continue;
+      u.pend.splice(i, 1);
+      if (!s.h.alive(p.seg)) continue;
+      try {
+        s.h.breakSegment(p.seg);
+      } catch (err) {
+        reportError('[works] unzip break failed', err);
+      }
+      // tendon snap: sparks along the span edge (+ cheap dust ≤ 2/s)
+      if (s.h.segment?.(p.seg, _seg)) {
+        _v.copy(_seg.center);
+        try {
+          ctx.fx.sparks(_v, _n, 1.4);
+          const cam = ctx.engine.camera.position;
+          if (u.dustT <= 0) {
+            u.dustT = 0.5;
+            ctx.fx.dust(_v, len2(cam.x - _v.x, cam.z - _v.z) > 600 ? 0.8 : 2.2);
+          }
+          if (len2(cam.x - _v.x, cam.z - _v.z) < 300) ctx.cameraRig.shake(0.18, 0.25);
+        } catch {
+          /* */
+        }
+      }
+    }
+    // the front (m along the axis)
+    const kk = Math.min(u.k, u.kEnd + 1);
+    u.front = Math.min(s.alongOf(u.kEnd + 1), s.alongOf(kk) - Math.max(0, u.next - u.t) * u.speed);
+    // the player vs the front
+    const fo = ctx.control?.active?.focus;
+    if (fo && s.project(fo.x, fo.z, _pr) && Math.abs(_pr.lat) < 12) {
+      const gap = (_pr.along - u.front) / u.speed;
+      this.chipT -= rdt;
+      if (this.chipT <= 0 && this.chip) {
+        this.chipT = 0.2;
+        this.chip.setLabel(gap > 0 ? `COLLAPSE ${gap.toFixed(1)} s behind` : 'COLLAPSE · UNDER YOU');
+      }
+      if (!u.slowDone && gap > 0 && _pr.along - u.front < 40) {
+        u.slowDone = true;
+        this.slowT = WORKSCFG.slowmoS;
+        ctx.game.holdTimeScale(NAME, Math.max(0.05, WORKSCFG.slowmo));
+      }
+      const endA = s.alongOf(frontOf(r.w, r.built));
+      if (!u.outran && _pr.along > endA - 6 && gap > 0) {
+        u.outran = true;
+        ctx.events.emit('works.outran', { site: r.w.id, margin: gap });
+        ctx.events.emit('toast', { text: `🏁 OUTRAN THE COLLAPSE · ${gap.toFixed(1)} s to spare`, ms: 2600 });
+        ctx.events.emit('bigMoment', { position: new THREE.Vector3(fo.x, fo.y, fo.z), score: 2.8, kind: 'jump', radius: 40, predictedAt: 0.5 });
+      }
+    }
+    if (u.k > u.kEnd && !u.pend.length) this.endUnzip(true);
+  }
+
+  private endUnzip(done: boolean): void {
+    this.unzip = null;
+    void done;
+  }
+
+  // ───────────────────────────── far LOD ─────────────────────────────
+  private farOf(r: WorksRec): { pos: Float32Array; col: Float32Array } {
+    const w = r.w, b = new GeoB();
+    const ax = Math.round(w.x[0]), az = Math.round(w.z[0]);
+    for (let k = 0; k < w.n; k++) {
+      const kind = pierKind(w, k, r.built);
+      if (kind < 2) continue;
+      const top = w.y[k] - SPAN.thick - 0.24 - CAP.hy * 2;
+      if (top - w.g[k] < WORKS.minClear) continue;
+      const yaw = Math.atan2(w.dx[k], w.dz[k]);
+      const cx = w.x[k] - ax, cz = w.z[k] - az;
+      const rx = -Math.cos(yaw) * 2.2, rz = Math.sin(yaw) * 2.2;
+      b.quad([cx - rx, w.g[k] - 3, cz - rz], [cx + rx, w.g[k] - 3, cz + rz], [cx + rx, top, cz + rz], [cx - rx, top, cz - rz], [0.7, 0.68, 0.64]);
+    }
+    for (let k = 0; k < w.n - 1; k++) {
+      if (!spanBuilt(w, k, r.built)) continue;
+      const yaw = Math.atan2(w.x[k + 1] - w.x[k], w.z[k + 1] - w.z[k]);
+      const rx = -Math.cos(yaw) * 6.5, rz = Math.sin(yaw) * 6.5;
+      const x0 = w.x[k] - ax, z0 = w.z[k] - az, x1 = w.x[k + 1] - ax, z1 = w.z[k + 1] - az;
+      b.quad([x0 - rx, w.y[k], z0 - rz], [x1 - rx, w.y[k + 1], z1 - rz], [x1 + rx, w.y[k + 1], z1 + rz], [x0 + rx, w.y[k], z0 + rz], [0.2, 0.2, 0.22]);
+      b.quad([x0, w.y[k] - SPAN.thick, z0], [x1, w.y[k + 1] - SPAN.thick, z1], [x1, w.y[k + 1], z1], [x0, w.y[k], z0], [0.66, 0.64, 0.6]);
+    }
+    return { pos: new Float32Array(b.pos), col: new Float32Array(b.col) };
+  }
+
+  private rebuildFar(): void {
+    this.farDirty = false;
+    if (this.farMesh) {
+      this.farMesh.removeFromParent();
+      this.farMesh.geometry.dispose();
+      this.farMesh = null;
+    }
+    const parts: { pos: Float32Array; col: Float32Array; ax: number; az: number }[] = [];
+    for (const r of this.list) {
+      if (r.site?.ready || r.dist > WORKSCFG.farRadius) continue;
+      if (!r.far || r.farBuilt !== r.built) {
+        r.far = this.farOf(r);
+        r.farBuilt = r.built;
+      }
+      parts.push({ pos: r.far.pos, col: r.far.col, ax: Math.round(r.w.x[0]), az: Math.round(r.w.z[0]) });
+    }
+    if (!parts.length || !this.kit) return;
+    const ax = parts[0].ax, az = parts[0].az;
+    let nv = 0;
+    for (const p of parts) nv += p.pos.length;
+    const pos = new Float32Array(nv), col = new Float32Array(nv);
+    let off = 0;
+    for (const p of parts) {
+      const dx = p.ax - ax, dz = p.az - az;
+      for (let i = 0; i < p.pos.length; i += 3) {
+        pos[off + i] = p.pos[i] + dx;
+        pos[off + i + 1] = p.pos[i + 1];
+        pos[off + i + 2] = p.pos[i + 2] + dz;
+      }
+      col.set(p.col, off);
+      off += p.pos.length;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, this.kit.far);
+    const o = this.ctx.origin.offset;
+    m.position.set(ax - o.x, 0, az - o.z);
+    m.frustumCulled = false;
+    m.userData.owner = NAME;
+    m.name = 'works.far';
+    m.visible = !this.hidden;
+    this.ctx.engine.scene.add(m);
+    this.farMesh = m;
+  }
+
+  // ───────────────────────────── commands API ─────────────────────────────
+  nearestRec(): WorksRec | null {
+    let best: WorksRec | null = null;
+    for (const r of this.list) if (!best || r.dist < best.dist) best = r;
+    return best;
+  }
+
+  armGo(id: string, what: string): void {
+    this.pendingGo = { id, what, until: this.clock + 60 };
+  }
+
+  /** Place the player (car) on a spot of a built site: start (ramp top) | gap | launcher | yard | end. */
+  go(r: WorksRec, what: string): string {
+    const ctx = this.ctx, s = r.site;
+    if (!s?.ready) return 'error: that works site is not built yet';
+    const w = r.w;
+    const f = frontOf(w, r.built);
+    let along: number;
+    let ground = false;
+    let label: string;
+    if (what === 'gap' && w.gap && f < w.gap.k1) {
+      along = Math.max(s.alongOf(w.r0), s.alongOf(f) - 330);
+      label = `330 m before the gap (${Math.round(w.gap.len)} m)`;
+    } else if (what === 'launcher') {
+      along = Math.max(s.alongOf(w.r0), s.alongOf(f) - 160);
+      label = 'on the deck behind the Launcher';
+    } else if (what === 'end') {
+      along = Math.max(0, s.alongOf(f) - 200);
+      label = '200 m before the mid-air end';
+    } else if (what === 'yard') {
+      along = s.alongOf(Math.min(w.n - 1, 4));
+      ground = true;
+      label = 'the girder yard';
+    } else {
+      along = s.alongOf(Math.max(0, Math.min(f - 1, w.r0)));
+      label = `the deck start (${Math.round(w.y[w.r0] - w.g[w.r0])} m up, ${Math.round(s.alongOf(f) - s.alongOf(w.r0))} m of deck ahead)`;
+    }
+    s.pointAt(along, _pt);
+    const rp = s.root.position;
+    const pos = new THREE.Vector3(_pt.x + rp.x, _pt.y + 1, _pt.z + rp.z);
+    let yaw = Math.atan2(_pt.dx, _pt.dz);
+    if (ground) {
+      const y = w.yard;
+      pos.set(y.x - s.ax + rp.x - Math.sin(y.yaw) * 30, 0, y.z - s.az + rp.z - Math.cos(y.yaw) * 30);
+      pos.y = ctx.world.groundHeightAt(pos.x, pos.z) + 1;
+      yaw = y.yaw;
+    }
+    const place = () => {
+      const hd = blankHandoff();
+      hd.position.copy(pos);
+      hd.yaw = yaw;
+      hd.grounded = ground;
+      hd.agl = 0;
+      hd.velocity.set(0, 0, 0);
+      ctx.control.place(hd);
+      ctx.fx.clearAll();
+    };
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    if (ctx.game.mode === 'plane') ctx.planes.backToCar();
+    else if (ctx.game.mode !== 'car') void ctx.control.become('car');
+    let done = false;
+    const once = () => {
+      if (done) return;
+      done = true;
+      try {
+        place();
+      } catch (err) {
+        reportError('[works] go failed', err);
+      }
+    };
+    ctx.ui.fade(once);
+    window.setTimeout(once, 1500);
+    return `🏗️ ${w.name}: ${label}`;
+  }
+
+  /** `works topple`: the front leg buckles. */
+  topple(r: WorksRec): boolean {
+    const l = r.launcher;
+    if (!l?.alive) return false;
+    l.startTilt(1);
+    return true;
+  }
+
+  dropGirder(r: WorksRec): string {
+    const l = r.launcher;
+    if (!l?.alive) return 'error: the Launcher is down';
+    if (l.cutSlings()) return '⛓️ slings cut: the girder falls';
+    // not hanging yet: jump the cycle to mid-run, then cut
+    r.cycleT = Math.floor(r.cycleT / WORKSCFG.cycleS) * WORKSCFG.cycleS + WORKSCFG.cycleS * (20 + 12) / 120;
+    l.update(0, r.cycleT, WORKSCFG.cycleS, false);
+    return l.cutSlings() ? '⛓️ the girder was swung out over the void, then the slings went' : 'error: no girder on the Launcher';
+  }
+
+  /** `works build n`: n Launcher cycles at once. */
+  buildN(r: WorksRec, n: number): number {
+    const k = Math.min(n, spansLeft(r.w, r.built));
+    if (k > 0) this.lay(r, k);
+    return k;
+  }
+
+  /** `works reset`: the site restored (deck, piers, Launcher, barriers). */
+  reset(r: WorksRec): void {
+    if (this.unzip?.rec === r) this.endUnzip(false);
+    r.launcherDown = false;
+    this.mem.set(r.w.id, { built: r.built, cycleT: r.cycleT, down: false });
+    const s = r.site;
+    if (!s?.ready) return;
+    r.launcher?.dispose();
+    r.launcher = null;
+    s.h?.restore();
+    for (const g of s.barrierGroups) g.down = false;
+    s.layout();
+    s.register();
+    s.removeColliders();
+    s.addColliders();
+    r.launcher = this.makeLauncher(r, s);
+  }
+
+  phaseName(r: WorksRec): string {
+    if (r.launcherDown) return 'down';
+    if (spansLeft(r.w, r.built) === 0) return 'idle';
+    if (WORKSCFG.cycleS <= 0) return 'paused';
+    const T = WORKSCFG.cycleS;
+    const u = ((r.cycleT % T) + T) % T / T * 120;
+    let acc = 0, i = 0;
+    for (const p of [20, 25, 25, 40, 10]) {
+      if (u < acc + p) break;
+      acc += p;
+      i++;
+    }
+    return PHASE_NAMES[Math.min(4, i)];
+  }
+
+  dispose(): void {
+    for (const off of this.offs) off();
+    this.offs.length = 0;
+    this.ctx.tasks.cancel(NAME);
+    for (const r of this.list) this.unloadSite(r);
+    this.recs.clear();
+    this.list = [];
+    if (this.farMesh) {
+      this.farMesh.removeFromParent();
+      this.farMesh.geometry.dispose();
+      this.farMesh = null;
+    }
+    this.marks.clearAll();
+    this.ctx.game.holdTimeScale(NAME, null);
+  }
+}

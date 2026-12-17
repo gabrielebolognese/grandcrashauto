@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 963 · 2026-12-17
+Endpoint version: 964 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9121,6 +9121,60 @@ Filmable scenes:
 
 Aliases: `megaport` / `megaports` / `terminal` = `ports`.
 
+### T5-N06 · Viaduct Works (unfinished sky highways, the Launcher, the unzip)
+
+**New elevated highways are being built beside ~1 in 6 long highway edges**: a viaduct of concrete piers 30–70 m tall,
+45 m to the side of the old road. Its **access ramp peels off your carriageway** (a gap in the guardrail, a ROAD
+CLOSED gantry and a row of plastic barriers you smash through) and climbs at 6.5 % to the sky deck. Three patterns
+(seeded per edge): **A** one finished stretch that **ends in mid-air** (then pier caps, lone columns with starter
+bars, rebar cages), **B** two stretches built from both ends with **a 40–120 m gap between them** (the jump: an
+assisted landing on the far deck when you take it straight above ~90 km/h), **C** a long deck and a tail of lone
+piers into the fields. Every mid-air end has a 4° steel lip. Tower cranes stand at the next piers, mixer trucks and a
+pump below, floodlight towers on the deck (they glow at night), a girder yard of spare 900 t box girders by the ramp.
+
+**The Launcher**: a 120 m, 600 t yellow steel truss walking on its own legs at the front of the deck. Every cycle
+(default 2 min of game time): it picks a 40 m, 900 t box girder off the carrier, runs it forward on two trolleys,
+lowers it onto the next pier caps (thud + dust: the span is laid, **the deck grows and stays grown for the session**),
+then launches itself one span forward (front leg up, the truss slides, the leg sets on the next cap). It stops at the
+end of the caps (or when the gap is closed).
+
+**Destruction**: piers, caps and spans are D03 structures. Shoot a pier: its spans swing down. Shoot the Launcher's
+**legs** (hp 1,400): the truss pitches over the other leg and slides off the deck as one 600 t body, folding where it
+lands. Shoot the **slings / trolleys** while a girder hangs: the 900 t girder falls toward the old road (F01 blast,
+70 m shockwave, a crater, traffic thrown). **The unzip**: the deck's tendons snap span after span behind you at 30 m/s
+(rifle-shot sparks, spans swinging down, dust): a ⚡ COLLAPSE chip counts how many seconds it is behind you, a
+slow-motion beat when it gets within one span, "🏁 OUTRAN THE COLLAPSE" when you reach the end of the deck alive (then
+launch off the lip). Blowing the first tall pier while you are on the deck starts the unzip by itself.
+
+Controls: drive (no new keys). Context buttons: **⬆ DECK** (within 120 m of a ramp foot: fade onto the deck start),
+**⚡ UNZIP** (on a deck above 15 m/s). Any weapon at the legs / slings / piers. Spawn ▸ Trucks ▸ **Girder carrier**
+(a 32 m, 7-axle transporter with very theoretical brakes; also Tab ▸ Become).
+
+Commands:
+- `works` / `works list` → the works sites near you: `1. Saltmere Skyway Works (w1x2y3) · B: two decks, a gap to jump
+  · 37 spans, 0 laid this session · gap 86 m · Launcher run · deck 31–58 m up · 640 m · built, 520 m of sky deck`.
+- `works go start|gap|launcher|yard|end` → fade, the car on the deck start (top of the ramp, facing along) / 330 m
+  before the gap / 160 m behind the Launcher / beside the girder yard / 200 m before the mid-air end. Far away: it
+  teleports to the nearest works within 25 km first and puts you on the deck once it has streamed in.
+- `works unzip [speed]` → the unzip starts 250 m behind you (default 30 m/s). Director on.
+- `works drop` → the slings go: the hanging girder falls (the cycle is skipped ahead to a hanging girder if needed).
+- `works topple` → the Launcher's front leg buckles: it pitches nose-down and slides off the deck.
+- `works cycle <s|pause>` → Launcher cycle length (≥ 10 s) or paused. `works build <n>` → n spans laid at once.
+- `works reset` → every site restored (deck, piers, Launcher, barriers) behind a fade.
+- `target launcher|girder|works pier|launcher leg` → aim points (missiles, `fly … target`).
+- God menu: World ▸ Destruction (Unzip the viaduct, Drop the girder, Topple the Launcher, Rebuild), World ▸ Roads
+  (nearest works, the gap, on the Launcher, lay 5 spans, Launcher speed 30 s / 2 min / 4 min / paused); Teleport ▸
+  Places: "<name> (deck start)", "(the gap · 86 m)", "(on the Launcher)".
+- State: `gca.json().features.works = { sites, near: {id, name, pattern, spans, built, front, gap, gapOpen,
+  launcherPhase, d, ready, fallen}, unzip: {on, front, outran}, stats }`. Events: `works.outran`, `works.spanLaid`,
+  `works.girderDown`.
+
+Filmable scenes:
+1. Deck run at sunset: `works go start; time 19:30; car; gas 10; turbo 4; wait 7` (barriers burst, the mid-air end /
+   the gap jump).
+2. Girder on the highway: `works go launcher; works cycle 30; wait 20; works drop; slowmo 0.5; wait 8`.
+3. Outrun the collapse: `works go start; gas 10; wait 3; works unzip 28; turbo 6; wait 10`.
+
 ### T6-N01 · Scrapyard
 
 A huge scrapyard just **east of the start city** (260 × 160 m, corrugated fence, two gates at the ends of the main
@@ -12646,6 +12700,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v964 · 2026-12-17:** Beside ~1 in 6 long highways a new viaduct is being built: ramp off the road, a deck that ends in mid-air (or a gap to jump), and the Launcher laying 900 t girders. Try 'works go start', then ⚡ UNZIP / 'works unzip' to outrun the collapse, 'works drop' / 'works topple' (Tab ▸ World ▸ Destruction).
 
 - **v963 · 2026-12-17:** Integration health check v957: desktop + phone green; the bioluminescence, capvillages and mushroomvillage command aliases are now documented.
 
