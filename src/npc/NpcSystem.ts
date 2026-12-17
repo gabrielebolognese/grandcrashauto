@@ -26,6 +26,8 @@ import { NP } from '../features/ragdolls/body';
 import { frameFromParticles, pointVsBody, segSphere, segVsBody } from '../features/ragdolls/people';
 import { particlesFromBones } from '../features/ragdolls/Skin';
 import { len2, len3, setUpdateRange } from './nogc';
+import { REACT } from '../features/reactions/config';
+import type { NpcThreat, ThreatFn } from '../features/reactions/types';
 
 /**
  * Pedestrian crowd (spec §8): pooled NPCs with a per-NPC state machine on the ped graph, groups, benches, bus stops,
@@ -34,6 +36,22 @@ import { len2, len3, setUpdateRange } from './nogc';
  */
 
 const TAU = Math.PI * 2;
+/** C08: a mover's predicted box (your car = threat 0, registered threats after it). */
+interface MoverBox {
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+  fx: number;
+  fz: number;
+  yawRate: number;
+  hx: number;
+  hy: number;
+  hz: number;
+  vx: number;
+  vz: number;
+  big?: boolean;
+}
 const SIT_HIP_LOCAL = SEAT_H + 0.114; // pelvis pivot above the seated origin (scale 1)
 const LOOK_AHEAD = 1.6;
 const RADIUS = 0.27;
@@ -151,6 +169,48 @@ export class NpcSystem implements INpcSystem {
     drawCalls: 4,
     knocked: 0,
     hits: 0,
+    /** C08: people who started a dodge / dive / run from a mover (car or threat), action-movie saves, threats tested. */
+    evasions: 0,
+    saves: 0,
+    threats: 0,
+  };
+  // C08 threat registry: movers report a box + velocity every frame (threat 0 = your car, `car` below)
+  private threatFns: ThreatFn[] = [];
+  private thr = Array.from({ length: 64 }, () => ({
+    active: true, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, speed: 0, fx: 0, fz: 1, rx: 1, rz: 0, yawRate: 0,
+    hx: 1, hy: 0.7, hz: 2.2, ox: 0, oy: 0, oz: 0, big: false, d2: 0,
+  }));
+  private thrN = 0;
+  private thrCam = new THREE.Vector3();
+  private saveCd = 0;
+  private savePos = new THREE.Vector3();
+  private emitThreat = (t: NpcThreat): void => {
+    if (this.thrN >= this.thr.length) return;
+    const sp = len3(t.vx, t.vy, t.vz);
+    if (!(sp >= REACT.threats.minSpeed) || !Number.isFinite(t.x + t.y + t.z)) return;
+    const c = this.thr[this.thrN++];
+    c.x = t.x;
+    c.y = t.y;
+    c.z = t.z;
+    c.vx = t.vx;
+    c.vy = t.vy;
+    c.vz = t.vz;
+    c.speed = len2(t.vx, t.vz);
+    let fx = t.fx, fz = t.fz, fl = len2(fx, fz);
+    if (fl < 1e-3) {
+      fx = t.vx;
+      fz = t.vz;
+      fl = len2(fx, fz) || 1;
+    }
+    c.fx = fx / fl;
+    c.fz = fz / fl;
+    c.yawRate = t.yawRate || 0;
+    c.hx = Math.max(0.3, t.hx);
+    c.hy = Math.max(0.3, t.hy);
+    c.hz = Math.max(0.3, t.hz);
+    c.big = t.big || c.hx * c.hz > REACT.threats.bigArea;
+    const dx = t.x - this.thrCam.x, dz = t.z - this.thrCam.z;
+    c.d2 = dx * dx + dz * dz;
   };
 
   private npcs: Npc[] = [];
@@ -1167,6 +1227,17 @@ export class NpcSystem implements INpcSystem {
         }
         continue;
       }
+      if (p.kind === 8) {
+        // C08 cover: duck and cover facing away from the blast (vx = seconds)
+        if (n.st !== S.Lying && n.st !== S.GetUp && n.st !== S.Fall && n.st !== S.Evade && n.st !== S.Sit) {
+          n.lookX = p.wy;
+          n.lookZ = p.wz;
+          n.lookY = n.y + 1;
+          n.lookT = p.vx;
+          this.enterStand(n, CLIP.cower, p.vx, 0.1);
+        }
+        continue;
+      }
       if (p.kind === 7) {
         // X06 freeze (C03): an ice statue in the exact pose they were in (vx = seconds left, wx = the queue delay)
         const rd = this.ctx.ragdolls;
@@ -1694,7 +1765,14 @@ export class NpcSystem implements INpcSystem {
         else {
           this.npcs[npc].panic = pan.serial;
           pan.count++;
-          this.queue(1, t, npc, null, -1, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pos.x, pos.z, soot, pan.serial);
+          // C08 cover: close to the blast they cower first (1–2 s), then run
+          const CW = REACT.cower;
+          let cw = 0;
+          if (d < radius * CW.within) {
+            cw = rr(CW.min, CW.max);
+            this.queue(8, t * 0.5, npc, null, -1, cw, 0, 0, 0, pos.x, pos.z, soot);
+          }
+          this.queue(1, t + cw, npc, null, -1, ux, 0, uz, rr(P.fleeMin, P.fleeMax), pos.x, pos.z, soot, pan.serial);
         }
         count++;
       } else if (site && d < pan.limit) {
@@ -2329,10 +2407,9 @@ export class NpcSystem implements INpcSystem {
   private pathSide = 0;
   private predictT = 1.7;
   private pathLat = 0;
-  /** Is (x,z) inside the car's predicted swept box (straight + yaw-rate arc)? Returns time to impact or -1. */
-  private pathHit(x: number, y: number, z: number, margin: number): number {
-    const c = this.car;
-    if (Math.abs(y - c.y) > 3) return -1;
+  /** Is (x,z) inside the mover's predicted swept box (straight + yaw-rate arc)? Returns time to impact or -1. */
+  private pathHit(c: MoverBox, x: number, y: number, z: number, margin: number): number {
+    if (Math.abs(y - c.y) > Math.max(3, c.hy + 2)) return -1;
     const T = this.predictT;
     const K = 6;
     for (let k = 0; k <= K; k++) {
@@ -2358,26 +2435,67 @@ export class NpcSystem implements INpcSystem {
   }
 
   /** 1 dive, 2 hop, 3 panic run, 5 calm jog out of the way. */
-  private chooseReaction(tHit: number, kmh: number): number {
+  private chooseReaction(tHit: number, kmh: number, big = false): number {
     if (kmh < CONFIG.npc.calmDodgeKmh) return tHit < 0.45 ? 2 : 5;
+    // C08: something huge: a hop is not enough (dive when it is on them, else run)
+    if (big) return tHit < 0.9 ? 1 : rand() < 0.8 ? 3 : 1;
     if (tHit < 0.6) return rand() < 0.55 ? 1 : 2;
     return rand() < 0.6 ? 3 : 2;
   }
 
-  /** Predicted car path → step aside / dive / hop / run for pedestrians in the way (incl. static crowd members). */
-  private dangerScan(): void {
-    const c = this.car;
+  /** C08: register a mover people get out of the way of (see NpcThreat); returns the remover. */
+  addThreat(fn: ThreatFn): () => void {
+    this.threatFns.push(fn);
+    return () => {
+      const i = this.threatFns.indexOf(fn);
+      if (i >= 0) this.threatFns.splice(i, 1);
+    };
+  }
+
+  /** Predicted mover paths → step aside / dive / hop / run for pedestrians in the way (your car = threat 0, then C08's). */
+  private dangerScan(dt: number): void {
+    this.saveCd -= dt;
+    if (this.car.active) this.scanMover(this.car, true);
+    // C08: every registered mover, the nearest `max` to the camera (positions fresh this frame)
+    this.thrN = 0;
+    this.debug.threats = 0;
+    if (!this.threatFns.length) return;
+    this.thrCam.copy(this.camPos);
+    for (const fn of this.threatFns) {
+      try {
+        fn(this.emitThreat, this.thrCam);
+      } catch (err) {
+        console.error('[npcs] threat source threw', err);
+      }
+    }
+    const n = this.thrN, T = this.thr;
+    const max = Math.min(n, Math.max(0, REACT.threats.max | 0));
+    // partial selection sort: the nearest `max` first
+    for (let i = 0; i < max; i++) {
+      let b = i;
+      for (let j = i + 1; j < n; j++) if (T[j].d2 < T[b].d2) b = j;
+      if (b !== i) {
+        const t = T[i];
+        T[i] = T[b];
+        T[b] = t;
+      }
+      this.scanMover(T[i], false);
+    }
+    this.debug.threats = max;
+  }
+
+  private scanMover(c: MoverBox, isCar: boolean): void {
     const C = CONFIG.npc;
-    if (!c.active) return;
     const kmh = c.speed * 3.6;
     // driving on the sidewalk: people ahead get out of the way even at a crawl
-    const presence = this.carOnSidewalk && kmh > 7;
+    const presence = isCar && this.carOnSidewalk && kmh > 7;
     if (kmh < C.dangerKmh && !presence) return;
-    const margin = C.dangerMargin + (this.carOnSidewalk ? 0.8 : 0);
+    const margin = C.dangerMargin + (presence ? 0.8 : 0);
     // people notice slow cars early; a fast car is on them sooner (and some freeze like a deer in headlights)
     this.predictT = Math.max(1.0, Math.min(C.predictTime, C.predictTime - (kmh - 30) / 60));
     const freezeP = Math.max(0, Math.min(C.freezeMax, (kmh - 35) / 80));
-    const reach = c.speed * this.predictT + 10;
+    const reach = c.speed * this.predictT + 10 + c.hz;
+    const big = !!c.big;
     let startled = 0;
     for (const n of this.npcs) {
       if (!n.active || n.reactT >= 0) continue;
@@ -2385,7 +2503,7 @@ export class NpcSystem implements INpcSystem {
       if (st === S.Knocked || st === S.Settle || st === S.Evade || st === S.Lying || st === S.GetUp || st === S.Fall || st === S.Flee || st === S.Ragdoll) continue;
       const dx0 = n.x - c.x, dz0 = n.z - c.z;
       if (dx0 * dx0 + dz0 * dz0 > reach * reach) continue;
-      let tHit = this.pathHit(n.x, n.y, n.z, margin);
+      let tHit = this.pathHit(c, n.x, n.y, n.z, margin);
       if (tHit < 0 && presence) {
         const ahead = dx0 * c.fx + dz0 * c.fz;
         const lat = dx0 * c.fz - dz0 * c.fx;
@@ -2398,14 +2516,16 @@ export class NpcSystem implements INpcSystem {
       if (tHit < 0) continue;
       const side = this.pathSide;
       n.reactT = 0.03 + (1 - n.app.reflex) * 0.18 + rand() * 0.06;
-      n.escX = c.fz * side; // car-left vector × side: perpendicular, away from the path
+      n.escX = c.fz * side; // mover-left vector × side: perpendicular, away from the path
       n.escZ = -c.fx * side;
       n.threatX = c.x;
       n.threatZ = c.z;
-      n.reactKind = rand() < freezeP || n.act === ACT.Hold ? 6 : this.chooseReaction(tHit, kmh); // C03 hold: frozen in the headlights
+      n.reactKind = rand() < freezeP && !big || n.act === ACT.Hold ? 6 : this.chooseReaction(tHit, kmh, big); // C03 hold: frozen in the headlights
       if (n.st === S.Sit && n.reactKind !== 6) n.reactKind = kmh < C.calmDodgeKmh ? 5 : 3;
       n.evDist = (c.hx + margin + 0.4 - this.pathLat) * 1; // lateral distance to clear
       startled++;
+      // C08 · the action-movie save: something bigger than a car, one in twenty grabs the person next to them
+      if (big && n.reactKind !== 6 && n.st !== S.Sit) this.trySave(n, c);
     }
     for (const site of this.crowd.live) {
       if (!site.on || site.noReact) continue;
@@ -2413,13 +2533,13 @@ export class NpcSystem implements INpcSystem {
       if ((site.x - c.x) ** 2 + (site.z - c.z) ** 2 > sr * sr) continue;
       for (let i = 0; i < site.n; i++) {
         if (!site.alive[i] || site.pend[i]) continue;
-        const tHit = this.pathHit(site.mx[i], site.my[i], site.mz[i], margin);
+        const tHit = this.pathHit(c, site.mx[i], site.my[i], site.mz[i], margin);
         if (tHit < 0) continue;
         // stable per-member "freeze" decision (re-rolled every 3 s) so frozen members stay frozen
-        if (freezeP > 0 && ((i * 2654435761 + site.gen * 97 + Math.floor(this.animTime / 3) * 40503) >>> 0) % 1000 < freezeP * 1000) continue;
+        if (!big && freezeP > 0 && ((i * 2654435761 + site.gen * 97 + Math.floor(this.animTime / 3) * 40503) >>> 0) % 1000 < freezeP * 1000) continue;
         const side = this.pathSide;
         const ex = c.fz * side, ez = -c.fx * side;
-        const kind = this.chooseReaction(tHit, kmh);
+        const kind = this.chooseReaction(tHit, kmh, big);
         const delay = 0.04 + rand() * 0.22;
         if (kind === 5) this.queue(2, delay, -1, site, i, ex, 0, ez, (c.hx + margin + 0.6 - this.pathLat) / 2.9 + 0.4, c.x, c.z);
         else if (kind === 3) this.queue(1, delay, -1, site, i, ex, 0, ez, rr(1.5, 3), c.x, c.z);
@@ -2427,11 +2547,45 @@ export class NpcSystem implements INpcSystem {
         startled++;
       }
     }
+    this.debug.evasions += startled;
     if (startled > 0 && this.startleT <= 0) {
       this.startleT = 0.8;
       this.tmpV.set(c.x, c.y, c.z);
       this.ctx.events.emit('npcStartled', { position: this.tmpV, count: startled, scream: kmh > C.calmDodgeKmh });
     }
+  }
+
+  /** C08: n grabs the nearest calm neighbour and both dive together along n's escape (shared trajectory). */
+  private trySave(n: Npc, c: MoverBox): void {
+    const SV = REACT.saves;
+    if (!SV.on || this.saveCd > 0 || rand() >= SV.chance) return;
+    const R2 = SV.partnerR * SV.partnerR;
+    let best: Npc | null = null, bd = R2;
+    for (const m of this.npcs) {
+      if (m === n || !m.active || m.reactT >= 0) continue;
+      const st = m.st;
+      if (st === S.Knocked || st === S.Settle || st === S.Evade || st === S.Lying || st === S.GetUp || st === S.Fall || st === S.Ragdoll || st === S.Sit || st === S.SitDown) continue;
+      const d2 = (m.x - n.x) ** 2 + (m.z - n.z) ** 2;
+      if (d2 < bd) {
+        bd = d2;
+        best = m;
+      }
+    }
+    if (!best) return;
+    this.saveCd = SV.cooldown;
+    n.reactKind = 1;
+    best.reactKind = 1;
+    best.reactT = n.reactT + 0.05;
+    best.escX = n.escX;
+    best.escZ = n.escZ;
+    best.threatX = c.x;
+    best.threatZ = c.z;
+    // they leap together: the grabbed one is pulled a little further along
+    n.saved = 0.5;
+    best.saved = 1.1;
+    this.debug.saves++;
+    const p = this.savePos.set((n.x + best.x) / 2, n.y, (n.z + best.z) / 2);
+    this.ctx.events.emit('heroicSave', { position: p });
   }
 
   private react(n: Npc): void {
@@ -2473,7 +2627,8 @@ export class NpcSystem implements INpcSystem {
     n.vx = n.vz = 0;
     if (kind === 1) {
       n.reactKind = 1;
-      n.evDist = 2.6 * n.scale;
+      n.evDist = 2.6 * n.scale + n.saved; // C08: a paired dive carries further
+      n.saved = 0;
       this.play(n, CLIP.dive, 0.1);
     } else {
       n.reactKind = 2;
@@ -3464,7 +3619,7 @@ export class NpcSystem implements INpcSystem {
     this.updateCrowds();
 
     this.rebuildHash();
-    this.dangerScan();
+    this.dangerScan(dt);
     // C04: onlooker rings (twice a second)
     this.gatherT -= dt;
     if (this.gatherT <= 0) {

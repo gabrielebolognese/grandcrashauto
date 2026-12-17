@@ -81,6 +81,11 @@ export interface TrafficApi {
   /** S08: a bridge span starts to fall (LOCAL deck centre, radius): cars on it turn physical (they ride / drop with
    *  it), the ones out of physics range vanish (no virtual wreck hanging in the air). Returns how many. */
   dropCars?(pos: THREE.Vector3, radius: number, kick: number): number;
+  // T8 hook (C08): bail-outs (set the nearest car on fire; where is a burning car now)
+  /** Set the nearest live car within r of a LOCAL point on fire (engine fire, it stops, cooks off later). -1 = none. */
+  ignite?(pos: THREE.Vector3, r: number): number;
+  /** LOCAL centre of car (index, seed from 'traffic.carFire') into out; returns its yaw, NaN once it is gone. */
+  carPose?(car: number, seed: number, out: THREE.Vector3): number;
   spawnJam(where: string, length: number): string;
   spawnConvoy(where: string, kind: KindId, n: number): string;
   pileupSetup(): string;
@@ -840,6 +845,8 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     }
     // 3. engine fire: it stops on the shoulder, hazards on, the horn stuck; cooks off a few seconds later
     if (before < S.fireAt && d >= S.fireAt) {
+      // T8 hook (C08): the driver bails out (reactions)
+      this.ctx.events.emit('traffic.carFire', { car: i, seed: sim.seed[i], position: _shotP.set(sim.x[i] - o.x, sim.y[i], sim.z[i] - o.z), yaw: sim.yaw[i], halfW: k.wid * 0.5, heavy: k.heavy });
       this.addSmoker(i);
       this.startBurn(i);
       this.stall(i);
@@ -862,6 +869,27 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     for (let k = 0; k < L.length; k++) if (L[k].car === i && L[k].seed === sim.seed[i]) return;
     if (L.length >= Math.max(1, TRAFFIC.shoot.maxSmokers)) L.shift();
     L.push({ car: i, seed: sim.seed[i], t: Math.random() * 0.2 });
+  }
+
+  // T8 hook (C08): bail-outs
+  ignite(pos: THREE.Vector3, r: number): number {
+    if (!this.ready || this.flat) return -1;
+    const sim = this.sim, o = this.ctx.origin.offset, S = TRAFFIC.shoot;
+    let best = -1, bd = r * r;
+    for (let i = 0; i < sim.x.length; i++) {
+      if (!(sim.flags[i] & F_ALIVE) || sim.crushed[i] || sim.dmg[i] >= S.fireAt || KINDS[sim.kind[i]].id === 'tanker') continue;
+      const d = (sim.x[i] - o.x - pos.x) ** 2 + (sim.z[i] - o.z - pos.z) ** 2;
+      if (d < bd) (bd = d), (best = i);
+    }
+    if (best >= 0) this.shootCar(best, (S.fireAt + 0.02 - sim.dmg[best]) * Math.max(1, S.dpPerDmg) * (KINDS[sim.kind[best]].heavy ? S.heavyArmor : 1), null, null);
+    return best;
+  }
+
+  carPose(car: number, seed: number, out: THREE.Vector3): number {
+    const sim = this.sim, o = this.ctx.origin.offset;
+    if (!this.ready || car < 0 || car >= sim.x.length || sim.seed[car] !== seed || !(sim.flags[car] & F_ALIVE)) return NaN;
+    out.set(sim.x[car] - o.x, sim.y[car], sim.z[car] - o.z);
+    return sim.yaw[car];
   }
 
   /** A real fx fire on car i's engine (≤ maxBurning at once; the others burn as thick smoke). */

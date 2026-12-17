@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 718 · 2026-12-17
+Endpoint version: 719 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9502,6 +9502,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v719 · 2026-12-17:** Bystanders now dive, run or cower away from anything big and fast (sliding wrecks, trucks, plane bellies, the low-flying hero), not just your car; one in twenty grabs the person next to them for an action-movie save (slow-mo). Try: react status, react saves on|off.
 
 - **v718 · 2026-12-17:** A slow pilotless Marigold airship now drifts through roughly every 20 km of sky (2–3.5 km from you): shoot it and watch it burn, or Become → Other → Marigold airship next to it to take it over.
 

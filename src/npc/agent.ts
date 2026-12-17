@@ -115,6 +115,8 @@ export class Npc {
   evX = 0;
   evZ = 0;
   evDist = 0;
+  /** C08 action-movie save: extra dive metres of a paired dive (0 = none; consumed by the next dive). */
+  saved = 0;
   hitCd = 0;
   rag = -1;
   /** C03: the ctx.ragdolls body flying / lying for this NPC (S.Ragdoll), -1 = none. */
