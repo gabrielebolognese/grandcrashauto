@@ -17,7 +17,7 @@ run over or thrown by small blasts.
 - `gulliver [k=8]` · the nearest person within 90 m of you grows to ×k (k < 1 shrinks)
 - `gulliver crowd [k=6] [n=5]` · the n nearest people
 - `gulliver me [k=6]` · you on foot (same as `size` ME)
-- `gulliver reset` · everything the size ray holds back to ×1 · `gulliver status` (people, giants, stomps, crushes)
+- `gulliver reset` · everything the size ray holds back to ×1 · `gulliver status` (people, giants, stomps, crushes) · alias: `bigperson`
 - Agent state: `gulliver` in `gca.json().features`.
 
 Filmable: `teleport city; become foot; wait 1; gulliver 10; wait 8` then orbit the giant as it strolls down the

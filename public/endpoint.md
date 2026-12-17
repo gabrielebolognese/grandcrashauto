@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 911 · 2026-12-17
+Endpoint version: 912 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -570,7 +570,7 @@ run over or thrown by small blasts.
 - `gulliver [k=8]` · the nearest person within 90 m of you grows to ×k (k < 1 shrinks)
 - `gulliver crowd [k=6] [n=5]` · the n nearest people
 - `gulliver me [k=6]` · you on foot (same as `size` ME)
-- `gulliver reset` · everything the size ray holds back to ×1 · `gulliver status` (people, giants, stomps, crushes)
+- `gulliver reset` · everything the size ray holds back to ×1 · `gulliver status` (people, giants, stomps, crushes) · alias: `bigperson`
 - Agent state: `gulliver` in `gca.json().features`.
 
 Filmable: `teleport city; become foot; wait 1; gulliver 10; wait 8` then orbit the giant as it strolls down the
@@ -8390,7 +8390,7 @@ Commands:
   `spawned last` · `bus nearest` / `car nearest` / `truck nearest` / `plane nearest` / `thing nearest` · `me` · a
   place phrase (the nearest moving thing there).
 - `sizeray me <s>` · `sizeray me bigger|smaller|reset` · `sizeray reset [all|now|<target>]` · `sizeray list` ·
-  `sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset` · `sizeray fire [mode]`. Alias: `godsize` (`size …` / `resize` are the X08 grow/shrink weapon's command).
+  `sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset` · `sizeray fire [mode]`. Aliases: `godsize`, `sizegod` (`size …` / `resize` are the X08 grow/shrink weapon's command).
   Map: `map act grow <target>` / `map act shrink <target>`.
 - State: `gca.json().features.size = { mode, scaled: [{ id, kind, s, target, mass }], me, meHook }`.
 
@@ -8794,6 +8794,7 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
   the middle of every sheet.
 - `ice convoy` · 3 fuel tankers (Haulwell, 32 t) on the ice road at 50 km/h (1 on phones / medium quality).
 - `ice skaters [n]` · more skaters on the nearest sheet (max 12).
+- Alias: `thinice` = `ice`.
 - `ice go` · teleport onto the nearest frozen lake's ice road (freezes the nearest lake first if none: run it again).
 - `ice cam under` · the ice opens under your car: straight into the under-ice camera.
 - `ice status` · sheets, tiles, cracked / broken counts, floes, how many went through.
@@ -11972,6 +11973,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v912 · 2026-12-17:** Health check: the sizegod, bigperson and thinice command aliases are now listed in the endpoint (same commands as sizeray, gulliver and ice).
 
 - **v911 · 2026-12-17:** With the world tilted (hold 6, or tilt 90 right) you on foot are thrown off your feet and tumble along the tilt, the hero skids then hovers past 78°, and every explosion spark, ember and smoke plume falls sideways / up with gravity. Try: become foot; tilt 90 right; blast huge ahead 120.
 
