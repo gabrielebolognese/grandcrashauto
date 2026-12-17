@@ -18,6 +18,7 @@ import { FireSounds } from './cine/FireSounds';
 import { FireworkSounds } from './cine/FireworkSounds';
 import { CircusSounds } from './cine/CircusSounds';
 import { ParadeSounds } from './cine/ParadeSounds';
+import { FestivalSounds } from './cine/FestivalSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
@@ -119,6 +120,7 @@ export class Audio implements IAudio {
   cineCircus: CircusSounds | null = null;
   /** T8-N02: the balloon parade (marching band, hole hisses, pops, the gasp). */
   cineParade: ParadeSounds | null = null;
+  cineFestival: FestivalSounds | null = null;
   /** T8-N06: Exodus (jam horn chorus, alarm wave, panic bed, air-raid poles). */
   cineExodus: ExodusSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
@@ -926,6 +928,7 @@ export class Audio implements IAudio {
       this.cineFireworks = new FireworkSounds(this.ctx, this.sfx, this.listener);
       this.cineCircus = new CircusSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineParade = new ParadeSounds(this.ctx, ac, this.sfx, this.listener);
+      this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
@@ -1118,6 +1121,7 @@ export class Audio implements IAudio {
     this.cineShips?.shift(dx, dz);
     this.cineFire?.shift(dx, dz);
     this.cineParade?.shift(dx, dz);
+    this.cineFestival?.shift(dx, dz);
     this.cineExodus?.shift(dx, dz);
     this.cineCircus?.shift(dx, dz); // T1 hook (HEALTH-810): band positions follow the shift like the other cine sounds
     this.oceanT = 0;
@@ -1433,6 +1437,7 @@ export class Audio implements IAudio {
     this.cineFireworks?.update(rdt);
     this.cineCircus?.update(rdt);
     this.cineParade?.update(rdt);
+    this.cineFestival?.update(rdt);
     this.cineExodus?.update(rdt);
 
     const planeMode = this.ctx.game.mode === 'plane';

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable, type SpawnHandle } from '../../game/registry';
 import { playerPose } from '../../game/coreCommands';
 import { G, groups } from '../../core/Physics';
 import { NAMED, PALETTE_IDS, PALETTE_NAMES, RAINBOW, type PaletteId } from '../../fx/paint/palettes';
@@ -58,6 +58,12 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
     this.extras = new Extras(ctx, this);
     this.mode.onNuke = (x, y, z) => this.rainbowNuke(x, y, z, false);
     PAINT_HOOK.pick = () => this.mode.pick();
+    // phone: near a festival on foot, a 🎨 THROW chip (no new key: the master map is full)
+    this.ctx.ui.addButton({
+      id: 'technicolor.throw', slot: 'chip', label: 'THROW', icon: '🎨', modes: ['foot'], touchOnly: true, priority: 2,
+      visible: () => this.extras.festivals.length > 0 && !!this.extras.nearestFestival(playerPose(this.ctx).position, 150),
+      onPress: () => void this.extras.throwPowder(),
+    });
   }
 
   init(): void {
@@ -283,6 +289,73 @@ function state(ctx: GameContext): Record<string, unknown> {
 }
 
 registerAgentCommand('paint', command, DOC, { feature: NAME });
+
+const FEST_DOC =
+  'festival [here | <place>] · a colour festival (stage, balloon arch, speaker stacks, 4 colour cannons, 1500 dancers, a 124 BPM ' +
+  'groove; every 8 bars THE DROP: everyone throws powder, the cannons fire, the ground gets painted) on the flattest ground near the ' +
+  'crosshair / the place · festival drop (the drop at the next bar) · festival throw (a powder handful from you) · festival clear';
+
+function festivalCmd(args: string[], _raw: string, ctx: GameContext): string {
+  const s = sys;
+  if (!s) return 'error: technicolor not ready';
+  const w = args.map((a) => a.toLowerCase());
+  const me = playerPose(ctx);
+  if (w[0] === 'drop') {
+    const f = s.extras.nearestFestival(me.position);
+    if (!f) return 'error: no festival (festival here)';
+    f.queueDrop();
+    return 'the drop at the next bar';
+  }
+  if (w[0] === 'clear') return `${s.extras.clearFestivals()} festival(s) cleared`;
+  if (w[0] === 'throw') return s.extras.throwPowder() ? 'powder thrown' : 'error: no festival within 150 m';
+  if (w[0] === 'help') return FEST_DOC;
+  if (!w.length || w[0] === 'here') crosshairPoint(ctx, _p, 400);
+  else {
+    const t = ctx.commands.findTarget(w);
+    if (!t) return `error: unknown place "${w.join(' ')}"`;
+    _p.set(t.x - ctx.origin.offset.x, 0, t.z - ctx.origin.offset.z);
+  }
+  const f = s.extras.festival(_p);
+  if (!f) return 'error: the festival could not be built';
+  const d = Math.round(f.center.distanceTo(me.position));
+  return `colour festival ${d} m away (the stage faces you; drops every ${TECH.festival.dropBars} bars at ${TECH.festival.bpm} BPM)`;
+}
+registerAgentCommand('festival', festivalCmd, FEST_DOC, { feature: NAME });
+
+registerAgentCommand('powderballoon', (args, _raw, ctx) => {
+  const s = sys;
+  if (!s) return 'error: technicolor not ready';
+  if ((args[0] ?? '').toLowerCase() === 'clear') {
+    s.extras.balloons.clear();
+    return 'every powder balloon burst';
+  }
+  crosshairPoint(ctx, _p, 400);
+  s.extras.balloons.spawn(_p);
+  return `a 12 m powder balloon at the crosshair (${s.extras.balloons.count} up): shoot it`;
+}, 'powderballoon [here | clear] · a 12 m powder balloon bobbing 10 m up at the crosshair: any hit bursts it into a 60 m cloud of colour, a ring of blots, people knocked over', { feature: NAME });
+
+const ONE_SHOT: SpawnHandle = { alive: false, position: null, despawn: () => {} };
+registerSpawnable({
+  id: 'technicolor.festival', name: 'Colour festival', icon: '🎉', group: 'Spectacle', feature: NAME, footprint: 70,
+  cost: { bodies: 0, draws: 6 },
+  spawn: (at) => {
+    const f = sys?.extras.festival(at.position);
+    return f ? { get alive() { return !!f.root.parent; }, get position() { return f.root.parent ? f.center : null; }, despawn: () => { const i = sys?.extras.festivals.indexOf(f) ?? -1; if (i >= 0) { sys!.extras.festivals.splice(i, 1); f.dispose(); } } } : null;
+  },
+});
+registerSpawnable({
+  id: 'technicolor.balloon', name: 'Powder balloon', icon: '🎈', group: 'Spectacle', feature: NAME, footprint: 8,
+  cost: { bodies: 0, draws: 2 },
+  spawn: (at) => (sys?.extras.balloons.spawn(at.position) ? ONE_SHOT : null),
+});
+registerGodItem({
+  id: 'technicolor.festival', tab: 'world', section: 'Paint', label: 'Colour festival at the crosshair', icon: '🎉', feature: NAME, kind: 'button',
+  onPress: () => liveCtx?.commands.exec('festival here'), command: 'festival here',
+});
+registerGodItem({
+  id: 'technicolor.drop', tab: 'world', section: 'Paint', label: 'Festival: the drop now', icon: '🔊', feature: NAME, kind: 'button',
+  onPress: () => liveCtx?.commands.exec('festival drop'), command: 'festival drop',
+});
 registerAgentState(NAME, state);
 
 registerGodItem({
@@ -304,11 +377,22 @@ registerGodItem({
 });
 
 registerCodex({
+  id: 'fx.festival', title: 'Colour festival', pitch: '1500 dancers throw colour on every drop. Drive a bus through them.', category: 'Spectacle', feature: NAME,
+  controls: {
+    pc: 'Tab ▸ World ▸ Paint ▸ Colour festival (or Spawn ▸ Spectacle) · the drop every 8 bars · Powder balloon: Spawn ▸ Spectacle, shoot it',
+    pad: 'GOD ▸ World ▸ Paint ▸ Colour festival · GOD ▸ Spawn ▸ Spectacle',
+    phone: '☰ GOD ▸ World ▸ Paint ▸ Colour festival · on foot nearby: 🎨 THROW chip',
+  },
+  tryIt: 'night; paint palette uv; festival here; wait 6; festival drop; wait 6',
+});
+
+registerCodex({
   id: 'fx.technicolor', title: 'Technicolor', pitch: 'Every explosion paints the world. At night it glows.', category: 'Spectacle', feature: NAME,
   controls: {
     pc: 'Tab ▸ World ▸ Paint: Paint mode, palette (Pastel / Neon UV / Primary / Monochrome ink / Random), Wash the world · weapon wheel (hold Z): Paint bomb, Paint cannon, Powder grenade · Spawn ▸ Spectacle: Colour festival, Powder balloon',
     pad: 'GOD ▸ World ▸ Paint · WHEEL for the paint weapons · GOD ▸ Spawn ▸ Spectacle',
     phone: '☰ GOD ▸ World ▸ Paint · the WEAPON chip cycles to the paint weapons · near a festival on foot: 🎨 THROW chip',
   },
+  actions: [],
   tryIt: 'paint on; paint palette uv; night; blast medium ahead 40; wait 1; blast medium ahead 70; wait 1; blast huge ahead 160',
 });

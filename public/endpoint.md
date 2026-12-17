@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 934 · 2026-12-17
+Endpoint version: 935 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9530,16 +9530,31 @@ oldest fade out), rain slowly washes them off, a D01 world restore clears them.
   around the camera and settles on your car.
 - **Wash the world**: a wave from the camera outward fades every splat (~4 s).
 
+- **Colour festival** (works with paint mode off): a 120 × 80 m site on the flattest ground near the crosshair (the
+  stage faces you): a stage with a striped back wall, a 14 m arch of 36 balloons (explosions / beams / impacts pop the
+  ones they reach), 2 speaker stacks (destroy them: they topple with a thud), 4 colour cannons, 1500 dancers (400 on
+  phones) facing the stage, and an original 124 BPM four-on-the-floor groove from the stage (heard within ~900 m).
+  Every beat a few dancers throw powder; **every 8 bars THE DROP**: the whole crowd throws at once (a sheet of powder
+  rising over the crowd), the cannons fire arcs of colour, the ground gets painted, everyone cheers. Drive through the
+  crowd fast: people fly in clouds of colour, your car comes out covered in handprints and powder. On foot nearby
+  (phone): a 🎨 THROW chip. At most 2 festivals (a third replaces the oldest).
+- **Powder balloon**: a 12 m balloon bobbing 10 m up on a tether; any hit (bullet, missile, plane, hero) bursts it
+  into a 60 m powder cloud with a ring of blots on the ground and people knocked over.
+
 Commands:
 - `paint on` / `paint off` / `paint toggle`
 - `paint palette pastel|uv|primary|ink|random`
 - `paint here [radius] [colour]` · a splat at the crosshair (default r 14; colours red coral orange yellow green mint
   aqua blue sky lilac violet pink white black, or a hex like `ff2fa8`). Works with paint mode off.
 - `paint wash` · `paint clear` · `paint nuke [here]` (the rainbow rings alone, 600 m ahead) · `paint stats`
-- State: `gca.json().features.technicolor` = `{ on, palette, splats, cap, painted, total, washing }`
+- `festival [here | <place>]` · `festival drop` (the drop at the next bar) · `festival throw` · `festival clear`
+- `powderballoon [here]` (at the crosshair) · `powderballoon clear` (bursts them all)
+- Spawn: `spawn technicolor.festival`, `spawn technicolor.balloon x4`
+- State: `gca.json().features.technicolor` = `{ on, palette, splats, cap, painted, total, washing, weapons, fallout, festivals, drops, balloons, balloonsPopped, powderThrown }`
 
 God menu: World ▸ Paint (Paint mode toggle, Palette, Wash the world, Splat at the crosshair).
 
+Filmable scene (festival, night, 15 s): `night; paint palette uv; festival here; wait 6; festival drop; wait 6`.
 Filmable scene (20 s): `paint on; paint palette pastel; teleport downtown; airstrike carpet downtown; wait 3; cam director; wait 12`
 (the grid blooms block by block). Night version: `night; paint on; paint palette uv; blast medium ahead 40; wait 1;
 blast medium ahead 70; wait 1; blast huge ahead 160; wait 6`.
@@ -12339,6 +12354,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v935 · 2026-12-17:** Spawn a colour festival (God menu ▸ World ▸ Paint, or `festival here`): 1500 dancers, a stage, cannons and a 124 BPM groove; every 8 bars the drop throws a sheet of powder. Shoot a powder balloon (`powderballoon`) for a 60 m colour cloud.
 
 - **v934 · 2026-12-17:** Hyperloop lines far away now unload and the line survey waits until a teleport arrival settles (no more growing hitch per hop); the town ground shader compiles at load instead of on your first town arrival. Try: teleport ring.4, then teleport hyperloop.
 

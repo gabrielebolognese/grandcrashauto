@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { reportError } from '../../core/debugOverlay';
 import type { HostKind, IWeapons, WeaponDef } from '../weapons/types';
-import { RAINBOW } from '../../fx/paint/palettes';
+import { PALETTES, RAINBOW } from '../../fx/paint/palettes';
+import { PowderSheet } from './PowderSheet';
+import { Festival, findFestivalSite } from './Festival';
+import { PowderBalloons } from './PowderBalloon';
+import { playerPose } from '../../game/coreCommands';
 import { TECH } from './config';
 import type { TechnicolorSystem } from './index';
 
@@ -61,10 +65,42 @@ export class Extras {
   private cannonKnockT = 0;
   private time = 0;
   readonly stats = { bombs: 0, balls: 0, powder: 0, nukes: 0 };
+  sheet: PowderSheet | null = null;
+  readonly festivals: Festival[] = [];
+  readonly balloons: PowderBalloons;
+  private festSeq = 0;
+  private palBuf: number[] = [];
 
-  constructor(private ctx: GameContext, private sys: TechnicolorSystem) {}
+  constructor(private ctx: GameContext, private sys: TechnicolorSystem) {
+    this.balloons = new PowderBalloons(ctx, this);
+  }
+
+  /** Active palette colours (ink → the pastel set: powder is never black). Shared array. */
+  palette(): readonly number[] {
+    const p = this.sys.palette;
+    if (p === 'random') {
+      this.palBuf.length = 5;
+      for (let i = 0; i < 5; i++) this.palBuf[i] = this.sys.pick();
+      return this.palBuf;
+    }
+    return p === 'ink' ? PALETTES.pastel : PALETTES[p];
+  }
+
+  style(): number {
+    return this.sys.mode.style;
+  }
+
+  pick(): number {
+    const p = this.palette();
+    return p[Math.floor(Math.random() * p.length)];
+  }
 
   init(): void {
+    try {
+      this.sheet = new PowderSheet(this.ctx, this.ctx.quality.isMobile || this.ctx.quality.level === 'low');
+    } catch (err) {
+      reportError('[technicolor] powder sheet failed', err);
+    }
     this.tryRegister();
     const ev = this.ctx.events;
     this.offs.push(
@@ -74,6 +110,14 @@ export class Extras {
       ev.on('originShift', (e) => {
         this.gz.x -= e.delta.x;
         this.gz.z -= e.delta.z;
+        for (const f of this.festivals) f.shift(e.delta.x, e.delta.z);
+        this.balloons.shift(e.delta.x, e.delta.z);
+      }),
+      ev.on('blast', (e) => {
+        for (const f of this.festivals) f.onBlast(e.position, e.radius);
+      }),
+      ev.on('damage.restored', (e) => {
+        if (!e.near) for (const f of this.festivals) f.restore();
       }),
     );
   }
@@ -150,12 +194,70 @@ export class Extras {
 
   wash(): void {
     this.fallT = 0;
+    this.sheet?.clear();
+  }
+
+  // ─────────────────────────────── festival ───────────────────────────────
+  /** A colour festival at LOCAL (x, z) (the flattest ground within 200 m), the stage beyond it seen from you. */
+  festival(at: THREE.Vector3): Festival | null {
+    if (!this.sheet) return null;
+    const me = playerPose(this.ctx);
+    let yaw = Math.atan2(at.x - me.position.x, at.z - me.position.z);
+    if ((at.x - me.position.x) ** 2 + (at.z - me.position.z) ** 2 < 100) yaw = me.yaw;
+    findFestivalSite(this.ctx, at.x, at.z, yaw, _p);
+    if (this.festivals.length >= 2) this.festivals.shift()!.dispose();
+    try {
+      const f = new Festival(this.ctx, this.sheet, this, ++this.festSeq, _p, yaw);
+      this.festivals.push(f);
+      return f;
+    } catch (err) {
+      reportError('[technicolor] festival failed', err);
+      return null;
+    }
+  }
+
+  nearestFestival(p: THREE.Vector3, r = Infinity): Festival | null {
+    let best: Festival | null = null, bd = r * r;
+    for (const f of this.festivals) {
+      const d = (f.center.x - p.x) ** 2 + (f.center.z - p.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = f;
+      }
+    }
+    return best;
+  }
+
+  clearFestivals(): number {
+    const n = this.festivals.length;
+    for (const f of this.festivals) f.dispose();
+    this.festivals.length = 0;
+    return n;
+  }
+
+  /** On foot near a festival: throw a powder handful ahead. */
+  throwPowder(): boolean {
+    const me = playerPose(this.ctx);
+    const f = this.nearestFestival(me.position, 150);
+    if (!f) return false;
+    f.throwAt(me.position, me.forward);
+    return true;
   }
 
   update(dt: number): void {
     this.time += dt;
     if (!this.registered) this.tryRegister();
     if (this.fallT > 0) this.fallout(dt);
+    const rdt = this.ctx.engine.realDt;
+    for (const f of this.festivals) {
+      try {
+        f.update(dt, rdt);
+      } catch (err) {
+        reportError('[technicolor] festival update failed', err);
+      }
+    }
+    this.balloons.update(dt);
+    this.sheet?.update(dt);
   }
 
   private fallout(dt: number): void {
@@ -183,11 +285,19 @@ export class Extras {
   uiUpdate(_realDt: number): void {}
 
   state(): Record<string, unknown> {
-    return { weapons: this.registered, fallout: Math.max(0, Math.round(this.fallT)), ...this.stats };
+    return {
+      weapons: this.registered, fallout: Math.max(0, Math.round(this.fallT)), ...this.stats,
+      festivals: this.festivals.length, drops: this.festivals.reduce((a, f) => a + f.drops, 0), balloons: this.balloons.count,
+      balloonsPopped: this.balloons.popped, powderThrown: this.sheet?.thrown ?? 0,
+    };
   }
 
   dispose(): void {
     for (const off of this.offs) off();
     this.offs.length = 0;
+    this.clearFestivals();
+    this.balloons.dispose();
+    this.sheet?.dispose();
+    this.sheet = null;
   }
 }

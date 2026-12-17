@@ -3131,6 +3131,52 @@ export class Sfx {
     }
   }
 
+  /**
+   * T8-N05 · one 16th of the colour-festival groove (original, 124 BPM): four-on-the-floor kick, claps on 2 / 4,
+   * offbeat hats + bass, a bright detuned synth hook (f = its note Hz, 0 = rest) over chord tones, and on `drop`
+   * (the first 16th of a drop bar) a sub boom + a noise burst; `riser` = 0..1 of the bar before the drop (a sweep).
+   */
+  festivalStep(pos: Vec3Like, t: number, q: number, step: number, hook: number, bass: number, chord: readonly number[], drop: boolean, riser: number, level: number, maxDist: number): void {
+    const v = this.voice('sfx', 3, pos, { send: 0.2, ref: 45, maxDist, gain: level });
+    if (!v) return;
+    this.count('festivalStep');
+    const d = v.out;
+    const ac = this.ac;
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 3200;
+    lp.Q.value = 0.8;
+    lp.connect(d);
+    const s16 = step % 16;
+    if (s16 % 4 === 0) {
+      this.thump(v, d, t, 0.85, 130, 46, 0.15);
+      this.noise(v, d, t, 'white', 'highpass', 3000, 2000, 0.7, 0.06, 0.001, 0.012);
+    }
+    if (s16 === 4 || s16 === 12) {
+      for (let k = 0; k < 3; k++) this.noise(v, d, t + k * 0.011, 'white', 'bandpass', 1400, 1250, 1.2, 0.2, 0.001, 0.05);
+      this.noise(v, d, t + 0.033, 'pink', 'bandpass', 1300, 1000, 0.9, 0.14, 0.002, 0.16);
+    }
+    if (s16 % 4 === 2) {
+      this.noise(v, d, t, 'white', 'highpass', 8500, 7000, 0.7, 0.07, 0.001, 0.035);
+      if (bass) {
+        this.osc(v, lp, t, 'sawtooth', bass, bass, 0, 0.16, 0.004, 0.08, q * 0.9);
+        this.osc(v, lp, t, 'sine', bass, bass, 0, 0.22, 0.004, 0.1, q * 0.9);
+      }
+    } else if (s16 % 2 === 1) this.noise(v, d, t, 'white', 'highpass', 9500, 8000, 0.7, 0.025, 0.001, 0.02);
+    if (hook) {
+      this.osc(v, lp, t, 'square', hook, hook, 0, 0.05, 0.004, 0.07, q * 0.7);
+      this.osc(v, lp, t, 'sawtooth', hook * 1.006, hook * 1.006, 0, 0.045, 0.004, 0.07, q * 0.7);
+      this.osc(v, lp, t, 'sawtooth', hook * 2, hook * 2, 0, 0.012, 0.004, 0.05, q * 0.5);
+    }
+    if (s16 === 0) for (const f of chord) if (f) this.osc(v, lp, t, 'sawtooth', f, f, 0, 0.022, 0.08, 0.9, q * 12);
+    if (riser > 0 && s16 % 2 === 0) this.noise(v, d, t, 'white', 'bandpass', 600 + 6000 * riser, 800 + 6400 * riser, 2, 0.03 + 0.12 * riser, 0.01, q * 1.6);
+    if (drop) {
+      this.thump(v, d, t, 1.1, 90, 28, 0.6);
+      this.noise(v, d, t, 'brown', 'lowpass', 400, 90, 0.7, 0.5, 0.003, 0.9);
+      this.noise(v, d, t, 'white', 'highpass', 4000, 2500, 0.6, 0.22, 0.002, 1.2);
+    }
+  }
+
   /** Parade one-shots (procedural): k = strength 0..1(+). */
   paradeFx(kind: 'pop' | 'bigpop' | 'flap' | 'snap' | 'gasp' | 'cannon' | 'erupt' | 'puff' | 'squeak' | 'cheer' | 'thud', pos: Vec3Like, k: number, delay = 0): void {
     const big = kind === 'bigpop' || kind === 'pop' || kind === 'gasp' || kind === 'cheer';
