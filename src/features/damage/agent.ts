@@ -156,6 +156,7 @@ export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: Gas
     default:
       // T7 hook (P03): `damage engine2 40` = per-part damage on the plane you fly (the P03 film helper)
       if (/^(engine|wing|fin|tail|fuselage|cockpit|nose|canopy|gear|strut|left|right|middle|center|rear|front)/.test(sub)) return partDamageCommand(ctx, args);
+      if (/^cell\d$/.test(sub) && ctx.commands.has('airship')) return ctx.commands.exec(`airship damage ${args.join(' ')}`); // T7 hook (P07): `damage cell3 200 fire` = the airship's gas cells
       return `error: unknown "damage ${sub}". ${DAMAGE_DOC}`;
   }
 }

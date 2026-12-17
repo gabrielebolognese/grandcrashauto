@@ -15,6 +15,7 @@ import { EXTRA_PLANE_TYPES, type ExtraPlaneTypeId } from '../../plane/types';
 import { CargoBay } from './Cargo';
 import { WaterFx } from './WaterFx';
 import { Thermals } from './Thermals';
+import { AirshipSystem } from './Airship';
 import type { AutopilotCmd, AutopilotFn, PlaneTypeId } from '../../plane/types';
 import { ACFG, CARGO_KINDS, type CargoKind } from './config';
 import { len2 } from '../../core/math';
@@ -46,6 +47,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   readonly cargo: CargoBay;
   readonly water: WaterFx;
   readonly thermals: Thermals;
+  readonly airship: AirshipSystem;
   /** The glider's thermal autopilot (`thermal circle`): on, the column it circles (ABSOLUTE x/z), climb log. */
   circling = false;
   private circleC = new THREE.Vector3();
@@ -58,6 +60,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.cargo = new CargoBay(ctx);
     this.water = new WaterFx(ctx);
     this.thermals = new Thermals(ctx);
+    this.airship = new AirshipSystem(ctx, ACFG.airship);
     this.circleFn = (dt, pos, vel, out) => this.circleStep(dt, pos, vel, out);
     ctx.features.aircraft = this;
   }
@@ -65,6 +68,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   init(): void {
     this.cargo.init();
     this.thermals.init();
+    this.airship.init();
     // the glider rides thermals + ridge lift (PlaneSystem moves the air mass up; assists unaffected)
     const P = this.ctx.planes as unknown as { liftAt: ((x: number, y: number, z: number, t: PlaneTypeId) => number) | null };
     P.liftAt = (x, y, z, t) => (t === 'glider' ? this.thermals.liftAt(x, y, z) : 0);
@@ -165,7 +169,16 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     return 'error: cargo cars|crates|cows|barrels · cargo drop [n|all] · cargo ramp open|close · cargo info';
   }
 
-  update(dt: number): void {
+  fixedUpdate(dt: number): void {
+    this.airship.fixedUpdate(dt);
+  }
+
+  postStep(): void {
+    this.airship.postStep();
+  }
+
+  update(dt: number, alpha: number): void {
+    this.airship.update(dt, alpha);
     this.cargo.update(dt);
     this.water.update(dt);
     const P = this.ctx.planes;
@@ -203,6 +216,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.cargo.dispose();
     this.water.dispose();
     this.thermals.dispose();
+    this.airship.dispose();
     const P = this.ctx.planes as unknown as { liftAt: unknown };
     P.liftAt = null;
     if (this.ctx.features.aircraft === this) delete this.ctx.features.aircraft;
@@ -215,6 +229,50 @@ const KIND_WORDS: Record<string, CargoKind> = {
 
 let sys: AircraftFeature | null = null;
 registerFeature({ name: NAME, ids: ['P07'], slot: 'postVehicle', order: 4, create: (ctx) => (sys = new AircraftFeature(ctx)) });
+
+// the airship / paraglider cameras run after the rig (postCamera, before the director composes on top)
+registerFeature({
+  name: 'aircraftcam',
+  slot: 'postCamera',
+  order: -2,
+  create: (ctx) => ({
+    name: 'aircraftcam',
+    init() {},
+    update() {
+      sys?.airship.camera(ctx.engine.realDt);
+    },
+  }),
+});
+
+// ───────────────────────────── the Marigold airship ─────────────────────────────
+registerPlayable({
+  id: 'aircraft.airship', name: 'Marigold airship', icon: '🎈', group: 'Other', mode: 'airship', feature: NAME, air: true, minAgl: 150, cruise: 22,
+  get: () => {
+    if (!sys) throw new Error('the aircraft feature is off');
+    return sys.airship.playable();
+  },
+});
+registerSpawnable({
+  id: 'aircraft.airship', name: 'Marigold airship (floating, nobody aboard)', icon: '🎈', group: 'Aircraft', feature: NAME, cost: { bodies: 1, draws: 3 }, footprint: 70,
+  spawn(at, ctx): SpawnHandle | null {
+    const A = sys?.airship;
+    if (!A) return null;
+    const p = at.position.clone();
+    const g = A.groundUnder(p);
+    p.y = at.how === 'sky' ? Math.max(p.y, g + 60) : Math.max(p.y, g) + 180;
+    const s = A.spawn(p, at.yaw, at.velocity ?? undefined);
+    void ctx;
+    return {
+      get alive() {
+        return !s.dead;
+      },
+      get position() {
+        return s.dead ? null : s.root.position;
+      },
+      despawn: () => A.remove(s),
+    };
+  },
+});
 
 // ───────────────────────────── Become → Planes ─────────────────────────────
 for (const t of EXTRA_PLANE_TYPES) {
@@ -268,6 +326,72 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
+  'airship',
+  (a, _raw, ctx) => {
+    const A = sys?.airship;
+    if (!A) return 'error: the aircraft feature is off';
+    const w = a[0] ?? '';
+    const ship = () => A.player ?? A.ships[A.ships.length - 1] ?? null;
+    if (w === 'info') return A.info();
+    if (w === 'clear') {
+      A.clear();
+      return 'pilotless airships removed';
+    }
+    if (w === 'damage' || w === 'burn' || w === 'hit') {
+      const s = ship();
+      if (!s) return 'error: no airship (airship agl 300 over city)';
+      const m = /^cell(\d)$/.exec(a[1] ?? '');
+      const i = m ? parseInt(m[1], 10) : 3;
+      if (i < 0 || i > 7) return 'error: cells are cell0 (tail) … cell7 (nose)';
+      if (w === 'burn') {
+        s.ignite(i);
+        return `🔥 cell${i} ignited · the fire spreads a cell every ${ACFG.airship.spreadS} s both ways`;
+      }
+      const amt = Math.max(0, parseFloat(a[2] ?? '100') || 100);
+      const hot = /fire|hot|burn|incendiary|explosion|electric|lightning/.test(a[3] ?? '');
+      s.hurt(i, amt, hot);
+      return `cell${i} −${amt}${hot ? ' HOT: it ignites, the fire spreads' : s.hp[i] <= 0 ? ' · holed, deflating' : ''} · ${A.info()}`;
+    }
+    if (w === 'throttle') {
+      const s = A.player;
+      if (!s) return 'error: fly the airship first';
+      s.throttle = Math.max(0, Math.min(1, parseFloat(a[1] ?? '0.6') || 0));
+      return `throttle ${Math.round(s.throttle * 100)} %`;
+    }
+    // airship [agl N] [over city|sea|here] [at x z] [heading deg]: become it there
+    const get = (k: string) => {
+      const i2 = a.indexOf(k);
+      return i2 >= 0 ? a.slice(i2 + 1, i2 + 3) : null;
+    };
+    const agl = parseFloat(get('agl')?.[0] ?? '') || 300;
+    const over = get('over')?.[0] ?? 'here';
+    const at = get('at');
+    const o = ctx.origin.offset;
+    const pos = new THREE.Vector3();
+    if (at && Number.isFinite(parseFloat(at[0])) && Number.isFinite(parseFloat(at[1]))) pos.set(parseFloat(at[0]) - o.x, 0, parseFloat(at[1]) - o.z);
+    else if (over === 'city' || over === 'downtown') pos.set(-o.x, 0, -o.z);
+    else if (over === 'sea' || over === 'ocean') pos.set(600 - o.x, 0, 900 - o.z);
+    else pos.copy(ctx.control.handoff().position);
+    const hd = parseFloat(get('heading')?.[0] ?? '');
+    const yaw = Number.isFinite(hd) ? Math.PI - (hd * Math.PI) / 180 : ctx.control.handoff().yaw;
+    pos.y = A.groundUnder(pos) + Math.max(60, agl);
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    void ctx.control.become('aircraft.airship', { agl }).then(() => {
+      const s = A.player;
+      if (!s?.body) return;
+      s.body.setTranslation(pos, true);
+      s.body.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), true);
+      s.body.setLinvel({ x: Math.sin(yaw) * 12, y: 0, z: Math.cos(yaw) * 12 }, true);
+      s.interp.reset(s.body);
+      A.cam.snap();
+    });
+    return `🎈 Marigold airship ${Math.round(agl)} m over ${at ? `${at[0]} ${at[1]}` : over} · damage cell3 200 fire = set it alight (airship burn cellN) · airship info`;
+  },
+  'airship [agl N] [over city|sea|here] [at x z] [heading deg] · become the Marigold (120 m, 8 gas cells) there · airship damage cellN amount [fire] · airship burn [cellN] · airship throttle 0..1 · airship info · airship clear (= damage cell3 200 fire)',
+  { feature: NAME },
+);
+
+registerAgentCommand(
   'thermal',
   (a) => {
     if (!sys) return 'error: the aircraft feature is off';
@@ -291,6 +415,11 @@ registerAgentState(NAME, (ctx) => {
   const P = ctx.planes as unknown as { onWater?: boolean };
   return {
     flying: ctx.game.mode === 'plane' && ctx.planes.active ? t : null,
+    airship: sys && sys.airship.ships.length ? (() => {
+      const A = sys.airship;
+      const s = A.player ?? A.ships[A.ships.length - 1];
+      return { flying: !!A.player, agl: Math.round(s.agl), kmh: Math.round(s.speed * 3.6), gas: Math.round(s.gasFrac * 100) / 100, burning: [...s.burnT].filter((b) => b >= 0).length, skinLeft: [...s.skin].filter((k) => k > 0).length, crashed: s.crashed, ...A.stats };
+    })() : null,
     thermal: sys ? { circling: sys.circling, lift: Math.round(((ctx.planes as unknown as { airLift?: number }).airLift ?? 0) * 10) / 10, vs: Math.round(ctx.planes.state.verticalSpeed * 10) / 10, alt: Math.round(ctx.planes.state.altitude), ...sys.thermals.stats } : null,
     water: { onWater: !!P.onWater, onGround: ctx.planes.state.onGround, kmh: Math.round(ctx.planes.state.groundSpeedKmh), agl: Math.round(ctx.planes.state.altitudeAgl * 10) / 10, ...(sys?.water.stats ?? {}) },
     cargo: {
@@ -308,9 +437,9 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'P07', title: 'More aircraft', pitch: 'Cargo planes that drop cars, a burning airship, seaplanes, a flying boat, gliders.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Glider: Ctrl (throttle back) = airbrakes.',
-    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind',
-    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip)',
+    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, X = set it alight.',
+    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed',
+    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED',
   },
   tryIt: 'fly cargo agl 500 over city speed 70; cargo cars; ramp open; wait 3; unload all; wait 4; cam orbit',
 });

@@ -72,6 +72,7 @@ export class CargoBay {
   private seq = 0;
   private btns: HudButtonHandle[] = [];
   private offCleanup: (() => void) | null = null;
+  private offShift: (() => void) | null = null;
   /** Stats for gca.json (acceptance numbers). */
   stats = { dropped: 0, landed: 0, recycled: 0, maxLive: 0, hardest: 0 };
   readonly def: WeaponDef;
@@ -105,6 +106,13 @@ export class CargoBay {
       ctx.ui.addButton({ id: 'aircraft.cargo', slot: 'r3', label: 'CARGO', icon: '🚗', modes: ['plane'], priority: 6, touchOnly: true, visible: vis, onPress: () => this.cycle(1) }),
     );
     this.offCleanup = ctx.events.on('physicsBudget.cleanup', () => this.clear());
+    // floating origin: the speed samples' last positions are LOCAL
+    this.offShift = ctx.events.on('originShift', (e) => {
+      for (const d of this.dropped) {
+        d.last.x -= e.delta.x;
+        d.last.z -= e.delta.z;
+      }
+    });
   }
 
   init(): void {
@@ -419,6 +427,8 @@ export class CargoBay {
     this.btns.length = 0;
     this.offCleanup?.();
     this.offCleanup = null;
+    this.offShift?.();
+    this.offShift = null;
   }
 }
 

@@ -27,6 +27,25 @@ export const ACFG = defineFeatureConfig('aircraft', {
     radius: 2.5,
     radiusPerMJ: 1.5,
   },
+  /** P07 Marigold airship (mode 'airship'). */
+  airship: {
+    mass: 22000,
+    thrustN: 24000,
+    topKmh: 120,
+    /** Ballast (Space) / vent (Ctrl) lift change at full input. */
+    ballastFrac: 0.06,
+    maxPitchDeg: 15,
+    yawRateDeg: 5,
+    /** Burn: the fire jumps to the next cell after spreadS (both ways), a cell's skin peels after peelS, its gas is
+     * gone burnGasS after ignition; a holed cell (0 HP) leaks out over leakS. */
+    spreadS: 0.75,
+    peelS: 1.2,
+    burnGasS: 3,
+    leakS: 8,
+    cellHp: 100,
+    /** D01 damage points of the falling frame per cell landing at 10 m/s (≤ × 2). */
+    crushDp: 450,
+  },
   thermals: {
     /** × every thermal's strength (2.5–4.5 m/s by day), ridge lift per m/s of wind blowing up the slope. */
     strength: 1,
