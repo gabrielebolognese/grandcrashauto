@@ -870,6 +870,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   when `god.power === 'stasis'`, touch context 💥 POP (priority 25). Fragment `public/endpoint/features/T2-N08.md`.
   Not done: meteors hold (F04), projectiles (X01) pass through, frozen bodies are not desaturated (only the inside grade).
 
+- **T2-N07 Wormhole gates** (feature `src/features/god-portals/`, name 'portals', ids ['T2-N07'], slot postVehicle order 8,
+  `ctx.features.portals: PortalsApi`; config `CONFIG.features.portals` = `PT`). `Rings.ts` (Ring / Pair data, disc normal =
+  local +Z, mapping = twin × R_y(π) × ring⁻¹, in-plane offsets × size ratio, heading ↔ yaw), `Portals.ts` (system: ≤ 3
+  pairs (phones 2), key rule A → B → the older one, `newPair`; one candidate table (Float64 handles + prev positions,
+  CAP 192) filled by 20 Hz cylinder `intersectionsWithShape` per ring + your body every step; crossing = segment p0→p1
+  through the disc inside r·open, or a HOLE (flat ring ≤ 4 m above ground) swallowing what rolls onto it, plus a
+  PREDICTIVE test p1 → p1 + v·dt so a hole on the ground / a ring on a wall carries things before the collider stops
+  them; exit pushed clear of the twin by 0.3 + 0.6·∛(m/400), ≥ 4 m/s out; 0.25 s cooldown; car / plane = their body,
+  other playables = `control.active.handoff / place`; far exit (> 600 m, < 150 m AGL) = G02 `teleportTo` with
+  `beforeReveal` re-placing exactly from the ring-relative state; other far bodies parked disabled at the exit
+  (≤ 16) until you get within 400 m; sky planes = Rapier body + their record's yaw / alt / interp (duck-typed
+  `skyTraffic.relocate?` first); meteors polled 10 Hz (`redirect?` else cancel + `meteors.drop` along the exit ray).
+  Guillotine (`shut`): plane joints within 4 m of the disc → `breakup.breakJoints`, pieces already through go out of
+  the twin; table bodies straddling → D01 impact (+ your car explodes) + fling; `damage.query` solids in the disc →
+  D03 owner `topple(dir, { segment at the cut })` / city `collapse topple` / D01 cut; sparks, hit-stop, director cut.
+  Infinite drop = pair with vertical anti-parallel normals, upper above lower, horizontal offset < r: × 1.08 per pass
+  (cap 250 m/s), `centre()` halves the in-plane offset / cuts sideways speed to 20 % each pass (keeps the column),
+  lens via **`CameraRig.extraFov`** (new public field, mine), speed-line quad, wind loop; tap 7 / 🚀 = `eject()` tilts
+  the upper ring to face the camera heading in 0.3 s. Save `portals` {pairs: ABSOLUTE [ax, y, az, q, r, open]},
+  restored at boot; bookmark part = `portal …` lines.) `RingMesh.ts` (torus InstancedMesh 7 = rings + ghost, crackle
+  arcs in the VS; disc InstancedMesh 6 = swirl / live view, chromatic crossing flash = 2 draws; speed quad only while
+  looping), `PortalView.ts` (postFx high, never phones: 256² HalfFloat RT, main camera carried through the pair,
+  oblique near plane on the exit disc, shadows not updated, discs hidden, ≤ 20 Hz in uiUpdate, perf id `portals.view`;
+  sampled in screen space by the disc shader), `Sound.ts`, `index.ts` (god items World → Portals, Codex, map action
+  `portal.here`, map links (new `registerMapLinks` in `ui/map/live.ts` + `MapRenderer.drawLinks`: dashed arcs), places
+  `portal.a` / `portal.b`, command `portal` (aliases portals, wormhole), agent state). Key Digit7 (`portals.place`),
+  wheel capture while 7 is down, pad POWER when `god.power === 'portals'`, touch context 🌀 Place B (20) / 🚀 EJECT (22).
+  **T2 hook in `core/Physics.ts`**: `BodyInterpolator.snap` (a Set of handles cleared each portals fixedUpdate): a
+  capture of a body in it snaps prev = curr (no streak between rings). Fragment `public/endpoint/features/T2-N07.md`.
+  Not done: a body half-through is not drawn at the twin (no clip / duplicate: fast things cross in a frame), C03 verlet
+  ragdolls / C05 animals don't cross (not Rapier bodies), F04 has no `redirect` (the relaunched rock is a new id), the
+  live view samples in screen space (low-res 256², fine at a distance).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

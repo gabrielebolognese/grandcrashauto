@@ -12,7 +12,7 @@ import type { NavPoi } from '../../nav/pois';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { ActionRow } from './ActionRow';
 import { runMapAction, type MapActionDef, type MapTarget, type MapTargetKind } from './actions';
-import { mapEvents, mapHooks, mapMarkers, type MapMarker, type MapMarkerKind } from './live';
+import { hasLinkProviders, mapEvents, mapHooks, mapMarkers, type MapMarker, type MapMarkerKind } from './live';
 import { LAYER_IDS, MAP_MAX_LEVEL, MapRenderer, mapLevel, type MapLayers } from './MapRenderer';
 import { lineLength, simplifyLine, type MapPickKind, type MapPickOptions, type MapPoint, type PickState } from './pick';
 import { searchMap, type SearchHit } from './search';
@@ -627,7 +627,7 @@ export class MapScreen {
       this.liveT = 1 / Math.max(1, (C.mapLayerHz ?? 10) * rate);
       const ev = mapEvents.tick(C.mapEventKeep ?? 45);
       this.ringsYoung = ev.young;
-      if ((this.ctx.missiles?.sky.length ?? 0) > 0 || ev.any || mapMarkers.providers().length || this.renderer.line || this.pick) this.dirty = true;
+      if ((this.ctx.missiles?.sky.length ?? 0) > 0 || ev.any || mapMarkers.providers().length || hasLinkProviders() || this.renderer.line || this.pick) this.dirty = true;
       if (mapEvents.version !== this.eventsVer) {
         this.eventsVer = mapEvents.version;
         this.dirty = true;

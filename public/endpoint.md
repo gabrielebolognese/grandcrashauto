@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 805 · 2026-12-17
+Endpoint version: 806 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10850,6 +10850,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v806 · 2026-12-17:** Open the map (N): every wormhole pair shows as two ring glyphs joined by a moving dashed arc (A orange, B teal). Long-press anywhere → 🌀 Portal here places rings from the map.
 
 - **v805 · 2026-12-17:** Press 7 to open portal ring A where you aim and 7 again for ring B: whatever goes in one comes out of the other at the same speed (Shift+7 = a hole in the ground, hold 7 = snap a ring shut and cut what is half through). Try 'portal drop' for the infinite drop, or ☰ GOD → World → Portals.
 

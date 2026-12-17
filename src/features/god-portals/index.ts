@@ -11,6 +11,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
+import { registerMapLinks, type MapLink } from '../../ui/map/live';
 import { PT } from './config';
 import { PLACE_ACTION, Portals, type PlaceOpts, type PlaceStyle, type PortalsApi } from './Portals';
 import type { Which } from './Rings';
@@ -183,6 +184,41 @@ registerPlace(() => {
     });
   }
   return out;
+});
+
+// the map: each pair = two ring glyphs joined by a dashed arc
+const CSS: readonly [string, string][] = [
+  ['#ff7a1a', '#1ad6c8'],
+  ['#ff4a5a', '#3aa8ff'],
+  ['#ffc23a', '#5affa0'],
+];
+const links: MapLink[] = [];
+registerMapLinks({
+  id: 'portals.pairs',
+  feature: NAME,
+  list: () => {
+    links.length = 0;
+    const s = sys;
+    if (!s) return links;
+    const rings = s.rings;
+    for (const a of rings) {
+      if (a.which !== 'a') continue;
+      const b = rings.find((r) => r.pair === a.pair && r.which === 'b');
+      const c = CSS[(a.pair - 1) % CSS.length];
+      if (!b) {
+        links.push({ ax: a.ax, az: a.az, bx: a.ax, bz: a.az, colorA: c[0], colorB: c[0], labelA: 'A', labelB: 'A', dimA: !a.open, dimB: !a.open });
+        continue;
+      }
+      links.push({ ax: a.ax, az: a.az, bx: b.ax, bz: b.az, colorA: c[0], colorB: c[1], labelA: 'A', labelB: 'B', dimA: !a.open, dimB: !b.open });
+    }
+    for (const b of rings) {
+      if (b.which === 'b' && !rings.some((r) => r.pair === b.pair && r.which === 'a')) {
+        const c = CSS[(b.pair - 1) % CSS.length];
+        links.push({ ax: b.ax, az: b.az, bx: b.ax, bz: b.az, colorA: c[1], colorB: c[1], labelA: 'B', labelB: 'B', dimA: !b.open, dimB: !b.open });
+      }
+    }
+    return links;
+  },
 });
 
 function groundAbs(ctx: GameContext, ax: number, az: number): number {

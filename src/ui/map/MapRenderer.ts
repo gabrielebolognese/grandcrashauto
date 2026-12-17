@@ -5,7 +5,7 @@ import type { NavPoi } from '../../nav/pois';
 import type { DistrictId, RoadKind } from '../../world/types';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { radiusAlong } from '../../terrain/gen/field';
-import { EVENT_STYLE, gatherMarkers, mapEvents, type MapEvent, type MapMarker } from './live';
+import { EVENT_STYLE, gatherLinks, gatherMarkers, mapEvents, type MapEvent, type MapLink, type MapMarker } from './live';
 import type { TileCache } from './TileCache';
 import { len2 } from '../../core/math';
 import { ISLE_BLOCK, ISLE_COLORS, islandBlock, islandPoi } from './islands';
@@ -114,6 +114,7 @@ export class MapRenderer {
   private markHits: { m: MapMarker; x: number; y: number }[] = [];
   private markHitN = 0;
   private markers: MapMarker[] = [];
+  private links: MapLink[] = [];
   private eventHits: { seq: number; x: number; y: number; r: number }[] = [];
   private eventHitN = 0;
   private eventList: MapEvent[] = [];
@@ -546,6 +547,58 @@ export class MapRenderer {
 
   // ─────────────────────────────── U02 slice C · sea layer (ships) ───────────────────────────────
   /** Ships (SH01) and other registered movers: hull glyphs along their heading with a wake, sized by length. */
+  /** T2-N07: portal pairs: a dashed arc bulging to one side + a ring glyph at each end. */
+  private drawLinks(): void {
+    const list = gatherLinks(this.ctx, this.links);
+    if (!list.length) return;
+    const g = this.g;
+    for (const l of list) {
+      const x0 = this.sx(l.ax), y0 = this.sy(l.az);
+      const x1 = this.sx(l.bx), y1 = this.sy(l.bz);
+      const dx = x1 - x0, dy = y1 - y0;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      g.save();
+      if (len > 6) {
+        const bulge = Math.min(160, len * 0.25);
+        const cx = (x0 + x1) / 2 - (dy / len) * bulge, cy = (y0 + y1) / 2 + (dx / len) * bulge;
+        const grad = g.createLinearGradient(x0, y0, x1, y1);
+        grad.addColorStop(0, l.colorA);
+        grad.addColorStop(1, l.colorB);
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.quadraticCurveTo(cx, cy, x1, y1);
+        g.setLineDash([7, 6]);
+        g.lineDashOffset = -this.t * 18;
+        g.strokeStyle = 'rgba(0,0,0,0.35)';
+        g.lineWidth = 5;
+        g.stroke();
+        g.strokeStyle = grad;
+        g.lineWidth = 2.5;
+        g.stroke();
+        g.setLineDash([]);
+      }
+      const end = (x: number, y: number, c: string, t: string | undefined, dim: boolean | undefined) => {
+        g.beginPath();
+        g.arc(x, y, 9, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(20,16,30,0.75)';
+        g.fill();
+        g.lineWidth = 3.5;
+        g.strokeStyle = dim ? '#7a7f8c' : c;
+        g.stroke();
+        if (t) {
+          g.fillStyle = '#fff';
+          g.font = '700 10px system-ui,sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(t, x, y + 0.5);
+        }
+      };
+      end(x0, y0, l.colorA, l.labelA, l.dimA);
+      end(x1, y1, l.colorB, l.labelB, l.dimB);
+      g.restore();
+    }
+  }
+
   private drawMarkers(): void {
     this.markHitN = 0;
     this.stats.ships = 0;
@@ -875,6 +928,7 @@ export class MapRenderer {
     this.drawRoute();
     if (this.layers.places) this.drawCrowds();
     this.drawEvents();
+    this.drawLinks();
     this.drawMarkers();
     this.drawIslands();
     this.drawPois();

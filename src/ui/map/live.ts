@@ -80,6 +80,58 @@ export function gatherMarkers(ctx: GameContext, out: MapMarker[], kind?: MapMark
   return out;
 }
 
+/** T2-N07: a link drawn on the map between two ABSOLUTE points (portal pairs): a dashed arc + an end glyph each side. */
+export interface MapLink {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  /** CSS colours of the two ends (the arc fades from one to the other). */
+  colorA: string;
+  colorB: string;
+  /** End glyph text ('A' / 'B'), optional. */
+  labelA?: string;
+  labelB?: string;
+  /** Greyed (a shut ring). */
+  dimA?: boolean;
+  dimB?: boolean;
+}
+
+export interface MapLinkProvider {
+  id: string;
+  feature: string;
+  /** Called ≤ 10 Hz while the map is open; may reuse its array / objects. */
+  list(ctx: GameContext): readonly MapLink[];
+}
+
+const linkProviders: MapLinkProvider[] = [];
+
+/** Register a link source (T2-N07 portal pairs). */
+export function registerMapLinks(p: MapLinkProvider): void {
+  if (!p || !p.id || typeof p.list !== 'function' || linkProviders.some((x) => x.id === p.id)) {
+    reportError(`[map] bad or duplicate map link provider "${p?.id}"`);
+    return;
+  }
+  linkProviders.push(p);
+}
+
+export function gatherLinks(ctx: GameContext, out: MapLink[]): MapLink[] {
+  out.length = 0;
+  for (const p of linkProviders) {
+    try {
+      const l = p.list(ctx);
+      for (let i = 0; i < l.length; i++) out.push(l[i]);
+    } catch (err) {
+      reportError(`[map] link provider "${p.id}" (${p.feature}) failed`, err);
+    }
+  }
+  return out;
+}
+
+export function hasLinkProviders(): boolean {
+  return linkProviders.length > 0;
+}
+
 export const mapMarkers = {
   get version(): number {
     return markerVersion;
