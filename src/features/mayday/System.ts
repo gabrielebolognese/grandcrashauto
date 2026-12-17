@@ -272,6 +272,14 @@ export class MaydaySystem implements FeatureSystem {
     if (this.keyUp) window.removeEventListener('keyup', this.keyUp, true);
     this.endRun(this.player, true);
     this.endRun(this.ai, true);
+    for (const r of this.parked) {
+      try {
+        this.ctx.skyTraffic?.control(r.skyId, null);
+      } catch {
+        /* gone */
+      }
+    }
+    this.parked.length = 0;
     const ps = this.ps;
     if (ps.exitHook) ps.exitHook = null;
     if (this.bk.slideHook) this.bk.slideHook = null;
@@ -714,8 +722,8 @@ export class MaydaySystem implements FeatureSystem {
     }
     if (water) {
       run.waterY = pos.y;
+      run.tracked.floating = true; // our float model (player) / the kinematic ditch (AI) carries the intact body
       if (!run.ai) {
-        run.tracked.floating = true; // our float model carries the intact body
         // the engines dig in and tear off in two walls of spray
         const mounts = run.visual.breakModes.engineMount;
         for (const e of run.visual.engines) {
@@ -1318,17 +1326,6 @@ export class MaydaySystem implements FeatureSystem {
       if (run.phase === 'ditched' && run.speed < 1) this.stopped(run);
     }
     this.afterStop(run, dt);
-    if (run.onWater && run.flood >= 1 && run.doneT > 3 && !run.ended) {
-      // sunk: out of the sky
-      try {
-        if (run.origOnCrash) p.tracked.onCrash = run.origOnCrash;
-        run.origOnCrash = null;
-        sky.control(run.skyId, null);
-        sky.remove(run.skyId);
-      } catch {
-        /* gone */
-      }
-    }
   }
 
   /** Counts, the news headline, the done event. */
@@ -1353,6 +1350,18 @@ export class MaydaySystem implements FeatureSystem {
     ctx.events.emit('mayday.done', { safe: run.safe, lost: run.lost, pax: P, site, ai: run.ai });
     run.phase = 'done';
     this.lastReport = text;
+    if (run.ai && run.onWater && run.sky && !run.sky.gone) {
+      // sunk: out of the sky
+      const sky = ctx.skyTraffic;
+      try {
+        if (run.origOnCrash) run.sky.tracked.onCrash = run.origOnCrash;
+        run.origOnCrash = null;
+        sky?.control(run.skyId, null);
+        sky?.remove(run.skyId);
+      } catch {
+        /* gone */
+      }
+    }
     this.endRun(run, false);
   }
 

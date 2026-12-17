@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1035 · 2026-12-17
+Endpoint version: 1036 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13624,6 +13624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1036 · 2026-12-17:** AI maydays that ditch now float and sink properly and stopped AI wrecks clear away once you leave; try `mayday ai`.
 
 - **v1035 · 2026-12-17:** A 3 km neon strip in the red desert (one guaranteed 12–28 km out): 8 collapsible casino towers, falling neon signs, a slot-machine skyscraper that spills 2,000 coins and a 9 m roulette ball that rolls down the strip into a dancing-water lake. Try: strip go roundabout; strip release · strip jackpot · strip implode crown (God ▸ World ▸ Destruction).
 

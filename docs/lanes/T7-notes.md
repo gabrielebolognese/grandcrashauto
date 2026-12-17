@@ -1240,6 +1240,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fuselage, the mouse metres-per-pixel feel, blob sizes, brass sizes, fall spiral numbers. Trains: `gyre lock nearest
     train` reads `features.rails.trains[].cars[0].pos` duck-typed (R03 has no public train list).
 
+- **T7-N05 MAYDAY** (feature `src/features/mayday/`, slot postVehicle order 14; `ctx.features.mayday` = MaydaySystem
+  (implements MaydayApi in `types.ts`); events `mayday.touchdown`, `mayday.done`). Never seen in a browser.
+  - Hooks (mine): `PlaneSystem.failures: PlaneFailures | null` (plane/types.ts: ctl, lag, yaw, slip, thrust, gearFreeFall,
+    gearS, drag; reset by every startFlight) applied in fixedUpdate (engine target/thrust × thrust, speedPush share ×
+    thrust, stick lag + controlScale × ctl / yaw, `slipTorque` PD on beta, extraCd += drag = the glide AP's spoilers, gear
+    speed = gearS); `toggleGear` with failures + gearLock = locked-up gear (G drops it, hydraulics: never back up);
+    classifyTouchdown: with failures, sink > 4 or crab > 25° (and < 8) → breakup.hardLanding (gear folds);
+    `PlaneSystem.exitHook` (F after the stop = evacuate). `Breakup.slideHook(plane)`: hardLanding reports
+    **'bellySlide'** (new CrashOutcome, add-only) with no fire / no crack; handleImpact turns a < 8 m/s, < 20° bank
+    groundCrash into the belly path; mayday airframes take half impact damage; ditching thresholds relaxed (×1.35 speed,
+    20° bank, 8 m/s).
+  - `Failures.ts` (engines = explodeEngine(i, true) on all; tail = fin hidden + showBreak caps + smoke trail, NOT a
+    breakup tail loss), `Sites.ts` (ABSOLUTE; highway graph straight runs ≤ 500 edges per refresh, city boulevards, water
+    along 12 bearings via terrain.waterAt, stadium/park/beach via commands.findTarget cached 12 s, airports.nearest
+    runway; feasibility = need (via FAF) / (h × ld × wind)), `Glide.ts` (toFix → orbit (too high) → final → flare;
+    "YOUR AIRCRAFT" at 150 m but flies on until pilotInput > 0.15), `Scar.ts` Ribbon = independent quads ring, 1 draw,
+    mesh-local verts (no shift handler), used for the scar (1 400 quads) and the green site ribbon, `Evac.ts` (8 slides
+    instanced + 4 rafts instanced, one avatar group sized by quality: 120 / 80 / 40), `Radio.ts` (captions + synth
+    crackle / chime / whoop / RAT whine), `Hud.ts` + `mayday.css`, `Cam.ts` LowCam override, `System.ts` (Run per
+    mayday: player + one AI; slideStep = μ governor + steering torque + meter; floatStep = 3 buoyancy stations as
+    impulses + water drag + flooding; slideFx per frame = sparks 30 Hz / scar / D01 sweep every 4 m (source
+    'plane.mayday' so P03 ignores it, skip kind 'plane') + traffic.blast/panic + ragdolls.throwAt + fuelFire trail).
+  - AI: `skyTraffic.pin` + `control` (kinematicStep glide; slide / ditch kinematic 0.25 m above the surface: no contact)
+    with `tracked.onCrash` swapped to a no-op while it slides (restored at the end / blast). Stopped AI planes without
+    a blast are held still and `sky.remove`d once the camera is 1.5 km away (`parked`).
+  - Radio key: ` is core's debug key (all modes) → capture-phase keydown while a mayday flies + registered `Home`;
+    pad SPECIAL3 (gear's core button, gated by `when`); phone r5 📻 RADIO, r3 🛟 EVACUATE (priority 2).
+  - Follow-ups / tune by eye: meter rates (meterLatG 60 / meterYaw 40), μ governor, float draft, slide sizes vs doors,
+    the spiral-down spoiler drag (0.05), AI glide speeds. PlaneRig treats 'bellySlide' as a 'wide' crash shot (our LowCam
+    overrides it at touchdown).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
