@@ -563,6 +563,9 @@ export class Stacks {
         this.slowCd = 8;
         this.ctx.game.slowMo(YARD.slowmo, YARD.slowmoS);
         this.ctx.cameraRig.shake(0.5, 0.6);
+        // the director films the canyon coming down (F03), the music hits
+        const f = this.ctx.vehicle.active ? this.ctx.vehicle.state.position : null;
+        if (f) this.ctx.events.emit('bigMoment', { position: _p.copy(f), score: Math.min(2, this.cascadeN / 12), kind: 'scrapyard.topple', radius: 30 });
       }
       if (this.cascadeT <= 0) this.cascadeN = 0;
     }

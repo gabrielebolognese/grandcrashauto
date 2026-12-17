@@ -131,7 +131,7 @@ export class Extras {
   /** A D01 hit landed in the yard: fire / blasts near the tyre mountain light it. */
   blast(s: Site, p: THREE.Vector3, r: number, kind: DamageKind): void {
     const L = s.layout;
-    if (!L || (kind !== 'explosion' && kind !== 'beam')) return;
+    if (!L || (kind !== 'explosion' && kind !== 'beam' && kind !== 'fire' && kind !== 'lava')) return;
     s.toWorld(L.tyres.u, L.tyres.h * 0.4, L.tyres.v, _p);
     if (_p.distanceTo(p) < L.tyres.r + r) this.ignite(s);
   }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 835 · 2026-12-17
+Endpoint version: 836 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11257,6 +11257,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v836 · 2026-12-17:** Big scrapyard moments (a canyon of car towers folding, the shredder blowing up) now get the director's cinematic shot; fire and lava hits light the tyre mountain too. Try: yard go city, then yard shred jam.
 
 - **v835 · 2026-12-17:** Notes update for the Clockwork plains (no gameplay change).
 

@@ -521,6 +521,7 @@ export class Shredder {
     for (let i = 4; i < 16; i++) s.part(i, 0, -50, 0, 0, 0, 0);
     this.rebuildColliders(s);
     if (s.dist < 160) ctx.game.slowMo(0.35, 1.4);
+    ctx.events.emit('bigMoment', { position: _p.clone(), score: 1.8, kind: 'scrapyard.shredder', radius: 24 });
     ctx.events.emit('scrapyard.shred', { site: s.id, position: _p, tons: 0, phase: 'explode' });
     ctx.events.emit('toast', { text: '💥 THE SHREDDER BLEW UP' });
   }

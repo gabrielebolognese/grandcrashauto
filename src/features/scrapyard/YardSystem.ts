@@ -81,13 +81,14 @@ export class YardSystem implements FeatureSystem, IScrapyards {
       ctx.events.on('damage.hit', ({ input }) => {
         if (input.source?.startsWith('scrapyard')) return;
         const k = input.kind;
-        if (k !== 'explosion' && k !== 'impact' && k !== 'crush' && k !== 'shake' && k !== 'beam') return;
-        if (input.radius < 1.5) return;
+        const fire = k === 'fire' || k === 'lava';
+        if (!fire && k !== 'explosion' && k !== 'impact' && k !== 'crush' && k !== 'shake' && k !== 'beam') return;
+        if (input.radius < 1.5 && !fire) return;
         for (const s of this.list) {
           if (!s.built) continue;
           const dx = input.position.x - s.position.x, dz = input.position.z - s.position.z;
           if (dx * dx + dz * dz > (s.radius + input.radius) ** 2) continue;
-          this.stacks.blast(s, input.position.x, input.position.y, input.position.z, input.radius, Math.min(30, input.impulse || 10));
+          if (!fire) this.stacks.blast(s, input.position.x, input.position.y, input.position.z, input.radius, Math.min(30, input.impulse || 10));
           this.extras.blast(s, input.position, input.radius, k);
         }
       }),
@@ -224,12 +225,12 @@ export class YardSystem implements FeatureSystem, IScrapyards {
   }
 
   /** Any highway / road sample inside the rectangle (ABSOLUTE centre, W × D, yaw)? */
-  private roadIn(ax: number, az: number, W: number, D: number, yaw: number): boolean {
+  private roadIn(ax: number, az: number, W: number, D: number, yaw: number, step = 9): boolean {
     const ctx = this.ctx;
     const o = ctx.origin.offset;
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (let u = -W / 2 - 6; u <= W / 2 + 6; u += 9) {
-      for (let v = -D / 2 - 6; v <= D / 2 + 6; v += 9) {
+    for (let u = -W / 2 - 6; u <= W / 2 + 6; u += step) {
+      for (let v = -D / 2 - 6; v <= D / 2 + 6; v += step) {
         const x = ax + u * c + v * s - o.x, z = az - u * s + v * c - o.z;
         try {
           if (ctx.world.isOnHighway?.(x, z)) return true;
@@ -295,7 +296,7 @@ export class YardSystem implements FeatureSystem, IScrapyards {
         }
         if (wet) continue;
         let score = max - min + Math.abs(t) * 2;
-        if (this.roadIn(x, z, 120, 80, yaw)) score += 50;
+        if ((!best || score < best.score) && this.roadIn(x, z, 120, 80, yaw, 13)) score += 50;
         if (!best || score < best.score) best = { x, z, yaw, score };
       }
     }

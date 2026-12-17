@@ -49,6 +49,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     the trolley (setNextKinematicTranslation), model.bottomY 0.1, spec.mass 80 t, visual.root = an off-scene Object3D.
     Keys M / V / T (pad SPECIAL1–3), Space/Ctrl winch too, Shift supermagnet; camera written in uiUpdate (after the
     rig). Magnet over a tower top (≤ 3 m) → `stacks.lift` (top slab loose → the magnet grabs it). Moving slots 16–25.
+  - Decisions: town yards are placed by my own `towns.loaded` listener (no T5 ask: a T5 `addSite` too would double
+    them); Spawn has "Car tower" (size 'tower' site) + "Scrapyard" (a town yard), not separate Crusher / Shredder;
+    pad SPECIAL1 at a box is impossible in car mode (fleet.special2 owns it; clashes ignore `when`) → INTERACT via
+    the carInteract chain; tyre fire = fx.fuelFire × 7 + fx.plume (D05 has no 'rubber' material); `bigMoment` on big
+    topples (cascade ≥ 9 slabs) and the shredder blast (F03 films them).
+  - NEVER SEEN IN A BROWSER: the one smoke run (`--scenario idle --seconds 40 --params "fleet=yard go city;…"`) booted
+    clean (no page errors, no overlay, 87 draws) but the boot command never fired (machine at 94 % CPU, 100 s load).
+    First live look: `yard go city; wait 3; gas 8; turbo 2` (canyon fold; tune `CONFIG.features.scrapyard` pushK /
+    dominoSpeed / margin), `yard crush` (the hood cam inside the press, the cube car's handling: wheelbase 0.9 m, may
+    flip: widen `hz` in CubeVisual), `yard shred jam` (bus 11 t + dumptruck 26 t), `yard crane` (magnet reach vs
+    tower tops, camera), `yard tyres` at night. Watch: the city survey spot (east of x 570: terrain / highway / beach
+    overlaps?), the pad skirt on slopes, town yard placement vs country roads, merge hitch of the city statics.
 - **T6-N02 Crash Lab** (slice 1) `src/features/crashlab/` (feature `crashlab`, slot postCamera order 8, `ctx.crashlab` /
   `ctx.features.crashlab` = ICrashLab (types.ts), events `crashlab.fire|impact|report`, config `CONFIG.features.crashlab`,
   command `lab …` (alias `crashlab`, LAB_DOC in CrashLab.ts), agent state `crashlab`, Codex T6-N02, place `crashlab`
