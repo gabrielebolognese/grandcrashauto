@@ -15,9 +15,10 @@ export const CFG = defineFeatureConfig('jungle', {
   falls: { view: 4500, viewGreat: 9500, max: 14, mistSmall: 18, mistGreat: 150 },
   /**
    * B06 temples (temple.ts): D03 hp per tier (× 2.5 for the plinth, the great temple's own), shell blocks popped per
-   * hit at most, the share of a tier's shell that must be blown out before it gives way, debris life (s).
+   * hit at most, the share of a tier's shell that must be blown out before it gives way, debris life (s), the impulse
+   * an impact / crush needs to pop blocks (a car at ~15 m/s).
    */
-  temple: { hp: 420, hpGreat: 950, popsPerHit: 14, giveWay: 0.33, debrisLife: 14 },
+  temple: { hp: 420, hpGreat: 950, popsPerHit: 14, giveWay: 0.33, debrisLife: 14, minImpact: 20000 },
   /**
    * B06 stone balls (balls.ts): radius (m), mass (kg), pooled bodies, release stagger (s), initial speed down the stairs
    * (m/s), the push that keeps them rolling while younger than pushS (to minSpeed m/s), crush damage + push impulse

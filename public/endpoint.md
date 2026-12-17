@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 936 · 2026-12-17
+Endpoint version: 937 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12354,6 +12354,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v937 · 2026-12-17:** Jungle temple blocks now pop only from real blasts, gunfire and hard crashes, never from falling debris, so a rocket salvo gives a clean blow-out instead of a chain reaction. Try: temple go, then temple blast.
 
 - **v936 · 2026-12-17:** With the sun behind you, real rainbows (and a faint second bow) now shimmer in the mist of every jungle waterfall; Thunder Falls is always 350 m+, the idol's stone balls roll 300 m+, and the jungle canopy is lighter on phones. Try: time 16:00; falls go. The parrot command is now canopyburst (alias parrots).
 

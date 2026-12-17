@@ -428,7 +428,9 @@ export class JungleTemple implements SiteStructure {
       this.hooks.onIdol(this);
     }
     const kind = input.kind;
-    if (kind === 'fire' || kind === 'flood' || kind === 'electric') return 0;
+    if (kind === 'fire' || kind === 'flood' || kind === 'electric' || kind === 'shake' || kind === 'lava') return 0;
+    // small knocks (debris landing, a slow bump) never pop blocks: no chain reaction of blocks popping blocks
+    if ((kind === 'impact' || kind === 'crush') && input.impulse < CFG.temple.minImpact) return 0;
     const bullet = kind === 'bullet';
     const r = bullet ? 2.2 : input.radius * (kind === 'explosion' ? 1.05 : 0.8) + t.b * 0.45;
     const maxPops = bullet ? (Math.random() < 0.3 ? 1 : 0) : Math.min(CFG.temple.popsPerHit, Math.max(2, Math.round(input.radius * 2.2)));
