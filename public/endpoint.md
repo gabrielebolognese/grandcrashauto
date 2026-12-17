@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 809 · 2026-12-17
+Endpoint version: 810 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10621,6 +10621,59 @@ features: `damageTally { total, delta, item }` once per frame while things are p
 Scene: `counter reset; counter on; counter receipt on; blast huge ahead 200; wait 6` (the digits spin past $1M with a
 fanfare and confetti, then the receipt slides in with its stamp; end the clip on the receipt).
 
+### Y14 · Sky shows (balloon fiestas & air shows)
+
+Two crowd-pleasers in the sky, both made to be crashed into.
+
+**Balloon fiestas.** A launch field of hot-air balloons (60 high / 40 medium / 24 low quality): striped, chevroned,
+checkered, spiralled, starred and sunburst envelopes in three colours (18 m Ø × 22 m), wicker baskets with a crew of
+three and a burner, plus one special shape per fiesta: **"Moo Moo" the 40 m cow**, **"Big Blue" the whale**, **the
+Teapot**, **the Hot Dog**.
+- **Dawn ascension**: envelopes lie flat on the meadow, the fan puffs them up on their side, the burner stands them up
+  (≈ 40 s), then they lift off in **waves of 10 every 20 s** (the special in the second wave), climb at ≤ 3 m/s to their
+  own altitude band (200–1,500 m) and drift with the wind, faster and **turned 35° per 1000 m**: the higher waves go a
+  different way. After 15 min they land, deflate and relaunch. Burners roar in pulses while they climb.
+- **Night glow**: the field stands tethered and glows like lanterns, every burner pulsing together every 1.2 s, with a
+  ripple of light running across the field every 11 s. The fixed site starts in glow mode at night.
+- **Crash into them**: an envelope pierced by a plane deflates over 4–8 s into a fluttering streamer and falls at
+  ≈ 12 m/s in a burst of fabric shreds; hit near the burner (the lower half) it **catches fire**, burns bottom-up in 3 s
+  and falls as a fireball trailing smoke; the propane tanks explode mid-air 40 % of the time, otherwise on the ground.
+  **Fire jumps** to every envelope within 25 m after 2–4 s (light one in the glow field and watch it spread).
+  An envelope over an engine intake = **BALLOON INGESTED**: that engine explodes (yours: `engineExplode`; sky planes:
+  engine fire / torn off). A basket hit faster than 50 m/s tears the wing tip off. The crew jump / are thrown out
+  (ragdolls). Three envelopes hit within 0.6 s = a beat of slow motion (once per 20 s). Wreck pieces, sky planes,
+  formations and the hero all tear envelopes too. Hits are analytic (no physics bodies, ≤ 0.1 ms per step).
+- **Where**: the fixed site **"Sunrise Balloon Fiesta"** (farmland 2 km north of the city; Teleport list) runs whenever
+  you are within 18 km; spawn more anywhere (at most 3 fiestas). Reset (R) puts every fiesta back to the start of its
+  schedule.
+
+**Controls.** PC / pad / phone: Tab / GOD → Chaos → **Sky show** (fiesta at the crosshair, mass ascension, night glow,
+light the nearest balloon, Giant's Fiesta) · Spawn → Sky show → *Balloon fiesta* / *Night glow field* · Teleport →
+*Sunrise Balloon Fiesta*.
+
+Command `fiesta` (alias `skyballoons`); the farmland's `balloons` / `balloon` hand these same words over (`balloons
+ascend`, `balloons glow`, `balloons fiesta`, `balloon fire nearest` work), while `balloons [n|pop|clear]` stays the
+farmland balloon morning.
+
+| command | what it does |
+|---|---|
+| `fiesta here` | a fiesta at the crosshair (`me`, `at x z`, a place name work too) |
+| `fiesta site` | the fixed site's status (or `fiesta site glow` / `ascend` to switch it) |
+| `fiesta at 1200 -3000 count 30 special whale glow` | 30 balloons + Big Blue, as a night glow field |
+| `fiesta here giant count 24` | Giant's Fiesta: envelopes ×3, all four specials |
+| `fiesta here neon glow` | a synth-pink neon night fiesta |
+| `fiesta ascend` | the nearest fiesta: inflated in ≈ 12 s, waves lift off from 15 s |
+| `fiesta glow` | the nearest fiesta becomes a tethered night glow field |
+| `fiesta fire nearest` / `fiesta tear nearest` | light / tear the balloon nearest to you |
+| `fiesta log` · `fiesta clear` | status of every fiesta (airborne, drift headings, burning…) · pack the spawned ones away |
+
+State: `gca.json().features.skyshow` = { fiestas: [{ name, n, mode, t, airborne, waves, headings, burning, pierced,
+wrecks, hits, fires }], pierced, burned, ingested, tanks }. Event `balloonHit { position, kind: pierce | fire | ingest }`.
+
+**Filmable scenes.**
+- *Dawn fiesta*: `dawn; weather clear; teleport fiesta; fiesta ascend; wait 70; fly jumbo target fiesta from e agl 300 in 18; cam chase`
+- *Firestorm*: `night; teleport fiesta; fiesta glow; wait 3; fiesta fire nearest; wait 30`
+
 ### Z00 · Plug-in infrastructure (the registry)
 
 What it is: the plumbing every part-4 feature plugs into. Each new vehicle, character, weapon, place or disaster
@@ -10850,6 +10903,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v810 · 2026-12-17:** Sixty hot-air balloons (plus a 40 m cow) inflate and lift off in waves at the new Sunrise Balloon Fiesta north of the city, or glow as a night lantern field; fly through them to tear or ignite them (fire jumps between envelopes, engines ingest them). Tab → Teleport → Sunrise Balloon Fiesta, Tab → Chaos → Sky show, or fiesta here / fiesta ascend / fiesta fire nearest.
 
 - **v809 · 2026-12-17:** Crash Lab tests now keep their aftermath when the payload blows up (a fresh car waits on the sled), lab go travels with the proper teleport fade, the stand ducks and cheers after every hit, and the card shows your lab records. Try: lab go; lab speed mach; lab fire.
 

@@ -204,10 +204,12 @@ const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.r
 
 registerAgentCommand(
   'balloons',
-  (args) => {
+  (args, _raw, ctx) => {
+    const sub = args[0] ?? '';
+    // T7 hook (Y14): the fiesta words go to the sky-show fiestas (`fiesta …`): balloons ascend | glow | here | fiesta | log, balloon fire nearest
+    if (/^(ascend|launch|glow|night|here|me|at|fiesta|site|sunrise|fire|ignite|burn|tear|log|status|giant|special|count|neon|violet)$/.test(sub.toLowerCase()) && ctx.commands.has('fiesta')) return ctx.commands.exec(`fiesta ${args.join(' ')}`);
     const B = sys?.balloons;
     if (!B) return 'error: the farmland module is not running';
-    const sub = args[0] ?? '';
     if (sub === 'pop') {
       const n = B.popAll();
       return n ? `🎈 popped ${n} balloon${n > 1 ? 's' : ''}: burning envelopes and tumbling baskets coming down` : 'error: no balloons in the sky (balloons spawns them)';
