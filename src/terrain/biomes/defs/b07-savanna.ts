@@ -397,6 +397,32 @@ function fuelTankParts(): ModelPart[] {
   ];
 }
 
+/** Escarpment viewpoint: a thatched deck on stilts with railings, stairs and a pair of coin binoculars. */
+function viewDeckParts(): ModelPart[] {
+  const parts: ModelPart[] = [];
+  for (let k = 0; k < 4; k++) {
+    const sx = k & 1 ? 2.6 : -2.6;
+    const sz = k & 2 ? 2.6 : -2.6;
+    parts.push({ prim: 'cyl', size: [0.18, 0.22, 7.4], at: [sx, 0, sz], color: 0x6a5038, seg: 5 });
+  }
+  parts.push({ prim: 'box', size: [6.4, 0.3, 6.4], at: [0, 3.6, 0], color: 0x8a6a48 });
+  for (const [x, z, w, d] of [[0, 3.1, 6.4, 0.1], [0, -3.1, 6.4, 0.1], [3.1, 0, 0.1, 6.4]] as [number, number, number, number][]) {
+    parts.push({ prim: 'box', size: [w, 0.12, d], at: [x, 4.7, z], color: 0x5a4632, minor: true });
+  }
+  // stairs up the open side, the thatched shade roof, the binoculars
+  parts.push({ prim: 'box', size: [1.2, 0.25, 5.2], at: [-4.3, 1.8, 0], rot: [0, 0, 0.62], color: 0x7a5a3e });
+  parts.push({ prim: 'cone', size: [4.9, 2.4], at: [0, 7.3, 0], color: PAL.thatch, seg: 8 });
+  parts.push({ prim: 'cyl', size: [0.08, 0.08, 1.1], at: [1.8, 3.75, 1.8], color: 0x3a3a3a, seg: 4, minor: true });
+  parts.push({ prim: 'box', size: [0.5, 0.25, 0.35], at: [1.8, 5, 1.8], color: 0x2e5a3a, minor: true });
+  return parts;
+}
+
+/** The rim of the escarpment's high side (50–130 m back from the edge, the full 300 m up): viewpoint decks. */
+const rimAccept = (g: GenSample, _h: number) => {
+  const step = escarpmentAt(g.ax, g.az, g.seed, g.n);
+  return step > 150 && ESC.v > SAVANNA.esc.half * 1.05 && ESC.v < SAVANNA.esc.half * 2.4;
+};
+
 // ─────────────────────────────── herd zones (pure, for C05 / the live module) ───────────────────────────────
 
 export interface HerdZone {
@@ -475,6 +501,8 @@ export default defineBiome({
     waterTower: { mat: 'solid', height: 25, breaks: 'topple', collider: 'trunk', tough: 2.2, parts: waterTowerParts() },
     ranger: { mat: 'solid', height: 4, breaks: 'squash', collider: 'box', tough: 2, parts: rangerParts() },
     fuelTank: { mat: 'solid', height: 2.6, breaks: 'shatter', collider: 'box', tough: 1.2, ignite: 20, parts: fuelTankParts() },
+    // the escarpment viewpoint deck (thatch burns)
+    viewDeck: { mat: 'solid', height: 9.7, breaks: 'burn', collider: 'box', tough: 1.5, ignite: 30, parts: viewDeckParts() },
   },
   scatter: [
     // 0 · acacias: loose groves and lone umbrella trees against the sky (coarse, 3 LODs)
@@ -513,6 +541,8 @@ export default defineBiome({
     },
     // ranger station: office, the 25 m water tower, a fuel tank
     { id: 'ranger', chance: 0.004, footprint: 16, flatTol: 2.5, accept: rangerAccept, parts: [{ model: 'ranger', at: [0, 0] }, { model: 'waterTower', at: [9, -4] }, { model: 'fuelTank', at: [-8, 3], yaw: 0.3 }] },
+    // escarpment viewpoints along the rim (~3–4 per escarpment): a deck on stilts over the 300 m drop
+    { id: 'viewpoint', chance: 0.05, footprint: 9, flatTol: 3, accept: rimAccept, parts: [{ model: 'viewDeck', at: [0, 0] }, { model: 'thorn', at: [7, -5], scale: 0.9 }, { model: 'thorn', at: [-6, 6], scale: 1.1 }] },
   ],
   // W05 (+ BIOME_LANDMARKS: rock arch, water tower, radio mast): the Great Baobab (48 m bottle tree, fells) and the
   // termite cathedral (130 m red chimney, shatters). Lion Rock is terrain (lionRockAt) + the live module's boulder.
@@ -525,6 +555,7 @@ export default defineBiome({
     { id: 'savanna.lodge', family: 'B07', note: 'safari lodge cluster (thatched hall + deck on stilts + 8 huts): thatch burns' },
     { id: 'savanna.ranger', family: 'B07', note: 'ranger station with a 25 m water tower (topples) + fuel tank' },
     { id: 'savanna.ford', family: 'B07', note: 'the river ford of the great crossing: src/features/biome-savanna (found along the W01 rivers)' },
+    { id: 'savanna.viewpoint', family: 'B07', note: 'escarpment viewpoint decks on the rim (cluster viewpoint, rimAccept)' },
     { id: 'savanna.kopje', family: 'B07', note: 'granite kopjes per 1225 m cell (kopjeAt); escarpment per 20 km cell (escarpmentAt)' },
   ],
   // R02 (T5): red dirt tracks with a grass median strip, corrugations, cattle grids, one faded paved highway

@@ -1005,13 +1005,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   The task's one smoke (bm: spawn bus, sizeray grow / set / shrink): booted to driving, screenshots timed out (machine
   77 % CPU): the scenario itself is unverified in a browser. It caught the `resize` alias clash.
 
-- **B07 savanna** (moved from T3, landed v916): def `src/terrain/biomes/defs/b07-savanna.ts` (pure `kopjeAt`,
-  `escarpmentAt`, `lionRockAt` / `lionRockCell` (per 24 km cell), `savannaPlain`, `herdZonesInRect`), builders
-  `acacia`, `baobab`, `termite`, `lodge`. Live `src/features/biome-savanna/` (feature `savanna`): `dustdevil.ts` (≤ 6,
-  1 InstancedMesh, lift field on bodies within 25 m + C05 `vortex`), the crossing (C05 `addHerd` with `path`, ford =
-  background spiral search for a savanna river centreline, else a waterhole), Lion Rock = Y03 `features.boulder.spawn`
-  on the dome's shoulder, released by any `damage.hit` near it. Commands savanna / crossing / dustdevil / lionrock,
+- **B07 savanna** (moved from T3, landed v916; task proper v979+): def `src/terrain/biomes/defs/b07-savanna.ts` (pure
+  `kopjeAt`, `escarpmentAt`, `lionRockAt` / `lionRockCell` (per 24 km cell), `savannaPlain`, `herdZonesInRect` (zones
+  carry `path` = centre → bend → waterhole, ABSOLUTE)), builders `acacia`, `baobab`, `termite`, `lodge`; cluster
+  `viewpoint` (thatched deck on stilts, `rimAccept` = escarpment high side 1.05–2.4 × half behind the edge, chance 0.05
+  per chunk). Landmarks (W05, APPENDED to LANDMARK_TYPES after balancedRock, T2 hook in T3's sites files): `greatBaobab`
+  (48 m, fells, models.ts `greatBaobab()`) + `termiteCathedral` (130 m, shatters, pad 60); savanna name set in
+  `BIOME_NAMES`. Live `src/features/biome-savanna/` (feature `savanna`): `dustdevil.ts` (≤ 6, ONE InstancedMesh: tube +
+  skirt + 56 debris tetrahedra animated in the vertex shader (`aDeb`, metre-sized: divided by the instance scale), lift
+  field on bodies within 25 m + C05 `vortex`, `playerIn` flag), `sound.ts` (DevilSound: looped pink noise → lowpass
+  rumble + LFO band-pass whoosh, panned by the camera right vector in uiUpdate; `gust()` on the car-grab rising edge +
+  shake + vibrate + bigMoment 'savanna.devil'), the crossing (C05 `addHerd` with `path`, ford = background spiral
+  search for a savanna river centreline, else a waterhole; column-at-ford poll 4 Hz (C05 `herds()` allocates), sweep =
+  Rapier ball query of every dynamic body ≤ 40 t in the ford), waterhole gatherings (every 3 s: nearest herd zone ≤
+  2.6 km, waterhole snapped to a real `lakesInRect` shore ≤ 1.5 km, a drinking herd + an arriving column, quality caps
+  50/130/220, ≤ 2 live, wiped-out zones `spent` until you leave), herds stampede from D05 `wildfire.cluster` ≤ 3 km,
+  Lion Rock = Y03 `features.boulder.spawn` on the dome's shoulder, released by any `damage.hit` near it. Commands
+  savanna (status / go / ford / waterhole / escarpment / zones / herds / clear) / crossing / dustdevil / lionrock,
   places, target words ford / lion rock / waterhole. D05 hook: savanna grass fuel 1.2 (wildfire/fuel.ts).
+  Not done (spec optional / other lanes): F07 tornado look for the devils, S02 bush airstrip by biome (S02 picks kinds
+  by climate), scenario script (user rule: no scenario scripts).
 - **B12 mushrooms** (moved from T3, landed v922): def `b12-mushrooms.ts` (ground style `mycelium` = GROUND_STYLES[12],
   shader branch `st == 12` in terrain/material.ts), builders `parasol` (small), `bellcap`, `shelf`, `puffball`;
   giant model `bellcluster` (registerGiantModel in the def) + rules `BELL_RULE`, `ELDER_RULE` (parasol × 1.7 = 450 m)
@@ -1180,8 +1193,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
-- B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. B07: dust devil
-  sound, Great Baobab / termite cathedral landmark types (W05 append-only list). G10: hail windows ray only hits
+- B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. G10: hail windows ray only hits
   colliders tagged 'building'; eclipse streetlight flicker (needs a uNight term in env) not done; Agent.ts help line
   (T1) still lists the old weather kinds.
 - **N10-b (landed)**: owners plugged in: T5 `src/features/traffic/scalable.ts` (R04 cars, kinematic keeps its lane) and

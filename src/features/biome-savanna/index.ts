@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { G, RAPIER, groups } from '../../core/Physics';
 import { len2 } from '../../core/math';
 import { reportError } from '../../core/debugOverlay';
 import { warmMaterials } from '../../core/warm';
@@ -37,6 +38,9 @@ const _p = new THREE.Vector3();
 const _imp = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _c = new THREE.Vector3();
+const _qp = new RAPIER.Vector3(0, 0, 0);
+const _qr = new RAPIER.Quaternion(0, 0, 0, 1);
+const SWEEP_GROUPS = groups(G.ALL, G.PROP | G.PARKED | G.PLAYER | G.DEBRIS);
 const ZONES: HerdZone[] = [];
 let savIdx = -2;
 
@@ -634,6 +638,7 @@ class Savanna implements FeatureSystem {
     const A = this.ctx.features.animals;
     for (const id of c.ids) A?.removeHerd?.(id);
     this.crossing = null;
+    this.atFord = false;
   }
 
   private crossingTick(dt: number): void {
@@ -643,26 +648,61 @@ class Savanna implements FeatureSystem {
     const A = this.ctx.features.animals;
     let alive = 0;
     for (const id of c.ids) alive += A?.herdCount?.(id) ?? 0;
-    if (!alive || c.t > CFG.crossing.approach / 2.5 + CFG.crossing.exit / 2.5 + CFG.crossing.keepS) this.endCrossing();
-  }
-
-  /** The column sweeps whatever stands in the ford (cars, debris) downstream with it. */
-  private sweep(dt: number): void {
-    const c = this.crossing;
-    const A = this.ctx.features.animals;
-    if (!c || !A?.herds) return;
+    if (!alive || c.t > CFG.crossing.approach / 2.5 + CFG.crossing.exit / 2.5 + CFG.crossing.keepS) {
+      this.endCrossing();
+      return;
+    }
+    // is the column in the ford? (4 Hz: herds() builds a fresh list)
+    this.atFordT -= dt;
+    if (this.atFordT > 0 || !A?.herds) return;
+    this.atFordT = 0.25;
     const F = c.ford;
-    const o = this.ctx.origin.offset;
     let close = false;
     for (const h of A.herds()) if (h.owner === 'savanna.crossing' && len2(h.ax - F.x, h.az - F.z) < 90) close = true;
-    if (!close) return;
-    const ch = this.ctx.vehicle.chassis;
-    if (!ch || !ch.isDynamic()) return;
-    const t = ch.translation(_t);
-    if (len2(t.x + o.x - F.x, t.z + o.z - F.z) > CFG.crossing.sweepR) return;
-    const m = ch.mass();
-    _imp.set(F.dx * CFG.crossing.sweep * m * dt, 0.4 * m * dt, F.dz * CFG.crossing.sweep * m * dt);
-    ch.applyImpulse(_imp, true);
+    this.atFord = close;
+  }
+
+  private atFord = false;
+  private atFordT = 0;
+  private sweepBall: InstanceType<typeof RAPIER.Ball> | null = null;
+  private readonly sweepHits: number[] = [];
+  private readonly sweepVisit = (col: { parent(): { handle: number; isDynamic(): boolean } | null }): boolean => {
+    const b = col.parent();
+    if (b && b.isDynamic() && this.sweepHits.length < 16 && !this.sweepHits.includes(b.handle)) this.sweepHits.push(b.handle);
+    return true;
+  };
+
+  /** While the column wades through, whatever stands in the ford (your car, parked cars, wrecks, debris) is swept along. */
+  private sweep(dt: number): void {
+    const c = this.crossing;
+    if (!c || !this.atFord) return;
+    const ctx = this.ctx;
+    const F = c.ford;
+    const o = ctx.origin.offset;
+    const lx = F.x - o.x, lz = F.z - o.z;
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    if (len2(f.x - lx, f.z - lz) > 800) return;
+    const R = CFG.crossing.sweepR;
+    if (!this.sweepBall) this.sweepBall = new RAPIER.Ball(R);
+    ctx.physicsBudget?.thawNear?.(lx, F.y + 2, lz, R);
+    this.sweepHits.length = 0;
+    _qp.x = lx;
+    _qp.y = F.y + 2;
+    _qp.z = lz;
+    try {
+      ctx.physics.world.intersectionsWithShape(_qp, _qr, this.sweepBall, this.sweepVisit, undefined, SWEEP_GROUPS);
+    } catch (err) {
+      reportError('[savanna] ford sweep query failed', err);
+      return;
+    }
+    for (const h of this.sweepHits) {
+      const b = ctx.physics.world.getRigidBody(h);
+      if (!b || !b.isDynamic()) continue;
+      const m = b.mass();
+      if (!(m > 0) || m > 40000) continue;
+      _imp.set(F.dx * CFG.crossing.sweep * m * dt, 0.4 * m * dt, F.dz * CFG.crossing.sweep * m * dt);
+      b.applyImpulse(_imp, true);
+    }
   }
 
   // ─────────────────────────────── Lion Rock ───────────────────────────────

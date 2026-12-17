@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 979 · 2026-12-17
+Endpoint version: 980 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1093,7 +1093,7 @@ along the rivers and round the muddy **waterholes**, bare red-earth patches and 
 acacias** stand alone or in loose groves (weaver nests under the limbs), fat **bottle-trunked baobabs** mark the rises,
 **red termite chimneys 3–12 m** (ram or blast one: a red dust burst), thorn bushes, bleached bones in the grass, granite
 **kopjes** (piles of 3–9 rounded boulders 6–20 m) scattered across the plain, and the **escarpment**: a 300 m wall
-running for 14 km across the horizon. **Safari lodges** (a thatched hall, a viewing deck on stilts, 8 thatched huts:
+running for 14 km across the horizon, with thatched **viewpoint decks** on stilts along its rim (they burn). **Safari lodges** (a thatched hall, a viewing deck on stilts, 8 thatched huts:
 the thatch burns) and **ranger stations** with a 25 m water tower (it topples). Wild herds of striders, leapers and oxen
 graze everywhere (C05), and the herd zones **gather at the waterholes**: near a zone one herd stands drinking on the
 muddy shore while a second column walks in along the zone's migration path (up to 220 animals on high). Landmarks
@@ -1110,7 +1110,8 @@ star-filled nights, drifting dust motes. Dry grass burns fast: a blast at sunset
 - **Grass fire walls**: a blast in the dry grass starts a fire line that races downwind; near the savanna every herd
   within reach of a burning cluster stampedes away from it.
 - **The great crossing**: every 10 game minutes near the ford, 300–500 animals walk to the river ford (a waterhole if
-  no river is near) in a long column and cross it; a car parked in the ford gets swept along; bomb the bank and the
+  no river is near) in a long column and cross it; anything standing in the ford while the column wades through (your
+car, parked cars, wrecks, crates) gets swept along; bomb the bank and the
   column splits into stampedes.
 - **Lion Rock**: a 140 m granite kopje with a 40 m boulder balanced on its shoulder (Y03). Hit it with anything (gun,
   missile, a car at speed) and it rolls off across the plain, flattening everything (`lionrock release`).
@@ -12778,6 +12779,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v980 · 2026-12-17:** Thatched viewpoint decks now stand on the savanna escarpment's rim over the 300 m drop ('savanna escarpment'), and the great crossing sweeps away anything parked in the ford, not only your car ('crossing').
 
 - **v979 · 2026-12-17:** The savanna now has herds gathering at its waterholes (God menu → World → Savanna → Herds at the waterhole, or 'savanna herds'), a 48 m Great Baobab and a 130 m Termite Cathedral to topple, dust devils you can hear coming with grass and red dust spiralling inside, and herds that flee grass fires.
 
