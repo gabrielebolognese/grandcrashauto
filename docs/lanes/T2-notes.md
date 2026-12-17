@@ -823,6 +823,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ≈ 1.5–1.9 km, ring 3): fixed in `resolvePlace` (START_CITY_WORDS city / town / the city / start city … →
   `city.downtown`, after the exact-id match). Seen in the run: overlay "[highways] network worker stopped answering"
   (T-highway owner; machine saturated) and the car HUD (speedo / EXPLODE) stays up in godhand mode.
+- **T2-N09 God strings** (feature `src/features/god-strings/`, name 'strings', ids ['T2-N09'], slot postVehicle,
+  `ctx.features.strings: StringsApi`; config `CONFIG.features.strings` = `STR`). `Strings.ts` (system): rope = Rapier
+  `JointData.rope(L)`, steel = rope + own push below 0.98 L, bungee = own spring (μω², ω 2.5) + rope at 3 L. Own
+  forces in fixedUpdate (pre-step axis velocities stored), load in postStep = joint Δv along the axis × mass / dt (taut
+  only, gravity removed), leaky over `shockTau` 0.5 s, snap after 3 steps over strength. World ends = one Fixed anchor
+  body per end (no colliders; core shifts it), world↔world = clothesline (no joint, capsule `intersectionsWithShape`
+  per step with a bound callback). Tower pull: N·s of horizontal load → D03 owner `topple(dir)` / `collapse topple <lot>
+  set <set> dir DEG` (exec) / D01 blast at the base. Sky planes on a string: `skyTraffic.control(id, skyCtrl)` = they
+  fly through physics (thrust to cruise, lift, nose on velocity); stall / low = `markHit`. `Ends.ts`: End class
+  (body + local / sky / me / world ABSOLUTE), `pickAhead` (camera ray 800 m excl. you, sky cone 6 km, terrain march,
+  else you), `playerBody` (car chassis / planes.currentTracked.body / weapons host excludeBody), `nearestBodies`
+  (growing ball radii, mass windows), `pointEnd` (aimAt top / roof ray / 1.2 m). `Ribbon.ts` 1 mesh for all cables +
+  strands (fixed 17-point slots, camera-facing, min px width) + 1 instanced ring mesh; `Strands.ts` verlet loose ends
+  (clothesline halves sweep D01 impacts 0.6 s); `Sound.ts` (click / zip / crack / twang + creak and can loops).
+  Teleport rule: an end jumping > 60 m in one step = quiet snap (reset, Become far, respawned body); `carReset` snaps
+  'me' strings; `controlChanged` / `modeChanged` rebind 'me' ends within 60 m. Keys: Digit9 (`strings.tie`, raw
+  Shift / Alt modifiers, hold = cut, wheel capture listener while 9 is down). **POWER chord (shared, mine)**: pad View+RB
+  = `PAD.POWER` 105 (padMap + Input hooks, `L.FIRE` now ignores RB while it forms the chord), action `god.power`
+  registered ONCE by GodMenu; `GodApi.power` / `usePower(id)`: N07 / N08 read `held('god.power')` only while
+  `god.power === '<theirs>'` (strings also takes it while power is null). God items World → Strings, Codex T2-N09,
+  map line action `strings.line`, command `string` (alias strings, tie), fragment `public/endpoint/features/T2-N09.md`.
+  Not done / follow-ups: cows (C05 animals are not Rapier bodies), C03 verlet ragdolls on clotheslines (only Rapier
+  bodies), long clotheslines not streamed through `colliders.addStatic` (a per-step shape query instead: no collider),
+  fast jets (> 4 m per step) can tunnel a 1.4 m clothesline, POWER pad flow untested on hardware (build-don't-test).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

@@ -27,6 +27,7 @@ import type { PadButton } from './Input';
  * | MAP · SLOWMO · DIRECTOR · CODEX | View held + D-pad ↑ · ← · → · ↓                                         |
  * | BECOME · AGAIN | View held + Y · View held + X: Become quick list (G03) · spawn the last item again (G04) |
  * | REWIND   | View held + LB (held) | run the world backwards (T2-N05)                                                |
+ * | POWER    | View held + RB | the last used god power: tap / hold (T2-N09 strings, T2-N07 portals…)                  |
  * | PAUSE    | Menu         | pause                                                                                          |
  * Sticks: left = steer / pitch-roll / move; right = camera (car: pushed fully back = look back; planes: X = rudder).
  */
@@ -55,6 +56,7 @@ export const PAD: Record<PadButton, number> = {
   AGAIN: 102, // View held + X
   PAUSE: 9, // Menu
   REWIND: 104, // T2 hook (T2-N05): View held + LB = rewind (held)
+  POWER: 105, // T2 hook (T2-N09): View held + RB = the last used god power (strings, portals, …)
 };
 
 /** Every logical button (fixed order: Input keeps per-button state in arrays indexed by it). */
@@ -65,7 +67,7 @@ export const PAD_CHORD_HOLD = 8;
 /** View released within this many ms with no chord = GOD (also the long-press of the WEAPON chip). */
 export const PAD_TAP_MS = 450;
 /** Buttons that form a chord with View held. */
-export const PAD_CHORD_PARTNERS: readonly number[] = [12, 13, 14, 15, 3, 2, 4]; // T2 hook (T2-N05): + LB (REWIND)
+export const PAD_CHORD_PARTNERS: readonly number[] = [12, 13, 14, 15, 3, 2, 4, 5]; // T2 hook (T2-N05): + LB (REWIND); T2 hook (T2-N09): + RB (POWER)
 /** Right stick pushed back this far (after the deadzone) = car look back. */
 export const PAD_LOOK_BACK = 0.8;
 /** Analog trigger value that counts as "pressed" for UP / DOWN bound to a press action. */

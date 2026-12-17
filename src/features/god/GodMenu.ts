@@ -44,7 +44,17 @@ export interface GodApi {
    * icon / tab), then the menu closes. Closing without a pick calls cb(null).
    */
   pick?(cb: (c: { command: string; name: string; icon: string; tab: string } | null) => void, tab?: TabId): string;
+  /**
+   * T2-N09 · the pad POWER chord (View + RB, action `god.power`, registered here once) belongs to the god power used
+   * last: every power feature calls `usePower('<feature>')` when it is used (key, menu card, command) and reads the
+   * chord only while `power === '<feature>'` (null = nobody yet: the first registered power may take it).
+   */
+  readonly power: string | null;
+  usePower(id: string): void;
 }
+
+/** T2-N09 · the shared pad chord of the T2 god powers (strings, portals, stasis…). */
+export const POWER_ACTION = 'god.power';
 
 /**
  * G01 · God menu controller: Tab / pad View tap / ☰ toggles it in the driving state. Opening holds the world at
@@ -87,6 +97,7 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     const last = this.store.data.lastTab;
     this.tab = isTab(last) ? last : 'teleport';
     ctx.input.registerAction(ACTION, { label: 'God menu', keys: ['Tab'], pad: ['GOD'], touch: 'god', modes: 'all', ui: true });
+    ctx.input.registerAction(POWER_ACTION, { label: 'God power (the one used last): tap / hold', pad: ['POWER'], modes: 'all', kind: 'hold' });
     // tap = the menu (on release), long-press 450 ms = G03's Become quick list (a fan of 8 big tiles on the right)
     ctx.ui.addButton({ id: ACTION, slot: 'god', icon: '☰', label: 'GOD', modes: 'all', action: ACTION, onLongPress: () => void ctx.features.become?.quick(true, true), longPressMs: 450 });
   }
@@ -107,6 +118,12 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
   }
 
   // ─────────────────────────────── GodApi ───────────────────────────────
+  power: string | null = null;
+
+  usePower(id: string): void {
+    this.power = id;
+  }
+
   get isOpen(): boolean {
     return this.openFlag;
   }
