@@ -945,6 +945,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   → Camera, Codex T2-N12, fragment `public/endpoint/features/T2-N12.md`. The task's one smoke (bm script: spawn,
   explode, ride, hop, bolted, end): no page errors; it caught the Digit0 clash below.
 
+- **T2-N11 Tilt** (feature `src/features/god-tilt/`, name 'tilt', ids ['T2-N11'], slot preVehicle, `ctx.features.tilt:
+  TiltApi`; config `CONFIG.features.tilt` = `TL`; save `tilt` {horizon}). `Tilt.ts`: tilt VECTOR T (|T| = angle rad,
+  direction = horizontal world dir gravity leans to; opposite headings pass through level) + critically damped spring
+  in fixedUpdate (ω 3.5, rate cap 120°/s; `seconds` / LEVEL lower ω = 4.6 / s) → writes `CONFIG.physics.gravityDir`
+  (new, add-only) which the **T2 hook in core `Physics.step()`** turns into `world.gravity = dir × |gravity|`.
+  Waking: on every 3° of change + every 0.6 s while tilted: `thawNear(me, 600|350, 400)` + one `world.bodies.forEach`
+  scan (sleepers in a near-first ring, woken ≤ 200 / frame; sliding count; fast positions; sky-ceiling / far damping in
+  two Maps restored in slices) + a 220 m ball query on PROP|PARKED: fixed tagged `parkedCar` (≥ 12°) / `staticProp`
+  (≥ 45°) → `props.topple(tag.id, downhill, 0.6–1.2)`, kinematic traffic → `traffic.wake` (≥ 22°). People ≥ 25°:
+  `npcs.knockNearest(point 40 m UPHILL of you, n, 2)` (they start downhill), 40/s, cap 24/64/256. **T2 hook in C03
+  `ragdolls/system.ts`** fixed step: y part of gravityDir scales g, x/z added to the particles. Towers ≥ 40° held 3 s
+  (≤ 135°): D01 query buildings / structures within 500 m on the downhill side, nearest first, 1 / 0.6 s, ≤ 12: D03 owner
+  `topple(dir)` → city lot `collapse topple <id> set <name> dir <deg>` → D01 impact 2/3 up the uphill face (same
+  ladder as the portals' slice). Upside down → back under 60° = slow-mo 0.4 for 3.2 s + bigMoment 'tilt.rain'; the
+  hanging field gets a slow random spin. bigMoments also 'tilt.avalanche' (once per tilt, ≥ 25 sliding) / 'tilt.tower'.
+  Input: Digit6 is the Hive's REGISTERED split key (`when` armed) → ours is a raw window capture listener that yields
+  while `features.hivemind.armed`; while 6 is down `game.blockInput('tilt')` (car / walker lose WASD + mouse), document
+  mousemove movementX/Y + WASD/arrows nudge the target relative to the camera, wheel capture = presets, tap = level,
+  Shift+6 = snow globe. Pad: raw `navigator.getGamepads()` View(8)+RB(5) while `god.power === 'tilt'` (POWER is blocked
+  by our own blockInput, so we poll raw until release), left stick, double-tap level, +LT globe. `Zones.ts` (≤ 2
+  cylinders, 10 Hz ONLY_DYNAMIC membership ≤ 150, persistent `addForce` applied as the DELTA from what we added last
+  step: other systems' forces untouched; dust on the rim = the only marker). `Sound.ts` (groan + grind loops, creak,
+  whoosh→thud), `Trackball.ts` (DOM, armed by menu cards on touch), `orientation.ts` (DeviceOrientation, iOS
+  permission inside the toggle tap, calibrate on enable / on LEVEL). **CameraRig `setTilt(x,y,z, follow, ease)`** (own
+  module + optional ICameraRig member): roll = atan2(g·right, −g·up) of the camera as drivers wrote it, unwrapped,
+  eased, applied LAST in lateUpdate (both paths); guard: if cam.quaternion still equals what we wrote, no second roll.
+  The tilt's uiUpdate calls `rig.lateUpdate()` too (no-op when the director already did). HUD: context ⚖ LEVEL
+  (24, touch), chip ⊾ angle (tap = level). God items World → Tilt, Codex T2-N11, map action `tilt.here`, command
+  `tilt` (alias tip), agent state, bookmark part. Fragment `public/endpoint/features/T2-N11.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1056,6 +1086,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   registration is a boot error. The shrapnel key listener reads 0 raw and yields it while `features.hivemind.armed`.
   Auto-ride lives in the feature (option + the director's AUTO mode ~1 in 5 blasts of magnitude ≥ 1.5), not as a
   `ShrapnelShot` in the director's post pool. The world muffle is F11's (CineMix owns `mixer.cine.cutoff` every frame).
+
+- T2-N11: the roll is NOT clamped to ±90° (spec: "beyond 90° the camera pitches instead"): a pure roll about the view
+  axis keeps the subject framed, and at 180° it puts the sky below = what the spec wants; pitching would swing the chase
+  cam off the car. Forward / back tilts give no roll (gravity projects straight down on screen): the world slides away.
+  Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
 - **N12 left**: F01 pooled debris (`fx.debrisList?()`) is not ridden (no such API yet; TODO in Candidates.gather);
@@ -1190,6 +1225,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   right column), drone pill. Commands `freecam` (fcam) / `photo` / `drone` / `sweep` / `shot` (screenshot) in
   commands.ts; god items World → Camera; Codex G15; fragment `public/endpoint/features/G15.md`. Smoke (boot only) OK.
   Follow-ups: the `photo.mode` event could drive U03's `setCinematic` once it exists; F12 replay + free cam untested.
+
+- T2-N11 left: walker / hero keep their own gravity (T8 could read `CONFIG.physics.gravityDir`), F01 particles fall
+  straight down, titan trees (`terrain.giants.fell?`) not pushed, upside-down ragdolls have no ceiling (they rise until
+  C03 drops them), phone world-tilt and the phone's tilt STEERING both read the sensor (pick one), pad flow untested
+  on hardware (build-don't-test).
 
 ## ASK-T1 (Z05 hooks) · 2026-12-16
 - G09 Heavy Metal `bodyCaps` now also scales `CONFIG.physics.budget.capScale` (knobs.ts; applies on phones too, as T1 asked).

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 869 · 2026-12-17
+Endpoint version: 870 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11624,6 +11624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v870 · 2026-12-17:** World tilt now calls the director for the avalanche, every tower it tips and the debris rain after upside down; things hanging at the sky ceiling slowly tumble. Try: tilt 180, wait 5, tilt level.
 
 - **v869 · 2026-12-17:** Hold 6 and move the mouse to tip gravity: the city slides, people tumble, towers topple; 180° = everything falls into the sky; tap 6 = level, Shift+6 = snow globe. Phone: ☰ → World → Tilt. Command: tilt 35 forward / tilt 180 / tilt level.
 

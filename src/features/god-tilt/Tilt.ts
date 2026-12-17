@@ -637,6 +637,7 @@ export class Tilt implements FeatureSystem, TiltApi {
       ctx.game.holdTimeScale('tilt', TL.rainSlowMo);
       ctx.cameraRig.shake(0.5, 0.8);
       this.toast('🌧 Here it all comes');
+      ctx.events.emit('bigMoment', { position: new THREE.Vector3(_me.x, _me.y + 120, _me.z), score: 2.4, kind: 'tilt.rain', radius: 200 });
     }
     if (this.rainT >= 0) {
       this.rainT -= realDt;
@@ -684,6 +685,14 @@ export class Tilt implements FeatureSystem, TiltApi {
     this.farOn = ang >= 60;
     world.bodies.forEach(this.visit);
     this.sliding = this.slidingN;
+    // the avalanche gets filmed once per tilt (the director cuts to the thickest of it)
+    if (this.slidingN >= 25 && this.fastN > 0 && !this.avalanche) {
+      this.avalanche = true;
+      let ax = 0, ay = 0, az = 0;
+      for (let i = 0; i < this.fastN; i++) (ax += this.fast[i * 3]), (ay += this.fast[i * 3 + 1]), (az += this.fast[i * 3 + 2]);
+      const k = 1 / this.fastN;
+      this.ctx.events.emit('bigMoment', { position: new THREE.Vector3(ax * k, ay * k, az * k), score: 1.8, kind: 'tilt.avalanche', radius: 60 });
+    } else if (ang < 8) this.avalanche = false;
     if (wake) {
       // compact: near ones [0, wakeNear), far ones [wakeFar, CAP) → one ring [head, tail)
       let n = this.wakeNear;
@@ -697,6 +706,7 @@ export class Tilt implements FeatureSystem, TiltApi {
   }
 
   private farOn = false;
+  private avalanche = false;
 
   private readonly visit = (b: RAPIER_T.RigidBody): void => {
     if (!b.isDynamic()) return;
@@ -730,6 +740,11 @@ export class Tilt implements FeatureSystem, TiltApi {
         this.dampedCeil.set(h, this.dampedFar.get(h) ?? b.linearDamping());
         this.dampedFar.delete(h);
         b.setLinearDamping(TL.ceilingDamp);
+        // the hanging field glitters: every piece turns slowly as it stops
+        _lv.x = (Math.random() - 0.5) * 1.2;
+        _lv.y = (Math.random() - 0.5) * 1.2;
+        _lv.z = (Math.random() - 0.5) * 1.2;
+        b.setAngvel(_lv, true);
       } else if (this.farOn && !this.restoreFar && d2 > TL.farFallM * TL.farFallM && !this.dampedFar.has(h)) {
         this.dampedFar.set(h, b.linearDamping());
         b.setLinearDamping(TL.farDamp);
@@ -882,6 +897,9 @@ export class Tilt implements FeatureSystem, TiltApi {
     this.pushed.add(best.id);
     this.towers++;
     this.pushTower(best, ux, uz);
+    const c = best.spec.center;
+    this.ctx.events.emit('bigMoment', { position: new THREE.Vector3(c.x, c.y, c.z), score: 2, kind: 'tilt.tower', radius: best.spec.radius ?? 30 });
+    if (this.towers === 1) this.toast('🏢 The towers on the low side are going over');
   }
 
   private pushTower(h: DestructibleHandle, ux: number, uz: number): void {
