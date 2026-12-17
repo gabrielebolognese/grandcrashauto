@@ -5,114 +5,21 @@
  * placemat as an S02 airstrip (land a jet on a 1 km table), and runs the destruction (falls, dominoes, the cup spill,
  * the house of cards). Feature `table` = `ctx.features.table`.
  */
-import * as THREE from 'three';
-import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
-import { compileBeforeShow } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
-import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { ROOM, RK, type RoomSet } from '../../terrain/gen/roomsets';
 import { RUNWAYS, SITE_SIZE, headingOfYaw } from '../../world/gen/airportSite';
 import { externalSitesInRect, registerAirportSource, type AirportSite } from '../airports/gen';
-import { TC } from './config';
-import { Furniture, GS, type SetRec } from './furniture';
-import { TABLE_UNIFORMS } from './material';
+import { GS, type SetRec } from './furniture';
+import { TableSystem } from './system';
 
 const NAME = 'table';
 
 declare module '../../game/features' {
   interface FeatureMap {
     table: TableSystem;
-  }
-}
-
-export class TableSystem implements FeatureSystem {
-  readonly name = NAME;
-  readonly furniture: Furniture;
-  /** B21 within 40 km of the camera (checked every second). */
-  near = false;
-  private nearT = 0;
-  private offs: (() => void)[] = [];
-  private clock = 0;
-  private compiled = false;
-
-  constructor(readonly ctx: GameContext) {
-    this.furniture = new Furniture(ctx);
-  }
-
-  init(): void {
-    const ctx = this.ctx;
-    ctx.engine.scene.add(this.furniture.mesh);
-    this.furniture.mesh.visible = false;
-    this.offs.push(
-      ctx.events.on('damage.restored', (e) => {
-        if (e.near) return;
-        this.restore();
-      }),
-    );
-  }
-
-  update(dt: number): void {
-    const ctx = this.ctx;
-    const realDt = ctx.engine.realDt ?? dt;
-    this.clock += realDt;
-    TABLE_UNIFORMS.uTTime.value = this.clock % 1000;
-    if ((this.nearT -= realDt) <= 0) {
-      this.nearT = 1;
-      let w = 0;
-      try {
-        w = ctx.terrain?.biomeWeightNear?.(NAME, 40000) ?? 0;
-      } catch {
-        w = 0;
-      }
-      const suspended = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
-      this.near = w > 0 && !suspended;
-      this.furniture.setActive(this.near);
-      if (this.near && !this.compiled) {
-        this.compiled = true;
-        compileBeforeShow(ctx, [this.furniture.mesh]);
-      }
-    }
-    this.furniture.update(dt, realDt);
-    // the table under the focus gets its colliders at once (teleports, landings)
-    if (this.near) {
-      const f = this.furniture.focusAbs();
-      const r = this.furniture.nearest(f.x, f.z, TC.physDist);
-      if (r) {
-        const g = r.groups[0];
-        if (g && g.colsState !== g.state && g.state !== GS.falling) this.furniture.prepare(r);
-      }
-    }
-  }
-
-  restore(): void {
-    this.furniture.restoreAll();
-  }
-
-  /** Where to search: the focus when in / near the room, else the nearest B21 site. */
-  searchFrom(): { x: number; z: number; far: boolean } | null {
-    const p = this.furniture.focusAbs();
-    if (this.near || this.furniture.isTable(p.x, p.z)) return { x: p.x, z: p.z, far: false };
-    const s = this.ctx.terrain?.findBiome?.(NAME, p.x, p.z);
-    return s ? { x: s.ax, z: s.az, far: true } : null;
-  }
-
-  /** The nearest accepted room set (optionally one with dominoes / cards / a landmark). */
-  findSet(pred?: (s: RoomSet) => boolean): SetRec | null {
-    const from = this.searchFrom();
-    if (!from) return null;
-    return this.furniture.findSync(from.x, from.z, from.far ? 24000 : 30000, pred, 80);
-  }
-
-  status(): Record<string, unknown> {
-    return { near: this.near, active: this.furniture.isActive, ...this.furniture.stats };
-  }
-
-  dispose(): void {
-    for (const f of this.offs) f();
-    this.offs.length = 0;
-    this.furniture.dispose();
   }
 }
 
@@ -274,6 +181,107 @@ function tabletopCommand(args: string[], ctx: GameContext): string {
 registerAgentCommand('table', (a, _r, ctx) => tableCommand(a, ctx), DOC_TABLE, { feature: NAME, aliases: ['gianttable', 'room'] });
 registerAgentCommand('tabletop', (a, _r, ctx) => tabletopCommand(a, ctx), DOC_TABLETOP, { feature: NAME });
 
+// ─────────────────────────────── dominoes / cards / topple ───────────────────────────────
+
+const DOC_DOMINOES = 'dominoes [tip [n] | go [air|car] | status] — the nearest domino line of the giant\'s table (25 tiles 120 m tall, 40 m apart; 1 room set in 3): no word / tip = push the first standing tile (or tile n): the wave walks down the line at ~2 s a tile (≈ 50 s), each strike a deep clack and a puff of dust, the last tile crushes a toy car · go = 700 m behind the first tile, low (air) or on the floor (car) · status = fallen count';
+
+function dominoesCommand(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return "error: the giant's table is not running";
+  const sub = args[0] ?? 'tip';
+  const r = S.findSet((x) => x.dom0 >= 0);
+  if (!r) return "error: no domino line within reach (teleport table.dominoes)";
+  const s = r.set;
+  const d0 = s.items[s.groups[s.dom0].i0];
+  if (sub === 'status') return `${S.dominoes.fallenCount(r)} / ${s.domN} dominoes down${S.dominoes.lineOf(r) ? ' (falling)' : ''}`;
+  if (sub === 'go' || sub === 'goto') {
+    const w = args.slice(1);
+    const fx = Math.sin(d0.yaw);
+    const fz = Math.cos(d0.yaw);
+    const car = w.includes('car') || w.includes('floor') || w.includes('ground');
+    const back = car ? 300 : 700;
+    const x = d0.x - fx * back - fz * (car ? 120 : 250);
+    const z = d0.z - fz * back + fx * (car ? 120 : 250);
+    const rep = car ? ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} exact heading ${Math.round(deg(d0.x - x, d0.z - z))} as car`) : ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl 170 heading ${Math.round(deg(fx, fz))} speed 90 as plane.viper`);
+    return rep.startsWith('error') ? rep : `🁫 the domino line: ${s.domN} tiles 120 m tall · 'dominoes' (or ram the first) · ${rep}`;
+  }
+  const n = numAfter(args, 'tip');
+  const d = sub === 'tip' && Number.isFinite(n) ? Math.max(0, Math.min(s.domN - 1, Math.round(n))) : -1;
+  if (!S.dominoes.start(r, d)) return 'error: those dominoes are already down (table restore)';
+  ctx.events.emit('table.dominoes', { phase: 'start', fallen: 0, ax: d0.x, az: d0.z });
+  const f = S.focusAbs();
+  return `🁫 pushed: ${s.domN} dominoes, ~${Math.round(s.domN * 2)} s of falling, ${km(len2(d0.x - f.x, d0.z - f.z))} away — the last one lands on a toy car`;
+}
+
+const DOC_CARDS = 'cards [go [air|car] | collapse] — the nearest house of cards of the giant\'s table (40 cards, 5 stories, ~690 m; 1 room set in 4): go = 1.6 km out at 380 m in a jet (air, default) or on the floor 500 m away (car) · collapse = it comes down in ~20 s, cards sliding and fluttering down like paper (a jumbo into it does the same)';
+
+function cardsCommand(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return "error: the giant's table is not running";
+  const r = S.findSet((x) => x.cards >= 0);
+  if (!r) return 'error: no house of cards within reach (teleport table.cards)';
+  const s = r.set;
+  const G = s.groups[s.cards];
+  const sub = args[0] ?? 'go';
+  if (sub === 'collapse' || sub === 'fall' || sub === 'down' || sub === 'blow') {
+    const f = S.focusAbs();
+    if (!S.collapseCards(r, f.x, f.z)) return 'error: that house of cards is already down (table restore)';
+    return `🃏 40 cards coming down (~20 s), ${km(len2(G.x - f.x, G.z - f.z))} away`;
+  }
+  const w = args.slice(1);
+  if (w.includes('car') || w.includes('floor') || w.includes('ground')) {
+    const rep = ctx.commands.exec(`teleport at ${Math.round(G.x + 500)} ${Math.round(G.z)} exact heading 270 as car`);
+    return rep.startsWith('error') ? rep : `🃏 a ${Math.round(G.h)} m house of cards · drive into it, or 'cards collapse' · ${rep}`;
+  }
+  const rep = ctx.commands.exec(`teleport at ${Math.round(G.x + 1600)} ${Math.round(G.z)} agl 380 heading 270 speed 120${w.includes('jumbo') ? ' as plane.jumbo' : ' as plane.viper'}`);
+  return rep.startsWith('error') ? rep : `🃏 the house of cards dead ahead, ${Math.round(G.h)} m tall · fly into it, or 'cards collapse' · ${rep}`;
+}
+
+const TOPPLE_KINDS: Record<string, string> = { chair: 'chair', chairs: 'chair', stack: 'stack', books: 'stack', book: 'stack', lamp: 'lamp', clock: 'clock', tower: 'tower', toy: 'toy', car: 'toy', ball: 'ball', teapot: 'teapot' };
+const DOC_TOPPLE = 'topple [chair|books|lamp|clock|tower|toy|ball|teapot] [toward] — knock over the nearest such thing of the giant\'s table (≤ 30 km from the camera): away from you (toward = at you). Chairs and lamps take 10–13 s to go over (rod physics at 1,300× scale), the tips go supersonic, landings shake the floor and knock over whatever they land on (a chair onto a book stack onto the domino line…); the ball rolls, the teapot shatters';
+
+function toppleCommand(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return "error: the giant's table is not running";
+  const kind = TOPPLE_KINDS[args.find((a) => TOPPLE_KINDS[a]) ?? 'chair'] ?? 'chair';
+  const cam = ctx.engine.camera.position;
+  const o = ctx.origin.offset;
+  const cx = cam.x + o.x;
+  const cz = cam.z + o.z;
+  let best: { r: SetRec; gi: number; d: number } | null = null;
+  const consider = (r: SetRec) => {
+    for (let gi = 0; gi < r.set.groups.length; gi++) {
+      const G = r.set.groups[gi];
+      if (G.kind !== kind || r.groups[gi]?.state !== GS.standing) continue;
+      const d = len2(G.x - cx, G.z - cz);
+      if (d < 30000 && (!best || d < best.d)) best = { r, gi, d };
+    }
+  };
+  for (const r of S.furniture.recs.values()) if (r.ok === 1 && r.groups.length) consider(r);
+  if (!best) {
+    const r = S.findSet((x) => x.groups.some((g) => g.kind === kind));
+    if (r) consider(r);
+  }
+  const b = best as { r: SetRec; gi: number; d: number } | null;
+  if (!b) return `error: no standing ${kind} within 30 km`;
+  const G = b.r.set.groups[b.gi];
+  let ux = G.x - cx;
+  let uz = G.z - cz;
+  if (args.includes('toward') || args.includes('towards') || args.includes('me')) {
+    ux = -ux;
+    uz = -uz;
+  }
+  if (kind === 'ball') S.falls.roll(b.r, b.gi, ux, uz, 45);
+  else if (kind === 'teapot') S.shatterTeapot(b.r, b.gi);
+  else if (kind === 'toy') S.crushToy(b.r, b.gi);
+  else if (!S.falls.fell(b.r, b.gi, ux, uz, 0.12)) return `error: that ${kind} can't fall now`;
+  return `🪑 the nearest ${kind} (${Math.round(G.h || 0)} m, ${km(b.d)} away) ${kind === 'ball' ? 'is rolling' : kind === 'teapot' ? 'shatters' : kind === 'toy' ? 'is crushed' : 'is going over'}`;
+}
+
+registerAgentCommand('dominoes', (a, _r, ctx) => dominoesCommand(a, ctx), DOC_DOMINOES, { feature: NAME, aliases: ['dominos'] });
+registerAgentCommand('cards', (a, _r, ctx) => cardsCommand(a, ctx), DOC_CARDS, { feature: NAME, aliases: ['houseofcards', 'cardhouse'] });
+registerAgentCommand('topple', (a, _r, ctx) => toppleCommand(a, ctx), DOC_TOPPLE, { feature: NAME });
+
 registerAgentState('table', () =>
   sys
     ? {
@@ -388,6 +396,11 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'table.takeoff', label: 'Take off from the table top (Viper)', icon: '🛫', command: 'tabletop go jet' },
   { id: 'table.top', label: 'Drive on the table top', icon: '🚗', command: 'table go top car' },
   { id: 'table.floor', label: 'Under the table', icon: '🪑', command: 'table go floor car' },
+  { id: 'table.dominoes', label: 'Push the first domino', icon: '🁫', command: 'dominoes' },
+  { id: 'table.cards', label: 'Bring down the house of cards', icon: '🃏', command: 'cards collapse' },
+  { id: 'table.chair', label: 'Knock over the nearest chair', icon: '🪑', command: 'topple chair' },
+  { id: 'table.lamp', label: 'Topple the floor lamp', icon: '💡', command: 'topple lamp' },
+  { id: 'table.ball', label: 'Kick the ball', icon: '⚽', command: 'topple ball' },
   { id: 'table.restore', label: 'Put the room back in order', icon: '♻️', command: 'table restore' },
 ];
 for (const g of GOD) {
@@ -422,5 +435,3 @@ registerCodex({
   tryIt: 'time 17:00; tabletop go jet',
 });
 
-void CONFIG;
-void THREE;

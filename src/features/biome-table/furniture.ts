@@ -129,6 +129,8 @@ export class Furniture {
   private flashing: { r: SetRec; g: number }[] = [];
   /** A group got hit: (record, group, hit). The system decides what falls. */
   onHit: ((r: SetRec, g: number, hit: DamageHit, part: number) => void) | null = null;
+  /** A set's runtime was just initialised (quality-dependent visibility). */
+  onInit: ((r: SetRec) => void) | null = null;
   /** Leg broken (table handle part). */
   onLeg: ((r: SetRec, leg: number, hit: DamageHit) => void) | null = null;
   readonly stats = { sets: 0, accepted: 0, shown: 0, instances: 0, colliders: 0, handles: 0, scans: 0 };
@@ -344,10 +346,12 @@ export class Furniture {
       return { slot: -1, band: -1, rest, cur: null, hidden: false, cls: g.kind === 'tower' ? 0 : CLS[it.k], tint: this.tintOf(it), dirty: false };
     });
     r.groups = s.groups.map((g, gi) => {
-      const rt: GroupRt = { state: GS.standing, handle: null, cols: [], colsState: -1, hp: this.hpOf(g.kind), cx: 0, cy: 0, cz: 0, hx: 1, hy: 1, hz: 1, yaw: g.yaw, flash: 0, hitT: 9 };
+      const lying = g.kind === 'chair' && s.items[g.i0].pitch !== 0;
+      const rt: GroupRt = { state: lying ? GS.down : GS.standing, handle: null, cols: [], colsState: -1, hp: this.hpOf(g.kind), cx: 0, cy: 0, cz: 0, hx: 1, hy: 1, hz: 1, yaw: g.yaw, flash: 0, hitT: 9 };
       this.groupBounds(r, gi, rt);
       return rt;
     });
+    this.onInit?.(r);
   }
 
   private tintOf(it: RoomItem): THREE.Vector4 {
@@ -670,7 +674,8 @@ export class Furniture {
     const bx = s.ax - o.x;
     const bz = s.az - o.z;
     const n0 = g.cols.length;
-    if (g.state === GS.down) {
+    if (g.state === GS.down && G.kind !== 'ball') {
+      if (G.kind === 'cards') return 0; // flat on the floor
       // one box over the lying pose of every item
       for (let i = G.i0; i < G.i0 + (G.kind === 'table' ? 5 : G.n); i++) this.itemBox(r, i, bx, bz, g);
       return g.cols.length - n0;
@@ -729,7 +734,9 @@ export class Furniture {
           break;
         }
         case RK.ball:
-          this.ball(g, px, _p.y + 45, pz, 45);
+          // the geometry's origin is the ball's bottom: its centre through the (rolled) matrix
+          _v.set(0, 45, 0).applyMatrix4(M);
+          this.ball(g, _v.x + bx, _v.y, _v.z + bz, 45);
           break;
         case RK.domino: {
           const D = ROOM.domino;
@@ -851,8 +858,9 @@ export class Furniture {
       }
       for (let gi = 0; gi < r.groups.length; gi++) {
         const g = r.groups[gi];
-        g.state = GS.standing;
-        g.hp = this.hpOf(r.set.groups[gi].kind);
+        const RG = r.set.groups[gi];
+        g.state = RG.kind === 'chair' && r.set.items[RG.i0].pitch !== 0 ? GS.down : GS.standing;
+        g.hp = this.hpOf(RG.kind);
         this.dropCols(g);
         g.colsState = -1;
         if (g.handle) {

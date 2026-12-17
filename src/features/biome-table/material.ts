@@ -184,7 +184,7 @@ const FRAG_COLOR = /* glsl */ `
     fRough = 0.22;
     fMetal = 0.85;
   } else if (kind == 6.0) {
-    fGlow = diffuseColor.rgb * prm * (0.12 + 2.6 * uNight) * uLampGlow;
+    fGlow = diffuseColor.rgb * prm * (0.12 + 2.6 * uNight) * uLampGlow * min(1.0, vFInst.r + vFInst.g + vFInst.b);
     fRough = 0.8;
   } else if (kind == 7.0) {
     // coffee: near-black with a slow shimmer, a crema ring at the cup wall
