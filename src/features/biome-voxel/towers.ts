@@ -536,7 +536,9 @@ export class PixelTowers {
       this.stats.colliders = cols;
     }
     this.processPending();
-    if (!this.towers.size && !this.falls.some((x) => x.on)) {
+    let anyFall = false;
+    for (let i = 0; i < this.falls.length; i++) if (this.falls[i].on) anyFall = true;
+    if (!this.towers.size && !anyFall) {
       this.mesh.visible = false;
       this.mesh.count = 0;
       this.ancSet = false;

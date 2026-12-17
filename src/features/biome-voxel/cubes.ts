@@ -503,6 +503,7 @@ export class CubeSystem {
     this.fmode[j] = 0;
     this.flyN--;
     this.mesh.setMatrixAt(j, ZERO);
+    this.markMatrix(j); // uploaded even when no cube flies any more (no frozen ghost)
     if (j + 1 === this.flyHi) while (this.flyHi > 0 && this.fmode[this.flyHi - 1] === 0) this.flyHi--;
   }
 

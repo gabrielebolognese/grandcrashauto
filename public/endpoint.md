@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 786 · 2026-12-17
+Endpoint version: 787 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10508,6 +10508,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v787 · 2026-12-17:** Fix: the last cube of a voxel blast no longer leaves a frozen ghost cube hanging in the air.
 
 - **v786 · 2026-12-17:** The Colossus now sounds two long horn blasts before it moves off, its lattice groans when it slews or tilts, the belt roars with rubble, and people its wheel, crawlers or runaway wheel touch are flung high (no gore). Try `colossus here; colossus drive 4 gear`.
 
