@@ -173,4 +173,59 @@ export class CrystalSound {
     o.start(t);
     o.stop(t + secs + 0.1);
   }
+  /** B13-b · a mine cart over a rail joint `dist` m away: two short wooden-metal knocks. */
+  clack(dist: number): void {
+    const ac = this.ready();
+    if (!ac || !this.out || !this.noise) return;
+    const k = this.att(dist, 40);
+    if (k < 0.04) return;
+    const t0 = ac.currentTime;
+    for (let n = 0; n < 2; n++) {
+      const t = t0 + n * 0.11;
+      const src = ac.createBufferSource();
+      src.buffer = this.noise;
+      const bp = ac.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 520 + Math.random() * 300;
+      bp.Q.value = 3;
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.55 * k, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      src.connect(bp).connect(g).connect(this.out);
+      src.start(t, Math.random());
+      src.stop(t + 0.09);
+    }
+  }
+
+  /** B13-b · the observatory's lens beam firing `dist` m away: a falling glassy shriek + a blast of noise. */
+  zap(dist: number): void {
+    const ac = this.ready();
+    if (!ac || !this.out || !this.noise) return;
+    const k = this.att(dist, 300);
+    if (k < 0.02) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(2400, t);
+    o.frequency.exponentialRampToValueAtTime(180, t + 0.9);
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3200;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35 * k, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1);
+    o.connect(lp).connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + 1.05);
+    const src = ac.createBufferSource();
+    src.buffer = this.noise;
+    const g2 = ac.createGain();
+    g2.gain.setValueAtTime(0.4 * k, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    src.connect(g2).connect(this.out);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + 0.65);
+    this.bell(1046.5, 0.6 * k, 3, 1);
+  }
 }

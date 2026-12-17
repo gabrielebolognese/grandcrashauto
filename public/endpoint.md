@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1148 · 2026-12-17
+Endpoint version: 1149 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1518,6 +1518,12 @@ glints in the air, a cold blue sky, a faint cyan haze.
   springing from the gorge walls. **Every slab rings a note as you drive over it** (a rising scale: the xylophone
   bridge). Shoot a slab and it bursts (a gap to jump); **blow the arch** and it shatters, the middle of the deck
   loses its support and **falls into the gorge as real slabs** (anything on them goes down too), bursting on the floor.
+- **Crystal mines**: a crystal-veined rock outcrop with twin timber portals, a red steel headframe on top, a loading
+  gantry and a glowing ore heap. A rail loop runs out of one portal, 150 m across the plateau and back into the other:
+  **six ore carts heaped with glowing crystal roll round for ever** (wheel clacks). Ram a cart (≥ 6 m/s) and it
+  **derails**, tumbling and spilling its ore as shards; ram it at ≥ 26 m/s or blast it point-blank and it **bursts**.
+  A blast at the portals = **CAVE-IN**: rubble seals them, a geyser of crystal erupts out of the mountain, the
+  headframe topples (it is also destructible on its own) and the line stops. One per ~8 km of crystal fields.
 - **Lightning rods**: in a storm, bolts favour the tallest crystal within 2 km: it **charges violet for 3 s** (a
   rising whine, sparks) and explodes in a **shard nova** (shards blasted outward, then the chain). 15 s cooldown.
 
@@ -1535,15 +1541,18 @@ Commands:
 - `crystalbridge go [speed N]` (= `crystals bridge go`): your car 150 m before the nearest singing bridge at N m/s
   (default 30), facing it · `crystalbridge break` (the middle slab bursts) · `crystalbridge collapse` (the arch
   shatters, the deck falls into the gorge, slow motion) · `crystalbridge status`.
-- Target words: `prism`, `colossus`, `crystal` (nearest crystal giant). Places: Prism Valley, Singing Bridge, Arch Road
-  (once an arch has streamed in). God menu → World → Crystal fields (7 buttons).
+- `crystalmine go` (beside the rail loop of the nearest crystal mine, looking at the portals) · `crystalmine derail`
+  (every visible cart thrown off the rails) · `crystalmine cavein` · `crystalmine status`.
+- Target words: `prism`, `colossus`, `crystal` (nearest crystal giant). Places: Prism Valley, Singing Bridge, Crystal Mine,
+  Arch Road (once an arch has streamed in). God menu → World → Crystal fields (9 buttons).
 
 Filmable scene: **Resonance cascade** — `time 18:00; weather clear; prism go; resonate; cam director; wait 15`
 (rainbow shafts at dusk, the colossus cracks and rains shards, rings of light roll out, the valley shatters in
 waves). **Singing arches** — `time 20:00; archroad; turbo on; gas; wait 12` (each arch rings louder and higher as you
 speed up, the crystals glowing in the dusk). **Bridge collapse** — `time 18:30; crystalbridge go speed 25; wait 5;
 crystalbridge collapse; cam director; wait 8` (you ring across the first slabs, the arch shatters below you, the deck
-drops into the gorge slab by slab).
+drops into the gorge slab by slab). **Cave-in** — `time 17:00; crystalmine go; wait 4; crystalmine derail; wait 3;
+crystalmine cavein; wait 6` (carts flip off the rails spilling glowing ore, then the mountain erupts in crystal).
 
 ### B14-b · Violet forest structures
 
@@ -14949,6 +14958,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1149 · 2026-12-17:** Crystal fields now have mines: glowing ore carts roll out of a mountain on a rail loop. Ram a cart to derail it (spilling glowing ore), blast the portals for a cave-in with a crystal geyser and a toppling headframe (crystalmine go / crystalmine cavein, God → World → Crystal fields).
 
 - **v1148 · 2026-12-17:** toll go plaza / booths / tankers now drop you on the plaza pavement (in a booth lane, beside the tanker queue). Try: toll go tankers; toll tankers.
 

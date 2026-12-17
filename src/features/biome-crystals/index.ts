@@ -29,6 +29,7 @@ import '../../terrain/api';
 import '../../terrain/events';
 import { RoadArches } from './arches';
 import { CrystalBridges } from './bridge';
+import { CrystalMines } from './mine';
 import { CFG } from './config';
 import { PrismShafts } from './prism';
 import { Pulses } from './pulses';
@@ -96,6 +97,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
   prism!: PrismShafts;
   arches!: RoadArches;
   bridges!: CrystalBridges;
+  mines!: CrystalMines;
   private cracks: Crack[] = [];
   private charging: Charge[] = [];
   private novaIds = new Set<string>();
@@ -117,6 +119,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches = new RoadArches(ctx, this.pulses, this.sound);
     this.arches.onBurst = (segs, x, y, z, h, key) => this.archBurst(segs, x, y, z, h, key);
     this.bridges = new CrystalBridges(ctx, this.shards, this.pulses, this.sound);
+    this.mines = new CrystalMines(ctx, this.shards, this.pulses, this.sound);
     ctx.engine.scene.add(this.shards.mesh, this.prism.mesh, this.arches.mesh);
     this.offs.push(
       ctx.events.on('giantShatter', (e) => this.onGiantShatter(e)),
@@ -126,6 +129,9 @@ class Crystals implements FeatureSystem, CrystalsApi {
         // B13-b: a car slamming into a body-backed chunk at speed bursts it into shards
         const d = e.other?.data as { crystalChunk?: number } | undefined;
         if (d && typeof d.crystalChunk === 'number' && e.speed >= CFG.shards.bodies.shatterSpeed) this.shards.shatterChunk(d.crystalChunk);
+        // B13-b: ramming an ore cart derails it (or bursts it at speed)
+        const mc = e.other?.data as { mineCart?: number; mine?: string } | undefined;
+        if (mc && typeof mc.mineCart === 'number' && mc.mine) this.mines.hitCart(mc.mine, mc.mineCart, e.speed);
       }),
       ctx.events.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
       ctx.events.on('damage.restored', (e) => {
@@ -146,6 +152,9 @@ class Crystals implements FeatureSystem, CrystalsApi {
       { material: this.prism.material, instanced: true },
       { material: this.bridges.material, shadow: true },
       { material: this.bridges.slabMaterial, instanced: true, shadow: true },
+      { material: this.mines.crystalMat, shadow: true },
+      { material: this.mines.crystalMat, instanced: true, shadow: true },
+      { material: this.mines.vc, instanced: true, shadow: true },
     ]);
   }
 
@@ -165,6 +174,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.prism.update(dt, this.near);
     this.arches.update(dt, this.near);
     this.bridges.update(dt, this.near);
+    this.mines.update(dt, this.near);
     if (this.cracks.length) this.stepCracks(dt);
     if (this.charging.length) this.stepCharges(dt);
     if (this.near) this.humPass(dt);
@@ -278,6 +288,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
       this.arches.blastAt(p, r);
       this.shards.blastChunks(p, r);
       this.bridges.blastAt(p, r);
+      this.mines.blastAt(p, r);
     }
     if (!B.on) return;
     const G = this.ctx.terrain?.giants;
@@ -517,6 +528,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
       prism: this.prism.stats,
       arches: this.arches.stats,
       bridges: this.bridges.stats,
+      mines: this.mines.stats,
       pulses: this.pulses.active,
       ...this.stats,
       charging: this.charging.length,
@@ -541,6 +553,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.resonance.clear();
     this.arches.restore();
     this.bridges.restore();
+    this.mines.restore();
     this.cracks.length = 0;
     this.charging.length = 0;
     this.novaIds.clear();
@@ -561,6 +574,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.prism.dispose();
     this.arches.dispose();
     this.bridges.dispose();
+    this.mines.dispose();
     this.ready = false;
   }
 }
@@ -694,6 +708,36 @@ function bridgeCmd(ctx: GameContext, args: string[]): string {
   return 'error: crystals bridge [go [speed N]|break|collapse|status]';
 }
 
+function mineCmd(ctx: GameContext, args: string[]): string {
+  const S = sys;
+  if (!S?.mines) return 'error: crystals is off';
+  const sub = args[0] ?? 'go';
+  let { x, z } = S.focusAbs();
+  if (sub === 'go') {
+    let list = S.mines.lattice.near(x, z, 12000, [], true);
+    if (!list.length) {
+      const b = ctx.terrain?.findBiome?.(BIOME_KEY, x, z);
+      if (!b) return 'error: no crystal fields found';
+      x = b.ax;
+      z = b.az;
+      list = S.mines.lattice.near(x, z, 16000, [], true);
+    }
+    const m = list[0];
+    if (!m) return 'error: no crystal mine near the crystal anchor (try biome go crystals, then crystalmine go)';
+    const v = S.mines.viewOf(m);
+    return go(ctx, v.x, v.z, 1, headingOf(v.dx, v.dz), '', 'The crystal mine: ore carts heaped with glowing crystal roll out of the mountain on a rail loop (ram one; blast the portals for a cave-in)');
+  }
+  const live = S.mines.nearestLive(x, z);
+  if (!live || len2(live.site.ax - x, live.site.az - z) > 3000) return 'error: no crystal mine within 3 km (crystalmine go)';
+  if (sub === 'derail') return `${S.mines.derailAll(live)} ore carts thrown off the rails`;
+  if (sub === 'cavein' || sub === 'collapse' || sub === 'blast') {
+    S.mines.caveIn(live);
+    return 'cave-in: the portals collapse, crystal erupts from the mountain, the headframe topples';
+  }
+  if (sub === 'status') return JSON.stringify(S.mines.stats);
+  return 'error: crystalmine [go|derail|cavein|status]';
+}
+
 function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
   const S = sys;
   if (!S) return 'error: crystals is off';
@@ -728,6 +772,7 @@ function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
 }
 
 registerAgentCommand('crystals', crystalsCmd, 'crystals [status] · {near, shards, resonance, prism, arches, bridges…} · crystals go [agl N] (biome go crystals) · crystals rain (a shard rain bursting overhead) · crystals rod (a bolt into the tallest crystal: violet charge 3 s, shard nova) · crystals arch [break] (nearest arches / shatter one) · crystals bridge [go [speed N]|break|collapse] (the singing bridge over a crystal gorge: on the approach / burst the middle slab / blow the arch, the deck falls into the gorge) · crystals clear', { feature: NAME, aliases: ['crystal'] });
+registerAgentCommand('crystalmine', (args, _raw, ctx) => mineCmd(ctx, args), 'crystalmine [go|derail|cavein|status] · go: beside the rail loop of the nearest crystal mine, looking at the portals (ore carts heaped with glowing crystal roll round for ever) · derail: every visible cart thrown off the rails, spilling glowing ore · cavein: the portals collapse, a geyser of crystal erupts from the mountain, the headframe topples', { feature: NAME });
 registerAgentCommand('crystalbridge', (args, _raw, ctx) => bridgeCmd(ctx, args), 'crystalbridge [go [speed N]|break|collapse|status] · the singing crystal bridge over a 150 m gorge (same as crystals bridge …)', { feature: NAME });
 registerAgentCommand('prism', prismCmd, 'prism go [air] · Prism Valley: on the ground 650 m from the crystal colossus with the most crystals round it (air = 1.1 km out at 60 % of its height) · prism top (12 m above the flat top facet of The Prism, the 400 m landmark crystal) · prism force [off] (rainbow shafts at any hour) · prism status', { feature: NAME });
 registerAgentCommand('archroad', (args, _raw, ctx) => archroad(ctx, args), 'archroad [speed N = 40] · your car on a crystal road, ~300 m before the nearest singing arch (each arch rings a note as you pass under, the chord climbs with your speed); far from one: drive style crystal first', { feature: NAME });
@@ -792,6 +837,12 @@ function* crystalPlaceSteps(ctx: GameContext, fx: number, fz: number): PlaceStep
     out.push({ id: 'crystals.bridge', name: 'Singing Bridge', icon: '🌉', category: 'biome', feature: NAME, ax: ap.x, az: ap.z, ring: 2, blurb: 'a crystal bridge over a 150 m gorge: every slab rings a note (crystalbridge collapse)', arrive: { agl: 1, speed: 30, heading: headingOf(ap.dx, ap.dz) } });
   }
   yield;
+  const mine = S.mines?.lattice.near(a.x, a.z, 12000)[0];
+  if (mine) {
+    const v = S.mines.viewOf(mine);
+    out.push({ id: 'crystals.mine', name: 'Crystal Mine', icon: '⛏️', category: 'biome', feature: NAME, ax: v.x, az: v.z, ring: 2, blurb: 'ore carts of glowing crystal on a rail loop out of the mountain (crystalmine cavein)', arrive: { agl: 1, heading: headingOf(v.dx, v.dz) } });
+  }
+  yield;
   const arch = S.arches.nearest(1)[0];
   if (arch) out.push({ id: 'crystals.archroad', name: 'Arch Road', icon: '🌈', category: 'road', feature: NAME, ax: arch.rx, az: arch.rz, ring: 2, blurb: 'singing crystal arches over the road (archroad)', arrive: { agl: 1, speed: 40, heading: headingOf(Math.sin(arch.yaw), Math.cos(arch.yaw)) } });
   return out;
@@ -812,6 +863,8 @@ registerGodItem({ id: 'crystals.archroad', tab: 'world', section: 'Crystal field
 registerGodItem({ id: 'crystals.rod', tab: 'world', section: 'Crystal fields', label: 'Lightning rod (shard nova)', icon: '⚡', feature: NAME, kind: 'button', onPress: run('crystals rod'), command: 'crystals rod' });
 registerGodItem({ id: 'crystals.bridge', tab: 'world', section: 'Crystal fields', label: 'Singing crystal bridge', icon: '🌉', feature: NAME, kind: 'button', onPress: run('crystalbridge go'), command: 'crystalbridge go' });
 registerGodItem({ id: 'crystals.bridgeCollapse', tab: 'world', section: 'Crystal fields', label: 'Collapse the crystal bridge', icon: '💥', feature: NAME, kind: 'button', onPress: run('crystalbridge collapse'), command: 'crystalbridge collapse' });
+registerGodItem({ id: 'crystals.mine', tab: 'world', section: 'Crystal fields', label: 'Crystal mine (ore carts)', icon: '⛏️', feature: NAME, kind: 'button', onPress: run('crystalmine go'), command: 'crystalmine go' });
+registerGodItem({ id: 'crystals.cavein', tab: 'world', section: 'Crystal fields', label: 'Mine cave-in', icon: '🪨', feature: NAME, kind: 'button', onPress: run('crystalmine cavein'), command: 'crystalmine cavein' });
 registerGodItem({ id: 'crystals.rain', tab: 'world', section: 'Crystal fields', label: 'Shard rain on me', icon: '✨', feature: NAME, kind: 'button', onPress: run('crystals rain'), command: 'crystals rain' });
 
 registerCodex({
@@ -821,7 +874,7 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Singing Bridge / Arch Road. Tab → World → Crystal fields (resonate, singing arches, singing bridge + collapse, lightning rod, shard rain). Fire a rocket at the foot of a colossus, or at the arch under a crystal bridge.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Singing Bridge / Crystal Mine / Arch Road. Tab → World → Crystal fields (resonate, singing arches, singing bridge + collapse, crystal mine + cave-in, lightning rod, shard rain). Fire a rocket at the foot of a colossus, or at the arch under a crystal bridge.',
     pad: 'GOD → Teleport → Places → Prism Valley. GOD → World → Crystal fields.',
     phone: '☰ GOD → Teleport → Places → Prism Valley. ☰ GOD → World → Crystal fields.',
   },

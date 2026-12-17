@@ -57,4 +57,9 @@ export const CFG = defineFeatureConfig('crystals', {
   rods: { on: true, range: 2000, mul: 1.8, charge: 3 },
   /** B13-b: singing crystal bridges over the gorges (built within `range` m; slab D01 hp; shards per slab burst; ≤ maxFalling slab bodies). */
   bridge: { on: true, range: 3000, slabHp: 1600, slabShards: 90, maxFalling: 4 },
+  /**
+   * B13-b: crystal mines (built within `range` m; carts are kinematic bodies within `bodies` m, roll at `speed` m/s,
+   * derail when rammed at ≥ derailSpeed, burst at ≥ popSpeed; headframe D01 hp).
+   */
+  mine: { on: true, range: 3000, bodies: 350, speed: 5, derailSpeed: 6, popSpeed: 26, headHp: 1500 },
 });
