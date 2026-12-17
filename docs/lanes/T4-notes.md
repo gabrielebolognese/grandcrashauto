@@ -1233,6 +1233,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Chaos entry 'bloom' (Wild+), spawnable 'bloom.seed', god items bloom.patch/bloom/plague/resonate/freeze/color/clear,
   target provider words `bloom` / `crown`, aim provider = crown tip within 80 m.
 
+- **T4-N05 Solar storm** — `src/features/solarstorm/` (feature `solarstorm`, fx order 6, ids ['T4-N05']; API
+  `ctx.features.solarstorm` = SolarStorm: `start(flare|storm|carrington)`, `end(now?)`, `setLow(on)`, `running`, `phase`,
+  `darkLive` / `lampDim(x, z)` (LOCAL), `watchStation()`, `status()`, `.cascade.start(localPt?, here)`,
+  `.sats.drop(ax, az, size, flightS)`, `.station.launch(ax, az, seconds)`; event `solarstorm.phase`).
+  - Phases flare (addFlash + W07 `solarstorm` copper preset 0.6) → arrival (static bed + own DOM static overlay, inline
+    styles, class keep) → main (curtains come down, cascades, satellites, sky-traffic engine fails, Carrington station at
+    +10 s) → fade (curtains rise, `cascade.restore`) → idle (`GRID RESTORED` chip). Green cast = preset
+    `solarstormaurora` (weight = `aurora.overhead()`), F16 `spectacle.aurora = 'storm'` for the night dome (restored).
+  - `Aurora.ts`: ONE mesh, (segs+1)×8 verts per sheet; polylines in a 25×10 RGBA32F texture (x, z rel. to an ABSOLUTE
+    anchor, hem y, top y), `uShift` = anchor + drift − origin (no shift handler). Fold = sin formula mirrored on the CPU
+    (`foldAt`) for the player's segment-crossing test (`cross`). Depth clamped to the far plane. W07's own aurora is
+    × night by design (skyOverride.ts:890): no day aurora through presets.
+  - `Cascade.ts`: candidates = CityData.props streetlights / traffic lights, S05 town lamps (`t.L.lamps`, ABSOLUTE),
+    S11 `linesNear` pylons, else poles along your heading. Dark grid = Map of Smi cell keys (16 m nodes, 400 m district
+    sweep) read by the **T4 hook in T5's src/world/props/NightLights.ts** (lamp() + the pooled-light update). Towns black
+    out through `towns.cutPower` (restored in sweep order); `ctx.features.power` is the PowerSystem (`breakPylonCmd`).
+  - `Satellites.ts`: analytic straight path from 55 km at 25° from the west, S(u) eased; fragments after 30 km; near
+    (≤ 3 km) landings = F01 small blast + D04 crater + fuelFire + tracked bodies (InstancedPools `solarstorm.sat` /
+    `solarstorm.panels`, wing wobble impulses in fixedUpdate).
+  - `Station.ts`: BatchedMesh (truss, core, 8 wings; `userData.warmup`), path integrated backward from touchdown
+    (~100 s, ~220 km out; a shorter countdown plays it faster), break at 70 km, clusters dive steeper (h × (1 − 0.95 f))
+    and burst at 6 km, wings land as streamed tilted cuboids (ramps), core skips (`SS.skips`), trench + crush chain + hulk.
+  - `Streaks.ts`: instanced ribbon (head/tail per instance), satellites + plasma sheaths, 1 draw.
+  - E08 hook in Apocalypse.ts: act 0 +6 s starts a storm (level 3 Carrington); `stop()` ends it. `?solarstormtest` =
+    Carrington + cascade + satellite + station 10 s right after autostart (the one smoke run: no errors, chip seen).
+
 - **T4-N06 Skybreak** — `src/features/skybreak/` (feature `skybreak`, fx order 5, ids ['T4-N06']; API
   `ctx.features.skybreak` = SkybreakSystem: `crack(localX, localZ, size, {target, plan, dir})`, `pane(x, z, plan)`,
   `heal()`, `clearAll()`, `climb()` (async), `holePoint(out)` ABSOLUTE, `holeOpen`, `outside`, `keepHole`, `nightUp`,
@@ -1327,6 +1353,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- T4-N05 follow-ups: unverified in a browser beyond one smoke shot (curtain brightness by day, crossing feel, skip
+  arcs, wing ramps). Not built: neon B23 / B27 districts' violent flicker beyond the shared lamp flicker, traffic lights
+  dying (no props API), city building windows going dark (D02 / world own them), W06 crater per core touchdown is
+  r 20 only (no 25 m-wide path cut between touchdowns: D01 crush chain + D02 collapse at touchdowns instead), satellites
+  use 1 bus model (not 3 kinds), engine "cough" = spool dip + 2 s avionics blackout (P01 has no relight API).
 
 - T4-N06 follow-ups: E08's Omen seam is NOT reused as the first crack (own radial cracks); the soft ceiling only
   holds planes; panes cast no shadows; the sky face matches the dome only seen from near C; crowds just get

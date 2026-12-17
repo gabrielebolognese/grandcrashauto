@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1143 · 2026-12-17
+Endpoint version: 1144 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9891,6 +9891,59 @@ Filmable scenes:
   front races down the avenue, the car ahead is skewered, the horn sings the field into a shard storm.
 - (20 s) `dusk; bloom plague here teal; wait 15; car muscle; turbo` + drive up a leaning ramp spire.
 
+### T4-N05 · Solar storm
+
+**The sun hiccups.** A white flash over the whole sky, the sun swells and turns copper. Eight seconds later the radio
+dies into static (a hiss bed with whistlers, the HUD fuzzes, a `GEOMAGNETIC STORM · G5` chip). Then the storm arrives:
+**aurora curtains in broad daylight**, 6–10 rippling sheets of green (magenta at the top) 2–12 km long, hanging from
+6–10 km down to 250–900 m, and they come DOWN out of the sky over ~15 s, folding like flags, drifting with the storm
+wind. **Low aurora** brings their hem down to 120 m over the roofs. A green cast settles on the sky when they hang
+overhead; at night the sky dome's own aurora storm joins in.
+
+- **Through a curtain** (plane, or a car on a hill road under a low one): crackle, green sparks off the wingtips,
+  HUD static, avionics flicker, 35 % an engine cough (spool dies, relights) and St. Elmo's fire on the wings for 3 s.
+- **Grid cascades** every 6–14 s within 600 m: a chain of street lamps (or a town's lamps, a pylon line, or poles along
+  your road) blows one after the other at 40–90 m/s: blue-white fireball + pooled light, spark fountain, a bang, lamp
+  heads knocked off, glass (neon tubes burst in their own colour), every 4th an arc to the ground (E03). Every lamp
+  it passes stays dark. A pylon cascade ends by dragging a real pylon down (S11). Two cascades in one district black it
+  out: a town goes dark street by street, the city / open country in a sweep of 400 m blocks (3 s each, a violent
+  flicker first). Your car stalls (1.5 s coast) when a node blows within 60 m.
+- **Sky traffic**: ≤ 2 planes a minute lose an engine (fire, limp, maybe a crash).
+- **Satellites**: one every 8–20 s (Carrington every 4 s) streaks in from the west at 25°, a white-hot head and an
+  orange tail across the whole sky, breaking into 2–5 fragments at 30 km, a double sonic boom arriving late. Within
+  3 km they land for real: small blast, crater, a fuel fire, a tumbling gold-foil wreck (physics body) and two solar
+  wings fluttering down. Far ones flash on the horizon.
+- **The station** (Carrington, or the spawn / command): a bright point from the west inside a plasma sheath that
+  breaks at 70 km into 4 burning pieces (flashes at 40 / 15 km, booms). The truss cartwheels and lands first; two wing
+  clusters burst at 6 km into **6 golden 30 × 70 m wings** that flutter down for ~40 s with glints and land as flat
+  drivable slab ramps (crushing what is under them); the **core** touches down at the target, **skips 3 times**
+  (400 / 250 / 120 m: huge blast, shock ring, 20 m crater, buildings collapse, trees felled, slow-mo on the first),
+  then ploughs a 200 m furrow and lies burning. Chip `☄ STATION 0:42` (tap = director camera on the core).
+- **End**: curtains rise and fade, the copper sun releases, lamps come back in the order they died, towns relit one by
+  one, `GRID RESTORED`. Wrecks stay until cleanup.
+- Strengths: **flare** (half length, no station) · **storm** (8 + 12 + 180 + 60 s) · **carrington** (1.5×, more
+  satellites, the station).
+
+Commands:
+- `solarstorm [flare|storm|carrington] [low]` — start now around you. e.g. `solarstorm storm`, `solarstorm carrington low`.
+- `solarstorm low on|off` — curtains down to the rooftops (works before or during a storm).
+- `solarstorm cascade [here]` — a transformer chain now (here = from the street right next to you).
+- `solarstorm sat [here|ahead [m]|crosshair|city|at <place>]` — one satellite comes down there (~24 s).
+- `solarstorm station [here|ahead [m]|crosshair|city|at <place>] [seconds 8–300]` — the station's core touches down there
+  (default 60 s; short countdowns play the re-entry faster). e.g. `solarstorm station city 20`.
+- `solarstorm watch` (director follows the core) · `solarstorm end [now]` · `solarstorm clear` (wrecks, slabs, hulk) ·
+  `solarstorm status` (JSON: phase, aurora level / sheets, grid fronts / nodes / blackouts, satellites, station phase /
+  eta / wings). Aliases `sunstorm`, `geostorm`. Target word `station` (impact point) for `fly … target`.
+- Spawn menu: "Falling satellite", "Station deorbit" (Disasters). Chaos event `solarstorm` (Wild+, Apocalypse =
+  Carrington). The apocalypse opens with the flare (level 3: Carrington).
+
+Filmable scenes:
+- (30 s) `night; teleport downtown; solarstorm storm; solarstorm low on; wait 22; solarstorm cascade here; cam chase; wait 20`
+  — the street dying behind the car in blue bangs under green curtains.
+- (45 s) `teleport hills; solarstorm station city 20; solarstorm watch; wait 40` — the station's pieces cross the sky, wings
+  flutter down, the core skips across the city.
+- (25 s) `solarstorm storm; wait 21; fly jumbo agl 600 over city; wait 20` — fly at 600 m into a wall of light: crackle, static, a cough.
+
 ### T4-N06 · Skybreak
 
 **The sky cracks like glass.** A white flash and a frozen-lake crack: a web of glowing white-cyan lines races across
@@ -14879,6 +14932,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1144 · 2026-12-17:** Tab → Chaos → Solar storm (Flare / Storm / Carrington): a copper sun, aurora curtains coming down in daylight (Low aurora = to the rooftops, fly through them), transformer cascades blacking out streets and towns, burning satellites, and on Carrington the space station falls: fluttering golden wings and a core that skips across the suburbs. Commands: solarstorm storm · solarstorm low on · solarstorm cascade here · solarstorm station city 20.
 
 - **v1143 · 2026-12-17:** Crystal fields: the biggest chunks of a shattered crystal near you are now real bodies that tumble, crush and block the road (ram one at speed to burst it). New 150 m gorges with a 200 m crystal bridge whose slabs ring a scale as you drive over; blow the arch and the deck falls into the gorge (crystalbridge go / crystalbridge collapse, God → World → Crystal fields).
 

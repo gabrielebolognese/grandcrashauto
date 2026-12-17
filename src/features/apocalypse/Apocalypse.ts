@@ -183,6 +183,7 @@ export class ApocalypseSystem implements FeatureSystem {
       /* gone */
     }
     ctx.features.supercell?.end(); // T4-N01: it rains out
+    if (ctx.features.solarstorm?.running) ctx.features.solarstorm.end(); // T4-N05: the curtains rise, the grid comes back
     if (!quiet) {
       this.sound('raid auto');
       this.titles.hideAll();
@@ -521,6 +522,14 @@ export class ApocalypseSystem implements FeatureSystem {
     add(A[0] + 5, 'omen: a rumble', '', () => {
       ctx.cameraRig.shake(0.2, 2.5);
       return 'quiet';
+    });
+    // T4-N05: the sun flares and a geomagnetic storm opens act 1 (curtains, the grid failing; level 3 = Carrington: the station falls)
+    if (ctx.features.solarstorm) add(A[0] + 6, 'omen: the sun flares (solar storm)', '', () => {
+      const S = ctx.features.solarstorm;
+      if (!S) return 'error: T4-N05 solar storm not loaded';
+      if (S.running) return 'quiet';
+      const r = S.start(lvl >= 3 ? 'carrington' : 'storm');
+      return r.startsWith('error') ? r : '';
     });
 
     // ── Act 1 · Tremors ──
