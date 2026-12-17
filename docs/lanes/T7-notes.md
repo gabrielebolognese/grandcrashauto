@@ -611,6 +611,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     no room = pancake). Triggers: `ships.hit` on a tower part (sum ≥ 90 + 0.8·tall), `blast` / `planeExplosion` ≥ 9 m
     radius near a tower. Commands `driftcity topple|domino|rebuild|info`, god items, agent state `mega.towers`.
 
+- **SH05 planes vs ships** (ids on the `ships` feature via its Codex; files `src/features/ships/vs/`; never seen in a
+  browser, no smoke run):
+  - Breakup (T7): `shipOf(tag)` = collider data `{ship, part | deckJet}` → surface 'building' (metal), contact normal up
+    (manifold, else a ray down onto that collider) → 'runway'; ship point velocity (linvel + ω×r) subtracted from the
+    impact / slide velocities (`Assembly.cShip / cRef`). `IBreakup.shipImpact(q: ShipImpactQuery) → keep 0..1` (contracts)
+    is called from handleImpact (E > 0.2 MJ); keep > 0 = punch-through: no smash, linvel = keep × vPre (relative), splat
+    shatters it, the fireball flies with it.
+  - `vs/ShipHits.ts` (`sys.hits`): hole via `sys.damage` (≥ holeMinMJ 6; decks ≥ deckMinMJ 60), split / blastAt by
+    hullGJ, punch (part colliders off punchS 1.5 s) or TEAR (top block, E ≥ superGJ × (L/300)²: hidden + colliders off;
+    `torn` map re-applied 2 Hz, released when the visual shows it again), two fires + `fx.attachFire` deck patches
+    (≤ deckFires 8), heel = angvel kick on the free hull (heelK · E / (20 · disp kg) ≤ 8°) + momentum share, spillNear on
+    stacks, deck-jet colliders (`jet:<i>`) → Carrier.ignite. Also: explosions ≥ 6 m radius on container ships spill;
+    hero beams summed per ship (1.5 s) past 40 + 1.2 L → split; carReset / cleanup → `reset()`; `applyWave` (E04 / F04
+    hook on IShips) schedules a surf per near ship (cripple + push + roll/pitch kick). Config keys in ships/config.ts
+    (SH05 block). Event `shipHit` (vs/events.ts, + cableSnap, carrierBolter).
+  - `vs/ShipTargets.ts`: aim points (bow / bridge = helmEye / mid / stern / funnel / deckpark / stacks), `ramAim` lead
+    pursuit → `MissileSystem.ramShip(fn, name)` (new; IMissiles.ramShip optional; plane `ram` / watch clear it),
+    `shipSource` = X01 lock source 'ships' (heat 0.3, registered in ShipHits.init).
+  - Arrestor: `vs/Arrestor.ts` = `DECK_GEO` (supercarrier from DOMINION, carrier = Bastion 9° from (−2, −158), wires
+    40..76) + `Meatball` (11 glow spheres, 1 instanced draw). The trap code stays in `mega/Carrier.ts` but is generic now:
+    `wireDeck()` (nearest wired rail ship ≤ 3.2 km), `restOf(type)` (jets: impostor restH; others PlaneGear.restHeight of
+    your visual), `vApp` (jets 68, others 1.3 × stall), snap > SNAP_V 90 m/s or SNAP_E 2.5e8 J (whip render in the cable
+    mesh, nearest ≤ 3 parked jets cook off), bolter past last wire + 12, LSO now 3.5° to touchS = wire 3 + 20, sets
+    `gearLock = 1` + `planes.approachTarget` (new IPlaneSystem field; nothing consumes it yet). Non-jets / Bastion: full
+    throttle after the stop = released (take off yourself). `PlaneSystem.classifyTouchdown`: on a ship tag the sink rate
+    / ground speed are relative to the deck (`deckVel`), surface 'runway'.
+  - Commands (vs/register.ts): `ramship` / `shootship` (+ T7 hook in Agent.ts: `ram ship …`, `shoot ship …`), `land
+    carrier [id|type] [planeType] [manual]` (spawns a Bastion ahead when none is near), `shipwave`; map actions RAM /
+    LAND; god items; agent state `shipvs`; Codex SH05; fragment `public/endpoint/features/SH05.md`.
+
 - **X03 guns** (feature `src/features/guns/`, slot postCamera order 4 = after X01; `ctx.features.guns`). GunCore is
   X01's `Weapons.guns` (GunHook in weapons/types.ts): X01 keeps trigger / magazines / heat / mounts; hitscan defs with a
   `gun` block go through `GunCore.shoot` (seeded spread per weapon `Rng.from(seed, hashString(id))`, twinMg 4° auto-aim
@@ -885,7 +915,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   feel (spillRate, boxLeeway, ghost check), duck size / spread (duckSize, burst speeds in Ducks.burst). Ducks ride the
   still level + a sine (no ocean waves in their shader): in storms they clip waves. The whirlpool pulls loose box bodies
   (any floating dynamic body) but not ballistic boxes or ducks. Ferry cars don't spill (SH05: `ctx.cars.instancingGeometry`).
-  SH05 still to build on top: ShipHits / Arrestor / ShipTargets, `containerSpill` from impacts > 50 MJ near a stack.
+  (SH05 built on top: see the SH05 entry.)
 - SH02 open (never seen in a browser: build-don't-test): tune CONFIG.features.ships SH02 knobs if driving feels off —
   types.<id>.drive (a / stop / spool / slew / planing / planeFrom / latG), yawT (yaw lag), wash, latLin / latQuad,
   leanDeg, beachHeelDeg, anchor*, aiReach / aiCap. `ship test stop` prints model vs table (+ `run` measures in game).
@@ -923,11 +953,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   P03 gunsight lead pip (the breath beat uses its own 1.2° pipper test, 1 km/s rounds); F11 heartbeat cue (local
   synth now, TODO(F11) in Intercept.thump); F12 auto replay pass on `shootdown.kill`; never flown in a browser (build-don't-test): tune
   CONFIG.missiles.intercept if the slot keeping oscillates (kLat / kVel / kLead / kInt).
-- P01 open: SH05 wires (`setHook`, `state.hook`, `visual.hookPoint`), C08 ejection (`canopy` part + joint,
+- P01 open: C08 ejection (`canopy` part + joint,
   `visual.seat`), F15 vapour cone on `sonicBoom`, F11 jet sounds (CONFIG.audio.plane.viper/hammerhead/wraith exist).
 - G03 hand-over open (never seen in a browser): T2 may now drop its fresh-airframe path (its 30 m dedupe stays safe). A
   becomeNow swap to the SAME plane type is a no-op in planePlayable (no ghost). Hidden debris parts on a handed airframe
   still get a sky collider (AirTraffic.spawnAt only skips parts off the root): harmless, invisible.
+- SH05 open (never seen in a browser, no smoke run, no sh05.mjs scenario: lead rule): tune punchFrac / superGJ / heelK
+  (does a 230 m/s jumbo come out of the liner's far side? does she heel 3–8°? the heel is an angvel kick sized by a
+  guessed roll period 0.65 B), whether Rapier's raycast vehicle really uses the deck body's velocity for wheel friction
+  (a plane released on a moving deck should stay put; if it slides aft, add the deck velocity in PlaneGear), the
+  meatball size / place (DECK_GEO lensS / lensOff), the whip arc (renderWhip). Not built: ferry cars spilling
+  (`ctx.cars.instancingGeometry`), a generic `approachTarget` consumer in PlaneSystem for non-carrier decks (yacht
+  helipad, ferry car deck: any deck works physically, there's just no assist), F11 sounds for cableSnap / bolter /
+  shipHit (DeckSound.trap reused), C03 crew ragdolls on a wire snap (the crew flinches).
 - SH04 open (never seen in a browser beyond one smoke boot): tune the catapult feel (TAXI_S / STROKE_S / END_SPEED in
   Carrier.ts; the jet's rest height uses the impostor geometry's min y, may float / sink a little), the vee
   (VEE slots, leader orbit radius / speeds in `fly`), MEGAHORN shake numbers, Driftcity looks (tower palette, harbour).

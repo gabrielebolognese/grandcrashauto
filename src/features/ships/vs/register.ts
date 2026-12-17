@@ -103,6 +103,22 @@ export function registerVs(getSys: () => ShipsSystem | null, getCtx: () => GameC
   };
   registerAgentCommand('land', landCmd, 'land carrier [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual] — you on final 2.6 km astern of a carrier on the 3.5° glide path; the LSO autopilot flies the ball down to a wire (stick = take over; manual = you fly). No carrier near: one is spawned ahead. Over 90 m/s (or a jumbo) the wire snaps', { feature: NAME });
 
+  const waveCmd = (a: string[], _raw: string, ctx: GameContext): string => {
+    const sys = getSys();
+    if (!sys) return 'error: the ships feature is off';
+    const nums = a.map(Number).filter((x) => Number.isFinite(x));
+    const h = Math.max(1, Math.min(60, nums[0] ?? 15));
+    const sp = Math.max(5, Math.min(200, nums[1] ?? 40));
+    const DIRS: Record<string, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+    const from = DIRS[a.find((x) => DIRS[x]) ?? 's'];
+    const cam = ctx.engine.camera.position;
+    // it starts 3 km out on that side and runs toward (and past) the camera
+    const origin = { x: cam.x + from[0] * 3000, z: cam.z + from[1] * 3000 };
+    const n = sys.applyWave({ x: -from[0], z: -from[1] }, h, sp, origin);
+    return `🌊 a ${Math.round(h)} m wave at ${Math.round(sp)} m/s from 3 km ${a.find((x) => DIRS[x]) ?? 's'}: ${n} near ship${n === 1 ? '' : 's'} will be picked up (first in ~${Math.round(3000 / sp)} s)`;
+  };
+  registerAgentCommand('shipwave', waveCmd, 'shipwave [height m 1..60] [speed m/s] [from n|e|s|w] — a wave front (the E04 / F04 hook) starts 3 km out and runs past the camera: every near ship surfs it (off the rails, small ones thrown ashore)', { feature: NAME });
+
   // ── map: RAM / LAND on a ship card ──
   registerMapAction({
     id: 'ships.ram',

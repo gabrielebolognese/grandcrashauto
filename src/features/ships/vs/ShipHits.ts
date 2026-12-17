@@ -48,6 +48,12 @@ export class ShipHits {
   readonly counts = { hits: 0, holes: 0, punches: 0, torn: 0, splits: 0, fires: 0, spills: 0, cookoffs: 0 };
   last: { shipId: string; name: string; part: string; energyMJ: number; passThrough: boolean; torn: boolean; heelDeg: number; deck: boolean } | null = null;
   private readonly evPos = new THREE.Vector3();
+  /** H02 beam damage summed per ship (1.5 s window) */
+  private readonly beams = new Map<string, { t: number; sum: number }>();
+  /** E04 / F04 wave fronts on their way to ships: the hull is picked up at `at` (game time) */
+  private readonly waves: { rec: ShipRec; at: number; dx: number; dz: number; h: number; speed: number }[] = [];
+  /** wave stats for the agent state */
+  lastWave: { ships: number; height: number; speed: number } | null = null;
 
   constructor(private ctx: GameContext, private sys: ShipsSystem) {}
 
@@ -67,6 +73,27 @@ export class ShipHits {
       const got = this.sys.sink.spill.spillNear(r, _r, Math.max(SHIPS_CFG.spillReachImpact, rad * 1.5), Math.round(THREE.MathUtils.clamp(rad / 1.5, 3, 20)));
       this.counts.spills += got;
     });
+    // H02 hero beams: a beam held across a hull adds up; past its girder (∝ L) the hull is cut in two there
+    this.ctx.events.on('ships.hit', (e) => {
+      if (e.kind !== 'beam') return;
+      const r = this.sys.rec(e.id);
+      const rail = r?.rail;
+      const P = rail?.tpl.parts[e.part];
+      if (!r || !rail || !P || (P.kind !== 'hull' && P.kind !== 'cargo') || rail.piece) return;
+      const b = this.beams.get(r.id);
+      const sum = (b && this.t - b.t < 1.5 ? b.sum : 0) + e.amount;
+      this.beams.set(r.id, { t: this.t, sum });
+      if (sum < 40 + 1.2 * SHIP_SPECS[r.type].L) return;
+      this.beams.delete(r.id);
+      rail.frame(e.point, _r);
+      const u = (_r.z - rail.tpl.sternZ) / Math.max(1, rail.tpl.bowZ - rail.tpl.sternZ);
+      if (this.sys.split(r.id, THREE.MathUtils.clamp(u, 0.15, 0.85))) this.counts.splits++;
+    });
+    // R / clean-up: your session's loose boxes and ducks go, deck fires out, punched blocks close
+    this.ctx.events.on('carReset', () => this.reset());
+    this.ctx.events.on('physicsBudget.cleanup', ({ owner }) => {
+      if (!owner || owner === 'ships') this.reset();
+    });
     // a split rebuilds the rails: torn blocks stay torn on whichever piece carries them (re-checked in update)
     this.ctx.events.on('ships.split', ({ id, pieces }) => {
       const set = this.torn.get(id);
@@ -79,6 +106,15 @@ export class ShipHits {
     const b = this.ctx.breakup as { shipImpact?: unknown } | undefined;
     if (b && b.shipImpact) b.shipImpact = null;
     this.clear();
+  }
+
+  /** R / clean-up: loose boxes + ducks, deck fires, open blocks (torn blocks stay torn until the ship is repaired). */
+  reset(): void {
+    this.sys.sink.spill.clear();
+    for (const f of this.fires) f.h.stop();
+    this.fires.length = 0;
+    for (const o of this.offs) if (!o.rec.dead) this.setPartColliders(o.rec, o.part, true);
+    this.offs.length = 0;
   }
 
   clear(): void {
@@ -350,10 +386,68 @@ export class ShipHits {
     return deg;
   }
 
+  // ─────────────────────────────── waves (E04 tsunami / F04 sea impact) ───────────────────────────────
+
+  /** IShips.applyWave: schedule the front's arrival at every near ship ahead of it (within 30 km). */
+  applyWave(dir: { x: number; z: number }, height: number, speed: number, origin: { x: number; z: number }): number {
+    const l = Math.sqrt(dir.x * dir.x + dir.z * dir.z);
+    if (!(l > 1e-6) || !(height > 0) || !(speed > 0)) return 0;
+    const dx = dir.x / l;
+    const dz = dir.z / l;
+    let n = 0;
+    for (const r of this.sys.recs) {
+      const rail = r.rail;
+      if (!rail || r.dead || r.hold) continue;
+      const along = (rail.curP.x - origin.x) * dx + (rail.curP.z - origin.z) * dz;
+      if (along < -SHIP_SPECS[r.type].L || along > 30000) continue;
+      this.waves.push({ rec: r, at: this.t + Math.max(0, along) / speed, dx, dz, h: height, speed });
+      n++;
+    }
+    this.lastWave = { ships: n, height, speed };
+    return n;
+  }
+
+  /** The front reaches a hull: off the rails, surfing (push ∝ height / √L: small boats fly), rolled / pitched. */
+  private surf(w: { rec: ShipRec; dx: number; dz: number; h: number; speed: number }): void {
+    const r = w.rec;
+    const rail = r.rail;
+    if (!rail || r.dead || r.hold) return;
+    this.sys.cripple(r);
+    const body = rail.body;
+    if (!body || !body.isDynamic()) return;
+    const spec = SHIP_SPECS[r.type];
+    const g = 9.81;
+    // carried along: up to 70 % of the front's speed for small hulls, less for big ones; lifted by the crest
+    const carry = Math.min(0.7 * w.speed, (w.h * 9) / Math.sqrt(Math.max(4, spec.L)));
+    const up = Math.min(18, Math.sqrt(2 * g * w.h) * (spec.L < 60 ? 0.9 : 0.45));
+    const lv = body.linvel(_rv);
+    body.setLinvel({ x: lv.x + w.dx * carry, y: lv.y + up, z: lv.z + w.dz * carry }, true);
+    // beam-on: roll toward the wave's travel; bow-on: pitch the bow up
+    _q.copy(rail.curQ).invert();
+    _x.set(w.dx, 0, w.dz).applyQuaternion(_q);
+    const k = Math.min(1.2, w.h / Math.max(3, spec.B * 0.5));
+    _o.set(-_x.z * k * 0.6, 0, -_x.x * k * 0.9).applyQuaternion(rail.curQ);
+    const av = body.angvel(_rv);
+    body.setAngvel({ x: av.x + _o.x, y: av.y + _o.y, z: av.z + _o.z }, true);
+    rail.toWorld(_o.set(0, rail.tpl.deckY, rail.tpl.bowZ * 0.8), _w);
+    _x.set(w.dx * carry, up, w.dz * carry);
+    this.ctx.fx.splash?.({ position: _w, velocity: _x, size: Math.min(40, spec.B * 0.6 + w.h) });
+  }
+
   // ─────────────────────────────── per frame ───────────────────────────────
 
   update(dt: number): void {
     this.t += dt;
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i];
+      if (this.t < w.at) continue;
+      this.waves.splice(i, 1);
+      try {
+        this.surf(w);
+      } catch (err) {
+        console.warn('[ships] wave failed', err);
+      }
+    }
     // punched blocks close again (unless torn meanwhile)
     for (let i = this.offs.length - 1; i >= 0; i--) {
       const o = this.offs[i];
@@ -389,6 +483,6 @@ export class ShipHits {
   }
 
   info(): Record<string, unknown> {
-    return { counts: { ...this.counts }, last: this.last, punched: this.offs.length, torn: [...this.torn.entries()].map(([id, s]) => ({ id, parts: [...s] })), deckFires: this.fires.length };
+    return { counts: { ...this.counts }, last: this.last, punched: this.offs.length, torn: [...this.torn.entries()].map(([id, s]) => ({ id, parts: [...s] })), deckFires: this.fires.length, waves: this.waves.length, lastWave: this.lastWave };
   }
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 669 · 2026-12-17
+Endpoint version: 670 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6771,6 +6771,14 @@ Lock-on: ships are X01 / X02 lock targets (heat 0.3) once they are near (real). 
 Events: `shipHit {shipId, part, energy, passThrough, torn, heelDeg, deck}`. State: `fstate shipvs` →
 `{hits: {counts, last, punched, torn, deckFires}, trap}`.
 
+**Spills, hooks & waves**:
+- Container ships spill when they list past 20°, split, or take a > 50 MJ hit / ≥ 6 m blast within 30 m of a stack:
+  up to 60 / 30 / 16 loose boxes float, drift with the wind and sink after 30–300 s; 1 in 40 bursts into rubber ducks.
+  R (car reset) / `cleanup` clears the loose boxes and ducks and puts the deck fires out.
+- `shipwave [height] [speed] [from n|e|s|w]`: a wave front 3 km out runs past the camera; every near ship surfs it
+  (off the rails, rolled beam-on, small ones thrown ashore). Code hook: `ctx.ships.applyWave(dir, height, speed, origin)`.
+- A hero beam (H02) held across a hull cuts the ship in two there; `ctx.ships.grab(id)` lifts it (H05).
+
 **Landing on ships**: any plane, any deck (velocities relative to the deck: touchdowns are judged against the moving,
 heaving deck). The two carriers (Bastion `carrier`, Dominion `supercarrier`) have **4 arresting wires**:
 - `land carrier [id|nearest|carrier|supercarrier] [prop|trainer|bizjet|airliner|jumbo|viper|hammerhead|wraith] [manual]`
@@ -8917,6 +8925,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v670 · 2026-12-17:** New 'shipwave 20 40' sends a wave front past the camera: every near ship surfs it, small boats get thrown ashore. Hero beams now cut ships in half, and R clears loose containers and rubber ducks.
 
 - **v669 · 2026-12-17:** Mesa-top observatories dot the red desert's table land; the salt highway's lines now follow only the truly flat floor and the motel stop sits on the real ground (salt go).
 

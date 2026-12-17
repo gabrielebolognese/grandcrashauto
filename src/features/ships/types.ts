@@ -243,6 +243,13 @@ export interface IShips {
   camView?(name: string): string | null;
   /** SH02: one line for the agent text view (SHIP block) while at a helm, '' otherwise. */
   helmLine?(): string;
+  /**
+   * SH05 · a wave front for E04 tsunamis / F04 sea impacts: starts at the LOCAL point `origin` (x, z), runs along `dir`
+   * (x, z, normalised here) at `speed` m/s, `height` m tall. Every near ship it reaches (within 30 km) is picked up:
+   * off the rails as a free hull surfing with the wave (small ones are thrown far enough to land ashore), rolled when
+   * beam-on, pitched when bow-on. Returns how many ships it will reach.
+   */
+  applyWave?(dir: { x: number; z: number }, height: number, speed: number, origin: { x: number; z: number }): number;
 }
 
 declare module '../../game/contracts' {

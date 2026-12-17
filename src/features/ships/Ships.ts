@@ -1448,6 +1448,11 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return this.real(r);
   }
 
+  /** SH05: a wave front (E04 tsunami / F04 sea impact) picks up the near ships (vs/ShipHits). */
+  applyWave(dir: { x: number; z: number }, height: number, speed: number, origin: { x: number; z: number }): number {
+    return this.hits.applyWave(dir, height, speed, origin);
+  }
+
   /** SH03: crippled: off the rails as a free drifting body (engines stopped), flooding from now on. */
   cripple(r: ShipRec): void {
     const rail = this.real(r);
