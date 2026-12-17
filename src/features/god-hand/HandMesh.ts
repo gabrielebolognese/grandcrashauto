@@ -49,7 +49,10 @@ void main() {
   float sh = sin(a.y * 0.07 - uTime * 2.2 + sin(a.x * 0.023 + a.z * 0.019 + uTime * 0.6) * 2.5) * 0.5 + 0.5;
   float veins = smoothstep(0.82, 1.0, sin(a.x * 0.11 + a.z * 0.09 + a.y * 0.05 + uTime * 1.3) * 0.5 + 0.5);
   vec3 col = mix(uColor * 0.7, uRim * 1.8, rim) * uGlow + uColor * (sh * 0.25 + veins * 0.35) * uGlow;
-  float alpha = uOpacity * (0.3 + 0.7 * rim) + sh * 0.06 + veins * 0.08;
+  // N04-d: a deep amber contour just inside the bright rim, so the silhouette reads over a pale city from the high cam
+  float edge = smoothstep(0.28, 0.5, rim) * (1.0 - smoothstep(0.62, 0.86, rim));
+  col = mix(col, uColor * vec3(0.62, 0.36, 0.1) * uGlow, edge * 0.75);
+  float alpha = uOpacity * (0.5 + 0.5 * rim) + edge * 0.25 + sh * 0.06 + veins * 0.08;
   float h = vW.y - uFadeY0;
   alpha *= 1.0 - smoothstep(0.0, uFadeLen, h);
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));

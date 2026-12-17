@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 748 · 2026-12-17
+Endpoint version: 749 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3748,7 +3748,7 @@ Places (`places` lists them with ids): **Cities** (`city.downtown city.beach cit
 
 | Command | Effect |
 |---|---|
-| `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key) |
+| `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key). A bare `teleport city` / `teleport town` = the start city's downtown (the titan-tree city is `teleport canopy city`) |
 | `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon alt 3000` |
 | `… foot` · `… speed 40` · `… heading 90` | arrive on foot · at that speed (m/s) · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
 | `… as plane.jumbo` · `… exact` · `… y 42` | become any playable behind the warp (`become` ids) · land exactly on the point (no road search, no run-up) · stand on that surface height (a deck / roof). Bookmarks use all three: `teleport at 1200 -3400 alt 600 heading 90 speed 110 as plane.jumbo exact` |
@@ -9957,6 +9957,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v749 · 2026-12-17:** The god hand is now a solid gold hand with an amber outline that reads from the high camera (F3 / hand on, then hand cam high), and 'teleport city' now takes you to the start city's downtown instead of a city 1.5 km up a titan tree.
 
 - **v748 · 2026-12-17:** Every town now has a fenced construction site with a tower crane and a wrecking-ball crawler aimed at the tallest building on the street. Try: towns go; towns crane (or god menu World → Towns → Town construction site), then crane go to climb in.
 

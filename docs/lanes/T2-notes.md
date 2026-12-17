@@ -814,6 +814,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   screen (smoke budget spent). Next check: a bookmark WITHOUT a teleport line (the N04 one worked: `hand on` first)
   e.g. `hand on; wait 3; hand cam high; wait 2; hand grab crown` from the default spawn in the city. Also odd:
   `teleport city` landed (or was still landing) in the violet biome at 1552 m: check what "city" resolves to.
+- **T2-N04-d check** (2026-12-17): the one smoke (`?bm=` = `hand on; wait 3; hand cam high; wait 2; hand grab crown`,
+  default spawn, 95 % CPU / 10 fps, script .smoke/t2-n04d.mjs not committed): WORKS. Mode godhand, the high cam at
+  364 m over downtown, the crown dive → `held: "the top of the building"` and still held 6 s later. But the hand itself
+  was a barely visible pale smear (face-on alpha 0.13 over the pastel city) → HAND_FS now has a deep amber contour
+  band inside the rim + base alpha 0.5 + 0.5 rim, config opacity 0.5 / glow 1.5 / colour 0xffcf7a (not re-smoked).
+  `teleport city` resolved by name fragment to `titans.canopy` "Canopy City · <name>" (arrive agl 0.62 × tree height
+  ≈ 1.5–1.9 km, ring 3): fixed in `resolvePlace` (START_CITY_WORDS city / town / the city / start city … →
+  `city.downtown`, after the exact-id match). Seen in the run: overlay "[highways] network worker stopped answering"
+  (T-highway owner; machine saturated) and the car HUD (speedo / EXPLODE) stays up in godhand mode.
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

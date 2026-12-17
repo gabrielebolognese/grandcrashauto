@@ -225,6 +225,9 @@ export function biomeDest(ctx: GameContext, q: string): Dest | null {
   return { id: `biome.${d.key}`, name: d.name, icon: d.icon, ax: site.ax, az: site.az, ring: d.ring, cat: 'biome', heading: d.centre ? 0 : Math.round(out), blurb: `${d.id} · ring ${d.ring} ${ringWord(d.ring)}` };
 }
 
+/** Bare words meaning the start city (resolved to city.downtown before the name-fragment match). */
+const START_CITY_WORDS = new Set(['city', 'town', 'the city', 'start city', 'city centre', 'city center', 'downtown city']);
+
 /**
  * Resolve a place phrase: a registry id (city.downtown, wonder.stone-arch, biome.violet-forest), an old map id
  * (beach, garage, pin), an id tail (downtown → city.downtown), a biome key / name, or a name fragment.
@@ -240,6 +243,12 @@ export function resolvePlace(ctx: GameContext, q: string): Dest | null {
   }
   const exact = all.find((p) => p.id.toLowerCase() === s);
   if (exact) return destOfPlace(exact);
+  // N04-d: a bare "city" / "town" is the START city (downtown). It used to fall through to the name match below and
+  // hit the first name containing "city" (the titans' "Canopy City", 1.5 km up a tree in another biome).
+  if (START_CITY_WORDS.has(s)) {
+    const home = all.find((p) => p.id === 'city.downtown') ?? all.find((p) => p.feature === 'nav' && p.category === 'city');
+    if (home) return destOfPlace(home);
+  }
   // wonders by key / kind / name (S01's resolver: "wonder.stone-arch" = the nearest stone arch)
   const wm = /^wonders?[.\- ](.+)$/.exec(s);
   if (wm) {

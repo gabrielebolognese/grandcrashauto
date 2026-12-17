@@ -63,9 +63,9 @@ export const GH = defineFeatureConfig('godhand', {
   camOrbit: 380,
   panSpeed: 40,
   /** Look of the hand. */
-  opacity: 0.42,
-  glow: 1.6,
-  color: 0xffe2a8,
+  opacity: 0.5,
+  glow: 1.5,
+  color: 0xffcf7a,
   rim: 0xfff6e0,
   /** The god-ray cone (opacity while active, at arrival). */
   beam: 0.09,
