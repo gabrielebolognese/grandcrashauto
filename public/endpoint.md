@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 714 · 2026-12-17
+Endpoint version: 715 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9488,6 +9488,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v715 · 2026-12-17:** Fix: destroyed / streamed-out structures (bridges etc.) are no longer kept alive by the damage system's scratch lists after a blast or query; no gameplay change.
 
 - **v714 · 2026-12-17:** Demolition charges now stick to the great wall panels, arcology tiers and other structures (bridges, cranes, wonders): aim the 🧨 charges at one (amber outline), FIRE to place, hold ALT to preview 'PANEL FALLS ✔' and arm. Try: wall go; demo wall; demo arm, or God ▸ Weapons ▸ Demolition ▸ Wire the nearest WALL panel.
 

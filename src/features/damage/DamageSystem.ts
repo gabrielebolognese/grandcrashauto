@@ -23,6 +23,12 @@ const QUEUE_CAP = 512;
 const RING = 24;
 const MAX_CANDS = 4096;
 const UP = new THREE.Vector3(0, 1, 0);
+/** Z08-f: parked in the per-depth hit / event records between applies, so they don't pin the caller's input (target, skip, sourceRef). */
+const IDLE_INPUT: Readonly<DamageInput> = { position: new THREE.Vector3(), radius: 0, impulse: 0, kind: 'explosion' };
+/** Z08-f: drop the scratch candidate refs [0, n) after a gather (stale slots pinned unloaded handles → owners → closures). */
+function clearCands(c: Destructible[], n: number): void {
+  (c as (Destructible | null)[]).fill(null, 0, n);
+}
 const IDENT_ROT = { x: 0, y: 0, z: 0, w: 1 };
 /** Player impacts against these collider kinds become impact applies (r 2.5 m). */
 const IMPACT_BRIDGE = new Set<ColliderKind>(['building', 'misc', 'staticProp']);
@@ -145,6 +151,9 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       this.hitRecs.push(new HitRec());
       this.hitEvents.push({ input: this.bridgeStack[0], reached: 0, surface: 'ground' });
     }
+    // Z08-f: one spare scratch list for query / raycast / targets run from callbacks at the deepest apply (never
+    // shares the list an apply is still walking, now that lists are nulled after use)
+    this.cands.push([]);
     for (let i = 0; i < QUEUE_CAP; i++) {
       const pos = new THREE.Vector3();
       this.queue.push({
@@ -202,7 +211,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   private collectTargets(center: THREE.Vector3, radius: number, out: WeaponTargetLike[]): void {
-    const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
+    const c = this.cands[Math.min(this.depth, MAX_DEPTH)];
     const ox = this.originX, oz = this.originZ;
     const ax = center.x + ox, az = center.z + oz;
     const stamp = this.hash.nextStamp();
@@ -231,6 +240,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       } else t.vel.set(0, 0, 0);
       out.push(t);
     }
+    clearCands(c, m);
   }
 
   warmup(): void {
@@ -334,7 +344,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   }
 
   query(center: THREE.Vector3, radius: number, out: DestructibleHandle[], kinds?: readonly DestructibleKind[]): number {
-    const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
+    const c = this.cands[Math.min(this.depth, MAX_DEPTH)];
     const ox = this.originX, oz = this.originZ;
     const ax = center.x + ox, az = center.z + oz;
     const stamp = this.hash.nextStamp();
@@ -347,6 +357,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       h.syncCenter(); // callers read h.spec.center (LOCAL)
       out[n++] = h;
     }
+    clearCands(c, m);
     out.length = n;
     return n;
   }
@@ -358,7 +369,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const len = dir.length();
     if (!(len > 1e-9) || !(max > 0)) return null;
     const dx = dir.x / len, dy = dir.y / len, dz = dir.z / len;
-    const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
+    const c = this.cands[Math.min(this.depth, MAX_DEPTH)];
     const stamp = this.hash.nextStamp();
     const h2 = len2(dx, dz);
     const m = this.hash.gatherRay(origin.x + this.originX, origin.z + this.originZ, h2 > 1e-9 ? dx / h2 : 1, h2 > 1e-9 ? dz / h2 : 0, max * Math.max(h2, 1e-3), c, 0, stamp, MAX_CANDS);
@@ -384,6 +395,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       best = h;
       bestPart = part;
     }
+    clearCands(c, m);
     if (!best) return null;
     best.syncCenter();
     this.rayOut.handle = best;
@@ -604,6 +616,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       }
       if (h.hp <= 0 && !h._dead) this.killHandle(h, hit);
     }
+    clearCands(cands, n);
     S.reached += reached;
 
     // ── push free debris (props, parked cars, NPCs react to the legacy event in their own modules) ──
@@ -616,6 +629,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     he.surface = this.surfaceOf(p, r);
     this.ctx.events.emit('damage.hit', he);
     if (input.legacyEvent) this.emitLegacy(p, r, input.impulse);
+    hit.input = IDLE_INPUT;
+    he.input = IDLE_INPUT;
     return reached;
   }
 
@@ -852,9 +867,10 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     if (R > 0) {
       // the focus sits within half a shift step of the new local origin: absolute = the new offset
       const ax = this.originX, az = this.originZ;
-      const c = this.cands[Math.min(this.depth, MAX_DEPTH - 1)];
+      const c = this.cands[Math.min(this.depth, MAX_DEPTH)];
       const m = this.hash.gatherBox(ax - R, az - R, ax + R, az + R, c, 0, this.hash.nextStamp(), MAX_CANDS);
       for (let i = 0; i < m; i++) c[i].syncCenter();
+      clearCands(c, m);
     }
     this.debris.onOriginShift();
     this.rubble.onOriginShift();

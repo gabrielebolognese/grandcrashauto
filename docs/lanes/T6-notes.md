@@ -953,3 +953,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   absolute `CONFIG.world.killY`. `wallGuard`: chassis keeps hard CCD (always on since spawn); next to slopes > 60°
   (`terrain.steepNear(x,z,12)`, every 4 steps, > 20 m/s) it adds `setSoftCcdPrediction(2 frames of travel, ≤ 12 m)`.
   Tunables `CONFIG.vehicle.killFloor`. Planes / ragdolls / npcs / props still use the absolute killY (not V01's).
+- ASK-T5-mxquv9ss (Z08-f leak): `DamageSystem` scratch candidate lists (`cands[depth]`) are nulled `[0, n)` after every
+  gather (apply / query / raycast / collectTargets / origin-shift sync, `clearCands`), and the per-depth `HitRec.input` /
+  hit-event `input` are parked on `IDLE_INPUT` after apply, so unloaded handles (bridges.chunk) don't survive.
+  One spare list (`MAX_DEPTH + 1`): query/raycast from a callback at the deepest apply never null the list it walks.
+  `rayOut.handle` still holds the last raycast hit (1 ref, returned object is reused by callers).
