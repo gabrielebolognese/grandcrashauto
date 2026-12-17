@@ -975,6 +975,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (24, touch), chip ⊾ angle (tap = level). God items World → Tilt, Codex T2-N11, map action `tilt.here`, command
   `tilt` (alias tip), agent state, bookmark part. Fragment `public/endpoint/features/T2-N11.md`.
 
+- **T2-N13 Petrify** (feature `src/features/god-petrify/`, name 'petrify', ids ['T2-N13'], slot postVehicle order 6,
+  `ctx.features.petrify: PetrifyApi`; config `CONFIG.features.petrify` = `PF`). `Petrify.ts` (system): pulse = one
+  `intersectionsWithShape` ball (QUERY groups, dynamic + enabled, nearest first, ≤ 400) then a real-time shell converts
+  ≤ 48 / frame as it passes; convert = store type / linvel / angvel, sky plane → `skyTraffic.control(id, noop)` + pin
+  (re-pinned every 60 s), fleet handle → `setAi('none')`, `setBodyType(Fixed)`, visual: sky root / breakup piece /
+  G04 `sizeHandle.object()` / `physicsBudget.meshOf` / top-level pose match → material SWAP (Map of originals), else a
+  CRUST mesh (fleet `instancingGeometry` × 1.03: fleet cars are instanced; else collider shapes merged). Collider
+  flags OR CONTACT_FORCE_EVENTS + threshold `breakForce[mat]`. Merge (> 12 visuals, 1 s after, not Midas / sky):
+  ctx.tasks slices → ONE position+normal mesh per group, originals get `hiddenMaterial()` (material.visible false: owners
+  can't un-hide it), per-member vertex ranges collapse on shatter. Shatter queue (blasts, D01 hits by collider,
+  damage.destroyed, contacts ≥ threshold; gold needs `goldHits` 2) → shards + fx (dust / mist / glassShards / sparks) +
+  owner despawn via the size-ray `scalables()` registry, else `setEnabled(false)`; neighbours within crackGap crack.
+  Thaw = crack material (uCrack per material) 0.4 s → restore everything, Fixed → stored type, velocities × thawKeep;
+  frozen fireballs → `fx.blast` (source 'petrify'). Midas: player colliders get CFE (thr max(30 kN, 3 × weight)),
+  contacts queue → convert into a running Midas group (30 s / 250 m), 2 / s. `validate()` 2 Hz: body removed (statue
+  stays merged) / retaken (type changed: its meshes restored). Cap 12 groups (low 8, phones 6): the oldest shatters.
+  `Materials.ts` (MeshStandardMaterial + onBeforeCompile: `vPetW` = world + uOrigin, defines PET_KIND / PET_CRACK;
+  shared via sharedMaterial so owner disposes are no-ops), `Shards.ts` (4 InstancedMeshes, stable slots swap-remove,
+  ballistic on game dt vs the burst's ground; real bodies `track(… bury)` with a proxy Mesh), `Fireball.ts` (ABSOLUTE
+  record of explosion / planeExplosion, lump sculptures in 4 InstancedMeshes + a Fixed body of ball colliders),
+  `Plaques.ts` (canvas atlas 2×4, one instanced billboard draw), `Sound.ts`. index.ts: god items World → Petrify, Codex,
+  places provider `statue.<id>` (category custom), target provider word `statue`, map actions `petrify.here` /
+  `petrify.thaw`, command `petrify` (aliases statue, stone), agent state. Key F6 (+ a capture keydown that
+  preventDefaults F6: browser focus), wheel while F6 held, Ctrl / Shift variants; pad POWER when `god.power ===
+  'petrify'` (raw D-pad / LT edges); touch `fire` slot 🗿 (priority 22, `armedTouch`). Fragment T2-N13.md.
+  Not done: C03 ragdolls / C05 animals (no freeze hook: they stay alive), live F01 puffs keep fading (no
+  `fx.clearNear`), "me too" has no orbit camera, size ray does not scale merged statues.
 - **T2-N10 Size ray** (feature `src/features/god-size/`, name 'size', ids ['T2-N10'], slot postVehicle order 12,
   `ctx.features.size: SizeApi` {mode, setMode, fire, fireAt, sizeBody, me, reset, list}; config `SZ` =
   CONFIG.features.size). `Size.ts` (system): entries (≤ 24, phones 10; the next one BAKES the oldest) with a spring in

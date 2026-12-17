@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1070 · 2026-12-17
+Endpoint version: 1071 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9308,6 +9308,49 @@ Commands:
 Filmable scene: `teleport city; spawn tnt x8 ahead 40; spawn car x6 ahead 45; wait 2; explode; wait 0.15;
 shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for the GoPro version).
 
+### T2-N13 · Petrify
+
+**Turn a moment to stone. Then break it.** A god power that pulses a white-gold shell (10–200 m, phones ≤ 100 m) from
+where you aim: everything dynamic it sweeps over (cars, buses, wrecks, crates, debris, G04 spawns, sky-traffic planes,
+stasis-held things) stops DEAD and turns to **marble** (cream with lilac veins), **gold** (sparkling metal), **glass**
+(pale blue, fresnel rim, see-through) or **ice** (frost). Explosions of the last 4 s inside the sphere become
+**frozen fireballs**: 12–40 lumps sized by age (a young blast = a tight hot blossom, an old one = a tall sooty
+column), tinted by the material (glass = amber glass). Statues are real and solid: drive up on them, park under a
+jumbo hanging in the air. Each pulse = a **statue** with an auto title ("A jumbo & 12 cars, in glass") on a floating
+plaque, listed as a place (map, search, `teleport statue.<id>`). Big groups (≥ 20) get a hit-stop + a director cut.
+
+**Then you hit it.** Contact force over the material's threshold (glass 25 kN, ice 60 kN, marble 140 kN, gold 400 kN),
+any blast in reach, bullets / projectiles (D01 hits) and destruction next to it SHATTER a statue: glass explodes into
+glittering shards with a tinkling roar, marble crumbles into chunks + a dust cloud, ice breaks into slabs + a cold
+mist, gold dents on the first hit then bursts into a fountain of ringing **coins** that carpet the street for 60 s. A
+shattered statue cracks its neighbours within 2 m (40 % each): a glass pile-up goes off like dominoes. The nearest
+shards are real little bodies that land on roofs and roll (later buried as rubble). **Thaw**: bright fracture lines
+crawl over the crust (0.4 s), it peels off and everything resumes with the exact velocity it had; frozen fireballs go
+off as a real blast. **Midas touch** (✨ toggle): everything your car (or plane) touches at > 4 m/s turns to gold, frozen
+mid-spin (2 per second); hit it again and it bursts into coins.
+
+Controls: PC **F6** at the crosshair: hold = a preview sphere, **mouse wheel** = size (10 · 25 · 50 · 100 · 200 m),
+release = petrify · **tap F6** on a statue = thaw it · **Ctrl+F6** = material (marble → gold → glass → ice) ·
+**Shift+F6** = around you (your vehicle stays flesh unless "Me too"). Pad: **View + RB** (POWER, when petrify was the
+last god power): hold = aim, D-pad ↑/↓ size, ←/→ material, LT = around you, release = petrify. Phone: ☰ GOD → World →
+Petrify: 🗿 Marble · 🏆 Gold · 💎 Glass · 🧊 Ice (petrify ahead + arm the **🗿** fire button: tap = petrify at the screen
+centre, long-press = size), 🎯 Around me, ✨ Midas touch, 🧍 Me too, 🔥 Thaw all, 💥 Shatter all, 🧹 Clear. Map: a
+spot / place / sky plane → **🗿 Petrify here** (100 m); a statue place → **🔥 Thaw**.
+
+Commands:
+- `petrify` (the crosshair) · `petrify here|around` (around you) · `petrify ahead [N]` (N m ahead, default 40) ·
+  `petrify at <ax> <az> [y]` (ABSOLUTE) · `petrify on <place>` · any of them + `r R` and/or `marble|gold|glass|ice`.
+- `petrify thaw [all|<id>|nearest]` · `petrify shatter [all|<id>|nearest]` · `petrify midas on|off [material]` ·
+  `petrify me on|off` · `petrify material <m>` · `petrify r <m>` · `petrify arm on|off` (phone 🗿 button) ·
+  `petrify clear` · `petrify list`. Aliases: `statue`, `stone`. Targets: the word `statue` (nearest statue) works in
+  `spawn … at statue`, `fly … target statue`. Map: `map act petrify <target>`.
+- State: `gca.json().features.petrify = { material, radius, midas, meToo, groups: [{ id, title, material, ax, ay, az,
+  r, objects, fireballs, merged, age, thawing }], shards, realShards, converted, shattered, pulsing }`.
+
+Scene (the glass pile-up): `teleport city; spawn car x12 ahead 40; wait 1; blast medium ahead 40; wait 0.5; petrify ahead 40 r 50 glass; wait 3; director on; wait 2; blast medium ahead 38; wait 1; bullettime on 0.25; wait 5; bullettime off`
+Scene (Midas run): `teleport city; petrify midas on; wait 1` then drive into traffic, then ram the golden cars again.
+Scene (jumbo in glass): `teleport city; spawn jumbo ahead 600 sky; wait 9; petrify ahead 300 r 120 glass; wait 3; director on; wait 4; spawn missile at statue; wait 1; bullettime on 0.25; wait 5; bullettime off`
+
 ### T2-N14 · Pocket planets
 
 **A whole world 500 m wide. Drive off the edge into orbit.** A god card takes you off Earth (one warp, Earth is put
@@ -13968,6 +14011,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1071 · 2026-12-17:** F6 (pad View+RB, phone ☰ → World → Petrify) turns everything in a sphere — cars, sky planes, fireballs — into marble, gold, glass or ice statues you can drive on; ram or blast them to shatter (gold bursts into coins), tap F6 on one to thaw it, and try ✨ Midas touch.
 
 - **v1070 · 2026-12-17:** Planned: undersea motorway tunnels with a glass gallery that floods, 48-booth toll plazas with a 4 km holiday jam and a damage receipt, and stacked hairpin mountain passes with runaway trucks and rockfall.
 
