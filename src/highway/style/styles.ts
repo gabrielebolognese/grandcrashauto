@@ -15,14 +15,15 @@ import { NEON } from '../../terrain/neon/kit';
  * ice, snow poles, snowbanks, tyres on snow), `crystal` (B13: faceted pink / cyan glass, glowing seams, crystal-arch
  * bridges that shatter), `candy` (B18: red / white diagonal stripes, candy-cane rails, lollipop lamps), `bone` (B17:
  * ivory, rib barriers, bone-arch bridges), `chain` (B15 isles: plank decks, chain rails, swaying chain bridges),
- * `timber` (B16 titans: dark asphalt, log rails, wooden trestle bridges).
+ * `timber` (B16 titans: dark asphalt, log rails, wooden trestle bridges), `voxel` (B22: smooth grey-blue slabs in a
+ * faint 4 m checker, white lane dashes drawn as square pixels, stacked cream cube posts).
  * `look` picks how the pavement is drawn: 'paint' = flat vertex colours in the road material, everything else = a
  * pattern of the styled road material (neonMaterial.ts, variant = LOOK_VARIANT).
  */
 
 export type RoadMarkings = 'lines' | 'candy' | 'neon' | 'none';
 export type RoadShoulder = 'gravel' | 'grass' | 'snowbank' | 'glow' | 'none';
-export type RoadBarrier = 'guardrail' | 'posts' | 'snowPoles' | 'flags' | 'crystal' | 'candyCane' | 'neonTube' | 'rib' | 'chainRail' | 'none';
+export type RoadBarrier = 'guardrail' | 'posts' | 'snowPoles' | 'flags' | 'crystal' | 'candyCane' | 'neonTube' | 'rib' | 'chainRail' | 'cubes' | 'none';
 export type RoadBridge = 'girder' | 'plank' | 'crystalArch' | 'boneArch' | 'chain' | 'ice' | 'suspension';
 export type RoadLamps = 'street' | 'lollipop' | 'crystalGlow' | 'neonPost' | 'mushroom' | 'none';
 /** How the pavement is drawn: flat paint (road material) or a pattern variant of the styled road material. */
@@ -73,6 +74,8 @@ export interface RoadStyle {
   lanes?: number;
   /** R02: visual corrugation (m) of the painted pavement (dirt / washboard); physics stays smooth. */
   corrugation?: number;
+  /** R02 (B22): how dashed lines are drawn: 'pixels' = rows of square pixels (+ a faint slab checker), else paint. */
+  dash?: 'paint' | 'pixels';
 }
 
 const ASPHALT: RoadStyle = {
@@ -276,6 +279,32 @@ const TIMBER: RoadStyle = {
   glow: 0xffd27a,
 };
 
+const VOXEL: RoadStyle = {
+  ...ASPHALT,
+  id: 'voxel',
+  name: 'Pixel slab road',
+  icon: '🟦',
+  pavement: [0x8a94a8, 0x97a0b2],
+  jitter: 0,
+  edgeLine: { colour: 0xffffff, dashed: false },
+  centreLine: { colour: 0xffffff, dashed: true },
+  markings: 'lines',
+  shoulder: 'grass',
+  barrier: 'cubes',
+  bridge: 'girder',
+  lamps: 'street',
+  surface: 'concrete',
+  emissive: 0,
+  verge: 0x7ed46a,
+  skirt: 0xc89a6a,
+  structure: 0xfff4e0,
+  edges: 0xffffff,
+  look: 'paint',
+  accent: 0xff5a4a,
+  glow: 0xfff1dc,
+  dash: 'pixels',
+};
+
 /** Styled road vertex code (`aNeon.w`): kind + S_MINOR (country / spur) + S_FORK (junction zone: no lines) + 16 × variant. */
 export const NEON_KIND_PAVE = 0;
 export const NEON_KIND_TUBE = 1;
@@ -299,7 +328,7 @@ export function chainHeightAt(u: number): number {
 
 /** Shipped presets by id. */
 export const ROAD_STYLE_PRESETS: Readonly<Record<string, RoadStyle>> = {
-  asphalt: ASPHALT, neon: NEON_STYLE, ice: ICE, crystal: CRYSTAL, candy: CANDY, bone: BONE, chain: CHAIN, timber: TIMBER,
+  asphalt: ASPHALT, neon: NEON_STYLE, ice: ICE, crystal: CRYSTAL, candy: CANDY, bone: BONE, chain: CHAIN, timber: TIMBER, voxel: VOXEL,
 };
 
 /** Biome keys / authored ids without a preset of their own that still take one. */
@@ -310,12 +339,12 @@ const ALIAS: Readonly<Record<string, string>> = {
 
 const MARKINGS = new Set<string>(['lines', 'candy', 'neon', 'none']);
 const SHOULDERS = new Set<string>(['gravel', 'grass', 'snowbank', 'glow', 'none']);
-const BARRIERS = new Set<string>(['guardrail', 'posts', 'snowPoles', 'flags', 'crystal', 'candyCane', 'neonTube', 'rib', 'chainRail', 'none']);
+const BARRIERS = new Set<string>(['guardrail', 'posts', 'snowPoles', 'flags', 'crystal', 'candyCane', 'neonTube', 'rib', 'chainRail', 'cubes', 'none']);
 const BRIDGES = new Set<string>(['girder', 'plank', 'crystalArch', 'boneArch', 'chain', 'ice', 'suspension']);
 const LAMPS = new Set<string>(['street', 'lollipop', 'crystalGlow', 'neonPost', 'mushroom', 'none']);
 const SURFACES = new Set<string>(['concrete', 'asphalt', 'metal', 'plastic', 'glass', 'wood', 'foliage', 'sand', 'grass', 'rock', 'snow', 'dirt', 'gravel']);
 /** Authored words that mean one of ours. */
-const WORDS: Readonly<Record<string, string>> = { timber: 'plank', wood: 'guardrail', wooden: 'plank', log: 'guardrail' };
+const WORDS: Readonly<Record<string, string>> = { timber: 'plank', wood: 'guardrail', wooden: 'plank', log: 'guardrail', cube: 'cubes', blocks: 'cubes' };
 
 const memo = new Map<string, RoadStyle>();
 
@@ -389,6 +418,9 @@ function applyRef(s: RoadStyle, ref: Record<string, unknown>): void {
   if (ref.centre === 'yellow') s.centreLine = { colour: 0xead07a, dashed: true };
   else if (ref.centre === 'white') s.centreLine = { colour: 0xf1efe6, dashed: true };
   else if (isHex(ref.centre)) s.centreLine = { colour: ref.centre, dashed: true };
+  // B22: `dash` = the dashed lines' colour, `dashStyle: 'pixels'` = square pixel dashes
+  if (isHex(ref.dash)) s.centreLine = { colour: ref.dash, dashed: true };
+  if (ref.dashStyle === 'pixels' || ref.dashStyle === 'paint') s.dash = ref.dashStyle;
   if (isHex(ref.shoulder)) s.verge = ref.shoulder;
   else {
     const sh = pick<RoadShoulder>(ref.shoulder, SHOULDERS);
@@ -398,6 +430,9 @@ function applyRef(s: RoadStyle, ref: Record<string, unknown>): void {
   if (mk && (mk === 'neon') === (s.look === 'neon')) s.markings = mk;
   const br = pick<RoadBarrier>(ref.barrier ?? ref.rails, BARRIERS);
   if (br) s.barrier = br;
+  // B22 `posts: 'cube'` (other posts words keep the preset's barrier); `postColor` = barrier / structure colour
+  if (!br && (ref.posts === 'cube' || ref.posts === 'cubes')) s.barrier = 'cubes';
+  if (isHex(ref.postColor)) s.structure = ref.postColor;
   const bg = pick<RoadBridge>(ref.bridge ?? ref.bridges, BRIDGES);
   if (bg) s.bridge = bg;
   const lp = pick<RoadLamps>(ref.lamps ?? ref.lights, LAMPS);
@@ -436,5 +471,6 @@ export function styleWord(word: string): string {
   if (w === 'bones' || w === 'rib' || w === 'skeleton' || w === 'ivory') return 'bone';
   if (w === 'plank' || w === 'chains' || w === 'isles' || w === 'rope') return 'chain';
   if (w === 'wood' || w === 'wooden' || w === 'titans' || w === 'log') return 'timber';
+  if (w === 'pixel' || w === 'pixels' || w === 'voxels' || w === 'cube' || w === 'cubes' || w === 'blocks') return 'voxel';
   return '';
 }

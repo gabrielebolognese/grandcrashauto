@@ -117,7 +117,7 @@ function skyLine(ax: number, az: number): string {
 }
 
 function cmdDrive(args: string[], _raw: string, ctx: GameContext): string {
-  // R02: `drive style <neon|ice|crystal|candy|bone|chain|timber> [speed N]`
+  // R02: `drive style <neon|ice|crystal|candy|bone|chain|timber|voxel> [speed N]`
   if (args[0] === 'style') {
     const hwS = hwOf(ctx);
     if (!hwS) return 'error: no road network';
@@ -405,11 +405,11 @@ function routeLen(ctx: GameContext): number {
 }
 
 registerAgentCommand('roads', cmdRoads, 'roads [km] · the nearest highway, country road and site spur: name, distance, bridge/tunnel, heading your way, next junction · how many edges are routed around you', { feature: NAME });
-registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista|causeway] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · causeway = the mainland end of the nearest island causeway (30 km), driving onto it · drive style <neon|ice|crystal|candy|bone|chain|timber> [bridge] [speed N [kmh]] = onto the nearest road of that biome style (bridge = 140 m before the longest bridge of a road of that style, driving toward it: crystal-arch / bone-arch / chain / ice / timber bridges) (R02; within 8 km straight on behind a fade, else the nearest biome of that style is found, a road there routed and you are teleported onto it, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
+registerAgentCommand('drive', cmdDrive, 'drive road [highway|country|spur|bridge|narrows|halcyon|vista|causeway] [north|east|south|west] [speed N [kmh]] · put the car on the nearest road of that class (middle lane, facing your way or the compass word) at N m/s (default 25); bridge = the nearest sky-high crossing (Narrows within 12 km, else the 16 km Halcyon Bridge), halcyon = onto the Halcyon Bridge, vista = the access road of the nearest wonder / landmark, ~480 m before its viewpoint, driving in · causeway = the mainland end of the nearest island causeway (30 km), driving onto it · drive style <neon|ice|crystal|candy|bone|chain|timber|voxel> [bridge] [speed N [kmh]] = onto the nearest road of that biome style (bridge = 140 m before the longest bridge of a road of that style, driving toward it: crystal-arch / bone-arch / chain / ice / timber bridges) (R02; within 8 km straight on behind a fade, else the nearest biome of that style is found, a road there routed and you are teleported onto it, arriving in a lane at speed) · plain "drive" = back in the car', { feature: NAME, override: true });
 registerAgentCommand('roadstyle', (_a, _r, ctx) => {
   const hw = hwOf(ctx);
   return hw ? cmdRoadStyle(ctx, hw) : 'error: no road network';
-}, 'roadstyle · R02 biome road styles: the style of the road under the car (+ tyre surface; neon: its colour district + pulse speed), the styles routed around you with distance / bearing, and the nearest biome of every other style (ice / crystal / candy / bone / chain / timber / neon: drive style <id>)', { feature: NAME, aliases: ['roadstyles'] });
+}, 'roadstyle · R02 biome road styles: the style of the road under the car (+ tyre surface; neon: its colour district + pulse speed), the styles routed around you with distance / bearing, and the nearest biome of every other style (ice / crystal / candy / bone / chain / timber / voxel / neon: drive style <id>)', { feature: NAME, aliases: ['roadstyles'] });
 registerAgentCommand('route', cmdRoute, 'route <place | id | at X Z> · set map directions (ribbon + turn card) to any place: airports, towns, wonders, biomes, coordinates · route off', { feature: NAME });
 
 // ───────────────────────────── junction cards + state ─────────────────────────────
@@ -528,6 +528,7 @@ const STYLE_OPTS = [
   { value: 'bone', label: '🦴 Bone road (bone wastes)' },
   { value: 'chain', label: '⛓️ Plank & chain road (floating isles)' },
   { value: 'timber', label: '🪵 Timber road (titan forest)' },
+  { value: 'voxel', label: '🟦 Pixel slab road (voxel lands)' },
   { value: 'neon', label: '🌃 Neon light-trail road' },
 ];
 let styleChoice = 'candy';
@@ -599,7 +600,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
 registerCodex({
   id: 'R02',
   title: 'Biome road styles',
-  pitch: 'Ice, crystal, candy, neon, bone and chain-bridge roads: every road takes the look of the land it crosses. Crystal fields cross gorges on arches of glowing crystal blocks: blow one up and a glowing fracture net spreads through it before the arch bursts into glittering shards. Bone bridges stand on arched spines, ice bridges drip icicles, and between the floating isles plank decks hang from chains and sway in the wind: shoot both chains and the span drops. Arctic roads are translucent blue ice between snowbanks and orange snow poles, and your tyres slide like on snow. Crystal roads are pink and cyan glass with glowing seams, lined with crystal shards. Candy land has red-and-white stripes, candy-cane rails and lollipop lamps. Bone roads run between giant ribs. The floating isles have plank roads with chain rails. In the neon realm the road turns to black glass, and pulses of light race along every lane at 60 m/s beside you at turbo speed.',
+  pitch: 'Ice, crystal, candy, neon, bone and chain-bridge roads: every road takes the look of the land it crosses. Crystal fields cross gorges on arches of glowing crystal blocks: blow one up and a glowing fracture net spreads through it before the arch bursts into glittering shards. Bone bridges stand on arched spines, ice bridges drip icicles, and between the floating isles plank decks hang from chains and sway in the wind: shoot both chains and the span drops. Arctic roads are translucent blue ice between snowbanks and orange snow poles, and your tyres slide like on snow. Crystal roads are pink and cyan glass with glowing seams, lined with crystal shards. Candy land has red-and-white stripes, candy-cane rails and lollipop lamps. Bone roads run between giant ribs. The floating isles have plank roads with chain rails. In the voxel lands the road is a smooth grey-blue slab with white pixel dashes and cream cube posts, carving ramps through the block hills. In the neon realm the road turns to black glass, and pulses of light race along every lane at 60 m/s beside you at turbo speed.',
   category: 'World',
   feature: NAME,
   controls: {

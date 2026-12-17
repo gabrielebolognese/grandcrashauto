@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 802 · 2026-12-17
+Endpoint version: 803 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6096,7 +6096,7 @@ past a 400 m book stack, then running beneath the table.
 ### R02 · Biome road styles
 
 **Road styles**: roads change with the biome they cross (ice, crystal, candy, neon light-trails, bone, plank & chain,
-timber). `roadstyle` says what you drive on, `drive style neon speed 70` starts a neon run. Every highway and country
+timber, voxel pixels). `roadstyle` says what you drive on, `drive style neon speed 70` starts a neon run. Every highway and country
 road takes the style of the dominant biome along it. Biomes that author their own road data (farmland, forest, violet,
 storm, titans…) get their own pavement / line / verge colours on the plain asphalt look.
 
@@ -6108,6 +6108,7 @@ storm, titans…) get their own pavement / line / verge colours on the plain asp
 | `bone` 🦴 | B17 bone wastes | ivory pavement with brown lines, giant ribs arching over the shoulders every 12 m, an ivory rail | concrete |
 | `chain` ⛓️ | B15 floating isles | wooden plank deck (boards, gaps, grain), iron posts with sagging chains | wood |
 | `timber` 🪵 | B16 titan forest | dark asphalt, wooden rails, glowing mushroom lamps, plank decks on bridges | asphalt |
+| `voxel` 🟦 | B22 voxel lands | smooth grey-blue slabs in a faint 6 m checker, white lane dashes drawn as rows of square pixels, stacked cream cube posts with a red reflector pixel, grass-green verges; roads carve smooth ramps through the 4 m block terrain (`drive style voxel speed 40`) | concrete |
 | `neon` 🌃 | B23 / B26 / B27 (700 km+ south) | black glass, district-coloured light lines, light pulses racing with the traffic at 60 m/s, light tubes on every barrier | asphalt |
 
 **Bridges by style** (same S08 breaking rules: piers, spans, D03 collapse):
@@ -10792,6 +10793,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v803 · 2026-12-17:** Roads through the B22 voxel lands are now smooth grey-blue slabs with white square-pixel lane dashes and stacked cream cube posts. Try: drive style voxel speed 40, or God → World → Roads → Drive a biome road style → Pixel slab road.
 
 - **v802 · 2026-12-17:** A 1.4 km rocket-sled rail and impact hall NE of the city: Teleport ▸ Sites ▸ Crash Lab or Tab ▸ World ▸ Crash Lab ▸ Go (or `lab go; lab speed 200; lab fire`). Hold Shift to fire anything into a block, glass wall, bus, car stack, tower or a head-on sled from 50 km/h to Mach 1, watch it at 12 000 fps, then NEXT: 2×.
 

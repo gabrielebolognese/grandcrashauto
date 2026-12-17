@@ -236,6 +236,8 @@ export class ChunkBuilder {
   readonly out: ChunkOut;
   private r: EdgeRoute;
   private P = new Array(12).fill(0);
+  /** R02 (B22): pixel-dash quad scratch */
+  private PX = new Array(12).fill(0);
   private t3 = [0, 0, 0];
   private hw: number;
   private a0: number;
@@ -530,7 +532,8 @@ export class ChunkBuilder {
       const kind = r.kind[i] === r.kind[i + 1] ? r.kind[i] : Math.max(r.kind[i], r.kind[i + 1]);
       const dim = kind === K_TUNNEL ? 0.55 : kind === K_GALLERY ? 0.75 : 1;
       const jit = fork ? 1 : this.jit(i, 0);
-      const dashOn = ((s % 18) + 18) % 18 < 6;
+      const px = this.style.dash === 'pixels'; // R02 (B22): separators drawn as square pixels after the columns
+      const dashOn = !px && ((s % 18) + 18) % 18 < 6;
       const nLanes = lanesAt(r, s);
       if ((i - this.i0) % 16 === 15) yield;
       this.rowTag(i); // S08
@@ -575,12 +578,34 @@ export class ChunkBuilder {
             this.pt(i + 1, lB0, hB0, P, 6);
             this.pt(i + 1, lB1, hB1, P, 9);
           }
-          const m = c === pal.asph || c === pal.shoulder ? jit * dim : dim;
+          let m = c === pal.asph || c === pal.shoulder ? jit * dim : dim;
+          if (px && c === pal.asph && !fork) m *= (i + q) % 2 === 0 ? 1.04 : 0.96; // R02 (B22): faint slab checker
           g.quad(P, mulc(c, m));
+        }
+        // R02 (B22): lane separators as rows of white pixels
+        if (px && !fork && pal.line) {
+          const sa = this.sOf(i), sb = this.sOf(i + 1);
+          for (let k = 1; k < K && nLanes >= k + 0.9; k++) this.pixelDash(sa, sb, side * (this.a0 + k * w), mulc(pal.line, dim));
         }
       }
     }
     this.setTag(-1);
+  }
+
+  /** R02 (B22): square pixel dashes centred on lateral l between stations sa → sb (4 × 0.6 m pixels every 12 m). */
+  private pixelDash(sa: number, sb: number, l: number, c: ArrayLike<number>): void {
+    const g = this.out.main, Q = this.PX, h = 0.3, y = 0.03;
+    for (let k = Math.floor(sa / 12); k * 12 < sb; k++) {
+      for (let j = 0; j < 4; j++) {
+        const sc = k * 12 + 0.6 + j * 1.2;
+        if (sc < sa || sc >= sb) continue;
+        this.ptS(sc - h, l - h, y, Q, 0);
+        this.ptS(sc - h, l + h, y, Q, 3);
+        this.ptS(sc + h, l + h, y, Q, 6);
+        this.ptS(sc + h, l - h, y, Q, 9);
+        g.quad(Q, c);
+      }
+    }
   }
 
   // ───────────────────────────── R02 · neon roads ─────────────────────────────
@@ -1150,6 +1175,17 @@ export class ChunkBuilder {
         g.box(T[0], T[1], T[2], fx, fz, 0.06, 0.5, 0.06, pal.white);
         g.box(T[0], T[1] + 0.36, T[2], fx, fz, 0.065, 0.07, 0.065, C_BLACK);
         g.box(T[0], T[1] + 0.22, T[2], fx, fz, 0.068, 0.05, 0.068, side > 0 ? C_ORANGE : C_WHITE);
+        return;
+      }
+      case 'cubes': {
+        // R02 (B22): stacked cream cube posts (a big block, a smaller block, a red reflector pixel facing the road)
+        const l = side * (ga + 0.5);
+        this.pt(ia, l, 0.3, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.3, 0.3, 0.3, mulc(pal.white, 0.86));
+        this.pt(ia, l, 0.82, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.22, 0.22, 0.22, pal.white);
+        this.pt(ia, l - side * 0.24, 0.82, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.06, 0.09, 0.09, pal.accent);
         return;
       }
       case 'flags': {
@@ -2502,12 +2538,14 @@ export class ChunkBuilder {
       if (this.palA || this.palB) setCols(this.rowPal(i));
       const jit = this.jit(i, 0);
       const sm = (sa + sb) / 2;
-      // centre line: 3 m dashes every 9 m
+      // centre line: 3 m dashes every 9 m (R02 B22: rows of square pixels on a faint slab checker)
+      const px = this.style.dash === 'pixels';
       this.ptS(sa, -0.07, 0, P, 0);
       this.ptS(sa, 0.07, 0, P, 3);
       this.ptS(sb, 0.07, 0, P, 6);
       this.ptS(sb, -0.07, 0, P, 9);
-      g.quad(P, ((sm % 9) + 9) % 9 < 3 ? lineC : mulc(asphC, jit));
+      g.quad(P, !px && ((sm % 9) + 9) % 9 < 3 ? lineC : mulc(asphC, jit));
+      if (px && lineC !== asphC) this.pixelDash(sa, sb, 0, lineC);
       for (const side of [1, -1]) {
         const lay = this.laybyAt(sm, side);
         for (let q = 0; q < cols.length; q++) {
@@ -2525,7 +2563,7 @@ export class ChunkBuilder {
             this.ptS(sb, A0, h0, P, 6);
             this.ptS(sb, A1, h1, P, 9);
           }
-          g.quad(P, q === 0 || q === 2 ? mulc(c, jit) : c);
+          g.quad(P, q === 0 || q === 2 ? mulc(c, px && q === 0 ? jit * (i % 2 === 0 ? 1.04 : 0.96) : jit) : c);
         }
       }
     }
@@ -2558,6 +2596,16 @@ export class ChunkBuilder {
       case 'candyCane':
         this.cane(i, side, l, 0.75);
         return;
+      case 'cubes': {
+        // R02 (B22): a cream cube post with a red reflector pixel
+        this.pt(i, side * l, 0.25, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.25, 0.25, 0.25, mulc(this.pal.white, 0.86));
+        this.pt(i, side * l, 0.68, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.18, 0.18, 0.18, this.pal.white);
+        this.pt(i, side * (l - 0.19), 0.68, T, 0);
+        g.box(T[0], T[1], T[2], fx, fz, 0.05, 0.08, 0.08, this.pal.accent);
+        return;
+      }
       case 'crystal':
         this.shards(i, side, l + 0.2, 0.7);
         return;

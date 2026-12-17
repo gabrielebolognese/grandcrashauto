@@ -213,6 +213,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `roadstyle`, `drive style <id> [bridge] [speed N]` (bridge: 140 m before the longest span; far case routes
     up to 10 candidate edges to find one with a bridge). God items World → Roads: "Drive a biome road style" (choice),
     Neon run, Crystal-arch bridge, Chain bridge. Codex `R02` "Biome road styles". Endpoint `features/R02.md`.
+  - `voxel` preset (B22, ASK-T4-mxqyd4tt): `RoadStyle.dash: 'pixels'` (ref `dash` hex = centre colour, `dashStyle`) →
+    chunkBuild `pixelDash(sa, sb, l, c)` = 4 × 0.6 m quads every 12 m, 3 cm up (highway separators + country centre
+    line; the painted dash columns go plain) + a ±4 % per-row slab checker on lane columns. Barrier `'cubes'` (ref
+    `posts: 'cube'`; `postColor` hex → `structure` for every ref): stacked cream cubes + red accent reflector, same
+    guardrail collider; country `countryMarker` case too. God choice + `drive style voxel` + Codex line.
 - **R04 crush (ASK-T8-mxq965n6)**: `TrafficApi.crush(colliderHandle, maxMassKg?)` = V05's FleetVehicle.crush look on
   traffic. `sim.crushed` (Uint8Array: the Uint16 flags word is full), `CRUSH` {sill 0.3, k 0.35, bulge 1.06} in kinds.ts
   (shader + collider read it). TrafficSystem.crushCar: dead (dmg ≥ 5 → no boom / leak; spill + onHeavyHit skip crushed),
