@@ -704,7 +704,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     providers (generic words only while a park is loaded < 5 km), places `park-<key>`, god World/Chaos → Theme park,
     Codex S10, state `features.themepark`, endpoint S10.md.
 
+- **ASK-T1 Z08-e leak (nav graph append-only)**: `Highways.compactGraph()` (every 8 s while `graphDirty`, set by
+  `unregister`) rebuilds `graph` as a NEW RoadGraph without the edges of unregistered routes (`edgeRoute[]` = route
+  key per edge id, filled in addToGraph / addTownGraph) and their orphan nodes; remaps `graphNodeByKey`,
+  `edgeOfRoute`, `routePieces`, `openKmh`; forgets the keys in `graphEdgeKeys` (a route coming back re-adds its
+  edges); bumps graphVersion. `unregister` also drops its queued chunk / phys jobs. Caps lowered: town layouts 64 → 28,
+  streetsMemo 4000 → 1500, country lattice caches 12000 → 5000. Not re-measured (build-don't-test): re-check with
+  `node scripts/perf/leak.mjs --mode flight --minutes 10`.
+
 ## Gotchas
+- Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
+  frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
+  object, still self-consistent).
 - Minified stack from a smoke run (e.g. another lane's ASK): the build stays in `%TEMP%/crashgame-smoke-<tag>/assets/
   index-*.js`; slice line:col there to map the frames back to source (how ASK-T4-mxqbfyts was found in minutes).
 - S05-b: never import towns/gen from `src/highway/net/*` (towns/gen imports route.ts): use `TOWN_HOOK` (townHook.ts).

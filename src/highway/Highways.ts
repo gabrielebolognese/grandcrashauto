@@ -166,6 +166,11 @@ export class Highways implements IHighways {
   private warmGroup = new THREE.Group();
   private graphNodeByKey = new Map<string, RoadNode>();
   private graphEdgeKeys = new Set<string>();
+  /** ASK-T1 (Z08-e leak): the route key of every graph edge (parallel to graph.edges), for the compaction */
+  private edgeRoute: string[] = [];
+  /** ASK-T1: routes were unregistered since the last compaction (their graph edges are dead weight) */
+  private graphDirty = false;
+  private compactT = 0;
   private poiIds = new Set<string>();
   private time = 0;
   private ready = false;
@@ -373,6 +378,12 @@ export class Highways implements IHighways {
     this.netClient.update(realDt);
     const moved = len2(this.focusAbs.x - this.lastRefreshPos.x, this.focusAbs.z - this.lastRefreshPos.z);
     if (this.refreshT <= 0 || moved > 60) this.refresh(false);
+    // ASK-T1 (Z08-e leak): drop the graph edges of unregistered routes, at most every 8 s (a nav rebuild follows)
+    this.compactT -= realDt;
+    if (this.graphDirty && this.compactT <= 0) {
+      this.compactT = 8;
+      this.compactGraph();
+    }
     // Z02 (ASK from T1's hitch tour): the jobs run as ONE ctx.tasks slice: 2 ms per frame, 6 ms while the reset /
     // teleport fade covers the screen (a teleport used to run 120 ms of jobs in one frame). Arrivals wait for the
     // deck through isReady (G02's warp holds until the road under you has its colliders).
@@ -903,6 +914,87 @@ export class Highways implements IHighways {
     }
     this.routes.delete(rec.key);
     this.stats.routes = this.routes.size;
+    this.graphDirty = true;
+    // ASK-T1 (leak): chunk / collider jobs still queued for it let go of the route now (they would only end when run)
+    const jobs = this.jobs;
+    for (let k = jobs.length - 1; k >= 0; k--) {
+      const key = jobs[k].key;
+      if ((key.startsWith('chunk:') || key.startsWith('phys:')) && key.indexOf(rec.key, 5) >= 0) {
+        const c = key.slice(key.indexOf(':') + 1);
+        if (c.slice(0, c.lastIndexOf('#')) === rec.key) this.dropJob(jobs[k]);
+      }
+    }
+  }
+
+  /**
+   * ASK-T1 (Z08-e leak: the graph was append-only, ~5 MB per 10 min of flight): drops the graph edges of the routes no
+   * longer registered (unregister = beyond 1.7× their reach) and the nodes only they used. Builds a NEW RoadGraph object
+   * (consumers holding the old one, e.g. gasmains walking edges by index, see the object change and resync; old
+   * RoadHits stay self-consistent), remaps the edge ids kept per route (S08 closures) and bumps graphVersion. A route
+   * that comes back re-adds its edges (graphEdgeKeys forgets the dropped keys).
+   */
+  private compactGraph(): void {
+    this.graphDirty = false;
+    const old = this.graph, er = this.edgeRoute, routes = this.routes;
+    let dead = 0;
+    for (let k = 0; k < old.edges.length; k++) if (!routes.has(er[k])) dead++;
+    if (dead === 0) return;
+    const nodes: RoadNode[] = [], edges: RoadEdge[] = [], edgeRoute: string[] = [];
+    const nodeMap = new Map<number, RoadNode>();
+    const edgeMap = new Map<number, number>();
+    const mapNode = (id: number): RoadNode => {
+      let n = nodeMap.get(id);
+      if (!n) {
+        const o = old.nodes[id];
+        n = { ...o, id: nodes.length, edges: [] };
+        nodes.push(n);
+        nodeMap.set(id, n);
+      }
+      return n;
+    };
+    for (let k = 0; k < old.edges.length; k++) {
+      const key = er[k];
+      if (!routes.has(key)) {
+        this.graphEdgeKeys.delete(key);
+        continue;
+      }
+      const e = old.edges[k];
+      const A = mapNode(e.a), B = mapNode(e.b);
+      const ne: RoadEdge = { ...e, id: edges.length, a: A.id, b: B.id };
+      edgeMap.set(e.id, ne.id);
+      edges.push(ne);
+      edgeRoute.push(key);
+      A.edges.push(ne.id);
+      if (B !== A) B.edges.push(ne.id);
+    }
+    for (const n of nodes) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
+    for (const [key, n] of this.graphNodeByKey) {
+      const nn = nodeMap.get(n.id);
+      if (nn) this.graphNodeByKey.set(key, nn);
+      else this.graphNodeByKey.delete(key);
+    }
+    for (const [key, id] of this.edgeOfRoute) {
+      const nid = edgeMap.get(id);
+      if (nid === undefined) {
+        this.edgeOfRoute.delete(key);
+        this.routePieces.delete(key);
+      } else this.edgeOfRoute.set(key, nid);
+    }
+    for (const [key, ids] of this.routePieces) {
+      for (let q = 0; q < ids.length; q++) ids[q] = edgeMap.get(ids[q]) ?? -1;
+      if (ids.some((v) => v < 0)) this.routePieces.delete(key);
+    }
+    if (this.openKmh.size) {
+      const ok = new Map<number, number>();
+      for (const [id, v] of this.openKmh) {
+        const nid = edgeMap.get(id);
+        if (nid !== undefined) ok.set(nid, v);
+      }
+      this.openKmh = ok;
+    }
+    this.graph = { nodes, edges };
+    this.edgeRoute = edgeRoute;
+    this.graphVersion++;
   }
 
   // ───────────────────────────── chunk build ─────────────────────────────
@@ -1626,6 +1718,7 @@ export class Highways implements IHighways {
       laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
     };
     this.graph.edges.push(e);
+    this.edgeRoute[e.id] = r.key;
     this.edgeOfRoute.set(r.key, e.id);
     A.edges.push(e.id);
     B.edges.push(e.id);
@@ -1675,6 +1768,7 @@ export class Highways implements IHighways {
         speedLimitKmh: inner ? 50 : 90, laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
       };
       edges.push(e);
+      this.edgeRoute[e.id] = r.key;
       na.edges.push(e.id);
       nb.edges.push(e.id);
       ids.push(e.id);
@@ -1691,6 +1785,7 @@ export class Highways implements IHighways {
         oneWay: false, speedLimitKmh: 30, laneOffset: 1.5, laneW: 3, net: r.net, style: r.style || undefined,
       };
       edges.push(e);
+      this.edgeRoute[e.id] = r.key;
       j.edges.push(e.id);
       E.edges.push(e.id);
     }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 676 · 2026-12-17
+Endpoint version: 677 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9026,6 +9026,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v677 · 2026-12-17:** The road network map/nav graph now forgets roads far behind you (rebuilt when you come back), and town/country caches are smaller: memory stays flat on long flights or drives across the endless world.
 
 - **v676 · 2026-12-17:** V07 absurd vehicles, slice A: Tab ▸ Become ▸ Other ▸ Comet Sled (Shift = rocket, Mach 1 sonic boom shatters every window within 250 m, V = brake chute) and Ferro Thrust (roof turbojet; Shift alone at a standstill or V = JET BLAST throws the street behind you). Try: absurd sled; turbo 12.
 

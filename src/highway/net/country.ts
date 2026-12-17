@@ -49,7 +49,7 @@ onSeedChange(() => {
   for (const m of ALL) m.clear();
 });
 function trimCaches(): void {
-  const lim = 12000;
+  const lim = 5000; // (ASK-T1 Z08-e leak: was 12000; the country scan needs a few hundred around the focus)
   for (const m of ALL) {
     if (m.size <= lim) continue;
     let n = m.size - lim * 0.75;
@@ -91,7 +91,7 @@ export function getCNode(key: string): MNode | null {
   if (c !== undefined) return c;
   const n = buildCNode(key, seed);
   cNodes.set(key, n);
-  if (cNodes.size > 12000) trimCaches();
+  if (cNodes.size > 5000) trimCaches();
   return n;
 }
 

@@ -632,10 +632,11 @@ export function layoutTown(site: TownSite, r: EdgeRoute): TownLayout | null {
     L = null;
   }
   layouts.set(site.key, L);
-  if (layouts.size > 64) {
+  // (ASK-T1 Z08-e leak: 64 → 28 layouts, each ~100 kB: the towns being built keep their own reference)
+  if (layouts.size > 28) {
     for (const k of layouts.keys()) {
       layouts.delete(k);
-      if (layouts.size <= 48) break;
+      if (layouts.size <= 20) break;
     }
   }
   return L;
@@ -1476,7 +1477,7 @@ export function townStreetsForRoute(r: EdgeRoute): TownStreet[] | null {
     out = null;
   }
   streetsMemo.set(r.key, out);
-  if (streetsMemo.size > 4000) streetsMemo.clear();
+  if (streetsMemo.size > 1500) streetsMemo.clear(); // (ASK-T1 leak: was 4000)
   return out;
 }
 
