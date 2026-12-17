@@ -4,7 +4,7 @@ import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { CorridorSet } from '../../terrain/gen/carve';
-import { campSite, campToWorld, FOREST_SITES, peekCamp, type CampSite } from '../../terrain/gen/forestSites';
+import { campSite, campSiteSteps, campToWorld, FOREST_SITES, peekCamp, type CampSite } from '../../terrain/gen/forestSites';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { LOG, PILE_COUNT, pileLayout } from '../../terrain/models/logGeo';
 import { BeamGeo } from '../../terrain/models/lookoutGeo';
@@ -174,11 +174,20 @@ export class Camps {
 
   /** Every camp site within `radius` m of an ABSOLUTE point (synchronous: commands), nearest first. */
   sitesNear(ax: number, az: number, radius: number): CampSite[] {
+    const g = this.sitesSteps(ax, az, radius);
+    for (;;) {
+      const r = g.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  /** `sitesNear` as steps (ASK-T1-mxr31ek4, lazy places): yields after every cold lattice cell it had to compute. */
+  *sitesSteps(ax: number, az: number, radius: number): Generator<void, CampSite[], void> {
     const L = FOREST_SITES.camp.cell;
     const out: CampSite[] = [];
     for (let j = Math.floor((az - radius) / L); j <= Math.floor((az + radius) / L); j++) {
       for (let i = Math.floor((ax - radius) / L); i <= Math.floor((ax + radius) / L); i++) {
-        const s = campSite(i, j, seedOf());
+        const s = yield* campSiteSteps(i, j, seedOf()); // memoized: no yields when warm
         if (!s) continue;
         const dx = s.x - ax;
         const dz = s.z - az;

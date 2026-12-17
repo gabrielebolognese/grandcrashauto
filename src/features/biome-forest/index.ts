@@ -16,6 +16,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
 import { len2 } from '../../core/math';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { installForestSites as installSampler } from '../../terrain/gen/forestSitesSampler';
 import { LOOKOUT } from '../../terrain/models/lookoutGeo';
 import { Camps } from './camps';
@@ -303,31 +304,34 @@ registerAgentState(NAME, (ctx) => ({
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────
 
-let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = null;
+// ASK-T1-mxr31ek4 (Z09-f): answered from the cache; a new region's lattice cells are computed in ctx.tasks steps
+// (≤ 2 ms slices, after the arrival) by lazyPlaces, never on the provider call.
 registerPlace(
-  Object.assign(
-    (ctx: GameContext): PlaceDef[] => {
+  lazyPlaces({
+    feature: NAME,
+    reuse: 1500,
+    ready: (ctx) => !!sys && !!ctx.origin,
+    steps: function* (_ctx: GameContext, ax: number, az: number): PlaceSteps {
       const S = sys;
-      if (!S || !ctx.origin) return [];
-      const p = playerAbs(ctx);
-      const now = performance.now();
-      if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 1500 && now - placeCache.t < 30000) return placeCache.list;
+      if (!S) return [];
       const out: PlaceDef[] = [];
-      S.lookouts.sitesNear(p.x, p.z, 8000).slice(0, 2).forEach((s, i) => {
+      const looks = yield* S.lookouts.sitesSteps(ax, az, 8000);
+      looks.slice(0, 2).forEach((s, i) => {
         out.push({ id: `forest.lookout.${s.key}`, name: i ? 'Fire lookout (2nd)' : 'Fire lookout', icon: '🗼', category: 'biome', feature: NAME, ax: s.x + 70, az: s.z, ring: 0, blurb: `a 30 m tower on a ${Math.round(s.y)} m hilltop`, arrive: { agl: 3, heading: 270 } });
       });
-      S.camps.sitesNear(p.x, p.z, 12000).slice(0, 2).forEach((s, i) => {
+      const camps = yield* S.camps.sitesSteps(ax, az, 12000);
+      for (let i = 0; i < Math.min(2, camps.length); i++) {
+        yield;
+        const s = camps[i];
         const foot = S.camps.footOf(s);
         const dx = foot.x - s.x;
         const dz = foot.z - s.z;
         const l = len2(dx, dz) || 1;
         out.push({ id: `forest.camp.${s.key}`, name: i ? 'Logging camp (2nd)' : 'Logging camp', icon: '🪵', category: 'biome', feature: NAME, ax: foot.x + (dx / l) * 22, az: foot.z + (dz / l) * 22, ring: 0, blurb: 'at the foot of the skidway, facing the log piles (timber now)', arrive: { agl: 2, heading: headingOf(-dx, -dz) } });
-      });
-      placeCache = { x: p.x, z: p.z, t: now, list: out };
+      }
       return out;
     },
-    { feature: NAME },
-  ),
+  }),
 );
 
 registerCodex({

@@ -94,8 +94,27 @@ export function peekCamp(i: number, j: number): CampSite | null | undefined {
   return SAMPLER ? CAMPS.get(ck(i, j)) : null;
 }
 
+/** Run a step generator to its end now (the synchronous site functions). */
+function drainSteps<T>(g: Generator<void, T, void>): T {
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
 /** The lookout of cell (i, j), or null. */
 export function lookoutSite(i: number, j: number, seed: number): LookoutSite | null {
+  const have = LOOK.get(ck(i, j));
+  if (have !== undefined) return have;
+  if (!SAMPLER) return null;
+  return drainSteps(lookoutSiteSteps(i, j, seed));
+}
+
+/**
+ * `lookoutSite` as steps (ASK-T1-mxr31ek4: main-thread place searches in ≤ 2 ms ctx.tasks slices): yields every few
+ * terrain probes. Same result, memoized the same way.
+ */
+export function* lookoutSiteSteps(i: number, j: number, seed: number): Generator<void, LookoutSite | null, void> {
   const k = ck(i, j);
   const have = LOOK.get(k);
   if (have !== undefined) return have;
@@ -118,6 +137,7 @@ export function lookoutSite(i: number, j: number, seed: number): LookoutSite | n
           bz = az;
         }
       }
+      yield;
     }
     if (bh > -1e9) {
       // climb to the top (30 m steps, 8 neighbours), staying inside the cell's middle 70 %
@@ -140,6 +160,7 @@ export function lookoutSite(i: number, j: number, seed: number): LookoutSite | n
         bx = nx;
         bz = nz;
         bh = nh;
+        yield;
       }
       // flat enough on top for the legs (± 7 m) and off the roads
       let ok = true;
@@ -149,6 +170,7 @@ export function lookoutSite(i: number, j: number, seed: number): LookoutSite | n
         if (Math.abs(p.h - bh) > 3.2 || p.wet) ok = false;
       }
       if (ok) {
+        yield;
         const p = probe(bx, bz, true);
         if (p.road < 30) ok = false;
       }
@@ -161,6 +183,14 @@ export function lookoutSite(i: number, j: number, seed: number): LookoutSite | n
 
 /** The logging camp of cell (i, j), or null. */
 export function campSite(i: number, j: number, seed: number): CampSite | null {
+  const have = CAMPS.get(ck(i, j));
+  if (have !== undefined) return have;
+  if (!SAMPLER) return null;
+  return drainSteps(campSiteSteps(i, j, seed));
+}
+
+/** `campSite` as steps (ASK-T1-mxr31ek4): yields after every candidate that got past its first probe. */
+export function* campSiteSteps(i: number, j: number, seed: number): Generator<void, CampSite | null, void> {
   const k = ck(i, j);
   const have = CAMPS.get(k);
   if (have !== undefined) return have;
@@ -175,7 +205,8 @@ export function campSite(i: number, j: number, seed: number): CampSite | null {
       const az = (j + 0.18 + 0.64 * hash2(seed, i, j * 16 + c, C.salt + 2)) * C.cell;
       const p = probe(ax, az);
       if (!p.forest || p.wet || p.flat < 900 || p.h < 12) continue;
-      const h0 = p.h;
+      const h0 = p.h; // read before the yield: probe() answers in one shared object
+      yield;
       const hx = probe(ax + 10, az).h;
       const hz = probe(ax, az + 10).h;
       const gx = (hx - h0) / 10;
@@ -186,6 +217,7 @@ export function campSite(i: number, j: number, seed: number): CampSite | null {
       const dz = -gz / s;
       // the chute needs a real fall below the yard, dry all the way, and a flat-ish yard behind it
       const L = C.chuteStart + C.chuteLen;
+      yield;
       const foot = probe(ax + dx * L, az + dz * L, true);
       if (foot.wet || !(h0 - foot.h > 9)) continue;
       const fall = h0 - foot.h;
@@ -194,6 +226,7 @@ export function campSite(i: number, j: number, seed: number): CampSite | null {
       if (mid.wet) continue;
       const back = probe(ax - dx * 28, az - dz * 28);
       if (back.wet || Math.abs(back.h - (h0 + s * 28)) > 7) continue;
+      yield;
       const yard = probe(ax, az, true);
       if (yard.road < C.clear + 6) continue; // the camp keeps off the highway (its chute points at one)
       // score: a road at the foot of the chute, a good fall, a gentle yard

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 889 · 2026-12-17
+Endpoint version: 890 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11720,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v890 · 2026-12-17:** The forest's teleport places (fire lookouts, logging camps) are now found in the background after you arrive instead of freezing a frame for up to 2 s; check with 'streaming places 12'.
 
 - **v889 · 2026-12-17:** The hyperloop's far line scan no longer places airport cells on the main thread (they go to the placement worker), and corridorsInRect gained a cachedOnly mode for main-thread callers. Teleport 60 km away (map → teleport) and the frames stay smooth while the tubes stream in.
 

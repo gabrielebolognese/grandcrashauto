@@ -990,3 +990,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pass calls apply(inset) then apply(main). T2's by-name fallback lists (FOLLOW_BY_NAME / HIDE_BY_NAME) are now empty
   (T3 hook comment). Sky / clouds / scenery / horizon ring need nothing. Anything new env centres on the camera by
   hand must register too.
+
+- Lead reassignment (2026-12-17): G10 / B07 / B12 → T2, F16 / F17 / F18 / B15 → T7. T3 keeps B06, B08, B09, B10,
+  B11, B13 + asks. T2 / T7 may touch src/world/env and those specs' biome def / builder files: on rebase keep their commits.
+
+- ASK-T1-mxr31ek4 (Z09-f: 'forest' place provider up to 1959 ms cold after a teleport): the provider is now
+  `lazyPlaces` (T4's src/features/structures/lazyPlaces.ts: answers the cache, searches in ctx.tasks after the
+  arrival, reuse 1500 m). The lattice gens in src/terrain/gen/forestSites.ts have step versions
+  (`lookoutSiteSteps` / `campSiteSteps`, yield every few terrain probes; `lookoutSite` / `campSite` drain them) and
+  `Lookouts.sitesSteps` / `Camps.sitesSteps` walk cells with `yield*` (warm cells don't yield). Gotcha: `probe()`
+  answers in ONE shared object: read its fields before any `yield` (generators interleave). Check: `streaming places 12`.

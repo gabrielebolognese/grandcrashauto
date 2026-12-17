@@ -3,7 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
-import { FOREST_SITES, lookoutSite, peekLookout, type LookoutSite } from '../../terrain/gen/forestSites';
+import { FOREST_SITES, lookoutSite, lookoutSiteSteps, peekLookout, type LookoutSite } from '../../terrain/gen/forestSites';
 import { LOOKOUT, lookoutGeometry } from '../../terrain/models/lookoutGeo';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { CFG } from './config';
@@ -110,11 +110,20 @@ export class Lookouts {
 
   /** Every lookout site within `radius` m of an ABSOLUTE point (synchronous: commands, places), nearest first. */
   sitesNear(ax: number, az: number, radius: number): LookoutSite[] {
+    const g = this.sitesSteps(ax, az, radius);
+    for (;;) {
+      const r = g.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  /** `sitesNear` as steps (ASK-T1-mxr31ek4, lazy places): yields after every cold lattice cell it had to compute. */
+  *sitesSteps(ax: number, az: number, radius: number): Generator<void, LookoutSite[], void> {
     const L = FOREST_SITES.lookout.cell;
     const out: LookoutSite[] = [];
     for (let j = Math.floor((az - radius) / L); j <= Math.floor((az + radius) / L); j++) {
       for (let i = Math.floor((ax - radius) / L); i <= Math.floor((ax + radius) / L); i++) {
-        const s = lookoutSite(i, j, CONFIG.game.seed);
+        const s = yield* lookoutSiteSteps(i, j, CONFIG.game.seed); // memoized: no yields when warm
         if (!s) continue;
         const dx = s.x - ax;
         const dz = s.z - az;
