@@ -122,6 +122,22 @@ function addHaze(shader: THREE.WebGLProgramParametersWithUniforms, extraVert = '
     .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb = terrainHaze(gl_FragColor.rgb);');
 }
 
+/**
+ * B11 · terrain-family look for a feature's own far-drawn mesh (a 28 km road, gantries down to the horizon): the
+ * aerial-perspective haze of the terrain + the W04 far squash (vertices past 0.6·far pulled inside the far plane like
+ * the terrain, so they aren't clipped and keep their depth order). Call inside the material's onBeforeCompile.
+ */
+export function addTerrainFar(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
+  addHaze(
+    shader,
+    /* glsl */ `
+if (uTHaze.z > 0.5 && vTDist > uTSquash.x) gl_Position = projectionMatrix * farSquash(mvPosition);
+`,
+  );
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nuniform vec4 uTHaze;\n${FAR_SQUASH_PARS}`);
+}
+
 /** Ground material for terrain tiles + the distant ring. */
 export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: false, roughness: 0.94, metalness: 0, fog: false });

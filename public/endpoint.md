@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1080 · 2026-12-17
+Endpoint version: 1081 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1314,14 +1314,30 @@ bleached driftwood, survey stakes; then the flats rise into low pale hills. Lone
 **salt cathedral** of crystal spires stands somewhere. Crystal air (haze twice as far), deep blue zenith over a pale
 horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostly clear (rain 4 %). Grip 0.9 (fast).
 
+- **The Speed Strip** (one per salt-flat region): 28 km of dead-straight ten-lane asphalt on the mirror (5 lanes each
+  way, painted double median with chevrons, dashed lanes, faint rubber streaks): **20 km timed** between a green START
+  gantry (km 0, checkered line) and a gold FINISH gantry (km 20), plus 4 km of runoff each end. A red-and-white
+  gantry spans it at every km with a **split-flap board** on both faces: it shows its km ("K07") and, when you pass,
+  flips digit by digit to your speed in km/h, holds it 25 s and flips back. The HUD reads **"🏁 STRIP · KM 7 · 312
+  km/h"** at every gate (with the run clock); crossing km 0 then km 20 times the full 20 km (average speed, best time
+  saved). Works both ways and for anything moving along it (a jet over the strip at 900 km/h shows 900).
+
 Commands:
 - `biome go saltflats` — teleport onto the flats (facing outward).
-- `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here.
+- `strip go [car|<playable>]` — 150 m before the start gate in the middle lane, facing down the strip (becomes a car
+  unless you're driving one or you name a playable: `strip go truck.semi`). `strip info` — where it is, the run, best.
+- `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
+  strip, your best 20 km and top speed.
+- Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target word: `strip` (km 10).
+- God → World → Salt flats: Speed Strip start gate · Mirror salt flats.
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
-`{ near, weight, level }`.
+`{ near, weight, level, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
+(the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
-Filmable scene — **"Floating in stars"**: `time 23:30; weather clear; biome go saltflats; gas; cam chase; wait 10`.
+Filmable scenes:
+- **"Strip run at sunset"**: `time 18:45; weather clear; strip go; turbo on; gas; cam chase; wait 25`.
+- **"Floating in stars"**: `time 23:30; weather clear; strip go; gas; cam chase; wait 10`.
 
 ### B12-b · Cap-top village & spore research station
 
@@ -14145,6 +14161,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1081 · 2026-12-17:** B11: a 20 km dead-straight ten-lane Speed Strip crosses every mirror salt flat, gantries every km with split-flap boards that flip to your speed, HUD 'STRIP · KM 7 · 312 km/h', timed 20 km runs. Try: strip go; turbo on; gas (or Teleport → Places → Speed Strip).
 
 - **v1080 · 2026-12-17:** Teleports now jump to the destination at once behind the warp, while the ground streams in, instead of waiting for it first (ground and air arrivals should reveal about a second sooner). Try: teleport random, or pick any place in the god menu Teleport tab.
 
