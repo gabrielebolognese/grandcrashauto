@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { leakWatch } from '../../core/leakWatch';
 import { libMaterial, sharedStandard } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
@@ -146,6 +147,7 @@ export class ParkingSystem implements FeatureSystem {
       return null;
     }
     this.decks.set(m.id, d);
+    leakWatch.track(d, 'parking.deck');
     this.ctx.events.emit('parking.loaded', { deck: m.id, name: m.name, floors: m.floors });
     return d;
   }
@@ -154,6 +156,7 @@ export class ParkingSystem implements FeatureSystem {
     const d = this.decks.get(id);
     if (!d) return;
     d.dispose();
+    leakWatch.released(d);
     this.decks.delete(id);
     if (d === this.vertigo) this.vertigo = null;
   }

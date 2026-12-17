@@ -551,7 +551,9 @@ export class Deck {
     try {
       this.handle = col.register({
         name: m.name, kind: 'building', segments: segs, links, stageDelay: [PARKING.stageDelay[0], PARKING.stageDelay[1]],
-        mode: 'auto', color: 0xcbc4ba, debrisLook: 'concrete', group: `parking:${m.id}`, riders: true,
+        // kinematic: a rigid block would be a SOLID box of ring volumes (the floors are mostly air: riders inside
+        // would be flung out); landed pieces still get D03's colliders
+        mode: 'kinematic', color: 0xcbc4ba, debrisLook: 'concrete', group: `parking:${m.id}`, riders: true,
         onFall: (members) => this.onFall(members),
         onLand: (p, e) => this.onLand(p, e),
         onRestore: () => this.restoreAll(),

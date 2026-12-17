@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 884 · 2026-12-17
+Endpoint version: 885 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11720,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v885 · 2026-12-17:** Vertigo and town decks now fall as clean kinematic blocks (no cars flung out of solid floors) - try 'parking drop 18' from the street and watch the cars pour out.
 
 - **v884 · 2026-12-17:** Gas pipelines and railways no longer stall the frame after a long teleport: they wait for the new region to finish streaming, and pipeline ground is computed from the terrain generator. Try: teleport far away (god menu places) and watch the arrival stay smooth.
 

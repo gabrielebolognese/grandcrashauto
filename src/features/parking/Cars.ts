@@ -515,7 +515,9 @@ export class ParkCars {
     const f = this.ctx.control?.active?.focus;
     const cap = this.ctx.quality.isMobile ? PARKING.live.phone : PARKING.live.desktop;
     const lxw = _p.x + d.root.position.x, lyw = _p.y + d.root.position.y, lzw = _p.z + d.root.position.z;
-    const nearP = !!f && (f.x - lxw) ** 2 + (f.y - lyw) ** 2 + (f.z - lzw) ** 2 < PARKING.promoteR * PARKING.promoteR;
+    // never a body inside the floor's own D03 box (a rigid falling block would fling it out): the corners of a round floor
+    const inBox = Math.abs(this.lx[i] + this.sx[i]) < d.m.hx + 0.6 && Math.abs(this.lz[i] + this.sz[i]) < d.m.hz + 0.6;
+    const nearP = !inBox && !!f && (f.x - lxw) ** 2 + (f.y - lyw) ** 2 + (f.z - lzw) ** 2 < PARKING.promoteR * PARKING.promoteR;
     if (nearP) {
       if (this.live.length >= cap) this.retireOldest();
       if (this.live.length < cap && this.promote(i, lxw, lyw, lzw, _q, vx, vy, vz)) return;

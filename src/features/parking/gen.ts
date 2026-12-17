@@ -152,7 +152,8 @@ export function vertigoModel(seed: number, fill: number, targetAx: number, targe
     id: 'vertigo', name: 'Vertigo', short: 'Vertigo', kind: 'helix',
     ax: lot.cx, az: lot.cz, y0: L.ISLAND_TOP, yaw,
     floors: HX.floors, floorH: HX.floorH, slabT: HX.slabT,
-    hx: HX.rOut, hz: HX.rOut,
+    // D03 box of a round floor: a square of the disc's area (its corners still reach past the rim: see Cars.release)
+    hx: HX.rOut * 0.9, hz: HX.rOut * 0.9,
     rings,
     bays: new Float32Array(bays), nBays: bays.length / 4,
     fill, seed: hash32(seed, 0x7e27, 1),

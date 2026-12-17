@@ -900,6 +900,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Towns: `towns.ts` `pickTownDeck` (S04 showroom pattern): TownSystem.build calls `ctx.features.parking.claimTown(L,
     showLots)` → `t.parkLots` not drawn (crane picker gets them as claimed); deck built on `towns.loaded` (task),
     removed on `towns.unloaded`. Spawnable `parking.deck` / `parking spawn`.
+  - D03 mode 'kinematic' on purpose (a rigid block = SOLID ring-quadrant boxes: riders inside get flung); a car is never
+    promoted inside its floor's square D03 box (helix box = 0.9 × rOut; the round floor's corners stay analytic).
+  - Car LOD 3 bands (detailed < 42 m / 22 phone, R04 far silhouette < 140 / 60, own 28-tri box beyond). Every geometry
+    added to the batch goes through `strip()` (only position/normal/color/paintMask/aEdge): traffic hangs an
+    instanced `aState` on the SHARED far-car geometry (that killed the pool in slice 1).
+  - Street level (helix): barrier arms (InstancedMesh 2, snap when driven through < 4 m up), kiosk windows = D06
+    `registerPanes` (render true). Phones hide the rail mesh (colliders stay).
   - Commands `parking [list|go roof|street|lift|nearest|lift|drop N|pancake N|alarm|fill|spawn|reset|info]`, places
     `parking-vertigo-roof|street|lift`, `parking-nearest`, targets vertigo / car park, god World → Vertigo + Destruction,
     Codex T5-N02, state `features.parking`, endpoint `features/T5-N02.md`.
@@ -1018,6 +1025,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N02 left (untested in a browser beyond one smoke boot that found the aState bug: user rule): tune the catapult /
+  aim assist (`PARKING.jump`), slide friction and promotion by eye; the ramp grade is 3.6 % (spec said 7 %: two turns per
+  3 floors at r 22 can't be steeper); the street ramp foot and lane are not joined to the nav / traffic graph (R04 cars
+  don't enter); the helipad is paint only (P05 could register it as a heli stand); the walker rides the platform by
+  contact only (not verified); D02 facades on the kiosks not wired (D06 glass only); town decks have no D06 glass and
+  no far LOD; Vertigo ≈ 70k structure tris + cars (spec 70k total); `perf.prewarm 'parking'` not emitted (materials
+  are warmed at init).
 - T5-N03 left (untested in a browser: user rule): crane / box knobs are live in ?debug (`crane.K/lean/contactDamp`,
   `ramShare/ramMax`, `burstSpeed`) but were set by reasoning, not by eye; far yard = 1 draw per port; the yard is
   rebuilt fresh on reload (only fallen cranes are remembered); `perf.prewarm 'ports'` has no onPrewarm handler; port
