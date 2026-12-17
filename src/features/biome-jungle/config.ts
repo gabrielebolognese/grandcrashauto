@@ -6,7 +6,7 @@ export const CFG = defineFeatureConfig('jungle', {
   structures: {
     on: true,
     reach: 6000,
-    view: { ropebridge: 1500, temple: 1900 } as Record<string, number>,
+    view: { ropebridge: 1500, temple: 1900, camp: 1400 } as Record<string, number>,
   },
   /**
    * B06 waterfalls (falls.ts): draw distance of the falls massifs / Thunder Falls (m, × 0.65 / 0.75 on low), how many
@@ -20,6 +20,11 @@ export const CFG = defineFeatureConfig('jungle', {
    * with 2 / 1 vines, low vines (across the floor), dangling strands; snap: focus speed (m/s) and hit radius (m).
    */
   lianas: { on: true, every: 1.5, radius: 150, maxTrees: 320, maxItems: 560, minSpan: 8, maxSpan: 26, twoShare: 0.2, oneShare: 0.55, lowShare: 0.2, strandShare: 0.35, snapSpeed: 5, hitR: 1.7 },
+  /**
+   * B06-b research camps (camp.ts): D03 hp of the hut / water tower and of each mast section, the impact impulse that
+   * flattens tents / lights drums, a fuel drum's blast reach (m).
+   */
+  camp: { hutHp: 260, mastHp: 110, minImpact: 15000, drumRadius: 8 },
   /**
    * B06 temples (temple.ts): D03 hp per tier (× 2.5 for the plinth, the great temple's own), shell blocks popped per
    * hit at most, the share of a tier's shell that must be blown out before it gives way, debris life (s), the impulse

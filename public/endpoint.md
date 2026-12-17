@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 951 · 2026-12-17
+Endpoint version: 952 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -937,9 +937,9 @@ Filmable scenes:
 - **GPS across the salt**: `time 12:00; weather clear; salt go; wait 2; salt route; gas; turbo on; wait 25` (the nav ribbon runs dead straight to the horizon over the white crust, mirage ahead).
 - **Motel chain**: `salt go; become trucks.tanker; gas; wait 40` — a tanker into the pumps at the stop.
 
-### B06-b · Jungle extras: afternoon storms, lianas, Thunder Falls on the horizon
+### B06-b · Jungle extras: afternoon storms, lianas, research camps, Thunder Falls on the horizon
 
-What it is: three things that make the jungle feel alive.
+What it is: four things that make the jungle feel alive.
 - **Afternoon storms**: in the jungle (auto weather) the sky **builds up after 14:00** on most days: cloudy at
   14:00, then overcast, light rain, heavy rain and a **full thunderstorm by ~16:00** (lightning, wind), holding until
   18:30, then it rains itself out by ~20:00. Toasts mark the build-up ("thunderheads are building…") and the break.
@@ -953,18 +953,34 @@ What it is: three things that make the jungle feel alive.
   billowing spray plume** in the far haze, so you can see them from far away and fly toward them. Within ~10 km the
   real falls take over.
 
+- **Research camps** (one per ~4.6 km of jungle, often by a river, each in its own clearing with a name like
+  "Heliconia Station"): a **lab hut on stilts** (porch light), a **21 m red-and-white radio mast** with guy wires and a
+  blinking red beacon, a **water tower**, three canvas tents, crates, a generator, a satellite dish, a flag, a
+  **helipad** with its H and blue corner lights, a **weather balloon** on a 26 m tether and a **fuel dump of 8 drums**.
+  Drive into the drums at speed, shoot one or blast near them and they **go off in a chain** (each drum's blast lights
+  the next, the empty drums rocket into the air, slow-mo when you are close). Blasts flatten the tents and fling the
+  crates; rocket the mast's foot and it **topples** (D03), the hut and the water tower fold; when the mast goes (or a
+  blast hits near the tether) the **balloon breaks free and drifts up into the sky** (shoot it: it bursts).
+
 Commands:
+- `camp` (alias `researchcamp`) · the nearest research camp (name, distance, state). `camp go [car|foot|air]` · 62 m
+  in front of it (air = a Viper 700 m out). `camp fuel` · light the fuel dump. `camp mast` · topple the radio mast.
+  `camp balloon` · cut the weather balloon loose. `camp list`. Place **Research camp** (`jungle.camp`, near the
+  jungle). God → World → Jungle: Go to a research camp, Blow the camp fuel dump, Topple the camp radio mast.
 - `afternoon` (alias `thunderheads`) · today's storm cycle here (hours, phase, whether today is a storm day, weather
   kind). `afternoon now` · jungle (biome go jungle when needed) + 15:40 + weather auto: the storm breaks within ~2 min.
   `afternoon build` · 13:50: watch the clouds build.
 - `lianas` (alias `vines`) · vines / trees / strands / snapped around you. `lianas go` · your car 40 m before the
   nearest low vine, facing it (gas through it). `lianas snap [n]` · tear the n nearest (default 6).
+- `gca.json().features.jungle` adds { camps (built now), lianas, lianasSnapped, farFalls (horizon silhouettes drawn),
+  stormPhase (0 none · 1 build-up · 2 storm · 3 clearing) }.
 - `falls stats` adds `far` { drawn, known, rejected } (horizon silhouettes).
 - God → World → Jungle: **Afternoon storm (jungle, 15:40)**, **Drive through a low liana**, **Snap the lianas around you**.
 
 Filmable scene: **"The storm builds"**: `afternoon build; fly viper agl 300 speed 90; wait 40` (the sky closes over the
 canopy, rain, then lightning). **"Snap the vines"**: `biome go jungle; wait 3; lianas go; wait 1; gas 6 0.6; wait 4`.
-**"The white streak"**: `falls info` (Thunder Falls' x z), then `teleport at <x + 20000> <z> agl 800 heading 270;
+**"Fuel dump"**: `camp go; wait 2; gas 8 0.7; wait 4` (the car ploughs through the tents and crates), then `camp go;
+wait 2; cam director; camp fuel; wait 6; camp mast; wait 6`. **"The white streak"**: `falls info` (Thunder Falls' x z), then `teleport at <x + 20000> <z> agl 800 heading 270;
 fly viper agl 800 target falls; wait 30` (the curtain grows out of the haze).
 
 ### B06-rope · Jungle ravines & rope bridges
@@ -12568,6 +12584,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v952 · 2026-12-17:** Research camps now sit in jungle clearings: lab hut on stilts, a 21 m radio mast with a blinking beacon, tents, a helipad, a weather balloon and a fuel dump that goes off in a chain when you ram or shoot it. Try: camp go, then camp fuel / camp mast (God → World → Jungle).
 
 - **v951 · 2026-12-17:** Arriving far away no longer stalls on clockwork mechanisms, neon titans, the neon realm or crater lava lakes: their first-frame work is now sliced and warmed in the background (perf spans clockwork.* / neonforest.* / neon.* / eruption.dive* in 'perf hitches').
 

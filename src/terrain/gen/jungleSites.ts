@@ -380,6 +380,8 @@ export function jungleClear(ax: number, az: number, seed: number): number {
   if (!SAMPLER) return 1;
   // B06: the temples' footprints (+ their stair runs)
   if (templeClear(ax, az, seed) < 0.5) return 0;
+  // B06-b: the research camps' clearings
+  if (campClear(ax, az, seed) < 0.5) return 0;
   const C = JSITES.ravine.cell;
   const ci = Math.floor(ax / C);
   const cj = Math.floor(az / C);
@@ -414,6 +416,7 @@ export function bridgeClear(s: RopeBridgeSite, ax: number, az: number): number {
 export function resetJungleSites(): void {
   bridgeMemo.clear();
   templeMemo.clear();
+  campMemo.clear();
 }
 
 /** True when the cell's bridge site is memoized (no terrain probes needed). */
@@ -560,4 +563,92 @@ export function templeClear(ax: number, az: number, seed: number): number {
   const h = base.side * 0.5 + 6;
   if (Math.abs(lx) < h && lz > -h && lz < h + base.run + 4) return 0;
   return 1;
+}
+
+// ─────────────────────────────── B06-b · research camps ───────────────────────────────
+
+/** A jungle research camp (ABSOLUTE centre, ground level, yaw: +Z of the camp frame = its front). */
+export interface CampSite {
+  key: string;
+  ci: number;
+  cj: number;
+  name: string;
+  x: number;
+  z: number;
+  /** Mean ground over the footprint, highest footprint ground (m). */
+  y: number;
+  top: number;
+  yaw: number;
+  /** Distance to the nearest river (m, 1e9 = none). */
+  river: number;
+}
+
+/** Tunables: one camp per 4.6 km cell (55 %), clearing radius (m), flatness (m), river preference. */
+export const JCAMP = { cell: 4600, chance: 0.55, clearR: 34, range: 5, riverMin: 60, riverMax: 260 } as const;
+
+const CAMP_NAMES = ['Heliconia Station', 'Camp Kingfisher', 'Canopy Station Ixora', 'Base Tamarin', 'Station Morpho', 'Camp Bromeliad', 'Howler Ridge Station', 'Base Ceiba', 'Camp Orchid', 'Station Toucan'];
+const campMemo = new CellMemo<CampSite>();
+const CP: JungleProbe = { h: 0, jungle: false, coast: 1e9, lake: NaN, lakeR: 9, river: 1e9, riverLevel: NaN };
+
+/** The camp of a 4.6 km cell (null = none): the flattest of 6 hashed candidates (a river 60–260 m off wins). Memoized. */
+export function campAt(ci: number, cj: number, seed: number): CampSite | null {
+  const hit = campMemo.peek(ci, cj, seed);
+  if (hit !== undefined) return hit;
+  const S = SAMPLER;
+  if (!S) return null;
+  const J = JCAMP;
+  if (hash2(seed, ci, cj, 5410) > J.chance) return campMemo.put(ci, cj, null);
+  const C = J.cell;
+  if (S.weight((ci + 0.5) * C, (cj + 0.5) * C) < 0.5) return campMemo.put(ci, cj, null);
+  let best: CampSite | null = null;
+  let bestScore = Infinity;
+  const R = J.clearR - 6;
+  for (let k = 0; k < 6; k++) {
+    const x = (ci + 0.2 + 0.6 * hash2(seed, ci, cj, 5411 + k * 2)) * C;
+    const z = (cj + 0.2 + 0.6 * hash2(seed, ci, cj, 5412 + k * 2)) * C;
+    S.probe(x, z, CP);
+    if (!CP.jungle || CP.coast < 400 || CP.river < 45 || (CP.lake === CP.lake && CP.lakeR < 1.5)) continue;
+    if (ravineDepth(x, z, seed) > 0) continue;
+    fallsCarve(x, z, seed, 1e9, 1e9);
+    if (FALLS_LAST.infl > 0) continue;
+    if (templeClear(x, z, seed) < 1 || templeClear(x + R, z, seed) < 1 || templeClear(x - R, z, seed) < 1) continue;
+    let lo = Infinity;
+    let hi = -Infinity;
+    let sum = 0;
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const h = S.height(x + i * R * 0.8, z + j * R * 0.8);
+        sum += h;
+        if (h < lo) lo = h;
+        if (h > hi) hi = h;
+      }
+    }
+    const range = hi - lo;
+    if (range > J.range) continue;
+    const riv = CP.river >= J.riverMin && CP.river <= J.riverMax ? -3 : 0;
+    const score = range + riv;
+    if (score < bestScore) {
+      bestScore = score;
+      const name = CAMP_NAMES[Math.floor(hash2(seed, ci, cj, 5425) * CAMP_NAMES.length) % CAMP_NAMES.length];
+      best = { key: `${ci}_${cj}`, ci, cj, name, x, z, y: sum / 9, top: hi, yaw: hash2(seed, ci, cj, 5426 + k) * Math.PI * 2, river: CP.river };
+    }
+  }
+  return campMemo.put(ci, cj, best);
+}
+
+/** True when the cell's camp is memoized. */
+export function campCached(ci: number, cj: number, seed: number): boolean {
+  return campMemo.peek(ci, cj, seed) !== undefined;
+}
+
+/** Scatter clearance: 0 inside a camp's clearing, a 6 m fade. Cheap away from camp cells. */
+export function campClear(ax: number, az: number, seed: number): number {
+  const C = JCAMP.cell;
+  const ci = Math.floor(ax / C);
+  const cj = Math.floor(az / C);
+  if (hash2(seed, ci, cj, 5410) > JCAMP.chance) return 1;
+  const c = campAt(ci, cj, seed);
+  if (!c) return 1;
+  const d = Math.sqrt((ax - c.x) ** 2 + (az - c.z) ** 2);
+  return d >= JCAMP.clearR + 6 ? 1 : d <= JCAMP.clearR ? 0 : (d - JCAMP.clearR) / 6;
 }

@@ -27,6 +27,9 @@ import { StoneBalls } from './balls';
 import { JungleFalls, type FallsRt } from './falls';
 import { FarFalls } from './farfalls';
 import { Lianas } from './lianas';
+import { campWarmList, JungleCamp, type CampHooks } from './camp';
+import { campAt, campCached, JCAMP, type CampSite } from '../../terrain/gen/jungleSites';
+import { warmMaterials } from '../../core/warm';
 import { ParrotFlock } from './parrots';
 import { JungleTemple, type TempleHooks } from './temple';
 import type { DamageInput } from '../damage/types';
@@ -39,6 +42,12 @@ interface JRef extends SiteRef {
   /** Rope bridges (kind 'ropebridge'); temple refs carry a placeholder here and the site in `temple`. */
   site: RopeBridgeSite;
   temple?: TempleSite;
+  /** B06-b research camps (kind 'camp'). */
+  camp?: CampSite;
+}
+
+function campRef(c: CampSite): JRef {
+  return { kind: 'camp', key: `camp.${c.key}`, x: c.x, z: c.z, site: null as unknown as RopeBridgeSite, camp: c };
 }
 
 function templeRef(t: TempleSite): JRef {
@@ -87,6 +96,7 @@ class Jungle implements FeatureSystem {
   private hitIn: Readonly<DamageInput> | null = null;
   private readonly hitEach = (s: SiteStructure) => {
     if (s.kind === 'temple' && this.hitIn) (s as JungleTemple).hit(this.hitIn);
+    else if (s.kind === 'camp' && this.hitIn) (s as JungleCamp).hit(this.hitIn);
   };
   readonly templeHooks: TempleHooks = {
     onIdol: (t) => this.idol(t),
@@ -100,8 +110,18 @@ class Jungle implements FeatureSystem {
       }
     },
   };
+  readonly campHooks: CampHooks = {
+    onFuel: (c) => {
+      c.fuelPoint(_f2);
+      if (this.here().distanceTo(_f2) < 400) this.ctx.game.slowMo(0.4, 1.3);
+      this.ctx.events.emit('toast', { text: `⛽ ${c.name}: the fuel dump goes up, drum after drum`, ms: 2600 });
+    },
+    onBalloon: (c) => this.ctx.events.emit('toast', { text: `🎈 ${c.name}: the weather balloon breaks free and drifts up into the sky`, ms: 2600 }),
+  };
   /** The showcase temple (places / temple go from anywhere). */
   templeShow: JRef | null = null;
+  /** B06-b the showcase research camp (camp go from anywhere). */
+  campShow: JRef | null = null;
   private findingT: Generator<void, void, void> | null = null;
   /** The showcase Thunder Falls (places / falls go from anywhere), found once. */
   thunder: FallsRt | null = null;
@@ -122,17 +142,21 @@ class Jungle implements FeatureSystem {
   constructor(private ctx: GameContext) {
     const source: SiteSource<JRef> = {
       owner: 'jungle.structures',
-      kinds: ['ropebridge', 'temple'],
-      cell: (kind) => (kind === 'temple' ? JTEMPLE.cell : ropeBridgeCell()),
+      kinds: ['ropebridge', 'temple', 'camp'],
+      cell: (kind) => (kind === 'temple' ? JTEMPLE.cell : kind === 'camp' ? JCAMP.cell : ropeBridgeCell()),
       siteOfCell: (kind, i, j, seed) => {
         if (kind === 'temple') {
           const t = templeAt(i, j, seed);
           return t ? templeRef(t) : null;
         }
+        if (kind === 'camp') {
+          const c = campAt(i, j, seed);
+          return c ? campRef(c) : null;
+        }
         const s = ropeBridgeAt(i, j, seed);
         return s ? refOf(s) : null;
       },
-      cached: (kind, i, j, seed) => (kind === 'temple' ? templeCached(i, j, seed) : ropeBridgeCached(i, j, seed)),
+      cached: (kind, i, j, seed) => (kind === 'temple' ? templeCached(i, j, seed) : kind === 'camp' ? campCached(i, j, seed) : ropeBridgeCached(i, j, seed)),
       view: (kind) => (CFG.structures.view[kind] ?? 1500) * (ctx.quality.level === 'low' ? 0.75 : 1),
       near: () => CFG.structures.on && (ctx.terrain?.biomeWeightNear?.(NAME, CFG.structures.reach) ?? 0) > 0,
     };
@@ -149,6 +173,7 @@ class Jungle implements FeatureSystem {
     installJungleSites();
     this.structures.register('ropebridge', (ref) => new JungleBridge(ctx, ref.site));
     this.structures.register('temple', (ref) => (ref.temple ? new JungleTemple(ctx, ref.temple, this.templeHooks) : null));
+    this.structures.register('camp', (ref) => (ref.camp ? new JungleCamp(ctx, ref.camp, this.campHooks) : null));
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => {
@@ -185,6 +210,7 @@ class Jungle implements FeatureSystem {
   warmup(): void {
     warmVioletMaterials(this.ctx);
     this.falls.warmup();
+    warmMaterials(this.ctx, campWarmList(this.ctx));
     this.parrots.warmup();
   }
 
@@ -963,6 +989,11 @@ registerAgentState(NAME, () => {
     crossings: S.falls.stats.crossings,
     temples: S.structures.built('temple').length,
     templeShow: S.templeShow?.key ?? null,
+    camps: S.structures.built('camp').length,
+    lianas: S.lianas.stats.spans,
+    lianasSnapped: S.lianas.stats.snapped,
+    farFalls: S.farFalls.stats.drawn,
+    stormPhase: (ctxOf()?.env.stormCycle?.()?.phase ?? 0),
     balls: S.balls.stats.live,
     ballsReleased: S.balls.stats.released,
     ballsBest: Math.round(S.balls.stats.best),
@@ -970,6 +1001,84 @@ registerAgentState(NAME, () => {
     bursts: S.parrots.bursts,
   };
 });
+
+// ─────────────────────────────── B06-b · research camps ───────────────────────────────
+
+/** The nearest camp (ref): around the player in the jungle, else around the jungle's nearest site. */
+function nearestCamp(ctx: GameContext): JRef | null {
+  const S = sys;
+  if (!S) return null;
+  const o = jungleOrigin(ctx);
+  if (!o) return null;
+  if (o.far && S.campShow) return S.campShow;
+  const ref = S.structures.nearestSite('camp', o.x, o.z, 16000, 800);
+  if (ref && o.far) S.campShow = ref;
+  return ref;
+}
+
+/** The camp of a ref, built now (streamer flush). */
+function builtCamp(ref: JRef): JungleCamp | null {
+  const S = sys;
+  if (!S) return null;
+  S.structures.expect(ref);
+  let c = S.structures.get(ref.key) as JungleCamp | null;
+  if (!c?.ready) {
+    S.structures.flush(600);
+    c = S.structures.get(ref.key) as JungleCamp | null;
+  }
+  return c?.ready ? c : null;
+}
+
+registerAgentCommand(
+  'camp',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the jungle module is not running';
+    const sub = (args[0] ?? 'info').toLowerCase();
+    if (sub === 'list') {
+      const p = playerAbs(ctx);
+      const out: string[] = [];
+      for (const s of S.structures.built('camp')) out.push(`${s.info()} · ${km(len2(s.ax - p.x, s.az - p.z))} ${compass(s.ax - p.x, s.az - p.z)}`);
+      return out.length ? out.join('\n') : 'no research camp built around you (camp go)';
+    }
+    const ref = nearestCamp(ctx);
+    if (!ref?.camp) return 'error: no research camp found (the jungle is ring 1, south across the Halcyon Sea: biome go jungle first)';
+    const c = ref.camp;
+    if (sub === 'info') {
+      const p = playerAbs(ctx);
+      const b = S.structures.get(ref.key);
+      return `⛺ ${c.name} (${c.key}): ${km(len2(c.x - p.x, c.z - p.z))} ${compass(c.x - p.x, c.z - p.z)} · a research camp in a jungle clearing${c.river < 400 ? ` (${Math.round(c.river)} m from a river)` : ''} · at ${Math.round(c.x)} ${Math.round(c.z)}${b ? ` · ${b.info()}` : ' · (builds within view)'} · camp go`;
+    }
+    if (sub === 'go') {
+      const mode = args[1] === 'air' || args[1] === 'fly' ? 'air' : args[1] === 'foot' || args[1] === 'walk' ? 'foot' : args[1] === 'heli' ? 'heli' : 'car';
+      S.structures.expect(ref);
+      const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw);
+      const dist = mode === 'air' ? 700 : 62;
+      const x = c.x + sn * dist, z = c.z + cs * dist;
+      const heading = Math.round((((Math.atan2(-sn, cs) * 180) / Math.PI) + 360) % 360);
+      const cur = String(ctx.control?.active?.mode ?? ctx.game.mode);
+      let res: string;
+      if (mode === 'air') {
+        if (cur !== 'plane') ctx.commands.exec('become viper');
+        res = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl 140 heading ${heading} speed 60`);
+      } else {
+        if (mode === 'foot' && cur !== 'foot') ctx.commands.exec('become foot');
+        else if (mode === 'car' && cur !== 'car') ctx.commands.exec('become car');
+        res = ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} agl 0.8 heading ${heading}`);
+      }
+      if (res.startsWith('error')) return res;
+      return `⛺ ${c.name}: ${mode === 'air' ? 'a Viper 700 m out, 140 m up, facing it' : '62 m in front of the camp, facing it'} · a lab hut on stilts, a 21 m radio mast with a blinking beacon, a water tower, 3 tents, a helipad and a FUEL DUMP of 8 drums (right side): drive into the drums or shoot them and they go off in a chain · a weather balloon on a 26 m tether · camp fuel · camp mast · camp balloon`;
+    }
+    const cb = builtCamp(ref);
+    if (!cb) return 'error: the camp is not built yet (camp go first, then wait a second)';
+    if (sub === 'fuel' || sub === 'drums' || sub === 'boom') return cb.igniteFuel() ? `⛽ ${cb.name}: a drum lights: the fuel dump goes up in a chain, the empty drums rocket into the air` : 'error: the fuel dump is already gone (Tab → World → Restore destruction)';
+    if (sub === 'mast' || sub === 'topple') return cb.toppleMast() ? `📡 ${cb.name}: the radio mast's foot blows: 21 m of red-and-white lattice comes down (the guy wires go slack, the balloon lets go)` : 'error: the mast is already down';
+    if (sub === 'balloon' || sub === 'free') return cb.freeBalloon() ? `🎈 ${cb.name}: the weather balloon breaks free and drifts up into the sky with the wind (shoot it: it bursts)` : 'error: the balloon is already gone';
+    return 'error: camp [info|go [car|foot|air]|fuel|mast|balloon|list]';
+  },
+  'camp [info|go [car|foot|air]|fuel|mast|balloon|list] · B06-b jungle research camps (one per ~4.6 km of jungle, in their own clearing, often by a river): a lab hut on stilts, a 21 m radio mast with a blinking beacon and guy wires, a water tower, 3 canvas tents, crates, a generator, a satellite dish, a helipad and a fuel dump of 8 drums · info = the nearest · go = 62 m in front of it (car; foot / air = a Viper 700 m out) · fuel = light the dump (the drums blow in a chain, empty drums rocket up) · mast = blow its foot (D03 topple) · balloon = cut the weather balloon loose · list = built ones. Any blast flattens tents, flings crates and lights drums; driving into the drums at speed sets them off',
+  { feature: NAME, aliases: ['researchcamp'] },
+);
 
 // ─────────────────────────────── B06-b · lianas + the afternoon storm ───────────────────────────────
 
@@ -1067,6 +1176,20 @@ registerPlace(
         const c = Math.cos(t.yaw);
         out.push({ id: 'jungle.temple', name: t.great ? 'The Great Temple' : 'Jungle temple', icon: '🛕', category: 'site', feature: NAME, ax: t.x + sn * f, az: t.z + c * f, ring: 1, blurb: `${t.name}: ${t.n} stepped tiers of mossy blocks: rocket it, take the golden idol`, arrive: { agl: 0.8, heading: Math.round(((Math.atan2(-sn, c) * 180) / Math.PI + 360) % 360) } });
       } else S.findTemple();
+      // B06-b: the nearest research camp (near the jungle)
+      if (near) {
+        const p = playerAbs(ctx);
+        const cref = S.structures.nearestSite('camp', p.x, p.z, 6000, 25) ?? S.campShow;
+        const c = cref?.camp;
+        if (c) {
+          const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw);
+          out.push({ id: 'jungle.camp', name: 'Research camp', icon: '⛺', category: 'site', feature: NAME, ax: c.x + sn * 62, az: c.z + cs * 62, ring: 1, blurb: `${c.name}: lab hut, radio mast, tents, helipad and a fuel dump of 8 drums (chain reaction)`, arrive: { agl: 0.8, heading: Math.round(((Math.atan2(-sn, cs) * 180) / Math.PI + 360) % 360) } });
+        }
+      } else if (S.campShow?.camp) {
+        const c = S.campShow.camp;
+        const sn = Math.sin(c.yaw), cs = Math.cos(c.yaw);
+        out.push({ id: 'jungle.camp', name: 'Research camp', icon: '⛺', category: 'site', feature: NAME, ax: c.x + sn * 62, az: c.z + cs * 62, ring: 1, blurb: `${c.name}: lab hut, radio mast, tents, helipad and a fuel dump of 8 drums (chain reaction)`, arrive: { agl: 0.8, heading: Math.round(((Math.atan2(-sn, cs) * 180) / Math.PI + 360) % 360) } });
+      }
       if (!ref) {
         S.findShowcase();
         return out;
@@ -1096,6 +1219,9 @@ for (const it of [
   { id: 'fallstop', label: 'Drive off the top of Thunder Falls', icon: '🚗', cmd: 'falls go top' },
   { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
   { id: 'storm', label: 'Afternoon storm (jungle, 15:40)', icon: '⛈️', cmd: 'afternoon now' },
+  { id: 'camp', label: 'Go to a research camp', icon: '⛺', cmd: 'camp go' },
+  { id: 'campfuel', label: 'Blow the camp fuel dump', icon: '⛽', cmd: 'camp fuel' },
+  { id: 'campmast', label: 'Topple the camp radio mast', icon: '📡', cmd: 'camp mast' },
   { id: 'liana', label: 'Drive through a low liana', icon: '🌿', cmd: 'lianas go' },
   { id: 'lsnap', label: 'Snap the lianas around you', icon: '✂️', cmd: 'lianas snap 12' },
   { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },
@@ -1149,14 +1275,14 @@ registerCodex({
 
 registerCodex({
   id: 'B06-b',
-  title: 'Jungle extras: storms, lianas, Thunder Falls on the horizon',
-  pitch: 'Afternoon thunderheads, vines you can snap, a 400 m waterfall visible from 30 km.',
+  title: 'Jungle extras: storms, lianas, research camps, Thunder Falls on the horizon',
+  pitch: 'Afternoon thunderheads, vines you can snap, a camp with a fuel dump, a 400 m waterfall visible from 30 km.',
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys. In the jungle the sky builds up after 14:00 (auto weather): clouds → rain → a storm by ~16:00 that holds until 18:30. Lianas hang between the canopy trees: drive, fly or punch through one fast and it snaps; blasts tear them. Thunder Falls show on the horizon up to ~36 km away: fly toward the white streak. Tab → World → Jungle has the buttons.',
-    pad: 'No new buttons: GOD → World → Jungle → Afternoon storm / Drive through a low liana / Snap the lianas.',
-    phone: 'No new buttons: ☰ GOD → World → Jungle → Afternoon storm / Drive through a low liana / Snap the lianas.',
+    pc: 'No new keys. In the jungle the sky builds up after 14:00 (auto weather): clouds → rain → a storm by ~16:00 that holds until 18:30. Lianas hang between the canopy trees: drive, fly or punch through one fast and it snaps; blasts tear them. Thunder Falls show on the horizon up to ~36 km away: fly toward the white streak. Research camps sit in clearings: drive into the red fuel drums (or shoot them: left mouse / J) and they go off in a chain; rocket the radio mast and it topples. Tab → World → Jungle has the buttons.',
+    pad: 'No new buttons: GOD → World → Jungle → Afternoon storm / Drive through a low liana / Go to a research camp / Blow the camp fuel dump, FIRE at the drums.',
+    phone: 'No new buttons: ☰ GOD → World → Jungle → Afternoon storm / Drive through a low liana / Go to a research camp / Blow the camp fuel dump, FIRE at the drums.',
   },
   tryIt: 'afternoon now; wait 3; lianas go; wait 1; gas 6 0.6; wait 4',
 });

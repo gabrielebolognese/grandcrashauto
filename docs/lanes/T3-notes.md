@@ -790,6 +790,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     waterfall + aim provider; places jungle.thunderfalls / jungle.temple (+ background showcase searches); God → World →
     Jungle (+5 buttons); Codex B06; fragment B06.md; events jungle.idol / jungle.canopyBurst / jungle.templeCollapse.
 
+- **B06-b jungle extras** (2026-12-17, v945 + camps): all in `src/features/biome-jungle/` unless noted.
+  - `farfalls.ts` FarFalls: every great fall within `CFG.farFalls.reach` (36 km, ×0.55 low) → ONE W04 far model
+    ('jungle.farFalls', curtain both faces + 3 spray blobs, ~330 tris, scale = drop / 400, yaw = atan2(ux, uz));
+    each site checked once (sampler weight + 3 heights, one per frame); keys in `falls.shown` are skipped (the far band
+    fades in from ~9.85 km; live Thunder Falls view raised to 10.2 km to overlap).
+  - Afternoon storms: `BiomeInput.stormHours {build, peak, clear, chance}` (types.ts; jungle 14 / 16.5 / 18.5 / 0.8).
+    Weather.ts `diurnal` + `diurnalStep()` (auto only): climbs LADDER clear→…→storm (≤ +2 ranks per step, transitions
+    0.35 game-h clamped 6–90 s), holds the storm, steps down for 1.5 h after `clear`; blocks random changes while it
+    runs (remaining ≥ 20 s). Day roll hashed from clock.day. Environment feeds hours/day/hourSec, sets `diurnal` from
+    the dominant biome (weight > 0.45), toasts on build-up / break; `env.stormCycle()` (api.ts). Command `afternoon`.
+  - `lianas.ts` Lianas: `scatterNear('jungle.jtree' / 'jungle.kapok')` every 1.5 s → hashed pairs (ABSOLUTE keys) →
+    ONE indexed vc.flat mesh (11 rings × 3 sides per item, rebuilt only when the set key changes), 20 % low vines
+    (lowest point ~1.3 m: cars snap them), dangling strands; snap by focus speed > 5 m/s within 1.7 m, blasts (via
+    Jungle.onHit), `restore` on damage.restored. Off on low. Scatter.ts `near()` now skips TREE instances whose rank ≥
+    the quality density (not drawn) — fixes chimney smoke / vines on invisible things.
+  - Camps: pure `campAt / campCached / campClear` in gen/jungleSites.ts (4.6 km cells, salt 5410–5436, flattest of 6,
+    river 60–260 m preferred; `campClear` in jungleClear → clearing R 34 m). `camp.ts` JungleCamp (SiteStreamer kind
+    'camp', view 1.4 km): cubes + 8-gon cylinders (ic.flat) + lamps (basic, instance colours, beacon blinks) + balloon
+    = 4 draws; D03 segments hut 0, mast 1–3 (links ground→1→2→3), tower 4; fixed body (segment cuboids + helipad).
+    Drums chain through their own blast's damage.hit → Jungle.onHit → camp.hit (queued with delays, blown in update).
+    Command `camp [info|go|fuel|mast|balloon|list]` (alias researchcamp), place jungle.camp, 3 god buttons.
+  - Codex B06-b, fragment B06-b.md, gca.json jungle { camps, lianas, lianasSnapped, farFalls, stormPhase }.
+  - Follow-ups: lianas don't sway in the wind; a felled tree's vines just vanish (no hanging strand); the free balloon
+    has no collider; camp hut stilts are part of the hut segment (it drops as one box).
+
 - **ASK-T1-mxr3fqsy teleport corridor cost** (2026-12-17; neon titans were done by T4's `warmRegionJob`, ASK-T1-mxr2b6m4): cached-only ("peek") highway corridor queries on the main
   thread. `corridorsInRect(…, peek)` (marked T3 hook in T5's corridors.ts: `peekRoute` instead of `getRoute`, skipped
   cold routes counted in `peek.missed`) → `fetchCorridors / CorridorSet.forRect(…, peek)`. Users: `giantsAround(…,
@@ -940,9 +965,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ventPoints(id)` ([{x,y,z}] or flat ABSOLUTE triplets), `fallLines(id)` (ABSOLUTE point arrays), `blowApart(id, {x,z})`.
   Until B09 lands E01 raises its own W06 cones. B09 owns the `volcano` / `volcanoes` commands (E01 registers none);
   `volcano blow` → `ctx.features.eruption.erupt(id, 'paroxysm')`.
-- **B06 follow-ups:** falls have no far W04 silhouettes (drawn ≤ 9.5 km); no lianas between trees (the canopy tree has
-  a hanging liana part); research camp not built; "storms build after 14:00" needs an env hook (weather odds only);
-  D05 "fuel × 0.4 when wet" is T6's; `scripts/scenarios/b06.mjs` not written (user rule); W01 rivers never fall (the
+- **B06 follow-ups:** (far falls / lianas / research camp / afternoon storms: done in B06-b) D05 "fuel × 0.4 when wet" is T6's; `scripts/scenarios/b06.mjs` not written (user rule); W01 rivers never fall (the
   falls are their own massifs); the temple stairs are one inclined slab per tier (balls ride them; cars can't climb
   56°); `bridge go/cut` = `ropebridge go/cut` (`bridge` is T5's S08 command). Rope bridges: tower-karst gaps would
   make more bridge sites if `ropeBridgeAt` got a second candidate source (`evaluate()` takes any axis). The violet streamer could
