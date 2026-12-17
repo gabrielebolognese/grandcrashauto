@@ -202,6 +202,15 @@ export const levels = (D: RigDims): [number, number, number] => [D.deckY, D.deck
 export const MODX: [number, number][] = [[-44, -14], [-14, 14], [14, 44]];
 export const DECK_HZ = 34;
 
+/** N08-b · the 6 lifeboat capsules hanging on module A's sides (rig frame centres; boat length along X, 6 m) */
+export function lifeboatStations(D: RigDims): { x: number; y: number; z: number }[] {
+  const L = levels(D);
+  const x0 = MODX[2][0];
+  const out: { x: number; y: number; z: number }[] = [];
+  for (const s of [1, -1]) for (let k = 0; k < 3; k++) out.push({ x: x0 + 9 + k * 8, y: L[1] + 3, z: s * (DECK_HZ + 1.5) });
+  return out;
+}
+
 /** leg segment (lower = seabed → hinge, upper = hinge → under the cellar deck), origin at its bottom centre */
 export function legGeometry(height: number, w0: number, w1: number): THREE.BufferGeometry {
   const g = new GeoBuilder();
@@ -291,8 +300,13 @@ export function moduleGeometry(D: RigDims, i: number): THREE.BufferGeometry {
       const a = (k / 16) * Math.PI * 2;
       g.box(hcx + Math.cos(a) * (R - 1.2), hy + 0.03, Math.sin(a) * (R - 1.2), 0.9, 0.03, 0.9, COL.yellow);
     }
-    // lifeboats (orange capsules) along both sides
-    for (const s of [1, -1]) for (let k = 0; k < 3; k++) g.beam(x0 + 6 + k * 8, L[1] + 3, s * (DECK_HZ + 1.5), x0 + 12 + k * 8, L[1] + 3, s * (DECK_HZ + 1.5), 1.3, 6, COL.orange, true);
+    // lifeboat davits along both sides (the boats themselves are Evac's instanced capsules: they really launch)
+    for (const st of lifeboatStations(D)) {
+      for (const e of [-2.6, 2.6]) {
+        g.beam(st.x + e, L[1], st.z - Math.sign(st.z) * 1.5, st.x + e, st.y + 2.6, st.z - Math.sign(st.z) * 0.4, 0.14, 4, COL.white);
+        g.beam(st.x + e, st.y + 2.6, st.z - Math.sign(st.z) * 0.4, st.x + e, st.y + 2.2, st.z, 0.12, 4, COL.white);
+      }
+    }
     // comms mast
     g.cyl(qx - 8, L[2] + qh, -16, L[2] + qh + 18, 0.4, 5, COL.white);
   }

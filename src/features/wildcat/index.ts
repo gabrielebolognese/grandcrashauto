@@ -150,7 +150,7 @@ for (const [id, label, icon, command, fn, hold] of GOD) {
 registerCodex({
   id: 'T7-N08', title: 'Wildcat oil fields', pitch: 'Floating cities of steel and fire. Blow the well, set the sea alight, then cap it with a bomb.', category: 'World', feature: NAME,
   controls: {
-    pc: '< (the key left of Z) or Numpad * = WELL ⚠ within 600 m of a platform: blow out → ignite → snuff. Every weapon works: hit the wellbay (drilling end) to blow it, cut two legs to topple the rig, a big charge within 15 m of the fire column\'s base snuffs it. F boards the supply boats / FPSO / tanker / the heli on the pad.',
+    pc: '< (the key left of Z) or Numpad * = WELL ⚠ within 600 m of a platform: blow out → ignite → snuff. Every weapon works: hit the wellbay (drilling end) to blow it, cut two legs to topple the rig, a big charge within 15 m of the fire column\'s base snuffs it. F boards the supply boats / FPSO / tanker / the heli on the pad. Shoot the dark crude sheen on the water (`wildcat sheen`) and it all goes up; fuel barrels and tanker slicks on the water feed the burning sea. Watch the lifeboats drop off the quarters at the alarm and the crew shuttle land every 4 minutes.',
     pad: 'D-pad ↑ (SPECIAL3) on a field = WELL ⚠ (car / on foot / heli); weapons as usual.',
     phone: 'WELL ⚠ context button on a field; God ▸ Chaos ▸ Oil field for everything else.',
   },
@@ -225,6 +225,14 @@ registerAgentCommand(
         S.feedSea(f.ax + Math.sin(a) * 250, f.az + Math.cos(a) * 250, r, burn, burn ? 'slick' : 'sheen');
         return burn ? `🔥 a burning slick joins ${f.name}'s sea (now ${Math.round(f.seaR)} m)` : `🛢️ a crude sheen spreads ${Math.round(f.seaR)} m on the water off ${f.name} · any spark lights it (4 min)`;
       }
+      case 'abandon':
+      case 'evacuate': {
+        const f = S.field();
+        const s = f ? S.site(f) : null;
+        if (!s?.life) return 'error: the field is not built (wildcat nearest first)';
+        s.life.evac.alarm();
+        return `🚨 ${f!.name}: ABANDON PLATFORM · the crew run for the lifeboats (they drop in ~7 s), the rest jump`;
+      }
       case 'shuttle':
       case 'heli': {
         const f = S.field();
@@ -239,11 +247,11 @@ registerAgentCommand(
       default: {
         const f = S.index.byId(a0) ?? S.index.byId(`f${a0}`);
         if (f) return flyTo(ctx, f);
-        return 'error: wildcat [nearest|<n>|night] · blowout · ignite · sea [m] · topple [ne|nw|se|sw] · rupture [valve 0–5] · snuff · reset · view orbit|deck|sea|top|off · ships <n> · sheen|slick [m] · shuttle · list · info';
+        return 'error: wildcat [nearest|<n>|night] · blowout · ignite · sea [m] · topple [ne|nw|se|sw] · rupture [valve 0–5] · snuff · reset · view orbit|deck|sea|top|off · ships <n> · sheen|slick [m] · shuttle · abandon · list · info';
       }
     }
   },
-  'wildcat [nearest|<n>|night] (a heli 600 m off an oil field, 200 m up) · wildcat blowout (gas cloud → it ignites in 4–8 s or on any spark → 120 m fire column) · wildcat ignite · wildcat sea [radius m] (burning sea now) · wildcat topple [ne|nw|se|sw] (cut two legs: the platform goes over) · wildcat rupture [valve] (boiling sea: ships sink in it) · wildcat snuff (a big charge at the column base caps the well) · wildcat reset · wildcat view orbit|deck|sea|top|off · wildcat ships <n> · wildcat sheen [m] (unlit crude on the water: any spark lights it) · wildcat slick [m] (a burning slick joins the sea) · wildcat shuttle (the crew heli, next leg now: off the pad to the coast, or in from the coast) · wildcat list|info (T7-N08)',
+  'wildcat [nearest|<n>|night] (a heli 600 m off an oil field, 200 m up) · wildcat blowout (gas cloud → it ignites in 4–8 s or on any spark → 120 m fire column) · wildcat ignite · wildcat sea [radius m] (burning sea now) · wildcat topple [ne|nw|se|sw] (cut two legs: the platform goes over) · wildcat rupture [valve] (boiling sea: ships sink in it) · wildcat snuff (a big charge at the column base caps the well) · wildcat reset · wildcat view orbit|deck|sea|top|off · wildcat ships <n> · wildcat sheen [m] (unlit crude on the water: any spark lights it) · wildcat slick [m] (a burning slick joins the sea) · wildcat abandon (the general alarm: lifeboats drop, crew jump and swim) · wildcat shuttle (the crew heli, next leg now: off the pad to the coast, or in from the coast) · wildcat list|info (T7-N08)',
   { feature: NAME, aliases: ['oilfield', 'rig'] },
 );
 

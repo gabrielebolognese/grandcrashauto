@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { GLOBAL_UNIFORMS } from '../../core/uniforms';
-import type { AvatarGroupHandle, GameContext } from '../../game/contracts';
+import type { GameContext } from '../../game/contracts';
 import { KN } from '../ships/config';
 import type { ShipsSystem } from '../ships/Ships';
 import { WC } from './config';
+import { Evac } from './Evac';
 import { Shuttle } from './Shuttle';
 import type { Site, WildcatSystem } from './System';
 
@@ -15,12 +15,7 @@ import type { Site, WildcatSystem } from './System';
  */
 
 const _v = new THREE.Vector3();
-const _m = new THREE.Matrix4();
-const _l = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
-const _s = new THREE.Vector3(1, 1, 1);
-const _y = new THREE.Vector3(0, 1, 0);
 const HOSE_N = 16;
 
 /** N08-b · a supply boat on the SH02 helm ('fleet' driver): circles the platform, fights its fire. */
@@ -33,18 +28,6 @@ interface Circ {
   done: boolean;
   /** fire monitor puff timer */
   sprayT: number;
-}
-
-interface Hand {
-  x: number;
-  z: number;
-  tx: number;
-  tz: number;
-  yaw: number;
-  clip: string;
-  run: boolean;
-  gone: boolean;
-  wait: number;
 }
 
 export class Life {
@@ -63,23 +46,12 @@ export class Life {
   private snapped = false;
   /** N08-b: the coast ↔ helideck crew shuttle (owns the helideck heli) */
   readonly shuttle: Shuttle;
-  private crew: AvatarGroupHandle | null = null;
-  private crewTried = false;
-  private hands: Hand[] = [];
-  private clips: string[] = [];
-  private panic = false;
-  private off: (() => void) | null = null;
+  /** N08-b: crew, lifeboat launches, swimmers */
+  readonly evac: Evac;
 
   constructor(private ctx: GameContext, private sys: WildcatSystem, private s: Site) {
     this.shuttle = new Shuttle(ctx, sys, s);
-    this.off = ctx.events.on('explosion', (e) => {
-      if (!this.panic && e.position.distanceTo(this.s.rig.root.position) < 400) this.panic = true;
-    });
-    for (let i = 0; i < 12; i++) {
-      const x = -36 + Math.random() * 44;
-      const z = -26 + Math.random() * 52;
-      this.hands.push({ x, z, tx: x, tz: z, yaw: Math.random() * 6.28, clip: 'idle', run: false, gone: false, wait: Math.random() * 4 });
-    }
+    this.evac = new Evac(ctx, sys, s);
   }
 
   private spawnShips(): void {
@@ -166,9 +138,9 @@ export class Life {
       this.steerBoats(d);
     }
     this.sprays(dt);
-    if (this.panic || this.s.f.state !== 'calm') this.shuttle.scramble();
+    this.evac.update(dt, d);
+    if (this.evac.alarmed || this.s.f.state !== 'calm') this.shuttle.scramble();
     this.shuttle.update(dt, d);
-    this.updateCrew(dt, d);
   }
 
   /** 4 Hz · SH02 helm holds: the supply boats circle the platform (pure pursuit on the circle); while the well burns
@@ -296,79 +268,6 @@ export class Life {
     this.ctx.fx.fuelFire?.({ position: at, size: 18, duration: 50, onWater: true });
   }
 
-  private updateCrew(dt: number, camD: number): void {
-    if (camD > 700 || !this.s.rigReady || this.sys.state(this.s.f) !== 'calm' && this.sys.state(this.s.f) !== 'gas' && this.sys.state(this.s.f) !== 'fire') {
-      if (this.crew) this.crew.object.visible = false;
-      return;
-    }
-    if (!this.crew && !this.crewTried) {
-      this.crewTried = true;
-      try {
-        this.crew = this.ctx.npcs.createAvatarGroup?.(this.hands.map(() => 'passenger' as const), 0x0c1f) ?? null;
-      } catch {
-        this.crew = null;
-      }
-      if (this.crew) {
-        const o = this.crew.object;
-        o.userData.noOriginShift = true;
-        o.userData.owner = 'wildcat';
-        this.ctx.engine.scene.add(o);
-        this.clips = this.hands.map(() => '');
-      }
-    }
-    const g = this.crew;
-    if (!g) return;
-    g.object.visible = true;
-    const rig = this.s.rig;
-    rig.body.updateWorldMatrix(true, false);
-    const y = rig.dims.deckY + 18;
-    const n = Math.min(g.count, this.hands.length);
-    const panic = this.panic || this.s.f.state !== 'calm';
-    for (let i = 0; i < n; i++) {
-      const h = this.hands[i];
-      if (h.gone) {
-        g.hide(i);
-        continue;
-      }
-      if (panic && !h.run) {
-        // to the lifeboat stations (module A sides)
-        h.run = true;
-        h.tx = 22 + (i % 3) * 7;
-        h.tz = (i & 1 ? 1 : -1) * 31;
-      }
-      const dx = h.tx - h.x, dz = h.tz - h.z;
-      const d = Math.sqrt(dx * dx + dz * dz);
-      const sp = h.run ? 4.2 : 1.3;
-      if (d > 0.6) {
-        h.x += (dx / d) * sp * dt;
-        h.z += (dz / d) * sp * dt;
-        h.yaw = Math.atan2(dx, dz);
-        h.clip = h.run ? 'run' : 'walk';
-      } else if (h.run) {
-        h.gone = true; // into the lifeboat
-        continue;
-      } else {
-        h.clip = 'idle';
-        h.wait -= dt;
-        if (h.wait <= 0) {
-          h.wait = 3 + Math.random() * 6;
-          h.tx = -36 + Math.random() * 44;
-          h.tz = -26 + Math.random() * 52;
-        }
-      }
-      if (this.clips[i] !== h.clip) {
-        this.clips[i] = h.clip;
-        g.play(i, h.clip, 0.25, h.run ? 1.2 : 1, h.clip !== 'idle');
-      }
-      _q.setFromAxisAngle(_y, h.yaw);
-      _l.compose(_p.set(h.x, y, h.z), _q, _s);
-      _m.multiplyMatrices(rig.body.matrixWorld, _l);
-      g.setMatrix(i, _m);
-    }
-    g.setFill(Math.min(1, GLOBAL_UNIFORMS.uNight.value));
-    g.update(dt);
-  }
-
   /** the agent command `wildcat ships <n>`: more supply boats around the field */
   addBoats(n: number): number {
     const S = this.ctx.ships;
@@ -388,8 +287,7 @@ export class Life {
   }
 
   dispose(): void {
-    this.off?.();
-    this.off = null;
+    this.evac.dispose();
     const S = this.ctx.ships;
     // never pull the ship you're driving out from under you
     if (S) for (const id of [this.fpso, this.tanker, ...this.boats]) if (id && S.get(id) && S.driving?.id !== id) S.despawn(id);
@@ -401,10 +299,5 @@ export class Life {
     this.hoseGeo?.dispose();
     this.hoseMat?.dispose();
     this.hose = null;
-    if (this.crew) {
-      this.crew.object.removeFromParent();
-      this.crew.dispose();
-      this.crew = null;
-    }
   }
 }
