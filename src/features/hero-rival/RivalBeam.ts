@@ -130,6 +130,17 @@ export class RivalBeam {
     this.clash = false;
   }
 
+  /** Current reach (m): where the beam ends this step. */
+  get reach(): number {
+    return this.dist;
+  }
+
+  /** H10: a struggle let go of the beam: it fires on for at most `linger` s. */
+  release(linger: number): void {
+    this.clash = false;
+    if (this.phase === 2) this.dur = Math.min(this.dur, this.t + Math.max(0.05, linger));
+  }
+
   /** Make the firing beam last at least this long from now (clash). */
   extend(sec: number): void {
     if (this.phase === 2) this.dur = Math.max(this.dur, this.t + sec);
@@ -168,8 +179,11 @@ export class RivalBeam {
       return;
     }
     if (this.phase === 3) return;
-    // firing: sweep toward the aim
-    if (this.host.aim(_p)) {
+    // firing: sweep toward the aim (a clash holds it on the clash point)
+    if (this.clash) {
+      _v.subVectors(this.clashAt, this.origin);
+      if (_v.lengthSq() > 1) this.dir.copy(_v.normalize());
+    } else if (this.host.aim(_p)) {
       _v.subVectors(_p, this.origin);
       if (_v.lengthSq() > 1) rotateToward(this.dir, _v.normalize(), B.sweep * DEG * dt);
     }
@@ -230,7 +244,7 @@ export class RivalBeam {
     }
     if (this.clash) {
       const t = (this.clashAt.x - o.x) * this.dir.x + (this.clashAt.y - o.y) * this.dir.y + (this.clashAt.z - o.z) * this.dir.z;
-      if (t > 1 && t < dist + 50) {
+      if (t > 1) {
         dist = t;
         this.endKind = 'clash';
       }

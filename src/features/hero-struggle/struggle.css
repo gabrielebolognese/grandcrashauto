@@ -1,0 +1,124 @@
+/*
+ * H10 beam struggle HUD: the tug-of-war meter + MASH prompt (centre, above the phone's bottom buttons) and the
+ * finisher letterbox bars. No backdrop-filter over the canvas.
+ */
+.clash-hud {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 150px);
+  width: min(520px, 70vw);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  font-family: var(--font-display);
+  color: #fffdf8;
+  text-align: center;
+  text-shadow: 0 2px 4px rgba(20, 10, 14, 0.85);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+.clash-hud.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.2s ease;
+}
+.clash-hud .cl-mash {
+  font-size: 34px;
+  letter-spacing: 0.12em;
+  font-weight: 800;
+  margin-bottom: 8px;
+  animation: cl-pulse 0.22s ease-in-out infinite alternate;
+}
+.clash-hud .cl-keys {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+  margin-top: 6px;
+}
+.clash-hud .cl-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #b0102a;
+  box-shadow: 0 0 0 2px rgba(255, 253, 248, 0.75), 0 0 18px rgba(255, 220, 160, 0.5);
+}
+.clash-hud .cl-you {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  background: linear-gradient(90deg, #ffe39a, #fff4e0);
+  transform-origin: 0 50%;
+  transform: scaleX(0.5);
+}
+.clash-hud .cl-knot {
+  position: absolute;
+  top: -6px;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  border-radius: 50%;
+  left: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fff1dc 40%, rgba(255, 200, 120, 0) 72%);
+}
+.clash-hud .cl-names {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  margin-top: 4px;
+}
+.clash-hud .cl-rate {
+  font-variant-numeric: tabular-nums;
+}
+@keyframes cl-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.12); }
+}
+.clash-hud.win .cl-mash { color: #ffe39a; }
+.clash-hud.lose .cl-mash { color: #ff7a6b; }
+
+.fin-bars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.fin-bars > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11vh;
+  background: #050407;
+  transition: transform 0.35s ease;
+}
+.fin-bars .fb-top { top: 0; transform: translateY(-100%); }
+.fin-bars .fb-bot { bottom: 0; transform: translateY(100%); }
+.fin-bars.on .fb-top, .fin-bars.on .fb-bot { transform: translateY(0); }
+.fin-bars .fb-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3vh;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 3.4vw, 34px);
+  letter-spacing: 0.3em;
+  color: #fff1dc;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  text-shadow: 0 0 18px rgba(255, 210, 140, 0.8);
+}
+.fin-bars.on .fb-title { opacity: 1; }
+.fin-bars .fb-skip {
+  position: absolute;
+  right: 2vw;
+  top: 3.5vh;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: rgba(255, 241, 220, 0.6);
+}

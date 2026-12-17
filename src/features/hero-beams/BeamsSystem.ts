@@ -16,6 +16,7 @@ import { breakAt, nearestPart, planeOfCollider, skyPlaneById, skyPlaneOnSegment,
 import type { HeroActionId, HeroPower, IHero } from '../hero/types';
 import type { HeroActionKind } from '../hero-planes/types';
 import { shipOfCollider, shipOnSegment, shipsOf } from '../hero-planes/shipLink';
+import { addBeamCaster, type BeamCaster } from '../hero-struggle/registry';
 import { BEAMS } from './config';
 import * as K from './kifx';
 import { BodyPush } from './push';
@@ -245,6 +246,26 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private diveNext = false;
   private readonly poundAt = new THREE.Vector3();
 
+  /** H10: a beam struggle holds the beam on this LOCAL point (aim + end) and keeps it firing; null = free. */
+  private lockAt: THREE.Vector3 | null = null;
+  private readonly lockP = new THREE.Vector3();
+  private removeCaster: (() => void) | null = null;
+  /** H10: the hero's beam in the struggle registry (src/features/hero-struggle/registry.ts). */
+  private readonly caster: BeamCaster = {
+    id: 'hero',
+    kind: 'hero',
+    label: 'Kestrel',
+    body: new THREE.Vector3(),
+    origin: this.fo,
+    dir: this.dir,
+    firing: () => this.beamOn && !!this.hero?.active,
+    radius: () => this.beamRadius,
+    power: () => this.beamCharge,
+    length: () => this.hitDist,
+    alive: () => !!this.hero?.active,
+    lock: (p, linger) => this.clashLock(p, linger),
+  };
+
   private readonly power: HeroPower = {
     id: 'heroBeams',
     fixedUpdate: (dt) => this.heroStep(dt),
@@ -290,12 +311,32 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     if (h) {
       this.hero = h;
       this.removePower = h.addPower(this.power);
+      this.removeCaster = addBeamCaster(this.caster);
     }
+  }
+
+  /** H10: hold the beam on a clash point (every step while locked) / let it go (it fires on ≥ linger s more). */
+  clashLock(p: THREE.Vector3 | null, linger = 0.4): void {
+    if (p) {
+      this.lockAt = this.lockP.copy(p);
+      if (this.beamOn) this.beamDur = Math.max(this.beamDur, this.beamT + 0.5);
+    } else if (this.lockAt) {
+      this.lockAt = null;
+      if (this.beamOn) this.beamDur = Math.min(this.beamDur, this.beamT + Math.max(0.05, linger));
+    }
+  }
+
+  /** H10: stop charging / firing at once (a finisher takes over the hands). */
+  cancel(): void {
+    this.lockAt = null;
+    if (this.charging || this.beamOn) this.reset();
   }
 
   dispose(): void {
     for (const f of this.offs) f();
     this.offs = [];
+    this.removeCaster?.();
+    this.removeCaster = null;
     const rp = this.removePower;
     this.removePower = null;
     if (rp) rp();
@@ -318,7 +359,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       this.btp[o] -= dx;
       this.btp[o + 2] -= dz;
     }
-    for (const v of [this.beamOrigin, this.beamEnd, this.fo, this.fe, this.ball, this.muzzleAt, this.impact2At, this.trackP]) {
+    for (const v of [this.beamOrigin, this.beamEnd, this.fo, this.fe, this.ball, this.muzzleAt, this.impact2At, this.trackP, this.lockP, this.caster.body]) {
       v.x -= dx;
       v.z -= dz;
     }
@@ -944,7 +985,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     const s = hero.state;
     const L = BEAMS.beam.length;
     _a.set(s.position.x, s.position.y + 0.3, s.position.z);
-    if (!(this.trackKind && this.trackPoint(_p))) {
+    if (this.lockAt) _p.copy(this.lockAt);
+    else if (!(this.trackKind && this.trackPoint(_p))) {
       const t = hero.target;
       const cp = Math.cos(s.pitch);
       _d.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
@@ -1024,9 +1066,13 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     if (!this.beamOn) return;
     this.beamT += dt;
     const s = hero.state;
-    // steer toward the aim at ≤ 45°/s
+    // steer toward the aim at ≤ 45°/s (H10: a struggle holds it on the clash point)
     this.wantDir(_d);
-    rotateToward(this.dir, _d, B.sweep * DEG * dt);
+    if (this.lockAt) {
+      this.dir.copy(_d);
+      this.beamDur = Math.max(this.beamDur, this.beamT + 0.5);
+    } else rotateToward(this.dir, _d, B.sweep * DEG * dt);
+    this.caster.body.copy(s.position);
     const o = this.fo.set(s.position.x, s.position.y + 0.3, s.position.z).addScaledVector(this.dir, 0.75);
     this.castBeam(o);
     this.fe.copy(o).addScaledVector(this.dir, this.hitDist);
@@ -1112,9 +1158,10 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
         this.beamFoe = true;
       }
     }
-    if (beamClash.on) {
-      const t = (beamClash.point.x - o.x) * this.dir.x + (beamClash.point.y - o.y) * this.dir.y + (beamClash.point.z - o.z) * this.dir.z;
-      if (t > 1 && t < dist + 50) {
+    const cp = this.lockAt ?? (beamClash.on ? beamClash.point : null);
+    if (cp) {
+      const t = (cp.x - o.x) * this.dir.x + (cp.y - o.y) * this.dir.y + (cp.z - o.z) * this.dir.z;
+      if (t > 1 && (this.lockAt !== null || t < dist + 50)) {
         dist = t;
         this.endCol = -1;
         this.endKind = 'clash';
@@ -1168,7 +1215,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     try {
       ctx.damage?.apply({ position: o, dir: this.dir, length: len, radius: R * 1.5, impulse: B.impulse, kind: 'beam', damage: B.dp0 + (B.dp1 - B.dp0) * c, source: 'hero.beam', sourceRef: hero ?? undefined });
       // H09: a foe in the beam (25/s × (0.4 + charge) × the form's damage scale, through the foe's own table)
-      if (heroFoes().length && !(beamClash.on && this.endKind === 'clash')) {
+      if (heroFoes().length && this.endKind !== 'clash') {
         const f = foeOnSegment(o, this.dir, len + 2, R, 'hero', _ft);
         if (f) {
           const hit = this.foeHit;
@@ -1563,6 +1610,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   // ───────────────────────────── reset ─────────────────────────────
   private reset(): void {
     const hero = this.hero;
+    this.lockAt = null;
     this.charging = false;
     this.chargeT = 0;
     this.charge = 0;

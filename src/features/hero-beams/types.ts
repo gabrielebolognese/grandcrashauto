@@ -30,6 +30,11 @@ export interface HeroBeamsApi {
    * hero's cap for this owner, speed m/s (0 = the hero's). False = the pool is full.
    */
   fireFrom?(from: THREE.Vector3, to: THREE.Vector3, col?: readonly number[], owner?: string, extra?: number, speed?: number): boolean;
+  /** H10: a beam struggle holds the beam on a LOCAL clash point (aim + end, keeps firing; call every step); null =
+   *  released (it fires on ≥ linger s). */
+  clashLock?(p: THREE.Vector3 | null, linger?: number): void;
+  /** H10: stop charging / firing at once (a finisher takes the hands). */
+  cancel?(): void;
 }
 
 declare module '../../game/features' {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 681 · 2026-12-17
+Endpoint version: 682 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4716,7 +4716,7 @@ recover hovering and go again. HP 0: slow-mo, he crashes into the street, kneels
 | rush | a punch exchange within 4 m; every 4th strike is a finisher that sends you flying ≥ 90 m/s (through towers) |
 | zone | keeps 80–200 m, **5 ki blasts/s with ±4° aim error**: the misses keep going into the city, the planes, the towers behind you (he picks firing lines with a sky plane / tall tower behind you) |
 | beam | plants 150–400 m away, charges 1.5–2.5 s, fires a **crimson Nova Beam** (2.6 km, sweeps ≤ 30°/s): a charged beam through an airliner's fuselage **cuts it in half**; buildings, ships, trees, people along it |
-| beam clash | fire your Nova Beam (ALT) into his: the beams meet in a ball of light, your charge × form vs his pushes the point; when they stop the loser eats the blast |
+| beam clash | fire your Nova Beam (ALT) into his: the beams lock and you MASH to push (H10: beam struggle, overflow arcs, finishers below 15 % HP) |
 | throw | rips a car / bus off the road and throws it (it explodes where it lands or on you), or grabs a sky plane by the tail and flings it at you on ki strings |
 | dodge | sidesteps your attacks (35 % normal, 60 % brutal) |
 | retreat | below 30 %: shoots 300 m up, then a meteor dive back at you |
@@ -4743,6 +4743,51 @@ Filmable scene (35 s of AI fight, let the text timeline pick moments):
 `day; hero at downtown agl 50; rival spawn at downtown; wait 30; cam far`. Eclipse + ship: `hero at harbour agl 30;
 rival spawn at harbour; wait 6; rival hp 24; wait 10`. Beam clash: `rival beam; wait 2; hero beam charge 2 at rival`
 (aim your beam back at him while his fires).
+
+### H10 · Beam clash & finishers (the struggle, MASH, Meteor Drop)
+
+Two Nova Beams meet head-on and **lock**: a ball of light the size of a house boils where they touch (6 → 25 m over
+the lock, split in both ki colours, lightning crawling over it), a shock pulse every 0.8 s hops the cars and ragdolls
+the people within 60 m below, the street under it splits in glowing cracks with chunks of asphalt floating up (when
+the clash is < 150 m up), time runs at × 0.5 and the camera swings wide around the clash. A **MASH!** bar shows the
+tug of war: your presses in the last second (+1 / +2 / +3 in Gold / Blue / Violet) against Vantor's 6 / 8 / 10.5
+(easy / normal / brutal, ± 1). Past 4 s it **overflows**: every 0.5 s an arc of raw beam (600 m) sprays off the
+clash, away from both of you, preferring towers and sky planes in reach: towers sliced, airliners broken.
+
+| Result | What you see |
+|---|---|
+| your beam wins (the point reaches him) | your beam surges along the line and rides him: a 40 m blast, he loses 250 HP and is knocked ~300 m through what is behind him |
+| his beam wins | his beam surges onto you: you are blown backwards at 160 m/s, tumbling (no damage: it counts as a knockdown) |
+| 8 s cap, dead even | **mutual blast**: H07's white dome r 120 at the clash point, both knocked back |
+| after any real lock | **the scar**: glassed ground along the path the clash point travelled, a molten mark under it, a slow dark cloud ring spinning above it for 60 s |
+
+**FINISH**: Vantor under 15 % HP → a FINISH prompt (PC: left + right mouse together or J + I; pad FIRE + ALT; phone
+the ALT button turns into ☄ FINISH). Letterbox bars, three camera cuts, a 0.15 slow-mo beat on the impact, any key
+after 1 s skips to the end (the impact still lands). The context picks one:
+- **Meteor Drop** (he is < 200 m above the ground): he is thrown up, you blink above him, hammer-fist, both fall at
+  700 m/s into the street: molten crater r 40 + the white dome r 90 over three blocks.
+- **Nova Overdrive** (in the air): point-blank full beam from below carries him 2 km up through the clouds, a flash in
+  the sky (planes in the column break).
+- **Skyline Breaker** (towers near him): Storm Rush (six blinks and blows), then a kick through the row of towers
+  behind him: each one hit hard as he passes (they crack / topple in sequence).
+
+Commands (`hero …` sub-commands):
+- `hero clash` · arms a guaranteed lock: Vantor lines up his beam (`rival beam`), yours answers with a 1.2 s charge
+  the moment his fires (needs `rival spawn` first, the hero active)
+- `hero mash 11` · the agent mashes at 11 taps/s during locks (default 9 with no number; `hero mash off` = the
+  player mashes). 11 vs normal (8) pushes the clash into him in ~5 s, overflow arcs from 4 s.
+- `hero finish [meteor|overdrive|skyline]` · plays a finisher on the rival now (no word = the context picks; works at
+  any HP from a command, the prompt only below 15 %)
+- `hero clash status` → `{ on, opponent, s (0 = on you, 1 = on him), t, mash, foeMash, arcs, arcHits, lastWinner,
+  lastT, locks, finishReady, finisher }`, also `gca.json().features.hero.clash` and `gca.json().features.heroStruggle`
+  (+ `stats: { locks, wins, losses, mutual }`, `finishers: { played, skipped, last }`)
+- God menu Chaos → Hero: "Beam clash with the rival", "Finisher on the rival", "hold to push" (phones: a held MASH =
+  7 taps/s)
+
+Filmable scene "Beam clash and Meteor Drop" (25 s): `day; become hero; hero at downtown agl 200; rival spawn at
+downtown; wait 3; hero clash; hero mash 10; wait 8; rival hp 10; hero finish meteor; wait 6`. Wide shots are automatic
+(the clash camera, then the finisher's three cuts); `hero mash 8` against normal makes the long 8 s struggle with
+the most overflow arcs (and often a mutual blast).
 
 ### O01-glow · Liquid light: glowing rivers & lakes
 
@@ -9081,6 +9126,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v682 · 2026-12-17:** Fire your Nova Beam into Vantor's and they lock: MASH (left mouse / J, phone MASH) to push the clash ball into him while overflow arcs slice towers; below 15 % HP press FIRE + ALT to FINISH (Meteor Drop, Nova Overdrive, Skyline Breaker). Try: rival spawn, hero clash, hero mash 10, hero finish meteor.
 
 - **v681 · 2026-12-17:** Both ends of every desert salt-flat highway now connect to the real road network: drive in from the country roads and blast straight across the white flats ('salt go').
 

@@ -13,6 +13,7 @@ import { addFoe, beamClash, setHeroShotHandler, type FoeHit, type HeroFoe } from
 import { HeroBody } from '../hero/HeroBody';
 import { HeroSystem } from '../hero/HeroSystem';
 import type { HeroPower } from '../hero/types';
+import { addBeamCaster, type BeamCaster } from '../hero-struggle/registry';
 import { RIVAL, type RivalDifficulty } from './config';
 import { RivalHealth } from './Health';
 import { decide, firingLine, type AiInput, type RivalState } from './RivalAI';
@@ -137,6 +138,11 @@ export class RivalSystem implements FeatureSystem, RivalApi {
   readonly stats = { misses: { blasts: 0, beam: 0, planes: 0, buildings: 0, ships: 0 }, knockdowns: 0, hitsTaken: 0, defeats: 0, spawns: 0, dodges: 0, clashes: 0 };
   private readonly foe: HeroFoe;
   private readonly power: HeroPower;
+  /** H10: his beam / body in the struggle registry while he is spawned. */
+  private readonly caster: BeamCaster;
+  private removeCaster: (() => void) | null = null;
+  /** H10: a finisher drives his body (no AI, no controller step). */
+  private cine = false;
 
   constructor(readonly ctx: GameContext) {
     this.ctl = new HeroController(ctx);
@@ -178,6 +184,48 @@ export class RivalSystem implements FeatureSystem, RivalApi {
       hittable: () => self.hittable(),
       hit: (h) => self.takeHit(h),
       shotLanded: (kind, at) => self.shotLanded(kind === 'building' ? 'building' : kind === 'plane' ? 'plane' : kind === 'ship' ? 'ship' : 'blast', at),
+    };
+    this.caster = {
+      id: 'rival',
+      kind: 'rival',
+      label: 'Vantor',
+      body: this.ctl.state.position,
+      origin: this.beam.origin,
+      dir: this.beam.dir,
+      firing: () => self.active && self.beam.firing && self.hittable(),
+      color: () => KI[self.form],
+      extend: (sec) => self.beam.extend(sec),
+      radius: () => self.beam.radius,
+      power: () => self.beam.charge,
+      length: () => self.beam.reach,
+      alive: () => self.active && self.st !== 'defeated',
+      lock: (p, linger) => {
+        if (p) {
+          self.beam.clash = true;
+          self.beam.clashAt.copy(p);
+          self.beam.extend(0.5);
+          self.ctl.ap.on = false;
+          if (self.st !== 'beam') self.setState('beam');
+          self.commitT = 1;
+        } else self.beam.release(linger ?? 0.3);
+      },
+      mashRate: () => RIVAL.clashMash[self.difficulty] ?? 8,
+      formBonus: () => (self.form === 'eclipse' ? 1 : self.form === 'crimson' ? 0.5 : 0),
+      onLost: (at, dir) => self.clashLost(at, dir),
+      onWon: () => {
+        self.taunts.say('knock', self.clock, true);
+        self.stagger = 0;
+        self.stats.knockdowns++;
+      },
+      onMutual: (_at, dir) => {
+        self.knock(_v.copy(dir).multiplyScalar(90).setY(Math.max(dir.y * 90, 15)), 1.2);
+      },
+      finishable: () => self.active && self.hittable() && self.st !== 'ascend' && self.hp / RIVAL.hp < RIVAL.finishBelow,
+      cine: {
+        hold: (on) => self.cineHold(on),
+        place: (p, v) => self.cinePlace(p, v),
+        hit: (dmg, dir) => self.cineHit(dmg, dir),
+      },
     };
     // R (the hero's own reset): the rival leaves, the hero's stagger is cleared
     this.power = {
@@ -235,7 +283,7 @@ export class RivalSystem implements FeatureSystem, RivalApi {
   }
 
   private hittable(): boolean {
-    return this.active && this.st !== 'defeated' && this.st !== 'landing';
+    return this.active && this.st !== 'defeated' && this.st !== 'landing' && !this.cine;
   }
 
   private formSpeed(): number {
@@ -288,6 +336,9 @@ export class RivalSystem implements FeatureSystem, RivalApi {
     this.landingT = 0;
     this.removeFoe?.();
     this.removeFoe = addFoe(this.foe);
+    this.removeCaster?.();
+    this.removeCaster = addBeamCaster(this.caster);
+    this.cine = false;
     setHeroShotHandler((kind, p, dir, owner, k) => {
       if (owner === 'rival') this.hurtHero(kind, p, dir, k);
     });
@@ -308,6 +359,9 @@ export class RivalSystem implements FeatureSystem, RivalApi {
     this.aura.update(0, null, 0, _v.set(0, 0, 0));
     this.removeFoe?.();
     this.removeFoe = null;
+    this.removeCaster?.();
+    this.removeCaster = null;
+    this.cine = false;
     setHeroShotHandler(null);
     this.setState('idle');
     this.ctl.ap.on = false;
@@ -358,6 +412,14 @@ export class RivalSystem implements FeatureSystem, RivalApi {
     if (heroOn) _h.copy(h.ctl.state.position);
     // look at the hero (the body's head / strikes / beams follow the look)
     const s = this.ctl.state;
+    // H10: a finisher places his body itself
+    if (this.cine) {
+      if (heroOn) {
+        _d.subVectors(_h, s.position);
+        s.yaw = Math.atan2(_d.x, _d.z);
+      }
+      return;
+    }
     if (heroOn) {
       _d.subVectors(_h, s.position);
       const hd = len2(_d.x, _d.z);
@@ -1185,6 +1247,8 @@ export class RivalSystem implements FeatureSystem, RivalApi {
 
   // ───────────────────────────── beam clash (H10-lite) ─────────────────────────────
   private stepClash(dt: number): void {
+    // H10 (feature heroStruggle) owns beam clashes when it is on: this is the fallback without it
+    if (this.ctx.features.heroStruggle) return;
     const hb = this.ctx.features.heroBeams;
     const h = this.hero();
     const on = !!hb?.beamOn && this.beam.firing && !!h?.active;
@@ -1253,6 +1317,64 @@ export class RivalSystem implements FeatureSystem, RivalApi {
       this.hurtHero('big', at, _d, 1);
     }
     this.sound('formBurst', at, 0.8);
+  }
+
+  // ───────────────────────────── H10: struggle results, finisher body ─────────────────────────────
+  /** He lost a beam struggle: the winning beam swallows him (HP − clashDamage), knocked ~300 m through what is behind. */
+  private clashLost(at: THREE.Vector3, dir: THREE.Vector3): void {
+    if (!this.active) return;
+    const dmg = RIVAL.clashDamage;
+    this.hp = Math.max(0, this.hp - dmg);
+    this.stats.hitsTaken++;
+    this.ctx.events.emit('rival.hit', { damage: dmg, hp: this.hp, kind: 'beam', position: at });
+    if (this.hp <= 0) {
+      this.defeat(dir);
+      return;
+    }
+    _v.copy(dir).multiplyScalar(RIVAL.clashKnock);
+    _v.y = Math.max(_v.y, 12);
+    this.knock(_v, 2.2);
+    this.taunts.say('hurt', this.clock, true);
+    this.checkForms();
+  }
+
+  private cineHold(on: boolean): void {
+    if (on === this.cine) return;
+    this.cine = on;
+    const s = this.ctl.state;
+    if (on) {
+      this.beam.stop();
+      this.thrower.end(false);
+      this.ctl.ap.on = false;
+      this.ctl.tumble = 0;
+      if (s.mode === 'ground') this.ctl.toAir();
+      if (this.st !== 'defeated') {
+        this.setState('knocked');
+        this.knockedT = 0.5;
+      }
+    } else {
+      this.ctl.place(s.position, s.velocity, true);
+    }
+  }
+
+  private cinePlace(p: THREE.Vector3, v: THREE.Vector3): void {
+    const s = this.ctl.state;
+    this.ctl.prev.copy(this.ctl.curr);
+    s.position.copy(p);
+    s.velocity.copy(v);
+    s.speed = v.length();
+    s.mode = 'air';
+    this.ctl.curr.copy(p);
+  }
+
+  private cineHit(dmg: number, dir: THREE.Vector3): void {
+    if (!this.active) return;
+    const d = Math.min(this.hp, dmg);
+    this.hp = Math.max(0, this.hp - d);
+    this.stats.hitsTaken++;
+    this.ctx.events.emit('rival.hit', { damage: d, hp: this.hp, kind: 'smash', position: this.ctl.state.position });
+    if (this.hp <= 0) this.defeat(dir);
+    else this.knock(_v.copy(dir).multiplyScalar(60), 1.5);
   }
 
   // ───────────────────────────── collateral ─────────────────────────────

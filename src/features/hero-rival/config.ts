@@ -72,6 +72,13 @@ export const RIVAL = defineFeatureConfig('rival', {
   blastSpeed: 240,
   /** Fight-drum level while he is on (0 = off; Audio plays them). */
   drums: 0.32,
+  /** H10 beam struggle: his mash rate (taps / s, ± 1 noise) per difficulty. */
+  clashMash: { easy: 6, normal: 8, brutal: 10.5 } as Record<string, number>,
+  /** H10: HP lost when your beam wins a struggle, knock speed (m/s, ~300 m with drag). */
+  clashDamage: 250,
+  clashKnock: 170,
+  /** H10: a FINISH is offered below this HP fraction. */
+  finishBelow: 0.15,
 });
 
 export type RivalDifficulty = 'easy' | 'normal' | 'brutal';

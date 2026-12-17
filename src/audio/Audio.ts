@@ -239,6 +239,47 @@ export class Audio implements IAudio {
       else if (e.phase === 'cut' || e.phase === 'wingsuit') s.canopyFlap(e.position, e.phase === 'cut' ? 1 : 0.6);
     });
     ev.on('skydive.pass', (e) => this.live()?.rollWhoosh(e.position));
+    // H10 beam struggle: the lock (formant burst), the shock pulses (ki pound), crackle (zaps), overflow arcs, the result
+    ev.on('heroStruggle.sound', (e) => {
+      const s = this.live();
+      if (!s) return;
+      const p = e.position;
+      const k = e.power;
+      switch (e.kind) {
+        case 'lock':
+          this.lastBlast.set(p.x, p.y, p.z, performance.now());
+          s.formBurst(p, 0.8, false);
+          break;
+        case 'pulse':
+          s.kiPound(p, 0.3 + 0.6 * k);
+          break;
+        case 'crackle':
+          s.zap(p, 0.5 + 0.5 * k, 40, 600);
+          break;
+        case 'arc':
+          s.novaRelease(p, 0.4 + 0.4 * k);
+          break;
+        case 'win':
+        case 'lose':
+          this.lastBlast.set(p.x, p.y, p.z, performance.now());
+          s.bigBoom(p, e.kind === 'win' ? 45 : 30, 'blast');
+          s.bigHit(0.8);
+          break;
+        case 'mutual':
+          this.lastBlast.set(p.x, p.y, p.z, performance.now());
+          s.bigBoom(p, 120, 'blast');
+          s.bigHit(1);
+          break;
+        case 'finImpact':
+          this.lastBlast.set(p.x, p.y, p.z, performance.now());
+          s.bigBoom(p, 30 + 50 * k, 'blast');
+          s.bigHit(k);
+          break;
+        case 'whoosh':
+          s.heroCrack(p, k);
+          break;
+      }
+    });
     // H09 the rival Vantor: the hero's recipes −3 semitones (TAPE.shift = 2^(−3/12) for the voices built right here)
     ev.on('rival.sound', (e) => {
       const s = this.live();
