@@ -203,6 +203,9 @@ function fellTitan(ctx: GameContext, e: TitanEntry, d: [number, number] | undefi
 }
 
 function giantCmd(args: string[], _raw: string, ctx: GameContext): string {
+  // T8 hook (C06): creature verbs (spawn / walk / breach / beam / list / clear, topple of a creature) go to C06's creatures
+  const cr = ctx.features.creatures;
+  if (cr?.claims(args)) return cr.command(args);
   const G = ctx.terrain?.giants;
   if (!G) return 'error: giants not available (terrain not ready)';
   const sub = (args[0] ?? '').toLowerCase();

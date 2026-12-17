@@ -677,6 +677,21 @@ export class Audio implements IAudio {
     });
     // ── part 4 · F11 slice 4 (T3 ask, W04): giants crack, groan, roar through the sky and land rolling along the trunk;
     // D03 topples and D02 towers get the same groans and landings (each sound waits for its own wavefront)
+    // ── part 4 · C06 creatures: Strider footfalls (sub thump + stone grain), groans, whale blows
+    ev.on('creatures.step', (e) => {
+      if (!this.live()) return;
+      const k = e.strength;
+      this.later(e.position, (p) => {
+        this.sfx?.subRumble(p, 1.3, 0.75 * k, 140, 6000);
+        this.sfx?.structImpact(p, e.water ? 'soft' : 'stone', 0.45 * k, 0.55 * k, 90, 4000, false);
+      }, 6000);
+    });
+    ev.on('creatures.groan', (e) => {
+      if (this.live()) this.later(e.position, (p) => this.sfx?.structCrack(p, 'wood', 0.4 + 0.6 * e.size, 0.45 + 0.4 * e.size, 160, 7000), 7000);
+    });
+    ev.on('creatures.whale', (e) => {
+      if (e.what === 'blow' && this.live()) this.later(e.position, (p) => this.sfx?.steamHiss(p, 4), 900);
+    });
     ev.on('giantFall', (e) => this.cineCreaks?.onGiantFall(e));
     ev.on('giantImpact', (e) => this.cineCreaks?.onGiantImpact(e));
     ev.on('collapse.fall', (e) => this.cineCreaks?.onCollapseFall(e));
