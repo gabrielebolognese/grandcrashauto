@@ -1628,3 +1628,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   big / dark, `gpudebris.kinds.*`, `glint`, `heatGlow`; counts in `gpuFragments()` (Explosion.ts).
 - Asked T7 (MissileFx trails → `fx.ribbon`, X03 tracers) and T6 (D01 visual fragments past the body cap → `fx.debris`).
 - Not done: `scripts/scenarios/z06.mjs` (build rule); fragments ignore tilted gravity (Y only) and drag.
+- Closing session (task Z06, 2026-12-17): re-audited vs the spec, nothing missing in T8's files. DECISION: F15
+  contrails stay on `AeroFx.RibbonSet` (already 2 batched draws, 400-point trails with horizon haze; the 64-segment
+  `fx.ribbon` would shorten them). Missile salvo ≤ 1 trail draw = T7's MissileFx (ASK-T8-mxreytsv open; its trails
+  also feed the crash replay `replayAt`, so it's their call). D01 → `fx.debris` = T6 (ASK-T8-mxreyty1 open).
+  Fire starts still allocate (fireLog entry + find closures) — per fire, not per emit; fine.
+
+## ASK-T2 (T2-N13-b) petrify hooks in fx / ragdolls (FYI, 2026-12-17, no change)
+- T2 owns: `fx.clearNear(c, r)` (Fx.ts: fires, emitters, flashes, `kit.douse`, `FireballMesh.killNear`, GPU puffs +
+  GpuDebris via `uKill[4]` / `uKillT` root-space kill spheres in ParticlePool VERT; decals have `FX_DECAL` → survive),
+  `ragdolls.petrifyTint` (applyIce uses it only when seconds ≥ 1e5; X06 freeze bombs keep ice). Reviewed: OK.
+- Caveat: the kill ring is 4 deep (`killI`); a 5th clearNear while smoke from the 1st sphere still lives brings that
+  smoke back. Fine for petrify (one call per cast); if something calls it rapidly, raise the ring or add a min-age gate.
+- Don't touch `uKill*` / `FX_DECAL` when reworking ParticlePool or uClear/uCut.

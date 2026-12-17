@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1098 · 2026-12-17
+Endpoint version: 1099 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14388,6 +14388,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1099 · 2026-12-17:** Notes only: GPU fragments and ribbons (Z06) audited and closed; no gameplay change.
 
 - **v1098 · 2026-12-17:** B11: blasts on the mirror salt flats crack the crust into flipping hexagon plates and leave dark wet craters on the mirror; at noon a mirage city shimmers on the horizon and fades as you approach (1 in 5 hides a real tower). Try: saltflats crack 30, or mirage.
 
