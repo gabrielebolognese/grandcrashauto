@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 908 · 2026-12-17
+Endpoint version: 909 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11955,6 +11955,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v909 · 2026-12-17:** Neon metropolis towers, its far skyline and the giants no longer route cold highways on the main thread (cached routes first, the rest warmed in slices): teleport to 'neoncity goto top' or fly into the city without the multi-second freeze.
 
 - **v908 · 2026-12-17:** Dreadnought polish: lane notes and a per-frame allocation removed from the turret loop (no visible change).
 

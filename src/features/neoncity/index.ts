@@ -6,6 +6,7 @@
  * drawing / physics / D02: NeonCity.ts. Commands: `neoncity`. Places: plaza, tower top, expressway, power plant,
  * the five districts.
  */
+import type { CorridorQuery } from '../../highway/net/corridors';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
@@ -97,10 +98,12 @@ function cellAt(m: Metro, i: number, j: number): TowerCell | null {
     memoMetro = m.key;
   }
   if (cellMemo.has(k)) return cellMemo.get(k) ?? null;
-  const c = genCell(m, i, j);
-  cellMemo.set(k, c);
+  // ASK-T5-mxr4ft9z: cached highway routes only (commands never stall on cold routes); provisional = not memoized
+  const c = genCell(m, i, j, undefined, MEMO_Q);
+  if (!(MEMO_Q.misses! > 0)) cellMemo.set(k, c);
   return c;
 }
+const MEMO_Q: CorridorQuery = { cachedOnly: true, misses: 0 };
 
 /** The tallest tower within r of the centre (flat = slabs / ziggurats only: a roof you can stand on). */
 function tallestTower(m: Metro, r: number, flat: boolean): { x: number; z: number; h: number; kind: number; w: number; d: number; yaw: number; y: number } | null {

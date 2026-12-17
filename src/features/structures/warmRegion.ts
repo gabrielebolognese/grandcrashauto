@@ -20,6 +20,7 @@ import { townPadSegments } from '../towns/gen';
 import { portPadSegments } from '../ports/gen';
 import { allEdgesNearRect } from '../../highway/net/net';
 import { peekRoute, routeGen, routeMayMeet, storeRoute } from '../../highway/net/route';
+import { corridorsInRect, type CorridorQuery } from '../../highway/net/corridors';
 import { CARVE_MARGIN } from '../../terrain/gen/carve';
 import type { CorridorSegment } from '../../core/genTypes';
 
@@ -42,7 +43,16 @@ export function* warmRegionJob(minX: number, minZ: number, maxX: number, maxZ: n
   const now = performance.now();
   const key = `${Math.floor(x0 / 512)}|${Math.floor(z0 / 512)}|${Math.ceil(x1 / 512)}|${Math.ceil(z1 / 512)}`;
   const at = recent.get(key);
-  if (at !== undefined && now - at < RECENT_MS) return;
+  if (at !== undefined && now - at < RECENT_MS) {
+    // ASK-T5-mxr4ft9z: warmed lately, but the route LRU may have dropped some since: a cachedOnly query (never
+    // routes) names what is missing; only those are routed again (sliced). Airport-cell misses = full warm below.
+    yield;
+    if (!verifyCached(x0, z0, x1, z1)) return;
+    if (VQ.missKeys!.length >= VQ.misses!) {
+      yield* routeMissesJob(VQ.missKeys!.slice());
+      return;
+    }
+  }
   // 1 · airport cells (country routes and the airport pads read them)
   yield* warmAirportsJob(x0, z0, x1, z1);
   // 2 · the edge list itself (macro junctions, site spurs: memoized after this call)
@@ -91,4 +101,35 @@ export function* warmRegionJob(minX: number, minZ: number, maxX: number, maxZ: n
   PAD_SCRATCH.length = 0;
   if (recent.size > 256) recent.clear();
   recent.set(key, performance.now());
+}
+
+/** ASK-T5-mxr4ft9z: one shared cachedOnly query (outputs read right after the call). */
+const VQ: CorridorQuery = { cachedOnly: true, misses: 0, missKeys: [] };
+
+/** True when a cachedOnly query of the (already margined) rect misses something (VQ.missKeys lists the routes). */
+function verifyCached(x0: number, z0: number, x1: number, z1: number): boolean {
+  try {
+    corridorsInRect(x0, z0, x1, z1, VQ);
+  } catch {
+    return false;
+  }
+  return (VQ.misses ?? 0) > 0;
+}
+
+/**
+ * ASK-T5-mxr4ft9z · the route keys a `corridorsInRect(…, { cachedOnly: true, missKeys })` query reported, routed in
+ * slices through `routeGen` (~90 terrain samples per step) into the shared cache: the next query finds them.
+ */
+export function* routeMissesJob(keys: readonly string[]): Generator<void, void, void> {
+  for (const k of keys) {
+    if (peekRoute(k) !== undefined) continue;
+    yield;
+    if (peekRoute(k) !== undefined) continue; // routed by someone else meanwhile
+    try {
+      const r = yield* routeGen(k);
+      if (peekRoute(k) === undefined) storeRoute(k, r);
+    } catch {
+      /* corridorsInRect marks it failed (and reports it) on its own call */
+    }
+  }
 }

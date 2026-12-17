@@ -1,5 +1,5 @@
 import type { CorridorSegment } from '../../core/genTypes';
-import { corridorsInRect, type CorridorPeek } from '../../highway/net/corridors';
+import { corridorsInRect, type CorridorPeek, type CorridorQuery } from '../../highway/net/corridors';
 import { CARVE } from './biome';
 
 /**
@@ -25,7 +25,8 @@ const TUNNEL_COVER = 10;
  * `peek` (ASK-T1-mxr3fqsy, main thread): cached routes only — a cold route is skipped (`peek.missed++`) instead of
  * routed synchronously (0.1–1 s each on a teleport arrival); the caller treats such a result as provisional.
  */
-export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSegment[] {
+// T4 hook (ASK-T5-mxr4ft9z): a CorridorQuery too (cachedOnly: no cold routes / airport cells / S01 settles)
+export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek | CorridorQuery): CorridorSegment[] {
   try {
     const r = corridorsInRect(minX - CARVE_MARGIN, minZ - CARVE_MARGIN, maxX + CARVE_MARGIN, maxZ + CARVE_MARGIN, peek);
     return Array.isArray(r) ? r : [];
@@ -38,7 +39,7 @@ export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: n
   }
 }
 let warned = false;
-export type { CorridorPeek };
+export type { CorridorPeek, CorridorQuery };
 
 const MAXN = 64;
 

@@ -1,3 +1,4 @@
+import type { CorridorQuery } from '../../highway/net/corridors';
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { reportError } from '../../core/debugOverlay';
@@ -189,7 +190,8 @@ export class SkylineRenderer {
       let sk = e.partial ?? newSkyline(e.metro.key, 512);
       try {
         while (e.next < e.list.length && performance.now() - t0 < 1) {
-          const c = genCell(e.metro, e.list[e.next], e.list[e.next + 1]);
+          // ASK-T5-mxr4ft9z: cached highway routes only (a far silhouette: a provisional cell is fine)
+          const c = genCell(e.metro, e.list[e.next], e.list[e.next + 1], undefined, SKY_CQ);
           e.next += 2;
           if (c) sk = addToSkyline(sk, c, KEEP);
         }
@@ -337,3 +339,6 @@ export class SkylineRenderer {
     this.root.removeFromParent();
   }
 }
+
+/** ASK-T5-mxr4ft9z: the main-thread skyline fallback's cachedOnly corridor query. */
+const SKY_CQ: CorridorQuery = { cachedOnly: true, misses: 0 };

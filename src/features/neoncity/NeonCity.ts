@@ -12,6 +12,8 @@ import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { NC } from './config';
 import { CellClient } from './CellClient';
 import { SkylineRenderer } from './Skyline';
+import type { CorridorQuery } from '../../highway/net/corridors';
+import { routeMissesJob, warmRegionJob } from '../structures/warmRegion';
 import { CELL, cellKey, genCell, K_NEEDLE, K_RING, K_SLAB, K_TWIST, K_ZIG, latticeMismatch, metrosNear, type Metro, type TowerCell } from './gen';
 import { createNeonFacadeMaterial, KIND_FAR, NC_UNIFORMS } from './materials';
 import { F_DOWN, F_HIDDEN, lin, TowerRenderer, type TowerDraw } from './Towers';
@@ -96,6 +98,8 @@ export class NeonCity implements FeatureSystem {
   towersDown = 0;
   private serial = 1;
   private queue: number[] = [];
+  /** ASK-T5-mxr4ft9z: cells ensureCells found provisional (cold highway routes): the job does them first. */
+  private urgent: number[] = [];
   private jobOn = false;
   private metroT = 0;
   private colT = 0;
@@ -491,25 +495,48 @@ export class NeonCity implements FeatureSystem {
     const back: number[] = [];
     let flying = 0;
     const W = this.cellClient;
+    // ASK-T5-mxr4ft9z: main-thread cells use cached highway routes only; a provisional cell warms its missing routes
+    // here in slices (one routeGen step per call) and is generated again (exact sync after 3 tries)
+    let warm: Generator<void, void, void> | null = null;
+    const tries = new Map<number, number>();
+    const send = (batch: number[]): boolean => {
+      const ok = W.requestCells(m, batch, (cells) => {
+        flying--;
+        if (this.metro !== m) return;
+        if (!cells) {
+          back.push(...batch);
+          return;
+        }
+        for (const c of cells) if (c && !this.cells.has(c.key)) this.addCell(c);
+      });
+      if (ok) flying++;
+      return ok;
+    };
     this.ctx.tasks.enqueue('neoncity', () => {
       if (this.metro !== m) {
         this.jobOn = false;
         return true;
       }
+      if (warm) {
+        try {
+          if (warm.next().done) warm = null;
+        } catch {
+          warm = null;
+        }
+        return false;
+      }
+      if (this.urgent.length) {
+        if (!W.ok) back.unshift(...this.urgent.splice(0));
+        else if (W.cellsInFlight < 2) {
+          const batch = this.urgent.splice(0, 12);
+          if (!send(batch)) this.urgent.unshift(...batch);
+        }
+      }
       if (W.ok && qi < this.queue.length) {
         while (qi < this.queue.length && W.cellsInFlight < 2) {
           const batch = this.queue.slice(qi, qi + 12);
-          if (!W.requestCells(m, batch, (cells) => {
-            flying--;
-            if (this.metro !== m) return;
-            if (!cells) {
-              back.push(...batch);
-              return;
-            }
-            for (const c of cells) if (c && !this.cells.has(c.key)) this.addCell(c);
-          })) break;
+          if (!send(batch)) break;
           qi += batch.length;
-          flying++;
         }
       }
       let cx: number;
@@ -522,18 +549,27 @@ export class NeonCity implements FeatureSystem {
         cz = this.queue[qi++];
       } else {
         this.pending = Math.max(0, (this.queue.length - qi) / 2) + flying * 6;
-        if (qi >= this.queue.length && flying <= 0) {
+        if (qi >= this.queue.length && flying <= 0 && !this.urgent.length) {
           this.jobOn = false;
           this.pending = 0;
+          this.queue = []; // consumed: a restart (ensureCells' urgent cells) must not resend the whole city
           return true;
         }
         return false;
       }
       this.pending = Math.max(0, (this.queue.length - qi + back.length) / 2) + flying * 6;
       try {
-        if (!this.cells.has(cellKey(cx, cz))) {
-          const cell = genCell(m, cx, cz);
-          if (cell) this.addCell(cell);
+        const key = cellKey(cx, cz);
+        if (!this.cells.has(key)) {
+          const t = tries.get(key) ?? 0;
+          const cell = t < 3 ? genCell(m, cx, cz, undefined, JOB_Q) : genCell(m, cx, cz);
+          if (t < 3 && JOB_Q.misses! > 0) {
+            tries.set(key, t + 1);
+            back.unshift(cx, cz);
+            const x0 = cx * CELL - 60;
+            const z0 = cz * CELL - 60;
+            warm = JOB_Q.missKeys!.length >= JOB_Q.misses! ? routeMissesJob(JOB_Q.missKeys!.slice()) : warmRegionJob(x0, z0, x0 + CELL + 120, z0 + CELL + 120);
+          } else if (cell) this.addCell(cell);
         }
       } catch (err) {
         reportError('[neoncity] cell generation failed', err);
@@ -574,6 +610,7 @@ export class NeonCity implements FeatureSystem {
     this.cells.clear();
     this.bySet.clear();
     this.queue = [];
+    this.urgent.length = 0;
     this.pending = 0;
     this.ctx.tasks.cancel('neoncity');
     this.jobOn = false;
@@ -871,10 +908,16 @@ export class NeonCity implements FeatureSystem {
       for (let j = Math.floor((az - r) / CELL); j <= Math.floor((az + r) / CELL); j++) {
         const k = cellKey(i, j);
         if (this.cells.has(k)) continue;
-        const cell = genCell(m, i, j);
+        // ASK-T5-mxr4ft9z: cached highway routes only; a provisional cell goes to the job's urgent list (worker / warm)
+        const cell = genCell(m, i, j, undefined, ENSURE_Q);
+        if (ENSURE_Q.misses! > 0) {
+          this.urgent.push(i, j);
+          continue;
+        }
         if (cell) this.addCell(cell);
       }
     }
+    if (this.urgent.length && !this.jobOn) this.startJob(m);
   }
 
   forceMetro(m: Metro | null): void {
@@ -903,3 +946,7 @@ export class NeonCity implements FeatureSystem {
 }
 
 const _f = new THREE.Vector3();
+
+/** ASK-T5-mxr4ft9z: cachedOnly corridor queries of the main-thread cell paths (outputs read right after each call). */
+const JOB_Q: CorridorQuery = { cachedOnly: true, misses: 0, missKeys: [] };
+const ENSURE_Q: CorridorQuery = { cachedOnly: true, misses: 0 };

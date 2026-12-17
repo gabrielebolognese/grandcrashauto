@@ -1,6 +1,8 @@
 import { CONFIG } from '../../config';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
-import { fetchCorridors } from '../../terrain/gen/carve';
+import { CARVE_MARGIN, fetchCorridors } from '../../terrain/gen/carve';
+import { corridorsInRect, type CorridorQuery } from '../../highway/net/corridors';
+import type { CorridorSegment } from '../../core/genTypes';
 import { newBiomeMix, sampleBiome, siteOf } from '../../terrain/gen/field';
 import { hash2 } from '../../terrain/gen/noise';
 import { districtSite, DISTRICT_CELL, neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
@@ -340,8 +342,11 @@ const GRID = { rot: 0, block: 0, street: 0 };
 /**
  * Generate the towers of 1 km cell (cx, cz) of a metropolis (null when the cell holds none). `groundY` = the city
  * floor (METRO_Y unless the def changed). Deterministic: the same towers for the same seed, whatever the order.
+ * `q` (ASK-T5-mxr4ft9z, main-thread callers): `{ cachedOnly: true }` = highway corridors from cached routes only
+ * (never a 15–150 ms cold route here); `q.misses > 0` afterwards = PROVISIONAL (a superset of the exact towers:
+ * the missing highways would have cleared some lots); `q.missKeys` lists the unrouted edges.
  */
-export function genCell(m: Metro, cx: number, cz: number, seed = CONFIG.game.seed): TowerCell | null {
+export function genCell(m: Metro, cx: number, cz: number, seed = CONFIG.game.seed, q?: CorridorQuery): TowerCell | null {
   const x0 = cx * CELL;
   const z0 = cz * CELL;
   const x1 = x0 + CELL;
@@ -349,8 +354,12 @@ export function genCell(m: Metro, cx: number, cz: number, seed = CONFIG.game.see
   // quick reject: the cell is beyond the city (+ the outermost blocks)
   const ccx = Math.max(x0, Math.min(m.ax, x1));
   const ccz = Math.max(z0, Math.min(m.az, z1));
+  if (q) {
+    q.misses = 0;
+    if (q.missKeys) q.missKeys.length = 0;
+  }
   if ((ccx - m.ax) ** 2 + (ccz - m.az) ** 2 > (m.R + 200) ** 2) return null;
-  const corr = fetchCorridors(x0 - 60, z0 - 60, x1 + 60, z1 + 60);
+  const corr = q ? corridorsQ(x0 - 60, z0 - 60, x1 + 60, z1 + 60, q) : fetchCorridors(x0 - 60, z0 - 60, x1 + 60, z1 + 60);
   let n = 0;
   const di0 = Math.floor(x0 / DISTRICT_CELL) - 1;
   const di1 = Math.floor(x1 / DISTRICT_CELL) + 1;
@@ -446,6 +455,17 @@ export function genCell(m: Metro, cx: number, cz: number, seed = CONFIG.game.see
     if (cell.h[q] > cell.maxH) cell.maxH = cell.h[q];
   }
   return cell;
+}
+
+/** `fetchCorridors` (same carve margin, same safety) with a caller's CorridorQuery (ASK-T5-mxr4ft9z). */
+function corridorsQ(minX: number, minZ: number, maxX: number, maxZ: number, q: CorridorQuery): CorridorSegment[] {
+  try {
+    const r = corridorsInRect(minX - CARVE_MARGIN, minZ - CARVE_MARGIN, maxX + CARVE_MARGIN, maxZ + CARVE_MARGIN, q);
+    return Array.isArray(r) ? r : [];
+  } catch {
+    q.misses = 1; // unknown: provisional (the exact path reports the error)
+    return [];
+  }
 }
 
 function nearCorridor(corr: ReturnType<typeof fetchCorridors>, x: number, z: number, pad: number): boolean {

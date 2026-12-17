@@ -1012,6 +1012,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Unverified in a browser (user rule): the curl / surge shader look, real sea depths near the start beach (the
     nearest-sea pick prefers the deepest of 32 points at 6 km), car push distance (acceptance ≥ 50 m), scenario
     `scripts/scenarios/e04.mjs` skipped (user rule).
+- **ASK-T5-mxr4ft9z · cachedOnly corridor queries on the main thread** (T5's `corridorsInRect(…, { cachedOnly,
+  misses, missKeys })`: never routes a cold edge / places an airport cell / settles an S01 site). B27 `genCell(m, i, j,
+  seed, q?)` takes the query (q.misses > 0 = provisional = a SUPERSET of the exact towers). NeonCity's main-thread job
+  regenerates a provisional cell after warming (`routeMissesJob(missKeys)` or `warmRegionJob` when airport cells
+  miss), exact sync after 3 tries; `ensureCells` (teleports) adds only complete cells, provisional ones go to
+  `urgent` (worker batch first); the job now empties `queue` when done (a restart must not resend the city). Skyline
+  main-thread fallback + index.ts `cellAt` memo use cachedOnly (memo skips provisional). `warmRegionJob`'s 60 s
+  "recently warmed" skip now verifies with a cachedOnly query and re-routes LRU-evicted routes (`routeMissesJob`,
+  exported). T3 hooks: `fetchCorridors` accepts a CorridorQuery; giants' main-thread `giantsAround(…, peek)` uses
+  `{ cachedOnly }` instead of the routes-only CorridorPeek (no airport/S01 work either). Still sync on cold routes:
+  neonforest `nearestRoad` (fell-onto-highway command) and bones toll gates (`corridorsInRect` per 2.2 km cell).
 
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
