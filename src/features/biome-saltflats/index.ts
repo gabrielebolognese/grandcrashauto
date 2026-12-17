@@ -21,6 +21,7 @@ import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { CFG } from './config';
 import { SpeedStrip, clock, distToStrip, gateU, headingOf } from './strip';
 import { MirrorReflection } from './reflect';
+import { JoustSystem, type JoustKind } from './joust';
 
 const NAME = 'saltflats';
 const _f = new THREE.Vector3();
@@ -45,6 +46,9 @@ export class SaltFlats implements FeatureSystem {
   private weightT = 0;
   strip: SpeedStrip | null = null;
   reflect: MirrorReflection | null = null;
+  joust: JoustSystem | null = null;
+  /** a joust asked for while a teleport runs: starts once you're on the strip */
+  pendingJoust: { kind: JoustKind; dist: number; t: number } | null = null;
   save: { data: SaltSave; update(fn: (d: SaltSave) => void): void } | null = null;
   private unsub: (() => void)[] = [];
 
@@ -61,6 +65,7 @@ export class SaltFlats implements FeatureSystem {
     S.best = this.save?.data.stripBest ?? 0;
     S.onBest = (t) => this.save?.update((d) => (d.stripBest = t));
     this.reflect = new MirrorReflection(ctx);
+    this.joust = new JoustSystem(ctx, S);
     this.unsub.push(ctx.events.on('originShift', () => this.strip?.place()));
   }
 
@@ -119,6 +124,17 @@ export class SaltFlats implements FeatureSystem {
     S.refresh(dt, this.near, p.x, p.z);
     const speed = ctx.game.mode === 'car' ? Math.abs(ctx.vehicle.state.speed) : 0;
     S.update(dt, p.x, p.z, speed);
+    this.joust?.update(dt, p.x, p.z, p.y);
+    const pj = this.pendingJoust;
+    if (pj) {
+      pj.t -= ctx.engine.realDt;
+      if (pj.t < 0) this.pendingJoust = null;
+      else if (!ctx.features.teleport?.busy && S.strip && distToStrip(S.strip, p.x, p.z) < STRIP.halfW + 30) {
+        this.pendingJoust = null;
+        const r = this.startJoust(pj.kind, pj.dist);
+        ctx.events.emit('toast', { text: r, ms: 3200 });
+      }
+    }
     // the mirror's planar reflection (camera-relative: the plane under the camera)
     const cam = ctx.engine.view.camera.position;
     const o = ctx.origin.offset;
@@ -128,6 +144,25 @@ export class SaltFlats implements FeatureSystem {
   uiUpdate(): void {
     const st = this.ctx.game.state;
     if (st !== 'driving' && st !== 'title') this.strip?.hideHud();
+    this.joust?.uiUpdate();
+  }
+
+  /** A joust against you on the built strip (your pose / velocity). */
+  startJoust(kind: JoustKind, dist: number): string {
+    const ctx = this.ctx;
+    const J = this.joust;
+    if (!J) return 'error: the salt flats module is not running';
+    const p = this.here();
+    let yaw = 0;
+    let vel: THREE.Vector3 | null = null;
+    try {
+      const h = ctx.control.handoff();
+      yaw = h.yaw;
+      vel = h.velocity ?? null;
+    } catch {
+      /* no controllable */
+    }
+    return J.start(kind, p.x, p.z, yaw, vel, dist);
   }
 
   dispose(): void {
@@ -137,6 +172,8 @@ export class SaltFlats implements FeatureSystem {
     this.strip = null;
     this.reflect?.dispose();
     this.reflect = null;
+    this.joust?.dispose();
+    this.joust = null;
   }
 }
 
@@ -179,7 +216,11 @@ function stripGo(ctx: GameContext, s: Strip, as: string | null, back = 150, then
       ...(become ? { as: become } : {}),
       beforeReveal: () => {
         try {
-          sys?.strip?.build(s);
+          const st = sys?.strip;
+          if (st && st.strip?.id !== s.id) {
+            st.build(s);
+            ctx.tasks.flush('saltflats.strip'); // behind the cover: built before you see it (a joust can start at once)
+          }
           then?.();
         } catch (err) {
           reportError('[saltflats] arrival', err);
@@ -243,6 +284,41 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'joust',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S || !S.strip || !S.joust) return 'error: the salt flats module is not running';
+    const a0 = (args[0] ?? 'tanker').toLowerCase();
+    if (a0 === 'stop' || a0 === 'off' || a0 === 'cancel') {
+      S.joust.stop();
+      S.pendingJoust = null;
+      return '⚔️ joust cancelled';
+    }
+    if (a0 === 'info' || a0 === 'status') {
+      const J = S.joust;
+      const j = J.j;
+      return j ? `⚔️ ${j.kind} ${j.phase === 'far' ? `coming, ${Math.round(j.speed * 3.6)} km/h` : j.phase} · jousts ${J.count}, impacts ${J.impacts}${J.lastClosing ? `, last closing ${J.lastClosing} km/h` : ''}` : `no joust running · jousts ${J.count}, impacts ${J.impacts}`;
+    }
+    const kind: JoustKind = a0 === 'bus' || a0 === 'schoolbus' ? 'bus' : a0 === 'jumbo' || a0 === 'plane' || a0 === 'jet' ? 'jumbo' : 'tanker';
+    const km = Number(args[1]);
+    const dist = km > 0 ? Math.max(500, Math.min(12000, km < 50 ? km * 1000 : km)) : CFG.joust.distance;
+    const p = S.here();
+    const built = S.strip.strip;
+    const onStrip = built && distToStrip(built, p.x, p.z) < STRIP.halfW + 30;
+    if (onStrip && !ctx.features.teleport?.busy) return S.startJoust(kind, dist);
+    // not on the strip yet (or a teleport is running): get there, then it starts
+    S.pendingJoust = { kind, dist, t: 30 };
+    if (ctx.features.teleport?.busy) return `⚔️ joust ${kind} queued: it starts as soon as you're on the Speed Strip`;
+    const s = S.findStrip();
+    if (!s) return 'error: no Speed Strip found (the mirror salt flats are ring 2, due east)';
+    const r = stripGo(ctx, s, null);
+    return r.startsWith('error') ? r : `${r}\n⚔️ joust ${kind}: on arrival at the start gate, ${(dist / 1000).toFixed(1)} km down the strip`;
+  },
+  'joust [tanker|bus|jumbo] [km] | stop | info · B11 the mirror joust: an opponent ~4 km down the Speed Strip IN YOUR LANE, driving at you — tanker = a semi + fuel tanker at 140 km/h (head-on at full turbo: ~460 km/h closing; it always blows: fireball + burning fuel river, doubled in the mirror), bus = the school bus full of crash-test dummies, jumbo = a pilotless jumbo skimming the mirror at 80 m/s. The last 70 m go slow-mo. Off the strip it takes you to the start gate first',
+  { feature: NAME },
+);
+
 // ─────────────────────────────── state ───────────────────────────────
 
 registerAgentState(NAME, (ctx) => {
@@ -256,6 +332,8 @@ registerAgentState(NAME, (ctx) => {
     near: S.near,
     weight: Math.round((ctx.terrain?.biomeWeightNear?.('saltflats', 3000) ?? 0) * 100) / 100,
     level: Math.round(S.levelAt(p.x, p.z) * 100) / 100,
+    joust: S.joust?.j ? { kind: S.joust.j.kind, phase: S.joust.j.phase, speedKmh: Math.round(S.joust.j.speed * 3.6) } : null,
+    jousts: S.joust?.count ?? 0,
     reflection: S.reflect ? { on: S.reflect.active, calls: S.reflect.calls, ms: Math.round(S.reflect.ms * 100) / 100 } : null,
     strip: s
       ? {
@@ -328,6 +406,9 @@ registerTargetProvider((words) => {
 
 for (const it of [
   { id: 'strip', label: 'Speed Strip: start gate', icon: '🏁', cmd: 'strip go' },
+  { id: 'joust', label: 'Joust: fuel tanker head-on', icon: '⚔️', cmd: 'joust tanker' },
+  { id: 'joustBus', label: 'Joust: school bus head-on', icon: '🚸', cmd: 'joust bus' },
+  { id: 'joustJumbo', label: 'Joust: jumbo skimming the mirror', icon: '✈️', cmd: 'joust jumbo' },
   { id: 'flats', label: 'Mirror salt flats', icon: '🪞', cmd: 'biome go saltflats' },
 ]) {
   registerGodItem({
@@ -355,9 +436,9 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys: Tab → Teleport → Places → Speed Strip (start gate), or Biomes → Mirror salt flats. Tab → World → Salt flats. Turbo (Shift) down the strip: the boards flip to your speed.',
-    pad: 'No new buttons: GOD → Teleport → Places → Speed Strip, or GOD → World → Salt flats.',
-    phone: 'No new buttons: ☰ GOD → Teleport → Places → Speed Strip, or ☰ GOD → World → Salt flats.',
+    pc: 'No new keys: Tab → Teleport → Places → Speed Strip (start gate), or Biomes → Mirror salt flats. Tab → World → Salt flats → Joust (tanker / school bus / jumbo coming at you). Turbo (Shift) down the strip: the boards flip to your speed.',
+    pad: 'No new buttons: GOD → Teleport → Places → Speed Strip, or GOD → World → Salt flats → Joust.',
+    phone: 'No new buttons: ☰ GOD → Teleport → Places → Speed Strip, or ☰ GOD → World → Salt flats → Joust.',
   },
-  tryIt: 'time 18:45; weather clear; strip go; turbo on; gas',
+  tryIt: 'time 18:45; strip go; turbo on; gas; joust tanker',
 });

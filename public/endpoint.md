@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1087 · 2026-12-17
+Endpoint version: 1088 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1348,20 +1348,31 @@ horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostl
   km/h"** at every gate (with the run clock); crossing km 0 then km 20 times the full 20 km (average speed, best time
   saved). Works both ways and for anything moving along it (a jet over the strip at 900 km/h shows 900).
 
+- **The mirror joust**: an opponent ~4 km down the strip, **in your lane**, driving straight at you. `tanker`: a semi
+  + fuel tanker at 140 km/h — at full turbo that's ~460 km/h closing; a hard head-on always blows it (rupture → huge
+  fireball → a burning river of fuel running over the salt), the fireball AND its reflection bloom on the mirror.
+  `bus`: the school bus full of crash-test dummies. `jumbo`: a pilotless jumbo skimming the mirror at 80 m/s, wheels a
+  metre off the salt (its real breakup when you hit it). Far away the tanker / bus is seen as its real model with
+  headlights on plus two headlight flares that read to the horizon (at night: two stars on the mirror racing at you);
+  within ~360 m it becomes the real AI vehicle. The last 70 m of a fast closing go slow-mo.
+
 Commands:
+- `joust [tanker|bus|jumbo] [km]` — start a joust (default 4 km); off the strip it takes you to the start gate first
+  and starts on arrival. `joust stop` cancels, `joust info` = state + how many jousts / impacts.
 - `biome go saltflats` — teleport onto the flats (facing outward).
 - `strip go [car|<playable>]` — 150 m before the start gate in the middle lane, facing down the strip (becomes a car
   unless you're driving one or you name a playable: `strip go truck.semi`). `strip info` — where it is, the run, best.
 - `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
   strip, your best 20 km and top speed.
 - Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target word: `strip` (km 10).
-- God → World → Salt flats: Speed Strip start gate · Mirror salt flats.
+- God → World → Salt flats: Speed Strip start gate · Joust: fuel tanker / school bus / jumbo · Mirror salt flats.
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
-`{ near, weight, level, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
+`{ near, weight, level, joust: { kind, phase, speedKmh } | null, jousts, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
 (the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
 Filmable scenes:
+- **"Mirror joust"**: `time 18:45; weather clear; strip go; turbo on; gas; joust tanker; cam director; wait 20`.
 - **"Strip run at sunset"**: `time 18:45; weather clear; strip go; turbo on; gas; cam chase; wait 25`.
 - **"Floating in stars"**: `time 23:30; weather clear; strip go; gas; cam chase; wait 10`.
 
@@ -14214,6 +14225,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1088 · 2026-12-17:** B11: joust tanker / bus / jumbo sends an opponent 4 km down the Speed Strip in your lane, driving at you; the last 70 m go slow-mo and the tanker's fireball blooms twice on the mirror. Try: strip go; turbo on; gas; joust tanker (or God → World → Salt flats → Joust).
 
 - **v1087 · 2026-12-17:** Clingtread now also works on bikes and tracked machines, the tyres glow green when it is on, and climbs ignore kerbs and car flanks (trucks are still climbable). Try: M then drive at a tower, or ?cling=teleport downtown;wait 4;cling climb.
 

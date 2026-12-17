@@ -13,8 +13,8 @@ export const CFG = defineFeatureConfig('saltflats', {
     /** frames between reflection renders on medium (1 = every frame) */
     everyMedium: 1,
     /** owners drawn in the reflection (top-level scene children whose userData.owner / perfOwner matches) */
-    ownersHigh: 'vehicle,fx,fleet,trucks,traffic,planes,breakup,missiles,skyTraffic,npcs,hero,saltflats,landmarks,giants,ragdolls',
-    ownersMedium: 'vehicle,fleet,trucks,planes,saltflats,landmarks',
+    ownersHigh: 'vehicle,fx,fleet,trucks,traffic,planes,breakup,missiles,skyTraffic,npcs,hero,saltflats,ragdolls,damage',
+    ownersMedium: 'vehicle,fx,fleet,trucks,planes,missiles,saltflats',
     /** the env's cumulus are reflected too (one instanced draw) */
     clouds: true,
     /** re-scan the scene for reflectable objects every N s */
