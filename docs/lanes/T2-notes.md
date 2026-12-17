@@ -805,6 +805,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Smoke (the task's one run, `--scenario idle --params city=hand on;…`): boots clean, 115 draws, no page errors, BUT
   the `?city=` deep link never ran (no D02 console line), so the hand / crown are still not verified on screen.
   Follow-up: verify with a bookmark code (`?bm=`) or the live preview.
+- **T2-N04-c verify** (2026-12-17): the task's one smoke (`?bm=` = `teleport city; wait 1; hand on; wait 2; hand cam high`
+  + a 4-shot script in .smoke, not committed) booted clean (no page errors) but the hand NEVER came down: the car sat
+  1552 m up by a violet-biome tree (= the G02 warp still busy after > 90 s at 10 fps). Cause: Become (`Swap.become`)
+  refuses `error: a teleport is landing`, and G14 only waited 15 s for a teleport line → `hand on` failed, every
+  later `hand` line said "not here". Fix: `hand on` while `teleport.busy` QUEUES (`GodHand.pendingOn`, comes down when
+  the warp lands, 90 s cap; a second toggle / `hand off` cancels) + `BM.teleportWaitS` 15 → 40. Still NOT seen on
+  screen (smoke budget spent). Next check: a bookmark WITHOUT a teleport line (the N04 one worked: `hand on` first)
+  e.g. `hand on; wait 3; hand cam high; wait 2; hand grab crown` from the default spawn in the city. Also odd:
+  `teleport city` landed (or was still landing) in the violet biome at 1552 m: check what "city" resolves to.
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

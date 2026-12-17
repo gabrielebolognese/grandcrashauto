@@ -143,7 +143,7 @@ function handCommand(w: string[], ctx: GameContext): string {
       return s.active ? 'the hand is already here' : s.toggle();
     case 'off':
     case 'leave':
-      return s.active ? s.leave() : 'the hand is not here';
+      return s.leave();
     case 'toggle':
       return s.toggle();
     case 'size': {

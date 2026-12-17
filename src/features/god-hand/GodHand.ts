@@ -189,6 +189,8 @@ export class GodHand implements FeatureSystem, GodHandApi {
   private arriveT = -1;
   private leaveT = -1;
   private leaveBusy = false;
+  /** performance.now() of a `hand on` that came while a G02 teleport was landing (0 = none): it comes down after. */
+  private pendingOn = 0;
   private prevId = 'car';
   private lastOther = 'car';
   private sweepT = 0;
@@ -448,6 +450,16 @@ export class GodHand implements FeatureSystem, GodHandApi {
     const { ctx } = this;
     if (this.on) return this.leave();
     if (ctx.game.state !== 'driving') return 'error: the hand comes down in play, not in menus';
+    if (ctx.features.teleport?.busy) {
+      if (this.pendingOn) {
+        this.pendingOn = 0;
+        return 'the hand stays in the clouds';
+      }
+      // Become refuses while a warp lands (slow machines: longer than a bookmark waits) → come down right after it
+      this.pendingOn = performance.now();
+      return '✋ the hand comes down as soon as the teleport lands';
+    }
+    this.pendingOn = 0;
     const b = ctx.features.become;
     if (b) return b.become('god.hand');
     void ctx.control.become('god.hand');
@@ -455,7 +467,10 @@ export class GodHand implements FeatureSystem, GodHandApi {
   }
 
   leave(): string {
-    if (!this.on) return 'the hand is not here';
+    if (!this.on) {
+      this.pendingOn = 0;
+      return 'the hand is not here';
+    }
     if (this.leaveT >= 0) return 'the hand is rising';
     if (this.grip) this.drop();
     this.pressOff();
@@ -579,6 +594,11 @@ export class GodHand implements FeatureSystem, GodHandApi {
     if (!this.on) {
       const id = ctx.control.active?.id;
       if (id && id !== 'god.hand') this.lastOther = id;
+    }
+    if (this.pendingOn && !this.on && !ctx.features.teleport?.busy) {
+      const late = performance.now() - this.pendingOn > 90000;
+      this.pendingOn = 0;
+      if (!late) this.toggle();
     }
     if (inp.pressed('godhand.toggle')) {
       const r = this.toggle();

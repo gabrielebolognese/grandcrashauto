@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 738 · 2026-12-17
+Endpoint version: 739 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7635,7 +7635,7 @@ pinch = height, buttons ✊ 👆 ✋ ⬇ 👏 ✕.
 
 | Command | Does |
 |---|---|
-| `hand on` / `hand off` | become the hand (descends from the clouds) / leave |
+| `hand on` / `hand off` | become the hand (descends from the clouds) / leave; during a teleport's landing it queues and comes down right after |
 | `hand size 240` | size in m (30–400) |
 | `hand at <ax> <az> [reach 80]` | hover over an ABSOLUTE point, palm `reach` m over the ground |
 | `hand reach 150` | palm height over the ground |
@@ -9832,6 +9832,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v739 · 2026-12-17:** Calling the Hand of God (F3 / hand on) while a teleport is still landing now brings it down right after the warp instead of failing, and shared bookmark links wait longer for slow warps.
 
 - **v738 · 2026-12-17:** A live-synthesized soundtrack that follows the action and the biome (calm → explore → tension → action; coastal, wild, eerie, mythic, absurd, neon, epic) and does THE DROP: dive at a target and it builds, cuts to silence half a second before impact, then slams in with timpani and brass. Try: fly jumbo target wizard in 14 (sound on); volume in Settings → Audio → Music, mood lock in Tab → World → Music, command music.
 

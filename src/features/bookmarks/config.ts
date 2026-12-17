@@ -10,8 +10,8 @@ export const BM = defineFeatureConfig('bookmarks', {
   edgeMaxS: 30,
   /** Real seconds of the ramp back to full speed when you unleash it. */
   unleashS: 0.35,
-  /** Longest wait for a teleport line to arrive before the rest of the script runs anyway (real s). */
-  teleportWaitS: 15,
+  /** Longest wait for a teleport line to arrive before the rest of the script runs anyway (real s; slow phones / busy machines stream for > 15 s). */
+  teleportWaitS: 40,
   /** Run `despawn all` / `cleanup` (when those commands exist: G04 / Z05) before loading. */
   clearStage: true,
 });
