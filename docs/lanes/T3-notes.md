@@ -1154,3 +1154,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   three types; `landmarkCellMayBe` in lattice.ts skips cells whose biome/ring candidates exclude them, no settle;
   yield per computed cell). Capvillage answers the live site at once (cached by id), else the lazy search.
   Commands (`elder`, `capgarden`, `fairyring`…) are still sync (user-triggered) and use the old giants path.
+
+- ASK-T4-mxr88vgv (E07-b → B09, decided): NOT built now (B09 not started). A partial `ctx.features.volcanoes` would
+  make E07 drop its own lava contact and E01 drop its cones. The contract (`addLavaSurface(provider, owner?)` →
+  remover, `removeLavaSurface`, providers consulted by `lavaSurfaceAt` + the generic contact) is written into
+  docs/part4/B09.md "Contract asks": build it with B09's lava.ts.
