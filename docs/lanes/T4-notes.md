@@ -932,7 +932,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `system.ts` ClockworkSystem: strike of twelve (clockHours crossing 12 / 24 while near: bells ×12, pistons slam via
     `slamT`, shake, radial hop, steam ring), signals (green / red from the pure phase), steam vents (160 m lattice,
     free static parts), 3 tick tempos + hum, Mainspring D01 handle (hp ∞, onHit queues the overclock), director proxy.
-  - Commands `clockwork [status|go|tower|orrery|gearbridge|cogwheel|strike|restore]`, `pendulum go`, `mainspring go`,
+  - Commands `clockwork [status|go|tower|orrery|gearbridge|cogwheel|fell|strike|restore]`, `pendulum go`, `mainspring go`,
     `overclock [here]`, `gears <0..3>`, `phase`, `piston [go|bus]`, `turntable go`; places clockwork.*; god World →
     Gear speed + Chaos → Clockwork plains; Codex B20; fragment B20.md; agent state `clockwork`; events
     `clockwork.crush / overclock / strike` (types.ts).
