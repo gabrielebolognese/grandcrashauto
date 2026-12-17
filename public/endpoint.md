@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1007 · 2026-12-17
+Endpoint version: 1008 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6110,6 +6110,7 @@ rivers grip 0.45 and drag. Jets skimming a river throw spray (the river is water
 | `shore sea\|lake\|river [speed N]` | car on the nearest shore of that kind, facing the water, at N m/s (default 25). `lake` picks a high lake (≥ 300 m when one is within 40 km) and its best launch bank (downhill run to the water) |
 | `fly <type> [agl N] over lake\|river` | (the `fly` command's `over` option) `over lake`: 1.2 km before the nearest high lake, heading straight across it; `over river`: 1.5 km upstream on the nearest river, flying downstream (the river bends: hold the heading). Low agl = terrain-following, e.g. `fly viper agl 6 over river` |
 | `surge [radius]` | a demolition blast (radius 48 m default, 40–120) on the nearest river within 4 km: the dam-burst column + rain + surge. Alias `damburst` |
+| `tide [height] [radius] [seconds] \| off [seconds]` | the sea rises around you: +10 m by default (≤ 30), within 1,500 m (200–20,000), eased over 8 s, with a low rumble. It floods the low shore (ground up to ~4 m above the sea) and leans against higher land as a steep surge face; cars and boats float on the raised water. `tide off` settles it back. Alias `sealevel`. API for features: `env.setWaterRise?(x, z, radius, height, slot?)` (LOCAL; 2 slots of their own, separate from the tsunami dips; seas only) — E09 moonfall's last-30-s tides use it |
 | `lanes [km]` | shipping within 20 km: `lane.<cell>.<k>` (open / coastal, length, heading, min depth, ends ABSOLUTE), harbours (`harbour.<cell>`, berths, 20 m at the quay; Coastline Harbour = `harbour.lakecity`), anchorages (`anchorage.<cell>`, the Halcyon Anchorage `anchorage.halcyon`: depth, offshore distance, carrier spot). Aliases `shipping`, `harbours`, `anchorages` |
 
 State: `gca.json().features.water` = `{ here: {kind, level, depth, body} | null, grid: {id, level, name}, car:
@@ -6130,6 +6131,9 @@ offshore) are where carriers wait. The Halcyon Sea always has the Halcyon Anchor
 
 Filmable scene — "River burst": `day; weather clear; shore river speed 0; wait 3; cam orbit; surge 60; wait 8` — the
 column erupts in front of the car, rain patters on the bank, the surge lifts the river and carries the car off.
+
+Filmable scene — "The sea stands up": `day; weather clear; shore sea speed 0; wait 3; cam orbit; tide 12 1200 10; wait 12` —
+the beach drowns, the sea climbs past the car's roof line and lifts it off the sand; `tide off 6` drains it back.
 
 Filmable scene — "Lake launch": `day; weather clear; shore lake speed 45; wait 1; turbo on; wait 6` — the car runs
 down the bank, flies off, skips twice across the lake, bobs nose-up, then slides under in a column of bubbles.
@@ -13106,6 +13110,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1008 · 2026-12-17:** New 'tide 12' command: the sea climbs up to 30 m around you, drowns the beach and floats your car off the sand ('tide off' drains it). Moonfall's last 30 s can now lift the sea on the fragment's side (env.setWaterRise).
 
 - **v1007 · 2026-12-17:** Internal notes for the Galleria megamall; no gameplay change. Try: mall go doors.
 

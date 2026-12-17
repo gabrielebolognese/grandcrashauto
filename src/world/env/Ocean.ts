@@ -143,6 +143,21 @@ float dipAt(vec2 xz) {
   }
   return s;
 }
+uniform vec4 uRise[2];      // O01 · E09 sea bulges (moonfall tides): x, z (local), radius, height
+// How far the rises lift the water here. The near-field bake clamps land at ${DEPTH_MIN.toFixed(1)} m (ground at or above
+// ${(-DEPTH_MIN).toFixed(1)} m reads the same), so the lift is capped to stay under that contour: the sea floods the low
+// shore it knows exactly and leans against the rest as a steep surge face, never over hills (the far mask's -10 = land too).
+float riseAt(vec2 xz, float seabed) {
+  float s = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 q = uRise[i];
+    if (q.w <= 0.0) continue;
+    vec2 e = xz - q.xy;
+    float w = clamp(1.0 - dot(e, e) / (q.z * q.z), 0.0, 1.0);
+    s += q.w * w * (3.0 - 2.0 * w) * w;
+  }
+  return s <= 0.0 ? 0.0 : min(s, ${(-DEPTH_MIN - 0.5).toFixed(1)} + max(0.0, seabed - ${DEPTH_MIN.toFixed(1)}) * 10.0);
+}
 float seabedDepth(vec2 xz) {
   // Far field: coarse camera-centred mask of metres offshore (terrain.oceanDistance) — land → no water at all,
   // so the sea never shows inland beyond the loaded terrain. Outside the mask: land (W01: seas are giant lakes).
@@ -191,8 +206,9 @@ varying float vHeight;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec2 xz = wp.xz;
-  float dip = dipAt(xz);
-  float depth = seabedDepth(xz) - dip;
+  float sb = seabedDepth(xz);
+  float dip = dipAt(xz) - riseAt(xz, sb); // E09: a rise is a negative dip
+  float depth = sb - dip;
   float shoreAtt = clamp(depth / 4.0, 0.18, 1.0);
   float spacing = uGrid.x + uGrid.y * length(position.xz);
   vec3 disp = vec3(0.0);
@@ -253,7 +269,8 @@ void main() {
   vec2 dX = dFdx(xz);
   vec2 dY = dFdy(xz);
   float fp = length(abs(dX) + abs(dY)); // pixel footprint in metres
-  float depth = seabedDepth(xz) - dipAt(xz);
+  float sb = seabedDepth(xz);
+  float depth = sb - dipAt(xz) + riseAt(xz, sb);
   if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
   // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
   vec3 si = vec3(1.0, 0.0, 0.0);
@@ -590,6 +607,9 @@ export class Ocean {
   private hotLife = [0, 0, 0, 0];
   private hotMax = [1, 1, 1, 1];
   private nextHot = 0;
+  /** E09 sea rises (LOCAL x, z, radius, height): shown on seas only (a lake body gets `noRise`) */
+  private rise = [new THREE.Vector4(), new THREE.Vector4()];
+  private noRise = [new THREE.Vector4(), new THREE.Vector4()];
   /** called when a new body has been applied (grid at its level, mask baked) */
   onBodyApplied: ((id: string) => void) | null = null;
   private geometry: THREE.BufferGeometry;
@@ -649,6 +669,7 @@ export class Ocean {
         uMaskValid: { value: 0 },
         uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
         uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uRise: { value: this.noRise },
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uWaterGlow: { value: new THREE.Color(0, 0, 0) },
         uGlowRip: WATER_RIPPLES,
@@ -683,6 +704,7 @@ export class Ocean {
         uShore: { value: new THREE.Vector4(-3800, 350, 0.03, 0) },
         uBody: { value: new THREE.Vector4(1, 1, 0, 0) },
         uDip: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uRise: { value: this.rise }, // the far seas always rise (they are seas)
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       },
       vertexShader: VERT,
@@ -752,8 +774,8 @@ export class Ocean {
       const a = A[i];
       y += a.w * Math.sin(a.z * (a.x * px + a.y * pz) + B[i].z);
     }
-    const dip = this.dipAt(x, z);
     let depth = this.seabed.depthAt(x, z);
+    const dip = this.dipAt(x, z) - this.riseAt(x, z, depth);
     if (depth !== depth) depth = 8;
     const att = Math.min(1, Math.max(0.18, (depth - dip) / 4));
     return y * att - dip;
@@ -777,6 +799,44 @@ export class Ocean {
       s += q.w * w * w;
     }
     return s;
+  }
+
+  /**
+   * E09: how far the sea rises at a LOCAL point (m ≥ 0), capped like the shader near land; `seabed` = baked depth
+   * (NaN = unknown → uncapped). 0 while a lake is the shown body.
+   */
+  riseAt(x: number, z: number, seabed = this.seabed.depthAt(x, z)): number {
+    if (!this.body.far) return 0;
+    const R = this.rise;
+    let s = 0;
+    for (let i = 0; i < 2; i++) {
+      const q = R[i];
+      if (q.w <= 0) continue;
+      const ex = x - q.x;
+      const ez = z - q.y;
+      const w = Math.min(1, Math.max(0, 1 - (ex * ex + ez * ez) / (q.z * q.z)));
+      s += q.w * w * (3 - 2 * w) * w;
+    }
+    if (s <= 0) return 0;
+    return seabed === seabed ? Math.min(s, -DEPTH_MIN - 0.5 + Math.max(0, seabed - DEPTH_MIN) * 10) : s;
+  }
+
+  /** E09: set a sea-rise disc (LOCAL; height ≤ 0 or radius ≤ 0 clears the slot). Returns the slot used. */
+  setRise(x: number, z: number, radius: number, height: number, slot?: number): number {
+    const R = this.rise;
+    let k = slot ?? -1;
+    if (k < 0 || k > 1) {
+      // nearest live rise within 2 radii (same event moving), else a free slot, else the lower one
+      const d0 = R[0].w > 0 ? (R[0].x - x) ** 2 + (R[0].y - z) ** 2 : Infinity;
+      const d1 = R[1].w > 0 ? (R[1].x - x) ** 2 + (R[1].y - z) ** 2 : Infinity;
+      if (Math.min(d0, d1) <= radius * radius * 4) k = d0 <= d1 ? 0 : 1;
+      else if (R[0].w <= 0) k = 0;
+      else if (R[1].w <= 0) k = 1;
+      else k = R[0].w < R[1].w ? 0 : 1;
+    }
+    if (!(radius > 0) || !(height > 0)) R[k].set(0, 0, 1, 0);
+    else R[k].set(x, z, radius, Math.min(height, 30));
+    return k;
   }
 
   /** E04: set a drawdown disc (LOCAL). Returns the slot used. */
@@ -997,6 +1057,10 @@ export class Ocean {
       q.x -= dx;
       q.y -= dz;
     }
+    for (const q of this.rise) {
+      q.x -= dx;
+      q.y -= dz;
+    }
     for (const q of u.uHot.value as THREE.Vector4[]) {
       q.x -= dx;
       q.y -= dz;
@@ -1010,6 +1074,7 @@ export class Ocean {
   update(camera: THREE.PerspectiveCamera, time: number, origin: THREE.Vector3, windSpeed: number, hazeScale: number): void {
     const cfg = CONFIG.env.ocean;
     const u = this.material.uniforms;
+    u.uRise.value = this.body.far ? this.rise : this.noRise; // E09: seas rise, lakes don't
     const dt = this.lastTime < 0 ? 0 : Math.min(0.25, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     // O01: the body being baked decides the extent; the grid stays on the shown body until the bake is done

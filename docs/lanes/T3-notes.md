@@ -1123,3 +1123,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   only), like trackCamera; the mega biome rains a lot → precip setGround under the camera was an exact cold-route carve.
   Not measured in game (build-don't-test): T1's teleport-timing re-checks. Gotcha: a quick pure-gen bench can be built
   with vite's `build({ build: { ssr: entry } , ssr: { noExternal: true } })` (handles import.meta.glob) and run in node.
+
+- ASK-T4-mxr9q462 (E09 moonfall tides): `env.setWaterRise?(x, z, radius, height, slot?)` (LOCAL, ≤ 30 m, own 2 slots
+  `uRise[2]` in Ocean.ts, never evicts tsunami dips; seas only: the main grid gets `noRise` while a lake is shown, the
+  far-sea material always gets `rise`). Smoothstep disc. GOTCHA: the near-field seabed bake clamps land at DEPTH_MIN
+  (-4 m) and the far mask at -10, so the lift is capped `min(L, 3.5 + max(0, seabed + 4) × 10)` (shader `riseAt` = CPU
+  `Ocean.riseAt`): floods ground < ~4 m exactly, leans on higher land as a steep surge face, never over hills.
+  `waterDipAt` is now SIGNED (negative = rise); `Terrain.waterInfo` raises sea points and turns flooded dry points
+  (ground < sea + rise) into 'sea' so cars float on the flooded beach. Command `tide [h] [r] [s] | off` (water feature,
+  WaterSystem.setTide eases it, shifts with originShift). Follow-up if a +12 m flood should climb higher land:
+  bake a 2nd coarse channel (RG8) for ground up to ~25 m.

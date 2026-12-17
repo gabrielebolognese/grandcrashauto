@@ -417,7 +417,11 @@ export class Environment implements IEnvironment {
     const o = this.ocean;
     if (!o) return 0;
     if (level !== undefined && level === level && Math.abs(level - o.level) > 0.5) return 0;
-    return o.dipAt(x, z);
+    return o.dipAt(x, z) - o.riseAt(x, z);
+  }
+
+  setWaterRise(x: number, z: number, radius: number, height: number, slot?: number): number {
+    return this.ocean?.setRise(x, z, radius, height, slot) ?? 0;
   }
 
   addHotSpot(x: number, z: number, r: number, seconds = 20): void {

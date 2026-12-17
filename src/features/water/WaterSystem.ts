@@ -89,6 +89,8 @@ export class WaterSystem implements FeatureSystem {
   private scanFn: (b: RAPIER.RigidBody) => void;
   private bopts: BuoyancyOpts = { float: 1, weights: undefined, info: undefined, drag: 0.9, angDrag: 1.4 };
   private doneT = 0;
+  // ── ASK-T4 E09 · `tide` command: a sea rise eased toward its target (LOCAL centre) ──
+  private tide = { x: 0, z: 0, r: 0, h: 0, target: 0, rate: 0, slot: -1, dirty: false };
 
   constructor(private ctx: GameContext, private cfg: WaterCfg) {
     bindBuoyancy(ctx);
@@ -110,7 +112,11 @@ export class WaterSystem implements FeatureSystem {
         this.damBurst(e.position, e.radius);
       }),
       // liquid-light rings live in LOCAL space
-      this.ctx.events.on('originShift', ({ delta }) => shiftWaterRipples(delta.x, delta.z)),
+      this.ctx.events.on('originShift', ({ delta }) => {
+        shiftWaterRipples(delta.x, delta.z);
+        this.tide.x -= delta.x;
+        this.tide.z -= delta.z;
+      }),
       // arriving at a lake: its name and altitude, once per lake per session
       this.ctx.events.on('waterBody', (e) => {
         if (e.kind !== 'lake' || this.greeted.has(e.id)) return;
@@ -385,9 +391,41 @@ export class WaterSystem implements FeatureSystem {
 
   // ─────────────────────────────── entries (every fast dynamic body) ───────────────────────────────
 
+  /** `tide`: ease the sea around LOCAL (x, z) to `height` m over `seconds` (height 0 = back down). Returns the slot. */
+  setTide(x: number, z: number, radius: number, height: number, seconds: number): boolean {
+    if (!this.ctx.env.setWaterRise) return false;
+    const T = this.tide;
+    if (height > 0) {
+      T.x = x;
+      T.z = z;
+      T.r = radius;
+    }
+    T.target = Math.max(0, height);
+    T.rate = Math.abs(T.target - T.h) / Math.max(0.1, seconds);
+    T.dirty = true;
+    return true;
+  }
+
+  get tideHeight(): number {
+    return this.tide.h;
+  }
+
+  private stepTide(dt: number): void {
+    const T = this.tide;
+    if (T.h === T.target && !T.dirty) return;
+    T.dirty = false;
+    const step = T.rate * dt;
+    T.h = T.h < T.target ? Math.min(T.target, T.h + step) : Math.max(T.target, T.h - step);
+    T.slot = this.ctx.env.setWaterRise?.(T.x, T.z, T.r, T.h, T.slot >= 0 ? T.slot : undefined) ?? -1;
+    if (T.h <= 0) T.slot = -1;
+    // the sea groaning up: a slow rumble while it climbs
+    if (T.h < T.target && (this.time % 1.5) < dt) this.ctx.cameraRig.shake(0.02 + Math.min(0.12, T.h * 0.01), 1.2);
+  }
+
   update(dt: number): void {
     this.time += dt;
     stepWaterRipples(dt);
+    this.stepTide(dt);
     // continuous sprays (entry walls, the car's rooster tail)
     for (let i = this.sprays.length - 1; i >= 0; i--) {
       const s = this.sprays[i];
@@ -486,6 +524,7 @@ export class WaterSystem implements FeatureSystem {
   }
 
   dispose(): void {
+    if (this.tide.slot >= 0) this.ctx.env.setWaterRise?.(0, 0, 0, 0, this.tide.slot);
     WATER_HOOK.carFloat = false;
     WATER_HOOK.flyOver = null;
     bindBuoyancy(null);

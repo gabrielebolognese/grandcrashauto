@@ -20,8 +20,19 @@ declare module '../../game/contracts' {
      * Uniforms only (no recompiles); `waterInfo.level` and `waveHeightAt` include the dips.
      */
     setWaterDip?(x: number, z: number, radius: number, depth: number, slot?: number): number;
-    /** O01: how far the dips lower the water at a LOCAL point (m, ≥ 0); `level` = the water's still level. */
+    /**
+     * O01: how far the dips lower the water at a LOCAL point (m); NEGATIVE where an E09 rise lifts it.
+     * `level` = the water's still level.
+     */
     waterDipAt?(x: number, z: number, level?: number): number;
+    /**
+     * O01 · E09 moonfall tides (ASK-T4): raise the SEA in a smooth disc (LOCAL centre, radius m, height m ≤ 30).
+     * Own 2 slots (never evicts a tsunami dip); height ≤ 0 or radius ≤ 0 clears that slot. Returns the slot (0/1).
+     * Seas only (a lake shown on the grid stays put). The sea floods the low shore (ground up to ~4 m) and leans
+     * against higher land as a steep surge face. `waterInfo.level`, `waveHeightAt` and `waterDipAt` include it, so
+     * cars / boats float on the raised sea. Uniforms only (no recompiles).
+     */
+    setWaterRise?(x: number, z: number, radius: number, height: number, slot?: number): number;
     /** O01 · E07 lava: a glowing, steaming disc on the water (LOCAL, radius m) for `seconds` (≤ 4, oldest replaced). */
     addHotSpot?(x: number, z: number, r: number, seconds?: number): void;
     /** O01: the water body the ocean grid shows ('sea' | 'lake.<key>') and its level. */

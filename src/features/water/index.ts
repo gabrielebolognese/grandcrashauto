@@ -155,6 +155,21 @@ function surgeCmd(args: string[], _raw: string, ctx: GameContext): string {
   return s.length ? `💥 river blast (radius ${radius} m) at abs ${Math.round(ax)} ${Math.round(az)}: 60 m water column, rain on the banks, a ${(s[s.length - 1].peak).toFixed(1)} m surge rolling downstream for ${Math.round(s[s.length - 1].life)} s` : `💥 blast at abs ${Math.round(ax)} ${Math.round(az)} (no surge: not on the river channel)`;
 }
 
+/** `tide [height=10] [radius=1500] [seconds=8] | off`: the sea rises around you (the E09 moonfall tides on demand). */
+function tideCmd(args: string[], _raw: string, ctx: GameContext): string {
+  if (!sys) return 'error: water feature off';
+  const off = args[0] === 'off' || args[0] === 'down';
+  const h = off ? 0 : Math.max(0, Math.min(30, Number(args[0]) || 10));
+  const r = Math.max(200, Math.min(20000, Number(args[1]) || 1500));
+  const s = Math.max(0.5, Math.min(60, Number(args[off ? 1 : 2]) || 8));
+  const p = playerPose(ctx).position;
+  if (!sys.setTide(p.x, p.z, r, h, s)) return 'error: this ocean has no sea rise';
+  if (h > 0) ctx.events.emit('toast', { text: `🌊 The sea is rising: +${h} m`, ms: 2400 });
+  return h > 0 ? `🌊 the sea rises to +${h} m within ${r} m of you over ${s} s (floods the shore up to ~4 m, then leans on the land as a surge face) · 'tide off' lowers it` : `the sea settles back over ${s} s`;
+}
+
+registerAgentCommand('tide', tideCmd, 'tide [height=10] [radius=1500] [seconds=8] | off [seconds] · the sea rises around you (≤ 30 m): floods the low shore, cars float on it', { feature: NAME, aliases: ['sealevel'] });
+
 registerAgentCommand('surge', surgeCmd, 'surge [radius=48] · blow up the nearest river (≤ 4 km): 60 m water column, rain on the banks, a 1.5 m surge rolls downstream 10 s sweeping cars and props', { feature: NAME, aliases: ['damburst'] });
 
 registerAgentCommand('lanes', lanesCmd, 'lanes [km=20] · shipping lanes (id, class, length, min depth, distance), harbours (berths) and carrier anchorages around you — the data SH01–SH05 ships use', { feature: NAME, aliases: ['shipping', 'harbours', 'anchorages'] });
@@ -221,6 +236,7 @@ registerAgentState(NAME, (ctx) => {
     bursts: sys?.bursts ?? 0,
     rivers: ctx.terrain?.riverStats?.() ?? null,
     glow: Math.round((ctx.env.waterGlow?.level ?? 0) * 100) / 100,
+    tide: Math.round((sys?.tideHeight ?? 0) * 10) / 10,
   };
 });
 

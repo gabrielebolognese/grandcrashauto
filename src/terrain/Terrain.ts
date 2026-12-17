@@ -941,7 +941,8 @@ export class Terrain implements ITerrain {
     } else waterInfoAbs(ax, az, out, CONFIG.game.seed, this.heightAbs(ax, az));
     if (out.kind !== 'none') {
       const dip = this.ctx.env?.waterDipAt?.(x, z, out.level) ?? 0;
-      if (dip > 0) {
+      if (dip !== 0) {
+        // T3 (ASK-T4 E09): a negative dip = the sea rising (deeper here, never flooding 'none' points)
         out.level -= dip;
         out.depth -= dip;
         if (out.depth <= 0) {
@@ -950,6 +951,17 @@ export class Terrain implements ITerrain {
           out.depth = 0;
           out.bodyId = '';
         }
+      }
+    } else if (out.ground === out.ground) {
+      // T3 (ASK-T4 E09): a rising sea (env.setWaterRise) floods the low shore: the same capped lift the ocean draws
+      const wl = CONFIG.world.waterLevel;
+      const rise = -(this.ctx.env?.waterDipAt?.(x, z, wl) ?? 0);
+      if (rise > 0 && out.ground < wl + rise - 0.05) {
+        out.kind = 'sea';
+        out.bodyId = 'sea';
+        out.level = wl + rise;
+        out.depth = out.level - out.ground;
+        out.flowX = out.flowZ = 0;
       }
     }
     if (FLOOD_HOOK.fn) FLOOD_HOOK.fn(x, z, out); // T5 hook (S08-b): a running valley flood (cars float in the wave)
