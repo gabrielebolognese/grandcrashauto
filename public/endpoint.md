@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 722 · 2026-12-17
+Endpoint version: 723 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7413,6 +7413,53 @@ keys w 6; loops end; loops take; wait 1; turn 90; keys w 6; loops end; loops wat
 across the bridge (`become fleet.bus`), take 2 a sports car off the ramp onto its roof, take 3 `become plane.viper`
 and shoot both down, then `loops watch` while the director cuts between them.
 
+### T2-N04 · Hand of God
+
+**You ARE a giant hand of light reaching down from the clouds.** A translucent golden hand (120 m wrist → fingertip,
+30–400 m; phones max 240) on an arm that fades up into the sky, a faint god ray around it and a soft shadow + reach
+ring on the ground under the palm. It is a Become playable (`god.hand`, mode `godhand`): entering plays a 1.5 s
+descent down a god ray with a choir swell; leaving, the hand rises and you are what you were, at the hand's last
+ground point. It has real colliders (palm + 15 finger segments, kinematic): sweeping it low through traffic or a crowd
+bowls them over.
+
+Moves (everything goes through the destruction core: D01 damage, F02 shockwaves, D06 glass, C03 ragdolls):
+- **Grab** (hold left mouse / pad RB / ✊): the hand dives onto the heaviest thing under the palm (≤ 5000 t: cars,
+  buses, trucks, props, a handful of people, sky planes: an airliner caught out of the sky stops flying) and closes
+  the fist; nothing there = a fistful of earth. **Throw** = let go while swinging: the thing leaves with the hand's
+  last 0.15 s of velocity × 1.6 (max 700 km/h), a breath of slow-mo on big releases, the director follows heavy
+  throws in, and its first contact is a D01 impact (hit-stop over 50 t).
+- **Flick** (right click / LB / 👆): the index finger snaps whatever is under it along your drift (40 m/s × size/120,
+  spinning). **Slap** (Q / X / ✋): the palm slams down at 60 m/s: impact, shockwave, dust ring, windows burst.
+- **Press** (hold E / Y / ⬇): the flat palm leans on what is under it; held 1.2 s on a building it telescopes down.
+- **Clap** (Space / A / 👏): a mirrored second hand swings in, both palms slam together: ring shockwave (400 m ×
+  size/120), windows burst in 400 m, slow-mo 0.3 for 0.8 s, whatever was between them crushed. **Punch** (X): a fist
+  into the ground (an F01 blast, radius half the hand).
+
+Keys: F3 on / off (or Become → Hand of God) · mouse = where the hand hovers · wheel = higher / lower (5–600 m) ·
+Shift = twice the size · G size steps · WASD pan · middle drag / V / B turn · C camera high / low (over the wrist) /
+orbit · F3 / R leave. Pad: right stick hand, left stick pan, RT / LT raise / lower, RB grab, LB flick, X slap, Y press,
+A clap, D-pad ↑ size, B leave. Phone: one finger drags the hand (it hovers just above the finger), two fingers pan,
+pinch = height, buttons ✊ 👆 ✋ ⬇ 👏 ✕.
+
+| Command | Does |
+|---|---|
+| `hand on` / `hand off` | become the hand (descends from the clouds) / leave |
+| `hand size 240` | size in m (30–400) |
+| `hand at <ax> <az> [reach 80]` | hover over an ABSOLUTE point, palm `reach` m over the ground |
+| `hand reach 150` | palm height over the ground |
+| `hand grab [nearest\|bus\|car\|truck\|plane\|people]` | reach for that kind (within 400 m; `plane` = nearest sky plane, any distance) |
+| `hand throw <ax> <az>\|<place> [speed 500]` | aimed ballistic throw of what you hold (speed km/h, default = what it takes) |
+| `hand drop` | let go |
+| `hand flick [north\|south\|east\|west\|forward\|back\|left\|right\|at X Z]` | flick what is under the finger |
+| `hand slap` · `hand press [seconds]` · `hand clap` · `hand punch` | the moves |
+| `hand cam high\|low\|orbit` | the god camera |
+
+State: `gca.json().features.godhand = { active, size, pose, move, held, at: [ax, az, reach], agl, thrown, cam, stats }`.
+
+**Filmable scene:** `teleport city; wait 1; hand on; wait 2; hand cam low; hand grab bus; wait 1.5; hand throw tower.0 speed 500; director on`
+(the bus leaves the fist in slow-mo, the director rides it into the tower). Also: `hand reach 30; hand clap` over a
+crowded street, `hand at <ax> <az> reach 40; hand press 3` on a tower.
+
 ### T2-N05 · Rewind (run the live world backwards, then branch)
 
 Hold one button and time runs **backwards, live, in the real world** (not a replay): every awake car, debris piece,
@@ -9544,6 +9591,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v723 · 2026-12-17:** A 120 m hand of light reaches down from the clouds: press F3 (or Become → Hand of God), move it with the mouse, hold left to grab a bus or a jet and let go mid-swing to throw it; right click flicks, Q slaps, hold E presses a tower down, Space claps a shockwave. Commands: hand on / hand grab bus / hand throw <place> / hand clap.
 
 - **v722 · 2026-12-17:** Ring 4 north-north-east is now a giant's room: endless oak floorboards and rugs, 1 km dining tables with chairs, coffee cups, books, toy cars, dominoes, houses of cards, 2 km floor lamps and grandfather clocks. Try 'biome go table' or 'tabletop go jet' to take off from a placemat runway 1 km up (God > Chaos > Giant's table).
 

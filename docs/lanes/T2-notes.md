@@ -777,6 +777,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   held; raw pad right stick + Y; chip pointer slide; command `rewind …`), `View.ts` + `rewind.css` (VHS time code, PLAY card).
   Not smoke-verified in action (the one smoke run: machine saturated, booted without rewind errors).
 
+- **T2-N04 Hand of God** (feature `src/features/god-hand/`, name 'godhand', ids ['T2-N04'], slot postVehicle +
+  'godhandcam' postCamera order −3; `ctx.features.godhand: GodHandApi`; Playable `god.hand`, mode 'godhand').
+  `GodHand.ts` (system: raw mouse / touch on the canvas in CAPTURE + stopImmediatePropagation while the mode is
+  godhand, raw pad RB / LB / triggers via `slowmo/pad.ts`, the moves, grip PD spring, throw ring buffer, thrown-impact
+  tracking, director follow via a proxy Object3D, commands' helpers), `Hand.ts` (kinematic body, palm cuboid + 15
+  capsules resized in place, contacts off while holding), `HandMesh.ts` (ONE InstancedMesh for both hands × 17 capsules
+  incl. the forearm fading up to the clouds, beam cone + cloud-hole disc merged, ground marker = 3 draws),
+  `Poses.ts` (7 poses, blend, unit skeleton; mirror −1 = the clap's left hand), `Cam.ts` (high / low / orbit written
+  into engine.camera, rig `yield('godhand')`; C is detected like the heli: rig mode left 'chase' → cycle ours +
+  `setMode('chase')`), `Sound.ts`, `index.ts` (command `hand …` alias godhand, god items World → God powers, Codex).
+  Endpoint fragment `public/endpoint/features/T2-N04.md`. Not smoke-tested (build-don't-test).
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -836,6 +847,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - `heroAction {kind:'blink', from}` makes H08 draw HERO afterimages from `from` to `position`: other blinkers (clones)
   emit it WITHOUT `from` (audio only).
 
+- T2-N04 bindings: Mouse0 / Mouse2 and pad FIRE / ALT are weapons' ('all' modes, a registered clash = boot error even
+  with `when`), so the hand reads them raw; Comma is Time loops' (turn = V / B). Claiming pad UP / DOWN in a mode makes
+  `input.state.up` keyboard-only (Space = clap edge) while the raw triggers stay analog.
 ## Decisions
 - K = on/off from any state; Shift+K (pad: LT held) = freeze ⇄ crawl. Speed changes persist (`ctx.save.feature('slowmo')`).
 - Auto dips also on today's events: `planeImpact` crash outcomes, `planeExplosion` total (600 m) / nuke (2.5 km).
@@ -882,6 +896,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **N04 left**: crown "twist off" of D03 buildings (top 15 % as a held piece) not done: a press / impact goes through
+  D01 instead; the clap's caught things are stopped + D01-crushed, not visually balled; no cloud-layer decal (the beam's
+  top disc stands in); grab of a moving traffic car relies on `traffic.wake`.
 - **N05 left**: owners' `rewindable` (T6 car damage / fleet, T7 planes: a plane that broke up after the cursor is NOT rebuilt
   yet, T8 hero / foot: only `place()`d on release) and D04 `craters.remove(id)` (asked); the bodies are written
   directly (no kinematic switch: no step runs while scrubbing); objects copying their body pose only in postStep don't
