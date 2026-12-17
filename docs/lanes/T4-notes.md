@@ -825,6 +825,53 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     wave, curtain, puddle, lamp pools), the LOD / squash at 30–40 km, the BatchedMesh colour data path, S02 on the
     table top (a plane parked on the placemat), the scan's first-arrival cost.
 
+- **B22 Voxel lands** — def `src/terrain/biomes/defs/b22-voxel.ts` (ring 4, 90°; terraced block hills from a
+  coordinates-only `land()` + `terraces(h, 12, 1)`, Pixel Tower pads, Stair Mountains via `stairHeight`; shade gives
+  TOP colours for ny ≥ 0.5 and WALL colours (soil / stone) for ny < 0.5 (the mesher asks with 0.25); rivers 0, lakes
+  1.6, seas 0.5; W04 giants `voxelIsle` (float 260–340) + `voxelTree` registered in the def, both `late: true`; sky
+  `pixelSky: 1` + `starSquare: 1`; road data `{ id: 'voxel', … }` for R02), pure grid kit `src/terrain/gen/voxel.ts`
+  (NO imports: VOX_COL 4, walls at ABSOLUTE 4k − 1, tops at 4n + 0.5, `voxQuant / voxCol / voxCentre / voxBlend /
+  terraces / voxHash`, lattices `stairSite / stairHeight / stairsInRect` (salts 7400+), `towerSite / towersInRect /
+  nearTower` (7500+)).
+  - T4 hooks in T3 files: `gen/height.ts` (sampleTerrain: a uniform voxel gen rect samples each point at its column
+    centre and quantises; elsewhere voxel weight > 0.4 → `voxelHeight` resamples the column centre (`voxBusy` guards
+    the recursion) and blends `voxBlend(w)`; `lakeAtCell` snaps voxel lake levels to 4 m multiples; exported
+    `genRectBiome()`), `gen/tile.ts` (a uniform-voxel near tile → `gen/voxelTile.ts`), `material.ts` (ground style 3 =
+    4 m block seams / tone / top bevels from ABSOLUTE positions), env `skyTypes.ts` (`pixelSky`), `skyOverride.ts`
+    (copied + summed into `SKY_UNIFORMS.uPixelSky`), `shaders.ts`, `Sky.ts` (8 flat bands, square sun, square moon),
+    `Clouds.ts` (box geometry swapped in while uPixelSky > 0.5, puffs snapped to a 40 m grid, flat normals). E03
+    `BoltPool.displace` makes stepped 6 m staircase bolts while uPixelSky > 0.5 (own code).
+  - **Mesher** `src/terrain/gen/voxelTile.ts`: columns 4 m (L0) / 8 m (L1) / 16 m (L2), `CONFIG.terrain.voxelMaxLevel`
+    (2; the live module sets 1 on low at create / qualityChanged: workers only read it at init). TileManager's
+    BatchedMesh slot is FIXED (smooth grid: 1,221 verts / 6,912 indices): tops are greedy-merged (equal height,
+    colour within 7), walls merged along runs; over budget → retried with 2× columns, then null (smooth mesher). Tile
+    edges cut columns in two (both tiles sample the same column centre: no crack), skirts on all 4 edges.
+  - Live `src/features/biome-voxel/` (feature `voxel` = `ctx.features.voxel`, fx slot order 6, ids ['B22'], config
+    `CONFIG.features.voxel` = `VC`): `cubes.ts` CubeSystem (ONE InstancedMesh of a 44-tri chamfered cube, flying
+    slots [0, 224) then persistent [224, 224 + 2,192): cap 2,000 / low 600, oldest out = its column's TOP cube;
+    ≤ 48 / low 20 Rapier boxes for blasts within 170 m of the camera, rest analytic with wall bounce; 4 m cubes
+    stack on a per-column Map (ABSOLUTE keys) and slump to a neighbour lower by ≥ 4 m; pile cells 16 m → Rapier
+    heightfield 4×4 through the column tops (≤ 40 within 380 m); rain anchors ≤ 64 reused within 230 m;
+    `floorAt` = ground or pile top), `towers.ts` PixelTowers (chunks of 16 m = 4×4×4 cubes, `towerLayout`, ONE
+    InstancedMesh + seam shader `voxel-chunk-v1` with night windows; D01 per tower within 2 km (part per chunk,
+    hp 170 / base 260, bullets × 0.15); cuboid colliders within 1.3 km; D01 callbacks only QUEUE; support wave =
+    chunks with no alive chunk overlapping below fall 0.12 s per round; falls are analytic, shatter on landing into
+    14 cubes + D01 crush; broken set per tower key until `damage.restored` without `near`; slow-mo for the big one),
+    `ripple.ts` BlockRipples (square shockwave rings of 4 m blocks, blasts ≥ 10 m in voxel land), `pops.ts`
+    BlockPops (`scatterIntercept` on voxel.tree / tallTree / stone / house / tower / well → real cubes),
+    `sound.ts` (pentatonic plucks + clack per landing ≤ 14/s, rain sparkle, tower groan).
+  - Blast rule: any `blast` with style 'voxel' (the biome's explosionStyle, blast.voxel anywhere, cuberain) throws
+    min(80, 3R) cubes; R ≥ 25 rains onto anchors; 6 ≤ R < 57 in voxel land cuts a W06 crater (token bucket 4, +1 / 3 s;
+    D04 cuts ≥ 57 itself). Settled cubes within 0.6 R fly again (whole columns, top first).
+  - Commands `cuberain [r] [here|ahead N|at X Z|pile]` (alias cubeblast), `cubes [status|clear|go]`, `tower [go [big]
+    [air|car|hero] | fall | status]` (alias pixeltower), `voxel [status|go|stair [top|car]|lake]` (alias voxels);
+    places voxel.stair-mountain / cube-lake / pixel-tower; target words pile / stair / pixel tower (tower / castle
+    only near the voxel lands); aim provider = 55 % of a tower's height; god items Chaos → Voxel lands; Codex B22;
+    fragment B22.md; agent state key `voxel`; events `voxel.cubes`, `bigMoment` kinds voxel.rain / voxel.tower.
+  - Unverified in a browser (user rule, no smoke run): every new shader (ground voxel seams, chunk seams + windows,
+    banded sky / square sun / moon, cube clouds), the mesher budget fallback rate, pile drivability (45° max between
+    column centres), the tower support wave, cube rain arcs.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -881,6 +928,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- B22 follow-ups: R02 (T5) should render the def's `road: { id: 'voxel' … }` (slab roads, white pixel dashes, cube
+  posts); F11 / F14: bed softWind, birds 0.4, night crickets, music 'pixel-meadow' (data only); C05 voxel look hint
+  not set (no field for it); the cube bridge over a lake is NOT built; far Pixel Towers beyond 8.5 km are not drawn
+  (W05's voxelTower landmarks carry the far silhouettes; a W04 `registerFarModel` would stop the pop-in);
+  `voxelMaxLevel` changes after boot don't reach the workers (needs a WorkerPool config resend);
+  `scripts/scenarios/b22.mjs` skipped (user rule).
 
 - B21 follow-ups: R01 roads around the legs / floor groups (ASKED T5: roomSetsInRect obstacles); W05's table
   candidates (stele / invertedPyramid in T3's BIOME_LANDMARKS) still place there (our clock / teapot / tower are

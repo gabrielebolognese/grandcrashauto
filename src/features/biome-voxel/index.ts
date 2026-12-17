@@ -19,6 +19,7 @@ import { STAIR, stairsInRect, type StairSite, type TowerSite } from '../../terra
 import { VC } from './config';
 import { CUBE_PAL, CubeSystem } from './cubes';
 import { VoxelSound } from './sound';
+import { BlockPops } from './pops';
 import { BlockRipples } from './ripple';
 import { PixelTowers } from './towers';
 
@@ -45,6 +46,7 @@ export class VoxelSystem implements FeatureSystem {
   readonly sound: VoxelSound;
   readonly towers: PixelTowers;
   readonly ripples: BlockRipples;
+  readonly pops: BlockPops;
   /** Voxel lands within 9 km (checked every second). */
   near = false;
   private nearT = 0;
@@ -59,6 +61,7 @@ export class VoxelSystem implements FeatureSystem {
     this.sound = new VoxelSound(ctx);
     this.towers = new PixelTowers(ctx, this.cubes, this.sound);
     this.ripples = new BlockRipples(ctx, this.cubes);
+    this.pops = new BlockPops(ctx, this.cubes, this.sound);
     this.applyLevel();
   }
 
@@ -71,6 +74,7 @@ export class VoxelSystem implements FeatureSystem {
   init(): void {
     const ctx = this.ctx;
     ctx.engine.scene.add(this.cubes.mesh, this.towers.mesh, this.ripples.mesh);
+    this.pops.hook();
     this.cubes.onLand = (x, y, z, s, sp) => {
       const cam = ctx.engine.camera.position;
       const d = Math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z));
@@ -86,6 +90,7 @@ export class VoxelSystem implements FeatureSystem {
       ev.on('physicsBudget.cleanup', () => {
         this.cubes.clear();
         this.ripples.clear();
+        this.pops.clear();
       }),
       ev.on('damage.restored', (e) => {
         if (!e.near) this.towers.restore();
@@ -156,10 +161,12 @@ export class VoxelSystem implements FeatureSystem {
       } catch {
         this.near = false;
       }
+      this.pops.hook();
     }
     this.cubes.update(dt);
     this.towers.update(dt, this.near);
     this.ripples.update(dt);
+    this.pops.update();
   }
 
   /** A cube rain (a voxel blast of radius r) at a LOCAL point. */
@@ -193,6 +200,7 @@ export class VoxelSystem implements FeatureSystem {
       chunksFalling: this.towers.stats.falling,
       towersFelled: this.towers.stats.felled,
       ripples: this.ripples.stats.ripples,
+      popped: this.pops.stats.popped,
       meshLevel: (CONFIG.terrain as unknown as { voxelMaxLevel?: number }).voxelMaxLevel ?? 2,
     };
   }

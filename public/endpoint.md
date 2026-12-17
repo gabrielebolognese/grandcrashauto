@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 783 · 2026-12-17
+Endpoint version: 784 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1501,7 +1501,9 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
   (one in ~2 cells of 14 km). Snow on the upper tiers.
 - **Scatter:** block trees 6–20 m (trunk column + cubic crowns), tall three-crown trees, cube bushes, pink and yellow
   cube flowers (1 m), stone blocks, lone block houses; cube villages (flat-roofed block houses round a well, a lilac
-  tower, posts). Everything POPS into tumbling cubes when rammed, shot or blasted (explosion style `voxel`).
+  tower, posts). Everything POPS into tumbling cubes when rammed, shot or blasted (explosion style `voxel`): block
+  trees, stones, houses, towers and wells burst into REAL cubes of their own colours (trunk, crown, walls, roof) that
+  settle and stack like the blast cubes; bushes and flowers burst into chips.
 - **Giants (W04):** floating cube islands 260–340 m up (grass top, block trees, a little house, a waterfall column) and
   150 m cube trees; both shatter.
 - **Square sky (the pixel sky, while the Voxel lands dominate the view):** the sun and the moon are SQUARES, the
@@ -10464,6 +10466,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v784 · 2026-12-17:** In the Voxel lands, block trees, stones and houses now burst into real cubes of their own colours that tumble and pile up with the rest. Try: biome go voxel car, then ram a block tree or cuberain 20 into a grove.
 
 - **v783 · 2026-12-17:** As Kestrel (become hero) the top-right card now shows his speed and a ki gauge that grows with each form and fills live while the Nova Beam (hold right mouse / CHARGE) or Sky Orb charges.
 
