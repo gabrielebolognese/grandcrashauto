@@ -104,6 +104,7 @@ export class Strider extends Giant {
   private people: CharacterHandle[] = [];
   private groanT = 5;
   private poseSkip = 0;
+  private pourI = -1;
   readonly beam: LanternBeam;
   private readonly lantern = new THREE.Vector3();
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(0, 200, 0), 300);
@@ -346,6 +347,7 @@ export class Strider extends Giant {
         break;
       }
     }
+    this.pourStep();
     if (this.mode !== 'drink') this.crouch = Math.max(0, this.crouch - dt * 0.2);
     this.drinkCd -= dt;
     // speed eases in / out
@@ -694,42 +696,45 @@ export class Strider extends Giant {
     }
   }
 
-  /** The whole village pours off the shell: houses as D01 debris, people as C03 ragdolls, trees tumble. */
+  /** The whole village pours off the shell: houses as D01 debris, people as C03 ragdolls, trees tumble (spread over
+   *  ~12 fixed steps so the topple never makes a long task). */
   private pourVillage(): void {
     this.villageOn = false;
-    const ctx = this.ctx;
-    const D = ctx.damage;
-    if (this.dist > 4000) {
-      this.dropPeople();
-      return;
-    }
-    const vx = this.fallWX * 18, vz = this.fallWZ * 18;
-    if (D) {
-      for (const h of HOUSES) {
-        this.villageMatrix(h[0], h[1], h[2], _m);
-        _m.decompose(_v, _q, _w);
-        _v.set(0, 2.5, 0).applyMatrix4(_m);
-        D.debris.spawn({
-          position: _v.clone(), quaternion: _q.clone(), half: new THREE.Vector3(h[3] / 2, 2.5, h[4] / 2), shape: 'box', look: 'brick', color: h[5],
-          velocity: new THREE.Vector3(vx, -4, vz), angular: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(1.5),
-          mass: 6000, life: 90, settle: 'rubble',
-        });
-        _v.set(0, 7, 0).applyMatrix4(_m);
-        D.debris.burst(_v, { count: 5, size: 1.4, look: 'brick', color: 0xd8674f, velocity: _w.set(vx, 0, vz), speed: 8 });
-      }
-      for (let i = 0; i < 8; i++) {
-        this.villageMatrix(((i * 37) % 60) - 30, ((i * 53) % 120) - 60, 0, _m);
-        _v.set(0, 6, 0).applyMatrix4(_m);
-        D.debris.spawn({ position: _v.clone(), half: new THREE.Vector3(1.2, 6, 1.2), shape: 'cylinder', look: 'foliage', color: 0x4f9a5a, velocity: new THREE.Vector3(vx, -2, vz), angular: new THREE.Vector3(1, 0, 0.6), mass: 800, life: 60, settle: 'fade' });
-      }
-    }
-    this.dropPeople();
+    this.pourI = this.dist > 4000 || !this.ctx.damage ? 16 : 0;
     this.groan(1);
   }
 
-  private dropPeople(): void {
+  private pourStep(): void {
+    if (this.pourI < 0) return;
+    const i = this.pourI++;
+    const D = this.ctx.damage;
+    const vx = this.fallWX * 18, vz = this.fallWZ * 18;
+    if (i < 8 && D) {
+      const h = HOUSES[i];
+      this.villageMatrix(h[0], h[1], h[2], _m);
+      _m.decompose(_v, _q, _w);
+      _v.set(0, 2.5, 0).applyMatrix4(_m);
+      D.debris.spawn({
+        position: _v.clone(), quaternion: _q.clone(), half: new THREE.Vector3(h[3] / 2, 2.5, h[4] / 2), shape: 'box', look: 'brick', color: h[5],
+        velocity: new THREE.Vector3(vx, -4, vz), angular: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(1.5),
+        mass: 6000, life: 90, settle: 'rubble',
+      });
+      _v.set(0, 7, 0).applyMatrix4(_m);
+      D.debris.burst(_v, { count: 5, size: 1.4, look: 'brick', color: 0xd8674f, velocity: _w.set(vx, 0, vz), speed: 8 });
+      return;
+    }
+    if (i < 16 && D) {
+      const k = i - 8;
+      this.villageMatrix(((k * 37) % 60) - 30, ((k * 53) % 120) - 60, 0, _m);
+      _v.set(0, 6, 0).applyMatrix4(_m);
+      D.debris.spawn({ position: _v.clone(), half: new THREE.Vector3(1.2, 6, 1.2), shape: 'cylinder', look: 'foliage', color: 0x4f9a5a, velocity: new THREE.Vector3(vx, -2, vz), angular: new THREE.Vector3(1, 0, 0.6), mass: 800, life: 60, settle: 'fade' });
+      return;
+    }
+    if (i < 16) return;
+    // people: 4 per step
     const R = this.ctx.ragdolls;
-    for (const p of this.people) {
+    for (let n = 0; n < 4 && this.people.length; n++) {
+      const p = this.people.pop()!;
       if (R && p.visible && this.dist < 3000) {
         R.launch({
           look: p.appearance, from: { matrix: p.matrix },
@@ -739,7 +744,7 @@ export class Strider extends Giant {
       }
       p.dispose();
     }
-    this.people.length = 0;
+    if (!this.people.length) this.pourI = -1;
   }
 
   private restoreVillage(): void {
@@ -753,6 +758,14 @@ export class Strider extends Giant {
 
   private updatePeople(): void {
     const chars = this.ctx.characters;
+    if (this.pourI >= 0) {
+      // pouring off: the remaining villagers ride the tilting shell until their turn to fall
+      for (let i = 0; i < this.people.length; i++) {
+        const [x, z] = PEOPLE[i];
+        this.people[i].setMatrix(this.villageMatrix(x, z, (i * 2.39) % (Math.PI * 2), _m));
+      }
+      return;
+    }
     const want = !!chars && this.villageOn && this.ctx.quality.level !== 'low' && this.dist < CREATURES.strider.villageIn;
     if (!want) {
       if (this.people.length && (!this.villageOn || this.dist > CREATURES.strider.villageIn * 1.2 || !chars)) {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 708 · 2026-12-17
+Endpoint version: 709 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9443,6 +9443,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v709 · 2026-12-17:** When a Strider topples, its village now pours off house by house and villager by villager (no hitch). Try `giant spawn walker ahead 1500; wait 12; giant topple`.
 
 - **v708 · 2026-12-17:** Health fix: 'land' was claimed twice, so trap landings on the carriers ('land carrier …' and its god-menu buttons) did nothing. They work again ('landcarrier' too), 'land sandbar' still lands on an island, and old 'board play / auto' lines are handed to the Storyboard.
 

@@ -833,6 +833,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     novaRelease / bigBoom + bigHit).
   - H09's H10-lite `Rival.stepClash` returns early when `ctx.features.heroStruggle` exists (fallback only).
 
+- **C06 giant creatures** (2026-12-17, task C06). `src/features/creatures/` (feature 'creatures', slot postVehicle,
+  `ctx.features.creatures` = CreaturesApi). NOT `src/features/giants/` (that is T3's W04 horizon giants: it owns the
+  `giant` / `giants` commands and `features.giants`). Our command is `creature` (alias `creatures`); T3's `giantCmd`
+  has a marked T8 hook that routes spawn / walk / breach / beam / stagger / list / clear and `topple <creature word |
+  c<id> | dir>` (or bare `topple` while a creature is within 20 km) to us. State key `features.creatures`.
+  - `Giant.ts` base: stagger (flinch > 10 in 2 s, stumble 40, topple 100, provoked = 3 hits in 20 s), kinematic
+    capsules per bone (built < 2.6 km, tagged building/rock, data.creature = id, contact-force events), one D01
+    destructible kind 'creature' hp ∞ (hits count only if the blast reaches a capsule; source table in `onDamage`).
+    `planeImpact` within 35 m of a capsule → 40–100 by log10(energy). Contacts → ≤ 8.
+  - `geo.ts`: PartBuilder (non-indexed parts + color/skinIndex/skinWeight/aGlow, merged) → Strider (19 rigid bones,
+    hi ~6k / lo ~600 tris), sky whale (8-bone spine, blended weights), sea whale (rigid, instanced).
+  - `material.ts`: ONE MeshStandardMaterial (vertex colours, flat) + `aGlow` emissive × uCrGlow (night ↑); beam mats.
+  - `Strider.ts`: flat skeleton (bone.matrix written in ROOT space, root = T(px,0,pz)·Ry(yaw), noOriginShift; shift()
+    moves everything), 2-bone leg IK, diagonal gait (pairT timers), steer probes water/city, drinks at lakes, topple =
+    matrix about a ground pivot past the feet (theta), village bone (scale 0 when poured), pour queue (`pourStep`,
+    ~12 steps), villagers = C01 CharacterPool handles (< 1.4 km, not on low) → C03 ragdolls on the pour.
+  - `SkyWhale.ts` (ellipse loop, fall glide → lie 60 s → rise), `SeaPod.ts` (InstancedMesh per pod, whales = "bones"
+    for the capsules), `Beam.ts` (LanternBeam = H10 BeamCaster 'giant:<id>', D01 beam capsule ticks), `system.ts`
+    (spawner cells ABSOLUTE, places, commands, target / aim providers: `target strider` aims at the front-left shin).
+  - Audio (Audio.ts block "C06 creatures"): step → subRumble + structImpact, groan → structCrack('wood'), whale blow →
+    steamHiss. Topple emits W04's `giantFall` / `giantImpact` (Director + F11 creaks react for free).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -840,6 +862,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- C06 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `creatures.*` (strider.hip / upper /
+  lower if the legs over-stretch on slopes, step.shake if footfalls shake too hard, topple.tilt if it sinks into the
+  ground, glow / glowNight). Not done: B15 floating isles are a stub biome (sky whales loop over the 'isles' biome
+  region instead of real isle clusters), W04 far squash is not applied to creatures (fine to 25 km), the hero cannot
+  ride / grab them, `scripts/scenarios/c06.mjs` (build rule). Spec deviation: state key `features.creatures` (T3 owns
+  `features.giants`). If the Strider's knees bend the wrong way, flip `_pole` z in Strider.pose.
 - H10 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `heroStruggle.*`. **Deviation**: `push`
   0.003 (spec 0.012 resolved 11 vs 8 taps in 1.3 s, so overflow never showed; now ~5 s). If locks never happen in
   play, raise `lockPad` / `lockExtra` (his beam wanders ±7 m); if `hero clash` waits forever, he never reached his beam
