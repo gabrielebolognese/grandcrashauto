@@ -244,7 +244,7 @@ registerAgentCommand(
       `🪞 salt-flat weight around you ${w.toFixed(2)}${w > 0 ? '' : ' (biome go saltflats: ring 2, due east)'} · mirror level here ${lv.toFixed(2)} m`,
       s ? `Speed Strip ${km(distToStrip(s, p.x, p.z))} ${compass(s.cx - p.x, s.cz - p.z)} · runs ${headingOf(s.ux, s.uz)}° · ${st?.strip?.id === s.id ? 'built' : 'not built yet'}` : 'no Speed Strip within 60 km (speedstrip go finds the nearest)',
       `strip best ${st?.best ? clock(st.best) : '—'} · top speed ${st?.topKmh ?? 0} km/h`,
-      'commands: speedstrip go [car|<playable>] · speedstrip info · biome go saltflats',
+      'commands: speedstrip go [car|<playable>] · speedstrip info · joust [tanker|bus|jumbo] · biome go saltflats',
     ].join('\n');
   },
   'saltflats · the B11 status: salt-flat weight around you, the mirror plane level, the nearest Speed Strip, your best 20 km and top speed',
@@ -252,7 +252,7 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
-  'speedstrip', // T1 hook (HEALTH-1065-b): 'strip' is T5-N04 Jackpot Strip's command (duplicate = boot error)
+  'speedstrip',
   (args, _raw, ctx) => {
     const S = sys;
     if (!S || !S.strip) return 'error: the salt flats module is not running';
@@ -280,7 +280,7 @@ registerAgentCommand(
     }
     return 'usage: speedstrip [go [car|<playable>]|info]';
   },
-  'speedstrip [go [car|<playable>]|info] · the B11 Speed Strip on the mirror salt flats: go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: speedstrip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best',
+  'speedstrip [go [car|<playable>]|info] · the B11 Speed Strip on the mirror salt flats (`strip` is the Jackpot Strip): go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: speedstrip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best',
   { feature: NAME, aliases: ['saltstrip'] },
 );
 
@@ -393,7 +393,7 @@ registerTargetProvider((words) => {
   const S = sys;
   if (!S) return null;
   const w0 = words[0] ?? '';
-  if (w0 === 'strip' || w0 === 'speedstrip' || (w0 === 'speed' && words[1] === 'strip')) {
+  if (w0 === 'speedstrip' || (w0 === 'speed' && words[1] === 'strip')) {
     const s = S.pickStrip();
     if (!s) return null;
     const u = gateU(10);

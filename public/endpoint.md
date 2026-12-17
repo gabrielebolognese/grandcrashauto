@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1091 · 2026-12-17
+Endpoint version: 1092 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1364,7 +1364,7 @@ Commands:
   unless you're driving one or you name a playable: `speedstrip go truck.semi`). `speedstrip info` — where it is, the run, best.
 - `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
   strip, your best 20 km and top speed.
-- Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target word: `strip` (km 10).
+- Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target words: `speedstrip` / `speed strip` (km 10).
 - God → World → Salt flats: Speed Strip start gate · Joust: fuel tanker / school bus / jumbo · Mirror salt flats.
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
@@ -14226,6 +14226,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1092 · 2026-12-17:** B11: the Speed Strip target words are speedstrip / speed strip (strip stays the Jackpot Strip's), joust messages point to speedstrip go. Try: speedstrip go; turbo on; gas; joust tanker.
 
 - **v1091 · 2026-12-17:** Health: the seabed wreck garden and idle torpedo pools no longer cost draw calls from across the map (-8 draw calls at spawn, phone back under budget). The salt flats' Speed Strip command is now speedstrip (strip = Jackpot Strip; the duplicate showed a boot error). Try: speedstrip go; turbo on; gas.
 
