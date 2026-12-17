@@ -22,6 +22,8 @@ export const WATER_CFG = defineFeatureConfig('water', {
   sprayDepth: 3, // m: shallower → spray wall
   scanEvery: 2, // frames
   scanMax: 40, // fast bodies checked per scan
+  scanRange: 1500, // m from the camera: farther entries are skipped (unseen; cold far-region water queries)
+  fxRange: 5000, // m from the camera: blasts farther away ring no light / burst no dam (ASK-T1-mxrh7snv)
   // dam-burst river (explosion radius ≥ surgeRadius on a river)
   surgeRadius: 40,
   surgeAmp: 1.5, // m

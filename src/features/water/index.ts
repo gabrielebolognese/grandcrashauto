@@ -15,7 +15,7 @@ import { newWaterInfo, shippingInRect, shippingInRectSteps, waterBodiesNear, typ
 import { lakesInRectSteps } from '../../terrain/gen/height';
 import { lazyPlaces } from '../structures/lazyPlaces';
 import { WATER_CFG } from './config';
-import { lakeShore, pickLake, riverShore, riverShoreSteps, seaShore, type ShorePose } from './shore';
+import { lakeShore, lakeShoreSteps, pickLake, riverShore, riverShoreSteps, seaShore, type ShorePose } from './shore';
 import { WaterSystem } from './WaterSystem';
 import '../../terrain/api';
 import '../../world/env/api';
@@ -185,26 +185,29 @@ registerAgentCommand('shore', shoreCmd, 'shore sea|lake|river [speed N=25] · ca
  * lazyPlaces): it answers its last list at once and re-searches in ctx.tasks slices after the arrival settled,
  * yielding per lake-cell row, per lake shore, per river scan row and per 8 km sea cell.
  */
-function* waterPlaceSteps(_ctx: GameContext, ax: number, az: number): Generator<void, PlaceDef[], void> {
+function* waterPlaceSteps(ctx: GameContext, ax: number, az: number): Generator<void, PlaceDef[], void> {
   const out: PlaceDef[] = [];
+  // ASK-T1-mxrh7snv (Z09-r): each part is a perf span, so a hitch record names it (`perf hitches`: water.<part>)
+  const perf = ctx.perf;
   try {
-    const all = yield* lakesInRectSteps(ax - 18000, az - 18000, ax + 18000, az + 18000);
+    const all = yield* spanned(perf, perf.id('water.lakes'), lakesInRectSteps(ax - 18000, az - 18000, ax + 18000, az + 18000));
     const lakes = all
       .map((L) => ({ L, d: len2(L.x - ax, L.z - az) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, 5);
+    const shoreId = perf.id('water.lakeShore');
     for (const { L } of lakes) {
       yield;
-      const s = lakeShore(L);
+      const s = yield* spanned(perf, shoreId, lakeShoreSteps(L));
       if (!s) continue;
       out.push({ id: s.id, name: s.name, icon: '🏞️', category: 'site', feature: NAME, ax: s.x, az: s.z, blurb: `lake at ${fmtLevel(L.level)} · ~${Math.round(L.R * 2)} m across · on its bank`, arrive: { heading: s.heading } });
     }
     yield;
-    const r = yield* riverShoreSteps(ax, az);
+    const r = yield* spanned(perf, perf.id('water.river'), riverShoreSteps(ax, az));
     if (r) out.push({ id: 'river.near', name: 'Nearest river', icon: '🏞️', category: 'site', feature: NAME, ax: r.x, az: r.z, blurb: 'on the bank, facing the water', arrive: { heading: r.heading } });
     // harbours (on the quay, facing the sea) + anchorages (the carrier spots, seen from 150 m up)
     yield;
-    const S = yield* shippingInRectSteps(ax - 16000, az - 16000, ax + 16000, az + 16000);
+    const S = yield* spanned(perf, perf.id('water.shipping'), shippingInRectSteps(ax - 16000, az - 16000, ax + 16000, az + 16000));
     const hbs = S.harbours.slice().sort((a, b) => len2(a.ax - ax, a.az - az) - len2(b.ax - ax, b.az - az)); // O02-b: island quays mixed in
     for (const H of hbs.slice(0, 4)) {
       out.push({ id: H.id, name: H.name, icon: '⚓', category: 'site', feature: NAME, ax: H.ax - H.nx * 25, az: H.az - H.nz * 25, yaw: H.yaw, blurb: `harbour · ${H.berths.length} berths, ${H.depth} m deep at the quay`, arrive: { heading: headingOf(H.nx, H.nz) } });
@@ -216,6 +219,21 @@ function* waterPlaceSteps(_ctx: GameContext, ax: number, az: number): Generator<
     /* generation not ready */
   }
   return out;
+}
+
+/** Drive a step generator, timing every step as the perf span `id` (inclusive; begin/end are no-ops while off). */
+function* spanned<T>(perf: GameContext['perf'], id: number, g: Generator<void, T, void>): Generator<void, T, void> {
+  for (;;) {
+    perf.begin(id);
+    let r: IteratorResult<void, T>;
+    try {
+      r = g.next();
+    } finally {
+      perf.end(id);
+    }
+    if (r.done) return r.value;
+    yield;
+  }
 }
 
 registerPlace(lazyPlaces({ feature: NAME, reuse: 3000, steps: waterPlaceSteps }));

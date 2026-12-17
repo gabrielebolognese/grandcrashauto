@@ -1234,6 +1234,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Not measured in game (build-don't-test): T1's teleport-timing re-checks. Gotcha: a quick pure-gen bench can be built
   with vite's `build({ build: { ssr: entry } , ssr: { noExternal: true } })` (handles import.meta.glob) and run in node.
 
+- ASK-T1-mxrh7snv (Z09-r: 'water' 330–660 ms frames after far hops): the water place search was already lazy
+  (lazyPlaces, ctx.tasks steps), but its probes paid the W05 landmark pads: `lakeShore` (16 bearings × waterInfoAbs +
+  baseHeight) and the shore `drop` figures now run under `NO_PADS` (`lakeShoreSteps` yields per bearing; `coarseHeight`
+  in shore.ts). Perf spans: `water.lakes / lakeShore / river / shipping` (place search, via `spanned()` in index.ts)
+  and `water.car / sweep / scan / fx` (WaterSystem). The entry scan skips bodies > `scanRange` 1500 m from the camera
+  (debris left at the old spot after a far hop = cold-region exact waterInfo), light rings / dam bursts skip blasts
+  > `fxRange` 5 km. Not measured (build-don't-test): if T1's next run still names water, the span says which part.
+
 - ASK-T4-mxr9q462 (E09 moonfall tides): `env.setWaterRise?(x, z, radius, height, slot?)` (LOCAL, ≤ 30 m, own 2 slots
   `uRise[2]` in Ocean.ts, never evicts tsunami dips; seas only: the main grid gets `noRise` while a lake is shown, the
   far-sea material always gets `rise`). Smoothstep disc. GOTCHA: the near-field seabed bake clamps land at DEPTH_MIN

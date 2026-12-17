@@ -1,6 +1,6 @@
 import { CONFIG } from '../../config';
 import { seasNear } from '../../terrain/gen/geo';
-import { baseHeight, type Lake, lakesInRect, lakeWobble } from '../../terrain/gen/height';
+import { baseHeight, type Lake, lakesInRect, lakeWobble, NO_PADS } from '../../terrain/gen/height';
 import { noiseFor } from '../../terrain/gen/noise';
 import { riverNear, riverNearSteps } from '../../terrain/gen/river';
 import { lakeName, newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
@@ -34,16 +34,42 @@ const headingOf = (dx: number, dz: number) => ((((Math.atan2(dx, -dz) * 180) / M
 const lakeShores = new Map<number, ShorePose | null>();
 
 /**
+ * ASK-T1-mxrh7snv (Z09-r: 'water' 330–660 ms frames after far hops): every height probe here skips the airport +
+ * W05 landmark pads (`NO_PADS`): a cold landmark-pad cell is 0.5–1.4 s on the main thread, and a launch-bank score /
+ * a "drop" figure doesn't need pad-exact heights (the teleport lands on the real ground anyway).
+ */
+function coarseHeight(ax: number, az: number): number {
+  NO_PADS.n++;
+  try {
+    return baseHeight(ax, az);
+  } finally {
+    NO_PADS.n--;
+  }
+}
+
+/**
  * The best launch bank of a lake: 16 bearings, the waterline from the lake's own wobbled radius (re = 1, two
  * fixed-point steps), the highest bank `back` m behind it wins (a steady downhill run). Cached per lake (~0.5 ms).
  */
 export function lakeShore(L: Lake, back = 70): ShorePose | null {
   const hit = lakeShores.get(L.key);
   if (hit !== undefined) return hit;
+  const g = lakeShoreSteps(L, back);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** ASK-T1-mxrh7snv: `lakeShore` as steps (yields after every bearing; pad-free probes), cached once complete. */
+export function* lakeShoreSteps(L: Lake, back = 70): Generator<void, ShorePose | null, void> {
+  const hit = lakeShores.get(L.key);
+  if (hit !== undefined) return hit;
   const n = noiseFor(CONFIG.game.seed);
   let best: ShorePose | null = null;
   let bestScore = -Infinity;
   for (let k = 0; k < 16; k++) {
+    if (k > 0) yield;
     const a = (k / 16) * Math.PI * 2;
     const dx = Math.cos(a);
     const dz = Math.sin(a);
@@ -52,9 +78,17 @@ export function lakeShore(L: Lake, back = 70): ShorePose | null {
     const s = r + 6;
     const px = L.x + dx * (s + back);
     const pz = L.z + dz * (s + back);
-    if (waterInfoAbs(px, pz, WI).kind !== 'none') continue;
-    const g = WI.ground;
-    const mid = baseHeight(L.x + dx * (s + back * 0.5), L.z + dz * (s + back * 0.5));
+    let g: number;
+    let mid: number;
+    NO_PADS.n++;
+    try {
+      // WI is shared: read its fields before the next yield
+      if (waterInfoAbs(px, pz, WI).kind !== 'none') continue;
+      g = WI.ground;
+      mid = baseHeight(L.x + dx * (s + back * 0.5), L.z + dz * (s + back * 0.5));
+    } finally {
+      NO_PADS.n--;
+    }
     const drop = g - L.level;
     // a steady downhill run to the water: high bank, no hump in between
     const hump = Math.max(0, mid - (g + L.level) / 2 - 2);
@@ -100,7 +134,7 @@ export function seaShore(ax: number, az: number, back = 60): ShorePose | null {
   const dz = Math.cos(s.shoreYaw);
   const x = s.shoreX - dx * back;
   const z = s.shoreZ - dz * back;
-  return { x, z, dx, dz, heading: headingOf(dx, dz), name: s.name, level: CONFIG.world.waterLevel, run: back + 25, drop: baseHeight(x, z), kind: 'sea', id: `sea.${s.id}` };
+  return { x, z, dx, dz, heading: headingOf(dx, dz), name: s.name, level: CONFIG.world.waterLevel, run: back + 25, drop: coarseHeight(x, z), kind: 'sea', id: `sea.${s.id}` };
 }
 
 const riverCache = new Map<string, ReturnType<typeof riverNear>>();
@@ -135,5 +169,5 @@ export function* riverShoreSteps(ax: number, az: number, back = 50): Generator<v
   const edge = I.halfWidth;
   const x = r.x + px * (edge + back);
   const z = r.z + pz * (edge + back);
-  return { x, z, dx: -px, dz: -pz, heading: headingOf(-px, -pz), name: 'River', level: I.level, run: back, drop: baseHeight(x, z) - I.level, kind: 'river', id: 'river' };
+  return { x, z, dx: -px, dz: -pz, heading: headingOf(-px, -pz), name: 'River', level: I.level, run: back, drop: coarseHeight(x, z) - I.level, kind: 'river', id: 'river' };
 }

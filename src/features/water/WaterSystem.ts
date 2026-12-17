@@ -89,6 +89,8 @@ export class WaterSystem implements FeatureSystem {
   private scanFn: (b: RAPIER.RigidBody) => void;
   private bopts: BuoyancyOpts = { float: 1, weights: undefined, info: undefined, drag: 0.9, angDrag: 1.4 };
   private doneT = 0;
+  /** ASK-T1-mxrh7snv (Z09-r): perf spans per part (`perf hitches` / `systems` name water.<part>). */
+  private span = { car: -1, sweep: -1, scan: -1, fx: -1 };
   // ── ASK-T4 E09 · `tide` command: a sea rise eased toward its target (LOCAL centre) ──
   private tide = { x: 0, z: 0, r: 0, h: 0, target: 0, rate: 0, slot: -1, dirty: false };
 
@@ -98,6 +100,11 @@ export class WaterSystem implements FeatureSystem {
   }
 
   init(): void {
+    const perf = this.ctx.perf;
+    this.span.car = perf.id('water.car');
+    this.span.sweep = perf.id('water.sweep');
+    this.span.scan = perf.id('water.scan');
+    this.span.fx = perf.id('water.fx');
     WATER_HOOK.carFloat = true;
     WATER_HOOK.flyOver = flyOver;
     this.unsubs.push(
@@ -134,6 +141,7 @@ export class WaterSystem implements FeatureSystem {
   private lightRing(p: THREE.Vector3, radius: number): void {
     // the D01 hit and the legacy event of one blast: one ring
     if (this.time - this.ringT < 0.3 && this.ringAt.distanceToSquared(p) < 30 * 30) return;
+    if (this.farFromCamera(p.x, p.z, this.cfg.fxRange)) return; // unseen, and a cold far-region water query
     const I = this.ctx.terrain?.waterInfo?.(p.x, p.z, this.wiScan);
     if (!I || I.kind === 'none' || p.y > I.level + Math.max(6, radius * 0.6)) return;
     this.ringT = this.time;
@@ -183,6 +191,7 @@ export class WaterSystem implements FeatureSystem {
     const cfg = this.cfg;
     if (radius < cfg.surgeRadius || !ctx.terrain?.waterInfo || !ctx.terrain.riverSurge) return;
     if (this.time - this.lastBurstT < 0.5 && this.lastBurst.distanceToSquared(p) < 60 * 60) return;
+    if (this.farFromCamera(p.x, p.z, this.cfg.fxRange)) return; // ASK-T1-mxrh7snv: nobody there to see it
     let I = ctx.terrain.waterInfo(p.x, p.z, this.wiScan);
     if (I.kind !== 'river') {
       // the blast reaches a river within its radius? (bombs on the bank)
@@ -218,7 +227,18 @@ export class WaterSystem implements FeatureSystem {
     if (!surges || !surges.length) return;
     this.sweepDt = dt;
     this.sweepList = surges;
+    const perf = this.ctx.perf;
+    perf.begin(this.span.sweep);
     this.ctx.physics.world.forEachRigidBody(this.sweepFn);
+    perf.end(this.span.sweep);
+  }
+
+  /** ASK-T1-mxrh7snv: farther than `range` m (horizontal) from the camera (LOCAL x, z). */
+  private farFromCamera(x: number, z: number, range: number): boolean {
+    const c = this.ctx.engine.camera.position;
+    const dx = x - c.x;
+    const dz = z - c.z;
+    return dx * dx + dz * dz > range * range;
   }
   private sweepDt = 0;
   private sweepList: readonly import('../../terrain/Rivers').RiverSurge[] = [];
@@ -287,6 +307,17 @@ export class WaterSystem implements FeatureSystem {
 
   fixedUpdate(dt: number): void {
     this.sweep(dt);
+    const perf = this.ctx.perf;
+    perf.begin(this.span.car);
+    try {
+      this.carStep(dt);
+    } finally {
+      perf.end(this.span.car);
+    }
+  }
+
+  /** The car's water timeline (fixed step). */
+  private carStep(dt: number): void {
     const ctx = this.ctx;
     const v = ctx.vehicle;
     const body = v?.chassis;
@@ -424,6 +455,8 @@ export class WaterSystem implements FeatureSystem {
 
   update(dt: number): void {
     this.time += dt;
+    const perf = this.ctx.perf;
+    perf.begin(this.span.fx);
     stepWaterRipples(dt);
     this.stepTide(dt);
     // continuous sprays (entry walls, the car's rooster tail)
@@ -443,9 +476,15 @@ export class WaterSystem implements FeatureSystem {
     }
     this.carShallowSpray();
     this.mist(dt);
+    perf.end(this.span.fx);
     if (++this.scanFrame % this.cfg.scanEvery !== 0) return;
     this.scanBudget = this.cfg.scanMax;
+    const c = this.ctx.engine.camera.position;
+    this.scanCx = c.x;
+    this.scanCz = c.z;
+    perf.begin(this.span.scan);
     this.ctx.physics.world.forEachActiveRigidBody(this.scanFn);
+    perf.end(this.span.scan);
     this.pruneT -= dt;
     if (this.pruneT <= 0) {
       this.pruneT = 2;
@@ -484,12 +523,22 @@ export class WaterSystem implements FeatureSystem {
     this.ctx.fx.spraySheet?.(_pos, s.velocity, Math.min(2, (s.speedKmh / 3.6 / 50) * (0.6 + Math.min(1.5, I.depth))));
   }
 
+  private scanCx = 0;
+  private scanCz = 0;
+
   private scanBody(b: RAPIER.RigidBody): void {
     if (this.scanBudget <= 0 || !b.isDynamic()) return;
     const lv = b.linvel(_v as RAPIER.Vector);
     const sp2 = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
     const min = this.cfg.entrySpeed;
     if (sp2 < min * min) return;
+    // ASK-T1-mxrh7snv (Z09-r): after a far hop the debris still falling at the old spot is km away, in a region with
+    // no colliders / cold caches (waterInfo there = an exact pad + corridor carve, 100s of ms): splashes nobody sees
+    const range = this.cfg.scanRange;
+    const tp = b.translation(_t as RAPIER.Vector);
+    const ddx = tp.x - this.scanCx;
+    const ddz = tp.z - this.scanCz;
+    if (ddx * ddx + ddz * ddz > range * range) return;
     if (b.numColliders() > 0) {
       const tag = this.ctx.physics.tagOf(b.collider(0).handle);
       if (tag && (tag.kind === 'plane' || tag.kind === 'wreck')) return; // Breakup splashes plane parts itself
