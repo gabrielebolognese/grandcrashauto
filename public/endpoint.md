@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1131 · 2026-12-17
+Endpoint version: 1132 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9587,6 +9587,50 @@ Filmable scene: `teleport city; skyroad preset tower; wait 4; director on; skyro
 break 1 at 0.5; bullettime on 0.3; wait 5; bullettime off`. Pave a flight: `become plane.viper; wait 2; skyroad pave
 on; wait 20; skyroad pave off; become car` (then drive your own flight path from its start).
 
+### T2-N17 · World clipboard
+
+**Copy anything. Paste it anywhere. It falls, and breaks along the scan lines.** Frame something with a glowing box
+(the tower under the crosshair = its own footprint and height, a car / plane / wreck = its bounds, ground = a 60 m
+cube; mouse wheel grows / shrinks it, up to 400 × 600 × 400 m, phones 200 × 300 × 200 m) and copy: a scanner grid
+sweeps up through the box and a hologram of exactly those triangles lifts off into the clipboard (the last 6 clips,
+with thumbnails in a tray). Buildings come with their floors and lit windows, the ground comes with a skirt of soil
+strata and a flat-cut bottom (a mountain slice is a solid block of rock with its trees on top), cars / planes / ships /
+props inside the box are copied as they stand. **Cut** also removes the original: start-city towers simply vanish
+(a hole in the skyline), other buildings collapse, cars / spawned things are despawned, the ground is scooped out into
+a caldera the size of the box.
+
+**Paste** it anywhere as ONE real heavy body (up to 40 000 t: mass from the scanned surface, the soil is solid): on the
+ground it drops half a metre, in the air it falls. It shimmers in with a vertical scan. It is pre-fractured along the
+scan grid (up to 600 pieces): when it lands hard, the cells around the contact break off as real chunks and the rest
+keeps going (a tower pancakes floor by floor, then topples across the road), with a hit-stop, dust ring, crush damage
+under it and a rubble roar by mass. Rockets, blasts, rams (a car into a pasted tower takes a bite out of it) and
+destruction next to it break it too; islands that lose their connection fall away on their own. The rubble stays.
+Rotate (15° steps), scale ×0.25 – ×8 (mass × s^2.5), upside-down, and **stamp mode**: every click pastes, hold + drag
+= a rain of copies dropped from 300 m (≤ 20 standing pastes, phones 6: the oldest breaks itself apart in place).
+
+Controls: PC **Insert** = copy at the crosshair (hold: preview box, **wheel** = size, **R** = CUT) · **Shift+Insert** =
+paste ghost (wheel = rotate, Shift+wheel = scale, Insert = flip, click = place, right-click / Esc = cancel; aim at the
+sky = it drops from 800 m) · **Ctrl+Insert** = stamp mode. Pad: **View + RB** (POWER, when the clipboard was the last
+god power): tap = copy (LT too = cut), hold 0.4 s = paste ghost (D-pad ←/→ rotate, ↑/↓ scale, RT place, B cancel).
+Phone: ☰ GOD → World → Clipboard (📋 Copy / ✂️ Cut then tap the thing, 📌 Paste then tap where, 🎯 Paste in the sky,
+🔁 Stamp, ⤢ scale, 🙃 flip) + the 📋 / 📌 button. Map: ground / place card **📌 Paste … here** (drops from 800 m),
+place card **📋 Copy this place** (an 80 m box).
+
+Commands:
+- `clip copy [ahead N|at <ax> <az>|here|<place words>] [box W H D] [cut]` (no place = the crosshair; `box` = an
+  explicit size around the point) · `clip copy box <ax> <ay> <az> <w> <h> <d>` = a recipe (ABSOLUTE centre + size),
+  scanned once you are within 700 m (bookmarks save the clipboard this way).
+- `clip paste [<n>|last] [here|ahead N|at <ax> <az>|<place words>] [alt A] [scale S] [rot DEG] [flip]` (alt = metres
+  above the ground: it falls).
+- `clip stamp <ax> <az> <bx> <bz> [n N] [alt A]` (a line of copies, one every 0.25 s) · `clip stamp on|off`.
+- `clip use <n>` · `clip list` · `clip break [all|last]` · `clip clear` (pastes; the clips stay) · `clip arm on|off`.
+- State: `gca.json().features.clipboard = { clips: [{ id, name, tris, w, h, d, cells }], active, pastes: [{ id, clip,
+  ax, ay, az, scale, mass (t), pieces, broken }], stamp, scanning, broken }`. Events `clipboard.copied`, `clipboard.pasted`.
+
+Filmable scene: `teleport city; clip copy ahead 80; wait 2; clip paste last ahead 200 alt 900 scale 2; director on;
+wait 12` (a skyscraper falls out of the sky, lands, pancakes and lies across the street). Domino street:
+`clip copy ahead 60; wait 2; clip stamp <ax> <az> <bx> <bz> n 10 alt 300` with two points 300 m apart.
+
 ### T2-N18 · War table
 
 **Command everything that moves, from above.** `wartable on` (End · pad View + B · ☰ GOD → World → War table · the
@@ -14771,6 +14815,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1132 · 2026-12-17:** Insert copies whatever is under the crosshair (R while held = cut it out of the world), Shift+Insert pastes it anywhere as a heavy pre-fractured body that falls and breaks into real chunks; Ctrl+Insert = stamp mode (hold + drag = a rain of copies). Phone: ☰ → World → Clipboard; command: clip copy ahead 80; clip paste last ahead 200 alt 900.
 
 - **v1131 · 2026-12-17:** Tab ▸ Spawn ▸ People ▸ Clash (or clash 4000 dusk): two armies bang shields, charge and meet in a line of impact; arrows, flaming catapults, a human catapult, siege towers. Drive through them; scatter 600 and both armies turn on YOU (the truce).
 
