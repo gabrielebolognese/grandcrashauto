@@ -59,10 +59,10 @@ export interface SkyPlane {
   farImp: boolean;
 }
 
-export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber' };
+export const SKY_LABEL: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo 747', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber', cargo: 'Packhorse cargo plane', seaplane: 'Gullwing seaplane', flyingboat: 'Leviathan flying boat', glider: 'Thermal glider' };
 /** Cruise altitude band (absolute y) and cruise speed (m/s) per type (P04: jets 250 m/s at 6–9 km). */
-export const SKY_ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [6000, 9000], hammerhead: [6000, 8000], wraith: [7000, 9000], bomber: [900, 3000] };
-export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 250, hammerhead: 240, wraith: 260, bomber: 200 };
+export const SKY_ALT: Record<PlaneTypeId, [number, number]> = { prop: [380, 750], bizjet: [1100, 1900], airliner: [1300, 2400], jumbo: [1500, 2600], viper: [6000, 9000], hammerhead: [6000, 8000], wraith: [7000, 9000], bomber: [900, 3000], cargo: [900, 2600], seaplane: [250, 700], flyingboat: [600, 1800], glider: [300, 1400] };
+export const SKY_SPEED: Record<PlaneTypeId, number> = { prop: 58, bizjet: 165, airliner: 150, jumbo: 160, viper: 250, hammerhead: 240, wraith: 260, bomber: 200, cargo: 150, seaplane: 58, flyingboat: 140, glider: 31 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');

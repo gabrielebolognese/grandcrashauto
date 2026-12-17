@@ -6,7 +6,7 @@ import { approach, clamp, damp, DEG, lerp, smoothstep, len3, len2 } from '../cor
 import { reportError } from '../core/debugOverlay';
 import type { FlightSnapshot, GameContext, IPlaneSystem, PlaneCameraTarget, TrailHandle } from '../game/contracts';
 import {
-  AI_PLANE_TYPES, ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
+  ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, isSpecialPlane, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
   type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece, type AutopilotCmd, type AutopilotFn,
 } from './types';
 import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
@@ -244,6 +244,9 @@ export class PlaneSystem implements IPlaneSystem {
   private speedBrake = 0;
   /** P06: bomb-bay doors shown 0 shut … 1 open (the bomber feature animates it while you fly the Stormcrow). */
   bayDoors = 0;
+  /** P07 cargo ramp: 0 shut … 1 down, animated toward rampTarget over CONFIG.planes.cargo.ramp.openS (drag while down). */
+  rampOpen = 0;
+  rampTarget = 0;
   private hookPos = 0;
   private hookTarget = 0;
   private machOver = false;
@@ -467,7 +470,7 @@ export class PlaneSystem implements IPlaneSystem {
     physics.removeBody(rec.body);
     rec.body = null;
     // P06: AI types (the bomber) are never parked: "parking" one takes it out of the scene
-    if ((AI_PLANE_TYPES as readonly string[]).includes(rec.type)) {
+    if (isSpecialPlane(rec.type)) { // P06 bomber + P07 extras
       rec.visual.root.removeFromParent();
       rec.lights = -1;
       return;
@@ -491,7 +494,7 @@ export class PlaneSystem implements IPlaneSystem {
   /** P06: the flyable record of a type; AI types (the bomber) get theirs on first use, out of the scene. */
   private recOf(type: PlaneTypeId): Parked | undefined {
     let rec = this.parked.get(type);
-    if (rec || !(AI_PLANE_TYPES as readonly string[]).includes(type)) return rec;
+    if (rec || !isSpecialPlane(type)) return rec;
     try {
       const visual = this.ctx.planeModels.create(type);
       rec = { type, visual, body: null, pos: new THREE.Vector3(), yaw: 0, occupied: false, lod: -1, lights: -1 };
@@ -540,6 +543,7 @@ export class PlaneSystem implements IPlaneSystem {
     this.speedBrake = 0;
     this.speedBrakeTimer = 0;
     this.bayDoors = 0;
+    this.rampOpen = this.rampTarget = 0;
     this.hookPos = this.hookTarget = 0;
     this.machOver = false;
     this.cookOffs.length = 0;
@@ -1442,7 +1446,7 @@ export class PlaneSystem implements IPlaneSystem {
         this.startFlight(type, 'parked');
         const name = dep.remote ? this.airportNameAt(dep.p) : null;
         if (name) this.ctx.events.emit('toast', { text: `🛫 ${this.visual?.name ?? type} · back at ${name}`, ms: 2200 });
-      } else this.startFlight(type, (AI_PLANE_TYPES as readonly string[]).includes(type) ? 'air' : 'stand'); // P06: the bomber has no stand
+      } else this.startFlight(type, isSpecialPlane(type) ? 'air' : 'stand'); // P06: the bomber has no stand
     });
   }
 
@@ -2545,6 +2549,15 @@ export class PlaneSystem implements IPlaneSystem {
       fi.extraCd += J.speedBrakeCd * this.speedBrake;
       this.hookPos = approach(this.hookPos, this.hookTarget, dt / 1.2);
     }
+    // P07 cargo ramp: opens / closes over ramp.openS and drags (+dragK × cd0) while down
+    const RP = (cfg as { ramp?: { openS: number; dragK: number } }).ramp;
+    if (RP) {
+      if (!this.crashed) this.rampOpen = approach(this.rampOpen, this.rampTarget, dt / Math.max(0.1, RP.openS));
+      fi.extraCd += cfg.cd0 * RP.dragK * this.rampOpen;
+    }
+    // P07 glider: throttle back = airbrakes (spoilers out)
+    const airbrake = (cfg as { airbrakeCd?: number }).airbrakeCd;
+    if (airbrake && !this.crashed) fi.extraCd += airbrake * (1 - this.throttle);
     // asymmetric drag: fire spread + dead (windmilling / torn-open) nacelles still on the wing
     const dl = this.dragList;
     dl.length = 0;
@@ -2919,7 +2932,7 @@ export class PlaneSystem implements IPlaneSystem {
     visual.setControls({
       aileron: c?.aileron ?? 0, elevator: c?.elevator ?? 0, rudder: c?.rudder ?? 0,
       flaps: this.flaps, gear: this.cfg?.retractable ? this.gearPos : 1, propAngle: this.propAngles,
-      speedBrake: this.speedBrake, hook: this.hookPos, bay: this.bayDoors,
+      speedBrake: this.speedBrake, hook: this.hookPos, bay: this.bayDoors, ramp: this.rampOpen,
     });
     if (this.jet && visual.setAfterburner) {
       for (const e of this.engines) visual.setAfterburner(e.info.index, e.st.status === 'ok' && !!this.body ? this.ab : 0, e.st.spool);

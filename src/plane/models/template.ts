@@ -7,6 +7,7 @@ import { buildJetNozzle, buildIntake, buildSpinePanel, buildRail, buildHook, bui
 import { loftFuselage, fuselageLines, closeTail, profileAt, fusPoint, type FusProfile } from './fuselage';
 import { buildSurface, stationAt, type WingStation, type TEPiece, type HingeInfo } from './surfaces';
 import { buildNacelle, buildPylon, buildPropeller } from './engines';
+import { buildPropNacelle, buildRamp } from './p07parts';
 import { buildGear } from './gear';
 import { buildCockpit, fan, widthAt } from './cockpit';
 import { fuselageCap, airfoilCap, stubCap } from './caps';
@@ -20,7 +21,7 @@ import { atlasRegion } from './atlas';
  * joints and break modes. Root space = design space − centre of mass.
  */
 
-export type SurfRole = 'aileron' | 'elevator' | 'rudder' | 'flap' | 'gear' | 'fan' | 'prop' | 'ruddervator' | 'speedbrake' | 'hook' | 'bay';
+export type SurfRole = 'aileron' | 'elevator' | 'rudder' | 'flap' | 'gear' | 'fan' | 'prop' | 'ruddervator' | 'speedbrake' | 'hook' | 'bay' | 'ramp';
 
 export interface SurfRec {
   id: number;
@@ -95,6 +96,9 @@ export interface PlaneTemplate {
   seat: THREE.Vector3 | null;
   hookPoint: THREE.Vector3 | null;
   hardpoints: { name: string; part: string; local: THREE.Vector3; store: string }[];
+  /** P07: float keel points (root space) + stiffness shares + sag; the cargo ramp's exit point (root space). */
+  floats: { points: THREE.Vector3[]; weight: number[]; sag: number } | null;
+  rampExit: THREE.Vector3 | null;
 }
 
 interface PB {
@@ -141,7 +145,8 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     fuselageRear: [D.cuts[4], D.cuts[3]],
     tailCone: [P.zTail, D.cuts[4]],
   };
-  const propPlane = D.engines[0].kind === 'prop';
+  // a nose-propeller plane (spinner in the nose, blur disc); P07 wing-mounted props (cargo, flying boat) are not
+  const propPlane = D.engines[0]?.kind === 'prop' && (D.engines[0] as PropDef).mount === 'nose';
   for (let l = 0; l < 3; l++) {
     const lines = fuselageLines(P, L, D.ring[l], l < 2, true);
     for (const name of FUS) {
@@ -446,22 +451,30 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     } else {
       const Pp = E as PropDef;
       const sid = allocSurf('prop', 0, Pp.front, v3(0, 0, 1), 0, 0, k);
+      const nose = Pp.mount === 'nose';
       for (let l = 0; l < 3; l++) {
         const b = pb.lod[l];
-        const spec = { spinnerR: Pp.spinnerR, spinnerLen: Pp.spinnerLen, bladeLen: Pp.bladeLen, bladeChord: Pp.bladeChord, blades: Pp.blades, spinnerColor: D.colors.nacelle, bladeColor: rgb(0x2a2c30), tipColor: rgb(0xffe39a), seg: l === 0 ? 20 : l === 1 ? 10 : 6, detail: l as 0 | 1 | 2 };
+        const spec = { spinnerR: Pp.spinnerR, spinnerLen: Pp.spinnerLen, bladeLen: Pp.bladeLen, bladeChord: Pp.bladeChord, blades: Pp.blades, spinnerColor: Pp.nacelle ? D.colors.nacelleLip ?? D.colors.nacelle : D.colors.nacelle, bladeColor: rgb(0x2a2c30), tipColor: rgb(0xffe39a), seg: l === 0 ? 20 : l === 1 ? 10 : 6, detail: l as 0 | 1 | 2 };
         b.push(new THREE.Matrix4().makeTranslation(Pp.front.x, Pp.front.y, Pp.front.z));
-        buildPropeller(b, spec, sid, false);
-        buildPropeller(b, spec, sid, true);
+        buildPropeller(b, spec, sid, false, k, nose ? VAR.blades : 0);
+        buildPropeller(b, spec, sid, true, k, nose ? VAR.blades : 0);
         b.pop();
-        if (l < 2) {
+        // P07: wing-mounted turboprops / radials sit in a nacelle behind the disc
+        if (Pp.nacelle) buildPropNacelle(b, Pp.front, Pp.nacelle.length, Pp.nacelle.r, D.colors.nacelle, D.colors.nacelleLip ?? D.colors.nacelle, l as 0 | 1 | 2);
+        if (l < 2 && nose) {
           // engine block (seen through the torn cowl) + exhaust stacks
           b.set({ color: rgb(0x55585e), mat: METAL });
-          b.box(0, -0.02, Pp.front.z - 0.62, 0.2, 0.17, 0.3);
+          b.box(Pp.front.x, -0.02, Pp.front.z - 0.62, 0.2, 0.17, 0.3);
           b.set({ color: rgb(0x6a6560), mat: METAL });
-          for (const sx of [1, -1]) b.cylinder(v3(sx * 0.16, -0.32, Pp.front.z - 0.75), v3(sx * 0.18, -0.46, Pp.front.z - 0.95), 0.03, 0.03, 6);
+          for (const sx of [1, -1]) b.cylinder(v3(Pp.front.x + sx * 0.16, -0.32, Pp.front.z - 0.75), v3(Pp.front.x + sx * 0.18, -0.46, Pp.front.z - 0.95), 0.03, 0.03, 6);
         }
       }
-      engines.push({ index: k, part: name, thrustPoint: Pp.front.clone(), exhaustPoint: v3(0, -0.46, Pp.front.z - 0.95), radius: 0.38, propeller: true });
+      const nl = Pp.nacelle;
+      engines.push({
+        index: k, part: name, thrustPoint: Pp.front.clone(),
+        exhaustPoint: nl ? v3(Pp.front.x, Pp.front.y + nl.r * 0.15, Pp.front.z - nl.length * 0.62) : v3(Pp.front.x, -0.46, Pp.front.z - 0.95),
+        radius: nl ? nl.r : 0.38, propeller: true,
+      });
     }
   });
 
@@ -548,6 +561,18 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
       for (let l = 0; l < 2; l++) hinge = buildBayDoor(part('fuselageCenter', 'fuselage').lod[l], P, D.bay, D.colors.belly, id, side, l as 0 | 1);
       if (hinge) allocSurf('bay', side, hinge.pivot, hinge.axis, 1.45);
     }
+  }
+
+  // ------------------------------------------------------------------------------------------- P07 rear ramp + custom pieces
+  if (D.ramp) {
+    const id = nextSurf;
+    let hinge: { pivot: THREE.Vector3; axis: THREE.Vector3 } | null = null;
+    for (let l = 0; l < 3; l++) hinge = buildRamp(part('tailCone', 'fuselage').lod[l], P, D.ramp, D.colors.belly, id, Math.min(l, 1) as 0 | 1);
+    if (hinge) allocSurf('ramp', 0, hinge.pivot, hinge.axis, D.ramp.max);
+  }
+  for (const c of D.custom ?? []) {
+    const pb = part(c.part, c.kind);
+    for (let l = 0; l < 3; l++) c.build(pb.lod[l], l as 0 | 1 | 2);
   }
 
   // ------------------------------------------------------------------------------------------- antennas (LOD 0)
@@ -651,9 +676,9 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
   for (const n of ['fuselageFwd', 'fuselageCenter', 'fuselageRear']) {
     const pb = parts.get(n)!;
     pb.interior = new GeoBuilder();
-    buildInterior(pb.interior, D, zr[n][0], zr[n][1], !D.jet, { seatsOut: seatsD, front: n === 'fuselageFwd', rear: n === 'fuselageRear' });
+    buildInterior(pb.interior, D, zr[n][0], zr[n][1], !D.jet && !D.noCabin, { seatsOut: seatsD, front: n === 'fuselageFwd', rear: n === 'fuselageRear' });
   }
-  const cabin = type === 'prop' || D.jet ? null : buildCabin(D, zr, com, seatsD);
+  const cabin = type === 'prop' || D.jet || D.noCabin || D.openCabin ? null : buildCabin(D, zr, com, seatsD);
 
   // ------------------------------------------------------------------------------------------- part templates
   const partList: PartTpl[] = [];
@@ -835,11 +860,13 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
       engineMount[k] = `${Jd.mount}|engine${k}`;
     } else {
       const Pp = E as PropDef;
-      const pos = v3(0, Pp.front.y, Pp.front.z - 0.32);
-      const nrm = v3(0, 0, 1);
+      const pos = Pp.nacelle ? v3(Pp.front.x, Pp.front.y + Pp.nacelle.r * 0.8, Pp.front.z - Pp.nacelle.length * 0.45) : v3(Pp.front.x, Pp.front.y, Pp.front.z - 0.32);
+      const nrm = Pp.nacelle ? v3(0, -1, 0) : v3(0, 0, 1);
+      const csz = Pp.nacelle ? new THREE.Vector2(Pp.nacelle.r * 0.5, Pp.nacelle.length * 0.25) : new THREE.Vector2(0.16, 0.14);
+      const cp = Pp.nacelle ? pos.clone() : pos.clone().add(v3(0, 0, -0.1));
       addJoint(Pp.mount, `engine${k}`, pos, nrm, 0.6,
-        (g) => stubCap(g, pos.clone().add(v3(0, 0, -0.1)), nrm, new THREE.Vector2(0.16, 0.14), [0.35, 0.36, 0.38], s4, true),
-        (g) => stubCap(g, pos.clone().add(v3(0, 0, -0.1)), nrm.clone().negate(), new THREE.Vector2(0.16, 0.14), [0.35, 0.36, 0.38], s4 + 1, true));
+        (g) => stubCap(g, cp, nrm, csz, [0.35, 0.36, 0.38], s4, true),
+        (g) => stubCap(g, cp, nrm.clone().negate(), csz, [0.35, 0.36, 0.38], s4 + 1, true));
       engineMount[k] = `${Pp.mount}|engine${k}`;
     }
   });
@@ -919,6 +946,13 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     wingCam = { position: v3(widthAt(P, zc, yc) + 0.3, yc, zc).sub(com), target: v3(W.x1, W.y(W.x1), W.le(W.x1) - W.chord(W.x1) * 0.4).sub(com) };
   } else if (D.type === 'prop') {
     wingCam = { position: v3(1.9, 0.62, 0.35).sub(com), target: v3(0.0, 0.1, 3.4).sub(com) };
+  } else if (D.engines[0]?.kind !== 'fan') {
+    // P07 (props on the wing, the seaplane, the glider): out of the cockpit side along the left wing to its tip
+    const zc = D.cockpit.eye.z - Math.min(3, D.length * 0.08);
+    const yc = D.cockpit.eye.y;
+    const W = D.wing;
+    const xt = e1 && e1.propeller && D.type !== 'seaplane' ? Math.abs(e1.thrustPoint.x + com.x) : W.x1;
+    wingCam = { position: v3(widthAt(P, zc, yc) + 0.3, yc, zc).sub(com), target: v3(xt, W.y(Math.min(W.x1, xt)), W.le(Math.min(W.x1, xt)) - W.chord(Math.min(W.x1, xt)) * 0.4).sub(com) };
   } else if (D.type === 'bizjet') {
     const zc = -2.6;
     wingCam = { position: v3(widthAt(P, zc, 0.3) + 0.35, 0.55, zc).sub(com), target: e1.thrustPoint.clone().add(v3(0.15, 0.05, 0.6)) };
@@ -969,6 +1003,8 @@ export function buildTemplate(type: PlaneTypeId): PlaneTemplate {
     mass: totalMass, inertia, dims: { length: D.length, span: D.span, height: D.height }, boardPoint: board, cockpitEye: eye, wingCam,
     win: D.win, instrument, propDisc, cabin, tris, buildMs: performance.now() - t0,
     flames, seat: D.jet ? D.jet.seat.clone().sub(com) : null, hookPoint: hookTipD ? hookTipD.sub(com) : null, hardpoints,
+    floats: D.floats ? { points: D.floats.points.map((p) => p.clone().sub(com)), weight: D.floats.weight.slice(), sag: D.floats.sag } : null,
+    rampExit: D.ramp ? D.ramp.exit.clone().sub(com) : null,
   };
 }
 

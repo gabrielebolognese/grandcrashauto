@@ -49,6 +49,8 @@ export class PlaneVisualImpl implements PlaneVisual {
   /** P01 jets: ejection seat and hook tip (root space), hardpoints (root space; X01 mounts). */
   readonly seat?: THREE.Vector3;
   readonly hookPoint?: THREE.Vector3;
+  readonly floats: { points: readonly THREE.Vector3[]; weight: readonly number[]; sag: number } | null;
+  readonly rampExit: THREE.Vector3 | null;
   readonly hardpoints: { name: string; part: string; local: THREE.Vector3; store: string }[];
   private flames: { engine: number; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; u: FlameUniforms; radius: number; level: number }[] = [];
 
@@ -89,6 +91,9 @@ export class PlaneVisualImpl implements PlaneVisual {
     this.livery = D.livery;
     this.cabin = tpl.cabin;
     if (tpl.seat) this.seat = tpl.seat.clone();
+    // P07: float keel points (seaplane / flying boat) and the cargo ramp's exit point
+    this.floats = tpl.floats ? { points: tpl.floats.points.map((p) => p.clone()), weight: tpl.floats.weight.slice(), sag: tpl.floats.sag } : null;
+    this.rampExit = tpl.rampExit ? tpl.rampExit.clone() : null;
     if (tpl.hookPoint) this.hookPoint = tpl.hookPoint.clone();
     this.hardpoints = tpl.hardpoints.map((h) => ({ ...h, local: h.local.clone() }));
     this.root.name = `plane-${tpl.type}`;
@@ -207,7 +212,7 @@ export class PlaneVisualImpl implements PlaneVisual {
   }
 
   // ------------------------------------------------------------------------------------------------ controls
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number }): void {
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number; ramp?: number }): void {
     const A = this.mats.uniforms.uSurfA.value;
     const Pv = this.mats.uniforms.uSurfP.value;
     const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -237,6 +242,10 @@ export class PlaneVisualImpl implements PlaneVisual {
         case 'bay':
           // P06 clamshell bomb-bay doors (0 shut … 1 open)
           A[s.id].w = cl(c.bay ?? 0, 0, 1) * s.max;
+          break;
+        case 'ramp':
+          // P07 cargo ramp (0 shut … 1 down)
+          A[s.id].w = cl(c.ramp ?? 0, 0, 1) * s.max;
           break;
         case 'rudder':
           A[s.id].w = rud * s.max;

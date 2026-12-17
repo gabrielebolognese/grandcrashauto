@@ -47,7 +47,8 @@ const jetRects = {
 
 export function atlasRegion(type: PlaneTypeId, which: 'title' | 'reg' | 'fin'): UVRect {
   // P06 bomber: no art region of its own (the atlas is full): the plain white strip above the titles (vertex colours)
-  if (type === 'bomber') return toUV({ x: 16, y: 2, w: 400, h: 18 });
+  // P07 more aircraft: the same plain strip (painted rects + vertex colours only)
+  if (type === 'bomber' || type === 'cargo' || type === 'seaplane' || type === 'flyingboat' || type === 'glider') return toUV({ x: 16, y: 2, w: 400, h: 18 });
   const j = JETS.indexOf(type);
   if (j >= 0) return toUV(which === 'fin' ? jetRects.fin(j) : jetRects.reg(j));
   const k = TYPES.indexOf(type);
@@ -89,6 +90,11 @@ export const TEXT_INFO: Record<PlaneTypeId, { title: string; reg: string; titleF
     title: 'LUMEN', reg: 'W-9 03', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif',
     titleColor: '#6a6278', regColor: '#77708a', titleBg: '#4a4656', regBg: '#4a4656',
   },
+  // P07: no atlas art of their own (see atlasRegion)
+  cargo: { title: 'PACKHORSE', reg: 'C-7', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#ff7a6b', regColor: '#ff7a6b', titleBg: '#f3dcb2', regBg: '#f3dcb2' },
+  seaplane: { title: 'GULLWING', reg: 'S', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#5cc8d6', regColor: '#5cc8d6', titleBg: '#ffffff', regBg: '#ffffff' },
+  flyingboat: { title: 'LEVIATHAN', reg: 'LV-1', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#d9a843', regColor: '#d9a843', titleBg: '#fff4e0', regBg: '#fff4e0' },
+  glider: { title: 'THERMAL', reg: 'T3', titleFont: '800 40px "Segoe UI", Arial, sans-serif', regFont: '800 28px "Segoe UI", Arial, sans-serif', titleColor: '#ff7a6b', regColor: '#ff7a6b', titleBg: '#ffffff', regBg: '#ffffff' },
 };
 
 export function getAtlas(): THREE.CanvasTexture {

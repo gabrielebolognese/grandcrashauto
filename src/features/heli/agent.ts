@@ -125,14 +125,17 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
   }, 'rotor strike · shear the main rotor: the blades fly off spinning and slice what they hit', { feature: 'heli' });
 
   // T5 hook (R05): `ramp` belongs to the stunt ramps; `ramp open|close|up|down` is routed here by stunts/index.ts
-  registerAgentCommand('heliramp', (a) => {
+  registerAgentCommand('heliramp', (a, raw, ctx) => {
+    // P07: flying the Packhorse, the ramp is its rear cargo ramp
+    const ac = ctx.features.aircraft;
+    if (ac?.cargoFlying) return ac.cargoCommand(['ramp', ...a], raw);
     const s = need();
     if (typeof s === 'string') return s;
     const h = s.playerHeli!;
     if (h.type !== 'atlas') return 'error: only the Atlas has a ramp (heli atlas)';
     h.rampTarget = a[0] === 'close' || a[0] === 'up' ? 0 : 1;
     return h.rampTarget ? 'ramp down · ALT drops cargo' : 'ramp up';
-  }, 'ramp open|close · the Atlas rear ramp (ALT drops crates / cars while it is down)', { feature: 'heli' });
+  }, 'ramp open|close · the Atlas rear ramp (ALT drops crates / cars while it is down) · flying the Packhorse (P07): its rear cargo ramp', { feature: 'heli' });
 
   registerAgentCommand('newscam', (a, _raw, ctx) => {
     const s = getSys();
@@ -169,7 +172,10 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
     return `📺 NEWS CAM · LIVE${name ? ` over ${name}` : ''} · locked ${s.newsCam.locked} · headlines: ${s.newsCam.headlines(3).join(' / ') || 'none yet'}`;
   }, 'newscam on|off [last | <place>] · the Skyline\'s news camera: locks on what you point at (or the place / the latest disaster), slow zoom, LIVE · BREAKING lower third + a ticker of the latest destruction (becomes the Skyline here if needed)', { feature: 'heli', aliases: ['news'] });
 
-  registerAgentCommand('cargo', (a) => {
+  registerAgentCommand('cargo', (a, raw, ctx) => {
+    // P07: flying the Packhorse (or asking for a cargo kind), the freighter's bay takes it
+    const ac = ctx.features.aircraft;
+    if (ac && (ac.cargoFlying || ['cars', 'crates', 'cows', 'barrels', 'car', 'crate', 'cow', 'barrel', 'drop', 'ramp', 'info'].includes(a[0] ?? ''))) return ac.cargoCommand(a, raw);
     const s = need();
     if (typeof s === 'string') return s;
     const h = s.playerHeli!;
@@ -178,7 +184,7 @@ export function registerHeliAgent(getSys: () => HeliSystem | null): void {
     const n = Math.max(1, Math.min(12, Math.round(num(a[0], 1))));
     s.dropsQueued += n;
     return `ramp down · dropping ${n} (cars, crates, TNT crates) out the back`;
-  }, 'cargo [n] · Atlas: open the ramp and drop n cargo items (a car, crates, TNT crates) out the back', { feature: 'heli', aliases: ['airdrop'] });
+  }, 'cargo [n] · Atlas: open the ramp and drop n cargo items (a car, crates, TNT crates) out the back · Packhorse (P07): cargo cars|crates|cows|barrels · cargo drop [n|all] · cargo ramp open|close · cargo info', { feature: 'heli', aliases: ['airdrop'] });
 
   registerAgentCommand('searchlight', (a) => {
     const s = getSys();

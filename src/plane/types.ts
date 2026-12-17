@@ -12,7 +12,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
  * intact plane (all parts). Units: m, kg, s, N.
  */
 
-export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | JetTypeId | AiPlaneTypeId;
+export type PlaneTypeId = 'prop' | 'bizjet' | 'airliner' | 'jumbo' | JetTypeId | AiPlaneTypeId | ExtraPlaneTypeId;
 /** The 4 civil planes (stands, menus and pickers built for part 2 iterate these). */
 export const PLANE_TYPES: readonly PlaneTypeId[] = ['prop', 'bizjet', 'airliner', 'jumbo'];
 /** P01 · the fighter jets (Viper, Hammerhead, Wraith): parked on jet stands, flyable from the first second. */
@@ -25,8 +25,18 @@ export const isJet = (t: PlaneTypeId | null | undefined): t is JetTypeId => t ==
  * built on demand (bomber runs, Become). Records keyed by PlaneTypeId carry a key for them. */
 export type AiPlaneTypeId = 'bomber';
 export const AI_PLANE_TYPES: readonly AiPlaneTypeId[] = ['bomber'];
-/** Every plane type the model factory can build (flyable + AI). */
-export const EVERY_PLANE_TYPE: readonly PlaneTypeId[] = [...ALL_PLANE_TYPES, ...AI_PLANE_TYPES];
+/**
+ * P07 · more aircraft: Packhorse C-7 cargo plane (rear ramp, cargo drops), Gullwing S seaplane (floats), Leviathan
+ * flying boat (hull + tip floats, 8 engines), Thermal 3 glider (no engines). Like the bomber they are never parked on
+ * stands (Become / spawn / `fly` build them on demand) and never in the civil pickers or ALL_PLANE_TYPES.
+ */
+export type ExtraPlaneTypeId = 'cargo' | 'seaplane' | 'flyingboat' | 'glider';
+export const EXTRA_PLANE_TYPES: readonly ExtraPlaneTypeId[] = ['cargo', 'seaplane', 'flyingboat', 'glider'];
+/** P07 · every type without a parking stand (AI + extra): built on demand, out of the scene when not flown. */
+export const SPECIAL_PLANE_TYPES: readonly PlaneTypeId[] = [...AI_PLANE_TYPES, ...EXTRA_PLANE_TYPES];
+export const isSpecialPlane = (t: PlaneTypeId | null | undefined): boolean => !!t && (SPECIAL_PLANE_TYPES as readonly string[]).includes(t);
+/** Every plane type the model factory can build (flyable + AI + P07 extras). */
+export const EVERY_PLANE_TYPE: readonly PlaneTypeId[] = [...ALL_PLANE_TYPES, ...AI_PLANE_TYPES, ...EXTRA_PLANE_TYPES];
 
 /**
  * Canonical part names (a plane uses the subset it has):
@@ -163,7 +173,14 @@ export interface PlaneVisual {
    * Control surfaces / gear / props animation. Values in -1..1 (flaps & gear 0..1). propAngle per engine (rad).
    * Jets (P01): speedBrake 0..1 opens the spine panel, hook 0..1 lowers the tail hook.
    */
-  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number }): void;
+  setControls(c: { aileron: number; elevator: number; rudder: number; flaps: number; gear: number; propAngle?: number[]; speedBrake?: number; hook?: number; bay?: number; ramp?: number }): void;
+  /**
+   * P07 float gear: root-space keel points that ride the water (seaplane floats, flying-boat hull + tip floats), with
+   * the share of the plane's weight each carries at its float `sag` (m). Absent = a land plane.
+   */
+  readonly floats?: { points: readonly THREE.Vector3[]; weight: readonly number[]; sag: number } | null;
+  /** P07 cargo plane: rear ramp hinge and the point where dropped cargo leaves the hold (root space), ramp open 0..1. */
+  readonly rampExit?: THREE.Vector3 | null;
   /**
    * P01 jets: afterburner flame of engine `index` (1-based). level 0 = off (hidden), 0..1 = how hard it burns (cone
    * 3–9 m, shock diamonds), spool = engine spool 0..1.
@@ -281,6 +298,9 @@ export interface TrackedPlane {
   bayOpen?: number;
   /** Sky traffic: not the player's — kept through the player's respawns, never the crash camera's focus. */
   persistent?: boolean;
+  /** P07 float gear: true while floats / a boat hull carry the plane on water (the breakup's water forces, ditching
+   * and water-crash outcomes stay off for the intact body until a real water crash clears it). */
+  floating?: boolean;
   readonly type: PlaneTypeId;
   readonly visual: PlaneVisual;
   /** Intact body (null once the plane has split into pieces). */

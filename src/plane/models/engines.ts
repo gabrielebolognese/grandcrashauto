@@ -184,15 +184,22 @@ export interface PropSpec {
   detail: 0 | 1 | 2;
 }
 
-/** Spinner + propeller at local origin (prop disc plane z = 0, +Z forward). */
-export function buildPropeller(b: GeoBuilder, S: PropSpec, surf: number, damaged: boolean): void {
+/**
+ * Spinner + propeller at local origin (prop disc plane z = 0, +Z forward). engine = 1-based engine index (P07
+ * multi-prop planes: engines 1..4 get the intact / torn variants, 5+ are always intact); bladesVar = the blades'
+ * variant (the nose prop plane hides them under its blur disc: VAR.blades).
+ */
+export function buildPropeller(b: GeoBuilder, S: PropSpec, surf: number, damaged: boolean, engine = 1, bladesVar: number = VAR.blades): void {
+  const k = engine <= 4 ? engine : 0;
+  if (damaged && !k) return;
+  const intact = k ? VAR.intact(k) : 0;
   b.surf = surf;
-  b.variant = damaged ? VAR.damaged(1) : VAR.intact(1);
+  b.variant = damaged ? VAR.damaged(k) : intact;
   b.set({ color: damaged ? mix(S.spinnerColor, SOOT, 0.6) : S.spinnerColor, mat: PAINT });
   const r = S.spinnerR;
   const L = S.spinnerLen;
   b.lathe([[r, -L * 0.25], [r * 0.98, 0], [r * 0.8, L * 0.35], [r * 0.45, L * 0.7], [0.002, L]], S.seg);
-  b.variant = damaged ? VAR.damaged(1) : VAR.blades;
+  b.variant = damaged ? VAR.damaged(k) : bladesVar === VAR.blades ? VAR.blades : intact;
   const rnd = prng(31);
   for (let i = 0; i < S.blades; i++) {
     const a = (i / S.blades) * Math.PI * 2 + Math.PI / 2;

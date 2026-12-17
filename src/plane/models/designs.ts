@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PlaneTypeId } from '../types';
-import { curve, plin, rgb, type Curve, type RGB, v3 } from './builder';
+import { curve, plin, rgb, type Curve, type RGB, v3, type GeoBuilder, PAINT, METAL } from './builder';
+import { buildPontoon, buildStrutPair } from './p07parts';
 import type { FusLivery, FusProfile, FusRect } from './fuselage';
 import type { GearDef } from './gear';
 import type { WindowLayout } from './material';
@@ -59,6 +60,8 @@ export interface PropDef {
   bladeChord: number;
   blades: number;
   mount: string;
+  /** P07: a wing-mounted prop's nacelle behind the disc (aft length, max radius), cowl colour = colors.nacelle. */
+  nacelle?: { length: number; r: number };
 }
 
 /** P01 · buried jet engine: the nozzle can (part engineN) bolted to the fuselage end; the engine itself is inside. */
@@ -171,6 +174,16 @@ export interface Design {
   lightSize: number;
   doorL1: number; // z of the boarding door (left side)
   ground: number; // y of the ground with the gear down
+  /** P07: no walkable cabin and no seats in the fuselage sections (glider): dark shell interiors only. */
+  noCabin?: boolean;
+  /** P07: extra geometry on a part (design space), built for every LOD: floats, pylons, trim. */
+  custom?: { part: string; kind: 'fuselage' | 'cockpit' | 'wing' | 'tail' | 'engine' | 'gear' | 'misc'; build: (b: GeoBuilder, lod: 0 | 1 | 2) => void }[];
+  /** P07 cargo plane: rear loading ramp on the tailCone belly (aft lip z0, hinge z1, half-angle from the keel), opened
+   * by setControls({ ramp }), and where dropped cargo leaves (design space, just below / behind the hold). */
+  ramp?: { z0: number; z1: number; theta: number; max: number; exit: THREE.Vector3 };
+  /** P07 float gear: keel points riding the water (design space), stiffness share each (Σ ≈ 1 for the hull / floats
+   * that carry the weight at `sag` m), static sag. */
+  floats?: { points: THREE.Vector3[]; weight: number[]; sag: number };
 }
 
 const C = {
@@ -946,12 +959,398 @@ function bomberDesign(): Design {
   };
 }
 
+// ================================================================================================ P07 more aircraft
+const PK = {
+  sand: rgb(0xf3dcb2),
+  sandDk: rgb(0xe2c792),
+  coral: rgb(0xff7a6b),
+  mint: rgb(0x9ee0c8),
+  belly: rgb(0xb9b4cc),
+  hold: rgb(0x1d1e22),
+  brass: rgb(0xd9a843),
+  brassDk: rgb(0xb88a2e),
+  cream: rgb(0xfff4e0),
+  sea: rgb(0x146c94),
+  seaDk: rgb(0x0f4f6e),
+  aqua: rgb(0x5cc8d6),
+  white: rgb(0xfbfbfa),
+  butter: rgb(0xffe39a),
+};
+const cargoInterior = { wall: rgb(0x6f7178), ceiling: rgb(0x8a8c93), floor: rgb(0x3a3c42), seat: rgb(0xb8483f), seatAccent: rgb(0xffd23a) };
+
+/** Packhorse C-7: high-wing four-turboprop freighter with an upswept tail, a T-tail and a rear loading ramp. */
+function cargoDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -15,
+    zNose: 15,
+    w: curve([[-15, 0.32], [-14, 0.62], [-12, 1.25], [-9.5, 1.85], [-7, 2.15], [-5, 2.22], [9.5, 2.22], [11, 2.12], [12.4, 1.85], [13.5, 1.45], [14.3, 0.95], [14.8, 0.45], [15, 0]]),
+    yTop: curve([[-15, 2.55], [-12, 2.6], [-8, 2.45], [-5, 2.35], [9.8, 2.35], [11.0, 2.2], [11.9, 1.95], [12.8, 1.55], [13.7, 1.05], [14.4, 0.55], [14.85, 0.15], [15, -0.1]]),
+    yBot: curve([[-15, 1.95], [-13.5, 1.45], [-12, 0.75], [-10, -0.35], [-8, -1.45], [-6.5, -2.05], [-5, -2.2], [10.5, -2.2], [12, -2.0], [13.3, -1.6], [14.3, -1.05], [14.8, -0.55], [15, -0.1]]),
+    n: curve([[-15, 2.2], [-8, 2.6], [10, 2.6], [15, 2.2]]),
+  };
+  const ramp = { z0: -12.0, z1: -7.4, theta: 0.85, max: 0.64, exit: v3(0, -3.7, -11.5) };
+  const rects: FusRect[] = [
+    { z0: 12.1, z1: 13.3, t0: 0, t1: 0.95, kind: 'glass' },
+    { z0: 10.9, z1: 12.0, t0: 0.6, t1: 1.05, kind: 'glass' },
+    // the hold seen through the open ramp
+    { z0: ramp.z0, z1: ramp.z1, t0: Math.PI - ramp.theta - 0.03, t1: Math.PI, kind: 'paint', color: PK.hold, mat: { r: 0.9, m: 0 } },
+  ];
+  const liv: FusLivery = { bounds: [() => 0.32, () => 0.18, () => -0.58], colors: [PK.sand, PK.coral, PK.sand, PK.belly], rects };
+  const le = (x: number) => 4.6 - 0.06 * x;
+  const wy = (x: number) => 2.45 + 0.025 * x;
+  const eng = (x: number, mount: string): PropDef => ({
+    kind: 'prop', front: v3(x, wy(Math.abs(x)) - 0.38, le(Math.abs(x)) + 2.2), spinnerR: 0.42, spinnerLen: 0.9, bladeLen: 1.85, bladeChord: 0.36, blades: 4, mount,
+    nacelle: { length: 6.5, r: 0.72 },
+  });
+  return {
+    type: 'cargo', name: 'Packhorse C-7', livery: 'Packhorse Air Freight', description: 'Four-turboprop freighter with a rear ramp',
+    length: 30, span: 40, height: 11.5,
+    profile, liv,
+    cuts: [12.4, 9.6, 3.2, -3.4, -7.2],
+    ring: [44, 20, 10], step: [0.55, 1.6, 5],
+    win: null,
+    wing: {
+      x0: 0, x1: 20,
+      le: (x) => le(x),
+      chord: plin([[0, 5.0], [7.5, 4.5], [20, 2.4]]),
+      y: (x) => wy(x),
+      thick: plin([[0, 0.16], [20, 0.11]]),
+      camber: 0.03,
+      breaks: [7.5, 14],
+      flaps: [{ x0: 1.6, x1: 7.3, uh: 0.72 }, { x0: 7.7, x1: 13.8, uh: 0.74 }],
+      aileron: { x0: 14.3, x1: 19.3, uh: 0.75 },
+      tipColor: PK.coral,
+    },
+    tailplane: {
+      x0: 0, x1: 7.6,
+      le: plin([[0, -12.4], [7.6, -14.4]]),
+      chord: plin([[0, 3.6], [7.6, 1.7]]),
+      y: plin([[0, 9.55], [7.6, 9.55]]),
+      thick: plin([[0, 0.11], [7.6, 0.09]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 0.5, x1: 7.2, uh: 0.66 },
+      tipColor: PK.coral,
+    },
+    fin: { y0: 2.4, y1: 9.6, le: plin([[2.4, -8.6], [9.6, -12.6]]), chord: plin([[2.4, 6.4], [9.6, 3.4]]), thick: 0.12, rudder: { y0: 3.2, y1: 9.3, uh: 0.68 } },
+    tTail: true,
+    fairing: { z0: 2.5, z1: -3.6, w: 2.75, yTop: -0.9, yBot: -2.45 },
+    ramp,
+    engines: [eng(10.8, 'wingL2'), eng(5.2, 'wingL1'), eng(-5.2, 'wingR1'), eng(-10.8, 'wingR2')],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -1.6, 10.6), wheel: v3(0, -3.35, 10.6), wheelR: 0.48, wheelW: 0.3, layout: 'twin', track: 0.62, strutR: 0.12, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.62, door: PK.sandDk },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(2.15, -1.7, -0.6), wheel: v3(2.35, -3.25, -0.6), wheelR: 0.58, wheelW: 0.36, layout: 'bogie', track: 0.1, axleSpacing: 1.6, strutR: 0.14, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.5, door: PK.belly },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-2.15, -1.7, -0.6), wheel: v3(-2.35, -3.25, -0.6), wheelR: 0.58, wheelW: 0.36, layout: 'bogie', track: 0.1, axleSpacing: 1.6, strutR: 0.14, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.5, door: PK.belly },
+    ],
+    colors: {
+      wingTop: PK.sand, wingBottom: rgb(0xe9dcc4), wingLE: rgb(0xd8d2c6), flap: PK.sand, tail: PK.sand, nacelle: PK.mint, nacelleLip: rgb(0xd5d9de),
+      pylon: PK.sand, gearDoor: PK.belly, belly: PK.belly, tailEnd: rgb(0x8d8f96), interior: cargoInterior,
+    },
+    weights: {
+      nose: 1.5, cockpit: 5, fuselageFwd: 10, fuselageCenter: 16, fuselageRear: 9, tailCone: 5, fin: 2, tailplaneL: 1.2, tailplaneR: 1.2,
+      wingL1: 8, wingR1: 8, wingL2: 4, wingR2: 4, wingL3: 1.5, wingR3: 1.5, engine1: 3, engine2: 3, engine3: 3, engine4: 3, gearNose: 0.7, gearL: 2, gearR: 2,
+    },
+    fuelFrac: { fuselageCenter: 0.1, wingL1: 0.3, wingR1: 0.3, wingL2: 0.15, wingR2: 0.15 },
+    cockpit: { eye: v3(0, 1.5, 11.7), dashZ: 12.4, dashTop: 1.15, floorY: 0.25, zFront: 13.0, seatX: 0.62, glass: true, panelW: 1.9 },
+    floorY: -1.25,
+    seatPitch: 2.0,
+    seatsAbreast: [1, 1],
+    lightSize: 0.45,
+    doorL1: 9.0,
+    ground: -3.84,
+  };
+}
+
+/** Uniform scale of a design (curves resampled, lengths × k; airfoil thickness ratios and exponents unchanged). */
+function scaleDesign(D: Design, k: number): Design {
+  const sc = (f: Curve): Curve => (x) => k * f(x / k);
+  const arg = (f: Curve): Curve => (x) => f(x / k);
+  const v = (p: THREE.Vector3) => p.clone().multiplyScalar(k);
+  const P = D.profile;
+  const wing = (W: WingDef): WingDef => ({
+    ...W, x0: W.x0 * k, x1: W.x1 * k, le: sc(W.le), chord: sc(W.chord), y: sc(W.y), thick: arg(W.thick),
+    breaks: W.breaks.map((x) => x * k), extraX: W.extraX?.map((x) => x * k),
+    flaps: W.flaps.map((f) => ({ ...f, x0: f.x0 * k, x1: f.x1 * k })),
+    aileron: W.aileron ? { ...W.aileron, x0: W.aileron.x0 * k, x1: W.aileron.x1 * k } : null,
+    winglet: W.winglet ? { ...W.winglet, h: W.winglet.h * k, sweep: W.winglet.sweep * k, tipChord: W.winglet.tipChord * k } : undefined,
+  });
+  return {
+    ...D,
+    length: D.length * k, span: D.span * k, height: D.height * k,
+    profile: { zTail: P.zTail * k, zNose: P.zNose * k, w: sc(P.w), yTop: sc(P.yTop), yBot: sc(P.yBot), yMid: P.yMid ? sc(P.yMid) : undefined, n: P.n ? arg(P.n) : undefined, pinch: P.pinch ? arg(P.pinch) : undefined },
+    liv: { ...D.liv, bounds: D.liv.bounds.map(arg), rects: D.liv.rects.map((r) => ({ ...r, z0: r.z0 * k, z1: r.z1 * k })) },
+    cuts: D.cuts.map((c) => c * k) as Design['cuts'],
+    step: D.step.map((c) => c * k) as Design['step'],
+    wing: wing(D.wing), tailplane: wing(D.tailplane),
+    fin: D.fin ? { ...D.fin, y0: D.fin.y0 * k, y1: D.fin.y1 * k, le: sc(D.fin.le), chord: sc(D.fin.chord), rudder: { ...D.fin.rudder, y0: D.fin.rudder.y0 * k, y1: D.fin.rudder.y1 * k } } : null,
+    engines: D.engines.map((e) => (e.kind === 'prop' ? { ...e, front: v(e.front), spinnerR: e.spinnerR * k, spinnerLen: e.spinnerLen * k, bladeLen: e.bladeLen * k, bladeChord: e.bladeChord * k } : e)),
+    gear: D.gear.map((g) => ({ ...g, top: v(g.top), wheel: v(g.wheel), wheelR: g.wheelR * k, wheelW: g.wheelW * k, strutR: g.strutR * k, track: g.track !== undefined ? g.track * k : undefined })),
+    struts: D.struts ? { from: v(D.struts.from), to: v(D.struts.to), r: D.struts.r * k } : undefined,
+    cockpit: { ...D.cockpit, eye: v(D.cockpit.eye), dashZ: D.cockpit.dashZ * k, dashTop: D.cockpit.dashTop * k, floorY: D.cockpit.floorY * k, zFront: D.cockpit.zFront * k, seatX: D.cockpit.seatX * k, panelW: D.cockpit.panelW * k },
+    floorY: D.floorY * k, seatPitch: D.seatPitch * k, lightSize: D.lightSize * k, doorL1: D.doorL1 * k, ground: D.ground * k,
+  };
+}
+
+/** Gullwing S: the trainer's shape grown 36 % into a two-float bush seaplane (wheels in the float keels: amphibian). */
+function seaplaneDesign(): Design {
+  const k = 1.36;
+  const base = scaleDesign(propDesign(), k);
+  const fx = 1.55, keel = -2.46, z0 = -3.0, z1 = 4.1, fh = 0.62, fw = 0.34;
+  const floatColors = { deck: PK.white, stripe: PK.coral, hull: PK.aqua };
+  const pontoon = (sx: number) => (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    buildPontoon(b, sx * fx, keel, z0, z1, fw, fh, floatColors, lod);
+    if (lod < 2) {
+      // N-struts up to the fuselage belly, a spreader bar between the floats at the front pair
+      const deckY = keel + fh * 0.97;
+      buildStrutPair(b, v3(sx * 0.42, -0.86, 2.35), v3(sx * fx, deckY, 2.55), 0.045, 0.12, PK.white, lod);
+      buildStrutPair(b, v3(sx * 0.46, -0.9, -0.55), v3(sx * fx, deckY, -0.9), 0.045, 0.12, PK.white, lod);
+      b.set({ color: PK.white, mat: PAINT });
+      b.push(new THREE.Matrix4());
+      b.tube([v3(sx * fx, deckY + 0.02, 2.0), v3(0, deckY + 0.02, 2.0)], 0.035, 6);
+      b.pop();
+      // water rudder at the stern
+      b.set({ color: rgb(0x3a3f47), mat: METAL });
+      b.box(sx * fx, keel + 0.05, z0 + 0.15, 0.015, 0.18, 0.16);
+    }
+  };
+  const pts: THREE.Vector3[] = [];
+  for (const sx of [1, -1]) for (const z of [3.5, 1.4, -0.8, -2.5]) pts.push(v3(sx * fx, keel + (z > 3 ? 0.12 : z < -2 ? 0.1 : 0), z));
+  return {
+    ...base,
+    type: 'seaplane', name: 'Gullwing S', livery: 'Gullwing Bush Air', description: 'Two-float bush seaplane (lands on any sea or lake)',
+    liv: { ...base.liv, colors: [PK.white, PK.aqua, PK.butter], rects: base.liv.rects.filter((r) => r.kind === 'glass') },
+    wing: { ...base.wing, tipColor: PK.aqua },
+    tailplane: { ...base.tailplane, tipColor: PK.aqua },
+    engines: base.engines.map((e) => (e.kind === 'prop' ? { ...e, blades: 3 } : e)),
+    gear: [
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(fx, keel + 0.42, -0.5), wheel: v3(fx, keel + 0.16, -0.5), wheelR: 0.16, wheelW: 0.1, layout: 'single', strutR: 0.03, steerable: false },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-fx, keel + 0.42, -0.5), wheel: v3(-fx, keel + 0.16, -0.5), wheelR: 0.16, wheelW: 0.1, layout: 'single', strutR: 0.03, steerable: false },
+      { name: 'gearL2', mount: 'cockpit', top: v3(fx, keel + 0.42, 2.9), wheel: v3(fx, keel + 0.16, 2.9), wheelR: 0.16, wheelW: 0.1, layout: 'single', strutR: 0.03, steerable: true },
+      { name: 'gearR2', mount: 'cockpit', top: v3(-fx, keel + 0.42, 2.9), wheel: v3(-fx, keel + 0.16, 2.9), wheelR: 0.16, wheelW: 0.1, layout: 'single', strutR: 0.03, steerable: true },
+    ],
+    custom: [
+      { part: 'gearL', kind: 'gear', build: pontoon(1) },
+      { part: 'gearR', kind: 'gear', build: pontoon(-1) },
+    ],
+    floats: { points: pts, weight: pts.map(() => 1 / pts.length), sag: 0.28 },
+    colors: { ...base.colors, nacelle: PK.aqua, tail: PK.white, wingTop: PK.white, flap: PK.white, gearDoor: PK.white, belly: PK.butter, pylon: PK.white },
+    weights: { ...base.weights, gearL: 2.2, gearR: 2.2, gearL2: 0.5, gearR2: 0.5 },
+    ground: keel,
+  };
+}
+
+/** Leviathan: fantasy flying boat — boat hull with brass trim and porthole rows, gull wing, eight props, tip floats. */
+function flyingboatDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -35,
+    zNose: 35,
+    w: curve([[-35, 0.4], [-33, 1.0], [-29, 2.0], [-24, 2.9], [-18, 3.5], [-12, 3.8], [20, 3.8], [25, 3.6], [29, 3.1], [32, 2.3], [34, 1.3], [34.8, 0.6], [35, 0]]),
+    yTop: curve([[-35, 4.6], [-30, 4.9], [-22, 5.1], [-12, 5.2], [18, 5.2], [22, 5.6], [25.5, 6.0], [27.5, 5.8], [29.3, 5.1], [31.3, 4.0], [33.2, 2.6], [34.4, 1.4], [35, 0.4]]),
+    yBot: curve([[-35, 3.8], [-32, 2.7], [-27, 0.6], [-20, -2.0], [-14, -3.6], [-6, -4.4], [0, -4.55], [1.2, -4.95], [18, -5.0], [24, -4.7], [28.5, -3.9], [31.5, -2.8], [33.6, -1.5], [34.6, -0.4], [35, 0.4]]),
+    n: curve([[-35, 2.0], [0, 2.3], [35, 2.0]]),
+  };
+  const rects: FusRect[] = [
+    { z0: 27.6, z1: 29.6, t0: 0, t1: 0.85, kind: 'glass' },
+    { z0: 25.6, z1: 27.5, t0: 0.5, t1: 0.95, kind: 'glass' },
+    // brass cutwater on the bow and a brass rubbing strake along the chine
+    { z0: 31.0, z1: 35, t0: Math.PI - 0.16, t1: Math.PI, kind: 'paint', color: PK.brass, mat: { r: 0.25, m: 0.85 } },
+  ];
+  const liv: FusLivery = { bounds: [() => 0.3, () => 0.24, () => -0.42, () => -0.5], colors: [PK.cream, PK.brass, PK.cream, PK.brass, PK.sea], rects };
+  const le = (x: number) => 6 - 0.2 * x;
+  const wy = (x: number) => (x < 13 ? 3.6 + (x * 4.6) / 13 : 8.2 + ((x - 13) * 1.4) / 33);
+  const eng = (x: number, mount: string): PropDef => ({
+    kind: 'prop', front: v3(x, wy(Math.abs(x)) - 0.6, le(Math.abs(x)) + 4.2), spinnerR: 0.62, spinnerLen: 1.25, bladeLen: 2.8, bladeChord: 0.5, blades: 4, mount,
+    nacelle: { length: 8.5, r: 1.0 },
+  });
+  const tipX = 40, tipKeel = -3.0, tipZ0 = -8.2, tipZ1 = -0.6;
+  const tipFloat = (sx: number) => (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    buildPontoon(b, sx * tipX, tipKeel, tipZ0, tipZ1, 0.75, 1.45, { deck: PK.cream, stripe: PK.brass, hull: PK.sea }, lod);
+    // tall V pylon up to the wing (brass-capped)
+    const wyTip = wy(tipX) - 0.35;
+    buildStrutPair(b, v3(sx * (tipX + 0.4), wyTip, -3.6), v3(sx * tipX, tipKeel + 1.4, -3.4), 0.16, 1.4, PK.cream, lod);
+    if (lod < 2) {
+      b.set({ color: PK.brass, mat: METAL });
+      b.box(sx * tipX, tipKeel + 1.45, -3.4, 0.35, 0.06, 2.2);
+    }
+  };
+  const brassTrim = (b: GeoBuilder, lod: 0 | 1 | 2) => {
+    if (lod > 1) return;
+    // brass ring frames around the flight-deck windows hump + a bow badge
+    b.set({ color: PK.brass, mat: METAL });
+    b.box(0, 5.9, 25.0, 0.5, 0.06, 0.06);
+    b.push(new THREE.Matrix4().makeTranslation(0, 1.6, 34.35).multiply(new THREE.Matrix4().makeRotationX(-0.55)));
+    b.lathe([[0.42, -0.06], [0.5, 0], [0.42, 0.06]], lod === 0 ? 16 : 8);
+    b.pop();
+  };
+  const pts: THREE.Vector3[] = [];
+  const wts: number[] = [];
+  for (const z of [26, 16, 6, -2, -10]) {
+    const yb = profile.yBot(z);
+    pts.push(v3(0, yb, z));
+    wts.push(0.12);
+    for (const sx of [1, -1]) {
+      pts.push(v3(sx * 2.6, yb + 1.0, z));
+      wts.push(0.04);
+    }
+  }
+  for (const sx of [1, -1]) for (const z of [tipZ1 - 1.5, tipZ0 + 1.5]) {
+    pts.push(v3(sx * tipX, tipKeel + 0.1, z));
+    wts.push(0.1);
+  }
+  return {
+    type: 'flyingboat', name: 'Leviathan', livery: 'Leviathan · Ocean Liner of the Air', description: 'Eight-engine fantasy flying boat (lands on any sea)',
+    length: 70, span: 92, height: 22,
+    profile, liv,
+    cuts: [30.5, 22, 6, -10, -24],
+    ring: [56, 24, 12], step: [0.9, 2.6, 8],
+    win: {
+      pitch: 1.6, halfW: 0.3, halfH: 0.3, corner: 0.3,
+      rows: [{ y: 0.9, sMin: -16, sMax: 21 }, { y: 2.6, sMin: -12, sMax: 20 }],
+      doors: [{ s: 18.5, y: 0.0, halfW: 0.75, halfH: 1.3 }, { s: -14.5, y: 0.2, halfW: 0.6, halfH: 1.15 }],
+    },
+    wing: {
+      x0: 1.5, x1: 46,
+      le: (x) => le(x),
+      chord: plin([[0, 12.5], [13, 10], [46, 4.0]]),
+      y: (x) => wy(x),
+      thick: plin([[0, 0.17], [13, 0.14], [46, 0.1]]),
+      camber: 0.03,
+      breaks: [13, 30],
+      flaps: [{ x0: 4, x1: 12.6, uh: 0.72 }, { x0: 13.4, x1: 29.4, uh: 0.74 }],
+      aileron: { x0: 30.6, x1: 44.5, uh: 0.75 },
+      tipColor: PK.brass,
+    },
+    tailplane: {
+      x0: 0.5, x1: 15,
+      le: plin([[0, -27], [15, -31]]),
+      chord: plin([[0, 7.5], [15, 3]]),
+      y: plin([[0, 6.0], [15, 6.8]]),
+      thick: plin([[0, 0.11], [15, 0.09]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 1.2, x1: 14.4, uh: 0.7 },
+      tipColor: PK.brass,
+    },
+    fin: { y0: 4.6, y1: 20, le: plin([[4.6, -24], [20, -31.5]]), chord: plin([[4.6, 11], [20, 4.5]]), thick: 0.11, rudder: { y0: 6, y1: 19.4, uh: 0.68 } },
+    tTail: false,
+    engines: [eng(32.5, 'wingL3'), eng(24.5, 'wingL2'), eng(16.5, 'wingL2'), eng(8, 'wingL1'), eng(-8, 'wingR1'), eng(-16.5, 'wingR2'), eng(-24.5, 'wingR2'), eng(-32.5, 'wingR3')],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -3.6, 24.5), wheel: v3(0, -5.8, 24.5), wheelR: 0.7, wheelW: 0.4, layout: 'twin', track: 0.9, strutR: 0.18, steerable: true, retractAxis: v3(-1, 0, 0), retractAngle: 1.5, door: PK.sea },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(2.6, -3.2, -2.5), wheel: v3(3.6, -5.65, -2.5), wheelR: 0.85, wheelW: 0.5, layout: 'bogie', track: 1.2, axleSpacing: 1.9, strutR: 0.24, steerable: false, retractAxis: v3(0, 0, -1), retractAngle: 1.45, door: PK.sea },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-2.6, -3.2, -2.5), wheel: v3(-3.6, -5.65, -2.5), wheelR: 0.85, wheelW: 0.5, layout: 'bogie', track: 1.2, axleSpacing: 1.9, strutR: 0.24, steerable: false, retractAxis: v3(0, 0, 1), retractAngle: 1.45, door: PK.sea },
+    ],
+    custom: [
+      { part: 'wingL3', kind: 'wing', build: tipFloat(1) },
+      { part: 'wingR3', kind: 'wing', build: tipFloat(-1) },
+      { part: 'cockpit', kind: 'cockpit', build: brassTrim },
+    ],
+    floats: { points: pts, weight: wts, sag: 0.9 },
+    colors: {
+      wingTop: PK.cream, wingBottom: rgb(0xe9e2d2), wingLE: PK.brass, flap: PK.cream, tail: PK.cream, nacelle: PK.cream, nacelleLip: PK.brass,
+      pylon: PK.cream, gearDoor: PK.sea, belly: PK.sea, tailEnd: PK.brassDk,
+      interior: { wall: rgb(0xe8dcc4), ceiling: rgb(0xf4ecdc), floor: rgb(0x6b4a34), seat: rgb(0x8a2f3a), seatAccent: rgb(0xd9a843) },
+    },
+    weights: {
+      nose: 2, cockpit: 6, fuselageFwd: 14, fuselageCenter: 18, fuselageRear: 10, tailCone: 4, fin: 2.5, tailplaneL: 1.4, tailplaneR: 1.4,
+      wingL1: 9, wingR1: 9, wingL2: 5, wingR2: 5, wingL3: 2.4, wingR3: 2.4,
+      engine1: 1.6, engine2: 1.6, engine3: 1.6, engine4: 1.6, engine5: 1.6, engine6: 1.6, engine7: 1.6, engine8: 1.6, gearNose: 0.7, gearL: 1.8, gearR: 1.8,
+    },
+    fuelFrac: { fuselageCenter: 0.2, wingL1: 0.25, wingR1: 0.25, wingL2: 0.15, wingR2: 0.15 },
+    cockpit: { eye: v3(0, 5.2, 27.0), dashZ: 27.7, dashTop: 4.9, floorY: 4.0, zFront: 28.4, seatX: 0.7, glass: false, panelW: 2.0 },
+    floorY: 0.0,
+    seatPitch: 1.1,
+    seatsAbreast: [2, 3, 2],
+    lightSize: 0.6,
+    doorL1: 18.5,
+    ground: -6.5,
+  };
+}
+
+/** Thermal 3: single-seat sailplane — slim pod and boom, 18 m white wings with coral tips, T-tail, no engine. */
+function gliderDesign(): Design {
+  const profile: FusProfile = {
+    zTail: -4,
+    zNose: 4,
+    w: curve([[-4, 0.06], [-3, 0.09], [-1.5, 0.14], [-0.2, 0.3], [0.8, 0.36], [2.2, 0.35], [3.2, 0.26], [3.8, 0.13], [4, 0]]),
+    yTop: curve([[-4, 0.25], [-3, 0.2], [-1.5, 0.2], [-0.2, 0.35], [0.6, 0.55], [1.4, 0.66], [2.4, 0.55], [3.2, 0.3], [3.8, 0.1], [4, -0.02]]),
+    yBot: curve([[-4, 0.05], [-3, 0.04], [-1.5, 0.0], [-0.4, -0.3], [0.8, -0.42], [2.4, -0.4], [3.3, -0.25], [3.8, -0.12], [4, -0.02]]),
+    n: curve([[-4, 2.0], [4, 2.0]]),
+  };
+  const rects: FusRect[] = [
+    { z0: 1.0, z1: 3.1, t0: 0, t1: 0.95, kind: 'glass' },
+    { z0: 3.6, z1: 4, t0: 0, t1: Math.PI, kind: 'paint', color: PK.coral, mat: { r: 0.3, m: 0.1 } },
+  ];
+  const liv: FusLivery = { bounds: [() => -0.2, () => -0.3], colors: [PK.white, PK.coral, PK.white], rects };
+  return {
+    type: 'glider', name: 'Thermal 3', livery: 'Thermal Soaring Club', description: 'Single-seat sailplane (silent, rides rising air)',
+    length: 8, span: 18, height: 1.6,
+    profile, liv,
+    cuts: [3.2, 1.0, 0.2, -1.0, -2.6],
+    ring: [24, 12, 6], step: [0.12, 0.35, 1.2],
+    win: null,
+    wing: {
+      x0: 0, x1: 9,
+      le: (x) => 0.75 - 0.02 * x,
+      chord: plin([[0, 1.15], [5, 0.95], [9, 0.45]]),
+      y: plin([[0, 0.45], [9, 0.9]]),
+      thick: plin([[0, 0.15], [9, 0.11]]),
+      camber: 0.045,
+      breaks: [4.5],
+      flaps: [{ x0: 0.6, x1: 4.3, uh: 0.75 }],
+      aileron: { x0: 4.8, x1: 8.6, uh: 0.75 },
+      winglet: { h: 0.35, cant: 0.3, sweep: 0.15, tipChord: 0.22 },
+      tipColor: PK.coral,
+    },
+    tailplane: {
+      x0: 0, x1: 1.5,
+      le: plin([[0, -3.5], [1.5, -3.62]]),
+      chord: plin([[0, 0.55], [1.5, 0.35]]),
+      y: plin([[0, 1.45], [1.5, 1.45]]),
+      thick: plin([[0, 0.1], [1.5, 0.09]]),
+      camber: 0,
+      breaks: [],
+      flaps: [],
+      aileron: { x0: 0.1, x1: 1.45, uh: 0.6 },
+      tipColor: PK.coral,
+    },
+    fin: { y0: 0.2, y1: 1.47, le: plin([[0.2, -3.15], [1.47, -3.52]]), chord: plin([[0.2, 0.85], [1.47, 0.55]]), thick: 0.1, rudder: { y0: 0.3, y1: 1.4, uh: 0.6 } },
+    tTail: true,
+    engines: [],
+    gear: [
+      { name: 'gearNose', mount: 'cockpit', top: v3(0, -0.3, 2.2), wheel: v3(0, -0.5, 2.2), wheelR: 0.09, wheelW: 0.06, layout: 'single', strutR: 0.02, steerable: true },
+      { name: 'gearL', mount: 'fuselageCenter', top: v3(0.16, -0.35, 0.3), wheel: v3(0.2, -0.6, 0.3), wheelR: 0.18, wheelW: 0.08, layout: 'single', strutR: 0.025, steerable: false },
+      { name: 'gearR', mount: 'fuselageCenter', top: v3(-0.16, -0.35, 0.3), wheel: v3(-0.2, -0.6, 0.3), wheelR: 0.18, wheelW: 0.08, layout: 'single', strutR: 0.025, steerable: false },
+    ],
+    colors: {
+      wingTop: PK.white, wingBottom: rgb(0xf0efec), wingLE: PK.white, flap: PK.white, tail: PK.white, nacelle: PK.white,
+      pylon: PK.white, gearDoor: PK.white, belly: PK.white, tailEnd: PK.coral,
+      interior: { wall: rgb(0x3a3d44), ceiling: rgb(0x4a4d55), floor: rgb(0x26282d), seat: rgb(0x2f6f8a), seatAccent: rgb(0x9ee0c8) },
+    },
+    weights: {
+      nose: 1, cockpit: 4, fuselageFwd: 3, fuselageCenter: 6, fuselageRear: 2, tailCone: 1, fin: 0.8, tailplaneL: 0.4, tailplaneR: 0.4,
+      wingL1: 5, wingR1: 5, wingL2: 2.5, wingR2: 2.5, gearNose: 0.3, gearL: 0.5, gearR: 0.5,
+    },
+    fuelFrac: {},
+    cockpit: { eye: v3(0, 0.42, 1.55), dashZ: 2.2, dashTop: 0.32, floorY: -0.32, zFront: 2.6, seatX: 0, glass: false, panelW: 0.42, single: true },
+    noCabin: true,
+    floorY: -0.3,
+    seatPitch: 0.9,
+    seatsAbreast: [1],
+    lightSize: 0.12,
+    doorL1: 1.5,
+    ground: -0.78,
+  };
+}
+
 let cache: Record<PlaneTypeId, Design> | null = null;
 export function getDesign(t: PlaneTypeId): Design {
   if (!cache) {
     cache = {
       prop: propDesign(), bizjet: bizjetDesign(), airliner: airlinerDesign(), jumbo: jumboDesign(),
       viper: viperDesign(), hammerhead: hammerheadDesign(), wraith: wraithDesign(), bomber: bomberDesign(),
+      cargo: cargoDesign(), seaplane: seaplaneDesign(), flyingboat: flyingboatDesign(), glider: gliderDesign(),
     };
   }
   return cache[t];

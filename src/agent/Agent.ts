@@ -55,13 +55,14 @@ type Plan =
 declare const __ENDPOINT_VERSION__: number;
 const PULSE = 1; // s of hold per key tap
 const MAX_HOLD = 20;
-const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber' }; // T7 hook (P01/P06): jets + bomber
+const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber', cargo: 'Packhorse C-7 cargo plane', seaplane: 'Gullwing S seaplane', flyingboat: 'Leviathan flying boat', glider: 'Thermal 3 glider' }; // T7 hook (P01/P06/P07): jets + bomber + more aircraft
 const TYPE_ALIAS: Record<string, PlaneTypeId> = {
   prop: 'prop', propeller: 'prop', cessna: 'prop', small: 'prop',
   jet: 'bizjet', bizjet: 'bizjet', private: 'bizjet', privatejet: 'bizjet',
   airliner: 'airliner', liner: 'airliner', '737': 'airliner', a320: 'airliner',
   jumbo: 'jumbo', '747': 'jumbo', b747: 'jumbo', boeing: 'jumbo',
   viper: 'viper', fighter: 'viper', hammerhead: 'hammerhead', striker: 'hammerhead', wraith: 'wraith', stealth: 'wraith', // T7 hook (P01): jets
+  cargo: 'cargo', packhorse: 'cargo', freighter: 'cargo', seaplane: 'seaplane', gullwing: 'seaplane', floatplane: 'seaplane', flyingboat: 'flyingboat', leviathan: 'flyingboat', boat: 'flyingboat', glider: 'glider', thermal: 'glider', sailplane: 'glider', // T7 hook (P07): more aircraft
 };
 const WEATHER: Record<string, string> = {
   clear: 'clear', sunny: 'clear', cloudy: 'cloudy', clouds: 'fewClouds', overcast: 'overcast', rain: 'heavyRain', drizzle: 'lightRain',

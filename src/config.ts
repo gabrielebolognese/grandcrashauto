@@ -1482,6 +1482,11 @@ export const CONFIG = {
       wraith: { ref: 20, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.5, whine: 0.08, whineHz: 7200, fanHz: 1400, fan: 0.04, rumble: 0.36 },
       // T7 hook (P06): the Stormcrow bomber (deep four-engine drone)
       bomber: { ref: 32, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0.5, whine: 0.035, whineHz: 2600, fanHz: 380, fan: 0.1, rumble: 0.5 },
+      // T7 hook (P07): Packhorse turboprops, Gullwing piston, Leviathan's eight props, the silent Thermal glider
+      cargo: { ref: 26, idleRpm: 900, maxRpm: 1100, blades: 4, piston: 0.12, buzz: 0.22, wash: 0.2, roar: 0.22, whine: 0.04, whineHz: 3300, fanHz: 0, fan: 0, rumble: 0.34 },
+      seaplane: { ref: 10, idleRpm: 700, maxRpm: 2600, blades: 3, piston: 0.32, buzz: 0.18, wash: 0.12, roar: 0, whine: 0, whineHz: 0, fanHz: 0, fan: 0, rumble: 0.12 },
+      flyingboat: { ref: 34, idleRpm: 600, maxRpm: 1400, blades: 4, piston: 0.24, buzz: 0.26, wash: 0.24, roar: 0.28, whine: 0.02, whineHz: 2400, fanHz: 0, fan: 0, rumble: 0.5 },
+      glider: { ref: 6, idleRpm: 0, maxRpm: 0, blades: 0, piston: 0, buzz: 0, wash: 0, roar: 0, whine: 0, whineHz: 0, fanHz: 0, fan: 0, rumble: 0 },
       windLevel: 0.3,
       windFullKmh: 750,
       fireLevel: 0.42,
@@ -1631,6 +1636,55 @@ export const CONFIG = {
       rotatePitchDeg: 8, rotateRateDeg: 3.5, brakeDecel: 3, steerDeg: 55, suspension: [0.6, 0.3, 1.1], turbulence: 0.25,
       bay: { def: 'bomb250', count: 60, reloadS: 20, doorS: 0.9, bayHitMul: 2 },
     },
+    // ── P07 more aircraft (EXTRA_PLANE_TYPES: Become / spawn / `fly`, never parked). Every key of `prop` (+ the P07
+    // blocks). ramp: open/close time (s), extra drag × cd0 when fully open. float (water planes): static sag of the
+    // floats / hull (m), water drag (g) below planeKmh (hump, ∝ (v / planeKmh)²) and above it (planing), sideways
+    // keel grip (1/s), water rudder (rad/s² at full input), the touchdown sink rate that is still a landing (m/s).
+    cargo: {
+      mass: 70000, rotationKmh: 200, stallKmh: 170, topKmh: 650, takeoffRollM: 800, takeoffS: 20, engines: 4, fuelKg: 20000, explosionRadius: 45, glideRatio: 13,
+      cruiseKmh: 550, wingArea: 270, span: 40, oswald: 0.8, cl0: 0.45, clAlpha: 5.0, stallDeg: 16, cd0: 0.02, cm0: -0.04,
+      incidenceDeg: 2, dihedralDeg: 2, wingAcFrac: 0.08, tailVolume: 0.8, finVolume: 0.08, munkPitch: 0.25, munkYaw: 0.07,
+      flapCL: 0.8, flapCD: 0.04, gearCD: 0.012, retractable: true, flapsUpKmh: 320, flapsLandKmh: 250,
+      thrust: 50000, propV0: 400, thrustLapse: 0, waveDrag: 0.15, spoolS: 2.5, idle: 0.06,
+      inertiaScale: [1.1, 1.05, 1.25], pitchAuthority: 1.3, rollRateDeg: 30, yawAccel: 0.5, damping: [0.07, 0.04, 0.06],
+      pitchRateDeg: 8, gammaK: 0.6, bankK: 1.0, pitchRateK: 3.2, rollRateK: 3.2,
+      rotatePitchDeg: 8, rotateRateDeg: 4.5, brakeDecel: 3.5, steerDeg: 50, suspension: [0.55, 0.3, 1.1], turbulence: 0.35,
+      ramp: { openS: 2, dragK: 0.3 },
+    },
+    seaplane: {
+      mass: 2400, rotationKmh: 105, stallKmh: 95, topKmh: 300, takeoffRollM: 400, takeoffS: 18, engines: 1, fuelKg: 300, explosionRadius: 12, glideRatio: 10,
+      cruiseKmh: 220, wingArea: 33, span: 15, oswald: 0.76, cl0: 0.4, clAlpha: 5.0, stallDeg: 14.7, cd0: 0.024, cm0: -0.04,
+      incidenceDeg: 2, dihedralDeg: 4, wingAcFrac: 0.08, tailVolume: 0.62, finVolume: 0.08, munkPitch: 0.25, munkYaw: 0.07,
+      flapCL: 0.7, flapCD: 0.04, gearCD: 0, retractable: false, flapsUpKmh: 170, flapsLandKmh: 135,
+      thrust: 10500, propV0: 120, thrustLapse: 0, waveDrag: 0, spoolS: 1, idle: 0.06,
+      inertiaScale: [1, 1, 1], pitchAuthority: 1.35, rollRateDeg: 75, yawAccel: 1.4, damping: [0.05, 0.02, 0.04],
+      pitchRateDeg: 18, gammaK: 1.0, bankK: 2.0, pitchRateK: 6, rollRateK: 7,
+      rotatePitchDeg: 9, rotateRateDeg: 7, brakeDecel: 4, steerDeg: 35, suspension: [0.3, 0.3, 1.1], turbulence: 0.9,
+      float: { sag: 0.28, humpG: 0.3, planeG: 0.08, planeKmh: 60, latK: 2.5, rudder: 0.9, landVs: 4, zeta: 0.7 },
+    },
+    flyingboat: {
+      mass: 260000, rotationKmh: 240, stallKmh: 210, topKmh: 640, takeoffRollM: 2200, takeoffS: 40, engines: 8, fuelKg: 60000, explosionRadius: 80, glideRatio: 15,
+      cruiseKmh: 520, wingArea: 660, span: 92, oswald: 0.8, cl0: 0.45, clAlpha: 5.0, stallDeg: 16, cd0: 0.025, cm0: -0.04,
+      incidenceDeg: 2, dihedralDeg: 4, wingAcFrac: 0.08, tailVolume: 0.75, finVolume: 0.08, munkPitch: 0.25, munkYaw: 0.07,
+      flapCL: 0.75, flapCD: 0.03, gearCD: 0.012, retractable: true, flapsUpKmh: 360, flapsLandKmh: 300,
+      thrust: 90000, propV0: 500, thrustLapse: 0, waveDrag: 0.2, spoolS: 3.5, idle: 0.06,
+      inertiaScale: [1.15, 1.1, 1.35], pitchAuthority: 1.25, rollRateDeg: 15, yawAccel: 0.3, damping: [0.07, 0.04, 0.06],
+      pitchRateDeg: 5, gammaK: 0.45, bankK: 0.7, pitchRateK: 2.5, rollRateK: 2.2,
+      rotatePitchDeg: 8, rotateRateDeg: 3.5, brakeDecel: 3, steerDeg: 55, suspension: [0.7, 0.3, 1.1], turbulence: 0.25,
+      float: { sag: 0.9, humpG: 0.22, planeG: 0.06, planeKmh: 70, latK: 1.5, rudder: 0.12, landVs: 4, zeta: 0.6 },
+    },
+    glider: {
+      mass: 600, rotationKmh: 75, stallKmh: 70, topKmh: 250, takeoffRollM: 200, takeoffS: 10, engines: 0, fuelKg: 0, explosionRadius: 6, glideRatio: 45,
+      cruiseKmh: 110, wingArea: 16, span: 18, oswald: 0.88, cl0: 0.45, clAlpha: 5.2, stallDeg: 13, cd0: 0.0075, cm0: -0.03,
+      incidenceDeg: 2, dihedralDeg: 3, wingAcFrac: 0.08, tailVolume: 0.6, finVolume: 0.06, munkPitch: 0.25, munkYaw: 0.07,
+      flapCL: 0.4, flapCD: 0.02, gearCD: 0, retractable: false, flapsUpKmh: 130, flapsLandKmh: 95,
+      thrust: 0, propV0: 0, thrustLapse: 0, waveDrag: 0, spoolS: 1, idle: 0,
+      inertiaScale: [1, 1.1, 1.3], pitchAuthority: 1.3, rollRateDeg: 45, yawAccel: 1.0, damping: [0.05, 0.02, 0.05],
+      pitchRateDeg: 15, gammaK: 0.9, bankK: 1.6, pitchRateK: 5, rollRateK: 5,
+      rotatePitchDeg: 8, rotateRateDeg: 6, brakeDecel: 3, steerDeg: 20, suspension: [0.2, 0.3, 1.1], turbulence: 1.2,
+      // Throttle down (Ctrl / phone slider) = airbrakes (spoilers): extra drag × wing area at full deflection.
+      airbrakeCd: 0.05,
+    },
     // ── P01 fighter jets: every key of `prop` + a `jet` block (FlightModel / PlaneSystem read it via jetCfg()).
     // jet: abMul = afterburner thrust ×, dryTopFrac = share of topKmh the speed push aims at without AB, ceiling m,
     // speedBrakeCd (× wing area), assist bank/pitch limits (0 = off: endless rolls and loops), release capture limit
@@ -1712,14 +1766,14 @@ export const CONFIG = {
   planeModels: {
     instrumentHz: 10, // cockpit instrument canvas redraw rate
     /** Recommended LOD switch distances (m from the camera): [LOD0→1, LOD1→2] — see PlaneVisual.lodForDistance. */
-    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950], viper: [90, 420], hammerhead: [90, 420], wraith: [90, 420], bomber: [180, 600] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith' | 'bomber', [number, number]>,
+    lodDistance: { prop: [70, 260], bizjet: [120, 480], airliner: [170, 750], jumbo: [200, 950], viper: [90, 420], hammerhead: [90, 420], wraith: [90, 420], bomber: [180, 600], cargo: [150, 560], seaplane: [80, 300], flyingboat: [260, 1100], glider: [80, 300] } as Record<'prop' | 'bizjet' | 'airliner' | 'jumbo' | 'viper' | 'hammerhead' | 'wraith' | 'bomber' | 'cargo' | 'seaplane' | 'flyingboat' | 'glider', [number, number]>,
     /** P01: parked jets switch to the merged 1-draw-call LOD beyond this distance (m). */
     parkedJetLod: [40, 90] as [number, number],
   },
 
   // ───────────────────────────── breakup & crashes (owner: src/plane/breakup) ───
   breakup: {
-    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24, viper: 8, hammerhead: 10, wraith: 9, bomber: 18 }, // hard cap of wreck bodies per plane (incl. the main body)
+    maxBodies: { prop: 8, bizjet: 16, airliner: 22, jumbo: 24, viper: 8, hammerhead: 10, wraith: 9, bomber: 18, cargo: 18, seaplane: 9, flyingboat: 26, glider: 7 }, // hard cap of wreck bodies per plane (incl. the main body)
     lowQualityBodyScale: 0.75,
     keepMainFrac: 0.6, // the intact body survives a break if the cockpit/main component keeps ≥ this mass fraction
     debrisFrac: 0.012, // over budget: components lighter than this × plane mass become non-colliding debris

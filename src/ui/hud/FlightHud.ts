@@ -163,7 +163,7 @@ export class FlightHud {
     });
 
     // PLANE picker (switch plane mid-air): opened by the plane's r5 slot button
-    const NAMES: Record<PlaneTypeId, string> = { prop: 'Prop', bizjet: 'Jet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith', bomber: 'Stormcrow' }; // T7 hook (P01/P06): jets + bomber
+    const NAMES: Record<PlaneTypeId, string> = { prop: 'Prop', bizjet: 'Jet', airliner: 'Airliner', jumbo: 'Jumbo', viper: 'Viper', hammerhead: 'Hammerhead', wraith: 'Wraith', bomber: 'Stormcrow', cargo: 'Packhorse', seaplane: 'Gullwing', flyingboat: 'Leviathan', glider: 'Thermal' }; // T7 hook (P01/P06/P07): jets + bomber + more aircraft
     this.picker = h('div', { class: 'fl-picker' });
     for (const t of PLANE_TYPES) {
       const b = h('button', { type: 'button', text: NAMES[t] });

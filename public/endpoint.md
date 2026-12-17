@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 687 · 2026-12-17
+Endpoint version: 688 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5415,6 +5415,47 @@ State: `gca.json().features.bomber` = { runs, dropped, called, bayCrashes, cam, 
 films it, ≈ 40 s: the approach over the rooftops, the bombs leaving the bay, the shock rings walking down the street in
 slow motion, the bomber banking away, then the dud ticking in the road… For the crash: run it, `wait 22; bomber hit`.
 
+### P07 · More aircraft (Packhorse cargo plane, Gullwing seaplane, Leviathan flying boat, Thermal glider)
+
+Four more original flying machines, flown with the normal plane controls (W/S pitch, A/D bank, Q/E rudder, Shift/Ctrl
+throttle). They are never parked on airport stands: Become → Planes, Spawn → Aircraft, or `fly <type>`.
+
+- **Packhorse C-7** (`cargo`): a 40 m high-wing freighter, four turboprops, an upswept tail with a T-tail and a **rear
+  loading ramp**. 70 t, stall 170 / cruise 550 / top 650 km/h. Its weapon is the **cargo bay** (selected at once):
+  ALT (I / right mouse · pad ALT · phone ALT or 🛬 RAMP) lowers / raises the ramp (2 s, +30 % drag), FIRE (J / left
+  mouse · pad FIRE · phone FIRE or 📦 DROP) pushes the next item out (held = one every 0.5 s; phone long-press = dump
+  the hold), [ ] / pad WHEEL tap / the weapon chip / phone 🚗 CARGO = what is loaded: **6 cars** (real fleet cars, they
+  tumble out nose-down), **40 crates** (every 7th is TNT), **10 cows** (they cartwheel down as ragdolls and wander off
+  if they make it), **30 explosive barrels** (they blow up where they land). Items leave at the plane's velocity +
+  3 m/s backward; at most 12 fall at once (the drop waits for the oldest to land), 50 stay in the world (the oldest
+  vanish), the hold refills 10 s after the last item. A landing hits what is under it (D01 impact ∝ ½mv²) with a dust
+  burst: rain cars on the stadium, the cars on the roads, the towers' roofs. 4 % of the sky traffic are Packhorses.
+- **Gullwing S** (`seaplane`): a two-float bush plane (white / aqua / butter), 2.4 t, stall 95 / cruise 220 km/h.
+  Wheels in the float keels: it also lands on runways and roads.
+- **Leviathan** (`flyingboat`): a fantasy flying boat, 70 m long, 92 m gull wing, eight propellers, a boat hull in
+  cream and deep sea blue with brass trim, two rows of round portholes, tip floats on tall pylons. 260 t, stall 210 /
+  cruise 520 km/h.
+- **Thermal 3** (`glider`): a silent sailplane with 18 m white wings, coral tips, a T-tail and no engine (glide ratio
+  ≈ 45). Throttle back (Ctrl / phone slider down) = **airbrakes**; dive to gain speed, pull up to trade it for height.
+
+| command | what it does |
+|---|---|
+| `fly cargo agl 500 over city speed 70` | the Packhorse in the air (also `fly packhorse`), any `fly` option works |
+| `fly seaplane over lake` · `fly flyingboat over sea` · `fly glider agl 600` | the other three (aliases gullwing, leviathan, thermal / sailplane) |
+| `become plane.cargo` (… `plane.seaplane`, `plane.flyingboat`, `plane.glider`) | Become one here, keeping your height and speed |
+| `cargo cars` · `cargo crates` · `cargo cows` · `cargo barrels` | what the Packhorse's hold drops |
+| `ramp open` · `ramp close` (= `cargo ramp open`) | lower / raise the rear ramp (2 s) |
+| `cargo drop 1` · `cargo drop all` · `unload [n\|all]` | push 1 / n / everything out, one every 0.5 s (opens the ramp first) |
+| `cargo info` | hold contents, ramp, items dropped / falling / in the world, hardest landing (m/s) |
+| `spawn aircraft.cargo` (`.seaplane` `.flyingboat` `.glider`) | one in the sky with nobody at the controls (board it from the map, shoot it down) |
+| `trigger 4` / `trigger alt 0.2` | (Packhorse, its cargo bay selected) FIRE for 4 s = 8 items · ALT = ramp |
+
+`gca.json().features.aircraft` = `{ flying, cargo: { kind, hold, ramp, queued, live, inWorld, dropped, landed, recycled,
+maxLive, hardest } }`.
+
+**Proven scene · rain of cars.** `fly cargo agl 500 over city speed 70; cargo cars; ramp open; wait 3; unload all; wait 4;
+cam orbit` → six cars tumble out of the ramp one after another and rain onto the city.
+
 ### R01 · Endless road network
 
 **Roads** — the 6-lane highways now run in EVERY direction, forever: a jittered 4 km lattice of junctions covers the
@@ -9208,6 +9249,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v688 · 2026-12-17:** New aircraft (Become → Planes): Packhorse C-7 freighter — I / right mouse lowers the rear ramp, J / left mouse pushes cars, crates, cows or explosive barrels out ([ ] picks), plus the Gullwing S seaplane, the 92 m Leviathan flying boat and the silent Thermal 3 glider. Try: fly cargo agl 500 over city; ramp open; unload all
 
 - **v687 · 2026-12-17:** The desert's salt highways now run down the main street of abandoned boom towns: saloon, hotel, false fronts, water tower, chapel, all breakable (false fronts slam onto the street). Try 'ghosttown go' and floor it, or God → World → Desert → Ghost town: bring it down.
 
