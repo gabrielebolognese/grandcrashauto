@@ -151,6 +151,7 @@ const CAT_WORDS: Record<string, PlaceDef['category']> = {
   biome: 'biome', biomes: 'biome', ring: 'biome', rings: 'biome',
   wonder: 'wonder', wonders: 'wonder',
   island: 'island', islands: 'island',
+  egg: 'egg', eggs: 'egg', // T4 hook (O03)
   tower: 'tower', towers: 'tower',
   site: 'site', sites: 'site', sea: 'site', seas: 'site',
   road: 'road', roads: 'road', bridge: 'road', bridges: 'road',

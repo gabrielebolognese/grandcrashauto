@@ -27,6 +27,7 @@ export const CATEGORIES: { id: PlaceDef['category']; label: string; icon: string
   { id: 'biome', label: 'Biomes', icon: '🌍' },
   { id: 'wonder', label: 'Wonders', icon: '🗿' },
   { id: 'island', label: 'Islands', icon: '🏝️' },
+  { id: 'egg', label: 'Easter eggs', icon: '🥚' }, // T4 hook (O03)
   { id: 'tower', label: 'Towers', icon: '🗼' },
   { id: 'site', label: 'Sites', icon: '📡' },
   { id: 'road', label: 'Roads', icon: '🛣️' },

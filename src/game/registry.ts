@@ -93,7 +93,8 @@ export interface PlaceDef {
   id: string;
   name: string;
   icon: string;
-  category: 'city' | 'airport' | 'biome' | 'wonder' | 'island' | 'tower' | 'site' | 'road' | 'custom';
+  category: 'city' | 'airport' | 'biome' | 'wonder' | 'island' | 'tower' | 'site' | 'road' | 'custom'
+    | 'egg'; // T4 hook (O03): Teleport → Easter eggs
   feature: string;
   /** ABSOLUTE coordinates (absolute = local + ctx.origin.offset). */
   ax: number;

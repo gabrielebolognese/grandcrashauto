@@ -4,6 +4,7 @@ import { newBiomeMix, sampleBiome } from './field';
 import { newSeaInfo, SHORE_Z, seaSigned } from './geo';
 import { hash2, noiseFor, smin, sstep, type Noise2 } from './noise';
 import type { HarbourSite } from './harbour';
+import { EGG_INFO, EGG_KINDS, EGG_MAX_EXT, EGG_PLACE, eggLand, type EggKind, type EggLand } from '../../features/eggs/gen'; // T4 hook (O03): egg slots
 
 /**
  * O02 · Islands everywhere. PURE + worker-safe, ABSOLUTE coordinates, seeded by CONFIG.game.seed.
@@ -270,6 +271,183 @@ export function homeVolcano(seed = CONFIG.game.seed): { x: number; z: number } |
   return homeX === homeX ? { x: homeX, z: homeZ } : null;
 }
 
+// ─────────────────────────────── O03 · egg slots (T4 hook) ───────────────────────────────
+
+/** An easter-egg island (O03): ABSOLUTE centre, yaw of its frame (see features/eggs/gen.ts), slot 0..7 or −1 (repeat). */
+export interface EggSite {
+  /** Place id: 'egg-duck' for the eight, 'egg-duck-<ci>_<cj>' for the rare repeats beyond 45 km. */
+  id: string;
+  kind: EggKind;
+  ax: number;
+  az: number;
+  yaw: number;
+  /** cos / sin of yaw (egg frame: x' = cy·dx − sy·dz, z' = sy·dx + cy·dz). */
+  cy: number;
+  sy: number;
+  slot: number;
+  /** Influence radius of the island mask (0 = none: the duck), keep-out radius for O02 islands. */
+  ext: number;
+  clear: number;
+}
+
+const ESEA = newSeaInfo();
+let eggSeed = NaN;
+const EGG_FIXED: EggSite[] = [];
+const eggRep = new Map<number, EggSite | null>();
+let eggRepSeed = NaN;
+
+function eggClear(kind: EggKind): number {
+  const I = EGG_INFO[kind];
+  return I.ext > 0 ? I.ext : 500;
+}
+
+/** Egg frame yaw: the skull faces where `fly … target skull` comes from (south when z > 150, else east). */
+function eggYaw(kind: EggKind, az: number, seed: number, salt: number): number {
+  if (kind === 'skull') return az > 150 ? 0 : Math.PI / 2;
+  return hash2(seed, salt, 7, 7105) * Math.PI * 2;
+}
+
+function eggSpot(kind: EggKind, x: number, z: number, seed: number, placed: readonly EggSite[]): boolean {
+  const I = EGG_INFO[kind];
+  const C = CONFIG.terrain.islands;
+  if (seaSigned(x, z, seed, ESEA).c > -(EGG_PLACE.offshore + I.land)) return false;
+  // the land must not touch any shore either (long islands: probe the ends of the extent)
+  if (I.land > 600) {
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      if (seaSigned(x + Math.cos(a) * I.land, z + Math.sin(a) * I.land, seed, ESEA).c > -900) return false;
+    }
+  }
+  const clr = eggClear(kind);
+  if (cityFrontDist(x, z) < C.cityClear + clr || ferryDist(x, z) < C.ferryClear + clr || airportDist(x, z) < 2600 + clr) return false;
+  const hv = homeVolcano(seed);
+  if (hv && (hv.x - x) * (hv.x - x) + (hv.z - z) * (hv.z - z) < (clr + MAX_LAND[1] + 2 * C.gap) ** 2) return false;
+  for (const E of placed) {
+    const m = clr + E.clear + 1500;
+    if ((E.ax - x) * (E.ax - x) + (E.az - z) * (E.az - z) < m * m) return false;
+  }
+  return true;
+}
+
+function makeEgg(kind: EggKind, id: string, x: number, z: number, seed: number, slot: number, salt: number): EggSite {
+  const yaw = eggYaw(kind, z, seed, salt);
+  return { id, kind, ax: x, az: z, yaw, cy: Math.cos(yaw), sy: Math.sin(yaw), slot, ext: EGG_INFO[kind].ext, clear: eggClear(kind) };
+}
+
+/**
+ * The eight eggs of a seed (memoized): slot k (kinds shuffled by the seed) at 9 + 3.5·k km from (0, 0) on a seeded
+ * bearing, snapped to the nearest sea point ≥ 1.5 km offshore (spiral ≤ 10 km; failing that, the next radius).
+ */
+export function eggSlots(seed = CONFIG.game.seed): readonly EggSite[] {
+  if (seed === eggSeed) return EGG_FIXED;
+  eggSeed = seed;
+  EGG_FIXED.length = 0;
+  if (!CONFIG.terrain.islands.on) return EGG_FIXED;
+  const order = EGG_KINDS.map((k, i) => ({ k, r: hash2(seed, i, 0, 7100) })).sort((a, b) => a.r - b.r);
+  const P = EGG_PLACE;
+  for (let slot = 0; slot < order.length; slot++) {
+    const kind = order[slot].k;
+    const th = hash2(seed, slot, 1, 7101) * Math.PI * 2;
+    let found: EggSite | null = null;
+    for (let tryR = 0; tryR < 8 && !found; tryR++) {
+      const R = P.r0 + P.dr * (slot + tryR * 0.5);
+      const cx = Math.cos(th) * R;
+      const cz = Math.sin(th) * R;
+      for (let s = 0; s * P.spiralStep <= P.spiralMax && !found; s++) {
+        const n = s === 0 ? 1 : Math.ceil(Math.PI * 2 * s);
+        for (let j = 0; j < n; j++) {
+          const a = th + (j / n) * Math.PI * 2;
+          const x = cx + Math.cos(a) * s * P.spiralStep;
+          const z = cz + Math.sin(a) * s * P.spiralStep;
+          if (eggSpot(kind, x, z, seed, EGG_FIXED)) {
+            found = makeEgg(kind, `egg-${kind}`, x, z, seed, slot, slot);
+            break;
+          }
+        }
+      }
+    }
+    if (found) EGG_FIXED.push(found);
+  }
+  return EGG_FIXED;
+}
+
+function eggRepeatAt(ci: number, cj: number, seed: number): EggSite | null {
+  if (seed !== eggRepSeed || eggRep.size > 20000) {
+    eggRep.clear();
+    eggRepSeed = seed;
+  }
+  const key = cellKey(ci, cj);
+  const hit = eggRep.get(key);
+  if (hit !== undefined) return hit;
+  let res: EggSite | null = null;
+  const P = EGG_PLACE;
+  const cell = P.repeatCell;
+  const roll = (i: number, j: number) => hash2(seed, i, j, 7201) < P.repeatChance;
+  const kindOf = (i: number, j: number) => Math.min(EGG_KINDS.length - 1, Math.floor(hash2(seed, i, j, 7202) * EGG_KINDS.length));
+  const x = (ci + 0.2 + 0.6 * hash2(seed, ci, cj, 7204)) * cell;
+  const z = (cj + 0.2 + 0.6 * hash2(seed, ci, cj, 7205)) * cell;
+  if (roll(ci, cj) && x * x + z * z > P.repeatFrom * P.repeatFrom) {
+    const k = kindOf(ci, cj);
+    const kind = EGG_KINDS[k];
+    const prio = hash2(seed, ci, cj, 7203);
+    let ok = true;
+    // same kind ≥ 40 km apart: the lower priority roll of a pair gives way (rolls only: no sea probes, no cascade)
+    const span = Math.ceil(P.repeatSameKind / cell);
+    for (let dj = -span; dj <= span && ok; dj++)
+      for (let di = -span; di <= span; di++) {
+        if ((di === 0 && dj === 0) || !roll(ci + di, cj + dj) || kindOf(ci + di, cj + dj) !== k) continue;
+        const ddx = di * cell;
+        const ddz = dj * cell;
+        if (ddx * ddx + ddz * ddz > (P.repeatSameKind + cell) ** 2) continue;
+        if (hash2(seed, ci + di, cj + dj, 7203) < prio) {
+          ok = false;
+          break;
+        }
+      }
+    if (ok)
+      for (const E of eggSlots(seed))
+        if (E.kind === kind && (E.ax - x) * (E.ax - x) + (E.az - z) * (E.az - z) < P.repeatSameKind * P.repeatSameKind) ok = false;
+    if (ok && eggSpot(kind, x, z, seed, eggSlots(seed))) res = makeEgg(kind, `egg-${kind}-${ci}_${cj}`, x, z, seed, -1, ci * 7 + cj * 13);
+  }
+  eggRep.set(key, res);
+  return res;
+}
+
+/** Eggs whose centre lies in the ABSOLUTE rectangle (the eight + the rare repeats beyond 45 km). */
+export function eggsInRect(minX: number, minZ: number, maxX: number, maxZ: number, seed = CONFIG.game.seed, out: EggSite[] = []): EggSite[] {
+  for (const E of eggSlots(seed)) if (E.ax >= minX && E.ax <= maxX && E.az >= minZ && E.az <= maxZ) out.push(E);
+  const cell = EGG_PLACE.repeatCell;
+  const i0 = Math.floor(minX / cell);
+  const i1 = Math.floor(maxX / cell);
+  const j0 = Math.floor(minZ / cell);
+  const j1 = Math.floor(maxZ / cell);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4000) return out;
+  const near = EGG_PLACE.repeatFrom - cell * 1.5;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      // skip cells wholly inside the 45 km disc (no repeat can sit there)
+      const fx = Math.max(Math.abs(i * cell), Math.abs((i + 1) * cell));
+      const fz = Math.max(Math.abs(j * cell), Math.abs((j + 1) * cell));
+      if (fx * fx + fz * fz < near * near) continue;
+      const E = eggRepeatAt(i, j, seed);
+      if (E && E.ax >= minX && E.ax <= maxX && E.az >= minZ && E.az <= maxZ) out.push(E);
+    }
+  return out;
+}
+
+const ROOM_TMP: EggSite[] = [];
+/** Clear water from an ABSOLUTE point to the nearest egg's keep-out ring (m; large when none is near). */
+function eggRoom(x: number, z: number, seed: number): number {
+  const R = 4 * CONFIG.terrain.islands.cell + EGG_MAX_EXT;
+  ROOM_TMP.length = 0;
+  let room = 1e9;
+  for (const E of eggsInRect(x - R, z - R, x + R, z + R, seed, ROOM_TMP)) {
+    const d = Math.sqrt((E.ax - x) * (E.ax - x) + (E.az - z) * (E.az - z)) - E.clear;
+    if (d < room) room = d;
+  }
+  return room;
+}
+
 // ─────────────────────────────── cells ───────────────────────────────
 
 function candAt(ci: number, cj: number, seed: number): Cand {
@@ -290,6 +468,7 @@ function candAt(ci: number, cj: number, seed: number): Cand {
   const c = seaSigned(x, z, seed, SEA).c;
   let ok = c < -C.minOffshore;
   if (ok) ok = cityFrontDist(x, z) > C.cityClear && ferryDist(x, z) > C.ferryClear + 250;
+  if (ok && !home) ok = eggRoom(x, z, seed) > MIN_LAND[3] + C.gap; // T4 hook (O03): egg slots are reserved
   const res: Cand = { x, z, c, ok, rolled: ok && (home || hash2(seed, ci, cj, 6103) < C.chance), home };
   cands.set(key, res);
   return res;
@@ -331,6 +510,7 @@ function buildIsland(ci: number, cj: number, seed: number): Island | null {
   // room: water to the mainland, the city front, the ferry line, half the way to every neighbour's candidate
   let space = -K.c - C.gap;
   space = Math.min(space, cityFrontDist(K.x, K.z) - (C.cityClear - 1500), ferryDist(K.x, K.z) - C.ferryClear);
+  if (!K.home) space = Math.min(space, eggRoom(K.x, K.z, seed) - C.gap); // T4 hook (O03)
   for (let dj = -1; dj <= 1; dj++)
     for (let di = -1; di <= 1; di++) {
       if (di === 0 && dj === 0) continue;
@@ -898,8 +1078,20 @@ function neighbourhood(ax: number, az: number, seed: number): Island[] {
     }
   // islands may have changed (seed / reset) while the key stayed: `islandAtCell` refreshed the caches above
   nbGen = gen;
+  // T4 hook (O03): the eggs whose influence touches this cell
+  EGG_NB.length = 0;
+  EGG_TMP.length = 0;
+  for (const E of eggsInRect(x0 - EGG_MAX_EXT, z0 - EGG_MAX_EXT, x0 + cell + EGG_MAX_EXT, z0 + cell + EGG_MAX_EXT, seed, EGG_TMP)) {
+    if (E.ext <= 0) continue;
+    const ex = (E.ax < x0 ? x0 : E.ax > x0 + cell ? x0 + cell : E.ax) - E.ax;
+    const ez = (E.az < z0 ? z0 : E.az > z0 + cell ? z0 + cell : E.az) - E.az;
+    if (ex * ex + ez * ez <= E.ext * E.ext) EGG_NB.push(E);
+  }
   return NB;
 }
+const EGG_NB: EggSite[] = [];
+const EGG_TMP: EggSite[] = [];
+const ELAND: EggLand = { h: 0, coast: 0, q: 9, cliff: 0, k: 0 };
 
 const ONE = newIsleHit();
 
@@ -921,7 +1113,24 @@ export function islandSample(ax: number, az: number, seed: number, out: IsleHit)
   if (!CONFIG.terrain.islands.on) return -1e9;
   ISLAND_STATS.samples++;
   const list = neighbourhood(ax, az, seed);
-  if (list.length === 0) return -1e9;
+  // T4 hook (O03): egg islands (their own masks, gen.ts); O02 islands keep clear of them
+  for (let i = 0; i < EGG_NB.length; i++) {
+    const E = EGG_NB[i];
+    const dx = ax - E.ax;
+    const dz = az - E.az;
+    if (dx * dx + dz * dz >= E.ext * E.ext) continue;
+    const h = eggLand(E.kind, E.cy * dx - E.sy * dz, E.sy * dx + E.cy * dz, ELAND);
+    if (ELAND.coast > out.coast) out.coast = ELAND.coast;
+    if (h > out.h) {
+      out.h = h;
+      out.code = EGG_INFO[E.kind].code;
+      out.q = ELAND.q;
+      out.cliff = ELAND.cliff;
+      out.dune = 0;
+      out.k = ELAND.k;
+    }
+  }
+  if (list.length === 0) return out.h;
   const n = noiseFor(seed);
   for (let i = 0; i < list.length; i++) {
     const I = list[i];
