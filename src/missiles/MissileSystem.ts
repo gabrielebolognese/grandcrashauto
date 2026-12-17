@@ -6,7 +6,7 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext, IMissiles, LauncherInfo, SamSiteInput, SkyPlaneInfo } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
 import { isJet, type JetTypeId, type PartDamageKind, type PlaneVisual, type TrackedPlane } from '../plane/types';
-import { AirTraffic, type SkyPlane } from './AirTraffic';
+import { AirTraffic, skyScale, type SkyPlane } from './AirTraffic';
 import { Launchers, missileModel, type Launcher } from './Launchers';
 import { MissileFx, type MissileTrail } from './MissileFx';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
@@ -59,6 +59,16 @@ const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 /** The air-defence guidance law (src/missiles/guidance.ts, shared with X01's homing weapons). */
 const GUIDE: GuidanceCfg = { terminal: 140, turnRate: 1.4, closeTurn: 6, closeRange: 900, lead: 0.9, minSpeed: 60 };
+/** ASK-T2 smallRams: Rapier getter targets (no target = a new object per call). */
+const _ra = { x: 0, y: 0, z: 0 };
+const _rb = { x: 0, y: 0, z: 0 };
+const _rc = { x: 0, y: 0, z: 0 };
+const _rd = { x: 0, y: 0, z: 0 };
+/** A burning sky plane's smoke trail: × its size (size ray), stock 0.6..2.2. */
+function trailSize(p: SkyPlane): number {
+  const s = skyScale(p);
+  return clamp(p.visual.dims.span * 0.03 * s, Math.min(0.6, 0.6 * s * 2), 2.2 * Math.max(1, s));
+}
 const ENERGY: Record<string, number> = { small: 500, medium: 1600, big: 4200, nuke: 30000 };
 const JOINT_R: Record<string, number> = { small: 3.5, medium: 7, big: 12, nuke: 999 };
 
@@ -1029,12 +1039,55 @@ export class MissileSystem implements IMissiles {
   fixedUpdate(dt: number): void {
     if (this.ctx.game.state !== 'driving') return;
     this.traffic.fixedUpdate(dt);
+    this.smallRams(dt);
     for (const m of this.missiles) if (!m.done) this.fly(m, dt);
     if (this.missiles.some((m) => m.done && !m.obj.parent)) this.missiles = this.missiles.filter((m) => !(m.done && !m.obj.parent));
   }
 
   postStep(): void {
     this.traffic.postStep();
+  }
+
+  /**
+   * ASK-T2 (T2-N10): a sky plane shrunk below ×0.6 is a few metres of collider that a 250 m/s ram can step over in
+   * one physics tick: your plane's swept path within its size (+ a few metres of yours) counts as the collision.
+   */
+  private smallRams(dt: number): void {
+    const { ctx } = this;
+    if (ctx.game.mode !== 'plane') return;
+    const me = ctx.planes.currentTracked;
+    const mb = me?.body;
+    if (!mb) return;
+    const L = this.traffic.planes;
+    let any = false;
+    for (let i = 0; i < L.length; i++) if (!L[i].hit && !L[i].gone && skyScale(L[i]) < 0.6) any = true;
+    if (!any) return;
+    const mt = mb.translation(_ra), mv = mb.linvel(_rb);
+    const myR = Math.min(8, (me.visual?.dims.span ?? 10) * 0.25);
+    for (let i = 0; i < L.length; i++) {
+      const p = L[i];
+      if (p.hit || p.gone) continue;
+      const s = skyScale(p);
+      if (s >= 0.6) continue;
+      const b = this.traffic.body(p);
+      if (!b) continue;
+      const pt = b.translation(_rc), pv = b.linvel(_rd);
+      // closest approach over the last step (relative motion)
+      const rx = mt.x - pt.x, ry = mt.y - pt.y, rz = mt.z - pt.z;
+      const vx = mv.x - pv.x, vy = mv.y - pv.y, vz = mv.z - pv.z;
+      const vv = vx * vx + vy * vy + vz * vz;
+      const t = vv > 1e-6 ? clamp(-(rx * vx + ry * vy + rz * vz) / vv, -dt, 0) : 0;
+      const d = len3(rx + vx * t, ry + vy * t, rz + vz * t);
+      const r = Math.max(p.visual.dims.span, p.visual.dims.length) * 0.5 * s + myR;
+      if (d > r) continue;
+      let h = -1;
+      for (const ch of p.collHandles) {
+        h = ch;
+        break;
+      }
+      this.collide(p, h);
+      if (L[i] !== p) i--; // collide may have taken it out of the list
+    }
   }
 
   private fly(m: Missile, dt: number): void {
@@ -1162,7 +1215,7 @@ export class MissileSystem implements IMissiles {
     vis.setCharred(part, 0.9);
     if (info && ctx.fx.attachTrail) {
       const off = local.clone().sub(info.com);
-      ctx.fx.attachTrail(info.object, off.clampLength(0, 3), { fire: 1, smoke: 1, size: clamp(vis.dims.span * 0.03, 0.6, 2.2) });
+      ctx.fx.attachTrail(info.object, off.clampLength(0, 3), { fire: 1, smoke: 1, size: trailSize(p) });
     }
   }
 
@@ -1171,8 +1224,10 @@ export class MissileSystem implements IMissiles {
     const col = this.ctx.physics.world.getCollider(handle);
     const part = (this.ctx.physics.tagOf(handle)?.data as { part?: string } | undefined)?.part ?? 'fuselageCenter';
     const at = col ? new THREE.Vector3().copy(col.translation() as THREE.Vector3Like) : p.pos.clone();
-    this.ctx.fx.explosionEx?.({ position: at, velocity: p.vel.clone(), radius: 14, kind: 'impact', light: true });
-    this.ctx.events.emit('planeExplosion', { position: at, velocity: p.vel.clone(), radius: 14, kind: 'secondary' });
+    // ASK-T2: a giant goes up like a giant, a shrunk one pops (≥ 4 m: you still see the ram connect)
+    const R = 14 * clamp(skyScale(p), 0.3, 8);
+    this.ctx.fx.explosionEx?.({ position: at, velocity: p.vel.clone(), radius: R, kind: 'impact', light: true });
+    this.ctx.events.emit('planeExplosion', { position: at, velocity: p.vel.clone(), radius: R, kind: 'secondary' });
     this.hitPlane(p, at, part, 'big');
     // and your plane: the joints near the contact break too
     const me = this.ctx.planes.currentTracked;
@@ -1223,7 +1278,7 @@ export class MissileSystem implements IMissiles {
     // where it is (world) for the fx
     info.object.updateWorldMatrix(true, false);
     const at = _v.setFromMatrixPosition(info.object.matrixWorld).clone();
-    const size = clamp(vis.dims.span * 0.03, 0.6, 2.2);
+    const size = trailSize(p);
     if (energy >= HP * 6 || (info.kind !== 'engine' && f1 >= 2)) {
       // structural break: the joints around the part (huge hits: a bigger warhead)
       this.hitPlane(p, at, name, energy >= HP * 40 ? 'big' : energy >= HP * 12 ? 'medium' : 'small');
@@ -1265,7 +1320,7 @@ export class MissileSystem implements IMissiles {
     if (p.gone || p.hit) return;
     const vis = p.visual;
     const at = p.pos.clone();
-    ctx.fx.debrisBurst?.({ position: at, velocity: p.vel.clone(), count: 16, size: clamp(vis.dims.span * 0.02, 0.4, 1.6), kind: 'panel' });
+    ctx.fx.debrisBurst?.({ position: at, velocity: p.vel.clone(), count: 16, size: clamp(vis.dims.span * 0.02, 0.4, 1.6) * clamp(skyScale(p), 0.3, 8), kind: 'panel' });
     ctx.fx.smoke(at, 2);
     const has = (n: string) => !!vis.partByName[n]?.object.parent;
     if (depth >= 3) {
@@ -1274,7 +1329,7 @@ export class MissileSystem implements IMissiles {
       return;
     }
     const part = depth === 1 ? (['fuselageFwd', 'cockpit', 'fuselageCenter'].find(has) ?? 'fuselageCenter') : (['wingL2', 'wingR2', 'wingL1', 'wingR1'].find(has) ?? 'fuselageCenter');
-    const r = clamp(vis.dims.span * 0.35, 6, 24);
+    const r = clamp(vis.dims.span * 0.35, 6, 24) * clamp(skyScale(p), 0.3, 8);
     ctx.fx.explosionEx?.({ position: at, velocity: p.vel.clone(), radius: r, kind: 'secondary', light: true });
     ctx.events.emit('planeExplosion', { position: at.clone(), velocity: p.vel.clone(), radius: r, kind: 'secondary' });
     this.strike(p, at, part, depth === 1 ? 'medium' : 'small');

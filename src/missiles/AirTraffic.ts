@@ -73,9 +73,18 @@ const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const ZERO_V: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const IDENT_Q: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
-/** X08-c size ray: a resized sky plane weighs 50 kg–400 t. */
+/** X08-c size ray: a resized sky plane weighs 50 kg–400 t (its size is free within SKY_SCALE_MIN..MAX, the mass clamps). */
 export const RESCALE_MIN_KG = 50;
 export const RESCALE_MAX_KG = 400_000;
+/** ASK-T2 (T2-N10): the size range of a sky plane (× its model). */
+export const SKY_SCALE_MIN = 0.05;
+export const SKY_SCALE_MAX = 24;
+
+/** A sky plane's size (× its model; 1 = stock). Breakup, fx and hit radii multiply its `dims` by this. */
+export function skyScale(p: SkyPlane): number {
+  const s = p.visual.root.scale.x;
+  return s > 0 ? s : 1;
+}
 
 /**
  * P06 · one kinematic flight step for route controllers (`skyTraffic.control`): turn at `turn` rad/s (+ = left, toward
@@ -314,36 +323,38 @@ export class AirTraffic {
   }
 
   /**
-   * X08-c · size ray: resize an INTACT sky plane to `scale` × its model (uniform; the mass is clamped to 50 kg–400 t, ×
-   * s³). Part colliders are rebuilt at the new size (half extents / offsets × s), additional mass × s³, inertia × s⁵,
-   * visual root scaled, and the plane is re-registered with the breakup system (it reads the root scale: pieces, part
-   * boxes, joints, fires and HP follow). Pinned for 3 min (a demotion would forget the size). Returns the scale applied,
-   * or a reason string when it refuses.
+   * X08-c · size ray (+ ASK-T2 T2-N10: 0.05..24): resize an INTACT sky plane to `scale` × its model (uniform). Part
+   * colliders are rebuilt at the new size (half extents / offsets × s, never thinner than 4 cm), the mass is × s³ but
+   * clamped to 50 kg–400 t (inertia follows the clamped mass × s²), the contact threshold follows the mass (a shrunk
+   * plane still breaks when you ram it), CCD on below ×0.5, the visual root is scaled, and the plane is re-registered
+   * with the breakup system (it reads the root scale: pieces, part boxes, joints, fires and HP follow). Pinned for
+   * 3 min (SkyFlights re-applies the size when a flight is promoted again). Returns the scale applied, or a reason.
    */
   rescale(p: SkyPlane, scale: number): number | string {
     const { ctx } = this;
     const b = this.body(p);
     if (p.gone || !b) return 'it is gone';
     if (p.hit || p.tracked.brokenJoints.size > 0) return 'it is already coming apart';
+    if (!Number.isFinite(scale)) return 'not a size';
     const v = p.visual;
     const m0 = Math.max(1, v.mass);
-    const lo = Math.cbrt(RESCALE_MIN_KG / m0), hi = Math.cbrt(RESCALE_MAX_KG / m0);
-    const s = THREE.MathUtils.clamp(scale, lo, hi);
-    const s3 = s * s * s, s5 = s3 * s * s;
+    const s = THREE.MathUtils.clamp(scale, SKY_SCALE_MIN, SKY_SCALE_MAX);
+    if (Math.abs(s - skyScale(p)) < 1e-4) return s;
+    const mass = THREE.MathUtils.clamp(m0 * s * s * s, RESCALE_MIN_KG, RESCALE_MAX_KG);
+    const iK = (mass / m0) * s * s;
     // colliders: drop the old, build the new (same tags, same part order)
     for (const h of p.collHandles) {
       const c = ctx.physics.world.getCollider(h);
       if (c) ctx.physics.removeCollider(c);
     }
     p.collHandles.clear();
-    const mass = m0 * s3;
     for (const part of v.parts) {
       if (part.kind === 'gear') continue;
       if (part.object.parent !== v.root) continue;
       const h = part.halfExtents;
       if (!(h.x > 0.01 && h.y > 0.01 && h.z > 0.01)) continue;
       const c = part.boxCenter;
-      const desc = RAPIER.ColliderDesc.cuboid(h.x * s, h.y * s, h.z * s)
+      const desc = RAPIER.ColliderDesc.cuboid(Math.max(0.04, h.x * s), Math.max(0.04, h.y * s), Math.max(0.04, h.z * s))
         .setTranslation(c.x * s, c.y * s, c.z * s)
         .setDensity(0)
         .setFriction(0.5)
@@ -355,7 +366,7 @@ export class AirTraffic {
       ctx.physics.tag(col, { kind: 'plane', material: 'metal', data: { part: part.name, sky: p.id } });
       p.collHandles.add(col.handle);
     }
-    _w.set(v.inertia.x * s5, v.inertia.y * s5, v.inertia.z * s5);
+    _w.set(v.inertia.x * iK, v.inertia.y * iK, v.inertia.z * iK);
     b.setAdditionalMassProperties(mass, ZERO_V, _w, IDENT_Q, true);
     b.recomputeMassPropertiesFromColliders();
     b.enableCcd(s < 0.5);
@@ -368,6 +379,7 @@ export class AirTraffic {
       /* breakup not ready */
     }
     p.pinnedUntil = Math.max(p.pinnedUntil, this.now + 180);
+    if (p.flight) p.flight.scale = s;
     return s;
   }
 

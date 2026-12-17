@@ -1462,3 +1462,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Opted in: P03 gunsight canvas `gsight fade-cine`, ships HUD `shp-hud fade-cine` + `shp-hint fade-ext`,
   X01 `wpn-hint fade-ext`. Missile / bomb cam overlays (as-cam, cm-cam, xp-cam, as-seeker, dd-static…) are left
   WITHOUT classes on purpose: they are the cinematic content and stay visible under the letterbox.
+
+## ASK-T2 · T2-N10 sky-plane size API (2026-12-17)
+- `ctx.skyTraffic.setScale?(id, s)` / `scaleOf?(id)` (skyTraffic.ts, SkyFlights "ISkyTraffic"): pin 3 min + promote,
+  then `AirTraffic.rescale`. Event `skyTraffic.scaled {id, scale}`. Command `traffic size <#|nearest> [0.05..24]`.
+- `AirTraffic.rescale` now takes ANY size in `SKY_SCALE_MIN..MAX` (0.05..24); only the MASS clamps (50 kg–400 t,
+  inertia = I0 × m/m0 × s²), colliders ≥ 4 cm half extent, contact threshold follows the clamped mass. The size is
+  stored on `Flight.scale` and re-applied in `promote()` (reset in `start()`). `skyScale(p)` helper exported.
+- Shrunk planes (< ×0.6) and rams: `MissileSystem.smallRams` (fixed step) = swept closest approach of your plane vs
+  each shrunk sky plane within its size + ¼ of your span → `collide()`. Collide / debrisRain blasts and smoke-trail
+  sizes (`trailSize`) scale; weapons target radius + Intercept spanOf follow the size.
+- T8 hook in aerofx (2 lines): contrail exhaust points × root scale, vapour-cone / boom subject radius × scale.
+  Ribbon WIDTH is a per-kind shader uniform in src/fx/AeroFx.ts (T8): per-ribbon width not done.
+- T2's god-size matcher still calls `traffic.rescale` directly (works; their file, they switch when they want).

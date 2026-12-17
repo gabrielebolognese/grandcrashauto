@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 968 · 2026-12-17
+Endpoint version: 969 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6367,13 +6367,15 @@ does not touch the sky; a hit plane's slot refills with a new flight after 20 s.
 | `traffic count` | `312 flights in the sky · 10 real planes · 141 impostors · density 1 (Normal)` |
 | `traffic density 2` · `traffic density holiday` · `traffic density off` | 0–3 or off / light / normal / busy / holiday |
 | `traffic route 12` · `traffic info 12` | the ABSOLUTE route ahead of flight 12 · its full record (JSON) |
+| `traffic size nearest 0.1` · `traffic size 12 8` · `traffic size 12` | resize a sky plane ×0.05 (a toy) .. ×24 (a 900 m giant): visual, hit colliders, mass (50 kg–400 t), breakup pieces / fires, contrails and smoke trails all follow; pinned 3 min (kept when the flight comes back). Rams, missiles and guns still hit a shrunk one. Without a size it prints the current one. Scene: `traffic size nearest 12; ram nearest` (a jumbo the size of a mountain ridge folding around your jet) |
 | `board nearest` · `board 12` · `board jumbo` | take its controls (mode becomes `plane`, same type, altitude ±5 m, same speed) |
 | `shoot 12` · `shootdown 12` · `ram 12` · `watch 12` · `nuke 12` | as before, now for any id at any distance |
 
 `gca.json().features.skytraffic` = `{ flights, real, impostors, density, goArounds }`. Events: `skytraffic.boarded {id, type}`,
 `skytraffic.down {id, type, flightNo, dest, pax, ax, az}`, `skytraffic.goAround {id, type, flightNo, why: blocked |
 spacing | atc, byPlayer, divert, ax, az}`. For other features: `ctx.skyTraffic` (byId / all / pin /
-control / markHit / damage / remove / adopt / board / info / route / count / density) and
+control / markHit / damage / remove / adopt / board / info / route / count / density / setScale / scaleOf; event
+`skyTraffic.scaled {id, scale}`) and
 `missiles.damageSkyPlane(id, part, energy)`.
 
 Scenes to film (written from the code, not filmed yet): "Go around!": `traffic block; wait 32` — sitting on the runway
@@ -12740,6 +12742,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v969 · 2026-12-17:** Any sky plane can now be shrunk to a toy (×0.05) or blown up to a 900 m giant (×24): try `traffic size nearest 10` then ram it; shrunk planes still break when you ram or shoot them.
 
 - **v968 · 2026-12-17:** Viaduct works sites now have tower cranes you can topple (shoot the mast), a yard of spare 900 t girders that slide when you ram the stack, welding sparks at the deck front at night, and rifle-shot tendon cracks during the unzip. Try 'works go yard'.
 

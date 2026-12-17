@@ -5,7 +5,7 @@ import type { GameContext } from '../game/contracts';
 import { planeCfg } from '../plane/FlightModel';
 import { isJet, type AutopilotCmd } from '../plane/types';
 import type { WeaponTarget } from '../features/weapons/types';
-import type { SkyPlane } from './AirTraffic';
+import { skyScale, type SkyPlane } from './AirTraffic';
 import type { MissileSystem } from './MissileSystem';
 import { skySurface } from './ground';
 
@@ -199,7 +199,7 @@ export class Intercept {
   }
 
   private spanOf(t: InterceptTarget): number {
-    return isExt(t) ? t.span : (t as SkyPlane).visual.dims.span;
+    return isExt(t) ? t.span : (t as SkyPlane).visual.dims.span * skyScale(t as SkyPlane);
   }
 
   init(): void {

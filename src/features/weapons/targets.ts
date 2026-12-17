@@ -4,6 +4,7 @@ import { jetCfg } from '../../plane/FlightModel';
 import { isJet } from '../../plane/types';
 import { missileSystem } from './compat';
 import type { TargetKind, TargetSource, WeaponTarget } from './types';
+import { skyScale } from '../../missiles/AirTraffic';
 
 /**
  * X01's target sources (lock-on, `aim nearest …`). Each target object is created once per thing and reused
@@ -56,6 +57,7 @@ export function skySource(ctx: GameContext): TargetSource {
         }
         t.pos.copy(p.pos);
         t.vel.copy(p.vel);
+        t.radius = Math.max(8, p.visual.dims.span * 0.5 * skyScale(p)); // ASK-T2: resized planes (size ray)
         // P03 heat: burning / falling planes glow (1), jets 0.85, airliners 0.7, props 0.5
         t.heat = p.hit || p.limp > 0 ? 1 : isJet(p.type) ? 0.85 : p.type === 'prop' ? 0.5 : 0.7;
         if (t.pos.distanceToSquared(center) <= r2) out.push(t);

@@ -200,6 +200,19 @@ registerAgentCommand(
       const r = sky.route(id);
       return r.length ? r.map(([x, z]) => `${Math.round(x)} ${Math.round(z)}`).join(' → ') : `error: no route for #${id}`;
     }
+    if (k === 'size' || k === 'scale') {
+      // ASK-T2 (T2-N10): traffic size <# | nearest> [×0.05..24]
+      const w = (args[1] ?? 'nearest').replace('#', '');
+      const id = w === 'nearest' ? nearestId(ctx) : parseInt(w, 10);
+      if (id === null || !Number.isFinite(id)) return 'error: traffic size <plane # | nearest> [0.05..24]';
+      if (args[2] === undefined) return `#${id} is ×${(sky.scaleOf?.(id) ?? 1).toFixed(2)}`;
+      const want = parseFloat(args[2].replace(/^[x×]/, ''));
+      if (!Number.isFinite(want) || !sky.setScale) return 'error: traffic size <plane # | nearest> [0.05..24]';
+      const r = sky.setScale(id, want);
+      if (typeof r === 'string') return `error: ${r}`;
+      const p = sky.byId(id);
+      return `#${id} ${p?.name ?? ''} is now ×${r.toFixed(2)}${p ? ` (${Math.round(p.visual.dims.length * r)} m long)` : ''} — pinned 3 min; ram it, shoot it, it breaks at its size`;
+    }
     if (k === 'info') {
       const id = parseInt((args[1] ?? '').replace('#', ''), 10);
       const i = Number.isFinite(id) ? sky.info(id) : null;
@@ -208,7 +221,7 @@ registerAgentCommand(
     const n = /^\d+$/.test(k) ? Math.max(1, Math.min(2000, parseInt(k, 10))) : 20;
     return listTraffic(ctx, n, false);
   },
-  'traffic [n | all | real | count | airports | density 0..3|off|light|normal|busy|holiday | route <#> | info <#> | goaround [#|next] | block] — the busy sky: the nearest 20 flights (any distance; * = a real plane right now; TAKEOFF / APPROACH / LANDING / PARKED / JOINING / GO-AROUND / DIVERTING near airports), ids work at any distance (an action promotes a far plane in ~1 frame). airports = the approach queues (on final, nearest the runway first), joiners, go-around circuits, departures, RUNWAY BLOCKED. goaround = send a plane on final around now. block = teleport onto the nearest runway facing the approach: arrivals go around over you',
+  'traffic [n | all | real | count | airports | density 0..3|off|light|normal|busy|holiday | route <#> | info <#> | size <#|nearest> [0.05..24] | goaround [#|next] | block] — the busy sky: the nearest 20 flights (any distance; * = a real plane right now; TAKEOFF / APPROACH / LANDING / PARKED / JOINING / GO-AROUND / DIVERTING near airports), ids work at any distance (an action promotes a far plane in ~1 frame). airports = the approach queues (on final, nearest the runway first), joiners, go-around circuits, departures, RUNWAY BLOCKED. goaround = send a plane on final around now. block = teleport onto the nearest runway facing the approach: arrivals go around over you. size = shrink a sky plane to a toy (×0.05) or blow it up to a 900 m giant (×24): colliders, mass, breakup pieces, fires and contrails follow',
   { feature: NAME, aliases: ['sky'], override: true },
 );
 

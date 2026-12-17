@@ -74,8 +74,21 @@ export interface ISkyTraffic {
   route(id: number): [number, number][];
   /** Flights in the sky now (all tiers) and how many are real. */
   readonly count: { flights: number; real: number; impostors: number };
+  /** ASK-T2 (T2-N10) · resize a sky plane (any tier: promoted + pinned 3 min) to `s` × its model, 0.05..24: visual,
+   * hit colliders (rams / missiles / weapons still hit a shrunk one), mass (50 kg–400 t), breakup pieces / HP / fires,
+   * trail + contrail widths. Only an intact plane. Returns the scale applied, or a reason string. Event `skyTraffic.scaled`. */
+  setScale?(id: number, s: number): number | string;
+  /** Its size (× model; 1 = stock, also for an unknown id). */
+  scaleOf?(id: number): number;
   /** Sky density multiplier (0 off · 0.5 light · 1 normal · 2 busy · 3 holiday rush), saved. */
   density: number;
+}
+
+declare module '../core/events' {
+  interface GameEvents {
+    /** ASK-T2 (T2-N10): a sky plane was resized (skyTraffic.setScale). */
+    'skyTraffic.scaled': { id: number; scale: number };
+  }
 }
 
 declare module '../game/contracts' {

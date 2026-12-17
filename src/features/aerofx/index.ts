@@ -598,7 +598,8 @@ class AeroSystem implements FeatureSystem, AeroApi {
         const s = this.subject(p.id);
         if (s) {
           const g = ground(this.ctx, root.position.x, root.position.z);
-          this.feed(s, root.position, p.vel, root.position.y - g, p.speed / a, p.visual.dims.span * 0.45, p.visual.dims.length * 0.35, false);
+          const sc = root.scale.x || 1; // T7 hook (ASK-T2 size ray): a resized plane's cone / carpet follow its size
+          this.feed(s, root.position, p.vel, root.position.y - g, p.speed / a, p.visual.dims.span * 0.45 * sc, p.visual.dims.length * 0.35 * sc, false);
         }
       }
       // contrails from the outer engines
@@ -612,7 +613,7 @@ class AeroSystem implements FeatureSystem, AeroApi {
         if (e === 1 && ei === 0) break;
         const r = this.ribbon(aero, (p.id + 1) * 16 + e, RK.contrail, AERO.contrailLife);
         if (r < 0) break;
-        _t.copy(E[ei].exhaustPoint).applyQuaternion(root.quaternion).add(root.position);
+        _t.copy(E[ei].exhaustPoint).multiplyScalar(root.scale.x || 1).applyQuaternion(root.quaternion).add(root.position); // T7 hook (ASK-T2): resized
         this.emit(aero, r, _t.x, _t.y, _t.z, p.vel, dt, AERO.contrailLife);
       }
     }

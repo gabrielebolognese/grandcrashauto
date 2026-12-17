@@ -5,7 +5,7 @@ import type { GameContext, SkyPlaneInfo } from '../game/contracts';
 import type { TaskHandle } from '../core/Tasks';
 import { type PartDamageKind, type PlaneTypeId, JET_TYPES } from '../plane/types';
 import { airportSiteById } from '../features/airports/gen';
-import { SKY_ALT, SKY_LABEL, SKY_SPEED, type AirTraffic, type SkyPlane } from './AirTraffic';
+import { SKY_ALT, SKY_LABEL, SKY_SPEED, skyScale, type AirTraffic, type SkyPlane } from './AirTraffic';
 import type { ISkyTraffic, SkyAdopt, SkyCtrl, SkyFlightInfo } from './skyTraffic';
 import { SkyFlyover } from './SkyFlyover';
 import { nearCamera, naturalHeightAbs } from './ground';
@@ -69,6 +69,8 @@ export interface Flight {
   imp: boolean;
   /** Sky time it appeared (impostors grow in). */
   born: number;
+  /** ASK-T2 (T2-N10): its size (× model) after a size ray / skyTraffic.setScale; re-applied on promote. */
+  scale?: number;
   // ── Slice C: airports ──
   /** 0 cruise (analytic) · 1 departure (take-off roll + 8° climb-out, integrated) · 2 approach + landing (integrated) ·
    * 3 vectored (P04-b: joining the queue, a go-around circuit, a divert; pursuit along its route, integrated). */
@@ -651,6 +653,7 @@ export class SkyFlights implements ISkyTraffic {
     f.name = `${SKY_LABEL[f.type]} · ${f.flightNo} · to ${f.dest}`;
     f.t0 = this.t;
     f.pinnedUntil = 0;
+    f.scale = 1;
     f.real = null;
     f.imp = false;
     f.born = initial ? -99 : this.t;
@@ -1021,6 +1024,7 @@ export class SkyFlights implements ISkyTraffic {
       p.speed = Math.max(1, f.v);
     }
     this.traffic.setGear(p, f.gear);
+    if (f.scale !== undefined && f.scale !== 1) this.traffic.rescale(p, f.scale);
     f.real = p;
     f.imp = false;
     this.stamp++;
@@ -2072,6 +2076,25 @@ export class SkyFlights implements ISkyTraffic {
 
   markHit(p: SkyPlane): void {
     this.traffic.markHit(p);
+  }
+
+  /** ASK-T2 (T2-N10): resize (AirTraffic.rescale: visual, hit colliders, mass, breakup, trails), pinned 3 min. */
+  setScale(id: number, s: number): number | string {
+    const p = this.pin(id, 180);
+    if (!p || p.gone) return 'no such plane';
+    const r = this.traffic.rescale(p, s);
+    if (typeof r === 'number') {
+      const f = this.ids.get(id);
+      if (f) f.scale = r;
+      this.ctx.events.emit('skyTraffic.scaled', { id, scale: r });
+    }
+    return r;
+  }
+
+  scaleOf(id: number): number {
+    const p = this.byId(id);
+    if (p) return skyScale(p);
+    return this.ids.get(id)?.scale ?? 1;
   }
 
   damage(id: number, part: string, energy: number, kind?: PartDamageKind): void {
