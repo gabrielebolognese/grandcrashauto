@@ -10,12 +10,13 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable } from '../../game/registry';
 import { designate, type Designation } from '../airstrikes/Designator';
-import { playerAt, surfaceAt } from '../airstrikes/util';
+import { headingOf, playerAt, surfaceAt } from '../airstrikes/util';
 import { len2 } from '../../core/math';
 import { SCFG } from './config';
 import { Fiestas, type Fiesta, type FiestaMode, type Palette } from './balloons/Fiesta';
 import { SPECIAL_LABEL, SPECIALS, type SpecialKind } from './balloons/BalloonMesh';
-import { AirShows } from './airshow/Team';
+import { AirShows, TEAM_LABEL, type Team, type TeamKind } from './airshow/Team';
+import { MAN_LABEL, MAN_NAMES, type ManName } from './airshow/Program';
 
 const NAME = 'skyshow';
 
@@ -61,6 +62,10 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
       }),
       ctx.events.on('physicsBudget.cleanup', () => {
         for (const f of this.fiestas.list) this.fiestas.restart(f);
+      }),
+      // Teleport → "Air show (city beach)": the show starts as you arrive
+      ctx.events.on('teleport.arrived', (e) => {
+        if (e.id === 'skyshow.airshow' && !this.shows.teams.length) this.report(ctx.commands.exec('airshow sunburst beach'));
       }),
     );
   }
@@ -309,6 +314,153 @@ registerAgentCommand(
   { feature: NAME, aliases: ['skyballoons', 'balloonfiesta'] },
 );
 
+// ───────────────────────────── air show commands ─────────────────────────────
+/** The city beach show: centre over the water, the crowd on the beach (north of it). */
+const BEACH = { ax: 0, az: 640, sx: 0, sz: -1 };
+
+function teamOf(w: string): TeamKind | null {
+  if (w === 'daisy' || w === 'daisychain' || w === 'props' || w === 'prop' || w === 'trainers') return 'daisy';
+  if (w === 'sunburst' || w === 'sunburstnine' || w === 'nine' || w === 'jets' || w === 'vipers' || w === 'viper') return 'sunburst';
+  return null;
+}
+
+function manOf(w: string): ManName | 'all' | null {
+  if (w === 'all' || w === 'program' || w === 'full') return 'all';
+  if (w === 'bombburst' || w === 'bomb-burst' || w === 'burst' || w === 'bomb') return 'bombburst';
+  if (w === 'wall' || w === 'pyro' || w === 'fire') return 'finale';
+  if (w === 'barrel' || w === 'barrelroll') return 'roll';
+  return (MAN_NAMES as readonly string[]).includes(w) ? (w as ManName) : null;
+}
+
+function teamLine(t: Team): string {
+  const S = sys!.shows;
+  return `🛩 ${t.name} (#${t.id}, ${t.kind === 'daisy' ? 'prop trainers' : 'Viper jets'}): ${S.flying(t)} flying, ${t.lostN} lost · now: ${S.manName(t)}${t.only ? ` (repeating ${MAN_LABEL[t.only]})` : ''} · t ${Math.round(t.t)} s · break-aways ${t.breaks}${t.reformedIn >= 0 ? ` (last re-formed in ${t.reformedIn} s)` : ''} · lead #${S.leadId(t)} · centre ${Math.round(t.cx)} ${Math.round(t.cz)}`;
+}
+
+function airshowCmd(args: string[], ctx: GameContext): string {
+  if (!sys) return 'error: sky shows are off';
+  const S = sys.shows;
+  const sub = (args[0] ?? '').toLowerCase();
+  if (sub === 'join') return S.join();
+  if (sub === 'leave') {
+    if (!S.joined) return 'not in a formation';
+    S.leave(false);
+    return '🛩 left the formation';
+  }
+  if (sub === 'stop' || sub === 'clear' || sub === 'cancel' || sub === 'off') {
+    const n = S.teams.length;
+    for (const t of S.teams.slice()) S.remove(t);
+    return `🛩 ${n} team(s) landed (wreckage stays)`;
+  }
+  if (sub === 'log' || sub === 'status' || sub === 'info') {
+    if (!S.teams.length) return 'no air show flying · airshow sunburst beach | airshow daisy here';
+    return S.teams.map(teamLine).join('\n') + (S.joined ? ` · you fly with ${S.joined.name}` : '') + ` · worst slot error ${Math.round(S.slotErr * 10) / 10} m`;
+  }
+  if (sub === 'watch') {
+    const t = S.nearest();
+    if (!t) return 'error: no air show flying';
+    const id = S.leadId(t);
+    if (ctx.game.mode === 'plane' && ctx.planes.active && id >= 0) return ctx.commands.exec(`watch ${id}`);
+    // on the ground: to the grandstand, facing the show line
+    const W = SCFG.airshow.crowdW * (t.v / 140) + 50;
+    return ctx.commands.exec(`teleport at ${Math.round(t.cx + t.sx * W)} ${Math.round(t.cz + t.sz * W)} heading ${Math.round(headingOf(-t.sx, -t.sz))}`);
+  }
+  if (sub === 'show' || sub === 'do' || sub === 'fly') {
+    const m = manOf((args[1] ?? '').toLowerCase());
+    if (!m) return `error: airshow show ${MAN_NAMES.join('|')}|all`;
+    const t = S.nearest();
+    if (!t) return 'error: no air show flying (airshow daisy here)';
+    S.show(t, m);
+    return m === 'all' ? `🛩 ${t.name}: the full program` : `🛩 ${t.name}: ${MAN_LABEL[m]} next (repeating; airshow show all for the program)`;
+  }
+  // airshow [daisy|sunburst] [beach | here | me | at x z | place] [show name]
+  let kind: TeamKind = 'sunburst';
+  let only: ManName | null = null;
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const k = args[i].toLowerCase();
+    const tk = teamOf(k);
+    if (tk) {
+      kind = tk;
+      continue;
+    }
+    if (k === 'show' || k === 'only') {
+      const m = manOf((args[i + 1] ?? '').toLowerCase());
+      if (!m) return `error: show ${MAN_NAMES.join('|')}|all`;
+      only = m === 'all' ? null : m;
+      i++;
+      continue;
+    }
+    if (k === 'at' || k === 'over' || k === 'on') continue;
+    words.push(k);
+  }
+  const off = ctx.origin.offset;
+  let cx = BEACH.ax, cz = BEACH.az, sx = BEACH.sx, sz = BEACH.sz;
+  let where = 'the city beach';
+  if (words.length && words[0] !== 'beach' && words[0] !== 'city') {
+    const cam = ctx.engine.camera.position;
+    if (words[0] === 'me' || words[0] === 'player') {
+      // the show line 600 m ahead of you, the crowd side = you
+      if (!playerAt(ctx, _v)) return 'error: no player position';
+      ctx.engine.camera.getWorldDirection(_f);
+      const h = len2(_f.x, _f.z) || 1;
+      cx = _v.x + off.x + (_f.x / h) * 600;
+      cz = _v.z + off.z + (_f.z / h) * 600;
+      where = 'in front of you';
+    } else {
+      const w = whereOf(ctx, words, () => null);
+      if (typeof w === 'string') return w;
+      cx = w.ax;
+      cz = w.az;
+      where = w.name;
+    }
+    sx = cam.x + off.x - cx;
+    sz = cam.z + off.z - cz;
+    if (len2(sx, sz) < 5) {
+      sx = 0;
+      sz = -1;
+    }
+  }
+  const r = S.create(kind, cx, cz, sx, sz, undefined, only);
+  if (typeof r === 'string') return r;
+  return `🛩 ${TEAM_LABEL[kind]}: ${kind === 'daisy' ? '5 prop trainers' : '9 Viper jets'} over ${where} · ${only ? `repeating ${MAN_LABEL[only]}` : 'program: diamond, arrow, loop, barrel roll, heart + arrow, bomb-burst, mirror, opposition, finale wall of fire'} · hold behind the lead 3 s to JOIN`;
+}
+
+registerAgentCommand(
+  'airshow',
+  (args, _raw, ctx) => airshowCmd(args, ctx),
+  'airshow [daisy|sunburst] [beach | here | me | at x z | place] [show diamond|arrow|loop|roll|heart|bombburst|mirror|opposition|finale|all] · ' +
+    'airshow join | leave | show <name> | watch | log | stop — Y14: an aerobatic team (Daisy Chain = 5 prop trainers, Sunburst Nine = 9 Viper jets) ' +
+    'flies a 6–7 min display over the show line with coloured smoke, the crowd on the near side (you / the beach). Ram one: it breaks up, the rest ' +
+    'break away and re-form without it. JOIN: hold within 150 m behind the lead on its heading for 3 s (or airshow join): your plane holds the ' +
+    'left-wing slot, smoke on; a hard stick input leaves.',
+  { feature: NAME, aliases: ['airshows'] },
+);
+
+registerAgentCommand(
+  'pyro',
+  (_args, _raw, ctx) => {
+    if (!sys) return 'error: sky shows are off';
+    const S = sys.shows;
+    const t = S.nearest();
+    const off = ctx.origin.offset;
+    const L = SCFG.airshow.pyroLen / 2;
+    if (t) {
+      const W = -110 * (t.v / 140);
+      const n = S.pyro.wall(t.cx - t.ax * L + t.sx * W, t.cz - t.az * L + t.sz * W, t.cx + t.ax * L + t.sx * W, t.cz + t.az * L + t.sz * W);
+      return `🔥 wall of fire: ${n} blasts along ${SCFG.airshow.pyroLen} m of ${t.name}'s show line`;
+    }
+    crosshair(ctx, _v);
+    ctx.engine.camera.getWorldDirection(_f);
+    const h = len2(_f.x, _f.z) || 1;
+    const rx = -_f.z / h, rz = _f.x / h;
+    const n = S.pyro.wall(_v.x + off.x - rx * L, _v.z + off.z - rz * L, _v.x + off.x + rx * L, _v.z + off.z + rz * L);
+    return `🔥 wall of fire: ${n} blasts across the crosshair (${SCFG.airshow.pyroLen} m)`;
+  },
+  'pyro · a 400 m wall of fire (20 blasts radius 18, 0.12 s apart) along the nearest air show line, else across the crosshair (Y14)',
+  { feature: NAME },
+);
+
 registerAgentState(NAME, () => {
   if (!sys) return null;
   const F = sys.fiestas;
@@ -421,6 +573,81 @@ registerGodItem({
     if (ctx) say(ctx.commands.exec('fiesta here giant count 24'));
   },
   command: 'fiesta here giant count 24',
+});
+
+registerPlace({
+  id: 'skyshow.airshow', name: 'Air show (city beach)', icon: '🛩', category: 'site', feature: NAME,
+  ax: BEACH.ax, az: BEACH.az - SCFG.airshow.crowdW - 60, ring: 0, yaw: 180,
+  blurb: 'The grandstand on the city beach: Sunburst Nine fly their display over the water (it starts as you arrive).',
+});
+
+for (const kind of ['sunburst', 'daisy'] as const) {
+  registerSpawnable({
+    id: `skyshow.${kind}`, name: `Air show team · ${TEAM_LABEL[kind]}`, icon: kind === 'daisy' ? '🌼' : '🌞', group: 'Sky show', feature: NAME, footprint: 800,
+    cost: { bodies: kind === 'daisy' ? 5 : 9, draws: kind === 'daisy' ? 6 : 10 },
+    spawn: (at, ctx) => {
+      if (!sys) return null;
+      const off = ctx.origin.offset;
+      const cam = ctx.engine.camera.position;
+      const cx = at.position.x + off.x, cz = at.position.z + off.z;
+      const r = sys.shows.create(kind, cx, cz, cam.x + off.x - cx || 0.01, cam.z + off.z - cz);
+      if (typeof r === 'string') {
+        say(r);
+        return null;
+      }
+      const p = new THREE.Vector3();
+      return {
+        get alive() {
+          return !r.over;
+        },
+        get position() {
+          const o = ctx.origin.offset;
+          return r.over ? null : p.set(r.cx - o.x, r.gy + 100, r.cz - o.z);
+        },
+        despawn: () => sys?.shows.remove(r),
+      };
+    },
+  });
+}
+
+registerGodItem({
+  id: 'skyshow.sunburst', tab: 'chaos', section: 'Sky show', label: 'Air show · Sunburst Nine at the crosshair', icon: '🌞', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) say(ctx.commands.exec('airshow sunburst here'));
+  },
+  command: 'airshow sunburst here',
+});
+registerGodItem({
+  id: 'skyshow.daisy', tab: 'chaos', section: 'Sky show', label: 'Air show · Daisy Chain at the crosshair', icon: '🌼', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) say(ctx.commands.exec('airshow daisy here'));
+  },
+  command: 'airshow daisy here',
+});
+registerGodItem({
+  id: 'skyshow.join', tab: 'chaos', section: 'Sky show', label: 'JOIN the nearest air show team', icon: '🛩', feature: NAME, kind: 'button',
+  onPress: () => say(sys ? sys.shows.join() : 'error: sky shows are off'),
+  command: 'airshow join',
+});
+registerGodItem({
+  id: 'skyshow.pyro', tab: 'chaos', section: 'Sky show', label: 'Wall of fire (pyro)', icon: '🔥', feature: NAME, kind: 'button',
+  onPress: () => {
+    const ctx = gctx();
+    if (ctx) say(ctx.commands.exec('pyro'));
+  },
+  command: 'pyro',
+});
+registerGodItem({
+  id: 'skyshow.next', tab: 'chaos', section: 'Sky show', label: 'Next manoeuvre', icon: '🎭', feature: NAME, kind: 'choice',
+  options: [{ value: 'all', label: 'Full program' }, ...MAN_NAMES.map((m) => ({ value: m, label: MAN_LABEL[m] }))],
+  get: () => sys?.shows.nearest()?.only ?? 'all',
+  set: (v) => {
+    const ctx = gctx();
+    if (ctx) say(ctx.commands.exec(`airshow show ${v}`));
+  },
+  command: 'airshow show heart',
 });
 
 registerCodex({

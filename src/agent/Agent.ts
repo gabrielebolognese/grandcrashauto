@@ -716,6 +716,8 @@ export class Agent implements IAgent, ICommands {
           const M = ctx.missiles;
           if (!M?.spectate) return 'error: no missiles system';
           const k = w[1] ?? 'nuke';
+          // T7 hook (Y14): watch airshow = the sky-show team (WATCH IT on its lead, or the grandstand on the ground)
+          if ((k === 'airshow' || k === 'show') && ctx.commands.has('airshow')) return ctx.commands.exec('airshow watch');
           if (k === 'off' || k === 'back' || k === 'stop') {
             const a = M.spectate(null), b = M.watchFocus ? M.watchPlane?.(null) ?? '' : '';
             return [a, b].filter(Boolean).join(' · ') || 'not watching';
