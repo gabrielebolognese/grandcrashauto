@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 752 · 2026-12-17
+Endpoint version: 753 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9677,6 +9677,52 @@ tower` then X): the mast buckles and the jib comes down.
 Filmable scene: `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5` — the ball
 pumps into a huge swing, smashes into the facade, then flies free in slow motion and rolls down the street.
 
+### Y08 · Helicopter magnet (magnet)
+
+A heavy electromagnet (Ø 2.4 m, 1.2 t steel disc with a yellow hazard rim) hanging on a 6–40 m winch cable under
+the helicopter you fly. Switch it on above a car, a bus, a truck, a trailer, a wreck or a chunk of a crashed plane:
+it slams up against the disc with a clang and sparks and hangs there, swinging. Fly it anywhere, swing it into a
+facade like a wrecking ball, or climb to a kilometre and switch the magnet off.
+
+- **Fit it**: Tab ▸ Become ▸ Helicopters ▸ **Magnet chopper** (the Atlas with the magnet), or press **M** in any
+  helicopter, or pick **Magnet** 🧲 in the heli's weapon wheel. Become something else and the magnet goes.
+- **Controls**: PC **M** on / off (OFF drops the load), **hold M 1.5 s = SUPERMAGNET**, **V / T** winch down / up
+  (4 m/s). Pad: Magnet in the wheel, FIRE on / off, hold ALT 1.5 s = SUPERMAGNET, D-pad → / ↑ winch. Phone: 🧲
+  MAGNET chip (tap / hold), WINCH ▼ / ▲ buttons.
+- **Grab**: ON pulls metal things within 6 m (80 kN × (1 − d/6)²; fleet cars and trucks, trailers, metal debris,
+  plane wreck pieces) and locks what touches the disc. Up to 40 t: the magnet carries most of the weight, the heli
+  feels a share (slower climb, swinging). Heavier things are pulled but never lifted (the heli strains, the cable
+  sings). The city's pooled parked cars are not grabbable: spawn fleet cars (`fleet spawn …`).
+- **Drop**: OFF releases everything with its speed. Falling loads hitting anything above 25 m/s = a D01 impact
+  (speed × √(mass t): a car from 1 km ≈ 640 damage points), a crater, fleet vehicles blow up (the tanker = fireball
+  + fire river). Drops from above 150 m: the director films the fall (falling-object shot) + slow-mo at impact.
+- **Wrecking ball**: a swinging load that slams into something (> 8 m/s) deals a D01 impact (facades crumble,
+  glass, sparks, dust).
+- **SUPERMAGNET** (hold M / ALT 1.5 s, rising hum and blue crackle): for 3 s the reach is 25 m and the force × 4;
+  every loose metal thing flies up and clumps round the disc (up to 12) into one swinging ball: OFF drops the whole
+  "car meteor" at once.
+- R (reset) / a heli crash drops everything.
+
+Commands:
+- `magnet heli [mantis|atlas|skyline]` — become a heli (default Atlas, 40 m up) with the magnet fitted (in a heli:
+  just fit it). Commands right after it wait for the heli (up to 6 s).
+- `magnet on` · `magnet off` (drop) · `magnet super`
+- `magnet winch 30` — cable length 6–40 m
+- `magnet grab nearest` / `magnet grab <fleetId>` — puts the magnet on that fleet vehicle and switches on (locks
+  within a few frames)
+- `magnet up 900` — climb, load and all, to 900 m above the ground (instant)
+- `magnet stats` — state, load, grabs / drops / impacts / swing hits, last drop height and impact speed
+- State: `gca.json().features.magnet` = `{ fitted, hung, on, super, cable, held, loadKg, watching, grabs, drops,
+  impacts, hits, clumpMax, lastDropH, lastImpactSpeed, refused }`
+
+Filmable scenes:
+- Bus meteor: `teleport city.downtown; fleet spawn bus ahead 20; magnet heli; wait 3; magnet grab nearest; wait 1;
+  magnet up 600; wait 4; magnet off; wait 14` (the director rides the fall, slow-mo at the impact).
+- Tanker drop: `teleport city.downtown; truck tanker; magnet heli; wait 3; magnet grab nearest; wait 1; magnet up 900;
+  wait 3; magnet off; wait 16`.
+- Car meteor: `fleet rain 8; wait 4; magnet heli; wait 3; magnet grab nearest; magnet super; wait 4; magnet up 300;
+  wait 2; magnet off`.
+
 ### Y12 · Clone army
 
 **A hundred of you.** Up to 100 copies (phones / low quality: 40) of the **ki hero** (his current look, form colour and
@@ -9963,6 +10009,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v753 · 2026-12-17:** Fly any helicopter and press M: a winch magnet grabs cars, buses, trucks and wrecks (V/T winch, hold M = SUPERMAGNET clumps every car within 25 m); M again drops them, from 150 m up the director films the fall. Try Tab > Become > Helicopters > Magnet chopper, or 'magnet heli; magnet grab nearest; magnet up 600; magnet off'.
 
 - **v752 · 2026-12-17:** On the Giant's-table floor (B21) roads and junctions now swing around the table legs, chairs, book stacks, lamp, toys, dominoes and landmarks (and can pass under the table top); town houses never stand inside furniture. Teleport to a giant's table and follow a tape road.
 
