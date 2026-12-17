@@ -200,7 +200,8 @@ function hop(page, cmd, capMs) {
         const last0 = j0?.last ?? null;
         const key0 = last0 ? JSON.stringify(last0) : '';
         const count0 = j0?.count ?? 0;
-        const T = (window.__tt = { cmd, reply: '', t0: performance.now(), frames: 0, framesToControl: null, fps: null, control: null, complete: null, tpMs: null, stream: null, holesAtControl: null, pendingAtControl: null, oldestAtControl: null, farAtControl: null, holesMax: 0, slow50: 0, worstMs: 0, fell: null, agl: null, done: false });
+        window.__ttHere0 = terr?.pool?.stats?.here ?? 0; // Z09-l
+        const T = (window.__tt = { cmd, reply: '', t0: performance.now(), frames: 0, framesToControl: null, fps: null, control: null, complete: null, tpMs: null, stream: null, holesAtControl: null, pendingAtControl: null, oldestAtControl: null, farAtControl: null, fastAtControl: null, hereAtControl: null, holesMax: 0, slow50: 0, worstMs: 0, fell: null, agl: null, done: false });
         try {
           T.reply = String(c.commands.exec(cmd)).split('\n')[0].slice(0, 160);
         } catch (e) {
@@ -235,6 +236,8 @@ function hop(page, cmd, capMs) {
               T.pendingAtControl = pending();
               T.oldestAtControl = terr?.pool?.oldestInFlightMs ?? null; // Z09-j: a worker stuck on a long job
               T.farAtControl = terr?.pool?.farJobMs ?? null; // Z09-k: the far worker's giants / ring job (not a tile worker)
+              T.fastAtControl = terr?.pool?.fastJobMs ?? null; // Z09-l: the fast lane's current job
+              T.hereAtControl = terr?.pool?.stats ? terr.pool.stats.here - (window.__ttHere0 ?? 0) : null; // Z09-l: emergency main-thread cover tiles this hop
               aglAt = now + 2500;
             } else if (el > capMs) {
               T.control = -1;
@@ -380,7 +383,7 @@ export default async function (page, h) {
       await stallStacks(page, `hop ${i + 1} after control ${cmd}`);
       break;
     }
-    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, oldestAtControl: r.oldestAtControl, farAtControl: r.farAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, hitch: r.hitch, shot: reached ? shot : null };
+    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, oldestAtControl: r.oldestAtControl, farAtControl: r.farAtControl, fastAtControl: r.fastAtControl, hereAtControl: r.hereAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, hitch: r.hitch, shot: reached ? shot : null };
     hops.push(row);
     // Z09-c: the rows so far, after every hop (a run stopped by a tool timeout still leaves its numbers)
     try {
@@ -390,7 +393,7 @@ export default async function (page, h) {
       /* fs */
     }
     say(
-      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ' TO' : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'}) · agl ${row.agl ?? '-'} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ' FELL' : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
+      `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ' TO' : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · oldest ${row.oldestAtControl ?? '-'} ms (far ${row.farAtControl ?? '-'} fast ${row.fastAtControl ?? '-'}) · here ${row.hereAtControl ?? '-'} · agl ${row.agl ?? '-'} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ' FELL' : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
     );
     const ho = Object.entries(r.hitch?.owners ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
     if (r.hitch?.n) say(`     hitches ${r.hitch.n} (${r.hitch.covered} covered, ${r.hitch.ms} ms) ${Object.entries(r.hitch.kinds).map(([k, v]) => `${k} ${v}`).join(' ')} · top ${ho.map(([o, ms]) => `${o} ${ms}`).join(' · ')} · worst ${r.hitch.worst}${Object.keys(r.hitch.places ?? {}).length ? ` · places ${Object.keys(r.hitch.places).join(' ')}` : ''}`);

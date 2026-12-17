@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 996 · 2026-12-17
+Endpoint version: 997 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12993,6 +12993,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v997 · 2026-12-17:** Teleporting far out (rings 2–4, e.g. 'teleport ring.3') now always lands on terrain: if the streaming workers are busy, the game builds the missing ground under you right away, and the far horizon catches up in seconds instead of minutes.
 
 - **v996 · 2026-12-17:** Planned: a 20 000-person Human Tide that floods streets and climbs towers, the hero's Maelstrom ki cyclone, and a 400-way skydive record you can fly a jet through.
 

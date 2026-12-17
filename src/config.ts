@@ -2481,6 +2481,10 @@ export const CONFIG = {
     // Z09-k: + a fast-lane worker (≥ 8 cores) that takes only uncarved coarse tiles (≤ ~0.1 s each): a teleport's cover
     // tiles start within one short job instead of behind the tile workers' first-touch carved tiles (1–5 s each)
     coverWorker: true,
+    // Z09-l: holes still in the view this long (real ms) after an arrival = every worker is stuck in a first-touch job →
+    // the nearest missing 4 km cover tile is built on the main thread (60–200 ms behind the warp), up to n per arrival
+    emergencyCoverMs: 600,
+    emergencyCover: 9,
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles

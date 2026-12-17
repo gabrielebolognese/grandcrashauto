@@ -67,11 +67,13 @@ const MAX_IN_FLIGHT = 3;
  * place), 2 = tile worker (anything but far jobs), 3 = FAST lane (uncarved coarse tiles only, ≤ ~0.1 s each: free in
  * a few ms when a teleport's cover tiles arrive, while the tile workers grind first-touch carved tiles / chunks).
  */
-function accepts(lane: number, m: JobMsg): boolean {
+function accepts(lane: number, m: JobMsg, spill = false): boolean {
   if (lane === 0) return true;
   const far = m.type === 'giants' || m.type === 'ring';
   if (lane === 1) return far;
-  if (lane === 2) return !far;
+  // Z09-l: the ring (0.1–1.4 s) spills onto a tile worker while the far worker grinds a long giants job (Z09-l GPU
+  // run: one giants job ran ~200 s, the new place's horizon ring waited behind it = a void at the horizon)
+  if (lane === 2) return !far || (spill && m.type === 'ring');
   return m.type === 'tile' && (m.level as number) > CONFIG.terrain.carveMaxLevel;
 }
 
@@ -95,7 +97,13 @@ export class WorkerPool {
   private farIdx = -1;
   /** T1 hook (Z09-k): index of the fast-lane worker (uncarved coarse tiles only), -1 = none. */
   private fastIdx = -1;
-  stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0, skipped: 0 };
+  stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0, skipped: 0, here: 0, respawned: 0 };
+  /** T1 hook (Z09-l): frame an in-flight job's key was last wanted (want() on an in-flight key). */
+  private wantedAt = new Map<number, number>();
+  /** T1 hook (Z09-l): until this time (ms) a far job nobody wants any more respawns the far worker (teleports). */
+  private farKillUntil = 0;
+  /** T1 hook (Z09-l): the seed of start() (a respawned far worker gets it + the current config + modifiers). */
+  private seed = 0;
 
   constructor(private onResult: ResultHandler) {}
 
@@ -113,6 +121,7 @@ export class WorkerPool {
 
   start(seed: number): void {
     if (this.workers.length || this.fallback) return;
+    this.seed = seed;
     const cfg = CONFIG.terrain.workers;
     const hc = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
     // leave cores for the main thread / audio / physics (smooth frames beat faster streaming)
@@ -169,7 +178,10 @@ export class WorkerPool {
 
   /** Allocation-free request for tile / chunk / scatter jobs (tile: a=level, b=tx, c=tz; others: a=cx, b=cz). */
   wantJob(key: number, priority: number, type: JobType, a: number, b: number, c = 0): void {
-    if (this.inFlightKeys.has(key)) return;
+    if (this.inFlightKeys.has(key)) {
+      this.wantedAt.set(key, this.frame);
+      return;
+    }
     const tb = this.typeBias[type];
     if (tb) priority += tb;
     const j = this.queue.get(key);
@@ -183,7 +195,10 @@ export class WorkerPool {
   }
 
   want(key: number, priority: number, make: () => JobMsg): void {
-    if (this.inFlightKeys.has(key)) return;
+    if (this.inFlightKeys.has(key)) {
+      this.wantedAt.set(key, this.frame);
+      return;
+    }
     const j = this.queue.get(key);
     if (j) {
       j.priority = priority;
@@ -232,6 +247,76 @@ export class WorkerPool {
     return t === Infinity ? 0 : Math.round(performance.now() - t);
   }
 
+  /** T1 hook (Z09-l): ms the fast-lane worker's current job has been running, 0 = idle / none. */
+  get fastJobMs(): number {
+    for (const f of this.inFlight.values()) if (f.worker === this.fastIdx) return Math.round(performance.now() - f.t);
+    return 0;
+  }
+
+  /**
+   * T1 hook (Z09-l): a teleport. For the next few seconds a far job (giants / ring of the place you left) that nobody
+   * re-wants is killed with its worker (terminate + respawn): a job can't be interrupted, and a cold giants job ran
+   * ~200 s in the Z09-l GPU run while the new place's ring and giants waited.
+   */
+  teleported(): void {
+    this.farKillUntil = performance.now() + 6000;
+  }
+
+  /**
+   * T1 hook (Z09-l): run one job on the main thread NOW (a teleport's emergency cover tile while every worker is
+   * stuck in a first-touch job). A queued copy is dropped, an in-flight one cancelled (its result is discarded).
+   */
+  runHere(key: number, msg: JobMsg): void {
+    this.queue.delete(key);
+    if (this.inFlightKeys.has(key)) {
+      for (const [id, f] of this.inFlight) {
+        if (f.key !== key || this.discard.has(id)) continue;
+        this.discard.add(id);
+        this.workers[f.worker]?.w.postMessage({ type: 'cancel', ids: [id] });
+      }
+    }
+    this.stats.here++;
+    this.runLocal({ key, msg, priority: 0, lastWanted: this.frame });
+  }
+
+  /** Z09-l: kill the far worker's job nobody wants any more (see teleported()). */
+  private checkFar(): void {
+    if (this.farIdx < 0 || this.farKillUntil === 0) return;
+    const now = performance.now();
+    if (now > this.farKillUntil) {
+      this.farKillUntil = 0;
+      return;
+    }
+    let jid = -1;
+    for (const [id, f] of this.inFlight) {
+      if (f.worker !== this.farIdx) continue;
+      if (now - f.t < 1500 || this.frame - (this.wantedAt.get(f.key) ?? -1e9) < 20) return;
+      jid = id;
+      break;
+    }
+    if (jid < 0) return;
+    const f = this.inFlight.get(jid)!;
+    this.inFlight.delete(jid);
+    this.inFlightKeys.delete(f.key);
+    this.wantedAt.delete(f.key);
+    this.discard.delete(jid);
+    const old = this.workers[this.farIdx];
+    old.w.onmessage = null;
+    old.w.terminate();
+    const idx = this.farIdx;
+    const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'terrain-far' });
+    w.onmessage = (e) => this.handle(idx, e.data);
+    w.onerror = (e) => {
+      console.error('[terrain] worker error', e.message);
+      this.stats.errors++;
+    };
+    const config = JSON.parse(JSON.stringify({ world: CONFIG.world, terrain: CONFIG.terrain, highway: (CONFIG as Record<string, unknown>).highway ?? null }));
+    w.postMessage({ type: 'init', seed: this.seed, config });
+    w.postMessage({ type: 'mods', version: modsVersion(), list: modsList(), bake: modsBake() });
+    this.workers[idx] = { w, inFlight: 0 };
+    this.stats.respawned++;
+  }
+
   /** T1 hook (Z09-k): ms the far worker's current job (giants / ring) has been running, 0 = idle / none. */
   get farJobMs(): number {
     for (const f of this.inFlight.values()) if (f.worker === this.farIdx) return Math.round(performance.now() - f.t);
@@ -261,6 +346,7 @@ export class WorkerPool {
       }
       return;
     }
+    this.checkFar(); // T1 hook (Z09-l)
     for (let wi = 0; wi < this.workers.length; wi++) this.refill(wi);
   }
 
@@ -271,22 +357,32 @@ export class WorkerPool {
     // result refills at once; the newest request wins the next slot); the tile workers never take far jobs
     const lane = wi === this.farIdx ? 1 : wi === this.fastIdx ? 3 : this.farIdx >= 0 ? 2 : 0;
     const cap = lane === 1 || lane === 3 ? 1 : this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
+    // Z09-l: the far worker on a giants job for > 1.5 s → a tile worker may take the ring
+    const spill = lane === 2 && this.farGiantsMs() > 1500;
     while (wk.inFlight < cap && this.queue.size) {
-      const j = this.popBest(lane);
+      const j = this.popBest(lane, spill);
       if (!j) break;
       const id = this.nextId++;
       this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion(), msg: j.msg, t: performance.now() });
       this.inFlightKeys.add(j.key);
+      this.wantedAt.set(j.key, this.frame);
       wk.inFlight++;
       wk.w.postMessage({ ...j.msg, id });
     }
   }
 
+  /** Z09-l: ms the far worker has been on a giants job (0 = none). */
+  private farGiantsMs(): number {
+    if (this.farIdx < 0) return 0;
+    for (const f of this.inFlight.values()) if (f.worker === this.farIdx && f.type === 'giants') return performance.now() - f.t;
+    return 0;
+  }
+
   /** lane: see `accepts` (T1 hook, Z09-k; 0 = any job). */
-  private popBest(lane = 0): Job | null {
+  private popBest(lane = 0, spill = false): Job | null {
     let best: Job | null = null;
     for (const j of this.queue.values()) {
-      if (lane !== 0 && !accepts(lane, j.msg)) continue;
+      if (lane !== 0 && !accepts(lane, j.msg, spill)) continue;
       if (!best || j.priority < best.priority) best = j;
     }
     if (best) this.queue.delete(best.key);
@@ -334,6 +430,7 @@ export class WorkerPool {
     if (job) {
       this.inFlight.delete(m.id);
       this.inFlightKeys.delete(job.key);
+      this.wantedAt.delete(job.key);
       this.workers[wi].inFlight = Math.max(0, this.workers[wi].inFlight - 1);
     }
     // Z09 (T1): a cancelled job's result (the place a teleport left): the worker is free again, the data goes
@@ -391,6 +488,7 @@ export class WorkerPool {
     this.queue.clear();
     this.inFlight.clear();
     this.inFlightKeys.clear();
+    this.wantedAt.clear();
     this.discard.clear();
   }
 }

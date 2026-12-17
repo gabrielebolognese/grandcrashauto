@@ -234,6 +234,38 @@ export class TileManager {
     }
   }
 
+  /**
+   * T1 hook (Z09-l): build the nearest missing cover tile (maxLevel) within `viewDist` of the camera (ABSOLUTE) on the
+   * main thread now (the pool cancels its worker copy). Returns false when every cover tile in view is ready / pending
+   * upload. Z09-l GPU run: holes@ctl 170–198 in 9 of 20 hops, always with a tile worker 2–5 s into one job.
+   */
+  coverNow(camX: number, camZ: number, viewDist: number): boolean {
+    const maxL = CONFIG.terrain.maxLevel;
+    const S = tileSize(maxL);
+    const i0 = Math.floor((camX - viewDist) / S);
+    const i1 = Math.floor((camX + viewDist) / S);
+    const j0 = Math.floor((camZ - viewDist) / S);
+    const j1 = Math.floor((camZ + viewDist) / S);
+    let best: TileRec | null = null;
+    let bd = Infinity;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = Math.max(i * S - camX, 0, camX - (i + 1) * S);
+        const dz = Math.max(j * S - camZ, 0, camZ - (j + 1) * S);
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d > viewDist || d >= bd) continue;
+        const r = this.getRec(maxL, i, j);
+        if (r.slot >= 0 || r.data) continue;
+        best = r;
+        bd = d;
+      }
+    }
+    if (!best) return false;
+    best.lastWanted = this.frame;
+    this.pool.runHere(genKey(best.key, CONFIG.terrain.biomes.genVersion), { type: 'tile', level: maxL, tx: best.tx, tz: best.tz });
+    return true;
+  }
+
   /** W03: shown data of an older generation that the reality wave has reached (W06: or a newer runtime modifier). */
   private stale(r: TileRec): boolean {
     if (r.data) return false; // the new one is already waiting for upload

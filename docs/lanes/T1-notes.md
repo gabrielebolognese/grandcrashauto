@@ -630,6 +630,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   4-core phone = 2 + far. `pool.size` = the tile workers; `pool.farJobMs`; `oldest` now excludes the far worker and the
   script prints `(far N)`. Asked T3 for a cheaper giantsAround. NOT measured (budget spent). Next (Z09-l): re-run;
   if holes@ctl are still ~190 with `oldest` < 1 s, look at upload / select (cover tiles ready but not drawn).
+- **Z09-l GPU timing re-run** (2026-12-17, v988, with Z09-k's far + fast-lane workers): FAIL, better. 20 hops, no
+  hang, 244 s. Ground control median cold 3.22 s / prefetch 2.88 (gain 10 %), air 1.47 / 2.13 (overall 1.80),
+  complete 11.3, holes@ctl in 9 of 20 (r0/r1 never; r2–r4: 52–198) and EVERY holed hop had tile-worker `oldest`
+  1.8–5.2 s; every hop with `oldest` < 0.6 s had 0 holes → not upload / select, the cover tiles were never built.
+  `(far N)` grew 50 s → 202 s over 14 hops = ONE giants job ran ~3.5 min (the ring waited behind it on the far
+  worker). genbench --cold: L6 cover 60–211 ms cold, corridors first touch 1.3–3.7 s. Fixed (T1 hooks, Z09-l):
+  `WorkerPool.teleported()` (Terrain.prioritize): for 6 s a far job nobody re-wants for 20 frames (and > 1.5 s old)
+  is killed with its worker (terminate + respawn: init with the current config + full mods bake; stats.respawned);
+  `wantedAt` tracks want() on in-flight keys. The ring spills onto tile workers while giants run > 1.5 s.
+  Emergency cover: `CONFIG.streaming.emergencyCoverMs` (600) after an arrival with holes > 0, `TileManager.coverNow`
+  builds the nearest missing L6 tile in view on the MAIN thread (`pool.runHere`: queued copy dropped, in-flight one
+  cancelled), 1 per frame, ≤ `emergencyCover` (9) per arrival; it uploads the same frame (cover level ignores the
+  deadline). Script prints `fast N` (fast lane job ms) and `here N` (emergency tiles this hop). NOT measured (budget
+  spent). Next (Z09-m): re-run; expect holes@ctl 0; if `here` is high every hop, find what pins the tile workers
+  (first-touch corridors in chunk jobs: split corridor routing, T5 corridorsInRect) and what pins the fast lane.
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

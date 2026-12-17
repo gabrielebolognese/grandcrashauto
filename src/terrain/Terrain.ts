@@ -98,6 +98,8 @@ export class Terrain implements ITerrain {
   private pre = { x: 0, z: 0, r: 0, until: 0 };
   /** T1 hook (Z09-h): the arrival's cover tiles, wanted from prepare() on (before the new camera's first select). */
   private cover = { x: 0, z: 0, r: 0, until: 0 };
+  /** T1 hook (Z09-l): the arrival's emergency main-thread cover tiles (time of the arrival, tiles left). */
+  private emerg = { t0: 0, left: 0 };
   private groundUnderCam = 0;
   /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
   private regionalBase = 0;
@@ -425,6 +427,11 @@ export class Terrain implements ITerrain {
       this.tiles.select(camX, camY, camZ, this.groundUnderCam, this.viewDist, lod0);
     }
     this.tick('select');
+    // T1 hook (Z09-l): still holes well into the rush = every worker is stuck in a long job: one missing 4 km cover
+    // tile per frame on the main thread (uploaded right below, past the deadline: it is the cover level)
+    if (rush && this.emerg.left > 0 && this.tiles.stats.holes > 0 && now - this.emerg.t0 > (CONFIG.streaming.emergencyCoverMs ?? 600)) {
+      if (this.tiles.coverNow(camX, camZ, this.viewDist)) this.emerg.left--;
+    }
     this.tiles.upload(deadline, off.x, off.z);
     this.tick('upload');
     this.tiles.updateVisibility(cam, off.x, off.z);
@@ -1294,6 +1301,9 @@ export class Terrain implements ITerrain {
       return dx * dx + dz * dz > k2;
     });
     this.colliders.requestArea(ax, az, radius + 64);
+    this.pool.teleported(); // T1 hook (Z09-l): the far worker drops the giants / ring of the place you left
+    this.emerg.t0 = performance.now();
+    this.emerg.left = CONFIG.streaming.emergencyCover ?? 9;
     // Z09-d: real time (in frames, 3 s of rush lasted 25 s at the 7 fps of a loaded arrival)
     const S = CONFIG.streaming;
     this.tiles.rushLevels = Math.max(1, S.rushLevels ?? 3);
