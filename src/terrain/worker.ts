@@ -25,7 +25,8 @@ type Msg =
   | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rMid: number; rOut: number; segments: number; rings: number; outerRings: number }
   | { type: 'seam'; id: number; b: number; blk: number }
   | { type: 'river'; id: number; cx: number; cz: number }
-  | { type: 'giants'; id: number; cx: number; cz: number; radius: number };
+  | { type: 'giants'; id: number; cx: number; cz: number; radius: number }
+  | { type: 'cancel'; ids: number[] };
 
 const scope = self as unknown as {
   postMessage(msg: unknown, transfer?: Transferable[]): void;
@@ -42,8 +43,56 @@ function assignDeep(dst: Record<string, unknown>, src: Record<string, unknown>):
   }
 }
 
+/**
+ * T1 hook (Z09-j): messages wait in a local queue and run one per task, so a `cancel` (a teleport left that place)
+ * reaches the worker between two jobs and the cancelled ones that haven't started are skipped. Before, the pool's
+ * in-flight discards still ran: after a ground hop each worker ground through up to 3 first-touch carved tiles /
+ * collider chunks of the place it left (0.3–1.7 s each) before the arrival's cover tiles (Z09-j GPU run: 150–200
+ * holes after 2.9 s on every ground arrival). Order is kept for everything else (init / config / mods before the
+ * jobs posted after them).
+ */
+const skip = new Set<number>();
+const jobs: Msg[] = [];
+let jobHead = 0;
+let scheduled = false;
+const tick = new MessageChannel();
+tick.port1.onmessage = () => {
+  scheduled = false;
+  if (jobHead < jobs.length) {
+    const m = jobs[jobHead];
+    jobs[jobHead++] = undefined as unknown as Msg;
+    if (jobHead > 256 && jobHead * 2 > jobs.length) {
+      jobs.splice(0, jobHead);
+      jobHead = 0;
+    }
+    const id = (m as { id?: number }).id;
+    if (id !== undefined && skip.delete(id)) scope.postMessage({ type: 'skip', id });
+    else run(m);
+  }
+  if (jobHead < jobs.length) schedule();
+  else if (jobHead) {
+    jobs.length = 0;
+    jobHead = 0;
+  }
+};
+function schedule(): void {
+  if (scheduled) return;
+  scheduled = true;
+  tick.port2.postMessage(0);
+}
+
 scope.onmessage = (e) => {
   const m = e.data;
+  if (m.type === 'cancel') {
+    for (const id of m.ids) skip.add(id);
+    if (skip.size > 4096) skip.clear(); // ids whose job already ran (never cleared otherwise)
+    return;
+  }
+  jobs.push(m);
+  schedule();
+};
+
+function run(m: Msg): void {
   const t0 = performance.now();
   try {
     switch (m.type) {
@@ -111,4 +160,4 @@ scope.onmessage = (e) => {
   } catch (err) {
     scope.postMessage({ type: 'error', id: (m as { id?: number }).id ?? -1, message: String((err as Error)?.stack ?? err) });
   }
-};
+}

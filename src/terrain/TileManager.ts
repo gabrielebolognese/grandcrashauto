@@ -334,9 +334,12 @@ export class TileManager {
     // finer / old-view tiles that came back earlier took the boosted budget while the new view still had holes.
     if (this.rush) {
       const coarse = CONFIG.terrain.maxLevel - this.rushLevels;
-      for (let i = 0; i < this.uploadQueue.length && performance.now() < deadline; ) {
+      // T1 hook (Z09-j): the cover level (a handful of 4 km tiles, cheap fills) goes up even past the deadline: a
+      // loaded arrival frame (pump + select over budget) uploaded nothing at all while the view still had holes
+      const cover = CONFIG.terrain.maxLevel - this.coverLevels;
+      for (let i = 0; i < this.uploadQueue.length; ) {
         const r = this.uploadQueue[i];
-        if (r.level > coarse) {
+        if (r.level > cover || (r.level > coarse && performance.now() < deadline)) {
           this.uploadQueue.splice(i, 1);
           this.uploadOne(r, offsetX, offsetZ);
         } else i++;

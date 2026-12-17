@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 975 · 2026-12-17
+Endpoint version: 976 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12760,6 +12760,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v976 · 2026-12-17:** Terrain workers now drop the work of the place you just left the moment you teleport, so the ground around a far ground arrival fills in sooner instead of showing a void. Try it: open the map (N) and teleport to a far place on the ground twice in a row.
 
 - **v975 · 2026-12-17:** Cooled lava now stays as black basalt fields for the whole session, heat shimmer wobbles above fresh lava, and flying through a lava steam plume beads your canopy with droplets. Try: god menu → Chaos → Volcano → Lava meets the sea (or 'lava island').
 

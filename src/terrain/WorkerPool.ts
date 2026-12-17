@@ -65,7 +65,7 @@ const MAX_IN_FLIGHT = 3;
 export class WorkerPool {
   private workers: { w: Worker; inFlight: number }[] = [];
   private queue = new Map<number, Job>();
-  private inFlight = new Map<number, { key: number; type: JobType; worker: number; modV: number; msg: JobMsg }>();
+  private inFlight = new Map<number, { key: number; type: JobType; worker: number; modV: number; msg: JobMsg; t: number }>();
   /** Z09 (T1): in-flight job ids whose results are thrown away on arrival (cancelled by a teleport). */
   private discard = new Set<number>();
   /**
@@ -78,7 +78,7 @@ export class WorkerPool {
   private frame = 0;
   private fallback = false;
   private oneOff = new Map<number, (data: unknown) => void>();
-  stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0 };
+  stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0, skipped: 0 };
 
   constructor(private onResult: ResultHandler) {}
 
@@ -175,13 +175,25 @@ export class WorkerPool {
       this.queue.delete(k);
       n++;
     }
+    let ids: number[][] | null = null;
     for (const [id, f] of this.inFlight) {
       if (this.discard.has(id) || !pred(f.msg)) continue;
       this.discard.add(id);
       n++;
+      // T1 hook (Z09-j): tell the worker, it skips the ones it hasn't started (worker.ts local queue)
+      ids ??= this.workers.map(() => []);
+      ids[f.worker]?.push(id);
     }
+    if (ids) for (let wi = 0; wi < ids.length; wi++) if (ids[wi].length) this.workers[wi].w.postMessage({ type: 'cancel', ids: ids[wi] });
     this.stats.cancelled += n;
     return n;
+  }
+
+  /** T1 hook (Z09-j): ms since the oldest in-flight job was posted (a worker stuck on a long first-touch job). */
+  get oldestInFlightMs(): number {
+    let t = Infinity;
+    for (const f of this.inFlight.values()) if (f.t < t) t = f.t;
+    return t === Infinity ? 0 : Math.round(performance.now() - t);
   }
 
   isPending(key: number): boolean {
@@ -218,7 +230,7 @@ export class WorkerPool {
       const j = this.popBest();
       if (!j) break;
       const id = this.nextId++;
-      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion(), msg: j.msg });
+      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion(), msg: j.msg, t: performance.now() });
       this.inFlightKeys.add(j.key);
       wk.inFlight++;
       wk.w.postMessage({ ...j.msg, id });
@@ -276,7 +288,8 @@ export class WorkerPool {
       this.workers[wi].inFlight = Math.max(0, this.workers[wi].inFlight - 1);
     }
     // Z09 (T1): a cancelled job's result (the place a teleport left): the worker is free again, the data goes
-    const dropped = this.discard.size > 0 && this.discard.delete(m.id);
+    const dropped = (this.discard.size > 0 && this.discard.delete(m.id)) || m.type === 'skip';
+    if (m.type === 'skip') this.stats.skipped++; // T1 hook (Z09-j): cancelled before the worker started it
     if (m.type === 'error') {
       this.stats.errors++;
       if (this.stats.errors < 5) console.error('[terrain] worker job failed', m.message);

@@ -601,6 +601,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   world-ground (towns) 2.2 s (T5 open), wonders.solid 2.1 s (T4 fixed v914), lib:vc.flat 1.15 s.
   Next (Z09-j): re-run after T2/T3/T5 answer; expect ground stream to resolve (no false holes) → if colliders are
   then the 2 s wall, look at `colliders.requestArea` first-touch chunks (corridors 0.3–0.7 s per worker).
+- **Z09-j GPU timing re-run** (2026-12-17, v963, after every Z09-h/i ask but T3's water landed): FAIL. 20 hops, no
+  hang, 296 s. Ground control median cold 2.89 s (Z09-i 3.28) / prefetch 3.09 (gain −7 %), air 1.79 / 1.70, ground
+  streams ALL timed out with holes@ctl 150–200 (ring 0: 11) = a REAL void (screenshot: highway over pink nothing),
+  jobs@ctl ~600, 9.5 fps median. Place providers fine now (violet 18 ms; new slowest: mushrooms 1127 ms ×16 calls,
+  capvillage 452). Hitch owners: teleport 7.6 s, structures 2.5, neonforest.scan 2.25, water 2.0, missiles 1.5
+  (one 852 ms physics catch-up frame), hyperloop 1.4.
+  Pattern: hops right AFTER a ground hop miss their cover; hops after an air hop / a warm ring-0 place get 0 holes.
+  Cause (read in code): at prepare() each worker still holds up to MAX_IN_FLIGHT (3) jobs posted before the rush,
+  i.e. the previous cold arrival's first-touch carved tiles / collider chunks (0.3–1.7 s each). cancelWhere marked
+  them discard but the worker still RAN them, in order, before the −3.5e6 cover tiles. Fixed (T1 hooks, Z09-j):
+  `worker.ts` keeps a local message queue drained one job per MessageChannel task + a `cancel {ids}` message →
+  cancelled jobs not started yet answer `skip` at once (WorkerPool.cancelWhere posts it, handle() counts
+  `stats.skipped`); now only the one RUNNING job can delay the cover. TileManager.upload: in a rush the cover level
+  uploads even past the frame deadline. teleport-timing.mjs prints `oldest N ms` (pool.oldestInFlightMs at control).
+  NOT measured (budget spent). Next (Z09-k): re-run; if `oldest` at control is still > 1 s, the running first-touch
+  job is the wall → a spare rush-only worker or split corridor routing out of chunk jobs (T5 corridorsInRect).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
