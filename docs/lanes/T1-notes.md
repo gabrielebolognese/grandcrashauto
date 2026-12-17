@@ -758,3 +758,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   --static DOES catch duplicate command names / aliases: lanes landing without it is how it slipped. Smoke: phone
   GREEN apart from that (calls 152 = just over the 150 budget at the parking-lot view, tris 419k); desktop
   reached driving (calls 117, tris 390k) but the first screenshot timed out, machine 80–90 % CPU = starvation.
+- From HEALTH-853 (v868): overlay on every load: `[parking] car pool init failed` (BatchedMesh: far car has 'aState',
+  near kinds don't). Traffic (R04) adds an instanced `aState` to the SHARED `farGeometries()[0]` at its init, so
+  parking (T5-N02) broke whenever traffic inited first. T5 landed the same fix (`strip()` in Cars.ts) meanwhile.
+  Phone tris 419k → 635k (calls 163): Vertigo = 97k tris (+~75k shadow) drawn from anywhere (frustumCulled false).
+  T1 hook Deck.ts `cullBounds()`: one deck-wide sphere (×1.25 + 30 m) on every deck InstancedMesh, culling on.
+  Desktop screenshot timed out again (machine 95 % CPU). 4 undocumented aliases (B24, T5-N02) documented.
+  Probe trick: `.smoke/h853/` = rolldown bundle of a TS file importing pure mesh builders → node prints tri counts.

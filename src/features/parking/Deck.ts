@@ -177,12 +177,38 @@ export class Deck {
     this.buildMeshes();
     for (let k = 0; k <= this.F; k++) this.slabVisual(k);
     for (let k = 1; k <= this.F; k++) for (let s = 0; s < 4; s++) this.ringVisual(k, s);
+    this.cullBounds(); // T1 hook (HEALTH-853): see cullBounds
     this.sys.cars.addDeck(this);
     if (this.m.elevator) {
       this.elevator = new Elevator(this);
       this.elevator.build();
     }
     this.register();
+  }
+
+  // T1 hook (HEALTH-853): Vertigo is ~97k triangles (+ ~75k in the shadow map) and was drawn from anywhere in the
+  // world (frustumCulled false). One generous deck-wide sphere (falling / pancaked pieces stay inside) lets the camera
+  // AND the shadow camera cull the whole deck when it is off-screen / far from the player.
+  private cullBounds(): void {
+    const u = new THREE.Sphere();
+    let any = false;
+    for (const c of this.root.children) {
+      const im = c as THREE.InstancedMesh;
+      if (!im.isInstancedMesh) continue;
+      im.computeBoundingSphere();
+      if (!im.boundingSphere) continue;
+      if (any) u.union(im.boundingSphere);
+      else u.copy(im.boundingSphere);
+      any = true;
+    }
+    if (!any) return;
+    u.radius = u.radius * 1.25 + 30;
+    for (const c of this.root.children) {
+      const im = c as THREE.InstancedMesh;
+      if (!im.isInstancedMesh) continue;
+      im.boundingSphere = u.clone();
+      im.frustumCulled = true;
+    }
   }
 
   private inst(geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean, name: string): THREE.InstancedMesh {

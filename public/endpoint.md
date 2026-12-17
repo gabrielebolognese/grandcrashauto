@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 879 · 2026-12-17
+Endpoint version: 880 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1721,6 +1721,8 @@ hanging from the sky: drop them on the meadow below. `time 19:00; invcity go air
   the nearest inverted city, or a car on the meadow below; default car), `upfall go [car|air|hero]` (default: a car
   ~120 m from the nearest up-fall's pool, facing it). Places → Upside-down lands · Inverted City / The Inverted
   Cathedral / Hanging Peak / The Longest Spike / Mirror Hill / Up-fall (`upsidedown.inverted-city` …).
+- **Aliases:** `upsidedownlands` / `ceiling` = `upsidedown`, `invertedcity` / `invcities` = `invcity`, `spikes` /
+  `stalactite` = `spike`, `upfalls` = `upfall`.
 - **The ceiling:** plates 2–8 km wide (one per 6 km cell, ~55 % of the sky) float with their undersides at
   3,000–3,500 m, 300–600 m thick, a meadow on top, a cloud fringe around the rim. Their undersides are inverted
   mountain lands (0–760 m of relief) with hanging forests growing DOWN. **Hanging peaks** (2–5 per plate): rock
@@ -8376,7 +8378,7 @@ tallest downtown tower**. Street level: open lobby, elevator lane chevrons, four
   column > 10 m/s, a snapped rail) lights every parked car's hazards floor by floor up the tower at 15 floors/s, with a
   spatial chorus of alarm whoops (6 voices) for 20 s. At night the whole tower pulses orange.
 
-Commands:
+Commands (aliases `vertigo`, `carpark` = `parking`):
 - `parking` / `parking list` · `parking info` (JSON) · `parking go roof|street|lift|nearest`
 - `parking lift`: onto the glass elevator platform; it sets off as soon as you stand on it.
 - `parking drop [N] [stagger S]`: charges on 3 sides of floor N's columns (default 12, 0.3 s apart): the top leans away
@@ -11713,6 +11715,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v880 · 2026-12-17:** The 40-floor Vertigo car park (and every town deck) is no longer drawn, or cast its shadow, when it's off-screen: about 170k fewer triangles on phones while you drive elsewhere. Try: parking go roof, then drive away and look back.
 
 - **v879 · 2026-12-17:** Wonder sites no longer place far airports while testing their ground, and meteor/chaos 'at <place>' lookups reuse the cached place list: fewer stalls right after a long teleport (god menu Teleport → any far place).
 
