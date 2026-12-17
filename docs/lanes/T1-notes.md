@@ -520,6 +520,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   farms / country / traffic Lanes (T5, ~0.8-1 MB each). Asked T5 + T6 (gasmains walks g.edges by index: graph
   compaction must reset it). geo +94 / scene +101 cmd:fly + 78 graveyard:breakup = the crashed jumbo (by design).
   Follow-up Z08-f: re-run the flight once T5 / T6 land their windows.
+- Z08-f (2026-12-17, main a78afe56 = after T6 v667 gas window + T5 v677 graph compaction, GPU, medium): flight 10 min
+  = still FAIL but much better: heap +66 -> +19 MB, slope 5 -> 3.4 MB/min (the last sample spiked +48; samples 4-9 min
+  hovered +20..+30), handlers / DOM / registry flat, pace 90 %, 1 refly. gasmains gone from retained.top. Found + fixed
+  (T1 hook in towns/index.ts + farms/index.ts wrapAgent): towns and farms "re-wrap findTarget if another lane wrapped
+  later" in uiUpdate EVERY FRAME -> they ping-ponged: 2 closures + a bind per frame, an endless findTarget chain
+  (~2.5 MB / 10 min retained + a stack overflow on findTarget after long sessions). Now wrap once. Remaining retained
+  (29 MB total): Highways.register:839 2.0 MB, Lanes.index:557 0.8, addToGraph 0.6, lattice.ts:257 0.6,
+  roadCollider chunkBuild:3032 0.5, country.ts:356 0.5 (T5), carve.ts:58 Int32Array 0.6 (T3); survivors bridges.chunk
+  +7 (T5: despawned bridge chunks still reachable). Asked T5 (+ registerTargetProvider migration). Next re-run: Z11.
 - Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
   menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
   .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).

@@ -314,7 +314,9 @@ function streetAim(L: TownLayout): { x: number; y: number; z: number } {
 /** findTarget + towers.aimAt wrappers (TODO(Z00): an aim registry). Re-wraps once if another lane wrapped later. */
 function wrapAgent(ctx: GameContext): void {
   const cmds = ctx.commands as (ICommands & { __s05?: unknown }) | undefined;
-  if (cmds && typeof cmds.findTarget === 'function' && cmds.__s05 !== cmds.findTarget) {
+  // T1 hook (Z08-f): wrap ONCE. "Re-wrap if another lane wrapped later" ping-ponged with farms every frame
+  // (uiUpdate): 2 closures + a bind per frame, an endless findTarget chain (leak + stack overflow).
+  if (cmds && typeof cmds.findTarget === 'function' && !cmds.__s05) {
     const of = cmds.findTarget.bind(cmds);
     const mine = (words: readonly string[]) => {
       try {

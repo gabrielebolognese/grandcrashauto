@@ -1,5 +1,5 @@
 {
- "at": "2026-12-16T23:58:27.991Z",
+ "at": "2026-12-17T00:39:18.631Z",
  "mode": "flight",
  "profile": "desktop",
  "gpu": true,
@@ -16,75 +16,76 @@
  "inconclusive": null,
  "pace": {
   "wanted": 602,
-  "got": 547
+  "got": 541
  },
  "worldSettled": null,
  "fails": [
   "heap MB (after gc)",
-  "heap slope MB/min (last 60 %)"
+  "heap slope MB/min (last 60 %)",
+  "leakWatch survivors"
  ],
  "rows": [
   {
    "name": "heap MB (after gc)",
-   "before": 415.8,
-   "after": 481.8,
-   "delta": 66,
+   "before": 419.7,
+   "after": 438.7,
+   "delta": 19,
    "limit": "≤ +10",
    "ok": false
   },
   {
    "name": "heap slope MB/min (last 60 %)",
    "before": null,
-   "after": 5.03,
+   "after": 3.38,
    "delta": null,
    "limit": "≤ 0.5",
    "ok": false
   },
   {
    "name": "geometries",
-   "before": 629,
-   "after": 723,
-   "delta": 94,
+   "before": 647,
+   "after": 762,
+   "delta": 115,
    "limit": "± 3",
    "ok": null
   },
   {
    "name": "textures",
-   "before": 123,
-   "after": 154,
-   "delta": 31,
+   "before": 125,
+   "after": 144,
+   "delta": 19,
    "limit": "± 3",
    "ok": null
   },
   {
    "name": "programs",
-   "before": 358,
-   "after": 358,
-   "delta": 0,
+   "before": 376,
+   "after": 377,
+   "delta": 1,
    "limit": "report",
    "ok": null
   },
   {
    "name": "bodies",
-   "before": 434,
-   "after": 465,
-   "delta": 31,
-   "limit": "= (± 21 noise)",
+   "before": 455,
+   "after": 509,
+   "delta": 54,
+   "limit": "= (± 0 noise)",
    "ok": null
   },
   {
    "name": "colliders",
-   "before": 2813,
-   "after": 2684,
-   "delta": -129,
-   "limit": "= (± 26 noise)",
+   "before": 2832,
+   "after": 2593,
+   "delta": -239,
+   "limit": "= (± 6 noise)",
    "ok": null
   },
   {
    "name": "collider tags",
-   "before": 2813,
-   "after": 2684,
-   "delta": -129,
+   "before": 2832,
+   "after": 2593,
+   "delta": -239,
    "limit": "report",
    "ok": null
   },
@@ -98,59 +99,59 @@
   },
   {
    "name": "scene objects",
-   "before": 2819,
-   "after": 2849,
-   "delta": 30,
+   "before": 2868,
+   "after": 2440,
+   "delta": -428,
    "limit": "report",
    "ok": null
   },
   {
    "name": "event handlers",
-   "before": 807,
-   "after": 807,
+   "before": 836,
+   "after": 836,
    "delta": 0,
    "limit": "± 2 (last 60 %)",
    "ok": true
   },
   {
    "name": "DOM nodes",
-   "before": 8776,
-   "after": 8775,
+   "before": 9211,
+   "after": 9210,
    "delta": -1,
    "limit": "± 20",
    "ok": true
   },
   {
    "name": "registry entries",
-   "before": 1383,
-   "after": 1383,
+   "before": 1476,
+   "after": 1476,
    "delta": 0,
    "limit": "= ",
    "ok": true
   },
   {
    "name": "GPU MB (estimate)",
-   "before": 161.6,
-   "after": 176.3,
-   "delta": 14.7,
+   "before": 165.4,
+   "after": 179.9,
+   "delta": 14.5,
    "limit": "report",
    "ok": null
   },
   {
    "name": "Rapier WASM MB",
-   "before": 7.3,
-   "after": 8.8,
-   "delta": 1.5,
+   "before": 6.8,
+   "after": 9.1,
+   "delta": 2.3,
    "limit": "report (never shrinks)",
    "ok": null
   },
   {
    "name": "leakWatch survivors",
-   "before": 1,
-   "after": 0,
-   "delta": -1,
+   "before": 8,
+   "after": 10,
+   "delta": 2,
    "limit": "no label + > 2",
-   "ok": true
+   "ok": false
   }
  ],
  "why": {
@@ -162,80 +163,96 @@
    ],
    [
     "graveyard:breakup",
-    78
+    88
    ],
    [
     "terrain",
-    21
+    20
    ],
    [
-    "structures",
-    8
+    "terrain.river",
+    18
    ],
    [
     "highways",
-    3
+    10
    ],
    [
-    "ships",
-    3
+    "structures",
+    4
    ]
   ],
   "registry": [],
-  "survivors": [],
-  "allSurvivors": []
+  "survivors": [
+   [
+    "bridges.chunk",
+    7
+   ]
+  ],
+  "allSurvivors": [
+   {
+    "label": "bridges.chunk",
+    "n": 8,
+    "oldestS": 594.1
+   },
+   {
+    "label": "towns.town",
+    "n": 2,
+    "oldestS": 357.3
+   }
+  ]
  },
- "slope": 5.03,
+ "slope": 3.38,
  "retained": {
-  "totalMB": 50.1,
+  "totalMB": 29.4,
   "top": [
    {
-    "site": "add src/features/gasmains/Network.ts:79",
-    "kb": 5037.8
+    "site": "register src/highway/Highways.ts:839",
+    "kb": 2019.9
    },
    {
-    "site": "pipeline src/features/gasmains/Network.ts:430",
-    "kb": 4485.2
-   },
-   {
-    "site": "addToGraph src/highway/Highways.ts:1593",
-    "kb": 4198.9
-   },
-   {
-    "site": "register src/highway/Highways.ts:828",
-    "kb": 2445.1
-   },
-   {
-    "site": "O7 src/plane/models/cockpit.ts:216",
-    "kb": 2307.8
-   },
-   {
-    "site": "wtr src/features/towns/index.ts:315",
+    "site": "zin src/features/farms/index.ts:195",
     "kb": 1024.4
    },
    {
-    "site": "set (native):0:0 ← add src/features/gasmains/Network.ts:79",
-    "kb": 1008
-   },
-   {
-    "site": "w3t src/features/farms/index.ts:195",
-    "kb": 928.3
+    "site": "Uhr src/features/towns/index.ts:315",
+    "kb": 960.3
    },
    {
     "site": "index src/features/traffic/Lanes.ts:557",
-    "kb": 800.9
+    "kb": 768.7
    },
    {
-    "site": "_Ye src/highway/net/country.ts:145",
-    "kb": 769.4
+    "site": "addToGraph src/highway/Highways.ts:1685",
+    "kb": 608.9
    },
    {
-    "site": "he src/features/towns/gen.ts:875",
-    "kb": 769.1
+    "site": "Int32Array (native):0:0 ← e src/terrain/gen/carve.ts:58",
+    "kb": 608.6
    },
    {
-    "site": "de src/features/towns/gen.ts:791",
-    "kb": 641.6
+    "site": "Mf src/highway/net/lattice.ts:257",
+    "kb": 576.9
+   },
+   {
+    "site": "e node_modules/three/build/three.core.js:11954 ← e src/plane/models/visual.ts:147",
+    "kb": 544.9
+   },
+   {
+    "site": "(anonymous) src/features/damage/DebrisPool.ts:34",
+    "kb": 544.4
+   },
+   {
+    "site": "bind (native):0:0 ← Uhr src/features/towns/index.ts:315",
+    "kb": 544.2
+   },
+   {
+    "site": "roadCollider src/highway/build/chunkBuild.ts:3032",
+    "kb": 507.3
+   },
+   {
+    "site": "a src/highway/net/country.ts:356",
+    "kb": 481.1
    }
   ]
  },
@@ -250,162 +267,162 @@
   "sheet": "C:\\gca\\T1\\.smoke\\leak\\flight-sheet.png",
   "path": [
    {
-    "ax": 11207,
-    "az": -5339,
-    "km": 12.4,
+    "ax": 10750,
+    "az": -5081,
+    "km": 11.9,
     "ring": "realistic",
     "biome": "rock",
     "phase": "flying"
    },
    {
-    "ax": 11539,
-    "az": -5525,
-    "km": 12.8,
+    "ax": 11053,
+    "az": -5251,
+    "km": 12.2,
+    "ring": "realistic",
+    "biome": "forest",
+    "phase": "flying"
+   },
+   {
+    "ax": 13883,
+    "az": -6840,
+    "km": 15.5,
     "ring": "realistic",
     "biome": "meadow",
     "phase": "flying"
    },
    {
-    "ax": 15941,
-    "az": -7997,
-    "km": 17.8,
+    "ax": 19902,
+    "az": -10222,
+    "km": 22.4,
     "ring": "realistic",
     "biome": "farmland",
     "phase": "flying"
    },
    {
-    "ax": 22066,
-    "az": -11444,
-    "km": 24.9,
+    "ax": 25711,
+    "az": -13495,
+    "km": 29,
     "ring": "realistic",
+    "biome": "farmland",
+    "phase": "flying"
+   },
+   {
+    "ax": 30902,
+    "az": -16421,
+    "km": 35,
+    "ring": "realistic",
+    "biome": "farmland",
+    "phase": "flying"
+   },
+   {
+    "ax": 36762,
+    "az": -19724,
+    "km": 41.7,
+    "ring": "dramatic",
+    "biome": "pine",
+    "phase": "flying"
+   },
+   {
+    "ax": 43128,
+    "az": -23316,
+    "km": 49,
+    "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
    },
    {
-    "ax": 27928,
-    "az": -14750,
-    "km": 31.6,
-    "ring": "realistic",
-    "biome": "rock",
-    "phase": "flying"
-   },
-   {
-    "ax": 32773,
-    "az": -17482,
-    "km": 37.1,
-    "ring": "realistic",
-    "biome": "farmland",
-    "phase": "flying"
-   },
-   {
-    "ax": 38643,
-    "az": -20792,
-    "km": 43.9,
+    "ax": 48848,
+    "az": -26546,
+    "km": 55.6,
     "ring": "dramatic",
     "biome": "ocean",
     "phase": "flying"
    },
    {
-    "ax": 44088,
-    "az": -23867,
-    "km": 50.1,
-    "ring": "dramatic",
-    "biome": "dunes",
-    "phase": "flying"
-   },
-   {
-    "ax": 49775,
-    "az": -27079,
-    "km": 56.7,
-    "ring": "dramatic",
-    "biome": "ocean",
-    "phase": "flying"
-   },
-   {
-    "ax": 55964,
-    "az": -30573,
-    "km": 63.8,
+    "ax": 54943,
+    "az": -29988,
+    "km": 62.6,
     "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
    },
    {
-    "ax": 61723,
-    "az": -33817,
-    "km": 70.4,
+    "ax": 60476,
+    "az": -33107,
+    "km": 68.9,
     "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
    },
    {
-    "ax": 67573,
-    "az": -37113,
-    "km": 77.1,
-    "ring": "dramatic",
-    "biome": "pine",
-    "phase": "flying"
-   },
-   {
-    "ax": 72089,
-    "az": -39664,
-    "km": 82.3,
-    "ring": "dramatic",
-    "biome": "pine",
-    "phase": "flying"
-   },
-   {
-    "ax": 75132,
-    "az": -41308,
-    "km": 85.7,
-    "ring": "dramatic",
-    "biome": "rock",
-    "phase": "flying"
-   },
-   {
-    "ax": 79761,
-    "az": -43817,
-    "km": 91,
-    "ring": "dramatic",
-    "biome": "pine",
-    "phase": "flying"
-   },
-   {
-    "ax": 85075,
-    "az": -46746,
-    "km": 97.1,
-    "ring": "dramatic",
-    "biome": "pine",
-    "phase": "flying"
-   },
-   {
-    "ax": 90700,
-    "az": -49880,
-    "km": 103.5,
+    "ax": 66730,
+    "az": -36627,
+    "km": 76.1,
     "ring": "dramatic",
     "biome": "farmland",
     "phase": "flying"
    },
    {
-    "ax": 96399,
-    "az": -53079,
-    "km": 110,
+    "ax": 67922,
+    "az": -37343,
+    "km": 77.5,
     "ring": "dramatic",
-    "biome": "rock",
+    "biome": "pine",
     "phase": "flying"
    },
    {
-    "ax": 101778,
-    "az": -56114,
-    "km": 116.2,
+    "ax": 72809,
+    "az": -40096,
+    "km": 83.1,
     "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
    },
    {
-    "ax": 106240,
-    "az": -58636,
-    "km": 121.3,
-    "ring": "uncanny",
+    "ax": 75963,
+    "az": -41800,
+    "km": 86.7,
+    "ring": "dramatic",
+    "biome": "pine",
+    "phase": "flying"
+   },
+   {
+    "ax": 80673,
+    "az": -44364,
+    "km": 92.1,
+    "ring": "dramatic",
+    "biome": "rockyHills",
+    "phase": "flying"
+   },
+   {
+    "ax": 85573,
+    "az": -47073,
+    "km": 97.7,
+    "ring": "dramatic",
+    "biome": "rock",
+    "phase": "flying"
+   },
+   {
+    "ax": 91488,
+    "az": -50375,
+    "km": 104.4,
+    "ring": "dramatic",
+    "biome": "meadow",
+    "phase": "flying"
+   },
+   {
+    "ax": 96081,
+    "az": -52956,
+    "km": 109.7,
+    "ring": "dramatic",
+    "biome": "pine",
+    "phase": "flying"
+   },
+   {
+    "ax": 101508,
+    "az": -56017,
+    "km": 115.9,
+    "ring": "dramatic",
     "biome": "rock",
     "phase": "flying"
    }
@@ -413,149 +430,224 @@
  },
  "baseline": {
   "snap": {
-   "at": 51,
-   "heapMB": 415.8,
-   "gpuMB": 161.6,
-   "wasmMB": 7.3,
-   "geometries": 629,
-   "textures": 123,
-   "programs": 358,
-   "bodies": 434,
-   "colliders": 2813,
+   "at": 50.9,
+   "heapMB": 419.7,
+   "gpuMB": 165.4,
+   "wasmMB": 6.8,
+   "geometries": 647,
+   "textures": 125,
+   "programs": 376,
+   "bodies": 455,
+   "colliders": 2832,
    "joints": 0,
-   "tags": 2813,
-   "scene": 2819,
-   "sceneTop": 539,
-   "events": 807,
-   "dom": 8771,
-   "tracked": 289,
+   "tags": 2832,
+   "scene": 2868,
+   "sceneTop": 542,
+   "events": 836,
+   "dom": 9206,
+   "tracked": 309,
    "frozen": 0,
-   "gravePieces": 25,
-   "registry": 1383,
-   "leakTracked": 2,
-   "leakReleased": 1,
+   "gravePieces": 23,
+   "registry": 1476,
+   "leakTracked": 100,
+   "leakReleased": 8,
    "ox": 10240,
    "oz": -4736
   },
   "band": {
    "at": 3.1000000000000014,
-   "heapMB": 9.199999999999989,
-   "gpuMB": 0.09999999999999432,
-   "wasmMB": 0.39999999999999947,
+   "heapMB": 15,
+   "gpuMB": 0,
+   "wasmMB": 0,
    "geometries": 0,
    "textures": 0,
    "programs": 0,
-   "bodies": 21,
-   "colliders": 26,
+   "bodies": 0,
+   "colliders": 6,
    "joints": 0,
-   "tags": 26,
-   "scene": 11,
-   "sceneTop": 11,
+   "tags": 6,
+   "scene": 4,
+   "sceneTop": 4,
    "events": 0,
    "dom": 0,
-   "tracked": 21,
+   "tracked": 0,
    "frozen": 0,
    "gravePieces": 0,
    "registry": 0,
-   "leakTracked": 0,
-   "leakReleased": 0,
-   "ox": 0,
-   "oz": 0
+   "leakTracked": 8,
+   "leakReleased": 4,
+   "ox": 2048,
+   "oz": 1152
   },
   "survivors": [
    {
+    "label": "airports.stand",
+    "n": 3,
+    "oldestS": 23.4
+   },
+   {
+    "label": "airports.apron",
+    "n": 1,
+    "oldestS": 23.4
+   },
+   {
+    "label": "bridges.chunk",
+    "n": 1,
+    "oldestS": 62.1
+   },
+   {
+    "label": "chain.site",
+    "n": 1,
+    "oldestS": 31.5
+   },
+   {
     "label": "fleet.service",
     "n": 1,
-    "oldestS": 65.2
+    "oldestS": 69.5
+   },
+   {
+    "label": "towns.town",
+    "n": 1,
+    "oldestS": 31.5
    }
   ]
  },
  "samples": [
   {
-   "label": "t+66 s",
-   "tS": 66,
+   "label": "t+70 s",
+   "tS": 70,
    "snap": {
-    "at": 52,
-    "heapMB": 420.2,
-    "gpuMB": 161.6,
+    "at": 51.8,
+    "heapMB": 421.2,
+    "gpuMB": 165.4,
     "wasmMB": 7.3,
-    "geometries": 628,
-    "textures": 123,
-    "programs": 358,
-    "bodies": 433,
-    "colliders": 2765,
+    "geometries": 647,
+    "textures": 125,
+    "programs": 376,
+    "bodies": 455,
+    "colliders": 2832,
     "joints": 0,
-    "tags": 2813,
-    "scene": 2816,
-    "sceneTop": 536,
-    "events": 807,
-    "dom": 8771,
-    "tracked": 289,
+    "tags": 2832,
+    "scene": 2872,
+    "sceneTop": 546,
+    "events": 836,
+    "dom": 9206,
+    "tracked": 309,
     "frozen": 0,
-    "gravePieces": 25,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 1,
+    "gravePieces": 23,
+    "registry": 1476,
+    "leakTracked": 100,
+    "leakReleased": 12,
     "ox": 10240,
     "oz": -4736
    },
    "survivors": [
     {
+     "label": "airports.stand",
+     "n": 3,
+     "oldestS": 24.5
+    },
+    {
+     "label": "airports.apron",
+     "n": 1,
+     "oldestS": 24.5
+    },
+    {
+     "label": "bridges.chunk",
+     "n": 1,
+     "oldestS": 63.1
+    },
+    {
+     "label": "chain.site",
+     "n": 1,
+     "oldestS": 32.6
+    },
+    {
      "label": "fleet.service",
      "n": 1,
-     "oldestS": 66.6
+     "oldestS": 70.5
+    },
+    {
+     "label": "towns.town",
+     "n": 1,
+     "oldestS": 32.6
     }
    ],
    "where": {
-    "ax": 11207,
-    "az": -5339,
-    "km": 12.4,
+    "ax": 10750,
+    "az": -5081,
+    "km": 11.9,
     "ring": "realistic",
     "biome": "rock",
     "phase": "flying"
    }
   },
   {
-   "label": "t+68 s",
-   "tS": 68,
+   "label": "t+72 s",
+   "tS": 72,
    "snap": {
-    "at": 53.8,
-    "heapMB": 435.2,
-    "gpuMB": 161.5,
+    "at": 53.6,
+    "heapMB": 412,
+    "gpuMB": 165.4,
     "wasmMB": 7.3,
-    "geometries": 628,
-    "textures": 123,
-    "programs": 358,
-    "bodies": 425,
-    "colliders": 2742,
+    "geometries": 647,
+    "textures": 125,
+    "programs": 376,
+    "bodies": 455,
+    "colliders": 2834,
     "joints": 0,
-    "tags": 2790,
-    "scene": 2822,
-    "sceneTop": 542,
-    "events": 807,
-    "dom": 8771,
-    "tracked": 289,
+    "tags": 2834,
+    "scene": 2891,
+    "sceneTop": 565,
+    "events": 836,
+    "dom": 9208,
+    "tracked": 317,
     "frozen": 0,
-    "gravePieces": 25,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 1,
+    "gravePieces": 23,
+    "registry": 1476,
+    "leakTracked": 98,
+    "leakReleased": 8,
     "ox": 10240,
     "oz": -4736
    },
    "survivors": [
     {
+     "label": "airports.stand",
+     "n": 3,
+     "oldestS": 26.6
+    },
+    {
+     "label": "airports.apron",
+     "n": 1,
+     "oldestS": 26.6
+    },
+    {
+     "label": "bridges.chunk",
+     "n": 1,
+     "oldestS": 65.3
+    },
+    {
+     "label": "chain.site",
+     "n": 1,
+     "oldestS": 34.7
+    },
+    {
      "label": "fleet.service",
      "n": 1,
-     "oldestS": 68.7
+     "oldestS": 72.7
+    },
+    {
+     "label": "towns.town",
+     "n": 1,
+     "oldestS": 34.7
     }
    ],
    "where": {
-    "ax": 11539,
-    "az": -5525,
-    "km": 12.8,
+    "ax": 11053,
+    "az": -5251,
+    "km": 12.2,
     "ring": "realistic",
-    "biome": "meadow",
+    "biome": "forest",
     "phase": "flying"
    }
   },
@@ -563,319 +655,444 @@
    "label": "t+90 s",
    "tS": 90,
    "snap": {
-    "at": 75.7,
-    "heapMB": 412.3,
-    "gpuMB": 160,
-    "wasmMB": 7.3,
-    "geometries": 614,
-    "textures": 123,
-    "programs": 358,
-    "bodies": 435,
-    "colliders": 2633,
+    "at": 70.5,
+    "heapMB": 426.3,
+    "gpuMB": 165.7,
+    "wasmMB": 7.7,
+    "geometries": 643,
+    "textures": 128,
+    "programs": 376,
+    "bodies": 483,
+    "colliders": 2870,
     "joints": 0,
-    "tags": 2633,
-    "scene": 2790,
-    "sceneTop": 547,
-    "events": 807,
-    "dom": 8771,
-    "tracked": 245,
+    "tags": 2870,
+    "scene": 2909,
+    "sceneTop": 587,
+    "events": 836,
+    "dom": 9206,
+    "tracked": 267,
     "frozen": 0,
-    "gravePieces": 40,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 0,
-    "ox": 14336,
-    "oz": -7040
-   },
-   "survivors": [],
-   "where": {
-    "ax": 15941,
-    "az": -7997,
-    "km": 17.8,
-    "ring": "realistic",
-    "biome": "farmland",
-    "phase": "flying"
-   }
-  },
-  {
-   "label": "t+120 s",
-   "tS": 120,
-   "snap": {
-    "at": 105.2,
-    "heapMB": 415.5,
-    "gpuMB": 161.1,
-    "wasmMB": 7.3,
-    "geometries": 614,
-    "textures": 123,
-    "programs": 358,
-    "bodies": 448,
-    "colliders": 2608,
-    "joints": 0,
-    "tags": 2608,
-    "scene": 2666,
-    "sceneTop": 536,
-    "events": 807,
-    "dom": 8778,
-    "tracked": 228,
-    "frozen": 0,
-    "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 1,
-    "ox": 20480,
-    "oz": -10496
+    "gravePieces": 34,
+    "registry": 1476,
+    "leakTracked": 91,
+    "leakReleased": 6,
+    "ox": 12288,
+    "oz": -5888
    },
    "survivors": [
     {
-     "label": "showrooms.site",
+     "label": "bridges.chunk",
+     "n": 5,
+     "oldestS": 83.5
+    },
+    {
+     "label": "fleet.service",
      "n": 1,
-     "oldestS": 23.3
+     "oldestS": 90.9
     }
    ],
    "where": {
-    "ax": 22066,
-    "az": -11444,
-    "km": 24.9,
+    "ax": 13883,
+    "az": -6840,
+    "km": 15.5,
     "ring": "realistic",
     "biome": "meadow",
     "phase": "flying"
    }
   },
   {
-   "label": "t+151 s",
-   "tS": 151,
+   "label": "t+121 s",
+   "tS": 121,
    "snap": {
-    "at": 133.6,
-    "heapMB": 421.5,
-    "gpuMB": 159.8,
-    "wasmMB": 7.6,
-    "geometries": 616,
-    "textures": 120,
-    "programs": 358,
-    "bodies": 446,
-    "colliders": 2554,
+    "at": 99.5,
+    "heapMB": 412.7,
+    "gpuMB": 163.7,
+    "wasmMB": 7.7,
+    "geometries": 632,
+    "textures": 125,
+    "programs": 376,
+    "bodies": 494,
+    "colliders": 2592,
     "joints": 0,
-    "tags": 2575,
-    "scene": 2484,
-    "sceneTop": 556,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 226,
+    "tags": 2592,
+    "scene": 2475,
+    "sceneTop": 551,
+    "events": 836,
+    "dom": 9206,
+    "tracked": 246,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 1,
-    "ox": 26624,
-    "oz": -13952
+    "registry": 1476,
+    "leakTracked": 79,
+    "leakReleased": 12,
+    "ox": 18432,
+    "oz": -9344
    },
    "survivors": [
     {
-     "label": "showrooms.site",
+     "label": "bridges.chunk",
+     "n": 6,
+     "oldestS": 114.2
+    },
+    {
+     "label": "chain.site",
+     "n": 2,
+     "oldestS": 24.5
+    },
+    {
+     "label": "fleet.service",
      "n": 1,
-     "oldestS": 53.6
-    }
-   ],
-   "where": {
-    "ax": 27928,
-    "az": -14750,
-    "km": 31.6,
-    "ring": "realistic",
-    "biome": "rock",
-    "phase": "flying"
-   }
-  },
-  {
-   "label": "t+180 s",
-   "tS": 180,
-   "snap": {
-    "at": 157.5,
-    "heapMB": 440.1,
-    "gpuMB": 160.1,
-    "wasmMB": 7.6,
-    "geometries": 623,
-    "textures": 117,
-    "programs": 358,
-    "bodies": 452,
-    "colliders": 2667,
-    "joints": 0,
-    "tags": 2688,
-    "scene": 2886,
-    "sceneTop": 527,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 225,
-    "frozen": 0,
-    "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 1,
-    "ox": 32768,
-    "oz": -17408
-   },
-   "survivors": [
+     "oldestS": 121.6
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 7.3
+    },
     {
      "label": "showrooms.site",
      "n": 1,
-     "oldestS": 82.9
+     "oldestS": 13.3
+    },
+    {
+     "label": "towns.town",
+     "n": 1,
+     "oldestS": 13.3
     }
    ],
    "where": {
-    "ax": 32773,
-    "az": -17482,
-    "km": 37.1,
+    "ax": 19902,
+    "az": -10222,
+    "km": 22.4,
     "ring": "realistic",
     "biome": "farmland",
     "phase": "flying"
    }
   },
   {
-   "label": "t+211 s",
-   "tS": 211,
+   "label": "t+150 s",
+   "tS": 150,
    "snap": {
-    "at": 186.4,
-    "heapMB": 431.2,
-    "gpuMB": 164.5,
-    "wasmMB": 7.6,
-    "geometries": 640,
-    "textures": 123,
-    "programs": 358,
-    "bodies": 452,
-    "colliders": 2686,
+    "at": 127.1,
+    "heapMB": 431.9,
+    "gpuMB": 163.3,
+    "wasmMB": 7.7,
+    "geometries": 638,
+    "textures": 119,
+    "programs": 376,
+    "bodies": 493,
+    "colliders": 2572,
     "joints": 0,
-    "tags": 2769,
-    "scene": 2762,
-    "sceneTop": 528,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2572,
+    "scene": 2360,
+    "sceneTop": 540,
+    "events": 836,
+    "dom": 9206,
+    "tracked": 244,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 3,
-    "leakReleased": 0,
-    "ox": 36864,
-    "oz": -19712
+    "registry": 1476,
+    "leakTracked": 79,
+    "leakReleased": 9,
+    "ox": 24576,
+    "oz": -12800
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 7,
+     "oldestS": 143.7
+    },
+    {
+     "label": "fleet.service",
+     "n": 1,
+     "oldestS": 151.1
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 36.8
+    }
+   ],
    "where": {
-    "ax": 38643,
-    "az": -20792,
-    "km": 43.9,
-    "ring": "dramatic",
-    "biome": "ocean",
+    "ax": 25711,
+    "az": -13495,
+    "km": 29,
+    "ring": "realistic",
+    "biome": "farmland",
     "phase": "flying"
    }
   },
   {
-   "label": "t+240 s",
-   "tS": 240,
+   "label": "t+181 s",
+   "tS": 181,
    "snap": {
-    "at": 214.4,
-    "heapMB": 447.6,
-    "gpuMB": 167.5,
-    "wasmMB": 7.9,
-    "geometries": 653,
-    "textures": 127,
-    "programs": 358,
-    "bodies": 487,
-    "colliders": 2919,
+    "at": 152.7,
+    "heapMB": 440.4,
+    "gpuMB": 164,
+    "wasmMB": 7.7,
+    "geometries": 634,
+    "textures": 122,
+    "programs": 376,
+    "bodies": 494,
+    "colliders": 2588,
     "joints": 0,
-    "tags": 3053,
-    "scene": 3091,
-    "sceneTop": 548,
-    "events": 807,
-    "dom": 8776,
+    "tags": 2609,
+    "scene": 2441,
+    "sceneTop": 540,
+    "events": 836,
+    "dom": 9206,
     "tracked": 245,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 3,
-    "leakReleased": 0,
-    "ox": 43008,
-    "oz": -23168
+    "registry": 1476,
+    "leakTracked": 77,
+    "leakReleased": 9,
+    "ox": 30720,
+    "oz": -16256
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 7,
+     "oldestS": 174
+    },
+    {
+     "label": "fleet.service",
+     "n": 1,
+     "oldestS": 181.4
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 67.2
+    }
+   ],
    "where": {
-    "ax": 44088,
-    "az": -23867,
-    "km": 50.1,
-    "ring": "dramatic",
-    "biome": "dunes",
+    "ax": 30902,
+    "az": -16421,
+    "km": 35,
+    "ring": "realistic",
+    "biome": "farmland",
     "phase": "flying"
    }
   },
   {
-   "label": "t+270 s",
-   "tS": 270,
+   "label": "t+210 s",
+   "tS": 210,
    "snap": {
-    "at": 242.1,
-    "heapMB": 441.1,
-    "gpuMB": 165.6,
-    "wasmMB": 7.9,
-    "geometries": 648,
-    "textures": 126,
-    "programs": 358,
-    "bodies": 457,
-    "colliders": 2758,
+    "at": 181.3,
+    "heapMB": 433.2,
+    "gpuMB": 163.3,
+    "wasmMB": 8.2,
+    "geometries": 639,
+    "textures": 119,
+    "programs": 376,
+    "bodies": 499,
+    "colliders": 2695,
     "joints": 0,
-    "tags": 2758,
-    "scene": 3186,
-    "sceneTop": 542,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2775,
+    "scene": 2844,
+    "sceneTop": 574,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 49152,
-    "oz": -26752
+    "registry": 1476,
+    "leakTracked": 104,
+    "leakReleased": 29,
+    "ox": 34816,
+    "oz": -18560
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 8,
+     "oldestS": 203.5
+    },
+    {
+     "label": "fleet.service",
+     "n": 1,
+     "oldestS": 210.9
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 96.7
+    }
+   ],
    "where": {
-    "ax": 49775,
-    "az": -27079,
-    "km": 56.7,
+    "ax": 36762,
+    "az": -19724,
+    "km": 41.7,
+    "ring": "dramatic",
+    "biome": "pine",
+    "phase": "flying"
+   }
+  },
+  {
+   "label": "t+241 s",
+   "tS": 241,
+   "snap": {
+    "at": 211.7,
+    "heapMB": 426.4,
+    "gpuMB": 168.1,
+    "wasmMB": 8.3,
+    "geometries": 661,
+    "textures": 127,
+    "programs": 376,
+    "bodies": 509,
+    "colliders": 3079,
+    "joints": 0,
+    "tags": 3211,
+    "scene": 3076,
+    "sceneTop": 579,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 246,
+    "frozen": 0,
+    "gravePieces": 43,
+    "registry": 1476,
+    "leakTracked": 109,
+    "leakReleased": 5,
+    "ox": 43008,
+    "oz": -23168
+   },
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 4,
+     "oldestS": 234.5
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 127.7
+    }
+   ],
+   "where": {
+    "ax": 43128,
+    "az": -23316,
+    "km": 49,
+    "ring": "dramatic",
+    "biome": "meadow",
+    "phase": "flying"
+   }
+  },
+  {
+   "label": "t+271 s",
+   "tS": 271,
+   "snap": {
+    "at": 239.1,
+    "heapMB": 421.7,
+    "gpuMB": 169.1,
+    "wasmMB": 8.3,
+    "geometries": 660,
+    "textures": 128,
+    "programs": 376,
+    "bodies": 506,
+    "colliders": 2788,
+    "joints": 0,
+    "tags": 2788,
+    "scene": 3248,
+    "sceneTop": 559,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
+    "frozen": 0,
+    "gravePieces": 43,
+    "registry": 1476,
+    "leakTracked": 103,
+    "leakReleased": 10,
+    "ox": 47104,
+    "oz": -25600
+   },
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 6,
+     "oldestS": 263.9
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 27.1
+    },
+    {
+     "label": "chain.site",
+     "n": 1,
+     "oldestS": 26
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 157.1
+    }
+   ],
+   "where": {
+    "ax": 48848,
+    "az": -26546,
+    "km": 55.6,
     "ring": "dramatic",
     "biome": "ocean",
     "phase": "flying"
    }
   },
   {
-   "label": "t+300 s",
-   "tS": 300,
+   "label": "t+301 s",
+   "tS": 301,
    "snap": {
-    "at": 271.5,
-    "heapMB": 439.8,
-    "gpuMB": 176.7,
-    "wasmMB": 7.9,
-    "geometries": 679,
-    "textures": 129,
-    "programs": 358,
-    "bodies": 460,
-    "colliders": 3238,
+    "at": 268.1,
+    "heapMB": 433.3,
+    "gpuMB": 173.3,
+    "wasmMB": 8.3,
+    "geometries": 665,
+    "textures": 131,
+    "programs": 376,
+    "bodies": 501,
+    "colliders": 2887,
     "joints": 0,
-    "tags": 3238,
-    "scene": 2736,
-    "sceneTop": 575,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2887,
+    "scene": 2756,
+    "sceneTop": 567,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 250,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 55296,
-    "oz": -30208
+    "registry": 1476,
+    "leakTracked": 90,
+    "leakReleased": 14,
+    "ox": 53248,
+    "oz": -29056
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 10,
+     "oldestS": 294.5
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 57.7
+    },
+    {
+     "label": "chain.site",
+     "n": 1,
+     "oldestS": 13.8
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 187.7
+    }
+   ],
    "where": {
-    "ax": 55964,
-    "az": -30573,
-    "km": 63.8,
+    "ax": 54943,
+    "az": -29988,
+    "km": 62.6,
     "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
@@ -885,35 +1102,51 @@
    "label": "t+331 s",
    "tS": 331,
    "snap": {
-    "at": 299.3,
-    "heapMB": 442.2,
-    "gpuMB": 169.1,
-    "wasmMB": 8,
-    "geometries": 640,
-    "textures": 126,
-    "programs": 358,
-    "bodies": 453,
-    "colliders": 2679,
+    "at": 295.1,
+    "heapMB": 446.8,
+    "gpuMB": 174.4,
+    "wasmMB": 8.3,
+    "geometries": 666,
+    "textures": 131,
+    "programs": 376,
+    "bodies": 501,
+    "colliders": 2726,
     "joints": 0,
-    "tags": 2679,
-    "scene": 2746,
-    "sceneTop": 543,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2726,
+    "scene": 2820,
+    "sceneTop": 568,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 61440,
-    "oz": -33664
+    "registry": 1476,
+    "leakTracked": 86,
+    "leakReleased": 11,
+    "ox": 59392,
+    "oz": -32512
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 8,
+     "oldestS": 323.9
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 87.1
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 217.1
+    }
+   ],
    "where": {
-    "ax": 61723,
-    "az": -33817,
-    "km": 70.4,
+    "ax": 60476,
+    "az": -33107,
+    "km": 68.9,
     "ring": "dramatic",
     "biome": "meadow",
     "phase": "flying"
@@ -923,73 +1156,100 @@
    "label": "t+361 s",
    "tS": 361,
    "snap": {
-    "at": 327.7,
-    "heapMB": 447.5,
-    "gpuMB": 178.7,
-    "wasmMB": 8.6,
-    "geometries": 721,
-    "textures": 130,
-    "programs": 358,
-    "bodies": 473,
-    "colliders": 2777,
+    "at": 324.8,
+    "heapMB": 449.4,
+    "gpuMB": 174,
+    "wasmMB": 8.3,
+    "geometries": 664,
+    "textures": 131,
+    "programs": 376,
+    "bodies": 504,
+    "colliders": 2810,
     "joints": 0,
-    "tags": 2777,
-    "scene": 2897,
-    "sceneTop": 576,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 253,
+    "tags": 2810,
+    "scene": 2804,
+    "sceneTop": 569,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
     "gravePieces": 43,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 67584,
-    "oz": -37120
+    "registry": 1476,
+    "leakTracked": 93,
+    "leakReleased": 18,
+    "ox": 65536,
+    "oz": -35968
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 15,
+     "oldestS": 354.4
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 117.6
+    },
+    {
+     "label": "planes.visual",
+     "n": 1,
+     "oldestS": 247.5
+    }
+   ],
    "where": {
-    "ax": 67573,
-    "az": -37113,
-    "km": 77.1,
+    "ax": 66730,
+    "az": -36627,
+    "km": 76.1,
     "ring": "dramatic",
-    "biome": "pine",
+    "biome": "farmland",
     "phase": "flying"
    }
   },
   {
-   "label": "t+391 s",
-   "tS": 391,
+   "label": "t+390 s",
+   "tS": 390,
    "snap": {
-    "at": 354.5,
-    "heapMB": 448.6,
-    "gpuMB": 173.6,
-    "wasmMB": 8.8,
-    "geometries": 715,
-    "textures": 127,
-    "programs": 358,
-    "bodies": 479,
-    "colliders": 2733,
+    "at": 347.6,
+    "heapMB": 442.8,
+    "gpuMB": 181,
+    "wasmMB": 9.1,
+    "geometries": 767,
+    "textures": 132,
+    "programs": 377,
+    "bodies": 514,
+    "colliders": 2727,
     "joints": 0,
-    "tags": 2733,
-    "scene": 2905,
-    "sceneTop": 623,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 245,
+    "tags": 2753,
+    "scene": 2852,
+    "sceneTop": 611,
+    "events": 836,
+    "dom": 9213,
+    "tracked": 254,
     "frozen": 0,
-    "gravePieces": 70,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 71680,
-    "oz": -39424
+    "gravePieces": 73,
+    "registry": 1476,
+    "leakTracked": 100,
+    "leakReleased": 18,
+    "ox": 67584,
+    "oz": -37120
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 14,
+     "oldestS": 384
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 147.2
+    }
+   ],
    "where": {
-    "ax": 72089,
-    "az": -39664,
-    "km": 82.3,
+    "ax": 67922,
+    "az": -37343,
+    "km": 77.5,
     "ring": "dramatic",
     "biome": "pine",
     "phase": "flying"
@@ -999,37 +1259,48 @@
    "label": "t+421 s",
    "tS": 421,
    "snap": {
-    "at": 383.2,
-    "heapMB": 449.9,
-    "gpuMB": 172.3,
-    "wasmMB": 8.8,
-    "geometries": 715,
-    "textures": 127,
-    "programs": 358,
-    "bodies": 472,
-    "colliders": 2639,
+    "at": 377,
+    "heapMB": 446.8,
+    "gpuMB": 178.4,
+    "wasmMB": 9.1,
+    "geometries": 759,
+    "textures": 129,
+    "programs": 377,
+    "bodies": 524,
+    "colliders": 2720,
     "joints": 0,
-    "tags": 2639,
-    "scene": 2843,
-    "sceneTop": 584,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2746,
+    "scene": 3019,
+    "sceneTop": 655,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
-    "gravePieces": 76,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 73728,
-    "oz": -40576
+    "gravePieces": 85,
+    "registry": 1476,
+    "leakTracked": 95,
+    "leakReleased": 10,
+    "ox": 71680,
+    "oz": -39424
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 8,
+     "oldestS": 414.3
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 177.4
+    }
+   ],
    "where": {
-    "ax": 75132,
-    "az": -41308,
-    "km": 85.7,
+    "ax": 72809,
+    "az": -40096,
+    "km": 83.1,
     "ring": "dramatic",
-    "biome": "rock",
+    "biome": "meadow",
     "phase": "flying"
    }
   },
@@ -1037,35 +1308,46 @@
    "label": "t+450 s",
    "tS": 450,
    "snap": {
-    "at": 411.9,
-    "heapMB": 453.4,
-    "gpuMB": 173.4,
-    "wasmMB": 8.8,
-    "geometries": 711,
-    "textures": 130,
-    "programs": 358,
-    "bodies": 467,
-    "colliders": 2627,
+    "at": 405.5,
+    "heapMB": 447.1,
+    "gpuMB": 177.5,
+    "wasmMB": 9.1,
+    "geometries": 759,
+    "textures": 129,
+    "programs": 377,
+    "bodies": 522,
+    "colliders": 2681,
     "joints": 0,
-    "tags": 2651,
-    "scene": 2799,
-    "sceneTop": 608,
-    "events": 807,
-    "dom": 8778,
-    "tracked": 229,
+    "tags": 2681,
+    "scene": 2883,
+    "sceneTop": 616,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
-    "gravePieces": 93,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 77824,
-    "oz": -42752
+    "gravePieces": 85,
+    "registry": 1476,
+    "leakTracked": 99,
+    "leakReleased": 16,
+    "ox": 75776,
+    "oz": -41728
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 14,
+     "oldestS": 443.6
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 206.8
+    }
+   ],
    "where": {
-    "ax": 79761,
-    "az": -43817,
-    "km": 91,
+    "ax": 75963,
+    "az": -41800,
+    "km": 86.7,
     "ring": "dramatic",
     "biome": "pine",
     "phase": "flying"
@@ -1075,37 +1357,48 @@
    "label": "t+481 s",
    "tS": 481,
    "snap": {
-    "at": 440.2,
-    "heapMB": 441.2,
-    "gpuMB": 175.2,
-    "wasmMB": 8.8,
-    "geometries": 717,
-    "textures": 139,
-    "programs": 358,
-    "bodies": 473,
-    "colliders": 2742,
+    "at": 434.6,
+    "heapMB": 440.2,
+    "gpuMB": 178.7,
+    "wasmMB": 9.1,
+    "geometries": 756,
+    "textures": 135,
+    "programs": 377,
+    "bodies": 522,
+    "colliders": 2683,
     "joints": 0,
-    "tags": 2742,
-    "scene": 3271,
-    "sceneTop": 604,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 229,
+    "tags": 2707,
+    "scene": 2877,
+    "sceneTop": 611,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
-    "gravePieces": 93,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 83968,
-    "oz": -46080
+    "gravePieces": 85,
+    "registry": 1476,
+    "leakTracked": 100,
+    "leakReleased": 11,
+    "ox": 79872,
+    "oz": -43904
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 9,
+     "oldestS": 474.4
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 237.6
+    }
+   ],
    "where": {
-    "ax": 85075,
-    "az": -46746,
-    "km": 97.1,
+    "ax": 80673,
+    "az": -44364,
+    "km": 92.1,
     "ring": "dramatic",
-    "biome": "pine",
+    "biome": "rockyHills",
     "phase": "flying"
    }
   },
@@ -1113,37 +1406,48 @@
    "label": "t+510 s",
    "tS": 510,
    "snap": {
-    "at": 468.1,
-    "heapMB": 457.8,
-    "gpuMB": 175.3,
-    "wasmMB": 8.8,
-    "geometries": 711,
-    "textures": 145,
-    "programs": 358,
-    "bodies": 464,
-    "colliders": 2587,
+    "at": 461.2,
+    "heapMB": 443.7,
+    "gpuMB": 181.1,
+    "wasmMB": 9.1,
+    "geometries": 762,
+    "textures": 144,
+    "programs": 377,
+    "bodies": 527,
+    "colliders": 2807,
     "joints": 0,
-    "tags": 2587,
-    "scene": 2604,
-    "sceneTop": 605,
-    "events": 807,
-    "dom": 8776,
-    "tracked": 227,
+    "tags": 2807,
+    "scene": 3342,
+    "sceneTop": 633,
+    "events": 836,
+    "dom": 9211,
+    "tracked": 249,
     "frozen": 0,
-    "gravePieces": 93,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 90112,
-    "oz": -49536
+    "gravePieces": 95,
+    "registry": 1476,
+    "leakTracked": 123,
+    "leakReleased": 15,
+    "ox": 83968,
+    "oz": -46208
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 12,
+     "oldestS": 503.8
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 266.9
+    }
+   ],
    "where": {
-    "ax": 90700,
-    "az": -49880,
-    "km": 103.5,
+    "ax": 85573,
+    "az": -47073,
+    "km": 97.7,
     "ring": "dramatic",
-    "biome": "farmland",
+    "biome": "rock",
     "phase": "flying"
    }
   },
@@ -1151,75 +1455,97 @@
    "label": "t+541 s",
    "tS": 541,
    "snap": {
-    "at": 496.1,
-    "heapMB": 450.8,
-    "gpuMB": 174.8,
-    "wasmMB": 8.8,
-    "geometries": 715,
-    "textures": 145,
-    "programs": 358,
-    "bodies": 460,
-    "colliders": 2563,
+    "at": 490.4,
+    "heapMB": 440,
+    "gpuMB": 180.5,
+    "wasmMB": 9.1,
+    "geometries": 755,
+    "textures": 147,
+    "programs": 377,
+    "bodies": 516,
+    "colliders": 2601,
     "joints": 0,
-    "tags": 2563,
-    "scene": 2355,
-    "sceneTop": 620,
-    "events": 807,
-    "dom": 8775,
-    "tracked": 223,
+    "tags": 2601,
+    "scene": 2519,
+    "sceneTop": 631,
+    "events": 836,
+    "dom": 9210,
+    "tracked": 245,
     "frozen": 0,
-    "gravePieces": 103,
-    "registry": 1383,
-    "leakTracked": 2,
-    "leakReleased": 0,
-    "ox": 96256,
-    "oz": -52992
+    "gravePieces": 95,
+    "registry": 1476,
+    "leakTracked": 100,
+    "leakReleased": 14,
+    "ox": 90112,
+    "oz": -49536
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 12,
+     "oldestS": 534.3
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 297.5
+    }
+   ],
    "where": {
-    "ax": 96399,
-    "az": -53079,
-    "km": 110,
+    "ax": 91488,
+    "az": -50375,
+    "km": 104.4,
     "ring": "dramatic",
-    "biome": "rock",
+    "biome": "meadow",
     "phase": "flying"
    }
   },
   {
-   "label": "t+571 s",
-   "tS": 571,
+   "label": "t+570 s",
+   "tS": 570,
    "snap": {
-    "at": 523.4,
-    "heapMB": 475,
-    "gpuMB": 174.7,
-    "wasmMB": 8.8,
-    "geometries": 718,
-    "textures": 142,
-    "programs": 358,
-    "bodies": 462,
-    "colliders": 2601,
+    "at": 513.9,
+    "heapMB": 467.9,
+    "gpuMB": 181.1,
+    "wasmMB": 9.1,
+    "geometries": 762,
+    "textures": 150,
+    "programs": 377,
+    "bodies": 515,
+    "colliders": 2655,
     "joints": 0,
-    "tags": 2601,
-    "scene": 2556,
-    "sceneTop": 623,
-    "events": 807,
-    "dom": 8775,
-    "tracked": 225,
+    "tags": 2655,
+    "scene": 2509,
+    "sceneTop": 647,
+    "events": 836,
+    "dom": 9210,
+    "tracked": 244,
     "frozen": 0,
     "gravePieces": 103,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 100352,
-    "oz": -55296
+    "registry": 1476,
+    "leakTracked": 110,
+    "leakReleased": 21,
+    "ox": 94208,
+    "oz": -51840
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 19,
+     "oldestS": 563.7
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 326.9
+    }
+   ],
    "where": {
-    "ax": 101778,
-    "az": -56114,
-    "km": 116.2,
+    "ax": 96081,
+    "az": -52956,
+    "km": 109.7,
     "ring": "dramatic",
-    "biome": "meadow",
+    "biome": "pine",
     "phase": "flying"
    }
   },
@@ -1227,36 +1553,47 @@
    "label": "end",
    "tS": 602,
    "snap": {
-    "at": 546.6,
-    "heapMB": 481.8,
-    "gpuMB": 176.3,
-    "wasmMB": 8.8,
-    "geometries": 723,
-    "textures": 154,
-    "programs": 358,
-    "bodies": 465,
-    "colliders": 2684,
+    "at": 541.3,
+    "heapMB": 438.7,
+    "gpuMB": 179.9,
+    "wasmMB": 9.1,
+    "geometries": 762,
+    "textures": 144,
+    "programs": 377,
+    "bodies": 509,
+    "colliders": 2593,
     "joints": 0,
-    "tags": 2684,
-    "scene": 2849,
-    "sceneTop": 620,
-    "events": 807,
-    "dom": 8775,
-    "tracked": 229,
+    "tags": 2593,
+    "scene": 2440,
+    "sceneTop": 647,
+    "events": 836,
+    "dom": 9210,
+    "tracked": 243,
     "frozen": 0,
-    "gravePieces": 103,
-    "registry": 1383,
-    "leakTracked": 1,
-    "leakReleased": 0,
-    "ox": 104448,
-    "oz": -57600
+    "gravePieces": 111,
+    "registry": 1476,
+    "leakTracked": 87,
+    "leakReleased": 11,
+    "ox": 100352,
+    "oz": -55296
    },
-   "survivors": [],
+   "survivors": [
+    {
+     "label": "bridges.chunk",
+     "n": 8,
+     "oldestS": 594.1
+    },
+    {
+     "label": "towns.town",
+     "n": 2,
+     "oldestS": 357.3
+    }
+   ],
    "where": {
-    "ax": 106240,
-    "az": -58636,
-    "km": 121.3,
-    "ring": "uncanny",
+    "ax": 101508,
+    "az": -56017,
+    "km": 115.9,
+    "ring": "dramatic",
     "biome": "rock",
     "phase": "flying"
    }

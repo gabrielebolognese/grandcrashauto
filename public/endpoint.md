@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 690 · 2026-12-17
+Endpoint version: 691 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9261,6 +9261,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v691 · 2026-12-17:** Towns and farms no longer stack a new target lookup every frame (memory grew forever and long sessions could crash 'target'/'fly … target'). Long flights now keep ~3x less memory.
 
 - **v690 · 2026-12-17:** V07 slice C: Tab ▸ Become ▸ Other ▸ Orbit Ball (a 12 m hamster ball you run inside: WASD rolls it, Space hops, X pops it) and Couch Rocket (a sofa with a mower engine; V launches the two couch potatoes, the TV flies off in any crash). Try: absurd ball.
 

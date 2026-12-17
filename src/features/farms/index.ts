@@ -194,7 +194,9 @@ function farmTarget(ctx: GameContext, words: readonly string[]): CommandTarget |
 /** findTarget + towers.aimAt wrappers (TODO(Z00): an aim registry). Re-wraps once if another lane wrapped later. */
 function wrapAgent(ctx: GameContext): void {
   const cmds = ctx.commands as (ICommands & { __s03?: unknown }) | undefined;
-  if (cmds && typeof cmds.findTarget === 'function' && cmds.__s03 !== cmds.findTarget) {
+  // T1 hook (Z08-f): wrap ONCE. "Re-wrap if another lane wrapped later" ping-ponged with towns every frame
+  // (uiUpdate): 2 closures + a bind per frame, an endless findTarget chain (leak + stack overflow).
+  if (cmds && typeof cmds.findTarget === 'function' && !cmds.__s03) {
     const of = cmds.findTarget.bind(cmds);
     const mine = (words: readonly string[]) => {
       try {
