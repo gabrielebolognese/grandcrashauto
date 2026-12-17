@@ -95,6 +95,8 @@ class Mushrooms implements FeatureSystem {
       }),
       ctx.events.on('giantImpact', (e) => this.onGiantImpact(e.position)),
       ctx.events.on('carReset', () => this.endApex()),
+      // explosions in the forest throw up glowing spore smoke (the spec's spore-tinted blasts)
+      ctx.events.on('blast', (e) => this.onBlast(e.position, e.radius, e.tier, e.source)),
     );
   }
 
@@ -265,6 +267,21 @@ class Mushrooms implements FeatureSystem {
   }
 
   private readonly burstDone = new Set<string>();
+  private blastT = 0;
+
+  /** A blast in the mushroom forest: a spore cloud over it (≥ 0.4 s apart), sized by the blast. */
+  private onBlast(pos: THREE.Vector3, radius: number, tier: string, source: string): void {
+    if (!this.near || !CFG.spores.blastSpores || source.startsWith('mushrooms')) return;
+    if (tier === 'small' || !(radius > 4)) return;
+    const now = performance.now();
+    if (now - this.blastT < 400) return;
+    const o = this.ctx.origin.offset;
+    if (!mushroomsAt(pos.x + o.x, pos.z + o.z)) return;
+    this.blastT = now;
+    const gy = this.ctx.terrain ? this.ctx.terrain.heightAt(pos.x, pos.z) : pos.y;
+    if (pos.y - gy > 60) return; // high in the air: nothing to kick up
+    this.spores.spawn(pos.x, gy, pos.z, Math.min(160, Math.max(24, radius * 1.4)), tier === 'nuke' || tier === 'huge' ? 30 : 16);
+  }
 
   /** A mushroom landmark breaks: spore clouds over its whole footprint, the puffballs around pop, a toast. */
   burst(s: LandmarkSite): void {

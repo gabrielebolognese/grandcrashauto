@@ -218,7 +218,23 @@ export function giantShapes(model: GiantModel): GiantShape[] {
         y1 = Math.max(y1, pr[i + 1]);
       }
       const c = p.c ?? [0, 0, 0];
-      out.push({ kind: 'cyl', c: [c[0], c[1] + (y0 + y1) / 2, c[2]], q: [0, 0, 0, 1], dims: [Math.max(1, (y1 - y0) / 2), rMax] });
+      const cy = (y0 + y1) / 2;
+      // T2 hook (B12): a convex hull of the revolved profile (the spec's "cap hull"): the drum stood at the dome's apex
+      // height out to the rim (cars floated ~40 m over a parasol cap's edge, cap-village decks sat inside it). Never
+      // fatter than the drum; thin discs (< 1 m tall: coplanar hull) keep the drum.
+      if (y1 - y0 >= 1 && rMax >= 0.5) {
+        const N = 12;
+        const pts: number[] = [];
+        for (let i = 0; i + 1 < pr.length; i += 2) {
+          const r = Math.max(0, pr[i]);
+          const y = pr[i + 1] - cy;
+          if (r < 1e-3) pts.push(0, y, 0);
+          else for (let k = 0; k < N; k++) pts.push(r * Math.cos((k / N) * Math.PI * 2), y, r * Math.sin((k / N) * Math.PI * 2));
+        }
+        out.push({ kind: 'hull', c: [c[0], c[1] + cy, c[2]], q: [0, 0, 0, 1], dims: [Math.max(1, rMax)], pts: new Float32Array(pts) });
+        continue;
+      }
+      out.push({ kind: 'cyl', c: [c[0], c[1] + cy, c[2]], q: [0, 0, 0, 1], dims: [Math.max(1, (y1 - y0) / 2), rMax] });
     }
   }
   return out;

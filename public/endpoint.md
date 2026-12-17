@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 991 · 2026-12-17
+Endpoint version: 992 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12975,6 +12975,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v992 · 2026-12-17:** Giant mushroom caps (and every other domed giant) now collide as their real dome instead of a flat drum, so cars no longer hover 40 m above a cap's rim and the slanted edge throws you off sideways; explosions in the mushroom forest now kick up clouds of glowing spores. Try 'capgarden' then 'turbo on; gas', or fire a missile into the forest.
 
 - **v991 · 2026-12-17:** New disaster: Tab → Chaos → Moonfall (or map → 🌕 Moonfall here, or `moonfall crosshair 3 60`): the moon cracks, a 1/3/8 km fragment grows until it fills the sky, the light swings toward it, then a white-out, a kilometres-wide fireball, a 40 km shock ring, an ejecta curtain, rock rain and a crater with a molten core.
 

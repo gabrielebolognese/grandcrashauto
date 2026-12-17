@@ -36,5 +36,7 @@ export const CFG = defineFeatureConfig('mushrooms', {
     chainDelay: 0.35,
     /** The cap slam: spore clouds of this radius around a felled parasol's cap. */
     slamR: 110,
+    /** Medium+ blasts on the forest floor throw up a spore cloud (1.4 × the blast radius). */
+    blastSpores: true,
   },
 });
