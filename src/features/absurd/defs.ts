@@ -297,7 +297,62 @@ export function buildBlade(): THREE.BufferGeometry {
   return b.build();
 }
 
-export const ABSURD_DEFS: VehicleDef[] = [SLED_DEF, JETCAR_DEF, BALLTRUCK_DEF, PLOW_DEF];
+// ─────────────────────────────── Couch Rocket (racing sofa) ───────────────────────────────
+/** Seats (feet, model space, facing +Z) of the two couch potatoes; the TV (part bit PART.hood) on its stand in front. */
+export const SOFA_SEATS: readonly THREE.Vector3[] = [new THREE.Vector3(0.5, 0.2, -0.02), new THREE.Vector3(-0.5, 0.2, -0.02)];
+export const SOFA_TV = { x: 0, y: 1.0, z: 1.02, w: 1.0, h: 0.62, d: 0.1 };
+const WOOD = 0x8a5a33;
+const FABRIC2 = 0xfff4e0;
+
+function buildSofa(lod: 0 | 1): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0, 0);
+  const sg = lod ? 6 : 12;
+  // the couch: base, two seat cushions, a reclined back, rolled arms, throw pillows
+  b.add(box(2.2, 0.32, 0.95), PAINT, { paint: 1, part: PART.mid }, M(0, 0.3, -0.18));
+  for (const sx of [-1, 1]) b.add(box(0.98, 0.2, 0.78), PAINT, { paint: 1, part: PART.mid }, M(sx * 0.5, 0.55, -0.08));
+  b.add(box(2.2, 0.72, 0.26), PAINT, { paint: 1, part: PART.roof }, M(0, 0.82, -0.58, -0.16, 0, 0));
+  for (const sx of [-1, 1]) {
+    b.add(box(0.24, 0.42, 0.95), PAINT, { paint: 1, part: PART.mid }, M(sx * 1.0, 0.62, -0.18));
+    b.add(cylZ(0.14, 0.95, sg), PAINT, { paint: 1, part: PART.mid }, M(sx * 1.0, 0.84, -0.18));
+  }
+  b.add(box(0.42, 0.38, 0.12), FABRIC2, { part: PART.roof }, M(0.62, 0.82, -0.42, -0.3, 0.2, 0.15));
+  b.add(box(0.4, 0.36, 0.12), 0xff7a6b, { part: PART.roof }, M(-0.66, 0.8, -0.42, -0.25, -0.25, -0.1));
+  // popcorn bowl on the left arm
+  b.add(cyl(0.13, 0.08, 0.1, sg), 0xc43d3d, { part: PART.extras }, M(1.0, 1.03, 0.05));
+  b.add(new THREE.IcosahedronGeometry(0.12, 0), 0xffe39a, { part: PART.extras, flat: true }, M(1.0, 1.1, 0.05, 0, 0, 0, 1, 0.45, 1));
+  // casters
+  for (const sx of [-1, 1]) for (const z of [0.25, -0.62]) b.add(cyl(0.05, 0.05, 0.12, 6), DARK, { part: PART.misc }, M(sx * 0.98, 0.16, z));
+  // the mower engine bolted on the back + its exhaust and pull-start
+  b.add(box(0.52, 0.4, 0.42), 0xc43d3d, { part: PART.rear }, M(0, 0.42, -0.92));
+  b.add(cyl(0.16, 0.18, 0.16, sg), TRIM, { part: PART.rear }, M(0, 0.7, -0.92));
+  b.add(cyl(0.035, 0.035, 0.5, 6), CHROME, { part: PART.rear }, M(0.2, 0.75, -1.06, 0.25, 0, 0));
+  b.add(box(0.12, 0.04, 0.04), DARK, { part: PART.rear }, M(-0.18, 0.66, -1.14));
+  // the TV stand + the TV (flies off first in any crash)
+  b.add(box(1.1, 0.06, 0.42), WOOD, { part: PART.front }, M(0, 0.62, 1.0));
+  for (const sx of [-1, 1]) for (const z of [0.84, 1.16]) b.add(box(0.05, 0.42, 0.05), WOOD, { part: PART.front }, M(sx * 0.5, 0.4, z));
+  b.add(box(1, 1, 1), TRIM, { part: PART.front }, seg(0, 0.25, 0.55, 0, 0.6, 0.95, 0.1, 0.1));
+  const T = SOFA_TV;
+  b.add(box(T.w, T.h, T.d), 0x1d1f24, { part: PART.hood }, M(T.x, T.y, T.z));
+  b.add(box(T.w - 0.08, T.h - 0.08, 0.02), 0x2f6fb0, { paint: 0.25, part: PART.hood }, M(T.x, T.y, T.z - 0.06));
+  b.add(box(0.3, 0.05, 0.2), 0x1d1f24, { part: PART.hood }, M(T.x, T.y - T.h / 2 - 0.03, T.z));
+  return b.build();
+}
+
+export const SOFA_DEF: VehicleDef = {
+  id: DEF_IDS.sofa, name: 'Couch Rocket', brand: 'Lumo', cls: 'absurd', icon: '🛋️', mass: 280, hp: 150,
+  axles: [ax(0.25, 0.98, 0.1, 0.08, true, 0), ax(-0.62, 0.98, 0.1, 0.08, false, 1)],
+  body: {
+    length: 2.5, width: 2.3, height: 1.25, ground: 0.08, noseH: 0.6, tailH: 0.9, hoodLen: 0.6, hoodH: 0.7, wsRake: 0.2, roofLen: 1.0,
+    rearRake: 0.2, deckLen: 0.3, cabinInset: 0.05, round: 0.5, wedge: 0, doors: 0, open: true, lamps: 'round', trim: 'body',
+    palette: [PASTEL.lilac, PASTEL.coral, PASTEL.mint, '#6b8f4e', PASTEL.navy, PASTEL.peach],
+  },
+  engine: { torquePerT: 260, redline: 3800, finalDrive: 4, topKmh: 90, drag: autoDrag(260, 3800, 90), brake: 0.9 },
+  handling: { gripF: 0.95, gripR: 0.92, sideF: 0.9, sideR: 0.85, comH: 0.35, steerMax: 0.6, stiffness: 0.5, damping: 0.55, rollAssist: 1.3, rest: 0.32, travel: 0.24 },
+  seats: 2, sound: 'small', special: 'absurd.sofa', hidden: true,
+  build: buildSofa,
+};
+
+export const ABSURD_DEFS: VehicleDef[] = [SLED_DEF, JETCAR_DEF, BALLTRUCK_DEF, PLOW_DEF, SOFA_DEF];
 
 /** Unused helper kept tiny: an L1 wheel row (cylinders) for custom builds that need baked wheels. */
 export function l1Wheels(b: VehGeoBuilder, axles: { z: number; halfTrack: number; radius: number; width: number }[]): void {

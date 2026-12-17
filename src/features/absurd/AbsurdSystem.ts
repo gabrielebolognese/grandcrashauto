@@ -10,6 +10,8 @@ import { ABSURD_DEFS, BALL_TIP, buildBlade, DEF_IDS, type AbsurdCar } from './de
 import { libMaterial } from '../../core/materials';
 import { ballTruckHook } from './specials/balltruck';
 import { plowHook } from './specials/plow';
+import { FlyingTv, sofaHook } from './specials/sofa';
+import { HamsterBall } from './HamsterBall';
 import { Wrecker } from './Wrecker';
 import { boomSound } from './sound';
 import { jetcarHook } from './specials/jetcar';
@@ -42,6 +44,8 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   readonly name = 'absurd';
   readonly fx: AbsurdFx;
   readonly wrecker: Wrecker;
+  readonly hamster: HamsterBall;
+  readonly tv: FlyingTv;
   private bladeMesh: THREE.Mesh | null = null;
   private bladeSeen = false;
   private meterLast = -1;
@@ -69,8 +73,10 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   constructor(readonly ctx: GameContext) {
     this.fx = new AbsurdFx(ctx);
     this.wrecker = new Wrecker(ctx);
+    this.hamster = new HamsterBall(ctx, this);
+    this.tv = new FlyingTv(ctx);
     this.chip = ctx.ui.addButton({
-      id: 'absurd.meter', slot: 'chip', label: '', icon: '🚀', modes: ['car'], priority: 6,
+      id: 'absurd.meter', slot: 'chip', label: '', icon: '🚀', modes: ['car', 'ball'], priority: 6,
       visible: () => this.meterAt >= 0 && this.time - this.meterAt < 0.4,
       progress: () => (this.meterAt >= 0 && this.time - this.meterAt < 0.4 ? this.meterFrac : -1),
     });
@@ -153,16 +159,21 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
       fleet.registerSpecial('absurd.jetcar', wrap(() => jetcarHook(this.ctx, this)));
       fleet.registerSpecial('absurd.balltruck', wrap(() => ballTruckHook(this.ctx, this, this.wrecker)));
       fleet.registerSpecial('absurd.plow', wrap(() => plowHook(this.ctx, this)));
+      fleet.registerSpecial('absurd.sofa', wrap(() => sofaHook(this.ctx, this, this.tv)));
     }
     this.fx.init();
     this.wrecker.init();
+    this.hamster.init();
     this.offs.push(
       this.ctx.events.on('carReset', () => {
         this.armed = true;
         // the wrecking ball re-hangs on the reset truck
         if (this.live?.kind === 'balltruck') this.wrecker.remove();
       }),
-      this.ctx.events.on('originShift', ({ delta }) => this.wrecker.originShift(delta.x, delta.z)),
+      this.ctx.events.on('originShift', ({ delta }) => {
+        this.wrecker.originShift(delta.x, delta.z);
+        this.hamster.originShift(delta.x, delta.z);
+      }),
     );
   }
 
@@ -170,6 +181,8 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     // the wrecking ball: hung from the driven Bramble Swing, or flying free after a cut
     const truck = this.live?.kind === 'balltruck' && this.ctx.game.mode === 'car' ? this.ctx.vehicle.chassis : null;
     if (truck || this.wrecker.exists) this.wrecker.fixedUpdate(dt, truck, this.drivenScale());
+    this.tv.step(dt);
+    if (this.ctx.control.active === this.hamster) this.hamster.fixedUpdate(dt);
     // the sonic boom: any car (absurd or not) crossing machKmh, rearmed below rearmKmh
     const ctx = this.ctx;
     const v = ctx.vehicle;
@@ -229,12 +242,16 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
 
   postStep(): void {
     this.wrecker.postStep();
+    this.tv.postStep();
+    this.hamster.postStep();
   }
 
   update(dt: number, interp = 1): void {
     const ctx = this.ctx;
     this.time += dt;
     this.wrecker.update(interp, this.tipWorld());
+    this.tv.update(interp);
+    if (ctx.control.active === this.hamster) this.hamster.update(dt, interp);
     if (!this.bladeSeen && this.bladeMesh) this.bladeMesh.visible = false;
     this.bladeSeen = false;
     const real = ctx.engine.realDt;
@@ -287,6 +304,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   /** `absurd stats` / agent state. */
   stats(): Record<string, unknown> {
     const kmh = this.speed * 3.6;
+    if (this.ctx.control.active === this.hamster) return { driving: 'ball', booms: this.booms, ...this.hamster.stats() };
     return { driving: this.live?.kind ?? null, speedKmh: Math.round(kmh), mach: +(this.speed / 343).toFixed(3), booms: this.booms, ...(this.live?.stats() ?? {}) };
   }
 
@@ -294,7 +312,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   playable(kind: AbsurdKind): Playable {
     let p = this.playables.get(kind);
     if (p) return p;
-    if (kind === 'ball') throw new Error('the Orbit Ball is not built yet');
+    if (kind === 'ball') return this.hamster;
     const id = `absurd.${kind}`;
     p = fleetPlayable(this.ctx, DEF_IDS[kind], id);
     const enter = p.enter.bind(p);
@@ -322,7 +340,8 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
 
   /** `absurd <kind>`: become it on the nearest road. */
   become(kind: AbsurdKind): string {
-    this.snapToRoad = true;
+    if (kind === 'ball') this.hamster.snapToRoad = true;
+    else this.snapToRoad = true;
     const id = `absurd.${kind}`;
     const c = this.ctx.control as unknown as { becomeNow?(id: string): string };
     if (c.becomeNow) return c.becomeNow(id);
@@ -336,6 +355,8 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.ctx.game.holdTimeScale('absurd.boom', null);
     this.fx.dispose();
     this.wrecker.dispose();
+    this.hamster.dispose();
+    this.tv.dispose();
     if (this.bladeMesh) {
       this.bladeMesh.removeFromParent();
       this.bladeMesh.geometry.dispose();

@@ -39,11 +39,13 @@ const ENTRIES: Entry[] = [
   { kind: 'jetcar', name: 'Ferro Thrust (jet car)', icon: '✈️', footprint: 3.5 },
   { kind: 'balltruck', name: 'Bramble Swing (wrecking-ball truck)', icon: '🏗️', footprint: 7 },
   { kind: 'plow', name: 'Lumo Plow 30 (30 m snowplough)', icon: '🚜', footprint: 16 },
+  { kind: 'ball', name: 'Orbit Ball (giant hamster ball)', icon: '⚪', footprint: 7 },
+  { kind: 'sofa', name: 'Couch Rocket (racing sofa)', icon: '🛋️', footprint: 2.5 },
 ];
 
 for (const e of ENTRIES) {
   registerPlayable({
-    id: `absurd.${e.kind}`, name: e.name, icon: e.icon, group: 'Other', mode: 'car', feature: 'absurd',
+    id: `absurd.${e.kind}`, name: e.name, icon: e.icon, group: 'Other', mode: e.kind === 'ball' ? 'ball' : 'car', feature: 'absurd',
     get: () => {
       if (!sys) throw new Error('absurd not created');
       return sys.playable(e.kind);
@@ -77,9 +79,9 @@ registerCodex({
   id: 'V07', title: 'Absurd vehicles', category: 'Vehicles', feature: 'absurd',
   pitch: 'Rocket sleds, jet cars, wrecking balls, a 30 m plough, a hamster ball and a racing sofa. Break the sound barrier on the highway and every window behind you goes; rev the jet car and the street behind it takes off.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Other · drive like a car · Shift rocket / afterburner · V special (sled: brake chute · jet car: JET BLAST, or hold Space / Shift alone at a standstill to rev in place · ball truck: SWING toward where you look · plough: blade up / down) · G special 2 (ball truck: CUT the chain, again = a new ball)',
-    pad: 'GOD ▸ Become ▸ Other · BOOST rocket / afterburner · SPECIAL2 special · SPECIAL1 special 2',
-    phone: '☰ ▸ Become ▸ Other · car layout · BOOST · SPECIAL / SPECIAL 2 (labels change per vehicle)',
+    pc: 'Tab ▸ Become ▸ Other · drive like a car · Shift rocket / afterburner · V special (sled: brake chute · jet car: JET BLAST, or hold Space / Shift alone at a standstill to rev in place · ball truck: SWING toward where you look · plough: blade up / down · sofa: LAUNCH the couch potatoes) · G special 2 (ball truck: CUT the chain, again = a new ball) · Orbit Ball: WASD rolls it where the camera looks, Space hops, Shift sprints, mouse drag orbits, X pops it, F steps out',
+    pad: 'GOD ▸ Become ▸ Other · BOOST rocket / afterburner · SPECIAL2 special · SPECIAL1 special 2 · ball: left stick rolls, UP hops, BOOST sprints',
+    phone: '☰ ▸ Become ▸ Other · car layout · BOOST · SPECIAL / SPECIAL 2 (labels change per vehicle) · ball: walk stick + UP',
   },
   actions: ['fleet.special', 'fleet.special2'],
   tryIt: 'teleport highway; absurd sled; turbo 12; wait 10; absurd special',
@@ -100,6 +102,14 @@ registerGodItem({
 registerGodItem({
   id: 'absurd.plow', tab: 'chaos', section: 'Vehicles', label: 'Drive the 30 m plough', icon: '🚜', feature: 'absurd', kind: 'button',
   onPress: () => live?.commands.exec('absurd plow'), command: 'absurd plow',
+});
+registerGodItem({
+  id: 'absurd.ball', tab: 'chaos', section: 'Vehicles', label: 'Roll the giant hamster ball', icon: '⚪', feature: 'absurd', kind: 'button',
+  onPress: () => live?.commands.exec('absurd ball'), command: 'absurd ball',
+});
+registerGodItem({
+  id: 'absurd.sofa', tab: 'chaos', section: 'Vehicles', label: 'Drive the racing sofa', icon: '🛋️', feature: 'absurd', kind: 'button',
+  onPress: () => live?.commands.exec('absurd sofa'), command: 'absurd sofa',
 });
 registerGodItem({
   id: 'absurd.boom', tab: 'chaos', section: 'Vehicles', label: 'Sonic boom here', icon: '💥', feature: 'absurd', kind: 'button',
