@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 876 · 2026-12-17
+Endpoint version: 877 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11664,6 +11664,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v877 · 2026-12-17:** Fix: the 1,300 parked cars in Vertigo and the town decks now show up (the car pool failed to start). Try 'parking go street' then 'parking alarm'.
 
 - **v876 · 2026-12-17:** Pinball Valley v2: the flippers aim at the ramps / loop / targets, entering a ramp or the loop at speed rides it on rails, 3 rollover lanes at the top (Q / E slide the lit lamps, all 3 = BONUS ×N), C cycles chase / table / flipper cams, the table glows from 12 km away (far LOD + scoreboard glow card) and the TILT collapse no longer falls through the ground. Try: pinball go; pinball shot loop.
 

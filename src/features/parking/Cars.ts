@@ -44,6 +44,21 @@ const _rt = { x: 0, y: 0, z: 0 };
 const _rr = { x: 0, y: 0, z: 0, w: 1 };
 const _rv = { x: 0, y: 0, z: 0 };
 
+const KEEP = ['position', 'normal', 'color', 'paintMask', 'aEdge'];
+/** A copy holding only the attributes every batched car geometry shares. */
+function strip(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const n of KEEP) {
+    const a = src.getAttribute(n);
+    if (a) g.setAttribute(n, (a as THREE.BufferAttribute).clone());
+  }
+  g.boundingBox = src.boundingBox?.clone() ?? null;
+  g.boundingSphere = src.boundingSphere?.clone() ?? null;
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  return g;
+}
+
 export class ParkCars {
   readonly root = new THREE.Group();
   batch: THREE.BatchedMesh | null = null;
@@ -51,6 +66,8 @@ export class ParkCars {
   private depthMat: THREE.MeshDepthMaterial | null = null;
   private geoNear: number[] = [];
   private geoFar = -1;
+  private farGeo: THREE.BufferGeometry | null = null;
+  private nearGeos: THREE.BufferGeometry[] = [];
   readonly cap: number;
   // per car
   deck: (Deck | null)[];
@@ -138,7 +155,8 @@ export class ParkCars {
   init(): void {
     try {
       if (!KINDS[0].geo) prepareKinds(this.ctx);
-      const far = farGeometries()[0];
+      // own copies with exactly the batch's attributes (traffic hangs an instanced aState on the shared far car)
+      const far = (this.farGeo = strip(farGeometries()[0]));
       const mat = makeTrafficMaterial();
       this.material = mat;
       let verts = far.getAttribute('position').count;
@@ -158,8 +176,10 @@ export class ParkCars {
       this.geoFar = b.addGeometry(far);
       this.geoNear = MODELS.map(() => this.geoFar);
       for (const k of kinds) {
-        const g = kindOf(k).geo;
-        if (!g) continue;
+        const src = kindOf(k).geo;
+        if (!src) continue;
+        const g = strip(src);
+        this.nearGeos.push(g);
         const id = b.addGeometry(g);
         MODELS.forEach((mk, j) => {
           if (mk === k) this.geoNear[j] = id;
@@ -183,6 +203,9 @@ export class ParkCars {
     for (let i = 0; i < this.cap; i++) if (this.body[i]) this.dropBody(i, true);
     this.root.removeFromParent();
     this.batch?.dispose();
+    this.farGeo?.dispose();
+    for (const g of this.nearGeos) g.dispose();
+    this.nearGeos.length = 0;
     this.material?.dispose();
     this.depthMat?.dispose();
     this.batch = null;
