@@ -13,6 +13,7 @@ import { S_BROKEN, S_DOOMED, S_FALLING, S_INTACT, S_LANDED, Structure, aabbHalf,
 import { P_DONE, P_FREE, P_HINGE, P_LANDED, Toppler } from './Toppler';
 import type { ChainOpts, ColumnOpts, CollapseStats, ICollapse, StructureHandle, StructureSpec } from './types';
 import { len2, len3 } from '../../core/math';
+import type { DebrisOpts } from '../../fx/GpuDebris';
 
 const PEND = 64;
 const CRUSH_Q = 128;
@@ -39,6 +40,7 @@ const SURF: Partial<Record<DamageMaterial, SurfaceMaterial>> = {
 };
 
 const _v = new THREE.Vector3();
+const _glassOpts: DebrisOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), count: 0, speed: 0, spread: 1, size: 0.14, kind: 'glass' };
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -1230,6 +1232,29 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       } catch {
         /* pool */
       }
+    }
+    // Z06: a toppled building lands in a glass explosion along its whole length (GPU shards that glitter for a minute)
+    const gfx = this.ctx.fx;
+    if (gfx.debris && (kind === 'building' || look === 'glass' || look === 'facade')) {
+      const ng = Math.min(8, 2 + Math.floor(len / 15));
+      const q = Math.max(0.35, this.ctx.quality.current.particleScale);
+      const o = _glassOpts;
+      for (let k = 0; k < ng; k++) {
+        const u = (k + 0.5) / ng;
+        const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
+        const gy = this.groundAt(x, z);
+        o.position.set(x, gy + 1 + halfW * 0.5, z);
+        o.velocity!.set(0, 2, 0);
+        o.floorY = gy;
+        o.radius = Math.max(2, halfW);
+        o.count = Math.round(Math.min(320, 40 + big * 1.5) * q);
+        o.speed = 6 + Math.min(14, t.tipSpeed * 0.2);
+        o.spread = 0.8;
+        o.size = 0.14;
+        gfx.debris(o);
+      }
+      _v.set((ax + bx) * 0.5, this.groundAt((ax + bx) * 0.5, (az + bz) * 0.5) + 0.5, (az + bz) * 0.5);
+      gfx.rearmDebris?.(_v, len * 0.7 + 30, 8);
     }
     // shock ring at the far end (where it hits hardest), shake, events
     const gy = this.groundAt(bx, bz);

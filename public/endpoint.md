@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1125 · 2026-12-17
+Endpoint version: 1126 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3002,6 +3002,11 @@ a **CHAIN REACTION ×N** callout.
 Scene (20 s, a chain reaction in slow motion, then a racing chain down the street):
 `day; weather clear; teleport downtown; damage tanks 6 ahead 40; wait 1; slowmo 0.4 6; damage blast ahead 40 r 8 power 10; wait 6; damage chain road 300 speed 90`
 
+GPU fragments (Z06): every D01 debris burst also throws a spray of small visual-only fragments (concrete chunks,
+planks, metal panels, glass shards) that tumble, bounce twice and settle on the GPU, and past the physics body cap the
+extra pieces fly on as GPU fragments instead of vanishing. Bigger, denser blasts at no CPU cost; a second blast
+throws the settled ones up again.
+
 ### D02 · Destructible cities
 
 Every building in the city is one cheap piece until something really hits it. Then it turns into a **pre-sliced
@@ -3233,6 +3238,12 @@ Other features call `ctx.glass?.shatterSphere(center, radius, { speed })` (shock
 Filmable scene: `night; teleport city.downtown; wait 2; slowmo 0.5; glass wave r 500; wait 6` — the skyline pops
 outward in a ring, warm glowing holes left behind. Waterfall: `teleport city.downtown; wait 2; glass blast r 25`
 aimed high at a glass tower.
+
+GPU glass (Z06): collapsing buildings blow their windows out floor by floor (glass rains on the street and glitters
+for a minute), a toppled tower lands in a glass explosion along its whole length, the final dust wall pushes a wave
+of grit and shards across the street, and glass waterfalls are a real sheet of shards pouring down the face. Each
+floor slam makes the glitter carpet hop. Scene: `teleport downtown; damage blast ahead 30 r 14 power 12` then watch
+the street.
 
 ### D07 · Controlled demolition
 
@@ -14615,6 +14626,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1126 · 2026-12-17:** Every blast and collapse now throws thousands of GPU fragments: past the physics cap pieces keep flying, collapsing buildings blow their windows out floor by floor and the glass glitters on the street for a minute. Try: teleport downtown; damage blast ahead 30 r 14 power 12.
 
 - **v1125 · 2026-12-17:** Skybreak: `?skybreaktest` deep link cracks the sky 300 m ahead right after start.
 

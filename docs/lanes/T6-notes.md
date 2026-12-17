@@ -4,6 +4,14 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **Z06 hand-off (T8 GPU fragments, `ctx.fx.debris` / `rearmDebris`)**: D01 `DebrisPool.gpu()` (private, per-frame
+  budget `DAMAGE.debris.gpu.frameBudget` × particleScale, look → kind map `GPU_KIND`): every `burst()` adds `fringe` ×
+  count small fragments; past the body cap `burst()` sends the REST of the pieces as GPU fragments (`batching` flag
+  stops spawn()'s per-piece standIn), single `spawn()` overflow = up to `split` fragments (old fx.debrisBurst stand-in
+  only when fx.debris is absent). Glass: D02 `LiveBuilding.floorBlowout` per crushed slab (4 faces, glass ∝ glass-chunk
+  share, + rearm under it), `CityDamage.dustWall` glitter wave (spokes) + rearm, D03 `landingShow` glass line for
+  building/glass/facade topples + rearm, D06 waterfalls pour GPU shards (6 per call, downward). Fx.glassShards was
+  already GPU (T8). Never seen live.
 - **T6-N10 Flattener** `src/features/flattener/` (feature `flattener`, slot postCamera order 8 (it writes the camera),
   mode `roller` (PlayerModes augmentation, generic block), playables `flattener.tamper` / `flattener.mega` (Machines),
   spawnables `flattener.ai` / `flattener.runaway` / `flattener.parade`, `ctx.flattener` / `ctx.features.flattener` =

@@ -8,6 +8,7 @@ import { GLASS } from './config';
 import { HoleMesh } from './HoleMesh';
 import { PaneMesh } from './PaneMesh';
 import { TimedQueue } from './TimedQueue';
+import type { DebrisOpts } from '../../fx/GpuDebris';
 import { FACE_YAW, FaceLayout, K_PANE, K_SHOP, faceRectDist, fromFace, toFace, type SecGeom } from './WindowMath';
 import type { GlassPaneGroup, GlassStats, IGlass, PaneDef, ShatterOpts } from './types';
 import { glassCommand } from './agent';
@@ -49,6 +50,7 @@ interface Tracker { lot: number; sec: number; face: number; n: number; t0: numbe
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _vel = new THREE.Vector3();
+const _pour: DebrisOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), count: 6, speed: 1.2, spread: 1, size: 0.12, kind: 'glass', radius: 0.5 };
 const _half = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _ang = new THREE.Vector3();
@@ -709,7 +711,18 @@ export class GlassSystem implements FeatureSystem, IGlass {
         const y = front + (f.top - front) * Math.random() * Math.random();
         const out = 0.3 + Math.random() * 1.2;
         _v.set(f.x - off.x + ux * u + f.nx * (out - 0.8), Math.max(f.base + 0.5, y), f.z - off.z + uz * u + f.nz * (out - 0.8));
-        this.ctx.fx.glassShards(_v, 4);
+        // Z06: a real pouring sheet: GPU shards sliding down the face (they land as the glitter carpet), with a
+        // billboard sparkle every other call
+        const fx = this.ctx.fx;
+        if (fx.debris) {
+          const o = _pour;
+          o.position.copy(_v);
+          o.velocity!.set(f.nx * (0.8 + Math.random() * 1.2), -2 - Math.random() * 3, f.nz * (0.8 + Math.random() * 1.2));
+          o.count = 6;
+          o.floorY = f.base;
+          fx.debris(o);
+          if (calls & 1) fx.glassShards(_v, 1);
+        } else this.ctx.fx.glassShards(_v, 4);
       }
       if (f.t >= dur) {
         f.on = false;

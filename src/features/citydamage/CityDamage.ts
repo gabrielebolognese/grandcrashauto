@@ -13,12 +13,14 @@ import { DustWall } from './DustWall';
 import { LiveBuilding, PendingHit, resistOf, type LiveHost } from './LiveBuilding';
 import { LotRec, type SetRec } from './lots';
 import { citySet } from './cityset';
+import type { DebrisOpts } from '../../fx/GpuDebris';
 import type { BuildingSetSpec, CityDamageStats, ICityDamage, SectionLike } from './types';
 import { len3, len2 } from '../../core/math';
 
 const PENDING_CAP = 512;
 const _p = new THREE.Vector3();
 const _p2 = new THREE.Vector3();
+const _wave: DebrisOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), count: 0, speed: 0, spread: 1, size: 0.1, kind: 'glass' };
 
 /**
  * D02 · Destructible cities. Registers every building lot of every registered set with D01 (one oriented box, hp ∞,
@@ -560,6 +562,36 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
       this.ctx.damage?.debris.burst(_p2.set(cx, lot.y + 2, cz), { count: Math.min(8, 3 + Math.round(lot.top / 15)), size: 1.2, look: 'concrete', color: lot.wall, speed: 9 });
     } catch {
       /* pool */
+    }
+    // Z06: the dust wall pushes a wave of grit and glass out across the street (GPU fragments, the glass glitters for
+    // a minute) and every shard already lying round the block hops once more
+    const fx = this.ctx.fx;
+    if (fx.debris) {
+      const q = Math.max(0.35, this.ctx.quality.current.particleScale);
+      const g = _wave;
+      const spokes = lvl === 'low' ? 6 : 10;
+      for (let i = 0; i < spokes; i++) {
+        const a = (i / spokes) * 6.2832 + Math.random() * 0.4;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        g.position.set(cx + ca * R * 0.9, lot.y + 1.5, cz + sa * R * 0.9);
+        g.velocity!.set(ca * v0 * 0.45, 1.5, sa * v0 * 0.45);
+        g.floorY = lot.y;
+        g.radius = R * 0.35;
+        g.kind = 'concrete';
+        g.color = lot.wall;
+        g.count = Math.round(Math.min(90, 20 + lot.top * 0.6) * q);
+        g.speed = 4;
+        g.spread = 0.5;
+        g.size = 0.4;
+        fx.debris(g);
+        g.kind = 'glass';
+        g.color = undefined;
+        g.count = Math.round(Math.min(140, 30 + lot.top) * q);
+        g.size = 0.12;
+        fx.debris(g);
+      }
+      _p.set(cx, lot.y + 0.5, cz);
+      fx.rearmDebris?.(_p, R * 2.5 + 30, 10);
     }
   }
 

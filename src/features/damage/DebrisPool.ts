@@ -10,6 +10,14 @@ import { createFractureFacadeMaterial } from './facadeMaterial';
 import type { DebrisLook, DebrisShape, DebrisSpawn, IDebrisPool } from './types';
 import type { SliderCtx } from './DamageSystem';
 import { setUpdateRange } from '../../core/nogc';
+import type { DebrisKind, DebrisOpts } from '../../fx/GpuDebris';
+
+/** Z06: D01 look → GPU fragment kind (shape + default tint). */
+const GPU_KIND: Partial<Record<DebrisLook, DebrisKind>> = {
+  glass: 'glass', crystal: 'glass', ice: 'glass', neon: 'glass',
+  wood: 'wood', foliage: 'wood',
+  metal: 'metal', paint: 'metal',
+};
 
 /** Mesh indices: the four shapes + the facade-mapped box. */
 const M_BOX = 0, M_SLAB = 1, M_WEDGE = 2, M_CYL = 3, M_FACADE = 4;
@@ -208,6 +216,10 @@ export class DebrisPool implements IDebrisPool {
   private usedStatics: StaticCol[] = [];
   private dustT = 0;
   private standInT = 0;
+  /** Z06: GPU fragments written this frame (budget), and burst()'s overflow capture. */
+  private gpuFrame = 0;
+  private batching = false;
+  private gpuOpts: DebrisOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), count: 0, speed: 0, spread: 1, size: 0.3, kind: 'concrete' };
   private offs: (() => void)[] = [];
   private spawnTmp: DebrisSpawn = { position: new THREE.Vector3(), half: new THREE.Vector3(), look: 'concrete' };
   private tmpV = new THREE.Vector3();
@@ -626,35 +638,90 @@ export class DebrisPool implements IDebrisPool {
     const dir = this.tmpV2;
     const vel = this.tmpV;
     let spawned = 0;
-    for (let i = 0; i < n; i++) {
-      const r = Math.random();
-      s.shape = o.look === 'glass' ? 'wedge' : r < 0.45 ? 'box' : r < 0.72 ? 'slab' : r < 0.95 ? 'wedge' : 'cylinder';
-      const k = 0.45 + Math.random() * 0.55;
-      s.half.set(size * k * (0.6 + Math.random() * 0.6), size * k * (s.shape === 'slab' ? 0.28 : 0.5 + Math.random() * 0.5), size * k * (0.6 + Math.random() * 0.6));
-      // upper hemisphere, biased up
-      dir.set(Math.random() * 2 - 1, 0.25 + Math.random() * 0.9, Math.random() * 2 - 1).normalize();
-      s.position.copy(center).addScaledVector(dir, size * (0.6 + Math.random()));
-      vel.copy(dir).multiplyScalar(speed * (0.45 + Math.random() * 0.55));
-      if (o.velocity) vel.add(o.velocity);
-      s.velocity = vel;
-      s.angular = undefined;
-      s.quaternion = undefined;
-      s.look = o.look;
-      s.color = o.color;
-      s.hot = o.hot;
-      s.mass = undefined;
-      s.life = undefined;
-      s.collide = undefined;
-      s.settle = undefined;
-      s.facade = undefined;
-      if (this.spawn(s) >= 0) spawned++;
-      else break; // over the body cap: one stand-in was emitted, stop here
+    let rest = 0;
+    this.batching = true;
+    try {
+      for (let i = 0; i < n; i++) {
+        const r = Math.random();
+        s.shape = o.look === 'glass' ? 'wedge' : r < 0.45 ? 'box' : r < 0.72 ? 'slab' : r < 0.95 ? 'wedge' : 'cylinder';
+        const k = 0.45 + Math.random() * 0.55;
+        s.half.set(size * k * (0.6 + Math.random() * 0.6), size * k * (s.shape === 'slab' ? 0.28 : 0.5 + Math.random() * 0.5), size * k * (0.6 + Math.random() * 0.6));
+        // upper hemisphere, biased up
+        dir.set(Math.random() * 2 - 1, 0.25 + Math.random() * 0.9, Math.random() * 2 - 1).normalize();
+        s.position.copy(center).addScaledVector(dir, size * (0.6 + Math.random()));
+        vel.copy(dir).multiplyScalar(speed * (0.45 + Math.random() * 0.55));
+        if (o.velocity) vel.add(o.velocity);
+        s.velocity = vel;
+        s.angular = undefined;
+        s.quaternion = undefined;
+        s.look = o.look;
+        s.color = o.color;
+        s.hot = o.hot;
+        s.mass = undefined;
+        s.life = undefined;
+        s.collide = undefined;
+        s.settle = undefined;
+        s.facade = undefined;
+        if (this.spawn(s) >= 0) spawned++;
+        else {
+          rest = n - i; // over the body cap: the rest fly as GPU fragments (below)
+          break;
+        }
+      }
+    } finally {
+      this.batching = false;
     }
+    const G = DAMAGE.debris.gpu;
+    const hot = Math.min(1, Math.max(0, o.hot ?? 0));
+    if (rest > 0) {
+      const k = Math.max(1, Math.min(G.split, Math.round(size * 2.5)));
+      if (this.gpu(center, o.velocity, rest * k, (size * 1.4) / Math.cbrt(k), o.look, o.color, speed, 0.85, hot) === 0) this.standIn(s);
+    }
+    // Z06 fringe: a spray of small visual-only fragments around the real pieces (every burst looks lavish)
+    if (G.fringe > 0 && n > 0) this.gpu(center, o.velocity, n * G.fringe, size * 1.4 * G.fringeSize, o.look, o.color, speed * G.fringeSpeed, 0.9, hot);
     return spawned;
+  }
+
+  /**
+   * Z06: visual-only GPU fragments (tumble, bounce twice, settle on the GPU: ~0 CPU, no body). LOCAL position.
+   * Returns how many were written (0 = no GPU debris on this device / frame budget used up).
+   */
+  private gpu(pos: THREE.Vector3, vel: THREE.Vector3 | undefined, count: number, size: number, look: DebrisLook, color: number | undefined, speed: number, spread: number, hot: number): number {
+    const fx = this.ctx.fx;
+    if (!fx.debris) return 0;
+    const ps = Math.max(0.35, this.ctx.quality.current?.particleScale ?? 1);
+    const n = Math.min(Math.round(count * ps), DAMAGE.debris.gpu.frameBudget * ps - this.gpuFrame) | 0;
+    if (n <= 0) return 0;
+    const o = this.gpuOpts;
+    o.position.copy(pos);
+    if (vel) o.velocity!.copy(vel);
+    else o.velocity!.set(0, 0, 0);
+    o.count = n;
+    o.speed = Math.max(1, speed);
+    o.spread = spread;
+    o.size = Math.max(0.05, Math.min(2.5, size));
+    o.kind = GPU_KIND[look] ?? 'concrete';
+    o.color = color ?? ((look as string) === o.kind ? undefined : (LOOKS[look] ?? LOOKS.concrete).color);
+    o.heat = hot;
+    o.radius = undefined;
+    let w = 0;
+    try {
+      w = fx.debris(o);
+    } catch {
+      return 0;
+    }
+    this.gpuFrame += w;
+    return w;
   }
 
   /** Over budget: cheap non-colliding fx fragments instead (throttled). */
   private standIn(s: DebrisSpawn): void {
+    if (this.batching) return; // burst() turns the remainder into GPU fragments itself
+    // Z06: the piece flies on as a handful of GPU fragments of its own size and look (no body, ~0 CPU)
+    const ext = 2 * Math.max(s.half.x, s.half.y, s.half.z);
+    const k = Math.max(1, Math.min(DAMAGE.debris.gpu.split, Math.round(ext * 2.5)));
+    const col = s.color ?? s.facade?.color;
+    if (this.gpu(s.position, s.velocity, k, ext / Math.cbrt(k), s.facade ? 'facade' : s.look, col, 2.5, 1, Math.min(1, s.hot ?? 0)) > 0) return;
     if (this.clock - this.standInT < 0.05) return;
     this.standInT = this.clock;
     const fx = this.ctx.fx;
@@ -840,6 +907,7 @@ export class DebrisPool implements IDebrisPool {
   update(dt: number, alpha: number): void {
     if (!this.ready) return;
     this.clock += dt;
+    this.gpuFrame = 0;
     // dynamic pieces: interpolated pose
     for (let i = 0; i < this.dynamic.length; i++) {
       const p = this.dynamic[i];

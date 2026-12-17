@@ -11,6 +11,7 @@ import type { DustWall } from './DustWall';
 import { F_APARTMENT, F_GLASS, F_HOUSE, F_NEON, F_AWNING, MAX_SEC, MAX_SLAB, forEachLayer, type LotRec } from './lots';
 import { len3, len2 } from '../../core/math';
 import { slabFails } from './rules';
+import type { DebrisOpts } from '../../fx/GpuDebris';
 
 export const MAXC = 400;
 export const MAXL = 256;
@@ -69,6 +70,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _UP = new THREE.Vector3(0, 1, 0);
+const _blow: DebrisOpts = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), count: 0, speed: 0, spread: 1, size: 0.1, kind: 'glass' };
 const _resist = new Float32Array(5);
 
 /**
@@ -1196,8 +1198,12 @@ export class LiveBuilding {
     const yRel = inStack ? this.crushY : lot.slabY[j];
     const y = lot.y + yRel;
     const R = 0.5 * len2(lot.w, lot.d);
-    let alive = 0;
-    for (let i = 0; i < this.n; i++) if (this.slab[i] === j && this.state[i] === ST_ALIVE) alive++;
+    let alive = 0, glassN = 0;
+    for (let i = 0; i < this.n; i++) {
+      if (this.slab[i] !== j || this.state[i] !== ST_ALIVE) continue;
+      alive++;
+      if (this.mat[i] === M_GLASS) glassN++;
+    }
     const want = Math.min(alive, 4 + Math.round(Math.random() * 6));
     let spawned = 0;
     for (let i = 0; i < this.n; i++) {
@@ -1250,6 +1256,7 @@ export class LiveBuilding {
     } catch {
       /* fx */
     }
+    this.floorBlowout(cx, y, cz, ground, alive > 0 ? glassN / alive : 0);
     _v.set(cx, y, cz);
     this.ctx.events.emit('citydamage.crush', { position: _v, size: R, slab: j });
     // the camera feels every floor
@@ -1263,6 +1270,51 @@ export class LiveBuilding {
         /* rig */
       }
     }
+  }
+
+  /**
+   * Z06: a floor slamming down blows its windows out of all four faces (GPU glass that rains on the street and glitters
+   * there for a minute) with a spit of concrete grit, and the slam relaunches the glitter already lying around.
+   */
+  private floorBlowout(cx: number, y: number, cz: number, ground: number, glassFrac: number): void {
+    const fx = this.ctx.fx;
+    if (!fx.debris) return;
+    const lot = this.lot;
+    const cam = this.ctx.engine.camera.position;
+    const dc = len3(cam.x - cx, cam.y - y, cam.z - cz);
+    if (dc > 900) return;
+    const q = Math.max(0.35, this.ctx.quality.current.particleScale) * (dc > 350 ? 0.5 : 1);
+    const c = Math.cos(lot.yaw), s = Math.sin(lot.yaw);
+    const gk = 0.35 + 0.65 * glassFrac;
+    const o = _blow;
+    for (let f = 0; f < 4; f++) {
+      // faces: ±local x (normal (c, −s), length d) and ±local z (normal (s, c), length w)
+      const sg = f & 1 ? -1 : 1;
+      const xFace = f < 2;
+      const nx = (xFace ? c : s) * sg, nz = (xFace ? -s : c) * sg;
+      const half = (xFace ? lot.w : lot.d) * 0.5, side = xFace ? lot.d : lot.w;
+      o.position.set(cx + nx * (half + 0.4), y + 1.2, cz + nz * (half + 0.4));
+      o.velocity!.set(nx * 5, 0.5, nz * 5);
+      o.radius = Math.min(18, side * 0.42);
+      o.floorY = ground;
+      o.kind = 'glass';
+      o.count = Math.round(Math.min(260, side * 4.5) * gk * q);
+      o.speed = 4;
+      o.spread = 0.55;
+      o.size = 0.13;
+      o.color = undefined;
+      fx.debris(o);
+      o.kind = 'concrete';
+      o.count = Math.round(Math.min(60, side * 0.9) * q);
+      o.speed = 6;
+      o.spread = 0.8;
+      o.size = 0.45;
+      o.color = lot.wall;
+      fx.debris(o);
+    }
+    // the slam makes the glitter carpet below hop
+    _v.set(cx, ground + 0.5, cz);
+    fx.rearmDebris?.(_v, 0.9 * len2(lot.w, lot.d) + 20, 3 + 6 * Math.max(0, 1 - (y - ground) / 80));
   }
 
   private dropRoof(k: number, inStack: boolean): void {

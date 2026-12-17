@@ -91,6 +91,12 @@ export const DAMAGE = defineFeatureConfig('damage', {
     restitution: 0.12,
     linearDamping: 0.08,
     angularDamping: 0.35,
+    /**
+     * Z06 GPU fragments (visual only, ~0 CPU): `fringe` small fragments per physical piece of every burst (size ×
+     * fringeSize, speed × fringeSpeed); past the body cap a piece becomes up to `split` GPU fragments instead of a
+     * body. `frameBudget` = max GPU fragments D01 writes per frame (× particleScale).
+     */
+    gpu: { fringe: 3, fringeSize: 0.38, fringeSpeed: 1.3, split: 6, frameBudget: 1400 },
   },
   rubble: {
     max: { low: 12, medium: 24, high: 48 } as Record<string, number>,
