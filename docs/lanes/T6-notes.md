@@ -1288,6 +1288,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- **T6-N07 Sever NEVER SEEN ON SCREEN**: the one smoke (`--params "sever=teleport+downtown;wait+3;sever+at+nearest…"`)
+  booted clean with no shader / page errors (the cut materials warm at boot), but SwiftShader spent the whole run in
+  the teleport transition, so no cut was filmed. First live look: discard side + cap normals, the glow line, the hold
+  → slide → landing show, `sever skyline 80` (≤ 2 cuts/frame, everything released together), the Wire Saw far-mast
+  probe. Open: D02 lean for a half-sawn building (no lean API), gable roofs not drawn on cut houses, `sever me` uses
+  V05's mid-plane split (not the cut plane), ships only get a D01 beam (asked T7 for a Sever adapter), parked planes
+  only if they are D01-tracked.
 - T6-N08 Mole: D02 lean visual (a `cityDamage.lean(set, lot, deg, dir)` that tilts the live sections; now only base
   hits + collapse), fleet / traffic cars through the tunnel ride (player car only now), conveyor belt scroll, cutter
   grind sound of its own (heavy MachineSound now), creaks heard from the surface (F11 cineCreaks).

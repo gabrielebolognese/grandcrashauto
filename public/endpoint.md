@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1042 · 2026-12-17
+Endpoint version: 1043 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13678,6 +13678,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1043 · 2026-12-17:** Lane notes for Sever (no gameplay change). Try: sever skyline 80
 
 - **v1042 · 2026-12-17:** The Jackpot Strip's towers now appear only once their shaders are ready (no first-frame stutter) and the Crown roof / Liner deck arrivals land on top. Try: strip go crown.
 
