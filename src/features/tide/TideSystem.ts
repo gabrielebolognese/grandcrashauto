@@ -11,6 +11,7 @@ import { blastSpeed } from '../ragdolls/config';
 import { Agents, MODE, ST, hash1 } from './Agents';
 import { DIRX, DIRZ, Grid, type TideLot } from './Fluid';
 import { TideRender } from './Render';
+import { TideHands } from './Hands';
 import { TIDE } from './config';
 
 /**
@@ -46,6 +47,10 @@ export interface TideStats {
   maxLayers: number;
   fieldReady: boolean;
   near: number;
+  /** T8-N07-b: real C01 bodies among the near people. */
+  bodies: number;
+  /** T8-N07-b: you ride the tide (on foot or the hero) while it follows you. */
+  riding: boolean;
   ragdolls: number;
   toppled: number;
   front: { x: number; z: number } | null;
@@ -57,6 +62,18 @@ export class TideSystem implements FeatureSystem {
   A: Agents | null = null;
   grid: Grid | null = null;
   render: TideRender | null = null;
+  /** T8-N07-b: C01 bodies for the nearest piled people. */
+  hands: TideHands | null = null;
+  /** T8-N07-b: 30 Hz step counter (the far band alternates halves) + the camera (LOCAL) for this frame's steps. */
+  private stepN = 0;
+  private camX = 0;
+  private camZ = 0;
+  /** Far-band step multiplier of the agent being moved (contact chances scale with it). */
+  private stepK = 1;
+  /** The player rides the tide while leading it (wave-riding: the field runs ahead of you). */
+  riding = false;
+  private sootT = 0;
+  private rideToastT = -99;
   /** Sim clock (game s) = the GPU clock. */
   t = 0;
   private acc = 0;
@@ -155,6 +172,7 @@ export class TideSystem implements FeatureSystem {
     this.A = new Agents(this.cap);
     ctx.engine.scene.add(this.root);
     this.render = new TideRender(ctx, this.cap, this.root);
+    this.hands = new TideHands(ctx, this.cap);
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', (e) => this.onShift(e.delta.x, e.delta.z)),
@@ -329,6 +347,7 @@ export class TideSystem implements FeatureSystem {
 
   /** Remove everyone now. */
   clear(): void {
+    this.hands?.releaseAll(this.render);
     this.pyrOn = false;
     this.A?.clear();
     this.pourLeft = 0;
@@ -343,10 +362,10 @@ export class TideSystem implements FeatureSystem {
     const g = this.grid;
     if (!g) return;
     if (kind === 'lead') {
-      const h = this.ctx.control.handoff();
-      this.leadX = h.position.x;
-      this.leadZ = h.position.z;
-      g.buildField(this.leadX, this.leadZ, 10, -1);
+      this.leadPoint(_xz);
+      this.leadX = _xz.x;
+      this.leadZ = _xz.z;
+      g.buildField(this.leadX, this.leadZ, this.riding ? 6 : 10, -1);
     } else if (kind === 'lot') g.buildField(this.goalX, this.goalZ, 0, this.goalLot);
     else if (kind === 'line' || kind === 'point' || kind === 'pyramid') g.buildField(this.goalX, this.goalZ, kind === 'line' ? 24 : 12, -1);
   }
@@ -365,6 +384,8 @@ export class TideSystem implements FeatureSystem {
       maxLayers: Math.round(this.maxLayers * 10) / 10,
       fieldReady: !!this.grid?.fieldReady,
       near: this.render?.nearN ?? 0,
+      bodies: this.hands?.count ?? 0,
+      riding: this.riding,
       ragdolls: this.ragdolls,
       toppled: this.toppled,
       front: this.frontW > 0 ? { x: Math.round(this.frontX + this.ctx.origin.offset.x), z: Math.round(this.frontZ + this.ctx.origin.offset.z) } : null,
@@ -385,7 +406,8 @@ export class TideSystem implements FeatureSystem {
     const A = this.A, R = this.render;
     if (!A || !R) return;
     if (!this.alive) {
-      if (this.carriedNow || this.ctx.walker.carrier === this.carrierFn) this.surfWire();
+      if (this.carriedNow || this.ctx.walker.carrier === this.carrierFn || this.ctx.hero?.carrier === this.carrierFn) this.surfWire();
+      this.hands?.dispose(R);
       if (R.far.visible || R.near.visible) R.update(A, this.t, TIDE.refreshS, dt, 0, 0);
       return;
     }
@@ -395,9 +417,12 @@ export class TideSystem implements FeatureSystem {
     if (g.sampling) g.sampleRows(performance.now() + 1.2);
     // lead: the field follows the player
     if (this.goal === 'lead' && !g.building) {
-      const h = this.ctx.control.handoff(_hd);
-      if (len2(h.position.x - this.leadX, h.position.z - this.leadZ) > TIDE.leadMove) this.setGoal('lead');
+      this.leadPoint(_xz);
+      if (len2(_xz.x - this.leadX, _xz.z - this.leadZ) > TIDE.leadMove) this.setGoal('lead');
     }
+    const cam = this.ctx.engine.camera.position;
+    this.camX = cam.x;
+    this.camZ = cam.z;
     // fixed steps
     const h = 1 / Math.max(5, TIDE.hz);
     this.acc += Math.min(dt, 0.1);
@@ -441,8 +466,17 @@ export class TideSystem implements FeatureSystem {
         this.chip.setLabel(`TIDE ${k.toLocaleString('en-US').replace(/,/g, ' ')}`);
       }
     }
-    const cam = this.ctx.engine.camera.position;
+    // soot fades (1 Hz pass; the ring re-anchors it onto the GPU)
+    this.sootT -= dt;
+    if (this.sootT <= 0) {
+      this.sootT = 1;
+      const k = Math.max(0, 1 - TIDE.sootFade), so = A.soot;
+      for (let i = 0; i < A.top; i++) if (so[i] > 0) so[i] = so[i] > 0.01 ? so[i] * k : 0;
+    }
+    const H = this.hands;
+    H?.pick(A, R, cam.x, cam.z, dt);
     R.update(A, this.t, TIDE.refreshS, dt, cam.x, cam.z);
+    H?.place(A, R, this.t, dt, cam.x, cam.z);
     this.ctx.audio.cineTide?.feed(R.hear, this.meanSpeed, this.climbing);
   }
 
@@ -472,7 +506,27 @@ export class TideSystem implements FeatureSystem {
     if (want && w.carrier !== this.carrierFn) {
       if (!w.carrier) w.carrier = this.carrierFn;
     } else if (!want && w.carrier === this.carrierFn) w.carrier = null;
-    const carried = !!(w as unknown as { carried?: boolean }).carried && w.carrier === this.carrierFn;
+    // T8-N07-b: the hero on foot rides it too (IHero.carrier, Controller.supportAt)
+    const hero = this.ctx.hero;
+    const heroWant = this.alive && !!hero?.active;
+    if (hero) {
+      if (heroWant && hero.carrier !== this.carrierFn) {
+        if (!hero.carrier) hero.carrier = this.carrierFn;
+      } else if (!heroWant && hero.carrier === this.carrierFn) hero.carrier = null;
+    }
+    const carried =
+      (!!(w as unknown as { carried?: boolean }).carried && w.carrier === this.carrierFn && want) ||
+      (heroWant && !!hero?.carried && hero.carrier === this.carrierFn);
+    // wave-riding: carried + leading → the field runs ahead of you (Lead's point moves out to waveAhead)
+    const riding = carried && this.leadOn;
+    if (riding !== this.riding) {
+      this.riding = riding;
+      if (this.goal === 'lead') this.setGoal('lead');
+      if (riding && this.t - this.rideToastT > 12) {
+        this.rideToastT = this.t;
+        this.ctx.events.emit('toast', { text: '🌊 Riding the tide: it runs where you look', ms: 2200 });
+      }
+    }
     if (carried !== this.carriedNow) {
       this.carriedNow = carried;
       if (carried) this.ctx.events.emit('tide.surf', { on: true });
@@ -489,13 +543,26 @@ export class TideSystem implements FeatureSystem {
     const d = g.densAt(x, z);
     if (d / TIDE.layer < TIDE.surfLayers) return false;
     out.y = g.floorOf(c) + Grid.pileH(d, TIDE.layer, TIDE.layerH) + 0.25;
-    out.vx = this.flowX(g, c) * 0.85;
-    out.vz = this.flowZ(g, c) * 0.85;
+    const k = this.riding ? 0.85 * TIDE.waveK : 0.85;
+    out.vx = this.flowX(g, c) * k;
+    out.vz = this.flowZ(g, c) * k;
     return true;
   }
 
+  /** Lead's point (LOCAL): you, or — riding — waveAhead m ahead of where you look (the crowd surges that way). */
+  private leadPoint(out: { x: number; z: number }): void {
+    const h = this.ctx.control.handoff(_hd);
+    out.x = h.position.x;
+    out.z = h.position.z;
+    if (!this.riding) return;
+    const hero = this.ctx.hero;
+    const yaw = hero?.active ? hero.state.yaw : h.yaw;
+    out.x += Math.sin(yaw) * TIDE.waveAhead;
+    out.z += Math.cos(yaw) * TIDE.waveAhead;
+  }
+
   /** `humantide surf`: on foot on top of the deepest pile. */
-  surfNow(): string {
+  surfNow(hero = false, lead = false): string {
     const A = this.A, g = this.grid;
     if (!A || !g || !this.alive) return 'error: no tide (pour one first: humantide 20000)';
     // the deepest cell near the front
@@ -517,16 +584,33 @@ export class TideSystem implements FeatureSystem {
     const x = g.x0 + ((best % g.n) + 0.5) * g.cs, z = g.z0 + (Math.floor(best / g.n) + 0.5) * g.cs;
     const y = g.floorOf(best) + Grid.pileH(bd, TIDE.layer, TIDE.layerH) + 1.5;
     const ctx = this.ctx;
+    if (ctx.hero?.active || (hero && ctx.hero)) {
+      // the hero stands on the hands (ground mode: Controller.place → supportAt reads the carrier)
+      const putHero = () => {
+        this.surfWire();
+        const h = ctx.control.handoff();
+        h.position.set(x, y - 0.5, z);
+        h.velocity.set(0, 0, 0);
+        h.grounded = true;
+        h.agl = 0;
+        ctx.control.place(h);
+        if (lead) this.setLead(true);
+      };
+      if (ctx.hero?.active) putHero();
+      else void ctx.control.become('hero').then(() => putHero());
+      return `tide: Kestrel rides ${Math.round(bd / TIDE.layer)} layers of people${lead ? ' (leading: it runs where you look)' : ''}`;
+    }
     const put = () => {
       const h = ctx.control.handoff();
       h.position.set(x, y, z);
       h.velocity.set(0, 0, 0);
       h.grounded = false;
       ctx.control.place(h);
+      if (lead) this.setLead(true);
     };
     if (ctx.control.active.mode === 'foot') put();
     else void ctx.control.become('foot').then(() => put());
-    return `tide: surfing on ${Math.round(bd / TIDE.layer)} layers of people`;
+    return `tide: surfing on ${Math.round(bd / TIDE.layer)} layers of people${lead ? ' (leading: it runs where you look)' : ''}`;
   }
 
   // ─────────────────────────────── pyramid ───────────────────────────────
@@ -710,6 +794,11 @@ export class TideSystem implements FeatureSystem {
     const goalOn = this.goal !== 'none' && !this.draining;
     const P = C.pressure, relax = 1 / Math.max(0.05, C.relax);
     const wander = C.wander;
+    // T8-N07-b far band: beyond farBand m from the camera a person moves every other step (2h), alternating halves
+    const fb = C.farBand > 0 ? C.farBand * C.farBand : Infinity;
+    const par = this.stepN++ & 1;
+    const camX = this.camX, camZ = this.camZ;
+    const h1 = h;
     for (let i = 0; i < top; i++) {
       const s = st[i];
       if (s === ST.none) continue;
@@ -793,9 +882,22 @@ export class TideSystem implements FeatureSystem {
         const L = g.lots[A.lot[i]];
         if (L) L.load++;
       }
+      let hs = h1;
+      this.stepK = 1;
+      if ((x - camX) * (x - camX) + (z - camZ) * (z - camZ) > fb && !this.draining) {
+        if ((i & 1) === par) {
+          if (x < bx0) bx0 = x;
+          if (x > bx1) bx1 = x;
+          if (z < bz0) bz0 = z;
+          if (z > bz1) bz1 = z;
+          continue;
+        }
+        hs = h1 * 2;
+        this.stepK = 2;
+      }
       let dsx = 0, dsz = 0;
       if (this.draining) {
-        A.tm[i] -= h;
+        A.tm[i] -= hs;
         if (A.tm[i] <= 0) {
           st[i] = ST.cheer;
           A.mode[i] = MODE.cheer;
@@ -828,8 +930,8 @@ export class TideSystem implements FeatureSystem {
       const sd = A.seed[i] * 60;
       const wx = Math.cos(sd + t * 0.7) * wander, wz = Math.sin(sd * 1.3 + t * 0.6) * wander;
       let vx = A.vx[i], vz = A.vz[i];
-      vx += ((dsx - vx) * relax - P * g.gx[c] + wx) * h;
-      vz += ((dsz - vz) * relax - P * g.gz[c] + wz) * h;
+      vx += ((dsx - vx) * relax - P * g.gx[c] + wx) * hs;
+      vz += ((dsz - vz) * relax - P * g.gz[c] + wz) * hs;
       const vmax = C.maxSpeed * (g.water[c] ? 0.4 : 1);
       const vl = len2(vx, vz);
       if (vl > vmax) {
@@ -837,7 +939,7 @@ export class TideSystem implements FeatureSystem {
         vz *= vmax / vl;
       }
       // move, blocked by walls / cliffs / roof edges
-      let nx = x + vx * h, nz = z + vz * h;
+      let nx = x + vx * hs, nz = z + vz * hs;
       let nc = g.cellAt(nx, nz);
       if (nc !== c) {
         const blocked = nc < 0 || this.blocked(g, c, nc, lw, d);
@@ -877,10 +979,10 @@ export class TideSystem implements FeatureSystem {
       const ty = wet ? base - 1.25 + Math.min(ph, 2) * 0.3 : base + ph * A.frac[i];
       const y0 = A.y[i];
       let y = y0;
-      if (ty > y) y = Math.min(ty, y + 6 * h);
-      else y = Math.max(ty, y - 12 * h);
+      if (ty > y) y = Math.min(ty, y + 6 * hs);
+      else y = Math.max(ty, y - 12 * hs);
       A.y[i] = y;
-      A.vy[i] = (y - y0) / h;
+      A.vy[i] = (y - y0) / hs;
       // pose
       let m: number = MODE.run;
       if (wet) m = MODE.swim;
@@ -950,7 +1052,7 @@ export class TideSystem implements FeatureSystem {
     if (layers > L.cl) L.cl = layers;
     L.touchT = this.t;
     if (layers < TIDE.climbLayers || A.frac[i] < 0.35) return;
-    const chance = TIDE.climbChance * layers * (this.goal === 'lot' && li === this.goalLot ? 1 : 0.35);
+    const chance = TIDE.climbChance * this.stepK * layers * (this.goal === 'lot' && li === this.goalLot ? 1 : 0.35);
     if (Math.random() > chance) return;
     // start climbing: face the wall
     const wx = g.x0 + ((wc % g.n) + 0.5) * g.cs, wz = g.z0 + (Math.floor(wc / g.n) + 0.5) * g.cs;
@@ -1122,6 +1224,7 @@ export class TideSystem implements FeatureSystem {
         velocity: _v2.set(vx, vy, vz),
         spin: _v.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 8),
         source: 'other',
+        soot: A.soot[i] > 0.02 ? A.soot[i] : undefined,
       });
     } catch {
       id = -1;
@@ -1379,6 +1482,12 @@ export class TideSystem implements FeatureSystem {
         n++;
         continue;
       }
+      // soot: charcoal at the core, a dusting at the knocked-flat edge
+      const sk = TIDE.sootBlast * Math.min(1, 1.25 * (1 - d / R2));
+      if (sk > A.soot[i]) {
+        A.soot[i] = sk;
+        A.urgent[i] = 1;
+      }
       if (d < R) {
         const k = 1 - d / R;
         const sp = 4 + vmax * k * (0.7 + 0.5 * Math.random());
@@ -1422,6 +1531,7 @@ export class TideSystem implements FeatureSystem {
       const qx = ax - ux * k, qy = ay - uy * k, qz = az - uz * k;
       if (qx * qx + qy * qy + qz * qz > r * r) continue;
       const ql = len2(qx, qz) || 1;
+      if (A.soot[i] < 0.85) A.soot[i] = 0.85;
       this.fling(A, i, (qx / ql) * 9 + ux * 12, 5 + Math.random() * 6, (qz / ql) * 9 + uz * 12);
     }
   }
@@ -1502,6 +1612,8 @@ export class TideSystem implements FeatureSystem {
     for (const o of this.offs) o();
     this.offs.length = 0;
     this.ctx.tasks.cancel('tide');
+    this.hands?.dispose(this.render);
+    if (this.ctx.hero?.carrier === this.carrierFn) this.ctx.hero.carrier = null;
     this.render?.dispose();
     this.root.removeFromParent();
   }

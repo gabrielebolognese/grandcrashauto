@@ -188,6 +188,13 @@ export interface IHero {
   settle?(within?: number): void;
   /** Floor height (feet, LOCAL y) under x/z: analytic ground, raised by a roof / deck near `nearY`, or water. */
   floorAt?(x: number, z: number, nearY?: number): number;
+  /**
+   * T8-N07-b: a moving surface under the hero on foot (the Human Tide's pile): same contract as the Walker's carrier
+   * (LOCAL x / z, feet y → surface y + flow velocity, true = it holds you). Raises the support and drags him along.
+   */
+  carrier?: ((x: number, z: number, y: number, out: { y: number; vx: number; vz: number }) => boolean) | null;
+  /** T8-N07-b: carried by `carrier` at the last ground step. */
+  readonly carried?: boolean;
   // ── H03-b seams for H04 (forms) and H08 (blink) (optional) ──
   /**
    * H04: damage multiplier of the current form (base 1 · gold 1.6 · blue 2.5 · violet 4): D01 amounts, hit energies.

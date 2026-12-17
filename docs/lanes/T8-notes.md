@@ -1359,9 +1359,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     brightness ∝ front speed, brown footfall AM at the cadence, gated chant while climbing; hit / topple → CrowdBed
     panic, surf → cheer).
   - DEVIATIONS: own GPU silhouettes / box people instead of the C01 skin + clip rows (no TIDE define in npc/material.ts),
-    no C01 pool swaps near the camera, all agents at 30 Hz (no 15 Hz far band), no soot, no fire avoidance, no hero
-    wave-riding, parked cars / traffic only when dynamic (no `traffic.wake`). Nothing seen on screen (build rule):
+    no fire avoidance, parked cars / traffic only when dynamic (no `traffic.wake`). Nothing seen on screen (build rule):
     tune live in ?debug `tide.*` (pressure, relax, climbRate, toppleK, drag).
+  - **T8-N07-b polish** (2026-12-17): `Hands.ts` = up to 40 (12 phones, 20 low) C01 pool handles for the nearest PILED
+    people (modes surf / push / climb / cheer) picked at 5 Hz from `Render.nearIdx` (previous frame) within `handsDist`
+    34 m; `Render.skip[i]` hides their box person (near write sets mode 0); placed every frame at `Render.posOf()` (same
+    extrapolation as the GPU) and released when the person flies / falls / leaves nearR. Colours = the tide palette via
+    a CPU twin of tHash + `setLook`. Poses: surf → by seed shoulder-climb ('march' + lean 26 + hands on shoulders IK) or
+    hands-up ('sway' + arms up); push 'walk' slow + arms forward; climb 'march' + alternating reach; cheer 'cheer'. Live
+    IK only ≤ 18 m (shared C01 live budget). Disposed when the tide dies.
+    Soot: `Agents.soot` packed into iB.w = mode + soot·0.9 (shaders `int(m)` / `fract`, programs 'tide-far-v2' /
+    'tide-near-v2'; CPU d2 uses `m < 1` / `m | 0`); blasts set 1.25·(1 − d/2R), beams 0.85, fades `sootFade`/s (1 Hz
+    pass), passed to C03 `launch({soot})` and handles.
+    Hero carrier: `IHero.carrier` / `carried` (HeroSystem getters → `Controller.carrier`): `supportAt` raises the support
+    to the pile, stepGround adds the flow to the move, lifts ≤ 6 m/s, a tall pile step is not a wall while carried;
+    HeroBody plays 'guard' while carried and slow. Wave-riding: carried (foot or hero) + Lead → `riding`: Lead's point
+    = you + waveAhead (36 m) along your look yaw, carry flow × waveK 1.6. `humantide ride [foot]`, `surf [hero] [lead]`,
+    god item "Ride the tide (hero)". Far band: agents > farBand (160 m) from the camera move every other 30 Hz step
+    (2h, alternating i parity; load / bbox still counted; contact chance × stepK); not while draining.
 
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.

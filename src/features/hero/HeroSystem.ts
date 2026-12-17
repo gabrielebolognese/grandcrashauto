@@ -370,6 +370,16 @@ export class HeroSystem implements FeatureSystem, IHero {
       this.ctl.place(s.position, null, false);
     } else if (s.mode === 'ground') this.ctl.toAir();
   }
+  /** T8-N07-b: the tide's pile under him on foot (see IHero.carrier). */
+  get carrier(): IHero['carrier'] {
+    return this.ctl.carrier;
+  }
+  set carrier(fn: IHero['carrier']) {
+    this.ctl.carrier = fn ?? null;
+  }
+  get carried(): boolean {
+    return this.ctl.carried;
+  }
   floorAt(x: number, z: number, nearY?: number): number {
     const g = this.ctl.floorAt(x, z, nearY);
     const w = this.ctl.waterAt(x, z);

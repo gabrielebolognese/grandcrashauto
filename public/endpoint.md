@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1068 · 2026-12-17
+Endpoint version: 1069 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11077,6 +11077,29 @@ giant at downtown in 14; wait 16` — the last stand, then the impact.
 Scene 3 (30 s): `exodus city; wait 50; teleport downtown; become foot; wait 10` — the emptied streets, papers blowing;
 then `kaiju` and the stragglers bolt away from it as it wades in.
 
+### T8-N07-b · Human Tide polish: real bodies, sooty survivors, wave-riding
+
+- **Real bodies up close**: the ~40 piled people nearest the camera (12 on phones) are full C01 characters (skinned,
+  shadowed, blinking) wearing the same colours as the crowd they came from. Half of those on top **scramble over the
+  shoulders** ahead (knees up, hands planted, pulling themselves up), the other half ride the hands **arms up**,
+  swaying. Pushers lean into the back ahead with both arms out; climbers reach up the facade hand over hand; roof
+  people cheer. They swap back to crowd people when they fall, fly or leave the near band.
+- **Soot**: people a blast throws come out charcoal-sooted (core black, edge dusted), ragdolls included; a beam's
+  trench leaves its victims sooty too. Soot fades over about a minute.
+- **Wave-riding**: stand on the pile (on foot or as the hero, Kestrel) with **Lead** on and the tide **runs where you look**
+  and carries you on its crest, faster than it walks. Kestrel crouches in his guard stance while he rides; jump to leave.
+- Far people (> 160 m from the camera) step at 15 Hz to keep the 20 000-person sim cheap.
+
+Commands:
+- `humantide ride` — become the hero (if needed), stand on the deepest pile, Lead on: wave-riding. `humantide ride foot`
+  = the same on foot.
+- `humantide surf [hero] [lead]` — on top of the deepest pile (on foot, or the hero), optionally leading.
+- `humantide stats` adds `bodies` (C01 bodies in use) and `riding`.
+God menu: World ▸ Human Tide ▸ **Ride the tide (hero)**.
+
+Filmable scene (20 s): `day; teleport downtown; wait 2; humantide 20000 toward me; wait 8; humantide ride; wait 1; cam director; wait 15`
+— Kestrel stands on ten thousand hands and the tide surges down the avenue under him.
+
 ### T8-N07 · Human Tide
 
 A god power that turns people into a liquid. **Pour a Human Tide** and up to **20 000 people** (5 000 on phones)
@@ -13945,6 +13968,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1069 · 2026-12-17:** The people nearest you in a Human Tide pile are now full characters scrambling over shoulders and riding the hands arms-up; blasted people come out sooty. Pour a tide, then god menu World > Human Tide > Ride the tide (or humantide ride): Kestrel stands on the crowd with Lead on and it surges wherever you look.
 
 - **v1068 · 2026-12-17:** Lane notes for the submarines (no gameplay change).
 

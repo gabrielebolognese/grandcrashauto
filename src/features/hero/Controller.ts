@@ -28,6 +28,7 @@ const _q = new THREE.Vector3();
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _pos = { x: 0, y: 0, z: 0 };
 const _vel = { x: 0, y: 0, z: 0 };
+const _carry = { y: 0, vx: 0, vz: 0 };
 const _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
 /** What the player (or the autopilot) asks for this step. */
@@ -122,6 +123,13 @@ export class HeroController {
     smashCol: [-1, -1, -1, -1], tookOff: false, takeoffAt: new THREE.Vector3(), bump: 0, water: NaN,
   };
   grounded = false;
+  /** T8-N07-b: a moving surface (the Human Tide's pile): raises the support, its flow drags him (IHero.carrier). */
+  carrier: ((x: number, z: number, y: number, out: { y: number; vx: number; vz: number }) => boolean) | null = null;
+  /** Carried at the last ground step (and the flow it gave, m/s LOCAL). */
+  carried = false;
+  private carryHit = false;
+  private carVX = 0;
+  private carVZ = 0;
   /** Feet support height under the hero (last ground step). */
   support = 0;
   /** Seconds Space has been held since the jump (take-off charge). */
@@ -276,6 +284,14 @@ export class HeroController {
     }
     const w = this.waterAt(x, z);
     if (w === w && w > g) g = w;
+    // T8-N07-b: the tide's pile holds him up (people lift you onto the hands from within the pile)
+    const cr = this.carrier;
+    if (cr && this.tumble <= 0 && cr(x, z, feetY, _carry) && _carry.y > g - 0.05 && feetY < _carry.y + 1.2) {
+      g = _carry.y;
+      this.carryHit = true;
+      this.carVX = _carry.vx;
+      this.carVZ = _carry.vz;
+    }
     return g;
   }
 
@@ -298,6 +314,7 @@ export class HeroController {
     if (s.landT < 9) s.landT += dt;
     if (this.tumble > 0) this.tumble = Math.max(0, this.tumble - dt);
     if (this.external) {
+      this.carried = false;
       // H05 riding: the power writes the pose after the physics step (setPose); keep the flags coherent
       s.speed = s.velocity.length();
       s.supersonic = s.speed > 343;
@@ -309,7 +326,10 @@ export class HeroController {
     }
     if (this.od.on && s.mode === 'ground' && this.tumble <= 0) this.takeOff(4);
     if (s.mode === 'ground') this.stepGround(dt, intent, scale);
-    else this.stepAir(dt, intent, scale);
+    else {
+      this.carried = false;
+      this.stepAir(dt, intent, scale);
+    }
     // ceiling (absolute y = local y: the origin never shifts vertically)
     if (s.position.y > HERO.ceiling) {
       s.position.y = HERO.ceiling;
@@ -374,12 +394,21 @@ export class HeroController {
     }
     // move (sweep: walls slide), then find the support under the feet
     _disp.copy(v).multiplyScalar(dt);
+    if (this.carried) {
+      // T8-N07-b: riding the tide: the hands under him carry him along with the crowd's flow
+      _disp.x += this.carVX * dt;
+      _disp.z += this.carVZ * dt;
+    }
     this.sweep(_disp, false);
     const feet = s.position.y - HIP;
-    const sup = this.supportAt(s.position.x, feet, s.position.z);
+    this.carryHit = false;
+    let sup = this.supportAt(s.position.x, feet, s.position.z);
+    this.carried = this.carryHit;
+    // lifted up onto the pile at ≤ 6 m/s (not a snap)
+    if (this.carried && sup - feet > 0.3) sup = feet + Math.min(sup - feet, 6 * dt);
     this.support = sup;
     if (feet <= sup + 0.05 && v.y <= 0.5) {
-      if (sup - feet > 0.75) {
+      if (sup - feet > 0.75 && !this.carried) {
         // a step too tall to climb up from the move: it is a wall, back out horizontally
         s.position.x = this.prev.x;
         s.position.z = this.prev.z;

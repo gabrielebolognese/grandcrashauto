@@ -175,6 +175,7 @@ export class HeroBody {
     } else if (!air) {
       if (s.landT < 1.25) want = 'heroLand';
       else if (!ctl.grounded && s.agl > 0.4) want = v.y < -14 ? 'skydive' : 'jump';
+      else if (ctl.carried && hs < 2.5) want = 'guard'; // T8-N07-b: riding the tide, low and balanced
       else if (hs < 0.6) want = 'idle';
       else if (hs < 9.5) {
         want = 'walk';

@@ -77,4 +77,16 @@ export const TIDE = defineFeatureConfig('tide', {
   farDist: 1200,
   /** GPU re-anchor period (s): every person is re-read from the sim this often. */
   refreshS: 0.25,
+  /** T8-N07-b: real C01 bodies for the nearest piled people (shoulder-climbs, hands up): count desktop / phones, max distance (m, 0 = off). */
+  hands: 40,
+  handsPhone: 12,
+  handsDist: 34,
+  /** T8-N07-b: people farther than this from the camera step at 15 Hz (every other 30 Hz step, alternating halves); 0 = off. */
+  farBand: 160,
+  /** T8-N07-b wave-riding: carried (on foot or the hero) with Lead on, the tide runs toward a point this far ahead of you (m), and carries you × waveK. */
+  waveAhead: 36,
+  waveK: 1.6,
+  /** T8-N07-b: soot of a person at a blast's edge… core (0..1), fade per second. */
+  sootBlast: 1,
+  sootFade: 0.015,
 });

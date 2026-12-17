@@ -32,6 +32,8 @@ export class Agents {
   readonly st: Uint8Array;
   /** Pose drawn now (re-anchor when it changes). */
   readonly mode: Uint8Array;
+  /** T8-N07-b: soot 0..1 (blasts; fades ~1.5 %/s, drawn charcoal, passed to C03 bodies and C01 handles). */
+  readonly soot: Float32Array;
   /** Fade-out end (sim clock, 0 = none). */
   readonly end: Float32Array;
   /** Per-cell linked list (Grid.head). */
@@ -58,6 +60,7 @@ export class Agents {
     this.st = new Uint8Array(cap);
     this.mode = new Uint8Array(cap);
     this.end = new Float32Array(cap);
+    this.soot = new Float32Array(cap);
     this.next = new Int32Array(cap).fill(-1);
     this.urgent = new Uint8Array(cap);
     this.free = new Int32Array(cap);
@@ -90,6 +93,7 @@ export class Agents {
     this.st[i] = ST.run;
     this.mode[i] = MODE.run;
     this.end[i] = 0;
+    this.soot[i] = 0;
     this.urgent[i] = 1;
     this.live++;
     if (i + 1 > this.top) this.top = i + 1;

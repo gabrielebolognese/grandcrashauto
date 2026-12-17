@@ -149,6 +149,14 @@ registerGodItem({
   command: 'humantide lead on', get: () => !!sys?.leadOn, set: (v) => sys?.setLead(!!v),
 });
 registerGodItem({
+  id: 'tide.ride', tab: 'world', section: SECTION, label: 'Ride the tide (hero)', icon: '🏄', feature: NAME, kind: 'button',
+  command: 'humantide ride', onPress: () => {
+    const s = sys;
+    if (!s) return;
+    toast((s as unknown as { ctx: GameContext }).ctx, s.surfNow(true, true));
+  },
+});
+registerGodItem({
   id: 'tide.climb', tab: 'world', section: SECTION, label: 'Climb target', icon: '🧗', feature: NAME, kind: 'button',
   command: 'humantide climb crosshair', onPress: () => {
     const s = sys;
@@ -229,20 +237,22 @@ registerCodex({
   id: 'tide', title: 'Human Tide', category: 'People', feature: NAME,
   pitch: 'Twenty thousand people, poured like water: they flood, pile, climb and pull towers down.',
   controls: {
-    pc: 'Tab ▸ World ▸ Human Tide: 5k / 10k / 20k at the crosshair (along the view) · Lead the tide · Climb target · Pyramid here · Drain. U (spawn again) pours 2 000 more. Walk onto a deep pile to crowd-surf (Space jumps off, Shift runs across the heads).',
+    pc: 'Tab ▸ World ▸ Human Tide: 5k / 10k / 20k at the crosshair (along the view) · Lead the tide · Ride the tide · Climb target · Pyramid here · Drain. U (spawn again) pours 2 000 more. Walk onto a deep pile to crowd-surf (Space jumps off, Shift runs across the heads). As the hero (or on foot) with Lead on, stand on the pile: it runs where you look and carries you.',
     pad: 'GOD ▸ World ▸ Human Tide (same entries) · AGAIN pours more · walk onto the pile to surf, A jumps off',
     phone: '☰ GOD ▸ World ▸ Human Tide · the 🌊 TIDE chip: tap = director cam on the front, hold = drain · SURF OFF while carried',
   },
-  tryIt: 'teleport downtown; wait 2; humantide 20000 toward tallest; wait 6; humantide climb tallest',
+  tryIt: 'teleport downtown; wait 2; humantide 20000 toward tallest; wait 6; humantide climb tallest; wait 8; humantide ride',
 });
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
   'humantide [n] [at <place>] [toward <place>|tallest|me] · humantide more · humantide lead on|off · humantide climb <place|tallest|crosshair> · humantide pyramid [at <place>] [height] · ' +
-  'humantide drain · humantide clear · humantide surf · humantide stats · T8-N07 Human Tide: n people (default 20000, cap 20k desktop / 5k phones) pour out of a dust burst ' +
+  'humantide drain · humantide clear · humantide surf [hero] [lead] · humantide ride [foot] · humantide stats · T8-N07 Human Tide: n people (default 20000, cap 20k desktop / 5k phones) pour out of a dust burst ' +
   'at the place (default: the crosshair) and flow like water along the view (or toward a place: round corners, filling the streets), pile up against walls, ' +
   'climb facades floor by floor (windows burst) and topple an overloaded tower toward the crowd. Drive through it (bow wave, ragdolls, drag), blast craters into it, ' +
-  'lead it (it follows you), build a pyramid, crowd-surf on top of it, drain it.';
+  'lead it (it follows you), build a pyramid, crowd-surf on top of it, drain it. ' +
+  'ride = the hero (or you on foot) stands on the deepest pile with Lead on: the tide runs where you look and carries you (wave-riding). ' +
+  'The ~40 nearest piled people are full C01 bodies (shoulder-climbing, hands up); blasted people come out sooty.';
 
 // `tide` is O01's sea rise (src/features/water): the people are `humantide`
 registerAgentCommand(
@@ -284,7 +294,9 @@ registerAgentCommand(
       if (!p) return `error: no place "${rest.join(' ')}"`;
       return s.pyramid(p.x, p.z, hgt);
     }
-    if (w === 'surf') return s.surfNow();
+    if (w === 'surf') return s.surfNow(a[1] === 'hero', a.includes('lead'));
+    // T8-N07-b: Kestrel on top of the deepest pile, Lead on: the tide runs where he looks and carries him (wave-riding)
+    if (w === 'ride') return s.surfNow(a[1] !== 'foot' && a[1] !== 'me', true);
     if (w === 'more') {
       const c = crosshair(ctx);
       return s.pour(c.x, c.z, c.dx, c.dz, TIDE.more, true);

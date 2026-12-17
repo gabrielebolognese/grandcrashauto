@@ -41,10 +41,13 @@ vec3 tRotZ(vec3 p, vec3 piv, float a) {
   float c = cos(a), s = sin(a);
   return vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + piv;
 }
-vec3 tP; float tYaw; float tScale; float tSpd; float tAge; float tSeed; int tM;
+vec3 tP; float tYaw; float tScale; float tSpd; float tAge; float tSeed; float tSoot; int tM;
+const vec3 T_CHAR = vec3(0.075, 0.068, 0.062);
 void tideEval() {
+  // iB.w = mode + soot × 0.9 (T8-N07-b: blasted people are charcoal-sooted, fading out)
   float m = iB.w;
-  tM = int(m + 0.5);
+  tM = int(m);
+  tSoot = fract(m) * 1.111;
   float fly = tM == 7 ? 1.0 : 0.0;
   tAge = clamp(uTT - iB.x, 0.0, fly > 0.5 ? 3.0 : 0.7);
   tP = vec3(iA.x + iA.z * tAge, iB.y + iB.z * tAge - fly * 4.9 * tAge * tAge, iA.y + iA.w * tAge);
@@ -109,6 +112,7 @@ const NEAR_POSE = /* glsl */ `
   else if (t == 2) vWCol = uPants[int(tHash(tSeed * 31.0 + 5.0) * 5.99)];
   else if (t == 3) vWCol = uHair[int(tHash(tSeed * 31.0 + 7.0) * 3.99)];
   else vWCol = uShirt[int(tHash(tSeed * 31.0 + 2.0) * 9.99)];
+  vWCol = mix(vWCol, T_CHAR, tSoot * 0.7);
   objectNormal = vec3(objectNormal.x * cy + objectNormal.z * sy, objectNormal.y, -objectNormal.x * sy + objectNormal.z * cy);
 }
 `;
@@ -155,6 +159,10 @@ const FAR_POSE = /* glsl */ `
   vShirt = uShirt[int(tHash(tSeed * 31.0 + 2.0) * 9.99)];
   vPants = uPants[int(tHash(tSeed * 31.0 + 5.0) * 5.99)];
   vHairC = uHair[int(tHash(tSeed * 31.0 + 7.0) * 3.99)];
+  float sk = tSoot * 0.7;
+  vSkin = mix(vSkin, T_CHAR, sk);
+  vShirt = mix(vShirt, T_CHAR, sk);
+  vPants = mix(vPants, T_CHAR, sk * 0.8);
 }
 `;
 
@@ -227,6 +235,8 @@ export class TideRender {
   nearR = 0;
   /** People within 150 m of the camera (weighted 1 → 0), for the roar. */
   hear = 0;
+  /** T8-N07-b: people drawn by a C01 pool handle instead (Hands.ts): their box person hides. */
+  readonly skip: Uint8Array;
   private U = {
     uTT: { value: 0 },
     uCamXZ: { value: new THREE.Vector2() },
@@ -247,6 +257,7 @@ export class TideRender {
     this.nib = new THREE.InstancedInterleavedBuffer(this.nbuf, STRIDE).setUsage(THREE.DynamicDrawUsage);
     this.dirty = new Uint8Array(Math.ceil(cap / BLOCK));
     this.nearIdx = new Int32Array(this.nearCap);
+    this.skip = new Uint8Array(cap);
 
     // far quads
     const fg = new THREE.InstancedBufferGeometry();
@@ -257,7 +268,7 @@ export class TideRender {
     fg.instanceCount = 0;
     fg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     this.farGeo = fg;
-    this.farMat = this.material('tide-far-v1', FAR_PARS, FAR_POSE, true);
+    this.farMat = this.material('tide-far-v2', FAR_PARS, FAR_POSE, true);
     this.far = new THREE.Mesh(fg, this.farMat);
 
     // near box people
@@ -268,7 +279,7 @@ export class TideRender {
     ng.instanceCount = 0;
     ng.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     this.nearGeo = ng;
-    this.nearMat = this.material('tide-near-v1', NEAR_PARS, NEAR_POSE, false);
+    this.nearMat = this.material('tide-near-v2', NEAR_PARS, NEAR_POSE, false);
     this.near = new THREE.Mesh(ng, this.nearMat);
     base.dispose();
 
@@ -338,7 +349,8 @@ export class TideRender {
     b[o + 4] = t;
     b[o + 5] = A.y[i];
     b[o + 6] = A.vy[i];
-    b[o + 7] = m;
+    const so = A.soot[i];
+    b[o + 7] = m === MODE.hidden ? 0 : m + (so > 0.004 ? Math.min(1, so) * 0.9 : 0);
     b[o + 8] = A.yaw[i];
     b[o + 9] = A.seed[i];
     b[o + 11] = A.end[i];
@@ -415,6 +427,7 @@ export class TideRender {
         const o = nn * STRIDE;
         this.write(nb, o, A, i, t);
         nb[o + 10] = b[i * STRIDE + 10];
+        if (this.skip[i]) nb[o + 7] = 0;
         nn++;
       }
     }
@@ -433,13 +446,33 @@ export class TideRender {
   private d2(b: Float32Array, i: number, t: number, camX: number, camZ: number): number {
     const o = i * STRIDE;
     const m = b[o + 7];
-    if (m === 0) return Infinity;
-    const lim = m === MODE.fly ? 3 : 0.7;
+    if (m < 1) return Infinity;
+    const lim = (m | 0) === MODE.fly ? 3 : 0.7;
     let age = t - b[o + 4];
     if (age < 0) age = 0;
     else if (age > lim) age = lim;
     const dx = b[o] + b[o + 2] * age - camX, dz = b[o + 1] + b[o + 3] * age - camZ;
     return dx * dx + dz * dz;
+  }
+
+  /**
+   * Person i's GPU position now (feet, LOCAL, the same extrapolation as the shaders) → out; false = hidden. Hands.ts
+   * puts the C01 body exactly where the box person was, so the swap never pops.
+   */
+  posOf(i: number, t: number, out: { x: number; y: number; z: number; yaw: number }): boolean {
+    const b = this.buf, o = i * STRIDE;
+    const m = b[o + 7];
+    if (m < 1) return false;
+    const fly = (m | 0) === MODE.fly;
+    let age = t - b[o + 4];
+    if (age < 0) age = 0;
+    else if (age > (fly ? 3 : 0.7)) age = fly ? 3 : 0.7;
+    out.x = b[o] + b[o + 2] * age;
+    out.z = b[o + 1] + b[o + 3] * age;
+    out.y = b[o + 5] + b[o + 6] * age - (fly ? 4.9 * age * age : 0);
+    const vx = b[o + 2], vz = b[o + 3];
+    out.yaw = vx * vx + vz * vz > 0.09 && (m | 0) <= MODE.push ? Math.atan2(vx, vz) : b[o + 8];
+    return true;
   }
 
   /** Coalesce dirty blocks into upload ranges. */
