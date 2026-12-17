@@ -70,6 +70,10 @@ export class TableSystem implements FeatureSystem {
   private velZ = 0;
   private velY = 0;
   readonly stats = { hits: 0, rams: 0, crushed: 0, shattered: 0 };
+  private presT = 0;
+  private presence = 0;
+  /** D01 hits / broken legs queued by the callbacks (ABSOLUTE points), handled at the top of update(). */
+  private pending: { r: SetRec; gi: number; leg: number; amount: number; x: number; y: number; z: number; dx: number; dz: number; kind: string }[] = [];
 
   constructor(readonly ctx: GameContext) {
     this.furniture = new Furniture(ctx);
@@ -82,7 +86,9 @@ export class TableSystem implements FeatureSystem {
     this.life = new RoomLife(ctx, this.furniture, this.dust, this.sound);
     this.collapse = new TableCollapse(ctx, this.furniture);
     this.spill.onToyLanded = (r, gi) => this.crushToy(r, gi);
-    this.furniture.onLeg = (r, leg) => this.collapse.breakLeg(r, leg);
+    this.furniture.onLeg = (r, leg) => {
+      this.pending.push({ r, gi: 0, leg, amount: 0, x: 0, y: 0, z: 0, dx: 0, dz: 0, kind: '' });
+    };
     this.collapse.show = {
       leg: (r, _leg, at) => {
         this.sound.boom(at, 600);
@@ -111,7 +117,12 @@ export class TableSystem implements FeatureSystem {
     };
     this.proxy.name = 'table.proxy';
     this.proxy.userData.noOriginShift = true;
-    this.furniture.onHit = (r, gi, hit) => this.onHit(r, gi, hit);
+    // D01 callbacks only queue (a fall unregisters handles: never inside D01's own loop)
+    this.furniture.onHit = (r, gi, hit) => {
+      if (this.pending.length >= 64) return;
+      const d = hit.input.dir;
+      this.pending.push({ r, gi, leg: -1, amount: hit.amount, x: hit.point.x + ctx.origin.offset.x, y: hit.point.y, z: hit.point.z + ctx.origin.offset.z, dx: d ? d.x : 0, dz: d ? d.z : 0, kind: hit.input.kind });
+    };
     this.furniture.onInit = (r) => this.dominoes.applyQuality(r);
     this.falls.show = {
       start: (r, gi, ux, uz) => this.fallStart(r, gi, ux, uz),
@@ -182,6 +193,11 @@ export class TableSystem implements FeatureSystem {
       }
     }
     this.furniture.update(dt, realDt);
+    while (this.pending.length) {
+      const h = this.pending.shift()!;
+      if (h.leg >= 0) this.collapse.breakLeg(h.r, h.leg);
+      else this.onHit(h);
+    }
     this.falls.update(dt);
     this.dominoes.update(dt);
     this.cards.update(dt);
@@ -200,6 +216,14 @@ export class TableSystem implements FeatureSystem {
       this.ram(f, realDt, r);
     }
     this.director();
+    // the room's ambience: presence = B21 under the camera (the biome's own weight, smoothed by the sound)
+    if ((this.presT -= realDt) <= 0) {
+      this.presT = 0.5;
+      const cam = ctx.engine.camera.position;
+      const o = ctx.origin.offset;
+      this.presence = this.near && this.furniture.isTable(cam.x + o.x, cam.z + o.z) ? 1 : 0;
+    }
+
     for (let k = this.shakes.length - 1; k >= 0; k--) {
       const s = this.shakes[k];
       if ((s.t -= realDt) > 0) continue;
@@ -212,40 +236,48 @@ export class TableSystem implements FeatureSystem {
     }
   }
 
+  /** Every frame in every state: the ambience fades out in pause / garage (update() stops there). */
+  uiUpdate(realDt: number): void {
+    const st = this.ctx.game.state;
+    const live = st === 'driving' || st === 'title' || st === 'menu';
+    this.sound.ambience(live ? this.presence : 0, realDt);
+  }
+
   // ─────────────────────────────── hits ───────────────────────────────
 
   /** Direction a blow pushes group gi (ABSOLUTE frame): the hit's own direction, else away from the hit point. */
-  private pushDir(r: SetRec, gi: number, hit: DamageHit): { ux: number; uz: number } {
-    const o = this.ctx.origin.offset;
+  private pushDir(r: SetRec, gi: number, h: { x: number; z: number; dx: number; dz: number }): { ux: number; uz: number } {
     const g = r.groups[gi];
-    const d = hit.input.dir;
-    if (d && len2(d.x, d.z) > 0.2) return { ux: d.x, uz: d.z };
-    const ux = r.set.ax + g.cx - (hit.point.x + o.x);
-    const uz = r.set.az + g.cz - (hit.point.z + o.z);
+    if (len2(h.dx, h.dz) > 0.2) return { ux: h.dx, uz: h.dz };
+    const ux = r.set.ax + g.cx - h.x;
+    const uz = r.set.az + g.cz - h.z;
     if (len2(ux, uz) < 1) return { ux: Math.random() - 0.5, uz: Math.random() - 0.5 };
     return { ux, uz };
   }
 
-  private onHit(r: SetRec, gi: number, hit: DamageHit): void {
+  private onHit(h: { r: SetRec; gi: number; amount: number; x: number; y: number; z: number; dx: number; dz: number; kind: string }): void {
+    const r = h.r;
+    const gi = h.gi;
     const s = r.set;
     const G = s.groups[gi];
     const g = r.groups[gi];
+    if (!g || g.state !== GS.standing) return;
     this.stats.hits++;
-    const { ux, uz } = this.pushDir(r, gi, hit);
+    const { ux, uz } = this.pushDir(r, gi, h);
     const o = this.ctx.origin.offset;
     switch (G.kind) {
       case 'domino':
         this.dominoes.start(r, gi - s.dom0);
         break;
       case 'cards':
-        if (g.hp <= 0) this.cards.collapse(r, hit.point.x + o.x, hit.point.z + o.z);
+        if (g.hp <= 0) this.collapseCards(r, h.x, h.z);
         break;
       case 'ball':
-        this.falls.roll(r, gi, ux, uz, Math.min(80, Math.max(10, hit.amount / 25)));
+        this.falls.roll(r, gi, ux, uz, Math.min(80, Math.max(10, h.amount / 25)));
         break;
       case 'toy':
         if (g.hp <= 0) {
-          if (hit.input.kind === 'crush') this.crushToy(r, gi);
+          if (h.kind === 'crush') this.crushToy(r, gi);
           else this.falls.fell(r, gi, ux, uz, 0.6);
         }
         break;
@@ -253,10 +285,10 @@ export class TableSystem implements FeatureSystem {
         if (g.hp <= 0) this.shatterTeapot(r, gi);
         break;
       case 'table':
-        if (this.nearCup(r, hit.point, 140)) this.spillCup(r, ux, uz);
+        if (this.nearCup(r, _v.set(h.x - o.x, h.y, h.z - o.z), 140)) this.spillCup(r, ux, uz);
         break;
       default:
-        if (g.hp <= 0) this.falls.fell(r, gi, ux, uz, Math.min(0.3, 0.06 + hit.amount / 60000));
+        if (g.hp <= 0) this.falls.fell(r, gi, ux, uz, Math.min(0.3, 0.06 + h.amount / 60000));
         break;
     }
   }
@@ -726,6 +758,7 @@ export class TableSystem implements FeatureSystem {
     this.cards.clear();
     this.spill.clear();
     this.collapse.restore();
+    this.pending.length = 0;
     this.furniture.restoreAll();
     for (const r of this.furniture.recs.values()) if (r.ok === 1 && r.items.length) this.dominoes.applyQuality(r);
   }

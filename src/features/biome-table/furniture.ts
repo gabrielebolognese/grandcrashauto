@@ -6,7 +6,7 @@ import { G, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
-import { ROOM, RK, RK_COUNT, roomSetsInRect, type RoomItem, type RoomSet } from '../../terrain/gen/roomsets';
+import { ROOM, RK, RK_COUNT, roomSet, roomSetsInRect, type RoomItem, type RoomSet } from '../../terrain/gen/roomsets';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { TC } from './config';
 import { buildKit, kindBox, type KindGeo } from './kit';
@@ -120,6 +120,10 @@ export class Furniture {
   private scanZ = NaN;
   private scanT = 0;
   private scanQueue: RoomSet[] = [];
+  /** Scan cells (i, j, distance) triples and their nearest-first order. */
+  private scanCells: number[] = [];
+  private scanOrder: number[] = [];
+  private scanPos = 0;
   private scanBusy = false;
   private refX = NaN;
   private refZ = NaN;
@@ -284,9 +288,21 @@ export class Furniture {
     this.scanZ = cz;
     this.scanT = TC.rescan;
     const V = this.view() + 3000;
+    // the CELLS nearest first: their room sets are generated inside the sliced job (a cold arrival = ~200 sets)
+    const C = ROOM.cell;
+    const i0 = Math.floor((cx - V) / C);
+    const i1 = Math.floor((cx + V) / C);
+    const j0 = Math.floor((cz - V) / C);
+    const j1 = Math.floor((cz + V) / C);
+    this.scanCells.length = 0;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) this.scanCells.push(i, j, len2((i + 0.5) * C - cx, (j + 0.5) * C - cz));
+    const n = this.scanCells.length / 3;
+    const order: number[] = [];
+    for (let k = 0; k < n; k++) order.push(k);
+    order.sort((a, b) => this.scanCells[a * 3 + 2] - this.scanCells[b * 3 + 2]);
     this.scanQueue.length = 0;
-    roomSetsInRect(cx - V, cz - V, cx + V, cz + V, CONFIG.game.seed, this.scanQueue);
-    this.scanQueue.sort((a, b) => len2(a.ax - cx, a.az - cz) - len2(b.ax - cx, b.az - cz));
+    this.scanOrder = order;
+    this.scanPos = 0;
     this.stats.scans++;
     this.scanBusy = true;
     this.ctx.tasks.enqueue('table', () => this.scanStep(), 1);
@@ -299,8 +315,11 @@ export class Furniture {
       return true;
     }
     const t0 = performance.now();
-    while (this.scanQueue.length) {
-      const s = this.scanQueue.shift()!;
+    const V = this.view() + 3000;
+    while (this.scanPos < this.scanOrder.length) {
+      const k = this.scanOrder[this.scanPos++];
+      if (this.scanCells[k * 3 + 2] > V * 1.42) continue;
+      const s = roomSet(this.scanCells[k * 3], this.scanCells[k * 3 + 1], CONFIG.game.seed);
       let r = this.recs.get(s.key);
       if (!r) {
         r = { set: s, ok: 0, items: [], groups: [], d: Infinity, shown: false, phys: false, fd: Infinity, offX: 0, offZ: 0 };
@@ -317,9 +336,9 @@ export class Furniture {
       if (performance.now() - t0 > 1.5) return false;
     }
     // forget records far beyond the view (rejected ones are cheap to keep; accepted drop their runtime)
-    const V = this.view() + 9000;
+    const VF = this.view() + 9000;
     for (const [k, r] of this.recs) {
-      if (len2(r.set.ax - this.scanX, r.set.az - this.scanZ) < V * 1.6) continue;
+      if (len2(r.set.ax - this.scanX, r.set.az - this.scanZ) < VF * 1.6) continue;
       if (r.shown || r.phys || this.wreckedKeys.has(k)) continue;
       this.recs.delete(k);
     }

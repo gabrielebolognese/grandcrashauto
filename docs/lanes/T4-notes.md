@@ -787,6 +787,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     still hit the built-in then (fixed after: the Agent.ts hook), so the fall / sirens / arcology pancake / crawler wake
     are UNVERIFIED in a browser (re-read before changing them).
 
+- **B21 Giant's table** — def `src/terrain/biomes/defs/b21-table.ts` (FLOOR 40 m dead flat, plank seams / board ends /
+  walnut frame between 6 km parquet panels, raised fringed rugs, `gloss` style; scatter crumbs / coins / buttons /
+  marbles / clips / threads / dust bunnies; `giants: []`; road `tape` data for R02; sky clamps the sun ≤ 28°), PURE
+  lattice `src/terrain/gen/roomsets.ts` (salts 7300+, NO field import: the def uses it; `roomSet(i, j)` memo per
+  thread, `roomSetsInRect`, `floorProbe` (rug / plank / seam / frame for height + shade), `rugRaiseIn`; ROOM dims, RK
+  kinds, items ABSOLUTE with Euler YXZ + per-axis scale, GROUPS = what falls together and are CONTIGUOUS item ranges:
+  group 0 = the table (top, 4 legs, mat, saucer, cup, coffee, cutlery, pencil, crumbs); new table items must be added
+  before the next group is created). Live module `src/features/biome-table/` (feature `table`, postVehicle order 9,
+  ids ['B21'], `ctx.features.table` = TableSystem in system.ts; index.ts = commands / places / S02 / Codex):
+  - `furniture.ts`: sliced scan ('table' task: cells nearest first, sets generated + accepted inside the job: 9
+    sampleBiome at the table + a 2.7 km ring, pure B21 only), ONE BatchedMesh (kit.ts near + far geometry per kind,
+    perObjectFrustumCulled off: whole sets culled behind the camera > 7 km, instance per visible item, matrices
+    relative to an ABSOLUTE anchor, rebased > 30 km), parentless fixed colliders per group near the focus (table top =
+    `ground` for landings; chairs' legs within 950 m), one D01 handle per group (table: 4 leg parts 300k HP). D01
+    callbacks only QUEUE (system.pending): falls unregister handles, never inside D01's loop.
+  - `material.ts`: one MeshStandard patch, `aMat` (kind, param, tinted); the batching colour is DATA (rgb tint / domino
+    pips / 8, a = flash), three's vColor × batching colour undone in color_vertex; glow kind × tint sum (lamp out = 0).
+  - `falls.ts` (rod dynamics θ'' = 3g·2.5/2L sin θ, kinematic box rides it, stacks fan out, tips > 343 m/s → sonicBoom;
+    ball rolls), `dominoes.ts` (trigger at 18°, push 0.15 rad/s ≈ 2 s a tile, lean caps on the next, last crushes the
+    toy; low = every 2nd tile, trigger 42°), `cards.ts` (story-ordered ~20 s flutter), `spill.ts` (cup tip, lake
+    drain, wave / curtain / puddle = 3 ShaderMaterials from uniforms, noOriginShift, LOCAL each frame; pushes dynamic
+    bodies via a cuboid intersection; toys + crumbs ride the front and fall 1 km), `collapse.ts` (2 legs → tilt on the
+    other two → edge slam → slide flat; rides captured poses; S02 `drop('tt.<key>')`, `undrop` on restore),
+    `ambient.ts` RoomLife (clock pendulum 60 s / hands = game clock / ticks / hourly strikes, teapot steam, lamp glow
+    via props `addLampSource` + additive floor light pools), `sound.ts` (one-shots + room bed / creaks / murmurs / fly).
+  - S02: every standing accepted table's placemat = `registerAirportSource` site `tt.<i>_<j>` kind 'branch' at the
+    top (main thread only). `tabletop go [jet]` = prepare + `airports.flyAt`.
+  - Commands `table [status|go air|top|floor|collapse|clock|teapot|tower|restore]` (aliases gianttable, room),
+    `tabletop go`, `dominoes`, `cards`, `cup` (alias coffee), **`tabletopple`** (T1 renamed it: `topple` is D03's alias;
+    D03's `topple chair|books|lamp|clock|toy|ball|teapot` forwards here). Places table.top / cup / dominoes / cards /
+    clock|teapot|tower; target words; god items Chaos → Giant's table; Codex B21; fragment B21.md; events table.fall /
+    dominoes / cards / spill / collapse.
+  - Unverified in a browser (user rule, no smoke run): every shader (furniture patch incl. domino pips / card faces,
+    wave, curtain, puddle, lamp pools), the LOD / squash at 30–40 km, the BatchedMesh colour data path, S02 on the
+    table top (a plane parked on the placemat), the scan's first-arrival cost.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -832,12 +868,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `glowDir` for a moving light). Agent words + the God-menu sky choice are lowercased: camelCase ids resolve through
   the T4 hook `presetId()` in T3's src/features/biomesky/index.ts.
 
+- Command names: aliases are often registered through variables (D03 collapse owns `topple`): before naming a command
+  run `registry` / grep the alias arrays, a duplicate is a boot error (T1 renamed B21's `topple` → `tabletopple`).
+- A D01 callback (onHit / onPartDestroyed / onDestroyed) must not unregister handles or start things that do: queue
+  and handle it in your update (B21 system.pending, B19 toFall).
+
 ## Decisions
 - Lead rule (2026-12-16): build, don't test — typecheck is the gate, ≤ 1 smoke per task, land with `--no-smoke`.
 - Event names `strike` / `strikeWarning` (spec names, not namespaced). Superbolt chance 1/30 (B25 passes its own).
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- B21 follow-ups: R01 roads around the legs / floor groups (ASKED T5: roomSetsInRect obstacles); W05's table
+  candidates (stele / invertedPyramid in T3's BIOME_LANDMARKS) still place there (our clock / teapot / tower are
+  our own lattice); the spec's `terrain/models/builders/{table,…}.ts` were not needed (the live kit draws all);
+  `scripts/scenarios/b21.mjs` skipped (user rule); low quality keeps 40 cards (spec: 20); real pooled fx lights for
+  lamps not used (glow sprites + floor pools instead); the cup's collider stays upright after a spill; a toy mid-air
+  when its table collapses freezes there.
 
 - E05: when B04 lands (alpine def, `biome-alpine/avalanche.ts`, cable cars): its cable-car cables could snap on a
   `slide` event (B04 hook, optional); TRY IT could teleport to its pass road. F11 should replace the re-triggered

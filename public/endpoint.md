@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 744 · 2026-12-17
+Endpoint version: 745 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1464,7 +1464,8 @@ You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoe
 - **Room life:** grandfather clocks swing a 900 m pendulum (60 s period: a deep tick at each end) and their hands show
   the game time; **on the hour they strike the hours** (bells heard 20 km away). Teapots steam from the spout. At night
   the 2 km floor lamps glow (shade + a glow sprite) and pour **a warm pool of light on the floor** around their feet.
-  `table clock|teapot|tower [car]` flies (drives) to the nearest one.
+  `table clock|teapot|tower [car]` flies (drives) to the nearest one. Sound: a low room tone, floorboard creaks,
+  muffled giant voices through the floor now and then, and every few minutes a giant fly buzzes past.
 - **Commands:** `table [status | go … | collapse | clock|teapot|tower | restore]` (aliases `gianttable`, `room`),
   `tabletop go [type]`, `dominoes` (alias `dominos`), `cards` (aliases `houseofcards`, `cardhouse`), `cup` (alias
   `coffee`), `tabletopple`. `table restore` (or a world restore) stands everything again. Target words for
@@ -9948,6 +9949,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v745 · 2026-12-17:** The giant's room now sounds like one: a low room tone, floorboard creaks, muffled giant voices through the floor and now and then a giant fly buzzing past. Arriving in the biome no longer generates every room set in one frame.
 
 - **v744 · 2026-12-17:** P08: jets now fight each other on their own: Red (Vipers + Hammerheads) vs Blue (Wraiths + Vipers) with gun passes, heat-seekers, flares, stray missiles that find airliners and burning last-stand rams. Tab → Chaos → Dogfights → Dogfight here (2v2–6v6), the 🎬 DOGFIGHT CAM chip films the best chase (V = next pair); shoot one side to join the other (or tap Join RED / BLUE). Command: dogfight here size 4; dogfight cam on.
 
