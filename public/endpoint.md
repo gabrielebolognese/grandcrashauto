@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 927 · 2026-12-17
+Endpoint version: 928 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12258,6 +12258,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v928 · 2026-12-17:** 'knot go nearest' now finds stacks within 12 km and gives up cleanly if the knot never streams in.
 
 - **v927 · 2026-12-17:** Stepped temple ruins crown the jungle hills: rocket them and blocks blow out of the faces until the upper tiers slump down the stairs; hit the golden shrine and four 60 t stone balls roll down and flatten the jungle; any 20 m+ blast bursts the canopy into 200 parrots and a ring of falling giants. Try: temple go, temple blast, idol, canopy.
 

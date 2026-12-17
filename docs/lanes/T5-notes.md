@@ -936,6 +936,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `parking-vertigo-roof|street|lift`, `parking-nearest`, targets vertigo / car park, god World → Vertigo + Destruction,
     Codex T5-N02, state `features.parking`, endpoint `features/T5-N02.md`.
 
+- **T5-N01 The Knot** (pure `src/highway/net/knot.ts`, feature `knots` in `src/features/knots/`, slot postVehicle order 6):
+  - `knotTopo(node)` (memo): lattice/junction/coast node with ≥ 3 highway edges (no mega / sky), dry land 450 m; degree
+    4 → 4 levels (hash < 0.7), 3 → 3 levels (< 0.5); `jCE` (Seaview) = hero, 5 levels. Ramps per ordered arm pair by
+    dot/cross of inbound vs outbound chord dirs: through (A pair stays at grade; hero adds 2-lane `express` L2),
+    right L1, left/uturn L3 (4-level: rights + through-B L1, lefts L2), hero `sweep` L4 copies of lefts/U-turns, one
+    `nowhere` per knot (hero: the arm pointing away from the city, so it aims at downtown). Exits / entries sorted by
+    level → cut k at `D + k·gap` from the node (D3/D4/D5 470/560/600, gap 120); exit k + entry k share cut k.
+  - `knotCutsOf(rt)` (WeakMap per route, PURE) = THE split stations: Highways.addToGraph → `addCutGraph` (pieces +
+    nodes `cut:<cut key>` in graphNodeByKey), Lanes.addHighway → `addCutRoute` (junctions `k<cut key>`, box 4),
+    chunkBuild `railAllowed` → `knotRailGap` (both sides ± 170 m). They apply even before / without the feature.
+  - `knotModelGen(topo, routeOf)` from the REAL arm routes: ramp start/end beside the carriageway (inner edge 1.2 m
+    over the outer shoulder, `lanePointAt`), splay 0.1 rad, cubic Bézier (k by turn angle, U-turn loops ≥ 420 m), DS 7 m,
+    eased-grade profile (6 %, L4 + nowhere 7.5 %), floor = attach height + 7, clearance grid (32 m cells, route samples
+    + laid ramps): conflicts → re-laid one level up (max 4, keeps the best). D03 points every 3 samples (one piece per
+    point, maxSeg 40), piers every 2nd point where nothing is below (`H()` natural ground), lamps every 6 samples.
+  - `KnotSystem`: 1 Hz scan of `hw.trafficRoutes()` ends → models within 7.4 km (ONE ctx.tasks job queue, 1.5 ms),
+    near < 3 km (+350): `knotGeoGen` ONE merged mesh per knot (deck material = vc + SODIUM marker colour emissive ×
+    uNight + `patchChainMaterial` W04 squash/haze, double-sided flat, no normals), per piece vertex ranges (parapet
+    sides separate) → `hideRange` + ONE shared stand-in InstancedMesh (unit box × D03 half extents, minus root pos);
+    D03 `chain` per ramp (hp 600, piers 900, group `knot:<key>`, riders); colliders via `ctx.colliders.addStatic` per 8
+    pieces (deck trimesh + slab cuboid + parapet cuboids (not in the gore) bound per piece, pier cuboids from D03 boxes);
+    R04 `net.addKnotRoad` (Road.knot, dens 1.5, one-way) + closures over down pieces; nav `hw.syncKnotEdges` (one-way
+    'ramp' edges with `RoadEdge.knot`, owned by the start arm's route key for compaction, re-added at 1 Hz).
+  - Cascade: onFall → `cascadeFrom` (deck pieces of other ramps 3–22 m below within reach, > 25 MJ) → `pend` breaks
+    after a seeded 0.6–1.4 s; stage beat per new level (F02 ring, shake, toast, bigMoment, first drop slow-mo ≤ 400 m).
+    Parapet punch: `impact` with tag data {parapet, ramp, piece, side} at > 22 m/s → collider off + wall hidden (±1
+    piece) + car velocity restored ×0.82. Barricade (cones + ROAD CLOSED) bursts when driven through; 🚧 RAMP context
+    button = launch assist near the lip. Far silhouettes merged into ONE mesh (rebuilt on set change).
+  - Commands `knot [list|go seaview|ramp|nearest|collapse [level n]|cascade|rush|rebuild]`, places `knot-seaview`,
+    `knot-ramp`, `knot-<key>`, god World → Roads, target `knot`, Codex T5-N01, state `features.knots`, endpoint
+    `features/T5-N01.md`. TrafficSim hooks: knot ramps weight 2, off a ramp → outer lane; refresh × `r.dens`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -1241,3 +1273,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (lane gaps), `TrafficPhysics.shape()` × scale (every acquire: pooled shape is per car), `resize(i)` /
   `bodyOfCar(i)`, render multiplies the rotation basis by scale (near / far / glow / beams). Frozen wrecks lose the
   body → the ray lets go (scale kept: it comes back sized). Untested in a browser (user rule).
+- T5-N01 left (untested in a browser: user rule): tune ramp splay / Bézier k / levels by eye at Seaview (the clearance
+  check only bumps levels, it never re-plans a crossing in plan); ramps attach at grade beside the shoulder (a cut slope
+  there buries the start); no R05 stunts API to register the Ramp to Nowhere as a kicker (own assist instead); falling
+  pier stand-ins use D03's fat pier box; knots beyond 7.4 km (routeRadius) have no silhouette; the airport-pad check
+  for knot footprints is skipped (airports keep 320 m off node lines); lamps are geometry (no pooled real lights).

@@ -1086,6 +1086,11 @@ export class KnotSystem implements FeatureSystem {
   }
 
   // ───────────────────────────── commands API ─────────────────────────────
+  /** `knot go …` far away: put the car on the knot once it has streamed in (gives up after 45 s). */
+  armGo(key: string, what: 'ramp' | 'seaview' | 'deck'): void {
+    this.pendingGo = { key, what, until: this.clock + 45 };
+  }
+
   /** Nearest knot (built or known) to the focus; hero = Seaview. */
   pick(which: string): KnotRt | null {
     if (which === 'seaview' || which === 'hero' || which === 'ramp') {

@@ -62,7 +62,7 @@ function goFar(ctx: GameContext, key: string, what: 'ramp' | 'seaview' | 'deck')
   const t = knotTopo(key);
   const tp = ctx.features.teleport;
   if (!t || !tp || !sys) return 'error: no knot there';
-  sys.pendingGo = { key, what, until: performance.now() / 1000 + 1e9 };
+  sys.armGo(key, what);
   const r = tp.go({ id: `knot-${key}`, name: t.name, icon: '🏗️', ax: t.x, az: t.z }, { alt: 'ground' });
   return r.startsWith('error') ? r : `🏗️ to ${t.name} · it streams in, then you are put on ${what === 'ramp' ? 'the Ramp to Nowhere' : 'its top deck'}`;
 }
@@ -92,7 +92,7 @@ function cmdKnot(args: string[], _raw: string, ctx: GameContext): string {
       if (k?.nearReady) return s.go(k, 'deck');
       if (k) return goFar(ctx, k.key, 'deck');
       const f = ctx.engine.camera.position, o = ctx.origin.offset;
-      const keys = knotKeysNear(f.x + o.x, f.z + o.z, 20000, CONFIG.highway.cell, CONFIG.highway.rowZ0);
+      const keys = knotKeysNear(f.x + o.x, f.z + o.z, 12000, CONFIG.highway.cell, CONFIG.highway.rowZ0);
       let best = '', bd = Infinity;
       for (const kk of keys) {
         const t = knotTopo(kk)!;
@@ -102,7 +102,7 @@ function cmdKnot(args: string[], _raw: string, ctx: GameContext): string {
           best = kk;
         }
       }
-      return best ? goFar(ctx, best, 'deck') : 'error: no knot within 20 km';
+      return best ? goFar(ctx, best, 'deck') : 'error: no knot within 12 km';
     }
     const k = s.knots.get('jCE');
     if (k?.nearReady) return s.go(k, 'deck');
