@@ -43,6 +43,7 @@ const _e = new THREE.Euler();
 const _tp = { x: 0, y: 0, z: 0 };
 const _tp2 = { x: 0, y: 0, z: 0 };
 const _pr = { s: 0, lat: 0 };
+const _farSel: LineRT[] = [];
 const _leg: [number, number] = [0, 0];
 
 declare module '../../core/events' {
@@ -75,7 +76,14 @@ export class HyperloopSystem implements FeatureSystem {
   readonly name = NAME;
   readonly lines = new Map<string, LineRT>();
   private lineIdx = new Map<LineRT, number>();
-  private cells = new Map<string, 0 | 1>();
+  /** Lattice cells: a token per queued cell (`done` once its lines are in); a forgotten cell's job aborts. */
+  private cells = new Map<string, { done: boolean }>();
+  private lineSeq = 0;
+  /** Bumped when the line set changes (far ribbon rebuild). */
+  private linesVer = 0;
+  private farVer = -1;
+  private farCx = NaN;
+  private farCz = NaN;
   private scanT = 0;
   private homeQueued = false;
   // render
@@ -93,7 +101,6 @@ export class HyperloopSystem implements FeatureSystem {
   private tubeState: THREE.InstancedBufferAttribute | null = null;
   private tubeCap = 1600;
   private far: THREE.Mesh | null = null;
-  private farLines = -1;
   readonly cabin: THREE.Mesh;
   private ax0 = 0;
   private az0 = 0;
@@ -106,6 +113,7 @@ export class HyperloopSystem implements FeatureSystem {
   // near physics + D01
   private regs = new Map<number, Reg>();
   private regT = 0;
+  private seen = new Set<number>();
   private pendingBreaks: { rt: LineRT; k: number; cause: string }[] = [];
   private pendingPylons: { rt: LineRT; k: number }[] = [];
   // pods
@@ -273,6 +281,7 @@ export class HyperloopSystem implements FeatureSystem {
     this.ctx.tasks.enqueue(
       NAME,
       () => {
+        if (this.ctx.streaming?.quiet) return false;
         const t0 = performance.now();
         if (!line) {
           line = homeLine(CONFIG.game.seed);
@@ -298,7 +307,23 @@ export class HyperloopSystem implements FeatureSystem {
     rt.ready = true;
     seedPods(rt);
     this.lines.set(L.id, rt);
-    this.lineIdx.set(rt, this.lineIdx.size + 1);
+    this.lineIdx.set(rt, ++this.lineSeq);
+    this.linesVer++;
+    this.dirty = true;
+  }
+
+  /** A line far away leaves memory (its cell re-surveys it, same id, when the camera comes back). */
+  private dropLine(rt: LineRT): void {
+    for (const [key, r] of this.regs) {
+      if (r.rt !== rt) continue;
+      this.dropReg(r);
+      this.regs.delete(key);
+    }
+    for (const p of rt.pods) this.dropBody(p);
+    this.winLo.delete(rt);
+    this.lineIdx.delete(rt);
+    this.lines.delete(rt.L.id);
+    this.linesVer++;
     this.dirty = true;
   }
 
@@ -310,13 +335,14 @@ export class HyperloopSystem implements FeatureSystem {
       for (let J = Math.floor((cz - r) / C); J <= Math.floor((cz + r) / C); J++) {
         const key = `${I}_${J}`;
         if (this.cells.has(key)) continue;
-        this.cells.set(key, 0);
-        this.queueCell(I, J, key);
+        const tok = { done: false };
+        this.cells.set(key, tok);
+        this.queueCell(I, J, key, tok);
       }
     }
   }
 
-  private queueCell(I: number, J: number, key: string): void {
+  private queueCell(I: number, J: number, key: string, tok: { done: boolean }): void {
     const seed = CONFIG.game.seed;
     let job = cellLinesJob(I, J, seed);
     let lines: LoopLine[] | null = null;
@@ -328,6 +354,9 @@ export class HyperloopSystem implements FeatureSystem {
     let pending: number[] | null = null;
     let waitT0 = 0;
     this.ctx.tasks.enqueue(NAME, () => {
+      // forgotten (the camera left: unloadFar) → abort; an arrival streams (ASK-T1-mxr54ygk) → wait
+      if (this.cells.get(key) !== tok) return true;
+      if (this.ctx.streaming?.quiet) return false;
       const t0 = performance.now();
       if (pending) {
         if (!this.cellsReady(pending, t0 - waitT0 > 8000)) return false;
@@ -353,7 +382,7 @@ export class HyperloopSystem implements FeatureSystem {
           continue;
         }
         if (li >= lines.length) {
-          this.cells.set(key, 1);
+          tok.done = true;
           return true;
         }
         if (!prof) prof = profileJob(lines[li]);
@@ -400,12 +429,16 @@ export class HyperloopSystem implements FeatureSystem {
     const cam = ctx.engine.camera.position;
     const cx = cam.x + off.x, cz = cam.z + off.z;
     if ((this.scanT -= ctx.engine.realDt) <= 0) {
-      this.scanT = 2;
-      try {
-        this.scan(cx, cz);
-        this.unloadFar(cx, cz);
-      } catch (err) {
-        reportError('[hyperloop] scan failed', err);
+      // ASK-T1-mxr54ygk: never on the frames of an arrival (streaming.quiet): the survey waits until it settled
+      if (ctx.streaming?.quiet) this.scanT = 0.5;
+      else {
+        this.scanT = 2;
+        try {
+          this.unloadFar(cx, cz);
+          this.scan(cx, cz);
+        } catch (err) {
+          reportError('[hyperloop] scan failed', err);
+        }
       }
     }
     if (this.warm.length && (this.warmT += ctx.engine.realDt) > 6) {
@@ -439,7 +472,7 @@ export class HyperloopSystem implements FeatureSystem {
     }
     this.place();
     this.drawPods(cx, cz);
-    this.syncFar();
+    this.syncFar(cx, cz);
   }
 
   /** Anchored meshes follow the origin (their matrices are relative to the anchor). */
@@ -450,15 +483,35 @@ export class HyperloopSystem implements FeatureSystem {
     if (this.far) this.far.position.set(-off.x, 0, -off.z);
   }
 
-  /** Lines far away (> 25 km) heal: broken sections rebuild "on unload", wrecked pods go back to the stations. */
+  /**
+   * Lines far away (> 25 km) heal: broken sections rebuild "on unload", wrecked pods go back to the stations.
+   * ASK-T1-mxr54ygk: lines > dropR away leave memory (every frame walked every line ever surveyed, and the far
+   * ribbon was rebuilt from all of them: a growing hitch per teleport); cells > forgetR away are forgotten (a queued
+   * job aborts) so they are surveyed again, same ids, on the way back.
+   */
   private unloadFar(cx: number, cz: number): void {
+    const drop2 = LOOP.dropR * LOOP.dropR;
+    const homeId = homeLine(CONFIG.game.seed).id;
     for (const rt of this.lines.values()) {
-      if (!rt.damaged && !rt.pods.some((p) => p.free)) continue;
       project(rt.L, cx, cz, _pr);
       const s = Math.max(0, Math.min(rt.L.len, _pr.s));
       const ex = rt.L.ax + rt.L.dx * s - cx, ez = rt.L.az + rt.L.dz * s - cz;
-      if (ex * ex + ez * ez < 25000 * 25000) continue;
+      const d2 = ex * ex + ez * ez;
+      if (d2 < 25000 * 25000) continue;
+      const ridden = this.riding !== null && this.riding.line === rt;
+      if (d2 > drop2 && rt.L.id !== homeId && !ridden) {
+        this.dropLine(rt);
+        continue;
+      }
+      if (!rt.damaged && !rt.pods.some((p) => p.free)) continue;
       this.repairLine(rt);
+    }
+    const C = LOOP.cell, F = LOOP.forgetR;
+    for (const key of this.cells.keys()) {
+      const u = key.indexOf('_');
+      const I = +key.slice(0, u), J = +key.slice(u + 1);
+      const ex = Math.max(I * C - cx, 0, cx - (I + 1) * C), ez = Math.max(J * C - cz, 0, cz - (J + 1) * C);
+      if (ex * ex + ez * ez > F * F) this.cells.delete(key);
     }
   }
 
@@ -633,39 +686,32 @@ export class HyperloopSystem implements FeatureSystem {
     return trackDir(p.line.L, p.s, p.d, out).multiplyScalar(p.v);
   }
 
-  /** The far ribbon: every ready line, one mesh (rebuilt when the line set changes), ABSOLUTE positions. */
-  private syncFar(): void {
+  /**
+   * The far ribbon: the ready lines within farR, one mesh (rebuilt when the line set changes or the camera moved
+   * farMove; never while an arrival streams), ABSOLUTE positions, typed arrays sized up front.
+   */
+  private syncFar(cx: number, cz: number): void {
     const mat = farLineMaterial();
     mat.uniforms.uNear.value = this.nearR() - 250;
-    let ready = 0;
-    for (const rt of this.lines.values()) if (rt.ready) ready++;
-    if (ready === this.farLines) return;
-    this.farLines = ready;
-    const pos: number[] = [];
-    const offs: number[] = [];
-    const idx: number[] = [];
+    const mx = cx - this.farCx, mz = cz - this.farCz;
+    if (this.linesVer === this.farVer && mx * mx + mz * mz < LOOP.farMove * LOOP.farMove) return;
+    if (this.far && this.ctx.streaming?.quiet) return;
+    this.farVer = this.linesVer;
+    this.farCx = cx;
+    this.farCz = cz;
+    const FR = LOOP.farR, step = 4;
+    // pass 1: count the open 4-section spans of the lines in range
+    let quads = 0;
+    _farSel.length = 0;
     for (const rt of this.lines.values()) {
       const L = rt.L;
       if (!rt.ready || !L.y || !L.tunnel) continue;
-      const step = 4;
+      project(L, cx, cz, _pr);
+      if (Math.abs(_pr.lat) > FR || _pr.s < -FR || _pr.s > L.len + FR) continue;
+      _farSel.push(rt);
+      const T = L.tunnel;
       for (let k = 0; k + step <= L.n; k += step) {
-        let open = false;
-        for (let j = k; j < k + step; j++) if (!L.tunnel[j]) open = true;
-        if (!open) continue;
-        const s0 = k * L.secLen, s1 = (k + step) * L.secLen;
-        const base = pos.length / 3;
-        // two crossed ribbons (vertical + horizontal), widened with distance in the shader
-        const lx = L.dz, lz = -L.dx;
-        for (const [ox, oy, oz] of [[0, 1, 0], [lx, 0, lz]]) {
-          const b0 = pos.length / 3;
-          for (const s of [s0, s1]) {
-            const x = L.ax + L.dx * s, z = L.az + L.dz * s, y = lineY(L, s);
-            pos.push(x, y, z, x, y, z);
-            offs.push(ox, oy, oz, -ox, -oy, -oz);
-          }
-          idx.push(b0, b0 + 1, b0 + 3, b0, b0 + 3, b0 + 2);
-        }
-        void base;
+        if (!T[k] || !T[k + 1] || !T[k + 2] || !T[k + 3]) quads += 2;
       }
     }
     if (this.far) {
@@ -673,16 +719,58 @@ export class HyperloopSystem implements FeatureSystem {
       this.far.geometry.dispose();
       this.far = null;
     }
-    if (!pos.length) return;
+    if (!quads) {
+      _farSel.length = 0;
+      return;
+    }
+    const pos = new Float32Array(quads * 12);
+    const offs = new Float32Array(quads * 12);
+    const idx = new Uint32Array(quads * 6);
+    let v = 0, ii = 0;
+    for (const rt of _farSel) {
+      const L = rt.L, T = L.tunnel!;
+      const lx = L.dz, lz = -L.dx;
+      for (let k = 0; k + step <= L.n; k += step) {
+        if (T[k] && T[k + 1] && T[k + 2] && T[k + 3]) continue;
+        const s0 = k * L.secLen, s1 = (k + step) * L.secLen;
+        // two crossed ribbons (vertical + horizontal), widened with distance in the shader
+        for (let r = 0; r < 2; r++) {
+          const ox = r ? lx : 0, oy = r ? 0 : 1, oz = r ? lz : 0;
+          const b0 = v;
+          for (let e = 0; e < 2; e++) {
+            const s = e ? s1 : s0;
+            const x = L.ax + L.dx * s, z = L.az + L.dz * s, y = lineY(L, s);
+            for (let sg = 1; sg >= -1; sg -= 2) {
+              const o = v * 3;
+              pos[o] = x;
+              pos[o + 1] = y;
+              pos[o + 2] = z;
+              offs[o] = ox * sg;
+              offs[o + 1] = oy * sg;
+              offs[o + 2] = oz * sg;
+              v++;
+            }
+          }
+          idx[ii++] = b0;
+          idx[ii++] = b0 + 1;
+          idx[ii++] = b0 + 3;
+          idx[ii++] = b0;
+          idx[ii++] = b0 + 3;
+          idx[ii++] = b0 + 2;
+        }
+      }
+    }
+    _farSel.length = 0;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('aOff', new THREE.Float32BufferAttribute(offs, 3));
-    g.setIndex(idx);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aOff', new THREE.BufferAttribute(offs, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
     const m = new THREE.Mesh(g, mat);
     m.name = 'hyperloop-far';
     m.userData.owner = NAME;
     m.userData.noOriginShift = true;
     m.frustumCulled = false;
+    m.visible = !this.hidden;
     this.ctx.engine.scene.add(m);
     this.far = m;
     this.place();
@@ -697,8 +785,12 @@ export class HyperloopSystem implements FeatureSystem {
   private syncRegs(cx: number, cz: number): void {
     const ctx = this.ctx;
     const dmg = ctx.damage;
-    const seen = new Set<number>();
+    const seen = this.seen;
+    seen.clear();
     const RR = LOOP.regR, CR = LOOP.colR;
+    // ASK-T1-mxr54ygk: an arrival next to a line registered every handle within regR in one frame: a budget per
+    // tick (handles + collider sets), the rest follow on the next ticks (0.1 s apart while capped)
+    let budget = Math.max(1, LOOP.regBudget);
     for (const rt of this.lines.values()) {
       const L = rt.L;
       if (!rt.ready || !L.y || !L.g || !L.tunnel) continue;
@@ -713,16 +805,23 @@ export class HyperloopSystem implements FeatureSystem {
           const key = this.key(rt, k, false);
           seen.add(key);
           let r = this.regs.get(key);
-          if (!r) {
+          if (!r && budget > 0) {
+            budget--;
             r = { rt, k, pylon: false, h: null, cols: [] };
             this.regs.set(key, r);
             if (dmg) r.h = this.regSection(rt, k);
           }
-          const sm = (k + 0.5) * L.secLen;
-          const ex = L.ax + L.dx * sm - cx, ez = L.az + L.dz * sm - cz;
-          const wantCol = ex * ex + ez * ez < CR * CR;
-          if (wantCol && !r.cols.length) this.buildCols(r);
-          else if (!wantCol && r.cols.length) this.dropCols(r);
+          if (r) {
+            const sm = (k + 0.5) * L.secLen;
+            const ex = L.ax + L.dx * sm - cx, ez = L.az + L.dz * sm - cz;
+            const wantCol = ex * ex + ez * ez < CR * CR;
+            if (wantCol && !r.cols.length) {
+              if (budget > 0) {
+                budget--;
+                this.buildCols(r);
+              }
+            } else if (!wantCol && r.cols.length) this.dropCols(r);
+          }
         }
         // pylon k
         if (!rt.pyl[k]) {
@@ -732,16 +831,23 @@ export class HyperloopSystem implements FeatureSystem {
             const key = this.key(rt, k, true);
             seen.add(key);
             let r = this.regs.get(key);
-            if (!r) {
+            if (!r && budget > 0) {
+              budget--;
               r = { rt, k, pylon: true, h: null, cols: [] };
               this.regs.set(key, r);
               if (dmg) r.h = this.regPylon(rt, k, h);
             }
-            const s = k * L.secLen;
-            const ex = L.ax + L.dx * s - cx, ez = L.az + L.dz * s - cz;
-            const wantCol = ex * ex + ez * ez < CR * CR;
-            if (wantCol && !r.cols.length) this.buildCols(r);
-            else if (!wantCol && r.cols.length) this.dropCols(r);
+            if (r) {
+              const s = k * L.secLen;
+              const ex = L.ax + L.dx * s - cx, ez = L.az + L.dz * s - cz;
+              const wantCol = ex * ex + ez * ez < CR * CR;
+              if (wantCol && !r.cols.length) {
+                if (budget > 0) {
+                  budget--;
+                  this.buildCols(r);
+                }
+              } else if (!wantCol && r.cols.length) this.dropCols(r);
+            }
           }
         }
       }
@@ -751,6 +857,7 @@ export class HyperloopSystem implements FeatureSystem {
       this.dropReg(r);
       this.regs.delete(key);
     }
+    if (budget <= 0) this.regT = 0.1;
   }
 
   private regSection(rt: LineRT, k: number): DestructibleHandle | null {

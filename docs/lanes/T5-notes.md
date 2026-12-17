@@ -594,6 +594,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Hyperloop `profileJob` samples NATURAL ground (`PAD_STATE.off`): a 60 km line no longer places every airport cell
     along it.
 
+- **Teleport hitches (ASK-T1-mxr54ygk, Z09-h)**:
+  - Hyperloop lines NEVER unloaded before: every frame walked every line ever surveyed (pods posed per frame) and
+    `syncFar` rebuilt the far ribbon from ALL of them (JS number[] pushes) after each new line → a hitch that grew with
+    every teleport. Now: `unloadFar` drops lines > `LOOP.dropR` (60 km; never home / the ridden one) and forgets
+    lattice cells > `forgetR` (25 km; their queued job aborts through a per-cell token, re-surveyed on return, same
+    ids); `syncFar(cx, cz)` = lines within `farR` (45 km), rebuilt on `linesVer` change or camera moved `farMove`,
+    typed arrays sized in a count pass, never while `ctx.streaming.quiet` (keeps the old ribbon). The scan, the home
+    job and the cell jobs wait while `streaming.quiet`; `syncRegs` registers ≤ `regBudget` (48) new D01 handles /
+    collider sets per tick (0.1 s apart while capped); `profileJob` yields every 6 probes. `lineIdx` = a sequence
+    (never `size + 1`: lines are deleted now).
+  - Towns: `TownGround.material` (world ground shader, own instance, aMat) is warmed in TownSystem.init with
+    `townGroundWarmGeo()` (position / normal / colour / aMat): it compiled 1.7 s on the first town arrival.
+
 - **S06 Stadiums & arenas** (`src/features/arenas/`, slot postVehicle, `ctx.features.arenas`): three S01 lattice
   types in gen.ts (`arena.stadium|track|derby`, pads = level 'road' corridor strips, R01 gates, guarantees). ArenaSystem
   = shared kit + warm-up, D01 hit dispatch, ragdoll budget, ONE engine voice (nearest `Arena.engine?`). Stadium.ts

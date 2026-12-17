@@ -185,14 +185,14 @@ function floorAt(ax: number, az: number): number {
   return h;
 }
 
-/** Fill the line's profile (sliced: yields every 24 ground samples). */
+/** Fill the line's profile (sliced: yields every 6 ground samples: a cold far probe costs up to ~0.5 ms). */
 export function* profileJob(line: LoopLine): Generator<void, void, void> {
   const n = line.n;
   const g = new Float32Array(n + 1);
   for (let k = 0; k <= n; k++) {
     const s = k * line.secLen;
     g[k] = floorAt(line.ax + line.dx * s, line.az + line.dz * s);
-    if (k % 24 === 23) yield;
+    if (k % 6 === 5) yield;
   }
   const C = LOOP.clearance;
   const W = 8;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 933 · 2026-12-17
+Endpoint version: 934 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12339,6 +12339,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v934 · 2026-12-17:** Hyperloop lines far away now unload and the line survey waits until a teleport arrival settles (no more growing hitch per hop); the town ground shader compiles at load instead of on your first town arrival. Try: teleport ring.4, then teleport hyperloop.
 
 - **v933 · 2026-12-17:** F17: wisps stream past as you approach a cloud, turbulence and windscreen droplets inside, a tunnel left behind; on overcast days a sea of clouds to skim (wake in the tops); storm cells lit by lightning; explosions punch holes. Try 'clouds deck on' then fly at ~1,300 m, or 'clouds cell here' (Tab → Time & Weather → Clouds).
 

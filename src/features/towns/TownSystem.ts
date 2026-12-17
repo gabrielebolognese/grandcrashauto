@@ -18,7 +18,7 @@ import type { LotSpec } from '../citydamage/types';
 import type { DamageHit, DebrisSpawn, DestructibleHandle } from '../damage/types';
 import { TOWNS } from './config';
 import { layoutTown, rememberTown, townCellJob, type TownLayout, type TownSite } from './gen';
-import { TownFlood, TownGround, TownKit, TownLabels } from './render';
+import { TownFlood, TownGround, TownKit, TownLabels, townGroundWarmGeo } from './render';
 import { TownTower } from './Tower';
 import { TownCars } from './Cars';
 import { TownVoxels, type PopBox, type PopHit } from './Voxels';
@@ -144,6 +144,8 @@ export class TownSystem implements FeatureSystem {
       { material: this.pool.facade, instanced: 'color', shadow: true, geometry: this.pool.boxMesh.geometry },
       { material: this.pool.roofMat, instanced: 'color', shadow: true, geometry: this.pool.roofMesh.geometry },
     ];
+    // ASK-T1-mxr54ygk: the merged town ground (world ground shader + aMat) compiled 1.7 s on a first town arrival
+    warm.push({ material: this.ground.material, geometry: townGroundWarmGeo() });
     if (this.labels.material && this.labels.mesh) warm.push({ material: this.labels.material, instanced: 'color', geometry: this.labels.mesh.geometry });
     if (this.flood.material && this.flood.mesh) warm.push({ material: this.flood.material, instanced: true, geometry: this.flood.mesh.geometry });
     if (this.voxels.material && this.voxels.mesh) warm.push({ material: this.voxels.material, instanced: 'color', shadow: true, geometry: this.voxels.mesh.geometry });

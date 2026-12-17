@@ -569,6 +569,19 @@ function hashKey(s: string): number {
 }
 
 // ─────────────────────────────── ground ───────────────────────────────
+/** The town ground's attribute set (position, normal, RGB colour, aMat) for warmMaterials: one tiny stand-in. */
+let groundWarmGeo: THREE.BufferGeometry | null = null;
+export function townGroundWarmGeo(): THREE.BufferGeometry {
+  if (groundWarmGeo) return groundWarmGeo;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
+  g.setAttribute('aMat', new THREE.BufferAttribute(new Float32Array(3), 1));
+  groundWarmGeo = g;
+  return g;
+}
+
 export class TownGround {
   readonly root = new THREE.Group();
   mesh: THREE.Mesh | null = null;

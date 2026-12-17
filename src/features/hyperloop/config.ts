@@ -21,6 +21,14 @@ export const LOOP = defineFeatureConfig('hyperloop', {
   /** D01 handles within regR, colliders within colR (m). */
   regR: 1200,
   colR: 300,
+  /** Far ribbon: lines within farR of the camera, rebuilt after it moved farMove (m). */
+  farR: 45000,
+  farMove: 8000,
+  /** Lines farther than dropR leave memory; lattice cells farther than forgetR are surveyed again on return (m). */
+  dropR: 60000,
+  forgetR: 25000,
+  /** New D01 handles / collider sets per sync tick (arrival next to a line: spread over a few ticks). */
+  regBudget: 48,
   /** Rebuild the near window after the camera moved this far (m). */
   rebuildMove: 160,
   /** Hit points (D01). */
