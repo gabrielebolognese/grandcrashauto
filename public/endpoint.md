@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1040 · 2026-12-17
+Endpoint version: 1041 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13678,6 +13678,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1041 · 2026-12-17:** Severed tower tops now creep down their cut when an earthquake shakes them; 'sever at nearest' cuts only that one building. Try: sever at nearest tilt 10, then a quake from the god menu.
 
 - **v1040 · 2026-12-17:** Ground teleports no longer freeze for up to a second behind the warp: the arrival's height now comes from its terrain collider built in a worker (wait capped by teleport.warmWaitMs). Try: teleport to any far place, e.g. 'teleport ring.3 alt ground'.
 

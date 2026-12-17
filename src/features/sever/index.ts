@@ -160,7 +160,11 @@ function command(args: string[]): string {
       _plane.nx = Math.sin(t) * dx;
       _plane.ny = Math.cos(t);
       _plane.nz = Math.sin(t) * dz;
-      const n = s.cut(_plane, { region: { ax: cx - dz * R, ay: base + hRel, az: cz + dx * R, bx: cx + dz * R, by: base + hRel, bz: cz - dx * R, reach: 4 }, source: 'command' });
+      // a found building: only that one (a point region at its centre); else a line across the view
+      const region = lot
+        ? { ax: cx, ay: base + hRel, az: cz, bx: cx, by: base + hRel, bz: cz, reach: 0.5 }
+        : { ax: cx - dz * R, ay: base + hRel, az: cz + dx * R, bx: cx + dz * R, by: base + hRel, bz: cz - dx * R, reach: 4 };
+      const n = s.cut(_plane, { region, source: 'command' });
       return n > 0 ? `cut${lot ? ` a ${Math.round(top)} m building` : ''} at ${Math.round(hRel)} m, tilt ${Math.round(tilt)}°: ${n} piece(s), the top holds a beat then slides` : `nothing to cut there (${lot ? 'the cut missed' : 'no building within 400 m'})`;
     }
   }

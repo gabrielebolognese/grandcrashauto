@@ -44,6 +44,9 @@ export class SeverSystem implements FeatureSystem, ISever, PieceHost {
   private lines: LineFx[] = [];
   private offs: (() => void)[] = [];
   private checkT = 0;
+  /** `?sever=<gca commands>` deep link (run once 1.5 s into driving). */
+  private bootCmd: string | null = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('sever') : null;
+  private bootT = 1.5;
   private slowT = 0;
   private ready = false;
   readonly stats: SeverStats = { pieces: 0, sliding: 0, cuts: 0, severed: 0, lastMass: 0, saw: null };
@@ -269,7 +272,7 @@ export class SeverSystem implements FeatureSystem, ISever, PieceHost {
     try {
       ctx.damage?.apply({
         position: at, radius: size * 0.75 + 6, impulse: Math.min(400, 20 + dv * Math.sqrt(Math.max(1, massT)) * 0.4), kind: 'crush',
-        source: 'sever.fall', sourceRef: p, legacyEvent: big,
+        source: 'sever.fall', sourceRef: p,
       });
     } catch (err) {
       reportError('[sever] landing crush failed', err);
@@ -453,6 +456,18 @@ export class SeverSystem implements FeatureSystem, ISever, PieceHost {
     }
     this.stepLines(dt);
     const realDt = this.ctx.engine.realDt;
+    if (this.bootCmd && this.ctx.game.state === 'driving') {
+      this.bootT -= realDt;
+      if (this.bootT <= 0) {
+        const c = this.bootCmd;
+        this.bootCmd = null;
+        try {
+          console.info('[sever] boot command:', c, '→', this.ctx.commands.run(c));
+        } catch (err) {
+          reportError('[sever] boot command failed', err);
+        }
+      }
+    }
     if (this.slowT > 0) {
       this.slowT -= realDt;
       if (this.slowT <= 0) this.ctx.game.holdTimeScale('sever', null);

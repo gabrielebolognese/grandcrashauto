@@ -393,6 +393,22 @@ export class SeveredLot {
     const b = this.body;
     if (!b || this.state === ST_GONE) return;
     const inp = hit.input;
+    if (inp.kind === 'shake') {
+      // quakes / sonic booms: a resting top may start to creep down its cut (the way the slope falls)
+      if (this.creepT <= 0 && Math.random() < Math.min(1, SEVER.creepChance * 6)) {
+        const hl = Math.sqrt(this.n0.x * this.n0.x + this.n0.z * this.n0.z);
+        if (hl > 0.02) this.creepDir.set(this.n0.x / hl, 0, this.n0.z / hl);
+        else this.creepDir.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+        this.creepT = SEVER.creepS;
+        if (this.state === ST_HOLD) this.holdS = Math.min(this.holdS, this.t + 0.05);
+        try {
+          b.wakeUp();
+        } catch {
+          /* body */
+        }
+      }
+      return;
+    }
     const imp = Math.max(0, inp.impulse) * Math.max(0, hit.falloff);
     if (imp <= 0) return;
     const dv = Math.min(Math.max(0, SEVER.pushMax), imp * SEVER.pushK * (inp.kind === 'explosion' ? 1 : 0.5));

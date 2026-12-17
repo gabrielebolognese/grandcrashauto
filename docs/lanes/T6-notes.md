@@ -4,6 +4,41 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N07 Sever** (landed v1030 + follow-up) `src/features/sever/` (feature `sever`, slot postVehicle order 9,
+  `ctx.sever` / `ctx.features.sever` = SeverSystem (ISever in types.ts: cut / register / sweep / heal / stats), events
+  `sever.cut|slide|fall` (+ `collapse.fall` / `collapse.impact` kind 'sever' so Audio's D03 hook voices it), config
+  `CONFIG.features.sever`, command `sever …` (SEVER_DOC), `?sever=<gca cmds>` deep link, agent state `sever`, Codex
+  T6-N07, god items World ▸ Sever (skyline 40/80/120, nearest 20°/45°, heal) + Weapons ▸ Sever wire, X01 weapon
+  'sever', playable + spawnable `sever.saw` (mode `saw`)).
+  - `clip.ts` pure: box corners (section convention: centre x/z, base y, yaw x' = x c + z s), box × plane → upper /
+    lower point sets (corners + edge crossings) + the ordered cap polygon. Pooled arrays (result reused).
+  - Buildings (Sever.cutBuildings → `Piece.ts` SeveredLot): candidates via `cd.forEachSection` + `cd.lotOf`, capsule
+    test round the region segment; live (fracture) lots → `cd.collapse(slabAt(cut))` instead. A cut lot = D02
+    `takeLot` (hidden, collider off, handle killed silently: D01 restore / auto-restore brings it back → my pieces go
+    via `damage.restored` or the 1 s `lot.ruined` poll). Upper = ONE body (kinematic for holdS, then Dynamic) with a
+    convexHull per clipped section (≤ 48, density 260, cut faces friction 0.21 Min-combine → < 12° stays); stump = a
+    Fixed body with the lower hulls (G.WORLD). Rooftop tanks are drawn as solid boxes; gable roofs are NOT drawn (houses
+    lose their roof on a cut). D01 handles: the top (kind structure, hp ∞, onHit = push Δv + creep force; 'shake' hits
+    start a creep), the stump (building, hp 2500 + 90 h, onDestroyed → rubble + the top drops).
+  - Render (`render.ts`): `CutFacades` = ONE InstancedMesh (world facade shader + per-instance `aClip` discard plane in
+    the section frame + `aCutT` glow; shadow depth material with the same discard; noOriginShift, `shift()` moves the
+    LOCAL matrices) for every upper and stump section; `CapMesh` = ONE dynamic triangle-fan buffer for all cut faces
+    (hot mirror material, `aBirth`). Upper instances = anchor matrix × rest (T(−P0)·section). 2 draws total.
+  - Fall: postStep Δvy spike → onLand (D01 crush with sourceRef = piece, dust ring, debris, F02 shockwave via
+    `features.shockwave.spawn`, blastTrees, slow-mo ≥ bigFall, bigMoment); moving > 3 m/s → 'crush' sweep at 3 points
+    along the long axis every 0.1 s (neighbours get hit → D02 activates / collapses them). Shavings = DebrisPool slabs.
+  - `adapters.ts`: structures (D01 query → owner with breakSegment/segment → lowest crossed segment → `topple(dir,
+    {segment})`), fleet (`FleetSystem.damage2.split`), player (`PlayerVehicle.splitCar`: V05 mid-plane, not the cut
+    plane), trees (`terrain.hitTrees` thin box along the line), d01 (directed beam 4000 dp on anything else crossed).
+  - `Weapon.ts` (alt 'mark': ALT edge polled via `weapons.altHeld()`; guide box + plane disc), `Sweep.ts` (real-time
+    wire, lots queued by along-distance, ≤ 2 cuts/frame, holdS = remaining sweep game time + 0.9 → all tops go
+    together; strips every 25 m to the other adapters), `Saw.ts` (kinematic ABSOLUTE pose, far mast = ray from
+    sawReach back toward us at 3 heights; `segBox` wire vs lot OBB → Cutting entries, commit on exit with the swept
+    plane, min tilt `sawMinTilt` 14° toward the drive direction (decision: flat saw cuts never slid = no show); camera in
+    uiUpdate after the rig, C = rig mode change cycles 4 views), `sound.ts` (hiss / groan / creak / saw voice).
+  - NEVER SEEN LIVE (one smoke: see follow-ups). First look: `teleport downtown; sever at nearest height 40 tilt 30`
+    (discard plane side, cap winding/normal, glow line, hold → slide), `sever skyline 80`, `sever saw; sever wire 25;
+    sever saw gas 1` (far mast placement, wire through buildings).
 - **T6-N08 Mole** (landed v1005 + v1009) `src/features/mole/` (feature `mole`, slot postCamera order 7 (it writes the
   camera), mode `mole` (PlayerModes augmentation, generic block: moveY thrust, moveX steer, up/down pitch, boost
   overdrive), playable `mole` (Machines), spawnable `mole.portal` (launch pit, nose down), `ctx.mole` /
