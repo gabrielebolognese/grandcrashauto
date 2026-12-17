@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 964 · 2026-12-17
+Endpoint version: 965 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12700,6 +12700,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v965 · 2026-12-17:** The circus now draws as 3 meshes from more than 300 m away (lot, poles and cannon merged; rigging, bikes and gondolas dropped), and small parts no longer cast shadows: fewer draw calls at the city spawn. Fly toward the Big Top east of the city to see it swap to full detail.
 
 - **v964 · 2026-12-17:** Beside ~1 in 6 long highways a new viaduct is being built: ramp off the road, a deck that ends in mid-air (or a gap to jump), and the Launcher laying 900 t girders. Try 'works go start', then ⚡ UNZIP / 'works unzip' to outrun the collapse, 'works drop' / 'works topple' (Tab ▸ World ▸ Destruction).
 

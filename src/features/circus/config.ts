@@ -6,6 +6,12 @@ export const CIRCUS = defineFeatureConfig('circus', {
   /** Sites stream in within `streamIn` m of the focus, out beyond `streamOut`. */
   streamIn: 2500,
   streamOut: 3200,
+  /**
+   * Far LOD (ASK-T1, draw calls): beyond `far` m from the camera (back within far − hyst) a resting site draws as 3
+   * meshes (merged lot + poles + cannon, the canvas, the ferris wheel): no rigging, bikes, gondolas; the Globe hides
+   * inside the closed canvas; no shadows from the lot / cannon / wheel.
+   */
+  lod: { far: 300, hyst: 30 },
   /** Performers (C01 pool) and the band only within this distance (m). */
   actsNear: 420,
   /** Show loop length (s): band intro → stilts → juggler → trapeze → pyramid → wire → Globe → cannonball → bow. */

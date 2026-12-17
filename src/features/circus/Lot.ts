@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
@@ -188,6 +189,39 @@ export function buildLot(): THREE.BufferGeometry {
     g.box(0.2, 0.6, 0.2, Math.sin(a) * L.stakeR, 0.3, Math.cos(a) * L.stakeR, PAL.woodDark, a);
   }
   return g.toGeometry();
+}
+
+/**
+ * ASK-T1 (draw calls) · the far LOD: the lot + every pole at rest + the cannon (turret + barrel at its rest aim)
+ * merged into ONE vertex-coloured mesh (1 draw instead of 4, no shadow). Shared by every site; used while the site is
+ * far and nothing in it has moved (poles up, cannon whole and idle).
+ */
+export function buildLotFar(lot: THREE.BufferGeometry, turret: THREE.BufferGeometry, barrel: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new Geo();
+  const kh = L.topH + 1;
+  for (const [kx, kz] of L.kings) g.cyl(0.32, 0.32, kh, 8, kx, kh / 2, kz, PAL.red);
+  const sh = L.eaveH + 0.6;
+  for (let i = 0; i < L.sideN; i++) {
+    const a = (i / L.sideN) * Math.PI * 2;
+    g.cyl(0.14, 0.14, sh, 8, Math.sin(a) * L.tentR, sh / 2, Math.cos(a) * L.tentR, 0xf3dcb2);
+  }
+  const poles = g.toGeometry();
+  const c = L.cannon;
+  const mT = new THREE.Matrix4().compose(
+    new THREE.Vector3(c.x, c.pivotY, c.z),
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw),
+    new THREE.Vector3(1, 1, 1),
+  );
+  const mB = mT.clone().multiply(new THREE.Matrix4().makeRotationX(-38 * D)); // Cannon's rest elevation
+  const t = turret.clone().applyMatrix4(mT);
+  const b = barrel.clone().applyMatrix4(mB);
+  const merged = mergeGeometries([lot, poles, t, b]) ?? lot.clone();
+  poles.dispose();
+  t.dispose();
+  b.dispose();
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  return merged;
 }
 
 /** The safety net under the trapeze / wire (rigged for those acts only). */

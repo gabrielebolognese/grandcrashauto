@@ -76,7 +76,7 @@ export class Globe {
     this.lattice.name = 'circus.globe';
     this.bikes = new THREE.InstancedMesh(bikeGeo, bikeMat, NB);
     this.bikes.name = 'circus.bikes';
-    this.bikes.castShadow = true;
+    this.bikes.castShadow = false; // ASK-T1: small, inside the lattice
     this.bikes.boundingSphere = new THREE.Sphere(new THREE.Vector3(), this.R + 2); // T1 hook (HEALTH-923-b): fixed sphere (bikes ride inside the globe), culled
     this.group.add(this.lattice, this.bikes);
     this.group.name = 'circus.globeRoot';

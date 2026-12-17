@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { libMaterial, sharedMaterial } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
-import { buildBarrel, buildBike, buildGlobe, buildGondola, buildLot, buildSafetyNet, buildTurret, buildWheel } from './Lot';
+import { buildBarrel, buildBike, buildGlobe, buildGondola, buildLot, buildLotFar, buildSafetyNet, buildTurret, buildWheel } from './Lot';
 import { CIRCUS } from './config';
 import { makeCanvasMaterial } from './TentMaterial';
 
@@ -12,6 +12,8 @@ import { makeCanvasMaterial } from './TentMaterial';
  */
 export class CircusAssets {
   readonly lotGeo: THREE.BufferGeometry;
+  /** ASK-T1: lot + poles + cannon merged (the far LOD, one draw). */
+  readonly lotFarGeo: THREE.BufferGeometry;
   readonly safetyGeo: THREE.BufferGeometry;
   readonly poleGeo: THREE.BufferGeometry;
   readonly turretGeo: THREE.BufferGeometry;
@@ -39,6 +41,7 @@ export class CircusAssets {
     this.bikeGeo = buildBike();
     this.wheelGeo = buildWheel(CIRCUS.ferris.radius, CIRCUS.ferris.gondolas);
     this.gondolaGeo = buildGondola();
+    this.lotFarGeo = buildLotFar(this.lotGeo, this.turretGeo, this.barrelGeo);
     this.vcMat = libMaterial('vc.flat');
     this.glossMat = libMaterial('vc.glossy');
     this.steelMat = this.glossMat;
@@ -65,7 +68,7 @@ export class CircusAssets {
   }
 
   dispose(): void {
-    for (const g of [this.lotGeo, this.safetyGeo, this.poleGeo, this.turretGeo, this.barrelGeo, this.bikeGeo, this.wheelGeo, this.gondolaGeo, this.keeperGeo]) g.dispose();
+    for (const g of [this.lotGeo, this.lotFarGeo, this.safetyGeo, this.poleGeo, this.turretGeo, this.barrelGeo, this.bikeGeo, this.wheelGeo, this.gondolaGeo, this.keeperGeo]) g.dispose();
     for (const g of this.globes) g?.dispose();
     this.keeper.dispose();
   }

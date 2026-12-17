@@ -69,6 +69,9 @@ export class Site {
   readonly ferris: Ferris;
   readonly acts: Acts;
   private lot: THREE.Mesh;
+  /** ASK-T1 far LOD: lot + poles + cannon in one draw. */
+  private lotFar: THREE.Mesh;
+  private far = false;
   private poles: THREE.InstancedMesh;
   private lines: THREE.LineSegments;
   private linePos: Float32Array;
@@ -115,13 +118,18 @@ export class Site {
     this.lot.receiveShadow = true;
     this.lot.name = 'circus.lot';
     this.root.add(this.lot);
+    this.lotFar = new THREE.Mesh(A.lotFarGeo, A.vcMat);
+    this.lotFar.receiveShadow = true;
+    this.lotFar.visible = false;
+    this.lotFar.name = 'circus.lotFar';
+    this.root.add(this.lotFar);
     this.safety = new THREE.Mesh(A.safetyGeo, A.vcMat);
     this.safety.visible = false;
     this.safety.name = 'circus.safety';
     this.root.add(this.safety);
     // poles
     this.poles = new THREE.InstancedMesh(A.poleGeo, A.poleMat, NPOLE);
-    this.poles.castShadow = true;
+    this.poles.castShadow = false; // ASK-T1: thin poles, the canvas casts the shadow
     this.poles.name = 'circus.poles';
     // // T1 hook (HEALTH-923-b): poles frustum-culled; sphere refreshed after each write
     const cK = new THREE.Color(0xd9433b), cS = new THREE.Color(0xf3dcb2);
@@ -718,6 +726,7 @@ export class Site {
     this.ferris.update(dt, near || this.ferris.state === 'rolling');
     this.updatePoles(dt);
     if (near) this.writeLines();
+    this.lod();
     this.nets(dt);
     this.carNet();
     // wake of low fast things over the tent
@@ -808,6 +817,50 @@ export class Site {
       }
     }
     ctx.audio.cineCircus?.cymbal(this.toWorld(L.band.x, L.band.h + 1.5, L.band.z, _v));
+  }
+
+  /**
+   * ASK-T1 (draw calls) · far from the camera a resting site is 3 draws: the merged lot (+ poles + cannon), the canvas
+   * and the ferris wheel. Small things (rigging, bikes, gondolas) go; the Globe hides inside the closed canvas; the
+   * lot / cannon / wheel stop casting shadows. Anything knocked about (a pole down, the cannon wrecked or manned, the
+   * Globe or the wheel loose, the canvas burning) keeps its real meshes.
+   */
+  private lod(): void {
+    const cam = this.ctx.engine.camera.position;
+    const F = CIRCUS.lod;
+    const dx = cam.x - this.center.x, dy = cam.y - this.center.y, dz = cam.z - this.center.z;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const lim = this.far ? F.far - F.hyst : F.far;
+    const far = d2 > lim * lim;
+    this.far = far;
+    const c = this.cannon;
+    let rest = far && !c.dead && !this.operated && !c.showArc;
+    if (rest) {
+      for (let k = 0; k < NPOLE; k++) {
+        if (this.poleA[k] !== 0 || this.poleT[k] !== 0) {
+          rest = false;
+          break;
+        }
+      }
+    }
+    this.lotFar.visible = rest;
+    this.lot.visible = !rest;
+    this.poles.visible = !rest;
+    c.turret.visible = !rest;
+    this.lines.visible = !far;
+    this.lot.castShadow = !far;
+    c.turret.castShadow = c.barrel.castShadow = !far;
+    const tent = this.tent;
+    const sealed = far && tent.state === 'up' && !tent.burningAny && tent.burntShare < 0.01;
+    const g = this.globe;
+    const gStand = g.state === 'stand';
+    g.lattice.visible = !(sealed && gStand);
+    g.lattice.castShadow = !(far && gStand);
+    g.bikes.visible = !(far && gStand);
+    const f = this.ferris;
+    const pinned = f.state === 'pinned';
+    f.gondolas.visible = !(far && pinned);
+    f.wheel.castShadow = !(far && pinned);
   }
 
   private writePoles(): void {

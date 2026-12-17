@@ -259,6 +259,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (spark bursts + flash on the king poles instead); the bleachers' people are not converted to crawling walkers
     under the canvas (10 thrown ragdolls + the areas removed + an onlooker ring after 6 s); towns: lots found by our own
     flat scan around `towns.known()` (T5 offers no free-lot data).
+  - ASK-T1 draw calls (2026-12-17): far LOD in `Site.lod()` (CONFIG.features.circus.lod far 300 m / hyst 30, CAMERA
+    distance): a resting site = 3 draws (`A.lotFarGeo` = lot + 28 poles + cannon at rest aim merged by `buildLotFar`,
+    vc.flat, no shadow; canvas; ferris wheel). Far hides rigging, bikes, gondolas (pinned), the Globe lattice while the
+    canvas is up and unburnt; no lot / cannon / wheel shadows far. Falls back to the real meshes if any pole moved, the
+    cannon is dead / manned / showing its arc. Poles, bikes, gondolas never cast shadows now.
 
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
