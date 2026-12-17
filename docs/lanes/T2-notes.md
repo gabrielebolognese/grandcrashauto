@@ -924,6 +924,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Follow-ups: walking animals only cross holes (not upright rings: walkers pass no velocity), proxies cast no shadow
   (the hidden original's shadow is gone while it straddles), a ring-size ratio ≠ 1 makes the carried half slightly off.
 
+- **T2-N12 Shrapnel cam** (feature `src/features/shrapnelcam/`, name 'shrapnelcam', ids ['T2-N12'], slot postCamera order 90,
+  `ctx.features.shrapnelcam: ShrapnelApi` {riding, boltedOn, last, ride(rule), hop(rule), end(), setBolted}; config
+  `SHRAPNEL` = CONFIG.features.shrapnelcam; save {bolted, auto, level}). Camera side `src/camera/shrapnel/`:
+  `Candidates.ts` (8-slot blast ring, merges blast+explosion within 0.4 s / 12 m; `gather` = sphere query ONLY_DYNAMIC
+  after thawNear, collider handles collected in the callback and resolved after it; + C03 `ragdolls.flying?` (T2 hook in
+  T8's ragdolls system/types: [id, pelvis, velocity]); `scoreAll` = cheap pre-score, predictor + visibility ray for the
+  top 12 only; `Predictor` (real Rapier gravity, damping, ground every step, castRay every 3rd); `bodyKind` from
+  breakup pieces / physicsBudget.meshOf name / collider tag; `hitName`), `Ride.ts` (the 'shrapnel' CameraOverride,
+  cancellable false; own BodyInterpolator captured in `physics.onPostStep` (attach() in init); impact = velocity jump
+  in a physics step (ignored the first 0.12 game s of a piece); chase = critically damped spring on the OFFSET from the
+  piece; bolted = body pose × mount on the face most perpendicular to the velocity; side on 30 % of hops; castShape
+  safety ball (ONLY_FIXED); 'shrapnel' time hold 0.3 / 0.6 long falls / 0.08 approach; 1 s impact linger;
+  `keepAlive()` when a chain is queued), `Brackets.ts` + `Postcard.ts` + `shrapnel.css` (DOM, 0 draw calls), `Sound.ts`
+  (wind roar loop, whoosh, thud). During a ride: `blockInput('shrapnel')`, `director.suspend('shrapnel')`, window
+  capture listeners (keys / pointer / wheel; canvas or `.wk-look`), raw pad polling in uiUpdate, F08
+  `forceGhosts('shrapnel')` during whips + bolted. Director (own): `DirectorOffer.overShot` (🎥 RIDE shows + runs over
+  a running shot), `DirectorApi.lensCrack()`, `blocked()` = 'menu' while the override is 'shrapnel', `cancel()` only
+  releases the rig when the override is its own. Commands `shrapnel …` (aliases shrapnelcam, ridecam), god items World
+  → Camera, Codex T2-N12, fragment `public/endpoint/features/T2-N12.md`. The task's one smoke (bm script: spawn,
+  explode, ride, hop, bolted, end): no page errors; it caught the Digit0 clash below.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1031,7 +1052,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Painting refuses deep water and points inside static WORLD colliders (buildings, trunks); a stroke started on a roof /
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
+- T2-N12: `0` is NOT a registered action: T7's hivemind registers Digit0/Numpad0 (recall, `when` armed) and a second
+  registration is a boot error. The shrapnel key listener reads 0 raw and yields it while `features.hivemind.armed`.
+  Auto-ride lives in the feature (option + the director's AUTO mode ~1 in 5 blasts of magnitude ≥ 1.5), not as a
+  `ShrapnelShot` in the director's post pool. The world muffle is F11's (CineMix owns `mixer.cine.cutoff` every frame).
+
 ## Follow-ups
+- **N12 left**: F01 pooled debris (`fx.debrisList?()`) is not ridden (no such API yet; TODO in Candidates.gather);
+  G15 has no `capture?(caption)` (the postcard isn't saved to a gallery); riding pieces inside a replay = later.
 - **N04 left**: crown "twist off" of D03 buildings (top 15 % as a held piece) not done: a press / impact goes through
   D01 instead; the clap's caught things are stopped + D01-crushed, not visually balled; no cloud-layer decal (the beam's
   top disc stands in); grab of a moving traffic car relies on `traffic.wake`.

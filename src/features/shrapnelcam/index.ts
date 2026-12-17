@@ -6,7 +6,7 @@
  */
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
-import { ACTION, ShrapnelCam, type ShrapnelApi } from './ShrapnelCam';
+import { ShrapnelCam, type ShrapnelApi } from './ShrapnelCam';
 
 const NAME = 'shrapnelcam';
 
@@ -20,7 +20,7 @@ let sys: ShrapnelCam | null = null;
 // order 90: before the director (100), whose update composes the rig's override in lateUpdate()
 registerFeature({ name: NAME, ids: ['T2-N12'], slot: 'postCamera', order: 90, create: (ctx) => (sys = new ShrapnelCam(ctx)) });
 
-const TRY = 'teleport city; spawn crate.tnt x8 ahead 40; spawn car x4 ahead 45; wait 1.5; explode; wait 0.1; shrapnel ride best';
+const TRY = 'teleport city; spawn tnt x8 ahead 40; spawn car x4 ahead 45; wait 1.5; explode; wait 0.1; shrapnel ride best';
 
 registerCodex({
   id: 'T2-N12',
@@ -33,7 +33,6 @@ registerCodex({
     pad: 'DIRECTOR (View + D-pad →) while 🎥 RIDE flashes · riding: RB / RT = hop · right stick = look · Y = bolted on · B = end',
     phone: 'Tap 🎥 RIDE after a big blast · tap a bracket = hop · drag = look · 🔩 = bolted on · ✕ = end',
   },
-  actions: [ACTION],
   tryIt: TRY,
   caption: { pc: 'Blow something up, then press 0', pad: 'DIRECTOR when 🎥 RIDE flashes', phone: 'Tap 🎥 RIDE after a blast' },
   icon: '🎥',

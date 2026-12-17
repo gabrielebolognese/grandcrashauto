@@ -11,7 +11,6 @@ import type { FeatureSystem } from '../../game/features';
 import { firstPad } from '../slowmo/pad';
 import { SHRAPNEL } from './config';
 
-export const ACTION = 'shrapnel.ride';
 const MAXB = 6;
 
 /** ctx.features.shrapnelcam */
@@ -82,7 +81,8 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
   private tagT = 0;
   private passT = 0;
   private passWas = false;
-  private shift0 = false;
+  /** A plain 0 press (raw key listener), handled in update(). */
+  private key0 = false;
   // touch look / tap
   private touchId = -1;
   private touchX = 0;
@@ -92,9 +92,11 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
   // pad edges
   private padPrev = 0;
   private padPrimed = false;
+  private ghosts = false;
 
   constructor(private readonly ctx: GameContext) {
-    ctx.input.registerAction(ACTION, { label: 'Shrapnel cam: ride the debris (riding: hop)', keys: ['Digit0'], modes: 'all', ui: true });
+    // Digit0 / Numpad0 are read raw (bindDom): hivemind's recall owns them while the Hive is armed (a registered
+    // second binding would be a boot error and kill theirs)
     this.settings = ctx.save.feature<ShrapnelSave>('shrapnelcam', { bolted: false, auto: false, level: SHRAPNEL.rideScale });
     this.cands = new Candidates(ctx);
     this.rideCam = new Ride(ctx, SHRAPNEL, this.cands, {
@@ -196,6 +198,7 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     this.sound.stop(0.05);
     this.ctx.game.holdTimeScale('shrapnel', null);
     this.ctx.game.blockInput('shrapnel', false);
+    this.setGhosts(false);
     this.ctx.director?.suspend?.('shrapnel', false);
     this.ctx.director?.offer?.(null, 'shrapnel');
   }
@@ -359,6 +362,7 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     this.bn = 0;
     this.aimI = -1;
     this.touchId = -1;
+    this.setGhosts(false);
     this.brackets.hideAll();
     this.brackets.tag('');
     this.sound.stop(0.6);
@@ -396,9 +400,9 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     const rdt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     this.game += dt;
     this.alpha = Number.isFinite(alpha) ? (alpha as number) : 1;
-    if (ctx.input.pressed(ACTION)) {
-      if (this.shift0) this.shift0 = false;
-      else if (this.riding) this.hop('aim');
+    if (this.key0) {
+      this.key0 = false;
+      if (this.riding) this.hop('aim');
       else {
         const r = this.ride('best');
         if (r.startsWith('error')) ctx.events.emit('toast', { text: `🎥 ${r.slice(7)}`, ms: 1500 });
@@ -448,6 +452,8 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
         this.refreshBrackets();
       }
       this.sound.update(r.speed, SHRAPNEL.windLevel);
+      // F08 ghost streaks on everything else during a whip and the whole bolted-on ride
+      this.setGhosts(r.whipping || r.mode === 'bolted');
       // a wall passing within 15 m: whoosh
       this.passT -= rdt;
       if (this.passT <= 0) {
@@ -482,6 +488,12 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     this.placeBrackets();
   }
 
+  private setGhosts(on: boolean): void {
+    if (on === this.ghosts) return;
+    this.ghosts = on;
+    this.ctx.features.slowmo?.forceGhosts?.('shrapnel', on);
+  }
+
   private steps(): number {
     const phone = this.ctx.quality.level === 'low' || matchMedia?.('(pointer: coarse)').matches;
     return phone ? SHRAPNEL.stepsPhone : SHRAPNEL.steps;
@@ -501,7 +513,7 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     const eta = r.eta;
     const name = r.kind.toUpperCase();
     const mode: RideMode = r.mode;
-    const line = `🎥 ${name} · ${Math.round(r.speed * 3.6)} km/h${r.impactAt >= 0 ? ' · IMPACT' : eta >= 0 && eta < 30 ? ` · ${eta.toFixed(1)} s` : ''}${mode === 'bolted' ? ' · 🔩' : ''}${r.stats.chain ? ` · CHAIN ×${r.stats.chain + 1}` : ''}`;
+    const line = `🎥 ${name} · ${Math.round(r.speed * 3.6)} km/h${r.impactAt >= 0 ? ` · 💥 ${r.stats.hit.toUpperCase()}` : eta >= 0 && eta < 30 ? ` · ${eta.toFixed(1)} s → ${r.pred.hit || 'ground'}` : ''}${mode === 'bolted' ? ' · 🔩' : ''}${r.stats.chain ? ` · CHAIN ×${r.stats.chain + 1}` : ''}`;
     const pad = this.ctx.input.lastDevice === 'gamepad';
     const touch = this.ctx.input.lastDevice === 'touch';
     const hint = touch ? 'tap a bracket = hop · drag = look · ✕ end' : pad ? 'RB / RT hop · right stick look · Y bolted · B end' : 'click / J / 0 hop · wheel distance · Shift+0 bolted · Esc end';
@@ -657,11 +669,17 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
     };
     const key = (e: KeyboardEvent) => {
       if (e.repeat || this.typing(e.target)) return;
-      if (e.code === 'Digit0' && e.shiftKey) {
-        // Shift+0: bolted on / off (riding or not); the plain action must not also fire
-        this.shift0 = !this.riding;
+      const zero = e.code === 'Digit0' || e.code === 'Numpad0';
+      // the Hive's recall owns 0 while it is the weapon in hand
+      if (zero && !this.riding && this.ctx.features.hivemind?.armed) return;
+      if (zero && e.shiftKey) {
+        swallow(e);
         this.setBolted(!this.rideCam.bolted);
-        if (this.riding) swallow(e);
+        return;
+      }
+      if (zero && !this.riding) {
+        // ride (not while input is blocked by a menu: the god menu / Codex search boxes get it)
+        if (this.ctx.input.enabled && !this.ctx.features.god?.isOpen) this.key0 = true;
         return;
       }
       if (!this.riding) return;
@@ -674,8 +692,10 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
         this.hop('aim');
       } else if (DRIVE_KEYS.has(c) && this.rideCam.clock > 0.5) this.finish('input');
     };
+    // the canvas, or a touch look surface lying over it (walker / generic modes)
+    const surface = (t: EventTarget | null) => t === canvas || (t instanceof HTMLElement && t.classList.contains('wk-look'));
     const down = (e: PointerEvent) => {
-      if (!this.riding || e.target !== canvas) return;
+      if (!this.riding || !surface(e.target)) return;
       swallow(e);
       if (e.pointerType === 'mouse') {
         if (e.button === 0) this.hop('aim');
@@ -723,7 +743,7 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
       }
     };
     const wheel = (e: WheelEvent) => {
-      if (!this.riding || e.target !== canvas) return;
+      if (!this.riding || !surface(e.target)) return;
       swallow(e);
       const r = this.rideCam;
       r.distMul = Math.min(3, Math.max(0.4, r.distMul * Math.exp(Math.sign(e.deltaY) * 0.12)));

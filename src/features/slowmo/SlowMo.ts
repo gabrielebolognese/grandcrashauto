@@ -57,6 +57,8 @@ export interface SlowMoApi {
   setSpeed(s: number, turnOn?: boolean): void;
   /** Freeze-frame for `seconds` real seconds on top of everything (impact frames). */
   hitStop(seconds: number): void;
+  /** T2-N12: ghost streaks on whatever the speed (shrapnel cam whips / bolted-on rides) while any owner holds it. */
+  forceGhosts?(owner: string, on: boolean): void;
 }
 
 /** Vector-ish payload field (events carry THREE.Vector3 positions). */
@@ -103,6 +105,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   private freezeLeft = -1;
   private freezeRestore: { on: boolean; target: number } | null = null;
   private hitStopLeft = -1;
+  private readonly ghostHolds = new Set<string>();
   private armDetonate = -1;
   private lastOwnStop = -1e9;
   /** The 'slowmo' hold is set (so it is released exactly once). */
@@ -274,6 +277,11 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   }
 
   /** Freeze-frame for `seconds` of real time on top of everything (slow-mo detonation's first flash). */
+  forceGhosts(owner: string, on: boolean): void {
+    if (on) this.ghostHolds.add(owner);
+    else this.ghostHolds.delete(owner);
+  }
+
   hitStop(seconds: number): void {
     this.hitStopLeft = Math.max(this.hitStopLeft, seconds);
     this.ctx.game.holdTimeScale(OWNER_STOP, 0);
@@ -349,7 +357,9 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     const eff = this.effective;
     const deep = playing && !ctx.replay.active;
     try {
-      this.ghosts.update(dt, rdt, deep ? eff : 1);
+      // T2-N12: a forced hold shows the streaks at any speed (as if just under the threshold)
+      const ge = deep ? (this.ghostHolds.size ? Math.min(eff, this.cfg.ghostBelow * 0.9) : eff) : 1;
+      this.ghosts.update(dt, rdt, ge);
       this.grade.update(rdt, deep ? eff : 1, this.on);
       this.sound.update(rdt, deep ? eff : 1);
     } catch (err) {

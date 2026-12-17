@@ -323,6 +323,11 @@ export class Ride implements CameraOverride {
     };
   }
 
+  /** A hop whip is on screen. */
+  get whipping(): boolean {
+    return this.whipT >= 0;
+  }
+
   /** Why the ride should end now (null = keep riding). Set by tick / onEnd. */
   get ended(): RideEnd | null {
     return this.endReason;
