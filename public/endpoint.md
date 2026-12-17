@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 928 · 2026-12-17
+Endpoint version: 929 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -550,6 +550,21 @@ that say "God menu ▸ …" or "Tab → …" are cards in it. For filming, prefe
 card also shows its gca command); `registry` prints every registered god item with its owner.
 
 <!-- features:begin -->
+
+### ASK-T2 · Giant / tiny player car
+
+**Your own car re-sizes live** under the size ray's "ME" (T2-N10): ×0.1 (a toy car you can lose under a bench) to ×12
+(a 50 m monster truck of a coupe). Chassis box, wheels, suspension, ride height and centre of mass scale with it; mass,
+engine force, brakes and suspension limits grow ~ s^2.2, so a giant car still accelerates like a car but shoves buses
+aside, and a toy car is batted around by anything. The tyres stay on the ground while it grows or shrinks, speed is
+kept, and ×1 restores the stock car exactly. Fleet vehicles you drive (`become fleet.<id>`) re-size the same way.
+R keeps your size; a new car (garage, Become) starts at ×1.
+
+- `sizeray me 8` · your car grows to ×8 on a spring · `sizeray me 0.2` · toy size · `sizeray me reset` · back to ×1
+- `gca.json().features.size.me` · your current size
+
+Scene: `sizeray me 10; wait 3; turbo` (or hold W) · a chase shot of a ×10 coupe flattening the traffic on the boulevard,
+then `sizeray me 0.15` mid-drive: the camera dives in after the toy car.
 
 ### ASK-T2 · Gulliver: giant people
 
@@ -8546,7 +8561,7 @@ a director "reveal" cut and a beat of slow-mo. Below ×0.05 a thing **pops out o
 - Range ×0.05 … ×24 (phones ×16). Up to 24 things at a non-unit size (phones 10); the next one "bakes" the oldest
   (it keeps its size and leaves the list).
 - "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form; on foot: you, see Gulliver). The chase
-  camera pulls back with your size. Cars / planes: not yet (says so).
+  camera pulls back with your size. Your car too (ASK-T2 car size: ×0.1–×12, wheels, suspension, engine and mass follow). Planes: not yet (says so).
 
 Controls: PC **5** fires at the crosshair with the current mode (mouse wheel while 5 is held = mode: GROW ×2 · GROW ×4
 · SHRINK ×½ · SET ×16 · SET ×0.1 · ME bigger · ME smaller · RESET) · **hold 5** on a target = keeps growing / shrinking
@@ -12258,6 +12273,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v929 · 2026-12-17:** The size ray's ME now works on your car: it grows to x12 or shrinks to x0.1 live, wheels, suspension, engine and mass scaling with it (god menu ME bigger / smaller, or sizeray me 8).
 
 - **v928 · 2026-12-17:** 'knot go nearest' now finds stacks within 12 km and gives up cleanly if the knot never streams in.
 

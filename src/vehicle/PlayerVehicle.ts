@@ -7,7 +7,7 @@ import { stockBuild, type CarBuild, type CarModelId } from './CarBuild';
 import type { CarVisual, FireHandle, GameContext, IPlayerVehicle, VehicleState, WheelState } from '../game/contracts';
 import type { Playable } from '../game/registry';
 import type { Pose } from '../world/types';
-import { createParams, predictTopSpeed, resolveParams, resolveParamsDef, type GenPhysicsDef } from './tuning';
+import { createParams, predictTopSpeed, resolveParams, resolveParamsDef, type GenPhysicsDef, type VehicleParams } from './tuning';
 import { Drivetrain } from './Drivetrain';
 import { DebrisSystem } from './Debris';
 import { Damage, Z_FRONT, Z_LEFT, Z_REAR, Z_RIGHT, Z_ROOF, ZONE_NAMES, type DamageHost } from './Damage';
@@ -117,6 +117,12 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   /** Chassis velocity before the current physics step (impact speeds). */
   readonly preVelocity = new THREE.Vector3();
   halfLength = 2.1;
+  /** T2-N10 hook (ask T2): uniform size of the driven body (setScale; 1 = stock). Physics lengths × sz, mass / forces × szM. */
+  private sz = 1;
+  private szM = 1;
+  /** sz the wheel hard points were last written for (syncSetup). */
+  private hardSz = 1;
+  private hs = new THREE.Vector3();
 
   private controller: RAPIER.DynamicRayCastVehicleController | null = null;
   private interp = new BodyInterpolator();
@@ -676,7 +682,114 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   /** Physics parameters of what is driven now (garage build or generated def). */
   private resolve(dims: { mass: number; wheelRadius: number } | null): ReturnType<typeof resolveParams> {
     const g = this.gen;
-    return g ? resolveParamsDef(g.def, g.model, g.scale, this.params) : resolveParams(this.build!, dims, this.params);
+    const P = g ? resolveParamsDef(g.def, g.model, g.scale, this.params) : resolveParams(this.build!, dims, this.params);
+    if (this.sz !== 1) this.scaleParams(P);
+    return P;
+  }
+
+  /** Current uniform size (setScale), 1 = stock. */
+  get sizeScale(): number {
+    return this.sz;
+  }
+
+  /**
+   * T2-N10 (ask from T2, the size ray "ME"): uniform live re-size of the driven car, 0.1–12, called ~10 Hz while a
+   * spring moves. Chassis colliders (same handles), wheel radius / suspension / hard points × s, mass, engine, brakes
+   * and suspension limits × s^2.2, visual root × s; the wheels' contact point stays on the ground, velocity is kept.
+   * s = 1 restores exactly. A new body (spawn / Become) starts at 1 again.
+   */
+  setScale(sIn: number): void {
+    const s = clamp(Number.isFinite(sIn) ? sIn : 1, 0.1, 12);
+    const body = this.chassis;
+    const visual = this.visual;
+    if (!this.active || !body || !visual || Math.abs(s - this.sz) < 1e-5) return;
+    const k = s / this.sz;
+    // wheel bottoms (car frame, at the old size): the contact point the car keeps
+    const P0 = this.params;
+    let b = 0;
+    for (let i = 0; i < this.nW; i++) b += this.hardY[i] - this.suspCurr[i] - P0.wheelRadius * this.radiusK[i] * this.tyres.radius[i];
+    b = this.nW > 0 ? b / this.nW : -P0.rideOffset;
+    this.sz = s === 1 || Math.abs(s - 1) < 1e-6 ? 1 : s;
+    this.szM = this.sz === 1 ? 1 : Math.pow(this.sz, 2.2);
+    // suspension state follows the new size (no spring kick on the first step)
+    for (let i = 0; i < this.nW; i++) {
+      this.suspCurr[i] *= k;
+      this.suspPrev[i] *= k;
+    }
+    this.resolve(visual.dims);
+    if (this.splitK !== 1) this.params.mass *= this.splitK;
+    this.applyColliderScale();
+    this.syncSetup();
+    // lift / lower along the car's up so the tyres stay on the ground
+    const r = body.rotation(this.rq);
+    const up = this.v1.set(0, 1, 0).applyQuaternion(this.q.set(r.x, r.y, r.z, r.w));
+    const t = body.translation(this.rt);
+    const dy = b * (1 - k);
+    this.rt.x = t.x + up.x * dy;
+    this.rt.y = t.y + up.y * dy;
+    this.rt.z = t.z + up.z * dy;
+    body.setTranslation(this.rt, true);
+    visual.root.scale.setScalar(this.sz);
+    this.halfLength = visual.dims.halfExtents.z * this.sz;
+    this.turboTop = predictTopSpeed(this.params) * this.turbo.topFactorFor(this.build?.perf.turbo ?? 0);
+    // D01 box at the new size
+    if (this.dmgHandle) {
+      this.unregisterDamage();
+      this.registerDamage();
+    }
+  }
+
+  /** Size scaling of freshly resolved params (lengths × s, masses / forces × s^2.2, spring rate keeps the sag ∝ s). */
+  private scaleParams(P: VehicleParams): void {
+    const s = this.sz, m = this.szM;
+    P.mass *= m;
+    P.wheelRadius *= s;
+    P.peakTorque *= m * s; // force = torque / radius → ∝ s^2.2
+    P.maxReverseSpeed *= s;
+    P.drag *= m;
+    P.rolling *= m;
+    P.downforce *= m;
+    P.engineBraking *= m;
+    P.brakeForce *= m;
+    P.restLength *= s;
+    P.rideOffset *= s;
+    P.travel *= s;
+    P.stiffness /= s; // Rapier springs are per unit mass: sag = g / (n·k) grows with s
+    const dk = 1 / Math.sqrt(s); // same damping ratio
+    P.compression *= dk;
+    P.relaxation *= dk;
+    P.maxSuspForce *= m;
+    P.comHeight *= s;
+    P.comForward *= s;
+  }
+
+  /** Chassis boxes at the current size, in place (handles kept: contacts, D01, debris filters stay valid). */
+  private applyColliderScale(): void {
+    const visual = this.visual;
+    const col = this.chassisCollider;
+    if (!visual || !col || this.splitK !== 1) return; // V05 split: the shrunk front box stays as it is
+    const d = visual.dims;
+    const boxes = d.colliders?.length ? d.colliders : null;
+    const n = boxes ? boxes.length : 1;
+    const s = this.sz;
+    const B = CONFIG.vehicle.chassis.borderRadius * s;
+    for (let k = 0; k < n; k++) {
+      const c = k === 0 ? col : this.extraCols[k - 1];
+      if (!c) continue;
+      const he = boxes ? boxes[k].half : d.halfExtents;
+      const off = boxes ? boxes[k].offset : d.colliderOffset;
+      const hx = he.x * s, hy = he.y * s, hz = he.z * s;
+      const br = Math.min(B, hy * 0.45, hx * 0.45, hz * 0.45);
+      c.setRoundRadius(br);
+      this.rv.x = hx - br;
+      this.rv.y = hy - br;
+      this.rv.z = hz - br;
+      c.setHalfExtents(this.rv);
+      this.rv.x = off.x * s;
+      this.rv.y = off.y * s;
+      this.rv.z = off.z * s;
+      c.setTranslationWrtParent(this.rv);
+    }
   }
 
   private spawnWith(build: CarBuild, pose: Pose, visual: CarVisual): void {
@@ -809,6 +922,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.gen = null;
     this.defId = null;
     this.playable = null;
+    this.sz = this.szM = 1; // T2-N10: a new body starts at stock size
   }
 
   applyBuild(build: CarBuild): void {
@@ -832,7 +946,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.build = build;
     this.visual.applyBuild(build);
     if (!this.panels.openMask && !this.panels.goneMask) this.panels.attach(this.visual); // V05: kit parts moved
-    this.halfLength = this.visual.dims.halfExtents.z;
+    this.halfLength = this.visual.dims.halfExtents.z * this.sz;
     this.updateWheelbase();
     this.headlights?.setColor(build.extras.headlightColor);
     this.turboTop = predictTopSpeed(resolveParams(build, this.visual.dims, this.params)) * this.turbo.topFactorFor(build.perf.turbo ?? 0);
@@ -938,7 +1052,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (!body || !visual) return;
     const C = CONFIG.vehicle.chassis;
     const P = this.params;
-    const h = visual.dims.halfExtents;
+    const h = this.hs.copy(visual.dims.halfExtents).multiplyScalar(this.sz);
     const sig = `${P.mass}|${this.armour.mass}|${P.comHeight}|${P.comForward}|${C.inertiaPitch}|${C.inertiaYaw}|${C.inertiaRoll}|${h.x}|${h.y}|${h.z}`;
     if (!force && sig === this.massSig) return;
     this.massSig = sig;
@@ -962,16 +1076,19 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (!c || !visual) return;
     const P = this.params;
     const g = Math.abs(CONFIG.physics.gravity);
-    const sag = Math.min(P.travel * 0.9, g / (this.nW * Math.max(1, P.stiffness)));
+    const sag = Math.min(P.travel * 0.9, g / (this.nW * Math.max(1 / this.sz, P.stiffness)));
+    const sz = this.sz;
+    const szNew = sz !== this.hardSz;
+    this.hardSz = sz;
     for (let i = 0; i < this.nW; i++) {
       const wp = visual.dims.wheelPositions[i];
       // Hard point chosen so the wheel sits exactly at the modelled position at static sag (stock ride height).
-      const hy = wp.y + (P.restLength - P.rideOffset) - sag;
-      if (Math.abs(hy - this.hardY[i]) > 1e-5) {
+      const hy = wp.y * sz + (P.restLength - P.rideOffset) - sag;
+      if (szNew || Math.abs(hy - this.hardY[i]) > 1e-5) {
         this.hardY[i] = hy;
-        this.rv.x = wp.x;
+        this.rv.x = wp.x * sz;
         this.rv.y = hy;
-        this.rv.z = wp.z;
+        this.rv.z = wp.z * sz;
         c.setWheelChassisConnectionPointCs(i, this.rv);
       }
       c.setWheelSuspensionRestLength(i, P.restLength);
@@ -1407,7 +1524,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       for (let i = 0; i < nW; i++) {
         if (!this.contact[i] || this.suspCurr[i] > minLen) continue;
         const wp = this.visual.dims.wheelPositions[i];
-        const hp = this.v1.set(wp.x, this.hardY[i], wp.z).applyQuaternion(this.q).add(pos);
+        const hp = this.v1.set(wp.x * this.sz, this.hardY[i], wp.z * this.sz).applyQuaternion(this.q).add(pos);
         const vUp = Math.max(0, -body.velocityAtPoint(hp, this.rv).y);
         const mag = P.mass * (1 / nW) * this.loadK[i] * (V.suspension.bumpStop * g + vUp * 6) * dt;
         body.applyImpulseAtPoint(this.v2.copy(up).multiplyScalar(mag), hp, true);
@@ -1707,7 +1824,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       const len = lerp(this.suspPrev[i], this.suspCurr[i], alpha);
       const wp = visual.dims.wheelPositions[i];
       if (wv) {
-        wv.pivot.position.y = this.hardY[i] - len;
+        wv.pivot.position.y = (this.hardY[i] - len) / this.sz; // visual units (the root carries the size)
         wv.pivot.rotation.y = this.steerK[i] !== 0 ? this.steerAngle * this.steerK[i] : 0;
         wv.pivot.rotation.z = wp.x > 0 ? camber : -camber; // left (+X) wheels: + tilts the top inward
         this.spinAngle[i] = (this.spinAngle[i] + this.spinVel[i] * dt) % (Math.PI * 2);
@@ -1716,7 +1833,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
         const sq = this.tyres.flat[i] ? CONFIG.vehicle.tyreBurst.squash : 1;
         if (wv.pivot.scale.y !== sq) wv.pivot.scale.set(sq === 1 ? 1 : CONFIG.vehicle.tyreBurst.widen, sq, 1);
       }
-      ws.position.set(wp.x, this.hardY[i] - len - P.wheelRadius * this.radiusK[i] * this.tyres.radius[i], wp.z).applyQuaternion(obj.quaternion).add(obj.position);
+      ws.position.set(wp.x * this.sz, this.hardY[i] - len - P.wheelRadius * this.radiusK[i] * this.tyres.radius[i], wp.z * this.sz).applyQuaternion(obj.quaternion).add(obj.position);
       if (this.contact[i]) ws.normal.copy(this.wheelNormal[i]);
       else ws.normal.set(0, 1, 0).applyQuaternion(obj.quaternion);
     }
@@ -2204,6 +2321,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     half.setSplit?.(plane, -1);
     half.root.position.copy(obj.position);
     half.root.quaternion.copy(obj.quaternion);
+    half.root.scale.setScalar(this.sz); // T2-N10
     this.ctx.engine.scene.add(half.root);
     half.root.userData.perfOwner = 'vehicle';
     for (let i = 0; i < 4; i++) {
@@ -2219,9 +2337,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.ctx.physics.removeCollider(col);
     const fhe = this.v1.set(he.x, he.y, Math.max(0.3, (zF - zCut) * 0.5));
     const foff = this.v2.set(co.x, co.y, (zF + zCut) * 0.5);
-    this.chassisCollider = this.makeChassisCollider(body, fhe, foff, false);
+    this.chassisCollider = this.makeChassisCollider(body, fhe.multiplyScalar(this.sz), foff.multiplyScalar(this.sz), false);
     this.splitK = 1 - D2.splitRearMass;
-    this.splitCom = (zF + zCut) * 0.5 - co.z;
+    this.splitCom = ((zF + zCut) * 0.5 - co.z) * this.sz;
     // the rear half: a heavy tumbling body
     const t = body.translation(this.rv);
     const lv = body.linvel();
@@ -2315,6 +2433,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     visual.setSplit?.(this.splitPlane, 0);
     this.ctx.physics.removeCollider(this.chassisCollider);
     this.chassisCollider = this.makeChassisCollider(body, visual.dims.halfExtents, visual.dims.colliderOffset, false);
+    if (this.sz !== 1) this.applyColliderScale(); // T2-N10: the whole box at the current size
     this.massSig = '';
     this.unregisterDamage();
     this.registerDamage();
@@ -2360,7 +2479,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private damageCenter(): THREE.Vector3 {
     const s = this.state;
     const d = this.visual?.dims;
-    return d ? this.dmgCenter.copy(d.colliderOffset).applyQuaternion(s.quaternion).add(s.position) : this.dmgCenter.copy(s.position);
+    return d ? this.dmgCenter.copy(d.colliderOffset).multiplyScalar(this.sz).applyQuaternion(s.quaternion).add(s.position) : this.dmgCenter.copy(s.position);
   }
 
   /** V05: register the car with D01 (explosions, bullets, beams, falling mass reach it; hp ∞: V05 decides its death). */
@@ -2376,7 +2495,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       kind: 'vehicle',
       material: 'metal',
       center: this.damageCenter(),
-      half: visual.dims.halfExtents.clone(),
+      half: visual.dims.halfExtents.clone().multiplyScalar(this.sz),
       yaw: Math.atan2(this.state.forward.x, this.state.forward.z),
       hp: Infinity,
       owner: this,

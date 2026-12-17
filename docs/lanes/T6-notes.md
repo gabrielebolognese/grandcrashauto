@@ -1300,3 +1300,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - rails: while `quiet`, the ambient spawn, bed hulls, D01 segment registration, viaduct D03 registration and the
     level-crossing scan (`hw.roadHeightAt` = cold corridors) pause; after quiet they restart staggered (spawn 0, seg
     0.2 s, bed 0.4 s). Crossing checks are capped at 1.5 ms per frame (was a fixed 24).
+- ASK-T2-mxr4jpfa (T2-N10 size ray "ME" on the player car): `PlayerVehicle.setScale(s)` (0.1–12) + `sizeScale`
+  (optional on IPlayerVehicle). Physics works in scaled metres, `visual.dims` stay in visual units: `resolve()` runs
+  `scaleParams` (lengths × s, mass / torque·s / brakes / drag / rolling / maxSuspForce × s^2.2, stiffness ÷ s so the sag
+  grows with s, damping × 1/√s); `syncSetup` writes hard points at `wp × sz` (re-written when `hardSz` changes);
+  `applyColliderScale` resizes the chassis boxes IN PLACE (setHalfExtents / setRoundRadius / setTranslationWrtParent:
+  handles kept); wheel pivots get `(hardY − len) / sz` (the root carries the scale); D01 box re-registered; the body
+  is moved along its up by `b·(1 − k)` (b = mean wheel-bottom y) so the tyres stay on the ground. `despawn` resets to 1
+  (R keeps the size). V05 split while scaled: front box / splitCom / half root scaled; unsplit re-applies the size.
+  GenVisual (fleet bodies drawn by the batch) multiplies its instance scale by the root's world scale.
+  Not scaled: Shield / burst-facing / bullet-tyre local offsets (use unscaled dims; cosmetic only).

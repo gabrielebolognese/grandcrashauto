@@ -337,10 +337,10 @@ export class GenVisual implements CarVisual {
   update(_dt: number): void {
     if (this.disposed) return;
     const b = this.batch;
-    const s = this.scale;
     this.root.updateMatrixWorld(true);
-    // body: root world × S(s)
+    // body: root world × S(s) (T2-N10: × the root's own scale = the driven car's live size)
     _m.copy(this.root.matrixWorld).decompose(_p, _q, _s);
+    const s = this.scale * _s.x;
     b.setPose(this.slot, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, s);
     // wheels: pivot y (suspension), steer, spin; hidden when the pivot is hidden (explosion)
     const nW = b.nW;
@@ -349,7 +349,7 @@ export class GenVisual implements CarVisual {
       const wv = this.wheels[this.wheelOf[i]];
       const o = (this.slot * nW + i) * 3;
       const base = this.dims.wheelPositions[this.wheelOf[i]];
-      b.wh[o] = (wv.pivot.position.y - base.y) / s;
+      b.wh[o] = (wv.pivot.position.y - base.y) / this.scale;
       b.wh[o + 1] = wv.pivot.rotation.y;
       b.wh[o + 2] = wv.spin.rotation.x;
       if (!wv.pivot.visible) wh |= 1 << i;
@@ -511,7 +511,7 @@ class GenHalf implements CarVisual {
     const b = this.batch;
     this.root.updateMatrixWorld(true);
     this.root.matrixWorld.decompose(_p, _q, _s);
-    b.setPose(this.slot, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, this.scale);
+    b.setPose(this.slot, _p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, this.scale * _s.x);
     let wh = 0;
     for (let i = 0; i < b.nW; i++) if (!this.wheels[this.wheelOf[i]]?.pivot.visible) wh |= 1 << i;
     b.whHide[this.slot] = wh;

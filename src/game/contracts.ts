@@ -708,6 +708,10 @@ export interface IPlayerVehicle extends GameSystem {
   /** Live-apply a new build (visuals + physics tuning) without respawning. */
   applyBuild(build: CarBuild): void;
   explode(): void;
+  /** T2-N10 (T6): uniform live size of the driven car, 0.1–12 (1 = stock; a new body starts at 1). */
+  setScale?(s: number): void;
+  /** T2-N10 (T6): the current size (setScale). */
+  readonly sizeScale?: number;
   /** Respawn repaired, upright, still, at the nearest safe road pose (or at `pose` if given). */
   reset(pose?: Pose): void;
   flip(): void;
