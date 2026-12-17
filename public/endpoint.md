@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 862 · 2026-12-17
+Endpoint version: 863 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11502,6 +11502,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v863 · 2026-12-17:** The Pinball Valley dot-matrix board (4 096 dots) is no longer drawn when it is off screen.
 
 - **v862 · 2026-12-17:** A giant pinball machine on a hillside NE of the city: plunger lane (hold Space), 90 m flippers on Q / E, pop bumpers, ramps, a loop, drop-target jackpot, a dot-matrix scoreboard that narrates you, MULTIBALL with 12 cars and TILT that collapses the whole table into the valley. Try: Teleport ▸ Sites ▸ Pinball Valley, or Tab ▸ World ▸ Pinball, or 'pinball go; pinball launch 1'.
 

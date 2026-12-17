@@ -84,7 +84,7 @@ export class Board {
     im.userData.owner = 'pinball';
     im.castShadow = false;
     im.receiveShadow = false;
-    im.frustumCulled = false; // its instances span 180 m: the default sphere is the geometry's
+    im.frustumCulled = true; // bounding sphere over every dot (computeBoundingSphere in layout)
     for (let i = 0; i < COLS * ROWS; i++) im.setColorAt(i, PAL[0]);
     this.mesh = im;
     this.layout(false);
@@ -110,6 +110,8 @@ export class Board {
       }
     }
     im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+    im.frustumCulled = true;
     this.shown.fill(255);
     this.fall = null;
     this.fallT = -1;
@@ -143,6 +145,7 @@ export class Board {
       f[i * 6 + 5] = -4 - this.rnd() * 22; // toward the viewer (board −Z faces the table after the group flip)
     }
     this.fallT = 0;
+    this.mesh.frustumCulled = false; // dots fly out of the board's sphere
   }
 
   private rnd(): number {
