@@ -4,6 +4,38 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T4-N01 Supercell** — `src/features/supercell/` (feature `supercell`, fx slot order 3, ids ['T4-N01']; API
+  `ctx.features.supercell` = Supercell (Storm.ts): `spawn({intensity, at LOCAL, mode, yaw?, over?, back?}) / end(now) /
+  setMode / steerTo(abs) / setHail(0..3|null) / tornado(instant) / startRide / coreAt / stageAt / updraft / inInflow /
+  status`, `.bursts.trigger(local?)`, `.hail.dropBoulder(x, z, size)`, `.ride.skip()`).
+  - Storm position / heading ABSOLUTE (no shift handler needed); hail SoA + ride shell pieces LOCAL (shifted in the
+    `originShift` handler). Core = storm centre; updraft / wall cloud = right flank 0.45 R, rear 0.2 R; inflow band =
+    [R, R + 1 km] ahead (dot > 0.2). Auto-ride needs: in the band, grounded or AGL < 400, moving toward the core
+    > 6 m/s for 2 s (so a hunting storm rolling over a parked player never lifts it), 60 s cooldown, god toggle.
+  - Cloud.ts: 4 meshes, all opaque DoubleSide except the shafts (depth clamped to the far plane, `noOriginShift`,
+    LOCAL uniforms): tower+anvil lathe from a PROFILE table (core weight, anvil weight, height fraction, kind), shelf =
+    one arc tube mesh (not instanced), wall cloud + funnel stub lathe, 4 billboard shafts (slot 3 = downburst bomb).
+  - Hail.ts: visual stones 1 InstancedMesh (octahedra, direct matrix writes), rays with an own RAPIER.Ray (≤ 24/frame),
+    player-car dents via `PlayerVehicle.dentBody` + `damage.breakGlass` (duck-typed private), boulders = Rapier balls
+    (CCD, tracked with onRemove, 1 InstancedMesh), impact = sudden decel or ground → D01 crush + D04 crater + D06
+    shardBurst. Carpet = RGBA vertex-colour grid round the PLAYER (snapped, keeps snow on recentre), grip through the
+    thin-ice `addIceGripLayer` (no T6 hook needed).
+  - Downburst.ts: ring = 1 instanced torus ShaderMaterial; felling = `terrain.blastTrees` along radial lines (≤ 4/frame),
+    pushes = D01 annulus 'impact' every 0.4 s, plane shear on `planes.body` (private, duck-typed) + sky traffic
+    `damage` + `markHit` (≤ 2 per burst).
+  - Ride.ts: car = T6 `lockTo` (CrashLab's lock), plane = P01 `rideFrom` (catapult follow), others `control.place`
+    per step; camera = `cameraRig.setOverride`; DOM veil / frost / flash overlay (class keep, z 40); car `invincible`
+    during it, `wreckCommand('fix')` after. Fall lands 250 m downwind of the lift point (streamed ground). carReset aborts.
+  - sound.ts synthesised (bed, hiss, rattle, wind loops; ticks / thud / boom / creak buffers). Sky preset `supercell`.
+  - Registered: command `supercell` (alias stormcell), spawnables `supercell.strong|severe|monster` (group Storms), god
+    items (Chaos → Supercell), chaos `supercell` (Mayhem+, 4–8 km, hunts at Apocalypse when near), Codex T4-N01,
+    action `supercell.skip` (pad INTERACT, gated) + context button SKIP (touch).
+  - Follow-ups (unverified in a browser, user rule): every shader's look (tower profile proportions, shelf wedge),
+    hail density / dent strength, boulder impact detection thresholds, ride camera framing, carpet z-fighting. Not
+    built: crowds C04 panic, roof-tile chips, headlight pops, fire fanning in the outflow, F11 cineGround crunch,
+    F17 cloud-deck hole on the pop, plane engine flame-out (toast only), E08 / B25 hooks (`ctx.features.supercell`
+    is there for them), cyclic second wall cloud moves nowhere (same updraft point).
+
 - **T4-N02 The Maw** — `src/features/maw/` (feature `maw`, preVehicle, ids ['T4-N02']; API `ctx.features.maw` = MawSystem:
   `open(localX, localZ, size) / close(s) / endNow / startDrain / spout / feed(n) / escape / setBlowhole / status`).
   - `shape.ts` = THE surface (pure): base = still − dipB (drain) ; rel(r) = min(funnel, −dipA) + lip. Funnel.ts's vertex

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1073 · 2026-12-17
+Endpoint version: 1074 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9457,6 +9457,58 @@ Filmable scene: `teleport city; skyroad preset tower; wait 4; director on; skyro
 break 1 at 0.5; bullettime on 0.3; wait 5; bullettime off`. Pave a flight: `become plane.viper; wait 2; skyroad pave
 on; wait 20; skyroad pave off; become car` (then drive your own flight path from its start).
 
+### T4-N01 · Supercell
+
+**A city-sized thunderstorm that moves across the world.** From 40 km it is a white tower with an anvil 6–15 km wide
+spread downwind; up close a slowly rotating black base, a green-tinted hail core, a shelf cloud rolling ahead of it and
+a wall cloud that lowers and spins before a tornado. Under the core the sky goes green-grey (W07 `supercell` sky),
+hail falls (peas at the edge → golf balls → baseballs → **real 0.8–1.5 m ice boulders** in the middle), the ground turns
+white (a hail carpet with low grip), downbursts slam out of the rain shaft and lay forests flat in a **starburst**,
+lightning strikes in the core plus **bolts from the blue** 8–15 km away, and Severe / Monster storms drop a **tornado**
+(F07) out of the wall cloud that follows the storm (a Monster can drop two).
+
+- **Intensities**: strong (12 m/s, core 1.2 km, anvil 6 km, tops 12 km, 6 min, hail up to baseballs) · severe (18 m/s,
+  core 2 km, anvil 10 km, tops 14 km, 9 min, 0.8 m boulders, a big tornado after 60–120 s) · monster (25 m/s, core
+  3 km, anvil 15 km, tops 16 km, 12 min, 1.5 m boulders, up to 2 monster tornadoes). One storm per world: a new spawn
+  moves / restarts it. It rains out over 20 s at the end.
+- **Steering**: target (toward the point it was aimed at, then wander) · wander (≤ 4°/s random turns) · road (follows the
+  nearest highway / street ahead, resampled 1 Hz) · hunt (comes for you with a 60 s lead, parks its core on you, never
+  rains out).
+- **Hail**: the player's car takes dents all over the roof and bonnet, the windscreen cracks then shatters (golf ball
+  and up), parked / traffic cars dent and their alarms go off, windows break, people get knocked over (baseball+),
+  water splashes. Boulders are real physics balls: they crush cars (D01 crush), crater the road, burst into ice shards,
+  thump and shake the camera, and now and then a near one gets a slow-mo dip.
+- **Downbursts** (every 40–90 s or on command): a dark rain bomb collapses out of the base, hits, and a dust / spray
+  curl ring rolls out to 2 km at 25 m/s: trees along 24 radial lines fall away from the centre, cars / props / people
+  are shoved outward, your car gets one hard push as the front passes. Planes below 1.5 km within 3 km get the
+  shear: a sink plus a headwind → tailwind flip (WINDSHEAR caution); landing traffic under it slams into the ground.
+- **The hailstone ride (the surprise)**: drive (or fly low) INTO the dust band ahead of the core (1 km wide, just
+  outside it) and keep going toward the core for 2 s: you are lifted, spiral 3 times up the updraft through the grey
+  cloud (lightning inside, frost creeping in), stop at 11 km while a 9 m ball of layered ice grows round you, burst out
+  of the anvil into the sun, and fall back: a frost blast, a shockwave, a 12 m crater, ice shards, the shell cracks in
+  6 pieces and the car sits in the crater, repaired and running. Enter / pad INTERACT / touch SKIP drops it at once.
+
+Commands:
+- `supercell [strong|severe|monster] [here | at <place> | X Z | crosshair | over] [hunt|wander|road]` — form one 3 km
+  upwind of the point (over = right on top). e.g. `supercell monster here hunt`, `supercell severe at downtown road`.
+  Alias `stormcell`.
+- `supercell hail pea|golf|baseball|boulder|auto` — force the hail size (auto = by distance to the core).
+- `supercell boulder` — one ice boulder 40 m ahead. · `supercell downburst [here | at <place> | X Z]` (no point: in the
+  rain shaft; works without a storm when you give a point).
+- `supercell tornado [now]` — the wall cloud lowers for 8 s, then a tornado drops (now = at once).
+- `supercell ride` — the hailstone ride for whatever you control (forms a storm overhead if there is none).
+  `supercell skip` drops the hailstone.
+- `supercell hunt|wander|road|target` (change behaviour) · `supercell end [now]` · `supercell status` (JSON: phase,
+  position ABSOLUTE, heading, distance, underCore, inflow, hail, boulders, downbursts, tornado, ride).
+- State: `gca.json().features.supercell`. Event `supercell {state: form|mature|tornado|downburst|boulder|ride|end}`.
+
+Filmable scenes:
+- (40 s) `teleport highway; car muscle; supercell monster here hunt; wait 6; cam director; supercell hail boulder;
+  wait 20; supercell tornado; wait 14` — the green core arrives, dents and stars on the windscreen, boulders crush the
+  cars ahead, a tornado drops behind you.
+- (35 s) `supercell severe here; wait 4; supercell ride; wait 30` — up the updraft, iced, spat out, the 11 km fall.
+- (25 s) `teleport forest; supercell severe here; wait 3; supercell downburst here; wait 20` — the starburst.
+
 ### T4-N02 · The Maw
 
 **A drivable whirlpool.** The sea opens: a funnel of white-streaked water 600 m to 2 km across and 90–300 m deep spins
@@ -14011,6 +14063,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1074 · 2026-12-17:** A city-sized thunderstorm (tower, anvil, shelf + wall cloud, green hail core) drifts across the world: hail from peas to 1.5 m ice boulders that crush cars, a white low-grip hail carpet, downbursts that flatten forests in a starburst, bolts from the blue, tornadoes from the wall cloud, and the hailstone ride (drive into the dust band ahead of the core). Tab → Chaos → Supercell, Spawn → Storms, or `supercell monster here hunt` / `supercell ride`.
 
 - **v1073 · 2026-12-17:** Arriving somewhere new no longer freezes the game while the busy-sky traffic looks up airports: titan airstrips and island runways are found in small background steps. Try: teleport skyshow.fiesta.giants alt ground.
 
