@@ -269,8 +269,8 @@ function rockGeometry(): THREE.BufferGeometry {
 }
 
 export interface FragmentPose {
-  /** Fragment centre − camera (m; ABSOLUTE difference, any size). */
-  rel: THREE.Vector3;
+  /** Fragment centre, LOCAL (scene) coordinates (any distance: placed per render camera in onBeforeRender). */
+  local: THREE.Vector3;
   /** Diameter (m). */
   D: number;
   /** Unit direction of motion (world). */
@@ -303,12 +303,16 @@ export class Fragment {
   /** The moon's direction (unit) and where the chunk sits on its disc (disc units). */
   readonly moonDir = new THREE.Vector3(0, 0.6, -0.8).normalize();
   readonly gap = new THREE.Vector2(0, -0.45);
+  /** The fragment's LOCAL centre and radius (m). */
+  private readonly local = new THREE.Vector3();
+  private R = 1500;
+  private readonly pair: THREE.Mesh[];
 
   constructor(private readonly ctx: GameContext) {
     this.geo = rockGeometry();
     this.RU = {
       uSun: { value: new THREE.Vector3(0, 1, 0) },
-      uSunCol: { value: new THREE.Color(2.2, 2.1, 1.95) },
+      uSunCol: { value: new THREE.Color(1.75, 1.66, 1.52) },
       uAmb: { value: new THREE.Color(0.05, 0.05, 0.06) },
       uVel: { value: new THREE.Vector3(0, -1, 0) },
       uHeat: { value: 0 },
@@ -382,6 +386,10 @@ export class Fragment {
     this.moon.name = 'moonfall.moon';
     this.moon.renderOrder = -7; // right after the sky dome, before every other transparent thing
 
+    this.pair = [this.rock, this.shell];
+    const before = (_r: THREE.WebGLRenderer, _s: THREE.Scene, camera: THREE.Camera) => this.proxyTo(camera);
+    this.rock.onBeforeRender = before;
+    this.shell.onBeforeRender = before;
     for (const m of [this.rock, this.shell, this.moon]) {
       m.frustumCulled = false;
       m.visible = false;
@@ -401,26 +409,18 @@ export class Fragment {
     ]);
   }
 
-  /** Place the rock + sheath (sky-space proxy beyond dp). show = false hides both. */
+  /** Show the rock + sheath at a LOCAL centre (the sky-space proxy is resolved per render camera). show = false hides both. */
   place(show: boolean, p: FragmentPose | null): void {
     if (!show || !p) {
       this.rock.visible = false;
       this.shell.visible = false;
       return;
     }
-    const cam = this.ctx.engine.camera as THREE.PerspectiveCamera;
-    const far = cam.far || 20000;
-    const dTrue = p.rel.length();
-    const dp = Math.max(200, far * 0.7);
-    const k = dTrue > dp ? dp / dTrue : 1;
-    const R = p.D * 0.5 * k;
-    this.rock.position.copy(cam.position).addScaledVector(p.rel, k);
-    this.rock.scale.setScalar(Math.max(1e-3, R));
+    this.local.copy(p.local);
+    this.R = p.D * 0.5;
     this.rock.quaternion.setFromAxisAngle(_axis, p.spin);
-    this.rock.visible = true;
-    this.shell.position.copy(this.rock.position);
-    this.shell.scale.copy(this.rock.scale);
     this.shell.quaternion.copy(this.rock.quaternion);
+    this.rock.visible = true;
     this.shell.visible = p.plasma > 0.003;
     const U = this.RU;
     (U.uVel.value as THREE.Vector3).copy(p.vel);
@@ -429,13 +429,39 @@ export class Fragment {
     U.uTime.value = p.time;
     this.SU.uPlasma.value = p.plasma;
     (U.uSun.value as THREE.Vector3).copy(SKY_UNIFORMS.uSkySun.value);
-    // ambient: earthshine at night, the sky's blue by day; haze low over the horizon (an atmosphere in front of it)
+    // ambient: earthshine at night, the sky's blue by day; a little haze low over the horizon
     const day = Math.max(0, Math.min(1, SKY_UNIFORMS.uSkySun.value.y * 4 + 0.3));
-    (U.uAmb.value as THREE.Color).setRGB(0.03 + 0.14 * day, 0.035 + 0.16 * day, 0.05 + 0.2 * day);
-    _v.copy(p.rel).multiplyScalar(1 / Math.max(1e-3, dTrue));
-    const el = Math.max(0, _v.y);
+    (U.uAmb.value as THREE.Color).setRGB(0.03 + 0.12 * day, 0.035 + 0.14 * day, 0.05 + 0.17 * day);
+    const cam = this.ctx.engine.camera.position;
+    _v.copy(p.local).sub(cam);
+    const l = _v.length();
+    const el = l > 1e-3 ? Math.max(0, _v.y / l) : 1;
     (U.uHazeCol.value as THREE.Color).copy(SKY_UNIFORMS.uHorizon.value);
-    U.uHaze.value = (0.12 + 0.4 * day) * (1 - Math.min(1, el / 0.35)) * (1 - p.heat * 0.6);
+    U.uHaze.value = (0.08 + 0.2 * day) * (1 - Math.min(1, el / 0.2)) * (1 - p.heat * 0.7);
+    // until the first render places them: around the update camera
+    this.proxyTo(this.ctx.engine.camera);
+  }
+
+  /**
+   * Sky-space proxy for THIS camera (onBeforeRender: the director / photo cams move the camera after the features
+   * update; env captures and the PiP render with their own cameras): beyond dp = proxyK × far, drawn at dp along the
+   * true direction, scaled by dp / dTrue (same angular size); inside dp, plain world space. No allocation.
+   */
+  private proxyTo(camera: THREE.Camera): void {
+    const e = camera.matrixWorld.elements;
+    const cx = e[12], cy = e[13], cz = e[14];
+    const rx = this.local.x - cx, ry = this.local.y - cy, rz = this.local.z - cz;
+    const dTrue = Math.sqrt(rx * rx + ry * ry + rz * rz);
+    const far = (camera as THREE.PerspectiveCamera).far || 20000;
+    const dp = Math.max(200, far * 0.7);
+    const k = dTrue > dp ? dp / dTrue : 1;
+    const R = Math.max(1e-3, this.R * k);
+    for (const m of this.pair) {
+      m.position.set(cx + rx * k, cy + ry * k, cz + rz * k);
+      m.scale.setScalar(R);
+      m.updateMatrix();
+      m.matrixWorld.copy(m.matrix); // top-level scene children: world = local
+    }
   }
 
   /** The moon overlay: smoothed toward its targets (real time). `nightK` = how much the sky's own moon shows. */

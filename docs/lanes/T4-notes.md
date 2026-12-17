@@ -1094,6 +1094,42 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `CanopyDrops.ts`: DOM droplets (28, Web Animations, blown outward from the centre), `fade-cine`. Plume → `rain()`
     (speed from the plane's ground speed), shore blast < `dropsNear` m from the camera / car launch → `splash()`.
 
+- **E09 Moonfall** — `src/features/moonfall/` (feature `moonfall`, fx order 8, ids ['E09']; `ctx.features.moonfall` =
+  MoonfallSystem: `start({ax, az, sizeKm, eta, label})` ABSOLUTE → "ok:"/"error:", `cancel()`, `respawnRim()`,
+  `status(full)`, `flying`, `eta`).
+  - `path.ts` MoonPath: ABSOLUTE, analytic in game time. Start S = camera + moon dir (offset onto the chunk spot of the
+    disc) × startKm (380); s0 = |S − T|. crack (≤ 12 % ETA) sits at S; approach s = s0·e^(−k t) to sF = finalSpeed ·
+    finalT (log-linear = steady angular growth); final = cubic Hermite (start slope = k·finalT ≤ 2.5, end endSpeedK).
+    dir(s) blends T→S into the entry direction u (S's bearing, elevation clamped 35–60°) between s0 and 60 km.
+  - `Fragment.ts`: rock (IcosahedronGeometry(1, 7) = 1280 tris, merged + displaced, fissure + entry-heat shader lit
+    by `SKY_UNIFORMS.uSkySun`), plasma shell (same geo ×1.3, additive, stretched back along the motion), the moon
+    overlay (quad at 0.9·far, depth-clamped, renderOrder −7, premultiplied: phase like Sky.ts, cracks + the chunk gap).
+    Sky-space proxy: drawn at dp = 0.7·far along the true direction × dp/dTrue when farther (no pop), resolved in
+    the rock/shell `onBeforeRender` for the RENDER camera (director / photo cams move the camera after features update).
+  - The one E09 smoke run (`--params moonfalltest`): no page / shader errors; SwiftShader ran game time at ~0.17×, so
+    the screenshots only reached the approach (a bright speck near the view centre); impact visuals unverified.
+  - Moon source (`pickMoon`): E08's omen moon when active (we draw no overlay, E08 draws its crack/chunk), the sky's
+    moon when `uMoon > 0.05` and up (overlay tracks live `uMoonDir` = the clock moves it), else our own moon over the
+    target (28° up, in view of a chase cam). DECISION: our own overlay instead of a W07 `uOvMoonCrack` preset feature (no T3 file touched;
+    the day sky has no moon to crack). Touch: after a 'real'-moon impact the moon keeps its glowing wound at night until
+    a world restore (`scar`).
+  - `Puffs.ts`: ONE instanced draw for trail (CPU ring, ≤ 400), fireball dome/column/cap, base surge, ejecta streaks
+    (ballistic, g 22, apex ~20 km), cancel burst shards; all relative to `uAnchor` (impact point, rewritten each
+    frame from ABSOLUTE), analytic from `uImpact`; uploads only the written instance range (core/nogc).
+  - `Crater.ts`: LavaCore (polar grid conformed to W06's bowl h − depth·(1 − u²), Voronoi crust cooling over
+    lavaCoolS, dim glow kept) + Whiteout (DOM, z 6).
+  - `presets.ts`: W07 `moonfall` (replace; `aimMoonSky(dir, wind)` mutates light/glowDir/weatherFloor.wind per frame).
+    Weight 0.2 over the approach, → 1 in the entry; after impact aimed at the rising fireball, 1 for 8 s then out over
+    30 s; F04 `meteors.winter(180)` at +4 s.
+  - Impact steps (one per frame): F01 nuke blast (radius R = 1.3·D) → F02 ring (reach 40 km — F02 caps at 20 km —,
+    speed 3000) → W06 crater (r D, depth 0.2 D, rim 0.04 D; `flat` = W06 ignored it: city/airport) + D01 crush r D →
+    tsunami mega (water) / lava core → bigMoment → F10 mushroom plume → winter. Rock rain = F04 `drop`s from the
+    crater's bearing (45 % within 3 km of you). Player: inside R → destroyed at d/3000 s + `director.cut` 12 s +
+    context button RESPAWN AT THE CRATER RIM (`moonfall rim`); < 15 km → car impulse ∝ 1/d / plane joints facing it.
+  - Tides (last 30 s): G09 `gravityZone(T, 10 km, 0.7)`, wind floor, `npcStartled` every 3 s, shakes; sounds via
+    existing T4 events (`wonders.sfx` groan = the crack, `meteors.sfx` roar / airburst). `moonfall.start` event = E06
+    exodus. `?moonfalltest` = moonfall 5 km ahead, 3 km, 20 s after autostart.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1248,8 +1284,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   command syntax must match `moonfall X Z 3 25` (or change Apocalypse.ts' MOONFALL entry); F14 music should listen to
   the `apocalypse` event (cut at start, stinger at act 2); the sky shards are plain F04 rocks (no white-violet tint
   option in `drop` yet); `scripts/scenarios/e08.mjs` skipped (user rule).
-  E09: register `moonfall` itself; `impactWinter` already exists (meteors/skies.ts) → `meteors.winter(180)`.
-  B26 / B27: keep `sky: { preset: 'neon' }`.
+  B26 / B27: keep `sky: { preset: 'neon' }`. E09 now registers `moonfall X Z 3 25` (E08's syntax: x z size eta).
+- E09 follow-ups: the +12 m tide on the fragment side is NOT built (O01 `env.setWaterDip` clears on depth ≤ 0: needs a
+  T3 "raise" option); F02 caps a ring's reach at 20 km (spec 40 km); `scripts/scenarios/e09.mjs` skipped (user rule);
+  the fireball / ejecta / moon overlay are unverified on a GPU (one SwiftShader smoke run with `?moonfalltest`).
 - Asked T7 for `planes.blackout?(s)` (nose strike) and T6 for `vehicle.stall?(s)` (car strike); E03 already calls them.
 - F05: T6 `vehicle.zap?(s)` still pending (treesNear landed and is used: Targeting + `lightning strike tree`).
 - B25 follow-ups: `scripts/scenarios/b25.mjs` skipped (user rule). Tesla buzz / 'tempest' music need F11 / F14

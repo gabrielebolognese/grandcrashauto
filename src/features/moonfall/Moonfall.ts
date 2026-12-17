@@ -60,7 +60,8 @@ const _m4 = new THREE.Matrix4();
 const _amb = new THREE.Color();
 const _pose = { position: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, 1) };
 /** The fragment's pose, reused every frame (rel / vel point at the module temps). */
-const _fp: FragmentPose = { rel: _relCam, D: 3000, vel: _velN, heat: 0, plasma: 0, fissure: 0.4, time: 0, spin: 0 };
+const _fragL = new THREE.Vector3();
+const _fp: FragmentPose = { local: _fragL, D: 3000, vel: _velN, heat: 0, plasma: 0, fissure: 0.4, time: 0, spin: 0 };
 
 const rr = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -344,9 +345,17 @@ export class MoonfallSystem implements FeatureSystem {
 
   // ─────────────────────────────── per frame ───────────────────────────────
 
+  /** ?moonfalltest: a fast moonfall 5 km ahead right after autostart (a smoke run draws every moonfall shader once). */
+  private test = typeof location !== 'undefined' && new URLSearchParams(location.search).has('moonfalltest');
+
   update(dt: number): void {
     const { ctx } = this;
     this.clock += dt;
+    if (this.test && this.clock > 1 && ctx.game.state === 'driving') {
+      this.test = false;
+      const r = ctx.commands.exec('moonfall ahead 5 3 20');
+      if (r.startsWith('error')) reportError('[moonfall] test', r);
+    }
     const P = this.path;
     const off = ctx.origin.offset;
     _anchor.set(P.tx - off.x, P.ty, P.tz - off.z);
@@ -427,7 +436,8 @@ export class MoonfallSystem implements FeatureSystem {
     const sp = _vel.length();
     if (sp > 1e-3) _velN.copy(_vel).multiplyScalar(1 / sp);
     _relCam.set(P.tx - off.x + _rel.x - cam.x, P.ty + _rel.y - cam.y, P.tz - off.z + _rel.z - cam.z);
-    this.proxy.position.set(P.tx - off.x + _rel.x, P.ty + _rel.y, P.tz - off.z + _rel.z);
+    _fragL.set(P.tx - off.x + _rel.x, P.ty + _rel.y, P.tz - off.z + _rel.z);
+    this.proxy.position.copy(_fragL);
     // heating / plasma from the entry on; fissures brighten as it comes
     const ent = sstep((entryM - s) / (entryM * 0.75));
     const plasma = ent * (ctx.quality.isMobile ? 0.75 : 1);
@@ -582,6 +592,16 @@ export class MoonfallSystem implements FeatureSystem {
     add(0.15, 'bigMoment', () => {
       ctx.events.emit('bigMoment', { position: A.clone(), score: 3, kind: 'moonfall', radius: R * 2 });
     });
+    // six ground layers around the bowl (the close-up detail: fire, dust rings, lights)
+    for (let k = 0; k < 6; k++) {
+      add(0.2 + k * 0.09, `layer ${k + 1}`, () => {
+        const a = (k / 6) * Math.PI * 2 + rr(-0.4, 0.4);
+        const r = D * rr(0.35, 0.95);
+        const x = A.x + Math.cos(a) * r, z = A.z + Math.sin(a) * r;
+        const pos = new THREE.Vector3(x, this.ground(x, z) + 20, z);
+        ctx.fx.explosionEx?.({ position: pos, radius: 70, kind: 'impact', nearSurface: this.water ? 'water' : 'ground', light: k === 0 });
+      });
+    }
     add(1.0, 'smoke column', () => {
       ctx.fx.plume?.({ position: A.clone(), kind: 'mushroom', height: 4500, width: 2600, life: 420, glow: 1, source: 'moonfall' });
     });

@@ -26,7 +26,7 @@ export const MF = defineFeatureConfig('moonfall', {
   proxyK: 0.7,
   /** The moon overlay: angular radius (rad, = the sky shader's moon) and the fixed elevation when the moon is down. */
   moonR: 0.017,
-  ownMoonEl: 44,
+  ownMoonEl: 28,
   /** Fireball radius = fireballK × D; shock ring reach / visual speed. */
   fireballK: 1.3,
   shockReach: 40000,

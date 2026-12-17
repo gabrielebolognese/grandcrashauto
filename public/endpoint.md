@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 999 · 2026-12-17
+Endpoint version: 1000 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13047,6 +13047,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1000 · 2026-12-17:** Moonfall polish: the falling fragment now stays locked to the sky in director and photo shots, the moon you crack sits low enough to see from the car, and six ground blasts ring the crater at impact. Try: Tab → Chaos → Moonfall.
 
 - **v999 · 2026-12-17:** A three-floor glass megamall now stands beside Vertigo, its doors facing the garage: burst through the doors, smash shop fronts, climb escalators, topple the 28 m festive tree (🎄 TREE) and race the steel shutters in a LOCKDOWN (🚨). Try: mall go doors; mall lockdown · God ▸ Destruction ▸ Drop the Galleria vault.
 
