@@ -31,6 +31,7 @@ const _p = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _m = new THREE.Vector3();
 const _he = { x: 0, y: 0, z: 0 };
+const _lv = { x: 0, y: 0, z: 0 };
 
 export type SizeKind = 'car' | 'animal' | 'person' | 'plane' | 'self' | 'none';
 
@@ -81,6 +82,8 @@ export class SizeRay {
   last: SizeLog | null = null;
   private logV: FleetVehicle | null = null;
   private logT = -1;
+  /** X08 cinematic hook (the launcher's slow-mo) for giant landings. */
+  onBig: ((p: THREE.Vector3, dp: number) => void) | null = null;
   readonly stats = { zaps: 0, resized: 0, crushes: 0, lastCrushDp: 0, refused: null as string | null };
 
   constructor(private ctx: GameContext, private sound: WeirdSound, private animals: AnimalGrip) {}
@@ -286,7 +289,7 @@ export class SizeRay {
     if (this.logT > 0) {
       this.logT -= dt;
       if (this.logT <= 0 && this.last && this.logV?.alive && this.logV.body) {
-        const lv = this.logV.body.linvel();
+        const lv = this.logV.body.linvel(_lv);
         this.last.speed1s = r2(Math.sqrt(lv.x * lv.x + lv.y * lv.y + lv.z * lv.z));
       }
     }
@@ -361,6 +364,7 @@ export class SizeRay {
     ctx.cameraRig.shake(Math.min(0.7, (dmg / 2500) * (60 / (60 + camD))), 0.4);
     this.stats.crushes++;
     this.stats.lastCrushDp = Math.round(dmg);
+    this.onBig?.(p, dmg);
   }
 
   // ───────────────────────────── render (X01 tracer batch) ─────────────────────────────

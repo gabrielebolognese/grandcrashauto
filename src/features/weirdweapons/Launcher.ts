@@ -83,6 +83,9 @@ export class Launcher {
   private clock = 0;
   private fireDownT = -1;
   private lastCarT = -10;
+  /** Cinematic slow-mo: real seconds left / real seconds since the last one. */
+  private slowT = 0;
+  private slowGap = 99;
   /** Ragdoll cannon: seconds ALT has been held (its own 0–1.5 s charge). */
   altHoldT = 0;
   readonly stats = { people: 0, cars: 0, cows: 0, impacts: 0, lastImpactDp: 0, lastImpactKind: null as string | null, refused: 0 };
@@ -118,6 +121,25 @@ export class Launcher {
     else if (!altHeld) this.altHoldT = 0;
     this.stepCars(dt);
     if (this.cows.length) this.stepCows(dt);
+  }
+
+  /** A big hit near the camera: a short slow-mo breath (not for the agent / the film recorder). */
+  cine(p: THREE.Vector3, dp: number): void {
+    const { ctx } = this;
+    if (dp < WW.slowmoDp || this.slowGap < WW.slowmoGap || ctx.agent || ctx.engine.filming) return;
+    if (ctx.engine.camera.position.distanceTo(p) > WW.slowmoDist) return;
+    this.slowGap = 0;
+    this.slowT = WW.slowmoS;
+    ctx.game.holdTimeScale('weirdweapons.cine', WW.slowmoScale);
+  }
+
+  /** Every frame, real time: ends the slow-mo. */
+  realTick(realDt: number): void {
+    this.slowGap += realDt;
+    if (this.slowT > 0) {
+      this.slowT -= realDt;
+      if (this.slowT <= 0) this.ctx.game.holdTimeScale('weirdweapons.cine', null);
+    }
   }
 
   // ───────────────────────────── fire ─────────────────────────────
@@ -312,6 +334,7 @@ export class Launcher {
     this.stats.impacts++;
     this.stats.lastImpactDp = Math.round(dp);
     this.stats.lastImpactKind = hit?.tag?.kind ?? 'body';
+    this.cine(_c, dp);
     ctx.events.emit('weirdweapons.impact', { kind: 'car', position: _c, dp });
   }
 
@@ -405,6 +428,8 @@ export class Launcher {
     this.cows.length = 0;
     this.fireDownT = -1;
     this.altHoldT = 0;
+    if (this.slowT > 0) ctx.game.holdTimeScale('weirdweapons.cine', null);
+    this.slowT = 0;
   }
 
   /** Is this rigid body one of our launched cars? (the bubble / size ray treat it like any car) */
@@ -415,5 +440,7 @@ export class Launcher {
 
   dispose(): void {
     this.clear();
+    if (this.slowT > 0) this.ctx.game.holdTimeScale('weirdweapons.cine', null);
+    this.slowT = 0;
   }
 }

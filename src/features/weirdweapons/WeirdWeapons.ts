@@ -11,6 +11,7 @@ import { WW } from './config';
 import { Launcher } from './Launcher';
 import { SizeRay, type SizeKind } from './SizeRay';
 import { WeirdSound } from './Sound';
+import { WeirdModels } from './models';
 
 /**
  * X08 · WEIRD WEAPONS (T7): five X01 defs (category 'weird', `custom` fire handlers) — ragdoll cannon, car launcher,
@@ -45,6 +46,8 @@ export class WeirdWeapons implements FeatureSystem {
   readonly launcher: Launcher;
   readonly bubbles: Bubbles;
   readonly size: SizeRay;
+  readonly models: WeirdModels;
+  private readonly muzzleFn = (out: THREE.Vector3): THREE.Vector3 | null => this.muzzle(out);
   readonly defs: WeaponDef[] = [];
   private offs: (() => void)[] = [];
   private altPrev = false;
@@ -55,6 +58,8 @@ export class WeirdWeapons implements FeatureSystem {
     this.launcher = new Launcher(ctx, this.sound);
     this.bubbles = new Bubbles(ctx, this.sound, this.launcher);
     this.size = new SizeRay(ctx, this.sound, this.bubbles.animals);
+    this.models = new WeirdModels(ctx);
+    this.size.onBig = (p, dp) => this.launcher.cine(p, dp);
   }
 
   get weapons(): Weapons | null {
@@ -106,13 +111,19 @@ export class WeirdWeapons implements FeatureSystem {
       ...base, id: 'bubbleGun', name: 'Bubble gun', icon: '🫧', hosts: ALL_HOSTS,
       fire: { mode: 'auto', rate: 4, spreadRad: 0 }, alt: 'none', color: 0xbfe8ff,
       blurb: 'Slow wobbling soap bubbles: whatever one touches (cars, trucks, people, cows) is wrapped and floats up for 8 s, then the bubble pops and it falls. Shoot a bubble to pop it early.',
-      custom: (w) => this.bubbles.fire(w),
+      custom: (w) => {
+        this.bubbles.fire(w);
+        this.models.kick(0.25);
+      },
     });
     out.push({
       ...base, id: 'sizeRay', name: 'Grow / shrink ray', icon: '📏', hosts: ALL_HOSTS,
       fire: { mode: 'semi', rate: 1 / WW.zapS, spreadRad: 0 }, alt: 'none', color: 0x7dff9a,
       blurb: 'A green (grow ×2) or pink (shrink ×½) beam: stack it — three zaps make a cow 12× bigger, and giants crush what they land on. ALT toggles grow / shrink.',
-      custom: (w) => this.size.fire(w),
+      custom: (w) => {
+        this.size.fire(w);
+        this.models.kick(0.5);
+      },
       altText: () => {
         const t = this.size.grow ? 'GROW' : 'SHRINK';
         if (t !== this.sizeAltText) this.sizeAltText = t;
@@ -130,6 +141,7 @@ export class WeirdWeapons implements FeatureSystem {
     const { ctx } = this;
     const w = this.weapons;
     this.bubbles.init();
+    this.models.init();
     if (w) {
       for (const d of this.makeDefs()) {
         this.defs.push(d);
@@ -145,6 +157,7 @@ export class WeirdWeapons implements FeatureSystem {
       this.size.onShift(delta);
     }));
     this.offs.push(ev.on('carReset', () => this.clear()));
+    this.offs.push(ev.on('weirdweapons.launch', (e) => this.models.kick(e.kind === 'car' ? 1 : 0.8)));
     this.offs.push(ev.on('physicsBudget.cleanup', () => this.clear()));
     // bullets, rockets and blasts pop bubbles
     this.offs.push(ev.on('weaponHit', (e) => {
@@ -180,8 +193,10 @@ export class WeirdWeapons implements FeatureSystem {
     this.size.fixedUpdate(dt);
   }
 
-  update(_dt: number): void {
+  update(dt: number): void {
+    this.launcher.realTick(this.ctx.engine.realDt || dt);
     this.bubbles.update(this.weapons?.frameAlpha ?? 1);
+    this.models.update(this.ctx.engine.realDt || dt, this.weapons, this.muzzleFn);
   }
 
   /** LOCAL muzzle of the current host (mount 'pod', else the first). */
@@ -293,6 +308,7 @@ export class WeirdWeapons implements FeatureSystem {
     for (const f of this.offs) f();
     this.offs = [];
     this.bubbles.dispose();
+    this.models.dispose();
     this.launcher.dispose();
     this.sound.dispose();
   }

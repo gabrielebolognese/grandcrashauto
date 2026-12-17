@@ -30,6 +30,13 @@ export const WW = defineFeatureConfig('weirdweapons', {
   /** D01 impact damage = ½ m Δv² / impactJPerDp, ≤ impactDpMax. */
   impactJPerDp: 3500,
   impactDpMax: 6000,
+  /** Cinematic touch: a big hit (≥ slowmoDp) within slowmoDist of the camera slows time to slowmoScale for slowmoS real
+   *  seconds (at most once every slowmoGap s; never for the agent / the film recorder). */
+  slowmoDp: 1500,
+  slowmoDist: 90,
+  slowmoScale: 0.3,
+  slowmoS: 0.55,
+  slowmoGap: 5,
 
   // ── bubble gun ──
   bubbleSpeed: 15,

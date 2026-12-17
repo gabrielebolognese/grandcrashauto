@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 761 · 2026-12-17
+Endpoint version: 762 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10097,6 +10097,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v762 · 2026-12-17:** The weird weapons now show up in your hands (brass ragdoll cannon, striped car tube, wooden cow catapult, bubble wand, retro size ray; roof-mounted on cars), and a big car-into-building smash or a giant-cow landing near you gets a short slow-mo breath. Try: weird setup, then hold J.
 
 - **v761 · 2026-12-17:** Lane notes for the UFO mothership (no gameplay change).
 

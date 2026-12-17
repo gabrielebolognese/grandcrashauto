@@ -74,6 +74,7 @@ const _rv = { x: 0, y: 0, z: 0 };
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _imp = { x: 0, y: 0, z: 0 };
 const _he = { x: 0, y: 0, z: 0 };
+const _ct = { x: 0, y: 0, z: 0 };
 
 export class Bubbles {
   readonly cap: number;
@@ -212,7 +213,7 @@ export class Bubbles {
         const v = F.colliders.get(c.handle);
         if (v) return Math.max(1.2, v.def.body.length * 0.5 * v.scale);
       }
-      const ct = c.translation();
+      const ct = c.translation(_ct);
       const off = len3(ct.x - bx, ct.y - by, ct.z - bz);
       let e = 0;
       const st = c.shapeType();
