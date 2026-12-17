@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1062 · 2026-12-17
+Endpoint version: 1063 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13864,6 +13864,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1063 · 2026-12-17:** Crowd-surfing stops cleanly when the Human Tide drains away (no floating on a vanished pile).
 
 - **v1062 · 2026-12-17:** Far teleports (ground and air) now read the arrival height from the worker-built ground instead of a 0.4-1.3 s main-thread freeze behind the warp cover. Try: teleport ring.4 alt ground, or teleport ring.3 alt 500.
 

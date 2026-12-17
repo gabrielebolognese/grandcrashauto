@@ -385,6 +385,7 @@ export class TideSystem implements FeatureSystem {
     const A = this.A, R = this.render;
     if (!A || !R) return;
     if (!this.alive) {
+      if (this.carriedNow || this.ctx.walker.carrier === this.carrierFn) this.surfWire();
       if (R.far.visible || R.near.visible) R.update(A, this.t, TIDE.refreshS, dt, 0, 0);
       return;
     }
