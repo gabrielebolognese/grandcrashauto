@@ -983,6 +983,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     swamp.riverboat (lazyPlaces, only while near); target words riverboat / wreck / village / bayou; God → World → Swamp
     (6 buttons); Codex B10; fragment B10.md; events swamp.gasflash / swamp.wisps / swamp.skid.
 
+- **B10-b Swamp extras** (2026-12-17, v1189 / v1194 / v1197):
+  - Airboat = NEW feature `src/features/airboat/` (slot postCamera, mode `airboat`, playable `swamp.airboat` group Ships):
+    Airboat.ts (one dynamic 900 kg cuboid, 4 corner buoyancy springs from `terrain.waterInfo`, fan thrust, quadratic
+    drag, keel slip, low friction → slides over mud/grass, rudder torque works at a standstill, righting torque, prop
+    wash `ragdollHit/throwAt` behind, bow bowls people, Δv hits → D01 impact, > wreckDv / X → D01 explosion
+    legacyEvent), model.ts (merged vc.flat + spinning prop + blur disc), Roar('rocket') sound reused from absurd/sound,
+    own chase cam, driver = characters 'sitPilot'. index.ts: boarding scan (0.2 s, car/foot) of `village.airboats`
+    (village.ts `airboatPose / takeAirboat`, re-hidden after restoreAll) + the parked loose boat; ctx.carInteract chain
+    (F in a car), context button 🛶, phone r1 FULL / r2 STEP OFF; exit = foot on its deck, boat stays parked (despawn
+    > 2.2 km → back to its jetty). Commands `airboat [go|here|board|exit|wreck|info]`, Codex B10-b. NOT a T7 ship type
+    (TODO(SH01/SH02) in index.ts header): T7 could add an `airboat` ShipTypeId later and this can hand over.
+  - Lift bridge: `sites.ts liftBridgeInCell` (7 km, Newton walk onto a bayou centreline with chanW ≥ 26, shortest
+    bank-to-bank of 12 bearings, gap 40–170), `liftbridge.ts` (Kit segments: 2 towers, 2 counterweights, the span;
+    span = kinematic body moved in pose(); auto-raise for mode airboat/ship/sub within boatReach; D01 per tower + span;
+    tower falls about X into the water, its counterweight drops; 1 tower left → span TILTS about the held end into a
+    ramp, 0 → drop flat), 🔔 context button (Swamp.nearLift), command `liftbridge`, place swamp.liftbridge.
+  - Pump station: `sites.ts pumpInCell` (6 km), `pump.ts` (hall seg slumps + 3 pipe geysers, chimney seg topples −x,
+    transformer yard arc = electric D01 (lights the gas), diesel tank explodes; outlets gush via fx.mist while running),
+    command `pumpstation`, place swamp.pump. Codex B10-c (lift + pump) in biome-swamp/index.ts.
+  - W05: types APPENDED `rustyWaterTower` (swamp table + def), `swampRiverboat` + `liftBridge` (proxy kinds
+    'riverboat' / 'liftbridge' added to sites/types.ts; lattice `proxyOf` checks BOAT_CELL / LIFT_CELL sites after the
+    violet ones, imports features/biome-swamp/sites.ts (pure)). Riverboat shatter / tower fall / hall → markRuin.
+    landmarks `landmark fell` on those proxies names the swamp commands.
+
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
@@ -1105,13 +1129,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
-- **B10 follow-ups:** `scripts/scenarios/b10.mjs` not written (user rule). Not built: the pumping station, the lift
-  bridge over the main channel, a RUSTED water tower model (uses W05's standard one), R02 levee data (`road.levee` etc.
-  are data for T5; highways already treat ground < 0.3 m as water → bridges / raised decks), airboats are static props
-  (SH01/SH02 drivable airboat not wired), V01 should read `surfaceInfoAt().sink` itself (then delete mud.ts' visual
-  sink). Wetland water is only exact within the near-field seabed bake (~1.5 km): the far mask uses `swampLand`, which
-  ignores highway carving. The wisps' path is a straight meander (no obstacle avoidance). Village / riverboat never seen
-  running beyond one forced-biome smoke run.
+- **B10 follow-ups:** `scripts/scenarios/b10.mjs` not written (user rule). R02 levee data (`road.levee` etc. are data for
+  T5). V01 should read `surfaceInfoAt().sink` itself (then delete mud.ts' visual sink). Wetland water is only exact
+  within the near-field seabed bake (~1.5 km). Wisps: no obstacle avoidance. B10-b never seen running (no smoke run):
+  lift-bridge approaches may float / clip on odd banks (ground sampled once at build), the pump outfall search marches
+  ≤ 46 m for water, the airboat tuning (spring 19 kN/m, thrust 9.5 kN, dragQ 14) is by calculation only. Airboat has
+  no horn / no gamepad-specific actions beyond the generic block; no T7 hand-over (SH01 could own an airboat type).
 - **B13 follow-ups:** `scripts/scenarios/b13.mjs` not written (user rule). B13-b added chunk bodies, gorge bridges,
   mines, observatories (never seen running: no smoke run; first visit may need placement tuning — gorge rim check,
   mine flatness 18 m, observatory flatness 7 m). Roads may cross a gorge (highway decides bridge vs dip). 'crystalHum' / 'prism-chimes' ambience + the 'crystal' explosion style are data
