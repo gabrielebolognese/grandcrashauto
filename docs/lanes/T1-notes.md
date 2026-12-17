@@ -559,6 +559,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hyperloop yields), T6 (rails), T2 (FYI hooks). CONFIG.streaming NOT tuned (the main thread, not streaming, is the
   bottleneck). Follow-up Z09-h = the timing re-run once those land.
 
+- **Z09-h GPU timing re-run** (2026-12-17, v894, after T2/T3/T4/T5/T6 answered the Z09-f/g asks): FAIL but better.
+  14 hops (hop 15 `teleport ring.4 alt ground` hung 90 s again, as in Z09-e hop 10; Z09-f's 20 hops had none =
+  intermittent), 303 s. Ground control median cold 2.43 s (Z09-f 3.07), prefetch 4.17, air 1.53 / 1.86 (overall
+  1.77), every stream timed out, holes@ctl 36–199, 550–900 jobs pending, 4.7–17.5 fps. Place providers FIXED: slowest
+  call 83 ms (was 4010). Remaining hitch owners: teleport 2.6 s, biomeStorm 2.07 s (ONE frame, Storm-border ground
+  arrival), structures 2.0 (every hop), world 2.0, camera 1.9 (one hop), env 1.7, hyperloop 1.5, water 1.5, forest
+  1.1; shader compiles world-ground (towns) 1.7 s, wonders.solid 1.3 s, lib:vc.flat 0.75 s. Asked T4 / T5 / T2 / T3.
+  genbench at ring-4 spots: gen is fine (corridors 1.0–1.2 s first touch, L6 15–46 ms): the hang is main-thread.
+  FOUND (worker ordering, independent of the main thread): `prepare()` → `colliders.requestArea` queued the arrival
+  collider chunks, and the next frame's `pool.pump()` runs BEFORE `tiles.select()`, so each worker's 3-deep pipeline
+  filled with first-touch collider chunks (~1.2 s each, corridor routes) before the −3e6 cover tiles were even
+  wanted; in pass B `warmAll` occupied EVERY worker for ~1.2 s right before the jump (= prefetch gain −26 / −71 %).
+  Fixed (T1 hooks in src/terrain, marked Z09-h): `Terrain.prioritize` wants the arrival's cover levels at −3.5e6 at
+  once and every frame of the rush (`cover` window, radius = view); `WorkerPool.maxInFlight` = 1 during the rush
+  (`CONFIG.streaming.rushInFlight`; results refill a worker on arrival, so ~free); `warmAll` leaves worker 0 free.
+  NOT measured (budget spent). teleport-timing.mjs now pauses V8 over CDP when the page stalls (`stallStacks`: two
+  stacks 3 s apart + source snippets, in the log and json `stall`) → the next run names the ring-4 hang's code.
+  Next (Z09-i): re-run; read `[tt] stall stack`; ask its owner.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
@@ -765,3 +784,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   T1 hook Deck.ts `cullBounds()`: one deck-wide sphere (×1.25 + 30 m) on every deck InstancedMesh, culling on.
   Desktop screenshot timed out again (machine 95 % CPU). 4 undocumented aliases (B24, T5-N02) documented.
   Probe trick: `.smoke/h853/` = rolldown bundle of a TS file importing pure mesh builders → node prints tri counts.
+- From HEALTH-865 (v881): 0 page / overlay errors, but desktop AND phone first screenshots starved (machine 89–98 % CPU);
+  calls 127 / 120, tris 607k / 527k (phone > 300k, Z07), heap 449 MB. If screenshots keep timing out on both runs,
+  a quieter-moment smoke or a `draws` audit (perf/audit.mjs, its own task) should settle starvation vs a heavy frame.

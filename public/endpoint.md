@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 909 · 2026-12-17
+Endpoint version: 910 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11939,9 +11939,9 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 
 | Command | What it does |
 |---|---|
-| `teleport <place>` / `teleport at X Z` | unchanged, just faster: use `wait 4` after a ground teleport (`wait 3` after a `streaming prefetch` of it) and `wait 2` after an air one (measured on a busy machine, 2026-12-17: ground 2.4–4.6 s, air 1.7 s; the first seconds after a long jump can still stutter while the new region's place lists are built) |
+| `teleport <place>` / `teleport at X Z` | unchanged, just faster: use `wait 4` after a ground teleport (`wait 3` after a `streaming prefetch` of it) and `wait 2` after an air one (measured on a busy machine, 2026-12-17: ground median 2.4 s (2.2–7 s), air 1.2–2.0 s; the first seconds after a long jump can still stutter while the new region is built) |
 | `streaming` | the last arrival: `ms` from start to ready, `timedOut`, `air`, boost on/off, counts, the last boom (`pushed`, `reached`) |
-| `streaming prefetch X Z` | warm a destination up (ABSOLUTE metres) ~1–2 s before you jump: coarse terrain first, and the destination's road / ground data on every terrain worker (the slow first-touch part), kept ~6 s |
+| `streaming prefetch X Z` | warm a destination up (ABSOLUTE metres) ~1–2 s before you jump: coarse terrain first, and the destination's road / ground data on all but one terrain worker (that one stays free for the arrival) (the slow first-touch part), kept ~6 s |
 | `streaming places [n]` | the place providers (towns, sites, biome spots…) by their slowest call in ms: what makes the first frames after a long jump stutter. While an arrival streams they answer their previous list |
 | `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
 
@@ -11955,6 +11955,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v910 · 2026-12-17:** Far teleports build the distant terrain cover before the ground under you, and the terrain workers no longer queue it behind slow road jobs, so the view fills in sooner. Try: Tab → Teleport → any far ring.
 
 - **v909 · 2026-12-17:** Neon metropolis towers, its far skyline and the giants no longer route cold highways on the main thread (cached routes first, the rest warmed in slices): teleport to 'neoncity goto top' or fly into the city without the multi-second freeze.
 

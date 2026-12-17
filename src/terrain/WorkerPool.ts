@@ -158,6 +158,13 @@ export class WorkerPool {
   }
 
   /**
+   * T1 hook (Z09-h): jobs dispatched per worker (0 = MAX_IN_FLIGHT). A worker runs its messages in order, so during a
+   * teleport rush 1 keeps a −3e6 cover tile from waiting behind two first-touch collider chunks (1+ s each); results
+   * refill the worker on arrival (frame-rate independent), so the throughput cost is one message round trip.
+   */
+  maxInFlight = 0;
+
+  /**
    * Z09 (T1): drop every queued job whose message matches (a teleport: work for the place you left), and mark the
    * matching in-flight ones so their results are discarded when they come back. Returns the jobs cancelled.
    */
@@ -206,7 +213,8 @@ export class WorkerPool {
   /** Keep a worker busy (also called right when it returns a result, independent of the frame rate). */
   private refill(wi: number): void {
     const wk = this.workers[wi];
-    while (wk.inFlight < MAX_IN_FLIGHT && this.queue.size) {
+    const cap = this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
+    while (wk.inFlight < cap && this.queue.size) {
       const j = this.popBest();
       if (!j) break;
       const id = this.nextId++;
@@ -229,7 +237,8 @@ export class WorkerPool {
    * (a collider chunk at a teleport destination builds that region's corridor routes, 0.5–1.7 s on first touch).
    */
   warmAll(msg: JobMsg): void {
-    for (let i = 0; i < this.workers.length; i++) void this.runOnce(msg, i);
+    // T1 hook (Z09-h): worker 0 stays free: an arrival right after the hover needs one worker for its cover tiles
+    for (let i = this.workers.length > 1 ? 1 : 0; i < this.workers.length; i++) void this.runOnce(msg, i);
   }
 
   /** One-off job outside the queue (debug / determinism checks). Resolves with the raw result. */

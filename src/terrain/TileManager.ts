@@ -221,10 +221,10 @@ export class TileManager {
    * pool drops jobs nobody re-wants, and uploaded tiles are kept while wanted. Tiles land in slots, so on arrival the
    * view is covered at once (the quadtree falls back to ready ancestors) while the finer levels stream in.
    */
-  prefetch(ax: number, az: number, radius: number, priority: number): void {
+  prefetch(ax: number, az: number, radius: number, priority: number, levels = this.rushLevels): void {
     const maxL = CONFIG.terrain.maxLevel;
     const gen = CONFIG.terrain.biomes.genVersion;
-    for (let level = maxL; level > maxL - this.rushLevels && level >= 0; level--) {
+    for (let level = maxL; level > maxL - levels && level >= 0; level--) {
       const S = tileSize(level);
       const i0 = Math.floor((ax - radius) / S);
       const i1 = Math.floor((ax + radius) / S);

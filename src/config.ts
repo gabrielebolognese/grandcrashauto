@@ -2463,6 +2463,9 @@ export const CONFIG = {
     rushS: 3, // s (real time) of coarse-first tile ordering after an arrival
     rushLevels: 3, // coverage levels (maxLevel … maxLevel − n + 1) that jump the queue during the rush, coarsest first
     coverLevels: 1, // … of which the coarsest n go even before the arrival colliders (holes = 0 in ~0.2 s)
+    // Z09-h: jobs per worker during the rush (normal 3). Workers run their messages in order: a cover tile queued
+    // behind two first-touch collider chunks waited 1+ s each; a result refills its worker at once, so 1 costs ~nothing
+    rushInFlight: 1,
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles

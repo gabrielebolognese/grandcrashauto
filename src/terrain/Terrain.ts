@@ -95,6 +95,8 @@ export class Terrain implements ITerrain {
   private rushUntil = 0;
   /** Z09 (T1): a teleport destination being warmed up (god menu / map hover), ABSOLUTE; until = frame. */
   private pre = { x: 0, z: 0, r: 0, until: 0 };
+  /** T1 hook (Z09-h): the arrival's cover tiles, wanted from prepare() on (before the new camera's first select). */
+  private cover = { x: 0, z: 0, until: 0 };
   private groundUnderCam = 0;
   /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
   private regionalBase = 0;
@@ -402,7 +404,11 @@ export class Terrain implements ITerrain {
     if (this.tiles.rush !== rush) {
       this.tiles.rush = rush;
       this.pool.typeBias.scatter = rush ? 30000 : 0;
+      this.pool.maxInFlight = rush ? (CONFIG.streaming.rushInFlight ?? 1) : 0; // T1 hook (Z09-h)
     }
+    // T1 hook (Z09-h): the cover tiles go out on the first pump after prepare(), ahead of its collider chunks (the
+    // pump runs before select: without this the arrival colliders filled every worker's pipeline first)
+    if (rush && now < this.cover.until) this.tiles.prefetch(this.cover.x, this.cover.z, Math.max(this.viewDist, q.terrainViewDistance ?? 2200), -3.5e6, this.tiles.coverLevels);
     if (now < this.pre.until) this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, CONFIG.streaming.prefetchPriority ?? 3000);
     this.pool.pump(budgetMs);
     this.tick('pump');
@@ -1285,6 +1291,12 @@ export class Terrain implements ITerrain {
     this.tiles.rushLevels = Math.max(1, S.rushLevels ?? 3);
     this.tiles.coverLevels = Math.max(0, S.coverLevels ?? 1);
     this.rushUntil = performance.now() + rushS * 1000;
+    if (this.tiles.coverLevels > 0) {
+      this.cover.x = ax; // T1 hook (Z09-h)
+      this.cover.z = az;
+      this.cover.until = this.rushUntil;
+      this.tiles.prefetch(ax, az, keep - 500, -3.5e6, this.tiles.coverLevels);
+    }
   }
 
   /** Boosted budgets while a cover hides the screen: uploads × k, collider builds 4 per frame (k ≤ 1 = normal). */
