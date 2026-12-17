@@ -146,9 +146,9 @@ void main() {
   // crossing flash: a white core + an expanding chromatic ring
   float f = vK.y;
   float ringR = 1.0 - f;
-  col += vec3(1.0, 0.25, 0.2) * smoothstep(0.07, 0.0, abs(r - ringR - 0.03)) * f * 3.0;
-  col += vec3(0.2, 1.0, 0.4) * smoothstep(0.07, 0.0, abs(r - ringR)) * f * 3.0;
-  col += vec3(0.25, 0.4, 1.0) * smoothstep(0.07, 0.0, abs(r - ringR + 0.03)) * f * 3.0;
+  col += vec3(1.0, 0.25, 0.2) * (1.0 - smoothstep(0.0, 0.07, abs(r - ringR - 0.03))) * f * 3.0;
+  col += vec3(0.2, 1.0, 0.4) * (1.0 - smoothstep(0.0, 0.07, abs(r - ringR))) * f * 3.0;
+  col += vec3(0.25, 0.4, 1.0) * (1.0 - smoothstep(0.0, 0.07, abs(r - ringR + 0.03))) * f * 3.0;
   col += vec3(1.0) * f * f * 1.5;
   gl_FragColor = vec4(col, alpha * clamp(vK.x * 3.0, 0.0, 1.0));
   #include <fog_fragment>
@@ -178,8 +178,8 @@ void main() {
   float u = fract((a / 6.28318 + 0.5) * cells);
   float h = h1(c);
   float run = fract(h * 7.0 - uTime * (1.2 + h * 2.0));
-  float line = smoothstep(0.5, 0.0, abs(u - 0.5) * (3.0 + h * 6.0)) * step(0.45, h);
-  float along = smoothstep(run, run + 0.35, r * 0.7) * smoothstep(run + 0.9, run + 0.4, r * 0.7);
+  float line = (1.0 - smoothstep(0.0, 0.5, abs(u - 0.5) * (3.0 + h * 6.0))) * step(0.45, h);
+  float along = smoothstep(run, run + 0.35, r * 0.7) * (1.0 - smoothstep(run + 0.4, run + 0.9, r * 0.7));
   float k = line * along * smoothstep(0.25, 0.9, r) * uK;
   gl_FragColor = vec4(vec3(0.92, 0.97, 1.0) * k, k * 0.55);
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 817 · 2026-12-17
+Endpoint version: 818 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10990,6 +10990,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v818 · 2026-12-17:** Portal rings (7) render their crossing flash and the infinite-drop speed lines reliably on every GPU.
 
 - **v817 · 2026-12-17:** A whole circus on the meadow east of the city (Teleport ▸ Places ▸ Big Top): a striped big top that sags, burns and kites away, a 120 s show (trapeze, pyramid, high wire, Globe of Speed, cannonball), a human cannon that takes you or your car (F at it, Space fires), a Globe of Speed and ferris wheel that break loose and roll. Try: circus load me · circus burn · circus loose globe · circus kite.
 

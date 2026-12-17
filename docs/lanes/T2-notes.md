@@ -902,6 +902,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Not done: a body half-through is not drawn at the twin (no clip / duplicate: fast things cross in a frame), C03 verlet
   ragdolls / C05 animals don't cross (not Rapier bodies), F04 has no `redirect` (the relaunched rock is a new id), the
   live view samples in screen space (low-res 256², fine at a distance).
+  The task's one smoke (v806 + shader fix, `?bm=` = `portal a ahead 40 size 20; portal b sky; portal drop`): boots, no page
+  / shader errors, rings + hole drawn (140 draws total, medium). Crossings themselves were not exercised in it.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
