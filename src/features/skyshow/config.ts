@@ -76,6 +76,18 @@ export const SCFG = defineFeatureConfig('skyshow', {
     /** Spectators along the crowd line (ctx.npcs ambient spots). */
     spectators: 26,
   },
+  /** Y14-b show sound (ShowSound.ts): a formation pass roars when a member's closest approach is < passNear m (props
+   * passNearProp) within 0.9 s; one roar per team every passGap s at most. */
+  sound: {
+    passNear: 260,
+    passNearProp: 170,
+    passGap: 2.2,
+  },
+  /** Y14-b biome fiesta sites (sites.ts): a site's fiesta runs while the camera is within activeKm (W03 biomes). */
+  sites: {
+    activeKm: 14,
+    dropKm: 20,
+  },
   smoke: {
     /** Ribbon points per plane (phones: half), a point every `dt` s, width w0 → w1 m over `life` s. */
     points: 256,

@@ -79,6 +79,8 @@ export interface Team {
   groundT: number;
   pinT: number;
   spot: number;
+  /** Y14-b: C04 stadium crowd area on the grandstand (-1 = none). */
+  area: number;
   stand: THREE.Mesh | null;
   lostN: number;
   breaks: number;
@@ -191,7 +193,7 @@ export class AirShows {
       // A = up × S (so that A × up = S: the program's right-handed frame)
       ax: sz, az: -sx, sx, sz,
       v: kind === 'daisy' ? A.propSpeed : A.jetSpeed, members: [], prog: [], mi: 0, seg: 'man', segT: -7, segD: 0,
-      c: new Float64Array(n * C_STRIDE), D1: 0, D2: 0, only, queue: null, t: 0, groundT: 0, pinT: 30, spot: -1, stand: null,
+      c: new Float64Array(n * C_STRIDE), D1: 0, D2: 0, only, queue: null, t: 0, groundT: 0, pinT: 30, spot: -1, area: -1, stand: null,
       lostN: 0, breaks: 0, breakT: -1, reformedIn: -1, pyroDone: false, threaded: 0, over: false,
     };
     for (let i = 0; i < n; i++) {
@@ -327,6 +329,18 @@ export class AirShows {
     mesh.rotation.y = Math.atan2(t.sx, t.sz);
     ctx.engine.scene.add(mesh);
     t.stand = mesh;
+    // Y14-b: a packed crowd on the 4 tiers (C04 stadium area: rows rising away from the show, the wave on flyovers)
+    if (ctx.npcs.addCrowdArea) {
+      try {
+        const mid = 6 + 3.3; // stand offset + the tiers' middle (rows at 0 / 2.2 / 4.4 / 6.6 m, 2.2 m deep)
+        t.area = ctx.npcs.addCrowdArea({
+          shape: { kind: 'rect', x: lx + t.sx * mid, z: lz + t.sz * mid, hw: 23, hd: 4.4, yaw: mesh.rotation.y },
+          y: gy + 0.8, density: 0.9, kind: 'stadium', facing: { x: t.cx - off.x, z: t.cz - off.z }, tiers: { rows: 4, depth: 2.2, rise: 0.9 },
+        });
+      } catch {
+        t.area = -1;
+      }
+    }
   }
 
   remove(t: Team): void {
@@ -346,6 +360,8 @@ export class AirShows {
       }
     }
     if (t.spot >= 0) this.ctx.npcs.removeAmbientSpot?.(t.spot);
+    if (t.area >= 0) this.ctx.npcs.removeCrowdArea?.(t.area);
+    t.area = -1;
     if (t.stand) {
       t.stand.removeFromParent();
       t.stand.geometry.dispose();

@@ -18,12 +18,15 @@ import { Fiestas, type Fiesta, type FiestaMode, type Palette } from './balloons/
 import { SPECIAL_LABEL, SPECIALS, type SpecialKind } from './balloons/BalloonMesh';
 import { AirShows, TEAM_LABEL, type Team, type TeamKind } from './airshow/Team';
 import { MAN_LABEL, MAN_NAMES, type ManName } from './airshow/Program';
+import { ShowSound } from './ShowSound';
+import { BIOME_FIESTAS, defOf, fiestaPlaces, fiestaSite, type BiomeFiestaDef } from './sites';
 
 const NAME = 'skyshow';
 
 export interface SkyShowApi {
   readonly fiestas: Fiestas;
   readonly shows: AirShows;
+  readonly sound: ShowSound;
 }
 
 declare module '../../game/features' {
@@ -41,13 +44,21 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
   readonly name = NAME;
   readonly fiestas: Fiestas;
   readonly shows: AirShows;
+  readonly sound: ShowSound;
   private offs: (() => void)[] = [];
   private siteT = 0;
+  private siteI = 0;
+  /** A biome site key whose fiesta should lift off as soon as it exists (teleported there). */
+  private ascendKey = '';
+  /** Real seconds before a pending ascendKey gives up (a teleport that never arrived). */
+  private ascendT = 0;
   private pid = -1;
 
   constructor(readonly ctx: GameContext) {
     this.fiestas = new Fiestas(ctx);
     this.shows = new AirShows(ctx);
+    this.sound = new ShowSound(ctx, this.fiestas, this.shows);
+    this.fiestas.sound = this.sound;
   }
 
   init(): void {
@@ -67,7 +78,14 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
       // Teleport → "Air show (city beach)": the show starts as you arrive
       ctx.events.on('teleport.arrived', (e) => {
         if (e.id === 'skyshow.airshow' && !this.shows.teams.length) this.report(ctx.commands.exec('airshow sunburst beach'));
+        // a biome fiesta site: build it now, a dawn site lifts off as you arrive
+        if (typeof e.id === 'string' && e.id.startsWith('skyshow.fiesta.')) {
+          const d = defOf(e.id.slice(15));
+          if (d) this.goSite(d);
+        } else if (this.ascendKey) this.siteT = 0;
       }),
+      ctx.events.on('balloonHit', (e) => this.sound.onBalloonHit(e.position, e.kind)),
+      ctx.events.on('airshowCue', (e) => this.sound.onCue(e.name, e.team)),
     );
   }
 
@@ -81,10 +99,12 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
   }
 
   update(dt: number): void {
+    if (this.ascendKey && (this.ascendT -= this.ctx.engine.realDt) <= 0) this.ascendKey = '';
     this.siteT -= dt;
     if (this.siteT <= 0) {
       this.siteT = 1;
       this.fixedSite();
+      this.biomeSites();
     }
     this.fiestas.update(dt, this.ctx.engine.realDt);
     this.shows.update(dt);
@@ -92,6 +112,7 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
 
   uiUpdate(realDt: number): void {
     this.shows.uiUpdate(realDt);
+    this.sound.update(realDt);
   }
 
   /** The fixed fiesta site runs while the camera is near it (W03 sites will add more). */
@@ -100,14 +121,61 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
     const off = this.ctx.origin.offset;
     const cam = this.ctx.engine.camera.position;
     const d = len2(cam.x + off.x - B.siteAx, cam.z + off.z - B.siteAz) / 1000;
-    const f = this.fiestas.list.find((q) => q.fixed);
-    if (!f && d < B.activeKm) this.fiestas.create({ ax: B.siteAx, az: B.siteAz, name: 'Sunrise Balloon Fiesta', fixed: true, special: 'cow' });
+    const f = this.fiestas.list.find((q) => q.site === 'sunrise');
+    if (!f && d < B.activeKm) this.fiestas.create({ ax: B.siteAx, az: B.siteAz, name: 'Sunrise Balloon Fiesta', fixed: true, site: 'sunrise', special: 'cow' });
     else if (f && d > B.dropKm) this.fiestas.remove(f);
+  }
+
+  /** Y14-b · W03 biome sites: one def per second (round robin, findBiome is cached), drop the far ones every second. */
+  private biomeSites(): void {
+    const S = SCFG.sites;
+    const off = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    const ax = cam.x + off.x, az = cam.z + off.z;
+    for (const f of this.fiestas.list) {
+      if (!f.site || f.site === 'sunrise') continue;
+      if (len2(f.cx - ax, f.cz - az) / 1000 > S.dropKm) {
+        this.fiestas.remove(f);
+        break;
+      }
+    }
+    // a pending `fiesta go` site first (checked until it exists), else one def per tick
+    const d = (this.ascendKey && defOf(this.ascendKey)) || BIOME_FIESTAS[this.siteI++ % BIOME_FIESTAS.length];
+    if (this.fiestas.list.some((q) => q.site === d.key)) return;
+    const s = fiestaSite(this.ctx, d, ax, az, S.dropKm + 4);
+    if (!s || len2(s.ax - ax, s.az - az) / 1000 > S.activeKm) return;
+    this.startSite(d, s.ax, s.az);
+  }
+
+  private startSite(d: BiomeFiestaDef, ax: number, az: number): Fiesta | string {
+    const r = this.fiestas.create({ ax, az, name: d.name, fixed: true, site: d.key, count: d.count, palette: d.palette, mode: d.mode, giant: d.giant, special: d.special });
+    if (typeof r !== 'string' && this.ascendKey === d.key) {
+      this.ascendKey = '';
+      if (r.mode === 'ascend') this.fiestas.ascendNow(r);
+    }
+    return r;
+  }
+
+  /** Arrived at (or asked for) a biome site: its fiesta now, a dawn one lifts off at once. */
+  goSite(d: BiomeFiestaDef): void {
+    const f = this.fiestas.list.find((q) => q.site === d.key);
+    if (f) {
+      if (f.mode === 'ascend' && f.waveUp < 0) this.fiestas.ascendNow(f);
+      return;
+    }
+    this.ascendKey = d.key;
+    this.ascendT = 40;
+    const off = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    const s = fiestaSite(this.ctx, d, cam.x + off.x, cam.z + off.z, SCFG.sites.dropKm + 4);
+    if (s) this.startSite(d, s.ax, s.az);
   }
 
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
+    this.fiestas.sound = null;
+    this.sound.dispose();
     this.fiestas.dispose();
     this.shows.dispose();
     this.ctx.tasks.cancel(NAME);
@@ -216,6 +284,7 @@ function balloonsCmd(args: string[], ctx: GameContext): string {
     }
     return `🎈 ${n} fiesta(s) packed away (the fixed site restarts)`;
   }
+  if (sub === 'sites' || sub === 'go' || sub === 'tp') return sitesCmd(sub, args.slice(1), ctx);
   if (sub === 'log' || sub === 'status' || sub === 'info' || sub === 'list') {
     if (!F.list.length) return 'no fiesta running · fiesta here | teleport fiesta';
     return F.list.map(describe).join('\n');
@@ -261,12 +330,12 @@ function balloonsCmd(args: string[], ctx: GameContext): string {
       giant = true;
       continue;
     }
-    if (k === 'neon' || k === 'violet' || k === 'classic') {
+    if (k === 'neon' || k === 'violet' || k === 'classic' || k === 'synth') {
       palette = k;
       continue;
     }
     if (k === 'fiesta' || k === 'site' || k === 'sunrise') {
-      const f = F.list.find((q) => q.fixed);
+      const f = F.list.find((q) => q.site === 'sunrise');
       if (f && !count && !special && !giant && !palette) {
         if (mode) F.restart(f, mode);
         return describe(f);
@@ -279,9 +348,35 @@ function balloonsCmd(args: string[], ctx: GameContext): string {
   }
   const w = whereOf(ctx, words, () => null);
   if (typeof w === 'string') return w;
-  const r = F.create({ ax: w.ax, az: w.az, name: giant ? "Giant's Fiesta" : palette === 'neon' ? 'Neon night fiesta' : `Balloon fiesta at ${w.name}`, count, special, mode, palette: palette ?? (giant ? 'classic' : undefined), giant });
+  const r = F.create({ ax: w.ax, az: w.az, name: giant ? "Giant's Fiesta" : palette === 'neon' || palette === 'synth' ? 'Neon night fiesta' : `Balloon fiesta at ${w.name}`, count, special, mode, palette: palette ?? (giant ? 'classic' : undefined), giant });
   if (typeof r === 'string') return r;
   return describe(r);
+}
+
+/** fiesta sites (the W03 biome sites, nearest of each) · fiesta go valley|violet|giants|neon|sunrise. */
+function sitesCmd(sub: string, words: string[], ctx: GameContext): string {
+  if (!sys) return 'error: sky shows are off';
+  const off = ctx.origin.offset;
+  const cam = ctx.engine.camera.position;
+  const ax = cam.x + off.x, az = cam.z + off.z;
+  if (sub === 'sites') {
+    const lines = [`🎈 Sunrise Balloon Fiesta (farmland, ring 0) · ${Math.round(len2(SCFG.balloons.siteAx - ax, SCFG.balloons.siteAz - az) / 100) / 10} km · fiesta go sunrise`];
+    for (const d of BIOME_FIESTAS) {
+      const s = fiestaSite(ctx, d, ax, az);
+      lines.push(s ? `${d.icon} ${d.name} (${d.count} balloons, ${d.palette}${d.mode === 'glow' ? ', glowing' : ''}${d.giant ? ', ×3' : ''}, ring ${s.ring}) at ${Math.round(s.ax)} ${Math.round(s.az)} · ${Math.round(len2(s.ax - ax, s.az - az) / 100) / 10} km · fiesta go ${d.key}` : `${d.icon} ${d.name}: no ${d.biomes.join(' / ')} biome found`);
+    }
+    return lines.join('\n');
+  }
+  const w = (words[0] ?? '').toLowerCase();
+  if (!w || w === 'sunrise' || w === 'farmland' || w === 'fiesta') return ctx.commands.exec('teleport skyshow.fiesta');
+  const d = defOf(w);
+  if (!d) return `error: fiesta go ${BIOME_FIESTAS.map((q) => q.key).join('|')}|sunrise`;
+  const s = fiestaSite(ctx, d, ax, az);
+  if (!s) return `error: no ${d.biomes.join(' / ')} biome found`;
+  const r = ctx.commands.exec(`teleport at ${Math.round(s.tx)} ${Math.round(s.tz)} heading ${s.heading}`);
+  if (r.startsWith('error')) return r;
+  sys.goSite(d);
+  return `${d.icon} ${d.name}: ${d.count} balloons (${d.mode === 'glow' ? 'glowing, tethered' : 'lifting off'}) 300 m ahead · ${r.split(' · ')[0]}`;
 }
 
 function fireCmd(sub: string, ctx: GameContext): string {
@@ -308,10 +403,11 @@ registerAgentCommand(
   },
   'fiesta [here | me | site | at x z | place] [count n] [special cow|whale|teapot|hotdog|none] [glow|ascend] [giant] [neon|violet] · ' +
     'fiesta ascend (the nearest fiesta lifts off: inflated in ≈ 12 s, waves of 10 every 20 s) · fiesta glow (night glow field, tethered) · ' +
-    'fiesta fire nearest · fiesta tear nearest · fiesta log · fiesta clear — Y14: a fiesta of 60 / 40 / 24 hot-air balloons (high / medium / low) ' +
+    'fiesta fire nearest · fiesta tear nearest · fiesta log · fiesta clear · fiesta sites · fiesta go valley|violet|giants|neon|sunrise — Y14: a fiesta of 60 / 40 / 24 hot-air balloons (high / medium / low) ' +
     'on a launch field; they drift with the wind, turned 35° per 1000 m (heights go different ways). Fly through them: envelopes tear and fall, ' +
     'burning ones set their neighbours on fire, an envelope over an engine intake = that engine explodes. `balloons ascend|glow|here|fiesta|log` and ' +
-    '`balloon fire nearest` reach it too.',
+    '`balloon fire nearest` reach it too. Biome sites (start by themselves within 14 km): Alpine Valley (30, dawn), Violet Lantern (24 glowing), ' +
+    "Giant's Fiesta (titan trees: envelopes ×3, all four specials), Neon Night (30, synth pink glow). Sound: burner roar, ripping nylon, whoomphs, cheers and screams.",
   { feature: NAME, aliases: ['skyballoons', 'balloonfiesta'] },
 );
 
@@ -472,6 +568,8 @@ registerAgentState(NAME, () => {
     }),
     pierced: F.pierced, burned: F.burned, ingested: F.ingested, tanks: F.tanks,
     shows: sys.shows.state(),
+    sites: F.list.filter((f) => f.site).map((f) => f.site),
+    sound: sys.sound.stats,
   };
 });
 
@@ -481,6 +579,9 @@ registerPlace({
   ax: SCFG.balloons.siteAx, az: SCFG.balloons.siteAz + 420, ring: 0, yaw: 0,
   blurb: 'Sixty hot-air balloons on a farm meadow (and a 40 m cow). Dawn: mass ascension. Night: a glow field.',
 });
+
+// W03 biome fiesta sites: the nearest of each (Teleport → Sites)
+registerPlace((ctx: GameContext) => (sys ? fiestaPlaces(ctx, NAME) : []));
 
 const gctx = () => sys?.ctx ?? null;
 const say = (r: string) => sys?.report(r);
@@ -566,6 +667,16 @@ registerGodItem({
     if (ctx) say(ctx.commands.exec('fiesta fire nearest'));
   },
   command: 'fiesta fire nearest',
+});
+registerGodItem({
+  id: 'skyshow.sites', tab: 'chaos', section: 'Sky show', label: 'Go to a biome fiesta', icon: '🗺', feature: NAME, kind: 'choice',
+  options: [{ value: 'sunrise', label: '🎈 Sunrise (farmland)' }, ...BIOME_FIESTAS.map((d) => ({ value: d.key, label: `${d.icon} ${d.name}` }))],
+  get: () => '',
+  set: (v) => {
+    const ctx = gctx();
+    if (ctx) say(ctx.commands.exec(`fiesta go ${v}`));
+  },
+  command: 'fiesta go neon',
 });
 registerGodItem({
   id: 'skyshow.giant', tab: 'chaos', section: 'Sky show', label: "Giant's Fiesta (envelopes ×3, four specials)", icon: '🐄', feature: NAME, kind: 'button',
@@ -662,7 +773,7 @@ registerMapAction({
 registerCodex({
   id: 'Y14', title: 'Sky shows', pitch: 'Balloon fiestas and aerobatic teams: fly through them, join them, or tear them out of the sky.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Tab → Teleport → "Sunrise Balloon Fiesta" / "Air show (city beach)" · Tab → Spawn → Sky show (fiesta, glow field, air show team) · Tab → Chaos → Sky show · fly any plane through them · hold within 150 m behind the lead for 3 s to JOIN (stick hard to leave)',
+    pc: 'Tab → Teleport → "Sunrise Balloon Fiesta" / "Air show (city beach)" / the biome fiestas (Alpine Valley, Violet Lantern, Giant\'s, Neon Night) · Tab → Spawn → Sky show (fiesta, glow field, air show team) · Tab → Chaos → Sky show · fly any plane through them · hold within 150 m behind the lead for 3 s to JOIN (stick hard to leave)',
     pad: 'GOD → Teleport / Spawn / Chaos → Sky show · fly into them · hold behind the lead 3 s = JOIN, or the JOIN chip',
     phone: '☰ GOD → Chaos → Sky show (or Spawn → Sky show) · a JOIN chip appears in the top bar near a team lead',
   },

@@ -990,9 +990,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `SmokeRibbons.ts`: one mesh, 20 ribbons × 256 (128 low) ABSOLUTE points, CPU camera-facing strips each frame.
   - Teleport "Air show (city beach)" (place `skyshow.airshow`) starts Sunburst Nine on `teleport.arrived`. Beach show
     centre (0, 640) ABSOLUTE, crowd north (S = (0, −1)).
-  - Not built: W03 biome fiesta sites (ring 1 valley, violet forest, fantasy, neon: palettes `neon` / `violet` + `giant`
-    exist on the command), `scripts/scenarios/y14.mjs` (user rule: no scenario scripts), G05 crowds, F11 sounds (burner
-    roar, jet passes: the existing planeExplosion audio only).
+  - **Y14-b** `sites.ts`: BIOME_FIESTAS (valley = alpine → savanna/jungle fallback, lowest flat 5×5 pick; violet glow
+    24; giants = titans → candy/mushrooms, ×3, 16 balloons; neon = neon/neoncity/neontitan, palette `synth`, glow).
+    `fiestaSite()` = terrain.findBiome (cached) + `pickField` (cached per site). Place provider (ids
+    `skyshow.fiesta.<key>`, cached 4 s). index `biomeSites()` 1 Hz round robin (one findBiome per tick, maxKm dropKm+4),
+    `Fiesta.site` key ('sunrise' = the fixed one; replaces `find(q => q.fixed)`), `goSite` / `ascendKey` (40 s) =
+    dawn site lifts off on arrival. Commands `fiesta sites`, `fiesta go <key>`; god choice "Go to a biome fiesta".
+  - `ShowSound.ts` (TODO(F11): T8 may take it over): synth on ctx.audio.ac (same trick as SkyFlyover): burner bed (sum
+    of lit burners by distance, 20 Hz, fwump on sharp rises = the glow pulse), `Fiestas.sound` hook (ignite whoomph,
+    wave cheer), balloonHit rip, per-team formation pass roar (tca < 0.9 s, < 260 / 170 m, `SCFG.sound`), crowds via
+    `crowds2.cheer` / `npcStartled` events on airshowCue. Runs in uiUpdate (mutes the bed when not simulating).
+  - Grandstand = C04 stadium crowd area (`Team.area`, removed in remove()).
+  - Not built: `scripts/scenarios/y14.mjs` (user rule), show path tuning in a browser (never looked at: build-don't-test;
+    the code read found nothing wrong), terrain floor for shows spawned over mountains (`airshow here` in the valley
+    can fly the 300 m bomb-burst exits into peaks).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

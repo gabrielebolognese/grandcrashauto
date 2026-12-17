@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 819 · 2026-12-17
+Endpoint version: 820 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10697,6 +10697,16 @@ Teapot**, **the Hot Dog**.
 - **Where**: the fixed site **"Sunrise Balloon Fiesta"** (farmland 2 km north of the city; Teleport list) runs whenever
   you are within 18 km; spawn more anywhere (at most 3 fiestas). Reset (R) puts every fiesta back to the start of its
   schedule.
+- **Biome sites** (Y14-b, W03): the nearest site of each kind is in Teleport → Sites, and each one starts by itself
+  while you are within 14 km of it (arriving by Teleport, a dawn site lifts off right away):
+  🏔 **Alpine Valley Balloon Fiesta** (ring 1: 30 balloons + Big Blue on the lowest flat valley floor, rising past the
+  summits) · 🏮 **Violet Lantern Fiesta** (ring 2 violet forest: 24 tethered balloons glowing day and night) ·
+  🐄 **Giant's Fiesta** (ring 3 titan trees: 16 envelopes three times the size, 66 m tall, all four specials) ·
+  💗 **Neon Night Fiesta** (ring 4 neon realm: 30 balloons glowing synth pink). `fiesta sites` lists them with distances,
+  `fiesta go valley|violet|giants|neon|sunrise` teleports you there (God → Chaos → Sky show → *Go to a biome fiesta*).
+- **Sound**: the burners roar (one bed summed from every lit burner near you, panned to them; the whole night glow field
+  fwumps together on its pulse), envelopes rip (zipper hiss + flap), catch fire with a whoomph and crackle (heard
+  distance / 343 s late), the field cheers each wave that lifts off and screams when one burns.
 
 **Controls.** PC / pad / phone: Tab / GOD → Chaos → **Sky show** (fiesta at the crosshair, mass ascension, night glow,
 light the nearest balloon, Giant's Fiesta) · Spawn → Sky show → *Balloon fiesta* / *Night glow field* · Teleport →
@@ -10716,10 +10726,12 @@ farmland balloon morning.
 | `fiesta ascend` | the nearest fiesta: inflated in ≈ 12 s, waves lift off from 15 s |
 | `fiesta glow` | the nearest fiesta becomes a tethered night glow field |
 | `fiesta fire nearest` / `fiesta tear nearest` | light / tear the balloon nearest to you |
+| `fiesta sites` · `fiesta go neon` | the biome fiesta sites (nearest of each, distance) · teleport to one (valley, violet, giants, neon, sunrise) |
 | `fiesta log` · `fiesta clear` | status of every fiesta (airborne, drift headings, burning…) · pack the spawned ones away |
 
 State: `gca.json().features.skyshow` = { fiestas: [{ name, n, mode, t, airborne, waves, headings, burning, pierced,
-wrecks, hits, fires }], pierced, burned, ingested, tanks }. Event `balloonHit { position, kind: pierce | fire | ingest }`.
+wrecks, hits, fires }], pierced, burned, ingested, tanks, sites: [running biome site keys], sound: { burnerPeak, whoomps,
+rips, passes, cheers, screams } }. Event `balloonHit { position, kind: pierce | fire | ingest }`.
 
 **Air shows.** Two aerobatic teams made of real sky planes (shoot them, ram them, fly with them):
 **Sunburst Nine** (9 Viper jets, 140 m/s, a 3 km show box) and **Daisy Chain** (5 prop trainers, 56 m/s, the same
@@ -10737,6 +10749,10 @@ one ribbon per plane (256 points, 128 on low), widening to 12 m and drifting wit
   `airshow join`): your plane is held in the **left-wing slot** with cream smoke on (blending in over 2.5 s); move the
   stick hard to leave. Fly through the smoke heart once it is drawn: **💘 THREADED THE HEART**.
 - Teleport → **"Air show (city beach)"** starts Sunburst Nine as you arrive (grandstand on the beach, show over the water).
+- **Sound + crowd**: every formation pass close to you roars once (louder with every plane in the formation; turbine
+  whine / prop buzz dropping a tone through the pass, jet crackle after it); the grandstand is packed (a stadium crowd
+  that does the wave on flyovers), cheers each manoeuvre and roars for the heart, the finale and a JOIN; a break-away
+  makes it scream.
 
 | command | what it does |
 |---|---|
@@ -10760,6 +10776,9 @@ manoeuvre names, pyro, breakaway, reformed, join, leave, threaded).
   `fly viper agl 300 at 0 300 heading w; airshow join` to ride along in the left-wing slot, or ram the lead:
   `ram <lead #>` (the # from `airshow log`) and watch the rest break away
 - *Wall of fire*: `teleport airshow; airshow show finale; wait 40`
+- *Neon night fiesta*: `fiesta go neon; wait 10; fiesta fire nearest; wait 25` (synth-pink lanterns pulsing, then the
+  fire jumping across the field with whoomphs and screams)
+- *Valley ascension*: `dawn; weather clear; fiesta go valley; wait 60; cam orbit` (balloons rising past the peaks)
 
 ### Z00 · Plug-in infrastructure (the registry)
 
@@ -10990,6 +11009,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v820 · 2026-12-17:** Four new balloon fiestas in the biomes (Alpine Valley, Violet Lantern, Giant's Fiesta, synth-pink Neon Night): Teleport → Sites, God → Chaos → Sky show → Go to a biome fiesta, or 'fiesta go neon'. Burners now roar, envelopes rip and whoomph, air show passes thunder and a packed grandstand cheers and screams.
 
 - **v819 · 2026-12-17:** Towns now get their own circus on a flat lot at the edge of town (Teleport ▸ Places ▸ Big Top (<town>)), and a kited big top drifts onto the ferris wheel and drapes over it. Try: circus kite.
 

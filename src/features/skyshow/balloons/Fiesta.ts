@@ -21,7 +21,15 @@ import { BalloonRender, ENV_C, ENV_H, ENV_R, MOUTH_H, SPECIAL_H, SPECIAL_SPHERES
 
 export type BPhase = 'flat' | 'inflating' | 'ready' | 'flying' | 'landing' | 'down' | 'tethered' | 'pierced' | 'burning' | 'wreck' | 'gone';
 export type FiestaMode = 'ascend' | 'glow';
-export type Palette = 'classic' | 'neon' | 'violet';
+export type Palette = 'classic' | 'neon' | 'violet' | 'synth';
+
+/** Y14-b: what the sky-show sound hears from the fiestas (ABSOLUTE positions). */
+export interface FiestaSoundHook {
+  /** An envelope caught fire (hit or spread): the whoomp. */
+  ignite(ax: number, ay: number, az: number, scale: number): void;
+  /** A wave lifted off (the first balloon of it): the field cheers. */
+  wave(f: Fiesta, wave: number): void;
+}
 
 export interface Balloon {
   i: number;
@@ -80,6 +88,10 @@ export interface Fiesta {
   palette: Palette;
   giant: boolean;
   fixed: boolean;
+  /** Y14-b: the site it belongs to ('sunrise' = the fixed farmland site, a biome site key), '' = spawned. */
+  site: string;
+  /** The last wave that lifted off (the crowd cheers once per wave). */
+  waveUp: number;
   t: number;
   balloons: Balloon[];
   /** ABSOLUTE bounds of the envelope centres (+ margin), refreshed every frame. */
@@ -106,12 +118,15 @@ export interface FiestaOpts {
   palette?: Palette;
   giant?: boolean;
   fixed?: boolean;
+  site?: string;
 }
 
 const PALETTES: Record<Palette, number[]> = {
   classic: [0xff7a6b, 0xffe39a, 0x5cc8d6, 0xb8a6e8, 0x9ee0c8, 0x8fd0ec, 0xe5383b, 0x2f6fc0, 0xff9f1c, 0xfff4e0, 0x7b4bd1, 0x3fa34d, 0x26262e, 0xffb38a],
   neon: [0xff2bd6, 0xc13bff, 0x2ef2ff, 0x6a2cff, 0xff7ad9, 0xfff4ff, 0x16101e, 0xff4f8b],
   violet: [0xb8a6e8, 0x7b4bd1, 0x4a2a8a, 0xe7dcff, 0x9ee0c8, 0x2a1a44, 0xd06bff],
+  /** Y14-b: the neon realm's night fiesta, synth pink with a cyan / violet accent. */
+  synth: [0xff2bd6, 0xff4fa3, 0xff7ad9, 0xffb3ec, 0xff2bd6, 0x2ef2ff, 0xc13bff, 0x1a0f24, 0xff6ec7],
 };
 
 /** Hittable while upright (the lying envelopes on the field are left alone). */
@@ -135,6 +150,8 @@ export class Fiestas {
   readonly list: Fiesta[] = [];
   render: BalloonRender | null = null;
   private seq = 0;
+  /** Y14-b: the show sound (burner roar is read from the balloons; ignitions and waves are pushed here). */
+  sound: FiestaSoundHook | null = null;
   private dummies: THREE.Object3D[] = [];
   private slowT = 0;
   private slowCool = 0;
@@ -187,7 +204,7 @@ export class Fiestas {
     const mode: FiestaMode = o.mode ?? (this.ctx.env.nightFactor > 0.5 ? 'glow' : 'ascend');
     const giant = !!o.giant;
     const f: Fiesta = {
-      id: ++this.seq, name: o.name, cx: o.ax, cz: o.az, gy: naturalSurfaceAbs(o.ax, o.az), mode, palette: o.palette ?? 'classic', giant, fixed: !!o.fixed, t: 0, balloons: [],
+      id: ++this.seq, name: o.name, cx: o.ax, cz: o.az, gy: naturalSurfaceAbs(o.ax, o.az), mode, palette: o.palette ?? 'classic', giant, fixed: !!o.fixed, site: o.site ?? '', waveUp: -1, t: 0, balloons: [],
       minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0, ragT: 0, ragN: 0, hits: 0, fires: 0, over: false,
     };
     const rng = Rng.from(CONFIG.game.seed, Math.round(o.ax), Math.round(o.az), 0xba11);
@@ -270,6 +287,7 @@ export class Fiestas {
       this.layout(f, Rng.from(CONFIG.game.seed, Math.round(f.cx), Math.round(f.cz), 0xba11));
     }
     f.t = 0;
+    f.waveUp = -1;
     f.hits = 0;
     f.fires = 0;
     const n = f.balloons.length;
@@ -410,6 +428,10 @@ export class Fiestas {
           else if (f.t >= b.launchAt) {
             this.setPhase(b, 'flying');
             b.flightT = 0;
+            if (b.wave > f.waveUp) {
+              f.waveUp = b.wave;
+              this.sound?.wave(f, b.wave);
+            }
             b.vy = 0.5;
           }
           break;
@@ -826,6 +848,7 @@ export class Fiestas {
     const airborne = AIRBORNE[b.phase] || b.ay > b.hy + 3;
     f.fires++;
     this.burned++;
+    this.sound?.ignite(b.ax, b.ay + ENV_C * b.scale, b.az, b.scale);
     b.burn = Math.max(b.burn, 0.01);
     b.igniteAt = -1;
     if (b.phase === 'flat' || b.phase === 'inflating' || b.phase === 'down') {
