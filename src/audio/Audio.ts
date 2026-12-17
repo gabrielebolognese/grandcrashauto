@@ -1346,6 +1346,9 @@ export class Audio implements IAudio {
     this.duck.sfx = d.sfx;
     this.duck.ambience = d.ambience;
     this.duck.cutoff = d.cutoff;
+    // T7 hook (T7-N04): the camera under the water muffles the world (abyss sets the cap; 20000 = off)
+    const uw = this.ctx.features.abyss?.muffleHz ?? 20000;
+    if (uw < this.duck.cutoff) this.duck.cutoff = uw;
     this.mixer.apply(this.ctx.settings.values, this.duck, extra, D.duckTau, this.tunnel);
   }
 

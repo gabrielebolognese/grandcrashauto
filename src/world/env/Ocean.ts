@@ -258,6 +258,8 @@ uniform vec2 uOrgMod;      // floating origin mod 1024 (texture continuity)
 uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, intensity
 uniform vec4 uMawHole;     // T4 hook (T4-N02): x, z (local), radius, on: the Maw's funnel mesh draws the water there
 uniform vec3 uWaterGlow;   // O01 · liquid light: camera biome's shallow colour × water.glow (linear; × night here)
+uniform vec4 uUnder;       // T7-N04 · x = the camera is under the water (the surface seen from below), yzw = water tint
+uniform vec3 uUnderSky;    // T7-N04 · Snell's window colour
 ${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
 ${GLSL_SEA_ICE}
@@ -275,6 +277,7 @@ void main() {
   float depth = sb - dipAt(xz) + riseAt(xz, sb);
   if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
   if (uMawHole.w > 0.0 && dot(xz - uMawHole.xy, xz - uMawHole.xy) < uMawHole.z * uMawHole.z) discard; // T4 hook (T4-N02)
+  if (!gl_FrontFacing && uUnder.x < 0.5) discard; // T7-N04: double-sided only for the view from below
   // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
   vec3 si = vec3(1.0, 0.0, 0.0);
   float iceK = 0.0;
@@ -441,6 +444,16 @@ void main() {
   alpha *= uBody.y;
 
   gl_FragColor = vec4(col, alpha);
+  // T7-N04 · from below: Snell's window (a bright disc of sky straight up, rippled by the waves), total internal
+  // reflection outside it (the deep tint), sun glitter, the water's own haze toward the horizon
+  if (uUnder.x > 0.5) {
+    float cw = abs(V.y) + (g.x * V.x + g.y * V.z) * 0.45;
+    float win = smoothstep(0.6, 0.7, cw);
+    vec3 c2 = mix(uUnder.yzw * 1.6, uUnderSky, win);
+    c2 += uUnderSky * pow(clamp(cw, 0.0, 1.0), 48.0) * 0.8;
+    c2 = mix(c2, uUnder.yzw, 1.0 - exp(-dist * 0.012));
+    gl_FragColor = vec4(c2, 1.0);
+  }
   ${GLSL_OUTPUT}
 }
 `;
@@ -676,6 +689,8 @@ export class Ocean {
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uWaterGlow: { value: new THREE.Color(0, 0, 0) },
         uMawHole: { value: OCEAN_HOLE }, // T4 hook (T4-N02): the Maw's funnel (shared by the far material)
+        uUnder: { value: new THREE.Vector4(0, 0, 0, 0) }, // T7-N04 (shared with the far material)
+        uUnderSky: { value: new THREE.Color(0.7, 0.9, 1) },
         uGlowRip: WATER_RIPPLES,
         ...SEA_ICE_UNIFORMS, // B08 (shared objects: the far material spreads the same ones)
         ...BIOLUM_UNIFORMS, // F18
@@ -690,6 +705,7 @@ export class Ocean {
       transparent: true,
       depthWrite: true,
       fog: false,
+      side: THREE.DoubleSide, // T7-N04: back faces are discarded unless the camera is under the water
     });
     this.geometry = new THREE.BufferGeometry();
     this.mesh = new THREE.Mesh(this.geometry, this.material);
@@ -716,6 +732,7 @@ export class Ocean {
       transparent: true,
       depthWrite: true,
       fog: false,
+      side: THREE.DoubleSide, // T7-N04: back faces are discarded unless the camera is under the water
     });
     this.farMesh = new THREE.Mesh(this.geometry, this.farMaterial);
     this.farMesh.name = 'env.ocean.far';
@@ -750,6 +767,13 @@ export class Ocean {
 
   get activeBody(): Readonly<OceanBody> {
     return this.body;
+  }
+
+  /** T7-N04 · the surface seen from below (Snell's window) on / off, the water tint (linear). Uniforms only. */
+  setUnder(on: boolean, tint: THREE.Color): void {
+    const u = this.material.uniforms.uUnder.value as THREE.Vector4;
+    u.set(on ? 1 : 0, tint.r, tint.g, tint.b);
+    if (on) (this.material.uniforms.uUnderSky.value as THREE.Color).copy(tint).multiplyScalar(1.5).addScalar(0.45);
   }
 
   /** Gerstner displacement at a LOCAL point (m): the vertex shader's sum (true surface, shore attenuation, dips). */

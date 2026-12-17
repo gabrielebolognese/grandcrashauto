@@ -1271,6 +1271,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     the spiral-down spoiler drag (0.05), AI glide speeds. PlaneRig treats 'bellySlide' as a 'wide' crash shot (our LowCam
     overrides it at touchdown).
 
+- **T7-N04 ABYSS** (feature `src/features/abyss/`, slot postVehicle order 15 + helper `abysscam` postCamera −2; ids T7-N04;
+  `ctx.features.abyss` = AbyssSystem / AbyssApi). Never seen in a browser (build-don't-test, no smoke run).
+  - Mode `'sub'` (PlayerModes in abyss/types.ts, generic input block). Playables `sub.marlin` / `sub.kraken` (Become ▸
+    Ships). Boarding: spawnable `sub.surfacing` = a parked visual-only sub; F beside it → T7 hook in ShipPlayer.boardFrom
+    (`features.abyss.boardNear`) + car BOARD prompt (`boardLabel` in the shipBoard.near hook).
+  - `models.ts`: own lathe-hull designs (NOT SH01 ShipTypeIds: decided against adding 'marlin' | 'kraken' to ShipTypeId,
+    the sub is no SH01 ship: no ShipFloat / rails / lanes); 1 merged vc.glossy hull + 1 emissive glow + Kraken's 16 hatch
+    lids (1 InstancedMesh, child of root).
+  - `SubDynamics.ts`: SubSim (pure; AI hunters use it too) + PlayerSub (dynamic body, rotations locked, linvel written
+    every step, pose read back in postStep → BodyInterpolator; analytic seabed from terrain.waterInfo).
+  - Underwater view: `Underwater.ts` (camera below any sea / lake surface, ANY mode) writes `env.underwater` {k, far,
+    light, color}; Environment.applyUnderwater (end of update, before writeGlobals) = fog / background / sun + hemi dim /
+    sky dome + clouds + precip hidden / `ocean.setUnder`. Ocean materials are now `side: DoubleSide`: back faces are
+    discarded unless `uUnder.x` (Snell's window shader at the end of FRAG). Light mesh = god-ray cone + caustic net (1
+    draw), particles (1 draw). Audio: T7 hook in Audio.applyMix caps `duck.cutoff` by `features.abyss.muffleHz`.
+  - Torpedoes.ts = one Float32Array pool (torpedo / wire / charge / decoy / mine) + 1 instanced draw + 1 wake draw;
+    `subs: SubTarget[]` (index 0 = the player, hunters reuse slots, keys interned 'sub:i' / 'decoy:i').
+    KeelBreak.ts: `ships.grab` → kinematic lift 2.2 m over 0.55 s (slow-mo 0.3) → `release` (−3.5 m/s) → `split` 0.3 s
+    later; < 60 m or near the ends: 40 m² hole.
+  - Silos.ts: X01 defs `sub.missile` / `sub.missileNuke` (homing + flight hook: pop 1 s → climb to apex → dive);
+    weapon defs in System.defs(): `sub.torpedo`, `sub.wire`, `sub.silo1/4/16`, `sub.decoy`, `sub.mine` (host kind 'sub'
+    added to HostKind). The nuke = `weaponHit` listener → doomsday.nuke.
+  - Commands: `sub …` (alias submarine), `torpedo`, `hunters`, `subcam`, `wrecks` (`silo` / `silos` are farmland's
+    words → the salvo is `sub silo N <words>`). God: Chaos ▸ Airstrikes "Sea-launched strike" (+ nuke, hold), World ▸ Ships
+    hunters / surfacing sub. Places: `abyss.wrecks`, `abyss.harbour` (provider).
+  - Tune by eye later: fog colours (TURQ / INK in Underwater.ts), light cone intensity (uLight.x 0.18), Snell window
+    smoothstep (0.6, 0.7), sub turn rates, breach speed, hunters' charge depth error.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

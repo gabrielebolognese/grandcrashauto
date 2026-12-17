@@ -1,0 +1,178 @@
+/* T7-N04 · Abyss HUD. Never backdrop-filter here (T7 rule: forces a read-back of the canvas every frame). */
+.ab-gauge {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  top: 150px;
+  width: 64px;
+  pointer-events: none;
+  z-index: 30;
+  font: 600 11px/1.2 system-ui, sans-serif;
+  color: #dffcff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.ab-col {
+  position: relative;
+  width: 12px;
+  height: 150px;
+  margin-left: 26px;
+  border-radius: 6px;
+  background: linear-gradient(#5fd4e0, #10566a 30%, #06202c);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  overflow: visible;
+}
+.ab-scope-band {
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 0;
+  height: 6%;
+  background: rgba(255, 240, 160, 0.45);
+  border-radius: 4px;
+}
+.ab-test {
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  height: 2px;
+  background: #ff4a3a;
+}
+.ab-bed {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  bottom: -2px;
+  height: auto;
+  border-top: 3px solid #c8a46a;
+}
+.ab-mark {
+  position: absolute;
+  left: -10px;
+  width: 0;
+  height: 0;
+  margin-top: -6px;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 10px solid #fff;
+  transition: top 0.1s linear;
+}
+.ab-lbl {
+  margin-top: 6px;
+  text-align: center;
+  white-space: nowrap;
+  margin-left: -20px;
+}
+.ab-warn {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(140, 10, 10, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  font: 800 14px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+  z-index: 31;
+  animation: ab-blink 0.8s steps(2) infinite;
+}
+@keyframes ab-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ab-sonar {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 29;
+}
+.ab-br {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: -14px 0 0 -14px;
+  padding: 0 0 0 32px;
+  min-width: 28px;
+  height: 28px;
+  line-height: 28px;
+  font: 700 10px/28px system-ui, sans-serif;
+  color: #8ff5d0;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  background:
+    linear-gradient(#8ff5d0, #8ff5d0) 0 0 / 8px 2px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 0 0 / 2px 8px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 20px 0 / 8px 2px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 26px 0 / 2px 8px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 0 26px / 8px 2px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 0 20px / 2px 8px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 20px 26px / 8px 2px no-repeat,
+    linear-gradient(#8ff5d0, #8ff5d0) 26px 20px / 2px 8px no-repeat;
+  opacity: 0.85;
+}
+.ab-br.ab-hot {
+  color: #ffffff;
+  opacity: 1;
+}
+.ab-br.ab-torp {
+  color: #ff6a55;
+  animation: ab-blink 0.5s steps(2) infinite;
+}
+.ab-br.ab-decoy {
+  color: #8fd8ff;
+}
+.ab-fall {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: 120px;
+  width: 270px;
+  height: 165px;
+  border-radius: 10px;
+  border: 1px solid rgba(143, 245, 208, 0.7);
+  background: #001412;
+  image-rendering: pixelated;
+}
+.ab-periscope {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+}
+.ab-ring {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 38vmin, rgba(0, 0, 0, 0.55) 40vmin, #000 46vmin);
+}
+.ab-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 70vmin;
+  height: 70vmin;
+  transform: translate(-50%, -50%);
+  background:
+    linear-gradient(rgba(10, 10, 10, 0.85), rgba(10, 10, 10, 0.85)) 50% 0 / 2px 100% no-repeat,
+    linear-gradient(rgba(10, 10, 10, 0.85), rgba(10, 10, 10, 0.85)) 0 50% / 100% 2px no-repeat;
+}
+.ab-stadia {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40vmin;
+  height: 12px;
+  margin-top: -6px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(90deg, rgba(10, 10, 10, 0.85) 0 2px, transparent 2px 4vmin);
+}
+.ab-brg {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 30vmin);
+  transform: translateX(-50%);
+  font: 700 15px/1 ui-monospace, monospace;
+  color: #f4ffe8;
+  text-shadow: 0 1px 3px #000;
+  letter-spacing: 0.1em;
+}

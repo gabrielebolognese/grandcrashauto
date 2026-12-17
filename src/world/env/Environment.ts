@@ -65,6 +65,14 @@ export class Environment implements IEnvironment {
   nightFactor = 0;
   envMap: THREE.Texture | null = null;
   readonly wind = GLOBAL_UNIFORMS.uWind.value;
+  /**
+   * T7-N04 · the camera under the water, written every frame by the abyss feature (k = 0 → nothing happens here):
+   * k 0..1 blend, `far` fog distance (m), `light` sun / sky multiplier, `color` the water tint (linear), `glow`
+   * biolum glow added to the tint (F18). Applied at the end of update(): fog, background, light, the sky dome / clouds
+   * hidden, the ocean drawn from below (Snell's window). No light add / remove, no recompiles.
+   */
+  readonly underwater = { k: 0, far: 120, light: 1, color: new THREE.Color(0x0b4f5e) };
+  private uwHid = false;
 
   private hemi = new THREE.HemisphereLight(0xbfe0ff, 0x8a86b0, 1);
   private fog = new THREE.Fog(0xcfe6f0, 60, 400);
@@ -813,6 +821,7 @@ export class Environment implements IEnvironment {
     // Height above the ground/sea (not sea level): mountain roads must not act like flying (trackCamera measured it).
     this.updateVisibility(this.agl, camH);
     if (this.flat) this.flatFrame();
+    this.applyUnderwater(); // T7-N04
     this.updateScreen(realDt);
     this.updateTurbo(realDt);
 
@@ -1291,6 +1300,31 @@ export class Environment implements IEnvironment {
     const top = this.v4.set(x + (Math.random() - 0.5) * 300, Math.max(gy + 450, CONFIG.env.clouds.altitudeMin + 80), z + (Math.random() - 0.5) * 300);
     if (this.qLevel >= 1) this.lightning?.strike(top, bottom, cam.position);
     this.ctx.events.emit('lightning', { position: bottom.clone(), intensity: 1 - dist / 2600 });
+  }
+
+  /** T7-N04 · under the water (see `underwater`): fog closes in, the light dims, the sky goes, the sea seen from below. */
+  private applyUnderwater(): void {
+    const u = this.underwater;
+    const k = u.k;
+    const hide = k > 0.5;
+    if (hide !== this.uwHid) {
+      this.uwHid = hide;
+      if (this.skyDome) this.skyDome.mesh.visible = !hide;
+      if (this.clouds) this.clouds.mesh.visible = hide ? false : this.ctx.quality.current.clouds;
+      if (this.precip) this.precip.mesh.visible = !hide;
+    }
+    this.ocean?.setUnder(hide, u.color);
+    if (k < 0.001) return;
+    this.fog.color.lerp(u.color, k);
+    this.fog.near = THREE.MathUtils.lerp(this.fog.near, 0.5, k);
+    this.fog.far = THREE.MathUtils.lerp(this.fog.far, u.far, k);
+    this.visibility = this.fog.far;
+    (this.ctx.engine.scene.background as THREE.Color | null)?.copy?.(this.fog.color);
+    const l = THREE.MathUtils.lerp(1, u.light, k);
+    this.sun.intensity *= l;
+    this.hemi.intensity *= 0.6 + 0.4 * l;
+    this.hemi.color.lerp(u.color, 0.5 * k);
+    this.hemi.groundColor.lerp(u.color, 0.7 * k);
   }
 
   /** @param agl camera height above ground/sea, seaH height above sea level */

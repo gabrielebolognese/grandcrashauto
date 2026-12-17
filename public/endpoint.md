@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1060 · 2026-12-17
+Endpoint version: 1061 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10493,6 +10493,62 @@ Missile shield: `become plane.viper; hive escort; wait 3; sam here; wait 15` —
 in a drone burst hundreds of metres out. People: `teleport downtown; hive lift person; wait 6; hive throw` — a ring of
 people dangling under the cloud, then lobbed at the crosshair.
 
+### T7-N04 · Abyss (submarines, keel-breaking torpedoes, the sea-launched salvo)
+
+Two original submarines and the world under the water. **Marlin-class** hunter-killer (110 m, graphite with a red
+boot, slim swept sail with dive planes, X-tail, pump-jet shroud with a blue glow ring, 6 bow tubes) and **Kraken-class**
+missile boat (170 m, a long humped back of **16 silo hatches** that open in a ripple). Player mode `sub`.
+
+- **Under the water** (whenever the CAMERA is below any sea or lake surface, any mode): short turquoise → ink fog by
+  depth, the sun dims with depth, sky and clouds gone, god rays swaying down from the surface, a caustic net shimmering
+  on the seabed, marine snow, bubbles off hulls / torpedoes, silt clouds where a hull scrapes, the surface seen from
+  below (a bright rippled Snell's window straight up, dark mirror outside it), the whole world's sound muffled (~400 Hz).
+- **Depth physics**: 5 throttle bands (back · stop · ⅓ · ⅔ · flank), Shift = flank boost; dive planes pitch ∝ speed²
+  (±30°), at rest only ballast (1.5 m/s); she floats awash on the surface, scrapes the seabed (sparks + silt + D01),
+  groans past test depth (Marlin 400 m, Kraken 300 m) and is **crushed** 4 s later (implosion flash, slow-mo).
+  **EMERGENCY BLOW** (hold B): +8 m/s² up for 6 s; through the surface at ≥ 12 m/s = **BREACH**: the bow flies out of the
+  sea and crashes back in a huge splash (slow-mo beat).
+- **Torpedoes** (70 km/h, 12 km, home after 600 m in a 40° cone on the loudest contact, run at the target's draft + 4 m,
+  white wake on the surface): they go off **under the keel**: the ship is lifted 2 m on the gas bubble (slow-mo 0.3 near
+  the camera), let fall, and **breaks its back** (SH03 split: both ends rise in a V). Hulls < 60 m or hits near the ends:
+  a 40 m² hole at the keel (heavy flooding). Wire-guided torpedo: hold ALT (RMB) while it runs → it turns toward where the
+  camera looks; G rides it.
+- **Kraken silos**: 1 / 4 / 16 missiles (above 30 m, below 12 kn): hatches open in a ripple, each missile bursts out of
+  a white water column, the motor lights, it arcs to ~1.5 km and dives; ×4 / ×16 spread on a 300 m grid. Nuclear warhead
+  from the god menu / `sub silo nuke` (one missile → doomsday nuke).
+- **Sonar**: contacts within 6 km as brackets on screen (ships, hostile subs, torpedoes in red, decoys); V = PING: 8 km for
+  6 s, echoes, and every warship in range now knows where you are. Deep in the periscope view: a sonar waterfall.
+- **Hunters**: Spawn ▸ Ships ▸ "Hostile hunter group" / `hunters 3`: Corsairs sprint at you and roll depth-charge patterns
+  (they explode at your depth ± a guess: shake, flooding); an AI Marlin fires torpedoes from 3 km. **Leviathan decoy** (H):
+  a singing whale-ghost: hunters and their torpedoes go for it.
+- **Wreck garden**: every ship sunk in water deeper than 20 m stays on the seabed for the session (tilted, half buried, ≤ 40);
+  `wrecks`, Teleport ▸ "Wreck garden". G = wreck cam (follows the last ship you broke down to the bottom).
+
+Controls: PC W/S throttle bands · A/D rudder · Space/Ctrl dive planes · Shift flank · hold B blow · V ping · H decoy ·
+LMB / J fire · hold RMB / I periscope (deep: sonar) · wheel / [ ] weapon (torpedo · wire · silo ×1/×4/×16 · decoy · mine) ·
+G torpedo cam → wreck cam · C views (chase · periscope · torpedo · wreck) · R fresh boat · X scuttle · F back to the shore.
+Pad: left stick throttle + rudder, RT/LT dive, A flank, RB fire, LB periscope, D-pad ← ping, → blow (hold), ↑ decoy,
+L3 torpedo cam. Phone: move stick, ▲ UP / ▼ DOWN, PING, BLOW (hold), DECOY, TORP CAM, FIRE / ALT / weapon chip.
+Become ▸ Ships ▸ Marlin / Kraken; Spawn ▸ Ships ▸ "Submarine (surfacing beside you)" (F beside her = her helm).
+
+Commands:
+- `sub marlin|kraken [depth m]` · become a sub (dives under the nearest water within 3 km, else the open sea).
+  `sub kraken harbour` = the Kraken surfaced off the city beach. Alias `submarine`.
+- `sub surface` · `sub blow` · `sub ping` · `sub decoy` · `sub mine` · `sub dive 60` · `sub speed stop|slow|half|flank` ·
+  `sub course 270` · `sub info`.
+- `torpedo <liner|tanker|container|nearest|#id|place>` (also `sub torpedo …`, `torpedo wire …`).
+- `sub silo 1|4|16 <place words>` · `sub silo nuke downtown` · `sub strike [nuke]` (a Kraken surfaces near you and
+  ripples 16 at this city). (`silo` / `silos` are the farmland's words.)
+- `hunters [1–3]` · `hunters off` · `subcam chase|periscope [0–2]|torpedo|wreck` · `wrecks` · `wrecks go` · `wrecks seed`.
+- State: `gca.json().features.abyss = { mode, depth, speed, band, flood, cam, under, torpedoes, contacts, hunters,
+  wrecks, lastBreak, salvo, missiles }`.
+
+Filmable scenes:
+- The keel break: `day; ship spawn liner ahead 900; sub marlin 15; subcam periscope; wait 2; torpedo liner; wait 50`.
+- Breach + ripple: `teleport harbour; sub kraken 60; wait 3; sub blow; wait 8; sub silo 16 downtown; wait 30`.
+- Up through 40 m of water at a tanker: `ship spawn tanker ahead 300; sub marlin 45; subcam chase; wait 3; torpedo tanker`.
+- The hunted: `sub marlin 80; hunters 3; wait 20; sub ping; wait 10; sub decoy; sub speed flank`.
+
 ### T7-N05 · Mayday (crippled airliners, belly slides, ditching, evacuation)
 
 The third way a plane meets the ground: the **controlled disaster**. You sit at the yoke of a stricken airliner high
@@ -13808,6 +13864,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1061 · 2026-12-17:** Become Ships ▸ Marlin / Kraken (or 'sub marlin 15') and dive: the world goes green-blue with god rays, caustics, bubbles and the surface seen from below. Torpedoes (LMB) lift a ship on a gas bubble and snap her in two; the Kraken ripples 16 silo missiles (wheel ▸ Silo ×16), hold B to breach, V ping, H whale decoy, 'hunters 3' for depth-charge hunters.
 
 - **v1060 · 2026-12-17:** The Human Tide's video-maker command is humantide (aliases horde / throng): humantide 20000 toward tallest, humantide lead on, humantide surf, humantide drain. Plain tide stays the sea rise.
 
