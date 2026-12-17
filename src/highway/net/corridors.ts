@@ -13,6 +13,7 @@ import { townPadSegments } from '../../features/towns/gen';
 import { portPadSegments } from '../../features/ports/gen';
 import { stripPadSegments } from '../../features/strip/gen';
 import { worksCorridorSegments } from './works';
+import { tollCorridorSegments } from './tollgate';
 
 /** ASK-T1-mxr3fr1o: options of `corridorsInRect` (reuse one object per caller: the call writes the outputs). */
 export interface CorridorQuery {
@@ -107,6 +108,7 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
     // T5-N06-b: Viaduct Works access ramps (no hill through the deck, no trees under it) + the girder yard pad
     try {
       if (country) worksCorridorSegments(r, minX, minZ, maxX, maxZ, out); // not on zoomed-out map tiles
+      if (country) tollCorridorSegments(r, minX, minZ, maxX, maxZ, out); // T5-N08: the toll plaza pad
     } catch {
       /* never break terrain generation */
     }

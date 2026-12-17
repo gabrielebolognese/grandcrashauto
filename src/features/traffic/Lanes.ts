@@ -543,6 +543,8 @@ export class LaneNetwork {
       r.group = key;
       r.jA = k === 0 ? this.routeNode(rt, 'a') : js[k - 1];
       r.jB = k === idx.length - 2 ? this.routeNode(rt, 'b') : js[k];
+      // T5-N08: the piece through a toll plaza (between its two cuts) = the carriageway's ETC booths: 40 km/h
+      if (r.jA.key.startsWith('ktoll:') && r.jB.key.startsWith('ktoll:')) r.vmax = Math.min(r.vmax, 40 / 3.6);
       r.jA.ends.push({ road: r, atB: false });
       r.jB.ends.push({ road: r, atB: true });
       this.finishRoad(r);

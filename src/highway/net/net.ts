@@ -16,6 +16,8 @@ import '../../terrain/gen/desertSpurs';
 import '../../terrain/gen/saltflatSpurs';
 // T5-N03: container terminal gates (megaports) are worker-safe spur gates
 import './portGates';
+// T5-N08: Gridlock Gate toll plazas split their routes (TOLL_HOOK cuts) in every thread
+import './tollgate';
 
 /**
  * R01 · one entry point for every road class (PURE, worker-safe): highway lattice edges (+ the R01-b mega-bridge),

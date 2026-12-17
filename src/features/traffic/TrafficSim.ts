@@ -178,8 +178,8 @@ export class TrafficSim {
   private lKind = 0;
   private lId = -1;
   private cRoad: Road[] = [];
-  private cDir = new Int8Array(16);
-  private cW = new Float32Array(16);
+  private cDir = new Int8Array(32);
+  private cW = new Float32Array(32);
   /** Host hook: add scripted obstacles (blocked lanes) after the per-step rebuild. */
   extraObstacles: (() => void) | null = null;
 
@@ -432,7 +432,7 @@ export class TrafficSim {
       if (long && e.road.kind !== ROAD_HIGHWAY && e.road.vmax < 20 && KINDS[this.kind[i]].id !== 'bus') continue;
       if (e.road.kind === ROAD_TOWN && KINDS[this.kind[i]].len > 7) continue; // no trucks / buses into a cul-de-sac
       const w = e.road.kind === ROAD_TOWN ? 1 : e.road.knot ? 2 : dot > 0.85 ? 6 : 2; // T5-N01: a quarter take each knot ramp
-      if (cRoad.length >= 16) break;
+      if (cRoad.length >= 32) break; // (T5-N08: a toll plaza's cut junction fans out to ~22 booth roads)
       this.cDir[cRoad.length] = dir;
       this.cW[cRoad.length] = w;
       cRoad.push(e.road);

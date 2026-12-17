@@ -558,6 +558,22 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     if (n) this.ctx.events.emit('toast', { text: `🚗 Car carrier spilled ${n} cars!`, ms: 1600 });
   }
 
+  /** T5-N08 (Gridlock Gate): tanker i cooks off: it leaks now and goes up after `dur` s (a chained tanker queue). */
+  cookOff(i: number, dur: number): boolean {
+    const sim = this.sim;
+    if (!this.ready || !(sim.flags[i] & F_ALIVE) || sim.crushed[i] || sim.dmg[i] >= 5) return false;
+    sim.dmg[i] = Math.max(sim.dmg[i], 0.6);
+    this.startLeak(i);
+    const l = this.leaks.find((q) => q.car === i);
+    if (l) l.dur = Math.min(l.dur, l.t + Math.max(0.2, dur));
+    return true;
+  }
+
+  /** T5-N08: car i folds flat under a falling canopy panel (see crush). */
+  crushIndex(i: number): boolean {
+    return this.ready && this.crushCar(i, Infinity, false);
+  }
+
   /** Tanker roulette: past 60 % damage it leaks, a fire trail follows it, then it goes up. */
   private startLeak(i: number): void {
     if (this.leaks.some((l) => l.car === i) || this.sim.dmg[i] >= 5) return;

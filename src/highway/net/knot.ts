@@ -3,6 +3,7 @@ import { len2 } from '../../core/math';
 import { getNode, nodeFrame, nodeY, otherEnd, presentIncident, isMinor } from './lattice';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, type EdgeRoute } from './route';
+import { TOLL_HOOK } from './tollHook';
 
 /**
  * T5-N01 · The Knot: stack interchanges at the big highway junctions (PURE, worker-safe, ABSOLUTE coordinates).
@@ -309,6 +310,8 @@ export function knotCutsOf(r: EdgeRoute): KnotCut[] {
       }
     }
   }
+  // T5-N08: a Gridlock Gate toll plaza splits the route at its window ends (booth roads fan out / merge back there)
+  if (TOLL_HOOK.cuts && !isMinor(r.cls)) for (const c of TOLL_HOOK.cuts(r)) out.push(c);
   out.sort((p, q) => p.s - q.s);
   // two knots' cuts never interleave closer than 40 m (a very short edge between two knots)
   for (let q = out.length - 1; q > 0; q--) if (out[q].s - out[q - 1].s < 40) out.splice(q, 1);

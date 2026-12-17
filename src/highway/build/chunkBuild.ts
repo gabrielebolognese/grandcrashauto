@@ -7,6 +7,7 @@ import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
 import { knotRailGap } from '../net/knot';
 import { worksRailGap } from '../net/works';
+import { tollRailGap } from '../net/tollgate';
 import { spurDirsAt } from '../net/spurs';
 import { CHAIN_BRIDGE, chainHeightAt, LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
@@ -554,7 +555,7 @@ export class ChunkBuilder {
           let c: ArrayLike<number>;
           const isVerge = q === nq - 2, isSkirt = q === nq - 1;
           if (isVerge || isSkirt) {
-            if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
+            if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega || tollRailGap(r, s)) continue; // (T5-N08: the toll plaza pavement covers the verge)
             c = isVerge ? pal.verge : pal.skirt;
           } else if (fork) c = pal.fork;
           else if (q === 0 || q === nq - 3) c = pal.shoulder;
@@ -870,7 +871,7 @@ export class ChunkBuilder {
         nb.quadX(this.NP, this.NC, this.NE);
         const rest = this.restAt(i, side) || this.restAt(i + 1, side);
         const mega = this.megaAt(i, side) || this.megaAt(i + 1, side);
-        if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega) continue;
+        if (kind === K_BRIDGE || kind === K_TUNNEL || kind === K_GALLERY || rest || mega || tollRailGap(r, this.sOf(i))) continue; // (T5-N08: the toll plaza pavement covers the verge)
         const rp = this.rowPal(i);
         this.vergeQuad(i, side, a2A, a2A + 0.7, a2B, a2B + 0.7, 0, bh, rp.verge);
         this.vergeQuad(i, side, a2A + 0.7, a2A + 3.6, a2B + 0.7, a2B + 3.6, bh, -2.3, rp.skirt);
@@ -1096,6 +1097,7 @@ export class ChunkBuilder {
     if (this.teeGap(i, side, 14)) return false;
     if (knotRailGap(r, s)) return false; // T5-N01: the knot ramps leave / join here
     if (worksRailGap(r, s, side)) return false; // T5-N06: a viaduct works access ramp peels off here
+    if (tollRailGap(r, s)) return false; // T5-N08: the toll plaza fans out here
     return true;
   }
 
