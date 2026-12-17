@@ -138,6 +138,8 @@ export interface IStreaming {
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */
 export interface GameActions {
   readonly state: GameState;
+  /** HEALTH-909-b: true while the first frames run behind the loading screen (state is already title / driving). */
+  readonly settling?: boolean;
   /** From title screen / menu: start driving with the saved current car. */
   play(): void;
   /** Menu "click and fly": start playing straight in the air in this plane. */
@@ -922,6 +924,8 @@ export interface IGarage extends GameSystem {
 export interface IUI extends GameSystem {
   /** Loading screen progress 0..1 with label (before 'title' state). */
   setLoading(progress: number, label: string): void;
+  /** HEALTH-909-b: keep the loading screen up after the state leaves 'boot' (released → it lifts). */
+  holdBoot?(on: boolean): void;
   /** Fade to black, run cb at full black, fade back (reset swap). */
   fade(cb: () => void): void;
   /** Z02: true while the fade covers the screen (heavier background work is hidden: ctx.tasks budget). */

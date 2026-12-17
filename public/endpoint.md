@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 937 · 2026-12-17
+Endpoint version: 938 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -376,7 +376,7 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | `gca.help()` | the command list |
 | `gca.places()` | the map places |
 | `gca.version` | the endpoint version |
-| `gca.ready()` | true once the game has booted |
+| `gca.ready()` | true once the game has booted and the loading screen has lifted (the first frames settle behind it, ≤ 6 s on a GPU) |
 | `gca.freeze()` · `gca.step(s)` · `gca.cancel()` | freeze · play s seconds then freeze · clear the queue |
 | `gca.film.start()` | filming: the game now only moves on `frame` or `advance` |
 | `gca.film.frame(dt = 1/30, jpegQuality = 0.94)` | advances exactly dt and returns that frame as a JPEG data URL |
@@ -12354,6 +12354,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v938 · 2026-12-17:** The heaviest frames of a session (every system's first build, the spawn view's shaders) now run behind the loading screen, so the game appears already smooth; gca.ready() waits for it. perf/audit.mjs gained a spawn viewpoint and --both.
 
 - **v937 · 2026-12-17:** Jungle temple blocks now pop only from real blasts, gunfire and hard crashes, never from falling debris, so a rocket salvo gives a clean blow-out instead of a chain reaction. Try: temple go, then temple blast.
 

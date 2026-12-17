@@ -4,7 +4,7 @@
  * ONE audited frame each (core/drawAudit.ts, the `draws json` command) → perf/audit.json (+ a short table on stdout).
  * compare.mjs reads perf/audit.json for its owner hints ("instance me / over budget" next to a grown owner).
  *
- *   node scripts/perf/audit.mjs [--mobile] [--gpu] [--no-build]   = one smoke run (through the slot lock + lane budget)
+ *   node scripts/perf/audit.mjs [--mobile | --both] [--gpu] [--no-build]   = one smoke run (through the slot lock + lane budget)
  *   node scripts/smoke.mjs --tag audit --script scripts/perf/audit.mjs [--mobile] …   (the same, by hand)
  *
  * perf/audit.json: { date, commit, profiles: { desktop | phone: { quality, gpu, viewpoints: { city | highway300 |
@@ -23,8 +23,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = process.env.GCA_AUDIT_OUT || join(root, 'perf', 'audit.json');
 const say = (s) => console.log(`[audit] ${s}`);
 
-/** The 3 viewpoints. `pre(page)` may return extra commands computed in the page (the highway fly-over). */
+/** The viewpoints. `pre(page)` may return extra commands computed in the page (the highway fly-over).
+ * HEALTH-909-b: `spawn` = the boot pose untouched (no CALM, no teleport) = what the health smoke's first screenshot
+ * frames, with the first seconds' frame stats + hitches (perf records from frame 1 under ?debug). */
 const VIEWS = [
+  { name: 'spawn', raw: true, setup: '' },
   { name: 'city', setup: 'car; teleport downtown; wait 2; gas 15 0.35; wait 2' },
   {
     name: 'highway300',
@@ -71,7 +74,33 @@ export default async function (page, h) {
   const res = { quality: info.quality, gpu, gpuName: info.gpu, viewpoints: {} };
   for (const v of VIEWS) {
     try {
-      const setup = await runSteps(page, parse(`${CALM}; ${v.setup}`));
+      const setup = v.raw ? { log: [] } : await runSteps(page, parse(`${CALM}; ${v.setup}`));
+      if (v.name === 'spawn') {
+        // the first seconds after boot, before anything else runs: frame times + every hitch with its culprit
+        const boot = await page.evaluate(() => {
+          const c = window.__game.ctx;
+          const s = c.perf.summary();
+          const pick = (x) => (x ? { p50: x.p50, p95: x.p95, max: x.max } : null);
+          return {
+            sinceReset: s.sinceReset,
+            frames: s.frames,
+            fps: s.fps,
+            frameMs: pick(s.frameMs),
+            jsMs: pick(s.jsMs),
+            renderMs: pick(s.renderMs),
+            physicsMs: pick(s.physicsMs),
+            over33: s.over33,
+            over100: s.over100,
+            hitchCount: s.hitchCount,
+            hitches: s.hitches.slice(0, 12).map((x) => `${x.at.toFixed(1)}s ${x.ms}ms ${x.kind}${x.covered ? ' (covered)' : ''}: ${x.culprit}`),
+            top: s.systems.slice().sort((a, b) => b.max - a.max).slice(0, 10).map((y) => `${y.name} p50 ${y.p50} p95 ${y.p95} max ${y.max}`),
+          };
+        });
+        res.boot = boot;
+        say(`spawn boot: ${boot.frames} frames in ${boot.sinceReset}s · fps ${boot.fps} · frame p50/p95/max ${JSON.stringify(boot.frameMs)} · js ${JSON.stringify(boot.jsMs)} · render ${JSON.stringify(boot.renderMs)} · >33 ${boot.over33} >100 ${boot.over100} · hitches ${boot.hitchCount}`);
+        for (const x of boot.hitches) say(`   hitch ${x}`);
+        for (const x of boot.top) say(`   sys ${x}`);
+      }
       if (v.then) {
         const more = await v.then(page);
         const r2 = await runSteps(page, parse(more));
@@ -118,6 +147,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const mobile = args.includes('--mobile');
   const smokeArgs = [join(root, 'scripts', 'smoke.mjs'), '--tag', 'audit', '--script', fileURLToPath(import.meta.url), '--quality', mobile ? 'medium' : 'high'];
   if (mobile) smokeArgs.push('--mobile-only');
+  else if (args.includes('--both')) smokeArgs.push('--mobile'); // desktop + phone in the same smoke run (phone at --quality high then)
   for (const f of ['--gpu', '--no-build']) if (args.includes(f)) smokeArgs.push(f);
   const code = await new Promise((done) => {
     const child = spawn(process.execPath, smokeArgs, { cwd: root, stdio: 'inherit' });

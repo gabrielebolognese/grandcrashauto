@@ -268,11 +268,15 @@ export class Game implements GameActions {
     await this.warmUp();
     prepareCityDataShift(ctx.world?.data); // Z02-b: the deduped CityData point list, so the first origin shift is cheap
     ctx.origin.warm(); // Z02-b: every originShift listener runs once (delta 0): the first real shift is not a cold one
-    ctx.ui.setLoading(1, 'Ready');
+    ctx.ui.setLoading(0.98, 'Settling the world');
 
     ctx.engine.onFixed = (dt) => this.fixed(dt);
     ctx.engine.onUpdate = (dt, alpha, realDt) => this.update(dt, alpha, realDt);
     ctx.cameraRig.setMode('showcase');
+    // HEALTH-909-b: the loading screen stays up over the first real frames (see settle())
+    this.settling = true;
+    ctx.ui.holdBoot?.(true);
+    this.blockInput('boot.settle', true);
     this.setState('title');
     ctx.engine.start();
 
@@ -286,6 +290,36 @@ export class Game implements GameActions {
       this.play();
     }
     window.addEventListener('pagehide', () => ctx.save.flush());
+    await this.settle();
+  }
+
+  /** HEALTH-909-b: true while the first frames run behind the loading screen (smoke / agent readiness wait for it). */
+  settling = false;
+
+  /**
+   * HEALTH-909-b: the first frames after boot are the heaviest of the session (every system's first-update builds,
+   * the real camera's shader compiles, first uploads: 0.8–2.8 s frames on a desktop GPU, tens of seconds under
+   * SwiftShader on a busy machine = the health smoke's starved first screenshots). They run here, in the real state
+   * (title / driving with the car spawned) behind the opaque loading screen, until the frames are calm or a cap.
+   */
+  private async settle(): Promise<void> {
+    const { ctx } = this;
+    const S = CONFIG.perf.bootSettle;
+    const software = /swiftshader|llvmpipe|software/i.test(ctx.quality.gpuName);
+    const cap = performance.now() + (software ? S.maxSoftwareS : S.maxS) * 1000;
+    const f0 = ctx.engine.frame;
+    try {
+      while (performance.now() < cap) {
+        await new Promise((r) => setTimeout(r, 50));
+        if (ctx.engine.frame - f0 >= S.minFrames && ctx.engine.calmFrames >= S.calmFrames) break;
+      }
+      console.info(`[boot] settled after ${ctx.engine.frame - f0} frames`);
+    } finally {
+      this.settling = false;
+      this.blockInput('boot.settle', false);
+      ctx.ui.setLoading(1, 'Ready');
+      ctx.ui.holdBoot?.(false);
+    }
   }
 
   /**

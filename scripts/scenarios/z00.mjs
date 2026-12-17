@@ -58,7 +58,7 @@ export default async function (page, h) {
   url.searchParams.set('featuretest', 'dupes');
   url.searchParams.set('only', 'dupes');
   await page.goto(url.toString().replace(/=(&|$)/g, '$1'));
-  await page.waitForFunction(() => window.__game?.game?.state && window.__game.game.state !== 'boot', null, { timeout: 180000 });
+  await page.waitForFunction(() => window.__game?.game?.state && window.__game.game.state !== 'boot' && window.__game.game.settling !== true, null, { timeout: 180000 });
   await h.wait(1500);
   await say('only=dupes features', `return Object.keys(g.ctx.features)`);
   await say('dupes overlay', `return document.getElementById('debug-errors')?.innerText ?? '(no overlay)'`);

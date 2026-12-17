@@ -338,6 +338,13 @@ export class UI implements IUI, UIHost {
     this.toast(on ? '● Recording mode — F8 to exit' : 'Recording mode off', 1200);
   }
 
+  /** HEALTH-909-b: the loading screen stays up while the game settles its first frames behind it. */
+  private bootHeld = false;
+  holdBoot(on: boolean): void {
+    this.bootHeld = on;
+    if (!on && this.state !== 'boot') this.boot?.hide();
+  }
+
   setLoading(progress: number, label: string): void {
     this.boot ??= new BootScreen();
     this.boot.setLoading(progress, label);
@@ -432,7 +439,7 @@ export class UI implements IUI, UIHost {
   private applyState(to: GameState): void {
     this.state = to;
     this.root.dataset.state = to;
-    if (to !== 'boot') this.boot?.hide();
+    if (to !== 'boot' && !this.bootHeld) this.boot?.hide();
     if (this.sub && this.sub.parent !== to) {
       this.sub = null;
       this.settings.setVisible(false);

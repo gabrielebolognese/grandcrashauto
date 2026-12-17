@@ -815,3 +815,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   starved again (machine 96 % CPU; phone said "page not responding"). Calls 126 / 123, tris 515k / 455k, heap 448 MB,
   flat vs v910. Fixed 3 undocumented aliases (B15 skyisles/floatingisles, B07 dustdevils). Third health run in a row
   with starved screenshots on both: worth a GPU `perf/audit.mjs` task to rule out a heavy first frame.
+- HEALTH-909-b (GPU `perf/audit.mjs --both --gpu`, new `spawn` viewpoint + boot frame stats): the starved first
+  screenshots were NOT only starvation. Right after the boot screen lifted, the first 3 frames took 0.77 / 2.85 s
+  (desktop) and 0.33 / 2.78 s (phone) ON A REAL GPU: JS up to 2.5 s (every system's first-update build: audio 275 ms,
+  physics 155, jungle 121, missiles 112, lakecity 85, towers 75, traffic 63, props 56, mounts 47, timeloops 383 on
+  phone…) + render up to 1.3 s (spawn-view programs / uploads). Under SwiftShader at 96 % CPU that's tens of seconds =
+  "page not responding". Fix: `Game.settle()` runs the real loop (state title / driving, car spawned) behind the
+  opaque loading screen (`ui.holdBoot`, input blocked) until `engine.calmFrames ≥ 3` after ≥ 4 frames, cap
+  `CONFIG.perf.bootSettle` 6 s GPU / 30 s software. `game.settling` → smoke.mjs, z00.mjs and `gca.ready()` wait for it.
+  audit.mjs: `--both` = desktop + phone in one smoke run; `spawn` viewpoint (raw boot pose) logs `res.boot`.
+  GPU audit numbers (high): spawn 82+26 draws / 447k desktop, 108+30 / 592k phone; city 161+49 / 758k (missiles 20
+  draws over its 6 budget, 4 unshared meshes "instance me"); 485 programs. Next health smoke shows whether the first
+  screenshot still starves; if one first-update owner stays > 100 ms, ask its lane to slice it through ctx.tasks.

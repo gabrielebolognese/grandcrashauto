@@ -217,7 +217,7 @@ export class Agent implements IAgent, ICommands {
       /** Endpoint contract version (public/endpoint.md, "Endpoint version: N"). */
       version: typeof __ENDPOINT_VERSION__ === 'number' ? __ENDPOINT_VERSION__ : 0,
       /** True once the game has booted (title, menu or playing): commands work from then on. */
-      ready: () => ctx.game.state !== 'boot',
+      ready: () => ctx.game.state !== 'boot' && !ctx.game.settling,
       /**
        * Z01 (debug, outside the stable contract): gca.perf() = the perf summary (p50 / p95 frame, JS, physics, render
        * ms, draw calls, triangles, per-system ms, bodies, programs, heap); start / stop / reset / show(on) / text().

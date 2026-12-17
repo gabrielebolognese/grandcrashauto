@@ -286,7 +286,7 @@ async function run(name, contextOpts) {
   try {
     await page.waitForFunction(() => {
       const s = window.__game?.game?.state;
-      return s && s !== 'boot';
+      return s && s !== 'boot' && window.__game.game.settling !== true; // HEALTH-909-b: first frames settle behind the loading screen
     }, null, { timeout: 180000 });
   } catch {
     loaded = false;
