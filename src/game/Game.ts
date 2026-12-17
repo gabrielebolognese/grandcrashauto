@@ -802,7 +802,8 @@ export class Game implements GameActions {
       this.wasWreck = true;
       if (driving && this.ctx.settings.values.autoReset) this.autoResetT = CONFIG.game.autoResetDelay;
     }
-    if (this.autoResetT >= 0 && driving) {
+    // T2 hook (T2-N05): the countdown pauses while time stands still (rewind scrubbing back to before the blast, freeze)
+    if (this.autoResetT >= 0 && driving && this.ctx.engine.timeScale > 0) {
       this.autoResetT -= realDt;
       if (this.autoResetT < 0) this.requestReset();
     }

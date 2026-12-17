@@ -1,0 +1,124 @@
+/* T2-N05 · Rewind: VHS time code + branch card. No backdrop-filter (over the canvas). */
+.feat-rw {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 16px 8px;
+  border-radius: 6px;
+  background: rgba(14, 10, 4, 0.55);
+  color: #ffd98a;
+  font-family: 'Courier New', ui-monospace, monospace;
+  font-weight: 700;
+  text-shadow: 0 0 8px rgba(255, 190, 80, 0.75), 2px 0 0 rgba(255, 60, 60, 0.35), -2px 0 0 rgba(60, 200, 255, 0.35);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.feat-rw.on {
+  display: flex;
+  animation: rw-jitter 0.18s steps(2) infinite;
+}
+.feat-rw .rw-top {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+}
+.feat-rw .rw-rec {
+  animation: rw-blink 0.8s steps(2) infinite;
+}
+.feat-rw .rw-time {
+  font-size: 30px;
+  line-height: 1.05;
+}
+.feat-rw .rw-bar {
+  width: 150px;
+  height: 4px;
+  background: rgba(255, 217, 138, 0.22);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.feat-rw .rw-bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #ffd98a;
+  box-shadow: 0 0 6px #ffb84a;
+}
+.feat-rw .rw-edge {
+  font-size: 12px;
+  color: #ffb0a0;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.feat-rw .rw-edge.on {
+  opacity: 1;
+}
+.feat-rw-play {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 16px;
+  border-radius: 6px;
+  background: rgba(14, 10, 4, 0.55);
+  color: #ffe9b8;
+  font-family: 'Courier New', ui-monospace, monospace;
+  text-shadow: 0 0 8px rgba(255, 190, 80, 0.75);
+  letter-spacing: 0.08em;
+}
+.feat-rw-play b {
+  font-size: 22px;
+}
+.feat-rw-play span {
+  font-size: 12px;
+}
+.feat-rw-play.on {
+  display: flex;
+  animation: rw-play 1.6s ease-out forwards;
+}
+@keyframes rw-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes rw-jitter {
+  50% {
+    transform: translateX(calc(-50% + 1px));
+  }
+}
+@keyframes rw-play {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.25);
+  }
+  12% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (max-width: 700px) {
+  .feat-rw,
+  .feat-rw-play {
+    top: 54px;
+  }
+  .feat-rw .rw-time {
+    font-size: 24px;
+  }
+}

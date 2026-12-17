@@ -47,7 +47,7 @@ export type InputMode = PlayerMode;
 /** Logical gamepad buttons (physical indices in src/core/padMap.ts, finalised by U01). */
 export type PadButton = 'FIRE' | 'ALT' | 'WHEEL' | 'BOOST' | 'UP' | 'DOWN' | 'BRAKE' | 'SPECIAL1' | 'SPECIAL2'
   | 'SPECIAL3' | 'INTERACT' | 'HORN' | 'EXPLODE' | 'RESET' | 'GOD' | 'MAP' | 'CAM' | 'SLOWMO' | 'DIRECTOR' | 'CODEX'
-  | 'BECOME' | 'AGAIN' | 'PAUSE';
+  | 'BECOME' | 'AGAIN' | 'PAUSE' | 'REWIND'; // T2 hook (T2-N05): REWIND
 
 export interface ActionSpec {
   label: string;
@@ -811,7 +811,7 @@ export class Input {
     const rt = gp.buttons[PAD.UP]?.value ?? 0;
     const lt = gp.buttons[PAD.DOWN]?.value ?? 0;
     L.FIRE = raw[PAD.FIRE];
-    L.ALT = raw[PAD.ALT];
+    L.ALT = raw[PAD.ALT] && !this.padSup[PAD.ALT]; // T2 hook (T2-N05): View + LB is the REWIND chord
     L.WHEEL = raw[PAD.WHEEL] && !this.padSup[PAD.WHEEL];
     L.BOOST = raw[PAD.BOOST];
     L.UP = rt > PAD_TRIGGER_ON;
@@ -833,6 +833,7 @@ export class Input {
     L.DIRECTOR = this.chordOn[PAD.DIRECTOR - 100];
     L.BECOME = this.chordOn[PAD.BECOME - 100];
     L.AGAIN = this.chordOn[PAD.AGAIN - 100];
+    L.REWIND = this.chordOn[PAD.REWIND - 100]; // T2 hook (T2-N05)
     if (this.pulseExplode > 0) this.pulseExplode--;
     if (this.pulseReset > 0) this.pulseReset--;
     if (this.pulseGod > 0) this.pulseGod--;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 695 · 2026-12-17
+Endpoint version: 696 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7239,6 +7239,48 @@ keys w 6; loops end; loops take; wait 1; turn 90; keys w 6; loops end; loops wat
 across the bridge (`become fleet.bus`), take 2 a sports car off the ramp onto its roof, take 3 `become plane.viper`
 and shoot both down, then `loops watch` while the director cuts between them.
 
+### T2-N05 · Rewind (run the live world backwards, then branch)
+
+Hold one button and time runs **backwards, live, in the real world** (not a replay): every awake car, debris piece,
+wreck piece, plane and your own vehicle glides back along its recorded path, fireballs and smoke shrink back into
+their source (the GPU particles' clock runs backwards), your blown-up car un-explodes at the moment it blew,
+buildings / glass knocked down after the cursor pop back whole as the cursor crosses their moment (D01 partial
+restore: D03 collapses and D06 glass follow it), fires started later go out, and bodies born later (debris, spawned
+cars) vanish at their birth. Speed ramps 1× → 4× after ~1.5 s held, under a VHS-gold scrub grade (scan lines, a
+rolling tracking band, a gold flash + reversed boom for every blast crossed), a tape-scrub sound and a top-centre
+time code (`◀◀ REWIND ×2.0 · −03.4 s`, a tape bar, `⏸ EDGE OF TIME` at the oldest moment). Let go and the world
+**branches**: physics resumes from that exact instant with the velocities everything had then (time ramps 0.25 → 1
+over 0.25 s), the undone future is erased from the buffer, and its **echo** plays for 3 s: gold translucent ghosts
+of the bodies that moved the most + a gold fresnel clone of your car, driving the future you just undid, so both
+timelines run side by side. A `▶ PLAY · new timeline · −3.4 s` card confirms it.
+
+Buffer: 20 s on desktop (10 s on phones), 30 samples / s of up to 150 awake dynamic bodies (80 on phones). The
+rewind never crosses a discontinuity: a teleport, a Become, a reset or a mode change is the edge of time. Floating
+origin shifts are fine (the buffer moves with the world). Disabled while an F12 replay plays or a time-loop take
+records. "Only me" (`rewind world off`) rewinds just your car (the world keeps its state).
+
+Controls: PC hold `.` (period) = rewind, release = resume; while held: mouse wheel = scrub 0.1 s steps (parks the
+tape), right click = branch now, R = jump to the oldest moment. Pad: hold View + LB; right stick ← / → = scrub
+slower / forward, Y = oldest. Phone: hold the ⏪ chip in the top bar (it shows the seconds stored); slide the finger
+left / right while holding = scrub speed. Tab → Time → Rewind: Rewind 3 seconds, buffer 5 / 10 / 20 s, rewind the
+world (off = only me), echo on/off.
+
+Commands:
+- `rewind 3` — run the world 3 s back (animated, ~1–2 s real), then branch. The script continues at once; game time
+  stands still while the rewind runs, so a following `wait` starts counting after the branch.
+- `rewind hold` / `rewind hold speed 2` — rewind (ramp, or a fixed speed) until `rewind stop`.
+- `rewind stop` — release here (branch) · `rewind stop nobranch` — back to the present, nothing changed.
+- `rewind to 4.5` — scrub to 4.5 s back and hold there (film the frozen past, then `rewind stop`).
+- `rewind oldest` · `rewind length 5|10|20` · `rewind world on|off` · `rewind echo on|off` · `rewind clear` ·
+  `rewind` = status.
+- State: `gca.json().features.rewind = { holding, cursor (s back), stored, speed, bodies, branches, lastBack, echo,
+  length, world, capSeconds }`. Events: `rewind.branch { secondsBack }`, `rewind.stop { branch, secondsBack }`.
+
+Filmable scene (undo the tanker, then crash it differently):
+`teleport highway; spawn fleet.tanker ahead 60; wait 1; keys w 4; x; wait 2; rewind 3; wait 0.5; bullettime on 0.25; keys w 4`
+— the fireball sucks back into the tanker, your car un-explodes, the gold echo of the first crash plays beside the
+second run in slow motion.
+
 ### T2-N06 · Storyboard (direct your own trailer)
 
 A one-screen trailer maker. A board is a 10–60 s timeline of up to 24 **beats**; each beat is any gca command (so
@@ -9309,6 +9351,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v696 · 2026-12-17:** Hold . (pad View+LB, phone ⏪ chip) and the live world runs backwards up to 20 s: wrecks fly back together, fireballs shrink, your car un-explodes; let go to branch from that instant while a gold echo replays the future you undid. Try: x; wait 2; rewind 3
 
 - **v695 · 2026-12-17:** Internal notes for the absurd vehicles (no gameplay change).
 

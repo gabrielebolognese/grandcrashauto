@@ -404,6 +404,11 @@ export class BodyInterpolator {
   private prevQ = new THREE.Quaternion();
   private currQ = new THREE.Quaternion();
   private primed = false;
+  // T2 hook (T2-N05): the rewind poses bodies while the sim is frozen (no postStep capture): handles in `live` show
+  // their LIVE body pose; handles in `erased` (born in an undone future) are drawn far below the world.
+  static live: Set<number> | null = null;
+  static erased: Set<number> | null = null;
+  private body: RAPIER.RigidBody | null = null;
 
   constructor() {
     BodyInterpolator.registry.add(new WeakRef(this));
@@ -411,6 +416,7 @@ export class BodyInterpolator {
   }
 
   capture(body: RAPIER.RigidBody): void {
+    this.body = body; // T2 hook (T2-N05)
     const t = body.translation(_bt);
     const r = body.rotation(_br);
     if (!this.primed) {
@@ -433,6 +439,21 @@ export class BodyInterpolator {
   }
 
   apply(obj: THREE.Object3D, alpha: number): void {
+    const b = this.body; // T2 hook (T2-N05): rewind
+    if (b !== null && (BodyInterpolator.live !== null || BodyInterpolator.erased !== null)) {
+      const h = b.handle;
+      if (BodyInterpolator.erased?.has(h)) {
+        obj.position.set(this.currP.x, -1e4, this.currP.z);
+        return;
+      }
+      if (BodyInterpolator.live?.has(h)) {
+        const t = b.translation(_bt);
+        const r = b.rotation(_br);
+        obj.position.set(t.x, t.y, t.z);
+        obj.quaternion.set(r.x, r.y, r.z, r.w);
+        return;
+      }
+    }
     obj.position.lerpVectors(this.prevP, this.currP, alpha);
     obj.quaternion.slerpQuaternions(this.prevQ, this.currQ, alpha);
   }
