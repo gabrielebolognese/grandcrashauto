@@ -6,7 +6,7 @@
  * Slot postVehicle (after the fleet / trucks / damage cores).
  */
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerPlace, registerSpawnable, type PlaceDef } from '../../game/registry';
 import { ICE } from './config';
 import { ICE_DOC, IceSystem, type IThinIce } from './IceSystem';
 
@@ -36,6 +36,7 @@ registerFeature({
 
 registerAgentCommand('ice', (_a, raw) => (sys ? sys.command(raw) : 'error: thin ice not ready'), ICE_DOC, { feature: 'thinice', aliases: ['thinice'] });
 registerAgentState('thinice', () => sys?.stateJson() ?? null);
+registerBookmarkPart('thinice', () => sys?.bookmark() ?? '');
 
 registerPlace(() => {
   if (!sys) return [];

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 902 · 2026-12-17
+Endpoint version: 903 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8727,8 +8727,10 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
 - **Blasts** (any explosion, beam, meteor, bullet, X on the ice): an instant hole (¼ of the blast radius) with ice
   chunks thrown up, floes kicked up around it, a ring of cracks out to ~1.5 × the radius.
 - **Through the ice**: trucks / fleet cars bob, then sink with bubbles. **Your car** going through gets the
-  **under-ice camera**: it follows the car down and looks UP at the cracked sheet glowing blue-white, the cracks
-  blazing with daylight, bubbles; after 6 s (or R) you're back on solid ice next to the hole.
+  **under-ice camera** (a slow-mo dip on the way in): it follows the car down and looks UP at the cracked sheet
+  glowing blue-white, the cracks blazing with daylight, light shafts falling through the hole, bubbles; after 6 s (or
+  R) you're back on solid ice next to the hole. Anything over 15 t going through (a tanker, a jumbo) = a slow-mo burst
+  of white spray and a director moment.
 - **Dressing**: every sheet gets an **ice road** along its longest chord (orange marker poles, plough banks, 1.2 m
   thick, 0.4 m beside it on a default freeze: leaving the road is the risk), ice-fishing **huts** (blasts or a broken
   tile sink them) and **skaters** circling (their tile cracks → ragdolls into the water).
@@ -8739,8 +8741,10 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
   ice road).
 
 **Commands**
-- `ice freeze [here|nearest] [thickness]` · freeze where you stand (`here`) or the nearest lake / sea within 20 km.
-  With a thickness the whole sheet is that thick (no road strip). `ice freeze nearest 0.4`, `ice freeze here 3`.
+- `ice freeze [here|nearest|<place>|at X Z] [thickness]` · freeze where you stand (`here`), the nearest lake / sea
+  within 20 km, the water at / nearest to a place phrase (`ice freeze city.bay 3`) or at ABSOLUTE X Z. With a
+  thickness the whole sheet is that thick (no road strip). `ice freeze nearest 0.4`, `ice freeze here 3`.
+  G14 bookmarks save frozen sheets (as `ice freeze at …`).
 - `ice thaw [all]` · melt the nearest (or every) sheet in 4 s: whatever stands on it goes for a swim.
 - `ice thickness <m>` · every sheet and the next freeze.
 - `ice crack [here|centre|all] [power]` · a blast hole + cracks (power 1 ≈ a car bomb); `all` = a crack storm from
@@ -11869,6 +11873,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v903 · 2026-12-17:** Going through the ice now dips into slow-mo with daylight shafts falling through the hole; trucks and jets punching through get a slow-mo burst of white. New: 'ice freeze city.bay 3' or 'ice freeze at X Z'; bookmarks keep frozen lakes.
 
 - **v902 · 2026-12-17:** Notes only: how the size ray is built (no gameplay change).
 

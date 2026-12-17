@@ -158,3 +158,30 @@ export function warmIceMaterial(): THREE.MeshStandardMaterial {
 export function floeMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ name: 'thinice.floe', vertexColors: true, roughness: 0.22, metalness: 0.04 });
 }
+
+/** Under the ice: daylight shafts falling through the hole (additive, fog-free, fades with depth). */
+export function shaftMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'thinice.shaft',
+    uniforms: { uTime: GLOBAL_UNIFORMS.uTime, uNight: GLOBAL_UNIFORMS.uNight },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uNight;
+      varying vec2 vUv;
+      void main() {
+        float rays = 0.55 + 0.45 * sin(vUv.x * 43.0 + uTime * 0.7) * sin(vUv.x * 17.0 - uTime * 0.4);
+        float a = pow(vUv.y, 1.6) * rays * 0.32 * (1.0 - uNight * 0.75);
+        gl_FragColor = vec4(vec3(0.62, 0.9, 1.0) * a, a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}

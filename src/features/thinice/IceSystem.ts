@@ -18,7 +18,7 @@ import { Sheet, SOLID, CRACKED, BROKEN, type FreezeSpec } from './Sheet';
 import { Floes } from './Floes';
 import { Dressing } from './Dressing';
 import { boomSound, breakSound, freezeSound, pingSound } from './sound';
-import { warmGeometry, warmIceMaterial } from './shader';
+import { shaftMaterial, warmGeometry, warmIceMaterial } from './shader';
 
 /** Public API: ctx.features.thinice. */
 export interface IThinIce {
@@ -120,6 +120,8 @@ export class IceSystem implements FeatureSystem, IThinIce {
   private under: { sheet: Sheet; t: number; wall: number; hx: number; hz: number; done: boolean } | null = null;
   private murk: HTMLDivElement | null = null;
   private camOv: CameraOverride;
+  private shaft: THREE.Mesh | null = null;
+  private bigT = 0;
   // phone FREEZE button
   private freezeBtnT = 0;
   private freezeTarget: { ax: number; az: number } | null = null;
@@ -144,7 +146,16 @@ export class IceSystem implements FeatureSystem, IThinIce {
   init(): void {
     const ctx = this.ctx;
     this.floes.init();
-    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }]);
+    const sm = shaftMaterial();
+    const sg = new THREE.CylinderGeometry(6, 15, 28, 20, 1, true);
+    this.shaft = new THREE.Mesh(sg, sm);
+    this.shaft.name = 'thinice.shaft';
+    this.shaft.userData.owner = 'thinice';
+    this.shaft.visible = false;
+    this.shaft.frustumCulled = false;
+    this.shaft.renderOrder = 5;
+    ctx.engine.scene.add(this.shaft);
+    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }, { material: sm }]);
     ICE_HOOK.gripAt = (x, y, z, mass) => this.gripAt(x, y, z, mass);
     this.unsubs.push(
       ctx.events.on('damage.hit', (e) => this.onDamage(e.input)),
@@ -161,6 +172,12 @@ export class IceSystem implements FeatureSystem, IThinIce {
     for (const s of this.list) this.dropSheet(s);
     this.list.length = 0;
     this.floes.dispose();
+    if (this.shaft) {
+      this.shaft.removeFromParent();
+      this.shaft.geometry.dispose();
+      (this.shaft.material as THREE.Material).dispose();
+      this.shaft = null;
+    }
     this.murk?.remove();
     this.murk = null;
   }
@@ -588,6 +605,16 @@ export class IceSystem implements FeatureSystem, IThinIce {
     _p.set(t.x, s.level, t.z);
     this.ctx.fx.splash?.({ position: _p, velocity: _v3.set(0, 4, 0), size: 2 + Math.cbrt(mass / 1000) * 1.6 });
     this.ctx.events.emit('thinice.through', { sheet: s.id, position: _p, player: false, mass });
+    if (mass > 15000 && this.time - this.bigT > 5) {
+      // a truck / a jumbo punching through: a slow-mo burst of white
+      this.bigT = this.time;
+      this.ctx.game.slowMo(0.4, 1.6);
+      this.ctx.cameraRig.shake(0.5, 0.8);
+      this.ctx.fx.dust(_p.setY(s.top + 0.5), 2.5, 0xf4faff);
+      this.ctx.fx.splash?.({ position: _p.setY(s.level), velocity: _v3.set(0, 9, 0), size: 8 + Math.cbrt(mass / 1000) });
+      boomSound(this.ctx, _p, 1.5);
+      this.ctx.events.emit('bigMoment', { position: _p.clone(), score: Math.min(2, mass / 30000), kind: 'thinice.through', radius: 20 });
+    }
   }
 
   private stepSinkers(dt: number): void {
@@ -641,6 +668,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
       this.ctx.events.emit('thinice.through', { sheet: s.id, position: _p, player: true, mass: b.mass() });
       this.ctx.cameraRig.setOverride?.(this.camOv);
       this.ctx.ui.setCinematic('thinice', true);
+      this.ctx.game.slowMo(0.45, 1.2);
       this.showMurk(true);
       return;
     }
@@ -664,6 +692,11 @@ export class IceSystem implements FeatureSystem, IThinIce {
     _m4.lookAt(out.pos, _p, UP);
     out.quat.setFromRotationMatrix(_m4);
     out.fov = 72;
+    if (this.shaft) {
+      const o = this.ctx.origin.offset;
+      this.shaft.visible = true;
+      this.shaft.position.set(u.hx - o.x, s.level - 14, u.hz - o.z);
+    }
     if (Math.random() < dt * 5) {
       _p2.set(c.x + (Math.random() - 0.5) * 2, c.y + 0.5, c.z + (Math.random() - 0.5) * 2);
       this.ctx.fx.bubbles?.(_p2, 0.8);
@@ -712,6 +745,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
     else if (fromFinish) this.ctx.cameraRig.setOverride?.(null, 0);
     this.ctx.ui.setCinematic('thinice', false);
     this.showMurk(false);
+    if (this.shaft) this.shaft.visible = false;
   }
 
   private nearestSolid(s: Sheet, ax: number, az: number): number {
@@ -897,7 +931,11 @@ export class IceSystem implements FeatureSystem, IThinIce {
 
   /** The nearest unfrozen lake / sea point to the focus (ABSOLUTE), within maxD m. */
   nearestWater(maxD: number): { ax: number; az: number; name: string } | null {
-    const f = this.focusAbs();
+    return this.nearestWaterAt(NaN, NaN, maxD);
+  }
+
+  nearestWaterAt(ax: number, az: number, maxD: number): { ax: number; az: number; name: string } | null {
+    const f = Number.isFinite(ax) ? { x: ax, z: az } : this.focusAbs();
     const I = this.ctx.terrain?.waterInfo?.(f.x - this.ctx.origin.offset.x, f.z - this.ctx.origin.offset.z, this.wi);
     if (I && (I.kind === 'lake' || I.kind === 'sea') && I.depth > 0.6) return { ax: f.x, az: f.z, name: I.kind === 'sea' ? 'the sea' : 'the lake' };
     let list;
@@ -1082,9 +1120,29 @@ export class IceSystem implements FeatureSystem, IThinIce {
         const numeric = Number.isFinite(Number(where));
         const given = numeric || words[2] !== undefined;
         const th = numeric ? Number(where) : num(2, this.wantThick);
+        if (where === 'at') {
+          const x = num(2, NaN);
+          const z = num(3, NaN);
+          if (!Number.isFinite(x) || !Number.isFinite(z)) return 'error: ice freeze at <X> <Z> [thickness]';
+          const tt = num(4, this.wantThick);
+          return this.freeze(x, z, tt, { uniform: words[4] !== undefined });
+        }
         if (where === 'here' || numeric) {
           const r = this.freeze(f.x, f.z, th, { uniform: given });
           if (!r.startsWith('error: no water') && !r.startsWith('error: rivers')) return r;
+        } else if (where !== 'nearest') {
+          // a place phrase: "ice freeze city.bay 3", "ice freeze lake 0.5"
+          const last = Number(words[words.length - 1]);
+          const ph = Number.isFinite(last) && words.length > 2 ? words.slice(1, -1) : words.slice(1);
+          const tt = Number.isFinite(last) && words.length > 2 ? last : this.wantThick;
+          const tg = this.ctx.commands.findTarget(ph);
+          if (tg) {
+            const r = this.freeze(tg.x, tg.z, tt, { uniform: words.length > 2 && Number.isFinite(last) });
+            if (!r.startsWith('error')) return r;
+            const w = this.nearestWaterAt(tg.x, tg.z, 5000);
+            if (w) return this.freeze(w.ax, w.az, tt, { uniform: Number.isFinite(last) && words.length > 2 });
+            return `error: no lake or sea near ${tg.name}`;
+          }
         }
         const w = this.nearestWater(20000);
         if (!w) return 'error: no lake or sea within 20 km';
@@ -1152,10 +1210,18 @@ export class IceSystem implements FeatureSystem, IThinIce {
     }
   }
 
+  /** G14 bookmarks: the gca lines that freeze the same sheets again. */
+  bookmark(): string {
+    return this.list
+      .filter((s) => s.ready && !s.thawing && !s.auto && !s.pond)
+      .map((s) => `ice freeze at ${Math.round(s.spec.ax)} ${Math.round(s.spec.az)}${s.uniform ? ` ${s.thickness}` : ''}`)
+      .join('; ');
+  }
+
   stateJson(): Record<string, unknown> {
     return this.stats;
   }
 }
 
 export const ICE_DOC =
-  'ice freeze [here|nearest] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice status';
+  'ice freeze [here|nearest|<place>|at X Z] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice status';
