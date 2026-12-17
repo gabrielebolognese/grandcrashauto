@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 837 · 2026-12-17
+Endpoint version: 838 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11275,6 +11275,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v838 · 2026-12-17:** The scrapyard's cube car now has its wheels right at the cube's corners: a longer wheelbase, so it flips less under turbo. Try: Become ▸ Cars ▸ Cube car.
 
 - **v837 · 2026-12-17:** Integration health check: 13 command aliases (bigtop, megaports, spacejump, airshows…) are now listed in the endpoint, and the circus band sounds follow the floating origin.
 

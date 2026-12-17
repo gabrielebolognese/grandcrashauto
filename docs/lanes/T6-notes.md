@@ -57,7 +57,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - NEVER SEEN IN A BROWSER: the one smoke run (`--scenario idle --seconds 40 --params "fleet=yard go city;…"`) booted
     clean (no page errors, no overlay, 87 draws) but the boot command never fired (machine at 94 % CPU, 100 s load).
     First live look: `yard go city; wait 3; gas 8; turbo 2` (canyon fold; tune `CONFIG.features.scrapyard` pushK /
-    dominoSpeed / margin), `yard crush` (the hood cam inside the press, the cube car's handling: wheelbase 0.9 m, may
+    dominoSpeed / margin), `yard crush` (the hood cam inside the press, the cube car's handling: wheelbase 1.2 m, may
     flip: widen `hz` in CubeVisual), `yard shred jam` (bus 11 t + dumptruck 26 t), `yard crane` (magnet reach vs
     tower tops, camera), `yard tyres` at night. Watch: the city survey spot (east of x 570: terrain / highway / beach
     overlaps?), the pad skirt on slopes, town yard placement vs country roads, merge hitch of the city statics.

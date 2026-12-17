@@ -83,7 +83,7 @@ export class CubeVisual implements CarVisual {
     const tyreMat = sharedStandard({ color: 0x18191b, roughness: 0.9, metalness: 0 });
     const hubMat = sharedStandard({ color: build.wheels.rimColor, roughness: 0.35, metalness: 0.7 });
     const hx = e / 2 + wW / 2 - 0.02;
-    const hz = e / 2 - R * 0.55;
+    const hz = e / 2 - 0.04; // wheels at the corners, poking out front and back too: a longer wheelbase, fewer flips
     const pos: [number, number][] = [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]];
     const wheelPositions: THREE.Vector3[] = [];
     for (let i = 0; i < 4; i++) {
