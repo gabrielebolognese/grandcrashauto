@@ -489,21 +489,34 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
       this.whistleNow(s);
     }
     if ((s.roadT -= dt) <= 0) {
-      s.roadT = 1.5;
+      s.roadT = 1;
+      // pure pursuit: the road pose nearest a point ahead (highway lane, or the city street via world.findRespawn),
+      // shifted by this machine's file offset and pushed further along the road = the aim point
       const ahead = m.size === 'mega' ? 70 : 20;
-      _p.set(m.pos.x + Math.sin(m.yaw) * ahead, m.pos.y, m.pos.z + Math.cos(m.yaw) * ahead);
+      // probe from the file's own road line (a parade file 50 m off the lane still finds its road)
+      const cy = Math.cos(m.yaw), sy = Math.sin(m.yaw);
+      _p.set(m.pos.x + sy * ahead + cy * m.aiOff, m.pos.y, m.pos.z + cy * ahead - sy * m.aiOff);
       let yaw: number | null = null;
       try {
-        const hp = this.ctx.highways?.findRespawn(_p, m.yaw, 60);
-        if (hp) yaw = hp.yaw;
-        else {
+        let hp = this.ctx.highways?.findRespawn(_p, m.yaw, 60) ?? null;
+        if (!hp) {
           const wp = this.ctx.world.findRespawn(_p, m.yaw);
-          if (wp && (wp.position.x - _p.x) ** 2 + (wp.position.z - _p.z) ** 2 < 40 * 40) yaw = wp.yaw;
+          const reach = m.size === 'mega' ? 60 : 30;
+          if (wp && (wp.position.x - _p.x) ** 2 + (wp.position.z - _p.z) ** 2 < reach * reach) hp = wp;
+        }
+        if (hp && Math.abs(wrap(hp.yaw - m.yaw)) < 1.2) {
+          const fx = Math.sin(hp.yaw), fz = Math.cos(hp.yaw);
+          // right = (−cos yaw, 0, sin yaw) = (−fz, fx)
+          const tx = hp.position.x - fz * m.aiOff + fx * ahead * 0.5;
+          const tz = hp.position.z + fx * m.aiOff + fz * ahead * 0.5;
+          const aim = Math.atan2(tx - m.pos.x, tz - m.pos.z);
+          // a crossing street at an intersection (≈ 90°) is ignored: straight on
+          if (Math.abs(wrap(aim - m.yaw)) < 1.3) yaw = aim;
         }
       } catch {
         /* road queries */
       }
-      m.aiYaw = yaw !== null && Math.abs(wrap(yaw - m.yaw)) < 1.2 ? yaw : null;
+      m.aiYaw = yaw;
     }
     if (m.aiDist > FLAT.ai.range) this.removeSlot(s);
   }
@@ -732,34 +745,136 @@ export class FlattenerSystem implements FeatureSystem, IFlattener {
     return r.startsWith('error') ? r : `runaway drum on a ${(Math.atan(Math.max(0, best)) * 57.3).toFixed(0)}° slope`;
   }
 
-  /** Spawn ▸ Roller parade: Flatteners abreast down the nearest highway (toward you). */
+  /**
+   * Spawn ▸ Roller parade: Flatteners down the nearest highway (toward you). A road wide enough for the whole wall
+   * gets them abreast; a narrow highway gets ranks that fit (two drums never overlap: 52 m files), 90 m apart, each
+   * rank re-snapped onto the road so the column follows its curves. The city keeps the full wall (it irons blocks).
+   */
   parade(at: THREE.Vector3, yaw: number): string {
     const ctx = this.ctx;
     let px = at.x, pz = at.z, py = yaw;
+    let onHw = false;
     try {
-      const hp = ctx.highways?.findRespawn(at, yaw, 2000) ?? ctx.world.findRespawn(at, yaw);
+      const hh = ctx.highways?.findRespawn(at, yaw, 2000) ?? null;
+      const hp = hh ?? ctx.world.findRespawn(at, yaw);
       if (hp) {
         px = hp.position.x;
         pz = hp.position.z;
         py = hp.yaw;
+        onHw = !!hh;
       }
     } catch {
       /* road queries */
     }
     const n = ctx.quality.level === 'high' ? FLAT.ai.paradeN : FLAT.ai.paradeNLow;
     // 300 m up the road, facing back toward you
-    const fx = Math.sin(py), fz = Math.cos(py);
-    const cx = px + fx * 300, cz = pz + fz * 300;
-    const yawIn = py + Math.PI;
+    let rx = px + Math.sin(py) * 300, rz = pz + Math.cos(py) * 300, ry = py;
+    if (onHw) {
+      const hp = this.hwPose(rx, rz, ry);
+      if (hp) {
+        rx = hp.x;
+        rz = hp.z;
+        ry = hp.yaw;
+      }
+    }
     const gap = FLAT.ai.paradeGap;
-    for (let i = 0; i < n; i++) {
-      const u = i - (n - 1) / 2;
-      this.addSlot('mega', cx - fz * u * gap, cz + fx * u * gap, yawIn, true);
+    let sp = onHw ? this.roadSpan(rx, rz, ry) : null;
+    const roadW = sp ? sp.w : 0;
+    // drum centres may overhang the road by 12 m a side (the guardrails go flat)
+    const perRow = !sp ? n : Math.max(1, Math.min(n, Math.floor((sp.w + 24) / gap) + 1));
+    const cx0 = rx, cz0 = rz;
+    let placed = 0, rank = 0;
+    while (placed < n) {
+      const k = Math.min(perRow, n - placed);
+      const c = sp ? sp.c : 0;
+      // one file per rank: zigzag a little (a staggered column reads better than a conga line)
+      const zig = k === 1 && rank > 0 ? (rank % 2 ? 1 : -1) * Math.min(roadW * 0.25, 10) : 0;
+      const rX = -Math.cos(ry), rZ = Math.sin(ry);
+      for (let j = 0; j < k; j++) {
+        const off = c + (j - (k - 1) / 2) * gap + zig;
+        const slot = this.addSlot('mega', rx + rX * off, rz + rZ * off, ry + Math.PI, true);
+        if (slot) this.setFile(slot);
+      }
+      placed += k;
+      rank++;
+      if (placed >= n) break;
+      // the next rank 90 m further up the road (following it when it bends)
+      let nx = rx + Math.sin(ry) * 90, nz = rz + Math.cos(ry) * 90, ny = ry;
+      const hp = onHw ? this.hwPose(nx, nz, ry) : null;
+      if (hp) {
+        nx = hp.x;
+        nz = hp.z;
+        ny = hp.yaw;
+      }
+      rx = nx;
+      rz = nz;
+      ry = ny;
+      if (onHw) sp = this.roadSpan(rx, rz, ry) ?? sp;
     }
     const s = this.slots[this.slots.length - 1];
     if (s) this.whistleNow(s);
-    ctx.events.emit('bigMoment', { position: _p.set(cx, this.groundAt(cx, cz), cz).clone(), score: 2.4, kind: 'parade', subject: s?.m.root ?? null, radius: 120 });
-    return `parade: ${n} Flatteners abreast, 300 m up the road`;
+    ctx.events.emit('bigMoment', { position: _p.set(cx0, this.groundAt(cx0, cz0), cz0).clone(), score: 2.4, kind: 'parade', subject: s?.m.root ?? null, radius: 120 });
+    return perRow >= n
+      ? `parade: ${n} Flatteners abreast, 300 m up the road`
+      : `parade: ${n} Flatteners, ${perRow} abreast in ${rank} ranks (road ${Math.round(roadW)} m wide), 300 m up the road`;
+  }
+
+  /** Highway pose near LOCAL (x, z) along yaw (its lane point and direction), or null. */
+  private hwPose(x: number, z: number, yaw: number): { x: number; z: number; yaw: number } | null {
+    try {
+      const hp = this.ctx.highways?.findRespawn(_v.set(x, this.groundAt(x, z), z), yaw, 120);
+      if (!hp || Math.abs(wrap(hp.yaw - yaw)) > 1.6) return null;
+      return { x: hp.position.x, z: hp.position.z, yaw: hp.yaw };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The highway's carriageway across LOCAL (x, z) (perpendicular to yaw, 2 m probes, ±70 m): centre offset along the
+   * right vector and width, or null when no highway is there.
+   */
+  private roadSpan(x: number, z: number, yaw: number): { c: number; w: number } | null {
+    const hw = this.ctx.highways;
+    if (!hw) return null;
+    const rX = -Math.cos(yaw), rZ = Math.sin(yaw);
+    const on = (o: number): boolean => {
+      try {
+        return hw.isOnHighway(x + rX * o, z + rZ * o);
+      } catch {
+        return false;
+      }
+    };
+    let best = NaN;
+    for (let o = 0; o <= 70; o += 2) {
+      if (on(o)) {
+        best = o;
+        break;
+      }
+      if (o > 0 && on(-o)) {
+        best = -o;
+        break;
+      }
+    }
+    if (!Number.isFinite(best)) return null;
+    let lo = best, hi = best;
+    while (hi - best < 160 && on(hi + 2)) hi += 2;
+    while (best - lo < 160 && on(lo - 2)) lo -= 2;
+    return { c: (lo + hi) / 2, w: hi - lo + 2 };
+  }
+
+  /** An AI machine keeps its lateral file off the road pose it follows (parade ranks don't merge into one lane). */
+  private setFile(s: Slot): void {
+    const m = s.m;
+    try {
+      const hp = this.ctx.highways?.findRespawn(m.pos, m.yaw, 120) ?? this.ctx.world.findRespawn(m.pos, m.yaw);
+      if (!hp) return;
+      const rX = -Math.cos(hp.yaw), rZ = Math.sin(hp.yaw);
+      const off = (m.pos.x - hp.position.x) * rX + (m.pos.z - hp.position.z) * rZ;
+      m.aiOff = Math.max(-150, Math.min(150, off));
+    } catch {
+      /* road queries */
+    }
   }
 
   groundAt(x: number, z: number): number {

@@ -689,6 +689,17 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const g = this.gen;
     const P = g ? resolveParamsDef(g.def, g.model, g.scale, this.params) : resolveParams(this.build!, dims, this.params);
     if (this.sz !== 1) this.scaleParams(P);
+    // T6 hook (T6-N10): pancaked = top speed × flatSpeed (final drive ↑, torque ↓: same pull), springs × flatRest
+    this.flatDrop = 0;
+    if (this.flatK !== 1) {
+      P.finalDrive /= this.flatSpeed;
+      P.peakTorque *= this.flatSpeed;
+      P.maxReverseSpeed *= this.flatSpeed;
+      const r0 = P.restLength;
+      P.restLength = Math.max(0.07, r0 * this.flatRest);
+      P.travel = Math.min(P.travel, P.restLength - 0.035);
+      this.flatDrop = r0 - P.restLength;
+    }
     return P;
   }
 
@@ -770,8 +781,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
   /** T6 hook (T6-N10): Flattener pancake: chassis boxes keep their floor and shrink to flatK of their height. */
   flatK = 1;
-  setFlat(k: number): void {
+  /** T6 hook (T6-N10): pancake top-speed and suspension-rest factors, the ride drop they cause and its visual lift. */
+  private flatSpeed = 1;
+  private flatRest = 1;
+  private flatDrop = 0;
+  private flatVis = 0;
+  setFlat(k: number, speedK = 1, restK = 1): void {
     this.flatK = clamp(k, 0.1, 1);
+    this.flatSpeed = this.flatK === 1 ? 1 : clamp(speedK, 0.2, 1);
+    this.flatRest = this.flatK === 1 ? 1 : clamp(restK, 0.1, 1);
     this.applyColliderScale();
   }
 
@@ -1095,7 +1113,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     for (let i = 0; i < this.nW; i++) {
       const wp = visual.dims.wheelPositions[i];
       // Hard point chosen so the wheel sits exactly at the modelled position at static sag (stock ride height).
-      const hy = wp.y * sz + (P.restLength - P.rideOffset) - sag;
+      const hy = wp.y * sz + (P.restLength + this.flatDrop - P.rideOffset) - sag; // T6 hook (T6-N10): + flatDrop
       if (szNew || Math.abs(hy - this.hardY[i]) > 1e-5) {
         this.hardY[i] = hy;
         this.rv.x = wp.x * sz;
@@ -1854,6 +1872,9 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       if (this.contact[i]) ws.normal.copy(this.wheelNormal[i]);
       else ws.normal.set(0, 1, 0).applyQuaternion(obj.quaternion);
     }
+    // T6 hook (T6-N10): the pancake rides flatDrop lower on short springs: its squashed body is drawn back up
+    this.flatVis += (this.flatDrop - this.flatVis) * Math.min(1, dt * 10);
+    if (this.flatVis > 1e-4) obj.position.addScaledVector(this.v1.set(0, 1, 0).applyQuaternion(obj.quaternion), this.flatVis);
     this.debris.update(alpha);
     // V05: sprung panels + the D01 handle follow the car (registered lazily once ctx.damage exists)
     this.panels.update();

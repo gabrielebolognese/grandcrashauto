@@ -67,6 +67,8 @@ const _z = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const D2R = Math.PI / 180;
+/** Stickers lie above the ironed strip (+0.05 m, polygon offset): no z-fight between the two from afar. */
+const STRIP_CLEAR = 0.08;
 const RAY_GROUPS = groups(G.ALL, G.WORLD | G.PARKED | G.PROP | G.PLANE);
 
 /** A rounded plank: x ±0.5, z ±0.5, y 0..1, an inner panel slightly darker (vertex colours tint the instance colour). */
@@ -208,7 +210,7 @@ export class Stickers {
    * A vehicle sticker in its fleet def's batch. pos = LOCAL ground point under the vehicle centre, up = ground normal.
    * len / wid / hgt = the vehicle's size (m), color = its paint.
    */
-  addVehicle(defId: string, color: THREE.Color, pos: THREE.Vector3, yaw: number, up: THREE.Vector3, hgt: number, seed: number, keepWheels: boolean): boolean {
+  addVehicle(defId: string, color: THREE.Color, pos: THREE.Vector3, yaw: number, up: THREE.Vector3, hgt: number, seed: number, keepWheels: boolean, scale = 1): boolean {
     const fleet = this.ctx.fleet as FleetSystem | undefined;
     if (!fleet) return this.addFlat(pos, yaw, up, 2, 4.4, color);
     const def = fleet.def(defId);
@@ -220,14 +222,16 @@ export class Stickers {
     r.kind = Kind.Fleet;
     r.batch = batch;
     r.x = pos.x;
-    r.y = pos.y + 0.03 + Math.random() * 0.012;
+    r.y = pos.y + STRIP_CLEAR + Math.random() * 0.012;
     r.z = pos.z;
     r.yaw = yaw;
     r.nx = up.x;
     r.ny = up.y;
     r.nz = up.z;
-    r.sx = S.spread;
-    r.sz = S.spread;
+    // a re-sized fleet car (G06 editor, giants) keeps its footprint; the sheet stays `thick` m whatever the size
+    const sc = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    r.sx = S.spread * sc;
+    r.sz = S.spread * sc;
     r.sy = S.thick / Math.max(0.5, hgt || def.body.height);
     r.fl = -1;
     const slot = batch.add(this.compose(r), color, seed);
@@ -246,7 +250,7 @@ export class Stickers {
     r.kind = Kind.Pool;
     r.batch = null;
     r.x = pos.x;
-    r.y = pos.y + 0.02 + Math.random() * 0.012;
+    r.y = pos.y + STRIP_CLEAR - 0.01 + Math.random() * 0.012;
     r.z = pos.z;
     r.yaw = yaw;
     r.nx = up.x;

@@ -5,7 +5,7 @@ import type { RollerCam, RollerSize } from './types';
 
 export const FLATTENER_DOC =
   'flattener [tamper|mega] [here|<place>] (become a road roller: mega = the 60 m Flattener; it starts just behind you, so you drive over your own car) · ' +
-  'flattener ai [here|<place>] (an AI Flattener drives forward along the road) · flattener parade (5 Flatteners abreast down the nearest highway, toward you) · ' +
+  'flattener ai [here|<place>] (an AI Flattener drives forward along the road) · flattener parade (5 Flatteners down the nearest highway, toward you: abreast, or staggered ranks on a narrow road) · ' +
   'flattener drum (uncouple the drum: it rolls on its own; again = winch it back) · flattener runaway (a Flattener on the steepest slope nearby drops its drum) · ' +
   'flattener gas V (−1…1, autopilot throttle; gas off = your keys) · flattener steer V · flattener vibro S (S seconds of VIBRO) · flattener whistle · flattener size (Tamper ⇄ Flattener) · ' +
   'flattener cam chase|drum|rear|top · flattener peel [R] (a gust lifts every sticker within R m, default 300) · flattener pancake me · flattener pump · ' +

@@ -55,6 +55,8 @@ export class Roller {
   aiDist = 0;
   aiWhistle = 6;
   aiYaw: number | null = null;
+  /** AI: lateral offset (m, road right) kept from the road pose it follows (parade ranks keep their files). */
+  aiOff = 0;
   readonly input: RollerInput = { fwd: 0, turn: 0, boost: false, brake: false };
   /** Distance driven (m). */
   odo = 0;

@@ -12,6 +12,7 @@ const _imp = { x: 0, y: 0, z: 0 };
 /**
  * T6-N10 · The pancaked player car: drawn at 16 % height (and a bit wider) with a sprung wobble on hits, its chassis
  * boxes 30 % tall from the same floor (PlayerVehicle.setFlat, the T6 hook: it slides under trailers and barriers),
+ * top speed × 0.85 and springs at 35 % rest length (it rides on its belly, the body drawn back up to the road),
  * a squeaky-toy horn. Three horn taps within 1.2 s, or R, pump it back up: a 0.35 s PFOOMP to full size, a dust ring
  * and a hop. A new car (spawn / Become another model) starts round.
  */
@@ -62,7 +63,7 @@ export class Pancake {
     this.obj = car.object;
     this.pop = -1;
     this.taps.length = 0;
-    car.setFlat?.(FLAT.pancake.colK);
+    car.setFlat?.(FLAT.pancake.colK, FLAT.pancake.speedK, FLAT.pancake.restK);
     this.kick(1);
     const p = car.state.position;
     crunch(this.ctx, p, 1);

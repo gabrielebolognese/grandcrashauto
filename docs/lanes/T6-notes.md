@@ -34,10 +34,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `Drum.ts`: dynamic cylinder 1 800 t (density from volume), CCD, priority Infinity, member G_COLOSSUS|DEBRIS; rest
     after 4 s < 0.4 m/s; winch = kinematic glide (0.9 s near, 3 s cutscene with setCinematic) then removed + coupled.
   - `Pancake.ts` + PlayerVehicle hook (`flatK` / `setFlat(k)` in applyColliderScale: height × k, the floor kept):
-    visual root scale (0.16 y, wobble spring) written in uiUpdate; horn ×3 / carReset = pump. NOT done: top speed × 0.85,
-    suspension rest × 0.35 (spec) — the flat collider already fits under trailers.
+    visual root scale (0.16 y, wobble spring) written in uiUpdate; horn ×3 / carReset = pump. N10-b: `setFlat(k,
+    speedK, restK)`: in `resolve()` (runs every step) finalDrive ÷ speedK + peakTorque × speedK (top speed × 0.85, same
+    pull), restLength × 0.35 (travel ≤ rest − 0.035) and `flatDrop` = the lost rest; syncSetup's hard point adds
+    flatDrop back (so the body really sinks) and update() lifts the visual root by an eased `flatVis` (else the 16 %
+    body would be drawn under the road).
   - Pad: RT/LT = gas/brake in roller mode (generic up/down re-read when `input.lastDevice === 'gamepad'`), Space =
     VIBRO on keyboard only. `flattener gas/steer` = autopilot override for the video maker.
+  - N10-b code review fixes: the Strip's triangles faced DOWN (culled from above: the ironed road was invisible);
+    `join()` now picks the winding from (across × along), so reversing over a strip works too. Stickers lie at
+    +0.08 (strip +0.05, its polygon offset −1.5/−2): no z-fight from afar. Fleet stickers × `v.scale` (giants).
+    AI (`aiStep`, 1 Hz): pure pursuit to the road pose 70 m (tamper 20) ahead (highways.findRespawn 60 m, else
+    world.findRespawn within 60 / 30 m = city streets) + its file offset `aiOff` + half the look-ahead along the road;
+    aims > 1.3 rad off (crossing streets) are ignored = straight on. Parade: `roadSpan` probes isOnHighway across
+    (2 m, ±70 m) → if (n−1) × 52 > width + 24 → ranks of floor((w+24)/52)+1, 90 m apart, each re-snapped with
+    `hwPose` (follows curves), single files zigzag ±min(w/4, 10); `setFile` stores each machine's lateral offset.
   - The one smoke (`--params "flattener=flattener mega;flattener gas 1;flattener vibro 3"`): no page errors / overlay;
     the drum renders (chevrons) and drove into a downtown block with dust. Stickers, strip, runaway, pancake, peel
     NOT seen yet. First live look: `teleport highway; traffic jam; flattener mega; flattener gas 1`

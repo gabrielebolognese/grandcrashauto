@@ -113,6 +113,9 @@ export const FLAT = defineFeatureConfig('flattener', {
     /** Visual squash, collider height factor, spring (k, damping), pump taps / window (s). */
     scaleY: 0.16,
     colK: 0.3,
+    /** Top speed and suspension rest-length factors while pancaked. */
+    speedK: 0.85,
+    restK: 0.35,
     springK: 60,
     springD: 6,
     taps: 3,

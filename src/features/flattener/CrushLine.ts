@@ -199,7 +199,7 @@ export class CrushLine {
     }
     this.burst(s, p, heavy);
     _col.setHex(v.paintHex());
-    this.stickers.addVehicle(v.def.id, _col, p, yaw, s.up, v.info.centerY * 2, v.id * 0.618, false);
+    this.stickers.addVehicle(v.def.id, _col, p, yaw, s.up, v.info.centerY * 2, v.id * 0.618, false, v.scale);
     const mass = v.mass;
     fleet.despawnVehicle(v);
     this.onCrush?.(heavy ? 'truck' : 'car', p, mass, s);

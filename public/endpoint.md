@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1119 · 2026-12-17
+Endpoint version: 1120 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10739,8 +10739,8 @@ facing the same way: drive forward and you roll over your own parked car.
   director shots above 120 km/h. The camera follows it. **G again** = re-couple: a short glide if it is at rest
   within 40 m, else a 3 s steam-winch cutscene that rolls it back onto the yoke (Enter skips).
 - **The pancaked player car**: a machine that rolls over YOUR car pancakes it (never removed): drawn at 16 % height,
-  wobbly, its chassis 30 % tall (it slides under truck trailers, barriers, half-open doors), the horn squeaks like a
-  toy. **3 horn taps within 1.2 s or R = PFOOMP**: it pumps back up with a ring of dust and a hop.
+  wobbly, its chassis 30 % tall (it slides under truck trailers, barriers, half-open doors), riding on its belly
+  (springs at 35 %) and 15 % slower at the top end, the horn squeaks like a toy. **3 horn taps within 1.2 s or R = PFOOMP**: it pumps back up with a ring of dust and a hop.
 - **Stickers are paper**: any explosion or beam near the strip peels them up (up to 24 per blast, 48 in the air):
   flat cars lift off and flutter down like giant autumn leaves, rocking and drifting, and land face down on whatever
   is below: rooftops, other cars, the road.
@@ -10748,9 +10748,10 @@ facing the same way: drive forward and you roll over your own parked car.
   Flattener (dust puff) · C camera (chase · drum close-up from the side · rear "ironing" view · overhead) · F exit.
   Pad: stick, BOOST, DOWN brake, SPECIAL1 VIBRO, SPECIAL2 drum, HORN whistle, SPECIAL3 size, CAM, INTERACT. Phone:
   move stick + VIBRO · DRUM · WHISTLE · SIZE.
-- God menu: Spawn ▸ Machines ▸ "Flattener (AI, drives forward)" (follows the road at 24 km/h, whistles, gone after
-  6 km), "Runaway drum (on the steepest slope nearby)", "Roller parade" (5 Flatteners abreast, 300 m up the nearest
-  highway, coming toward you; 2 on phones). World ▸ Flattener ▸ Peel the stickers · Clear stickers + the ironed
+- God menu: Spawn ▸ Machines ▸ "Flattener (AI, drives forward)" (follows the highway or the city street it is on
+  at 24 km/h, straight on through crossings, whistles, gone after 6 km), "Runaway drum (on the steepest slope nearby)", "Roller parade" (5 Flatteners abreast, 300 m up the nearest
+  highway, coming toward you; 2 on phones; on a highway too narrow for the wall they come in staggered ranks 90 m
+  apart, as many abreast as fit, following the road's curves; each keeps its own file). World ▸ Flattener ▸ Peel the stickers · Clear stickers + the ironed
   road · Pancake my car.
 
 Commands (`flattener …`, alias `roller`):
@@ -14554,6 +14555,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1120 · 2026-12-17:** Pancaked cars now ride on their belly (springs at 35 %) and top out 15 % slower; the ironed road behind the Flattener actually shows now (it was drawn face-down). AI Flatteners follow city streets and highways, and Spawn ▸ Machines ▸ Roller parade comes in staggered ranks on narrow highways (try: flattener parade).
 
 - **v1119 · 2026-12-17:** New air raid on any city: sirens, sweeping searchlights that cone planes, flak bursts at bomber height and waves of Stormcrow bombers carpet-bombing the streets. God menu ▸ Chaos ▸ Air raid on this city (or map ▸ any point ▸ Air raid here, command raid downtown night quick).
 

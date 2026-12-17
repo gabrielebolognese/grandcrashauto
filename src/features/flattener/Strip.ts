@@ -47,7 +47,7 @@ export class Strip {
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     this.mat = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.1, metalness: 0.72, envMapIntensity: 1.35,
-      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -2,
     });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.name = 'flattener.ironed';
@@ -117,18 +117,26 @@ export class Strip {
     this.lastOf.set(run, { i, x, z });
   }
 
-  /** Quad strip from ring point a to b (b = the quad slot). */
+  /**
+   * Quad strip from ring point a to b (b = the quad slot). Front faces must point UP (FrontSide material): the winding
+   * follows the sign of (across × along), so a machine reversing over its own strip still draws it face up.
+   */
   private join(a: number, b: number): void {
     const q = b * (ACROSS - 1) * 6;
+    const P = this.pos;
+    const l = a * ACROSS * 3, r = (a * ACROSS + ACROSS - 1) * 3, f = b * ACROSS * 3;
+    // y of (a_right − a_left) × (b_left − a_left): > 0 = (a0, a1, b0) is counter-clockwise seen from above
+    const ex = P[r] - P[l], ez = P[r + 2] - P[l + 2], gx = P[f] - P[l], gz = P[f + 2] - P[l + 2];
+    const up = ez * gx - ex * gz >= 0;
     for (let k = 0; k < ACROSS - 1; k++) {
       const a0 = a * ACROSS + k, a1 = a0 + 1, b0 = b * ACROSS + k, b1 = b0 + 1;
       const o = q + k * 6;
       this.idx[o] = a0;
-      this.idx[o + 1] = b0;
-      this.idx[o + 2] = a1;
+      this.idx[o + 1] = up ? a1 : b0;
+      this.idx[o + 2] = up ? b0 : a1;
       this.idx[o + 3] = a1;
-      this.idx[o + 4] = b0;
-      this.idx[o + 5] = b1;
+      this.idx[o + 4] = up ? b1 : b0;
+      this.idx[o + 5] = up ? b0 : b1;
     }
     this.markIdx(b);
   }
