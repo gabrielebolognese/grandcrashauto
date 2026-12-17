@@ -7,6 +7,7 @@ import { blankHandoff } from './control/carPlayable';
 import { registerAgentCommand, registry, type PlaceDef, type SpawnableDef } from './registry';
 import { featureStateText } from './stateFormat';
 import { withCompileBeforeShow } from '../core/warm';
+import { SEA_ICE } from '../world/env/seaIce'; // T3 hook (B08): arrivals on the frozen sea stand on the ice
 
 /**
  * Z00 · Core's generic commands, part of the gca language from day one: become, spawn, teleport (registry-aware,
@@ -39,7 +40,10 @@ function groundAt(ctx: GameContext, x: number, z: number): number {
   // streaming focus, which still sits at the departure point here)
   ctx.terrain?.setExact?.(true);
   try {
-    const g = ctx.world.groundHeightAt(x, z);
+    let g = ctx.world.groundHeightAt(x, z);
+    // T3 hook (B08): the arctic sea ice is the ground there (teleports / spawns land on it, planes arrive on their gear)
+    const ice = SEA_ICE.groundAt?.(x, z) ?? null;
+    if (ice !== null && ice > g) g = ice;
     return Number.isFinite(g) ? g : 0;
   } catch {
     return 0;

@@ -26,6 +26,11 @@ declare module '../../game/contracts' {
     addHotSpot?(x: number, z: number, r: number, seconds?: number): void;
     /** O01: the water body the ocean grid shows ('sea' | 'lake.<key>') and its level. */
     readonly activeWater?: { id: string; kind: 'sea' | 'lake'; level: number; name: string };
+    /**
+     * B08: the ocean grid's baked water depth (m below the ACTIVE body's level, `activeWater.level`) at a LOCAL point,
+     * NaN outside its near field (~1.5 km around the camera). The sea ice builds its tiles from it (= the picture).
+     */
+    bakedWaterDepthAt?(x: number, z: number): number;
     /** O01: a short local rain burst (dam-burst river column falling back as rain): strength 0..1 for `seconds`. */
     rainBurst?(strength: number, seconds: number): void;
     /**

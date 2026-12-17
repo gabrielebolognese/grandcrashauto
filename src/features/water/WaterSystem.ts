@@ -16,6 +16,7 @@ import '../../terrain/api';
 import '../../world/env/api';
 import { len2, len3 } from '../../core/math';
 import { addWaterRipple, clearWaterRipples, shiftWaterRipples, stepWaterRipples } from '../../world/env/waterColors';
+import { SEA_ICE } from '../../world/env/seaIce';
 
 /**
  * O01 runtime: the car's water timeline (stone-skips → floats nose-up 4 s → sinks 8 s trailing bubbles → reset),
@@ -294,7 +295,9 @@ export class WaterSystem implements FeatureSystem {
     const t = body.translation(_t as RAPIER.Vector);
     const I = terrain.waterInfo(t.x, t.z, this.wi);
     const cfg = this.cfg;
-    const deep = I.kind !== 'none' && I.depth > CONFIG.world.deepWaterDepth;
+    // B08: intact sea ice under the car is ground (the ice tiles carry it; a hole / lead is water again)
+    const iced = I.kind !== 'none' && t.y > I.level - 0.3 && !!SEA_ICE.solidAt?.(t.x, t.z);
+    const deep = !iced && I.kind !== 'none' && I.depth > CONFIG.world.deepWaterDepth;
     const surf = deep ? I.level + (ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0) : NaN;
     const inWater = deep && t.y < surf + cfg.wetAbove;
     this.skipCool = Math.max(0, this.skipCool - dt);
@@ -438,6 +441,7 @@ export class WaterSystem implements FeatureSystem {
     if (s.speedKmh < 40) return;
     const I = this.ctx.terrain?.waterInfo?.(s.position.x, s.position.z, this.wiScan);
     if (!I || I.kind === 'none' || I.depth < 0.12 || s.position.y > I.level + 1.6) return;
+    if (SEA_ICE.solidAt?.(s.position.x, s.position.z)) return; // B08: driving on the sea ice
     _pos.set(s.position.x, I.level, s.position.z);
     this.ctx.fx.spraySheet?.(_pos, s.velocity, Math.min(2, (s.speedKmh / 3.6 / 50) * (0.6 + Math.min(1.5, I.depth))));
   }
@@ -458,6 +462,7 @@ export class WaterSystem implements FeatureSystem {
     if (!I || I.kind === 'none' || I.depth < 0.15) return;
     const surf = I.level + (this.ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0);
     if (t.y > surf + 1.2 || t.y < surf - 4) return;
+    if (t.y > I.level - 0.3 && SEA_ICE.solidAt?.(t.x, t.z)) return; // B08: landed on the sea ice, not in the water
     const h = b.handle;
     const last = this.wet.get(h);
     this.wet.set(h, this.time);

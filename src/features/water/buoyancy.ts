@@ -47,6 +47,8 @@ export function bindBuoyancy(ctx: GameContext | null): void {
   CTX = ctx;
 }
 
+import { SEA_ICE } from '../../world/env/seaIce';
+
 const WI = newWaterInfo();
 const RES: BuoyancyResult = { submerged: 0, level: NaN, depth: 0, kind: 'none', surfaceY: NaN };
 const _q = new THREE.Quaternion();
@@ -71,6 +73,8 @@ export function applyBuoyancy(body: RAPIER.RigidBody, points: ArrayLike<THREE.Ve
   const t = body.translation(_t as RAPIER.Vector);
   const I = opts?.info ?? ctx.terrain?.waterInfo?.(t.x, t.z, WI);
   if (!I || I.kind === 'none') return R;
+  // B08: on intact sea ice there is no water to float in (the ice tiles carry the body)
+  if (t.y > I.level - 0.3 && SEA_ICE.solidAt?.(t.x, t.z)) return R;
   R.level = I.level;
   R.depth = I.depth;
   R.kind = I.kind;

@@ -53,6 +53,7 @@ import { ScatterColliders, type ScatterColTag } from './ScatterColliders';
 import { TileManager } from './TileManager';
 import { genOf, WorkerPool, type JobType } from './WorkerPool';
 import { len2 } from '../core/math';
+import { SEA_ICE } from '../world/env/seaIce';
 
 /**
  * Endless procedural terrain beyond the city + airport (SPEC-PART3 §2–§3, §10).
@@ -862,7 +863,7 @@ export class Terrain implements ITerrain {
     if (this.inFlat(ax, az)) return az > SEA_WALL_Z + 0.4 ? 'sand' : 'asphalt';
     // O01: wheels in a river / lake / the sea (≥ 20 cm of water) → 'water' (grip 0.45, heavy drag, splashes)
     const W = this.waterInfo(x, z, this.winfo);
-    if (W.kind !== 'none' && W.depth > 0.2) return 'water';
+    if (W.kind !== 'none' && W.depth > 0.2) return SEA_ICE.solidAt?.(x, z) ? 'snow' : 'water'; // B08: sea ice
     const c = this.codesAbs(ax, az);
     if (c.h > this.snowLine() && c.flat > 0.6) return 'snow';
     return SURF_NAMES[c.surf] as SurfaceMaterial;

@@ -26,6 +26,8 @@ import { Weather, type WeatherSnapshot } from './Weather';
 import { EnvHolds } from './holds';
 import { patchMaterial as patchWet, puddleMask, WET_UNIFORMS, type PatchKind } from './wet';
 import { WATER_COLORS } from './waterColors';
+import { SEA_ICE, SEA_ICE_UNIFORMS } from './seaIce';
+import { sstep as sstep01 } from '../../terrain/gen/noise';
 import { activeBodyAt, lakeName, seaBody } from '../../terrain/gen/water';
 import { lakeAt } from '../../terrain/gen/height';
 import { seaSigned } from '../../terrain/gen/geo';
@@ -401,6 +403,10 @@ export class Environment implements IEnvironment {
     if (!o) return 0;
     if (level !== undefined && level === level && Math.abs(level - o.level) > 0.5) return 0;
     return o.waveHeightAt(x, z);
+  }
+
+  bakedWaterDepthAt(x: number, z: number): number {
+    return this.ocean ? this.ocean.bakedDepthAt(x, z) : NaN;
   }
 
   setWaterDip(x: number, z: number, radius: number, depth: number, slot?: number): number {
@@ -977,9 +983,11 @@ export class Environment implements IEnvironment {
     const glowC = this.bGlowT.setRGB(0, 0, 0);
     let glowS = 0;
     let waves = 1 - wa - wb;
+    let ice = 0;
     const add = (d: BiomeDef | undefined, w: number) => {
       if (!d || w <= 0) return;
       waves += w * (d.water?.waves ?? 1);
+      if (d.water?.ice) ice += w; // B08: frozen seas
       far += w * (d.fog?.distanceMul ?? 1);
       if (d.fog?.color !== undefined) {
         _col.set(d.fog.color);
@@ -1031,6 +1039,12 @@ export class Environment implements IEnvironment {
       this.bShallow.lerp(shallow, kk);
     }
     this.bWaterK += (Math.min(1, ww) - this.bWaterK) * k;
+    // B08: frozen seas: the smoothed camera ice weight → the ocean's ice style (only while the arctic module runs:
+    // it owns the physics under the picture)
+    SEA_ICE.weight += (Math.min(1, ice) - SEA_ICE.weight) * k;
+    const iceV = SEA_ICE.live ? sstep01(0.3, 0.7, SEA_ICE.weight) : 0;
+    SEA_ICE_UNIFORMS.uIce.value.x = iceV;
+    SEA_ICE_UNIFORMS.uIce.value.y = iceV * SEA_ICE.top * 0.85;
     // liquid light: the ocean grid's glow (seas' shallow shores, the active lake), same smoothing / snaps
     const gv = this.glowView;
     gv.color.lerp(glowC, k);

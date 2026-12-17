@@ -7,6 +7,7 @@ import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from './waterColors';
 import { len2 } from '../../core/math';
 import { BIOLUM_UNIFORMS, GLSL_BIOLUM } from './biolum';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { GLSL_SEA_ICE, SEA_ICE_UNIFORMS, leadsTexture, updateSeaIceOrigin } from './seaIce';
 
 /**
  * Ocean: camera-following polar grid (dense under the camera, geometric ring growth → huge radius for few vertices),
@@ -182,6 +183,7 @@ uniform int uVertWaves;
 uniform vec2 uGrid;   // inner spacing, growth per metre
 uniform float uAmpNorm;
 uniform vec4 uHHaze;
+uniform vec4 uIce; // B08: y = the ice surface lift (m)
 ${FAR_SQUASH_PARS}
 ${GLSL_SEABED}
 varying vec3 vWorld;
@@ -207,6 +209,7 @@ void main() {
   }
   disp *= shoreAtt;
   disp.y -= dip;
+  disp.y += uIce.y;
   wp.xyz += disp;
   vHeight = disp.y * uAmpNorm;
   vWorld = wp.xyz;
@@ -239,6 +242,7 @@ uniform vec4 uHot[4];      // O01 · E07 lava hot spots: x, z (local), radius, i
 uniform vec3 uWaterGlow;   // O01 · liquid light: camera biome's shallow colour × water.glow (linear; × night here)
 ${GLSL_GLOW_RIPPLES}
 ${HAZE_AMOUNT_PARS}
+${GLSL_SEA_ICE}
 varying vec3 vWorld;
 varying float vHeight;
 
@@ -251,6 +255,13 @@ void main() {
   float fp = length(abs(dX) + abs(dY)); // pixel footprint in metres
   float depth = seabedDepth(xz) - dipAt(xz);
   if (depth < -0.3 || uBody.y < 0.004) discard; // under land (or a body fading in)
+  // B08 · sea ice (frozen seas / lakes of a water.ice biome): x open water, y crack line, z polished patch
+  vec3 si = vec3(1.0, 0.0, 0.0);
+  float iceK = 0.0;
+  if (uIce.x > 0.001) {
+    si = seaIceAt(xz, fp);
+    iceK = uIce.x * (1.0 - si.x);
+  }
   vec3 toCam = cameraPosition - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
@@ -356,8 +367,26 @@ void main() {
     glowL = dot(gcol, vec3(0.3, 0.55, 0.15));
   }
 
+  // B08 · the ice sheet: matte white-blue snow ice, wind-polished blue patches with a sheen and sun glints, crevasse-
+  // blue crack lines (a fresh quake's glow cold-blue for a moment), black leads of open water between the floes
+  if (iceK > 0.001) {
+    vec3 Ni = normalize(vec3(rip.x * 0.035, 1.0, rip.y * 0.035));
+    float ndl = max(dot(Ni, L), 0.0);
+    vec3 alb = mix(vec3(0.86, 0.92, 0.97), vec3(0.62, 0.8, 0.91), si.z * 0.7);
+    alb = mix(alb, vec3(0.96, 0.975, 1.0), smoothstep(0.5, 0.8, blotch) * 0.65 * (1.0 - si.z));
+    alb = mix(alb, vec3(0.22, 0.45, 0.65), si.y * 0.85);
+    vec3 ic = alb * (uAmbient * 0.95 + uSunLight * ndl) * 0.3183;
+    float fri = 0.02 + 0.98 * pow(1.0 - clamp(dot(Ni, V), 0.0, 1.0), 5.0);
+    ic = mix(ic, refl, min(0.5, fri * (0.2 + 0.5 * si.z)));
+    float NdHi = max(dot(Ni, normalize(L + V)), 0.0);
+    ic += uSunLight * pow(NdHi, 500.0) * 0.8 * si.z * sunUp;
+    ic += vec3(0.35, 0.75, 1.0) * si.y * uIce.z;
+    col = mix(col, ic, iceK);
+    foam *= 1.0 - iceK;
+  }
   // Transparent shallows (see the sand), opaque further out and at grazing angles.
   float alpha = smoothstep(0.0, uDepthParams.z, depth);
+  alpha = max(alpha, iceK);
   alpha = max(alpha, min(1.0, fres * 1.4));
   alpha = max(alpha, foam);
   alpha = max(alpha, min(0.85, glowL * 0.8) * smoothstep(0.0, 0.3, depth)); // glowing shallows stay visible
@@ -623,6 +652,7 @@ export class Ocean {
         uHot: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uWaterGlow: { value: new THREE.Color(0, 0, 0) },
         uGlowRip: WATER_RIPPLES,
+        ...SEA_ICE_UNIFORMS, // B08 (shared objects: the far material spreads the same ones)
         ...BIOLUM_UNIFORMS, // F18
         uRain: GLOBAL_UNIFORMS.uRain,
         // W04: shared horizon uniforms (squash + aerial perspective, written by the terrain every frame)
@@ -727,6 +757,11 @@ export class Ocean {
     if (depth !== depth) depth = 8;
     const att = Math.min(1, Math.max(0.18, (depth - dip) / 4));
     return y * att - dip;
+  }
+
+  /** B08: baked water depth under the shown body's level at a LOCAL point (m; NaN outside the near field). */
+  bakedDepthAt(x: number, z: number): number {
+    return this.seabed.depthAt(x, z);
   }
 
   /** Total E04 drawdown at a LOCAL point (m ≥ 0). */
@@ -1063,8 +1098,12 @@ export class Ocean {
       fu.uBody.value.set(1, 1, 0, 0);
     }
 
+    // B08: frozen seas are calm (the leads too); the ice textures follow the floating origin
+    const iceCalm = 1 - 0.97 * SEA_ICE_UNIFORMS.uIce.value.x;
+    SEA_ICE_UNIFORMS.uLeads.value = leadsTexture(CONFIG.game.seed);
+    updateSeaIceOrigin(origin.x, origin.z);
     // Wave phases in double precision on the CPU, including the floating origin (waves never jump).
-    this.scaleWaves(cfg.waveScale * this.biomeWaves * this.body.waves * (0.72 + 0.05 * windSpeed));
+    this.scaleWaves(cfg.waveScale * this.biomeWaves * this.body.waves * (0.72 + 0.05 * windSpeed) * iceCalm);
     const A = u.uWaveA.value as THREE.Vector4[];
     const B = u.uWaveB.value as THREE.Vector4[];
     const t = time * cfg.waveSpeed;
