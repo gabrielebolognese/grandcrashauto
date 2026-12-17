@@ -13,6 +13,18 @@ conventions, ownership and how to verify your work.
 - Lanes: `node scripts/lanes/land.mjs --title … --changelog …` (land on main), `node scripts/lanes/task.mjs done|blocked|followup|ask`,
   `node scripts/lanes/status.mjs` (see `docs/LANES.md`).
 - `npm run build` — static build into `dist/` (base `./`, works from any static host/sub-path).
+- **Health (Z11)**: `node scripts/health.mjs --static [--since <rev>]` (seconds, no browser) · `--quick` (typecheck,
+  static, OWNERS.json, smoke, HUD overlap, perf compare) · `--full` (+ phone tour, 12 rotating scenarios, leak, hitch
+  tour, draw audit, bundle, throttled load, the seeded fuzz soak → `health/soak-strip.png`) · `--step a,b` →
+  `health/last.json` + `health/history.jsonl`. Feature CSS must be scoped (FAIL); a feature changed since <rev> without
+  its Codex / command / fragment FAILs. Fuzz alone: `node scripts/smoke.mjs --tag health --script scripts/fuzz.mjs`
+  (GCA_FUZZ_SEED=N reproduces a soak; `node scripts/fuzz.mjs --plan N health/fuzz.json` prints its commands).
+- **Load (Z12)**: `node scripts/perf/bundle.mjs` (one build, no browser: bytes per chunk + per source dir →
+  perf/bundle.json) · `node scripts/perf/load.mjs [--fast]` (throttled 4G phone, = a smoke run). Vendor chunks
+  `rapier` + `three` (vite.config). Lazy features: `registerFeature({ …, load: 'firstUse', module: () => import('./Heavy') })`
+  + `await ctx.loadFeature?.('<name>')` in their handlers (idle prefetch 3 s after the title).
+- **Auto quality (Z10)**: `ctx.quality.governor` lowers knobs of `quality.current` under load (base values:
+  `quality.base`); governed steps emit `qualityChanged { governed: true }`: keep those handlers cheap (no rebuilds).
 - **Perf (Z01)**: `node scripts/perf/run.mjs --quick` (city-drive, flight-low, chain; `--only a,b`, `--mobile`, `--gpu`)
   = one build + one headless page through the smoke slot (it IS your one smoke run of the task) → table vs
   `perf/baseline.json` (budgets: SPEC-PART4 §6), exit 1 on a regression with owner hints. Scenarios: data in

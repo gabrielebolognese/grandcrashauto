@@ -17,8 +17,20 @@ Entry format:
 GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under Watch). RED = broken (fixed or
 reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
-Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
+Z11 runs: `node scripts/health.mjs --quick` (≤ 8 min) / `--full` (≤ 25 min) print a ≤ 15-line table and write
+`health/last.json` + `health/history.jsonl`; paste its step lines into the entry's Checks. Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
+
+## 2026-12-17 11:55 UTC · Z11 baseline · lane T1 b83b85e2 (main 7a5634cf + Z11 scripts) · GREEN
+- Checks (first `node scripts/health.mjs --quick`, 255 s): typecheck ok 23 s · static ok (no FAIL, 8 WARN, since
+  7a5634cf) · owners ok (OWNERS.json, 215 feature folders) · smoke ok (desktop, 0 page errors, 0 overlay) · overlap
+  skip + perf skip (lane smoke budget: run them from a HEALTH task or `--step overlap,perf`)
+- Perf (smoke, SwiftShader, desktop medium): 161 calls · 683k tris · load 102 s with the machine at 84 % CPU (contention)
+- Broke: nothing. Static earlier flagged `lod` (Z04, now T7) without a Codex entry: WARN while untouched, FAIL once
+  the folder changes again.
+- Action: none
+- Watch: first `--full` run (phone tour, scenarios, leak, hitch, audit, bundle, load, fuzz soak strip); Z12 attract
+  mode on the title has never been looked at (`--scenario menu` screenshot); load.mjs never run
 
 ## 2026-12-17 04:14 UTC · HEALTH-810 · main 534a81c (endpoint v826), static to d74848d · YELLOW
 - Checks: typecheck ok · build ok · smoke desktop: full scenario, 0 page / overlay errors, top bar clean · smoke phone:

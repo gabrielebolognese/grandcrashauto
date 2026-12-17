@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Z11 · integration health (T1). For now: the STATIC checks of a HEALTH-N task, no browser, a few seconds.
+ * Z11 · integration health (T1). The STATIC checks of a HEALTH-N task (no browser, a few seconds), and the full runs:
  *
  *   node scripts/health.mjs --static [--since <rev>]     (rev = the previous health run's main hash, e.g. e17a28f)
+ *   node scripts/health.mjs --quick | --full | --step smoke,fuzz [--seed N]   (scripts/lib/healthRun.mjs: steps,
+ *        health/last.json + health/history.jsonl, docs/part4/OWNERS.json, the fuzz soak strip health/soak-strip.png)
  *
  * Checks (exit 1 when one FAILs; WARN lines are drift to note in docs/part4/HEALTH-LOG.md):
  *  - endpoint: "Endpoint version" = changelog head, v1..vN contiguous + newest first, §13 block = the fragments
@@ -29,7 +31,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.indexOf('--' + n) >= 0 ? args[args.indexOf('--' + n) + 1] : d);
 if (!args.includes('--static')) {
-  console.log('usage: node scripts/health.mjs --static [--since <rev>]');
+  // Z11: the full health run (typecheck, static, smoke, overlap, perf…; --full adds phone, scenarios, leak, hitch,
+  // audit, bundle, load, fuzz): scripts/lib/healthRun.mjs
+  if (args.includes('--quick') || args.includes('--full') || args.includes('--step')) {
+    const { runHealth } = await import('./lib/healthRun.mjs');
+    process.exit(await runHealth(root, args));
+  }
+  console.log('usage: node scripts/health.mjs --static [--since <rev>] | --quick | --full | --step <name>[,…] [--since <rev>] [--seed N]');
   process.exit(2);
 }
 const since = opt('since', null);
@@ -133,6 +141,8 @@ else for (const [n, { f }] of undoc) fail(`command "${n}" (${f}) is not in endpo
 // ── registry (per feature folder) ──
 console.log('registry');
 const featRoot = join(root, 'src/features');
+// Z11: a feature folder touched since <rev> that lacks its Codex / command / fragment FAILs (new breakage); older gaps WARN
+const touched = new Set(since ? git(['diff', '--name-only', `${since}..HEAD`, '--', 'src/features']).split('\n').map((l) => l.split('/')[2]).filter(Boolean) : []);
 for (const name of readdirSync(featRoot).filter((n) => !n.startsWith('_') && statSync(join(featRoot, n)).isDirectory())) {
   const t = walk(join(featRoot, name), /\.ts$/).map((p) => readFileSync(p, 'utf8')).join('\n');
   // deduped (a doc comment may quote the feature's own `ids: ['S01']` again)
@@ -145,7 +155,7 @@ for (const name of readdirSync(featRoot).filter((n) => !n.startsWith('_') && sta
   if (!host && !/registerCodex\(/.test(t)) lack.push('Codex');
   if (!/registerAgentCommand\(|registerAgentState\(|install\w*Commands\(/.test(t)) lack.push('command/state');
   for (const id of ids) if (!fragFiles.some((f) => f === id + '.md' || f.startsWith(id + '-'))) lack.push(`fragment ${id}.md`);
-  if (lack.length) warn(`${name} (${ids.join(',') || '?'}) lacks ${lack.join(', ')}`);
+  if (lack.length) (touched.has(name) ? fail : warn)(`${name} (${ids.join(',') || '?'}) lacks ${lack.join(', ')}${touched.has(name) ? ` (feature "${name}" changed since ${since}: owner ${ids.join(',') || name})` : ''}`);
   else ok(`${name} (${host ? 'host feature, no ids' : ids.join(',')})`);
 }
 
@@ -169,7 +179,8 @@ for (const p of walk(featRoot, /\.css$/)) {
     // scoped = starts with a class / attribute / #ui-root.<class> (a feature class), not a bare element or :root
     for (const s of sels) if (!/^(\.|\[data-feature|#ui-root\.)/.test(s)) bad.push(s);
   }
-  if (bad.length) warn(`${rel(p)}: unscoped selectors ${bad.slice(0, 4).join(' | ')}`);
+  // Z11: feature CSS must be scoped ([data-feature="<name>"] / .feat-<name> / the feature's classes): a global rule leaks into the shell
+  if (bad.length) fail(`${rel(p)}: unscoped selectors ${bad.slice(0, 4).join(' | ')} (feature "${rel(p).split('/')[2]}": prefix them with a feature class)`);
 }
 
 // ── D01 partial restores (HEALTH-245): restoreAll({ near, radius }) emits `damage.restored` { near } and runs every

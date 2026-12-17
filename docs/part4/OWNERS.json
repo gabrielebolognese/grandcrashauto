@@ -1,0 +1,1326 @@
+{
+ "generated": "node scripts/health.mjs --step owners (from scripts/lib/owners.mjs + each feature index.ts); do not edit by hand",
+ "dirs": {
+  ".githooks/**": "T1",
+  "CLAUDE.md": "T1",
+  "docs/**": "T1",
+  "index.html": "T1",
+  "package-lock.json": "T1",
+  "package.json": "T1",
+  "perf/**": "T1",
+  "scripts/**": "T1",
+  "src/agent/**": "T1",
+  "src/audio/**": "T8",
+  "src/camera/**": "T2",
+  "src/core/**": "T1",
+  "src/fx/**": "T8",
+  "src/game/**": "T1",
+  "src/highway/**": "T5",
+  "src/main.ts": "T1",
+  "src/missiles/**": "T7",
+  "src/nav/**": "T2",
+  "src/npc/**": "T8",
+  "src/plane/**": "T7",
+  "src/replay/**": "T2",
+  "src/terrain/**": "T3",
+  "src/towers/**": "T5",
+  "src/ui/**": "T1",
+  "src/ui/garage/**": "T6",
+  "src/ui/map/**": "T2",
+  "src/vehicle/**": "T6",
+  "src/walk/**": "T8",
+  "src/world/**": "T5",
+  "src/world/env/**": "T3",
+  "tsconfig.json": "T1",
+  "vite.config.ts": "T1"
+ },
+ "features": {
+  "src/features/absurd/**": {
+   "lane": "T6",
+   "ids": [
+    "V07"
+   ]
+  },
+  "src/features/abyss/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N04"
+   ]
+  },
+  "src/features/aerofx/**": {
+   "lane": "T8",
+   "ids": [
+    "F15"
+   ]
+  },
+  "src/features/aircraft/**": {
+   "lane": "T7",
+   "ids": [
+    "P07"
+   ]
+  },
+  "src/features/airports/**": {
+   "lane": "T5",
+   "ids": [
+    "S02"
+   ]
+  },
+  "src/features/airstrikes/**": {
+   "lane": "T7",
+   "ids": [
+    "X05"
+   ]
+  },
+  "src/features/animals/**": {
+   "lane": "T5",
+   "ids": [
+    "C05"
+   ]
+  },
+  "src/features/apocalypse/**": {
+   "lane": "T4",
+   "ids": [
+    "E08"
+   ]
+  },
+  "src/features/arenas/**": {
+   "lane": "T5",
+   "ids": [
+    "S06"
+   ]
+  },
+  "src/features/arrival/**": {
+   "lane": "T1",
+   "ids": []
+  },
+  "src/features/bases/**": {
+   "lane": "T5",
+   "ids": [
+    "S09"
+   ]
+  },
+  "src/features/become/**": {
+   "lane": "T2",
+   "ids": [
+    "G03"
+   ]
+  },
+  "src/features/bench/**": {
+   "lane": "T1",
+   "ids": [
+    "Z01"
+   ]
+  },
+  "src/features/bikes/**": {
+   "lane": "T6",
+   "ids": [
+    "V06"
+   ]
+  },
+  "src/features/biolum/**": {
+   "lane": "T7",
+   "ids": [
+    "F18"
+   ]
+  },
+  "src/features/biome-alpine/**": {
+   "lane": "T3",
+   "ids": [
+    "B04"
+   ]
+  },
+  "src/features/biome-arctic/**": {
+   "lane": "T3",
+   "ids": [
+    "B08"
+   ]
+  },
+  "src/features/biome-bones/**": {
+   "lane": "T4",
+   "ids": [
+    "B17"
+   ]
+  },
+  "src/features/biome-candy/**": {
+   "lane": "T4",
+   "ids": [
+    "B18"
+   ]
+  },
+  "src/features/biome-clockwork/**": {
+   "lane": "T4",
+   "ids": [
+    "B20"
+   ]
+  },
+  "src/features/biome-desert/**": {
+   "lane": "T3",
+   "ids": [
+    "B05"
+   ]
+  },
+  "src/features/biome-farmland/**": {
+   "lane": "T3",
+   "ids": [
+    "B02"
+   ]
+  },
+  "src/features/biome-forest/**": {
+   "lane": "T3",
+   "ids": [
+    "B03"
+   ]
+  },
+  "src/features/biome-isles/**": {
+   "lane": "T7",
+   "ids": [
+    "B15"
+   ]
+  },
+  "src/features/biome-jungle/**": {
+   "lane": "T3",
+   "ids": [
+    "B06",
+    "B06-rope"
+   ]
+  },
+  "src/features/biome-lakecity/**": {
+   "lane": "T3",
+   "ids": [
+    "B01"
+   ]
+  },
+  "src/features/biome-mega/**": {
+   "lane": "T4",
+   "ids": [
+    "B19"
+   ]
+  },
+  "src/features/biome-mushrooms/**": {
+   "lane": "T2",
+   "ids": [
+    "B12"
+   ]
+  },
+  "src/features/biome-neon/**": {
+   "lane": "T4",
+   "ids": [
+    "B23"
+   ]
+  },
+  "src/features/biome-saltflats/**": {
+   "lane": "T3",
+   "ids": [
+    "B11"
+   ]
+  },
+  "src/features/biome-savanna/**": {
+   "lane": "T2",
+   "ids": [
+    "B07"
+   ]
+  },
+  "src/features/biome-storm/**": {
+   "lane": "T4",
+   "ids": [
+    "B25"
+   ]
+  },
+  "src/features/biome-table/**": {
+   "lane": "T4",
+   "ids": [
+    "B21"
+   ]
+  },
+  "src/features/biome-titans/**": {
+   "lane": "T4",
+   "ids": [
+    "B16"
+   ]
+  },
+  "src/features/biome-upsidedown/**": {
+   "lane": "T4",
+   "ids": [
+    "B24"
+   ]
+  },
+  "src/features/biome-violet/**": {
+   "lane": "T3",
+   "ids": [
+    "B14"
+   ]
+  },
+  "src/features/biome-volcanic/**": {
+   "lane": "T3",
+   "ids": [
+    "B09"
+   ]
+  },
+  "src/features/biome-voxel/**": {
+   "lane": "T4",
+   "ids": [
+    "B22"
+   ]
+  },
+  "src/features/biomesky/**": {
+   "lane": "T3",
+   "ids": [
+    "W07"
+   ]
+  },
+  "src/features/blast/**": {
+   "lane": "T8",
+   "ids": [
+    "F01"
+   ]
+  },
+  "src/features/bloom/**": {
+   "lane": "T4",
+   "ids": [
+    "T4-N03"
+   ]
+  },
+  "src/features/bomber/**": {
+   "lane": "T7",
+   "ids": [
+    "P06"
+   ]
+  },
+  "src/features/bookmarks/**": {
+   "lane": "T2",
+   "ids": [
+    "G14"
+   ]
+  },
+  "src/features/boulder/**": {
+   "lane": "T5",
+   "ids": [
+    "Y03"
+   ]
+  },
+  "src/features/bridges/**": {
+   "lane": "T5",
+   "ids": [
+    "S08"
+   ]
+  },
+  "src/features/capvillage/**": {
+   "lane": "T2",
+   "ids": [
+    "B12-b"
+   ]
+  },
+  "src/features/carcannon/**": {
+   "lane": "T7",
+   "ids": [
+    "Y01"
+   ]
+  },
+  "src/features/carmissiles/**": {
+   "lane": "T7",
+   "ids": [
+    "X02"
+   ]
+  },
+  "src/features/chain/**": {
+   "lane": "T5",
+   "ids": [
+    "S07"
+   ]
+  },
+  "src/features/chaos/**": {
+   "lane": "T4",
+   "ids": [
+    "F06"
+   ]
+  },
+  "src/features/characters/**": {
+   "lane": "T8",
+   "ids": [
+    "C01"
+   ]
+  },
+  "src/features/circus/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N03"
+   ]
+  },
+  "src/features/citydamage/**": {
+   "lane": "T6",
+   "ids": [
+    "D02"
+   ]
+  },
+  "src/features/clingtread/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N11"
+   ]
+  },
+  "src/features/clouds/**": {
+   "lane": "T7",
+   "ids": [
+    "F17"
+   ]
+  },
+  "src/features/codex/**": {
+   "lane": "T2",
+   "ids": [
+    "G11"
+   ]
+  },
+  "src/features/collapse/**": {
+   "lane": "T6",
+   "ids": [
+    "D03"
+   ]
+  },
+  "src/features/colossus/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N03"
+   ]
+  },
+  "src/features/contraptions/**": {
+   "lane": "T2",
+   "ids": [
+    "G08"
+   ]
+  },
+  "src/features/cranes/**": {
+   "lane": "T6",
+   "ids": [
+    "Y06"
+   ]
+  },
+  "src/features/crashlab/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N02"
+   ]
+  },
+  "src/features/craters/**": {
+   "lane": "T6",
+   "ids": [
+    "D04"
+   ]
+  },
+  "src/features/creatures/**": {
+   "lane": "T8",
+   "ids": [
+    "C06"
+   ]
+  },
+  "src/features/crowds2/**": {
+   "lane": "T8",
+   "ids": [
+    "C04"
+   ]
+  },
+  "src/features/customizer/**": {
+   "lane": "T8",
+   "ids": [
+    "C02"
+   ]
+  },
+  "src/features/damage/**": {
+   "lane": "T6",
+   "ids": [
+    "D01"
+   ]
+  },
+  "src/features/damagecounter/**": {
+   "lane": "T2",
+   "ids": [
+    "Y13"
+   ]
+  },
+  "src/features/dams/**": {
+   "lane": "T5",
+   "ids": []
+  },
+  "src/features/demolition/**": {
+   "lane": "T6",
+   "ids": [
+    "D07"
+   ]
+  },
+  "src/features/director/**": {
+   "lane": "T2",
+   "ids": [
+    "F03"
+   ]
+  },
+  "src/features/dogfight/**": {
+   "lane": "T7",
+   "ids": [
+    "P08"
+   ]
+  },
+  "src/features/doomsday/**": {
+   "lane": "T7",
+   "ids": [
+    "X06"
+   ]
+  },
+  "src/features/dreadnought/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N01"
+   ]
+  },
+  "src/features/editor/**": {
+   "lane": "T2",
+   "ids": [
+    "G06"
+   ]
+  },
+  "src/features/eggs/**": {
+   "lane": "T4",
+   "ids": [
+    "O03"
+   ]
+  },
+  "src/features/eruption/**": {
+   "lane": "T4",
+   "ids": [
+    "E01",
+    "E02"
+   ]
+  },
+  "src/features/exodus/**": {
+   "lane": "T8",
+   "ids": []
+  },
+  "src/features/explosives/**": {
+   "lane": "T7",
+   "ids": [
+    "X04"
+   ]
+  },
+  "src/features/farms/**": {
+   "lane": "T5",
+   "ids": [
+    "S03"
+   ]
+  },
+  "src/features/farplumes/**": {
+   "lane": "T8",
+   "ids": [
+    "F10"
+   ]
+  },
+  "src/features/fireworks/**": {
+   "lane": "T8",
+   "ids": [
+    "Y10"
+   ]
+  },
+  "src/features/flattener/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N10"
+   ]
+  },
+  "src/features/flatworld/**": {
+   "lane": "T2",
+   "ids": [
+    "G07"
+   ]
+  },
+  "src/features/fleet/**": {
+   "lane": "T6",
+   "ids": [
+    "V01"
+   ]
+  },
+  "src/features/formation/**": {
+   "lane": "T7",
+   "ids": [
+    "Y11"
+   ]
+  },
+  "src/features/fuse/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N12"
+   ]
+  },
+  "src/features/gasmains/**": {
+   "lane": "T6",
+   "ids": [
+    "D08"
+   ]
+  },
+  "src/features/giants/**": {
+   "lane": "T3",
+   "ids": [
+    "W04"
+   ]
+  },
+  "src/features/gigafactory/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N09"
+   ]
+  },
+  "src/features/glass/**": {
+   "lane": "T6",
+   "ids": [
+    "D06"
+   ]
+  },
+  "src/features/god/**": {
+   "lane": "T2",
+   "ids": [
+    "G01"
+   ]
+  },
+  "src/features/god-clones/**": {
+   "lane": "T2",
+   "ids": [
+    "Y12"
+   ]
+  },
+  "src/features/god-crowdbrush/**": {
+   "lane": "T2",
+   "ids": [
+    "G05"
+   ]
+  },
+  "src/features/god-hand/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N04"
+   ]
+  },
+  "src/features/god-petrify/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N13"
+   ]
+  },
+  "src/features/god-physics/**": {
+   "lane": "T2",
+   "ids": [
+    "G09"
+   ]
+  },
+  "src/features/god-portals/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N07"
+   ]
+  },
+  "src/features/god-size/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N10"
+   ]
+  },
+  "src/features/god-stasis/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N08"
+   ]
+  },
+  "src/features/god-strings/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N09"
+   ]
+  },
+  "src/features/god-tilt/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N11"
+   ]
+  },
+  "src/features/god-wrath/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N01"
+   ]
+  },
+  "src/features/gravitygun/**": {
+   "lane": "T7",
+   "ids": [
+    "X07"
+   ]
+  },
+  "src/features/gulliver/**": {
+   "lane": "T8",
+   "ids": [
+    "ASK-T2-gulliver"
+   ]
+  },
+  "src/features/guns/**": {
+   "lane": "T7",
+   "ids": [
+    "X03"
+   ]
+  },
+  "src/features/gyre/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N06"
+   ]
+  },
+  "src/features/halcyon/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N02"
+   ]
+  },
+  "src/features/heavy/**": {
+   "lane": "T6",
+   "ids": [
+    "V04"
+   ]
+  },
+  "src/features/heli/**": {
+   "lane": "T7",
+   "ids": [
+    "P05"
+   ]
+  },
+  "src/features/hero/**": {
+   "lane": "T8",
+   "ids": [
+    "H01"
+   ]
+  },
+  "src/features/hero-atlas/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N01"
+   ]
+  },
+  "src/features/hero-beams/**": {
+   "lane": "T8",
+   "ids": [
+    "H02"
+   ]
+  },
+  "src/features/hero-blink/**": {
+   "lane": "T8",
+   "ids": [
+    "H08"
+   ]
+  },
+  "src/features/hero-cabin/**": {
+   "lane": "T8",
+   "ids": [
+    "H06"
+   ]
+  },
+  "src/features/hero-combos/**": {
+   "lane": "T8",
+   "ids": [
+    "H03"
+   ]
+  },
+  "src/features/hero-forms/**": {
+   "lane": "T8",
+   "ids": [
+    "H04"
+   ]
+  },
+  "src/features/hero-ground/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N04"
+   ]
+  },
+  "src/features/hero-orb/**": {
+   "lane": "T8",
+   "ids": [
+    "H07"
+   ]
+  },
+  "src/features/hero-planes/**": {
+   "lane": "T8",
+   "ids": [
+    "H05"
+   ]
+  },
+  "src/features/hero-rival/**": {
+   "lane": "T8",
+   "ids": [
+    "H09"
+   ]
+  },
+  "src/features/hero-struggle/**": {
+   "lane": "T8",
+   "ids": [
+    "H10"
+   ]
+  },
+  "src/features/hero-vortex/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N08"
+   ]
+  },
+  "src/features/hivemind/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N03"
+   ]
+  },
+  "src/features/hyperloop/**": {
+   "lane": "T5",
+   "ids": [
+    "Y09"
+   ]
+  },
+  "src/features/ice/**": {
+   "lane": "T4",
+   "ids": [
+    "E06"
+   ]
+  },
+  "src/features/islands/**": {
+   "lane": "T3",
+   "ids": [
+    "O02"
+   ]
+  },
+  "src/features/jets/**": {
+   "lane": "T7",
+   "ids": [
+    "P01"
+   ]
+  },
+  "src/features/jetweapons/**": {
+   "lane": "T7",
+   "ids": [
+    "P03"
+   ]
+  },
+  "src/features/kaiju/**": {
+   "lane": "T8",
+   "ids": [
+    "Y05"
+   ]
+  },
+  "src/features/knots/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N01"
+   ]
+  },
+  "src/features/landmarks/**": {
+   "lane": "T3",
+   "ids": [
+    "W05"
+   ]
+  },
+  "src/features/lava/**": {
+   "lane": "T4",
+   "ids": [
+    "E07"
+   ]
+  },
+  "src/features/lightning/**": {
+   "lane": "T4",
+   "ids": [
+    "F05"
+   ]
+  },
+  "src/features/livefeeds/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N02"
+   ]
+  },
+  "src/features/lod/**": {
+   "lane": "T7",
+   "ids": [
+    "Z04"
+   ]
+  },
+  "src/features/magnet/**": {
+   "lane": "T6",
+   "ids": [
+    "Y08"
+   ]
+  },
+  "src/features/mall/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N05"
+   ]
+  },
+  "src/features/map/**": {
+   "lane": "T2",
+   "ids": [
+    "U02"
+   ]
+  },
+  "src/features/maw/**": {
+   "lane": "T4",
+   "ids": [
+    "T4-N02"
+   ]
+  },
+  "src/features/mayday/**": {
+   "lane": "T7",
+   "ids": [
+    "T7-N05"
+   ]
+  },
+  "src/features/meteors/**": {
+   "lane": "T4",
+   "ids": [
+    "F04"
+   ]
+  },
+  "src/features/mole/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N08"
+   ]
+  },
+  "src/features/moonfall/**": {
+   "lane": "T4",
+   "ids": [
+    "E09"
+   ]
+  },
+  "src/features/mounts/**": {
+   "lane": "T6",
+   "ids": [
+    "V08"
+   ]
+  },
+  "src/features/music/**": {
+   "lane": "T8",
+   "ids": [
+    "F14"
+   ]
+  },
+  "src/features/neoncity/**": {
+   "lane": "T4",
+   "ids": [
+    "B27"
+   ]
+  },
+  "src/features/neonforest/**": {
+   "lane": "T4",
+   "ids": [
+    "B26"
+   ]
+  },
+  "src/features/parade/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N02"
+   ]
+  },
+  "src/features/parking/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N02"
+   ]
+  },
+  "src/features/pass/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N09"
+   ]
+  },
+  "src/features/photomode/**": {
+   "lane": "T2",
+   "ids": [
+    "G15"
+   ]
+  },
+  "src/features/pinball/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N06"
+   ]
+  },
+  "src/features/planetoid/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N14"
+   ]
+  },
+  "src/features/police/**": {
+   "lane": "T5",
+   "ids": [
+    "R06"
+   ]
+  },
+  "src/features/ports/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N03"
+   ]
+  },
+  "src/features/power/**": {
+   "lane": "T5",
+   "ids": [
+    "S11"
+   ]
+  },
+  "src/features/quake/**": {
+   "lane": "T4",
+   "ids": [
+    "F13"
+   ]
+  },
+  "src/features/ragdolls/**": {
+   "lane": "T8",
+   "ids": [
+    "C03"
+   ]
+  },
+  "src/features/railbreaker/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N04"
+   ]
+  },
+  "src/features/rails/**": {
+   "lane": "T6",
+   "ids": [
+    "R03"
+   ]
+  },
+  "src/features/reactions/**": {
+   "lane": "T8",
+   "ids": [
+    "C08"
+   ]
+  },
+  "src/features/relief/**": {
+   "lane": "T3",
+   "ids": [
+    "W06"
+   ]
+  },
+  "src/features/replay2/**": {
+   "lane": "T2",
+   "ids": [
+    "F12"
+   ]
+  },
+  "src/features/rewind/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N05"
+   ]
+  },
+  "src/features/roads/**": {
+   "lane": "T5",
+   "ids": [
+    "R01",
+    "R02"
+   ]
+  },
+  "src/features/rocket/**": {
+   "lane": "T5",
+   "ids": [
+    "S12"
+   ]
+  },
+  "src/features/scrapyard/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N01"
+   ]
+  },
+  "src/features/sever/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N07"
+   ]
+  },
+  "src/features/shatter/**": {
+   "lane": "T8",
+   "ids": [
+    "Z06"
+   ]
+  },
+  "src/features/ships/**": {
+   "lane": "T7",
+   "ids": [
+    "SH01",
+    "SH02",
+    "SH03",
+    "SH04",
+    "SH05"
+   ]
+  },
+  "src/features/shockwave/**": {
+   "lane": "T8",
+   "ids": [
+    "F02"
+   ]
+  },
+  "src/features/shootdown/**": {
+   "lane": "T7",
+   "ids": [
+    "P02"
+   ]
+  },
+  "src/features/showrooms/**": {
+   "lane": "T6",
+   "ids": [
+    "S04"
+   ]
+  },
+  "src/features/shrapnelcam/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N12"
+   ]
+  },
+  "src/features/skydive/**": {
+   "lane": "T8",
+   "ids": [
+    "C07"
+   ]
+  },
+  "src/features/skyrain/**": {
+   "lane": "T2",
+   "ids": [
+    "Y02"
+   ]
+  },
+  "src/features/skyrecord/**": {
+   "lane": "T8",
+   "ids": [
+    "T8-N09"
+   ]
+  },
+  "src/features/skyroads/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N15"
+   ]
+  },
+  "src/features/skyshow/**": {
+   "lane": "T7",
+   "ids": [
+    "Y14"
+   ]
+  },
+  "src/features/skytraffic/**": {
+   "lane": "T7",
+   "ids": [
+    "P04"
+   ]
+  },
+  "src/features/slides/**": {
+   "lane": "T4",
+   "ids": [
+    "E05"
+   ]
+  },
+  "src/features/slowmo/**": {
+   "lane": "T2",
+   "ids": [
+    "F08"
+   ]
+  },
+  "src/features/spacejump/**": {
+   "lane": "T5",
+   "ids": [
+    "Y07"
+   ]
+  },
+  "src/features/spawn/**": {
+   "lane": "T2",
+   "ids": [
+    "G04"
+   ]
+  },
+  "src/features/spectacle/**": {
+   "lane": "T7",
+   "ids": [
+    "F16"
+   ]
+  },
+  "src/features/stormstrike/**": {
+   "lane": "T4",
+   "ids": [
+    "E03"
+   ]
+  },
+  "src/features/storyboard/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N06"
+   ]
+  },
+  "src/features/strip/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N04"
+   ]
+  },
+  "src/features/structures/**": {
+   "lane": "T4",
+   "ids": [
+    "S01"
+   ]
+  },
+  "src/features/stunts/**": {
+   "lane": "T5",
+   "ids": [
+    "R05"
+   ]
+  },
+  "src/features/supercell/**": {
+   "lane": "T4",
+   "ids": [
+    "T4-N01"
+   ]
+  },
+  "src/features/technicolor/**": {
+   "lane": "T8",
+   "ids": []
+  },
+  "src/features/teleport/**": {
+   "lane": "T2",
+   "ids": [
+    "G02"
+   ]
+  },
+  "src/features/terra/**": {
+   "lane": "T3",
+   "ids": [
+    "W01"
+   ]
+  },
+  "src/features/themepark/**": {
+   "lane": "T5",
+   "ids": [
+    "S10"
+   ]
+  },
+  "src/features/thinice/**": {
+   "lane": "T6",
+   "ids": [
+    "T6-N05"
+   ]
+  },
+  "src/features/tide/**": {
+   "lane": "T8",
+   "ids": []
+  },
+  "src/features/timeloops/**": {
+   "lane": "T2",
+   "ids": [
+    "T2-N03"
+   ]
+  },
+  "src/features/timeweather/**": {
+   "lane": "T2",
+   "ids": [
+    "G10"
+   ]
+  },
+  "src/features/tornado/**": {
+   "lane": "T4",
+   "ids": [
+    "F07"
+   ]
+  },
+  "src/features/towns/**": {
+   "lane": "T5",
+   "ids": [
+    "S05"
+   ]
+  },
+  "src/features/traffic/**": {
+   "lane": "T5",
+   "ids": [
+    "R04"
+   ]
+  },
+  "src/features/trucks/**": {
+   "lane": "T6",
+   "ids": [
+    "V03"
+   ]
+  },
+  "src/features/trythis/**": {
+   "lane": "T2",
+   "ids": [
+    "G13"
+   ]
+  },
+  "src/features/tsunami/**": {
+   "lane": "T4",
+   "ids": [
+    "E04"
+   ]
+  },
+  "src/features/ufo/**": {
+   "lane": "T8",
+   "ids": [
+    "Y04"
+   ]
+  },
+  "src/features/water/**": {
+   "lane": "T3",
+   "ids": [
+    "O01"
+   ]
+  },
+  "src/features/waterfx/**": {
+   "lane": "T8",
+   "ids": [
+    "F09"
+   ]
+  },
+  "src/features/weapons/**": {
+   "lane": "T7",
+   "ids": [
+    "X01"
+   ]
+  },
+  "src/features/weirdweapons/**": {
+   "lane": "T7",
+   "ids": [
+    "X08"
+   ]
+  },
+  "src/features/wildfire/**": {
+   "lane": "T6",
+   "ids": [
+    "D05"
+   ]
+  },
+  "src/features/wonders/**": {
+   "lane": "T4",
+   "ids": [
+    "S01-wonders"
+   ]
+  },
+  "src/features/wonders-ui/**": {
+   "lane": "T2",
+   "ids": [
+    "G12"
+   ]
+  },
+  "src/features/works/**": {
+   "lane": "T5",
+   "ids": [
+    "T5-N06"
+   ]
+  },
+  "src/features/world/**": {
+   "lane": "T3",
+   "ids": [
+    "W02"
+   ]
+  }
+ }
+}

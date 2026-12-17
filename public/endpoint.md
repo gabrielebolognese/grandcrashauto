@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1117 · 2026-12-17
+Endpoint version: 1118 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14517,6 +14517,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1118 · 2026-12-17:** Z11 (no gameplay change): health.mjs --quick / --full runs (typecheck, static, smoke, HUD overlap, perf, phone tour, scenarios, leak, hitch, audit, bundle, load) plus a seeded chaos soak that saves a screenshot strip; stricter checks for unscoped feature CSS and missing Codex entries.
 
 - **v1117 · 2026-12-17:** On the war table (End) your clone army is a unit too (it charges the target); the map shows every ordered unit's line to its target live; leave the table before a synchronised impact and the director films the arrival.
 

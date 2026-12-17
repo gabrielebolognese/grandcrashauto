@@ -1,0 +1,41 @@
+{
+ "date": "2026-12-17T10:59:24.988Z",
+ "commit": "b83b85e2",
+ "mode": "quick",
+ "since": "7a5634cf",
+ "ok": true,
+ "wallS": 255,
+ "steps": {
+  "typecheck": {
+   "ok": true,
+   "notes": "clean",
+   "ms": 23054
+  },
+  "static": {
+   "ok": true,
+   "notes": "no FAIL, 8 WARN (since 7a5634cf)",
+   "ms": 52228
+  },
+  "owners": {
+   "ok": true,
+   "notes": "docs/part4/OWNERS.json: 215 feature folders",
+   "ms": 719
+  },
+  "smoke": {
+   "ok": true,
+   "notes": "1 run(s), 0 errors",
+   "ms": 178892
+  },
+  "overlap": {
+   "ok": null,
+   "notes": "skipped: smoke budget used",
+   "ms": 129
+  },
+  "perf": {
+   "ok": null,
+   "notes": "skipped (smoke budget)",
+   "ms": 210
+  }
+ },
+ "scenarioCursor": 0
+}
