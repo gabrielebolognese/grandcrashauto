@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 742 · 2026-12-17
+Endpoint version: 743 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9521,6 +9521,44 @@ null when dry; `chords` counts piano KLANGs, `blasts` barrel / car blasts). Even
 on the street at +12 s, the giant double-decker drops at 27 s and lands ≈ 32 s. Also: `sunset; teleport concert; wait
 2; rain pianos for 30 here`, or `become fleet.sports; rain mix` and drive at full speed through it.
 
+### Y03 · Giant boulder run
+
+**Giant boulder** — `boulder peak` places a 100 m boulder on the nearest peak, `boulder release` starts the run,
+`watch boulder` follows it; it flattens forests, roads and towns.
+
+**Placing it:** `boulder peak` searches the best mountain top within 5 km of you (a local maximum with the biggest
+downhill drop, ≥ 300 m preferred; takes 1–3 s, a toast names it: "🪨 Thunder Knob: a 100 m boulder waits on a peak
+2.3 km NE (640 m drop)"). `boulder here`, `boulder ahead 400` or `boulder at <place>` put it right there instead (on a
+slope it rolls at once when released). `radius R` (20–80 m, default 50) sets its size; add `release` to start rolling
+as soon as it is placed. A dashed red line shows the steepest-descent path for 10 s; the Map shows a 🪨 pin while it
+exists. Max 3 at once (phones 1): the oldest crumbles into a rubble pile.
+
+**The run:** it starts slowly, shedding rocks and dust, then accelerates downhill (rolling solid sphere, capped at
+70 m/s = 252 km/h), goes airborne over crests and cliffs, bounces (restitution 0.25), and finally rolls out in a
+valley or splashes into a lake (huge splash, it sinks and rolls along the bed). Along the way: a dust plume at the
+contact, a dirt trail on the ground, every tree within 35 m flattened, traffic within 45 m thrown and wrecked,
+buildings, bridges and anything breakable crushed (D01 impact damage every 0.1 s). A kinematic collider shoves cars,
+props, planes and people realistically: park a car in its path and it gets bulldozed. **Bounces with a drop > 20 m**
+land with a shockwave ring that flips every car within ~85 m, a crater and a camera shake (slow-mo when it's close
+and the drop is > 40 m). **Boulder bowling:** every building it knows down shows **"🎳 STRIKE ×N"** on screen.
+
+**Commands:**
+- `boulder [peak|here|ahead D|at <place>] [radius R] [release]` — place one (default: the nearest peak).
+- `boulder release [all]` — start the newest waiting one (works while the peak search still runs).
+- `watch boulder` (= `boulder watch`) — a low tracking camera from the side, ~120 m behind; C hands it back.
+- `boulder status` — mode (waiting / rolling / air / water / rest), speed, top speed, distance, strikes, trees, bounces.
+- `boulder clear` — remove them all (Reset R leaves them; "Clean up world" clears them too).
+- `target boulder` / `fly viper target boulder` — home on the rolling boulder (moving target).
+- State: `gca.json().features.boulder` = `{ count, strikes, boulders: [{ id, mode, speed, topSpeed, travelled, strikes, trees, cars, bounces, radius, ax, az, y }] }`.
+
+**God menu:** Tab → Chaos → Giant boulder (nearest peak / release / watch / valley run / radius slider / clear);
+Tab → Spawn → Chaos → Giant boulder (at the crosshair on a slope, or the nearest peak). U while one waits (≤ 60 s) =
+release it. Phone: ▶ RELEASE in the right column for 20 s after a spawn.
+
+**Filmable scene — "Valley run":** `boulder peak; wait 4; fly viper agl 300; watch boulder; boulder release; wait 40`.
+Variant "in its path": `boulder ahead 600 radius 60; wait 1; boulder release; watch boulder; wait 30` (it rolls at
+you when the ground slopes your way; `watch boulder` works while the peak search still runs).
+
 ### Y06 · Wrecking-ball cranes (cranes)
 
 Crawler cranes swinging a 6 t wrecking ball, and tower cranes that hoist cars 60 m up and drop them. Become them from
@@ -9860,6 +9898,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v743 · 2026-12-17:** A 100 m boulder on the nearest mountain top: Tab → Chaos → Giant boulder → 'Boulder on the nearest peak', then Release (U / phone ▶ RELEASE) and 'Watch the boulder'. It rolls downhill flattening forests, traffic and towns (STRIKE ×N), big bounces drop shockwave rings and craters, lakes get a huge splash; commands boulder peak / boulder release / watch boulder.
 
 - **v742 · 2026-12-17:** A construction site took over a city lot next to the tallest building: tower crane, crawler crane with the wrecking ball, a steel skeleton that folds when you knock out two corner columns, rolling pipe stacks. Tab ▸ Teleport ▸ Sites, or spawn one with 'crane spawn site'.
 

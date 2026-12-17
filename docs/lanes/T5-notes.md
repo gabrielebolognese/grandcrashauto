@@ -756,6 +756,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     World / Chaos ▸ Launch site, Codex S12, events `rocketIgnition|rocketLiftoff|rocketExplode`, endpoint S12.md.
   - Probes: `.smoke/s12/probe.ts` (guaranteed site + trajectory), `why2.ts` (desert feasibility census).
 
+- **Y03 Giant boulder run** (`src/features/boulder/`, feature `boulder`, slot preVehicle, `ctx.features.boulder`):
+  - `Boulder.ts`: ABSOLUTE double state, custom rolling on `world.groundHeightAt` (5 samples: centre + 4 at 0.45 R;
+    centre y = max(h0 + R, h_k + √(R² − d²)) → never sinks), a = 5/7·g·sinθ, rolling res 0.04 g, drag, cap 70 m/s,
+    ballistic when the ground falls away faster than the arc, bounce e 0.25, water (terrain.waterAt every 6 steps:
+    drag, sinks, rolls on along the bed), rest rule. `heaveT`: the release push off a flat summit (no rolling res
+    until the slope > 10° or 10 s), else a summit boulder stops at once.
+  - `peak.ts` PURE: `PeakSearch` (sliced: coarse grid 220 m within 5 km → top 8 → hill-climb → descent drop score),
+    `Descent` (resumable steepest descent with momentum = the preview line). Both run in ctx.tasks slices (1.5 ms).
+  - `BoulderSystem.ts`: kinematic Rapier ball (0.97 R, G.WORLD) set each fixed step; D01 impact every 0.1 s at the
+    front (source `chaos.boulder`, sourceRef = the Boulder), `physicsBudget.thawNear`, R04 `traffic.blast`, terrain
+    `blastTrees`, D04 dirt marks; landings: dust ring + thud + D01 crush, drop > 20 m → F02 medium ring (reach 85 ×
+    R/50, dv 15) + D04 crater + bigMoment + map ring (+ slow-mo hold when close). STRIKE banner from
+    `damage.destroyed` (source chaos.boulder, building/structure/wonder) → own DOM div. Dust = fx particleKit puffs.
+    `sound.ts` own WebAudio (rumble loop, thud, crunch). `cam.ts` CameraOverride chase cam (`watch boulder`).
+  - index.ts: spawnables `chaos.boulder` (crosshair/map/command = there, menu = nearest peak; U while one waits ≤ 60 s
+    = release), `chaos.boulderPeak`; god Chaos → Giant boulder; command `boulder …` (NO alias `boulders`: relief's
+    rockfall owns it), `watch boulder` = one flag-guarded exec wrap (`__y03`), target provider `boulder` (moving, track),
+    state, Codex Y03, phone r6 ▶ RELEASE (visible 20 s). Endpoint `public/endpoint/features/Y03.md`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -870,6 +889,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- Y03 left (untested in a browser: user rule): tune heave push / dust sizes / shake by eye; riding on top relies on
+  the kinematic contact only (no carry of the walker / hero, no log-roller counter-spin); no U02 map polyline API, so
+  the dashed preview is world-only (+ a 🪨 live mark); `cars` in `boulder status` counts traffic blast hits (repeats);
+  boulder splitting / avalanches (E05) out of scope; far from the player each step costs 10 analytic height samples.
 - S12 left (untested in a browser: user rule): tune plume / cloud sizes, debris speeds and the torch skid by eye; the
   tower sections are axis-aligned (D03 column frames) while arms follow the site yaw; the countdown board has no live
   screen; T1 may want to fold `CommandTarget.track` into a formal `registerMovingTarget` (ships, sky traffic).
