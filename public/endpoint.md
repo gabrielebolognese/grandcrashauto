@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 653 · 2026-12-17
+Endpoint version: 654 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8653,6 +8653,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v654 · 2026-12-17:** Ran the 10-minute endurance flight memory check (jumbo from the city out to 121 km): no leaked event handlers or DOM nodes, but the heap still grows as you travel. The lanes that own the growing data were asked to fix it.
 
 - **v653 · 2026-12-17:** Pastel Sugarlands gets geyser fields: 1 soda lake in 5 is a Fizz Lake that spouts foam constantly and erupts on its own every minute, plus giant twisted licorice arches to fly through. Try: soda go fizz air (or Teleport → Places → Fizz Lake).
 

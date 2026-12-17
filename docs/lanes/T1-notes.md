@@ -512,6 +512,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   task: follow-up tasks Z08-c (explode re-run), Z08-d (spawn --leaky, must FAIL naming test.leaky), Z08-e (flight
   10 min, contact sheet). If explode's heap still grows, read `retained.top` and ask the owner lane.
   Lanes have NOT added `leakWatch.track()` to their big objects yet (asked T5 / T6 / T7).
+- Z08-e (2026-12-17, main 70d6b5c, GPU, medium): `leak.mjs --mode flight --minutes 10` = FAIL: heap 415.8 -> 481.8 MB,
+  slope 5 MB/min (limit 0.5); handlers / DOM / registry flat, survivors 0, pace 91 %, 1 refly (crashed into a tower at
+  77 km: new jumbo = cockpit.ts 2.3 MB retained, expected). Contact sheet works (.smoke/leak/flight-sheet.png, 6 frames
+  0 -> 121 km). Growth = travel-bound APPEND-ONLY structures: gasmains GasNet add + pipeline (T6, 9.5 MB) and the
+  highway nav graph addToGraph / register (T5, 6.6 MB; routes unregister, graph edges never do), smaller towns /
+  farms / country / traffic Lanes (T5, ~0.8-1 MB each). Asked T5 + T6 (gasmains walks g.edges by index: graph
+  compaction must reset it). geo +94 / scene +101 cmd:fly + 78 graveyard:breakup = the crashed jumbo (by design).
+  Follow-up Z08-f: re-run the flight once T5 / T6 land their windows.
 - Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
   menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
   .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).
