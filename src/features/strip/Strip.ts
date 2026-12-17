@@ -11,7 +11,7 @@ import { GL, SG, stripMaterial } from './geo';
 import { BLVD, CROSS, GRADE, LAKE, ROUND, SIGNS, TOWERS, type SignDef, type TowerDef } from './layout';
 import { frameOf, type StripFrame } from './gen';
 import { podium, towerBands, type BandOut } from './towers';
-import { signFrame, signTubes, tubeGeometry, tubeLocal, tubeMaterial, type Tube } from './signs';
+import { WELCOME_LEG, signFrame, signTubes, tubeGeometry, tubeLocal, tubeMaterial, type Tube } from './signs';
 import { buildFar, type FarLod } from './far';
 import { STRIP } from './config';
 import type { SlotMachine } from './slot';
@@ -54,6 +54,9 @@ export interface TowerRt {
   /** LOCAL rest centre of each band (for D03 + colliders) */
   cols: number[][];
   h: StructureHandle | null;
+  /** Own fall logic (the Dice Stack: real dice bodies, no D03): down? / bring it down now. */
+  isDown?: () => boolean;
+  collapse?: () => void;
 }
 
 export interface SignRt {
@@ -494,6 +497,7 @@ export class Strip {
   // ─────────────────────────────── towers (D03) ───────────────────────────────
   private registerTower(t: TowerRt): void {
     const ctx = this.ctx;
+    if (t.def.kind === 'dice') return; // dice.ts: five real dice bodies
     const segs: SegmentDef[] = [];
     const links: LinkDef[] = [];
     const root = this.root;
@@ -508,7 +512,7 @@ export class Strip {
         const cc = ctx.physics.world.createCollider(
           RAPIER.ColliderDesc.cuboid(Math.max(0.5, band.hx), Math.max(0.5, band.hy), Math.max(0.5, band.hz)).setTranslation(c.x, c.y, c.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.8),
         );
-        ctx.physics.tag(cc, { kind: 'building', material: t.def.kind === 'dice' ? 'plastic' : 'glass' });
+        ctx.physics.tag(cc, { kind: 'building', material: 'glass' });
         col = cc.handle;
         this.statics.push(col);
       } catch (err) {
@@ -516,8 +520,8 @@ export class Strip {
       }
       const id = t.ids[k];
       segs.push({
-        center: c, half: new THREE.Vector3(band.hx, band.hy, band.hz), quat: q, mass: band.mass, hp: k === 0 && t.def.kind !== 'dice' ? STRIP.bandHp * 1.5 : STRIP.bandHp,
-        material: t.def.kind === 'dice' ? 'concrete' : 'glass',
+        center: c, half: new THREE.Vector3(band.hx, band.hy, band.hz), quat: q, mass: band.mass, hp: k === 0 ? STRIP.bandHp * 1.5 : STRIP.bandHp,
+        material: 'glass',
         write: (_i: number, m: THREE.Matrix4 | null) => this.writeBand(id, m),
         colliders: col >= 0 ? [col] : undefined,
       });
@@ -574,6 +578,7 @@ export class Strip {
 
   /** Is tower i standing (no band down)? */
   standing(t: TowerRt): boolean {
+    if (t.isDown) return !t.isDown();
     return !t.h || !t.h.broken;
   }
 
@@ -612,7 +617,8 @@ export class Strip {
     const d = s.def;
     const H = d.h + 2 * d.ph;
     // pylon + panel colliders (strip frame, standing pose)
-    s.col.push(this.boxCollider(d.x, this.dy(d.z) + d.h / 2, d.z, d.shape === 'welcome' ? d.w * 0.6 : 1.8, d.h / 2, 0.6, 0, 0, 'staticProp', 'metal'));
+    if (d.shape === 'welcome') for (const sx of [-1, 1]) s.col.push(this.boxCollider(d.x + sx * WELCOME_LEG, this.dy(d.z) + d.h / 2, d.z, 1.2, d.h / 2, 1.2, 0, 0, 'staticProp', 'metal'));
+    else s.col.push(this.boxCollider(d.x, this.dy(d.z) + d.h / 2, d.z, 1.8, d.h / 2, 0.6, 0, 0, 'staticProp', 'metal'));
     s.col.push(this.boxCollider(d.x, this.dy(d.z) + d.h + d.ph, d.z, d.w, d.ph, 0.45, 0, 0, 'staticProp', 'metal'));
     if (!ctx.damage) return;
     try {
@@ -684,8 +690,29 @@ export class Strip {
     }
   }
 
+  /** A fast car clipping a pylon knocks the sign over (D01 impact damage alone may not reach its hp). */
+  private clipSigns(): void {
+    const ctx = this.ctx;
+    if (ctx.game.mode !== 'car' || !ctx.vehicle.active) return;
+    const st = ctx.vehicle.state;
+    if (Math.abs(st.speed) < 13) return;
+    this.toStrip(st.position, _v);
+    for (const s of this.signs) {
+      if (s.state !== 0) continue;
+      const d = s.def;
+      const dz = Math.abs(_v.z - d.z);
+      if (dz > 3) continue;
+      const hit = d.shape === 'welcome' ? Math.abs(Math.abs(_v.x - d.x) - WELCOME_LEG) < 2.6 : Math.abs(_v.x - d.x) < 3.4;
+      if (!hit || _v.y > this.dy(d.z) + d.h) continue;
+      this.toppleSign(s, null, st.position);
+      if (s.dmg && !s.dmg.dead) s.dmg.kill(); // dead: D01 restore puts it back
+      ctx.cameraRig.shake(0.5, 0.5);
+    }
+  }
+
   private updateSigns(dt: number): void {
     const ctx = this.ctx;
+    this.clipSigns();
     for (const s of this.signs) {
       if (s.state === 0) continue;
       // tube short-out wave: 25 tubes / s spreading from the impact

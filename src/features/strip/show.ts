@@ -226,7 +226,7 @@ export class Show implements StripPart {
     }
     if (!t) return 'error: every tower is already down (strip reset)';
     if (!s.standing(t)) return `error: ${t.def.name} is already down (strip reset)`;
-    if (!t.h) return 'error: the collapse system is off (?no=collapse)';
+    if (!t.h && !t.collapse) return 'error: the collapse system is off (?no=collapse)';
     this.target = t;
     this.phase = 'countdown';
     this.t = 0;
@@ -289,13 +289,15 @@ export class Show implements StripPart {
         this.charges++;
       }
       if (this.charges >= 12 && this.t >= 12 * 0.12 + 0.1) {
-        for (let b = 0; b < Math.min(3, t.bands.length); b++) {
-          try {
-            t.h?.breakSegment(b);
-          } catch (err) {
-            reportError('[strip] implosion break failed', err);
+        if (t.collapse) t.collapse();
+        else
+          for (let b = 0; b < Math.min(3, t.bands.length); b++) {
+            try {
+              t.h?.breakSegment(b);
+            } catch (err) {
+              reportError('[strip] implosion break failed', err);
+            }
           }
-        }
         ctx.game.slowMo(STRIP.slowmo, 2.5);
         ctx.cameraRig.shake(0.9, 2.2);
         this.phase = 'falling';

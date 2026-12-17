@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1044 · 2026-12-17
+Endpoint version: 1045 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9591,6 +9591,10 @@ after a jackpot), a pink glow dome on the horizon at night, the lit silhouette o
   giant equalizer pumping on a 120 bpm beat), **the Comet** (a slanted glass tower with a light tail), **the Liner**
   (a cruise ship on a 140 m tower) and **the One-Armed Giant** (a slot-machine tower). Podiums with glass fronts,
   chasing-bulb marquees and porte-cochères line the sidewalks; palms on the median, neon kerbs, crosswalks.
+- **The Dice Stack** is five real 4,000 t dice (Rapier bodies): ram the bottom die above 70 km/h, hit one hard
+  (> 1,500 hp: a missile, a plane) or implode it, and that die and everything above it topple and bounce down the
+  boulevard on their corners, crushing traffic. The welcome sign stands on two legs on the sidewalks (an arch over
+  the lanes); any sign falls when a fast car (> 47 km/h) clips its pylon.
 - **Neon signs** (12 + the welcome sign, 30–50 m on lattice pylons, D01 hp 600): cocktail glass, winking star,
   pointing hand, horseshoe, fan of cards, rocket, lightning heart, crown, dice, spade, crescent moon, cactus. Hit a
   pylon (car, weapon, plane): the sign keels over ACROSS the six lanes in ~2.5 s, its tubes short out one by one in
@@ -13698,6 +13702,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1045 · 2026-12-17:** The Jackpot Strip's Dice Stack is now five real 4,000 t dice: ram the bottom one above 70 km/h (or strip implode dice) and they bounce down the boulevard on their corners, crushing traffic. Fast cars now knock neon signs over by clipping their pylons.
 
 - **v1044 · 2026-12-17:** Every big volcano now has a geothermal plant: steaming 60 m cooling towers, a turbine hall and 2 km of steam pipe that bursts in a racing steam chain when hit. Try Tab → World → Volcanic → Geothermal plant (or `geothermal go`), then `geothermal burst` or shoot the pipe.
 

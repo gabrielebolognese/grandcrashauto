@@ -150,15 +150,18 @@ export function signTubes(d: SignDef, maxSeg = 4): Tube[] {
   return out;
 }
 
+/** The welcome sign's legs stand on the sidewalks (strip-frame |x|), clear of the lanes. */
+export const WELCOME_LEG = 19;
+
 /** Sign frame geometry (pylon, backing panel, bulb border), sign frame. */
 export function signFrame(d: SignDef): THREE.BufferGeometry {
   const g = new SG();
   const W = d.w, PH = d.ph, top = d.h + 2 * PH;
   if (d.shape === 'welcome') {
-    // two splayed legs over the median + the big panel
+    // two legs on the sidewalks (an arch over all six lanes) + the big panel
     for (const sx of [-1, 1]) {
-      g.strut(sx * (W * 0.55), 0, 0, sx * (W * 0.45), d.h, 0, 1.6, 0xd9dee4, GL.chrome);
-      g.box(sx * W * 0.55, 0.6, 0, 1.8, 0.6, 1.8, 0x9aa1ab);
+      g.strut(sx * WELCOME_LEG, 0, 0, sx * (W * 0.8), d.h, 0, 1.6, 0xd9dee4, GL.chrome);
+      g.box(sx * WELCOME_LEG, 0.6, 0, 1.8, 0.6, 1.8, 0x9aa1ab);
     }
   } else {
     // lattice pylon: two posts + cross bracing
