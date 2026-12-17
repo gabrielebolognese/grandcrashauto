@@ -18,6 +18,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { STRIP, saltLevelAt, stripsNear, type Strip } from '../../terrain/gen/saltflats';
 import '../../terrain/api';
 import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
+import { MIRROR_UNIFORMS } from '../../terrain/material';
 import { CFG } from './config';
 import { SpeedStrip, clock, distToStrip, gateU, headingOf } from './strip';
 import { MirrorReflection } from './reflect';
@@ -161,6 +162,8 @@ export class SaltFlats implements FeatureSystem {
   uiUpdate(): void {
     const st = this.ctx.game.state;
     if (st !== 'driving' && st !== 'title') this.strip?.hideHud();
+    // paused / garage: the world (and this module's update) stops but a free camera may still move: sky only
+    if (st !== 'driving' && st !== 'title' && st !== 'menu') MIRROR_UNIFORMS.uReflectOn.value = 0;
     this.joust?.uiUpdate();
   }
 

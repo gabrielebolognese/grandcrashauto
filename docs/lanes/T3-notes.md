@@ -857,6 +857,46 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     is T6's alias), `station [go|info|overload|blast]`; places arctic.sea / thinice / station / icecap; targets sea
     ice / frozen sea / ice cap / station / radar; God → World → Arctic (6); Codex B08; fragment B08.md.
 
+- **B11 Mirror salt flats** (2026-12-17, v1075–v1111): def `defs/b11-saltflats.ts` + pure `gen/saltflats.ts` + live
+  `src/features/biome-saltflats/` (feature `saltflats`, slot fx; `ctx.features.saltflats`).
+  - H0 per W02 site: `SaltHook` installed by field.ts at import (sites of the salt biome in its ring + the ring inside,
+    5×5 windows; forced worlds = every lattice-2 site, level FORCED_LEVEL 8); memo per 16 km cell; level = continentalness
+    at the site centre (6–56 m), ramp over 7 km around the bisector of two touching salt sites. The def UNDOES
+    rawHeight's coast lift exactly: `beachLift` + `cliffBoostBase` now live in saltflats.ts and height.ts calls them
+    (same arithmetic, byte-identical). Border hills only where the def's weight < 0.9 (`g.w`), ponds at w 0.88–0.99.
+  - Mirror = terrain style 1 (material.ts `MIRROR_FNS` / `MIRROR_BRANCH`, key terrain-ground-v7): analytic sky for the
+    rippled reflected ray (SKY_UNIFORMS bound by object; stars from the flat ray), planar RT on top (premultiplied),
+    Fresnel 0.35→0.95, vertex colour tints the film, 25 % dry hex crust (none in rain: uWetness), craters
+    `MIRROR_UNIFORMS.uSaltHoles[8]` (ABSOLUTE). The reflection is EMISSIVE, material rough (no double env reflection).
+    `addTerrainFar(shader)` (material.ts) = terrain haze + W04 far squash for any feature mesh drawn to the horizon.
+  - reflect.ts: 2nd render of the scene from the mirrored camera (oblique near plane) into a HalfFloat RT (½ res high,
+    ¼ medium), ONLY when the main pass goes through the post chain (`engine.sceneTarget`: same programs, no compile),
+    weight > 0.3, camera above the plane. Layer 9 = what's reflected: allow-listed owners (CFG.reflect.owners*), 'env.clouds',
+    'terrain.giant*' meshes and EVERY light (lights are layer-filtered in three: a missing light = new light hash =
+    program recompiles). Only the reflected top-level subtrees get updateMatrixWorld (scene.matrixWorldAutoUpdate off
+    during the pass), shadow autoUpdate off, background null. Its draw calls are NOT in renderer.info (Engine resets
+    before the main pass): `gca.json().features.saltflats.reflection.calls`. Spec's medium "twins" not built (the RT
+    with a short owner list does the job, incl. the cumulus).
+  - strip.ts SpeedStrip: Strip pose pure (`stripOfSite`: 6 hashed bearings × centre nudges, first whose ends + quarters
+    have salt weight ≥ 0.97), 28 km (20 timed + 2×4 runoff), road = 2-vertex rows every 100 m (sampleTerrain, sliced in
+    ctx.tasks owner 'saltflats.strip'), procedural lines from `aRoad`, polygon offset; gantries 1 instanced draw, split-
+    flap digits 1 instanced draw (glyph atlas, aGlyph per instance, flip = y-scale), gates topple (impact on their
+    colliders tagged `data.saltGate`, or damage.hit), fixed colliders within 600 m (standing / fallen sets). HUD div
+    (fade-cine). Command `speedstrip` (alias saltstrip) — `strip` is T5's Jackpot Strip (the duplicate was a boot
+    error; T1 renamed it too in HEALTH-1065-b).
+  - joust.ts: far = the fleet's own batches (semi + tanker trailer / schoolbus) moved by hand + 2 far-squashed headlight
+    flare points; hand-off to `trucks.spawnAi('tanker', …, snap false)` (holdHeading) / `fleet.spawn('schoolbus', cruise)`
+    within 360 m once a ground raycast hits; jumbo = `skyTraffic.adopt` + `control()` (level at +4.6 m, 80 m/s). Slow-mo
+    0.3 for 1.5 s real at < 70 m closing > 45 m/s; contact < 14 m → the tanker trailer `explode()` (V03 death).
+  - shatter.ts (damage.hit ≥ 10 m on salt weight > 0.5 → ≤ 24 CPU-ballistic hex plates of a 120 pool, 1 draw, dust ring,
+    crater uniform), mirage.ts (superior mirage billboard 15 km ahead, anchored; fades by 3 km; 1/5 hash → lone 180 m
+    tower with a fixed collider < 600 m, topples on a ≥ 12 m blast), stripnav.ts (nav edge per strip within 40 km,
+    keeps the spurs within 4.5 km routed), `gen/saltflatSpurs.ts` (spur gates `g:speed.<id>.a|b`, cls country) imported
+    by src/highway/net/net.ts (T3 hook).
+  - Commands saltflats [crack r], speedstrip [go|info|fell km], joust [tanker|bus|jumbo] [km]|stop|info, mirage
+    [on|tower|off]; place saltflats.strip (lazyPlaces); target speedstrip; God → World → Salt flats (6); Codex B11;
+    state features.saltflats; event saltflats.gate. Fragment B11.md.
+
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
@@ -937,6 +977,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 - B08: the ocean shader's ice needs the arctic module (SEA_ICE.live): `?no=arctic` = water, never ice without
   physics. Teleport arrival heights over the sea come from `SEA_ICE.groundAt` (coreCommands hook), not the seabed.
+- B11: a second scene render (reflect.ts) must see EXACTLY the main pass's lights (tag them all) and render into a
+  target like the main pass (post chain) or every material compiles a new program. A mesh drawn beyond 0.6·far needs
+  `addTerrainFar` / FAR_SQUASH (camera far is 1500 m). Anything that must show ON the mirror below the horizon line
+  can't be geometry under the plane (depth-occluded by the flat ground): reflect it through the RT instead.
 
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
@@ -975,6 +1019,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- **B11 follow-ups:** `scripts/scenarios/b11.mjs` not written (user rule); the B11 tyre "salt crunch" one-shot and
+  'stillWind' / 'mirror-calm' ambience are data for F11 / F14; R04 traffic doesn't drive the strip (it's a nav edge, not
+  a Highways route); signal towers / salt cathedral = W05 radioMast / crystalSpire (no own models); the strip is drawn
+  only for the nearest site (one at a time); joust stand-in is hidden beyond the camera far (only its flares read
+  there); low quality has no object reflections (analytic sky only).
 - B04 follow-ups: resort chalets / hotels have no D02 interiors (D03 boxes only); no access road to the ski jump gate
   (`skijump` places you there; R01 spurs could lead to the resort); the cable car has no ride mode (no camera in a cabin);
   `scripts/scenarios/b04.mjs` not written (user rule: no scenario scripts); S08 picks its own dams (no B04-specific

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1112 · 2026-12-17
+Endpoint version: 1113 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14476,6 +14476,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1113 · 2026-12-17:** B11: while paused the salt-flats mirror shows the sky only (no stale reflections under a moving photo camera). Try: biome go saltflats, then pause and look around.
 
 - **v1112 · 2026-12-17:** Z12: the title screen now plays a scripted crash on a loop (a doomed airliner, a bomber run, a jumbo formation) until you tap, then the world is repaired; physics and 3D engine ship as separate cached files for a faster start. Settings → Gameplay → Attract mode.
 
