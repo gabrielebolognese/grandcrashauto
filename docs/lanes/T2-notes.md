@@ -1302,6 +1302,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (widths / hungry / sky / heal / all). Bookmarks + G06 layouts: `void load [hungry] ax:az:bx:bz:r …` per open void
   (`bookmarkLines()`), layout part registered via `editor/Library.registerLayoutPart`.
 
+- **T2-N21 Sky lens** (feature `src/features/god-lens/`, name 'lens', ids ['T2-N21'], slot postVehicle order 16,
+  `ctx.features.lens: LensApi`; config `LC` = CONFIG.features.lens). `Lens.ts` (system): phases off → in (2 s glide from
+  L × 3.5 km) → up → out / shattered; L = `GLOBAL_UNIFORMS.uSunDir` (night: `env.clock.moonDir` duck-typed, cold);
+  lens centre = focus + L × min(3.2 km, 1200 / L.y); focus LOCAL follows the crosshair (lag 0.25 s, ≤ 120 m/s) ALWAYS
+  while up (bokeh spot to line up) unless a job / `burn at`; jobs: hold (map "Burn here") and line = [x, z, pen]
+  triples (pen-up travel 4×, the focus IS the pen: no lag; moving pens get rate ≥ 5·speed/w so one pass marks).
+  Kinematic body + cylinder collider (G.WORLD member: bullets / planes hit it; my aim / beam rays skip its handle) +
+  D01 'glass' destructible (hp Infinity, own HP 3000, onHit → craze / shatter ≥ 800; skips source 'lens*'). 20 Hz
+  `burnTick`: per beam a ray from 30 m under the lens to the ground focus (BEAM_HIT groups): first hit > 2.5 m above
+  the ground = structure (D01 'beam' capsule along the beam, Needle length 32 m). Planes: sky traffic + your plane
+  within the cone burn (`skyTraffic.damage` / `breakup.damagePart`, worst near the focus), within 16 m of the disc =
+  markHit + shatter. Shatter: `Panes.start` + ring + flash + `bigMoment` 2.0 + `holdTimeScale('lens', 0.3)` 1.5 real s.
+  `Heat.ts`: dense arrays + Map key (ABSOLUTE 4 m cells, swap-remove < 0.05, decay 3 %/s, ≤ maxCells), per-surface
+  thresholds via `world.surfaceAt` (cached per cell), prism colour rules, cold rime, cars via `damage.query(['vehicle',
+  'trailer'])` → 32-slot HotCar ring → smoke / `fire.ignite` + fuelFire / cook-off = `damage.apply` explosion with
+  `target: h` (fleet explodes itself), chain ≥ 3 in 8 s → `director.cut`. People: `npcs.hear` + small D01 'fire'.
+  `Marks.ts`: ONE InstancedMesh ring buffer (plain scene child: core shifts it), aMk kind / birth / heat / seed → the
+  shader cools glows (no CPU per frame). `Shatter.ts` `Panes`: the lens IS 60 (phones 24) annular-sector instances of
+  one InstancedMesh (aP0/aP1 polar params, biconvex profile in the VS); intact = rest matrices under the lens pose;
+  shattered = own ballistic + drag + flutter sim (NOT Rapier bodies: 1.2 km falls tunnel heightfields), staggered
+  ground / roof ray checks, landing = shards + dust + D01 impact + glass mark. `Looks.ts` 4 draws (panes, beams =
+  InstancedBufferGeometry of cone + core billboard + ground disc, 20 slots: 0–6 beams, 7–18 pane caustics, 19 ring;
+  motes Points; marks). `Writing.ts` stroke font → `lens write <TEXT>` (burn-in; text parsed from `raw`). `Sound.ts`.
+  Input: NumpadDivide action `lens.use` (tap = summon / dismiss, Ctrl = mode, hold 0.3 s = burn), raw left mouse on the
+  canvas while up (weapons fire too: accepted), wheel capture while burning (Shift intensity, Alt prism radius), pad
+  POWER when `god.power === 'lens'` (raw D-pad), touch fire slot 🔍 (22) + chip (tap width, long-press prism). God items
+  World → Sky lens, Codex, map actions `lens.here` / `lens.place` / `lens.line`, command `lens` (alias skylens), agent
+  state. Fragment `public/endpoint/features/T2-N21.md`. Not smoke-run (build-don't-test).
+  Not done (follow-ups): heat-shimmer screen pass (no `env.setHeatHaze` yet), sand glass W06 dish (the 96-mod pool is
+  shared, no single remove), Moon Prism grip × 0.5 / frozen fountains (no surfaceAt override hook), lens flare on the
+  reveal shot, meteors passing through the lens don't shatter it unless they blast within 200 m.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

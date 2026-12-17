@@ -61,6 +61,7 @@ registerGodItem({ id: 'lens.wide', tab: 'world', section: SEC, label: 'Wide burn
 registerGodItem({ id: 'lens.warm', tab: 'world', section: SEC, label: 'Warm (80 m: a whole park smoulders)', icon: '🌅', feature: NAME, kind: 'button', onPress: () => soon(() => sys?.setWidth(LC.widths[3])), command: 'lens width warm' });
 registerGodItem({ id: 'lens.prism', tab: 'world', section: SEC, label: 'Prism (7 coloured beams)', icon: '🌈', feature: NAME, kind: 'toggle', get: () => sys?.mode === 'prism', set: (v) => sys && sys.toast(sys.setMode(v ? 'prism' : 'lens')), command: 'lens prism on' });
 registerGodItem({ id: 'lens.burnAhead', tab: 'world', section: SEC, label: 'Burn 150 m ahead (10 s)', icon: '🔥', feature: NAME, kind: 'button', onPress: () => soon(() => (sys ? burnAhead(sys, 150, 10) : undefined)), command: 'lens burn on ahead 150' });
+registerGodItem({ id: 'lens.write', tab: 'world', section: SEC, label: 'Write GOD WAS HERE in fire', icon: '✍', feature: NAME, kind: 'button', onPress: () => soon(() => sys?.write('GOD WAS HERE', null, LC.writeSize)), command: 'lens write GOD WAS HERE size 60' });
 registerGodItem({ id: 'lens.shatter', tab: 'world', section: SEC, label: 'Shatter the lens', icon: '💥', feature: NAME, kind: 'button', onPress: () => soon(() => sys?.shatter()), command: 'lens shatter' });
 registerGodItem({
   id: 'lens.intensity', tab: 'world', section: SEC, label: 'Intensity', icon: '☀', feature: NAME, kind: 'slider', min: 0.25, max: 2, step: 0.25,
@@ -136,6 +137,7 @@ const DOC =
   'lens burn [on|off] [at <ax> <az> | ahead N] (no point = follow the crosshair) · lens width needle|torch|burn|warm|<m> · ' +
   'lens intensity <0.25..2> · lens line <ax> <az> <bx> <bz> … (the focus walks it at 40 m/s) · lens ring [r] [<place> | at <ax> <az>] · ' +
   'lens hold [ahead N | at <ax> <az>] (burn one spot 6 s) · lens prism [on|off] · lens hit <points> (craze it; ≥ 800 shatters) · ' +
+  'lens write <TEXT> [size N] [at <ax> <az>] (the focus writes it in fire, letters N m tall, reading across your view) · ' +
   'lens shatter · lens dismiss · lens status';
 
 function burnAhead(s: LensSystem, d: number, seconds: number): string {
@@ -218,6 +220,27 @@ registerAgentCommand(
           return s.holdAt(q.x + ctx.origin.offset.x, q.z + ctx.origin.offset.z);
         }
         return s.holdAt(p.ax, p.az);
+      }
+      case 'write':
+      case 'text': {
+        // the text comes from `raw` (the command language lowercases words); trailing `size N` / `at X Z` options
+        const m = /\b(?:write|text)\s+(.*)$/i.exec(_raw);
+        let txt = m ? m[1] : a.slice(1).join(' ');
+        let size = LC.writeSize;
+        let at: { ax: number; az: number } | null = null;
+        const sm = /\s+size\s+(\d+(?:\.\d+)?)/i.exec(txt);
+        if (sm) {
+          size = Math.max(10, Math.min(400, Number(sm[1])));
+          txt = txt.replace(sm[0], '');
+        }
+        const am = /\s+at\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/i.exec(txt);
+        if (am) {
+          at = { ax: Number(am[1]), az: Number(am[2]) };
+          txt = txt.replace(am[0], '');
+        }
+        const qm = /^\s*["'](.*)["']\s*$/.exec(txt);
+        if (qm) txt = qm[1];
+        return s.write(txt, at, size);
       }
       case 'line': {
         const pts: { ax: number; az: number }[] = [];

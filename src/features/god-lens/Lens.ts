@@ -15,6 +15,7 @@ import { BEAM_SLOTS, beamGeometry, beamMaterial, CAUSTIC0, LU, MK, moteGeometry,
 import { Marks } from './Marks';
 import { Panes } from './Shatter';
 import { LensSound } from './Sound';
+import { layoutText } from './Writing';
 
 export const LENS_ACTION = 'lens.use';
 export type LensMode = 'lens' | 'prism';
@@ -84,9 +85,14 @@ type Phase = 'off' | 'in' | 'up' | 'out' | 'shattered';
 interface Job {
   kind: 'hold' | 'line';
   t: number;
-  pts: number[]; // ABSOLUTE x, z pairs
+  /** hold: [ax, az]; line: ABSOLUTE [x, z, pen] triples (pen 1 = the segment INTO this point burns, 0 = pen up). */
+  pts: number[];
   i: number;
   s: number;
+  /** Burn speed (m/s); pen-up travel runs at 4×. */
+  speed: number;
+  pen: boolean;
+  started: boolean;
 }
 
 /** The summon reveal: from near the player, looking up at the lens against the sun. */
@@ -427,11 +433,44 @@ export class LensSystem implements FeatureSystem, LensApi {
       if (r.startsWith('error')) return r;
     }
     const pts: number[] = [];
-    for (const p of points) pts.push(p.ax, p.az);
-    this.job = { kind: 'line', t: 0, pts, i: 0, s: 0 };
+    points.forEach((p, i) => pts.push(p.ax, p.az, i === 0 ? 0 : 1));
+    this.job = { kind: 'line', t: 0, pts, i: 0, s: 0, speed: LC.lineSpeed, pen: false, started: false };
     let len = 0;
-    for (let i = 2; i < pts.length; i += 2) len += Math.sqrt((pts[i] - pts[i - 2]) ** 2 + (pts[i + 1] - pts[i - 1]) ** 2);
+    for (let i = 3; i < pts.length; i += 3) len += Math.sqrt((pts[i] - pts[i - 3]) ** 2 + (pts[i + 1] - pts[i - 2]) ** 2);
     return `🔥 burning a ${Math.round(len)} m line at ${LC.lineSpeed} m/s`;
+  }
+
+  /** Burn-in: the focus WRITES text in fire, centred on an ABSOLUTE point, letters `h` m tall, reading along your view. */
+  write(text: string, at: { ax: number; az: number } | null, h: number): string {
+    const t = text.trim();
+    if (!t) return 'error: lens write <text> [size N] [at <ax> <az>]';
+    const o = this.ctx.origin.offset;
+    let cx: number;
+    let cz: number;
+    if (at) {
+      cx = at.ax;
+      cz = at.az;
+    } else {
+      const p = this.aheadLocal(Math.max(160, h * 3), _a);
+      cx = p.x + o.x;
+      cz = p.z + o.z;
+    }
+    // reading direction: the camera's right on the ground, "up" = away from you
+    this.ctx.engine.camera.getWorldDirection(_d);
+    _d.y = 0;
+    if (_d.lengthSq() < 1e-6) _d.set(0, 0, 1);
+    _d.normalize();
+    const rx = -_d.z;
+    const rz = _d.x;
+    const lay = layoutText(t, cx, cz, h, rx, rz, _d.x, _d.z);
+    if (lay.pts.length < 6) return 'error: nothing to write (A–Z, 0–9, ! - . ? + * < > / #)';
+    if (!this.up) {
+      const r = this.summon({ ax: lay.pts[0], az: lay.pts[1] });
+      if (r.startsWith('error')) return r;
+    }
+    if (this.widthV > 12) this.setWidth(LC.widths[1]);
+    this.job = { kind: 'line', t: 0, pts: lay.pts, i: 0, s: 0, speed: LC.writeSpeed, pen: false, started: false };
+    return `🔥 writing "${t.toUpperCase().slice(0, 24)}" in fire: ${lay.chars} letters, ${Math.round(h)} m tall, ${Math.round(lay.burn)} m of burn (~${Math.round(lay.burn / LC.writeSpeed)} s)`;
   }
 
   outline(ax: number, az: number, r: number): string {
@@ -450,7 +489,7 @@ export class LensSystem implements FeatureSystem, LensApi {
       const r = this.summon({ ax, az });
       if (r.startsWith('error')) return r;
     }
-    this.job = { kind: 'hold', t: seconds, pts: [ax, az], i: 0, s: 0 };
+    this.job = { kind: 'hold', t: seconds, pts: [ax, az], i: 0, s: 0, speed: 0, pen: true, started: true };
     return `🔥 burning here for ${Math.round(seconds)} s`;
   }
 
@@ -883,7 +922,7 @@ export class LensSystem implements FeatureSystem, LensApi {
   }
 
   private burningNow(): boolean {
-    return this.keyBurn || this.padBurn || this.mouseL || this.touchDown || this.cmdBurn || !!this.job;
+    return this.keyBurn || this.padBurn || this.mouseL || this.touchDown || this.cmdBurn || (!!this.job && this.job.pen);
   }
 
   private runJob(dt: number): void {
@@ -896,19 +935,24 @@ export class LensSystem implements FeatureSystem, LensApi {
       if (j.t <= 0) this.job = null;
       return;
     }
-    // line walk: advance s along the polyline at lineSpeed once the focus is close to the start
+    // line walk: the focus glides to the start (pen up), then walks the segments (pen up ones at 4× speed)
     const p = j.pts;
-    if (j.i === 0 && j.s === 0) {
+    if (!j.started) {
+      j.pen = false;
       const d0 = Math.sqrt((this.focus.x + o.x - p[0]) ** 2 + (this.focus.z + o.z - p[1]) ** 2);
       this.target.set(p[0] - o.x, 0, p[1] - o.z);
       if (d0 > 8) return;
+      j.started = true;
     }
-    j.s += LC.lineSpeed * dt;
-    while (j.i < p.length / 2 - 1) {
-      const ax = p[j.i * 2];
-      const az = p[j.i * 2 + 1];
-      const bx = p[j.i * 2 + 2];
-      const bz = p[j.i * 2 + 3];
+    const np = p.length / 3;
+    const pen0 = j.i < np - 1 && p[j.i * 3 + 5] > 0.5;
+    j.s += (pen0 ? j.speed : j.speed * 4) * dt;
+    while (j.i < np - 1) {
+      const ax = p[j.i * 3];
+      const az = p[j.i * 3 + 1];
+      const bx = p[j.i * 3 + 3];
+      const bz = p[j.i * 3 + 4];
+      j.pen = p[j.i * 3 + 5] > 0.5;
       const len = Math.max(0.01, Math.sqrt((bx - ax) ** 2 + (bz - az) ** 2));
       if (j.s <= len) {
         const u = j.s / len;
@@ -936,6 +980,9 @@ export class LensSystem implements FeatureSystem, LensApi {
     const w = prism ? Math.min(this.widthV, 25) : this.widthV;
     const rate = LC.heatRate * Math.pow(2 / Math.max(1, w), LC.widthPow) * this.intensityV * dim * sunK * this.lightOn;
     this.power = this.burningV ? rate / LC.heatRate : 0;
+    // a moving pen (line / write jobs) must still leave a mark in one pass: ≥ 5 heat per cell crossed
+    const jb = this.job;
+    const penRate = jb && jb.kind === 'line' && jb.pen ? Math.max(rate, (5 * jb.speed) / Math.max(2, w)) : rate;
     for (let i = 0; i < 7; i++) {
       const s = this.spots[i];
       if (i >= n) {
@@ -953,7 +1000,7 @@ export class LensSystem implements FeatureSystem, LensApi {
       s.ax = fx + o.x;
       s.az = fz + o.z;
       s.r = Math.max(0.6, w * 0.5);
-      s.rate = rate;
+      s.rate = penRate;
       s.colour = prism ? i : -1;
       s.cold = this.cold;
       s.on = this.burningV;
@@ -1038,7 +1085,7 @@ export class LensSystem implements FeatureSystem, LensApi {
             this.shatterReq = true;
             this.shatterHasAt = true;
             this.shatterAt.copy(_d);
-            const v = b.linvel();
+            const v = b.linvel(_tt);
             this.shatterVel.set(v.x, v.y, v.z);
             return;
           }
@@ -1111,7 +1158,7 @@ export class LensSystem implements FeatureSystem, LensApi {
         A[j + 3] = R * 0.92;
       }
       // idle (not burning) = a wide harmless bokeh spot
-      const r = burn ? s.r : Math.max(s.r * 2.5, 18);
+      const r = burn || this.job ? s.r : Math.max(s.r * 2.5, 18);
       B[j] = s.hit.x;
       B[j + 1] = s.hit.y;
       B[j + 2] = s.hit.z;

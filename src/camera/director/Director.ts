@@ -315,10 +315,11 @@ export class Director implements DirectorApi {
   private lensFound = false;
   private ball: RAPIER.Ball | null = null;
   private ballR = 0;
+  private readonly lensV = { x: 0, y: 0, z: 0 };
   private readonly lensCb = (col: RAPIER.Collider): boolean => {
     const b = col.parent();
     if (!b || !b.isDynamic()) return true;
-    const v = b.linvel();
+    const v = b.linvel(this.lensV);
     const s = this.cfg.lensHitSpeed;
     if (v.x * v.x + v.y * v.y + v.z * v.z > s * s) {
       this.lensFound = true;

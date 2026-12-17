@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1197 · 2026-12-17
+Endpoint version: 1198 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10004,12 +10004,18 @@ Commands (alias `skylens`):
 - `lens hold [ahead N | at <ax> <az>]`: burn one spot for 6 s. `lens ring [r] [<place> | at <ax> <az>]`: trace a circle.
 - `lens line <ax> <az> <bx> <bz> …`: the focus walks the polyline at 40 m/s (a burnt line).
 - `lens width needle|torch|burn|warm|<m>` · `lens intensity 0.25..2` · `lens prism [on|off]`.
+- `lens write <TEXT> [size N] [at <ax> <az>]`: **burn-in**: the focus WRITES the text in fire on the ground (stroke
+  font A–Z 0–9 ! - . ? + * < > / #, ≤ 24 characters, letters N m tall (default 60), centred ahead of you or on the
+  point, reading across your current view: film it from the air). The pen burns at 60 m/s and lifts between strokes;
+  wide foci switch to the Torch. God menu: World → Sky lens → ✍ "Write GOD WAS HERE in fire".
 - `lens hit <points>` (craze it; ≥ 800 shatters) · `lens shatter` · `lens status`.
 - `gca.json().features.lens = { up, phase, mode, width, widthName, intensity, focus: { ax, az }, power, burning, cold,
   cells, marks, hp, craze, panes, cooked, sunDeg }`.
 
 Filmable scene: `time 12; teleport city; lens summon ahead 200; wait 2; lens width torch; lens burn on ahead 150;
 director on; wait 10; lens prism on; wait 8; lens shatter; wait 6`.
+Burn-in scene: `time 12; teleport city; lens write HELLO size 80; wait 22; fly jumbo agl 400 over city` (the
+letters stay on the ground as black glass with smoke: fly over them, then `lens shatter` from the air).
 
 ### T4-N01 · Supercell
 
@@ -15660,6 +15666,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1198 · 2026-12-17:** New: lens write <TEXT> makes the sky lens burn words onto the city in 60 m fire letters (god menu: World → Sky lens → ✍ Write GOD WAS HERE). Line burns now lift the pen between strokes and always leave a mark.
 
 - **v1197 · 2026-12-17:** Concrete pumping stations stand on the bayou banks, three big pipes gushing into the water ('pumpstation go'). Blow the hall and the pipes burst into 30 m water geysers; arc out the transformers ('pumpstation arc') and the swamp gas lights; the brick chimney topples.
 

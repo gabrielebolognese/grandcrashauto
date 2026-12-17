@@ -72,6 +72,9 @@ export const LC = defineFeatureConfig('lens', {
   planeBurn: 260,
   /** Line walk speed (m/s), map "Burn here" hold (s). */
   lineSpeed: 40,
+  /** `lens write` burn speed (m/s; pen-up travel 4×) and default letter height (m). */
+  writeSpeed: 60,
+  writeSize: 60,
   holdSeconds: 6,
   /** Summon → the reveal shot from below (real s; 0 = off). */
   revealShot: 2.6,
