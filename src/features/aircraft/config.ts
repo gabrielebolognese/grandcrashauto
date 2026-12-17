@@ -45,6 +45,8 @@ export const ACFG = defineFeatureConfig('aircraft', {
     cellHp: 100,
     /** D01 damage points of the falling frame per cell landing at 10 m/s (≤ × 2). */
     crushDp: 450,
+    /** Sky traffic: one slow pilotless Marigold per 20 km cell (seeded), shown 2–3.5 km from the camera, gone > 12 km. */
+    ambient: true,
   },
   /** P07 paraglider (mode 'paraglider'): trim / speed-bar / full-brake speeds, sink at trim (m/s), full one-side brake
    * turn rate (deg/s), line length (m). */

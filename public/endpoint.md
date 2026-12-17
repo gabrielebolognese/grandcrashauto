@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 717 · 2026-12-17
+Endpoint version: 718 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5536,7 +5536,9 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
   each cell ignites (≈ 6 s for the whole ship from the middle), and the Marigold **sags tail- or nose-first and falls**
   into whatever is below, **crushing it** cell by cell (D01 impact along the falling frame, dust, sparks). The first fire
   near you gets a slow-motion beat. In a **storm** (weather storm > 0.4) airships are lightning magnets: a bolt every
-  5–14 s into a gas cell. The camera trails it 150 m back (drag to look around). R = a fresh Marigold here.
+  5–14 s into a gas cell. The camera trails it 150 m back (drag to look around; `cam orbit` circles it). R = a fresh
+  Marigold here. **In the sky**: about one slow pilotless Marigold per 20 km (seeded) drifts into view 2–3.5 km away —
+  shoot it, ram it, or Become the airship next to it to take it over.
 
 - **Paraglider** (Become → Other → *Paraglider*, mode `paraglider`; on foot at a cliff edge — 20 m drop ahead — a
   🪂 PARAGLIDE button launches you off it): an 11 m arc canopy in coral / butter / aqua / cream cells on 7 m of lines,
@@ -9500,6 +9502,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v718 · 2026-12-17:** A slow pilotless Marigold airship now drifts through roughly every 20 km of sky (2–3.5 km from you): shoot it and watch it burn, or Become → Other → Marigold airship next to it to take it over.
 
 - **v717 · 2026-12-17:** New: a paraglider (Become → Other → Paraglider, or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake a side to turn, S both brakes, W speed bar, Space flare; it climbs in the same thermals as the glider and lands you on your feet. Try: paraglide agl 200
 

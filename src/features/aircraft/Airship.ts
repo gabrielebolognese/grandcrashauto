@@ -7,6 +7,8 @@ import { blankHandoff } from '../../game/control/carPlayable';
 import { libMaterial, sharedMaterial } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
 import { len2 } from '../../core/math';
+import { hash32 } from '../../core/rng';
+import { CONFIG } from '../../config';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import '../damage/types';
 import './types';
@@ -39,6 +41,7 @@ export interface AirshipCfg {
   leakS: number;
   cellHp: number;
   crushDp: number;
+  ambient: boolean;
 }
 
 const CELLS = SHIP.cells;
@@ -117,6 +120,8 @@ export class Ship {
   split = false;
   pilot: 'player' | 'none' = 'none';
   throttle = 0;
+  /** Ambient traffic: the throttle it keeps while nobody flies it (0 = drifts to a stop). */
+  cruise = 0;
   ballast = 0;
   heading = 0;
   agl = 100;
@@ -348,7 +353,7 @@ export class Ship {
       if (I.boost) this.throttle = Math.min(1, this.throttle + dt * 0.8);
     } else {
       this.ballast *= Math.exp(-dt);
-      this.throttle = Math.max(0, this.throttle - dt * 0.2);
+      this.throttle = this.cruise > 0 && !this.burning ? this.cruise : Math.max(0, this.throttle - dt * 0.2);
     }
     // altitude hold while nothing is asked (and nothing burns)
     const hold = !this.burning && Math.abs(this.ballast) < 0.15 ? Math.max(-0.03, Math.min(0.03, -v.y * 0.02)) : 0;
@@ -562,6 +567,7 @@ export class AirshipSystem {
   clock = 0;
   readonly stats = { spawned: 0, burns: 0, crashes: 0, burnAllS: -1, groundS: -1, bolts: 0 };
   private boltT = 6;
+  private ambientT = 20;
   private btns: HudButtonHandle[] = [];
   private playableObj: Playable | null = null;
   private focusV = new THREE.Vector3();
@@ -679,7 +685,42 @@ export class AirshipSystem {
     this.stats.bolts++;
   }
 
+  /** P04 mix: one slow Marigold per 20 km cell (ABSOLUTE, seeded), spawned 2–3.5 km out so it drifts into view. */
+  private ambient(dt: number): void {
+    this.ambientT -= dt;
+    if (this.ambientT > 0) return;
+    this.ambientT = 6;
+    const cam = this.ctx.engine.camera.position;
+    for (const s of this.ships.slice()) if (s !== this.player && s.cruise > 0 && !s.burning && s.root.position.distanceTo(cam) > 12000) this.remove(s);
+    if (!this.cfg.ambient || this.ctx.game.state !== 'driving' || this.ships.some((s) => s !== this.player && !s.dead)) return;
+    const o = this.ctx.origin.offset;
+    const ax = cam.x + o.x, az = cam.z + o.z;
+    const C = 20000;
+    const cx = Math.floor(ax / C), cz = Math.floor(az / C);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const h = hash32(CONFIG.game.seed, cx + i, cz + j, 0xa125);
+        if ((h & 255) > 200) continue; // ~ 4 cells in 5 have one
+        const px = (cx + i) * C + ((h >>> 8) & 1023) / 1023 * C;
+        const pz = (cz + j) * C + ((h >>> 18) & 1023) / 1023 * C;
+        // it cruises a seeded line through its point: put it where that line is 2–3.5 km from you
+        const yaw = ((h >>> 4) & 255) / 255 * Math.PI * 2;
+        const dx = Math.sin(yaw), dz = Math.cos(yaw);
+        const t = (ax - px) * dx + (az - pz) * dz; // along-track of you
+        const qx = px + dx * (t - 2600), qz = pz + dz * (t - 2600);
+        const d = len2(qx - ax, qz - az);
+        if (d < 2000 || d > 3600) continue;
+        _p.set(qx - o.x, 0, qz - o.z);
+        _p.y = this.groundUnder(_p) + 350 + ((h >>> 12) & 255);
+        const s = this.spawn(_p, yaw, _v.set(dx * 6, 0, dz * 6));
+        s.cruise = 0.3;
+        return;
+      }
+    }
+  }
+
   update(dt: number, alpha: number): void {
+    this.ambient(dt);
     this.magnet(dt);
     for (const s of this.ships) {
       s.update(dt, alpha);
@@ -774,6 +815,7 @@ export class AirshipSystem {
     for (const o of this.ships) if (!o.burning && !o.crashed && o.root.position.distanceTo(_p) < 300) s = o;
     if (!s) s = this.spawn(_p, yaw, _v.set(Math.sin(yaw) * Math.min(20, hs), 0, Math.cos(yaw) * Math.min(20, hs)));
     s.pilot = 'player';
+    s.cruise = 0;
     s.throttle = Math.max(s.throttle, hs > 5 ? 0.6 : 0.3);
     this.player = s;
     this.cam.snap();

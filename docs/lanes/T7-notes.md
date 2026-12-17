@@ -814,6 +814,50 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (turnS) then guidance. Event `missiles.sam`, toast + vibrate on a launch at you. `CONFIG.missiles.sam`. Command
   `sam [here [calm] | off]`, agent state `sam`, fragment `public/endpoint/features/S09-sam.md`. T5 wires Base.ts.
 
+- **P07 more aircraft** (feature `src/features/aircraft/`, slot postVehicle order 4 + helper `aircraftcam` postCamera
+  order −2 for the airship / paraglider cameras; `ctx.features.aircraft` = { cargoFlying, cargoCommand }).
+  - Plane types `ExtraPlaneTypeId` 'cargo' | 'seaplane' | 'flyingboat' | 'glider' (`EXTRA_PLANE_TYPES`,
+    `SPECIAL_PLANE_TYPES` = AI + extras, `isSpecialPlane` in plane/types.ts: never parked, recOf builds on demand). Every
+    `Record<PlaneTypeId,…>` got keys (Agent.ts, FlightHud, planePlayable, Carry.ts = marked T7 hooks; AirTraffic,
+    SkyFlights incl. SKY_TYPES / TYPE_IDX 8–11, SkyFlyover, partDamage, atlas). Packhorse = 4 % of the traffic MIX.
+  - Designs (models/designs.ts): cargoDesign (high wing, T-tail, 4 wing props with `PropDef.nacelle`, `ramp`),
+    seaplaneDesign = `scaleDesign(propDesign(), 1.36)` + float pontoons (`custom` geometry on gearL/R, gearL2/R2 = steerable
+    front float wheels), flyingboatDesign (hull, gull wing, 8 props, tip floats on V pylons = `custom` on wingL3/R3,
+    2 porthole rows via `win`), gliderDesign (`engines: []`, `noCabin`). New Design fields: `custom`, `ramp`, `floats`,
+    `noCabin`; pieces in `models/p07parts.ts` (buildPontoon = loftFuselage on a pontoon profile, buildRamp = SurfRole
+    'ramp' hinged at its front, axis −X, buildPropNacelle). template: `propPlane` = nose prop only; prop engines ≥ 5 use
+    variant 0 (no torn variant: VAR encodes 4 engines), `buildPropeller(…, engine, bladesVar)`; wingCam fallback for
+    non-fan types; template.floats / rampExit → visual.floats / rampExit. setControls `ramp`.
+  - PlaneSystem: `rampOpen/rampTarget` (cfg.ramp: openS, dragK × cd0), glider `airbrakeCd × (1 − throttle)`,
+    **FloatGear** (`src/plane/FloatGear.ts`, cfg.float: sag/humpG/planeG/planeKmh/latK/rudder/landVs/zeta): sample()
+    before model.step, apply() after (FlightModel.step resets forces); onGround = wheels || floats wet;
+    `classifyWaterTouchdown` (< landVs, bank < 15° = landing + `planes.splashdown` event, else breakup.crash waterCrash
+    and floats off); `TrackedPlane.floating` makes Breakup skip waterStep for the intact body; spray sheets in update;
+    `onWater` getter. **liftAt hook** (set by the feature, glider only): the air mass carries the plane up via
+    setTranslation(+w·dt) after the step (assists unaffected), `airLift` added to state.verticalSpeed.
+  - Feature: `Cargo.ts` (X01 def `cargoBay`, hosts plane: ALT ramp / FIRE drop / onCycle kind / counter; r1 RAMP r2 DROP
+    r3 CARGO; cars = fleet.spawn ai none + tumble, crates = god.crate(-tnt), barrels = explosives.barrel, cows = herds
+    adapter TODO(C05) (asked T5 for spawnLoose); ≤ 12 live (6 low: the drop waits), ≤ 50 kept, landing = D01 impact
+    ∝ ½mv² + dust; physicsBudget.cleanup clears). `WaterFx.ts` (splashdown beat, Leviathan 8-engine chain via fx.blast).
+    `Thermals.ts` (1 km cells seeded ABSOLUTE, ridge lift from env.wind, 1-draw Points dust columns, synth vario).
+    Thermal autopilot = P02's `planes.autopilot` AutopilotFn (speed 999 → throttle 1 = airbrakes in).
+    `Airship.ts` + `AirshipModel.ts` (mode 'airship', playable `aircraft.airship`, group Other): intact = 1 merged mesh,
+    first burn splits into 8 cell meshes + gondola; frame mesh (vertex colours per cell range) glows; buoyancy per cell
+    (gas × W/8 at each cell, COM 4.5 m below: pendulum), ballast / vent / altitude hold, attitude controllers scaled by
+    gas left; D01 'vehicle' with 8 parts; hot hit = ignite → spread 0.75 s, peel 1.2 s, gas gone 3 s; crush = D01 impact
+    per cell when the burning frame comes down; storm magnet via `features.stormstrike.strike`; ambient pilotless one
+    per 20 km cell (cruise 0.3). `Paraglider.ts` (mode 'paraglider', playable `aircraft.paraglider`): kinematic polar,
+    CPU-deformed canopy (brakes), LineSegments, C01 pilot (clip 'sit', aimArm to the toggles), context button 🪂 on foot
+    at a 20 m drop. `Chase.ts` = shared chase cam (originShift-safe; rig 'orbit' = slow circle).
+  - Commands: `fly cargo|seaplane|flyingboat|glider …` (TYPE_ALIAS hook), `cargo …` / `ramp …` (the heli's own verbs
+    delegate while the Packhorse flies; stunts routes `ramp open` → heliramp), `unload [n|all]` (`drop` is neon's),
+    `thermal circle|go|off|info` (alias soar), `airship …`, `damage cellN amount [fire]` (marked T7 hook in
+    damage/agent.ts → `airship damage`), `paraglide` (alias paraglider). Spawn `aircraft.<type>` (adopt, pilotless),
+    `aircraft.airship`. Agent state `aircraft`. Codex P07. Fragment P07.md.
+  - Decisions: amphibious float wheels (floats roll on land, the spec's skids would block land take-offs); Leviathan hump
+    0.22 g (the spec's 0.3 g > its 8 × 90 kN thrust); dropped items stay after reset / Become (only cleanup / > 50 remove
+    them); the paraglider is kinematic (no Rapier body), launch via a context button (F is core interact on foot);
+    the airship's lightning magnet is our own timer calling E03 (no target-weight API in E03).
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -1003,6 +1047,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `count[level] × traffic.phoneCount` (0.5, ≥ 2) seats, promote < `phonePromoteR` 2.5 km, demote > `phoneDemoteR`
   3.3 km (realCap / promoteR / demoteR in SkyFlights). A tier that shrinks (quality drop) demotes its farthest extras
   (`Flight.overCap`), so qualityChanged needs no handler. Replacement spawns still keep the desktop demoteR ring.
+
+- P07 open (never flown in a browser; one smoke boot OK, no P07 errors): tune the four designs' looks (designs.ts
+  cargo / flyingboat proportions, pontoon profile in p07parts.ts), CONFIG.planes.<type> flight numbers, float feel
+  (CONFIG.planes.seaplane/flyingboat.float: sag, humpG, planeG, latK, rudder, zeta), CONFIG.features.aircraft (cargo
+  backSpeed / tumble / dp, thermals strength / ridgeK, airship controller gains in Airship.ts fixedUpdate, paraglider
+  polar). Not built: Gullwing over lakes in sky traffic (AI seaplanes), a gondola cockpit view for the airship, the
+  airship / paraglider X01 hosts (no weapons there), scripts/scenarios/p07.mjs (lead rule), C05 spawnLoose switch
+  (TODO(C05) in Cargo.ts once T5 adds it). The Leviathan's engines 5–8 have no torn variant (VAR holds 4 engines).
 
 ## Z08 leak guard (ASK from T1, 2026-12-17)
 - `leakWatch` (core/leakWatch, no-op without ?debug/?leak) wired: `planes.visual` (PlaneFactory.create → released in
