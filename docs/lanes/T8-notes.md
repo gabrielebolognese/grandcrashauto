@@ -1087,6 +1087,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ignores `when`) → `heroAtlas.toggle` is registered on **H**, and Digit5 / Numpad5 are read raw in uiUpdate unless the
     hive weapon ('hive') is in hand. One smoke run (2026-12-17): boots, 0 page errors, no Atlas registry errors.
 
+- **T8-N06 Exodus** (2026-12-17, landed v878 / v883 / +). `src/features/exodus/` (feature 'exodus', slot preVehicle,
+  `ctx.features.exodus` = {phase, evacuate, jam, threat, allClear}; config `CONFIG.features.exodus` = EX).
+  - EVERYTHING in ROOT space: `ExodusSystem.root` is a top-level group moved by the origin shift; rootSpace = LOCAL −
+    root.position (walkers, jam records, flow field, doors, threat, buses, roofs): no originShift handler anywhere.
+    Bodies are LOCAL (Jam converts with `root.parent.position`). Sound positions converted at call time.
+  - `Walkers.ts`: OWN GPU walkers (not C04's): ONE Mesh + InstancedBufferGeometry (80-tri box person, aPart/aTone),
+    p(t) = p0 + v·(t − t0) in the vertex shader (MeshLambert onBeforeCompile 'exodus-walkers-v1'), modes move / look
+    / film (phone glow → bloom) / wave / dive; CPU ring re-steers every `refreshS` via `WalkerSteer.steer` (one
+    contiguous dirty range per frame). Roles WK: flee (flow field) → at an exit becomes a jam walker (lane gap, walks
+    out along the line), roof (on abandoned car roofs / building roofs), board (bus), back (all clear), last, dive.
+  - `FlowField.ts`: grid (8 m / phones 12), cost streets 0.7, lots 40, deep water 250, threat penalty; indexed-heap
+    Dijkstra from exit cells on ctx.tasks (owner 'exodus'), dir Uint8 (8 = exit). Double buffer = `building` → `field`.
+  - `Jam.ts`: records SoA (base matrix ROOT space, paint packed 24-bit, flags JF hazard/wreck/door/roof/still, phase,
+    t0 = creep start (−1 none), sFront), spatial hash 16 m (stale entries filtered by state/stamp). Draws: 6 near types
+    (traffic's `prepareKinds` geometries via wrapper geometries + `iJam`), 2 far silhouettes, doors, roof props,
+    6 live (promoted) meshes, + buses (Exodus). Material 'exodus-jam-v1' (paint from iJam.x, brake/hazard/alarm
+    emissive, GPU creep `jamCS`, unwind) + depth twin. CPU `creepOf` mirrors the shader (keep them in sync!).
+    Promote = Rapier cuboid (G.PARKED, tag parkedCar, mass by kind), physicsBudget.track priority 1, onFreeze /
+    onRemove → demote (back to a static record at the body pose, wreck tint if hard hit / tipped). No graveyard: a
+    demoted wreck re-promotes when touched again. Chain promotions token bucket `chainPerS`, fx tokens 8/s.
+  - `Exodus.ts`: zones (city bounds / `towns.known(1)` circle / here), exits = graph edges crossing the zone edge
+    (city + highways graph, biggest first, 120 m apart), routes outward via an endpoint hash (16 m cells, LOCAL,
+    rebuilt when graphs / origin change), jam budget 55 % main exit (contraflow first 600 m, outbound lanes beyond),
+    doors from lots (seeded by lot id) or road sides for towns, sirens on the busiest nodes, buses (BFS on the city
+    graph to an exit node, wait with hazards, board walkers within 30 m), rooftops (tallest lots, heli via
+    `registry.spawnable('heli.atlas')` how 'sky'), threats (chaosEvent ids in THREAT_R, meteorIncoming big+, loose
+    spec events if they ever exist, `exodus threat`), last stand (≤ 300 walkers stand + film, npcs.film, director
+    request, phone banner), all clear, R04 density 'off' while jam lines exist (restored), police roadblock + dispatch.
+    `AlertBanner` (DOM, class keep) = your phone's EMERGENCY ALERT.
+  - Audio: `src/audio/cine/ExodusSounds.ts` = `IAudio.cineExodus` (horn / far horn / alarm / chirp queue d/343,
+    panic bed via CrowdBed.panic callback), SirenSounds `exodusRaid(points|null)` (towers on our poles, nearest free
+    pole) + `alert()` (alert tone).
+  - DEVIATIONS: walkers are our own GPU people (no uFlow in C04's material, no C01 pool handles: roof people / jam
+    people are walkers too); no F14 "single string note"; no papers blowing; wrecks demote into the jam instead of the
+    Z05 graveyard; threat live positions aren't re-sampled (only via `exodus threat` / new events); R04 traffic is
+    paused globally (no closeRoad seam). Nothing seen on screen (build rule): tune live in ?debug `exodus.*`.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

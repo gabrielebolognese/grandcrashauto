@@ -566,16 +566,31 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
   private buildJams(): void {
     const jam = this.jam!;
     const total = this.ctx.quality.isMobile ? EX.jamCarsPhone : EX.jamCars;
+    // exits sorted by size (findExits did): the main road out gets most of the cars, so it reaches the horizon
     const ex = this.exits.filter((e) => e.e.points.length >= 2);
     if (ex.length === 0) return;
-    const share = Math.floor(total / ex.length);
+    const rest = Math.max(0, ex.length - 2);
+    const shares = ex.map((_, i) => (ex.length === 1 ? 1 : i === 0 ? 0.55 : i === 1 ? (rest ? 0.25 : 0.45) : 0.2 / rest));
     let k = 0;
     for (const e of ex) {
-      const lanes = this.lanesOf(e.e, 'both');
-      const want = Math.max(EX.jamMinM, Math.min(EX.jamMaxM, (share * 7.2) / lanes.length));
-      const pts = this.route(e, want);
-      if (pts.length >= 6) jam.addLine(pts, lanes, share, this.seed + k * 131, true);
+      const budget = Math.floor(total * shares[k]);
       k++;
+      if (budget < 12) continue;
+      const all = this.lanesOf(e.e, 'both');
+      const out = this.lanesOf(e.e, 'one');
+      // contraflow (every lane facing out) near the zone, then the outbound lanes far out
+      const aLen = Math.min(600, (budget * 0.4 * 7.2) / all.length);
+      const aCars = Math.round((aLen * all.length) / 7.2);
+      const bCars = Math.max(0, budget - aCars);
+      const bLen = out.length < all.length ? (bCars * 7.2) / out.length : (bCars * 7.2) / all.length;
+      const want = Math.max(EX.jamMinM, Math.min(EX.jamMaxM, aLen + bLen));
+      const pts = this.route(e, want);
+      if (pts.length < 6) continue;
+      const seed = this.seed + k * 131;
+      if (out.length < all.length && want > aLen + 50) {
+        jam.addLine(cutLine(pts, 0, aLen), all, aCars, seed, true);
+        jam.addLine(cutLine(pts, aLen, want), out, bCars, seed + 1, true);
+      } else jam.addLine(pts, all, budget, seed, true);
     }
   }
 
@@ -1696,4 +1711,22 @@ class AlertBanner {
     this.el?.remove();
     this.el = null;
   }
+}
+
+/** The part [s0, s1] (m of arc length) of a root-space x y z polyline. */
+function cutLine(pts: number[], s0: number, s1: number): number[] {
+  const out: number[] = [];
+  let acc = 0;
+  for (let i = 0; i + 3 < pts.length; i += 3) {
+    const ax = pts[i], ay = pts[i + 1], az = pts[i + 2], bx = pts[i + 3], by = pts[i + 4], bz = pts[i + 5];
+    const L = Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+    const e0 = acc, e1 = acc + L;
+    acc = e1;
+    if (e1 < s0 || L < 1e-4) continue;
+    if (e0 > s1) break;
+    const k0 = Math.max(0, (s0 - e0) / L), k1 = Math.min(1, (s1 - e0) / L);
+    if (out.length === 0) out.push(ax + (bx - ax) * k0, ay + (by - ay) * k0, az + (bz - az) * k0);
+    out.push(ax + (bx - ax) * k1, ay + (by - ay) * k1, az + (bz - az) * k1);
+  }
+  return out;
 }

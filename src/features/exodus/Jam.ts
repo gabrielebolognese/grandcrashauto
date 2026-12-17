@@ -667,13 +667,24 @@ export class Jam {
 
   /** Something moving at (x, z) root space with radius rad: promote the cars it is about to touch. */
   touch(x: number, z: number, rad: number, vx: number, vz: number, speed: number, chain: boolean): void {
-    this.forNear(x, z, rad + 3, (r, d) => {
-      if (this.state[r] !== 1) return;
-      const T = this.types[this.type[r]];
-      if (d > rad + T.len * 0.5) return;
-      this.promote(r, vx * 0.15, 0, vz * 0.15, speed, chain);
-    });
+    const T = this.tq;
+    T.rad = rad;
+    T.vx = vx;
+    T.vz = vz;
+    T.speed = speed;
+    T.chain = chain;
+    this.forNear(x, z, rad + 3, this.touchFn);
   }
+
+  /** touch() without a closure per call (it runs every frame). */
+  private tq = { rad: 0, vx: 0, vz: 0, speed: 0, chain: false };
+  private touchFn = (r: number, d: number): void => {
+    if (this.state[r] !== 1) return;
+    const T = this.types[this.type[r]];
+    const q = this.tq;
+    if (d > q.rad + T.len * 0.5) return;
+    this.promote(r, q.vx * 0.15, 0, q.vz * 0.15, q.speed, q.chain);
+  };
 
   /** A blast / D01 hit at (x, y, z) root space: everything within rad flies. */
   blast(x: number, y: number, z: number, rad: number, strength: number): number {

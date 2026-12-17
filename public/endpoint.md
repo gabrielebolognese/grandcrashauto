@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 885 · 2026-12-17
+Endpoint version: 886 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11720,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v886 · 2026-12-17:** The main road out of an evacuated city now gets most of the cars: every lane facing out for the first 600 m, then the outbound lanes stretching kilometres toward the horizon. Try exodus city, then teleport to the highway exit.
 
 - **v885 · 2026-12-17:** Vertigo and town decks now fall as clean kinematic blocks (no cars flung out of solid floors) - try 'parking drop 18' from the street and watch the cars pour out.
 
