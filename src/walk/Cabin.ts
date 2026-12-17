@@ -5,6 +5,7 @@ import { Rng } from '../core/rng';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { AvatarGroupHandle, GameContext } from '../game/contracts';
 import type { PlaneCabin, PlaneVisual, TrackedPlane } from '../plane/types';
+import { REACT } from '../features/reactions/config';
 
 type Kind = 'belted' | 'loose' | 'crew';
 type Mode = 'seat' | 'stand' | 'walk' | 'thrown' | 'fall' | 'ground' | 'gone';
@@ -52,6 +53,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _a = new THREE.Vector3();
+const _fw = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 
@@ -76,6 +78,14 @@ export class CabinPeople {
   private t = 0;
   private screamT = 0;
   private hidden = false;
+  // C08: the scream bed level (0..1), its inputs, the split spike, passengers thrown out at the next frame
+  private scream = 0;
+  private spike = 0;
+  private prevQ = new THREE.Quaternion();
+  private hasPrevQ = false;
+  private spillPending = false;
+  /** C08: passengers who left as C03 ragdolls this session. */
+  ragdolled = 0;
 
   constructor(private ctx: GameContext) {}
 
@@ -87,7 +97,14 @@ export class CabinPeople {
     ev.on('planeExplosion', (e) => {
       if (!e.replay) this.onBlast(e.kind === 'secondary' ? 0.6 : 1);
     });
-    ev.on('planeBreak', () => this.onBlast(0.8));
+    ev.on('planeBreak', () => {
+      this.onBlast(0.8);
+      // C08: a split: the bed spikes, the people by the tear go out flailing (next frame: joints are set by then)
+      if (this.people.length) {
+        this.spike = 1;
+        this.spillPending = true;
+      }
+    });
     ev.on('planeImpact', (e) => {
       if (!e.replay && e.outcome !== 'landing') this.onBlast(0.7);
     });
@@ -547,6 +564,8 @@ export class CabinPeople {
   }
 
   private eject(p: Person, w: THREE.Vector3, vel: THREE.Vector3): void {
+    // C08: out into the sky as a C03 ragdoll flailing (near the camera), else the old rigid fall
+    if (this.toRagdoll(p, w, vel)) return;
     p.mode = 'fall';
     p.wp.copy(w);
     p.wv.copy(vel);
@@ -583,6 +602,116 @@ export class CabinPeople {
     }
   }
 
+  /** C08: a C03 ragdoll (conscious: it flails) from the person's place; they are gone from the cabin. */
+  private toRagdoll(p: Person, w: THREE.Vector3, vel: THREE.Vector3): boolean {
+    const rd = this.ctx.ragdolls;
+    if (!rd) return false;
+    const cam = this.ctx.engine.camera.position;
+    const R = REACT.passengers.skyR;
+    if (cam.distanceToSquared(w) > R * R) return false;
+    const i = this.people.indexOf(p);
+    let yaw = p.yaw;
+    const sf = this.secs[p.sec];
+    if (sf?.obj && p.mode !== 'fall' && p.mode !== 'ground') {
+      _fw.set(0, 0, 1).applyQuaternion(sf.q);
+      yaw += Math.atan2(_fw.x, _fw.z);
+    }
+    const id = rd.launch({
+      look: p.kind === 'crew' ? 'crew' : 'passenger',
+      seed: 7300 + i * 131 + (this.visual?.type.length ?? 0),
+      from: { x: w.x, y: w.y, z: w.z, yaw, clip: p.seat >= 0 ? 'sitPanic' : 'tumble', t: 0 },
+      velocity: { x: vel.x, y: vel.y, z: vel.z },
+      spin: { x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 3, z: (Math.random() - 0.5) * 5 },
+      source: 'plane',
+      conscious: true,
+    });
+    if (id < 0) return false;
+    p.mode = 'gone';
+    p.seat = -1;
+    this.ragdolled++;
+    return true;
+  }
+
+  /** C08: after a split near the camera, the passengers nearest each new tear are thrown out (≤ perBreak). */
+  private spill(): void {
+    const v = this.visual, cab = this.cabin, tr = this.tracked;
+    if (!v || !cab || !tr) return;
+    const names = new Set(cab.sections.map((x) => x.part));
+    let n = Math.max(0, REACT.passengers.perBreak | 0);
+    for (const j of v.joints) {
+      if (n <= 0) break;
+      if (!tr.brokenJoints.has(j.id) || (!names.has(j.a) && !names.has(j.b))) continue;
+      // nearest people to this tear (seated ones are torn out with the seat row)
+      for (let k = 0; k < 3 && n > 0; k++) {
+        let best = -1, bd = 36;
+        for (let i = 0; i < this.people.length; i++) {
+          const p = this.people[i];
+          if (p.mode === 'gone' || p.mode === 'fall' || p.mode === 'ground') continue;
+          const pz = p.seat >= 0 ? cab.seats[p.seat].z : p.p.z;
+          const d = (pz - j.position.z) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        }
+        if (best < 0) break;
+        const p = this.people[best];
+        const sf = this.secs[p.sec];
+        const w = this.worldOf(p, new THREE.Vector3());
+        const vel = _v2.copy(sf?.vPrev ?? _v2.set(0, 0, 0));
+        // sucked out toward the tear, tumbling
+        const dz = j.position.z - (p.seat >= 0 ? cab.seats[p.seat].z : p.p.z);
+        _a.set((Math.random() - 0.5) * 4, 2 + Math.random() * 3, Math.sign(dz || 1) * (4 + Math.random() * 5));
+        if (sf?.obj) _a.applyQuaternion(sf.q);
+        vel.add(_a);
+        if (!this.toRagdoll(p, w, vel)) {
+          p.mode = 'fall';
+          p.wp.copy(w);
+          p.wv.copy(vel);
+          p.land = 0;
+        }
+        n--;
+      }
+    }
+  }
+
+  /** C08: the cabin scream bed level now (0..1): descent > 20 m/s, bank > 60°, spin, lurches, splits. */
+  screamLevel(): number {
+    return this.scream;
+  }
+
+  private updateScream(dt: number, wild: boolean): void {
+    const P = this.ctx.planes;
+    const S = REACT.scream;
+    const st = P.state;
+    const aboard = this.aboard;
+    let k = 0;
+    if (aboard > 0 && P.active) {
+      k = Math.max(k, Math.min(1, Math.max(0, (-st.verticalSpeed - S.descent) / 35)));
+      k = Math.max(k, Math.min(1, Math.max(0, (Math.abs(st.bank) - S.bankDeg) / 60)));
+      if (this.hasPrevQ && dt > 1e-4) {
+        const ang = 2 * Math.acos(Math.min(1, Math.abs(this.prevQ.dot(st.quaternion))));
+        k = Math.max(k, Math.min(1, Math.max(0, (ang / dt - S.spin) / 2)));
+      }
+      if (wild) k = Math.max(k, 0.55);
+      const s0 = this.secs[1] ?? this.secs[0];
+      if (s0) {
+        // a lurch: apparent gravity far from 1 g straight down
+        const g = s0.gApp;
+        const off = Math.sqrt(g.x * g.x + (g.y + G) * (g.y + G) + g.z * g.z);
+        k = Math.max(k, Math.min(1, Math.max(0, (off - 5) / 12)));
+      }
+      k = Math.max(k, this.spike);
+      if (P.crashed) k *= 0.6;
+      k *= Math.min(1, 0.3 + aboard / 12);
+    }
+    this.prevQ.copy(st.quaternion);
+    this.hasPrevQ = true;
+    this.spike = Math.max(0, this.spike - dt / 3);
+    // rises fast, falls slower
+    this.scream += (k - this.scream) * Math.min(1, dt * (k > this.scream ? 6 : 1.2));
+  }
+
   /** World position of a person (feet). */
   private worldOf(p: Person, out: THREE.Vector3): THREE.Vector3 {
     if (p.mode === 'fall' || p.mode === 'ground') return out.copy(p.wp);
@@ -596,10 +725,18 @@ export class CabinPeople {
     const { ctx } = this;
     const planes = ctx.planes;
     const visual = ctx.game.mode === 'plane' && planes.active ? planes.visual : null;
-    if (visual !== this.visual) this.rebuild(visual);
+    if (visual !== this.visual) {
+      this.rebuild(visual);
+      this.hasPrevQ = false;
+      this.spike = 0;
+      this.spillPending = false;
+    }
     this.tracked = planes.currentTracked ?? this.tracked;
     const group = this.group;
-    if (!group || !this.cabin || !visual) return;
+    if (!group || !this.cabin || !visual) {
+      this.scream = 0;
+      return;
+    }
     this.t += dt;
     this.frames(dt);
     // only while their cabin can be seen: walking inside, or a torn-open airframe up close
@@ -613,6 +750,13 @@ export class CabinPeople {
     const s0 = this.secs[1] ?? this.secs[0];
     const g = s0?.gApp;
     const wild = !!g && (-g.y < CONFIG.walk.minSupport + 2 || len2(g.x, g.z) > 7);
+    this.updateScream(dt, wild);
+    if (this.spillPending) {
+      this.spillPending = false;
+      visual.root.getWorldPosition(_v);
+      const R = REACT.passengers.skyR;
+      if (cam.distanceToSquared(_v) < R * R) this.spill();
+    }
     if (wild && !planes.crashed && this.t - this.screamT > 3.5) {
       this.screamT = this.t;
       const first = this.people.find((p) => p.seat >= 0);

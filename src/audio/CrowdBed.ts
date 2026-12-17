@@ -66,6 +66,11 @@ export class CrowdBed {
     this.panicK = Math.min(1.2, Math.max(this.panicK, k) + k * 0.25);
   }
 
+  /** C08 · the cabin scream bed of a falling plane (level 0..1, fed ~10 Hz; it decays on its own when the feed stops). */
+  scream(level: number): void {
+    this.panicK = Math.min(1.2, Math.max(this.panicK, level * 1.1));
+  }
+
   /** A crowd cheers (`count` people, `dist` m, for `seconds`). */
   cheer(dist: number, count: number, seconds: number): void {
     const k = Math.min(1, Math.sqrt(Math.max(0, count) / 150)) / (1 + Math.max(0, dist - 60) / 220);

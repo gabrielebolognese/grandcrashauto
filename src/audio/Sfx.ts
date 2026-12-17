@@ -1993,6 +1993,34 @@ export class Sfx {
     this.noise(v, d, t, 'pink', 'bandpass', 700, 300, 1.5, a * 0.3, 0.02, 0.5, 0.1);
   }
 
+  /** C08 · an ejection seat's rocket: a cracking pop (the canopy cord), a short roaring burn and a hiss trailing off. */
+  seatRocket(pos: Vec3Like, k: number): void {
+    const v = this.voice('sfx', 7, pos, { send: 0.3, ref: 14, maxDist: 1600 });
+    if (!v) return;
+    this.count('seatRocket');
+    const t = this.now + 0.003;
+    const d = v.out;
+    const a = clamp(0.5 + 0.5 * k, 0.3, 1);
+    this.noise(v, d, t, 'white', 'highpass', 2600, 2600, 0.7, a * 0.7, 0.001, 0.03);
+    this.noise(v, d, t + 0.03, 'brown', 'lowpass', 900, 260, 0.8, a * 0.9, 0.02, 0.55);
+    this.noise(v, d, t + 0.03, 'pink', 'bandpass', 1800, 500, 0.9, a * 0.55, 0.03, 0.5, 0.05);
+    this.osc(v, d, t + 0.02, 'sawtooth', 70, 45, 0.5, a * 0.15, 0.01, 0.4, 0.1);
+    this.noise(v, d, t + 0.4, 'white', 'bandpass', 3000, 1200, 1.2, a * 0.2, 0.05, 0.9);
+  }
+
+  /** C08 · a car door forced open from inside: a metal creak and a bang against its stop. */
+  doorBurst(pos: Vec3Like): void {
+    const v = this.voice('sfx', 5, pos, { send: 0.15, ref: 6, maxDist: 160 });
+    if (!v) return;
+    this.count('doorBurst');
+    const t = this.now + 0.003;
+    const d = v.out;
+    this.osc(v, d, t, 'sawtooth', 340, 210, 0.18, 0.12, 0.02, 0.18, 0.08);
+    this.noise(v, d, t, 'pink', 'bandpass', 1300, 800, 6, 0.25, 0.02, 0.16);
+    this.noise(v, d, t + 0.2, 'brown', 'lowpass', 700, 300, 0.8, 0.6, 0.003, 0.12);
+    this.noise(v, d, t + 0.2, 'white', 'bandpass', 2400, 1600, 2, 0.25, 0.002, 0.06);
+  }
+
   /** Blink: a short reverse "fwip" and a glassy ping. */
   heroBlink(pos: Vec3Like): void {
     const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });

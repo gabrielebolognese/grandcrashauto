@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 719 · 2026-12-17
+Endpoint version: 720 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9502,6 +9502,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v720 · 2026-12-17:** A traffic car that catches fire now has its driver kick the door open, dive out, run 30-40 m and film it on their phone; falling airliners carry a scream bed that rises with every dive, bank and split, and torn cabins (yours or sky planes) spill flailing ragdoll passengers. Try: jam here; react bail - or react scream.
 
 - **v719 · 2026-12-17:** Bystanders now dive, run or cower away from anything big and fast (sliding wrecks, trucks, plane bellies, the low-flying hero), not just your car; one in twenty grabs the person next to them for an action-movie save (slow-mo). Try: react status, react saves on|off.
 

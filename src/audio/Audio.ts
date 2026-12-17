@@ -1,3 +1,4 @@
+import { REACT } from '../features/reactions/config';
 import * as THREE from 'three';
 import { CONFIG, type QualityLevel } from '../config';
 import { clamp, damp, lerp } from '../core/math';
@@ -225,6 +226,14 @@ export class Audio implements IAudio {
       // C04: a panic of many people swells the crowd scream bed
       if (e.scream && e.count > 6) this.crowdBed?.panic(this.ctx.engine.camera.position.distanceTo(e.position), e.count);
     });
+    // C08 reactions: the cabin scream bed (panic formants + up to 4 vocal voices), a car door forced open, seat rockets
+    ev.on('reactions.scream', (e) => {
+      this.screamLvl = e.level;
+      this.screamPos.copy(e.position);
+      this.screamFresh = 0.6;
+    });
+    ev.on('reactions.bail', (e) => this.live()?.doorBurst(e.position));
+    ev.on('reactions.eject', (e) => this.live()?.seatRocket(e.position, e.player ? 1 : 0.8));
     ev.on('crowds2.cheer', (e) => this.crowdBed?.cheer(this.ctx.engine.camera.position.distanceTo(e.position), e.count, e.seconds));
     // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)
     ev.on('ragdollImpact', (e) => this.onRagdollImpact(e.position, e.speed, e.material));
@@ -913,6 +922,34 @@ export class Audio implements IAudio {
   private ragThudT = 0;
   private ragThudN = 0;
   private ragOofT = 0;
+  // C08: the cabin scream bed (level, where, how fresh), its vocal voices (end times, ≤ REACT.scream.voices)
+  private screamLvl = 0;
+  private screamPos = new THREE.Vector3();
+  private screamFresh = 0;
+  private screamNext = 0;
+  private screamEnds: number[] = [];
+
+  /** C08: the formant bed follows the level; on top, single screams / eeks / whoas come faster the higher it is. */
+  private cabinScream(rdt: number): void {
+    this.screamFresh -= rdt;
+    if (this.screamFresh <= 0 || this.screamLvl < 0.03 || this.state !== 'driving') return;
+    const k = this.screamLvl;
+    this.crowdBed?.scream(k);
+    this.screamNext -= rdt;
+    if (this.screamNext > 0) return;
+    this.screamNext = 0.25 + (1 - k) * 1.1 + Math.random() * 0.35;
+    const s = this.live();
+    if (!s || !this.ac) return;
+    const now = this.ac.currentTime;
+    const E = this.screamEnds;
+    for (let i = E.length - 1; i >= 0; i--) if (E[i] < now) E.splice(i, 1);
+    if (E.length >= Math.max(1, REACT.scream.voices)) return;
+    E.push(now + 0.8);
+    const p = this.screamPos;
+    const r = Math.random();
+    s.vocal({ x: p.x + (Math.random() - 0.5) * 4, y: p.y, z: p.z + (Math.random() - 0.5) * 4 }, r < 0.55 ? 'scream' : r < 0.8 ? 'eek' : 'whoa', 0, 0.5 + 0.6 * k);
+  }
+
   private ragScreamT = 0;
   private ragScreamN = 0;
   private ragScreamBest = Infinity;
@@ -1371,6 +1408,7 @@ export class Audio implements IAudio {
     const sd = this.ctx.features.skydive;
     const sl = (CONFIG.features.skydive as { windLevel?: number } | undefined)?.windLevel ?? 0.6;
     this.skyWind?.update(this.state === 'driving' && sd ? sd.windSpeed : 0, sl);
+    this.cabinScream(rdt);
     this.crowdBed?.update(rdt, this.state === 'driving' ? 1 : 0);
     // H02: the Nova Beam charge hum / roar
     const hb = this.ctx.features.heroBeams;
