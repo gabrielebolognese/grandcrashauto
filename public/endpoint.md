@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1056 · 2026-12-17
+Endpoint version: 1057 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9648,7 +9648,7 @@ after a jackpot), a pink glow dome on the horizon at night, the lit silhouette o
   gold tower, a tiara of neon spikes), **the Sail** (a curved glass blade), **the Corkscrew** (a twisted tower with a
   spiral neon rib), **the Dice Stack** (five 30 m dice balanced on their corners), **the Jukebox** (its facade is a
   giant equalizer pumping on a 120 bpm beat), **the Comet** (a slanted glass tower with a light tail), **the Liner**
-  (a cruise ship on a 140 m tower) and **the One-Armed Giant** (a slot-machine tower). Podiums with glass fronts,
+  (a cruise ship on a 140 m tower: when its top band goes, the ship breaks off and slides down the lake-side facade bow first, crashing onto the boulevard) and **the One-Armed Giant** (a slot-machine tower). Podiums with glass fronts,
   chasing-bulb marquees and porte-cochères line the sidewalks; palms on the median, neon kerbs, crosswalks.
 - **The Dice Stack** is five real 4,000 t dice (Rapier bodies): ram the bottom die above 70 km/h, hit one hard
   (> 1,500 hp: a missile, a plane) or implode it, and that die and everything above it topple and bounce down the
@@ -13808,6 +13808,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1057 · 2026-12-17:** Bring down the Liner tower on the Jackpot Strip and its cruise ship breaks off and slides down the facade bow first before crashing onto the boulevard (strip implode liner). Fireworks, dust and coins no longer stutter the first time they appear.
 
 - **v1056 · 2026-12-17:** A whirlpool 600 m–2 km across opens on any sea or lake: drive its walls, watch ships orbit, snap on the lip and fly out of a Blowhole kilometres away; on a lake, Drain empties it to the bed. Tab → Chaos → The Maw (or `maw abyss ahead`, `maw drain`, `teleport maw`).
 

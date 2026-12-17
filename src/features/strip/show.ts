@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { prewarm } from '../../core/warm';
 import { Clouds } from '../rocket/Clouds';
 import { STRIP_U } from './geo';
 import { TOWERS, bandsOf } from './layout';
@@ -71,6 +72,16 @@ export class Show implements StripPart {
     this.clouds.mesh.userData.noOriginShift = true;
     this.clouds.mesh.userData.owner = 'strip';
     s.ctx.engine.scene.add(this.clouds.mesh);
+    // their programs compile now, in the background (both live outside the strip root's prewarm)
+    try {
+      pts.visible = true;
+      void prewarm(s.ctx, pts);
+      void prewarm(s.ctx, this.clouds.mesh);
+    } catch {
+      /* best effort */
+    } finally {
+      pts.visible = false;
+    }
     yield;
   }
 

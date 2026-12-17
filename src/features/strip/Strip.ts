@@ -522,7 +522,11 @@ export class Strip {
       segs.push({
         center: c, half: new THREE.Vector3(band.hx, band.hy, band.hz), quat: q, mass: band.mass, hp: k === 0 ? STRIP.bandHp * 1.5 : STRIP.bandHp,
         material: 'glass',
-        write: (_i: number, m: THREE.Matrix4 | null) => this.writeBand(id, m),
+        write: (_i: number, m: THREE.Matrix4 | null) => {
+          // the Liner's ship slides off on its own (see slideShip) until D03 restores it
+          if (this.ship && this.ship.t === t && this.ship.k === k && this.ship.on) return;
+          this.writeBand(id, m);
+        },
         colliders: col >= 0 ? [col] : undefined,
       });
       links.push({ a: k - 1, b: k, strength: 1 });
@@ -532,6 +536,13 @@ export class Strip {
       t.h = ctx.collapse.register({
         name: `${this.name}: ${t.def.name}`, kind: 'building', segments: segs, links, stageDelay: [0.15, 0.6], debrisLook: 'glass', color: t.def.base,
         onFall: (s) => this.onBandsFall(t, s),
+        onRestore: () => {
+          if (this.ship && this.ship.t === t) {
+            this.ship.on = false;
+            this.batch?.setMatrixAt(t.ids[this.ship.k], t.rest[this.ship.k]);
+            this.batch?.setVisibleAt(t.ids[this.ship.k], true);
+          }
+        },
         onLand: (p, e) => this.onBandsLand(t, p, e),
       });
     } catch (err) {
@@ -558,7 +569,19 @@ export class Strip {
   /** Listeners (parts) for band falls: (tower, first segment). */
   onBandFall: ((t: TowerRt, segs: number[]) => void) | null = null;
 
+  /** The Liner's ship sliding off its tower, bow first (null until the Liner exists). */
+  ship: { t: TowerRt; k: number; on: boolean; time: number; landed: boolean } | null = null;
+
   private onBandsFall(t: TowerRt, segs: number[]): void {
+    if (t.def.kind === 'liner') {
+      const k = t.bands.length - 1;
+      if (!this.ship) this.ship = { t, k, on: false, time: 0, landed: false };
+      if (segs.includes(k) && !this.ship.on) {
+        this.ship.on = true;
+        this.ship.time = 0;
+        this.ship.landed = false;
+      }
+    }
     try {
       this.onBandFall?.(t, segs);
     } catch (err) {
@@ -833,9 +856,47 @@ export class Strip {
     for (const p of this.parts) p.fixed?.(dt);
   }
 
+  /** Bow-first slide of the Liner's ship down the tower's lake-side face (4.5 s), then the crash. */
+  private slideShip(dt: number): void {
+    const sh = this.ship;
+    if (!sh || !sh.on || sh.landed || !this.batch) return;
+    sh.time += dt;
+    const T = 4.5;
+    const u = Math.min(1, sh.time / T);
+    const e = u * u * (3 - 2 * u) * 0.35 + u * u * 0.65;
+    const t = sh.t;
+    const band = t.bands[sh.k];
+    const base = t.rest[sh.k];
+    _p.setFromMatrixPosition(base);
+    // pitch bow (+Z strip) down about the strip X axis, slide out past the tower's +Z face and down
+    const pitch = 1.2 * e;
+    const fwd = (t.def.hz + band.hz * 0.35) * e;
+    const drop = Math.max(0, band.cy - band.hz * Math.sin(1.2) - 1) * e; // the bow ends on the deck
+    this.rel(0, 0, fwd, _v);
+    _p.add(_v);
+    _p.y -= drop;
+    _q.setFromAxisAngle(UP, this.f.yaw).multiply(_q2.setFromAxisAngle(XAX, pitch));
+    this.batch.setMatrixAt(t.ids[sh.k], _m.compose(_p, _q, _s.set(1, 1, 1)));
+    if (u >= 1) {
+      sh.landed = true;
+      const ctx = this.ctx;
+      const c = this.local(t.def.x, this.dy(t.def.z + fwd + band.hz) + 2, t.def.z + fwd + band.hz * 0.8, new THREE.Vector3());
+      try {
+        ctx.fx.dust(c, 3, 0xe9cfa6);
+        ctx.glass?.shardBurst(c, 9, 0x8fd0ec);
+        ctx.damage?.apply({ position: c, radius: 40, impulse: 10, kind: 'crush', source: 'strip.liner', sourceRef: this, damage: 1500 });
+        ctx.cameraRig.shake(0.8, 1.4);
+        ctx.events.emit('bigMoment', { position: c, score: 1.5, kind: 'strip.liner', radius: 60 });
+      } catch {
+        /* fx */
+      }
+    }
+  }
+
   update(dt: number): void {
     this.far?.update(dt);
     if (this.nearState !== 2) return;
+    this.slideShip(dt);
     this.updateSigns(dt);
     for (const p of this.parts) p.update?.(dt);
   }

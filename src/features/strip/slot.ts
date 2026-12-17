@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import { InstancedPool } from '../../core/InstancedPool';
+import { prewarm } from '../../core/warm';
 import { sharedStandard } from '../../core/materials';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { hash2 } from '../../terrain/gen/noise';
@@ -277,6 +278,11 @@ export class SlotMachine implements StripPart {
     const cm = sharedStandard({ color: 0xffc94a, metalness: 1, roughness: 0.28 });
     this.pool = new InstancedPool({ owner: 'strip', geometry: cg, material: cm, capacity: this.cap, maxDistance: 600, castShadow: false, name: 'strip-coins', ctx });
     ctx.engine.scene.add(this.pool.object);
+    try {
+      void prewarm(ctx, this.pool.object);
+    } catch {
+      /* best effort */
+    }
     const C = this.cap;
     this.cx = new Float32Array(C);
     this.cy = new Float32Array(C);
