@@ -217,6 +217,8 @@ export class Mall {
     this.root.position.set(m.ax - off.x, m.ay, m.az - off.z);
     this.root.rotation.y = m.yaw;
     this.root.updateMatrixWorld(true);
+    // in the scene from the first slice: core shifts it if the origin moves while the build is still running
+    ctx.engine.scene.add(this.root);
     const so = buildShell(m, this.phone);
     yield;
     if (m.lot) this.buildLot(so.shell, so.cols);
@@ -260,7 +262,6 @@ export class Mall {
     this.buildProps();
     this.buildSprinklers();
     yield;
-    ctx.engine.scene.add(this.root);
     this.register();
     this.registerGlass();
     this.ensureColliders();

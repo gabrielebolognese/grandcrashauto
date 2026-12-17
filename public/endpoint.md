@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1005 · 2026-12-17
+Endpoint version: 1006 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13106,6 +13106,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1006 · 2026-12-17:** Highway malls built while you travel can no longer end up misplaced when the world recentres mid-build. Try: mall go nearest.
 
 - **v1005 · 2026-12-17:** Tab ▸ Become ▸ Machines ▸ Mole (or `mole here depth 12`): bore under the streets with W/A/S/D and Space/Ctrl to climb/dive while cracks, hopping cars, gas geysers and leaning towers follow you. Hold E to burst out of a plaza, FIRE opens a sinkhole, C cycles X-ray / tunnel / surface / cutter-head cams.
 
