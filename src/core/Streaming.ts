@@ -78,7 +78,9 @@ export class Streaming implements IStreaming {
         this.stats.shifts++;
       }
     }
-    const radius = o?.radius ?? C.radius;
+    // Z09-d: CONFIG radius caps what the caller asks (the Teleporter asks 160 m = 9–16 chunks; the focus colliders keep
+    // streaming at top priority after the reveal)
+    const radius = Math.min(o?.radius ?? C.radius, C.radius);
     // 2 + 3 · cancel + prioritise
     try {
       ctx.terrain.prioritize?.(ax, az, radius, C.rushS);

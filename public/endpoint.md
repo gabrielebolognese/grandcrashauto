@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 824 · 2026-12-17
+Endpoint version: 825 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11098,21 +11098,23 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 
 | Command | What it does |
 |---|---|
-| `teleport <place>` / `teleport at X Z` | unchanged, just faster: `wait 2` after a ground teleport is enough, `wait 1` after an air one |
+| `teleport <place>` / `teleport at X Z` | unchanged, just faster: use `wait 3` after a ground teleport (`wait 2` after a `streaming prefetch` of it) and `wait 1.5` after an air one (measured on a busy machine: ground 2.3–5 s before the last tuning) |
 | `streaming` | the last arrival: `ms` from start to ready, `timedOut`, `air`, boost on/off, counts, the last boom (`pushed`, `reached`) |
-| `streaming prefetch X Z` | warm a destination up (ABSOLUTE metres): coarse terrain + ground data at low priority for ~6 s |
+| `streaming prefetch X Z` | warm a destination up (ABSOLUTE metres) ~1–2 s before you jump: coarse terrain first, and the destination's road / ground data on every terrain worker (the slow first-touch part), kept ~6 s |
 | `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
 
 In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air }, prepares, prefetches,
 timeouts, avgMs, booms, boom }`.
 
-Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 2; cam director; wait 4` (the boom knocks
+Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 3; cam director; wait 4` (the boom knocks
 the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
 become jet.viper; wait 8`.
 
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v825 · 2026-12-17:** Teleports show the land sooner: the coarse terrain for the whole view now arrives before the ground colliders, and hovering a place card warms every terrain worker for that destination, so the jump right after is quicker. Try it: hover a place in the god menu (Tab) for a second, then click it.
 
 - **v824 · 2026-12-17:** New fantasy biome north-west: brass turntable gears you can ride, 400 m cogwheels in slots, piston presses that crush, 300 m pendulums swinging over steel roads, drawbridges, clock towers, the Orrery. Try: pendulum go car (gas, turbo) or Tab → Chaos → Clockwork plains → OVERCLOCK; shoot the Mainspring to overclock everything ×3 until it breaks.
 

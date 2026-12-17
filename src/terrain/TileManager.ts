@@ -65,6 +65,11 @@ export class TileManager {
    */
   rush = false;
   rushLevels = 3;
+  /**
+   * Z09-d (T1): the coarsest `coverLevels` levels of the rush go even before the arrival colliders (−3e6…): one
+   * uncarved 4 km tile costs ~20 ms in a worker, the first collider chunk at a new place 0.5–1.7 s (corridor routes).
+   */
+  coverLevels = 1;
   /** Z09 (T1): the frame number of the last select() (callers check coverage only after a fresh selection). */
   get selectFrame(): number {
     return this.frame;
@@ -205,12 +210,14 @@ export class TileManager {
     if (!this.rush) return null;
     const maxL = CONFIG.terrain.maxLevel;
     if (level <= maxL - this.rushLevels) return null;
+    if (level > maxL - this.coverLevels && level > CONFIG.terrain.carveMaxLevel) return -3e6 + (maxL - level) * 5000 + d;
     return -20000 + (maxL - level) * 5000 + d;
   }
 
   /**
    * Z09 (T1): warm the coarse coverage tiles around a place you may teleport to (ABSOLUTE x/z): the levels of the
-   * rush, within `radius` m, at low priority (behind what the camera needs). Call every frame while it matters: the
+   * rush, within `radius` m, at `priority` (+2000 a finer level; Z09-d: CONFIG.streaming.prefetchPriority puts the
+   * coarsest ahead of the view's fine tiles: they are cheap, uncarved). Call every frame while it matters: the
    * pool drops jobs nobody re-wants, and uploaded tiles are kept while wanted. Tiles land in slots, so on arrival the
    * view is covered at once (the quadtree falls back to ready ancestors) while the finer levels stream in.
    */
@@ -231,7 +238,7 @@ export class TileManager {
           if (d > radius) continue;
           const r = this.getRec(level, i, j);
           r.lastWanted = this.frame;
-          if (r.slot < 0 && !r.data) this.pool.wantJob(genKey(r.key, gen), priority + (maxL - level) * 400 + d, 'tile', level, i, j);
+          if (r.slot < 0 && !r.data) this.pool.wantJob(genKey(r.key, gen), priority + (maxL - level) * 2000 + d, 'tile', level, i, j);
         }
       }
     }

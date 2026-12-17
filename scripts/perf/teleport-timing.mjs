@@ -55,6 +55,9 @@ const median = (a) => {
   const m = v.length >> 1;
   return Math.round(v.length & 1 ? v[m] : (v[m - 1] + v[m]) / 2);
 };
+/** Z09-d: a page that stops ticking (Z09-d's run hung 10 min in hop 6, rAF dead) must not eat the run: hop calls race this. */
+const STALL_MS = 90000;
+const orStall = (p, ms = STALL_MS) => Promise.race([p, new Promise((r) => setTimeout(() => r('__stall'), ms))]);
 const s1 = (ms) => (ms == null || ms < 0 ? '  —  ' : (ms / 1000).toFixed(2).padStart(5));
 
 /** 2 × PAIRS destinations, round-robin across the rings, ≥ 3 km apart (ABSOLUTE). */
@@ -263,19 +266,31 @@ export default async function (page, h) {
       const r = g.registry.agentStateReaders().get('teleport');
       return !(r && r.read(g.ctx)?.busy);
     }, null, { timeout: 30000 }).catch(() => {});
-    if (pass === 'B') await runSteps(page, parse(`streaming prefetch ${p.ax} ${p.az}`));
+    if (pass === 'B' && (await orStall(runSteps(page, parse(`streaming prefetch ${p.ax} ${p.az}`)))) === '__stall') {
+      say(`hop ${i + 1}: the page stopped answering (prefetch): run ends here`);
+      break;
+    }
     await page.waitForTimeout(HOVER_MS);
-    let r0 = await hop(page, cmd, CONTROL_CAP_MS);
+    let r0 = await orStall(hop(page, cmd, CONTROL_CAP_MS));
+    if (r0 === '__stall') {
+      say(`hop ${i + 1} (${cmd}): the page stopped answering for ${STALL_MS / 1000} s: run ends here`);
+      break;
+    }
     if (r0.control === null && /^error/i.test(r0.reply) && p.id) {
       // a place id the teleport parser misreads (e.g. "anchorage.-1_-1"): same spot by coordinates
       cmd = `teleport at ${p.ax} ${p.az} alt ${air ? '500' : 'ground'}`;
-      r0 = await hop(page, cmd, CONTROL_CAP_MS);
+      r0 = await orStall(hop(page, cmd, CONTROL_CAP_MS));
+      if (r0 === '__stall') break;
     }
     const reached = typeof r0.control === 'number' && r0.control >= 0;
     const shot = `tt-${String(i + 1).padStart(2, '0')}-${pass}-${(p.id || 'xz').replace(/[^a-z0-9]+/gi, '_').slice(0, 24)}`;
     if (reached) await h.shot(shot).catch(() => {});
     await page.waitForFunction(() => window.__tt?.done, null, { timeout: COMPLETE_CAP_MS + 30000 }).catch(() => {});
-    const r = await page.evaluate(() => ({ ...window.__tt }));
+    const r = await orStall(page.evaluate(() => ({ ...window.__tt })));
+    if (r === '__stall') {
+      say(`hop ${i + 1}: the page stopped answering after control: run ends here`);
+      break;
+    }
     const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, shot: reached ? shot : null };
     hops.push(row);
     // Z09-c: the rows so far, after every hop (a run stopped by a tool timeout still leaves its numbers)

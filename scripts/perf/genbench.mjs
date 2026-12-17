@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+/**
+ * Z09-d · Worker generation cost, in Node (no browser, no smoke slot, a few seconds of CPU):
+ *
+ *   node scripts/perf/genbench.mjs [--spots "x,z;x,z"]
+ *
+ * Bundles the pure, worker-safe generators (src/terrain/gen, src/highway/net) with vite (SSR build into
+ * .smoke/genbench/), then times, per ABSOLUTE spot, in ONE process (= one terrain worker's caches):
+ *   corridorsInRect (a 400 m rect: the region's highway routes, first touch) · the first collider chunk after it ·
+ *   a neighbour chunk · the coarse cover tiles L6 / L5 / L4 (uncarved) · a carved L3 tile here and 2.5 km away.
+ * Z09-d result (2026-12-17): corridorsInRect first touch 0.5–1.7 s, then a chunk 30–140 ms, L6 8–34 ms; every
+ * worker pays the first touch on its own → teleport arrivals rush the cover tiles before the colliders, and a
+ * prefetch warms each worker (WorkerPool.warmAll).
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..').replace(/\\/g, '/');
+const dir = join(root, '.smoke', 'genbench').replace(/\\/g, '/');
+const arg = process.argv.indexOf('--spots');
+const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
+  .split(';')
+  .map((s) => s.split(',').map(Number));
+mkdirSync(dir, { recursive: true });
+writeFileSync(
+  join(dir, 'entry.ts'),
+  `import { buildTile } from '${root}/src/terrain/gen/tile';
+import { buildChunk } from '${root}/src/terrain/gen/chunk';
+import { corridorsInRect } from '${root}/src/highway/net/corridors';
+import { CONFIG } from '${root}/src/config';
+const seed = CONFIG.game.seed;
+const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
+buildTile(6, 0, 0, seed); buildChunk(0, 0, seed); buildTile(3, 0, 0, seed); // JIT + home region
+const T = (L: number, x: number, z: number) => { const S = 64 * 2 ** L; return t(() => buildTile(L, Math.floor(x / S), Math.floor(z / S), seed)); };
+for (const [x, z] of ${JSON.stringify(spots)}) {
+  const k = t(() => corridorsInRect(x - 200, z - 200, x + 200, z + 200));
+  const c = t(() => buildChunk(Math.floor(x / 128), Math.floor(z / 128), seed));
+  const c2 = t(() => buildChunk(Math.floor(x / 128) + 1, Math.floor(z / 128), seed));
+  console.log(\`[gen] \${x},\${z}: corridors \${k} ms · chunk \${c} / \${c2} · L6 \${T(6, x, z)} · L5 \${T(5, x, z)} · L4 \${T(4, x, z)} · L3 \${T(3, x, z)} · L3 +2.5 km \${T(3, x + 2500, z)}\`);
+}
+`,
+);
+const { build } = await import(pathToFileURL(join(root, 'node_modules', 'vite', 'dist', 'node', 'index.js')).href).catch(() => import('vite'));
+await build({
+  configFile: false,
+  root,
+  logLevel: 'warn',
+  build: { ssr: `${dir}/entry.ts`, outDir: `${dir}/dist`, emptyOutDir: true, minify: false, rollupOptions: { output: { format: 'esm', entryFileNames: 'out.mjs' } } },
+});
+await import(pathToFileURL(join(dir, 'dist', 'out.mjs')).href);

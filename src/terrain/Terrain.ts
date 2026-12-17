@@ -392,12 +392,13 @@ export class Terrain implements ITerrain {
 
     this.profT = performance.now();
     // Z09 (T1): the teleport rush ends by itself (coarse coverage first only while the warp is up)
-    const rush = this.frame < this.rushUntil;
+    const now = performance.now();
+    const rush = now < this.rushUntil;
     if (this.tiles.rush !== rush) {
       this.tiles.rush = rush;
       this.pool.typeBias.scatter = rush ? 30000 : 0;
     }
-    if (this.frame < this.pre.until) this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, 3000);
+    if (now < this.pre.until) this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, CONFIG.streaming.prefetchPriority ?? 3000);
     this.pool.pump(budgetMs);
     this.tick('pump');
     const deadline = performance.now() + budgetMs;
@@ -1228,26 +1229,34 @@ export class Terrain implements ITerrain {
       return dx * dx + dz * dz > k2;
     });
     this.colliders.requestArea(ax, az, radius + 64);
-    this.rushUntil = this.frame + Math.round(rushS * 60);
+    // Z09-d: real time (in frames, 3 s of rush lasted 25 s at the 7 fps of a loaded arrival)
+    const S = CONFIG.streaming;
+    this.tiles.rushLevels = Math.max(1, S.rushLevels ?? 3);
+    this.tiles.coverLevels = Math.max(0, S.coverLevels ?? 1);
+    this.rushUntil = performance.now() + rushS * 1000;
   }
 
   /** Boosted budgets while a cover hides the screen: uploads × k, collider builds 4 per frame (k ≤ 1 = normal). */
   setBoost(k: number): void {
     const on = k > 1;
     this.boostK = on ? k : 1;
-    this.colliders.maxBuildsPerFrame = on ? 4 : 1;
-    if (!on) this.rushUntil = Math.min(this.rushUntil, this.frame + 30); // the finer levels go back to normal order
+    this.colliders.maxBuildsPerFrame = on ? Math.max(1, CONFIG.streaming.colliderBuilds ?? 4) : 1;
+    if (!on) this.rushUntil = Math.min(this.rushUntil, performance.now() + 500); // the finer levels go back to normal order
   }
 
   /** Warm a possible destination up (ABSOLUTE): coarse tiles + collider data, low priority, for `seconds`. */
   prefetchAt(ax: number, az: number, radius: number, seconds = 6): void {
     if (!this.ready) return;
     const p = this.pre;
+    // Z09-d: a new destination (not the same hover again) warms every worker's corridor-route cache: the first
+    // collider chunk / carved tile at a new place costs 0.5–1.7 s in each worker, then 15–150 ms
+    const fresh = performance.now() > p.until || Math.abs(p.x - ax) > 600 || Math.abs(p.z - az) > 600;
     p.x = ax;
     p.z = az;
     p.r = Math.max(800, Math.min(radius, 2600));
-    p.until = this.frame + Math.round(seconds * 60);
+    p.until = performance.now() + seconds * 1000;
     this.colliders.requestArea(ax, az, 200, 2500);
+    if (fresh && CONFIG.streaming.warmWorkers) this.pool.warmAll({ type: 'chunk', cx: Math.floor(ax / CHUNK), cz: Math.floor(az / CHUNK) });
   }
 
   /**

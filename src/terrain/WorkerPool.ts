@@ -224,6 +224,14 @@ export class WorkerPool {
     return best;
   }
 
+  /**
+   * Z09-d (T1): the same job on EVERY worker, outside the queue, result thrown away: warms each worker's own caches
+   * (a collider chunk at a teleport destination builds that region's corridor routes, 0.5–1.7 s on first touch).
+   */
+  warmAll(msg: JobMsg): void {
+    for (let i = 0; i < this.workers.length; i++) void this.runOnce(msg, i);
+  }
+
   /** One-off job outside the queue (debug / determinism checks). Resolves with the raw result. */
   runOnce(msg: JobMsg, worker = 0): Promise<unknown> {
     const id = this.nextId++;

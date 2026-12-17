@@ -310,7 +310,10 @@ export class Engine {
     if (timing) perf.tickStart(Math.max(0, Math.min(5000, rawMs))); // Z02: the interval that ended = the last tick's work
     const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.calmFrames = rawMs < Math.max(CONFIG.ui.fadeSettleMs, this.paceMs * 1.8) ? this.calmFrames + 1 : 0;
+    // Z09-d: a slow but steady machine (6–10 fps under load, phones) learns its pace too, slowly, so "calm" exists
+    // there (else every warp waits its full maxWait: 3 s counted at ≤ 0.1 s a frame = 4.5 s real at 7 fps)
     if (rawMs < 100) this.paceMs += (rawMs - this.paceMs) * 0.02;
+    else this.paceMs += (Math.min(rawMs, 250) - this.paceMs) * 0.005;
     this.last = now;
     this.realDt = realDt;
     this.frame++;

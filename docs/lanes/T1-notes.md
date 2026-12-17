@@ -489,6 +489,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   no rerun. Fixed the script: rows written to `.smoke/perf/teleport-timing.json` after EVERY hop (`partial: true`),
   complete cap 15 → 10 s, header says how to run it (run_in_background, timeout ≥ 1500000, `> .smoke/tt.log 2>&1`).
   Follow-up Z09-d = that run + the tuning (CONFIG.streaming, TileManager.rushLevels).
+- **Z09-d GPU timing run + tuning** (2026-12-17): FIRST NUMBERS (5 hops; the page then hung in hop 6 for 10+ min,
+  rAF dead, renderer at 2 cores: killed it; the script now ends the run after 90 s without an answer, `orStall`).
+  Desktop high, AMD iGPU, busy machine: ground control 2.3 / 2.75 / 4.1 / 5.0 s, air 4.55 s; EVERY stream timed out
+  (2.0–2.8 s, air 1.0); holes@control 53–191 = holesMax (the 4 km cover tiles had NOT arrived); 500–665 worker jobs
+  pending; 6–17 fps during the warp. Two causes, both found with `node scripts/perf/genbench.mjs` (new: vite-SSR
+  bundles the pure generators, times them in Node, no browser, seconds):
+  1. `corridorsInRect` (T5, highway routes of the region) costs 0.5–1.7 s on FIRST touch, per worker (own caches);
+     after it a chunk is 30–140 ms, L6/L5/L4 tiles 8–34 ms (uncarved: carveMaxLevel 3). Collider chunks (−2e6 / −1e6)
+     ran first on all 3 workers → the cheap cover tiles waited ≥ 1–2 s. FIX: `TileManager.coverLevels` (CONFIG
+     streaming.coverLevels 1): the coarsest rush level (if uncarved) at −3e6, before the colliders; prefetch =
+     `WorkerPool.warmAll` (one chunk job on every worker, outside the queue, result dropped) once per new destination,
+     and its coarse tiles at `prefetchPriority` −5000 (+2000 a level), ahead of the view's fine tiles (was 3000:
+     behind ~600 pending jobs = never ran in a 1.2 s hover). Asked T5 for a cheaper first touch.
+  2. The warp's calm gate (`engine.calmFrames`, threshold 1.8 × paceMs) never opened at 6–10 fps: paceMs learnt only
+     from frames < 100 ms → every warp waited maxWaitS (3 s at ≤ 0.1 s a frame = 4.5 s real). FIX: paceMs also
+     learns from slow frames (min 250, rate 0.005).
+  Also: rush / prefetch windows in real time (were frames: 3 s of rush = 25 s at 7 fps); streaming.radius 96 caps
+  what the caller asks (Teleporter asks 160 → 4–9 chunks instead of 9–16); uploadBoost 3 → 4; collider builds while
+  boosted 4 → 8 (`colliderBuilds`). NOT re-measured (smoke budget spent): next session with a smoke budget runs
+  `teleport-timing.mjs` again (background, timeout 1500000, `> .smoke/tt.log 2>&1`) to check gnd ≤ 2 s, air ≤ 0.8 s,
+  prefetch gain ≥ 25 %. If still slow: the main thread at 6 fps during arrivals is the next suspect (perf hitches).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

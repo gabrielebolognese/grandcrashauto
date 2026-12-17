@@ -2450,12 +2450,20 @@ export const CONFIG = {
     groundTimeoutMobileS: 3.0, // … and on phones
     airTimeoutS: 0.8, // an air arrival waits at most this long for coarse coverage
     airAgl: 150, // m above the ground: a placement this high is an air arrival (no collider wait)
-    radius: 160, // m of collider chunks around a ground arrival
+    // Z09-d (GPU timing run): the first collider chunk / carved tile at a new place costs 0.5–1.7 s PER WORKER (the
+    // highway corridor routes of that region, T5's corridorsInRect; then 15–150 ms). So: the 4 km cover tiles (no
+    // carving, ~20 ms) jump ahead of the colliders, and a prefetch warms every worker's corridor cache during the hover.
+    radius: 96, // m of collider chunks a ground arrival waits for (a cap on what the caller asks; the rest streams after)
     recentreDist: 1000, // re-centre the floating origin when the arrival is farther than this from the local origin
-    uploadBoost: 3, // × CONFIG.terrain.uploadBudgetMs while the cover hides the screen
-    rushS: 3, // s of coarse-first tile ordering after an arrival
+    uploadBoost: 4, // × CONFIG.terrain.uploadBudgetMs while the cover hides the screen
+    colliderBuilds: 8, // collider builds per frame while boosted (still within the boosted upload budget)
+    rushS: 3, // s (real time) of coarse-first tile ordering after an arrival
+    rushLevels: 3, // coverage levels (maxLevel … maxLevel − n + 1) that jump the queue during the rush, coarsest first
+    coverLevels: 1, // … of which the coarsest n go even before the arrival colliders (holes = 0 in ~0.2 s)
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
-    prefetchS: 6, // … kept wanted this long after the hover
+    prefetchS: 6, // … kept wanted this long (real s) after the hover
+    prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles
+    warmWorkers: true, // prefetch: one collider chunk at the destination on EVERY worker (builds its corridor cache)
     boostMaxS: 8, // safety: a boost nobody ended stops after this
     boomRadius: 25, // arrival boom: knock-over radius (m) …
     boomInner: 5, // … nothing inside this (the player stands at its centre)
