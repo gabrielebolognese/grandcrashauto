@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1089 · 2026-12-17
+Endpoint version: 1090 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10605,6 +10605,7 @@ Commands:
   latched for you).
 - State: `gca.json().features.clingtread = { on, gripping, surface: floor|wall|ceiling|air, steepDeg, normalY,
   height, convoy, convoyCrashed, prints, printsTotal, windows, arc: climb|wrap|null, falls, bestFall }`.
+- Deep link: `?cling=<gca commands>` runs them 1.5 s into driving (e.g. `?cling=teleport downtown;wait 4;cling climb`).
 - Events: `clingtread.grip {surface}`, `clingtread.letGo {height}`, `clingtread.landing {position, height, speed}`,
   `clingtread.convoy {count}`.
 
@@ -14225,6 +14226,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1090 · 2026-12-17:** Video maker: ?cling=<commands> runs a Clingtread scene at boot (e.g. ?cling=teleport downtown;wait 4;cling climb).
 
 - **v1089 · 2026-12-17:** Live camera feeds pause their renders under the teleport warp and while the arrival streams, and the wonder-label catalog rebuilds in small slices: no more half-second hitches right after a far teleport.
 
