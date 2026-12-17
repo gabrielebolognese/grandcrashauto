@@ -106,6 +106,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ground-aligned: `rot = angle − π/2` points a SPARK streak outward), storm = crawling sparks (turb), ash = 2.2× embers.
   - Spawn → Explosions also has blast.crystal / voxel / candy / storm.
 
+- **T8-N05 Technicolor** (2026-12-17, landed v920 / v926 / v935; one smoke run: boots, 0 GLSL errors, machine saturated). Paint layer `src/fx/paint/` (owned by Fx,
+  `ctx.fx.paint` = PaintLayer, IFx augmentation in fxApi.ts): ONE InstancedBufferGeometry draw of polar discs (centre +
+  2 rings × 8, `position.y` = which vec4 + one-hot `aSel` pick the vertex height from aH0..3: 16 sampled heights
+  conform each splat; no depth texture exists, so "hint mode" everywhere). Ring buffer 4096 / 1024 (phones), the oldest
+  6 % fade 4 s ahead of the head; mesh `noOriginShift`, centres shifted in `shift()`. Kinds ground / wall (aspect 2.6:
+  the disc stretches down, drips grow in the shader) / ring / slick (water, 40 s) / hand (handprint SDF) / powder;
+  styles plain / UV (glows × uNight) / ink (white rim). `blast(o)` = job queue (lands 0.22 s late so craters exist,
+  ≤ 160 rays / frame): primary (17 rays), 8 wall rays (`castRayAndGetNormal`, building / staticProp / wreck / misc
+  only), satellites. `surfaceSplat` (paint balls: probe 5 ways), `car()` (THREE ray onto the player car meshes,
+  12-slot buffer parented to `vehicle.object`, cleared on carReset; TODO(T8-N05) T6 paint seam), `people()` = GPU list
+  of 8 (`src/fx/paint/people.ts`, read by the NPC material: `npcPaintTint` in npcColor, cache key npc-skin-v5; every
+  person program family incl. crowds / pool / ragdolls), `wash()` (ring by ring from the camera), rain retires the
+  oldest. `src/fx/paint/hook.ts` PAINT_HOOK: Blast.ts picks the blast's paint colour (dust via `paintDust`, far plume
+  `tint`; nuke → 'rainbow') and PaintMode reuses it (`paintColorNear`). FarPlumes: `PlumeOpts.tint`, aPC is vec4 now
+  (z = tint). `fx.powder(pos, r, color, n, life, fall)` = big coloured puffs (fall > 0 = fallout).
+  Feature `src/features/technicolor/` (slot fx, `ctx.features.technicolor`): PaintMode (candidates from `blast` (3) >
+  `explosion` (2) / hero `damage.hit` (2.5, aura colour) > `damage.hit` (1), deduped per frame), rainbow nuke (7 rings
+  of 'ring' splats sliced 24 / frame + Extras fallout 60 s), Extras (X01 weapons paintBomb / paintCannon /
+  powderGrenade painting via `weaponHit`, powder clouds, festivals ≤ 2, PowderBalloons ≤ 8 with fixed ball colliders),
+  PowderSheet (1 draw, GPU puffs), Festival (merged site + 2 instanced speakers + 36-balloon arch = 1 D01 target, C04
+  plaza area, the drop every 8 bars on its own real clock, in step with `IAudio.cineFestival` = FestivalSounds +
+  `Sfx.festivalStep`). Commands `paint …`, `festival …`, `powderballoon`; god World ▸ Paint; Codex fx.technicolor +
+  fx.festival; phone THROW chip (foot, touchOnly, near a festival).
+  - DEVIATIONS: no depth-reconstructed decals (no engine depth texture); no per-handle paint bits in iExtra.w (the GPU
+    list covers everyone); traffic cars are not painted (player car only); no 60 C01 pool handles at the festival
+    (C04 crowd only; cars throw people via `npcs.ragdollBlast`); small blasts still make the festival crowd panic (C04
+    default); no giggle layer; no F2 photo-mode "Paint" posterize chip; slicks don't drift; no D03 collapse for speakers.
+  - Nothing seen on screen (build rule). If splats float / sink, `lift` in paintMaterial VERT; if walls show no drips,
+    check the tangent frame in `writeSlot` (wall T = (nz, 0, −nx) so B = up); if people never tint, PEOPLE_PAINT
+    uniforms (sRGB 0..1, birth on the paint clock).
+
 - **F10 far plumes** (2026-12-17, task F10). `src/fx/FarPlumes.ts` (owned by Fx: `fx.plume(o)` LOCAL base /
   `clearPlumes()` / `plumes` getter (fresh array) / `farPlumes`; IFx augmentation + `plumeAdded` event in fxApi.ts),
   config `CONFIG.features.farplumes` (= PLUMES, defined in FarPlumes.ts). ABSOLUTE ax/az, rewritten local every frame

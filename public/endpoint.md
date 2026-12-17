@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 939 · 2026-12-17
+Endpoint version: 940 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12390,6 +12390,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v940 · 2026-12-17:** Technicolor is complete: Paint mode, palettes, paint weapons, the rainbow nuke, the colour festival and powder balloons (Codex: Technicolor, Colour festival).
 
 - **v939 · 2026-12-17:** F16: aurora storms, shooting-star showers with bolides, a noon total eclipse (corona, diamond ring), a full-circle rainbow from the air, god rays and a great comet. Try 'night; aurora storm; shootingstars intense; comet on' or 'eclipse solar 60' (Tab → Time & Weather → Sky spectacle).
 
