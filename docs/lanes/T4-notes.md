@@ -943,6 +943,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     gear → `oc.shed` (12 teeth max), press → jam + small blast, pendulum → rod snaps (`pendr*` stump geometry, bob =
     a D01 debris cylinder with the swing velocity, `Rec.snapped`). The machine's own crushes / swats pass
     `sourceRef: CLOCK_OWNER` (a press never breaks on the car it flattens); the runaway wheel and tower landings don't.
+  - Turntable ride assist (`rideStep`, fixed step): bodies on a disc slower than `rideSlip` 6 m/s relative to its
+    surface are eased to ω × r (+ yaw rate) at `rideGrip` 3/s; faster ones keep their motion (the fling).
+    Overclock races every clock tower's hands (`handExtra`); seizing freezes them (`handFrozen`) until restore.
     D01 calibration: dp = impulse (Δv m/s) × kindScale (explosion 12): a medium blast ≈ 240 dp.
   - The ONE smoke run (`--params clocktest --scenario idle --seconds 150`, medium; `?clocktest` = `day; pendulum go
     car` after 4 s): no page errors, 94 draws / 423k tris whole scene; the shot shows Pendulum Road, the arches and

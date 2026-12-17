@@ -137,6 +137,8 @@ export class Overclock {
         S.setTint(p);
       }
     }
+    // the clock towers' hands race while the machine runs hot
+    if (this.state === 'ramp' || this.state === 'fail') S.handExtra += dt * (this.mul - 1) * 0.25;
     if (this.state === 'ramp') {
       this.sparks(dt);
       if (this.t >= CC.overclockTime) this.beginFail();
@@ -442,6 +444,7 @@ export class Overclock {
   private seize(): void {
     this.state = 'seized';
     const S = this.sys;
+    S.handFrozen = ((this.ctx.env.clockHours ?? 12) + S.handExtra) % 24;
     for (const k of this.keys) {
       S.frozen.set(k, S.T + (S.extra.get(k) ?? 0));
     }
@@ -465,6 +468,8 @@ export class Overclock {
     this.roll = null;
     this.mul = 1;
     this.t = 0;
+    S.handExtra = 0;
+    S.handFrozen = null;
     if (this.state !== 'idle') {
       this.state = 'idle';
       _v.set(0, 0, 0);

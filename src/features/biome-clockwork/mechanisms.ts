@@ -164,6 +164,9 @@ export class MechSystem {
   T = 0;
   readonly extra = new Map<string, number>();
   readonly frozen = new Map<string, number>();
+  /** Clock hands: extra hours raced during an overclock, and the time they froze at when the machine seized. */
+  handExtra = 0;
+  handFrozen: number | null = null;
   /** Piston slam override (the strike of twelve): game seconds since, < 0 = off. */
   slamT = -1;
   private anchorX = 0;
@@ -724,7 +727,7 @@ export class MechSystem {
   /** Every shown moving part, from the pure pose at the mechanism clock. */
   private writeMoving(): void {
     const M = this.movingMesh;
-    const hours = this.ctx.env.clockHours ?? 12;
+    const hours = this.handFrozen ?? (this.ctx.env.clockHours ?? 12) + this.handExtra;
     for (const r of this.visible) {
       if (!r.shown) continue;
       const m = r.m;
@@ -1212,7 +1215,8 @@ export class MechSystem {
         b.setNextKinematicRotation(_rot);
       }
       r.hitT += dt;
-      if (r.m.kind === MK.piston) this.pistonStep(r);
+      if (r.m.kind === MK.turntable) this.rideStep(r, dt);
+      else if (r.m.kind === MK.piston) this.pistonStep(r);
       else if (r.m.kind === MK.pendulum) this.bobStep(r);
       else if (r.m.kind === MK.cogwheel && !r.roll) this.slotStep(r);
     }
@@ -1249,6 +1253,48 @@ export class MechSystem {
     const traffic = (this.ctx.features as unknown as { traffic?: { wake?(h: number): void } }).traffic;
     for (let k = 0; k < qWakeN; k++) traffic?.wake?.(qWake[k]);
     return qN;
+  }
+
+  /**
+   * Riding a turntable: dynamic bodies on the disc that move slower than `rideSlip` relative to its surface are carried
+   * (horizontal velocity eased toward ω × r, yaw rate toward ω); faster ones (a car driving off) keep their own motion,
+   * so the rim flings them. Rapier's vehicle friction on the kinematic disc does the rest.
+   */
+  private rideStep(r: Rec, dt: number): void {
+    const m = r.m;
+    const w = m.speed * this.speedMul(m);
+    if (Math.abs(w) < 1e-4) return;
+    const o = this.ctx.origin.offset;
+    const tip = tipRadius(m);
+    const shape = this.shape(`ride${Math.round(tip)}`, () => new R.Cylinder(1.6, tip));
+    const cx = m.ax - o.x;
+    const cz = m.az - o.z;
+    const n = this.query(cx, r.y + 0.25 + 1.6, cz, ROT0, shape, tip + 3);
+    if (!n) return;
+    const k = 1 - Math.exp(-CC.rideGrip * dt);
+    for (let i = 0; i < n; i++) {
+      const b = this.ctx.physics.world.getRigidBody(qBody[i]);
+      if (!b) continue;
+      const p = b.translation(_bt);
+      const rx = p.x - cx;
+      const rz = p.z - cz;
+      // surface velocity of the disc under the body: ω ŷ × r
+      const sx = w * rz;
+      const sz = -w * rx;
+      const lv = b.linvel(_lv);
+      const ex = lv.x - sx;
+      const ez = lv.z - sz;
+      if (ex * ex + ez * ez > CC.rideSlip * CC.rideSlip) continue;
+      _lv.x = lv.x - ex * k;
+      _lv.y = lv.y;
+      _lv.z = lv.z - ez * k;
+      b.setLinvel(_lv, true);
+      const av = b.angvel(_c);
+      _c.x = av.x;
+      _c.y = av.y + (w - av.y) * k;
+      _c.z = av.z;
+      b.setAngvel(_c, true);
+    }
   }
 
   /** The piston crush rule: bodies under the head in its last metres, once per body per stroke. */

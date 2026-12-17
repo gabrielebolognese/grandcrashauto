@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 833 · 2026-12-17
+Endpoint version: 834 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1422,7 +1422,7 @@ haze. A land of giant turning gears, pistons and pendulums: time it or get crush
   riveted plates, small cogs that pop and roll, scrap, glowing lamp posts; steam vents puff every 3–8 s near you.
 - **The mechanisms** (2–6 per 2 km, pure layout: the same poses for everyone at the same mechanism time):
   **turntable gears** Ø 40–300 m flush with the plain, many meshing with a neighbour that turns the other way
-  (cars ride them and get flung off the rim) · **upright cogwheels** Ø 100–400 m half out of slots as deep as their
+  (a parked or slow car rides round with the disc; floor it off the rim and it is flung) · **upright cogwheels** Ø 100–400 m half out of slots as deep as their
   radius (fall in and the teeth grind you) · **piston presses** (heads Ø 22–50 m, strokes 36–76 m, every 6–14 s:
   an eased rise, a slam, 1 s on the anvil) · **pendulum gates** (150–300 m rods, 28–43 m brass bobs swinging 40°
   across the road at up to 45 m/s, period 2π√(L/14) = 21–28 s; signal lamps on the arches: green = safe gap) ·
@@ -1440,10 +1440,10 @@ haze. A land of giant turning gears, pistons and pendulums: time it or get crush
   towers (≈ 10 medium blasts) topple about their base, land with a last bell and spill rolling brass gears:
   `clockwork fell [toward]` does it now. All of it comes back with `clockwork restore`.
 - **Overclock:** shoot the Mainspring (any weapon) or `overclock [here]`: every mechanism within 5 km speeds up × 3
-  over 3 s (pairs keep meshing), glows red-hot, screams; at +30 s the **cascade failure** races outward over 5 s:
+  over 3 s (pairs keep meshing), glows red-hot, screams, and every clock tower's hands race; at +30 s the **cascade failure** races outward over 5 s:
   30 % of the gears shed 4–12 teeth (real flying debris near you), pistons jam and burst in steam, drawbridges slam
   down, **one upright cogwheel jumps its axle and rolls away across the plain for 60 s** crushing everything on its
-  path, then wobbles and falls flat. Everything overclocked **seizes** until `clockwork restore` (or a world
+  path, then wobbles and falls flat. Everything overclocked **seizes** (the clocks freeze at the wrong time) until `clockwork restore` (or a world
   restore). `clockwork status` → `overclock.state` (idle / ramp / fail / seized), `rolling`.
 - **The strike of twelve:** at 12:00 and 00:00 game time (in the plains) every clock tower chimes twelve times, every
   piston fires at once, the ground shakes, loose cars hop and a ring of steam vents blasts outward. Now:
@@ -11257,6 +11257,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v834 · 2026-12-17:** Parked cars now ride round on the Clockwork plains' turntable gears (floor it off the rim to get flung), and during an OVERCLOCK every clock tower's hands race, then freeze at the wrong time when the machine seizes. Try: turntable go car, then Tab → Chaos → Clockwork plains → OVERCLOCK.
 
 - **v833 · 2026-12-17:** Eight giant character balloons, a marching band and four floats march down the city boulevard: Spawn > Spectacle > Balloon parade (or 'parade city'). Shoot holes for wild flights, cut ropes, drive through the band and the music dies with its players; hit Puff twice.
 

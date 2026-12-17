@@ -22,6 +22,10 @@ export const CC = defineFeatureConfig('clockwork', {
   rescan: 5,
   refresh: 0.35,
   refreshMove: 100,
+  /** Turntable riding: bodies slower than rideSlip (m/s) relative to the disc are eased to its surface velocity at
+   *  rideGrip (1/s). */
+  rideSlip: 6,
+  rideGrip: 3,
   /** Crush rule (D01 apply): radius (m), impulse. */
   crushRadius: 4,
   crushImpulse: 6e5,
