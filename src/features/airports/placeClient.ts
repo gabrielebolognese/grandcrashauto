@@ -108,6 +108,7 @@ export class PlaceClient {
 
   private handle(m: { type?: string; i: number; j: number; seed: number; site: AirportSite | null; error?: string; ms: number; id?: string; model?: AirportModel | null; geo?: AirportGeo | null }): void {
     this.lastReply = performance.now();
+    this.timeouts = 0; // T1 hook (HEALTH-726): answering again = not stuck
     if (!m) return;
     if (m.type === 'build') {
       const id = m.id ?? '';
@@ -151,15 +152,17 @@ export class PlaceClient {
     }
     if (this.pending.size) {
       const now = performance.now();
+      let expired = false;
       for (const [k, t] of this.pending)
         if (now - Math.max(t, this.lastReply) > 12000) { // T1 hook (HEALTH-446): slow but answering ≠ stuck
           this.pending.delete(k);
-          if (++this.timeouts >= 3) {
-            reportError('[airports] placement worker stopped answering: placing on the main thread');
-            this.fail();
-            return;
-          }
+          expired = true;
         }
+      // T1 hook (HEALTH-726): one silent window = one timeout (not one per queued cell); a reply resets the count
+      if (expired && ++this.timeouts >= 3) {
+        reportError('[airports] placement worker stopped answering: placing on the main thread');
+        this.fail();
+      }
       return;
     }
     if (this.builds.size) return;

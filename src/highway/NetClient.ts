@@ -113,6 +113,7 @@ export class NetClient {
     if (!m || (m.type !== 'narrows' && m.type !== 'sites' && m.type !== 'airport' && m.type !== 'causeways')) return;
     const kind: NetCellKind = m.type;
     this.lastReply = performance.now();
+    this.timeouts = 0; // T1 hook (HEALTH-726): answering again = not stuck
     if (this.pending.delete(`${kind}:${m.i}_${m.j}`) && kind === 'airport') this.airportsInFlight--;
     if (m.seed !== CONFIG.game.seed) return; // another world meanwhile: the streamer asks again
     if (kind === 'airport') {
@@ -153,17 +154,20 @@ export class NetClient {
     if (!this.w) return;
     if (this.pending.size) {
       const now = performance.now();
+      let expired = false;
       for (const [k, t] of this.pending)
         // T1 hook (HEALTH-446): a busy worker on a saturated CPU answers its queue slowly but steadily: not a hang
         if (now - Math.max(t, this.lastReply) > 12000) {
           this.pending.delete(k);
           if (k.startsWith('airport:')) this.airportsInFlight--;
-          if (++this.timeouts >= 3) {
-            reportError('[highways] network worker stopped answering: Narrows / site gates on the main thread');
-            this.fail();
-            return;
-          }
+          expired = true;
         }
+      // T1 hook (HEALTH-726): one silent 12 s window = ONE timeout (it used to expire all 4 queued cells at once and
+      // kill the worker on a starved CPU); a reply resets the count, so only ~36 s of total silence falls back
+      if (expired && ++this.timeouts >= 3) {
+        reportError('[highways] network worker stopped answering: Narrows / site gates on the main thread');
+        this.fail();
+      }
       return;
     }
     this.idle += realDt;

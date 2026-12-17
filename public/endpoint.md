@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 746 · 2026-12-17
+Endpoint version: 747 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9949,6 +9949,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v747 · 2026-12-17:** Health check: the road-network and airport placement workers no longer give up after one slow startup on a busy CPU (fewer hitches, no false error overlay in ?debug).
 
 - **v746 · 2026-12-17:** P08 lane notes (no gameplay change).
 
