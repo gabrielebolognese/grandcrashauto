@@ -20,6 +20,7 @@ import { VehicleSweep } from './sweep';
 import type { IRagdolls, RagdollLaunch, RagdollOwner, RagdollPart, RagdollRayHit, RagdollReturn, RagdollSource, RagdollStats, Vec3Like } from './types';
 import { frameFromParticles, partPoint, pointVsBody, segSphere, segVsBody } from './people';
 import { len2, len3, fix } from '../../npc/nogc';
+import { VOID_HOOK } from '../god-void/hook'; // T2 hook (T2-N16)
 
 /** Body states. */
 // ASK-T2-mxrcnaro (T2-N14 pocket planets): radial gravity + the sphere as the ground plane
@@ -1351,6 +1352,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   /** Walkable height at (x, z) nearest below y (viaduct decks vs the street under them). */
   private hAt(x: number, y: number, z: number): number {
     const w = this.ctx.world;
+    if (VOID_HOOK.n > 0 && VOID_HOOK.insideLocal(x, z)) return -1e4; // T2 hook (T2-N16): no ground inside a void
     const h = w.groundHeightNear ? w.groundHeightNear(x, y, z) : w.groundHeightAt(x, z);
     return Number.isFinite(h) ? h : -1e4;
   }

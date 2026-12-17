@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { VOID_GLSL_BLOCK, VOID_GLSL_DECL, bindVoidUniforms } from '../../features/god-void/uniforms'; // T2 hook (T2-N16)
 
 /**
  * Weather surface patch (SPEC-PART3 §6): `patchMaterial(mat, kind)` injects wetness (darker, glossier), puddles
@@ -103,6 +104,8 @@ export function patchMaterial(material: THREE.Material, kind: PatchKind): void {
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uPuddles = WET_UNIFORMS.uPuddles;
     shader.uniforms.uEclipse = ECLIPSE_UNIFORMS.uEclipse;
+    const voidOn = kind === 'road' || kind === 'ground'; // T2 hook (T2-N16): the Void erases roads + ground
+    if (voidOn) bindVoidUniforms(shader.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEnvWorld;\nvarying vec3 vEnvNormal;')
       .replace(
@@ -138,7 +141,7 @@ uniform float uRain;
 uniform float uTime;
 uniform float uPuddles;
 uniform vec4 uEclipse;
-${GLSL_NOISE}`,
+${GLSL_NOISE}${voidOn ? VOID_GLSL_DECL : ''}`,
     );
     // Applied right before the lighting chunk, i.e. AFTER every other patch (owners' own onBeforeCompile code
     // that sets diffuse/roughness on the standard chunks) — so wetness/snow always win.
@@ -146,7 +149,7 @@ ${GLSL_NOISE}`,
     const anchor = anchors.find((a) => shader.fragmentShader.includes(a));
     if (!anchor) return;
     const pbr = anchor === anchors[0];
-    const block = `
+    const block = `${voidOn ? VOID_GLSL_BLOCK : ''}
   {
     vec2 envPA = vEnvWorld.xz + uOrigin.xz;
     float envUp = clamp(normalize(vEnvNormal).y, 0.0, 1.0);

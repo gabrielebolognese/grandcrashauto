@@ -27,6 +27,7 @@ import { Tyres } from './Tyres';
 import { Shield } from './Shield';
 import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01)
 import { JUNK_HOOK, type JunkHost } from './junkHook';
+import { VOID_HOOK } from '../features/god-void/hook'; // T2 hook (T2-N16)
 
 /**
  * The player car (spec §6, §10, part 3 §6–§8b). Owner: src/vehicle.
@@ -1812,6 +1813,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const K = CONFIG.vehicle.killFloor;
     const terrain = this.ctx.terrain as (GameContext['terrain'] & { readonly isSuspended?: boolean }) | undefined;
     if (!terrain || terrain.isSuspended) return CONFIG.world.killY;
+    if (this.groundlessOn && VOID_HOOK.falling.size > 0) return K.hardStop; // T2 hook (T2-N16): a void's 600 m fall is a show, not a reset
     const stale = this.floorY !== this.floorY || this.stepCount % 6 === 0 || Math.abs(x - this.floorX) + Math.abs(z - this.floorZ) > 30 || Math.abs(y - this.floorRefY) > 40;
     if (stale) {
       let g = NaN;

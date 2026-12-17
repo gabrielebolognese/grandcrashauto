@@ -10,6 +10,7 @@ import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
 import { leakWatch } from '../../core/leakWatch';
 import { len3 } from '../../core/math';
 import { iceGripAt } from '../thinice/hook';
+import { VOID_HOOK } from '../god-void/hook'; // T2 hook (T2-N16)
 
 /**
  * V01 · One spawned vehicle: a dynamic Rapier body (round cuboid from the recipe, mass × s³), a
@@ -117,7 +118,9 @@ export class FleetVehicle implements FleetVehicleHandle {
   private restLen = 0.3;
   private hardY: number[] = [];
   private wheelGroups = groups(G.ALL, G.WORLD | G.PARKED | G.PLAYER);
-  private predicate = (c: RAPIER.Collider) => c.parent()?.handle !== this.body?.handle;
+  // T2 hook (T2-N16): falling through a void, the wheel rays skip the ground (G.WORLD colliders)
+  private predicate = (c: RAPIER.Collider) =>
+    c.parent()?.handle !== this.body?.handle && !(VOID_HOOK.falling.size > 0 && !!this.body && VOID_HOOK.falling.has(this.body.handle) && ((c.collisionGroups() >>> 16) & G.WORLD) !== 0);
   fire: FireHandle | null = null;
   fireT = 0;
   /** No ground collider under it yet (spawned right after a teleport, terrain still streaming): held frozen. */

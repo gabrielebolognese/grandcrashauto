@@ -4,6 +4,7 @@ import { G, groups } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
 import { camGround, expK } from './camMath';
 import { UP_FRAME, upToReal } from './UpFrame';
+import { VOID_HOOK } from '../features/god-void/hook';
 
 const _dir = new THREE.Vector3();
 const _o = new THREE.Vector3();
@@ -89,6 +90,7 @@ export function castSolid(ctx: GameContext, origin: THREE.Vector3, dir: THREE.Ve
  */
 export function clampAboveGround(ctx: GameContext, p: THREE.Vector3, refY: number, clearance: number, maxAbove = 3): void {
   if (UP_FRAME.on) return; // T2-N14: a virtual point on a pocket planet (the occlusion rays keep it out of the ground)
+  if (VOID_HOOK.n > 0 && VOID_HOOK.insideLocal(p.x, p.z)) return; // T2-N16: no ground (nor sea level) inside a void: follow the fall
   let g = -Infinity;
   try {
     g = camGround(ctx, p.x, p.z);
