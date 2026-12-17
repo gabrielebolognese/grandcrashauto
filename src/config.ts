@@ -243,7 +243,7 @@ export const CONFIG = {
       drops: [450, 1400, 2800], // rain/snow streaks by quality weatherLevel
       // G10 (B05-b): sandstorm dust (weather kind 'sandstorm'): visibility at full dust, sun dim share, grip, fog tint
       dust: { visibility: 120, sunDim: 0.6, grip: 0.8, color: '#c98a4b', streaks: 1.6 },
-      weights: { clear: 26, fewClouds: 26, cloudy: 18, overcast: 9, lightRain: 8, heavyRain: 4, storm: 3, fog: 4, snow: 2, sandstorm: 0 }, // sandstorm only where a biome's odds list it (desert)
+      weights: { clear: 26, fewClouds: 26, cloudy: 18, overcast: 9, lightRain: 8, heavyRain: 4, storm: 3, fog: 4, snow: 2, sandstorm: 0, blizzard: 0, thickFog: 0, hail: 0 }, // sandstorm only where a biome's odds list it (desert); G10 kinds likewise
       kinds: {
         clear: { cover: 0.04, rain: 0, storm: 0, fog: 0, wind: 2.5, clouds: 0.22, snowAll: 0 },
         fewClouds: { cover: 0.22, rain: 0, storm: 0, fog: 0, wind: 4, clouds: 0.62, snowAll: 0 },
@@ -256,6 +256,11 @@ export const CONFIG = {
         snow: { cover: 0.94, rain: 0.6, storm: 0, fog: 0.32, wind: 5, clouds: 1, snowAll: 1 },
         // G10 (B05-b): blowing dust: orange streaks, ochre fog, sun ×0.4, ~120 m visibility, grip 0.8
         sandstorm: { cover: 0.42, rain: 0, storm: 0.2, fog: 0.25, wind: 18, clouds: 0.3, snowAll: 0, dust: 1 },
+        // G10 (T2): blizzard = snow everywhere in a 22 m/s gale, 60 m visibility, grip 0.35; thick fog 35 m; hail =
+        // bouncing ice out of a dark storm sky (rain 0.6 as hail), grip 0.7
+        blizzard: { cover: 1, rain: 1, storm: 0.3, fog: 0.8, wind: 22, clouds: 1, snowAll: 1, thick: 1, thickVis: 60, gripMax: 0.35 },
+        thickFog: { cover: 0.5, rain: 0, storm: 0, fog: 1, wind: 0.8, clouds: 0.35, snowAll: 0, thick: 1, thickVis: 35 },
+        hail: { cover: 1, rain: 0.6, storm: 0.4, fog: 0.22, wind: 9, clouds: 1, snowAll: 0, hail: 1, gripMax: 0.7 },
       },
     },
     // W07 · biome skies & perpetual night (src/world/env/skyOverride.ts). Presets are live-tunable here; other

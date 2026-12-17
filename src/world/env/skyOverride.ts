@@ -611,6 +611,10 @@ export class SkyOverride {
     out.windSpeed = raw.windSpeed;
     out.gust = raw.gust;
     out.dust = raw.dust ?? 0;
+    // T2 hook (G10): hail / thick air ride along
+    out.hail = raw.hail ?? 0;
+    out.thick = raw.thick ?? 0;
+    out.thickVis = raw.thickVis ?? 80;
     if (this.total < 0.0005) return out;
     const rawP = raw.rain + raw.snow;
     let dCover = 0;

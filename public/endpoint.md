@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 929 · 2026-12-17
+Endpoint version: 930 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4692,6 +4692,39 @@ Scenes:
 - **Rubber World jumbo** (~15 s): `physics preset rubber; fly jumbo 300; wait 2; split; wait 12; physics preset earth`.
 
 Aliases: `phys` = `physics`; `gzone`, `gravzone` = `gravityzone`.
+
+### G10 · Time & weather control
+
+What it is: the god menu's **Time & Weather** page (Tab / pad GOD / phone ☰ → Time & Weather): drag **Time of day** and
+the sky sweeps through dawn, noon, golden hour and night live over whatever you look at; **Lock time**; **Clock speed**
+×0.5 … ×120 (**×120 = a day in 12 s**); **Weather**: clear, few clouds, cloudy, overcast, drizzle, rain, storm, fog,
+snow, sandstorm and the new **blizzard** (snow everywhere in a 22 m/s gale, 60 m visibility, grip 0.35), **thick fog**
+(35 m) and **hail** (bouncing ice pellets out of a dark storm sky); **Sky mood**: every registered sky preset (neon,
+storm, volcanic, aurora, the new **blood-red sky**, the **eclipse**, …) anywhere in the world, overriding the biome sky;
+**Auto** hands it all back. Weather blends in ~3 s, moods in ~2 s.
+
+- **Eclipse sweep**: picking the eclipse plays a 6 s event: the moon's shadow races across the land toward you at
+  2 km/s (a dark front on the ground, roads, buildings and trees), people look up, the sky goes black with stars and the
+  streetlights come on, a blinding **diamond-ring flash** ends the sweep; totality holds 90 s, then the sky you had
+  comes back.
+- **Hail**: while it hails hard your car's roof dents, the windscreen cracks after ~20 s and every window shatters after
+  ~60 s; shop windows burst around you (a `hail { intensity }` game event every 0.5 s lets other glass react too).
+
+Commands:
+- `time HH:MM` / `time 7pm` / `time noon|sunset|golden|midnight` [`lock`] · `time lock` · `time unlock` · `time` (status).
+  `day`, `night`, `sunset`, `dawn` still work.
+- `timespeed <x>`: 1 = normal (a 24-min day), 120 = timelapse (a day in 12 s), 0 = freeze. Alias `timelapse`.
+- `weather clear|clouds|cloudy|overcast|drizzle|rain|storm|fog|snow|sandstorm|blizzard|thickfog|hail|auto`
+  (`weather auto` also clears sky moods and restarts the clock).
+- `mood blood|aurora|eclipse|neon|storm|volcanic|none` (any registered sky preset id) · `eclipse` (= mood eclipse).
+- State: `gca.json().features.timeweather` → `{ hours, time, locked, speed, weather, now, mood, eclipse, glass }`.
+- Bookmarks save `time lock`, `timespeed`, the new weather kinds and the mood.
+
+Filmable scenes:
+- "Golden sweep": `fly viper agl 300; time 14:00; time lock; wait 2; timespeed 120; wait 4; timespeed 1; time lock`
+- "Blood-red city": `time 17:30; time lock; mood blood; weather hail; cam orbit; wait 15`
+- "Eclipse": `time 13:00; time lock; fly viper agl 400; wait 3; mood eclipse; wait 12`
+- "Whiteout": `weather blizzard; car; gas; wait 15`
 
 ### G11 · Codex: how to play
 
@@ -12273,6 +12306,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v930 · 2026-12-17:** Tab → Time & Weather: drag the time of day, lock it, timelapse ×120 (timespeed 120), new weather blizzard / thick fog / hail (it cracks your windscreen), sky moods incl. a blood-red sky (mood blood) and an eclipse whose shadow races across the land (mood eclipse). weather auto hands it back.
 
 - **v929 · 2026-12-17:** The size ray's ME now works on your car: it grows to x12 or shrinks to x0.1 live, wheels, suspension, engine and mass scaling with it (god menu ME bigger / smaller, or sizeray me 8).
 

@@ -253,8 +253,8 @@ export interface IEnvironment extends GameSystem {
   patchMaterial?(material: THREE.Material, kind: 'road' | 'ground' | 'foliage' | 'building' | 'vehicle'): void;
 }
 
-export type WeatherKind = 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm';
-export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'];
+export type WeatherKind = 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm' | 'blizzard' | 'thickFog' | 'hail'; // G10 (T2): blizzard, thickFog, hail
+export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm', 'blizzard', 'thickFog', 'hail'];
 
 export interface WeatherState {
   kind: WeatherKind; // current (target) state
@@ -272,6 +272,11 @@ export interface WeatherState {
   gust: number; // m/s current gust on top of the mean
   /** G10 · 0..1 blowing dust (sandstorm: orange streaks, ochre fog, dimmed sun, ~120 m visibility). */
   dust?: number;
+  /** G10 · 0..1 share of the precipitation that falls as hail (bouncing ice). */
+  hail?: number;
+  /** G10 · 0..1 extra-thick air (thickFog, blizzard) pulling visibility down to `thickVis` m. */
+  thick?: number;
+  thickVis?: number;
 }
 
 // ───────────────────────── props & parked cars (src/world/props) ──────────────────

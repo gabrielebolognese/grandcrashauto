@@ -18,6 +18,11 @@ interface Params {
   snowAll: number;
   /** G10 · blowing dust 0..1 (sandstorm) */
   dust: number;
+  /** G10 (T2) · share of the rain that is hail, thick air 0..1 + its visibility (m), grip ceiling. */
+  hail: number;
+  thick: number;
+  thickVis: number;
+  gripMax: number;
 }
 
 const NEXT: Record<WeatherKind, WeatherKind[]> = {
@@ -29,9 +34,13 @@ const NEXT: Record<WeatherKind, WeatherKind[]> = {
   heavyRain: ['lightRain', 'storm', 'overcast'],
   storm: ['heavyRain', 'lightRain'],
   fog: ['clear', 'fewClouds', 'cloudy'],
-  snow: ['overcast', 'cloudy'],
+  snow: ['overcast', 'cloudy', 'blizzard'],
   // G10 (B05-b): only biomes whose odds list it (desert) ever roll it (global weight 0)
   sandstorm: ['clear', 'fewClouds', 'cloudy'],
+  // G10 (T2): likewise weight 0 unless a biome lists them (tundra blizzards, …)
+  blizzard: ['snow', 'overcast'],
+  thickFog: ['fog', 'cloudy'],
+  hail: ['heavyRain', 'storm', 'overcast'],
 };
 
 function params(kind: WeatherKind, out: Params): Params {
@@ -44,11 +53,15 @@ function params(kind: WeatherKind, out: Params): Params {
   out.clouds = k.clouds ?? 0.5;
   out.snowAll = k.snowAll ?? 0;
   out.dust = k.dust ?? 0;
+  out.hail = k.hail ?? 0;
+  out.thick = k.thick ?? 0;
+  out.thickVis = k.thickVis ?? 80;
+  out.gripMax = k.gripMax ?? 1;
   return out;
 }
 
 function blank(): Params {
-  return { cover: 0, rain: 0, storm: 0, fog: 0, wind: 3, clouds: 0.5, snowAll: 0, dust: 0 };
+  return { cover: 0, rain: 0, storm: 0, fog: 0, wind: 3, clouds: 0.5, snowAll: 0, dust: 0, hail: 0, thick: 0, thickVis: 80, gripMax: 1 };
 }
 
 /** G07/G10: the whole weather sim at one moment (Earth's weather waits there while you are in a flat world). */
@@ -210,6 +223,10 @@ export class Weather {
       c.clouds = a.clouds + (b.clouds - a.clouds) * s;
       c.snowAll = a.snowAll + (b.snowAll - a.snowAll) * s;
       c.dust = a.dust + (b.dust - a.dust) * s;
+      c.hail = a.hail + (b.hail - a.hail) * sr;
+      c.thick = a.thick + (b.thick - a.thick) * s;
+      c.thickVis = a.thickVis + (b.thickVis - a.thickVis) * s;
+      c.gripMax = a.gripMax + (b.gripMax - a.gripMax) * s;
     } else {
       params(this.state.kind, this.cur); // live tuning
     }
@@ -226,6 +243,9 @@ export class Weather {
     st.fog = c.fog;
     st.storm = c.storm;
     st.dust = c.dust;
+    st.hail = c.hail;
+    st.thick = c.thick;
+    st.thickVis = c.thickVis;
 
     // Wet roads fade in over ~1 min of rain and dry over minutes; snow piles up and melts slowly.
     if (st.rain > 0.08) st.wetness = Math.min(1, st.wetness + (realDt / cfg.wetIn) * (0.4 + st.rain));
@@ -235,7 +255,7 @@ export class Weather {
 
     const snowAtFocus = Math.max(st.snow, this.snowCover * Math.max(c.snowAll, focusY > this.snowLine ? 1 : 0));
     const rainGrip = 1 - 0.25 * st.wetness - 0.1 * st.storm * st.wetness;
-    st.grip = Math.min(rainGrip, 1 - 0.55 * THREE.MathUtils.clamp(snowAtFocus, 0, 1), 1 - (1 - (cfg.dust?.grip ?? 0.8)) * c.dust);
+    st.grip = Math.min(rainGrip, 1 - 0.55 * THREE.MathUtils.clamp(snowAtFocus, 0, 1), 1 - (1 - (cfg.dust?.grip ?? 0.8)) * c.dust, c.gripMax);
 
     // Wind: slowly veering direction, gusts from layered sines (storms gust hard).
     this.windAngle += realDt * 0.004 * Math.sin(this.time * 0.013);

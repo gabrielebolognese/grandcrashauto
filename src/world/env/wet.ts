@@ -17,6 +17,15 @@ export const WET_UNIFORMS = {
   uPuddles: { value: 1 },
 };
 
+/**
+ * G10 · the eclipse sweep's moon shadow on every patched surface (ground, roads, buildings, foliage, vehicles):
+ * (x, z) = LOCAL centre, z = radius (m), w = strength 0..1 (0 = off: one uniform branch). Written by the timeweather
+ * feature only (ABSOLUTE centre converted every frame).
+ */
+export const ECLIPSE_UNIFORMS = {
+  uEclipse: { value: new THREE.Vector4(0, 0, 0, 0) },
+};
+
 // [darken when wet, wet roughness, puddles 0..1, altitude snow, settled snow, snow up-facing threshold]
 const KIND: Record<PatchKind, [number, number, number, number, number, number]> = {
   road: [0.5, 0.16, 1, 0.35, 0.55, 0.55],
@@ -93,6 +102,7 @@ export function patchMaterial(material: THREE.Material, kind: PatchKind): void {
     shader.uniforms.uRain = G.uRain;
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uPuddles = WET_UNIFORMS.uPuddles;
+    shader.uniforms.uEclipse = ECLIPSE_UNIFORMS.uEclipse;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEnvWorld;\nvarying vec3 vEnvNormal;')
       .replace(
@@ -127,6 +137,7 @@ uniform vec3 uOrigin;
 uniform float uRain;
 uniform float uTime;
 uniform float uPuddles;
+uniform vec4 uEclipse;
 ${GLSL_NOISE}`,
     );
     // Applied right before the lighting chunk, i.e. AFTER every other patch (owners' own onBeforeCompile code
@@ -147,6 +158,11 @@ ${GLSL_NOISE}`,
       * uPuddles * step(0.9, envUp) * (1.0 - smoothstep(0.22, 0.45, envBright));
     diffuseColor.rgb *= mix(1.0, ${f(k[0])}, envWet);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7, envPuddle);
+    // G10: the eclipse's racing moon shadow (a soft-edged disc, 600 m penumbra)
+    if (uEclipse.w > 0.001) {
+      float envE = uEclipse.w * (1.0 - smoothstep(uEclipse.z - 600.0, uEclipse.z, length(vEnvWorld.xz - uEclipse.xy)));
+      diffuseColor.rgb *= 1.0 - 0.85 * envE;
+    }
     // Snow: above the snow line on up-facing faces (ragged edge), plus settled snow while it snows.
     float envSnowEdge = (envVN(envPA * 0.045) - 0.5) * 70.0;
     float envLine = uSnowLine;

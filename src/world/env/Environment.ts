@@ -991,6 +991,7 @@ export class Environment implements IEnvironment {
         this.precip.setDust(share, this.c3, D.streaks);
       } else this.precip.setDust(0, this.c3, 1);
     }
+    this.precip?.setHail?.(ws.hail ?? 0, this.qLevel >= 1); // G10 (T2): hail stones (bounce on medium / high)
     this.precip?.update(realDt, this.ctx.engine.time, this.ctx.engine.camera, this.camAbs, total, burst > amount ? 0 : snowFrac, this.wind, this.c1, this.c2);
     GLOBAL_UNIFORMS.uRain.value = Math.max(rain, burst);
   }
@@ -1118,7 +1119,10 @@ export class Environment implements IEnvironment {
     // G10: sandstorm dust → ~120 m at the ground (the dust layer thins with height: planes climb out of it)
     const dust = (ws.dust ?? 0) * (1 - THREE.MathUtils.smoothstep(camH, 300, 1400));
     if (dust > 0.001) far = THREE.MathUtils.lerp(far, CONFIG.env.weather.dust.visibility + camH * 0.15, Math.pow(dust, 0.7));
-    let near = Math.min(far * cfg.fogNearFrac, 120) * (1 - 0.9 * Math.max(ws.fog, dust));
+    // G10 (T2): thick fog (35 m) / blizzard (60 m): the air closes in, thinning above ~600 m
+    const thick = (ws.thick ?? 0) * (1 - THREE.MathUtils.smoothstep(camH, 250, 900));
+    if (thick > 0.001) far = THREE.MathUtils.lerp(far, (ws.thickVis ?? 80) + camH * 0.3, Math.pow(thick, 0.6));
+    let near = Math.min(far * cfg.fogNearFrac, 120) * (1 - 0.9 * Math.max(ws.fog, dust, thick));
     const w = this.whiteout;
     if (w > 0.001) {
       far = THREE.MathUtils.lerp(far, 30, w);

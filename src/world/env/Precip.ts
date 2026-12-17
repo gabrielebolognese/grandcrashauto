@@ -24,6 +24,8 @@ uniform float uGroundY;  // ground height under the camera (splashes)
 uniform float uSplash;   // 0/1
 uniform float uDust;     // G10: share of the particles that are blowing dust (sandstorm)
 uniform float uDustStreak;
+uniform float uHail;      // G10 (T2): share of the rain that falls as hail
+uniform float uHailBounce;
 varying float vAlpha;
 varying vec2 vUv;
 varying float vSnow;
@@ -31,7 +33,8 @@ varying float vSplash;
 void main() {
   float isDust = step(fract(aOff.w * 3.97 + aOff.x * 0.31), uDust);
   float isSnow = step(fract(aOff.w * 7.31), uSnowFrac) * (1.0 - isDust);
-  float speed = mix(10.0 + aOff.w * 3.5, 1.2 + aOff.w * 0.7, isSnow);
+  float isHail = step(fract(aOff.w * 5.13 + aOff.z * 0.7), uHail) * (1.0 - isSnow) * (1.0 - isDust);
+  float speed = mix(mix(10.0 + aOff.w * 3.5, 1.2 + aOff.w * 0.7, isSnow), 17.0 + aOff.w * 7.0, isHail);
   vec3 vel = vec3(0.0, -speed * (1.0 - 2.0 * uRainUp * (1.0 - isSnow)), 0.0) + uWind * mix(0.85, 0.75, isSnow); // T4 hook (B24): × −1 = up
   // dust: rides the gale nearly flat (a little lift and sink per grain), faster near the ground in gusts
   vel = mix(vel, uWind * (1.05 + 0.35 * aOff.w) + vec3(0.0, (aOff.w - 0.5) * 1.6, 0.0), isDust);
@@ -39,6 +42,19 @@ void main() {
   p.xz += isSnow * vec2(sin(uTime * 1.3 + aOff.w * 40.0), cos(uTime * 1.07 + aOff.w * 31.0)) * 0.7;
   vec3 rel = mod(p - uCamMod, uBox) - 0.5 * uBox;
   vec3 centre = cameraPosition + rel;
+  // G10 hail: a stone that went below the ground under the camera comes back up as a bounce (v0 3–6 m/s), skittering
+  float hailHop = 0.0;
+  if (isHail > 0.5 && uHailBounce > 0.5) {
+    float below = uGroundY - centre.y;
+    if (below > 0.0) {
+      float t = below / speed;
+      float v0 = 3.0 + 3.0 * fract(aOff.w * 11.0);
+      float yb = v0 * t - 4.9 * t * t;
+      hailHop = yb > 0.0 ? 1.0 : -1.0;
+      centre.y = uGroundY + max(yb, 0.0) + 0.04;
+      centre.xz += normalize(vec2(fract(aOff.x * 13.0) - 0.5, fract(aOff.z * 7.0) - 0.5) + 1e-3) * t * 1.6;
+    }
+  }
   vec3 rv = vel - uCamVel;
   float rl = length(rv);
   vec3 dir = rv / max(rl, 0.001);
@@ -49,9 +65,11 @@ void main() {
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float len = mix(clamp(rl * uStreak, 0.35, 4.0), clamp(rl * uStreak * uDustStreak, 0.5, 7.0), isDust);
   float w = 0.028 + 0.016 * aOff.w + isDust * (0.03 + 0.05 * fract(aOff.w * 13.1));
+  len = mix(len, clamp(rl * uStreak * 0.3, 0.14, 0.55), isHail);
+  w = mix(w, 0.06 + 0.04 * fract(aOff.w * 3.3), isHail);
   vec3 wp;
-  if (isSnow > 0.5) {
-    float s = 0.1 + 0.08 * aOff.w;
+  if (hailHop != 0.0 || isSnow > 0.5) {
+    float s = hailHop != 0.0 ? (hailHop > 0.0 ? 0.07 + 0.04 * aOff.w : 0.0) : 0.1 + 0.08 * aOff.w;
     wp = centre + camRight * position.x * s + camUp * position.y * s;
   } else {
     wp = centre + side * position.x * w + dir * position.y * len;
@@ -60,10 +78,10 @@ void main() {
   float edge = 1.0 - smoothstep(0.7, 1.0, max(max(e.x, e.y), e.z));
   vAlpha = edge * smoothstep(0.4, 1.6, length(rel));
   vUv = position.xy * 2.0;
-  vSnow = isSnow + isDust * 2.0;
+  vSnow = isSnow + isDust * 2.0 + isHail * 3.0;
   vSplash = 0.0;
   // ~20 % of the rain drops are splash rings on the ground around the camera.
-  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * (1.0 - isDust) * uSplash * step(uRainUp, 0.5); // T4 hook (B24)
+  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * (1.0 - isDust) * (1.0 - isHail) * uSplash * step(uRainUp, 0.5); // T4 hook (B24)
   if (isSplash > 0.5) {
     float ph = fract(uTime * 1.9 + aOff.w * 37.0);
     float r = 0.05 + ph * 0.3;
@@ -92,6 +110,10 @@ void main() {
     float l = length(vUv);
     a = smoothstep(0.55, 0.8, l) * (1.0 - smoothstep(0.85, 1.0, l)) * 1.6;
     c = uRainColor;
+  } else if (vSnow > 2.5) {
+    // G10 hail: small bright ice pellets
+    a = (1.0 - smoothstep(0.25, 1.0, length(vUv * vec2(1.0, 0.8)))) * 2.4;
+    c = mix(uSnowColor, vec3(0.86, 0.93, 1.0), 0.4);
   } else if (vSnow > 1.5) {
     // dust streak: soft, wide, warm
     a = (1.0 - abs(vUv.x)) * (1.0 - smoothstep(0.1, 1.0, abs(vUv.y))) * 1.7;
@@ -147,6 +169,8 @@ export class Precip {
         uDust: { value: 0 },
         uDustStreak: { value: 1.6 },
         uDustColor: { value: new THREE.Color(0.79, 0.54, 0.29) },
+        uHail: { value: 0 },
+        uHailBounce: { value: 1 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -198,6 +222,13 @@ export class Precip {
     u.uDust.value = THREE.MathUtils.clamp(share, 0, 1);
     u.uDustColor.value.copy(color);
     u.uDustStreak.value = streak;
+  }
+
+  /** G10 (T2) · share of the rain that falls as hail (0..1); bounce = stones hop off the ground (medium / high). */
+  setHail(share: number, bounce: boolean): void {
+    const u = this.mat.uniforms;
+    u.uHail.value = THREE.MathUtils.clamp(share, 0, 1);
+    u.uHailBounce.value = bounce ? 1 : 0;
   }
 
   update(realDt: number, time: number, camera: THREE.Camera, camAbs: THREE.Vector3, amount: number, snowFrac: number, wind: THREE.Vector3, rainColor: THREE.Color, snowColor: THREE.Color): void {

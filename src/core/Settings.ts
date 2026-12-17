@@ -32,7 +32,7 @@ export interface Settings {
   // part 3: time, weather, traffic, post fx
   dayLengthMin: number; // 4..120 real minutes per game day
   timeLocked: boolean;
-  weather: 'auto' | 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm'; // non-auto = locked (T3 hook (B05-b): G10 sandstorm)
+  weather: 'auto' | 'clear' | 'fewClouds' | 'cloudy' | 'overcast' | 'lightRain' | 'heavyRain' | 'storm' | 'fog' | 'snow' | 'sandstorm' | 'blizzard' | 'thickFog' | 'hail'; // non-auto = locked (T3 hook (B05-b): G10 sandstorm; T2 hook (G10): blizzard, thickFog, hail)
   traffic: boolean; // optional light highway traffic
   postFx: boolean; // turbo blur / chromatic aberration (Medium/High)
   // gameplay
@@ -102,8 +102,8 @@ export function normalizeSettings(raw: unknown): Settings {
   if (!['slider', 'buttons', 'tilt'].includes(out.steeringMode)) out.steeringMode = 'slider';
   if (!['kmh', 'mph'].includes(out.units)) out.units = 'kmh';
   if (!['full', 'minimal', 'clean'].includes(out.hudDensity)) out.hudDensity = 'minimal';
-  if (!['auto', 'clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'].includes(out.weather)) out.weather = 'auto';
-  out.dayLengthMin = Math.min(120, Math.max(4, out.dayLengthMin));
+  if (!['auto', 'clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm', 'blizzard', 'thickFog', 'hail'].includes(out.weather)) out.weather = 'auto'; // T2 hook (G10): new kinds
+  out.dayLengthMin = Math.min(120, Math.max(0.2, out.dayLengthMin)); // T2 hook (G10): timespeed 120 = 0.2 min days
   return out;
 }
 
