@@ -225,7 +225,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     }
     for (let i = this.tracks.length - 1; i >= 0; i--) {
       const T = this.tracks[i];
-      if (ids.has(T.line.id) || this.earth.has(T.line.id)) continue;
+      if (ids.has(T.line.id) || this.earth.has(T.line.id) || T.line.openEnd) continue;
       if (this.driver.train?.track === T) continue;
       for (const t of [...this.trains]) if (t.track === T) this.despawn(t);
       this.tracks.splice(i, 1);
@@ -515,7 +515,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         this.derailTrain(t, 'buffer stop');
       }
       t.hitEnd = 0;
-      if (!t.track.closed && t.ai && !t.derailed) this.shuttle(t, dt);
+      if (!t.track.closed && !t.track.line.openEnd && t.ai && !t.derailed) this.shuttle(t, dt);
       if (!t.derailed) {
         // too fast for the curve → off the rails; a broken rail; the end of an open line
         const k = t.curveAtFront();
@@ -615,7 +615,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         tight = vs;
         tightAt = d;
       }
-      if (!T.closed && (t.dir > 0 ? t.s + d >= T.length : t.s - d <= 0)) {
+      if (!T.closed && !T.line.openEnd && (t.dir > 0 ? t.s + d >= T.length : t.s - d <= 0)) {
         lim = Math.min(lim, Math.sqrt(2 * a * Math.max(0, d - 30)));
         break;
       }
@@ -1440,6 +1440,7 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
       if (++wrecks > 2) this.despawn(t);
     }
     for (const T of this.tracks) {
+      if (T.line.openEnd) continue; // T6-N04: Railbreaker lines get their ghost freight on request only
       if (focus.x < T.minX - R || focus.x > T.maxX + R || focus.z < T.minZ - R || focus.z > T.maxZ + R) continue;
       T.nearest(focus.x, focus.z, _near);
       if (_near.d2 > R * R) continue;
@@ -1489,6 +1490,30 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
       const cruise = kind === 'express' ? (lineV || 220) : style === 'mountain' ? 70 + rng.int(0, 20) : kind === 'passenger' ? 130 : 100 + rng.int(0, 15);
       this.spawnTrain(T, kind, cars, s, dir, (cruise / 3.6) * 0.8, cruise);
     }
+  }
+
+  // T6 hook (T6-N04): Railbreaker's laid lines (open-ended, no mesh / beds of ours): a ghost freight runs off the end
+  addExternalLine(line: RailLine, kmh: number, cars: number, lead: number): Uint8Array | null {
+    this.removeExternalLine(line.id);
+    const T = new Track(line);
+    this.tracks.push(T);
+    const t = this.spawnTrain(T, 'freight', cars, Math.max(0, T.length - lead), 1, (kmh / 3.6) * 0.8, kmh);
+    if (t) t.hornT = 5;
+    return T.broken;
+  }
+
+  removeExternalLine(id: string): void {
+    const i = this.tracks.findIndex((t) => t.line.id === id);
+    if (i < 0) return;
+    const T = this.tracks[i];
+    for (const t of [...this.trains]) if (t.track === T) this.despawn(t);
+    if (!this.trains.some((t) => t.track === T)) this.tracks.splice(i, 1);
+  }
+
+  trainsOn(id: string): number {
+    let n = 0;
+    for (const t of this.trains) if (t.track.line.id === id) n++;
+    return n;
   }
 
   // ─────────────────────────────── commands ───────────────────────────────

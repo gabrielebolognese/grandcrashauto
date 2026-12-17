@@ -23,6 +23,8 @@ export interface RailLine {
   /** R03-b: line speed for its ambient express (km/h) and its character (ambient consists, places). */
   speedKmh?: number;
   style?: 'loop' | 'highspeed' | 'mountain';
+  /** T6-N04: an external open-ended line (Railbreaker's laid track): trains run off the end, no ambient spawns. */
+  openEnd?: boolean;
 }
 
 export interface IRails {
@@ -44,6 +46,11 @@ export interface IRailsFeature {
   command(args: string[]): string;
   /** Trains alive (count) and derailed ones. */
   readonly stats: { trains: number; cars: number; derails: number; dynamic: number; launched: number; horn: number };
+  /** T6-N04: run a freight on an external open-ended line (`lead` m before its end); returns its 50 m broken flags. */
+  addExternalLine?(line: RailLine, kmh: number, cars: number, lead: number): Uint8Array | null;
+  removeExternalLine?(id: string): void;
+  /** T6-N04: trains on a line (any state). */
+  trainsOn?(id: string): number;
 }
 
 declare module '../../game/contracts' {
