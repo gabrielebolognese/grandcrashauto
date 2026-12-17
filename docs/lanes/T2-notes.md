@@ -1266,3 +1266,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ctx.tasks). `decodeId` rebuilds `anchorage.<ci>_<cj>` / `anchorage.halcyon` / `island.<key>[.ferry]` from the pure
   gens (island = its centre, not the islands feature's beach pose). Ground cars: `groundRoll(d)` uses a place's
   arrive.speed only if its agl ≤ 5, capped `TP.maxGroundRoll` 40 m/s (sky borders carry the jet's 250 m/s).
+- ASK-T1-mxr2b6jk (2026-12-17): arrival hitches from place providers. G02: `Teleporter.sampleSeen` waits out
+  `ctx.streaming.quiet` and sweeps ONE `registry.placeSource(i)` per task call (`rememberPlaces`). `resolvePlace` /
+  `placeDest` look an id up via `findById` (places.ts): fixed places → SEEN (+ only its own provider for a live pose) →
+  `decodeId` → providers one at a time (feature-prefix of the id first), first match wins; only a miss builds the merged
+  list for the fuzzy matches. G12 `Catalog.pumpPlaces`: no sweep while quiet nor 6 s after a jump (focus > 500 m in a
+  frame); per-source backoff when a call > 60 ms (last list reused, ms × 30 clamped 6–60 s, plus a breather ≤ 2 s before
+  the next call); wonders / giants / flatworld / landmarks sources never asked; sources with no big-category places
+  2 sweeps running asked every 8th sweep (all of them on the first sweep after a jump). `sweepAll` = `pumpPlaces(true)`.

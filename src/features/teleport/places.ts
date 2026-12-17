@@ -266,6 +266,76 @@ export function allPlaces(ctx: GameContext): readonly PlaceDef[] {
   }
 }
 
+/** Remember one place source's list (the Teleporter's sliced seen sweep). */
+export function rememberPlaces(list: readonly PlaceDef[]): void {
+  try {
+    remember(list);
+  } catch {
+    /* bad entry */
+  }
+}
+
+/** One registry place source (0 = fixed places, 1..n = providers), remembered (never throws). */
+function askSource(ctx: GameContext, i: number): readonly PlaceDef[] {
+  try {
+    const list = registry.placeSource(i, ctx);
+    remember(list);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * ASK-T1-mxr2b6jk · a place by exact id WITHOUT asking every provider in one call (cold providers after a jump cost
+ * 0.6–3.7 s each: 'teleport colossus.parked' was a 4.4 s frame). Order: the fixed places → the id seen earlier (its
+ * own provider asked once for a live pose) → an id that encodes its cell (decodeId) → the providers one at a time,
+ * those whose feature prefixes the id first, stopping at the first match. On a miss `sweep` holds the whole merged
+ * list (deduped like registry.places) for the fuzzy matches.
+ */
+function findById(ctx: GameContext, s: string, sweep: PlaceDef[]): Dest | null {
+  const fixed = askSource(ctx, 0);
+  for (let k = 0; k < fixed.length; k++) if (fixed[k].id.toLowerCase() === s) return destOfPlace(fixed[k]);
+  const n = registry.placeSourceCount();
+  const seen = SEEN.get(s);
+  if (seen) {
+    for (let i = 1; i < n; i++) {
+      if (registry.placeSourceName(i) !== seen.feature) continue;
+      const live = askSource(ctx, i).find((p) => p.id.toLowerCase() === s);
+      if (live) return destOfPlace(live);
+    }
+    return destOfPlace(seen);
+  }
+  const coded = decodeId(s);
+  if (coded) return coded;
+  // providers whose feature name starts the id first ('colossus.parked' → the colossus provider)
+  const order: number[] = [];
+  for (let i = 1; i < n; i++) {
+    const f = registry.placeSourceName(i).toLowerCase();
+    if (f && (s.startsWith(f + '.') || s.startsWith(f + '-'))) order.push(i);
+  }
+  for (let i = 1; i < n; i++) if (!order.includes(i)) order.push(i);
+  const lists: (readonly PlaceDef[])[] = [];
+  for (const i of order) {
+    const list = askSource(ctx, i);
+    const hit = list.find((p) => p && p.id.toLowerCase() === s);
+    if (hit) return destOfPlace(hit);
+    lists[i] = list;
+  }
+  // a miss: the merged list in registry order (fixed first, then the providers), deduped by id
+  const ids = new Set<string>();
+  const push = (list: readonly PlaceDef[]) => {
+    for (const p of list) {
+      if (!p || ids.has(p.id)) continue;
+      ids.add(p.id);
+      sweep.push(p);
+    }
+  };
+  push(fixed);
+  for (let i = 1; i < n; i++) if (lists[i]) push(lists[i]);
+  return null;
+}
+
 /** Places remembered this session (`places seen`). */
 export const seenCount = () => SEEN.size;
 
@@ -317,14 +387,10 @@ const START_CITY_WORDS = new Set(['city', 'town', 'the city', 'start city', 'cit
 export function resolvePlace(ctx: GameContext, q: string): Dest | null {
   const s = q.toLowerCase().trim();
   if (!s) return null;
-  const all = allPlaces(ctx);
-  const exact = all.find((p) => p.id.toLowerCase() === s);
-  if (exact) return destOfPlace(exact);
-  // G02-c: an id listed earlier somewhere else (providers list what is near you), or one that encodes its cell
-  const seen = SEEN.get(s);
-  if (seen) return destOfPlace(seen);
-  const coded = decodeId(s);
-  if (coded) return coded;
+  // exact id (G02-c: also an id listed earlier somewhere else, or one that encodes its cell), provider by provider
+  const all: PlaceDef[] = [];
+  const byId = findById(ctx, s, all);
+  if (byId) return byId;
   // N04-d: a bare "city" / "town" is the START city (downtown). It used to fall through to the name match below and
   // hit the first name containing "city" (the titans' "Canopy City", 1.5 km up a tree in another biome).
   if (START_CITY_WORDS.has(s)) {

@@ -56,6 +56,12 @@ const S01_HEIGHT: Record<string, number> = {
 const CAT_HEIGHT: Record<string, number> = { island: 160, airport: 40, city: 90, site: 80, tower: 160 };
 const CAT_LABEL: Record<string, string> = { island: 'Island', airport: 'Airport', city: 'Town', site: 'Site', tower: 'Tower' };
 const CATS = new Set(Object.keys(CAT_HEIGHT));
+/** Sources whose places G12 drops anyway (it reads wonders / giants / landmarks directly): never asked. T3 hook (W05): landmarks. */
+const SKIP_SOURCES = new Set(['wonders', 'giants', 'flatworld', 'landmarks']);
+/** A place-source call slower than this (ms) backs off and leaves a breather before the next one. */
+const SLOW_SOURCE_MS = 60;
+/** No place sweep for this long after a jump's arrival streaming ends (ms). */
+const JUMP_HOLD_MS = 6000;
 const GIANT_ICON: Record<string, string> = { titanTree: '🌳', neonTitan: '🌠', parasol: '🍄', colossus: '💎', ribGiant: '💀', sentinel: '🗿', berg: '🧊', monolith: '⬛' };
 
 export const bearingOf = (dx: number, dz: number) => Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360);
@@ -96,47 +102,116 @@ export class Catalog {
   slowName = '';
   slowMs = 0;
 
+  // ── ASK-T1-mxr2b6jk: per place source (index = registry.placeSource i) ──
+  /** Its last list (reused while it backs off / is skipped). */
+  private srcList: (readonly PlaceDef[] | undefined)[] = [];
+  /** performance.now() before which it is not asked again (a slow call backs off: ms × 30, 6..60 s). */
+  private srcNext: number[] = [];
+  /** Real sweeps in a row it listed none of the big categories (≥ 2 → asked every 8th sweep / after a jump). */
+  private srcEmpty: number[] = [];
+  private sweepN = 0;
+  /** This sweep asks every source (the first sweep after a jump). */
+  private sweepFull = true;
+  /** No sweep step before this (after a jump: 6 s; after a slow call: a breather so cold calls never chain). */
+  private waitUntil = 0;
+  private readonly pf = { x: 0, z: 0 };
+  private pfX = NaN;
+  private pfZ = NaN;
+  private jumped = false;
+
   /**
-   * Per frame: call at most ONE place source (the fixed list or one provider), a full sweep every 6 s. All providers
-   * in one frame (`registry.places`) was a ~0.9 s phone hitch; only the big categories are kept.
+   * Per frame: at most ONE real place-source call (the fixed list or one provider), a sweep every 6 s. All providers in
+   * one frame (`registry.places`) was a ~0.9 s phone hitch. Z09-e (T1's GPU teleport run): right after a jump every
+   * provider redoes its cold regional search (1–3.7 s frames), so: no sweep while the arrival streams
+   * (`ctx.streaming.quiet`) nor for 6 s after a jump; a slow source backs off (its last list stands in) and leaves a
+   * breather before the next call; sources whose places G12 drops are never asked; sources that list none of the big
+   * categories are asked every 8th sweep (and in the first sweep after a jump). `force` (sweepAll) skips the holds.
    */
-  pumpPlaces(): void {
+  pumpPlaces(force = false): void {
     const now = performance.now();
+    const ctx = this.ctx;
+    // jump detection: the focus moved > 500 m in one frame (teleport, warp, become far away)
+    const f = this.focusAbs(this.pf);
+    if (Number.isFinite(this.pfX) && len2(f.x - this.pfX, f.z - this.pfZ) > 500) this.jumped = true;
+    this.pfX = f.x;
+    this.pfZ = f.z;
+    if (!force) {
+      if (ctx.streaming?.quiet) {
+        if (this.jumped) this.waitUntil = now + JUMP_HOLD_MS; // the hold counts from the end of the arrival
+        return;
+      }
+      if (this.jumped) {
+        this.jumped = false;
+        this.waitUntil = Math.max(this.waitUntil, now + JUMP_HOLD_MS);
+        this.sweepFull = true;
+        this.sweepI = -1; // a running sweep restarts from the new place, after the hold
+        this.placesT = -1e9;
+      }
+      if (now < this.waitUntil) return;
+    }
     if (this.sweepI < 0) {
-      if (now - this.placesT < 6000) return;
+      if (now - this.placesT < 6000 && !force) return;
       this.sweepI = 0;
+      this.sweepN++;
       this.sweepOut = [];
       this.sweepSeen.clear();
     }
     const n = registry.placeSourceCount();
-    if (this.sweepI >= n) {
-      this.placeCache = this.sweepOut;
-      this.placesT = now;
-      this.sweepI = -1;
+    // reused / skipped sources cost nothing: walk on until one real call (or the end of the sweep)
+    while (this.sweepI < n) {
+      const i = this.sweepI++;
+      const name = registry.placeSourceName(i);
+      if (i > 0 && SKIP_SOURCES.has(name)) continue;
+      const skipEmpty = !this.sweepFull && (this.srcEmpty[i] ?? 0) >= 2 && this.sweepN % 8 !== 0;
+      const back = now < (this.srcNext[i] ?? 0);
+      if (i > 0 && !force && (skipEmpty || back)) {
+        const old = this.srcList[i];
+        if (old && back) this.take(old);
+        continue;
+      }
+      const t0 = performance.now();
+      let list: readonly PlaceDef[] = [];
+      try {
+        list = registry.placeSource(i, ctx);
+      } catch {
+        list = [];
+      }
+      const ms = performance.now() - t0;
+      if (ms > this.slowMs) {
+        this.slowMs = ms;
+        this.slowName = registry.placeSourceName(i);
+      }
+      this.srcList[i] = list;
+      this.srcNext[i] = ms > SLOW_SOURCE_MS ? now + Math.min(60000, Math.max(6000, ms * 30)) : 0;
+      if (ms > SLOW_SOURCE_MS) this.waitUntil = performance.now() + Math.min(2000, ms * 2);
+      this.srcEmpty[i] = this.take(list) > 0 ? 0 : (this.srcEmpty[i] ?? 0) + 1;
       return;
     }
-    const i = this.sweepI++;
-    const t0 = performance.now();
-    const list = registry.placeSource(i, this.ctx);
-    const ms = performance.now() - t0;
-    if (ms > this.slowMs) {
-      this.slowMs = ms;
-      this.slowName = registry.placeSourceName(i);
-    }
+    this.placeCache = this.sweepOut;
+    this.placesT = now;
+    this.sweepI = -1;
+    this.sweepFull = false;
+  }
+
+  /** Adds a source's big-category places to the running sweep; returns how many of its places G12 keeps. */
+  private take(list: readonly PlaceDef[]): number {
+    let kept = 0;
     for (const p of list) {
-      if (!p || this.sweepSeen.has(p.id)) continue;
-      this.sweepSeen.add(p.id);
-      if (!CATS.has(p.category) || p.feature === 'wonders' || p.feature === 'giants' || p.feature === 'flatworld' || p.feature === 'landmarks') continue; // T3 hook (W05): landmarks above
+      if (!p || !CATS.has(p.category) || SKIP_SOURCES.has(p.feature)) continue;
       if (p.id.endsWith('-rwy') || !Number.isFinite(p.ax) || !Number.isFinite(p.az)) continue;
+      kept++;
+      if (this.sweepSeen.has(p.id)) continue;
+      this.sweepSeen.add(p.id);
       this.sweepOut.push(p);
     }
+    return kept;
   }
 
   /** Command time (empty catalog): the whole place sweep now. */
   sweepAll(): void {
     if (this.sweepI < 0) this.placesT = -1e9;
     for (let k = 0; k < 500; k++) {
-      this.pumpPlaces();
+      this.pumpPlaces(true);
       if (this.sweepI < 0) break;
     }
   }

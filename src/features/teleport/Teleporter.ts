@@ -9,7 +9,7 @@ import type { Pose } from '../../world/types';
 import { kindOf } from '../flatworld/config';
 import { TP } from './config';
 import { MeteorRide } from './MeteorRide';
-import { allPlaces, destAt, destOfPlace, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
+import { destAt, rememberPlaces, distanceLabel, hereAbs, ringWord, resolvePlace, type Dest } from './places';
 import { WarpCover } from './WarpCover';
 import { len2 } from '../../core/math';
 
@@ -861,14 +861,31 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.seenT = 4;
     const ctx = this.ctx;
     if (ctx.game.state === 'boot') return;
+    // right after an arrival the providers are cold (and held at their old lists): sample once the area has streamed
+    if (ctx.streaming?.quiet) {
+      this.seenT = 1;
+      return;
+    }
     const here = hereAbs(ctx);
     if (Number.isFinite(this.seenX) && len2(here.x - this.seenX, here.z - this.seenZ) < 2500) return;
     this.seenX = here.x;
     this.seenZ = here.z;
     this.seenQueued = true;
+    // ASK-T1-mxr2b6jk: ONE place source per task call (allPlaces in one fn was a 0.6 s unsliceable task after jumps)
+    let i = 0;
     ctx.tasks.enqueue(OWNER + '.seen', () => {
+      const n = registry.placeSourceCount();
+      if (i < n) {
+        try {
+          rememberPlaces(registry.placeSource(i, ctx));
+        } catch {
+          /* provider */
+        }
+        i++;
+      }
+      if (i < n) return false;
       this.seenQueued = false;
-      allPlaces(ctx);
+      return true;
     }, -1);
   }
 
@@ -885,6 +902,6 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
 /** A registry place by id → destination (the menu's cards run it directly). */
 export function placeDest(ctx: GameContext, id: string): Dest | null {
-  const p = allPlaces(ctx).find((x) => x.id === id);
-  return p ? destOfPlace(p) : resolvePlace(ctx, id);
+  // ASK-T1-mxr2b6jk: resolvePlace tries the id provider by provider (stops at the first match) before any full sweep
+  return resolvePlace(ctx, id);
 }

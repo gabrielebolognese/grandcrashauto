@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 857 · 2026-12-17
+Endpoint version: 858 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11451,6 +11451,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v858 · 2026-12-17:** Teleport arrivals no longer freeze while the horizon labels and the teleport place list re-search the new area: place lookups stop at the first match and the label sweep waits until the arrival has streamed. Try: teleport colossus.parked, then teleport random.
 
 - **v857 · 2026-12-17:** West in the absurd ring, ceiling plates float at 3 km with mountains, forests and pastel cities hanging upside down; waterfalls flow UP. Try biome go upsidedown, then spike drop (a 2 km stalactite impales the meadow), invcity drop (a rain of buildings) or upfall go car + gas (God → Chaos → Upside-down lands).
 
