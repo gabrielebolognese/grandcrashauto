@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
+import type { RibbonApi } from '../fx/Ribbons';
 
 /**
  * Missile exhaust (user request: "the fire behind the missile is too buggy — the missile is way faster than a plane,
@@ -10,6 +11,11 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
  *  - a SMOKE RIBBON: one camera-facing triangle strip through the path the missile actually flew (a point every few
  *    metres, with its time), widening, drifting and fading with age. Continuous at any speed / frame rate; one draw
  *    call. The whole path is kept, so the crash replay can draw the trail exactly as it was at any moment (replayAt).
+ *
+ * Z06 (T7): live, the smoke goes into fx's SHARED ribbons (`ctx.fx.ribbon`, one draw call for every trail in the game:
+ * a 16-missile salvo = 0 extra draw calls) plus a short additive 'tracer' ribbon right behind the nozzle (the hot
+ * exhaust streak). The per-missile strip mesh above is now built lazily: only for the crash replay (it draws the
+ * recorded path at any moment) or when the shared ribbons are off / full (open() = -1).
  */
 
 const N = 192; // vertices pairs drawn per ribbon at most
@@ -34,10 +40,16 @@ interface Trail extends MissileTrail {
   flame: THREE.Mesh;
   flameMat: THREE.ShaderMaterial;
   glow: THREE.Sprite;
-  mesh: THREE.Mesh;
-  geo: THREE.BufferGeometry;
-  pos: Float32Array;
-  col: Float32Array;
+  // own strip (lazy: replay / fallback only)
+  mesh: THREE.Mesh | null;
+  geo: THREE.BufferGeometry | null;
+  pos: Float32Array | null;
+  col: Float32Array | null;
+  /** Z06 shared ribbon ids (-1 = none): the smoke, the hot exhaust streak. */
+  rib: number;
+  hot: number;
+  /** The live smoke is drawn by the shared ribbons (the own strip only in the replay). */
+  shared: boolean;
   // the path: positions (LOCAL coords, shifted with the floating origin), fx time, drift velocity
   px: Float32Array;
   py: Float32Array;
@@ -58,6 +70,24 @@ interface Trail extends MissileTrail {
 let flameGeo: THREE.BufferGeometry | null = null;
 let smokeAlpha: THREE.Texture | null = null;
 let glowTex: THREE.Texture | null = null;
+let stripMat: THREE.MeshBasicMaterial | null = null;
+
+/** The own strip's material: ONE for every missile (replay / fallback strips), never disposed (warm-up keeps it). */
+function getStripMat(): THREE.MeshBasicMaterial {
+  return (stripMat ??= new THREE.MeshBasicMaterial({ name: 'missile-smoke', vertexColors: true, transparent: true, depthWrite: false, alphaMap: getSmokeAlpha(), side: THREE.DoubleSide }));
+}
+
+/**
+ * Z06: the strip now first appears in a crash replay (live smoke = shared ribbons): compile its program ahead
+ * (and the flame's) so the first replay / fallback does not hitch. Call once at init with core/warm's warmMaterials.
+ */
+export function missileFxWarmItems(): { material: THREE.Material; geometry: THREE.BufferGeometry }[] {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 4));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+  return [{ material: getStripMat(), geometry: g }];
+}
 
 /** The flame quad: aAlong 0 (nozzle) → 1 (tip), aSide -1 → 1, 8 rows so the outline can bulge. */
 function getFlameGeo(): THREE.BufferGeometry {
@@ -170,7 +200,11 @@ export class MissileFx {
   private seq = 0;
   private playing: number | null = null; // replay: the fx time being shown (null = live)
 
-  constructor(private scene: THREE.Scene) {}
+  /** fx: the shared ribbons (Z06, `ctx.fx`); omitted = every trail draws its own strip (the pre-Z06 path). */
+  constructor(
+    private scene: THREE.Scene,
+    private fx?: { readonly ribbon?: RibbonApi },
+  ) {}
 
   /** Light the motor: flame + nozzle glow on the missile, a smoke ribbon in the world. */
   start(owner: THREE.Object3D, len: number, radius: number, now: number, nuke: boolean): MissileTrail {
@@ -204,6 +238,33 @@ export class MissileFx {
     glow.renderOrder = 7;
     owner.add(glow);
 
+    const k = Math.min(3, Math.max(0.6, radius / 0.3));
+    const tr: Trail = {
+      id: ++this.seq, owner, nozzleZ, flame, flameMat, glow, mesh: null, geo: null, pos: null, col: null, rib: -1, hot: -1, shared: false,
+      px: new Float32Array(MAX_PTS), py: new Float32Array(MAX_PTS), pz: new Float32Array(MAX_PTS), pt: new Float32Array(MAX_PTS),
+      dx: new Float32Array(MAX_PTS), dy: new Float32Array(MAX_PTS), dz: new Float32Array(MAX_PTS),
+      n: 0, t0: now, endT: Infinity,
+      w0: 0.5 * k, grow: (nuke ? 5 : 3.2) * k, life: nuke ? 5 : 3.2, seg: 3,
+    };
+    // Z06: the live smoke + hot streak go into the shared ribbons (one draw call for every trail)
+    const rb = this.ribbon();
+    if (rb) {
+      tr.rib = rb.open({ width: (nuke ? 2.2 : 1.25) * k, color: '#f4f1ea', life: tr.life, kind: 'smoke', alpha: nuke ? 0.8 : 0.7 });
+      tr.shared = tr.rib >= 0;
+      if (tr.rib >= 0) tr.hot = rb.open({ width: Math.max(0.35, radius * 2.4), color: nuke ? '#ffd08a' : '#ffa050', life: nuke ? 0.32 : 0.2, kind: 'tracer', alpha: 0.9 });
+    }
+    this.trails.push(tr);
+    return tr;
+  }
+
+  /** The shared ribbon api (null = fx has none: the own strip draws the smoke). */
+  private ribbon(): RibbonApi | null {
+    return this.fx?.ribbon ?? null;
+  }
+
+  /** Lazily build the own strip mesh (crash replay / fallback when the shared ribbons are off or full). */
+  private ensureMesh(tr: Trail): THREE.Mesh {
+    if (tr.mesh) return tr.mesh;
     const pos = new Float32Array(N * 2 * 3);
     const col = new Float32Array(N * 2 * 4);
     const uv = new Float32Array(N * 2 * 2);
@@ -223,25 +284,28 @@ export class MissileFx {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.setDrawRange(0, 0);
-    const mesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, alphaMap: getSmokeAlpha(), side: THREE.DoubleSide }),
-    );
+    const mesh = new THREE.Mesh(geo, getStripMat());
     mesh.name = 'missile-smoke';
     mesh.frustumCulled = false;
+    mesh.visible = false;
     mesh.userData.noOriginShift = true; // rebuilt every frame from the path (which the origin shift moves)
+    mesh.userData.owner = 'missiles';
     this.scene.add(mesh);
+    tr.mesh = mesh;
+    tr.geo = geo;
+    tr.pos = pos;
+    tr.col = col;
+    return mesh;
+  }
 
-    const k = Math.min(3, Math.max(0.6, radius / 0.3));
-    const tr: Trail = {
-      id: ++this.seq, owner, nozzleZ, flame, flameMat, glow, mesh, geo, pos, col,
-      px: new Float32Array(MAX_PTS), py: new Float32Array(MAX_PTS), pz: new Float32Array(MAX_PTS), pt: new Float32Array(MAX_PTS),
-      dx: new Float32Array(MAX_PTS), dy: new Float32Array(MAX_PTS), dz: new Float32Array(MAX_PTS),
-      n: 0, t0: now, endT: Infinity,
-      w0: 0.5 * k, grow: (nuke ? 5 : 3.2) * k, life: nuke ? 5 : 3.2, seg: 3,
-    };
-    this.trails.push(tr);
-    return tr;
+  /** Close the shared ribbons of a trail (they fade out by themselves). */
+  private closeRibbons(tr: Trail): void {
+    const rb = this.ribbon();
+    if (rb) {
+      if (tr.rib >= 0) rb.close(tr.rib);
+      if (tr.hot >= 0) rb.close(tr.hot);
+    }
+    tr.rib = tr.hot = -1;
   }
 
   /** The motor burnt out / the missile went off: the flame goes, the smoke stays and fades. */
@@ -251,6 +315,7 @@ export class MissileFx {
     tr.endT = now;
     tr.flame.visible = false;
     tr.glow.visible = false;
+    this.closeRibbons(tr);
   }
 
   /** Live frame: record where each motor is, then draw every ribbon for the camera. */
@@ -266,7 +331,21 @@ export class MissileFx {
       }
       const night = GLOBAL_UNIFORMS.uNight.value;
       tr.flameMat.uniforms.uHeat.value = 1 + 0.25 * night;
-      this.draw(tr, now, cam, tr.endT === Infinity && tr.owner.parent ? this.nozzle(tr, _d) : null);
+      const flying = tr.endT === Infinity && !!tr.owner.parent;
+      if (tr.shared) {
+        // shared ribbons draw the live smoke; the own strip (if the replay built one) stays hidden
+        if (tr.mesh) tr.mesh.visible = false;
+        if (flying && tr.rib >= 0) {
+          const p = this.nozzle(tr, _d);
+          const rb = this.ribbon();
+          if (rb) {
+            rb.push(tr.rib, p.x, p.y, p.z);
+            if (tr.hot >= 0) rb.push(tr.hot, p.x, p.y, p.z);
+          }
+        } else if (tr.endT === Infinity) this.closeRibbons(tr); // the missile object went away without end()
+        continue;
+      }
+      this.draw(tr, now, cam, flying ? this.nozzle(tr, _d) : null);
     }
   }
 
@@ -290,6 +369,8 @@ export class MissileFx {
       const on = tr.endT === Infinity;
       tr.flame.visible = on;
       tr.glow.visible = on;
+      // live smoke is the shared ribbon again; the replay strip hides
+      if (tr.mesh && tr.shared) tr.mesh.visible = false;
     }
   }
 
@@ -303,7 +384,10 @@ export class MissileFx {
   }
 
   clear(): void {
-    for (const tr of this.trails) this.dispose(tr);
+    for (const tr of this.trails) {
+      this.closeRibbons(tr);
+      this.dispose(tr);
+    }
     this.trails = [];
   }
 
@@ -346,9 +430,10 @@ export class MissileFx {
       hi = tr.pt[lo] <= t ? lo : -1;
     }
     if (hi < 0) {
-      tr.mesh.visible = false;
+      if (tr.mesh) tr.mesh.visible = false;
       return;
     }
+    this.ensureMesh(tr);
     // how many points are still visible, and the stride that fits them in N
     let lo = hi;
     while (lo > 0 && t - tr.pt[lo - 1] < tr.life) lo--;
@@ -369,14 +454,16 @@ export class MissileFx {
       this.put(tr, cam, _p1.x, _p1.y, _p1.z, t - tr.pt[i], _p2.x - _p3.x, _p2.y - _p3.y, _p2.z - _p3.z);
     }
     const v = this.v;
+    const mesh = tr.mesh!;
+    const geo = tr.geo!;
     if (v < 2) {
-      tr.mesh.visible = false;
+      mesh.visible = false;
       return;
     }
-    tr.mesh.visible = true;
-    tr.geo.setDrawRange(0, (v - 1) * 6);
-    (tr.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (tr.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    mesh.visible = true;
+    geo.setDrawRange(0, (v - 1) * 6);
+    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
   }
 
   private shade = 0.88;
@@ -399,23 +486,25 @@ export class MissileFx {
     else _a.multiplyScalar(1 / l);
     const w = (tr.w0 + tr.grow * Math.sqrt(Math.max(0, age))) * 0.5;
     const v = this.v;
+    const pos = tr.pos!;
+    const col = tr.col!;
     const o = v * 6;
-    tr.pos[o] = x + _a.x * w;
-    tr.pos[o + 1] = y + _a.y * w;
-    tr.pos[o + 2] = z + _a.z * w;
-    tr.pos[o + 3] = x - _a.x * w;
-    tr.pos[o + 4] = y - _a.y * w;
-    tr.pos[o + 5] = z - _a.z * w;
+    pos[o] = x + _a.x * w;
+    pos[o + 1] = y + _a.y * w;
+    pos[o + 2] = z + _a.z * w;
+    pos[o + 3] = x - _a.x * w;
+    pos[o + 4] = y - _a.y * w;
+    pos[o + 5] = z - _a.z * w;
     // colour: hot orange right at the nozzle, white smoke within a tenth of a second; fading out with age
     const sh = this.shade;
     const hot = Math.max(0, 1 - age / 0.1);
     const fade = Math.pow(Math.max(0, 1 - age / tr.life), 1.6);
     const fadeIn = Math.min(1, age / 0.03 + 0.15);
     const c = v * 8;
-    tr.col[c] = tr.col[c + 4] = sh + (1 - sh) * hot;
-    tr.col[c + 1] = tr.col[c + 5] = sh + (0.72 - sh) * hot;
-    tr.col[c + 2] = tr.col[c + 6] = sh + (0.4 - sh) * hot;
-    tr.col[c + 3] = tr.col[c + 7] = 0.62 * fade * fadeIn;
+    col[c] = col[c + 4] = sh + (1 - sh) * hot;
+    col[c + 1] = col[c + 5] = sh + (0.72 - sh) * hot;
+    col[c + 2] = col[c + 6] = sh + (0.4 - sh) * hot;
+    col[c + 3] = col[c + 7] = 0.62 * fade * fadeIn;
     this.v = v + 1;
   }
 
@@ -424,8 +513,11 @@ export class MissileFx {
     tr.flameMat.dispose();
     tr.glow.removeFromParent();
     (tr.glow.material as THREE.SpriteMaterial).dispose();
-    tr.mesh.removeFromParent();
-    tr.geo.dispose();
-    (tr.mesh.material as THREE.Material).dispose();
+    if (tr.mesh) {
+      tr.mesh.removeFromParent();
+      tr.geo?.dispose(); // the material is shared (getStripMat)
+      tr.mesh = null;
+      tr.geo = null;
+    }
   }
 }

@@ -121,7 +121,7 @@ export class Shots {
   private wrecks: FleetVehicle[] = [];
 
   constructor(private ctx: GameContext) {
-    this.mfx = new MissileFx(ctx.engine.scene);
+    this.mfx = new MissileFx(ctx.engine.scene, ctx.fx); // Z06: live smoke in fx's shared ribbons
   }
 
   get flying(): number {

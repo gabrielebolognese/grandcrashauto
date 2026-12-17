@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1104 · 2026-12-17
+Endpoint version: 1105 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14397,6 +14397,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1105 · 2026-12-17:** Missile and Skyshot cannon smoke trails now ride the shared fx ribbons (a whole salvo = one trail draw call) with a new hot orange exhaust streak behind each nozzle. Fire a missile salvo from a jet (or 'cannon fire') to see it.
 
 - **v1104 · 2026-12-17:** Switchback Pass polish: lane notes and a console warning fixed. Try: pass go summit, then hold H on the col and listen to the valley answer.
 

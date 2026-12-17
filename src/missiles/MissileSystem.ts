@@ -8,7 +8,8 @@ import { planeCfg } from '../plane/FlightModel';
 import { isJet, type JetTypeId, type PartDamageKind, type PlaneVisual, type TrackedPlane } from '../plane/types';
 import { AirTraffic, skyScale, type SkyPlane } from './AirTraffic';
 import { Launchers, missileModel, type Launcher } from './Launchers';
-import { MissileFx, type MissileTrail } from './MissileFx';
+import { MissileFx, missileFxWarmItems, type MissileTrail } from './MissileFx';
+import { warmMaterials } from '../core/warm';
 import { LAUNCHER_TYPES, type LauncherType } from './types';
 import { steer, type GuidanceCfg } from './guidance';
 import { Intercept, type InterceptTarget } from './Intercept';
@@ -185,6 +186,7 @@ export class MissileSystem implements IMissiles {
     this.traffic.init();
     this.flights.init();
     this.impostors.init();
+    warmMaterials(ctx, missileFxWarmItems()); // Z06: the replay / fallback smoke strip (live smoke = fx ribbons)
     ctx.events.on('originShift', ({ delta }) => {
       for (const m of this.missiles) {
         m.pos.sub(delta);
@@ -726,7 +728,7 @@ export class MissileSystem implements IMissiles {
     const { ctx } = this;
     const t = m.type;
     // a flame + a continuous smoke ribbon (particles left a dotted line of blobs behind a 500 m/s missile)
-    this.mfx ??= new MissileFx(ctx.engine.scene);
+    this.mfx ??= new MissileFx(ctx.engine.scene, ctx.fx); // Z06: live smoke in fx's shared ribbons
     m.fx = this.mfx.start(m.obj, t.missileLen, t.missileR, ctx.fx.clock ?? 0, t.warhead === 'nuke');
     m.obj.add(this.flare(t));
     ctx.fx.smoke(m.pos, t.warhead === 'nuke' ? 3 : 1.2);

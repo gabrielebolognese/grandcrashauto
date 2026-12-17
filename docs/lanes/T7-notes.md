@@ -1663,3 +1663,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   medium: the W04 near haze is ~98 % there (as for the terrain). It reads from altitude (haze × exp(−h/2600)).
 - Follow-ups: nobody registers content with ctx.lod yet (wonders / ships / sky traffic have their own far tiers);
   ships' far tier (Far.ts, LOD2 meshes) could become impostor cards past ~6 km; Z10's governor may lower `lodBias`.
+
+## ASK-T8 · missile trails on Z06 shared ribbons (2026-12-17)
+- `src/missiles/MissileFx.ts` now takes `(scene, fx?)`; MissileSystem + carcannon Shot pass `ctx.fx`. Live smoke =
+  `fx.ribbon` kind 'smoke' (width 1.25·k, nuke 2.2·k, life 3.2 / 5) + a short additive 'tracer' ribbon (hot exhaust
+  streak, 0.2 s / nuke 0.32 s) per missile: a salvo adds 0 draw calls (fx-ribbons is one draw for all). 2 ribbon slots
+  per missile (quality `trails` cap, default 96).
+- The path is still recorded (CPU arrays) so `replayAt` draws the trail exactly as it was: the per-trail strip mesh is
+  built LAZILY in the replay (or live when `open()` = -1: ribbons off / full → old pre-Z06 path). One shared strip
+  material (`getStripMat`), warmed at MissileSystem init (`missileFxWarmItems`). The crash replay's uCut hides the
+  ribbon segments born in the replayed window, so there's no double trail.
+- Not switched: `src/features/weapons/Trails.ts` (X01 rockets) is already one pooled draw call; meteors' Trail.ts is
+  F04's. Edge: fx.clearAll / quality resize frees ribbon ids while a missile flies → its pushes may land on another
+  owner's new trail until the missile ends (Ribbons has no generation counter; harmless visually).
