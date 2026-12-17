@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 930 · 2026-12-17
+Endpoint version: 931 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1066,7 +1066,7 @@ Commands:
   `savanna ford | waterhole | escarpment` (teleport there) · `savanna clear`.
 - `crossing` (the migration starts now, toward the ford near you) · `crossing stop`. Target word: `ford` (also
   `waterhole`, `lion rock`): `fly hammerhead agl 60 speed 160 target ford`.
-- `dustdevil [ahead m]` (a 300 m devil 300 m ahead, drifting toward you; works anywhere) · `dustdevil clear`.
+- `dustdevil [ahead m]` (alias `dustdevils`; a 300 m devil 300 m ahead, drifting toward you; works anywhere) · `dustdevil clear`.
 - `lionrock` (teleport to Lion Rock, the boulder waits on top) · `lionrock release`.
 - Places: The Ford, Waterhole, Lion Rock, Escarpment. God menu: World → Savanna. `gca.json().features.savanna`.
 
@@ -1239,7 +1239,7 @@ below; **High Isle** (≥ 1,380 m) carries a lighthouse; some isles are inverted
 
 | Command | Example / what it prints |
 |---|---|
-| `isles` · `isles status` | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, cloudSea, draws…}` |
+| `isles` · `isles status` (aliases `skyisles`, `floatingisles`) | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, cloudSea, draws…}` |
 | `isles go` · `isles go jumbo` · `isles go hero` · `isles go air high` | flying at an isle (a Viper 1.4 km out, level with its top; `high` = the highest around, `cathedral`, `pyramid`, `arch`, `agl N`, `speed N`) |
 | `isles go car` | your car ON an isle (centre, facing a chain bridge): drive the isle road across the bridges |
 | `isles cut` · `isles cut nearest` | half the chains of the nearest anchored isle snap: tilt, drift, collision, sink |
@@ -12306,6 +12306,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v931 · 2026-12-17:** Health check v925: the skyisles / floatingisles and dustdevils command aliases are now documented in the endpoint.
 
 - **v930 · 2026-12-17:** Tab → Time & Weather: drag the time of day, lock it, timelapse ×120 (timespeed 120), new weather blizzard / thick fog / hail (it cracks your windscreen), sky moods incl. a blood-red sky (mood blood) and an eclipse whose shadow races across the land (mood eclipse). weather auto hands it back.
 

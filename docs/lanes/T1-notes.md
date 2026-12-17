@@ -811,3 +811,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-865 (v881): 0 page / overlay errors, but desktop AND phone first screenshots starved (machine 89–98 % CPU);
   calls 127 / 120, tris 607k / 527k (phone > 300k, Z07), heap 449 MB. If screenshots keep timing out on both runs,
   a quieter-moment smoke or a `draws` audit (perf/audit.mjs, its own task) should settle starvation vs a heavy frame.
+- From HEALTH-909 (v925): 0 page / overlay errors, both runs in driving (fps 35 / 32), but BOTH first screenshots
+  starved again (machine 96 % CPU; phone said "page not responding"). Calls 126 / 123, tris 515k / 455k, heap 448 MB,
+  flat vs v910. Fixed 3 undocumented aliases (B15 skyisles/floatingisles, B07 dustdevils). Third health run in a row
+  with starved screenshots on both: worth a GPU `perf/audit.mjs` task to rule out a heavy first frame.
