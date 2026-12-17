@@ -1111,6 +1111,14 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       _q.premultiply(_q2);
       _v.x += r1 * sh * 2;
       _v.z += r2 * sh * 2;
+      // T5 hook (T5-N02): the owner may re-pose a landing piece (parking decks stack a vertical drop as a pancake)
+      if (st.spec.landPose) {
+        try {
+          st.spec.landPose(i, _v, _q, t.dropOnly);
+        } catch (err) {
+          reportError('[collapse] landPose threw', err);
+        }
+      }
       // settle on the ground (slightly dug in), never under it
       const o = i * 4;
       st.pq[o] = _q.x;

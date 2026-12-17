@@ -275,6 +275,7 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     if (inC(L.PARK_CELLS)) return 'park';
     if (inC(L.HUB_CELLS)) return 'hub';
     if (i === L.PLAZA_CELL.i && j === L.PLAZA_CELL.j) return 'plaza';
+    if (i === L.VERTIGO_CELL.i && j === L.VERTIGO_CELL.j) return 'none'; // T5-N02: Vertigo stands here (features/parking)
     if (j === 7) return 'hotel';
     if (j === 6) return i >= 2 && i <= 6 ? 'mixed' : 'house';
     if (i >= 3 && i <= 5) return j === 0 ? 'midrise' : 'tower';
@@ -444,6 +445,14 @@ export function generateCity(seed: number): { layout: CityLayout; hf: HeightFiel
     // reserve building footprints so furniture never ends up inside a building
     const r = Math.min(b.w, b.d) / 2;
     ctx.space.add(b.x, b.z, Math.max(1, r - 0.5));
+  }
+  // T5-N02: keep street furniture off the Vertigo helix footprint (the car park is built by features/parking)
+  {
+    const v = blockIslands.find((b) => b.block === 'none');
+    if (v) {
+      const cx = (v.minX + v.maxX) / 2, cz = (v.minZ + v.maxZ) / 2;
+      for (let z = -27; z <= 27; z += 6) for (let x = -27; x <= 27; x += 6) if (x * x + z * z < 29 * 29) ctx.space.add(cx + x, cz + z, 4.5);
+    }
   }
   stuntRamps(ctx);
   concertGrounds(ctx);

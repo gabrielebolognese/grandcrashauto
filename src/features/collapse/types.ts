@@ -87,6 +87,9 @@ export interface StructureSpec {
    *  them (the landing still does). */
   group?: string;
   riders?: boolean;
+  /** T5 hook (T5-N02): re-pose a landing piece (LOCAL centre + rotation, edit in place) before the ground clamp;
+   *  `drop` = the block came straight down (no hinge). Parking decks stack their slabs into a pancake. */
+  landPose?(i: number, pos: THREE.Vector3, quat: THREE.Quaternion, drop: boolean): void;
 }
 
 export interface StructureHandle {

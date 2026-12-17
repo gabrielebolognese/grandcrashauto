@@ -51,6 +51,8 @@ export const BEACH_EXT_X = 420;
 export const PARK_CELLS = { i0: 1, i1: 2, j0: 1, j1: 3 };
 export const HUB_CELLS = { i0: 7, i1: 8, j0: 3, j1: 3 };
 export const PLAZA_CELL = { i: 4, j: 3 };
+/** T5-N02: the Vertigo helix car park's block (downtown edge, east of the towers): no buildings, paved. */
+export const VERTIGO_CELL = { i: 6, j: 2 };
 
 // ── coast ──
 export const SEA_WALL_Z = 300; // promenade ends / wall centre
