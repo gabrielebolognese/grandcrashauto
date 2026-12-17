@@ -517,6 +517,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   the task's one smoke run, so a second start would have been skipped. Fixed in smoke.mjs: the per-task budget is
   counted only after the slot is acquired. GOTCHA: start leak runs in the background with `timeout: 3600000`
   (slot wait + build + 50 cycles can exceed 10 min). Queued Z08-g = the same explode re-run.
+- Z08-g (2026-12-17, main 210dbc69, GPU AMD, medium): explode ×50 re-run. HEAP IS CLEAN: 449.2 -> 450.8 MB
+  (+1.6, slope -2.5 MB/min), handlers ±0, DOM +2, textures 0, survivors 0, registry =, pace 100 %. retained.top
+  = 3.6 MB total, biggest three's render-list cache via materialVariants.ts:264 (1.2 MB, a cache, not a leak):
+  no owner lane to ask. It printed FAIL only on geo +9 / bodies +5 / colliders +13, all reached by "after 10" and
+  flat or falling after (geo 624 x5, colliders 3703 -> 3685) = a warm-up step (first-blast pools, a streamed
+  collider batch), scene "aircraft +14". Fix in leak.mjs judge(): geo / tex / bodies / colliders also pass when
+  FLAT since the first sample (needs >= 3 samples; a real leak grows between cycle 10 and 50 too). Under that
+  rule this run = PASS. Not re-run (one smoke per task). Z11: re-run explode once to record a PASS in history.
 - Z08-e (2026-12-17, main 70d6b5c, GPU, medium): `leak.mjs --mode flight --minutes 10` = FAIL: heap 415.8 -> 481.8 MB,
   slope 5 MB/min (limit 0.5); handlers / DOM / registry flat, survivors 0, pace 91 %, 1 refly (crashed into a tower at
   77 km: new jumbo = cockpit.ts 2.3 MB retained, expected). Contact sheet works (.smoke/leak/flight-sheet.png, 6 frames

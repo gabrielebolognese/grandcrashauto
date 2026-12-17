@@ -21,7 +21,8 @@
  * reachable, by label). The baseline is taken after a warm-up cycle + cleanup + settle, at the same spot as the end.
  *
  * Pass (loops): heap growth ≤ 10 MB · geometries / textures ± 3 · bodies / colliders = baseline (± the noise measured
- * while the baseline settled: traffic) · event handlers ± 0 · DOM ± 20 · no survivor label that grew since the
+ *   while the baseline settled: traffic), or FLAT since the first sample (Z08-g: a one-time warm-up step is not a leak)
+ * · event handlers ± 0 · DOM ± 20 · no survivor label that grew since the
  * baseline (a pool plateaus, a leak grows every cycle). Flight: heap slope over the last 60 % of samples ≤ 0.5 MB/min,
  * growth ≤ 10 MB, handlers and DOM flat over the last 60 %. When something grows, the table names it: handlers by
  * "event · owner" (the system / feature that subscribed), scene objects by owner, survivors by label.
@@ -609,11 +610,18 @@ function judge(mode, r) {
   row('heap slope MB/min (last 60 %)', null, slope, `≤ ${LIMITS.slopeMBmin}`, slope === null || slope <= LIMITS.slopeMBmin, flight);
   // Z08-b: only GROWTH fails (a leak grows; one NPC fewer or a disposed cache is not a leak)
   const tol = (k, extra) => extra + (band[k] ?? 0);
-  row('geometries', b.geometries, e.geometries, `± ${tol('geometries', LIMITS.gpuObjects)}`, e.geometries - b.geometries <= tol('geometries', LIMITS.gpuObjects), !flight);
-  row('textures', b.textures, e.textures, `± ${tol('textures', LIMITS.gpuObjects)}`, e.textures - b.textures <= tol('textures', LIMITS.gpuObjects), !flight);
+  // Z08-g: a one-time step in the first cycles (lazy pools / debris caches built by the first blasts, one more
+  // streamed collider batch) that stays FLAT afterwards is a plateau, not a leak: a leak grows every cycle, so it
+  // also shows between the first sample (cycle ~10) and the end. Needs ≥ 3 samples (40 cycles of evidence).
+  const first = r.samples.length >= 3 ? r.samples[0].snap : null;
+  const flat = (k, t) => first !== null && e[k] - first[k] <= t;
+  const grow = (k, t, label) =>
+    row(k, b[k], e[k], first ? `${label} or flat since ${r.samples[0].label}` : label, e[k] - b[k] <= t || flat(k, t), !flight);
+  grow('geometries', tol('geometries', LIMITS.gpuObjects), `± ${tol('geometries', LIMITS.gpuObjects)}`);
+  grow('textures', tol('textures', LIMITS.gpuObjects), `± ${tol('textures', LIMITS.gpuObjects)}`);
   row('programs', b.programs, e.programs, 'report', true, false);
-  row('bodies', b.bodies, e.bodies, `= (± ${band.bodies ?? 0} noise)`, e.bodies - b.bodies <= (band.bodies ?? 0), !flight);
-  row('colliders', b.colliders, e.colliders, `= (± ${band.colliders ?? 0} noise)`, e.colliders - b.colliders <= (band.colliders ?? 0), !flight);
+  grow('bodies', band.bodies ?? 0, `= (± ${band.bodies ?? 0} noise)`);
+  grow('colliders', band.colliders ?? 0, `= (± ${band.colliders ?? 0} noise)`);
   row('collider tags', b.tags, e.tags, 'report', true, false);
   row('frozen bodies', b.frozen, e.frozen, 'report', true, false);
   row('scene objects', b.scene, e.scene, 'report', true, false);

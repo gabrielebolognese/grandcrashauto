@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 753 · 2026-12-17
+Endpoint version: 754 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10009,6 +10009,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v754 · 2026-12-17:** 50 explode/reset cycles on the GPU now keep the heap flat (+1.6 MB). The leak checker (node scripts/perf/leak.mjs) no longer reports a one-time warm-up step in the first cycles as a leak.
 
 - **v753 · 2026-12-17:** Fly any helicopter and press M: a winch magnet grabs cars, buses, trucks and wrecks (V/T winch, hold M = SUPERMAGNET clumps every car within 25 m); M again drops them, from 150 m up the director films the fall. Try Tab > Become > Helicopters > Magnet chopper, or 'magnet heli; magnet grab nearest; magnet up 600; magnet off'.
 

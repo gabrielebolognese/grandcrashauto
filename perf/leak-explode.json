@@ -1,0 +1,467 @@
+{
+ "at": "2026-12-17T01:58:35.280Z",
+ "mode": "explode",
+ "profile": "desktop",
+ "gpu": true,
+ "gpuName": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x0000164C) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "quality": "medium",
+ "gcExposed": true,
+ "wallS": 243,
+ "opts": {
+  "cycles": 50,
+  "minutes": 10,
+  "leaky": false
+ },
+ "verdict": "FAIL",
+ "inconclusive": null,
+ "pace": {
+  "wanted": 113,
+  "got": 113
+ },
+ "worldSettled": {
+  "ok": true,
+  "gameS": 24.6,
+  "realS": 27
+ },
+ "fails": [
+  "geometries",
+  "bodies",
+  "colliders"
+ ],
+ "rows": [
+  {
+   "name": "heap MB (after gc)",
+   "before": 449.2,
+   "after": 450.8,
+   "delta": 1.6,
+   "limit": "≤ +10",
+   "ok": true
+  },
+  {
+   "name": "heap slope MB/min (last 60 %)",
+   "before": null,
+   "after": -2.48,
+   "delta": null,
+   "limit": "≤ 0.5",
+   "ok": null
+  },
+  {
+   "name": "geometries",
+   "before": 615,
+   "after": 624,
+   "delta": 9,
+   "limit": "± 3",
+   "ok": false
+  },
+  {
+   "name": "textures",
+   "before": 134,
+   "after": 134,
+   "delta": 0,
+   "limit": "± 3",
+   "ok": true
+  },
+  {
+   "name": "programs",
+   "before": 404,
+   "after": 404,
+   "delta": 0,
+   "limit": "report",
+   "ok": null
+  },
+  {
+   "name": "bodies",
+   "before": 537,
+   "after": 542,
+   "delta": 5,
+   "limit": "= (± 0 noise)",
+   "ok": false
+  },
+  {
+   "name": "colliders",
+   "before": 3672,
+   "after": 3685,
+   "delta": 13,
+   "limit": "= (± 4 noise)",
+   "ok": false
+  },
+  {
+   "name": "collider tags",
+   "before": 3672,
+   "after": 3685,
+   "delta": 13,
+   "limit": "report",
+   "ok": null
+  },
+  {
+   "name": "frozen bodies",
+   "before": 0,
+   "after": 0,
+   "delta": 0,
+   "limit": "report",
+   "ok": null
+  },
+  {
+   "name": "scene objects",
+   "before": 2930,
+   "after": 2859,
+   "delta": -71,
+   "limit": "report",
+   "ok": null
+  },
+  {
+   "name": "event handlers",
+   "before": 926,
+   "after": 926,
+   "delta": 0,
+   "limit": "± 0",
+   "ok": true
+  },
+  {
+   "name": "DOM nodes",
+   "before": 10026,
+   "after": 10028,
+   "delta": 2,
+   "limit": "± 20",
+   "ok": true
+  },
+  {
+   "name": "registry entries",
+   "before": 1666,
+   "after": 1666,
+   "delta": 0,
+   "limit": "= ",
+   "ok": true
+  },
+  {
+   "name": "GPU MB (estimate)",
+   "before": 162.7,
+   "after": 163.4,
+   "delta": 0.7,
+   "limit": "report",
+   "ok": null
+  },
+  {
+   "name": "Rapier WASM MB",
+   "before": 8,
+   "after": 8.4,
+   "delta": 0.4,
+   "limit": "report (never shrinks)",
+   "ok": null
+  },
+  {
+   "name": "leakWatch survivors",
+   "before": 0,
+   "after": 0,
+   "delta": 0,
+   "limit": "no label + > 2",
+   "ok": true
+  }
+ ],
+ "why": {
+  "handlers": [],
+  "scene": [
+   [
+    "aircraft",
+    14
+   ]
+  ],
+  "registry": [],
+  "survivors": [],
+  "allSurvivors": []
+ },
+ "slope": -2.48,
+ "retained": {
+  "totalMB": 3.6,
+  "top": [
+   {
+    "site": "s node_modules/three/build/three.module.js:1623 ← Wfe.t.renderBufferDirect src/core/materialVariants.ts:264",
+    "kb": 1182
+   },
+   {
+    "site": "set (native):0:0 ← Wfe.t.renderBufferDirect src/core/materialVariants.ts:264",
+    "kb": 112
+   },
+   {
+    "site": "set (native):0:0 ← tag src/core/Physics.ts:205",
+    "kb": 112
+   },
+   {
+    "site": "updateMatrixWorld node_modules/three/build/three.core.js:13071 ← render src/fx/blast/HeatHaze.ts:188",
+    "kb": 107.4
+   },
+   {
+    "site": "Sue node_modules/three/build/three.module.js:4900 ← Wfe.t.renderBufferDirect src/core/materialVariants.ts:264",
+    "kb": 98.5
+   },
+   {
+    "site": "multiplyMatrices node_modules/three/build/three.core.js:10564 ← render src/core/Engine.ts:363",
+    "kb": 96.1
+   },
+   {
+    "site": "stepWithEvents node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs:1 ← step src/core/Physics.ts:148",
+    "kb": 65.2
+   },
+   {
+    "site": "a.onended src/audio/ConcertSound.ts:142",
+    "kb": 65
+   },
+   {
+    "site": "call src/game/Game.ts:469",
+    "kb": 64.3
+   },
+   {
+    "site": "collect src/features/weapons/targets.ts:96",
+    "kb": 64.3
+   },
+   {
+    "site": "fht src/highway/net/corridors.ts:39",
+    "kb": 64.3
+   },
+   {
+    "site": "newPiece src/features/damage/DebrisPool.ts:576",
+    "kb": 64.1
+   }
+  ]
+ },
+ "setup": [
+  "car → back in the car",
+  "teleport downtown → teleporting to Downtown (260 m W) · control in ~1–3 s"
+ ],
+ "extra": null,
+ "baseline": {
+  "snap": {
+   "at": 41.8,
+   "heapMB": 449.2,
+   "gpuMB": 162.7,
+   "wasmMB": 8,
+   "geometries": 615,
+   "textures": 134,
+   "programs": 404,
+   "bodies": 537,
+   "colliders": 3672,
+   "joints": 2,
+   "tags": 3672,
+   "scene": 2930,
+   "sceneTop": 588,
+   "events": 926,
+   "dom": 10026,
+   "tracked": 351,
+   "frozen": 0,
+   "gravePieces": 0,
+   "registry": 1666,
+   "leakTracked": 102,
+   "leakReleased": 0,
+   "ox": 0,
+   "oz": 0
+  },
+  "band": {
+   "at": 3.299999999999997,
+   "heapMB": 1.1999999999999886,
+   "gpuMB": 0,
+   "wasmMB": 0.40000000000000036,
+   "geometries": 0,
+   "textures": 0,
+   "programs": 0,
+   "bodies": 0,
+   "colliders": 4,
+   "joints": 0,
+   "tags": 4,
+   "scene": 0,
+   "sceneTop": 0,
+   "events": 0,
+   "dom": 0,
+   "tracked": 1,
+   "frozen": 0,
+   "gravePieces": 0,
+   "registry": 0,
+   "leakTracked": 0,
+   "leakReleased": 0,
+   "ox": 0,
+   "oz": 0
+  },
+  "survivors": []
+ },
+ "samples": [
+  {
+   "label": "after 10",
+   "tS": 41,
+   "snap": {
+    "at": 71.7,
+    "heapMB": 455.2,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 543,
+    "colliders": 3703,
+    "joints": 2,
+    "tags": 3703,
+    "scene": 2944,
+    "sceneTop": 589,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 350,
+    "frozen": 13,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 100,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  },
+  {
+   "label": "after 20",
+   "tS": 77,
+   "snap": {
+    "at": 99,
+    "heapMB": 454.8,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 543,
+    "colliders": 3703,
+    "joints": 2,
+    "tags": 3703,
+    "scene": 2944,
+    "sceneTop": 589,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 350,
+    "frozen": 11,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 100,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  },
+  {
+   "label": "after 30",
+   "tS": 113,
+   "snap": {
+    "at": 125.6,
+    "heapMB": 456.1,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 544,
+    "colliders": 3704,
+    "joints": 2,
+    "tags": 3704,
+    "scene": 2944,
+    "sceneTop": 589,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 350,
+    "frozen": 0,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 101,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  },
+  {
+   "label": "after 40",
+   "tS": 149,
+   "snap": {
+    "at": 152,
+    "heapMB": 457.4,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 542,
+    "colliders": 3686,
+    "joints": 2,
+    "tags": 3686,
+    "scene": 2859,
+    "sceneTop": 588,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 349,
+    "frozen": 0,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 100,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  },
+  {
+   "label": "after 50",
+   "tS": 186,
+   "snap": {
+    "at": 179.2,
+    "heapMB": 450.8,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 542,
+    "colliders": 3685,
+    "joints": 2,
+    "tags": 3685,
+    "scene": 2859,
+    "sceneTop": 588,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 349,
+    "frozen": 0,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 100,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  },
+  {
+   "label": "end (min of 2)",
+   "tS": 186,
+   "snap": {
+    "at": 188.5,
+    "heapMB": 450.8,
+    "gpuMB": 163.4,
+    "wasmMB": 8.4,
+    "geometries": 624,
+    "textures": 134,
+    "programs": 404,
+    "bodies": 542,
+    "colliders": 3685,
+    "joints": 2,
+    "tags": 3685,
+    "scene": 2859,
+    "sceneTop": 588,
+    "events": 926,
+    "dom": 10028,
+    "tracked": 349,
+    "frozen": 0,
+    "gravePieces": 0,
+    "registry": 1666,
+    "leakTracked": 100,
+    "leakReleased": 0,
+    "ox": 0,
+    "oz": 0
+   },
+   "survivors": []
+  }
+ ]
+}
