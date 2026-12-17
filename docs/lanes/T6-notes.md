@@ -1490,3 +1490,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (R keeps the size). V05 split while scaled: front box / splitCom / half root scaled; unsplit re-applies the size.
   GenVisual (fleet bodies drawn by the batch) multiplies its instance scale by the root's world scale.
   Not scaled: Shield / burst-facing / bullet-tyre local offsets (use unscaled dims; cosmetic only).
+
+## INVENT 2026-12-17 (session 3)
+- Specs T6-N10 Flattener, T6-N11 Clingtread, T6-N12 Fuse queued. Keys checked: car-mode M is free (Clingtread);
+  Fuse uses X01 FIRE/ALT only; Flattener is its own mode `roller` (generic block). D01 already has `damage.chain` (Fuse).
