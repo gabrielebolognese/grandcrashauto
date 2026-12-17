@@ -5,6 +5,7 @@ import { warmMaterials } from '../../core/warm';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
+import { earthHidden } from '../../world/flat';
 import type { DestructibleHandle } from '../damage/types';
 import { LOOP } from './config';
 import { cellLinesJob, homeLine, lineY, profileJob, project, stationAtSection, type LoopLine } from './gen';
@@ -118,6 +119,7 @@ export class HyperloopSystem implements FeatureSystem {
   private unsub: (() => void)[] = [];
   private bursts = 0;
   private clock = 0;
+  private hidden = false;
 
   constructor(readonly ctx: GameContext) {
     this.sound = new LoopSound(ctx);
@@ -347,6 +349,18 @@ export class HyperloopSystem implements FeatureSystem {
   update(dt: number): void {
     const ctx = this.ctx;
     this.clock += dt;
+    // G07 flat worlds: the Earth's tubes go away (and their colliders / D01 handles with them)
+    const hidden = earthHidden(ctx);
+    if (hidden !== this.hidden) {
+      this.hidden = hidden;
+      for (const o of [this.batch, this.tube, this.far]) if (o) o.visible = !hidden;
+      if (hidden) {
+        for (const r of this.regs.values()) this.dropReg(r);
+        this.regs.clear();
+      }
+      this.dirty = true;
+    }
+    if (hidden) return;
     const off = ctx.origin.offset;
     const cam = ctx.engine.camera.position;
     const cx = cam.x + off.x, cz = cam.z + off.z;

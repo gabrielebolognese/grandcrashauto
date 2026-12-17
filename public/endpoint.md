@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 799 · 2026-12-17
+Endpoint version: 800 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10732,6 +10732,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v800 · 2026-12-17:** The hyperloop tubes (and their colliders) now vanish while a flat world (G07) replaces the Earth, and come back with it.
 
 - **v799 · 2026-12-17:** Glass hyperloop tubes on white pylons now run 20–60 km between wonders (one from Lake City to the pyramid): pods race at 1,000 km/h; break a section and the next pod flies out like a bullet while the glass shatters for 1–2 km. Try 'loop break nearest ahead of pod 1; watch pod 1', 'loop ride', F in a car at a station, or Tab → World → Hyperloop.
 
