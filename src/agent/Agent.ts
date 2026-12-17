@@ -1020,6 +1020,8 @@ export class Agent implements IAgent, ICommands {
           return `recording mode ${ui.recMode ? 'on' : 'off'}`;
         }
         case 'panel':
+          // T4 hook (B19): `panel drop|fall|topple …` = the Megastructure wastes' wall panels (command `wallpanel`)
+          if (w[1] && w[1] !== 'on' && w[1] !== 'off' && ctx.commands.has('wallpanel')) return ctx.commands.exec(`wallpanel ${w.slice(1).join(' ')}`);
           if (!this.body) return 'error: the panel exists in agent mode (?agent) only';
           this.collapsed = w[1] === 'off' || (w[1] !== 'on' && !this.collapsed);
           this.body.classList.toggle('collapsed', this.collapsed);

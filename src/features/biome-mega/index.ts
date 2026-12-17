@@ -457,7 +457,7 @@ function nearestTower(S: MegaSystem, ax: number, az: number, max: number): WallJ
 
 // ─────────────────────────────── panel drop ───────────────────────────────
 
-const DOC_PANEL = 'panel drop [nearest] [toward] — the nearest standing wall panel (≤ 30 km) is blown at its base and topples (25 s): away from you, or toward you · sirens race along the wall top, horns boom, searchlights swing to the breach, the slam rolls a dust wall over the plain';
+const DOC_PANEL = 'panel drop [nearest] [toward] (also `wallpanel drop` / `breach`) — the nearest standing wall panel (≤ 30 km) is blown at its base and topples (25 s): away from you, or toward you · sirens race along the wall top, horns boom, searchlights swing to the breach, the slam rolls a dust wall over the plain';
 
 function panelCommand(w: string[], ctx: GameContext): string {
   const S = sys;
@@ -551,11 +551,13 @@ function megaCommand(args: string[], ctx: GameContext): string {
 
 registerAgentCommand('mega', (a, _r, ctx) => megaCommand(a, ctx), DOC_MEGA, { feature: NAME, aliases: ['megastructure', 'wastes'] });
 registerAgentCommand('wall', (a, _r, ctx) => wallCommand(a, ctx), DOC_WALL, { feature: NAME, aliases: ['greatwall', 'longwall'] });
-registerAgentCommand('panel', (a, _r, ctx) => panelCommand(a, ctx), DOC_PANEL, { feature: NAME, aliases: ['breach'] });
+// `panel drop …` reaches this through a T4 hook in src/agent/Agent.ts (`panel` is a built-in word: the debug panel)
+registerAgentCommand('wallpanel', (a, _r, ctx) => panelCommand(a, ctx), DOC_PANEL, { feature: NAME, aliases: ['breach'] });
 registerAgentCommand('arcology', (a, _r, ctx) => giantGo(a[0] === 'go' ? a.slice(1) : a, ctx, ['megaArcology', 'megaArcologyTall'], 'arcology'), 'arcology go [air|car] — the nearest arcology of the Megastructure wastes (a stepped concrete hive 800–2,000 m tall): from the air, or at its foot', { feature: NAME });
 registerAgentCommand('monolith', (a, _r, ctx) => giantGo(a[0] === 'go' ? a.slice(1) : a, ctx, ['megaSlab', 'megaSlabWide'], 'monolith'), 'monolith go [air|car] — the nearest black monolith of the Megastructure wastes (250–1,000 m; 1 in 5 hovers and hums)', { feature: NAME });
 
-registerAgentState(NAME, () =>
+// key 'wastes': 'mega' is T7's mega ships
+registerAgentState('wastes', () =>
   sys
     ? {
         near: sys.near,

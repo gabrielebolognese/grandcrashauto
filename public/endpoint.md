@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 691 · 2026-12-17
+Endpoint version: 692 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1372,10 +1372,10 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   kinematic body shoves cars), then its **boom collapses** to the ground, the reactor whines and **blows** (F01 huge,
   150 m) and the burnt hulk burns where it stopped. Once per machine (until a world restore). `crawler go [air|car]`
   (in front of its tracks), `crawler list`.
-- **Commands:** `mega [status|go|restore]`, `wall go …`, `panel drop [nearest] [toward]`, `crawler go|wake|list`,
+- **Commands:** `mega [status|go|restore]`, `wall go …`, `panel drop [nearest] [toward]` (= `wallpanel drop` / `breach`), `crawler go|wake|list`,
   `arcology go`, `monolith go`; target words `wall` / `panel` / `crawler` (`fly … target wall`); god items Chaos →
   Megastructure wastes (fly along the Long Wall, breach the nearest panel, drive to a wall gate, wake a crawler, fly to
-  an arcology, stand every panel again); `gca.json().features.mega` = { near, panels, instances, towers, colliders,
+  an arcology, stand every panel again); `gca.json().features.wastes` = { near, panels, instances, towers, colliders,
   falling, fallen, beacons, sirens, crawlersAwake }; `?megatest` runs the chain after autostart.
 - **Filmable scenes:**
   - "Wall run": `day; weather overcast; wall go air viper speed 280; wait 30` (the reply's wall heading: fly it).
@@ -9261,6 +9261,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v692 · 2026-12-17:** B19: 'panel drop nearest' now topples the nearest 3 km wall panel (it was swallowed by the debug-panel word); also 'breach'. Try 'time 20:30; wall go air; panel drop nearest'.
 
 - **v691 · 2026-12-17:** Towns and farms no longer stack a new target lookup every frame (memory grew forever and long sessions could crash 'target'/'fly … target'). Long flights now keep ~3x less memory.
 
