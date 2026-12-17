@@ -487,7 +487,7 @@ export class Siege {
     const ty = F.ground(tx, tz);
     const d = Math.sqrt((tx - sx) ** 2 + (tz - sz) ** 2);
     const robots = this.theme === 'robots';
-    const T = robots ? Math.min(3.6, Math.max(1.6, d / 80)) : Math.min(6.5, Math.max(2.6, d / 48));
+    const T = robots ? Math.min(3.6, Math.max(1.6, d / 80)) : Math.min(7.5, Math.max(2.6, d / 52));
     const vx = (tx - sx) / T, vz = (tz - sz) / T, vy = (ty - sy + 4.9 * T * T) / T;
     this.shots++;
     this.host.launched(e.side, sx, sy, sz, e.human);

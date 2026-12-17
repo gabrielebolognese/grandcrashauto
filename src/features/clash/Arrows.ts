@@ -254,7 +254,7 @@ export class Arrows {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > near2) continue;
       const vx = V[o], vy = V[o + 1] - 9.8 * age, vz = V[o + 2];
-      if (wake) {
+      if (wake && d2 > r2) {
         // the jet's wake: thrown off course, tumbling away from the jet
         const d = Math.sqrt(d2) || 1;
         this.relaunch(i, px, py, pz, vx * 0.4 + (dx / d) * 30 + tg.vx * 0.3, vy * 0.3 + (dy / d) * 12 + 6, vz * 0.4 + (dz / d) * 30 + tg.vz * 0.3, t);

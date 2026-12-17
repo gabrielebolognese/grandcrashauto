@@ -440,6 +440,8 @@ export class ClashRender {
   /** Soldiers within 150 m of the camera (weighted), running ones among them (weighted), for the roar. */
   hear = 0;
   hearRun = 0;
+  /** Soldiers drawn by a C01 body instead (Hands.ts): their box soldier hides. */
+  readonly skip: Uint8Array;
   private U = {
     uTT: { value: 0 },
     uBang: { value: new THREE.Vector2() },
@@ -465,6 +467,7 @@ export class ClashRender {
     this.nib = new THREE.InstancedInterleavedBuffer(this.nbuf, STRIDE).setUsage(THREE.DynamicDrawUsage);
     this.dirty = new Uint8Array(Math.ceil(cap / BLOCK));
     this.nearIdx = new Int32Array(this.nearCap);
+    this.skip = new Uint8Array(cap);
 
     const fg = new THREE.InstancedBufferGeometry();
     fg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
@@ -658,6 +661,7 @@ export class ClashRender {
         this.nearIdx[nn] = i;
         const o = nn * STRIDE, oi = i * STRIDE;
         for (let k = 0; k < STRIDE; k++) nb[o + k] = b[oi + k];
+        if (this.skip[i]) nb[o + 7] = 0;
         nn++;
       }
     }
@@ -682,6 +686,23 @@ export class ClashRender {
     else if (age > lim) age = lim;
     const dx = b[o] + b[o + 2] * age - camX, dz = b[o + 1] + b[o + 3] * age - camZ;
     return dx * dx + dz * dz;
+  }
+
+  /** Soldier i's GPU position now (feet, LOCAL, the shaders' extrapolation) → out; false = hidden. */
+  posOf(i: number, t: number, out: { x: number; y: number; z: number; yaw: number }): boolean {
+    const b = this.buf, o = i * STRIDE;
+    const m = b[o + 7];
+    if (m < 1) return false;
+    const fly = (m | 0) === MODE.fly;
+    let age = t - b[o + 4];
+    if (age < 0) age = 0;
+    else if (age > (fly ? 4 : 0.7)) age = fly ? 4 : 0.7;
+    out.x = b[o] + b[o + 2] * age;
+    out.z = b[o + 1] + b[o + 3] * age;
+    out.y = b[o + 5] + b[o + 6] * age - (fly ? 4.9 * age * age : 0);
+    const vx = b[o + 2], vz = b[o + 3], mm = m | 0;
+    out.yaw = vx * vx + vz * vz > 0.09 && (mm === MODE.run || mm === MODE.flee) ? Math.atan2(vx, vz) : b[o + 8];
+    return true;
   }
 
   private flush(): void {

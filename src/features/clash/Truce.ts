@@ -53,6 +53,8 @@ export function startTruce(S: ClashSystem): void {
   }
   S.R?.setTruce(true);
   S.banners?.setTruce(true);
+  // the big moment: a high shot over your shoulder as both armies turn (not while you fly fast)
+  if (S.pmode !== 'plane' || S.pspeed < 25) S.startCam('truce');
   _v.set(S.F.cx, S.F.y0 + 3, S.F.cz);
   ctx.audio.cineClash?.horn(_v, 3, true);
   ctx.events.emit('toast', { text: '⚔ TRUCE · both armies turn on YOU', ms: 3600 });

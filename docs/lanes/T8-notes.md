@@ -1361,7 +1361,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: `src/audio/cine/ClashSounds.ts` = `IAudio.cineClash` (bed, clang bucket, bang, horn, volley, rain, ping,
     catapult, impact, bounce, champion). Music: mood `war` (kit 'war': taiko + timpani) in Moods.ts + MusicEngine
     `sceneMood(owner, mood|null, level?)` (below the user lock, above biome / chaos).
-  - DEVIATIONS: no C01 pool fighters (box soldiers only), no Z06 ember particles (fx.sparks instead), no battering ram
+  - `Hands.ts` (slice 2): ≤ 16 (phones 6, low 8) C01 pool handles for the nearest FOOT soldiers within 26 m (fight →
+    jab / hook / kick / uppercut / roundhouse restarted every 0.45–0.95 s, cheer, guard while standing), box soldier hidden
+    via `ClashRender.skip`, placed at `ClashRender.posOf` (same extrapolation as the GPU), side looks from S.looks.
+    Also slice 2: dust puffs behind running blocks (≤ 600 m from the camera), spectators film the first contact
+    (`npcs.film`), 15 kills during the standoff start the charge, truce cam (5.5 s high over-the-shoulder shot as both
+    armies turn; not in a fast plane), catapult range 750 m (flight ≤ 7.5 s), a jet both pings (≤ 6 m) and scatters
+    (≤ 28 m) arrows.
+  - DEVIATIONS: no Z06 ember particles (fx.sparks instead), no battering ram
     (no wall prefab), toys / snow skip the F01 blast (dust / powder + radial knock). Nothing seen on screen (build rule):
     tune live in ?debug `clash.*`.
 

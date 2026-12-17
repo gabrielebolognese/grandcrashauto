@@ -12,6 +12,7 @@ import { ClashRender, type ClashTheme } from './Render';
 import { Arrows, type ArrowTarget } from './Arrows';
 import { Siege, type SiegeHost } from './Siege';
 import { Banners } from './Banners';
+import { ClashHands } from './Hands';
 import { CLASH } from './config';
 import { meleeStep } from './Melee';
 import { onDamage, onShock, playerStep, radial, sweepBody } from './Player';
@@ -89,6 +90,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
   arrows: Arrows | null = null;
   readonly siege: Siege;
   banners: Banners | null = null;
+  hands: ClashHands | null = null;
   private root = new THREE.Group();
   /** Sim clock (game s) = the GPU clock. */
   t = 0;
@@ -152,7 +154,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
   private chipT = 0;
   private chipKey = '';
   private camOn = false;
-  private camKind: 'standoff' | 'front' = 'standoff';
+  private camKind: 'standoff' | 'front' | 'truce' = 'standoff';
   private camT = 0;
   private camInit = false;
   private camPos = new THREE.Vector3();
@@ -197,6 +199,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     this.R = new ClashRender(ctx, this.cap, this.root);
     this.arrows = new Arrows(ctx, CLASH.arrowCap + CLASH.stuckMax, CLASH.stuckMax, this.root);
     this.banners = new Banners(ctx, 48, this.root);
+    this.hands = new ClashHands(ctx, this.cap);
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', (e) => this.onShift(e.delta.x, e.delta.z)),
@@ -422,6 +425,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
   end(silent = false): string {
     if (this.phase === 'none') return 'clash: no battle';
     const ctx = this.ctx;
+    this.hands?.releaseAll(this.R);
     this.A?.clear();
     this.R?.all();
     this.arrows?.clear();
@@ -522,7 +526,9 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     this.banners?.update(A, this.t, dt, (x, z) => this.F.ground(x, z));
     this.beat();
     const cam = this.ctx.engine.camera.position;
+    this.hands?.pick(A, R, this.looks, cam.x, cam.z, dt);
     R.update(A, this.t, dt, cam.x, cam.z, true);
+    this.hands?.place(A, R, this.t, dt, cam.x, cam.z);
     this.ctx.audio.cineClash?.feed(R.hear, R.hearRun, this.clangN, this.frontPoint());
     this.clangN = 0;
     this.chipUpdate(dt);
@@ -657,6 +663,11 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     const ctx = this.ctx;
     const A = this.A!;
     if (this.phase === 'standoff') {
+      // you hit them before the horn: they charge at once
+      if (this.playerKills > 15) {
+        this.charge();
+        return;
+      }
       const L = this.standoffLen;
       if (L > 0) {
         if (!this.hornDone && this.phaseT > L - 3) {
@@ -814,6 +825,18 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
       }
       b.ax += b.vx * h;
       b.az += b.vz * h;
+      // dust rolling behind the charge (blocks within 600 m of the camera, one puff per block every ~0.7 s)
+      if (speed > 3 && t >= b.dustT) {
+        b.dustT = t + 0.6 + Math.random() * 0.3;
+        const cam = this.ctx.engine.camera.position;
+        const rx = b.ax - b.fx * (b.depth + 2), rz = b.az - b.fz * (b.depth + 2);
+        if ((rx - cam.x) ** 2 + (rz - cam.z) ** 2 < 600 * 600) {
+          const side = (Math.random() - 0.5) * b.hw * 1.6;
+          _v.set(rx - b.fz * side, 0, rz + b.fx * side);
+          _v.y = this.F.ground(_v.x, _v.z) + 0.4;
+          this.ctx.fx.dust(_v, b.unit === UNIT.cavalry ? 2.2 : 1.5, this.theme === 'snow' ? 0xf2f6fb : 0xd2c19e);
+        }
+      }
     }
     // near flags (an enemy block close: its soldiers look for fights)
     const bl = A.blocks;
@@ -1238,7 +1261,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     const A = this.A!;
     if (this.phase !== 'charge' && !(this.phase === 'truce' && this.truceStage === 'charge')) return false;
     const pd = Math.sqrt((this.px - x) ** 2 + (this.pz - z) ** 2);
-    const youOk = this.playerSide !== side && this.pagl < 80 && pd < 460;
+    const youOk = this.playerSide !== side && this.pagl < 80 && pd < 700;
     if (youOk && (this.siege.allOnPlayer || this.phase === 'truce' || (pd < 350 && Math.random() < 0.3))) {
       out.x = this.px + this.pvx * 2.5;
       out.z = this.pz + this.pvz * 2.5;
@@ -1249,8 +1272,8 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
       if (e.side === side || e.state === BS.gone || e.alive < 6) continue;
       const cx = e.ax - e.fx * e.depth * (human ? 0.9 : 0.5), cz = e.az - e.fz * e.depth * (human ? 0.9 : 0.5);
       const d = Math.sqrt((cx - x) ** 2 + (cz - z) ** 2);
-      if (d > 460 || d < 40) continue;
-      const score = e.alive * (1.3 - d / 460) * (0.7 + Math.random() * 0.6);
+      if (d > 750 || d < 40) continue;
+      const score = e.alive * (1.3 - d / 750) * (0.7 + Math.random() * 0.6);
       if (score > best) {
         best = score;
         out.x = cx + (Math.random() - 0.5) * 10;
@@ -1371,6 +1394,12 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     _v.set(x, this.F.ground(x, z) + 1, z);
     ctx.audio.cineClash?.impact(_v);
     if (!this.camOn) ctx.features.director?.request({ position: _v.clone(), kind: 'clash', radius: 70, duration: 5, score: 4, prefer: 'side' });
+    // the spectators on the hill get their phones out
+    try {
+      ctx.npcs.film?.(_v, true, 40, 900, 0.7);
+    } catch {
+      /* optional */
+    }
     try {
       ctx.features.music?.stinger('hit', 3);
     } catch {
@@ -1446,7 +1475,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
 
   // ─────────────────────────────── camera ───────────────────────────────
 
-  startCam(kind: 'standoff' | 'front'): void {
+  startCam(kind: 'standoff' | 'front' | 'truce'): void {
     if (this.phase === 'none') return;
     this.camKind = kind;
     this.camT = 0;
@@ -1467,6 +1496,30 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     this.camT += dt;
     const lh = A.lineHalf;
     let u = 0, v = 0, hgt = 2, lu = 0, lv = 0, lh2 = 1.6, done = false;
+    if (this.camKind === 'truce') {
+      // over your shoulder, high: both armies stop and turn toward you
+      let cx = 0, cz = 0, n = 0;
+      for (const b of A.blocks) {
+        if (b.state === BS.gone || b.side === this.playerSide) continue;
+        cx += b.ax;
+        cz += b.az;
+        n++;
+      }
+      if (n === 0) return false;
+      cx /= n;
+      cz /= n;
+      let dx = cx - this.px, dz = cz - this.pz;
+      const dl = Math.sqrt(dx * dx + dz * dz) || 1;
+      dx /= dl;
+      dz /= dl;
+      const k = Math.min(1, this.camT / 5);
+      _camP.set(this.px - dx * (30 + 25 * k) - dz * 12, 0, this.pz - dz * (30 + 25 * k) + dx * 12);
+      _camP.y = F.ground(_camP.x, _camP.z) + 14 + 26 * k;
+      _camT.set(this.px + dx * Math.min(dl, 160) * 0.6, 0, this.pz + dz * Math.min(dl, 160) * 0.6);
+      _camT.y = F.ground(_camT.x, _camT.z) + 2;
+      if (this.camT > 5.5) return false;
+      return this.camOut(dt, out, 40);
+    }
     if (this.camKind === 'front') {
       const f = this.front(_v)!;
       const fu = F.uOf(f.x, f.z), fv = F.vOf(f.x, f.z);
@@ -1526,6 +1579,11 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     _camP.y = F.ground(_camP.x, _camP.z) + hgt;
     _camT.set(F.wx(lu, lv), 0, F.wz(lu, lv));
     _camT.y = F.ground(_camT.x, _camT.z) + lh2;
+    return this.camOut(dt, out, this.camKind === 'front' ? 42 : 48);
+  }
+
+  /** Smooth toward _camP / _camT and write the pose. */
+  private camOut(dt: number, out: CameraOverridePose, fov: number): boolean {
     if (!this.camInit) {
       this.camInit = true;
       this.camPos.copy(_camP);
@@ -1539,7 +1597,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     _q.setFromRotationMatrix(_look);
     out.pos.copy(this.camPos);
     out.quat.copy(_q);
-    out.fov = this.camKind === 'front' ? 42 : 48;
+    out.fov = fov;
     return true;
   }
 
@@ -1568,6 +1626,7 @@ export class ClashSystem implements FeatureSystem, SiegeHost {
     if (this.phase !== 'none') this.end(true);
     for (const o of this.offs) o();
     this.offs.length = 0;
+    this.hands?.dispose(this.R);
     this.R?.dispose();
     this.arrows?.dispose();
     this.banners?.dispose();

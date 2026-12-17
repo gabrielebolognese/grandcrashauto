@@ -65,6 +65,8 @@ export interface Block {
   /** Initial facing (rout = away from it). */
   f0x: number;
   f0z: number;
+  /** Next dust puff behind the running block (sim clock). */
+  dustT: number;
 }
 
 export function fract(v: number): number {
@@ -194,7 +196,7 @@ export class Army {
     const b: Block = {
       id, side, unit, ax, az, fx, fz, vx: 0, vz: 0, state: BS.hold, st: 0, cols, rows, first: this.top, count: 0, total: 0,
       alive: 0, morale: 1, banner: 0, bannerDrop: false, target: -1, contact: false, tx: ax, tz: az,
-      hw: (cols * sp) / 2, depth: rows * sd, u0: u, v0: v, shotT: -99, pick: 0, near: false, f0x: fx, f0z: fz,
+      hw: (cols * sp) / 2, depth: rows * sd, u0: u, v0: v, shotT: -99, pick: 0, near: false, f0x: fx, f0z: fz, dustT: 0,
     };
     const rx = -fz, rz = fx;
     let placed = 0;
