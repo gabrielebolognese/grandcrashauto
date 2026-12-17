@@ -20,6 +20,17 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 02:20 UTC · HEALTH-739 · main 96c379f (endpoint v754) · YELLOW
+- Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 84–91 % CPU) ·
+  page errors 0 · overlay errors 0 · top bar clean on every frame · static (`--since 02ec3ef`, 13 lands): no FAIL;
+  WARN BoulderCam.shift never called (fixed), magnet `translation()` without target (command-only: left).
+- Perf (smoke, medium, desktop / phone): 144 / 142 calls · 484k / 356k tris · 492 / 471 bodies · 433 / 443 MB heap ·
+  166 / 162 programs (calls +21 / +25 vs HEALTH-712).
+- Broke: nothing visible. Boulder chase cam (T1 hook in BoulderSystem originShift) jumped ≥ 128 m on a shift.
+- Action: fixed in the HEALTH-739 land.
+- Watch: phone draw calls 142 (budget 150). New since HEALTH-712: construction sites in every town, giant's table,
+  hand of god, AI dogfights, boulder, magnet: attribute with `draws` / perf/run.mjs owners (Z03 / Z07).
+
 ## 2026-12-17 01:45 UTC · HEALTH-712 · main c8ebce9 (endpoint v727), static to 052fb88 · RED → fixed
 - Checks: typecheck ok · build ok · smoke desktop + phone: full scenario, every screenshot (machine 90–95 % CPU) ·
   page errors 0 · overlay errors 0 · static (`--since 2433e41`, 18 lands): no FAIL; re-run `--since c8ebce9` on the

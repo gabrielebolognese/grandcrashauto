@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 758 · 2026-12-17
+Endpoint version: 759 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10049,6 +10049,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v759 · 2026-12-17:** Health check: the giant-boulder chase camera no longer jumps when the world recentres during a long roll (boulder command).
 
 - **v758 · 2026-12-17:** Five silly weapons on the wheel's Weird page: ragdoll cannon (ALT charges), car launcher (hold FIRE for full-auto car rain), cow catapult (ALT shows the arc), bubble gun (things float away for 8 s) and a grow/shrink ray (ALT toggles; three zaps make a 20 m cow). Try: god menu ▸ Weapons ▸ Weird weapons, or 'weird farm' then 'size grow nearest cow times 3'.
 

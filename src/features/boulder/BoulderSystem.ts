@@ -131,8 +131,9 @@ export class BoulderSystem implements FeatureSystem {
         this.strike(e.position);
       }),
       ev.on('physicsBudget.cleanup', () => this.clear()),
-      ev.on('originShift', () => {
+      ev.on('originShift', (e) => {
         // our state is ABSOLUTE: nothing to move (mesh / body / line are moved by core); re-pose now (no 1-frame jump)
+        this.cam.shift(e.delta.x, e.delta.z); // T1 hook (HEALTH-739): the chase cam's smoothed pos / look are local
         this.poseAll(1);
       }),
     );
