@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 873 · 2026-12-17
+Endpoint version: 874 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11634,6 +11634,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v874 · 2026-12-17:** Place lookups and the background place sweeps no longer call cold place providers under the warp: they pause while a teleport is landing, then resume slowly. Try it: teleport random a few times in a row.
 
 - **v873 · 2026-12-17:** T4's biome, wonder, volcano-rim and easter-egg Teleport places (bones, neon, neon forest, clockwork, voxel, candy, storm, giant's table, titans, upside-down, eruption, eggs) no longer search on the spot after a long jump: they answer at once and refresh a few seconds after you arrive, so far teleports reach control faster without multi-second freezes. Try: Tab → Teleport → any far biome, then open Teleport again a few seconds later.
 

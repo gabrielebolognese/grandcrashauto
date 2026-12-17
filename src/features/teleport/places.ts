@@ -301,12 +301,24 @@ function askSource(ctx: GameContext, i: number): readonly PlaceDef[] {
   }
 }
 
+/** ASK-T1-mxr31erj: a provider whose last call took less than this (ms) is re-asked for a live pose; slower = its last list. */
+const LIVE_ASK_MS = 20;
+
+/** Source i's list for a lookup: its last answer (re-asked only when that call was cheap), never-asked ones asked once. */
+function sourceList(ctx: GameContext, i: number, live?: boolean[]): readonly PlaceDef[] {
+  const last = registry.placeSourceLast(i);
+  if (last && registry.placeSourceMs(i) >= LIVE_ASK_MS) return last;
+  if (live) live[i] = true;
+  return askSource(ctx, i);
+}
+
 /**
- * ASK-T1-mxr2b6jk · a place by exact id WITHOUT asking every provider in one call (cold providers after a jump cost
- * 0.6–3.7 s each: 'teleport colossus.parked' was a 4.4 s frame). Order: the fixed places → the id seen earlier (its
- * own provider asked once for a live pose) → an id that encodes its cell (decodeId) → the providers one at a time,
- * those whose feature prefixes the id first, stopping at the first match. On a miss `sweep` holds the whole merged
- * list (deduped like registry.places) for the fuzzy matches.
+ * ASK-T1-mxr2b6jk / ASK-T1-mxr31erj · a place by exact id WITHOUT a cold provider call in the command's frame (cold
+ * providers after a jump cost 0.6–3.7 s each: 'teleport colossus.parked' was a 4.4 s frame, T1's 20-hop run still saw
+ * 1–3.6 s frames). Order: the fixed places → the id seen earlier (its provider's last list, re-asked only if it answers
+ * cheaply) → an id that encodes its cell (decodeId) → every provider's LAST list (the same rule) → live calls ONLY to the
+ * providers whose feature prefixes the id. On a miss `sweep` holds the merged cached lists (deduped like
+ * registry.places) for the fuzzy matches.
  */
 function findById(ctx: GameContext, s: string, sweep: PlaceDef[]): Dest | null {
   const fixed = askSource(ctx, 0);
@@ -315,27 +327,31 @@ function findById(ctx: GameContext, s: string, sweep: PlaceDef[]): Dest | null {
   const seen = SEEN.get(s);
   if (seen) {
     for (let i = 1; i < n; i++) {
-      if (registry.placeSourceName(i) !== seen.feature) continue;
-      const live = askSource(ctx, i).find((p) => p.id.toLowerCase() === s);
+      if (registry.placeSourceName(i) !== seen.feature || !registry.placeSourceLast(i)) continue;
+      const live = sourceList(ctx, i).find((p) => p && p.id.toLowerCase() === s);
       if (live) return destOfPlace(live);
     }
     return destOfPlace(seen);
   }
   const coded = decodeId(s);
   if (coded) return coded;
-  // providers whose feature name starts the id first ('colossus.parked' → the colossus provider)
-  const order: number[] = [];
-  for (let i = 1; i < n; i++) {
-    const f = registry.placeSourceName(i).toLowerCase();
-    if (f && (s.startsWith(f + '.') || s.startsWith(f + '-'))) order.push(i);
-  }
-  for (let i = 1; i < n; i++) if (!order.includes(i)) order.push(i);
   const lists: (readonly PlaceDef[])[] = [];
-  for (const i of order) {
-    const list = askSource(ctx, i);
+  const live: boolean[] = [];
+  for (let i = 1; i < n; i++) {
+    const list = sourceList(ctx, i, live);
+    lists[i] = list;
     const hit = list.find((p) => p && p.id.toLowerCase() === s);
     if (hit) return destOfPlace(hit);
+  }
+  // not in any cached list: ask live only the providers whose feature starts the id ('colossus.parked' → colossus)
+  for (let i = 1; i < n; i++) {
+    const f = registry.placeSourceName(i).toLowerCase();
+    if (!f || !(s.startsWith(f + '.') || s.startsWith(f + '-'))) continue;
+    if (live[i]) continue; // already asked live above
+    const list = askSource(ctx, i);
     lists[i] = list;
+    const hit = list.find((p) => p && p.id.toLowerCase() === s);
+    if (hit) return destOfPlace(hit);
   }
   // a miss: the merged list in registry order (fixed first, then the providers), deduped by id
   const ids = new Set<string>();

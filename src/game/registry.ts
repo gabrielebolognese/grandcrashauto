@@ -491,6 +491,14 @@ export const registry = {
     if (!pr) return [];
     return askProvider(pr, ctx);
   },
+  // T2 hook (G02, ASK-T1-mxr31erj): a source's LAST list WITHOUT asking it (null = never asked) and its last call's
+  // ms, so teleport lookups read the cached lists first and only re-ask a provider that answered cheaply.
+  placeSourceLast(i: number): readonly PlaceDef[] | null {
+    return i === 0 ? places : (placeProviders[i - 1]?.last ?? null);
+  },
+  placeSourceMs(i: number): number {
+    return i === 0 ? 0 : (placeProviders[i - 1]?.lastMs ?? 0);
+  },
   /** Z09-e: the place providers by cost (ms: slowest single call, last call, total; calls; answers held during arrivals). */
   placeStats(top = 8): { feature: string; maxMs: number; lastMs: number; totalMs: number; n: number; held: number }[] {
     const r1 = (v: number) => Math.round(v * 10) / 10;

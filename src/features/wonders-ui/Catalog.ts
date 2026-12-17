@@ -60,8 +60,11 @@ const CATS = new Set(Object.keys(CAT_HEIGHT));
 const SKIP_SOURCES = new Set(['wonders', 'giants', 'flatworld', 'landmarks']);
 /** A place-source call slower than this (ms) backs off and leaves a breather before the next one. */
 const SLOW_SOURCE_MS = 60;
-/** No place sweep for this long after a jump's arrival streaming ends (ms). */
-const JUMP_HOLD_MS = 6000;
+/** No place sweep for this long after a warp / an arrival's streaming ends, or a jump (ms). */
+const JUMP_HOLD_MS = 3000;
+/** ASK-T1-mxr31erj: until this long after an arrival (ms) the sweep makes at most one real call per SLOW_STEP_MS. */
+const SLOW_WINDOW_MS = 10000;
+const SLOW_STEP_MS = 500;
 const GIANT_ICON: Record<string, string> = { titanTree: '🌳', neonTitan: '🌠', parasol: '🍄', colossus: '💎', ribGiant: '💀', sentinel: '🗿', berg: '🧊', monolith: '⬛' };
 
 export const bearingOf = (dx: number, dz: number) => Math.round(((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360);
@@ -118,6 +121,10 @@ export class Catalog {
   private pfX = NaN;
   private pfZ = NaN;
   private jumped = false;
+  /** ASK-T1-mxr31erj: performance.now() of the last frame a warp / an arrival was on (or of the last jump). */
+  private calmAt = -1e9;
+  /** No real call before this inside the slow window after an arrival. */
+  private nextCallAt = 0;
 
   /**
    * Per frame: at most ONE real place-source call (the fixed list or one provider), a sweep every 6 s. All providers in
@@ -126,6 +133,8 @@ export class Catalog {
    * (`ctx.streaming.quiet`) nor for 6 s after a jump; a slow source backs off (its last list stands in) and leaves a
    * breather before the next call; sources whose places G12 drops are never asked; sources that list none of the big
    * categories are asked every 8th sweep (and in the first sweep after a jump). `force` (sweepAll) skips the holds.
+   * ASK-T1-mxr31erj: also paused while the teleport is busy; 3 s hold after it, then one real call per 0.5 s until
+   * 10 s after the arrival.
    */
   pumpPlaces(force = false): void {
     const now = performance.now();
@@ -136,18 +145,21 @@ export class Catalog {
     this.pfX = f.x;
     this.pfZ = f.z;
     if (!force) {
-      if (ctx.streaming?.quiet) {
-        if (this.jumped) this.waitUntil = now + JUMP_HOLD_MS; // the hold counts from the end of the arrival
+      // ASK-T1-mxr31erj: nothing while the warp is up (cover, stream, reveal) nor while the arrival streams: the holds
+      // count from the end of it (a cold provider call under the warp was a 1–4 s frame)
+      if (ctx.streaming?.quiet || ctx.features.teleport?.busy) {
+        this.calmAt = now;
         return;
       }
       if (this.jumped) {
         this.jumped = false;
-        this.waitUntil = Math.max(this.waitUntil, now + JUMP_HOLD_MS);
+        this.calmAt = Math.max(this.calmAt, now); // a jump without a warp (become far away, map cut…)
         this.sweepFull = true;
         this.sweepI = -1; // a running sweep restarts from the new place, after the hold
         this.placesT = -1e9;
       }
-      if (now < this.waitUntil) return;
+      if (now < this.calmAt + JUMP_HOLD_MS || now < this.waitUntil) return;
+      if (now < this.calmAt + SLOW_WINDOW_MS && now < this.nextCallAt) return;
     }
     if (this.sweepI < 0) {
       if (now - this.placesT < 6000 && !force) return;
@@ -182,6 +194,7 @@ export class Catalog {
         this.slowName = registry.placeSourceName(i);
       }
       this.srcList[i] = list;
+      this.nextCallAt = performance.now() + SLOW_STEP_MS;
       this.srcNext[i] = ms > SLOW_SOURCE_MS ? now + Math.min(60000, Math.max(6000, ms * 30)) : 0;
       if (ms > SLOW_SOURCE_MS) this.waitUntil = performance.now() + Math.min(2000, ms * 2);
       this.srcEmpty[i] = this.take(list) > 0 ? 0 : (this.srcEmpty[i] ?? 0) + 1;

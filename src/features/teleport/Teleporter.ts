@@ -13,6 +13,11 @@ import { destAt, rememberPlaces, distanceLabel, hereAbs, ringWord, resolvePlace,
 import { WarpCover } from './WarpCover';
 import { len2 } from '../../core/math';
 
+/** ASK-T1-mxr31erj · the seen sweep: hold after a warp (ms), one live provider call per step (ms), "slow" call (ms). */
+const SEEN_HOLD_MS = 3000;
+const SEEN_STEP_MS = 500;
+const SEEN_SLOW_MS = 20;
+
 /** Arrival height: the place's own ('auto'), on the ground, metres above the ground, or as a meteor. */
 export type AltChoice = 'auto' | 'ground' | 'meteor' | number;
 
@@ -137,6 +142,10 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private seenX = NaN;
   private seenZ = NaN;
   private seenQueued = false;
+  /** ASK-T1-mxr31erj: performance.now() of the last frame the warp was up (the seen sweep holds 3 s after it). */
+  private busyAt = -1e9;
+  /** ASK-T1-mxr31erj: no live seen-sweep call before this (one per 0.5 s). */
+  private seenNextAt = 0;
   private holdSpeed = 0;
   private cover: WarpCover | null = null;
   private ride: MeteorRide;
@@ -314,6 +323,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.sampleSeen(realDt);
       return;
     }
+    this.busyAt = performance.now();
     if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
     this.t += Math.min(0.1, realDt);
     if (this.phase === 'cover') {
@@ -871,17 +881,32 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.seenX = here.x;
     this.seenZ = here.z;
     this.seenQueued = true;
-    // ASK-T1-mxr2b6jk: ONE place source per task call (allPlaces in one fn was a 0.6 s unsliceable task after jumps)
+    // ASK-T1-mxr2b6jk: ONE place source per task call (allPlaces in one fn was a 0.6 s unsliceable task after jumps).
+    // ASK-T1-mxr31erj: and never under a warp / an arrival: held while busy or streaming quiet and 3 s after it, one live
+    // call per 0.5 s; a source whose last call was slow lends its LAST list (the Catalog sweep keeps it fresh).
     let i = 0;
     ctx.tasks.enqueue(OWNER + '.seen', () => {
+      const now = performance.now();
+      if (this.phase !== 'idle' || ctx.streaming?.quiet) {
+        this.busyAt = now;
+        return false;
+      }
+      if (now < this.busyAt + SEEN_HOLD_MS || now < this.seenNextAt) return false;
       const n = registry.placeSourceCount();
-      if (i < n) {
+      while (i < n) {
+        const k = i++;
         try {
-          rememberPlaces(registry.placeSource(i, ctx));
+          const last = registry.placeSourceLast(k);
+          if (k > 0 && last && registry.placeSourceMs(k) >= SEEN_SLOW_MS) {
+            rememberPlaces(last); // no call: walk on
+            continue;
+          }
+          rememberPlaces(registry.placeSource(k, ctx));
         } catch {
           /* provider */
         }
-        i++;
+        if (k > 0) this.seenNextAt = performance.now() + SEEN_STEP_MS;
+        break;
       }
       if (i < n) return false;
       this.seenQueued = false;

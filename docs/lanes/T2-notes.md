@@ -1323,3 +1323,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Left exact `places()` on purpose: the `places` command listing and the god Teleport tab (menus must be exact).
   If opening the Teleport tab right after a far jump still freezes, switch it to placesCached + a refresh in the
   background (the Catalog already sweeps one provider per frame).
+
+## ASK-T1-mxr31erj (Z09-f, place providers under the warp) · 2026-12-17
+- G12 `Catalog.pumpPlaces`: paused while `ctx.streaming.quiet || ctx.features.teleport.busy` (`calmAt` = last such
+  frame, or a warp-less jump); 3 s hold after it (`JUMP_HOLD_MS`, was 6 s from the end of quiet), then ONE real call per
+  0.5 s until 10 s after the arrival (`SLOW_WINDOW_MS` / `SLOW_STEP_MS`), then the normal one-per-frame sweep.
+- G02 `Teleporter.sampleSeen` task: waits (returns false) while the warp is up / quiet and 3 s after, one live call per
+  0.5 s; a source whose last call took ≥ 20 ms is not called, its LAST list is remembered instead.
+- `places.ts findById`: reads every provider's LAST list first (new registry T2 hook `placeSourceLast(i)` /
+  `placeSourceMs(i)`); a provider is re-asked live only if its last call was < 20 ms (`LIVE_ASK_MS`: live poses of
+  cheap/moving places) or it was never asked; a full miss asks live only the providers whose feature prefixes the id.
+  The fuzzy matches (`resolvePlace` → `all`) now run over the cached lists (no live sweep of every provider).
+- Not done: the `places` command and the god Teleport tab still use the exact live `registry.places` (menus/listing).
