@@ -25,6 +25,8 @@ import { LooseContainers } from './Loose';
 import { Car, Train } from './Train';
 import type { ConsistKind, IRailsFeature, RailLine } from './types';
 import { WAGONS } from './wagonGeo';
+import { newInfo, rectDist, sampleTerrain } from '../../terrain/gen/height';
+import { newWaterInfo, waterInfoAbs } from '../../terrain/gen/water';
 import { runCommand } from './agent';
 
 const GRAV = 9.81;
@@ -120,16 +122,36 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
     if (!ctx.rails) {
       const off = ctx.origin.offset;
       const terrain = ctx.terrain;
+      // Z09-g (T1 ask): plan on the pure generator (sampleTerrain + the generator's water), not terrain.heightAt: beyond
+      // the streamed colliders that one fetches cold highway corridors (~400 ms over a survey). The city / airport flat
+      // zones still ask the terrain (cheap there). Same seed → same profile wherever the player stands.
+      const info = newInfo();
+      const winfo = newWaterInfo();
+      const W = CONFIG.world;
+      const memo = { x: NaN, z: NaN, h: 0 };
+      const gen = (ax: number, az: number): number => {
+        if (ax !== memo.x || az !== memo.z) {
+          memo.x = ax;
+          memo.z = az;
+          memo.h = sampleTerrain(ax, az, info, this.seed);
+        }
+        return memo.h;
+      };
+      const flat = (ax: number, az: number): boolean => rectDist(ax, az, W.cityBounds) < 0 || rectDist(ax, az, W.airportBounds) < 0;
       const height = (ax: number, az: number): number => {
         try {
-          return terrain ? terrain.heightAt(ax - off.x, az - off.z) : ctx.world.groundHeightAt(ax - off.x, az - off.z);
+          if (!terrain) return ctx.world.groundHeightAt(ax - off.x, az - off.z);
+          return flat(ax, az) ? terrain.heightAt(ax - off.x, az - off.z) : gen(ax, az);
         } catch {
           return 0;
         }
       };
       const water = (ax: number, az: number): number | null => {
         try {
-          return terrain ? terrain.waterAt(ax - off.x, az - off.z) : null;
+          if (!terrain) return null;
+          if (flat(ax, az)) return terrain.waterAt(ax - off.x, az - off.z);
+          const I = waterInfoAbs(ax, az, winfo, this.seed, gen(ax, az));
+          return I.kind === 'none' ? null : I.level;
         } catch {
           return null;
         }
@@ -141,7 +163,8 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
         const b = this.builders[0];
         if (!b) return true;
         if (b.done) {
-          if (b.line) this.addLine(b.line, b.earth);
+          // one stage of adding the line per call (track mesh / viaducts / crossings), each on a frame of its own
+          if (b.line && !this.addLineStep(b.line, b.earth)) return false;
           this.builders.shift();
           return this.builders.length === 0;
         }
@@ -209,17 +232,55 @@ export class RailSystem implements FeatureSystem, IRailsFeature, ViaductHost {
   }
 
   private addLine(line: RailLine, earth: Earthworks | null): void {
-    const t = new Track(line);
-    this.tracks.push(t);
-    if (earth) this.earth.set(line.id, earth);
-    const mesh = new TrackMesh(this.ctx, t, earth, this.drawer!);
-    this.trackMeshes.push(mesh);
-    if (earth) this.viaducts?.addTrack(t, mesh, earth);
-    if (earth) {
-      const cx = new Crossings(this.ctx, t, earth, mesh, (i0, r) => this.dropBeds(t, i0, r));
-      this.ctx.engine.scene.add(cx.group);
-      this.crossings.push(cx);
+    for (let guard = 0; guard < 8 && !this.addLineStep(line, earth); guard++);
+  }
+
+  /** Z09-g: adding a surveyed line in stages (a task slice each); state survives a sync `ensureLines` mid-way. */
+  private add: { line: RailLine | null; stage: number; t: Track | null; mesh: TrackMesh | null } = { line: null, stage: 0, t: null, mesh: null };
+  private addLineStep(line: RailLine, earth: Earthworks | null): boolean {
+    const A = this.add;
+    if (A.line !== line) {
+      A.line = line;
+      A.stage = 0;
+      A.t = null;
+      A.mesh = null;
     }
+    switch (A.stage++) {
+      case 0: {
+        const t = new Track(line);
+        this.tracks.push(t);
+        if (earth) this.earth.set(line.id, earth);
+        A.t = t;
+        return false;
+      }
+      case 1: {
+        const mesh = new TrackMesh(this.ctx, A.t!, earth, this.drawer!);
+        this.trackMeshes.push(mesh);
+        A.mesh = mesh;
+        return !earth && this.finishAdd();
+      }
+      case 2:
+        if (earth) this.viaducts?.addTrack(A.t!, A.mesh!, earth);
+        return false;
+      default: {
+        const t = A.t!;
+        if (earth) {
+          const cx = new Crossings(this.ctx, t, earth, A.mesh!, (i0, r) => this.dropBeds(t, i0, r));
+          this.ctx.engine.scene.add(cx.group);
+          this.crossings.push(cx);
+        }
+        return this.finishAdd();
+      }
+    }
+  }
+
+  private finishAdd(): true {
+    const A = this.add;
+    A.line = null;
+    A.stage = 0;
+    A.t = null;
+    A.mesh = null;
+    return true;
   }
 
   /** The line's heights changed around point i0 (a level crossing): its bed colliders are rebuilt where needed. */

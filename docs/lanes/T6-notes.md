@@ -1229,3 +1229,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   hit-event `input` are parked on `IDLE_INPUT` after apply, so unloaded handles (bridges.chunk) don't survive.
   One spare list (`MAX_DEPTH + 1`): query/raycast from a callback at the deepest apply never null the list it walks.
   `rayOut.handle` still holds the last raycast hit (1 ref, returned object is reused by callers).
+- ASK-T1-mxr3frcn (Z09-g rails hitch): the rails survey (`RailSystem.init`) samples the pure generator
+  (`sampleTerrain` + `waterInfoAbs` from terrain/gen, memoized per point) instead of `terrain.heightAt/waterAt`
+  (beyond colliders those fetch cold highway corridors, ~400 ms). City / airport flat zones still ask the terrain.
+  Side effect: profiles ignore highway corridor carving (rails ride the natural ground there). Adding a surveyed line
+  is staged (`addLineStep`: Track → TrackMesh → viaducts → crossings, one task call each; `ensureLines` finishes a
+  half-added line). Kaiju / UFO `nearestCity` were already switched to `registry.placesCached` by T1.

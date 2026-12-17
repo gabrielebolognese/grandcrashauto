@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 880 · 2026-12-17
+Endpoint version: 881 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11715,6 +11715,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v881 · 2026-12-17:** The three railway lines now survey the land from the terrain generator in tiny background slices, so far teleports and the first seconds no longer hitch while the rails are planned. Try it: teleport far away, then 'train go lakeside'.
 
 - **v880 · 2026-12-17:** The 40-floor Vertigo car park (and every town deck) is no longer drawn, or cast its shadow, when it's off-screen: about 170k fewer triangles on phones while you drive elsewhere. Try: parking go roof, then drive away and look back.
 
