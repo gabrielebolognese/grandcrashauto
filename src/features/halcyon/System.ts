@@ -4,6 +4,7 @@ import type { Handoff, Playable } from '../../game/registry';
 import { blankHandoff } from '../../game/control/carPlayable';
 import { libMaterial, sharedMaterial } from '../../core/materials';
 import { warmMaterials } from '../../core/warm';
+import { G } from '../../core/Physics';
 import { len2 } from '../../core/math';
 import { skyGround, naturalHeightAbs } from '../../missiles/ground';
 import type { PlaneFactory } from '../../plane/models/PlaneFactory';
@@ -102,6 +103,14 @@ export class HalcyonSystem {
       ui.addButton({ id: 'halcyon.up', slot: 'r1', label: 'CLIMB', icon: '▲', modes: M, touchOnly: true, onHold: (on) => (ctx.input.touch.up = on ? 1 : 0) }),
       ui.addButton({ id: 'halcyon.down', slot: 'r2', label: 'DESCEND', icon: '▼', modes: M, touchOnly: true, onHold: (on) => (ctx.input.touch.down = on ? 1 : 0) }),
       ui.addButton({ id: 'halcyon.scramble', slot: 'r3', label: 'SCRAMBLE', icon: '✈', modes: M, action: 'halcyon.scramble' }),
+      ui.addButton({
+        id: 'halcyon.escort', slot: 'context', label: 'JUMP INTO AN ESCORT JET', icon: '✈', modes: M, priority: 25,
+        visible: () => !!this.player && (this.player.falling || this.player.abandoning) && this.fighters.live > 0,
+        onPress: () => {
+          const r = this.jumpToEscort();
+          if (r.startsWith('error')) ctx.events.emit('toast', { text: r.slice(7), ms: 1600 });
+        },
+      }),
       ui.addButton({
         id: 'halcyon.abandon', slot: 'r4', label: 'ABANDON (hold)', icon: '💥', modes: M, touchOnly: true, longPressMs: 1000,
         onPress: () => ctx.events.emit('toast', { text: '💥 Hold ABANDON for 1 s', ms: 1200 }),
@@ -349,7 +358,7 @@ export class HalcyonSystem {
       I.up = st.up || 0;
       I.down = st.down || 0;
       I.boost = !!st.boost;
-      P.speedCmd = THREE.MathUtils.clamp(P.speedCmd - I.pitch * 6 * dt, HCFG.minSpeed, HCFG.maxSpeed);
+      P.speedCmd = THREE.MathUtils.clamp(P.speedCmd + I.pitch * 6 * dt, HCFG.minSpeed, HCFG.maxSpeed); // W = nose down + faster
     }
     for (const S of this.ships) S.fixedUpdate(dt);
     this.pieces.fixedUpdate(dt);
@@ -379,6 +388,7 @@ export class HalcyonSystem {
     this.deckGuests();
     this.playerActions();
     this.patrol(dt);
+    this.downwash(dt);
     this.hostileStep(dt);
     this.burstStep(dt);
     this.render();
@@ -474,6 +484,51 @@ export class HalcyonSystem {
       return i;
     }
     return -1;
+  }
+
+  /**
+   * Twelve fans low over the ground: a dust storm under each pod and a shove that rolls cars and props away (below
+   * 220 m; the force fades with height). 4 Hz.
+   */
+  private washT = 0;
+  private downwash(dt: number): void {
+    this.washT -= dt;
+    if (this.washT > 0) return;
+    this.washT = 0.25;
+    const ctx = this.ctx;
+    for (const S of this.ships) {
+      if (S.split || !S.real || S.agl > 500) continue;
+      const k = 1 - Math.max(0, S.agl) / 500;
+      for (let i = 0; i < 6; i++) {
+        const P = S.pods[i];
+        if (P.lost || P.spool < 0.2) continue;
+        S.podWorld(i, _p);
+        _p.y = skyGround(ctx, _p.x, _p.z) + 1;
+        ctx.fx.dust(_p, (1 + 2.5 * k) * P.spool);
+        ctx.physics.applyRadialImpulse(_p, 30 + 20 * k, 900 * k * P.spool, G.PROP | G.PARKED | G.NPC | G.DEBRIS | G.PLAYER, 0.15);
+      }
+    }
+  }
+
+  /** Into the cockpit of the nearest escort / scrambled jet (the ship goes on without you). Report text. */
+  jumpToEscort(): string {
+    const sky = this.ctx.skyTraffic;
+    if (!sky) return 'error: no sky traffic';
+    const cam = this.ctx.engine.camera.position;
+    let best = -1, bd = Infinity;
+    for (const f of this.fighters.list) {
+      if (f.done) continue;
+      const p = sky.byId(f.id);
+      if (!p || p.hit || p.down) continue;
+      const d = p.pos.distanceToSquared(cam);
+      if (d < bd) {
+        bd = d;
+        best = f.id;
+      }
+    }
+    if (best < 0) return 'error: no Halcyon jet in the air (G scrambles one, X abandons ship)';
+    this.fighters.releaseId(best);
+    return sky.board(best);
   }
 
   // ─────────────────────────────── patrol ───────────────────────────────

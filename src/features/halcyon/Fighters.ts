@@ -191,6 +191,11 @@ export class Fighters {
     kinematicStep(p, b, THREE.MathUtils.clamp(e * 1.2, -tmax, tmax), Math.max(floor, ty), speed, dt, 30);
   }
 
+  /** Hand jet `id` back (someone boards it). */
+  releaseId(id: number): void {
+    for (const f of this.list) if (f.id === id) this.release(f);
+  }
+
   private release(f: Fighter): void {
     if (f.done) return;
     f.done = true;

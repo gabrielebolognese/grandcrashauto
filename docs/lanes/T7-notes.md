@@ -1048,6 +1048,47 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     anchor moved 24 m AHEAD + 13 up (was 14 behind = behind the chase camera, the flock was invisible while
     driving), blobPerSqrt 1.0. Still to do by eye some day: colours / day darkness disc, murmuration size.
 
+- **T7-N02 HALCYON** (feature `src/features/halcyon/`, slot postVehicle order 13 + helper `halcyoncam` postCamera −2;
+  `ctx.features.halcyon` = HalcyonApi; mode `'halcyon'` + events `halcyon.pod|fall|impact|hostile` in config.ts; never
+  seen in a browser: the one smoke run timed out on its first screenshot, SwiftShader slow, no Halcyon code reached).
+  - `model.ts`: Geo builder (non-indexed, flat, vertex colours; `hex()` = Z-prism), 5 hull SECTIONS (z ranges) merged
+    into `intact` (2.4k tris) + per-section lights (MeshBasic emissive.neon); pod (2 ducts), fan, flak head, heli,
+    crew, impostor (216 tris). Ship frame +Z bow, +X port, origin = COM, deck top y 8. Kit ≈ 60 ms cold (node), built
+    in one ctx.tasks slice at init.
+  - `Halcyon.ts`: one dynamic body (mass massT × massScale, priority Infinity in the budget), colliders member WORLD
+    (walkers / wheels / rays stand on it) filtering out WORLD (passes through terrain + buildings: contact is our own
+    keel-point check + WORLD rays down while falling / low). Tags `{ship:'halcyon:<id>', part}` → breakup treats it as
+    a metal ship (SH05 shipImpact ignores unknown ids). Flight = lift min(want, Σspool × fanMax × W/6) at the COM +
+    vertical drag (sinkAtFull), thrusters along the heading, attitude PD toward a TARGET set by dead pods (CFG.list
+    8/25/40°, pitchPerPod) — not lift-at-pod torques (that version flips: pendulum too weak). Pod: hp, burning (< 55 %
+    → spool down), lost (tear-off → Fall PodPiece), off (abandon timers). D01 'vehicle' with 8 parts (6 pods, island,
+    hull), explosions × blastMul 6. AI: racetrack ABSOLUTE ends (4 km each way), hostile = broadside at 1.6 km, doom =
+    fly there (doomStep in index.ts: within 900 m → abandon('doom')), fall guidance steers the impact onto the doom.
+  - `Deck.ts`: deck items deck-local, slide past slideDeg (gravity in the deck frame), overboard = ballistic world
+    object (jets → fx.blast medium at the ground). `DeckPilot`: trap = PlaneSystem.rideFrom when the plane is over the
+    deck within rest + 2.5 m, sink < trapSink, |vrel| < trapRel; phases trap (28 m/s²) → stop (ship heaveTo) → taxi
+    (3 s to the nearest bow CAT) → hook → stroke (catA to catV); launchFrom for F next to a parked jet (T7 hook in
+    footPlayable.interact) and `catapult` (T7 hook in ships/mega/register.ts asks features.halcyon first).
+  - `Fall.ts`: PodPiece (ballistic, trail, blast at the ground), split = 5 Sections with point velocities v + ω×r,
+    KINEMATIC bodies integrated by us (gravity, bounce, μ = ploughMu slide, settle flat; island cartwheels), D01
+    impact at the leading edge every 0.1 s (ploughR / ploughDp), gouge + dust, 5 staggered huge blasts, water = sink
+    stern-up; rest 90 s → `physicsBudget.bury(group)`.
+  - `Fighters.ts`: deck jets as adopted sky planes + control: launch stroke (setTranslation per step), escort orbit
+    1.2 km / hostile lead pursuit + CANNON_OF guns via fireFrom. `System.ts`: kit / materials / 6 InstancedMeshes for
+    every ship (pods, fans, flak, jets = Viper impostor geometry, helis, crew), impostor squashed inside camera.far
+    (same trick as P04-b) with Lambert haze (emissive = fog colour), patrol (1, desktop high 2; 9–16 km out after 20 s),
+    flak bursts (own pending list, D01 explosion), downwash < 500 m AGL, X01 host 'halcyon' (kind 'ship') + defs
+    `halcyonFlak` (custom wall) / `halcyonBattery` (6-seeker salvo) registered on the first update, target source
+    'halcyon' (each alive pod, kind 'plane'), playable `halcyon`, `jumpToEscort` (context button while falling).
+  - Keys (mode halcyon): G scramble, H horn, 1 2 3 4 T V cut pods (5 / 6 / 0 are hivemind's in every mode), X =
+    playable.explode = abandon (again = cut next), pad SPECIAL1/2, hold SPECIAL3. C cycles chase/bridge/deck/belly by
+    watching cameraRig.mode change (ignored for 0.6 s after taking the helm).
+  - Decisions: one missile sets a pod alight (blastMul 6, pod HP 2400); teleport / car / foot onto a moving deck =
+    the ship stops dead (setLinvel 0) and holds station while you're aboard; sections are kinematic (dynamic 120 t
+    boxes jam on static buildings); deck helis are visual, abandon spawns real P05 helis via their spawnables.
+  - Follow-ups: P02 SHOOT DOWN slot behind pod 1; blade debris from torn pods (P05 Blades); C01 crew ragdolls (T8 crowd
+    API); impostor light dots at night; cargo-ramp car boarding; tune list / PD / trap numbers by eye.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

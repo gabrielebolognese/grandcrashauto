@@ -353,6 +353,7 @@ registerAgentCommand(
       sys.cam.take(k as ShotKind, S, parseFloat(rest[1] ?? '') || 30);
       return `🎥 ${k} shot of Halcyon #${S.id}`;
     }
+    if (w === 'escort' || w === 'board' || w === 'jump') return sys.jumpToEscort();
     if (w === 'hostile') {
       const S = S0();
       if (!S) return 'error: no Halcyon';
@@ -388,9 +389,9 @@ registerAgentCommand(
       sys.clear(true);
       return 'Halcyons (not yours) + wrecks removed';
     }
-    return 'error: halcyon spawn [here|<place>] [hostile] · become · land · launch · cut <1-6|next|all> · abandon · doom <place|here> · cam shadow|wide|deck|chase|off · hostile · scramble [n] · horn · repair · patrol on|off · clear · info';
+    return 'error: halcyon spawn [here|<place>] [hostile] · become · land · launch · cut <1-6|next|all> · abandon · doom <place|here> · cam shadow|wide|deck|chase|off · hostile · scramble [n] · escort · horn · repair · patrol on|off · clear · info';
   },
-  'halcyon spawn [here|<place>] [hostile] (a 430 m flying carrier on 12 fans, 900 m up) · halcyon become (fly it: W/S nose, A/D turn, Space/Ctrl climb, G scramble, H horn, 1-4 T V cut pods, X abandon) · halcyon land (your plane stands on its deck; full throttle or `catapult` = launch off the bow) · halcyon cut <1-6|next|all> (first cut = fire + fans spool down, second = the pod tears off; 3 dead = it falls) · halcyon abandon (every aircraft launches, fans fail one by one) · halcyon doom <place|here> (it flies there and comes down on it: five burning sections plough through) · halcyon cam shadow|wide|deck|chase|off · halcyon hostile · halcyon scramble [n] · halcyon horn · halcyon repair · halcyon info',
+  'halcyon spawn [here|<place>] [hostile] (a 430 m flying carrier on 12 fans, 900 m up) · halcyon become (fly it: W/S nose, A/D turn, Space/Ctrl climb, G scramble, H horn, 1-4 T V cut pods, X abandon) · halcyon land (your plane stands on its deck; full throttle or `catapult` = launch off the bow) · halcyon cut <1-6|next|all> (first cut = fire + fans spool down, second = the pod tears off; 3 dead = it falls) · halcyon abandon (every aircraft launches, fans fail one by one) · halcyon doom <place|here> (it flies there and comes down on it: five burning sections plough through) · halcyon cam shadow|wide|deck|chase|off · halcyon hostile · halcyon scramble [n] · halcyon escort (into the cockpit of the nearest Halcyon jet in the air: abandon ship, then film the fall from an escort) · halcyon horn · halcyon repair · halcyon info',
   { feature: NAME },
 );
 
