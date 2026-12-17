@@ -425,9 +425,9 @@ registerCodex({
 registerCodex({
   id: 'fx.technicolor', title: 'Technicolor', pitch: 'Every explosion paints the world. At night it glows.', category: 'Spectacle', feature: NAME,
   controls: {
-    pc: 'Tab ▸ World ▸ Paint: Paint mode, palette (Pastel / Neon UV / Primary / Monochrome ink / Random), Wash the world · weapon wheel (hold Z): Paint bomb, Paint cannon, Powder grenade · Spawn ▸ Spectacle: Colour festival, Powder balloon',
-    pad: 'GOD ▸ World ▸ Paint · WHEEL for the paint weapons · GOD ▸ Spawn ▸ Spectacle',
-    phone: '☰ GOD ▸ World ▸ Paint · the WEAPON chip cycles to the paint weapons · near a festival on foot: 🎨 THROW chip',
+    pc: 'Tab ▸ World ▸ Paint: Paint mode, palette (Pastel / Neon UV / Primary / Monochrome ink / Random), Wash the world · weapon wheel (hold Z): Paint bomb, Paint cannon, Powder grenade · Spawn ▸ Spectacle: Colour festival, Powder balloon · F2 photo panel (H): 🎨 Paint chip = poster print look',
+    pad: 'GOD ▸ World ▸ Paint (incl. Poster print look) · WHEEL for the paint weapons · GOD ▸ Spawn ▸ Spectacle',
+    phone: '☰ GOD ▸ World ▸ Paint · the WEAPON chip cycles to the paint weapons · near a festival on foot: 🎨 THROW chip · photo ⚙ panel: 🎨 Paint chip',
   },
   actions: [],
   tryIt: 'paint on; paint palette uv; night; blast medium ahead 40; wait 1; blast medium ahead 70; wait 1; blast huge ahead 160',
