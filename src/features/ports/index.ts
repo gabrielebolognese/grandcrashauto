@@ -205,7 +205,7 @@ registerAgentCommand(
       }
       _p.y += 8;
       const n = kind === 'ducks' ? 3 : 1;
-      for (let k = 0; k < n; k++) s.spillAt(kind, _f.copy(_p).add(_f.set((k - 1) * 4, k * 1.5, 0)));
+      for (let k = 0; k < n; k++) s.spillAt(kind, _f.set(_p.x + (k - 1) * 4, _p.y + k * 1.5, _p.z));
       return `📦 a container bursts: ${kind === 'ducks' ? 'a flood of rubber ducks' : kind}${args.includes('sea') ? ' over the harbour' : ' 30 m ahead'}`;
     }
     if (sub === 'avalanche') {

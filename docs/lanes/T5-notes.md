@@ -841,6 +841,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `hyperloop`, `loop break|ride|watch|reset|lines`, `watch pod N` (flag-guarded exec wrap `__y09`), target provider
     `pod N` / `hyperloop`, places `loop-<line>-<i>`, god World → Hyperloop, Codex Y09, state, endpoint Y09.md.
 
+- **T5-N03 Megaports** (`src/features/ports/`, feature `ports` slot postVehicle + `portcab` slot postCamera (the cab
+  camera), `ctx.features.ports` = PortSystem (Game overwrites ctx.features[name] with the system: APIs live ON it)):
+  - `gen.ts` PURE: every O01 mainland harbour (`harbour.<ci>_<cj>`, not lakecity / `harbour.isl.*`, quayLen ≥ 170 =
+    ALL of them: the spec's ≥ 500 m would leave only 6-berth quays) → `PortSite` (L 600–1400, D 320–520, 4–10 cranes,
+    gate). Port frame (u, y, v): u = quay tangent, v = INLAND; three frame = rotationY(yaw + π) at the quay centre.
+    `portPadSegments` → corridors.ts (formation at DECK_Y − 0.05, starting `APRON_STRIP` 8 m inland of the face so the
+    fill slope meets the water under the quay wall; the apron over it = one strip collider). `portYard` (main thread):
+    blocks of 6 rows (2.74 m), 20/40 ft columns, tiers fitted to the pool, cargo per box (CARGO index), hazmat slot,
+    aisles (`portAisles` same rule). Spur gates: `src/highway/net/portGates.ts` (imported by net.ts).
+  - `Port.ts` one loaded terminal: ground mesh (1 draw, group = render origin), boxes in the shared pool, column grid
+    (2.74 × 3.2 m cells → column), static column colliders within `colliderR` (sliced 260/frame), D01 handle per block
+    (onHit → promote by radius / hit point), predictive ram promotion (player focus velocity, 0.16 s look-ahead),
+    rubble (settled boxes: pool demote + fixed collider), queue over the live cap, hazmat row = chain
+    `addHazmatRow` (NEW ChainApi + `hazmatRow` layout + node kind `isotank` in chain/gen) + finale blast on the
+    `chain.blast` count, `Life.ts` carriers / RTGs (kinematic near the player; carriers tip at > 8 m/s).
+  - `Crane.ts` GantryCrane: ~40 pieces in the shared crane kit pool (groups: main / outer boom (fold) / trolley /
+    spreader / cables), D01 destructible with 5 parts (legs, boom) → `topple(dir)`: scripted rigid fall about the outer
+    rail (K 0.26), kinematic body while falling → Fixed when down, apex-reach test → neighbour.topple (domino; topple
+    BEFORE the contact D01 apply, or the hit turns it the wrong way), landing → `foldW` slump of the outer boom over the
+    quay edge (`foldLimit` 0.07 when the SH01 ship is moored under it → ships.damage). `moveTo(du)` = rails.
+  - `Boxes.ts` live containers (≤ 80 / 30), settle → owner.rubble, burst (> 14 m/s drop in speed or blast core) →
+    spill. `Cargo.ts` spill particles (InstancedMesh per kind, LOCAL Float32 arrays shifted on originShift; floats
+    updated in quarter chunks). `CranePlayable.ts` mode 'gantry' (velocity-driven held body, no joints; C = core camera
+    key watched through cameraRig.mode). `PortSystem.ts` scan 2 s / 12 km, one build at a time, far shells ≤ 8 km,
+    crane memory (down cranes load lying), SH01 `ships.spawn('container', exact)` at the middle berth, cook-offs →
+    NEW ChainApi `launchShellsAt`. Commands `port …` (aliases megaport / terminal), places `port-nearest`,
+    `port-<id>`, `port-<id>-cab`, god World ▸ Megaports / Destruction, Chaos ▸ Duck flood / Container avalanche,
+    spawnables `ports.stack` / `ports.ducks`, Codex T5-N03, state `features.ports`, endpoint T5-N03.md.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -955,6 +984,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N03 left (untested in a browser: user rule): tune crane fall K / domino kick / fold, box push speeds and burst
+  threshold by eye; no R04 port-truck convoy on the access road (spur traffic only); no static ship silhouette when
+  SH01 is off; a highway / town crossing a terminal pad is not avoided (corridor blend); far yard = 1 draw per port
+  (not one for all); the yard is rebuilt fresh on reload (only fallen cranes are remembered); `perf.prewarm 'ports'`
+  has no onPrewarm handler (warmMaterials at kit creation covers the programs); RTGs don't tip.
+
 - Y09 left (untested in a browser beyond one smoke boot: user rule): tune glass alpha / rib look / far ribbon width by
   eye; no R01 spur road to the stations (drive cross-country to the lift); lines are straight (spec allowed gentle
   curves); escaped pods are analytic + a kinematic shove capsule (spec: dynamic CCD body near the player); pods stop

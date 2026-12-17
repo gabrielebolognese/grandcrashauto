@@ -6,7 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import { len2 } from '../../core/math';
 import type { DamageHit, DestructibleHandle } from '../damage/types';
 import { PORTS } from './config';
-import { BOX, CARGO, DECK_Y, FACE_V, LIVERIES, portU, portV, portX, portZ, portYard, type PortSite, type Yard } from './gen';
+import { APRON_STRIP, BOX, CARGO, DECK_Y, FACE_V, LIVERIES, portU, portV, portX, portZ, portYard, type PortSite, type Yard } from './gen';
 import type { PortKit } from './kit';
 import { farShellGeo, farYardGeo, groundGeo } from './models';
 import { GantryCrane, type CraneHost } from './Crane';
@@ -623,7 +623,16 @@ export class Port implements BoxOwner, CraneHost {
     if (want && !this.collidersOn) {
       if (this.colBuild < 0) {
         this.colBuild = 0;
-        // crane colliders first (the deck is the terrain pad itself, 8 cm under the deck mesh)
+        // the quay apron strip over the pad's fill slope (the rest of the deck is the terrain pad, 8 cm under the mesh)
+        if (!this.deck) {
+          const hv = (APRON_STRIP + 2) / 2;
+          _p.set(0, DECK_Y - 0.05 - 1, FACE_V + hv).applyMatrix4(this.frame);
+          this.deck = this.ctx.physics.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(this.P.L / 2, 1, hv).setTranslation(_p.x, _p.y, _p.z).setRotation(this.frameQ).setCollisionGroups(groups(G.WORLD, G.ALL)).setFriction(0.9),
+          );
+          this.ctx.physics.tag(this.deck, { kind: 'road', material: 'concrete' });
+        }
+        // crane colliders
         for (const cr of this.cranes) cr.addColliders();
         for (const r of this.rubbleList) if (!r.col) r.col = this.rubbleCollider(r);
       }

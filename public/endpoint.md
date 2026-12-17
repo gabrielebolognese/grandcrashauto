@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 821 · 2026-12-17
+Endpoint version: 822 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11063,6 +11063,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v822 · 2026-12-17:** Container terminals now end in a vertical quay wall over the harbour (the moored container ship sits clear of it), and 'port spill ducks' drops three duck containers side by side. Try: port go nearest; port spill ducks sea.
 
 - **v821 · 2026-12-17:** Every long sea harbour is now a container terminal: 90 m gantry cranes that topple into each other down the quay, container canyons that avalanche when rammed, bursting boxes that spill rubber ducks (they float forever), sneakers, TVs and fireworks, a hazmat row, and a drivable gantry crane. Try: port go nearest; port dominoes · port spill ducks sea · port crane (or F at a crane foot).
 

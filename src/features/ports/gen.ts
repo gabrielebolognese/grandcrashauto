@@ -20,6 +20,8 @@ export const DECK_Y = 4;
 /** quay face (v of the sea edge), crane rails (v), crane gauge */
 export const FACE_V = -6;
 export const RAIL_V0 = -2;
+/** m of quay apron (from the face inland) standing over the pad's fill slope: a strip collider carries it */
+export const APRON_STRIP = 8;
 export const GAUGE = 30.5;
 export const CRANE_V = RAIL_V0 + GAUGE / 2;
 /** ISO box (m): 20 ft length, 40 ft length, width, height; slot pitch along a block (20 ft), row pitch, tier height */
@@ -164,7 +166,9 @@ export function portPadSegments(minX: number, minZ: number, maxX: number, maxZ: 
     const reach = 1600;
     const list = portsInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, SCRATCH);
     for (const P of list) {
-      const v0 = FACE_V, v1 = P.D + 30;
+      // the formation stops 8 m inside the quay face: its fill slope reaches the water right under the quay wall (the
+      // apron over it is the deck mesh + one strip collider, Port.colliderStep)
+      const v0 = FACE_V + APRON_STRIP, v1 = P.D + 30;
       const hv = (v1 - v0) / 2;
       const r = Math.sqrt((P.L / 2) * (P.L / 2) + (v1 + 10) * (v1 + 10));
       const cx = portX(P, 0, (v0 + v1) / 2), cz = portZ(P, 0, (v0 + v1) / 2);

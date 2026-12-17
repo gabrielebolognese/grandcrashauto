@@ -363,7 +363,7 @@ export class PortSystem implements FeatureSystem, PortHost {
       const spec = ships.specs.container;
       const beam = spec ? spec.B : 40;
       const b = P.berths[Math.floor(P.berths.length / 2)];
-      const v = FACE_V - 9 - beam / 2;
+      const v = FACE_V - 12 - beam / 2;
       const o = this.ctx.origin.offset;
       _p.set(portX(P, b.u, v) - o.x, 0, portZ(P, b.u, v) - o.z);
       const info = ships.spawn('container', { position: _p.clone(), yaw: Math.atan2(P.tx, P.tz), speedKn: 0, exact: true });
