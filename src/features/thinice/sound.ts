@@ -59,6 +59,9 @@ function noise(ctx: GameContext, at: number, dur: number, gain: number, type: Bi
 
 /** The whale-song boom of a crack starting (k 0..1+ = how big). */
 export function boomSound(ctx: GameContext, p: THREE.Vector3, k: number): void {
+  // T8 hook (ASK-T6-mxr5q77v): F11's ice voice (dispersive chirp through the ice, shore echoes, the lake singing) takes over
+  const ci = ctx.audio.cineIce;
+  if (ci?.active) return ci.boom(p, k);
   const d = dist(ctx, p);
   const a = Math.min(1, k) * Math.max(0.06, 1 - d / 1600);
   const delay = Math.min(1.5, d / 340);
@@ -76,6 +79,8 @@ export function boomSound(ctx: GameContext, p: THREE.Vector3, k: number): void {
 
 /** A crack tip racing on (a short ping). */
 export function pingSound(ctx: GameContext, p: THREE.Vector3): void {
+  const ci = ctx.audio.cineIce; // T8 hook (ASK-T6-mxr5q77v): F11 pings (ice-borne first when you stand on the sheet)
+  if (ci?.active) return ci.ping(p);
   const d = dist(ctx, p);
   const a = Math.max(0, 1 - d / 700);
   if (a <= 0) return;

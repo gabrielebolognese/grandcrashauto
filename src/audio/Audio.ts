@@ -15,6 +15,7 @@ import { CreakSounds } from './cine/Creaks';
 import { CineMix } from './cine/CineMix';
 import { ShipSounds } from './cine/ShipSounds';
 import { FireSounds } from './cine/FireSounds';
+import { IceSounds } from './cine/IceSounds';
 import { FireworkSounds } from './cine/FireworkSounds';
 import { CircusSounds } from './cine/CircusSounds';
 import { ParadeSounds } from './cine/ParadeSounds';
@@ -114,6 +115,7 @@ export class Audio implements IAudio {
   cineShips: ShipSounds | null = null;
   /** F11 slice 6: wildfire (T6 D05): the nearest fires roar / crackle / pop at their edge, whirls howl, ignitions WHOOMP. */
   cineFire: FireSounds | null = null;
+  cineIce: IceSounds | null = null;
   /** Y10: fireworks (mortar thumps, whistles, bursts + echoes, crackle; distance-delayed, token-bucketed). */
   cineFireworks: FireworkSounds | null = null;
   /** T8-N03: the circus band, calliope, Globe engines, cannon and canvas. */
@@ -832,6 +834,13 @@ export class Audio implements IAudio {
     ev.on('wildfire.ignite', (e) => {
       if (this.live() && this.state === 'driving') this.cineFire?.onIgnite(e);
     });
+    // ── F11 · thin ice (T6 ask, T6-N05): booms / pings come through thinice/sound.ts (hook) while cineIce.active
+    ev.on('thinice.break', (e) => {
+      if (this.live()) this.cineIce?.onBreak(e);
+    });
+    ev.on('thinice.through', (e) => {
+      if (this.live()) this.cineIce?.onThrough(e);
+    });
     registerCineSound();
 
     // Any trusted gesture creates / resumes the context (iOS needs touchend/click; Chrome accepts pointerdown/keydown).
@@ -925,6 +934,7 @@ export class Audio implements IAudio {
       this.cineCreaks = new CreakSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineShips = new ShipSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
       this.cineFire = new FireSounds(this.ctx, ac, this.sfx, this.listener, this.bank);
+      this.cineIce = new IceSounds(this.ctx, this.sfx, this.listener);
       this.cineFireworks = new FireworkSounds(this.ctx, this.sfx, this.listener);
       this.cineCircus = new CircusSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineParade = new ParadeSounds(this.ctx, ac, this.sfx, this.listener);
@@ -1120,6 +1130,7 @@ export class Audio implements IAudio {
     this.cineCreaks?.shift(dx, dz);
     this.cineShips?.shift(dx, dz);
     this.cineFire?.shift(dx, dz);
+    this.cineIce?.shift(dx, dz);
     this.cineParade?.shift(dx, dz);
     this.cineFestival?.shift(dx, dz);
     this.cineExodus?.shift(dx, dz);
@@ -1144,6 +1155,7 @@ export class Audio implements IAudio {
       this.cineCreaks?.clear();
       this.cineShips?.clear();
       this.cineFire?.clear();
+      this.cineIce?.clear();
       this.cineMix?.clear();
       this.music?.onState(to);
       this.silenceUntil = -1;
@@ -1434,6 +1446,7 @@ export class Audio implements IAudio {
     this.cineCreaks?.update(now, this.state === 'driving' ? Math.max(0, dt || 0) : 0, rdt);
     this.cineShips?.update(now, rdt);
     this.cineFire?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
+    this.cineIce?.update(rdt, this.state === 'driving');
     this.cineFireworks?.update(rdt);
     this.cineCircus?.update(rdt);
     this.cineParade?.update(rdt);

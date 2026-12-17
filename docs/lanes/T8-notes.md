@@ -342,6 +342,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (= `CINE.fire.enabled`; turn it off in ?debug → D05's voice comes back).
   - `sound fire|whirl [off]|whoomp|fires`, agent state `audio.fire`, Codex F11 text extended.
 
+- **F11 slice 7 · thin ice** (2026-12-17, ask ASK-T6-mxr5q77v: T6-N05 events). `src/audio/cine/IceSounds.ts` =
+  `IAudio.cineIce` (`active` = `CINE.ice.enabled`). T8 hook in T6's `thinice/sound.ts`: boomSound / pingSound
+  return `ci.boom(p, k)` / `ci.ping(p)` while active (T6's camera shake, breakSound, ridge sound + its Creaks 'ice'
+  calls stay). Audio.ts: 'thinice.break' → `onBreak` (floe clinks), 'thinice.through' → `onThrough` (player = no-pan
+  `icePlunge(null…, under)` + `cineMix.muffle(s, Hz, dB)`, a NEW CineMix API: lowpass + pressure, no ring).
+  Boom = ice-borne dispersive chirp at d / iceSpeed (only if |listener.y − sheet y| < `onIce`), length 0.35 + d / 380
+  s, shore echoes, then the air report at d / 343 (Sfx `iceBoom`, delays on the audio clock, no queue). "Sing" =
+  decaying level fed by booms → far quiet chirps around the last crack (LOCAL centre, shifted). Sfx recipes
+  `iceBoom icePing iceClink icePlunge`; config `CINE.ice`; `sound ice boom|ping|clink|plunge|under|sing|stats`,
+  agent state `audio.ice`, Codex F11 text extended. Muffle length is fixed (`plunge.muffle` 1.9 s + 0.7), not tied
+  to T6's under-ice camera (ICE.underS); follow-up if it should track it.
+
 - **F11 core mix** (2026-12-17, task F11 done). `src/audio/cine/CineMix.ts` = `IAudio.cineMix` (Audio.ts wires it:
   blast → `onBlast(e, camD)`, shockwave.front → `front`, slowmo, sonicBoom, bigMoment, damage.destroyed; `update` runs
   BEFORE applyMix). Writes `mixer.cine` {pressure, cutoff, send} (Mixer: NEW `pressure` GainNode world → pressure →

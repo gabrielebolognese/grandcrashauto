@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 958 · 2026-12-17
+Endpoint version: 959 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3936,6 +3936,27 @@ Automatic on every device. Settings → Audio → **Cinematic mix** (on by defau
 Audio only: recordings are silent, but the late boom is visible: the camera shake of a far blast arrives with its
 sound. Scene: `day; teleport highway; wait 2; blast huge ahead 1000; wait 6` (flash, ~2.9 s of silence, then the
 boom + shake), then `blast huge ahead 40` (the muffled world, ear ring and glass rain).
+
+#### Slice 7: thin ice (T6-N05: cracks, tips, the lake singing, going through)
+
+The real sound of lake ice. Standing or driving **on the sheet**, a crack reaches you **through the ice first** as a
+long dispersive chirp (high first, gliding down, the "pew-oww" whale song; the farther it ran, the longer it sings),
+echoed lower off the shores, with the slab flexing under you; then the air report arrives at distance / 343 (crack,
+pew, boom). Crack tips ping away as they race on; after a big crack **the lake keeps singing** for a few seconds (far
+chirps all around it); floes knock together over the black water; a truck going through splashes, gulps and glugs.
+**If YOU go through**, the world goes dark and muffled while bubbles glug up and slabs knock overhead. All automatic;
+`CONFIG.features.cinesound.ice.enabled = false` gives T6's own ice voice back.
+
+| Command | Effect |
+|---|---|
+| `sound ice boom 300` | ice cracking 300 m ahead as if you stood on it (chirp through the ice at 0.2 s, air report at 0.9 s) |
+| `sound ice ping 60` · `sound ice clink 60` | a crack tip racing away · floes knocking |
+| `sound ice plunge 200` · `sound ice under` | a truck through the ice 200 m ahead · you going through (muffled world) |
+| `sound ice sing 300` | the lake singing for a while around a point 300 m ahead |
+| `sound ice stats` | `{ active, sing, booms, pings, clinks, plunges, songs, dropped }` = `gca.json().features['audio.ice']` |
+
+Audio only (recordings are silent). Scene (listen, ~20 s): `ice freeze nearest; wait 4`, drive onto the lake and
+floor it until the ice gives (or `ice crack all`).
 
 #### Slice 6: wildfire (D05 fires, whirls, ignitions)
 
@@ -12603,6 +12624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v959 · 2026-12-17:** Lake ice now cracks with a real whale-song chirp racing under the sheet (it reaches your tyres before the air report), tips ping away, the lake keeps singing after big cracks, and going through muffles the world under bubbles. Freeze a lake (ice freeze nearest) and drive on it, or try 'sound ice boom 300' / 'sound ice under'.
 
 - **v958 · 2026-12-17:** The Teleport menu's violet-forest places (Lantern Walk, Glass Lodge, Pollen Dome, Lavender Arch, Pillar Garden) are now searched in the background instead of freezing the game for ~2 s after arriving in the Neon realm / violet woods.
 

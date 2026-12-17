@@ -38,6 +38,11 @@ export class CineMix {
   private slowFreeze = false;
   // pressure duck (ctx time)
   private duckAt = -1;
+  /** T6-N05 ice: the listener went under (audio clock start, hold s, lowpass Hz, dB): see muffle() */
+  private mufAt = -1;
+  private mufHold = 0;
+  private mufCut = 300;
+  private mufDb = 6;
   private duckK = 0;
   private duckHold = 0;
   private ringUntil = -1;
@@ -138,6 +143,18 @@ export class CineMix {
       if (this.rainAt < 0) this.rainAt = now + 1 + 2 * Math.random();
       this.rainN = Math.max(this.rainN, n);
     }
+  }
+
+  /**
+   * T6-N05: the listener plunged through the ice: the world goes dark and muffled (lowpass `cutoff` Hz, −`db` dB)
+   * for `seconds`, then surfaces over 0.7 s. No ear ring, no glass rain (that is hit()).
+   */
+  muffle(seconds: number, cutoff: number, db: number): void {
+    if (!this.on) return;
+    this.mufAt = this.ac.currentTime;
+    this.mufHold = Math.max(0.1, seconds);
+    this.mufCut = clamp(cutoff, 80, 8000);
+    this.mufDb = clamp(db, 0, 24);
   }
 
   /** The duck depth still in force at `now` (0..1). */
@@ -247,6 +264,14 @@ export class CineMix {
       pressure = Math.pow(10, (-D.db * k) / 20);
       cutoff = Math.min(cutoff, 20000 * Math.pow(D.cutoff / 20000, k));
     } else if (this.duckAt >= 0 && now - this.duckAt > this.duckHold + CINE.duck.recover) this.duckAt = -1;
+    if (this.mufAt >= 0) {
+      const t = now - this.mufAt;
+      const f = !on ? 0 : t < this.mufHold ? 1 : 1 - (t - this.mufHold) / 0.7;
+      if (f > 0) {
+        pressure *= Math.pow(10, (-this.mufDb * f) / 20);
+        cutoff = Math.min(cutoff, 20000 * Math.pow(this.mufCut / 20000, f));
+      } else this.mufAt = -1;
+    }
     this.mixer.cine.pressure = pressure;
     this.mixer.cine.cutoff = cutoff;
     this.mixer.cine.send = send;
@@ -354,6 +379,7 @@ export class CineMix {
     this.rainAt = -1;
     this.rainN = 0;
     this.duckAt = -1;
+    this.mufAt = -1;
     for (const p of this.passes) p.held.stop(0.3);
     this.passes.length = 0;
   }

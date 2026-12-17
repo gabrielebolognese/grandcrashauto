@@ -4,6 +4,7 @@ import type { CreakMat } from '../Sfx';
 import type { CineMix } from './CineMix';
 import type { CreakSounds } from './Creaks';
 import type { FireSounds } from './FireSounds';
+import type { IceSounds } from './IceSounds';
 import type { FireworkSounds } from './FireworkSounds';
 import type { CircusSounds } from './CircusSounds';
 import type { ParadeSounds } from './ParadeSounds';
@@ -33,6 +34,12 @@ declare module '../../game/contracts' {
      * `cineFire?.active`, D05's fallback FireSound stays quiet. Null until audio starts.
      */
     readonly cineFire?: FireSounds | null;
+    /**
+     * F11 · thin ice (T8, T6-N05): the dispersive crack chirp through the ice, tip pings, the lake singing, floes,
+     * the plunge (muffled when it is you). While `cineIce?.active`, thinice/sound.ts boomSound / pingSound hand over
+     * to `boom(pos, k)` / `ping(pos)`. Null until audio starts.
+     */
+    readonly cineIce?: IceSounds | null;
     /** Y10 (T8): fireworks show sounds (LOCAL positions, distance-delayed inside). Null until audio starts. */
     readonly cineFireworks?: FireworkSounds | null;
     /** T8-N03 (T8): the circus (band + calliope, Globe engines, cannon boom, canvas, ropes, the net). Null until audio starts. */
@@ -67,6 +74,7 @@ const DOC =
   'sound siren [police|fire|ambulance] [DIST] · sound raid [on|off|auto] · sound alert | stinger | apocalypse | emp [DIST] | sirens · ' +
   'sound giant [wood|stone|concrete|soft|metal] [HEIGHT] [DIST] · sound topple [MAT] [HEIGHT] [DIST] · sound creak [MAT] [DIST] · sound creaks · ' +
   'sound fire [DIST] [CELLS] · sound whirl [DIST|off] · sound whoomp [DIST] [CELLS] · sound fires · ' +
+  'sound ice [boom|ping|clink|plunge|under|sing|stats] [DIST] · ' +
   'sound ship hit [LENGTH] [DIST] · sound ship scrape [SECONDS] [DIST] · sound ship telegraph full|half|slow|flank|stop|astern|crash [DIST] · sound ship echo · sound ships · F11 sounds ahead of the camera, through the same path as the real ones: ' +
   'honk = a horn wave of N cars (6) running away from you, crash = a pileup crunch (size 1–200, default 8) + its aftermath, stuck = a wreck horn stuck on, ' +
   'reply = honk at the traffic around you (it honks back), gunfire = N rounds (12) of machine-gun fire aimed past you (the rounds crack past before the shots arrive), ' +
@@ -78,6 +86,7 @@ const DOC =
   'ship hit = a LENGTH (60 m) hull ramming something DIST (200 m) ahead (boom, hull ring, crumpling plates, rivets, a sub rumble for big hulls), ship scrape = a hull grinding along a pier for SECONDS (4), ' +
   'ship telegraph = the engine room answering that order DIST (120 m) ahead (repeater bell, compressed-air start / turbo spool / run-down; crash = FULL AHEAD → FULL ASTERN: cavitation), ship echo = the echoes of a liner\'s long blast off the cliffs / the city around you (only the echoes), ships = ship sound counters. ' +
   'fire = a test wildfire DIST (150) m ahead, CELLS (60) burning 16 m cells, for 8 s (roar, crackle, sap pops, trunks splitting near you, a firestorm sub from 90 cells), whirl = a fire whirl howling DIST (200) ahead until `sound whirl off`, whoomp = a fire catching big (arrives DIST / 343 s late), fires = fire sound counters (sound only: light real ones with `forest fire 300`). ' +
+  'ice boom = lake ice cracking DIST (300) ahead as if you stood on it: the chirp through the ice first (DIST / 1500 s, longer the farther), its echoes off the shores, then the air report at DIST / 343; ice ping = a crack tip racing away; clink = floes knocking; plunge = a truck going through DIST ahead; under = YOU going through (the world muffles, bubbles, slabs knock overhead); sing = the lake singing for a while around a point ahead; ice stats = counters (real ice: `ice freeze nearest`, drive on it). ' +
   'DIST in m (120; crash 350, gunfire 300, whistle 150, ricochet 30): the sound arrives DIST / 343 s late. Audio only: recordings are silent.';
 const WEAPON_KINDS = ['gunfire', 'whistle', 'ricochet'];
 const SIREN_WORDS = ['siren', 'raid', 'alert', 'stinger', 'apocalypse', 'emp'];
@@ -104,6 +113,16 @@ export function registerCineSound(): void {
       if (kind === 'creaks' || kind === 'giants') return cs ? JSON.stringify(cs.state()) : 'audio not started yet (the first click / key / tap starts it)';
       const hs = ctx.audio.cineShips;
       const fs = ctx.audio.cineFire;
+      if (kind === 'ice' || kind === 'ices') {
+        const is = ctx.audio.cineIce;
+        const sub = (args[1] ?? '').toLowerCase();
+        if (kind === 'ices' || sub === 'stats' || sub === 'state') return is ? JSON.stringify(is.state()) : 'audio not started yet (the first click / key / tap starts it)';
+        if (!is || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
+        const kinds = ['boom', 'crack', 'ping', 'clink', 'plunge', 'under', 'sing'];
+        const k = kinds.includes(sub) ? (sub === 'crack' ? 'boom' : sub) : 'boom';
+        const d = Number(kinds.includes(sub) ? args[2] : args[1]);
+        return is.test(k, Math.max(5, Math.min(2500, Number.isFinite(d) && d > 0 ? d : k === 'clink' || k === 'ping' ? 60 : 300)));
+      }
       if (kind === 'fires') return fs ? JSON.stringify(fs.state()) : 'audio not started yet (the first click / key / tap starts it)';
       if (kind === 'fire' || kind === 'whirl' || kind === 'whoomp') {
         if (!fs || !ctx.audio.unlocked) return 'error: audio is locked: click, press a key or tap the page once';
@@ -178,6 +197,7 @@ export function registerCineSound(): void {
   registerAgentState('audio.creaks', (ctx) => ctx.audio.cineCreaks?.state() ?? null);
   registerAgentState('audio.ships', (ctx) => ctx.audio.cineShips?.state() ?? null);
   registerAgentState('audio.fire', (ctx) => ctx.audio.cineFire?.state() ?? null);
+  registerAgentState('audio.ice', (ctx) => ctx.audio.cineIce?.state() ?? null);
   registerAgentState('audio.fireworks', (ctx) => ctx.audio.cineFireworks?.state() ?? null);
   registerAgentState('cinesound', (ctx) => ctx.audio.cineMix?.state() ?? { on: ctx.settings.values.cineMix !== false, pending: 0, duck: 0, stretch: 1, started: false });
   registerAgentCommand(
@@ -218,7 +238,7 @@ export function registerCineSound(): void {
     title: 'Cinematic sound: booms arrive late, big ones shake the room',
     pitch:
       'A distant blast is seen first, then heard: silence, then a deep thump you feel more than hear, rolling across the land for seconds (a nuke 6 km away: 17 s of silence, then 12 s of rumble). A close one punches the air out of the mix: everything muffles, a thin ring whines in your ears, the world fades back in with glass tinkling down all around. Bullet time stretches every sound into a low smeared roar with a heartbeat underneath. Jets, meteors and the hero crack the sky with double sonic booms that arrive late and shake the camera; airliners whoosh past with a Doppler bend; big moments land with a brass and timpani hit. ' +
-      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern. Wildfire: every blaze roars from its edge nearest you (walk inside and it is all around you), breathing in gusts and roaring brighter in wind; it crackles, sap pops, trunks split with a crack beside you, a firestorm rumbles under the huge ones, a fire whirl howls as it spins, and a big fire catching sucks the air in before its WHOOMP.',
+      'Every gun has a real report, and far gunfire arrives a beat after its tracers. Your minigun spins up, BRRRTs and winds down; brass tinkles on the road behind you; rounds crack past your head, ricochets whine, bombs whistle down. A jam honks in waves, far pileups crunch late, and the drivers honk back. Disasters bring sirens racing in from far away (they bend in pitch as they pass); at Apocalypse an alert blares, a choir hit lands and air-raid sirens wind up across the land. A far nuke flash empties the world of sound until the rumble arrives, and its EMP kills the sirens. Giants and towers groan as they lean, the crown of a falling titan roars through the sky, and its landing rolls toward you along the trunk, kilometre by kilometre. Ships: a ram BOOMS and the hull rings like a steel drum (two notes when two hulls meet), rivets pop, a hull leaning on a pier shrieks and grinds; a long blast of the horn comes back off the cliffs and the city walls a few seconds later (and everyone on the quay turns to look); ring the telegraph and the engine room answers: a bell from below, a blast of starting air, the diesel catching chuff by chuff, the turbos spooling up, and on a crash stop the screws thrash astern. Wildfire: every blaze roars from its edge nearest you (walk inside and it is all around you), breathing in gusts and roaring brighter in wind; it crackles, sap pops, trunks split with a crack beside you, a firestorm rumbles under the huge ones, a fire whirl howls as it spins, and a big fire catching sucks the air in before its WHOOMP. Thin ice sings: a crack races under the sheet as a long whale-song chirp that reaches your tyres before its air report does (the farther it ran, the longer it sings), tips ping away, the lake keeps singing for seconds after a big one, floes knock over the black water, and if you go through, the world goes dark and muffled while bubbles glug up and slabs knock overhead.',
     category: 'World',
     feature: 'audio',
     controls: {

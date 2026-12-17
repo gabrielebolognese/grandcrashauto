@@ -2936,6 +2936,102 @@ export class Sfx {
     return h;
   }
 
+  // ─────────────────────────────── T6-N05 thin ice (IceSounds) ───────────────────────────────
+  /**
+   * A crack in lake ice. `iceAt` ≥ 0 = the listener stands on / near the sheet: the ice-borne wave arrives first
+   * (iceAt s from now) as a dispersive chirp (high first, gliding down over `chirp` s: the whale song racing under
+   * the sheet) + `echoes` lower copies off the shores + the slab flexing under your feet; then the air report at
+   * `airAt` (a sharp crack, a short pew, the deep boom). k 0.3..1.5.
+   */
+  iceBoom(pos: Vec3Like, k: number, iceAt: number, airAt: number, chirp: number, echoes: number, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 7, pos, { send: 0.55 + 0.2 * Math.min(1, k), ref, maxDist });
+    if (!v) return false;
+    this.count('iceBoom');
+    const d = this.farLp(v, this.sp.dist);
+    const a = level * Math.min(1.3, k);
+    if (iceAt >= 0) {
+      const t = this.now + 0.005 + Math.min(10, iceAt);
+      const dur = chirp;
+      const f0 = rnd(2600, 4400);
+      this.osc(v, d, t, 'sine', f0, rnd(85, 140), dur, a * 0.26, 0.005, dur * 0.4, dur * 0.3);
+      this.osc(v, d, t + 0.012, 'sine', f0 * 0.51, rnd(55, 85), dur * 1.1, a * 0.17, 0.01, dur * 0.45, dur * 0.3);
+      this.osc(v, d, t, 'triangle', f0 * 1.48, 380, dur * 0.45, a * 0.045, 0.003, dur * 0.18);
+      let te = t;
+      for (let e = 1; e <= echoes; e++) {
+        te += dur * 0.45 + rnd(0.12, 0.4);
+        const fe = f0 * Math.pow(0.72, e) * rnd(0.9, 1.1);
+        this.osc(v, d, te, 'sine', fe, rnd(60, 95), dur * (1 + 0.4 * e), a * 0.13 * Math.pow(0.62, e - 1), 0.02, dur * 0.5, dur * 0.2);
+      }
+      this.thump(v, d, t, a * 0.55, 46, 22, 0.45 + 0.4 * Math.min(1, k));
+      this.noise(v, d, t, 'white', 'bandpass', 5200, 2400, 2.5, a * 0.07, 0.001, dur * 0.25);
+    }
+    const ta = this.now + 0.005 + Math.min(12, airAt);
+    this.noise(v, d, ta, 'white', 'highpass', 3000, 3000, 0.7, a * 0.34, 0.0004, 0.018 + 0.012 * Math.min(1, k));
+    this.osc(v, d, ta, 'sine', rnd(1500, 2300), rnd(170, 260), 0.5, a * 0.15, 0.004, 0.24);
+    this.thump(v, d, ta, a * 0.6, 72, 30, 0.35 + 0.35 * Math.min(1, k));
+    this.noise(v, d, ta + 0.02, 'brown', 'lowpass', 520, 120, 0.7, a * 0.32, 0.01, 0.55 + 0.4 * Math.min(1, k));
+    return true;
+  }
+
+  /** A crack tip racing on: a tiny dispersive "pew" (delay s from now; shorter on the ice). */
+  icePing(pos: Vec3Like, delay: number, level: number, ref: number, maxDist: number): boolean {
+    const v = this.voice('sfx', 2, pos, { send: 0.5, ref, maxDist });
+    if (!v) return false;
+    this.count('icePing');
+    const d = this.farLp(v, this.sp.dist);
+    const t = this.now + 0.004 + Math.min(6, delay);
+    const f0 = rnd(3000, 6500);
+    const g = rnd(0.12, 0.26);
+    this.osc(v, d, t, 'sine', f0, f0 * rnd(0.22, 0.38), g, level * 0.2, 0.002, g * 0.35, g * 0.2);
+    this.noise(v, d, t, 'white', 'bandpass', 6200, 6200, 4, level * 0.07, 0.001, 0.018);
+    return true;
+  }
+
+  /** Floes knocking together after a break: `n` icy clinks over `spread` s + the slosh of black water. */
+  iceClink(pos: Vec3Like, n: number, spread: number, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', 3, pos, { send: 0.45, ref, maxDist });
+    if (!v) return false;
+    this.count('iceClink');
+    const d = this.farLp(v, this.sp.dist);
+    const t = this.now + 0.004 + Math.min(6, delay);
+    const m = Math.max(3, Math.min(14, Math.round(n)));
+    const g: Grain[] = [];
+    for (let k = 0; k < m; k++) g.push([Math.random() * spread, level * rnd(0.15, 0.5), rnd(0.008, 0.025)]);
+    this.grains(v, d, t, 'white', 'bandpass', rnd(1500, 2400), 2, g);
+    this.partials(v, d, t + rnd(0, 0.3), rnd(1100, 1700), [1, 2.32, 3.87], [1, 0.5, 0.28], [0.14, 0.08, 0.05], level * 0.09);
+    this.noise(v, d, t, 'brown', 'lowpass', 520, 260, 0.7, level * 0.35, 0.15, 0.6, spread * 0.5);
+    return true;
+  }
+
+  /**
+   * Something goes through the ice: the splash, the gulp of black water, bubbles glugging up. `under` = the listener
+   * went in (centred, no pan: the muffle is CineMix.muffle): plus the dull knocks of slabs bumping overhead.
+   */
+  icePlunge(pos: Vec3Like | null, k: number, under: boolean, level: number, ref: number, maxDist: number, delay: number): boolean {
+    const v = this.voice('sfx', under ? 9 : 6, pos, { send: 0.5, ref, maxDist, raw: under });
+    if (!v) return false;
+    this.count('icePlunge');
+    const d = pos ? this.farLp(v, this.sp.dist) : v.out;
+    const t = this.now + 0.005 + Math.min(8, delay);
+    const a = level * Math.min(1.3, 0.5 + 0.5 * k);
+    this.noise(v, d, t, 'white', 'bandpass', 1500, 500, 0.8, a * 0.55, 0.003, 0.22);
+    this.noise(v, d, t, 'brown', 'lowpass', 1000, 180, 0.7, a * 0.7, 0.004, 0.5 + 0.3 * k);
+    this.thump(v, d, t, a * 0.7, 62, 26, 0.45);
+    this.osc(v, d, t + 0.08, 'sine', 140, 48, 0.35, a * 0.35, 0.02, 0.22); // the gulp
+    const n = under ? 14 : 7;
+    for (let i = 0; i < n; i++) {
+      const tt = t + 0.25 + Math.random() * (under ? 1.9 : 1.1);
+      const f = rnd(170, 520);
+      this.osc(v, d, tt, 'sine', f, f * rnd(1.6, 2.4), 0.06, a * rnd(0.06, 0.16), 0.003, 0.035);
+    }
+    if (under) {
+      const g: Grain[] = [];
+      for (let i = 0; i < 5; i++) g.push([0.5 + Math.random() * 1.6, a * rnd(0.3, 0.6), rnd(0.04, 0.08)]);
+      this.grains(v, d, t, 'brown', 'lowpass', 260, 0.7, g);
+    }
+    return true;
+  }
+
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void {
     const v = this.voice('ui', 9, null);
     if (!v) return;

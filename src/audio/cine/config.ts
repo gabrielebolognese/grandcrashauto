@@ -264,4 +264,19 @@ export const CINE = defineFeatureConfig('cinesound', {
     boom: { level: 0.85, ref: 70, maxDist: 6000, perSecond: 5, burst: 4 },
     crackle: { level: 0.5, ref: 40, maxDist: 2500, perSecond: 2, burst: 2 },
   },
+  /**
+   * T6-N05 thin ice (IceSounds = IAudio.cineIce; while `enabled`, T6's boomSound / pingSound hand over to it).
+   * Boom: through the ice the crack arrives first (iceSpeed m/s) as a DISPERSIVE chirp (high first, gliding down; it
+   * stretches `dispersion` s per m travelled: the far lake "pew-oww" whale song), echoed off the shores `echoes`
+   * times; then the air report at d / 343. The ice-borne path only when the listener is within `onIce` m (height)
+   * of the sheet. Sing = after a big crack the lake keeps singing (far quiet chirps around it, `level` × k).
+   */
+  ice: {
+    enabled: true,
+    boom: { level: 0.75, ref: 45, maxDist: 2600, iceSpeed: 1500, dispersion: 1 / 380, maxChirp: 3.4, echoes: 3, onIce: 30, perSecond: 6, burst: 4 },
+    ping: { level: 0.32, ref: 14, maxDist: 900, perSecond: 10, burst: 4 },
+    sing: { gain: 0.35, decay: 0.12, min: 0.12, every: [0.45, 1.6] as [number, number], near: 80, far: 420, level: 0.45 },
+    clink: { level: 0.38, ref: 16, maxDist: 600, perSecond: 3, burst: 2 },
+    plunge: { level: 0.85, ref: 20, maxDist: 1400, muffle: 1.9, cutoff: 280, db: 7 },
+  },
 });
