@@ -326,6 +326,21 @@ export class CraterSystem implements FeatureSystem, ICraters {
     this.refreshStats();
   }
 
+  remove(id: number): boolean {
+    if (!(id > 0)) return false;
+    for (let k = 0; k < 2; k++) {
+      const list = k ? this.craters : this.marks;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const r = list[i];
+        if (r.id !== id || r.state === 0) continue;
+        this.free(r);
+        this.refreshStats();
+        return true;
+      }
+    }
+    return false;
+  }
+
   fill(f: number): number {
     const v = clamp(f, 0, 1) * CRATERS.maxFill;
     let n = 0;

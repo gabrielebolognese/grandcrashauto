@@ -909,6 +909,57 @@ export class CarVisualImpl implements CarVisual {
     if (this.splitSide !== 0) this.setSplit(this.SU.uSplit.value, 0);
   }
 
+  /** T6 (ASK-T2 rewind): the body's geometry back to pristine (parts, glass, char untouched); the rewind replays dents. */
+  resetDeform(): void {
+    if (this.disposed) return;
+    for (const [g, dd] of this.deform) {
+      dd.base = undefined;
+      if (!dd.dirty) continue;
+      (g.getAttribute('position').array as Float32Array).set(dd.pos);
+      (g.getAttribute('normal').array as Float32Array).set(dd.nrm);
+      g.getAttribute('position').needsUpdate = true;
+      g.getAttribute('normal').needsUpdate = true;
+      g.computeBoundingSphere();
+      dd.dirty = false;
+    }
+    // plates of parts still detached stay collapsed in the merged trim
+    if (this.lod === 'high' && this.detached.size) {
+      const trim = this.meshes.get('trim');
+      const dd = trim && this.deform.get(trim.geometry);
+      if (trim && dd) for (const pl of this.hi.plates) if (pl.mesh === 'trim' && this.detached.has(pl.host)) setRangeCollapsed(trim.geometry, pl.info.start, pl.info.count, true, dd.pos);
+    }
+  }
+
+  /** T6 (ASK-T2 rewind): one detached part back on the car at home (its debris was taken by the caller). */
+  reattachPart(name: string): boolean {
+    if (this.disposed || !this.detached.has(name)) return false;
+    const obj = this.parts[name];
+    if (!obj) return false;
+    obj.removeFromParent();
+    const h = this.home.get(name);
+    if (h) {
+      obj.position.copy(h.p);
+      obj.quaternion.copy(h.q);
+      obj.scale.copy(h.s);
+    }
+    const child = this.plateChildren.get(name);
+    if (child) {
+      child.removeFromParent();
+      child.geometry.dispose();
+      this.plateChildren.delete(name);
+    }
+    this.root.add(obj);
+    this.detached.delete(name);
+    const wi = WHEEL_NAMES.indexOf(name);
+    if (wi >= 0 && this.wheels[wi]) for (const c of this.wheels[wi].spin.children) c.visible = false; // back in the set
+    if (this.lod === 'high') {
+      const trim = this.meshes.get('trim');
+      const dd = trim && this.deform.get(trim.geometry);
+      if (trim && dd) for (const pl of this.hi.plates) if (pl.mesh === 'trim' && pl.host === name) setRangeCollapsed(trim.geometry, pl.info.start, pl.info.count, false, dd.pos);
+    }
+    return true;
+  }
+
   /** V05: clip at a car-space plane (side 1 = cut the positive side away, −1 = keep only it, 0 = whole). */
   setSplit(plane: THREE.Vector4, side: number): void {
     if (this.disposed) return;

@@ -205,6 +205,25 @@ export class DebrisSystem {
     }
   }
 
+  /**
+   * T6 (ASK-T2 rewind): hand `obj` back to the car (a rewind un-detached it): its body goes, the object leaves the
+   * scene, nothing is disposed. false = it isn't (or no longer) debris.
+   */
+  take(obj: THREE.Object3D): boolean {
+    for (let i = 0; i < this.items.length; i++) {
+      if (this.items[i].obj !== obj) continue;
+      this.retire(i);
+      const r = this.retired.indexOf(obj);
+      if (r >= 0) this.retired.splice(r, 1);
+      return true;
+    }
+    const r = this.retired.indexOf(obj);
+    if (r < 0) return false;
+    this.retired.splice(r, 1);
+    obj.removeFromParent();
+    return true;
+  }
+
   /** Remove every debris body and mesh. Returns the 'part' objects (the caller decides whether they must be disposed). */
   clear(): THREE.Object3D[] {
     const parts = this.retired;

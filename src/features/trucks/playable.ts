@@ -40,6 +40,10 @@ export function rigPlayable(ctx: GameContext, kind: RigKind, sys: () => TruckSys
   const self: Playable = {
     id: `trucks.${kind}`,
     mode: 'car',
+    /** T2-N05 rewind: the tractor's damage / panels / tyres / turbo / gear (PlayerVehicle; the trailer is a body of the ring). */
+    get rewindable() {
+      return ctx.vehicle.rewindable;
+    },
     enter(h: Handoff) {
       const v = ctx.vehicle;
       const s = sys();

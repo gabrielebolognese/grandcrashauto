@@ -86,6 +86,10 @@ export function fleetPlayable(ctx: GameContext, defId: string, id = `fleet.${def
     get crashed() {
       return ctx.vehicle.state.exploded;
     },
+    /** T2-N05 rewind: the driven car's damage / panels / tyres / turbo / gear (PlayerVehicle). */
+    get rewindable() {
+      return ctx.vehicle.rewindable;
+    },
     explode() {
       ctx.vehicle.explode();
     },

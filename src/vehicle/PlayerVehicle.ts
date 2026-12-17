@@ -10,7 +10,9 @@ import { createParams, predictTopSpeed, resolveParams, resolveParamsDef, type Ge
 import { Drivetrain } from './Drivetrain';
 import { DebrisSystem } from './Debris';
 import { Damage, Z_FRONT, Z_LEFT, Z_REAR, Z_RIGHT, Z_ROOF, ZONE_NAMES, type DamageHost } from './Damage';
-import { Panels, type PanelFrame, type PanelHost, type PanelName } from './Panels';
+import { PANEL_NAMES, Panels, type PanelFrame, type PanelHost, type PanelName, type PanelState } from './Panels';
+import { DentLog } from './DentLog';
+import type { IRewindable } from '../replay/rewind/types';
 import { sfxClunk, sfxTear } from './sfx';
 import { bindDamage2 } from './damage2';
 import { FuelTrail } from './FuelTrail';
@@ -45,6 +47,22 @@ const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'];
 /** V03: most raycast wheels a driven vehicle can have (6 axles); per-wheel arrays are sized to it once. */
 export const MAX_WHEELS = 12;
 const perWheel = <T>(v: () => T): T[] => Array.from({ length: MAX_WHEELS }, v);
+/** T6 (ASK-T2 · T2-N05 rewind): floats per sample and their layout (see PlayerVehicle.rewindWrite). */
+const REWIND_FLOATS = 32;
+const RW_DMG = 3; // Damage.REWIND_FLOATS (15)
+const RW_MASK_A = 18;
+const RW_MASK_B = 19;
+const RW_TURBO = 20;
+const RW_GEAR = 21;
+const RW_RPM = 22;
+const RW_FIRE = 23;
+const RW_LEAK = 24;
+const RW_HEAT = 25;
+const RW_PANELS = 26; // 6 panels
+/** Thrown to hand a car blown up after the cursor to T2's fallback (rebuilt there); the next read re-applies the rest. */
+const REWIND_FALLBACK = new Error('vehicle: blown up after the cursor');
+const BUMPER_F = /bumper.?f|front.?bumper|bumperfront/i;
+const BUMPER_R = /bumper.?r|rear.?bumper|bumperrear/i;
 const HARD_GROUND: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['asphalt', 'concrete', 'metal', 'rock']);
 
 /** A recent huge / nuke blast (F01 `blast` event): where its pressure wave comes from (ABSOLUTE x/z). */
@@ -123,6 +141,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   private accInit = false;
   /** V05: wheels torn off (no suspension, no grip: the corner rides on the chassis). */
   private wheelGone = perWheel(() => false);
+  /** T6 (ASK-T2 rewind): the debris clone of each torn-off wheel (a rewind takes it back). */
+  private wheelClone = perWheel<THREE.Object3D | null>(() => null);
+  /** T6 (ASK-T2 rewind): every dent / crumple of the body, replayable from pristine. */
+  private dentLog = new DentLog();
   private wheelsOffMask = 0;
   /** V05: the car's D01 handle (explosions, bullets, beams reach it; never dies through D01). */
   private dmgHandle: DestructibleHandle | null = null;
@@ -307,6 +329,174 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
 
   get exploded(): boolean {
     return this.state.exploded;
+  }
+
+  // ─────────────────────────────── T2-N05 rewind (ASK-T2) ───────────────────────────────
+  /**
+   * The car's exact state beyond its chassis body (T2's ring poses the body): damage points, the dented body (op log
+   * replayed from pristine), glass, bumpers, panels, torn-off wheels, flat tyres, the split, engine smoke / fire, the
+   * leak, turbo charge, gear. The playables `car`, `fleet.*`, `trucks.*`, `absurd.*` expose it.
+   */
+  readonly rewindable: IRewindable = {
+    rewindFloats: REWIND_FLOATS,
+    rewindWrite: (buf, o) => this.rewindWrite(buf, o),
+    rewindRead: (buf, o, final) => this.rewindRead(buf, o, final),
+  };
+
+  /** DamageHost: a dent through the log. */
+  dentBody(lp: THREE.Vector3, dir: THREE.Vector3, strength: number): void {
+    if (this.visual) this.dentLog.dent(this.visual, lp, dir, strength);
+  }
+
+  private rewindWrite(buf: Float64Array, o: number): void {
+    const s = this.state;
+    const D = this.damage;
+    const W = this.wreckage;
+    buf[o] = (s.exploded ? 1 : 0) | (this.splitK !== 1 ? 2 : 0) | (D.glassLevel << 2) | (W.engine << 4) | (D.bumperBits << 6);
+    buf[o + 1] = this.dentLog.serial;
+    buf[o + 2] = this.dentLog.repairAt;
+    D.rewindWrite(buf, o + RW_DMG);
+    buf[o + RW_MASK_A] = (this.panels.goneMask & 63) | ((this.panels.openMask & 63) << 6);
+    buf[o + RW_MASK_B] = (this.wheelsOffMask & 0xfff) | ((this.tyres.mask & 0xfff) << 12);
+    buf[o + RW_TURBO] = this.turbo.charge;
+    buf[o + RW_GEAR] = this.drivetrain.gear;
+    buf[o + RW_RPM] = this.drivetrain.rpm;
+    buf[o + RW_FIRE] = W.fireT;
+    buf[o + RW_LEAK] = W.leakT;
+    buf[o + RW_HEAT] = W.heat;
+    for (let i = 0; i < 6; i++) buf[o + RW_PANELS + i] = this.panels.rewindPack(i);
+  }
+
+  private rewindRead(buf: Float64Array, o: number, final: boolean): void {
+    const visual = this.visual;
+    if (!this.active || !visual || !this.chassis) return;
+    const flags = buf[o] | 0;
+    if (this.state.exploded) {
+      // blown up after the cursor: T2's fallback rebuilds the car at the cursor (vehicle.reset); the next read
+      // re-applies the sample's damage onto the fresh car
+      if (!(flags & 1)) throw REWIND_FALLBACK;
+      return;
+    }
+    if (flags & 1) return;
+    const D = this.damage;
+    // scrubbing: the body as it was (dents replayed from pristine) and the glass
+    const bodyOk = this.dentLog.rollTo(visual, buf[o + 2], buf[o + 1]);
+    D.setGlassLevel(((flags >> 2) & 3) as 0 | 1 | 2);
+    if (!final) return;
+    // released: everything, physics resumes from here
+    if (bodyOk) this.dentLog.truncate(buf[o + 2], buf[o + 1]);
+    D.rewindRead(buf, o + RW_DMG);
+    if (this.splitK !== 1 && !(flags & 2)) {
+      // whole again: the rear half's debris goes
+      if (this.splitHalf) this.debris.take(this.splitHalf.root);
+      this.unsplit(true);
+      this.dropSplitHalf();
+    }
+    const bT = (flags >> 6) & 15;
+    const bC = D.bumperBits;
+    if (bT !== bC) {
+      this.rewindBumper('F', 1, 4, bT, bC);
+      this.rewindBumper('R', 2, 8, bT, bC);
+      D.bumperBits = bT;
+    }
+    const mA = buf[o + RW_MASK_A] | 0;
+    const pn = this.panels;
+    for (let i = 0; i < 6; i++) {
+      const name = PANEL_NAMES[i];
+      if (!pn.has(name)) continue;
+      const goneT = (mA >> i) & 1;
+      const part = visual.parts[name];
+      const attached = !!part && part.parent === visual.root;
+      if (goneT && attached) this.rewindDetach(name);
+      else if (!goneT && !attached) this.rewindAttach(name);
+      pn.rewindSet(i, (goneT ? 2 : (mA >> (6 + i)) & 1 ? 1 : 0) as PanelState, buf[o + RW_PANELS + i]);
+    }
+    this.state.hoodOpen = pn.hoodOpen;
+    const mB = buf[o + RW_MASK_B] | 0;
+    for (let i = 0; i < this.nW; i++) {
+      const offT = ((mB >> i) & 1) !== 0;
+      const wv = visual.wheels[i];
+      if (this.wheelGone[i] && !offT) {
+        const c = this.wheelClone[i];
+        if (c) this.debris.take(c);
+        this.wheelClone[i] = null;
+        this.wheelGone[i] = false;
+        if (wv) wv.pivot.visible = true;
+      } else if (!this.wheelGone[i] && offT) {
+        this.wheelGone[i] = true;
+        if (wv) wv.pivot.visible = false;
+        this.contact[i] = false;
+        this.state.wheels[i].contact = false;
+      }
+      this.tyres.setFlat(i, ((mB >> (12 + i)) & 1) !== 0);
+    }
+    this.wheelsOffMask = mB & 0xfff & ((1 << this.nW) - 1);
+    this.state.wheelsOff = this.wheelsOffMask;
+    this.state.flatTyres = this.tyres.mask;
+    this.turbo.cut();
+    this.turbo.charge = clamp(buf[o + RW_TURBO], 0, 1);
+    const gear = buf[o + RW_GEAR] | 0;
+    this.drivetrain.gear = gear;
+    this.drivetrain.rpm = buf[o + RW_RPM];
+    this.drivetrain.shiftTimer = 0;
+    this.state.gear = gear;
+    this.state.rpm = buf[o + RW_RPM];
+    const W = this.wreckage;
+    const eng = ((flags >> 4) & 3) as 0 | 1 | 2;
+    if (eng !== W.engine) W.setEngine(eng);
+    W.fireT = buf[o + RW_FIRE];
+    W.heat = buf[o + RW_HEAT];
+    const leak = buf[o + RW_LEAK];
+    if (!(leak > 0)) {
+      if (W.leaking) W.stopLeak();
+    } else if (W.leaking) W.leakT = leak;
+    this.lightsDirty = true;
+  }
+
+  /** Rewind: one bumper back to its state at the cursor (bits: hung = h, gone = g). */
+  private rewindBumper(end: 'F' | 'R', h: number, g: number, bT: number, bC: number): void {
+    const v = this.visual;
+    const part = this.findPart(end === 'F' ? BUMPER_F : BUMPER_R, end === 'F' ? 'bumperF' : 'bumperR');
+    if (!v || !part) return;
+    if (bT & g) {
+      if (part.obj.parent === v.root) this.rewindDetach(part.name);
+      return;
+    }
+    const back = part.obj.parent !== v.root && this.rewindAttach(part.name);
+    if (part.obj.parent !== v.root) return;
+    if (!back && (bT & h) === (bC & h)) return;
+    const pr = this.pristine.get(part.obj);
+    if (pr) {
+      part.obj.position.copy(pr.p);
+      part.obj.quaternion.copy(pr.q);
+      part.obj.scale.copy(pr.s);
+    }
+    if (bT & h) this.hangBumper(end, true);
+  }
+
+  /** Rewind: a part that was gone at the cursor (its piece already lies somewhere in that timeline): off, no debris. */
+  private rewindDetach(name: string): void {
+    const v = this.visual;
+    const part = v?.parts[name];
+    if (!v || !part || part.parent !== v.root) return;
+    this.rememberPristine(part);
+    v.detachPart(name);
+  }
+
+  /** Rewind: a part torn off after the cursor back on the car (its debris body goes), at its pristine pose. */
+  private rewindAttach(name: string): boolean {
+    const v = this.visual;
+    const part = v?.parts[name];
+    if (!v || !part || part.parent === v.root || !v.reattachPart) return false;
+    this.debris.take(part);
+    if (!v.reattachPart(name)) return false;
+    const pr = this.pristine.get(part);
+    if (pr) {
+      part.position.copy(pr.p);
+      part.quaternion.copy(pr.q);
+      part.scale.copy(pr.s);
+    }
+    return true;
   }
 
   get mass(): number {
@@ -521,6 +711,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.syncSetup();
     this.drivetrain.reset(P);
     this.damage.reset();
+    this.dentLog.repaired();
+    this.wheelClone.fill(null);
     this.tyres.reset();
     this.turbo.reset();
     this.stunts.reset();
@@ -1710,7 +1902,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     }
   }
 
-  hangBumper(end: 'F' | 'R'): void {
+  hangBumper(end: 'F' | 'R', silent = false): void {
     const part = this.findPart(end === 'F' ? /bumper.?f|front.?bumper|bumperfront/i : /bumper.?r|rear.?bumper|bumperrear/i, end === 'F' ? 'bumperF' : 'bumperR');
     if (!part || !part.obj.parent) return;
     const obj = part.obj;
@@ -1724,7 +1916,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     obj.position.sub(center).applyQuaternion(rot).add(center);
     obj.position.y -= 0.05;
     obj.quaternion.premultiply(rot);
-    this.ctx.events.emit('partDetached', { part: part.name + ':hang', position: centerW });
+    if (!silent) this.ctx.events.emit('partDetached', { part: part.name + ':hang', position: centerW });
   }
 
   detachBumper(end: 'F' | 'R'): void {
@@ -1871,6 +2063,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     ang.y += (Math.random() - 0.5) * 8;
     ang.z += (Math.random() - 0.5) * 8;
     this.debris.spawn(clone, 'clone', 'plastic', lin, ang, 18);
+    this.wheelClone[i] = clone;
     this.wheelGone[i] = true;
     this.wheelsOffMask |= 1 << i;
     s.wheelsOff = this.wheelsOffMask;
@@ -1926,11 +2119,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   crumpleAt(lp: THREE.Vector3, dirIn: THREE.Vector3, depth: number, radius: number): void {
     const visual = this.visual;
     if (!visual || this.state.exploded) return;
-    if (visual.crumple) visual.crumple(lp, dirIn, depth, radius);
-    else {
-      visual.dent(lp, dirIn, Math.min(2, depth * 8));
-      visual.dent(this.v2.copy(lp).addScaledVector(dirIn, depth * 0.6), dirIn, Math.min(2, depth * 6));
-    }
+    this.dentLog.crumple(visual, lp, dirIn, depth, radius);
     if (depth >= 0.15) this.ctx.cameraRig.shake(Math.min(0.5, depth), 0.35);
   }
 
@@ -2050,8 +2239,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const down = this.hitIn.set(0, -1, 0);
     for (let k = 0; k < 6; k++) {
       const lp = this.hitLp.set((k % 2 ? 1 : -1) * d.halfExtents.x * 0.45, top, d.colliderOffset.z + ((k >> 1) - 1) * d.halfExtents.z * 0.4);
-      if (visual.crumple) visual.crumple(lp, down, 0.32, 0.8);
-      else visual.dent(lp, down, 1.6);
+      if (visual.crumple) this.dentLog.crumple(visual, lp, down, 0.32, 0.8);
+      else this.dentLog.dent(visual, lp, down, 1.6);
     }
     const world = this.v2.set(0, top, 0).applyQuaternion(s.quaternion).add(s.position);
     this.damage.applyDp(Z_ROOF, 150, this.hitLp.set(0, top, 0), this.hitOut.set(0, 1, 0), world, 0);
@@ -2208,7 +2397,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     if (kind === 'bullet' || s.exploded) return;
     if (dp >= CONFIG.vehicle.damage2.splitAny * this.zoneScale && this.splitCar(speed)) return;
     const dirIn = this.hitIn.copy(out).negate();
-    if (dp >= 12) visual.dent(lp, dirIn, Math.min(1.6, dp / 80));
+    if (dp >= 12) this.dentLog.dent(visual, lp, dirIn, Math.min(1.6, dp / 80));
     if (dp >= 160) this.crumpleAt(lp, dirIn, Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.1 + (dp - 160) * 0.002), 1.2);
     if (kind === 'explosion' || kind === 'beam' || kind === 'crush') {
       // V08 armour: the plates take everything below glassMin
@@ -2239,7 +2428,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       else (lp.y = c.y + h.y), (out.y = 1);
       const world = this.v2.copy(lp).applyQuaternion(this.state.quaternion).add(this.state.position);
       const what = this.damage.applyDp(zi, dp, lp, out, world, 0);
-      if (dp >= 12) this.visual.dent(lp, this.hitIn.copy(out).negate(), Math.min(1.6, dp / 80));
+      if (dp >= 12) this.dentLog.dent(this.visual, lp, this.hitIn.copy(out).negate(), Math.min(1.6, dp / 80));
       if (dp >= CONFIG.vehicle.damage2.crumpleMin) this.crumpleAt(lp, this.hitIn.copy(out).negate(), Math.min(CONFIG.vehicle.damage2.crumpleMax, 0.08 + (dp - CONFIG.vehicle.damage2.crumpleMin) * CONFIG.vehicle.damage2.crumplePerDp), 1.1);
       return `${ZONE_NAMES[zi]} +${Math.round(dp)} dp (zone ${Math.round(this.damage.zones[zi])})${what ? ': ' + what : ''}`;
     }
@@ -2499,6 +2688,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       for (const o of orphans) disposeUnused(o, used);
     }
     this.damage.reset();
+    this.dentLog.repaired();
+    this.wheelClone.fill(null);
     this.tyres.reset();
     this.panels.reset();
     this.wreckage.reset();

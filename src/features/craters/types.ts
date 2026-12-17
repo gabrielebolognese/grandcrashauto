@@ -53,6 +53,11 @@ export interface ICraters {
   mark(position: THREE.Vector3, radius: number, kind: MarkKind, life?: number): void;
   /** Everything goes (D01 restore does it). Terrain cuts heal with the terrain (it listens to damage.restored). */
   clear(): void;
+  /**
+   * One crater / mark goes at once (T2-N05 rewind: dug after the cursor; ids from 'craters.added' / add()). Its rim,
+   * colliders, pond and decal go; a real terrain bowl stays (W06 has no per-modifier removal). false = no such id.
+   */
+  remove(id: number): boolean;
   readonly stats: Readonly<CratersStats>;
   /** Rain fill of every crater pond, 0..1 of the maximum (`crater fill`): returns the craters filled. */
   fill(f: number): number;

@@ -4,6 +4,16 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **ASK-T2 rewind (T2-N05)**: `PlayerVehicle.rewindable` (IRewindable, 32 floats, layout = `RW_*` consts at the top
+  of PlayerVehicle.ts) exposed by the playables `car` (T6 hook in game/control/carPlayable.ts), `fleet.*`,
+  `trucks.*`, `absurd.*` (fleetPlayable). Body = `DentLog.ts`: every dent / crumple goes through it (Damage →
+  `host.dentBody`, crumpleAt, crushRoof, onDamageHit, `wreck zone`) → a ring of 512 ops; `rollTo(ra, s)` =
+  `CarVisual.resetDeform()` + replay = exact floats (scrubbing: body + glass only; release: everything). New
+  optional `CarVisual.resetDeform / reattachPart` (CarVisualImpl, GenVisual), `Debris.take(obj)` (un-detach),
+  `Tyres.setFlat`, `Panels.rewindPack/rewindSet`, `Damage.rewindWrite/Read / bumperBits / setGlassLevel`, silent
+  `hangBumper(end, true)`, `wheelClone[]`. Blown up after the cursor → rewindRead THROWS (sentinel) so T2's fallback
+  rebuilds the car (vehicle.reset), the next read re-applies the sample (parts gone at the cursor detach silently,
+  no debris). D04 `ICraters.remove(id)` (free at once; a W06 terrain bowl stays: no per-modifier removal in W06).
 - **V07 absurd vehicles** (landed v676 / v684 / v690) `src/features/absurd/` (feature `absurd`, slot fx, config
   `CONFIG.features.absurd`, events `absurd.sonicBoom` / `absurd.toy`, command `absurd …`, agent state `absurd`).
   - Cars = V01 defs with `hidden: true` (defs.ts: `cometsled`, `ferrothrust`, `brambleswing`, `lumoplow`, `couchrocket`;

@@ -600,6 +600,10 @@ export interface CarVisual {
    * boundary: generated cars). Absent = the caller picks the cut (hero cars: between the axles).
    */
   readonly splitZ?: number;
+  /** T6 (ASK-T2 rewind): body geometry back to pristine (dents / crumples only: parts, glass, char stay). */
+  resetDeform?(): void;
+  /** T6 (ASK-T2 rewind): put a detached part back at home (the caller took it from its debris). false = not detached. */
+  reattachPart?(name: string): boolean;
 }
 
 export interface ICarFactory extends GameSystem {
@@ -735,6 +739,8 @@ export interface IPlayerVehicle extends GameSystem {
    * around it get stiffer springs (same ride height) and the drive axles the traction of a real hitch load.
    */
   setHitchLoad?(kg: number, z: number): void;
+  /** Part 4 (T6 · ASK-T2 rewind): the car's exact state beyond its chassis body (T2-N05, src/replay/rewind/types.ts). */
+  readonly rewindable?: import('../replay/rewind/types').IRewindable;
 }
 
 // ─────────────────────────────── camera (src/camera) ─────────────────────────────

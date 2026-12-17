@@ -335,6 +335,37 @@ export class Panels {
     this.openMask = this.goneMask = 0;
   }
 
+  /** T6 (ASK-T2 rewind): panel PANEL_NAMES[i] as one float (damage points · 8 · 4096 + (angle° + 204.8) · 10). */
+  rewindPack(i: number): number {
+    const p = this.find(PANEL_NAMES[i]);
+    if (!p) return 0;
+    const a = Math.max(0, Math.min(4095, Math.round((p.angle / DEG + 204.8) * 10)));
+    return Math.round(Math.max(0, Math.min(1e9, p.dp)) * 8) * 4096 + a;
+  }
+
+  /**
+   * T6 (ASK-T2 rewind): panel PANEL_NAMES[i] back to `state` with its packed dp / angle (no kick, no sound). The caller
+   * re-attached / detached the part itself (state 2 = gone).
+   */
+  rewindSet(i: number, state: PanelState, v: number): void {
+    const p = this.find(PANEL_NAMES[i]);
+    if (!p) return;
+    const q = Math.max(0, v);
+    p.dp = Math.floor(q / 4096) / 8;
+    p.vel = p.ripT = p.slamT = 0;
+    p.state = state;
+    p.angle = state === 1 ? ((q % 4096) / 10 - 204.8) * DEG : 0;
+    const bit = 1 << i;
+    this.openMask = state === 1 ? this.openMask | bit : this.openMask & ~bit;
+    this.goneMask = state === 2 ? this.goneMask | bit : this.goneMask & ~bit;
+    if (state === 2 || !p.obj || !this.visual || p.obj.parent !== this.visual.root) return;
+    if (state === 1) this.apply(p);
+    else {
+      p.obj.position.copy(p.homeP);
+      p.obj.quaternion.copy(p.homeQ);
+    }
+  }
+
   /** For `wreck stats`. */
   summary(): Record<string, string> {
     const out: Record<string, string> = {};

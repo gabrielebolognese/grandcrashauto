@@ -292,6 +292,25 @@ export class GenVisual implements CarVisual {
     return rec.proxy;
   }
 
+  /** T6 (ASK-T2 rewind): dents off (the rewind replays the ones it keeps). */
+  resetDeform(): void {
+    if (this.disposed) return;
+    const o = this.slot * 4;
+    this.batch.ds.fill(0, o, o + 4);
+  }
+
+  /** T6 (ASK-T2 rewind): a detached part back home on the body (update() drops its show-only instance). */
+  reattachPart(name: string): boolean {
+    const rec = this.recs.find((r) => r.name === name);
+    if (this.disposed || !rec || rec.proxy.parent === this.root) return false;
+    rec.proxy.removeFromParent();
+    this.root.add(rec.proxy);
+    rec.proxy.position.copy(rec.home);
+    rec.proxy.quaternion.identity();
+    rec.proxy.scale.set(1, 1, 1);
+    return true;
+  }
+
   repair(): void {
     for (const rec of this.recs) {
       if (rec.proxy.parent !== this.root) {

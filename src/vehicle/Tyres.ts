@@ -91,6 +91,23 @@ export class Tyres {
     this.mask = this.count = 0;
   }
 
+  /** T6 (ASK-T2 rewind): tyre `i` flat / whole again with no bang, no fx. */
+  setFlat(i: number, on: boolean): void {
+    if (i < 0 || i >= TYRE_SLOTS || this.flat[i] === on) return;
+    const C = CONFIG.vehicle.tyreBurst;
+    this.flat[i] = on;
+    this.radius[i] = on ? C.radius : 1;
+    this.grip[i] = on ? C.grip : 1;
+    this.phase[i] = this.age[i] = 0;
+    if (on) {
+      this.mask |= 1 << i;
+      this.count++;
+    } else {
+      this.mask &= ~(1 << i);
+      this.count = Math.max(0, this.count - 1);
+    }
+  }
+
   tick(dt: number): void {
     if (!this.count) return;
     for (let i = 0; i < TYRE_SLOTS; i++) if (this.flat[i]) this.age[i] += dt;

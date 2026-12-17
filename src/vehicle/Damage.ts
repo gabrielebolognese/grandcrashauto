@@ -77,6 +77,8 @@ export interface DamageHost {
   readonly isSplit: boolean;
   /** V08 armour plates over the glass: contact hits only crack it when huge (no accumulation). */
   readonly glassArmoured?: boolean;
+  /** T6 (ASK-T2 rewind): dent the body through the host's dent log (a rewind replays it). */
+  dentBody(lp: THREE.Vector3, dir: THREE.Vector3, strength: number): void;
 }
 
 const HARD: ReadonlySet<SurfaceMaterial> = new Set<SurfaceMaterial>(['concrete', 'asphalt', 'metal', 'glass']);
@@ -256,7 +258,7 @@ export class Damage {
     const lp = this.localP.set(point.x - t.x, point.y - t.y, point.z - t.z).applyQuaternion(this.qi);
     const ld = this.localD.copy(normal).applyQuaternion(this.qi);
 
-    if (strength >= D.dentMin) visual.dent(lp, ld, Math.min(1, strength * D.dentScale));
+    if (strength >= D.dentMin) this.host.dentBody(lp, ld, Math.min(1, strength * D.dentScale));
 
     // Glass: cracked, then shattered (V08 armour: only a huge single hit gets through the plates)
     if (this.host.glassArmoured && strength < D.glassShatter * 1.6) return;
@@ -416,6 +418,40 @@ export class Damage {
     this.glassLevel = level;
     visual.setGlassDamage(level);
     this.host.ctx.events.emit('glassBreak', { position: this.evPos.copy(pos), shattered: level === 2 });
+  }
+
+  // ── T6 (ASK-T2 rewind): the damage state as floats ──
+  /** Floats written by rewindWrite: total, 9 zones, glass accumulation, 4 wheel corners. */
+  static readonly REWIND_FLOATS = 15;
+  rewindWrite(buf: Float64Array, o: number): void {
+    buf[o] = this.total;
+    for (let i = 0; i < 9; i++) buf[o + 1 + i] = this.zones[i];
+    buf[o + 10] = this.glassAccum;
+    for (let i = 0; i < 4; i++) buf[o + 11 + i] = this.wheelDp[i];
+  }
+  rewindRead(buf: Float64Array, o: number): void {
+    this.total = buf[o];
+    for (let i = 0; i < 9; i++) this.zones[i] = buf[o + 1 + i];
+    this.glassAccum = buf[o + 10];
+    for (let i = 0; i < 4; i++) this.wheelDp[i] = buf[o + 11 + i];
+    this.cooldown.clear();
+    for (const e of this.eps) (e.handle = -1), (e.t = -9), (e.dp = e.speed = e.crumpled = 0);
+  }
+  /** Bumpers: 1 front hung · 2 rear hung · 4 front gone · 8 rear gone. */
+  get bumperBits(): number {
+    return (this.hung.F ? 1 : 0) | (this.hung.R ? 2 : 0) | (this.gone.F ? 4 : 0) | (this.gone.R ? 8 : 0);
+  }
+  set bumperBits(b: number) {
+    this.hung.F = (b & 1) !== 0;
+    this.hung.R = (b & 2) !== 0;
+    this.gone.F = (b & 4) !== 0;
+    this.gone.R = (b & 8) !== 0;
+  }
+  /** The glass level with no event (rewind). */
+  setGlassLevel(level: 0 | 1 | 2): void {
+    if (level === this.glassLevel) return;
+    this.glassLevel = level;
+    this.host.visual?.setGlassDamage(level);
   }
 
   /** Corner zone index (Z_FL…) of wheel `i`. */

@@ -65,6 +65,10 @@ export function carPlayable(ctx: GameContext): Playable {
     get crashed() {
       return ctx.vehicle.state.exploded;
     },
+    // T6 hook (ASK-T2 · T2-N05): the rewind restores the car's damage / panels / tyres / turbo / gear exactly
+    get rewindable() {
+      return ctx.vehicle.rewindable;
+    },
   };
 }
 

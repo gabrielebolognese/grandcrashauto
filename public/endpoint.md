@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 720 · 2026-12-17
+Endpoint version: 721 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2192,6 +2192,8 @@ Other features call `ctx.craters.add({ position, radius, kind, rim, depth, fire,
 wait 2; gas 8` (farmland: a real 80 m bowl with a glowing floor; the monster truck drops in and climbs the far wall). City
 version (rim mesh): `teleport downtown; crater ahead 70 r 16; wait 1; gas 6; turbo 2` → the car hits the rim and flies
 over the bowl. Rain version: `weather rain; crater ahead 60 r 20; crater fill 0.8; wait 1; gas 5`.
+
+Rewind (T2-N05): craters dug after the rewind cursor vanish (decal, rim, colliders, pond; a real terrain bowl stays).
 
 **Filmable scene · "cook-off":** `teleport downtown; time 18:30; weather clear; crater ahead 45 r 14 molten quiet;
 fleet spawn sedan x3 ahead 45; wait 8` (three cars parked in a glowing bowl: tyre smoke, then they burn and blow up one
@@ -8075,6 +8077,11 @@ destruction core too (rockets also push it).
   exhausts (Shift while leaking), `wreck ignite`. The flame races along the line at **12 m/s in both directions**,
   flaring into fuel fires and leaving a scorch line; when it reaches your tank the car explodes. Drive faster than
   ~45 km/h and you outrun it; stop and you blow up. Burning fuel heats what stands in it (D01 fire).
+- **Rewind (T2-N05) un-crumples it exactly:** hold `.` (or `rewind 3`) after a crash and the body un-dents frame by
+  frame while you scrub (every dent / crumple is replayed from the pristine body), the glass heals; on release the
+  bumpers, doors, hood, torn-off wheels, flat tyres, a split car, engine smoke / fire, the leak, turbo charge and gear
+  are exactly as they were at that moment (fleet, trucks and absurd cars too). Scene: `day; teleport downtown; gas 8;
+  wait 4; rewind to 3; wait 2; rewind stop` (into a wall, then the nose unfolds).
 - R / RESET / ↺ repairs everything. Generated vehicles you drive (fleet, trucks) use the same model, with thresholds
   scaled by their hit points (a bus or a semi is much tougher).
 - **Fleet cars** (traffic, spawned, parked) get it too: a door / hood / trunk that takes 20 dp springs open and swings
@@ -9502,6 +9509,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v721 · 2026-12-17:** Hold . (or rewind 3) after a crash: the body un-dents exactly while you scrub, and on release bumpers, doors, hood, torn-off wheels, flat tyres, a split car, engine fire, turbo charge and gear are back as they were (also fleet / truck / absurd cars); craters dug after the cursor vanish.
 
 - **v720 · 2026-12-17:** A traffic car that catches fire now has its driver kick the door open, dive out, run 30-40 m and film it on their phone; falling airliners carry a scream bed that rises with every dive, bank and split, and torn cabins (yours or sky planes) spill flailing ragdoll passengers. Try: jam here; react bail - or react scream.
 
