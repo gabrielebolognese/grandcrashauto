@@ -263,6 +263,16 @@ export class Army {
     return this.phase !== 'off';
   }
 
+  /** T2-N18 war table: the army's mean position (LOCAL) into out; false = no army. */
+  centreOf(out: THREE.Vector3): boolean {
+    const n = this.n;
+    if (!n || this.phase === 'off') return false;
+    let x = 0, y = 0, z = 0;
+    for (let i = 0; i < n; i++) (x += this.px[i]), (y += this.py[i]), (z += this.pz[i]);
+    out.set(x / n, y / n, z / n);
+    return true;
+  }
+
   maxCount(): number {
     const q = this.ctx.quality;
     return q.isMobile || q.level === 'low' ? CLONES.maxPhone : CLONES.max;

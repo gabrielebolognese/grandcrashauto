@@ -34,6 +34,10 @@ export interface ClonesApi {
   command(args: string[]): string;
   finale(): string;
   dismiss(instant?: boolean): string;
+  /** T2-N18 war table: the army's mean position (LOCAL) into out; false = no army. */
+  centreOf?(out: THREE.Vector3): boolean;
+  /** T2-N18: the army charges a LOCAL point (attack), or guards you (guard). Report text. */
+  orderAt?(p: THREE.Vector3 | null, name: string, behaviour: Behaviour): string;
 }
 
 declare module '../../game/features' {
@@ -207,6 +211,17 @@ class ClonesSystem implements FeatureSystem, ClonesApi {
   }
 
   // ── the `clones` command ──
+  centreOf(out: THREE.Vector3): boolean {
+    return this.army.centreOf(out);
+  }
+
+  orderAt(p: THREE.Vector3 | null, name: string, behaviour: Behaviour): string {
+    const a = this.army;
+    if (!a.alive) return 'error: no clone army';
+    a.retarget(p, name, behaviour);
+    return `${a.count} clones ${behaviour === 'guard' ? 'guard you' : `charge ${name}`}`;
+  }
+
   command(args: string[]): string {
     const a = this.army;
     const w = args[0] ?? 'status';

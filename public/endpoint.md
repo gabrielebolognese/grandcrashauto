@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1116 · 2026-12-17
+Endpoint version: 1117 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9582,7 +9582,8 @@ on; wait 20; skyroad pave off; become car` (then drive your own flight path from
 map's "⚔ War table here") lifts the camera into a high, tilted tactical view (FOV 35°, 50° → 75° pitch as you zoom
 from 200 m to 6 km, slow orbital drift, toy-town tilt-shift on medium / high) while the world keeps simulating. Every
 unit with a controller gets a glowing base ring: V01 fleet vehicles (spawned cars, buses, trucks, tanks), road
-traffic (taken over as fleet vehicles when ordered), sky-traffic planes, ships (they ram through SH's `ram`). Rings:
+traffic (taken over as fleet vehicles when ordered), sky-traffic planes, ships (they ram through SH's `ram`), the
+Y12 clone army (one unit: it charges the target; halt = it guards you). Rings:
 white idle, gold selected, orange under orders, grey = no controller. Orders draw dashed lines unit → next waypoint
 (blue when synchronised) and a pulsing ring + pillar of light on the target.
 
@@ -9597,7 +9598,10 @@ white idle, gold selected, orange under orders, grey = no controller. Orders dra
   plays at 0.3× for 2 s.
 - Double-click / double-tap a unit (or `wartable become`) = you ARE it at its pose and speed, back at street level;
   the others keep their orders. Leaving the table keeps running orders going (each unit goes back to its owner when
-  its order ends); `wartable release` hands them all back now.
+  its order ends); `wartable release` hands them all back now. With the table down, a synchronised order of ≥ 10
+  units asks the director for the anticipation shot ~4 s before impact.
+- The U02 map shows the table live (chaos layer): orange lines from every moving unit to its target, ticks on the
+  selected units.
 
 Commands:
 - `wartable on|off|toggle [at <ax> <az>]`
@@ -14513,6 +14517,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1117 · 2026-12-17:** On the war table (End) your clone army is a unit too (it charges the target); the map shows every ordered unit's line to its target live; leave the table before a synchronised impact and the director films the arrival.
 
 - **v1116 · 2026-12-17:** Flattener lane notes updated (no gameplay change).
 

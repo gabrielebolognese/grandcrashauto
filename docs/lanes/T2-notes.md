@@ -1204,6 +1204,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Smoke (v1039 code): `planet pebble` placed the car at (0, 1100, 0), no page errors (the shot caught the warp cover:
   machine at 98 % CPU). Fragment `public/endpoint/features/T2-N14.md`, Codex T2-N14.
 
+- **T2-N18 War table** (feature `src/features/god-wartable/`, name 'wartable', ids ['T2-N18'], slot postCamera order 30,
+  `ctx.features.wartable: WarTableApi`; config `CONFIG.features.wartable` = `WT`). Camera `src/camera/TacticalRig.ts`
+  (CameraOverride owner 'wartable', rawFov 35°, pitch 50→75° over log height 200 m–6 km, idle drift, sway, `impact`
+  = the ground anticipation shot blended in; the rig calls its `shift()`, `onEnd` ≠ 'done' → leave). `Table.ts`
+  (system: End / pad View+B (`WARTABLE` chord, T2 hook in Input.ts + padMap.ts) via action `wartable.toggle` (ui);
+  `blockInput('wartable')` + raw window-CAPTURE keydown / wheel / pointer listeners (keyups pass through so nothing
+  sticks), raw pad (firstPad), touch pan / pinch / twist / long-press box; picking = projected unit screen points +
+  physics ray / ground march; groups 7–9; Sync countdown; go cam (Space, auto at 0:02 with ≥ bigOrder units);
+  first-contact slow-mo hold 'wartable.impact'; planning hold 'wartable' 0.6 while the sheet / pad radial is open;
+  focus override = look point leashed 220 m to the player + `colliders.setFocusExtra([look])`; PhotoGrade instance
+  'toytown' + tilt (not phones / low); `#ui-root.wt-on` hides the HUD; map stroke overlay (order lines, 2 Hz)).
+  `Units.ts` (4 Hz gather: fleet.near, skyTraffic.all, ships.list, clones.centreOf, traffic via the T2 hook
+  `TrafficApi.forEachCar` (per frame positions, one stable callback)), `Orders.ts` (Order + Mover; cars: fleet
+  'cruise' AI with `heading` / `speed` written duck-typed every fixed step (≤ driveCap round-robin), `pinned` while
+  ordered, A* through `nav.ensureGraph` in ctx.tasks (≤ 4/call, ABSOLUTE routes, no shift needed), stuck → reverse,
+  kamikaze turbo impulse; traffic cars are `take()`n (T2 hook) and respawned as fleet defs (TAKE_DEF); planes via
+  `skyTraffic.control` (own flyer: turn-limited, dive line, loiter circle for Sync); ships `ships.ram`; clones
+  `clones.orderAt` (added to ClonesApi + `Army.centreOf`)), `Overlay.ts` (rings / dashed ribbons / marker pillars:
+  3 InstancedMesh, depthTest off, noOriginShift, rewritten per frame), `View.ts` + `wartable.css` (DOM outside
+  #ui-root), `Sound.ts`, `index.ts` (command `wartable` aliases wt / rts, god items World → War table, Codex,
+  map actions `wartable.here` / `wartable.send`, agent state). Endpoint fragment `public/endpoint/features/T2-N18.md`.
+  Decisions: leaving the table KEEPS running orders (each unit returns to its owner when its order ends: rammers
+  'none' after 5 s, formation 'parked', planes back to their pilot); `wartable release` / unload = restore now.
+  Right-click ground = formation move, building / unit = attack. Become = despawn the fleet unit, `control.become
+  ('fleet.<def>')`, then `control.place` at its pose; sky = `skyTraffic.board`. Ships can't be become'd from the table.
+  With the table down, a sync order ≥ bigOrder asks the director (`request` predictedAt) ~4 s out. Not smoke-tested
+  (build-don't-test).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1326,6 +1354,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **N18 left**: fleet `driveTo?` (asked T6; we write the cruise heading / speed duck-typed: TODO(T2-N18) in
+  Orders.takeCar), C04 crowds `crowdTo?` (T8, not asked yet), X01 loadouts firing at the target, a health ARC (rings
+  only dim with damage), map box select in 2D (the map only shows the live lines + has 'War table here' / 'Send N
+  here'), physics budget may sleep far ordered cars over its cap (we wake them each step; untested at 90 cars).
 - **N14 left**: walker / heroes on planets (asked T8 for `setUp?`; until then Become foot → car); plane assists and
   PlaneRig compose with world up (only the horizon rolls); C03 ragdolls fall along −Y; the lake has no water physics
   (`water()` answers null: a y-level water body on a sphere would reset cars); Twin's moon is static (a moving moon

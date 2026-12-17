@@ -4,7 +4,7 @@ import { camGround } from '../../camera/camMath';
 import { reportError } from '../../core/debugOverlay';
 import { G, groups } from '../../core/Physics';
 import { isMobileDevice } from '../../core/Quality';
-import type { GameContext } from '../../game/contracts';
+import type { GameContext, MapStrokeOverlay } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { Handoff } from '../../game/registry';
 import { PhotoGrade } from '../photomode/Grade';
@@ -75,6 +75,11 @@ export class Table implements FeatureSystem, WarTableApi {
   private grade: PhotoGrade | null = null;
   private offs: (() => void)[] = [];
   private readonly ho: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
+  /** U02 map "live" layer: order lines unit → target + selected units (ABSOLUTE pairs, NaN lifts the pen). */
+  private readonly mapPts = new Float64Array(2 * 3 * 260);
+  private readonly mapLines: MapStrokeOverlay = { kind: 'stroke', points: this.mapPts, count: 0, color: '#ff8a3d', width: 2, glow: '#ffb38a', alpha: 0.9, layer: 'chaos', version: 0 };
+  private mapOff: (() => void) | null = null;
+  private mapT = 0;
   private readonly focus = new THREE.Vector3();
   private readonly extra = [{ x: 0, z: 0 }];
   private extraT = 0;
@@ -156,6 +161,11 @@ export class Table implements FeatureSystem, WarTableApi {
     window.addEventListener('pointercancel', this.bound.up, true);
     window.addEventListener('contextmenu', this.bound.ctxMenu, true);
     document.addEventListener('mouseleave', this.bound.leaveDoc);
+    try {
+      this.mapOff = ctx.nav.addOverlay?.('wartable', this.mapLines) ?? null;
+    } catch {
+      /* no map */
+    }
     const ev = ctx.events;
     this.offs.push(
       ev.on('carReset', () => {
@@ -316,14 +326,47 @@ export class Table implements FeatureSystem, WarTableApi {
       this.view?.setSync(this.sync);
       _sel.length = 0;
       const sheet = this.touchMode === 'none' && Number.isFinite(this.overlay?.pendX ?? NaN) && this.countSel() > 0;
-      if (sheet !== this.slowSheet) {
-        this.slowSheet = sheet;
-        ctx.game.holdTimeScale('wartable', sheet ? 0.6 : null);
+      // planning slow-down while the order sheet / the pad radial is open
+      const planning = sheet || this.padX > 0.3;
+      if (planning !== this.slowSheet) {
+        this.slowSheet = planning;
+        ctx.game.holdTimeScale('wartable', planning ? 0.6 : null);
       }
       this.view?.setSheet(sheet ? '⚔ choose an order for the marked point' : this.padX >= 0 && this.padXChose ? '' : this.padX >= 0 ? 'X held: D← 🎯 converge · D→ 🔀 scatter · D↑ 💥 kamikaze · D↓ ✋ halt · RB ▦ formation · release = ⚔ attack' : '');
       this.view?.setCross(this.padUsed);
     }
     this.overlay?.update(realDt, this.pool, this.orders, this.active, cam.position);
+    this.mapT -= realDt;
+    if (this.mapT <= 0) {
+      this.mapT = 0.5;
+      this.mapFrame();
+    }
+  }
+
+  /** The map's live layer (2 Hz): one segment per moving unit to its target, a tick per selected unit. */
+  private mapFrame(): void {
+    const P = this.mapPts;
+    const o = this.ctx.origin.offset;
+    const max = P.length / 2 - 3;
+    let n = 0;
+    const seg = (x0: number, z0: number, x1: number, z1: number) => {
+      if (n >= max) return;
+      P[n * 2] = x0;
+      P[n * 2 + 1] = z0;
+      P[n * 2 + 2] = x1;
+      P[n * 2 + 3] = z1;
+      P[n * 2 + 4] = NaN;
+      P[n * 2 + 5] = NaN;
+      n += 3;
+    };
+    for (const m of this.orders.movers) {
+      if (m.dead || m.done) continue;
+      seg(m.unit.pos.x + o.x, m.unit.pos.z + o.z, m.order.ax + m.ox, m.order.az + m.oz);
+    }
+    for (const u of this.pool.list) if (u.selected && !u.mover) seg(u.pos.x + o.x - 6, u.pos.z + o.z, u.pos.x + o.x + 6, u.pos.z + o.z);
+    if (n === 0 && this.mapLines.count === 0) return;
+    this.mapLines.count = n;
+    this.mapLines.version = (this.mapLines.version ?? 0) + 1;
   }
 
   /** Streaming focus = the look point, leashed to the player; colliders kept alive under the look point. */
@@ -595,6 +638,24 @@ export class Table implements FeatureSystem, WarTableApi {
     } else if (this.cdShown !== -1) {
       this.cdShown = -1;
       view?.setCountdown('', false);
+    }
+    // table down: the director takes the big synchronised arrival (anticipation lens at the target)
+    if (!this.active && this.ctx.director) {
+      const os = this.orders.orders;
+      for (let i = os.length - 1; i >= 0; i--) {
+        const o2 = os[i];
+        if (o2.asked || o2.contact || !o2.sync || o2.alive < Math.min(WT.bigOrder, o2.units)) continue;
+        const tl = this.orders.timeLeft(o2);
+        if (tl > 4.5 || tl < 1.5) continue;
+        o2.asked = true;
+        const off = this.ctx.origin.offset;
+        try {
+          this.ctx.director.request({ position: new THREE.Vector3(o2.ax - off.x, o2.ay + 2, o2.az - off.z), kind: 'wartable', prefer: 'side', duration: Math.min(6, tl + 3), predictedAt: tl, radius: 60, score: 3 });
+        } catch {
+          /* director busy */
+        }
+        break;
+      }
     }
     // the anticipation shot holds until 3 s after first contact (or 6 s past the planned impact)
     const g = this.goOrder;
@@ -1002,11 +1063,6 @@ export class Table implements FeatureSystem, WarTableApi {
         if (!this.padXChose) this.toast(this.orderAtScreen(cx, cy, null));
         this.padX = -1;
         this.view?.setHot('');
-        this.ctx.game.holdTimeScale('wartable', null);
-        this.slowSheet = false;
-      } else if (this.padX > 0.3 && !this.slowSheet) {
-        this.slowSheet = true;
-        this.ctx.game.holdTimeScale('wartable', 0.6);
       }
     } else {
       if (edge(3) && !view) this.toggleSync();
@@ -1046,7 +1102,7 @@ export class Table implements FeatureSystem, WarTableApi {
     const CLS: Record<string, (u: Unit) => boolean> = {
       all: () => true, everything: () => true, cars: (u) => u.cls === 'car', trucks: (u) => u.cls === 'truck', buses: (u) => u.cls === 'bus',
       tanks: (u) => u.cls === 'tank', planes: (u) => u.cls === 'plane', jets: (u) => u.cls === 'plane', ships: (u) => u.cls === 'ship',
-      boats: (u) => u.cls === 'ship', traffic: (u) => u.src === 'traffic', spawned: (u) => u.src === 'fleet', vehicles: (u) => u.cls !== 'plane' && u.cls !== 'ship',
+      boats: (u) => u.cls === 'ship', army: (u) => u.cls === 'army', clones: (u) => u.cls === 'army', traffic: (u) => u.src === 'traffic', spawned: (u) => u.src === 'fleet', vehicles: (u) => u.cls !== 'plane' && u.cls !== 'ship',
     };
     let rest = words;
     if (CLS[w]) {
@@ -1181,9 +1237,9 @@ export class Table implements FeatureSystem, WarTableApi {
     const vel = new THREE.Vector3();
     let yaw = u.yaw;
     if (b) {
-      const v = b.linvel();
+      const v = b.linvel({ x: 0, y: 0, z: 0 });
       vel.set(v.x, v.y, v.z);
-      const r = b.rotation();
+      const r = b.rotation({ x: 0, y: 0, z: 0, w: 1 });
       yaw = Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x));
     }
     if (u.mover) this.orders.release(u.mover, false);
@@ -1246,6 +1302,8 @@ export class Table implements FeatureSystem, WarTableApi {
     window.removeEventListener('pointercancel', this.bound.up, true);
     window.removeEventListener('contextmenu', this.bound.ctxMenu, true);
     document.removeEventListener('mouseleave', this.bound.leaveDoc);
+    this.mapOff?.();
+    this.mapOff = null;
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.ctx.tasks.cancel('wartable');

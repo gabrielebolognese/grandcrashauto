@@ -46,6 +46,8 @@ export interface Order {
   /** Centroid of the units at the order (ABSOLUTE): the anticipation shot looks back toward it. */
   cx: number;
   cz: number;
+  /** The director was asked for the anticipation shot (table down). */
+  asked: boolean;
 }
 
 /** The fleet vehicle's cruise controller fields (FleetVehicle: public, not on the frozen handle interface). */
@@ -139,6 +141,7 @@ export class Orders {
         if (u.mover) this.release(u.mover, false);
         if (u.src === 'fleet' && u.fleet?.alive) (u.fleet.setAi('parked'), n++);
         else if (u.src === 'ship' && ctx.ships?.ram) (ctx.ships.ram(u.shipId, NaN, NaN), n++);
+        else if (u.src === 'clones' && ctx.features.clones?.orderAt) (ctx.features.clones.orderAt(null, 'you', 'guard'), n++);
         else if (u.src === 'sky') n++;
       }
       return { order: null, text: `✋ ${n} unit${n === 1 ? '' : 's'} halted` };
@@ -149,7 +152,7 @@ export class Orders {
     cx = cx / list.length + o.x;
     cz = cz / list.length + o.z;
     const ord: Order = {
-      id: this.nextId++, kind, ax, az, ay, name, target, sync, t0: this.clock, eta: 0, units: 0, alive: 0, contact: false, contactT: -1, cx, cz,
+      id: this.nextId++, kind, ax, az, ay, name, target, sync, t0: this.clock, eta: 0, units: 0, alive: 0, contact: false, contactT: -1, cx, cz, asked: false,
     };
     // traffic cars become fleet vehicles first (≤ takeCap)
     let took = 0, skipped = 0;
@@ -193,7 +196,13 @@ export class Orders {
       }
       const tx = ax + m.ox, tz = az + m.oz;
       const d = len2(tx - ux, tz - uz);
-      if (u.src === 'ship') {
+      if (u.src === 'clones') {
+        _p.set(tx - o.x, ay, tz - o.z);
+        ctx.features.clones?.orderAt?.(_p, name, 'attack');
+        m.len = d;
+        m.eta = d / 40;
+        m.done = true; // the army steers itself
+      } else if (u.src === 'ship') {
         ctx.ships?.ram?.(u.shipId, tx, tz);
         m.len = d;
         m.eta = d / 10;

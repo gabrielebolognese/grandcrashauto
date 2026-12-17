@@ -12,8 +12,8 @@ import { WT } from './config';
  * keys per source (fleet id / sky id / traffic slot+seed / ship id hash). Positions LOCAL, refreshed every frame for
  * the drawn ones (traffic through one stable callback, no allocation).
  */
-export type UnitSrc = 'fleet' | 'sky' | 'traffic' | 'ship';
-export type UnitCls = 'car' | 'truck' | 'bus' | 'tank' | 'plane' | 'ship';
+export type UnitSrc = 'fleet' | 'sky' | 'traffic' | 'ship' | 'clones';
+export type UnitCls = 'car' | 'truck' | 'bus' | 'tank' | 'plane' | 'ship' | 'army';
 
 export interface Unit {
   key: number;
@@ -61,7 +61,7 @@ function fleetCls(h: FleetVehicleHandle): UnitCls {
 }
 
 const KIND_CLS: Record<string, UnitCls> = { bus: 'bus', partybus: 'bus', box: 'truck', semi: 'truck', tanker: 'truck', carrier: 'truck', carrierEmpty: 'truck' };
-const CLS_ICON: Record<UnitCls, string> = { car: '🚗', truck: '🚚', bus: '🚌', tank: '🛡', plane: '✈', ship: '🚢' };
+const CLS_ICON: Record<UnitCls, string> = { car: '🚗', truck: '🚚', bus: '🚌', tank: '🛡', plane: '✈', ship: '🚢', army: '👥' };
 
 let shipHashes = new Map<string, number>();
 let shipNext = 1;
@@ -209,6 +209,18 @@ export class Units {
         u.seen = this.stamp;
       }
     }
+    // ── the clone army (Y12): one unit ──
+    const cl = ctx.features.clones;
+    if (cl?.centreOf && gather && cl.centreOf(_c)) {
+      const key = 5;
+      let u = this.map.get(key);
+      if (!u) {
+        u = this.make(key, 'clones', 'army', `Clone army (${cl.count})`, '👥');
+        u.size = 12;
+        u.orderable = !!cl.orderAt;
+      }
+      u.seen = this.stamp;
+    }
     // ── traffic: positions every frame (known cars), new ones only on a gather, after the others ──
     const tr = ctx.features.traffic;
     if (tr?.forEachCar && active) {
@@ -259,6 +271,12 @@ export class Units {
         if (!s || s.state === 'sinking') return false;
         const o = ctx.origin.offset;
         u.pos.set(s.ax - o.x, 1, s.az - o.z);
+        return true;
+      }
+      case 'clones': {
+        const cl = ctx.features.clones;
+        if (!cl?.centreOf || !cl.centreOf(u.pos)) return false;
+        u.name = `Clone army (${cl.count})`;
         return true;
       }
       case 'traffic':
