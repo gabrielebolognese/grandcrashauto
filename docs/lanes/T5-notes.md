@@ -1317,6 +1317,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- INVENT (2026-12-17): specs T5-N10 Cascade (stacked hillside towns, slider avalanche, floating houses), T5-N11 Ladderlock
+  (lock flight domino burst, aqueduct over a highway, rolling boat-lift Wheel), T5-N12 Zenith (Lake City 1.2 km supertall:
+  sway + damper ball, bending topple, LED facade) queued. Zenith name avoids the Towers.ts "Spire" names.
 - T5-N07 left (one smoke boot only, clean; never seen in a browser): tune by eye the flood numbers (inflowK 12,
   flowMax, lightsDie 0.15), glass crack shader, fish loops, god-ray strength, whale path height, kelp density, island
   scale, board height (12.2 m over the portal), float buoyancy / roll torque. Decisions: tube edges keep the plain lattice
