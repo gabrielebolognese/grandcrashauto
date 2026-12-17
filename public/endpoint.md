@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1188 · 2026-12-17
+Endpoint version: 1189 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1327,6 +1327,40 @@ Filmable scenes:
 - **Steam chain**: `time 18:30; geothermal go; wait 4; geothermal burst; wait 12`.
 - **Car into lava**: `time 20:30; volcano go river; wait 3` then drive into the orange ribbon (or `become car` on the
   bank and push in): it burns, glows, sinks and blows up ~4 s later (or `volcano sink`, B09-b).
+
+### B10-b · Swamp extras: airboats, rusted water towers
+
+What it is: the bayou's working kit. **Airboats** you can drive (every bayou village has 2–3 tied up at its jetties)
+and the swamp's **rusted water towers** (W05 landmark `rustyWaterTower`, replaces the standard tower in the swamp).
+
+- **Airboat** (mode `airboat`, Become → Ships → Bayou airboat): a flat aluminium hull pushed by a caged aircraft fan,
+  steered by twin rudders in its wash, the driver up on the high seat. Floats on any water (swamp wetland, rivers,
+  lakes, the sea) on four corner springs; on a low-friction hull it **slides over mud and grass** too, so it crosses
+  the hummocks between bayous (slower, throwing brown spray). ~95 km/h on water, ~120 with full noise (Shift / BOOST).
+  The rudders work at a standstill with the fan running (spin on the spot). It **rams cypresses down**, bowls people
+  over at the bow, and its **prop wash blows people off the jetties** behind it. A hard hit (> 24 m/s lost) wrecks it;
+  X blows its fuel: a D01 explosion (the swamp gas under it can catch), fuel burning on the water, the hull thrown up
+  spinning, the driver thrown clear. R puts it back at its jetty (or upright where it is). F steps off onto its deck:
+  it stays there, floating (F beside it again to get back on); a parked airboat 2.2 km behind you goes home.
+- **Boarding**: in a car or on foot within 9 m of a jetty airboat: F (car) or the 🛶 *Take the airboat* button.
+- **Rusted water tower**: 126 m, leaning 3° toward the bayou, orange-brown frame, rust streaks down a faded tank, a
+  peeling name band, a broken ladder hanging off it, one leg patched with timber; its red light still flashes. Fells
+  into the swamp like every landmark (`landmark fell`).
+
+Controls: W fan · S a little reverse · A / D rudders · Shift full noise · mouse drag looks · F step off · X blow it ·
+R reset. Pad: left stick up = fan, sideways = rudders, BOOST, INTERACT. Phone: move stick, 💨 FULL, 🚶 STEP OFF.
+
+Commands:
+- `airboat go` — teleport onto the bayou in front of the nearest bayou village and drive an airboat.
+- `airboat here` — an airboat under you, anywhere (water or land).
+- `airboat board` — take the nearest parked airboat (jetty or the one you left).
+- `airboat exit` — step off onto the deck. `airboat wreck` — blow its fuel. `airboat info` — speed, top speed, hits,
+  wrecks, people blown away, km driven (also `gca.json().features.airboat`).
+- `landmarks` / `landmark go` near the swamp list and reach the rusted water towers.
+
+Filmable scene: `time 19:30; weather clear; airboat go; wait 1; hold moveY 1 4` — the fan spools up, mist rooster-tails off
+the wash and the hull skims away across the dark bayou between the cypresses; then `gasflash` behind it for a fire
+sheet chasing the boat.
 
 ### B10 · Swamp & bayou
 
@@ -15476,6 +15510,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1189 · 2026-12-17:** Drive the swamp's airboats: every bayou village has 2–3 at its jetties (F in a car or the 🛶 button beside one, or Become → Ships → Bayou airboat, or 'airboat go'); they skim the water at ~95 km/h, slide over the mud, ram cypresses and blow people off the jetties with the prop wash. The swamp's water towers are now rusted and leaning.
 
 - **v1188 · 2026-12-17:** Far-teleport timing re-measured on the GPU: provisional ground is swapped for the real ground with no car drop. The streaming command now says why a slow arrival timed out (last.why).
 

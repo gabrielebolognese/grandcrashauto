@@ -271,7 +271,7 @@ export default defineBiome({
   // pumping station are this biome's own sites: src/features/biome-swamp)
   landmarks: [
     { type: 'grandCypress', weight: 3 },
-    { type: 'waterTower', weight: 1 },
+    { type: 'rustyWaterTower', weight: 1 },
   ],
   structures: [
     { id: 'swamp.village', family: 'B10', note: 'bayou village (src/features/biome-swamp/village.ts): 6–14 stilt houses that collapse into the water, plank boardwalks that break into planks, jetties with airboats, a bait shop with a fuel tank' },

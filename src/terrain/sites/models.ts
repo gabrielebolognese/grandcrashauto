@@ -602,6 +602,57 @@ function grandCypress(): GiantModel {
   return { height: 130, radius: 21, parts, material: 'wood', surface: 'wood', lieDrop: 6, column: { y: [-3, 8, 26, 70, 118, 130], half: [[16, 16], [9, 9], [6, 6], [4, 4], [22, 22]] } };
 }
 
+/** B10-b · The swamp's rusted water tower: the same 126 m frame gone orange-brown, leaning 3° toward the bayou (its
+ *  legs sank into the mud on one side), rust streaks down a faded tank, a peeling name band, a dangling broken ladder,
+ *  one leg patched with timber. The aviation light still flashes. Fells (D03) into the swamp. */
+function rustyWaterTower(): GiantModel {
+  const parts: GiantPart[] = [];
+  const RUST = 0x8a4a2e;
+  const RUST2 = 0x6e3a24;
+  const TANK = 0xa8683e;
+  const STREAK = 0x5a2e1c;
+  const lean = 0.055; // x offset per metre of height
+  const L = (y: number) => y * lean;
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    parts.push(tube([Math.sin(a) * 15, -4, Math.cos(a) * 15], [Math.sin(a) * 9 + L(84), 84, Math.cos(a) * 9], 1.8, 1.5, k === 1 ? 0x6a5a44 : RUST, { seg: 5 }));
+    for (const y of [24, 52]) {
+      const b = a + Math.PI / 2;
+      const r = 15 - (y / 84) * 6;
+      parts.push(tube([Math.sin(a) * r + L(y), y, Math.cos(a) * r], [Math.sin(b) * r + L(y + 18), y + 18, Math.cos(b) * r], 0.5, 0.5, RUST2, { seg: 3, minor: true, col: false }));
+    }
+  }
+  parts.push(tube([0, -4, 0], [L(84), 84, 0], 3, 3, RUST, { seg: 6 }));
+  parts.push(lathe([L(80), 80, 0], [0, 40, 6, 39, 18, 34, 24, 24, 24, 12, 18, 4, 6, 0, 0, 0], TANK, { seg: 14 }));
+  // rust streaks running down the tank (thin dark slabs on its skin)
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + 0.4;
+    const h = 7 + (k % 3) * 4;
+    parts.push(box([Math.sin(a) * 24.2 + L(94), 98 - h / 2, Math.cos(a) * 24.2], [2.2 + (k % 2), h, 0.5], STREAK, { yaw: a, col: false, minor: k > 4 }));
+  }
+  // the faded name band, peeling
+  parts.push(torus([L(104), 104, 0], 24.3, 1.2, 0xc8b89a, { seg: 16, minor: true }));
+  parts.push(box([L(104) + 8, 101.5, 23.6], [14, 5, 1.2], 0xd8ccb0, { yaw: 0.33, col: false }));
+  // a broken ladder hanging off one side, the gallery rail sagging
+  parts.push(tube([L(60) + 10.5, 60, 0], [L(80) + 24, 82, 0], 0.4, 0.4, RUST2, { seg: 3, col: false }));
+  parts.push(tube([L(60) + 10.5, 60, 0], [L(30) + 17, 36, 4], 0.4, 0.4, RUST2, { seg: 3, col: false, minor: true }));
+  parts.push(torus([L(82), 82, 0], 25.5, 0.5, RUST2, { seg: 14, minor: true }));
+  parts.push(cone([L(119), 119, 0], [L(126), 126, 0], 3, RUST, { seg: 6, col: false }));
+  parts.push(blob([L(126.5), 126.5, 0], [1.2, 1.2, 1.2], 0xff3020, { glow: 1, col: false, seg: 0 }));
+  return {
+    height: 126,
+    radius: 13,
+    parts,
+    glowAt: [L(126), 126, 0],
+    glowColor: 0xff3020,
+    glowSize: 18,
+    material: 'concrete',
+    surface: 'concrete',
+    lieDrop: 10,
+    column: { y: [-4, 6, 12, 50, 82, 126], half: [[12, 12], [12, 12], [11, 11], [10, 10], [14, 14]] },
+  };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.violetArch': violetArch(),
   'lm.violetGarden': violetGarden(),
@@ -639,6 +690,7 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.termiteCathedral': termiteCathedral(),
   // B10 swamp
   'lm.grandCypress': grandCypress(),
+  'lm.rustyWaterTower': rustyWaterTower(),
   // T2 hook (B12): mushroom forest
   ...B12_LANDMARK_MODELS,
   // B13 crystal fields: The Prism, the Singing Ring, the crystal cathedral

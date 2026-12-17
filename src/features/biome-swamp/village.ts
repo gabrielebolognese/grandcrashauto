@@ -96,6 +96,8 @@ export class BayouVillage implements SiteStructure {
   readonly houses: House[] = [];
   readonly walks: Walk[] = [];
   tankGone = false;
+  /** B10-b: the parked airboats at the jetties (frame x / z / yaw, their kit instances, taken = someone drives it). */
+  readonly airboats: { x: number; z: number; yaw: number; insts: number[]; color: number; taken: boolean }[] = [];
   private tankPending = false;
   burning = 0;
   housesDown = 0;
@@ -292,16 +294,40 @@ export class BayouVillage implements SiteStructure {
     const s = Math.sin(yaw);
     const at = (lx: number, lz: number): [number, number] => [x + lx * c + lz * s, z - lx * s + lz * c];
     const hull = [0x2f6a8a, 0x8a3a2a, 0x4f7a3a][k % 3];
+    const ids: number[] = [];
     let [px, pz] = at(0, 0);
-    K.add(0, -1, px, 0.12, pz, 2.4, 0.45, 5.2, hull, 0, yaw, 0);
+    ids.push(K.add(0, -1, px, 0.12, pz, 2.4, 0.45, 5.2, hull, 0, yaw, 0));
     [px, pz] = at(0, 2.6);
-    K.add(0, -1, px, 0.2, pz, 2.2, 0.35, 1.0, hull, -0.35, yaw, 0);
+    ids.push(K.add(0, -1, px, 0.2, pz, 2.2, 0.35, 1.0, hull, -0.35, yaw, 0));
     [px, pz] = at(0, -0.6);
-    K.add(0, -1, px, 0.95, pz, 0.8, 1.1, 0.7, 0x2a2a2a, 0, yaw, 0);
+    ids.push(K.add(0, -1, px, 0.95, pz, 0.8, 1.1, 0.7, 0x2a2a2a, 0, yaw, 0));
     [px, pz] = at(0, -2.0);
-    K.add(1, -1, px, 1.6, pz, 2.8, 0.18, 2.8, 0x9aa0a6, Math.PI / 2, yaw, 0);
-    K.add(0, -1, px, 1.6, pz, 2.4, 0.12, 0.12, 0x3a3a3a, 0, yaw, 0.6);
-    K.add(0, -1, px, 1.6, pz, 2.4, 0.12, 0.12, 0x3a3a3a, 0, yaw, -0.6);
+    ids.push(K.add(1, -1, px, 1.6, pz, 2.8, 0.18, 2.8, 0x9aa0a6, Math.PI / 2, yaw, 0));
+    ids.push(K.add(0, -1, px, 1.6, pz, 2.4, 0.12, 0.12, 0x3a3a3a, 0, yaw, 0.6));
+    ids.push(K.add(0, -1, px, 1.6, pz, 2.4, 0.12, 0.12, 0x3a3a3a, 0, yaw, -0.6));
+    this.airboats.push({ x, z, yaw, insts: ids, color: hull, taken: false });
+  }
+
+  /** B10-b: a parked airboat's LOCAL pose (centre at the water line) and world yaw; false when gone / taken. */
+  airboatPose(k: number, out: THREE.Vector3, evenTaken = false): number | null {
+    const b = this.airboats[k];
+    if (!b || (b.taken && !evenTaken) || !this.kit.cubes) return null;
+    this.kit.toWorld(b.x, 0.25, b.z, out);
+    return this.site.yaw + b.yaw;
+  }
+
+  /** B10-b: someone took the airboat (hide it at the jetty) / brought it back. */
+  takeAirboat(k: number, on: boolean): void {
+    const b = this.airboats[k];
+    if (!b) return;
+    b.taken = on;
+    const K = this.kit;
+    if (on) for (const i of b.insts) K.hide(i);
+    else
+      for (const i of b.insts) {
+        K.gone[i] = 0;
+        K.setWorld(i, K.restMatrix(i, _m));
+      }
   }
 
   private buildLamps(): void {
@@ -588,6 +614,8 @@ export class BayouVillage implements SiteStructure {
     this.tankGone = false;
     for (const wk of this.walks) this.restoreWalk(wk);
     this.kit.restoreAll();
+    // B10-b: an airboat someone is driving stays off its jetty
+    for (const b of this.airboats) if (b.taken) for (const i of b.insts) this.kit.hide(i);
   }
 
   /** The tank's LOCAL position (commands). */
