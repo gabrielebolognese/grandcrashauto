@@ -469,12 +469,14 @@ registerAgentCommand(
 
 registerAgentCommand(
   'eclipse',
-  () => {
+  (args, _raw, ctx) => {
+    // T7 hook (F16): eclipse solar|lunar [seconds] | stop → the F16 sky timeline (moon disc, corona, diamond ring)
+    if (args[0] && /^(solar|lunar|stop|off|end|\d)/.test(args[0]) && ctx.commands.has('skyeclipse')) return ctx.commands.exec(`skyeclipse ${args.join(' ')}`);
     if (!sys) return 'error: timeweather is off';
     sys.setMood('eclipse');
     return 'eclipse: the moon\'s shadow races over the land at 2 km/s (front reaches you in ~3 s), totality 90 s, diamond ring';
   },
-  'eclipse · the eclipse sweep now (= mood eclipse)',
+  'eclipse · the eclipse sweep now (= mood eclipse) · eclipse solar|lunar [seconds] | stop = the F16 sky eclipse (skyeclipse)',
   { feature: NAME },
 );
 

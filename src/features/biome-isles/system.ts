@@ -1100,10 +1100,11 @@ export class IslesSystem implements FeatureSystem {
   /** ABSOLUTE pad point of isle I toward N. */
   private padOf(I: IsleRec, N: IsleRec, out: THREE.Vector3): THREE.Vector3 {
     const th = localAngle(I.yaw, N.ax - I.ax, N.az - I.az);
-    const r = rimR(I, th) * 0.985;
+    // inside the rim lip (ρ 0.86): the deck starts on the plateau and spans the lip (no 3 m step at the edge)
+    const r = rimR(I, th) * 0.86;
     const lx = Math.cos(th) * r;
     const lz = Math.sin(th) * r;
-    const y = I.top + topH(I, lx, lz) + 0.1;
+    const y = I.top + topH(I, lx, lz) + 0.15;
     const cs = Math.cos(I.yaw);
     const sn = Math.sin(I.yaw);
     return out.set(I.ax + lx * cs + lz * sn, y, I.az - lx * sn + lz * cs);

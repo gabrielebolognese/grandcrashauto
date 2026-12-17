@@ -326,7 +326,7 @@ export function buildIsle(I: IsleRec, pads: number[], low: boolean): IsleBuild {
       prevB = b;
     }
   };
-  for (const th of pads) ribbon(th, 0, 0.995, 7, ROAD, 0.12);
+  for (const th of pads) ribbon(th, 0, 0.87, 7, ROAD, 0.12);
   for (const f of falls) ribbon(f.th, 0.3, 0.99, Math.max(3, f.width * 0.4), WATER, 0.18);
 
   // ── buildings ──

@@ -64,11 +64,15 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
-  'eclipse',
+  'skyeclipse',
   (w, _r, ctx) => {
     const S = show(ctx);
     if (!S) return NO;
-    const k = w[0] ?? 'solar';
+    let k = w[0] ?? 'solar';
+    if (/^\d/.test(k)) {
+      w = ['solar', ...w];
+      k = 'solar';
+    }
     if (k === 'stop' || k === 'off' || k === 'end') {
       S.stopEclipse();
       return '🌑 the eclipse ends';
@@ -81,8 +85,8 @@ registerAgentCommand(
       ? `🌑 a total solar eclipse over ${d} s: the moon slides over the sun, the light goes strange, a dark wall sweeps the sky, ${Math.round(Math.max(6, Math.min(30, (12 * d) / 90)))} s of totality (corona, diamond ring), streetlights on at noon`
       : `🌕 a lunar eclipse over ${d} s: the moon turns copper-red, the moonlight with it`;
   },
-  'eclipse solar|lunar [seconds 30..300] | stop — F16: solar = noon totality (the clock jumps to noon if the sun is low): the moon disc slides over the sun, the sky dims to a 360° sunset, the shadow sweeps the dome, corona + prominences, the diamond ring 1 s before / after; lunar = a copper blood moon (midnight)',
-  { feature: NAME },
+  'skyeclipse solar|lunar [seconds 30..300] | stop (also: eclipse solar|lunar [s] | eclipse stop) — F16: solar = noon totality (the clock jumps to noon if the sun is low): the moon disc slides over the sun, the sky dims to a 360° sunset, the shadow sweeps the dome, corona + prominences, the diamond ring 1 s before / after; lunar = a copper blood moon (midnight)',
+  { feature: NAME, aliases: ['totality'] },
 );
 
 function triCmd(key: 'rainbowMode' | 'raysMode', w: string[], ctx: GameContext, on: string, label: string): string {
@@ -182,8 +186,8 @@ registerGodItem({
   set: (v) => run(`shootingstars ${String(v)}`),
   command: 'shootingstars intense',
 });
-registerGodItem({ id: 'spectacle.eclipseSolar', tab: 'time', section: SECTION, label: 'Solar eclipse now', icon: '🌑', feature: NAME, kind: 'button', command: 'eclipse solar 90', onPress: () => run('eclipse solar 90') });
-registerGodItem({ id: 'spectacle.eclipseLunar', tab: 'time', section: SECTION, label: 'Lunar eclipse now', icon: '🌕', feature: NAME, kind: 'button', command: 'eclipse lunar 90', onPress: () => run('eclipse lunar 90') });
+registerGodItem({ id: 'spectacle.eclipseSolar', tab: 'time', section: SECTION, label: 'Solar eclipse now', icon: '🌑', feature: NAME, kind: 'button', command: 'eclipse solar 90', onPress: () => run('skyeclipse solar 90') });
+registerGodItem({ id: 'spectacle.eclipseLunar', tab: 'time', section: SECTION, label: 'Lunar eclipse now', icon: '🌕', feature: NAME, kind: 'button', command: 'eclipse lunar 90', onPress: () => run('skyeclipse lunar 90') });
 registerGodItem({
   id: 'spectacle.rainbow',
   tab: 'time',

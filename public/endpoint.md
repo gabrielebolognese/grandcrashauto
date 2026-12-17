@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 949 · 2026-12-17
+Endpoint version: 950 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4234,7 +4234,7 @@ What it is: **the sky becomes a show** (all of it sky / post work: no lights, no
 |---|---|
 | `aurora storm` · `aurora on` · `off` · `auto` | the curtains (night) |
 | `shootingstars intense` · `on` · `off` · `bolide` · `land` (also `meteors intense`, `meteors sky on\|off`; alias `starfall`) | a shooting-star shower · one bolide now · one that lands |
-| `eclipse solar 60` · `eclipse lunar 120` · `eclipse stop` | a 60 s total solar eclipse · a 2-minute blood moon |
+| `eclipse solar 60` · `eclipse lunar 120` · `eclipse stop` (= `skyeclipse …`, alias `totality`; bare `eclipse` is G10's ground shadow sweep) | a 60 s total solar eclipse · a 2-minute blood moon |
 | `rainbow force` · `auto` · `off` | a double rainbow now (day) |
 | `godrays on` · `auto` · `off` (alias `rays`) | light shafts from a low sun |
 | `comet on` · `off` | the great comet (night) |
@@ -12568,6 +12568,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v950 · 2026-12-17:** 'eclipse solar 60' now plays the F16 noon totality (bare 'eclipse' keeps the ground shadow sweep); floating-isle chain bridges now start on the plateau so cars drive straight onto them ('isles go car').
 
 - **v949 · 2026-12-17:** Railbreaker: a 24-wagon armoured freight whose gantry lays track wherever you steer (Become ▸ Machines ▸ Railbreaker, or `breaker here`). W/S gas, A/D steer, hold Space = CUT (run it off the end), Shift = OVERDRIVE; tight bends at speed concertina the wagons, tankers chain-explode, 20 s after you leave it a ghost freight runs your line.
 

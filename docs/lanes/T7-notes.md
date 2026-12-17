@@ -1131,6 +1131,49 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (alias tempest), dread, broadside, salvo fleet, squadron, bombard, battleline; place `dreadnought.battleline`
     (findSea from (0,0)); spawnables dreadnought.cruisers / dreadnought.battleline; god chaos/world items; Codex T7-N01.
 
+- **B15 FLOATING ISLES** (moved from T3; def `src/terrain/biomes/defs/b15-isles.ts`, live feature `src/features/biome-isles/`
+  = `isles`, slot postVehicle order 13, `ctx.features.isles` = IslesSystem). Pure layout `layout.ts` (imports only
+  terrain/gen/noise: the def's height runs it in the workers): isle candidates per 700 m cell (R 30–300, top 200–1,500,
+  kind 1 Chain Cathedral 12 chains / 2 inverted pyramid / 3 stone arch), `spireAt` (abyss needles, never under an isle).
+  - Def height: THE EDGE keys off the def's own weight `g.w` (sstep around `ISLE.edgeW` 0.8 ± 0.008 ≈ 200 m wide drop:
+    the biome blend itself is ~9 km wide), plateau = temperate × 0.25/0.7 capped, abyss −800 + spires. Seas/lakes/rivers 0.
+  - Live: validity = `sampleBiome` weight ≥ 0.86 at the centre + 4 rim points (memo). N nearest (4/6/8) within 2.6 km get
+    real meshes (`geo.ts buildIsle`: polar top grid + jagged underside + roots + roads/streams ribbons + cottages /
+    chapel / arch / lighthouse ≥ 1,380 m) built in ctx.tasks; colliders = ONE kinematic body per near isle (trimesh of
+    shell + buildings, chain capsules attached) within 1.6 km. Far isles = ONE instanced impostor mesh; trees / falls /
+    links / iron rods / planks = one InstancedMesh each (`Inst`, rebuilt when dirty, all `noOriginShift`, LOCAL
+    matrices rewritten on originShift). Cloud sea `cloudsea.ts` (disc at −150, +80 in fog, isle shadows).
+  - Chains: links within 380 m of the camera, rods beyond; hp 6,000 (explosion / weaponHit / `impact` on the capsule tag
+    `{isles:'chain'}` / planeImpact). ≥ half cut → `startDrift` (tilt toward the cut side, drift toward the neighbour,
+    sink, remaining chains snap one by one), `contacts` 7.5 Hz → `collide` (explosion event, dust, debrisBurst, slow-mo
+    0.3, grind sound, the hit isle comes loose: dominoes) → `sinkIsle` under the sea. Fates per isle key for the session.
+  - Bridges: symmetric rule `neighbours()` (among the 2 nearest of either end, gap 25–450 m, Δtop ≤ 80); pads at ρ 0.86
+    (inside the rim lip); kinematic body with cuboid planks; `breakBridge` → two kinematic halves swinging about the pads.
+  - Kill: car / foot below −200 m in the isles → reset after 2.6 s; a puff + cloud crater when anything plunges.
+  - Commands `isles status|go [car|air|jumbo|hero] [high|cathedral|pyramid|arch]|cut|bridge drop|restore` (NOT `isle`:
+    islands owns that alias), `edge go [car|air|hero]`; `isles go car` primes the isle (sync mesh + collider, pinned 20 s).
+- **F17 FLY THROUGH CLOUDS** (moved from T3; env module): `Clouds.ts` storm-cell slots FIRST in the instance buffer
+  (2 × 110 zero-scale puffs, cloud height > 1.5 km = `vCell`), `aCarve` per-instance carve (tunnels, 64 max, heal 60 s),
+  `uHoles[16]` blast holes (LOCAL, `shift()` on originShift), `uCloudFlash`, `probe()` (inside / near / h / cell; carve +
+  holes counted). `cloudFlight.ts` = wisps (1 instanced draw, 80/50/0), turbulence on `planes.currentTracked.body`,
+  tunnel on exit > 50 m/s, auto storm cells (stormEffective > 0.5), flashes, blast holes, `cloud` events.
+  `CloudDeck.ts` = the sea of clouds (1,050–1,300 m, mode auto ≥ 0.85 cover / on / off, wake 8 points, 8 holes, ring
+  hole + Wilson sphere for nukes). Env: `uDeckHide` fades the dome's deck above it; shaded whiteout; droplets 0.7.
+  `env.insideStormCell(p)` = E03's hook. Commands `clouds …` in `src/features/clouds/`.
+- **F16 SKY SPECTACLE** (moved from T3; env module `src/world/env/spectacle/`): SKY_UNIFORMS uAurora/uAuroraStorm/
+  uAuroraDetail, uEclipse/uEclipseDir/uCorona/uDiamond/uEclipseSweep, uMoonTint, uRays, uComet/uCometDir/uCometTail.
+  GLSL in shaders.ts (`ovAurora` rewritten = W07's weight OR F16's, `ovComet`, `ovRays`, sweep in skyExtras) + Sky.ts
+  (eclipse occlusion, corona, prominences, diamond bead, moon tint). Presets `eclipse` / `lunarEclipse` / `auroraStorm`
+  (pushed with handles). `Meteors.ts` (24 GPU-animated streaks, attributes written at spawn only), `Rainbow.ts`
+  (camera-centred sphere, premultiplied blend), god rays = BloomPost `setRays` pass (High) / sky fan (Medium).
+  Commands in `src/features/spectacle/`: aurora, shootingstars (+ `meteors intense|sky …` = T7 hook in T4's meteors
+  commands), skyeclipse (+ `eclipse solar|lunar|stop` = T7 hook in T2's timeweather `eclipse`), rainbow, godrays, comet.
+- **F18 BIOLUMINESCENT SEAS** (moved from T3; env `src/world/env/biolum.ts`): R8 field 256² / 1,024 m (Low 128² / 768)
+  recentred in 64 m steps, decay τ 4 s, stamps (wakes, waterEntry, planeImpact water, surface explosions → rings,
+  `waterDisturb` event), droplets + fish (1 draw each, GPU-animated), leviathan SDF in the ocean shader. Ocean FRAG
+  `bioEmission` added after envHaze. CONFIG.env.ocean.biolum default now 1 (auto: 35 % of 8 km cells in rings 1–3 +
+  Neon lakes). Commands `biolum …` in `src/features/biolum/`.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -1203,6 +1246,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- **B15/F16/F17/F18 (2026-12-17, never seen in a browser)**: tune by eye: Edge width (ISLE.edgeBand), isle colours, chain
+  link scale, falls alpha, cloud-sea amp; F17 wisp density / turbulence numbers; F16 aurora brightness, corona size,
+  rainbow intensity; F18 glow strength. Not built: B15 swifts, houses sliding off tilting isles, chain-link debris
+  bodies, R01 roads over the isle graph, W04 far impostors (own instanced tier instead); F18 terrain lake polygons /
+  O01 river strips (only the ocean grid's active body glows); F16 G10 ground sweep stays G10's own (not synced).
 - T7-N01 open (never seen in a browser): turret house / barrel scale vs the barbettes, the ring y values in
   WAR_LAYOUT (hand-computed from the sheer curves), flak tub heights, recoil feel (recoilDv 0.4), AI engagement
   geometry (shore look-ahead flips sides), far-city D01 damage when the city is not streamed (shell cam only shows it).
