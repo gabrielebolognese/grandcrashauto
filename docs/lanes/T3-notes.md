@@ -1000,3 +1000,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (`lookoutSiteSteps` / `campSiteSteps`, yield every few terrain probes; `lookoutSite` / `campSite` drain them) and
   `Lookouts.sitesSteps` / `Camps.sitesSteps` walk cells with `yield*` (warm cells don't yield). Gotcha: `probe()`
   answers in ONE shared object: read its fields before any `yield` (generators interleave). Check: `streaming places 12`.
+
+- ASK-T1-mxqy4s3a (FYI, no action): Z09 streaming hooks live in src/terrain and are called by T1's
+  src/core/Streaming.ts (ctx.streaming): WorkerPool.cancelWhere / typeBias / discarded in-flight results,
+  TileManager.rush (coarse first) + prefetch(), Terrain.prioritize / setBoost / prefetchAt / arrivalReady /
+  selectFrame, Colliders.requestArea(pri). KEEP them (and their signatures) in any terrain refactor.

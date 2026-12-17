@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 891 · 2026-12-17
+Endpoint version: 892 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11764,6 +11764,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v892 · 2026-12-17:** Internal notes only: documents the terrain streaming hooks used by fast teleports. Nothing new to try.
 
 - **v891 · 2026-12-17:** New god power: press 5 at a car, bus, crate or plane to grow it ×2 (wheel while holding 5 = mode: ×4, shrink, set ×16 / ×0.1, reset; hold = continuous; Shift+5 resets). Grown things keep their speed, shove neighbours and land like meteors. Phone: ☰ → World → Size ray, then 📏; command: size grow x8 bus nearest.
 
