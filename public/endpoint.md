@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1107 · 2026-12-17
+Endpoint version: 1108 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14398,6 +14398,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1108 · 2026-12-17:** Planned: Bulwark (the hero's ki dome that catches meteors and throws them back), Bassquake (a 15 000-person festival whose drop is a shockwave), Clash (two armies charge, and then charge you).
 
 - **v1107 · 2026-12-17:** B11: both ends of every Speed Strip are now linked to the road network, and GPS routes run straight down the 28 km strip. Try: map → route to Speed Strip, or speedstrip go.
 
