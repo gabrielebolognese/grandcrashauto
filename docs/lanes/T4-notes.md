@@ -27,6 +27,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     per step; camera = `cameraRig.setOverride`; DOM veil / frost / flash overlay (class keep, z 40); car `invincible`
     during it, `wreckCommand('fix')` after. Fall lands 250 m downwind of the lift point (streamed ground). carReset aborts.
   - sound.ts synthesised (bed, hiss, rattle, wind loops; ticks / thud / boom / creak buffers). Sky preset `supercell`.
+  - Extra touch: rooster tails of ice behind the car on the hail carpet (Hail.tyreSpray). E08 Apocalypse act 1 forms a
+    severe / monster supercell 5–8 km out heading over the centre (`stop()` rains it out).
   - Registered: command `supercell` (alias stormcell), spawnables `supercell.strong|severe|monster` (group Storms), god
     items (Chaos → Supercell), chaos `supercell` (Mayhem+, 4–8 km, hunts at Apocalypse when near), Codex T4-N01,
     action `supercell.skip` (pad INTERACT, gated) + context button SKIP (touch).

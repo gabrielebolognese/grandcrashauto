@@ -591,8 +591,8 @@ export class CloudRenderer {
   }
 
   private segments(): number {
-    const q = this.ctx.quality;
-    this.seg = q.isMobile || q.level === 'low' ? 32 : 48;
+    const q = this.ctx.quality as typeof this.ctx.quality | undefined;
+    this.seg = q && (q.isMobile || q.level === 'low') ? 32 : 48;
     return this.seg;
   }
 

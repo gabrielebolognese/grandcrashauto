@@ -86,6 +86,7 @@ export class Hail {
   private ray: RAPIER_T.Ray | null = null;
   private rayAcc = 0;
   private carAcc = 0;
+  private sprayAcc = 0;
   private glassT = 0;
   private alarmT = 0;
   private splashT = 0;
@@ -315,6 +316,7 @@ export class Hail {
     if (Number.isFinite(this.cAx)) {
       const me = playerPose(this.ctx);
       this.carpetUpdate(dt, me.position.x, me.position.z);
+      this.tyreSpray(dt, me.position, me.velocity);
     }
     if (this.boulders.length) this.bouldersDraw(dt);
   }
@@ -330,6 +332,7 @@ export class Hail {
     const core = this.sc.coreAt(p.x, p.z);
     const stage = this.sc.stageAt(p.x, p.z);
     this.carpetUpdate(dt, p.x, p.z);
+    this.tyreSpray(dt, p, me.velocity);
     if (core > 0.05 && stage >= 0 && ctx.game.state === 'driving' && !this.sc.ride.busy) {
       try {
         this.impacts(dt, p, me.velocity, core, stage);
@@ -518,6 +521,42 @@ export class Hail {
         this.sc.sound.hit(si, 0, _p);
       }
       if (kit) this.chips(kit, x, y, z, 0.95, 0.98, 1, 1 + si);
+    }
+  }
+
+  /** Driving through the hail carpet: rooster tails of ice behind the car. */
+  private tyreSpray(dt: number, p: THREE.Vector3, vel: THREE.Vector3): void {
+    if (this.cMax < 0.3 || this.ctx.game.mode !== 'car') return;
+    const sp2 = vel.x * vel.x + vel.z * vel.z;
+    if (sp2 < 25) return;
+    const a = this.alphaAt(p.x, p.z);
+    if (a < 0.35) return;
+    const kit = fxKit(this.ctx);
+    if (!kit) return;
+    const speed = Math.sqrt(sp2);
+    this.sprayAcc = Math.min(30, this.sprayAcc + speed * 1.6 * a * kit.q * dt);
+    const ux = vel.x / speed, uz = vel.z / speed;
+    const gy = groundAt(this.ctx, p.x, p.z);
+    while (this.sprayAcc >= 1) {
+      this.sprayAcc -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const s = kit.s.reset();
+      s.x = p.x - ux * 2.2 - uz * side * 0.8;
+      s.y = gy + 0.25;
+      s.z = p.z - uz * 2.2 + ux * side * 0.8;
+      s.vx = -ux * speed * rnd(0.15, 0.35) - uz * side * rnd(0.5, 2);
+      s.vy = rnd(2, 5) + speed * 0.08;
+      s.vz = -uz * speed * rnd(0.15, 0.35) + ux * side * rnd(0.5, 2);
+      s.ay = -9.8;
+      s.drag = 0.2;
+      s.life = rnd(0.5, 0.9);
+      s.size0 = rnd(0.12, 0.25);
+      s.size1 = rnd(0.5, 0.9);
+      s.cell = CELL.WISP;
+      s.ramp = RAMP.VAPOR;
+      s.tint(0.93, 0.97, 1, 0.85);
+      s.floor = gy;
+      kit.main.emit(s, kit.time);
     }
   }
 

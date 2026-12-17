@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1075 · 2026-12-17
+Endpoint version: 1076 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14084,6 +14084,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1076 · 2026-12-17:** Driving through the supercell's white hail carpet throws rooster tails of ice behind your car, and the Apocalypse now sends a supercell over the city in act 1. Try: supercell monster here hunt, then drive through the white ground under the core.
 
 - **v1075 · 2026-12-17:** B11: due east in ring 2 the salt flats are now a perfect mirror: the whole sky (sun glitter, clouds deck, moon, stars, Milky Way) reflects in a film of water on dead-flat white salt, pastel evaporation ponds near the edges. Try: biome go saltflats (at 23:30 for the sphere of stars).
 

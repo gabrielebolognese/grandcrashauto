@@ -182,6 +182,7 @@ export class ApocalypseSystem implements FeatureSystem {
     } catch {
       /* gone */
     }
+    ctx.features.supercell?.end(); // T4-N01: it rains out
     if (!quiet) {
       this.sound('raid auto');
       this.titles.hideAll();
@@ -540,6 +541,16 @@ export class ApocalypseSystem implements FeatureSystem {
       ss.rate = Math.min(5, this.rateBefore * AC.lightning.rate);
       return '';
     }, { keep: true });
+    // T4-N01: a supercell forms upwind and drifts over the city (hail, downbursts, its own tornado)
+    add(A[1] + 1, 'tremors: a supercell forms upwind', '', () => {
+      const S = ctx.features.supercell;
+      if (!S) return 'error: T4-N01 supercell not loaded';
+      const c = this.centre(_q);
+      const p = this.ring(5000, 8000, _p);
+      const yaw = Math.atan2(c.x - p.x, c.z - p.z);
+      S.spawn({ intensity: lvl >= 3 ? 'monster' : 'severe', at: c.clone(), yaw, back: Math.sqrt((c.x - p.x) ** 2 + (c.z - p.z) ** 2), mode: 'target', source: 'apocalypse' });
+      return '';
+    });
     // lightning walks across the city: a line through the centre, strike by strike
     const nL = Math.max(6, Math.round(AC.lightning.strikes * m));
     const walkB = Math.random() * 360;
