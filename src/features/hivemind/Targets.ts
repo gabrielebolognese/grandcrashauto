@@ -23,7 +23,9 @@ export class HiveTarget {
   bodyH = -1;
   /** Sky plane id (-1 none) + its aim parts (root-space points, engines first). */
   skyId = -1;
-  readonly parts: { name: string; p: THREE.Vector3 }[] = [];
+  /** Aim points: `p` in the part object's own frame (`obj`, which rides its wreck piece once the plane breaks up:
+   * the swarm follows the falling pieces), or root space when obj is null. */
+  readonly parts: { name: string; p: THREE.Vector3; obj: THREE.Object3D | null }[] = [];
   /** How many of `parts` (the first ones) are engines. */
   engines = 0;
   root: THREE.Object3D | null = null;

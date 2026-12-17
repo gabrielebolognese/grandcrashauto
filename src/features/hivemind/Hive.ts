@@ -388,13 +388,25 @@ export class Hive implements FeatureSystem, SwarmWorld {
     t.pos.copy(p.pos);
     t.vel.copy(p.vel);
     t.radius = Math.max(8, p.visual.dims.span * 0.5);
-    for (const e of p.visual.engines) t.parts.push({ name: e.part, p: e.thrustPoint.clone() });
+    const root = p.visual.root;
+    root.updateMatrixWorld(true);
+    // root-space point → the part object's frame (that object rides its wreck piece after a break)
+    const local = (name: string, rp: THREE.Vector3) => {
+      const part = p.visual.parts.find((q) => q.name === name);
+      const obj = part?.object ?? null;
+      const v = rp.clone();
+      if (!obj || obj === root) return { name, p: v, obj: null };
+      v.applyMatrix4(root.matrixWorld);
+      obj.worldToLocal(v);
+      return { name, p: v, obj };
+    };
+    for (const e of p.visual.engines) t.parts.push(local(e.part, e.thrustPoint));
     t.engines = t.parts.length;
     for (const part of p.visual.parts) {
       if (part.name.startsWith('engine')) continue;
-      if (part.kind === 'wing' || part.name.toLowerCase().includes('wing') || part.name.startsWith('fuselage')) t.parts.push({ name: part.name, p: part.boxCenter.clone() });
+      if (part.kind === 'wing' || part.name.toLowerCase().includes('wing') || part.name.startsWith('fuselage')) t.parts.push(local(part.name, part.boxCenter));
     }
-    if (!t.parts.length) t.parts.push({ name: 'fuselageCenter', p: new THREE.Vector3() });
+    if (!t.parts.length) t.parts.push({ name: 'fuselageCenter', p: new THREE.Vector3(), obj: null });
     return t;
   }
 
@@ -1070,7 +1082,9 @@ export class Hive implements FeatureSystem, SwarmWorld {
 
   partPoint(t: HiveTarget, part: number, out: THREE.Vector3): THREE.Vector3 {
     const p = t.parts[part];
-    if (!p || !t.root) return out.copy(t.pos);
+    if (!p) return out.copy(t.pos);
+    if (p.obj) return out.copy(p.p).applyMatrix4(p.obj.matrixWorld);
+    if (!t.root) return out.copy(t.pos);
     return out.copy(p.p).applyMatrix4(t.root.matrixWorld);
   }
 
@@ -1174,6 +1188,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
         // X01 targets in a thin cone along the ray (sky planes, cars, people…)
         let took = false;
         for (const t of this.xTargets) {
+          if (this.paint.count >= 12) break;
           if (t.key === 'player' || this.paint.has(t.key)) continue;
           t.refresh?.();
           _v.subVectors(t.pos, w.aimOrigin);
@@ -1185,7 +1200,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
             if (this.addWeaponTarget(t)) took = true;
           }
         }
-        if (!took && hit) {
+        if (!took && hit && this.paint.count < 12) {
           const before = this.paint.count;
           this.addHit(hit, false);
           if (this.paint.count > before) took = true;
