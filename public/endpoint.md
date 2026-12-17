@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 854 · 2026-12-17
+Endpoint version: 855 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11402,6 +11402,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v855 · 2026-12-17:** Atlas form: lane notes (no gameplay change).
 
 - **v854 · 2026-12-17:** Shrapnel cam polish: 0 now rides without clashing with the Hive's recall (the Hive keeps 0 while armed), F08 ghost streaks smear the world during hops and the bolted-on GoPro view (Shift+0), and the ride tag shows what the piece will hit. Try: spawn tnt x8 ahead 40; explode; shrapnel ride best.
 

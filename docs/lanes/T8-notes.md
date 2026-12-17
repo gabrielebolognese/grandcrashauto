@@ -1083,6 +1083,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (r5 DOWN hides for GALE), `cameraBusy`, `camCycleFirst`; HeroHud `cardOverride`; H04 Radial `addRadialPetal`;
     H02 `widthK`; Kaiju `grip / grappled / stagger(sec) (dazeT) / stunned / carry(M) / relocate / groundY`; KaijuApi
     `creature / spawnAt`; FarPlumes `push`; hero agent QUEUED + 'atlas'.
+  - Keys: X01's hive-mind weapon registers Digit5 / Numpad5 in EVERY mode (gated by `when` = armed, but the clash check
+    ignores `when`) → `heroAtlas.toggle` is registered on **H**, and Digit5 / Numpad5 are read raw in uiUpdate unless the
+    hive weapon ('hive') is in hand. One smoke run (2026-12-17): boots, 0 page errors, no Atlas registry errors.
 
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
