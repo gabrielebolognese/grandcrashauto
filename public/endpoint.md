@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 767 · 2026-12-17
+Endpoint version: 768 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9836,6 +9836,47 @@ tower` then X): the mast buckles and the jib comes down.
 Filmable scene: `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5` — the ball
 pumps into a huge swing, smashes into the facade, then flies free in slow motion and rolls down the street.
 
+### Y07 · Space jump
+
+**Teleport 30 km straight up.** The sky turns black overhead, the stars are out even at noon, a **thin blue line of
+atmosphere** glows along a **curved horizon**, and the whole world lies below you: seas and lakes, the start city,
+the biomes in their colours, mountains with their shading, fading into a bright haze toward the limb (the "orbital
+ground": one curved mesh 131 km wide plus a skirt to the horizon, coloured by the same generator as the Map; a coarse
+picture appears ~1 s after you arrive, the sharp one 10–30 s later). Then fall. On foot you **skydive** (thin air
+above 15 km: you accelerate to ~370 m/s, then the air thickens, a **sonic boom** cracks as you drop back through
+Mach 1 below 15 km, and you can open the wingsuit / chute as usual). In a fighter you start **nose 60° down at
+200 m/s with the afterburner lit** and accelerate in the thin air up to **Mach 3 (1,000 m/s)** above 10 km, then the
+thickening air slows you (≤ 25 m/s²) back to the jet's top speed. Above ~12 km anything faster than ~250 m/s
+**glows with re-entry plasma** (a white-hot sheath and streaks running back along the wake). A planet-reveal camera
+swing opens every jump (any camera key / drag ends it).
+
+**Orbital strike:** a jet, a car, a hero or a skydiver that **hits the ground faster than 400 m/s** becomes a kinetic
+impact: white flash, a fireball scaled to the impact energy (radius 30–180 m, a jet at Mach 2+ makes ~110 m), a
+ground shock ring, a crater with fires, a dust plume climbing 2 km, a slow-motion beat, and the camera thrown back to
+a wide shot. Then the normal crash / respawn flow.
+
+Below 8 km the normal world takes over again (the orbital ground fades out 8 → 6 km); it is freed a minute after
+you came down. Nothing is gated: any plane climbing above 6 km sees the curved far world too.
+
+Commands:
+- `space` / `space jump [over <place | X Z>]` → 30 km above you (or the place): on foot you skydive, a plane / the
+  hero keeps flying, anything else (a car, a truck, a ship…) becomes a skydiver. Takes the usual 1–3 s warp.
+- `space jet <viper|hammerhead|wraith> [over <place>]` → a fighter 30 km up (18 km short of the place, pointing at
+  it), nose 60° down at 200 m/s, afterburner on: the dive ends near the place.
+- `… then <command>` → runs a command on arrival: `space jet wraith over arch then target arch` (the autopilot homes
+  the dive on the place).
+- `warp on|off` (or `space warp on|off`) → time ×4 while you fall above 3 km; released at 3 km, on any crash, on a
+  reset. Pressing Enter (PC), L3 on foot / D-pad ↑ in a jet (pad) or the ⏩ WARP button (phone) toggles it.
+- `space status` → `{altitude, agl, speed, mach, session, warp, heat, orbital, bakeMs, strikes, lastStrike}` (also in
+  `gca.json().features.spacejump`; `altitude` is metres above sea level, ≥ 29,000 right after `space`).
+- God menu: Teleport tab → arrival chip **🚀 Space** + any place; World → Space (jump, jet dive, orbital strike on the
+  nearest wonder, time warp).
+
+Filmable scene: **"Orbital strike"** — `space jet wraith over arch then target arch; wait 3; warp on; wait 40;
+warp off` (the dive glows white over the clouds, a sonic boom, the arch takes a 100 m fireball; the camera cuts wide
+by itself). Or **"Fall from space"**: `space jump over city.downtown; wait 6; warp on; wait 25; chute` (curved horizon,
+stars at noon, then the city growing beneath you).
+
 ### Y08 · Helicopter magnet (magnet)
 
 A heavy electromagnet (Ø 2.4 m, 1.2 t steel disc with a yellow hazard rim) hanging on a 6–40 m winch cable under
@@ -10168,6 +10209,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v768 · 2026-12-17:** Teleport 30 km straight up and see a curved planet under a black sky with a thin blue line on the horizon, then skydive or dive a jet at Mach 3 glowing with re-entry plasma; hit the ground faster than 400 m/s for an orbital strike. Try Tab → Teleport → 🚀 Space chip on any place, Tab → World → Space, or 'space jet wraith over wonder then target wonder'; Enter / ⏩ WARP fast-forwards the fall.
 
 - **v767 · 2026-12-17:** The HUD now gets out of the way: drive fast or fly without touching anything and the extras melt away (tap / any key brings them back); director cuts, replays, nukes and big slow-mo moments slide in black letterbox bars over a clean frame, and a huge blast nearby cracks the screen glass. Try it: god menu → World → Screen → HUD (Full / Minimal / Clean), or commands hud clean, cinematic on, hud shock.
 

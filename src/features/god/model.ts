@@ -109,6 +109,7 @@ export const OPTIONS: Partial<Record<TabId, OptionSet[]>> = {
       chips: [
         { value: 'auto', label: 'Auto' }, { value: 'ground', label: 'Ground' }, { value: '500', label: '500 m' }, { value: '3000', label: '3 km' },
         { value: '10000', label: '10 km' }, { value: 'meteor', label: '☄ Meteor' },
+        { value: 'space', label: '🚀 Space' }, // T5 hook (Y07): 30 km straight up (the `space` command)
       ],
     },
     // G02: arrive as what you are now, or step out on foot there

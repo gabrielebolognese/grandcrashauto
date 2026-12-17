@@ -783,6 +783,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     rockfall owns it), `watch boulder` = one flag-guarded exec wrap (`__y03`), target provider `boulder` (moving, track),
     state, Codex Y03, phone r6 ▶ RELEASE (visible 20 s). Endpoint `public/endpoint/features/Y03.md`.
 
+- **Y07 Space jump** (`src/features/spacejump/`, feature `spacejump`, slot postCamera order 60, `ctx.features.spacejump`):
+  - `SpaceJump.ts`: session = player above 8 km (any means) until < 3 km. Visual controller in **uiUpdate by CAMERA
+    height** (after env / terrain / the rig wrote theirs): orbital fade 6→8 km, flat far layers hidden > 8.2 km
+    (scene objects `terrain.ring`, `terrain.giants`, env's private `ocean.mesh/farMesh`: they are flat and would
+    float over the curve), curvature 8→14 km, sky tint 10→20 km (SKY_UNIFORMS lerps + stars / milky), fog off 8→12 km
+    (scene.fog + GLOBAL uFogNear/Far/Density), clip near alt/4000 (≤ 4), far 400 km. Sky/fog tint only on frames env
+    updated (`simFrame`): no drift while paused. NO hooks in CameraRig / Environment (done from outside).
+  - Player side: warp = `holdTimeScale('spacejump', 4)` (Enter rising edge via `input.isKeyDown`, core skip still fires;
+    pad `spacejump.warp` HORN in foot / `spacejump.warpJet` SPECIAL3 in plane, `when` warpable; phone r6 ⏩ WARP;
+    🚀 chip = km + Mach). Jet thin-air model in **postStep** (engages in a dive or while faster than vTop: own speed
+    integration with ρ(h), cap 1000 m/s above 10 km, ≤ 25 m/s² decel below; scales linvel). Skydiver Mach-1 crossing
+    below 15 km → `aerofx.boom`. Plasma (`Plasma.ts`, 2 additive draws). Orbital strike: `planeImpact` / skydive splat /
+    generic sudden stop near the ground > 400 m/s (mostly downward) → env flash + `fx.blast` (huge / nuke ≥ 140 m) +
+    D04 crater + F10 dust (+ smoke) plume 2 km + slow-mo + wide-shot CameraOverride. r = clamp(0.06·E^⅓, 30, 180)
+    (DECISION: spec's 0.012 gives 30 m for everything). Start = G02 `teleportTo` (alt 30000, foot / keep / `as plane.X`
+    speed 200) → on arrival `pitchDown` (body rotation, afterburner) + a 4 s reveal shot + `then` command.
+  - `OrbitalGround.ts` + `orbitWorker.ts` (own worker, imports U02 `genTerrainTile` + `sampleTerrain`): mesh 257²
+    (129² low/phone) over 131,072 m at ~512 m + 12 skirt rings to 340 km; coarse 512² tile (level 8) first, then 4×4
+    level-6 tiles (2048²) or 2×2 level-7 (1024² low) uploaded ONCE when complete. Bake centre snapped 2048 m, re-bake
+    22 km away (not while teleport busy: the camera is still home), released 60 s below 5 km. ShaderMaterial (curvature
+    drop d²·k/2R, drop 40 + 0.006·alt under the real terrain, exponential-atmosphere haze, edge fade), transparent
+    renderOrder −5, noOriginShift, placed from its ABSOLUTE centre each frame. `Limb.ts` additive ribbon at the tangent
+    circle (dist √(alt/c), y = −alt). `air.ts` `airDensity(h)` / `airRatio(h)`.
+  - Commands `space [jump|jet <type>] [over <place|X Z>] [then <cmd>]`, `space status`, `warp on|off`; state
+    `features.spacejump`; god World → Space; T5 hooks in T2's `god/model.ts` (🚀 Space chip) + `god/tabs/teleport.ts`
+    (goCommand / Pick on map → `space over …`); Codex Y07; endpoint `public/endpoint/features/Y07.md`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -897,6 +924,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- Y07 left (untested in a browser: user rule): tune haze β / limb thickness / orbital lighting by eye; C07's thin air
+  is a 0.02 floor above 15 km (terminal ≈ 370 m/s, spec says ≈ 540): T8 could use `spacejump/air.ts airRatio`; the
+  env cloud layer, precip and distant scenery stay flat up there; the orbital texture has no night lights; the pad
+  warp steals gear (D-pad ↑) only while warpable; the jet's spawn pose relies on P01 keeping a body rotation set right
+  after spawnAir.
 - Y03 left (untested in a browser: user rule): tune heave push / dust sizes / shake by eye; riding on top relies on
   the kinematic contact only (no carry of the walker / hero, no log-roller counter-spin); no U02 map polyline API, so
   the dashed preview is world-only (+ a 🪨 live mark); `cars` in `boulder status` counts traffic blast hits (repeats);
