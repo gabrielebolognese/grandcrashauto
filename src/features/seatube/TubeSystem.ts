@@ -537,7 +537,7 @@ export class TubeSystem implements FeatureSystem {
           if (Math.max(Math.abs(i - ic), Math.abs(j - jc)) !== ring) continue;
           const key = ij(i, j);
           const node = getNode(key);
-          if ((++n & 3) === 0) yield;
+          if ((++n & 1) === 0) yield; // (a cold junction + its 4 chords cost a few ms: two per slice)
           if (!node) continue;
           for (const e of presentIncident(key)) {
             if (!e.tube) continue;

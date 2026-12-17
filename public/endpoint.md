@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1178 · 2026-12-17
+Endpoint version: 1179 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15421,6 +15421,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1179 · 2026-12-17:** tube go now searches for the nearest Sea Tube in smaller background slices (no hitch while it looks). Try: tube go gallery from anywhere.
 
 - **v1178 · 2026-12-17:** An Atlas helicopter now flies the crew change between the coast and the Wildcat helideck about every 4 minutes (and scrambles off the deck at the first blowout). Try: wildcat nearest; wildcat shuttle.
 
