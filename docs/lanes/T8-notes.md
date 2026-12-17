@@ -1119,10 +1119,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio: `src/audio/cine/ExodusSounds.ts` = `IAudio.cineExodus` (horn / far horn / alarm / chirp queue d/343,
     panic bed via CrowdBed.panic callback), SirenSounds `exodusRaid(points|null)` (towers on our poles, nearest free
     pole) + `alert()` (alert tone).
-  - DEVIATIONS: walkers are our own GPU people (no uFlow in C04's material, no C01 pool handles: roof people / jam
-    people are walkers too); no F14 "single string note"; no papers blowing; wrecks demote into the jam instead of the
-    Z05 graveyard; threat live positions aren't re-sampled (only via `exodus threat` / new events); R04 traffic is
-    paused globally (no closeRoad seam). Nothing seen on screen (build rule): tune live in ?debug `exodus.*`.
+  - DEVIATIONS: walkers are our own GPU people (no uFlow in C04's material); wrecks demote into the jam instead of
+    the Z05 graveyard; R04 traffic is paused globally (no closeRoad seam). Nothing seen on screen (build rule): tune
+    live in ?debug `exodus.*`.
+  - **N06-b polish** (2026-12-17): `Proxies.ts` = K nearest walkers (24 / phone 8 / low 12, ≤ `proxyDist` 55 m,
+    scan 4 Hz, hysteresis ×1.15) bound to C01 pool handles (lazy, look per walker seed via setLook); the GPU walker
+    hides through **iC.w = 1** (`Walkers.setProxy`, spawn resets it; program key 'exodus-walkers-v2'); slot reuse is
+    caught by comparing the walker seed (B.w). `Papers.ts` = ONE InstancedMesh (140 / 48 sheets, 4 tris, Lambert
+    DoubleSide + instanceColor) in a 48 m ring round the camera, active once phase 'exodus' + 8 s (and 25 s into
+    'clear') with the camera < 160 m above ground inside the zone; env.wind (min 3.5 m/s) + gusts, rest/skitter/
+    lift/flutter, player wake, `papers.blast` from onHit. Live threats: `Threat.track` 'kaiju' (features.kaiju.aim) /
+    'ufo' (the live `ufo` event position) / 'tornado' (positionOf(id), else nearest from status()); events `kaiju`
+    rise, `ufo` arrive, `tornado` spawn now auto-evacuate too (chaosEvent ids also set track); `trackThreat` every
+    `EX.trackS` (2 s) → field rebuild past rebuildMove; steer adds a bolt-away push within r·0.45 + rebuildMove.
+    F14: `MusicEngine.holdNote(owner, on)` (holds Set → `syncHush`: main gain → 0, grid silent,
+    `MusicSynth.holdString` = 2 saws + sub sine straight into the music bus + echo, swell 10 s); slam() clears every
+    hold; resumeFromCut / the post-slam ramp respect the hush. Exodus holds from runLastStand until eta 0 (+20 frames)
+    / lastStandUntil / clear / reset. Command `music hold on|off`, state `music.hush`.
 
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.

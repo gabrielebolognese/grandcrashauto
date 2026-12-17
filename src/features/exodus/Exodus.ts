@@ -8,6 +8,8 @@ import type { RoadEdge, RoadGraph } from '../../world/types';
 import { kindOf } from '../traffic/kinds';
 import { EX } from './config';
 import { FlowField } from './FlowField';
+import { Papers } from './Papers';
+import { Proxies } from './Proxies';
 import { Jam, JF } from './Jam';
 import { Sirens } from './Sirens';
 import { WK, WM, Walkers, type WalkerSteer } from './Walkers';
@@ -39,7 +41,15 @@ export interface ExodusThreatInput {
   /** Seconds to impact (game time); unknown = undefined. */
   eta?: number;
   kind?: string;
+  /** T8-N06-b: follow a live threat (its position is re-sampled every EX.trackS s): the kaiju, the UFO, a tornado. */
+  track?: ThreatTrack;
+  /** Tornado id (-1 / undefined = the nearest live one). */
+  trackId?: number;
+  /** A live LOCAL position object to read (the UFO's disc centre). */
+  live?: THREE.Vector3;
 }
+
+export type ThreatTrack = 'kaiju' | 'ufo' | 'tornado';
 
 interface Threat {
   x: number;
@@ -49,6 +59,12 @@ interface Threat {
   kind: string;
   fieldX: number;
   fieldZ: number;
+  /** Live tracking ('' = a fixed point). */
+  track: ThreatTrack | '';
+  trackId: number;
+  live: THREE.Vector3 | null;
+  /** Last live sample (game s of the evacuation clock). */
+  sampledAt: number;
 }
 
 interface Exit {
@@ -96,11 +112,13 @@ const THREAT_R: Record<string, number> = {
   meteor: 700, shower: 1200, nuke: 3000, eruption: 3000, volcanobirth: 2500, islandparoxysm: 2500, tornado: 900, ufo: 1500,
   kaiju: 1500, quake: 2000, tsunami: 2500, moonfall: 5000, apocalypse: 3000, skyfall: 1000, sinkhole: 600, colossus: 900,
 };
+const TRACKABLE: Record<string, ThreatTrack> = { kaiju: 'kaiju', ufo: 'ufo', tornado: 'tornado' };
 const LOOSE_EVENTS: [string, string][] = [
   ['eruption.start', 'eruption'], ['tsunami.start', 'tsunami'], ['meteor.shower', 'shower'], ['moonfall.start', 'moonfall'],
   ['ufo.arrive', 'ufo'], ['kaiju.rise', 'kaiju'], ['apocalypse.start', 'apocalypse'], ['tornado.spawn', 'tornado'],
 ];
 
+const NAME_HOLD = 'exodus';
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _t = new THREE.Vector3();
@@ -114,6 +132,11 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
   readonly name = 'exodus';
   root!: THREE.Group;
   walkers: Walkers | null = null;
+  /** T8-N06-b: C01 pool people for the walkers nearest the camera. */
+  proxies: Proxies | null = null;
+  /** T8-N06-b: papers blowing through the emptied streets. */
+  papers: Papers | null = null;
+  private camAgl = 0;
   jam: Jam | null = null;
   sirens: Sirens | null = null;
   phase: ExodusPhase = 'idle';
@@ -164,6 +187,8 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     const mobile = ctx.quality.isMobile;
     const cap = mobile ? EX.walkersPhone : ctx.quality.level === 'low' ? Math.round(EX.walkers / 2) : EX.walkers;
     this.walkers = new Walkers(ctx, cap, this.root);
+    this.proxies = new Proxies(ctx, this.walkers, this.root);
+    this.papers = new Papers(ctx, this.root);
     const jc = mobile ? EX.jamCarsPhone : EX.jamCars;
     this.jam = new Jam(ctx, Math.round(jc * 1.6) + 96, this.root);
     this.jam.hooks = {
@@ -198,12 +223,25 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     }));
     this.off.push(ev.on('chaosEvent', (e) => {
       const r = THREAT_R[e.id];
-      if (r) this.onThreat({ x: e.position.x, z: e.position.z, radius: r, kind: e.id }, true);
+      if (r) this.onThreat({ x: e.position.x, z: e.position.z, radius: r, kind: e.id, track: TRACKABLE[e.id] }, true);
     }));
     this.off.push(ev.on('meteorIncoming', (e) => {
       if (e.size === 'small') return;
       const r = e.size === 'big' ? 500 : e.size === 'giant' ? 1500 : 4000;
       this.onThreat({ x: e.position.x, z: e.position.z, radius: r, eta: e.eta, kind: 'meteor' }, true);
+    }));
+    // live threats from their own features (Spawn menu / commands, not only the chaos director): followed live
+    this.off.push(ev.on('kaiju', (e) => {
+      if (e.state === 'rise') this.onThreat({ x: e.position.x, z: e.position.z, radius: THREAT_R.kaiju, kind: 'kaiju', track: 'kaiju' }, true);
+      else if (e.state === 'down' || e.state === 'off' || e.state === 'fall') this.untrack('kaiju');
+    }));
+    this.off.push(ev.on('ufo', (e) => {
+      if (e.state === 'arrive') this.onThreat({ x: e.position.x, z: e.position.z, radius: THREAT_R.ufo, kind: 'ufo', track: 'ufo', live: e.position }, true);
+      else if (e.state === 'wreck' || e.state === 'off') this.untrack('ufo');
+    }));
+    this.off.push(ev.on('tornado', (e) => {
+      if (e.state === 'spawn') this.onThreat({ x: e.position.x, z: e.position.z, radius: THREAT_R.tornado, kind: 'tornado', track: 'tornado', trackId: e.id }, true);
+      else if (e.state === 'end') this.untrack('tornado', e.id);
     }));
     const anyEv = ev as unknown as { on(name: string, fn: (e: unknown) => void): () => void };
     for (const [name, kind] of LOOSE_EVENTS) {
@@ -668,7 +706,12 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     const r = Math.max(150, t.radius ?? 1500);
     const eta = t.eta !== undefined && Number.isFinite(t.eta) ? t.eta : -1;
     const prev = this.threat;
-    this.threat = { x, z, r, eta, kind: t.kind ?? 'threat', fieldX: prev?.fieldX ?? Infinity, fieldZ: prev?.fieldZ ?? Infinity };
+    // the same live threat again (chaos event + its own event): keep what we know about it
+    const same = prev && t.track && prev.track === t.track;
+    const track: ThreatTrack | '' = t.track ?? (same ? prev.track : '');
+    const trackId = t.trackId ?? (same ? prev.trackId : -1);
+    const live = t.live ?? (same ? prev.live : null);
+    this.threat = { x, z, r, eta, kind: t.kind ?? 'threat', fieldX: prev?.fieldX ?? Infinity, fieldZ: prev?.fieldZ ?? Infinity, track, trackId, live, sampledAt: this.t };
     if (eta > EX.lastStandEta) this.lastStandDone = false;
     if (this.phase === 'idle' || this.phase === 'clear') {
       if (auto && (!EX.autoEvacuate || this.autoCooldown > 0)) return 'exodus: threat noted (auto-evacuate is off)';
@@ -681,7 +724,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
       this.autoCooldown = 20;
       const rep = this.evacuate(z0);
       // the evacuation restarted: keep the threat (evacuate resets it)
-      this.threat = { x, z, r, eta, kind: t.kind ?? 'threat', fieldX: x, fieldZ: z };
+      this.threat = { x, z, r, eta, kind: t.kind ?? 'threat', fieldX: x, fieldZ: z, track, trackId, live, sampledAt: this.t };
       this.buildField();
       if (eta > 0) {
         // the countdown compresses: alert and pour-out fit before the impact
@@ -693,7 +736,69 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     // running: bend the field when the threat moved far enough
     const th = this.threat;
     if ((th.x - th.fieldX) ** 2 + (th.z - th.fieldZ) ** 2 > EX.rebuildMove * EX.rebuildMove) this.buildField();
-    return `exodus: threat ${th.kind} at r ${Math.round(r)} m${eta > 0 ? `, impact in ${eta.toFixed(0)} s` : ''}`;
+    return `exodus: threat ${th.kind} at r ${Math.round(r)} m${eta > 0 ? `, impact in ${eta.toFixed(0)} s` : ''}${th.track ? ' (tracked live)' : ''}`;
+  }
+
+  /** The live threat's current LOCAL position into `out` (false = it's gone: tracking stops). */
+  private sampleThreat(th: Threat, out: THREE.Vector3): boolean {
+    const f = this.ctx.features;
+    try {
+      if (th.track === 'kaiju') {
+        const k = f.kaiju;
+        return !!k && k.live && k.aim(out) !== null;
+      }
+      if (th.track === 'ufo') {
+        if (!f.ufo?.live || !th.live) return false;
+        out.copy(th.live);
+        return true;
+      }
+      if (th.track === 'tornado') {
+        const tw = f.tornado;
+        if (!tw || tw.count === 0) return false;
+        if (th.trackId >= 0 && tw.positionOf(th.trackId, out)) return true;
+        // the nearest live funnel to where it was
+        const R = this.root.position, o = this.ctx.origin.offset;
+        const ax = th.x + R.x + o.x, az = th.z + R.z + o.z;
+        let best = -1, bd = Infinity;
+        for (const st of tw.status()) {
+          if (st.state === 'ropeout') continue;
+          const d = (st.x - ax) * (st.x - ax) + (st.z - az) * (st.z - az);
+          if (d < bd) {
+            bd = d;
+            best = st.id;
+          }
+        }
+        th.trackId = best;
+        return best >= 0 && tw.positionOf(best, out) !== null;
+      }
+    } catch {
+      /* the threat's feature is off */
+    }
+    return false;
+  }
+
+  /** Every EX.trackS s: the live threat moved → the threat point follows, the field bends past rebuildMove. */
+  private trackThreat(): void {
+    const th = this.threat;
+    if (!th || !th.track || this.t - th.sampledAt < EX.trackS) return;
+    th.sampledAt = this.t;
+    if (!this.sampleThreat(th, _v)) {
+      th.track = '';
+      th.live = null;
+      return;
+    }
+    th.x = this.rx(_v.x);
+    th.z = this.rz(_v.z);
+    if (this.phase !== 'clear' && (th.x - th.fieldX) ** 2 + (th.z - th.fieldZ) ** 2 > EX.rebuildMove * EX.rebuildMove) this.buildField();
+  }
+
+  /** A live threat's own event says it's over (kaiju down, UFO wrecked, tornado roped out): stop following it. */
+  private untrack(track: ThreatTrack, id = -1): void {
+    const th = this.threat;
+    if (!th || th.track !== track) return;
+    if (track === 'tornado' && id >= 0 && th.trackId >= 0 && th.trackId !== id) return;
+    th.track = '';
+    th.live = null;
   }
 
   /** The last stand now (command): a threat 700 m ahead of you, 10 s out. */
@@ -718,6 +823,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     const th = this.threat, w = this.walkers;
     if (!th || !w || this.lastStandDone) return;
     this.lastStandDone = true;
+    this.holdGrace = 0;
     const cap = EX.lastStandPeople;
     let R = th.r * 1.2;
     const n = w.slots();
@@ -765,9 +871,23 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     }
     this.banner.show(`Impact in ${Math.max(1, Math.round(th.eta > 0 ? th.eta : 10))} seconds`, 'Take shelter immediately.', 4000, this.realT);
     ctx.audio.cineExodus?.phoneAlert();
+    // F14: the soundtrack drops to one sustained string note until the impact (its slam cuts it)
+    this.holdMusic(true);
     ctx.events.emit('vibrate', { pattern: [600, 150, 600] });
     ctx.events.emit('toast', { text: `📱 The last stand: ${made} people stop, turn and film it`, ms: 2600 });
   }
+
+  /** F14's last-stand string note (ctx.audio.music.holdNote), owner 'exodus'. */
+  private holdMusic(on: boolean): void {
+    if (this.musicHeld === on) return;
+    this.musicHeld = on;
+    try {
+      this.ctx.audio.music?.holdNote(NAME_HOLD, on);
+    } catch {
+      /* F14 optional */
+    }
+  }
+  private musicHeld = false;
 
   // ─────────────────────────────── all clear ───────────────────────────────
   allClear(): string {
@@ -782,6 +902,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     this.phase = 'clear';
     this.clearAt = this.t;
     this.threat = null;
+    this.holdMusic(false);
     this.sirens?.sink(this.t);
     this.ctx.audio.cineExodus?.sirens(null);
     this.jam?.unwind();
@@ -810,7 +931,9 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     this.ctx.tasks.cancel('exodus');
     this.building = null;
     this.field = null;
+    this.proxies?.clear();
     this.walkers?.clear();
+    this.papers?.clear();
     if (keepWrecks) this.jam?.clearNonWrecks();
     else this.jam?.clear();
     this.sirens?.clear();
@@ -824,6 +947,8 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     this.zone = null;
     this.threat = null;
     this.standaloneJams = 0;
+    this.holdMusic(false);
+    this.lastStandUntil = -1;
   }
 
   // ─────────────────────────────── standalone jams ───────────────────────────────
@@ -907,8 +1032,26 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     const px = h.position.x - R.x, pz = h.position.z - R.z;
     const cam = ctx.engine.camera.position;
     _t.set(cam.x - R.x, cam.y - R.y, cam.z - R.z);
-    if (this.phase !== 'idle') this.tickPhases(dt);
+    if (this.phase !== 'idle') {
+      this.tickPhases(dt);
+      this.trackThreat();
+    }
     w.update(dt, EX.refreshS, this);
+    this.proxies?.update(dt, _t.x, _t.z);
+    if (this.papers) {
+      // the emptied city: papers blow down the streets once the crowd has gone (camera down in the zone)
+      if (this.frameN === 15) {
+        try {
+          this.camAgl = cam.y - ctx.world.groundHeightAt(cam.x, cam.z);
+        } catch {
+          /* streaming */
+        }
+      }
+      const z0 = this.zone;
+      const late = (this.phase === 'exodus' && this.t > EX.alertS + EX.pourS + 8) || (this.phase === 'clear' && this.t - this.clearAt < 25);
+      const on = late && !!z0 && this.camAgl < 160 && this.inside(z0, _t.x, _t.z);
+      this.papers.update(dt, on, _t, h.velocity.x, h.velocity.z, px, h.position.y - R.y, pz);
+    }
     jam.update(dt, _t);
     this.sirens?.update(this.t);
     this.updateBuses(dt);
@@ -935,6 +1078,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     }
   }
   private chipLbl = '';
+  private holdGrace = 0;
   private frameN = 0;
 
   private tickPhases(dt: number): void {
@@ -943,10 +1087,15 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     if (th && th.eta > 0) {
       th.eta -= dt;
       if (th.eta <= EX.lastStandEta && !this.lastStandDone) this.runLastStand();
-      if (th.eta <= 0) th.eta = 0;
+      if (th.eta <= 0) {
+        th.eta = 0;
+        // the impact is due: the held note lets go a beat later if no slam took it
+        if (this.musicHeld && ++this.holdGrace > 20) this.holdMusic(false);
+      }
     }
     if (this.lastStandUntil > 0 && this.t > this.lastStandUntil) {
       this.lastStandUntil = -1;
+      this.holdMusic(false);
       const w = this.walkers!;
       const n = w.slots();
       for (let i = 0; i < n; i++) if (w.alive(i) && w.kind[i] === WK.last) w.kind[i] = WK.flee;
@@ -1244,7 +1393,20 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     // the river: the field's direction + a personal sway (keeps the flow wide)
     const sd = w.B[i * 4 + 3];
     const sway = Math.sin(t * 0.7 + sd) * 0.35;
-    const vx = _dir.x - _dir.z * sway, vz = _dir.z + _dir.x * sway;
+    let vx = _dir.x - _dir.z * sway, vz = _dir.z + _dir.x * sway;
+    // close to a live threat (the field lags it by up to rebuildMove): bolt straight away from where it is NOW
+    const th = this.threat;
+    if (th && th.track) {
+      const ax = x - th.x, az = z - th.z;
+      const near = th.r * 0.45 + EX.rebuildMove;
+      const d2 = ax * ax + az * az;
+      if (d2 < near * near) {
+        const d = Math.max(1, Math.sqrt(d2));
+        const k = 2.2 * (1 - d / near);
+        vx += (ax / d) * k;
+        vz += (az / d) * k;
+      }
+    }
     const L = Math.max(0.2, Math.sqrt(vx * vx + vz * vz));
     w.move(i, (vx / L) * sp, (vz / L) * sp, f.heightAt(x, z, w.py(i)));
   }
@@ -1333,6 +1495,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     if (!(radius > 0.5)) return;
     const strength = Math.min(45, Math.max(6, radius * 1.6 + Math.sqrt(Math.max(0, impulse)) * 0.02));
     this.jam.blast(x, pos.y - this.root.position.y, z, radius * 1.3, strength);
+    this.papers?.blast(x, z, radius);
     // people within reach fly, the rest run
     const w = this.walkers;
     const n = w.slots();
@@ -1644,10 +1807,13 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
       phase: this.phase,
       t: Math.round(this.t),
       zone: this.zone ? { kind: this.zone.kind, name: this.zone.name } : null,
-      threat: this.threat ? { kind: this.threat.kind, r: Math.round(this.threat.r), eta: Math.round(this.threat.eta) } : null,
+      threat: this.threat ? { kind: this.threat.kind, r: Math.round(this.threat.r), eta: Math.round(this.threat.eta), tracked: this.threat.track || false } : null,
       exits: this.exits.length,
       field: this.field ? { cells: this.field.cells, ready: true } : this.building ? { building: Math.round(this.building.progress * 100) } : null,
       walkers: w ? w.live : 0,
+      proxies: this.proxies ? { active: this.proxies.active, cap: this.proxies.K, binds: this.proxies.binds } : null,
+      papers: this.papers ? { drawn: this.papers.mesh.count, airborne: this.papers.airborne } : null,
+      music: this.musicHeld ? 'last-stand string note' : undefined,
       jam: jam ? { cars: jam.count, lines: jam.lines.length, live: jam.live.length, ...jam.stats } : null,
       buses: this.buses.filter((b) => b.alive).length,
       roofs: this.roofs.length,
@@ -1661,7 +1827,9 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     this.off.length = 0;
     this.reset(false);
     this.syncTraffic();
+    this.proxies?.dispose();
     this.walkers?.dispose();
+    this.papers?.dispose();
     this.jam?.dispose();
     this.sirens?.dispose();
     if (this.busMesh) {

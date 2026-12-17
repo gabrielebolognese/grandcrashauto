@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 892 · 2026-12-17
+Endpoint version: 893 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3792,6 +3792,7 @@ The music bus is not muffled by slow-mo / pause filters; it ducks under big boom
 | `music mood tension` | lock: `auto` · `calm` · `explore` · `tension` · `action` · `epic` · `coastal` · `wild` · `eerie` · `mythic` · `absurd` · `neon` |
 | `music stinger drop` | play one now: `drop` · `hit` · `swell` · `fanfare` · `choir` |
 | `music victory` | the next calm theme plays as the victory lap |
+| `music hold on` · `music hold off` | the soundtrack drops to ONE sustained string note (swelling, vibrato blooming) until released or a drop's slam cuts it; Exodus' last stand uses it |
 
 State: `gca.json().features.music = { on, mood, level, bpm, bar, drop, lock, osc, stingers, lastStinger }`
 (level 0 calm … 3 action; drop `none | build | cut | hit`).
@@ -9009,13 +9010,22 @@ eruption, tornado, UFO, kaiju, quake…), incoming big meteors (`meteorIncoming`
 pour-out are compressed to fit), and `exodus threat`. The crowd flows AWAY from the threat (the field is rebuilt
 when it moves > 300 m) and the exits inside its reach close. **The last stand**: 10 s before a known impact the
 ~300 people nearest it stop, turn, and raise their phones (thousands of tiny screen lights all pointing the same way),
-the director gets the shot, then the impact.
+the director gets the shot, **the music drops to one sustained string note** that swells until the impact cuts it.
+**Live threats are followed**: a kaiju, the UFO or a tornado (spawned from the menu, a command or the chaos director)
+evacuates the zone and its position is re-sampled every 2 s, so the crowd keeps running away from where it is NOW
+(people close to it bolt straight away; the flow field bends once it has moved 300 m).
+
+**Up close they're real people**: the ~24 evacuees nearest the camera (8 on phones) are full character-pool people
+(skinned, panic run / phone / film / wave / dive clips, heads snapping to blasts) that hand back to the GPU crowd
+seamlessly as they walk away. **The emptied city**: once the crowd has gone, newspaper sheets and flyers blow down the
+streets round the camera, skitter along the asphalt, get lifted by gusts and tumble; driving through kicks up a wake
+of them and blasts throw them up and out.
 
 **All clear**: the sirens hold a steady tone and wind down, people slowly walk back, the jams roll away from their
 front and fade over ~60 s; wrecks stay.
 
 Commands:
-- `exodus` · the state (phase, zone, threat + eta, exits, flow field, walkers, jam cars / live bodies / alarms / fires).
+- `exodus` · the state (phase, zone, threat + eta + tracked, exits, flow field, walkers, pool proxies, papers, jam cars / live bodies / alarms / fires).
 - `exodus city` · `exodus town` · `exodus here [radius]` (default 1500 m; alias `evacuate`).
 - `exodus jam [here|<place>] [km] [one|both]` · a standalone gridlock (1–5 km) on the road nearest the place
   (`exodus jam here 4 both`, `exodus jam airport 2 one`). Up to 2 alongside an evacuation.
@@ -9031,6 +9041,8 @@ ETA is known; tap = the director cuts to the crowd / the threat).
 Filmable scene (25 s): `day; exodus city; wait 30; teleport highway exit; become truck.hauler; cam director; wait 2;
 drive forward 1; wait 15` — a truck at full speed into the 5 km jam. Scene 2 (30 s): `exodus city; wait 20; meteor
 giant at downtown in 14; wait 16` — the last stand, then the impact.
+Scene 3 (30 s): `exodus city; wait 50; teleport downtown; become foot; wait 10` — the emptied streets, papers blowing;
+then `kaiju` and the stragglers bolt away from it as it wades in.
 
 ### U01 · One control scheme
 
@@ -11764,6 +11776,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v893 · 2026-12-17:** Exodus polish: 10 s before a known impact the music drops to one swelling string note (music hold on|off), papers and flyers blow through the emptied streets (exodus city; wait 50), a kaiju / UFO / tornado is followed live every 2 s so the crowd runs from where it is now, and the evacuees nearest the camera are full character-pool people.
 
 - **v892 · 2026-12-17:** Internal notes only: documents the terrain streaming hooks used by fast teleports. Nothing new to try.
 

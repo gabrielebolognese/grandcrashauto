@@ -53,7 +53,7 @@ const VERT_POSE = /* glsl */ `
   float seed = iB.w;
   wScale = (0.9 + 0.2 * wHash(seed + 3.0)) * clamp((uWT - iC.y) * 3.0, 0.0, 1.0);
   if (iC.z > 0.0) wScale *= clamp((iC.z - uWT) * 2.5, 0.0, 1.0);
-  if (mode < 0.5) wScale = 0.0;
+  if (mode < 0.5 || iC.w > 0.5) wScale = 0.0; // iC.w: a C01 pool person stands in (Proxies)
   vec3 L = position;
   float ph = uWT * (2.2 + spd * 2.6) + seed * 6.2832;
   float sw = mode < 1.5 ? sin(ph) * clamp(spd * 0.24, 0.12, 0.85) : 0.0;
@@ -222,7 +222,7 @@ export class Walkers {
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vWCol;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.75, 0.88, 1.0) * vGlow * 3.0;');
     };
-    mat.customProgramCacheKey = () => 'exodus-walkers-v1';
+    mat.customProgramCacheKey = () => 'exodus-walkers-v2';
     this.mat = mat;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
@@ -328,6 +328,15 @@ export class Walkers {
     this.A[a + 1] = z;
     this.B[a] = this.t;
     this.B[a + 1] = y;
+    this.dirty(i);
+  }
+
+  /** T8-N06-b: a C01 pool person stands in for this walker (the GPU one hides). Reset by spawn. */
+  setProxy(i: number, on: boolean): void {
+    const a = i * 4 + 3;
+    const v = on ? 1 : 0;
+    if (this.C[a] === v) return;
+    this.C[a] = v;
     this.dirty(i);
   }
 

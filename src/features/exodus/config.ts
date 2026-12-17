@@ -68,6 +68,16 @@ export const EX = defineFeatureConfig('exodus', {
   roofs: 3,
   roofPeople: 20,
   liftEvery: 30,
+  /** Live threats (kaiju / UFO / tornado): their position is re-sampled this often (game s). */
+  trackS: 2,
+  /** C01 pool handles for the walkers nearest the camera (real skinned people): count desktop / phone, reach (m). */
+  proxies: 24,
+  proxiesPhone: 8,
+  proxyDist: 55,
+  /** Papers blowing through the emptied streets (one instanced draw): count desktop / phone, ring radius (m). */
+  papers: 140,
+  papersPhone: 48,
+  paperRing: 48,
   /** The last stand: people filming within the threat radius when the ETA is below this (s). */
   lastStandEta: 10,
   lastStandPeople: 300,

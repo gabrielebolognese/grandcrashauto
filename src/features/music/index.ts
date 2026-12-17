@@ -107,7 +107,7 @@ let sys: MusicFeature | null = null;
 registerFeature({ name: NAME, ids: ['F14'], slot: 'fx', create: (ctx) => (sys = new MusicFeature(ctx)) });
 
 const DOC =
-  'music [status] · music on|off · music volume 0..1 · music mood auto|calm|explore|tension|action|epic|coastal|wild|eerie|mythic|absurd|neon · music stinger [drop|hit|swell|fanfare|choir] · music victory — the dynamic soundtrack (F14)';
+  'music [status] · music on|off · music volume 0..1 · music mood auto|calm|explore|tension|action|epic|coastal|wild|eerie|mythic|absurd|neon · music stinger [drop|hit|swell|fanfare|choir] · music hold on|off (one sustained string note: the last stand) · music victory — the dynamic soundtrack (F14)';
 
 registerAgentCommand(
   NAME,
@@ -137,6 +137,14 @@ registerAgentCommand(
       if (!(STINGER_KINDS as readonly string[]).includes(k)) return `error: stingers: ${STINGER_KINDS.join(' | ')}`;
       return s.stinger(k) ? `🎺 ${k} stinger` : 'error: the music is not playing (off, volume 0, or audio not started yet)';
     }
+    if (a0 === 'hold' || a0 === 'hush') {
+      const e = ctx.audio.music;
+      if (!e) return 'error: audio not started yet';
+      const v = (args[1] ?? 'on').toLowerCase();
+      const on = !(v === 'off' || v === '0' || v === 'false');
+      e.holdNote('command', on);
+      return on ? '🎻 the music drops to one sustained string note (music hold off = back)' : '🎵 the music comes back';
+    }
     if (a0 === 'victory') {
       const e = ctx.audio.music;
       if (!e) return 'error: audio not started yet';
@@ -153,7 +161,7 @@ registerAgentState(NAME, () => {
   const st = sys?.state();
   if (!st) return null;
   if (!('mood' in st)) return st;
-  return { on: st.on, mood: st.mood, level: st.level, bpm: st.bpm, bar: st.bar, drop: st.drop, lock: st.lock, osc: st.osc, stingers: st.stingers, lastStinger: st.lastStinger };
+  return { on: st.on, mood: st.mood, level: st.level, bpm: st.bpm, bar: st.bar, drop: st.drop, hush: st.hush, lock: st.lock, osc: st.osc, stingers: st.stingers, lastStinger: st.lastStinger };
 });
 
 registerCodex({

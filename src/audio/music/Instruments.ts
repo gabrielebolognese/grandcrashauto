@@ -39,10 +39,12 @@ export class MusicSynth {
   private padLift = 0;
   padKind: PadKind = 'warm';
   private persistent = 0;
+  /** T8-N06-b: the last stand's sustained string note (null = none sounding). */
+  private held: { amp: GainNode; f: BiquadFilterNode; oscs: OscillatorNode[] } | null = null;
 
   constructor(
     private readonly ac: AudioContext,
-    dest: AudioNode,
+    private readonly dest: AudioNode,
     private readonly bank: SfxBank,
     readonly phone: boolean,
   ) {
@@ -532,6 +534,84 @@ export class MusicSynth {
   }
 
   /** Echo send open (1) / shut (0) at t (the drop's silence must be silent). */
+  /**
+   * T8-N06-b · the last stand: ONE sustained string note (two detuned saws + a sine an octave down, slow vibrato,
+   * a lowpass that opens and a swell that keeps growing while everyone waits). Straight into the music bus (+ the
+   * echo), NOT through `main`: the layers fade out under it. on = false releases it over `rel` s.
+   */
+  holdString(on: boolean, t: number, midi = 57, rel = 1.4): void {
+    const ac = this.ac;
+    if (!on) {
+      const h = this.held;
+      if (!h) return;
+      this.held = null;
+      const g = h.amp.gain;
+      if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(t);
+      else {
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(g.value, t);
+      }
+      g.setTargetAtTime(0, t, Math.max(0.02, rel / 4));
+      for (const o of h.oscs) o.stop(t + rel * 1.6 + 0.05);
+      return;
+    }
+    if (this.held) return;
+    const amp = ac.createGain();
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(0.13, t + 2.2);
+    amp.gain.linearRampToValueAtTime(0.2, t + 10);
+    const f = ac.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = 0.9;
+    f.frequency.setValueAtTime(650, t);
+    f.frequency.linearRampToValueAtTime(2300, t + 10);
+    f.connect(amp);
+    amp.connect(this.dest);
+    if (this.echoIn) amp.connect(this.echoIn);
+    const vib = ac.createOscillator();
+    vib.frequency.value = 4.6;
+    const vg = ac.createGain();
+    vg.gain.setValueAtTime(0, t);
+    vg.gain.linearRampToValueAtTime(7, t + 3); // the vibrato blooms after the bow settles
+    vib.connect(vg);
+    const oscs: OscillatorNode[] = [vib];
+    const freq = mtof(midi);
+    const voice = (type: OscillatorType, hz: number, det: number, lvl: number): void => {
+      const o = ac.createOscillator();
+      o.type = type;
+      o.frequency.value = hz;
+      o.detune.value = det;
+      vg.connect(o.detune);
+      const g = ac.createGain();
+      g.gain.value = lvl;
+      o.connect(g).connect(f);
+      oscs.push(o);
+    };
+    voice('sawtooth', freq, -6, 0.5);
+    if (!this.phone) voice('sawtooth', freq, 6, 0.5);
+    voice('sine', freq / 2, 0, 0.6);
+    let left = oscs.length;
+    for (const o of oscs) {
+      o.start(t);
+      this.alive++;
+      o.onended = () => {
+        o.disconnect();
+        this.alive--;
+        if (--left === 0) {
+          vg.disconnect();
+          f.disconnect();
+          amp.disconnect();
+        }
+      };
+    }
+    if (this.alive > this.peak) this.peak = this.alive;
+    this.held = { amp, f, oscs };
+  }
+
+  get holding(): boolean {
+    return this.held !== null;
+  }
+
   echo(open: boolean, t: number): void {
     if (!this.echoOut) return;
     this.echoOut.gain.cancelScheduledValues(t);
@@ -543,6 +623,7 @@ export class MusicSynth {
   }
 
   dispose(): void {
+    this.holdString(false, this.ac.currentTime, 57, 0.05);
     for (const o of this.padOsc) {
       try {
         o.stop();

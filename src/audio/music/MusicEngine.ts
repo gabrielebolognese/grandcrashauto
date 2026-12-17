@@ -48,6 +48,9 @@ export interface MusicStateJson {
   stingers: number;
   lastStinger: string;
   lastStingerAgo: number;
+  /** T8-N06-b: the last stand's single sustained string note is sounding (owners holding it). */
+  hush: boolean;
+  hushOwners: string[];
 }
 
 /**
@@ -117,6 +120,9 @@ export class MusicEngine {
   stingers = 0;
   private lastStinger = '';
   private lastStingerAt = -1e9;
+  // T8-N06-b: the last stand (one sustained string note while any owner holds it)
+  private readonly holds = new Set<string>();
+  private hushed = false;
 
   constructor(
     private readonly ctx: GameContext,
@@ -241,6 +247,43 @@ export class MusicEngine {
     return true;
   }
 
+  /**
+   * T8-N06-b · the soundtrack drops to ONE sustained string note while any owner holds it (Exodus' last stand): the
+   * layers fade out, the grid stays silent, the note swells. A drop's slam (the impact) releases every hold; the last
+   * owner letting go brings the music back. Returns whether the music is playing (false = nothing to hear).
+   */
+  holdNote(owner: string, on: boolean): boolean {
+    if (on) this.holds.add(owner);
+    else this.holds.delete(owner);
+    if (this.synth && this.running) this.syncHush(this.ac.currentTime);
+    return this.playing;
+  }
+
+  private syncHush(now: number): void {
+    const want = this.holds.size > 0;
+    const s = this.synth;
+    if (want === this.hushed || !s) return;
+    this.hushed = want;
+    const g = s.main.gain;
+    if (typeof g.cancelAndHoldAtTime === 'function') g.cancelAndHoldAtTime(now);
+    else {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+    }
+    if (want) {
+      g.setTargetAtTime(0, now, 0.45);
+      // the mood's root, around A3 (a cello / viola register under the city's sirens)
+      let n = MOODS[this.mood].root;
+      while (n < 52) n += 12;
+      while (n > 63) n -= 12;
+      s.holdString(true, now + 0.05, n);
+      s.echo(true, now);
+    } else {
+      s.holdString(false, now, 1.6);
+      if (this.drop !== 2 && this.drop !== 3) g.setTargetAtTime(1, now + 0.4, 0.9);
+    }
+  }
+
   setLock(word: string): string {
     const w = word.toLowerCase();
     if (w === 'auto') {
@@ -302,6 +345,8 @@ export class MusicEngine {
       stingers: this.stingers,
       lastStinger: this.lastStinger,
       lastStingerAgo: this.lastStingerAt > 0 ? Math.round((now - this.lastStingerAt) * 100) / 100 : -1,
+      hush: this.hushed,
+      hushOwners: [...this.holds],
     };
   }
 
@@ -335,6 +380,10 @@ export class MusicEngine {
       if (this.running) {
         this.running = false;
         this.synth?.padOn(false, ac.currentTime);
+        if (this.hushed) {
+          this.synth?.holdString(false, ac.currentTime, 57, 0.3);
+          this.hushed = false;
+        }
       }
       return;
     }
@@ -360,6 +409,7 @@ export class MusicEngine {
       this.signals(MUSIC.signalEvery);
     }
     this.updateDrop(now);
+    this.syncHush(now);
     // after the slam: the calm theme comes back on a fresh bar 1
     if (this.drop === 3) {
       if (now < this.resumeAt - MUSIC.lookahead) return;
@@ -373,7 +423,7 @@ export class MusicEngine {
       const g = this.synth.main.gain;
       g.cancelScheduledValues(now);
       g.setValueAtTime(0, this.nextT);
-      g.linearRampToValueAtTime(1, this.nextT + (60 / MOODS[this.mood].bpm[0]) * 4);
+      if (!this.hushed) g.linearRampToValueAtTime(1, this.nextT + (60 / MOODS[this.mood].bpm[0]) * 4);
       this.synth.echo(true, this.nextT);
     }
     if (this.nextT < now - 0.2) this.nextT = now + 0.02; // tab was hidden / a long hitch: re-anchor
@@ -579,6 +629,7 @@ export class MusicEngine {
     this.momentDue = -1;
     this.cutAt = -1;
     if (!s) return;
+    if (this.hushed) return; // the last stand's string note keeps the floor
     const g = s.main.gain;
     g.cancelScheduledValues(now);
     g.setTargetAtTime(1, now, 0.06);
@@ -607,6 +658,12 @@ export class MusicEngine {
     if (!s) return;
     const now = this.ac.currentTime;
     const m = MOODS[this.mood];
+    // the impact ends the last stand: the held string note is cut by the slam
+    if (this.hushed || this.holds.size) {
+      s.holdString(false, now, 0.12);
+      this.hushed = false;
+      this.holds.clear();
+    }
     const g = s.main.gain;
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
@@ -632,7 +689,7 @@ export class MusicEngine {
   /** Pull the layers down under a stinger for `len` s (they come back by themselves). */
   private duckLayers(t: number, len: number): void {
     const s = this.synth;
-    if (!s || this.drop >= 2) return;
+    if (!s || this.drop >= 2 || this.hushed) return;
     const g = s.main.gain;
     g.cancelScheduledValues(t);
     g.setTargetAtTime(0.35, t, 0.03);
@@ -644,6 +701,8 @@ export class MusicEngine {
     const s = this.synth!;
     const st = this.step;
     if (st === 0) this.onBar(t);
+    // the last stand: one held string note, nothing else
+    if (this.hushed) return;
     // the drop: nothing past the cut, nothing during the slam
     if (this.drop === 3 || (this.drop === 2 && t >= this.cutAt - 0.005)) return;
     const m = MOODS[this.mood];
