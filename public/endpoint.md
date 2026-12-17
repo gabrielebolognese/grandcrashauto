@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 712 · 2026-12-17
+Endpoint version: 713 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9483,6 +9483,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v713 · 2026-12-17:** Lane notes only (no gameplay change).
 
 - **v712 · 2026-12-17:** Holding rewind (.) now runs Kestrel and the on-foot player backwards along their real path (pose, speed, form, landing roll); releasing resumes from there. Fires, cook-offs and heat haze from the undone future die cleanly.
 

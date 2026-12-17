@@ -855,6 +855,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Audio (Audio.ts block "C06 creatures"): step → subRumble + structImpact, groan → structCrack('wood'), whale blow →
     steamHiss. Topple emits W04's `giantFall` / `giantImpact` (Director + F11 creaks react for free).
 
+- **ASK-T2 rewind hooks** (2026-12-17, T2-N05 v696 → landed v712). Playable.rewindable (IRewindable,
+  src/replay/rewind/types.ts): hero = `HeroSystem.rewind` (19 floats, ABSOLUTE pos: the ring's px block is NOT shifted
+  on originShift; scrub sets state/prev/curr/center, final = `ctl.place` + restore + form via `hero form F quiet`
+  (H04) else setForm(f,false), input latches primed); walker = `Walker.rewindable` (17 floats; `scrubbing` = a scrub
+  read < 250 ms ago → updateWorld / onBlast skip, so no hits / landings / ragdolls while posed; ragdoll-then-and-now =
+  left to the world rewind, ragdoll-then-only = lying, stage 2), handed out by footPlayable (T1 file, marked hook).
+  Avatar `scrubClip(t)` (walk cycle plays backwards). Fx: `rewindClock(t|null)` (uFxTime held in update) and
+  `dropAfter(t)` (fires, emitters, fireLog, F01 cook-offs `born`, HeatHaze.dropAfter, uCut); Rewinder calls them
+  (marked T8 hooks; duck-typed fallback kept).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
