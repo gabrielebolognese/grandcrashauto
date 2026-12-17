@@ -8,6 +8,7 @@ import {
 } from './lattice';
 import { len2 } from '../../core/math';
 import { TABLE_CLEAR, nearTableObstacle } from './tableObstacles';
+import { stripKeepOut, stripKeepOutSeg } from '../../features/strip/site';
 
 /**
  * R01 · Country roads (PURE, worker-safe, ABSOLUTE coordinates, order-independent).
@@ -131,6 +132,7 @@ function buildCNode(key: string, seed: number): MNode | null {
       }
       if (!ok || !dryLand(px, pz, minSea) || insideAirportPad(px, pz, 260)) continue;
       if (nearTableObstacle(px, pz, TABLE_CLEAR + 160)) continue; // ASK-T4 (B21): keep junctions off the table furniture
+      if (stripKeepOut(px, pz, 350)) continue; // T5-N04: country junctions keep off the Jackpot Strips
       best = v;
       bx = px;
       bz = pz;
@@ -160,6 +162,7 @@ function latticeEdgeC(i0: number, j0: number, i1: number, j1: number, seed: numb
   const half = len2(B.x - A.x, B.z - A.z) / 2;
   const near = (P: MNode, Q: MNode) => segDist(P.x, P.z, A.x, A.z, B.x, B.z) < 260 || segDist(Q.x, Q.z, A.x, A.z, B.x, B.z) < 260;
   if (hwChords(mx, mz, half + 600, near, true).length) return null;
+  if (stripKeepOutSeg(A.x, A.z, B.x, B.z, 120)) return null; // T5-N04: no country road across a Jackpot Strip
   return mk(a, b, false, h01(seed, 0xc0e, i0, j0, i1, j1), water);
 }
 
@@ -213,6 +216,7 @@ export function teeLinks(hKey: string): EdgeRef[] {
         const key = `${hKey}>${b.key}`;
         const water = chordWater(key, H0, b.N);
         if (water > MAX_WATER) continue;
+        if (stripKeepOutSeg(H0.x, H0.z, b.N.x, b.N.z, 120)) continue; // T5-N04: no T-link across a Jackpot Strip
         out.push(mk(hKey, b.key, true, 0, water));
       }
     }

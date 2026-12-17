@@ -16,6 +16,8 @@ import '../../features/themepark/gen';
 import '../../features/rocket/gen';
 // T5-N05: the highway-mall type registers here too: same list in every thread.
 import '../../features/mall/sites';
+// T5-N04: the Jackpot Strip type (+ its own two spur gates) registers here too: same list in every thread.
+import '../../features/strip/gen';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

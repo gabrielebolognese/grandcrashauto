@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1034 · 2026-12-17
+Endpoint version: 1035 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9507,6 +9507,69 @@ Filmable scenes:
 
 Aliases: `megaport` / `megaports` / `terminal` = `ports`.
 
+### T5-N04 · Jackpot Strip (a neon boulevard in the desert)
+
+**A 3 km six-lane boulevard of casino towers in the red desert** (B05 desert / B11 salt flats, about one per 28 km
+cell, plus a guaranteed strip 12–28 km from the start, the flattest legal spot). Both ends join the road network
+(spur roads to the nearest junction: the north gate under a 30 m "JACKPOT" welcome sign, the south gate at the end
+of the cross road); country roads keep off the strip. The boulevard runs DOWNHILL (1.5 %) toward a 300 × 110 m
+dancing-water lake. From 16 km away you see it: a white **sky beam** from the Comet's roof (3 km tall, gold for 30 s
+after a jackpot), a pink glow dome on the horizon at night, the lit silhouette of the towers.
+
+- **Eight towers, eight silhouettes** (all collapse through D03, 8–18 floor bands each): **the Crown** (280 m stepped
+  gold tower, a tiara of neon spikes), **the Sail** (a curved glass blade), **the Corkscrew** (a twisted tower with a
+  spiral neon rib), **the Dice Stack** (five 30 m dice balanced on their corners), **the Jukebox** (its facade is a
+  giant equalizer pumping on a 120 bpm beat), **the Comet** (a slanted glass tower with a light tail), **the Liner**
+  (a cruise ship on a 140 m tower) and **the One-Armed Giant** (a slot-machine tower). Podiums with glass fronts,
+  chasing-bulb marquees and porte-cochères line the sidewalks; palms on the median, neon kerbs, crosswalks.
+- **Neon signs** (12 + the welcome sign, 30–50 m on lattice pylons, D01 hp 600): cocktail glass, winking star,
+  pointing hand, horseshoe, fan of cards, rocket, lightning heart, crown, dice, spade, crescent moon, cactus. Hit a
+  pylon (car, weapon, plane): the sign keels over ACROSS the six lanes in ~2.5 s, its tubes short out one by one in
+  a wave of sparks from the hit point, the frame lands with dust and glass and flattens the traffic under it (R04
+  crush).
+- **The One-Armed Giant**: ram the red lever housing on its sidewalk at > 50 km/h (or 🎰 SPIN / pad X within 60 m,
+  or `strip spin`): the 40 m lever swings out over the boulevard, three 24 m reels spin with clacks and stop one by
+  one (4.0 / 4.8 / 5.6 s). **Cherry, cherry, cherry (1 in 6) = JACKPOT**: 2,000 gold coins (700 on phones) pour out
+  of the tower's mouth at 42 m onto the boulevard (they bounce, settle, your car kicks them up, they fade after 90 s),
+  fireworks from every roof, the sky beam turns gold, a fanfare. Three skulls (1 in 12): the lever snaps off (debris,
+  a sad horn). `strip jackpot` forces a win.
+- **The roulette roundabout** (two thirds down the strip): a 70 m roulette-wheel turntable that slowly spins (cars on
+  it ride along), a fence of 24 chrome-and-neon segments, and a **9 m chrome ball (180 t)** rolling round the rim. Hit
+  the fence fast (> 43 km/h) or blast it, or 🎱 RELEASE / F / pad X within 80 m, or `strip release`: the ball races round
+  to the gap, shoots out and rolls DOWN the strip, faster and faster (to ~120 km/h), flattening every car it touches
+  (R04 crush), knocking pylons over, and plunges into the lake over the kicker rim (a 40 m splash) where it stops and
+  sets off the fountain show. `strip reset ball` puts it back.
+- **Dancing waters**: 240 jets (120 on phones) in rows, 6 choreographies of 40 s + a finale burst, mist, lit in
+  cycling colours at night. Every 15 game minutes, on demand (`strip fountain`) or when the ball lands. Cars wade in
+  the lake (drag + spray); a car on a jet at full height gets pushed up.
+- **Implosions** (`strip implode <tower>`, God ▸ World ▸ Destruction ▸ Implode a strip tower = the nearest standing
+  one): a 10 s countdown banner with beeps, the facades flicker, the sign tubes blink, roof fireworks at T-3, then 12
+  charges flash round the bottom three bands in 0.12 s steps, the bands break and the tower drops into its own
+  footprint band after band; slow-mo 0.35 for 2.5 s, a 400 m ground ring and a 60 m dust wall rolling down the
+  boulevard both ways at 25 m/s.
+- Day: bleached pastel concrete, pink / aqua glass, soft neon. Night: the strip blazes (lit window grids, every tube,
+  bulbs chasing, the equalizer, the beam). No runtime lights.
+
+**Commands**
+- `strip` / `strip list`: the known strips (distance, bearing, towers standing).
+- `strip go sign|roundabout|crown|liner|lake|giant`: teleport (north gate facing the welcome sign and the whole
+  strip · beside the roundabout · the Crown roof (280 m) · the Liner's deck · the promenade facing the lake · in front
+  of the One-Armed Giant's lever). Roofs need the strip built: from far away you arrive in front of that tower first.
+- `strip spin` · `strip jackpot` · `strip release` · `strip implode <crown|sail|corkscrew|dice|jukebox|comet|liner|giant>`
+  · `strip fountain` · `strip reset [ball]` · `strip info`. Targets: `target jackpot strip`, `target crown`,
+  `target roulette ball` (the live ball).
+- State: `gca.json().features.strip = { strips, near: { name, dist, near, towersStanding, signsStanding, ball: { free,
+  phase, speed }, coins, reels, show, implosion } }`.
+- Places (Teleport ▸ Places): "Jackpot Strip (welcome sign)", "(roundabout)", "(Crown roof)", "(Liner deck)".
+  God ▸ World ▸ Destruction: Implode a strip tower · Release the roulette ball · Fountain show; God ▸ World ▸ Places:
+  Jackpot! · Jackpot Strip · Rebuild the strip.
+
+**Filmable scenes**
+1. Night run: `strip go sign; time 22:00; gas 10; turbo 3; wait 8` (the river of light).
+2. The ball: `strip go roundabout; wait 3; strip release; slowmo 0.6; wait 25` (it rolls the strip into the lake).
+3. Implosion: `strip go lake; time 21:00; wait 3; strip implode liner; wait 16`.
+4. Jackpot: `strip go giant; wait 3; strip jackpot; wait 8` (reels, coins, fireworks, the gold beam).
+
 ### T5-N05 · Galleria (the megamall you drive through)
 
 **A three-floor shopping mall in the start city** on the downtown edge, right beside Vertigo: its south main doors
@@ -13561,6 +13624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1035 · 2026-12-17:** A 3 km neon strip in the red desert (one guaranteed 12–28 km out): 8 collapsible casino towers, falling neon signs, a slot-machine skyscraper that spills 2,000 coins and a 9 m roulette ball that rolls down the strip into a dancing-water lake. Try: strip go roundabout; strip release · strip jackpot · strip implode crown (God ▸ World ▸ Destruction).
 
 - **v1034 · 2026-12-17:** West-south-west beyond the Halcyon Sea: black basalt plains, 2–3.5 km volcanoes smoking over lava-lake craters, glowing fissures and orange lava rivers that burn, sink and blow up any car. Try Tab → World → Volcanic → Above the crater (or `volcano go air`) and dive in; `volcano blow` cuts a caldera.
 

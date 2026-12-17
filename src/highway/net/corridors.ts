@@ -11,6 +11,7 @@ import { parkPadSegments } from '../../features/themepark/gen';
 import { rocketPadSegments } from '../../features/rocket/gen';
 import { townPadSegments } from '../../features/towns/gen';
 import { portPadSegments } from '../../features/ports/gen';
+import { stripPadSegments } from '../../features/strip/gen';
 import { worksCorridorSegments } from './works';
 
 /** ASK-T1-mxr3fr1o: options of `corridorsInRect` (reuse one object per caller: the call writes the outputs). */
@@ -140,6 +141,8 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   rocketPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // T5-N05: highway malls (building + 900-car lot) on a level pad (no trees)
   mallPadSegments(minX, minZ, maxX, maxZ, out, cached);
+  // T5-N04: Jackpot Strips on a 1.5 % graded pad (no trees; the boulevard deck sits on top)
+  stripPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // T5-N03: container terminals on a level pad at the quay (reclaimed shallows, no trees)
   portPadSegments(minX, minZ, maxX, maxZ, out);
   if (q && cached) q.misses! += KNOWN_MISS.n - apMiss0; // unplaced airport cells (their pads are missing)
