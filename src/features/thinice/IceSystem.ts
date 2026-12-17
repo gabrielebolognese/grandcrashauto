@@ -18,7 +18,8 @@ import { ICE_HOOK } from './hook';
 import { Sheet, SOLID, CRACKED, BROKEN, type FreezeSpec } from './Sheet';
 import { Floes } from './Floes';
 import { Dressing } from './Dressing';
-import { boomSound, breakSound, freezeSound, pingSound } from './sound';
+import { boomSound, breakSound, freezeSound, pingSound, throughSound } from './sound';
+import { Ridges } from './Ridges';
 import { shaftMaterial, warmGeometry, warmIceMaterial } from './shader';
 
 /** Public API: ctx.features.thinice. */
@@ -39,6 +40,8 @@ declare module '../../core/events' {
     'thinice.crack': { sheet: number; position: THREE.Vector3; power: number };
     'thinice.break': { sheet: number; position: THREE.Vector3; floes: number };
     'thinice.through': { sheet: number; position: THREE.Vector3; player: boolean; mass: number };
+    /** T6-N05-b: a pressure ridge rose in a ring (LOCAL centre, radius m, segments). */
+    'thinice.ridge': { sheet: number; position: THREE.Vector3; radius: number; segments: number };
   }
 }
 
@@ -86,6 +89,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
   readonly name = 'thinice';
   readonly list: Sheet[] = [];
   readonly floes: Floes;
+  readonly ridges: Ridges;
   private dress = new Map<number, Dressing>();
   private tips: Tip[] = [];
   private sinkers: Sinker[] = [];
@@ -133,6 +137,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
 
   constructor(private ctx: GameContext) {
     this.floes = new Floes(ctx);
+    this.ridges = new Ridges(ctx, this.floes);
     const self = this;
     this.camOv = {
       owner: 'thinice.under', blendIn: 0.25, blendOut: 0.3, shake: true, cancellable: false,
@@ -163,7 +168,10 @@ export class IceSystem implements FeatureSystem, IThinIce {
     this.unsubs.push(
       ctx.events.on('damage.hit', (e) => this.onDamage(e.input)),
       ctx.events.on('carReset', () => this.endUnder(false)),
-      ctx.events.on('physicsBudget.cleanup', () => this.floes.clear()),
+      ctx.events.on('physicsBudget.cleanup', () => {
+        this.floes.clear();
+        this.ridges.clear();
+      }),
     );
   }
 
@@ -174,6 +182,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
     this.ctx.tasks.cancel('thinice');
     for (const s of this.list) this.dropSheet(s);
     this.list.length = 0;
+    this.ridges.dispose();
     this.floes.dispose();
     if (this.shaft) {
       this.shaft.removeFromParent();
@@ -278,6 +287,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
     const i = this.list.indexOf(s);
     if (i >= 0) this.list.splice(i, 1);
     this.floes.clear(s);
+    this.ridges.clear(s);
     this.dress.get(s.id)?.dispose();
     this.dress.delete(s.id);
     for (let k = this.tips.length - 1; k >= 0; k--) if (this.tips[k].sheet === s) this.tips.splice(k, 1);
@@ -616,6 +626,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
       this.ctx.fx.dust(_p.setY(s.top + 0.5), 2.5, 0xf4faff);
       this.ctx.fx.splash?.({ position: _p.setY(s.level), velocity: _v3.set(0, 9, 0), size: 8 + Math.cbrt(mass / 1000) });
       boomSound(this.ctx, _p, 1.5);
+      throughSound(this.ctx, _p, mass);
       this.ctx.events.emit('bigMoment', { position: _p.clone(), score: Math.min(2, mass / 30000), kind: 'thinice.through', radius: 20 });
     }
   }
@@ -667,7 +678,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
       this.through++;
       _p.set(t.x, s.level, t.z);
       this.ctx.fx.splash?.({ position: _p, velocity: _v3.set(0, 6, 0), size: 6 });
-      breakSound(this.ctx, _p, 1.2);
+      throughSound(this.ctx, _p, b.mass());
       this.ctx.events.emit('thinice.through', { sheet: s.id, position: _p, player: true, mass: b.mass() });
       this.ctx.cameraRig.setOverride?.(this.camOv);
       this.ctx.ui.setCinematic('thinice', true);
@@ -852,6 +863,12 @@ export class IceSystem implements FeatureSystem, IThinIce {
     if (!small) {
       _p.set(x, s.top, z);
       boomSound(this.ctx, _p, 1.4);
+      // T6-N05-b: a big one shoves the sheet outward: a pressure ridge piles up in a ring beyond the cracks
+      const rr = r * 1.6 + T * 0.25;
+      if (power >= ICE.ridgeMin && rr <= ICE.ridgeMaxR) {
+        const made = this.ridges.add(s, ax, az, Math.max(18, rr), Math.min(2, power / ICE.ridgeMin - 0.5));
+        if (made) this.ctx.events.emit('thinice.ridge', { sheet: s.id, position: _p.clone(), radius: rr, segments: made });
+      }
     }
   }
 
@@ -983,6 +1000,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
       this.dress.get(s.id)?.update(dt);
     }
     this.floes.update();
+    this.ridges.update(dt);
     this.autoFreeze(dt);
   }
 
@@ -1175,6 +1193,24 @@ export class IceSystem implements FeatureSystem, IThinIce {
         const c = s.seedAbs;
         return this.crackAt(c.x, c.z, power);
       }
+      case 'ridge':
+      case 'ridges': {
+        // a pressure ridge ring without the blast: around you (on the ice) or the sheet's centre
+        if (words[1] === 'clear') {
+          this.ridges.clear();
+          return 'ridges cleared';
+        }
+        const s = this.sheetAtLocal(f.x - this.ctx.origin.offset.x, f.z - this.ctx.origin.offset.z) ?? this.nearestSheet();
+        if (!s) return 'error: nothing frozen';
+        const at = (words[1] ?? '').toLowerCase();
+        const c = at === 'centre' || at === 'center' || s.tileAtAbs(f.x, f.z) < 0 ? s.seedAbs : f;
+        const rr = Math.max(12, Math.min(ICE.ridgeMaxR, num(at === 'centre' || at === 'center' || at === 'here' ? 2 : 1, 40)));
+        const made = this.ridges.add(s, c.x, c.z, rr, 1.2);
+        if (!made) return 'error: no standing ice on that ring';
+        const o = this.ctx.origin.offset;
+        this.ctx.events.emit('thinice.ridge', { sheet: s.id, position: new THREE.Vector3(c.x - o.x, s.top, c.z - o.z), radius: rr, segments: made });
+        return `pressure ridge: ${made} segments in a ${Math.round(rr)} m ring on ${s.name} (walls one way, kickers the other)`;
+      }
       case 'convoy':
         return this.convoy();
       case 'skaters':
@@ -1206,7 +1242,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
       case 'status':
       case 'stats': {
         const st = this.stats;
-        return `thin ice: ${st.sheets} sheet${st.sheets === 1 ? '' : 's'} (${this.list.map((s) => `#${s.id} ${s.name} ${s.n} tiles ${s.thickness} m${s.auto ? ' auto' : ''}${s.road ? ' +road' : ''}`).join(', ') || 'none'}) · cracked ${st.cracked} · broken ${st.broken} · floes ${st.floes} · through ${st.through} · next thickness ${this.wantThick} m`;
+        return `thin ice: ${st.sheets} sheet${st.sheets === 1 ? '' : 's'} (${this.list.map((s) => `#${s.id} ${s.name} ${s.n} tiles ${s.thickness} m${s.auto ? ' auto' : ''}${s.road ? ' +road' : ''}`).join(', ') || 'none'}) · cracked ${st.cracked} · broken ${st.broken} · floes ${st.floes} · ridges ${this.ridges.count} · through ${st.through} · next thickness ${this.wantThick} m`;
       }
       default:
         return `error: unknown "ice ${sub}" · ${ICE_DOC}`;
@@ -1227,4 +1263,4 @@ export class IceSystem implements FeatureSystem, IThinIce {
 }
 
 export const ICE_DOC =
-  'ice freeze [here|nearest|<place>|at X Z] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice status';
+  'ice freeze [here|nearest|<place>|at X Z] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice ridge [here|centre] [radius m 40] | clear (a pressure ridge ring: tilted slabs, walls one way, kickers the other; big blasts make them by themselves) · ice status';

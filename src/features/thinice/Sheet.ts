@@ -4,7 +4,7 @@ import { CONFIG } from '../../config';
 import { G, RAPIER as R, groups } from '../../core/Physics';
 import { rectDist } from '../../terrain/gen/height';
 import { newWaterInfo, waterInfoAbs, type WaterInfo } from '../../terrain/gen/water';
-import { addUpdateRange } from '../../core/nogc';
+import { setUpdateRange } from '../../core/nogc';
 import { ICE } from './config';
 import { createIceMaterial, newSheetUniforms, type SheetUniforms } from './shader';
 
@@ -21,6 +21,15 @@ export const BROKEN = 2;
 
 const WI: WaterInfo = newWaterInfo();
 const _m = new THREE.Matrix4();
+
+/** T6-N05-b · a pressure ridge pushing the sheet up (ABSOLUTE centre, ring radius, height, rise 0..1). */
+export interface RidgeLift {
+  cx: number;
+  cz: number;
+  R: number;
+  H: number;
+  k: number;
+}
 
 export interface FreezeSpec {
   ax: number;
@@ -80,6 +89,10 @@ export class Sheet {
   mesh: THREE.Mesh | null = null;
   geo: THREE.BufferGeometry | null = null;
   private aIce: THREE.BufferAttribute | null = null;
+  /** T6-N05-b · the vertex lift channel (m, per vertex): pressure ridges buckle the sheet up. */
+  private aLift: THREE.BufferAttribute | null = null;
+  /** Pressure ridges on this sheet (Ridges.ts writes k while they rise). */
+  readonly ridges: RidgeLift[] = [];
   private dirtyLo = Infinity;
   private dirtyHi = -1;
   private mat: THREE.MeshStandardMaterial | null = null;
@@ -424,6 +437,10 @@ export class Sheet {
     const a = new THREE.BufferAttribute(ice, 4);
     a.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aIce', a);
+    const lf = new THREE.BufferAttribute(new Float32Array(n * 4), 1);
+    lf.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aLift', lf);
+    this.aLift = lf;
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -433,6 +450,7 @@ export class Sheet {
     this.dirtyLo = Infinity;
     this.dirtyHi = -1;
     a.needsUpdate = true;
+    lf.needsUpdate = true;
     this.mat = createIceMaterial(this.uniforms);
     const mesh = new THREE.Mesh(g, this.mat);
     mesh.name = 'thinice.ice';
@@ -457,6 +475,31 @@ export class Sheet {
     return c;
   }
 
+  /** Corner lift (m) = the highest ridge swell at the corner (a smooth hump either side of the ring, jagged). */
+  private cornerLift(i: number, j: number): number {
+    const R = this.ridges;
+    if (!R.length) return 0;
+    const x = this.ax0 + i * this.T;
+    const z = this.az0 + j * this.T;
+    const W = this.T * 0.95;
+    let best = 0;
+    for (let r = 0; r < R.length; r++) {
+      const g = R[r];
+      if (g.k <= 0) continue;
+      const dx = x - g.cx;
+      const dz = z - g.cz;
+      const d = Math.abs(Math.sqrt(dx * dx + dz * dz) - g.R);
+      if (d >= W) continue;
+      const w = 1 - d / W;
+      const h = g.H * 0.5 * g.k * w * w * (3 - 2 * w);
+      if (h > best) best = h;
+    }
+    if (best <= 0) return 0;
+    // jagged: a per-corner hash (stable)
+    const hsh = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+    return best * (0.7 + 0.45 * (hsh - Math.floor(hsh)));
+  }
+
   /** Rewrite one tile's 4 vertices. */
   writeTile(k: number): void {
     const a = this.aIce;
@@ -472,6 +515,15 @@ export class Sheet {
     arr[o + 4] = this.cornerCrack(i + 1, j);
     arr[o + 8] = this.cornerCrack(i, j + 1);
     arr[o + 12] = this.cornerCrack(i + 1, j + 1);
+    const lf = this.aLift;
+    if (lf) {
+      const la = lf.array as Float32Array;
+      const v = k * 4;
+      la[v] = this.cornerLift(i, j);
+      la[v + 1] = this.cornerLift(i + 1, j);
+      la[v + 2] = this.cornerLift(i, j + 1);
+      la[v + 3] = this.cornerLift(i + 1, j + 1);
+    }
     for (let q = 0; q < 4; q++) {
       arr[o + q * 4 + 1] = br;
       arr[o + q * 4 + 2] = sh;
@@ -497,9 +549,8 @@ export class Sheet {
   flush(): void {
     const a = this.aIce;
     if (!a || this.dirtyHi < 0) return;
-    a.clearUpdateRanges();
-    addUpdateRange(a, this.dirtyLo * 4, (this.dirtyHi - this.dirtyLo + 1) * 4);
-    a.needsUpdate = true;
+    setUpdateRange(a, (this.dirtyHi - this.dirtyLo + 1) * 4, this.dirtyLo * 4);
+    if (this.aLift) setUpdateRange(this.aLift, this.dirtyHi - this.dirtyLo + 1, this.dirtyLo);
     this.dirtyLo = Infinity;
     this.dirtyHi = -1;
   }
@@ -613,6 +664,8 @@ export class Sheet {
     this.mat?.dispose();
     this.geo = null;
     this.aIce = null;
+    this.aLift = null;
+    this.ridges.length = 0;
     this.mesh = null;
   }
 

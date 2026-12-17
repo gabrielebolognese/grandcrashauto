@@ -9,6 +9,7 @@ import type { DefBatch, DefInfo } from './render/FleetRenderer';
 import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
 import { leakWatch } from '../../core/leakWatch';
 import { len3 } from '../../core/math';
+import { ICE_HOOK } from '../thinice/hook';
 
 /**
  * V01 · One spawned vehicle: a dynamic Rapier body (round cuboid from the recipe, mass × s³), a
@@ -45,6 +46,7 @@ const _l = new THREE.Vector3();
 const _rv = { x: 0, y: 0, z: 0 };
 const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv2 = { x: 0, y: 0, z: 0 };
+const _iceP = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const _paint = new THREE.Color();
 // fitHandle's own temps (it runs inside hit callbacks that still hold the shared ones)
@@ -88,6 +90,9 @@ export class FleetVehicle implements FleetVehicleHandle {
   wheelsGone = 0;
   /** V08 spikes: controller wheels with a burst tyre (low grip, rim radius); repair re-inflates them. */
   flatMask = 0;
+  /** T6-N05-b: the tyre grip multiplier on thin ice now (1 = off the ice), re-checked every 0.2 s. */
+  private iceK = 1;
+  private iceT = 0;
   /** V05: split: the body box only covers the front part. */
   shrunk = false;
   /** V05-b: centre of mass z (scaled) while shrunk (a buckled trailer's front half), 0 = the body origin. */
@@ -233,6 +238,8 @@ export class FleetVehicle implements FleetVehicleHandle {
         c.setWheelSideFrictionStiffness(ci, front ? h.sideF : h.sideR);
       }
       this.wheelOf.push(ci);
+      this.iceK = 1;
+      this.iceT = 0;
     }
     this.controller = c;
     if (vel) body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
@@ -355,6 +362,7 @@ export class FleetVehicle implements FleetVehicleHandle {
     const moving = this.preVel.lengthSq() > 0.02 || av.x * av.x + av.y * av.y + av.z * av.z > 0.01;
     this.still = moving ? 0 : this.still + dt;
     if (!c || this.dead) return;
+    if ((this.iceT -= dt) <= 0) this.iceGrip(b, c);
     if (this.driveHook) {
       this.driveHook(dt);
       c.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.wheelGroups, this.predicate);
@@ -400,6 +408,28 @@ export class FleetVehicle implements FleetVehicleHandle {
     c.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.wheelGroups, this.predicate);
     // parked + settled on its wheels: let Rapier put it to sleep (a contact wakes it)
     if (this.ai === 'parked' && this.still > FLEET.settleTime) b.sleep();
+  }
+
+  /** T6-N05-b: a frozen sheet under the body = every healthy tyre slides (studded trucks a bit less); off it = back. */
+  private iceGrip(b: RAPIER.RigidBody, c: RAPIER.DynamicRayCastVehicleController): void {
+    this.iceT = 0.2;
+    const fn = ICE_HOOK.gripAt;
+    let k = 1;
+    if (fn) {
+      const p = b.translation(_iceP);
+      const ice = fn(p.x, p.y - 1.5, p.z, this.mass);
+      if (ice > 0) k = ice;
+    }
+    if (Math.abs(k - this.iceK) < 0.01) return;
+    this.iceK = k;
+    const h = this.def.handling;
+    for (let i = 0; i < this.info.wheels.length; i++) {
+      const ci = this.wheelOf[i];
+      if ((this.wheelsGone | this.flatMask) & (1 << ci)) continue;
+      const front = this.def.axles[this.info.wheels[i].axle].steer !== 0;
+      c.setWheelFrictionSlip(ci, (front ? h.gripF : h.gripR) * k);
+      c.setWheelSideFrictionStiffness(ci, (front ? h.sideF : h.sideR) * Math.max(0.5, k));
+    }
   }
 
   postStep(): void {
@@ -1037,6 +1067,8 @@ export class FleetVehicle implements FleetVehicleHandle {
     }
     this.wheelsGone = 0;
     this.flatMask = 0;
+    this.iceK = 1;
+    this.iceT = 0;
   }
 
   /**

@@ -130,6 +130,14 @@ export class Floes {
     this.ctx.engine.scene.add(this.pool.object, this.slush.object);
   }
 
+  /** The shared slab geometry / material (pressure ridge plates reuse them). */
+  get slabGeometry(): THREE.BufferGeometry | null {
+    return this.geo;
+  }
+  get slabMaterial(): THREE.Material | null {
+    return this.mat;
+  }
+
   get cap(): number {
     return this.ctx.quality.level === 'low' || this.ctx.quality.level === 'medium' ? ICE.floeCapPhone : ICE.floeCap;
   }

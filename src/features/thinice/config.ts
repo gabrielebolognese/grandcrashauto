@@ -58,6 +58,11 @@ export const ICE = defineFeatureConfig('thinice', {
   dropBeyond: 6000, // auto sheets farther than this are dropped
   // under-ice camera
   underS: 6,
+  // T6-N05-b pressure ridges (big blasts push the ice into a ring of tilted slabs)
+  ridgeMin: 3, // blast power (impulse × kind / 10) for a ridge (a car bomb ≈ 2.5, `ice crack … 2` = 5)
+  ridgeMax: 6, // ridges alive at once (the oldest goes)
+  ridgeSegs: 140, // segments per ring at most (3 slabs + 1 collider each)
+  ridgeMaxR: 170, // m: bigger blasts shatter the sheet instead
 });
 
 export type IceCfg = typeof ICE;

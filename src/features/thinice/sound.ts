@@ -6,7 +6,8 @@ import { audioOut, noiseBuffer } from '../fleet/special/audio';
  * T6-N05 · the ice voice (generated WebAudio on the sfx bus): the signature BOOM of a crack racing under the sheet
  * (a long downward sine sweep with a metallic "pew" chirp on top, like a whale singing under your tyres: the real
  * sound of lake ice), the pings of crack tips, the crunch of a breaking tile. Delayed by distance (sound speed) and
- * darker far away. TODO(F11): F11 may voice the `thinice.*` events.
+ * darker far away. T6-N05-b: the big moments also go through F11's creak engine (material 'ice': the held groan
+ * of a pressure ridge, the impact of a car through the ice) when the cinematic mix runs; these voices stay on top.
  */
 
 function dist(ctx: GameContext, p: THREE.Vector3): number {
@@ -98,4 +99,38 @@ export function breakSound(ctx: GameContext, p: THREE.Vector3, k = 1): void {
 export function freezeSound(ctx: GameContext): void {
   for (let i = 0; i < 9; i++) sweep(ctx, i * 0.28, 'sine', 1800 + i * 260 + Math.random() * 300, 3200 + i * 300, 0.5, 0.05, 9000);
   noise(ctx, 0, 2.8, 0.08, 'highpass', 6000);
+}
+
+/** F11 (T8) creaks, material 'ice': a held groan (drop) or an impact; silent when the cinematic mix is off. */
+function cineIce(ctx: GameContext, p: THREE.Vector3, size: number, impact: boolean): void {
+  const c = ctx.audio.cineCreaks;
+  if (!c) return;
+  try {
+    if (impact) c.onCollapseImpact({ position: p, energy: size * size * 1e4, size, kind: 'ice' });
+    else c.onCollapseFall({ position: p, height: size, kind: 'ice', mode: 'drop' });
+  } catch {
+    /* audio is optional */
+  }
+}
+
+/** A pressure ridge piling up (ring radius R m, strength k): grinding crunches, the ice-on-ice squeal, the groan. */
+export function ridgeSound(ctx: GameContext, p: THREE.Vector3, R: number, k: number): void {
+  const d = Math.max(0, dist(ctx, p) - R * 0.6);
+  const a = Math.min(1.2, 0.5 + k * 0.4) * Math.max(0.06, 1 - d / 1500);
+  const delay = Math.min(1.4, d / 340);
+  for (let i = 0; i < 10; i++) {
+    const t = delay + Math.random() * 1.1;
+    noise(ctx, t, 0.18 + Math.random() * 0.25, (0.12 + Math.random() * 0.14) * a, 'bandpass', 700 + Math.random() * 2200, 1.4);
+  }
+  sweep(ctx, delay + 0.1, 'sawtooth', 820 + Math.random() * 200, 520, 0.9, 0.035 * a, 2600);
+  sweep(ctx, delay + 0.35, 'sawtooth', 1150, 760 + Math.random() * 100, 0.6, 0.025 * a, 3200);
+  sweep(ctx, delay, 'sine', 62, 30, 1.6, 0.5 * a, 300);
+  noise(ctx, delay, 1.4, 0.18 * a, 'lowpass', 380);
+  cineIce(ctx, p, Math.min(120, 20 + R * 0.6), false);
+}
+
+/** Something big went through (F11 ice impact under the crunch). */
+export function throughSound(ctx: GameContext, p: THREE.Vector3, mass: number): void {
+  breakSound(ctx, p, Math.min(1.2, 0.6 + mass / 20000));
+  cineIce(ctx, p, Math.min(40, 6 + mass / 1500), true);
 }

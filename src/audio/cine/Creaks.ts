@@ -14,7 +14,7 @@ const GIANT_MAT: Record<string, CreakMat> = { titanTree: 'wood', neonTitan: 'woo
 /** Giants whose canopy carries a town: a glass shower when they come down. */
 const CANOPY_TOWN: Record<string, boolean> = { titanTree: true, neonTitan: true };
 /** D03 structure kind → material. */
-const STRUCT_MAT: Record<string, CreakMat> = { tower: 'concrete', building: 'concrete', bridge: 'metal', pylon: 'metal', crane: 'metal', tree: 'wood', wonder: 'stone', misc: 'concrete' };
+const STRUCT_MAT: Record<string, CreakMat> = { tower: 'concrete', building: 'concrete', bridge: 'metal', pylon: 'metal', crane: 'metal', tree: 'wood', wonder: 'stone', misc: 'concrete', ice: 'ice' }; // T6 hook (T6-N05-b): thin ice ridges / through groan as 'ice'
 const MATS: readonly CreakMat[] = ['wood', 'stone', 'concrete', 'metal', 'soft', 'crystal', 'bone', 'ice'];
 
 /**

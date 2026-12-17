@@ -15,18 +15,31 @@ import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 export interface SheetUniforms {
   uGrow: { value: number };
   uFront: { value: number }; // 1 = freezing (white front), 0 = melting (dark wet front)
+  /** T6-N05-b · the hockey rink painted into the ice: (centre x, z ABSOLUTE, yaw, on 0/1). */
+  uRink: { value: THREE.Vector4 };
 }
 
 export function newSheetUniforms(): SheetUniforms {
-  return { uGrow: { value: 0 }, uFront: { value: 1 } };
+  return { uGrow: { value: 0 }, uFront: { value: 1 }, uRink: { value: new THREE.Vector4(0, 0, 0, 0) } };
 }
+
+/** Rink size (m): half length / half width / corner radius (Rink.ts builds the boards on the same outline). */
+export const RINK_HL = 30;
+export const RINK_HW = 15;
+export const RINK_CR = 8.5;
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aIce;
+attribute float aLift;
 varying vec4 vIce;
 varying vec3 vIceW;
+varying float vLift;
+`;
+const VERT_LIFT = /* glsl */ `
+transformed.y += aLift;
 `;
 const VERT_MAIN = /* glsl */ `
+vLift = aLift;
 vIce = aIce;
 vIceW = (modelMatrix * vec4(transformed, 1.0)).xyz;
 `;
@@ -38,8 +51,14 @@ uniform vec3 uOrigin;
 uniform vec3 uWind;
 uniform float uTime;
 uniform float uNight;
+uniform vec4 uRink;
 varying vec4 vIce;
 varying vec3 vIceW;
+varying float vLift;
+float iceLine(float d, float w) {
+  float f = fwidth(d) * 0.75 + 1e-4;
+  return 1.0 - smoothstep(w - f, w + f, d);
+}
 vec2 iceH2(vec2 p) {
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
   return fract(sin(p) * 43758.5453);
@@ -84,6 +103,34 @@ vec2 wd = normalize(uWind.xz + vec2(0.001, 0.0));
 vec2 wq = vec2(dot(ap, wd), dot(ap, vec2(-wd.y, wd.x)));
 float drift = smoothstep(0.55, 0.85, iceNoise(vec2(wq.x * 0.025, wq.y * 0.22)) * 0.7 + iceNoise(ap * 0.06) * 0.45);
 ice = mix(ice, vec3(0.93, 0.96, 1.0), drift * (0.35 + 0.5 * tk));
+// the hockey rink: resurfaced glassy ice + the painted lines (under the cracks: they cut through it)
+float iceRink = 0.0;
+if (uRink.w > 0.5) {
+  vec2 rd = ap - uRink.xy;
+  float rc = cos(uRink.z), rs = sin(uRink.z);
+  vec2 q = vec2(rc * rd.x - rs * rd.y, rs * rd.x + rc * rd.y);
+  vec2 aq = abs(q);
+  vec2 rb = vec2(${RINK_HL.toFixed(1)}, ${RINK_HW.toFixed(1)}) - ${RINK_CR.toFixed(1)};
+  float sd = length(max(aq - rb, 0.0)) - ${RINK_CR.toFixed(1)} + min(max(aq.x - rb.x, aq.y - rb.y), 0.0);
+  {
+    iceRink = 1.0 - smoothstep(-0.05, 0.05, sd);
+    vec3 rk = vec3(0.90, 0.95, 0.99);
+    float crease = (1.0 - smoothstep(1.75, 1.85, length(vec2(aq.x - 26.6, aq.y)))) * step(aq.x, 26.6);
+    rk = mix(rk, vec3(0.50, 0.74, 0.96), crease * 0.85);
+    vec2 fo = vec2(aq.x - 20.0, aq.y - 7.0);
+    float red = iceLine(aq.x, 0.16);
+    red = max(red, iceLine(abs(aq.x - 26.6), 0.05));
+    red = max(red, iceLine(abs(length(fo) - 4.5), 0.06));
+    red = max(red, iceLine(length(fo), 0.3));
+    red = max(red, iceLine(length(vec2(aq.x - 6.0, aq.y - 7.0)), 0.3));
+    float blue = iceLine(abs(aq.x - 7.6), 0.16);
+    blue = max(blue, iceLine(abs(length(q) - 4.5), 0.06));
+    blue = max(blue, iceLine(length(q), 0.16));
+    rk = mix(rk, vec3(0.82, 0.10, 0.12), red);
+    rk = mix(rk, vec3(0.10, 0.24, 0.74), blue);
+    ice = mix(ice, rk, 0.94 * iceRink);
+  }
+}
 // crack network: fine hairlines always, the big pattern opens with vCrack
 float e1 = iceEdge(ap / 4.5);
 float e2 = iceEdge(ap / 13.0 + 7.3);
@@ -100,6 +147,10 @@ ice = mix(ice, vec3(0.02, 0.05, 0.08), open);
 // the white front (freezing) / dark wet band (melting)
 float band = 1.0 - smoothstep(0.0, 0.06, front);
 ice = mix(ice, mix(vec3(0.15, 0.22, 0.28), vec3(1.0), uFront), band);
+// pressure ridges: crushed blue-white rubble where the sheet buckles up
+float ridgeK = smoothstep(0.03, 0.45, vLift);
+ice = mix(ice, vec3(0.80, 0.91, 0.97), ridgeK * 0.55);
+ice = mix(ice, vec3(0.32, 0.58, 0.74), (1.0 - smoothstep(0.0, 0.07, e1)) * ridgeK * 0.75);
 diffuseColor.rgb = ice;
 float iceSpark = step(0.996, iceH1(floor(ap * 9.0) + floor(uTime * 2.0))) * (0.4 + 0.6 * tk);
 float iceOpen = open;
@@ -117,6 +168,11 @@ if (!gl_FrontFacing) {
 }
 `;
 
+// lifted (ridge) ice: the face normal from the derivatives (flat ice keeps the smooth up normal: identical there)
+const FRAG_NORMAL = /* glsl */ `
+if (vLift > 0.004) normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+`;
+
 let mat: THREE.MeshStandardMaterial | null = null;
 
 /** One material per sheet (the program is shared: same cache key), its own uGrow / uFront. */
@@ -126,19 +182,23 @@ export function createIceMaterial(u: SheetUniforms): THREE.MeshStandardMaterial 
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGrow = u.uGrow;
     sh.uniforms.uFront = u.uFront;
+    sh.uniforms.uRink = u.uRink;
     sh.uniforms.uOrigin = G.uOrigin;
     sh.uniforms.uWind = G.uWind;
     sh.uniforms.uTime = G.uTime;
     sh.uniforms.uNight = G.uNight;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_LIFT}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_MAIN}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n${FRAG_MAP}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.05, iceRink);')
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${FRAG_NORMAL}`)
       .replace('#include <emissivemap_fragment>', FRAG_EMIT);
   };
-  m.customProgramCacheKey = () => 'thinice.v1';
+  m.customProgramCacheKey = () => 'thinice.v2';
   return m;
 }
 
@@ -146,6 +206,7 @@ export function createIceMaterial(u: SheetUniforms): THREE.MeshStandardMaterial 
 export function warmGeometry(): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(1, 1);
   g.setAttribute('aIce', new THREE.BufferAttribute(new Float32Array(4 * 4), 4));
+  g.setAttribute('aLift', new THREE.BufferAttribute(new Float32Array(4), 1));
   return g;
 }
 
