@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1014 · 2026-12-17
+Endpoint version: 1015 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13260,6 +13260,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1015 · 2026-12-17:** Fixed a crash in the tyre-grip hook when the Galleria's wet floors and the arctic ice were both active (every car's wheels hit a stack overflow). Mole lane notes updated.
 
 - **v1014 · 2026-12-17:** Base SAM sites now set a Gyre gunship's engines on fire instead of killing it outright, so two hits start the slow-mo long fall. 'gyre lock nearest train' makes the orbit follow a train across the countryside.
 

@@ -4,6 +4,47 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N08 Mole** (landed v1005 + v1009) `src/features/mole/` (feature `mole`, slot postCamera order 7 (it writes the
+  camera), mode `mole` (PlayerModes augmentation, generic block: moveY thrust, moveX steer, up/down pitch, boost
+  overdrive), playable `mole` (Machines), spawnable `mole.portal` (launch pit, nose down), `ctx.mole` /
+  `ctx.features.mole` = MoleSystem (IMole in types.ts), events `mole.crack|breakout|blast|dive`, config
+  `CONFIG.features.mole`, command `mole …` (MOLE_DOC in MoleSystem.ts, parser in index.ts), deep link `?mole=`, agent
+  state `mole`, Codex T6-N08, god items World ▸ Mole (run / here / x-ray toggle / fill)).
+  - ONE machine, kinematic path-follower: ABSOLUTE nose (ax, ay, az) + yaw / pitch (rate-limited), `cover` = ground −
+    (axis + R) is "depth" everywhere (spec's depth). `Path.ts` = ABSOLUTE ring buffer, node i at s = i·1.5 m (3D arc),
+    extrapolates past both ends; `place()` pre-bores 140 m behind the start (the train needs it) + a launch shaft
+    portal 70 m back. Reverse (S) walks back along the path and truncates it. `gen` bumps on every place / reset / fill.
+  - `Tunnel.ts`: rings = InstancedPool (2 LOD bands, instance colour marker bands every 50) in their OWN FIFO (they stay
+    when the line restarts), placed at the shield tail only where the node was ≥ R + 0.5 under the ground (no rings
+    poking out). Unlit `tunnelMaterial()` (vc MeshBasic + onBeforeCompile: view-distance fade to black, `TUNNEL_UNIFORMS`
+    light flicker). Portals = InstancedPool of a concrete collar (+Z = into the tunnel; exit = yaw+π; shaft = straight
+    down). Chamber (rock face in front of the cutter, child of the machine root) only for the head cam. `xrayGrid()` =
+    ABSOLUTE 10/50 m grid plane on the ground above the nose while x-ray is on.
+  - `Surface.ts` (0.25 s tick above the nose; S = power × (24 − cover)/20 × (od 2), r = 6 + cover/2 (×2 od)): Rapier
+    ball query (thawNear first) → hop impulses; lagged point 30 m behind → pull toward the line; cracks = `fx.gouge`
+    strips (they chain when the next starts within 1.5 m) zig-zag + branches + dust; cover < 4 → small D04 craters;
+    D01 'shake' hit r each tick (props); D08 nearestNode → leak (every 20 m) / ignite (every 70 m, S > 0.6); water
+    geysers (city only, fx kit particles, lift cars standing on them); D02 `forEachSection` lean accumulator per lot
+    (stages: base impact, glass, then `collapse(set, lot, 0)` past 6°; NO lean visual: D02 has no lean API, follow-up);
+    W06 trench runs every 40 m outside flat zones (≤ 20 per session shared with breakout mounds / explode calderas),
+    trees via hitTrees.
+  - Breakout: armed only after cover > 4 once; cover ≤ 2 (or hold E: pitch forced 30°, 9 m/s) → dome (W06 mound or
+    12 DebrisPool slabs in flat zones), hold time 0.35 for 2.2 real s, cinematic, own low shot camera 4.6 s, bigMoment;
+    0.6 game s later the eruption (D01 explosion r 22 impulse 16, D04 crater r 12, F02 medium, glass 45 m, exit portal);
+    surfaced when the axis reaches ground + R − 0.8. Surfaced = slow driveable (D01 'impact' r 8 at the nose every
+    0.25 s: NOT 'crush', D04 would crater every tick), Ctrl dives (entry portal + crater). FIRE (weapons `lend`,
+    read `input.pressed('weapon.fire')`) = blast ring; X = huge blast (fx.blast huge r 60, D04 r 30, caldera, D02
+    collapses ≤ 80 m) then auto reset after 6 s.
+  - `Ride.ts` (Slice C): the PLAYER car only, via `PlayerVehicle.lockTo` (T6-N02 hook): portal within 9 m heading in
+    (shafts: drive over the 7 m mouth, any heading) → dip → path at max(18, speed) on the walkway → out of the partner
+    (entry ↔ exit/shaft forward, exit ↔ entry/shaft backward, middle node must be underground) → released with its
+    velocity (shaft = fired up). Camera rides behind inside the tube (after the rig).
+  - `Cam.ts`: xray (default) / bore (walkway beside the train, 34 m back) / surface / head; C = every rig mode change.
+  - NEVER SEEN ON SCREEN. The one smoke (`--params "mole=mole here depth 10;…"`): no Mole errors, but the deep link
+    did not visibly fire (screenshot in car mode) and the run showed the ICE_HOOK recursion below. First live look:
+    `teleport downtown; mole here depth 10; mole gas 1; mole cam xray` (x-ray additive colours, grid), `mole cam bore`
+    (is the tube closed around the eye? the gantry y on the invert), `mole cam head` (chamber), `mole run downtown;
+    wait 30; mole breakout; wait 8` (shot camera, dome slabs, crater), then `become car` and drive into the shaft.
 - **T6-N04 Railbreaker** `src/features/railbreaker/` (feature `railbreaker`, slot postCamera (it drives the camera),
   mode `breaker`, playable `railbreaker` (Become ▸ Machines), spawnable `railbreaker.train` (driverless, autopilot gas
   0.6), `ctx.features.railbreaker` = Breaker (IRailbreaker in types.ts), events `railbreaker.derail|lay|cut|tanker`,
@@ -1134,6 +1175,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (chunks fly as D01 facade debris), so (1) covers it.
 
 ## Gotchas
+- `thinice/hook.ts` ICE_HOOK.gripAt is a REGISTRY behind a setter (setting adds a provider, reading returns one
+  re-entrancy-guarded combined fn, null clears): mall (`src/features/mall`) and biome-arctic both re-wrap it every frame
+  as "prev" chains → they called each other forever (stack overflow in every wheel ray, fleet + vehicle). Don't turn
+  it back into a plain field.
 - Fleet hide masks live in a Float32 state: `-1 >>> 1` rounds to 2^31 and hides NOTHING in the shader (RigidRigs had
   it); "hide everything" = `0xffff`. Negative = show only those bits.
 - Python edits on Windows: open(..., newline='\n') or files turn CRLF (git normalises, but Edit gets confused).
@@ -1208,6 +1253,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- T6-N08 Mole: D02 lean visual (a `cityDamage.lean(set, lot, deg, dir)` that tilts the live sections; now only base
+  hits + collapse), fleet / traffic cars through the tunnel ride (player car only now), conveyor belt scroll, cutter
+  grind sound of its own (heavy MachineSound now), creaks heard from the surface (F11 cineCreaks).
 - **T6-N09 Gigafactory NEVER SEEN ON SCREEN** (one smoke: boots clean). First live look: `giga go; wait 3` (where did
   the survey put it? north z ≈ −760 in the smoke; pad skirt height, glass look, arm proportions vs the line), `giga
   build surprise` (orbit camera inside the hall, lock height on the shuttle (lockLift), panel tearing, booth curtains,
