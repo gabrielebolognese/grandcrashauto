@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 923 · 2026-12-17
+Endpoint version: 924 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12219,6 +12219,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v924 · 2026-12-17:** Teleport arrivals reveal sooner: the terrain counts the far 4 km tiles as cover (cold ground arrivals always waited the full 2 s), a god-menu hover now really warms the destination, and air arrivals get coverage out to their whole view. Try: god menu Teleport, hover a far place, then go.
 
 - **v923 · 2026-12-17:** B15: north-west in ring 2 the land ends at the Edge, an 800 m cliff over a sea of clouds, with floating isles on anchor chains, waterfalls and chain bridges. Try 'isles go air', 'isles cut nearest' (it tilts, drifts, collides, sinks) or 'edge go car' (Tab → Chaos → Floating isles).
 

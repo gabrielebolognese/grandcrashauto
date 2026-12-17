@@ -96,7 +96,7 @@ export class Terrain implements ITerrain {
   /** Z09 (T1): a teleport destination being warmed up (god menu / map hover), ABSOLUTE; until = frame. */
   private pre = { x: 0, z: 0, r: 0, until: 0 };
   /** T1 hook (Z09-h): the arrival's cover tiles, wanted from prepare() on (before the new camera's first select). */
-  private cover = { x: 0, z: 0, until: 0 };
+  private cover = { x: 0, z: 0, r: 0, until: 0 };
   private groundUnderCam = 0;
   /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
   private regionalBase = 0;
@@ -408,8 +408,15 @@ export class Terrain implements ITerrain {
     }
     // T1 hook (Z09-h): the cover tiles go out on the first pump after prepare(), ahead of its collider chunks (the
     // pump runs before select: without this the arrival colliders filled every worker's pipeline first)
-    if (rush && now < this.cover.until) this.tiles.prefetch(this.cover.x, this.cover.z, Math.max(this.viewDist, q.terrainViewDistance ?? 2200), -3.5e6, this.tiles.coverLevels);
-    if (now < this.pre.until) this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, CONFIG.streaming.prefetchPriority ?? 3000);
+    if (now < this.pre.until) {
+      this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, CONFIG.streaming.prefetchPriority ?? 3000);
+      // T1 hook (Z09-i): the 4 km cover tiles out to an air arrival's view (~5 km at 500 m; pre.r stays ≤ 2.6 km for
+      // the finer levels): pass-B air arrivals still showed 40–49 holes at control after a hover
+      if (this.tiles.coverLevels > 0) this.tiles.prefetch(this.pre.x, this.pre.z, this.airCoverR(), CONFIG.streaming.prefetchPriority ?? 3000, this.tiles.coverLevels);
+    }
+    // Z09-i: AFTER the hover prefetch: wantJob overwrites a queued job's priority, so in this order the hovered
+    // place's cover tiles keep −3.5e6 (before, the prefetch put them back at −5000, behind the arrival colliders)
+    if (rush && now < this.cover.until) this.tiles.prefetch(this.cover.x, this.cover.z, Math.max(this.viewDist, this.cover.r, q.terrainViewDistance ?? 2200), -3.5e6, this.tiles.coverLevels);
     this.pool.pump(budgetMs);
     this.tick('pump');
     const deadline = performance.now() + budgetMs;
@@ -1264,7 +1271,7 @@ export class Terrain implements ITerrain {
    * collider chunks within `radius` go first, then the coarse coverage tiles (coarsest first), then the rest nearest
    * first, scatter last, for `rushS` seconds.
    */
-  prioritize(ax: number, az: number, radius: number, rushS = 3): void {
+  prioritize(ax: number, az: number, radius: number, rushS = 3, air = false): void {
     if (!this.ready) return;
     const q = this.ctx.quality.current as { terrainViewDistance?: number };
     const keep = Math.max(this.viewDist, q.terrainViewDistance ?? 2200) + 500;
@@ -1295,8 +1302,19 @@ export class Terrain implements ITerrain {
       this.cover.x = ax; // T1 hook (Z09-h)
       this.cover.z = az;
       this.cover.until = this.rushUntil;
-      this.tiles.prefetch(ax, az, keep - 500, -3.5e6, this.tiles.coverLevels);
+      this.cover.r = air ? this.airCoverR() : 0; // Z09-i: the view of the arrival, not of the camera you leave
+      this.tiles.prefetch(ax, az, Math.max(keep - 500, this.cover.r), -3.5e6, this.tiles.coverLevels);
     }
+  }
+
+  /** Z09-i (T1): view distance of an air arrival (teleport alt 500 m), for its cover tiles. */
+  private airCoverR(): number {
+    const T = CONFIG.terrain;
+    const q = this.ctx.quality.current as { terrainViewDistance?: number };
+    const mob = this.ctx.quality.isMobile ? T.mobile : null;
+    const altView = mob ? mob.altitudeView : T.altitudeView;
+    const maxView = mob ? Math.min(T.maxViewDistance, mob.maxViewDistance) : T.maxViewDistance;
+    return Math.min(maxView, (q.terrainViewDistance ?? 2200) * (1 + (altView * 440) / 1000));
   }
 
   /** Boosted budgets while a cover hides the screen: uploads × k, collider builds 4 per frame (k ≤ 1 = normal). */

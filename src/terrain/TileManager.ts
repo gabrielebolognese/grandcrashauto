@@ -139,21 +139,11 @@ export class TileManager {
     let holes = 0;
     for (const leaf of this.leafList) {
       if (leaf.slot >= 0) continue;
-      let a = this.parentOf(leaf);
-      while (a && a.slot < 0) a = this.parentOf(a);
+      const a = this.readyAncestor(leaf); // T1 hook (Z09-i): skips missing levels (L1 nodes get no rec)
       if (a) fallback.add(a);
     }
     // drop fallback tiles that sit inside another fallback tile
-    for (const a of [...fallback]) {
-      let p = this.parentOf(a);
-      while (p) {
-        if (fallback.has(p)) {
-          fallback.delete(a);
-          break;
-        }
-        p = this.parentOf(p);
-      }
-    }
+    for (const a of [...fallback]) if (this.coveredBy(a, fallback)) fallback.delete(a); // T1 hook (Z09-i)
     for (const a of fallback) this.drawList.push(a);
     for (const leaf of this.leafList) {
       if (this.coveredBy(leaf, fallback)) continue;
@@ -267,17 +257,35 @@ export class TileManager {
     return r;
   }
 
-  private parentOf(r: TileRec): TileRec | null {
-    if (r.level >= CONFIG.terrain.maxLevel) return null;
-    return this.recs.get(tileKey(r.level + 1, Math.floor(r.tx / 2), Math.floor(r.tz / 2))) ?? null;
+  /**
+   * T1 hook (Z09-i): ancestors are looked up level by level, skipping levels without a rec. The old parentOf() chain
+   * stopped at the first missing parent, and L1 internal nodes never get a rec (visit() only keeps L ≥ 2), so after a
+   * teleport every cold L0 leaf counted as a hole even with its 4 km cover tile ready: the arrival check (holes 0)
+   * then waited for the carved L0 tiles (first-touch corridors) and every ground arrival timed out (Z09-i GPU run).
+   */
+  private readyAncestor(r: TileRec): TileRec | null {
+    const maxL = CONFIG.terrain.maxLevel;
+    let tx = r.tx;
+    let tz = r.tz;
+    for (let l = r.level + 1; l <= maxL; l++) {
+      tx = Math.floor(tx / 2);
+      tz = Math.floor(tz / 2);
+      const a = this.recs.get(tileKey(l, tx, tz));
+      if (a && a.slot >= 0) return a;
+    }
+    return null;
   }
 
   private coveredBy(r: TileRec, set: Set<TileRec>): boolean {
     if (!set.size) return false;
-    let p = this.parentOf(r);
-    while (p) {
-      if (set.has(p)) return true;
-      p = this.parentOf(p);
+    const maxL = CONFIG.terrain.maxLevel;
+    let tx = r.tx;
+    let tz = r.tz;
+    for (let l = r.level + 1; l <= maxL; l++) {
+      tx = Math.floor(tx / 2);
+      tz = Math.floor(tz / 2);
+      const a = this.recs.get(tileKey(l, tx, tz));
+      if (a && set.has(a)) return true;
     }
     return false;
   }
@@ -322,23 +330,37 @@ export class TileManager {
 
   /** Upload pending tiles within the time budget. Returns ms used. */
   upload(deadline: number, offsetX: number, offsetZ: number): void {
-    // nearest-wanted first: they are pushed in priority order already; drop stale ones
-    while (this.uploadQueue.length && performance.now() < deadline) {
-      const r = this.uploadQueue.shift()!;
-      if (!r.data) continue;
-      if (this.frame - r.lastWanted > 30) {
-        r.data = null; // not needed any more
-        continue;
+    // T1 hook (Z09-i): during a teleport rush the coarse coverage tiles upload first. The queue is FIFO, so results of
+    // finer / old-view tiles that came back earlier took the boosted budget while the new view still had holes.
+    if (this.rush) {
+      const coarse = CONFIG.terrain.maxLevel - this.rushLevels;
+      for (let i = 0; i < this.uploadQueue.length && performance.now() < deadline; ) {
+        const r = this.uploadQueue[i];
+        if (r.level > coarse) {
+          this.uploadQueue.splice(i, 1);
+          this.uploadOne(r, offsetX, offsetZ);
+        } else i++;
       }
-      const slot = r.slot >= 0 ? r.slot : this.allocSlot(); // W03: a regenerated tile reuses its slot in place
-      if (slot < 0) {
-        this.stats.overflow++;
-        r.data = null;
-        continue;
-      }
-      this.fill(slot, r, offsetX, offsetZ);
-      if (r.lakes && this.onLakes) this.onLakes(r.lakes);
     }
+    // nearest-wanted first: they are pushed in priority order already; drop stale ones
+    while (this.uploadQueue.length && performance.now() < deadline) this.uploadOne(this.uploadQueue.shift()!, offsetX, offsetZ);
+  }
+
+  private uploadOne(r: TileRec, offsetX: number, offsetZ: number): void {
+    if (!r.data) return;
+    // Z09-i: in a rush a tile nobody wanted for 4 selections is the place you left: drop it at once
+    if (this.frame - r.lastWanted > (this.rush ? 4 : 30)) {
+      r.data = null; // not needed any more
+      return;
+    }
+    const slot = r.slot >= 0 ? r.slot : this.allocSlot(); // W03: a regenerated tile reuses its slot in place
+    if (slot < 0) {
+      this.stats.overflow++;
+      r.data = null;
+      return;
+    }
+    this.fill(slot, r, offsetX, offsetZ);
+    if (r.lakes && this.onLakes) this.onLakes(r.lakes);
   }
 
   private allocSlot(): number {

@@ -19,6 +19,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..').replace(/\\/g, '/');
 const dir = join(root, '.smoke', 'genbench').replace(/\\/g, '/');
 const arg = process.argv.indexOf('--spots');
+// Z09-i: --cold = the cover tiles FIRST at each spot (what a teleport arrival's first job pays in a fresh worker region)
+const cold = process.argv.includes('--cold');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -34,6 +36,7 @@ const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.
 buildTile(6, 0, 0, seed); buildChunk(0, 0, seed); buildTile(3, 0, 0, seed); // JIT + home region
 const T = (L: number, x: number, z: number) => { const S = 64 * 2 ** L; return t(() => buildTile(L, Math.floor(x / S), Math.floor(z / S), seed)); };
 for (const [x, z] of ${JSON.stringify(spots)}) {
+  if (${cold}) { const l6 = T(6, x, z); const l6b = T(6, x + 4096, z); const l5 = T(5, x, z); console.log(\`[gen] \${x},\${z}: COLD L6 \${l6} · L6 neighbour \${l6b} · L5 \${l5}\`); }
   const k = t(() => corridorsInRect(x - 200, z - 200, x + 200, z + 200));
   const c = t(() => buildChunk(Math.floor(x / 128), Math.floor(z / 128), seed));
   const c2 = t(() => buildChunk(Math.floor(x / 128) + 1, Math.floor(z / 128), seed));

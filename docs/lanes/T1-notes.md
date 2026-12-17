@@ -577,6 +577,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   NOT measured (budget spent). teleport-timing.mjs now pauses V8 over CDP when the page stalls (`stallStacks`: two
   stacks 3 s apart + source snippets, in the log and json `stall`) → the next run names the ring-4 hang's code.
   Next (Z09-i): re-run; read `[tt] stall stack`; ask its owner.
+- **Z09-i GPU timing re-run** (2026-12-17, v912, with Z09-h's fixes; T2/T3/T5 Z09-h asks still open, T4's landed
+  v914 = after the run): FAIL. 20 hops, NO hang (no stall stack to read), 298 s. Ground control median cold 3.28 s /
+  prefetch 3.37 (gain −3 %), air 1.33 / 1.24, EVERY stream timed out (2.0 s / air 0.8), holes@ctl 21–193 in all 20,
+  10.6 fps median. `genbench --cold` (new flag: cover tiles FIRST at the run's real destinations): cold L6 9–125 ms
+  → generation is NOT the bottleneck. Three T1-side causes found by reading the code (all fixed, T1 hooks in
+  src/terrain marked Z09-i, NOT measured: budget spent):
+  1. **Holes that never were**: TileManager's fallback walk (`parentOf` chain) stopped at the first missing rec, and
+     L1 internal nodes never get a rec (visit() only keeps L ≥ 2) → after a teleport every cold L0 leaf (~40–50 of
+     them on the ground) counted as a hole even with its 4 km cover tile ready, so `arrivalReady` waited for the
+     carved L0 tiles (first-touch corridors) and EVERY ground arrival timed out. Now `readyAncestor` / `coveredBy`
+     look levels up by key, skipping gaps (draws the coarse ancestor instead of a void, visually better too).
+  2. **Pass B demoted the cover**: Terrain.update called the hover prefetch (−5000) AFTER the rush cover want
+     (−3.5e6); `wantJob` overwrites a queued job's priority → after a hover the cover tiles fell behind the arrival
+     collider chunks (= why prefetch never helped). Order swapped.
+  3. **Air view > prefetch radius**: a 500 m camera sees ~5 km, the hover prefetch covered 2.2 km (B air still 40–49
+     holes). The L6 cover level is now wanted out to `airCoverR()` (prefetch always, prioritize when `air`: new
+     optional 5th arg of ITerrain.prioritize, Streaming passes it). Plus: during a rush the upload queue takes the
+     rush levels first (it was FIFO) and drops tiles unwanted for 4 selections (was 30).
+  Hitch owners (582 slow frames): teleport 4.9 s (T2 ask open), structures 3.2 (T4 fixed v914), wondersUi 2.95 =
+  provider **violet 2206 ms** one call (B14 structures nearestSite 16 km arch search, T3), world 2.7, hyperloop 2.1
+  (T5 open), water 1.8 (T3 open), neonforest 1.8, clockwork 613 / eruption.dive 387 (T4), shader compiles
+  world-ground (towns) 2.2 s (T5 open), wonders.solid 2.1 s (T4 fixed v914), lib:vc.flat 1.15 s.
+  Next (Z09-j): re-run after T2/T3/T5 answer; expect ground stream to resolve (no false holes) → if colliders are
+  then the 2 s wall, look at `colliders.requestArea` first-touch chunks (corridors 0.3–0.7 s per worker).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

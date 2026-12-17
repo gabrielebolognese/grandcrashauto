@@ -91,7 +91,7 @@ export class Streaming implements IStreaming {
     const radius = Math.min(o?.radius ?? C.radius, C.radius);
     // 2 + 3 · cancel + prioritise
     try {
-      ctx.terrain.prioritize?.(ax, az, radius, C.rushS);
+      ctx.terrain.prioritize?.(ax, az, radius, C.rushS, !!o?.air);
     } catch {
       /* terrain */
     }

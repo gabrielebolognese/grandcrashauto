@@ -1292,7 +1292,7 @@ export interface ITerrain extends GameSystem {
   /** Streaming focus (Game calls it every frame with the player/camera position, LOCAL). */
   setFocus?(pos: THREE.Vector3): void;
   /** Z09 (T1): a teleport lands at ABSOLUTE (ax, az): cancel far work, colliders + coarse tiles first for `rushS` s. */
-  prioritize?(ax: number, az: number, radius: number, rushS?: number): void;
+  prioritize?(ax: number, az: number, radius: number, rushS?: number, air?: boolean): void;
   /** Z09 (T1): boosted budgets while a cover hides the screen (uploads × k, collider builds 4 / frame); 1 = normal. */
   setBoost?(k: number): void;
   /** Z09 (T1): warm a possible destination up (ABSOLUTE): coarse tiles + collider data at low priority. */
