@@ -10,7 +10,7 @@ export const COLOSSUS_DOC =
   'colossus wheel on|off · colossus boom DEG (−14…22: below 0 the wheel digs) · colossus drive S [gear] (S seconds, negative = back; gear = 32 km/h god gear) · ' +
   'colossus turn left|right DEG · colossus eat [tallest|nearest] (face the tallest building within 400 m, wheel into its base, creep in sweeping the boom) · ' +
   'colossus spill (the whole belt rains off) · colossus drop (the runaway wheel) · colossus collapse (the whole machine falls, slow-mo) · colossus restore · ' +
-  'colossus cam chase|cab|wheel|belt · colossus spawn [ahead N] (place it without driving) · colossus runaway [ahead N] (a loose 400 t wheel) · colossus stats · colossus exit';
+  'colossus cam chase|cab|wheel|belt · colossus spawn [ahead N] (place it without driving) · colossus runaway [ahead N] (a loose 400 t wheel) · colossus horn · colossus stats · colossus exit';
 
 const _p = new THREE.Vector3();
 
@@ -189,6 +189,9 @@ export function colossusCommand(sys: ColossusSystem, args: string[]): string {
     case 'out':
       void ctx.control.become('car');
       return 'back in the car';
+    case 'horn':
+      sys.horn();
+      return 'HOOOONK · HOOOONK';
     case 'stats':
       return JSON.stringify(sys.stats);
     default:

@@ -169,6 +169,12 @@ export class RunawayWheel {
     if (!dmg || hs < 1.5) return;
     _v.set(vx / hs, 0, vz / hs);
     _p.set(t.x + _v.x * (DIM.wheelR - 1), t.y - DIM.wheelR * 0.45, t.z + _v.z * (DIM.wheelR - 1));
+    try {
+      ctx.npcs.ragdollHit?.(_p.x, _p.y, _p.z, DIM.wheelR, _v.x * hs * 1.3, 8 + hs * 0.5, _v.z * hs * 1.3);
+      ctx.ragdolls?.throwAt(_p, DIM.wheelR, _v.x * hs * 1.3, 8 + hs * 0.5, _v.z * hs * 1.3);
+    } catch {
+      /* people optional */
+    }
     const n = dmg.query(_p, 6, _hs, HIT_KINDS);
     let any = false;
     for (let j = 0; j < n; j++) if (!_hs[j].dead) any = true;

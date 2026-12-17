@@ -4,6 +4,43 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N03 Colossus BW-1** (landed v781 + slice 2) `src/features/colossus/` (feature `colossus`, slot postCamera order 6,
+  mode `colossus` by PlayerModes augmentation, `ctx.colossus` / `ctx.features.colossus` = IColossus (types.ts), events
+  `colossus.bite|crush|runaway|collapse`, config `CONFIG.features.colossus`, command `colossus …` (agent.ts), deep link
+  `?colossus=<commands>`, agent state `colossus`, Codex T6-N03, playable `colossus` (Machines), spawnables
+  `colossus.wheel` (Props) + `colossus.machine`, place `colossus.parked` (ABSOLUTE 1900, −950 = CONFIG parked; the
+  machine spawns there when the focus is within 1.5 km and none exists), god item World ▸ Destruction).
+  - ONE machine (singleton). `geo.ts`: procedural flat vc boxes (`Geo` builder: box / beam / truss / rings, rust
+    streaks, LOD0/1/2 per group base · upper · boom · wheel; LOD0 keeps vertex ranges per collapse piece →
+    `rangeView` = geometry sharing the attributes with its own drawRange, no copies). Built in 12 ctx.tasks slices
+    after boot (`ensureBuilt()` flushes). Draws: 4 groups + lights (night) + beacon (blink) + belt pool + spoil +
+    cables line.
+  - `Machine.ts`: one kinematic body, 11 colliders (upper ones re-posed per step WrtParent), collision bit
+    `G_COLOSSUS = 1 << 12` (the wheel collider ignores DEBRIS: bites spawn debris inside it). Ground fit = plane through
+    the 3 crawler groups (3 samples each, my own trench segments bridged at their bench level). Bites: 20 rim points,
+    4 per step, token bucket 10/s: soil under the ground → belt; fleet car → `Conveyor.grab` (kinematic rider round the
+    rim then along the belt, dynamic off the end; > 4 = crushed slab); traffic → `traffic.crush` + slab; D01 query →
+    impact 48 r 3.5 `noDedupe` (dedupe is position-only!). Crawlers: OBB shape query 1 group / 2 steps (fleet crush +
+    sideways shove, traffic crush, props), D01 impact at the leading end; boom / cw / discharge sweep D01 every 0.25 s.
+    Trench = W06 `terrain.addModifier({ kind: 'trench' … })` (already exists, no T3 ask needed) every 14 m outside the
+    flat zones, else `craters.mark(dirt)`. D01: TWO handles (base parts: 3 crawlers, frame, discharge · upper parts:
+    superstructure, mast, cablesL/R, boom, wheel, cab, cwBoom; offsets at the default luff). Cables / boom / wheel part
+    dead → runaway; 2 crawlers / mast / cwBoom / a handle dead → collapse.
+  - `Collapse.ts`: sag (sagRoll) → hinge about the outer crawler edge (`Machine.hingeM/hingeOn` premultiplied on the
+    root for body + drawing) → at 20° 9 dynamic pieces (group G.DEBRIS, filter ALL & ~DEBRIS: they overlap at release),
+    v = ω × r, tracked `bury: true`; landings by vy jump → D01 crush + dust + first big one F02 shockwave 'huge' +
+    bigMoment; slow-mo hold 'colossus' 0.35 for 3 real s; handles killed silently. R = `restoreWhole`.
+  - `Conveyor.ts`: InstancedPool (ic.flat, colours) belt pieces on a 5-point path (base frame, from slew/luff),
+    falling arcs (landing height predicted at launch), spoil piles = own instanced cone mesh (noOriginShift, LOCAL data
+    shifted) + a fixed cone collider rebuilt per +1.2 m. Spill = D01 `debris.burst` along the belt.
+  - `Cam.ts`: chase (300 m orbit; boom slews to the camera heading) / cab / wheel / belt ride; C = every change of the
+    core rig mode advances our view. `sound.ts`: belt roar loop, steel groans, start-up horn (two blasts after ≥ 3 s
+    still); V04 MachineSound for drone + clatter.
+  - NEVER SEEN ON SCREEN: the one smoke run booted clean (no page / overlay errors) but its deep link sat behind the
+    teleport's stream gate on SwiftShader. First live look: `teleport city.downtown; colossus here; colossus eat
+    tallest; colossus cam wheel; wait 20`, `colossus parked; colossus drive 3 gear; colossus drop; wait 12`, X in it.
+    Watch: geometry orientation (buckets' lips face +a = upward at the front), the belt path height over the boom
+    (`beltPath`), the unfold, LOD swap distances, pieces exploding apart at release, the parked spot's terrain.
 - **Y08 helicopter magnet** (landed v753) `src/features/magnet/` (feature `magnet`, slot postVehicle order 1 = after
   P05's heli, config `CONFIG.features.magnet`, events `magnet.grab|impact`, command `magnet …`, agent state `magnet`,
   Codex Y08, god items World/Chaos ▸ Helicopters, playable `magnet.chopper` = wrapper of `heli.atlas` that sets

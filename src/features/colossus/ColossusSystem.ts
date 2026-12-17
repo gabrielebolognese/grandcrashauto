@@ -17,6 +17,7 @@ import { Machine, wrap, type MachineMeshes } from './Machine';
 import { RunawayWheel } from './RunawayWheel';
 import type { ColossusCam, ColossusStats, IColossus } from './types';
 import { colossusCommand } from './agent';
+import { ColossusSound } from './sound';
 
 const D2R = Math.PI / 180;
 const GROUPS: GroupName[] = ['base', 'upper', 'boom', 'wheel'];
@@ -66,6 +67,11 @@ export class ColossusSystem implements FeatureSystem, IColossus {
   private cableWhip = -1;
   private cablesCut = false;
   private sound: MachineSound;
+  private csound: ColossusSound;
+  private lastSlew = 0;
+  private lastTilt = 0;
+  /** Seconds standing still (the start-up horn sounds when it moves off after ≥ 3 s). */
+  private still = 99;
   private touchUp = false;
   private touchDown = false;
   private touchGod = false;
@@ -83,6 +89,7 @@ export class ColossusSystem implements FeatureSystem, IColossus {
   constructor(readonly ctx: GameContext) {
     this.cam = new ColossusCamera(ctx);
     this.sound = new MachineSound(ctx);
+    this.csound = new ColossusSound(ctx);
     ctx.colossus = this;
     const M = ['colossus'] as const;
     const inp = ctx.input;
@@ -201,7 +208,7 @@ export class ColossusSystem implements FeatureSystem, IColossus {
     const lod0 = { base: this.lods.base[0], upper: this.lods.upper[0], boom: this.lods.boom[0], wheel: this.lods.wheel[0] };
     this.fall = new Collapse(ctx, m, pieceDefs(lod0, this.ranges, rangeBox), mat, (o) => this.spawnRunawayFrom(o.v));
     m.onCollapse = (side) => {
-      if (this.fall && !this.fall.active) this.fall.start(side);
+      if (this.fall && !this.fall.active) this.collapseSide(side);
     };
     m.onRunaway = () => this.dropWheel();
     // cables (6 line segments: mast head → wheel boom), whipping when cut
@@ -315,6 +322,7 @@ export class ColossusSystem implements FeatureSystem, IColossus {
     this.eat = null;
     this.touchUp = this.touchDown = this.touchGod = false;
     this.sound.stop();
+    this.csound.stop();
   }
 
   private handoffOut(out: Handoff, exiting: boolean): Handoff {
@@ -366,6 +374,7 @@ export class ColossusSystem implements FeatureSystem, IColossus {
     const w = this.spawnRunawayFrom(_v);
     m.wheelGone = true;
     m.wheelOn = false;
+    this.csound.groan(1.3, m.pos, true);
     this.ctx.events.emit('toast', { text: '🛞 THE WHEEL IS LOOSE', ms: 2400 });
     if (w) this.ctx.events.emit('bigMoment', { position: w.position.clone(), score: 2.2, kind: 'runaway', subject: w.group, radius: 40 });
     return 'the boom drops and the 400 t wheel rolls away';
@@ -419,10 +428,19 @@ export class ColossusSystem implements FeatureSystem, IColossus {
   }
 
   collapse(): string {
+    return this.collapseSide(0);
+  }
+
+  private collapseSide(side: number): string {
     const f = this.fall;
     if (!f || !this.exists) return 'error: no Colossus';
     this.eat = null;
-    return f.start(0);
+    const r = f.start(side);
+    if (!r.startsWith('error') && this.machine) {
+      this.csound.groan(1.5, this.machine.pos, true);
+      setTimeout(() => this.csound.groan(1.3, null, true), 900);
+    }
+    return r;
   }
 
   /** R: the machine stands whole again where it is (the wreck goes, the wheel and the cables come back). */
@@ -471,6 +489,10 @@ export class ColossusSystem implements FeatureSystem, IColossus {
 
   command(args: string[]): string {
     return colossusCommand(this, args);
+  }
+
+  horn(): void {
+    this.csound.horn(this.machine?.pos ?? null);
   }
 
   setCam(v: ColossusCam): void {
@@ -549,7 +571,10 @@ export class ColossusSystem implements FeatureSystem, IColossus {
         console.warn('[colossus] deep link failed', err);
       }
     }
-    if (this.active && (st !== 'driving' || this.ctx.game.mode !== 'colossus')) this.sound.stop();
+    if (this.active && (st !== 'driving' || this.ctx.game.mode !== 'colossus')) {
+      this.sound.stop();
+      this.csound.stop();
+    }
   }
 
   private readInput(realDt: number): void {
@@ -596,6 +621,22 @@ export class ColossusSystem implements FeatureSystem, IColossus {
     this.sound.update(on, true, Math.min(1.2, Math.abs(m.speed) / top + (m.wheelOn ? 0.15 : 0)), Math.abs(m.input.fwd), realDt);
     const n = m.takeClanks();
     if (on && n > 0 && m.wheelOn) clankSound(ctx, 0.25);
+    const b = this.belt;
+    this.csound.update(on, b ? b.belt / Math.max(1, b.capacity) : 0, m.wheelOn, realDt);
+    // the lattice groans when it slews hard or tilts
+    const dt = Math.max(1e-3, realDt);
+    const slewRate = Math.abs(m.slew - this.lastSlew) / dt;
+    const tilt = m.pitch + m.roll;
+    const tiltRate = Math.abs(tilt - this.lastTilt) / dt;
+    this.lastSlew = m.slew;
+    this.lastTilt = tilt;
+    if (on && (slewRate > 0.09 || tiltRate > 0.02)) this.csound.groan(0.8, m.pos);
+    // two long blasts of the horn before it moves off (the real ones warn the pit)
+    if (Math.abs(m.speed) < 0.02 && Math.abs(m.input.fwd) < 0.05) this.still += realDt;
+    else {
+      if (this.still > 3 && on) this.csound.horn(m.pos);
+      this.still = 0;
+    }
   }
 
   private meter(realDt: number, m: Machine): void {
@@ -785,6 +826,7 @@ export class ColossusSystem implements FeatureSystem, IColossus {
   dispose(): void {
     this.ctx.tasks.cancel('colossus');
     this.sound.stop();
+    this.csound.stop();
     for (const w of this.runaways) w.remove();
     this.runaways.length = 0;
     this.fall?.restore();

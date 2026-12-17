@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 785 · 2026-12-17
+Endpoint version: 786 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10508,6 +10508,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v786 · 2026-12-17:** The Colossus now sounds two long horn blasts before it moves off, its lattice groans when it slews or tilts, the belt roars with rubble, and people its wheel, crawlers or runaway wheel touch are flung high (no gore). Try `colossus here; colossus drive 4 gear`.
 
 - **v785 · 2026-12-17:** A 40 m car cannon in the city park and at the airport: drive up the ramp into the breech (or F), click any place on the map up to 15 km away, J to fire (hold for CAR RAIN), I = flat/high arc, [ ] = ammo (you, cars, bus, cow, fuel tanker); CANNON CAM rides the shot with a slow-mo apex. Try: cannon park; cannon fire at concert
 

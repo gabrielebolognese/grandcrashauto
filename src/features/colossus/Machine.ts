@@ -31,6 +31,7 @@ const _imp = { x: 0, y: 0, z: 0 };
 const _tt = { x: 0, y: 0, z: 0 };
 const _tr = { x: 0, y: 0, z: 0, w: 1 };
 const FIT_OFF = [-9, 0, 9];
+const GROUP_NAMES: readonly GroupName[] = ['base', 'upper', 'boom', 'wheel'];
 const _hs: DestructibleHandle[] = [];
 const _fl: FleetVehicleHandle[] = [];
 const BITE_KINDS: readonly DestructibleKind[] = ['building', 'structure', 'wonder', 'tree', 'prop', 'misc', 'pipe', 'glass', 'train', 'creature'];
@@ -129,6 +130,7 @@ export class Machine {
   // bites / crush
   private biteI = 0;
   private biteTok = 0;
+  private flingI = 0;
   private crawlT = 0;
   private crawlI = 0;
   private sweepT = 0;
@@ -433,6 +435,18 @@ export class Machine {
     // bucket clank cadence: 20 per turn
     this.clankA += (C.rpm / 60) * NBITE * dt;
     const dmg = ctx.damage;
+    if ((this.flingI = (this.flingI + 1) % 3) === 0) {
+      // people the buckets touch are flung 20–30 m up (never gore)
+      const fp = this.bitePoint((this.biteI * 7) % NBITE, _d);
+      _f.set(0, 1, 0).transformDirection(this.wheelM);
+      const up = 20 + Math.random() * 6;
+      try {
+        ctx.npcs.ragdollHit?.(fp.x, fp.y, fp.z, 5, _f.x * 6, up, _f.z * 6);
+        ctx.ragdolls?.throwAt(fp, 5, _f.x * 6, up, _f.z * 6);
+      } catch {
+        /* people optional */
+      }
+    }
     for (let k = 0; k < C.pointsPerStep; k++) {
       if (this.biteTok < 1) break;
       const i = this.biteI;
@@ -567,6 +581,15 @@ export class Machine {
       world.intersectionsWithShape(_p, this.rootQ, this.shape, this.onFound, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.ALL, G.PARKED | G.PROP), undefined, this.body);
     } catch {
       return;
+    }
+    {
+      const rx = Math.cos(this.yaw) * (c.x >= 0 ? -1 : 1), rz = -Math.sin(this.yaw) * (c.x >= 0 ? -1 : 1);
+      try {
+        ctx.npcs.ragdollHit?.(_p.x, _p.y, _p.z, 13, -rx * 9, 7, -rz * 9);
+        ctx.ragdolls?.throwAt(_p, 13, -rx * 9, 7, -rz * 9);
+      } catch {
+        /* people optional */
+      }
     }
     const fleet = ctx.fleet as FleetSystem | undefined;
     const traffic = ctx.features.traffic;
@@ -747,7 +770,7 @@ export class Machine {
     const d = camPos.distanceTo(v.root.position);
     const lod = d > 2500 ? 2 : d > 600 ? 1 : 0;
     const shadows = !!this.ctx.quality.current.shadows && lod < 2;
-    for (const k of ['base', 'upper', 'boom', 'wheel'] as GroupName[]) {
+    for (const k of GROUP_NAMES) {
       const m = v.meshes[k];
       const g = v.lods[k][lod];
       if (m.geometry !== g) m.geometry = g;

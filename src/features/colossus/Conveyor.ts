@@ -145,6 +145,10 @@ export class Conveyor {
     ctx.engine.scene.add(this.pileMesh);
   }
 
+  get capacity(): number {
+    return this.cap;
+  }
+
   get belt(): number {
     return this.n;
   }
