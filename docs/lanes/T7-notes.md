@@ -1298,6 +1298,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hunters / surfacing sub. Places: `abyss.wrecks`, `abyss.harbour` (provider).
   - Tune by eye later: fog colours (TURQ / INK in Underwater.ts), light cone intensity (uLight.x 0.18), Snell window
     smoothstep (0.6, 0.7), sub turn rates, breach speed, hunters' charge depth error.
+  - Landed v1061 / v1067 (one smoke run: boots, no page errors). Map action `abyss.strike` (Sea-launched strike here),
+    periscope zoom T / phone chip ZOOM, ALT opens the periscope unless a WIRE torpedo runs (then ALT steers it).
+    The camera shake: rig shakes are overwritten in mode 'sub' → `torps.shake` / the keelBreak listener drive SubCam.
+  - Follow-ups (not built): ship propellers churning seen from below; Dread squadrons (not only the hunter group) turning
+    on a ping; a dip blur when the chase cam crosses the surface; the crush as an SH03-style split (now a squash of the
+    hull mesh); the towed sonar array line; Kraken in the harbour place only teleports (the `sub kraken harbour` command
+    surfaces the boat there).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
