@@ -101,6 +101,7 @@ export const CONFIG = {
         // Z07 part-4 caps (desktop values; phones × mobileScale): D01/Z06 debris chunks + ribbon trails, C04 crowds,
         // R04 traffic, G04 spawned items, Z04 far view (km) + impostor atlas (px), sun shadow distance (m, 0 = preset off)
         debrisChunks: 2000, trails: 48, crowdCap: 300, trafficCap: 60, spawnedCap: 16, farViewKm: 8, impostorAtlasSize: 1024, shadowDistance: 0,
+        lodBias: 0.8, // Z04 (T7): projected-size LOD bias (Z10 governor may lower it)
       },
       medium: {
         pixelRatioCap: 1.5, renderScaleMin: 0.65, targetFps: 40,
@@ -113,6 +114,7 @@ export const CONFIG = {
         maxActiveBodies: 150, maxBodies: 500, debrisBodies: 80, ragdolls: 64, graveyard: 1500, solverIterations: 4,
         // Z07 part-4 caps (desktop values; phones × mobileScale)
         debrisChunks: 5000, trails: 96, crowdCap: 1500, trafficCap: 150, spawnedCap: 32, farViewKm: 20, impostorAtlasSize: 2048, shadowDistance: 70,
+        lodBias: 1, // Z04 (T7)
       },
       high: {
         pixelRatioCap: 2.0, renderScaleMin: 0.75, targetFps: 55,
@@ -125,6 +127,7 @@ export const CONFIG = {
         maxActiveBodies: 400, maxBodies: 1200, debrisBodies: 250, ragdolls: 256, graveyard: 3000, solverIterations: 4,
         // Z07 part-4 caps (desktop values; phones × mobileScale)
         debrisChunks: 16000, trails: 256, crowdCap: 6000, trafficCap: 600, spawnedCap: 80, farViewKm: 40, impostorAtlasSize: 2048, shadowDistance: 160,
+        lodBias: 1.25, // Z04 (T7)
       },
     },
   },

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1092 · 2026-12-17
+Endpoint version: 1093 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14115,6 +14115,32 @@ that should have been instanced. Developer tool: not part of the stable contract
 Filmable scene (the X-ray city): `weather clear; time 12; teleport downtown; xray on` then drive or `fly jumbo agl 300`:
 the city breaks into owner colours with floating labels ("traffic · 3 draws · 40k tris"). `xray off` to end.
 
+### Z04 · Impostors & giant LOD (see wonders 30 km away and fly to them)
+
+Rendering machinery, nothing to press: big things (landmarks, skylines, far fleets) register with one LOD service that
+swaps **full mesh → mid mesh → far mesh → impostor card** by their size on screen (full ≥ 220 px, mid ≥ 60, far ≥ 12,
+a baked 16-view billboard below that, gone under 1.5 px or past the quality's far view: low 8 km, medium 20, high 40;
+phones × 0.6; giants of 500 m+ radius reach twice as far). Cards and far meshes stand in the same haze as the terrain and are never clipped by the camera's far
+plane, so the horizon reaches tens of kilometres.
+
+- **The home city's far skyline**: drive or fly away from the city and the downtown towers stay on the horizon (they
+  used to vanish at the camera's far plane). At night their windows glow as a warm band from 20 km out.
+- **The skyline remembers**: bring a city building down (crash, guns, meteor, nuke) and its silhouette drops to a stump
+  on the far skyline too, under the dust plume; `Restore destruction` puts it back.
+- **The Lantern Spire** (test landmark): `lod demo [km]` stands a 720 m stone needle with glowing rings km ahead of the
+  camera (default 25; `lod demo <x> <z>` = absolute spot; 4 at most; `lod demo clear`). It has a real collider: crash
+  into it. `fly jet target spire` homes on the nearest one.
+
+Commands (debug):
+- `lod` / `lod stats`: entries per level, pools, impostor atlas, skyline, spire levels.
+- `lod tint [on|off]` (or `?lod` in the URL): mid levels green, far amber, impostor cards magenta.
+- `lod off` / `lod on`: freeze every entry at its finest level / back to automatic.
+- `lod skyline [on|off|fell [lot]]`: the far skyline switch, fell one lot on it (testing).
+- `gca.json().features.lod`: `{ entries, levels [full, mid, far, impostor, culled], impostors, skyline, spires }`.
+
+Filmable scene: `fly jet agl 3000 heading e; wait 2; lod demo 25; wait 20` (the spire stands 25 km ahead and
+resolves from a card into the full needle as you close in; `fly jet target spire` homes on it).
+
 ### Z05 · Physics budget (wrecks stay, frame rate holds)
 
 What it is: the physics engine keeps a budget, so a 200-object chain reaction keeps its frame rate. Every moving
@@ -14226,6 +14252,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1093 · 2026-12-17:** The downtown towers now stay on the horizon when you drive or fly away (windows glow at night from 20 km), and a felled building leaves a stump on the far skyline. New LOD + impostor machinery: try 'lod demo 25' for a 720 m Lantern Spire 25 km ahead, 'lod tint' to see the levels.
 
 - **v1092 · 2026-12-17:** B11: the Speed Strip target words are speedstrip / speed strip (strip stays the Jackpot Strip's), joust messages point to speedstrip go. Try: speedstrip go; turbo on; gas; joust tanker.
 
