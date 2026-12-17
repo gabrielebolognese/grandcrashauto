@@ -878,6 +878,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   carriers / RTGs (`Life.blast` from the damage.hit handler); `port tip`. Machines tip only while colliders are on.
   Pads: `insidePortPad` / `onPortPad` (ports/gen) → plan.ts DP cost 6000 (bbox list per edge, port spurs exempt),
   towns/gen rejects towns near pads. Crane fall K / lean / contactDamp + ramShare / ramMax now in `PORTS` (live).
+- **T5-N02 Vertigo + parking decks** (`src/features/parking/`, feature `parking`, slot postVehicle, `ctx.features.parking`):
+  - `gen.ts` PURE: `vertigoModel` (cell `L.VERTIGO_CELL` (6,2) = CityGen block 'none' + furniture discs; yaw turns the
+    roof door / ski jump (deck angle `HX.doorR` 120°) at the tallest downtown lot), `flatModel` (town / spawned decks,
+    two ramp lanes on +x, landings alternate ends), `HX` helix numbers (one floor = 240°: the floor geometry is shared,
+    floor k rotated by `helixRot(k)`), bays per floor (deck-local, floor-sorted), `offEdge`, `bayCar`.
+  - `Deck.ts`: root = top-level group at the deck's LOCAL street centre (no rotation); `slabFrame[k]` = D03 frame minus
+    root position (origin-free). Meshes: InstancedMesh per piece (floors, ramps, glow, rails 8/floor, columns 6/ring,
+    glass bands) + roof / base Meshes; flat decks mirror odd floors with scale z −1. D03: slabs 0..F (0 = street, hp ∞)
+    + rings (k, s) (`ringIndex`), links ring(k,s)→slab k 0.25, slab k−1→ring 1; stageDelay; `landPose` (T5 hook in
+    T6's Collapse.land + types: re-pose landing pieces) stacks a straight drop as a pancake (`pileTop`); `pour()`:
+    tilted floors slide cars, a vertical drop breaks the next intact floor + its rings as it reaches it (cascade).
+    Colliders: one fixed body, trimesh per floor (+ ramp), rail cuboids, column cuboids, built by a ctx.tasks job (24
+    steps/frame), bound with `bindColliders` ONCE (Vertigo keeps them for the session; town decks drop them > 670 m).
+  - `Cars.ts` `ParkCars`: ONE BatchedMesh (R04 kinds + far silhouette, traffic material: colour alpha = state bits:
+    hazards = alarm, lights/flash = falling, S_CRUSH, char), contiguous slot range per deck (`floorStart`), modes
+    parked / body / fly / rubble. Release: promote (≤ 40 / 16, track(owner parking, onRemove → rubble)) or analytic
+    flyer (bounces via `deck.landBelow`). LOD: 160 cars per frame re-pick near/far geometry.
+  - `Elevator.ts` kinematic platform (+walls, doors on while moving, roof hatch collider on the deck body); `Alarm.ts`
+    wave (floors/s, state bits) + `sound.ts` synth (alarm patterns, ding, crunch, snap).
+  - Towns: `towns.ts` `pickTownDeck` (S04 showroom pattern): TownSystem.build calls `ctx.features.parking.claimTown(L,
+    showLots)` → `t.parkLots` not drawn (crane picker gets them as claimed); deck built on `towns.loaded` (task),
+    removed on `towns.unloaded`. Spawnable `parking.deck` / `parking spawn`.
+  - Commands `parking [list|go roof|street|lift|nearest|lift|drop N|pancake N|alarm|fill|spawn|reset|info]`, places
+    `parking-vertigo-roof|street|lift`, `parking-nearest`, targets vertigo / car park, god World → Vertigo + Destruction,
+    Codex T5-N02, state `features.parking`, endpoint `features/T5-N02.md`.
 
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across

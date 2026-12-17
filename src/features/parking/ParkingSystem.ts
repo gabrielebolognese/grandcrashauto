@@ -8,7 +8,9 @@ import { Alarm } from './Alarm';
 import { ParkCars } from './Cars';
 import { PARKING } from './config';
 import { Deck } from './Deck';
-import { vertigoLot, vertigoModel, type DeckModel } from './gen';
+import { flatModel, vertigoLot, vertigoModel, type DeckModel } from './gen';
+import { layoutCached, type TownLayout } from '../towns/gen';
+import { pickTownDeck, type TownDeckClaim } from './towns';
 import { ParkSound } from './sound';
 
 /**
@@ -80,6 +82,11 @@ export class ParkingSystem implements FeatureSystem {
         if (d) this.alarm.trigger(d, data.part === 'col' ? 'column' : 'crash');
       }),
       ctx.events.on('physicsBudget.cleanup', () => this.cars.cleanup()),
+      ctx.events.on('towns.loaded', ({ key }) => void ctx.tasks.enqueue('parking.towns', () => {
+        this.townLoaded(key);
+        return true;
+      })),
+      ctx.events.on('towns.unloaded', ({ key }) => this.townUnloaded(key)),
     );
   }
 
@@ -157,9 +164,56 @@ export class ParkingSystem implements FeatureSystem {
     return best;
   }
 
-  /** Spawned decks (TODO slice 3: flat decks): count for ids. */
-  nextSpawnId(): string {
-    return `spawn${++this.spawnN}`;
+  // ─────────────────────────────── town decks (S05 hook) + spawned decks ───────────────────────────────
+
+  private claims = new Map<string, TownDeckClaim | null>();
+
+  private groundAbs = (ax: number, az: number): number | null => {
+    const o = this.ctx.origin.offset;
+    try {
+      const g = this.ctx.world.groundHeightAt(ax - o.x, az - o.z);
+      return Number.isFinite(g) ? g : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** TownSystem.build (T5 hook): the lots under this town's deck (empty = none here). Memoised per town key. */
+  claimTown(L: TownLayout, taken: readonly number[]): number[] {
+    const key = L.site.key;
+    let c = this.claims.get(key);
+    if (c === undefined) {
+      try {
+        c = L.site.size === 'town' ? pickTownDeck(L, this.groundAbs, taken) : null;
+      } catch (err) {
+        reportError('[parking] town deck pick failed', err);
+        c = null;
+      }
+      this.claims.set(key, c);
+    }
+    return c ? c.lots : [];
+  }
+
+  private townLoaded(key: string): void {
+    const c = this.claims.get(key);
+    if (!c || !layoutCached(key)) return;
+    if (this.ctx.quality.level === 'low' && this.decks.size >= 2) return;
+    this.add(c.model);
+  }
+
+  private townUnloaded(key: string): void {
+    const c = this.claims.get(key);
+    this.claims.delete(key);
+    if (c) this.remove(c.model.id);
+  }
+
+  /** A 6-storey deck at a LOCAL point (Spawn ▸ Props ▸ Parking deck): cars included. */
+  spawnDeck(at: THREE.Vector3, yaw: number): Deck | null {
+    const o = this.ctx.origin.offset;
+    const id = `spawn${++this.spawnN}`;
+    const g = this.ctx.world.groundHeightAt(at.x, at.z);
+    const m = flatModel(id, `Deck ${this.spawnN}`, at.x + o.x, at.z + o.z, Number.isFinite(g) ? g + 0.02 : at.y, yaw + Math.PI / 2, 26, 34, 0x5a11 + this.spawnN * 977, 0.85, 6);
+    return this.add(m);
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────

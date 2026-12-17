@@ -9,11 +9,12 @@
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, registerTargetProvider, type PlaceDef, type SpawnHandle } from '../../game/registry';
 import { PARKING } from './config';
 import { HX } from './gen';
 import { ParkingSystem } from './ParkingSystem';
 import type { Deck } from './Deck';
+import type { TownLayout } from '../towns/gen';
 
 const NAME = 'parking';
 
@@ -39,6 +40,8 @@ export interface ParkingApi {
   dropDeck(floor?: number): string;
   /** Car-alarm wave on the nearest deck. */
   alarmWave(): string;
+  /** S05 hook (TownSystem.build): lots the town must not build (its parking deck stands there). */
+  claimTown(L: TownLayout, taken: readonly number[]): number[];
 }
 
 declare module '../../game/features' {
@@ -131,9 +134,9 @@ function alarmCmd(): string {
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'parking [list | go roof|street|nearest|lift | lift | drop [floor N] [stagger S] | pancake [floor N] | alarm | fill 0..1 | reset | info] · Vertigo: a 40-floor helix car park downtown (134 m, glass elevator, roof ski jump aimed at the tallest tower, ~1 300 parked cars) · ' +
+  'parking [list | go roof|street|nearest|lift | lift | drop [floor N] [stagger S] | pancake [floor N] | alarm | fill 0..1 | spawn | reset | info] · Vertigo: a 40-floor helix car park downtown (134 m, glass elevator, roof ski jump aimed at the tallest tower, ~1 300 parked cars) · ' +
   'go roof = on the roof at the foot of the ski jump (gas: the catapult deck flings you at downtown) · go street = in front of the elevator door · lift = into the glass elevator and up (≈ 25 s; stop on the platform for 0.8 s does the same) · ' +
-  'drop N = charges on 3 sides of floor N\'s column ring (0.3 s apart): everything above leans away from you, kinks and pours its cars out of the open sides · pancake N = all 4 sides: the top comes straight down and crushes floor after floor · alarm = the car-alarm wave (any blast / shock / quake / column crash within 300 m starts it too) · fill = re-park at that share · reset = rebuild';
+  'drop N = charges on 3 sides of floor N\'s column ring (0.3 s apart): everything above leans away from you, kinks and pours its cars out of the open sides · pancake N = all 4 sides: the top comes straight down and crushes floor after floor · alarm = the car-alarm wave (any blast / shock / quake / column crash within 300 m starts it too) · fill = re-park at that share · spawn = a 6-floor deck 45 m ahead (cars included; town decks: every town of ≥ 12 lots has one behind its main street) · reset = rebuild';
 
 registerAgentCommand(
   NAME,
@@ -181,6 +184,14 @@ registerAgentCommand(
       return dropCmd(ctx, floor, stagger);
     }
     if (sub === 'alarm') return alarmCmd();
+    if (sub === 'spawn' || sub === 'deck') {
+      const f = ctx.control?.active?.focus;
+      if (!f) return 'error: nothing in control';
+      const yaw = Math.atan2(-ctx.engine.camera.matrixWorld.elements[8], -ctx.engine.camera.matrixWorld.elements[10]);
+      const at = f.clone().set(f.x + Math.sin(yaw) * 45, f.y, f.z + Math.cos(yaw) * 45);
+      const d = s.spawnDeck(at, yaw);
+      return d ? `🅿️ a ${d.F}-floor parking deck (${d.carCount} cars) 45 m ahead · parking drop 3 · parking alarm` : 'error: deck failed';
+    }
     if (sub === 'fill') {
       const d = pickDeck();
       const x = parseFloat(args[1] ?? '');
@@ -255,6 +266,25 @@ registerGodItem({ id: 'parking.reset', tab: 'world', section: 'Vertigo', label: 
 registerGodItem({ id: 'parking.drop', tab: 'world', section: 'Destruction', label: 'Drop Vertigo', icon: '🅿️', feature: NAME, kind: 'button', hold: 0.5, onPress: () => run('parking drop 12'), command: 'parking drop 12' });
 registerGodItem({ id: 'parking.pancake', tab: 'world', section: 'Destruction', label: 'Pancake Vertigo', icon: '🥞', feature: NAME, kind: 'button', hold: 0.5, onPress: () => run('parking pancake 30'), command: 'parking pancake 30' });
 registerGodItem({ id: 'parking.alarm', tab: 'world', section: 'Destruction', label: 'Car-alarm wave', icon: '🚨', feature: NAME, kind: 'button', onPress: () => run('parking alarm'), command: 'parking alarm' });
+
+function deckHandle(d: Deck | null): SpawnHandle | null {
+  if (!d) return null;
+  const id = d.m.id;
+  return {
+    get alive() {
+      return !!sys?.decks.has(id);
+    },
+    get position() {
+      return sys?.decks.get(id)?.root.position ?? null;
+    },
+    despawn: () => sys?.remove(id),
+  };
+}
+
+registerSpawnable({
+  id: 'parking.deck', name: 'Parking deck', icon: '🅿️', group: 'Props', feature: NAME, footprint: 24, cost: { bodies: 0, draws: 4 },
+  spawn: (at) => deckHandle(sys?.spawnDeck(at.position, at.yaw) ?? null),
+});
 
 registerCodex({
   id: 'T5-N02', title: 'Vertigo', category: 'Places', feature: NAME,

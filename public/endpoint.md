@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 870 · 2026-12-17
+Endpoint version: 871 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8363,6 +8363,11 @@ tallest downtown tower**. Street level: open lobby, elevator lane chevrons, four
   floors and piling up crushed in the street (dust, crunch, glass sparkle); near you up to 40 are real bodies (16 on
   phones), the rest analytic. Lose all 4 sides and the top **drops straight down: a pancake** that crushes floor after
   floor (crushed cars, 10 % burn) into a stack in the street. Headlights snap on as floors start to fall.
+- **Town decks**: every S05 town with ≥ 12 lots has a 4–8 floor parking deck (26 × 34 m) on a frontage of its main
+  street: open side facing the street (the pour goes into the street), two straight ramp lanes at the back (floors
+  alternate ends), a driveway at one end of the ground floor, columns on 4 rings per floor, 12–20 bays a floor, a
+  rooftop kicker off the end on half of them. Same collapse, pour and alarm wave. Spawn one anywhere: Spawn → Props →
+  Parking deck, or `parking spawn` (6 floors, 45 m ahead, cars included).
 - **The car-alarm wave**: any shake (a blast within 300 m, a shock ring, a quake, a collapse nearby, a crash into a
   column > 10 m/s, a snapped rail) lights every parked car's hazards floor by floor up the tower at 15 floors/s, with a
   spatial chorus of alarm whoops (6 voices) for 20 s. At night the whole tower pulses orange.
@@ -8372,7 +8377,8 @@ Commands:
 - `parking lift`: onto the glass elevator platform; it sets off as soon as you stand on it.
 - `parking drop [N] [stagger S]`: charges on 3 sides of floor N's columns (default 12, 0.3 s apart): the top leans away
   from you and pours its cars. `parking pancake [N]`: all 4 sides (straight-down pancake).
-- `parking alarm` · `parking fill 0..1` (re-park) · `parking reset` (every deck rebuilt, cars back in their bays).
+- `parking alarm` · `parking fill 0..1` (re-park) · `parking spawn` · `parking reset` (every deck rebuilt, cars back in
+  their bays). Commands act on the nearest deck (Vertigo in the start city).
 - Places: `parking-vertigo-roof`, `parking-vertigo-street`, `parking-vertigo-lift`, `parking-nearest`. Targets:
   `vertigo`, `car park`, `parking deck`. God menu: World → Vertigo (roof, ride the elevator, rebuild), World →
   Destruction → Drop Vertigo · Pancake Vertigo · Car-alarm wave.
@@ -11624,6 +11630,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v871 · 2026-12-17:** Towns with 12+ lots now have a 4-8 floor parking deck full of cars facing the main street (same pour, pancake and alarm wave as Vertigo); spawn one anywhere with Spawn > Props > Parking deck or 'parking spawn'.
 
 - **v870 · 2026-12-17:** World tilt now calls the director for the avalanche, every tower it tips and the debris rain after upside down; things hanging at the sky ceiling slowly tumble. Try: tilt 180, wait 5, tilt level.
 

@@ -76,6 +76,8 @@ export class Town {
   /** ASK-T6 (Y06): lots S04 claimed, the construction site spot (undefined = not picked yet, null = none fits),
    *  the cranes site id (−1 = none), a pick / add job in flight. */
   showLots: readonly number[] = [];
+  /** T5-N02: lots under the town's parking deck (not built). */
+  parkLots: readonly number[] = [];
   craneSpot: TownCraneSite | null | undefined = undefined;
   crane = -1;
   craneBusy = false;
@@ -411,6 +413,9 @@ export class TownSystem implements FeatureSystem {
       // T6 hook (S04-b): a town's car showroom stands on these lots (S04 builds the hall on towns.loaded)
       t.showLots = ctx.showrooms?.claimTown?.(L) ?? [];
       for (const i of t.showLots) t.drawn[i] = 0;
+      // T5-N02: a parking deck stands on these lots (towns of ≥ 12 lots; built on towns.loaded)
+      t.parkLots = ctx.features.parking?.claimTown?.(L, t.showLots) ?? [];
+      for (const i of t.parkLots) t.drawn[i] = 0;
       const boxes: PooledBox[] = [];
       const roofs: PooledRoof[] = [];
       L.lots.forEach((lot, i) => {
@@ -897,7 +902,7 @@ export class TownSystem implements FeatureSystem {
                 const q = hw?.nearestRoad?.(ax, az, r);
                 return !!q && q.r.key !== t.site.edge;
               },
-              claimed: t.showLots,
+              claimed: t.parkLots.length ? [...t.showLots, ...t.parkLots] : t.showLots,
             });
           }
           const r = it.next();

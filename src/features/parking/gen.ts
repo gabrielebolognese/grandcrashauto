@@ -97,6 +97,8 @@ export interface DeckModel {
   seed: number;
   elevator: boolean;
   jump: boolean;
+  /** plinth under floor 0 (m): hides a drop of the ground under a town deck */
+  plinth: number;
   /** ABSOLUTE point the roof jump aims at (NaN = none) */
   tx: number;
   ty: number;
@@ -154,7 +156,7 @@ export function vertigoModel(seed: number, fill: number, targetAx: number, targe
     rings,
     bays: new Float32Array(bays), nBays: bays.length / 4,
     fill, seed: hash32(seed, 0x7e27, 1),
-    elevator: true, jump: true, tx: targetAx, ty: targetY, tz: targetAz,
+    elevator: true, jump: true, plinth: 0, tx: targetAx, ty: targetY, tz: targetAz,
     W: 2 * HX.rOut, D: 2 * HX.rOut,
   };
 }
@@ -210,11 +212,11 @@ export function flatLanes(W: number): { e0: number; e1: number; o0: number; o1: 
  * A town deck on a lot (ABSOLUTE centre, yaw = three rotY so deck +z runs along the lot depth). 4–8 floors, 12–20
  * bays per floor, kicker on half of them.
  */
-export function flatModel(id: string, name: string, ax: number, az: number, y0: number, yaw: number, w: number, d: number, seed: number, fill: number): DeckModel {
+export function flatModel(id: string, name: string, ax: number, az: number, y0: number, yaw: number, w: number, d: number, seed: number, fill: number, floorsOverride = 0): DeckModel {
   const rng = Rng.from(seed, hash32(Math.round(ax), Math.round(az)), 0x9a2c);
   const W = Math.max(24, Math.min(30, w));
   const D = Math.max(30, Math.min(48, d));
-  const floors = rng.int(4, 8);
+  const floors = floorsOverride > 0 ? floorsOverride : rng.int(4, 8);
   const ln = flatLanes(W);
   const x0 = -W / 2, x1 = ln.plate;
   const rowA = x0 + FL.bayD / 2; // nose-out toward −x (the open side)
@@ -224,21 +226,17 @@ export function flatModel(id: string, name: string, ax: number, az: number, y0: 
   for (let k = 0; k <= floors; k++) {
     for (let j = 0; j < n; j++) {
       const z = -D / 2 + 1 + (j + 0.5) * FL.bayW;
-      bays.push(k, rowA, z, -Math.PI / 2);
+      if (!(k === 0 && z < -D / 2 + 8)) bays.push(k, rowA, z, -Math.PI / 2); // floor 0: the driveway at the A end
       if (rowB + FL.bayD / 2 <= x1 + 0.01 && k > 0 && Math.abs(z) < D / 2 - FL.landing - 1) bays.push(k, rowB, z, Math.PI / 2);
     }
   }
   const rings: RingDef[] = [];
+  const xsNeg = [-W / 2 + 0.3, -W / 2 + FL.bayD + 0.3];
+  const xsPos = [ln.plate + 0.12, ln.o0, W / 2 - 0.3];
   for (let s = 0; s < 4; s++) {
     const sx = s === 0 || s === 3 ? 1 : -1, sz = s < 2 ? 1 : -1;
     const cols: number[] = [];
-    const nx = 3, nz = 4;
-    for (let i = 0; i < nx; i++)
-      for (let j = 0; j < nz; j++) {
-        const fx = (i + 0.5) / nx, fz = (j + 0.5) / nz;
-        if (i !== 0 && i !== nx - 1 && j !== 0 && j !== nz - 1) continue;
-        cols.push(sx * fx * (W / 2 - 0.4), sz * fz * (D / 2 - 0.4));
-      }
+    for (const x of sx > 0 ? xsPos : xsNeg) for (const z of [sz * (D / 2 - 0.3), (sz * D) / 5]) cols.push(x, z);
     rings.push({ cx: (sx * W) / 4, cz: (sz * D) / 4, hx: W / 4, hz: D / 4, cols, solid: cols.length / 2 });
   }
   return {
@@ -247,7 +245,7 @@ export function flatModel(id: string, name: string, ax: number, az: number, y0: 
     hx: W / 2, hz: D / 2, rings,
     bays: new Float32Array(bays), nBays: bays.length / 4,
     fill, seed: hash32(seed, Math.round(ax), Math.round(az)),
-    elevator: false, jump: rng.chance(0.5), tx: NaN, ty: NaN, tz: NaN,
+    elevator: false, jump: rng.chance(0.5), plinth: 0, tx: NaN, ty: NaN, tz: NaN,
     W, D,
   };
 }

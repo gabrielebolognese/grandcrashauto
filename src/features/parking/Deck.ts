@@ -7,7 +7,9 @@ import type { GameContext } from '../../game/contracts';
 import type { SegmentDef, LinkDef, StructureHandle } from '../collapse/types';
 import { PARKING } from './config';
 import { Elevator } from './Elevator';
-import { DEG, HX, helixRot, jumpH, JUMP_LIP_S, type DeckModel } from './gen';
+import { DEG, FL, HX, flatLanes, helixRot, jumpH, JUMP_LIP_S, type DeckModel } from './gen';
+import { buildFlatBase, buildFlatColumn, buildFlatRamp, buildFlatSlab, flatRampTrimesh, flatSlabTrimesh, kickerGeo } from './flatMesh';
+import { GB, TB as TBc } from './geo';
 import { buildBase, buildColumn, buildCoreBand, buildRail, buildRamp, buildRampGlow, buildRoof, buildSlab, rampY, roofTrimesh, slabTrimesh, T2 } from './helixMesh';
 import type { TB } from './geo';
 import { ST_FLASH, ST_LIGHTS } from './Cars';
@@ -31,6 +33,21 @@ const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/** Merge two non-indexed position + colour geometries. */
+function mergeTwo(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const name of ['position', 'color']) {
+    const x = a.getAttribute(name).array as Float32Array, y = b.getAttribute(name).array as Float32Array;
+    const z = new Float32Array(x.length + y.length);
+    z.set(x, 0);
+    z.set(y, x.length);
+    g.setAttribute(name, new THREE.BufferAttribute(z, 3));
+  }
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
 const NEON = [0x5cc8d6, 0xff7a6b, 0xb8a6e8, 0x9ee0c8, 0xffe39a];
 const _c = new THREE.Color();
 const _hit = new THREE.Vector3();
@@ -168,20 +185,62 @@ export class Deck {
     this.register();
   }
 
+  private inst(geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean, name: string): THREE.InstancedMesh {
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
+    im.name = `parking-${this.m.id}-${name}`;
+    im.frustumCulled = false;
+    im.castShadow = shadow;
+    im.receiveShadow = true;
+    im.userData.owner = 'parking';
+    for (let i = 0; i < Math.max(1, n); i++) im.setMatrixAt(i, ZERO);
+    this.root.add(im);
+    return im;
+  }
+
+  private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.Mesh {
+    const me = new THREE.Mesh(geo, mat);
+    me.castShadow = true;
+    me.receiveShadow = true;
+    me.name = `parking-${this.m.id}-${name}`;
+    me.userData.owner = 'parking';
+    this.root.add(me);
+    return me;
+  }
+
+  /** Town deck: floors (plate + landing, odd mirrored), lane ramps, columns, roof (+ kicker), plinth + sign. */
+  private buildFlatMeshes(): void {
+    const F = this.F, m = this.m;
+    const conc = sharedStandard({ vertexColors: true, flatShading: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+    this.floors = this.inst(buildFlatSlab(m), conc, F, true, 'floors');
+    this.ramps = this.inst(buildFlatRamp(m), conc, F, true, 'ramps');
+    this.colsPer = Math.max(...m.rings.map((r) => r.cols.length / 2));
+    this.cols = this.inst(buildFlatColumn(m), conc, F * 4 * this.colsPer, true, 'columns');
+    const rg = buildFlatSlab(m, true);
+    let roofGeo = rg;
+    if (m.jump) {
+      const b = new GB();
+      kickerGeo(b, null, m);
+      const kg = b.build();
+      roofGeo = mergeTwo(rg, kg);
+      rg.dispose();
+      kg.dispose();
+    }
+    const roof = this.mesh(roofGeo, conc, 'roof');
+    roof.matrixAutoUpdate = false;
+    this.roof = roof;
+    const base = this.mesh(buildFlatBase(m, m.plinth), conc, 'base');
+    base.rotation.y = m.yaw;
+    this.base = base;
+  }
+
   private buildMeshes(): void {
+    if (this.m.kind === 'flat') {
+      this.buildFlatMeshes();
+      return;
+    }
     const F = this.F;
     const conc = sharedStandard({ vertexColors: true, flatShading: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
-    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean, name: string): THREE.InstancedMesh => {
-      const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
-      im.name = `parking-${this.m.id}-${name}`;
-      im.frustumCulled = false;
-      im.castShadow = shadow;
-      im.receiveShadow = true;
-      im.userData.owner = 'parking';
-      for (let i = 0; i < n; i++) im.setMatrixAt(i, ZERO);
-      this.root.add(im);
-      return im;
-    };
+    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean, name: string): THREE.InstancedMesh => this.inst(geo, mat, n, shadow, name);
     this.floors = inst(buildSlab(), conc, F - 1, true, 'floors');
     this.ramps = inst(buildRamp(), conc, F, true, 'ramps');
     const glow = inst(buildRampGlow(), libMaterial('emissive.neon'), F, false, 'glow');
@@ -245,7 +304,41 @@ export class Deck {
 
   // ─────────────────────────────── visuals ───────────────────────────────
 
+  /** Flat decks: lane centre (deck x) of ramp k, z mirror of slab k. */
+  private laneX(k: number): number {
+    const ln = flatLanes(this.m.W);
+    return k % 2 === 0 ? (ln.e0 + ln.e1) / 2 : (ln.o0 + ln.o1) / 2;
+  }
+
+  private flatVisual(k: number): void {
+    const gone = this.slabState[k] === 2;
+    const mz = k % 2 === 0 ? 1 : -1;
+    if (k === this.F) {
+      if (this.roof) {
+        this.roof.visible = !gone;
+        if (!gone) {
+          this.roof.matrix.makeScale(1, 1, mz).premultiply(this.slabFrame[k]);
+          this.roof.matrixWorldNeedsUpdate = true;
+        }
+      }
+      return;
+    }
+    const M = gone ? ZERO : _m.makeScale(1, 1, mz).premultiply(this.slabFrame[k]);
+    this.floors?.setMatrixAt(k, M);
+    if (gone) this.ramps?.setMatrixAt(k, ZERO);
+    else {
+      _m2.makeScale(1, 1, mz).setPosition(this.laneX(k), 0, 0).premultiply(this.slabFrame[k]);
+      this.ramps?.setMatrixAt(k, _m2);
+    }
+    if (this.floors) this.floors.instanceMatrix.needsUpdate = true;
+    if (this.ramps) this.ramps.instanceMatrix.needsUpdate = true;
+  }
+
   private slabVisual(k: number): void {
+    if (this.m.kind === 'flat') {
+      this.flatVisual(k);
+      return;
+    }
     const gone = this.slabState[k] === 2;
     const F = this.F;
     if (k === F) {
@@ -291,7 +384,7 @@ export class Deck {
     const F = this.ringFrame[ri];
     for (let c = 0; c < this.colsPer; c++) {
       const id = ri * this.colsPer + c;
-      if (gone) {
+      if (gone || c * 2 >= r.cols.length) {
         im.setMatrixAt(id, ZERO);
         continue;
       }
@@ -591,8 +684,36 @@ export class Deck {
     return c;
   }
 
+  private flatColliderStep(step: number): void {
+    const F = this.F, yaw = this.m.yaw, m = this.m;
+    if (step > F) return;
+    const k = step;
+    const mz = k % 2 === 0 ? 1 : -1;
+    const cy = k * m.floorH - this.slabTop;
+    const sl = flatSlabTrimesh(m, mz, k === F);
+    if (k === F && m.jump) {
+      const t = new TBc();
+      kickerGeo(null, t, m);
+      // mirror the kicker with the roof
+      for (let q = 2; q < t.v.length; q += 3) t.v[q] *= mz;
+      const n = sl.v.length / 3;
+      sl.v.push(...t.v);
+      for (const ix of t.i) sl.i.push(ix + n);
+    }
+    this.trimesh(sl, 0, cy, 0, yaw, k);
+    if (k < F) {
+      rot(yaw, this.laneX(k), 0, _p, cy);
+      this.trimesh(flatRampTrimesh(m, mz), _p.x, _p.y, _p.z, yaw, k);
+    }
+  }
+
   private colliderStep(step: number): void {
     const F = this.F, yaw = this.m.yaw, m = this.m;
+    if (m.kind === 'flat' && step <= F) {
+      this.flatColliderStep(step);
+      return;
+    }
+    if (m.kind === 'flat' && step > F + F * 4) return;
     if (step <= F) {
       const k = step;
       const cy = k * m.floorH - this.slabTop;
@@ -624,7 +745,8 @@ export class Deck {
       const seg = this.ringIndex(k, s);
       for (let c = 0; c < r.solid; c++) {
         rot(yaw, r.cols[c * 2], r.cols[c * 2 + 1], _p, cy);
-        this.cuboid(HX.col / 2, (m.floorH - m.slabT) / 2, HX.col / 2, _p.x, _p.y, _p.z, yaw, seg, 'col');
+        const hc = m.kind === 'helix' ? HX.col / 2 : 0.25;
+        this.cuboid(hc, (m.floorH - m.slabT) / 2, hc, _p.x, _p.y, _p.z, yaw, seg, 'col');
       }
       return;
     }
