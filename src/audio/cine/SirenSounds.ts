@@ -137,6 +137,9 @@ export class SirenSounds {
   level = 0;
   /** `sound raid on|off`: force the air-raid sirens (null = follow the chaos level). */
   raidForced: boolean | null = null;
+  /** T8-N06 Exodus: the towers stand on these LOCAL points (x y z triples; null = anywhere around you). */
+  private raidPts: Float32Array | null = null;
+  private raidN = 0;
   readonly stats: SirenSoundStats = { sirens: 0, responders: 0, attached: 0, towers: 0, stingers: 0, alerts: 0, emps: 0, alarms: 0, dropped: 0 };
   private sirens: Siren[] = [];
   private towers: Tower[] = [];
@@ -284,6 +287,11 @@ export class SirenSounds {
 
   /** Floating origin: queued dispatches and responder targets are LOCAL (held voices move in Sfx.shiftHeld). */
   shift(dx: number, dz: number): void {
+    if (this.raidPts)
+      for (let i = 0; i < this.raidN; i++) {
+        this.raidPts[i * 3] -= dx;
+        this.raidPts[i * 3 + 2] -= dz;
+      }
     for (let i = 0; i < this.qn; i++) {
       this.qx[i] -= dx;
       this.qz[i] -= dz;
@@ -779,9 +787,51 @@ export class SirenSounds {
     }
   }
 
+  /**
+   * T8-N06 · Exodus: sound the air-raid towers on these LOCAL poles (x y z triples, top of the pole) until `null`
+   * (then the all-clear tone and the wind-down). Each new tower takes the nearest free pole to the listener.
+   */
+  exodusRaid(points: ArrayLike<number> | null): void {
+    if (!points || points.length < 3) {
+      this.raidPts = null;
+      this.raidN = 0;
+      if (this.raidForced === true) this.raidForced = null;
+      return;
+    }
+    this.raidN = Math.floor(points.length / 3);
+    this.raidPts = new Float32Array(this.raidN * 3);
+    for (let i = 0; i < this.raidN * 3; i++) this.raidPts[i] = points[i];
+    // the old towers (anywhere) give way to the poles
+    for (const tw of this.towers) if (tw.mode === 0) this.endTower(tw, 0, 3, false);
+    this.raidForced = true;
+    this.towerAt = 0;
+  }
+
   private spawnTower(ahead: boolean): boolean {
     const R = CINE.raid;
     const L = this.listener;
+    if (this.raidPts && this.raidN > 0) {
+      // the nearest pole without a tower on it
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < this.raidN; i++) {
+        const x = this.raidPts[i * 3], z = this.raidPts[i * 3 + 2];
+        let used = false;
+        for (const tw of this.towers) if (tw.mode === 0 && Math.abs(tw.h.pos.x - x) < 4 && Math.abs(tw.h.pos.z - z) < 4) used = true;
+        if (used) continue;
+        const d = (x - L.pos.x) * (x - L.pos.x) + (z - L.pos.z) * (z - L.pos.z);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        const p = this.p;
+        p.x = this.raidPts[best * 3];
+        p.y = this.raidPts[best * 3 + 1];
+        p.z = this.raidPts[best * 3 + 2];
+        return this.startTower(p);
+      }
+    }
     let a: number;
     if (ahead) a = Math.atan2(L.fwd.z, L.fwd.x) + rnd(-1.1, 1.1);
     else {

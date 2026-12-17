@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 877 · 2026-12-17
+Endpoint version: 878 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8932,6 +8932,55 @@ Become ▸ **Human cannonball** puts you in the nearest cannon. Targets: `target
 
 Aliases: `bigtop` = `circus`.
 
+### T8-N06 · Exodus
+
+A disaster movie on demand. **Evacuate** and the start city (or the town you're in, or a circle round you) does what
+cities do in films right before the thing arrives: **air-raid sirens** rise on poles at the big intersections and
+wind up (positioned, every one detuned, the wail echoes across the zone), everyone stops and looks at their phone,
+then people **pour out of the building doors** and run to the exits along a **flow field** (Dijkstra over the zone:
+streets cheap, buildings blocked, the threat's reach expensive): the sidewalks turn into rivers. Buses wait with
+hazards on, fill up and leave; the police set a roadblock and send fire / ambulance / a cruiser; helicopters hover
+over 2–4 tall roofs where groups of 20 wave, lifting a batch off every 30 s.
+
+The centrepiece is **the jam**: every road leaving the zone fills with 1–5 km of **bumper-to-bumper instanced cars**
+(2 000 desktop / 500 phones; sedans, hatchbacks, SUVs, vans, buses, trucks; canoes and luggage on roofs; open doors on
+abandoned cars; 1 in 40 with hazards) that **breathe** (stop-and-go waves running back down the line, brake lights
+flaring red when they stop), honk (a horn chorus around the camera + a distant city of horns), with people walking
+between the lanes and standing on roofs filming. It costs ≤ 10 draw calls and zero physics bodies at rest.
+**Touch it** (drive in, a blast, any D01 hit): the cars you reach become real bodies and push their neighbours (a
+chain of up to 40 per second: pile-ups ripple), hard hits smash glass, start a **car-alarm wave** that flashes down
+the line at 30 m/s with alarm voices riding the front, and 1 in 8 catches fire; people on the roofs fly off as
+ragdolls, people in your way **dive aside**, the ones you hit are ragdolls. Settled wrecks drop back into the jam,
+darkened, and stay.
+
+**Threats** evacuate the zone by themselves (Auto-evacuate, on by default): chaos events (meteor, shower, nuke,
+eruption, tornado, UFO, kaiju, quake…), incoming big meteors (`meteorIncoming`, with their ETA: the alert and the
+pour-out are compressed to fit), and `exodus threat`. The crowd flows AWAY from the threat (the field is rebuilt
+when it moves > 300 m) and the exits inside its reach close. **The last stand**: 10 s before a known impact the
+~300 people nearest it stop, turn, and raise their phones (thousands of tiny screen lights all pointing the same way),
+the director gets the shot, then the impact.
+
+**All clear**: the sirens hold a steady tone and wind down, people slowly walk back, the jams roll away from their
+front and fade over ~60 s; wrecks stay.
+
+Commands:
+- `exodus` · the state (phase, zone, threat + eta, exits, flow field, walkers, jam cars / live bodies / alarms / fires).
+- `exodus city` · `exodus town` · `exodus here [radius]` (default 1500 m; alias `evacuate`).
+- `exodus jam [here|<place>] [km] [one|both]` · a standalone gridlock (1–5 km) on the road nearest the place
+  (`exodus jam here 4 both`, `exodus jam airport 2 one`). Up to 2 alongside an evacuation.
+- `exodus threat <place> [eta]` · a threat there (auto-evacuates away from it; with an eta ≤ 10 the last stand):
+  `exodus threat downtown 14`.
+- `exodus laststand` · a threat 700 m ahead of you, 10 s out: the last stand now.
+- `exodus clear` · all clear. `exodus auto on|off` · threats evacuate by themselves.
+
+God menu: Tab ▸ World ▸ Exodus (Evacuate · Evacuate here · Traffic jam here · Auto-evacuate · All clear); pad GOD ▸
+World; phone ☰ GOD ▸ World. During an evacuation the top bar shows a 🚨 EXODUS chip (with the countdown when a threat
+ETA is known; tap = the director cuts to the crowd / the threat).
+
+Filmable scene (25 s): `day; exodus city; wait 30; teleport highway exit; become truck.hauler; cam director; wait 2;
+drive forward 1; wait 15` — a truck at full speed into the 5 km jam. Scene 2 (30 s): `exodus city; wait 20; meteor
+giant at downtown in 14; wait 16` — the last stand, then the impact.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -11664,6 +11713,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v878 · 2026-12-17:** God menu ▸ World ▸ Exodus ▸ Evacuate (or command exodus city): air-raid sirens, people pour out of the buildings and run to the exits, buses leave, and every road out fills with a 1–5 km breathing traffic jam you can plough through (cars become real bodies, alarm waves, glass, fires). Also Traffic jam here, Auto-evacuate on threats (meteors, eruptions, nukes…) and the last stand (exodus laststand).
 
 - **v877 · 2026-12-17:** Fix: the 1,300 parked cars in Vertigo and the town decks now show up (the car pool failed to start). Try 'parking go street' then 'parking alarm'.
 
