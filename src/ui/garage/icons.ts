@@ -29,6 +29,7 @@ export const ICONS = {
   off: svg('<circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/>'),
   showroom: svg('<path d="M3 9.5L12 4l9 5.5"/><path d="M4.5 9.5V20h15V9.5"/><path d="M8 20v-4.5h8V20"/><path d="M7 12.5h10"/>'),
   bolt: svg('<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>'),
+  junk: svg('<path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3.8 17.2a1.6 1.6 0 0 0 2.3 2.3l5.7-5.7a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.4-.4-2.1z"/><circle cx="18.5" cy="18.5" r="2.2"/><path d="M18.5 15.3v1M18.5 20.7v1M15.3 18.5h1M20.7 18.5h1"/>'), // T6-N15
 };
 
 export type IconName = keyof typeof ICONS;

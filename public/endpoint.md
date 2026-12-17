@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1155 · 2026-12-17
+Endpoint version: 1156 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11237,15 +11237,27 @@ drive; no steering wheel at all = skid steer), mass / centre of mass / power fro
 - 12 blueprints: `rocket-truck`, `ram-bus`, `bathtub` (twin-jet), `harvester` (saw blades), `monowheel`, `wingcar`,
   `centipede` (30 wheels), `sofa-tank` (crawler tracks), `pendulum` (wrecking ball), `tower` (containers on legs),
   `bobsled` (rockets + chute), `everything` (one of every part).
-- Become ▸ Machines ▸ "Junkworks: …" (every blueprint + your build). God menu ▸ World ▸ Junkworks (exploded view,
-  drive my build, boosters 6 s, drive a blueprint).
+- Become ▸ Machines ▸ "Junkworks: …" (every blueprint + your build). Spawn ▸ Junkworks ▸ any blueprint = a PARKED
+  machine (no driver, up to 6): ram it and it sheds parts the same way. God menu ▸ World ▸ Junkworks (exploded view
+  of every machine, drive my build, boosters 6 s, drive a blueprint).
+- **Garage ▸ Junkworks tab (the studio)**: the build stands on the stopped turntable over a 0.5 m grid (coral line =
+  the mirror axis). Top row: part categories, Rotate / Tip / Mirror / Undo / Clear, the 12 blueprints, 8 save slots
+  (💾 Save then a slot; tap a filled slot = load), Copy code / Paste code. Bottom row: the part shelf. A ghost part
+  follows the pointer, snapped to the face it points at (or the floor): green = bolts there, red = overlapping /
+  touching nothing (the reason shows in the card). The card top-left: the build's name, bars (mass, thrust / weight,
+  top speed, grip, bolts), parts / cap, warnings (floating parts in red outlines are left behind on DRIVE). DRIVE
+  (top right) drives it out into the world. PC: click bolt · right click remove · R rotate · Shift+R tip over · M
+  mirror · Ctrl+Z undo · 1–6 categories · drag orbit · wheel zoom. Phone: tap = ghost, tap the same spot = bolt,
+  long-press = remove. Pad: left stick moves a grid cursor, A bolt, B remove, X rotate, Y mirror, LB / RB category,
+  D-pad ← / → part, right stick orbit.
 
 Commands:
-- `junk list` · `junk parts` · `junk drive [blueprint|code]` (no argument = the current studio build)
+- `junk list` · `junk parts` · `junk drive [blueprint|code]` (no argument = the current studio build) ·
+  `junk spawn [blueprint|code]` (park one 14 m ahead)
 - `junk add <part> <x> <y> <z> [rot r] [mirror]` (cells, min corner, rot 0–23) · `junk remove <i>` · `junk clear` ·
   `junk load <blueprint|code>` · `junk name <text>` · then `junk drive`
 - `junk boost [s]` (all boosters, default 6 s) · `junk explode` · `junk detach <part|index>` · `junk code` · `junk status`
-- `gca.json().features.junkworks` = `{ build, driving, parts, attached, mass, wheels, thrustKN, detached, loose, boosting, exploding }`
+- `gca.json().features.junkworks` = `{ build, driving, parts, attached, mass, wheels, thrustKN, detached, loose, parked, boosting, exploding }`
 - Share codes start with `J` (`?junk=<code>` loads one into the studio).
 
 Filmable scene: `junk drive rocket-truck; teleport highway; junk boost 8; wait 7; junk explode; wait 4` (the rocket
@@ -15103,6 +15115,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1156 · 2026-12-17:** Garage ▸ Junkworks: bolt ~40 parts onto a grid (click to bolt, R rotate, M mirror, Ctrl+Z undo; phone: tap twice; pad: stick + A), live mass / thrust / top-speed bars, 12 blueprints, 8 save slots, share codes, then DRIVE it out. Spawn ▸ Junkworks parks driverless machines to crash into.
 
 - **v1155 · 2026-12-17:** Tab ▸ Spawn ▸ People ▸ Bassquake festival (or 'bassquake'): a megafestival whose crowd bounces on a 128 BPM set; at volume 11 (god menu World ▸ Bassquake) the drop is a shockwave weapon, the LED wall films you live, and F at the DJ booth takes the decks (1 build · 2 drop · 3 pyro · 4 wall of death).
 

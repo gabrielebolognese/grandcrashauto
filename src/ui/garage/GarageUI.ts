@@ -28,7 +28,7 @@ import './garage.css';
  * Every control registers a refresher; `refresh(build)` re-syncs the whole UI after any change.
  */
 
-export type GarageTab = 'car' | 'showroom' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'weapons' | 'save';
+export type GarageTab = 'car' | 'showroom' | 'paint' | 'wheels' | 'kit' | 'stance' | 'extras' | 'perf' | 'weapons' | 'save' | 'junk';
 export type UISound = 'click' | 'toggle' | 'confirm' | 'back';
 export type ColorTarget = 'color' | 'shiftColor' | 'roofColor' | 'stripeColor' | 'rimColor' | 'headlightColor' | 'underglow';
 
@@ -46,6 +46,9 @@ export interface GarageHost {
   mountPick?(): string | null;
   setMount?(m: string | null): void;
   // V08 Weapons tab (optional: no mounts feature = no tab content)
+  // T6-N15 Junkworks tab: the feature fills the page and runs the studio while the tab is open
+  junkPage?(el: HTMLElement): void;
+  junkTab?(on: boolean): void;
   weaponLoadout?(): Readonly<{ roof: string; hood: string; rear: string; front: string; hubs: boolean; armour: boolean; auto: boolean }> | null;
   weaponPreset?(): string;
   setWeaponPreset?(name: string): void;
@@ -82,6 +85,7 @@ const TABS: { id: GarageTab; label: string; short?: string; icon: string }[] = [
   { id: 'perf', label: 'Performance', short: 'Perf', icon: ICONS.perf },
   { id: 'weapons', label: 'Weapons', short: 'Arms', icon: ICONS.weapons },
   { id: 'save', label: 'Save', icon: ICONS.save },
+  { id: 'junk', label: 'Junkworks', short: 'Junk', icon: ICONS.junk },
 ];
 
 const FINISH_LABEL: Record<PaintFinish, string> = { gloss: 'Gloss', metallic: 'Metallic', matte: 'Matte', pearl: 'Pearl', shift: 'Colour-shift' };
@@ -291,6 +295,7 @@ export class GarageUI {
     this.tab = id;
     this.root.dataset.tab = id;
     if (id !== 'showroom') this.host.leaveFleet?.(); // S04: hero tabs edit the hero car
+    this.host.junkTab?.(id === 'junk'); // T6-N15
     if (this.collapsed) this.setCollapsed(false);
     for (const [t, b] of this.tabButtons) {
       const on = t === id;
@@ -387,6 +392,7 @@ export class GarageUI {
       perf: () => this.pagePerf(),
       weapons: () => this.pageWeapons(),
       save: () => this.pageSave(),
+      junk: () => this.pageJunk(),
     };
     for (const t of TABS) {
       const p = builders[t.id]();
@@ -1255,6 +1261,14 @@ export class GarageUI {
     card.appendChild(this.statBars((b) => ({ s: computeStats(b), base: computeStats({ ...b, perf: { ...STOCK_PERF } }) }), false));
     this.refreshers.push((b) => (model.textContent = this.host.models.find((m) => m.id === b.model)?.name ?? b.model));
     this.root.appendChild(card);
+  }
+
+  /** T6-N15: Junkworks (the feature builds the rows: part shelf, tools, blueprints, slots, share codes). */
+  private pageJunk(): HTMLDivElement {
+    const p = el('div');
+    this.host.junkPage?.(p);
+    if (!p.childElementCount) p.appendChild(this.row(this.label('Junkworks'), el('span', 'gar-note', 'Junkworks is not loaded')));
+    return p;
   }
 
   private pageSave(): HTMLDivElement {

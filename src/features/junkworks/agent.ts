@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { PARTS, partDef } from './parts';
 import { BLUEPRINTS, blueprint } from './blueprints';
 import { cloneJunk, decodeJunk, encodeJunk, junkStats, normalizeJunkBuild, type JunkBuild } from './Build';
@@ -6,7 +7,7 @@ import type { JunkSystem } from './System';
 export const JUNK_DOC = [
   'junk list · the 12 blueprints (+ `junk parts` = the part ids)',
   'junk drive [blueprint|code] · drive it now (no argument: the current studio build)',
-  'junk spawn <blueprint|code> · same as drive (you take the wheel)',
+  'junk spawn [blueprint|code] · park one 14 m ahead (no driver: ram it, blow it up, X / junk explode = exploded view for all)',
   'junk add <part> <x> <y> <z> [rot r] [mirror] · bolt a part onto the current build (0.5 m cells, min corner), then `junk drive`',
   'junk remove <i> · junk clear · junk load <blueprint|code> · junk name <text>',
   'junk boost [s] · all jets / rockets for s seconds (default 6)',
@@ -32,8 +33,26 @@ export function junkCommand(sys: JunkSystem, args: string[], raw: string): strin
       return BLUEPRINTS.map((b) => `${b.id} · ${b.name}: ${b.pitch}`).join('\n');
     case 'parts':
       return PARTS.map((p) => `${p.id} (${p.cat}, ${p.size.join('×')} cells, ${p.mass} kg)`).join('\n');
-    case 'drive':
     case 'spawn':
+    case 'park': {
+      const b = rest[0] ? pick(rest[0]) : cloneJunk(sys.build);
+      if (!b) return `error: no blueprint or code "${rest[0]}" (junk list)`;
+      const ctx = sys.ctx;
+      const s = ctx.vehicle.state;
+      const f = s.forward;
+      const l = Math.sqrt(f.x * f.x + f.z * f.z) || 1;
+      const x = s.position.x + (f.x / l) * 14, z = s.position.z + (f.z / l) * 14;
+      let y = s.position.y;
+      try {
+        const g = ctx.world.groundHeightAt(x, z);
+        if (Number.isFinite(g)) y = g;
+      } catch {
+        /* keep */
+      }
+      const pm = sys.spawnParked(b, new THREE.Vector3(x, y, z), Math.atan2(f.x, f.z) + Math.PI / 2);
+      return pm ? `parked "${b.name}" 14 m ahead (${pm.L.parts.length} parts)` : 'error: could not spawn it';
+    }
+    case 'drive':
     case 'become': {
       if (!rest[0]) return sys.drive();
       const b = pick(rest[0]);

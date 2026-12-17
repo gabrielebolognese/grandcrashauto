@@ -16,6 +16,8 @@ import { JunkSound } from './sound';
 import { Wrecker } from '../absurd/Wrecker';
 import { ExplodedOverlay } from './Exploded';
 import { flameAssets } from './Visual';
+import { Studio } from './Studio';
+import { ParkedMachine } from './Parked';
 import './junkworks.css';
 
 /**
@@ -36,6 +38,8 @@ export interface IJunkworks {
   readonly stats: JunkStats;
   /** the machine being driven (null = none) */
   readonly driving: boolean;
+  /** the garage studio (Garage ▸ Junkworks tab) */
+  readonly studio: Studio;
 }
 
 declare module '../../game/features' {
@@ -73,6 +77,14 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
   readonly playable: Playable;
   private nextBuild: JunkBuild | null = null;
   readonly blueprints = BLUEPRINTS;
+  private studioObj: Studio | null = null;
+  /** Spawn ▸ Junkworks: parked machines (no AI), and their colliders → part */
+  readonly parked: ParkedMachine[] = [];
+  private parkedByCol = new Map<number, { pm: ParkedMachine; part: number }>();
+
+  get studio(): Studio {
+    return (this.studioObj ??= new Studio(this));
+  }
 
   constructor(readonly ctx: GameContext) {
     this.loose = new LooseParts(ctx);
@@ -115,15 +127,23 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
         if (!m.onContact(e.h1, e.force, e.h2)) m.onContact(e.h2, e.force, e.h1);
       }
       if (this.loose.count) this.loose.onContact(e.h1) || this.loose.onContact(e.h2);
+      if (this.parked.length) {
+        const a = this.parkedByCol.get(e.h1) ?? this.parkedByCol.get(e.h2);
+        a?.pm.onContact(a.part, e.force);
+      }
     });
     ctx.events.on('damage.hit', (e) => {
       const m = this.machine;
       const inp = e.input;
-      if (!m || !m.body || inp.kind !== 'explosion' || (inp.source ?? '').startsWith('junkworks.frame')) return;
-      m.onBlast(inp.position, inp.radius, inp.impulse);
+      if (inp.kind !== 'explosion' || (inp.source ?? '').startsWith('junkworks.frame')) return;
+      if (m && m.body) m.onBlast(inp.position, inp.radius, inp.impulse);
+      for (const p of this.parked) p.onBlast(inp.position, inp.radius, inp.impulse);
     });
     ctx.events.on('originShift', ({ delta }) => this.wrecker.originShift(delta.x, delta.z));
-    ctx.events.on('physicsBudget.cleanup' as never, () => this.loose.clear());
+    ctx.events.on('physicsBudget.cleanup' as never, () => {
+      this.loose.clear();
+      for (const p of this.parked.splice(0)) p.despawn();
+    });
   }
 
   get cap(): number {
@@ -229,7 +249,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
   drive(b?: JunkBuild): string {
     const ctx = this.ctx;
     const build = b ? normalizeJunkBuild(b, this.cap) : this.cur;
-    if (!build) return 'error: an empty build (add parts first)';
+    if (!build || !build.parts.length) return 'error: an empty build (add parts first)';
     if (b) this.setBuild(build);
     if (ctx.game.state !== 'driving' && ctx.game.state !== 'paused') {
       if (ctx.game.state === 'garage') ctx.game.driveFromGarage(ctx.save.data.garage.current);
@@ -247,9 +267,23 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
 
   explodeView(): boolean {
     const m = this.machine;
-    if (!m?.alive) return false;
+    let any = false;
+    for (const p of this.parked) if (p.alive) (p.explodeAll(), (any = true));
+    if (!m?.alive) return any;
     this.ctx.vehicle.explode();
     return true;
+  }
+
+  /** Spawn ▸ Junkworks: a parked machine (≤ 6: the oldest goes). */
+  spawnParked(b: JunkBuild, at: THREE.Vector3, yaw: number): ParkedMachine | null {
+    const build = normalizeJunkBuild(b, this.cap);
+    if (!build) return null;
+    const L = layout(build, this.cap);
+    if (!L.parts.length) return null;
+    while (this.parked.length >= 6) this.parked.shift()!.despawn();
+    const pm = new ParkedMachine(this.ctx, L, this.loose, this.parkedByCol, at, yaw);
+    this.parked.push(pm);
+    return pm;
   }
 
   detach(part: string): string {
@@ -314,6 +348,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     const ch = m?.alive && m.ballPart >= 0 && m.on[m.ballPart] ? this.ctx.vehicle.chassis : null;
     if (ch || this.wrecker.exists) this.wrecker.fixedUpdate(dt, ch, 1);
     if (this.loose.count) this.loose.fixedUpdate(dt);
+    for (const p of this.parked) p.fixedUpdate();
   }
 
   postStep(): void {
@@ -330,14 +365,21 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
     if (m?.alive && m.ballPart >= 0 && m.on[m.ballPart] && m.ballTipWorld(_v)) tip = _v;
     this.wrecker.update(alpha, tip);
     if (!m?.alive) this.sound.levels(0, 0, 0);
+    for (let i = this.parked.length - 1; i >= 0; i--) {
+      const p = this.parked[i];
+      p.update();
+      if (!p.alive) this.parked.splice(i, 1);
+    }
   }
 
   dispose(): void {
     if (JUNK_HOOK.make) JUNK_HOOK.make = null;
     this.loose.clear();
+    for (const p of this.parked.splice(0)) p.despawn();
     this.wrecker.dispose();
     this.overlay.dispose();
     this.sound.stopAll();
+    this.studioObj?.dispose();
   }
 
   state(): Record<string, unknown> {
@@ -352,6 +394,7 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
       thrustKN: m ? Math.round(m.thrustNow / 100) / 10 : 0,
       detached: m?.detached ?? 0,
       loose: this.loose.count,
+      parked: this.parked.length,
       boosting: !!m?.boosting,
       exploding: !!m && m.explodeT >= 0,
     };

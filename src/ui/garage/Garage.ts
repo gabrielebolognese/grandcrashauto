@@ -38,6 +38,8 @@ export class Garage implements IGarage, GarageHost {
   /** S04: V08 preset bolted on when driving out of a showroom (null = keep the vehicle's saved loadout). */
   private mountSel: string | null = null;
   private pendingTab = false;
+  /** T6-N15: the Junkworks tab is open (the studio runs on the turntable, DRIVE drives the build). */
+  private junkOn = false;
   /** T6-N09: "Factory order" mode (opened from the gigafactory): Drive = send this build / the Showroom pick to the line. */
   private factory: ((o: { build: CarBuild; defId?: string; color?: string } | null) => void) | null = null;
 
@@ -86,6 +88,7 @@ export class Garage implements IGarage, GarageHost {
       this.ui.selectTab('showroom', false);
     }
     this.ui.refresh(this.build);
+    if (this.ui.activeTab === 'junk') this.junkTab(true); // T6-N15: reopened on the Junkworks tab
     this.updateInsets();
     this.orbit.setEnabled(true);
     this.orbit.frame(this.scene3d.carSize, this.scene3d.carCenterY, true);
@@ -101,6 +104,7 @@ export class Garage implements IGarage, GarageHost {
     this.fleetSel = null; // next open: the hero car (the preview goes on the next sync)
     this.mountSel = null;
     this.mounts?.garagePreview(null, null, '#ffffff');
+    this.junk?.activate(false, null); // T6-N15
     this.ui?.setShowroom(null);
     this.orbit?.setEnabled(false);
     this.ui?.hide();
@@ -119,7 +123,8 @@ export class Garage implements IGarage, GarageHost {
     if (this.insetsDirty) this.updateInsets();
     this.orbit.update(dt);
     const cfg = CONFIG.garage;
-    const want = this.orbit.interacting || this.orbit.idle < cfg.idleResume ? 0 : cfg.turntableSpeed;
+    const want = this.junkOn || this.orbit.interacting || this.orbit.idle < cfg.idleResume ? 0 : cfg.turntableSpeed; // T6-N15: the studio holds still
+    if (this.junkOn) this.junk?.update(dt);
     this.spin += (want - this.spin) * (1 - Math.exp(-dt * (want > this.spin ? 0.9 : 7)));
     this.ctx.engine.renderer.toneMappingExposure = CONFIG.garage.exposure;
     this.scene3d.update(dt, this.spin);
@@ -167,6 +172,11 @@ export class Garage implements IGarage, GarageHost {
   }
 
   drive(): void {
+    if (this.junkOn && this.junk) {
+      // T6-N15: DRIVE on the Junkworks tab drives the machine on the turntable
+      this.junk.drive();
+      return;
+    }
     this.sound('confirm');
     const b = cloneBuild(this.build);
     this.ctx.save.update((d) => (d.garage.current = cloneBuild(b)));
@@ -444,6 +454,42 @@ export class Garage implements IGarage, GarageHost {
       reportError('[garage] car preview failed', err);
     }
     this.syncMounts();
+  }
+
+  // ───────────────────────────── T6-N15 Junkworks tab ─────────────────────────────
+  private get junk() {
+    return this.ctx.features.junkworks?.studio ?? null;
+  }
+
+  junkPage(el: HTMLElement): void {
+    this.junk?.mountPage(el);
+  }
+
+  junkTab(on: boolean): void {
+    this.junkOn = on;
+    const s = this.junk;
+    const sc = this.scene3d, orbit = this.orbit, ui = this.ui;
+    if (!s || !sc || !orbit || !ui) return;
+    if (!on || !this.isOpen) {
+      s.activate(false, null);
+      return;
+    }
+    s.activate(true, {
+      mount: sc.carMount,
+      camera: sc.camera,
+      stage: ui.stage,
+      root: ui.root,
+      showCar: (show) => {
+        if (sc.visual) sc.visual.root.visible = show;
+      },
+      frame: (size, cy, reset) => orbit.frame(size, cy, reset),
+      orbitBy: (dy, dp) => {
+        orbit.yaw += dy;
+        orbit.pitch += dp;
+        orbit.idle = 0;
+      },
+      pulse: () => sc.pulse(),
+    });
   }
 
   // ───────────────────────────── V08 Weapons tab (the garage car's weapon mounts) ─────────────────────────────

@@ -6,7 +6,7 @@
 import type { GameContext } from '../../game/contracts';
 import type { Playable } from '../../game/registry';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable } from '../../game/registry';
 import { BLUEPRINTS } from './blueprints';
 import { JunkSystem } from './System';
 import { JUNK_DOC, junkCommand } from './agent';
@@ -44,6 +44,14 @@ for (const bp of BLUEPRINTS) {
       if (!p) bpPlay.set(bp.id, (p = sys.blueprintPlayable(bp)));
       return p;
     },
+  });
+}
+
+// Spawn ▸ Junkworks: parked machines (no driver)
+for (const bp of BLUEPRINTS) {
+  registerSpawnable({
+    id: `junkworks.${bp.id}`, name: bp.name, icon: bp.icon, group: 'Junkworks', feature: 'junkworks', cost: { bodies: 1, draws: 4 }, footprint: 8,
+    spawn: (at) => sys?.spawnParked(bp.build, at.position, at.yaw) ?? null,
   });
 }
 

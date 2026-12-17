@@ -273,10 +273,11 @@ export interface JunkLayout {
  * centred on the wheelbase in z (x = 0 stays the build's centre line). Wheel roles: wheels in the front 40 % of the
  * wheel span steer, all drive; tracks add 4 rollers each; no steerable wheel = skid steer.
  */
-export function layout(b: JunkBuild, cap = JUNK.maxParts): JunkLayout {
+export function layout(b: JunkBuild, cap = JUNK.maxParts, raw = false): JunkLayout {
   const cell = JUNK.cell;
   const all = expand(b).slice(0, cap);
-  const ok = connected(all);
+  // raw (the studio preview): every part where it was placed, nothing dropped, no re-centring
+  const ok = raw ? all.map(() => true) : connected(all);
   const placed = all.filter((_, i) => ok[i]);
   const L: JunkLayout = { parts: [], wheels: [], mass: 0, com: new THREE.Vector3(), min: new THREE.Vector3(Infinity, Infinity, Infinity), max: new THREE.Vector3(-Infinity, -Infinity, -Infinity), thrust: 0, torque: 0, topKmh: 0, skidSteer: false, dropped: all.length - placed.length };
   let collider = 0;
@@ -301,7 +302,8 @@ export function layout(b: JunkBuild, cap = JUNK.maxParts): JunkLayout {
   let z0 = Infinity, z1 = -Infinity;
   for (const lp of L.parts) if (isWheelish(lp.placed.def)) (z0 = Math.min(z0, lp.pos.z - lp.half.z)), (z1 = Math.max(z1, lp.pos.z + lp.half.z));
   if (!Number.isFinite(z0)) for (const lp of L.parts) (z0 = Math.min(z0, lp.pos.z - lp.half.z)), (z1 = Math.max(z1, lp.pos.z + lp.half.z));
-  const zc = Number.isFinite(z0) ? (z0 + z1) / 2 : 0;
+  const zc = raw ? 0 : Number.isFinite(z0) ? (z0 + z1) / 2 : 0;
+  if (raw) ground = 0;
   for (const lp of L.parts) {
     lp.pos.y -= ground;
     lp.pos.z -= zc;
