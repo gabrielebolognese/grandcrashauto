@@ -60,7 +60,7 @@ export class ShipHud {
       if (text) d.textContent = text;
       return d;
     };
-    this.el = div('shp-hud');
+    this.el = div('shp-hud fade-cine');
     this.nameEl = div('shp-name');
     this.tel = div('shp-tel');
     // FLANK at the top … FULL ASTERN at the bottom
@@ -95,7 +95,7 @@ export class ShipHud {
     main.append(this.nameEl, spd, this.hdgEl, rud, this.tagsEl);
     const wrap = div('shp-body');
     wrap.append(this.tel, this.thr, main);
-    this.hintEl = div('shp-hint');
+    this.hintEl = div('shp-hint fade-ext');
     this.el.append(wrap, this.hintEl);
   }
 

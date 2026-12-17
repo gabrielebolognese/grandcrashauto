@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 789 · 2026-12-17
+Endpoint version: 790 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10508,6 +10508,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v790 · 2026-12-17:** The jet gunsight and the ship HUD now hide under the letterbox in slow-mo / cinematic moments, and the weapon and ship hints melt away when the HUD is idle (hud minimal).
 
 - **v789 · 2026-12-17:** The Colossus's bucket wheel checks half as many rim points per physics step (same bite rate), so an idle spinning wheel costs less. Try `colossus here; colossus wheel on`.
 

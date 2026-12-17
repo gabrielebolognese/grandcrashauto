@@ -60,7 +60,7 @@ export class Gunsight {
 
   constructor(private ctx: GameContext) {
     const cv = (this.cv = document.createElement('canvas'));
-    cv.className = 'gsight';
+    cv.className = 'gsight fade-cine'; // U03: hidden under the letterbox
     cv.style.display = 'none';
     this.g = cv.getContext('2d');
     this.root = document.getElementById('ui-root');

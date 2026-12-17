@@ -1199,3 +1199,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ONE reused object refreshed per read (no alloc): read at use time; `id` changes when the player swaps helis.
 - T6's magnet still duck-casts `HeliSystem.playerHeli` (their file, TODO(Y08)); they switch over. Phone WINCH ▼
   shares slot r6 with heli.special (priority 2) while a magnet hangs: fine as long as theirs has `visible()`.
+
+## U03 HUD classes (ASK from T1, v767)
+- Decision: X01 keeps its OWN crosshair / lock box (core `ctx.ui.setReticle` has no hit flash, heat, zoom ring,
+  convergence point, lock labels, tap-to-lock box or off-screen edge arrow). Don't also drive core's reticle from X01 /
+  P03 or two crosshairs show. T1's hud.css already hides `.wpn-root` / `.wpn-chip` in cinematic and fades the chip when idle.
+- Opted in: P03 gunsight canvas `gsight fade-cine`, ships HUD `shp-hud fade-cine` + `shp-hint fade-ext`,
+  X01 `wpn-hint fade-ext`. Missile / bomb cam overlays (as-cam, cm-cam, xp-cam, as-seeker, dd-static…) are left
+  WITHOUT classes on purpose: they are the cinematic content and stay visible under the letterbox.

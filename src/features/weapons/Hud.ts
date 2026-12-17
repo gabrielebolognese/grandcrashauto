@@ -93,7 +93,7 @@ export class WeaponHud {
     const txt = el('div', 'wpn-chip-text');
     txt.append(this.chipName, this.chipAmmo, this.chipState);
     this.chip.append(this.chipIcon, txt, bar);
-    this.hint = el('div', 'wpn-hint', 'J / click fire · I / right-click alt · [ ] / wheel cycle · hold Z: weapon wheel · Alt+wheel zoom');
+    this.hint = el('div', 'wpn-hint fade-ext', 'J / click fire · I / right-click alt · [ ] / wheel cycle · hold Z: weapon wheel · Alt+wheel zoom');
     root.append(this.lockBox, this.edge, this.cross, this.chip, this.hint);
     this.uiRoot = document.getElementById('ui-root');
     (this.uiRoot ?? document.body).append(root);
