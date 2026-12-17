@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1136 · 2026-12-17
+Endpoint version: 1137 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1493,7 +1493,9 @@ and catch the sun, **glow from inside at dusk**, and at night the whole field bu
 glints in the air, a cold blue sky, a faint cyan haze.
 
 - **Brittle colossi**: a blast at the foot of a crystal giant (rocket, missile, bomb) cracks it (a ping, a flash of
-  white light on it) and ~0.5 s later it bursts.
+  white light on it), it leans away from the blow and ~0.5 s later it bursts.
+- **Everything hums as you pass**: drive or fly close by a crystal giant and it rings its own soft note (deeper for
+  the big ones) with a ring of light running over it.
 - **Shard rain**: a shattered crystal falls as up to 600 glittering shards for ~6 s over ~200 m plus 3–5 big chunks
   per prism (each lands with a crush and a cloud of glitter dust); every 40 shards that land hit whatever is under
   them (cars get dented, shredded), then the shards lie on the ground as a glitter carpet for 60 s.
@@ -14864,6 +14866,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1137 · 2026-12-17:** Crystal fields: a cracked colossus now leans away from the blast before it bursts, and every crystal giant you drive or fly past rings its own note with a ring of light. Try: biome go crystals, then drive between the crystals.
 
 - **v1136 · 2026-12-17:** Far teleports no longer freeze for half a second at the arrival: the warp places you on quick heights and the ground settles under you. Try: teleport to any far biome from the god menu or the map.
 

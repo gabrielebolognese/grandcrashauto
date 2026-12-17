@@ -907,7 +907,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     by design: hp 6000 / 4500 / 1500 + the live module shatters any crystal giant whose FOOT a blast reaches.
   - W04 additions (Giants.ts): event `giantShatter` (src/terrain/events.ts, every shatter incl. landmarks: id, kind,
     biome, LOCAL base, height, radius, yaw, scale, blow dir, extra) and `giants.breakNow(id, dx, dz, quiet)` (break by
-    rule, no demolition blast; quiet = no toast). No W04 toast for giants < 70 m any more (cascades).
+    rule, no demolition blast; quiet = no toast), `giants.lean(id, dx, dz, theta)` (standing non-D03 only: the cracking
+    crystal tilts before it bursts; one full refresh per call). No W04 toast for giants < 70 m any more (cascades).
   - Materials (material.ts): `CRYSTAL_UNIFORMS` (4 pulse rings, LOCAL x/z, radius, width + rgb/intensity), `crystalPars`
     (crPulse / crGlint / crDusk; declares uTime / uOrigin only when missing), `CRYSTAL_EMIT`; glass material v2 (scatter
     crystals sparkle + pulse), giant material v4, NEW `createCrystalMaterial(name)` (vertex/instance colours, terrain far

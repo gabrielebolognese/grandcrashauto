@@ -99,6 +99,8 @@ export interface GiantsApi {
    * chain, a lightning rod's nova). `quiet` = no toast (the caller shows its own). False when unknown / not standing.
    */
   breakNow(id: string, dirX: number, dirZ: number, quiet?: boolean): boolean;
+  /** B13: tilt a STANDING (non-D03) giant by theta rad toward dir (a cracking crystal leans before it bursts); 0 = upright. */
+  lean(id: string, dirX: number, dirZ: number, theta: number): boolean;
   /** W04 × B16: called every frame while a giant's trunk falls (the giants feature sets it; null = nobody). */
   sweep: GiantSweep | null;
   /**
@@ -1968,6 +1970,24 @@ export class Giants implements GiantsApi {
 
   /** B13: set by breakNow(quiet) for the shatter it starts (no toast). */
   private quietBreak = false;
+
+  lean(id: string, dirX: number, dirZ: number, theta: number): boolean {
+    const q = String(id ?? '').toLowerCase().replace(/^giant\./, '');
+    for (const s of this.sites.values()) {
+      if (s.id !== q) continue;
+      if (s.state !== 'standing' || s.st || s.seg) return false;
+      const l = len2(dirX, dirZ);
+      if (!(l > 1e-6) && theta !== 0) return false;
+      if (theta !== 0) {
+        s.dirX = dirX / l;
+        s.dirZ = dirZ / l;
+      }
+      s.theta = theta;
+      this.dirty = true;
+      return true;
+    }
+    return false;
+  }
 
   breakNow(id: string, dirX: number, dirZ: number, quiet = false): boolean {
     const q = String(id ?? '').toLowerCase().replace(/^giant\./, '');

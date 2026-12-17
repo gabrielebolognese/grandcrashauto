@@ -68,8 +68,10 @@ declare module '../../game/features' {
 interface Crack {
   id: string;
   t: number;
+  t0: number;
   dx: number;
   dz: number;
+  leaned: boolean;
 }
 interface Charge {
   id: string;
@@ -154,6 +156,42 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.arches.update(dt, this.near);
     if (this.cracks.length) this.stepCracks(dt);
     if (this.charging.length) this.stepCharges(dt);
+    if (this.near) this.humPass(dt);
+  }
+
+  private humT = 0;
+  private humId = '';
+  /** Everything hums as you pass: the nearest crystal giant you go by rings its own soft note + a ring of light. */
+  private humPass(dt: number): void {
+    this.humT -= dt;
+    if (this.humT > 0) return;
+    this.humT = 0.35;
+    const speed = this.arches.speed;
+    if (speed < 8) return;
+    const G = this.ctx.terrain?.giants;
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    if (!G) return;
+    let list: GiantInfo[] = [];
+    try {
+      list = G.near(f.x, f.z, 140);
+    } catch {
+      return;
+    }
+    const off = this.ctx.origin.offset;
+    for (const g of list) {
+      if (g.state !== 'standing' || !isCrystalKind(g.kind)) continue;
+      const d = len2(g.ax - off.x - f.x, g.az - off.z - f.z);
+      if (d > g.radius + 35 || f.y > g.ay + g.height + 30) continue;
+      if (g.id === this.humId) return;
+      this.humId = g.id;
+      let h = 0;
+      for (let i = 0; i < g.id.length; i++) h = (h * 31 + g.id.charCodeAt(i)) >>> 0;
+      const NOTES = [392, 440, 523.25, 587.33, 659.25, 783.99];
+      const f0 = NOTES[h % NOTES.length] * (g.height > 150 ? 0.5 : 1);
+      this.sound.bell(f0, Math.min(0.7, 0.25 + speed / 120), 3.2, Math.min(1, speed / 70));
+      this.pulses.ring(g.ax - off.x, g.az - off.z, 50, 1.2, h % 2 ? 0x5ff0ff : 0xff4fd8, 1.6, 10);
+      return;
+    }
   }
 
   // ─────────────────────────────── shatter → rain + chain ───────────────────────────────
@@ -250,7 +288,9 @@ class Crystals implements FeatureSystem, CrystalsApi {
   /** Crack a crystal giant: a ping, a flash of light on it, then (after `delay` s) it bursts. */
   private crack(g: GiantInfo, dx: number, dz: number, delay: number): boolean {
     if (this.cracks.some((c) => c.id === g.id)) return false;
-    this.cracks.push({ id: g.id, t: delay, dx, dz });
+    this.cracks.push({ id: g.id, t: delay, t0: delay, dx, dz, leaned: false });
+    // it cracks and starts to lean away from the blow
+    this.ctx.terrain?.giants?.lean(g.id, dx, dz, 0.022);
     const off = this.ctx.origin.offset;
     const x = g.ax - off.x;
     const z = g.az - off.z;
@@ -267,10 +307,14 @@ class Crystals implements FeatureSystem, CrystalsApi {
     for (let i = this.cracks.length - 1; i >= 0; i--) {
       const c = this.cracks[i];
       c.t -= dt;
+      if (!c.leaned && c.t < c.t0 * 0.5) {
+        c.leaned = true;
+        G?.lean(c.id, c.dx, c.dz, 0.06);
+      }
       if (c.t > 0) continue;
       this.cracks.splice(i, 1);
       try {
-        G?.breakNow(c.id, c.dx, c.dz, false);
+        if (!G?.breakNow(c.id, c.dx, c.dz, false)) G?.lean(c.id, 0, 0, 0);
       } catch (err) {
         reportError('[crystals] crack break failed', err);
       }
