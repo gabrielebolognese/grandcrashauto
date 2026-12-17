@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1004 · 2026-12-17
+Endpoint version: 1005 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9787,6 +9787,57 @@ Filmable scenes:
 - `pinball go; pinball cam table; pinball multiball; wait 8; pinball tilt; wait 12` (the table slides into the valley)
 - `pinball go; wait 2; pinball cam table; pinball shot loop; wait 5; pinball shot left; wait 8` (loop-the-loop + wire ramp ride)
 
+### T6-N08 · Mole (mole)
+
+A 14 m tunnel-boring machine you drive UNDER the world (original design): a rotating yellow-and-orange cutter head
+the size of a house, a 12 m shield, a lined tunnel growing ring by ring behind it (concrete rings, a walkway, rails,
+the muck conveyor, the vent duct and a glowing work-light strip; painted marker rings every 75 m) and a 120 m train of
+8 back-up gantries following its exact path. Player mode `mole`. Tab ▸ Become ▸ Machines ▸ Mole starts it 20 m under
+you, heading where the camera looks, 140 m of tunnel already bored behind it and a launch shaft on the surface.
+
+- **Driving**: W / S thrust (0–28 km/h), A / D steer (≥ 40 m radius, 6°/s), Space / Ctrl climb / dive (−30° … +30°),
+  **Shift = OVERDRIVE** (×4 speed, the cutter spins faster, the surface damage radius doubles). S reverses back along
+  the bored line.
+- **The surface feels it** (every 0.25 s above the nose; strength = power × (24 − cover) / 20, radius 6 + cover / 2):
+  a zig-zag crack line races along the path with dust spurting out of it, cars and props hop over the bump and slide
+  into the settlement trough 30 m behind, D08 gas mains leak and blow manholes into lines of fire, water mains burst
+  into geysers that lift whatever stands on them, buildings lean toward the line (cracks at their base, windows go)
+  and the closest ones collapse toward it, trees fall, and outside the city the ground sags into a real trench.
+  Deep (60 m) barely ripples; 8 m unzips the street; under 4 m the ground tears open into a line of small craters.
+- **BREAKOUT** (hold E / pad SPECIAL1 / phone BREAKOUT, or simply reach 2 m of cover): nose to +30° at full power;
+  the pavement domes and slabs flip up, slow-mo, a low camera beside the spot, then the ground erupts (radius 22: cars
+  and fountains thrown, not vaporised), a crater opens (the portal, a concrete collar) and the cutter head rises out
+  still spinning, the train following it out of the hole. On the surface it is a slow driveable that crushes what is
+  in front of it; Ctrl dives back under through a new portal.
+- **Blast ring** (FIRE: left mouse / J / pad FIRE / phone FIRE, 3 s cooldown): a charge in the cutter face; the
+  surface above becomes a sinkhole (crater r 10 + 0.3 × cover, real terrain cut outside the cities) and the buildings
+  on it go down.
+- **X = explode**: a huge underground blast: a 30 m crater (+ a caldera outside the cities), every building within
+  80 m checked for collapse, slow-mo. The Mole comes back at its start 6 s later (R = now).
+- **Cameras (C / the 🩻 chip)**: **X-RAY** (default: high above, the tunnel, the gantries and the cutter glow through
+  the city in cyan and amber, D08 gas lines lit) · **bore** (the walkway beside the gantry train inside the tunnel) ·
+  **surface** (low over the street above the nose: the bump and the crack line racing ahead) · **head** (inside the
+  rock chamber looking back at the spinning cutter). F climbs out through the nearest portal (or a fresh emergency
+  shaft). Portals and rings stay after you leave (`mole xray on` shows them from anywhere).
+
+Commands:
+- `mole here [depth <m>]` · `mole <place> [depth <m>]` (e.g. `mole downtown depth 12`)
+- `mole gas <-1..1>` · `mole steer <-1..1> [for <s>]` · `mole pitch <deg>` · `mole overdrive on|off`
+- `mole breakout` · `mole blast` · `mole explode` · `mole reset` · `mole exit`
+- `mole xray on|off|auto` · `mole cam bore|xray|surface|head`
+- `mole run downtown` (autopilot: starts 650 m west at 14 m, bores east under it at full thrust) · `mole fill` ·
+  `mole status`
+- Deep link: `?mole=<commands>` (runs 1.5 s after driving starts).
+- `gca.json().features.mole = { depth, speedKmh, boredM, cracks, manholes, toppled, portals, xray, surfaced, geysers, rings }`.
+- Spawn ▸ Machines ▸ "Mole portal" (`spawn mole.portal`): a launch pit with the machine nosed down in it, ready to dive
+  (Become ▸ Machines ▸ Mole within 300 m drives it). God menu ▸ World ▸ Mole: tunnel under the city from the west,
+  Mole under me, X-ray the tunnels, fill all tunnels.
+
+Filmable scenes:
+- The zip: `teleport downtown; mole here depth 12; mole cam surface; mole gas 1; mole overdrive on; wait 15`.
+- The plaza eruption: `mole run downtown; wait 30; mole breakout; wait 8`.
+- The blueprint: `mole here depth 14; mole gas 1; mole cam xray; wait 20` (the city with the bore glowing under it).
+
 ### T6-N09 · Gigafactory
 
 A **640 m robot car plant** on the edge of the start city (north, or east past the scrapyard; `giga go` finds it),
@@ -13055,6 +13106,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1005 · 2026-12-17:** Tab ▸ Become ▸ Machines ▸ Mole (or `mole here depth 12`): bore under the streets with W/A/S/D and Space/Ctrl to climb/dive while cracks, hopping cars, gas geysers and leaning towers follow you. Hold E to burst out of a plaza, FIRE opens a sinkhole, C cycles X-ray / tunnel / surface / cutter-head cams.
 
 - **v1004 · 2026-12-17:** Malls now fill with shoppers on every walkway and the food court (they scatter when the lockdown alarm sounds), and ramming parked cars in a highway-mall lot costs you speed. Try: mall go doors, then mall lockdown.
 
