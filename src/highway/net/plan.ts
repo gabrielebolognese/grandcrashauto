@@ -226,7 +226,7 @@ function dpStep(d: EdgeDesc, base: number[], Lb: number, obst: number[]): { step
   // ASK-T4 (B21): giant's-table floor furniture near the base path → hard DP cost (discs inflated by half a station
   // so no station-to-station chord cuts one) and a lateral search wide enough to swing around a 420 m clock
   let obMax = 0;
-  if (Lb > 500 && !d.ref.sky && !d.ref.causeway) {
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.ref.tube) {
     const nb = base.length / 3;
     let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
     for (let k = 0; k < nb; k++) {
@@ -278,7 +278,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   const { step, obMax } = dpStep(d, base, Lb, obst);
   // T5-N03-b: keep off the megaport pads (the terminal's own access spur starts at its gate: exempt)
   const portList: PortSite[] = [];
-  if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.a.key.startsWith('g:port.') && !d.b.key.startsWith('g:port.')) {
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.ref.tube && !d.a.key.startsWith('g:port.') && !d.b.key.startsWith('g:port.')) {
     let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
     for (let k = 0; k < nb; k++) {
       const bx = base[3 * k], bz = base[3 * k + 1];
@@ -308,7 +308,7 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   const gradeTol = minor ? 0.08 : 0.045;
   const offs = new Float64Array(K + 1);
   // (R01-b: a Narrows crossing stays dead straight along the strait's axis — no lateral search)
-  if (Lb > 500 && !d.ref.sky && !d.ref.causeway) {
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.ref.tube) {
     const total = lA + Lb + lB;
     const sea = d.ref.sea;
     const nodeC = new Float64Array((K + 1) * M);

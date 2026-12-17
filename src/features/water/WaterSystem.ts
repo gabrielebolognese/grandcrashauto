@@ -6,6 +6,7 @@ import type { FeatureSystem } from '../../game/features';
 import { newWaterInfo } from '../../terrain/gen/water';
 import { applyBuoyancy, bindBuoyancy, type BuoyancyOpts } from './buoyancy';
 import { WATER_HOOK, type WaterFlyStart } from './hook';
+import { SHELTER } from '../../world/shelter'; // T5 hook (T5-N07): Sea Tube bores are dry under the sea
 import { pickLake } from './shore';
 import { lakeName, riverSpeed } from '../../terrain/gen/water';
 import { newRiverInfo, riverAt, riverNear } from '../../terrain/gen/river';
@@ -336,7 +337,7 @@ export class WaterSystem implements FeatureSystem {
     const iced = I.kind !== 'none' && t.y > I.level - 0.3 && !!SEA_ICE.solidAt?.(t.x, t.z);
     const deep = !iced && I.kind !== 'none' && I.depth > CONFIG.world.deepWaterDepth;
     const surf = deep ? I.level + (ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0) : NaN;
-    const inWater = deep && t.y < surf + cfg.wetAbove;
+    const inWater = deep && t.y < surf + cfg.wetAbove && !(SHELTER.fn && SHELTER.fn(t.x, t.y, t.z) > 0); // T5 hook (T5-N07): dry inside a Sea Tube
     this.skipCool = Math.max(0, this.skipCool - dt);
     if (inWater) this.dryT = 0;
     else this.dryT += dt;

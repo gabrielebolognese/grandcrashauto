@@ -74,6 +74,9 @@ export interface EdgeRef {
   causeway?: { id: string; name: string; island: string; gap: number };
   /** T5-N09 · Switchback Pass (pass.ts): a forced hairpin-ladder route over a highway tunnel; bbox ABSOLUTE */
   pass?: { id: string; name: string; alt: number; minX: number; minZ: number; maxX: number; maxZ: number };
+  /** T5-N07 · Sea Tube (seatube.ts): this lattice edge crosses too much water for a bridge and goes UNDER it (an
+   *  immersed-tube motorway). wa / wb = chord metres from node a to the first / last wet sample. */
+  tube?: { id: string; name: string; wa: number; wb: number };
 }
 
 /** How an edge leaves a node. */
@@ -378,6 +381,67 @@ function megaEdge(m: MegaBridge): EdgeRef {
   return e;
 }
 
+// ───────────────────────────── T5-N07: Sea Tubes ─────────────────────────────
+const TUBE_BIRDS = ['Kestrel', 'Heron', 'Osprey', 'Cormorant', 'Tern', 'Petrel', 'Gannet', 'Puffin', 'Albatross', 'Curlew', 'Plover', 'Shearwater', 'Skua', 'Merlin', 'Egret', 'Dunlin'];
+const TUBE_WATERS = ['Strait', 'Sound', 'Channel', 'Deep', 'Reach', 'Narrows'];
+/** Distance² between segments p0p1 and q0q1 (2D, sampled: cheap enough for one check per tube roll). */
+function segDist2(p0: V2, p1: V2, q0: V2, q1: V2): number {
+  let best = Infinity;
+  for (let k = 0; k <= 16; k++) {
+    const t = k / 16, x = p0.x + (p1.x - p0.x) * t, z = p0.z + (p1.z - p0.z) * t;
+    const dx = q1.x - q0.x, dz = q1.z - q0.z, l2 = dx * dx + dz * dz;
+    let u = l2 > 1e-9 ? ((x - q0.x) * dx + (z - q0.z) * dz) / l2 : 0;
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const ex = q0.x + dx * u - x, ez = q0.z + dz * u - z;
+    best = Math.min(best, ex * ex + ez * ez);
+  }
+  return best;
+}
+
+/**
+ * T5-N07 · a dropped water crossing that goes UNDER the water instead (PURE, seeded per edge): water run within
+ * [minWater, maxWater], the hash under `probability`, never through home, never beside the Halcyon mega-bridge, and
+ * both junctions far enough from the shore for the portal ramps at `grade`. Cheap: one 50 m chord scan.
+ */
+/** Probe counters (why candidates were rejected). */
+export const tubeStats = { cand: 0, water: 0, roll: 0, home: 0, dry: 0, ramps: 0, mega: 0, ok: 0 };
+function tubeRoll(key: string, A: MNode, B: MNode, water: number, seed: number, i0: number, j0: number, i1: number, j1: number): EdgeRef['tube'] | null {
+  const T = cfg().tube;
+  tubeStats.cand++;
+  if (!T?.on || water < T.minWater || water > T.maxWater) return (tubeStats.water++, null);
+  if (hash01(seed, 0x7b0e, i0, j0, i1, j1) >= T.probability) return (tubeStats.roll++, null);
+  const L = len2(B.x - A.x, B.z - A.z);
+  const n = Math.max(2, Math.ceil(L / 50));
+  let first = -1, last = -1, lvl = 0;
+  for (let k = 1; k < n; k++) {
+    const x = A.x + ((B.x - A.x) * k) / n, z = A.z + ((B.z - A.z) * k) / n;
+    if (nearHome(x, z, 300)) return (tubeStats.home++, null);
+    const l = lakeAt(x, z);
+    if (seaDist(x, z) < 0 || l === l) {
+      if (first < 0) {
+        first = k;
+        lvl = l === l ? l : CONFIG.world.waterLevel;
+      }
+      last = k;
+    }
+  }
+  if (first < 0) return (tubeStats.dry++, null);
+  const wa = ((first - 0.5) * L) / n, wb = ((last + 0.5) * L) / n;
+  // the portal may sit right at the shore (the road dives on under the shallows): the ramp only has to get from the
+  // junction down to the water surface
+  const need = (y: number) => Math.max(0, y - lvl - 2) / (T.grade * 1.4) + 120;
+  if (wa < need(A.baseY) || L - wb < need(B.baseY)) return (tubeStats.ramps++, null);
+  for (const m of megaBridges()) {
+    if (m.a === A.key || m.b === A.key || m.a === B.key || m.b === B.key) return (tubeStats.mega++, null);
+    const MA = getNode(m.a), MB = getNode(m.b);
+    if (MA && MB && segDist2(A, B, MA, MB) < 3000 * 3000) return (tubeStats.mega++, null);
+  }
+  tubeStats.ok++;
+  const h = hash32(seed, 0x7b0f, i0, j0, i1, j1);
+  const name = `${TUBE_BIRDS[h % TUBE_BIRDS.length]} ${TUBE_WATERS[(h >>> 8) % TUBE_WATERS.length]} Tunnel`;
+  return { id: key.replace(/,/g, '_').replace('>', '-'), name, wa, wb };
+}
+
 function latticeEdge(i0: number, j0: number, i1: number, j1: number, seed: number): EdgeRef | null {
   const a = ij(i0, j0), b = ij(i1, j1);
   const A = getNode(a), B = getNode(b);
@@ -387,7 +451,14 @@ function latticeEdge(i0: number, j0: number, i1: number, j1: number, seed: numbe
   const key = `${a}>${b}`;
   // W01 water rule: long crossings don't exist (the rescue rule picks another neighbour), short ones are bridges
   const water = chordWater(key, A, B);
-  if (water > (cfg().maxWaterCrossing ?? 1200)) return null;
+  if (water > (cfg().maxWaterCrossing ?? 1200)) {
+    // T5-N07: some of the dropped crossings go UNDER the water (a Sea Tube: forced, same class as the edge would be)
+    const tube = tubeRoll(key, A, B, water, seed, i0, j0, i1, j1);
+    if (!tube) return null;
+    const e = mkEdge(a, b, (horiz && j0 === 0 && i0 >= 1) || (!horiz && (i0 === -1 || i0 === 0) && j0 >= 1) ? 'trunk' : 'branch', true, null, false, h, water);
+    e.tube = tube;
+    return e;
+  }
   const shore = A.kind === 'coast' && B.kind === 'coast';
   if (horiz && j0 === 0 && i0 >= 1) return mkEdge(a, b, 'trunk', true, shore ? 'south' : null, false, h, water); // lakeshore trunk → east
   if (!horiz && i0 === -1 && j0 >= 1) return mkEdge(a, b, 'trunk', true, shore ? 'west' : null, false, h, water); // west shore → north

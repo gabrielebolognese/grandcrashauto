@@ -8,6 +8,7 @@ import { PARK, placeFeaturesGen, type Features } from './features';
 import { planGen, planHull, type PlanOut } from './plan';
 import { len2 } from '../../core/math';
 import { PASS_HOOK } from './passHook';
+import { tubeKinds, tubeProfile } from './seatube';
 
 /**
  * Edge routing (PURE, worker-safe, ABSOLUTE coordinates). For one macro edge:
@@ -385,13 +386,17 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
   boxSmooth(y, HW_S, ds, gA, gB);
   waterLift();
   clampEnds(0);
+  // T5-N07: a Sea Tube dives UNDER the water instead (ramps, immersed segments 20–45 m down)
+  if (d.ref.tube) tubeProfile(n, ds, g, wl, wk, d.ya, d.yb, gA, gB, d.endA.lin, d.endB.lin, y);
   yield;
   let maxGrade = 0;
   for (let i = 0; i < n; i++) maxGrade = Math.max(maxGrade, Math.abs(y[i + 1] - y[i]) / ds);
   // ── structures ──
   const kind = new Uint8Array(n + 1);
   const bridgeDrop = minor ? 14 : C.bridgeDrop;
-  for (let i = 0; i <= n; i++) {
+  const gallerySide = new Int8Array(n + 1);
+  if (d.ref.tube) tubeKinds(n, g, wl, wk, y, kind, bridgeDrop); // T5-N07: one covered tube portal to portal
+  else for (let i = 0; i <= n; i++) {
     const dd = y[i] - g[i];
     if (forceBridge[i] || dd > bridgeDrop || (g[i] < 0.3 && dd > 2) || (wl[i] === wl[i] && y[i] > wl[i] + 1.5)) kind[i] = K_BRIDGE;
     else if (!minor && dd < -C.tunnelRise) kind[i] = K_TUNNEL;
@@ -418,50 +423,51 @@ export function* routeGen(key: string): Generator<void, EdgeRoute | null> {
     rs = runs(k);
     for (const [a, b] of rs) if ((b - a + 1) * ds < minLen) fill(a, b, K_ROAD);
   };
-  tidy(K_BRIDGE, 42, 70);
-  tidy(K_TUNNEL, 130, 160);
-  // no tunnels in fork / exit zones; extend bridges by one sample (abutments)
-  const noTunA = Math.ceil((d.endA.fork + (d.endA.exit ? 250 : 120)) / ds);
-  const noTunB = Math.ceil((d.endB.fork + (d.endB.exit ? 250 : 120)) / ds);
-  for (let i = 0; i <= n; i++) if (kind[i] === K_TUNNEL && (i < noTunA || i > n - noTunB)) kind[i] = K_ROAD;
-  tidy(K_TUNNEL, 130, 0);
-  for (let i = 0; i <= n; i++) if (forceBridge[i]) kind[i] = K_BRIDGE;
-  for (const [a, b] of runs(K_BRIDGE)) {
-    if (a > 0 && kind[a - 1] === K_ROAD) kind[a - 1] = K_BRIDGE;
-    if (b < n && kind[b + 1] === K_ROAD) kind[b + 1] = K_BRIDGE;
-  }
-  // galleries on steep side slopes
-  const gallerySide = new Int8Array(n + 1);
-  if (!minor) {
-    const off = halfPavedMax(d.lanes) + 30;
-    let i0 = -1, side0 = 0;
-    const cand: [number, number, number][] = [];
-    for (let i = 0; i <= n; i += 6) {
-      let side = 0;
-      if (kind[i] === K_ROAD) {
-        const rx = -tz[i], rz = tx[i];
-        const gr = H(x[i] + rx * off, z[i] + rz * off), gl = H(x[i] - rx * off, z[i] - rz * off);
-        const up = Math.max(gr, gl), down = Math.min(gr, gl);
-        if (up - y[i] > 9 && (up - down) / (2 * off) > 0.45 && down < y[i] + 4) side = gr > gl ? -1 : 1; // open toward the downhill side
-      }
-      if (side !== 0 && i0 < 0) {
-        i0 = i;
-        side0 = side;
-      } else if ((side === 0 || side !== side0) && i0 >= 0) {
-        cand.push([i0, i - 1, side0]);
-        i0 = side !== 0 ? i : -1;
-        side0 = side;
-      }
-      if (i % 120 === 0) yield;
+  if (!d.ref.tube) {
+    tidy(K_BRIDGE, 42, 70);
+    tidy(K_TUNNEL, 130, 160);
+    // no tunnels in fork / exit zones; extend bridges by one sample (abutments)
+    const noTunA = Math.ceil((d.endA.fork + (d.endA.exit ? 250 : 120)) / ds);
+    const noTunB = Math.ceil((d.endB.fork + (d.endB.exit ? 250 : 120)) / ds);
+    for (let i = 0; i <= n; i++) if (kind[i] === K_TUNNEL && (i < noTunA || i > n - noTunB)) kind[i] = K_ROAD;
+    tidy(K_TUNNEL, 130, 0);
+    for (let i = 0; i <= n; i++) if (forceBridge[i]) kind[i] = K_BRIDGE;
+    for (const [a, b] of runs(K_BRIDGE)) {
+      if (a > 0 && kind[a - 1] === K_ROAD) kind[a - 1] = K_BRIDGE;
+      if (b < n && kind[b + 1] === K_ROAD) kind[b + 1] = K_BRIDGE;
     }
-    if (i0 >= 0) cand.push([i0, n, side0]);
-    for (const [a, b, side] of cand) {
-      if (minor || (b - a) * ds < 120 || !rng.chance(C.galleryChance)) continue;
-      const a2 = a + 2, b2 = Math.min(b - 2, a2 + Math.round(420 / ds));
-      if (a2 < noTunA || b2 > n - noTunB) continue;
-      for (let i = a2; i <= b2; i++) if (kind[i] === K_ROAD) {
-        kind[i] = K_GALLERY;
-        gallerySide[i] = side;
+    // galleries on steep side slopes
+    if (!minor) {
+      const off = halfPavedMax(d.lanes) + 30;
+      let i0 = -1, side0 = 0;
+      const cand: [number, number, number][] = [];
+      for (let i = 0; i <= n; i += 6) {
+        let side = 0;
+        if (kind[i] === K_ROAD) {
+          const rx = -tz[i], rz = tx[i];
+          const gr = H(x[i] + rx * off, z[i] + rz * off), gl = H(x[i] - rx * off, z[i] - rz * off);
+          const up = Math.max(gr, gl), down = Math.min(gr, gl);
+          if (up - y[i] > 9 && (up - down) / (2 * off) > 0.45 && down < y[i] + 4) side = gr > gl ? -1 : 1; // open toward the downhill side
+        }
+        if (side !== 0 && i0 < 0) {
+          i0 = i;
+          side0 = side;
+        } else if ((side === 0 || side !== side0) && i0 >= 0) {
+          cand.push([i0, i - 1, side0]);
+          i0 = side !== 0 ? i : -1;
+          side0 = side;
+        }
+        if (i % 120 === 0) yield;
+      }
+      if (i0 >= 0) cand.push([i0, n, side0]);
+      for (const [a, b, side] of cand) {
+        if (minor || (b - a) * ds < 120 || !rng.chance(C.galleryChance)) continue;
+        const a2 = a + 2, b2 = Math.min(b - 2, a2 + Math.round(420 / ds));
+        if (a2 < noTunA || b2 > n - noTunB) continue;
+        for (let i = a2; i <= b2; i++) if (kind[i] === K_ROAD) {
+          kind[i] = K_GALLERY;
+          gallerySide[i] = side;
+        }
       }
     }
   }
@@ -525,16 +531,22 @@ export function buildSegments(r: EdgeRoute): void {
   const STEP = 3;
   // reported height = the LOWEST point of the (banked) formation so terrain never pokes above the low edge
   const yLow = (k: number) => r.y[k] - Math.abs(r.bank[k]) * hwPave - 0.02;
+  // T5-N07: the immersed part of a Sea Tube lies in a TRENCH (carved like a road cut, wider than the twin bores);
+  // the covered part under dry land keeps the tunnel rule (natural ground with cover over it)
+  const tube = !!r.desc.ref.tube;
+  const ek = (k: number) => (tube && r.kind[k] === K_TUNNEL && r.wl[k] === r.wl[k] && r.g[k] < r.wl[k] ? 9 : r.kind[k]);
   for (let i = 0; i < r.n; ) {
     let j = Math.min(r.n, i + STEP);
+    const ki = ek(i);
     // segments never straddle a structure boundary (portal cuts / bridge abutments stay exact)
     for (let k = i + 1; k <= j; k++) {
-      if (r.kind[k] !== r.kind[i]) {
+      if (ek(k) !== ki) {
         j = k;
         break;
       }
     }
-    segs.push(r.x[i], r.z[i], r.x[j], r.z[j], yLow(i), yLow(j), hwMain, r.kind[i]);
+    if (ki === 9) segs.push(r.x[i], r.z[i], r.x[j], r.z[j], r.y[i] - 1.2, r.y[j] - 1.2, hwMain + 5, K_ROAD);
+    else segs.push(r.x[i], r.z[i], r.x[j], r.z[j], yLow(i), yLow(j), hwMain, r.kind[i]);
     i = j;
   }
   const lateral = (s: number, l: number, out: number[]) => {

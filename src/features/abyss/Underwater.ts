@@ -1,3 +1,4 @@
+import { SHELTER } from '../../world/shelter'; // T5 hook (T5-N07)
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
@@ -321,6 +322,12 @@ export class Underwater {
       this.level = I.level;
       this.depth = surf - cam.position.y;
       under = this.depth > 0.15;
+      // T5 hook (T5-N07): inside a dry Sea Tube bore there is no sea (the glass gallery keeps a soft sea look)
+      if (under && SHELTER.fn) {
+        const sh = SHELTER.fn(cam.position.x, cam.position.y, cam.position.z);
+        if (sh === 1) under = false;
+        else if (sh === 2) this.depth = Math.min(this.depth, 6);
+      }
     } else {
       this.level = NaN;
       this.depth = -1;

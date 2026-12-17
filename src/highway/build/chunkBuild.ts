@@ -8,6 +8,7 @@ import { teeDirsAt } from '../net/country';
 import { knotRailGap } from '../net/knot';
 import { worksRailGap } from '../net/works';
 import { tollRailGap } from '../net/tollgate';
+import { tubeLiningRow } from '../net/seatube';
 import { spurDirsAt } from '../net/spurs';
 import { CHAIN_BRIDGE, chainHeightAt, LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
@@ -1621,6 +1622,15 @@ export class ChunkBuilder {
     const W = this.W;
     for (let i = this.i0; i < this.i1; i++) {
       if (r.kind[i] !== K_TUNNEL || r.kind[i + 1] !== K_TUNNEL) continue;
+      // T5-N07: inside a Sea Tube the seatube feature draws the twin bores (lining, light strips, glass); walls stay
+      if (tubeLiningRow(r, i) && tubeLiningRow(r, i + 1)) {
+        if (i % 2 === 0) {
+          const sa = this.sOf(i), sb = this.sOf(Math.min(r.n, i + 2));
+          this.cuboidAlong(sa, sb, W + 0.6, 3, 0.6, 3.2, TAG_CONCRETE);
+          this.cuboidAlong(sa, sb, -W - 0.6, 3, 0.6, 3.2, TAG_CONCRETE);
+        }
+        continue;
+      }
       for (let q = 0; q < prof.length - 1; q++) {
         this.pt(i, prof[q][0], prof[q][1], P, 0);
         this.pt(i, prof[q + 1][0], prof[q + 1][1], P, 3);

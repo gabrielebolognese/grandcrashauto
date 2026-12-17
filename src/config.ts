@@ -2322,6 +2322,11 @@ export const CONFIG = {
     // ridge ≥ minRidge m over the chord ends), seeded per highway edge with `probability`, ≥ spacing m apart; the
     // main thread asks its worker for pass cells within `radius` (placement lives here: the workers get this section)
     pass: { on: true, probability: 0.4, minTunnel: 900, minRidge: 250, spacing: 6000, radius: 9000, grade: 0.085, maxLegs: 18 },
+    // T5-N07 · Sea Tubes (src/highway/net/seatube.ts): a lattice highway edge dropped for crossing more than
+    // maxWaterCrossing of open water goes UNDER it instead with `probability` (seeded per edge) when its water run is
+    // minWater–maxWater m and both junctions have room for the ramps (grade); the road runs depth m below the surface
+    // (≥ cover m under the sea floor), segments segLen m, a glass gallery of galleryLen m, a vent island per ventEvery m
+    tube: { on: true, probability: 0.7, minWater: 1200, maxWater: 9000, grade: 0.05, minDepth: 20, maxDepth: 45, cover: 3, segLen: 120, galleryLen: 240, ventEvery: 2500 },
     narrows: {
       on: true,
       radius: 7000, // m around the focus the main thread asks its worker for Narrows cells

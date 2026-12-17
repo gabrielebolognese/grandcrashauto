@@ -10,6 +10,7 @@ import { countryCellKeys, getCNode, isCountryNode, presentIncidentC } from './ne
 import { allEdgesNearRect, nodeAnyNet } from './net/net';
 import { spursNearRect } from './net/spurs';
 import { NARROWS_CELL, narrowsCellKnown, narrowsEdgesNearRect } from './net/narrows';
+import { tubeOf } from './net/seatube';
 import { K_GALLERY, K_TUNNEL, halfPavedAt, laneStart, laneWOf, lanesAt, peekRoute, pylonHeightOf, routeGen, routeMayMeet, storeRoute, type EdgeRoute } from './net/route';
 import { CARVE_MARGIN } from '../terrain/gen/carve';
 import { ChunkBuilder, type ChunkOut, type ColliderSpec } from './build/chunkBuild';
@@ -2140,6 +2141,9 @@ export class Highways implements IHighways {
       const pp = passOfRoute(r);
       if (pp) this.addPoi(`hw-pass-${pz.id}`, `${pz.name} · ${Math.round(pz.alt)} m`, '⛰️', r, pp.summitS, 1.7, 1);
     }
+    // T5-N07: a Sea Tube (the portal on the a side, name + length)
+    const tb = r.desc.ref.tube ? tubeOf(r) : null;
+    if (tb) this.addPoi(`hw-tube-${tb.id}`, `${tb.name} · ${((tb.c1 - tb.c0) / 1000).toFixed(1)} km`, '🌊', r, Math.max(0, tb.c0 - 60), lane(1), 1);
     // T5-N08: a Gridlock Gate toll plaza (the outbound approach, 220 m before the booths)
     if (!isMinor(r.cls)) {
       const tg = tollOf(r);
