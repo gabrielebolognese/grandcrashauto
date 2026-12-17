@@ -1029,6 +1029,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Precip.ts hail = short pellets that bounce in the vertex shader off `uGroundY`). Eclipse shadow = `ECLIPSE_UNIFORMS`
   in world/env/wet.ts (every patchMaterial surface incl. terrain ground). Settings dayLengthMin min 0.2 (T1 hook) and
   Clock.advance min 0.2 min.
+  **G10 task (v970)**: round sun / moon dial `timeweather/Dial.ts` + `dial.css` = a G01 card widget
+  (`src/features/god/widgets.ts` `registerGodWidget(itemId, mount)`: GodView mounts it on that slider card, card class
+  `gc-wide` (desktop: whole row; phone: span 2 cols × every explicit row), rank 0 in its section, widgets refreshed
+  EVERY frame from `refreshLive`, `range.dataset.nudge` = per-press step for keys / pad (dial 15 min), `format` for
+  the value output). Drag = direct `item.set`, tap / quick chips = `sweepTo(h, s)` (shortest arc, eased, real time,
+  `uiUpdate`; a direct setTime cancels it), wheel ±15 min. Command `time <h> sweep [s] [lock]`. Env hooks (T2 hook
+  (G10) in Environment.ts): env map ≤ 2/s on REAL time while setTime was called in the last 0.6 s (`scrubAt`,
+  `envRealAt`); clouds.update dt × √speed (≤ 12) while the clock runs (timelapse clouds race). B08 arctic def got
+  weather odds with `blizzard: 6` (T2 hook). Eclipse front also emits `npcStartled` level 0.3 (murmur, no screams).
 
 - **B12-b cap-top village + spore station** (`src/features/capvillage/`, feature 'capvillage', ids ['B12-b'], slot
   postVehicle; T3's B12 module is untouched). Sites: parasol giants 215–320 m whose `hash32(num)` share < 0.4 (seeded,
@@ -1172,9 +1181,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. B07: dust devil
-  sound, Great Baobab / termite cathedral landmark types (W05 append-only list). G10: a round sun/moon dial needs a
-  'custom' GodItem kind (registry is T1's); blizzard odds for B08 arctic (T3's def). Hail windows ray only hits
-  colliders tagged 'building'.
+  sound, Great Baobab / termite cathedral landmark types (W05 append-only list). G10: hail windows ray only hits
+  colliders tagged 'building'; eclipse streetlight flicker (needs a uNight term in env) not done; Agent.ts help line
+  (T1) still lists the old weather kinds.
 - **N10-b (landed)**: owners plugged in: T5 `src/features/traffic/scalable.ts` (R04 cars, kinematic keeps its lane) and
   `src/world/props/scalable.ts` (parked cars + props with a pooled body, incl. FIXED heavy ones: `Size.aim` now accepts a
   fixed hit when `ownerMatches`), T6 `vehicle.setScale` (me, duck-typed in `meSetter`). Static-overlap lift =
