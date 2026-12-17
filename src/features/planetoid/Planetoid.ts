@@ -5,7 +5,7 @@ import type { SurfaceMaterial } from '../../core/Physics';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { registry, type Handoff } from '../../game/registry';
+import { registry, type Handoff, type SpawnHandle } from '../../game/registry';
 import type { SkyOverrideHandle } from '../../world/env/skyOverride';
 import type { Pose } from '../../world/types';
 import { activeOtherWorld, dropOtherWorlds, registerOtherWorld, suspendEarth, type EarthReturn, type OtherWorld } from '../flatworld/earth';
@@ -16,7 +16,10 @@ import { Crack } from './Crack';
 import { Gravity, type Source } from './Gravity';
 import { PLANET_UNIFORMS, planetMaterial } from './mesh';
 import { Planet } from './Planet';
+import { SECTION_RANK } from '../god/model';
+import { MapView } from './MapView';
 import { Ring } from './Ring';
+import { mapHooks } from '../../ui/map/live';
 import { PlanetSound } from './Sound';
 
 const OWNER = 'planetoid';
@@ -84,9 +87,16 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
   orbitingNow = false;
   private orbitMoment = false;
   private launchT = 0;
+  /** Seconds since leaving the orbit kicker (> 0 = a fresh launch may capture low). */
+  private kickT = 0;
+  private mapView: MapView;
+  private readonly mapDraw = (g: CanvasRenderingContext2D, W: number, H: number, t: number): boolean => (this.active ? this.mapView.draw(g, W, H, t) : false);
   private altNow = 0;
   private readonly moonC = new THREE.Vector3();
   private offs: (() => void)[] = [];
+  /** Parked fleet cars around the ring road (despawned with the planet). */
+  private parked: SpawnHandle[] = [];
+  private backToCar = false;
   private line: THREE.Line;
   private linePos: Float32Array;
   private warmed = false;
@@ -107,6 +117,21 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     this.rings = new Ring(ctx);
     this.cracker = new Crack(ctx);
     this.sound = new PlanetSound(ctx);
+    const self = this;
+    this.mapView = new MapView(ctx, {
+      get planet() {
+        return self.planet;
+      },
+      get ringCount() {
+        return self.rings.count;
+      },
+      get ringN() {
+        return self.grav.ringN;
+      },
+      get cracked() {
+        return self.cracker.cracked;
+      },
+    });
     // the orbit line: 96 points of the circle ahead (dashed look via vertex colours)
     const n = 96;
     this.linePos = new Float32Array(n * 3);
@@ -133,7 +158,11 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
 
   init(): void {
     const { ctx } = this;
+    mapHooks.view = this.mapDraw;
     this.offs.push(
+      () => {
+        if (mapHooks.view === this.mapDraw) mapHooks.view = null;
+      },
       registerOtherWorld(this),
       ctx.events.on('originShift', (e) => this.onShift(e.delta.x, e.delta.z)),
       ctx.events.on('explosion', (e) => this.onBlast(e.position, e.radius)),
@@ -143,6 +172,17 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
           this.deactivate(true);
           this.ret = null;
         }
+      }),
+      // walkers / heroes keep world up (T8's walker has no setUp yet): on a planet you get a car back
+      ctx.events.on('modeChanged', ({ mode }) => {
+        if (!this.active || mode === 'car' || mode === 'plane' || this.backToCar) return;
+        this.backToCar = true;
+        setTimeout(() => {
+          this.backToCar = false;
+          if (!this.active || ctx.game.mode === 'car' || ctx.game.mode === 'plane') return;
+          void ctx.control.become('car');
+          this.toast('🚶 walking on planets soon: here is a car');
+        }, 400);
       }),
       ctx.events.on('carReset', () => {
         this.orbitT = 0;
@@ -428,6 +468,14 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     const tilt = ctx.features.tilt as { targetAngle?: number; level?(s?: number): string } | undefined;
     if (tilt && (tilt.targetAngle ?? 0) > 0.5) tilt.level?.(0.3);
     this.sound.hum(true);
+    this.menuRank(true);
+  }
+
+  /** While on a planet the god menu's World tab leads with Pocket planets. */
+  private menuRank(on: boolean): void {
+    const w = (SECTION_RANK.world ??= {});
+    if (on) w['Pocket planets'] = -2;
+    else delete w['Pocket planets'];
   }
 
   private build(kind: PlanetKind): void {
@@ -455,6 +503,7 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
       this.grav.sources.push({ c: this.moonC, R: p.moon.shape.R, g: PL.g * PL.moonG });
     }
     this.registerBuildings(p);
+    this.parkCars(p);
     this.srcI = 0;
     this.up.set(0, 1, 0);
     this.focusOk = false;
@@ -500,6 +549,44 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     }
   }
 
+  /** V01 fleet cars parked along the equator ring road (both shoulders, clear of the kickers), posed radially. */
+  private parkCars(p: Planet): void {
+    const { ctx } = this;
+    const def = registry.spawnable('fleet.random');
+    const n = ctx.quality.isMobile ? Math.ceil(p.def.cars / 2) : p.def.cars;
+    if (!def || n <= 0) return;
+    const R = p.def.R;
+    const off = (PL.roadW - 2.6) / R;
+    for (let i = 0; i < n; i++) {
+      const t = ((i + 0.5) / n) * Math.PI * 2 + Math.sin(i * 12.9898) * 0.08;
+      let clear = true;
+      for (const k of p.kickers) {
+        const da = ((((Math.atan2(k.up.x, k.up.z) - t) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        if (Math.abs(k.up.y) < 0.2 && Math.abs(da) < 0.12) clear = false;
+      }
+      if (!clear) continue;
+      const side = i & 1 ? 1 : -1;
+      Planet.circle(0, t, _u, _b); // up, road tangent
+      const s = _v.crossVectors(_b, _u).normalize();
+      _u.addScaledVector(s, side * off).normalize();
+      const fwd = _b.multiplyScalar(side); // drive on the right: each shoulder faces its own way
+      fwd.addScaledVector(_u, -fwd.dot(_u)).normalize();
+      const left = _v.crossVectors(_u, fwd).normalize();
+      _m.makeBasis(left, _u, fwd);
+      _q.setFromRotationMatrix(_m);
+      const pos = _a.copy(p.centre).addScaledVector(_u, R + 0.1);
+      try {
+        const h = def.spawn({ position: pos.clone(), yaw: 0, how: 'command' }, ctx) as (SpawnHandle & { setPose?(p: THREE.Vector3, q: THREE.Quaternion): void }) | null;
+        if (!h) continue;
+        h.setPose?.(pos, _q);
+        this.parked.push(h);
+      } catch (err) {
+        reportError('[planetoid] parked car failed', err);
+        break;
+      }
+    }
+  }
+
   private swapPlanet(kind: PlanetKind): void {
     this.teardown();
     this.build(kind);
@@ -509,6 +596,14 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
 
   private teardown(): void {
     const { ctx } = this;
+    for (const h of this.parked) {
+      try {
+        if (h.alive) h.despawn();
+      } catch {
+        /* fleet gone */
+      }
+    }
+    this.parked.length = 0;
     this.cracker.reset(this.planet);
     this.planet?.dispose();
     this.planet = null;
@@ -538,6 +633,7 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     }
     this.skyH = null;
     this.sound.hum(false);
+    this.menuRank(false);
     if (resume) {
       const hours = suspendEarth(ctx, false);
       ctx.events.emit('worldProfile', { profile: 'earth', hours, change: 'leave' });
@@ -647,7 +743,11 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
   private readonly tv = new THREE.Vector3();
   private readonly lv = new THREE.Vector3();
 
-  /** Airborne near circular speed above minAlt: the orbit holds (drag / glide cancelled); brake = retro burn. */
+  /**
+   * The orbit assist. Captured when airborne at 0.7–1.5 × the circular speed and either already high (> 12 m) or just
+   * off the orbit kicker; then the tangential speed eases to circular and the climb rate to a safe orbit altitude
+   * (PL.orbit.alt), cancelling drag / glide, for `holdS` s. Brake = retro burn (shed speed, the assist lets go).
+   */
   private orbitAssist(dt: number, p: Planet): void {
     const { ctx } = this;
     const b = ctx.vehicle.chassis;
@@ -664,15 +764,24 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     const ux = dx / d, uy = dy / d, uz = dz / d;
     const alt = d - p.shape.r(ux, uy, uz);
     this.altNow = alt;
+    const air = !!ctx.vehicle.state.airborne;
+    // just left the orbit kicker?
+    this.kickT = Math.max(0, this.kickT - dt);
+    for (const k of p.kickers) {
+      if (k.kind !== 'orbit') continue;
+      const lx = C.x + k.lip.x - t.x, ly = C.y + k.lip.y - t.y, lz = C.z + k.lip.z - t.z;
+      if (lx * lx + ly * ly + lz * lz < 16 * 16) this.kickT = 1.5;
+    }
     const v = b.linvel(this.lv);
     const vr = v.x * ux + v.y * uy + v.z * uz;
     const tx = v.x - ux * vr, ty = v.y - uy * vr, tz = v.z - uz * vr;
     const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
     const vc = this.grav.circular(0, d);
-    const air = !!ctx.vehicle.state.airborne;
     if (!air || alt < 2) this.orbitT = 0;
-    const inBand = air && alt > O.minAlt && vt > 1 && Math.abs(vt - vc) < O.band * vc && this.orbitT < O.holdS && this.srcI === 0;
-    if (!inBand) {
+    const lo = this.kickT > 0 ? 0.75 : 0.7;
+    const capture =
+      air && vt > 1 && this.srcI === 0 && this.orbitT < O.holdS && vt > lo * vc && vt < 1.5 * vc && (this.orbitingNow || alt > 12 || this.kickT > 0);
+    if (!capture) {
       this.orbitingNow = false;
       if (!air) this.orbitMoment = false;
       return;
@@ -697,7 +806,8 @@ export class Planetoid implements FeatureSystem, PlanetApi, OtherWorld {
     } else {
       const k = Math.min(1, O.k * dt);
       kt = 1 + (vc / vt - 1) * k;
-      nr = vr * (1 - k);
+      const want = Math.max(-6, Math.min(14, (O.alt - alt) * 0.4));
+      nr = vr + (want - vr) * Math.min(1, 2 * dt);
     }
     b.setLinvel({ x: tx * kt + ux * nr, y: ty * kt + uy * nr, z: tz * kt + uz * nr }, true);
   }

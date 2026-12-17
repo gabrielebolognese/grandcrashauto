@@ -351,4 +351,8 @@ function rank(k: MapEventKind): number {
 export const mapEvents = new MapEventLog();
 
 /** Set by the map feature (src/features/map): what a tap on a ring does (a director cut there). Returns a report. */
-export const mapHooks: { cut: ((e: MapEvent) => string) | null } = { cut: null };
+export const mapHooks: {
+  cut: ((e: MapEvent) => string) | null;
+  /** T2-N14: a feature that draws the WHOLE map itself (pocket planets' disc view); true = drawn, the tiles are skipped. */
+  view: ((g: CanvasRenderingContext2D, W: number, H: number, t: number) => boolean) | null;
+} = { cut: null, view: null };

@@ -251,6 +251,7 @@ export class Tilt implements FeatureSystem, TiltApi {
   }
 
   set(angleDeg: number, headingDeg: number, o?: { seconds?: number; quiet?: boolean }): string {
+    if (this.ctx.features.planetoid?.active && angleDeg > 0.5) return 'error: no tilting on a pocket planet (gravity points to its centre)';
     const a = Math.max(0, Math.min(180, angleDeg)) * DEG;
     const h = headingDeg * DEG;
     this.globeT = -1;
@@ -276,6 +277,7 @@ export class Tilt implements FeatureSystem, TiltApi {
   }
 
   snowGlobe(seconds?: number): string {
+    if (this.ctx.features.planetoid?.active) return 'error: no tilting on a pocket planet (gravity points to its centre)';
     const s = Number.isFinite(seconds) && seconds! > 0 ? seconds! : TL.globeS;
     // across the view: the city sloshes left ⇄ right (the roll reads best)
     const h = this.cameraHeading(true) * DEG;
@@ -292,6 +294,7 @@ export class Tilt implements FeatureSystem, TiltApi {
   }
 
   zone(ax: number, az: number, r = TL.zoneR, angleDeg = TL.zoneAngle, headingDeg = NaN): string {
+    if (this.ctx.features.planetoid?.active) return 'error: no tilting on a pocket planet (gravity points to its centre)';
     const h = Number.isFinite(headingDeg) ? headingDeg : this.cameraHeading();
     this.used();
     return this.zonesSys.add(ax, az, Math.max(30, Math.min(400, r)), Math.max(0, Math.min(180, angleDeg)), h);

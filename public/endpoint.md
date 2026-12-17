@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1045 · 2026-12-17
+Endpoint version: 1046 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9291,8 +9291,11 @@ plaza in what you drive (planes keep flying 150 m up; on foot / as a hero you ge
   drifting apart around a lava core that lights the plate walls (slow-mo, a spherical shockwave, buildings on the
   seams break into debris that tumbles into the gaps and onto the core). You can drive off a plate edge and fly through
   the gaps. **Reform** pulls every plate back in 3 s and slams it shut (THUD, a shockwave shell, everything bounces).
-- Everything dynamic falls toward the centre: spawns (`spawn …`), wrecks, debris, meteors' leftovers, parked planes.
-  Buildings are destructible (weapons, crashes, the crack). R = back on the north pole (planes: 150 m above it).
+- Everything dynamic falls toward the centre: spawns (`spawn …`), wrecks, debris, meteors' leftovers, parked planes,
+  the parked cars along the ring road (6 / 16 / 8). Buildings are destructible (weapons, crashes, the crack).
+  R = back on the north pole (planes: 150 m above it). Tilt is off on planets (gravity points to the centre).
+- **Map (N)**: the planet seen from straight above you: the roads as great circles, the lake, the buildings, the
+  kickers (yellow = orbit, orange = jumps, pink = moon launcher), the debris ring and its shard count, the moon.
 
 Controls: PC **Tab → World → Pocket planets** (🪐 Pebble, 🏘 Townlet, 🌗 Twin, 🌋 Crack the core, 🧲 Reform,
 🛰 Put me in orbit, 💫 Debris ring, 🌍 Back to Earth); pad GOD → World → Pocket planets; phone ☰ GOD → World → Pocket
@@ -9313,8 +9316,8 @@ Filmable scene: `planet pebble; wait 3; director on; planet orbit; wait 8; spawn
 planet crack; wait 8; planet reform` — orbit with the planet wheeling below, a jumbo crash leaving a ring of shards,
 the planet bursting open around its lava core, then slamming shut.
 
-Limits: walking on a planet is not there yet (you get a car); plane assists still level to world up (fly by hand);
-the lake has no water physics (it is a dip with a water skin); Twin's moon does not move; the map still shows Earth.
+Limits: walking on a planet is not there yet (Become foot / a hero gives you a car back); plane assists still level to
+world up (fly by hand); the lake has no water physics (a dip with a water skin); Twin's moon does not move.
 
 ### T2-N15 · Sky roads
 
@@ -13702,6 +13705,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1046 · 2026-12-17:** On a pocket planet the map (N) now shows the planet from above (roads, kickers, ring, moon); the orbit kicker climbs you to a safe 60 m orbit; parked cars line the ring road. Try: planet town, then turbo off the yellow equator kicker.
 
 - **v1045 · 2026-12-17:** The Jackpot Strip's Dice Stack is now five real 4,000 t dice: ram the bottom one above 70 km/h (or strip implode dice) and they bounce down the boulevard on their corners, crushing traffic. Fast cars now knock neon signs over by clipping their pylons.
 

@@ -5,7 +5,7 @@ import type { NavPoi } from '../../nav/pois';
 import type { DistrictId, RoadKind } from '../../world/types';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { radiusAlong } from '../../terrain/gen/field';
-import { EVENT_STYLE, gatherLinks, gatherMarkers, mapEvents, type MapEvent, type MapLink, type MapMarker } from './live';
+import { EVENT_STYLE, gatherLinks, gatherMarkers, mapEvents, mapHooks, type MapEvent, type MapLink, type MapMarker } from './live';
 import type { TileCache } from './TileCache';
 import { len2 } from '../../core/math';
 import { ISLE_BLOCK, ISLE_COLORS, islandBlock, islandPoi } from './islands';
@@ -916,6 +916,7 @@ export class MapRenderer {
     const { W, H, dpr } = this;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.imageSmoothingEnabled = true;
+    if (mapHooks.view?.(g, W, H, time)) return; // T2-N14: a pocket planet draws its own disc
     // ocean background (tiles cover it as they arrive)
     g.fillStyle = '#2f9fc0';
     g.fillRect(0, 0, W, H);
