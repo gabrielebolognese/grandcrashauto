@@ -147,6 +147,46 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Follow-ups (not built): H05 hero catching shells, plane breakup after 10+ hits (only D01 fire damage per hit),
     scripts/scenarios/y10.mjs (build rule), F09 proper sinking (own tilt/sink animation instead).
 
+- **T8-N03 Big Top circus** (2026-12-17, landed v817+). `src/features/circus/` (feature 'circus', slot postVehicle,
+  `ctx.features.circus` = {boardFrom, info}; PlayerMode `circus` = the cannon / a Globe bike; playable `circus.cannon`).
+  - `CircusSystem.ts`: anchors (ABSOLUTE): the city meadow (sliced `ctx.tasks` scan east of cityBounds, `flatLot()` =
+    12 terrain samples, slope < 3°, dry, off highways; fallback cityMaxX + 320), towns (`features.towns.known()` →
+    8 directions at len/2 + 170 m, 'town' size only, ≤ 16), `circus here` (≤ 3). Sites stream in < 2.5 km / out > 3.2 km.
+    Show clock = game time + per-site offset (`circus act` moves the offset). The op (`board(site, 'cannon'|'globe',
+    'me'|'car')` → becomeNow('circus.cannon'); prev parked by Become): aim moveX/Y + lookX/Y, power = Shift / BOOST /
+    r1 POWDER / FIRE held, FIRE = weapon.fire LENT (Weapons.lend) release or Space edge, F / r2 EXIT / ALT = leave,
+    X = blow the cannon up with you in it. Firing = `launchMe`: handoffOut returns muzzle + velocity while `op.launch`,
+    becomeNow(prev) → foot: walker.throwRagdoll + net tracking; car: chassis pinned in the breech in fixedUpdate
+    (gravityScale 0) then set at the muzzle with linvel / spin / CCD; hero: its enter takes the velocity. `shotUpdate`
+    rips the canvas where you pass (nearestCell < 2.2 m). Camera = override 'circus.cam'. Mode card = powder / km/h.
+  - `Site.ts`: root group (scene child, auto-shifted) in the site frame (`layout.ts` L: +Z = entrance / cannon side).
+    D01: the tent = ONE handle (hp ∞) with 52 parts (4 kings 400, 24 side poles 150, 24 stake ropes 60) →
+    `partDown` (support springs, pole fall anim, pole collider disabled via tag data `circusPole`); band stand (300 →
+    the calliope wheezes 8 s then stops), Globe stand (600 → loose), ferris (2500 → loose), cannon (900), torch pile
+    (40 → small blast + the back wall catches). Crowd = 4 C04 'stadium' polygons (dropped on collapse / 15 % burnt,
+    gatherAt after). `damage.hit` within 80 m knocks performers. Nets: tracked ragdoll ids, pelvis vy from frame diffs,
+    `ragdolls.fling` up = −vy(1+e); the car gets a linvel bounce. Wake: control.active.handoff speed > 35 m/s, < 60 m
+    over → tent.addLift. NPC cannonball at show 58 s and the finale (`npcShot`, solved speed × npcSpeedK for drag).
+  - `Tent.ts` (+ `TentMaterial.ts` onBeforeCompile on MeshStandard, key 'circus-canvas-v1', burn DataTexture RGBA8:
+    R burnt/hole, G burning, B char; uGlow lantern): rest / fallen pose per vertex blended by support (2 kings + 2
+    side poles, springs period 1.2 s ζ 0.32), CPU normals on the grid, positions only rewritten when dirty. Burn field
+    ticks at 10 Hz. Kite: ropes snap in order → ball body r 5 (2 t) at +20 m, vertices re-based on the body centre,
+    drift leans 65 % toward the ferris hub, catch = horizontal < 22 m → Fixed body + drape blend; else caught when
+    slow 1 s. `Globe.ts` (lattice 1 draw, 4 bikes instanced, great-circle paths in the ball frame, loose = 3 t ball
+    driven by a torque toward driveSpeed along a heading that leans home to the city; RollSweep crush / D01 impact),
+    `Ferris.ts` (pinned spin, loose = 30 t cylinder rolling in its plane, gondolas → D01 debris), `Cannon.ts` (turret +
+    barrel meshes, arc LineSegments noOriginShift), `Acts.ts` (C01 handles only while near: ringmaster, stilts,
+    juggler + flame cascade, trapeze closed form (release at bar 1's inner apex, catch P/2 later), pyramid 5-4-2-1,
+    wire 40 s, cannonball), `Lot.ts` (all merged geometry + colliders), `assets.ts` (shared, warmed), `sweep.ts`.
+  - Audio: `src/audio/cine/CircusSounds.ts` = `IAudio.cineCircus` (band = one voice per beat, `Sfx.circusBeat`,
+    original 8-bar F-major gallop; wheeze → pitch/tempo × (1 − 0.45 w); held `circusEngines`), Sfx `circusBoom /
+    circusFx(kind) / circusRoll`. Hooks: footPlayable (T1, marked) + HeroSystem.interact → `features.circus.boardFrom`;
+    car F via the `ctx.carInteract` chain.
+  - DEVIATIONS: no F14 "big top" arrangement (the band is diegetic, from the band stand); no Y10 fireworks at the bow
+    (spark bursts + flash on the king poles instead); the bleachers' people are not converted to crawling walkers
+    under the canvas (10 thrown ragdolls + the areas removed + an onlooker ring after 6 s); towns: lots found by our own
+    flat scan around `towns.known()` (T5 offers no free-lot data).
+
 - **F11 slice 1 · angry traffic sound** (2026-12-16, ask from T5: R04 `traffic.honk` / `traffic.crash`).
   - `src/audio/cine/`: `config.ts` = `CONFIG.features.cinesound` (block `traffic`; the rest of F11 adds its blocks HERE,
     never a second 'cinesound' config), `TrafficSounds.ts` (typed-array queue delayed by distance / 343, own cap 48:
@@ -1001,6 +1041,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- T8-N03 (nothing seen on screen, build rule; ONE smoke run: boots, 0 page errors): tune live in ?debug `circus.*`.
+  If the canvas looks inside-out, flip the index winding in Tent (a, b, c → a, c, b); if the stripes run the wrong
+  way or the valance sits off the eave, it is `vCv` (u around, v up) in TentMaterial; if the flyers hang wrong, the
+  hanging clip is 'raiseOrb' (Acts.trapeze offsets 2.1 / 2.05 m); riders' seat offset `_rider` (0, 0.42, −0.18) in
+  Globe.ts; NPC shots short / long → `cannon.npcSpeedK`. Not done: scripts/scenarios (build rule), people crawling out
+  from under the canvas, the Globe's sinking is a scripted slide (no buoyancy), sky-traffic planes don't make wake.
 - Y05 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `kaiju.*`. If limbs twist or bend
   backwards, check `limbQ` (front sign) / the pole vectors in `pose()` (knees `_pp` z +1, elbows (±0.6, −0.3, −1)); if
   it sinks / floats, the pelvis height is `gy + 54` in pose(); if the fall goes the wrong way, the topple axis is

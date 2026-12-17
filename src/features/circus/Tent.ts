@@ -17,6 +17,7 @@ const _rq = { x: 0, y: 0, z: 0, w: 1 };
 const _rv = { x: 0, y: 0, z: 0 };
 const _f = { x: 0, y: 0, z: 0 };
 const _up = new THREE.Vector3(0, 1, 0);
+const _rel = new THREE.Vector3();
 
 export type TentState = 'up' | 'down' | 'kite' | 'caught';
 
@@ -365,8 +366,14 @@ export class Tent {
         body,
       );
       ctx.physics.tag(col, { kind: 'debris', material: 'plastic', data: { circus: 'kite' } });
-      // world dir of the lift
+      // world dir of the lift, leaning toward the ferris wheel (the canvas loves to wrap round it)
       _w.set(this.liftDx, 0, this.liftDz).applyQuaternion(q);
+      const c = this.catchAt;
+      if (c) {
+        const fx = c.x - _v.x, fz = c.z - _v.z;
+        const fl = Math.sqrt(fx * fx + fz * fz);
+        if (fl > 1 && fl < 160) _w.lerp(_rel.set(fx / fl, 0, fz / fl), 0.65).normalize();
+      }
       this.kiteDirX = _w.x;
       this.kiteDirZ = _w.z;
       body.setLinvel({ x: _w.x * 9, y: 13, z: _w.z * 9 }, true);
@@ -412,7 +419,7 @@ export class Tent {
     const c = this.catchAt;
     if (c) {
       const dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z;
-      if (dx * dx + dy * dy + dz * dz < T.kiteCatch * T.kiteCatch) {
+      if (dx * dx + dz * dz < T.kiteCatch * T.kiteCatch && dy < 32 && dy > -14) {
         this.catchOn('the ferris wheel', c.x, c.y + 3, c.z);
         return;
       }

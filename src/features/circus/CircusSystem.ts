@@ -20,6 +20,9 @@ const _p = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
+const LOT_SAMPLES = [
+  [-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5],
+] as const;
 const _riderOff = new THREE.Matrix4().makeTranslation(0, 0.42, -0.18);
 const _h: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
@@ -71,6 +74,8 @@ export class CircusSystem implements FeatureSystem {
   private lastOther = 'car';
   private looseGlobes: Globe[] = [];
   private spawnN = 0;
+  private townsSeen = new Set<string>();
+  private townT = 2;
   private offs: (() => void)[] = [];
   private readonly focus = new THREE.Vector3();
 
@@ -176,28 +181,7 @@ export class CircusSystem implements FeatureSystem {
     }
     let ix = 0, iz = 0;
     let found: { x: number; z: number; y: number } | null = null;
-    const tan = Math.tan(S.maxSlope * DEG);
-    const test = (ax: number, az: number): number | null => {
-      const o = ctx.origin.offset;
-      const hAt = (x: number, z: number) => T.heightAt(x - o.x, z - o.z);
-      const c = hAt(ax, az);
-      if (!Number.isFinite(c)) return null;
-      const H = S.half;
-      for (const [dx, dz] of [
-        [-H, -H], [0, -H], [H, -H], [-H, 0], [H, 0], [-H, H], [0, H], [H, H], [-H / 2, 0], [H / 2, 0], [0, -H / 2], [0, H / 2],
-      ]) {
-        const h = hAt(ax + dx, az + dz);
-        const d = Math.sqrt(dx * dx + dz * dz);
-        if (!Number.isFinite(h) || Math.abs(h - c) / d > tan) return null;
-        try {
-          if (ctx.world.isDeepWater(ax + dx - o.x, az + dz - o.z)) return null;
-          if (ctx.highways?.isOnHighway(ax + dx - o.x, az + dz - o.z)) return null;
-        } catch {
-          /* world */
-        }
-      }
-      return c;
-    };
+    const test = (ax: number, az: number) => this.flatLot(ax, az);
     ctx.tasks.enqueue('circus', () => {
       for (let n = 0; n < 12 && !found; n++) {
         if (ix >= xs.length) break;
@@ -228,6 +212,64 @@ export class CircusSystem implements FeatureSystem {
       this.scanning = false;
       return true;
     });
+  }
+
+  /** Ground height at ABSOLUTE (ax, az) when a 140 m lot there is flat (< maxSlope), dry and off the highways; else null. */
+  private flatLot(ax: number, az: number): number | null {
+    const ctx = this.ctx;
+    const T = ctx.terrain;
+    if (!T) return null;
+    const S = CIRCUS.scan;
+    const tan = Math.tan(S.maxSlope * DEG);
+    const o = ctx.origin.offset;
+    const hAt = (x: number, z: number) => T.heightAt(x - o.x, z - o.z);
+    const c = hAt(ax, az);
+    if (!Number.isFinite(c)) return null;
+    const H = S.half;
+    for (const [dx, dz] of LOT_SAMPLES) {
+      const h = hAt(ax + dx * H, az + dz * H);
+      const d = Math.sqrt(dx * dx + dz * dz) * H;
+      if (!Number.isFinite(h) || Math.abs(h - c) / d > tan) return null;
+      try {
+        if (ctx.world.isDeepWater(ax + dx * H - o.x, az + dz * H - o.z)) return null;
+        if (ctx.highways?.isOnHighway(ax + dx * H - o.x, az + dz * H - o.z)) return null;
+      } catch {
+        /* world */
+      }
+    }
+    return c;
+  }
+
+  /** S05 towns: a fairground circus beside every town (not villages) whose outskirts offer a flat lot. */
+  private scanTowns(): void {
+    const T = this.ctx.features.towns;
+    if (!T) return;
+    let known: { site: { key: string; name: string; size: string; ax: number; az: number; len: number; seed: number }; dist: number }[];
+    try {
+      known = T.known(8);
+    } catch {
+      return;
+    }
+    for (const k of known) {
+      const t = k.site;
+      if (t.size !== 'town' || this.townsSeen.has(t.key)) continue;
+      this.townsSeen.add(t.key);
+      if (this.anchors.filter((a) => a.id.startsWith('town-')).length >= 16) return;
+      const r = t.len / 2 + 170;
+      for (let i = 0; i < 8; i++) {
+        const a = ((t.seed % 8) + i) * (Math.PI / 4);
+        const ax = t.ax + Math.sin(a) * r, az = t.az + Math.cos(a) * r;
+        let y: number | null = null;
+        try {
+          y = this.flatLot(ax, az);
+        } catch {
+          y = null;
+        }
+        if (y === null) continue;
+        this.anchors.push({ id: `town-${t.key}`, name: `Big Top (${t.name})`, ax, ay: y, az, yaw: Math.atan2(t.ax - ax, t.az - az), seed: (t.seed % 9000) + 100, city: false, spawned: false });
+        break;
+      }
+    }
   }
 
   private load(a: SiteAnchor): Site | null {
@@ -598,6 +640,10 @@ export class CircusSystem implements FeatureSystem {
     if (!this.assets || !CIRCUS.enabled) return;
     this.clock += dt;
     if (!this.cityReady) this.scanCity();
+    if ((this.townT -= dt) <= 0) {
+      this.townT = 5;
+      this.scanTowns();
+    }
     // focus: what you control
     const f = this.me(this.focus) ?? this.focus.copy(ctx.engine.camera.position);
     const o = ctx.origin.offset;

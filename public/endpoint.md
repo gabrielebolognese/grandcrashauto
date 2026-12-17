@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 818 · 2026-12-17
+Endpoint version: 819 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10990,6 +10990,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v819 · 2026-12-17:** Towns now get their own circus on a flat lot at the edge of town (Teleport ▸ Places ▸ Big Top (<town>)), and a kited big top drifts onto the ferris wheel and drapes over it. Try: circus kite.
 
 - **v818 · 2026-12-17:** Portal rings (7) render their crossing flash and the infinite-drop speed lines reliably on every GPU.
 
