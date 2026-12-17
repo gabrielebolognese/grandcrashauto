@@ -828,6 +828,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (env trackCamera AGL) / `setExact(on)` (ref-counted, exact wins: T3 hook in coreCommands `groundAt` = teleport /
   spawn arrival, where the focus still sits at the departure point).
 
+- **B08 Arctic tundra & glaciers** (2026-12-17, v985 / v993 / v998): def `defs/b08-arctic.ts` + pure `gen/arctic.ts`
+  (tundra 0–150 m + pingos (700 m Worley, 15–40 m, crater 35 %), highlands (16 km fbm) with `megaMountains(1100, 6000)`
+  and glaciers in the W01 valleys (floor + 40 m) + tongues toward the sea, ice caps per 28 km cell (60 %, R 6–12 km,
+  `1500·(1 − d/R)^0.6`, lobed); shade paints the low snow itself (snowLine 900 = shader snow only high), scoured
+  tundra patches, 'ice' style on caps / glaciers with crevasse stripes. `water.ice: true`.
+  - SEA ICE render: `src/world/env/seaIce.ts` (leaf): `SEA_ICE` {live, weight, solidAt, groundAt, top 0.12},
+    `SEA_ICE_UNIFORMS` (uIce x shown / y lift / z crack glow, near + FAR crack masks, leads texture) shared by both
+    ocean materials; Ocean.ts one branch (`seaIceAt`: leads = contours of a seeded 64² RGBA noise texture, its CPU twin
+    `leadAt`), waves × (1 − 0.97 ice). Environment.applyBiome: weight = Σ def.water.ice → uIce.x (only while live).
+    `env.bakedWaterDepthAt` (api.ts) = the ocean's near-field bake.
+  - Live `src/features/biome-arctic/` (feature `arctic`, postVehicle): `crackMask.ts` (ABSOLUTE toroidal R8 mask, 2 m
+    texels 256² (low 128²), strips filled ≤ 1 ms/frame, segments ring 6000 + holes re-stamped on move; far mask 16 m
+    texels 4 km, no leads), `iceSheet.ts` IceTiles (rows 8 m × runs cut at 2 m from the mask, fixed parentless
+    cuboids top = level + 0.12, ≤ 160, recentre 32 m, 8 rows / step; level = the water body under the focus; off above
+    260 m AGL; T6 thin-ice sheets are gaps), `floes.ts` (≤ 16 buoyant slabs + pressure-ridge rings, vc.flat instanced),
+    `bergs.ts` (520 m cells 32 %, 3 shapes = 3 draws ≤ 4 km, hull collider + D01 ice ≤ 320 m, shatter), `station.ts`
+    (20 km cells 75 %, 180–700 m inland, 4 draws, D01 per piece: tanks explode/chain, mast topples, radome rolls,
+    transformer → lights out; `overload()`), `iceRoad.ts` (flags + snowbanks, station road along the coast + the
+    quake road), index.ts (quake: hole 0.6 R + tips at 300 m/s game time, open near 1.6 R; loads every 0.2 s: > 40 t
+    and < 20 m/s for 2.6 s → break-through (hole 10–40 m, nose-up angvel, `waterEntry`); aurora storm = hashed night
+    counter 1/3 clear nights → F16 `spectacle.aurora = 'storm'`, overload after 14 s within 2.5 km of the station).
+  - Hooks: O01 WaterSystem / buoyancy / Terrain.surfaceAt treat `SEA_ICE.solidAt` as ground; T6's `ICE_HOOK.gripAt`
+    re-chained every frame (ours wraps theirs: 0.25 / heavy 0.4); T3 hook in T1's coreCommands `groundAt` →
+    `SEA_ICE.groundAt` (teleports / spawns arrive on the ice, planes on their gear).
+  - Commands `arctic [status|go|sea|icecap|clear]`, `icequake [r] [ahead]` (alias seaquake: road + 2 fleet.boxtruck +
+    blast 1.3 s later; off the ice it teleports first), `jumboice [type] [speed]` (alias breakice: spec's `thinice`
+    is T6's alias), `station [go|info|overload|blast]`; places arctic.sea / thinice / station / icecap; targets sea
+    ice / frozen sea / ice cap / station / radar; God → World → Arctic (6); Codex B08; fragment B08.md.
+
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
@@ -906,6 +935,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   highways whose route isn't cached yet: anything placed for good from it (> 700 m from the focus) may sit off an
   embankment by a few metres; wrap a precise far placement in `terrain.setExact?.(true/false)`.
 
+- B08: the ocean shader's ice needs the arctic module (SEA_ICE.live): `?no=arctic` = water, never ice without
+  physics. Teleport arrival heights over the sea come from `SEA_ICE.groundAt` (coreCommands hook), not the seabed.
+
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the
   W03 knobs + `forceWave` + `genVersion`. God-menu choice always uses the wave (cinematic default).
@@ -969,6 +1001,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ventPoints(id)` ([{x,y,z}] or flat ABSOLUTE triplets), `fallLines(id)` (ABSOLUTE point arrays), `blowApart(id, {x,z})`.
   Until B09 lands E01 raises its own W06 cones. B09 owns the `volcano` / `volcanoes` commands (E01 registers none);
   `volcano blow` → `ctx.features.eruption.erupt(id, 'paroxysm')`.
+- **B08 follow-ups:** `iceCliffsInRect()` NOT built (E06 finds its own fronts on its lattice and works); other lakes
+  than the active body don't look frozen (T6 auto-freezes arctic lakes within 1.5 km); no ice shadows on the ocean
+  (the ocean shader has no shadow map); ridges have no colliders; floes don't refreeze; W05 landmark data only (Table
+  Berg = W04 berg giants); `scripts/scenarios/b08.mjs` not written (user rule); trapper-hut smoke / depots not done.
 - **B06 follow-ups:** (far falls / lianas / research camp / afternoon storms: done in B06-b) D05 "fuel × 0.4 when wet" is T6's; `scripts/scenarios/b06.mjs` not written (user rule); W01 rivers never fall (the
   falls are their own massifs); the temple stairs are one inclined slab per tier (balls ride them; cars can't climb
   56°); `bridge go/cut` = `ropebridge go/cut` (`bridge` is T5's S08 command). Rope bridges: tower-karst gaps would

@@ -62,7 +62,7 @@ function flagGeometry(): THREE.BufferGeometry {
 
 function bankGeometry(): THREE.BufferGeometry {
   // a soft snow ridge: a squashed icosahedron, white with a blue-grey underside
-  const g = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  const g = new THREE.IcosahedronGeometry(1, 0); // already non-indexed (PolyhedronGeometry)
   const pa = g.getAttribute('position');
   const col = new Float32Array(pa.count * 3);
   const top = new THREE.Color(0xf4f8fc);

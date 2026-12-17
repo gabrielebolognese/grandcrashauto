@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1002 · 2026-12-17
+Endpoint version: 1003 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13053,6 +13053,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1003 · 2026-12-17:** B08 notes and a small cleanup in the arctic ice roads (no behaviour change).
 
 - **v1002 · 2026-12-17:** Every ~25 km of open country a highway mall now sits on its own access road: two floors, a 900-car lot you can plough through and a 4-floor parking deck. Try: mall go nearest (or Teleport ▸ Places ▸ Nearest highway mall).
 
