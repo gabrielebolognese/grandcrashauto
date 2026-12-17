@@ -96,6 +96,8 @@ export interface MeteorsApi {
   status(): MeteorsStatus;
   /** Live meteor position (LOCAL) by id, or null once it landed. */
   positionOf(id: number): THREE.Vector3 | null;
+  /** T2 hook (T2-N07-b): a wormhole carried rock `id`: free flight from pos (LOCAL) at vel m/s, same id. False = gone. */
+  redirect?(id: number, pos: THREE.Vector3, vel: THREE.Vector3): boolean;
   /**
    * The impact winter (W07 `impactWinter` sky: ash lid, dim orange sun, ash fall, the wind drops) for `seconds` at
    * `weight` 0..1 (default 1); seconds ≤ 0 clears it. Big impacts start it by themselves; E08's aftermath, E09.

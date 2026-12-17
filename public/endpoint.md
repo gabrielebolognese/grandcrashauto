@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 825 · 2026-12-17
+Endpoint version: 826 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8028,6 +8028,28 @@ URL: `?board=<code>` opens that board with ▶ ACTION armed.
 Filmable scene (one take, ~26 s with setup + clapper + sting): `storyboard demo sky; storyboard play` (or build your own:
 `storyboard new BIG DAY; storyboard setup downtown time 18.5; storyboard add 0 title "BIG DAY" cam wide where ahead 250; storyboard add 3 "meteor big {at} in 2.5" cam anticipation where ahead 300 impact; storyboard add 7 "blast huge {at}" cam wide slow 0.3 where ahead 350; storyboard play`).
 
+### T2-N07-b · Wormhole gates: half-through, people, animals, meteors
+
+Polish of T2-N07 (Wormhole gates). **A body half-through a ring is drawn half at each ring**: while a car, plane, sky
+plane, wreck piece or tracked prop straddles an open disc, its front pokes out of the twin while its tail is still
+going into the first ring, cut clean at both discs (nothing sticks out of the back of a ring). A jumbo slowly sliding
+through a 60 m ring is the money shot. The first crossing of a new kind of body can show it whole (its cut materials
+warm up then; your own car / plane warm up as you approach a ring).
+
+- **People and animals cross too**: C03 ragdolls (flying or lying on a hole) and C05 animals (cows, sheep, horses,
+  pigs, chickens…: flying ones, and walkers that wander onto a hole) go through with their tumble turned into the
+  exit frame. People standing on a hole fall in. All of them ride the infinite drop (faster every pass).
+- **Meteors keep their id**: a rock through a ring flies on from the twin in free flight (same id, a fresh trail from
+  the exit ring); a rock about to hit a hole on the ground goes in.
+- **The guillotine** also slaps ragdolls and animals in the disc out of it.
+- State: `gca.json().features.portals.halfThrough` = bodies drawn cut this frame.
+- Config (`?debug`): `portals.halfThrough`, `halfWarmDist`, `halfMax`, `softBodies`, `holePeopleHz`.
+
+Scene (people into a hole, out of the sky): `portal a ahead 40 flat size 20; portal b sky; ragdoll here 30 40`
+Scene (a herd falls through): `portal a ahead 60 flat size 30; portal b sky; animals herd cows 20 ahead 60`
+Scene (the meteor that comes back for you): `portal a ahead 200 flat size 40; portal b sky; meteor big ahead 200`
+Scene (half-through): `become plane.jumbo agl 300; wait 1; portal a ahead 500 size 60; portal b ahead 1500 size 60; director on`
+
 ### T2-N07 · Wormhole gates
 
 **Two glowing rings, anywhere. Whatever goes in one comes out of the other, at the same speed.** A god power that opens
@@ -11113,6 +11135,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v826 · 2026-12-17:** Things sliding through a wormhole ring are now drawn half at each ring (a jet's nose pokes out of ring B while its tail still enters A). Ragdolls, animals and meteors cross too, and people standing on a ring hole fall in. Try: portal a ahead 60 flat size 30; portal b sky; animals herd cows 20 ahead 60
 
 - **v825 · 2026-12-17:** Teleports show the land sooner: the coarse terrain for the whole view now arrives before the ground colliders, and hovering a place card warms every terrain worker for that destination, so the jump right after is quicker. Try it: hover a place in the god menu (Tab) for a second, then click it.
 

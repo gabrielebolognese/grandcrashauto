@@ -243,6 +243,12 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     return this.herdsSys?.scareAt(center.x, center.z, radius, 1) ?? 0;
   }
 
+  // T2 hook (T2-N07-b): wormhole gates carry animals (AnimalsApi.portalPass)
+  portalPass(visit: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }) => boolean, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): number {
+    const H = this.herdsSys;
+    return H && H.total ? H.portalPass(visit, out) : 0;
+  }
+
   // T4 hook (F07): tornado vortex (AnimalsApi.vortex)
   vortex(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number {
     return this.herdsSys?.vortex(cx, cz, radius, field) ?? 0;

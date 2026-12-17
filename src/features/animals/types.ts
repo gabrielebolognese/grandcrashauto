@@ -105,6 +105,8 @@ export interface AnimalsApi {
   stampedeAt?(center: THREE.Vector3, radius: number): number;
   /** Throw the animals within `radius` of a LOCAL point outward at ~speed m/s (blasts do it by themselves). */
   launchAt?(center: THREE.Vector3, radius: number, speed: number): number;
+  // T2 hook (T2-N07-b): wormhole gates. visit(prev, now, out) per animal (LOCAL); true = carried: points × out.m, + out.dv m/s.
+  portalPass?(visit: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }) => boolean, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): number;
   // T4 hook (F07): tornado vortex. Animals within radius (horizontal) of (cx, cz) ask `field(x, y, z, vx, vy, vz, out)`
   // (LOCAL) for a velocity change (m/s, false = leave it): standing ones are launched with it, flying ones kicked.
   vortex?(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number;

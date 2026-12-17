@@ -766,6 +766,48 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return true;
   }
 
+  // T2 hook (T2-N07-b): wormhole gates. visit(prev pelvis, pelvis, out) → true = carry the body: particles × out.m (rigid,
+  // LOCAL: the verlet velocity turns with it), then + out.dv m/s. Lying bodies (a hole under them) wake first.
+  portalPass(visit: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }) => boolean, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): number {
+    const S = this.solver;
+    if (!S) return 0;
+    let n = 0;
+    for (let k = this.bodies.length - 1; k >= 0; k--) {
+      const b = this.bodies[k];
+      if (b.st === GONE || b.st === BLEND || b.linger > 0 || b.ice > 0 || b.fading) continue;
+      const act = b.st === ACTIVE, q = b.slot * N3, L = b.local;
+      const x1 = act ? (S.p[q] + S.p[q + 3]) * 0.5 : b.ax + (L[0] + L[3]) * 0.5, y1 = act ? (S.p[q + 1] + S.p[q + 4]) * 0.5 : b.ay + (L[1] + L[4]) * 0.5, z1 = act ? (S.p[q + 2] + S.p[q + 5]) * 0.5 : b.az + (L[2] + L[5]) * 0.5;
+      const x0 = act ? (S.o[q] + S.o[q + 3]) * 0.5 : x1, y0 = act ? (S.o[q + 1] + S.o[q + 4]) * 0.5 : y1, z0 = act ? (S.o[q + 2] + S.o[q + 5]) * 0.5 : z1;
+      if (!visit(x0, y0, z0, x1, y1, z1, out)) continue;
+      if (!act && (!this.wake(b, 0, -1, 0, 0.5) || b.st !== ACTIVE)) continue;
+      const e = out.m.elements, dv = out.dv, base = b.slot * N3;
+      for (let s = 0; s < 3; s++) {
+        const A = s === 0 ? S.p : s === 1 ? S.o : S.r;
+        for (let i = base; i < base + N3; i += 3) {
+          const px = A[i], py = A[i + 1], pz = A[i + 2];
+          A[i] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+          A[i + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+          A[i + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+          if (s === 1) {
+            A[i] -= dv.x * DT;
+            A[i + 1] -= dv.y * DT;
+            A[i + 2] -= dv.z * DT;
+          }
+        }
+      }
+      b.slow = 0;
+      b.t = Math.min(b.t, 1);
+      b.air = Math.max(b.air, 0.01);
+      b.screamed = false;
+      S.centroid(b.slot, _c0);
+      b.launchY = _c0[1];
+      b.topY = _c0[1];
+      this.refreshGround(b, _c0[0], _c0[1], _c0[2]);
+      n++;
+    }
+    return n;
+  }
+
   alive(id: number): boolean {
     const b = this.byId.get(id);
     return !!b && b.st !== GONE;

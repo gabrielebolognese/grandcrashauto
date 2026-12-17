@@ -67,4 +67,14 @@ export const PT = defineFeatureConfig('portals', {
   viewHz: 20,
   viewFar: 2000,
   liveView: true,
+  /** T2-N07-b: a body straddling a disc is drawn cut in two: its front out of the twin (clipped clones). */
+  halfThrough: true,
+  /** Clipped clones are warmed while you are this close to a ring (m beyond its radius + your size). */
+  halfWarmDist: 250,
+  /** Bodies drawn half-through at once (phones). */
+  halfMax: 6,
+  halfMaxPhone: 2,
+  /** T2-N07-b: C03 verlet ragdolls and C05 animals cross too; people standing on a hole fall in (checks / s). */
+  softBodies: true,
+  holePeopleHz: 4,
 });

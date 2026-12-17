@@ -337,6 +337,12 @@ export class PhysicsBudget {
     return n;
   }
 
+  // T2 hook (T2-N07-b): the visual a feature gave track() (wormhole gates draw it half-through a ring), else null.
+  meshOf(body: RAPIER.RigidBody): THREE.Object3D | null {
+    const i = body ? this.slotOf(body) : -1;
+    return i < 0 ? null : (this.opts.get(i)?.mesh ?? null);
+  }
+
   /** Is this body frozen by the budget right now? */
   isFrozen(body: RAPIER.RigidBody): boolean {
     return (body as GBody)?.__gf === 1;

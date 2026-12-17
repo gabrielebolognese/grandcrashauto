@@ -31,6 +31,7 @@ import {
 import { GHOST_SLOT, RING_SLOTS, RingMesh } from './RingMesh';
 import { PortalSound } from './Sound';
 import { PortalView } from './PortalView';
+import { HalfThrough } from './HalfThrough';
 
 export const PLACE_ACTION = 'portals.place';
 /** Tracked candidate bodies (all rings). */
@@ -140,6 +141,7 @@ export class Portals implements FeatureSystem, PortalsApi {
   readonly mesh: RingMesh;
   readonly view: PortalView;
   readonly sound: PortalSound;
+  readonly half: HalfThrough;
   private readonly phone: boolean;
   private clock = 0;
   private time = 0;
@@ -200,6 +202,7 @@ export class Portals implements FeatureSystem, PortalsApi {
     this.mesh = new RingMesh(ctx, Math.max(4, this.phone ? PT.cracklePhone : PT.crackle));
     this.view = new PortalView(ctx, this.phone);
     this.sound = new PortalSound(ctx);
+    this.half = new HalfThrough(ctx);
     this.store = ctx.save.feature('portals', { pairs: [] as number[][][] });
     ctx.input.registerAction(PLACE_ACTION, {
       label: 'Portal: place ring A / B (Shift = flat hole, wheel = size, hold = shut / reopen the nearest)',
@@ -237,6 +240,7 @@ export class Portals implements FeatureSystem, PortalsApi {
     const ctx = this.ctx;
     this.mesh.init();
     this.view.init();
+    this.half.init();
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', (e) => this.shift(e.delta.x, e.delta.z)),
@@ -774,9 +778,106 @@ export class Portals implements FeatureSystem, PortalsApi {
         break;
       }
     }
+    // C03 ragdolls + C05 animals (not Rapier bodies), people standing on a hole
+    if (PT.softBodies) this.softPass(dt);
     // in-transit bodies come out when you get near their ring
     if (this.transit.length) this.transitStep();
   }
+
+  // ─────────────────────────────── soft bodies (T2-N07-b) ───────────────────────────────
+  private readonly passOut = { m: new THREE.Matrix4(), dv: new THREE.Vector3() };
+  private softN = 0;
+  private holeT = 0;
+
+  /** Verlet ragdolls (C03) and animals (C05) ask softVisit per body; people on a hole are knocked into it. */
+  private softPass(dt: number): void {
+    const ctx = this.ctx;
+    this.softN = 0;
+    try {
+      ctx.ragdolls?.portalPass?.(this.softVisit, this.passOut);
+    } catch (err) {
+      reportError('[portals] ragdolls', err);
+    }
+    try {
+      ctx.features.animals?.portalPass?.(this.softVisit, this.passOut);
+    } catch (err) {
+      reportError('[portals] animals', err);
+    }
+    this.holeT -= dt;
+    if (this.holeT > 0) return;
+    this.holeT = 1 / Math.max(0.5, PT.holePeopleHz);
+    for (const r of this.ringList) {
+      if (!r.hole || r.open < 0.5 || r.openTo < 0.5) continue;
+      const tw = twin(r);
+      if (!tw || tw.open < 0.5 || tw.openTo < 0.5) continue;
+      try {
+        ctx.npcs.ragdollHit?.(r.pos.x, r.pos.y + 0.1, r.pos.z, r.r * 0.8, 0, -4, 0);
+      } catch {
+        /* npcs */
+      }
+    }
+  }
+
+  /**
+   * One verlet body: did its pelvis go p0 → p1 through a disc (or is it lying / standing on a hole)? Then out.m = the
+   * rigid carry (about p1, pushed clear so its whole last step sits on the exit side: no ping-pong without ids) and
+   * out.dv = the extra exit speed.
+   */
+  private readonly softVisit = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): boolean => {
+    if (this.softN >= 24) return false;
+    const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
+    const seg = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    const vx = sx * 60, vy = sy * 60, vz = sz * 60;
+    for (const r of this.ringList) {
+      if (r.openTo < 0.5 || r.open < 0.5) continue;
+      const dx = x1 - r.pos.x, dy = y1 - r.pos.y, dz = z1 - r.pos.z;
+      const reach = r.r + 4 + seg * 2;
+      if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+      let k = this.test(r, x0, y0, z0, x1, y1, z1, vx, vy, vz);
+      let adv = 0;
+      if (k === 0 && this.test(r, x1, y1, z1, x1 + sx, y1 + sy, z1 + sz, vx, vy, vz) === 1) {
+        k = 1;
+        adv = 1 / 60;
+      }
+      if (k === 0) continue;
+      const to = twin(r);
+      if (!to) return false;
+      _p.set(x1 + vx * adv, y1 + vy * adv, z1 + vz * adv);
+      _pv.set(vx, vy, vz);
+      _pw.set(0, 0, 0);
+      _q.identity();
+      const d1 = side(r, _p.x, _p.y, _p.z);
+      let exitSign = d1 < 0 ? 1 : -1;
+      if (k === 2) {
+        _p.addScaledVector(r.n, -(d1 + 0.05));
+        const vn = _pv.dot(r.n);
+        if (vn > -PT.holeSpeed) _pv.addScaledVector(r.n, -PT.holeSpeed - vn);
+        exitSign = 1;
+      }
+      const speedIn = _pv.length();
+      this.mapState(r, to, exitSign, Math.max(1, (speedIn / 60 + 0.4) / 0.6), _p, _pv, _pw, _q);
+      const loop = this.isLoop(r.pair);
+      if (loop) {
+        centre(to, _p, _pv);
+        const sp = _pv.length();
+        const want = Math.min(PT.loopCap, Math.max(sp, speedIn) * PT.loopGain);
+        if (sp > 0.01) _pv.multiplyScalar(want / sp);
+        r.pair.loopPasses = this.clock - r.pair.loopAt < 30 ? r.pair.loopPasses + 1 : 1;
+        r.pair.loopAt = this.clock;
+      }
+      // out.m: x → _p + R (x − p1); out.dv = v' − R v
+      out.m.makeRotationFromQuaternion(_q);
+      const e = out.m.elements;
+      e[12] = _p.x - (e[0] * x1 + e[4] * y1 + e[8] * z1);
+      e[13] = _p.y - (e[1] * x1 + e[5] * y1 + e[9] * z1);
+      e[14] = _p.z - (e[2] * x1 + e[6] * y1 + e[10] * z1);
+      out.dv.set(_pv.x - (e[0] * vx + e[4] * vy + e[8] * vz), _pv.y - (e[1] * vx + e[5] * vy + e[9] * vz), _pv.z - (e[2] * vx + e[6] * vy + e[10] * vz));
+      this.softN++;
+      this.effects(r, to, _p, _pv.length(), 80, false, loop);
+      return true;
+    }
+    return false;
+  };
 
   /**
    * Did p0→p1 go through the disc of r? 0 = no, 1 = through the plane (sign change inside the radius), 2 = swallowed by
@@ -1290,6 +1391,15 @@ export class Portals implements FeatureSystem, PortalsApi {
       this.sparksAt(_b, r, 3);
       n++;
     }
+    // ── T2-N07-b: ragdolls and animals in the disc are slapped out of it ──
+    try {
+      const k = Math.max(1, r.r * 0.6);
+      const people = ctx.ragdolls?.throwAt(r.pos, r.r, r.n.x * 9, 6 + Math.abs(r.n.y) * 6, r.n.z * 9) ?? 0;
+      const beasts = ctx.features.animals?.launchAt?.(r.pos, k, 12) ?? 0;
+      if (people + beasts > 0) n++;
+    } catch {
+      /* soft bodies */
+    }
     // ── towers across the disc ──
     n += this.slice(r);
     if (n > 0) {
@@ -1463,10 +1573,18 @@ export class Portals implements FeatureSystem, PortalsApi {
       const vx = (p.x - prev.x) / Math.max(0.02, seen - prev.t), vy = (p.y - prev.y) / Math.max(0.02, seen - prev.t), vz = (p.z - prev.z) / Math.max(0.02, seen - prev.t);
       let crossed = false;
       for (const r of this.ringList) {
-        if (this.test(r, prev.x, prev.y, prev.z, p.x, p.y, p.z, vx, vy, vz) !== 1) continue;
+        _mp.copy(p);
+        if (this.test(r, prev.x, prev.y, prev.z, p.x, p.y, p.z, vx, vy, vz) !== 1) {
+          // T2-N07-b: polled at 10 Hz, so look a poll ahead: a rock about to hit a hole on the ground goes in now
+          const la = 0.12;
+          if (this.test(r, p.x, p.y, p.z, p.x + vx * la, p.y + vy * la, p.z + vz * la, vx, vy, vz) !== 1) continue;
+          const d0 = side(r, p.x, p.y, p.z), d1 = side(r, p.x + vx * la, p.y + vy * la, p.z + vz * la);
+          const k = (la * d0) / (d0 - d1) + 0.01;
+          _mp.set(p.x + vx * k, p.y + vy * k, p.z + vz * k);
+        }
         const to = twin(r);
         if (!to) break;
-        this.meteorThrough(f.id, f.size, r, to, p, vx, vy, vz);
+        this.meteorThrough(f.id, f.size, r, to, _mp, vx, vy, vz);
         crossed = true;
         break;
       }
@@ -1499,7 +1617,7 @@ export class Portals implements FeatureSystem, PortalsApi {
     this.effects(from, to, _p, _pv.length(), 1e6, false, false);
     try {
       if (m.redirect && m.redirect(id, _p.clone(), _pv.clone())) return;
-      // TODO(T2-N07): F04 has no redirect: cancel at A, launch an identical rock from B along the exit velocity
+      // fallback (meteors without the T2-N07-b redirect hook): cancel at A, launch an identical rock from B
       m.cancel(id);
       const sp = Math.max(30, _pv.length());
       const dir = _a.copy(_pv).normalize();
@@ -1779,12 +1897,100 @@ export class Portals implements FeatureSystem, PortalsApi {
 
   /** The live view renders before the main frame (every state: menus show it too). */
   uiUpdate(realDt: number): void {
+    this.halfPass(realDt);
     if (!this.pairs.length) {
       this.view.idle(this.mesh);
       return;
     }
     this.view.render(realDt, this.allRings(this.ringList), this.mesh);
   }
+
+  // ─────────────────────────────── half-through (T2-N07-b) ───────────────────────────────
+  /** After every system posed its visuals: bodies straddling a disc are drawn cut, their front out of the twin. */
+  private halfPass(realDt: number): void {
+    const H = this.half;
+    H.begin(realDt);
+    if (this.pairs.length && PT.halfThrough) {
+      const ctx = this.ctx;
+      const rings = this.allRings(this.ringList);
+      const max = Math.max(0, this.phone ? PT.halfMaxPhone : PT.halfMax);
+      let n = 0;
+      const mode = ctx.game.mode;
+      let mine: THREE.Object3D | null = null;
+      try {
+        mine = mode === 'car' ? ctx.vehicle.object : mode === 'plane' ? (ctx.planes.visual?.root ?? null) : null;
+      } catch {
+        mine = null;
+      }
+      if (mine && n < max) n += this.halfRoot(mine, rings, true);
+      for (let i = 0; i < this.hi && n < max; i++) {
+        const h = this.hnd[i];
+        if (!(h === h)) continue;
+        const o = this.rootOf(h);
+        if (o && o !== mine) n += this.halfRoot(o, rings, false);
+      }
+    }
+    H.end();
+  }
+
+  private halfRoot(root: THREE.Object3D, rings: Ring[], warm: boolean): number {
+    if (!root.visible || !root.parent) return 0;
+    const H = this.half;
+    root.updateWorldMatrix(true, false);
+    const e = root.matrixWorld.elements;
+    const cx = e[12], cy = e[13], cz = e[14];
+    const rad = H.radius(root);
+    for (const r of rings) {
+      if (r.openTo < 0.5 || r.open < 0.5 || r.tiltT >= 0) continue;
+      const to = twin(r);
+      if (!to || to.openTo < 0.5 || to.open < 0.5) continue;
+      const s = side(r, cx, cy, cz);
+      const sign = s >= 0 ? 1 : -1;
+      const rr = radial(r, cx, cy, cz);
+      if (Math.abs(s) > rad || rr > r.r + rad * 0.25) {
+        // getting close: warm the clipped clones (your vehicle) before it gets there
+        if (warm && Math.abs(s) < rad + PT.halfWarmDist && rr < r.r + rad + PT.halfWarmDist) {
+          H.prepare(root, r, to, 1);
+          H.prepare(root, r, to, -1);
+        }
+        continue;
+      }
+      return H.draw(root, r, to, sign) ? 1 : 0;
+    }
+    return 0;
+  }
+
+  /** Body handle → its visual root (cached 1 s): your car / plane, sky planes, wreck pieces, budget-tracked meshes. */
+  private rootOf(h: number): THREE.Object3D | null {
+    const c = this.roots.get(h);
+    if (c && this.clock - c.t < 1) return c.o;
+    let o: THREE.Object3D | null = null;
+    const ctx = this.ctx;
+    try {
+      const b = ctx.physics.world.getRigidBody(h);
+      if (b) {
+        if (ctx.vehicle.chassis?.handle === h) o = ctx.vehicle.object;
+        if (!o && ctx.game.mode === 'plane' && ctx.planes.currentTracked?.body?.handle === h) o = ctx.planes.visual?.root ?? null;
+        if (!o) {
+          const tr = missileSystem(ctx)?.traffic;
+          if (tr) for (const p of tr.planes) if (!p.gone && p.tracked?.body?.handle === h) o = p.tracked.visual.root;
+        }
+        if (!o) for (const pc of ctx.breakup.pieces) if (pc.body.handle === h) o = pc.object;
+        if (!o) o = ctx.physicsBudget.meshOf?.(b) ?? null;
+      }
+    } catch {
+      o = null;
+    }
+    if (c) {
+      c.o = o;
+      c.t = this.clock;
+    } else this.roots.set(h, { o, t: this.clock });
+    if (this.roots.size > CAP * 2) {
+      for (const [k, v] of this.roots) if (this.clock - v.t > 2) this.roots.delete(k);
+    }
+    return o;
+  }
+  private readonly roots = new Map<number, { o: THREE.Object3D | null; t: number }>();
 
   private chipUpdate(realDt: number): void {
     if (this.chipT > 0) this.chipT -= realDt;
@@ -1824,7 +2030,7 @@ export class Portals implements FeatureSystem, PortalsApi {
       loop: this.isLoop(p) ? p.loopPasses : -1,
       crossings: p.crossings,
     }));
-    return { pairs, crossings: this.crossings, inTransit: this.transit.length, candidates: this.slotOf.size, size: Math.round(this.size), liveView: this.view.active };
+    return { pairs, crossings: this.crossings, inTransit: this.transit.length, candidates: this.slotOf.size, size: Math.round(this.size), liveView: this.view.active, halfThrough: this.half.drawn };
   }
 
   dispose(): void {
@@ -1839,6 +2045,7 @@ export class Portals implements FeatureSystem, PortalsApi {
     this.ctx.tasks?.cancel?.('portals');
     this.mesh.dispose();
     this.view.dispose();
+    this.half.dispose();
     this.chip?.remove();
     this.chip = null;
     this.sound.dispose();
@@ -1847,6 +2054,7 @@ export class Portals implements FeatureSystem, PortalsApi {
 
 const _v0 = { x: 0, y: 0, z: 0 };
 const _o = new THREE.Vector3();
+const _mp = new THREE.Vector3();
 
 /** The infinite drop keeps its column: in-plane offset halved, sideways speed cut to 20 % on every pass. */
 function centre(to: Ring, p: THREE.Vector3, v: THREE.Vector3): void {

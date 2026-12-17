@@ -488,6 +488,33 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.sh.left = 0;
   }
 
+  // T2 hook (T2-N07-b): a wormhole carried the rock: it flies on from pos (LOCAL) at vel (m/s) in free flight (gravity),
+  // same id, a fresh trail from the exit ring (no streak across the world). False = no such rock.
+  redirect(id: number, pos: THREE.Vector3, vel: THREE.Vector3): boolean {
+    const m = this.find(id);
+    if (!m || !Number.isFinite(pos.x + pos.y + pos.z + vel.x + vel.y + vel.z)) return false;
+    m.pos.copy(pos);
+    m.prev.copy(pos);
+    m.rend.copy(pos);
+    m.vel.copy(vel);
+    m.arc = false;
+    m.t = 0;
+    m.homing = false;
+    m.marker = false;
+    m.playerPlane = false;
+    m.skyId = -1;
+    m.skip = 0;
+    m.groundT = this.surface(pos.x, pos.z);
+    m.agl = pos.y - m.groundT;
+    m.T.set(pos.x + vel.x * 3, m.groundT, pos.z + vel.z * 3);
+    m.proxy.position.copy(pos);
+    const sc = this.cfg(m.size);
+    this.trail.end(m.rib, this.time);
+    m.rib = this.trail.alloc(this.time, { w0: (m.frag ? m.r * 2.4 : sc.rock * sc.ribbonW), grow: sc.ribbonGrow, life: sc.ribbonLife, hot: clamp(0.3 + sc.rock * 0.012, 0.3, 1.3), dark: m.size === 'extinction' ? 0.55 : m.size === 'giant' ? 0.3 : 0.08, seg: 12 });
+    this.trail.record(m.rib, pos.x, pos.y, pos.z, this.time);
+    return true;
+  }
+
   cancel(id: number): void {
     const m = this.find(id);
     if (m) this.release(m);

@@ -758,6 +758,53 @@ export class Herds {
     return n;
   }
 
+  // T2 hook (T2-N07-b): wormhole gates. visit(prev, now, out) → true = carry the animal through: points × out.m (rigid,
+  // LOCAL: the verlet velocity turns with it), then + out.dv m/s. Walkers swallowed by a hole are launched first.
+  portalPass(visit: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }) => boolean, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): number {
+    let n = 0;
+    for (const h of this.herds) {
+      for (const i of h.members) {
+        let B = this.st[i] === AST.rag && this.rag[i] >= 0 && this.rags ? this.rags.bodies[this.rag[i]] : null;
+        const tum = this.st[i] === AST.tumble;
+        const x = B ? B.p[0] : this.x[i], y = B ? B.p[1] : this.y[i], z = B ? B.p[2] : this.z[i];
+        const x0 = B ? B.q[0] : tum ? x - this.vx[i] / 60 : x, y0 = B ? B.q[1] : tum ? y - this.vy[i] / 60 : y, z0 = B ? B.q[2] : tum ? z - this.vz[i] / 60 : z;
+        if (!visit(x0, y0, z0, x, y, z, out)) continue;
+        if (!B && !tum) {
+          this.launch(i, 0, -3, 0, null, 'blast');
+          B = this.st[i] === AST.rag && this.rag[i] >= 0 && this.rags ? this.rags.bodies[this.rag[i]] : null;
+          if (!B && this.st[i] !== AST.tumble) continue;
+        }
+        const e = out.m.elements, dv = out.dv;
+        if (B) {
+          for (let k = 0; k < B.p.length; k += 3) {
+            for (let s = 0; s < 2; s++) {
+              const A = s ? B.q : B.p;
+              const px = A[k], py = A[k + 1], pz = A[k + 2];
+              A[k] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+              A[k + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+              A[k + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+            }
+            B.q[k] -= dv.x / 60;
+            B.q[k + 1] -= dv.y / 60;
+            B.q[k + 2] -= dv.z / 60;
+          }
+          B.gStep = 99;
+          B.settled = false;
+        } else {
+          const px = this.x[i], py = this.y[i], pz = this.z[i], vx = this.vx[i], vy = this.vy[i], vz = this.vz[i];
+          this.x[i] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+          this.y[i] = e[1] * px + e[5] * py + e[9] * pz + e[13];
+          this.z[i] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+          this.vx[i] = e[0] * vx + e[4] * vy + e[8] * vz + dv.x;
+          this.vy[i] = e[1] * vx + e[5] * vy + e[9] * vz + dv.y;
+          this.vz[i] = e[2] * vx + e[6] * vy + e[10] * vz + dv.z;
+        }
+        n++;
+      }
+    }
+    return n;
+  }
+
   // T4 hook (F07): tornado vortex: every animal within r (horizontal) of (cx, cz) gets field()'s velocity change.
   vortex(cx: number, cz: number, r: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number {
     let n = 0;

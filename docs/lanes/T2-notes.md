@@ -904,6 +904,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   live view samples in screen space (low-res 256², fine at a distance).
   The task's one smoke (v806 + shader fix, `?bm=` = `portal a ahead 40 size 20; portal b sky; portal drop`): boots, no page
   / shader errors, rings + hole drawn (140 draws total, medium). Crossings themselves were not exercised in it.
+- **T2-N07-b wormhole polish**. `god-portals/HalfThrough.ts`: run from `Portals.uiUpdate` (after every system posed its
+  visuals, before PortalView): a root whose bounds (Box3 radius, cached 3 s) straddle an open disc gets its eligible
+  meshes hidden via `layers.mask = 0` (restored at the next `begin`) and drawn as 2 pooled proxies (200): in place
+  clipped by plane k = ring.slot·2 + side, and carried (x → c' + rel(x − c)) clipped by the twin's plane (side s of A
+  maps to side −s of B). Clipped clones per (material, k), plain `clone()` (userData blanked during the copy, no
+  onBeforeCompile: copying it could steal the original's shader refs), `renderer.localClippingEnabled = true`, warmed by
+  2 zero-scale draws / frame (compile/compileAsync don't set the clipping state, so prewarm is useless for these);
+  not warm yet = drawn whole. Your car / plane warm within `halfWarmDist` of a ring. Roots: `vehicle.object`,
+  `planes.visual.root`, sky `tracked.visual.root`, `breakup.pieces[].object`, new `physicsBudget.meshOf(body)` (T1 hook).
+  Skinned / instanced / ShaderMaterial meshes are left alone. Soft bodies: `softVisit` (fixedUpdate) handed to
+  `ragdolls.portalPass` (T8 hook in ragdolls/system.ts) and `features.animals.portalPass` (T5 hook in Herds.ts):
+  pelvis / particle 0 prev→now; returns a rigid Matrix4 + dv; clear pushed past |v|·dt so no ids / cooldowns are needed.
+  Holes knock standing people in (`npcs.ragdollHit` 4 Hz), wake lying bodies, launch walking animals. Meteors: T4 hook
+  `Meteors.redirect(id, pos, vel)` (free flight, same id, fresh trail) + a 0.12 s look-ahead so a rock hits a hole
+  before the ground. Guillotine also `ragdolls.throwAt` + `animals.launchAt` in the disc. Fragment T2-N07-b.md.
+  The task's smoke (bm = hole + `ragdoll here` + cows + meteor + `portal shut a`): machine at 93 % CPU, screenshot
+  timeout before the scene; booted to driving, no page errors. Crossings still unverified in a browser.
+  Follow-ups: walking animals only cross holes (not upright rings: walkers pass no velocity), proxies cast no shadow
+  (the hidden original's shadow is gone while it straddles), a ring-size ratio ≠ 1 makes the carried half slightly off.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any

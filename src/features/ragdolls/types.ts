@@ -197,6 +197,9 @@ export interface IRagdolls {
   pin?(id: number, tx: number, ty: number, tz: number, rate: number, maxV?: number): boolean;
   /** T7 hook (X07): add this velocity (m/s, LOCAL) to an active body with a random tumble (the throw). */
   fling?(id: number, vx: number, vy: number, vz: number, spin?: number): boolean;
+  // T2 hook (T2-N07-b): wormhole gates. visit(prev pelvis, pelvis, out) per body (LOCAL); true = carried: particles ×
+  // out.m (rigid), + out.dv m/s (lying bodies wake). Returns how many.
+  portalPass?(visit: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: { m: THREE.Matrix4; dv: THREE.Vector3 }) => boolean, out: { m: THREE.Matrix4; dv: THREE.Vector3 }): number;
   /** Is this body still simulated / lying around? */
   /** X08 (T7 hook): resize a simulated body (uniform scale, 1 = normal); false = not simulated now (frozen / gone). */
   rescale?(id: number, scale: number): boolean;
