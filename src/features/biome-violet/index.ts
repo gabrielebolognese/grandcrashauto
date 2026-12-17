@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
+import type { TaskHandle } from '../../core/Tasks';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlace, type PlaceDef } from '../../game/registry';
@@ -294,6 +295,8 @@ class Violet implements FeatureSystem {
     this.offs.length = 0;
     for (const m of MODELS) this.ctx.terrain?.scatterIntercept?.(m, null);
     this.structures.dispose();
+    this.ctx.tasks.cancel('violet.places');
+    structJob = null;
     this.trail.dispose();
     this.pods.clear();
     disposeVioletMaterials();
@@ -692,6 +695,39 @@ registerPlace(
 // B14-b places: the nearest walkway / lodge / dome / arch / garden (searched only in or near the violet woods: the
 // Teleport menu stays cheap anywhere; far away it lists what was found last time)
 let structCache: { x: number; z: number; t: number; refs: { kind: VioletSiteKind; ref: VioletSiteRef }[] } | null = null;
+/**
+ * Z09-i: a cold search (5 kinds, 9–16 km, terrain probes per cell) cost ONE 2.2 s call right after a teleport into the
+ * woods. It now runs as a ctx.tasks job (owner 'violet.places': one kind at a time, ≤ ~1.5 ms per slice, memoized
+ * cells are free); the Teleport menu lists what was found last time until it finishes.
+ */
+let structJob: TaskHandle | null = null;
+function startStructSearch(ctx: GameContext, x: number, z: number): void {
+  if (!sys) return;
+  const S = sys.structures;
+  const kinds: VioletSiteKind[] = ['walkway', 'lodge', 'dome', 'arch', 'garden'];
+  const refs: { kind: VioletSiteKind; ref: VioletSiteRef }[] = [];
+  let k = 0;
+  let gen: Generator<void, VioletSiteRef | null, void> | null = null;
+  const finish = (): true => {
+    structCache = { x, z, t: performance.now(), refs };
+    structJob = null;
+    return true;
+  };
+  structJob = ctx.tasks.enqueue('violet.places', () => {
+    const t0 = performance.now();
+    while (k < kinds.length) {
+      if (!gen) gen = S.searchSite(kinds[k], x, z, kinds[k] === 'arch' ? 16000 : 9000);
+      const st = gen.next();
+      if (st.done) {
+        if (st.value) refs.push({ kind: kinds[k], ref: st.value });
+        gen = null;
+        k++;
+      }
+      if (performance.now() - t0 > 1.5) return k >= kinds.length ? finish() : false;
+    }
+    return finish();
+  });
+}
 registerPlace(
   Object.assign(
     (ctx: GameContext): PlaceDef[] => {
@@ -700,14 +736,7 @@ registerPlace(
       const now = performance.now();
       const c = structCache;
       const near = (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0;
-      if (near && (!c || len2(c.x - p.x, c.z - p.z) > 3000 || now - c.t > 120000)) {
-        const refs: { kind: VioletSiteKind; ref: VioletSiteRef }[] = [];
-        for (const kind of ['walkway', 'lodge', 'dome', 'arch', 'garden'] as VioletSiteKind[]) {
-          const ref = sys.structures.nearestSite(kind, p.x, p.z, kind === 'arch' ? 16000 : 9000);
-          if (ref) refs.push({ kind, ref });
-        }
-        structCache = { x: p.x, z: p.z, t: now, refs };
-      }
+      if (near && (!structJob || structJob.done || structJob.cancelled) && (!c || len2(c.x - p.x, c.z - p.z) > 3000 || now - c.t > 120000)) startStructSearch(ctx, p.x, p.z);
       const out: PlaceDef[] = [];
       for (const { kind, ref } of structCache?.refs ?? []) {
         if (kind === 'walkway') {

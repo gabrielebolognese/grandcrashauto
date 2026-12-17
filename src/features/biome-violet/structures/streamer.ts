@@ -360,20 +360,43 @@ export class VioletStreamer {
 
   /** Nearest site of a kind to an ABSOLUTE point within `radius` (m), built or not (memoized cells; probes on a miss). */
   nearestSite(kind: VioletSiteKind, ax: number, az: number, radius: number): VioletSiteRef | null {
+    const g = this.searchSite(kind, ax, az, radius);
+    for (;;) {
+      const s = g.next();
+      if (s.done) return s.value;
+    }
+  }
+
+  /**
+   * Z09-i: the same search as a sliceable generator: cells in rings outward from the point's cell, stopping as soon as
+   * a whole ring lies farther than the best hit so far (a ring k site is ≥ (k-1.5)·cell away). Yields after every
+   * cell that needed terrain probes (memoized cells are free), so a caller can spread a cold search over frames.
+   */
+  *searchSite(kind: VioletSiteKind, ax: number, az: number, radius: number): Generator<void, VioletSiteRef | null, void> {
     const C = siteCell(kind);
     const seed = CONFIG.game.seed;
-    const i0 = Math.floor((ax - radius) / C), i1 = Math.floor((ax + radius) / C);
-    const j0 = Math.floor((az - radius) / C), j1 = Math.floor((az + radius) / C);
+    const ci = Math.floor(ax / C);
+    const cj = Math.floor(az / C);
+    const rings = Math.ceil(radius / C) + 1;
     let best: VioletSiteRef | null = null;
     let bd = radius * radius;
-    for (let i = i0; i <= i1; i++) {
-      for (let j = j0; j <= j1; j++) {
-        const r = siteOfCell(kind, i, j, seed);
-        if (!r) continue;
-        const d = (r.x - ax) ** 2 + (r.z - az) ** 2;
-        if (d < bd) {
-          bd = d;
-          best = r;
+    for (let ring = 0; ring <= rings; ring++) {
+      // half a cell of slack: groves / lake lodges may sit a little past their cell's edge
+      const minD = (ring - 1.5) * C;
+      if (ring >= 2 && minD * minD > bd) break;
+      for (let i = ci - ring; i <= ci + ring; i++) {
+        const step = ring === 0 || i === ci - ring || i === ci + ring ? 1 : 2 * ring;
+        for (let j = cj - ring; j <= cj + ring; j += step) {
+          const cold = !siteCached(kind, i, j, seed);
+          const r = siteOfCell(kind, i, j, seed);
+          if (r) {
+            const d = (r.x - ax) ** 2 + (r.z - az) ** 2;
+            if (d < bd) {
+              bd = d;
+              best = r;
+            }
+          }
+          if (cold) yield;
         }
       }
     }

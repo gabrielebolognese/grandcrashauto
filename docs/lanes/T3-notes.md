@@ -454,6 +454,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `walkway [go|walk|cut|pods]`, `lodge [go|shatter|collapse]`, `dome [go|breach]`, `arch [go|fly|collapse]`,
     `pillars [go|topple]`; places violet.walkway / lodge / dome / arch / pillars (searched only within 6 km of violet,
     cached); Codex B14-b; gca.json().features.violet.structures; fragment B14-b.md. Smoke `?biome=violet` clean.
+  - ASK-T1-mxr5wqgi (Z09-i, 2026-12-17): the B14-b place provider's 5-kind search was ONE 2.2 s call after a
+    teleport into the woods. `VioletStreamer.searchSite()` = ring-ordered generator (stops once a ring is > best hit,
+    1.5-cell slack for groves / lake lodges; yields per cold cell); `nearestSite` drives it sync (commands). The place
+    provider runs it as a ctx.tasks job 'violet.places' (≤ 1.5 ms slices) and lists the last result meanwhile.
 
 - **B06-rope jungle ravines + rope bridges, W02-b biome homes, B14-b felled walkway trees** (2026-12-16, v416/v429):
   - W02-b (field.ts): a pickable biome that lands nowhere (findBiome's test over its lattice + the inner ring's
