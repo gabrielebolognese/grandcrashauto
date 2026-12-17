@@ -88,6 +88,15 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
 
 type Kind = 'plane' | 'car' | 'hero' | 'other';
+/** What craterEnter needs of a crater (B09 records and E01's VolcanoRec both fit). ABSOLUTE. */
+interface CraterLike {
+  id: string;
+  ax: number;
+  az: number;
+  craterR: number;
+  rimY: number;
+  lavaY: number;
+}
 
 export class Volcanoes implements FeatureSystem, VolcanoesApi {
   readonly name = NAME;
@@ -105,6 +114,8 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   private pendingFissure: { t: number; len: number } | null = null;
   /** registered volcanoes within 15 km of the focus (2 Hz) */
   nearList: VolcanoRecord[] = [];
+  /** every crater craterEnter watches: E01's merged list (B09 + O02 islands + raised cones) when E01 is loaded */
+  private craters: CraterLike[] = [];
   biomeNear = false;
   private nearT = 0;
   private biomeT = 0;
@@ -291,6 +302,15 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       this.lastFz = fz;
       this.nearList = this.registry.near(fx, fz, 15000);
       this.lava.lakes = this.nearList;
+      // E02 stops emitting craterEnter once B09 exists: watch E01's raised cones and O02 islands here too
+      let list: CraterLike[] = this.nearList;
+      try {
+        const E = ctx.features.eruption;
+        if (E?.volcanoes) list = E.volcanoes(fx, fz, 15000);
+      } catch {
+        /* E01 off */
+      }
+      this.craters = list;
     }
     this.biomeT -= dt;
     if (this.biomeT <= 0 || jumped) {
@@ -417,7 +437,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
   /** `craterEnter` once per entry: below the rim inside craterR (re-armed above rim + 40 m or outside 1.15 craterR). */
   private craterEnter(): void {
     const ctx = this.ctx;
-    if (!this.nearList.length) {
+    if (!this.craters.length) {
       this.belowId = '';
       return;
     }
@@ -427,7 +447,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     const ax = _p.x + off.x;
     const az = _p.z + off.z;
     if (this.belowId) {
-      const r = this.registry.get(this.belowId);
+      const r = this.craters.find((c) => c.id === this.belowId) ?? this.registry.get(this.belowId);
       if (!r) {
         this.belowId = '';
         return;
@@ -436,7 +456,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
       if (d2 > (r.craterR * 1.15) ** 2 || _p.y > r.rimY + 40) this.belowId = '';
       return;
     }
-    for (const r of this.nearList) {
+    for (const r of this.craters) {
       const d2 = (ax - r.ax) ** 2 + (az - r.az) ** 2;
       if (d2 >= r.craterR * r.craterR || _p.y >= r.rimY) continue;
       // only a real entry from above / over the rim (not spawning inside a blown caldera floor)
@@ -451,7 +471,7 @@ export class Volcanoes implements FeatureSystem, VolcanoesApi {
     }
   }
 
-  private splashFallback(r: VolcanoRecord): void {
+  private splashFallback(r: CraterLike): void {
     const ctx = this.ctx;
     const off = ctx.origin.offset;
     _q.set(r.ax - off.x, r.lavaY + 4, r.az - off.z);

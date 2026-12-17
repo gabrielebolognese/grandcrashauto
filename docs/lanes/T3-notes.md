@@ -1184,6 +1184,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     fissure; places volcano.rim/air/base/river/fissure; target 'crater' + aim provider (lava lake y).
   - Gotchas: E01 duck-types records (`fromB09`); blowApart must return true or E01 cuts its own caldera. The player's
     crater-lake contact is E02's when it is loaded (`surfaceAt(…, lakes=false)` for the player then).
+  - geothermal.ts (GeothermalPlant: one per registered volcano, `plantSite` = flattest of 9 spots on the lower flank,
+    W06 flatten pad once per session, 3 lathe towers instanced + hall/wells merged + 2 km pipe instanced = 3 draws;
+    every pipe segment is a D01 'pipe' (hp 25): a burst races both ways at 12 seg/s until a valve (every 25th);
+    built < 4 km, dropped > 6 km; D01 callbacks only queue work). rim.ts (RimObservatory: deck + hut merged, D01 →
+    tips over the lip into the lava lake, also when the summit blows; `fallen` set until a world restore).
+    index.ts `ambient`: fissure steam (fx.steam, 3 probes at 2 Hz) + the DIRTY THUNDERSTORM (E03 `stormstrike.ashBolt`
+    between two plume puffs, `AshPlumes.randomPuff`, at night / storm / rumbling, 22 % down onto the flank).
+  - craterEnter watches E01's merged list (`eruption.volcanoes`: B09 + O02 islands + raised cones) when E01 is loaded:
+    E02 stops emitting its own as soon as `ctx.features.volcanoes` exists.
   - Follow-ups: W04 summit-cap giant (far silhouette) not built (the heightfield carries the summit; the slabs are
-    built from `coneGround` at blow time); geothermal plant / steam pipes / fumarole steam puffs / observatory on a rim
-    not built yet; `scripts/scenarios/b09.mjs` not written (user rule); lava rivers have no heat shimmer of their own.
+    built from `coneGround` at blow time); lava rivers have no heat shimmer / ember particles of their own; a car
+    sinking in lava doesn't glow; `scripts/scenarios/b09.mjs` not written (user rule); scatter fumaroles don't puff
+    (the steam comes from fissure probes instead).
