@@ -128,6 +128,10 @@ export const SEA_ICE_UNIFORMS = {
   uCrack: { value: BLANK_CRACK as THREE.Texture },
   uCrackWin: { value: new THREE.Vector4(0, 0, 512, 0) },
   uCrackOrg: { value: new THREE.Vector2() },
+  // far crack mask (B08: 16 m texels, ~4 km around you: a big quake's network seen from the air)
+  uCrackFar: { value: BLANK_CRACK as THREE.Texture },
+  uCrackFarWin: { value: new THREE.Vector4(0, 0, 4096, 0) },
+  uCrackFarOrg: { value: new THREE.Vector2() },
   uLeads: { value: null as THREE.Texture | null },
   uLeadOrg: { value: new THREE.Vector4() },
   uLeadOrg2: { value: new THREE.Vector2() },
@@ -143,6 +147,8 @@ export function updateSeaIceOrigin(ox: number, oz: number): void {
   U.uLeadOrg2.value.set(pmod(ox, N * LEAD.s3), pmod(oz, N * LEAD.s3));
   const size = U.uCrackWin.value.z;
   U.uCrackOrg.value.set(pmod(ox, size), pmod(oz, size));
+  const fsize = U.uCrackFarWin.value.z;
+  U.uCrackFarOrg.value.set(pmod(ox, fsize), pmod(oz, fsize));
 }
 
 /** GLSL: ice amount + open water / crack line at a LOCAL point (fragment shader; fp = pixel footprint in metres). */
@@ -151,6 +157,9 @@ uniform vec4 uIce;
 uniform sampler2D uCrack;
 uniform vec4 uCrackWin;
 uniform vec2 uCrackOrg;
+uniform sampler2D uCrackFar;
+uniform vec4 uCrackFarWin;
+uniform vec2 uCrackFarOrg;
 uniform sampler2D uLeads;
 uniform vec4 uLeadOrg;
 uniform vec2 uLeadOrg2;
@@ -165,15 +174,27 @@ vec3 seaIceAt(vec2 xz, float fp) {
   float aa = max(fp * 0.0045, 1e-4);
   float open = (1.0 - smoothstep(lw - aa, lw + aa, abs(f - 0.5))) * min(1.0, lw / aa + 0.02);
   float crack = 0.0;
+  float inWin = 0.0;
   if (uCrackWin.w > 0.5) {
     vec2 cw = (xz - uCrackWin.xy) / uCrackWin.z;
     vec2 ce = min(cw, 1.0 - cw);
-    float inWin = smoothstep(0.0, 0.05, min(ce.x, ce.y));
+    inWin = smoothstep(0.0, 0.05, min(ce.x, ce.y));
     if (inWin > 0.0) {
       float m = textureLod(uCrack, (xz + uCrackOrg) / uCrackWin.z, 0.0).r;
       float o2 = smoothstep(0.78, 0.93, m);
       open = mix(open, o2, inWin);
       crack = smoothstep(0.12, 0.42, m) * (1.0 - o2) * inWin;
+    }
+  }
+  if (uCrackFarWin.w > 0.5 && inWin < 0.999) {
+    vec2 fw = (xz - uCrackFarWin.xy) / uCrackFarWin.z;
+    vec2 fe = min(fw, 1.0 - fw);
+    float inFar = smoothstep(0.0, 0.05, min(fe.x, fe.y)) * (1.0 - inWin);
+    if (inFar > 0.0) {
+      float m = textureLod(uCrackFar, (xz + uCrackFarOrg) / uCrackFarWin.z, 0.0).r;
+      float o3 = smoothstep(0.78, 0.93, m) * inFar;
+      open = max(open, o3);
+      crack = max(crack, smoothstep(0.08, 0.4, m) * (1.0 - o3) * inFar);
     }
   }
   return vec3(open, crack, smoothstep(0.55, 0.85, polish));

@@ -38,6 +38,8 @@ import { CRACK, CrackMask, OPEN } from './crackMask';
 import { Floes, Ridges, iceSlabGeometry } from './floes';
 import { IceTiles } from './iceSheet';
 import { Bergs } from './bergs';
+import { IceRoads, type IceRoadLine } from './iceRoad';
+import { registry } from '../../game/registry';
 import { Station, nearestStation, stationWarmList, type StationSite } from './station';
 import { hash2 } from '../../terrain/gen/noise';
 import type { Spectacle } from '../../world/env/spectacle/Spectacle';
@@ -92,10 +94,18 @@ export class Arctic implements FeatureSystem {
   near = false;
   private nearT = 0;
   readonly mask: CrackMask;
+  /** coarse 16 m mask (~4 km): the crack network seen from the air */
+  readonly farMask: CrackMask;
   readonly tiles: IceTiles;
   readonly floes: Floes;
   readonly ridges: Ridges;
   readonly bergs: Bergs;
+  readonly roads: IceRoads;
+  private quakeRoad: IceRoadLine | null = null;
+  private stationRoad: IceRoadLine | null = null;
+  private stationRoadKey = '';
+  /** the blast of a staged quake (ABSOLUTE): the trucks settle first */
+  private blastAt: { t: number; ax: number; az: number; R: number } | null = null;
   private slabGeo: THREE.BufferGeometry;
   private tips: Tip[] = [];
   private glow = 0;
@@ -168,16 +178,18 @@ export class Arctic implements FeatureSystem {
   constructor(private ctx: GameContext) {
     const res = ctx.quality.level === 'low' ? CFG.mask.lowRes : CFG.mask.res;
     this.mask = new CrackMask(res);
+    this.farMask = new CrackMask(ctx.quality.level === 'low' ? 128 : 256, true, 16);
     this.tiles = new IceTiles(ctx, this.mask);
     this.slabGeo = iceSlabGeometry();
     this.floes = new Floes(ctx, this.slabGeo);
     this.ridges = new Ridges(ctx, this.slabGeo);
     this.bergs = new Bergs(ctx);
+    this.roads = new IceRoads(ctx);
   }
 
   init(): void {
     const ctx = this.ctx;
-    ctx.engine.scene.add(this.floes.mesh, this.ridges.mesh, ...this.bergs.meshes);
+    ctx.engine.scene.add(this.floes.mesh, this.ridges.mesh, ...this.bergs.meshes, this.roads.flags, this.roads.banks);
     SEA_ICE.live = true;
     SEA_ICE.solidAt = this.solidFn;
     SEA_ICE.groundAt = this.groundFn;
@@ -229,6 +241,24 @@ export class Arctic implements FeatureSystem {
     SEA_ICE_UNIFORMS.uIce.value.z = this.glow * this.glow * 1.6;
     const o = ctx.origin.offset;
     this.mask.sync(o.x, o.z, this.tiles.active || this.visible());
+    // the far mask follows you whenever the ice shows (flying high over a quake's crack network)
+    const FM = this.farMask;
+    if (SEA_ICE_UNIFORMS.uIce.value.x > 0.05) {
+      const h = this.hereAbs();
+      const fcx = (FM.i0 + FM.N / 2) * FM.T;
+      const fcz = (FM.j0 + FM.N / 2) * FM.T;
+      if (!FM.placed || len2(h.x - fcx, h.z - fcz) > 512) FM.place(h.x, h.z);
+      FM.step(0.5);
+    }
+    FM.sync(o.x, o.z, SEA_ICE_UNIFORMS.uIce.value.x > 0.05);
+    if (this.blastAt) {
+      this.blastAt.t -= dt;
+      if (this.blastAt.t <= 0) {
+        const b = this.blastAt;
+        this.blastAt = null;
+        this.blast(b.ax, b.az, b.R);
+      }
+    }
     if (this.pending) {
       this.pending.t -= dt;
       if (this.pending.t <= 0) {
@@ -261,6 +291,18 @@ export class Arctic implements FeatureSystem {
       if (!this.station && this.near) {
         const site = nearestStation(h.x, h.z, 1);
         if (site && len2(site.ax - h.x, site.az - h.z) < 3000) this.buildStation(site);
+      }
+      // the station's ice road (along the coast, offshore): shown within 6 km
+      const ss = this.near ? nearestStation(h.x, h.z, 1) : null;
+      const want = ss && ss.runway > 0 && len2(ss.ax - h.x, ss.az - h.z) < 6000 ? ss.key : '';
+      if (want !== this.stationRoadKey) {
+        this.stationRoadKey = want;
+        this.stationRoad = ss && want ? IceRoads.forStation(ss.key, ss.ax, ss.az, ss.sx, ss.sz, ss.shore) : null;
+        this.syncRoads();
+      }
+      if (this.quakeRoad && len2((this.quakeRoad.ax0 + this.quakeRoad.ax1) / 2 - h.x, (this.quakeRoad.az0 + this.quakeRoad.az1) / 2 - h.z) > 8000) {
+        this.quakeRoad = null;
+        this.syncRoads();
       }
     }
     const S = this.station;
@@ -406,6 +448,7 @@ export class Arctic implements FeatureSystem {
     const holeR = hole && R >= C.minR ? R * C.holeK : 0;
     if (holeR > 0) {
       this.mask.addHole(ax, az, holeR);
+      this.farMask.addHole(ax, az, holeR);
       T.invalidate(az - holeR * 1.3 - 8, az + holeR * 1.3 + 8, true);
     }
     // the cracks race out
@@ -486,9 +529,12 @@ export class Arctic implements FeatureSystem {
         if (tp.depth === 0 && tp.open > 0 && tp.dist < openZone) {
           const w = Math.max(1.6, C.openWidth * Math.min(3, Math.max(0.5, tp.R / 20)) * tp.open * (1 - tp.dist / openZone));
           M.addSegment(tp.x, tp.z, x1, z1, w, OPEN);
+          this.farMask.addSegment(tp.x, tp.z, x1, z1, w, CrackMask.farValue(w, OPEN));
           if (Math.abs(tp.z - T.cz) < T.radius + 12) T.invalidate(Math.min(tp.z, z1) - w, Math.max(tp.z, z1) + w, false);
         } else {
-          M.addSegment(tp.x, tp.z, x1, z1, tp.depth === 0 ? 1.6 : 1.1, CRACK);
+          const cw = tp.depth === 0 ? 1.6 : 1.1;
+          M.addSegment(tp.x, tp.z, x1, z1, cw, CRACK);
+          this.farMask.addSegment(tp.x, tp.z, x1, z1, tp.depth === 0 ? 2.6 : 1.4, CrackMask.farValue(tp.depth === 0 ? 2.6 : 1.4, CRACK));
         }
         tp.x = x1;
         tp.z = z1;
@@ -519,19 +565,62 @@ export class Arctic implements FeatureSystem {
   }
 
   /** A quake `ahead` m in front of the focus (on the ice). */
-  quakeAhead(R: number, ahead: number): string {
+  quakeAhead(R: number, ahead: number, trucks = true): string {
     const ctx = this.ctx;
     const f = this.focus();
     const yaw = ctx.control?.active ? ctx.control.handoff().yaw : 0;
     const o = ctx.origin.offset;
     const x = f.x + Math.sin(yaw) * ahead;
     const z = f.z + Math.cos(yaw) * ahead;
-    this.quake(x + o.x, z + o.z, R, true);
-    // the blast itself hits everything around (D01: pushes, breaks, the legacy explosion → fx / audio / camera)
-    _p.set(x, this.tiles.top + 0.5, z);
+    const ax = x + o.x;
+    const az = z + o.z;
+    // an ice road crossing in front of you, through the blast (orange flags, snowbanks)
+    const ux = Math.cos(yaw);
+    const uz = -Math.sin(yaw);
+    this.quakeRoad = { key: `quake${this.quakes}_${Math.round(ax)}_${Math.round(az)}`, ax0: ax - ux * 380, az0: az - uz * 380, ax1: ax + ux * 380, az1: az + uz * 380 };
+    this.syncRoads();
+    if (trucks && this.spawnTrucks(ax, az, ux, uz, R)) {
+      this.blastAt = { t: 1.3, ax, az, R };
+      return `two trucks parked on the ice road ${Math.round(ahead)} m ahead · ice quake (R ${Math.round(R)} m) in 1.3 s: hole ${Math.round(R * CFG.quake.holeK)} m, cracks racing out to ~${km(R * 5.5)}`;
+    }
+    this.blast(ax, az, R);
+    return `ice quake (R ${Math.round(R)} m) ${Math.round(ahead)} m ahead: hole ${Math.round(R * CFG.quake.holeK)} m, cracks racing out to ~${km(R * 5.5)}`;
+  }
+
+  /** The quake + the blast itself (D01: pushes, breaks, the legacy explosion → fx / audio / camera). */
+  private blast(ax: number, az: number, R: number): void {
+    const ctx = this.ctx;
+    const o = ctx.origin.offset;
+    this.quake(ax, az, R, true);
+    _p.set(ax - o.x, this.tiles.top + 0.5, az - o.z);
     if (ctx.damage) ctx.damage.apply({ position: _p, radius: R, impulse: R * 260, kind: 'explosion', source: 'arctic.icequake', legacyEvent: true });
     else ctx.fx.explosion(_p, Math.max(1, R / 8));
-    return `ice quake (R ${Math.round(R)} m) ${Math.round(ahead)} m ahead: hole ${Math.round(R * CFG.quake.holeK)} m, cracks racing out to ~${km(R * 5.5)}`;
+  }
+
+  /** Two box trucks parked on the ice road at the rim of the coming hole (they go into the black water). */
+  private spawnTrucks(ax: number, az: number, ux: number, uz: number, R: number): boolean {
+    const all = registry.spawnables();
+    const def = all.find((d) => d.id === 'fleet.boxtruck') ?? all.find((d) => d.id === 'fleet.van') ?? all.find((d) => d.id.startsWith('fleet.'));
+    if (!def) return false;
+    const o = this.ctx.origin.offset;
+    const r = Math.max(6, R * CFG.quake.holeK * 0.72);
+    let n = 0;
+    for (const side of [-1, 1]) {
+      const pos = new THREE.Vector3(ax + ux * r * side - o.x, this.tiles.top + 0.6, az + uz * r * side - o.z);
+      try {
+        if (def.spawn({ position: pos, yaw: Math.atan2(ux * side, uz * side), how: 'command' }, this.ctx)) n++;
+      } catch {
+        /* spawn refused */
+      }
+    }
+    return n > 0;
+  }
+
+  private syncRoads(): void {
+    const L: IceRoadLine[] = [];
+    if (this.stationRoad) L.push(this.stationRoad);
+    if (this.quakeRoad) L.push(this.quakeRoad);
+    this.roads.set(L);
   }
 
   // ─────────────────────────────── thin ice (loads) ───────────────────────────────
@@ -601,6 +690,7 @@ export class Arctic implements FeatureSystem {
     const az = z + o.z;
     const r = Math.min(40, Math.max(10, 6 + mass / 6000));
     this.mask.addHole(ax, az, r);
+    this.farMask.addHole(ax, az, r);
     T.invalidate(az - r * 1.3 - 8, az + r * 1.3 + 8, true);
     const arms = 7;
     for (let i = 0; i < arms; i++) {
@@ -724,6 +814,7 @@ export class Arctic implements FeatureSystem {
     this.floes.clear();
     this.ridges.clear();
     this.mask.clear();
+    this.farMask.clear();
     this.tiles.invalidate(-1e12, 1e12, false);
     this.glow = 0;
   }
@@ -740,6 +831,7 @@ export class Arctic implements FeatureSystem {
       quakes: this.quakes,
       throughs: this.throughs,
       bergs: this.bergs.count,
+      iceRoads: this.roads.count,
       bergsShattered: this.bergs.shattered,
       station: this.station ? this.station.stats() : null,
       auroraStorm: this.stormActive,
@@ -760,10 +852,12 @@ export class Arctic implements FeatureSystem {
       if (S && S.aurora === 'storm') S.aurora = 'auto';
     }
     this.bergs.dispose();
+    this.roads.dispose();
     this.tiles.dispose();
     this.floes.dispose();
     this.ridges.dispose();
     this.mask.dispose();
+    this.farMask.dispose();
     this.slabGeo.dispose();
   }
 

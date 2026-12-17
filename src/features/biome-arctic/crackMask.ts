@@ -39,9 +39,13 @@ export class CrackMask {
   /** Bumped on every write: the tiles compare it (stamps since the last row build). */
   version = 0;
 
-  constructor(res: number) {
+  /**
+   * @param far the coarse FAR mask (16 m texels, ~4 km): no leads (the shader draws them), holes + crack lines only,
+   *  thin cracks written fainter (a 16 m texel would make them fat), into the far uniforms
+   */
+  constructor(res: number, readonly far = false, texel = CFG.mask.texel) {
     this.N = res;
-    this.T = CFG.mask.texel;
+    this.T = texel;
     this.data = new Uint8Array(res * res);
     this.texture = new THREE.DataTexture(this.data, res, res, THREE.RedFormat, THREE.UnsignedByteType);
     this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping;
@@ -49,7 +53,7 @@ export class CrackMask {
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.generateMipmaps = false;
     this.texture.colorSpace = THREE.NoColorSpace;
-    this.texture.name = 'arctic.crackMask';
+    this.texture.name = far ? 'arctic.crackMaskFar' : 'arctic.crackMask';
     this.segs = new Float64Array(CFG.mask.maxSegs * 6);
   }
 
@@ -117,7 +121,7 @@ export class CrackMask {
       const rr = r * (1 + 0.1 * Math.sin(a * 5 + s) + 0.06 * Math.sin(a * 11 - s * 2.3));
       if (d2 < rr * rr) return OPEN;
     }
-    return leadAt(ax, az) > 0 ? OPEN : 0;
+    return !this.far && leadAt(ax, az) > 0 ? OPEN : 0;
   }
 
   /** Fill pending strips for up to `budgetMs`. */
@@ -225,6 +229,12 @@ export class CrackMask {
     this.version++;
   }
 
+  /** The value a segment of this width writes into the far mask (thin cracks fainter, wide open ones open). */
+  static farValue(width: number, value: number): number {
+    if (value >= OPEN) return width >= 10 ? OPEN : Math.round(70 + 80 * Math.min(1, width / 10));
+    return Math.round(Math.min(value, 50 + 90 * Math.min(1, width / 3)));
+  }
+
   /** An open hole (ABSOLUTE centre, radius m, ragged edge). */
   addHole(x: number, z: number, r: number): void {
     if (r <= 0) return;
@@ -283,6 +293,11 @@ export class CrackMask {
       this.texture.needsUpdate = true;
     }
     const U = SEA_ICE_UNIFORMS;
+    if (this.far) {
+      U.uCrackFar.value = this.texture;
+      U.uCrackFarWin.value.set(this.i0 * this.T - ox, this.j0 * this.T - oz, this.N * this.T, on && this.valid && this.segN + this.holes.length > 0 ? 1 : 0);
+      return;
+    }
     U.uCrack.value = this.texture;
     U.uCrackWin.value.set(this.i0 * this.T - ox, this.j0 * this.T - oz, this.N * this.T, on && this.valid ? 1 : 0);
   }
@@ -292,6 +307,10 @@ export class CrackMask {
     if (U.uCrack.value === this.texture) {
       U.uCrackWin.value.w = 0;
       U.uCrack.value = BLANK_CRACK;
+    }
+    if (U.uCrackFar.value === this.texture) {
+      U.uCrackFarWin.value.w = 0;
+      U.uCrackFar.value = BLANK_CRACK;
     }
     this.texture.dispose();
   }
