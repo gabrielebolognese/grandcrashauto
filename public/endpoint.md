@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 759 · 2026-12-17
+Endpoint version: 760 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9664,6 +9664,54 @@ release it. Phone: ▶ RELEASE in the right column for 20 s after a spawn.
 Variant "in its path": `boulder ahead 600 radius 60; wait 1; boulder release; watch boulder; wait 30` (it rolls at
 you when the ground slopes your way; `watch boulder` works while the peak search still runs).
 
+### Y04 · UFO mothership
+
+A **420 m disc** slides out of the clouds: it descends from 3 km to **300 m above the ground in 10 s** (a faint cyan
+curtain of light under the rim, a low brass chord that buzzes, the camera rattles), then hovers on a slow loop over the
+spot, turning, rings of amber lamps crawling round the rim. Its **shadow** covers six blocks, the sky turns overcast,
+streetlights within 600 m sag and stutter.
+
+- **Tractor beam** (cyan cone from the lower dome, ground radius 25 m): it sweeps between targets (a traffic car, a
+  herd, you, a street) every 4 s, and holds a column while something rises. Cars, cows, people, props and your car
+  float up (8 → 24 m/s, spinning, pulled to the axis). At the hull traffic cars and people **vanish** in a flash
+  (counted for the finale), cows are kept inside, your car and props are **spat out** sideways (a 280 m drop). Escape:
+  turbo while you are still low, or leave the cone. Max 10 lifted bodies (phones / low 5).
+- **Laser** every 6–10 s from the rim emitter facing the target: 1.5 s pink charge glow, 2.5 s white-hot burn sweeping
+  40 m across a tall building (D01 `beam` damage 400/s, 3 medium F01 blasts, scorch): towers get carved and collapse
+  (D02). Your jet within 400 m is shot instead (one shot per 12 s, 900 D01 damage).
+- **Weak points**: 8 glowing rim pods × 800 HP (pulse when hit, burst with burning debris and keep smoking). Half of
+  them gone → **6 attack saucers** (Ø 12 m) leave the rim, chase you and ram (medium blast); shoot them (120 HP).
+  All 8 gone → the **bay doors swing open** (6 s) on the **core** (3000 HP, hero hits × 2).
+- **Defeat**: the core blows (huge blast, slow-mo), the disc lurches, tilts 20° and falls for 18 s trailing fire and
+  smoke; at a third of its height it **splits in two** (glowing torn faces), the **abductees come back** (traffic cars
+  rain over the crash site through Y02, people tumble out of the seam, cows drop out of the hull), and the halves hit
+  the city: two huge blasts, a 250 m D01 damage radius, a huge shockwave, a 1.3 km smoke column, fires. The wreck halves
+  stay (solid) until `ufo off` / Clean up world.
+- One at a time (a new one replaces the old). Boss bar at the top (pods → core). Chaos director: an Apocalypse event
+  (`chaos event ufo`).
+
+| Command | Effect |
+|---|---|
+| `ufo` · `ufo over city` · `ufo over me` · `ufo at <place>` · `ufo X Z` | spawn over the nearest city (start city or any city place) / you / a place / ABSOLUTE x z |
+| `ufo beam nearest car` · `ufo beam me` · `ufo beam at <place>` · `ufo beam auto` · `ufo beam off` | aim the tractor beam (`me` follows you for 26 s) |
+| `ufo laser nearest tower` · `ufo laser me` · `ufo laser <place>` | fire the laser now (charge 1.5 s, burn 2.5 s) |
+| `ufo pods` | the 8 pods burst one by one (0.45 s apart): the bay opens |
+| `ufo down` | everything at once: pods pop, the bay opens, the core blows, the 18 s fall + split + impact |
+| `ufo drones` | launch the 6 attack saucers now |
+| `ufo status` · `ufo off` | one-line state · dismiss (also Tab → Chaos → UFO mothership → Dismiss) |
+| `target ufo` · `fly viper target ufo` | homing aims at the dome (the core when open) |
+
+`gca.json().features.ufo = { state: 'arrive'|'hover'|'open'|'dying'|'wreck'|'off', x, z (ABSOLUTE), alt, pods,
+coreHp, lifted, abducted, abductedKinds {cars, cows, people}, beam, laser, drones }`. Events: `ufo {state, position}`,
+`ufo.pod {left}`, `abducted {kind}`, `bigMoment` (arrive, pod, open, core, split, crash).
+
+Spawn: Tab → Spawn → **Wild** → "UFO mothership (over this point)" (crosshair / map point / in front) or "UFO
+mothership over the nearest city".
+
+**Filmable scene** (~50 s): `day; teleport downtown; ufo over city; wait 14; ufo beam nearest car; wait 6; ufo laser
+nearest tower; wait 5; ufo down; wait 20` — the arrival from the clouds, a car floating up the beam, a tower carved by
+the laser, then the core blast, the fall, the split and the double impact with cars raining back.
+
 ### Y06 · Wrecking-ball cranes (cranes)
 
 Crawler cranes swinging a 6 t wrecking ball, and tower cranes that hoist cars 60 m up and drop them. Become them from
@@ -10049,6 +10097,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v760 · 2026-12-17:** A 420 m mothership descends over the city: tractor beam abducts cars, cows and people, a laser carves towers; burst its 8 pods, kill the core and it splits and falls. Tab → Spawn → Wild → UFO mothership, or `ufo over city` then `ufo beam nearest car`, `ufo laser nearest tower`, `ufo down`.
 
 - **v759 · 2026-12-17:** Health check: the giant-boulder chase camera no longer jumps when the world recentres during a long roll (boulder command).
 
