@@ -31,6 +31,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Smoke (the one run): boot clean, `pinball go` put the car on the table (FLIP / NUDGE buttons up, car at y 77),
     but the shot after `pinball tilt` showed only sky (director cut far away?): the tilt now uses our own wide side
     camera (`tiltCamT`, director suspended) instead of `director.cut`. The table itself was NOT seen on screen yet.
+  - **T6-N06-b polish** (no live look yet, all by maths): `Far.ts` FarLod = merged low mesh (sec 'vc' material, aSec =
+    SEC_STATIC so no new program) + neon outline + board GLOW CARD (additive vertex-colour quad + halo, fog-free,
+    `setGlow` = pulse × night). Table build step 0 = the far LOD (shown until built, and > 2 km ± 150 standing);
+    `Table.near` group = legs + board (deck + near hidden when far; Table.update returns early when far, the board
+    sleeps). System `farMain` = the surveyed table's FarLod while slot 0 is not spawned, ≤ 12 km.
+    Ball fields (`newBall()`): glide (after any `kick`: per-step plane-speed losses < 0.45 m/s = tyre scrub, given
+    back; brake ends it), swat shot assist (`aimShot`: ramp mouths, loop, bank, spinner, unlit lanes within 18°),
+    RAIL rides (`stepRail`: ramps = Catmull-Rom of pts, 64 spaced points; loop = loopPt; velocity = tangent × v
+    (gravity along it, floors 17 / 24 m/s) + pull to the ride line, angvel from the quaternion error → nose along the
+    track; leaves at the end, or when |dv − cmd| > 18 = a crash). Old loop stick code removed (config `loop.stick`
+    unused). Rollover lanes: `LANES` (3 lanes z 1500–1580, 4 guide walls in walls()), lamps InstancedMesh (3 lane + 2
+    ramp jackpot arrows, the flashes' additive material), Q / E rotate the lit lanes, all lit → 'lanes' hit → bonusX
+    (+ mult) until endGame. CHUTE moved to z 1420 (clear of the guides). C: system watches `cameraRig.mode` (car
+    cycle = 3 views = ours chase/table/flipper). Collapse: section colliders carry `G_PINSEC` (1 << 13); after the
+    build a sliced task (`pinball.g<slot>`) samples an ABSOLUTE ground grid (≤ 96², 32 m) → heightfield (filter
+    PINSEC only, cars never touch it) created at the TILT: sections far from the player no longer fall through the
+    world. Damping 0.08 / 0.6, +2 solver iters, angvel cap 0.9 rad/s. Command `pinball shot left|right|loop|lanes`.
 - **T6-N01 scrapyard** `src/features/scrapyard/` (feature `scrapyard`, slot postVehicle order 7, `ctx.scrapyards` =
   IScrapyards {addSite/removeSite/sites/nearest/topple/crush/shred/command}, events `scrapyard.topple|crush|shred`,
   config `CONFIG.features.scrapyard`, command `yard …` (aliases scrapyard/s), agent state `scrapyard`, Codex T6-N01,

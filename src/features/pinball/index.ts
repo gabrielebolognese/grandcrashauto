@@ -105,12 +105,12 @@ registerGodItem({
 registerCodex({
   id: 'T6-N06', title: 'Pinball Valley', pitch: 'A 1.6 km pinball table on a hillside. Your car is the ball.', category: 'Destruction', feature: 'pinball',
   controls: {
-    pc: 'on the table: Q / E flippers (no barrel roll there) · hold Space in the plunger lane = plunger (release = launch) · T nudge (5 in 8 s = TILT) · R = back to the plunger lane',
-    pad: 'D-pad ← / → flippers · hold A (or B) in the plunger lane = plunger · L3 (left stick click) nudge',
+    pc: 'on the table: Q / E flippers (they also slide the lit top lanes) · hold Space in the plunger lane = plunger (release = launch) · T nudge (5 in 8 s = TILT) · C = chase / table / flipper cam · R = back to the plunger lane',
+    pad: 'D-pad ← / → flippers · hold A (or B) in the plunger lane = plunger · L3 (left stick click) nudge · camera button cycles the table cams',
     phone: 'FLIP L 🟦 / FLIP R 🟥 · hold LAUNCH 🚀 in the plunger lane · NUDGE 💥 · 🎱 chip = table camera',
   },
   actions: ['pinball.nudge'],
-  tryIt: 'pinball go; pinball launch 1',
+  tryIt: 'pinball go; pinball shot loop',
 });
 
 registerAgentCommand('pinball', (args) => (sys ? sys.command(args) : 'error: pinball not created'), PINBALL_DOC, { feature: 'pinball' });

@@ -10,9 +10,10 @@ import type { GlassPaneGroup, PaneDef } from '../glass/types';
 import type { FleetVehicleHandle } from '../fleet/types';
 import { Board } from './Board';
 import { PINBALL } from './config';
+import { FarLod } from './Far';
 import { basis, Geo, type Range } from './geo';
 import {
-  ARC_Z, BACKBOX, bumpers, CANOPY, CHUTE, flippers, HALF_W, inDrain, inLane, inTable, LANE_U0, LANE_U1, LEG_U, LEG_Z, loop, NSEC, PIT, PLUNGER,
+  ARC_Z, BACKBOX, bumpers, CANOPY, CHUTE, flippers, HALF_W, inDrain, inLane, inTable, LANE_U0, LANE_U1, LANES, LEG_U, LEG_Z, loop, NSEC, PIT, PLUNGER,
   ramps, SEC_EDGES, secMid, secOf, slings, spinner, targets, walls, X, Z0, Z_TOP,
   type BumperDef, type FlipperDef, type LoopDef, type RampDef, type SlingDef, type SpinnerDef, type TargetDef,
 } from './layout';
@@ -41,9 +42,29 @@ export interface Ball {
   drainT: number;
   swat: number;
   laneT: number;
+  /** N06-b: deck velocity we left last step (glide), glide time left (s). */
+  readonly pv: THREE.Vector3;
+  glide: number;
+  /** N06-b rail ride: -1 none, 0/1 ramps, 2 loop; arc length, speed, nose sign, last commanded deck velocity. */
+  rail: number;
+  railS: number;
+  railV: number;
+  railSign: number;
+  railCd: number;
+  readonly cmd: THREE.Vector3;
 }
 
-export type HitKind = 'bumper' | 'sling' | 'target' | 'bank' | 'spinner' | 'ramp' | 'loop' | 'flip' | 'drain' | 'plunger';
+export function newBall(body: RAPIER.RigidBody, player: boolean, fleet: FleetVehicleHandle | null, mass: number): Ball {
+  return {
+    body, player, fleet, mass, d: new THREE.Vector3(), dv: new THREE.Vector3(), on: null, drainT: 0, swat: 0, laneT: 0,
+    pv: new THREE.Vector3(), glide: 0, rail: -1, railS: 0, railV: 0, railSign: 1, railCd: 0, cmd: new THREE.Vector3(),
+  };
+}
+
+/** N06-b: collision bit of the section colliders, only the collapse ground guard filters it (cars never touch it). */
+const G_PINSEC = 1 << 13;
+
+export type HitKind = 'bumper' | 'sling' | 'target' | 'bank' | 'spinner' | 'ramp' | 'loop' | 'flip' | 'drain' | 'plunger' | 'lane' | 'lanes';
 
 export interface TableHost {
   hit(t: Table, kind: HitKind, ball: Ball | null, i: number, pos: THREE.Vector3): void;
@@ -138,6 +159,25 @@ export class Table {
   jackpotLit = false;
   private landedFirst = false;
   private seed: number;
+  /** N06-b: near-only objects in root space (legs, board) + the far LOD (> 2 km). */
+  private readonly near = new THREE.Group();
+  private far: FarLod | null = null;
+  farOn = true;
+  /** Gravity in deck space (m/s²), from syncFrame. */
+  private readonly gDeck = new THREE.Vector3();
+  /** Rail paths: dense ramp polylines (deck) + cumulative lengths; the loop length. */
+  private rampPath: THREE.Vector3[][] = [];
+  private rampCum: Float32Array[] = [];
+  private loopLen = 0;
+  /** Rollover lanes: lit flags, per-lane cooldown, blink after a full set (s), lamp mesh. */
+  readonly lanesLit = [false, false, false];
+  private laneCd = new Float32Array(3);
+  private laneBlink = 0;
+  private lamps: THREE.InstancedMesh | null = null;
+  private lampT = 0;
+  /** Collapse ground guard: ABSOLUTE grid sampled after the build (sliced), the collider at the collapse. */
+  private guard: { cx: number; cz: number; n: number; cell: number; h: Float32Array; next: number } | null = null;
+  private guardCol: RAPIER.Collider | null = null;
 
   constructor(readonly ctx: GameContext, readonly f: TableFrame, readonly slot: number, private host: TableHost) {
     this.tilt = (PINBALL.tiltDeg * Math.PI) / 180;
@@ -145,6 +185,8 @@ export class Table {
     this.root.userData.owner = 'pinball';
     this.deck.name = 'pinball.deck';
     this.root.add(this.deck);
+    this.near.name = 'pinball.near';
+    this.root.add(this.near);
     this.deck.rotation.x = -this.tilt;
     const off = ctx.origin.offset;
     this.root.position.set(f.ax - off.x, f.ay, f.az - off.z);
@@ -158,6 +200,18 @@ export class Table {
     for (let i = 0; i < 5; i++) this.targetUp.push(true);
     this.seed = (Math.abs(Math.round(f.ax * 7 + f.az * 13)) % 100000) + 1;
     this.syncFrame();
+    // rail paths (pure deck data)
+    for (const r of this.rampDefs) {
+      const curve = new THREE.CatmullRomCurve3(r.pts.map((q) => new THREE.Vector3(q.x, q.y, q.z)), false, 'centripetal');
+      const pts = curve.getSpacedPoints(64);
+      const cum = new Float32Array(pts.length);
+      for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + pts[i].distanceTo(pts[i - 1]);
+      this.rampPath.push(pts);
+      this.rampCum.push(cum);
+    }
+    this.loopLen = Math.sqrt((Math.PI * 2 * this.loopDef.r) ** 2 + this.loopDef.shift ** 2);
+    this.deck.visible = false;
+    this.near.visible = false;
   }
 
   private rnd(): number {
@@ -173,6 +227,7 @@ export class Table {
     this.qInv.copy(this.q).invert();
     this.M.compose(this.root.position, this.q, _s.set(1, 1, 1));
     this.Minv.copy(this.M).invert();
+    this.gDeck.set(0, -Math.abs(CONFIG.physics.gravity), 0).applyQuaternion(this.qInv);
   }
 
   toWorld(x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
@@ -200,17 +255,50 @@ export class Table {
   // ─────────────────────────────── build (sliced by the caller) ───────────────────────────────
   /** Step i of the build; returns true when done. */
   buildStep(i: number): boolean {
-    if (i === 0) this.buildStatics();
-    else if (i === 1) this.buildMovers();
-    else if (i === 2) this.buildLegs();
-    else if (i === 3) this.buildBodies();
-    else if (i === 4) this.buildFlippers();
+    if (i === 0) this.buildFar();
+    else if (i === 1) this.buildStatics();
+    else if (i === 2) this.buildMovers();
+    else if (i === 3) this.buildLegs();
+    else if (i === 4) this.buildBodies();
+    else if (i === 5) this.buildFlippers();
     else {
       this.buildExtras();
       this.built = true;
+      this.startGuardSampling();
       return true;
     }
     return false;
+  }
+
+  /** N06-b · the far LOD first: the table stands in the landscape at once while the rest builds in slices. */
+  private buildFar(): void {
+    if (this.far) return;
+    this.far = new FarLod(this.ctx, this.f);
+    // same frame as the root (which may have been shifted since the constructor)
+    this.far.root.position.copy(this.root.position);
+    this.ctx.engine.scene.add(this.far.root);
+    this.updateLod(true);
+  }
+
+  /** Near / far switch (hysteresis); a falling table is always near. */
+  private updateLod(force = false): void {
+    const far = this.far;
+    let on: boolean;
+    if (!this.built) on = true;
+    else if (!this.standing) on = false;
+    else {
+      this.toWorld(0, 0, 780, _p);
+      const d2 = this.ctx.engine.camera.position.distanceToSquared(_p);
+      const L = PINBALL.lod;
+      const lim = this.farOn ? L.far - L.hyst : L.far + L.hyst;
+      on = d2 > lim * lim;
+    }
+    if (!far) on = false;
+    if (on === this.farOn && !force) return;
+    this.farOn = on;
+    this.deck.visible = !on;
+    this.near.visible = !on;
+    if (far) far.visible = on;
   }
 
   private buildStatics(): void {
@@ -570,6 +658,22 @@ export class Table {
     for (let i = 0; i < 5; i++) fm.setColorAt(i, _c.setRGB(0, 0, 0));
     this.flashes = fm;
     this.deck.add(fm);
+    // N06-b lamps: 3 rollover-lane inserts + 2 ramp jackpot arrows (same additive material as the flashes)
+    const lg = new THREE.CircleGeometry(1, 20);
+    lg.rotateX(-Math.PI / 2);
+    const lm = new THREE.InstancedMesh(lg, fm.material as THREE.Material, 5);
+    lm.name = 'pinball.lamps';
+    lm.userData.owner = 'pinball';
+    lm.frustumCulled = false;
+    for (let i = 0; i < 5; i++) {
+      const x = i < 3 ? X(LANES.u[i]) : this.rampDefs[i - 3].pts[0].x;
+      const z = i < 3 ? LANES.lampZ : this.rampDefs[i - 3].pts[0].z - 40;
+      _m.compose(_p.set(x, 0.25, z), _q.identity(), _s.setScalar(i < 3 ? 9 : 7));
+      lm.setMatrixAt(i, _m);
+      lm.setColorAt(i, _c.setRGB(0.1, 0.08, 0.04));
+    }
+    this.lamps = lm;
+    this.deck.add(lm);
     // flippers: tapered hull, instanced ×3
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i < 12; i++) {
@@ -595,7 +699,7 @@ export class Table {
     board.mesh.rotation.y = Math.PI;
     board.layout(this.ctx.quality.level === 'low');
     this.board = board;
-    this.root.add(board.mesh);
+    this.near.add(board.mesh);
     this.updateMovers(0);
   }
 
@@ -629,7 +733,7 @@ export class Table {
     im.frustumCulled = false;
     im.castShadow = true;
     this.legMesh = im;
-    this.root.add(im);
+    this.near.add(im);
     this.updateLegs();
   }
 
@@ -672,7 +776,7 @@ export class Table {
     const vol = HALF_W * 2 * 6 * ((Z_TOP + 110) / NSEC);
     const dens = P.collapse.sectionMass / vol;
     const col = (k: number, desc: RAPIER.ColliderDesc, kind: 'road' | 'staticProp', mat: 'metal' | 'plastic', el = -1, density = 0): RAPIER.Collider => {
-      desc.setDensity(density).setCollisionGroups(groups(G.WORLD));
+      desc.setDensity(density).setCollisionGroups(groups(G.WORLD | G_PINSEC));
       const c = world.createCollider(desc, this.sections[k].body!);
       ctx.physics.tag(c, { kind, material: mat, data: { pinball: this.slot } });
       if (el >= 0) {
@@ -964,10 +1068,39 @@ export class Table {
     b.dv.copy(dv);
   }
 
+  /** setVel + the ball rolls freely for a while (glide). */
+  private kick(b: Ball, dv: THREE.Vector3): void {
+    this.setVel(b, dv);
+    b.glide = PINBALL.glide.s;
+  }
+
   private stepBall(b: Ball, dt: number): void {
     const d = b.d, v = b.dv;
     const P = PINBALL;
-    // flippers: arcade swat on the rising stroke
+    if (b.railCd > 0) b.railCd -= dt;
+    // ── rail ride (ramps / loop): the track owns the ball
+    if (b.rail >= 0) {
+      if (this.stepRail(b, dt)) {
+        b.pv.copy(b.dv);
+        return;
+      }
+    }
+    // ── glide: give back the tyres' sideways scrub so the car rolls like a ball after a kick
+    if (b.glide > 0) {
+      b.glide -= dt;
+      if (b.player && this.ctx.input.state.brake > 0.3) b.glide = 0;
+      else if (d.y < 4 && d.y > -2) {
+        const ex = b.pv.x + this.gDeck.x * dt, ez = b.pv.z + this.gDeck.z * dt;
+        const es = Math.sqrt(ex * ex + ez * ez), cs = Math.sqrt(v.x * v.x + v.z * v.z);
+        const loss = es - cs;
+        if (cs > 4 && loss > 0 && loss < P.glide.maxLoss) {
+          const k = (es * (1 - P.glide.drag * dt)) / cs;
+          _n.set(v.x * k, v.y, v.z * k);
+          this.setVel(b, _n);
+        }
+      }
+    }
+    // flippers: arcade swat on the rising stroke (+ the shot assist)
     for (let i = 0; i < this.flips.length; i++) {
       const F = this.flips[i];
       if (F.dead || F.detached || F.a <= F.prevA || b.swat & (1 << i)) continue;
@@ -979,12 +1112,18 @@ export class Table {
       const sgn = F.def.up > F.def.rest ? 1 : -1;
       const nx = -Math.sin(th) * sgn, nz = -Math.cos(th) * sgn;
       const off = rx * nx + rz * nz;
-      if (off < -4 || off > 11) continue;
+      if (off < -4 || off > 12) continue;
       const w = Math.abs(F.def.up - F.def.rest) / Math.max(0.03, P.flipper.upS);
       const sp = Math.min(P.flipper.maxSwat, Math.max(P.flipper.minSwat, Math.max(8, along) * w * 0.55));
       const keep = v.x * dx + v.z * dz;
-      _n.set(nx * sp + dx * keep * 0.3, P.flipper.hop, nz * sp + dz * keep * 0.3);
-      this.setVel(b, _n);
+      let ox = nx * sp + dx * keep * 0.3, oz = nz * sp + dz * keep * 0.3;
+      if (this.aimShot(d.x, d.z, ox, oz)) {
+        const m = Math.sqrt(ox * ox + oz * oz);
+        ox = _aim.x * m;
+        oz = _aim.y * m;
+      }
+      _n.set(ox, P.flipper.hop, oz);
+      this.kick(b, _n);
       b.swat |= 1 << i;
       this.host.hit(this, 'flip', b, i, this.toWorld(d.x, d.y, d.z, _p2));
     }
@@ -999,7 +1138,7 @@ export class Table {
       const nx = dx / dd, nz = dz / dd;
       const vn = v.x * nx + v.z * nz;
       _n.set(v.x - nx * vn + nx * P.bumper.kick, Math.max(v.y, 0) + P.bumper.up, v.z - nz * vn + nz * P.bumper.kick);
-      this.setVel(b, _n);
+      this.kick(b, _n);
       this.bumpCd[i] = P.bumper.cooldown;
       this.flash[i] = 1;
       this.host.hit(this, 'bumper', b, i, this.toWorld(B.x, 10, B.z, _p2));
@@ -1016,7 +1155,7 @@ export class Table {
       const vn = v.x * S.nx + v.z * S.nz;
       if (vn > 4) continue;
       _n.set(v.x - S.nx * vn + S.nx * P.sling.kick, 2, v.z - S.nz * vn + S.nz * P.sling.kick);
-      this.setVel(b, _n);
+      this.kick(b, _n);
       this.slingCd[i] = 0.35;
       this.host.hit(this, 'sling', b, i, this.toWorld(d.x, 4, d.z, _p2));
     }
@@ -1031,6 +1170,14 @@ export class Table {
       const S = this.spinDef;
       if (Math.abs(d.z - S.z) < 3.5 && Math.abs(d.x - S.x) < S.w / 2 && d.y < 12) this.spinW = Math.max(this.spinW, Math.abs(v.z) * 0.35);
     }
+    // rollover lanes at the top
+    if (d.z > LANES.sense0 && d.z < LANES.sense1 && d.y < 8) {
+      for (let i = 0; i < 3; i++) {
+        if (this.laneCd[i] > 0 || Math.abs(d.x - X(LANES.u[i])) > 24) continue;
+        this.laneCd[i] = 1.2;
+        this.rollLane(i, b);
+      }
+    }
     // ramp shots: the top of the turn
     for (let i = 0; i < 2; i++) {
       if (this.dead[PART.ramp + i] || this.rampCd[i] > 0) continue;
@@ -1041,23 +1188,18 @@ export class Table {
         this.host.hit(this, 'ramp', b, i, this.toWorld(m.x, m.y, m.z, _p2));
       }
     }
-    // the loop: stick to the track + the shot at the top
-    if (!this.dead[PART.loop]) {
-      const L = this.loopDef;
-      const dy = d.y - L.r, dz = d.z - L.z;
-      const rr = Math.sqrt(dy * dy + dz * dz);
-      const t = (Math.atan2(dz, -dy) / (Math.PI * 2) + 1) % 1;
-      const lx = L.x - L.shift * t;
-      if (Math.abs(rr - L.r) < 6 && Math.abs(d.x - lx) < L.width && d.y > 3 && v.lengthSq() > 144) {
-        // push outward (onto the track) ≈ stick × g
-        const k = (P.loop.stick * 9.81 * dt) / Math.max(1e-3, rr);
-        _n.set(v.x, v.y + dy * k, v.z + dz * k);
-        this.setVel(b, _n);
-        if (t > 0.42 && t < 0.58 && this.loopCd <= 0) {
-          this.loopCd = 2.5;
-          this.host.hit(this, 'loop', b, 0, this.toWorld(lx, L.r * 2, L.z, _p2));
-        }
+    // rail entries: a ramp mouth or the loop mouth at speed → the track takes the ball
+    if (b.rail < 0 && b.railCd <= 0 && d.y < 6) {
+      const R = P.rail;
+      for (let i = 0; i < 2; i++) {
+        if (this.dead[PART.ramp + i]) continue;
+        const m = this.rampDefs[i].pts[0];
+        if (Math.abs(d.x - m.x) > this.rampDefs[i].width / 2 || d.z < m.z - 6 || d.z > m.z + 14 || v.z < R.rampEntry) continue;
+        this.enterRail(b, i, Math.max(0, d.z - m.z));
+        break;
       }
+      const L = this.loopDef;
+      if (b.rail < 0 && !this.dead[PART.loop] && Math.abs(d.x - L.x) < L.width / 2 && d.z > L.z - 8 && d.z < L.z + 3 && v.z > R.loopEntry) this.enterRail(b, 2, 0);
     }
     // drains
     const dr = inDrain(d.x, d.y, d.z);
@@ -1070,6 +1212,177 @@ export class Table {
     } else if (b.drainT > 0) b.drainT = 0;
     else if (b.drainT < 0) b.drainT = Math.min(0, b.drainT + dt);
     b.laneT = inLane(d.x, d.z) ? b.laneT + dt : 0;
+    b.pv.copy(b.dv);
+  }
+
+  // ─────────────────────────────── N06-b: shot assist, rails, lanes ───────────────────────────────
+  /** The closest designed shot within the assist cone of a swat direction (deck x/z) → `_aim` (unit x/z). */
+  private aimShot(x: number, z: number, vx: number, vz: number): boolean {
+    const m = Math.sqrt(vx * vx + vz * vz);
+    if (m < 1) return false;
+    const cosMax = Math.cos((PINBALL.flipper.assistDeg * Math.PI) / 180);
+    let best = cosMax;
+    let found = false;
+    const tryShot = (sx: number, sz: number) => {
+      const dx = sx - x, dz = sz - z;
+      const dl = Math.sqrt(dx * dx + dz * dz);
+      if (dl < 40) return;
+      const c = (dx * vx + dz * vz) / (dl * m);
+      if (c > best) {
+        best = c;
+        _aim.set(dx / dl, dz / dl);
+        found = true;
+      }
+    };
+    for (let i = 0; i < 2; i++) if (!this.dead[PART.ramp + i]) tryShot(this.rampDefs[i].pts[0].x, this.rampDefs[i].pts[0].z + 2);
+    if (!this.dead[PART.loop]) tryShot(this.loopDef.x, this.loopDef.z - 2);
+    if (!this.targetUp.every((u) => !u)) tryShot(0, this.targetDefs[0].z - 8);
+    if (!this.dead[PART.spinner]) tryShot(this.spinDef.x, this.spinDef.z);
+    for (let i = 0; i < 3; i++) if (!this.lanesLit[i]) tryShot(X(LANES.u[i]), LANES.sense0);
+    return found;
+  }
+
+  private enterRail(b: Ball, kind: number, s: number): void {
+    b.rail = kind;
+    b.railS = s;
+    b.railV = Math.max(Math.sqrt(b.dv.x * b.dv.x + b.dv.y * b.dv.y + b.dv.z * b.dv.z), kind === 2 ? PINBALL.rail.loopMin : PINBALL.rail.rampMin);
+    // nose first or tail first, whichever the car already is
+    const r = b.body.rotation(_rq);
+    _v.set(0, 0, 1).applyQuaternion(_q.set(r.x, r.y, r.z, r.w));
+    this.dirToDeck(_v, _v);
+    this.railPose(kind, s, _p, _z, _y);
+    b.railSign = _v.dot(_z) >= 0 ? 1 : -1;
+    b.cmd.copy(b.dv);
+    b.glide = 0;
+  }
+
+  private leaveRail(b: Ball): void {
+    b.rail = -1;
+    b.railCd = 1;
+    b.glide = PINBALL.glide.s;
+  }
+
+  /** Deck pose on a rail at arc length s: position, unit tangent, surface up. Returns the rail length. */
+  private railPose(kind: number, s: number, pos: THREE.Vector3, tan: THREE.Vector3, up: THREE.Vector3): number {
+    if (kind === 2) {
+      const L = this.loopDef;
+      const t = Math.min(1, Math.max(0, s / this.loopLen));
+      const a = t * Math.PI * 2;
+      this.loopPt(t, pos);
+      tan.set(-L.shift, L.r * Math.PI * 2 * Math.sin(a), L.r * Math.PI * 2 * Math.cos(a)).normalize();
+      up.set(0, Math.cos(a), -Math.sin(a));
+      return this.loopLen;
+    }
+    const pts = this.rampPath[kind], cum = this.rampCum[kind];
+    const n = pts.length;
+    const len = cum[n - 1];
+    const sc = Math.min(len, Math.max(0, s));
+    let j = 0;
+    while (j < n - 2 && cum[j + 1] < sc) j++;
+    const seg = cum[j + 1] - cum[j] || 1;
+    const k = (sc - cum[j]) / seg;
+    pos.copy(pts[j]).lerp(pts[j + 1], k);
+    tan.subVectors(pts[j + 1], pts[j]).normalize();
+    basis(tan, _x, up, _w);
+    return len;
+  }
+
+  /** One rail step; false = the ball left the rail (end of track, a crash, a broken element). */
+  private stepRail(b: Ball, dt: number): boolean {
+    const R = PINBALL.rail;
+    const kind = b.rail;
+    const dead = kind === 2 ? this.dead[PART.loop] : this.dead[PART.ramp + kind];
+    _v.subVectors(b.dv, b.cmd);
+    if (dead || _v.lengthSq() > R.breakDv * R.breakDv) {
+      this.leaveRail(b);
+      return false;
+    }
+    const len = this.railPose(kind, b.railS, _p, _z, _y);
+    const prevT = b.railS / len;
+    let sp = b.railV + this.gDeck.dot(_z) * dt;
+    sp = Math.max(sp, kind === 2 ? R.loopMin : R.rampMin);
+    b.railV = sp;
+    b.railS += sp * dt;
+    if (kind === 2 && prevT < 0.5 && b.railS / len >= 0.5 && this.loopCd <= 0) {
+      this.loopCd = 2.5;
+      this.host.hit(this, 'loop', b, 0, this.toWorld(_p.x, _p.y, _p.z, _p2));
+    }
+    if (b.railS >= len) {
+      this.leaveRail(b);
+      return false;
+    }
+    this.railPose(kind, b.railS, _p, _z, _y);
+    // velocity along the track + a pull onto the ride line
+    _w.copy(_p).addScaledVector(_y, R.ride).sub(b.d).multiplyScalar(R.posK);
+    const cl = _w.length();
+    if (cl > 8) _w.multiplyScalar(8 / cl);
+    _n.copy(_z).multiplyScalar(sp).add(_w);
+    this.setVel(b, _n);
+    b.cmd.copy(_n);
+    // orientation: nose along the track, wheels on it
+    _v.copy(_z).multiplyScalar(b.railSign);
+    _x.crossVectors(_y, _v).normalize();
+    _m.makeBasis(_x, _y, _v);
+    _q.setFromRotationMatrix(_m).premultiply(this.q);
+    const r = b.body.rotation(_rq);
+    _q2.set(r.x, r.y, r.z, r.w).invert();
+    _q.multiply(_q2);
+    if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+    const ang = 2 * Math.acos(Math.min(1, _q.w));
+    const sn = Math.sqrt(Math.max(1e-9, 1 - _q.w * _q.w));
+    const wk = Math.min(10, ang * R.rotK) / sn;
+    _rw.x = _q.x * wk;
+    _rw.y = _q.y * wk;
+    _rw.z = _q.z * wk;
+    b.body.setAngvel(_rw, true);
+    return true;
+  }
+
+  private rollLane(i: number, b: Ball): void {
+    if (this.laneBlink > 0) return;
+    const was = this.lanesLit[i];
+    this.lanesLit[i] = true;
+    this.host.hit(this, 'lane', b, was ? -1 : i, this.toWorld(X(LANES.u[i]), 4, (LANES.sense0 + LANES.sense1) / 2, _p2));
+    if (this.lanesLit[0] && this.lanesLit[1] && this.lanesLit[2]) {
+      this.laneBlink = 1.6;
+      this.host.hit(this, 'lanes', b, 0, _p2);
+    }
+  }
+
+  /** The flippers move the lit lanes (dir −1 = to the screen left). */
+  rotateLanes(dir: number): void {
+    if (this.laneBlink > 0) return;
+    const L = this.lanesLit;
+    if (dir < 0) {
+      const f = L[0];
+      L[0] = L[1];
+      L[1] = L[2];
+      L[2] = f;
+    } else {
+      const l = L[2];
+      L[2] = L[1];
+      L[1] = L[0];
+      L[0] = l;
+    }
+  }
+
+  private updateLamps(rdt: number): void {
+    const lm = this.lamps;
+    if (!lm || !lm.instanceColor) return;
+    this.lampT += rdt;
+    for (let i = 0; i < 3; i++) if (this.laneCd[i] > 0) this.laneCd[i] -= rdt;
+    if (this.laneBlink > 0) {
+      this.laneBlink -= rdt;
+      if (this.laneBlink <= 0) this.lanesLit.fill(false);
+    }
+    const blink = this.laneBlink > 0 ? (Math.sin(this.lampT * 30) > 0 ? 1 : 0.15) : 1;
+    for (let i = 0; i < 3; i++) {
+      const k = this.laneBlink > 0 ? blink : this.lanesLit[i] ? 1 : 0.07;
+      lm.setColorAt(i, _c.setRGB(2.6 * k, 2.1 * k, 0.7 * k));
+    }
+    const jp = this.jackpotLit ? (Math.sin(this.lampT * 9) > 0 ? 1 : 0.2) : 0.06;
+    for (let i = 3; i < 5; i++) lm.setColorAt(i, _c.setRGB(2.8 * jp, 0.9 * jp, 0.6 * jp));
+    lm.instanceColor.needsUpdate = true;
   }
 
   /** Throw velocity (WORLD) for a ball at its LOCAL position to land in the plunger lane after `t` s. */
@@ -1083,6 +1396,8 @@ export class Table {
   /** Lock a ball in the plunger lane (pulled back): pose + zero velocity. */
   holdInLane(b: Ball, pull: number, y = -1): void {
     this.plungerPull = pull;
+    b.rail = -1;
+    b.glide = 0;
     this.toWorld(PLUNGER.x, y > 0 ? y : Math.max(0.5, Math.min(4, b.d.y)), PLUNGER.z - pull * 10, _p);
     b.body.setTranslation(_p, true);
     b.body.setRotation(this.q, true);
@@ -1090,10 +1405,38 @@ export class Table {
     b.body.setAngvel(_rv0, true);
   }
 
+  /** N06-b · `pinball shot …`: put a ball on the deck below a shot, rolling at it (filming the rail rides). */
+  shot(b: Ball, kind: 'left' | 'right' | 'loop' | 'lanes'): void {
+    let x: number, z: number, sp: number;
+    if (kind === 'loop') {
+      x = this.loopDef.x;
+      z = this.loopDef.z - 110;
+      sp = 40;
+    } else if (kind === 'lanes') {
+      x = X(LANES.u[1]);
+      z = 1300;
+      sp = 34;
+    } else {
+      const m = this.rampDefs[kind === 'left' ? 0 : 1].pts[0];
+      x = m.x;
+      z = m.z - 90;
+      sp = 36;
+    }
+    this.toWorld(x, 1.3, z, _p);
+    b.rail = -1;
+    b.railCd = 0;
+    b.body.setTranslation(_p, true);
+    b.body.setRotation(this.q, true);
+    b.body.setAngvel(_rv0, true);
+    _n.set(0, 0, sp);
+    this.kick(b, _n);
+    b.pv.copy(_n);
+  }
+
   launch(b: Ball, speed: number): void {
     this.plungerPull = 0;
     _n.set(0, 0.6, speed);
-    this.setVel(b, _n);
+    this.kick(b, _n);
     this.host.hit(this, 'plunger', b, -1, this.toWorld(PLUNGER.x, 4, PLUNGER.headZ, _p2));
   }
 
@@ -1124,14 +1467,18 @@ export class Table {
     const dv = PINBALL.nudge.dv * k;
     for (const b of balls) {
       if (b.on !== this) continue;
+      if (b.rail >= 0) continue;
       _n.set(b.dv.x + (this.rnd() - 0.5) * 2 * dv, b.dv.y + 2.5 * k, b.dv.z + this.rnd() * dv * 0.6);
-      this.setVel(b, _n);
+      this.kick(b, _n);
     }
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
   update(dt: number, rdt: number): void {
+    this.updateLod();
     if (!this.built) return;
+    if (this.farOn) return; // nothing near is drawn: the far LOD stands still (the board sleeps too)
+    this.updateLamps(rdt);
     // spinner + plunger + targets
     if (this.spinW > 0.01) {
       this.spinA += this.spinW * dt;
@@ -1377,6 +1724,7 @@ export class Table {
     if (!this.standing || !this.built) return;
     this.collapseT = 0;
     this.landedFirst = false;
+    this.buildGuard();
     for (const m of this.meshes) m.frustumCulled = false;
     // legs fold one pair after the other, bottom first
     for (let i = 0; i < this.legs.length; i++) {
@@ -1431,6 +1779,9 @@ export class Table {
       S.at = t;
       const b = S.body;
       b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      b.setLinearDamping(PINBALL.collapse.linDamp);
+      b.setAngularDamping(PINBALL.collapse.angDamp);
+      b.setAdditionalSolverIterations(2);
       // a shove down the hill + a little twist so the pieces fold
       _v.set((this.rnd() - 0.5) * 3, -2, -4 - k * 0.6);
       this.dirToWorld(_v, _w);
@@ -1466,9 +1817,19 @@ export class Table {
     }
     // flippers tear loose
     if (t > 0.6) for (let i = 0; i < this.flips.length; i++) if (!this.flips[i].detached && !this.flips[i].dead) this.detachFlipper(i, null);
-    // landings + fell through the world
+    // landings + fell through the world (+ a cap on the spin: 300 t slabs never cartwheel)
+    const maxW = PINBALL.collapse.maxAng;
     for (const S of this.sections) {
       if (!S.dyn || !S.body || S.stopped) continue;
+      const av = S.body.angvel(_rv);
+      const aw = av.x * av.x + av.y * av.y + av.z * av.z;
+      if (aw > maxW * maxW) {
+        const k = maxW / Math.sqrt(aw);
+        _rw.x = av.x * k;
+        _rw.y = av.y * k;
+        _rw.z = av.z * k;
+        S.body.setAngvel(_rw, true);
+      }
       const vy = S.body.linvel(_rv).y;
       if (!S.landed && S.vy < -7 && vy > -2) {
         S.landed = true;
@@ -1502,6 +1863,73 @@ export class Table {
       this.collapseT = -1;
       this.collapsed = true;
       this.host.collapsed(this, 'done');
+    }
+  }
+
+  // ─────────────────────────────── N06-b: collapse ground guard ───────────────────────────────
+  /**
+   * Terrain colliders only exist near the player, so sections sliding 1 km away fell through the world. After the
+   * build a sliced task samples the ground under the table (+ the valley below it) into an ABSOLUTE grid; the TILT
+   * turns it into one heightfield that only the section colliders see (G_PINSEC: cars never touch it).
+   */
+  private startGuardSampling(): void {
+    const C = PINBALL.collapse;
+    this.toWorld(0, 0, (Z0 + Z_TOP) / 2, _p);
+    let half = 0;
+    for (const [x, z] of [[-HALF_W, Z0 - 400], [HALF_W, Z0 - 400], [-HALF_W, Z_TOP], [HALF_W, Z_TOP]]) {
+      this.toWorld(x, 0, z, _p2);
+      half = Math.max(half, Math.abs(_p2.x - _p.x), Math.abs(_p2.z - _p.z));
+    }
+    half += C.guardMargin;
+    const n = Math.min(96, Math.max(8, Math.ceil((2 * half) / Math.max(8, C.guardCell))));
+    const off = this.ctx.origin.offset;
+    this.guard = { cx: _p.x + off.x, cz: _p.z + off.z, n, cell: (2 * half) / n, h: new Float32Array((n + 1) * (n + 1)), next: 0 };
+    const owner = `pinball.g${this.slot}`;
+    this.ctx.tasks.cancel(owner);
+    this.ctx.tasks.enqueue(owner, () => this.sampleGuard(48), 1);
+  }
+
+  /** Sample up to `k` grid points; true when the grid is complete. */
+  private sampleGuard(k: number): boolean {
+    const g = this.guard;
+    if (!g) return true;
+    const N = g.n + 1;
+    const off = this.ctx.origin.offset;
+    const half = (g.n * g.cell) / 2;
+    for (let c = 0; c < k && g.next < N * N; c++, g.next++) {
+      const idx = g.next;
+      const i = Math.floor(idx / N), j = idx % N; // column-major: index = j + i·N (i along x, j along z)
+      const x = g.cx - half + i * g.cell - off.x, z = g.cz - half + j * g.cell - off.z;
+      let h = -50;
+      try {
+        h = this.ctx.world.groundHeightAt(x, z);
+        if (!Number.isFinite(h)) h = -50;
+      } catch {
+        h = -50;
+      }
+      g.h[idx] = h - 0.3;
+    }
+    return g.next >= N * N;
+  }
+
+  private buildGuard(): void {
+    const g = this.guard;
+    if (!g || this.guardCol) return;
+    if (g.next < (g.n + 1) * (g.n + 1)) {
+      this.ctx.tasks.cancel(`pinball.g${this.slot}`);
+      this.sampleGuard(1e9);
+    }
+    const off = this.ctx.origin.offset;
+    try {
+      const desc = RAPIER.ColliderDesc.heightfield(g.n, g.n, g.h, { x: g.n * g.cell, y: 1, z: g.n * g.cell }, RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES)
+        .setTranslation(g.cx - off.x, 0, g.cz - off.z)
+        .setCollisionGroups(groups(G_PINSEC, G_PINSEC))
+        .setFriction(0.7);
+      const c = this.ctx.physics.world.createCollider(desc);
+      this.ctx.physics.tag(c, { kind: 'ground', material: 'dirt' });
+      this.guardCol = c;
+    } catch {
+      this.guardCol = null;
     }
   }
 
@@ -1553,6 +1981,12 @@ export class Table {
     const ctx = this.ctx;
     const world = ctx.physics.world;
     ctx.tasks.cancel(`pinball.t${this.slot}`);
+    ctx.tasks.cancel(`pinball.g${this.slot}`);
+    if (this.guardCol) ctx.physics.removeCollider(this.guardCol);
+    this.guardCol = null;
+    this.guard = null;
+    this.far?.dispose();
+    this.far = null;
     for (const j of this.joints) {
       if (!j) continue;
       try {
@@ -1585,7 +2019,7 @@ export class Table {
     this.canopy = null;
     for (const m of this.meshes) m.geometry.dispose();
     this.meshes.length = 0;
-    for (const im of [this.flipMesh, this.movers, this.flashes, this.legMesh]) {
+    for (const im of [this.flipMesh, this.movers, this.flashes, this.legMesh, this.lamps]) {
       if (!im) continue;
       im.geometry.dispose();
       im.dispose();
@@ -1615,6 +2049,8 @@ export class Table {
 
 const _c = new THREE.Color();
 const _rv0 = { x: 0, y: 0, z: 0 };
+const _rw = { x: 0, y: 0, z: 0 };
+const _aim = new THREE.Vector2();
 
 /** A wall split at every section edge it crosses (and into ≤ 280 m pieces). */
 function wallPieces(wd: { ax: number; az: number; bx: number; bz: number }): [number, number, number, number][] {

@@ -47,6 +47,8 @@ export function walls(): WallDef[] {
     w(-HALF_W, 120, -322, 90, 9, 5, false), // left outlane kink
     w(LANE_U0, 120, 290, 100, 9, 5, false),
   ];
+  // N06-b: rollover lane guides at the top (4 short chrome posts-walls between the 3 lanes)
+  for (const u of LANES.guides) out.push(w(u, LANES.z0, u, LANES.z1, 9, 4));
   // top arc: 18 segments from the right rail over the top to the left rail
   const R = HALF_W, N = 18;
   for (let i = 0; i < N; i++) {
@@ -110,6 +112,12 @@ export function spinner(): SpinnerDef {
   return { x: X(-150), z: 1060, w: 30 };
 }
 
+/**
+ * N06-b · rollover lanes at the top of the table: 3 lanes between 4 guides; rolling through one lights it, the
+ * flippers rotate the lit pattern, all 3 lit = bonus multiplier up. Lamps sit just below the lane mouths.
+ */
+export const LANES = { u: [-60, 0, 60], guides: [-90, -30, 30, 90], z0: 1500, z1: 1580, sense0: 1515, sense1: 1570, lampZ: 1478 } as const;
+
 /** Plunger lane: car rest point (deck), plunger head z. */
 export const PLUNGER = { x: X((LANE_U0 + LANE_U1) / 2), z: Z0 + 32, headZ: Z0 + 16 };
 
@@ -124,7 +132,7 @@ export const CANOPY = { z0: 1100, z1: 1600, u0: -325, u1: 325, pane: 50, y: 58 }
 export const BACKBOX = { z: Z_TOP + 26, w: 196, h: 74, board: { cols: 128, rows: 32, pitch: 1.4, y0: 14 } } as const;
 
 /** The multiball chute drop point (deck). */
-export const CHUTE = { x: 0, y: 46, z: 1470 } as const;
+export const CHUTE = { x: 0, y: 46, z: 1420 } as const;
 
 /** Bounds in deck space for "on the table". */
 export function inTable(x: number, y: number, z: number): boolean {

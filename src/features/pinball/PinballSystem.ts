@@ -10,7 +10,8 @@ import { CANOPY, PLUNGER, Z0 } from './layout';
 import { secMaterial, setNeonPulse, warmGeometry } from './materials';
 import { PinballSound } from './sound';
 import { fitHeight, Survey } from './Survey';
-import { Table, type Ball, type HitKind, type TableFrame, type TableHost } from './Table';
+import { FarLod, glowMaterial, setGlow } from './Far';
+import { newBall, Table, type Ball, type HitKind, type TableFrame, type TableHost } from './Table';
 
 declare module '../../core/events' {
   interface GameEvents {
@@ -59,7 +60,8 @@ export const PINBALL_DOC = [
   'pinball go · into the plunger lane of Pinball Valley (a car) · pinball here · build a table right ahead',
   'pinball flip left|right|both [hold <s>] · pinball launch [power 0..1] · pinball nudge · pinball multiball [n]',
   'pinball tilt · the table collapses into the valley · pinball restore · pinball ball car|bus|monster|chrome',
-  'pinball cam table|flipper|chase · pinball status · pinball remove (the extra table)',
+  'pinball cam table|flipper|chase (C on the table cycles them) · pinball shot left|right|loop|lanes · pinball lanes',
+  'pinball status · pinball remove (the extra table)',
 ].join('\n');
 
 interface Hi { name: string; score: number }
@@ -71,7 +73,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
   private survey: Survey | null = null;
   mainFrame: TableFrame | null = null;
   private readonly sound: PinballSound;
-  private readonly player: Ball = { body: null as unknown as RAPIER.RigidBody, player: true, fleet: null, mass: 1500, d: new THREE.Vector3(), dv: new THREE.Vector3(), on: null, drainT: 0, swat: 0, laneT: 0 };
+  private readonly player: Ball = newBall(null as unknown as RAPIER.RigidBody, true, null, 1500);
   private balls: Ball[] = [];
   private multi: Ball[] = [];
   private queue = 0;
@@ -128,6 +130,13 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
   private chromeSpin = 0;
   private prewarmed = false;
   private lastOn: Table | null = null;
+  /** N06-b: rollover-lane bonus multiplier (1..lanes.maxX) for the running game. */
+  private bonusX = 1;
+  /** N06-b: the core rig mode last seen (C on the table = our next table cam). */
+  private lastRig = '';
+  /** N06-b: the surveyed table's far LOD while it is beyond the lazy build radius. */
+  private farMain: FarLod | null = null;
+  private farMainQueued = false;
   private lastOnT = -10;
   private offs: (() => void)[] = [];
   private readonly info = { playing: false, score: 0, mult: 1, jackpotLit: false, savers: 3, high: [] as Hi[], broken: false };
@@ -191,6 +200,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
       { material: sharedBasic({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), instanced: 'color' },
       { material: sharedStandard({ color: 0x4a4f5c, roughness: 0.45, metalness: 0.6 }), instanced: true },
       { material: chromeMat() },
+      { material: glowMaterial() },
     ]);
     const pv = ctx.vehicle as unknown as { flipperOwner?: (() => boolean) | null };
     pv.flipperOwner = () => this.player.on !== null && this.player.on.standing;
@@ -328,12 +338,18 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     const R = live && (inp.isKeyDown('KeyE') || inp.padDown('SPECIAL2') || this.touchR);
     for (const t of this.slots) {
       if (!t || !t.built) continue;
-      const mine = t === P.on;
+      const mine = t === (P.on as Table | null);
       const wasL = t.flips[0]?.held, wasR = t.flips[1]?.held;
       t.setFlip('left', mine && L);
       t.setFlip('right', mine && R);
-      if (mine && L && !wasL) this.flipFx('left');
-      if (mine && R && !wasR) this.flipFx('right');
+      if (mine && L && !wasL) {
+        this.flipFx('left');
+        t.rotateLanes(-1);
+      }
+      if (mine && R && !wasR) {
+        this.flipFx('right');
+        t.rotateLanes(1);
+      }
     }
     // plunger
     const T = P.on as Table | null;
@@ -460,6 +476,22 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
         this.add(C.loop.points * mult);
         board?.play('msg', 'LOOP!', String(C.loop.points * mult), 1.6);
         break;
+      case 'lane':
+        if (i >= 0) {
+          this.sound.target();
+          this.add(C.lanes.points * mult);
+          if (board && !board.busy) board.play('msg', 'LANE', `${t.lanesLit.filter((l) => l).length} OF 3`, 0.9);
+        } else this.add(C.lanes.points * 0.2 * mult);
+        break;
+      case 'lanes': {
+        this.bonusX = Math.min(C.lanes.maxX, this.bonusX + 1);
+        this.add(C.lanes.bonus * mult);
+        board?.play('msg', 'LANES', `BONUS X${this.bonusX}`, 2);
+        this.sound.saved();
+        this.pulse = 2.6;
+        ctx.fx.flash?.(pos.x, pos.y + 6, pos.z, 4, 0.3, 120);
+        break;
+      }
       case 'plunger':
         break;
       case 'drain':
@@ -541,7 +573,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     let m = 1;
     if (this.ctx.vehicle.state.airborne && this.player.on) m++;
     if (this.multi.length > 0) m++;
-    return m;
+    return m + this.bonusX - 1;
   }
 
   private add(n: number): void {
@@ -562,6 +594,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     }
     this._score = 0;
     this.jackpots = 0;
+    this.bonusX = 1;
     this.playing = false;
   }
 
@@ -588,6 +621,20 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
       const main = this.slots[0];
       if (!main && d2 < 4500 * 4500) this.spawnTable(0, mf);
       else if (main && d2 > 7000 * 7000 && main.collapseT < 0) this.remove(0);
+      // N06-b: beyond the build radius the surveyed table still stands in the landscape as its far LOD
+      const fk = PINBALL.lod.farMainKm * 1000;
+      const wantFar = !this.slots[0] && d2 < fk * fk;
+      if (wantFar && !this.farMain && !this.farMainQueued) {
+        this.farMainQueued = true;
+        ctx.tasks.enqueue('pinball.far', () => {
+          if (!this.farMain && this.mainFrame) {
+            this.farMain = new FarLod(ctx, this.mainFrame);
+            ctx.engine.scene.add(this.farMain.root);
+          }
+          return true;
+        });
+      }
+      if (this.farMain) this.farMain.visible = wantFar;
       if (!this.prewarmed && d2 < 3000 * 3000) {
         this.prewarmed = true;
         ctx.events.emit('perf.prewarm', { key: 'pinball' });
@@ -624,6 +671,16 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     // neon pulse
     this.pulse += (1 - this.pulse) * Math.min(1, rdt * 3);
     setNeonPulse(this.pulse * (0.92 + Math.sin(this.clock * 2.4) * 0.08));
+    setGlow(this.pulse * (0.9 + Math.sin(this.clock * 1.7) * 0.1));
+    // C (the core camera cycle) while on the table: chase → table → flipper, in step with the rig's 3 views
+    const rig = ctx.cameraRig.mode;
+    if (rig !== this.lastRig) {
+      if (this.lastRig && this.player.on && ctx.game.mode === 'car') {
+        this.cycleCam();
+        if (this.camMode === 'chase' && rig !== 'chase') ctx.cameraRig.setMode('chase');
+      }
+      this.lastRig = ctx.cameraRig.mode;
+    }
     // camera
     if (this.camT > 0) this.camT -= rdt;
     const tiltCam = this.tiltCamT > 0 && this.tiltTable !== null && this.slots.includes(this.tiltTable);
@@ -644,7 +701,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     info.savers = Math.max(0, PINBALL.saver - this.saves.length);
     info.high = this.save.data.high;
     for (const t of this.slots) {
-      if (!t || !t.board) continue;
+      if (!t || !t.board || t.farOn) continue;
       info.jackpotLit = t.jackpotLit;
       info.broken = t.dead[19] === 1;
       t.board.update(rdt, info, PINBALL.boardHz);
@@ -831,7 +888,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     t.dirToWorld(_v.set(0, -2, -10), _v);
     const h = fleet.spawn(id, { position: { x: _p.x, y: _p.y, z: _p.z }, yaw: t.f.yaw + Math.PI + (Math.random() - 0.5) * 1.2 }, { ai: 'none', velocity: _v.clone() });
     if (!h) return;
-    this.multi.push({ body: (h.body ?? null) as unknown as RAPIER.RigidBody, player: false, fleet: h, mass: h.def.mass, d: new THREE.Vector3(), dv: new THREE.Vector3(), on: null, drainT: 0, swat: 0, laneT: 0 });
+    this.multi.push(newBall((h.body ?? null) as unknown as RAPIER.RigidBody, false, h, h.def.mass));
     this.ctx.fx.dust(_p, 1.2, 0xfff4e0);
   }
 
@@ -1054,6 +1111,24 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
         this.setCam(m);
         return `pinball: ${m} cam`;
       }
+      case 'shot': {
+        const k = (args[1] ?? 'loop').toLowerCase();
+        if (k !== 'left' && k !== 'right' && k !== 'loop' && k !== 'lanes') return 'usage: pinball shot left|right|loop|lanes';
+        const t = this.player.on ?? this.activeTable();
+        if (!t || !t.built || !t.standing) return 'pinball: no standing table nearby (pinball go)';
+        if (!this.player.on) {
+          this.go();
+          return 'pinball: to the table first (pinball go), then the shot';
+        }
+        t.shot(this.player, k);
+        this.playing = true;
+        return `pinball: rolling at the ${k === 'left' || k === 'right' ? `${k} ramp` : k}`;
+      }
+      case 'lanes': {
+        const t = this.activeTable();
+        if (!t) return 'pinball: no table nearby';
+        return `pinball: lanes ${t.lanesLit.map((l) => (l ? '●' : '○')).join('')} · bonus ×${this.bonusX}`;
+      }
       case 'remove':
         this.remove(1);
         return 'pinball: the extra table is gone';
@@ -1069,6 +1144,7 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     const parts = [
       `tables ${this.tables()}${f ? ` · Pinball Valley at ${Math.round(f.ax)} ${Math.round(f.az)} (${Math.round(f.ay)} m)` : ' · survey running'}`,
       `onTable ${this.player.on ? 'yes' : 'no'}${this.player.laneT > 0 ? ' (plunger lane)' : ''} · score ${this._score} ×${this.mult()} · jackpots ${this.jackpots}`,
+      `lanes ${(this.activeTable()?.lanesLit ?? [false, false, false]).map((l) => (l ? '●' : '○')).join('')} · bonus ×${this.bonusX} · cam ${this.camMode} · far LOD ${this.slots.map((t) => (t ? (t.farOn ? 'far' : 'near') : '-')).join('/')}${this.farMain?.visible ? ' (+valley far)' : ''}`,
       `balls ${this.multi.length + (this.player.on ? 1 : 0)} (+${this.queue} queued) · tilted ${this.slots.some((t) => t && !t.standing)} · high ${this.save.data.high[0] ? `${this.save.data.high[0].name} ${this.save.data.high[0].score}` : '-'}`,
     ];
     return parts.join('\n');
@@ -1085,6 +1161,9 @@ export class PinballSystem implements FeatureSystem, TableHost, IPinball {
     for (const o of this.offs) o();
     this.offs.length = 0;
     this.ctx.tasks.cancel('pinball.survey');
+    this.ctx.tasks.cancel('pinball.far');
+    this.farMain?.dispose();
+    this.farMain = null;
     this.clearMulti();
     for (let i = 0; i < this.slots.length; i++) this.remove(i);
     this.chrome?.removeFromParent();

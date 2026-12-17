@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 875 · 2026-12-17
+Endpoint version: 876 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8638,6 +8638,13 @@ Teleport ▸ Sites ▸ "Pinball Valley", Tab ▸ World ▸ Pinball, or `pinball 
   neon fireworks), 2 habitrail wire ramps you ride on chrome tubes, a 35 m loop-the-loop (needs speed), a 30 m drain
   pit + outlanes. Draining = the kicker throws the car back into the plunger lane (3 ball saves a minute; after that
   DRAIN = game over and your score goes into the session high scores, initials from what you drive: CAR, BUS…).
+- **Shots (v2)**: the flippers aim: a swat within ~18° of a designed shot (either ramp mouth, the loop, the drop
+  target bank, the spinner, an unlit top lane) snaps onto it. After any kick the car rolls like a ball for ~3 s (no
+  tyre scrub; braking ends it). Entering a ramp or the loop at speed puts the car ON RAILS: it rides the habitrail /
+  the full loop nose first, wheels on the track, at ≥ 60 / 85 km/h, and comes off the far end (a crash into it lets go).
+- **Rollover lanes (v2)**: 3 lanes between short chrome guides at the top; rolling through one lights its lamp, the
+  flippers (Q / E) slide the lit pattern left / right, all 3 lit = the lamps blink, +5 000 and **BONUS ×N** (up to ×5,
+  added to the multiplier until the game ends).
 - **Score**: ×2 while airborne, ×2 more during multiball, ball-vs-ball crashes score; NICE AIR, FLIP, BOOM, LOOP,
   RAMP and CRASH get their own dot-matrix animations. Attract mode (nobody on the table): title scroll, high scores,
   the mascot.
@@ -8652,6 +8659,10 @@ Teleport ▸ Sites ▸ "Pinball Valley", Tab ▸ World ▸ Pinball, or `pinball 
 - **Destruction**: every bumper (neon glass burst), flipper (a loose 90 m beam), slingshot, drop target, ramp (tube
   sections), the loop, the spinner and the scoreboard (all 4 096 dots fall) is a D01 part. `pinball restore` (or the
   god-menu clean-up / restore) rebuilds the table.
+- **Cameras**: C on the table cycles chase → table (high, up the slope) → flipper (low) → chase (the 🎱 chip too).
+- **Far LOD (v2)**: beyond 2 km a table is one merged low mesh with a neon outline and the scoreboard as a glowing
+  orange card (brighter at night); the surveyed table shows that way up to 12 km, so you can see Pinball Valley from
+  the hills and fly at it.
 - **R** on the table = back to the plunger lane. `pinball here` / Spawn ▸ Props ▸ "Pinball table" builds a second
   table anywhere (the legs reach the ground up to 400 m below). Become ▸ Cars ▸ "Pinball car (chrome ball)" wraps your
   car in a spinning steel ball.
@@ -8663,12 +8674,15 @@ Commands:
 - `pinball nudge` · `pinball tilt` · `pinball restore` · `pinball multiball [n]` (max 16 live)
 - `pinball ball car|bus|monster|chrome` · become that ball and go to the lane
 - `pinball cam table|flipper|chase` · the table camera (high, up the slope) / low flipper camera / normal chase
+- `pinball shot left|right|loop|lanes` · (on the table) roll the car at that shot: watch the rail ride
+- `pinball lanes` · the lit top lanes + bonus multiplier
 - `pinball here` · build a table 140 m ahead · `pinball remove` · `pinball status`
 - `gca.json().features.pinball` = `{ tables, onTable, score, balls, jackpots, tilted, highScore }`
 
 Filmable scenes:
 - `pinball go; pinball launch 1; wait 6; pinball flip both; wait 4; pinball multiball 12; wait 15`
 - `pinball go; pinball cam table; pinball multiball; wait 8; pinball tilt; wait 12` (the table slides into the valley)
+- `pinball go; wait 2; pinball cam table; pinball shot loop; wait 5; pinball shot left; wait 8` (loop-the-loop + wire ramp ride)
 
 ### T7-N02 · Halcyon (the flying aircraft carrier)
 
@@ -11650,6 +11664,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v876 · 2026-12-17:** Pinball Valley v2: the flippers aim at the ramps / loop / targets, entering a ramp or the loop at speed rides it on rails, 3 rollover lanes at the top (Q / E slide the lit lamps, all 3 = BONUS ×N), C cycles chase / table / flipper cams, the table glows from 12 km away (far LOD + scoreboard glow card) and the TILT collapse no longer falls through the ground. Try: pinball go; pinball shot loop.
 
 - **v875 · 2026-12-17:** In a jet, look at the Halcyon and press L (or shootdown halcyon): the autopilot slots you behind its first healthy fan pod and hands you the lock. Torn pods throw slicing fan blades when they land, the deck crew fly as ragdolls off a burning, listing deck, and at night the far carrier glows with nav lights, strobes and pod beacons (night; halcyon spawn here).
 
