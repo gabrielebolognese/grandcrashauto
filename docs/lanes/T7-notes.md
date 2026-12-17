@@ -1207,6 +1207,39 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   F18 queue re-run (2026-12-17, duplicate line): gap pass only: `lightning` on water (|y − level| < 3) → 80 m ring
   (25 m/s × 3.2 s) + droplets; D01 `damage.hit` surface 'water' → stamp r = clamp(radius, 2, 30) (+ ring when ≥ 8 m).
 
+- **T7-N06 GYRE gunship** (feature `src/features/gyre/`, slot postCamera order −1 = before X01 so X01's aim sees our camera;
+  `ctx.features.gyre` = GyreSystem / GyreApi in `types.ts`; mode `'gyre'` augmented there; events `gyre.fired`, `gyre.fall`).
+  - Plane type `'gyre'` = ExtraPlaneTypeId (EXTRA_PLANE_TYPES; aircraft/index.ts skips it in its `plane.<t>` loop: the
+    playable is `gyre`, mode 'gyre'). Every `Record<PlaneTypeId,…>` got a gyre key (same marked hook lines as P07).
+    `gyreDesign()` = `scaleDesign(cargoDesign(), 1.2)` + custom radome / sensor ball / 3 gun barrels; `GYRE_PORTS` /
+    `GYRE_TURRET` exported from designs.ts (DESIGN space; root = design − com, com = design eye − visual.cockpitEye).
+  - `Gunship.ts`: one gunship (player or AI) = `skyTraffic.adopt` + `skyTraffic.control` kinematic circle (yaw = the
+    orbit parameter, pos = C + r(−cos yaw, sin yaw): the centre is on the LEFT = the guns' side; bank −atan(v²/gr);
+    linvel = analytic + 2.5/s correction; snap if > 400 m off). Centre ABSOLUTE (slews ≤ slewLock), alt above the
+    centre's ground, floor ground + 600, smoothed wind offset, sink (1 engine), fall spiral (r·e^(−t/7), vy 35+14t).
+    `solveBallistic` = X01's integrator (60 Hz semi-implicit, drag) iterated on the miss; lead = aimVel × tof (3 loops).
+    `fire()` → `weapons.spawnProjectile` with inherit = plane vel; solved once per control step (stamp).
+  - `guns.ts`: X01 defs gyre.gatling / cannon / howitzer (HostKind `'gyre'` added to weapons/types.ts), all `custom`
+    → `GUNSHIPS.get(host.id).fire()`. alt 'mark' + altText = the zoom label (ALT edge = zoom step, read via altHeld()).
+  - `System.ts`: playable (enter = the Become point is the orbit centre; exit → handoff = crosshair ground point; F =
+    bail → become('foot') from `visual.rampExit`, the gunship becomes an AI one), crosshair = ABSOLUTE ground point
+    moved by look deltas in metres-per-pixel at the slant range, clamped ±25° around the centre; sensor ray 10 Hz
+    (X01 hitscan; aim = collider hit else ground point); views via cameraRig.mode changes (C) sensor/outside(ChaseCam
+    from aircraft)/wing/ground; long fall (holdTimeScale 'gyre.fall' 0.35, 6 s real), release at 200 m AGL (markHit),
+    impact = fx.blast r 40 once. Pointer lock requested on a canvas click in the sensor view. AI brain 2 Hz (X01
+    targets within 700 m: moving cars 25 mm, parked / people / ground planes 40 mm, buildings 105 mm; AI gatling 24/s).
+  - `Thermal.ts` (canvas `style.filter`, nobody else uses it; scanline DOM on desktop high), heat blobs = one additive
+    instanced billboard ShaderMaterial (min pixel size), sources = X01 `targets()` minus buildings + `npcs.crowdSpots()` +
+    blast / planeExplosion flowers. `Brass.ts` one InstancedMesh, analytic drag fall. `Threat.ts`: own 'gyre.sam' def
+    (flight hook: pop-up, detonate within 32 m → engine damage), S09 base SAMs closing < 70 m on the gunship are
+    neutralised (target null, life 0) and converted into an engine hit (else their warhead = instant break, no long
+    fall). Flares = jetweapons.flares.eject + divert like Dogfight. `sound.ts` drone / buzz / thump / crack.
+  - Commands `gyre …` (alias gunship), agent state `gyre`, Codex T7-N06, god Chaos ▸ Airstrikes (become, Air defences),
+    spawnable `gyre.ai` (Planes), map action `gyre.orbit`. Fragment `public/endpoint/features/T7-N06.md`.
+  - Never seen in a browser (build-don't-test; one smoke run = boot only): tune turret/ports positions vs the scaled
+    fuselage, the mouse metres-per-pixel feel, blob sizes, brass sizes, fall spiral numbers. Trains: `gyre lock nearest
+    train` reads `features.rails.trains[].cars[0].pos` duck-typed (R03 has no public train list).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame

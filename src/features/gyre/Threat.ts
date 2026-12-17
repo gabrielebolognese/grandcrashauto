@@ -23,7 +23,7 @@ interface Site {
 }
 
 interface WeaponsPool {
-  pool: { hi: number; alive: Uint8Array; kind: Uint8Array; targets: (WeaponTarget | null)[]; px: Float32Array; py: Float32Array; pz: Float32Array } | null;
+  pool: { hi: number; alive: Uint8Array; kind: Uint8Array; targets: (WeaponTarget | null)[]; px: Float32Array; py: Float32Array; pz: Float32Array; life: Float32Array } | null;
 }
 
 const _p = new THREE.Vector3();
@@ -99,26 +99,8 @@ export class Threat {
     const dx = f.pos.x - p.pos.x, dy = f.pos.y - p.pos.y, dz = f.pos.z - p.pos.z;
     if (dx * dx + dy * dy + dz * dz > 32 * 32) return;
     f.detonate = true;
-    // the nearest engine still on the wing takes it
-    let best = '', bd = Infinity;
-    for (let e = 1; e <= 4; e++) {
-      const info = p.visual.partByName[`engine${e}`];
-      if (!info || info.object.parent !== p.visual.root) continue;
-      info.object.getWorldPosition(_e);
-      const d = _e.distanceToSquared(f.pos);
-      if (d < bd) {
-        bd = d;
-        best = info.name;
-      }
-    }
-    if (!best) best = 'wingL2';
-    const B = this.ctx.breakup;
-    const hp = (B as { partHp?: (t: unknown, n: string) => number }).partHp?.(p.tracked, best) ?? 100;
-    this.ctx.skyTraffic?.damage(p.id, best, hp * 0.6, 'explosion');
-    this.hits++;
-    this.ctx.events.emit('toast', { text: `💥 SAM hit · ${best.replace('engine', 'ENGINE ')} ON FIRE`, ms: 2200 });
-    this.ctx.events.emit('vibrate', { pattern: [80, 40, 120] });
-    this.ctx.cameraRig.shake(0.5, 0.6);
+    _p.copy(f.pos);
+    this.engineHit(p, _p);
   }
 
   setOn(on: boolean, g: Gunship | null): string {
@@ -153,6 +135,7 @@ export class Threat {
       this.flareReloadT -= dt;
       if (this.flareReloadT <= 0) this.flarePresses = 0;
     }
+    if (g && g.alive && g.phase !== 'down') this.interceptBases(g);
     if (!this.on || !g || !g.alive || g.phase !== 'orbit') return;
     if (!this.sites.length) this.placeSites(g);
     const p = g.plane();
@@ -181,6 +164,49 @@ export class Threat {
       inFlight++;
       this.ctx.events.emit('toast', { text: '⚠ SAM LAUNCH · H = flares', ms: 1600 });
     }
+  }
+
+  /**
+   * S09 base SAMs chase any real sky plane and their warhead would break the gunship outright (no long fall): one that
+   * closes within 70 m of it bursts there instead (its target dropped, life ended = X01's own air burst, too far to
+   * reach the airframe) and the nearest engine takes the hit through P03 part damage, like ours.
+   */
+  private interceptBases(g: Gunship): void {
+    const p = g.plane();
+    const P = (this.ctx.weapons as unknown as WeaponsPool | undefined)?.pool;
+    if (!p || !P) return;
+    for (let i = 0; i < P.hi; i++) {
+      if (!P.alive[i] || P.kind[i] !== PK_HOMING) continue;
+      const t = P.targets[i];
+      if (!t || t === this.target || t.skyId !== p.id) continue;
+      const dx = P.px[i] - p.pos.x, dy = P.py[i] - p.pos.y, dz = P.pz[i] - p.pos.z;
+      if (dx * dx + dy * dy + dz * dz > 70 * 70) continue;
+      P.targets[i] = null;
+      P.life[i] = 0;
+      _p.set(P.px[i], P.py[i], P.pz[i]);
+      this.engineHit(p, _p);
+    }
+  }
+
+  private engineHit(p: NonNullable<ReturnType<Gunship['plane']>>, at: THREE.Vector3): void {
+    let best = '', bd = Infinity;
+    for (let e = 1; e <= 4; e++) {
+      const info = p.visual.partByName[`engine${e}`];
+      if (!info || info.object.parent !== p.visual.root) continue;
+      info.object.getWorldPosition(_e);
+      const d = _e.distanceToSquared(at);
+      if (d < bd) {
+        bd = d;
+        best = info.name;
+      }
+    }
+    if (!best) best = 'wingL2';
+    const hp = (this.ctx.breakup as { partHp?: (t: unknown, n: string) => number }).partHp?.(p.tracked, best) ?? 100;
+    this.ctx.skyTraffic?.damage(p.id, best, hp * 0.6, 'explosion');
+    this.hits++;
+    this.ctx.events.emit('toast', { text: `💥 SAM hit · ${best.replace('engine', 'ENGINE ')} ON FIRE`, ms: 2200 });
+    this.ctx.events.emit('vibrate', { pattern: [80, 40, 120] });
+    this.ctx.cameraRig.shake(0.5, 0.6);
   }
 
   /** H: 3 flares arcing off the wings, every SAM chasing the gunship diverts with p 0.8. Report text. */

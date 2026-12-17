@@ -390,6 +390,7 @@ export class GyreSystem implements FeatureSystem, GyreApi {
       const w = this.ctx.weapons;
       if (!w) return null;
       const c = _v.set((g ? g.cx : this.aimAX) - o.x, 0, (g ? g.cz : this.aimAZ) - o.z);
+      if (word === 'train' || word === 'loco' || word === 'locomotive') return this.nearestTrain(c);
       w.targets(c, 3500, _list);
       let best: WeaponTarget | null = null, bd = Infinity;
       for (const t of _list) {
@@ -421,6 +422,33 @@ export class GyreSystem implements FeatureSystem, GyreApi {
     if (words.length === 2 && Number.isFinite(+words[0]) && Number.isFinite(+words[1])) return { t: null, ax: +words[0], az: +words[1], name: `${words[0]} ${words[1]}` };
     const f = this.ctx.commands.findTarget(words);
     return f ? { t: null, ax: f.x, az: f.z, name: f.name } : null;
+  }
+
+  /** R03 trains (duck-typed: rails keeps `trains[].cars[].pos`, LOCAL, updated every frame): a live target on the loco. */
+  private nearestTrain(c: THREE.Vector3): { t: WeaponTarget; ax: number; az: number; name: string } | null {
+    type TrainLike = { cars: { pos: THREE.Vector3 }[]; derailed?: boolean };
+    const R = this.ctx.features.rails as unknown as { trains?: TrainLike[] } | undefined;
+    const list = R?.trains;
+    if (!list?.length) return null;
+    let best: TrainLike | null = null, bd = Infinity;
+    for (const t of list) {
+      const p = t.cars[0]?.pos;
+      if (!p) continue;
+      const d = (p.x - c.x) ** 2 + (p.z - c.z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = t;
+      }
+    }
+    if (!best) return null;
+    const tr = best;
+    const loco = tr.cars[0];
+    const t: WeaponTarget = {
+      key: 'train', kind: 'truck', label: 'Train', pos: loco.pos, vel: new THREE.Vector3(), radius: 6, heat: 0.8, stealth: 0,
+      alive: () => !!list.includes(tr) && tr.cars[0] === loco,
+    };
+    const o = this.ctx.origin.offset;
+    return { t, ax: loco.pos.x + o.x, az: loco.pos.z + o.z, name: 'Train' };
   }
 
   lock_(words: string[]): string {
