@@ -1917,6 +1917,7 @@ export const CONFIG = {
     cacheChunks: 260, // LRU of collider chunks
     cacheScatter: 520, // LRU of scatter chunks
     carveMaxLevel: 3, // highway corridors carved up to this render level (16 m cells)
+    exactCarveRadius: 700, // m: ASK-T1-mxr3fqsy, uncollided heightAt farther from the focus carves with cached highway routes only
     hazeMul: 0.95, // atmospheric haze e-folding distance = view distance × this
     snowJitter: 45, // m of per-face jitter of the snow line
     scatter: {

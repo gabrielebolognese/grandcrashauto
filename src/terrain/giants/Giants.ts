@@ -2046,7 +2046,7 @@ export class Giants implements GiantsApi {
       this.syncX = ax;
       this.syncZ = az;
     }
-    const b = giantsAround(ax, az, 9000, CONFIG.game.seed, extras);
+    const b = giantsAround(ax, az, 9000, CONFIG.game.seed, extras, true); // cached routes only (ASK-T1-mxr3fqsy)
     if (extras) setLivePads(b.recs, b.n); // W05-b: a teleport's landmarks bring their pads before the worker block
     const rules = giantRules();
     for (let k = 0; k < b.n; k++) {

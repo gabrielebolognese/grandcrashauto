@@ -107,6 +107,11 @@ export class Terrain implements ITerrain {
   private rivers: Rivers | null = null;
   private riverMat: THREE.MeshStandardMaterial | null = null;
   private corrCache = new Map<number, CorridorSet>();
+  /** ASK-T1-mxr3fqsy: provisional corridor cells (built from cached routes only) → next retry time (performance.now ms). */
+  private corrProv = new Map<number, number>();
+  private corrPeek = { missed: 0 };
+  private coarseDepth = 0;
+  private exactDepth = 0;
   private camAbs = new THREE.Vector3();
   private uploadMs = 0;
   private uploadMsMax = 0;
@@ -488,20 +493,63 @@ export class Terrain implements ITerrain {
     return rectDist(ax, az, W.airportBounds) < 0 ? (W.airportElevation ?? 0) : 0;
   }
 
-  /** Corridor set for the 256 m cell around a point (main-thread fallback path). */
+  /**
+   * ASK-T1-mxr3fqsy: coarse height queries (camera AGL, …) never route a cold highway edge on the main thread: while
+   * on (ref-counted), the uncollided fallback carves with cached routes only (a cold route cost 0.1–1 s per teleport).
+   */
+  setCoarse(on: boolean): void {
+    this.coarseDepth = Math.max(0, this.coarseDepth + (on ? 1 : -1));
+  }
+
+  /** ASK-T1-mxr3fqsy: exact carving wherever the point is (ref-counted; teleport / spawn arrival heights). Wins. */
+  setExact(on: boolean): void {
+    this.exactDepth = Math.max(0, this.exactDepth + (on ? 1 : -1));
+  }
+
+  /** Does an uncollided height at this ABSOLUTE point need exact highway carving (near the focus, not coarse)? */
+  private exactCarve(ax: number, az: number): boolean {
+    if (this.exactDepth > 0) return true;
+    if (this.coarseDepth > 0) return false;
+    const off = this.ctx.origin.offset;
+    const f = this.hasFocus ? this.focus : this.ctx.engine.camera.position;
+    const dx = f.x + off.x - ax;
+    const dz = f.z + off.z - az;
+    const R = CONFIG.terrain.exactCarveRadius;
+    return dx * dx + dz * dz < R * R;
+  }
+
+  /**
+   * Corridor set for the 256 m cell around a point (main-thread fallback path). ASK-T1-mxr3fqsy: within
+   * `terrain.exactCarveRadius` of the focus it is exact (sync routing, as the vehicles need); farther away (and for
+   * coarse queries) it is built from cached routes only and, when a route was missing, kept PROVISIONAL: rebuilt at
+   * most once a second (Highways' sliced route jobs fill the cache) or at once when an exact query needs it.
+   */
   private corridorsAt(ax: number, az: number): CorridorSet {
     const cs = 256;
     const i = Math.floor(ax / cs);
     const j = Math.floor(az / cs);
     const k = (i + 40000) * 80000 + (j + 40000);
-    let c = this.corrCache.get(k);
+    const c = this.corrCache.get(k);
+    const retry = this.corrProv.get(k);
+    if (c && retry === undefined) return c;
+    const exact = this.exactCarve(ax, az);
+    const now = performance.now();
+    if (c && !exact && now < retry!) return c;
+    const P = this.corrPeek;
+    P.missed = 0;
+    const set = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, exact ? undefined : P);
+    if (!exact && P.missed > 0) this.corrProv.set(k, now + 1000);
+    else this.corrProv.delete(k);
     if (!c) {
-      c = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs);
       if (this.corrCache.size >= 32) this.pruneCorridors(ax, az);
-      if (this.corrCache.size > 64) this.corrCache.delete(this.corrCache.keys().next().value!);
-      this.corrCache.set(k, c);
+      if (this.corrCache.size > 64) {
+        const first = this.corrCache.keys().next().value!;
+        this.corrCache.delete(first);
+        this.corrProv.delete(first);
+      }
     }
-    return c;
+    this.corrCache.set(k, set);
+    return set;
   }
 
   /** Z08-f: drop cached corridor cells farther than ~1.5 km from (ax, az) (ABSOLUTE): a long flight leaves none behind. */
@@ -513,7 +561,10 @@ export class Terrain implements ITerrain {
       const j = (k % 80000) - 40000;
       const dx = (i + 0.5) * cs - ax;
       const dz = (j + 0.5) * cs - az;
-      if (dx * dx + dz * dz > R * R) this.corrCache.delete(k);
+      if (dx * dx + dz * dz > R * R) {
+        this.corrCache.delete(k);
+        this.corrProv.delete(k);
+      }
     }
   }
 

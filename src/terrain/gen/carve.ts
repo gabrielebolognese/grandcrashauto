@@ -1,5 +1,5 @@
 import type { CorridorSegment } from '../../core/genTypes';
-import { corridorsInRect } from '../../highway/net/corridors';
+import { corridorsInRect, type CorridorPeek } from '../../highway/net/corridors';
 import { CARVE } from './biome';
 
 /**
@@ -20,10 +20,14 @@ const FILL_SLOPE = 0.62; // drop per metre (embankments)
 const BRIDGE_CLEAR = 2.5;
 const TUNNEL_COVER = 10;
 
-/** Safe wrapper: the highway generator may be mid-development; never let it break terrain generation. */
-export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: number): CorridorSegment[] {
+/**
+ * Safe wrapper: the highway generator may be mid-development; never let it break terrain generation.
+ * `peek` (ASK-T1-mxr3fqsy, main thread): cached routes only — a cold route is skipped (`peek.missed++`) instead of
+ * routed synchronously (0.1–1 s each on a teleport arrival); the caller treats such a result as provisional.
+ */
+export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSegment[] {
   try {
-    const r = corridorsInRect(minX - CARVE_MARGIN, minZ - CARVE_MARGIN, maxX + CARVE_MARGIN, maxZ + CARVE_MARGIN);
+    const r = corridorsInRect(minX - CARVE_MARGIN, minZ - CARVE_MARGIN, maxX + CARVE_MARGIN, maxZ + CARVE_MARGIN, peek);
     return Array.isArray(r) ? r : [];
   } catch (err) {
     if (!warned) {
@@ -34,6 +38,7 @@ export function fetchCorridors(minX: number, minZ: number, maxX: number, maxZ: n
   }
 }
 let warned = false;
+export type { CorridorPeek };
 
 const MAXN = 64;
 
@@ -96,8 +101,8 @@ export class CorridorSet {
     this.binStart = start;
   }
 
-  static forRect(minX: number, minZ: number, maxX: number, maxZ: number): CorridorSet {
-    return new CorridorSet(fetchCorridors(minX, minZ, maxX, maxZ), minX, minZ, maxX, maxZ);
+  static forRect(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSet {
+    return new CorridorSet(fetchCorridors(minX, minZ, maxX, maxZ, peek), minX, minZ, maxX, maxZ);
   }
 
   get empty(): boolean {

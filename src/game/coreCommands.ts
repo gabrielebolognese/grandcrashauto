@@ -35,11 +35,16 @@ export function installCoreCommands(): void {
 
 // ─────────────────────────────── helpers ───────────────────────────────
 function groundAt(ctx: GameContext, x: number, z: number): number {
+  // T3 hook (ASK-T1-mxr3fqsy): arrival heights carve exactly (terrain otherwise skips cold highway routes far from the
+  // streaming focus, which still sits at the departure point here)
+  ctx.terrain?.setExact?.(true);
   try {
     const g = ctx.world.groundHeightAt(x, z);
     return Number.isFinite(g) ? g : 0;
   } catch {
     return 0;
+  } finally {
+    ctx.terrain?.setExact?.(false);
   }
 }
 

@@ -650,10 +650,15 @@ export class Environment implements IEnvironment {
     this.camJumped = L.x === L.x && (ax - L.x) * (ax - L.x) + (az - L.z) * (az - L.z) > 1500 * 1500;
     L.set(ax, cam.y, az);
     let ground = CONFIG.world.waterLevel;
+    // ASK-T1-mxr3fqsy: AGL only: never route a cold highway edge under the camera (694 ms on each teleport arrival)
+    const t = this.ctx.terrain;
+    t?.setCoarse?.(true);
     try {
       ground = Math.max(ground, this.ctx.world?.groundHeightAt(cam.x, cam.z) ?? ground);
     } catch {
       /* world not ready */
+    } finally {
+      t?.setCoarse?.(false);
     }
     this.agl = Math.max(0, cam.y - ground);
   }

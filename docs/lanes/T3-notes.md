@@ -753,6 +753,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   runs ≥ 1.5 km down a salt road → toast once per destination × basin. `salt route` (pin at the far gate) + god button.
   Other features can feed nav extra graphs through the same registry (A* edges with no Highways route).
 
+- **ASK-T1-mxr3fqsy teleport corridor cost** (2026-12-17; neon titans were done by T4's `warmRegionJob`, ASK-T1-mxr2b6m4): cached-only ("peek") highway corridor queries on the main
+  thread. `corridorsInRect(…, peek)` (marked T3 hook in T5's corridors.ts: `peekRoute` instead of `getRoute`, skipped
+  cold routes counted in `peek.missed`) → `fetchCorridors / CorridorSet.forRect(…, peek)`. Users: `giantsAround(…,
+  extras, peek)` (Giants.ensureAround passes true; giant rules only, not the W05 extras; provisional cells are never
+  memoized in CELLS, the worker block replaces them), `Terrain.corridorsAt`: exact within `CONFIG.terrain.exactCarveRadius` (700 m) of the focus,
+  else peek + PROVISIONAL cell (`corrProv`, rebuilt ≤ 1/s or at once on an exact query). `terrain.setCoarse(on)`
+  (env trackCamera AGL) / `setExact(on)` (ref-counted, exact wins: T3 hook in coreCommands `groundAt` = teleport /
+  spawn arrival, where the focus still sits at the departure point).
+
 ## Gotchas
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
@@ -825,6 +834,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - B05: the def's height must never sample the terrain: every desert structure that shapes the land (basins, mine
   pits, craters) is hash + noise only (gen/desertSites.ts). Anything drawn on the salt floor checks `sampleTerrain`
   first (rivers, lakes, craters and biome borders bend the floor). Gauntlet cells are main-thread only (sampleTerrain).
+
+- Far main-thread height / site queries: use the peek path (above). A far heightAt now returns uncarved ground near
+  highways whose route isn't cached yet: anything placed for good from it (> 700 m from the focus) may sit off an
+  embankment by a few metres; wrap a precise far placement in `terrain.setExact?.(true/false)`.
 
 ## Decisions (W03)
 - The forced biome stays `CONFIG.terrain.rings.force` (W02's field reads it); `CONFIG.terrain.biomes` holds the

@@ -1274,6 +1274,10 @@ export interface ITerrain extends GameSystem {
   hitTrees?(center: THREE.Vector3, quat: THREE.Quaternion, half: THREE.Vector3, vel: THREE.Vector3): number;
   /** Final ground height (after highway corridor carving) at local x,z. Inside the city/airport bounds: their flat level. */
   heightAt(x: number, z: number): number;
+  /** ASK-T1-mxr3fqsy: ref-counted coarse mode: uncollided heights skip cold highway routes (camera AGL, far probes). */
+  setCoarse?(on: boolean): void;
+  /** ASK-T1-mxr3fqsy: ref-counted exact mode (wins): uncollided heights route what they need (arrival placement). */
+  setExact?(on: boolean): void;
   /** Surface material for tyres/fx (grass, sand, rock→concrete, snow→sand-like, asphalt on carved roads…). */
   surfaceAt(x: number, z: number): SurfaceMaterial;
   biomeAt(x: number, z: number): string;

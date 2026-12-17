@@ -1,6 +1,6 @@
 import { BIOMES } from '../biomes/registry';
 import type { GiantRule } from '../biomes/types';
-import { fetchCorridors } from '../gen/carve';
+import { fetchCorridors, type CorridorPeek } from '../gen/carve';
 import { biomeFieldForRect, newBiomeMix, sampleBiome, weightOf } from '../gen/field';
 import { genFromInfo, newGen, newInfo, sampleTerrain } from '../gen/height';
 import { hash2 } from '../gen/noise';
@@ -164,11 +164,18 @@ function cellSite(R: GiantRuleRef, i: number, j: number, seed: number): Float64A
   const id = siteIdOf(R.idx, i, j);
   const hit = CELLS.get(id);
   if (hit !== undefined) return hit;
+  const missed = PEEK ? PEEK.missed : 0;
   const res = computeSite(R, i, j, seed, salt, id);
+  // ASK-T1-mxr3fqsy: a site tested against cached routes only is provisional (never memoized: the next exact query
+  // recomputes it; the worker block replaces the sync one)
+  if (PEEK && PEEK.missed !== missed) return res;
   if (CELLS.size > 250000) CELLS.clear();
   CELLS.set(id, res);
   return res;
 }
+
+/** ASK-T1-mxr3fqsy: set while a main-thread `giantsAround(…, peek)` runs: highway corridors from cached routes only. */
+let PEEK: CorridorPeek | null = null;
 
 function computeSite(R: GiantRuleRef, i: number, j: number, seed: number, salt: number, id: number): Float64Array | null {
   const cell = R.cell;
@@ -216,7 +223,7 @@ function computeSite(R: GiantRuleRef, i: number, j: number, seed: number, salt: 
   }
   // keep the highways clear
   const pad = rad + 60;
-  const segs = fetchCorridors(px - pad, pz - pad, px + pad, pz + pad);
+  const segs = fetchCorridors(px - pad, pz - pad, px + pad, pz + pad, PEEK ?? undefined);
   for (const g of segs) {
     const dx = g.bx - g.ax;
     const dz = g.bz - g.az;
@@ -254,10 +261,30 @@ export interface GiantsBlock {
 /**
  * Every giant within `radius` m of (cx, cz) (each rule also limited to its own reach). The worker job 'giants'.
  */
-export function giantsAround(cx: number, cz: number, radius: number, seed: number, extras = true): GiantsBlock {
+export function giantsAround(cx: number, cz: number, radius: number, seed: number, extras = true, peek = false): GiantsBlock {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const rules = giantRules();
   const found: Float64Array[] = [];
+  // ASK-T1-mxr3fqsy: main-thread fill after a teleport: the road-clearance test uses cached highway routes only (a
+  // cold route cost 0.1–1 s each; the worker block that follows is exact and replaces these records). Not for the
+  // landmark extras below (their lattice memoizes what it decides from the giants).
+  const prevPeek = PEEK;
+  if (peek) PEEK = PEEK_OBJ;
+  try {
+    giantRulesAround(rules, cx, cz, radius, seed, found);
+  } finally {
+    PEEK = prevPeek;
+  }
+  // W05: the landmarks (one per 3 km cell, the source's own lattice and reach)
+  if (EXTRA && extras) EXTRA.around(cx, cz, radius, seed, EXTRA_BASE, found);
+  const recs = new Float64Array(found.length * GREC);
+  for (let k = 0; k < found.length; k++) recs.set(found[k], k * GREC);
+  const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
+  return { cx, cz, radius, recs, n: found.length, ms };
+}
+const PEEK_OBJ: CorridorPeek = { missed: 0 };
+
+function giantRulesAround(rules: readonly GiantRuleRef[], cx: number, cz: number, radius: number, seed: number, found: Float64Array[]): void {
   for (const R of rules) {
     if (R.extra) continue;
     const reach = Math.min(radius, R.reach);
@@ -280,12 +307,6 @@ export function giantsAround(cx: number, cz: number, radius: number, seed: numbe
       }
     }
   }
-  // W05: the landmarks (one per 3 km cell, the source's own lattice and reach)
-  if (EXTRA && extras) EXTRA.around(cx, cz, radius, seed, EXTRA_BASE, found);
-  const recs = new Float64Array(found.length * GREC);
-  for (let k = 0; k < found.length; k++) recs.set(found[k], k * GREC);
-  const ms = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
-  return { cx, cz, radius, recs, n: found.length, ms };
 }
 
 /** One site by id (ABSOLUTE record, or null): commands / bookmarks resolve ids that are not loaded. */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 887 · 2026-12-17
+Endpoint version: 888 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11720,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v888 · 2026-12-17:** Long teleports no longer stall on routing distant highways for giant sites and the camera height: try 'teleport at 60000 -55000' then 'teleport at -25000 -110000'.
 
 - **v887 · 2026-12-17:** Far wonders, megastructures and neon titan groves now prepare their highway surroundings in tiny slices after a teleport instead of freezing a frame for up to 2 s. Try it: teleport far (god menu > Teleport) and watch the horizon fill in without hitches.
 

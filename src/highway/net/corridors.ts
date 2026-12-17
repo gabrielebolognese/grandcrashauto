@@ -1,6 +1,6 @@
 import type { CorridorSegment } from '../../core/genTypes';
 import { allEdgesNearRect } from './net';
-import { KIND_NAMES, getRoute, routeMayMeet, type EdgeRoute } from './route';
+import { KIND_NAMES, getRoute, peekRoute, routeMayMeet, type EdgeRoute } from './route';
 import { checkSeed, onSeedChange } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
 import { arenaPadSegments } from '../../features/arenas/gen';
@@ -37,7 +37,12 @@ function report(what: string, err: unknown): void {
  * Cost: the first query near an unexplored area routes the nearby macro edges (~1–2k baseHeight samples each); results
  * are cached per edge (LRU), so later queries are cheap.
  */
-export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: number): CorridorSegment[] {
+// T3 hook (ASK-T1-mxr3fqsy): `peek` = cached routes only (never routes a cold edge on this thread); every skipped
+// uncached route bumps `peek.missed` so the caller can treat its result as provisional and refetch later.
+export interface CorridorPeek {
+  missed: number;
+}
+export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSegment[] {
   checkSeed();
   const out: CorridorSegment[] = [];
   // R01: country roads too (terrain carving, map tiles) — except on huge rectangles (zoomed-out map tiles), where
@@ -52,7 +57,14 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
     if (!routeMayMeet(e.key, minX, minZ, maxX, maxZ)) continue;
     let r: EdgeRoute | null;
     try {
-      r = getRoute(e.key);
+      if (peek) {
+        const c = peekRoute(e.key); // T3 hook (ASK-T1-mxr3fqsy)
+        if (c === undefined) {
+          peek.missed++;
+          continue;
+        }
+        r = c;
+      } else r = getRoute(e.key);
     } catch (err) {
       FAILED.add(e.key);
       if (FAILED.size > 2000) FAILED.clear();
