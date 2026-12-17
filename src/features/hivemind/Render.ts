@@ -63,6 +63,7 @@ void main() {
 }`;
 
 const MAX_FLASH = 160;
+const _sz = new THREE.Vector2();
 
 export class HiveRender {
   readonly lights: THREE.Mesh;
@@ -109,7 +110,7 @@ export class HiveRender {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VS,
       fragmentShader: FS,
-      uniforms: { uNight: GLOBAL_UNIFORMS.uNight, uMinAng: { value: HCFG.lightMinAngle } },
+      uniforms: { uNight: GLOBAL_UNIFORMS.uNight, uMinAng: { value: 0.0035 } },
       transparent: true,
       depthWrite: false,
       blending: THREE.CustomBlending,
@@ -201,7 +202,10 @@ export class HiveRender {
     const nearD2 = HCFG.nearDist * HCFG.nearDist;
     const nearCap = Math.min(HCFG.nearCap, this.bodies.instanceMatrix.count);
     let nb = 0;
-    this.mat.uniforms.uMinAng.value = HCFG.lightMinAngle;
+    // minimum light size = lightMinPx CSS pixels at the live FOV (a 390 px phone and a 1440 px monitor read alike)
+    const pc = this.ctx.engine.camera as THREE.PerspectiveCamera;
+    this.ctx.engine.renderer.getSize(_sz);
+    this.mat.uniforms.uMinAng.value = (HCFG.lightMinPx * 2 * Math.tan(((pc.fov || 62) * Math.PI) / 360)) / Math.max(200, _sz.y);
     for (const sw of swarms) {
       const { px, py, pz, vx, vy, vz, st, sd } = sw;
       const enemy = sw.team === 1;

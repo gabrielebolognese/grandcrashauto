@@ -17,12 +17,16 @@ export const HCFG = defineFeatureConfig('hivemind', {
   sepDist: 1.5,
   sepK: 40,
   alignK: 1.2,
-  /** Murmuration blob radius per √drone (m) and its breathing. */
-  blobPerSqrt: 1.15,
+  /** Murmuration blob radius per √drone (m) and its breathing (1.0 → 600 drones ≈ 83 × 27 m). */
+  blobPerSqrt: 1.0,
   blobWave: 0.35,
-  /** Flock anchor above / behind the host (m). */
-  flockUp: 16,
-  flockBack: 14,
+  /**
+   * Flock anchor above / behind the host (m; negative = ahead). The chase camera sits 6–9 m behind and 2 m over the
+   * car looking level: an anchor behind the car is behind the camera (the flock was invisible while driving). 24 m
+   * ahead and 13 m up puts the murmuration in the top half of the frame, over the road ahead.
+   */
+  flockUp: 13,
+  flockBack: -24,
   /** Escort ring radius (m) and height span above the host. */
   escortMin: 12,
   escortMax: 25,
@@ -81,16 +85,32 @@ export const HCFG = defineFeatureConfig('hivemind', {
   liftOmega: 2.2,
   throwSpeed: 48,
   // ── show ──
-  /** Formation width (m), height above the ground (m), distance in front of the camera (m). */
+  /** Formation width (m; text × showTextScale). */
   showWidth: 200,
-  showHeight: 150,
-  showAhead: 260,
-  /** Light size (m) by day / night, and the minimum on-screen size (rad). */
+  showTextScale: 1.5,
+  /**
+   * Self-framing (N03-c, worked out on paper from the 62° chase FOV): the show sits on the camera's horizontal view
+   * line, at least showAhead and at most showMaxDist away, as wide as showFit of the frame, its bottom ≥ showElev°
+   * above the horizon and its top showTopMargin° under the frame's top edge (live pitch: a chase cam's top edge is
+   * ≈ +22°, so a 200 m heart lands ≈ 600 m out), never lower than showClear over the ground (over a point: its
+   * bottom showClear above the ground / the roof).
+   */
+  showAhead: 180,
+  showMaxDist: 900,
+  showFit: 0.55,
+  showElev: 3,
+  showTopMargin: 4,
+  showClear: 35,
+  /** Drones racing out to a far slot go up to this × maxSpeed (then settle at kp). */
+  formTransit: 2.2,
+  /** Light size (m) by day / night, and the minimum on-screen size in CSS pixels (phone screens stay readable). */
   lightDay: 0.45,
   lightNight: 1.6,
-  lightMinAngle: 0.0035,
+  lightMinPx: 4,
   /** Galaxy spin (rad/s). */
   galaxySpin: 0.25,
+  /** Globe spin about the vertical (rad/s). */
+  sphereSpin: 0.2,
   // ── render ──
   /** Bodies drawn as meshes within this (m) of the camera, at most nearCap. */
   nearDist: 60,

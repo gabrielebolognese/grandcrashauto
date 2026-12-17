@@ -151,3 +151,19 @@ export function formation(shape: ShapeId, n: number, w: number, out: Float32Arra
     }
   }
 }
+
+/** Bounds of the first n points of a formation: out = [minX, maxX, minY, maxY, maxAbsZ]. */
+export function formBounds(n: number, pts: Float32Array, out: Float32Array): Float32Array {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z = 0;
+  for (let i = 0; i < n; i++) {
+    const x = pts[i * 3], y = pts[i * 3 + 1], az = Math.abs(pts[i * 3 + 2]);
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (az > z) z = az;
+  }
+  if (!(x1 >= x0)) x0 = x1 = y0 = y1 = 0;
+  out[0] = x0; out[1] = x1; out[2] = y0; out[3] = y1; out[4] = z;
+  return out;
+}

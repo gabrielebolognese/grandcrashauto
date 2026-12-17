@@ -103,6 +103,8 @@ export class Swarm {
   readonly showF = new THREE.Vector3(0, 0, 1);
   showSpin = 0;
   showSpinRate = 0;
+  /** 0 = spin in the picture plane (galaxy, ring), 1 = about the vertical (the globe). */
+  showSpinAxis = 0;
   showLabel = '';
   formReady = false;
   /** Lift: the carried thing's position / velocity (the Hive writes them each step). */
@@ -554,15 +556,37 @@ export class Swarm {
         const k = this.slot[i] * 3;
         const fx = this.form[k], fy = this.form[k + 1], fz = this.form[k + 2];
         const c = Math.cos(this.showSpin), sn = Math.sin(this.showSpin);
-        const rx = fx * c - fy * sn, ry = fx * sn + fy * c;
-        gx = this.showC.x + this.showR.x * rx + this.showU.x * ry + this.showF.x * fz;
-        gyy = this.showC.y + this.showR.y * rx + this.showU.y * ry + this.showF.y * fz;
-        gz = this.showC.z + this.showR.z * rx + this.showU.z * ry + this.showF.z * fz;
+        let rx: number, ry: number, rz: number;
+        if (this.showSpinAxis === 1) {
+          rx = fx * c - fz * sn; ry = fy; rz = fx * sn + fz * c;
+          // the globe turns: a spinning target point moves, give its velocity too (no lag behind the slot)
+          gvx = -(fx * sn + fz * c) * this.showSpinRate;
+          gvz = (fx * c - fz * sn) * this.showSpinRate;
+        } else {
+          rx = fx * c - fy * sn; ry = fx * sn + fy * c; rz = fz;
+          gvx = -ry * this.showSpinRate;
+          gvy = rx * this.showSpinRate;
+        }
+        // (gvx, gvy, gvz) are in show space: rotate into the world (R, U, F)
+        const lx = gvx, ly = gvy, lz = gvz;
+        gvx = this.showR.x * lx + this.showU.x * ly + this.showF.x * lz;
+        gvy = this.showR.y * lx + this.showU.y * ly + this.showF.y * lz;
+        gvz = this.showR.z * lx + this.showU.z * ly + this.showF.z * lz;
+        gx = this.showC.x + this.showR.x * rx + this.showU.x * ry + this.showF.x * rz;
+        gyy = this.showC.y + this.showR.y * rx + this.showU.y * ry + this.showF.y * rz;
+        gz = this.showC.z + this.showR.z * rx + this.showU.z * ry + this.showF.z * rz;
         // a tiny hover wobble so the lights live
         gyy += Math.sin(t * 2.1 + s0 * 30) * 0.25;
         kp = 1.6;
         sepK *= 0.3;
         acc = HCFG.turnAccel * 1.2;
+        // the trip out (shows frame themselves 200–900 m away): a fast stream, then the slow settle into the slot
+        const fdx = gx - px[i], fdy = gyy - py[i], fdz = gz - pz[i];
+        const fd2 = fdx * fdx + fdy * fdy + fdz * fdz;
+        if (fd2 > 40 * 40) {
+          smax = maxS * Math.min(HCFG.formTransit, 1 + Math.sqrt(fd2) / 200);
+          acc = HCFG.turnAccel * 1.6;
+        }
       } else if (s === STAGE || s === DIVE) {
         const ti = this.tg[i];
         const T = ti >= 0 ? this.targets[ti] : undefined;

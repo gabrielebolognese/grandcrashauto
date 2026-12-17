@@ -1034,8 +1034,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - People lift: `startLift` tries `npcs.personRay`, then `ragdolls.rayHit`, then the body; `grabPeople` knocks everyone
     within `liftPeopleR` (hop 2.5 m/s), collects ≤ 6 C03 ids with 9 `ragdolls.nearest` probes (retries 12 steps while
     the bodies spawn), `stepPeople` pins each pelvis to a sway ring under the goal (`ragdolls.pin` rate 2.4, ≤ 34 m/s +
-    host speed); `throwPeople` = `fling` (adds: carry velocity subtracted). Never seen in a browser (user rule): flock
-    / show numbers still untuned by eye.
+    host speed); `throwPeople` = `fling` (adds: carry velocity subtracted).
+  - **N03-c (tuned on paper, still never seen)**: the old show (200 m shape, centre 150 m up, 260 m out) spanned
+    +14°..+43° from a chase cam whose top edge is ≈ +22° (camera 6.3 m back / 1.7 up looking ~9° down): half off
+    screen. `Hive.fitShow()` now frames every shape from its bounds (`formBounds`) + live FOV / aspect / pitch: on the
+    horizontal view line, D = max(showAhead, width fit showFit, height between max(3°, frame bottom) and frame top −
+    4° (≤ 35°)), bottom ≥ showClear 35 m over the ground (2 passes step back over hills), centred on the view line.
+    Anchored shows (`over <place>`, spawnable) keep x/z, bottom 35 m over ground / roof. Auto shows re-frame in front
+    of the camera on every new shape; leaving show mode forgets the placement. Text is 1.5 × wider. FORM drones get
+    the spin velocity as feed-forward (the galaxy's rim lagged 15 m behind its slots), race out at ≤ formTransit 2.2 ×
+    maxSpeed when > 40 m from the slot (~5 s to a 600 m show), sphere spins about the vertical (`showSpinAxis`).
+    Lights: min size in CSS px (`lightMinPx` 4, live FOV) instead of 3.5 mrad (1–2 px on a phone). Murmuration
+    anchor moved 24 m AHEAD + 13 up (was 14 behind = behind the chase camera, the flock was invisible while
+    driving), blobPerSqrt 1.0. Still to do by eye some day: colours / day darkness disc, murmuration size.
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

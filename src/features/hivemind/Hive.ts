@@ -12,7 +12,7 @@ import type { Weapons } from '../weapons/Weapons';
 import type { DestructibleHandle } from '../damage/types';
 import type { RagdollRayHit } from '../ragdolls/types';
 import { HCFG } from './config';
-import { formation, SHAPES, type ShapeId } from './Formations';
+import { formation, formBounds, SHAPES, type ShapeId } from './Formations';
 import { Hits } from './Hits';
 import { HiveRender } from './Render';
 import { HiveSound } from './Sound';
@@ -291,6 +291,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
     if (sw.mode === 'show') {
       for (let i = 0; i < sw.n; i++) if (sw.st[i] === FORM) sw.st[i] = FLY;
       sw.showSpinRate = 0;
+      this.showPlaced = false;
     }
     sw.mode = m;
     if (m === 'show' && sw.out) this.applyShow();
@@ -654,11 +655,21 @@ export class Hive implements FeatureSystem, SwarmWorld {
     if (!sw.out || sw.recalling) this.release();
     else this.applyShow();
     this.ctx.events.emit('hivemind.state', { what: 'show', detail: sw.showLabel });
-    return `show: ${sw.showLabel} (${Math.round(HCFG.showWidth)} m wide, ${sw.n} lights) — FIRE / hive attack tallest = the finale`;
+    const cam = this.ctx.engine.camera.position;
+    const away = Math.sqrt((sw.showC.x - cam.x) ** 2 + (sw.showC.z - cam.z) ** 2);
+    return `show: ${sw.showLabel} (${Math.round(this.showB[1] - this.showB[0])} × ${Math.round(this.showB[3] - this.showB[2])} m, ${Math.round(away)} m away, ${Math.round(sw.showC.y + this.showB[2] - this.ground(sw.showC.x, sw.showC.z))} m up, ${sw.n} lights) — FIRE / hive attack tallest = the finale`;
   }
 
   private showPlaced = false;
+  /** Placed over a point ('over …', the spawnable): stays there. Otherwise the show re-frames in front of the camera. */
+  private showAnchored = false;
+  private showAnchorY = -Infinity;
+  private readonly showB = new Float32Array(5);
 
+  /**
+   * Where the show goes: over a LOCAL point, or (default) along the camera's horizontal view direction. The actual
+   * distance / height come from `fitShow` once the shape's bounds are known.
+   */
   private placeShow(at?: THREE.Vector3): void {
     const sw = this.player;
     const cam = this.ctx.engine.camera;
@@ -666,28 +677,86 @@ export class Hive implements FeatureSystem, SwarmWorld {
     _d.y = 0;
     if (_d.lengthSq() < 1e-4) _d.set(0, 0, 1);
     _d.normalize();
-    if (at) sw.showC.copy(at);
-    else sw.showC.copy(cam.position).addScaledVector(_d, HCFG.showAhead);
-    const ay = at && Number.isFinite(at.y) ? at.y : -Infinity;
-    sw.showC.y = Math.max(this.ground(sw.showC.x, sw.showC.z) + HCFG.showHeight, ay + 70);
-    // the formation faces the camera
-    _w.set(cam.position.x - sw.showC.x, 0, cam.position.z - sw.showC.z);
-    if (_w.lengthSq() < 1) _w.set(-_d.x, 0, -_d.z);
-    _w.normalize();
+    this.showAnchored = !!at;
+    if (at) {
+      sw.showC.copy(at);
+      this.showAnchorY = Number.isFinite(at.y) ? at.y : -Infinity;
+      // the formation faces the camera
+      _w.set(cam.position.x - sw.showC.x, 0, cam.position.z - sw.showC.z);
+      if (_w.lengthSq() < 1) _w.set(-_d.x, 0, -_d.z);
+      _w.normalize();
+    } else {
+      this.showAnchorY = -Infinity;
+      _w.set(-_d.x, 0, -_d.z);
+      sw.showC.copy(cam.position).addScaledVector(_d, HCFG.showAhead);
+    }
     sw.showF.copy(_w);
     sw.showU.set(0, 1, 0);
     sw.showR.set(_w.z, 0, -_w.x);
     this.showPlaced = true;
   }
 
+  /**
+   * Frame the formation (sw.form, already written) for the camera, from its bounds, the live FOV and pitch: far
+   * enough that it fills ≤ showFit of the frame width, its bottom ≥ showElev° above the horizon (and inside the
+   * frame), its top showTopMargin° under the top edge (≤ 35° up), and never lower than showClear over the ground.
+   * Over a point: only the height (bottom showClear over the ground and the roof).
+   */
+  private fitShow(): void {
+    const sw = this.player;
+    const b = formBounds(sw.n, sw.form, this.showB);
+    const W = b[1] - b[0], H = b[3] - b[2], depth = b[4];
+    const clear = HCFG.showClear;
+    if (this.showAnchored) {
+      sw.showC.y = Math.max(this.ground(sw.showC.x, sw.showC.z) + clear, this.showAnchorY + clear) - b[2];
+      return;
+    }
+    const cam = this.ctx.engine.camera;
+    const vf = ((cam as THREE.PerspectiveCamera).fov || 62) * (Math.PI / 360);
+    const aspect = (cam as THREE.PerspectiveCamera).aspect || 16 / 9;
+    const tanV = Math.tan(vf);
+    const tanH = tanV * aspect;
+    // the band of sky the camera sees right now: chase cams look ~9° down (top edge ≈ +22°), a foot cam may look up
+    cam.getWorldDirection(_d);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, _d.y)));
+    const deg = Math.PI / 180;
+    const margin = HCFG.showTopMargin * deg;
+    const eb = Math.max(HCFG.showElev * deg, pitch - vf + margin);
+    const et = Math.min(35 * deg, Math.max(eb + 12 * deg, pitch + vf - margin));
+    const e0 = Math.tan(eb);
+    const e1 = Math.tan(et);
+    const dMax = Math.max(HCFG.showAhead, HCFG.showMaxDist);
+    let D = Math.max(HCFG.showAhead, (W * 0.5) / (tanH * HCFG.showFit) + depth, H / (e1 - e0) + depth);
+    D = Math.min(D, dMax);
+    const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+    const F = sw.showF;
+    let bottom = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      sw.showC.set(cx - F.x * D, 0, cz - F.z * D);
+      bottom = Math.max(cy + D * e0, this.ground(sw.showC.x, sw.showC.z) + clear);
+      // raised over a hill / low camera: step back until the top fits again
+      const need = (bottom + H - cy) / e1 + depth;
+      if (need <= D * 1.02 || D >= dMax) break;
+      D = Math.min(dMax, need);
+    }
+    // centre the shape on the view line (text / arrow are not symmetric)
+    sw.showC.addScaledVector(sw.showR, -(b[0] + b[1]) * 0.5);
+    sw.showC.y = bottom - b[2];
+  }
+
   /** Write the current shape into the flock (slots sorted by angle) and send the free drones to it. */
   private applyShow(): void {
     const sw = this.player;
-    if (!this.showPlaced) this.placeShow();
+    if (!this.showPlaced || !this.showAnchored) this.placeShow();
     const shape: ShapeId = this.shapeIdx >= SHAPES.length ? 'text' : SHAPES[this.shapeIdx];
-    sw.showLabel = formation(shape, sw.n, HCFG.showWidth, sw.form, this.showWord);
+    // text reads better wide (letters 7 cells tall): a wider strip at the same framing
+    const w = shape === 'text' ? HCFG.showWidth * HCFG.showTextScale : HCFG.showWidth;
+    sw.showLabel = formation(shape, sw.n, w, sw.form, this.showWord);
+    this.fitShow();
     sw.showSpin = 0;
-    sw.showSpinRate = shape === 'galaxy' ? HCFG.galaxySpin : shape === 'ring' ? 0.08 : shape === 'sphere' ? 0.15 : 0;
+    sw.showSpinRate = shape === 'galaxy' ? HCFG.galaxySpin : shape === 'ring' ? 0.08 : shape === 'sphere' ? HCFG.sphereSpin : 0;
+    // the globe turns about the vertical; the rest spin in the picture plane
+    sw.showSpinAxis = shape === 'sphere' ? 1 : 0;
     sw.assignSlots(this.casePos);
     for (let i = 0; i < sw.n; i++) if (sw.st[i] === FLY) sw.st[i] = FORM;
   }
@@ -696,11 +765,8 @@ export class Hive implements FeatureSystem, SwarmWorld {
     const sw = this.player;
     const n = SHAPES.length + (this.showWord ? 1 : 0);
     this.shapeIdx = (this.shapeIdx + 1) % n;
-    if (sw.mode !== 'show') {
-      sw.mode = 'show';
-      this.placeShow();
-    }
-    if (!sw.out) this.release();
+    if (sw.mode !== 'show') sw.mode = 'show';
+    if (!sw.out || sw.recalling) this.release();
     else this.applyShow();
     return `formation: ${sw.showLabel}`;
   }
@@ -724,6 +790,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
       sw.showLabel = formation('arrow', sw.n, HCFG.showWidth, sw.form);
       sw.showSpinRate = 0;
       sw.showSpin = 0;
+      sw.showSpinAxis = 0;
       sw.assignSlots(this.casePos);
       for (let i = 0; i < sw.n; i++) if (sw.st[i] === FLY) sw.st[i] = FORM;
       this.finaleT = 1.6;
