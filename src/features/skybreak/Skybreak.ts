@@ -190,6 +190,9 @@ export class SkybreakSystem implements FeatureSystem {
   private gripOn = false;
   private readonly offs: (() => void)[] = [];
   stats = { breaks: 0, panes: 0, sliced: 0, shattered: 0, planted: 0 };
+  /** ?skybreaktest: a crack + a river + the outer dome right after autostart (a smoke run draws every shader once). */
+  private test = typeof location !== 'undefined' && new URLSearchParams(location.search).has('skybreaktest');
+  private testOuter = 0;
   lastError = '';
 
   constructor(readonly ctx: GameContext) {}
@@ -535,6 +538,18 @@ export class SkybreakSystem implements FeatureSystem {
     }
     this.time += dt;
     const off = ctx.origin.offset;
+    if (this.test && this.time > 1 && ctx.game.state === 'driving') {
+      this.test = false;
+      const me = playerPose(ctx);
+      const r = this.crack(me.position.x + me.forward.x * 300, me.position.z + me.forward.z * 300, 'crack');
+      if (r.startsWith('error')) reportError('[skybreak] test', r);
+      if (this.brk) {
+        this.brk.grow = this.brk.cap;
+        this.brk.nextAt = 0;
+      }
+      this.rivers.spawn(me.position.x + off.x + me.forward.x * 25, groundAt(ctx, me.position.x, me.position.z), me.position.z + off.z + me.forward.z * 25, me.forward.x, me.forward.z, 120);
+      this.testOuter = 3;
+    }
     try {
       this.updateBreak(dt);
       this.updatePanes(dt);
@@ -1347,8 +1362,9 @@ export class SkybreakSystem implements FeatureSystem {
     const open = c >= 0 && shell.open[c] > 0.5;
     if (!this.outside && r > b.S && open) this.setOutside(true);
     else if (this.outside && r < b.S - 5) this.setOutside(false);
-    shell.outer.visible = this.outside;
+    shell.outer.visible = this.outside || this.testOuter > 0;
     shell.cap.visible = !this.outside && !!this.brk;
+    if (this.testOuter > 0) this.testOuter -= dt;
     if (this.outside) {
       this.padT -= dt;
       if (this.padT <= 0) {

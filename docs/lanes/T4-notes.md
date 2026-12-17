@@ -1233,6 +1233,38 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Chaos entry 'bloom' (Wild+), spawnable 'bloom.seed', god items bloom.patch/bloom/plague/resonate/freeze/color/clear,
   target provider words `bloom` / `crown`, aim provider = crown tip within 80 m.
 
+- **T4-N06 Skybreak** — `src/features/skybreak/` (feature `skybreak`, fx order 5, ids ['T4-N06']; API
+  `ctx.features.skybreak` = SkybreakSystem: `crack(localX, localZ, size, {target, plan, dir})`, `pane(x, z, plan)`,
+  `heal()`, `clearAll()`, `climb()` (async), `holePoint(out)` ABSOLUTE, `holeOpen`, `outside`, `keepHole`, `nightUp`,
+  `status()`).
+  - Shell = sphere radius S (4 km) around the break's GROUND centre C (ABSOLUTE), impact dir d0 = up. `cells.ts`: a
+    jittered-grid Voronoi in the azimuthal-equidistant plane of d0 (q = θ / cellRad); the SAME integer hash in JS
+    (Math.imul) and GLSL (uint) → the shader's cells and the CPU pane polygons match exactly. Cells packed (i+16) +
+    (j+16)·32, open state in a 32×32 RGBA8 texture (`Shell.setOpen`).
+  - `Shell.ts`: cap mesh (polar grid, dir computed in the vertex shader from the frame uniforms) forced to the far
+    plane, transparent, renderOrder −7, premultiplied: crack web (Voronoi borders + radial cracks, grows with uGrow)
+    + the void (stars/nebula by VIEW direction) in open cells. `outer` = the dome from outside (only when the camera
+    is above S inside an open cell), real depth, open cells discarded.
+  - `Panes.ts`: ONE draw for every pane: merged triangle soup, 144 verts per slot (≤ 12-gon slab), pose in a 4×N
+    RGBA32F texture (pos LOCAL + quat), sky face = env `skyColor` + `cloudDeck` along the original direction (GLSL_ENV_PARS),
+    night face = SPACE_GLSL. No shadows (custom vertex shader, no depth material).
+  - Fall is analytic: loosen 1.3 s (30 m inward) → y = y0 − vt²/g ln cosh(g t / vt) (g 50, vt 450 ≈ 14 s from 3.6 km,
+    NOT the spec's 70 m/s terminal = ~50 s), drift + wind, spin about Y, tilt eased to the plan (flat sky-up / edge /
+    plant). Targeted panes bend their drift onto the target. Landing: groundAt + one physics ray for flat panes (roofs).
+    Slices: D02 `forEachSection` candidates gathered at detach (tallest per lot ≥ 28 m) → `cityDamage.collapse(set,
+    lot, cut slab)` (D03 topples tall ones) + glass + D01 crush. Planted: `colliders.addStatic('skybreak')` cuboid +
+    D01 'glass' handle (hit ≥ 350 → queued shatter), W06 trench, ≤ 12 (oldest shatters).
+  - `ShardRiver.ts`: 3 rivers × 3.2k (phones 1.5k) instanced shards, 1 draw, analytic paths (uniform arrays, LOCAL
+    from ABSOLUTE per frame), heal streams them to the hole. Grip −20 % via `addIceGripLayer` while one lives; tyre
+    glitter on the fx glow pool (≤ 4 per 0.1 s).
+  - Outside: camera-based visuals (`skybreakspace` W07 replace preset, outer dome, veil + chime, silence pad); plane
+    body soft ceiling in fixedUpdate (planes only: hero / others pass freely). Climb: `control.become('plane.viper')`
+    + `control.place` under the hole + `planes.autopilotGamma` each fixed step until outside / pilot input > 0.35.
+  - E08 hook in Apocalypse.ts: skycrack finale runs `skybreak shatter|crack here` (sky shards off), moonfall finale
+    cracks the sky 9 s after impact (level ≥ 2). Chaos 'skybreak' (Wild+, weight 0.3, 1–3 km). `?skybreaktest` = a
+    crack 300 m ahead + a river + the outer dome for 3 s right after autostart (the one smoke run: no shader errors,
+    river + HOLE chip seen).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1295,6 +1327,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- T4-N06 follow-ups: E08's Omen seam is NOT reused as the first crack (own radial cracks); the soft ceiling only
+  holds planes; panes cast no shadows; the sky face matches the dome only seen from near C; crowds just get
+  `npcStartled` (no look-up pose); C03 ragdolls only via D01 impact; planted panes outlive their break (heal flies
+  them to their old home); unverified in a browser beyond the smoke shot (web look from the ground, slicing, outside).
 
 - T4-N03 follow-ups: unverified in a browser (user rule: no smoke): spire shader look, ramp drivability (collider =
   rotated cuboid, friction 1.1), launch strength, skewer pose (car keeps its rotation). Not built: crystal statues
