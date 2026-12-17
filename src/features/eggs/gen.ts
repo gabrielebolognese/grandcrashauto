@@ -29,7 +29,7 @@ export const EGG_INFO: Readonly<Record<EggKind, EggKindInfo>> = {
   skull: { name: 'Skull Island', icon: '💀', code: 4, top: 7, land: 380, ext: 820, blurb: 'a 300 m rock skull: fly through its eyes' },
   bowling: { name: 'Bowling Island', icon: '🎳', code: 5, top: 3, land: 400, ext: 840, blurb: 'a 600 m lane, ten 50 m pins, a 30 m ball' },
   pyramid: { name: 'Pyramid Island', icon: '🔺', code: 3, top: 3, land: 400, ext: 840, blurb: 'a stepped 400 m pyramid with a gold cap' },
-  ufo: { name: 'Crashed UFO', icon: '🛸', code: 2, top: 5, land: 330, ext: 770, blurb: 'a 180 m saucer in a smoking crater. Do not poke it' },
+  ufo: { name: 'Crashed UFO', icon: '🛸', code: 2, top: 14, land: 330, ext: 770, blurb: 'a 180 m saucer in a smoking crater. Do not poke it' },
   dummy: { name: 'Golden Dummy', icon: '🏆', code: 5, top: 4, land: 230, ext: 670, blurb: 'a 220 m gold crash-test dummy, saluting' },
   domino: { name: 'Domino Island', icon: '🁫', code: 5, top: 3, land: 225, ext: 665, blurb: '300 dominoes, 14 m tall, in a spiral' },
   car: { name: 'Car Island', icon: '🚗', code: 5, top: 12, land: 1300, ext: 1750, blurb: 'a 2.4 km island shaped like a car' },
@@ -126,7 +126,9 @@ export function dominoLayout(count: number): Float64Array {
 export const SKULL = { eyeX: 50, eyeY: 175, eyeZ: 118, tunnelR: 30, colliderR: 34, slope: (10 * Math.PI) / 180, height: 300 } as const;
 
 /** Crashed UFO (egg frame): crater + saucer. */
-export const UFO_EGG = { craterR: 150, craterD: 26, rimR: 168, rimH: 7, saucerR: 90, tilt: 0.3, sink: 18 } as const;
+export const UFO_EGG = { craterR: 150, craterD: 12, rimR: 168, rimH: 6, saucerR: 90, tilt: 0.3, sink: 10 } as const;
+/** The saucer centre's height (m): crater floor + sink. */
+export const UFO_Y = 14 - UFO_EGG.craterD + UFO_EGG.sink;
 
 /** Car island (egg frame, front = +z'). */
 export const CARI = {

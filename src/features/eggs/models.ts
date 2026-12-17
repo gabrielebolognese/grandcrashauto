@@ -71,6 +71,10 @@ const PIN_PROFILE: [number, number][] = [
 ];
 
 export function paintPin(p: Painter, x: number, z: number, lo: boolean): void {
+  if (lo) {
+    p.cyl(x, 3 + 22, z, 5, 8, 44, 5, COL.pin);
+    return;
+  }
   const pts = PIN_PROFILE.map(([r, y]) => new THREE.Vector2(r, y));
   const g = new THREE.LatheGeometry(pts, lo ? 6 : 14);
   const m = new THREE.Matrix4().makeTranslation(x, 0, z);
@@ -353,6 +357,22 @@ export function paintLighthouse(p: Painter, glow: Painter | null, lo: boolean): 
 }
 
 export const LIGHTHOUSE_H = 86;
+
+/** The lighthouse as pieces with a y (the builder sorts them into D03 column sections); lamp → glow. */
+export function lighthousePieces(): { y: number; paint(m: Painter, glow: Painter): void }[] {
+  const H = 70;
+  const out: { y: number; paint(m: Painter, glow: Painter): void }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const y0 = (i / 5) * H;
+    const r0 = 9 - (i / 5) * 3;
+    const r1 = 9 - ((i + 1) / 5) * 3;
+    out.push({ y: y0 + H / 10, paint: (m) => m.cyl(0, y0 + H / 10, 0, r1, r0, H / 5, 16, i % 2 ? COL.red : COL.white) });
+  }
+  out.push({ y: H + 1, paint: (m) => m.cyl(0, H + 1, 0, 9, 7, 2, 16, COL.black) });
+  out.push({ y: H + 6, paint: (_m, g) => g.cyl(0, H + 6, 0, 4.5, 4.5, 8, 16, COL.lamp) });
+  out.push({ y: H + 13, paint: (m) => m.cyl(0, H + 13, 0, 0.5, 6.5, 6, 16, COL.red) });
+  return out;
+}
 
 /** Taillights + a giant number plate on the tail cliff (static). */
 export function paintCarDetails(p: Painter, glow: Painter | null, lo: boolean): void {

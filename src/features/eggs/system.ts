@@ -13,7 +13,8 @@ import { EGGS_CFG } from './config';
 import { DuckEgg } from './build/duck';
 import { BowlingEgg } from './build/bowling';
 import { DominoEgg } from './build/domino';
-import { SimpleEgg } from './build/simple';
+import { UfoEgg } from './build/ufo';
+import { CarEgg } from './build/car';
 import { SkullEgg } from './build/skull';
 import { PyramidEgg } from './build/pyramid';
 import { DummyEgg } from './build/dummy';
@@ -39,10 +40,10 @@ const MAKERS: Record<EggKind, new (host: EggHost, site: EggSite) => Egg> = {
   skull: SkullEgg,
   bowling: BowlingEgg,
   pyramid: PyramidEgg,
-  ufo: SimpleEgg,
+  ufo: UfoEgg,
   dummy: DummyEgg,
   domino: DominoEgg,
-  car: SimpleEgg,
+  car: CarEgg,
 };
 
 /**

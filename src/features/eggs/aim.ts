@@ -1,4 +1,4 @@
-import { BOWL, CARI, DOMINO, DUCK_ISLET, dominoLayout, SKULL, UFO_EGG, type EggKind } from './gen';
+import { BOWL, CARI, DOMINO, DUCK_ISLET, dominoLayout, SKULL, UFO_Y, type EggKind } from './gen';
 import type { EggSite } from '../../terrain/gen/islands';
 
 /**
@@ -19,7 +19,7 @@ export function eggAim(kind: EggKind): [number, number, number] {
     case 'pyramid':
       return [0, 140, 0];
     case 'ufo':
-      return [0, 5 - UFO_EGG.craterD + UFO_EGG.sink + 30, 0];
+      return [0, UFO_Y + 30, 0];
     case 'dummy':
       return [0, 24 + 128, 0];
     case 'domino': {

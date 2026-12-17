@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 803 · 2026-12-17
+Endpoint version: 804 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5366,7 +5366,14 @@ Eight ridiculous islands exist in every world from the first second (same seed �
   break one (missiles, a jet, a bomb) and everything above crumbles in stages, gold cap last.
 - **Golden Dummy** `egg-dummy`: a 220 m gold crash-test dummy saluting from a plinth, 6 sections: shoot its knees and
   it topples away from the hit in a shower of gold debris.
-- Crashed UFO, Car Island: see below as they land.
+- **Crashed UFO** `egg-ufo`: a 180 m saucer half-buried in a smoking crater on a mesa, green lights breathing. It is a
+  dormant bomb: enough damage (≈ 2,000 points: a few rockets, a bomb) or ramming it with a car wakes it: 3 s of
+  power-up (lights strobe faster, a rising hum, the camera shakes), then a huge blast (300 m damage radius), a **green
+  ring shockwave 600 m across**, every car / boat / loose thing within 300 m thrown into the air, the crater floods
+  and the saucer splits in two halves that slide apart and sink. `eggs hit ufo` arms it.
+- **Car Island** `egg-car`: a 2.4 km island shaped like a car seen from above (12 m deck, roof plateau, windshield and
+  rear-window lagoons, four round wheel lagoons), two lighthouses for headlights (they sweep; `eggs hit car` topples
+  both), red taillights and a number plate on the tail cliff. Best filmed from 1,500 m up: `teleport egg-car alt 3000`.
 
 Commands:
 - `eggs` → the eight (+ repeats within 20 km) with id, distance, bearing, `intact` / `wrecked`, detail
@@ -5378,7 +5385,8 @@ Commands:
   `fly viper target domino in 9 agl 80` clips the first domino; `fly jumbo target duck in 12`.
 - State: `gca.json().features.eggs` = [{ id, kind, ax, az, km, state, loaded, detail }].
 
-Filmable scene — "Strike!": `teleport egg-bowling; wait 3; gas; turbo on; wait 8` (the car climbs the ramp, rams the
+Filmable scene — "Wake it": `teleport egg-ufo; wait 3; eggs hit ufo; wait 6` (strobe, hum, green ring, cars flying).
+"Strike!": `teleport egg-bowling; wait 3; gas; turbo on; wait 8` (the car climbs the ramp, rams the
 ball, the ball rolls ~450 m into the pins). "Spiral": `teleport egg-domino; wait 3; eggs hit domino; wait 45`.
 
 ### P01 · Fighter jets (Viper, Hammerhead, Wraith)
@@ -10793,6 +10801,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v804 · 2026-12-17:** The Crashed UFO is a dormant bomb: hit it (or `eggs hit ufo`) and after a 3 s power-up it blows a 600 m green ring that throws every car into the air, then sinks in two halves. Car Island is a 2.4 km car seen from above, with lighthouse headlights you can topple.
 
 - **v803 · 2026-12-17:** Roads through the B22 voxel lands are now smooth grey-blue slabs with white square-pixel lane dashes and stacked cream cube posts. Try: drive style voxel speed 40, or God → World → Roads → Drive a biome road style → Pixel slab road.
 

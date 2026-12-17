@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOWL, CARI, DOMINO, dominoLayout, UFO_EGG, type EggKind } from './gen';
+import { BOWL, CARI, DOMINO, dominoLayout, UFO_EGG, UFO_Y, type EggKind } from './gen';
 import { Painter } from './paint';
 import { COL, dummyPieces, paintBall, paintCarDetails, paintDuck, paintLane, paintLighthouse, paintPin, paintPlinth, paintPyramidSection, paintSaucerHalf, paintSkullLo, pinSpots, PYR_SECTIONS } from './models';
 
@@ -26,7 +26,7 @@ export function farGeometry(kind: EggKind): THREE.BufferGeometry {
       for (let s = 0; s < PYR_SECTIONS; s++) paintPyramidSection(p, null, s, true);
       break;
     case 'ufo': {
-      const m = new THREE.Matrix4().makeRotationZ(UFO_EGG.tilt).setPosition(0, 5 - UFO_EGG.craterD + UFO_EGG.sink, 0);
+      const m = new THREE.Matrix4().makeRotationZ(UFO_EGG.tilt).setPosition(0, UFO_Y, 0);
       p.at(m, (q) => {
         paintSaucerHalf(q, null, -1, true);
         paintSaucerHalf(q, null, 1, true);
