@@ -28,9 +28,10 @@ export type Ring = 0 | 1 | 2 | 3 | 4;
 export type BreakMode = 'topple' | 'shatter' | 'pop' | 'squash' | 'burn' | 'melt' | 'collapse' | 'none';
 
 /** Ground shader style (per-vertex `aStyle`, one terrain program for all). Index = the byte in the tile meshes. */
-export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins' | 'wheat';
-/** Append only (the index is baked into the tiles). 'wheat' (B02): wind waves rolling across the tall crops. */
-export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins', 'wheat'];
+export type GroundStyle = 'standard' | 'mirror' | 'grid' | 'voxel' | 'gloss' | 'lava' | 'ice' | 'crystal' | 'ash' | 'veins' | 'wheat' | 'salt';
+/** Append only (the index is baked into the tiles). 'wheat' (B02): wind waves rolling across the tall crops. 'salt'
+ *  (B05): blinding white crust broken into raised polygons, a faint noon glare. */
+export const GROUND_STYLES: readonly GroundStyle[] = ['standard', 'mirror', 'grid', 'voxel', 'gloss', 'lava', 'ice', 'crystal', 'ash', 'veins', 'wheat', 'salt'];
 
 /**
  * One point of the generator, shared by every def's height / shade / scatter masks (REUSED scratch object: read,

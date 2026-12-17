@@ -223,6 +223,10 @@ export class Environment implements IEnvironment {
   releaseSkyOverride(handle: SkyOverrideHandle | null | undefined, fadeS = 3): void {
     this.override.release(handle, fadeS);
   }
+  /** B05: change a pushed override's weight (fades with its own τ). */
+  setSkyOverrideWeight(handle: SkyOverrideHandle | null | undefined, weight: number): void {
+    if (handle) this.override.setHandleWeight(handle, weight);
+  }
   hasSkyPreset(id: string): boolean {
     return hasSkyPreset(id);
   }

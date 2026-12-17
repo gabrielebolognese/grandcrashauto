@@ -67,6 +67,9 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     T({ id: 'violetArch', model: 'lm.violetArch', label: 'Lavender arch', noun: 'Arch', icon: '🌈', rings: [0, 4], radius: 130, proxy: 'arch', rule: { collider: 'none', breaks: 'none', glow: 0xffd47a, proxyHide: 7000 } }),
     T({ id: 'violetGarden', model: 'lm.violetGarden', label: 'Pillar garden', noun: 'Pillars', icon: '🗿', rings: [0, 4], radius: 200, proxy: 'garden', rule: { collider: 'none', breaks: 'none', proxyHide: 4500 } }),
     T({ id: 'ropeBridge', model: 'lm.ropeBridge', label: 'Rope bridge', noun: 'Crossing', icon: '🌉', rings: [0, 4], radius: 90, proxy: 'bridge', rule: { collider: 'none', breaks: 'none', glow: 0xffb347, proxyHide: 1500 } }),
+    // B05: appended too (the desert's own landmarks; old indices / ids unchanged)
+    T({ id: 'radioDish', model: 'lm.radioDish', label: 'Radio telescope', noun: 'Ear', icon: '📡', rings: [1, 2], radius: 62, slope: 0.22, pad: 48, rule: { hp: 12000, glow: 0xff3020 } }),
+    T({ id: 'balancedRock', model: 'lm.balancedRock', label: 'Balanced Rock', noun: 'Rock', icon: '🪨', rings: [1, 2], radius: 105, slope: 0.6, rule: { hp: 14000 } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));

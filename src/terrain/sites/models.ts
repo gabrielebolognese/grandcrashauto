@@ -444,6 +444,45 @@ function ropeBridge(): GiantModel {
   return { height: 14, radius: 84, parts, glowAt: [-half - 2, 11, 0], glowColor: 0xffb347, glowSize: 10, material: 'wood', surface: 'wood', lieDrop: 1 };
 }
 
+/** B05 · "Ear of the Plain": a 110 m radio telescope dish on a concrete pedestal and yoke, looking at the zenith; feed
+ *  legs to the receiver cabin at the focus, a red aviation light on top. Topples (fell) when its HP is gone. */
+function radioDish(): GiantModel {
+  const parts: GiantPart[] = [];
+  parts.push(box([0, 4, 0], [40, 14, 40], CONCRETE));
+  parts.push(tube([0, 10, 0], [0, 70, 0], 9.5, 7.5, WHITE, { seg: 10 }));
+  parts.push(box([0, 74, 0], [30, 9, 16], 0xdedad2));
+  for (const x of [-13, 13]) parts.push(box([x, 80, 0], [4, 12, 10], 0xcfcac0, { minor: true }));
+  // the bowl (open paraboloid with a thin back face), its back truss ring
+  parts.push(lathe([0, 80, 0], [5, 0, 18, 2.6, 30, 7, 42, 13.8, 54, 22.8, 55.2, 24.2, 46, 18, 33, 10.5, 20, 5.4, 6, 2], WHITE, { seg: 20 }));
+  parts.push(torus([0, 92, 0], 40, 1.4, 0xb8b4ac, { seg: 16, minor: true }));
+  // feed legs to the receiver cabin at the focus (y ≈ 80 + 31)
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    parts.push(tube([Math.sin(a) * 47, 97, Math.cos(a) * 47], [0, 110, 0], 0.9, 0.7, 0xd8d4cc, { seg: 4, col: false }));
+  }
+  parts.push(box([0, 112, 0], [6, 6, 6], 0xeeeae2));
+  parts.push(tube([0, 115, 0], [0, 119, 0], 0.4, 0.3, STEEL, { seg: 4, col: false, minor: true }));
+  parts.push(blob([0, 120, 0], [1.4, 1.4, 1.4], 0xff3020, { glow: 1, col: false, seg: 0 }));
+  return { height: 120, radius: 20, parts, glowAt: [0, 120, 0], glowColor: 0xff3020, glowSize: 22, material: 'concrete', surface: 'concrete', lieDrop: 8, column: { y: [-3, 10, 18, 70, 120], half: [[18, 18], [9, 9], [8, 8], [12, 12]] } };
+}
+
+/** B05 · Balanced Rock: a 600 m eroded stone needle, banded red / cream / rust, a dark 140 m boulder balanced on its
+ *  pinched neck. Topples (fell): a 600 m rock coming down across the desert. */
+function balancedRock(): GiantModel {
+  const parts: GiantPart[] = [];
+  const A = 0xb5532f;
+  const B = 0xe8b98a;
+  const C = 0x9c4423;
+  parts.push(blob([0, 0, 0], [150, 60, 130], 0xc8693c, { jitter: 0.3 }));
+  parts.push(tube([0, -20, 0], [6, 150, 4], 96, 78, A, { seg: 9, jitter: 0.25 }));
+  parts.push(tube([6, 148, 4], [10, 270, 2], 78, 62, B, { seg: 9, jitter: 0.25 }));
+  parts.push(tube([10, 268, 2], [6, 380, -2], 62, 44, C, { seg: 9, jitter: 0.25 }));
+  parts.push(tube([6, 378, -2], [0, 470, 0], 44, 26, A, { seg: 8, jitter: 0.2 }));
+  parts.push(blob([14, 530, 6], [92, 68, 80], 0x5a3324, { jitter: 0.3 }));
+  parts.push(blob([-30, 572, -10], [50, 30, 44], 0x6e3424, { jitter: 0.3, minor: true }));
+  return { height: 600, radius: 90, parts, material: 'stone', surface: 'rock', lieDrop: 30, column: { y: [-20, 60, 110, 270, 470, 600], half: [[80, 80], [76, 76], [66, 66], [44, 44], [60, 60]] } };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.violetArch': violetArch(),
   'lm.violetGarden': violetGarden(),
@@ -474,6 +513,8 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.stele': stele(),
   'lm.seaStack': seaStack(),
   'lm.buoyTower': buoyTower(),
+  'lm.radioDish': radioDish(),
+  'lm.balancedRock': balancedRock(),
 };
 
 for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);

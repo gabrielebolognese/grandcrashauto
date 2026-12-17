@@ -116,7 +116,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v5', (shader) => {
+  chain(mat, 'terrain-ground-v6', (shader) => {
     const G = GLOBAL_UNIFORMS;
     shader.uniforms.uSnowLine = G.uSnowLine;
     shader.uniforms.uSnow = G.uSnow;
@@ -206,7 +206,7 @@ ${GROUND_STYLE_COLOR}`,
 
 /**
  * W03 ground styles (per-vertex aStyle → vStyle): 0 standard · 1 mirror · 2 grid · 3 voxel · 4 gloss · 5 lava ·
- * 6 ice · 7 crystal · 8 ash · 9 veins · 10 wheat (B02: wind waves rolling across the tall crops). ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
+ * 6 ice · 7 crystal · 8 ash · 9 veins · 10 wheat (B02: wind waves rolling across the tall crops) · 11 salt (B05 crust). ONE program for every biome (compiled at warm-up); patterns from ABSOLUTE
  * positions (vTWorld + uOrigin) so they never jump on an origin shift.
  */
 const GROUND_STYLE_FNS = /* glsl */ `
@@ -291,6 +291,33 @@ if (st != 0 && stW > 0.01) {
     float wave = 0.5 + 0.5 * sin(along * 0.16 + gust * 5.0);
     float sheen = wave * wave * smoothstep(0.3, 0.72, gust);
     diffuseColor.rgb *= 1.0 + (sheen * 0.2 - 0.045 * (1.0 - wave)) * stW;
+  } else if (st == 11) {
+    // B05 salt crust: polygons 2–4 m across (raised white ridges, beige-grey cells), a faint glare; the pattern fades
+    // out where a texel spans a polygon (no shimmering moiré far away)
+    vec2 q = stP / 3.1;
+    vec2 qi = floor(q);
+    vec2 qf = fract(q);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    float cellH = 0.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j));
+        float hh = stHash(qi + o);
+        vec2 c = o + 0.15 + 0.7 * vec2(hh, stHash(qi + o + 17.31));
+        vec2 dd = qf - c;
+        float d = dot(dd, dd);
+        if (d < d1) { d2 = d1; d1 = d; cellH = hh; }
+        else if (d < d2) { d2 = d; }
+      }
+    }
+    float edge = sqrt(d2) - sqrt(d1);
+    float fw = clamp(length(fwidth(q)) * 1.5, 0.0, 1.0);
+    float vis = 1.0 - smoothstep(0.25, 0.8, fw);
+    float ridge = (1.0 - smoothstep(0.02, 0.1 + fw, edge)) * vis;
+    vec3 salt = vec3(0.86, 0.83, 0.78) * (0.95 + 0.07 * cellH);
+    diffuseColor.rgb = mix(stBase, mix(stBase * (0.95 + 0.06 * cellH), salt * 1.12, ridge), stW * vis);
+    stRough = mix(0.78, 0.5, stW);
   }
 }
 `;

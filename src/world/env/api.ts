@@ -55,6 +55,8 @@ declare module '../../game/contracts' {
     pushSkyOverride?(id: string, weight?: number, fadeS?: number): SkyOverrideHandle | null;
     /** W07: fade a pushed override out (seconds). */
     releaseSkyOverride?(handle: SkyOverrideHandle | null | undefined, fadeS?: number): void;
+    /** B05: change a pushed override's weight 0..1 (it fades there with the handle's own τ). */
+    setSkyOverrideWeight?(handle: SkyOverrideHandle | null | undefined, weight: number): void;
     /** W07: is this sky preset registered? */
     hasSkyPreset?(id: string): boolean;
     /** W07: the sky you see: dominant preset (≥ 0.5), live weights per preset, their sum. */

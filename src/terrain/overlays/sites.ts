@@ -135,6 +135,154 @@ export function archAtCell(i: number, j: number, seed = CONFIG.game.seed): ArchS
   return res;
 }
 
+// ─────────────────────────────── B05 · Arch Gauntlets ───────────────────────────────
+
+/**
+ * B05 · an Arch Gauntlet: 3–5 natural arches in one canyon reach, 380–650 m apart along the floor (one candidate per
+ * 9 km cell, 80 %; the reach must be a real canyon ≥ 350 m deep in the desert). Its arches are ordinary ArchSites
+ * (ids `g<i>_<j>_<k>`, smaller openings: 150–420 m) that Overlays draws, collides and breaks like the others.
+ */
+export interface Gauntlet {
+  id: string;
+  i: number;
+  j: number;
+  arches: ArchSite[];
+  /** ABSOLUTE start of the reach (before the first arch, on the floor) and the heading along it (unit). */
+  sx: number;
+  sz: number;
+  dx: number;
+  dz: number;
+  /** Length of the reach (m) from the start to past the last arch. */
+  length: number;
+}
+
+export const GAUNTLET_CELL = 9000;
+const gCache = new Map<number, Gauntlet | null>();
+let gSeed = NaN;
+
+/** An arch at a centreline point (gx, gz = unit across the canyon), or null when the canyon there can't hold one. */
+function archAt(px: number, pz: number, ux: number, uz: number, seed: number, id: string, key: number, rnd: (k: number) => number, spanMin: number, spanMax: number, minDepth: number, minRise: number): ArchSite | null {
+  const floorY = sampleTerrain(px, pz, INFO, seed);
+  let wallA = -1e9;
+  let wallB = -1e9;
+  for (let d = 150; d <= 900; d += 150) {
+    wallA = Math.max(wallA, sampleTerrain(px - ux * d, pz - uz * d, INFO, seed));
+    wallB = Math.max(wallB, sampleTerrain(px + ux * d, pz + uz * d, INFO, seed));
+  }
+  const depth = Math.min(wallA, wallB) - floorY;
+  if (!(depth > minDepth && floorY > 2)) return null;
+  let half = 80;
+  for (let d = 40; d <= 320; d += 20) {
+    const a = sampleTerrain(px - ux * d, pz - uz * d, INFO, seed) - floorY;
+    const b = sampleTerrain(px + ux * d, pz + uz * d, INFO, seed) - floorY;
+    if (a > 25 || b > 25) break;
+    half = d;
+  }
+  const span = Math.max(spanMin, Math.min(spanMax, half * 2 * (0.95 + 0.25 * rnd(4))));
+  const rise = Math.min(depth * 0.7, span * (0.5 + 0.35 * rnd(5)));
+  if (rise < minRise) return null;
+  return {
+    id,
+    key,
+    ax: px,
+    az: pz,
+    ux,
+    uz,
+    span,
+    rise,
+    thick: span * (0.075 + 0.05 * rnd(6)),
+    width: span * (0.09 + 0.06 * rnd(7)),
+    floorY,
+    hA: sampleTerrain(px - ux * span * 0.5, pz - uz * span * 0.5, INFO, seed),
+    hB: sampleTerrain(px + ux * span * 0.5, pz + uz * span * 0.5, INFO, seed),
+    depth,
+    seed: Math.floor(rnd(8) * 1e9),
+  };
+}
+
+/** The gauntlet of a 9 km cell (cached; null = none). Main thread (~2–6 ms cold: ≈ 250 terrain samples). */
+export function gauntletAtCell(i: number, j: number, seed = CONFIG.game.seed): Gauntlet | null {
+  if (gSeed !== seed || gCache.size > 3000) {
+    gCache.clear();
+    gSeed = seed;
+  }
+  const ck = cellKey(i, j);
+  const hit = gCache.get(ck);
+  if (hit !== undefined) return hit;
+  let res: Gauntlet | null = null;
+  if (desertIdx === -2) desertIdx = biomeIndexOf('desert');
+  if (desertIdx >= 0 && hash2(seed, i, j, 6301) < 0.8) {
+    const p = onCentreline((i + 0.3 + 0.4 * hash2(seed, i, j, 6302)) * GAUNTLET_CELL, (j + 0.3 + 0.4 * hash2(seed, i, j, 6303)) * GAUNTLET_CELL, seed);
+    if (p && Math.floor(p.x / GAUNTLET_CELL) === i && Math.floor(p.z / GAUNTLET_CELL) === j) {
+      const m = sampleBiome(p.x, p.z, seed, MIX);
+      if (m.a === desertIdx && m.t + m.u < 0.12) {
+        const want = 3 + Math.floor(hash2(seed, i, j, 6304) * 2.999);
+        // walk back half the reach so the chain is centred on the candidate, then forward placing arches
+        let dx = -p.gz;
+        let dz = p.gx;
+        if (hash2(seed, i, j, 6305) < 0.5) {
+          dx = -dx;
+          dz = -dz;
+        }
+        const back = canyonWalk(p.x, p.z, -dx, -dz, want * 260, 80, seed);
+        const sx = back.x;
+        const sz = back.z;
+        const sdx = -back.dx;
+        const sdz = -back.dz;
+        const arches: ArchSite[] = [];
+        let x = sx;
+        let z = sz;
+        let hx = sdx;
+        let hz = sdz;
+        let walked = 0;
+        for (let k = 0; k < want + 3 && arches.length < want; k++) {
+          const step = 380 + 270 * hash2(seed, i, j, 6310 + k);
+          const w = canyonWalk(x, z, hx, hz, step, 80, seed);
+          x = w.x;
+          z = w.z;
+          hx = w.dx;
+          hz = w.dz;
+          walked += step;
+          const q = onCentreline(x, z, seed);
+          if (!q) continue;
+          const n = arches.length;
+          const key = 35184372088832 + ck * 8 + n;
+          const rnd = (s: number) => hash2(seed, i * 8 + n, j, 6320 + s);
+          const a = archAt(q.x, q.z, q.gx, q.gz, seed, `g${i}_${j}_${n}`, key, rnd, 150, 420, 300, 70);
+          if (!a) continue;
+          // keep clear of the 3 km cell's own arch (they'd overlap)
+          const own = archAtCell(Math.floor(a.ax / ARCH_CELL), Math.floor(a.az / ARCH_CELL), seed);
+          if (own && (own.ax - a.ax) ** 2 + (own.az - a.az) ** 2 < 420 * 420) continue;
+          arches.push(a);
+        }
+        if (arches.length >= 3) res = { id: `${i}_${j}`, i, j, arches, sx, sz, dx: sdx, dz: sdz, length: walked + 300 };
+      }
+    }
+  }
+  gCache.set(ck, res);
+  return res;
+}
+
+/** The cached gauntlet of a cell: undefined = not computed yet. */
+export function gauntletCached(i: number, j: number, seed = CONFIG.game.seed): Gauntlet | null | undefined {
+  return gSeed === seed ? gCache.get(cellKey(i, j)) : undefined;
+}
+
+/** Gauntlets whose first arch lies within `r` m of an ABSOLUTE point (nearest first; computes missing cells unless
+ *  `cachedOnly`). */
+export function gauntletsNear(ax: number, az: number, r: number, out: Gauntlet[] = [], seed = CONFIG.game.seed, cachedOnly = false): Gauntlet[] {
+  out.length = 0;
+  for (let j = Math.floor((az - r) / GAUNTLET_CELL); j <= Math.floor((az + r) / GAUNTLET_CELL); j++) {
+    for (let i = Math.floor((ax - r) / GAUNTLET_CELL); i <= Math.floor((ax + r) / GAUNTLET_CELL); i++) {
+      const g = cachedOnly ? gauntletCached(i, j, seed) : gauntletAtCell(i, j, seed);
+      if (g && (g.arches[0].ax - ax) ** 2 + (g.arches[0].az - az) ** 2 <= r * r) out.push(g);
+    }
+  }
+  const d2 = (g: Gauntlet) => (g.arches[0].ax - ax) ** 2 + (g.arches[0].az - az) ** 2;
+  out.sort((p, q) => d2(p) - d2(q));
+  return out;
+}
+
 /** The cached arch of a cell: undefined = not computed yet, null = none. */
 export function archCached(i: number, j: number, seed = CONFIG.game.seed): ArchSite | null | undefined {
   if (cacheSeed !== seed) return undefined;
@@ -161,8 +309,10 @@ export function archesNear(ax: number, az: number, r: number, out: ArchSite[] = 
   return out;
 }
 
-/** Arch by id ('i_j'), or null. */
+/** Arch by id ('i_j', or a gauntlet arch 'g<i>_<j>_<k>'), or null. */
 export function archById(id: string, seed = CONFIG.game.seed): ArchSite | null {
+  const g = /^g(-?\d+)_(-?\d+)_(\d+)$/.exec(id);
+  if (g) return gauntletAtCell(Number(g[1]), Number(g[2]), seed)?.arches[Number(g[3])] ?? null;
   const m = /^(-?\d+)_(-?\d+)$/.exec(id);
   return m ? archAtCell(Number(m[1]), Number(m[2]), seed) : null;
 }
@@ -296,5 +446,6 @@ export function ledgeCached(i: number, j: number, seed = CONFIG.game.seed): Ledg
 export function resetArchSites(): void {
   cache.clear();
   ledgeCache.clear();
+  gCache.clear();
   desertIdx = -2;
 }

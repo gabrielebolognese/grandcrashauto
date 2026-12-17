@@ -15,7 +15,7 @@ import { G, groups, RAPIER as R } from '../../core/Physics';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { DamageHit, DestructibleHandle } from '../../features/damage/types';
-import { ARCH_CELL, archAtCell, archCached, type ArchSite } from './sites';
+import { ARCH_CELL, GAUNTLET_CELL, archAtCell, archCached, gauntletAtCell, gauntletCached, type ArchSite } from './sites';
 import { buildArch, type ArchGeometry } from './builders/arch';
 import { hash2 } from '../gen/noise';
 import { Rockfall } from './Rockfall';
@@ -24,6 +24,9 @@ import { Ledges } from './Ledges';
 
 const ROCK = 0xb5532f;
 const DRAW_MAX = 4;
+/** B05: gauntlet arches drawn on top of the DRAW_MAX ordinary ones (within GAUNTLET_DRAW m of the camera). */
+const GAUNTLET_MAX = 5;
+const GAUNTLET_DRAW = 7000;
 
 interface Piece {
   mesh: THREE.Mesh;
@@ -94,13 +97,15 @@ export class Overlays {
   private broken = new Set<string>();
   private near: ArchSite[] = [];
   private pending: number[] = [];
+  /** B05: gauntlet cells still to compute (same packing as `pending`, 9 km cells). */
+  private pendingG: number[] = [];
   private frame = 0;
   private lastX = NaN;
   private lastZ = NaN;
   private offs: (() => void)[] = [];
   private hidden = false;
   private slowT = 0;
-  readonly stats = { cells: 0, near: 0, drawn: 0, colliders: 0, collapsed: 0, pending: 0 };
+  readonly stats = { cells: 0, near: 0, drawn: 0, colliders: 0, collapsed: 0, pending: 0, gauntlet: 0 };
   /** Boulder fields on every steep slope (blasts / crashes / quakes within 80 m let them go). */
   readonly rockfall: Rockfall;
   /** Cave mouths cut into the canyon walls: their rock roofs (the slot itself is in the heightfield). */
@@ -149,6 +154,20 @@ export class Overlays {
         if (!a) continue;
         const d = Math.sqrt((a.ax - ax) ** 2 + (a.az - az) ** 2);
         if (d <= r) out.push({ a, d });
+      }
+    }
+    // B05: gauntlet arches (computed within 12 km, cached ones beyond)
+    const gr = r;
+    for (let j = Math.floor((az - gr) / GAUNTLET_CELL); j <= Math.floor((az + gr) / GAUNTLET_CELL); j++) {
+      for (let i = Math.floor((ax - gr) / GAUNTLET_CELL); i <= Math.floor((ax + gr) / GAUNTLET_CELL); i++) {
+        const cxm = (i + 0.5) * GAUNTLET_CELL - ax;
+        const czm = (j + 0.5) * GAUNTLET_CELL - az;
+        const g = cxm * cxm + czm * czm < 12000 * 12000 ? gauntletAtCell(i, j) : gauntletCached(i, j);
+        if (!g) continue;
+        for (const a of g.arches) {
+          const d = Math.sqrt((a.ax - ax) ** 2 + (a.az - az) ** 2);
+          if (d <= r) out.push({ a, d });
+        }
       }
     }
     out.sort((p, q) => p.d - q.d);
@@ -208,6 +227,11 @@ export class Overlays {
         archAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
       }
       if (!this.pending.length) this.lastX = NaN; // re-collect with the new cells
+    } else if (this.pendingG.length) {
+      // B05 gauntlets: one cell per frame (≈ 2–6 ms cold), after the ordinary arches
+      const k = this.pendingG.pop()!;
+      gauntletAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
+      if (!this.pendingG.length) this.lastX = NaN;
     }
     this.stats.pending = this.pending.length;
     this.sync(focusAx, focusAz, C.archColliderDist);
@@ -248,6 +272,30 @@ export class Overlays {
     });
     near.sort((a, b) => (a.ax - cx) ** 2 + (a.az - cz) ** 2 - ((b.ax - cx) ** 2 + (b.az - cz) ** 2));
     if (near.length > DRAW_MAX) near.length = DRAW_MAX;
+    // B05: the nearest gauntlet's arches (on top of the ordinary ones)
+    this.pendingG.length = 0;
+    const gr = Math.min(r, GAUNTLET_DRAW);
+    let gBest: ArchSite[] | null = null;
+    let gD = Infinity;
+    for (let j = Math.floor((cz - gr) / GAUNTLET_CELL); j <= Math.floor((cz + gr) / GAUNTLET_CELL); j++) {
+      for (let i = Math.floor((cx - gr) / GAUNTLET_CELL); i <= Math.floor((cx + gr) / GAUNTLET_CELL); i++) {
+        const g = gauntletCached(i, j);
+        if (g === undefined) {
+          this.pendingG.push((i + 32768) * 65536 + (j + 32768));
+          continue;
+        }
+        if (!g) continue;
+        for (const a of g.arches) {
+          const d = (a.ax - cx) ** 2 + (a.az - cz) ** 2;
+          if (d < gD && d <= gr * gr) {
+            gD = d;
+            gBest = g.arches;
+          }
+        }
+      }
+    }
+    if (gBest) for (let k = 0; k < gBest.length && k < GAUNTLET_MAX; k++) near.push(gBest[k]);
+    this.stats.gauntlet = gBest ? gBest.length : 0;
     this.stats.cells = cells;
     this.stats.near = near.length;
   }
