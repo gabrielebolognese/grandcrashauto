@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 766 · 2026-12-17
+Endpoint version: 767 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -344,6 +344,8 @@ Hits go through the destruction core: anything that can break, breaks.
 | Command | Effect |
 |---|---|
 | `rec on` · `rec off` | recording mode |
+| `hud full` · `hud minimal` · `hud clean` | HUD density: always on · fades while you fly / drive fast (default) · essentials only (U03) |
+| `cinematic on` · `cinematic off` | letterbox bars + a clean frame (U03; the director, replays, nukes and big slow-mo moments do it on their own) |
 | `panel off` · `panel on` | hide or show the text panel |
 | `menu` | main menu |
 
@@ -8068,6 +8070,46 @@ Scene (island hop, ~16 s): `map time live; map island volcanic 0.05; wait 3; map
 wait 10` — the map flies to the nearest volcanic island, its card up, then the warhead lands on the cone. Simpler:
 `map island sandbar; wait 3; map go island.<key> 500` (or `island sandbar land` for the belly-slide approach).
 
+### U03 · Minimal cinematic HUD
+
+What it is: the screen belongs to the destruction. The HUD is a whisper: a small mode card top-right (the car's
+speedo; in a plane airspeed, height above ground and a throttle bar; other modes show their owner's card), a thin
+reticle when a weapon wants one, and the touch buttons. With the default **minimal** HUD, 2.5 s without touching
+anything while you drive faster than 60 km/h, fly or are airborne, the extras (mode card, clock, chips, mode
+buttons) melt to transparent and the essential controls drop to "opacity while moving"; any tap, key (not the
+driving keys) or pad button brings everything back for 3 s. The ☰ GOD and MAP corners never fade below 35 %.
+
+**Cinematic moments**: black letterbox bars (9 % of the height each) glide in and every HUD layer fades out (toasts
+stay). It happens on its own for the director's cuts, replays, a nuke (3 s) and every big slow-mo moment (a slow-mo
+dip ≤ 0.5× lasting ≥ 1 s: titan falls, bomber runs, strikes…); `cinematic on` holds it for filming. A tap or key
+shows the controls under the bars for 3 s. Bars stay at least 1.2 s (no flicker) and drop when you go back to the menu.
+
+**The HUD takes the hit**: a blast bigger than 40 m within 150 m of you jolts every button 6 px outward and flashes
+a hairline glass crack across the screen for 0.8 s, centred where the blast is on screen, then it all snaps back.
+
+Densities: **full** = the old always-on HUD (no auto-fade, no automatic letterbox), **minimal** (default, phones
+too), **clean** = only movement, FIRE / ALT, explode and the corners (a tap shows the rest for 3 s). Recording mode
+(F8 / `rec on`) still wins over every density. Settings → Controls → Screen → HUD, or god menu → World → Screen → HUD.
+
+Controls: PC nothing to learn (F8 hides every button). Pad: any button shows the HUD for 3 s, View held shows all of
+it while held. Phone: tap empty screen = controls back for 3 s (a drag still turns the camera). Toasts: at most 2,
+the same message again counts up (×2, ×3…); on phones big upper-case toasts sit bottom-left above the stick.
+
+| Command | What it does |
+|---|---|
+| `hud` | report: density + cinematic state |
+| `hud full` · `hud minimal` · `hud clean` | HUD density (saved in the settings) |
+| `hud reticle cross` · `hud reticle dot` · `hud reticle lockbox 0.4` · `hud reticle lockbox 1 640 300` · `hud reticle none` | show the reticle (centre or screen px); the lockbox closes in with the lock and turns from red to green at 1 |
+| `hud shock` | the HUD takes a hit (jolt + glass crack) as from a big blast just ahead |
+| `cinematic on` · `cinematic off` (alias `letterbox`) | hold the letterbox + clean frame (owner "agent"); `cinematic` = report with the owners |
+
+Agent state `hud`: `{ density, cinematic, owners }` (owners e.g. `F03`, `replay`, `nuke`, `slowmo`, `agent`).
+
+Filmable scene: `rec on; hud clean; fly jumbo agl 300; wait 3; cinematic on; split; wait 6; cinematic off` (a jumbo
+splits in a clean letterboxed frame). With the HUD visible instead: `hud minimal; fly airliner agl 400; wait 4` (the
+card and buttons melt away by themselves), then `hud shock` (or any blast over 40 m radius within 150 m: a
+crashing airliner, a fuel depot) for the glass crack. Small blasts (a car, one barrel) don't crack the glass.
+
 ### V01 · Vehicle generator (fleet)
 
 One parametric recipe builds every generated car, van, bus and truck: side profile with wheel arches, glasshouse,
@@ -10126,6 +10168,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v767 · 2026-12-17:** The HUD now gets out of the way: drive fast or fly without touching anything and the extras melt away (tap / any key brings them back); director cuts, replays, nukes and big slow-mo moments slide in black letterbox bars over a clean frame, and a huge blast nearby cracks the screen glass. Try it: god menu → World → Screen → HUD (Full / Minimal / Clean), or commands hud clean, cinematic on, hud shock.
 
 - **v766 · 2026-12-17:** Helicopters expose a stable sling-load hook (body, hook point, mass) so the heli magnet and future winches attach cleanly; no gameplay change.
 

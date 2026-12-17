@@ -245,9 +245,27 @@ export class SettingsScreen implements Screen {
         ] as [string, string, string][]
       ).map(([k, p, l]) => h('div', { class: 'key-row' }, h('span', { class: 'key-l', text: l }), h('kbd', { text: k }), h('kbd', { class: 'pad', text: p }))),
     );
+    // U03: HUD density (also in the god menu → World → Screen, command `hud full|minimal|clean`)
+    const hud = new Segmented<Settings['hudDensity']>(
+      'HUD',
+      [
+        { value: 'full', label: 'Full' },
+        { value: 'minimal', label: 'Minimal' },
+        { value: 'clean', label: 'Clean' },
+      ],
+      (v) => this.set({ hudDensity: v }),
+    );
+    this.sync.push(() => hud.set(this.s.hudDensity));
+    const hudSection = h(
+      'div',
+      { class: 'set-group' },
+      sectionTitle('Screen'),
+      row('HUD', 'Minimal fades the extras while you fly or drive fast · Clean keeps only the essentials · tap or press a key to bring it back', hud.el, 'row-wide'),
+    );
     return h(
       'div',
       { class: 'set-page' },
+      hudSection,
       touchSection,
       this.flight(),
       sectionTitle('Driving'),

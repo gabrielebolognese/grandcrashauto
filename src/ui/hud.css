@@ -1145,3 +1145,354 @@
     filter: brightness(1.22) saturate(1.2);
   }
 }
+
+/* ───────────────────────────── U03: minimal cinematic HUD ─────────────────────────────
+ * Root classes (UI.ts): hud-full | hud-minimal | hud-clean (settings.hudDensity), hud-idle (minimal / clean: no
+ * input for 2.5 s while fast / airborne / flying), hud-reveal (3 s after a tap / key / pad button), hud-peek (pad View
+ * held), cinematic (Cinematic.ts: letterbox), hud-shock (Shock.ts: a big blast nearby), has-card (ModeCard.ts).
+ * Features: class `fade-ext` = melts away when idle, `fade-cine` = hidden in cinematic moments, `keep` = never hidden.
+ * Recording mode (rec.css) keeps priority: the density / idle rules skip #ui-root.rec. Opacity / transform only. */
+
+/* the car's speedo: compact (120 wide) */
+.speedo {
+  width: 120px;
+  padding: 6px 10px 7px 11px;
+}
+
+/* ── mode card (planes: airspeed + height; other modes: their owner's provider) ── */
+.mode-card {
+  position: absolute;
+  right: calc(var(--gr) + 54px);
+  top: var(--gt);
+  width: 120px;
+  padding: 6px 11px 7px;
+  border-radius: 15px;
+  background: rgba(18, 22, 40, 0.5);
+  box-shadow: 0 6px 16px rgba(10, 14, 30, 0.22), inset 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+  color: #fff;
+  display: none;
+}
+.mode-card.show {
+  display: block;
+}
+#ui-root.has-card .speedo {
+  display: none;
+}
+.mc-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.mc-big {
+  font: 900 28px/0.95 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.mc-unit {
+  font: 800 10.5px/1 var(--font);
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+.mc-line {
+  margin-top: 3px;
+  text-align: right;
+  font: 800 12px/1.1 var(--font);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.mc-line[hidden] {
+  display: none;
+}
+.mc-meter {
+  display: none;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.mode-card.has-meter .mc-meter {
+  display: block;
+}
+.mc-meter i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #5cc8d6, #ffe39a 70%, #ff7a6b);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.15s linear;
+}
+.mc-big,
+.mc-unit,
+.mc-line {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.5px rgba(10, 14, 30, 0.55);
+}
+
+/* ── letterbox ── */
+.u03-bars {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.u03-bars i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9%;
+  background: #000;
+  transform: scaleY(0);
+  transition: transform 0.25s cubic-bezier(0.4, 0, 1, 1);
+  will-change: transform;
+}
+.u03-bars .cb-top {
+  top: 0;
+  transform-origin: 50% 0;
+  box-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+}
+.u03-bars .cb-bot {
+  bottom: 0;
+  transform-origin: 50% 100%;
+  box-shadow: 0 -2px 18px rgba(0, 0, 0, 0.35);
+}
+.u03-bars.on i {
+  transform: scaleY(1);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* every HUD layer fades out (toasts / .keep stay); a tap / key brings the controls back under the bars for 3 s */
+#ui-root.cinematic:not(.hud-reveal):not(.hud-peek) > :is(.hud, .topbar, .hud-slots, .touch-layer, .walk-layer, .flight-hud, .stunts, .fps-counter, .reticle):not(.keep),
+#ui-root.cinematic:not(.hud-reveal):not(.hud-peek) :is([data-slot], .speedo, .mode-card, .fade-cine, .wpn-root, .wpn-chip):not(.keep) {
+  opacity: 0 !important;
+  transition: opacity 0.35s ease !important;
+}
+
+/* ── auto-fade (minimal / clean): the extras melt away, the essentials sit at the "opacity while moving" ── */
+.hud-tl,
+.mode-card,
+.hs-slot {
+  transition: opacity 0.12s ease-out;
+}
+#ui-root.hud-idle:not(.rec):not(.hud-peek) :is(.fade-ext, .hud-tl, .speedo, .mode-card, .tb-cluster, .hs-chip, .hs-r1, .hs-r2, .hs-r3, .hs-r4, .hs-r5, .hs-r6, .hs-weapon, .wpn-chip, .cam-label) {
+  opacity: 0 !important;
+  transition: opacity 0.6s ease !important;
+}
+#ui-root.hud-idle:not(.rec):not(.hud-peek) .fade-ctl:not(.down):not(.active):not(.pressed):not(:active),
+#ui-root.hud-idle:not(.rec):not(.hud-peek) .boom-fade:not(.pressed):not(.down):not(:active) {
+  opacity: var(--co);
+  transition: opacity 0.6s ease, transform 0.1s ease-out;
+}
+/* the ☰ GOD and MAP corners never fade below 35 % */
+#ui-root:is(.moving, .hud-idle) :is(.hs-god, .hs-map) .fade-ctl:not(.down):not(:active) {
+  opacity: max(var(--co), 0.35);
+}
+
+/* ── clean: movement + FIRE / ALT + explode + the corners (a tap shows the rest for 3 s, pad View held too) ── */
+#ui-root.hud-clean:not(.rec):not(.hud-reveal):not(.hud-peek) :is(.fade-ext, .hud-tl, .speedo, .mode-card, .hs-chip, .hs-r1, .hs-r2, .hs-r3, .hs-r4, .hs-r5, .hs-r6, .hs-weapon, .hs-context, .stunts, .wpn-chip, .cam-label) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s !important;
+}
+#ui-root.hud-clean:not(.rec):not(.hud-reveal):not(.hud-peek) .tb-cluster {
+  opacity: 0.35 !important;
+}
+
+/* ── reticle ── */
+.reticle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+  will-change: transform;
+}
+.reticle.centre {
+  left: 50%;
+  top: 50%;
+  margin: -32px 0 0 -32px;
+}
+#ui-root:not([data-state='driving']) .reticle,
+.reticle[data-kind='none'] {
+  display: none;
+}
+.reticle svg {
+  display: block;
+  overflow: visible;
+}
+.reticle svg > g {
+  display: none;
+}
+.reticle[data-kind='dot'] .rt-dot,
+.reticle[data-kind='cross'] .rt-cross,
+.reticle[data-kind='lockbox'] .rt-box {
+  display: inline;
+}
+.reticle .rt-under {
+  fill: none;
+  stroke: rgba(8, 10, 22, 0.55);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.reticle .rt-dot .rt-under {
+  fill: rgba(8, 10, 22, 0.55);
+  stroke: none;
+}
+.reticle .rt-line {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.reticle .rt-fill {
+  fill: #fff;
+}
+.reticle .rt-box .rt-line,
+.reticle .rt-box .rt-fill {
+  stroke: #ff4d4d;
+  fill: none;
+}
+.reticle .rt-box .rt-fill {
+  fill: #ff4d4d;
+  stroke: none;
+}
+.reticle .rt-corners {
+  transform: scale(calc(1.6 - 0.6 * var(--lk, 0)));
+  transition: transform 0.12s ease-out;
+}
+.reticle.locked .rt-box .rt-line {
+  stroke: #4dff8b;
+}
+.reticle.locked .rt-box .rt-fill {
+  fill: #4dff8b;
+}
+.reticle.locked .rt-corners {
+  animation: u03-lock 0.5s ease-in-out infinite alternate;
+}
+@keyframes u03-lock {
+  to {
+    transform: scale(0.88);
+  }
+}
+
+/* ── the HUD takes the hit: jolt outward + a hairline glass crack where the blast is ── */
+#ui-root.hud-shock > :is(.hud, .topbar, .hud-slots, .touch-layer, .walk-layer, .flight-hud, .reticle) {
+  animation: u03-jolt 0.8s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes u03-jolt {
+  0% {
+    scale: 1;
+  }
+  7% {
+    scale: 1.016;
+  }
+  28% {
+    scale: 0.996;
+  }
+  48% {
+    scale: 1.003;
+  }
+  100% {
+    scale: 1;
+  }
+}
+.hud-crack {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(var(--cx, 50vw), var(--cy, 45vh));
+}
+.hud-crack svg {
+  position: absolute;
+  left: -80vmax;
+  top: -80vmax;
+  width: 160vmax;
+  height: 160vmax;
+  transform: rotate(var(--cr, 0deg));
+}
+.hud-crack .hc-under {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.32);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+.hud-crack .hc-line {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.hud-crack .hc-glint {
+  fill: rgba(255, 255, 255, 0.85);
+}
+#ui-root.hud-shock .hud-crack {
+  animation: u03-crack 0.8s ease-out both;
+}
+@keyframes u03-crack {
+  0% {
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+#ui-root.rec .hud-crack {
+  display: none;
+}
+
+/* ── toasts: max 2 (Hud.ts), ×N merges bump; phones: big, upper-case, high contrast, bottom-left above the stick ── */
+.toast.bump {
+  animation: u03-bump 0.25s ease-out;
+}
+@keyframes u03-bump {
+  40% {
+    scale: 1.08;
+  }
+}
+#ui-root.is-touch[data-state='driving'] .toasts {
+  left: calc(var(--gl) + 4px);
+  top: auto;
+  bottom: calc(var(--gb) + 172px);
+  transform: none;
+  align-items: flex-start;
+  max-width: 46vw;
+}
+#ui-root.is-touch .toast {
+  padding: 7px 13px;
+  font: 800 13px/1.2 var(--font);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-align: left;
+  color: #fff;
+  background: rgba(14, 18, 34, 0.6);
+  box-shadow: 0 4px 14px rgba(10, 14, 30, 0.25), inset 0 0 0 1.5px rgba(255, 255, 255, 0.2);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(10, 14, 30, 0.6);
+}
+/* phone labels: bigger, heavier, outlined (the circles stay ≥ 44 px) */
+#ui-root.is-touch .hs-label {
+  font-size: calc(10 * var(--u));
+  font-weight: 800;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(10, 14, 30, 0.7);
+}
+#ui-root.is-touch :is(.cam-label, .hud-hint) {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}

@@ -2388,6 +2388,20 @@ export const CONFIG = {
     vibrateImpactMin: 0.3, // impact strength (0..1) that buzzes the phone
     fadeMovingKmh: 5, // controls fade to settings.controlsOpacity above this speed (and back below fadeMovingKmh * 0.6)
     orbitDragScale: 1, // multiplier on pixels sent to cameraRig.orbitDrag
+    // U03 minimal cinematic HUD (src/ui/hud/Cinematic.ts, Reticle.ts, ModeCard.ts)
+    hud: {
+      idleAfterS: 2.5, // minimal: no input this long while fast / airborne → the extras melt away
+      revealS: 3, // a tap / key / pad button shows everything this long
+      fadeKmh: 60, // "fast" (or airborne / flying)
+      cineMinOnS: 1.2, // letterbox minimum on-time (no flicker)
+      nukeCineS: 3, // a nuke: automatic cinematic this long (real s)
+      cineSlowScale: 0.5, // a slow-mo dip this deep …
+      cineSlowS: 1.0, // … and this long (real s) is a cinematic moment
+      shockRadius: 40, // blast radius (m) that shakes the HUD …
+      shockRange: 150, // … within this distance (m) of the player
+      shockMs: 800,
+      cardHz: 8, // mode card provider poll rate
+    },
   },
 
   // ───────────────────────────── perf: hitch hunter, task queue, warm-up (owner: T1, Z02) ───────────────

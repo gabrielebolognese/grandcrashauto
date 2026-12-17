@@ -153,6 +153,8 @@ export interface GameActions {
   setMode(mode: PlayerMode): void;
   /** Slow-motion dip: timeScale drops to `scale` and eases back to 1 over `duration` real seconds. */
   slowMo(scale: number, duration: number): void;
+  /** U03: a deep, long slow-mo dip is running (a big moment: the HUD goes cinematic). */
+  readonly slowMoCinematic?: boolean;
   /** Teleport the CAR to a pose with a fade (map teleport). Ignored while the car is exploded. */
   teleportCar(pose: Pose): void;
   /** Part 4 (Z00): an owner blocks gameplay input (god menu, Codex, editor); Game ANDs every block into input.enabled. */
@@ -928,7 +930,41 @@ export interface IUI extends GameSystem {
    * turns it off: `ctx.ui.setMoveStick?.('editor', false)`.
    */
   setMoveStick?(mode: PlayerMode, on: boolean): void;
+  /**
+   * U03: cinematic moment on / off, reference-counted by owner ('F03', 'F08', 'F12', 'G15', 'nuke'…): letterbox
+   * bars slide in and every HUD layer except toasts / `.keep` fades out (minimum on-time 1.2 s). Off when leaving
+   * driving. Touch / a key reveals the controls for 3 s under the bars.
+   */
+  setCinematic(owner: string, on: boolean): void;
+  /** U03: any cinematic owner is on. */
+  readonly cinematic?: boolean;
+  /** U03: the weapon reticle (X01 / P03 drive it). Cheap to call every frame: DOM writes only on change. */
+  setReticle(r: ReticleState): void;
+  /** U03: the top-right mode card of a mode (polled at 8 Hz while that mode is active); null removes it. The car
+   * keeps its speedo unless a provider replaces it. */
+  setModeCard(mode: PlayerMode, p: ModeCardProvider | null): void;
 }
+
+/** U03 · reticle: screen px (x, y) or the centre; lockbox red until lock >= 1, then green. */
+export interface ReticleState {
+  kind: 'none' | 'dot' | 'cross' | 'lockbox';
+  x?: number;
+  y?: number;
+  /** 0..1 lock progress (lockbox). */
+  lock?: number;
+}
+
+/** U03 · mode card content: big value + unit, an optional second line and a 0..1 meter. */
+export interface ModeCardData {
+  big: string;
+  unit: string;
+  line?: string;
+  meter?: number;
+}
+export type ModeCardProvider = () => ModeCardData | null;
+
+/** U03 · HUD density (settings.hudDensity): full = always on, minimal = auto-fade, clean = essentials only. */
+export type HudDensity = 'full' | 'minimal' | 'clean';
 
 /**
  * HUD slots: r1..r6 = the mode's own buttons (right thumb columns), fire / alt / weapon = the weapon cluster, god /

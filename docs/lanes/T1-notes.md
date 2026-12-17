@@ -434,6 +434,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     acceptance check is `node scripts/perf/leak.mjs --mode spawn --leaky` → must FAIL with `explosion · test +50`
     handlers and survivors `test.leaky` grown by ~50.
 
+- **U03 minimal cinematic HUD** (2026-12-17):
+  - `src/ui/hud/Cinematic.ts` (owners Set; auto owners 'nuke' (planeExplosion nuke, 3 s), 'replay' (ctx.replay.active),
+    'slowmo' (`game.slowMoCinematic` = a slowMo dip ≤ 0.5 lasting ≥ 1 s); autos off in density 'full'; min on 1.2 s;
+    menu/title/garage clears; carReset drops unheld bars at once). Element class `u03-bars` (NOT `cine-bars`: P02
+    toggles `#ui-root.cine-bars` itself). `Reticle.ts`, `ModeCard.ts` (core plane card: airspeed, ▲ AGL, throttle meter;
+    `#ui-root.has-card` hides the speedo), `Shock.ts` (radius > 40 within 150 m: root `.hud-shock` = layers `scale`
+    jolt + seeded glass-crack SVG at the blast's screen point). All CSS in hud.css "U03" section.
+  - UI.ts: `hud-full|minimal|clean` root classes from `settings.hudDensity`; `hud-idle` (4 Hz isFast: car > 60 km/h or
+    airborne, plane airborne / fast, other modes via `control.active.handoff`), `hud-reveal` (3 s after a wake),
+    `hud-peek` (pad View held: `input.padViewHeld`), wake = keydown except DRIVE_KEYS, pointerdown on buttons, a TAP
+    (< 12 px, < 450 ms) on the canvas / look surfaces, `input.padPresses` change. Steering / pedals / sticks never wake.
+  - Toasts: max 2, same text merges ×N (Hud.ts Toasts). Phones: bottom-left above the stick, 13 px upper-case outlined.
+  - `src/game/hudCommands.ts`: `hud [full|minimal|clean|reticle …|shock]`, `cinematic [on|off]` (alias letterbox),
+    agent state 'hud', god item core.hudDensity (World ▸ Screen), Codex core.cleanScreen. Settings → Controls → Screen.
+  - Decisions: slot-button labels on phones 10 px (13 px does not fit a 44 px circle; toasts / mode card / hints are
+    13 px), clean keeps the explode button + the top cluster at 35 % (pause on phones), engine buttons stay essentials,
+    the glass crack needs a blast > 40 m (a car / one barrel is too small: the spec's barrel acceptance line can't
+    trigger it; `hud shock` does). Feature HUDs opt in with classes `fade-ext` / `fade-cine` / `keep` (CLAUDE.md).
+  - Follow-ups: asks sent to T7 (X01 / P03 → setReticle), T8 (hero → setModeCard('hero', speed + ki)), T2 (G15
+    photo mode / F08 → setCinematic). Not checked in a browser (build-don't-test): letterbox + idle fade look.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.

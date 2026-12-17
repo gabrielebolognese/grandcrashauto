@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { installMobileCommands } from './mobileCommands';
+import { installHudCommands } from './hudCommands';
 import { takeContextRestore } from '../ui/contextLost';
 import { CONFIG } from '../config';
 import { Engine } from '../core/Engine';
@@ -193,6 +194,7 @@ export class Game implements GameActions {
     installMemoryCommands(ctx); // Z08: mem command, ctx.memory snapshots (debug panel "Memory", scripts/perf/leak.mjs)
     installDrawCommands(); // Z03: draws / xray
     installMobileCommands(ctx); // Z07: phone / quality / battery / gpu / haptics + Codex 'Play on your phone'
+    installHudCommands(ctx); // U03: hud / cinematic + god item HUD density + Codex 'Clean screen'
     if (params.has('featuretest')) registerTestFeature(params.get('featuretest') ?? '');
     this.createFeatures();
 
@@ -863,6 +865,12 @@ export class Game implements GameActions {
     this.hornWasOn = false;
     this.autoResetT = -1;
     this.ctx.events.emit('modeChanged', { mode });
+  }
+
+  /** U03: a deep, long slow-mo dip is running (≤ CONFIG.ui.hud.cineSlowScale for ≥ cineSlowS real seconds). */
+  get slowMoCinematic(): boolean {
+    const H = CONFIG.ui.hud;
+    return this.slowMoT >= 0 && this.slowMoScale <= H.cineSlowScale && this.slowMoDuration >= H.cineSlowS;
   }
 
   slowMo(scale: number, duration: number): void {

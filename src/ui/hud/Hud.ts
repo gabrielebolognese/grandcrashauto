@@ -248,20 +248,50 @@ export class Hud {
   }
 }
 
-/** Stacked short messages (anyone → 'toast' event). Visible in every state. */
+/** Stacked short messages (anyone → 'toast' event). Visible in every state. U03: at most 2 on screen, the same text
+ * again merges into the live one with ×N (and restarts its timer). */
 export class Toasts {
   readonly el: HTMLDivElement;
+  private live = new Map<HTMLElement, { text: string; n: number; span: HTMLSpanElement; timer: number }>();
   constructor() {
     this.el = h('div', { class: 'toasts', 'aria-live': 'polite' });
   }
   show(text: string, ms: number): void {
-    for (const c of Array.from(this.el.children)) if (c.textContent === text && !c.classList.contains('out')) c.remove();
-    const t = h('div', { class: 'toast' }, h('span', { text }));
+    for (const [t, rec] of this.live) {
+      if (rec.text !== text) continue;
+      rec.n++;
+      rec.span.textContent = `${text} ×${rec.n}`;
+      t.classList.remove('bump');
+      void t.offsetWidth;
+      t.classList.add('bump');
+      this.arm(t, ms);
+      return;
+    }
+    const span = h('span', { text });
+    const t = h('div', { class: 'toast' }, span);
     this.el.append(t);
-    while (this.el.children.length > 3) this.el.firstElementChild?.remove();
-    window.setTimeout(() => {
+    this.live.set(t, { text, n: 1, span, timer: 0 });
+    this.arm(t, ms);
+    while (this.el.children.length > 2) {
+      const first = this.el.firstElementChild as HTMLElement | null;
+      if (!first) break;
+      this.drop(first);
+      first.remove();
+    }
+  }
+  private arm(t: HTMLElement, ms: number): void {
+    const rec = this.live.get(t);
+    if (!rec) return;
+    window.clearTimeout(rec.timer);
+    rec.timer = window.setTimeout(() => {
+      this.drop(t);
       t.classList.add('out');
       window.setTimeout(() => t.remove(), 320);
     }, Math.max(600, ms));
+  }
+  private drop(t: HTMLElement): void {
+    const rec = this.live.get(t);
+    if (rec) window.clearTimeout(rec.timer);
+    this.live.delete(t);
   }
 }

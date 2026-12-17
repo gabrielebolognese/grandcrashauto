@@ -221,6 +221,12 @@ export class Input {
   private lookAccX = 0;
   private lookAccY = 0;
   lastDevice: InputDevice = 'keyboard';
+  /** U03: count of gamepad button presses (any button's down edge): the HUD reveals on a change. */
+  padPresses = 0;
+  /** U03: the pad's View button is held right now (the HUD shows in full while held). */
+  get padViewHeld(): boolean {
+    return this.padLive && this.padRaw[PAD_CHORD_HOLD];
+  }
 
   private keys = new Set<string>();
   private triggers = new Set<TriggerAction>();
@@ -768,6 +774,7 @@ export class Input {
       raw[i] = gp.buttons[i]?.pressed ?? false;
       if (raw[i] && !prev[i]) any = true;
     }
+    if (any) this.padPresses++;
 
     // ── View = chord key: a D-pad / Y / X press while it is held is a chord (that button's own meaning stays off
     //    until it is released); View released with no chord within PAD_TAP_MS = GOD ──

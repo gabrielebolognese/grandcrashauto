@@ -24,6 +24,7 @@ export interface Settings {
   controlsOpacity: number; // 0.2..1
   steerSensitivity: number; // 0.5..1.5
   vibration: boolean;
+  hudDensity: 'full' | 'minimal' | 'clean'; // U03: full = always on, minimal = auto-fade, clean = essentials only
   // flight (part 2)
   flightAssisted: boolean; // Assisted (default) / Realistic
   flightTilt: boolean; // tilt the phone to steer the plane
@@ -67,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   controlsOpacity: 0.3, // opacity of touch controls while the car is moving (100% when slow)
   steerSensitivity: 1,
   vibration: true,
+  hudDensity: 'minimal',
   flightAssisted: true,
   flightTilt: false,
   invertPitch: false,
@@ -99,6 +101,7 @@ export function normalizeSettings(raw: unknown): Settings {
   if (!['day', 'sunset', 'night'].includes(out.timeOfDay)) out.timeOfDay = 'day';
   if (!['slider', 'buttons', 'tilt'].includes(out.steeringMode)) out.steeringMode = 'slider';
   if (!['kmh', 'mph'].includes(out.units)) out.units = 'kmh';
+  if (!['full', 'minimal', 'clean'].includes(out.hudDensity)) out.hudDensity = 'minimal';
   if (!['auto', 'clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'].includes(out.weather)) out.weather = 'auto';
   out.dayLengthMin = Math.min(120, Math.max(4, out.dayLengthMin));
   return out;

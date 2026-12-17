@@ -6,7 +6,9 @@ import type { GameState } from '../core/events';
 import type { InputDevice } from '../core/Input';
 import { isMobileDevice } from '../core/Quality';
 import { toggleFullscreen } from '../game/Game';
-import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI, PlayerMode } from '../game/contracts';
+import * as THREE from 'three';
+import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI, ModeCardData, ModeCardProvider, PlayerMode, ReticleState } from '../game/contracts';
+import type { Handoff } from '../game/registry';
 import { DebugPanel } from './debug/DebugPanel';
 import { h, isTouchPrimary } from './dom';
 import { installGestureGuards } from './gestures';
@@ -34,6 +36,10 @@ import { HudSlots } from './hud/Slots';
 import { installCoreButtons } from './hud/CoreButtons';
 import { Haptics } from './haptics';
 import { installContextLoss } from './contextLost';
+import { Cinematic } from './hud/Cinematic';
+import { Reticle } from './hud/Reticle';
+import { ModeCard } from './hud/ModeCard';
+import { HudShock } from './hud/Shock';
 
 type SubScreen = { kind: 'settings' | 'credits'; parent: GameState };
 
@@ -89,12 +95,72 @@ export class UI implements IUI, UIHost {
   private pedaling = false;
   private planeMode: boolean | null = null;
   private noStick = new Set<string>();
+  // ── U03: minimal cinematic HUD ──
+  private readonly cine: Cinematic;
+  private readonly reticle = new Reticle();
+  private readonly card: ModeCard;
+  private shock: HudShock | null = null;
+  /** Seconds since the last input that asks for the HUD (not steering / pedals / sticks). */
+  private idleT = 0;
+  /** Seconds left of an explicit reveal (tap / key / pad button): everything shows, even under the letterbox. */
+  private revealT = 0;
+  private idle = false;
+  private revealed = false;
+  private viewPeek = false;
+  private padPressSeen = 0;
+  private fastT = 0;
+  private fast = false;
+  private tapId = -1;
+  private tapX = 0;
+  private tapY = 0;
+  private tapAt = 0;
+  private readonly ho: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
   constructor(readonly ctx: GameContext) {
     this.haptics = new Haptics(ctx, (p) => this.vibrate(p));
     this.device = isTouchPrimary() || this.isMobile ? 'touch' : 'keyboard';
     this.seenInputDevice = 'keyboard';
     this.slots = new HudSlots(ctx);
+    this.cine = new Cinematic(ctx);
+    this.card = new ModeCard(() => (this.inited ? this.root : null));
+  }
+
+  // ─────────────────────────────── U03 ───────────────────────────────
+  /** U03: a cinematic moment on / off (reference-counted by owner): letterbox + clean frame. */
+  setCinematic(owner: string, on: boolean): void {
+    this.cine.set(owner, on);
+  }
+
+  get cinematic(): boolean {
+    return this.cine.active;
+  }
+
+  /** U03: owners holding the letterbox now (`cinematic` report, agent state 'hud'). */
+  cinematicOwners(): string[] {
+    return this.cine.ownerList();
+  }
+
+  /** U03: the weapon reticle (dot / cross / lockbox), DOM writes only on change. */
+  setReticle(r: ReticleState): void {
+    this.reticle.set(r);
+  }
+
+  /** U03: the top-right mode card of a mode (null removes it). */
+  setModeCard(mode: PlayerMode, p: ModeCardProvider | null): void {
+    this.card.set(mode, p);
+  }
+
+  /** U03: the HUD takes a hit (`hud shock`): as if a big blast went off just ahead. */
+  hudShock(): void {
+    const cam = this.ctx.engine.camera;
+    const p = new THREE.Vector3(0, 0, -30).applyQuaternion(cam.quaternion).add(cam.position);
+    this.shock?.blast(p, Math.max(CONFIG.ui.hud.shockRadius + 1, 60));
+  }
+
+  /** U03: input that asks for the HUD: everything back at once; `reveal` also lifts it out of the letterbox for 3 s. */
+  private wake(reveal: boolean): void {
+    this.idleT = 0;
+    if (reveal) this.revealT = CONFIG.ui.hud.revealS;
   }
 
   /** Part 4 (Z00): a feature button in a fixed HUD slot (see src/ui/hud/Slots.ts). */
@@ -166,7 +232,9 @@ export class UI implements IUI, UIHost {
       this.touch.el,
       this.slots.el,
       this.topbar.el,
+      this.reticle.el,
       this.hud.fps,
+      this.cine.el,
       this.toasts.el,
       this.title.el,
       this.menu.el,
@@ -177,6 +245,12 @@ export class UI implements IUI, UIHost {
       this.fader.el,
       this.rotate.el,
     );
+    // U03: mode card (inside the HUD layer, left of MAP), glass-crack shock overlay (above the bars, under toasts)
+    this.hud.el.append(this.card.el);
+    this.shock = new HudShock(ctx, root);
+    root.insertBefore(this.shock.el, this.toasts.el);
+    this.bindHudWake(root);
+    this.installCoreModeCards();
     if (ctx.debug) {
       this.debugPanel = new DebugPanel(this);
       root.append(this.debugPanel.el);
@@ -391,6 +465,8 @@ export class UI implements IUI, UIHost {
     this.root.style.setProperty('--cs', String(s.controlsScale));
     this.root.style.setProperty('--co', String(s.controlsOpacity));
     this.root.classList.toggle('lefty', s.leftHanded);
+    // U03: HUD density (rec mode keeps priority: rec.css / the U03 rules skip #ui-root.rec)
+    for (const d of ['full', 'minimal', 'clean'] as const) this.root.classList.toggle(`hud-${d}`, s.hudDensity === d);
     this.touch.applyMode();
     this.flightCtl.el.classList.toggle('lefty', s.leftHanded);
   }
@@ -441,6 +517,7 @@ export class UI implements IUI, UIHost {
 
   private bindOrbitDrag(cv: HTMLCanvasElement): void {
     cv.addEventListener('pointerdown', (e) => {
+      this.tapStart(e); // U03: a tap on the empty screen shows the HUD (a drag stays the camera)
       if (this.state !== 'driving' || this.dragId !== null) return;
       // U01: left / right drag orbit unless a live action of this mode owns that button (armed: LMB fires, RMB aims);
       // the middle button always orbits
@@ -505,9 +582,136 @@ export class UI implements IUI, UIHost {
       this.pause.el.classList.toggle('under-map', mapOpen);
     }
     this.slots.update(dt, st === 'driving' && !this.rotate?.shown, this.ctx.game.mode, this.touchOn);
+    this.cine.update(dt, st === 'driving');
+    this.card.update(dt, this.ctx.game.mode, st === 'driving');
+    this.updateHudIdle(dt);
     this.hud.updateFps(dt);
     this.rec.update(dt);
     this.debugPanel?.update(dt);
+  }
+
+  // ─────────────────────────────── U03: auto-fade ───────────────────────────────
+  /** Inputs that ask for the HUD. Driving itself (steering, pedals, sticks, movement keys) does not. */
+  private bindHudWake(root: HTMLElement): void {
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.repeat || DRIVE_KEYS.has(e.code)) return;
+        this.wake(true);
+      },
+      true,
+    );
+    root.addEventListener(
+      'pointerdown',
+      (e) => {
+        const t = e.target as Element | null;
+        if (!t || typeof t.closest !== 'function') return;
+        if (t.closest(DRIVE_SURFACES)) return;
+        if (t.closest('button, [role="button"], .hs-btn, .tb-btn')) this.wake(true);
+        else this.tapStart(e); // the walk / look surfaces = empty screen
+      },
+      true,
+    );
+    window.addEventListener(
+      'pointerup',
+      (e) => {
+        if (e.pointerId !== this.tapId) return;
+        this.tapId = -1;
+        const dx = e.clientX - this.tapX;
+        const dy = e.clientY - this.tapY;
+        if (dx * dx + dy * dy < 144 && performance.now() - this.tapAt < 450) this.wake(true);
+      },
+      true,
+    );
+  }
+
+  private tapStart(e: PointerEvent): void {
+    this.tapId = e.pointerId;
+    this.tapX = e.clientX;
+    this.tapY = e.clientY;
+    this.tapAt = performance.now();
+  }
+
+  /** Per frame: `#ui-root.hud-idle` (minimal / clean: extras melt, essentials at --co), `.hud-reveal` (3 s after a
+   * tap / key / pad button: everything back, even under the letterbox), `.hud-peek` (pad View held: the full HUD). */
+  private updateHudIdle(realDt: number): void {
+    const { ctx } = this;
+    const H = CONFIG.ui.hud;
+    const input = ctx.input;
+    if (input.padPresses !== this.padPressSeen) {
+      this.padPressSeen = input.padPresses;
+      this.wake(true);
+    }
+    const view = input.padViewHeld;
+    if (view !== this.viewPeek) {
+      this.viewPeek = view;
+      this.root.classList.toggle('hud-peek', view);
+    }
+    if (view) this.idleT = 0;
+    else this.idleT += realDt;
+    if (this.revealT > 0) this.revealT -= realDt;
+    const revealed = this.revealT > 0 && this.state === 'driving';
+    if (revealed !== this.revealed) {
+      this.revealed = revealed;
+      this.root.classList.toggle('hud-reveal', revealed);
+    }
+    this.fastT -= realDt;
+    if (this.fastT <= 0) {
+      this.fastT = 0.25;
+      this.fast = this.state === 'driving' && this.isFast(H.fadeKmh);
+    }
+    const idle = ctx.settings.values.hudDensity !== 'full' && this.fast && !revealed && this.idleT >= H.idleAfterS;
+    if (idle !== this.idle) {
+      this.idle = idle;
+      this.root.classList.toggle('hud-idle', idle);
+    }
+  }
+
+  /** Fast, airborne or flying (4 Hz): the moments the HUD should melt away. */
+  private isFast(kmh: number): boolean {
+    const { ctx } = this;
+    const mode = ctx.game.mode;
+    if (mode === 'plane') {
+      if (ctx.walker?.active) return false;
+      const ps = ctx.planes?.state;
+      return !!ps && (!ps.onGround || ps.airspeedKmh > kmh);
+    }
+    if (mode === 'car') {
+      const s = ctx.vehicle.state;
+      return !s.exploded && (Math.abs(s.speedKmh || 0) > kmh || !!s.airborne);
+    }
+    const a = ctx.control?.active;
+    if (!a) return false;
+    try {
+      a.handoff(this.ho);
+    } catch {
+      return false;
+    }
+    const v = this.ho.velocity;
+    return !this.ho.grounded || (v.x * v.x + v.y * v.y + v.z * v.z) * 12.96 > kmh * kmh;
+  }
+
+  /** U03: core mode cards (the car keeps its speedo; the plane gets airspeed + height above ground + throttle). */
+  private installCoreModeCards(): void {
+    const { ctx } = this;
+    const d: ModeCardData = { big: '0', unit: 'KM/H', line: '', meter: 0 };
+    let lastAgl = NaN;
+    this.card.set('plane', () => {
+      const p = ctx.planes;
+      const ps = p?.state;
+      if (!ps || p.crashed || ctx.walker?.active || p.inCockpitSequence) return null;
+      const mph = ctx.settings.values.units === 'mph';
+      d.big = String(Math.round(ps.airspeedKmh * (mph ? 0.621371 : 1)));
+      d.unit = mph ? 'MPH' : 'KM/H';
+      const agl = Math.max(0, ps.altitudeAgl);
+      const q = agl < 1000 ? Math.round(agl / 5) * 5 : Math.round(agl / 100) * 100;
+      if (q !== lastAgl) {
+        lastAgl = q;
+        d.line = q < 1000 ? `▲ ${q} M` : `▲ ${(q / 1000).toFixed(1)} KM`;
+      }
+      d.meter = ps.throttle;
+      return d;
+    });
   }
 
   /** Which control/HUD layers are up: car vs plane, touch vs desktop, crash/cockpit sequence, portrait. */
@@ -581,6 +785,13 @@ export class UI implements IUI, UIHost {
     this.padHeld = any;
   }
 }
+
+/** U03: driving keys don't wake the HUD (holding the gas at 200 km/h is not asking for buttons). */
+const DRIVE_KEYS: ReadonlySet<string> = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'ControlLeft',
+]);
+/** U03: touch surfaces that drive (steering, pedals, sticks, throttle): touching them does not wake the HUD. */
+const DRIVE_SURFACES = '.steer-zone, .pedals, .fs-zone, .fc-right, .wk-zone';
 
 function lockLandscape(): void {
   try {

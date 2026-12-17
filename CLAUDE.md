@@ -170,6 +170,10 @@ conventions, ownership and how to verify your work.
   `priority` wins while both are up, core's mode buttons are -1), `chip` (4, inside the top bar) / `context` (1) are
   priority queues. Every mode but car / plane / foot gets core's touch move stick + drag-to-look; a mode with its own
   touch controls calls `ctx.ui.setMoveStick?.(mode, false)`. Never `backdrop-filter` over the canvas.
+  U03: `ctx.ui.setCinematic(owner, on)` (letterbox + clean frame, ref-counted, auto for director / replay / nuke /
+  `game.slowMo(≤ 0.5, ≥ 1 s)`), `ctx.ui.setReticle({ kind: 'dot'|'cross'|'lockbox'|'none', x?, y?, lock? })`,
+  `ctx.ui.setModeCard(mode, () => ({ big, unit, line?, meter? }) | null)` (top-right, 8 Hz). Your own HUD DOM: class
+  `fade-ext` = melts away when idle (hud minimal), `fade-cine` = hidden in cinematic moments, `keep` = never hidden.
 - **Registries** (`src/game/registry.ts`): `registerPlayable` (Become) · `registerSpawnable` · `registerPlace`
   (ABSOLUTE coords) · `registerCodex` · `registerAgentCommand(name, handler, doc, { feature, aliases, override })` ·
   `registerAgentState` (gca.json().features; live in ?debug "Feature state" + `fstate`, keep readers cheap) ·
