@@ -33,6 +33,7 @@ attribute vec4 aH3;
 attribute vec4 aK;
 attribute vec4 aL;
 uniform float uPaintClock;
+uniform vec3 uWind;
 varying vec2 vP;
 varying vec3 vW;
 varying vec3 vNw;
@@ -56,13 +57,26 @@ void main() {
   }
   vec3 N = normalize(aN.xyz);
   vec3 T = normalize(aT.xyz);
-  vec3 B = cross(N, T);
+  vec3 C = aC.xyz;
   float z = position.z;
   float zz = z < 0.0 ? z * max(aT.w, 1.0) : z;
   // the splash: lands at 55 % and spreads out in 0.15 s
   float rs = r * mix(0.55, 1.0, smoothstep(0.0, 0.15, age));
+  float kind0 = floor(aL.w / 4.0 + 0.001);
+  if (kind0 > 2.5 && kind0 < 3.5) {
+    // T8-N05-b: water slicks drift (the wind + a per-slick current + a slow bounded swirl), spread and turn
+    float sa = min(age, 90.0);
+    float ph = aN.w * 6.2832;
+    vec2 cur = vec2(cos(ph), sin(ph)) * 0.14 + uWind.xz * 0.045;
+    vec2 sw = (vec2(sin(ph + sa * 0.23), cos(ph * 1.7 + sa * 0.19)) - vec2(sin(ph), cos(ph * 1.7))) * (1.2 + 0.08 * r);
+    C.xz += cur * sa + sw;
+    rs *= 1.0 + 0.4 * smoothstep(0.0, 40.0, sa);
+    float ra = sa * 0.025 * (aN.w > 0.5 ? 1.0 : -1.0);
+    T = T * cos(ra) + cross(N, T) * sin(ra);
+  }
+  vec3 B = cross(N, T);
   float lift = 0.05 + 0.006 * r;
-  vec3 lp = aC.xyz + T * (position.x * rs) + B * (zz * rs) + N * (h + lift);
+  vec3 lp = C + T * (position.x * rs) + B * (zz * rs) + N * (h + lift);
   vec4 wp = modelMatrix * vec4(lp, 1.0);
   vW = wp.xyz;
   vNw = normalize(mat3(modelMatrix) * N);
@@ -232,7 +246,7 @@ export function paintMaterial(): THREE.ShaderMaterial {
   shared = new THREE.ShaderMaterial({
     name: 'fx-paint',
     uniforms: {
-      uPaintClock: PAINT_UNIFORMS.uPaintClock,
+      uPaintClock: PAINT_UNIFORMS.uPaintClock, uWind: G.uWind,
       uNight: G.uNight, uWetness: G.uWetness, uSunDir: G.uSunDir, uSunColor: G.uSunColor, uFogColor: G.uFogColor,
       uFogFar: G.uFogFar, uDripSpeed: PAINT_DRIP,
       uTHaze: HORIZON_UNIFORMS.uTHaze, uHHaze: HORIZON_UNIFORMS.uHHaze,

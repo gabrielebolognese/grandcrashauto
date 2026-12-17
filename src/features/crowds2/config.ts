@@ -31,6 +31,8 @@ export const C2 = defineFeatureConfig('crowds2', {
   /** The panic wave: an event of radius r starts a ring at `speed` m/s; people within reach·r flee when it reaches them;
    * contagion within `contagionR` m after 0.3–0.8 s; the wave dies `beyond` m past the reach. */
   panic: {
+    /** T8-N05-b: festive areas (festival) cheer blasts up to this radius (m) as part of the show; bigger ones panic them. */
+    festiveCalmR: 24,
     speed: 6,
     reach: 2.2,
     beyond: 250,

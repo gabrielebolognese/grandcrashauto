@@ -767,6 +767,76 @@ export class Sfx {
     this.vocalEnds.push(t + dur);
   }
 
+  /**
+   * T8-N05-b · a giggle: n aspirated "hee-hee-ha" syllables (falling pitch, formants sliding i → a), positional. Shares
+   * the vocal cap with the screams (+1), so a powder cloud never drowns the mix.
+   */
+  giggle(pos: Vec3Like, n = 5, delay = 0, gainMul = 1): void {
+    const N = CONFIG.audio.npc;
+    const now = this.now;
+    let active = 0;
+    for (let i = this.vocalEnds.length - 1; i >= 0; i--) {
+      if (this.vocalEnds[i] < now) this.vocalEnds.splice(i, 1);
+      else active++;
+    }
+    if (active >= N.maxConcurrent + 1) return;
+    const v = this.voice('sfx', 4, pos, { send: 0.18, ref: 7 });
+    if (!v) return;
+    this.count('giggle');
+    const ac = this.ac;
+    const female = Math.random() < 0.6;
+    const f0 = female ? rnd(270, 350) : rnd(150, 205);
+    const fs = female ? 1.18 : 1;
+    const syl = rnd(0.1, 0.14);
+    n = Math.max(2, Math.min(9, Math.round(n)));
+    const t = now + 0.01 + delay;
+    const dur = n * syl + 0.08;
+    const level = N.level * 0.85 * gainMul;
+    const src = ac.createOscillator();
+    src.type = 'sawtooth';
+    src.frequency.setValueAtTime(f0 * 1.3, t);
+    for (let k = 0; k < n; k++) {
+      const tk = t + k * syl;
+      const p = f0 * (1.28 - (0.34 * k) / n);
+      src.frequency.setValueAtTime(p * 1.08, tk);
+      src.frequency.exponentialRampToValueAtTime(p * 0.9, tk + syl * 0.8);
+    }
+    const sum = v.add(ac.createGain());
+    const vi = VOWELS.i, va = VOWELS[Math.random() < 0.5 ? 'a' : 'ae'];
+    for (let k = 0; k < 3; k++) {
+      const bp = v.add(ac.createBiquadFilter());
+      bp.type = 'bandpass';
+      bp.Q.value = VOCAL_Q[k];
+      bp.frequency.setValueAtTime(vi[k] * fs, t);
+      bp.frequency.linearRampToValueAtTime(va[k] * fs, t + dur);
+      const g = v.add(ac.createGain());
+      g.gain.value = VOCAL_G[k];
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(sum);
+    }
+    // syllable pulses: voiced ~55 % then a breathy gap ("h" noise at each onset)
+    const env = v.add(ac.createGain());
+    env.gain.setValueAtTime(0, t);
+    for (let k = 0; k < n; k++) {
+      const tk = t + k * syl;
+      const a = level * (1 - 0.07 * k);
+      env.gain.setValueAtTime(0, tk);
+      env.gain.linearRampToValueAtTime(a, tk + 0.018);
+      env.gain.linearRampToValueAtTime(a * 0.55, tk + syl * 0.55);
+      env.gain.linearRampToValueAtTime(0, tk + syl * 0.86);
+      this.noise(v, v.out, tk, 'white', 'bandpass', 1900 * fs, 1500 * fs, 1, level * 0.32, 0.004, 0.028);
+    }
+    const lp = v.add(ac.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 4200;
+    sum.connect(env);
+    env.connect(lp);
+    lp.connect(v.out);
+    v.src(src, t, t + dur + 0.05);
+    this.vocalEnds.push(t + dur);
+  }
+
   npcStartled(e: GameEvents['npcStartled']): void {
     const now = this.now;
     if (now - this.lastStartleT < CONFIG.audio.npc.cooldownMs / 1000) return;

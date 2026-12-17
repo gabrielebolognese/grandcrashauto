@@ -12,6 +12,7 @@ const HOOK = [
   12, R, 15, R, 19, R, 22, R, 19, R, 17, 15, R, 12, R, R,
 ];
 const CH = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
+const _gp = { x: 0, y: 0, z: 0 };
 const hz = (st: number) => (st <= -90 ? 0 : ROOT * Math.pow(2, st / 12));
 
 interface Stage {
@@ -95,6 +96,21 @@ export class FestivalSounds {
         s.step++;
         s.next += q;
       }
+    }
+  }
+
+  /**
+   * T8-N05-b · the giggle layer: `n` people laughing around (x, y, z) within `spread` m over `over` s (powder clouds,
+   * the drop, a car through the dancers). Capped with the vocal voices, so asking for many is safe.
+   */
+  giggles(x: number, y: number, z: number, n: number, spread = 8, over = 1.6, gain = 1): void {
+    if (this.ctx.settings.values.muted) return;
+    const m = Math.max(1, Math.min(8, Math.round(n)));
+    for (let k = 0; k < m; k++) {
+      _gp.x = x + (Math.random() - 0.5) * 2 * spread;
+      _gp.y = y + 1.5;
+      _gp.z = z + (Math.random() - 0.5) * 2 * spread;
+      this.sfx.giggle(_gp, 3 + Math.random() * 4, (k / m) * over + Math.random() * 0.25, gain * (0.7 + Math.random() * 0.5));
     }
   }
 

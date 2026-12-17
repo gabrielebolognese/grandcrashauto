@@ -48,6 +48,8 @@ export interface CrowdArea {
   /** Rect (centre x/z, half extents along its own axes, yaw) or polygon (x, z pairs). */
   rect: { x: number; z: number; hw: number; hd: number; yaw: number } | null;
   poly: Float64Array | null;
+  /** T8-N05-b: a party crowd (festival): small blasts are part of the show (they cheer), only big ones panic it. */
+  festive: boolean;
   sites: CrowdSite[];
 }
 
@@ -608,7 +610,7 @@ export class CrowdManager {
     }
     const gy = this.ground(cx, cz);
     const f = def.facing;
-    const area: CrowdArea = { id, kind: def.kind, x: cx, y: def.y ?? (Number.isFinite(gy) ? gy : 0), z: cz, reach, cx: f && typeof f !== 'number' ? f.x : cx, cz: f && typeof f !== 'number' ? f.z : cz, rect, poly, sites: [] };
+    const area: CrowdArea = { id, kind: def.kind, x: cx, y: def.y ?? (Number.isFinite(gy) ? gy : 0), z: cz, reach, cx: f && typeof f !== 'number' ? f.x : cx, cz: f && typeof f !== 'number' ? f.z : cz, rect, poly, sites: [], festive: !!def.festive };
     // facing: a yaw or a point (stands face the pitch, sunbathers the sea)
     const facing = typeof f === 'number' ? f : f ? Math.atan2(f.x - cx, f.z - cz) : rect ? rect.yaw : 0;
     const Fx = Math.sin(facing), Fz = Math.cos(facing);

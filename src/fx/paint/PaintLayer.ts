@@ -97,7 +97,7 @@ export const PAINT_CFG = {
   rainWashS: 0.08,
 };
 
-class SplatBuffer {
+export class SplatBuffer {
   readonly mesh: THREE.Mesh;
   readonly geo: THREE.InstancedBufferGeometry;
   readonly attrs: THREE.InstancedBufferAttribute[] = [];
@@ -182,6 +182,8 @@ export class PaintLayer {
   private world: SplatBuffer | null = null;
   private carBuf: SplatBuffer | null = null;
   private carParent: THREE.Object3D | null = null;
+  /** T8-N05-b: extra buffers their owners drive (traffic car splats): cleared by wash / clear, disposed with the layer. */
+  private extra: SplatBuffer[] = [];
   clock = 0;
   private jobs: Job[] = [];
   private jobPool: Job[] = [];
@@ -210,6 +212,30 @@ export class PaintLayer {
       ev.on('originShift', (e) => this.shift(e.delta.x, e.delta.y ?? 0, e.delta.z)),
       ev.on('carReset', () => this.carBuf?.clear()),
     );
+  }
+
+  /**
+   * T8-N05-b: a small splat buffer whose splats the caller moves every frame (writes `arr[0..2]` = centre / tangent /
+   * normal xyz in LOCAL space, then `setUpdateRange` on those attrs). One more draw call; LOCAL, never origin-shifted.
+   */
+  attachedBuffer(cap: number, name: string): SplatBuffer {
+    const b = new SplatBuffer(cap, name);
+    this.ctx.engine.scene.add(b.mesh);
+    this.extra.push(b);
+    return b;
+  }
+
+  /** Write a new splat into an attached buffer (ring slot returned). */
+  writeAttached(buf: SplatBuffer, o: SplatOpts): number {
+    const i = buf.take();
+    this.writeSlot(buf, i, o);
+    return i;
+  }
+
+  /** Fill the shared options object (callers then tweak kind / normal before writeAttached). */
+  opts(x: number, y: number, z: number, r: number, color: number, style = 0): SplatOpts {
+    this.resetOpts(_sp, x, y, z, r, color, style);
+    return _sp;
   }
 
   get capacity(): number {
@@ -579,6 +605,7 @@ export class PaintLayer {
     buf.dirtyAll();
     for (const v of PEOPLE_PAINT.uPaintC.value) v.w = Math.min(v.w, this.clock - PAINT_CFG.peopleFade * 0.6);
     this.carBuf?.clear();
+    for (const b of this.extra) b.clear();
     this.jobs.length = 0;
     this.washT = this.clock;
   }
@@ -587,6 +614,7 @@ export class PaintLayer {
   clear(): void {
     this.world?.clear();
     this.carBuf?.clear();
+    for (const b of this.extra) b.clear();
     this.jobs.length = 0;
     for (const v of PEOPLE_PAINT.uPaintS.value) v.w = 0;
   }
@@ -655,6 +683,8 @@ export class PaintLayer {
     this.offs.length = 0;
     this.world?.dispose();
     this.carBuf?.dispose();
+    for (const b of this.extra) b.dispose();
+    this.extra.length = 0;
     this.world = null;
     this.carBuf = null;
     this.carParent = null;

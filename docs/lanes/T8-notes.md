@@ -130,9 +130,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `Sfx.festivalStep`). Commands `paint …`, `festival …`, `powderballoon`; god World ▸ Paint; Codex fx.technicolor +
   fx.festival; phone THROW chip (foot, touchOnly, near a festival).
   - DEVIATIONS: no depth-reconstructed decals (no engine depth texture); no per-handle paint bits in iExtra.w (the GPU
-    list covers everyone); traffic cars are not painted (player car only); no 60 C01 pool handles at the festival
-    (C04 crowd only; cars throw people via `npcs.ragdollBlast`); small blasts still make the festival crowd panic (C04
-    default); no giggle layer; no F2 photo-mode "Paint" posterize chip; slicks don't drift; no D03 collapse for speakers.
+    list covers everyone); no D03 collapse for speakers. (The rest landed in T8-N05-b, below.)
+  - **T8-N05-b polish** (2026-12-17): `Poster.ts` = the "Paint" print look: its own full-screen pass wrapping
+    `engine.render` like G15's Grade (FramebufferTexture copy → posterize bands + halftone + paper + Sobel ink), modes
+    off / photo (only while `photomode.mode !== 'off'`) / on; NOT in BloomPost (that only exists on High: this works on
+    every tier). Hook in T2's photomode/View.ts (chip row 'tcposter' + act() + resetLook, marked). `TrafficPaint.ts` =
+    `PaintLayer.attachedBuffer(96|32)`: splats keep (car slot, seed, car-space point/normal/tangent), rewritten every
+    frame from the R04 SoA (same pose math as TrafficRender incl. phys quaternions + size scale; reads `features.traffic.sim
+    / .phys` read-only, TODO seam). `Dancers.ts` = 60 / 20 C01 handles in white (site frame u/v, front rows v 24.5 → ~13;
+    the C04 area moved behind them: centre v −13, hd 23), hit → C03 `launch` (owner kind 'char', get-up → dance),
+    drop → cheer. C04 festive: `CrowdAreaDef.festive`, `CrowdArea.festive`, `Panic.calm = radius ≤ C2.panic.festiveCalmR
+    (24)`; NpcSystem `panicMember` / `panicSiteAt` → `cheerSite` for festive sites (panicAt untouched so walkers don't
+    flee). Slicks drift in the paint VERT (kind 3: wind × 0.045 + per-seed current 0.14 m/s + bounded swirl, spread
+    +40 %, turn). Giggles: `Sfx.giggle(pos, n, delay, gain)` (formant i→a syllables, shares the vocal cap +1),
+    `FestivalSounds.giggles(x, y, z, n, spread, over)`; used by powder clouds, calm festival blasts, car through
+    dancers, the drop (near camera).
   - Nothing seen on screen (build rule). If splats float / sink, `lift` in paintMaterial VERT; if walls show no drips,
     check the tangent frame in `writeSlot` (wall T = (nz, 0, −nx) so B = up); if people never tint, PEOPLE_PAINT
     uniforms (sRGB 0..1, birth on the paint clock).

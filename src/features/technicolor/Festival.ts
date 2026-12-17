@@ -11,6 +11,8 @@ import type { DestructibleHandle, DamageHit } from '../damage/types';
 import { TECH } from './config';
 import type { PowderSheet } from './PowderSheet';
 import type { Extras } from './Extras';
+import { FestivalDancers, type DanceFloor } from './Dancers';
+import { C2 } from '../crowds2/config';
 
 /**
  * T8-N05 · the colour festival: a 120 × 80 m site on the flattest ground near the target (9 × 9 height samples, ≤ 3 m
@@ -108,7 +110,7 @@ interface Speaker {
   dirYaw: number;
 }
 
-export class Festival {
+export class Festival implements DanceFloor {
   readonly root = new THREE.Group();
   readonly center = new THREE.Vector3();
   yaw = 0;
@@ -128,6 +130,9 @@ export class Festival {
   private carT = 0;
   private dead = false;
   private collider: RAPIER.Collider | null = null;
+  /** T8-N05-b: the front rows of real C01 characters. */
+  private dancers: FestivalDancers | null = null;
+  private giggleT = 0;
   readonly id: string;
   drops = 0;
   popped = 0;
@@ -172,6 +177,13 @@ export class Festival {
     this.register();
     this.addCrowd();
     this.addCollider();
+    try {
+      const F = TECH.festival;
+      const mobile = ctx.quality.isMobile || ctx.quality.level === 'low';
+      this.dancers = new FestivalDancers(ctx, this, mobile ? Math.min(20, F.handles) : F.handles, STAGE_V - 9.5);
+    } catch (err) {
+      reportError('[festival] dancers failed', err);
+    }
     ctx.audio.cineFestival?.stage(this.id, this.stagePos(_v), TECH.festival.dropBars);
   }
 
@@ -186,6 +198,10 @@ export class Festival {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
     const dx = x - this.center.x, dz = z - this.center.z;
     return out.set(dx * c - dz * s, 0, dx * s + dz * c);
+  }
+
+  palette(): readonly number[] {
+    return this.extras.palette();
   }
 
   stagePos(out: THREE.Vector3): THREE.Vector3 {
@@ -258,12 +274,13 @@ export class Festival {
     const F = TECH.festival;
     const mobile = this.ctx.quality.isMobile || this.ctx.quality.level === 'low';
     const people = mobile ? F.dancersPhone : F.dancers;
-    this.toWorld(0, 0, -6, _v);
+    // T8-N05-b: the C04 crowd stands behind the C01 front rows (v 10..24.5)
+    this.toWorld(0, 0, -13, _v);
     this.stagePos(_w);
-    const hw = 52, hd = 30;
+    const hw = 52, hd = 23;
     this.crowdId = N.addCrowdArea({
       shape: { kind: 'rect', x: _v.x, z: _v.z, hw, hd, yaw: this.yaw }, density: people / (4 * hw * hd), kind: 'plaza',
-      facing: { x: _w.x, z: _w.z },
+      facing: { x: _w.x, z: _w.z }, festive: true,
     });
   }
 
@@ -317,6 +334,26 @@ export class Festival {
     this.toSite(p.x, p.z, _v);
     if (Math.abs(_v.x) > 70 + r || Math.abs(_v.z + 6) > 45 + r) return;
     this.sheet.burst(p.x, p.y, p.z, Math.min(30, r), Math.min(30, r), 0, Math.min(160, 20 + r * 4), PALETTES.uv, 5, 3, 4, this.groundY);
+    // T8-N05-b: the front rows fly (real ragdolls); a small blast is part of the show: the rest cheer (C04 festive area)
+    const d = this.dancers;
+    if (d) {
+      d.hit(p, Math.max(4, r * 1.3), Math.min(26, 6 + r * 0.9));
+      if (r <= C2.panic.festiveCalmR) d.cheer(p, 90);
+    }
+    if (r <= C2.panic.festiveCalmR) {
+      this.toWorld(0, 0, -6, _w);
+      this.ctx.events.emit('crowds2.cheer', { position: _w, count: 1200, seconds: 3.5 });
+      this.ctx.audio.cineParade?.fx('cheer', _w, 1);
+      this.ctx.audio.cineFestival?.giggles(p.x, p.y, p.z, 6, Math.min(25, r + 6), 2);
+    }
+  }
+
+  /** A powder grenade on the dancers: they stumble over (slow ragdolls), laughing. */
+  powderHit(p: THREE.Vector3, r: number): void {
+    this.toSite(p.x, p.z, _v);
+    if (Math.abs(_v.x) > 70 + r || Math.abs(_v.z + 6) > 45 + r) return;
+    this.dancers?.hit(p, r, 2.5, null, 10);
+    this.dancers?.cheer(p, r * 2);
   }
 
   private readonly groundY = (x: number, z: number): number => {
@@ -358,6 +395,8 @@ export class Festival {
     }
     ctx.npcs.cheerAway?.(_v, 0, 5, 140);
     ctx.events.emit('crowds2.cheer', { position: _v, count: 1500, seconds: 4 });
+    this.dancers?.drop();
+    if (this.nearCamera(160)) ctx.audio.cineFestival?.giggles(_v.x, _v.y, _v.z, 5, 30, 3, 0.8);
   }
 
   /** Forced drop (command): at the next bar line (the groove jumps there too). */
@@ -418,6 +457,8 @@ export class Festival {
       }
     }
     if (moved) this.writeSpeakers();
+    this.dancers?.update(dt);
+    this.giggleT -= dt;
     this.carThrough(dt);
   }
 
@@ -440,6 +481,12 @@ export class Festival {
     const pal = this.extras.palette();
     const p = me.position;
     this.ctx.npcs.ragdollBlast?.(p, 4, Math.min(14, sp * 0.55));
+    // T8-N05-b: the C01 front rows too (they take the car's momentum), and the giggle layer
+    _w.copy(me.velocity).multiplyScalar(0.55);
+    if (this.dancers?.hit(p, 4.5, Math.min(12, sp * 0.4), _w, 6) && this.giggleT <= 0) {
+      this.giggleT = 1.4;
+      this.ctx.audio.cineFestival?.giggles(p.x, p.y, p.z, 3, 6, 1);
+    }
     this.sheet.burst(p.x, p.y, p.z, 3, 3, 0, 10, pal, 4, 2.4, 3.5);
     const L = this.ctx.fx.paint;
     if (L) {
@@ -452,10 +499,13 @@ export class Festival {
   shift(dx: number, dz: number): void {
     this.center.x -= dx;
     this.center.z -= dz;
+    this.dancers?.shift(dx, dz);
   }
 
   dispose(): void {
     this.dead = true;
+    this.dancers?.dispose();
+    this.dancers = null;
     this.ctx.audio.cineFestival?.stage(this.id, null);
     if (this.crowdId > 0) this.ctx.npcs.removeCrowdArea?.(this.crowdId);
     this.crowdId = -1;

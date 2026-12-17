@@ -152,6 +152,7 @@ export class Extras {
           ctx.npcs.ragdollBlast?.(p, 1.4, 3.5);
         }
         if (L.carNear(p.x, p.y, p.z, 3.5)) L.car(p.x, p.y, p.z, c, 1, sys.mode.style);
+        sys.mode.traffic.paint(p.x, p.y, p.z, 3.2, c, sys.mode.style, 'ground', 1);
       } else if (id === POWDER_GRENADE) {
         this.stats.powder++;
         this.powderCloud(p, TECH.powder.life);
@@ -178,7 +179,11 @@ export class Extras {
     }
     ctx.npcs.ragdollBlast?.(p, radius * 0.7, 2.2);
     ctx.npcs.cheerAway?.(p, 0, 6, radius * 3);
+    // T8-N05-b: the giggle layer (people knocked over laughing) + festival dancers stumble
+    ctx.audio.cineFestival?.giggles(p.x, p.y, p.z, 7, radius * 0.45, 2.6);
+    for (const f of this.festivals) f.powderHit(p, radius * 0.6);
     if (L?.carNear(p.x, p.y, p.z, radius)) L.car(p.x, p.y, p.z, sys.pick(), 2, sys.mode.style, 'powder');
+    sys.mode.traffic.paint(p.x, p.y, p.z, radius * 0.8, sys.pick(), sys.mode.style, 'powder', 2);
   }
 
   /** The rainbow mushroom (only when no real blast made one) + 60 s of confetti-coloured fallout. */

@@ -128,6 +128,9 @@ export class PhotoView {
     panel.append(head);
     panel.append(h('div', { class: 'ph-sec', text: 'Look' }));
     panel.append(this.chipRow('filter', FILTERS.map((f) => ({ v: f.id, label: `${f.icon} ${f.label}` })), (v) => p.setFilter(v)));
+    // T8 hook (T8-N05-b): Technicolor's "Paint" print look (posterize + halftone + ink outlines) on top of any film look
+    const tc = this.ctx.features.technicolor;
+    if (tc) panel.append(this.chipRow('tcposter', [{ v: 'off', label: '○ No print' }, { v: 'photo', label: '🎨 Paint' }], (v) => (tc.setPoster(v === 'photo' ? 'photo' : 'off'), this.sync())));
     panel.append(this.slider('ev', 'Exposure', -2, 2, 0.1, () => g.ev, (v) => (g.ev = v), (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} EV`));
     panel.append(this.slider('vig', 'Vignette', 0, 1, 0.05, () => Math.max(0, g.vignette), (v) => (g.vignette = v), (v) => (g.vignette < 0 ? 'auto' : `${Math.round(v * 100)} %`)));
     panel.append(this.slider('grain', 'Grain', 0, 1, 0.05, () => Math.max(0, g.grain), (v) => (g.grain = v), (v) => (g.grain < 0 ? 'auto' : `${Math.round(v * 100)} %`)));
@@ -165,6 +168,7 @@ export class PhotoView {
 
   private resetLook(): void {
     const g = this.p.grade.params;
+    if (this.ctx.features.technicolor?.posterMode === 'photo') this.ctx.features.technicolor.setPoster('off'); // T8 hook (T8-N05-b)
     g.filter = 'none';
     g.ev = 0;
     g.vignette = -1;
@@ -387,6 +391,7 @@ export class PhotoView {
       for (const el of this.chips.get(key) ?? []) el.classList.toggle('on', el.dataset.v === v);
     };
     act('filter', g.filter);
+    act('tcposter', this.ctx.features.technicolor?.posterMode === 'off' ? 'off' : 'photo'); // T8 hook (T8-N05-b)
     act('mask', p.mask);
     act('ap', String(g.aperture));
     const near = (key: string) => {

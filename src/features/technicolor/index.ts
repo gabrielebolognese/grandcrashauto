@@ -8,7 +8,9 @@ import { NAMED, PALETTE_IDS, PALETTE_NAMES, RAINBOW, type PaletteId } from '../.
 import { PaintMode } from './PaintMode';
 import { PAINT_HOOK } from '../../fx/paint/hook';
 import { TECH } from './config';
+import { reportError } from '../../core/debugOverlay';
 import { Extras } from './Extras';
+import { PosterPass, type PosterMode } from './Poster';
 
 /**
  * T8-N05 · Technicolor (feature 'technicolor', slot fx): Paint mode (every blast paints the world; the paint layer is
@@ -28,6 +30,9 @@ export interface TechnicolorApi {
   splat(x: number, y: number, z: number, r: number, color?: number): void;
   wash(): void;
   rainbowNuke(x: number, y: number, z: number, plume?: boolean): void;
+  /** T8-N05-b: the "Paint" print look (posterize + ink outline): 'photo' = only in photo mode (F2 chip), 'on' = always. */
+  readonly posterMode: PosterMode;
+  setPoster(m: PosterMode): void;
 }
 
 declare module '../../game/features' {
@@ -49,6 +54,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   readonly name = NAME;
   readonly mode: PaintMode;
   readonly extras: Extras;
+  readonly poster: PosterPass;
   private save: { data: Saved; update(fn: (d: Saved) => void): void } | null = null;
   /** Rainbow nuke ring painting in progress (sliced). */
   private nuke: { x: number; y: number; z: number; ring: number; k: number; n: number; r: number; R: number } | null = null;
@@ -56,6 +62,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   constructor(private ctx: GameContext) {
     this.mode = new PaintMode(ctx);
     this.extras = new Extras(ctx, this);
+    this.poster = new PosterPass(ctx);
     this.mode.onNuke = (x, y, z) => this.rainbowNuke(x, y, z, false);
     PAINT_HOOK.pick = () => this.mode.pick();
     // phone: near a festival on foot, a 🎨 THROW chip (no new key: the master map is full)
@@ -72,6 +79,11 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
     this.mode.setPalette(this.save.data.palette ?? 'pastel');
     this.mode.init();
     this.extras.init();
+    try {
+      this.poster.install();
+    } catch (err) {
+      reportError('[technicolor] poster install failed', err);
+    }
     this.ctx.events.on('originShift', (e) => {
       if (!this.nuke) return;
       this.nuke.x -= e.delta.x;
@@ -102,6 +114,14 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
 
   pick(): number {
     return this.mode.pick();
+  }
+
+  get posterMode(): PosterMode {
+    return this.poster.mode;
+  }
+
+  setPoster(m: PosterMode): void {
+    this.poster.mode = m === 'on' || m === 'photo' ? m : 'off';
   }
 
   splat(x: number, y: number, z: number, r: number, color?: number): void {
@@ -162,9 +182,10 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
     }
   }
 
-  update(dt: number): void {
+  update(dt: number, alpha = 1): void {
     PAINT_HOOK.on = this.mode.on;
     this.mode.update(dt);
+    this.mode.traffic.update(alpha);
     if (this.nuke) this.stepNuke();
     this.extras.update(dt);
   }
@@ -177,6 +198,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
     PAINT_HOOK.on = false;
     this.mode.dispose();
     this.extras.dispose();
+    this.poster.dispose();
   }
 }
 
@@ -228,7 +250,8 @@ function parseColor(w: string | undefined): number | null {
 const DOC =
   'paint on|off · paint palette <pastel|uv|primary|ink|random> · paint here [radius] [colour] (a splat at the crosshair; colours: ' +
   'red coral orange yellow green mint aqua blue sky lilac violet pink white black or a hex) · paint wash (a rain wave clears it all) · ' +
-  'paint clear · paint nuke [here] (the rainbow rings without the bomb) · paint stats';
+  'paint clear · paint nuke [here] (the rainbow rings without the bomb) · paint poster on|off|photo (the printed-poster look: ' +
+  'posterize + halftone + ink outlines; photo = only in the F2 photo mode, its panel has the 🎨 Paint chip) · paint stats';
 
 const _p = new THREE.Vector3();
 
@@ -274,6 +297,14 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
       s.rainbowNuke(_p.x, _p.y, _p.z);
       return 'rainbow rings painting (400 m → 3 km), banded mushroom, coloured fallout';
     }
+    case 'poster':
+    case 'print': {
+      const a = w[1];
+      const m: PosterMode | null = !a ? (s.posterMode === 'off' ? 'on' : 'off') : a === 'on' || a === 'off' || a === 'photo' ? a : null;
+      if (!m) return 'error: paint poster on|off|photo';
+      s.setPoster(m);
+      return m === 'off' ? 'poster print look off' : `poster print look ${m === 'on' ? 'on' : 'on in photo mode (F2)'}: posterized colour, halftone shadows, ink outlines`;
+    }
     case 'stats':
       return JSON.stringify(state(ctx));
   }
@@ -285,6 +316,7 @@ function state(ctx: GameContext): Record<string, unknown> {
   return {
     on: sys?.on ?? false, palette: sys?.palette ?? 'pastel', splats: L?.live ?? 0, cap: L?.capacity ?? 0,
     painted: sys?.mode.painted ?? 0, total: L?.splats ?? 0, washing: L?.washing ?? false, ...sys?.extras.state(),
+    poster: sys?.posterMode ?? 'off', trafficSplats: sys?.mode.traffic.count ?? 0, trafficPainted: sys?.mode.traffic.painted ?? 0,
   };
 }
 
@@ -370,6 +402,10 @@ registerGodItem({
 registerGodItem({
   id: 'technicolor.wash', tab: 'world', section: 'Paint', label: 'Wash the world', icon: '🌊', feature: NAME, kind: 'button',
   onPress: () => sys?.wash(), command: 'paint wash',
+});
+registerGodItem({
+  id: 'technicolor.poster', tab: 'world', section: 'Paint', label: 'Poster print look (posterize + ink outlines)', icon: '🖼️', feature: NAME, kind: 'toggle',
+  get: () => sys?.posterMode === 'on', set: (v) => sys?.setPoster(v ? 'on' : 'off'), command: 'paint poster on',
 });
 registerGodItem({
   id: 'technicolor.here', tab: 'world', section: 'Paint', label: 'Splat at the crosshair', icon: '💥', feature: NAME, kind: 'button',

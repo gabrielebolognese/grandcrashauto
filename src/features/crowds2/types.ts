@@ -30,6 +30,8 @@ export interface CrowdAreaDef {
   facing?: number | { x: number; z: number };
   /** Stadium stands: rows rising away from `facing`: row depth (m) and rise per row (m). */
   tiers?: { rows: number; depth: number; rise: number };
+  /** T8-N05-b: a party crowd (the colour festival): blasts up to `C2.panic.festiveCalmR` m make it cheer, not run. */
+  festive?: boolean;
 }
 
 /** Public API: ctx.features.crowds2. */

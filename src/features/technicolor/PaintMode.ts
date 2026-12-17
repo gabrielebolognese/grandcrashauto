@@ -6,6 +6,7 @@ import { PALETTE_IDS, paletteStyle, pickColor, type PaletteId } from '../../fx/p
 import type { BlastTier } from '../../fx/blast/types';
 import { TECH } from './config';
 import { paintColorNear } from '../../fx/paint/hook';
+import { TrafficPaint } from './TrafficPaint';
 
 /**
  * T8-N05 · Paint mode: every blast / explosion in the game also splatters paint. Candidates from three events land
@@ -31,8 +32,12 @@ export class PaintMode {
   private offs: (() => void)[] = [];
   /** Rainbow nuke hand-off (set by the feature). */
   onNuke: ((x: number, y: number, z: number) => void) | null = null;
+  /** T8-N05-b: splats riding the R04 traffic cars. */
+  readonly traffic: TrafficPaint;
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext) {
+    this.traffic = new TrafficPaint(ctx);
+  }
 
   get layer(): PaintLayer | null {
     return this.ctx.fx.paint ?? null;
@@ -167,6 +172,7 @@ export class PaintMode {
       people: o?.people !== false, satellites: sats, delay: o?.delay,
     });
     if (L.carNear(x, y, z, r * TECH.carK)) L.car(x, y, z, color, r > 10 ? 3 : 1, this.style);
+    this.traffic.paint(x, y, z, Math.min(80, r * TECH.carK), color, this.style);
   }
 
   setPalette(p: string): boolean {
@@ -178,5 +184,6 @@ export class PaintMode {
   dispose(): void {
     for (const off of this.offs) off();
     this.offs.length = 0;
+    this.traffic.dispose();
   }
 }

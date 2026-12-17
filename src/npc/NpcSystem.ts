@@ -119,6 +119,8 @@ interface Panic {
   until: number;
   /** People who caught it (dynamic + static): > stampedeMin = a stampede (props shoved along the runs). */
   count: number;
+  /** T8-N05-b: small enough that festive crowds cheer it instead of running. */
+  calm: boolean;
 }
 /** C04: an onlooker ring round a wreck (LOCAL; shifted on originShift). */
 interface Gather {
@@ -285,7 +287,7 @@ export class NpcSystem implements INpcSystem {
   private memberRef: CrowdMemberRef = { x: 0, y: 0, z: 0, yaw: 0, app: null as unknown as CrowdMemberRef['app'], clip: 0, time: 0 };
   private pending: Pending[] = Array.from({ length: 512 }, () => ({ active: false, t: 0, kind: 0, npc: -1, site: -1, member: -1, gen: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, soot: 0, panic: 0 }));
   // C04 panic waves + density
-  private panics: Panic[] = Array.from({ length: 8 }, () => ({ serial: 0, x: 0, z: 0, reach: 0, limit: 0, until: -1, count: 0 }));
+  private panics: Panic[] = Array.from({ length: 8 }, () => ({ serial: 0, x: 0, z: 0, reach: 0, limit: 0, until: -1, count: 0, calm: false }));
   private panicSerial = 0;
   private panicLive = -1;
   private contagionT = 0;
@@ -1726,6 +1728,7 @@ export class NpcSystem implements INpcSystem {
     // C04: the panic wave: a ring at panic.speed m/s from the centre; the crowd beyond catches it by contagion
     const P = C2.panic;
     const pan = this.newPanic(pos.x, pos.z, flee);
+    pan.calm = radius <= C2.panic.festiveCalmR; // T8-N05-b: festival crowds cheer small blasts
     this.dynLeft = Math.max(0, Math.min(P.dynMax, this.poolSize - this.activeCount + 20));
     // C01 rubberneck: every head within 25 r (≤ 1200 m) snaps toward the blast at the flash; soot within 1.5 r
     const R = Math.min(1200, 25 * radius);
@@ -1815,7 +1818,7 @@ export class NpcSystem implements INpcSystem {
       for (let i = 0; i < site.n; i++) if (site.alive[i] && !site.pend[i]) blast(site.mx[i], site.mz[i], -1, site, i);
       if (site.panicSerial !== pan.serial) {
         site.panicSerial = pan.serial;
-        site.panicAt = this.animTime + Math.max(0, sd - site.radius) / P.speed;
+        if (!(pan.calm && site.area?.festive)) site.panicAt = this.animTime + Math.max(0, sd - site.radius) / P.speed;
       }
       this.crowd.commit(site);
     }
@@ -1853,6 +1856,7 @@ export class NpcSystem implements INpcSystem {
     slot.reach = reach;
     slot.limit = reach + P.beyond;
     slot.count = 0;
+    slot.calm = false;
     slot.until = this.animTime + slot.limit / Math.max(1, P.speed) + 8;
     if (slot.until > this.panicLive) this.panicLive = slot.until;
     return slot;
@@ -1914,6 +1918,7 @@ export class NpcSystem implements INpcSystem {
   /** The panic reaches a static crowd at time t (animTime clock): everyone runs, front edge first. Returns how many. */
   private panicSiteAt(site: CrowdSite, t: number, pan: Panic): number {
     if (site.noReact || site.panicSerial === pan.serial) return 0;
+    if (pan.calm && site.area?.festive) return this.cheerSite(site, t, pan);
     site.panicSerial = pan.serial;
     site.panicAt = t;
     const P = C2.panic;
@@ -1936,7 +1941,26 @@ export class NpcSystem implements INpcSystem {
   }
 
   /** One static member panics after `delay` s: near the camera it becomes a real (dynamic) runner, else a GPU sprint. */
+  /** T8-N05-b: a festive crowd reached by a small blast: they think it's part of the show (cheer, arms up, jump). */
+  private cheerSite(site: CrowdSite, t: number, pan: Panic): number {
+    site.panicSerial = pan.serial;
+    const wait = Math.max(0, t - this.animTime);
+    let n = 0;
+    for (let i = 0; i < site.n; i++) {
+      if (!site.alive[i] || site.pend[i]) continue;
+      const d = len2(site.mx[i] - pan.x, site.mz[i] - pan.z);
+      if (this.crowd.cheerMember(site, i, this.animTime + wait + d / 40 + rand() * 0.35, rr(2.5, 5), rand() < 0.25)) n++;
+    }
+    if (n) this.crowd.commit(site);
+    return 0;
+  }
+
   private panicMember(site: CrowdSite, i: number, ux: number, uz: number, delay: number, soot: number, pan: Panic): void {
+    if (pan.calm && site.area?.festive) {
+      // T8-N05-b: the show goes on (cheer instead of running; the knocked ones already flew)
+      this.crowd.cheerMember(site, i, this.animTime + delay * 0.4 + rand() * 0.3, rr(2.5, 5), rand() < 0.25);
+      return;
+    }
     const P = C2.panic;
     pan.count++;
     const camD = len2(site.mx[i] - this.camPos.x, site.mz[i] - this.camPos.z);
