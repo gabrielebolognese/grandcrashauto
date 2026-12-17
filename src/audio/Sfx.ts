@@ -146,7 +146,7 @@ export class Sfx {
   // ─────────────────────────────── voice plumbing ───────────────────────────────
   /** Voice routed to a bus, spatialized at `pos` (centred if null). Null when inaudible or refused by the cap. */
   voice(bus: BusName, prio: number, pos: Vec3Like | null, o: VoiceOpts = {}, forceSpatialNodes = false): Voice | null {
-    TAPE.cur = bus === 'ui' || o.raw ? 1 : TAPE.rate;
+    TAPE.cur = (bus === 'ui' || o.raw ? 1 : TAPE.rate) * TAPE.shift;
     let gain = o.gain ?? 1;
     let pan = 0;
     let cutoff = 20000;

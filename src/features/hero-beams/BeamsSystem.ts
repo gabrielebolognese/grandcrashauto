@@ -9,6 +9,7 @@ import type { FeatureSystem } from '../../game/features';
 import { skyGround, skySurface } from '../../missiles/ground';
 import { len3 } from '../../npc/nogc';
 import { phrase } from '../hero/agent';
+import { beamClash, foeById, foeOnSegment, heroFoes, heroShotHandler, segSphere, type FoeHit } from '../hero/foes';
 import { rotateToward } from '../hero/Controller';
 import { onCraterGround } from '../hero/HeroFx';
 import { breakAt, nearestPart, planeOfCollider, skyPlaneById, skyPlaneOnSegment, skyPlanes } from '../hero/planeHit';
@@ -22,7 +23,7 @@ import { Trench } from './trench';
 import type { HeroBeamsApi } from './types';
 import { BeamMesh, FL, FlareMesh, OrbMesh } from './visuals';
 
-const MAXB = 48;
+const MAXB = 72; // H09: the hero's 48 + a rival's 24 (owner caps in fireFrom)
 const DEG = Math.PI / 180;
 const HIP_GUESS = 1.03;
 /** Ki colours per form (H04 replaces): the base ki is warm white-gold. */
@@ -49,6 +50,17 @@ const _vel = new THREE.Vector3();
 const _qq = new THREE.Quaternion();
 const _half = new THREE.Vector3();
 const _bt = { x: 0, y: 0, z: 0 };
+const _ft = { t: 0 };
+/** H09: blast owners (index 0 = the hero; foes add their ids). */
+const OWNERS: string[] = ['hero'];
+function ownerIndex(name: string): number {
+  let i = OWNERS.indexOf(name);
+  if (i < 0) {
+    if (OWNERS.length >= 250) return 0;
+    i = OWNERS.push(name) - 1;
+  }
+  return i;
+}
 const _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 const Z = new THREE.Vector3(0, 0, 1);
 
@@ -148,6 +160,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private readonly btp = new Float64Array(MAXB * 3);
   /** H05 engine sniping: the engine (1-based) a sky-plane blast homes on, 0 = the plane's centre. */
   private readonly bte = new Uint8Array(MAXB);
+  /** H09: who fired blast i (OWNERS index: 0 = the hero). */
+  private readonly bo = new Uint8Array(MAXB);
   private trailT = 0;
   private handLeft = false;
   private lightT = 0;
@@ -172,6 +186,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
   private readonly fe = new THREE.Vector3();
   private readonly endN = new THREE.Vector3(0, 1, 0);
   private hitDist = 0;
+  /** H09: the beam ends on a foe / at a beam clash this step (no bite there). */
+  private beamFoe = false;
   private endCol = -1;
   private endKind = '';
   private endWater = false;
@@ -428,6 +444,12 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       _d.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
       _p.copy(ctx.engine.camera.position).addScaledVector(_d, B.range);
     }
+    // H09: a rival near the crosshair (≤ 7°, nearer than what it points at) = aim at where he will be
+    if (tk !== 2) {
+      const cp = Math.cos(s.pitch);
+      _q.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
+      if (this.foeAssist(_q, 7, B.speed, _p)) tk = 3;
+    }
     _d.subVectors(_p, _hr);
     const l = _d.length();
     if (l < 1e-3) return;
@@ -449,6 +471,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.btk[i] = tk;
     this.btr[i] = tref;
     this.bte[i] = eng;
+    this.bo[i] = 0;
     this.btp[o] = _p.x;
     this.btp[o + 1] = _p.y;
     this.btp[o + 2] = _p.z;
@@ -467,13 +490,15 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
 
   // T2 hook (Y12): a ki blast from anywhere (the clone army): `from` toward the LOCAL point `to` in the ki colour
   // `col` (default: the hero's form). It flies and bursts like his own. False = the pool is full.
-  fireFrom(from: THREE.Vector3, to: THREE.Vector3, col?: readonly number[]): boolean {
-    const cap = Math.min(MAXB, BEAMS.blast.pool[this.ctx.quality.level] ?? 40);
+  // H09: `owner` = a foe's id (src/features/hero/foes.ts): its blasts never hit it, they can hit the hero, and the
+  // pool grows by `extra` for it (the rival's own 24 / 12 on phones); `speed` overrides the flight speed.
+  fireFrom(from: THREE.Vector3, to: THREE.Vector3, col?: readonly number[], owner = 'hero', extra = 0, speed = 0): boolean {
+    const cap = Math.min(MAXB, (BEAMS.blast.pool[this.ctx.quality.level] ?? 40) + extra);
     if (this.bn >= cap) return false;
     _e.subVectors(to, from);
     const l = _e.length();
     if (l < 1e-3) return false;
-    _e.multiplyScalar(BEAMS.blast.speed / l);
+    _e.multiplyScalar((speed > 0 ? speed : BEAMS.blast.speed) / l);
     const c = col ?? this.color();
     const i = this.bn++;
     const o = i * 3;
@@ -490,6 +515,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     this.btk[i] = 3;
     this.btr[i] = 0;
     this.bte[i] = 0;
+    this.bo[i] = ownerIndex(owner);
     this.btp[o] = to.x;
     this.btp[o + 1] = to.y;
     this.btp[o + 2] = to.z;
@@ -509,6 +535,7 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       this.btp[o + k] = this.btp[l + k];
     }
     this.bd[i] = this.bd[last];
+    this.bo[i] = this.bo[last];
     this.btk[i] = this.btk[last];
     this.btr[i] = this.btr[last];
     this.bte[i] = this.bte[last];
@@ -598,6 +625,11 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
         } else this.btk[i] = 0;
       }
       const step = sp * dt;
+      // H09: fighters along this step (foes for every blast but their own; the hero for foes' blasts)
+      if (this.foeStep(i, px, py, pz, vx / sp, vy / sp, vz / sp, step + B.radius)) {
+        this.removeBlast(i--);
+        continue;
+      }
       // one ray along this step
       if (world) {
         _ray.origin.x = px;
@@ -701,6 +733,90 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     }
     this.setHit(kind);
     this.stats.hits++;
+    // H09: a foe's blast landed in the world (its collateral counter)
+    const ow = this.bo[i];
+    if (ow) foeById(OWNERS[ow] ?? '')?.shotLanded?.(kind, p);
+  }
+
+  /**
+   * H09: blast i (at p, unit dir d) against the fighters within `len`: a foe it meets takes the hit (not its own
+   * blast), the hero takes a foe's blast (stagger, through the rival's handler). True = it burst on one.
+   */
+  private foeStep(i: number, px: number, py: number, pz: number, dx: number, dy: number, dz: number, len: number): boolean {
+    const foes = heroFoes();
+    const ow = this.bo[i];
+    if (!foes.length && !ow) return false;
+    _a.set(px, py, pz);
+    _b.set(dx, dy, dz);
+    const owner = OWNERS[ow] ?? 'hero';
+    const f = foes.length ? foeOnSegment(_a, _b, len, BEAMS.blast.radius, owner, _ft) : null;
+    let hitT = f ? _ft.t : Infinity;
+    let hero = false;
+    if (ow) {
+      const h = this.hero;
+      const fn = heroShotHandler();
+      if (h?.active && fn) {
+        h.centerOf?.(_p) ?? _p.copy(h.state.position);
+        const t = segSphere(_a, _b, len, _p, 1.1 + BEAMS.blast.radius);
+        if (t >= 0 && t < hitT) {
+          hitT = t;
+          hero = true;
+        }
+      }
+    }
+    if (!Number.isFinite(hitT)) return false;
+    _p.copy(_a).addScaledVector(_b, hitT);
+    this.copyCol(this.impact2Col, i * 3);
+    this.impact2At.copy(_p);
+    this.impact2T = 0.14;
+    _ev.copy(_p);
+    this.emit('blastHit', _ev, 0.45);
+    try {
+      this.ctx.fx.explosionEx?.({ position: _p, radius: BEAMS.blast.fireball * 0.6, kind: 'impact', light: this.clock - this.lightT > 0.15 });
+      if (hero) heroShotHandler()?.('blast', _p, _b, owner, 1);
+      else if (f) {
+        const hit = this.foeHit;
+        hit.kind = 'blast';
+        hit.D = ow ? 1 : (this.hero?.damageScale?.() ?? 1);
+        hit.k = 1;
+        hit.at.copy(_p);
+        hit.dir.copy(_b);
+        f.hit(hit);
+      }
+    } catch (err) {
+      reportError('[heroBeams] blast on a fighter failed', err);
+    }
+    return true;
+  }
+
+  private readonly foeHit: FoeHit = { kind: 'blast', D: 1, k: 1, at: new THREE.Vector3(), dir: new THREE.Vector3() };
+
+  /**
+   * H09 aim assist: the nearest foe within `deg` of the look `look` (unit) from the camera, ≤ 2 km → out = his point
+   * (led by his velocity over the flight at `speed`, 0 = no lead). The rival has no collider the crosshair could hit.
+   */
+  private foeAssist(look: THREE.Vector3, deg: number, speed: number, out: THREE.Vector3): boolean {
+    const foes = heroFoes();
+    if (!foes.length) return false;
+    const cam = this.ctx.engine.camera.position;
+    const cosMin = Math.cos(deg * DEG);
+    let best = -1;
+    let bd = 2000;
+    for (let i = 0; i < foes.length; i++) {
+      const f = foes[i];
+      if (!f.hittable()) continue;
+      const dx = f.center.x - cam.x, dy = f.center.y - cam.y, dz = f.center.z - cam.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < 3 || d > bd) continue;
+      if ((dx * look.x + dy * look.y + dz * look.z) / d < cosMin) continue;
+      bd = d;
+      best = i;
+    }
+    if (best < 0) return false;
+    const f = foes[best];
+    out.copy(f.center);
+    if (speed > 0) out.addScaledVector(f.velocity, Math.min(3, bd / speed));
+    return true;
   }
 
   /** Proximity burst on a sky plane (homing blast): the part nearest to the burst breaks. */
@@ -834,6 +950,8 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       _d.set(Math.sin(s.yaw) * cp, Math.sin(s.pitch), Math.cos(s.yaw) * cp);
       if (t && t.distance > 4 && t.distance < L) _p.copy(t.point);
       else _p.copy(this.ctx.engine.camera.position).addScaledVector(_d, L);
+      // H09: a rival near the crosshair (≤ 6°) draws the beam onto him
+      this.foeAssist(_d, 6, 0, _p);
     }
     out.subVectors(_p, _a);
     const l = out.length();
@@ -982,8 +1100,30 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       const h0 = skyGround(ctx, x, z), hx = skyGround(ctx, x + 2, z), hz = skyGround(ctx, x, z + 2);
       this.endN.set(-(hx - h0) / 2, 1, -(hz - h0) / 2).normalize();
     }
+    // H09: a foe in the way stops a beam that does not pierce; a beam clash holds it at the clash point
+    this.beamFoe = false;
+    if (heroFoes().length) {
+      const f = foeOnSegment(o, this.dir, dist, this.beamRadius * 0.5, 'hero', _ft);
+      if (f && !pierce && _ft.t < dist) {
+        dist = Math.max(1, _ft.t);
+        this.endCol = -1;
+        this.endKind = 'foe';
+        this.endN.copy(this.dir).multiplyScalar(-1);
+        this.beamFoe = true;
+      }
+    }
+    if (beamClash.on) {
+      const t = (beamClash.point.x - o.x) * this.dir.x + (beamClash.point.y - o.y) * this.dir.y + (beamClash.point.z - o.z) * this.dir.z;
+      if (t > 1 && t < dist + 50) {
+        dist = t;
+        this.endCol = -1;
+        this.endKind = 'clash';
+        this.endN.copy(this.dir).multiplyScalar(-1);
+        this.beamFoe = true;
+      }
+    }
     this.hitDist = Math.max(1, dist);
-    this.beamBiting = dist < L - 1;
+    this.beamBiting = dist < L - 1 && !this.beamFoe;
     this.endWater = false;
     if (this.beamBiting) {
       const x = o.x + this.dir.x * dist, y = o.y + this.dir.y * dist, z = o.z + this.dir.z * dist;
@@ -1027,6 +1167,19 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
     const len = this.hitDist;
     try {
       ctx.damage?.apply({ position: o, dir: this.dir, length: len, radius: R * 1.5, impulse: B.impulse, kind: 'beam', damage: B.dp0 + (B.dp1 - B.dp0) * c, source: 'hero.beam', sourceRef: hero ?? undefined });
+      // H09: a foe in the beam (25/s × (0.4 + charge) × the form's damage scale, through the foe's own table)
+      if (heroFoes().length && !(beamClash.on && this.endKind === 'clash')) {
+        const f = foeOnSegment(o, this.dir, len + 2, R, 'hero', _ft);
+        if (f) {
+          const hit = this.foeHit;
+          hit.kind = 'beam';
+          hit.D = hero?.damageScale?.() ?? 1;
+          hit.k = B.tick * (0.4 + c);
+          hit.at.copy(o).addScaledVector(this.dir, _ft.t);
+          hit.dir.copy(this.dir);
+          f.hit(hit);
+        }
+      }
       _e.copy(o).addScaledVector(this.dir, len);
       const people = ctx.npcs.ragdollBeam?.(o.x, o.y, o.z, _e.x, _e.y, _e.z, R * 1.3, B.personSpeed) ?? 0;
       ctx.ragdolls?.alongSegment?.(o, this.dir, len, R * 1.3, B.personSpeed);
@@ -1270,11 +1423,11 @@ export class BeamsSystem implements FeatureSystem, HeroBeamsApi {
       R = this.fadeR * (0.5 + 0.5 * this.fade);
     }
     R *= 1 + 0.045 * Math.sin(t * 47);
-    bm.set(o, this.dir, this.hitDist, R, a, col, !this.beamBiting, this.ctx.quality.level !== 'low', B.glow);
+    bm.set(o, this.dir, this.hitDist, R, a, col, !this.beamBiting && !this.beamFoe, this.ctx.quality.level !== 'low', B.glow);
     if (this.beamOn) hero.aimArms?.(_e.copy(o).addScaledVector(this.dir, 6));
     // the star at the palms stays modest: the camera sits a few metres behind it (a big one would white out the screen)
     fl.set(FL.MUZZLE, o, Math.min(4, 1 + R * 0.55) * (1 + 0.08 * Math.sin(t * 61)), col, 1.1 * a, 1, t * 0.9, false);
-    if (this.beamBiting && a > 0.01) fl.set(FL.IMPACT, e, Math.min(40, Math.max(5, R * 4.5)) * (1 + 0.1 * Math.sin(t * 37)), col, 2 * a, 0.8, t * 0.7, false);
+    if ((this.beamBiting || this.beamFoe) && a > 0.01) fl.set(FL.IMPACT, e, Math.min(40, Math.max(5, R * 4.5)) * (1 + 0.1 * Math.sin(t * 37)), col, 2 * a, 0.8, t * 0.7, false);
     else fl.off(FL.IMPACT);
     if (!this.beamOn) {
       if (this.fade <= 0) {

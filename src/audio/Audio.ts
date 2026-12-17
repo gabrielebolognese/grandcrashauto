@@ -28,7 +28,7 @@ import { Mixer, type DuckState } from './Mixer';
 import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
 import { VehicleSounds } from './VehicleSounds';
-import { Listener, VoicePool, audioStats, type Vec3Like } from './Voices';
+import { Listener, TAPE, VoicePool, audioStats, type Vec3Like } from './Voices';
 import { WeatherSounds } from './WeatherSounds';
 import { len2 } from '../npc/nogc';
 
@@ -232,6 +232,55 @@ export class Audio implements IAudio {
       else if (e.phase === 'cut' || e.phase === 'wingsuit') s.canopyFlap(e.position, e.phase === 'cut' ? 1 : 0.6);
     });
     ev.on('skydive.pass', (e) => this.live()?.rollWhoosh(e.position));
+    // H09 the rival Vantor: the hero's recipes −3 semitones (TAPE.shift = 2^(−3/12) for the voices built right here)
+    ev.on('rival.sound', (e) => {
+      const s = this.live();
+      if (!s) return;
+      TAPE.shift = 0.8409;
+      try {
+        const p = e.position;
+        const k = e.power;
+        switch (e.kind) {
+          case 'punch':
+          case 'kick':
+            s.heroPunch(p, k, e.kind === 'kick');
+            break;
+          case 'combo':
+            s.comboHit(p, 8, k, true);
+            break;
+          case 'blast':
+            s.kiBlast(p);
+            break;
+          case 'beam':
+            s.novaRelease(p, k);
+            break;
+          case 'blink':
+            s.heroBlink(p);
+            break;
+          case 'crack':
+            s.heroCrack(p, k);
+            break;
+          case 'smash':
+            s.heavyCrash(p, Math.min(1, 0.4 + k));
+            break;
+          case 'formStart':
+            s.formStart(p, k);
+            break;
+          case 'formBurst':
+            this.lastBlast.set(p.x, p.y, p.z, performance.now());
+            s.formBurst(p, k, false);
+            break;
+          case 'land':
+            s.heroLand(p, 60 + 300 * k);
+            break;
+          case 'boom':
+            s.sonicBoom(p, k);
+            break;
+        }
+      } finally {
+        TAPE.shift = 1;
+      }
+    });
     // H05 ki strings (centred: your power); the snap cracks when the string reaches home (~0.3 s after the impact)
     ev.on('heroAction', (e) => {
       const s = this.live();

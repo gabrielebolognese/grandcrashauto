@@ -44,7 +44,9 @@ export function forgetParam(p: AudioParam): void {
  * `cur` and stretch their times by 1 / cur, so a boom made in bullet time is a low, smeared roar. `loop` = the pitch
  * multiplier of held loops (engine).
  */
-export const TAPE = { rate: 1, cur: 1, loop: 1 };
+export const TAPE = { rate: 1, cur: 1, loop: 1, shift: 1 };
+// H09: `shift` = an extra pitch multiplier for the voices built while it is set (the rival's sounds: −3 semitones =
+// 0.841). Set it, call the recipe, put it back to 1 (Audio's 'rival.sound' listener).
 
 /** Envelope: 0 → amp (linear attack) → hold → exponential decay (time constant tau). Stretched by TAPE.cur. */
 export function envelope(p: AudioParam, t: number, amp: number, attack: number, hold: number, tau: number): number {

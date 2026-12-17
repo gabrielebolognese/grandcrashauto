@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 657 · 2026-12-17
+Endpoint version: 658 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4628,6 +4628,46 @@ Commands:
 Filmable scene (12 s, "highway sonic dash"): `day; hero at highway agl 3; hero look e; wait 1; hero dash e 6 speed 500; wait 2; cam far`
 — a wave of flipped cars behind a supersonic Kestrel. Barrage: `hero at downtown; wait 2; hero barrage nearest car; wait 3`.
 
+### H09 · Rival fighter VANTOR (a boss with the hero's powers)
+
+**Vantor**, an original rival: ash-grey hair tied back, a black sleeveless vest with silver trim, crimson forearm
+wraps, a crimson aura. He drops out of the sky into a superhero landing (crater) and the fight is on, in the streets
+and in the air. Fight him as the hero (`become hero`). Two bars appear under the top bar: **VANTOR** (HP 1000) and your
+**STAGGER** (0–100). Nobody dies: at 100 stagger you are knocked out of the sky (1.5 s tumble), the meter resets, you
+recover hovering and go again. HP 0: slow-mo, he crashes into the street, kneels, and blinks away in a crimson flash.
+
+| He does | What you see |
+|---|---|
+| approach | flies in, or (40 %) blinks right next to you |
+| rush | a punch exchange within 4 m; every 4th strike is a finisher that sends you flying ≥ 90 m/s (through towers) |
+| zone | keeps 80–200 m, **5 ki blasts/s with ±4° aim error**: the misses keep going into the city, the planes, the towers behind you (he picks firing lines with a sky plane / tall tower behind you) |
+| beam | plants 150–400 m away, charges 1.5–2.5 s, fires a **crimson Nova Beam** (2.6 km, sweeps ≤ 30°/s): a charged beam through an airliner's fuselage **cuts it in half**; buildings, ships, trees, people along it |
+| beam clash | fire your Nova Beam (ALT) into his: the beams meet in a ball of light, your charge × form vs his pushes the point; when they stop the loser eats the blast |
+| throw | rips a car / bus off the road and throws it (it explodes where it lands or on you), or grabs a sky plane by the tail and flings it at you on ki strings |
+| dodge | sidesteps your attacks (35 % normal, 60 % brutal) |
+| retreat | below 30 %: shoots 300 m up, then a meteor dive back at you |
+| forms | 60 %: CRIMSON (burst, ×1.2 speed) · 25 %: **ECLIPSE** (dark aura, ×1.5 speed, more beams) and he **lifts the nearest ship out of the harbour** and hurls it at you (no ship near: a 30 m slab of road deck) |
+
+Your damage on him (× your form's damage): punch 12, hook 18, uppercut / hammer 60, Storm Rush ≈ 120, ki blast 8,
+Nova Beam 25/s × (0.4 + charge), Sky Orb 400, blink barrage 14 per blow, something big blown up next to him 80–200.
+Your FIRE near him locks the combo on him (H03); ki blasts and the beam snap onto him within ~7° of the crosshair.
+When either of you is launched above 60 m/s through buildings, each one crossed (≤ 3) takes a hit with dust on both
+sides; above 150 m/s the floors above the hole give way (towers can topple).
+
+Commands:
+- `rival spawn` (60 m ahead of the hero) · `rival spawn at <place>` (e.g. `rival spawn at downtown`) · alias `vantor`
+- `rival off` (every rival object removed) · `rival hp 25` (set HP %, triggers the forms) · `rival form crimson|eclipse`
+- `rival difficulty easy|normal|brutal` · `rival beam` · `rival throw [car|plane]` · `rival heave` (ship / slab)
+- `rival status` → `{ on, hp, hpPct, form, state, distance, difficulty, stagger, misses: { blasts, beam, planes,
+  buildings, ships }, knockdowns, hitsTaken, defeats }` (also `gca.json().features.rival`, + `line`, `dodges`,
+  `clashes`, `throws`, `lastThrow`)
+- Spawn menu: Characters → Rival fighter (Vantor); god menu Chaos → Hero: spawn / send away.
+
+Filmable scene (35 s of AI fight, let the text timeline pick moments):
+`day; hero at downtown agl 50; rival spawn at downtown; wait 30; cam far`. Eclipse + ship: `hero at harbour agl 30;
+rival spawn at harbour; wait 6; rival hp 24; wait 10`. Beam clash: `rival beam; wait 2; hero beam charge 2 at rival`
+(aim your beam back at him while his fires).
+
 ### O01-glow · Liquid light: glowing rivers & lakes
 
 What it is: biomes whose water glows (`BiomeDef.water.glow` 0..3: the Neon titan forest B26 = 3, pink and violet;
@@ -8730,6 +8770,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v658 · 2026-12-17:** A rival with your powers drops out of the sky: punch exchanges through towers, missed ki blasts and a crimson Nova Beam that cut planes in half, beam clashes, thrown cars and planes, a ship heaved at you at 25 %. Become the hero, then god menu Spawn → Rival fighter (or `rival spawn`); his HP and your STAGGER show under the top bar.
 
 - **v657 · 2026-12-17:** Planes now really hit ships: holes, fires on two sections, the hull heels, a big plane punches through a liner's superstructure (or tears the top block off) and container stacks avalanche. Try: fly a jumbo low, then N map → tap a ship → RAM, or 'ram ship nearest aim bridge' (God → World → Ships → Jumbo through a liner).
 

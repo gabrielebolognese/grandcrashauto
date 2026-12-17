@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { HERO } from './config';
 import { HIP } from './Controller';
+import { heroFoes } from './foes';
 import type { HeroSystem } from './HeroSystem';
 import type { HeroCamMode } from './types';
 
@@ -123,6 +124,13 @@ export function lookAtWords(sys: HeroSystem, words: string[], out: THREE.Vector3
   } else if (what === 'nearest person' || what === 'person') {
     name = (ctx.npcs.nearestPerson?.(s.position.x, s.position.y, s.position.z, 300, 0, 1, -2, out) ?? -1) >= 0 ? 'the nearest person' : null;
     if (name) out.y += 1;
+  } else if (what === 'rival' || what === 'vantor' || what === 'the rival') {
+    // H09: the rival fighter (a foe of the hero)
+    const f = heroFoes()[0];
+    if (f?.hittable()) {
+      out.copy(f.center);
+      name = f.label;
+    }
   } else name = resolvePoint(ctx, words, out, sys);
   if (name) lookAt(sys, out);
   return name;

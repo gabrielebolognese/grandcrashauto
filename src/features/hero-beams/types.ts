@@ -24,6 +24,12 @@ export interface HeroBeamsApi {
   /** What a blast / the beam / the pound hit last: 'plane' | 'car' | 'building' | 'person' | 'prop' | 'ground' | 'water' | 'ship' | ''. */
   readonly lastHit: string;
   readonly stats: { blasts: number; hits: number; beams: number; pounds: number; planes: number; trench: number };
+  /**
+   * A ki blast from anywhere (Y12 clones, H09 rival): `from` toward the LOCAL point `to`, colour `col` (linear rgb).
+   * owner = a foe id (src/features/hero/foes.ts: never hits itself, can hit the hero), extra = pool slots on top of the
+   * hero's cap for this owner, speed m/s (0 = the hero's). False = the pool is full.
+   */
+  fireFrom?(from: THREE.Vector3, to: THREE.Vector3, col?: readonly number[], owner?: string, extra?: number, speed?: number): boolean;
 }
 
 declare module '../../game/features' {

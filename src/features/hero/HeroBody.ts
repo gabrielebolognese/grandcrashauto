@@ -86,7 +86,12 @@ export class HeroBody {
   private clip = '';
   visible = false;
 
-  constructor(private ctx: GameContext) {}
+  /** H09: `lookFn` = another fighter's look (the rival); default: the hero's (customizer / Kestrel). */
+  constructor(private ctx: GameContext, private readonly lookFn: (() => Appearance) | null = null) {}
+
+  private look(): Appearance {
+    return this.lookFn ? this.lookFn() : heroLook(this.ctx);
+  }
 
   /** Create the character on first use (the pool is lazy). */
   ensure(): CharacterHandle | null {
@@ -94,7 +99,7 @@ export class HeroBody {
     const chars = this.ctx.characters;
     if (!chars) return null;
     try {
-      this.handle = chars.create({ look: heroLook(this.ctx), shadow: true, rubberneck: false, clip: 'idle' });
+      this.handle = chars.create({ look: this.look(), shadow: true, rubberneck: false, clip: 'idle' });
     } catch {
       this.handle = null;
     }
@@ -103,7 +108,7 @@ export class HeroBody {
 
   /** C02: wear the current hero look (the customizer changed it). */
   refreshLook(): void {
-    if (this.handle?.alive) this.handle.setLook?.(heroLook(this.ctx));
+    if (this.handle?.alive) this.handle.setLook?.(this.look());
   }
 
   show(on: boolean, yaw: number): void {

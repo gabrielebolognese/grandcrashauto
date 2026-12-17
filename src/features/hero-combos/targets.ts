@@ -6,6 +6,7 @@ import { HIP } from '../hero/Controller';
 import type { HeroSystem } from '../hero/HeroSystem';
 import { planeOfCollider, planeRadius, skyPlaneById, skyPlanes } from '../hero/planeHit';
 import { realShip, shipDims, shipOfCollider, shipsOf } from '../hero-planes/shipLink';
+import { heroFoes, type HeroFoe } from '../hero/foes';
 import { HC } from './config';
 
 const DEG = Math.PI / 180;
@@ -17,7 +18,7 @@ const _t = { x: 0, y: 0, z: 0 };
 const _r = { x: 0, y: 0, z: 0, w: 1 };
 
 /** What a combo can hit. `person` / `car` / `piece` / `prop` move (bodies), `plane` / `ship` move (their frames). */
-export type CKind = 'person' | 'car' | 'piece' | 'prop' | 'plane' | 'ship' | 'building' | 'volcano';
+export type CKind = 'person' | 'car' | 'piece' | 'prop' | 'plane' | 'ship' | 'building' | 'volcano' | 'foe';
 
 /**
  * H03 · the combo's target: what it is, how to find it again every step (collider → body, person ref, sky plane id,
@@ -35,6 +36,8 @@ export class ComboTarget {
   sky = -1;
   ship = '';
   volcano = '';
+  /** H09: a fighter (the rival): its body sphere is tracked, its hits go through `foe.hit`. */
+  foe: HeroFoe | null = null;
   /** kg (people 75, cars from the body, ships from the hull). */
   mass = 75;
   /** Distance from the tracked point to the surface the fist meets (m). */
@@ -85,6 +88,7 @@ export class ComboTarget {
   top(): number {
     switch (this.kind) {
       case 'person':
+      case 'foe':
         return 0.5; // pelvis → shoulders
       case 'car':
         return this.hh > 0 ? this.hh : this.radius * 0.75;
@@ -107,6 +111,7 @@ export class ComboTarget {
     this.sky = -1;
     this.ship = '';
     this.volcano = '';
+    this.foe = null;
     this.hasPrev = false;
     this.vel.set(0, 0, 0);
   }
@@ -122,6 +127,7 @@ export class ComboTarget {
     this.sky = o.sky;
     this.ship = o.ship;
     this.volcano = o.volcano;
+    this.foe = o.foe;
     this.mass = o.mass;
     this.radius = o.radius;
     this.length = o.length;
@@ -176,6 +182,14 @@ export class ComboTarget {
           this.vel.set(lv.x, lv.y, lv.z);
           fd = false;
         }
+        break;
+      }
+      case 'foe': {
+        const f = this.foe;
+        if (!f || !f.hittable()) return false;
+        this.pos.copy(f.center);
+        this.vel.copy(f.velocity);
+        fd = false;
         break;
       }
       case 'plane': {
@@ -261,6 +275,42 @@ export function setCar(ctx: GameContext, t: ComboTarget, col: number, label = 'c
   const p = b.translation(_t);
   t.pos.set(p.x, p.y, p.z);
   return true;
+}
+
+/** H09: a fighter (the rival): tracked by its own body sphere every step. */
+export function setFoe(t: ComboTarget, f: HeroFoe): boolean {
+  t.clear();
+  if (!f.hittable()) return false;
+  t.kind = 'foe';
+  t.foe = f;
+  t.mass = 95;
+  t.radius = 0.34;
+  t.length = 1.9;
+  t.label = f.label;
+  t.launchable = true;
+  t.pos.copy(f.center);
+  t.vel.copy(f.velocity);
+  t.on = true;
+  return true;
+}
+
+/** H09: the nearest hittable foe within reach inside the cone (any foe within `close` m regardless of the cone). */
+export function nearestFoe(c: THREE.Vector3, fx: number, fz: number, reach: number, cosMin: number, close: number): HeroFoe | null {
+  const foes = heroFoes();
+  let best: HeroFoe | null = null;
+  let bd = Infinity;
+  for (let i = 0; i < foes.length; i++) {
+    const f = foes[i];
+    if (!f.hittable()) continue;
+    const dx = f.center.x - c.x, dy = f.center.y - c.y, dz = f.center.z - c.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d > reach || d >= bd) continue;
+    const h = len2(dx, dz);
+    if (d > close && h > 1 && (dx * fx + dz * fz) / h < cosMin) continue;
+    bd = d;
+    best = f;
+  }
+  return best;
 }
 
 /** A person (standing, walking, knocked, flying as a ragdoll, lying) by person ref. */
@@ -391,6 +441,11 @@ export function volcanoAt(ctx: GameContext, p: THREE.Vector3): { id: string; nam
 export function acquire(ctx: GameContext, sys: HeroSystem, t: ComboTarget, reach: number, coneDeg: number): boolean {
   const s = sys.ctl.state;
   const c = s.position;
+  // 0) H09: a rival in reach always wins (the fight is on): in the cone, or within 8 m anywhere
+  if (heroFoes().length) {
+    const f = nearestFoe(c, Math.sin(s.yaw), Math.cos(s.yaw), reach, Math.cos(coneDeg * DEG), 8);
+    if (f && setFoe(t, f)) return true;
+  }
   // 1) the crosshair
   const aim = sys.aimNow();
   if (aim) {
@@ -560,6 +615,11 @@ export function acquireWords(ctx: GameContext, sys: HeroSystem, t: ComboTarget, 
     return setShip(ctx, t, info.id, _p, _v) ? t.label : null;
   }
   if (what === 'target' || what === 'crosshair') return acquire(ctx, sys, t, 600, 8) ? t.label : null;
+  // H09: 'rival' / 'foe' / 'vantor': the nearest fighter (≤ 3 km)
+  if (what.includes('rival') || what.includes('foe') || what.includes('vantor')) {
+    const f = nearestFoe(c, 0, 1, 3000, -2, 3000);
+    return f && setFoe(t, f) ? f.label : null;
+  }
   // default / 'car' / 'truck' / 'bus'
   const dc = sys.melee.nearestCar(c, 400, 0, 1, -2, _v);
   if (dc < 0) return null;

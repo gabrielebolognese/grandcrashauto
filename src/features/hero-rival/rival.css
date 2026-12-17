@@ -1,0 +1,115 @@
+/*
+ * H09 rival HUD: two bars under the top bar (Vantor's HP, the hero's stagger). No backdrop-filter over the canvas;
+ * phones: narrower, still under the top bar and above every button slot.
+ */
+.rival-hud {
+  position: absolute;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  width: min(440px, 62vw);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+  font-family: var(--font-display);
+  color: #fffdf8;
+  text-shadow: 0 1px 2px rgba(20, 10, 14, 0.8);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+}
+.rival-hud.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.3s ease;
+}
+.rival-hud .rv-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.rival-hud .rv-name {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  min-width: 74px;
+  text-align: right;
+}
+.rival-hud .rv-name.rv-foe {
+  color: #ff5a64;
+}
+.rival-hud .rv-bar {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(16, 10, 14, 0.62);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55) inset, 0 2px 6px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.rival-hud .rv-hp .rv-fill {
+  background: linear-gradient(90deg, #6a0010, #e0142c 60%, #ff6a5a);
+}
+.rival-hud.eclipse .rv-hp .rv-fill {
+  background: linear-gradient(90deg, #0b0003, #3a0008 50%, #e0142c);
+}
+.rival-hud .rv-hp .rv-lag {
+  background: rgba(255, 236, 210, 0.75);
+}
+.rival-hud .rv-st {
+  height: 8px;
+}
+.rival-hud .rv-st .rv-fill {
+  background: linear-gradient(90deg, #ffd36a, #ff8a3c 70%, #ff3d2e);
+}
+.rival-hud .rv-fill,
+.rival-hud .rv-lag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  transform-origin: 0 50%;
+}
+.rival-hud .rv-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.6);
+}
+.rival-hud .rv-tag {
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 44px;
+  opacity: 0.9;
+}
+.rival-hud .rv-state {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  opacity: 0.85;
+}
+.rival-hud.hit .rv-hp {
+  box-shadow: 0 0 0 1.5px #fff inset, 0 0 12px rgba(255, 60, 60, 0.8);
+}
+.rival-hud.stagger .rv-st {
+  box-shadow: 0 0 0 1.5px #fff inset, 0 0 12px rgba(255, 180, 60, 0.9);
+}
+/* the hero's speed readout moves under the bars while the fight is on */
+#ui-root.rival-on .hero-hud {
+  top: calc(env(safe-area-inset-top, 0px) + 112px);
+}
+@media (max-width: 700px) {
+  .rival-hud {
+    width: min(320px, 70vw);
+    top: calc(env(safe-area-inset-top, 0px) + 50px);
+  }
+  .rival-hud .rv-name {
+    min-width: 54px;
+    font-size: 11px;
+  }
+  .rival-hud .rv-tag {
+    display: none;
+  }
+}

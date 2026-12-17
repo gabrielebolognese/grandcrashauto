@@ -9,6 +9,7 @@ import type { FeatureSystem } from '../../game/features';
 import { len2, len3 } from '../../npc/nogc';
 import { phrase } from '../hero/agent';
 import { HIP, worldGravity } from '../hero/Controller';
+import type { FoeHit, FoeHitKind } from '../hero/foes';
 import { STRIKE_RATE } from '../hero/HeroBody';
 import { onCraterGround } from '../hero/HeroFx';
 import { HeroSystem } from '../hero/HeroSystem';
@@ -569,7 +570,7 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     _d.normalize();
     _f.copy(t.pos).addScaledVector(_d, -t.radiusAlong(this.ctx, -_d.x, -_d.z));
     let y = t.pos.y;
-    if (t.kind === 'person') y = t.pos.y + 0.3;
+    if (t.kind === 'person' || t.kind === 'foe') y = t.pos.y + 0.3;
     else if (t.kind === 'car' || t.kind === 'piece' || t.kind === 'prop') y = Math.max(t.pos.y - 0.2, Math.min(s.position.y + 0.3, t.pos.y + t.top() - 0.15));
     if (move === 'uppercut') y -= 0.25;
     _f.y = THREE.MathUtils.clamp(y, s.position.y - 0.8, s.position.y + 1);
@@ -654,6 +655,9 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     const mv = mult * k;
     const md = mult * D;
     switch (t.kind) {
+      case 'foe':
+        // H09: the rival takes it (his own damage table × D, his own knock-back / launch)
+        return this.foeBlow(upper ? 'uppercut' : move === 'hook' ? 'hook' : 'punch', D, mult, fist, dir);
       case 'person': {
         const sp = HC.baseDv * mv;
         const vy = upper ? HC.launchPerson * k : 2.5 + 1.5 * mv;
@@ -730,6 +734,20 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
         return false;
       }
     }
+  }
+
+  /** H09: one blow on a foe (the rival): kind, the form's damage scale, an extra multiplier, LOCAL point, direction. */
+  private readonly fh: FoeHit = { kind: 'punch', D: 1, k: 1, at: new THREE.Vector3(), dir: new THREE.Vector3() };
+  private foeBlow(kind: FoeHitKind, D: number, k: number, at: THREE.Vector3, dir: THREE.Vector3): boolean {
+    const f = this.target.foe;
+    if (!f) return false;
+    const h = this.fh;
+    h.kind = kind;
+    h.D = D;
+    h.k = k;
+    h.at.copy(at);
+    h.dir.copy(dir);
+    return f.hit(h);
   }
 
   private launchSpeed(t: ComboTarget): number {
@@ -871,6 +889,10 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     let watch = false;
     try {
       switch (t.kind) {
+        case 'foe':
+          // H09: the rival is driven into the street (he makes his own crater where he lands)
+          this.foeBlow('hammer', D, 1, _f, DOWN);
+          break;
         case 'person':
           ctx.npcs.ragdollHit?.(t.pos.x, t.pos.y, t.pos.z, 1.1, 0, -v, 0);
           ctx.ragdolls?.throwAt(t.pos, 1.4, 0, -v, 0);
@@ -1255,7 +1277,8 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
       // D01 every 3rd blow (3 × 0.3×: the same total, a third of the queries), × the form's damage scale
       if (i % 3 === 2) {
         const m = 3 * HC.rushDmg * D;
-        if (t.kind === 'plane') {
+        if (t.kind === 'foe') this.foeBlow('rush', D, 1, _f, _d);
+        else if (t.kind === 'plane') {
           const p = skyPlaneById(ctx, t.sky);
           if (p && i % 6 === 5) breakAt(ctx, { tracked: p.tracked, sky: p }, _f, nearestPart(p.visual, _f), 2.5, 8e5 * m, { trail: false });
         } else if (t.kind === 'ship') {
@@ -1317,6 +1340,10 @@ export class ComboSystem implements FeatureSystem, HeroCombosApi {
     let flies = false;
     try {
       switch (t.kind) {
+        case 'foe':
+          // H09: the rival flies along the camera (his controller smashes through what is in the way)
+          this.foeBlow('rushFinal', D, 1, _f, _v);
+          break;
         case 'person': {
           const sp = HC.rushPerson * k;
           ctx.npcs.ragdollHit?.(t.pos.x, t.pos.y, t.pos.z, 1.1, _v.x * sp, _v.y * sp, _v.z * sp);

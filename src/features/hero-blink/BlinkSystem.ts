@@ -6,6 +6,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { len2 } from '../../npc/nogc';
 import { HIP } from '../hero/Controller';
+import type { FoeHit } from '../hero/foes';
 import { HeroSystem } from '../hero/HeroSystem';
 import type { HeroActionId, HeroPower } from '../hero/types';
 import { ComboTarget, acquire, acquireWords } from '../hero-combos/targets';
@@ -337,7 +338,7 @@ export class BlinkSystem implements FeatureSystem, HeroBlinkApi {
 
   private barrageable(): boolean {
     const k = this.target.kind;
-    return this.target.on && (k === 'car' || k === 'person' || k === 'piece' || k === 'prop' || k === 'plane' || k === 'ship');
+    return this.target.on && (k === 'car' || k === 'person' || k === 'piece' || k === 'prop' || k === 'plane' || k === 'ship' || k === 'foe');
   }
 
   /** The crosshair blink: hit point − 2 m along the ray (≤ range × form, max 3 km), else 300 m along the look. */
@@ -558,6 +559,20 @@ export class BlinkSystem implements FeatureSystem, HeroBlinkApi {
           }
           break;
         }
+        case 'foe': {
+          // H09: the rival takes every stored blow at once (k = blows), thrown along their sum
+          const f = t.foe;
+          if (f) {
+            const fh = this.foeHit;
+            fh.kind = 'barrage';
+            fh.D = Math.max(1, sys.damageScale());
+            fh.k = n;
+            fh.at.copy(t.pos);
+            fh.dir.copy(_v).normalize();
+            f.hit(fh);
+          }
+          break;
+        }
         case 'person': {
           const tp = t.pos;
           const hit = ctx.npcs.ragdollHit?.(tp.x, tp.y, tp.z, 1.5, _v.x * 1.4, _v.y * 1.4, _v.z * 1.4) ?? 0;
@@ -592,6 +607,8 @@ export class BlinkSystem implements FeatureSystem, HeroBlinkApi {
     ctx.events.emit('heroAction', { kind: 'barrageHit', position: t.pos, n, power: Math.min(1, n / 5) });
     t.clear();
   }
+
+  private readonly foeHit: FoeHit = { kind: 'barrage', D: 1, k: 1, at: new THREE.Vector3(), dir: new THREE.Vector3() };
 
   // ───────────────────────────── API ─────────────────────────────
   get barrage(): boolean {
