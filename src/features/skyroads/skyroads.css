@@ -1,0 +1,68 @@
+/* T2-N15 · Sky-road painter panel (bottom bar on PC, sheet on phones). Never backdrop-filter over the canvas. */
+.skr-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 18;
+  width: min(760px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 10px 12px 8px;
+  border-radius: 16px;
+  background: rgba(18, 22, 34, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), inset 0 2px 0 rgba(92, 232, 246, 0.55);
+  color: #fff4e0;
+  font: 600 13px/1.25 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+.skr-panel .skr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  flex-wrap: wrap;
+}
+.skr-panel .skr-hint {
+  opacity: 0.7;
+  font-weight: 500;
+}
+.skr-panel input[type='range'] {
+  flex: 1;
+  min-width: 120px;
+  accent-color: #5ce8f6;
+}
+.skr-panel .skr-hv {
+  min-width: 52px;
+  text-align: right;
+}
+.skr-panel button {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff4e0;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.skr-panel button.on {
+  background: rgba(92, 232, 246, 0.3);
+  border-color: #5ce8f6;
+}
+.skr-panel button.skr-go {
+  background: #ff7a6b;
+  border-color: #ff7a6b;
+  color: #1a1016;
+}
+/* while painting: the HUD and the touch buttons step aside (the top bar stays) */
+#ui-root.skr-painting .hud.visible,
+#ui-root.skr-painting .touch-layer.visible {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#ui-root.skr-painting .touch-layer.visible * {
+  pointer-events: none !important;
+}

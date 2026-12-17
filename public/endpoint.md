@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1018 · 2026-12-17
+Endpoint version: 1019 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9199,6 +9199,60 @@ Commands:
 Filmable scene: `teleport city; spawn tnt x8 ahead 40; spawn car x6 ahead 45; wait 2; explode; wait 0.15;
 shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for the GoPro version).
 
+### T2-N15 · Sky roads
+
+**Pave the sky. Drive your flight path.** Build a 12 m wide stunt road anywhere: asphalt deck, cream rails with
+glowing coral / aqua edge strips (no glow on phones), slender pylons every 60 m where the deck is under 300 m (above
+that it hangs from faint glowing sky hooks). A road appears in order from its start, 40 m segments flipping into place
+like dominoes with a clack each (3 s per km). Up to 4 km per road, 8 roads (phones 4 roads, 2 km).
+
+- **Elements**: loop (radius 12–40 m, the road continues 15 m to the side), corkscrew (a full 360° roll over 80–140 m),
+  gap (the deck stops for 20–300 m: a kicker lip sized so the design speed lands on the matching ramp), boost strip
+  (yellow / coral chevrons: pushes anything along the deck up to 85 m/s). Endings: kicker (default), crate wall, or
+  "into" a target (the last 100 m aims at it: a tower floor, a place).
+- **Grip**: a car on a deck faster than 14 m/s is pressed onto it (1.3 g + whatever gravity pulls it off), loops top
+  your speed up to what the top needs, steep / inverted decks hold you in your lane and turn your roof to the deck.
+  Too slow = no help: you fall off.
+- **Pave as you go**: hold the pave button. In a car a paving head runs 30 m ahead of you (W/S pitch it up / down
+  ±25°/s, A/D turn and bank it; it flattens within 5 m of the ground so you can come back down). In a plane (or as the
+  hero / on foot) the road unrolls 40 m behind your tail along your REAL path, rolls and dives included (upside-down
+  stretches are drivable thanks to the grip). Let go = the road ends in a kicker. A translucent ghost shows what is
+  about to be built.
+- **Traffic**: up to 24 fleet cars (phones 10) ride the road at 110 km/h, two lanes, 2 s apart, pressed through loops
+  and corkscrews, and fly off the end.
+- **Destruction**: every 40 m segment and every pylon is a D01 destructible (missiles, bombs, meteors, a crashing
+  plane). A broken segment spawns deck slabs and rail bars as physics debris (they become rubble when they settle
+  far away); its two neighbours HINGE down 35° over 1.2 s so the cars slide off the break; a hinge carrying a car
+  for 4 s gives way too. A destroyed pylon sags the two spans it carried. The first break of a road = hit-stop + a
+  director cut.
+- **Share codes**: `skyroad code` prints `sr1.…` (≤ ~2 kB for 4 km); `skyroad load <code>` rebuilds it; bookmarks
+  (G14) save every road.
+
+Controls: PC **hold F9** = pave · **Shift+F9** = painter (drag on the ground, mouse wheel = brush height 0–400 m,
+**1** loop · **2** corkscrew · **3** gap · **4** boost at the brush point, release / Enter builds, right drag orbits,
+WASD pans, Backspace undo, Esc closes) · **Ctrl+F9** = presets (god menu World tab) · aim at a road + **Delete** =
+remove it. Pad: **View + RB** (POWER) when Sky roads was the last god power: hold = pave (triggers pitch the head);
+in the painter A paints at the centre, X loop, Y corkscrew, LB / RB height, B builds. Phone: ☰ GOD → World → Sky
+roads (preset cards, 🛣 Pave as I go → hold the 🛣 fire button, ✏️ Paint a road with a height slider and element
+chips, 🚗 Send traffic, 💥 Break the middle, 🧹 Clear). Map: drag a line → **🛣 Sky road along this line** (rises to
+120 m, kicker) or **🎢 Coaster along this line** (a loop / corkscrew every 400 m).
+
+Commands (alias `skyroads`):
+- `skyroad preset tower|loops|drop|bay|spiral` · seeded from your position + heading, starting 25 m ahead of you.
+  tower = boost, loop, corkscrew, kicker into the nearest tower ≥ 60 m (else 1.4 km out) · loops = 3 loops over the
+  avenue · drop = climbs to 800 m, then a 70° dive and a kicker at the ground · bay = a 300 m gap jump, crate wall at
+  the end · spiral = a 6-turn helix around you to 600 m, then a launch.
+- `skyroad ahead <m> [up <m>] [loop] [corkscrew] [gap] [boost]` · e.g. `skyroad ahead 900 up 80 loop corkscrew`.
+- `skyroad along <ax> <az> <ax> <az> … [alt A] [loop at 0.4] [corkscrew at 0.6 len 120] [gap at 0.8 len 120]
+  [boost at 0.1] [end kicker|wall|into <place>]` · ABSOLUTE points (pairs; an odd number of triples = `ax az y`).
+- `skyroad pave on|off` · `skyroad paint` · `skyroad traffic [id] [n]` · `skyroad break [id] [at 0.5]` ·
+  `skyroad code [id]` · `skyroad load <code>` · `skyroad remove <id>` · `skyroad clear` · `skyroad list`.
+- `gca.json().features.skyroads = { roads: [{ id, name, length, maxAlt, elements, broken, traffic }], paving, pieces, hinges }`.
+
+Filmable scene: `teleport city; skyroad preset tower; wait 4; director on; skyroad traffic 1 16; wait 6; skyroad
+break 1 at 0.5; bullettime on 0.3; wait 5; bullettime off`. Pave a flight: `become plane.viper; wait 2; skyroad pave
+on; wait 20; skyroad pave off; become car` (then drive your own flight path from its start).
+
 ### T5-N01 · The Knot (stack interchanges)
 
 **The big highway junctions are stack interchanges**: tangles of curved concrete flyovers on slender piers, every
@@ -13260,6 +13314,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1019 · 2026-12-17:** New god tool: build stunt roads through the sky with loops, corkscrews, gaps and boost strips (Tab → World → Sky roads, or hold F9 to pave as you drive or fly; Shift+F9 paints one). Send traffic down it and blow it up: segments hinge and drop the cars.
 
 - **v1018 · 2026-12-17:** Sky record: canopies landing on car roofs no longer allocate per frame (smoother bloom).
 
