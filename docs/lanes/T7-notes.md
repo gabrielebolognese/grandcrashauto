@@ -1099,6 +1099,37 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     pod mask `uPod[6]`, System keeps a never-disposed warm copy), visible only when uNight > 0.1.
   - Tuning (by reading, never seen): attitude PD signs / list 8-25-40° / trap gates checked consistent; numbers left.
   - Follow-ups: cargo-ramp car boarding; see it in a browser (slot height vs the hull wake, blade size 9 m, dot px 3.2).
+- **T7-N01 DREADNOUGHT** (feature `src/features/dreadnought/`, slot postVehicle order 2 = after `ships`; ids T7-N01;
+  `ctx.features.dreadnought` = DreadApi { fleetSalvo, bombard, squadron, list }). Landed v905 (one smoke run: boots).
+  - Ship types `dreadnought` (Tempest 270 m) + `cruiser` (Corsair 190 m) added to SH01 (types `WAR_TYPES` / `isWarship`,
+    SHIP_SPECS / SHIP_DRIVE / HORN_HZ / ALIAS; designs `ships/models/designs/warships.ts` with `WAR_LAYOUT`: mounts in
+    DESIGN space (ring centre on top of the barbette; magazine `magY`), flak tub points, torpedo mounts). Barbettes are
+    parts `turretA..C` (kind misc); the rotating houses + barrels are NOT in the merged mesh: Dread.render draws them
+    for every warship in 2 InstancedMeshes (LOD 2 keeps a crude static house in the design instead).
+  - New ShipRec driver `'fleet'` (Ships.ts): SH02's manageAI leaves those hulls alone; `takeHelm(r, 'fleet')`.
+  - `Dread.ts` DreadSystem: War per real warship (sync every frame from sys.recs), orders per battery (ABSOLUTE aim or
+    live Tgt led by vel × tof; holdUntil = time on target; until extends by the reload left), turret train / elevate
+    (far ships 4 Hz), ripple fire, recoil impulse at the turret (Δv share × physMass, free bodies only), muzzle fx +
+    waterRing fan, impacts (fx.blast with a fireball budget per 0.3 s, rest = damage.apply + fx.explosion; water =
+    waterImpact + nearMiss → ships.damage), direct hits (probe = OBB-ish test in root space + superAt part boxes; belt
+    angle vs penetrateDeg; penetrating → ships.damage + blast + magazineCheck), magazine detonation (pending 0.4 s,
+    blast huge + 3 explosionEx + mushroom plume + split + thrown turret drawn with the same instances + slow-mo hold
+    'dreadnought.mag'), flak (proximity 32 m on sky planes → skyTraffic.damage random part 70), star shells
+    (parachute, borrowLight), Corsair torpedoes (surface runners, 25 % split), ram split (shipImpact ≥ 300 MJ),
+    loadout swap (setLoadout('ship', …) at a warship helm, restored on leaving).
+  - `Ballistics.ts`: drag table per (speed, k) + secant refine against dy. k = 2e-5 (NOT the spec's 1.2e-4: that gives
+    12.7 km max; 2e-5 gives 34 km at ~40°, ~85 s flights at max range, ~30–40 s at 15–18 km).
+  - `Shells.ts`: Float32Array pool (stride 16), 1 instanced streak draw (instance colours), surface resampled only when
+    low / every 300 m, W.hitscan near the camera, `probe` hook for ships / flak / star.
+  - `RangeFinder.ts`: CameraOverride at the director (helm + (0, 9, −5)), own yaw/pitch from input lookX/Y + its own
+    pointermove (RMB held without pointer lock), farRay march (skySurface, 1.8 % steps), mark ABSOLUTE (+ t: LMB uses it
+    for 30 s), ellipse LineLoop, DOM `dn-rf fade-cine`. `Cams.ts`: ShellCam (ride → wide at tof − 3.2 s), TurretCam (G),
+    WideCam. `Squadron.ts`: AI 4 Hz (leader crosses the T, followers keep station astern, shore look-ahead, spread
+    3 × 0.7^n, flood 40 % away / 70 % scuttle via `ship scuttle`), bombard (findSea ring + peak check, 3×3 raster).
+  - Controls: G turret cam (pad L3 HORN), V next target, **B fleet salvo** (pad BRAKE): Digit5/6/7 are taken in 'all'
+    modes (hivemind / portals); phone SALVO is **r6** (r3 is SH02's BOOST without visible()). Commands dreadnought
+    (alias tempest), dread, broadside, salvo fleet, squadron, bombard, battleline; place `dreadnought.battleline`
+    (findSea from (0,0)); spawnables dreadnought.cruisers / dreadnought.battleline; god chaos/world items; Codex T7-N01.
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
@@ -1172,6 +1203,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- T7-N01 open (never seen in a browser): turret house / barrel scale vs the barbettes, the ring y values in
+  WAR_LAYOUT (hand-computed from the sheer curves), flak tub heights, recoil feel (recoilDv 0.4), AI engagement
+  geometry (shore look-ahead flips sides), far-city D01 damage when the city is not streamed (shell cam only shows it).
+  Not built: Spawn ▸ Ships squadron spawnables return a handle of the first ship only; no P03 WreckPiece for the thrown
+  turret (own ballistic instance); star-shell sprite is the streak instance (no billboard).
 - Y11 open (never seen in a browser: build-don't-test, no smoke run, no y11.mjs): tune FCFG (rise, dive rate 0.5/1.4
   rad/s in diveStep, domino energy 1800 vs real part HP, cam distances). Formation shots far from you show unstreamed
   terrain (eyes kept under the jets looking up). F11 should cap plane engine voices (20 jumbos). `followPlayer` for Y14.

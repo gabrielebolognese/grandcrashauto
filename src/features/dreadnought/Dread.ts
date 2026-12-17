@@ -142,6 +142,7 @@ const _one = new THREE.Vector3(1, 1, 1);
 const _imp = { x: 0, y: 0, z: 0 };
 const _pt = { x: 0, y: 0, z: 0 };
 const SOL: Solution = { elev: 0, tof: 0, dRdE: 1 };
+const BATS: readonly Battery[] = ['main', 'secondary'];
 const TGTS: WeaponTarget[] = [];
 
 const MAIN_IDS = ['dread.main', 'dread.secondary', 'dread.flak', 'dread.starshell'];
@@ -498,7 +499,7 @@ export class DreadSystem implements FeatureSystem {
 
   /** The guns' wanted bearing / elevation for the current orders (or rest). */
   private aimGuns(w: War): void {
-    for (const b of ['main', 'secondary'] as const) {
+    for (const b of BATS) {
       const ord = w.orders[b];
       if (ord && this.clock > ord.until) w.orders[b] = null;
     }
@@ -571,7 +572,7 @@ export class DreadSystem implements FeatureSystem {
       this.turretFired(w, m, ord);
     }
     // order done once every mount that can bear has fired
-    for (const b of ['main', 'secondary'] as const) {
+    for (const b of BATS) {
       const ord = w.orders[b];
       if (!ord || !ord.fired) continue;
       let all = true;
