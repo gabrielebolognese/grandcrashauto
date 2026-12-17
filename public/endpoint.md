@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 932 · 2026-12-17
+Endpoint version: 933 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4105,6 +4105,39 @@ booms with a ground carpet that shatters windows and knocks people over on low p
 streaks in low, the windows of the street burst in a line behind it, alarms start, people drop.
 Sunset lines: `sunset; weather clear; fly jumbo agl 3000; wait 30` (fly level, throttle up; a second camera angle
 shows four pink lines). At 400 m (`boompass 400 1.3`) the street only gets dust and alarms.
+
+### F17 · Fly through clouds
+
+What it is: **clouds are a place now.** Approach a cumulus fast (> 30 m/s) and **wisps** stream past the canopy,
+denser as you close in; inside, the light is shaded (grey at the base, bright toward the top, +25 % looking toward
+the sun), **droplets bead on the windscreen** in hood / cockpit views, and the plane **bumps in the turbulence**
+(vertical gusts ±3–6 m/s, roll jolts, camera shake). Burst out at > 50 m/s and the cloud keeps a **tunnel** where you
+went through (the puffs along your path shrink and part; they heal over ~60 s).
+
+- **Sea of clouds** (`clouds deck on`, or automatic on overcast skies: cloud cover ≥ 0.85): a stratocumulus slab from
+  1,050 to ~1,300 m with a billowing top. Climb through the grey into dazzling sunlight above a white floor (the sky's
+  own overcast deck fades once you are above it). **Skim it** (≤ 25 m above the top, > 40 m/s): your belly cuts a
+  **wake trough** that closes over 20 s, spray wisps fly off its edges.
+- **Storm cells**: cumulonimbus towers 3–5 km tall with an anvil, black at the base, lit from inside by lightning
+  flashes, violent turbulence (±8–15 m/s) and sudden 1 s drops of −20 m/s. Automatic when the storm is strong (one
+  or two around you), or `clouds cell here`. E03 strikes find planes inside a cell twice as often.
+- **Holes**: explosions ≥ 20 m radius in or near a cloud blow a hole (growing at 30 m/s to 2.5× the blast, healing
+  over 90 s); a nuke flashes a white Wilson-cloud sphere and punches a ring through the whole deck.
+
+| Command | Example / what it prints |
+|---|---|
+| `clouds` · `clouds status` | `{inside, near, kind: "cumulus"\|"cell"\|"deck"\|null, depth, holes, deck: {mode, on, top, skimming, wake}, carved, cells, tunnels, flashes}` |
+| `clouds deck on` · `off` · `auto` | the sea of clouds forms / clears / follows the weather |
+| `clouds cell here` · `clouds cell 12000 -40000` · `clouds cell clear` · `auto` · `off` | a storm cell 2.5 km ahead (or at ABSOLUTE X Z) · remove them · let the storm drive them |
+| `clouds hole here 300` | a 300 m hole 300 m ahead in the clouds / deck |
+
+Tab → Time & Weather → Clouds (Sea of clouds auto / on / off, Spawn storm cell here, Clear storm cells); pad GOD →
+Time & Weather; phone ☰ GOD → Time & Weather.
+
+Filmable scenes: "Sea of clouds" — `weather overcast; clouds deck on; fly airliner agl 900; climb; wait 12; level;
+alt 1320; cam chase; wait 20` (through the grey, out into the sun, skimming the white floor with a wake). "Punch-out"
+— `weather fewclouds; fly viper agl 700 speed 160; cam chase; wait 20` (aim at a cumulus: wisps, whiteout, burst out,
+tunnel). "Into the storm" — `clouds cell here; fly prop agl 900; cam hood; wait 25`.
 
 ### G01 · God menu
 
@@ -12306,6 +12339,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v933 · 2026-12-17:** F17: wisps stream past as you approach a cloud, turbulence and windscreen droplets inside, a tunnel left behind; on overcast days a sea of clouds to skim (wake in the tops); storm cells lit by lightning; explosions punch holes. Try 'clouds deck on' then fly at ~1,300 m, or 'clouds cell here' (Tab → Time & Weather → Clouds).
 
 - **v932 · 2026-12-17:** timespeed 120 now really runs a whole day in 12 s (the clock no longer caps at ×24).
 

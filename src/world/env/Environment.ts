@@ -9,6 +9,8 @@ import { biomeIndexOf, BIOMES } from '../../terrain/biomes/registry';
 import type { BiomeDef, BiomeSky } from '../../terrain/biomes/types';
 import { Clock } from './Clock';
 import { Clouds } from './Clouds';
+import { CloudDeck } from './CloudDeck';
+import { CloudFlight } from './cloudFlight';
 import { Lightning } from './Lightning';
 import { Ocean } from './Ocean';
 import { BloomPost, TurboDirect } from './Post';
@@ -66,6 +68,9 @@ export class Environment implements IEnvironment {
   private skyDome: Sky | null = null;
   private ocean: Ocean | null = null;
   private clouds: Clouds | null = null;
+  // F17 (T7): fly through clouds: wisps, turbulence, tunnels, storm cells, the sea of clouds
+  private deck: CloudDeck | null = null;
+  private flight: CloudFlight | null = null;
   private scenery: Scenery | null = null;
   private precip: Precip | null = null;
   private lightning: Lightning | null = null;
@@ -178,6 +183,20 @@ export class Environment implements IEnvironment {
    */
   cloudHole(ax: number, az: number, r: number, seconds = 60): void {
     this.clouds?.addHole(ax, az, r, seconds);
+  }
+  /** F17: the fly-through-clouds pieces (the `clouds` command / agent state read them). */
+  get cloudFlight(): CloudFlight | null {
+    return this.flight;
+  }
+  get cloudDeck(): CloudDeck | null {
+    return this.deck;
+  }
+  get cloudField(): Clouds | null {
+    return this.clouds;
+  }
+  /** F17 → E03: is the LOCAL point inside a storm cell (× 2 strike attraction)? */
+  insideStormCell(p: THREE.Vector3): boolean {
+    return this.flight?.insideCell(p) ?? false;
   }
   /** H07: open cloud holes (absolute x/z, current radius) and `clear` for the `cloudhole` command. */
   cloudHoles(clear = false): { x: number; z: number; r: number }[] {
@@ -487,6 +506,10 @@ export class Environment implements IEnvironment {
 
     this.clouds = new Clouds();
     scene.add(this.clouds.mesh);
+    this.deck = new CloudDeck(quality.level === 'low');
+    scene.add(this.deck.mesh, this.deck.wilsonMesh);
+    this.flight = new CloudFlight(this.ctx, this.clouds, this.deck);
+    scene.add(this.flight.mesh);
 
     this.scenery = new Scenery(CONFIG.world.coast.southZ);
     scene.add(this.scenery.mesh);
@@ -616,10 +639,20 @@ export class Environment implements IEnvironment {
       const frac = this.qLevel >= 2 ? 1 : 0.7;
       const cumulus = Math.max(this.weatherSim.clouds, this.override.cloudFloor); // W07: storm / ash skies fill up
       this.clouds.setAmount(Math.max(0.05, cumulus * frac * this.override.cloudsMul));
-      const inside = this.clouds.insideAmount(cam.position);
+      // F17: the sea of clouds (+ the surfing wake), then wisps / turbulence / tunnels / cells around the camera
+      const deck = this.deck;
+      if (deck && this.flight) {
+        const plane = this.ctx.game.mode === 'plane' ? (this.ctx.control?.active?.focus ?? null) : null;
+        if (deck.update(dt, cam, ws.cloudCover, plane, this.flight.speedNow) && plane) this.flight.spray(plane);
+        SKY_UNIFORMS.uDeckHide.value = deck.mesh.visible ? deck.fade * THREE.MathUtils.smoothstep(cam.position.y, deck.topLevel - 20, deck.topLevel + 80) : 0;
+      }
+      this.flight?.update(dt, realDt, 0);
+      const inside = this.flight ? this.flight.state.inside : this.clouds.insideAmount(cam.position);
       this.whiteout += (inside - this.whiteout) * (1 - Math.exp(-realDt * 6));
     } else {
       this.whiteout = 0;
+      if (this.deck) this.deck.mesh.visible = false;
+      SKY_UNIFORMS.uDeckHide.value = 0;
     }
     this.updatePrecip(realDt);
     this.updateLightning(realDt);
@@ -1127,7 +1160,14 @@ export class Environment implements IEnvironment {
     if (w > 0.001) {
       far = THREE.MathUtils.lerp(far, 30, w);
       near = THREE.MathUtils.lerp(near, 0, w);
-      this.fog.color.lerp(this.c1.copy(this.pal.cloudLit).multiplyScalar(1.05), w);
+      // F17: shaded inside: grey at the base → lit at the top, +25 % looking toward the sun, dark in a storm cell
+      const fs = this.flight?.state;
+      const h = fs?.depth ?? 0.7;
+      this.c1.copy(this.pal.cloudShade).lerp(this.pal.cloudLit, THREE.MathUtils.smoothstep(h, 0.05, 0.9));
+      const fwd = cam.getWorldDirection(this.v3);
+      this.c1.multiplyScalar(1.05 * (1 + 0.25 * Math.max(0, fwd.dot(GLOBAL_UNIFORMS.uSunDir.value))));
+      if (fs?.kind === 'cell') this.c1.multiplyScalar(0.3 + 0.35 * h);
+      this.fog.color.lerp(this.c1, w);
     }
     far = Math.min(far, cam.far * 0.96); // fully fogged before the far plane clips anything
     this.fog.near = Math.min(near, far * 0.5);
@@ -1149,7 +1189,9 @@ export class Environment implements IEnvironment {
     const planes = this.ctx.planes as { inCockpitSequence?: boolean } | undefined;
     const view = rig?.view ?? rig?.mode;
     const close = view === 'hood' || view === 'cockpit' || !!planes?.inCockpitSequence;
-    const target = close && this.qLevel >= 0 ? Math.min(1, ws.rain * 1.4) : 0;
+    // F17: droplets bead on the windscreen inside a cloud (0.7)
+    const inCloud = this.flight && this.flight.state.kind ? this.flight.state.inside * 0.7 : 0;
+    const target = close && this.qLevel >= 0 ? Math.min(1, Math.max(ws.rain * 1.4, inCloud)) : 0;
     if (!close) screen.drops = 0; // the drops live on the lens/windshield of the close camera
     else screen.drops += (target - screen.drops) * (1 - Math.exp(-realDt * (target > screen.drops ? 0.8 : 0.3)));
     const amount = ws.snow;
@@ -1293,6 +1335,7 @@ export class Environment implements IEnvironment {
     }
     this.ocean?.setDetail(q.waterDetail, CONFIG.env.maxFar);
     if (this.clouds) this.clouds.mesh.visible = q.clouds;
+    this.flight?.setQuality(this.qLevel);
     const wl = THREE.MathUtils.clamp(Math.round(q.weatherLevel ?? this.qLevel), 0, 2);
     this.precip?.setMax(CONFIG.env.weather.drops[wl]);
     this.particles?.setLevel(wl);
@@ -1385,6 +1428,11 @@ export class Environment implements IEnvironment {
     this.skyDome?.dispose();
     this.ocean?.dispose();
     this.clouds?.dispose();
+    this.flight?.mesh.removeFromParent();
+    this.flight?.dispose();
+    this.deck?.mesh.removeFromParent();
+    this.deck?.wilsonMesh.removeFromParent();
+    this.deck?.dispose();
     this.scenery?.dispose();
     this.precip?.dispose();
     this.lightning?.dispose();

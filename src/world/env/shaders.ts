@@ -30,6 +30,8 @@ export const SKY_UNIFORMS = {
   uCloudShade: { value: new THREE.Color(0.6, 0.6, 0.75) },
   /** 0..1 — camera inside a cloud: everything turns to fog colour. */
   uWhiteout: { value: 0 },
+  /** F17: 0..1 the camera is above the sea of clouds (CloudDeck): the dome's weather deck fades (the slab is the floor). */
+  uDeckHide: { value: 0 },
   /** Sun radiance (colour × intensity, linear) — for env materials doing their own lighting. */
   uSunLight: { value: new THREE.Color(3, 3, 3) },
   /** Ambient irradiance (hemisphere sky colour × intensity). */
@@ -117,6 +119,7 @@ uniform sampler2D uCloudTex;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uWhiteout;
+uniform float uDeckHide;
 uniform vec3 uSunLight;
 uniform vec3 uAmbient;
 uniform vec3 uAmbientGround;
@@ -180,7 +183,7 @@ float cloudDeck(vec3 dir, out vec3 deckCol) {
     deckCol = mix(deckCol, vec3(0.042, 0.023, 0.018), uOvAsh * 0.55);
     deckCol += uOvTint2 * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.5, hp))) * (0.5 + 0.5 * dens);
   }
-  return c * smoothstep(-0.02, 0.12, dir.y);
+  return c * smoothstep(-0.02, 0.12, dir.y) * (1.0 - uDeckHide);
 }
 
 // ── W07 · biome sky extras: sky dome, its env-map capture and the ocean's reflection all call skyExtras() ──
