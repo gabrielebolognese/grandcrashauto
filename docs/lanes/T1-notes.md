@@ -768,6 +768,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   re-measure), neonforest.scan 1.36 s (460 ms frame at Neon night border hop 5, 127-129 at hops 7 / 14, after T4's
   v1100 slicing: asked T4 again), titans 296 / creatures 253 / breakup 675 (hop 13, once), hyperloop 770 total.
 
+- **Z09-t GPU timing re-run + provisional collider chunks** (2026-12-17, after Z09-s + T3 v1152 water slicing): FAIL,
+  loaded machine (7.6 fps median, 234 s, 20 hops, no hang). Ground control median cold 3.01 s (Z09-s 3.37) / prefetch
+  2.96, air 1.33 / 1.38, stream 1.98 / 1.84, **5 of 14 ground timeouts** (Z09-s 7), complete 10.4; holes@ctl 0 in 20
+  of 20, no fall-through. **teleport.pose = 0 on every hop** (Z09-s 2.6 s: Z09-s fix confirmed). teleport.apose
+  50-157 ms on far hops (anchor, coarse). Water still 2.2 s (hop 9 Bone wastes 1171 ms `water.car`, hop 19 561: asked
+  T3). CAVEAT: the run's build was snapshotted while I was editing, so it HAD the provisional chunks below but NOT the
+  `|| r.prov` re-want (exact chunks only swapped in when already queued) nor the two fixes after it.
+  Built (T1 hooks in src/terrain + src/features/teleport, marked Z09-t): **provisional collider chunks**:
+  `buildChunk(cx, cz, seed, provisional)` (gen/chunk.ts) = NATURAL ground (no corridors, LM_PAD off) = the main
+  thread's coarse heights; key `KEY_PROV` (WorkerPool), msg `{type:'chunk', prov:1}` (wantJob c = 1), the fast lane
+  accepts them. `Terrain.prioritize` (ground only) → `colliders.rushProvisional(ax, az, min(radius, streaming.provisional
+  96), max(rushS, 4))`: chunks with no data get a prov job at `streaming.provisionalPriority` −3.4e6 + d (right behind
+  the −3.5e6 cover tiles). A prov chunk fills only an empty rec (`rec.prov`), builds a collider (isReady counts it), the
+  exact chunk stays wanted (`|| r.prov` in want) and swaps the collider in place + `resnap`: every enabled non-fixed
+  body in the chunk resting −2…+4 m around the old surface moves by the height change (`provStats` got / swapped /
+  resnapped → `streaming` command json `prov`). `colliders.heightAt(ax, az, prov)`: a prov chunk answers only coarse
+  callers (heightAbs under a coarse hold, camera AGL, touch breaks), exact callers get NaN → their old path.
+  Run finding → fixed: the Teleporter's "chunk is in" checks (`isReady(p, 1)`: ready() coarse release, chunkIn, linger,
+  warm wait) counted a prov chunk → coarse released → exact heights routed the cold cell in `teleport.ready` (430-1090
+  ms frames on hops 4 / 10 / 13 / 15, 2.6 s total). Now `terrain.exactReady(x, z, r)` (prov doesn't count) via
+  `exactIn()` in Teleporter.ts. Also `streaming.fastInFlight` 3: the fast lane keeps 3 short jobs posted during a rush
+  (at 6-8 fps each result → refill round trip waited for a frame boundary: 9 cover tiles + 9 prov chunks one by one
+  ≈ 2 s). The frozen car (body disabled) is skipped by resnap; its unfreeze() ray-snaps onto the prov collider.
+  NOT measured after these fixes (one smoke run spent). Next (Z09-u): re-run; expect teleport.ready ~0, ground stream
+  ≤ 1.2 s with ~0 timeouts, `prov.swapped` ≈ `prov.got` (fstate streaming); if a car drops / pops at the swap, tune
+  resnap's −2…+4 band.
+
 - **Z10 auto quality governor** (2026-12-17): `src/core/Governor.ts` (owned by Quality: `quality.governor`), config
   `CONFIG.quality.governor`, Settings `autoQuality` (Graphics → Auto quality, default on). Quality keeps `base`
   (ungoverned: preset + user + phone tier + memory drops) and writes `current` = base with the governor's step stack

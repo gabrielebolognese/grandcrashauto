@@ -388,7 +388,7 @@ export class Terrain implements ITerrain {
     this.camAbs.set(camX, camY, camZ);
     if ((this.frame & 255) === 0 && this.corrCache.size) this.pruneCorridors(camX, camZ); // Z08-f
     if (this.frame % 4 === 1) {
-      const g = this.colliders.heightAt(camX, camZ);
+      const g = this.colliders.heightAt(camX, camZ, true); // T1 hook (Z09-t): provisional chunks are fine here
       this.groundUnderCam = g === g ? g : sampleTerrain(camX, camZ, this.info);
     }
     // W06: standing on a summit extends the view like flying: the altitude is max(agl, 0.7 · height over the
@@ -603,11 +603,12 @@ export class Terrain implements ITerrain {
 
   private heightAbs(ax: number, az: number): number {
     if (this.inFlat(ax, az)) return this.flatLevel(ax, az);
-    const h = this.ready ? this.colliders.heightAt(ax, az) : NaN;
-    if (h === h) return h;
     // T1 hook (Z09-r): coarse uncollided heights skip the W05 landmark pads (a cold pad cell = 0.5-1.4 s on the main
     // thread in the Z09-r run; the tile workers' coarse tiles skip them too). Exact queries keep them.
     const noPads = this.coarseDepth > 0 && this.exactDepth === 0;
+    // Z09-t: a provisional (natural-ground) collider chunk answers coarse queries only (= what they'd compute)
+    const h = this.ready ? this.colliders.heightAt(ax, az, noPads) : NaN;
+    if (h === h) return h;
     if (noPads) LM_PAD.off++;
     let n: number;
     try {
@@ -658,7 +659,7 @@ export class Terrain implements ITerrain {
     if (dist > 60) return; // a teleport / respawn, not a sweep
     const speed = dist / dt;
     if (speed < T.speed) return;
-    const g = this.colliders.heightAt(ax, az);
+    const g = this.colliders.heightAt(ax, az, true); // Z09-t: provisional ok (cosmetic)
     if (!(g === g) || this.focus.y - g > T.height) return;
     this.touchV.set(dx / dt, 0, dz / dt);
     this.scatter.touchBreak(this.focus, T.radius, speed, this.touchV, off.x, off.z);
@@ -1337,6 +1338,10 @@ export class Terrain implements ITerrain {
       return dx * dx + dz * dz > k2;
     });
     this.colliders.requestArea(ax, az, radius + 64);
+    // T1 hook (Z09-t): ground arrivals get provisional (natural-ground) collider chunks from the fast lane at once; the
+    // exact ones (first-touch corridor routing, 1.3–3.7 s cold) swap in after the reveal with a body re-snap
+    const PV = CONFIG.streaming.provisional;
+    if (!air && PV > 0) this.colliders.rushProvisional(ax, az, Math.min(radius, PV), Math.max(rushS, 4));
     this.pool.teleported(); // T1 hook (Z09-l): the far worker drops the giants / ring of the place you left
     this.emerg.t0 = performance.now();
     this.emerg.left = CONFIG.streaming.emergencyCover ?? 9;
@@ -1402,6 +1407,24 @@ export class Terrain implements ITerrain {
     return this.tiles.selectFrame;
   }
 
+  /**
+   * T1 hook (Z09-t): like isReady, but a provisional (natural-ground) arrival chunk doesn't count: exact heights there
+   * read the chunk (no main-thread corridor routing / pad cells). LOCAL x/z.
+   */
+  exactReady(x: number, z: number, radius: number): boolean {
+    if (!this.ready) return false;
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x;
+    const az = z + off.z;
+    const W = CONFIG.world;
+    const r = Math.max(1, radius);
+    const inside = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) => ax - r >= b.minX && ax + r <= b.maxX && az - r >= b.minZ && az + r <= b.maxZ;
+    if (inside(W.cityBounds) || inside(W.airportBounds)) return true;
+    if (this.colliders.isReady(ax, az, r, true)) return true;
+    this.colliders.requestArea(ax, az, r + 64);
+    return false;
+  }
+
   isReady(x: number, z: number, radius: number): boolean {
     if (!this.ready) return false;
     const off = this.ctx.origin.offset;
@@ -1448,11 +1471,16 @@ export class Terrain implements ITerrain {
     return out;
   }
 
+  /** T1 hook (Z09-t): provisional arrival collider chunks (received / swapped for exact / bodies re-snapped). */
+  get provisionalStats(): { got: number; swapped: number; resnapped: number } {
+    return this.colliders.provStats;
+  }
+
   /** Debug / smoke numbers. */
   debugStats(): Record<string, unknown> {
     return {
       tiles: { ...this.tiles.stats },
-      colliders: { ...this.colliders.stats },
+      colliders: { ...this.colliders.stats, prov: { ...this.colliders.provStats } }, // Z09-t: + provisional chunks
       scatterColliders: { ...this.scatterCols.stats },
       scatter: { ...this.scatter.stats },
       pool: { workers: this.pool.size, pending: this.pool.pending, ...this.pool.stats },

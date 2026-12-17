@@ -2,6 +2,7 @@ import { CARVE, shadeAt, SURF } from './biome';
 import { CorridorSet } from './carve';
 import { beginGenRect, endGenRect, InfoGrid, newInfo, sampleTerrain } from './height';
 import { hash2 } from './noise';
+import { LM_PAD } from '../sites/padHook'; // T1 hook (Z09-t): provisional chunks skip the landmark pads
 
 /**
  * Collider / query chunk (runs in a worker): 128 m, 2 m cells → 65×65 samples on the same lattice as the L0 render
@@ -35,12 +36,31 @@ export interface ChunkData {
 
 const INFO = newInfo();
 
-export function buildChunk(cx: number, cz: number, seed: number): ChunkData {
+/** T1 hook (Z09-t): no corridors, no landmark pads (a provisional chunk: natural ground). */
+const NO_CORRIDORS = new CorridorSet([], 0, 0, 0, 0);
+
+/**
+ * `provisional` (T1 hook, Z09-t): NATURAL ground (no highway carving, no W05 landmark pads) = what the main thread's
+ * coarse heights give a cold cell. A teleport arrival's collider chunks in a cold region cost 1.3–3.7 s exact (the
+ * worker's first-touch corridor routing: the Z09-s GPU run's far r3 / r4 ground timeouts); provisional ones are as
+ * cheap as an uncarved tile (the fast lane), the exact chunk replaces them (collider swap + body re-snap).
+ */
+export function buildChunk(cx: number, cz: number, seed: number, provisional = false): ChunkData {
+  if (!provisional) return buildChunkInner(cx, cz, seed, false);
+  LM_PAD.off++;
+  try {
+    return buildChunkInner(cx, cz, seed, true);
+  } finally {
+    LM_PAD.off--;
+  }
+}
+
+function buildChunkInner(cx: number, cz: number, seed: number, provisional: boolean): ChunkData {
   const x0 = cx * CHUNK;
   const z0 = cz * CHUNK;
   const V = CHUNK_V;
   const M = V + 2;
-  const corr = CorridorSet.forRect(x0 - 2, z0 - 2, x0 + CHUNK + 2, z0 + CHUNK + 2);
+  const corr = provisional ? NO_CORRIDORS : CorridorSet.forRect(x0 - 2, z0 - 2, x0 + CHUNK + 2, z0 + CHUNK + 2);
   const H = new Float64Array(M * M);
   const heights = new Float32Array(V * V);
   const surf = new Uint8Array(V * V);

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1169 · 2026-12-17
+Endpoint version: 1170 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15284,7 +15284,9 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 What it is: teleports land in about 1–2 seconds anywhere in the endless world. Behind the warp the world is re-centred
 on the destination, terrain work for the place you left is cancelled, and the ground under you plus coarse terrain
 for the whole view are built first with boosted budgets; trees and fine detail stream in after you have control.
-Flying arrivals (500 m up and more) don't wait for the ground at all (under a second). Hovering a place card in the
+After a long jump into a region nobody has visited, the ground under you appears at once as its natural shape;
+a second or few later the highway cuttings and embankments are carved into it and whatever stands there (your car,
+people, props) is re-settled onto the final ground. Flying arrivals (500 m up and more) don't wait for the ground at all (under a second). Hovering a place card in the
 god menu or on the map for a moment warms that destination up, so the jump is faster still.
 Every ground arrival ends in a **sonic boom**: a flash on the ground, a small shock ring with dust, a camera thump,
 and props, people and parked cars within 25 m are knocked over and flipped. The player is never hurt by it.
@@ -15298,7 +15300,8 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 | `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
 
 In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air }, prepares, prefetches,
-timeouts, avgMs, quiet, booms, boom, slowPlaces }`.
+timeouts, avgMs, quiet, prov: { got, swapped, resnapped }, booms, boom, slowPlaces }` (`prov` = provisional
+natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled).
 
 Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 3; cam director; wait 4` (the boom knocks
 the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
@@ -15343,6 +15346,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1170 · 2026-12-17:** Teleporting into a never-visited region now gives you solid natural ground at once; the highway cuttings and embankments carve in a moment later and whatever stands there is re-settled on top. Try: teleport biome.titan, then streaming (prov counts).
 
 - **v1169 · 2026-12-17:** A burning FPSO or shuttle tanker on an oil field now spills burning crude that grows the burning sea. Try: wildcat nearest; wildcat sea 300
 

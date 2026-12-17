@@ -29,6 +29,8 @@ interface Job {
 export type ResultHandler = (type: JobType, key: number, data: any, ms: number, modV: number) => void;
 /** Key namespaces (all numeric: no per-frame string allocations). */
 export const KEY_CHUNK = 2 ** 46;
+/** T1 hook (Z09-t): provisional collider chunks (natural ground, see gen/chunk.ts): KEY_PROV + chunk key (< 2^32). */
+export const KEY_PROV = 2 ** 46 + 2 ** 45;
 export const KEY_SCATTER = 2 ** 47;
 export const KEY_RING = 2 ** 48;
 /** W02 ring-border seam blocks: KEY_SEAM + border·1e6 + block. */
@@ -74,7 +76,8 @@ function accepts(lane: number, m: JobMsg, spill = false): boolean {
   // Z09-l: the ring (0.1–1.4 s) spills onto a tile worker while the far worker grinds a long giants job (Z09-l GPU
   // run: one giants job ran ~200 s, the new place's horizon ring waited behind it = a void at the horizon)
   if (lane === 2) return !far || (spill && m.type === 'ring');
-  return m.type === 'tile' && (m.level as number) > CONFIG.terrain.carveMaxLevel;
+  // T1 hook (Z09-t): + the provisional collider chunks of an arrival (natural ground: as cheap as an uncarved tile)
+  return (m.type === 'tile' && (m.level as number) > CONFIG.terrain.carveMaxLevel) || (m.type === 'chunk' && m.prov === 1);
 }
 
 export class WorkerPool {
@@ -176,7 +179,10 @@ export class WorkerPool {
     for (const { w } of this.workers) w.postMessage({ type: 'config', terrain });
   }
 
-  /** Allocation-free request for tile / chunk / scatter jobs (tile: a=level, b=tx, c=tz; others: a=cx, b=cz). */
+  /**
+   * Allocation-free request for tile / chunk / scatter jobs (tile: a=level, b=tx, c=tz; others: a=cx, b=cz; chunk:
+   * c = 1 → provisional, T1 hook Z09-t).
+   */
   wantJob(key: number, priority: number, type: JobType, a: number, b: number, c = 0): void {
     if (this.inFlightKeys.has(key)) {
       this.wantedAt.set(key, this.frame);
@@ -190,7 +196,7 @@ export class WorkerPool {
       j.lastWanted = this.frame;
       return;
     }
-    const msg: JobMsg = type === 'tile' ? { type, level: a, tx: b, tz: c } : { type, cx: a, cz: b };
+    const msg: JobMsg = type === 'tile' ? { type, level: a, tx: b, tz: c } : c ? { type, cx: a, cz: b, prov: c } : { type, cx: a, cz: b };
     this.queue.set(key, { key, msg, priority, lastWanted: this.frame });
   }
 
@@ -356,7 +362,11 @@ export class WorkerPool {
     // Z09-k: the far worker takes only giants / ring and the fast lane only uncarved tiles, one at a time each (a
     // result refills at once; the newest request wins the next slot); the tile workers never take far jobs
     const lane = wi === this.farIdx ? 1 : wi === this.fastIdx ? 3 : this.farIdx >= 0 ? 2 : 0;
-    const cap = lane === 1 || lane === 3 ? 1 : this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
+    // T1 hook (Z09-t): during a rush (maxInFlight > 0) the fast lane keeps `streaming.fastInFlight` short jobs posted: at
+    // 6–8 fps one result → refill round trip waited for a frame boundary, so 9 cover tiles + 9 provisional collider
+    // chunks one at a time took ~2 s of frames (the Z09-t run's remaining ground timeouts)
+    const fastCap = lane === 3 && this.maxInFlight > 0 ? Math.max(1, CONFIG.streaming.fastInFlight ?? 1) : 1;
+    const cap = lane === 1 ? 1 : lane === 3 ? fastCap : this.maxInFlight > 0 ? this.maxInFlight : MAX_IN_FLIGHT;
     // Z09-l: the far worker on a giants job for > 1.5 s → a tile worker may take the ring
     const spill = lane === 2 && this.farGiantsMs() > 1500;
     while (wk.inFlight < cap && this.queue.size) {
@@ -406,7 +416,7 @@ export class WorkerPool {
         const m = msg as Record<string, number> & { type: JobType };
         const seed = CONFIG.game.seed;
         if (m.type === 'tile') resolve(buildTile(m.level, m.tx, m.tz, seed));
-        else if (m.type === 'chunk') resolve(buildChunk(m.cx, m.cz, seed));
+        else if (m.type === 'chunk') resolve(buildChunk(m.cx, m.cz, seed, m.prov === 1));
         else if (m.type === 'scatter') resolve(buildScatter(m.cx, m.cz, seed));
         else if (m.type === 'seam') resolve(buildSeamBlock(m.b, m.blk, seed));
         else if (m.type === 'river') resolve(buildRiverBlock(m.cx, m.cz, seed));
@@ -459,7 +469,7 @@ export class WorkerPool {
     const t0 = performance.now();
     let data: unknown = null;
     if (m.type === 'tile') data = buildTile(m.level, m.tx, m.tz, seed);
-    else if (m.type === 'chunk') data = buildChunk(m.cx, m.cz, seed);
+    else if (m.type === 'chunk') data = buildChunk(m.cx, m.cz, seed, m.prov === 1);
     else if (m.type === 'scatter') data = buildScatter(m.cx, m.cz, seed);
     else if (m.type === 'ring') data = buildRing(m.cx, m.cz, m.rIn, m.rMid, m.rOut, m.segments, m.rings, m.outerRings, seed);
     else if (m.type === 'seam') data = buildSeamBlock(m.b, m.blk, seed);

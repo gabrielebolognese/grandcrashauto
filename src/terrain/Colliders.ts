@@ -3,7 +3,7 @@ import { CONFIG } from '../config';
 import { G, groups, RAPIER as R, type Physics, type SurfaceMaterial } from '../core/Physics';
 import { CHUNK, CHUNK_CELL, CHUNK_V, type ChunkData } from './gen/chunk';
 import { SURF_NAMES } from './gen/biome';
-import { genKey, genOf, KEY_CHUNK, needsRegen, type WorkerPool } from './WorkerPool';
+import { genKey, genOf, KEY_CHUNK, KEY_GEN, KEY_PROV, needsRegen, type WorkerPool } from './WorkerPool';
 import { modsTouch, modsVersion } from './gen/mods';
 import { len2 } from '../core/math';
 
@@ -24,6 +24,8 @@ interface ChunkRec {
   gen: number;
   /** W06 Slice C: runtime-modifier version of the data (a newer crater / trench reaching it = rebuild + swap). */
   modV: number;
+  /** T1 hook (Z09-t): the data is a provisional (natural-ground) chunk: the exact one is still wanted. */
+  prov: boolean;
 }
 
 const ck = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
@@ -43,6 +45,13 @@ export class ColliderChunks {
   maxBuildsPerFrame = 1;
   private offX = 0;
   private offZ = 0;
+  /**
+   * T1 hook (Z09-t): a teleport arrival (ABSOLUTE, real-time deadline): chunks within `r` with no data yet get a
+   * provisional (natural-ground) job in the fast lane next to the exact one (see gen/chunk.ts buildChunk).
+   */
+  private provArea = { x: 0, z: 0, r: 0, until: 0 };
+  /** Z09-t: provisional chunks received / swapped for the exact ones / bodies re-snapped. */
+  provStats = { got: 0, swapped: 0, resnapped: 0 };
 
   constructor(private physics: Physics, private pool: WorkerPool) {}
 
@@ -67,6 +76,7 @@ export class ColliderChunks {
       }
       this.want(p.x, p.z, p.r, p.pri);
     }
+    if (this.provArea.until > 0) this.wantProvisional();
     // build colliders for wanted chunks that have data (nearest first)
     let built = 0;
     const cand = this.cand;
@@ -131,7 +141,47 @@ export class ColliderChunks {
         r.lastUsed = this.frame;
         // W03: missing, or an older generation the reality wave has passed (the collider swaps when it arrives);
         // W06: or a newer runtime modifier (crater, trench) reaches it
-        if (!r.data || needsRegen(r.gen, chunkCx(r), chunkCz(r)) || this.modStale(r)) this.pool.wantJob(genKey(KEY_CHUNK + ck(cx, cz), CONFIG.terrain.biomes.genVersion), basePriority + d, 'chunk', cx, cz);
+        // Z09-t: or provisional (natural-ground) data: the exact chunk is still wanted
+        if (!r.data || r.prov || needsRegen(r.gen, chunkCx(r), chunkCz(r)) || this.modStale(r)) this.pool.wantJob(genKey(KEY_CHUNK + ck(cx, cz), CONFIG.terrain.biomes.genVersion), basePriority + d, 'chunk', cx, cz);
+      }
+    }
+  }
+
+  /**
+   * T1 hook (Z09-t): an arrival's chunks within `r` of (ax, az) ABSOLUTE get provisional jobs for `seconds` (real time)
+   * while they have no data. Their colliders count as ready (Streaming stops waiting for the worker's first-touch
+   * corridor routing); heightAt answers them only to coarse callers; the exact chunk swaps in and re-snaps bodies.
+   */
+  rushProvisional(ax: number, az: number, r: number, seconds: number): void {
+    const P = this.provArea;
+    P.x = ax;
+    P.z = az;
+    P.r = r;
+    P.until = performance.now() + seconds * 1000;
+  }
+
+  private wantProvisional(): void {
+    const P = this.provArea;
+    if (performance.now() > P.until) {
+      P.until = 0;
+      return;
+    }
+    if (this.pool.size === 0) return; // main-thread fallback: a provisional chunk would only add to the exact one
+    const pri = (CONFIG.streaming as { provisionalPriority?: number }).provisionalPriority ?? -3.4e6;
+    const c0 = Math.floor((P.x - P.r) / CHUNK);
+    const c1 = Math.floor((P.x + P.r) / CHUNK);
+    const r0 = Math.floor((P.z - P.r) / CHUNK);
+    const r1 = Math.floor((P.z + P.r) / CHUNK);
+    const gen = CONFIG.terrain.biomes.genVersion;
+    for (let cz = r0; cz <= r1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const dx = Math.max(cx * CHUNK - P.x, 0, P.x - (cx + 1) * CHUNK);
+        const dz = Math.max(cz * CHUNK - P.z, 0, P.z - (cz + 1) * CHUNK);
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d > P.r) continue;
+        const r = this.get(cx, cz);
+        if (r.data) continue; // provisional or exact already here
+        this.pool.wantJob(genKey(KEY_PROV + ck(cx, cz), gen), pri + d, 'chunk', cx, cz, 1);
       }
     }
   }
@@ -150,7 +200,7 @@ export class ColliderChunks {
     const k = ck(cx, cz);
     let r = this.recs.get(k);
     if (!r) {
-      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion, modV: modsVersion() };
+      r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion, modV: modsVersion(), prov: false };
       this.recs.set(k, r);
     }
     return r;
@@ -160,14 +210,30 @@ export class ColliderChunks {
     const r = this.recs.get(ck(data.cx, data.cz));
     if (!r) return;
     const gen = key >= 0 ? genOf(key, CONFIG.terrain.biomes.genVersion) : CONFIG.terrain.biomes.genVersion;
+    // T1 hook (Z09-t): a provisional chunk only fills a chunk with no data at all (never replaces anything)
+    const base = key >= 0 ? key % KEY_GEN : 0;
+    const prov = base >= KEY_PROV && base < KEY_PROV + 2 ** 33;
+    if (prov) {
+      if (r.data || gen !== CONFIG.terrain.biomes.genVersion) return;
+      r.data = data;
+      r.gen = gen;
+      r.modV = modV;
+      r.prov = true;
+      if (this.lastRec === r) this.lastKey = -1;
+      this.provStats.got++;
+      return;
+    }
     if (r.data && gen < r.gen) return; // an older generation never replaces a newer one
-    if (r.data && gen === r.gen && modV < r.modV) return; // W06: nor older runtime modifiers
+    if (r.data && gen === r.gen && modV < r.modV && !r.prov) return; // W06: nor older runtime modifiers
     // W06: a crater / trench cut since the old data → the collider swaps in place too
     const modSwap = !!r.data && modV > r.modV && modsTouch(r.modV, r.cx * CHUNK - 4, r.cz * CHUNK - 4, (r.cx + 1) * CHUNK + 4, (r.cz + 1) * CHUNK + 4);
-    const swap = !!r.data && (gen !== r.gen || modSwap) && !!r.collider;
+    const wasProv = r.prov; // Z09-t: the exact chunk replaces a provisional one (always swapped)
+    const swap = !!r.data && (gen !== r.gen || modSwap || wasProv) && !!r.collider;
+    const old = r.data;
     r.data = data;
     r.gen = gen;
     r.modV = modV;
+    r.prov = false;
     if (this.lastRec === r) this.lastKey = -1;
     if (swap) {
       // W03 reality wave: the ground changes under you, collider swapped in place at once
@@ -175,8 +241,54 @@ export class ColliderChunks {
       r.collider = null;
       this.colliderCount--;
       if (!data.inside) this.build(r, this.offX, this.offZ);
+      if (wasProv && old) {
+        this.provStats.swapped++;
+        this.resnap(r, old.heights, data.inside ? null : data.heights);
+      }
     }
   }
+
+  /**
+   * T1 hook (Z09-t): the exact ground replaced a provisional one under bodies (the arrival's car, people, props): every
+   * dynamic / kinematic body resting near the old surface (−2 … +4 m) moves by the height change at its x/z, so a road
+   * embankment never swallows the parked car and a cutting doesn't drop it. Rare (a few chunks per far teleport).
+   */
+  private resnap(r: ChunkRec, oldH: Float32Array, newH: Float32Array | null): void {
+    const R = this.RS;
+    R.r = r;
+    R.oldH = oldH;
+    R.newH = newH;
+    R.x0 = r.cx * CHUNK - this.offX;
+    R.z0 = r.cz * CHUNK - this.offZ;
+    this.physics.world.forEachRigidBody(this.resnapBody);
+    R.r = null;
+    R.oldH = null;
+    R.newH = null;
+  }
+
+  private RS: { r: ChunkRec | null; oldH: Float32Array | null; newH: Float32Array | null; x0: number; z0: number } = { r: null, oldH: null, newH: null, x0: 0, z0: 0 };
+  private readonly rsV = { x: 0, y: 0, z: 0 };
+  private readonly rsT = { x: 0, y: 0, z: 0 };
+
+  private resnapBody = (b: RAPIER.RigidBody): void => {
+    const R = this.RS;
+    if (!R.oldH || b.isFixed() || !b.isEnabled()) return;
+    const t = b.translation(this.rsT);
+    const lx = t.x - R.x0;
+    const lz = t.z - R.z0;
+    if (!(lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK)) return;
+    const h0 = sampleGrid(R.oldH, lx, lz);
+    const h1 = R.newH ? sampleGrid(R.newH, lx, lz) : h0;
+    const dh = h1 - h0;
+    const above = t.y - h0;
+    if (Math.abs(dh) < 0.05 || above < -2 || above > 4) return;
+    const v = this.rsV;
+    v.x = t.x;
+    v.y = t.y + dh + (dh > 0 ? 0.05 : 0);
+    v.z = t.z;
+    b.setTranslation(v, true);
+    this.provStats.resnapped++;
+  };
 
   private build(r: ChunkRec, ox: number, oz: number): void {
     const d = r.data!;
@@ -208,8 +320,11 @@ export class ColliderChunks {
     if (this.prefetch.length > 4) this.prefetch.shift();
   }
 
-  /** All chunks overlapping the square around (x, z) have colliders (or need none). ABSOLUTE. */
-  isReady(x: number, z: number, r: number): boolean {
+  /**
+   * All chunks overlapping the square around (x, z) have colliders (or need none). ABSOLUTE.
+   * `exact` (T1 hook, Z09-t): provisional (natural-ground) chunks don't count (exact heights would route on the main thread).
+   */
+  isReady(x: number, z: number, r: number, exact = false): boolean {
     const c0 = Math.floor((x - r) / CHUNK);
     const c1 = Math.floor((x + r) / CHUNK);
     const r0 = Math.floor((z - r) / CHUNK);
@@ -218,6 +333,7 @@ export class ColliderChunks {
       for (let cx = c0; cx <= c1; cx++) {
         const rec = this.recs.get(ck(cx, cz));
         if (!rec || !rec.data) return false;
+        if (exact && rec.prov) return false;
         if (!rec.collider && !rec.data.inside) return false;
       }
     }
@@ -235,10 +351,14 @@ export class ColliderChunks {
     return r;
   }
 
-  /** Exact surface height (same triangles as the collider) or NaN when the chunk isn't loaded. ABSOLUTE. */
-  heightAt(ax: number, az: number): number {
+  /**
+   * Exact surface height (same triangles as the collider) or NaN when the chunk isn't loaded. ABSOLUTE.
+   * `prov` (T1 hook, Z09-t): a provisional (natural-ground) chunk answers too; otherwise NaN (the caller computes it).
+   */
+  heightAt(ax: number, az: number, prov = false): number {
     const r = this.rec(ax, az);
     if (!r || !r.data) return NaN;
+    if (r.prov && !prov) return NaN;
     // W06 Slice C: a crater / trench newer than this chunk's data → NaN (callers take the exact function) until the
     // regenerated chunk arrives (~0.1 s)
     if (r.modV < modsVersion() && this.modStale(r)) return NaN;
@@ -301,6 +421,27 @@ export class ColliderChunks {
 }
 
 const CODES = { surf: 0, biome: 0, flat: 255, region: -1, style: 0 };
+
+/** Z09-t: height of a chunk's heightfield at chunk-local metres (same triangles as heightAt). */
+function sampleGrid(H: Float32Array, x: number, z: number): number {
+  const lx = x / CHUNK_CELL;
+  const lz = z / CHUNK_CELL;
+  let i = Math.floor(lx);
+  let j = Math.floor(lz);
+  if (i > CHUNK_V - 2) i = CHUNK_V - 2;
+  if (j > CHUNK_V - 2) j = CHUNK_V - 2;
+  if (i < 0) i = 0;
+  if (j < 0) j = 0;
+  const fu = lx - i;
+  const fv = lz - j;
+  const V = CHUNK_V;
+  const h00 = H[j + i * V];
+  const h10 = H[j + (i + 1) * V];
+  const h01 = H[j + 1 + i * V];
+  const h11 = H[j + 1 + (i + 1) * V];
+  if (fu + fv < 1) return h00 + (h10 - h00) * fu + (h01 - h00) * fv;
+  return h11 + (h01 - h11) * (1 - fu) + (h10 - h11) * (1 - fv);
+}
 const chunkCx = (r: ChunkRec) => r.cx * CHUNK + CHUNK / 2;
 const chunkCz = (r: ChunkRec) => r.cz * CHUNK + CHUNK / 2;
 function dist2(r: ChunkRec, x: number, z: number): number {

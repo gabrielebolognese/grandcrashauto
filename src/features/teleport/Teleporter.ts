@@ -13,6 +13,17 @@ import { destAt, rememberPlaces, distanceLabel, hereAbs, ringWord, resolvePlace,
 import { WarpCover } from './WarpCover';
 import { len2 } from '../../core/math';
 
+/**
+ * T1 hook (Z09-t): the collider chunk around a LOCAL point has its EXACT data (a provisional natural-ground arrival
+ * chunk counts for the colliders, not for exact heights: those would route its cold corridors on the main thread).
+ * Undefined when the terrain has no isReady (callers keep their own fallback).
+ */
+function exactIn(ctx: GameContext, x: number, z: number): boolean | undefined {
+  const t = ctx.terrain as { exactReady?: (x: number, z: number, r: number) => boolean; isReady?: (x: number, z: number, r: number) => boolean } | undefined;
+  if (t?.exactReady) return t.exactReady(x, z, 1);
+  return t?.isReady ? t.isReady(x, z, 1) : undefined;
+}
+
 /** ASK-T1-mxr31erj · the seen sweep: hold after a warp (ms), one live provider call per step (ms), "slow" call (ms). */
 const SEEN_HOLD_MS = 3000;
 const SEEN_STEP_MS = 500;
@@ -398,7 +409,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
           let have = false;
           ctx.perf.begin(this.sp.wait);
           try {
-            have = !!ctx.terrain?.isReady?.(this.warm[wi] - o.x, this.warm[wi + 1] - o.z, 1);
+            have = !!exactIn(ctx, this.warm[wi] - o.x, this.warm[wi + 1] - o.z); // Z09-t: exact data
           } catch {
             have = false;
           }
@@ -704,7 +715,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       ok = true;
     }
     // T1 hook (Z09-q): a ground arrival's chunk is in: exact heights again (they read the chunk now, no routing)
-    if (this.coarseHeld && this.kind !== 'plane' && this.alt <= 0.5 && ctx.terrain?.isReady?.(this.tx, this.tz, 1)) this.holdCoarse(false);
+    if (this.coarseHeld && this.kind !== 'plane' && this.alt <= 0.5 && exactIn(ctx, this.tx, this.tz)) this.holdCoarse(false); // Z09-t: exact
     if (this.kind === 'vehicle' && this.alt <= 0.5 && !this.meteor && !this.opts.exact && !this.dest?.road && !this.road) {
       this.roadT -= dt;
       if (this.roadT <= 0) {
@@ -825,7 +836,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     let done = performance.now() >= this.lingerUntil;
     if (!done) {
       try {
-        done = !this.ctx.terrain?.isReady || this.ctx.terrain.isReady(this.lingerAx - o.x, this.lingerAz - o.z, 1);
+        done = exactIn(this.ctx, this.lingerAx - o.x, this.lingerAz - o.z) ?? true; // Z09-t: exact data
       } catch {
         done = true;
       }
@@ -842,7 +853,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   /** T1 hook (Z09-r): the target's collider chunk is loaded (exact heights read it: no routing, no pad cells). */
   private chunkIn(): boolean {
     try {
-      return this.ctx.terrain?.isReady ? this.ctx.terrain.isReady(this.tx, this.tz, 1) : true;
+      return exactIn(this.ctx, this.tx, this.tz) ?? true; // Z09-t: exact data, not a provisional chunk
     } catch {
       return true;
     }

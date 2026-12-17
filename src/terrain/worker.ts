@@ -20,7 +20,7 @@ type Msg =
   | { type: 'config'; terrain: unknown }
   | { type: 'mods'; version: number; list: TerrainMod[]; bake?: [number, Float32Array][] }
   | { type: 'tile'; id: number; level: number; tx: number; tz: number }
-  | { type: 'chunk'; id: number; cx: number; cz: number }
+  | { type: 'chunk'; id: number; cx: number; cz: number; prov?: number } // T1 hook (Z09-t): prov = 1 → natural ground
   | { type: 'scatter'; id: number; cx: number; cz: number }
   | { type: 'ring'; id: number; cx: number; cz: number; rIn: number; rMid: number; rOut: number; segments: number; rings: number; outerRings: number }
   | { type: 'seam'; id: number; b: number; blk: number }
@@ -124,7 +124,7 @@ function run(m: Msg): void {
         return;
       }
       case 'chunk': {
-        const r = buildChunk(m.cx, m.cz, seed);
+        const r = buildChunk(m.cx, m.cz, seed, m.prov === 1);
         scope.postMessage({ type: 'chunk', id: m.id, ms: performance.now() - t0, data: r }, [r.heights.buffer, r.surf.buffer, r.biome.buffer, r.region.buffer, r.style.buffer, r.flat.buffer]);
         return;
       }

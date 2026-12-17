@@ -2526,6 +2526,13 @@ export const CONFIG = {
     // Z09-m: the uncarved coarse tiles (cover / fast lane) skip the W05 landmark pads: a cold 4 km tile computes the
     // landmark lattice of its whole area with them (1.2–1.9 s instead of 20–70 ms); pads are < one 32–128 m cell there
     coverPads: false,
+    // Z09-t: a ground arrival's collider chunks within this many m get a PROVISIONAL chunk first (natural ground, no
+    // highway carving / landmark pads, fast lane, ~as cheap as a cover tile): the colliders exist before the worker's
+    // first-touch corridor routing ends (1.3–3.7 s cold = Z09-s's far r3 / r4 ground timeouts). The exact chunk swaps in
+    // after the reveal and re-snaps the bodies on it. 0 = off.
+    provisional: 96,
+    provisionalPriority: -3.4e6, // worker priority (+ distance): right behind the 4 km cover tiles (-3.5e6)
+    fastInFlight: 3, // Z09-t: jobs posted at once to the fast lane during a rush (1 = one round trip per short job)
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles

@@ -202,7 +202,9 @@ export class Streaming implements IStreaming {
   json(): Record<string, unknown> {
     const s = this.stats;
     const n = s.prepares - (this.job ? 1 : 0);
-    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, earlies: s.earlies, avgMs: n > 0 ? Math.round(s.msSum / n) : 0, quiet: this.quiet };
+    // Z09-t: provisional (natural-ground) arrival collider chunks: received / swapped for the exact ones / bodies re-snapped
+    const prov = (this.ctx.terrain as { provisionalStats?: { got: number; swapped: number; resnapped: number } }).provisionalStats ?? null;
+    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, earlies: s.earlies, avgMs: n > 0 ? Math.round(s.msSum / n) : 0, quiet: this.quiet, prov: prov ? { ...prov } : null };
   }
 
   dispose(): void {
