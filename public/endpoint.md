@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 798 · 2026-12-17
+Endpoint version: 799 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10273,6 +10273,60 @@ Filmable scenes:
 - Car meteor: `fleet rain 8; wait 4; magnet heli; wait 3; magnet grab nearest; magnet super; wait 4; magnet up 300;
   wait 2; magnet off`.
 
+### Y09 · Hyperloop tube
+
+**Hyperloop** — glass tubes with 1,000 km/h pods across biomes; `loop break nearest ahead of pod 1; watch pod 1`
+films a pod flying out of a broken tube; `loop ride` boards a pod.
+
+**What's there:** glass tubes (Ø 6 m) on slender white pylons 30 m above the ground (up to 250 m tall over valleys,
+tunnels with portal rings through mountains), dead straight for 20–60 km between two wonders. One line is
+guaranteed: `home`, from **Lake City station** 1.5 km outside the start city to the guaranteed pyramid ~25 km away
+(it appears a few seconds after the start). More lines (`c<I>_<J>.<k>`) pair wonders inside every 60 × 60 km cell
+(1–3 each). Glass station halls (coral pressure doors, lift shaft beside the hall) at both ends and every ~15 km;
+8 pods per line (4 each way, two tracks in one tube), accelerating at 6 m/s² to 280 m/s (1,008 km/h), lit from
+within, stopping only at the end stations. Line ids are stable for a seed.
+
+**Breaking it:** every 50 m section is a D01 glass destructible (hp 250: a rocket, a missile, a plane, a big gun
+burst), every pylon concrete (hp 800: a fallen pylon drops the two sections it carried). A broken section is a
+**gap**: the next pod reaching it leaves the tube as a bullet (ballistic, drag, up to 6 bounces), skips across the
+land and ploughs a furrow (damage every 0.12 s at the nose: buildings, barns, cars get rammed) for 1–3 km, then
+explodes and burns. **Glass avalanche:** a break depressurises the tube: a front of shattering glass races both ways
+at 300 m/s for 1–2 km (each section bursts into glittering shards; only the white ribs and the rail deck stay), stops
+at the next station's pressure door; every pod in that stretch brakes hard (30 m/s² inside the shatter zone, 15
+beyond) and pods slam into each other. Escapes near the camera get a short slow-mo. Broken lines heal when you are
+25 km away, on `loop reset`, or with the god menu's repair.
+
+**Riding:** F in a car at a station (drive to the lift beside the hall; phone: the BOARD context button) boards the
+next pod; Become → Other → Hyperloop pod rides the nearest pod wherever it is. Camera in the cabin behind the
+windshield (C: chase outside the tube, then trackside fly-bys). Space / pad DOWN (LT) / phone BRAKE = emergency
+brake (15 m/s²); F / pad INTERACT / phone EJECT = eject through the roof (30 m/s up + the pod's velocity, as a
+skydiver), or get off at a station when standing (your car waits by the lift); X = the pod's charge blows the tube
+~600 m ahead (you fly out). The top-right card shows km/h, destination and km left. Weapons work from the pod.
+
+**Commands:**
+- `hyperloop [line]` — the nearest line: id, name, length, distance, endpoints (absolute), stations with km, every
+  pod (`pod 1: run at km 12.3 → Pyramid of Velmar · 280 m/s`, or `escaped, ploughing 1840 m from the tube`), the
+  broken sections, shattered count, whether an avalanche is running.
+- `loop break <line|nearest> [ahead of pod N | at km K]` — blow a section open (default: the one nearest you).
+  `ahead of pod N` picks a section ~4 s ahead of pod N (≥ 900 m) and sends a standing pod off at cruise speed first,
+  so within ~5–10 s it leaves the tube at > 200 m/s and lands ≥ 500 m away.
+- `loop ride [nearest|<line>]` — fade, board a pod at the nearest station, departs in 2 s (≥ 250 m/s after ~50 s).
+- `loop watch N` / `watch pod N` — tracking camera beside the pod (rigid in the tube, behind the arc once it escapes,
+  ends 6 s after it stops); C hands the camera back.
+- `loop reset` — repair every line, pods back in service. `loop lines` — every known line.
+- `target pod 1` / `fly viper target pod 1` (moving target), `target hyperloop` (the nearest tube point).
+- Places: `loop-<line>-<i>` = each station's lift (Teleport menu, category road).
+- State: `gca.json().features.hyperloop` = `{ lines, pods, escaped, broken, shattered, regs, colliders, riding,
+  nearest: { id, name, dist, len, endpoints, pods: [{ no, mode, speed, km, escaped, flown }], broken, shattered } }`.
+  Pod modes: run / dwell / brake / stuck (in the tube), fly / slide / wreck / sunk (escaped).
+- Events (for the director / audio): `hyperloop.break`, `hyperloop.podEscape`, `hyperloop.podWreck`.
+
+**God menu:** Tab → World → Hyperloop (ride the nearest pod / pod bullet / glass avalanche / repair).
+
+**Filmable scene — "Pod bullet":** `loop break nearest ahead of pod 1; watch pod 1; wait 20` (the camera rides beside
+pod 1 as it reaches the gap and follows it out across the fields). Variant "inside": `loop ride; wait 50` then X (the
+tube ahead bursts, you fly out at 1,000 km/h); "avalanche": `teleport loop-home-0; wait 3; loop break nearest; wait 8`.
+
 ### Y10 · Fireworks show
 
 A **night show over the water**: a 30 × 12 m barge with six mortar racks anchors off the nearest shore (in Lake City:
@@ -10678,6 +10732,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v799 · 2026-12-17:** Glass hyperloop tubes on white pylons now run 20–60 km between wonders (one from Lake City to the pyramid): pods race at 1,000 km/h; break a section and the next pod flies out like a bullet while the glass shatters for 1–2 km. Try 'loop break nearest ahead of pod 1; watch pod 1', 'loop ride', F in a car at a station, or Tab → World → Hyperloop.
 
 - **v798 · 2026-12-17:** Dev tooling: node scripts/perf/teleport-timing.mjs times 20 teleports across the rings (cold vs prefetched): command to control, to a complete view, holes and fall-through checks. No gameplay change.
 

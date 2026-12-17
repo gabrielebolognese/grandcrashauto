@@ -810,6 +810,32 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `features.spacejump`; god World → Space; T5 hooks in T2's `god/model.ts` (🚀 Space chip) + `god/tabs/teleport.ts`
     (goCommand / Pick on map → `space over …`); Codex Y07; endpoint `public/endpoint/features/Y07.md`.
 
+- **Y09 Hyperloop tube** (`src/features/hyperloop/`, feature `hyperloop`, slot postCamera order 8, `ctx.features.hyperloop`):
+  - `gen.ts` PURE: `homeLine()` ('home': station 1.5 km outside Lake City → the guaranteed pyramid, station offset
+    0.8 × type radius), `cellLinesJob(I, J)` (60 km cells, wonder sites inside the cell via S01 `cellSiteCached` /
+    `cellSiteJob`, sorted by key, nearest unpaired partner 20–60 km, 1–3 per cell, never within 3 km of the origin),
+    `profileJob` (ground every 50 m incl. sea / lake surface, 400 m running max + clearance, smoothed, 3.5 % grade
+    limit = tunnels through ranges, maxPylon cap, stations levelled), straight lines only, `project`, `lineY`.
+  - `track.ts`: `LineRT` (sec 0/1 shattered/2 gap, crack, pyl, pods, cascades, near-window inst map), `Pod` (track s/v/d
+    or free ABSOLUTE flight), analytic trip schedule (`seedPods`: 8 pods spread over the round trip), `trackPos` (two
+    tracks in ONE tube: ±1.4 m right of travel, 0.5 m low), `quatFromDir` (+X = left).
+  - `HyperloopSystem.ts`: line streaming (home job + cells within 8 km, sliced ctx.tasks), near window rebuilt per
+    160 m (tube InstancedMesh with `aState` + ONE BatchedMesh: 13 pylon height variants + lo variants, station hall,
+    lift shaft (scaled Y), portal, pod; anchored at a rounded ABSOLUTE point, meshes `noOriginShift`, position set
+    every frame), far ribbon (1 mesh, ABSOLUTE, widened with distance in the shader). D01 handles within 1.2 km
+    (sections glass hp 250, pylons concrete hp 800 noTarget), fixed colliders within 300 m (4 slabs per section, deck
+    only when shattered). D01 deaths are DEFERRED to update (never touch colliders inside a damage callback). Cascade
+    300 m/s, reach 1–2 km clipped at the leg's station halls, ≤ 10 bursts / frame; pods in the leg brake at the
+    front's arrival (jolt 30 inside the shatter zone, 15 beyond) → slams. Escape = analytic ballistic + bounces +
+    plough slide (D01 impact every 0.12 s) + kinematic capsule within 2 km + wreck blast + fuelFire. Lines heal 25 km
+    away / `loop reset` / full D01 restore.
+  - `Rider.ts`: Playable `hyperloop.pod` (mode 'pod'), cabin / chase / trackside cams (rig chase / hood / orbit),
+    brake (Space / pad DOWN / phone r1), F eject → become('foot') with +30 m/s up, or get off at a station →
+    become('car') at the lift; X = blow the tube ahead; mode card km/h. `cam.ts` `watch pod N` override.
+  - index.ts: car F hook (chained `ctx.carInteract`) + context BOARD button within 90 m of a station's lift, commands
+    `hyperloop`, `loop break|ride|watch|reset|lines`, `watch pod N` (flag-guarded exec wrap `__y09`), target provider
+    `pod N` / `hyperloop`, places `loop-<line>-<i>`, god World → Hyperloop, Codex Y09, state, endpoint Y09.md.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -924,6 +950,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- Y09 left (untested in a browser beyond one smoke boot: user rule): tune glass alpha / rib look / far ribbon width by
+  eye; no R01 spur road to the stations (drive cross-country to the lift); lines are straight (spec allowed gentle
+  curves); escaped pods are analytic + a kinematic shove capsule (spec: dynamic CCD body near the player); pods stop
+  only at the end stations (intermediate halls are pass-through + pressure doors); tunnels have no terrain carving
+  (the tube just enters the hill at a portal ring); pylons use the natural ground (airport / town pads can leave a
+  foot floating or buried); F11 could voice `hyperloop.*` events; foot-mode boarding is not hooked (car F only).
 - Y07 left (untested in a browser: user rule): tune haze β / limb thickness / orbital lighting by eye; C07's thin air
   is a 0.02 floor above 15 km (terminal ≈ 370 m/s, spec says ≈ 540): T8 could use `spacejump/air.ts airRatio`; the
   env cloud layer, precip and distant scenery stay flat up there; the orbital texture has no night lights; the pad
