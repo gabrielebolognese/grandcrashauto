@@ -641,3 +641,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   V02's 28 cars in the parking lots, R01-b bridges, B01 Lake City (v164, not smoked yet).
 - From HEALTH-62: shader programs 67 → 75 desktop in 29 lands (Z02 warm-up must compile the new feature materials),
   desktop triangles 388k → 423k, phone 362k → 405k (Z03 / Z07: airports, fleet, W02 spires?), bodies flat (271).
+- From HEALTH-752 (v767): GREEN desktop + phone, 0 page / overlay errors (machine 95 % CPU, loads 87 / 52 s). Calls
+  144 desktop / 136 phone (was 142 phone at HEALTH-739), tris 483k / 354k (phone still > 300k, Z07), programs 165,
+  heap 445 MB, bodies 492. Endpoint: 5 doubled `### ID ·` headers (E03 P04 S09 V05 W01) are intentional sub-fragments.

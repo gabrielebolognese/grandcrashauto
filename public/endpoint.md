@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 771 · 2026-12-17
+Endpoint version: 772 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10295,6 +10295,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v772 · 2026-12-17:** Integration health check: the game boots, drives, explodes and resets cleanly on desktop and phone; no gameplay change.
 
 - **v771 · 2026-12-17:** Voxel lands: every blast there throws bevelled cubes that tumble down the terraces, pluck a note and stay where they land; big blasts rain them onto piles you can drive up, and blasts cut stepped craters. Try: biome go voxel car; cuberain 30 (repeat it), or Tab → Chaos → Voxel lands.
 
