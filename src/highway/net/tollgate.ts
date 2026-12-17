@@ -6,7 +6,7 @@ import { edgesNearRect, isMinor, nearHome, type EdgeRef } from './lattice';
 import { H, checkSeed, lakeAt, onSeedChange, seaDist } from './terrainSample';
 import { knotTopo } from './knot';
 import { worksRoll } from './works';
-import { K_ROAD, laneStart, laneWOf, outerOf, type EdgeRoute } from './route';
+import { K_ROAD, halfPavedAt, laneStart, laneWOf, outerOf, type EdgeRoute } from './route';
 import { TOLL_HOOK, type TollCut } from './tollHook';
 
 /**
@@ -209,7 +209,11 @@ export interface TollPt {
   bank: number;
 }
 
-/** Route point at station s (interpolated), lateral l (+ right of +s): ABSOLUTE x / z, surface y, unit tangent. */
+/**
+ * Route point at station s (interpolated), lateral l (+ right of +s): ABSOLUTE x / z, surface y, unit tangent. The
+ * surface is the banked carriageway out to its paved edge, then blends back to the centreline height within 30 m (the
+ * plaza pad is levelled at the centreline: a superelevated plane 143 m wide would float / sink metres).
+ */
 export function tollPointAt(r: EdgeRoute, s: number, l: number, out: TollPt): TollPt {
   const f = Math.max(0, Math.min(r.n - 1e-6, s / r.ds));
   const i = Math.floor(f), u = f - i;
@@ -223,7 +227,10 @@ export function tollPointAt(r: EdgeRoute, s: number, l: number, out: TollPt): To
   out.bank = bank;
   out.x = r.x[i] + (r.x[i + 1] - r.x[i]) * u - tz * l;
   out.z = r.z[i] + (r.z[i + 1] - r.z[i]) * u + tx * l;
-  out.y = r.y[i] + (r.y[i + 1] - r.y[i]) * u - bank * l;
+  const e = halfPavedAt(r, s);
+  const al = Math.abs(l);
+  const lb = al <= e ? l : Math.sign(l) * e * Math.max(0, 1 - (al - e) / 30);
+  out.y = r.y[i] + (r.y[i + 1] - r.y[i]) * u - bank * lb;
   return out;
 }
 

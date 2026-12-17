@@ -1127,6 +1127,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     worker routes cloned to the main thread recompute the same window). Sign gantries in the window are dropped
     (chunkBuild). Probe `.smoke/r01b/toll.ts` (bundle with build.mjs): 5 gates within 24 km of home (east trunk
     4,0>5,0 at (18973, 1237), 5,0>6,0 at (22532, 948)); the strict spec rule (1.4 km, 2 %, R 2 km) found 0.
+    `tollPointAt` (every plaza / pad / jam point) = the banked carriageway out to its paved edge, then blends back to the
+    centreline height within 30 m (the pad is levelled at the centreline; a 143 m superelevated plane would float).
   - Hooks (all pure, every thread): `TOLL_HOOK.cuts` (tollHook.ts, set by tollgate.ts) appends two cuts
     `toll:<id>:a|b` to `knotCutsOf` → Highways nav pieces + R04 Lanes pieces (junctions `ktoll:<id>:a|b`; the piece
     between them = ETC at 40 km/h, Lanes.addCutRoute hook); net.ts imports tollgate.ts; corridors.ts →

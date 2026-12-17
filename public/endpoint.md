@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1145 · 2026-12-17
+Endpoint version: 1146 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14932,6 +14932,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1146 · 2026-12-17:** Toll plazas on banked curves now sit flat on their levelled pad (the fan blends back from the banked carriageway). Try: toll go plaza.
 
 - **v1145 · 2026-12-17:** Integration check: toll plaza receipt card hardened against its API (the bill slip after smashing a Gridlock Gate booth, command 'toll receipt'), and the air raid's 'airraid' alias is now documented.
 
