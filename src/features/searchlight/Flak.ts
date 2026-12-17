@@ -27,6 +27,8 @@ export interface Battery {
   /** Tracer colour 0 orange / 1 green. */
   col: number;
   recoil: number;
+  /** The player mans it (the AI fire control leaves it alone). */
+  manned: boolean;
 }
 
 const MAXB = 256;
@@ -46,6 +48,8 @@ export class Flak {
   readonly batteries: Battery[] = [];
   readonly mesh: THREE.InstancedMesh;
   on = false;
+  /** A battery is manned by the player (its aim changes every frame). */
+  manned = false;
   /** Pending bursts: x y z t big (LOCAL, game time). */
   private B = new Float32Array(MAXB * 5);
   private nb = 0;
@@ -101,8 +105,23 @@ export class Flak {
     const cap = this.mesh.instanceMatrix.count;
     for (let i = 0; i + 2 < pts.length && this.batteries.length < cap; i += 3) {
       const k = this.batteries.length;
-      this.batteries.push({ x: pts[i], y: pts[i + 1], z: pts[i + 2], heavy: k >= heavyFrom, cd: 1 + Math.random() * 3, yaw: Math.random() * 6.28, pitch: 0.6, dead: false, col: k % 3 === 2 ? 1 : 0, recoil: 0 });
+      this.batteries.push({ x: pts[i], y: pts[i + 1], z: pts[i + 2], heavy: k >= heavyFrom, cd: 1 + Math.random() * 3, yaw: Math.random() * 6.28, pitch: 0.6, dead: false, col: k % 3 === 2 ? 1 : 0, recoil: 0, manned: false });
     }
+    this.writeMesh();
+  }
+
+  /** One more battery (the flak gun outside a raid). Returns it. */
+  addBattery(x: number, y: number, z: number, heavy: boolean): Battery | null {
+    if (this.batteries.length >= this.mesh.instanceMatrix.count) return null;
+    const b: Battery = { x, y, z, heavy, cd: 1, yaw: 0, pitch: 0.6, dead: false, col: 0, recoil: 0, manned: false };
+    this.batteries.push(b);
+    this.writeMesh();
+    return b;
+  }
+
+  removeBattery(b: Battery): void {
+    const i = this.batteries.indexOf(b);
+    if (i >= 0) this.batteries.splice(i, 1);
     this.writeMesh();
   }
 
@@ -236,7 +255,7 @@ export class Flak {
         dirty = true;
       }
     }
-    if (dirty || this.on) this.writeMesh();
+    if (dirty || this.on || this.manned) this.writeMesh();
   }
 
   private addPuff(x: number, y: number, z: number, heavy: boolean): void {
@@ -285,7 +304,7 @@ export class Flak {
   private fireControl(step: number, T: TargetList): void {
     const sv = Math.max(200, SCFG.shellV);
     for (const b of this.batteries) {
-      if (b.dead) continue;
+      if (b.dead || b.manned) continue;
       b.cd -= step;
       if (b.cd > 0) continue;
       const range = b.heavy ? SCFG.range88 : SCFG.range40;
@@ -349,7 +368,7 @@ export class Flak {
     b.pitch = Math.atan2(dy, Math.sqrt(dx * dx + dz * dz));
   }
 
-  private writeMesh(): void {
+  writeMesh(): void {
     let k = 0;
     for (const b of this.batteries) {
       _e.set(b.dead ? 0.35 : -b.pitch * 0.9, b.yaw, b.dead ? 0.4 : 0);

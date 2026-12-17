@@ -6,7 +6,10 @@ import { Balloons } from './Balloons';
 import { Cables } from './Cables';
 import type { FeatureSystem } from '../../game/features';
 import { SCFG } from './config';
+import { RaidCams } from './Cams';
+import { FlakGun } from './FlakGun';
 import { Raid } from './Raid';
+import { Raider } from './Raider';
 import { PLAYER_KEY } from './targets';
 import type { RaidPhase, RaidStartOpts, SearchlightApi } from './types';
 import './searchlight.css';
@@ -28,8 +31,20 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
   private offs: (() => void)[] = [];
   shootHook: ((n: number) => string) | null = null;
 
+  readonly gun: FlakGun;
+  readonly raider: Raider;
+  readonly cams: RaidCams;
+
   constructor(readonly ctx: GameContext) {
     this.raid = new Raid(ctx);
+    this.gun = new FlakGun(ctx, this.raid);
+    this.raider = new Raider(ctx, this.raid);
+    this.cams = new RaidCams(ctx, this.raid, () => this.balloonsSys);
+    this.menuItems.push(
+      { label: '💥 Man a flak gun', run: () => void this.gun.become().then((r) => r.startsWith('error') && this.toast(r)) },
+      { label: '🎥 Watch the stream', run: () => this.toast(this.cams.start('cone'), 1200) },
+      { label: '✈ Lead the raid (fly the lead bomber)', run: () => void this.raider.lead().then((r) => r.startsWith('error') && this.toast(r)) },
+    );
     ctx.features.searchlight = this;
   }
 
@@ -37,6 +52,8 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
     const ctx = this.ctx;
     this.raid.init();
     this.raid.onChip = () => this.toggleMenu();
+    this.gun.init();
+    this.raider.init();
     const B = new Balloons(ctx);
     this.balloonsSys = B;
     this.raid.parts.balloons = B;
@@ -77,6 +94,13 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
   update(dt: number): void {
     this.raid.update(dt);
     if (this.raid.active) this.cables?.update(dt);
+    this.gun.update(dt);
+    this.raider.update();
+  }
+
+  /** The `searchlightcam` helper feature (postCamera −2): the flak gun's camera before X01 reads it. */
+  cameraUpdate(realDt: number): void {
+    this.gun.camera(realDt);
   }
 
   uiUpdate(): void {
@@ -87,6 +111,9 @@ export class SearchlightSystem implements FeatureSystem, SearchlightApi {
     this.closeMenu();
     for (const o of this.offs) o();
     this.offs.length = 0;
+    this.cams.stop();
+    this.gun.dispose();
+    this.raider.dispose();
     this.raid.dispose();
     this.balloonsSys?.dispose();
   }

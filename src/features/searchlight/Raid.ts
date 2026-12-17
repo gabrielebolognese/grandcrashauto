@@ -47,6 +47,8 @@ export class Raid {
   readonly sound: RaidSound;
   readonly T = new TargetList(96);
   parts: RaidParts = {};
+  /** The flak gun while manned (targets are gathered around it even without a raid). */
+  gunAt: { gx: number; gz: number } | null = null;
   active = false;
   phase: RaidPhase = 'off';
   t = 0;
@@ -128,6 +130,8 @@ export class Raid {
   }
 
   onChip: (() => void) | null = null;
+  /** The emplacements were rebuilt (a raid started / ended): the flak gun takes a gun again. */
+  onRebuilt: (() => void) | null = null;
 
   private shift(dx: number, dz: number): void {
     this.lights.shift(dx, dz);
@@ -177,6 +181,7 @@ export class Raid {
     this.sirens(true);
     ctx.events.emit('searchlight.phase', { phase: 'sirens', ax, az });
     if (o.quick) this.skipTo('stream');
+    this.onRebuilt?.();
     return `🚨 AIR RAID on ${this.name} · sirens now, searchlights + balloons + flak in ${SCFG.sirensS} s, bombers from ${SCFG.defencesS} s · ${nL} lights, ${nQ + nH} guns`;
   }
 
@@ -206,6 +211,7 @@ export class Raid {
     ctx.events.emit('searchlight.phase', { phase: 'off', ax: this.ax, az: this.az });
     if (this.opts.night && this.madeNight && SCFG.dawn) ctx.env.setTime?.(6.2);
     this.setGlare(0);
+    this.onRebuilt?.();
     if (!silent) ctx.events.emit('toast', { text: `🕊 All clear · ${down} bombers down`, ms: 2400 });
     return `🕊 raid over · ${down} bombers down · fires stay`;
   }
@@ -311,8 +317,11 @@ export class Raid {
     T.begin();
     if (this.active) {
       this.stream.collect(T);
-      this.collectSky(T);
+      this.collectSky(T, this.ax, this.az, this.R + 3500);
       this.collectPlayer(T);
+    } else if (this.gunAt) {
+      const off = ctx.origin.offset;
+      this.collectSky(T, this.gunAt.gx + off.x, this.gunAt.gz + off.z, 9000);
     }
     this.lights.update(dt, T, this.sprites);
     // the box barrage: at stream height over the centre while bombers are within 9 km
@@ -379,16 +388,16 @@ export class Raid {
   }
 
   /** Real sky planes (not the stream's own) over the raid: airliners blundering in, dogfighters, AI jets. */
-  private collectSky(T: TargetList): void {
+  private collectSky(T: TargetList, ax: number, az: number, r: number): void {
     const st = this.ctx.skyTraffic;
     if (!st) return;
     const off = this.ctx.origin.offset;
-    const cx = this.ax - off.x, cz = this.az - off.z;
-    const lim = (this.R + 3500) ** 2;
+    const cx = ax - off.x, cz = az - off.z;
+    const lim = r * r;
     const all = st.all();
     for (let i = 0; i < all.length; i++) {
       const p = all[i];
-      if (p.gone || p.hit || p.type === 'bomber' || p.pos.y < this.gy + 150) continue;
+      if (p.gone || p.hit || (this.active && p.type === 'bomber' && this.stream.owns(p.id)) || p.pos.y < this.gy + 150) continue;
       if ((p.pos.x - cx) ** 2 + (p.pos.z - cz) ** 2 > lim) continue;
       T.add(p.id, 'sky', p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.id, -1, true);
     }

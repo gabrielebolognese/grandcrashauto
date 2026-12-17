@@ -6,7 +6,8 @@
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
+import type { RaidView } from './Cams';
 import { registerMapAction } from '../../ui/map/actions';
 import { SCFG } from './config';
 import { SearchlightSystem } from './System';
@@ -17,6 +18,33 @@ const NAME = 'searchlight';
 let sys: SearchlightSystem | null = null;
 
 registerFeature({ name: NAME, ids: ['T7-N09'], slot: 'postVehicle', order: 16, create: (ctx) => (sys = new SearchlightSystem(ctx)) });
+// the flak gun's camera: postCamera before X01 (order 0) so the weapons aim along it
+registerFeature({
+  name: 'searchlightcam', slot: 'postCamera', order: -2,
+  create: () => ({
+    name: 'searchlightcam',
+    init() {},
+    update(_dt: number) {
+      if (sys) sys.cameraUpdate(sys.ctx.engine.realDt);
+    },
+    dispose() {},
+  }),
+});
+
+registerPlayable({
+  id: 'searchlight.flak', name: 'Flak gun (quad 40 mm · 88 mm)', icon: '💥', group: 'Other', mode: 'flak', feature: NAME,
+  get: () => {
+    if (!sys) throw new Error('the air raid feature is off');
+    return sys.gun.playable();
+  },
+});
+registerPlayable({
+  id: 'searchlight.raider', name: 'Lead the raid (Stormcrow bomber)', icon: '✈', group: 'Planes', mode: 'plane', feature: NAME, air: true, minAgl: 2000, cruise: 115,
+  get: () => {
+    if (!sys) throw new Error('the air raid feature is off');
+    return sys.raider.playable();
+  },
+});
 
 let godNight = true;
 
@@ -38,6 +66,16 @@ registerGodItem({
   id: 'searchlight.dawn', tab: 'chaos', section: 'Air raid', label: 'Grey dawn when the raid ends', icon: '🌅', feature: NAME, kind: 'toggle',
   get: () => !!SCFG.dawn,
   set: (v) => (SCFG.dawn = !!v),
+});
+registerGodItem({
+  id: 'searchlight.gun', tab: 'chaos', section: 'Air raid', label: 'Man a flak gun (become it)', icon: '💥', feature: NAME, kind: 'button',
+  onPress: () => void sys?.gun.become(),
+  command: 'flak',
+});
+registerGodItem({
+  id: 'searchlight.lead', tab: 'chaos', section: 'Air raid', label: 'Lead the raid (fly the lead bomber)', icon: '✈', feature: NAME, kind: 'button',
+  onPress: () => void sys?.raider.lead(),
+  command: 'raid lead',
 });
 registerGodItem({
   id: 'searchlight.end', tab: 'chaos', section: 'Air raid', label: 'End the raid (all clear)', icon: '🕊', feature: NAME, kind: 'button',
@@ -87,11 +125,12 @@ registerMapAction({
 registerCodex({
   id: 'T7-N09', title: 'Air raid', pitch: 'Sirens, searchlights, flak and a curtain of steel cables. Fly through it if you dare.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'God menu (Tab) → Chaos → Air raid on this city, or map (N) → any point → Air raid here. Fly any plane through it: the searchlights cone you (white glare), the flak walks in, the balloon cables cut wings (flares on H in a jet). The 🚨 AIR RAID chip: end the raid.',
-    pad: 'God (GOD button) → Chaos → Air raid. Fly through it with your usual controls.',
-    phone: 'Tap ☰ GOD → Chaos → Air raid, or MAP → any point → Air raid here. The 🚨 AIR RAID chip in the top bar: end the raid.',
+    pc: 'God menu (Tab) → Chaos → Air raid on this city, or map (N) → any point → Air raid here. Fly any plane through it: the searchlights cone you (white glare), the flak walks in, the balloon cables cut wings (flares on H in a jet). Flak gun (Become → Other → Flak gun, or the 🚨 chip → Man a flak gun): mouse aim (click to capture), LMB / J fire, RMB / I zoom, wheel 40 mm ↔ 88 mm, T lamp, G fuse, C camera, F leave. Lead the raid: Become → Planes → Lead the raid (ALT bay doors, FIRE drops: your box drops with you).',
+    pad: 'Flak gun: right stick aim (left stick fine), FIRE, ALT zoom, WHEEL gun, SPECIAL1 lamp, SPECIAL2 fuse, CAM view, INTERACT leave. Planes keep their controls.',
+    phone: 'Tap ☰ GOD → Chaos → Air raid, or MAP → any point → Air raid here. Flak gun: drag the right half to aim, FIRE / ALT (zoom) / the weapon chip (40 / 88 mm), r1 LAMP, r2 FUSE. The 🚨 AIR RAID chip: man a gun, watch the stream, lead the raid, end it.',
   },
-  tryIt: 'raid downtown night quick',
+  actions: ['searchlight.lamp', 'searchlight.fuse', 'weapon.fire', 'weapon.alt'],
+  tryIt: 'raid downtown night quick; wait 2; flak; wait 1; flak aim bomber',
 });
 
 // ───────────────────────────── video maker ─────────────────────────────
@@ -140,6 +179,20 @@ registerAgentCommand(
         return S.cutNearest();
       case 'balloon':
         return S.shootBalloons(Number.isFinite(+args[args.length - 1]) ? +args[args.length - 1] : 1);
+      case 'lead':
+      case 'raider':
+        void S.raider.lead().then((r) => S.toast(r));
+        return '✈ becoming the lead bomber…';
+      case 'view':
+      case 'cam': {
+        const v = (args[1] ?? 'roof') as RaidView | 'off';
+        if (v === 'off') {
+          S.cams.stop();
+          return '🎥 raid view off';
+        }
+        if (!['roof', 'cone', 'curtain', 'street'].includes(v)) return 'error: raid view roof|cone|curtain|street|off';
+        return S.cams.start(v);
+      }
       case 'info':
         return JSON.stringify(S.info());
       default: {
@@ -150,8 +203,57 @@ registerAgentCommand(
       }
     }
   },
-  'raid [here|<place words>|x z] [bombers n] [night] [quick] · an air raid (sirens 20 s, defences to 90 s, then bomber waves; quick = defences up + a wave now) · raid off · raid lights|flak|balloons|stream on|off (stream N = a wave of N now) · raid cone player|nearest · raid cut nearest (the nearest real plane flies into the nearest cable) · raid balloon shoot [n] (falling cables) · raid info (T7-N09)',
+  'raid [here|<place words>|x z] [bombers n] [night] [quick] · an air raid (sirens 20 s, defences to 90 s, then bomber waves; quick = defences up + a wave now) · raid off · raid lights|flak|balloons|stream on|off (stream N = a wave of N now) · raid cone player|nearest · raid cut nearest (the nearest real plane flies into the nearest cable) · raid balloon shoot [n] (falling cables) · raid lead (fly the lead bomber, the box drops with you) · raid view roof|cone|curtain|street|off (director cameras) · raid info (T7-N09)',
   { feature: NAME, aliases: ['airraid'] },
 );
 
-registerAgentState(NAME, () => sys?.info() ?? null);
+registerAgentCommand(
+  'flak',
+  (args, _raw, ctx) => {
+    if (!sys) return 'error: the air raid feature is off';
+    const G = sys.gun;
+    const a0 = args[0] ?? 'here';
+    switch (a0) {
+      case 'aim':
+        return G.aimCommand(args.slice(1));
+      case 'gun': {
+        const id = args[1] === '88' || args[1] === 'heavy' ? 'searchlight.flak88' : 'searchlight.quad40';
+        if (!G.active) return 'error: not at a flak gun (flak here)';
+        ctx.weapons?.select(id);
+        return `💥 ${id === 'searchlight.flak88' ? '88 mm heavy' : 'quad 40 mm'}`;
+      }
+      case 'fuse': {
+        const i = ['short', 'medium', 'long'].indexOf(args[1] ?? 'medium');
+        if (i < 0) return 'error: flak fuse short|medium|long';
+        G.setFuse(i);
+        return `⏱ fuse ${args[1] ?? 'medium'}`;
+      }
+      case 'lamp':
+        G.lampOn = args[1] !== 'off';
+        return G.lampOn ? '🔦 lamp on' : '🔦 lamp off';
+      case 'view': {
+        const v = args[1] ?? 'gunner';
+        if (v !== 'gunner' && v !== 'shoulder' && v !== 'watch') return 'error: flak view gunner|shoulder|watch';
+        G.setView(v);
+        return `🎥 ${v}`;
+      }
+      case 'info':
+        return JSON.stringify(G.info());
+      default: {
+        let ax: number | undefined, az: number | undefined;
+        if (a0 !== 'here' && a0 !== 'me') {
+          const f = ctx.commands.findTarget(args);
+          if (!f) return `error: no place "${args.join(' ')}"`;
+          ax = f.x;
+          az = f.z;
+        }
+        void G.become(ax, az).then((r) => r.startsWith('error') && sys?.toast(r));
+        return `💥 manning a flak gun${ax !== undefined ? ' there' : ''} (in a raid: the nearest battery) · trigger = fire · flak aim bomber`;
+      }
+    }
+  },
+  'flak [here|<place words>] · become a flak gun (in a raid: the nearest battery, else a gun on the nearest roof) · flak aim bomber|coned|nearest|off (track it with the lead applied; then trigger / trigger off) · flak gun 40|88 · flak fuse short|medium|long · flak lamp on|off · flak view gunner|shoulder|watch · flak info (T7-N09)',
+  { feature: NAME },
+);
+
+registerAgentState(NAME, () => (sys ? { ...sys.info(), gun: sys.gun.info(), raider: sys.raider.active, view: sys.cams.active ? sys.cams.view : null } : null));

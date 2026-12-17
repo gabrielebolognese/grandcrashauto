@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1126 · 2026-12-17
+Endpoint version: 1127 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11277,6 +11277,16 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   slices cars and people it whips through (D01 impacts, traffic flung), and yanks its winch truck over. Fallen cables
   stay until the raid ends.
 
+- **Man a flak gun** (Become ▸ Other ▸ Flak gun, the 🚨 chip, `flak`): in a raid you take over the nearest quad 40 mm
+  battery, outside one a gun is set up on the nearest roof. Mouse / right stick / drag aims, FIRE = quad 40 mm (7
+  rounds/s, tracer streams) or 88 mm heavy (one shell every 2 s; wheel / WEAPON switches), ALT = zoom, T = your own
+  searchlight follows your aim, G = fuse band (short 1.2 km · medium 2.4 km · long 3.6 km above the gun), C = gunner ·
+  over the shoulder · watch the target, F = leave. The sight computes the lead: a red ring sits where your shells
+  will meet the plane in front of you (green = on target). Proximity fuse 18 m / 30 m.
+- **Lead the raid** (Become ▸ Planes ▸ Lead the raid, `raid lead`): you fly the lead Stormcrow 7 km out at 3 000 m,
+  heading for the centre, with eleven bombers in your box. ALT opens the bay, FIRE walks your stick: the whole box drops
+  with you. Every light and gun is aimed at your box.
+
 **Commands**
 - `raid [here|<place words>|x z] [bombers N] [night] [quick]` — start a raid (default where you are). `night` = make
   it 23:00 if it is day (a grey dawn comes back when it ends). `quick` = skip the build-up: lights, flak and the
@@ -11287,15 +11297,25 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
 - `raid cut nearest` — the nearest real plane (yours if you fly one, else the nearest sky plane) is 3 s from a
   balloon cable (the nearest balloon moves into its path, its cable well above it): the wing cut on demand.
 - `raid balloon shoot [n]` — the n balloons nearest the camera burst: falling cables.
+- `raid lead` — fly the lead bomber (starts a raid 2.5 km ahead if none runs).
+- `raid view roof|cone|curtain|street|off` — director cameras: from the tallest searchlight roof up through the beams
+  (slow pan) · a long lens from under the coned plane · 500 m up outside the balloon curtain · on the street (a falling
+  cable if there is one, else looking up a cable at its balloon). C ends it.
+- `flak [here|<place words>]` — become a flak gun. `flak aim bomber|coned|nearest|off` (tracks it with the lead; then
+  `trigger` / `trigger off` fire), `flak gun 40|88`, `flak fuse short|medium|long`, `flak lamp on|off`,
+  `flak view gunner|shoulder|watch`, `flak info`.
 - `raid info` — JSON; also `gca.json().features.searchlight` = `{ active, phase, t, centre: {x, z}, lights, coned,
-  batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed }`.
+  batteries, bursts, balloons, cablesDown, bombers: { alive, down, waves, bombs }, playerConed, gun: { on, gun, fuse,
+  lamp, view, shells, shots, proxHits }, raider, view }`.
 
 God menu: Chaos ▸ Air raid (start, make it night, grey dawn, end, each part on / off). Map: any point ▸ "Air raid here".
-The 🚨 AIR RAID · N bombers chip (top bar) opens a small menu (end the raid…).
+The 🚨 AIR RAID · N bombers chip (top bar) opens a small menu: man a flak gun, watch the stream, lead the raid, end it.
 
 **Filmable scenes**: `raid downtown night quick; wait 40` from a rooftop (the sweep, the stream, the flak);
 `raid downtown night quick; fly jumbo agl 900 over city; wait 4; raid cut nearest; wait 15` (the curtain cuts a jumbo
-wing); `raid downtown night quick; raid balloon shoot; wait 12` (the falling cable through traffic).
+wing); `raid downtown night quick; raid balloon shoot; raid view street; wait 12` (the falling cable through traffic);
+`raid downtown night quick; wait 30; raid view roof; wait 30` (the sweep, the stream, the flak);
+`raid downtown night quick; flak; flak aim bomber; wait 3; trigger; wait 8; trigger off` (the flak gun's view).
 
 ### T8-N01 · Atlas form (the hero grows to 80 m)
 
@@ -14626,6 +14646,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1127 · 2026-12-17:** Man a flak gun in any raid (Become ▸ Other ▸ Flak gun: mouse aim, LMB fire, wheel 40/88 mm, T your own searchlight, G fuse, lead-computing sight), or fly the lead bomber with a box of eleven that drops when you drop (Become ▸ Planes ▸ Lead the raid). Director views: raid view roof|cone|curtain|street.
 
 - **v1126 · 2026-12-17:** Every blast and collapse now throws thousands of GPU fragments: past the physics cap pieces keep flying, collapsing buildings blow their windows out floor by floor and the glass glitters on the street for a minute. Try: teleport downtown; damage blast ahead 30 r 14 power 12.
 

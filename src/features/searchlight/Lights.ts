@@ -169,6 +169,19 @@ export class Lights {
     }
   }
 
+  /** One more lamp (the flak gun's own), returned; off until `want` is set. */
+  addLight(x: number, y: number, z: number): Light | null {
+    if (this.list.length >= this.beams.instanceMatrix.count) return null;
+    const L: Light = { x, y, z, yaw: 0, pitch: 1, base: 0, ph: 0, ph2: 0, f1: 0.05, f2: 0.07, mode: 2, key: 0, outT: 0, inBeam: false, on: 0, want: false, mx: 0, my: 1, mz: 0 };
+    this.list.push(L);
+    return L;
+  }
+
+  removeLight(L: Light): void {
+    const i = this.list.indexOf(L);
+    if (i >= 0) this.list.splice(i, 1);
+  }
+
   setOn(on: boolean): void {
     for (let i = 0; i < this.list.length; i++) {
       // staggered: they come on one after another

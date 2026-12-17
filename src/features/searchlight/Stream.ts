@@ -53,6 +53,10 @@ export class Stream {
   readonly vy = new Float32Array(CAP);
   readonly roll = new Float32Array(CAP);
   readonly fallT = new Float32Array(CAP);
+  /** The raider's box: slot number, member flag; a stick in progress (keeps releasing every 0.45 s). */
+  readonly box = new Uint8Array(CAP);
+  readonly inBox = new Uint8Array(CAP);
+  readonly stick = new Uint8Array(CAP);
   n = 0;
   on = false;
   waveSize = 0;
@@ -164,15 +168,53 @@ export class Stream {
       this.vy[i] = 0;
       this.roll[i] = 0;
       this.fallT[i] = 0;
+      this.box[i] = k % 15;
+      this.inBox[i] = 0;
+      this.stick[i] = 0;
       made++;
     }
     this.waves++;
     return made;
   }
 
+  /** The raider's box: n bombers in their slots behind the leader now. */
+  spawnBox(n: number): number {
+    if (!this.leader) return 0;
+    let made = 0;
+    for (let k = 0; k < Math.min(15, n); k++) {
+      const i = this.slot();
+      if (i < 0) break;
+      this.box[i] = k;
+      this.inBox[i] = 1;
+      const S = this.slotOf(i);
+      this.ax[i] = S.x;
+      this.ay[i] = S.y;
+      this.az[i] = S.z;
+      this.hdg[i] = this.leader.yaw;
+      this.v[i] = SCFG.streamV;
+      this.hp[i] = SCFG.bomberHp;
+      this.flags[i] = F_ALIVE;
+      this.sky[i] = -1;
+      this.bombsLeft[i] = SCFG.bombs;
+      this.relNext[i] = 0;
+      this.relAt[i] = -1e9;
+      this.vy[i] = 0;
+      this.roll[i] = 0;
+      this.fallT[i] = 0;
+      this.stick[i] = 0;
+      made++;
+    }
+    return made;
+  }
+
   private slot(): number {
     for (let i = 0; i < this.n; i++) if (this.flags[i] & F_GONE || !this.flags[i]) return i;
     return this.n < CAP ? this.n++ : -1;
+  }
+
+  /** A sky id flown by the stream (it is collected as a bomber already). */
+  owns(id: number): boolean {
+    return this.skyIdx.has(id);
   }
 
   /** Flak damage to bomber i (impostor HP; a real one is damaged by the raid through P04). */
@@ -297,7 +339,7 @@ export class Stream {
         continue;
       } else {
         const sp = this.v[i];
-        if (this.leader) this.follow(i, dt);
+        if (this.leader && this.inBox[i]) this.follow(i, dt);
         else {
           this.ax[i] += Math.sin(this.hdg[i]) * sp * dt;
           this.az[i] += Math.cos(this.hdg[i]) * sp * dt;
@@ -308,12 +350,12 @@ export class Stream {
       const dx = this.ax[i] - this.cx, dz = this.az[i] - this.cz;
       const fx = Math.sin(this.hdg[i]), fz = Math.cos(this.hdg[i]);
       const along = dx * fx + dz * fz;
-      if (along > 12000 && id < 0) {
+      if (along > 12000 && id < 0 && !(this.leader && this.inBox[i])) {
         this.flags[i] = F_GONE;
         continue;
       }
       // bombs: the stick starts where the predicted impact (xf ahead) is relAt before the centre
-      if (this.bombsLeft[i] > 0 && !this.leader && along + fall.xf >= -this.relAt[i] && this.t >= this.relNext[i]) {
+      if (this.bombsLeft[i] > 0 && this.t >= this.relNext[i] && (this.stick[i] || (!this.inBox[i] && along + fall.xf >= -this.relAt[i]))) {
         this.release(i, fall.tf, fall.xf);
       }
     }
@@ -335,7 +377,7 @@ export class Stream {
   private slotOf(i: number): THREE.Vector3 {
     const L = this.leader!;
     const o = this.ctx.origin.offset;
-    const k = i % 15;
+    const k = this.box[i];
     const row = Math.floor(k / 3) + 1, col = (k % 3) - 1;
     const fx = Math.sin(L.yaw), fz = Math.cos(L.yaw), rx = -Math.cos(L.yaw), rz = Math.sin(L.yaw);
     return _slot.set(L.pos.x + o.x - fx * row * 180 + rx * col * 150, L.pos.y + 30 * row - (col !== 0 ? 30 : 0), L.pos.z + o.z - fz * row * 180 + rz * col * 150);
@@ -363,7 +405,7 @@ export class Stream {
       const f = this.flags[i];
       if (!(f & F_ALIVE) || f & F_FALL || f & F_GONE || this.bombsLeft[i] === 0) continue;
       this.relNext[i] = this.t + Math.random() * 0.8;
-      this.release(i, fall.tf, fall.xf);
+      this.stick[i] = 1;
       n++;
     }
     return n;
@@ -493,7 +535,7 @@ export class Stream {
     let turn = this.hdg[i] - p.yaw;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.8;
     let alt = this.ay[i];
-    if (this.leader) {
+    if (this.leader && this.inBox[i]) {
       // close on the box slot behind the raider
       const o = this.ctx.origin.offset;
       const t = b.translation(_bt);
