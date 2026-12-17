@@ -22,6 +22,8 @@ import { TownFlood, TownGround, TownKit, TownLabels } from './render';
 import { TownTower } from './Tower';
 import { TownCars } from './Cars';
 import { TownVoxels, type PopBox, type PopHit } from './Voxels';
+import { pickTownCraneSite, type TownCraneSite } from './craneSite';
+import { hash32 } from '../../core/rng';
 
 /**
  * S05 · Towns system (feature `towns`, slot postVehicle): streams the towns and villages along the country roads around
@@ -71,6 +73,12 @@ export class Town {
   cutX = 0;
   cutZ = 0;
   readonly stats = { lots: 0, hiddenLots: 0, cars: 0 };
+  /** ASK-T6 (Y06): lots S04 claimed, the construction site spot (undefined = not picked yet, null = none fits),
+   *  the cranes site id (−1 = none), a pick / add job in flight. */
+  showLots: readonly number[] = [];
+  craneSpot: TownCraneSite | null | undefined = undefined;
+  crane = -1;
+  craneBusy = false;
 
   constructor(readonly site: TownSite, readonly L: TownLayout) {
     this.key = site.key;
@@ -90,7 +98,7 @@ export class TownSystem implements FeatureSystem {
   readonly towns = new Map<string, Town>();
   /** Every town site the scan has seen (ABSOLUTE), for places / commands / the map. */
   readonly known = new Map<string, TownSite>();
-  readonly stats = { loaded: 0, physics: 0, colliders: 0, cells: 0, scanned: 0, builds: 0, drops: 0, routed: 0, maxSliceMs: 0, noFit: 0, buildings: 0, kit: 0, labels: 0, floods: 0, towersDown: 0 };
+  readonly stats = { loaded: 0, physics: 0, colliders: 0, cells: 0, scanned: 0, builds: 0, drops: 0, routed: 0, maxSliceMs: 0, noFit: 0, buildings: 0, kit: 0, labels: 0, floods: 0, towersDown: 0, craneSites: 0 };
   private list: Town[] = [];
   private task: TaskHandle | null = null;
   private scanT = 0;
@@ -238,6 +246,9 @@ export class TownSystem implements FeatureSystem {
       if (d < cr) this.setCrowds(t, true);
       else if (d > cr + 150) this.setCrowds(t, false);
       this.cars.setNear(t, d < 260);
+      const cs = low ? TOWNS.cranes.low : TOWNS.cranes.radius;
+      if (d < cs) this.setCrane(t, true);
+      else if (d > cs + 300) this.setCrane(t, false);
     }
     // pending builds: drop the ones out of range
     for (let k = this.pending.length - 1; k >= 0; k--) {
@@ -398,7 +409,8 @@ export class TownSystem implements FeatureSystem {
       }
       for (const i of order) t.drawn[i] = 1;
       // T6 hook (S04-b): a town's car showroom stands on these lots (S04 builds the hall on towns.loaded)
-      for (const i of ctx.showrooms?.claimTown?.(L) ?? []) t.drawn[i] = 0;
+      t.showLots = ctx.showrooms?.claimTown?.(L) ?? [];
+      for (const i of t.showLots) t.drawn[i] = 0;
       const boxes: PooledBox[] = [];
       const roofs: PooledRoof[] = [];
       L.lots.forEach((lot, i) => {
@@ -443,6 +455,7 @@ export class TownSystem implements FeatureSystem {
       this.setAmbient(t, t.dist < (ctx.quality.level === 'low' ? 300 : TOWNS.ambient));
       this.setCrowds(t, t.dist < TOWNS.crowds.radius * (ctx.quality.level === 'low' ? 0.5 : 1));
       this.cars.add(t);
+      if (t.dist < (ctx.quality.level === 'low' ? TOWNS.cranes.low : TOWNS.cranes.radius)) this.setCrane(t, true);
       const cut = this.cuts.get(s.key);
       if (cut) {
         // S11: rebuilt while its line is still down: dark at once
@@ -844,6 +857,70 @@ export class TownSystem implements FeatureSystem {
     if (!t.crowdIds.length) t.crowdIds.push(-1); // nothing to add: remember we tried
   }
 
+  /**
+   * ASK-T6 (Y06 cranes): a town's construction site (2 cranes, ~45 static colliders, 6 draws) exists within
+   * `TOWNS.cranes.radius` (+300 m hysteresis). The spot is picked once per town in a sliced ctx.tasks job
+   * (craneSite.ts, ABSOLUTE) and converted to LOCAL at the moment the site is added (cranes shift it after that).
+   */
+  private setCrane(t: Town, on: boolean): void {
+    const ctx = this.ctx;
+    const cranes = ctx.cranes;
+    if (!on) {
+      if (t.crane >= 0) {
+        try {
+          cranes?.removeSite(t.crane);
+        } catch (err) {
+          reportError('[towns] crane site remove failed', err);
+        }
+        t.crane = -1;
+      }
+      return;
+    }
+    if (!cranes || !TOWNS.cranes.on || t.crane >= 0 || t.craneBusy || t.craneSpot === null || t.site.size !== 'town') return;
+    t.craneBusy = true;
+    const W = ctx.world;
+    const hw = ctx.highways as unknown as { nearestRoad?(ax: number, az: number, maxD: number): { r: { key: string }; d: number } | null } | undefined;
+    let it: Generator<void, TownCraneSite | null, void> | null = null;
+    ctx.tasks.enqueue('towns.cranes', () => {
+      if (this.towns.get(t.key) !== t) {
+        t.craneBusy = false;
+        return true;
+      }
+      try {
+        if (t.craneSpot === undefined) {
+          if (!it) {
+            const o = ctx.origin;
+            it = pickTownCraneSite(t.L, {
+              ground: (ax, az) => W.groundHeightAt(ax - o.offset.x, az - o.offset.z),
+              water: (ax, az) => W.isDeepWater(ax - o.offset.x, az - o.offset.z),
+              road: (ax, az, r) => {
+                const q = hw?.nearestRoad?.(ax, az, r);
+                return !!q && q.r.key !== t.site.edge;
+              },
+              claimed: t.showLots,
+            });
+          }
+          const r = it.next();
+          if (!r.done) return false;
+          t.craneSpot = r.value;
+        }
+        const sp = t.craneSpot;
+        if (sp && t.crane < 0 && this.ctx.cranes) {
+          const o = ctx.origin.offset;
+          const p = new THREE.Vector3(sp.ax - o.x, 0, sp.az - o.z);
+          p.y = W.groundHeightAt(p.x, p.z);
+          t.crane = this.ctx.cranes.addSite({ position: p, yaw: sp.yaw, w: sp.w, d: sp.d, seed: hash32(t.site.seed, 0x7a06), name: `${t.site.name} Heights` });
+          if (t.crane >= 0) this.stats.craneSites++;
+        }
+      } catch (err) {
+        reportError(`[towns] crane site ${t.key} failed`, err);
+        t.craneSpot = null;
+      }
+      t.craneBusy = false;
+      return true;
+    });
+  }
+
   drop(t: Town): void {
     const ctx = this.ctx;
     try {
@@ -853,6 +930,7 @@ export class TownSystem implements FeatureSystem {
       this.setPhysics(t, false);
       this.setAmbient(t, false);
       this.setCrowds(t, false);
+      this.setCrane(t, false);
       t.d02Off?.();
       t.d02Off = null;
       this.unregisterVoxels(t);
@@ -1077,6 +1155,7 @@ export class TownSystem implements FeatureSystem {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.ctx.tasks.cancel('towns');
+    this.ctx.tasks.cancel('towns.cranes');
     this.task = null;
     this.clear();
     this.cars.dispose();

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 747 · 2026-12-17
+Endpoint version: 748 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6634,6 +6634,10 @@ Commands:
   sidewalk). `R` restores. God menu: Chaos → Towns → Break the nearest buildings.
 - `towns flood [id]` → snap a leg of the nearest standing water tower (the one facing you): it tips over toward you,
   bursts and floods the main street.
+- `towns crane [id]` → stand at the gate of the nearest town's construction site ("<Town> Heights", towns only, not
+  villages): a fenced yard on a free flat lot at the end of a cross street (else beside the main street) with a steel
+  skeleton, pipe / beam stacks, site cabins, a tower crane and a wrecking-ball crawler crane facing the tallest town
+  building. Built within 1.4 km of you (low quality 0.7 km). `crane go` climbs into the crawler (Y06 cranes).
 - Places: Teleport → 🏘️ `town-<id>` (the 10 nearest; pins with the names on the map).
 - Targets: `fly airliner agl 40 target town in 10` (the main street), `target <town name>`, `target village`,
   `target water tower`, `target motel`, `target diner`, `target chapel`, `target square`, `target gas station` (S07).
@@ -6659,6 +6663,10 @@ street, crawl round the cul-de-sac and wait at the stop line for a gap in the ma
 Filmable scene — "Water tower flood": `towns go; wait 4; towns flood; wait 9`, film from the street ~80 m from the
 tower: the leg snaps, the tower leans and falls across the lots, the tank bursts, the wave comes down the street and
 sweeps the parked cars into the shop windows.
+
+Filmable scene — "Town wrecking ball": `towns go; wait 4; towns crane; wait 3; crane go; crane aim tallest; crane swing`,
+film from the street beside the yard: the crawler slews round, the ball swings out over the fence and punches through
+the nearest shop front floor by floor.
 
 ### S06 · Stadiums & arenas
 
@@ -9949,6 +9957,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v748 · 2026-12-17:** Every town now has a fenced construction site with a tower crane and a wrecking-ball crawler aimed at the tallest building on the street. Try: towns go; towns crane (or god menu World → Towns → Town construction site), then crane go to climb in.
 
 - **v747 · 2026-12-17:** Health check: the road-network and airport placement workers no longer give up after one slow startup on a busy CPU (fewer hitches, no false error overlay in ?debug).
 

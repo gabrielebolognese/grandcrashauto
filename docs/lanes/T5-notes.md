@@ -512,6 +512,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     arrival point); god World → Towns, Chaos → Towns (flood, jumbo landing); Codex S05; events `towns.loaded|unloaded|
     flood`; state `features.towns`; endpoint `public/endpoint/features/S05.md`.
 
+- **ASK-T6 town construction sites (Y06 cranes)**: `src/features/towns/craneSite.ts` PURE sliced generator
+  `pickTownCraneSite(L, env)` (towns only, not stilt): candidates = past each cross street's cul-de-sac (gate facing
+  it) then both sides of the main street (gaps 14–50 m, nearest the square), sizes 60×45 → 28×22; rejects lots
+  (+2 m; S04 claimed lots +14 m for the hall), kit, streets, ground quads, tower, gas, square, deep water, another
+  road (`highways.nearestRoad` ≠ own edge), rise > 1.8 m (5×5 samples). `TownSystem.setCrane`: one ctx.tasks job
+  'towns.cranes' per town picks once (`Town.craneSpot`, null = none) and calls `ctx.cranes.addSite` (LOCAL, name
+  "<Town> Heights") within `TOWNS.cranes.radius` 1400 (low 700), removeSite at +300 m and on drop. `towns crane`
+  (gate view), `towns info` line, state `towns[].craneSite`, god World → Towns → construction site.
 - **ASK-T8 town crowds (C04 crowd areas)**: `TownLayout.crowd` (gen.ts, ABSOLUTE): the square = keyhole polygon
   (paving inset 1 m minus a 4.6 m ring round the fountain, even-odd), kind plaza, y = paving; ~60 % of shop lots
   (`shopFronts` recorded in `houseAt`) get a sidewalk strip (street, facing the shop, y = sidewalk top baseY + 0.38,

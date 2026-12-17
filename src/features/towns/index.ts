@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import type { CommandTarget } from '../../game/commands';
 import { registerFeature } from '../../game/features';
+import { TOWNS } from './config';
 import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { findBiome } from '../../terrain/gen/field';
 import { getRoute } from '../../highway/net/route';
@@ -164,8 +165,8 @@ const LANDMARK_WORD: Record<string, string> = { gas: '⛽ gas station', diner: '
 
 // ─────────────────────────────── command ───────────────────────────────
 const DOC =
-  `towns [go [n|id|name] [air] | find <style> | flood [id] | pop [n] | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
-  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns find neon = nearest town of a style (searches that biome) · towns flood = snap a leg of the nearest water tower: it tips over, bursts and a wave runs down the main street · towns pop [n] = break the n buildings nearest you (voxel towns pop into cubes, others fracture shops first: storefront glass) · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
+  `towns [go [n|id|name] [air] | find <style> | crane [id] | flood [id] | pop [n] | reset [id] | info [id]] · towns and villages along the country roads (styles: ${STYLE_IDS.join(', ')}): nearest first with id, name, style, size, distance, bearing, buildings · ` +
+  'towns go [n|name] = drive into town n on its main street (air = 90 m above the square) · towns crane = stand at the gate of the construction site of the nearest town (wrecking-ball crawler + tower crane; crane go climbs in) · towns find neon = nearest town of a style (searches that biome) · towns flood = snap a leg of the nearest water tower: it tips over, bursts and a wave runs down the main street · towns pop [n] = break the n buildings nearest you (voxel towns pop into cubes, others fracture shops first: storefront glass) · towns reset = rebuild the loaded towns (buildings, water tower, gas station) · ' +
   'targets for fly: target town | target <town name> | target water tower | target motel | target diner | target chapel | target gas station';
 
 registerAgentCommand(
@@ -187,6 +188,28 @@ registerAgentCommand(
       const e = pick(which, style);
       if (!e) return `error: no ${style ?? ''} town found${style ? ' (towns find ' + style + ')' : ''}`;
       return teleportTo(ctx, e, air);
+    }
+    if (sub === 'crane' || sub === 'cranes' || sub === 'site' || sub === 'construction') {
+      // ASK-T6 (Y06): every town has a construction site (wrecking-ball crawler + tower crane) on a free lot
+      const e = args[1] ? pick(args.slice(1).join(' ')) : null;
+      if (args[1] && !e?.town) return `error: town "${args[1]}" is not loaded (towns go ${args[1]} first)`;
+      const t = e?.town ?? sys.nearest().find((x) => x.craneSpot || (x.site.size === 'town' && x.craneSpot === undefined)) ?? null;
+      if (!t) return 'error: no town with a construction site loaded nearby (towns go first; villages have none)';
+      const sp = t.craneSpot;
+      if (!sp) {
+        if (sp === null) return `error: ${t.site.name} has no free flat lot for a construction site`;
+        ctx.commands.exec(`teleport at ${Math.round(t.L.arrive.x)} ${Math.round(t.L.arrive.z)} heading ${Math.round(t.L.arrive.heading)}`);
+        sys.poke();
+        return `🏗️ ${t.site.name}: the site is being laid out · run towns crane again in a moment`;
+      }
+      // in front of the gate, facing the yard
+      const gx = Math.sin(sp.yaw), gz = Math.cos(sp.yaw);
+      const x = sp.ax + gx * (sp.d / 2 + 22), z = sp.az + gz * (sp.d / 2 + 22);
+      const h = ((Math.atan2(-gx, gz) * 180) / Math.PI + 360) % 360;
+      const r = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} heading ${Math.round(h)}`);
+      if (r.startsWith('error')) return r;
+      sys.poke();
+      return `🏗️ ${t.site.name} Heights: ${sp.w} × ${sp.d} m construction site ${sp.kind === 'street' ? 'at the end of a cross street' : 'beside the main street'} · crane go = climb into the wrecking-ball crawler, crane tower = the tower crane`;
     }
     if (sub === 'flood' || sub === 'topple' || sub === 'tower') {
       const e = args[1] ? pick(args[1]) : null;
@@ -226,7 +249,8 @@ registerAgentCommand(
         `🏘️ ${e.site.name} (${e.site.key}) · ${townStyle(e.site.style).name.toLowerCase()} ${e.site.size} · biome ${e.site.biome} · ring ${e.site.ring} · ${km(e.dist)}`,
         L ? `  main street ${Math.round(L.s1 - L.s0)} m on ${e.site.edge} · ${L.buildings} buildings · ${L.spurs.length} cross streets · ${L.lamps.length} lamps · ${L.parked.length} parked cars · gas ${L.gas ? 'yes' : 'no'} · water tower ${L.tower ? 'yes' : 'no'}` : '  no layout yet',
         t ? `  loaded · physics ${t.physics ? 'on' : 'off'} · buildings down / live ${t.stats.hiddenLots} · people spots ${t.ambientIds.filter((i) => i >= 0).length}` : '  not loaded',
-      ].join('\n');
+        t && t.site.size === 'town' ? `  🏗️ construction site: ${t.craneSpot ? `${t.craneSpot.w} × ${t.craneSpot.d} m (${t.craneSpot.kind})${t.crane >= 0 ? ' · cranes up' : ' · cranes within ' + TOWNS.cranes.radius + ' m'}` : t.craneSpot === null ? 'no free flat lot' : 'not picked yet'}` : '',
+      ].filter(Boolean).join('\n');
     }
     const style = STYLE_IDS.includes(sub) ? sub : undefined;
     const list = townList(true, style);
@@ -363,6 +387,7 @@ registerAgentState(NAME, () => {
     id: t.key, name: t.site.name, style: t.site.style, size: t.site.size, dist: Math.round(t.dist), buildings: t.L.buildings,
     physics: t.physics, down: t.stats.hiddenLots, gas: !!t.gasKey, tower: !!t.L.tower,
     crowdAreas: t.crowdIds.filter((i) => i >= 0).length,
+    craneSite: t.crane >= 0 ? t.crane : t.craneSpot === null ? 'none' : t.craneSpot ? 'far' : 'pending',
   }));
   return { ...sys.stats, known: sys.known.size, pool: { ...sys.pool.stats }, towns };
 });
@@ -371,6 +396,7 @@ const godGo = (cmd: string) => () => gctx && gctx.events.emit('toast', { text: g
 registerGodItem({ id: 'towns.go', tab: 'world', section: 'Towns', label: 'Drive into the nearest town', icon: '🏘️', feature: NAME, kind: 'button', onPress: godGo('towns go'), command: 'towns go' });
 registerGodItem({ id: 'towns.village', tab: 'world', section: 'Towns', label: 'Nearest village', icon: '🏡', feature: NAME, kind: 'button', onPress: godGo('towns go village'), command: 'towns go village' });
 registerGodItem({ id: 'towns.air', tab: 'world', section: 'Towns', label: 'Above the nearest town', icon: '🪂', feature: NAME, kind: 'button', onPress: godGo('towns go air'), command: 'towns go air' });
+registerGodItem({ id: 'towns.crane', tab: 'world', section: 'Towns', label: 'Town construction site (wrecking ball)', icon: '🏗️', feature: NAME, kind: 'button', onPress: godGo('towns crane'), command: 'towns crane' });
 registerGodItem({ id: 'towns.reset', tab: 'world', section: 'Towns', label: 'Rebuild the towns', icon: '♻️', feature: NAME, kind: 'button', onPress: () => sys?.reset(), command: 'towns reset' });
 registerGodItem({
   id: 'towns.pop', tab: 'chaos', section: 'Towns', label: 'Break the nearest buildings (voxel towns pop into cubes)', icon: '🧊', feature: NAME, kind: 'button',
@@ -390,7 +416,7 @@ registerCodex({
   id: 'S05',
   title: 'Towns & villages',
   pitch:
-    'Every road leads to a town worth crashing into. Country roads run through small towns and villages styled by the land around them: pastel main streets, alpine chalets, adobe desert towns, swamp villages on stilts, candy towns with frosting roofs, neon towns that glow all night, blocky voxel villages. Each has a gas station that goes up in a chain, a chrome diner with a neon sign, a two-storey motel, a 30 m water tower with the town\'s name on it, a chapel with a bell tower and a square with a fountain and people. Every building breaks floor by floor; shoot a leg of the water tower and it tips over and floods the main street. At dusk the windows and the street lamps light up (neon towns in neon colours), and when the gas station goes up the whole town blacks out. Voxel towns pop into tumbling cubes when you ram or blast them, shop windows burst onto the sidewalk, traffic turns into the cross streets and highway gantries point you to the nearest town.',
+    'Every road leads to a town worth crashing into. Country roads run through small towns and villages styled by the land around them: pastel main streets, alpine chalets, adobe desert towns, swamp villages on stilts, candy towns with frosting roofs, neon towns that glow all night, blocky voxel villages. Each has a gas station that goes up in a chain, a chrome diner with a neon sign, a two-storey motel, a 30 m water tower with the town\'s name on it, a chapel with a bell tower and a square with a fountain and people. Every building breaks floor by floor; shoot a leg of the water tower and it tips over and floods the main street. At dusk the windows and the street lamps light up (neon towns in neon colours), and when the gas station goes up the whole town blacks out. Voxel towns pop into tumbling cubes when you ram or blast them, shop windows burst onto the sidewalk, traffic turns into the cross streets and highway gantries point you to the nearest town. Every town is building something: a fenced construction site with a tower crane and a wrecking-ball crawler aimed at the tallest building on the street.',
   category: 'Places',
   feature: NAME,
   controls: {
