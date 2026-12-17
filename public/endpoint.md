@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 946 · 2026-12-17
+Endpoint version: 947 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12523,6 +12523,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v947 · 2026-12-17:** Cap-top village: lane notes and a small cleanup (no gameplay change).
 
 - **v946 · 2026-12-17:** Round huts on a 260 m parasol in the mushroom forest, with a spore research station whose Spore Lift vent throws your car onto the village deck. Smash huts, or fell the parasol and watch the village slide off: God menu → World → Mushroom forest, or 'capvillage lift' / 'capvillage fell'.
 

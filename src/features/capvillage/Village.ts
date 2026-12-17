@@ -200,7 +200,7 @@ export class Village {
     h.slots[3] = P.trims.add(_m);
     const b = this.body;
     if (!b) return;
-    const bt = b.translation();
+    const bt = b.translation(_tv);
     const rx = _p.x - bt.x, ry = _p.y - bt.y, rz = _p.z - bt.z;
     const W = ctx.physics.world;
     // walls + the stone plinth under them (down to -3.5 m on the downhill side)

@@ -1030,6 +1030,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   in world/env/wet.ts (every patchMaterial surface incl. terrain ground). Settings dayLengthMin min 0.2 (T1 hook) and
   Clock.advance min 0.2 min.
 
+- **B12-b cap-top village + spore station** (`src/features/capvillage/`, feature 'capvillage', ids ['B12-b'], slot
+  postVehicle; T3's B12 module is untouched). Sites: parasol giants 215–320 m whose `hash32(num)` share < 0.4 (seeded,
+  same every visit; commands adopt the closest-to-262 m one into `forced` when none qualifies). Yaw / scale from the pure
+  `giantSite(parseInt(id, 36))` record; cap frame from the W04 parasol model (cap centre model (8, 222, 0), dome
+  profile in `geo.ts capTop`). One live village + station within 2.6 km (dropped > 3.3 km, kept while wrecks move,
+  `pinT` grace after a command build). `Village.ts`: wooden deck = lathe rings + trimesh collider 1.4 m over the dome
+  (restitution 0: B12's bounce ray hits it first → no trampoline on the deck), huts = 4 shared InstancedPools
+  (`HutPools`: walls vc, windows glow, roofs vc + instance colour, trims) + per-hut cylinder/cone colliders on one fixed
+  body + a D01 destructible each (destroyed → `collapse`: roof + walls become 2 dynamic bodies). `giantFall` of the
+  site id → `fall()`: deck/props hidden + splinters, huts skid downhill (lean, slideAcc) then go over the rim with
+  collision groups NONE until < 45 m AGL (they would rest on a non-moving cap collider otherwise), thud = planks +
+  spore dust + crush, rubble pile after 35 s. D01 destructibles are unregistered in `update()`, never inside D01
+  callbacks. `Station.ts`: lab/glow/pad/padGlow meshes + tanks InstancedMesh (5 draws), fixed body, lab + 3 tank
+  destructibles (tanks `explodes`, owner = their own tuple so the lab blast hits them), Spore Lift = car within 6.5 m
+  of the vent → ballistic solve onto the plaza (apex raised until the rim is cleared by 22 m) + one-shot cushion.
+  Glow material = one MeshBasic (vertexColors, toneMapped false), colour ramped by uNight. Commands `capvillage
+  go|lift|fly|station|fell|smash|status`, places, target words, god items (World → Mushroom forest), Codex B12-b,
+  fragment `public/endpoint/features/B12-b.md`.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
