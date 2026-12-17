@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1159 · 2026-12-17
+Endpoint version: 1160 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15162,6 +15162,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1160 · 2026-12-17:** The Void's map card no longer trips an error overlay at boot: 'Hole here' answers to 'map act hole', 'Erase this line' to 'map act void'.
 
 - **v1159 · 2026-12-17:** Bassquake festivals reuse their compiled materials (no hitch on the second festival) and walking up the stage ramps no longer counts as a stage dive.
 

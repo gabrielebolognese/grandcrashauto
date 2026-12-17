@@ -122,7 +122,7 @@ registerMapAction({
   order: 36,
   tone: 'danger',
   toast: 'all',
-  aliases: ['void', 'hole'],
+  aliases: ['hole'], // T1 hook (HEALTH-1139): 'void' is void.line's alias (duplicate = boot overlay)
   doc: 'a round void (the brush width) on the spot',
   run: (t: MapTarget) => (sys ? sys.hole(t.ax, t.az, sys.width * 0.5) : 'error: the Void is off'),
 });
