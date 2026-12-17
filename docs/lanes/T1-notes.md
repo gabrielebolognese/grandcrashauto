@@ -827,3 +827,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   GPU audit numbers (high): spawn 82+26 draws / 447k desktop, 108+30 / 592k phone; city 161+49 / 758k (missiles 20
   draws over its 6 budget, 4 unshared meshes "instance me"); 485 programs. Next health smoke shows whether the first
   screenshot still starves; if one first-update owner stays > 100 ms, ask its lane to slice it through ctx.tasks.
+- From HEALTH-923 (v938): GREEN desktop + phone, 0 page / overlay errors (machine 91–99 % CPU). First run since
+  HEALTH-865 with NO starved first screenshot = Game.settle (909-b) works (loads 130 / 104 s now include the settle).
+  Calls 152 / 165, tris 663k / 574k (v925: 126 / 123, 515k / 455k); phone over the 150-call budget → followup
+  HEALTH-923-b (GPU `perf/audit.mjs --both --gpu`, compare per-owner spawn draws with 909-b's 108+30). Smoke fps
+  11.8 / 10.5 (v925: 35 / 32) at similar CPU load: watch it, SwiftShader fps is noisy. Desktop letterboxed far shots
+  after W = F03 director auto-cuts (save default mode 'on'), not a bug. health.mjs --static: WARN dams lacks ids (S-lane).

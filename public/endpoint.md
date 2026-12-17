@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 947 · 2026-12-17
+Endpoint version: 948 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12523,6 +12523,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v948 · 2026-12-17:** Integration health check: desktop and phone boot clean with no errors, and the first frames now stay smooth behind the loading screen.
 
 - **v947 · 2026-12-17:** Cap-top village: lane notes and a small cleanup (no gameplay change).
 
