@@ -49,11 +49,11 @@ function soon(fn: (s: SizeSystem) => string): void {
   s.armedTouch = true;
   window.setTimeout(() => s.toast(fn(s)), 60);
 }
-registerGodItem({ id: 'size.grow', tab: 'world', section: SEC, label: 'Grow ahead', icon: '📏', feature: NAME, kind: 'button', onPress: () => soon((s) => (s.setMode(pickGrow(s)), s.fire())), command: 'size grow x4' });
-registerGodItem({ id: 'size.shrink', tab: 'world', section: SEC, label: 'Shrink ahead', icon: '🔬', feature: NAME, kind: 'button', onPress: () => soon((s) => (s.setMode(pickShrink(s)), s.fire())), command: 'size shrink x0.1' });
-registerGodItem({ id: 'size.meBig', tab: 'world', section: SEC, label: 'Make me huge', icon: '🦖', feature: NAME, kind: 'button', onPress: () => soon((s) => s.me('mul', 4)), command: 'size me 8' });
-registerGodItem({ id: 'size.meTiny', tab: 'world', section: SEC, label: 'Make me tiny', icon: '🐜', feature: NAME, kind: 'button', onPress: () => soon((s) => s.me('mul', 0.25)), command: 'size me 0.2' });
-registerGodItem({ id: 'size.reset', tab: 'world', section: SEC, label: 'Reset sizes', icon: '↺', feature: NAME, kind: 'button', onPress: () => soon((s) => s.reset('all')), command: 'size reset all' });
+registerGodItem({ id: 'size.grow', tab: 'world', section: SEC, label: 'Grow ahead', icon: '📏', feature: NAME, kind: 'button', onPress: () => soon((s) => (s.setMode(pickGrow(s)), s.fire())), command: 'sizeray grow x4' });
+registerGodItem({ id: 'size.shrink', tab: 'world', section: SEC, label: 'Shrink ahead', icon: '🔬', feature: NAME, kind: 'button', onPress: () => soon((s) => (s.setMode(pickShrink(s)), s.fire())), command: 'sizeray shrink x0.1' });
+registerGodItem({ id: 'size.meBig', tab: 'world', section: SEC, label: 'Make me huge', icon: '🦖', feature: NAME, kind: 'button', onPress: () => soon((s) => s.me('mul', 4)), command: 'sizeray me 8' });
+registerGodItem({ id: 'size.meTiny', tab: 'world', section: SEC, label: 'Make me tiny', icon: '🐜', feature: NAME, kind: 'button', onPress: () => soon((s) => s.me('mul', 0.25)), command: 'sizeray me 0.2' });
+registerGodItem({ id: 'size.reset', tab: 'world', section: SEC, label: 'Reset sizes', icon: '↺', feature: NAME, kind: 'button', onPress: () => soon((s) => s.reset('all')), command: 'sizeray reset all' });
 registerGodItem({
   id: 'size.factor', tab: 'world', section: SEC, label: 'Ray (📏 button / 5 / POWER)', icon: '📐', feature: NAME, kind: 'choice',
   options: MODES.map((m) => ({ value: m.id, label: `${m.icon} ${m.label}` })),
@@ -65,7 +65,7 @@ registerGodItem({
     s.armedTouch = true;
     s.used();
   },
-  command: 'size mode set16',
+  command: 'sizeray mode set16',
 });
 
 /** The god card's grow keeps a grow mode the player picked (×2 / ×4 / =16), else ×4. */
@@ -91,7 +91,7 @@ registerCodex({
     phone: '☰ GOD → World → Size ray: 📏 Grow ahead, 🔬 Shrink ahead, 🦖 Make me huge, 🐜 Make me tiny, ↺ Reset, the ray mode · then the 📏 button: tap = fire at the screen centre, long-press = next mode · on the map: 📏 Grow / 🔬 Shrink on cars, planes and ships',
   },
   actions: ['god.power'],
-  tryIt: 'teleport city; spawn bus x3 ahead 45; wait 1.5; size grow x8 bus nearest; wait 3; size shrink x0.1 bus nearest',
+  tryIt: 'teleport city; spawn bus x3 ahead 45; wait 1.5; sizeray grow x8 bus nearest; wait 3; sizeray shrink x0.1 bus nearest',
   caption: { pc: 'Aim at a bus, tap 5 three times', pad: 'View + RB on a bus, then RT, RT', phone: '☰ → World → Size ray → 📏 Grow ahead' },
   icon: '📏',
 });
@@ -147,11 +147,12 @@ function groundAt(ctx: GameContext, x: number, z: number): number {
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC =
-  'size grow|shrink [xN] [target] (grow = ×2, shrink = ×½ by default; xN multiplies, shrink x4 = ÷4) · size set <s> <target> · ' +
-  'size me <s> | me bigger|smaller · size reset [all|<target>] · size list · size mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset · size fire. ' +
+  'sizeray grow|shrink [xN] [target] (grow = ×2, shrink = ×½ by default; xN multiplies, shrink x4 = ÷4) · sizeray set <s> <target> · ' +
+  'sizeray me <s> | me bigger|smaller · sizeray reset [all|<target>] · sizeray list · sizeray mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset · sizeray fire. ' +
   'Targets: nothing = the crosshair · ahead N · at <ax> <az> · spawned last · bus|car|truck|plane|thing nearest · me · a place phrase (the nearest thing there)';
 
-registerAgentCommand('size', (w, _raw, ctx) => command(w, ctx), DOC, { feature: NAME, aliases: ['sizeray', 'resize'] });
+// 'size' is T7's X08 weapon command: the god ray is `sizeray` (aliases godsize, resize)
+registerAgentCommand('sizeray', (w, _raw, ctx) => command(w, ctx), DOC, { feature: NAME, aliases: ['godsize', 'resize'] });
 
 function factor(w: string): number {
   const m = /^[x×*]?(\d*\.?\d+)$/.exec(w);
@@ -189,7 +190,7 @@ function target(ctx: GameContext, words: string[]): Target {
   }
   if (w0 === 'at') {
     const ax = Number(words[1]), az = Number(words[2]);
-    if (!Number.isFinite(ax) || !Number.isFinite(az)) return { error: 'error: size … at <ax> <az>' };
+    if (!Number.isFinite(ax) || !Number.isFinite(az)) return { error: 'error: sizeray … at <ax> <az>' };
     const o = ctx.origin.offset;
     const p = new THREE.Vector3(ax - o.x, 0, az - o.z);
     p.y = groundAt(ctx, p.x, p.z) + 2;
@@ -245,7 +246,7 @@ function command(w: string[], ctx: GameContext): string {
     }
     case 'set': {
       const v = factor(rest[0] ?? '');
-      if (!(v > 0)) return 'error: size set <s> <target>';
+      if (!(v > 0)) return 'error: sizeray set <s> <target>';
       return apply(s, ctx, rest.slice(1), 'set', v);
     }
     case 'me': {
@@ -254,7 +255,7 @@ function command(w: string[], ctx: GameContext): string {
       if (a === 'smaller' || a === 'tiny' || a === 'shrink') return s.me('mul', 0.5);
       if (a === 'reset') return s.me('set', 1);
       const v = factor(a);
-      return v > 0 ? s.me('set', v) : 'error: size me <s> | bigger | smaller | reset';
+      return v > 0 ? s.me('set', v) : 'error: sizeray me <s> | bigger | smaller | reset';
     }
     case 'reset': {
       if (!rest.length || rest[0] === 'all') return s.reset('all');
@@ -266,7 +267,7 @@ function command(w: string[], ctx: GameContext): string {
       return s.reset(t.handle);
     }
     default: {
-      // `size x4 bus nearest` / `size 0.1 …` = set
+      // `sizeray x4 bus nearest` / `size 0.1 …` = set
       const v = factor(verb);
       if (v > 0) return apply(s, ctx, rest, 'set', v);
       return `error: ${DOC}`;

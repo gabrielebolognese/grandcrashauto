@@ -222,7 +222,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
 
   setMode(id: string): string {
     const i = MODES.findIndex((m) => m.id === id);
-    if (i < 0) return `error: size mode ${MODES.map((m) => m.id).join('|')}`;
+    if (i < 0) return `error: sizeray mode ${MODES.map((m) => m.id).join('|')}`;
     this.modeI = i;
     this.refreshButton();
     this.chipT = 1.6;
