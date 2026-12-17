@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 741 · 2026-12-17
+Endpoint version: 742 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9541,6 +9541,13 @@ Tab ▸ Become ▸ Machines (Crawler crane / Tower crane) or spawn them (Spawn �
   out / in (2 m/s), Space / Ctrl hook up / down (3 m/s). **V hooks what is within 4 m of the hook** (any fleet car, a
   concrete block, a beam bundle: 3 m slings) **and V again releases it**: a load landing faster than 22 m/s (a ~25 m
   fall) crushes what is under it, a car explodes.
+- **Construction sites**: the start city claims one lot next to its tallest neighbour (Tab ▸ Teleport ▸ Sites:
+  "Construction site · …"): a fenced lot (gate toward the target building), a 5-storey steel skeleton (one D03
+  structure: knock out 2 ground-floor corner columns and the whole frame folds onto itself), stacked steel pipes and
+  I-beams (they roll when the ball or a car hits them), two stacks of site cabins (they burst), a concrete block and
+  a beam bundle for the tower crane, the tower crane beside the skeleton and the crawler crane facing the building.
+  `crane spawn site` / Spawn ▸ Machines ▸ Construction site drops a whole 60 × 45 m site in front of you.
+  `damage restore` rebuilds sites and cranes. Sites beyond 600 m freeze (≤ 2 cranes simulate at a time).
 - The camera orbits the crane and turns with the house (drag / right stick to look round): the default view looks
   along the boom, so pumping swings the ball toward what the boom points at.
 - Phone: stick = slew / boom, UP / DOWN = cable, PUMP (hold), CUT. Pad: left stick, UP / DOWN, BOOST, SPECIAL2.
@@ -9853,6 +9860,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v742 · 2026-12-17:** A construction site took over a city lot next to the tallest building: tower crane, crawler crane with the wrecking ball, a steel skeleton that folds when you knock out two corner columns, rolling pipe stacks. Tab ▸ Teleport ▸ Sites, or spawn one with 'crane spawn site'.
 
 - **v741 · 2026-12-17:** Tooling: a smoke run stopped while it waits for the machine's smoke slot no longer uses up a task's one-run budget. Nothing changes in the game.
 

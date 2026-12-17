@@ -4,6 +4,38 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **Y06 wrecking-ball cranes** (landed v733 / v736 / slice C) `src/features/cranes/` (feature `cranes`, slot postCamera
+  order 5, `ctx.cranes` = ICranes {addSite, removeSite, sites}, mode `crane` by PlayerModes augmentation, events
+  `cranes.hit|cut`, config `CONFIG.features.cranes`, command `crane …` (`cranes go|tower|…` = B01 lakecity's harbour command forwarding here, T1 HEALTH-712), agent state
+  `cranes`, Codex Y06, god item World ▸ Destruction ▸ Wrecking ball, Places category 'site').
+  - `CraneSystem.ts` owns cranes, free (cut) balls (≤ freeMax), site loads + released-load landing watch (vy jump
+    after < −dropKill → D01 crush, fleet car `explode()`), sim budget (pickSim every 0.5 s: operated + maxSim nearest
+    within simRadius; others `setSim(false)` = ball / hook bodies disabled), restore (D01 onRestore), origin shifts.
+  - `Ball.ts`: 6 t sphere on ONE rope joint to a kinematic sheave body at the tip (deviation: no physical links, a
+    6 t ball on 40 kg links blows the solver; links + hook are drawn along the cable). Cable length changes the rope's
+    LinX limit in place (`setRopeLength`: raw `jointSetLimits(handle, 0, 0, len)`, fallback rebuild). Pump = 18 kN ⟂
+    cable toward the aim, sign of the swing (winds up BACKWARDS at rest: the wall is usually right ahead). Hits = a
+    step's velocity loss (Wrecker pattern) → D01 impact min(pre, dv × 1.6) × √t, punch-through 55 %.
+  - `CrawlerCrane.ts`: kinematic base / house / sheave (3 bodies) + the ball; boom collider on the house body
+    (setTranslation/RotationWrtParent); collision bit `G_CRANE = 1 << 11` (the ball / hook filter it out). DRIVE =
+    boom at 30° + hold S 1 s (own kinematic drive, raycast blocking vs WORLD non-ground, crush ahead 5×/s), leaves
+    after 1.5 s idle. D01 hp 1,500 → boom falls (luff dynamics) → crush along it. `aimAt` puts the tip over the facade
+    (ball 1 m off it: hits at the bottom of the arc). After a cut a new ball hangs after 6 s (or V).
+  - `TowerCrane.ts`: mast = D03 `column` (12 segs, crown r 2.5 = the slewing top; instance writes minus the shifted
+    root; `crownM` cached + shifted by me), parentless mast colliders, kinematic trolley + 1.2 t hook on a rope
+    (0–58 m), slings rope(3) hook → load; V = release, else hook a load / fleet car within 4 m; fleet cars set
+    `pinned` while hooked. Falling crown → D01 crush along the jib every 0.12 s, landing → harder crush.
+    `crane lift` teleports the load under the hook and hoists at 3× speed.
+  - `Site.ts`: root group (shifted by core), fence (merged, per site), skeleton = ONE D03 `register` (30 columns + 5
+    frames; frame support = corners 0.2 + mids 0.02 → 2 ground corners out = 0.44 < 0.45 → folds; upper columns =
+    0.4 column below + 0.6 frame below), cabins = D01 'building' boxes (deviation: not D02 sections), 6 pipes + 4
+    I-beams = sleeping bodies (instances written relative to the root while awake + 3 frames), 2 loads, 2 cranes.
+  - `lot.ts pickCraneLot(data)` (pure, cached per data): lot ≥ 22 × 28, ≤ 70 m tall, not S04's, with the tallest
+    neighbour within 75 m (score + seeded jitter). D02 `cityset.ts` skips it. The site's +Z faces the target.
+    Lot collider: disabled after the claim and re-checked every 2 s (it streams).
+  - Smoke (the one run, `--params "fleet=crane go;crane aim tallest;crane swing 8"`, 30 s): boots, no page errors,
+    no cranes errors; the boot command never fired on SwiftShader (as with every `?fleet=` run). NOTHING OF Y06 WAS
+    SEEN ON SCREEN.
 - **ASK-T2 rewind (T2-N05)**: `PlayerVehicle.rewindable` (IRewindable, 32 floats, layout = `RW_*` consts at the top
   of PlayerVehicle.ts) exposed by the playables `car` (T6 hook in game/control/carPlayable.ts), `fleet.*`,
   `trucks.*`, `absurd.*` (fleetPlayable). Body = `DentLog.ts`: every dent / crumple goes through it (Damage →
@@ -834,6 +866,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- Y06 NEVER SEEN: first live look `crane go; crane aim tallest; crane swing 8; wait 8; slowmo 0.4; crane cut; wait 5`
+  (swing speed ≥ 15? tune `CONFIG.features.cranes.ball.pumpN / maxSwing / hitK`; does the facade crumble chunk by
+  chunk?), `crane tower; crane lift car; wait 7; crane drop` (sling look, drop kill), `crane tower` + X (mast fall,
+  jib crush), the site layout on the claimed lot (crowding on small lots: crawler / tower / stacks overlap?), the
+  orbit camera. S05 towns: asked T5 to call `ctx.cranes?.addSite({ position, yaw, seed })`. Scenario
+  `scripts/scenarios/y06.mjs` not written (user rule). Ideas: a crane HUD compass, the ball's own whoosh audio (F11),
+  skeleton welding sparks at night.
 - V06 bikes: smoke run (boot link `?fleet=bike%20sport`) booted clean: rider seated on the Kestrel R9, X threw him as a
   ragdoll in slow-mo, R brought a fresh bike. RIDING never seen (smoke only taps W). First live look: `teleport jump;
   bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4`, a 100 km/h slalom

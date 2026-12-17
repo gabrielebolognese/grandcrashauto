@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import type { BuildingLot } from '../../world/types';
 import type { BuildingSetSpec, LotSpec } from './types';
 import { pickShowroomLot } from '../showrooms/lot';
+import { pickCraneLot } from '../cranes/lot';
 
 /**
  * The start city as a D02 building set: lots from CityData (LOCAL, shifted in place by core), sections / roofs /
@@ -16,8 +17,9 @@ export function citySet(ctx: GameContext): BuildingSetSpec | null {
   const byId = new Map<number, BuildingLot>();
   const lots: LotSpec[] = [];
   const showroom = pickShowroomLot(data)?.lot.id ?? -1; // S04: the start-city showroom replaced that lot
+  const crane = pickCraneLot(data)?.lot.id ?? -1; // Y06: the construction site replaced that lot
   for (const b of data.buildings) {
-    if (b.id === showroom) continue;
+    if (b.id === showroom || b.id === crane) continue;
     const parts = w.buildingLot(b.id);
     if (!parts || parts.parts.length === 0) continue;
     byId.set(b.id, b);

@@ -14,6 +14,9 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { BodyInterpolator, G, groups } from '../../core/Physics';
 import { thudSound } from '../absurd/sound';
 import { TowerCrane, type Load, type TowerGeos } from './TowerCrane';
+import { createSiteShared, Site, type SiteShared } from './Site';
+import { pickCraneLot } from './lot';
+import { hash32 } from '../../core/rng';
 import type { CraneKind, CraneSiteInfo, CraneSiteSpec, ICranes } from './types';
 
 const _o = new THREE.Object3D();
@@ -42,7 +45,10 @@ export class CraneSystem implements FeatureSystem, ICranes {
   readonly loads: Load[] = [];
   private readonly drops: Load[] = [];
   carKills = 0;
-  readonly siteList: CraneSiteInfo[] = [];
+  readonly siteList: Site[] = [];
+  private siteShared: SiteShared | null = null;
+  private nextSite = 1;
+  private claimedLot = -1;
   cuts = 0;
   bestFlight = 0;
 
@@ -69,12 +75,94 @@ export class CraneSystem implements FeatureSystem, ICranes {
       ctx.events.on('originShift', ({ delta }) => {
         for (const c of this.cranes) c.originShift(delta.x, delta.z);
         for (const b of this.free) b.originShift(delta.x, delta.z);
+        for (const s of this.siteList) s.originShift(delta.x, delta.z);
         this.cab.originShift(delta.x, delta.z);
       }),
       ctx.events.on('physicsBudget.cleanup', () => this.clearFree()),
     );
     const dmg = ctx.damage;
     if (dmg) this.offs.push(dmg.onRestore((o) => this.restoreAll(o?.near, o?.radius)));
+    // the start city's construction site (built in a task slice: merges, ~45 colliders, the D03 skeleton)
+    ctx.tasks.enqueue('cranes.site', () => void this.claimStartCity());
+  }
+
+  private claimStartCity(): void {
+    const ctx = this.ctx;
+    const data = ctx.world?.data;
+    const claim = pickCraneLot(data);
+    if (!claim || !data) return;
+    const lot = claim.lot;
+    this.claimedLot = lot.id;
+    try {
+      ctx.world.setBuildingHidden?.(lot.id, true);
+    } catch {
+      /* world hook missing */
+    }
+    this.claimLot = lot;
+    this.offLotCollider();
+    // the site's front (+Z) faces the target building: the lot axis closest to it
+    const t = claim.target;
+    let w = lot.w, d = lot.d, yaw = lot.yaw;
+    if (t) {
+      const c = Math.cos(lot.yaw), sn = Math.sin(lot.yaw);
+      const axes = [
+        { nx: sn, nz: c, yaw: lot.yaw, w: lot.w, d: lot.d },
+        { nx: -sn, nz: -c, yaw: lot.yaw + Math.PI, w: lot.w, d: lot.d },
+        { nx: c, nz: -sn, yaw: lot.yaw + Math.PI / 2, w: lot.d, d: lot.w },
+        { nx: -c, nz: sn, yaw: lot.yaw - Math.PI / 2, w: lot.d, d: lot.w },
+      ];
+      const dx = t.x - lot.x, dz = t.z - lot.z;
+      let best = axes[0], bd = -Infinity;
+      for (const a of axes) {
+        const dot = a.nx * dx + a.nz * dz;
+        if (dot > bd) (bd = dot), (best = a);
+      }
+      w = best.w;
+      d = best.d;
+      yaw = best.yaw;
+    }
+    this.makeSite(new THREE.Vector3(lot.x, lot.y, lot.z), yaw, Math.min(w, 60), Math.min(d, 45), hash32(data.seed ?? 1, lot.id), t ? new THREE.Vector3(t.x, t.y, t.z) : null);
+  }
+
+  private claimLot: { id: number; x: number; y: number; z: number; h: number } | null = null;
+  private lotT = 0;
+
+  /** The claimed lot's own building collider goes (it streams: checked again every 2 s; Z05 rebuilds it disabled). */
+  private offLotCollider(): void {
+    const lot = this.claimLot;
+    if (!lot) return;
+    const ctx = this.ctx;
+    let hit: import('@dimforge/rapier3d-compat').Collider | null = null;
+    try {
+      ctx.physics.world.intersectionsWithPoint({ x: lot.x, y: lot.y + Math.min(lot.h * 0.5, 3), z: lot.z }, (col) => {
+        const tag = ctx.physics.tagOf(col.handle);
+        if (tag && tag.kind === 'building' && tag.id === lot.id && col.isEnabled()) {
+          hit = col;
+          return false;
+        }
+        return true;
+      });
+    } catch {
+      hit = null;
+    }
+    // act after the query (no wasm re-entry from its callback)
+    (hit as import('@dimforge/rapier3d-compat').Collider | null)?.setEnabled(false);
+  }
+
+  private makeSite(pos: THREE.Vector3, yaw: number, w: number, d: number, seed: number, target: THREE.Vector3 | null, name?: string): number {
+    const id = this.nextSite++;
+    const sh = (this.siteShared ??= createSiteShared(libMaterial('vc.flat', this.ctx)));
+    const site = new Site(this.ctx, id, pos, yaw, w, d, seed, target, {
+      spawnCrane: (k, x, z, y, s) => this.spawn(k, x, z, y, s),
+      removeCrane: (c) => this.removeCrane(c),
+      makeLoad: (k, x, y, z, yw) => this.makeLoad(k, x, y, z, yw),
+      removeLoad: (l) => {
+        const i = this.loads.indexOf(l);
+        if (i >= 0) this.dropLoad(i);
+      },
+    }, sh, name);
+    this.siteList.push(site);
+    return id;
   }
 
   groundAt(x: number, z: number): number {
@@ -263,6 +351,7 @@ export class CraneSystem implements FeatureSystem, ICranes {
   restoreAll(near?: THREE.Vector3, radius?: number): void {
     const r2 = radius ? radius * radius : Infinity;
     for (const c of this.cranes) if (!near || c.position.distanceToSquared(near) <= r2) c.restore();
+    for (const s of this.siteList) if (!near || s.position.distanceToSquared(near) <= r2) s.restore();
     for (let i = this.free.length - 1; i >= 0; i--) {
       const b = this.free[i];
       if (near && b.pos.distanceToSquared(near) > r2) continue;
@@ -273,12 +362,35 @@ export class CraneSystem implements FeatureSystem, ICranes {
 
   // ─────────────────────────────── sites (slice C) ───────────────────────────────
   addSite(spec: CraneSiteSpec): number {
-    void spec;
-    return -1;
+    if (this.siteList.length >= 12) return -1;
+    const p = spec.position.clone();
+    p.y = this.groundAt(p.x, p.z);
+    const seed = spec.seed ?? hash32(Math.round(p.x + this.ctx.origin.offset.x), Math.round(p.z + this.ctx.origin.offset.z));
+    // the crawler faces the tallest D02 building within 70 m, if any
+    let target: THREE.Vector3 | null = null;
+    try {
+      const o = this.ctx.origin.offset;
+      const lots = (this.ctx.cityDamage as unknown as { lots?(): { ax: number; az: number; y: number; top: number; ruined: boolean }[] } | undefined)?.lots?.() ?? [];
+      let th = 10;
+      for (const l of lots) {
+        const dx = l.ax - o.x - p.x, dz = l.az - o.z - p.z;
+        if (!l.ruined && l.top > th && dx * dx + dz * dz < 70 * 70) {
+          th = l.top;
+          target = new THREE.Vector3(l.ax - o.x, l.y, l.az - o.z);
+        }
+      }
+    } catch {
+      target = null;
+    }
+    return this.makeSite(p, spec.yaw, spec.w ?? 60, spec.d ?? 45, seed, target, spec.name);
   }
 
   removeSite(id: number): void {
-    void id;
+    const i = this.siteList.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    const s = this.siteList[i];
+    this.siteList.splice(i, 1);
+    s.remove();
   }
 
   // ─────────────────────────────── loop ───────────────────────────────
@@ -301,6 +413,10 @@ export class CraneSystem implements FeatureSystem, ICranes {
   }
 
   fixedUpdate(dt: number): void {
+    if (this.claimLot && (this.lotT -= dt) <= 0) {
+      this.lotT = 2;
+      this.offLotCollider();
+    }
     if ((this.simT -= dt) <= 0) {
       this.simT = 0.5;
       this.pickSim();
@@ -321,6 +437,7 @@ export class CraneSystem implements FeatureSystem, ICranes {
     for (const c of this.cranes) c.postStep();
     for (const b of this.free) b.postStep();
     for (const l of this.loads) l.interp?.capture(l.body);
+    for (const s of this.siteList) s.postStep();
   }
 
   update(dt: number, alpha: number): void {
@@ -333,6 +450,7 @@ export class CraneSystem implements FeatureSystem, ICranes {
       d.ball(b.pos, b.quat, b.R);
     }
     for (const l of this.loads) if (l.mesh && l.interp) l.interp.apply(l.mesh, alpha);
+    for (const s of this.siteList) s.update(alpha);
     d.end();
     this.cab.update(this.ctx.engine.realDt);
   }
@@ -340,6 +458,10 @@ export class CraneSystem implements FeatureSystem, ICranes {
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
+    this.ctx.tasks.cancel('cranes.site');
+    for (const s of this.siteList) s.remove();
+    this.siteList.length = 0;
+    if (this.claimedLot >= 0) this.ctx.world?.setBuildingHidden?.(this.claimedLot, false);
     for (const c of this.cranes.slice()) this.removeCrane(c);
     this.clearFree();
     while (this.loads.length) this.dropLoad(this.loads.length - 1);
@@ -347,6 +469,9 @@ export class CraneSystem implements FeatureSystem, ICranes {
     const t = this.towerGeos;
     if (t) for (const x of [t.seg, t.top, t.trolley, t.footing, t.block, t.bundle]) x.dispose();
     this.towerGeos = null;
+    const sh = this.siteShared;
+    if (sh) for (const x of [sh.column, sh.cabin, sh.pipe, sh.beam]) x.dispose();
+    this.siteShared = null;
     const g = this.crawlerGeos;
     if (g) for (const x of [g.base, g.house, g.boom]) x.dispose();
     this.crawlerGeos = null;

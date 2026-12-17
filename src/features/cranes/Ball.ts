@@ -144,7 +144,8 @@ export class Ball {
     const av = a.linvel(_rt);
     _v.set(lv.x - av.x, lv.y - av.y, lv.z - av.z);
     const s = _v.dot(_d);
-    const sign = s < -0.25 ? -1 : 1;
+    // push along the swing; at a standstill / a turning point wind up backwards first (a wall is often right ahead)
+    const sign = s > 0.25 ? 1 : -1;
     if (Math.abs(s) >= B.maxSwing) return;
     const j = B.pumpN * dt;
     _imp.x = _d.x * sign * j;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnHandle } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerPlayable, registerSpawnable, type PlaceDef, type SpawnHandle } from '../../game/registry';
 import './config';
 import './types';
 import { CRANE_DOC, craneCommand } from './agent';
@@ -93,4 +93,17 @@ registerAgentState('cranes', () => {
   return { cranes: sys.cranes.length, sites: sys.siteList.length, freeBalls: sys.free.length, cuts: sys.cuts, operating: c ? c.stats() : null };
 });
 
-void THREE;
+const _g = new THREE.Vector3();
+registerPlace((ctx) => {
+  if (!sys) return [];
+  const o = ctx.origin.offset;
+  const out: PlaceDef[] = [];
+  for (const s of sys.siteList) {
+    s.gate(_g);
+    out.push({
+      id: `cranes.site${s.id}`, name: `Construction site · ${s.name}`, icon: '🚧', category: 'site', feature: 'cranes',
+      ax: _g.x + o.x, az: _g.z + o.z, yaw: s.yaw + Math.PI, blurb: 'Tower crane, crawler crane with a wrecking ball, a steel skeleton to fold',
+    });
+  }
+  return out;
+});

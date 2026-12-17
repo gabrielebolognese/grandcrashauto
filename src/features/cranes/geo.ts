@@ -344,3 +344,20 @@ export function footingGeo(): THREE.BufferGeometry {
   g.box(2.8, 0.5, 2.8, 0, 1.25, 0, COL.red);
   return g.build();
 }
+
+/** A 6 m steel pipe along X (origin: centre). */
+export function pipeGeo(): THREE.BufferGeometry {
+  const g = new Geo();
+  g.cyl(0.35, 6, 0, 0, 0, COL.steel, 10, 'x');
+  for (const x of [-2.9, 2.9]) g.cyl(0.37, 0.18, x, 0, 0, COL.rust, 10, 'x');
+  return g.build();
+}
+
+/** A 7 m I-beam along X (origin: centre). */
+export function ibeamGeo(): THREE.BufferGeometry {
+  const g = new Geo();
+  g.box(7, 0.05, 0.4, 0, 0.22, 0, COL.rust);
+  g.box(7, 0.05, 0.4, 0, -0.22, 0, COL.rust);
+  g.box(7, 0.42, 0.06, 0, 0, 0, COL.rust);
+  return g.build();
+}

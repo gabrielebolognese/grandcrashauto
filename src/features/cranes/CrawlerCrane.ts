@@ -450,8 +450,9 @@ export class CrawlerCrane implements Crane {
     this.aimYaw = Math.atan2(dx, dz);
     this.aimPoint.set(x, y, z);
     this.hasAim = true;
-    // reach: the tip ~6 m short of the point, so a swing carries the ball into it
-    const reach = THREE.MathUtils.clamp(dist - 6 - FOOT_Z, C.boomLen * Math.cos(C.luffMax * D2R), C.boomLen * Math.cos(C.luffMin * D2R));
+    // reach: the tip right over the facade (the ball hangs 1 m off it), so the ball meets the wall at the bottom of
+    // its arc, at full speed, every forward swing
+    const reach = THREE.MathUtils.clamp(dist - CRANES.ball.radius - 1 - FOOT_Z, C.boomLen * Math.cos(C.luffMax * D2R), C.boomLen * Math.cos(C.luffMin * D2R));
     this.luffTarget = Math.acos(reach / C.boomLen);
     const tipY = this.position.y + C.pivotY + FOOT_Y + C.boomLen * Math.sin(this.luffTarget);
     this.cableTarget = THREE.MathUtils.clamp(tipY - y - CRANES.ball.radius, CRANES.ball.cableMin, CRANES.ball.cableMax);
