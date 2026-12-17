@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 655 · 2026-12-17
+Endpoint version: 656 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7412,6 +7412,43 @@ train broken in two: `day; teleport highway; truck roadtrain; gas 8; wait 8; tru
 Limping traffic (~10 s): `day; teleport highway; wait 2; fleet spawn sedan x3 ahead 30 ai cruise speed 18; wait 1;
 fleet smoke 2; fleet smoke 1 fire; wait 8` (white and black smoke trails, flames under one hood, hazards blinking).
 
+### V06 · Motorbikes & quads (bikes)
+
+Light, fast, two-wheeled crash toys with a rider who flies. Five original rides, all available from the first second:
+**Kestrel R9** sport bike (190 kg, 265 km/h, 0–100 in 3.1 s, full fairing), **Lumo Zip** step-through scooter
+(110 kg, 95 km/h), **Rook Scrambler** dirt bike (120 kg, 150 km/h, 0.3 m of suspension travel), **Ferro Drifter**
+cruiser (300 kg, 200 km/h, long and low, V-twin) and the **Tundra Mule** quad (300 kg, 110 km/h, 4 wheels).
+They ride in player mode `bike`: the bikes lean into every corner (up to 52°, the camera rolls with them) and never
+fall over by themselves; the quad rolls for real (roll it = you're thrown).
+
+- **Wheelie** (Q / pad D-pad ← / phone WHEELIE): the front lifts higher with more throttle; past 60° you loop out.
+  **Stoppie** (E): front brake, the rear wheel lifts. **Nitro**: Shift / pad A / phone NITRO.
+- **Air flips**: off a ramp Q / E spin the bike into back- / frontflips (360°/s), A / D roll it (180°/s). Land within
+  25° of the ground for a clean landing ("BACKFLIP · CLEAN!" + a `stunt` event); land more than 35° off or upside
+  down and the rider is thrown.
+- **Ejection**: any hit that changes the bike's speed by ≥ 9 m/s in one step (a wall, a bus, a car, a blast), a bad
+  landing, a loop-out or going over the bars throws the rider as a C03 ragdoll with the bike's velocity × 1.05 + 4 m/s
+  up and a 3–8 rad/s tumble; slow motion (× 0.35, 1 s) and the camera follows him. The empty bike runs on, falls over
+  after 1.5 s and slides on its side in a stream of sparks; hit hard (or 60 hp of D01 damage) it explodes (r 6).
+- **Bail**: F above 15 km/h — the rider leaps off to the side on purpose, the bike torpedoes on upright for 1.5 s.
+  F when slow = get off on foot. **R** (or F after a crash) = back on the bike, upright, on the nearest road, at once;
+  2 s after the rider settles it happens by itself. **X** blows the bike up (the rider is thrown, sooty).
+- Riding through people bowls them over. Spawn ▸ Bikes parks bikes in front of you (`spawn bikes.dirt x3`); Become
+  next to a parked one of the same kind and you climb on it.
+
+Commands:
+- `bike sport|scooter|dirt|cruiser|quad` — ride it from the nearest road (Become ▸ Cars ▸ the bikes = where you are).
+- `bike wheelie [S]` (hold the wheelie S s; add `gas` for a higher one) · `bike stoppie [S]` · `bike nitro [S]`.
+- `bike flip back|fwd` — in the air: one full flip; on the ground: a hop first, then the flip.
+- `bike bail` · `bike eject` (thrown off at the current speed) · `bike back` (back on the bike).
+- `bike spawn <kind> [xN]` — N parked bikes 8 m ahead · `bike stats` → `{ kind, speedKmh, airborne, flips, stunts,
+  ejected, ejections, longestThrow, wheelieS }` (also `gca.json().features.bikes`).
+- Driving: `gas S`, `brake S`, `steer left|right S` and `turbo S` (= nitro) work on the bike.
+
+Filmable scene: `teleport jump; bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4`
+— the superbike launches off the jump, backflips mid-air, the rider bails and tumbles in slow motion while the empty
+bike torpedoes on. Also: `bike sport; gas 8; turbo 3` straight down an avenue into a bus = the rider sails over the roof.
+
 ### V08 · Vehicle weapon mounts (mounts)
 
 Bolt weapons onto anything that drives: the garage car, any `fleet.<id>` vehicle you Become (bus, pickup, kart…),
@@ -8656,6 +8693,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v656 · 2026-12-17:** Five rideable bikes (Kestrel R9 superbike, Lumo Zip scooter, Rook Scrambler, Ferro Drifter cruiser, Tundra Mule quad): they lean into corners, Q wheelie / E stoppie, Q/E flips off ramps, and any hard hit throws the rider as a ragdoll in slow-mo while the empty bike runs on. Try: Tab ▸ Become ▸ Cars ▸ Kestrel R9, or 'bike sport'; F at speed = bail, R = back on.
 
 - **v655 · 2026-12-17:** Soda lakes in Pastel Sugarlands now have waffle-cone lighthouses with a strawberry-scoop lamp whose beam sweeps the soda at night; blast one and it bursts into candy. Try: soda go; time 22:00.
 

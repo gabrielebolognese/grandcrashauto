@@ -129,6 +129,11 @@ export class FleetVehicle implements FleetVehicleHandle {
   trackSpeed: Float32Array | null = null;
   /** Chassis boxes after the first (def.colliders). */
   extraColliders: RAPIER.Collider[] = [];
+  /** V06 bikes: a rider's drive (engine / brakes / steering on the controller + its own torques) replaces the AI's
+   *  per-wheel forces each step, right before updateVehicle; the body never sleeps while it is set. */
+  driveHook: ((dt: number) => void) | null = null;
+  /** V06 bikes: the drawn lean (rad about the model's forward axis through the ground contact, + = leaning right). */
+  visualRoll = 0;
 
   constructor(
     private host: FleetHost,
@@ -342,11 +347,19 @@ export class FleetVehicle implements FleetVehicleHandle {
     if (!b || this.frozen) return;
     const lv = b.linvel(_rv);
     this.preVel.set(lv.x, lv.y, lv.z);
-    if (b.isSleeping()) return;
+    if (b.isSleeping()) {
+      if (!this.driveHook || this.dead) return;
+      b.wakeUp();
+    }
     const av = b.angvel(_rv2);
     const moving = this.preVel.lengthSq() > 0.02 || av.x * av.x + av.y * av.y + av.z * av.z > 0.01;
     this.still = moving ? 0 : this.still + dt;
     if (!c || this.dead) return;
+    if (this.driveHook) {
+      this.driveHook(dt);
+      c.updateVehicle(dt, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.wheelGroups, this.predicate);
+      return;
+    }
     const r = b.rotation(_rq);
     _q.set(r.x, r.y, r.z, r.w);
     const fwd = _v.set(0, 0, 1).applyQuaternion(_q);
@@ -409,7 +422,11 @@ export class FleetVehicle implements FleetVehicleHandle {
       this.quaternion.set(r.x, r.y, r.z, r.w);
     }
     const p = this.position, q = this.quaternion;
-    bt.setPose(this.slot, p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.scale);
+    if (this.visualRoll !== 0) {
+      // V06: lean about the forward axis through the contact point (model origin = ground under the centre)
+      _qi.setFromAxisAngle(_l.set(0, 0, 1), this.visualRoll).premultiply(q);
+      bt.setPose(this.slot, p.x, p.y, p.z, _qi.x, _qi.y, _qi.z, _qi.w, this.scale);
+    } else bt.setPose(this.slot, p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.scale);
     // wheels: suspension travel, steering, spin
     const c = this.controller;
     if (c && !this.dead) {

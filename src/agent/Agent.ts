@@ -396,6 +396,7 @@ export class Agent implements IAgent, ICommands {
         o.run = true;
         o.boost = true;
       }
+      if (this.holds.has('turbo')) o.boost = true; // T6 hook (V06): `turbo 2` = nitro on a bike (generic boost)
     } else {
       const th = hv('throttle'), br = hv('brake'), st = hv('steer');
       if (th !== undefined) o.throttle = th;
