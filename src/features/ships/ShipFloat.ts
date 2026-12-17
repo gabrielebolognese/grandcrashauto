@@ -119,6 +119,9 @@ export function clampA(a: number, v: number, dt: number): number {
   return Math.abs(a) * dt > Math.abs(v) ? -v / dt : a;
 }
 
+/** T7-N08 · buoyancy multiplier of the sea at a LOCAL point (Wildcat's boiling sea: gas-filled water = 0.55), null = 1. */
+export const FLOAT_HOOKS: { aerated: ((x: number, z: number) => number) | null } = { aerated: null };
+
 export class ShipFloat implements FloodSea {
   /** stations (root space) */
   readonly n: number;
@@ -592,6 +595,7 @@ export class ShipFloat implements FloodSea {
     let surf = NaN;
     let topY = -Infinity;
     const cy = c.y;
+    const aer = FLOAT_HOOKS.aerated ? FLOAT_HOOKS.aerated(tx, tz) : 1;
     for (let i = 0; i < n; i++) {
       const zi = this.z[i];
       const zf = zi + this.dz;
@@ -617,7 +621,7 @@ export class ShipFloat implements FloodSea {
           // the whole hull shell displaces water (SH03: flood water is weight in its compartments, not lost buoyancy)
           const vimm = f * this.vol[i];
           immV += vimm;
-          addF(px, py, pz, 0, this.K * vimm * ps, 0);
+          addF(px, py, pz, 0, this.K * vimm * ps * aer, 0);
           if (f > 0.999) awash++;
         }
       }

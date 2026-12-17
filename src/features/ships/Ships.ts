@@ -27,7 +27,7 @@ import type { CutRegion } from '../sever/types';
 import type { GameEvents } from '../../core/events';
 import { ShipRail, yawOfQ, type RailSource } from './ShipRail';
 import { LaneGatherer, anchorYaw, loopPos, planLane, setLaneSpeeds, superyachtAnchorage, type LoopPath, type PathPoint } from './ShipTraffic';
-import { MEGA_TYPES, SHIP_TYPES, isMega, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
+import { MEGA_TYPES, SHIP_TYPES, isMega, isMoored, type IShips, type ShipDamageInfo, type ShipHold, type ShipInfo, type ShipSpawnPose, type ShipTypeId, type ShipVec, type ShipVisual } from './types';
 import '../../terrain/api';
 import '../../world/env/api';
 import { leakWatch } from '../../core/leakWatch';
@@ -689,7 +689,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
     _v.normalize();
     const right = _w.set(-_v.z, 0, _v.x);
     const yaw = Math.atan2(-_v.x, -_v.z);
-    const types = SHIP_TYPES.filter((t) => !isMega(t)); // SH04: mega ships are places, not a lineup
+    const types = SHIP_TYPES.filter((t) => !isMega(t) && !isMoored(t)); // SH04: mega ships are places, not a lineup (T7-N08: nor FPSOs)
     const cx0 = cam.position.x + _v.x * dist;
     const cz0 = cam.position.z + _v.z * dist;
     const rx = right.x;

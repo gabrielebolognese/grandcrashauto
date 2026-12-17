@@ -7,16 +7,18 @@ import type { BreakJoint } from '../../plane/types';
  * Design space (builders): keel baseline y = 0, waterline y = T, stern −L/2 … stem +L/2; root = design − com.
  */
 
-export type ShipTypeId = 'speedboat' | 'jetski' | 'trawler' | 'yacht' | 'ferry' | 'container' | 'tanker' | 'liner' | 'carrier' | 'megaliner' | 'supercarrier' | 'driftcity' | 'dreadnought' | 'cruiser';
+export type ShipTypeId = 'speedboat' | 'jetski' | 'trawler' | 'yacht' | 'ferry' | 'container' | 'tanker' | 'liner' | 'carrier' | 'megaliner' | 'supercarrier' | 'driftcity' | 'dreadnought' | 'cruiser' | 'fpso';
 
 /** Lineup order: small → big (speedboat to carrier). */
-export const SHIP_TYPES: readonly ShipTypeId[] = ['jetski', 'speedboat', 'trawler', 'yacht', 'ferry', 'liner', 'container', 'tanker', 'carrier', 'megaliner', 'supercarrier', 'driftcity', 'cruiser', 'dreadnought'];
+export const SHIP_TYPES: readonly ShipTypeId[] = ['jetski', 'speedboat', 'trawler', 'yacht', 'ferry', 'liner', 'container', 'tanker', 'carrier', 'megaliner', 'supercarrier', 'driftcity', 'cruiser', 'dreadnought', 'fpso'];
 /** T7-N01 · warships (places / spawns / squadrons, never in traffic lanes). */
 export const WAR_TYPES: readonly ShipTypeId[] = ['dreadnought', 'cruiser'];
 export const isWarship = (t: ShipTypeId): boolean => t === 'dreadnought' || t === 'cruiser';
 /** SH04 · mega ships (places, not traffic): never in the lineup / lanes. */
 export const MEGA_TYPES: readonly ShipTypeId[] = ['megaliner', 'supercarrier', 'driftcity'];
 export const isMega = (t: ShipTypeId): boolean => t === 'megaliner' || t === 'supercarrier' || t === 'driftcity';
+/** T7-N08 · moored production ships (oil fields): never in the lineup / lanes. */
+export const isMoored = (t: ShipTypeId): boolean => t === 'fpso';
 
 export type ShipPartKind = 'hull' | 'super' | 'funnel' | 'mast' | 'engine' | 'cargo' | 'misc';
 

@@ -72,6 +72,7 @@ const ALIAS: Record<string, ShipTypeId> = {
   supercarrier: 'supercarrier', dominion: 'supercarrier', supcarrier: 'supercarrier',
   driftcity: 'driftcity', floatingcity: 'driftcity', drift: 'driftcity',
   dreadnought: 'dreadnought', battleship: 'dreadnought', tempest: 'dreadnought', warship: 'dreadnought',
+  fpso: 'fpso', oilship: 'fpso', production: 'fpso',
   cruiser: 'cruiser', corsair: 'cruiser', heavycruiser: 'cruiser',
 };
 const typeOf = (w: string | undefined): ShipTypeId | null => (w ? ALIAS[w.toLowerCase().replace(/[^a-z]/g, '')] ?? null : null);

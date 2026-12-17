@@ -18,6 +18,8 @@ export const SHIP_SPECS: Record<ShipTypeId, ShipSpec> = {
   // T7-N01 · warships
   dreadnought: { type: 'dreadnought', name: 'Tempest', kind: 'Dreadnought battleship', icon: '⚔️', L: 270, B: 36, T: 10, deckB: 36, airDraft: 52, displacement: 58000, topSpeed: 55.6, turnDia: 1100, color: '#6f8294' },
   cruiser: { type: 'cruiser', name: 'Corsair', kind: 'Heavy cruiser', icon: '🗡️', L: 190, B: 21, T: 6.5, deckB: 21, airDraft: 38, displacement: 17000, topSpeed: 63, turnDia: 800, color: '#8796a6' },
+  // T7-N08 · Wildcat oil fields
+  fpso: { type: 'fpso', name: 'Wildcat Spirit', kind: 'FPSO (floating production ship)', icon: '🛢️', L: 260, B: 46, T: 16, deckB: 46, airDraft: 104, displacement: 230000, topSpeed: 22, turnDia: 1300, color: '#b0452e' },
   driftcity: { type: 'driftcity', name: 'Driftcity', kind: 'Floating city', icon: '🏙️', L: 1600, B: 600, T: 12, deckB: 600, airDraft: 354, displacement: 10_000_000, topSpeed: 18.5, turnDia: 6000, color: '#b8a6e8' },
 };
 
@@ -55,6 +57,7 @@ export const SHIP_DRIVE: Record<ShipTypeId, ShipDriveSpec> = {
   supercarrier: { a: 100, stop: 750, GM: 3.2, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   dreadnought: { a: 100, stop: 700, GM: 2.6, spool: 10, slew: 8, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
   cruiser: { a: 70, stop: 450, GM: 1.6, spool: 7, slew: 10, small: false, planing: 0, planeFrom: 1, thruster: false, latG: 0.6 },
+  fpso: { a: 200, stop: 1100, GM: 5.0, spool: 25, slew: 5, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.6 },
   driftcity: { a: 400, stop: 2000, GM: 40, spool: 30, slew: 4, small: false, planing: 0, planeFrom: 1, thruster: true, latG: 0.3 },
 };
 
@@ -71,7 +74,7 @@ export function hullStrengthOf(t: ShipTypeId): number {
  * SH03-b · how many pieces a hull may end in by BENDING (the hull girder): long pieces of these types keep a hull beam
  * after the first break, so a broken tanker / box ship snaps a second time (3 pieces). Everything else breaks in two.
  */
-export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { tanker: 3, container: 3, megaliner: 3, supercarrier: 3, driftcity: 4 };
+export const BREAK_INTO: Partial<Record<ShipTypeId, number>> = { fpso: 3, tanker: 3, container: 3, megaliner: 3, supercarrier: 3, driftcity: 4 };
 
 /** CONFIG.features.ships (live in ?debug; read at use time). */
 export const SHIPS_CFG = defineFeatureConfig('ships', {
