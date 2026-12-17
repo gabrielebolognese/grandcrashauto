@@ -37,6 +37,8 @@ interface Entry {
 const ENTRIES: Entry[] = [
   { kind: 'sled', name: 'Comet Sled (rocket sled)', icon: '🚀', footprint: 3.5 },
   { kind: 'jetcar', name: 'Ferro Thrust (jet car)', icon: '✈️', footprint: 3.5 },
+  { kind: 'balltruck', name: 'Bramble Swing (wrecking-ball truck)', icon: '🏗️', footprint: 7 },
+  { kind: 'plow', name: 'Lumo Plow 30 (30 m snowplough)', icon: '🚜', footprint: 16 },
 ];
 
 for (const e of ENTRIES) {
@@ -75,7 +77,7 @@ registerCodex({
   id: 'V07', title: 'Absurd vehicles', category: 'Vehicles', feature: 'absurd',
   pitch: 'Rocket sleds, jet cars, wrecking balls, a 30 m plough, a hamster ball and a racing sofa. Break the sound barrier on the highway and every window behind you goes; rev the jet car and the street behind it takes off.',
   controls: {
-    pc: 'Tab ▸ Become ▸ Other · drive like a car · Shift rocket / afterburner · V special (sled: brake chute · jet car: JET BLAST, or hold Space / Shift alone at a standstill to rev in place) · G special 2',
+    pc: 'Tab ▸ Become ▸ Other · drive like a car · Shift rocket / afterburner · V special (sled: brake chute · jet car: JET BLAST, or hold Space / Shift alone at a standstill to rev in place · ball truck: SWING toward where you look · plough: blade up / down) · G special 2 (ball truck: CUT the chain, again = a new ball)',
     pad: 'GOD ▸ Become ▸ Other · BOOST rocket / afterburner · SPECIAL2 special · SPECIAL1 special 2',
     phone: '☰ ▸ Become ▸ Other · car layout · BOOST · SPECIAL / SPECIAL 2 (labels change per vehicle)',
   },
@@ -90,6 +92,14 @@ registerGodItem({
 registerGodItem({
   id: 'absurd.jetcar', tab: 'chaos', section: 'Vehicles', label: 'Drive the jet car', icon: '✈️', feature: 'absurd', kind: 'button',
   onPress: () => live?.commands.exec('absurd jetcar'), command: 'absurd jetcar',
+});
+registerGodItem({
+  id: 'absurd.balltruck', tab: 'chaos', section: 'Vehicles', label: 'Drive the wrecking-ball truck', icon: '🏗️', feature: 'absurd', kind: 'button',
+  onPress: () => live?.commands.exec('absurd balltruck'), command: 'absurd balltruck',
+});
+registerGodItem({
+  id: 'absurd.plow', tab: 'chaos', section: 'Vehicles', label: 'Drive the 30 m plough', icon: '🚜', feature: 'absurd', kind: 'button',
+  onPress: () => live?.commands.exec('absurd plow'), command: 'absurd plow',
 });
 registerGodItem({
   id: 'absurd.boom', tab: 'chaos', section: 'Vehicles', label: 'Sonic boom here', icon: '💥', feature: 'absurd', kind: 'button',

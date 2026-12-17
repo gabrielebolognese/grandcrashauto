@@ -75,7 +75,7 @@ export function conePush(ctx: GameContext, o: ConePush): number {
   } catch {
     return 0;
   }
-  const traffic = (ctx.features as { traffic?: { wake(h: number): boolean } }).traffic;
+  const traffic = ctx.features.traffic;
   for (let k = 0; k < qWakeN; k++) traffic?.wake(qWake[k]);
   const tanA = Math.tan(o.halfAngle);
   let n = 0;
@@ -109,5 +109,25 @@ export function conePush(ctx: GameContext, o: ConePush): number {
     b.applyTorqueImpulse(_imp, true);
     n++;
   }
+  return n;
+}
+
+/** Wake the kinematic traffic cars within r of c (they turn dynamic and can be shoved). Returns how many. */
+export function wakeNear(ctx: GameContext, c: THREE.Vector3, r: number): number {
+  const world = ctx.physics.world;
+  if (!world) return 0;
+  qN = qWakeN = 0;
+  skipHandle = -1;
+  _c.x = c.x;
+  _c.y = c.y;
+  _c.z = c.z;
+  try {
+    world.intersectionsWithShape(_c, _rot, ballFor(r), qVisit, undefined, groups(G.ALL, G.PARKED));
+  } catch {
+    return 0;
+  }
+  const traffic = ctx.features.traffic;
+  let n = 0;
+  for (let k = 0; k < qWakeN; k++) if (traffic?.wake(qWake[k])) n++;
   return n;
 }

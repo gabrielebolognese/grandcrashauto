@@ -6,7 +6,11 @@ import { fleetPlayable } from '../fleet/playable';
 import type { SpecialHook, VehicleDef } from '../fleet/types';
 import { AbsurdFx } from './AbsurdFx';
 import { ABSURD } from './config';
-import { ABSURD_DEFS, DEF_IDS, type AbsurdCar } from './defs';
+import { ABSURD_DEFS, BALL_TIP, buildBlade, DEF_IDS, type AbsurdCar } from './defs';
+import { libMaterial } from '../../core/materials';
+import { ballTruckHook } from './specials/balltruck';
+import { plowHook } from './specials/plow';
+import { Wrecker } from './Wrecker';
 import { boomSound } from './sound';
 import { jetcarHook } from './specials/jetcar';
 import { sledHook } from './specials/sled';
@@ -37,6 +41,10 @@ const _e = new THREE.Vector3();
 export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   readonly name = 'absurd';
   readonly fx: AbsurdFx;
+  readonly wrecker: Wrecker;
+  private bladeMesh: THREE.Mesh | null = null;
+  private bladeSeen = false;
+  private meterLast = -1;
   time = 0;
   /** The hook of the absurd car being driven now (null = none). */
   live: ToyHook | null = null;
@@ -60,6 +68,7 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
 
   constructor(readonly ctx: GameContext) {
     this.fx = new AbsurdFx(ctx);
+    this.wrecker = new Wrecker(ctx);
     this.chip = ctx.ui.addButton({
       id: 'absurd.meter', slot: 'chip', label: '', icon: '🚀', modes: ['car'], priority: 6,
       visible: () => this.meterAt >= 0 && this.time - this.meterAt < 0.4,
@@ -71,6 +80,37 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
   drivenScale(): number {
     const g = (this.ctx.vehicle as unknown as { gen?: { scale: number } | null }).gen;
     return g?.scale ?? 1;
+  }
+
+  meterDue(): boolean {
+    if (this.time - this.meterLast < 0.16 && this.meterLast >= 0) {
+      this.meterAt = this.time; // still shown
+      return false;
+    }
+    this.meterLast = this.time;
+    return true;
+  }
+
+  blade(root: THREE.Object3D | null, scale: number, lift: number): void {
+    if (!root) {
+      if (this.bladeMesh) this.bladeMesh.visible = false;
+      return;
+    }
+    let m = this.bladeMesh;
+    if (!m) {
+      m = new THREE.Mesh(buildBlade(), libMaterial('vc.flat', this.ctx));
+      m.name = 'absurd.blade';
+      m.userData.owner = 'absurd';
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.ctx.engine.scene.add(m);
+      this.bladeMesh = m;
+    }
+    m.visible = true;
+    m.quaternion.copy(root.quaternion);
+    m.position.set(0, lift * scale, 0).applyQuaternion(root.quaternion).add(root.position);
+    m.scale.setScalar(scale);
+    this.bladeSeen = true;
   }
 
   meter(icon: string, frac: number, text: string): void {
@@ -111,16 +151,25 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
       };
       fleet.registerSpecial('absurd.sled', wrap((def) => sledHook(this.ctx, this, def)));
       fleet.registerSpecial('absurd.jetcar', wrap(() => jetcarHook(this.ctx, this)));
+      fleet.registerSpecial('absurd.balltruck', wrap(() => ballTruckHook(this.ctx, this, this.wrecker)));
+      fleet.registerSpecial('absurd.plow', wrap(() => plowHook(this.ctx, this)));
     }
     this.fx.init();
+    this.wrecker.init();
     this.offs.push(
       this.ctx.events.on('carReset', () => {
         this.armed = true;
+        // the wrecking ball re-hangs on the reset truck
+        if (this.live?.kind === 'balltruck') this.wrecker.remove();
       }),
+      this.ctx.events.on('originShift', ({ delta }) => this.wrecker.originShift(delta.x, delta.z)),
     );
   }
 
   fixedUpdate(dt: number): void {
+    // the wrecking ball: hung from the driven Bramble Swing, or flying free after a cut
+    const truck = this.live?.kind === 'balltruck' && this.ctx.game.mode === 'car' ? this.ctx.vehicle.chassis : null;
+    if (truck || this.wrecker.exists) this.wrecker.fixedUpdate(dt, truck, this.drivenScale());
     // the sonic boom: any car (absurd or not) crossing machKmh, rearmed below rearmKmh
     const ctx = this.ctx;
     const v = ctx.vehicle;
@@ -178,9 +227,16 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     ctx.events.emit('toast', { text: `💥 SONIC BOOM · ${Math.round(kmh)} km/h` });
   }
 
-  update(dt: number): void {
+  postStep(): void {
+    this.wrecker.postStep();
+  }
+
+  update(dt: number, interp = 1): void {
     const ctx = this.ctx;
     this.time += dt;
+    this.wrecker.update(interp, this.tipWorld());
+    if (!this.bladeSeen && this.bladeMesh) this.bladeMesh.visible = false;
+    this.bladeSeen = false;
     const real = ctx.engine.realDt;
     if (this.slowLeft > 0 && (this.slowLeft -= real) <= 0) ctx.game.holdTimeScale('absurd.boom', null);
     // vapour cone: the boom envelope (0.8 s), a flicker in the transonic band
@@ -205,6 +261,14 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     } else this.fx.vapourCone(0, 0, 0, 0, 0);
     this.fx.frame(real);
     this.updateChip();
+  }
+
+  private readonly tip = new THREE.Vector3();
+  /** The boom tip of the driven ball truck (world, LOCAL), or null. */
+  private tipWorld(): THREE.Vector3 | null {
+    const root = this.ctx.vehicle.object;
+    if (this.live?.kind !== 'balltruck' || !root) return null;
+    return this.tip.copy(BALL_TIP).multiplyScalar(this.drivenScale()).applyQuaternion(root.quaternion).add(root.position);
   }
 
   private updateChip(): void {
@@ -271,6 +335,11 @@ export class AbsurdSystem implements FeatureSystem, AbsurdHost {
     this.offs.length = 0;
     this.ctx.game.holdTimeScale('absurd.boom', null);
     this.fx.dispose();
+    this.wrecker.dispose();
+    if (this.bladeMesh) {
+      this.bladeMesh.removeFromParent();
+      this.bladeMesh.geometry.dispose();
+    }
   }
 }
 

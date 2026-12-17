@@ -146,7 +146,7 @@ export function jetcarHook(ctx: GameContext, host: AbsurdHost): ToyHook {
         ctx.fx.dust(_p, 0.6 + spool * 0.8, 0xd9d2c5);
       }
       label[0] = burstT > 0 ? 'BLASTING' : 'JET BLAST';
-      host.meter(ab > 0.5 ? '🔥' : '✈️', spool, `${Math.round(speed * 3.6)} km/h · ${Math.round(spool * 100)}%${blasting ? ` · blast ${pushed}` : ''}`);
+      if (host.meterDue()) host.meter(ab > 0.5 ? '🔥' : '✈️', spool, `${Math.round(speed * 3.6)} km/h · ${Math.round(spool * 100)}%${blasting ? ` · blast ${pushed}` : ''}`);
     },
     stats() {
       return { speedKmh: Math.round(speed * 3.6), mach: +(speed / 343).toFixed(3), spool: +spool.toFixed(2), afterburner: ab > 0.5, blasting, pushed };

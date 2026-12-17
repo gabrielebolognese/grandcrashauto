@@ -170,7 +170,7 @@ export function sledHook(ctx: GameContext, host: AbsurdHost, def: VehicleDef): T
         ctx.fx.dust(_p, Math.min(1.6, speed / 200), 0xf4efe6);
       }
       label[0] = torn ? (speed < 30 ? 'REPACK' : 'TORN') : chuteT > 0 ? 'CHUTE ●' : 'CHUTE';
-      host.meter('🚀', fuel / C().burnS, `${Math.round(speed * 3.6)} km/h · M${(speed / 343).toFixed(2)}`);
+      if (host.meterDue()) host.meter('🚀', fuel / C().burnS, `${Math.round(speed * 3.6)} km/h · M${(speed / 343).toFixed(2)}`);
     },
     stats() {
       return { speedKmh: Math.round(speed * 3.6), mach: +(speed / 343).toFixed(3), fuel: +(fuel / C().burnS).toFixed(2), burning, chute: chuteT > 0 ? 'open' : torn ? 'torn' : 'packed' };

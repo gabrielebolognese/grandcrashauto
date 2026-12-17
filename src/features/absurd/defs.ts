@@ -161,7 +161,143 @@ export const JETCAR_DEF: VehicleDef = {
   build: buildJetCar,
 };
 
-export const ABSURD_DEFS: VehicleDef[] = [SLED_DEF, JETCAR_DEF];
+// ─────────────────────────────── Bramble Swing (wrecking-ball truck) ───────────────────────────────
+/** The boom tip the chain hangs from (model space, in front of the cab). */
+export const BALL_TIP = new THREE.Vector3(0, 8.9, 6.9);
+const BALL_BASE: VehicleDef = {
+  id: 'brambleswing.base', name: 'Bramble Swing', brand: 'Haulwell', cls: 'truck', icon: '🏗️', mass: 16000, hp: 150,
+  axles: [ax(3.0, 1.05, 0.52, 0.32, true, 0), ax(-2.0, 1.0, 0.52, 0.3, false, 0.5, true), ax(-3.35, 1.0, 0.52, 0.3, false, 0.5, true)],
+  body: {
+    length: 8.6, width: 2.5, height: 3.1, ground: 0.45, noseH: 1.3, tailH: 1.3, hoodLen: 0.3, hoodH: 1.45, wsRake: 0.35, roofLen: 1.5,
+    rearRake: 0.05, deckLen: 5.7, cabinInset: 0.05, round: 0.15, wedge: 0, bed: { len: 5.4, h: 0.45 }, doors: 2, lamps: 'square', trim: 'black',
+    extras: ['beacon', 'mudFlaps'], palette: [PASTEL.butter, PASTEL.orange, PASTEL.coral, PASTEL.mint],
+  },
+  engine: { torquePerT: 120, redline: 2800, finalDrive: 4, topKmh: 105, drag: autoDrag(120, 2800, 105), brake: 0.85 },
+  handling: { ...H.heavy, comH: 0.9, rollAssist: 1.4 },
+  seats: 2, sound: 'diesel',
+};
+
+function lattice(b: VehGeoBuilder, ax0: number, ay0: number, az0: number, ax1: number, ay1: number, az1: number, w0: number, w1: number, h0: number, h1: number, bays: number, chord: number, lace: number): void {
+  // 4 chords: (±w, ±h) at each end, lacing zig-zags on the two sides and the top
+  const at = (t: number, sx: number, sy: number): [number, number, number] => {
+    const w = w0 + (w1 - w0) * t, h = h0 + (h1 - h0) * t;
+    return [ax0 + (ax1 - ax0) * t + sx * w, ay0 + (ay1 - ay0) * t + sy * h, az0 + (az1 - az0) * t];
+  };
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const a = at(0, sx, sy), c = at(1, sx, sy);
+    b.add(box(1, 1, 1), PAINT, { paint: 1, part: PART.roof }, seg(a[0], a[1], a[2], c[0], c[1], c[2], chord, chord));
+  }
+  for (let i = 0; i < bays; i++) {
+    const t0 = i / bays, t1 = (i + 1) / bays;
+    for (const sx of [-1, 1]) {
+      const a = at(t0, sx, i & 1 ? 1 : -1), c = at(t1, sx, i & 1 ? -1 : 1);
+      b.add(box(1, 1, 1), CREAM, { part: PART.roof }, seg(a[0], a[1], a[2], c[0], c[1], c[2], lace, lace));
+    }
+    const a = at(t0, i & 1 ? 1 : -1, 1), c = at(t1, i & 1 ? -1 : 1, 1);
+    b.add(box(1, 1, 1), CREAM, { part: PART.roof }, seg(a[0], a[1], a[2], c[0], c[1], c[2], lace, lace));
+  }
+}
+
+function buildBallTruck(lod: 0 | 1): THREE.BufferGeometry {
+  const base = lod ? buildL1(BALL_BASE) : buildL0(BALL_BASE);
+  const b = new VehGeoBuilder(0, 0);
+  b.addRaw(base.geo);
+  base.geo.dispose();
+  const T = BALL_TIP;
+  // slewing deck + cab on the bed, counterweight at the rear
+  b.add(cyl(1.0, 1.1, 0.3, lod ? 8 : 16), TRIM, { part: PART.box }, M(0, 1.55, -1.3));
+  b.add(box(2.1, 1.25, 2.0), PAINT, { paint: 1, part: PART.box }, M(0, 2.3, -1.6));
+  b.add(box(0.9, 1.0, 1.1), GLASS, { paint: 0.5, part: PART.glass }, M(0.62, 2.45, -0.75));
+  b.add(box(2.3, 1.1, 1.0), DARK, { part: PART.box }, M(0, 2.2, -3.4));
+  for (let i = 0; i < 5; i++) b.add(box(0.28, 1.12, 0.02), 0xffd34d, { part: PART.box }, M(-0.9 + i * 0.45, 2.2, -3.91, 0, 0, 0.6));
+  // the lattice boom from the deck, over the cab, to the tip in front
+  if (lod) b.add(box(1, 1, 1), PAINT, { paint: 1, part: PART.roof }, seg(0, 2.4, -1.2, T.x, T.y, T.z, 0.7, 0.55));
+  else lattice(b, 0, 2.45, -1.2, T.x, T.y - 0.25, T.z - 0.3, 0.42, 0.18, 0.36, 0.16, 9, 0.11, 0.045);
+  // A-frame + pendant cables to the tip, tip sheave + a hook block
+  for (const sx of [-1, 1]) b.add(box(1, 1, 1), TRIM, { part: PART.roof }, seg(sx * 0.85, 2.9, -2.6, 0, 5.2, -2.2, 0.12, 0.12));
+  for (const sx of [-1, 1]) b.add(box(1, 1, 1), DARK, { part: PART.roof }, seg(0, 5.2, -2.2, sx * 0.12, T.y + 0.15, T.z - 0.25, 0.035, 0.035));
+  b.add(cylX(0.32, 0.36, lod ? 8 : 14), STEEL, { part: PART.roof }, M(T.x, T.y + 0.05, T.z));
+  b.add(box(0.36, 0.5, 0.36), 0xffd34d, { part: PART.roof }, M(T.x, T.y - 0.35, T.z));
+  return b.build();
+}
+
+export const BALLTRUCK_DEF: VehicleDef = {
+  ...BALL_BASE,
+  id: DEF_IDS.balltruck, cls: 'absurd',
+  special: 'absurd.balltruck', hidden: true,
+  build: buildBallTruck,
+};
+
+// ─────────────────────────────── Lumo Plow 30 (hatchback + 30 m V-blade) ───────────────────────────────
+/** The blade: apex (model z), half span, wing sweep (rad), height, the moldboard cross-section [forward, y]. */
+export const PLOW = {
+  apexZ: 3.05, half: 15, sweep: 0.3, y0: 0.06,
+  section: [[0.55, 0], [0.42, 0.7], [0.24, 1.5], [0.06, 2.15], [-0.08, 2.5], [-0.32, 2.45], [-0.22, 1.3], [0.2, 0]] as number[][],
+};
+
+/** Per wing (side +1 = left / +X, −1 = right): its centre and yaw (the section's forward axis = the wing normal). */
+export function plowWing(side: 1 | -1): { cx: number; cz: number; yaw: number; len: number } {
+  const len = PLOW.half / Math.cos(PLOW.sweep);
+  const cx = (side * PLOW.half) / 2;
+  const cz = PLOW.apexZ - (Math.tan(PLOW.sweep) * PLOW.half) / 2;
+  return { cx, cz, yaw: side * PLOW.sweep, len: len + 0.4 };
+}
+
+const PLOW_BASE: VehicleDef = {
+  id: 'lumoplow.base', name: 'Lumo Plow 30', brand: 'Kestrel', cls: 'compact', icon: '🚜', mass: 6000, hp: 150,
+  axles: [ax(1.27, 0.8, 0.36, 0.26, true, 0.5), ax(-1.22, 0.8, 0.36, 0.26, false, 0.5)],
+  body: {
+    length: 3.95, width: 1.8, height: 1.62, ground: 0.24, noseH: 0.78, tailH: 1.0, hoodLen: 0.95, hoodH: 0.92, wsRake: 0.7, roofLen: 1.45,
+    rearRake: 0.35, deckLen: 0.05, cabinInset: 0.11, round: 0.65, wedge: 0.1, doors: 5, lamps: 'round', trim: 'black',
+    extras: ['roofLights', 'beacon', 'pushBar'], palette: [PASTEL.mint, PASTEL.butter, PASTEL.lilac, PASTEL.coral],
+  },
+  engine: { torquePerT: 230, redline: 6200, finalDrive: 4, topKmh: 150, drag: autoDrag(230, 6200, 150), brake: 1 },
+  handling: { ...H.tall, comH: 0.45, stiffness: 1.4, damping: 1.2, rollAssist: 1.5 },
+  seats: 2, sound: 'diesel',
+};
+
+export const PLOW_DEF: VehicleDef = {
+  ...PLOW_BASE,
+  id: DEF_IDS.plow, cls: 'absurd',
+  special: 'absurd.plow', hidden: true,
+  build(lod) {
+    const base = lod ? buildL1(PLOW_BASE) : buildL0(PLOW_BASE);
+    const b = new VehGeoBuilder(0, 0);
+    b.addRaw(base.geo);
+    base.geo.dispose();
+    // the push frame on the nose (the blade itself is its own mesh: it lifts)
+    for (const sx of [-1, 1]) b.add(box(1, 1, 1), TRIM, { part: PART.bumperF }, seg(sx * 0.55, 0.45, 1.8, sx * 0.9, 0.7, PLOW.apexZ - 0.25, 0.14, 0.14));
+    b.add(box(2.2, 0.16, 0.16), TRIM, { part: PART.bumperF }, M(0, 0.6, 2.2));
+    return b.build();
+  },
+};
+
+/** The blade mesh (vertex colours, unit scale, model space at lift 0). */
+export function buildBlade(): THREE.BufferGeometry {
+  const b = new VehGeoBuilder(0, 0);
+  const sec = PLOW.section;
+  for (const side of [1, -1] as const) {
+    const w = plowWing(side);
+    const g = extrude(sec, w.len, 0.02, 1).rotateY(-Math.PI / 2); // section forward → +Z, length along X
+    b.add(g, 0xffc83a, { part: PART.misc }, M(w.cx, PLOW.y0, w.cz, 0, w.yaw, 0));
+    g.dispose();
+    // cutting edge + a hazard band on top + an end plate
+    b.add(box(w.len, 0.16, 0.2), 0x2c3036, { part: PART.misc }, M(w.cx, PLOW.y0 + 0.08, w.cz, 0, w.yaw, 0).multiply(M(0, 0, 0.47)));
+    for (let i = 0; i < 12; i++) {
+      const u = (i / 12 - 0.5) * w.len + w.len / 24;
+      b.add(box(w.len / 24, 0.2, 0.26), i & 1 ? 0x1d1f24 : 0xfff4e0, { part: PART.misc }, M(w.cx, PLOW.y0, w.cz, 0, w.yaw, 0).multiply(M(u, 2.4, -0.2)));
+    }
+    b.add(box(0.08, 2.6, 1.0), 0x2c3036, { part: PART.misc }, M(w.cx, PLOW.y0, w.cz, 0, w.yaw, 0).multiply(M(side * (w.len / 2), 1.25, 0.1)));
+    // ribs on the back
+    for (let i = 0; i < 6; i++) {
+      const u = (i / 5 - 0.5) * (w.len - 1);
+      b.add(box(0.1, 2.2, 0.3), 0x8d939a, { part: PART.misc }, M(w.cx, PLOW.y0, w.cz, 0, w.yaw, 0).multiply(M(u, 1.2, -0.38)));
+    }
+  }
+  return b.build();
+}
+
+export const ABSURD_DEFS: VehicleDef[] = [SLED_DEF, JETCAR_DEF, BALLTRUCK_DEF, PLOW_DEF];
 
 /** Unused helper kept tiny: an L1 wheel row (cylinders) for custom builds that need baked wheels. */
 export function l1Wheels(b: VehGeoBuilder, axles: { z: number; halfTrack: number; radius: number; width: number }[]): void {

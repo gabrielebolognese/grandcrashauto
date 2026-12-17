@@ -10,8 +10,12 @@ export interface AbsurdHost {
   readonly time: number;
   /** Visual / physics scale of the driven generated vehicle (Become scale). */
   drivenScale(): number;
+  /** True ~6×/s while a hook is live: build the meter text only then (no per-frame strings). */
+  meterDue(): boolean;
   /** HUD chip: icon, 0..1 ring (negative hides it), text. */
   meter(icon: string, frac: number, text: string): void;
+  /** Lumo Plow: pose the blade mesh on this root (null = hide), lifted `lift` m (unscaled). */
+  blade(root: THREE.Object3D | null, scale: number, lift: number): void;
   /** The chute tore: flapping shreds. */
   chuteTorn(): void;
   /** `absurd.<kind>` event for F11 / the director. */
