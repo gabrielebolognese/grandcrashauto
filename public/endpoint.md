@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 981 · 2026-12-17
+Endpoint version: 982 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9607,6 +9607,51 @@ Filmable scenes:
 - `pinball go; pinball cam table; pinball multiball; wait 8; pinball tilt; wait 12` (the table slides into the valley)
 - `pinball go; wait 2; pinball cam table; pinball shot loop; wait 5; pinball shot left; wait 8` (loop-the-loop + wire ramp ride)
 
+### T6-N09 · Gigafactory
+
+A **640 m robot car plant** on the edge of the start city (north, or east past the scrapyard; `giga go` finds it),
+and a smaller one (no silo, 12 arms) beside every big S05 town. Glass-roofed assembly hall, a 400 m line of 20
+stations, **48 orange robot arms** in pairs, a press shop of 1 200 t stamping presses, three spray booths (coral,
+mint, lilac), a glass control room hanging over the line, a lift at the end, a **roof test track** (banked oval) on a
+12 m deck with an exit ramp, a **60 m glass car silo** holding 80 new cars on rotating shelves, a delivery yard.
+
+- **It works**: bodies hang on line A, go from raw steel (doors off) → welded (sparks) → painted in their booth's
+  colour → wheels; one rolls off every 20 s, rides the lift, laps the roof track, drives down into the silo.
+- **The build ride**: drive onto the **glowing entry plate** (any speed) or F / INTERACT / phone BUILD beside it.
+  The hook takes your car (input locked, letterbox, an orbiting camera) down the customer lane for ~40 s: robots tear
+  your hood and doors off, weld in showers of sparks, three booths wash it in coral / mint / lilac curtains, wheels,
+  then the **SWAP**: a burst of sparks, a chime, a slow-mo beat and you are something else — the **LINE ORDER**, or a
+  surprise from the fleet (sometimes a Frankencar, sometimes with a roof gun bolted on). Up the lift, rolled out onto
+  the roof track. Any key / tap fast-forwards after 3 s (`giga skip`).
+- **HAYWIRE** (a crash > 60 km/h in the hall, a rocket / bomb inside, heavy damage, the control room smashed, or
+  `giga haywire`): the klaxon, the conveyor races (up to 9 m/s, bodies fly off the end), every arm grabs whatever is
+  in reach — your car, AI cars, bodies torn off their hooks — swings it, then **welds** it to what a neighbour holds
+  (a **FRANKENCAR**), **throws** it (18–35 m/s, aimed at you), **spray-paints** it or drops it. The presses slam every
+  2.4 s and stamp anything under them flat.
+- **Frankencars**: 2–4 fleet bodies fused at random weld poses (crosswise on the roof, on a flank, nose-to-tail with
+  extra real axles), each in its own paint, wheels at odd angles; mass summed, power × 0.7, handles like a shopping
+  trolley. If your car was in the weld, you drive it. Saved as "Frankencar #N" (recent builds, `giga franken recent`).
+- **Destruction**: the **paint booths** blow in coloured fireballs (+ fire, they chain), the **glass roof** lifts off
+  pane by pane in any blast's shockwave and smashes where it lands, the **presses** topple, the **control room**
+  shatters, the **silo** sheds cars inside the glass when hit, and destroyed or rammed at ≥ 90 km/h it **leans and
+  pours all its cars** across the yard (24 real cars, the rest tumbling), then crashes down.
+
+Commands:
+- `giga go` · `giga status` · `giga here` (a town-size plant 175 m ahead)
+- `giga build [surprise|order|franken|<fleet id>]` (e.g. `giga build limo`) · `giga skip`
+- `giga order <share code>|<fleet id>|clear` (God menu ▸ World ▸ Gigafactory ▸ Line order = the garage in "Factory
+  order" mode: Drive sends it to the line)
+- `giga haywire [on|off]` · `giga booth 1..3` · `giga control` · `giga restore`
+- `giga silo open|ram|fall` · `giga franken [n|sedan,bus|drive|recent [i]]`
+- State: `gca.json().features.gigafactory = { site, onLine, station, haywire, arms, armsBroken, siloCars, frankencars, live, builds, welds, thrown, stamped, poured }`
+
+Filmable scenes:
+- The ride: `giga go; wait 3; giga build surprise; wait 45`
+- The robots: `giga go; wait 3; gas 4; wait 6; giga haywire on; wait 20`
+- The paint shop: `giga go; wait 3; giga booth 2; wait 8`
+- The silo pour: `giga go; wait 3; giga silo ram; wait 15`
+- Frankencars: `giga franken 3; wait 2; giga franken drive`
+
 ### T7-N01 · Dreadnought (Tempest battleship, Corsair cruisers, broadsides 34 km away, shell cam, magazines)
 
 Two new ship types (SH01 ships: they sail, can be boarded and driven like any SH02 ship, flood, sink and split through
@@ -12779,6 +12824,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v982 · 2026-12-17:** A 640 m robot car plant near the start city: drive onto its glowing entry plate and the line rebuilds your car around you in a 40 s ride (giga go; giga build surprise). Break it and the robots go HAYWIRE, welding Frankencars, throwing cars, stamping them flat; paint booths blow in coloured fireballs and the glass car silo pours 80 cars (giga haywire on, giga silo ram, God menu > World > Gigafactory).
 
 - **v981 · 2026-12-17:** Integration health check: desktop + phone smoke green; the lavaflow alias of the lava command is now documented.
 

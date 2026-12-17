@@ -38,6 +38,8 @@ export class Garage implements IGarage, GarageHost {
   /** S04: V08 preset bolted on when driving out of a showroom (null = keep the vehicle's saved loadout). */
   private mountSel: string | null = null;
   private pendingTab = false;
+  /** T6-N09: "Factory order" mode (opened from the gigafactory): Drive = send this build / the Showroom pick to the line. */
+  private factory: ((o: { build: CarBuild; defId?: string; color?: string } | null) => void) | null = null;
 
   constructor(private ctx: GameContext) {}
 
@@ -94,6 +96,7 @@ export class Garage implements IGarage, GarageHost {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.factory = null;
     this.showroom = null;
     this.fleetSel = null; // next open: the hero car (the preview goes on the next sync)
     this.mountSel = null;
@@ -167,6 +170,14 @@ export class Garage implements IGarage, GarageHost {
     this.sound('confirm');
     const b = cloneBuild(this.build);
     this.ctx.save.update((d) => (d.garage.current = cloneBuild(b)));
+    if (this.factory) {
+      // T6-N09: the order goes to the gigafactory's line
+      const cb = this.factory;
+      const f = this.fleetSel;
+      this.factory = null;
+      cb({ build: b, defId: f?.defId, color: f?.color });
+      return;
+    }
     const rooms = this.ctx.showrooms;
     const f = this.fleetSel;
     // S04: a fleet vehicle (or any car picked in a showroom) rolls out of the showroom's service door
@@ -178,6 +189,12 @@ export class Garage implements IGarage, GarageHost {
 
   back(): void {
     this.sound('back');
+    if (this.factory) {
+      const cb = this.factory;
+      this.factory = null;
+      cb(null);
+      return;
+    }
     // S04: leaving a showroom puts you back at its door in your car
     if (this.showroom && this.ctx.showrooms) this.ctx.showrooms.driveOut({ build: cloneBuild(this.build) });
     else this.ctx.game.toMainMenu();
@@ -195,6 +212,13 @@ export class Garage implements IGarage, GarageHost {
     this.ctx.game.openGarage();
     this.showroom = o;
     this.ui?.setShowroom(o.name);
+  }
+
+  /** T6-N09 · the gigafactory's LINE ORDER: the garage (the current build is the template); Drive confirms, Back cancels. */
+  openFactoryOrder(cb: (o: { build: CarBuild; defId?: string; color?: string } | null) => void): void {
+    if (!this.isOpen) this.ctx.game.openGarage();
+    this.factory = cb;
+    this.ui?.setShowroom('Factory order');
   }
 
   mountPick(): string | null {
