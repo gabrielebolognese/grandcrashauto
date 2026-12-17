@@ -1123,3 +1123,5 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   which REPLACED the `receipt: ReceiptCard` field. Watch for this pattern (API keys colliding with system fields) in
   features that return `Object.assign(system, api)`. T5 fixed both concurrently (`toll`, `printReceipt`); my
   defensive rename (field `slip`) stayed. Calls 158 / 156, tris 678k / 581k (flat). `airraid` alias documented.
+- HEALTH-1155 (v1170): GREEN desktop + phone, 0 page / overlay errors (machine 89–94 % CPU). Calls 164 / 157, tris
+  701k / 576k (flat). Only fix: aliases `seatube` (T5-N07) / `oilfield` (T7-N08) documented in their fragments.

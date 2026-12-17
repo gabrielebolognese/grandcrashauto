@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1179 · 2026-12-17
+Endpoint version: 1180 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10591,7 +10591,7 @@ the glass gallery", "Flood the tube", "Float a tube segment", "Topple the vent t
 ("Drive into the nearest sea tube", "Sea tubes (new areas)" toggle).
 
 **Commands**
-- `tube [list]` · tubes near you: length, depth, segments, gallery, vent islands, distance, flood state.
+- `tube [list]` (aliases `seatube`, `tubes`) · tubes near you: length, depth, segments, gallery, vent islands, distance, flood state.
 - `tube go gallery|portal|vent` · into the tube 300 m before the gallery at 30 m/s / the approach ramp 260 m before
   the portal / the vent island's helipad. With no tube within 30 km it searches the lattice (a few seconds) and goes.
   Commands that need the tube built are queued until you arrive (`tube go gallery; tube breach` works in one line).
@@ -11863,7 +11863,7 @@ ignite, burning sea, topple, rupture, snuff, reset. Teleport ▸ "Oil field" / "
 with **Fly me there (heli)** and **Blow the well**.
 
 Commands:
-- `wildcat [nearest|<n>|night]`: become a heli 600 m off the field, 200 m up (night = 23:00 first).
+- `wildcat [nearest|<n>|night]` (aliases `oilfield`, `rig`): become a heli 600 m off the field, 200 m up (night = 23:00 first).
 - `wildcat blowout` · `wildcat ignite` · `wildcat sea [radius m]` · `wildcat snuff` · `wildcat reset`
 - `wildcat topple [ne|nw|se|sw]` (that leg + its neighbour are cut: the platform falls toward them)
 - `wildcat rupture [valve 0–5]` (1 = ~600 m from the platform)
@@ -15421,6 +15421,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1180 · 2026-12-17:** Integration health check: game boots clean on desktop and phone. The 'seatube' and 'oilfield' command shortcuts are now listed in the endpoint (try: seatube, oilfield).
 
 - **v1179 · 2026-12-17:** tube go now searches for the nearest Sea Tube in smaller background slices (no hitch while it looks). Try: tube go gallery from anywhere.
 
