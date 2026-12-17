@@ -808,6 +808,27 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  // T2 hook (T2-N12): shrapnel cam candidates: [id, pelvis xyz, velocity xyz] per simulated body (verlet: p - o).
+  flying(out: Float64Array, max: number): number {
+    const S = this.solver;
+    if (!S) return 0;
+    let n = 0;
+    for (let k = 0; k < this.bodies.length && n < max && (n + 1) * 7 <= out.length; k++) {
+      const b = this.bodies[k];
+      if (b.st !== ACTIVE || b.ice > 0 || b.fading) continue;
+      const q = b.slot * N3, o = n * 7;
+      out[o] = b.id;
+      out[o + 1] = (S.p[q] + S.p[q + 3]) * 0.5;
+      out[o + 2] = (S.p[q + 1] + S.p[q + 4]) * 0.5;
+      out[o + 3] = (S.p[q + 2] + S.p[q + 5]) * 0.5;
+      out[o + 4] = (S.p[q] + S.p[q + 3] - S.o[q] - S.o[q + 3]) * 0.5 / DT;
+      out[o + 5] = (S.p[q + 1] + S.p[q + 4] - S.o[q + 1] - S.o[q + 4]) * 0.5 / DT;
+      out[o + 6] = (S.p[q + 2] + S.p[q + 5] - S.o[q + 2] - S.o[q + 5]) * 0.5 / DT;
+      n++;
+    }
+    return n;
+  }
+
   alive(id: number): boolean {
     const b = this.byId.get(id);
     return !!b && b.st !== GONE;

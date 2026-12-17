@@ -70,6 +70,8 @@ export interface DirectorOffer {
   seconds: number;
   /** Runs it (report text; "error: …" shows as a toast). */
   run(): string;
+  /** T2-N12: stays up (and runs) while a director shot is on screen (🎥 RIDE takes the camera from the shot). */
+  overShot?: boolean;
 }
 
 /** ctx.director (optional GameContext member) and ctx.features.director. */
@@ -104,6 +106,8 @@ export interface DirectorApi {
   /** G03: offer a take for `seconds` (WATCH IT context button; O / pad DIRECTOR run it meanwhile); null = withdraw it
    * (only if `id` matches the live one when given). */
   offer?(o: DirectorOffer | null, id?: string): void;
+  /** T2-N12: the lens crack + dirt overlay now (shrapnel cam impacts). */
+  lensCrack?(): void;
 }
 
 declare module '../../game/contracts' {
@@ -433,7 +437,8 @@ export class Director implements DirectorApi {
     this.cur = null;
     this.lastEnd = this.clock;
     this.stopSlow();
-    if (reason !== 'camera' && reason !== 'replaced') {
+    // T2-N12: only let go of OUR lens (a shrapnel ride may own the rig by now)
+    if (reason !== 'camera' && reason !== 'replaced' && (!this.ctx.cameraRig.override || this.ctx.cameraRig.override === this.ovr)) {
       const cut = reason === 'state' || reason === 'menu' || reason === 'mode' || reason === 'reset' || reason === 'fire';
       this.ctx.cameraRig.setOverride?.(null, cut ? 0 : this.cfg.cancelBlend);
     }
@@ -585,6 +590,7 @@ export class Director implements DirectorApi {
     if (!ctx.input.enabled) return 'menu';
     if (ctx.game.mode === 'editor') return 'menu'; // G06: the world editor's free-fly camera is never taken over
     if (ctx.cameraRig.override?.owner.startsWith('photo')) return 'menu'; // G15: free cam / drone / sweep are yours
+    if (ctx.cameraRig.override?.owner === 'shrapnel') return 'menu'; // T2-N12: a shrapnel ride owns the lens
     return null;
   }
 

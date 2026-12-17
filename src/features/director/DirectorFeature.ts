@@ -79,7 +79,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     // G03: a take on offer (WATCH IT your abandoned plane): bottom-centre context button; O / pad DIRECTOR run it
     this.offerBtn = ctx.ui.addButton({
       id: 'director.offer', slot: 'context', label: 'WATCH IT', icon: '👁', modes: 'all', priority: 30, action: ACTION,
-      visible: () => this.offerLive() !== null && !this.core.shot,
+      visible: () => this.offerLive() !== null && (!this.core.shot || this.offered?.overShot === true),
     });
     ctx.director = this;
   }
@@ -120,7 +120,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
   /** Run the live offer (O / pad DIRECTOR / the button). True when there was one. */
   private runOffer(): boolean {
     const o = this.offerLive();
-    if (!o || this.core.shot) return false;
+    if (!o || (this.core.shot && !o.overShot)) return false;
     this.offered = null;
     let r: string;
     try {
@@ -130,6 +130,11 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     }
     if (r.startsWith('error')) this.ctx.events.emit('toast', { text: `🎬 ${r.slice(7)}`, ms: 1600 });
     return true;
+  }
+
+  /** T2-N12: the lens crack + dirt overlay (shrapnel cam impacts). */
+  lensCrack(): void {
+    this.overlay.lensHit();
   }
 
   follow(f: DirectorFollow): string {

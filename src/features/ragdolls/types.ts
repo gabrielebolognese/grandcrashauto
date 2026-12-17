@@ -204,6 +204,9 @@ export interface IRagdolls {
   /** X08 (T7 hook): resize a simulated body (uniform scale, 1 = normal); false = not simulated now (frozen / gone). */
   rescale?(id: number, scale: number): boolean;
   alive(id: number): boolean;
+  // T2 hook (T2-N12): shrapnel cam candidates. Writes [id, pelvis x y z, velocity x y z] (LOCAL, m/s) per simulated
+  // (flying / tumbling) body into out, at most max bodies. Returns how many.
+  flying?(out: Float64Array, max: number): number;
   /** Get up as soon as possible (the player pressing a key): no lying time once it has settled. */
   standUp(id: number): void;
   /** F12 replay: copy the active bodies (anchor + particles) / put them back. */

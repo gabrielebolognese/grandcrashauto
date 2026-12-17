@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 849 · 2026-12-17
+Endpoint version: 850 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8216,6 +8216,43 @@ Filmable scenes:
 - Pull it down: `teleport city; wait 1; become jet.viper; wait 1; string me to tallest steel; string strength 3`, then
   full power away from the tower.
 
+### T2-N12 · Shrapnel cam
+
+Ride the debris. Every big blast (car / plane / tanker explosions, F01 blasts, D01 destroyed things, D03 collapses,
+P03 breakups) flashes a **🎥 RIDE** prompt for 2.5 s (the director's context button: **O** / pad DIRECTOR / a tap
+runs it, even over a director shot). **`0`** rides at any time: the most spectacular piece of the latest big blast
+(within 4 s), else the fastest thing flying in view. The camera clings to a car door, a tyre, a bonnet, a jet engine,
+a wing, a crate, a person (C03 ragdolls) and rides it through its whole arc in slow motion (30 %; 60 % while the
+impact is more than 3 s away, 8 % bullet-time approach for the last 0.3 s), wind roaring with its speed, a whoosh
+when a wall flashes past, until it slams into something: a freeze-frame + lens crack on hits faster than 25 m/s, a
+low thud, 1 s of linger, then the camera glides home and a **postcard** slides in bottom-left:
+`Car door · 312 m · 94 km/h · 6.1 s airtime · hit: a parked car` (+ `Spins: 47 · hops 2 · CHAIN ×3`).
+
+Mid-flight the other pieces in view get **brackets** (≤ 6, phones 4, labelled with what they are; the one nearest the
+screen centre is red): click / J / 0 (pad RB or RT, a tap on the bracket) **hops**: a 0.28 s whip across the sky to
+that piece (max 12 per ride; a hop sometimes picks a side-on tracking angle). If the ridden piece sets something else
+off (an explosion within 18 m of it or its impact), the camera **chains** into that blast's best piece on its own
+(`CHAIN ×N` punch-in, up to 8). **Bolted on** (Shift+0, pad Y, the 🔩 chip, or `shrapnel bolted on`): the lens is
+rigidly mounted just off the piece's surface looking out along its flight, no smoothing: the world whirls round a
+spinning door; on a person it sits on the chest looking out. Mouse / right stick / a drag looks around (springs back),
+the wheel sets the ride distance. Esc / R / B / ✕ / any drive input after 0.5 s ends the ride; so do the piece
+resting, vanishing or leaving the streamed world (450 m from you), a teleport, Become, reset or a menu. The ride
+blocks gameplay input and holds the director off while it runs. God menu: World → Camera → Shrapnel cam (ride now,
+auto-ride, bolted on, slow motion level).
+
+Commands:
+- `shrapnel ride [best|fastest|biggest|person|wheel|<kind>]` — ride a piece of the last big blast (kinds: tyre, car
+  door, bonnet, bumper, boot lid, spoiler, half a car, car, person, jet engine, wing, tail fin, fuselage, crate,
+  rubble, debris…). Right after a blast it says `locking on…` and starts as soon as the pieces got their kick (0.1 s).
+- `shrapnel hop [aim|nearest|fastest]` · `shrapnel end` · `shrapnel bolted on|off` · `shrapnel auto on|off` (ride every
+  big blast near you) · `shrapnel slowmo <0.05..1>` · `shrapnel last` (the postcard as JSON: kind, distance, maxKmh,
+  airtime, spins, hit, hops, chain, bolted, seconds, ended, text). Aliases `shrapnelcam`, `ridecam`.
+- State: `gca.json().features.shrapnelcam = { riding, mode, piece: { kind, speed, eta, hits }, hops, chain, auto,
+  level, brackets, last }`.
+
+Filmable scene: `teleport city; spawn crate.tnt x8 ahead 40; spawn car x6 ahead 45; wait 2; explode; wait 0.15;
+shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for the GoPro version).
+
 ### T5-N03 · Megaports
 
 **Container terminals on every sea coast.** Every long harbour quay (one per ~20 km of open coast, never the start
@@ -11320,6 +11357,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v850 · 2026-12-17:** Blow something up and press 0 (or O / tap 🎥 RIDE when it flashes): the camera rides a flying car door, tyre or engine in slow motion to its impact, with brackets to hop between pieces (click / J), chain rides into set-off blasts, Shift+0 = bolted-on GoPro view and a postcard at the end. Command: shrapnel ride wheel.
 
 - **v849 · 2026-12-17:** Right after a teleport, place lists (towns, sites, biome spots) no longer rebuild while the new view streams in, so the arrival frames go to the terrain. New command 'streaming places' lists which place lists are slowest.
 
