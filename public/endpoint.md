@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 978 · 2026-12-17
+Endpoint version: 979 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1095,12 +1095,20 @@ acacias** stand alone or in loose groves (weaver nests under the limbs), fat **b
 **kopjes** (piles of 3–9 rounded boulders 6–20 m) scattered across the plain, and the **escarpment**: a 300 m wall
 running for 14 km across the horizon. **Safari lodges** (a thatched hall, a viewing deck on stilts, 8 thatched huts:
 the thatch burns) and **ranger stations** with a 25 m water tower (it topples). Wild herds of striders, leapers and oxen
-graze everywhere (C05). Big skies: a warm peach horizon, a huge orange sunset sun sinking behind the acacias, clear
+graze everywhere (C05), and the herd zones **gather at the waterholes**: near a zone one herd stands drinking on the
+muddy shore while a second column walks in along the zone's migration path (up to 220 animals on high). Landmarks
+(W05, on the map + labels): the **Great Baobab** (a 48 m bottle tree that fells like a house rolling over) and the
+**Termite Cathedral** (a 130 m red-earth chimney ringed by lesser spires: it shatters into a red rubble storm), plus
+rock arches and water towers. Big skies: a warm peach horizon, a huge orange sunset sun sinking behind the acacias, clear
 star-filled nights, drifting dust motes. Dry grass burns fast: a blast at sunset starts a fire line that races downwind.
 
 - **Dust devils**: on hot afternoons (12:00–17:00, clear) 3–6 spinning dust columns 100–300 m tall drift across the
-  plain at 4–8 m/s. Drive into one: anything within 25 m (your car, debris, people, animals) is lifted 2–6 m and spun,
-  then dropped when it passes. `dustdevil` makes one anywhere.
+  plain at 4–8 m/s, grass tufts, red termite dust and twigs spiralling up inside them, a roar you can hear coming
+  (panned, louder as it nears). Drive into one: anything within 25 m (your car, debris, people, animals) is lifted
+  2–6 m and spun, then dropped when it passes; your car being grabbed = a gust + thump, camera shake, a pad rumble and a
+  director cue. `dustdevil` makes one anywhere.
+- **Grass fire walls**: a blast in the dry grass starts a fire line that races downwind; near the savanna every herd
+  within reach of a burning cluster stampedes away from it.
 - **The great crossing**: every 10 game minutes near the ford, 300–500 animals walk to the river ford (a waterhole if
   no river is near) in a long column and cross it; a car parked in the ford gets swept along; bomb the bank and the
   column splits into stampedes.
@@ -1108,8 +1116,10 @@ star-filled nights, drifting dust motes. Dry grass burns fast: a blast at sunset
   missile, a car at speed) and it rolls off across the plain, flattening everything (`lionrock release`).
 
 Commands:
-- `biome go savanna [agl N] [car|jet]` · `savanna` (status: devils, lifted bodies, ford, crossing, Lion Rock) ·
-  `savanna ford | waterhole | escarpment` (teleport there) · `savanna clear`.
+- `biome go savanna [agl N] [car|jet]` · `savanna` (status: devils, lifted bodies, grabs, ford, crossing, Lion Rock,
+  waterholes) · `savanna ford | waterhole | escarpment` (teleport there) · `savanna zones` (herd zones within 6 km:
+  count, species, waterhole) · `savanna herds [agl]` (gather the nearest zone at its waterhole NOW and go there) ·
+  `savanna clear`. Landmarks: `landmark types` lists `greatBaobab` and `termiteCathedral`.
 - `crossing` (the migration starts now, toward the ford near you) · `crossing stop`. Target word: `ford` (also
   `waterhole`, `lion rock`): `fly hammerhead agl 60 speed 160 target ford`.
 - `dustdevil [ahead m]` (alias `dustdevils`; a 300 m devil 300 m ahead, drifting toward you; works anywhere) · `dustdevil clear`.
@@ -1120,6 +1130,7 @@ Filmable scenes:
 - "Bombing the plain": `time 17:30; weather clear; savanna ford; crossing; wait 3; fly hammerhead agl 60 speed 160 target ford; wait 25`
 - "Dust devil car": `time 14:00; weather clear; biome go savanna car; dustdevil 200; gas; wait 10`
 - "Lion Rock": `time 18:00; lionrock; wait 3; lionrock release; wait 15`
+- "Waterhole at dusk": `time 18:20; weather clear; savanna herds 40; wait 6` (then fly low over them: they stampede)
 
 ### B12-b · Cap-top village & spore research station
 
@@ -12767,6 +12778,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v979 · 2026-12-17:** The savanna now has herds gathering at its waterholes (God menu → World → Savanna → Herds at the waterhole, or 'savanna herds'), a 48 m Great Baobab and a 130 m Termite Cathedral to topple, dust devils you can hear coming with grass and red dust spiralling inside, and herds that flee grass fires.
 
 - **v978 · 2026-12-17:** Viaduct Works gaps now fly like R05 aimed ramps: line up, the lip lifts you, slow-mo over the gap, 'Cleared the gap!' (try: works go gap, floor it). Outrunning the unzip is a scored stunt with a best margin, and no hills or trees poke through the low access ramps any more.
 

@@ -70,6 +70,9 @@ export const LANDMARK_TYPES: readonly LandmarkType[] = [
     // B05: appended too (the desert's own landmarks; old indices / ids unchanged)
     T({ id: 'radioDish', model: 'lm.radioDish', label: 'Radio telescope', noun: 'Ear', icon: '📡', rings: [1, 2], radius: 62, slope: 0.22, pad: 48, rule: { hp: 12000, glow: 0xff3020 } }),
     T({ id: 'balancedRock', model: 'lm.balancedRock', label: 'Balanced Rock', noun: 'Rock', icon: '🪨', rings: [1, 2], radius: 105, slope: 0.6, rule: { hp: 14000 } }),
+    // B07 savanna: appended (old indices / ids unchanged)
+    T({ id: 'greatBaobab', model: 'lm.greatBaobab', label: 'Great Baobab', noun: 'Baobab', icon: '🌳', rings: [1, 2], radius: 34, slope: 0.3, rule: { hp: 9000 } }),
+    T({ id: 'termiteCathedral', model: 'lm.termiteCathedral', label: 'Termite cathedral', noun: 'Cathedral', icon: '🏰', rings: [1, 2], radius: 75, slope: 0.35, pad: 60, rule: { hp: 11000, breaks: 'shatter' } }),
   ]);
 
 export const LANDMARK_INDEX = new Map<string, number>(LANDMARK_TYPES.map((t, i) => [t.id, i]));
@@ -151,6 +154,8 @@ const BIOME_NAMES: Record<string, NameSet> = {
   bones: { pre: ['Bleak', 'Marrow', 'Ash', 'Rib', 'Dust', 'Skull', 'Wither', 'Hollow', 'Grave', 'Pale', 'Dread', 'Crypt'], post: ['jaw', 'rest', 'watch', 'gate', 'mourn', 'fall', 'spire', 'crown', 'deep', 'howl', 'rot', 'end'], join: '' },
   candy: { pre: ['Sugar', 'Fizz', 'Gum', 'Taffy', 'Sherbet', 'Toffee', 'Jelly', 'Cocoa', 'Lolly', 'Sprinkle', 'Honey', 'Mint'], post: ['drop', 'swirl', 'top', 'pop', 'twist', 'bun', 'burst', 'puff', 'fudge', 'crisp', 'dip', 'glaze'], join: '' },
   desert: { pre: ['Salt', 'Red', 'Sun', 'Dust', 'Copper', 'Scorch', 'Mesa', 'Sand', 'Rust', 'Ochre', 'Dry', 'Burnt'], post: ['glass', 'spur', 'gate', 'fang', 'rock', 'bow', 'horn', 'mark', 'reach', 'claw', 'span', 'crest'], join: '' },
+  // T2 (B07): savanna names ("Lionkop Baobab", "Dustveld Cathedral")
+  savanna: { pre: ['Lion', 'Red', 'Sun', 'Dust', 'Gold', 'Thorn', 'Ember', 'Amber', 'Long', 'Grass', 'Copper', 'Kudu'], post: ['kop', 'veld', 'pan', 'ridge', 'crest', 'gate', 'reach', 'well', 'hollow', 'spur', 'mark', 'drift'], join: '' },
   arctic: { pre: ['Frost', 'Rime', 'Snow', 'Ice', 'White', 'Glacier', 'Polar', 'Hail', 'Winter', 'Silver', 'Pale', 'Cold'], post: ['watch', 'spire', 'horn', 'reach', 'crown', 'gate', 'peak', 'call', 'fall', 'mark', 'hold', 'light'], join: '' },
 };
 

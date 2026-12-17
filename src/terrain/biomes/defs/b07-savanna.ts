@@ -406,8 +406,10 @@ export interface HerdZone {
   radius: number;
   species: string[];
   count: number;
-  /** ABSOLUTE waterhole point (the zone gathers there). */
+  /** ABSOLUTE waterhole point (the zone gathers there; the live module snaps it to a real W01 lake when one is near). */
   waterhole: { x: number; z: number };
+  /** ABSOLUTE migration polyline (x, z pairs): from the zone centre along a gentle curve to the waterhole. */
+  path: number[];
 }
 
 /**
@@ -428,7 +430,10 @@ export function herdZonesInRect(minX: number, minZ: number, maxX: number, maxZ: 
       const d = 300 + 600 * hash2(seed, i, j, 7155);
       const kind = hash2(seed, i, j, 7156);
       const species = kind < 0.4 ? ['strider', 'leaper'] : kind < 0.75 ? ['leaper', 'strider', 'ox'] : ['ox', 'strider'];
-      out.push({ x, z, radius: 250 + 250 * hash2(seed, i, j, 7157), species, count: Math.round(40 + 360 * Math.pow(hash2(seed, i, j, 7158), 1.6)), waterhole: { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d } });
+      const wx = x + Math.cos(a) * d, wz = z + Math.sin(a) * d;
+      const bend = (hash2(seed, i, j, 7159) - 0.5) * d * 0.5;
+      const path = [x, z, (x + wx) / 2 - Math.sin(a) * bend, (z + wz) / 2 + Math.cos(a) * bend, wx, wz];
+      out.push({ x, z, radius: 250 + 250 * hash2(seed, i, j, 7157), species, count: Math.round(40 + 360 * Math.pow(hash2(seed, i, j, 7158), 1.6)), waterhole: { x: wx, z: wz }, path });
     }
   }
   return out;
@@ -509,9 +514,11 @@ export default defineBiome({
     // ranger station: office, the 25 m water tower, a fuel tank
     { id: 'ranger', chance: 0.004, footprint: 16, flatTol: 2.5, accept: rangerAccept, parts: [{ model: 'ranger', at: [0, 0] }, { model: 'waterTower', at: [9, -4] }, { model: 'fuelTank', at: [-8, 3], yaw: 0.3 }] },
   ],
-  // W05: Lion Rock (the balanced boulder on a kopje), the water tower, the rock arch, a radio mast
+  // W05 (+ BIOME_LANDMARKS: rock arch, water tower, radio mast): the Great Baobab (48 m bottle tree, fells) and the
+  // termite cathedral (130 m red chimney, shatters). Lion Rock is terrain (lionRockAt) + the live module's boulder.
   landmarks: [
-    { type: 'balancedRock', weight: 3 },
+    { type: 'greatBaobab', weight: 4 },
+    { type: 'termiteCathedral', weight: 4 },
     { type: 'waterTower', weight: 1 },
   ],
   structures: [

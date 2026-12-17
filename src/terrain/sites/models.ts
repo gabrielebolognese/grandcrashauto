@@ -483,6 +483,79 @@ function balancedRock(): GiantModel {
   return { height: 600, radius: 90, parts, material: 'stone', surface: 'rock', lieDrop: 30, column: { y: [-20, 60, 110, 270, 470, 600], half: [[80, 80], [76, 76], [66, 66], [44, 44], [60, 60]] } };
 }
 
+/** B07 · The Great Baobab: a 48 m bottle tree. A swollen 26 m-wide trunk, stubby limbs like roots held up to the sky,
+ *  a sparse flat crown and pale pods hanging under it. Fells (D03): a whole trunk the size of a house rolls on the plain. */
+function greatBaobab(): GiantModel {
+  const parts: GiantPart[] = [];
+  const BARK = 0xa08a74;
+  const BARK2 = 0x8c7662;
+  const LEAF = 0x6f8f3e;
+  const LEAF2 = 0x86a048;
+  // root flare + the bottle (lathe: r, y pairs), ridged by a few vertical folds
+  parts.push(blob([0, 0, 0], [17, 5, 16], BARK2, { jitter: 0.2 }));
+  parts.push(lathe([0, -2, 0], [0, 34, 6, 34, 7.5, 30, 10, 25, 12, 19, 13, 12, 13, 5, 12, 0, 0, 0], BARK, { seg: 12 }));
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 + 0.4;
+    parts.push(tube([Math.sin(a) * 11.5, 1, Math.cos(a) * 11.5], [Math.sin(a) * 6.5, 30, Math.cos(a) * 6.5], 2.4, 1.2, BARK2, { seg: 4, minor: true, col: false }));
+  }
+  // the limbs: eight stubby branches fanning up and out, each forking once, crown pads at the tips
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + (k % 2) * 0.2;
+    const L = 14 + (k % 3) * 4;
+    const bx = Math.sin(a) * L, bz = Math.cos(a) * L;
+    const by = 39 + (k % 2) * 3;
+    parts.push(tube([Math.sin(a) * 3, 32, Math.cos(a) * 3], [bx, by, bz], 2.6, 1.3, BARK, { seg: 5 }));
+    const a2 = a + 0.45;
+    const tx = bx + Math.sin(a2) * 6, tz = bz + Math.cos(a2) * 6;
+    parts.push(tube([bx, by, bz], [tx, by + 3.5, tz], 1.2, 0.6, BARK, { seg: 4, minor: true, col: false }));
+    parts.push(blob([bx, by + 2.5, bz], [8, 3.2, 8], k % 2 ? LEAF : LEAF2, { jitter: 0.4, col: false }));
+    parts.push(blob([tx, by + 4.5, tz], [5.5, 2.4, 5.5], k % 3 ? LEAF2 : LEAF, { jitter: 0.4, col: false, minor: true }));
+    // pale velvet pods hanging under the limb
+    parts.push(blob([bx * 0.75, by - 3.5, bz * 0.75], [0.9, 1.6, 0.9], 0xd8ccb0, { col: false, minor: true, seg: 0 }));
+  }
+  parts.push(blob([0, 38, 0], [10, 3.5, 10], LEAF, { jitter: 0.4, col: false }));
+  return { height: 48, radius: 13, parts, material: 'wood', surface: 'wood', lieDrop: 10, column: { y: [-2, 5, 8, 24, 48], half: [[12, 12], [12, 12], [10, 10], [8, 8]] } };
+}
+
+/** B07 · Termite Cathedral: a 130 m red-earth chimney (fluted, leaning, vented) rising out of a mound 140 m across,
+ *  ringed by lesser spires and buttress ridges. Shatters into a red dust storm of rubble. */
+function termiteCathedral(): GiantModel {
+  const parts: GiantPart[] = [];
+  const R1 = 0xb0703f;
+  const R2 = 0x9a5a32;
+  const R3 = 0xc4824a;
+  const VENT = 0x4a2a1a;
+  parts.push(blob([0, 0, 0], [70, 24, 62], R2, { jitter: 0.3 }));
+  parts.push(blob([18, 14, -10], [42, 22, 38], R1, { jitter: 0.3 }));
+  // the main chimney, bending as it climbs
+  parts.push(tube([0, -4, 0], [4, 48, 2], 28, 20, R1, { seg: 9, jitter: 0.28 }));
+  parts.push(tube([4, 46, 2], [9, 92, 6], 20, 11, R3, { seg: 8, jitter: 0.28 }));
+  parts.push(tube([9, 90, 6], [13, 130, 9], 11, 1.5, R1, { seg: 7, jitter: 0.22 }));
+  // lesser spires (a ring of chimneys), each in two pieces
+  const SP: [number, number, number, number][] = [
+    [-38, 14, 82, 13],
+    [30, -30, 66, 11],
+    [-12, -42, 54, 10],
+    [36, 30, 46, 9],
+    [-30, 36, 40, 8],
+  ];
+  for (const [x, z, h, r] of SP) {
+    parts.push(tube([x, -2, z], [x * 1.04, h * 0.55, z * 1.04], r, r * 0.7, R2, { seg: 7, jitter: 0.3 }));
+    parts.push(tube([x * 1.04, h * 0.53, z * 1.04], [x * 1.1, h, z * 1.1], r * 0.7, 1, R3, { seg: 6, jitter: 0.25 }));
+  }
+  // buttress ridges running up the main chimney
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + 0.7;
+    parts.push(tube([Math.sin(a) * 40, 0, Math.cos(a) * 36], [Math.sin(a) * 14 + 5, 70, Math.cos(a) * 12 + 4], 7, 3, R2, { seg: 5, jitter: 0.3, minor: true }));
+  }
+  // vents: dark mouths up the chimney
+  for (const [y, a] of [[30, 0.3], [58, 2.4], [84, 4.4], [104, 1.2]] as [number, number][]) {
+    const r = y < 50 ? 22 : y < 90 ? 15 : 9;
+    parts.push(blob([Math.sin(a) * r + y * 0.08, y, Math.cos(a) * r + y * 0.05], [3.2, 4.5, 3.2], VENT, { col: false, minor: true, seg: 0 }));
+  }
+  return { height: 130, radius: 30, parts, material: 'stone', surface: 'rock', lieDrop: 12 };
+}
+
 export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.violetArch': violetArch(),
   'lm.violetGarden': violetGarden(),
@@ -515,6 +588,9 @@ export const LANDMARK_MODELS: Record<string, GiantModel> = {
   'lm.buoyTower': buoyTower(),
   'lm.radioDish': radioDish(),
   'lm.balancedRock': balancedRock(),
+  // B07 savanna
+  'lm.greatBaobab': greatBaobab(),
+  'lm.termiteCathedral': termiteCathedral(),
 };
 
 for (const k in LANDMARK_MODELS) registerGiantModel(k, LANDMARK_MODELS[k]);

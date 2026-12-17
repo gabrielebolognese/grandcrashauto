@@ -44,24 +44,45 @@ export interface Devil {
 
 const VERT = /* glsl */ `
 attribute vec2 aSeed;
+attribute vec4 aDeb;
 uniform float uTime;
 varying vec2 vUv;
 varying float vFade;
 varying vec3 vN;
 varying vec3 vV;
+varying vec2 vDeb;
 void main() {
   vUv = uv;
-  vec3 p = position;
   float ph = aSeed.x * 6.2832;
-  // twist about the axis (faster at the foot), the column bends in a slow S
-  float tw = p.y * 3.2 - uTime * (2.6 + aSeed.x) + ph;
-  float c = cos(tw), s = sin(tw);
-  p.xz = mat2(c, -s, s, c) * p.xz;
+  vec3 p = position;
+  vec3 nrm = normal;
+  vDeb = vec2(0.0);
+  if (aDeb.x > 0.5) {
+    // debris: grass tufts / red termite dust / twigs riding the vortex (unit space: radius 1 at the top, height 1)
+    float hy = fract(aDeb.z + uTime * (0.035 + 0.03 * aDeb.y) + aSeed.x);
+    hy = hy * hy * 0.55;
+    float r = aDeb.y * mix(0.14, 1.0, hy) * 1.15 + 0.02;
+    float a = aDeb.w * 6.2832 + uTime * (2.4 + 3.0 * (1.0 - hy)) + ph;
+    vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    float ta = uTime * (3.0 + aDeb.w * 4.0);
+    float tc = cos(ta), ts = sin(ta);
+    vec3 lp = vec3(p.x, p.y * tc - p.z * ts, p.y * ts + p.z * tc);
+    nrm = vec3(nrm.x, nrm.y * tc - nrm.z * ts, nrm.y * ts + nrm.z * tc);
+    p = vec3(cos(a) * r, hy, sin(a) * r) + lp / sc;
+    vDeb = vec2(1.0, aDeb.w);
+    vUv = vec2(0.0, hy);
+  } else {
+    // twist about the axis (faster at the foot)
+    float tw = p.y * 3.2 - uTime * (2.6 + aSeed.x) + ph;
+    float c = cos(tw), s = sin(tw);
+    p.xz = mat2(c, -s, s, c) * p.xz;
+  }
+  // the column bends in a slow S
   p.x += sin(p.y * 2.1 + uTime * 0.7 + ph) * 0.9 * p.y;
   p.z += cos(p.y * 1.7 + uTime * 0.5 + ph) * 0.7 * p.y;
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
   vFade = aSeed.y;
-  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * nrm);
   vV = normalize(cameraPosition - wp.xyz);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
@@ -75,8 +96,18 @@ varying vec2 vUv;
 varying float vFade;
 varying vec3 vN;
 varying vec3 vV;
+varying vec2 vDeb;
 void main() {
   float y = vUv.y;
+  float lit = 0.55 + 0.45 * max(0.0, dot(normalize(vN), uSunDir));
+  if (vDeb.x > 0.5) {
+    // golden grass, red termite dust, dark twigs
+    vec3 dc = vDeb.y < 0.45 ? vec3(0.85, 0.70, 0.36) : vDeb.y < 0.8 ? vec3(0.69, 0.40, 0.22) : vec3(0.30, 0.24, 0.17);
+    float da = vFade * (1.0 - smoothstep(0.3, 0.55, y));
+    if (da < 0.02) discard;
+    gl_FragColor = vec4(dc * lit * (1.0 - 0.75 * uNight), clamp(da * 1.2, 0.0, 0.95));
+    return;
+  }
   float a1 = 0.5 + 0.5 * sin(vUv.x * 6.2832 * 3.0 + y * 22.0 - uTime * 6.0);
   float a2 = 0.5 + 0.5 * sin(vUv.x * 6.2832 * 5.0 - y * 9.0 + uTime * 2.3 + 1.7);
   float streak = a1 * a1 * 0.7 + a2 * 0.5;
@@ -85,10 +116,12 @@ void main() {
   float rim = pow(abs(dot(normalize(vN), normalize(vV))), 0.7);
   float a = streak * foot * top * rim * vFade * (0.85 - 0.45 * y);
   if (a < 0.01) discard;
-  float lit = 0.55 + 0.45 * max(0.0, dot(normalize(vN), uSunDir));
   vec3 col = uColor * lit * (1.0 - 0.75 * uNight);
   gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
 }`;
+
+/** Debris shards per devil (tetrahedra riding the vortex in the vertex shader). */
+const DEBRIS = 56;
 
 function devilGeometry(): THREE.BufferGeometry {
   // unit height 1, radius 0.12 at the foot flaring to 1 at the top (scaled by R / H per instance)
@@ -97,10 +130,33 @@ function devilGeometry(): THREE.BufferGeometry {
   // a flared ground skirt (the dust kicked out at the foot)
   const skirt = new THREE.CylinderGeometry(0.16, 0.9, 0.05, 18, 2, true);
   skirt.translate(0, 0.025, 0);
-  const g = mergeGeometries([tube, skirt]);
+  // debris: METRE-sized shards (the shader divides by the instance scale), each with its own orbit
+  const shards: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < DEBRIS; k++) {
+    const kind = (k * 37) % 100 / 100;
+    const size = kind < 0.45 ? 0.9 : kind < 0.8 ? 0.6 : 1.3;
+    const g = new THREE.TetrahedronGeometry(size, 0);
+    if (kind >= 0.8) g.scale(0.25, 1, 0.25); // twigs
+    else if (kind < 0.45) g.scale(1, 0.35, 1); // flat grass tufts
+    shards.push(g);
+  }
+  const parts = [tube, skirt, ...shards].map((g) => (g.index ? g.toNonIndexed() : g));
+  const deb: number[] = [];
+  parts.forEach((g, i) => {
+    const n = g.getAttribute('position').count;
+    const k = i - 2;
+    for (let v = 0; v < n; v++) {
+      if (k < 0) deb.push(0, 0, 0, 0);
+      else deb.push(1, 0.35 + 0.65 * (((k * 53) % 97) / 97), ((k * 29) % 89) / 89, ((k * 37) % 100) / 100);
+    }
+  });
+  const g = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
   tube.dispose();
   skirt.dispose();
-  return g ?? new THREE.CylinderGeometry(1, 0.12, 1, 12, 8, true);
+  if (!g) return new THREE.CylinderGeometry(1, 0.12, 1, 12, 8, true);
+  g.setAttribute('aDeb', new THREE.Float32BufferAttribute(deb, 4));
+  return g;
 }
 
 export class DustDevils {
@@ -113,6 +169,10 @@ export class DustDevils {
   lifted = 0;
   liftedMax = 0;
   spawned = 0;
+  /** The player's car is in a vortex this fixed step (the feature plays the gust / shake on the rising edge). */
+  playerIn = false;
+  /** Cars grabbed so far (stats). */
+  grabs = 0;
   private fieldX = 0;
   private fieldZ = 0;
   private fieldY = 0;
@@ -225,8 +285,10 @@ export class DustDevils {
 
   /** Lift + swirl field (fixed step). */
   fixedUpdate(dt: number): void {
+    this.playerIn = false;
     if (!this.list.length || !CFG.devil.force) return;
     const ctx = this.ctx;
+    const ph = ctx.vehicle.chassis?.handle ?? NaN;
     const world = ctx.physics.world;
     const o = ctx.origin.offset;
     const R = CFG.devil.liftR;
@@ -274,6 +336,7 @@ export class DustDevils {
         const k = CFG.devil.grip * dt * m * fall;
         _imp.set((tx - v.x) * k, ty > 0 ? Math.max(0, (ty - v.y) * k * 1.4) + 9.81 * dt * m * fall * 0.85 : 0, (tz - v.z) * k);
         b.applyImpulse(_imp, true);
+        if (h === ph && fall > 0.25) this.playerIn = true;
         const av = b.angvel(_v);
         if (av.x * av.x + av.y * av.y + av.z * av.z < 6) {
           _tq.set(-dz * inv * m * 0.6 * dt * fall, m * 1.8 * dt * fall, dx * inv * m * 0.6 * dt * fall);

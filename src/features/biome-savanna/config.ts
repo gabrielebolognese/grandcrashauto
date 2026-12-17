@@ -24,6 +24,20 @@ export const CFG = defineFeatureConfig('savanna', {
     grip: 2.6,
     maxMass: 6000,
     maxLifted: 12,
+    /** The synthesized roar (B07 sound.ts) + the gust / camera shake when a devil grabs your car. */
+    sound: true,
+    shake: 0.45,
+  },
+  /** Herds stampede away from a burning grass fire (D05 'wildfire.cluster') near the savanna. */
+  fireFlee: true,
+  waterhole: {
+    /** Herds gather at the waterholes of the herd zones (def herdZonesInRect) within `within` m of you (C05 herds). */
+    on: true,
+    within: 2600,
+    /** Dropped beyond this distance (m); live gatherings at once; animals per gathering by quality (low / medium / high). */
+    drop: 4200,
+    max: 2,
+    animals: [50, 130, 220] as [number, number, number],
   },
   crossing: {
     /** Auto crossing every N game minutes while you are within `near` m of the ford. */

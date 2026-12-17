@@ -19,7 +19,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { lakesInRect, newInfo, sampleTerrain } from '../../terrain/gen/height';
-import { ESC, SAVANNA, escarpmentAt, lionRockCell } from '../../terrain/biomes/defs/b07-savanna'; // after height.ts (registry → defs first)
+import { ESC, SAVANNA, escarpmentAt, herdZonesInRect, lionRockCell, type HerdZone } from '../../terrain/biomes/defs/b07-savanna'; // after height.ts (registry → defs first)
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
 import { noiseFor } from '../../terrain/gen/noise';
@@ -28,6 +28,7 @@ import '../../world/env/api';
 import type { HerdSpecies } from '../animals/types';
 import { CFG } from './config';
 import { DustDevils } from './dustdevil';
+import { DevilSound } from './sound';
 
 const NAME = 'savanna';
 const MIX = newBiomeMix();
@@ -35,6 +36,8 @@ const INFO = newInfo();
 const _p = new THREE.Vector3();
 const _imp = new THREE.Vector3();
 const _t = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const ZONES: HerdZone[] = [];
 let savIdx = -2;
 
 /** The savanna dominates at an ABSOLUTE point. */
@@ -65,10 +68,29 @@ interface Crossing {
   total: number;
 }
 
+/** A waterhole gathering: C05 herds of one herd zone at its (real) waterhole. ABSOLUTE. */
+interface Gathering {
+  key: string;
+  ids: number[];
+  x: number;
+  z: number;
+  animals: number;
+  lake: boolean;
+}
+
 class Savanna implements FeatureSystem {
   readonly name = NAME;
   readonly devils: DustDevils;
+  readonly sound: DevilSound;
   near = false;
+  /** Waterhole gatherings (≤ CFG.waterhole.max) and the keys of zones already visited (not respawned while near). */
+  readonly gatherings: Gathering[] = [];
+  private waterT = 1.5;
+  private wasIn = false;
+  private inCool = 0;
+  private grabbedToast = false;
+  /** Zones whose gathering was wiped out (bombed, launched): not refilled until you are `drop` m away. ABSOLUTE. */
+  private readonly spent: { key: string; x: number; z: number }[] = [];
   private nearT = 0;
   private autoT = 3;
   /** Anchor = the nearest savanna site (ABSOLUTE) the places / ford search refer to. */
@@ -89,6 +111,7 @@ class Savanna implements FeatureSystem {
 
   constructor(private ctx: GameContext) {
     this.devils = new DustDevils(ctx);
+    this.sound = new DevilSound(ctx);
   }
 
   init(): void {
@@ -101,6 +124,12 @@ class Savanna implements FeatureSystem {
         const p = e.input.position;
         const d = len2(p.x + o.x - b.px, p.z + o.z - b.pz);
         if (d < b.R + (e.input.radius ?? 0) + 6 && Math.abs(p.y - b.py) < b.R + 20) this.releaseLion('hit');
+      }),
+      // grass fire walls: the herds flee ahead of a burning cluster (D05 reports the nearest 3 at 1 Hz)
+      this.ctx.events.on('wildfire.cluster', (e) => {
+        if (!this.near || !CFG.fireFlee || e.distance > 3000) return;
+        const r = 160 + Math.sqrt(Math.max(1, e.cells)) * 16 * 1.5;
+        this.ctx.features.animals?.stampedeAt?.(e.position, Math.min(700, r));
       }),
     );
   }
@@ -142,8 +171,126 @@ class Savanna implements FeatureSystem {
       this.autoCrossing();
       this.lionTick();
     }
+    this.waterholeTick(dt);
     this.devils.update(dt);
     this.crossingTick(dt);
+    this.grabTick(dt);
+  }
+
+  /** A devil grabbed your car (rising edge): gust + thump, camera shake, rumble, a director cue, a first-time toast. */
+  private grabTick(dt: number): void {
+    const ctx = this.ctx;
+    const inNow = this.devils.playerIn;
+    if (this.inCool > 0) this.inCool -= dt;
+    if (inNow && !this.wasIn && this.inCool <= 0) {
+      this.inCool = 2.5;
+      this.devils.grabs++;
+      this.sound.gust(1);
+      if (CFG.devil.shake > 0) ctx.cameraRig.shake(CFG.devil.shake, 1.6);
+      ctx.events.emit('vibrate', { pattern: [40, 30, 90, 40, 60] });
+      const ch = ctx.vehicle.chassis;
+      if (ch) {
+        const t = ch.translation(_t);
+        ctx.events.emit('bigMoment', { position: new THREE.Vector3(t.x, t.y, t.z), score: 1.3, kind: 'savanna.devil', radius: 30 });
+      }
+      if (!this.grabbedToast) {
+        this.grabbedToast = true;
+        ctx.events.emit('toast', { text: '🌪️ Caught in a dust devil!', ms: 2200 });
+      }
+    }
+    this.wasIn = inNow;
+  }
+
+  // ─────────────────────────────── waterhole gatherings ───────────────────────────────
+
+  /** Every 3 s: drop far gatherings; near a herd zone (def herdZonesInRect) gather its animals at the waterhole. */
+  private waterholeTick(dt: number): void {
+    this.waterT -= dt;
+    if (this.waterT > 0) return;
+    this.waterT = 3;
+    const ctx = this.ctx;
+    const A = ctx.features.animals;
+    const W = CFG.waterhole;
+    const p = this.here();
+    for (let i = this.gatherings.length - 1; i >= 0; i--) {
+      const g = this.gatherings[i];
+      let alive = 0;
+      for (const id of g.ids) alive += A?.herdCount?.(id) ?? 0;
+      if (!alive || len2(g.x - p.x, g.z - p.z) > W.drop || !W.on) {
+        if (!alive) this.spent.push({ key: g.key, x: g.x, z: g.z });
+        for (const id of g.ids) A?.removeHerd?.(id);
+        this.gatherings.splice(i, 1);
+      }
+    }
+    for (let i = this.spent.length - 1; i >= 0; i--) if (len2(this.spent[i].x - p.x, this.spent[i].z - p.z) > W.drop) this.spent.splice(i, 1);
+    if (!W.on || !this.near || !A?.addHerd || this.gatherings.length >= W.max || ctx.game.state !== 'driving') return;
+    herdZonesInRect(p.x - W.within, p.z - W.within, p.x + W.within, p.z + W.within, CONFIG.game.seed, ZONES);
+    let best: HerdZone | null = null;
+    let bd = Infinity;
+    for (const z of ZONES) {
+      const key = `${Math.round(z.x)},${Math.round(z.z)}`;
+      if (this.gatherings.some((g) => g.key === key) || this.spent.some((g) => g.key === key)) continue;
+      const d = len2(z.waterhole.x - p.x, z.waterhole.z - p.z);
+      if (d < bd && d < W.within && savannaAt(z.waterhole.x, z.waterhole.z)) {
+        bd = d;
+        best = z;
+      }
+    }
+    if (best) this.gather(best);
+  }
+
+  /** Gather a zone's herds at its waterhole: one herd already drinking on the shore, the rest arriving along the path. */
+  gather(z: HerdZone): Gathering | null {
+    const ctx = this.ctx;
+    const A = ctx.features.animals;
+    if (!A?.addHerd) return null;
+    const o = ctx.origin.offset;
+    const seed = CONFIG.game.seed;
+    // snap to a real waterhole (W01 lake) within 1.5 km of the zone's point: the shore facing the zone
+    let wx = z.waterhole.x, wz = z.waterhole.z, lake = false;
+    const lakes = lakesInRect(wx - 1500, wz - 1500, wx + 1500, wz + 1500, seed);
+    let ld = Infinity;
+    for (const L of lakes) {
+      const d = len2(L.x - z.waterhole.x, L.z - z.waterhole.z);
+      if (d >= ld) continue;
+      const tx = z.x - L.x, tz = z.z - L.z, tl = len2(tx, tz) || 1;
+      ld = d;
+      wx = L.x + (tx / tl) * (L.R + 25);
+      wz = L.z + (tz / tl) * (L.R + 25);
+      lake = true;
+    }
+    const q = ctx.quality.level === 'low' ? 0 : ctx.quality.level === 'medium' ? 1 : 2;
+    const total = Math.min(z.count, CFG.waterhole.animals[q]);
+    const ids: number[] = [];
+    let animals = 0;
+    const sp = z.species;
+    const drinkN = Math.max(8, Math.round(total * 0.45));
+    const add = (species: string, count: number, ax: number, az: number, path: number[] | null, k: number) => {
+      const cy = ctx.terrain ? ctx.terrain.heightAt(ax - o.x, az - o.z) : 0;
+      const id = A.addHerd!({ species: species as HerdSpecies, count, center: _c.set(ax - o.x, cy, az - o.z), radius: 18 + Math.sqrt(count) * 4, owner: 'savanna.waterhole', seed: ((z.x * 7 + z.z * 13 + k) >>> 0) ^ 0x5a7, path: path ?? undefined });
+      if (id) {
+        ids.push(id);
+        animals += A.herdCount?.(id) ?? count;
+      }
+    };
+    add(sp[0], drinkN, wx, wz, null, 0);
+    // the arriving column: from the zone along its migration path to the (snapped) waterhole
+    const rest = total - drinkN;
+    if (rest >= 6 && sp.length > 1) {
+      const path = z.path.slice(0, z.path.length - 2);
+      path.push(wx, wz);
+      add(sp[1], rest, z.path[0], z.path[1], path, 1);
+    }
+    if (!ids.length) return null;
+    const g: Gathering = { key: `${Math.round(z.x)},${Math.round(z.z)}`, ids, x: wx, z: wz, animals, lake };
+    this.gatherings.push(g);
+    return g;
+  }
+
+  endGatherings(): void {
+    const A = this.ctx.features.animals;
+    for (const g of this.gatherings) for (const id of g.ids) A?.removeHerd?.(id);
+    this.gatherings.length = 0;
   }
 
   fixedUpdate(dt: number): void {
@@ -151,7 +298,8 @@ class Savanna implements FeatureSystem {
     this.sweep(dt);
   }
 
-  uiUpdate(): void {
+  uiUpdate(realDt: number): void {
+    this.soundTick(realDt);
     if (!this.search) return;
     const t0 = performance.now();
     try {
@@ -167,6 +315,35 @@ class Savanna implements FeatureSystem {
       this.search = null;
       reportError('[savanna] ford search failed', err);
     }
+  }
+
+  /** The roar of the nearest devil: louder within ~650 m, panned by the camera's right vector. */
+  private soundTick(realDt: number): void {
+    const ctx = this.ctx;
+    const list = this.devils.list;
+    if (!list.length || ctx.game.state !== 'driving') {
+      this.sound.set(0, 0, 0.8, realDt);
+      return;
+    }
+    const cam = ctx.engine.camera;
+    const o = ctx.origin.offset;
+    let best = Infinity, bx = 0, bz = 0, bk = 0;
+    for (const d of list) {
+      const dx = d.ax - o.x - cam.position.x, dz = d.az - o.z - cam.position.z;
+      const dist = Math.max(0, len2(dx, dz) - d.R * 0.4);
+      if (dist < best) {
+        best = dist;
+        bx = dx;
+        bz = dz;
+        bk = d.k;
+      }
+    }
+    const f = Math.max(0, 1 - best / 650);
+    const level = f * f * bk;
+    const e = cam.matrixWorld.elements;
+    const l = len2(bx, bz) || 1;
+    const pan = best < 20 ? 0 : (bx * e[0] + bz * e[2]) / l;
+    this.sound.set(level, pan, 0.6 + 0.6 * level, realDt);
   }
 
   // ─────────────────────────────── anchor / ford ───────────────────────────────
@@ -550,6 +727,8 @@ class Savanna implements FeatureSystem {
       nextCrossingMin: Math.max(0, Math.round(CFG.crossing.everyMin - this.gameMin)),
       lion: lion ? lion.mode : null,
       lionReleased: this.lionReleased,
+      grabs: this.devils.grabs,
+      waterholes: this.gatherings.map((g) => ({ x: Math.round(g.x), z: Math.round(g.z), animals: g.animals, lake: g.lake, dist: Math.round(len2(g.x - p.x, g.z - p.z)) })),
     };
   }
 
@@ -557,7 +736,9 @@ class Savanna implements FeatureSystem {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.endCrossing();
+    this.endGatherings();
     this.devils.dispose();
+    this.sound.dispose();
   }
 }
 
@@ -602,10 +783,23 @@ function savannaCmd(args: string[], _raw: string, ctx: GameContext): string {
     S.devils.clear();
     return 'dust devils cleared';
   }
-  return 'error: savanna [status] | go [agl N] [jet|car] | ford [agl] | waterhole | escarpment | clear';
+  if (sub === 'zones' || sub === 'herds') {
+    // herd zones (def herdZonesInRect) within 6 km of the savanna site near you; `herds` gathers the nearest one now
+    const a = S.anchorNow();
+    if (!a) return 'error: no savanna near you';
+    herdZonesInRect(a.x - 6000, a.z - 6000, a.x + 6000, a.z + 6000, CONFIG.game.seed, ZONES);
+    const list = ZONES.filter((z) => savannaAt(z.waterhole.x, z.waterhole.z) && len2(z.waterhole.x - a.x, z.waterhole.z - a.z) < 6000).sort((u, v) => len2(u.waterhole.x - a.x, u.waterhole.z - a.z) - len2(v.waterhole.x - a.x, v.waterhole.z - a.z));
+    if (sub === 'zones') return list.length ? `${list.length} herd zones within 6 km: ${list.slice(0, 6).map((z) => `${z.count} ${z.species.join('/')} → waterhole ${Math.round(z.waterhole.x)} ${Math.round(z.waterhole.z)}`).join(' · ')}` : 'no herd zone within 6 km';
+    if (!list.length) return 'error: no herd zone within 6 km';
+    if (S.gatherings.length >= CFG.waterhole.max) S.endGatherings();
+    const g = S.gather(list[0]);
+    if (!g) return 'error: no animals (C05 off or its budget is full)';
+    return go(ctx, g.x - 160, g.z - 160, Number(args[1]) || 2, headingOf(160, 160), `${g.animals} animals gathering at the ${g.lake ? 'waterhole' : 'drinking spot'}`);
+  }
+  return 'error: savanna [status] | go [agl N] [jet|car] | ford [agl] | waterhole | escarpment | zones | herds [agl] | clear';
 }
 
-registerAgentCommand('savanna', savannaCmd, 'savanna [status] · {near, devils, lifted, ford, crossing, lion} · savanna go [agl N] [jet|car] · savanna ford | waterhole | escarpment (teleports there) · savanna clear (dust devils)', { feature: NAME });
+registerAgentCommand('savanna', savannaCmd, 'savanna [status] · {near, devils, lifted, grabs, ford, crossing, lion, waterholes} · savanna go [agl N] [jet|car] · savanna ford | waterhole | escarpment (teleports there) · savanna zones (herd zones within 6 km) · savanna herds [agl] (gather the nearest zone at its waterhole now + go there) · savanna clear (dust devils)', { feature: NAME });
 
 registerAgentCommand(
   'crossing',
@@ -719,6 +913,7 @@ registerGodItem({ id: 'savanna.crossing', tab: 'world', section: 'Savanna', labe
 registerGodItem({ id: 'savanna.devil', tab: 'world', section: 'Savanna', label: 'Dust devil ahead', icon: '🌪️', feature: NAME, kind: 'button', onPress: run('dustdevil'), command: 'dustdevil' });
 registerGodItem({ id: 'savanna.lion', tab: 'world', section: 'Savanna', label: 'Lion Rock (balanced boulder)', icon: '🦁', feature: NAME, kind: 'button', onPress: run('lionrock'), command: 'lionrock' });
 registerGodItem({ id: 'savanna.ford', tab: 'world', section: 'Savanna', label: 'Go to the ford', icon: '🌊', feature: NAME, kind: 'button', onPress: run('savanna ford'), command: 'savanna ford' });
+registerGodItem({ id: 'savanna.herds', tab: 'world', section: 'Savanna', label: 'Herds at the waterhole', icon: '🦬', feature: NAME, kind: 'button', onPress: run('savanna herds 40'), command: 'savanna herds 40' });
 
 registerCodex({
   id: 'B07',
