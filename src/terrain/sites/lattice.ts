@@ -387,6 +387,23 @@ export function landmarkAtCell(i: number, j: number, seed = CONFIG.game.seed): L
   return site;
 }
 
+/**
+ * ASK-T1-mxrac92h: cheap pre-check for searches of a few types (no settle, no terrain): false = the cell's landmark is
+ * surely none of `typeIds` (its biome / ring candidates exclude them; memoized cells answer exactly). Proxy and
+ * fallback sites are never searched-for biome types, so a false here never hides one.
+ */
+export function landmarkCellMayBe(i: number, j: number, typeIds: readonly string[], seed = CONFIG.game.seed): boolean {
+  checkSeed(seed);
+  const hit = MEMO.get(cellKey(i, j));
+  if (hit !== undefined) return !!hit && typeIds.includes(hit.type.id);
+  if (!CONFIG.terrain.sites.on || landmarkCellSkipped(i, j)) return false;
+  jitterOf(i, j, seed, JP);
+  const m = sampleBiome(JP.x, JP.z, seed, NMIX);
+  const c = candidates(m.a, m.ring);
+  for (const ti of c.t) if (typeIds.includes(LANDMARK_TYPES[ti].id)) return true;
+  return false;
+}
+
 function computeCell(i: number, j: number, seed: number): LandmarkSite | null {
   if (!CONFIG.terrain.sites.on || landmarkCellSkipped(i, j)) return null;
   // W05-b: a biome structure site (violet arch / pillar garden, jungle rope bridge) is the cell's landmark

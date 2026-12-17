@@ -21,7 +21,9 @@ import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { newBiomeMix, sampleBiome } from '../../terrain/gen/field';
 import type { GiantInfo } from '../../terrain/giants/Giants';
 import { FAIRY_BELLS } from '../../terrain/sites/b12Models';
-import { landmarkAtCell } from '../../terrain/sites/lattice';
+import { landmarkAtCell, landmarkCellMayBe } from '../../terrain/sites/lattice';
+import { drain, lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
+import { parasolsJob, type ParasolInfo } from './parasols';
 import type { LandmarkSite } from '../../terrain/sites/types';
 import '../../terrain/api';
 import '../../terrain/events';
@@ -368,41 +370,22 @@ class Mushrooms implements FeatureSystem {
     } catch {
       /* best effort */
     }
-    let best: GiantInfo | null = null;
-    let bd = Infinity;
-    for (const g of G.list(400, a.x, a.z)) {
-      if (g.kind !== 'parasol' || g.height < 400) continue;
-      const d = len2(g.ax - a.x, g.az - a.z);
-      if (d < bd) {
-        bd = d;
-        best = g;
-      }
-    }
-    return best;
+    return elderOf(G.list(400, a.x, a.z), a.x, a.z);
   }
 
   /** Two big parasols 150–450 m apart: the hop line (first, next). */
   capLine(): [GiantInfo, GiantInfo] | null {
-    const list = this.giants('parasol', 80).filter((g) => g.height > 150);
-    for (const a of list) {
-      let best: GiantInfo | null = null;
-      let bd = Infinity;
-      for (const b of list) {
-        if (b === a) continue;
-        const d = len2(b.ax - a.ax, b.az - a.az);
-        if (d > 150 && d < 450 && d < bd && Math.abs(b.height - a.height) < 140) {
-          bd = d;
-          best = b;
-        }
-      }
-      if (best) return [a, best];
-    }
-    return null;
+    return capLineOf(this.giants('parasol', 80));
   }
 
   sporeHollow(): { x: number; z: number; r: number } | null {
     const a = this.anchorNow();
-    if (!a) return null;
+    return a ? this.sporeHollowAt(a.x, a.z) : null;
+  }
+
+  /** The nearest mushroom-forest lake to an ABSOLUTE point (≤ 9 km box). */
+  sporeHollowAt(ax: number, az: number): { x: number; z: number; r: number } | null {
+    const a = { x: ax, z: az };
     let best: { x: number; z: number; r: number } | null = null;
     let bd = Infinity;
     for (const L of lakesInRect(a.x - 9000, a.z - 9000, a.x + 9000, a.z + 9000, CONFIG.game.seed)) {
@@ -419,26 +402,9 @@ class Mushrooms implements FeatureSystem {
   landmark(type: B12Kind): LandmarkSite | null {
     const a = this.anchorNow();
     if (!a) return null;
-    const L = CONFIG.terrain.sites.cell;
-    const ci = Math.floor(a.x / L), cj = Math.floor(a.z / L);
-    let best: LandmarkSite | null = null;
-    let bd = Infinity;
-    for (let k = 0; k <= 4; k++) {
-      for (let i = ci - k; i <= ci + k; i++) {
-        for (let j = cj - k; j <= cj + k; j++) {
-          if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== k) continue;
-          const s = landmarkAtCell(i, j);
-          if (!s || s.type.id !== type) continue;
-          const d = len2(s.ax - a.x, s.az - a.z);
-          if (d < bd) {
-            bd = d;
-            best = s;
-          }
-        }
-      }
-      if (best && bd <= k * L) break;
-    }
-    return best;
+    const out: Partial<Record<B12Kind, LandmarkSite>> = {};
+    drain(b12LandmarksJob(a.x, a.z, [type], out));
+    return out[type] ?? null;
   }
 
   status(): Record<string, unknown> {
@@ -465,6 +431,71 @@ class Mushrooms implements FeatureSystem {
 }
 
 type B12Kind = 'fairyRing' | 'mushroomArch' | 'sporeHollow';
+const B12_TYPES: readonly B12Kind[] = ['fairyRing', 'mushroomArch', 'sporeHollow'];
+
+/** Two big parasols 150–450 m apart (the hop line), from a list of parasols nearest first. */
+function capLineOf(all: readonly GiantInfo[]): [GiantInfo, GiantInfo] | null {
+  const list = all.filter((g) => g.height > 150);
+  for (const a of list) {
+    let best: GiantInfo | null = null;
+    let bd = Infinity;
+    for (const b of list) {
+      if (b === a) continue;
+      const d = len2(b.ax - a.ax, b.az - a.az);
+      if (d > 150 && d < 450 && d < bd && Math.abs(b.height - a.height) < 140) {
+        bd = d;
+        best = b;
+      }
+    }
+    if (best) return [a, best];
+  }
+  return null;
+}
+
+/** The nearest ≥ 400 m parasol to (ax, az). */
+function elderOf(list: readonly GiantInfo[], ax: number, az: number): GiantInfo | null {
+  let best: GiantInfo | null = null;
+  let bd = Infinity;
+  for (const g of list) {
+    if (g.kind !== 'parasol' || g.height < 400) continue;
+    const d = len2(g.ax - ax, g.az - az);
+    if (d < bd) {
+      bd = d;
+      best = g;
+    }
+  }
+  return best;
+}
+
+/**
+ * The nearest landmark of each type (ABSOLUTE, ≤ 4 cells = 12 km out, rings outward) into `out`. ASK-T1-mxrac92h:
+ * one ring scan for every type, cells that surely hold none of them are skipped (no settle), `yield` after each
+ * computed cell (a cold one = 100–200 ms: a lazyPlaces step each).
+ */
+function* b12LandmarksJob(ax: number, az: number, types: readonly B12Kind[], out: Partial<Record<B12Kind, LandmarkSite>>): Generator<void, void, void> {
+  const L = CONFIG.terrain.sites.cell;
+  const ci = Math.floor(ax / L), cj = Math.floor(az / L);
+  const bd: Partial<Record<B12Kind, number>> = {};
+  for (let k = 0; k <= 4; k++) {
+    for (let i = ci - k; i <= ci + k; i++) {
+      for (let j = cj - k; j <= cj + k; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== k) continue;
+        if (!landmarkCellMayBe(i, j, types)) continue;
+        const s = landmarkAtCell(i, j);
+        yield;
+        if (!s) continue;
+        const t = s.type.id as B12Kind;
+        if (!types.includes(t)) continue;
+        const d = len2(s.ax - ax, s.az - az);
+        if (d < (bd[t] ?? Infinity)) {
+          bd[t] = d;
+          out[t] = s;
+        }
+      }
+    }
+    if (types.every((t) => out[t] && (bd[t] ?? Infinity) <= k * L)) break;
+  }
+}
 const LM_KIND: Record<string, boolean> = { fairyRing: true, mushroomArch: true, sporeHollow: true };
 
 /** Model space (x, z) of a landmark → ABSOLUTE (yaw about +Y, scale). */
@@ -625,49 +656,54 @@ registerAgentState(NAME, () => sys?.status() ?? { near: false });
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────
 
-let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = null;
-registerPlace(
-  Object.assign(
-    (ctx: GameContext): PlaceDef[] => {
-      const S = sys;
-      if (!S || !ctx.origin) return [];
-      const a = S.anchorNow();
-      if (!a) return [];
-      const now = performance.now();
-      if (placeCache && placeCache.x === a.x && placeCache.z === a.z && now - placeCache.t < 20000) return placeCache.list;
-      const out: PlaceDef[] = [];
-      const line = S.capLine();
-      if (line) {
-        const [g, h] = line;
-        const dx = h.ax - g.ax, dz = h.az - g.az, d = len2(dx, dz) || 1;
-        out.push({ id: 'mushrooms.capgarden', name: 'Cap Garden', icon: '🍄', category: 'biome', feature: NAME, ax: g.ax - (dx / d) * 30, az: g.az - (dz / d) * 30, ring: 2, blurb: 'drop onto a 200 m cap and hop across (capgarden)', arrive: { agl: g.height + 35, speed: 18, heading: headingOf(dx, dz) } });
-      }
-      const e = S.elder();
-      if (e) out.push({ id: 'mushrooms.elder', name: 'Elder Parasol', icon: '🍄', category: 'biome', feature: NAME, ax: e.ax - 900, az: e.az + 300, ring: 2, blurb: `${Math.round(e.height)} m, the biggest cap in the world (elder)`, arrive: { agl: Math.round(e.height * 0.7), heading: headingOf(900, -300) } });
-      const fr = S.landmark('fairyRing');
-      if (fr) {
-        const b = FAIRY_BELLS[2];
-        const p = lmPoint(fr, b.x, b.z, { x: 0, z: 0 });
-        out.push({ id: 'mushrooms.fairyring', name: 'Fairy Ring', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${fr.name}: 7 bouncy bell caps in a ring (fairyring)`, arrive: { agl: Math.round(b.top * fr.scale + 35), speed: 12 } });
-      }
-      const ar = S.landmark('mushroomArch');
-      if (ar) {
-        const p = lmPoint(ar, 0, 1400, { x: 0, z: 0 });
-        out.push({ id: 'mushrooms.arch', name: 'Mushroom Arch', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${ar.name}: two stems, one cap: fly through it (mushroomarch)`, arrive: { agl: Math.round(95 * ar.scale), heading: headingOf(ar.ax - p.x, ar.az - p.z) } });
-      }
-      const sh = S.landmark('sporeHollow');
-      const s = sh ? null : S.sporeHollow();
-      if (sh) {
-        const p = lmPoint(sh, 0, 210, { x: 0, z: 0 });
-        out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${sh.name}: glowing pools, a giant puffball, puffball fields (puffs)`, arrive: { agl: 3, heading: headingOf(sh.ax - p.x, sh.az - p.z) } });
-      }
-      if (s) out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: s.x - s.r - 90, az: s.z, ring: 2, blurb: 'glowing ponds, puffball fields (puffs)', arrive: { agl: 3, heading: 90 } });
-      placeCache = { x: a.x, z: a.z, t: now, list: out };
-      return out;
-    },
-    { feature: NAME },
-  ),
-);
+// ASK-T1-mxrac92h: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces):
+// the anchor, the parasol cells one by one (no giants.ensureAround), one ring scan for the three landmark types.
+function* mushroomPlaceSteps(ctx: GameContext, fx: number, fz: number): PlaceSteps {
+  let a: { x: number; z: number } | null = null;
+  if (mushroomsAt(fx, fz)) a = { x: fx, z: fz };
+  else {
+    const s = ctx.terrain?.findBiome?.(NAME, fx, fz);
+    if (s) a = { x: s.ax, z: s.az };
+  }
+  if (!a) return [];
+  yield;
+  const out: PlaceDef[] = [];
+  const all: ParasolInfo[] = [];
+  yield* parasolsJob(ctx, a.x, a.z, 9000, all);
+  const line = capLineOf(all.filter((g) => mushroomsAt(g.ax, g.az)).slice(0, 80));
+  if (line) {
+    const [g, h] = line;
+    const dx = h.ax - g.ax, dz = h.az - g.az, d = len2(dx, dz) || 1;
+    out.push({ id: 'mushrooms.capgarden', name: 'Cap Garden', icon: '🍄', category: 'biome', feature: NAME, ax: g.ax - (dx / d) * 30, az: g.az - (dz / d) * 30, ring: 2, blurb: 'drop onto a 200 m cap and hop across (capgarden)', arrive: { agl: g.height + 35, speed: 18, heading: headingOf(dx, dz) } });
+  }
+  const e = elderOf(all, a.x, a.z);
+  if (e) out.push({ id: 'mushrooms.elder', name: 'Elder Parasol', icon: '🍄', category: 'biome', feature: NAME, ax: e.ax - 900, az: e.az + 300, ring: 2, blurb: `${Math.round(e.height)} m, the biggest cap in the world (elder)`, arrive: { agl: Math.round(e.height * 0.7), heading: headingOf(900, -300) } });
+  yield;
+  const lm: Partial<Record<B12Kind, LandmarkSite>> = {};
+  yield* b12LandmarksJob(a.x, a.z, B12_TYPES, lm);
+  const fr = lm.fairyRing;
+  if (fr) {
+    const b = FAIRY_BELLS[2];
+    const p = lmPoint(fr, b.x, b.z, { x: 0, z: 0 });
+    out.push({ id: 'mushrooms.fairyring', name: 'Fairy Ring', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${fr.name}: 7 bouncy bell caps in a ring (fairyring)`, arrive: { agl: Math.round(b.top * fr.scale + 35), speed: 12 } });
+  }
+  const ar = lm.mushroomArch;
+  if (ar) {
+    const p = lmPoint(ar, 0, 1400, { x: 0, z: 0 });
+    out.push({ id: 'mushrooms.arch', name: 'Mushroom Arch', icon: '🍄', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${ar.name}: two stems, one cap: fly through it (mushroomarch)`, arrive: { agl: Math.round(95 * ar.scale), heading: headingOf(ar.ax - p.x, ar.az - p.z) } });
+  }
+  const sh = lm.sporeHollow;
+  if (sh) {
+    const p = lmPoint(sh, 0, 210, { x: 0, z: 0 });
+    out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 2, blurb: `${sh.name}: glowing pools, a giant puffball, puffball fields (puffs)`, arrive: { agl: 3, heading: headingOf(sh.ax - p.x, sh.az - p.z) } });
+  } else {
+    yield;
+    const s = sys?.sporeHollowAt(a.x, a.z) ?? null;
+    if (s) out.push({ id: 'mushrooms.hollow', name: 'Spore Hollow', icon: '🫧', category: 'biome', feature: NAME, ax: s.x - s.r - 90, az: s.z, ring: 2, blurb: 'glowing ponds, puffball fields (puffs)', arrive: { agl: 3, heading: 90 } });
+  }
+  return out;
+}
+registerPlace(lazyPlaces({ feature: NAME, reuse: 5000, maxAge: 60, ready: (ctx) => !!sys && !!ctx.origin, steps: mushroomPlaceSteps }));
 
 // ─────────────────────────────── God menu + Codex ───────────────────────────────
 

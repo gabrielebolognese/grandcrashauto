@@ -21,6 +21,8 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { giantSite } from '../../terrain/giants/gen';
 import type { GiantInfo } from '../../terrain/giants/Giants';
 import '../../terrain/api';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
+import { parasolsJob, type ParasolInfo } from '../biome-mushrooms/parasols';
 import '../../terrain/events';
 import { CFG } from './config';
 import { Station } from './Station';
@@ -189,6 +191,23 @@ class CapVillage implements FeatureSystem {
     }
   }
 
+  /** The qualifying parasol of a list (nearest first), else the one nearest 262 m tall (adopted: `forced`). */
+  pickFrom<T extends GiantInfo>(list: readonly T[]): T | null {
+    let pick = list.find((g) => this.qualifies(g)) ?? null;
+    if (!pick) {
+      let bd = Infinity;
+      for (const g of list) {
+        const d = Math.abs(g.height - 262);
+        if (g.height < 400 && d < bd) {
+          bd = d;
+          pick = g;
+        }
+      }
+      if (pick) this.forced.add(pick.id);
+    }
+    return pick;
+  }
+
   /** The village site for a command: the live one, else the nearest qualifying parasol (adopting one if none). */
   findSite(build: boolean): VillageSite | null {
     if (this.site) return this.site;
@@ -208,19 +227,7 @@ class CapVillage implements FeatureSystem {
     } catch {
       /* best effort */
     }
-    const list = G.list(300, ax, az).filter((g) => g.kind === 'parasol' && !g.extra && g.state === 'standing');
-    let pick = list.find((g) => this.qualifies(g)) ?? null;
-    if (!pick) {
-      let bd = Infinity;
-      for (const g of list) {
-        const d = Math.abs(g.height - 262);
-        if (g.height < 400 && d < bd) {
-          bd = d;
-          pick = g;
-        }
-      }
-      if (pick) this.forced.add(pick.id);
-    }
+    const pick = this.pickFrom(G.list(300, ax, az).filter((g) => g.kind === 'parasol' && !g.extra && g.state === 'standing'));
     if (!pick) return null;
     if (!build) {
       const num = parseInt(pick.id, 36);
@@ -349,29 +356,58 @@ registerAgentState(NAME, () => sys?.status() ?? { site: null });
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────
 
-let placeCache: { t: number; list: PlaceDef[]; key: string } | null = null;
+function villagePlaces(C: CapVillage, S: VillageSite): PlaceDef[] {
+  const out: PlaceDef[] = [];
+  out.push({ id: 'capvillage.village', name: 'Cap-top Village', icon: '🛖', category: 'biome', feature: NAME, ax: S.cx, az: S.cz, ring: 2, blurb: `round huts on a ${Math.round(S.height)} m parasol (capvillage · capvillage fell)`, arrive: { agl: Math.round(S.top - S.ay + 8), heading: 0 } });
+  const T = C.station;
+  const sx = T ? T.ax : S.ax + S.R + 34, sz = T ? T.az : S.az;
+  out.push({ id: 'capvillage.station', name: 'Spore Research Station', icon: '🧪', category: 'biome', feature: NAME, ax: sx + 40, az: sz, ring: 2, blurb: 'lab dome, spore tanks, the Spore Lift onto the village (capvillage lift)', arrive: { agl: 2, heading: 270 } });
+  return out;
+}
+
+// ASK-T1-mxrac92h: the live village answers at once; otherwise the cache, and a new region is searched in ctx.tasks
+// steps after the arrival (lazyPlaces: findBiome, then the parasol cells one by one, no giants.ensureAround).
+const lazyVillage = lazyPlaces({
+  feature: NAME,
+  reuse: 5000,
+  maxAge: 60,
+  ready: (ctx) => !!sys && !!ctx.origin && !!ctx.terrain,
+  steps: function* (ctx: GameContext, fx: number, fz: number): PlaceSteps {
+    const C = sys;
+    if (!C) return [];
+    let ax = fx, az = fz;
+    if ((ctx.terrain.biomeWeightNear?.('mushrooms', 2000) ?? 0) <= 0) {
+      const b = ctx.terrain.findBiome?.('mushrooms', fx, fz);
+      if (!b) return [];
+      ax = b.ax;
+      az = b.az;
+    }
+    yield;
+    const list: ParasolInfo[] = [];
+    yield* parasolsJob(ctx, ax, az, 9000, list);
+    const pick = C.pickFrom(list.slice(0, 300));
+    if (!pick) return [];
+    const S = siteOf(pick.id, parseInt(pick.id, 36), pick.ax, pick.ay, pick.az, pick.yaw, pick.scale, pick.height);
+    return villagePlaces(C, S);
+  },
+});
+let liveKey = '';
+let liveList: PlaceDef[] = [];
 registerPlace(
   Object.assign(
     (ctx: GameContext): PlaceDef[] => {
       const C = sys;
       if (!C || !ctx.origin) return [];
-      const now = performance.now();
-      if (placeCache && now - placeCache.t < 20000 && placeCache.key === (C.site?.id ?? '')) return placeCache.list;
-      let S: VillageSite | null = null;
-      try {
-        S = C.findSite(false);
-      } catch {
-        S = null;
-      }
-      const out: PlaceDef[] = [];
+      const S = C.site;
       if (S) {
-        out.push({ id: 'capvillage.village', name: 'Cap-top Village', icon: '🛖', category: 'biome', feature: NAME, ax: S.cx, az: S.cz, ring: 2, blurb: `round huts on a ${Math.round(S.height)} m parasol (capvillage · capvillage fell)`, arrive: { agl: Math.round(S.top - S.ay + 8), heading: 0 } });
-        const T = C.station;
-        const sx = T ? T.ax : S.ax + S.R + 34, sz = T ? T.az : S.az;
-        out.push({ id: 'capvillage.station', name: 'Spore Research Station', icon: '🧪', category: 'biome', feature: NAME, ax: sx + 40, az: sz, ring: 2, blurb: 'lab dome, spore tanks, the Spore Lift onto the village (capvillage lift)', arrive: { agl: 2, heading: 270 } });
+        const key = `${S.id}|${C.station ? 1 : 0}`;
+        if (key !== liveKey) {
+          liveKey = key;
+          liveList = villagePlaces(C, S);
+        }
+        return liveList;
       }
-      placeCache = { t: now, list: out, key: C.site?.id ?? '' };
-      return out;
+      return lazyVillage(ctx);
     },
     { feature: NAME },
   ),

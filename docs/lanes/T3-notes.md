@@ -1145,3 +1145,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Trade-off: a far giant that a road / pad would reject vanishes when it crosses 12 km (0 of the sampled sites did).
   Fixed on the way: b18-candy `candyShade` negative modulo (cake cells < 0 → undefined colour → the ring job threw;
   T3 hook `pmod` in T4's file).
+
+- **ASK-T1-mxrac92h lazy mushroom / capvillage places** (2026-12-17): both place providers were sync (6.3 s / 462 ms
+  after a teleport: anchor → `giants.ensureAround` 9 km every rule + `landmarkAtCell` up to 81 cells × 3 types).
+  Now `lazyPlaces` (src/features/structures/lazyPlaces.ts, reuse 5 km, maxAge 60 s) with generator steps:
+  `parasolsJob` (src/features/biome-mushrooms/parasols.ts: `giantRuleSitesJob` for the parasol rule only, one cell per
+  yield, peek routes, fallen ones dropped via `giants.near` = no ensure) and `b12LandmarksJob` (one ring scan for all
+  three types; `landmarkCellMayBe` in lattice.ts skips cells whose biome/ring candidates exclude them, no settle;
+  yield per computed cell). Capvillage answers the live site at once (cached by id), else the lazy search.
+  Commands (`elder`, `capgarden`, `fairyring`…) are still sync (user-triggered) and use the old giants path.
