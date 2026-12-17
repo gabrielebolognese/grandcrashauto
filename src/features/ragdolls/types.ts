@@ -198,6 +198,8 @@ export interface IRagdolls {
   /** T7 hook (X07): add this velocity (m/s, LOCAL) to an active body with a random tumble (the throw). */
   fling?(id: number, vx: number, vy: number, vz: number, spin?: number): boolean;
   /** Is this body still simulated / lying around? */
+  /** X08 (T7 hook): resize a simulated body (uniform scale, 1 = normal); false = not simulated now (frozen / gone). */
+  rescale?(id: number, scale: number): boolean;
   alive(id: number): boolean;
   /** Get up as soon as possible (the player pressing a key): no lying time once it has settled. */
   standUp(id: number): void;

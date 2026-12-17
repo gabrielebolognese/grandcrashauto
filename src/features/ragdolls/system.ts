@@ -600,6 +600,26 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     return n;
   }
 
+  // T7 hook (X08): the size ray resizes a flying / lying body: particles scaled about the centroid, solver + skin scale.
+  rescale(id: number, scale: number): boolean {
+    const b = this.byId.get(id);
+    const S = this.solver;
+    if (!b || !S || b.st !== ACTIVE || !(scale > 0)) return false;
+    const old = S.scale[b.slot];
+    if (!(old > 0)) return false;
+    const k = scale / old;
+    S.centroid(b.slot, _c0);
+    const base = b.slot * N3;
+    for (let i = 0; i < N3; i++) {
+      const c = _c0[i % 3];
+      S.p[base + i] = c + (S.p[base + i] - c) * k;
+      S.o[base + i] = c + (S.o[base + i] - c) * k;
+    }
+    S.scale[b.slot] = scale;
+    b.s = scale;
+    return true;
+  }
+
   iceBody(id: number, seconds: number): boolean {
     const b = this.byId.get(id);
     if (!b || b.st === GONE || b.st === BLEND || b.linger > 0 || !(seconds > 0)) return false;

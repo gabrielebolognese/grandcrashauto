@@ -32,6 +32,17 @@ export class WeaponHud {
   private chipBar: HTMLElement;
   private chipState: HTMLSpanElement;
   private hint: HTMLDivElement;
+  /** X08: 'ALT = ' + the weapon's altText (rebuilt only when that string changes). */
+  private altSrc: string | null = null;
+  altStr = '';
+  private altChip(t: string | null): boolean {
+    if (!t) return false;
+    if (t !== this.altSrc) {
+      this.altSrc = t;
+      this.altStr = `ALT = ${t}`;
+    }
+    return true;
+  }
   /** X02: an arrow on the screen edge pointing at an off-screen lock. */
   private edge: HTMLDivElement;
   private uiRoot: HTMLElement | null;
@@ -151,6 +162,7 @@ export class WeaponHud {
       } else if (w.overheatT > 0) state = 'OVERHEAT';
       else if (def.heatMax && slot.heat > def.heatMax * 0.6) state = 'HOT';
       else if (w.lock.locked) state = 'LOCKED';
+      else if (def.altText && this.altChip(def.altText())) state = this.altStr;
       else if (def.alt === 'detonate') state = 'ALT = BOOM';
       else if (def.alt === 'mark') state = 'ALT = MARK';
       else if (def.alt === 'beam') state = 'ALT = BEAM';

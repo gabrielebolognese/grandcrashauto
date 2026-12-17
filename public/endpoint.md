@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 757 · 2026-12-17
+Endpoint version: 758 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9552,6 +9552,46 @@ From a hero: `become hero; wait 1; weapon gravityGun; grab nearest car; wait 1; 
 **Scene: lumberjack** (8 s) — `become foot; wait 1; weapon gravityGun; grab tree; wait 1.5; throw charge 1` in a forest
 (the pine rips out with a spray of soil and leaves, swings on the beam, then spears away).
 
+### X08 · Weird weapons (ragdoll cannon, car launcher, cow catapult, bubble gun, grow / shrink ray)
+
+The silly drawer of the arsenal, all physical, on the weapon wheel's **Weird** page (`weapon <id>`; every host that
+lists it: on foot, hero, car / truck, ship, heli, planes for the bubble gun and the ray).
+
+| Weapon (id) | Hosts | FIRE | ALT |
+|---|---|---|---|
+| Ragdoll cannon (`ragdollCannon`) | foot, hero, car, truck | a screaming, flailing person at 60 m/s, cartwheeling (2 a second) | hold = charge 0–1.5 s, release fires at 30–90 m/s (the FIRE ring fills) |
+| Car launcher (`carLauncher`) | foot, hero, truck, ship | a whole car, a new random model every shot, 70 m/s, tumbling end over end; hold FIRE: 1 a second, **full auto 5 a second after 1 s** | — |
+| Cow catapult (`cowCatapult`) | foot, truck | a cow lobbed 45 m/s at 35° above the aim (≈ 200 m); it grazes where it lands | hold = **arc preview** (dotted path + landing ring) |
+| Bubble gun (`bubbleGun`) | all | slow wobbling iridescent soap bubbles (4 a second, 6 s life): whatever one touches (a car, a truck, a person, a cow, a flying ragdoll) is wrapped and **floats up ≈ 3 m/s for 8 s**, bobbing, then the bubble pops and it falls (the landing damages) | — |
+| Grow / shrink ray (`sizeRay`) | all | a green (grow ×2) or pink (shrink ×½) beam, 150 m, 0.6 s per zap, **stacks** (0.1–12×; cars ≤ 10×) | toggle GROW ⇄ SHRINK (phone ALT shows it) |
+
+- Launched cars keep CCD 4 s; every hard hit is a D01 `impact` ∝ ½mΔv² at the nose (glass lobbies shatter, people in
+  the way fly, the car crumples). Flying cows slam walls the same way. Live at once: 24 people, 12 cars, 16 cows
+  (half on low quality), oldest recycled. **Reset (R) removes every launched body and pops every bubble**; resized
+  things keep their size.
+- Bubbles pop early when shot, rocketed or blasted. Up to 8 things wrapped at once.
+- **Giants:** animals ≥ 2.5× crush what they land on (D01 impact ∝ mass × fall speed) and stomp what they walk over.
+  Three grow zaps on a cow = a 12× cow ~20 m tall. Sky planes and your own vehicle resist the ray (a toast) for now.
+
+| Command | What it does |
+|---|---|
+| `weapon carLauncher; trigger 4` | full-auto car rain along the aim (≈ 16 cars) |
+| `weapon ragdollCannon; trigger alt 1.5` | one fully charged person at 90 m/s |
+| `bubble [nearest] car\|truck\|person\|cow\|animal` | wraps the nearest one without aiming (a car / tanker is spawned 18 m ahead when none is near) |
+| `bubble pop` · `bubble info` | pop every bubble now · wrapped things and their heights |
+| `size grow\|shrink [nearest] car\|truck\|cow\|animal\|person [times n]` | resize the nearest one n zaps at once (alias `resize`) |
+| `size mode grow\|shrink` · `size info` | ray mode · the last resize (collider half extents before / after, mass, speed 1 s later) |
+| `weird setup` · `weird farm` · `weird clear` · `weird info` (alias `x08`) | on foot + car launcher + a bus ahead · three cows + the size ray · remove everything launched · state |
+
+Agent state: `gca.json().features.weirdweapons` (live launched bodies, `carsInFlight`, impacts + last dp, bubbles,
+the size log).
+
+**Filmable scenes**
+- *Car rain into glass:* `teleport downtown; weird setup; aim nearest building; trigger 4; slowmo 0.4 2`.
+- *The giant cow:* `weird farm; wait 2; size grow nearest cow times 3; wait 1; grab nearest cow; wait 2; throw at nearest building charge 2`
+  (X07 gravity gun throws a 20 m cow into a building).
+- *Tanker balloon:* `bubble nearest truck; wait 7.5; bubble pop` — a tanker drifts up and drops.
+
 ### Y02 · It's raining cars
 
 **Absurd weather.** For 15 / 30 / 60 s it rains **cars**, **cows**, **grand pianos** or **explosive barrels** (or a
@@ -10009,6 +10049,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v758 · 2026-12-17:** Five silly weapons on the wheel's Weird page: ragdoll cannon (ALT charges), car launcher (hold FIRE for full-auto car rain), cow catapult (ALT shows the arc), bubble gun (things float away for 8 s) and a grow/shrink ray (ALT toggles; three zaps make a 20 m cow). Try: god menu ▸ Weapons ▸ Weird weapons, or 'weird farm' then 'size grow nearest cow times 3'.
 
 - **v757 · 2026-12-17:** Planned: a scrapyard with toppling car towers, a crusher and a shredder; a rocket-sled Crash Lab up to Mach 1; and Colossus, a 240 m bucket-wheel excavator that eats cities.
 

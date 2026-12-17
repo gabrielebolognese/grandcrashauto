@@ -135,6 +135,9 @@ export interface WeaponDef {
   counter?: () => string | null;
   /** X07: the FIRE ring (phone) / chip bar 0..1 of this weapon's own charge, -1 = none (read every frame). */
   progress?: () => number;
+  /** X08: the ALT meaning shown on the phone ALT button and the desktop chip ('GROW' / 'SHRINK' on the size ray), null =
+   * the alt kind's default. Return the SAME string while nothing changed (read every frame). */
+  altText?: () => string | null;
 }
 
 /** X03 · a gun's look and feel (GunCore, src/features/guns). */

@@ -255,14 +255,27 @@ export class Weapons implements IWeapons {
   }
 
   /** Phone buttons follow the current weapon (icon, short name, ALT meaning). */
+  private btnAltText: string | null = null;
+
   private syncButtons(): void {
     const d = this.current;
+    // X08: a weapon's own ALT meaning (size ray GROW / SHRINK): relabel only when its string changes
+    const at = d?.altText ? d.altText() : null;
+    if (d && at && d === this.btnDef) {
+      if (at !== this.btnAltText) {
+        this.btnAltText = at;
+        this.btnAlt?.setLabel(at);
+      }
+      return;
+    }
     if (!d || d === this.btnDef) return;
+    this.btnAltText = at;
     this.btnDef = d;
     this.btnCount = null; // X04: syncCounter rewrites the label for counter weapons
     this.btnWpn?.setIcon(d.icon);
     this.btnWpn?.setLabel(d.name.split(' ')[0]);
-    this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : d.alt === 'spin' ? 'SPIN' : d.alt === 'beam' ? 'BEAM' : 'AIM');
+    if (at) this.btnAlt?.setLabel(at);
+    else this.btnAlt?.setLabel(d.alt === 'lock' ? 'LOCK' : d.alt === 'detonate' ? 'BOOM' : d.alt === 'charge' ? 'CHARGE' : d.alt === 'cam' ? 'BOMB CAM' : d.alt === 'mark' ? 'MARK' : d.alt === 'spin' ? 'SPIN' : d.alt === 'beam' ? 'BEAM' : 'AIM');
     this.btnAlt?.setIcon(d.alt === 'lock' ? '⌖' : d.alt === 'detonate' ? '💥' : d.alt === 'charge' ? '⚡' : d.alt === 'cam' ? '🎥' : d.alt === 'mark' ? '◉' : d.alt === 'spin' ? '🌀' : d.alt === 'beam' ? '🧲' : '◎');
   }
 
