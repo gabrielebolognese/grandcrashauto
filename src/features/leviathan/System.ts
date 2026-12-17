@@ -76,6 +76,8 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
   private hdgHold = NaN;
   private hHold = NaN;
   private liftToast = false;
+  private cutT = 0;
+  private cutPrev: LevCamMode = 'chase';
   private lastToastM = 0;
   /** player-facing stats */
   slideMetres = 0;
@@ -185,6 +187,13 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
         this.toast(`💥 The Leviathan ${s.why}! · R = a fresh one · F = swim`, 3600);
         break;
       case 'ashore':
+        // the director's cut: a ground camera planted on the shore ahead, letterboxed, then back to your view
+        if (this.cam.mode !== 'beach') {
+          this.cutPrev = this.cam.mode;
+          this.cam.set('beach');
+          this.cutT = 4.5;
+          this.ctx.ui.setCinematic('leviathan', true);
+        }
         this.slowmo('leviathan.ashore', 0.45, 1.0);
         this.cam.shake(0.8);
         this.sound.boom(0.7);
@@ -791,6 +800,14 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
 
   uiUpdate(realDt: number): void {
     this.foam.update(realDt);
+    if (this.cutT > 0) {
+      this.cutT -= realDt;
+      if (this.cutT <= 0 || !this.active) {
+        this.cutT = 0;
+        this.ctx.ui.setCinematic('leviathan', false);
+        if (this.active && this.cam.mode === 'beach' && this.cutPrev !== 'beach') this.cam.set(this.cutPrev);
+      }
+    }
     for (let i = this.holds.length - 1; i >= 0; i--) {
       const h = this.holds[i];
       h.t -= realDt;
@@ -926,6 +943,7 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
       // C: the rig's mode changed → the next Leviathan view
       this.rigMode = rm;
       this.cam.set(LEV_CAMS[(LEV_CAMS.indexOf(this.cam.mode) + 1) % LEV_CAMS.length]);
+      this.cutPrev = this.cam.mode;
       this.toast(`🎥 ${this.cam.mode}`, 800);
     }
     this.cam.update(realDt, c);
@@ -933,6 +951,7 @@ export class LeviathanSystem implements FeatureSystem, LeviathanApi, CraftHost, 
 
   view(m: LevCamMode): string {
     if (!this.active) return 'error: not in the Leviathan';
+    this.cutPrev = m;
     this.cam.set(m);
     return `🎥 ${m}`;
   }

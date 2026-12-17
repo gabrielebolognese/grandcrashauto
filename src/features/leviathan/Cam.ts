@@ -155,7 +155,7 @@ export class LevCam {
           } catch {
             /* world not ready */
           }
-          B.set(px, g + 2.2, pz);
+          B.set(px, g + 4, pz);
         }
         cam.position.copy(B);
         _w.copy(root.position);

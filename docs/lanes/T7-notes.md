@@ -1484,6 +1484,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     tanker / ferry / trawler / yacht / cruiser. AI crafts = X01 target source 'leviathan' (kind 'ship').
   - Keys: **K and J are global (slow-mo / fire)** → salvo = **V** (pad SPECIAL1, r4), beach = **B** (pad SPECIAL2, r5);
     r1 CLIMB / r2 DIVE / r3 BLOW (onHold). Shift (BOOST) = PAR blow, also lifts the throttle to 90 % below 60 m/s.
+  - Landfall cut (the surprise touch): the player's 'ashore' event switches the camera to the BEACH ground cam (planted
+    ahead on the shore, +4 m) letterboxed (`setCinematic('leviathan')`) for 4.5 s real, then back to the previous view.
   - AI: patrol count by `ships.traffic` (1 normal / 2 dense; phones only dense), 9 km ring, land look-ahead 2 Hz;
     assault = 3.5 km out on the line camera → nearest sea, hHold 3 → settles on the beach → slides at you.
   - Follow-ups / tune by eye: lift / trim numbers (cruise h, lift-off ~180 km/h with blow), spray intensities, foam

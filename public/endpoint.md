@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1205 · 2026-12-17
+Endpoint version: 1206 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15828,6 +15828,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1206 · 2026-12-17:** When your Leviathan hits the beach the camera cuts to a ground camera on the shore ahead (letterboxed, slow-mo crunch) for a few seconds, then back. Try 'leviathan here; leviathan beach downtown'.
 
 - **v1205 · 2026-12-17:** The Leviathan now feels the sea state: wave drag low over rough water and hull slams on the crests in a storm (try 'weather storm; leviathan here').
 
