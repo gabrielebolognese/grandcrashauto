@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 700 · 2026-12-17
+Endpoint version: 701 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6694,7 +6694,10 @@ menu World / Chaos → Theme park.
 **Wind farms & power lines**: turbines fling their blades, pylons fall like dominoes, `power break pylon nearest`
 starts a line collapse; at night the town it fed goes dark.
 
-- **Wind turbines** (the white turbines on the countryside ridges): any hard hit (a crash at ~140 km/h, a rocket, a
+- **Wind farms** (about one per 12 km cell of open land in rings 0–2, and **offshore** where the sea is 8–25 m deep):
+  1–3 staggered rows of 10–30 big turbines (90 m hubs, 42 m blades; offshore: 110 m hubs on yellow-collared
+  monopiles), 300 m apart, every rotor turning into the same wind. Places: ☰ GOD → Teleport → the farm (⚡ windfarm-…).
+- **Wind turbines** (farm turbines and the white turbines on the countryside ridges): any hard hit (a crash at ~140 km/h, a rocket, a
   blast, a plane) folds the tower at the waist (or fells it whole in a ground blast) away from the hit. The nacelle
   tears loose and the **three 29 m blades fly off spinning like boomerangs** (≈ 35–45 m/s, 150–300 m): while faster
   than 15 m/s a blade **cuts** what it hits (D01 impact around it: cars, trucks, trees, pylons, other turbines).
@@ -6711,22 +6714,29 @@ starts a line collapse; at night the town it fed goes dark.
 - Broken turbines / pylons / cables stay down (also after the area reloads) until `power reset`.
 
 **Commands:**
-- `power` → nearest power line (id, distance, direction), pylons / turbines standing near you, pylons / turbines down,
+- `power` → nearest wind farm (`windfarm-<key>`, name, offshore?, distance, direction; built farms and turbines
+  standing), nearest power line (id, distance, direction), pylons / turbines standing near you, pylons / turbines down,
   rotors sheared, the longest domino, wreck bodies, cables whipping, towns dark.
+- `power go farm [name|windfarm-<key>] [air]` → 900 m out from a wind farm, facing it (offshore farms: 160 m up).
 - `power go line [air]` → 300 m beside the nearest pylon line, facing it (ground: drive at it; `air`: 250 m up).
 - `power break pylon [nearest]` → the nearest pylon (≤ 2.5 km) falls away from you and starts the domino (p 0.9).
 - `power break turbine [nearest]` → the nearest turbine folds and throws its blades.
 - `power clip` → shears the nearest turbine's rotor off (blades only).
 - `power watch [s]` → a camera beside the line follows the newest fall (default 16 s, C cancels).
 - `power reset` → every turbine / pylon / cable stands again, towns relit.
-- Targets: `target pylon`, `target power line`, `target wind turbine` (fly … target wind turbine).
+- Targets: `target wind farm` (the turbine nearest the farm's centre, aimed at the hub), `target wind turbine`,
+  `target pylon`, `target power line` (e.g. `fly viper target wind farm`).
 - State: `gca.json().features.power` {pylons, turbines, pylonsDown, turbinesDown, rotorsOff, bodies, ropes, chains,
-  maxDomino, townsDark}.
+  maxDomino, townsDark, farms {farms, turbines, proxies}}.
 
 **Filmable scene — "Domino line":** `night; power go line; wait 6; power break pylon nearest; power watch` → the
 first pylon goes over in an arc flash, then the line falls pylon after pylon across the valley, cables whipping and
 sparking, and the town beyond flickers and goes dark street by street. Variant: `power go line; wait 6` then drive
 at the pylon in front of you with turbo.
+
+**Filmable scene — "Blade clip":** `power go farm air; wait 6; fly viper target wind farm` → the jet
+crosses a rotor disc: the rotor pops off the nacelle and the three blades cartwheel away 200–300 m, cutting through
+whatever they land on. `power break turbine nearest; power watch 10` folds one at the waist.
 
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
@@ -9367,6 +9377,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v701 · 2026-12-17:** Rows of 90 m wind turbines now stand on open land and offshore on monopiles, rotors turning; ram, blast or clip one with a jet and its blades fly. Try: Tab > Teleport > a wind farm (⚡), or 'power go farm air' then 'fly viper target wind farm'.
 
 - **v700 · 2026-12-17:** The Thermal 3 glider now climbs in rising air: thermals (dust swirls spiralling up) and ridge lift on windward slopes, with a beeping variometer. Try: thermal go — a glider circling the nearest thermal; or fly glider and steer into the dust columns.
 

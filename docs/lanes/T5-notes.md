@@ -712,6 +712,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   streetsMemo 4000 → 1500, country lattice caches 12000 → 5000. Not re-measured (build-don't-test): re-check with
   `node scripts/perf/leak.mjs --mode flight --minutes 10`.
 
+- **S11 Wind farms & power lines** (`src/features/power/`, feature `power`, slot postVehicle, `ctx.features.power`):
+  - `PowerSystem.ts`: scans scatter chunk data (T3 hook `terrain.scatterChunk / scatterHide / scatterUnhide`, backed by
+    `ScatterRenderer.hideInstance / unhideKeys`) every 0.4 s within 600 m (low 400): pylon box proxies (staticProp /
+    metal, G.WORLD) + turbine records (no proxies: scatter trunk colliders exist). Pylons break on accumulated
+    `damage.hit` dp (impact × 5; ignores source 'power.snap'); scatter turbines through the `turbine` scatterIntercept
+    (rotor = same index i in ST.rotor, hidden by us). Wrecks: D03 columns (`write` → PartMesh instanced slots, LOCAL
+    minus mesh.position), nacelle + 3 blades = dynamic bodies (cap 24, settle → body removed, part stays), blades cut
+    with D01 impact every 0.12 s while > 15 m/s. Domino: cable spans touching a fallen pylon (start or end ±1 m) →
+    hidden, verlet rope (Ropes.ts, 16, LineSegments), arc (sparks + fx.flash + electric D01), neighbour queued
+    (p 0.75, 0.5–1 s, ≤ 10 deep; command uses 0.9). First pylon of a chain → `towns.cutPower` (nearest loaded town
+    ≤ 7 km). Rotor clip: focus segment crossing a rotor disc (focus speed > 25 m/s). `power watch` camera override.
+  - Wind farms: `gen.ts` S01 type `place.windfarm` (priority −5: never removes another site, so workers needn't
+    import it; no pad / gate), sliced `farmLayoutJob` (rows, road clearance from lattice + country chords, offshore
+    5–30 m water on monopiles); `Farms.ts` = S01 builder target, ONE tower + ONE rotor InstancedMesh for all farms,
+    proxies (cylinder + nacelle) within the proxy radius → `power.farmTurbines` (src 1: cx = farm id, i = turbine).
+  - S05 hook (mine): `TownSystem.cutPower(key, on, ax, az)` + `cutKeys()`: persistent (re-applied on rebuild),
+    1.6 s flicker then a 90 m/s lamp-dark front from the line's side, windows at the end. Exposed on `TownsApi`.
+  - `lines.ts`: line lattice from scatter.ts's exported `powerNode / PL_CELL / PL_SPAN` (T3 hook: exports only).
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -790,6 +808,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Python edits on Windows: ALWAYS `open(p, encoding='utf-8', newline='')` for read AND write: the default cp1252
   write of a non-ASCII replacement truncated a file to 0 bytes mid-write (S10 lost Carousel.ts once).
 
+- S11: D01 apply positions must be dedicated vectors (`_apP / _arcP` in PowerSystem): `damage.hit` listeners (ours
+  included) run nested and stage turbines with the shared temps. A pylon / turbine hidden by us is a scatter broken
+  key: `newGeneration()` (reality wave) clears it; `damage.restored` (full) restores the scatter itself.
+
 ## Decisions
 - Positions are absolute Float64 everywhere in traffic; render/physics subtract `origin.offset` → no originShift code.
 - Pileup setup forces fog sight 70 m + slow reactions for 90 s (the weather itself fades in slowly).
@@ -818,6 +840,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- S11 left (untested in a browser: user rule): tune blade launch (bladeBoost / bladeOut / bladeUp) and pylon hp by
+  eye; scatter turbines only break through the scatter's own toughness rules (impact ≥ impactSpeed × 7) besides the
+  rotor clip; dominoes stop where scatter chunks aren't loaded (~structureRadius); far wind farms have no LOD (≤ 5.2 km
+  view, 2 draws); the offshore monopile vanishes with its tower; U02 ⚡ map pins come from the places provider only.
 - S09 left: untested in a browser (user rule): tune hangar fold / tower topple / mushroom / SAM salvo rates by eye;
   the fence has no colliders (slow cars pass through); turrets don't pitch; far silhouette doesn't show damage.
 - Causeways (untested in a browser: user rule): the humpback is a crest, not a jump (no kicker); a real rock-fill

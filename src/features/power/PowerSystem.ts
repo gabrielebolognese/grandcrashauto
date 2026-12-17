@@ -14,6 +14,7 @@ import { POWER } from './config';
 import { BLADE_L, HUB_FWD, HUB_Y, PYLON_ATTACH, PYLON_H, PartMesh, bladeGeometry, nacelleGeometry, pylonCentredGeometry, towerHighGeometry, towerLowGeometry } from './parts';
 import { Ropes } from './Ropes';
 import { PowerSound } from './sound';
+import { WindFarms } from './Farms';
 
 /**
  * S11 · Wind turbines & power lines become physical.
@@ -148,6 +149,8 @@ export class PowerSystem implements FeatureSystem {
   readonly name = 'power';
   readonly stats = { pylons: 0, turbines: 0, pylonsDown: 0, turbinesDown: 0, rotorsOff: 0, bodies: 0, ropes: 0, chains: 0, townsDark: 0, maxDomino: 0 };
   farms: FarmHooks | null = null;
+  /** Slice C: the wind farms (S01 builder target). */
+  windFarms: WindFarms | null = null;
   /** Wind-farm turbines near the focus (slice C fills it every scan). */
   farmTurbines: TurbRec[] = [];
 
@@ -243,6 +246,14 @@ export class PowerSystem implements FeatureSystem {
       ev.on('physicsBudget.cleanup', () => this.clearWrecks()),
     );
     ctx.terrain?.scatterIntercept?.('turbine', (b) => this.onScatterTurbine(b));
+    try {
+      const wf = new WindFarms(ctx, this);
+      this.windFarms = wf;
+      this.farms = wf;
+      this.resetFarms = () => wf.reset();
+    } catch (err) {
+      reportError('[power] wind farms failed', err);
+    }
     this.inited = true;
   }
 
@@ -772,7 +783,8 @@ export class PowerSystem implements FeatureSystem {
   private landed(p: THREE.Vector3, energy: number): void {
     this.sound.thud(p, Math.min(1.2, 0.4 + Math.sqrt(Math.max(0, energy)) * 0.1));
     try {
-      this.ctx.fx.dust(p, 2.2, 0xcfc6b4);
+      if (p.y < 1.5) this.ctx.fx.splash?.({ position: _v.set(p.x, 0.2, p.z), velocity: _v2.set(0, -25, 0), size: 18 });
+      else this.ctx.fx.dust(p, 2.2, 0xcfc6b4);
     } catch {
       /* fx optional */
     }
@@ -1148,6 +1160,7 @@ export class PowerSystem implements FeatureSystem {
       } else this.prevFocus.copy(this.focus);
       this.focus.copy(f);
     }
+    this.windFarms?.update(dt);
     this.scanT -= dt;
     if (this.scanT <= 0) {
       this.scanT = POWER.scanEvery;
@@ -1231,5 +1244,8 @@ export class PowerSystem implements FeatureSystem {
     if (!this.inited) return;
     for (const p of [this.towerLo, this.towerHi, this.nacelles, this.blades, this.pylons]) p.dispose();
     this.ropes.dispose();
+    this.windFarms?.dispose();
+    this.windFarms = null;
+    this.farms = null;
   }
 }
