@@ -54,6 +54,11 @@ export class ExodusSounds {
     this.ctx.audio.cineSirens?.exodusRaid(points);
   }
 
+  /** The emergency alert on your own phone (the three-pulse alert tone). */
+  phoneAlert(): void {
+    this.ctx.audio.cineSirens?.alert();
+  }
+
   private queue(pos: Vec3Like, kind: number): void {
     if (this.qn >= CAP) {
       this.stats.dropped++;

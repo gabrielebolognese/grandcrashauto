@@ -787,6 +787,13 @@ export class SirenSounds {
     }
   }
 
+  /** T8-N06 · Exodus: the emergency alert tone on your own phone (ui bus). */
+  alert(): boolean {
+    const ok = CINE.alert.enabled && alertTone(this.ac, this.sfx, CINE.alert.level);
+    if (ok) this.stats.alerts++;
+    return ok;
+  }
+
   /**
    * T8-N06 · Exodus: sound the air-raid towers on these LOCAL poles (x y z triples, top of the pole) until `null`
    * (then the all-clear tone and the wind-down). Each new tower takes the nearest free pole to the listener.

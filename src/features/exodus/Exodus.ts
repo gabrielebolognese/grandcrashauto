@@ -147,6 +147,10 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
   standaloneJams = 0;
   private off: (() => void)[] = [];
   private chip: { setLabel(t: string): void } | null = null;
+  private banner = new AlertBanner();
+  private realT = 0;
+  /** R04 density before our jams silenced the live traffic (null = untouched). */
+  private trafficWas: string | null = null;
   stats = { spawned: 0, exited: 0, boarded: 0, lifted: 0, ragdolls: 0, dived: 0, lastStand: 0, evacuations: 0, threats: 0 };
 
   constructor(private ctx: GameContext) {}
@@ -462,7 +466,15 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     } catch {
       /* C04 optional */
     }
-    ctx.events.emit('toast', { text: `🚨 Evacuate ${z0.name}! Sirens across the zone, the roads out are filling up`, ms: 3200 });
+    this.banner.show(`Evacuate ${z0.name === 'here' ? 'this area' : z0.name} now`, this.threat ? `${this.threat.kind[0].toUpperCase()}${this.threat.kind.slice(1)} incoming. Leave by the nearest exit, do not use the highway.` : 'Leave by the nearest exit. Follow the sirens. Do not return until the all clear.', 6500, this.realT);
+    ctx.audio.cineExodus?.phoneAlert();
+    ctx.events.emit('vibrate', { pattern: [400, 200, 400, 200, 400] });
+    try {
+      const tr = ctx.features.traffic as { panic?(p: THREE.Vector3, r: number): number } | undefined;
+      tr?.panic?.(c, Math.max(z0.hw, z0.hd));
+    } catch {
+      /* R04 optional */
+    }
     ctx.events.emit('perf.prewarm' as never, { key: 'exodus' } as never);
     return `exodus: evacuating ${z0.name} (${z0.circle ? `r ${Math.round(z0.hw)} m` : `${Math.round(z0.hw * 2)}×${Math.round(z0.hd * 2)} m`}), ${this.exits.length} exits, ${this.jam.count} cars in the jam, ${this.doors.length} doors, ${this.roofs.length} rooftop groups`;
   }
@@ -673,8 +685,15 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
   forceLastStand(): string {
     const h = this.player();
     const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
-    if (this.phase === 'idle') this.evacuate();
+    const fresh = this.phase === 'idle';
+    if (fresh) this.evacuate();
     const rep = this.onThreat({ x: h.position.x + fx * 700, z: h.position.z + fz * 700, radius: 1200, eta: EX.lastStandEta, kind: 'something' });
+    if (fresh || (this.walkers?.live ?? 0) < 200) {
+      // straight to the streets: the pour-out starts and a crowd is already out between you and it
+      this.t = Math.max(this.t, EX.alertS);
+      this.startPour();
+      this.burst(this.rx(h.position.x + fx * 350), this.rz(h.position.z + fz * 350), 500, this.ctx.quality.isMobile ? 150 : 500);
+    }
     this.lastStandDone = false;
     this.runLastStand();
     return rep + ' · the last stand: everyone near it turns and films';
@@ -729,6 +748,9 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     } catch {
       /* director */
     }
+    this.banner.show(`Impact in ${Math.max(1, Math.round(th.eta > 0 ? th.eta : 10))} seconds`, 'Take shelter immediately.', 4000, this.realT);
+    ctx.audio.cineExodus?.phoneAlert();
+    ctx.events.emit('vibrate', { pattern: [600, 150, 600] });
     ctx.events.emit('toast', { text: `📱 The last stand: ${made} people stop, turn and film it`, ms: 2600 });
   }
 
@@ -762,6 +784,8 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
       r.heli?.despawn();
       r.heli = null;
     }
+    this.banner.show('All clear', 'The emergency is over. You may return home.', 4500, this.realT);
+    this.ctx.audio.cineExodus?.phoneAlert();
     this.ctx.events.emit('toast', { text: '✅ All clear: the sirens wind down, people slowly walk back', ms: 2600 });
     return 'exodus: all clear (sirens wind down, people walk back, the jam unwinds over 60 s; wrecks stay)';
   }
@@ -834,9 +858,33 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
 
   // ─────────────────────────────── per frame ───────────────────────────────
 
+  uiUpdate(realDt: number): void {
+    this.realT += realDt;
+    this.banner.update(this.realT);
+  }
+
+  /** R04's live traffic would drive straight through the static jam: it pauses while jam lines exist. */
+  private syncTraffic(): void {
+    const tr = this.ctx.features.traffic as { density?: string; setDensity?(d: string): void } | undefined;
+    if (!tr?.setDensity) return;
+    const want = (this.jam?.lines.length ?? 0) > 0 && !this.jam!.unwinding;
+    try {
+      if (want && this.trafficWas === null) {
+        this.trafficWas = tr.density ?? 'normal';
+        if (this.trafficWas !== 'off') tr.setDensity('off');
+      } else if (!want && this.trafficWas !== null) {
+        if (tr.density === 'off' && this.trafficWas !== 'off') tr.setDensity(this.trafficWas);
+        this.trafficWas = null;
+      }
+    } catch {
+      /* R04 optional */
+    }
+  }
+
   update(dt: number): void {
     const w = this.walkers, jam = this.jam;
     if (!w || !jam) return;
+    if ((this.frameN = (this.frameN + 1) % 30) === 0) this.syncTraffic();
     if (this.autoCooldown > 0) this.autoCooldown -= dt;
     const ctx = this.ctx;
     const h = this.player();
@@ -872,6 +920,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     }
   }
   private chipLbl = '';
+  private frameN = 0;
 
   private tickPhases(dt: number): void {
     this.t += dt;
@@ -1006,6 +1055,21 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     }
   }
   private doorCursor = 0;
+
+  /** n people out of the doors within rad of a root-space point at once (forced last stand). */
+  private burst(x: number, z: number, rad: number, n: number): void {
+    const w = this.walkers!;
+    let made = 0;
+    const near = this.doors.filter((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < rad * rad);
+    const src = near.length ? near : this.doors;
+    for (let k = 0; k < n * 2 && made < n && src.length; k++) {
+      const d = src[Math.floor(Math.random() * src.length)];
+      const i = w.spawn(WK.flee, d.x + (Math.random() - 0.5) * 6, d.y, d.z + (Math.random() - 0.5) * 6, EX.runMin + Math.random() * (EX.runMax - EX.runMin), Math.random() * 1000, 0);
+      if (i < 0) break;
+      made++;
+      this.stats.spawned++;
+    }
+  }
 
   private spawnJamWalkers(n: number, evac: boolean): void {
     const w = this.walkers!, jam = this.jam!;
@@ -1581,6 +1645,7 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
     for (const f of this.off) f();
     this.off.length = 0;
     this.reset(false);
+    this.syncTraffic();
     this.walkers?.dispose();
     this.jam?.dispose();
     this.sirens?.dispose();
@@ -1589,5 +1654,46 @@ export class ExodusSystem implements FeatureSystem, WalkerSteer {
       this.busMesh.geometry.dispose();
     }
     this.root?.removeFromParent();
+    this.banner.dispose();
+  }
+}
+
+/** The emergency alert on YOUR phone: a phone-style banner sliding in from the top (DOM, no backdrop-filter). */
+class AlertBanner {
+  private el: HTMLDivElement | null = null;
+  private hideAt = 0;
+
+  show(title: string, body: string, ms: number, now: number): void {
+    if (typeof document === 'undefined') return;
+    if (!this.el) {
+      const el = document.createElement('div');
+      el.className = 'exodus-alert keep';
+      el.style.cssText =
+        'position:fixed;left:50%;top:10px;transform:translate(-50%,-140%);z-index:60;width:min(420px,92vw);' +
+        'background:rgba(250,248,244,0.97);color:#1d1f24;border-radius:18px;padding:10px 14px 11px;' +
+        'box-shadow:0 10px 30px rgba(0,0,0,0.35);font:14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;' +
+        'transition:transform 0.45s cubic-bezier(.2,.9,.3,1.2);pointer-events:none;';
+      document.body.appendChild(el);
+      this.el = el;
+    }
+    this.el.innerHTML =
+      '<div style="display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.06em;color:#b8302a;font-weight:700">' +
+      '<span style="font-size:15px">⚠️</span>EMERGENCY ALERT<span style="margin-left:auto;color:#777;font-weight:500;letter-spacing:0">now</span></div>' +
+      `<div style="font-weight:700;margin-top:3px">${title}</div><div style="color:#444;margin-top:1px">${body}</div>`;
+    const el = this.el;
+    requestAnimationFrame(() => (el.style.transform = 'translate(-50%,0)'));
+    this.hideAt = now + ms / 1000;
+  }
+
+  update(now: number): void {
+    if (this.el && this.hideAt > 0 && now > this.hideAt) {
+      this.el.style.transform = 'translate(-50%,-140%)';
+      this.hideAt = 0;
+    }
+  }
+
+  dispose(): void {
+    this.el?.remove();
+    this.el = null;
   }
 }

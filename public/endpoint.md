@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 882 · 2026-12-17
+Endpoint version: 883 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8939,7 +8939,9 @@ Aliases: `bigtop` = `circus`.
 ### T8-N06 · Exodus
 
 A disaster movie on demand. **Evacuate** and the start city (or the town you're in, or a circle round you) does what
-cities do in films right before the thing arrives: **air-raid sirens** rise on poles at the big intersections and
+cities do in films right before the thing arrives: **your own phone buzzes with an EMERGENCY ALERT** (alert tone,
+vibration, a phone-style banner at the top of the screen; again 10 s before a known impact and at the all clear),
+**air-raid sirens** rise on poles at the big intersections and
 wind up (positioned, every one detuned, the wail echoes across the zone), everyone stops and looks at their phone,
 then people **pour out of the building doors** and run to the exits along a **flow field** (Dijkstra over the zone:
 streets cheap, buildings blocked, the threat's reach expensive): the sidewalks turn into rivers. Buses wait with
@@ -8950,7 +8952,8 @@ The centrepiece is **the jam**: every road leaving the zone fills with 1–5 km 
 (2 000 desktop / 500 phones; sedans, hatchbacks, SUVs, vans, buses, trucks; canoes and luggage on roofs; open doors on
 abandoned cars; 1 in 40 with hazards) that **breathe** (stop-and-go waves running back down the line, brake lights
 flaring red when they stop), honk (a horn chorus around the camera + a distant city of horns), with people walking
-between the lanes and standing on roofs filming. It costs ≤ 10 draw calls and zero physics bodies at rest.
+between the lanes and standing on roofs filming. It costs ≤ 10 draw calls and zero physics bodies at rest. While jam lines exist the live R04 traffic pauses
+(density off; restored afterwards) so no car drives through the gridlock.
 **Touch it** (drive in, a blast, any D01 hit): the cars you reach become real bodies and push their neighbours (a
 chain of up to 40 per second: pile-ups ripple), hard hits smash glass, start a **car-alarm wave** that flashes down
 the line at 30 m/s with alarm voices riding the front, and 1 in 8 catches fire; people on the roofs fly off as
@@ -11717,6 +11720,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v883 · 2026-12-17:** Evacuating now buzzes YOUR phone too: an EMERGENCY ALERT banner + alert tone (again 10 s before impact and at the all clear). exodus laststand now fills the street with a crowd that turns and films. Live traffic pauses while a jam stands.
 
 - **v882 · 2026-12-17:** Drive through Vertigo's red-and-white barrier arms (ramp foot and elevator lane) and they snap off; the corner kiosks have breakable glass; distant parked cars are lighter on the GPU.
 
