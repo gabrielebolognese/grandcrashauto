@@ -82,6 +82,8 @@ export const HELI_BOARD = 'heli' as unknown as PlaneTypeId;
 /** SH05 classifyTouchdown temps (deck velocity, a Rapier read) */
 const _tdV = new THREE.Vector3();
 const _tdL = { x: 0, y: 0, z: 0 };
+/** P07: setTranslation target of the updraft lift (written and passed at once). */
+const _lt = { x: 0, y: 0, z: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -147,6 +149,13 @@ export class PlaneSystem implements IPlaneSystem {
   private gear: PlaneGear | null = null;
   /** P07 float gear (seaplane floats / flying-boat hull): null for land planes. */
   private floatGear: FloatGear | null = null;
+  /**
+   * P07 · rising air (thermals, ridge lift; the aircraft feature sets it): m/s of updraft at a LOCAL point for the type
+   * flown (0 = still air). The air mass carries the plane up (its aero sees the same airflow), so the assists don't
+   * fight it. `airLift` = this step's value (the variometer / V/S add it).
+   */
+  liftAt: ((x: number, y: number, z: number, type: PlaneTypeId) => number) | null = null;
+  airLift = 0;
   private model: FlightModel | null = null;
   private interp = new BodyInterpolator();
   private inputs: FlightInputs = defaultInputs();
@@ -1680,12 +1689,12 @@ export class PlaneSystem implements IPlaneSystem {
     return this.throttleForSpeed(v);
   }
 
-  /** Crashed or otherwise wrecked (user: no engine blasts after a crash, hard landings included). */
   /** P07: the floats / boat hull are on the water right now (seaplane, flying boat). */
   get onWater(): boolean {
     return !!this.floatGear && this.floatGear.wet > 0;
   }
 
+  /** Crashed or otherwise wrecked (user: no engine blasts after a crash, hard landings included). */
   get wrecked(): boolean {
     return this.crashed || this.split || this.gearCollapsed || this.wreckImpact;
   }
@@ -2651,6 +2660,19 @@ export class PlaneSystem implements IPlaneSystem {
     this.wingFailTorque(dt, body);
     // P07: the water carries the floats / hull (FlightModel.step reset the forces; add them on top)
     if (FG && FG.wet > 0 && this.body === body) FG.apply(body);
+    // P07: rising air carries light planes up (the air mass moves, the airflow over the wing stays the same)
+    this.airLift = 0;
+    const lift = this.liftAt;
+    if (lift && this.type && !this.onGround && !this.crashed && this.agl > 2 && this.body === body) {
+      const w = lift(t.x, t.y, t.z, this.type);
+      if (w !== 0 && Number.isFinite(w)) {
+        this.airLift = w;
+        _lt.x = t.x;
+        _lt.y = t.y + w * dt;
+        _lt.z = t.z;
+        body.setTranslation(_lt, true);
+      }
+    }
 
     // Fallbacks when nobody else classified the crash: under water, or falling out of the world.
     const water = FG?.waterY ?? this.waterAt(t.x, t.z);
@@ -3075,7 +3097,7 @@ export class PlaneSystem implements IPlaneSystem {
       s.groundSpeedKmh = len2(v.x, v.z) * KMH;
       s.altitude = s.position.y;
       s.altitudeAgl = this.agl;
-      s.verticalSpeed = v.y;
+      s.verticalSpeed = v.y + this.airLift; // P07: the rising air the glider rides
       s.heading = ((model.heading / DEG) % 360 + 360) % 360;
       s.pitch = model.pitch / DEG;
       s.bank = model.bank / DEG;

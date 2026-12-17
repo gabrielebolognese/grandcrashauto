@@ -27,6 +27,17 @@ export const ACFG = defineFeatureConfig('aircraft', {
     radius: 2.5,
     radiusPerMJ: 1.5,
   },
+  thermals: {
+    /** × every thermal's strength (2.5–4.5 m/s by day), ridge lift per m/s of wind blowing up the slope. */
+    strength: 1,
+    ridgeK: 0.9,
+    /** Dust swirls drawn in the columns while you ride them; variometer volume (0 = off). */
+    dust: true,
+    vario: 0.07,
+    /** The glider's thermal autopilot (`thermal circle`): orbit radius (m) and max bank (deg). */
+    circleR: 85,
+    circleBankDeg: 48,
+  },
 });
 
 export type CargoKind = 'cars' | 'crates' | 'cows' | 'barrels';

@@ -14,7 +14,10 @@ import { SKY_SPEED } from '../../missiles/AirTraffic';
 import { EXTRA_PLANE_TYPES, type ExtraPlaneTypeId } from '../../plane/types';
 import { CargoBay } from './Cargo';
 import { WaterFx } from './WaterFx';
+import { Thermals } from './Thermals';
+import type { AutopilotCmd, AutopilotFn, PlaneTypeId } from '../../plane/types';
 import { ACFG, CARGO_KINDS, type CargoKind } from './config';
+import { len2 } from '../../core/math';
 
 const NAME = 'aircraft';
 
@@ -42,15 +45,90 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   readonly name = NAME;
   readonly cargo: CargoBay;
   readonly water: WaterFx;
+  readonly thermals: Thermals;
+  /** The glider's thermal autopilot (`thermal circle`): on, the column it circles (ABSOLUTE x/z), climb log. */
+  circling = false;
+  private circleC = new THREE.Vector3();
+  private circleR = 85;
+  private circleFrom = 0;
+  private circleT = 0;
+  private readonly circleFn: AutopilotFn;
 
   constructor(private ctx: GameContext) {
     this.cargo = new CargoBay(ctx);
     this.water = new WaterFx(ctx);
+    this.thermals = new Thermals(ctx);
+    this.circleFn = (dt, pos, vel, out) => this.circleStep(dt, pos, vel, out);
     ctx.features.aircraft = this;
   }
 
   init(): void {
     this.cargo.init();
+    this.thermals.init();
+    // the glider rides thermals + ridge lift (PlaneSystem moves the air mass up; assists unaffected)
+    const P = this.ctx.planes as unknown as { liftAt: ((x: number, y: number, z: number, t: PlaneTypeId) => number) | null };
+    P.liftAt = (x, y, z, t) => (t === 'glider' ? this.thermals.liftAt(x, y, z) : 0);
+  }
+
+  private get ap(): { autopilot: AutopilotFn | null; pilotInput: number } {
+    return this.ctx.planes as unknown as { autopilot: AutopilotFn | null; pilotInput: number };
+  }
+
+  /** Start / stop circling the nearest thermal (glider only). Report text. */
+  circle(on: boolean): string {
+    const P = this.ctx.planes;
+    if (!on) {
+      if (this.circling && this.ap.autopilot === this.circleFn) this.ap.autopilot = null;
+      this.circling = false;
+      return 'thermal autopilot off';
+    }
+    if (!(P.active && !P.crashed && P.currentType === 'glider')) return 'error: fly the glider first (fly glider agl 400)';
+    const p = P.state.position;
+    const n = this.thermals.nearest(p.x, p.z, this.circleC);
+    if (!n) return 'error: no thermal within 3 km';
+    const o = this.ctx.origin.offset;
+    this.circleR = ACFG.thermals.circleR;
+    this.circling = true;
+    this.circleFrom = p.y;
+    this.circleT = 0;
+    this.ap.autopilot = this.circleFn;
+    const d = Math.round(len2(this.circleC.x - o.x - p.x, this.circleC.z - o.z - p.z));
+    return `🌀 circling the thermal ${d} m away (≈ ${n.w.toFixed(1)} m/s up to ${Math.round(n.top)} m) · move the stick to take over`;
+  }
+
+  /** Orbit law: head for the column, then bank on a circle of circleR around it (left or right, as you arrive). */
+  private circleStep(dt: number, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, out: AutopilotCmd): boolean {
+    const P = this.ctx.planes;
+    if (!this.circling || P.currentType !== 'glider' || this.ap.pilotInput > 0.25) {
+      this.circling = false;
+      return false;
+    }
+    this.circleT += dt;
+    const o = this.ctx.origin.offset;
+    const rx = pos.x - (this.circleC.x - o.x), rz = pos.z - (this.circleC.z - o.z);
+    const d = len2(rx, rz);
+    const V = Math.max(15, len2(vel.x, vel.z));
+    const R = this.circleR;
+    const maxB = (ACFG.thermals.circleBankDeg * Math.PI) / 180;
+    let bank: number;
+    if (d > 3 * R) {
+      // fly to the column: heading error → bank
+      const brg = Math.atan2(-rx, -rz);
+      const hdg = Math.atan2(vel.x, vel.z);
+      let e = hdg - brg;
+      e = Math.atan2(Math.sin(e), Math.cos(e));
+      bank = Math.max(-maxB, Math.min(maxB, e * 1.4)); // e > 0: the target is to the right of the nose
+    } else {
+      const L = rz * vel.x - rx * vel.z; // > 0: circling left (counter-clockwise from above)
+      const dir = L > 0 ? -1 : 1;
+      const b0 = Math.atan((V * V) / (9.81 * R));
+      bank = dir * Math.max(0.1, Math.min(maxB, b0 + 0.9 * ((d - R) / R)));
+    }
+    out.bank = bank;
+    out.gamma = (-(1.5 + 2.6 * Math.min(1, Math.abs(bank) / 0.8)) * Math.PI) / 180;
+    out.speed = 999; // = throttle 1: the glider's airbrakes stay in
+    out.brake = 0;
+    return true;
   }
 
   get cargoFlying(): boolean {
@@ -90,11 +168,43 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   update(dt: number): void {
     this.cargo.update(dt);
     this.water.update(dt);
+    const P = this.ctx.planes;
+    const glider = this.ctx.game.mode === 'plane' && P.active && !P.crashed && P.currentType === 'glider';
+    this.thermals.active = glider;
+    this.thermals.vario = glider ? P.state.verticalSpeed : 0;
+    if (this.circling && !glider) this.circle(false);
+    if (this.circling && this.circleT < 0.5) this.circleFrom = P.state.position.y;
+    if (this.circling) this.thermals.stats.climbed = Math.round(P.state.position.y - this.circleFrom);
+  }
+
+  uiUpdate(realDt: number): void {
+    const run = this.ctx.game.state === 'driving';
+    if (!run) this.thermals.active = false; // paused / menus: no dust, no vario
+    this.thermals.update(run ? realDt : 0);
+  }
+
+  /** `thermal go`: the glider 260 m up on the edge of the nearest thermal, heading round it, circling. */
+  thermalGo(): string {
+    const { ctx } = this;
+    const P = ctx.planes;
+    const cam = ctx.engine.camera.position;
+    const from = P.active ? P.state.position : cam;
+    const n = this.thermals.nearest(from.x, from.z, this.circleC);
+    if (!n) return 'error: no thermal within 3 km';
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    const o = ctx.origin.offset;
+    const cx = this.circleC.x - o.x, cz = this.circleC.z - o.z;
+    const R = ACFG.thermals.circleR;
+    P.spawnAir?.('glider', cx + R, cz, 260, 0, 1, 31);
+    return `${this.circle(true).startsWith('error') ? 'glider in the thermal' : '🌀 glider on the edge of a thermal, circling'} (≈ ${n.w.toFixed(1)} m/s, base ${Math.round(n.top - this.circleC.y)} m over the ground) · watch the climb: gca.json().features.aircraft.thermal`;
   }
 
   dispose(): void {
     this.cargo.dispose();
     this.water.dispose();
+    this.thermals.dispose();
+    const P = this.ctx.planes as unknown as { liftAt: unknown };
+    P.liftAt = null;
     if (this.ctx.features.aircraft === this) delete this.ctx.features.aircraft;
   }
 }
@@ -157,6 +267,23 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+registerAgentCommand(
+  'thermal',
+  (a) => {
+    if (!sys) return 'error: the aircraft feature is off';
+    const w = a[0] ?? 'circle';
+    if (w === 'off' || w === 'stop') return sys.circle(false);
+    if (w === 'go' || w === 'here') return sys.thermalGo();
+    if (w === 'info') {
+      const T = sys.thermals.stats;
+      return `thermal autopilot ${sys.circling ? 'ON' : 'off'} · strongest lift seen ${T.maxLift} m/s · climbed ${T.climbed} m this circle`;
+    }
+    return sys.circle(true);
+  },
+  'thermal [circle|go|off|info] · glider: circle the nearest thermal (autopilot, the stick takes over) · go = a glider 260 m up on the edge of the nearest one, circling · thermals: rising columns (dust swirls) by day, + ridge lift on windward slopes; the vario beeps faster as you climb',
+  { feature: NAME, aliases: ['soar'] },
+);
+
 registerAgentState(NAME, (ctx) => {
   const C = sys?.cargo;
   if (!C) return null;
@@ -164,6 +291,7 @@ registerAgentState(NAME, (ctx) => {
   const P = ctx.planes as unknown as { onWater?: boolean };
   return {
     flying: ctx.game.mode === 'plane' && ctx.planes.active ? t : null,
+    thermal: sys ? { circling: sys.circling, lift: Math.round(((ctx.planes as unknown as { airLift?: number }).airLift ?? 0) * 10) / 10, vs: Math.round(ctx.planes.state.verticalSpeed * 10) / 10, alt: Math.round(ctx.planes.state.altitude), ...sys.thermals.stats } : null,
     water: { onWater: !!P.onWater, onGround: ctx.planes.state.onGround, kmh: Math.round(ctx.planes.state.groundSpeedKmh), agl: Math.round(ctx.planes.state.altitudeAgl * 10) / 10, ...(sys?.water.stats ?? {}) },
     cargo: {
       kind: C.kind,
