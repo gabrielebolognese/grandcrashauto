@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 721 · 2026-12-17
+Endpoint version: 722 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1389,6 +1389,41 @@ walls that run for 50 km, dead machines and black monoliths: brutal scale. `time
   - "Breach": `time 20:30; wall go air; panel drop nearest; cam director; wait 30` (sirens, horns, searchlights, slam).
   - "The crawler wakes": `day; crawler go; wait 3; crawler wake; wait 30`.
   - "The hive comes down": `day; arcology go air; wait 4; arcology collapse; cam director; wait 20`.
+
+### B21 · Giant's table
+
+**Giant's table.** Ring 4, north-north-east (home bearing 30°, beyond 700 km): a room without walls scaled 1,300×.
+You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoes. `time 17:00; tabletop go jet`.
+
+- **Where:** `biome go table [agl N]` or `table go [air|top|floor] [car|viper|jumbo…]`: air = in a jet 3.5 km out at
+  1,100 m facing the nearest table (default), top = standing on the table top at the end of the placemat (car by
+  default), floor = at the foot of a table leg looking up. Places → Giant's table · Table Top (runway) (`table.top`, a
+  landing approach 4 km out on the runway line) / Coffee Cup (`table.cup`) / Domino Line (`table.dominoes`) / House of
+  Cards (`table.cards`) / Grandfather Clock / Teapot / Book Tower (`table.clock|teapot|tower`, when one is near).
+- **The floor:** dead flat, endless polished oak floorboards 200 m wide (each board its own tone, grain along it,
+  shallow 0.5 m seams, staggered board ends), parquet panels 6 km wide whose boards turn 90° at a walnut frame,
+  rugs the size of districts (raised 1–3 m, red / blue / gold, a medallion, border bands, a fringe at the ends), a
+  varnish sheen. Scatter: crumbs (2–6 m) under the tables, 26 m coins, buttons, bouncing glass marbles, paper clips,
+  loose threads on the rugs, dust bunnies. Warm late-afternoon room light with the sun kept low (long shadows), dust
+  motes. Roads are masking-tape strips with marker-pen lane lines.
+- **The room sets** (one per 6 km): a **dining table** (top 2,500 × 1,400 × 60 m, its surface **1,000 m** above the
+  rug, 80 m legs), **4–6 chairs** (seats at 600 m, backs at 1,200 m; drive between their legs; now and then one lies
+  knocked over), on the table a **placemat runway**, a **coffee cup on its saucer with a 100 m lake of coffee**, a
+  plate, a fork and knife (250 m), a spoon, a 230 m pencil, book stacks, red / blue toy cars, crumbs; on the floor
+  **book stacks 300–450 m**, a **2 km floor lamp** (its shade glows at night like a moon), toy cars bigger than any
+  building, a 90 m beach ball, in 1 set of 3 a **line of 25 dominoes 120 m tall** (the last one stands over a toy car),
+  in 1 of 4 a **690 m house of 40 cards**, in ~1 of 3 a landmark: a **2.5 km grandfather clock**, a **teapot** the size
+  of a hill or an 18-book **Book Tower**. Everything is drawn to 40 km (30 medium, 18 low) in one draw call.
+- **The table-top runway:** every standing table's placemat is an **S02 airstrip** (`tt.<set>` in `airports`, type
+  branch: a 1.2 km runway, an apron with 2 parked planes) 1 km up. `tabletop go [jet|viper|jumbo|prop…]` (default a
+  Viper) starts you on it: take off, then dive off the table edge into the 1 km drop. Landing works on the table top
+  anywhere (it is ground). `table go top car` = drive to the edge and off it.
+- **Commands:** `table [status | go … | restore]` (aliases `gianttable`, `room`), `tabletop go [type]`. Target words for
+  `target` / `fly … target`: table, cup / coffee, dominoes, cards, lamp. Feature state `table` in `gca.json().features`.
+
+**Filmable scene — "Off the table":** `time 17:00; tabletop go jet; wait 2; throttle 100; wait 12; dive; wait 10` (the
+Viper climbs off the placemat, the cup and plate slide past, then the nose drops over the edge and the rug rushes up
+from 1 km below).
 
 ### B23 · Neon realm
 
@@ -9509,6 +9544,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v722 · 2026-12-17:** Ring 4 north-north-east is now a giant's room: endless oak floorboards and rugs, 1 km dining tables with chairs, coffee cups, books, toy cars, dominoes, houses of cards, 2 km floor lamps and grandfather clocks. Try 'biome go table' or 'tabletop go jet' to take off from a placemat runway 1 km up (God > Chaos > Giant's table).
 
 - **v721 · 2026-12-17:** Hold . (or rewind 3) after a crash: the body un-dents exactly while you scrub, and on release bumpers, doors, hood, torn-off wheels, flat tyres, a split car, engine fire, turbo charge and gear are back as they were (also fleet / truck / absurd cars); craters dug after the cursor vanish.
 
