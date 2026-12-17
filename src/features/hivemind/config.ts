@@ -61,9 +61,20 @@ export const HCFG = defineFeatureConfig('hivemind', {
   /** People: launch speed (m/s). */
   personLaunch: 14,
   // ── escort ──
+  /** Rounds within this (m) of you, flying your way, get drones; homing at YOU (SAMs, dogfight AAMs): the threat range. */
   interceptRange: 300,
   interceptDrones: 3,
+  interceptRangeThreat: 1500,
+  interceptDronesThreat: 6,
+  /** Drone proximity fuse (m) on top of the round's own step travel (a 640 m/s SAM moves 11 m per step). */
+  interceptFuse: 4,
   // ── lift ──
+  /** People: grab radius round the aim point (m), at most this many at once, drones per person, pin rate (1/s) / max speed. */
+  liftPeopleR: 4.5,
+  liftPeopleMax: 6,
+  liftPeopleDrones: 14,
+  liftPeopleRate: 2.4,
+  liftPeopleMaxV: 34,
   /** kg per drone (3 t per 100), lift height above the start (m), lift PD (1/s). */
   liftKgPerDrone: 30,
   liftHeight: 32,

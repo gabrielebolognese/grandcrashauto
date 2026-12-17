@@ -673,12 +673,15 @@ export class Swarm {
         }
         const dx = _a.x - px[i], dy = _a.y - py[i], dz = _a.z - pz[i];
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < 4) {
+        const vm = Math.sqrt(_b.x * _b.x + _b.y * _b.y + _b.z * _b.z);
+        // proximity fuse swept over the round's travel this step (a 640 m/s SAM jumps 11 m per step)
+        if (d < HCFG.interceptFuse + vm * dt * 1.2) {
           w.interDone(this.tg[i], _a.x, _a.y, _a.z);
           this.boom(i, _a.x, _a.y, _a.z, -2, null, w);
           continue;
         }
-        const lead = Math.min(1.5, d / 120);
+        // aim at the meeting point: the drone and the round close at ~(drone + round) speed
+        const lead = Math.min(2, d / (HCFG.diveSpeed * 1.4 + vm + 1));
         gx = _a.x + _b.x * lead;
         gyy = _a.y + _b.y * lead;
         gz = _a.z + _b.z * lead;

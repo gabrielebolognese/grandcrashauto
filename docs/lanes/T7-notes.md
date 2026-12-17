@@ -1025,7 +1025,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hero / plane / heli / ship). Phone RECALL = context slot.
   - Hostiles: `hive hostile` / `war` / `city`; drones die on hitscan / beam `weaponFired` rays (perp < 1.6 m) and on any
     non-hivemind `damage.hit` blast radius. Escort intercepts X01 pool projectiles of non-player hosts (rocket / homing /
-    ballistic…), NOT MissileSystem SAMs (follow-up).
+    ballistic…).
+  - **N03-b**: S09 SAMs and P08 dogfight AAMs ARE X01 pool rounds (hosts team 'bases' / 'red' / 'blue'); MissileSystem's
+    own `missiles` list is only the player's launcher shots at sky planes (never a threat). Escort: `targets[i].key ===
+    'player'` = threat → range `interceptRangeThreat` 1.5 km, 6 drones, steals a non-threat slot when all 12 are busy;
+    others only while closing on you. Swarm INTER: fuse = `interceptFuse` + round speed × dt × 1.2 (a 640 m/s SAM moved
+    past the old 4 m test), lead = meet time d / (drone + round speed). Kill toast + `saves` / `intercepts` in info.
+  - People lift: `startLift` tries `npcs.personRay`, then `ragdolls.rayHit`, then the body; `grabPeople` knocks everyone
+    within `liftPeopleR` (hop 2.5 m/s), collects ≤ 6 C03 ids with 9 `ragdolls.nearest` probes (retries 12 steps while
+    the bodies spawn), `stepPeople` pins each pelvis to a sway ring under the goal (`ragdolls.pin` rate 2.4, ≤ 34 m/s +
+    host speed); `throwPeople` = `fling` (adds: carry velocity subtracted). Never seen in a browser (user rule): flock
+    / show numbers still untuned by eye.
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a

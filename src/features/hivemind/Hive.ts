@@ -6,9 +6,11 @@ import type { Handoff } from '../../game/registry';
 import { warmMaterials } from '../../core/warm';
 import { damageCore } from '../weapons/compat';
 import { Hitscan } from '../weapons/Hitscan';
+import { weaponAt } from '../weapons/registry';
 import type { HitResult, HostKind, TargetKind, WeaponDef, WeaponTarget } from '../weapons/types';
 import type { Weapons } from '../weapons/Weapons';
 import type { DestructibleHandle } from '../damage/types';
+import type { RagdollRayHit } from '../ragdolls/types';
 import { HCFG } from './config';
 import { formation, SHAPES, type ShapeId } from './Formations';
 import { Hits } from './Hits';
@@ -27,7 +29,7 @@ import { HiveTarget, TargetSet, shareOf, type HiveTargetKind } from './Targets';
 declare module '../../core/events' {
   interface GameEvents {
     /** T7-N03: the Hive released / docked / changed mode / attacked (F11, counters). */
-    'hivemind.state': { what: 'release' | 'recall' | 'mode' | 'attack' | 'show' | 'hostile' | 'war'; detail: string };
+    'hivemind.state': { what: 'release' | 'recall' | 'mode' | 'attack' | 'show' | 'hostile' | 'war' | 'intercept' | 'lift' | 'throw'; detail: string };
   }
 }
 
@@ -68,6 +70,10 @@ interface InterSlot {
   on: boolean;
   i: number;
   seq: number;
+  /** Homing at the player (first in line). */
+  threat: boolean;
+  /** X01 def index of the round (its name in the kill toast). */
+  def: number;
 }
 
 export class Hive implements FeatureSystem, SwarmWorld {
@@ -118,10 +124,25 @@ export class Hive implements FeatureSystem, SwarmWorld {
   private thrownH = -1;
   private thrownT = 0;
   private thrownV = 0;
+  /** People carried (C03 body ids, steered by the pelvis through ragdolls.pin) and their hang offsets (x, z pairs). */
+  private liftRags: number[] = [];
+  private ragOff: number[] = [];
+  private pendPeopleN = 0;
+  private readonly pendPt = new THREE.Vector3();
+  private readonly peopleC = new THREE.Vector3();
+  private readonly peoplePrev = new THREE.Vector3();
+  private readonly rh: RagdollRayHit = { id: -1, point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, owner: null };
+  /** People thrown this session. */
+  peopleThrown = 0;
   // escort intercepts
   private inter: InterSlot[] = [];
   private interScanT = 0;
   private escortDuelT = 0;
+  private threatToastT = -10;
+  private killToastT = -10;
+  /** Rounds the escort caught (session), of them homing at you. */
+  intercepts = 0;
+  saves = 0;
   // stats
   attacks = 0;
   private counterStr = '';
@@ -139,7 +160,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
     this.sound = new HiveSound(ctx);
     this.hits = new Hits(ctx, this.render, this.sound);
     this.hs = new Hitscan(ctx);
-    for (let i = 0; i < 8; i++) this.inter.push({ on: false, i: -1, seq: -1 });
+    for (let i = 0; i < 12; i++) this.inter.push({ on: false, i: -1, seq: -1, threat: false, def: -1 });
   }
 
   get weapons(): Weapons | null {
@@ -297,8 +318,8 @@ export class Hive implements FeatureSystem, SwarmWorld {
         this.finale(null);
         return;
       case 'lift':
-        if (this.liftH >= 0) this.throwLift();
-        else this.startLift();
+        if (this.lifting) this.throwLift();
+        else if (this.pendPeopleN <= 0) this.startLift();
         return;
       default:
         if (this.freshPainted()) this.attackPainted(false, true);
@@ -728,22 +749,29 @@ export class Hive implements FeatureSystem, SwarmWorld {
   }
 
   // ───────────────────────────── lift ─────────────────────────────
+  /** Carrying something (a body or people). */
+  get lifting(): boolean {
+    return this.liftH >= 0 || this.liftRags.length > 0;
+  }
+
   startLift(target?: HiveTarget): string {
     const { ctx } = this;
     const w = this.weapons;
     let body = null as ReturnType<typeof ctx.physics.world.getRigidBody> | null;
+    if (target?.kind === 'person') return this.grabPeople(target.pos);
     if (target && target.bodyH >= 0) body = ctx.physics.world.getRigidBody(target.bodyH);
     if (!body && w) {
       const hit = this.hs.cast(w.aimOrigin, w.aimDir, 500, w.host?.excludeBody ?? null, false, PAINT_RAY);
+      const len = hit ? hit.distance : 500;
+      // people first: a standing person in front of what the ray hit, else a body lying / flying there (C03)
+      const pr = ctx.npcs.personRay?.(w.aimOrigin, w.aimDir, len, 0.3) ?? null;
+      if (pr) return this.grabPeople(pr.point);
+      const R = ctx.ragdolls;
+      if (R && R.rayHit(w.aimOrigin, w.aimDir, len, 0.4, this.rh) >= 0) return this.grabPeople(this.rh.point);
       if (hit?.body && hit.body.isDynamic()) body = hit.body;
-      else if (hit && this.isNpc(hit.collider)) {
-        // people: a swarm of drones yanks them up (C03 ragdoll launch)
-        ctx.npcs.ragdollHit?.(hit.point.x, hit.point.y, hit.point.z, 1.5, 0, 22, 0);
-        this.render.flash(hit.point.x, hit.point.y + 1, hit.point.z, 3);
-        return 'lifted a person (ragdoll launch)';
-      }
+      else if (hit && this.isNpc(hit.collider)) return this.grabPeople(hit.point);
     }
-    if (!body) return 'error: nothing liftable under the crosshair (cars, props, wreck pieces)';
+    if (!body) return 'error: nothing liftable under the crosshair (cars, props, wreck pieces, people)';
     if (body === (w?.host?.excludeBody ?? null)) return 'error: not your own ride';
     const sw = this.player;
     this.liftH = body.handle;
@@ -761,6 +789,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
 
   throwLift(): string {
     const { ctx } = this;
+    if (this.liftRags.length) return this.throwPeople();
     const body = this.liftH >= 0 ? ctx.physics.world.getRigidBody(this.liftH) : null;
     const w = this.weapons;
     if (!body || !w) {
@@ -790,7 +819,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
   liftTarget(t: HiveTarget): string {
     const sw = this.player;
     if (sw.mode !== 'lift') this.setMode('lift');
-    if (t.bodyH < 0) return `error: ${t.label} is not a loose body (lift: cars, props, wreck pieces)`;
+    if (t.bodyH < 0 && t.kind !== 'person') return `error: ${t.label} is not a loose body (lift: cars, props, wreck pieces, people)`;
     if (!sw.out || sw.live < 24) {
       if (!sw.out) this.release();
       this.pendingLift = t;
@@ -803,6 +832,156 @@ export class Hive implements FeatureSystem, SwarmWorld {
   dropLift(): void {
     this.player.liftRelease();
     this.liftH = -1;
+    this.liftRags.length = 0;
+    this.pendPeopleN = 0;
+  }
+
+  // ── people (C03 bodies through ragdolls.pin) ──
+  /** Knock loose everyone within liftPeopleR of the point; the drones pick them up as soon as their bodies exist. */
+  private grabPeople(point: THREE.Vector3): string {
+    const { ctx } = this;
+    const R = ctx.ragdolls;
+    if (!R?.pin) {
+      // no C03 pins: the old yank (a ragdoll launch straight up)
+      ctx.npcs.ragdollHit?.(point.x, point.y, point.z, 1.5, 0, 22, 0);
+      this.render.flash(point.x, point.y + 1, point.z, 3);
+      return 'lifted a person (ragdoll launch: ragdolls off)';
+    }
+    if (this.lifting) this.dropLift();
+    // a hop so the bodies come loose (zero sideways speed: the drones do the rest)
+    ctx.npcs.ragdollHit?.(point.x, point.y, point.z, HCFG.liftPeopleR, 0, 2.5, 0);
+    this.pendPt.copy(point);
+    this.collectPeople();
+    if (this.liftRags.length) return this.beginPeople();
+    this.pendPeopleN = 12; // the knocked bodies appear this step or the next
+    return 'lift: grabbing the people there';
+  }
+
+  /** C03 bodies round pendPt (9 probes: centre + a ring), up to liftPeopleMax, no duplicates. */
+  private collectPeople(): void {
+    const R = this.ctx.ragdolls;
+    if (!R) return;
+    const p = this.pendPt;
+    const rr = HCFG.liftPeopleR * 0.6;
+    const max = Math.max(1, Math.min(12, HCFG.liftPeopleMax));
+    for (let k = 0; k < 9 && this.liftRags.length < max; k++) {
+      const a = (k - 1) * (Math.PI / 4);
+      const x = k === 0 ? p.x : p.x + Math.cos(a) * rr;
+      const z = k === 0 ? p.z : p.z + Math.sin(a) * rr;
+      const id = R.nearest(x, p.y - 0.4, z, k === 0 ? 2 : rr * 0.8, this.rh);
+      if (id >= 0 && !this.liftRags.includes(id) && R.alive(id)) this.liftRags.push(id);
+    }
+  }
+
+  private beginPeople(): string {
+    const R = this.ctx.ragdolls!;
+    const sw = this.player;
+    const n = this.liftRags.length;
+    const c = this.peopleC.set(0, 0, 0);
+    let k = 0;
+    for (const id of this.liftRags) if (R.pelvisOf(id, _w)) (c.add(_w), k++);
+    if (k) c.multiplyScalar(1 / k);
+    else c.copy(this.pendPt);
+    this.peoplePrev.copy(c);
+    this.liftStartY = c.y;
+    this.liftMass = 75 * n;
+    sw.liftPos.copy(c);
+    sw.liftVel.set(0, 0, 0);
+    // they hang in a loose ring under the cloud (one in the middle when alone)
+    this.ragOff.length = 0;
+    const rr = n > 1 ? 1.1 + n * 0.3 : 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      this.ragOff.push(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    this.liftWant = sw.liftAssign(Math.max(18, Math.min(sw.n, n * HCFG.liftPeopleDrones)), 1.1 + rr);
+    this.ctx.events.emit('hivemind.state', { what: 'lift', detail: `people ${n}` });
+    return `lifting ${n} ${n === 1 ? 'person' : 'people'} with ${this.liftWant} drones — FIRE throws them at the crosshair, 0 drops them`;
+  }
+
+  private stepPeople(dt: number): void {
+    const { ctx } = this;
+    const R = ctx.ragdolls;
+    const sw = this.player;
+    if (this.pendPeopleN > 0) {
+      this.pendPeopleN--;
+      this.collectPeople();
+      if (this.liftRags.length) {
+        this.pendPeopleN = 0;
+        this.beginPeople();
+      } else if (this.pendPeopleN === 0) ctx.events.emit('toast', { text: 'Hive: nobody to lift there', ms: 1200 });
+    }
+    if (!this.liftRags.length) return;
+    if (!R?.pin || sw.mode !== 'lift') {
+      this.dropLift();
+      return;
+    }
+    // centroid of the live ones (gone bodies leave the list)
+    const c = this.peopleC.set(0, 0, 0);
+    let k = 0;
+    for (let i = this.liftRags.length - 1; i >= 0; i--) {
+      if (R.pelvisOf(this.liftRags[i], _w)) {
+        c.add(_w);
+        k++;
+      } else {
+        this.liftRags.splice(i, 1);
+        this.ragOff.splice(i * 2, 2);
+      }
+    }
+    if (!k) {
+      this.dropLift();
+      return;
+    }
+    c.multiplyScalar(1 / k);
+    sw.liftPos.copy(c);
+    sw.liftVel.subVectors(c, this.peoplePrev).multiplyScalar(1 / Math.max(1e-3, dt));
+    this.peoplePrev.copy(c);
+    if (sw.attached < Math.min(8, this.liftWant * 0.5)) return;
+    // carried: up, then 20 m ahead of the host, liftHeight above it; each one sways on its own
+    const up = Math.max(this.liftStartY + HCFG.liftHeight, this.pCase.y + HCFG.liftHeight * 0.8);
+    const gx = this.pCase.x + this.pFwdX * 20 + this.pVel.x * 0.25;
+    const gz = this.pCase.z + this.pFwdZ * 20 + this.pVel.z * 0.25;
+    const maxV = HCFG.liftPeopleMaxV + Math.sqrt(this.pVel.x * this.pVel.x + this.pVel.z * this.pVel.z);
+    for (let i = 0; i < this.liftRags.length; i++) {
+      const sway = this.now * 1.3 + i * 2.1;
+      const ok = R.pin(this.liftRags[i], gx + this.ragOff[i * 2] + Math.sin(sway) * 0.5, up + Math.sin(sway * 0.7) * 0.4 - 1.6, gz + this.ragOff[i * 2 + 1] + Math.cos(sway) * 0.5, HCFG.liftPeopleRate, maxV);
+      if (!ok) {
+        this.liftRags.splice(i, 1);
+        this.ragOff.splice(i * 2, 2);
+        i--;
+      }
+    }
+  }
+
+  /** FIRE while carrying people: each one is lobbed at the crosshair (fanned out a little), drones let go. */
+  private throwPeople(): string {
+    const { ctx } = this;
+    const R = ctx.ragdolls;
+    const w = this.weapons;
+    const n = this.liftRags.length;
+    if (!R?.fling || !w) {
+      this.dropLift();
+      return 'dropped';
+    }
+    const sp = HCFG.throwSpeed;
+    let far = 0;
+    for (let i = 0; i < n; i++) {
+      const id = this.liftRags[i];
+      if (!R.pelvisOf(id, _w)) continue;
+      _v.set(w.aimPoint.x + this.ragOff[i * 2] * 2.5 - _w.x, w.aimPoint.y - _w.y, w.aimPoint.z + this.ragOff[i * 2 + 1] * 2.5 - _w.z);
+      const d = Math.max(1, _v.length());
+      far = Math.max(far, d);
+      const tt = d / sp;
+      _v.multiplyScalar(1 / tt);
+      _v.y += 0.5 * 9.81 * tt;
+      // fling ADDS to the carried velocity: take the carry out
+      R.fling(id, _v.x - this.player.liftVel.x, _v.y - this.player.liftVel.y, _v.z - this.player.liftVel.z, 6);
+    }
+    this.peopleThrown += n;
+    this.sound.chirp(true);
+    this.ctx.events.emit('hivemind.state', { what: 'throw', detail: `people ${n}` });
+    this.dropLift();
+    return `threw ${n} ${n === 1 ? 'person' : 'people'} ${Math.round(far)} m`;
   }
 
   private stepLift(dt: number): void {
@@ -1073,11 +1252,22 @@ export class Hive implements FeatureSystem, SwarmWorld {
     const r = this.inter[s];
     if (!r?.on) return;
     r.on = false;
-    this.weapons?.removeProjectile(r.i, r.seq);
+    const caught = this.weapons?.removeProjectile(r.i, r.seq) ?? false;
     _v.set(x, y, z);
     const blast = this.ctx.fx.blast;
-    if (blast) blast.call(this.ctx.fx, { position: _v, tier: 'small', fireball: 2.2, damage: false, legacy: false, shock: false, chunks: false, fires: false, source: 'hivemind.intercept' });
-    this.render.flash(x, y, z, 6, 1.4, 2.0, 2.6);
+    if (blast) blast.call(this.ctx.fx, { position: _v, tier: 'small', fireball: r.threat ? 3.4 : 2.2, damage: false, legacy: false, shock: false, chunks: false, fires: false, source: 'hivemind.intercept' });
+    this.render.flash(x, y, z, r.threat ? 9 : 6, 1.4, 2.0, 2.6);
+    if (!caught) return;
+    this.intercepts++;
+    if (!r.threat) return;
+    this.saves++;
+    this.ctx.events.emit('hivemind.state', { what: 'intercept', detail: weaponAt(r.def)?.id ?? '' });
+    if (this.realT - this.killToastT > 1.2) {
+      this.killToastT = this.realT;
+      const c = this.pCase;
+      const dx = x - c.x, dy = y - c.y, dz = z - c.z;
+      this.ctx.events.emit('toast', { text: `🛡️ ${weaponAt(r.def)?.name ?? 'Missile'} swatted ${Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz))} m out · saves ${this.saves}`, ms: 1500 });
+    }
   }
 
   partPoint(t: HiveTarget, part: number, out: THREE.Vector3): THREE.Vector3 {
@@ -1141,6 +1331,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
     }
     if (this.player.mode === 'escort' && this.player.out) this.stepEscort(dt);
     this.stepLift(dt);
+    this.stepPeople(dt);
     if (this.warDelay > 0) {
       this.warDelay -= dt;
       if (this.warDelay <= 0) {
@@ -1283,6 +1474,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
     if (w && P && this.interScanT <= 0) {
       this.interScanT = 0.05;
       const R2 = HCFG.interceptRange * HCFG.interceptRange;
+      const RT2 = HCFG.interceptRangeThreat * HCFG.interceptRangeThreat;
       const c = this.pCase;
       for (let i = 0; i < P.cap; i++) {
         if (!P.alive[i]) continue;
@@ -1290,22 +1482,42 @@ export class Hive implements FeatureSystem, SwarmWorld {
         if (k === 0 || k === 6) continue; // hitscan / beams: nothing to catch
         const host = P.hosts[i];
         if (!host || host.team === 'player') continue;
+        // homing at YOU (S09 SAMs, P08 dogfight AAMs, hostile X01 hosts): caught far out, more drones, first in line
+        const threat = P.targets[i]?.key === 'player';
         const dx = P.px[i] - c.x, dy = P.py[i] - c.y, dz = P.pz[i] - c.z;
-        if (dx * dx + dy * dy + dz * dz > R2) continue;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > (threat ? RT2 : R2)) continue;
+        // anything else only while it flies your way (a dogfight's AAMs crossing far side are none of our business)
+        if (!threat && dx * P.vx[i] + dy * P.vy[i] + dz * P.vz[i] > 0) continue;
         let known = false;
         let free = -1;
+        let weak = -1;
         for (let s = 0; s < this.inter.length; s++) {
           const r = this.inter[s];
           if (r.on && r.i === i && r.seq === P.seq[i]) known = true;
           if (!r.on && free < 0) free = s;
+          if (r.on && !r.threat && weak < 0) weak = s;
         }
-        if (known || free < 0) continue;
+        if (known) continue;
+        // all slots busy: a threat takes a stray round's slot (its drones re-target on the next step)
+        if (free < 0 && threat) free = weak;
+        if (free < 0) continue;
         const r = this.inter[free];
+        const was = r.on;
         r.on = true;
         r.i = i;
         r.seq = P.seq[i];
-        const n = this.player.intercept(free, Math.max(1, Math.min(3, HCFG.interceptDrones)));
+        r.threat = threat;
+        r.def = P.def[i];
+        if (was) continue;
+        const want = threat ? HCFG.interceptDronesThreat : HCFG.interceptDrones;
+        const n = this.player.intercept(free, Math.max(1, Math.min(12, want)));
         if (!n) r.on = false;
+        else if (threat && this.realT - this.threatToastT > 2.5) {
+          this.threatToastT = this.realT;
+          const name = weaponAt(P.def[i])?.name ?? 'missile';
+          this.ctx.events.emit('toast', { text: `🛡️ Hive: ${n} drones out to meet the ${name} · ${Math.round(Math.sqrt(d2))} m`, ms: 1200 });
+        }
       }
     }
     // hostile drones near you: a knot of 40 peels off to fight them
@@ -1448,7 +1660,7 @@ export class Hive implements FeatureSystem, SwarmWorld {
       out: sw.out, docked: sw.docked, live: sw.live, spent: sw.spent, n: sw.n, mode: sw.mode,
       groups: sw.split ? 2 : 1, active: sw.split ? (sw.active ? 'B' : 'A') : 'all',
       attacking, painted: this.paint.count, hits: this.hits.total, applies: this.hits.applies, attacks: this.attacks,
-      show: sw.mode === 'show' ? sw.showLabel : null, lifting: this.liftH >= 0 ? Math.round(this.liftMass) : 0, attached: sw.attached,
+      show: sw.mode === 'show' ? sw.showLabel : null, lifting: this.lifting ? Math.round(this.liftMass) : 0, people: this.liftRags.length, attached: sw.attached, intercepts: this.intercepts, saves: this.saves,
       hostile: this.hostiles.map((h) => ({ n: h.sw.n, live: h.sw.live, dead: h.sw.dead, hunting: h.hunting })), war: this.warOn,
     };
   }

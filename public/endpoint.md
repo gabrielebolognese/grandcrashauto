@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 843 · 2026-12-17
+Endpoint version: 844 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8452,8 +8452,8 @@ tower collapses progressively). By day the flock reads as a black ribbon; at nig
 | Mode (wheel / `[` `]` / `hive mode …`) | What the flock does | FIRE |
 |---|---|---|
 | Attack | murmuration 16 m above / behind you | attack the crosshair (or the lock / the painted targets) |
-| Escort | orbits you 12–25 m out; intercepts enemy missiles / shells within 300 m (1–3 drones each, the round pops early); a knot of 40 peels off at hostile drones | attack the crosshair |
-| Lift | as Attack | grab the car / prop / wreck under the crosshair (3 t per 100 drones), carried 32 m up ahead of you; FIRE again = throw at the crosshair (impact = D01), `0` = drop |
+| Escort | orbits you 12–25 m out; missiles homing at YOU (S09 SAMs, P08 dogfight AAMs, any hostile homing round) are met up to 1.5 km out by 6 drones each (proximity fuse swept over the round's speed: a 640 m/s SAM is caught), other enemy rounds / shells flying your way within 300 m get 3; toast "🛡️ SAM swatted 240 m out · saves 3"; a knot of 40 peels off at hostile drones | attack the crosshair |
+| Lift | as Attack | grab the car / prop / wreck under the crosshair (3 t per 100 drones), carried 32 m up ahead of you; on PEOPLE: everyone within 4.5 m (≤ 6) is knocked loose and carried dangling in a ring under the cloud (C03 bodies steered by the pelvis); FIRE again = throw at the crosshair (things: impact = D01; people: lobbed, fanned out), `0` = drop |
 | Show | a 200 m formation of lights 150 m up, facing the camera, colour wave | the finale: the formation folds into an arrow, then the whole flock dives the tower (slow-mo) |
 
 Hold **ALT** (RMB / I / pad ALT / phone ALT) and sweep the crosshair = **PAINT** up to 12 targets (red pulsing rings);
@@ -8466,7 +8466,7 @@ swap groups; recall merges). Hit drones come back after 30 s (infinite).
 | `hive release` · `hive recall` | launch the flock · bring it home |
 | `hive attack tallest\|sky\|car\|truck\|person\|building\|crosshair\|<place>` | paint + attack (sky = the nearest real sky plane; tallest = the tallest building within 900 m of you / of the show) |
 | `hive paint nearest car, tallest, sky` | several targets at once (`,` `+` or `and` separate them; `;` would end the command) |
-| `hive escort` · `hive lift <car\|crosshair>` · `hive throw` · `hive drop` | escort mode · lift a thing · throw it at the crosshair · let go |
+| `hive escort` · `hive lift <car\|person\|crosshair>` · `hive throw` · `hive drop` | escort mode · lift a thing / people · throw at the crosshair · let go |
 | `hive show heart\|galaxy\|ring\|wall\|sphere\|"TEXT" [over <place>]` | a light show (text: G05 block font, ≤ 12 letters); galaxy spins |
 | `hive formation` · `hive finale` | next shape · arrow + dive on the tallest tower |
 | `hive hostile [n]` | a red hostile hive (240) 300 m ahead hunts you: waves of 16 dive on you; any hitscan gun / laser kills drones along the shot, blasts kill those inside |
@@ -8475,12 +8475,15 @@ swap groups; recall merges). Hit drones come back after 30 s (infinite).
 | `hive split` · `hive mode attack\|escort\|lift\|show` · `hive clear` · `hive info` | groups · mode · remove hostile hives · state |
 
 State: `gca.json().features.hivemind = { out, docked, live, n, mode, groups, attacking, painted, hits, applies, show,
-lifting, hostile: [{ n, live, dead, hunting }], war }`. Spawn ▸ Spectacle: "Drone light show here", "Hostile swarm",
+lifting, people, intercepts, saves, hostile: [{ n, live, dead, hunting }], war }`. Spawn ▸ Spectacle: "Drone light show here", "Hostile swarm",
 "Swarm vs swarm". God menu: Weapons ▸ Hive; Chaos ▸ Swarms ("Swarm attack on this city").
 
 Filmable scene: `time 22:00; teleport downtown; hive show "CRASH"; wait 8; hive attack tallest; wait 8` — CRASH in
 600 lights over downtown, folding into an arrow, then 600 flashes running down the tower face. Also:
 `become plane.viper; hive release; wait 3; hive attack sky; wait 10` and `hive war; wait 12`.
+Missile shield: `become plane.viper; hive escort; wait 3; sam here; wait 15` — every SAM the site launches at you pops
+in a drone burst hundreds of metres out. People: `teleport downtown; hive lift person; wait 6; hive throw` — a ring of
+people dangling under the cloud, then lobbed at the crosshair.
 
 ### T8-N02 · The Giant Balloon Parade
 
@@ -11316,6 +11319,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v844 · 2026-12-17:** Hive ESCORT mode now meets SAMs and dogfight missiles homing at you up to 1.5 km out (try: become plane.viper; hive escort; sam here). LIFT mode on people grabs up to 6 and carries them dangling under the drone cloud; FIRE again lobs them at the crosshair (hive lift person).
 
 - **v843 · 2026-12-17:** Road carving for a never-visited region now does about half the work (routes that can't reach the spot are skipped, airport and landmark placement checks are lighter). Teleporting to a far place on the ground should feel snappier. Same roads, same world.
 
