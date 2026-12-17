@@ -1,3 +1,4 @@
+import { ICE_HOOK } from '../features/thinice/hook';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { RAPIER, G, groups, BodyInterpolator, type SurfaceMaterial } from '../core/Physics';
@@ -1500,6 +1501,13 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const T = CONFIG.vehicle.tyres;
     this.surfaceGrip[i] = (T.surface as Record<string, number>)[s] ?? 1;
     this.surfaceDrag[i] = (T.surfaceDrag as Record<string, number>)[s] ?? 0;
+    // T6-N05 thin ice: a frozen sheet under this wheel = slippery (studded trucks a bit less)
+    const ice = ICE_HOOK.gripAt?.(p.x, p.y, p.z, this.params.mass) ?? 0;
+    if (ice > 0) {
+      this.state.wheels[i].surface = 'snow';
+      this.surfaceGrip[i] = ice;
+      this.surfaceDrag[i] = 0;
+    }
   }
 
   postStep(dt: number): void {

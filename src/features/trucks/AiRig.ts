@@ -23,6 +23,8 @@ export class AiRig {
   private braking = 0;
   /** Seconds the tractor has been dead / stuck (the rig is let go after a while). */
   deadT = 0;
+  /** T6-N05 ice road convoys: hold the spawn heading (no road under the ice to pursue). */
+  holdHeading = false;
 
   constructor(
     private ctx: GameContext,
@@ -67,7 +69,7 @@ export class AiRig {
     const v = len2(lv.x, lv.z);
     this.braking = v > this.speed + 2 ? Math.min(1, (v - this.speed) / 6) : 0;
     this.steerT -= dt;
-    if (this.steerT > 0) return;
+    if (this.steerT > 0 || this.holdHeading) return;
     this.steerT = 0.4;
     // pure pursuit: the lane ~25 m ahead
     _f.set(0, 0, 1).applyQuaternion(tr.quaternion);

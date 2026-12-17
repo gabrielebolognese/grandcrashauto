@@ -4,6 +4,38 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N05 Thin Ice** `src/features/thinice/` (feature `thinice`, slot postVehicle order 8, `ctx.features.thinice` =
+  IThinIce (IceSystem.ts), events `thinice.freeze|crack|break|through`, config `CONFIG.features.thinice`, command `ice …`
+  (ICE_DOC), agent state `thinice`, Codex T6-N05, places `thinice.<sheetId>` (with `ay` = ice top), spawnable
+  `thinice.pond`, god items World ▸ Thin Ice, phone context button `thinice.freeze`).
+  - `Sheet.ts`: 16 m tile grid anchored at an ABSOLUTE corner (ax0, az0), flood fill from the seed through
+    `waterInfoAbs` (flat zones: terrain.waterInfo) in ctx.tasks slices (1.6 ms), same bodyId / level ± 0.4, depth > 0.6.
+    Tile arrays (stress / crack / thick / depth / shore 0..1 / state SOLID·CRACKED·BROKEN). Mesh = 4 verts per tile,
+    `aIce` vec4 (corner crack = max of the 4 tiles sharing it, broken, shore, thickness) uploaded by dirty range. Group
+    top-level at (ax0, top, az0) − offset, re-synced every frame. Colliders: fixed cuboids per X run per row (top = level
+    + freeboard 0.18 lake / 0.55 sea, 1 m thick, G.WORLD, tag ground/snow), `queueRow` → ≤ 2 rows per fixed step;
+    floes of a broken tile spawn only after its row rebuilt (`isRowPending`). Ice road = longest of 8 chords through the
+    seed; road strip 1.2 m / sides 0.4 m unless the thickness was given (uniform). Shore rim × 0.55 when ≥ 1 m.
+  - `IceSystem.ts`: loads = one `intersectionsWithShape` cuboid over the sheet bounds per step (PLAYER|PARKED|NPC|DEBRIS|
+    PLANE|PROP, ≤ 48 bodies, sleeping skipped), ratio mass / capacity (gold 6 × cm²) × (1 + waveK·gauss around
+    √(g·depth)), neighbours × 0.45, a wave tile 2 ahead; landing Δv spikes. Active tile list: decay, crack seed > 0.6
+    (boom + 2 tips), break > 1 on cracked tiles. Tips walk the grid at crackSpeed with jitter / branching. Blasts via
+    `damage.hit` (kind scale, power = impulse/10, falloff 1/(1+(d/(0.3r+8))²) / (thick/0.5)²): core = open water + ice
+    debris, ring = floes kicked up. Sinkers (non-player bodies below level − 0.4): applyBuoyancy float 1.05 → 0.3.
+    Player below level − 0.6 over a sheet → under-ice camera (cameraRig.setOverride, cinematic, DOM murk), 6 s →
+    fade → reset on the nearest solid tile + emit carReset (water system resets its timeline) + watchdogs.
+    Auto freeze every 2 s: lakesInRect within 1.5 km, arctic / alpine (terrain.regionAt key) or snow > 0.6.
+  - `Floes.ts`: one shared jagged 9-gon slab geometry (InstancedPool, castShadow) + slush pool; floe = convex hull,
+    density 917 × floeMassK 0.4, group PARKED (wheel rays ride on them), buoyancy float solved for a 8 % freeboard;
+    loads on a floe push its edge (tipK 3.5 × weight). Refreeze after 90 s still → tile back as CRACKED.
+  - `Dressing.ts`: poles / banks / huts InstancedMesh children of the sheet group (vc.flat; huts with instanceColor),
+    huts = D01 'prop' wood (sink on break / destroy), skaters = C01 characters on circles, ragdoll on a cracked tile.
+  - Hooks: PlayerVehicle.updateSurface reads `ICE_HOOK.gripAt` (thinice/hook.ts, 0.35 / 0.55 over 6 t, drag 0);
+    trucks AiRig `holdHeading` (convoy on ice: no road pursuit).
+  - NEVER SEEN IN A BROWSER. First live look: `ice freeze nearest 0.4; wait 6; ice go; wait 3; ice convoy; wait 20`
+    (does the road chord sit on the ice? convoy heading, crack speed visuals), `ice freeze nearest 0.15; ice go; gas 8`
+    (eggshell → under-ice cam), `ice crack centre 6` (floe tipping: tune floeMassK / tipK), the shader (Voronoi scale,
+    black vs milky, the freeze front), sea sheets vs ocean waves (freeboardSea 0.55 may still z-fight on rough seas).
 - **T6-N06 Pinball Valley** `src/features/pinball/` (feature `pinball`, slot postCamera order 9, `ctx.features.pinball` =
   IPinball, events `pinball.flip|bumper|jackpot|drain|tilt`, config `CONFIG.features.pinball`, command `pinball …`,
   agent state `pinball`, Codex T6-N06, place `pinball` (site), spawnable `pinball.table`, playable `pinball.car`
