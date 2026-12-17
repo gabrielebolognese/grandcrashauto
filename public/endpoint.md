@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1171 · 2026-12-17
+Endpoint version: 1172 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4766,7 +4766,7 @@ The mood follows the biome under the camera (switches on the next 4-bar line): *
 **wild** (open fifths, guitar-like plucks, toms), **eerie** (whole-tone, glassy detuned bells), **mythic** (modal,
 choir pads, horns, low drums), **absurd** (toy piano, kazoo-like lead, oom-pah), **neon** (synthwave arps, gated pads,
 four-on-the-floor; the neon realm's grid pulses on the music's beat), **epic** (chaos Apocalypse: pounding drums,
-choir).
+choir), **festival** (house: four on the floor, off-beat open hats; picked by a Bassquake festival 1.5–3 km away).
 
 **The drop:** when a predicted impact (your plane homing on a target, an announced meteor, a director anticipation
 moment) is ≤ 4 bars away the music builds (riser, faster ostinato, snare roll), **cuts to silence 0.45 s before
@@ -4787,7 +4787,7 @@ The music bus is not muffled by slow-mo / pause filters; it ducks under big boom
 | `music` / `music status` | full state: mood, level, bpm, bar, drop phase, seconds to the predicted impact, oscillators alive |
 | `music on` · `music off` | toggle (saved) |
 | `music volume 0.6` | Settings music volume 0..1 |
-| `music mood tension` | lock: `auto` · `calm` · `explore` · `tension` · `action` · `epic` · `coastal` · `wild` · `eerie` · `mythic` · `absurd` · `neon` |
+| `music mood tension` | lock: `auto` · `calm` · `explore` · `tension` · `action` · `epic` · `coastal` · `wild` · `eerie` · `mythic` · `absurd` · `neon` · `war` · `festival` |
 | `music stinger drop` | play one now: `drop` · `hit` · `swell` · `fanfare` · `choir` |
 | `music victory` | the next calm theme plays as the victory lap |
 | `music hold on` · `music hold off` | the soundtrack drops to ONE sustained string note (swelling, vibrato blooming) until released or a drop's slam cuts it; Exodus' last stand uses it |
@@ -12437,7 +12437,10 @@ people jumping as one).
   every speaker is gone.
 - **The crowd parts** in a wave around anything you drive through it; the ones you hit fly. **Crowd surfers** ride
   the hands to the barrier. **Wall of death** every 4th drop (or `bassquake pit`): two walls 60 m apart, the silent
-  beat, then they charge each other. At night: 1 500 phone lights; every 6th drop = the **encore** (fireworks finale).
+  beat, then they charge each other. At night: 1 500 phone lights; every 6th drop = the **encore**: 8 bars of
+  fireworks launched from the PA towers and the deck, every burst landing ON the beat, then a wall of salutes all
+  bursting together on the last downbeat. From 1.5–3 km away the soundtrack falls in with the festival (F14 mood
+  **festival**: four on the floor, off-beat hats, gated pads; its intensity follows the set's groove / build / drop).
 - **Stage dive** (on foot): run off the front of the stage (or jump in the packed front rows) and the crowd **catches
   you**: you ride their hands, bobbing on the beat, passed back over their heads (walk to steer); jumping in the middle
   of the pack lifts you and passes you toward the stage. Any heavy body (spawned cars, thrown wrecks) ploughing
@@ -12460,6 +12463,7 @@ Commands:
 
 Filmable scenes:
 - (30 s) `dusk; bassquake 15000; wait 6; bassquake volume 11; bassquake drop; wait 3; slowmo on; wait 8`
+- (25 s) `bassquake 15000 night vol 11; wait 4; bassquake encore; wait 20` — shells off the towers, bursting on the beat.
 - (20 s) `bassquake nocam; become truck; teleport bassquake gate; wait 1; keys w 12` — the truck through the parting
   crowd, the barrier, up the ramp, through the LED wall that shows it coming.
 
@@ -15361,6 +15365,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1172 · 2026-12-17:** Bassquake's encore now fires shells off the PA towers with every burst landing on the beat, ending in a wall of salutes on the last downbeat (bassquake encore, or every 6th drop at night); from 1.5–3 km away the soundtrack switches to a new 'festival' house mood (music mood festival). Lasers no longer roll and fallen speaker towers land face-up across the front rows.
 
 - **v1171 · 2026-12-17:** Junkworks gun and turret parts are now real weapon mounts: FIRE shoots the car loadout out of their barrels and every shot rocks the machine. Balloons pop on any touch, propellers buzz, tracked builds skid-steer properly, and God ▸ World ▸ Junkworks has live tuning sliders (or junk tune). Try: junk drive gunwagon
 

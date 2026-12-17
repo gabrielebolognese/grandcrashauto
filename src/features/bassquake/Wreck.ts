@@ -19,6 +19,8 @@ import type { Crowd } from './Crowd';
  * Site frame everywhere; D01 centres are LOCAL (D01 refreshes them across origin shifts).
  */
 
+/** T8-N11-b · a fallen tower's rest angle about x: lying face-up, the bottom toward the crowd (−z). */
+const TOWER_LAND_RX = 1.45;
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _h = new THREE.Vector3();
@@ -200,8 +202,13 @@ export class Wreck {
     p.vx = (Math.random() - 0.5) * 2;
     p.vy = 1;
     p.vz = i < 6 ? -4 - Math.random() * 3 : (Math.random() - 0.5) * 3;
-    p.ax = -1.2 - Math.random();
-    p.az = (Math.random() - 0.5) * 1.5;
+    // T8-N11-b: the bottom kicks out toward the crowd and the array pivots forward so it reaches its landing pose
+    // (lying face-up, bottom toward the crowd, rx ≈ +1.45) exactly as the hang point lands: no tumble-then-pop, and it
+    // never lies back into the deck (the old −1.45 pose put 15 m of cabinets inside the stage front)
+    const drop = Math.max(2, p.y - S.ground(p.x, p.z) - 1);
+    const T = (p.vy + Math.sqrt(p.vy * p.vy + 19.6 * drop)) / 9.8;
+    p.ax = (TOWER_LAND_RX / T) * (0.92 + Math.random() * 0.16);
+    p.az = (Math.random() - 0.5) * 0.25;
     this.host.sound('squeal', S.toWorld(p.x, p.y - 6, p.z, _v), 1);
     this.host.towerDown(i);
   }
@@ -363,8 +370,9 @@ export class Wreck {
         const floor = S.ground(p.x + dx, p.z + dz) + 1;
         if (p.y + dy <= floor) {
           p.state = 2;
-          p.rx = -1.45 + (Math.random() - 0.5) * 0.3;
-          this.landTower(i, p.x + dx, floor, p.z + dz);
+          p.rx = TOWER_LAND_RX + (Math.random() - 0.5) * 0.2;
+          // the crush lands along the lying array (its middle is ~7 m toward the crowd from the hang point)
+          this.landTower(i, p.x + dx - Math.sin(p.rz) * 7, floor, p.z + dz - 7 * Math.cos(p.rz));
           S.writePiece(S.towers!, i, p, dx, floor - p.y, dz);
         } else S.writePiece(S.towers!, i, p, dx, dy, dz);
         towersDirty = true;

@@ -89,6 +89,22 @@ const _d = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _Z = new THREE.Vector3(0, 0, 1);
 const _c = new THREE.Color();
+const _UP = new THREE.Vector3(0, 1, 0);
+const _bx = new THREE.Vector3();
+const _by = new THREE.Vector3();
+const _mb = new THREE.Matrix4();
+
+/**
+ * T8-N11-b · local +Z → d with local +Y kept as close to world up as possible (no roll). setFromUnitVectors is the
+ * shortest arc: for d near −Z its axis swings with d, so a flat laser fan rolled through vertical as the sweep crossed 0.
+ */
+function aimUpright(d: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+  _bx.crossVectors(_UP, d);
+  if (_bx.lengthSq() < 1e-6) return out.setFromUnitVectors(_Z, d);
+  _bx.normalize();
+  _by.crossVectors(d, _bx);
+  return out.setFromRotationMatrix(_mb.makeBasis(_bx, _by, d));
+}
 
 /** Session cache of the show's materials (compiled once). */
 let mats: { beam: THREE.ShaderMaterial; laser: THREE.ShaderMaterial; ring: THREE.ShaderMaterial } | null = null;
@@ -273,7 +289,7 @@ export class Show {
       }
       // direction: toward the crowd (−z), down by tilt, sideways by pan
       _d.set(Math.sin(pan), -Math.sin(tilt) * 0.9 + 0.25, -Math.cos(pan)).normalize();
-      _q.setFromUnitVectors(_Z, _d);
+      aimUpright(_d, _q);
       const L = 75, R = 2.2 + (mode === 3 ? 1.4 : 0);
       _m.compose(_p.set(this.bx[i], this.by[i], ARCH_Z - 0.5), _q, _s.set(R, R, L));
       this.beams.setMatrixAt(i, _m);
@@ -291,7 +307,7 @@ export class Show {
       const sweep = Math.sin(beat * Math.PI * (mode === 3 ? 1 : 0.25) + i * 0.9);
       const tilt = -0.03 + 0.08 * Math.sin(beat * Math.PI * 0.5 + i) + (mode === 3 ? 0.04 * sweep : 0);
       _d.set(sweep * 0.5, tilt, -1).normalize();
-      _q.setFromUnitVectors(_Z, _d);
+      aimUpright(_d, _q);
       _m.compose(_p.set(x, DECK_H + 0.6, DECK_Z - 0.3), _q, _s.set(160, 1, 160));
       this.lasers.setMatrixAt(i, _m);
     }

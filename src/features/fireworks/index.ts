@@ -27,6 +27,8 @@ export interface FireworksApi {
   start(kind: 'show' | 'finale', at: THREE.Vector3 | null, keepTime: boolean): string;
   stop(): string;
   blowBarge(): string;
+  /** T8-N11-b · one shell from a LOCAL point, bursting exactly tb s later (h above it, dx / dz aside). PAT ids from Patterns. */
+  shell(from: THREE.Vector3, tb: number, o?: { dx?: number; dz?: number; h?: number; pat?: number; c1?: number; c2?: number; big?: number; whistle?: boolean }): boolean;
   bargeAbs(): { x: number; z: number } | null;
   info(): Record<string, unknown>;
 }

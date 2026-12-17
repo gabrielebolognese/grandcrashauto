@@ -3,12 +3,12 @@
  * built on the bar's degree; motifs are degrees relative to the bar's chord root (R = rest), 2 bars × 16 steps.
  */
 
-export type MoodId = 'coastal' | 'wild' | 'eerie' | 'mythic' | 'absurd' | 'neon' | 'epic' | 'war';
-export const MOOD_IDS: readonly MoodId[] = ['coastal', 'wild', 'eerie', 'mythic', 'absurd', 'neon', 'epic', 'war'];
+export type MoodId = 'coastal' | 'wild' | 'eerie' | 'mythic' | 'absurd' | 'neon' | 'epic' | 'war' | 'festival';
+export const MOOD_IDS: readonly MoodId[] = ['coastal', 'wild', 'eerie', 'mythic', 'absurd', 'neon', 'epic', 'war', 'festival'];
 
 export type PadKind = 'warm' | 'glass' | 'choir' | 'gated';
 export type LeadKind = 'bell' | 'pluck' | 'glass' | 'horn' | 'toy' | 'arp';
-export type KitKind = 'pop' | 'toms' | 'low' | 'bouncy' | 'synth' | 'epic' | 'war';
+export type KitKind = 'pop' | 'toms' | 'low' | 'bouncy' | 'synth' | 'epic' | 'war' | 'house';
 
 export const R = -99;
 
@@ -89,6 +89,14 @@ export const MOODS: Record<MoodId, Mood> = {
     pad: 'choir', lead: 'horn', kit: 'war', leadOct: 12,
     motif: [0, R, R, R, 0, R, 2, R, 3, R, R, R, 2, R, 0, R, 4, R, R, R, 3, R, 2, R, 0, R, R, R, R, R, R, R],
     bass: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 5, 0, 0, 0],
+  },
+  // T8-N11-b · Bassquake heard from 1.5–3 km: the soundtrack falls in with the festival (four on the floor, off-beat
+  // open hats, the gated pad pumping, an arp in the festival's minor key); 124 → 128 bpm = the PA's tempo at full tilt
+  festival: {
+    id: 'festival', label: 'Festival house', root: 45, scale: AEOLIAN, prog: [0, 5, 3, 4], voicing: 'triad', bpm: [124, 128],
+    pad: 'gated', lead: 'arp', kit: 'house', leadOct: 24,
+    motif: [],
+    bass: [0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 8, 1],
   },
 };
 

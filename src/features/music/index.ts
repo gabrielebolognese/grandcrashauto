@@ -107,7 +107,7 @@ let sys: MusicFeature | null = null;
 registerFeature({ name: NAME, ids: ['F14'], slot: 'fx', create: (ctx) => (sys = new MusicFeature(ctx)) });
 
 const DOC =
-  'music [status] · music on|off · music volume 0..1 · music mood auto|calm|explore|tension|action|epic|coastal|wild|eerie|mythic|absurd|neon · music stinger [drop|hit|swell|fanfare|choir] · music hold on|off (one sustained string note: the last stand) · music victory — the dynamic soundtrack (F14)';
+  'music [status] · music on|off · music volume 0..1 · music mood auto|calm|explore|tension|action|epic|coastal|wild|eerie|mythic|absurd|neon|war|festival · music stinger [drop|hit|swell|fanfare|choir] · music hold on|off (one sustained string note: the last stand) · music victory — the dynamic soundtrack (F14)';
 
 registerAgentCommand(
   NAME,

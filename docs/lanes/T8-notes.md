@@ -1405,11 +1405,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     wheel), phone r1..r5 (visible only at the decks). DJ = C01 actor 'dance'.
   - Audio: `src/audio/cine/BassquakeSounds.ts` = `IAudio.cineBassquake` (own 128 BPM sequencer, 8 panned channels, roar,
     scratch, squeal, one-shots). F14: `MusicEngine.duck(owner, k)` (cached min) ducks the soundtrack within 1.5 km.
-  - DEVIATIONS: no F14 'festival' mood (the PA is its own diegetic sequencer, the soundtrack ducks); deck keys are raw
-    reads under blockInput, not registerAction (1–4 / [ ] are taken by hero forms / weapons); truss falls are ours (no
-    ctx.collapse); trucks tip as an animation (no ctx.props bodies); the encore uses Y10 `start('finale')` (not beat-synced
-    shells). Nothing seen on screen (build rule): tune in ?debug `bassquake.*`; if the LED image is mirrored flip `iTile`
-    columns in Screen; if beams point backwards check Show's cone rotateX.
+  - DEVIATIONS: deck keys are raw reads under blockInput, not registerAction (1–4 / [ ] are taken by hero forms /
+    weapons); truss falls are ours (no ctx.collapse); trucks tip as an animation (no ctx.props bodies).
+  - **T8-N11-b** (2026-12-17): F14 mood **'festival'** (Moods.ts, kit 'house' in MusicEngine perc/drums, bass plucked
+    like synth): `sceneMood('bassquake', 'festival', 1|2|3 by groove/build/drop)` within `BQ.moodRange` 3 km (+10 %
+    hysteresis), released in teardown (the duck still silences it < 900 m). Encore = beat-synced: Y10
+    `fireworks.shell(from LOCAL, tb, {dx, dz, h, pat, c1, c2, big, whistle})` (new public API, no barge; rise tb = beats
+    × spb × timeScale, h defaults to the apex for tb) fired from `onBeat` for 32 beats (mirrored tower pairs rising 5
+    beats, gold deck shell every downbeat rising 6, last bar = salutes / willows / a heart all bursting together on beat
+    36; dead towers → the deck). Fixes found by reading: laser fans used setFromUnitVectors(+Z → ≈−Z) = shortest arc
+    whose axis swings → fans ROLLED through vertical as the sweep crossed 0 → `aimUpright()` basis (beams too). Tower
+    falls tumbled ~3–5 rad then popped to rx −1.45 = lying BACK into the deck front → now ax = 1.45 / fall time (lands
+    face-up, bottom toward the crowd, crush centred 7 m along it). LED wall checked: −z face u runs crowd-left → right,
+    col 0 at +x = crowd's left, v up: not mirrored. One smoke run: boots + `bassquake 15000 night vol 11` with no page
+    errors / no shader errors, but the screenshot timed out (SwiftShader + 15 000 people, CPU 80 %): nothing seen.
 
 - **T8-N07 Human Tide** (2026-12-17, landed v1047 / v1054 / +; one smoke run: boots, no GLSL errors). `src/features/tide/`
   (feature 'tide', slot preVehicle, `ctx.features.tide` = TideApi; config `CONFIG.features.tide` = TIDE). Command is

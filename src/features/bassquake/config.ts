@@ -62,6 +62,8 @@ export const BQ = defineFeatureConfig('bassquake', {
   /** Music is heard within (m), the F14 soundtrack is ducked within duckRange. */
   hearRange: 1500,
   duckRange: 1500,
+  /** T8-N11-b · within this range (m) the F14 soundtrack switches to its 'festival' mood (released 10 % farther). */
+  moodRange: 3000,
   /** Wall of death: box (m) and charge speed (m/s). */
   pitLen: 60,
   pitWide: 30,

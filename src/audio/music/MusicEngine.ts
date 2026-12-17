@@ -794,7 +794,7 @@ export class MusicEngine {
         const note = b === 5 ? deg(cr + 4) - 12 : b === 8 ? root + 12 : root;
         let len = 1;
         while (len < 8 && st + len < 16 && !m.bass[st + len]) len++;
-        s.bass(t, note, 0.9, sd * Math.min(len, m.id === 'eerie' ? 8 : 4), m.kit === 'synth');
+        s.bass(t, note, 0.9, sd * Math.min(len, m.id === 'eerie' ? 8 : 4), m.kit === 'synth' || m.kit === 'house');
       }
     }
 
@@ -861,6 +861,10 @@ export class MusicEngine {
         if (lvl < 3 && (st === 0 || st === 8 || st === 11)) s.taiko(t, st === 0 ? 0.85 : 0.55);
         if ((st & 3) === 2) s.tick(t, 0.4, true);
         break;
+      case 'house': // T8-N11-b: the festival heard from afar (off-beat hats, a muffled kick under it)
+        if (st % 4 === 2) s.hat(t, 0.8, true);
+        if (lvl < 3 && st % 4 === 0) s.kick(t, 0.4, true, s.layer.perc);
+        break;
     }
   }
 
@@ -902,6 +906,12 @@ export class MusicEngine {
         if (st % 4 === 0) s.kick(t, 1);
         if (st === 4 || st === 12) s.snare(t, 0.9, true);
         s.hat(t, st % 4 === 2 ? 0.9 : 0.35, st % 4 === 2, s.layer.drums);
+        break;
+      case 'house': // T8-N11-b: four on the floor, claps on 2 and 4, off-beat open hats, a roll into every 4th bar
+        if (st % 4 === 0) s.kick(t, 1, st === 0);
+        if (st === 4 || st === 12) s.snare(t, 0.85, true);
+        if (fill && (st & 1) === 0) s.snare(t, 0.35 + 0.15 * (st - 12), true);
+        s.hat(t, st % 4 === 2 ? 0.95 : 0.3, st % 4 === 2, s.layer.drums);
         break;
       case 'war':
         if (st === 0 || st === 3 || st === 6 || st === 8 || st === 10 || st === 12 || st === 14) s.taiko(t, st === 0 || st === 8 ? 1 : 0.7);

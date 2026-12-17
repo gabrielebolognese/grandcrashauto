@@ -16,6 +16,7 @@ import { Screen } from './Screen';
 import { Wreck, type WreckHost } from './Wreck';
 import { dropPulse, reachOf } from './Drop';
 import { Intruders, StageDive } from './Extras';
+import { PAT } from '../fireworks/Patterns';
 
 /**
  * T8-N11 · Bassquake: one festival at a time. Owns the site, the crowd, the show, the LED wall, the wreck and the set;
@@ -94,6 +95,12 @@ declare module '../../game/features' {
 }
 
 const _v = new THREE.Vector3();
+/** T8-N11-b · the encore: 8 bars; shell patterns per bar (odd / even beats). */
+const ENCORE_BEATS = 32;
+const ENCORE_PATS: readonly (readonly [number, number])[] = [
+  [PAT.PEONY, PAT.PEONY], [PAT.PEONY, PAT.RING], [PAT.RING, PAT.PALM], [PAT.PALM, PAT.CHRYS],
+  [PAT.STROBE, PAT.CROSSETTE], [PAT.CROSSETTE, PAT.STROBE], [PAT.CRACKLE, PAT.WILLOW], [PAT.SALUTE, PAT.WILLOW],
+];
 const _w = new THREE.Vector3();
 const _camP = new THREE.Vector3();
 const _camT = new THREE.Vector3();
@@ -157,6 +164,9 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
   private readonly focusFn = (): THREE.Vector3 => this.crowdFocus();
   private ducking = false;
   private nightK = 0;
+  /** T8-N11-b · the beat-synced encore: beats left, beats fired. */
+  private encoreLeft = 0;
+  private encoreI = 0;
 
   constructor(readonly ctx: GameContext) {
     this.site = new Site(ctx);
@@ -352,14 +362,76 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     if (!this.on) return 'error: no festival';
     const fw = this.ctx.features.fireworks;
     if (!fw) return 'error: fireworks are off';
-    this.site.toWorld(0, 0, DECK_Z + 80, _v);
-    try {
-      fw.start('finale', _v.clone(), true);
-    } catch (err) {
-      reportError('[bassquake] encore', err);
-      return 'error: the fireworks failed';
+    if (!fw.shell) {
+      // older fireworks API: the plain finale over the stage
+      this.site.toWorld(0, 0, DECK_Z + 80, _v);
+      try {
+        fw.start('finale', _v.clone(), true);
+      } catch (err) {
+        reportError('[bassquake] encore', err);
+        return 'error: the fireworks failed';
+      }
+      return 'bassquake: ENCORE: the fireworks finale over the stage';
     }
-    return 'bassquake: ENCORE: the fireworks finale over the stage';
+    // T8-N11-b: 8 bars of shells launched from the PA towers + the deck, every burst landing ON the beat
+    this.encoreI = 0;
+    this.encoreLeft = ENCORE_BEATS;
+    return `bassquake: ENCORE: ${ENCORE_BEATS / 4} bars of beat-synced shells from the PA towers, a wall of salutes on the last downbeat`;
+  }
+
+  /** One encore beat: shells timed (rise = whole beats × spb, in game time) so every burst lands on a later beat. */
+  private encoreBeat(): void {
+    const fw = this.ctx.features.fireworks;
+    const S = this.site;
+    const i = this.encoreI++;
+    this.encoreLeft--;
+    if (!fw?.shell) return;
+    const ts = Math.max(0.05, this.ctx.engine.timeScale);
+    const beatG = this.set.spb * ts;
+    const bar = i >> 2, bt = i & 3;
+    // pattern + colour per bar: peonies → rings / palms → strobes / crossettes → crackle → the wall
+    const pats = ENCORE_PATS[Math.min(ENCORE_PATS.length - 1, bar)];
+    const c = (bar * 2 + (bt & 1)) % 6;
+    const lastBar = bar === ENCORE_BEATS / 4 - 1;
+    // mirrored tower pair (outer → inner, then back), rising 5 beats, bursting over the stage
+    if (!lastBar || bt < 2) {
+      const k = bt === 3 ? 1 : bt === 1 ? 2 : bt === 2 ? 1 : 0;
+      for (let side = 0; side < 2; side++) {
+        const ti = side === 0 ? k : 5 - k;
+        const sx = side === 0 ? -1 : 1;
+        this.encoreFrom(ti, _v);
+        S.dirToWorld(sx * (8 + 6 * k), 30 + 10 * (bar & 1), _w);
+        fw.shell(_v, 5 * beatG, { dx: _w.x, dz: _w.z, pat: pats[bt & 1], c1: c, c2: (c + 3) % 6, big: 1, whistle: bt === 3 });
+      }
+    }
+    // the downbeat: a big gold one from the deck, 6 beats up (bursts on beat 3 of the next bar)
+    if (bt === 0 && !lastBar) {
+      S.toWorld(0, DECK_H + 1, DECK_Z + 6, _v);
+      S.dirToWorld(0, 40, _w);
+      fw.shell(_v, 6 * beatG, { dx: _w.x, dz: _w.z, pat: bar >= 4 ? PAT.CHRYS : PAT.PEONY, c1: 4, c2: 5, big: 1.3, whistle: true });
+    }
+    // the last bar: everything left goes up so it all bursts TOGETHER on the downbeat after the encore
+    if (lastBar && bt >= 2) {
+      const rise = (ENCORE_BEATS + 4 - i) * beatG; // i 30 → 6 beats, 31 → 5 beats
+      for (let t = 0; t < 8; t++) {
+        if ((t & 1) !== bt - 2) continue;
+        this.encoreFrom(t, _v);
+        const sx = t < 3 ? -1 : t < 6 ? 1 : t === 6 ? -1 : 1;
+        S.dirToWorld(sx * (10 + 4 * t), 45, _w);
+        fw.shell(_v, rise, { dx: _w.x, dz: _w.z, pat: (t & 1) === 0 ? PAT.SALUTE : PAT.WILLOW, c1: 5, c2: 4, big: 1.35, whistle: true });
+      }
+      S.toWorld(0, DECK_H + 1, DECK_Z + 6, _v);
+      fw.shell(_v, rise, { pat: bt === 2 ? PAT.SALUTE : PAT.HEART, c1: bt === 2 ? 5 : 0, c2: 4, big: 1.5, whistle: true, h: 150 + 40 * (bt - 2) });
+    }
+    // the flame bars answer every downbeat of the encore
+    if (bt === 0) this.show?.pyro(0.25);
+  }
+
+  /** Launch point of an encore shell: tower i's top (0..5 hanging, 6..7 delay), the deck when it is down. */
+  private encoreFrom(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const p = this.site.towerP[i];
+    if (p && p.state === 0) return this.site.toWorld(p.x, p.y + 2, p.z, out);
+    return this.site.toWorld(TOWER_X[Math.min(5, i)] * 0.5, DECK_H + 1, DECK_Z + 4, out);
   }
 
   end(quiet = false): string {
@@ -388,12 +460,14 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     this.dj?.dispose();
     this.dj = null;
     this.timers.length = 0;
+    this.encoreLeft = 0;
     ctx.audio.cineBassquake?.feed(null, this.stage, this.towerPos, 0, this.volume, 0);
     if (this.ducking) {
       this.ducking = false;
       ctx.audio.music?.duck('bassquake', null);
     }
     this.duckK = 1;
+    if (this.moodLvl >= 0) this.setMood(-1);
   }
 
   stats(): BassquakeStats {
@@ -613,6 +687,7 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
 
   private onBeat(beat: number, b: BarInfo): void {
     if (!this.on) return;
+    if (this.encoreLeft > 0) this.encoreBeat();
     // streetlights for a kilometre stutter on every beat of a loud drop
     if (b.phase === 'drop' && this.volume >= 6) {
       try {
@@ -634,7 +709,7 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
     dropPulse(this, n);
     this.site.toWorld(0, DECK_H + 2, DECK_Z, _v);
     this.ctx.audio.cineBassquake?.fx('pop', _v, 1);
-    if (this.nightK > 0.5 && n % BQ.encoreEvery === 0) this.encore();
+    if (this.nightK > 0.5 && n % BQ.encoreEvery === 0) this.toast(this.encore());
   }
 
   /** Car alarms in a ring expanding at 343 m/s out to BQ.alarmRing (LOCAL centre). */
@@ -863,6 +938,22 @@ export class BassquakeSystem implements FeatureSystem, BassquakeApi, WreckHost {
       this.duckK = duck;
       this.ducking = duck < 0.999;
       ctx.audio.music?.duck('bassquake', this.ducking ? duck : null);
+    }
+    // T8-N11-b · 1.5–3 km out the soundtrack falls in with the festival (its level follows the set)
+    const ph = this.set.now.phase;
+    const lvl = d < BQ.moodRange * (this.moodLvl >= 0 ? 1.1 : 1) ? (ph === 'drop' ? 3 : ph === 'build' ? 2 : 1) : -1;
+    if (lvl !== this.moodLvl) this.setMood(lvl);
+  }
+
+  /** T8-N11-b · F14 scene mood: -1 = released. */
+  private moodLvl = -1;
+  private setMood(lvl: number): void {
+    this.moodLvl = lvl;
+    try {
+      if (lvl < 0) this.ctx.audio.music?.sceneMood?.('bassquake', null);
+      else this.ctx.audio.music?.sceneMood?.('bassquake', 'festival', lvl);
+    } catch {
+      /* F14 optional */
     }
   }
 

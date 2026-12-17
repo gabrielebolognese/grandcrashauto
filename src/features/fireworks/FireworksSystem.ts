@@ -417,6 +417,33 @@ export class FireworksSystem implements FeatureSystem {
     this.launch(pat, c1, c2, big, h, Math.sin(a) * vh, Math.cos(a) * vh, R.chance(0.2) ? F_WHISTLE : 0, H.k);
   }
 
+  /**
+   * T8-N11-b · one shell from any LOCAL point (no barge needed): it bursts exactly `tb` s (game time) after launch,
+   * `h` m above `from` (default: the apex for that rise time) and (dx, dz) m off to the side. Beat-synced shows pick
+   * tb = beats × spb so the burst lands on the beat. false = no free slot / fx not ready.
+   */
+  shell(from: THREE.Vector3, tb: number, o: { dx?: number; dz?: number; h?: number; pat?: number; c1?: number; c2?: number; big?: number; whistle?: boolean } = {}): boolean {
+    if (!this.ensure()) return false;
+    let i = -1;
+    for (let j = 0; j < CAP; j++)
+      if (!this.live[j]) {
+        i = j;
+        break;
+      }
+    if (i < 0) return false;
+    const k = FW.heights.k, g = FW.heights.gravity;
+    tb = Math.min(8, Math.max(0.4, tb));
+    const f = (1 - Math.exp(-k * tb)) / k;
+    const h = o.h ?? apexHeight(tb, k, g);
+    const term = -g / k;
+    const vy = (h - term * tb) / f + term;
+    const n = COLORS.length;
+    const c1 = ((o.c1 ?? Math.floor(Math.random() * n)) % n + n) % n;
+    const c2 = ((o.c2 ?? c1 + 1) % n + n) % n;
+    this.setShell(i, from, (o.dx ?? 0) / f, vy, (o.dz ?? 0) / f, k, tb, o.pat ?? PAT.PEONY, c1, c2, o.big ?? 1, o.whistle ? F_WHISTLE : 0);
+    return true;
+  }
+
   /** Fire one shell from the barge: burst height h above the deck, horizontal launch speed (hx, hz). */
   private launch(pat: number, c1: number, c2: number, big: number, h: number, hx: number, hz: number, flags: number, k: number): number {
     const b = this.barge;
