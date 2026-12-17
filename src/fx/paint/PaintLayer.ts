@@ -456,6 +456,37 @@ export class PaintLayer {
     }
   }
 
+  /**
+   * A splat on whatever surface is nearest to (x, y, z) (paint balls: the hit has no normal): probes down and 4 ways
+   * (1.6 m), the closest hit wins (wall → a dripping wall splat), else the ground below.
+   */
+  surfaceSplat(x: number, y: number, z: number, r: number, color: number, style = 0): void {
+    const world = this.ctx.physics.world;
+    const filter = groups(G.ALL, G.WORLD);
+    const ray = (_rray ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }));
+    let best = 1.6, nx = 0, ny = 1, nz = 0, found = false;
+    for (let k = 0; k < 5; k++) {
+      _o.set(x, y + (k === 0 ? 0.8 : 0.2), z);
+      if (k === 0) _d.set(0, -1, 0);
+      else _d.set(k === 1 ? 1 : k === 2 ? -1 : 0, 0, k === 3 ? 1 : k === 4 ? -1 : 0);
+      ray.origin = _o;
+      ray.dir = _d;
+      const h = world.castRayAndGetNormal(ray, 2.4, true, undefined, filter);
+      if (!h) continue;
+      const t = k === 0 ? h.timeOfImpact - 0.8 : h.timeOfImpact;
+      if (t < best) {
+        best = t;
+        nx = h.normal.x; ny = h.normal.y; nz = h.normal.z;
+        found = true;
+      }
+    }
+    if (!found || ny > 0.6) {
+      this.ground(x, y + 1, z, r, color, style, 'ground', true);
+      return;
+    }
+    this.wall(x, y, z, nx, ny, nz, r, color, style);
+  }
+
   /** People inside (x, y, z, r) get this colour (GPU list of 8). */
   people(x: number, y: number, z: number, r: number, color: number, at = this.clock): void {
     const i = this.peopleHead;

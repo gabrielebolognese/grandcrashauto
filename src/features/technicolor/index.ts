@@ -6,6 +6,7 @@ import { playerPose } from '../../game/coreCommands';
 import { G, groups } from '../../core/Physics';
 import { NAMED, PALETTE_IDS, PALETTE_NAMES, RAINBOW, type PaletteId } from '../../fx/paint/palettes';
 import { PaintMode } from './PaintMode';
+import { PAINT_HOOK } from '../../fx/paint/hook';
 import { TECH } from './config';
 import { Extras } from './Extras';
 
@@ -26,7 +27,7 @@ export interface TechnicolorApi {
   /** Paint a blast-style splat at a LOCAL point (works with paint mode off). */
   splat(x: number, y: number, z: number, r: number, color?: number): void;
   wash(): void;
-  rainbowNuke(x: number, y: number, z: number): void;
+  rainbowNuke(x: number, y: number, z: number, plume?: boolean): void;
 }
 
 declare module '../../game/features' {
@@ -55,7 +56,8 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   constructor(private ctx: GameContext) {
     this.mode = new PaintMode(ctx);
     this.extras = new Extras(ctx, this);
-    this.mode.onNuke = (x, y, z) => this.rainbowNuke(x, y, z);
+    this.mode.onNuke = (x, y, z) => this.rainbowNuke(x, y, z, false);
+    PAINT_HOOK.pick = () => this.mode.pick();
   }
 
   init(): void {
@@ -81,6 +83,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
 
   setOn(on: boolean): void {
     this.mode.on = on;
+    PAINT_HOOK.on = on;
     this.save?.update((d) => (d.on = on));
     this.ctx.events.emit('toast', { text: on ? `🎨 Paint mode ON (${PALETTE_NAMES[this.mode.palette]}): every blast paints the world` : '🎨 Paint mode off (the paint stays)' });
   }
@@ -106,12 +109,12 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   }
 
   /** The rainbow nuke: 7 concentric ring splats (red outside → violet at ground zero), painted over ~1.5 s. */
-  rainbowNuke(x: number, y: number, z: number): void {
+  rainbowNuke(x: number, y: number, z: number, plume = true): void {
     const N = TECH.nuke;
     this.nuke = { x, y, z, ring: 0, k: 0, n: 0, r: 0, R: 0 };
     this.startRing();
     this.ctx.fx.paint?.people(x, y, z, N.outer, RAINBOW[3]);
-    this.extras.rainbowMushroom(x, y, z);
+    this.extras.rainbowMushroom(x, y, z, plume);
   }
 
   private startRing(): void {
@@ -154,6 +157,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   }
 
   update(dt: number): void {
+    PAINT_HOOK.on = this.mode.on;
     this.mode.update(dt);
     if (this.nuke) this.stepNuke();
     this.extras.update(dt);
@@ -164,6 +168,7 @@ export class TechnicolorSystem implements FeatureSystem, TechnicolorApi {
   }
 
   dispose(): void {
+    PAINT_HOOK.on = false;
     this.mode.dispose();
     this.extras.dispose();
   }

@@ -1072,6 +1072,50 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
   }
 
+  /**
+   * T8-N05 · a coloured powder cloud: big slow puffs thrown out to ~radius (m) that hang `life` s. fall > 0 = fallout
+   * (puffs drift DOWN from above pos at that many m/s instead of bursting out). count is scaled by the quality.
+   */
+  powder(pos: THREE.Vector3, radius: number, color: number, num = 18, life = 6, fall = 0): void {
+    if (!this.ok) return;
+    const { s, wind } = this;
+    _c.setHex(color);
+    const floor = this.ground(pos.x, pos.z);
+    const n = Math.max(1, count(num, this.q, 80));
+    const R = Math.max(1, radius);
+    for (let i = 0; i < n; i++) {
+      randDir(_d);
+      s.reset().pos(pos);
+      if (fall > 0) {
+        s.x += _d.x * R;
+        s.z += _d.z * R;
+        s.y += Math.abs(_d.y) * R * 0.3;
+        s.vx = _d.x * 0.6;
+        s.vy = -fall * rnd(0.6, 1.2);
+        s.vz = _d.z * 0.6;
+        s.air(0.5, wind, -fall * 0.5);
+      } else {
+        _d.y = Math.abs(_d.y) * 0.8 + 0.1;
+        const sp = rnd(0.4, 1.0) * R * 1.3;
+        s.vx = _d.x * sp;
+        s.vy = _d.y * sp * 0.6;
+        s.vz = _d.z * sp;
+        s.air(1.3, wind, -0.15);
+      }
+      s.floor = floor;
+      s.life = rnd(0.7, 1.15) * life;
+      s.size0 = rnd(0.25, 0.45) * R * (fall > 0 ? 0.12 : 0.18);
+      s.size1 = rnd(0.35, 0.6) * R * (fall > 0 ? 0.25 : 0.5);
+      s.rot = rnd(0, 6.28);
+      s.spin = rndS() * 0.4;
+      s.turb = 0.35;
+      s.cell = pick(CELL.DUST, CELL.SMOKE_B);
+      s.ramp = RAMP.DUST;
+      s.tint(_c.r * 1.15 + 0.05, _c.g * 1.15 + 0.05, _c.b * 1.15 + 0.05, 0.9);
+      this.main.emit(s, this.time);
+    }
+  }
+
   dust(pos: THREE.Vector3, intensity: number, color?: THREE.ColorRepresentation): void {
     if (!this.ok) return;
     const { s, wind } = this;

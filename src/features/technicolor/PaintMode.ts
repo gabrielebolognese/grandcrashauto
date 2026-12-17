@@ -5,6 +5,7 @@ import type { PaintLayer } from '../../fx/paint/PaintLayer';
 import { PALETTE_IDS, paletteStyle, pickColor, type PaletteId } from '../../fx/paint/palettes';
 import type { BlastTier } from '../../fx/blast/types';
 import { TECH } from './config';
+import { paintColorNear } from '../../fx/paint/hook';
 
 /**
  * T8-N05 · Paint mode: every blast / explosion in the game also splatters paint. Candidates from three events land
@@ -150,7 +151,8 @@ export class PaintMode {
       this.onNuke?.(c.x, c.y, c.z);
       return;
     }
-    const color = c.color >= 0 ? c.color : this.pick();
+    const hinted = c.color >= 0 ? -1 : paintColorNear(c.x, c.z);
+    const color = c.color >= 0 ? c.color : hinted >= 0 ? hinted : this.pick();
     this.lastColor = color;
     this.splatAt(c.x, c.y, c.z, c.r, color);
   }

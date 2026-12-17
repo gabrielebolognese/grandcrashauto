@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { paintBlastColor, paintColorNear, paintDust } from '../paint/hook';
 import { reportError } from '../../core/debugOverlay';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { CONFIG } from '../../config';
@@ -406,7 +407,9 @@ export class BlastKit {
     ex.column = onGround && !neon && len2(vx, vz) < 8 && !this.inTunnel(p) ? tc.column : 0;
     ex.columnScale = tier === 'nuke' ? 0.5 : 1;
     ex.style = sid;
-    host.blastParticles(ex, surf.dust);
+    // T8-N05: in paint mode the dust / puffs take the blast's paint colour (the far plume too, see farPlume)
+    const paintC = host.replaying ? -1 : paintBlastColor(p.x, p.z);
+    host.blastParticles(ex, paintDust(paintC, surf.dust));
 
     // light spike (pooled point lights; never created here)
     const lc = STYLE_LIGHT[style];
@@ -537,10 +540,13 @@ export class BlastKit {
     if (!fx.plume) return;
     const water = surf.surface === 'water';
     const T = BLAST.tiers;
+    // T8-N05: paint mode tints the column (a nuke's mushroom goes rainbow)
+    const pc = paintColorNear(p.x, p.z);
+    const tint: number | 'rainbow' | undefined = pc < 0 ? undefined : tier === 'nuke' ? 'rainbow' : pc;
     if (tier === 'nuke') {
       const k = Math.pow(R / T.nuke.rDefault, 0.75);
       _plume.set(p.x, surf.surface !== null ? surf.y : this.host.ground(p.x, p.z), p.z);
-      fx.plume({ position: _plume, kind: 'mushroom', height: Math.min(4000, Math.max(2500, 3000 * k)), width: 2000, life: 360, glow: 1, source: 'blast.nuke' });
+      fx.plume({ position: _plume, kind: 'mushroom', height: Math.min(4000, Math.max(2500, 3000 * k)), width: 2000, life: 360, glow: 1, source: 'blast.nuke', tint });
       if (water) fx.plume({ position: _plume, kind: 'steam', height: 800, width: 500, life: 200, source: 'blast.nuke' });
       return;
     }
@@ -549,10 +555,10 @@ export class BlastKit {
     if (tier === 'huge') {
       const k = Math.max(0, Math.min(1, (R - T.huge.rMin) / Math.max(1, T.huge.rMax - T.huge.rMin)));
       if (water) fx.plume({ position: _plume, kind: 'steam', height: 300 + 400 * k, width: 260, life: 180, source: 'blast.huge' });
-      else fx.plume({ position: _plume, kind: 'smoke', height: 400 + 400 * k, width: 250 + 350 * k, life: 480, glow: 0.9, source: 'blast.huge' });
+      else fx.plume({ position: _plume, kind: 'smoke', height: 400 + 400 * k, width: 250 + 350 * k, life: 480, glow: 0.9, source: 'blast.huge', tint });
     } else if (tier === 'medium' && firesLit && onGround) {
       const h = 150 * Math.pow(R / T.medium.rDefault, 0.75);
-      fx.plume({ position: _plume, kind: 'smoke', height: Math.max(110, Math.min(260, h)), width: Math.max(80, Math.min(140, h * 0.6)), life: 240, glow: 0.55, source: 'blast.medium' });
+      fx.plume({ position: _plume, kind: 'smoke', height: Math.max(110, Math.min(260, h)), width: Math.max(80, Math.min(140, h * 0.6)), life: 240, glow: 0.55, source: 'blast.medium', tint });
     }
   }
 

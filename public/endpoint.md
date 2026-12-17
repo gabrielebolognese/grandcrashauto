@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 925 · 2026-12-17
+Endpoint version: 926 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9411,6 +9411,14 @@ oldest fade out), rain slowly washes them off, a D01 world restore clears them.
   (black splats with a white rim: comic-book look), Random (any hue).
 - **Rainbow nuke**: in paint mode a nuke-tier blast paints 7 concentric rainbow rings on the ground, red at 3 km
   inward to violet at ground zero.
+- **Coloured smoke**: in paint mode the blast's dust and its far smoke column take the paint colour.
+- **Paint weapons** (weapon wheel, every host: car, truck, planes, ship, on foot, hero): **Paint bomb** (thrown, 1.6 s
+  fuse, small blast + an 18 m bloom), **Paint cannon** (12 paint balls/s, no damage: each ball a 1.2 m splat on the
+  ground or a dripping one on a wall; people get pushed and painted), **Powder grenade** (no damage: a 30 m cloud of
+  three colours for 6 s, powder blots on the ground, people knocked over cheering, your car dusted). They always paint,
+  paint mode or not. Select them with `weapon paintBomb` / `weapon paintCannon` / `weapon powderGrenade` then `fire`.
+- **Rainbow nuke** fallout: the mushroom is layered in rainbow bands and 60 s of confetti-coloured powder drifts down
+  around the camera and settles on your car.
 - **Wash the world**: a wave from the camera outward fades every splat (~4 s).
 
 Commands:
@@ -12222,6 +12230,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v926 · 2026-12-17:** Weapon wheel (hold Z) now has a Paint bomb, a Paint cannon and a Powder grenade (no damage, a 30 m colour cloud). In Paint mode smoke columns take the paint colour and a nuke paints rainbow rings with a rainbow mushroom; try `paint on; blast nuke`.
 
 - **v925 · 2026-12-17:** Hit a knot flyover's parapet above ~80 km/h and the wall bursts: you fly off the deck past the levels below (slow-mo when it's a long drop). 'knot collapse' now blows the TOP level so the decks pancake all the way down.
 

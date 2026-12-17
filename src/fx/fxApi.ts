@@ -36,6 +36,8 @@ declare module '../game/contracts' {
     readonly plumes?: readonly PlumeInfo[];
     /** T8-N05 · the paint layer (splats on the world, the player's car, people). Null until fx init. */
     readonly paint?: PaintLayer | null;
+    /** T8-N05 · a coloured powder cloud (LOCAL, sRGB hex); fall > 0 = fallout drifting down at that speed (m/s). */
+    powder?(pos: THREE.Vector3, radius: number, color: number, count?: number, life?: number, fall?: number): void;
     borrowLight?(x: number, y: number, z: number, intensity: number, r: number, g: number, b: number, distance: number): boolean;
   }
 }

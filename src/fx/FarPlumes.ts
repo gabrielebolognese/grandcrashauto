@@ -40,6 +40,8 @@ export interface PlumeOpts {
   /** Fire glow at the base 0..1 (smoke default 0.6, fire 1). */
   glow?: number;
   source?: string;
+  /** T8-N05: paint colour (sRGB hex) for coloured smoke, or 'rainbow' (the rainbow nuke's banded mushroom). */
+  tint?: number | 'rainbow';
 }
 
 /** Read-only view of a live plume (ABSOLUTE x/z). */
@@ -119,6 +121,8 @@ interface Plume {
   lz: number;
   alpha: number;
   source: string;
+  /** T8-N05: -1 none, ≥ 0 sRGB hex, -2 rainbow bands. */
+  tint: number;
 }
 
 const SEG_R = 12;
@@ -128,7 +132,7 @@ const VERT = /* glsl */ `
 attribute vec4 aPP; // local x, base y, local z, seed
 attribute vec4 aPA; // height, base radius, top radius, alpha
 attribute vec4 aPB; // lean x, lean z, kind, hot
-attribute vec2 aPC; // near fade start, end (m)
+attribute vec4 aPC; // near fade start, end (m), tint (T8-N05: -1 none, sRGB int, -2 rainbow), -
 uniform float uTime;
 uniform float uCamFar;
 uniform vec3 uTSquash;
@@ -142,6 +146,7 @@ varying float vHot;
 varying float vSeed;
 varying float vKind;
 varying vec2 vNear;
+varying float vTint;
 void main() {
   float y = position.y;
   vec2 rc = normalize(position.xz + vec2(1e-5));
@@ -196,7 +201,8 @@ void main() {
   vHot = aPB.w;
   vSeed = seed;
   vKind = kind;
-  vNear = aPC;
+  vNear = aPC.xy;
+  vTint = aPC.z;
 }
 `;
 
@@ -218,6 +224,7 @@ varying float vHot;
 varying float vSeed;
 varying float vKind;
 varying vec2 vNear;
+varying float vTint;
 float pHash(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.yzx + 33.33);
@@ -254,6 +261,21 @@ void main() {
   float lit = clamp(0.5 + 0.5 * dot(N, uSunDir), 0.0, 1.0);
   vec3 col = mix(shade, litC * uSunColor, lit);
   col *= mix(soot, 1.0, smoothstep(0.0, 0.45, y)) * (0.86 + 0.22 * n);
+  if (vTint > -1.5) {
+    // T8-N05: paint-coloured smoke (sRGB int → linear-ish)
+    if (vTint > -0.5) {
+      float ti = floor(vTint + 0.5);
+      vec3 tc = vec3(floor(ti / 65536.0), mod(floor(ti / 256.0), 256.0), mod(ti, 256.0)) / 255.0;
+      tc = pow(tc, vec3(2.2));
+      col = mix(col, tc * mix(0.45, 1.15, lit) * uSunColor, 0.72);
+    }
+  } else {
+    // T8-N05 rainbow nuke: hue bands up the column / cap (red low, violet high)
+    float hb = clamp(y * 1.15 + 0.04 * n, 0.0, 0.999) * 6.0;
+    vec3 rb = clamp(abs(mod(hb * 0.833 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    rb = pow(rb, vec3(2.2)) * 1.1;
+    col = mix(col, rb * mix(0.5, 1.2, lit) * uSunColor, 0.8);
+  }
   col = mix(col, vec3(0.07, 0.08, 0.12) * (vKind > 3.5 ? 2.0 : 1.0), uNight * 0.88);
   // fire under it lights its base; a fresh mushroom glows red under its cap
   float flick = 0.85 + 0.15 * sin(uTime * 6.0 + vSeed * 11.0 + vRing.x * 3.0);
@@ -359,7 +381,7 @@ export class FarPlumes {
   inside = -1;
 
   constructor(private ctx: GameContext, private host: PlumeHost) {
-    for (let i = 0; i < 48; i++) this.list.push({ active: false, id: 0, kind: 0, ax: 0, ay: 0, az: 0, H: 0, W: 0, born: 0, nearUntil: 0, fin: 0, end: 0, glow: 0, seed: 0, lx: 0, lz: 0, alpha: 0, source: '' });
+    for (let i = 0; i < 48; i++) this.list.push({ active: false, id: 0, kind: 0, ax: 0, ay: 0, az: 0, H: 0, W: 0, born: 0, nearUntil: 0, fin: 0, end: 0, glow: 0, seed: 0, lx: 0, lz: 0, alpha: 0, source: '', tint: -1 });
   }
 
   init(): void {
@@ -376,7 +398,7 @@ export class FarPlumes {
     this.aB = new THREE.InstancedBufferAttribute(new Float32Array(48 * 4), 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aPP', this.aP);
     g.setAttribute('aPA', this.aA);
-    this.aC = new THREE.InstancedBufferAttribute(new Float32Array(48 * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    this.aC = new THREE.InstancedBufferAttribute(new Float32Array(48 * 4), 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aPB', this.aB);
     g.setAttribute('aPC', this.aC);
     g.instanceCount = 0;
@@ -480,6 +502,7 @@ export class FarPlumes {
       }
       q.W = Math.min(PLUMES.kinds[kindName(q.kind)].wMax, Math.max(q.W, W) + 0.05 * Math.min(q.W, W));
       q.glow = Math.max(q.glow, glow);
+      if (o.tint !== undefined) q.tint = o.tint === 'rainbow' ? -2 : o.tint & 0xffffff;
       q.nearUntil = now + PLUMES.nearHold;
       // a fading plume comes back (its fade-in restarts from where it is); the hold extends
       if (now + life > q.end) {
@@ -522,6 +545,7 @@ export class FarPlumes {
     slot.seed = (slot.id * 0.6180339) % 1 * 10;
     slot.alpha = 0;
     slot.source = o.source ?? 'api';
+    slot.tint = o.tint === 'rainbow' ? -2 : typeof o.tint === 'number' ? o.tint & 0xffffff : -1;
     // start leaned with today's wind (no visible swing in)
     const w = GLOBAL_UNIFORMS.uWind.value;
     const lk = kid === 1 ? 0.35 : 1;
@@ -672,8 +696,9 @@ export class FarPlumes {
         C[k + 2] = q.kind;
         C[k + 3] = hot;
         const late = Math.min(1, Math.max(0, (now - q.nearUntil) / 20));
-        D[n * 2] = NF[0] + (NL[0] - NF[0]) * late;
-        D[n * 2 + 1] = NF[1] + (NL[1] - NF[1]) * late;
+        D[n * 4] = NF[0] + (NL[0] - NF[0]) * late;
+        D[n * 4 + 1] = NF[1] + (NL[1] - NF[1]) * late;
+        D[n * 4 + 2] = q.tint;
         n++;
       }
       // the night glow at its base (fires, burning columns; the mushroom's red stem base)
