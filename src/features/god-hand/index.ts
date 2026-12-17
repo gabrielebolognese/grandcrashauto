@@ -108,7 +108,7 @@ registerCodex({
   category: 'God mode',
   feature: NAME,
   controls: {
-    pc: 'F3 (or Tab → Become → Hand of God) · the mouse moves the hand over anything · wheel = higher / lower · hold left = GRAB, let go = THROW with your swing · right click = FLICK · Q slap · hold E = PRESS (hold on a tower and it telescopes down) · Space CLAP · Shift = twice the size · G size steps · WASD pan · middle drag turn · V / B turn 45° · C camera high / low / orbit · X punch · F3 / R leave',
+    pc: 'F3 (or Tab → Become → Hand of God) · the mouse moves the hand over anything · wheel = higher / lower · hold left = GRAB, let go = THROW with your swing (over a tower: the fist closes on its top and TWISTS IT OFF) · right click = FLICK · Q slap · hold E = PRESS (hold on a tower and it telescopes down) · Space CLAP (cars between the palms come out as crushed balls) · Shift = twice the size · G size steps · WASD pan · middle drag turn · V / B turn 45° · C camera high / low / orbit · X punch · F3 / R leave',
     pad: 'View → Become → Hand of God · right stick moves the hand · left stick pans · RT / LT raise / lower · hold RB = grab, let go = throw (swing the right stick) · LB flick · X slap · hold Y press · A clap · D-pad ↑ size · D-pad ← / → turn · R3 camera · B leave',
     phone: '☰ GOD → Become → Hand of God · one finger drags the hand (it hovers just above your finger) · two fingers pan, pinch = height · ✊ GRAB (hold, swipe + let go = throw) · 👆 FLICK · ✋ SLAP · ⬇ PRESS (hold) · 👏 CLAP · ✕ LEAVE',
   },
@@ -119,7 +119,7 @@ registerCodex({
 registerAgentState(NAME, () => (sys ? sys.json() : { off: true }));
 
 const doc =
-  'hand on|off · hand size N · hand at <ax> <az> [reach N] · hand reach N · hand grab [nearest|bus|car|truck|plane|people] · ' +
+  'hand on|off · hand size N · hand at <ax> <az> [reach N] · hand reach N · hand grab [nearest|bus|car|truck|plane|people|crown] · ' +
   'hand throw <ax> <az>|<place> [speed kmh] · hand drop · hand flick [north|south|east|west|forward|back|left|right|at X Z] · ' +
   'hand slap · hand press [seconds] · hand clap · hand punch · hand cam high|low|orbit';
 

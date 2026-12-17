@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 734 · 2026-12-17
+Endpoint version: 735 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7562,7 +7562,8 @@ and shoot both down, then `loops watch` while the director cuts between them.
 30–400 m; phones max 240) on an arm that fades up into the sky, a faint god ray around it and a soft shadow + reach
 ring on the ground under the palm. It is a Become playable (`god.hand`, mode `godhand`): entering plays a 1.5 s
 descent down a god ray with a choir swell; leaving, the hand rises and you are what you were, at the hand's last
-ground point. It has real colliders (palm + 15 finger segments, kinematic): sweeping it low through traffic or a crowd
+ground point. The clouds part over the arm (a real hole in the cloud layer that follows the hand and closes after it
+leaves). It has real colliders (palm + 15 finger segments, kinematic): sweeping it low through traffic or a crowd
 bowls them over.
 
 Moves (everything goes through the destruction core: D01 damage, F02 shockwaves, D06 glass, C03 ragdolls):
@@ -7571,11 +7572,16 @@ Moves (everything goes through the destruction core: D01 damage, F02 shockwaves,
   the fist; nothing there = a fistful of earth. **Throw** = let go while swinging: the thing leaves with the hand's
   last 0.15 s of velocity × 1.6 (max 700 km/h), a breath of slow-mo on big releases, the director follows heavy
   throws in, and its first contact is a D01 impact (hit-stop over 50 t).
+- **Twist off a crown**: grab with the palm over a building ≥ 28 m (or `hand grab crown`): the fist dives onto the roof,
+  closes on the top 15 % of the tower (whole floors) and turns it, grinding, dust and grit spilling off the cut, the
+  power dying floor by floor, until it cracks free (hit-stop). The real facade rides in the fist; throw it and it
+  lands as a crush + shockwave and shatters into flying facade pieces (the stump stays, counted as a collapse).
 - **Flick** (right click / LB / 👆): the index finger snaps whatever is under it along your drift (40 m/s × size/120,
   spinning). **Slap** (Q / X / ✋): the palm slams down at 60 m/s: impact, shockwave, dust ring, windows burst.
 - **Press** (hold E / Y / ⬇): the flat palm leans on what is under it; held 1.2 s on a building it telescopes down.
 - **Clap** (Space / A / 👏): a mirrored second hand swings in, both palms slam together: ring shockwave (400 m ×
-  size/120), windows burst in 400 m, slow-mo 0.3 for 0.8 s, whatever was between them crushed. **Punch** (X): a fist
+  size/120), windows burst in 400 m, slow-mo 0.3 for 0.8 s, whatever was between them crushed: every car caught
+  between the palms comes out as a crumpled metal BALL of its size (≤ 6 per clap, 12 live, 50 s), which drops and rolls. **Punch** (X): a fist
   into the ground (an F01 blast, radius half the hand).
 
 Keys: F3 on / off (or Become → Hand of God) · mouse = where the hand hovers · wheel = higher / lower (5–600 m) ·
@@ -7591,6 +7597,7 @@ pinch = height, buttons ✊ 👆 ✋ ⬇ 👏 ✕.
 | `hand at <ax> <az> [reach 80]` | hover over an ABSOLUTE point, palm `reach` m over the ground |
 | `hand reach 150` | palm height over the ground |
 | `hand grab [nearest\|bus\|car\|truck\|plane\|people]` | reach for that kind (within 400 m; `plane` = nearest sky plane, any distance) |
+| `hand grab crown` | (also `tower`, `top`) dive onto the nearest building ≥ 28 m within 400 m and twist its top off |
 | `hand throw <ax> <az>\|<place> [speed 500]` | aimed ballistic throw of what you hold (speed km/h, default = what it takes) |
 | `hand drop` | let go |
 | `hand flick [north\|south\|east\|west\|forward\|back\|left\|right\|at X Z]` | flick what is under the finger |
@@ -7601,7 +7608,9 @@ State: `gca.json().features.godhand = { active, size, pose, move, held, at: [ax,
 
 **Filmable scene:** `teleport city; wait 1; hand on; wait 2; hand cam low; hand grab bus; wait 1.5; hand throw tower.0 speed 500; director on`
 (the bus leaves the fist in slow-mo, the director rides it into the tower). Also: `hand reach 30; hand clap` over a
-crowded street, `hand at <ax> <az> reach 40; hand press 3` on a tower.
+crowded street, `hand at <ax> <az> reach 40; hand press 3` on a tower. Crown: `teleport city; wait 1; hand on; wait 2;
+hand cam low; hand grab crown; wait 2.5; hand throw <ax> <az> speed 300` (the twist, the crack, the top of the tower
+flying off and shattering).
 
 ### T2-N05 · Rewind (run the live world backwards, then branch)
 
@@ -9766,6 +9775,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v735 · 2026-12-17:** Hand of God: hold grab with the palm over a building (or 'hand grab crown') and the fist twists its top floors off for you to throw; a clap now crushes cars into metal balls, and the clouds part over the arm.
 
 - **v734 · 2026-12-17:** Rewind now restores your plane exactly (pose, speed, throttle, gear, flaps, engines); a plane that broke up after the rewind point is rebuilt whole in the air. Try: fly a jumbo, type split, then hold . (period) to rewind.
 

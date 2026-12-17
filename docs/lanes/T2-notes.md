@@ -790,6 +790,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Endpoint fragment `public/endpoint/features/T2-N04.md`. The task's one smoke (bookmark `hand on; hand grab nearest;
   hand throw …; slap; clap; press`, machine 92 % CPU / 11 fps): boots, no page errors, god camera live; the hand itself
   was not caught on screen (the smoke's W panned the view away: pan is now 40 m/s per 100 m and command aim rides it).
+- **T2-N04-b Hand of God polish** (2026-12-17): `Crown.ts` = crown twist-off: grab with the palm over a D02 lot
+  ≥ 28 m (roof under the palm, footprint + ≤ 10 m) or `hand grab crown|tower|top` → crown dive (timeout 2.5 s) →
+  `CrownTwist.take`: `cityDamage.activate` + `LiveBuilding.startTopple(k)` (k = first slab ≥ 85 % of the height, the
+  SAME entry D03's toppler uses, duck-typed, no import of T3 code) + a proxy cuboid body (≤ 5000 t, CCD, no WORLD
+  contacts until it pops, budget priority ∞); every frame `setExternalBlock(q·q0⁻¹, p − R·c0)` makes the real facade
+  chunks ride the proxy. Twist 0.85 s (own PD over the stump + spin ±Y, hand yaw follows ×0.8, grind sound, grit), pop
+  (crack, hit-stop, toast), then the normal grip. Landing (dv spike / settled 0.5 s / 14 s) → `shatterTopple` (flying
+  facade pieces, D02 counts a collapse, stump stays) + D01 crush + F02 ring. D02 releasing the building (gen change)
+  = the proxy just goes. `Balls.ts` = clap crush: fleet vehicles within 0.34 × size of the clap (fleet.near is 3D:
+  centre lowered for ground claps) are `despawn()`ed → crumpled icosphere balls (one InstancedPool, ic.glossy, 12 max,
+  50 s, held 0.2 s between the palms then real ball bodies). Cloud hole: `env.cloudHole` (H07 API) at the palm,
+  refreshed every 1.2 s / on 60 m moves (r max(320, 2.6 × size), 5 s close, 9 s when leaving).
+  Smoke (the task's one run, `--scenario idle --params city=hand on;…`): boots clean, 115 draws, no page errors, BUT
+  the `?city=` deep link never ran (no D02 console line), so the hand / crown are still not verified on screen.
+  Follow-up: verify with a bookmark code (`?bm=`) or the live preview.
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

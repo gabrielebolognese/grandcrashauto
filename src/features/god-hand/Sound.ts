@@ -124,6 +124,38 @@ export class HandSound {
     this.tone(o, 'sine', 55, 22, t, 0.004, 1.8, 0.8);
   }
 
+  /** N04-b crown twist: stone grinding against stone (s seconds), then the crack when it comes free. */
+  grind(s: number): void {
+    const o = this.out();
+    if (!o) return;
+    const t = o.ac.currentTime;
+    this.burst(o, t, s, 0.45, 'lowpass', 220, 520, 0.15);
+    this.burst(o, t + 0.05, s * 0.9, 0.22, 'bandpass', 1300, 380, 0.2);
+    this.tone(o, 'sawtooth', 38, 62, t, 0.2, s, 0.12);
+  }
+
+  crack(): void {
+    const o = this.out();
+    if (!o) return;
+    const t = o.ac.currentTime;
+    this.burst(o, t, 0.25, 0.8, 'highpass', 1800, 500, 0.002);
+    this.burst(o, t + 0.02, 1.6, 0.45, 'lowpass', 900, 60, 0.01);
+    this.tone(o, 'sine', 62, 24, t, 0.004, 1.2, 0.6);
+  }
+
+  /** N04-b clap crush: metal folding into a ball (k = how many). */
+  crunch(k: number): void {
+    const o = this.out();
+    if (!o) return;
+    const t = o.ac.currentTime;
+    const n = Math.min(4, Math.max(1, k));
+    for (let i = 0; i < n; i++) {
+      const d = i * 0.045 + Math.random() * 0.02;
+      this.burst(o, t + d, 0.22, 0.35, 'bandpass', 2400 - i * 300, 700, 0.003);
+      this.tone(o, 'square', 180 + Math.random() * 80, 60, t + d, 0.003, 0.18, 0.06);
+    }
+  }
+
   /** Press: a grinding rumble while held (call with false to stop). */
   press(on: boolean): void {
     const o = this.out();

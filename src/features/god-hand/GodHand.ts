@@ -11,7 +11,10 @@ import type { DestructibleHandle } from '../damage/types';
 import type { RagdollRayHit } from '../ragdolls/types';
 import { firstPad, rumble } from '../slowmo/pad';
 import { missileSystem } from '../weapons/compat';
+import type { FleetVehicleHandle } from '../fleet/types';
+import { CrushBalls } from './Balls';
 import { HandCam, type HandCamMode } from './Cam';
+import { CrownTwist, type CrownCand } from './Crown';
 import { GH } from './config';
 import { HandBody } from './Hand';
 import { HandMesh } from './HandMesh';
@@ -88,6 +91,7 @@ const SOLID_FILTER = groups(G.ALL, G.WORLD | G.PARKED | G.PROP | G.PLANE);
 const PUSH_BITS = G.PROP | G.PARKED | G.DEBRIS | G.PLAYER | G.NPC;
 const SIZE_STEPS = [30, 60, 120, 240, 400];
 const RING = 16;
+const TWIST_RUMBLE = 900;
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -206,12 +210,23 @@ export class GodHand implements FeatureSystem, GodHandApi {
   private clapSlowT = 0;
   private glowK = 1;
   private lastMove: HandMove = 'idle';
+  // N04-b: the crown twist-off, the clap's crushed balls, the cloud hole over the arm
+  private readonly crown: CrownTwist;
+  private readonly balls: CrushBalls;
+  private readonly crownCand: CrownCand = { set: '', lot: -1, top: new THREE.Vector3(), height: 0 };
+  private crownDive = false;
+  private yawAdd = 0;
+  private holeT = 0;
+  private readonly holeAt = new THREE.Vector3();
+  private readonly fleetNear: FleetVehicleHandle[] = [];
 
   constructor(private readonly ctx: GameContext) {
     this.mesh = new HandMesh(ctx);
     this.hb = new HandBody(ctx);
     this.cam = new HandCam(ctx);
     this.sound = new HandSound(ctx);
+    this.crown = new CrownTwist(ctx, this.sound);
+    this.balls = new CrushBalls(ctx);
     this.playable = this.makePlayable();
     const inp = ctx.input;
     const M = ['godhand'] as const;
@@ -268,6 +283,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
   init(): void {
     const { ctx } = this;
     this.mesh.init();
+    this.balls.init();
     this.proxy.name = 'godhand.subject';
     this.proxy.userData.owner = 'godhand';
     ctx.engine.scene.add(this.proxy);
@@ -275,6 +291,9 @@ export class GodHand implements FeatureSystem, GodHandApi {
       ctx.events.on('originShift', ({ delta }) => this.onShift(delta.x, delta.z)),
       ctx.events.on('physicsBudget.cleanup', () => {
         this.thrown.length = 0;
+        if (this.grip && this.grip.body === this.crown.handle) this.grip = null;
+        this.crown.clear();
+        this.balls.clear();
       }),
     );
     // F3 is the browser's find: the registered key already prevents it; the canvas gets our pointer listeners
@@ -287,6 +306,8 @@ export class GodHand implements FeatureSystem, GodHandApi {
     for (const f of this.offsInput) f();
     this.offsInput.length = 0;
     if (this.on) this.exitHand();
+    this.crown.clear();
+    this.balls.dispose();
     this.mesh.dispose();
     this.hb.dispose();
     this.sound.dispose();
@@ -365,6 +386,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
     this.sk.update(this.cur, _v.set(0, 1, 0), 4);
     this.hb.pose(this.sk, this.S);
     this.ringN = 0;
+    this.holeT = 0;
     this.arriveT = 0;
     this.leaveT = -1;
     this.leaveBusy = false;
@@ -439,6 +461,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
     this.pressOff();
     this.dive = null;
     this.leaveT = 0;
+    this.holeT = 0;
     this.sound.whoosh(80);
     return `✋ the hand rises · back to ${this.prevId}`;
   }
@@ -449,6 +472,14 @@ export class GodHand implements FeatureSystem, GodHandApi {
     if (this.grip) return `already holding ${this.grip.label}`;
     if (this.clapT >= 0 || this.leaveT >= 0) return 'error: busy';
     const w = (what ?? '').toLowerCase();
+    if (w === 'crown' || w === 'tower' || w === 'top' || w === 'building' || w === 'skyscraper') {
+      if (!this.crown.find(this.P.x, this.P.z, this.P.y, 400, Infinity, this.crownCand)) return 'error: no standing building ≥ 28 m within 400 m of the hand';
+      const c = this.crownCand;
+      this.aim.set(c.top.x, c.top.y, c.top.z);
+      this.aimSrc = 'cmd';
+      this.startCrownDive();
+      return `✊ reaching for the top of a ${Math.round(c.height)} m building`;
+    }
     if (w && w !== 'here') {
       // search around the hand (300 m) for the kind asked, then reach for it
       if (!this.findKind(w, this.cand)) return `error: no ${w} within 400 m of the hand`;
@@ -523,6 +554,8 @@ export class GodHand implements FeatureSystem, GodHandApi {
       thrown: this.thrown.length,
       cam: this.cam.mode,
       stats: this.stats,
+      crown: this.crown.twisting ? 'twisting' : this.crown.active ? 'loose' : null,
+      balls: this.balls.count,
     };
   }
 
@@ -551,9 +584,12 @@ export class GodHand implements FeatureSystem, GodHandApi {
       const r = this.toggle();
       if (r.startsWith('error')) ctx.events.emit('toast', { text: r.replace(/^error: /, '⚠ '), ms: 1600 });
     }
+    if (this.crown.active) this.crown.frame();
+    this.balls.update(dt);
     if (!this.on) return;
     const realDt = ctx.engine.realDt;
     this.timeHolds(realDt);
+    this.cloudHole(realDt);
     if (ctx.game.state === 'driving' && inp.enabled && this.leaveT < 0) this.readInput(realDt);
     else {
       this.wheel = 0;
@@ -750,6 +786,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
 
   // ───────────────────────────── fixed step ─────────────────────────────
   fixedUpdate(dt: number): void {
+    if (this.crown.active) this.crown.fixed(dt);
     if (!this.on || !this.hb.body) return;
     const { ctx } = this;
     if (ctx.game.state !== 'driving') return;
@@ -794,6 +831,11 @@ export class GodHand implements FeatureSystem, GodHandApi {
       this.stepClap(dt);
     } else if (this.pressing) {
       omega = this.stepPress(dt);
+    } else if (this.grip && this.crown.twisting && this.grip.body === this.crown.handle) {
+      // the twist: the hand sits on the crown and turns with it
+      const r = this.crown.rest;
+      this.T.set(r.x, r.y + this.crown.half.y + S * 0.08, r.z);
+      omega = GH.omegaDive;
     } else if (this.dive) {
       omega = this.stepDive(dt);
     }
@@ -815,6 +857,8 @@ export class GodHand implements FeatureSystem, GodHandApi {
     }
     // orientation: yaw + pose pitch / roll + a lean with the motion
     this.pitchAdd += (THREE.MathUtils.clamp(this.V.y * -0.004, -0.25, 0.35) - this.pitchAdd) * Math.min(1, dt * 6);
+    const ya = this.crown.twisting ? this.crown.yawTurned() * 0.8 : 0;
+    this.yawAdd += (ya - this.yawAdd) * Math.min(1, dt * 10);
     this.makeQ(this.Q);
     // skeleton + colliders
     this.armDir(this.Q, _w);
@@ -860,7 +904,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
   }
 
   private makeQ(out: THREE.Quaternion): THREE.Quaternion {
-    _e.set(this.cur[PITCH] + this.pitchAdd, this.yaw, this.cur[ROLL], 'YXZ');
+    _e.set(this.cur[PITCH] + this.pitchAdd, this.yaw + this.yawAdd, this.cur[ROLL], 'YXZ');
     return out.setFromEuler(_e);
   }
 
@@ -890,9 +934,46 @@ export class GodHand implements FeatureSystem, GodHandApi {
     const r = Math.max(6, GH.grabRadius * S);
     const top = this.P.y + S * 0.3;
     const bot = this.under.y - 2;
+    // a building's top under the palm: close the fist on its crown and twist it off (D02 + D03's block)
+    if (this.crown.find(this.P.x, this.P.z, this.P.y, Math.max(8, S * 0.3), Math.max(200, this.reach + S), this.crownCand)) {
+      this.startCrownDive();
+      return;
+    }
     const found = this.findIn(this.P.x, this.P.z, top, bot, r, 'heavy', this.cand);
     this.startDive('grab', found ? this.cand : null);
     this.setPose('cup');
+  }
+
+  private startCrownDive(): void {
+    this.startDive('grab', null);
+    const c = this.crownCand;
+    this.diveObj.target.set(c.top.x, c.top.y + this.S * 0.1, c.top.z);
+    this.crownDive = true;
+    this.setPose('cup');
+  }
+
+  /** The fist closed on a crown: the top 15 % comes away in it (Crown.ts drives D02's block from a proxy body). */
+  private takeCrown(): void {
+    const { ctx } = this;
+    const body = this.crown.take(this.crownCand);
+    if (!body) {
+      this.grabGround();
+      return;
+    }
+    for (let i = this.thrown.length - 1; i >= 0; i--) if (this.thrown[i].body === body.handle) this.thrown.splice(i, 1);
+    const h = this.crown.half;
+    this.grip = {
+      body: body.handle, mass: Math.max(1, body.mass()), radius: Math.max(h.x, h.z), sky: null, linDamp: body.linearDamping(),
+      angDamp: body.angularDamping(), grav: 1, ccd: true, rags: [], t: 0, label: `the top of ${this.crown.name}`,
+    };
+    body.setGravityScale(0, true);
+    body.setAngularDamping(GH.holdAngDamping);
+    this.stats.grabs++;
+    this.setPose('fist');
+    this.sound.grab(1);
+    this.cam.shake(0.5);
+    ctx.events.emit('vibrate', { pattern: [30, 20, 30] });
+    rumble(TWIST_RUMBLE, 0.7, 0.9);
   }
 
   private startDive(kind: Dive['kind'], cand: Cand | null): void {
@@ -900,6 +981,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
     d.kind = kind;
     d.t = 0;
     d.cand = cand;
+    this.crownDive = false;
     const S = this.S;
     if (cand) d.target.set(cand.point.x, cand.point.y + cand.radius * 0.5 + S * 0.1, cand.point.z);
     else d.target.set(this.P.x, this.under.y + S * 0.12, this.P.z);
@@ -945,10 +1027,13 @@ export class GodHand implements FeatureSystem, GodHandApi {
     }
     // grab
     this.T.copy(d.target);
-    const reached = this.P.distanceTo(d.target) < Math.max(3, S * 0.12) || d.t > 0.9;
+    const reached = this.P.distanceTo(d.target) < Math.max(3, S * 0.12) || d.t > (this.crownDive ? 2.5 : 0.9);
     if (reached) {
       this.dive = null;
-      if (c) this.takeHold(c);
+      if (this.crownDive) {
+        this.crownDive = false;
+        this.takeCrown();
+      } else if (c) this.takeHold(c);
       else this.grabGround();
     }
     return GH.omegaDive;
@@ -1068,6 +1153,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
       this.setPose('open');
       return;
     }
+    if (g.body === this.crown.handle && this.crown.twisting && this.crown.twist(dt)) return;
     if (g.sky) {
       g.sky.hitT = 0;
       if (g.sky.gone) g.sky = null;
@@ -1147,6 +1233,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
       return `🤾 ${g.rags.length} people thrown at ${Math.round(speed * 3.6)} km/h`;
     }
     const b = this.bodyOf(g.body);
+    if (g.body === this.crown.handle) this.crown.release();
     if (g.sky) missileSystem(ctx)?.traffic.held.delete(g.sky.id);
     if (!b) return 'it is gone';
     b.setGravityScale(g.grav, true);
@@ -1550,6 +1637,7 @@ export class GodHand implements FeatureSystem, GodHandApi {
       _rv.z = 0;
       b.setLinvel(_rv, true);
     }
+    this.crushCaught(c);
     this.cam.shake(1.0);
     this.sound.clap();
     this.clapSlowT = GH.clapSlowS;
@@ -1557,6 +1645,54 @@ export class GodHand implements FeatureSystem, GodHandApi {
     this.glowK = 2.4;
     ctx.events.emit('vibrate', { pattern: [60, 40, 30] });
     rumble(450, 1, 1);
+  }
+
+  /** N04-b: every vehicle caught between the palms comes out as a crumpled ball of its paint. */
+  private crushCaught(c: THREE.Vector3): void {
+    const F = this.ctx.fleet;
+    if (!F) return;
+    const S = this.S;
+    const near = this.fleetNear;
+    // between the palms: on the ground under a low clap, round the centre of an air clap (fleet.near is 3D)
+    _a.set(c.x, this.clapAir ? c.y : c.y - S * 0.3, c.z);
+    const n = F.near(_a, S * 0.34, near);
+    let k = 0;
+    for (let i = 0; i < n && k < 6; i++) {
+      const h = near[i];
+      const b = h.body;
+      if (!h.alive || !b) continue;
+      const t = b.translation(_bt);
+      const mass = Math.max(300, b.mass() || 1500);
+      // squeezed toward the palms' meeting line
+      _v.set(c.x + (t.x - c.x) * 0.35, Math.max(t.y + 1, c.y - S * 0.05), c.z + (t.z - c.z) * 0.35);
+      try {
+        h.despawn();
+      } catch {
+        continue;
+      }
+      _w.copy(this.clapR).multiplyScalar(k % 2 ? 1 : -1);
+      this.balls.spawn(_v, mass, _w);
+      this.ctx.damage?.debris.burst(_v, { count: 5, size: 0.5, look: 'metal', speed: 9 });
+      k++;
+    }
+    near.length = 0;
+    if (!k) return;
+    this.sound.crunch(k);
+    this.ctx.events.emit('toast', { text: k === 1 ? '👏 crushed into a ball' : `👏 ${k} cars crushed into balls`, ms: 1600 });
+  }
+
+  /** N04-b: the clouds part over the arm (env cloud hole, follows the hand; closes after it leaves). */
+  private cloudHole(realDt: number): void {
+    const env = this.ctx.env;
+    if (!env.cloudHole) return;
+    this.holeT -= realDt;
+    const moved = this.holeAt.distanceToSquared(this.P) > 60 * 60;
+    // refresh every 1.2 s (it never gets to close while the hand is here), at most 4× / s while the hand moves
+    if (this.holeT > 0.95 || (this.holeT > 0 && !moved)) return;
+    this.holeT = 1.2;
+    this.holeAt.copy(this.P);
+    const o = this.ctx.origin.offset;
+    env.cloudHole(this.P.x + o.x, this.P.z + o.z, Math.max(320, this.S * 2.6), this.leaveT >= 0 ? 9 : 5);
   }
 
   punch(): string {
@@ -1889,6 +2025,9 @@ export class GodHand implements FeatureSystem, GodHandApi {
       this.ring[i * 4 + 2] -= dz;
     }
     this.cam.shift(dx, dz);
+    this.crown.onShift(dx, dz);
+    this.holeAt.x -= dx;
+    this.holeAt.z -= dz;
   }
 
   // ───────────────────────────── pointer ─────────────────────────────
