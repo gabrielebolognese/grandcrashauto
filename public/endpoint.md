@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1180 · 2026-12-17
+Endpoint version: 1181 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15421,6 +15421,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1181 · 2026-12-17:** B10: lane notes for the swamp & bayou (no gameplay change).
 
 - **v1180 · 2026-12-17:** Integration health check: game boots clean on desktop and phone. The 'seatube' and 'oilfield' command shortcuts are now listed in the endpoint (try: seatube, oilfield).
 

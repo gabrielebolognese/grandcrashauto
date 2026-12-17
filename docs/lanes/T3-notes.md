@@ -953,6 +953,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands crystalbridge / crystalmine / observatory (+ `crystals bridge …`), places crystals.bridge / .mine /
     .observatory, 6 more God items, CFG.bridge / .mine / .observatory / shards.bodies. NO 'mine' alias (desert owns it).
 
+- **B10 Swamp & bayou** (2026-12-17, v1162 / v1167 / v1174): def `defs/b10-swamp.ts` + pure `gen/swamp.ts`
+  (`swampLand`: plain 0.35 + 1.6·fbm(210) + 0.7·n(1900) → ~25 % flooded forest; bayous = warped noise zero-lines
+  (scale 1300, half-width 14–44, bed −1.25); sloughs (480, masked, −0.7); ponds on a 380 m Worley lattice (50 %, R 32–105,
+  −1.55; `pondQ`); `SWAMP_LAST` = chan / chanW / slough / pond of the last call). Rivers 0 / lakes 0 (W01 levels would
+  float above a 1 m plain), seas 1. Builders `cypress` (3 LOD, moss curtains minor), `stilthouse` (`stiltHouseParts`,
+  STILT, STILT_FLOOR), `boardwalk` (`boardwalkParts`, WALK, WALK_DECK, walkSag). Scatter (7 calls): cypress, knee, reeds,
+  lilypad (`float: true`), snag; cluster fishingShack (solid stilthouse + boardwalk).
+  - **Wetland water** (W03 `wetland` flag): `gen/waterGlow.ts` `wetlandAny / wetlandOf`, `gen/wetland.ts` `wetlandAt`
+    (mix share > 0.5) + `wetlandDepthEstimate` (swampLand). Hooks: `waterInfoAbs` (h < 0 in a wetland → kind 'sea', id
+    'sea', level 0), `oceanDistanceAbs` (12 + 10 × estimated depth), Environment's sea-body filter (`|| wetlandAt`).
+    NEW `ScatterRule.float` (scatter.ts placeRule: y = water level where h < it), `BiomeInput.water.clear` (opaque depth:
+    Environment `bClear` → `Ocean.biomeClear` × clearDepth), `fog.nightMist` (Environment: the dawn mist also 20:30–05:30).
+  - W05: appended landmark type `grandCypress` (model `lm.grandCypress`, 130 m, fells), swamp table → grandCypress 3 +
+    waterTower 1 (was templePyramid / statue).
+  - Feature `src/features/biome-swamp/` (feature NAME `swamp`, slot postVehicle): `mud.ts` (V01 fallback: visual sink of
+    `vehicle.object` after the vehicle's update, linear damping ramp, mud spray, swallow after 10 s stuck → requestReset;
+    TODO(V01)), `sites.ts` (gas pockets 60 m lattice, `riverboatInCell` 6 km, `villageInCell` 5 km, all hash + swampLand),
+    `gasflash.ts` (bubbles round-robin, ignition via damage.hit explosion / beam / electric, 2 pooled sheet meshes
+    (curtain + carpet, 56 rays clipped to the water, shader-animated), D05 seeds on banks, D01 fire annulus, fuelFire),
+    `wisps.ts` (8 wisps × 3 ghosts in ONE Points draw, ABSOLUTE anchor guiding to `nearestRiverboat`, swirl + cooldown,
+    shot → `gas.ignite(force)`), `kit.ts` (instanced cube / cyl kit with D03 writeSeg), `boat.ts` (SunkenRiverboat:
+    2 draws, fixed body, D01 hp 3500, chip ≤ 8 pieces per hit, shatter → ≤ 30 debris bodies + gas), `village.ts`
+    (BayouVillage: houses from stiltHouseParts as D03 segments, walks = fixed cuboid + D01 each → ≤ 20 plank bodies, fuel
+    tank D01 explodes → onTank → gas, lamps = 3rd draw, `burn(ax, az, r)` from the gas edge), `planes.ts` (SwampSkid on
+    `planes.currentTracked.body`: drag, slew, nose-down, wingtip dig → cartwheel). Sites streamed by the jungle's
+    `SiteStreamer` (kinds boat / village). Commands `swamp [mud]` (bayou), `gasflash [r]` (swampgas), `wisps` (wisp),
+    `village [go|info|burn|tank|list]` (bayouvillage), `riverboat [go|info|blast]` (sunkenboat); places swamp.village /
+    swamp.riverboat (lazyPlaces, only while near); target words riverboat / wreck / village / bayou; God → World → Swamp
+    (6 buttons); Codex B10; fragment B10.md; events swamp.gasflash / swamp.wisps / swamp.skid.
+
 ## Gotchas
 - Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
@@ -1075,6 +1105,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - W02 card replaces the plain toast (`CONFIG.features.world.card = false` → toast "🌌 VIOLET FOREST · ring 2 · uncanny").
 
 ## Follow-ups
+- **B10 follow-ups:** `scripts/scenarios/b10.mjs` not written (user rule). Not built: the pumping station, the lift
+  bridge over the main channel, a RUSTED water tower model (uses W05's standard one), R02 levee data (`road.levee` etc.
+  are data for T5; highways already treat ground < 0.3 m as water → bridges / raised decks), airboats are static props
+  (SH01/SH02 drivable airboat not wired), V01 should read `surfaceInfoAt().sink` itself (then delete mud.ts' visual
+  sink). Wetland water is only exact within the near-field seabed bake (~1.5 km): the far mask uses `swampLand`, which
+  ignores highway carving. The wisps' path is a straight meander (no obstacle avoidance). Village / riverboat never seen
+  running beyond one forced-biome smoke run.
 - **B13 follow-ups:** `scripts/scenarios/b13.mjs` not written (user rule). B13-b added chunk bodies, gorge bridges,
   mines, observatories (never seen running: no smoke run; first visit may need placement tuning — gorge rim check,
   mine flatness 18 m, observatory flatness 7 m). Roads may cross a gorge (highway decides bridge vs dip). 'crystalHum' / 'prism-chimes' ambience + the 'crystal' explosion style are data
