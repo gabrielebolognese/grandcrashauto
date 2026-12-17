@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1099 · 2026-12-17
+Endpoint version: 1100 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14388,6 +14388,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1100 · 2026-12-17:** Teleporting into the neon realm, the neon titan forest or the bone wastes no longer freezes for up to a second: their first scans now run in small slices. Try: teleport biome.neon alt ground.
 
 - **v1099 · 2026-12-17:** Notes only: GPU fragments and ribbons (Z06) audited and closed; no gameplay change.
 

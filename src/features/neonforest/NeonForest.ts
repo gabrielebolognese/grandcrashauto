@@ -11,9 +11,13 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
-import { heartCellJob, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier } from '../../terrain/neontitan/gen';
+import { heartCellJob, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier, type NTWarm } from '../../terrain/neontitan/gen';
 import { arrivalHold } from '../structures/lazyPlaces';
 import { warmRegionJob } from '../structures/warmRegion';
+import { warmAirportsJob } from '../structures/warmAirports';
+
+/** ASK-T1-mxrd92xi: the scan's warm-up: corridor regions + the airport cells under a candidate's terrain probes. */
+const NT_WARM: NTWarm = Object.assign((a: number, b: number, c: number, d: number) => warmRegionJob(a, b, c, d), { airports: warmAirportsJob });
 import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { NF } from './config';
@@ -582,7 +586,7 @@ export class NeonForest implements FeatureSystem {
     for (let di = -hr; di <= hr; di++)
       for (let dj = -hr; dj <= hr; dj++) {
         // ASK-T1-mxr2b6m4: a cold heart warms its highway region in slices before its corridor test
-        const h = yield* heartCellJob(hi0 + di, hj0 + dj, warmRegionJob, seed);
+        const h = yield* heartCellJob(hi0 + di, hj0 + dj, NT_WARM, seed);
         if (++hk % 6 === 0) yield;
         if (gen !== this.scanGen) return;
         if (!h) continue;
@@ -612,7 +616,7 @@ export class NeonForest implements FeatureSystem {
             yield;
             if (gen !== this.scanGen) return;
           }
-          s = yield* ntCellJob(ci, cj, warmRegionJob, seed);
+          s = yield* ntCellJob(ci, cj, NT_WARM, seed);
           yield;
           if (gen !== this.scanGen) return;
         } else s = null;

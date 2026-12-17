@@ -24,6 +24,10 @@ import { allEdgesNearRect } from '../../highway/net/net';
 import { peekRoute, routeGen, routeMayMeet, storeRoute } from '../../highway/net/route';
 import { corridorsInRect, type CorridorQuery } from '../../highway/net/corridors';
 import { CARVE_MARGIN } from '../../terrain/gen/carve';
+import { CONFIG } from '../../config';
+import { ccfg, getCNode, presentIncidentC } from '../../highway/net/country';
+import { narrowsCellCompute, narrowsCellRange } from '../../highway/net/narrows';
+import { cellSiteJob, structureTypes } from './lattice';
 import type { CorridorSegment } from '../../core/genTypes';
 
 const PAD_SCRATCH: CorridorSegment[] = [];
@@ -60,6 +64,9 @@ export function* warmRegionJob(minX: number, minZ: number, maxX: number, maxZ: n
   // 2 · the edge list itself (macro junctions, site spurs: memoized after this call)
   yield;
   const country = Math.max(x1 - x0, z1 - z0) <= 24000;
+  // ASK-T1-mxrd92xi: its cold parts first, one piece per step (country junctions, the S01 sites whose gates grow
+  // spurs, the Narrows cells): `allEdgesNearRect` placed them all in ONE call (0.25–0.5 s frames on a far arrival)
+  if (country) yield* warmEdgeListJob(x0, z0, x1, z1);
   let edges: ReturnType<typeof allEdgesNearRect>;
   try {
     edges = allEdgesNearRect(x0, z0, x1, z1, 0, { country, onError: noop });
@@ -133,5 +140,67 @@ export function* routeMissesJob(keys: readonly string[]): Generator<void, void, 
     } catch {
       /* corridorsInRect marks it failed (and reports it) on its own call */
     }
+  }
+}
+
+/**
+ * ASK-T1-mxrd92xi · the cold inputs of `allEdgesNearRect(rect, 0, { country })` placed one piece per step, so the call
+ * itself only reads memos: the country junctions + their present edges (`countryEdgesNearRect`'s cells), the gated
+ * S01 sites around the rect (`spursNearRect` pads by the spur length, `gatedSitesInRect` by each type's gate reach:
+ * one lattice cell per `cellSiteJob`, which places its airport cells first) and the Narrows cells (spur gates +
+ * bridges). Same pure functions as the real call: nothing changes in the answer, only when the work happens.
+ */
+function* warmEdgeListJob(x0: number, z0: number, x1: number, z1: number): Generator<void, void, void> {
+  const HC = CONFIG.highway;
+  // country junctions (+ T-links) of countryEdgesNearRect(reach 0)
+  try {
+    const cc = ccfg();
+    const cell = cc.cell;
+    const pad = cc.teeReach;
+    const i0 = Math.floor((x0 - pad) / cell), i1 = Math.floor((x1 + pad) / cell);
+    const j0 = Math.floor((z0 - pad) / cell), j1 = Math.floor((z1 + pad) / cell);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const key = `c${i},${j}`;
+        yield;
+        if (!getCNode(key)) continue;
+        yield;
+        presentIncidentC(key);
+      }
+  } catch {
+    /* the real call reports it */
+  }
+  const R = HC.spur?.maxLen ?? 3000;
+  // gated S01 sites (spur gates): each type padded by its own gate distance, like gatedSitesInRect
+  if (HC.spur?.sites !== false) {
+    for (const t of structureTypes()) {
+      if (!t.gate) continue;
+      const reach = R + (t.gate.dist ?? t.radius * 1.6) + 80;
+      const S = t.spacing;
+      const i0 = Math.floor((x0 - reach) / S), i1 = Math.floor((x1 + reach) / S);
+      const j0 = Math.floor((z0 - reach) / S), j1 = Math.floor((z1 + reach) / S);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) continue; // a tiny spacing over a huge rect: leave it to the real call
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          try {
+            yield* cellSiteJob(t, i, j);
+          } catch {
+            /* the real call reports it */
+          }
+        }
+    }
+  }
+  // the Narrows cells (spur gates at their bridgeheads, the crossings themselves)
+  if (HC.narrows?.on) {
+    const g = narrowsCellRange(x0 - R, z0 - R, x1 + R, z1 + R);
+    for (let j = g.j0; j <= g.j1; j++)
+      for (let i = g.i0; i <= g.i1; i++) {
+        yield;
+        try {
+          narrowsCellCompute(i, j);
+        } catch {
+          /* the real call reports it */
+        }
+      }
   }
 }

@@ -8,7 +8,7 @@ import type { DestructibleHandle } from '../damage/types';
 import { NEON_DISTRICT_COLORS, NEON } from '../../terrain/neon/kit';
 import { NEON_CFG } from './config';
 import {
-  KIND_ARCH, KIND_GATE, KIND_GRAND, KIND_PYRAMID, KIND_RING, KIND_RINGROAD, KIND_WELL, neonGrandsInRect, neonItemsInRect,
+  KIND_ARCH, KIND_GATE, KIND_GRAND, KIND_PYRAMID, KIND_RING, KIND_RINGROAD, KIND_WELL, neonGrandsInRect, neonScanWarm, neonItemsInRect,
   type NeonGrand, type NeonItem,
 } from './gen';
 import { createBodyMaterial, createDeckMaterial, createPyramidGeometry, createRingMaterial, createTubeGeometry, createTubeMaterial, KIT_UNIFORMS } from './materials';
@@ -285,9 +285,14 @@ export class NeonKit {
       this.grandTmp.length = 0;
       this.pending = false;
     } else {
-      // at most 60 fresh cells per scan (≈ 3 ms): a teleport fills in over a few frames
-      this.pending = !neonItemsInRect(fx - V, fz - V, fx + V, fz + V, this.dense, 60);
-      neonGrandsInRect(fx - V, fz - V, fx + V, fz + V, this.grandTmp);
+      // ASK-T1-mxrd92xi: a time budget per scan (≤ 2 ms, 6 behind the fade, one piece at least), not a cell count (60
+      // far-ring cells + the landmarks were 0.7 s in ONE frame after a teleport into the realm): the airport cells and
+      // landmark cells first (the Ring Road decks), meanwhile the lists stand as they are; then the dense cells
+      const dl = performance.now() + (this.ctx.tasks.covered() ? 6 : 2);
+      if (neonScanWarm(fx - V, fz - V, fx + V, fz + V, dl)) {
+        neonGrandsInRect(fx - V, fz - V, fx + V, fz + V, this.grandTmp);
+        this.pending = !neonItemsInRect(fx - V, fz - V, fx + V, fz + V, this.dense, 1e9, undefined, dl);
+      } else this.pending = true;
     }
     // visible set signature
     let sig = this.broken.size * 7919 + this.qIndex() * 31;

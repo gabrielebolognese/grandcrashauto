@@ -9,8 +9,10 @@ import { BONE } from '../../terrain/bones/kit';
 import { newBiomeMix, sampleBiome, weightOf } from '../../terrain/gen/field';
 import { hash2 } from '../../terrain/gen/noise';
 import { GeoBuf, blob, lin, skull as skullGeo, tube, vertebra as vertebraGeo } from '../../terrain/models/boneGeo';
-import { corridorsInRect } from '../../highway/net/corridors';
+import { corridorsInRect, type CorridorQuery } from '../../highway/net/corridors';
+import { routeMissesJob, warmRegionJob } from '../structures/warmRegion';
 import type { WonderDust } from '../wonders/Dust';
+import type { CorridorSegment } from '../../core/genTypes';
 
 /**
  * B17-b · The bone-road toll gate: where a road crosses the bone wastes (one per 3.5 km lattice cell whose middle is
@@ -27,6 +29,10 @@ import type { WonderDust } from '../wonders/Dust';
 
 const CELL = 3500;
 const SALT = 6801;
+/** Half size of a cell's corridor search square (m). */
+const TOLL_R = 1100;
+/** ASK-T1-mxrd92xi: the shared cachedOnly corridor query of the sliced cell job (outputs read right after the call). */
+const TQ: CorridorQuery = { cachedOnly: true, misses: 0, missKeys: [] };
 
 export interface GateSite {
   key: string;
@@ -164,6 +170,9 @@ export class TollGates {
   private queue: [number, number][] = [];
   private queued = new Set<string>();
   private working = false;
+  /** ASK-T1-mxrd92xi: the cell being searched (sliced) and its key. */
+  private job: Generator<void, void, void> | null = null;
+  private jobKey = '';
   readonly built = new Map<string, BuiltGate>();
   /** Gates blown down (until a world restore). */
   readonly wrecked = new Set<string>();
@@ -194,20 +203,69 @@ export class TollGates {
       console.warn('[bones] toll gate placement failed', err);
       out = null;
     }
-    this.cells.set(key, out);
-    if (out) this.stats.gates++;
+    this.store(key, out);
     return out;
   }
 
-  private compute(i: number, j: number): GateSite | null {
+  /** The lattice point of cell (i, j) when it lies deep enough in the wastes (cheap: one biome sample), else null. */
+  private centre(i: number, j: number): { x: number; z: number } | null {
     const seed = CONFIG.game.seed;
     const bi = biomeIndexOf('bones');
     if (bi < 0) return null;
     const cx = (i + 0.25 + 0.5 * hash2(seed, i, j, SALT)) * CELL;
     const cz = (j + 0.25 + 0.5 * hash2(seed, i, j, SALT + 1)) * CELL;
     if (weightOf(sampleBiome(cx, cz, seed, this.mix), bi) < 0.6) return null;
-    const R = 1100;
-    const segs = corridorsInRect(cx - R, cz - R, cx + R, cz + R);
+    return { x: cx, z: cz };
+  }
+
+  /**
+   * ASK-T1-mxrd92xi: cell (i, j) as a sliced job. The corridor query of a cold 2.2 km square routed every nearby edge
+   * in ONE call (0.5–0.8 s frames after a teleport into the wastes): its region is warmed piece by piece first
+   * (`warmRegionJob`: routes through the sliced generator, airport cells, pads), then the query runs cachedOnly; a
+   * route the LRU dropped meanwhile is routed sliced again (3 tries, then the plain query).
+   */
+  private *cellJob(i: number, j: number): Generator<void, void, void> {
+    const key = `${i}_${j}`;
+    if (this.cells.has(key)) return;
+    const c = this.centre(i, j);
+    if (c) {
+      yield* warmRegionJob(c.x - TOLL_R, c.z - TOLL_R, c.x + TOLL_R, c.z + TOLL_R);
+      for (let t = 0; t < 3 && !this.cells.has(key); t++) {
+        yield;
+        let segs: CorridorSegment[] | null = null;
+        try {
+          segs = corridorsInRect(c.x - TOLL_R, c.z - TOLL_R, c.x + TOLL_R, c.z + TOLL_R, TQ);
+        } catch {
+          segs = null;
+        }
+        if (segs && !TQ.misses) {
+          this.store(key, this.pick(i, j, c.x, c.z, segs));
+          return;
+        }
+        const keys = TQ.missKeys!.slice();
+        if (!keys.length) break; // airport-cell misses: the plain query below
+        yield* routeMissesJob(keys);
+      }
+    }
+    this.cell(i, j);
+  }
+
+  private store(key: string, out: GateSite | null): void {
+    if (this.cells.has(key)) return;
+    this.cells.set(key, out);
+    if (out) this.stats.gates++;
+  }
+
+  private compute(i: number, j: number): GateSite | null {
+    const c = this.centre(i, j);
+    if (!c) return null;
+    return this.pick(i, j, c.x, c.z, corridorsInRect(c.x - TOLL_R, c.z - TOLL_R, c.x + TOLL_R, c.z + TOLL_R));
+  }
+
+  /** The gate on the nearest flat straight road segment to the cell's lattice point. */
+  private pick(i: number, j: number, cx: number, cz: number, segs: readonly CorridorSegment[]): GateSite | null {
+    const seed = CONFIG.game.seed;
+    const bi = biomeIndexOf('bones');
     let best: GateSite | null = null;
     let bd = Infinity;
     for (const s of segs) {
@@ -272,16 +330,32 @@ export class TollGates {
     if (this.queue.length && !this.working) {
       this.working = true;
       this.ctx.tasks.enqueue('bones.toll', () => {
-        // a cold cell = the road corridors of its 2 km square (up to ~1 s): never during an arrival (ASK-T1-mxr31e5j)
+        // a cold cell = the road corridors of its 2 km square: never during an arrival (ASK-T1-mxr31e5j), and warmed
+        // in ≤ 2 ms slices (ASK-T1-mxrd92xi: one cell was 0.5–0.8 s in a single call)
         if (arrivalHold(this.ctx)) return false;
-        const c = this.queue.shift();
-        if (c) {
-          this.queued.delete(`${c[0]}_${c[1]}`);
-          this.cell(c[0], c[1]);
+        const t0 = performance.now();
+        try {
+          do {
+            if (!this.job) {
+              const c = this.queue.shift();
+              if (!c) {
+                this.working = false;
+                return true;
+              }
+              this.job = this.cellJob(c[0], c[1]);
+              this.jobKey = `${c[0]}_${c[1]}`;
+            }
+            if (this.job.next().done) {
+              this.queued.delete(this.jobKey);
+              this.job = null;
+            }
+          } while (performance.now() - t0 < 1.5);
+        } catch (err) {
+          console.warn('[bones] toll gate scan failed', err);
+          this.queued.delete(this.jobKey);
+          this.job = null;
         }
-        if (this.queue.length) return false;
-        this.working = false;
-        return true;
+        return false;
       });
     }
   }
@@ -559,6 +633,8 @@ export class TollGates {
 
   dispose(): void {
     this.ctx.tasks.cancel('bones.toll');
+    this.job = null;
+    this.working = false;
     for (const [key, g] of [...this.built]) this.dropBuilt(key, g);
     if (this.slowT > 0) this.ctx.game.holdTimeScale('bones.toll', null);
   }

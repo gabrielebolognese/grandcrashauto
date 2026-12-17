@@ -5,6 +5,7 @@ import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height
 import { hash2 } from '../../terrain/gen/noise';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { len2 } from '../../core/math';
+import { CELL as AP_CELL, airportCellKnown, airportSiteAtCell } from '../airports/gen';
 
 /**
  * B23 · Where the neon kit stands. PURE + deterministic (ABSOLUTE coordinates, seed salts 6200+), memoized per cell.
@@ -182,6 +183,53 @@ export function neonGrandsInRect(minX: number, minZ: number, maxX: number, maxZ:
   return out;
 }
 
+/** Pieces of work done by the current `neonScanWarm` call (one at least per call, then the deadline rules). */
+let units = 0;
+
+/** The cold 9 km airport cells over an ABSOLUTE rect (± 1 cell: pads look at the neighbours) until the deadline. */
+function airportsWarm(minX: number, minZ: number, maxX: number, maxZ: number, deadline: number): boolean {
+  const i0 = Math.floor(minX / AP_CELL) - 1, i1 = Math.floor(maxX / AP_CELL) + 1;
+  const j0 = Math.floor(minZ / AP_CELL) - 1, j1 = Math.floor(maxZ / AP_CELL) + 1;
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      if (airportCellKnown(i, j)) continue;
+      if (units > 0 && performance.now() > deadline) return false;
+      try {
+        airportSiteAtCell(i, j);
+      } catch {
+        /* the probe reports it */
+      }
+      units++;
+    }
+  return true;
+}
+
+/**
+ * ASK-T1-mxrd92xi · the cold inputs of a kit scan of this ABSOLUTE rect, piece by piece until `deadline`
+ * (performance.now ms), one piece at least per call: the landmark cells it reads (its grands ± 5 km and the ±1 cell
+ * ring `nearLandmark` reads for its dense cells), each after the airport cells under its probes (`baseHeight` places
+ * a cold 9 km airport cell INSIDE the probe: one grand was 0.1–0.2 s in one call), then the airport cells under the
+ * dense cells. true = all done: `neonGrandsInRect` / `neonItemsInRect` of the rect only pay their own probes.
+ */
+export function neonScanWarm(minX: number, minZ: number, maxX: number, maxZ: number, deadline: number, seed = CONFIG.game.seed): boolean {
+  checkSeed(seed);
+  units = 0;
+  const C = NEON_GRAND_CELL;
+  // a grand's probes: tries at 0.25–0.75 of its cell, the Sun Gate 4 km west, the well 4 km east, the Ring Road
+  // 6.5 km south ± 1.5 km, footprints up to 760 m
+  const P = 8500;
+  for (let gi = Math.floor(minX / C) - 1; gi <= Math.floor(maxX / C) + 1; gi++) {
+    for (let gj = Math.floor(minZ / C) - 1; gj <= Math.floor(maxZ / C) + 1; gj++) {
+      if (grandMemo.has(gk(gi, gj))) continue;
+      if (!airportsWarm(gi * C - P, gj * C - P, (gi + 1) * C + P, (gj + 1) * C + P, deadline)) return false;
+      if (units > 0 && performance.now() > deadline) return false;
+      neonGrandAt(gi, gj, seed);
+      units++;
+    }
+  }
+  return airportsWarm(minX - 500, minZ - 500, maxX + 500, maxZ + 500, deadline);
+}
+
 /** The nearest Grand Pyramid to an ABSOLUTE point (searches ±`cells` landmark cells). */
 export function nearestGrand(ax: number, az: number, cells = 3, seed = CONFIG.game.seed): NeonGrand | null {
   const C = NEON_GRAND_CELL;
@@ -273,9 +321,10 @@ export function neonCellAt(i: number, j: number, seed = CONFIG.game.seed, evalua
 
 /**
  * Every dense item whose cell intersects the ABSOLUTE rect, nearest cells first is NOT guaranteed. At most `maxNew`
- * cells are evaluated for the first time per call (the rest next call): returns true when the rect was complete.
+ * cells are evaluated for the first time per call, and none more once `deadline` (performance.now ms) passed (one at
+ * least): the rest next call. Returns true when the rect was complete.
  */
-export function neonItemsInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: NeonItem[], maxNew = 1e9, seed = CONFIG.game.seed): boolean {
+export function neonItemsInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: NeonItem[], maxNew = 1e9, seed = CONFIG.game.seed, deadline = Infinity): boolean {
   out.length = 0;
   const C = NEON_CELL;
   let fresh = 0;
@@ -284,7 +333,8 @@ export function neonItemsInRect(minX: number, minZ: number, maxX: number, maxZ: 
     for (let j = Math.floor(minZ / C); j <= Math.floor(maxZ / C); j++) {
       let it = neonCellAt(i, j, seed, false);
       if (it === undefined) {
-        if (fresh >= maxNew) {
+        // ASK-T1-mxrd92xi: also a time budget (performance.now ms): far-ring probes cost 10× the near ones
+        if (fresh >= maxNew || (fresh > 0 && deadline !== Infinity && performance.now() > deadline)) {
           complete = false;
           continue;
         }

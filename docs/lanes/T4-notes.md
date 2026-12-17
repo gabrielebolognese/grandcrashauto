@@ -1512,3 +1512,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Eruption: LavaLakes measure (≈ 60 crater probes) waits for a sliced `warmRegionJob` around the crater ('eruption'
     task, priority -1). Not sliced: `sys.volcanoes()` (B09 / O02 `near` with new-rec groundAbs probes): the
     `eruption.diveNear` span will say if it is the culprit.
+
+- **ASK-T1-mxrd92xi (Z09-p GPU teleport timing: neonforest.scan 0.4–1.2 s, neon.kit 795 ms, bones.toll 833 ms)**:
+  found with ONE `profile.mjs --cpu` run over the 4 hops (the culprits were NOT the scans' own code):
+  - `warmRegionJob` step 2 (`allEdgesNearRect`) was one unsliced call: country junctions (~0.3 s) + spur gates =
+    S01 gated-site placement (~0.5 s, mostly cold airport cells) + Narrows cells. New `warmEdgeListJob` (same file)
+    warms them one piece per step first (`getCNode` / `presentIncidentC` per country cell, `cellSiteJob` per gated
+    type's lattice cell padded by spur length + gate reach, `narrowsCellCompute` per cell). Helps EVERY warmRegionJob
+    user (structures, clockwork, eruption, neonforest, toll gates).
+  - Cold 9 km airport cells get placed INSIDE `sampleTerrain` / `baseHeight` probes (~0.1 s each). B26: `NTWarm`
+    (terrain/neontitan/gen.ts) has an optional `airports` warm run before `groundPre`; NeonForest passes `NT_WARM`
+    (warmRegionJob + warmAirportsJob).
+  - Neon kit: `neonScanWarm(rect, deadline)` (biome-neon/gen.ts) = airport cells under each cold grand (± 8.5 km) →
+    the grand → airport cells under the rect, ≤ 2 ms per frame (6 behind the fade), one piece at least; the lists
+    keep their old contents until it is done; then `neonItemsInRect(…, deadline)` (time budget, no 60-cell count).
+    Risk: a teleport straight onto the Ring Road gets its deck colliders only once the warm is done (≈ the arrival).
+  - Toll gates: `cellJob` = warmRegionJob(cell ± 1100) → cachedOnly `corridorsInRect` (misses → `routeMissesJob`,
+    3 tries, then the sync query); the task steps it ≤ 1.5 ms per call. Commands' `findNear` stay sync.
+  - Profiling tip: profile.mjs resolves source maps over HTTP while the run lives; to re-analyse a .cpuprofile later,
+    load the maps from `%TEMP%/crashgame-smoke-perf-profile/assets/*.js.map`.

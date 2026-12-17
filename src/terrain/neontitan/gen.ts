@@ -180,10 +180,17 @@ function groundAt(x: number, z: number, R0: number, seed: number): number {
  * scans: this file stays import-free of features) run before `fetchCorridors`, whose first call in a region routes
  * every highway around it in one go (B26's 2 s frame after an air arrival at the forest border).
  */
-export type NTWarm = (minX: number, minZ: number, maxX: number, maxZ: number) => Generator<void, void, void>;
+export type NTWarm = ((minX: number, minZ: number, maxX: number, maxZ: number) => Generator<void, void, void>) & {
+  /**
+   * ASK-T1-mxrd92xi: optional sliced warm of the 9 km airport cells under the site's terrain probes (`sampleTerrain`
+   * places a cold cell inside the probe: ~0.1 s in ONE step of the scan), run before them.
+   */
+  airports?: (minX: number, minZ: number, maxX: number, maxZ: number) => Generator<void, void, void>;
+};
 
 /** `groundAt` with the corridor region warmed first (yields only inside `warm`). */
 function* groundAtJob(x: number, z: number, R0: number, seed: number, warm: NTWarm): Generator<void, number, void> {
+  if (warm.airports) yield* warm.airports(x - R0, z - R0, x + R0, z + R0);
   const lo = groundPre(x, z, R0, seed);
   if (!(lo === lo)) return NaN;
   const pad = R0 + 60;
