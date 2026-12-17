@@ -1033,6 +1033,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   collider with restitution ≥ 0.85 and normal y > 0.7 → vy = min(60, 1.12·in + 4); player car + plane only),
   `spores.ts` (≤ 6 fog bubbles, 1 draw), puffball scatterIntercept + chain via `scatterNear` → small D01 explosions,
   cap slam on `giantFall` (kind parasol) + the next `giantImpact`. Commands mushrooms / capgarden / elder / puffs.
+  **B12 task proper (v987+)**: landmarks `fairyRing` / `mushroomArch` / `sporeHollow` (models in my own
+  `src/terrain/sites/b12Models.ts`, spread into LANDMARK_MODELS + 3 types APPENDED in landmarkTypes.ts + 'mushrooms'
+  name set; T2 hooks; def landmarks weights 4/4/3 + lanternSpire 1; rule bounce 0.92 → caps are trampolines,
+  breaks 'shatter'). `FAIRY_BELLS` = model-space bell tops (commands drop cars on them; yaw about +Y: world =
+  (x cos + z sin, −x sin + z cos) × scale, see `lmPoint`). `SHELF_RULE` (giant 'shelfstair', latest, accept =
+  the fungus-cliff contour band of mushroomHeight, slope 4) = 70 m stumps with 6 bracket decks. `boing.ts`: ripple
+  rings (1 instanced draw, real time) + synthesized boing (pitch × 1.07^hop) + shake + bigMoment 'mushrooms.hop'
+  + apex slow-mo (hold 'mushrooms.apex' 0.35 for 0.9 real s on car rebounds ≥ 36 m/s; released on carReset /
+  dispose). Medium+ `blast`s in the forest → a spore cloud. Shattered mushroom landmarks (giantImpact + giants.get
+  state check) → spore burst, a Spore Hollow pops the puffballs round it. Commands `fairyring`, `mushroomarch`
+  (`arch` is relief's!), `mushrooms hollow` = the landmark first; places Fairy Ring / Mushroom Arch / Spore Hollow;
+  target words 'fairy ring' / 'mushroom arch' / 'spore hollow'.
+  Hooks: `giants/build.ts` lathe colliders = convex hull of the revolved profile (was a drum at the apex height: cars
+  floated ~40 m over cap rims; thin < 1 m lathes keep the drum); `plane/breakup/Breakup.ts` `isCapTop`: a < 25 m/s
+  hit on a bouncy cap top is surface 'other' (no building crash: the plane skips).
+  Not done: low-quality static veins / gill glow off > 2 km (perf-neutral), scenario b12.mjs (user rule).
 - **G10 time & weather** (moved from T3, landed v930): `src/features/timeweather/` (feature `timeweather`): overrides
   `time` and `weather` (builtins, override: true), `timespeed`, `mood`, `eclipse`; god items tab 'time' section
   "Time & Weather" (slider / lock / speed / weather / mood / eclipse / golden / auto); `presets.ts` registers

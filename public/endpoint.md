@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 994 · 2026-12-17
+Endpoint version: 995 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12993,6 +12993,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v995 · 2026-12-17:** Touch a giant mushroom cap in a plane at under 25 m/s vertical and it now skips off like a stone on water instead of crashing into it (harder hits still crash). Try 'elder' and dive onto the Elder Parasol's cap.
 
 - **v994 · 2026-12-17:** giga go now builds the gigafactory before you arrive and a car that lands under its pad is lifted back on top; giga build / giga silo ram only work near a plant.
 

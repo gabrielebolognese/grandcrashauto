@@ -34,6 +34,13 @@ import { leakWatch } from '../../core/leakWatch';
 
 type Surface = 'runway' | 'ground' | 'building' | 'other' | 'self';
 
+/** T2 hook (B12): a bouncy giant collider (mushroom cap: restitution ≥ 0.85, tagged with its giant id). */
+function isCapTop(ctx: GameContext, handle: number): boolean {
+  const c = ctx.physics.world.getCollider(handle);
+  if (!c || c.restitution() < 0.85) return false;
+  return !!(ctx.physics.tagOf(handle)?.data as { giant?: unknown } | undefined)?.giant;
+}
+
 interface FireRef {
   handle: TrailHandle;
   part: number;
@@ -1815,8 +1822,11 @@ export class Breakup implements IBreakup {
       const cfgC = CONFIG.breakup.crash;
       if (vn > cfgC.minVn && (rt.t - a.lastImpactT > 0.12 || vn > a.lastImpactVn * 1.5)) {
         this.curShip = ship;
+        // T2 hook (B12): a mushroom cap top (a giant collider with restitution ≥ 0.85, normal up) is a trampoline,
+        // not a wall: under 25 m/s into it the plane skips off (B12's bounce throws it back up), faster = a hard hit
+        const capSkip = surface === 'building' && a.cNormal.y > 0.7 && vn < 25 && isCapTop(this.ctx, a.cOtherHandle);
         try {
-          this.handleImpact(rt, a, a.cPart, a.cPoint, a.cNormal, vpt, vn, vt, surface, material);
+          this.handleImpact(rt, a, a.cPart, a.cPoint, a.cNormal, vpt, vn, vt, capSkip ? 'other' : surface, material);
         } finally {
           this.curShip = null;
         }
