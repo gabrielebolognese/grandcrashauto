@@ -262,6 +262,7 @@ uniform float uTime;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vDist;
+varying vec3 vViewDir;
 ${FAR_SQUASH_PARS}
 void main() {
   float t = fract(uTime * aM1.y + aM1.x);
@@ -271,6 +272,8 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(c, 1.0);
   mv.xy += position.xy * size;
   vDist = length(mv.xyz);
+  // world-space view direction of this fragment (the rainbow is an angle off the antisolar point)
+  vViewDir = (vec4(mv.xyz, 0.0) * viewMatrix).xyz;
   vUv = uv;
   vAlpha = sin(3.14159 * t) * (0.6 - 0.25 * t);
   gl_Position = projectionMatrix * farSquash(mv);
@@ -280,13 +283,21 @@ void main() {
 const MIST_FRAG = /* glsl */ `
 uniform float uNight;
 uniform vec3 uSunColor;
+uniform vec3 uSunDir;
+uniform float uRain;
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vDist;
+varying vec3 vViewDir;
 ${NOISE_GLSL}
+// spectral band 0 (violet, inner) .. 1 (red, outer)
+vec3 wfSpectrum(float t) {
+  float h = (1.0 - t) * 0.78;
+  return clamp(vec3(abs(h * 6.0 - 3.0) - 1.0, 2.0 - abs(h * 6.0 - 2.0), 2.0 - abs(h * 6.0 - 4.0)), 0.0, 1.0);
+}
 void main() {
   vec2 p = vUv - 0.5;
   float d = length(p) * 2.0;
@@ -295,6 +306,19 @@ void main() {
   // fade the puffs that sit right on the camera (no sprite walls in the face)
   a *= smoothstep(4.0, 22.0, vDist);
   vec3 col = vec3(0.93, 0.97, 0.96) * mix(vec3(1.0), uSunColor, 0.3) * (1.0 - 0.75 * uNight);
+  // B06 touch: RAINBOWS in the spray. The primary bow sits 40.5–42.3 deg from the antisolar point (violet inside,
+  // red outside), a fainter reversed secondary at 50–53 deg; only with the sun up, low enough, and not in rain
+  vec3 vd = normalize(vViewDir);
+  float ang = degrees(acos(clamp(dot(vd, -uSunDir), -1.0, 1.0)));
+  float sunUp = smoothstep(0.0, 0.08, uSunDir.y) * (1.0 - smoothstep(0.55, 0.72, uSunDir.y)) * (1.0 - uNight) * (1.0 - 0.8 * uRain);
+  float p1 = (ang - 40.4) / 2.0;
+  float bow1 = smoothstep(0.0, 0.15, p1) * smoothstep(1.0, 0.85, p1);
+  float p2 = 1.0 - (ang - 50.0) / 3.2;
+  float bow2 = smoothstep(0.0, 0.15, p2) * smoothstep(1.0, 0.85, p2) * 0.45;
+  vec3 bow = wfSpectrum(clamp(p1, 0.0, 1.0)) * bow1 + wfSpectrum(clamp(p2, 0.0, 1.0)) * bow2;
+  float bw = (bow1 + bow2) * sunUp;
+  col = mix(col, col * 0.55 + bow * 1.15, bw * 0.85);
+  a *= 1.0 + bw * 0.9;
   float f = smoothstep(uFogNear, uFogFar, vDist);
   col = mix(col, uFogColor, f);
   if (a < 0.004) discard;
@@ -312,6 +336,8 @@ export function mistMaterial(): THREE.ShaderMaterial {
           uTime: GLOBAL_UNIFORMS.uTime,
           uNight: GLOBAL_UNIFORMS.uNight,
           uSunColor: GLOBAL_UNIFORMS.uSunColor,
+          uSunDir: GLOBAL_UNIFORMS.uSunDir,
+          uRain: GLOBAL_UNIFORMS.uRain,
           uFogColor: GLOBAL_UNIFORMS.uFogColor,
           uFogNear: GLOBAL_UNIFORMS.uFogNear,
           uFogFar: GLOBAL_UNIFORMS.uFogFar,

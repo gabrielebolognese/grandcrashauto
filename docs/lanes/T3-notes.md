@@ -753,6 +753,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   runs ≥ 1.5 km down a salt road → toast once per destination × basin. `salt route` (pin at the far gate) + god button.
   Other features can feed nav extra graphs through the same registry (A* edges with no Highways route).
 
+- **B06 Jungle & waterfalls** (2026-12-17, v904 / v915 / v927+): def `defs/b06-jungle.ts` + pure `gen/jungleFalls.ts`
+  (noise only, def-safe) + temples in `gen/jungleSites.ts` (sampler) + live `src/features/biome-jungle/` (feature `jungle`).
+  - Def: `jungleHeight` = temperateHeightWith(0.35, 1.25, cap 260/70) + tower karst (`towerKarst`: 560 m Worley cells,
+    72 %, 150–300 m mogotes, profile (1 − u^2.2)^1.3, regional mask n(ax/4200) in ~35 %, faded by coast / flats / falls
+    influence) + falls massifs (`fallsCarve`) − ravines (B06-rope). Shade: canopy greens, laterite clearings, mud banks /
+    deltas, limestone + moss streaks on steep faces, jade rock in creeks (`FALLS_LAST.wet`, recomputed in the shade).
+    Scatter: jtree (builder `jungleTree`, 64/ha), kapok (`kapok`, coarse 1.1/ha, tough 3.2, ignite 70), palm (legacy),
+    treeFern / bloom (parts), fern, mangrove (`mangrove`, deltas, squash), boulder; cluster stiltHuts (river 106–175 m:
+    the scatter keeps 90 m off river centrelines). Rivers 2 / lakes 0.6 / seas 1.2, jade water, sky / fog / fireflies /
+    weather / ambience / R02 road data / W05 landmark types (templePyramid, rockSpire, rockArch, stele).
+  - Falls (jungleFalls.ts): small per 3 km cell (70 %, plateau R 260–520, H 45–140, W 14–46), great "Thunder Falls" per
+    14 km cell (85 %, R 1.4–2.2 km, H 360–420, W 150–190, cave 140 deep × caveH 130 × caveHalf W/2+170). Lip frame:
+    la along u (off the lip), lb across; `creekAt` / `outflowAt` / `lipEdgeA` shared by carve + live; `fallsInRect`,
+    `fallsByKey`, `fallsClear` (scatter). 3×3 block cache per cell (`blockOf`): one compare per height sample.
+  - Shared builder `src/terrain/models/waterfall.ts` (B15 / B24 + T4's bones / upsidedown stand-ins can switch):
+    WaterBuf (`addRibbon` kind 0 curtain / 2 creek, `addDisc` kind 1 pool) → ONE mesh `fallsWaterMaterial`; MistBuf
+    `addMist` → ONE instanced draw `mistMaterial` (GPU-animated puffs + RAINBOWS: primary 40.4–42.4°, secondary 50–53°
+    off the antisolar point, sun 0.0–0.72 high, no rain).
+  - falls.ts JungleFalls: scan 1 Hz (small ≤ 4.5 km × 14, great ≤ 9.5 km × 2), sample once per site (sampler: weight ≥
+    0.45, dry pool, real drop ≥ 0.4 H / great ≥ 0.85 H), free-fall path clamped off the ground profile, creek / shelf /
+    outflow / pool level (lowest rim − 0.5), sliced rebuild (ctx.tasks) into water + mist + cave-roof meshes (≤ 3
+    calls), roof = jagged plug mesh + streamed cuboid (ctx.colliders.addStatic). Spray (fx.splash), FallsRoar
+    (WebAudio), curtain crossing → splashes + slow-mo (great). `nearestGreat`, `ensure`, `listAround`, `aimPoint`.
+  - temple.ts JungleTemple (SiteStreamer kind 'temple', view 1.9 km): `templeAt` per 3.4 km cell (55 %, 12 % great):
+    highest of 5 hashed candidates passing jungle / coast / river / ravine / falls tests, footprint range ≤ max(7,
+    0.12 side), stairs face downhill. ONE InstancedMesh of unit cubes (ic.flat): cores, shell blocks (ruin: missing /
+    askew), stair steps + balustrades, the golden shrine; one fixed body (tier cuboids, inclined stair slabs, shrine);
+    D03 register (tiers + shrine chain, stageDelay). `damage.hit` → `hit()` pops shell blocks as D01 debris (≤ 14 per
+    hit), a third of a tier's shell gone → breakSegment; shrine hit → idol. Moved-detection compares D03 frames to rest.
+  - balls.ts StoneBalls (≤ 8 pooled, 6 m / 60 t, push to 15 m/s for 21 s, breakAt + D01 crush outside the temple
+    footprint, Fixed at 22 s, cleared on restore / cleanup). parrots.ts ParrotFlock (one GPU flock ≤ 200, 30 s).
+    Canopy burst: `damage.hit` explosion ≥ 20 m in the jungle → parrots + an expanding breakAt ring (0.7 → 1.7 R).
+  - Commands `falls [list|go [air|car|top]|near|info|stats]` (aliases waterfall, thunderfalls), `temple [info|go|blast|
+    collapse|idol|list] [great]`, `idol`, `canopy [r]` (alias parrots); target words falls / thunder / curtain /
+    waterfall + aim provider; places jungle.thunderfalls / jungle.temple (+ background showcase searches); God → World →
+    Jungle (+5 buttons); Codex B06; fragment B06.md; events jungle.idol / jungle.canopyBurst / jungle.templeCollapse.
+
 - **ASK-T1-mxr3fqsy teleport corridor cost** (2026-12-17; neon titans were done by T4's `warmRegionJob`, ASK-T1-mxr2b6m4): cached-only ("peek") highway corridor queries on the main
   thread. `corridorsInRect(…, peek)` (marked T3 hook in T5's corridors.ts: `peekRoute` instead of `getRoute`, skipped
   cold routes counted in `peek.missed`) → `fetchCorridors / CorridorSet.forRect(…, peek)`. Users: `giantsAround(…,
@@ -763,6 +800,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   spawn arrival, where the focus still sits at the departure point).
 
 ## Gotchas
+- Python `open(p, 'w')` on Windows writes CRLF: always pass `newline='\n'` when patching files with python.
 - terrain/material.ts `addHaze` injects HAZE_PARS, which already declares `uniform float uNight` (fragment). Never
   re-declare it in a chain() injection of a hazed material (river + lake did → 'redefinition', program invalid,
   water invisible; fixed for ASK-T6). GLSL has no redefinition guard: grep HAZE_PARS before adding a uniform.
@@ -902,10 +940,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ventPoints(id)` ([{x,y,z}] or flat ABSOLUTE triplets), `fallLines(id)` (ABSOLUTE point arrays), `blowApart(id, {x,z})`.
   Until B09 lands E01 raises its own W06 cones. B09 owns the `volcano` / `volcanoes` commands (E01 registers none);
   `volcano blow` → `ctx.features.eruption.erupt(id, 'paroxysm')`.
-- B06 (the full biome task): keep `jungleHeight` (ravines) and add tower karst / terraces on top; tower-karst gaps make
-  more bridge sites if `ropeBridgeAt` gets a second candidate source (pure profile search: `evaluate()` takes any
-  axis). B06's own scatter (kapok, canopy, palms) must call `jungleClear` in its rule masks (the legacy path does it
-  in `excluded()`). Temples / falls = more SiteStreamer kinds in src/features/biome-jungle. The violet streamer could
+- **B06 follow-ups:** falls have no far W04 silhouettes (drawn ≤ 9.5 km); no lianas between trees (the canopy tree has
+  a hanging liana part); research camp not built; "storms build after 14:00" needs an env hook (weather odds only);
+  D05 "fuel × 0.4 when wet" is T6's; `scripts/scenarios/b06.mjs` not written (user rule); W01 rivers never fall (the
+  falls are their own massifs); the temple stairs are one inclined slab per tier (balls ride them; cars can't climb
+  56°); `bridge go/cut` = `ropebridge go/cut` (`bridge` is T5's S08 command). Rope bridges: tower-karst gaps would
+  make more bridge sites if `ropeBridgeAt` got a second candidate source (`evaluate()` takes any axis). The violet streamer could
   move onto the generic SiteStreamer (identical logic). W05 should take the violet + jungle sites into its lattice +
   far silhouettes for the arch (built within 7 km only today). Lodge deck lamps ignore D01 blasts on the deck
   (rays / touch / onFall only). The dome is solid (hull) until it breaches: nobody walks inside.

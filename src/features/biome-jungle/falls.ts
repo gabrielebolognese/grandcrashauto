@@ -264,7 +264,8 @@ export class JungleFalls {
     }
     yield;
     const drop = topY - poolY;
-    if (drop < f.H * 0.4) {
+    // a real drop (the biome mix / a river can flatten a massif): Thunder Falls keeps ≥ 85 % of its height (≥ 350 m)
+    if (drop < f.H * (f.great ? 0.85 : 0.4)) {
       this.reject(f);
       return;
     }

@@ -94,7 +94,8 @@ function fields(g: GenSample, h: number, ny: number): typeof M {
   mH = h;
   M.can = canopyAt(g, ny);
   M.delta = deltaAt(g, h);
-  M.river = 1 - sstep(25, 140, g.river);
+  // river banks: the scatter keeps 90 m off every river centreline (gen/scatter.ts excluded), so the bank band starts there
+  M.river = 1 - sstep(95, 240, g.river);
   M.wet = Math.max(M.delta, M.river);
   return M;
 }
@@ -126,8 +127,8 @@ const boulderMask = (g: GenSample, h: number, ny: number) => {
   const F = fields(g, h, ny);
   return (0.3 + 0.7 * sstep(0.92, 0.7, ny) + 0.6 * F.river) * (1 - F.delta);
 };
-/** Stilt huts by the rivers: a bank band (25–70 m from the centreline), low and dry. */
-const hutAccept = (g: GenSample, h: number) => g.river > 28 && g.river < 75 && h > 2 && h < 40;
+/** Stilt huts by the rivers: the first dry band past the scatter's 90 m river clearance (+ the footprint), low ground. */
+const hutAccept = (g: GenSample, h: number) => g.river > 106 && g.river < 175 && h > 2 && h < 45;
 
 // ─────────────────────────────── ground ───────────────────────────────
 
@@ -226,7 +227,7 @@ function treeFernParts(): ModelPart[] {
     { prim: 'cyl', size: [0.14, 0.2, 4.2], color: 0x4a3d30, seg: 5 },
     { prim: 'ico', size: [0.32, 0.3, 0.32], at: [0, 4.2, 0], color: 0x5b4a36 },
   ];
-  const N = 9;
+  const N = 7;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 + 0.2 * Math.sin(i * 3.1);
     const droop = 0.32 + 0.12 * Math.sin(i * 1.7);
@@ -239,14 +240,13 @@ function treeFernParts(): ModelPart[] {
 
 function bloomParts(): ModelPart[] {
   return [
-    { prim: 'blob', size: [1.3, 0.95, 1.2], at: [0, 0.8, 0], color: 0x3f7f3e, jitter: 0.4 },
-    { prim: 'blob', size: [0.95, 0.75, 0.9], at: [0.9, 0.62, 0.4], color: 0x4f9a48, jitter: 0.4 },
-    { prim: 'blob', size: [0.85, 0.7, 0.8], at: [-0.8, 0.6, -0.5], color: 0x2f6f3a, jitter: 0.4, minor: true },
-    { prim: 'ico', size: [0.26], at: [0.4, 1.68, 0.3], color: PAL.redFlower },
-    { prim: 'ico', size: [0.24], at: [-0.5, 1.5, 0.5], color: PAL.orangeFlower },
-    { prim: 'ico', size: [0.25], at: [1.3, 1.2, 0.2], color: PAL.redFlower },
-    { prim: 'ico', size: [0.22], at: [-0.2, 1.62, -0.7], color: PAL.orangeFlower, minor: true },
-    { prim: 'ico', size: [0.22], at: [-1.2, 1.05, -0.3], color: PAL.redFlower, minor: true },
+    { prim: 'ico', size: [1.3, 0.95, 1.2], at: [0, 0.8, 0], color: 0x3f7f3e, jitter: 0.4 },
+    { prim: 'ico', size: [0.95, 0.75, 0.9], at: [0.9, 0.62, 0.4], color: 0x4f9a48, jitter: 0.4 },
+    { prim: 'ico', size: [0.85, 0.7, 0.8], at: [-0.8, 0.6, -0.5], color: 0x2f6f3a, jitter: 0.4, minor: true },
+    { prim: 'box', size: [0.42, 0.3, 0.42], at: [0.4, 1.68, 0.3], rot: [0.3, 0.5, 0.2], color: PAL.redFlower },
+    { prim: 'box', size: [0.38, 0.28, 0.38], at: [-0.5, 1.5, 0.5], rot: [0.2, 1.1, 0.4], color: PAL.orangeFlower },
+    { prim: 'box', size: [0.4, 0.3, 0.4], at: [1.3, 1.2, 0.2], rot: [0.5, 0.3, 0.1], color: PAL.redFlower },
+    { prim: 'box', size: [0.36, 0.26, 0.36], at: [-0.2, 1.62, -0.7], rot: [0.1, 0.8, 0.3], color: PAL.orangeFlower, minor: true },
   ];
 }
 
@@ -297,19 +297,19 @@ export default defineBiome({
   },
   scatter: [
     // 0 · the canopy: a closed roof of broad crowns (tinted deep → bright)
-    { model: 'jtree', density: 64, mask: canopyMask, scale: [0.8, 1.2], yScale: [0.9, 1.15], tints: [0xffffff, 0xd0e8c8, 0xe8f8d0, 0xc0dcc0, 0xf0ffd8], radius: 1100, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 60, slope: [0.66, 1.01], clear: 7 },
+    { model: 'jtree', density: 34, mask: canopyMask, scale: [0.85, 1.2], yScale: [0.9, 1.12], tints: [0xffffff, 0xd0e8c8, 0xe8f8d0, 0xc0dcc0, 0xf0ffd8], radius: 950, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 60, slope: [0.66, 1.01], clear: 7 },
     // 1 · kapok giants 45–70 m rising out of it (coarse grid)
     { model: 'kapok', density: 1.1, grid: 'coarse', mask: kapokMask, scale: [0.82, 1.27], yScale: [0.95, 1.1], tints: [0xffffff, 0xe8f4e0, 0xd8ecd0], radius: 2400, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 70, slope: [0.8, 1.01], clear: 12 },
     // 2 · palms along the rivers, the coasts and in the clearings
-    { model: 'palm', density: 9, mask: palmMask, scale: [0.85, 1.35], tints: [0xffffff, 0xe0f0d0, 0xf0f8e0], radius: 900, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 55, slope: [0.78, 1.01], tilt: 0.12 },
+    { model: 'palm', density: 8, mask: palmMask, scale: [0.85, 1.35], tints: [0xffffff, 0xe0f0d0, 0xf0f8e0], radius: 700, breaks: 'topple', collider: 'trunk', shadow: true, ignite: 55, slope: [0.78, 1.01], tilt: 0.12 },
     // 3 · tree ferns in the understorey
-    { model: 'treeFern', density: 10, mask: underMask, scale: [0.75, 1.3], tints: [0xffffff, 0xe0f0d0, 0xd0e8c0], radius: 380, breaks: 'topple', collider: 'trunk', slope: [0.72, 1.01] },
+    { model: 'treeFern', density: 7, mask: underMask, scale: [0.75, 1.3], tints: [0xffffff, 0xe0f0d0, 0xd0e8c0], radius: 300, breaks: 'topple', collider: 'trunk', slope: [0.72, 1.01] },
     // 4 · flowering shrubs (red / orange blooms)
-    { model: 'bloom', density: 12, mask: bloomMask, scale: [0.7, 1.4], tints: [0xffffff, 0xf0f8e8, 0xe8f0d8], radius: 320, breaks: 'pop', slope: [0.72, 1.01] },
+    { model: 'bloom', density: 8, mask: bloomMask, scale: [0.7, 1.4], tints: [0xffffff, 0xf0f8e8, 0xe8f0d8], radius: 260, breaks: 'pop', slope: [0.72, 1.01] },
     // 5 · ferns carpeting the floor near the camera (none on low)
-    { model: 'fern', density: 30, mask: underMask, scale: [0.9, 1.8], tints: [0xffffff, 0xd8f0c8, 0xc0e0b0, 0xe8f0c0], radius: 200, breaks: 'pop', collider: 'none', slope: [0.7, 1.01] },
+    { model: 'fern', density: 24, mask: underMask, scale: [0.9, 1.8], tints: [0xffffff, 0xd8f0c8, 0xc0e0b0, 0xe8f0c0], radius: 180, breaks: 'pop', collider: 'none', slope: [0.7, 1.01] },
     // 6 · mangroves on stilt roots in the deltas and river mouths
-    { model: 'mangrove', density: 34, mask: mangroveMask, scale: [0.7, 1.3], tints: [0xffffff, 0xe0f0d8, 0xd0e4c8], radius: 650, breaks: 'squash', collider: 'trunk', shadow: true, ignite: 80, slope: [0.85, 1.01], alt: [-1.5, 9] },
+    { model: 'mangrove', density: 26, mask: mangroveMask, scale: [0.7, 1.3], tints: [0xffffff, 0xe0f0d8, 0xd0e4c8], radius: 520, breaks: 'squash', collider: 'trunk', shadow: true, ignite: 80, slope: [0.85, 1.01], alt: [-1.5, 9] },
     // 7 · mossy boulders (steeper ground, river banks)
     { model: 'boulder', density: 2.4, grid: 'coarse', mask: boulderMask, scale: [0.7, 2.4], yScale: [0.6, 1.0], tints: [0xa8c890, 0x98b880, 0xb8d0a0, 0x90a878], radius: 800, breaks: 'shatter', collider: 'hull', slope: [0.5, 1.01], sink: 0.4, tilt: 0.3 },
   ],

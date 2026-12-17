@@ -23,15 +23,12 @@ export function jungleTreeParts(H: number): ModelPart[] {
   return [
     { prim: 'cyl', size: [s(0.36), s(0.62), s(15.5)], color: BARK, seg: 6 },
     { prim: 'cone', size: [s(1.3), s(2.2)], color: BARK_DARK, seg: 5, minor: true },
-    { prim: 'cyl', size: [s(0.12), s(0.24), s(6.5)], at: [0, s(12), 0], rot: [0, 0, -0.75], color: BARK_DARK, seg: 4, minor: true },
-    { prim: 'cyl', size: [s(0.12), s(0.22), s(6)], at: [0, s(13), 0], rot: [0.7, 0, 0.6], color: BARK_DARK, seg: 4, minor: true },
-    // the flat crown
-    { prim: 'ico', size: [s(5.6), s(2.6), s(5.6)], at: [0, s(19.5), 0], color: LEAF, jitter: 0.24 },
-    { prim: 'ico', size: [s(3.9), s(2.1), s(3.9)], at: [s(3.9), s(18.6), s(1.2)], color: LEAF_DARK, jitter: 0.22 },
-    { prim: 'ico', size: [s(3.7), s(2.0), s(3.7)], at: [s(-3.6), s(18.9), s(-1.4)], color: LEAF, jitter: 0.22 },
-    { prim: 'ico', size: [s(3.6), s(2.0), s(3.6)], at: [s(0.8), s(18.4), s(-3.9)], color: LEAF_DARK, jitter: 0.22 },
-    { prim: 'ico', size: [s(3.8), s(1.9), s(3.8)], at: [s(-1.2), s(19.0), s(3.8)], color: LEAF_HI, jitter: 0.22 },
-    { prim: 'ico', size: [s(3.4), s(1.6), s(3.4)], at: [s(0.4), s(21.6), s(0.3)], color: LEAF_HI, jitter: 0.2 },
+    { prim: 'cyl', size: [s(0.12), s(0.24), s(7.2)], at: [0, s(12), 0], rot: [0, 0, -0.8], color: BARK_DARK, seg: 3, minor: true },
+    // the flat crown: four broad clumps (wide enough that ~34 trees / ha close the roof)
+    { prim: 'ico', size: [s(7.2), s(3.0), s(7.2)], at: [0, s(19.6), 0], color: LEAF, jitter: 0.24 },
+    { prim: 'ico', size: [s(4.8), s(2.4), s(4.8)], at: [s(5.0), s(18.6), s(1.6)], color: LEAF_DARK, jitter: 0.22 },
+    { prim: 'ico', size: [s(4.6), s(2.3), s(4.6)], at: [s(-4.4), s(18.9), s(-2.6)], color: LEAF_HI, jitter: 0.22 },
+    { prim: 'ico', size: [s(4.4), s(2.2), s(4.4)], at: [s(-0.6), s(18.5), s(5.0)], color: LEAF, jitter: 0.22 },
     // a liana hanging from the crown
     { prim: 'cyl', size: [s(0.06), s(0.06), s(9)], at: [s(4.2), s(8.6), s(1.1)], rot: [0.05, 0, 0.04], color: VINE, seg: 3, minor: true },
   ];
@@ -43,9 +40,9 @@ export function jungleTreeLowGeometry(H: number, lod: 1 | 2): THREE.BufferGeomet
   const rng = new Rng(2525);
   if (lod === 1) {
     g.frustum(4, 0, 0.55 * k, 16 * k, 0.32 * k, new THREE.Color(BARK), null);
-    g.blob(0, 19.2 * k, 0, 7.6 * k, 3.2 * k, 7.6 * k, 0, new THREE.Color(LEAF), new THREE.Color(LEAF_DARK), rng, 0.2);
+    g.blob(0, 19.2 * k, 0, 9.2 * k, 3.4 * k, 9.2 * k, 0, new THREE.Color(LEAF), new THREE.Color(LEAF_DARK), rng, 0.2);
   } else {
-    octa(g, 0, 19 * k, 0, 7.8 * k, 3.6 * k, LEAF, LEAF_DARK);
+    octa(g, 0, 19 * k, 0, 9.4 * k, 3.8 * k, LEAF, LEAF_DARK);
   }
   return g.build();
 }

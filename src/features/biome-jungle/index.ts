@@ -762,7 +762,7 @@ registerAgentCommand(
     return 'error: temple [info|go [car|foot|hero|air]|blast|collapse [tier]|idol|list] [great]';
   },
   'temple [info|go [car|foot|hero|air]|blast|collapse [tier]|idol|list] [great] · B06 jungle temples (stepped ruins of 4 m blocks on the hill tops, 30–80 m; "great" = the Great Temple, ~110 m): info = the nearest · go = 110 m in front of its stairs (car; foot / hero / air) · blast = three rocket hits on its front (blocks fly out of the faces) · collapse [tier] = that tier gives way (default 1: everything above slumps down the stairs) · idol = take the golden idol: 4 stone balls (6 m, 60 t) roll down the stairs and through the jungle · list = built ones',
-  { feature: NAME, aliases: ['temples', 'pyramid'] },
+  { feature: NAME, aliases: ['temples'] },
 );
 
 registerAgentCommand(
@@ -773,13 +773,13 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
-  'canopy',
+  'canopyburst',
   (args, _raw, ctx) => {
     const S = sys;
     if (!S) return 'error: the jungle module is not running';
     const p = S.here();
     if (ctx.terrain?.biomeDefAt?.(p.x, p.z)?.key !== NAME) return 'error: you are not in the jungle (biome go jungle)';
-    const r = Math.max(20, Math.min(80, Number(args[1] ?? args[0]) || 28));
+    const r = Math.max(20, Math.min(80, Number(args[0]) || 28));
     const fwd = ctx.engine.camera.getWorldDirection(new THREE.Vector3());
     const c = p.clone().addScaledVector(fwd.setY(0).normalize(), 70);
     try {
@@ -792,7 +792,7 @@ registerAgentCommand(
     if (!S.parrots.flying) S.canopyBurst(c, r);
     return `🦜 a ${r} m blast 70 m ahead: the canopy bursts (parrots wheel over the trees, the giants crash down in a ring)`;
   },
-  'canopy [burst] [radius] · B06 canopy burst: a 20–80 m blast 70 m ahead of you in the jungle: up to 200 parrots burst out of the trees and wheel over the canopy, the kapok giants within ~1.7 × the radius crash down outward (any blast ≥ 20 m in the jungle does it)',
+  'canopyburst [radius] · B06 canopy burst: a 20–80 m blast 70 m ahead of you in the jungle: up to 200 parrots burst out of the trees and wheel over the canopy, the kapok giants within ~1.7 × the radius crash down outward (any blast ≥ 20 m in the jungle does it)',
   { feature: NAME, aliases: ['parrots'] },
 );
 
@@ -1011,7 +1011,7 @@ for (const it of [
   { id: 'temple', label: 'Go to a jungle temple', icon: '🛕', cmd: 'temple go' },
   { id: 'idol', label: 'Take the golden idol (stone balls!)', icon: '🗿', cmd: 'idol' },
   { id: 'tcollapse', label: 'Collapse the temple tiers', icon: '💥', cmd: 'temple collapse' },
-  { id: 'canopy', label: 'Canopy burst (parrots + falling giants)', icon: '🦜', cmd: 'canopy' },
+  { id: 'canopy', label: 'Canopy burst (parrots + falling giants)', icon: '🦜', cmd: 'canopyburst' },
   { id: 'fallstop', label: 'Drive off the top of Thunder Falls', icon: '🚗', cmd: 'falls go top' },
   { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
   { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },

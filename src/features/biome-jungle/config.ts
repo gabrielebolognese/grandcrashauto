@@ -23,7 +23,7 @@ export const CFG = defineFeatureConfig('jungle', {
    * (m/s), the push that keeps them rolling while younger than pushS (to minSpeed m/s), crush damage + push impulse
    * per hit, freeze age (s).
    */
-  balls: { radius: 3, mass: 60000, max: 8, stagger: 0.45, speed: 9, pushS: 18, minSpeed: 7, crush: 380, push: 16000, freezeS: 22 },
+  balls: { radius: 3, mass: 60000, max: 8, stagger: 0.45, speed: 10, pushS: 21, minSpeed: 15, crush: 380, push: 16000, freezeS: 22 },
   /**
    * B06 canopy burst (index.ts): any blast ≥ minRadius (m) in the jungle launches a parrot flock (birds, ≤ low/medium/high)
    * and fells the trees in a ring (× ringMul of the radius, over ringS seconds).
