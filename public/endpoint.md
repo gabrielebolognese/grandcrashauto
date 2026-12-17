@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1021 · 2026-12-17
+Endpoint version: 1022 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13314,6 +13314,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1022 · 2026-12-17:** Fly off a sky-road kicker fast and time dips into slow-mo for the launch; airliners that cut through a deck now snap it. Sky roads also cost far fewer draw calls (try: Tab → World → Sky roads → Tower run, full turbo).
 
 - **v1021 · 2026-12-17:** Mushroom forest and cap-top village places are now searched in the background after a teleport instead of freezing the game for seconds; Tab → Teleport → Places still lists Cap Garden, Elder Parasol, Fairy Ring and the Cap-top Village.
 

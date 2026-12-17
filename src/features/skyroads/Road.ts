@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
 import type { FleetVehicleHandle } from '../fleet/types';
 import { SR } from './config';
-import { buildChunk, deckMaterial, glowMaterial, rightAt } from './Mesh';
+import { buildChunk, deckMaterial, rightAt } from './Mesh';
 import { buildPath, F_CORK, F_GAP, F_LOOP, F_WALL, type RoadPath, type RoadSpec } from './Path';
 
 /**
@@ -442,14 +442,6 @@ export class Road {
       m.userData.owner = 'skyroads';
       ctx.engine.scene.add(m);
       ch.mesh = m;
-    }
-    if (built.glow) {
-      const m = new THREE.Mesh(built.glow, glowMaterial());
-      m.position.set(ax - o.x, ay, az - o.z);
-      m.name = `skyroad#${this.id}.${c}.glow`;
-      m.userData.owner = 'skyroads';
-      ctx.engine.scene.add(m);
-      ch.glow = m;
     }
   }
 

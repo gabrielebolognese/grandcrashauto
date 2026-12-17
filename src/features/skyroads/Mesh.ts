@@ -4,9 +4,9 @@ import type { GameContext } from '../../game/contracts';
 import { F_BOOST, F_CORK, F_GAP, F_LOOP, F_WALL, type RoadPath } from './Path';
 
 /**
- * T2-N15 · Road geometry. One merged, vertex-coloured deck geometry per 400 m chunk (deck + rails + centre dashes +
- * boost stripes + the crate wall) on ONE shared material, plus one rail-glow strip geometry per chunk on ONE shared
- * neon material (phones: no glow). Both shaders "flip" segments into place: every vertex carries its segment's reveal
+ * T2-N15 · Road geometry. One merged, vertex-coloured deck geometry per 1 km chunk (deck + rails + centre dashes +
+ * boost stripes + the crate wall + the rail glow strips, emissive through the `aE` vertex attribute so the glow costs
+ * no extra draw; phones: no glow) on ONE shared material. The shader "flips" segments into place: every vertex carries its segment's reveal
  * time (`aT`, on the feature clock `SKY_CLOCK`) and pivot (`aPv`, the segment's start); before aT it collapses onto
  * the pivot, then it springs out over `flipS`. Positions are relative to the chunk anchor (precision); the chunk mesh
  * is a top-level scene child (moved by the floating origin).
@@ -19,6 +19,8 @@ export const SKY_FLIP = { value: 0.12 };
 const VS_DECL = /* glsl */ `
 attribute float aT;
 attribute vec3 aPv;
+attribute float aE;
+varying float vSkyE;
 uniform float uSkyClock;
 uniform float uSkyFlip;
 `;
@@ -36,7 +38,9 @@ function patchFlip(m: THREE.Material, key: string): void {
   m.onBeforeCompile = (shader, renderer) => {
     shader.uniforms.uSkyClock = SKY_CLOCK;
     shader.uniforms.uSkyFlip = SKY_FLIP;
-    shader.vertexShader = VS_DECL + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${VS_FLIP}`);
+    shader.vertexShader = VS_DECL + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvSkyE = aE;\n${VS_FLIP}`);
+    // rail glow strips + boost chevrons ride in the same draw: emissive = their vertex colour × aE
+    shader.fragmentShader = 'varying float vSkyE;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vSkyE;');
     prev.call(m, shader, renderer);
   };
   m.customProgramCacheKey = () => key;
@@ -52,18 +56,8 @@ export function deckMaterial(ctx: GameContext): THREE.Material {
   });
 }
 
-export function glowMaterial(): THREE.Material {
-  return sharedMaterial('skyroads.glow', () => {
-    const m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-    m.name = 'skyroads.glow';
-    patchFlip(m, 'skyroads.glow');
-    return m;
-  });
-}
-
 export interface ChunkBuild {
   deck: THREE.BufferGeometry | null;
-  glow: THREE.BufferGeometry | null;
 }
 
 export interface BuildOpts {
@@ -87,9 +81,9 @@ const C = {
   under: new THREE.Color(0xd9d2c5),
   crate: new THREE.Color(0xc98d4e),
   crate2: new THREE.Color(0xa8723c),
-  glowL: new THREE.Color(0xff6a5a).multiplyScalar(1.6),
-  glowR: new THREE.Color(0x5ce8f6).multiplyScalar(1.6),
-  chevron: new THREE.Color(0xffd34a).multiplyScalar(1.8),
+  glowL: new THREE.Color(0xff6a5a),
+  glowR: new THREE.Color(0x5ce8f6),
+  chevron: new THREE.Color(0xffd34a),
 };
 
 class Soup {
@@ -98,10 +92,14 @@ class Soup {
   col: Float32Array;
   t: Float32Array;
   pv: Float32Array;
+  e: Float32Array;
   idx: Uint32Array;
   v = 0;
   i = 0;
+  /** Emissive strength of the next verts. */
+  glow = 0;
   constructor(verts: number, idx: number) {
+    this.e = new Float32Array(verts);
     this.pos = new Float32Array(verts * 3);
     this.nor = new Float32Array(verts * 3);
     this.col = new Float32Array(verts * 3);
@@ -121,6 +119,7 @@ class Soup {
     this.col[v * 3 + 1] = c.g;
     this.col[v * 3 + 2] = c.b;
     this.t[v] = t;
+    this.e[v] = this.glow;
     this.pv[v * 3] = px;
     this.pv[v * 3 + 1] = py;
     this.pv[v * 3 + 2] = pz;
@@ -144,6 +143,7 @@ class Soup {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.subarray(0, this.v * 3), 3));
     g.setAttribute('aT', new THREE.BufferAttribute(this.t.subarray(0, this.v), 1));
     g.setAttribute('aPv', new THREE.BufferAttribute(this.pv.subarray(0, this.v * 3), 3));
+    g.setAttribute('aE', new THREE.BufferAttribute(this.e.subarray(0, this.v), 1));
     g.setIndex(new THREE.BufferAttribute(this.idx.subarray(0, this.i), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
@@ -203,8 +203,8 @@ export function buildChunk(path: RoadPath, a: number, b: number, ax: number, ay:
   }
   const wall = f[b] & F_WALL && !skip(Math.floor(Math.max(0, b - 1) / o.segSamples));
   if (wall) quads += 12 * 6;
-  const deck = new Soup(quads * 4, quads * 6);
-  const glow = o.glow ? new Soup(glowQ * 4, glowQ * 6) : null;
+  const deck = new Soup((quads + glowQ) * 4, (quads + glowQ) * 6);
+  const glow = o.glow ? deck : null;
   const hw = o.width / 2;
   const W = hw + 0.35;
   for (let i = a; i < b; i++) {
@@ -234,6 +234,7 @@ export function buildChunk(path: RoadPath, a: number, b: number, ax: number, ay:
       deck.quad();
     }
     if (glow) {
+      glow.glow = 1;
       for (let side = -1; side <= 1; side += 2) {
         const c = side < 0 ? C.glowL : C.glowR;
         const r0 = side < 0 ? -W : hw, r1 = side < 0 ? -hw : W;
@@ -249,10 +250,11 @@ export function buildChunk(path: RoadPath, a: number, b: number, ax: number, ay:
         glow.quad();
       }
       if (f[i] & F_BOOST && !(i & 1)) chevron(path, i, ax, ay, az, hw, glow, t, px, py, pz);
+      glow.glow = 0;
     }
   }
   if (wall) crateWall(path, b, ax, ay, az, o, deck, segT[Math.floor(Math.max(0, b - 1) / o.segSamples)] ?? 0);
-  return { deck: deck.geometry(), glow: glow ? glow.geometry() : null };
+  return { deck: deck.geometry() };
 }
 
 function edgeColor(kind: Edge['kind'], i: number, flags: number, special: boolean): THREE.Color {

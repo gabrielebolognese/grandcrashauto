@@ -4,7 +4,7 @@ import { G, groups, RAPIER } from '../../core/Physics';
 import { sharedStandard } from '../../core/materials';
 import type { GameContext } from '../../game/contracts';
 import { SR } from './config';
-import { buildChunk, deckMaterial, glowMaterial, rightAt } from './Mesh';
+import { buildChunk, deckMaterial, rightAt } from './Mesh';
 import { SEG_BROKEN, SEG_HINGED, SEG_OK, type Pylon, type Road } from './Road';
 
 /**
@@ -211,7 +211,6 @@ export class Breaker {
       m.receiveShadow = true;
       g.add(m);
     }
-    if (built.glow) g.add(new THREE.Mesh(built.glow, glowMaterial()));
     g.position.set(px - o.x, py, pz - o.z);
     ctx.engine.scene.add(g);
     // axis = the deck's right at the pivot; sign so the free end goes DOWN

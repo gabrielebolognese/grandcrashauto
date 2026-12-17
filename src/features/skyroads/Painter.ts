@@ -49,8 +49,14 @@ export class Painter {
     this.cam = new BrushCam(sys.ctx, 'skyroads');
   }
 
+  private offShift: (() => void) | null = null;
+
   init(): void {
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    // the orbit cam's focus is LOCAL
+    this.offShift = this.sys.ctx.events.on('originShift', (e) => {
+      if (this.isOpen) this.cam.shift(e.delta.x, e.delta.z);
+    });
   }
 
   open(): string {
@@ -400,6 +406,8 @@ export class Painter {
 
   dispose(): void {
     if (this.isOpen) this.close();
+    this.offShift?.();
+    this.offShift = null;
     this.line?.geometry.dispose();
     this.line = null;
   }

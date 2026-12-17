@@ -8,8 +8,8 @@ import type { FeatureSystem } from '../../game/features';
 import { SR } from './config';
 import { Breaker } from './Destruction';
 import { findDeck, grip, steer, type Hint } from './Grip';
-import { deckMaterial, glowMaterial, hookGeometry, pylonGeometry, SKY_CLOCK, SKY_FLIP } from './Mesh';
-import { nearestSample, type RoadSpec } from './Path';
+import { deckMaterial, hookGeometry, pylonGeometry, SKY_CLOCK, SKY_FLIP } from './Mesh';
+import { F_KICK, nearestSample, type RoadSpec } from './Path';
 import { Paver } from './Paver';
 import { parsePreset, playerPose, presetSpec, PRESETS, type Pose, type PresetId } from './Presets';
 import { Road, SEG_OK, type Pylon, type RoadHost } from './Road';
@@ -67,6 +67,10 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
   private touchDown = false;
   private keyDown = false;
   private wasOnBoost = false;
+  /** Last step on a kicker's lip (for the launch moment), real seconds left of the launch slow-mo. */
+  private onLip = false;
+  private launchT = 0;
+  private skyT = 0;
   private readonly offs: (() => void)[] = [];
   private readonly onKey = (e: KeyboardEvent) => this.key(e);
   /** Painter / presets sheet hooks (set by index.ts). */
@@ -122,9 +126,9 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('aT', new THREE.BufferAttribute(new Float32Array(3), 1));
     g.setAttribute('aPv', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('aE', new THREE.BufferAttribute(new Float32Array(3), 1));
     warmMaterials(ctx, [
       { material: deckMaterial(ctx), geometry: g, shadow: true },
-      { material: glowMaterial(), geometry: g },
       { material: this.ghostMaterial() },
       { material: sharedStandard({ color: 0x4a4d57, roughness: 0.55, metalness: 0.1 }), shadow: true },
     ]);
@@ -378,7 +382,13 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
         const boost = (d.road.path.f[d.i] & 2) !== 0;
         if (boost && !this.wasOnBoost) this.sound.whoosh();
         this.wasOnBoost = boost;
-      } else this.wasOnBoost = false;
+        this.onLip = (d.road.path.f[d.i] & F_KICK) !== 0 && d.i >= d.road.path.n - 4;
+      } else {
+        this.wasOnBoost = false;
+        // off the end of a kicker, fast: the launch moment
+        if (this.onLip && lv.x * lv.x + lv.y * lv.y + lv.z * lv.z > 25 * 25) this.launch(tx, ty, tz);
+        this.onLip = false;
+      }
     }
     // traffic
     const sp = SR.trafficSpeed;
@@ -412,6 +422,7 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
     this.paver.update(dt);
     if (!this.list.length) return;
     const ctx = this.ctx;
+    this.skySweep(dt);
     for (const r of this.list) {
       r.revealPylons(this.clock);
       // clacks follow the build front
@@ -453,6 +464,10 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
   uiUpdate(realDt: number): void {
     this.painter?.uiUpdate(realDt);
     const ctx = this.ctx;
+    if (this.launchT > 0) {
+      this.launchT -= realDt;
+      if (this.launchT <= 0) ctx.game.holdTimeScale('skyroads.launch', null);
+    }
     const inp = ctx.input;
     // PC hold (F9 without modifiers), touch hold, pad POWER while skyroads is the power
     const key = inp.held(PAVE_ACTION) && !this.modHeld;
@@ -490,6 +505,49 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
     if (e.code === 'Delete' && !e.shiftKey && this.list.length && this.ctx.game.state === 'driving' && this.ctx.game.mode !== ('editor' as typeof this.ctx.game.mode)) {
       const r = this.aimed();
       if (r) this.toast(this.remove(r.id));
+    }
+  }
+
+  /** You flew off a kicker: a breath of slow-mo + a director moment. */
+  private launch(x: number, y: number, z: number): void {
+    if (this.launchT > 0) return;
+    const ctx = this.ctx;
+    this.launchT = 1.3;
+    ctx.game.holdTimeScale('skyroads.launch', 0.4);
+    this.sound.whoosh();
+    ctx.events.emit('bigMoment', { position: new THREE.Vector3(x, y, z), score: 1.8, kind: 'skyroads.launch', radius: 30 });
+  }
+
+  /** Sky-traffic planes flying through a deck: the plane is hit, the segment breaks (5 Hz). */
+  private skySweep(dt: number): void {
+    this.skyT -= dt;
+    if (this.skyT > 0) return;
+    this.skyT = 0.2;
+    const sky = this.ctx.skyTraffic;
+    if (!sky) return;
+    const o = this.ctx.origin.offset;
+    const planes = sky.all();
+    for (let j = 0; j < planes.length; j++) {
+      const p = planes[j];
+      if (p.hit || p.down) continue;
+      const ax = p.pos.x + o.x, ay = p.pos.y, az = p.pos.z + o.z;
+      for (const r of this.list) {
+        const path = r.path;
+        if (ax < path.minX - 20 || ax > path.maxX + 20 || az < path.minZ - 20 || az > path.maxZ + 20 || ay > path.maxY + 20) continue;
+        const i = nearestSample(path, ax, ay, az, -1, 0);
+        if (i < 0) continue;
+        const dx = path.p[i * 3] - ax, dy = path.p[i * 3 + 1] - ay, dz = path.p[i * 3 + 2] - az;
+        if (dx * dx + dy * dy + dz * dz > 10 * 10) continue;
+        const k = Math.floor(Math.min(i, path.n - 2) / SR.segSamples);
+        if (k >= r.committed || r.segState[k] === 2) continue;
+        try {
+          sky.markHit(p);
+        } catch {
+          /* gone */
+        }
+        this.breaker.queue(r, k, p.pos, SR.breakImpulse * 3);
+        break;
+      }
     }
   }
 
@@ -599,6 +657,7 @@ export class SkyRoads implements FeatureSystem, RoadHost, SkyRoadsApi {
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.ctx.tasks.cancel('skyroads');
+    if (this.launchT > 0) this.ctx.game.holdTimeScale('skyroads.launch', null);
     this.painter?.dispose();
     this.paver.dispose();
     this.clear();

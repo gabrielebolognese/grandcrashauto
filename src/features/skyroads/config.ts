@@ -6,10 +6,11 @@ export const SR = defineFeatureConfig('skyroads', {
   width: 12,
   deck: 1,
   rail: 1.1,
-  /** Centreline sample spacing (m) and samples per collider / break segment (10 × 4 = 40 m), per mesh chunk (400 m). */
+  /** Centreline sample spacing (m) and samples per collider / break segment (10 × 4 = 40 m), per mesh chunk (1 km = 1
+   * draw incl. the rail glow; a multiple of segSamples). */
   step: 4,
   segSamples: 10,
-  chunkSamples: 100,
+  chunkSamples: 250,
   /** Max road length (m) desktop / phone, max roads desktop / phone. */
   maxLen: 4000,
   maxLenPhone: 2000,
