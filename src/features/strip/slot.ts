@@ -49,7 +49,7 @@ function makeAtlas(): THREE.CanvasTexture {
     g.fillStyle = k % 2 ? '#fff8ea' : '#fffdf6';
     g.fillRect(k * C, 0, C, H);
     g.translate(k * C + C / 2, H / 2);
-    g.rotate(-Math.PI / 2);
+    g.rotate(Math.PI / 2); // canvas x runs round the drum (screen up on the front face), canvas y along its axis (screen right)
     const s = SYMBOLS[k];
     g.lineWidth = 8;
     if (s === 'cherry') {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1058 · 2026-12-17
+Endpoint version: 1059 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13808,6 +13808,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1059 · 2026-12-17:** Jackpot Strip neon signs (the JACKPOT welcome sign) and the One-Armed Giant's reel symbols now read the right way round. Try: strip go sign at night; strip jackpot.
 
 - **v1058 · 2026-12-17:** `teleport maw` now drops you onto the funnel wall facing along the flow, so you ride the whirlpool at once; funnel foam shader fix.
 

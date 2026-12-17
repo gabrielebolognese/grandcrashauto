@@ -1074,6 +1074,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Context: in a car F / pad X through `ctx.carInteract` (INTERACT/HORN/CAM are all taken in car/foot by other
     actions: registering them = boot error); touch buttons 🎰 SPIN / 🎱 RELEASE. Spawnables `strip.sign`, `strip.ball`
     (`loose.ts`). Commands `strip [list|go …|spin|jackpot|release|implode <t>|fountain|reset [ball]|info]`.
+  - Dice Stack = `dice.ts` (5 kinematic → dynamic Rapier cubes, no D03; TowerRt.isDown / collapse hooks used by
+    `standing()` and the implosion). Liner ship = Strip.slideShip (D03 writes ignored while it slides; onRestore).
+  - Far meshes use W04's far squash (`squashVertex`, `frustumCulled = false`): camera.far is only ~view × 1.15.
+  - Sign tubes face −Z: shape x is MIRRORED in signTubes (a viewer there has +X on the left). Reel atlas cells are
+    drawn rotated +90° (canvas x = round the drum = screen up on the front face).
+  - Strip commands call `ready()`: a pending near build is flushed on the spot (teleport → command right away).
 
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
@@ -1189,9 +1195,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
-- T5-N04: Dice Stack dice are D03 segments (not own dynamic bodies bouncing on corners); the Liner rides D03 (no
-  bow-first slide); D07 detonators / F03 bigMoment not wired; implosion fireworks are our own Points (not F-fireworks).
-  Strip roads are not in nav A* (knot-road traffic only).
+- T5-N04: D07 detonators not wired (the implosion breaks bands 0–2 itself); fireworks are our own Points; strip roads
+  are not in nav A* (knot-road traffic only); the fountain pushes cars, not the walker; never visually verified (no
+  smoke run reached a strip): first visit, check sign text / reel symbols orientation, the deck vs terrain pad height.
 - T5-N05 left (one smoke boot only, user rule): tune by eye (pane tint/opacity, shafts, strobe, door slide, tree fall
   speed, prop fling numbers in CONFIG.features.mall); flagship is 180 × 84 m (spec 240 × 140: the merged 2 × 3 cells
   are 129 × 199 m); highway mall builds are 5 coarse slices (buildShell is one ~10–20 ms step); props are analytic only

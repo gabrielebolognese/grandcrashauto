@@ -135,8 +135,9 @@ export function signTubes(d: SignDef, maxSeg = 4): Tube[] {
   const cy = d.h + d.ph;
   for (const { p, c } of shapeOf(d.shape)) {
     for (let k = 0; k + 1 < p.length; k++) {
-      const ax = p[k][0] * d.w * 0.9, ay = cy + p[k][1] * d.ph * 0.9;
-      const bx = p[k + 1][0] * d.w * 0.9, by = cy + p[k + 1][1] * d.ph * 0.9;
+      // x mirrored: the tubes face −Z, so a viewer there has +X on the left (text reads right way round)
+      const ax = -p[k][0] * d.w * 0.9, ay = cy + p[k][1] * d.ph * 0.9;
+      const bx = -p[k + 1][0] * d.w * 0.9, by = cy + p[k + 1][1] * d.ph * 0.9;
       const L = Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2);
       if (L < 0.05) continue;
       const n = Math.max(1, Math.ceil(L / maxSeg));
