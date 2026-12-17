@@ -119,7 +119,7 @@ registerCodex({
   category: 'God mode',
   feature: NAME,
   controls: {
-    pc: 'F6 at the crosshair (hold = aim preview, mouse wheel = size 10 · 25 · 50 · 100 · 200 m, release = petrify) · Ctrl+F6 = material (marble → gold → glass → ice) · Shift+F6 = around you · tap F6 on a statue = THAW · ram, shoot or blow up a statue to shatter it',
+    pc: 'F6 at the crosshair (hold = aim preview, mouse wheel = size 10 · 25 · 50 · 100 · 200 m, release = petrify) · Ctrl+F6 = material (marble → gold → glass → ice) · Shift+F6 = around you · tap F6 on a statue = THAW · ram, shoot or blow up a statue to shatter it · people and herd animals turn to stone too · the size ray (T2-N10) scales a whole statue · Me too: you become one and the camera circles you',
     pad: 'View + RB (POWER) when petrify was the last god power: hold = aim, D-pad ↑/↓ size, ←/→ material, LT = around you, release = petrify · tap on a statue = thaw',
     phone: '☰ GOD → World → Petrify: 🗿 Marble · 🏆 Gold · 💎 Glass · 🧊 Ice (each petrifies ahead and arms the 🗿 button), 🎯 Around me, ✨ Midas touch, 🔥 Thaw all, 🧹 Clear · 🗿 = petrify at the screen centre, long-press = size · map: 🗿 Petrify here',
   },

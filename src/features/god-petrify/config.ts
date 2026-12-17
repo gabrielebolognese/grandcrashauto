@@ -62,6 +62,21 @@ export const PF = defineFeatureConfig('petrify', {
   plaqueRange: 300,
   /** Sky planes stay pinned (s, refreshed). */
   skyPin: 900,
+  /** C03 people (flying, lying and standing: X06 ice held for the session in the material's tint) + C05 herd animals. */
+  people: true,
+  peopleMax: 64,
+  animals: true,
+  /** Packed sRGB tint of people / animals per material. */
+  tints: { marble: 0xefe9df, gold: 0xffcf5a, glass: 0xbfe6ff, ice: 0xdff3ff } as Record<string, number>,
+  /** Live F01 puffs, fireballs and fires inside the sphere vanish (the sculpture replaces them). */
+  clearFx: true,
+  /** "Me too": the orbit camera around your statue (m, rad/s real time, fov). */
+  meOrbitRadius: 11,
+  meOrbitSpeed: 0.24,
+  meOrbitFov: 48,
+  /** Size ray on a statue (the whole group scales about its base): limits. */
+  sizeMin: 0.25,
+  sizeMax: 12,
 });
 
 export type PetMat = 'marble' | 'gold' | 'glass' | 'ice';

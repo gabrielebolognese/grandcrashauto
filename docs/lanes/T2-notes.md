@@ -1000,8 +1000,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `petrify.thaw`, command `petrify` (aliases statue, stone), agent state. Key F6 (+ a capture keydown that
   preventDefaults F6: browser focus), wheel while F6 held, Ctrl / Shift variants; pad POWER when `god.power ===
   'petrify'` (raw D-pad / LT edges); touch `fire` slot 🗿 (priority 22, `armedTouch`). Fragment T2-N13.md.
-  Not done: C03 ragdolls / C05 animals (no freeze hook: they stay alive), live F01 puffs keep fading (no
-  `fx.clearNear`), "me too" has no orbit camera, size ray does not scale merged statues.
+- **T2-N13-b Petrify extras** (hooks marked `// T2 hook (T2-N13-b)`): **people** = C03 X06 ice held 1e6 s
+  (`ragdolls.freezeWithin` + `npcs.freezePeople`, max `PF.peopleMax`) tinted by the new `ragdolls.petrifyTint` (applyIce
+  uses it only when seconds >= 1e5, so X06 freeze bombs keep the ice look; `Body.iceHex` re-makes iceApp when the tint
+  changes); release = `thawWithin(c, r, shatter)`. **Animals** = `animals.petrify?(c, r, hex)` / `unpetrify?(c, r,
+  shatter)` (Herds: `stone` Uint8Array skips stepAnimal, hideP / patchP = the stone colour, saved in `stoneCol`;
+  `launch()` un-stones first = any hit breaks it; `freeAnimal` resets). Ragdolls in AST.rag are skipped. Groups keep
+  `cx/cy/cz/cr` (pulse sphere, shifted) + `people` / `animals` counts (empty checks include them); thaw / remove =
+  quiet release, shatterGroup = release with 9 m/s + a shard burst. **`fx.clearNear?(c, r)`** (IFx optional, Fx.ts):
+  kills attached fires, emitters (fuel patches by `patchPos`), flashes, crater cook-offs (`kit.douse`), shader
+  fireballs (`FireballMesh.killNear`, CPU) and GPU puffs via a ring of 4 kill spheres (`uKill[4]` root-space xyz +
+  r², `uKillT` born-before, +0.3 s for pending delays; decal material has `FX_DECAL` = scorch marks survive).
+  **Me too** → `CameraOverride` owner 'petrify' orbiting your statue (`PF.meOrbit*`), ended on thaw / validate /
+  carReset (`endMeOrbit` only clears the rig when ours is still current: onEnd nulls `meCam` when replaced).
+  **Size ray**: `registerScalable` id 'statue' (order 5, anchored, heavy) at the bottom of Petrify.ts via module
+  `live`: match = bodyMap member (not me / midas / thawing) or a frozen fireball body; `scaleGroup` scales about
+  (g.x, ground, g.z): member bodies moved + `GenericShape` colliders (captured at group scale `gs0`), crusts / owner
+  roots / the merged mesh via `scaleAbout`, `FrozenFires.scale` (lumps + ball colliders); an in-flight merge is
+  aborted (all petrify tasks cancelled, vStart reset, merge again 1 s later). People / animals don't scale.
 - **T2-N10 Size ray** (feature `src/features/god-size/`, name 'size', ids ['T2-N10'], slot postVehicle order 12,
   `ctx.features.size: SizeApi` {mode, setMode, fire, fireAt, sizeBody, me, reset, list}; config `SZ` =
   CONFIG.features.size). `Size.ts` (system): entries (≤ 24, phones 10; the next one BAKES the oldest) with a spring in

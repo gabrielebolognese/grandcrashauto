@@ -499,6 +499,21 @@ export class FireballMesh {
     }
   }
 
+  // T2 hook (T2-N13-b): fx.clearNear. Fireballs born before `now` whose centre (fx root space) is within r die now.
+  killNear(x: number, y: number, z: number, r: number, now: number): number {
+    const P = this.aPos.array as Float32Array;
+    let n = 0;
+    for (let i = 0; i < this.high; i++) {
+      const o = i * 4;
+      if (this.death[i] <= now || P[o + 3] > now || (P[o] - x) ** 2 + (P[o + 1] - y) ** 2 + (P[o + 2] - z) ** 2 > r * r) continue;
+      this.death[i] = -1;
+      P[o + 3] = -1e9;
+      n++;
+    }
+    if (n) this.aPos.needsUpdate = true;
+    return n;
+  }
+
   /** Every fireball dies now (the shader also kills them through uClear). */
   clear(): void {
     this.death.fill(-1);

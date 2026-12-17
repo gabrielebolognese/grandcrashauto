@@ -225,6 +225,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       uFxTime: { value: 0 },
       uClear: { value: -1 },
       uCut: { value: new THREE.Vector2(0, 0) },
+      uKill: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, // T2 hook (T2-N13-b)
+      uKillT: { value: new THREE.Vector4(-1e9, -1e9, -1e9, -1e9) },
       uRamp: { value: ramps },
       uAtlas: { value: atlas },
       uNearFade: { value: new THREE.Vector2(0.25, 1.4) },
@@ -1545,6 +1547,38 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     if (cooled > 0 && this.ok) W.steam(this, center, Math.min(6, 1 + radius * 0.3));
     n += cooled;
     if (n > 0) this.ctx.events.emit('fx.extinguished', { position: center, count: n, size: Math.max(size, cooled > 0 ? 2 : 0) });
+    return n;
+  }
+
+  // T2 hook (T2-N13-b): petrify turns the fire inside a sphere into sculpture: every live puff, fireball, attached
+  // fire, fuel patch / column emitter and flash within radius of a LOCAL point vanishes now (no steam, no sound).
+  private killI = 0;
+  clearNear(center: THREE.Vector3, radius: number): number {
+    if (!(radius > 0)) return 0;
+    const r2 = radius * radius;
+    let n = 0;
+    for (const f of this.fires) {
+      if (!f.active || !f.hasPrev || f.cur.distanceToSquared(center) > r2) continue;
+      f.kill();
+      n++;
+    }
+    for (const e of this.emitters) {
+      if (e.kind === EmKind.None) continue;
+      if (e.kind === EmKind.FuelFire) e.patchPos(_v);
+      else _v.set(e.x, e.y, e.z);
+      if (_v.distanceToSquared(center) > r2) continue;
+      e.kind = EmKind.None;
+      n++;
+    }
+    for (const f of this.flashes) if (f.active && (f.x - center.x) ** 2 + (f.y - center.y) ** 2 + (f.z - center.z) ** 2 < r2) f.active = false;
+    this.kit?.douse(center, radius);
+    if (!this.ok || !this.u) return n;
+    const rp = this.root.position;
+    n += this.kit?.fireballs?.killNear(center.x - rp.x, center.y - rp.y, center.z - rp.z, radius, this.time + 0.3) ?? 0;
+    const k = this.killI;
+    this.killI = (k + 1) & 3;
+    this.u.uKill.value[k].set(center.x - rp.x, center.y - rp.y, center.z - rp.z, r2);
+    this.u.uKillT.value.setComponent(k, this.time + 0.3);
     return n;
   }
 

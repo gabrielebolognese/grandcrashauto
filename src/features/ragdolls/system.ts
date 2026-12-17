@@ -89,6 +89,8 @@ interface Body {
   ice: number;
   /** The frosted look while iced (made once per body). */
   iceApp: Appearance | null;
+  /** T2 hook (T2-N13-b): the tint iceApp was made with. */
+  iceHex?: number;
   /** Iced while simulated (a statue / mid-air): when the thaw finds it FROZEN, it wakes and crumples. */
   iceStand: boolean;
   /** C02 cape: last drawn anchor (LOCAL) and the smoothed lift 0..1 from its speed (only bodies wearing one). */
@@ -100,9 +102,9 @@ interface Body {
 
 const ICE_TINT = 0xcfeaff;
 /** Packed sRGB colour mixed k toward the ice tint. */
-function frost(c: number, k: number): number {
+function frost(c: number, k: number, tint = ICE_TINT): number {
   const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-  const ir = (ICE_TINT >> 16) & 255, ig = (ICE_TINT >> 8) & 255, ib = ICE_TINT & 255;
+  const ir = (tint >> 16) & 255, ig = (tint >> 8) & 255, ib = tint & 255;
   return (Math.round(r + (ir - r) * k) << 16) | (Math.round(g + (ig - g) * k) << 8) | Math.round(b + (ib - b) * k);
 }
 
@@ -588,6 +590,9 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
   }
 
   // ───────────────────────────── X06 freeze: ice ─────────────────────────────
+  /** T2 hook (T2-N13-b): packed sRGB tint of petrify statues (ice held >= 1e5 s), -1 = the ice look. */
+  petrifyTint = -1;
+
   freezeWithin(center: Vec3Like, radius: number, seconds: number): number {
     if (!this.solver || !(radius > 0) || !(seconds > 0)) return 0;
     let n = 0;
@@ -663,9 +668,12 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     } else if (b.st !== FROZEN && b.st !== FREEZING) return false;
     const fresh = !(b.ice > 0);
     b.ice = Math.max(b.ice, seconds);
-    if (!b.iceApp) {
-      const a = b.app, k = RAG_CFG.iceTint;
-      b.iceApp = { ...a, skin: frost(a.skin, k * 0.85), top: frost(a.top, k), bottom: frost(a.bottom, k), shoes: frost(a.shoes, k), hair: frost(a.hair, k * 1.15 > 1 ? 1 : k * 1.15), acc: frost(a.acc, k), inner: frost(a.inner, k) };
+    // T2 hook (T2-N13-b): petrify (seconds >= 1e5 = a statue for the session) tints in petrifyTint, not ice
+    const tint = seconds >= 1e5 && this.petrifyTint >= 0 ? this.petrifyTint : ICE_TINT;
+    if (!b.iceApp || (b.iceHex ?? ICE_TINT) !== tint) {
+      const a = b.app, k = tint === ICE_TINT ? RAG_CFG.iceTint : 0.86;
+      b.iceHex = tint;
+      b.iceApp = { ...a, skin: frost(a.skin, k * 0.85, tint), top: frost(a.top, k, tint), bottom: frost(a.bottom, k, tint), shoes: frost(a.shoes, k, tint), hair: frost(a.hair, k * 1.15 > 1 ? 1 : k * 1.15, tint), acc: frost(a.acc, k, tint), inner: frost(a.inner, k, tint) };
     }
     if (fresh) {
       this.centreOf(b);

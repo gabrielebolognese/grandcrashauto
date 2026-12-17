@@ -6,7 +6,7 @@ import { reportError } from '../../core/debugOverlay';
 import { addUpdateRange } from '../../core/nogc';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import type { HudButtonHandle } from '../../game/contracts';
+import type { CameraOverride, CameraOverridePose, HudButtonHandle } from '../../game/contracts';
 import type { DamageInput } from '../damage/types';
 import type { SkyCtrl } from '../../missiles/skyTraffic';
 import type { SkyPlane } from '../../missiles/AirTraffic';
@@ -14,7 +14,8 @@ import type { FleetVehicleHandle } from '../fleet/types';
 import { missileSystem } from '../weapons/compat';
 import { POWER_ACTION } from '../god/GodMenu';
 import { playerBody } from '../god-strings/Ends';
-import { scalables } from '../god-size/registry';
+import { registerScalable, scalables } from '../god-size/registry';
+import { GenericShape } from '../god-size/generic';
 import { MAT_ICON, MATS, PF, type PetMat } from './config';
 import { CRACK, crackMaterial, hiddenMaterial, petMaterial, shellMaterial, warmPetrify } from './Materials';
 import { FrozenFires, type Sculpture } from './Fireball';
@@ -42,6 +43,11 @@ export interface StatueInfo {
   r: number;
   objects: number;
   fireballs: number;
+  /** C03 people / C05 animals held in it (counted at the pulse). */
+  people: number;
+  animals: number;
+  /** Size-ray scale of the whole statue (1 = as frozen). */
+  scale: number;
   merged: boolean;
   age: number;
   thawing: boolean;
@@ -70,7 +76,7 @@ export interface PetrifyApi {
   setRadius(r: number): string;
 }
 
-interface Member {
+export interface Member {
   h: number;
   group: Group;
   sky: number;
@@ -100,6 +106,11 @@ interface Member {
   vCount: number;
   hits: number;
   gone: boolean;
+  /** The owner's visual root we swapped materials on (size ray: scaled with the statue). */
+  root: THREE.Object3D | null;
+  /** Size ray: colliders captured at group scale gs0 (NaN = not yet). */
+  gen: GenericShape | null;
+  gs0: number;
 }
 
 interface MergeJob {
@@ -116,7 +127,7 @@ interface MergeJob {
   cz: number;
 }
 
-interface Group {
+export interface Group {
   id: number;
   kind: PetMat;
   x: number;
@@ -137,6 +148,16 @@ interface Group {
   done: boolean;
   top: number;
   pinT: number;
+  /** The pulse sphere (LOCAL) that holds people / animals, and how many it took. */
+  cx: number;
+  cy: number;
+  cz: number;
+  cr: number;
+  people: number;
+  animals: number;
+  /** Size ray: absolute scale of the whole statue, pivot height (NaN until the first re-size). */
+  s: number;
+  baseY: number;
 }
 
 interface Pulse {
@@ -255,6 +276,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
   };
 
   constructor(readonly ctx: GameContext) {
+    live = this;
     this.phone = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     this.low = ctx.quality.level === 'low';
     if (this.phone) this.radius = Math.min(this.radius, PF.radiusPhoneMax);
@@ -332,6 +354,9 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       r: Math.round(g.r),
       objects: this.liveMembers(g),
       fireballs: g.fires.length,
+      people: g.people,
+      animals: g.animals,
+      scale: Math.round(g.s * 100) / 100,
       merged: !!g.merged,
       age: Math.round(this.clock - g.born),
       thawing: g.thawT >= 0,
@@ -463,6 +488,15 @@ export class Petrify implements FeatureSystem, PetrifyApi {
     // frozen fireballs: the recorded blasts in the sphere
     const fn = this.fires.freezeNear(center.x, center.y, center.z, r, mat, g.id, g.fires);
     if (fn) this.registerFireCols(g);
+    // the live fire inside is now sculpture: its puffs / fireballs / fires go
+    if (PF.clearFx) {
+      try {
+        ctx.fx.clearNear?.(center, r);
+      } catch (err) {
+        reportError('[petrify] fx.clearNear failed', err);
+      }
+    }
+    this.creatures(g, center, r, mat);
     p.shell = this.takeShell();
     this.pulses.push(p);
     if (!p.quiet) {
@@ -471,7 +505,8 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       ctx.events.emit('vibrate', { pattern: [25, 30, 25] });
     }
     this.used();
-    return `${MAT_ICON[mat]} petrify #${g.id} · ${Math.round(r)} m${opts?.around ? ' around you' : ''} · ${p.cand.length} thing${p.cand.length === 1 ? '' : 's'}${fn ? ` + ${fn} fireball${fn === 1 ? '' : 's'}` : ''} → ${mat}`;
+    const cre = (g.people ? ` + ${g.people} ${g.people === 1 ? 'person' : 'people'}` : '') + (g.animals ? ` + ${g.animals} animal${g.animals === 1 ? '' : 's'}` : '');
+    return `${MAT_ICON[mat]} petrify #${g.id} · ${Math.round(r)} m${opts?.around ? ' around you' : ''} · ${p.cand.length} thing${p.cand.length === 1 ? '' : 's'}${fn ? ` + ${fn} fireball${fn === 1 ? '' : 's'}` : ''}${cre} → ${mat}`;
   }
 
   private newGroup(c: THREE.Vector3, r: number, kind: PetMat, midas: boolean): Group {
@@ -503,6 +538,14 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       done: false,
       top: c.y,
       pinT: 0,
+      cx: c.x,
+      cy: c.y,
+      cz: c.z,
+      cr: r,
+      people: 0,
+      animals: 0,
+      s: 1,
+      baseY: NaN,
     };
     this.list.push(g);
     return g;
@@ -607,12 +650,12 @@ export class Petrify implements FeatureSystem, PetrifyApi {
   private finishGroup(g: Group, quiet: boolean): void {
     g.done = true;
     const n = this.liveMembers(g);
-    if (!n && !g.fires.length) {
+    if (!n && !g.fires.length && !g.people && !g.animals) {
       this.removeGroup(g);
       return;
     }
     this.retitle(g);
-    if (!quiet && n + g.fires.length >= PF.bigGroup && this.clock - this.lastBig > 2) {
+    if (!quiet && n + g.fires.length + g.people + g.animals >= PF.bigGroup && this.clock - this.lastBig > 2) {
       this.lastBig = this.clock;
       try {
         this.ctx.features.slowmo?.hitStop(PF.hitStop);
@@ -621,7 +664,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
         reportError('[petrify] big moment camera failed', err);
       }
     }
-    this.ctx.events.emit('petrify.statue', { id: g.id, position: _a.set(g.x, g.y, g.z), radius: g.r, material: g.kind, objects: n, fireballs: g.fires.length });
+    this.ctx.events.emit('petrify.statue', { id: g.id, position: _a.set(g.x, g.y, g.z), radius: g.r, material: g.kind, objects: n + g.people + g.animals, fireballs: g.fires.length });
   }
 
   private retitle(g: Group): void {
@@ -636,6 +679,14 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       sy += m.y;
       sz += m.z;
       sn++;
+    }
+    if (g.people) {
+      counts.set('person', (counts.get('person') ?? 0) + g.people);
+      top = Math.max(top, g.cy + 2);
+    }
+    if (g.animals) {
+      counts.set('animal', (counts.get('animal') ?? 0) + g.animals);
+      top = Math.max(top, g.cy + 2);
     }
     for (const f of g.fires) {
       counts.set('fireball', (counts.get('fireball') ?? 0) + 1);
@@ -665,6 +716,204 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       for (const o of this.list) if (o !== g && o.plaque === g.plaque) o.plaque = -1;
     }
     this.plaques.paint(g.plaque, g.title, g.line, ACCENT[g.kind]);
+  }
+
+
+  // ─────────────────────────────── people & animals ───────────────────────────────
+  /** C03 people (flying / lying: held mid-pose; standing: a frost wave) and C05 herd animals in the sphere. */
+  private creatures(g: Group, c: THREE.Vector3, r: number, mat: PetMat): void {
+    const ctx = this.ctx;
+    const tint = PF.tints[mat] ?? 0xefe9df;
+    try {
+      const R = ctx.ragdolls;
+      if (PF.people && R) {
+        R.petrifyTint = tint;
+        g.people += R.freezeWithin?.(c, r, 1e6) ?? 0;
+        g.people += ctx.npcs.freezePeople?.(c, r, 1e6, PF.peopleMax) ?? 0;
+      }
+    } catch (err) {
+      reportError('[petrify] people failed', err);
+    }
+    try {
+      const A = ctx.features.animals;
+      if (PF.animals && A?.petrify) g.animals += A.petrify(c, r, tint);
+    } catch (err) {
+      reportError('[petrify] animals failed', err);
+    }
+  }
+
+  /** The people / animals of a statue go: shatter > 0 = thrown (m/s) with shards, else they simply resume. */
+  private releaseCreatures(g: Group, shatter: number): void {
+    if (!g.people && !g.animals) return;
+    const ctx = this.ctx;
+    _b.set(g.cx, g.cy, g.cz);
+    const r = g.cr + 1;
+    try {
+      if (g.people) ctx.ragdolls?.thawWithin?.(_b, r, shatter > 0);
+      if (g.animals) ctx.features.animals?.unpetrify?.(_b, r, shatter);
+    } catch (err) {
+      reportError('[petrify] creatures release failed', err);
+    }
+    if (shatter > 0) {
+      const n = Math.min(400, (g.people + g.animals * 3) * 14);
+      const ground = this.groundAt(g.cx, g.cz);
+      this.shards.burst({ kind: g.kind, x: g.cx, y: ground + 1.2, z: g.cz, r: Math.min(g.cr, 30), vx: 0, vy: 0, vz: 0, push: shatter, count: n, real: 0, ground });
+    }
+    g.people = 0;
+    g.animals = 0;
+  }
+
+  // ─────────────────────────────── "me too": the orbit camera ───────────────────────────────
+  private meCam: CameraOverride | null = null;
+  private meAng = 0;
+  private readonly meAt = new THREE.Vector3();
+
+  private meMember(): Member | null {
+    const b = playerBody(this.ctx);
+    const m = b ? this.bodyMap.get(b.handle) : undefined;
+    return m && m.me && !m.gone ? m : null;
+  }
+
+  /** You are a statue: the camera circles you slowly until you move (any input thaws you). */
+  private startMeOrbit(): void {
+    const rig = this.ctx.cameraRig;
+    if (!rig.setOverride || this.meCam) return;
+    const m = this.meMember();
+    if (!m) return;
+    const cam = this.ctx.engine.camera.position;
+    this.meAng = Math.atan2(cam.x - m.x, cam.z - m.z);
+    const o: CameraOverride = {
+      owner: 'petrify',
+      blendIn: 0.9,
+      blendOut: 0.6,
+      shake: true,
+      cancellable: true,
+      pose: (dt: number, out: CameraOverridePose): boolean => {
+        const mm = this.meMember();
+        if (!mm) return false;
+        this.meAng += dt * PF.meOrbitSpeed;
+        const R = Math.max(PF.meOrbitRadius, mm.r * 3.4);
+        const at = this.meAt.set(mm.x, mm.y + mm.r * 0.25, mm.z);
+        out.pos.set(at.x + Math.sin(this.meAng) * R, at.y + R * 0.32 + 1.2, at.z + Math.cos(this.meAng) * R);
+        _look.lookAt(out.pos, at, _up);
+        out.quat.setFromRotationMatrix(_look);
+        out.fov = PF.meOrbitFov;
+        return true;
+      },
+      pivot: () => this.meAt,
+      onEnd: () => {
+        if (this.meCam === o) this.meCam = null;
+      },
+    };
+    this.meCam = o;
+    rig.setOverride(o);
+  }
+
+  private endMeOrbit(): void {
+    if (!this.meCam) return;
+    this.meCam = null;
+    try {
+      this.ctx.cameraRig.setOverride?.(null);
+    } catch {
+      /* rig gone */
+    }
+  }
+
+  // ─────────────────────────────── size ray: whole statues ───────────────────────────────
+  /** The statue group behind a body (a member or a frozen fireball), else null. */
+  statueOfBody(b: RAPIER_T.RigidBody): Group | null {
+    const m = this.bodyMap.get(b.handle);
+    if (m && !m.gone && !m.me && m.group.thawT < 0 && !m.group.midas) return m.group;
+    for (const s of this.fires.list) {
+      if (s.body !== b.handle) continue;
+      const g = this.groupById(s.group);
+      return g && g.thawT < 0 ? g : null;
+    }
+    return null;
+  }
+
+  groupAlive(g: Group): boolean {
+    return g.thawT < 0 && this.list.includes(g) && (this.liveMembers(g) > 0 || g.fires.length > 0);
+  }
+
+  /** A body standing for the statue (the size ray follows it): the first live member, else a frozen fireball's. */
+  groupBody(g: Group): RAPIER_T.RigidBody | null {
+    const w = this.ctx.physics.world;
+    for (const m of g.members) {
+      if (m.gone) continue;
+      const b = w.getRigidBody(m.h);
+      if (b) return b;
+    }
+    for (const s of g.fires) {
+      const b = w.getRigidBody(s.body);
+      if (b) return b;
+    }
+    return null;
+  }
+
+  groupObject(g: Group): THREE.Object3D | null {
+    if (g.merged) return g.merged;
+    for (const m of g.members) if (!m.gone && (m.crust || m.root)) return m.crust ?? m.root;
+    return null;
+  }
+
+  /** The whole statue to absolute scale s (from = the scale it has now), about the ground under its centre. */
+  scaleGroup(g: Group, s: number, from: number): boolean {
+    if (!this.groupAlive(g)) return false;
+    s = THREE.MathUtils.clamp(s, PF.sizeMin, PF.sizeMax);
+    const k = s / (from > 0 ? from : g.s);
+    if (!(k > 0) || !Number.isFinite(k)) return false;
+    if (Math.abs(k - 1) < 1e-6) return true;
+    // a merge in flight reads member matrices slice by slice: start it again after the re-size
+    if (g.job) {
+      // the task queue is shared by every merge: all jobs in flight start again
+      this.ctx.tasks.cancel('petrify');
+      for (const o of this.list) {
+        if (!o.job) continue;
+        o.job = null;
+        o.mergeAt = this.clock + 1;
+        for (const m of o.members) {
+          m.vStart = -1;
+          m.vCount = 0;
+        }
+      }
+    }
+    if (!Number.isFinite(g.baseY)) g.baseY = this.groundAt(g.x, g.z);
+    const px = g.x, py = g.baseY, pz = g.z;
+    const world = this.ctx.physics.world;
+    for (const m of g.members) {
+      if (m.gone) continue;
+      m.x = px + (m.x - px) * k;
+      m.y = py + (m.y - py) * k;
+      m.z = pz + (m.z - pz) * k;
+      m.r *= k;
+      const b = world.getRigidBody(m.h);
+      if (b) {
+        try {
+          const t = b.translation(_t);
+          _t.x = px + (t.x - px) * k;
+          _t.y = py + (t.y - py) * k;
+          _t.z = pz + (t.z - pz) * k;
+          b.setTranslation(_t, false);
+          if (!Number.isFinite(m.gs0)) {
+            m.gen = GenericShape.capture(b);
+            m.gs0 = from > 0 ? from : g.s;
+          }
+          if (m.gen && m.gen.valid(world, b)) m.gen.apply(world, s / m.gs0, 1, 1);
+        } catch (err) {
+          reportError('[petrify] statue resize failed', err);
+        }
+      }
+      scaleAbout(m.crust, px, py, pz, k);
+      scaleAbout(m.root, px, py, pz, k);
+    }
+    scaleAbout(g.merged, px, py, pz, k);
+    for (const f of g.fires) this.fires.scale(f, px, py, pz, k);
+    g.y = py + (g.y - py) * k;
+    g.top = py + (g.top - py) * k;
+    g.r *= k;
+    g.s = s;
+    return true;
   }
 
   // ─────────────────────────────── conversion ───────────────────────────────
@@ -727,6 +976,9 @@ export class Petrify implements FeatureSystem, PetrifyApi {
         vCount: 0,
         hits: 0,
         gone: false,
+        root: null,
+        gen: null,
+        gs0: NaN,
       };
       if (sky) {
         const st = ctx.skyTraffic;
@@ -764,7 +1016,10 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       } else if (!sky) m.label = isMe ? 'you' : this.labelOf(b);
       // the visual
       const vis = this.findVisual(b, sky);
-      if (vis && vis.visible) this.swap(m, vis, g.kind);
+      if (vis && vis.visible) {
+        m.root = vis;
+        this.swap(m, vis, g.kind);
+      }
       if (!m.meshes.length) this.crust(m, b, g.kind);
       // brittleness
       const thr = PF.breakForce[g.kind] ?? 60000;
@@ -781,6 +1036,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       this.bodyMap.set(b.handle, m);
       g.members.push(m);
       this.converted++;
+      if (isMe) this.startMeOrbit();
       if (g.midas) m.hits = Math.max(0, PF.goldHits - 1);
       return true;
     } catch (err) {
@@ -1096,7 +1352,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
         this.queueShatter(n, null, 0.05 + Math.random() * 0.12, n.x - m.x, n.y - m.y + 0.3, n.z - m.z, 4 + Math.random() * 4);
       }
     }
-    if (!this.liveMembers(g) && !g.fires.length) this.removeGroup(g);
+    if (!this.liveMembers(g) && !g.fires.length && !g.people && !g.animals) this.removeGroup(g);
     else if (g.done && g.plaque >= 0 && (this.shattered & 3) === 0) this.retitle(g);
     return used;
   }
@@ -1196,12 +1452,13 @@ export class Petrify implements FeatureSystem, PetrifyApi {
     const dist = Math.sqrt((cam.x - s.x) ** 2 + (cam.y - s.y) ** 2 + (cam.z - s.z) ** 2);
     this.sound.shatter(s.kind, Math.min(1, s.r / 15), dist);
     this.ctx.events.emit('bigMoment', { position: _a.set(s.x, s.y, s.z), score: Math.min(3, 1 + s.r / 20), kind: 'petrify', radius: s.r * 2 });
-    if (g && !this.liveMembers(g) && !g.fires.length) this.removeGroup(g);
+    if (g && !this.liveMembers(g) && !g.fires.length && !g.people && !g.animals) this.removeGroup(g);
     return Math.min(real, 8);
   }
 
   private shatterGroup(g: Group, now: boolean): number {
-    let n = 0;
+    let n = g.people + g.animals;
+    this.releaseCreatures(g, 9);
     for (const m of g.members) {
       if (m.gone) continue;
       n++;
@@ -1300,6 +1557,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       }
     }
     g.fires.length = 0;
+    this.releaseCreatures(g, 0);
     this.removeGroup(g);
   }
 
@@ -1314,6 +1572,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
     this.dropCrust(m);
     this.restoreCols(m);
     this.bodyMap.delete(m.h);
+    if (m.me) this.endMeOrbit();
     if (peel) this.burstOf(m, g.kind, 0.18, 0, 0, 1, 0, 2);
     if (m.sky >= 0) {
       const st = ctx.skyTraffic;
@@ -1359,6 +1618,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
       // removed while still standing (cleanup / cap): quietly back to what it was
       this.thawMember(m, false);
     }
+    this.releaseCreatures(g, 0);
     for (const s of g.fires) this.fires.remove(s);
     g.fires.length = 0;
     if (g.merged) {
@@ -1563,6 +1823,8 @@ export class Petrify implements FeatureSystem, PetrifyApi {
     for (const g of this.list) {
       g.x -= dx;
       g.z -= dz;
+      g.cx -= dx;
+      g.cz -= dz;
       if (g.job) {
         g.job.cx -= dx;
         g.job.cz -= dz;
@@ -1720,6 +1982,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
         if (b && b.bodyType() === FIXED && b.isEnabled()) continue;
         // gone (its owner removed it: a merged copy stays as sculpture) or retaken (type changed: it shows again)
         m.gone = true;
+        if (m.me) this.endMeOrbit();
         this.restoreMeshes(m);
         if (b && g.merged && m.vStart >= 0) this.collapse(g, m);
         this.dropCrust(m);
@@ -1732,7 +1995,7 @@ export class Petrify implements FeatureSystem, PetrifyApi {
         const st = ctx.skyTraffic;
         if (st) for (const m of g.members) if (!m.gone && m.sky >= 0) st.pin(m.sky, PF.skyPin);
       }
-      if (!this.liveMembers(g) && !g.fires.length && g.done && !g.merged) this.removeGroup(g);
+      if (!this.liveMembers(g) && !g.fires.length && !g.people && !g.animals && g.done && !g.merged) this.removeGroup(g);
     }
   }
 
@@ -1804,6 +2067,8 @@ export class Petrify implements FeatureSystem, PetrifyApi {
   }
 
   dispose(): void {
+    this.endMeOrbit();
+    if (live === this) live = null;
     this.midas = false;
     this.midasArm();
     this.releaseAll();
@@ -1826,7 +2091,40 @@ export class Petrify implements FeatureSystem, PetrifyApi {
   }
 }
 
+// ─────────────────────────────── size ray hook ───────────────────────────────
+const _look = new THREE.Matrix4();
+const _up = new THREE.Vector3(0, 1, 0);
+let live: Petrify | null = null;
+
+/** T2-N10 × T2-N13: the size ray grows / shrinks a whole statue (merged mesh, members, frozen fireballs) about its base. */
+registerScalable<unknown>({
+  id: 'statue',
+  feature: 'petrify',
+  order: 5,
+  match: (b) => live?.statueOfBody(b) ?? null,
+  scaleOf: (g) => (g as { s: number }).s,
+  setScale: (g, s, from) => live?.scaleGroup(g as never, s, from) ?? false,
+  alive: (g) => live?.groupAlive(g as never) ?? false,
+  despawn: (g) => {
+    live?.shatter((g as { id: number }).id);
+  },
+  bodyOf: (g) => live?.groupBody(g as never) ?? null,
+  objectOf: (g) => live?.groupObject(g as never) ?? null,
+  label: () => 'statue',
+  radiusOf: (g) => Math.max(1, (g as { r: number }).r / Math.max(0.01, (g as { s: number }).s)),
+  minScale: 0.25,
+  maxScale: 12,
+  anchored: true,
+  heavy: true,
+});
+
 // ─────────────────────────────── helpers ───────────────────────────────
+function scaleAbout(o: THREE.Object3D | null, px: number, py: number, pz: number, k: number): void {
+  if (!o) return;
+  o.position.set(px + (o.position.x - px) * k, py + (o.position.y - py) * k, pz + (o.position.z - pz) * k);
+  o.scale.multiplyScalar(k);
+}
+
 function planeLabel(p: SkyPlane): string {
   const t = String((p as unknown as { type?: string; kind?: string }).type ?? (p as unknown as { kind?: string }).kind ?? 'plane').toLowerCase();
   if (/jumbo|747|a380|heavy/.test(t)) return 'jumbo';

@@ -49,6 +49,7 @@ const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
+const _t = { x: 0, y: 0, z: 0 };
 
 export class FrozenFires {
   // ── the record (ABSOLUTE) ──
@@ -253,6 +254,48 @@ export class FrozenFires {
     }
     m.instanceMatrix.needsUpdate = true;
     ic.needsUpdate = true;
+  }
+
+  /** Size ray (T2-N13-b): one sculpture scaled by k about the LOCAL pivot (lumps, its body and ball colliders). */
+  scale(s: Sculpture, px: number, py: number, pz: number, k: number): void {
+    s.x = px + (s.x - px) * k;
+    s.y = py + (s.y - py) * k;
+    s.z = pz + (s.z - pz) * k;
+    s.r *= k;
+    s.reach *= k;
+    const L = s.lumps;
+    for (let i = 0; i < s.n; i++) {
+      const o = i * 7;
+      L[o] = px + (L[o] - px) * k;
+      L[o + 1] = py + (L[o + 1] - py) * k;
+      L[o + 2] = pz + (L[o + 2] - pz) * k;
+      L[o + 3] *= k;
+    }
+    const w = this.ctx.physics.world;
+    const b = w.getRigidBody(s.body);
+    if (b) {
+      try {
+        _t.x = s.x;
+        _t.y = s.y;
+        _t.z = s.z;
+        b.setTranslation(_t, false);
+        for (const h of s.cols) {
+          const c = w.getCollider(h);
+          if (!c) continue;
+          c.setRadius(c.radius() * k);
+          const t = c.translationWrtParent();
+          if (t) {
+            _t.x = t.x * k;
+            _t.y = t.y * k;
+            _t.z = t.z * k;
+            c.setTranslationWrtParent(_t);
+          }
+        }
+      } catch (err) {
+        reportError('[petrify] frozen fireball resize failed', err);
+      }
+    }
+    this.dirty[s.kind] = true;
   }
 
   shift(dx: number, dz: number): void {

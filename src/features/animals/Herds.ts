@@ -7,7 +7,7 @@ import { Rng } from '../../core/rng';
 import { reportError } from '../../core/debugOverlay';
 import { warmMaterials } from '../../core/warm';
 import { setUpdateRange } from '../../core/nogc';
-import { len2 } from '../../core/math';
+import { len2, len3 } from '../../core/math';
 import { ANIMALS, herdBudget } from './config';
 import { CLIP, CLIP_DUR, QN, RIGS, bakeAnimals, clipRows, type BakedAnimals, type Rig } from './clips';
 import { animalGeometry, animalLodGeometry, chickenGeometry } from './model';
@@ -182,6 +182,38 @@ export class Herds {
   readonly peck = new Float32Array(CAP);
   readonly flap = new Float32Array(CAP);
   private readonly freeList: number[] = [];
+  // T2 hook (T2-N13-b): petrify. stone[i] = 1 holds an animal exactly as it is (no step: pose, clip frame, mid-air
+  // tumble kept) with hide + patch = the stone colour; any launch (a hit, a blast) breaks the stone first.
+  readonly stone = new Uint8Array(CAP);
+  private readonly stoneCol = new Float32Array(CAP * 2);
+  petrify(c: THREE.Vector3, r: number, hex: number): number {
+    let n = 0;
+    for (let i = 0; i < CAP; i++) {
+      if (!this.used[i] || this.stone[i] || this.st[i] === AST.rag || len3(this.x[i] - c.x, this.y[i] - c.y, this.z[i] - c.z) > r) continue;
+      this.stone[i] = 1;
+      this.stoneCol[i * 2] = this.hideP[i];
+      this.stoneCol[i * 2 + 1] = this.patchP[i];
+      this.hideP[i] = this.patchP[i] = packHex(hex);
+      n++;
+    }
+    return n;
+  }
+  unpetrify(c: THREE.Vector3, r: number, shatter: number): number {
+    let n = 0;
+    for (let i = 0; i < CAP; i++) {
+      if (!this.stone[i] || len3(this.x[i] - c.x, this.y[i] - c.y, this.z[i] - c.z) > r) continue;
+      this.unstone(i);
+      if (shatter > 0) this.launch(i, (this.x[i] - c.x) * 0.3 + rr(-2, 2) * shatter, shatter * rr(0.4, 0.8), (this.z[i] - c.z) * 0.3 + rr(-2, 2) * shatter, null, 'blast');
+      n++;
+    }
+    return n;
+  }
+  private unstone(i: number): void {
+    if (!this.stone[i]) return;
+    this.stone[i] = 0;
+    this.hideP[i] = this.stoneCol[i * 2];
+    this.patchP[i] = this.stoneCol[i * 2 + 1];
+  }
   total = 0;
   // ── render ──
   private baked: BakedAnimals | null = null;
@@ -495,6 +527,7 @@ export class Herds {
 
   private freeAnimal(i: number): void {
     if (!this.used[i]) return;
+    this.stone[i] = 0; // T2 hook (T2-N13-b)
     if (this.rag[i] >= 0 && this.rags) this.rags.bodies[this.rag[i]].active = false;
     this.rag[i] = -1;
     this.releaseBlend(i);
@@ -867,6 +900,7 @@ export class Herds {
   // ═══════════════════════════════ launch / ragdolls ═══════════════════════════════
   private launch(i: number, vx: number, vy: number, vz: number, hit: THREE.Vector3 | null, src: string): void {
     if (!this.used[i] || !this.baked) return;
+    this.unstone(i); // T2 hook (T2-N13-b): a hit breaks the stone
     const h = this.byId(this.hd[i]);
     if (!h) return;
     const sp = h.sp;
@@ -1288,7 +1322,7 @@ export class Herds {
     for (let i = 0; i < CAP; i++) {
       if (!this.used[i]) continue;
       const h = this.byIdFast(this.hd[i]);
-      if (!h) continue;
+      if (!h || this.stone[i]) continue; // T2 hook (T2-N13-b): stone holds still
       this.stepAnimal(i, h, dt);
       if (this.st[i] === AST.flee && this.spd[i] > 4 && !h.sp.rigid) {
         const d2 = (this.x[i] - cam.x) ** 2 + (this.z[i] - cam.z) ** 2;

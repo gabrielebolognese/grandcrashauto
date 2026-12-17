@@ -167,6 +167,8 @@ export interface IRagdolls {
   iceBody?(id: number, seconds: number): boolean;
   /** End the ice early within radius of center: shatter = shards + a small pop outward, else a quiet thaw. Returns how many. */
   thawWithin?(center: Vec3Like, radius: number, shatter?: boolean): number;
+  /** T2 hook (T2-N13-b): packed sRGB tint for petrify statues (ice held >= 1e5 s, from freezeWithin / iceBody), -1 = ice. */
+  petrifyTint?: number;
   /** Remove a body now (no return to its owner). */
   release(id: number): void;
   /** The owner gives the body up: it stays as scenery and never comes back (onReturn / onLost dropped). */

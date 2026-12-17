@@ -102,6 +102,9 @@ const VERT = /* glsl */ `
 uniform float uFxTime;
 uniform float uClear;
 uniform vec2 uCut;
+// T2 hook (T2-N13-b): fx.clearNear kill spheres (root-space xyz, w = r²), born before uKillT[i] = gone
+uniform vec4 uKill[4];
+uniform vec4 uKillT;
 uniform sampler2D uRamp;
 uniform vec2 uNearFade;
 uniform float uMinSize;
@@ -120,7 +123,14 @@ varying float vFloor;
 
 void main() {
   float age = uFxTime - a0.w;
-  if (age < 0.0 || age >= a1.w || a0.w < uClear || (a0.w > uCut.x && a0.w < uCut.y)) {
+  bool killed = false;
+  #ifndef FX_DECAL
+  for (int i = 0; i < 4; i++) {
+    vec3 kd = a0.xyz - uKill[i].xyz;
+    if (a0.w < uKillT[i] && dot(kd, kd) < uKill[i].w) killed = true;
+  }
+  #endif
+  if (killed || age < 0.0 || age >= a1.w || a0.w < uClear || (a0.w > uCut.x && a0.w < uCut.y)) {
     gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
     vUv = vec2(0.0);
     vCorner = vec2(0.0);
@@ -277,6 +287,9 @@ export interface FxSharedUniforms {
   uClear: { value: number };
   /** Crash replay rewind: particles born in (x, y) are hidden (x = the replayed window start, y = replay start). */
   uCut: { value: THREE.Vector2 };
+  /** T2 hook (T2-N13-b): fx.clearNear kill spheres (ring of 4) + their cut-off times. */
+  uKill: { value: THREE.Vector4[] };
+  uKillT: { value: THREE.Vector4 };
   uRamp: { value: THREE.Texture };
   uAtlas: { value: THREE.Texture };
   uNearFade: { value: THREE.Vector2 };
@@ -307,6 +320,7 @@ export function createParticleMaterial(u: FxSharedUniforms, polygonOffset = fals
     blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
   if (polygonOffset) {
+    mat.defines = { ...(mat.defines ?? {}), FX_DECAL: '' }; // T2 hook (T2-N13-b): scorch decals survive fx.clearNear
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = -2;
     mat.polygonOffsetUnits = -4;

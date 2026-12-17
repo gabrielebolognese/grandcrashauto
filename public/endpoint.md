@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1078 · 2026-12-17
+Endpoint version: 1079 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9341,12 +9341,17 @@ shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for 
 
 **Turn a moment to stone. Then break it.** A god power that pulses a white-gold shell (10–200 m, phones ≤ 100 m) from
 where you aim: everything dynamic it sweeps over (cars, buses, wrecks, crates, debris, G04 spawns, sky-traffic planes,
-stasis-held things) stops DEAD and turns to **marble** (cream with lilac veins), **gold** (sparkling metal), **glass**
+stasis-held things, **people** (flying, lying or mid-stride: a classical sculpture group) and **herd animals**) stops
+DEAD and turns to **marble** (cream with lilac veins), **gold** (sparkling metal), **glass**
 (pale blue, fresnel rim, see-through) or **ice** (frost). Explosions of the last 4 s inside the sphere become
 **frozen fireballs**: 12–40 lumps sized by age (a young blast = a tight hot blossom, an old one = a tall sooty
 column), tinted by the material (glass = amber glass). Statues are real and solid: drive up on them, park under a
 jumbo hanging in the air. Each pulse = a **statue** with an auto title ("A jumbo & 12 cars, in glass") on a floating
 plaque, listed as a place (map, search, `teleport statue.<id>`). Big groups (≥ 20) get a hit-stop + a director cut.
+The live fire inside the sphere (puffs, fireballs, burning fuel, attached fires) vanishes the same instant: the
+sculpture replaces it. **Me too** (`petrify me on`): your own car turns to stone and the camera slowly circles your
+statue; any input thaws you in a shower of crust. **Size ray** (T2-N10) on a statue grows / shrinks the WHOLE statue
+(merged mesh, every member's collider, frozen fireballs) about its base, ×0.25–×12: a 300 m glass pile-up monument.
 
 **Then you hit it.** Contact force over the material's threshold (glass 25 kN, ice 60 kN, marble 140 kN, gold 400 kN),
 any blast in reach, bullets / projectiles (D01 hits) and destruction next to it SHATTER a statue: glass explodes into
@@ -9374,11 +9379,13 @@ Commands:
   `petrify clear` · `petrify list`. Aliases: `statue`, `stone`. Targets: the word `statue` (nearest statue) works in
   `spawn … at statue`, `fly … target statue`. Map: `map act petrify <target>`.
 - State: `gca.json().features.petrify = { material, radius, midas, meToo, groups: [{ id, title, material, ax, ay, az,
-  r, objects, fireballs, merged, age, thawing }], shards, realShards, converted, shattered, pulsing }`.
+  r, objects, fireballs, people, animals, scale, merged, age, thawing }], shards, realShards, converted, shattered, pulsing }`.
 
 Scene (the glass pile-up): `teleport city; spawn car x12 ahead 40; wait 1; blast medium ahead 40; wait 0.5; petrify ahead 40 r 50 glass; wait 3; director on; wait 2; blast medium ahead 38; wait 1; bullettime on 0.25; wait 5; bullettime off`
 Scene (Midas run): `teleport city; petrify midas on; wait 1` then drive into traffic, then ram the golden cars again.
 Scene (jumbo in glass): `teleport city; spawn jumbo ahead 600 sky; wait 9; petrify ahead 300 r 120 glass; wait 3; director on; wait 4; spawn missile at statue; wait 1; bullettime on 0.25; wait 5; bullettime off`
+Scene (the marble crowd): `teleport city; ragdoll here 40 25; wait 1; petrify ahead 25 r 30 marble; wait 2; director on; wait 3; blast medium ahead 25`
+Scene (giant monument): `teleport city; spawn car x12 ahead 40; wait 1; petrify ahead 40 r 50 gold; wait 2; sizeray grow x4` (the crosshair on the statue: the camera looks at it after the pulse)
 
 ### T2-N14 · Pocket planets
 
@@ -14138,6 +14145,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1079 · 2026-12-17:** Petrify (F6) now turns people and herd animals to stone too, wipes the live fire inside the sphere, 'petrify me on' circles the camera around your own statue, and the size ray (sizeray grow) scales a whole statue into a monument.
 
 - **v1078 · 2026-12-17:** New Clingtread tyres: press M (pad: hold HORN 1 s, phone: CLING chip) and drive at a building: the car climbs the wall, crosses the roof and ceilings, popping windows and leaving tyre prints. Hold Space 0.6 s to let go and fall, hold H on a wall for a convoy of traffic to follow you up. Try: god menu ▸ Chaos ▸ Clingtread ▸ Tower climb.
 

@@ -885,6 +885,8 @@ export interface IFx extends GameSystem {
    * sparks 100%) then drag toward the wind. `radius` = fireball radius (car ~6, prop ~10, bizjet ~25, airliner ~45,
    * jumbo ~70). nearSurface adds a dust ring ('ground') or spray ring ('water') when within ~100 m of it.
    */
+  /** T2 hook (T2-N13-b): every live puff / fireball / fire / fuel patch / flash within radius of a LOCAL point vanishes now. */
+  clearNear?(center: THREE.Vector3, radius: number): number;
   explosionEx?(o: { position: THREE.Vector3; velocity?: THREE.Vector3; radius: number; kind?: 'car' | 'engine' | 'plane' | 'secondary' | 'impact'; nearSurface?: 'ground' | 'water' | null; light?: boolean }): void;
   /** World-space fire+smoke trail on a moving object (burning engine/tail/wreck): flames stretched by airflow, smoke ribbon left in the sky. */
   attachTrail?(target: THREE.Object3D, localOffset: THREE.Vector3, o: { fire: number; smoke: number; size: number; cap?: number }): TrailHandle;

@@ -120,6 +120,10 @@ export interface AnimalsApi {
   spawnLoose?(kind: HerdSpecies, pos: THREE.Vector3, vel: THREE.Vector3, o?: { owner?: string; seed?: number }): number;
   /** LOCAL position of a herd (its first animal, in the air too) into `out`; null when the herd is gone. */
   herdPos?(id: number, out: THREE.Vector3): THREE.Vector3 | null;
+  // T2 hook (T2-N13-b): petrify. Herd animals within radius of a LOCAL point hold still (pose, mid-air tumble) in
+  // the packed sRGB colour hex; unpetrify lets them go (shatter > 0 = thrown at ~shatter m/s). Any hit breaks the stone.
+  petrify?(center: THREE.Vector3, radius: number, hex: number): number;
+  unpetrify?(center: THREE.Vector3, radius: number, shatter?: number): number;
   /** Animals in every herd. */
   readonly animals?: number;
 }

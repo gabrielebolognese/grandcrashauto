@@ -209,6 +209,15 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
     return this.birdsSys?.alive ?? 0;
   }
 
+  // T2 hook (T2-N13-b): petrify (herd animals within r of a LOCAL point turn to stone in the colour hex / back).
+  petrify(center: THREE.Vector3, radius: number, hex: number): number {
+    return this.herdsSys?.petrify(center, radius, hex) ?? 0;
+  }
+
+  unpetrify(center: THREE.Vector3, radius: number, shatter = 0): number {
+    return this.herdsSys?.unpetrify(center, radius, shatter) ?? 0;
+  }
+
   // ── herds ──
   addHerd(o: HerdSpawn): number {
     return this.herdsSys?.add(o)?.id ?? 0;
