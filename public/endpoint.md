@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1017 · 2026-12-17
+Endpoint version: 1018 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13260,6 +13260,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1018 · 2026-12-17:** Sky record: canopies landing on car roofs no longer allocate per frame (smoother bloom).
 
 - **v1017 · 2026-12-17:** Earthquake building damage calibrated so an M8 brings the lower floors down instead of instantly flattening every tower (quake 8 here).
 

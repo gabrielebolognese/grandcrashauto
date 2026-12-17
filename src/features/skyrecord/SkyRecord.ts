@@ -68,6 +68,7 @@ const _cam = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 const _ho: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 const _e = new THREE.Euler();
+const _rt = { x: 0, y: 0, z: 0 };
 
 /**
  * T8-N09 · THOUSAND-WAY. Six jump ships, 400 jumpers in SoA (LOCAL feet positions), one formation centre that falls
@@ -1063,7 +1064,7 @@ export class SkyRecord implements FeatureSystem, SkyRecordApi {
             const body = hit.collider.parent();
             if (body && body.isDynamic()) {
               this.rideH[j] = body.handle;
-              const t = body.translation();
+              const t = body.translation(_rt);
               this.rox[j] = this.px[j] - t.x;
               this.roz[j] = this.pz[j] - t.z;
             }
@@ -1143,7 +1144,7 @@ export class SkyRecord implements FeatureSystem, SkyRecordApi {
     if (this.rideH[j] >= 0) {
       const b = this.ctx.physics.world.getRigidBody(this.rideH[j]);
       if (b && t < 25) {
-        const p = b.translation();
+        const p = b.translation(_rt);
         this.px[j] = p.x + this.rox[j];
         this.pz[j] = p.z + this.roz[j];
       } else this.rideH[j] = -1;
