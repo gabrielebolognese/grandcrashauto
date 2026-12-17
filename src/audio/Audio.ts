@@ -29,6 +29,9 @@ import { PlaneSounds } from './PlaneSounds';
 import { Sfx, type Held } from './Sfx';
 import { VehicleSounds } from './VehicleSounds';
 import { Listener, TAPE, VoicePool, audioStats, type Vec3Like } from './Voices';
+import { RIVAL } from '../features/hero-rival/config';
+/** H09: the fight-drum pattern (16 eighths, level per stroke, 0 = rest). */
+const FIGHT_DRUM = [1, 0, 0, 0.5, 0.7, 0, 0.5, 0, 1, 0, 0.5, 0.5, 0.7, 0, 0.8, 0.4];
 import { WeatherSounds } from './WeatherSounds';
 import { len2 } from '../npc/nogc';
 
@@ -132,6 +135,10 @@ export class Audio implements IAudio {
   private ocean = { dist: 1e9, dirX: 0, dirZ: 1 };
   private readonly tmpV = new THREE.Vector3();
   private readonly camPos = new THREE.Vector3();
+
+  /** H09 fight drums: seconds to the next 8th, step counter. */
+  private drumT = 0;
+  private drumN = 0;
 
   constructor(private ctx: GameContext) {}
 
@@ -1186,6 +1193,21 @@ export class Audio implements IAudio {
     engine.camera.updateMatrixWorld();
     this.listener.update(engine.camera);
     this.camPos.copy(this.listener.pos);
+
+    // H09: the fight drums while Vantor is on (8ths at ~143 bpm; F14's music should take this over when it lands)
+    if (this.ctx.features.rival?.active && this.state === 'driving' && RIVAL.drums > 0) {
+      this.drumT -= rdt;
+      if (this.drumT < -0.5) this.drumT = 0;
+      if (this.drumT <= 0) {
+        this.drumT += 0.21;
+        const step = this.drumN++ & 15;
+        const k = FIGHT_DRUM[step];
+        if (k > 0) this.sfx.fightDrum(RIVAL.drums * k, step % 8 === 0);
+      }
+    } else {
+      this.drumT = 0;
+      this.drumN = 0;
+    }
 
     // tunnel (camera inside a tunnel tube → echo, muffled outside world)
     this.tunnelT -= rdt;

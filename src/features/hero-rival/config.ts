@@ -70,6 +70,8 @@ export const RIVAL = defineFeatureConfig('rival', {
   blastExtraPhone: 12,
   /** Blast speed (m/s) of his ki blasts. */
   blastSpeed: 240,
+  /** Fight-drum level while he is on (0 = off; Audio plays them). */
+  drums: 0.32,
 });
 
 export type RivalDifficulty = 'easy' | 'normal' | 'brutal';

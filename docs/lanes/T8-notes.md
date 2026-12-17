@@ -765,6 +765,44 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `control` with T7's `kinematicStep` (0.9 a → target Mach over 3.5 s, afterburners lit, handed back after 9 km).
   Events `boomCarpet`, `aerofx.crack` (types.ts); API `ctx.features.aerofx.boom / trackSupersonic`.
 
+- **H09 Rival fighter VANTOR** (2026-12-17, landed v658 + drums). `src/features/hero-rival/` (feature `rival`,
+  postCamera order −1.2, `ctx.features.rival` = RivalApi: active / spawn / off / setHp / status).
+  - **Fighter = reuse, not a refactor**: Vantor is a second `HeroController` (sweeps, smash-through, landings, autopilot)
+    + a second `HeroBody` (NEW optional `lookFn` ctor arg; `vantorLook()` in Rival.ts: hairPony + swept, black top,
+    silver sash = acc, crimson wraps = inner) + `RivalAura` (own H04 aura material/uniforms, no ki hair: that uniform
+    is the hero's). The AI writes the controller's autopilot (`flyTo`) each step; the hero's HeroFx (`fxs`) draws his
+    smashes / craters / streaks / flares. The spec's full `Fighter` refactor of HeroSystem was NOT done (too risky).
+  - **`src/features/hero/foes.ts`** (NEW shared registry): `HeroFoe` {id, center, velocity, radius, hittable, hit(FoeHit),
+    shotLanded}, `addFoe`, `foeOnSegment/segSphere`, `setHeroShotHandler` (foes' blasts hitting the hero), `beamClash`
+    {on, point} (the hero's beam ends there). Wired in: H02 BeamsSystem (blast owner byte `bo[]` + OWNERS table, MAXB
+    48 → 72, `fireFrom(from, to, col, owner, extra, speed)`, `foeStep` per blast step, beam ends on a foe unless it
+    pierces / at the clash point (`beamFoe`), beam tick → foe.hit 'beam' k = 0.1 × (0.4 + c), `foeAssist` aim snap ≤ 7°
+    blasts / ≤ 6° beam), H03 (CKind 'foe', `setFoe` / `nearestFoe`, acquire = foe first (cone, or ≤ 8 m), `foeBlow`
+    in applyHit / hammer / rush / rushFinal; `hero combo rival`), H08 barrage (case 'foe'), hero agent `lookWords`
+    ('rival' / 'vantor').
+  - `Rival.ts` (RivalSystem): states landing → approach / rush / zone / beam / throw / dodge / retreat / ascend /
+    knocked / defeated (`RivalAI.decide` every 0.4 s + commit timers; `firingLine` scores 10 bearings for sky planes /
+    lots within 25° behind the hero every 1.5 s). Melee chain (gap 0.42 s, 4th = kick/uppercut finisher 95 m/s), H03
+    hits stun him 0.55 s (no counter-punch mid-combo). Hero has no HP: `stagger` 0–100 (difficulty × table) → 100 =
+    `knock` + `ctl.tumble = 1.5` + slow-mo. Forms at 60 % / 25 % (`checkForms` → ascend → `burst`: F02 + D01 + aura);
+    eclipse queues `RivalThrow.startHeave`. Knock-through: smash events = D01 r 5 + debris; ≥ 150 m/s a 9000 dp hit
+    4 m up the facade (D02 → D03 topple); ≥ 3 crossings he stops. Explosions / orbBlast near him = damage. Arena leash
+    3 km (cooldown 8 s). Face-off camera (1.9 s hero cameraOverride) when he lands. R (hero power onHardReset) and
+    `carReset` remove him. Defeat: slow-mo 0.2, −70 m/s crater fall, kneel 2.5 s, crimson blink out.
+  - `RivalBeam.ts` (own BeamMesh + FlareMesh instances, H02 kifx; D01 beam capsule, ragdolls, `skyPlaneOnSegment` →
+    `breakAt` middle ≥ 0.6 charge on a fuselage, ships, trees, bite every 0.25 s; `clash` end). Beam clash (H10-lite in
+    Rival.stepClash): beams within 28° of opposite → point = lerp(his palms, yours, clashK), clashK drifts by
+    (his charge × form − yours × √damage); the end blast hits the loser (< 0.25 him, > 0.75 you).
+  - `RivalThrow.ts`: car (traffic.wake, blink to it, lift by setLinvel, lob 85 m/s, hero ≤ 5.5 m / stops = D01 4000 dp
+    + medium blast), plane (blink to the tail, 0.8 s, `heroPlanes.puppet(id, {kind:'place'…})` at the hero), ship
+    (`ships.grab` kinematic lift 45 m / lob 75 m/s / huge blast + damage + split + release), slab (30 × 2.4 × 12 box,
+    sharedStandard, disposed geometry).
+  - `Health.ts` + rival.css (bars under the top bar; `#ui-root.rival-on .hero-hud` moves the speed readout down),
+    `Taunts.ts` (toasts), index.ts (spawnable 'rival' group Characters, Codex H09, god items Chaos → Hero, command
+    `rival` alias `vantor`, agent state `rival`). Audio: `rival.sound` event → hero recipes with `TAPE.shift` 0.841
+    (NEW in Voices.ts, multiplied in Sfx.voice), `Sfx.fightDrum` + a 16-step pattern in Audio.update while he is on
+    (`RIVAL.drums` level).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -772,6 +810,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H09 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `rival.*` (dmg / stagger tables, ai
+  ranges, blastRate / aimErr, melee gap / finisher, beam numbers, drums). Not done: the HeroSystem → `Fighter` refactor
+  (Vantor reuses Controller + Body instead), H10 finisher prompt (H10 not built), `scripts/scenarios/h09.mjs` (build
+  rule). If he hovers in the street after a fight, the ground → takeOff(8) line is in RivalSystem.fixedUpdate. If the
+  beam clash never triggers, `RIVAL.beam.clashDeg` / the "his origin in front of your beam" test in stepClash. F14
+  should take over the fight drums (Audio.update block).
 - F15 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `aerofx.*` (contrailW0/W1/Alpha,
   minAngularWidth if far trails vanish / look too thick, vapourAlpha, ringAlpha, carpet thresholds). Spec deviations:
   glass + D01 from p ≥ 0.3 (spec 0.15) so "at 400 m only alarms / dust" holds; sky traffic contrails from 1.6 km

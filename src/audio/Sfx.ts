@@ -2696,6 +2696,18 @@ export class Sfx {
   }
 
   /** F11 big-moment hit (until F14 has stingers): a low brass stab on D (root + fifth + octave) over a timpani roll-off. */
+  /** H09: one stroke of the fight drums (taiko-like: a low membrane, a slap on the downbeat). Centred, not stretched. */
+  fightDrum(level: number, accent: boolean): void {
+    const v = this.voice('sfx', 3, null, { raw: true, send: 0.35 });
+    if (!v) return;
+    this.count('fightDrum');
+    const t = this.now + 0.01;
+    const a = level * (accent ? 1 : 0.6);
+    this.osc(v, v.out, t, 'sine', accent ? 74 : 90, accent ? 46 : 60, 0.18, a * 0.9, 0.003, accent ? 0.32 : 0.2);
+    this.noise(v, v.out, t, 'brown', 'lowpass', 600, 180, 0.7, a * 0.5, 0.002, 0.08);
+    if (accent) this.noise(v, v.out, t, 'white', 'bandpass', 2200, 1600, 1.2, a * 0.06, 0.001, 0.04);
+  }
+
   bigHit(level: number): void {
     const v = this.voice('sfx', 9, null, { raw: true, send: 0.9 });
     if (!v) return;
