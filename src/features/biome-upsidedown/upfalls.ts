@@ -35,6 +35,7 @@ interface UpRT {
   slot: number;
   riders: number;
   mistT: number;
+  sprayT: number;
 }
 
 const ROT0 = { x: 0, y: 0, z: 0, w: 1 };
@@ -188,7 +189,7 @@ export class Upfalls {
       if (!Number.isFinite(rim)) rim = s.rim;
       const level = rim - 0.7;
       const H = Math.max(200, s.topY - level + 25);
-      this.list.push({ s, level, H, w: 16 + 12 * s.tone, slot: 0, riders: 0, mistT: Math.random() });
+      this.list.push({ s, level, H, w: 30 + 26 * s.tone, slot: 0, riders: 0, mistT: Math.random(), sprayT: Math.random() });
     }
     this.write();
   }
@@ -212,6 +213,7 @@ export class Upfalls {
       n++;
     }
     this.geo.instanceCount = n;
+    this.mesh.visible = this.active && n > 0;
     this.aO.needsUpdate = true;
     this.aS.needsUpdate = true;
     this.stats.ribbons = n;
@@ -227,6 +229,13 @@ export class Upfalls {
       const x = u.s.ax - o.x;
       const z = u.s.az - o.z;
       const d = len2(x - cam.x, z - cam.z);
+      if (d > 3200) continue;
+      // spray where the water meets the ceiling: puffs spreading under the plate
+      if ((u.sprayT -= dt) <= 0) {
+        u.sprayT = 0.8 + Math.random() * 0.6;
+        const a = Math.random() * Math.PI * 2;
+        this.mist.puff(x, u.level + u.H - 30, z, Math.cos(a) * 9, -2 - Math.random() * 3, Math.sin(a) * 9, u.w * 1.3, u.w * 0.25, 6 + Math.random() * 4, 0.5, 0, 0.15, 0);
+      }
       if (d > 1800) continue;
       if ((u.mistT -= dt) > 0) continue;
       u.mistT = 0.35 + Math.random() * 0.3;

@@ -318,6 +318,10 @@ varying float vSK;
 varying float vSSeed;
 void main() {
   vec3 axis = normalize(aB.xyz);
+  // fade a beam the camera is inside / right next to (it would cover the screen)
+  vec3 c2t = cameraPosition - (modelMatrix * vec4(aA.xyz, 1.0)).xyz;
+  float along0 = clamp(dot(c2t, axis), 0.0, aA.w);
+  float dAxis = length(c2t - axis * along0);
   vec3 top = (modelMatrix * vec4(aA.xyz, 1.0)).xyz;
   vec3 mid = top + axis * aA.w * 0.5;
   vec3 side = normalize(cross(axis, normalize(mid - cameraPosition)));
@@ -325,7 +329,7 @@ void main() {
   float u = position.x;
   vec3 p = top + axis * (v * aA.w) + side * u * aB.w * (0.8 + 0.5 * v);
   vSUv = vec2(u, v);
-  vSK = aC.x;
+  vSK = aC.x * smoothstep(aB.w * 1.5, aB.w * 6.0, dAxis);
   vSSeed = aC.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   if (aC.x < 0.002) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
@@ -344,7 +348,7 @@ void main() {
   float along = smoothstep(0.0, 0.12, v) * (1.0 - smoothstep(0.55, 1.0, v));
   float motes = 0.85 + 0.15 * sin(v * 40.0 + vSSeed * 20.0 - uUTime * 0.7 + vSUv.x * 3.0);
   float a = across * along * motes * vSK;
-  gl_FragColor = vec4(uSunColor * vec3(1.0, 0.95, 0.84) * a * 0.42, 1.0);
+  gl_FragColor = vec4(uSunColor * vec3(1.0, 0.93, 0.78) * a * 0.075, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

@@ -124,8 +124,11 @@ export class Cities {
     }
   }
 
+  private on = false;
+
   setActive(on: boolean): void {
-    for (const m of [this.towers, this.struct, this.spires]) m.visible = on;
+    this.on = on;
+    for (const m of [this.towers, this.struct, this.spires]) m.visible = on && m.count > 0;
     if (!on) {
       for (const c of this.cities.values()) this.dropCity(c);
       this.cities.clear();
@@ -476,8 +479,22 @@ export class Cities {
         counts.s++;
       }
     }
-    // towers hang from the deck's underside
+    // towers hang from the deck's underside; landed + settled ones are dead: charred plain blocks (no window glow:
+    // the lights die on impact), their roofs buried in the meadow
+    const dead = b.state === 'landed' && b.sunk >= b.sink;
     for (const t of b.B.towers) {
+      if (dead) {
+        if (counts.s >= this.struct.instanceMatrix.count) break;
+        _p.set(t.ax - b.B.ax, -CEIL.deckT / 2 - t.h / 2, t.az - b.B.az);
+        _s.set(t.w, t.h, t.d);
+        _ml.compose(_p, _q, _s);
+        _m.multiplyMatrices(_mb, _ml);
+        this.struct.setMatrixAt(counts.s, _m);
+        _c.copy(PALETTE[t.color % PALETTE.length]).multiply(CHAR);
+        this.struct.setColorAt(counts.s, _c);
+        counts.s++;
+        continue;
+      }
       if (counts.t >= this.towers.instanceMatrix.count) break;
       _p.set(t.ax - b.B.ax, -CEIL.deckT / 2, t.az - b.B.az);
       _s.set(t.w, t.h, t.d);
@@ -527,6 +544,7 @@ export class Cities {
     this.towers.count = counts.t;
     this.struct.count = counts.s;
     this.spires.count = counts.p;
+    for (const m of [this.towers, this.struct, this.spires]) m.visible = this.on && m.count > 0;
     this.stats.towers = counts.t;
   }
 

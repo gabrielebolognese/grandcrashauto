@@ -15,9 +15,10 @@ export const UC = defineFeatureConfig('upsidedown', {
   rescanMove: 1500,
   /** Near peaks (detailed geometry) within (m). */
   peakNear: 9000,
-  /** Hanging forest: trees per near plate cap, total cap (low: forestCapLow). */
+  /** Hanging forest: total trees on the near plates per quality. */
   forestCap: 2400,
-  forestCapLow: 900,
+  forestCapMedium: 1500,
+  forestCapLow: 700,
   /** Cloud fringe puffs along the rims of plates within (m). */
   fringeDist: 14000,
   /** Inverted cities drawn within (m), their lights at night (not on low). */

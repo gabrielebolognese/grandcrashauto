@@ -7,7 +7,11 @@ import * as THREE from 'three';
  * Each particle is rain or snow by a per-particle threshold → mixed precipitation around the snow line.
  */
 
+// T4 hook (B24): rain falls UP in the Upside-down lands (src/features/biome-upsidedown writes 0..1 = its weight here)
+export const PRECIP_UNIFORMS = { uRainUp: { value: 0 } };
+
 const VERT = /* glsl */ `
+uniform float uRainUp;
 attribute vec4 aOff;
 uniform vec3 uBox;
 uniform vec3 uCamMod;   // absolute camera position mod box (CPU, double precision)
@@ -28,7 +32,7 @@ void main() {
   float isDust = step(fract(aOff.w * 3.97 + aOff.x * 0.31), uDust);
   float isSnow = step(fract(aOff.w * 7.31), uSnowFrac) * (1.0 - isDust);
   float speed = mix(10.0 + aOff.w * 3.5, 1.2 + aOff.w * 0.7, isSnow);
-  vec3 vel = vec3(0.0, -speed, 0.0) + uWind * mix(0.85, 0.75, isSnow);
+  vec3 vel = vec3(0.0, -speed * (1.0 - 2.0 * uRainUp * (1.0 - isSnow)), 0.0) + uWind * mix(0.85, 0.75, isSnow); // T4 hook (B24): × −1 = up
   // dust: rides the gale nearly flat (a little lift and sink per grain), faster near the ground in gusts
   vel = mix(vel, uWind * (1.05 + 0.35 * aOff.w) + vec3(0.0, (aOff.w - 0.5) * 1.6, 0.0), isDust);
   vec3 p = aOff.xyz * uBox + vel * uTime;
@@ -59,7 +63,7 @@ void main() {
   vSnow = isSnow + isDust * 2.0;
   vSplash = 0.0;
   // ~20 % of the rain drops are splash rings on the ground around the camera.
-  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * (1.0 - isDust) * uSplash;
+  float isSplash = step(0.8, aOff.w) * (1.0 - isSnow) * (1.0 - isDust) * uSplash * step(uRainUp, 0.5); // T4 hook (B24)
   if (isSplash > 0.5) {
     float ph = fract(uTime * 1.9 + aOff.w * 37.0);
     float r = 0.05 + ph * 0.3;
@@ -127,6 +131,7 @@ export class Precip {
     this.mat = new THREE.ShaderMaterial({
       name: 'env.precip',
       uniforms: {
+        uRainUp: PRECIP_UNIFORMS.uRainUp, // T4 hook (B24)
         uBox: { value: this.box },
         uCamMod: { value: new THREE.Vector3() },
         uWind: { value: new THREE.Vector3() },

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 860 · 2026-12-17
+Endpoint version: 861 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11451,6 +11451,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v861 · 2026-12-17:** In the Upside-down lands rain now falls UP, the sunbeams through the ceiling gaps are soft instead of blinding, up-falls are wider with spray where they hit the ceiling, and fallen inverted towers go dark on impact. Try: biome go upsidedown, weather lightRain.
 
 - **v860 · 2026-12-17:** Internal: measured teleport times again on the GPU (ground ~3.1 s, place lookups of the new region are the bottleneck); no gameplay change.
 

@@ -128,7 +128,7 @@ export class Shade {
     const prev = this.beams;
     const o = this.ctx.origin.offset;
     for (let ring = 0; ring < 3 && out.length < SHAFTS; ring++) {
-      const r = 900 + ring * 1700;
+      const r = 1800 + ring * 1900;
       const n = 10 + ring * 6;
       for (let k = 0; k < n && out.length < SHAFTS; k++) {
         const a = (k / n) * Math.PI * 2 + ring * 0.37;
@@ -152,7 +152,7 @@ export class Shade {
         }
         const y = 3300;
         const old = prev.find((p) => len2(p.x - x, p.z - z) < 200);
-        out.push({ x, z, y, len: y - g, w: 220 + 260 * ((k * 7 + ring) % 5) / 4, k: 1, now: old ? old.now : 0 });
+        out.push({ x, z, y, len: y - g, w: 70 + 110 * ((k * 7 + ring) % 5) / 4, k: 1, now: old ? old.now : 0 });
       }
     }
     this.beams = out;
@@ -187,6 +187,7 @@ export class Shade {
       n++;
     }
     this.geo.instanceCount = n;
+    this.shafts.visible = n > 0;
     this.aA.needsUpdate = true;
     this.aB.needsUpdate = true;
     this.aC.needsUpdate = true;

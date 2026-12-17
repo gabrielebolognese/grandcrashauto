@@ -200,7 +200,7 @@ export function hangTreeGeometry(): THREE.BufferGeometry {
 }
 
 export function puffGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 1);
+  const g = new THREE.IcosahedronGeometry(1, 0);
   const P = g.getAttribute('position');
   const n = P.count;
   const col = new Float32Array(n * 3);

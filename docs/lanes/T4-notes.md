@@ -952,6 +952,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     two swinging verdigris bobs. It also revealed the terrain offset (fixed after: `Rec.y`). Unverified: turntable
     riding (Rapier vehicle friction on a kinematic disc), the crush squeeze, overclock / roll / tower fall, night.
 
+- **B24 Upside-down lands** — def `src/terrain/biomes/defs/b24-upsidedown.ts` (ring 4, 270°; ground only: meadow
+  50–300 m via `upsideGround`, Mirror Hills, spring pools carved at the up-fall sites, the plates' shade BAKED into
+  shade() (× 0.6 + lilac under a plate, only where g.w > 0.3: no T3 terrain-shader hook needed), lakes 2, scatter
+  round / pine / flowers / glow `shadecap` / rock / `cairn`, sky `rainUp: true`, `giants: []`), PURE layout
+  `src/terrain/gen/ceiling.ts` (imports only noise.ts; salts 7900+): plates per 6 km cell (`plateAt` memo, outline
+  `plateEdge/plateRadius`, `hangDepth` underside relief ≤ 760 m, `topY`), peaks per plate (`makePeak`, tip clamp ≥ 250 m
+  over meadow + 45 m slack + mirror hills; kind 0 / 1 Longest Spike 2.4 km / 2 Mirror peak / 3 cathedral spire),
+  cities on 1 plate in 3 (`makeCity`: blocks on a 170 m grid, deck + 2 pylons + 1–2 towers), springs per 1 km cell
+  (`springAt`, kept under a plate, not under a peak / mirror hill), `platesNear` (3×3, one-entry cache), `plateOver`,
+  `platesInRect`, `springsInRect`, `mirrorHillAt`.
+  - Live `src/features/biome-upsidedown/` (feature `upsidedown`, postVehicle order 12, config `UC`): `ceiling.ts`
+    Ceiling (scan per 1.5 km, biome check = any of 9 footprint points `regionAt` dominant; near shells ≤ 3/2/1 per
+    quality built sliced by `PlateBuilder` (geo.ts, radial closed shell, hanging-forest instances sampled on the
+    underside); mid / far shells merged into ONE mesh (signature rebuild); peaks two instanced bands; forest + cloud
+    fringe instanced; plate trimesh (MID shell) + peak hulls within 2.2 km tagged 'building'/rock; D01 root handles
+    (owner `ROOT_OWNER`) within 3.5 km → `pendingDrops`), `cities.ts` (towers / decks+pylons / spires instanced,
+    pylons D01 → both gone = the block falls as one rigid piece (analytic, g × 1.15, cap 170 m/s), impales (sink
+    22–34 % / 70 % in water), crater on tall ones, landed towers redrawn as charred plain boxes = lights die; state
+    per plate key in `broken` until restore), `drop.ts` (fall → impale 10 % → split → topple about the break with
+    rod dynamics × toppleBoost → slam: trench + crush + shockwave; hull colliders; ≤ 4 kept), `upfalls.ts` (ribbon +
+    pool ONE instanced ShaderMaterial, mist + top spray WonderDust, lift in fixedUpdate: Rapier cylinder query,
+    velocity-targeted 26 m/s up ≤ 18 m/s² over g, released above 230 m), `shade.ts` (W07 tint preset
+    `upsidedown.shade` mul sunIntensity under a plate; ≤ 8 additive shafts in gaps near plate rims, faded near the
+    camera), `material.ts` (one flat MeshStandard, aKind 1 facade windows / 2 roof lamps / 3 glow, far squash + haze;
+    NO env wet patch: the geometries have no normals), `system.ts` (activation 24 km, echoes queue, queued
+    drops from far away, `?upsidetest`).
+  - T4 hooks: T6's `src/features/citydamage/index.ts` (`city go|drop` → `invcity …`), T3's `src/world/env/Precip.ts`
+    (`PRECIP_UNIFORMS.uRainUp`: rain velocity × −1, no splashes; the feature writes the camera biome weight).
+  - Commands `upsidedown [status|go [air|jumbo|hero|car]|restore]` (aliases upsidedownlands, ceiling), `spike [drop
+    [nearest|longest|mirror]|go|status]`, `invcity [go|drop|status]`, `upfall [go|status]`; places upsidedown.*;
+    target words spike / hanging peak / invcity / inverted city / upfall; aim provider = peak roots / under a city;
+    god Chaos → Upside-down lands; Codex B24; fragment B24.md; agent state `upsidedown`.
+  - The ONE smoke run (`--params upsidetest --scenario idle --seconds 150`, medium): no page / shader errors, the shot
+    showed plates, hanging relief + forests, ribbons, pools; shafts were blinding and puffs 80 tris → fixed after
+    (shafts × 0.18 + camera fade, ico detail 0). Unverified: drops, city fall, the lift, night windows, shafts after
+    the fix, rain up.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1014,6 +1051,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- B24 follow-ups: `scripts/scenarios/b24.mjs` skipped (user rule). Spec deviations: own analytic falls instead of
+  W04 scripted falls / D03 pieces (blocks fall rigid), no T3 shade-mask shader (baked in the def), no
+  `terrain/models/builders/{ceilingPlate,hangingPeak,invertedBlock}.ts` (the live module draws all), hp scaled to D01
+  calibration (root 2,400 × len/1,400, pylon 700; spec 250k / 80k), `city` is D02's command (hooked). Up-falls rise from
+  their own spring pools (real lakes get none). Hanging forest is not breakable (no scatter); plates never break. F11
+  bed 'echoWind' / 'farFalls', F14 'inverted-waltz' data only (crack / land / groan via `wonders.sfx`). R02 road style
+  'upsidedown' (T5). A blast on a hanging tree / the plate's underside does nothing yet (W03 breakAt is ground scatter).
 
 - B20 follow-ups: `scripts/scenarios/b20.mjs` skipped (user rule). W04 far bands for clock towers / big wheels not
   registered (drawn to 10 km / 7.5 medium only). Mechanisms ignore highways (a highway may carve through a slot or

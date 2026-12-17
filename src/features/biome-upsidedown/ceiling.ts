@@ -122,7 +122,7 @@ export class Ceiling {
     this.peakNear = this.inst(this.peakNearGeo, 192, 'peaks.near');
     this.peakFar = this.inst(this.peakFarGeo, 320, 'peaks.far');
     this.forest = this.inst(hangTreeGeometry(), UC.forestCap, 'forest');
-    this.puffs = this.inst(puffGeometry(), 2400, 'fringe');
+    this.puffs = this.inst(puffGeometry(), 1600, 'fringe');
     this.farMesh.name = 'upsidedown.plates.far';
     this.farMesh.frustumCulled = false;
     this.farMesh.userData.owner = NAME;
@@ -307,7 +307,8 @@ export class Ceiling {
   }
 
   private refresh(fx: number, fy: number, fz: number): void {
-    const near = UC.maxNear;
+    const lv = this.ctx.quality.level;
+    const near = lv === 'high' ? UC.maxNear : lv === 'medium' ? Math.min(2, UC.maxNear) : 1;
     const nearDist = this.ctx.quality.level === 'low' ? UC.nearDistLow : UC.nearDist;
     const cand: PlateRT[] = [];
     let acc = 0;
@@ -339,7 +340,8 @@ export class Ceiling {
 
   private buildNear(rt: PlateRT): void {
     rt.building = true;
-    const cap = Math.floor((this.ctx.quality.level === 'low' ? UC.forestCapLow : UC.forestCap) / Math.max(1, UC.maxNear));
+    const lv = this.ctx.quality.level;
+    const cap = Math.floor((lv === 'low' ? UC.forestCapLow : lv === 'medium' ? UC.forestCapMedium : UC.forestCap) / Math.max(1, UC.maxNear));
     const b = new PlateBuilder(rt.P, noiseFor(this.seed), this.ctx.quality.level === 'low' ? PLATE_NEAR_LOW : PLATE_NEAR, this.seed, cap);
     this.ctx.tasks.enqueue(
       NAME,
@@ -436,6 +438,7 @@ export class Ceiling {
     const o = this.ctx.origin.offset;
     this.farMesh.position.set(this.anchorX - o.x, 0, this.anchorZ - o.z);
     this.stats.far = parts.length;
+    this.farMesh.visible = this.active && parts.length > 0;
     this.stats.tris = ni / 3;
   }
 
@@ -501,7 +504,7 @@ export class Ceiling {
     for (const rt of this.plates.values()) {
       if (!rt.ok || rt.d > fd) continue;
       const P = rt.P;
-      const n = Math.max(12, Math.round((2 * Math.PI * P.R) / (rt.d < 5000 ? 190 : 320)));
+      const n = Math.max(12, Math.round((2 * Math.PI * P.R) / (rt.d < 5000 ? 240 : 420)));
       for (let k = 0; k < n && np < pcap; k++) {
         const h1 = hash2(seed, P.ci * 997 + k, P.cj, 7990);
         const h2 = hash2(seed, P.ci * 997 + k, P.cj, 7991);
@@ -509,7 +512,7 @@ export class Ceiling {
         const R = plateRadius(P, th) * (0.995 + 0.03 * h2);
         _p.set(P.ax + Math.cos(th) * R - ax, P.under + P.thick * (0.22 + 0.2 * h1), P.az + Math.sin(th) * R - az);
         _q.setFromAxisAngle(_y, h2 * 6.28);
-        const sz = (rt.d < 5000 ? 120 : 190) + 120 * h2;
+        const sz = (rt.d < 5000 ? 150 : 230) + 130 * h2;
         _s.set(sz, sz * (0.42 + 0.25 * h1), sz * (0.8 + 0.4 * h1));
         _m.compose(_p, _q, _s);
         this.puffs.setMatrixAt(np, _m);
@@ -529,6 +532,7 @@ export class Ceiling {
 
   private finishInst(m: THREE.InstancedMesh, n: number, ax: number, az: number, o: THREE.Vector3): void {
     m.count = n;
+    m.visible = this.active && n > 0;
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     m.position.set(ax - o.x, 0, az - o.z);

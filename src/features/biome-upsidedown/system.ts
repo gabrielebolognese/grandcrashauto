@@ -4,6 +4,7 @@ import { compileBeforeShow, warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { platesInRect, springsInRect, type CeilPeak, type CeilPlate, type CeilSpring } from '../../terrain/gen/ceiling';
+import { PRECIP_UNIFORMS } from '../../world/env/Precip';
 import { WonderDust } from '../wonders/Dust';
 import { Ceiling, NAME } from './ceiling';
 import { Cities } from './cities';
@@ -275,6 +276,15 @@ export class UpsideSystem implements FeatureSystem {
       }
       const suspended = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
       this.near = w > 0 && !suspended;
+      // rain falls UP where the camera stands in the upside-down lands
+      let up = 0;
+      try {
+        const h = ctx.terrain?.biomeHere?.();
+        if (h) up = h.key === NAME ? h.weight : h.keyB === NAME ? h.weightB : 0;
+      } catch {
+        up = 0;
+      }
+      PRECIP_UNIFORMS.uRainUp.value = this.near ? Math.min(1, up * 1.4) : 0;
       this.setActive(this.near || this.drops.stats.live > 0 || this.cities.anyFalling);
     }
     for (let i = this.echoes.length - 1; i >= 0; i--) {
