@@ -4,6 +4,7 @@ import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
 import { sharedStandard } from '../../core/materials';
 import { setUpdateRange } from '../../core/nogc';
+import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { playerPose } from '../../game/coreCommands';
 import { CELL, RAMP } from '../../fx/textures';
@@ -90,6 +91,9 @@ export class Hail {
   private glassT = 0;
   private alarmT = 0;
   private splashT = 0;
+  private panicT = 0;
+  private trafficT = 0;
+  private lampToast = false;
   // ── boulders ──
   private bMesh: THREE.InstancedMesh;
   private boulders: Boulder[] = [];
@@ -336,6 +340,7 @@ export class Hail {
     if (core > 0.05 && stage >= 0 && ctx.game.state === 'driving' && !this.sc.ride.busy) {
       try {
         this.impacts(dt, p, me.velocity, core, stage);
+        this.panic(dt, p, core, stage);
         this.carHits(dt, core, stage);
         this.boulderDrops(dt, p, me.velocity, core, stage);
       } catch (err) {
@@ -412,7 +417,8 @@ export class Hail {
       // matrix: falling stones stretch along their fall (a streak), resting ones squat
       const sc = this.sz[i];
       const st2 = this.st[i];
-      const sy = st2 === 1 ? sc * 1.9 : st2 === 3 ? sc * Math.max(0.2, this.rest[i] * 0.4) : sc;
+      // falling: a motion streak ~ 1.4 frames of travel (reads as hail on a GPU at 60 fps, not as floating dots)
+      const sy = st2 === 1 ? Math.max(sc * 1.9, -this.vy[i] * 0.022) : st2 === 3 ? sc * Math.max(0.2, this.rest[i] * 0.4) : sc;
       const sxz = st2 === 3 ? sc * Math.max(0.2, this.rest[i] * 0.45) : sc;
       const o = n * 16;
       arr[o] = sxz; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
@@ -434,13 +440,22 @@ export class Hail {
   }
 
   private spawnStone(i: number, cam: THREE.Vector3, box: number, term: number, size: number, wx: number, wz: number): void {
-    const x = cam.x + rnd(-box, box), z = cam.z + rnd(-box, box);
+    // 55 % within ~35 m of the camera (that is the hail you see), the rest fill the box
+    let x: number, z: number;
+    if (Math.random() < 0.55) {
+      const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * Math.random() * 40;
+      x = cam.x + Math.sin(a) * r;
+      z = cam.z + Math.cos(a) * r;
+    } else {
+      x = cam.x + rnd(-box, box);
+      z = cam.z + rnd(-box, box);
+    }
     const g = groundAt(this.ctx, x, z);
     const wat = waterAt(this.ctx, x, z);
     this.gy[i] = wat !== null && wat > g ? wat : g;
     this.px[i] = x;
     this.pz[i] = z;
-    this.py[i] = Math.max(this.gy[i] + 4, cam.y + rnd(-20, 110));
+    this.py[i] = Math.max(this.gy[i] + 4, cam.y + rnd(-10, 70));
     this.vx[i] = wx + rnd(-1.5, 1.5);
     this.vz[i] = wz + rnd(-1.5, 1.5);
     this.vy[i] = -term * rnd(0.8, 1);
@@ -492,6 +507,7 @@ export class Hail {
       const kind = tag?.kind;
       if (kind === 'parkedCar') {
         if (si >= 1) ctx.damage?.apply({ position: _p, radius: 0.5, impulse: 2 + si * 3, kind: 'impact', damage: 4 + si * 6, push: false, source: 'supercell.hail' });
+        if (si >= 1 && kit && Math.random() < SC.headlightPop[si] * 0.25) this.lampPop(kit, _p, 0.5);
         if (si >= 1 && this.alarmT <= 0) {
           this.alarmT = 2.5;
           ctx.events.emit('shockwave.alarm', { position: _p });
@@ -503,6 +519,7 @@ export class Hail {
           this.glassT = 0.25;
           ctx.glass?.shatterAt(_p, 1.2 + si * 0.4);
         }
+        if (si >= 1 && kit) this.roofTiles(kit, x, y, z, si);
         this.sc.sound.hit(si, 0, _p);
       } else if (kind === 'npc') {
         if (si >= 2) ctx.damage?.apply({ position: _p, radius: 0.8, impulse: 4 + si * 2, kind: 'impact', damage: 6, source: 'supercell.hail' });
@@ -522,6 +539,101 @@ export class Hail {
       }
       if (kit) this.chips(kit, x, y, z, 0.95, 0.98, 1, 1 + si);
     }
+  }
+
+  /** Golf ball hail and up: people run for cover (C04 panic waves round you), traffic swerves and stops (baseball+). */
+  private panic(dt: number, p: THREE.Vector3, core: number, stage: number): void {
+    if (stage < 0.8) return;
+    const { ctx } = this;
+    this.panicT -= dt * core;
+    if (this.panicT <= 0) {
+      this.panicT = SC.panicEvery * rnd(0.7, 1.3);
+      const k = Math.min(1, stage / 3);
+      const r = SC.panicR[0] + (SC.panicR[1] - SC.panicR[0]) * k;
+      // from a random spot near you: they scatter every way, toward doorways and under awnings
+      const a = Math.random() * Math.PI * 2, d = rnd(0, 45);
+      _c.set(p.x + Math.sin(a) * d, p.y, p.z + Math.cos(a) * d);
+      try {
+        ctx.npcs.scare?.(_c, r);
+      } catch (err) {
+        reportError('[supercell] hail panic failed', err);
+      }
+    }
+    if (stage >= 1.8) {
+      this.trafficT -= dt * core;
+      if (this.trafficT <= 0) {
+        this.trafficT = rnd(4, 7);
+        try {
+          ctx.features.traffic?.panic(p, 70 + 30 * stage);
+        } catch (err) {
+          reportError('[supercell] hail traffic panic failed', err);
+        }
+      }
+    }
+  }
+
+  /** A stone on a roof: tile chips (terracotta / slate, by the house) skitter off and fall to the street. */
+  private roofTiles(kit: NonNullable<ReturnType<typeof fxKit>>, x: number, y: number, z: number, si: number): void {
+    const h = Math.abs(Math.sin(Math.floor(x / 12) * 12.9898 + Math.floor(z / 12) * 78.233)) % 1;
+    const slate = h < 0.35;
+    const r = slate ? 0.34 : 0.74, g = slate ? 0.36 : 0.36, b = slate ? 0.42 : 0.24;
+    const gy = groundAt(this.ctx, x, z);
+    const n = Math.round(SC.roofChips * (si + 1) * Math.min(1, kit.q + 0.3));
+    for (let k = 0; k < n; k++) {
+      const sp = kit.s.reset();
+      const a = Math.random() * Math.PI * 2, s0 = rnd(1.5, 3 + si * 1.5);
+      sp.x = x;
+      sp.y = y + 0.1;
+      sp.z = z;
+      sp.vx = Math.sin(a) * s0;
+      sp.vy = rnd(2.5, 4 + si * 1.5);
+      sp.vz = Math.cos(a) * s0;
+      sp.ay = -9.8;
+      sp.drag = 0.05;
+      sp.life = Math.min(4, 0.8 + Math.sqrt(Math.max(0, y - gy) / 4.9) * 0.9);
+      sp.size0 = rnd(0.14, 0.22) + si * 0.06;
+      sp.size1 = sp.size0 * 0.9;
+      sp.rot = Math.random() * 6.28;
+      sp.spin = rnd(-12, 12);
+      sp.cell = CELL.CHIP;
+      sp.ramp = RAMP.SOLID;
+      const v = rnd(0.8, 1.1);
+      sp.tint(r * v, g * v, b * v, 1);
+      sp.floor = gy;
+      kit.main.emit(sp, kit.time);
+    }
+  }
+
+  /** A lamp bursts: glass glitter, a spark and a pop (LOCAL point, size 0.5 parked … 1 your own). */
+  private lampPop(kit: NonNullable<ReturnType<typeof fxKit>>, p: THREE.Vector3, size: number): void {
+    const n = Math.round(10 * size * Math.min(1, kit.q + 0.3));
+    for (let k = 0; k < n; k++) {
+      const sp = kit.s.reset();
+      sp.x = p.x;
+      sp.y = p.y;
+      sp.z = p.z;
+      sp.vx = rnd(-3, 3);
+      sp.vy = rnd(1, 4);
+      sp.vz = rnd(-3, 3);
+      sp.ay = -9.8;
+      sp.life = rnd(0.4, 0.9);
+      sp.size0 = rnd(0.05, 0.1);
+      sp.size1 = 0.03;
+      sp.rot = Math.random() * 6.28;
+      sp.spin = rnd(-10, 10);
+      sp.cell = k < 3 ? CELL.SPARK : CELL.SHARD;
+      sp.ramp = k < 3 ? RAMP.SPARK : RAMP.GLASS;
+      sp.tint(1, 0.97, 0.88, 1);
+      sp.floor = p.y - 0.8;
+      kit.main.emit(sp, kit.time);
+    }
+    this.ctx.events.emit('lightning.sfx', { kind: 'zap', position: p, radius: 0.15 * size });
+  }
+
+  /** Your lamps after a reset / the ride's repair. */
+  fixLamps(): void {
+    const hl = (this.ctx.vehicle as unknown as { headlights?: { broken?: boolean[] } | null }).headlights;
+    if (hl?.broken) hl.broken[0] = hl.broken[1] = false;
   }
 
   /** Driving through the hail carpet: rooster tails of ice behind the car. */
@@ -599,11 +711,28 @@ export class Hail {
       v.dentBody?.(_lp, DOWN, lerpArr(SC.dent, stage) * rnd(0.6, 1.3));
       _c.copy(_lp).applyQuaternion(st.quaternion).add(st.position);
       this.sc.sound.hit(si, 1, _c);
+      // a stone on the nose: a headlight pops (that side goes dark until R / a repair)
+      if (_lp.z > co.z + he.z * 0.55 && Math.random() < SC.headlightPop[si]) this.popHeadlight(_lp.x > co.x ? 0 : 1, he, co, st);
       if (si >= 1 && Math.random() < SC.crackChance * si) {
         _d.set(co.x, co.y + he.y * 0.7, co.z + he.z * 0.45).applyQuaternion(st.quaternion).add(st.position);
         v.damage?.breakGlass?.(si >= 2 && Math.random() < SC.shatterChance * 6 ? 2 : 1, _d);
       }
       if (si >= 2) ctx.cameraRig.shake(0.04 * si, 0.12);
+    }
+  }
+
+  private popHeadlight(side: number, he: THREE.Vector3, co: THREE.Vector3, st: NonNullable<CarLike['state']>): void {
+    const { ctx } = this;
+    const hl = (ctx.vehicle as unknown as { headlights?: { broken?: boolean[] } | null }).headlights;
+    if (!hl?.broken || hl.broken[side]) return;
+    hl.broken[side] = true;
+    const H = CONFIG.vehicle.headlights;
+    _d.set((side === 0 ? 1 : -1) * H.spread, H.height, co.z + he.z - H.inset).applyQuaternion(st.quaternion).add(st.position);
+    const kit = fxKit(ctx);
+    if (kit) this.lampPop(kit, _d, 1);
+    if (!this.lampToast) {
+      this.lampToast = true;
+      ctx.events.emit('toast', { text: '💡 Pop! The hail smashed a headlight', ms: 1600 });
     }
   }
 

@@ -111,6 +111,9 @@ export const SC = defineFeatureConfig('supercell', {
   // ── tornado ──
   tornadoAfter: [60, 120] as [number, number],
   wallLowerS: 8,
+  /** Cyclic storms: the old wall cloud occludes over `occludeS`, the new one (next updraft point) builds over `reformS`. */
+  occludeS: 10,
+  reformS: 14,
   // ── hailstone ride ──
   /** On by default: driving into the inflow band starts the ride. */
   autoRide: true,
@@ -127,6 +130,23 @@ export const SC = defineFeatureConfig('supercell', {
   rideTop: 11000,
   ball: 9,
   crater: 12,
+  // ── polish (T4-N01-b) ──
+  /** People under golf+ hail run for cover: seconds between panic waves round you, wave radius (m) at pea / boulder. */
+  panicEvery: 1.4,
+  panicR: [25, 70] as [number, number],
+  /** Roof hits: tile chips per hit (× stage + 1). Headlight pop chance per front hit on your car (golf / baseball+). */
+  roofChips: 2,
+  headlightPop: [0, 0.18, 0.35, 0.6],
+  /** Downburst over a fire: fanned clusters spot new fires this far (m) ahead of the front, radius, max clusters / tick. */
+  fanReach: [25, 90] as [number, number],
+  fanRadius: 14,
+  fanClusters: 3,
+  /** The hailstone pops out of the anvil: hole radius (m) in the anvil and the F17 cloud layers, heal (s). */
+  popHole: 650,
+  popHeal: 75,
+  /** Plane ride: engines flame out in the ice; it lets go of a plane this high (m AGL) and they relight over `relightS`. */
+  planeDropAgl: 2200,
+  relightS: 3.5,
   /** Sound master volume (0 = off). */
   volume: 0.8,
   sound: true,

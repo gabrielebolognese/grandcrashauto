@@ -30,7 +30,7 @@ import './sky';
 declare module '../../core/events' {
   interface GameEvents {
     /** The supercell formed / matured / dropped a tornado / rained out. position LOCAL (REUSED). */
-    supercell: { state: 'form' | 'mature' | 'tornado' | 'downburst' | 'boulder' | 'ride' | 'end'; position: THREE.Vector3; intensity: Intensity };
+    supercell: { state: 'form' | 'mature' | 'tornado' | 'downburst' | 'boulder' | 'ride' | 'cycle' | 'end'; position: THREE.Vector3; intensity: Intensity };
   }
 }
 
@@ -69,6 +69,7 @@ export interface SupercellStatus {
   downbursts?: number;
   tornado?: number | null;
   tornadoes?: number;
+  cycle?: number;
   ride?: string;
   strikes?: number;
 }
@@ -93,9 +94,15 @@ const _rp = new THREE.Vector3();
 const _rd = new THREE.Vector3();
 const _hit = { graph: null, edge: null, seg: 0, t: 0, highway: false } as unknown as RoadHit;
 const _h: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: false };
+/** Updraft points per wall-cloud cycle: [right of the track, forward] × core radius. */
+const CYCLES: readonly (readonly [number, number])[] = [
+  [0.45, -0.2],
+  [0.6, 0.14],
+  [0.38, 0.4],
+];
 const CV: CloudView = {
   x: 0, y: 0, z: 0, R: 0, A: 0, base: 0, top: 0, hx: 0, hz: 1, ax: 0, az: 1, k: 0, fade: 1, green: 0, dark: 0,
-  wx: 0, wz: 0, wy: 0, wr: 0, wBottom: 300, funnel: 0, spin: 0.05,
+  wx: 0, wz: 0, wy: 0, wr: 0, wBottom: 300, funnel: 0, spin: 0.05, wallK: 1,
 };
 
 export class Supercell implements FeatureSystem {
@@ -145,6 +152,15 @@ export class Supercell implements FeatureSystem {
   private tornadoId = -1;
   tornadoes = 0;
   private steerT = 0;
+  // ── cyclic wall clouds (T4-N01-b): the old one occludes, a new updraft forms further along the flank ──
+  /** Wall-cloud cycle (0 = the first updraft point, CYCLES[cycle % n] = its offset). */
+  cycle = 0;
+  /** Occlusion timer (s, −1 = none) and the wall cloud's visible weight 0..1. */
+  private occT = -1;
+  private wallK = 1;
+  /** ABSOLUTE point of the occluding (old) wall cloud: the rain wraps round it while it dies. */
+  private occAx = 0;
+  private occAz = 0;
   // ── ride trigger ──
   private buffetT = 0;
   private rideCool = 0;
@@ -182,6 +198,7 @@ export class Supercell implements FeatureSystem {
       // R / teleports during the ride: let go at once (the reset places the car)
       ctx.events.on('carReset', () => {
         if (this.ride.busy && this.ride.phase !== 'impact') this.ride.abort();
+        this.hail.fixLamps();
       }),
     );
   }
@@ -246,6 +263,9 @@ export class Supercell implements FeatureSystem {
     if (this.tornadoId >= 0) ctx.features.tornado?.end(this.tornadoId);
     this.tornadoId = -1;
     this.tornadoes = 0;
+    this.cycle = 0;
+    this.occT = -1;
+    this.wallK = 1;
     this.active = true;
     this.lastSpawn = { intensity, mode: this.mode };
     this.bursts.restart();
@@ -296,6 +316,7 @@ export class Supercell implements FeatureSystem {
     if (!this.ctx.features.tornado) return 'error: tornadoes are off (?no=tornado)';
     if (this.tornadoId >= 0 && this.ctx.features.tornado.positionOf(this.tornadoId, _p)) return 'a tornado is already on the ground under the wall cloud';
     this.k = Math.max(this.k, 0.7);
+    this.occT = -1;
     if (instant) this.dropTornado();
     else this.lowerK = Math.max(0, this.lowerK);
     return instant ? 'a tornado drops out of the wall cloud' : `the wall cloud lowers and spins up: tornado in ${SC.wallLowerS} s`;
@@ -328,8 +349,10 @@ export class Supercell implements FeatureSystem {
   updraft(out: THREE.Vector3): THREE.Vector3 {
     const off = this.ctx.origin.offset;
     const R = this.R;
-    // right flank, slightly to the rear (right = (−hz, hx))
-    return out.set(this.ax - off.x - this.hz * 0.45 * R - this.hx * 0.2 * R, this.wallGround, this.az - off.z + this.hx * 0.45 * R - this.hz * 0.2 * R);
+    // right flank, slightly to the rear (right = (−hz, hx)); every cycle a new updraft further along the gust front
+    const c = CYCLES[this.cycle % CYCLES.length];
+    const rt = c[0] * R, fw = c[1] * R;
+    return out.set(this.ax - off.x - this.hz * rt + this.hx * fw, this.wallGround, this.az - off.z + this.hx * rt + this.hz * fw);
   }
 
   /** LOCAL x/z inside the inflow band (a 1 km arc ahead of the core). */
@@ -352,7 +375,7 @@ export class Supercell implements FeatureSystem {
     return {
       active: true,
       intensity: this.intensity,
-      phase: this.lowerK >= 0 ? 'tornadic (wall cloud lowering)' : tp !== null ? 'tornadic' : this.phase,
+      phase: this.lowerK >= 0 ? 'tornadic (wall cloud lowering)' : tp !== null ? 'tornadic' : this.occT >= 0 ? 'cycling (wall cloud occluding)' : this.phase,
       x: Math.round(this.ax),
       z: Math.round(this.az),
       heading: Math.round(((Math.atan2(this.hx, -this.hz) * 180) / Math.PI + 360) % 360),
@@ -370,6 +393,7 @@ export class Supercell implements FeatureSystem {
       downbursts: this.bursts.count,
       tornado: tp,
       tornadoes: this.tornadoes,
+      cycle: this.cycle,
       ride: this.ride.phase,
       strikes: this.strikes,
     };
@@ -550,10 +574,12 @@ export class Supercell implements FeatureSystem {
     v.wx = _q.x;
     v.wz = _q.z;
     v.wy = this.wallGround;
-    v.wr = clamp(0.22 * this.R, 350, 800);
+    v.wr = clamp(0.22 * this.R, 350, 800) * (0.55 + 0.45 * this.wallK);
+    v.wallK = this.wallK;
     const lower = this.lowerK >= 0 ? smooth(0, 1, this.lowerK) : 0;
     const hasTw = this.tornadoId >= 0;
-    v.wBottom = hasTw ? 380 : 300 - 140 * lower;
+    const bottom = hasTw ? 380 : 300 - 140 * lower;
+    v.wBottom = SC.base - (SC.base - bottom) * (0.2 + 0.8 * this.wallK);
     v.funnel = hasTw ? 0 : 0.75 * lower;
     v.spin = 0.04 + 0.25 * lower + (hasTw ? 0.15 : 0);
     this.cloud.draw(v, this.clock, dt);
@@ -565,6 +591,14 @@ export class Supercell implements FeatureSystem {
       const r = i === 0 ? 0.1 * R : 0.42 * R;
       A.set(lx + Math.sin(a) * r, lz + Math.cos(a) * r, (i === 0 ? 0.55 : 0.4) * R, 0.62 * this.k * this.fade);
       B.set(this.groundY + SC.base, this.groundY - 5, i === 0 ? 1 : 0.35, 0.35);
+    }
+    // occlusion: the rear-flank rain wraps round the dying wall cloud (shaft 2 moves onto it)
+    if (this.occT >= 0) {
+      const off = this.ctx.origin.offset;
+      const w = Math.sin(Math.min(1, this.occT / (SC.occludeS + SC.reformS)) * Math.PI);
+      const A = this.cloud.shaftA[2], B = this.cloud.shaftB[2];
+      A.set(this.occAx - off.x, this.occAz - off.z, 0.18 * R + 300, Math.max(A.w, 0.85 * w * this.fade));
+      B.set(this.groundY + SC.base * 0.8, this.groundY - 5, 0.5, 0.75);
     }
   }
 
@@ -652,13 +686,15 @@ export class Supercell implements FeatureSystem {
   private tornadoTick(dt: number): void {
     const tw = this.ctx.features.tornado;
     const c = this.cfg();
+    this.cycleTick(dt);
     if (!tw) return;
     if (this.tornadoId >= 0) {
       if (!tw.positionOf(this.tornadoId, _p)) {
-        // roped out: a cyclic storm may form another wall cloud
+        // roped out: a cyclic storm occludes the old wall cloud and builds another at a new updraft point
         this.tornadoId = -1;
         this.tornadoT = this.tornadoes < c.tornadoes && this.phase === 'mature' ? rnd(35, 60) : Infinity;
         this.lowerK = -1;
+        if (this.phase === 'mature') this.occlude();
         return;
       }
       this.steerT -= dt;
@@ -675,9 +711,54 @@ export class Supercell implements FeatureSystem {
       if (this.lowerK >= 1) this.dropTornado();
       return;
     }
-    if (this.phase !== 'mature' || !c.tornado) return;
+    if (this.phase !== 'mature' || !c.tornado || this.occT >= 0) return;
     this.tornadoT -= dt;
     if (this.tornadoT <= 0) this.lowerK = 0;
+  }
+
+  /** Start a wall-cloud cycle: the old one wraps up in rain and dies, a new one grows at the next updraft point. */
+  occlude(): string {
+    if (!this.active) return 'error: no supercell';
+    if (this.occT >= 0) return 'the wall cloud is already cycling';
+    if (this.tornadoId >= 0) this.ctx.features.tornado?.end(this.tornadoId);
+    this.tornadoId = -1;
+    this.lowerK = -1;
+    const off = this.ctx.origin.offset;
+    this.updraft(_q);
+    this.occAx = _q.x + off.x;
+    this.occAz = _q.z + off.z;
+    this.occT = 0;
+    const c0 = CYCLES[this.cycle % CYCLES.length], c1 = CYCLES[(this.cycle + 1) % CYCLES.length];
+    const km = (Math.sqrt((c1[0] - c0[0]) ** 2 + (c1[1] - c0[1]) ** 2) * this.R) / 1000;
+    return `the wall cloud occludes (rain wraps round it): a new one builds ${km.toFixed(1)} km away along the flank in ${SC.occludeS + SC.reformS} s`;
+  }
+
+  private cycleTick(dt: number): void {
+    if (this.occT < 0) {
+      this.wallK = Math.min(1, this.wallK + dt / 4);
+      return;
+    }
+    const t0 = this.occT;
+    this.occT += dt;
+    if (this.occT < SC.occludeS) {
+      this.wallK = 1 - smooth(0, SC.occludeS, this.occT);
+      return;
+    }
+    if (t0 < SC.occludeS) {
+      // the jump: the next updraft point (the old cloud is gone, nothing pops)
+      this.cycle++;
+      this.refreshGround();
+      const me = playerPose(this.ctx);
+      this.updraft(_q);
+      const d = Math.sqrt((me.position.x - _q.x) ** 2 + (me.position.z - _q.z) ** 2);
+      if (d < 12000) this.ctx.events.emit('toast', { text: `🌀 A new wall cloud is forming ${(d / 1000).toFixed(1)} km away: the storm is cycling`, ms: 2400 });
+      this.emit('cycle', _q);
+    }
+    this.wallK = smooth(SC.occludeS, SC.occludeS + SC.reformS, this.occT);
+    if (this.occT >= SC.occludeS + SC.reformS) {
+      this.occT = -1;
+      this.wallK = 1;
+    }
   }
 
   private dropTornado(): void {
@@ -756,7 +837,7 @@ export class Supercell implements FeatureSystem {
     }
   }
 
-  emit(state: 'form' | 'mature' | 'tornado' | 'downburst' | 'boulder' | 'ride' | 'end', at?: THREE.Vector3): void {
+  emit(state: 'form' | 'mature' | 'tornado' | 'downburst' | 'boulder' | 'ride' | 'cycle' | 'end', at?: THREE.Vector3): void {
     const off = this.ctx.origin.offset;
     if (at) _ev.copy(at);
     else _ev.set(this.ax - off.x, this.groundY, this.az - off.z);
@@ -772,6 +853,7 @@ export class Supercell implements FeatureSystem {
     if (this.tornadoId >= 0) this.ctx.features.tornado?.end(this.tornadoId);
     this.tornadoId = -1;
     this.lowerK = -1;
+    this.occT = -1;
     this.cloud.hide();
     this.bursts.clear();
     this.hail.stopFalling();

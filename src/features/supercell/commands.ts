@@ -8,7 +8,7 @@ import type { Supercell } from './Storm';
 /** T4-N01 · the `supercell` video-maker command (words arrive lowercased). */
 
 export const SUPERCELL_DOC =
-  'supercell [strong|severe|monster] [here | at <place> | X Z | crosshair | over] [hunt|wander|road] — a city-sized thunderstorm forms 3 km upwind of the point (over = right on top) and drifts toward it (12 / 18 / 25 m/s, core 1.2 / 2 / 3 km, anvil 6 / 10 / 15 km); hunt = it chases you (forever), wander = random drift, road = follows the roads. · supercell hail pea|golf|baseball|boulder|auto (force the hail size) · supercell boulder (one ice boulder 40 m ahead) · supercell downburst [here | at <place> | X Z] · supercell tornado [now] (the wall cloud lowers 8 s, then a tornado drops and follows it) · supercell ride (the hailstone ride starts for whatever you control) · supercell skip (drop the hailstone now) · supercell end [now] (rains out in 20 s) · supercell status';
+  'supercell [strong|severe|monster] [here | at <place> | X Z | crosshair | over] [hunt|wander|road] — a city-sized thunderstorm forms 3 km upwind of the point (over = right on top) and drifts toward it (12 / 18 / 25 m/s, core 1.2 / 2 / 3 km, anvil 6 / 10 / 15 km); hunt = it chases you (forever), wander = random drift, road = follows the roads. · supercell hail pea|golf|baseball|boulder|auto (force the hail size) · supercell boulder (one ice boulder 40 m ahead) · supercell downburst [here | at <place> | X Z] · supercell tornado [now] (the wall cloud lowers 8 s, then a tornado drops and follows it) · supercell cycle (the wall cloud occludes, rain wraps round it, a new one builds at the next updraft point along the flank) · supercell ride (the hailstone ride: a plane flames out, is let go 2 km up and relights starts for whatever you control) · supercell skip (drop the hailstone now) · supercell end [now] (rains out in 20 s) · supercell status';
 
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -97,6 +97,7 @@ export function supercellCommand(S: Supercell | null, w: string[], ctx: GameCont
     return `a downburst is falling ${label ? (label === 'here' ? 'on you' : `at ${label}`) : 'out of the rain shaft'}: the outflow rolls out to 2 km`;
   }
   if (sub === 'tornado') return S.tornado(w[1] === 'now');
+  if (sub === 'cycle' || sub === 'occlude') return S.occlude();
   if (sub === 'ride') return S.startRide();
   if (sub === 'skip') {
     S.ride.skip();

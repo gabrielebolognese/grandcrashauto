@@ -32,11 +32,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Registered: command `supercell` (alias stormcell), spawnables `supercell.strong|severe|monster` (group Storms), god
     items (Chaos → Supercell), chaos `supercell` (Mayhem+, 4–8 km, hunts at Apocalypse when near), Codex T4-N01,
     action `supercell.skip` (pad INTERACT, gated) + context button SKIP (touch).
-  - Follow-ups (unverified in a browser, user rule): every shader's look (tower profile proportions, shelf wedge),
-    hail density / dent strength, boulder impact detection thresholds, ride camera framing, carpet z-fighting. Not
-    built: crowds C04 panic, roof-tile chips, headlight pops, fire fanning in the outflow, F11 cineGround crunch,
-    F17 cloud-deck hole on the pop, plane engine flame-out (toast only), E08 / B25 hooks (`ctx.features.supercell`
-    is there for them), cyclic second wall cloud moves nowhere (same updraft point).
+  - N01-b polish: hail stones spawn 55 % within 35 m of the camera + speed streaks; `Hail.panic` (npcs.scare waves
+    golf+, traffic.panic baseball+), `roofTiles` (CHIP/SOLID terracotta|slate by 12 m cell hash), headlight pops via a
+    T6 hook `Headlights.broken[2]` (src/vehicle/Headlights.ts, marked; cleared on carReset + ride fix via `fixLamps`).
+    Downburst `fan()` reads D05 `ctx.fire.grid` clusters (duck-typed, ABSOLUTE) → spot fires ahead + embers. Cyclic
+    wall cloud: `Storm.cycle / occlude()` (rope-out → 10 s occlusion with shaft 2 wrapped round the old point → next
+    CYCLES offset, 14 s reform; `supercell cycle`, god item). Ride: `Cloud.hole()` (uHole: discard on anvil kinds 2–3,
+    sunlit rim) + `env.cloudHole` at the pop, F17 deck hole on the way down; planes: own `PlaneFailures` (thrust 0)
+    + compressor-stall bangs, released 2.2 km AGL nose-down at 1.45 × stall (relVel/relYaw via rideFrom's false
+    return), staggered relight over 3.5 s, then failures cleared if still ours. Shelf noise seam fixed.
+  - Follow-ups (unverified in a browser, user rule): every shader's look, hail density on a real GPU, ride camera
+    framing, carpet z-fighting, the lens emissive stays lit on a popped headlight (only the spot dies), no F11
+    cineGround crunch, a released plane's recoverability (jumbo at 2.2 km nose-down).
 
 - **T4-N02 The Maw** — `src/features/maw/` (feature `maw`, preVehicle, ids ['T4-N02']; API `ctx.features.maw` = MawSystem:
   `open(localX, localZ, size) / close(s) / endNow / startDrain / spout / feed(n) / escape / setBlowhole / status`).

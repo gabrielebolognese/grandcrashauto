@@ -35,7 +35,12 @@ interface Burst {
   shoved: boolean;
   warned: boolean;
   traffic: boolean;
+  fanT: number;
+  fanned: boolean;
 }
+
+/** D05's fire clusters (WildfireSystem.grid, duck-typed: ABSOLUTE centres, refreshed 2 Hz by the fire itself). */
+type FireClusters = { nClu: number; cluAx: Float64Array; cluAz: Float64Array; cluY: Float32Array; cluR: Float32Array; cluN: Int32Array };
 
 const RING_VS = /* glsl */ `
 attribute vec4 iA;   // LOCAL centre x, ground y, z, radius
@@ -196,7 +201,7 @@ export class Downbursts {
     if (this.list.length >= MAX) this.list.shift();
     this.list.push({
       ax: x + off.x, az: z + off.z, gy: groundAt(ctx, x, z), t: 0, hit: false, r: 0, seed: Math.random() * 10,
-      line: new Float32Array(LINES), rr: 0, pushT: 0, shoved: false, warned: false, traffic: false,
+      line: new Float32Array(LINES), rr: 0, pushT: 0, shoved: false, warned: false, traffic: false, fanT: 0, fanned: false,
     });
     return true;
   }
@@ -337,6 +342,16 @@ export class Downbursts {
       }
       b.rr = (b.rr + 1) % lines;
     }
+    // ── fires in its path: the front fans them (flare-up, embers flung ahead, spot fires downwind of the burst) ──
+    b.fanT -= dt;
+    if (b.fanT <= 0) {
+      b.fanT = 0.5;
+      try {
+        this.fan(b, lx, lz, me);
+      } catch (err) {
+        reportError('[supercell] downburst fire fanning failed', err);
+      }
+    }
     // ── outward push on everything near the front (D01 annulus) ──
     b.pushT -= dt;
     if (b.pushT <= 0 && Math.abs(dP - r) < 1200) {
@@ -394,6 +409,88 @@ export class Downbursts {
           sp.tint(0.52, 0.48, 0.42, 0.7);
         }
         kit.main.emit(sp, kit.time);
+      }
+    }
+  }
+
+  /** The outflow front over D05 fire clusters near you: flare-up + embers + new fires ahead of the front. */
+  private fan(b: Burst, lx: number, lz: number, me: THREE.Vector3): void {
+    const { ctx } = this;
+    const fire = ctx.fire;
+    if (!fire || fire.stats.burning <= 0) return;
+    const g = (fire as unknown as { grid?: FireClusters }).grid;
+    if (!g || !(g.nClu > 0)) return;
+    const off = ctx.origin.offset;
+    const r = b.r;
+    const kit = fxKit(ctx);
+    let done = 0;
+    for (let c = 0; c < g.nClu && done < SC.fanClusters; c++) {
+      const cx = g.cluAx[c] - off.x, cz = g.cluAz[c] - off.z;
+      const dx = cx - lx, dz = cz - lz;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      // the front is on it now (it reaches through the cluster's extent)
+      if (d < 1 || Math.abs(d - r) > g.cluR[c] + 40) continue;
+      if ((cx - me.x) ** 2 + (cz - me.z) ** 2 > SC.downburstNear * SC.downburstNear) continue;
+      done++;
+      const ux = dx / d, uz = dz / d;
+      const decay = 1 - r / SC.outflowMax;
+      // spot fires ahead of the front, out of the cluster's far edge
+      const n = 1 + Math.round(decay * 2);
+      for (let k = 0; k < n; k++) {
+        const reach = g.cluR[c] + SC.fanReach[0] + Math.random() * (SC.fanReach[1] - SC.fanReach[0]);
+        const sd = rnd(-0.35, 0.35);
+        _p.set(cx + (ux - uz * sd) * reach, 0, cz + (uz + ux * sd) * reach);
+        _p.y = groundAt(ctx, _p.x, _p.z);
+        fire.ignite(_p, SC.fanRadius * (0.7 + 0.6 * decay), 1);
+      }
+      if (!kit) continue;
+      // the flare-up: flames laid over and a storm of embers streaming out with the wind
+      const y = g.cluY[c];
+      const ne = Math.round(40 * kit.q);
+      for (let k = 0; k < ne; k++) {
+        const sp = kit.s.reset();
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * g.cluR[c];
+        sp.x = cx + Math.sin(a) * rr;
+        sp.y = y + rnd(1, 6);
+        sp.z = cz + Math.cos(a) * rr;
+        const s0 = SC.outflowSpeed * rnd(0.7, 1.4);
+        sp.vx = ux * s0 + rnd(-3, 3);
+        sp.vy = rnd(2, 10);
+        sp.vz = uz * s0 + rnd(-3, 3);
+        sp.drag = 0.2;
+        sp.turb = 0.8;
+        sp.life = rnd(1.5, 3.5);
+        sp.size0 = rnd(0.15, 0.35);
+        sp.size1 = 0.08;
+        sp.cell = CELL.SPARK;
+        sp.ramp = RAMP.EMBER;
+        sp.tint(1, 0.75, 0.4, 1);
+        kit.main.emit(sp, kit.time);
+      }
+      const nf = Math.round(14 * kit.q);
+      for (let k = 0; k < nf; k++) {
+        const sp = kit.s.reset();
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * g.cluR[c];
+        sp.x = cx + Math.sin(a) * rr;
+        sp.y = y + rnd(0.5, 3);
+        sp.z = cz + Math.cos(a) * rr;
+        sp.vx = ux * rnd(8, 16);
+        sp.vy = rnd(3, 7);
+        sp.vz = uz * rnd(8, 16);
+        sp.drag = 0.5;
+        sp.life = rnd(0.6, 1.2);
+        sp.size0 = rnd(3, 6);
+        sp.size1 = rnd(8, 14);
+        sp.rot = Math.random() * 6.28;
+        sp.cell = Math.random() < 0.5 ? CELL.FLAME_A : CELL.FLAME_B;
+        sp.ramp = RAMP.FLAME;
+        sp.tint(1, 0.9, 0.7, 1);
+        kit.main.emit(sp, kit.time);
+      }
+      if (!b.fanned) {
+        b.fanned = true;
+        const dm = Math.sqrt((cx - me.x) ** 2 + (cz - me.z) ** 2);
+        if (dm < 2500) ctx.events.emit('toast', { text: '🔥 The downburst fans the fire: embers flung ahead of the gust front', ms: 2000 });
       }
     }
   }

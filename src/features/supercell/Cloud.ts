@@ -114,6 +114,7 @@ const TOWER_FS = /* glsl */ `
 uniform vec4 uC;
 uniform vec4 uLook;     // inner flash, darkness, green, fade 0..1
 uniform vec4 uFlash;    // flash centre: angle fraction, height fraction, size, 0
+uniform vec4 uHole;     // punched hole in the anvil top: LOCAL x, z, radius, open 0..1
 varying vec3 vN;
 varying vec3 vW;
 varying float vY;
@@ -125,6 +126,16 @@ ${LOOK}
 ${DITHER}
 void main() {
   if (uLook.w < 0.999 && sc_dither(gl_FragCoord.xy) > uLook.w) discard;
+  // the hailstone punched out through the anvil top: a ragged hole that heals from its rim
+  float rim = 0.0;
+  if (uHole.w > 0.001 && vKind > 1.5 && vKind < 3.5) {
+    vec2 hv = vW.xz - uHole.xy;
+    float hd = length(hv);
+    vec2 hu = hv / max(hd, 1.0);
+    float edge = uHole.z * uHole.w * (0.7 + 0.55 * sc_n(hu * 3.0 + 11.0 + uC.w * 0.004, 999.0));
+    if (hd < edge) discard;
+    rim = 1.0 - smoothstep(edge, edge * 1.35 + 30.0, hd);
+  }
   vec3 N = gl_FrontFacing ? vN : -vN;
   float n = sc_f(vec2(vUv.x * 40.0, vY * 30.0 - uC.w * 0.01), 40.0);
   // self-shadow: the lower column is in its own shade, the anvil top is bright, the underside dark
@@ -140,6 +151,7 @@ void main() {
   float dy = (vY - uFlash.y) * 3.0;
   float patchK = exp(-(da * da + dy * dy) / max(uFlash.z, 0.01));
   col += vec3(0.75, 0.8, 1.0) * (uLook.x * patchK * 1.8 + uLightning * 0.25);
+  col += vec3(1.0, 0.96, 0.88) * rim * 0.35 * uHole.w * (1.0 - 0.86 * uNight); // the torn rim catches the sun
   col = sc_haze(col, vDist, 45000.0);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -165,7 +177,7 @@ void main() {
   float a = head + s * uSz.z;
   vec3 od = vec3(sin(a), 0.0, cos(a));
   float taper = sqrt(max(0.0, 1.0 - s * s)) * uSz.w;
-  float n = sc_f(vec2(s * 18.0 + uC.w * 0.02, phi * 1.2), 999.0);
+  float n = sc_f(vec2(s * 18.0 + uC.w * 0.02 + sin(phi) * 1.2, cos(phi) * 1.2), 999.0); // continuous round the tube (no seam)
   float w = uSz.x * taper * (0.75 + 0.5 * n);
   float h = uSz.y * taper * (0.8 + 0.4 * n);
   // a wedge: flat underside, the leading edge tucked down, billowing on top
@@ -358,6 +370,8 @@ export interface CloudView {
   wBottom: number;
   funnel: number;
   spin: number;
+  /** Wall-cloud weight 0..1 (a cyclic storm occludes the old one and builds the next). */
+  wallK: number;
 }
 
 /** Tower profile rings: [core weight, anvil weight, height fraction, kind, normal radial, normal up]. */
@@ -512,6 +526,12 @@ export class CloudRenderer {
   private wallMat: THREE.ShaderMaterial;
   private shaftMat: THREE.ShaderMaterial;
   private seg = 0;
+  /** The anvil hole (ABSOLUTE centre), radius, age (s, −1 = none), heal time. */
+  private holeAx = 0;
+  private holeAz = 0;
+  private holeR = 0;
+  private holeT = -1;
+  private holeS = 60;
   /** Shaft slots (written by the storm): LOCAL x, z, half width, alpha / top y, bottom y, green, dark. */
   readonly shaftA: THREE.Vector4[] = [];
   readonly shaftB: THREE.Vector4[] = [];
@@ -537,6 +557,7 @@ export class CloudRenderer {
         uShift: { value: new THREE.Vector4(0, 1, 0, 0) },
         uLook: { value: new THREE.Vector4(0, 0, 0, 1) },
         uFlash: { value: new THREE.Vector4(0, 0.4, 0.1, 0) },
+        uHole: { value: new THREE.Vector4(0, 0, 0, 0) },
       },
       side: THREE.DoubleSide,
     });
@@ -620,8 +641,27 @@ export class CloudRenderer {
     l.x = Math.max(l.x, k);
   }
 
+  /** Punch a hole (ABSOLUTE centre, radius m) through the anvil top: tears open in ~1 s, heals over `seconds`. */
+  hole(ax: number, az: number, r: number, seconds: number): void {
+    this.holeAx = ax;
+    this.holeAz = az;
+    this.holeR = r;
+    this.holeT = 0;
+    this.holeS = Math.max(5, seconds);
+  }
+
   draw(v: CloudView, clock: number, dt: number): void {
     const u = this.towerMat.uniforms;
+    const hv = u.uHole.value as THREE.Vector4;
+    if (this.holeT >= 0) {
+      this.holeT += dt;
+      const t = this.holeT;
+      const open = Math.min(1, t / 1.1);
+      const heal = 1 - Math.min(1, Math.max(0, t - 3) / this.holeS);
+      const off = this.ctx.origin.offset;
+      hv.set(this.holeAx - off.x, this.holeAz - off.z, this.holeR * (0.55 + 0.45 * Math.sqrt(open)), open * heal * heal);
+      if (heal <= 0) this.holeT = -1;
+    } else hv.w = 0;
     (u.uC.value as THREE.Vector4).set(v.x, v.y, v.z, clock);
     (u.uS.value as THREE.Vector4).set(v.R, v.A, v.base, v.top);
     (u.uShift.value as THREE.Vector4).set(v.ax, v.az, v.A * 0.42, v.k);
@@ -636,7 +676,7 @@ export class CloudRenderer {
     const w = this.wallMat.uniforms;
     (w.uW.value as THREE.Vector4).set(v.wx, v.wy, v.wz, v.wr);
     (w.uW2.value as THREE.Vector4).set(v.base, v.wBottom, v.funnel, clock);
-    (w.uW3.value as THREE.Vector4).set(v.spin, Math.min(1, v.k * 1.2) * v.fade, 0, 0);
+    (w.uW3.value as THREE.Vector4).set(v.spin, Math.min(1, v.k * 1.2) * v.fade * v.wallK, 0, 0);
     this.shaftMat.uniforms.uTime.value = clock % 600;
     this.tower.visible = this.shelf.visible = this.wall.visible = this.shafts.visible = true;
   }

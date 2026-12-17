@@ -189,6 +189,20 @@ registerGodItem({
   command: 'supercell tornado',
 });
 registerGodItem({
+  id: 'supercell.cycle',
+  tab: 'chaos',
+  section: SECTION,
+  label: 'Cycle the wall cloud',
+  icon: '🌀',
+  feature: 'supercell',
+  kind: 'button',
+  onPress: () => {
+    const S = sys;
+    if (S) say(S.ctx, S.occlude());
+  },
+  command: 'supercell cycle',
+});
+registerGodItem({
   id: 'supercell.downburst',
   tab: 'chaos',
   section: SECTION,
@@ -259,7 +273,7 @@ registerCodex({
   feature: 'supercell',
   actions: ['supercell.skip'],
   controls: {
-    pc: `Tab → Chaos → Supercell → pick the intensity (Strong / Severe / MONSTER) → "Form it at the crosshair": it forms 3 km upwind and moves toward it. Same page: Behaviour (Hunt me / Wander / Follow the road), hail size (${HAIL_NAMES.join(' → ')}), Drop a tornado now, Downburst at the crosshair, Ride the updraft, End. Tab → Spawn → Storms → Supercell at the crosshair (U repeats). No new keys: drive into the dust band ahead of the core and the updraft lifts you; Enter drops the hailstone.`,
+    pc: `Tab → Chaos → Supercell → pick the intensity (Strong / Severe / MONSTER) → "Form it at the crosshair": it forms 3 km upwind and moves toward it. Same page: Behaviour (Hunt me / Wander / Follow the road), hail size (${HAIL_NAMES.join(' → ')}), Drop a tornado now, Cycle the wall cloud, Downburst at the crosshair, Ride the updraft, End. Tab → Spawn → Storms → Supercell at the crosshair (U repeats). No new keys: drive into the dust band ahead of the core and the updraft lifts you; Enter drops the hailstone.`,
     pad: 'GOD → Chaos → Supercell (same options); GOD → Spawn → Storms, FIRE places it at the crosshair. Riding: INTERACT drops the hailstone at once.',
     phone: '☰ GOD → Chaos → Supercell, or ☰ → Spawn → Storms and tap the screen. Riding: the SKIP button drops the hailstone. No HUD button otherwise.',
   },

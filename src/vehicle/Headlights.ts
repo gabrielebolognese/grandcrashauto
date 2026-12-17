@@ -13,6 +13,8 @@ export class Headlights {
   /** Player override cycled with the 'lights' trigger: null = automatic. */
   override: BeamMode | null = null;
   mode: BeamMode = 'off';
+  // T4 hook (T4-N01-b): lamps smashed by hail (0 = +X side, 1 = −X) stay dark until a reset / repair clears them.
+  readonly broken = [false, false];
   private color = new THREE.Color('#fff6e0');
   private v = new THREE.Vector3();
 
@@ -50,7 +52,7 @@ export class Headlights {
     const high = mode === 'high';
     for (let i = 0; i < 2; i++) {
       const l = this.lights[i];
-      if (mode === 'off' || !root) {
+      if (mode === 'off' || !root || this.broken[i]) {
         l.intensity = 0;
         continue;
       }

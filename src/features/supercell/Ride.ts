@@ -3,6 +3,7 @@ import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { reportError } from '../../core/debugOverlay';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
 import type { Handoff } from '../../game/registry';
+import type { PlaneFailures } from '../../plane/types';
 import { CELL, RAMP } from '../../fx/textures';
 import { fxKit, groundAt } from '../meteors/util';
 import { SC } from './config';
@@ -52,7 +53,10 @@ type LockCar = {
   wreckCommand?(sub: string, rest: string[]): string | null;
   state?: { position: THREE.Vector3; quaternion: THREE.Quaternion };
 };
-type PlaneRide = { rideFrom?(f: (dt: number, out: { pos: THREE.Vector3; yaw: number; pitch: number; vel: THREE.Vector3 }) => boolean): boolean };
+type PlaneRide = {
+  rideFrom?(f: (dt: number, out: { pos: THREE.Vector3; yaw: number; pitch: number; vel: THREE.Vector3 }) => boolean): boolean;
+  failures?: PlaneFailures | null;
+};
 
 export class Ride {
   phase: RidePhase = 'idle';
@@ -79,6 +83,21 @@ export class Ride {
   private lock = { p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(), cycle: 0 };
   private planeRiding = false;
   private planeOut = false;
+  /** Plane release pose (LOCAL velocity, yaw, pitch) once the shell lets go of it in the air. */
+  private relVel = new THREE.Vector3();
+  private relYaw = 0;
+  private relPitch = 0;
+  /** Engine flame-out: the failures object WE installed (null = none / Mayday's own), relight clock (s, −1 = off). */
+  private flameOut: PlaneFailures | null = null;
+  private relightT = -1;
+  private stallBangs = 0;
+  private stallT = 0;
+  /** The pop punched its hole (anvil + F17 clouds); the fall punched the F17 deck. */
+  private holed = false;
+  private deckHoled = false;
+  /** Engine fx running (bangs / relight), engines relit so far. */
+  private engOn = false;
+  private relit = 0;
   private grow = 0;
   // visuals
   private ball: THREE.Mesh;
@@ -202,6 +221,8 @@ export class Ride {
   start(): string {
     const { ctx } = this;
     if (this.busy) return 'error: already riding the updraft';
+    this.relVel.set(0, 0, 0);
+    this.relPitch = 0;
     if (ctx.game.state !== 'driving') return 'error: start driving first';
     const off = ctx.origin.offset;
     const h = ctx.control.handoff(_h);
@@ -218,6 +239,8 @@ export class Ride {
     this.grow = 0;
     this.skipQ = false;
     this.planeOut = false;
+    this.holed = false;
+    this.deckHoled = false;
     this.phase = 'climb';
     if (this.who === 'car') {
       const v = ctx.vehicle as unknown as LockCar;
@@ -230,6 +253,7 @@ export class Ride {
       const P = ctx.planes as unknown as PlaneRide;
       this.planeRiding = !!P.rideFrom?.((dt, out) => this.planeFollow(dt, out));
       if (!this.planeRiding) this.who = 'other';
+      else this.flameOutStart(P);
       ctx.events.emit('toast', { text: '✈️ Engines flame out in the ice: you are a hailstone now', ms: 2400 });
     }
     ctx.cameraRig.setOverride?.(this.override);
@@ -256,11 +280,16 @@ export class Ride {
       }
       try {
         v.wreckCommand?.('fix', []);
+        this.sc.hail.fixLamps();
       } catch (err) {
         reportError('[supercell] repair after the ride failed', err);
       }
     } else if (this.who === 'plane') {
+      this.relVel.set(0, 0, 0);
+      this.relYaw = this.carUpright() && Number.isFinite(_v.x) ? Math.atan2(_v.x, _v.z) : 0;
+      this.relPitch = 0;
       this.planeOut = true;
+      this.relightStart();
     } else {
       this.place(0);
     }
@@ -297,7 +326,12 @@ export class Ride {
   /** Let go now (reset / teleport / error): no impact. */
   abort(): void {
     if (this.who === 'car') (this.ctx.vehicle as unknown as LockCar).lockTo?.(null);
+    this.relVel.copy(this.vel).clampLength(0, 120);
+    _v.set(0, 0, 1).applyQuaternion(this.quat);
+    this.relYaw = Number.isFinite(_v.x) ? Math.atan2(_v.x, _v.z) : 0;
+    this.relPitch = 0;
     this.planeOut = true;
+    if (this.who === 'plane') this.relightStart();
     this.finish();
   }
 
@@ -359,6 +393,7 @@ export class Ride {
       this.pos.y = this.fY + (Math.max(anvilTop, this.fY + 1200) - this.fY) * smooth(u);
       this.cloudK = 1 - smooth((u - 0.4) / 0.4);
       this.frostK = 1 - u * 0.4;
+      if (!this.holed && u >= 0.42) this.punchOut();
       if (u >= 1) this.toFall(this.pos.x + off.x, this.pos.z + off.z, this.pos.y);
     } else if (this.phase === 'fall') {
       const T = SC.fallS;
@@ -378,6 +413,11 @@ export class Ride {
       const z = this.fAz + (this.iAz - this.fAz) * e - off.z;
       this.pos.set(x, y, z);
       const ag = y - this.iGy;
+      if (!this.deckHoled && ag < SC.base + 200) this.punchDeck();
+      if (this.who === 'plane' && !this.planeOut && this.t > 1 && ag < SC.planeDropAgl && ag > 300) {
+        this.planeDrop();
+        return;
+      }
       this.cloudK = ag > SC.base && ag < (this.sc.active ? this.sc.cfg().top : 12000) * 0.92 ? 0.85 : Math.max(0, this.cloudK - dt * 2);
       this.frostK = 0.55;
       if (this.cloudK > 0.5 && Math.random() < dt * 1.5) this.flash();
@@ -491,7 +531,9 @@ export class Ride {
   private planeFollow(_dt: number, out: { pos: THREE.Vector3; yaw: number; pitch: number; vel: THREE.Vector3 }): boolean {
     if (this.planeOut || this.phase === 'idle') {
       out.pos.copy(this.pos);
-      out.vel.set(0, 0, 0);
+      out.vel.copy(this.relVel);
+      out.yaw = this.relYaw;
+      out.pitch = this.relPitch;
       this.planeRiding = false;
       return false;
     }
@@ -519,6 +561,237 @@ export class Ride {
     }
   }
 
+  // ─────────────────────────────── T4-N01-b: holes, plane flame-out / relight ───────────────────────────────
+  /** The hailstone bursts out of the anvil top: a ragged hole in the tower (Cloud uHole) + the F17 cumulus layer. */
+  private punchOut(): void {
+    const { ctx } = this;
+    this.holed = true;
+    const off = ctx.origin.offset;
+    const ax = this.pos.x + off.x, az = this.pos.z + off.z;
+    this.sc.cloud.hole(ax, az, SC.popHole, SC.popHeal);
+    try {
+      ctx.env.cloudHole?.(ax, az, SC.popHole * 0.8, SC.popHeal);
+    } catch (err) {
+      reportError('[supercell] cloud hole failed', err);
+    }
+    const kit = fxKit(ctx);
+    if (kit) {
+      // a crown of sunlit cloud torn up and out round the ball
+      const n = Math.round(40 * kit.q);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + rnd(-0.1, 0.1), sp0 = rnd(40, 95);
+        const sp = kit.s.reset();
+        sp.x = this.pos.x + Math.sin(a) * rnd(10, 40);
+        sp.y = this.pos.y - rnd(40, 160);
+        sp.z = this.pos.z + Math.cos(a) * rnd(10, 40);
+        sp.vx = Math.sin(a) * sp0;
+        sp.vy = rnd(15, 45);
+        sp.vz = Math.cos(a) * sp0;
+        sp.drag = 0.55;
+        sp.life = rnd(3, 5);
+        sp.size0 = rnd(30, 50);
+        sp.size1 = rnd(150, 260);
+        sp.rot = Math.random() * 6.28;
+        sp.spin = rnd(-0.3, 0.3);
+        sp.turb = 0.4;
+        sp.cell = CELL.BILLOW;
+        sp.ramp = RAMP.VAPOR;
+        sp.tint(1, 0.98, 0.94, 0.85);
+        kit.main.emit(sp, kit.time);
+      }
+    }
+    ctx.cameraRig.shake(0.5, 0.6);
+    this.sc.sound.creak();
+  }
+
+  /** Falling through the F17 sea of clouds: the stone punches a hole in the deck. */
+  private punchDeck(): void {
+    this.deckHoled = true;
+    const deck = (this.ctx.env as unknown as { cloudDeck?: { near(p: THREE.Vector3, r: number): boolean; addHole(p: THREE.Vector3, r: number, heal: number): void } | null }).cloudDeck;
+    try {
+      if (deck?.near(this.pos, 400)) deck.addHole(this.pos, 220, SC.popHeal * 0.8);
+    } catch (err) {
+      reportError('[supercell] deck hole failed', err);
+    }
+  }
+
+  /** Plane ride start: thrust to 0 (a PlaneFailures object of our own unless Mayday has one), compressor-stall bangs. */
+  private flameOutStart(P: PlaneRide): void {
+    if (!P.failures) {
+      this.flameOut = { ctl: 1, lag: 0, yaw: 1, slip: 0, thrust: 0, gearFreeFall: false, gearS: 5, drag: 0 };
+      P.failures = this.flameOut;
+    } else this.flameOut = null;
+    this.engOn = true;
+    this.relightT = -1;
+    this.relit = 0;
+    this.stallBangs = this.ctx.planes.visual?.engines.length ?? 0;
+    this.stallT = 0.35;
+  }
+
+  /** Let go of the plane ~2 km up: the shell bursts, a nose-down glide at 1.45 × stall speed, engines relight. */
+  private planeDrop(): void {
+    const { ctx } = this;
+    const vs = Math.max(75, ((ctx.planes.state.stallSpeedKmh || 200) / 3.6) * 1.45);
+    _v.set(0, 0, 1).applyQuaternion(this.quat);
+    const yaw = Math.atan2(_v.x, _v.z);
+    this.relYaw = Number.isFinite(yaw) ? yaw : 0;
+    this.relPitch = -0.3;
+    const c = Math.cos(0.3);
+    this.relVel.set(Math.sin(this.relYaw) * c * vs, -Math.sin(0.3) * vs, Math.cos(this.relYaw) * c * vs);
+    this.planeOut = true;
+    // the shell bursts round the plane
+    const R = SC.ball / 2;
+    _p.copy(this.pos);
+    for (let i = 0; i < PIECES; i++) {
+      const a = (i / PIECES) * Math.PI * 2 + rnd(-0.3, 0.3);
+      this.pPos[i * 3] = _p.x + Math.sin(a) * R * 0.6;
+      this.pPos[i * 3 + 1] = _p.y + rnd(-R, R) * 0.5;
+      this.pPos[i * 3 + 2] = _p.z + Math.cos(a) * R * 0.6;
+      this.pVel[i * 3] = Math.sin(a) * rnd(12, 24) + this.relVel.x * 0.5;
+      this.pVel[i * 3 + 1] = rnd(-10, 10);
+      this.pVel[i * 3 + 2] = Math.cos(a) * rnd(12, 24) + this.relVel.z * 0.5;
+    }
+    this.pT = 0;
+    try {
+      ctx.glass?.shardBurst(_p, 8, 0xd8f2ff, _a.copy(this.relVel).multiplyScalar(0.5));
+      const kit = fxKit(ctx);
+      if (kit) {
+        const n = Math.round(120 * kit.q);
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, e = rnd(-1, 1), sp0 = rnd(10, 40);
+          const sp = kit.s.reset();
+          sp.x = _p.x;
+          sp.y = _p.y;
+          sp.z = _p.z;
+          sp.vx = Math.sin(a) * sp0 * Math.sqrt(1 - e * e) + this.relVel.x * 0.6;
+          sp.vy = e * sp0;
+          sp.vz = Math.cos(a) * sp0 * Math.sqrt(1 - e * e) + this.relVel.z * 0.6;
+          sp.ay = -9.8;
+          sp.drag = 0.1;
+          sp.life = rnd(1.5, 3);
+          sp.size0 = rnd(0.3, 0.7);
+          sp.size1 = 0.2;
+          sp.cell = CELL.WISP;
+          sp.ramp = RAMP.VAPOR;
+          sp.tint(0.88, 0.96, 1, 0.95);
+          kit.main.emit(sp, kit.time);
+        }
+      }
+    } catch (err) {
+      reportError('[supercell] shell burst failed', err);
+    }
+    ctx.cameraRig.shake(0.8, 0.8);
+    this.sc.sound.thump(_p, 4, 20);
+    this.flash();
+    this.relightStart();
+    ctx.events.emit('toast', { text: '🧊 The shell cracks off at 2 km: nose down, engines relighting… PULL UP', ms: 2800 });
+    this.finish();
+  }
+
+  private relightStart(): void {
+    if (!this.engOn || this.relightT >= 0) return;
+    this.relightT = 0;
+    this.relit = 0;
+    this.stallBangs = 0;
+  }
+
+  /** Per frame: compressor-stall bangs at the start, then the staggered relight (thrust ramps back through failures). */
+  private engineTick(dt: number): void {
+    const { ctx } = this;
+    const P = ctx.planes as unknown as PlaneRide;
+    const vis = ctx.planes.visual;
+    if (!ctx.planes.active || !vis || ctx.game.mode !== 'plane') {
+      this.engineDone(P);
+      return;
+    }
+    const n = vis.engines.length;
+    if (this.stallBangs > 0) {
+      this.stallT -= dt;
+      if (this.stallT <= 0) {
+        this.stallT = rnd(0.25, 0.6);
+        this.engineFx(n - this.stallBangs, false);
+        this.stallBangs--;
+      }
+    }
+    if (this.relightT < 0) {
+      if (this.flameOut) this.flameOut.thrust = 0;
+      return;
+    }
+    this.relightT += dt;
+    const S = Math.max(0.5, SC.relightS);
+    while (this.relit < n && this.relightT >= ((this.relit + 0.5) / n) * S * 0.7) this.engineFx(this.relit++, true);
+    const k = clamp(this.relightT / S, 0, 1);
+    if (this.flameOut) this.flameOut.thrust = k * k * (3 - 2 * k);
+    if (k >= 1) {
+      ctx.events.emit('toast', { text: n > 1 ? `🔥 All ${n} engines relit` : '🔥 Engine relit', ms: 1600 });
+      this.engineDone(P);
+    }
+  }
+
+  private engineDone(P: PlaneRide): void {
+    if (this.flameOut && P.failures === this.flameOut) P.failures = null;
+    this.flameOut = null;
+    this.engOn = false;
+    this.relightT = -1;
+    this.stallBangs = 0;
+  }
+
+  /** One engine: a compressor-stall bang (flame out the front, black smoke) or a relight (flame tongue aft, soot). */
+  private engineFx(i: number, relight: boolean): void {
+    const { ctx } = this;
+    const vis = ctx.planes.visual;
+    const st = ctx.planes.state.engines[i];
+    if (!vis || !vis.engines[i] || (st && st.status !== 'ok')) return;
+    vis.root.updateMatrixWorld();
+    vis.root.localToWorld(_p.copy(vis.engines[i].thrustPoint));
+    _v.set(0, 0, 1).transformDirection(vis.root.matrixWorld);
+    const kit = fxKit(ctx);
+    if (kit) {
+      const pv = this.planeOut ? this.relVel : this.vel;
+      const dir = relight ? -1 : 1;
+      const nf = Math.round((relight ? 18 : 12) * kit.q);
+      for (let k = 0; k < nf; k++) {
+        const sp = kit.s.reset();
+        const s0 = rnd(8, 26);
+        sp.x = _p.x;
+        sp.y = _p.y;
+        sp.z = _p.z;
+        sp.vx = pv.x * 0.9 + _v.x * dir * s0 + rnd(-3, 3);
+        sp.vy = pv.y * 0.9 + _v.y * dir * s0 + rnd(-3, 3);
+        sp.vz = pv.z * 0.9 + _v.z * dir * s0 + rnd(-3, 3);
+        sp.drag = 0.4;
+        sp.life = rnd(0.25, 0.6);
+        sp.size0 = rnd(0.8, 1.6);
+        sp.size1 = rnd(2.5, 4.5);
+        sp.cell = Math.random() < 0.5 ? CELL.FLAME_A : CELL.FLAME_B;
+        sp.ramp = RAMP.FLAME;
+        sp.tint(1, 0.85, 0.6, 1);
+        kit.main.emit(sp, kit.time);
+      }
+      const ns = Math.round(8 * kit.q);
+      for (let k = 0; k < ns; k++) {
+        const sp = kit.s.reset();
+        sp.x = _p.x;
+        sp.y = _p.y;
+        sp.z = _p.z;
+        sp.vx = pv.x * 0.7 + rnd(-4, 4);
+        sp.vy = pv.y * 0.7 + rnd(-2, 4);
+        sp.vz = pv.z * 0.7 + rnd(-4, 4);
+        sp.drag = 0.8;
+        sp.life = rnd(1.2, 2.2);
+        sp.size0 = rnd(1.5, 3);
+        sp.size1 = rnd(8, 14);
+        sp.turb = 0.5;
+        sp.cell = CELL.SMOKE_A;
+        sp.ramp = RAMP.SMOKE_DARK;
+        sp.tint(0.25, 0.24, 0.23, relight ? 0.6 : 0.8);
+        kit.main.emit(sp, kit.time);
+      }
+    }
+    ctx.events.emit('lightning.sfx', { kind: 'pop', position: _p, radius: relight ? 4 : 7 });
+    ctx.cameraRig.shake(relight ? 0.18 : 0.25, 0.25);
+  }
+
   private flash(): void {
     this.flashK = 1;
     this.flashT = 0;
@@ -535,6 +808,7 @@ export class Ride {
       if (this.slowT <= 0) ctx.game.holdTimeScale('supercell', null);
     }
     if (this.pT >= 0) this.piecesUpdate(dt);
+    if (this.engOn) this.engineTick(dt);
     if (this.phase === 'idle') return;
     if (ctx.input.consume('skip') || ctx.input.pressed('supercell.skip')) this.skip();
     // the ice ball round the car
