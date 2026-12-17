@@ -136,7 +136,9 @@ export class PartDamage {
     const vis = plane.visual;
     const parts = vis.parts;
     const n = parts.length;
-    const size = TYPE_SIZE[plane.type] ?? 1;
+    // X08-c: a resized plane is as tough as its skin is big (area: × s²)
+    const rs = vis.root.scale.x > 0 ? vis.root.scale.x : 1;
+    const size = (TYPE_SIZE[plane.type] ?? 1) * clamp(rs * rs, 0.05, 25);
     const st: PState = {
       plane, parts, index: new Map(), hp: new Float32Array(n), dmg: new Float32Array(n), char: new Float32Array(n),
       role: new Uint8Array(n), flags: new Uint8Array(n), side: new Int8Array(n), seg: new Uint8Array(n), eng: new Uint8Array(n),
@@ -203,7 +205,7 @@ export class PartDamage {
       const t = body.translation();
       st.center.set(t.x, t.y, t.z);
       st.handle = D.register({
-        kind: 'plane', material: 'metal', center: st.center, radius: Math.max(vis.dims.length, vis.dims.span) * 0.5 + 1,
+        kind: 'plane', material: 'metal', center: st.center, radius: Math.max(vis.dims.length, vis.dims.span) * 0.5 * (vis.root.scale.x || 1) + 1,
         hp: Infinity, colliders: cols, owner: st.plane, noTarget: true, minAmount: 0.25,
         // metal's bullet 0.5 / electric 1.5 are undone here: rounds deal their dp, the engine factor is ours
         resist: { bullet: 2, electric: 1 / 1.5 },

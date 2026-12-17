@@ -72,6 +72,10 @@ const _w = new THREE.Vector3();
 const _ft: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
 const _rr: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
 const ZERO_V: RAPIER_T.Vector = { x: 0, y: 0, z: 0 };
+const IDENT_Q: RAPIER_T.Rotation = { x: 0, y: 0, z: 0, w: 1 };
+/** X08-c size ray: a resized sky plane weighs 50 kg–400 t. */
+export const RESCALE_MIN_KG = 50;
+export const RESCALE_MAX_KG = 400_000;
 
 /**
  * P06 · one kinematic flight step for route controllers (`skyTraffic.control`): turn at `turn` rad/s (+ = left, toward
@@ -180,6 +184,8 @@ export class AirTraffic {
       if (visual) visual.repair();
       else visual = ctx.planeModels.create(type);
     }
+    // X08-c: a pooled visual forgets its size-ray scale (an adopted one keeps it)
+    if (!opts.visual && visual.root.scale.x !== 1) visual.root.scale.setScalar(1);
     if (!visual.root.parent) ctx.engine.scene.add(visual.root);
     visual.root.visible = true;
     const dark = type === 'wraith';
@@ -305,6 +311,64 @@ export class AirTraffic {
     // body frame: +Z nose, +X left wing: a negative spin about +Z drops the left wing, a positive one about +X the nose
     _w.set(0.1 + Math.random() * 0.1, (Math.random() - 0.5) * 0.12, -s * (0.5 + Math.random() * 0.4)).applyQuaternion(_q);
     b.setAngvel(_w, true);
+  }
+
+  /**
+   * X08-c · size ray: resize an INTACT sky plane to `scale` × its model (uniform; the mass is clamped to 50 kg–400 t, ×
+   * s³). Part colliders are rebuilt at the new size (half extents / offsets × s), additional mass × s³, inertia × s⁵,
+   * visual root scaled, and the plane is re-registered with the breakup system (it reads the root scale: pieces, part
+   * boxes, joints, fires and HP follow). Pinned for 3 min (a demotion would forget the size). Returns the scale applied,
+   * or a reason string when it refuses.
+   */
+  rescale(p: SkyPlane, scale: number): number | string {
+    const { ctx } = this;
+    const b = this.body(p);
+    if (p.gone || !b) return 'it is gone';
+    if (p.hit || p.tracked.brokenJoints.size > 0) return 'it is already coming apart';
+    const v = p.visual;
+    const m0 = Math.max(1, v.mass);
+    const lo = Math.cbrt(RESCALE_MIN_KG / m0), hi = Math.cbrt(RESCALE_MAX_KG / m0);
+    const s = THREE.MathUtils.clamp(scale, lo, hi);
+    const s3 = s * s * s, s5 = s3 * s * s;
+    // colliders: drop the old, build the new (same tags, same part order)
+    for (const h of p.collHandles) {
+      const c = ctx.physics.world.getCollider(h);
+      if (c) ctx.physics.removeCollider(c);
+    }
+    p.collHandles.clear();
+    const mass = m0 * s3;
+    for (const part of v.parts) {
+      if (part.kind === 'gear') continue;
+      if (part.object.parent !== v.root) continue;
+      const h = part.halfExtents;
+      if (!(h.x > 0.01 && h.y > 0.01 && h.z > 0.01)) continue;
+      const c = part.boxCenter;
+      const desc = RAPIER.ColliderDesc.cuboid(h.x * s, h.y * s, h.z * s)
+        .setTranslation(c.x * s, c.y * s, c.z * s)
+        .setDensity(0)
+        .setFriction(0.5)
+        .setRestitution(0.05)
+        .setCollisionGroups(groups(G.PLANE, G.WORLD | G.PLANE | G.DEBRIS))
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(mass * CONFIG.planes.contactForceFactor);
+      const col = ctx.physics.world.createCollider(desc, b);
+      ctx.physics.tag(col, { kind: 'plane', material: 'metal', data: { part: part.name, sky: p.id } });
+      p.collHandles.add(col.handle);
+    }
+    _w.set(v.inertia.x * s5, v.inertia.y * s5, v.inertia.z * s5);
+    b.setAdditionalMassProperties(mass, ZERO_V, _w, IDENT_Q, true);
+    b.recomputeMassPropertiesFromColliders();
+    b.enableCcd(s < 0.5);
+    v.root.scale.setScalar(s);
+    v.root.updateMatrixWorld(true);
+    // breakup reads the root scale (track() re-registers: fresh structure, D01 handle on the new colliders)
+    try {
+      ctx.breakup.track(p.tracked);
+    } catch {
+      /* breakup not ready */
+    }
+    p.pinnedUntil = Math.max(p.pinnedUntil, this.now + 180);
+    return s;
   }
 
   /** The plane's live body (null once split / removed). */
@@ -483,7 +547,7 @@ export class AirTraffic {
         p.prev.copy(p.pos);
       }
       if (p.hit) p.hitT += dt;
-      const lod = p.visual.lodForDistance?.(cam.distanceTo(p.pos));
+      const lod = p.visual.lodForDistance?.(cam.distanceTo(p.pos) / (p.visual.root.scale.x || 1));
       if (lod !== undefined) p.visual.setLod?.(lod);
       p.visual.update(dt);
     }
@@ -532,6 +596,7 @@ export class AirTraffic {
     if (b) ctx.physics.removeBody(b);
     p.tracked.body = null;
     if (reuse) {
+      p.visual.root.scale.setScalar(1);
       p.visual.root.visible = false;
       p.visual.root.removeFromParent();
       let list = this.pool.get(p.type);

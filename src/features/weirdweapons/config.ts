@@ -63,6 +63,8 @@ export const WW = defineFeatureConfig('weirdweapons', {
 
   // ── size ray ──
   rayRange: 150,
+  /** X08-c: when the ray meets nothing within rayRange it still finds sky planes out to this (m). */
+  planeRange: 3000,
   /** Seconds of beam per zap. */
   zapS: 0.6,
   grow: 2,

@@ -4,13 +4,14 @@
  *    cars at 70 m/s, 1 Hz → 5 Hz auto, impacts = D01 ½mΔv²), cow catapult (C05 loose cows at +35°, ALT = arc).
  *  - Bubbles.ts: the bubble gun (1 instanced draw call, thin-film shader): wraps bodies / people / animals, they float
  *    8 s and fall when it pops (bullets and blasts pop it early).
- *  - SizeRay.ts: grow / shrink ray (fleet cars, animals, people; giants crush).
+ *  - SizeRay.ts: grow / shrink ray (fleet cars, animals, people, sky planes (X08-c); giants crush).
  *  - Commands: `weird setup|farm|info|clear` (x08), `bubble …`, `size …`; agent state `weirdweapons`.
  */
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { missileSystem } from '../weapons/compat';
 import { WeirdWeapons, WEIRD_IDS } from './WeirdWeapons';
 
 const NAME = 'weirdweapons';
@@ -99,7 +100,13 @@ function sizeCommand(args: string[], ctx: GameContext): string {
     s.size.grow = args[1] !== 'shrink';
     return `size ray: ${s.size.grow ? 'grow' : 'shrink'}`;
   }
-  if (a0.startsWith('#') || /^\d+$/.test(a0)) return 'error: sky planes resist the size ray (coming soon: X08-c)';
+  if (a0.startsWith('#') || /^\d+$/.test(a0)) {
+    // X08-c: size #id s — a real sky plane to s × its model size (mass 50 kg–400 t)
+    const id = parseInt(a0.replace('#', ''), 10);
+    const f = Number(args[1]);
+    if (!Number.isFinite(id) || !(f > 0)) return 'error: size #id s (e.g. size #12 3 = three times its size; ids: traffic real)';
+    return s.size.zapPlane(id, f);
+  }
   if (a0 !== 'grow' && a0 !== 'shrink') return 'error: size grow|shrink [nearest] car|truck|cow|animal|person [times n] · size mode grow|shrink · size info';
   const grow = a0 === 'grow';
   const { what, times } = pickWords(args.slice(1));
@@ -123,7 +130,19 @@ function sizeCommand(args: string[], ctx: GameContext): string {
     _q.y += 1;
     return s.size.zapNow('person', grow, times, { rag: -1, point: _q });
   }
-  if (what === 'plane') return 'error: sky planes resist the size ray (coming soon: X08-c)';
+  if (what === 'plane') {
+    // the nearest intact real sky plane to the focus
+    const T = missileSystem(ctx)?.traffic;
+    let best = null as null | { id: number; pos: THREE.Vector3 };
+    let bd = Infinity;
+    if (T) for (const pl of T.planes) {
+      if (pl.gone || pl.hit) continue;
+      const d = pl.pos.distanceToSquared(p);
+      if (d < bd) (bd = d), (best = pl);
+    }
+    if (!best) return 'error: no real sky plane near (traffic real · spawn plane.airliner)';
+    return s.size.zapNow('plane', grow, times, { sky: best.id, point: best.pos });
+  }
   return `error: size: unknown target "${what}"`;
 }
 
@@ -131,7 +150,7 @@ registerAgentCommand('bubble', (args, _raw, ctx) => bubbleCommand(args, ctx),
   'bubble [nearest] car|truck|person|cow|animal — X08 bubble gun without aiming: wraps the nearest one (a car / truck is spawned 18 m ahead when none is near); it floats up ≈ 3 m/s for 8 s, bobbing, then the bubble pops and it falls (the landing damages) · bubble pop (pop every bubble now) · bubble info (wrapped things, heights)',
   { feature: NAME, aliases: ['bubbles'] });
 registerAgentCommand('size', (args, _raw, ctx) => sizeCommand(args, ctx),
-  'size grow|shrink [nearest] car|truck|cow|animal|person [times n] — X08 grow / shrink ray without aiming (×2 / ×½ per zap, stacks, 0.1–12×; cars ≤ 10×): e.g. size grow nearest cow times 3 (a 20 m cow that crushes what it lands on) · size mode grow|shrink · size info (the last resize: collider half extents before / after, mass, speed 1 s later)',
+  'size grow|shrink [nearest] car|truck|cow|animal|person|plane [times n] — X08 grow / shrink ray without aiming (×2 / ×½ per zap, stacks, 0.1–12×; cars ≤ 10×; sky planes: mass 50 kg–400 t): e.g. size grow nearest cow times 3 (a 20 m cow that crushes what it lands on) · size #id s (a real sky plane to s × its size, e.g. size #12 4; ids: traffic real) · size mode grow|shrink · size info (the last resize: collider half extents before / after, mass, speed 1 s later)',
   { feature: NAME, aliases: ['resize'] });
 registerAgentCommand('weird', (args, _raw, ctx) => {
   if (!sys) return notReady;
@@ -151,7 +170,7 @@ registerAgentState(NAME, () => sys?.info() ?? null);
 registerCodex({
   id: 'X08',
   title: 'Weird weapons',
-  pitch: 'Fire people, cars and cows; float things away in soap bubbles; zap a cow until it is 20 m tall.',
+  pitch: 'Fire people, cars and cows; float things away in soap bubbles; zap a cow until it is 20 m tall, or a prop plane until it blots out the sun.',
   category: 'Weapons',
   feature: NAME,
   controls: {

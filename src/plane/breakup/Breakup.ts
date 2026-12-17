@@ -162,6 +162,7 @@ export class Breakup implements IBreakup {
   harness: { fixed?(dt: number): void; post?(dt: number): void; update?(dt: number, alpha: number): void } | null = null;
 
   private planes: PlaneRT[] = [];
+  private readonly vTrail = new THREE.Vector3();
   private colliderMap = new Map<number, { rt: PlaneRT; asm: Assembly; part: number }>();
   private forces = new ForceModel();
   private focusT = 0;
@@ -1381,6 +1382,8 @@ export class Breakup implements IBreakup {
     this.stats.bodiesCreated++;
     const group = new THREE.Group();
     group.name = `wreck-${rt.type}`;
+    // X08-c: a resized plane's pieces keep its scale (parts keep their rest transform in the root frame)
+    if (s.scale !== 1) group.scale.setScalar(s.scale);
     engine.scene.add(group);
     group.userData.wreckGroup = true; // fx: fires on it are re-homed onto one of its parts in the crash replay
     const asm = leakWatch.track(new Assembly(nextId++, body, false, s.parts.length, parts, group), 'breakup.piece');
@@ -2663,6 +2666,9 @@ export class Breakup implements IBreakup {
 
   private trail(target: THREE.Object3D, local: THREE.Vector3, fire: number, smoke: number, size: number): TrailHandle {
     const fx = this.ctx.fx;
+    // X08-c: `local` is in body units; a resized plane's root / wreck group is scaled → back into the object frame
+    const k = target.scale.x;
+    if (k !== 1 && k > 0) local = this.vTrail.copy(local).multiplyScalar(1 / k);
     if (fx.attachTrail) return fx.attachTrail(target, local, { fire, smoke, size });
     const h = fx.attachFire(target, local, size);
     return { stop: () => h.stop(), setIntensity: () => {} };

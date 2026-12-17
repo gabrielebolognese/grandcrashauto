@@ -70,14 +70,18 @@ export interface Structure {
   span: number;
   mass: number;
   fuel: number;
+  /** X08-c: uniform scale of the visual's root when it was built (lengths × s, areas × s², masses / volumes × s³). */
+  scale: number;
 }
 
 const cache = new WeakMap<PlaneVisual, Structure>();
 
+/** Structure of a visual at its root's current uniform scale (X08 size ray: a resized sky plane rebuilds once). */
 export function getStructure(visual: PlaneVisual): Structure {
+  const sc = visual.root.scale.x > 0 ? visual.root.scale.x : 1;
   let s = cache.get(visual);
-  if (!s) {
-    s = buildStructure(visual);
+  if (!s || Math.abs(s.scale - sc) > 1e-6) {
+    s = buildStructure(visual, sc);
     cache.set(visual, s);
   }
   return s;
@@ -124,7 +128,8 @@ function airFraction(kind: PlanePartKind): number {
   }
 }
 
-function buildStructure(visual: PlaneVisual): Structure {
+function buildStructure(visual: PlaneVisual, sc = 1): Structure {
+  const s2 = sc * sc, s3 = s2 * sc;
   const parts: PartDef[] = [];
   const partIndex = new Map<string, number>();
   const engineByPart = new Map<string, number>();
@@ -132,7 +137,7 @@ function buildStructure(visual: PlaneVisual): Structure {
   let fuel = 0;
   for (const info of visual.parts) {
     const i = parts.length;
-    const bh = info.halfExtents.clone();
+    const bh = info.halfExtents.clone().multiplyScalar(sc);
     bh.x = Math.max(0.04, bh.x);
     bh.y = Math.max(0.04, bh.y);
     bh.z = Math.max(0.04, bh.z);
@@ -142,7 +147,7 @@ function buildStructure(visual: PlaneVisual): Structure {
     const meanFace = (ax + ay + az) / 3;
     let liftN = -1;
     let liftS = -1;
-    const liftArea = info.liftArea ?? 0;
+    const liftArea = (info.liftArea ?? 0) * s2;
     if (liftArea > 0 && (info.kind === 'wing' || info.kind === 'tail')) {
       // Chord runs along root Z; the thinner of X/Y is the surface normal, the other one is the span.
       liftN = bh.x < bh.y ? 0 : 1;
@@ -153,22 +158,22 @@ function buildStructure(visual: PlaneVisual): Structure {
       name: info.name,
       kind: info.kind,
       info,
-      mass: Math.max(1, info.mass),
-      com: info.com.clone(),
-      bc: info.boxCenter.clone(),
+      mass: Math.max(1, info.mass * s3),
+      com: info.com.clone().multiplyScalar(sc),
+      bc: info.boxCenter.clone().multiplyScalar(sc),
       bh,
-      cc: info.boxCenter.clone(),
+      cc: info.boxCenter.clone().multiplyScalar(sc),
       ch: bh.clone(),
       faceArea: [ax, ax, ay, ay, az, az],
       faceJoints: [[], [], [], [], [], []],
       volume: 8 * bh.x * bh.y * bh.z,
       airFrac: airFraction(info.kind),
-      cdScale: THREE.MathUtils.clamp(info.cdA > 0 ? info.cdA / Math.max(0.01, meanFace) : 1, 0.25, 3),
-      cp: info.cpOffset.clone(),
+      cdScale: THREE.MathUtils.clamp(info.cdA > 0 ? (info.cdA * s2) / Math.max(0.01, meanFace) : 1, 0.25, 3),
+      cp: info.cpOffset.clone().multiplyScalar(sc),
       liftArea,
       liftN,
       liftS,
-      fuel0: Math.max(0, info.fuelKg),
+      fuel0: Math.max(0, info.fuelKg * s3),
       radius: bh.length(),
       isCockpit: info.kind === 'cockpit' || info.name === 'cockpit',
       engineIndex: engineByPart.get(info.name) ?? 0,
@@ -187,16 +192,17 @@ function buildStructure(visual: PlaneVisual): Structure {
     if (a === undefined || b === undefined || a === b) continue;
     const pa = parts[a];
     const pb = parts[b];
+    const jp = sc === 1 ? j.position : j.position.clone().multiplyScalar(sc);
     const jd: JointDef = {
       i: joints.length,
       id: j.id,
       a,
       b,
-      pos: j.position.clone(),
+      pos: jp.clone(),
       normal: j.normal.clone().normalize(),
       strength: Math.max(0.05, j.strength),
-      faceA: nearestFace(pa.bc, pa.bh, j.position),
-      faceB: nearestFace(pb.bc, pb.bh, j.position),
+      faceA: nearestFace(pa.bc, pa.bh, jp),
+      faceB: nearestFace(pb.bc, pb.bh, jp),
       src: j,
     };
     pa.faceJoints[jd.faceA].push(jd.i);
@@ -216,10 +222,11 @@ function buildStructure(visual: PlaneVisual): Structure {
     partIndex,
     jointIndex,
     adj,
-    length: Math.max(2, visual.dims.length),
-    span: Math.max(2, visual.dims.span),
+    length: Math.max(2, visual.dims.length * sc),
+    span: Math.max(2, visual.dims.span * sc),
     mass: parts.reduce((s, p) => s + p.mass, 0),
     fuel,
+    scale: sc,
   };
 }
 

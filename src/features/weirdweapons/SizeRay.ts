@@ -21,10 +21,13 @@ import type { WeirdSound } from './Sound';
  *  - C05 animals: the herd's per-animal scale (mass × s³ in C05's car contact); giants (≥ giantAt) CRUSH: a landing
  *    or a tumble = a D01 'impact' apply ∝ mass × speed under them, walking giants stomp (cars cave in);
  *  - C03 people in the air / lying: `ragdolls.rescale` (T7 hook); walking people are knocked loose first.
- * Sky planes (Slice C) and the player's own vehicle answer with a toast for now. ALT toggles grow / shrink.
+ *  - P04 sky planes (X08-c): `AirTraffic.rescale` (part colliders × s, mass × s³ within 50 kg–400 t, root scale; the
+ *    breakup system reads the root scale, so a giant airliner breaks into giant pieces). The aim ray reaches planeRange.
+ * The player's own vehicle answers with a toast for now. ALT toggles grow / shrink.
  */
 
 const RAY_GROUPS = groups(G.ALL, G.WORLD | G.PROP | G.PARKED | G.NPC | G.DEBRIS | G.PLANE);
+const PLANE_GROUPS = groups(G.ALL, G.PLANE);
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
@@ -44,6 +47,10 @@ interface Zap {
   ani: number;
   herd: number;
   rag: number;
+  /** P04 sky plane id (X08-c), -1 = none. */
+  sky: number;
+  /** Agent `size #id s`: absolute target scale (0 = relative zap). */
+  abs: number;
   /** LOCAL point the beam ends at (followed from the live target). */
   readonly point: THREE.Vector3;
   /** Agent zaps: applied this many times at once (`times n`). */
@@ -110,6 +117,7 @@ export class SizeRay {
     z.v = null;
     z.ani = -1;
     z.rag = -1;
+    z.sky = -1;
     let best = range;
     const hit = this.weapons?.hs.cast(o, d, range, exclude?.excludeBody ?? null, true, RAY_GROUPS) ?? null;
     if (hit) {
@@ -121,8 +129,16 @@ export class SizeRay {
       if (v && v.alive) {
         z.kind = 'car';
         z.v = v;
-      } else if (hit.collider >= 0 && missileSystem(ctx)?.traffic.byCollider(hit.collider)) z.kind = 'plane';
-      else if (pb && hit.body && hit.body.handle === pb.handle) z.kind = 'self';
+      } else if (hit.collider >= 0 && this.skyAt(hit.collider, z)) {
+        /* z.kind = 'plane' */
+      } else if (pb && hit.body && hit.body.handle === pb.handle) z.kind = 'self';
+    } else {
+      // X08-c: nothing near: sky planes far beyond the ray's range (only their colliders; people / animals in front win)
+      const far = this.weapons?.hs.cast(o, d, WW.planeRange, exclude?.excludeBody ?? null, false, PLANE_GROUPS) ?? null;
+      if (far && far.collider >= 0 && this.skyAt(far.collider, z)) {
+        z.point.copy(far.point);
+        best = Math.min(range, far.distance);
+      }
     }
     if (this.animals.ray(o, d, best, 0.4, this.pick) && this.pick.dist < best) {
       best = this.pick.dist;
@@ -156,9 +172,19 @@ export class SizeRay {
     return z.kind !== 'none';
   }
 
+  /** The sky plane owning a collider → z (kind 'plane', its id). */
+  private skyAt(collider: number, z: Zap): boolean {
+    const p = missileSystem(this.ctx)?.traffic.byCollider(collider) ?? null;
+    if (!p) return false;
+    z.kind = 'plane';
+    z.sky = p.id;
+    return true;
+  }
+
   /** FIRE: start a zap (one at a time; a new one replaces the old). */
   fire(w: WeaponFireContext): void {
-    const z = this.zap ?? { kind: 'none' as SizeKind, factor: 1, t: 0, v: null, ani: -1, herd: -1, rag: -1, point: new THREE.Vector3(), times: 1 };
+    const z = this.zap ?? { kind: 'none' as SizeKind, factor: 1, t: 0, v: null, ani: -1, herd: -1, rag: -1, sky: -1, abs: 0, point: new THREE.Vector3(), times: 1 };
+    z.abs = 0;
     z.factor = this.grow ? WW.grow : WW.shrink;
     z.t = 0;
     z.times = 1;
@@ -169,8 +195,8 @@ export class SizeRay {
   }
 
   /** Agent: zap a resolved target `times` times at once (no aim needed). */
-  zapNow(kind: SizeKind, grow: boolean, times: number, target: { v?: FleetVehicle | null; ani?: number; rag?: number; point: THREE.Vector3 }): string {
-    const z: Zap = { kind, factor: grow ? WW.grow : WW.shrink, t: WW.zapS, v: target.v ?? null, ani: target.ani ?? -1, herd: -1, rag: target.rag ?? -1, point: new THREE.Vector3().copy(target.point), times: Math.max(1, Math.min(6, times)) };
+  zapNow(kind: SizeKind, grow: boolean, times: number, target: { v?: FleetVehicle | null; ani?: number; rag?: number; sky?: number; abs?: number; point: THREE.Vector3 }): string {
+    const z: Zap = { kind, factor: grow ? WW.grow : WW.shrink, t: WW.zapS, v: target.v ?? null, ani: target.ani ?? -1, herd: -1, rag: target.rag ?? -1, sky: target.sky ?? -1, abs: target.abs ?? 0, point: new THREE.Vector3().copy(target.point), times: Math.max(1, Math.min(6, times)) };
     if (z.ani >= 0) z.herd = this.animals.herdOf(z.ani);
     this.grow = grow;
     this.zap = z;
@@ -246,13 +272,46 @@ export class SizeRay {
         return `person ×${r2(from)} → ×${r2(to)}`;
       }
       case 'plane':
-        // TODO(X08-c): sky planes (AirTraffic rebuilds part colliders at scale, Breakup reads the root scale)
-        return this.refuse('sky planes resist the ray (coming soon)');
+        return this.applyPlane(z, f);
       case 'self':
         return this.refuse("can't resize yourself yet");
       default:
         return this.refuse('missed');
     }
+  }
+
+  /** X08-c: a sky plane (relative zap, or `abs` = the agent's absolute scale). */
+  private applyPlane(z: Zap, f: number): string {
+    const { ctx } = this;
+    const T = missileSystem(ctx)?.traffic;
+    const p = T && z.sky >= 0 ? T.byId(z.sky) : null;
+    if (!T || !p || p.gone) return this.refuse('the plane is gone');
+    const from = p.visual.root.scale.x || 1;
+    const want = this.clampS(z.abs > 0 ? z.abs : from * f);
+    const m0 = Math.round(p.visual.mass * from ** 3);
+    const r = T.rescale(p, want);
+    if (typeof r === 'string') return this.refuse(r);
+    if (Math.abs(r - from) < 1e-3) return this.refuse(want > from ? 'already as heavy as a plane gets (400 t)' : 'already as light as a plane gets (50 kg)');
+    const m1 = Math.round(p.visual.mass * r ** 3);
+    const len = Math.round(p.visual.dims.length * r);
+    this.last = { kind: 'plane', from: r2(from), to: r2(r), half0: null, half1: null, mass0: m0, mass1: m1, speed1s: null };
+    z.point.copy(p.pos);
+    this.burst(z.point, r > from, Math.min(12, len / 6));
+    // the beat: a sky plane ballooning overhead (or shrinking to a toy) gets its own line + a low rumble
+    const name = p.name.split(' · ')[0];
+    if (r > from && r >= 2 && from < 2) {
+      this.toast(`✈ a ${len} m ${name.toLowerCase()}!`);
+      ctx.cameraRig.shake(0.3, 0.8);
+      ctx.events.emit('vibrate', { pattern: [60, 40, 120] });
+    } else if (r < from && r <= 0.35 && from > 0.35) this.toast(`✈ a ${len} m toy ${name.toLowerCase()}`);
+    return `${p.name} #${p.id} ×${r2(from)} → ×${r2(r)} · ${len} m long · mass ${Math.round(m0 / 100) / 10} → ${Math.round(m1 / 100) / 10} t`;
+  }
+
+  /** Agent: resize sky plane `id` (absolute scale `s`, or a relative zap when grow / shrink + times). */
+  zapPlane(id: number, s: number): string {
+    const p = missileSystem(this.ctx)?.traffic.byId(id) ?? null;
+    if (!p || p.gone) return `error: no real sky plane #${id} (traffic real lists them; impostors far away can't be zapped: board / pin it first)`;
+    return this.zapNow('plane', s >= (p.visual.root.scale.x || 1), 1, { sky: id, abs: s, point: p.pos });
   }
 
   private refuse(why: string): string {
@@ -309,6 +368,10 @@ export class SizeRay {
       const p = this.animals.pointOf(z.ani, z.herd, _p);
       if (p) z.point.copy(p);
     } else if (z.kind === 'person' && z.rag >= 0) this.ctx.ragdolls?.pelvisOf(z.rag, z.point);
+    else if (z.kind === 'plane' && z.sky >= 0) {
+      const p = missileSystem(this.ctx)?.traffic.byId(z.sky);
+      if (p && !p.gone) z.point.copy(p.pos);
+    }
   }
 
   /** Giant animals: landing / tumbling crushes (∝ mass × speed), walking stomps. 10 Hz. */

@@ -896,11 +896,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `SizeRay.ts`: zap = beam 0.6 s then apply. Fleet → `FleetVehicle.editorRescale` (≤ 10×, V01 clamp; mass is V01's
     def.mass·s³, NOT capped at 400 t), animals → `Herds.scl[i]` (giants ≥ 2.5× tracked: 10 Hz landing / tumble crush +
     walking stomp D01 applies), people → T7 hook `ragdolls.rescale(id, s)` in C03 system.ts (ACTIVE bodies only).
-    Sky planes / own vehicle → toast. ALT edge toggles grow/shrink (X01 alt 'none'); new X01 `WeaponDef.altText`
+    Own vehicle → toast. ALT edge toggles grow/shrink (X01 alt 'none'); new X01 `WeaponDef.altText`
     (phone ALT label + chip "ALT = …", Weapons.syncButtons / Hud.altChip).
   - `models.ts`: one merged vc.glossy mesh per weapon at the 'pod' mount looking at `w.aimPoint` (×2.2 on cars/trucks,
     ×3 ship), recoil kick. Commands `bubble …`, `size …` (alias resize), `weird setup|farm|clear|info` (x08); Codex X08;
     god Weapons → Weird weapons; fragment X08.md. Never seen in a browser (build-don't-test, no smoke run).
+  - **X08-c sky planes**: `AirTraffic.rescale(p, s)` (intact only; s clamped so mass = visual.mass·s³ ∈ 50 kg–400 t →
+    a jumbo can barely grow, a prop ~7×): removes + rebuilds part cuboids (h, centre × s), additional mass × s³,
+    inertia × s⁵, CCD below 0.5, root scale, `breakup.track()` again (fresh rt + PartDamage), pinned 180 s (a demotion
+    to data forgets the size; pooled visuals reset to 1 in spawnAt / remove). LOD distance ÷ scale. Breakup:
+    `getStructure(visual)` caches per visual AND root scale (`Structure.scale`; lengths × s, areas × s², mass / fuel /
+    volume × s³, joints × s); wreck piece groups get the scale; `trail()` divides fire offsets (body units) by the
+    target's scale (fx attaches in the object frame). PartDamage HP × s² (0.05–25), D01 radius × s. SizeRay: kind
+    'plane' (z.sky id), aim ray falls back to a 3 km PLANE-only cast (`WW.planeRange`) when nothing is within 150 m;
+    commands `size grow|shrink plane [times n]` (nearest real one), `size #id s` (absolute).
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -974,8 +983,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 ## Follow-ups
 - X08 open (never seen in a browser): tune CONFIG.features.weirdweapons (impactJPerDp, float numbers, crushK), the
-  models' look / grip offsets (models.ts), the bubble shader. Not built: X08-c sky planes under the size ray (AirTraffic
-  collider rebuild at scale + Breakup part com/box/mass × s, s³: Breakup builds pieces from unscaled part data), the 400 t
+  models' look / grip offsets (models.ts), the bubble shader. X08-c built (never seen in a browser: check a giant plane's
+  pieces / fires line up, airport-phase giants sink their belly into the runway). Not built: the 400 t
   mass cap on fleet giants (V01 owns the mass), scripts/scenarios/x08.mjs (lead rule), screams for fired people (C03 voice).
 - P06 open (never seen in a browser; one smoke boot OK): tune the bomber's look (designs.ts bomberDesign: wing y /
   sweep, nacelle positions, glazing rects), BOMBER CAM framing (config cam.*, BomberCam.compose), escort slot feel.
