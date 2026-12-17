@@ -4,6 +4,31 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N12 Fuse** `src/features/fuse/` (feature `fuse`, slot postVehicle order 10, `ctx.features.fuse` = FuseSystem
+  (IFuse in types.ts), events `fuse.lit|knot|ring|done`, config `CONFIG.features.fuse`, command `fuse …` (alias `cord`,
+  FUSE_DOC in Fuse.ts; index.ts passes the RAW words so `write "Text"` keeps quotes), agent state `fuse`, Codex T6-N12,
+  X01 weapons `fuse.det|slow|thermite` (custom no-op FIRE; Fuse parses `fireHeld()` hold ≥ 0.2 s = lay / tap = knot and
+  `altHeld()` tap = light near, double = other end, hold 1 s = cut), god items Weapons ▸ Fuse + World ▸ Fuse).
+  - `Store.ts`: pooled samples (LOCAL xyz + normal, kind, knot flag, prev/next links, `join` = junction partner,
+    `ord` along the line, `ring` id, `gen` bumped on free), 64 lines, 12 rings (decimated polygon ≤ 256 pts),
+    4 m hash grid (doubly linked, rebuilt on originShift). `free()` keeps links consistent (a live sample never points
+    at a freed one). `check(i)` after each laid sample: join ≤ 1.5 m (not within 12 ords of itself), loop close ≤ 8 m
+    (≥ 30 ords back, after the previous ring's end → successive donuts = successive rings), shoelace area ≥ 200 m².
+  - `Burn.ts`: ≤ 96 fronts (cursor + dir + carry, game dt). Burning a sample = effects by distance accumulators, char
+    ribbon, knot blast, free, then junction `ignite(join)`, ring `remaining--` → `fireRing` (Rapier ball query →
+    polygon test → upward impulse by mass; D01 apply with a polygon `skip` + push false; D02 activate+collapse inside;
+    crater cut ≤ 120; inward dust ring; slow-mo). Sparks / curtains / dust = the F01 particle kit (0 draws).
+  - `Render.ts`: 3 InstancedPools (cord cylinders with stripe instance colours, knots, flat char ribbons FIFO 8000;
+    thermite ribbons cool via setColor). `Fuse.ts`: source per host kind (car rear axle with its OWN down when on a
+    wall, foot hand, air hosts drop ray ≤ 600 m, analytic ground fallback), catch-up interpolation, spool, write/ring
+    (analytic ground, spacing grows to fit the sample budget), overhead `director.cut(kind 'top')` + chase request.
+  - Decisions: detcord craters `cut: false` (W06 has 96 terrain modifiers for everyone; D04 caps craters anyway, the
+    char ribbon is the persistent drawing); thermite marks use D04 'molten' (no new 'melt' kind); D01 `chain` not
+    used (direct applies every 6 m follow the spark exactly); a `craters.added` crater (kind 'crater', not within 25 m
+    of a front) frees the cord under it (r × 0.8). NEVER SEEN ON SCREEN. First look: `teleport downtown; fuse ring here
+    radius 120 kind det; wait 1; fuse light all` (top shot, ring lift), `fuse write "GCA" here size 300; fuse light all`,
+    `become car; fuse slow; fuse lay on; gas 1; wait 8; fuse lay off; fuse light near` (cord visible? stripes, ribbon
+    z-fight, spark particles).
 - **T6-N07 Sever** (landed v1030 + follow-up) `src/features/sever/` (feature `sever`, slot postVehicle order 9,
   `ctx.sever` / `ctx.features.sever` = SeverSystem (ISever in types.ts: cut / register / sweep / heal / stats), events
   `sever.cut|slide|fall` (+ `collapse.fall` / `collapse.impact` kind 'sever' so Audio's D03 hook voices it), config
