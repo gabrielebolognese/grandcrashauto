@@ -1276,6 +1276,39 @@ export class ScatterRenderer {
     return ok;
   }
 
+  // T5 hook (S11): power lines / wind turbines hide one instance (persistent GONE key, no FX: the power feature stages
+  // the fall) and bring a set of keys back (`power reset`: the chunk regenerates without them).
+  hideInstance(cx: number, cz: number, t: number, i: number): boolean {
+    const c = this.chunks.get(ck(cx, cz));
+    const D = c?.data;
+    if (!c || !D || t >= D.counts.length || i >= D.counts[t]) return false;
+    const o = (D.offsets[t] + i) * ST_MAT;
+    if (D.mats[o] === 0 && D.mats[o + 5] === 0 && D.mats[o + 10] === 0) return false;
+    this.broken.set(cx + ',' + cz + ',' + t + ',' + i, GONE);
+    for (let e = 0; e < 11; e++) D.mats[o + e] = 0;
+    if (ST_IS_STRUCTURE[t]) this.structDelete(c, t, i);
+    this.onGone?.(cx, cz, t, i);
+    this.dirtyType(t);
+    this.stats.broken = this.broken.size;
+    return true;
+  }
+  unhideKeys(keys: readonly string[]): void {
+    for (const k of keys) {
+      if (!this.broken.delete(k)) continue;
+      const p = k.split(',');
+      const c = this.chunks.get(ck(+p[0], +p[1]));
+      if (!c?.data) continue;
+      if (c.structIds) this.removeStructures(c);
+      c.data = null; // regenerates (the remaining broken keys are re-applied)
+      c.models = null;
+      c.mcode = null;
+      c.mask = 0;
+    }
+    for (const b of this.buckets) b.dirty = true;
+    for (const b of this.modelBuckets) b.dirty = true;
+    this.stats.broken = this.broken.size;
+  }
+
   /** Scatter data of a chunk (ScatterColliders reads it; null when not generated). */
   dataAt(cx: number, cz: number): ScatterData | null {
     return this.chunks.get(ck(cx, cz))?.data ?? null;

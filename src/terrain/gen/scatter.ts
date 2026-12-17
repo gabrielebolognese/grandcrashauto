@@ -859,11 +859,12 @@ function orchards(out: Out, corr: CorridorSet, x0: number, z0: number, seed: num
 
 // ─────────────────────────────── power lines ───────────────────────────────
 
-const PL_CELL = 4600;
-const PL_SPAN = 290;
+// T5 hook (S11): exported for the power feature (line lookup for `power go line`, places); values unchanged.
+export const PL_CELL = 4600;
+export const PL_SPAN = 290;
 const PYLON_ATTACH = 27;
 
-function powerNode(seed: number, i: number, j: number): { x: number; z: number } | null {
+export function powerNode(seed: number, i: number, j: number): { x: number; z: number } | null {
   if (hash2(seed, i, j, 801) > 0.72) return null;
   const x = (i + 0.5 + (hash2(seed, i, j, 802) - 0.5) * 0.55) * PL_CELL;
   const z = (j + 0.5 + (hash2(seed, i, j, 803) - 0.5) * 0.55) * PL_CELL;

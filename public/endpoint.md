@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 693 · 2026-12-17
+Endpoint version: 694 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6673,6 +6673,45 @@ menu World / Chaos → Theme park.
 - *Mascot escape:* `park go; wait 5; mascot pop Bloop` (it squeals around the park and lands on the carousel, horses
   flying) · `mascot free all` at sunset.
 
+### S11 · Wind farms & power lines
+
+**Wind farms & power lines**: turbines fling their blades, pylons fall like dominoes, `power break pylon nearest`
+starts a line collapse; at night the town it fed goes dark.
+
+- **Wind turbines** (the white turbines on the countryside ridges): any hard hit (a crash at ~140 km/h, a rocket, a
+  blast, a plane) folds the tower at the waist (or fells it whole in a ground blast) away from the hit. The nacelle
+  tears loose and the **three 29 m blades fly off spinning like boomerangs** (≈ 35–45 m/s, 150–300 m): while faster
+  than 15 m/s a blade **cuts** what it hits (D01 impact around it: cars, trucks, trees, pylons, other turbines).
+- **Rotor clip:** anything fast (a jet, the hero) crossing a rotor disc **shears the rotor off** (the tower stays): a
+  pop at the hub, sparks, and the blades fly with part of your speed.
+- **Power lines** (steel pylons every ~290 m across the valleys): ram one (~95 km/h), shoot or blast it and it goes
+  over (30 t, D03 topple, crushes what it lands on). Each of its cables **snaps** in a blue-white arc flash (sparks,
+  a light flash, a crackling zap, electric damage at both ends and on the ground under them) and whips down as a real
+  rope; the cable **drags the next pylon down** toward the fallen one 0.5–1 s later (p 0.75 per span, up to 10 each
+  way: a line goes down like dominoes across the valley, a few km in a few seconds).
+- **Blackout (the touch):** the first pylon of a line takes the **nearest town's** mains with it: its lights flicker,
+  then the street lamps die **street by street** from the side the line comes in, the windows last. It stays dark
+  until `power reset`.
+- Broken turbines / pylons / cables stay down (also after the area reloads) until `power reset`.
+
+**Commands:**
+- `power` → nearest power line (id, distance, direction), pylons / turbines standing near you, pylons / turbines down,
+  rotors sheared, the longest domino, wreck bodies, cables whipping, towns dark.
+- `power go line [air]` → 300 m beside the nearest pylon line, facing it (ground: drive at it; `air`: 250 m up).
+- `power break pylon [nearest]` → the nearest pylon (≤ 2.5 km) falls away from you and starts the domino (p 0.9).
+- `power break turbine [nearest]` → the nearest turbine folds and throws its blades.
+- `power clip` → shears the nearest turbine's rotor off (blades only).
+- `power watch [s]` → a camera beside the line follows the newest fall (default 16 s, C cancels).
+- `power reset` → every turbine / pylon / cable stands again, towns relit.
+- Targets: `target pylon`, `target power line`, `target wind turbine` (fly … target wind turbine).
+- State: `gca.json().features.power` {pylons, turbines, pylonsDown, turbinesDown, rotorsOff, bodies, ropes, chains,
+  maxDomino, townsDark}.
+
+**Filmable scene — "Domino line":** `night; power go line; wait 6; power break pylon nearest; power watch` → the
+first pylon goes over in an arc flash, then the line falls pylon after pylon across the valley, cables whipping and
+sparking, and the town beyond flickers and goes dark street by street. Variant: `power go line; wait 6` then drive
+at the pylon in front of you with turbo.
+
 ### SH01 · Ships (eight real-scale ships + a jet ski, sea traffic on the lanes)
 
 The seas are alive. Nine original ships, built in code at **real proportions**, each with a silhouette you can tell
@@ -9270,6 +9309,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v694 · 2026-12-17:** Power lines and wind turbines are now physical: ram or blast a pylon and its cables snap in arc flashes and drag the line down pylon after pylon, and the nearest town goes dark street by street; turbines fold and fling their blades. Try: Tab > Chaos > Power > Domino line, or 'power go line' then 'power break pylon nearest; power watch'.
 
 - **v693 · 2026-12-17:** The Gullwing S seaplane and the Leviathan flying boat now land, float, taxi and take off on any sea or lake (spray off the floats, a slow-mo splashdown for the Leviathan); a crashing Leviathan sets off its eight engines one by one. Try: fly seaplane over lake agl 40 speed 34, then glide down onto the water.
 

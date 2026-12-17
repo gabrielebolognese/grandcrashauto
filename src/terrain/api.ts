@@ -142,6 +142,10 @@ declare module '../game/contracts' {
      * [x, y, z, yaw, scale] per instance (LOCAL base points); returns the count (≤ max, default 64).
      */
     scatterNear?(model: string, center: THREE.Vector3, radius: number, out: number[], max?: number): number;
+    /** T5 hook (S11): chunk scatter data (read only), hide one instance (persistent), restore hidden keys "cx,cz,t,i". */
+    scatterChunk?(cx: number, cz: number): import('./gen/scatterTypes').ScatterData | null;
+    scatterHide?(cx: number, cz: number, t: number, i: number): boolean;
+    scatterUnhide?(keys: readonly string[]): void;
     /**
      * B14 · the standing instances of a scatter model within `radius` m of a LOCAL point get the instance tint (r, g, b)
      * (≤ max, default 64). A NEGATIVE tint on a `glow` model = "spent": its pods (glow codes 4–5) vanish, the rest draws

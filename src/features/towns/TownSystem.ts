@@ -64,6 +64,12 @@ export class Town {
   darkT = 0;
   flickT = 0;
   flickNext = 0;
+  /** S11: the power line feeding the town is down: flicker, then the lamps die street by street from where the line
+   *  came in (cutX / cutZ ABSOLUTE, cutT s since the cut, −1 = settled dark), windows last. Stays dark until restored. */
+  cut = false;
+  cutT = -1;
+  cutX = 0;
+  cutZ = 0;
   readonly stats = { lots: 0, hiddenLots: 0, cars: 0 };
 
   constructor(readonly site: TownSite, readonly L: TownLayout) {
@@ -202,7 +208,8 @@ export class TownSystem implements FeatureSystem {
     for (let k = 0; k < this.list.length; k++) {
       const t = this.list[k];
       t.tower?.update(dt);
-      if (t.pendingDark >= 0 || t.dark || t.flickT > 0) this.powerStep(t, dt);
+      if (t.cut) this.cutStep(t, dt);
+      else if (t.pendingDark >= 0 || t.dark || t.flickT > 0) this.powerStep(t, dt);
     }
     this.cars.update(dt);
     if (this.job || this.pending.length || this.cellK < this.cells.length || this.routeJob) this.ensureTask();
@@ -436,6 +443,15 @@ export class TownSystem implements FeatureSystem {
       this.setAmbient(t, t.dist < (ctx.quality.level === 'low' ? 300 : TOWNS.ambient));
       this.setCrowds(t, t.dist < TOWNS.crowds.radius * (ctx.quality.level === 'low' ? 0.5 : 1));
       this.cars.add(t);
+      const cut = this.cuts.get(s.key);
+      if (cut) {
+        // S11: rebuilt while its line is still down: dark at once
+        t.cut = true;
+        t.cutX = cut.x;
+        t.cutZ = cut.z;
+        t.cutT = -1;
+        this.setPower(t, false);
+      }
       ctx.events.emit('towns.loaded', { key: s.key, name: s.name });
     } catch (err) {
       reportError(`[towns] build ${s.key} failed`, err);
@@ -894,7 +910,7 @@ export class TownSystem implements FeatureSystem {
   // ─────────────────────────────── blackout ───────────────────────────────
   /** Cut a town's power in `delay` s for ~30 s (then it flickers back on). */
   blackout(t: Town, delay: number): void {
-    if (t.pendingDark >= 0 || t.dark || t.flickT > 0) return;
+    if (t.cut || t.pendingDark >= 0 || t.dark || t.flickT > 0) return;
     t.pendingDark = delay;
   }
 
@@ -930,6 +946,59 @@ export class TownSystem implements FeatureSystem {
     }
   }
 
+  /** S11 · towns whose feeding line is down (key → ABSOLUTE point where the line comes in). */
+  private cuts = new Map<string, { x: number; z: number }>();
+
+  /** S11 · cut (on = true) / restore a town's mains. `ax / az` ABSOLUTE: the lamps die outward from there. */
+  cutPower(key: string, on: boolean, ax = 0, az = 0): boolean {
+    if (on) this.cuts.set(key, { x: ax, z: az });
+    else this.cuts.delete(key);
+    const t = this.towns.get(key);
+    if (!t) return on;
+    if (on) {
+      if (t.cut) return false;
+      t.cut = true;
+      t.cutX = ax;
+      t.cutZ = az;
+      t.cutT = 0;
+      t.pendingDark = -1;
+      t.darkT = 0;
+      t.flickT = 0;
+      if (GLOBAL_UNIFORMS.uNight.value > 0.2) this.ctx.events.emit('toast', { text: `⚡ The power line is down · ${t.site.name} goes dark`, ms: 2600 });
+      return true;
+    }
+    if (!t.cut) return false;
+    t.cut = false;
+    t.cutT = -1;
+    this.setPower(t, true);
+    return true;
+  }
+
+  /** Towns cut off right now (keys). */
+  cutKeys(): string[] {
+    return [...this.cuts.keys()];
+  }
+
+  /** S11 · 1.6 s of flicker, then a dark front (90 m/s) runs from the cut point; windows go when it has passed. */
+  private cutStep(t: Town, dt: number): void {
+    if (t.cutT < 0) return;
+    t.cutT += dt;
+    if (t.cutT < 1.6) {
+      t.flickNext -= dt;
+      if (t.flickNext <= 0) {
+        t.flickNext = 0.05 + Math.random() * 0.22;
+        this.setPower(t, t.dark);
+      }
+      return;
+    }
+    if (t.dark) this.setPower(t, true); // lamps back for the wave; windows go dark at its end
+    const reach = len2(t.L.cx - t.cutX, t.L.cz - t.cutZ) + t.L.radius * 1.3;
+    if ((t.cutT - 1.6) * 90 > reach) {
+      t.cutT = -1;
+      this.setPower(t, false);
+    }
+  }
+
   private setPower(t: Town, on: boolean): void {
     if (t.dark === !on) return;
     t.dark = !on;
@@ -949,6 +1018,8 @@ export class TownSystem implements FeatureSystem {
       const t = this.list[k];
       if (!t.shown || t.dark) continue;
       const tx = t.L.cx - o.x - cx, tz = t.L.cz - o.z - cz;
+      // S11: the dark front of a cut line (lamps inside it are off)
+      const front = t.cut && t.cutT >= 1.6 ? (t.cutT - 1.6) * 90 : -1;
       if (tx * tx + tz * tz > (650 + t.L.radius) ** 2) continue;
       const size = t.L.style.lamp === 'neon' ? 1.25 : t.L.style.lamp === 'lollipop' ? 1.1 : 0.9;
       const lamps = t.L.lamps;
@@ -958,6 +1029,7 @@ export class TownSystem implements FeatureSystem {
         const dx = x - cx, dy = l.y - cy, dz = z - cz;
         const d2 = dx * dx + dy * dy * 0.25 + dz * dz;
         if (d2 > 650 * 650) continue;
+        if (front >= 0 && (l.x - t.cutX) * (l.x - t.cutX) + (l.z - t.cutZ) * (l.z - t.cutZ) < front * front) continue;
         lamp(x, l.y, z, size, 6.5, l.gy, d2 < 260 * 260, d2, l.c ?? -1); // S05-b: neon / candy colours
       }
     }

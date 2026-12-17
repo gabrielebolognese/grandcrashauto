@@ -553,6 +553,18 @@ export class Terrain implements ITerrain {
     return this.scatter.breakInstance(cx, cz, t, i, energy, push, off.x, off.z);
   }
 
+  // T5 hook (S11): the power feature reads chunk scatter data (turbines, rotors, pylons, cable spans) and hides /
+  // restores single instances (see Scatter.hideInstance / unhideKeys).
+  scatterChunk(cx: number, cz: number): import('./gen/scatterTypes').ScatterData | null {
+    return this.scatter && !this.suspended ? this.scatter.dataAt(cx, cz) : null;
+  }
+  scatterHide(cx: number, cz: number, t: number, i: number): boolean {
+    return !!this.scatter && this.scatter.hideInstance(cx, cz, t, i);
+  }
+  scatterUnhide(keys: readonly string[]): void {
+    this.scatter?.unhideKeys(keys);
+  }
+
   /** B02: a live module stages the breaks of a scatter model itself (see api.ts). false = unknown model key. */
   scatterIntercept(model: string, fn: ScatterInterceptor | null): boolean {
     const t = MODEL_KEYS.indexOf(model);

@@ -31,6 +31,9 @@ export interface TownsApi {
   known(limit?: number): { site: TownSite; dist: number }[];
   /** Rebuild every loaded town (or one): buildings, water tower, gas station. */
   reset(t?: Town): number;
+  /** S11: cut (on) / restore a town's mains (ax / az ABSOLUTE: where the line comes in); towns cut off now. */
+  cutPower?(key: string, on: boolean, ax?: number, az?: number): boolean;
+  cutKeys?(): string[];
 }
 
 declare module '../../game/features' {
@@ -63,6 +66,8 @@ registerFeature({
       nearest: () => sys!.nearest(),
       known: (n) => sys!.knownNearest(n ?? 12),
       reset: (t) => sys!.reset(t),
+      cutPower: (key, on, ax, az) => sys!.cutPower(key, on, ax, az),
+      cutKeys: () => sys!.cutKeys(),
     };
     return Object.assign(sys, { uiUpdate: () => wrapAgent(ctx) });
   },
