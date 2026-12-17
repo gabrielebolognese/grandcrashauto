@@ -249,8 +249,9 @@ export class Walker implements IWalker {
   fallHook: WalkerFallHook | null = null;
   /** T8-N07: the tide carries you (crowd-surf). */
   carrier: WalkerCarrier | null = null;
-  /** T8-N07: carried this frame. */
+  /** T8-N07: carried this frame; the "on the hands" camera blend. */
   carried = false;
+  private surfK = 0;
   private roofRay: RAPIER_T.Ray | null = null;
   /** H06: the phone's JUMP slot button (the walk layer's own JUMP is hidden in hero mode). */
   touchJump = false;
@@ -1732,15 +1733,24 @@ export class Walker implements IWalker {
         eye.copy(this.wp).setY(this.wp.y + ey).addScaledVector(dir, 0.1);
         this.applyBob(eye);
       } else {
-        const tgt = _v3.copy(this.wp).setY(this.wp.y + 1.2 * this.sz);
-        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * this.sz);
-        eye.y += 0.5 * this.sz;
+        // T8-N07: crowd-surfing: a lower, closer camera riding on the hands
+        const sk = this.surfK;
+        const tgt = _v3.copy(this.wp).setY(this.wp.y + (1.2 - 0.55 * sk) * this.sz);
+        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * (1 - 0.25 * sk) * this.sz);
+        eye.y += (0.5 - 0.35 * sk) * this.sz;
         const gy = this.surfaceAt(eye.x, eye.z) + (this.inWater ? 1.6 : 0.4);
         if (eye.y < gy) eye.y = gy;
       }
       _m.lookAt(eye, _v3.copy(eye).add(dir), UP);
       cam.quaternion.setFromRotationMatrix(_m);
       cam.position.copy(eye);
+      // T8-N07: the hands roll you gently while you ride the tide
+      this.surfK += ((this.carried ? 1 : 0) - this.surfK) * Math.min(1, dt * 2);
+      if (this.surfK > 0.01) {
+        const tt = this.clock;
+        cam.rotateZ((Math.sin(tt * 1.3) * 0.07 + Math.sin(tt * 2.9 + 1) * 0.03) * this.surfK);
+        cam.position.y += Math.sin(tt * 3.7) * 0.12 * this.surfK;
+      }
     }
     if (this.shakeT > 0) {
       this.shakeT -= dt;

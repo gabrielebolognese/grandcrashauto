@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1053 · 2026-12-17
+Endpoint version: 1054 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13759,6 +13759,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1054 · 2026-12-17:** Any heavy body (traffic, trucks, buses you drive) now ploughs a bow wave through the Human Tide and feels its drag; stalled cars float on the pile and drift with it; crowds ahead of the flood panic and props get shoved; crowd-surfing gets a low rolling 'on the hands' camera. Try: tide 20000 toward me, then become a truck.
 
 - **v1053 · 2026-12-17:** Planned: a 60 m road roller that irons traffic into stickers, tyres that drive up skyscrapers and across ceilings, and explosive cord you draw with your tyres and light.
 

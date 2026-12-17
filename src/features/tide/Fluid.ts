@@ -41,6 +41,8 @@ export interface TideLot {
   roof: boolean;
   /** Game time of the last contact (front decays without pressure). */
   touchT: number;
+  /** Game time of the last D01 crush hit on its ground floor. */
+  dmgT: number;
 }
 
 export class Grid {
@@ -259,7 +261,7 @@ export class Grid {
           this.lotKey.set(key, li);
           this.lots.push({
             set, id: lotId, cx: s.cx, cz: s.cz, base: s.y, top: s.y + s.h, floorH: Math.max(2.6, s.floorH || 3.4),
-            front: 0, load: 0, cw: 0, cx2: 0, cz2: 0, cl: 0, glassAt: 0, fallen: false, roof: false, touchT: -1e9,
+            front: 0, load: 0, cw: 0, cx2: 0, cz2: 0, cl: 0, glassAt: 0, fallen: false, roof: false, touchT: -1e9, dmgT: -1e9,
           });
         }
         const L = this.lots[li];
@@ -305,6 +307,40 @@ export class Grid {
     }
     const L = this.lots[li];
     if (L) L.fallen = true;
+  }
+
+  /** The nearest open (non-building) cell centre to a LOCAL point within maxR cells → out; false = none. */
+  nearestOpen(x: number, z: number, maxR: number, out: { x: number; z: number }): boolean {
+    const c = this.cellAt(x, z);
+    if (c < 0) return false;
+    if (!this.wall[c]) {
+      out.x = x;
+      out.z = z;
+      return true;
+    }
+    const n = this.n, ci = c % n, cj = (c - ci) / n;
+    for (let r = 1; r <= maxR; r++) {
+      let best = -1, bd = Infinity;
+      for (let j = cj - r; j <= cj + r; j++) {
+        if (j < 0 || j >= n) continue;
+        for (let i = ci - r; i <= ci + r; i++) {
+          if (i < 0 || i >= n || (Math.abs(i - ci) !== r && Math.abs(j - cj) !== r)) continue;
+          const k = j * n + i;
+          if (this.wall[k]) continue;
+          const d = (i - ci) ** 2 + (j - cj) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = k;
+          }
+        }
+      }
+      if (best >= 0) {
+        out.x = this.x0 + ((best % n) + 0.5) * this.cs;
+        out.z = this.z0 + (Math.floor(best / n) + 0.5) * this.cs;
+        return true;
+      }
+    }
+    return false;
   }
 
   lotIndex(set: string, id: number): number {

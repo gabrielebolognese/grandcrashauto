@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type RAPIER_T from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
+import { G as GR, RAPIER } from '../../core/Physics';
 import type { FeatureSystem } from '../../game/features';
 import type { Handoff } from '../../game/registry';
 import type { HudButtonHandle } from '../../game/contracts';
@@ -27,6 +29,8 @@ const _v2 = new THREE.Vector3();
 const _rt = { x: 0, y: 0, z: 0 };
 const _rv = { x: 0, y: 0, z: 0 };
 const _imp = { x: 0, y: 0, z: 0 };
+const _rot = { x: 0, y: 0, z: 0, w: 1 };
+const _xz = { x: 0, z: 0 };
 const _hd: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
 export interface TideStats {
@@ -98,6 +102,24 @@ export class TideSystem implements FeatureSystem {
   /** Surf: the player is being carried. */
   carriedNow = false;
   private meanSpeed = 0;
+  // the broad scan
+  private scanT = 0;
+  private ownBody: RAPIER_T.RigidBody | null = null;
+  private readonly movers = new Float64Array(24 * 3);
+  private moverN = 0;
+  private readonly found = new Float64Array(64);
+  private foundN = 0;
+  private cuboid: RAPIER_T.Cuboid | null = null;
+  private cubH = { x: 0, z: 0 };
+  /** Tide bbox (LOCAL) from the last step. */
+  private bx0 = 0;
+  private bx1 = -1;
+  private bz0 = 0;
+  private bz1 = -1;
+  // the front's run direction + C04 reactions
+  private fvx = 0;
+  private fvz = 0;
+  private panicT = 0;
   private surfOffUntil = -1;
   private carrierFn: WalkerCarrier;
   private chip: HudButtonHandle | null = null;
@@ -199,6 +221,11 @@ export class TideSystem implements FeatureSystem {
     if (first || g.cellAt(x, z) < 0) {
       g.centre(x, z, gy);
       g.rasterBuildings();
+    }
+    // poured onto a roof / into a building: the nearest street
+    if (g.nearestOpen(x, z, 60, _xz)) {
+      x = _xz.x;
+      z = _xz.z;
     }
     const l = len2(dx, dz) || 1;
     this.pourX = x;
@@ -389,6 +416,12 @@ export class TideSystem implements FeatureSystem {
       this.recentreT = 1;
       this.recentre();
     }
+    // C04: crowds and walkers ahead of the front panic; props in its run get shoved (stampede line)
+    this.panicT -= dt;
+    if (this.panicT <= 0 && this.frontW > 0) {
+      this.panicT = 1.5;
+      this.reactFront();
+    }
     for (let k = this.clearQ.length - 1; k >= 0; k--) {
       if (this.t < this.clearQ[k].at) continue;
       g.clearLot(this.clearQ[k].li);
@@ -410,6 +443,23 @@ export class TideSystem implements FeatureSystem {
     const cam = this.ctx.engine.camera.position;
     R.update(A, this.t, TIDE.refreshS, dt, cam.x, cam.z);
     this.ctx.audio.cineTide?.feed(R.hear, this.meanSpeed, this.climbing);
+  }
+
+  /** The front scares the people ahead of it and shoves the props in its run. */
+  private reactFront(): void {
+    const ctx = this.ctx;
+    const f = this.front(_v);
+    if (!f) return;
+    try {
+      ctx.features.crowds2?.panic(f, 90);
+    } catch {
+      /* crowds */
+    }
+    const sp = len2(this.fvx, this.fvz);
+    if (sp < 2) return;
+    ctx.events.emit('crowds2.stampede', {
+      x: f.x, z: f.z, dx: this.fvx / sp, dz: this.fvz / sp, len: Math.min(60, sp * 6), delay: 0, width: 14, people: Math.min(5000, this.live),
+    });
   }
 
   // ─────────────────────────────── crowd-surf ───────────────────────────────
@@ -653,7 +703,8 @@ export class TideSystem implements FeatureSystem {
     this.climbing = this.onRoofs = this.piled = 0;
     this.pyrN = 0;
     this.maxLayers = 0;
-    let fx = 0, fz = 0, fw = 0, spS = 0, spN = 0;
+    let fx = 0, fz = 0, fw = 0, spS = 0, spN = 0, fvx = 0, fvz = 0;
+    let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
     const layer = C.layer, layerH = C.layerH;
     const goalOn = this.goal !== 'none' && !this.draining;
     const P = C.pressure, relax = 1 / Math.max(0.05, C.relax);
@@ -846,8 +897,22 @@ export class TideSystem implements FeatureSystem {
       if (w > 9) {
         fx += nx * w;
         fz += nz * w;
+        fvx += vx * w;
+        fvz += vz * w;
         fw += w;
       }
+      if (nx < bx0) bx0 = nx;
+      if (nx > bx1) bx1 = nx;
+      if (nz < bz0) bz0 = nz;
+      if (nz > bz1) bz1 = nz;
+    }
+    this.bx0 = bx0;
+    this.bx1 = bx1;
+    this.bz0 = bz0;
+    this.bz1 = bz1;
+    if (fw > 0) {
+      this.fvx = fvx / fw;
+      this.fvz = fvz / fw;
     }
     if (fw > 0) {
       const k = Math.min(1, h * 2);
@@ -968,6 +1033,16 @@ export class TideSystem implements FeatureSystem {
         }
         this.ctx.events.emit('tide.climb', { position: _v, height: L.front, lot: L.id });
       }
+      // a deep pile against the ground floor caves doors and shopfronts in (D01 impact)
+      if (L.cl > 4 && L.cw > 0 && this.t - L.dmgT > 2) {
+        L.dmgT = this.t;
+        _v.set(L.cx2 / L.cw, L.base + 1.5, L.cz2 / L.cw);
+        try {
+          this.ctx.damage?.apply({ position: _v, radius: 4, impulse: 1 + L.cl * 0.3, kind: 'impact', source: 'tide' });
+        } catch {
+          /* d01 */
+        }
+      }
       // overloaded: it comes down toward the crowd
       if (L.load > 40 && L.load >= C.toppleK * Math.max(10, H) * (this.cap / 20000)) this.topple(g, li, L);
     }
@@ -1058,9 +1133,13 @@ export class TideSystem implements FeatureSystem {
 
   // ─────────────────────────────── hits ───────────────────────────────
 
-  /** The player's vehicle / body ploughing through: bow wave, ragdolls, drag. */
+  /**
+   * What ploughs through the tide: the player (its handoff; the car's chassis or the nearest scanned body gives the
+   * drag a mass) every frame, plus up to 16 other dynamic bodies > 400 kg (one broad Rapier query over the tide every
+   * 0.1 s: traffic, trucks, wrecks, spawned cars) swept from their last position. Slow bodies in a deep pile float on
+   * it and drift with the crowd (≤ `carried`).
+   */
   private plough(dt: number): void {
-    const A = this.A!, g = this.grid!;
     const ctx = this.ctx;
     if (dt <= 0) return;
     const hd = ctx.control.handoff(_hd);
@@ -1069,22 +1148,112 @@ export class TideSystem implements FeatureSystem {
     const sx = Number.isFinite(this.prevX) ? this.prevX : px, sz = Number.isFinite(this.prevZ) ? this.prevZ : pz;
     this.prevX = px;
     this.prevZ = pz;
-    const speed = len2(v.x, v.z);
-    if (speed < TIDE.hitSpeed || this.carriedNow) return;
+    // the broad scan (10 Hz)
+    this.scanT -= dt;
+    if (this.scanT <= 0) {
+      this.scanT = 0.1;
+      this.scan(px, pz);
+    }
     const mode = ctx.game.mode;
-    const body = mode === 'car' ? ctx.vehicle.chassis : null;
-    const r = mode === 'car' ? 2.3 : mode === 'foot' ? 0.8 : 3;
+    const own = mode === 'car' ? ctx.vehicle.chassis : this.ownBody;
+    if (!this.carriedNow) {
+      const r = mode === 'car' ? 2.3 : mode === 'foot' ? 0.8 : own ? this.radiusOf(own.mass()) : 3;
+      this.sweep(sx, sz, px, p.y, pz, v.x, v.z, r, own, dt);
+    }
+    if (own && len2(v.x, v.z) < 4) this.floatBody(own, this.grid!, dt);
+    // the other movers
+    const world = ctx.physics.world;
+    for (let k = 0; k < this.moverN; k++) {
+      const body = world.getRigidBody(this.movers[k * 3]);
+      if (!body || body.isSleeping()) continue;
+      const t = body.translation(_rt);
+      const lv = body.linvel(_rv);
+      const ox = this.movers[k * 3 + 1], oz = this.movers[k * 3 + 2];
+      this.movers[k * 3 + 1] = t.x;
+      this.movers[k * 3 + 2] = t.z;
+      const sp = len2(lv.x, lv.z);
+      if (sp >= TIDE.hitSpeed) this.sweep(ox, oz, t.x, t.y, t.z, lv.x, lv.z, this.radiusOf(body.mass()), body, dt);
+      else if (sp < 4) this.floatBody(body, this.grid!, dt);
+    }
+  }
+
+  private radiusOf(mass: number): number {
+    return 1.2 + 0.95 * Math.cbrt(Math.max(0.2, mass / 1000));
+  }
+
+  /** Dynamic bodies > 400 kg over the tide (≤ `carried`), the player's own body (nearest within 4 m of the handoff). */
+  private scan(px: number, pz: number): void {
+    const A = this.A!, ctx = this.ctx;
+    this.ownBody = null;
+    this.moverN = 0;
+    if (A.live === 0 || this.bx1 < this.bx0) return;
+    const hx = (this.bx1 - this.bx0) / 2 + 6, hz = (this.bz1 - this.bz0) / 2 + 6;
+    if (!this.cuboid || Math.abs(this.cubH.x - hx) > 2 || Math.abs(this.cubH.z - hz) > 2) {
+      this.cuboid = new RAPIER.Cuboid(hx + 2, 60, hz + 2);
+      this.cubH.x = hx;
+      this.cubH.z = hz;
+    }
+    const c = this.grid!.cellAt((this.bx0 + this.bx1) / 2, (this.bz0 + this.bz1) / 2);
+    const cy = c >= 0 ? this.grid!.floorOf(c) : 0;
+    _v.set((this.bx0 + this.bx1) / 2, cy + 20, (this.bz0 + this.bz1) / 2);
+    this.foundN = 0;
+    try {
+      ctx.physics.world.intersectionsWithShape(_v, _rot, this.cuboid, this.onCollider, RAPIER.QueryFilterFlags.EXCLUDE_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+    } catch {
+      return;
+    }
+    const world = ctx.physics.world;
+    const player = ctx.game.mode === 'car' ? ctx.vehicle.chassis : null;
+    let bestD = 16;
+    const cap = Math.min(TIDE.carried, this.movers.length / 3);
+    for (let k = 0; k < this.foundN; k++) {
+      const body = world.getRigidBody(this.found[k]);
+      if (!body || body === player || !body.isDynamic() || body.isSleeping()) continue;
+      const m = body.mass();
+      if (m < 400) continue;
+      const t = body.translation(_rt);
+      const dp = (t.x - px) ** 2 + (t.z - pz) ** 2;
+      if (dp < bestD) {
+        // the body you drive (truck, bus, tank…): the player's sweep uses it
+        bestD = dp;
+        this.ownBody = body;
+        continue;
+      }
+      if (this.moverN >= cap) continue;
+      const o = this.moverN * 3;
+      this.movers[o] = body.handle;
+      this.movers[o + 1] = t.x;
+      this.movers[o + 2] = t.z;
+      this.moverN++;
+    }
+  }
+
+  private readonly onCollider = (col: RAPIER_T.Collider): boolean => {
+    if (this.foundN >= this.found.length) return false;
+    const body = col.parent();
+    if (!body || body.isFixed()) return true;
+    if ((col.collisionGroups() >>> 16) & GR.NPC) return true;
+    const h = body.handle;
+    for (let k = 0; k < this.foundN; k++) if (this.found[k] === h) return true;
+    this.found[this.foundN++] = h;
+    return true;
+  };
+
+  /** One swept mover (segment s → p, radius r, velocity v): bow wave, ragdolls, drag on its body. */
+  private sweep(sx: number, sz: number, px: number, py: number, pz: number, vx: number, vz: number, r: number, body: RAPIER_T.RigidBody | null, dt: number): void {
+    const A = this.A!, g = this.grid!;
+    const speed = len2(vx, vz);
+    if (speed < TIDE.hitSpeed) return;
     const c0 = g.cellAt(px, pz);
     if (c0 < 0) return;
-    // segment s → p, the cells round it
     const ex = px - sx, ez = pz - sz;
     const el2 = ex * ex + ez * ez;
     const R = r + 2.5;
     const i0 = Math.max(0, Math.floor((Math.min(sx, px) - R - g.x0) / g.cs)), i1 = Math.min(g.n - 1, Math.floor((Math.max(sx, px) + R - g.x0) / g.cs));
     const j0 = Math.max(0, Math.floor((Math.min(sz, pz) - R - g.z0) / g.cs)), j1 = Math.min(g.n - 1, Math.floor((Math.max(sz, pz) + R - g.z0) / g.cs));
     if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return;
-    const ux = v.x / speed, uz = v.z / speed;
-    this.pyramidHit(px, pz, p.y, ux, uz);
+    const ux = vx / speed, uz = vz / speed;
+    this.pyramidHit(px, pz, py, ux, uz);
     this.ragLeft = TIDE.hitRagdolls;
     let hits = 0;
     for (let j = j0; j <= j1; j++) {
@@ -1100,18 +1269,16 @@ export class TideSystem implements FeatureSystem {
             else if (k > 1) k = 1;
             const qx = A.x[i] - (sx + ex * k), qz = A.z[i] - (sz + ez * k);
             const d = len2(qx, qz);
-            const dy = A.y[i] - p.y;
-            if (d < R && dy > -2.5 && dy < 3.5) {
+            const dy = A.y[i] - py;
+            if (d < R && dy > -2.5 - r * 0.3 && dy < 3.5) {
               const nl = d || 1;
               const nx = d > 1e-3 ? qx / nl : -uz, nz = d > 1e-3 ? qz / nl : ux;
               if (d < r) {
                 hits++;
                 const up = 3 + Math.random() * 5 + speed * 0.12;
-                if (this.ragLeft > 0 && Math.random() < 0.6 && this.launch(A, i, v.x * (0.7 + 0.4 * Math.random()) + nx * 3, up, v.z * (0.7 + 0.4 * Math.random()) + nz * 3)) this.ragLeft--;
-                else {
-                  // the bow wave: sprayed sideways and up
-                  this.fling(A, i, nx * speed * 0.45 + v.x * 0.45, up * 0.8, nz * speed * 0.45 + v.z * 0.45);
-                }
+                if (this.ragLeft > 0 && Math.random() < 0.6 && this.launch(A, i, vx * (0.7 + 0.4 * Math.random()) + nx * 3, up, vz * (0.7 + 0.4 * Math.random()) + nz * 3)) this.ragLeft--;
+                // the bow wave: sprayed sideways and up
+                else this.fling(A, i, nx * speed * 0.45 + vx * 0.45, up * 0.8, nz * speed * 0.45 + vz * 0.45);
               } else if (s === ST.run) {
                 // shoved aside
                 A.vx[i] += nx * speed * 0.35;
@@ -1124,29 +1291,25 @@ export class TideSystem implements FeatureSystem {
         }
       }
     }
-    if (hits > 0) {
-      ctx.events.emit('tide.hit', { position: _v.set(px, p.y, pz), count: hits, speed });
-      if (body) {
-        // drag ∝ the people pushed (capped at dragMaxG)
-        const m = body.mass();
-        const dens = g.densAt(px, pz);
-        const f = Math.min(TIDE.dragMaxG * G * m, TIDE.drag * Math.max(dens, hits * 0.4) * speed * speed * r * 2);
-        const J = f * dt;
-        _imp.x = -ux * J;
-        _imp.y = 0;
-        _imp.z = -uz * J;
-        try {
-          body.applyImpulse(_imp, true);
-        } catch {
-          /* body gone */
-        }
-      }
+    if (hits === 0) return;
+    this.ctx.events.emit('tide.hit', { position: _v.set(px, py, pz), count: hits, speed });
+    if (!body) return;
+    // drag ∝ the people pushed (capped at dragMaxG): a bus keeps going, a car stalls in a deep pile
+    const m = body.mass();
+    const dens = g.densAt(px, pz);
+    const f = Math.min(TIDE.dragMaxG * G * m, TIDE.drag * Math.max(dens, hits * 0.4) * speed * speed * r * 2);
+    const J = f * dt;
+    _imp.x = -ux * J;
+    _imp.y = 0;
+    _imp.z = -uz * J;
+    try {
+      body.applyImpulse(_imp, true);
+    } catch {
+      /* body gone */
     }
-    // a car stalled in a deep pile floats on it (driftwood)
-    if (body && speed < 4) this.floatBody(body, g, dt);
   }
 
-  private floatBody(body: NonNullable<GameContext['vehicle']['chassis']>, g: Grid, dt: number): void {
+  private floatBody(body: RAPIER_T.RigidBody, g: Grid, dt: number): void {
     const t = body.translation(_rt);
     const c = g.cellAt(t.x, t.z);
     if (c < 0 || g.wall[c]) return;
