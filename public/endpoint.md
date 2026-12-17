@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 890 · 2026-12-17
+Endpoint version: 891 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8270,6 +8270,50 @@ Filmable scenes:
 - Pull it down: `teleport city; wait 1; become jet.viper; wait 1; string me to tallest steel; string strength 3`, then
   full power away from the tower.
 
+### T2-N10 · Size ray
+
+**Grow anything that moves ×24, or shrink it to a toy.** A god ray: a ribbon of light from the lower right of the
+screen hits the thing under the crosshair, it glows (mint = grow, lilac = shrink), overshoots like a spring and
+settles at its new size. Colliders follow the visual (20 Hz while the spring moves), growth goes UP and OUT (the
+bottom stays on the ground) and shoves the neighbours away (a growing bus pushes the cars beside it into the shop
+fronts). **Mass follows size** (× s^2.2): speed is kept, so a grown car that was moving keeps going with a glacier's
+momentum. Grown things (×4 and more) landing faster than 6 m/s hit like meteors: a D01 impact at the contact (radius
+3 × s), a dust ring and a boom; ×8+ adds a shockwave, ×12+ a hit-stop and a director cut. A first swell past ×8 gets
+a director "reveal" cut and a beat of slow-mo. Below ×0.05 a thing **pops out of existence** (a puff and a pip).
+
+- Works on: spawned crates and dumb cars (`spawn crate`, `spawn car`), V01 fleet vehicles (buses, trucks, `spawn bus`:
+  rebuilt at the new size with their wheels, so they still drive), sky-traffic planes, plane wreck pieces, debris
+  and any other moving body whose visual can be found. Static things (buildings, terrain, trees) answer with a
+  "rooted" fizzle. People: not yet.
+- Range ×0.05 … ×24 (phones ×16). Up to 24 things at a non-unit size (phones 10); the next one "bakes" the oldest
+  (it keeps its size and leaves the list).
+- "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form). The chase
+  camera pulls back with your size. Cars / planes: not yet (says so).
+
+Controls: PC **5** fires at the crosshair with the current mode (mouse wheel while 5 is held = mode: GROW ×2 · GROW ×4
+· SHRINK ×½ · SET ×16 · SET ×0.1 · ME bigger · ME smaller · RESET) · **hold 5** on a target = keeps growing / shrinking
+while held (a rising whine), release = springy settle · **Shift+5** = everything back to its own size (eased over ~1 s).
+Pad: **View + RB** (POWER, when the size ray was the last god power): tap = fire, hold = continuous; while View is
+held **LT** = shrink ×½, **RT** = grow ×2. Phone: ☰ GOD → World → Size ray (📏 Grow ahead, 🔬 Shrink ahead, 🦖 Make
+me huge, 🐜 Make me tiny, ↺ Reset sizes, the ray mode) and then the **📏** context button (tap = fire at the screen
+centre, long-press = next mode). Map: a car / plane / ship card → **📏 Grow** (×4) / **🔬 Shrink** (×¼): the ray comes
+down from the sky.
+
+Commands:
+- `size grow [xN] [target]` (default ×2; `x16` multiplies) · `size shrink [xN] [target]` (default ×½; `x0.1` or `x10`
+  both mean a tenth) · `size set <s> <target>` (to exactly ×s) · `size x4 <target>` = set.
+- Targets: nothing = the crosshair · `ahead N` (the nearest moving thing N m ahead) · `at <ax> <az>` (ABSOLUTE) ·
+  `spawned last` · `bus nearest` / `car nearest` / `truck nearest` / `plane nearest` / `thing nearest` · `me` · a
+  place phrase (the nearest moving thing there).
+- `size me <s>` · `size me bigger|smaller|reset` · `size reset [all|now|<target>]` · `size list` ·
+  `size mode grow|grow4|shrink|set16|set01|mebig|mesmall|reset` · `size fire [mode]`. Aliases: `sizeray`, `resize`.
+  Map: `map act grow <target>` / `map act shrink <target>`.
+- State: `gca.json().features.size = { mode, scaled: [{ id, kind, s, target, mass }], me, meHook }`.
+
+Scene (the giant bus): `teleport city; spawn bus ahead 40; wait 1.5; size grow x8 bus nearest; wait 3; size grow x2 bus nearest; director on`
+Scene (the size drop): `teleport city; spawn bus ahead 60 sky; wait 1.2; size set 16 spawned last; wait 5` (a bus dropped from the sky, grown ×16 mid-air: the landing is a D01 impact + shockwave + hit-stop)
+Scene (toy plane): `map plane nearest; size shrink x0.1 plane nearest; wait 2`
+
 ### T2-N11 · Tilt
 
 **Put the world on a hinge.** A god power that swings gravity away from straight down. Every dynamic body follows it
@@ -11720,6 +11764,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v891 · 2026-12-17:** New god power: press 5 at a car, bus, crate or plane to grow it ×2 (wheel while holding 5 = mode: ×4, shrink, set ×16 / ×0.1, reset; hold = continuous; Shift+5 resets). Grown things keep their speed, shove neighbours and land like meteors. Phone: ☰ → World → Size ray, then 📏; command: size grow x8 bus nearest.
 
 - **v890 · 2026-12-17:** The forest's teleport places (fire lookouts, logging camps) are now found in the background after you arrive instead of freezing a frame for up to 2 s; check with 'streaming places 12'.
 

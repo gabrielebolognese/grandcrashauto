@@ -8,6 +8,7 @@ import type { DestructibleHandle } from '../../damage/types';
 import { track, untrack } from '../budget';
 import { SPAWN } from '../config';
 import { crateTexture } from './crateTexture';
+import type { SizedSpawn } from './DumbCars';
 import { setUpdateRange } from '../../../core/nogc';
 
 /**
@@ -399,6 +400,47 @@ export class Crates {
       c.dmg?.setBounds(_half.set(c.sx / 2, c.sy / 2, c.sz / 2));
     }
     this.poseGroup(g, g.gp, g.gq);
+  }
+
+  // ─────────────────────────────── T2-N10 size ray ───────────────────────────────
+  /** The live crate behind this collider (the size ray), else null. */
+  byCollider(h: number): SizedSpawn | null {
+    const c = this.byCol.get(h);
+    if (!c || c.dead) return null;
+    return {
+      kind: 'crate',
+      body: () => (!c.dead && c.body.isValid() ? c.body : null),
+      alive: () => !c.dead,
+      object: () => null,
+      scale: () => c.size,
+      scaleBy: (r: number) => this.scaleCrate(c, r),
+      despawn: () => this.remove(c),
+    };
+  }
+
+  /** One crate re-sized in place by a ratio (pose and velocity kept), mass ~ s^2.2, break threshold ~ s². */
+  private scaleCrate(c: Crate, r: number): void {
+    if (c.dead || !(r > 0) || Math.abs(r - 1) < 1e-5) return;
+    c.sx *= r;
+    c.sy *= r;
+    c.sz *= r;
+    c.ox *= r;
+    c.oy *= r;
+    c.oz *= r;
+    c.size = Math.cbrt(c.sx * c.sy * c.sz);
+    c.dirty = true;
+    const col = this.ctx.physics.world.getCollider(c.col);
+    if (col) {
+      try {
+        const k = c.size / SPAWN.crateSize;
+        col.setHalfExtents({ x: c.sx / 2, y: c.sy / 2, z: c.sz / 2 });
+        col.setMass(Math.max(2, SPAWN.crateMass * Math.pow(k, 2.2)));
+        col.setContactForceEventThreshold(SPAWN.crateBreakMin * (c.look === 1 ? 0.45 : 1) * k * k);
+      } catch {
+        /* removed under us */
+      }
+    }
+    c.dmg?.setBounds(_half.set(c.sx / 2, c.sy / 2, c.sz / 2));
   }
 
   /** Exact bounds: every live crate's 8 corners through `toFrame`. */

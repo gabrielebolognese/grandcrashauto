@@ -6,6 +6,9 @@ import { CamPose, critStep, expK, smooth01, smoothDamp, smoothDampAngle, type Sp
 import type { CarFrame } from './CarFrame';
 import { clampAboveGround, Occluder } from './Occluder';
 
+/** T2-N10 size ray: the player's own size (×, eased by the size feature); the chase distance and height follow it. */
+export const CHASE_SIZE = { k: 1 };
+
 /**
  * Chase camera (SPEC §11).
  *  - Heading: critically damped spring toward the car's nose, leaning toward the velocity direction (a little when
@@ -101,8 +104,8 @@ export class ChaseCam {
 
   private sizeK(f: CarFrame): number {
     // T6 hook (V03): a bus / truck / semi + trailer (VehicleState.rigLength) pulls the chase cam back over the rig
-    if (f.rigLength > 5) return clamp(f.rigLength / 5, 1.15, 4.2) * CONFIG.camera.sizeScale;
-    return clamp(f.length / 4.3, 0.85, 1.45) * CONFIG.camera.sizeScale;
+    if (f.rigLength > 5) return clamp(f.rigLength / 5, 1.15, 4.2) * CONFIG.camera.sizeScale * CHASE_SIZE.k;
+    return clamp(f.length / 4.3, 0.85, 1.45) * CONFIG.camera.sizeScale * CHASE_SIZE.k;
   }
 
   private targetDist(f: CarFrame): number {
@@ -122,7 +125,7 @@ export class ChaseCam {
     if (f.exploded) h *= c.wreckHeight;
     h *= 1 - c.turboLower * f.turbo;
     h *= 1 - c.tunnelLower * f.tunnel;
-    return h * lerp(1, this.zoom, 0.7);
+    return h * lerp(1, this.zoom, 0.7) * CHASE_SIZE.k;
   }
 
   private targetFov(f: CarFrame): number {

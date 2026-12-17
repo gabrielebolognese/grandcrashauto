@@ -79,6 +79,17 @@ function massK(sc: THREE.Vector3): number {
   return Math.max(0.05, Math.min(60, sc.x * sc.y * sc.z));
 }
 
+/** T2-N10: a spawned crate / dumb car the size ray re-sizes live (scale = a linear measure, 1 = as spawned). */
+export interface SizedSpawn {
+  readonly kind: 'car' | 'crate';
+  body(): RAPIER.RigidBody | null;
+  alive(): boolean;
+  object(): THREE.Object3D | null;
+  scale(): number;
+  scaleBy(ratio: number): void;
+  despawn(): void;
+}
+
 export class DumbCars {
   private cars: DumbCar[] = [];
   private paint = 0;
@@ -291,6 +302,54 @@ export class DumbCars {
     }
     car.dmg?.setBounds(_l.copy(he).multiply(sc));
     this.pose(car, car.gp, car.gq);
+  }
+
+  // ─────────────────────────────── T2-N10 size ray ───────────────────────────────
+  /** The live car whose collider this is (the size ray), else null. */
+  byCollider(h: number): SizedSpawn | null {
+    for (const car of this.cars) {
+      if (!car.alive || !car.cols.includes(h)) continue;
+      return {
+        kind: 'car',
+        body: () => (car.alive && car.body.isValid() ? car.body : null),
+        alive: () => car.alive,
+        object: () => car.vis.root,
+        scale: () => Math.cbrt(car.sc.x * car.sc.y * car.sc.z),
+        scaleBy: (r: number) => this.scaleBy(car, r),
+        despawn: () => this.remove(car),
+      };
+    }
+    return null;
+  }
+
+  /** Re-size in place by a ratio: pose and velocity kept (the ray anchors the bottom), mass ~ s^2.2. */
+  private scaleBy(car: DumbCar, r: number): void {
+    if (!car.alive || !(r > 0) || Math.abs(r - 1) < 1e-5) return;
+    car.sc.multiplyScalar(r);
+    car.vis.root.scale.copy(car.sc);
+    const k = Math.cbrt(car.sc.x * car.sc.y * car.sc.z);
+    car.mass = Math.max(2, car.mass0 * Math.pow(k, 2.2));
+    const world = this.ctx.physics.world;
+    const he = car.he0;
+    const off = car.off0;
+    const sc = car.sc;
+    const c1 = world.getCollider(car.cols[0]);
+    const c2 = car.cols.length > 1 ? world.getCollider(car.cols[1]) : null;
+    try {
+      if (c1) {
+        c1.setHalfExtents({ x: he.x * sc.x, y: he.y * sc.y, z: he.z * sc.z });
+        c1.setTranslationWrtParent({ x: off.x * sc.x, y: off.y * sc.y, z: off.z * sc.z });
+        c1.setMass(car.mass * 0.8);
+      }
+      if (c2) {
+        c2.setHalfExtents({ x: he.x * 0.92 * sc.x, y: car.blockH0 * sc.y, z: he.z * 0.86 * sc.z });
+        c2.setTranslationWrtParent({ x: off.x * sc.x, y: (car.low0 + car.blockH0) * sc.y, z: off.z * sc.z });
+        c2.setMass(car.mass * 0.2);
+      }
+    } catch {
+      /* removed under us */
+    }
+    car.dmg?.setBounds(_l.copy(he).multiply(sc));
   }
 
   private centerOf(car: DumbCar): THREE.Vector3 {

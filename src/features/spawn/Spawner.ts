@@ -7,7 +7,7 @@ import type { FeatureSystem } from '../../game/features';
 import { registry, type SpawnableDef, type SpawnAt, type SpawnHandle } from '../../game/registry';
 import { activeBodies, maxActiveBodies, spawnedCap } from './budget';
 import { Crates } from './builtins/Crates';
-import { DumbCars } from './builtins/DumbCars';
+import { DumbCars, type SizedSpawn } from './builtins/DumbCars';
 import { Ramps } from './builtins/Ramps';
 import { SPAWN } from './config';
 import { layout } from './layout';
@@ -53,6 +53,8 @@ export interface SpawnApi {
   /** Bumps when something is spawned / despawned (the god menu rebuilds its Again / Clear cards). */
   readonly version: number;
   log(): readonly SpawnLogEntry[];
+  /** T2-N10: the spawned crate / dumb car behind a collider handle (the size ray re-sizes it live), else null. */
+  sizeHandle?(collider: number): SizedSpawn | null;
   /** Built-in crates / cars / ramps (stats). */
   stats(): Record<string, number>;
   /** Log something another feature created for the player (G03's leave-behind car twin): it counts toward the cap
@@ -183,6 +185,10 @@ export class Spawner implements FeatureSystem, SpawnApi {
 
   log(): readonly SpawnLogEntry[] {
     return this.entries;
+  }
+
+  sizeHandle(collider: number): SizedSpawn | null {
+    return this.crates.byCollider(collider) ?? this.dumbCars.byCollider(collider);
   }
 
   spawnItem(id: string, o: Omit<SpawnArgs, 'query'> = {}): string {
