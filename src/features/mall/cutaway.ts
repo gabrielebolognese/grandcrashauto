@@ -61,7 +61,6 @@ function patchCut(mat: THREE.Material, key: string, extra?: (s: THREE.WebGLProgr
 
 let shell: THREE.MeshStandardMaterial | null = null;
 let glass: THREE.MeshStandardMaterial | null = null;
-let lamps: THREE.MeshBasicMaterial | null = null;
 let water: THREE.MeshStandardMaterial | null = null;
 
 /** Opaque structure (vertex colours): shell, columns, walkways, vault frame, shutters, tree, props. */
@@ -86,10 +85,7 @@ export function glassMaterial(): THREE.MeshStandardMaterial {
 
 /** Shop signs + ceiling lamp panels (canvas atlas, unlit); aLamp = 1 vertices strobe red in a lockdown. */
 export function lampMaterial(map: THREE.Texture): THREE.MeshBasicMaterial {
-  if (lamps) {
-    lamps.map = map;
-    return lamps;
-  }
+  // one material per mall (its own atlas), one program (same cache key)
   const m = new THREE.MeshBasicMaterial({ map, vertexColors: true });
   m.name = 'mall.lamps';
   patchCut(m, 'mall.lamps', (s) => {
@@ -99,7 +95,6 @@ export function lampMaterial(map: THREE.Texture): THREE.MeshBasicMaterial {
       .replace('#include <common>', '#include <common>\nuniform float uStrobe;\nvarying float vLamp;')
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 2.2, 0.08, 0.05 ), vLamp * uStrobe );');
   });
-  lamps = m;
   return m;
 }
 

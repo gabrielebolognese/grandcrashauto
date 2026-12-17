@@ -14,6 +14,8 @@ import '../../features/arenas/gen';
 import '../../features/themepark/gen';
 // S12: the rocket launch site type registers here too: same list in every thread.
 import '../../features/rocket/gen';
+// T5-N05: the highway-mall type registers here too: same list in every thread.
+import '../../features/mall/sites';
 import { H, checkSeed, dryLand, onSeedChange } from './terrainSample';
 import { nearHome } from './lattice';
 import { registerSpurSource, type SpurGate, type SpurSource } from './spurs';

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1001 · 2026-12-17
+Endpoint version: 1002 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9346,15 +9346,21 @@ outside of both long walls: L1 through a side door halfway along, L2 at the far 
   spare (or under the last one) for a slow-mo "MADE IT!". Hit a closing entrance shutter above 25 m/s and you tear it
   off its guides. Doors reopen after 40 s.
 - **Fountain**: land in it for a geyser.
+- **Highway malls**: about one per 25 km of open country (one guaranteed 4–11 km from the start), each on a level pad
+  with its own access road from the highway network: a two-floor mall (100 m atrium, 32 shops, one escalator pair, one
+  service ramp to L1, the food court, a festive tree in December / snowy biomes), a paved lot with ~900 parked cars
+  (300 on phones; ram them and they slide and tumble) and a 4-floor parking deck in the corner (the T5-N02 deck: drop
+  it with `parking drop`). Same glass, collapse, lockdown and props as the flagship. `mall go nearest` takes you to
+  the doors of the nearest one (Teleport ▸ Places ▸ "Nearest highway mall").
 
 Commands (alias `galleria`):
-- `mall` / `mall list` · `mall info` (JSON) · `mall go doors|atrium|roof|deck` (deck = 90 m up, 420 m south, lined up
-  with the vault for a plane run)
+- `mall` / `mall list` (built malls + the nearest highway malls) · `mall info` (JSON) · `mall go doors|atrium|roof|deck|nearest`
+  (deck = 90 m up, 420 m south, lined up with the vault for a plane run; nearest = the nearest highway mall)
 - `mall lockdown` · `mall tree` · `mall vault` (every bay, as a wave from the end you are nearest) · `mall carts`
   (a 30-cart corral 12 m ahead; also Spawn ▸ Props ▸ Shopping carts) · `mall reset` (glass, structure, props, tree,
   shutters back)
 
-Places: `mall-galleria-doors`, `mall-galleria-atrium`, `mall-galleria-roof`, `mall-galleria-approach`. Targets:
+Places: `mall-galleria-doors`, `mall-galleria-atrium`, `mall-galleria-roof`, `mall-galleria-approach`, `mall-nearest`. Targets:
 `galleria`, `mall`, `vault`, `festive tree`. State: `gca.json().features.mall = { malls, near, panesBroken,
 vaultBays, tree, lockdown: { on, t, shuttersOpen, escapes }, carts, flung }`. Events: `mall.lockdown`, `mall.escape`
 {gap, speed}, `mall.tree`, `mall.geyser`.
@@ -13047,6 +13053,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1002 · 2026-12-17:** Every ~25 km of open country a highway mall now sits on its own access road: two floors, a 900-car lot you can plough through and a 4-floor parking deck. Try: mall go nearest (or Teleport ▸ Places ▸ Nearest highway mall).
 
 - **v1001 · 2026-12-17:** Planned: Petrify (turn a crash into a marble/gold/glass/ice statue, then shatter it), Pocket planets (drive around a 500 m world into orbit, crack its core) and Sky roads (pave a stunt road through the sky as you fly).
 

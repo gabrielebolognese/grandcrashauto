@@ -11,7 +11,8 @@ import { MALL } from './config';
 import { CUT, glassMaterial, lampMaterial, shellMaterial, waterMaterial } from './cutaway';
 import { makeAtlas } from './atlas';
 import { deckAt, inBuilding, sectionRange, surfaceBelow, vaultY, type MallLayout } from './gen';
-import { unitQuad, type ColBox } from './geo';
+import { boxMM, unitQuad, type ColBox } from './geo';
+import type { GB } from '../parking/geo';
 import { Props, type PropsSurface } from './props';
 import { bayGeo, buildShell, carouselGeo, columnGeo, shutterGeo, treeGeo, vaultPanes, walkGeo, walkRailPanes, type PaneSpec } from './shell';
 import { Tree, type TreeHost } from './tree';
@@ -201,13 +202,24 @@ export class Mall {
   }
 
   // ─────────────────────────────── build ───────────────────────────────
+  /** Build at once (the flagship, behind the loading bar). */
   build(): void {
+    const g = this.buildSteps();
+    while (!g.next().done) {
+      /* run to the end */
+    }
+  }
+
+  /** Sliced build (highway malls through the S01 streamer): yields between the heavy steps. */
+  *buildSteps(): Generator<void, void, void> {
     const ctx = this.ctx, m = this.m;
     const off = ctx.origin.offset;
     this.root.position.set(m.ax - off.x, m.ay, m.az - off.z);
     this.root.rotation.y = m.yaw;
     this.root.updateMatrixWorld(true);
     const so = buildShell(m, this.phone);
+    yield;
+    if (m.lot) this.buildLot(so.shell, so.cols);
     // shell (one mesh), shelves, lamps + signs, water
     const shellGeo = so.shell.build();
     const sm = new THREE.Mesh(shellGeo, shellMaterial());
@@ -235,15 +247,19 @@ export class Mall {
     this.root.add(wm);
     this.waterMesh = wm;
     this.jobs = so.cols;
+    yield;
 
     // panes: shell panes + walkway rails + vault (with their D03 segments, below)
     this.panes = so.panes;
     this.buildSegments();
     this.buildPanes();
+    yield;
     this.buildMovers();
     this.buildShafts();
+    yield;
     this.buildProps();
     this.buildSprinklers();
+    yield;
     ctx.engine.scene.add(this.root);
     this.register();
     this.registerGlass();
@@ -484,7 +500,7 @@ export class Mall {
 
   private buildProps(): void {
     const m = this.m, ph = this.phone;
-    const cap = 1500;
+    const cap = 1500 + (m.lot ? m.lotCars : 0);
     const P = new Props(this.root, cap, this.surf);
     this.props = P;
     const step = ph ? 2 : 1;
@@ -544,7 +560,7 @@ export class Mall {
     // shopping carts in lot corrals along both long sides (outside the ramps)
     {
       const per = ph ? 6 : 10;
-      const total = Math.min(MALL.carts, ph ? 120 : 300);
+      const total = Math.min(MALL.carts, ph ? 120 : m.kind === 'flagship' ? 300 : 120);
       const corrals = Math.ceil(total / per);
       const half = Math.ceil(corrals / 2);
       const x = Math.min(m.lotHX - 3, m.hx + 12);
@@ -555,6 +571,27 @@ export class Mall {
         const z = -m.hz + 10 + ((2 * m.hz - 20) * (j + 0.5)) / half;
         for (let k = 0; k < per && left > 0; k++, left--) P.add('cart', s * x, -0.1, z - per * 0.2 + k * 0.4, 0);
       }
+    }
+    // highway malls: the lot full of parked cars (bays 2.6 m, double rows, seeded fill)
+    if (m.lot && m.lotCars > 0) {
+      const L = m.lot;
+      const CAR = [0xd94f5c, 0x3a86ff, 0xf2f2ee, 0x2b2d33, 0x9aa1ab, 0xffd166, 0x2f7d4a, 0xff8f73, 0x5cc8d6, 0x6b4a33];
+      const want = ph ? Math.min(300, m.lotCars) : m.lotCars;
+      let slots = 0;
+      for (let x = m.hx + 14; x + 10 < L.x1 - 4; x += 17) for (let z = L.z0 + 6 + 1.3; z <= L.z1 - 6; z += 2.6) slots += 2;
+      const p = Math.min(1, want / Math.max(1, slots));
+      let k = 0, placed = 0;
+      for (let x = m.hx + 14; x + 10 < L.x1 - 4; x += 17)
+        for (let z = L.z0 + 6 + 1.3; z <= L.z1 - 6; z += 2.6)
+          for (const side of [0, 1]) {
+            k++;
+            if (placed >= want || hash01(m.seed, k) > p) continue;
+            const cx = x + (side ? 7.6 : 2.4);
+            const H = m.lotHole;
+            if (H && Math.abs(cx - H.x) < H.hx && Math.abs(z - H.z) < H.hz) continue;
+            P.add('lotcar', cx, -0.1, z, side ? -Math.PI / 2 : Math.PI / 2, CAR[(hash01(m.seed, k + 7777) * CAR.length) | 0]);
+            placed++;
+          }
     }
     // carousel animals (mounted)
     if (m.carousel) {
@@ -608,6 +645,25 @@ export class Mall {
     p.frustumCulled = false;
     this.sprinkler = p;
     this.root.add(p);
+  }
+
+  /** Highway malls: the paved lot (slab + bay lines + light poles) into the shell, one collider slab. */
+  private buildLot(g: GB, cols: ColBox[]): void {
+    const L = this.m.lot;
+    if (!L) return;
+    const m = this.m;
+    boxMM(g, L.x0, -0.5, L.z0, L.x1, -0.1, L.z1, 0x6d6f76, 0x55585f);
+    cols.push({ x: (L.x0 + L.x1) / 2, y: -0.3, z: (L.z0 + L.z1) / 2, hx: (L.x1 - L.x0) / 2, hy: 0.2, hz: (L.z1 - L.z0) / 2, pitch: 0, seg: -1, pane: -1, kind: 'slab' });
+    const x0 = m.hx + 14;
+    for (let x = x0; x + 10 < L.x1 - 4; x += 17) {
+      for (const rx of [x, x + 10]) boxMM(g, rx - 0.08, -0.1, L.z0 + 6, rx + 0.08, -0.09, L.z1 - 6, 0xf2f2ee);
+      if (!this.phone) for (let z = L.z0 + 6; z <= L.z1 - 6; z += 2.6) boxMM(g, x, -0.1, z - 0.06, x + 10, -0.09, z + 0.06, 0xf2f2ee);
+      // a light pole every other aisle
+      if (((x - x0) / 17) % 2 === 0) for (let z = L.z0 + 20; z < L.z1 - 10; z += 40) {
+        boxMM(g, x + 13.3, -0.1, z - 0.15, x + 13.7, 9, z + 0.15, 0x9aa1ab);
+        boxMM(g, x + 12.2, 9, z - 0.4, x + 14.8, 9.3, z + 0.4, 0x3b404b);
+      }
+    }
   }
 
   // ─────────────────────────────── D03 ───────────────────────────────
@@ -1464,6 +1520,11 @@ export class Mall {
     ctx.events.emit('mall.escape', { mall: this.m.id, gap, speed });
   }
 
+  /** G07 flat worlds: hide without disposing. */
+  setHidden(on: boolean): void {
+    this.root.visible = !on;
+  }
+
   // ─────────────────────────────── reset / dispose ───────────────────────────────
   reset(): void {
     if (this.handle) this.handle.restore();
@@ -1489,6 +1550,7 @@ export class Mall {
     if (this.lockOn) this.stopLockdown();
     this.handle?.unregister();
     this.handle = null;
+    if (this.lockOn) CUT.uStrobe.value = 0;
     for (const g of this.groups) g.g.unregister();
     this.groups.length = 0;
     const w = this.ctx.physics.world;
@@ -1506,19 +1568,20 @@ export class Mall {
     this.lampsMesh?.geometry.dispose();
     this.waterMesh?.geometry.dispose();
     this.atlas?.dispose();
-    this.movers.dispose();
+    (this.lampsMesh?.material as THREE.Material | undefined)?.dispose();
+    this.movers?.dispose();
     for (const g of this.moverGeos) g.dispose();
-    this.paneMesh.geometry.dispose();
-    this.paneMesh.dispose();
-    this.shafts.geometry.dispose();
-    this.shafts.dispose();
-    this.shaftMat.alphaMap?.dispose();
-    this.shaftMat.dispose();
+    this.paneMesh?.geometry.dispose();
+    this.paneMesh?.dispose();
+    this.shafts?.geometry.dispose();
+    this.shafts?.dispose();
+    this.shaftMat?.alphaMap?.dispose();
+    this.shaftMat?.dispose();
     if (this.sprinkler) {
       this.sprinkler.geometry.dispose();
       (this.sprinkler.material as THREE.Material).dispose();
     }
-    this.props.dispose();
+    this.props?.dispose();
     this.tree?.dispose();
   }
 
@@ -1535,4 +1598,12 @@ export class Mall {
   deck(f: number, x: number, z: number): boolean {
     return deckAt(this.m, f, x, z, this.walkFn);
   }
+}
+
+/** Deterministic 0..1 from (seed, i). */
+function hash01(seed: number, i: number): number {
+  let h = (seed ^ Math.imul(i + 0x9e37, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
 }

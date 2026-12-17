@@ -211,6 +211,12 @@ export class ParkingSystem implements FeatureSystem {
   }
 
   /** A 6-storey deck at a LOCAL point (Spawn ▸ Props ▸ Parking deck): cars included. */
+  /** T5-N05: a town-style deck at an ABSOLUTE street-level point (highway malls); returns its id or null. */
+  addDeckAbs(id: string, name: string, ax: number, az: number, y0: number, yaw: number, seed: number, floors: number): string | null {
+    const m = flatModel(id, name, ax, az, y0, yaw, 28, 40, seed, 0.8, floors);
+    return this.add(m) ? id : null;
+  }
+
   spawnDeck(at: THREE.Vector3, yaw: number): Deck | null {
     const o = this.ctx.origin.offset;
     const id = `spawn${++this.spawnN}`;

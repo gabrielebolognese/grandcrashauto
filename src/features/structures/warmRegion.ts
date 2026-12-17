@@ -18,6 +18,7 @@ import { parkPadSegments } from '../themepark/gen';
 import { rocketPadSegments } from '../rocket/gen';
 import { townPadSegments } from '../towns/gen';
 import { portPadSegments } from '../ports/gen';
+import { mallPadSegments } from '../mall/sites';
 import { allEdgesNearRect } from '../../highway/net/net';
 import { peekRoute, routeGen, routeMayMeet, storeRoute } from '../../highway/net/route';
 import { corridorsInRect, type CorridorQuery } from '../../highway/net/corridors';
@@ -29,7 +30,7 @@ type PadFn = (minX: number, minZ: number, maxX: number, maxZ: number, out: Corri
 let PADS: PadFn[] | null = null;
 /** Built on first use (the pad gens import lattice.ts: no module-level reads of their bindings). */
 const pads = (): PadFn[] =>
-  (PADS ??= [airportPadSegments, chainPadSegments, farmPadSegments, townPadSegments, arenaPadSegments, parkPadSegments, rocketPadSegments, portPadSegments]);
+  (PADS ??= [airportPadSegments, chainPadSegments, farmPadSegments, townPadSegments, arenaPadSegments, parkPadSegments, rocketPadSegments, portPadSegments, mallPadSegments]);
 const noop = (): void => {};
 
 /** Regions warmed lately (rect keys on a 512 m grid): repeat calls skip the edge listing. */

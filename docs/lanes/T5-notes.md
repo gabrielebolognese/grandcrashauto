@@ -1026,6 +1026,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Core `stunt` kinds += 'outran' | 'gapJump' (events.ts, add-only; every listener tolerates unknown kinds), HUD pop-ups
     via a marked hook in src/ui/hud/Stunts.ts POPUPS. Save `works` {bestMargin, outran, gaps, longestGap}; stats too.
 
+- **T5-N05 Galleria megamalls** (`src/features/mall/`, feature `mall`, slot postVehicle order 8, `ctx.features.mall`):
+  - Flagship on `L.MALL_CELLS` (7..8 × 0..2, merged like PARK/HUB cells in CityGen: no inner streets, block 'none',
+    furniture discs over the lot; the Vertigo disc lookup now finds ITS cell, not the first 'none' block). 180 × 84 m,
+    yaw 0, main doors at local ±hz (south doors face the hub/spawn). `gen.ts` PURE layouts (mall-local frame: origin =
+    ground-floor centre, +Z long axis): `flagshipLayout` / `highwayLayout`, shops / doors / escalators / ramps,
+    `deckAt` / `surfaceBelow` / `inSlab` (walkAlive(f, side, k) callback = D03 walkway sections).
+  - `shell.ts`: ONE merged shell mesh + shelves + lamps/signs (canvas atlas `atlas.ts`, `atlasCell`) + water, the
+    collider boxes (`ColBox`, mall-local, yaw/pitch) and the pane list (`PaneSpec`: fronts, rails, door leaves, bridge
+    sides, vault). `cutaway.ts`: shared uniforms `CUT` (capsule cut above uCutY, uStrobe lockdown lamps, uMallTime).
+  - `Mall.ts`: movers BatchedMesh (columns, walkway sections, vault bays, shutters, tree, carousel), panes InstancedMesh
+    (every pane = D06 `registerPanes` render:false, onBreak → hide/fall), D03 register (cols → walk 0.6 + shell 0.4 →
+    col above; bays on the 2 nearest top columns per side 0.25 each), one fixed body, colliders in ctx.tasks (24/step),
+    lockdown (shutters: entrance colliders via setHalfExtents/setTranslationWrtParent, hold-on-roof + sparks, tear >
+    25 m/s, escape gap → slow-mo), doors slide / burst, fountain geyser, vault wave (paneWave times), falling shards.
+  - `props.ts` generic analytic flingables (one BatchedMesh per owner: tables, chairs, carts, mannequins, racks, carousel
+    animals, lot cars); `tree.ts` (rod topple, stops on L1/L2 slab edges — the roof is ignored so it smashes the vault —,
+    baubles bounce/roll/burst). Wet grip = chained onto T6's `ICE_HOOK.gripAt` (re-chained if thinice re-assigns).
+  - Highway malls: `sites.ts` PURE S01 type `mall.highway` (25 km, guarantee 4–11 km, gate = R01-c spur, pad strips;
+    imported by siteGates.ts, called in corridors.ts + warmRegion PADS), built by `registerStructureBuilder` (sliced
+    `Mall.buildSteps`), lot slab + ~900 lot cars (props) + a 4-floor deck via `parking.addDeckAbs` (new ParkingApi).
+  - Commands `mall [list|go doors|atrium|roof|deck|nearest|lockdown|tree|vault|carts|reset|info]`, places
+    `mall-galleria-*`, `mall-nearest`, context buttons 🚨 LOCKDOWN / 🎄 TREE, god World ▸ Destruction + Galleria,
+    spawnable `mall.carts`, Codex T5-N05, state `features.mall`, endpoint `features/T5-N05.md`.
+
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
   frames without checking the object / graphVersion (gasmains resyncs on object change; chaos RoadHits keep the old
@@ -1140,6 +1164,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N05 left (one smoke boot only, user rule): tune by eye (pane tint/opacity, shafts, strobe, door slide, tree fall
+  speed, prop fling numbers in CONFIG.features.mall); flagship is 180 × 84 m (spec 240 × 140: the merged 2 × 3 cells
+  are 129 × 199 m); highway mall builds are 5 coarse slices (buildShell is one ~10–20 ms step); props are analytic only
+  (no Rapier promotion ≤ 30 / carts ≤ 20); no shopper crowds (C04 addArea) / C08 mannequin ragdolls; outer shell walls
+  are not D02 breakable panels; shop shutters have no colliders (entrances do); escalator steps don't move; the
+  camera relies on its Occluder raycast + the cutaway (no rig ceiling clamp); lot cars don't slow the player's car.
 - T5-N06 left: tune by eye (pier heights, ramp grade, the gap assist numbers in CONFIG.features.works, cycle look). Untested
   in a browser (user rule).
 - T5-N02 left (untested in a browser beyond one smoke boot that found the aState bug: user rule): tune the catapult /

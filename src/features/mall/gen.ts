@@ -96,6 +96,11 @@ export interface MallLayout {
   /** lot half extents (mall-local) for the cart corrals */
   lotHX: number;
   lotHZ: number;
+  /** Highway malls: the paved lot (mall-local rect, 10 cm under the floor) with its parked cars. */
+  lot: { x0: number; x1: number; z0: number; z1: number } | null;
+  lotCars: number;
+  /** A rect of the lot kept free of parked cars (the parking deck), mall-local centre + half extents. */
+  lotHole: { x: number; z: number; hx: number; hz: number } | null;
 }
 
 export const ESC_RUN = 6 / Math.tan((30 * Math.PI) / 180); // 10.39 m for one floor at 30°
@@ -192,6 +197,7 @@ function build(id: string, name: string, kind: MallKind, ax: number, ay: number,
     vaultH: kind === 'flagship' ? 10 : 7.5,
     bays: d.bays,
     lotHX: hx + 19, lotHZ: hz + 8,
+    lot: null, lotCars: 0, lotHole: null,
   };
 }
 
@@ -209,9 +215,13 @@ export function flagshipLayout(seed: number): MallLayout {
 }
 
 /** A highway mall (two floors, one atrium) at an ABSOLUTE spot. */
-export function highwayLayout(id: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number, tree: boolean): MallLayout {
+export function highwayLayout(id: string, name: string, ax: number, ay: number, az: number, yaw: number, seed: number, tree: boolean, lot: { x0: number; x1: number; z0: number; z1: number }, lotCars: number): MallLayout {
   const m = build(id, name, 'highway', ax, ay, az, yaw, seed, { floors: 2, hx: 34, hz: 64, aw: 9, al: 50, walk: 7, cols: 7, bays: 7, ends: false });
   if (!tree) m.tree = null;
+  m.lot = lot;
+  m.lotCars = lotCars;
+  m.lotHX = Math.max(m.hx + 14, Math.min(-lot.x0, lot.x1) - 3);
+  m.lotHZ = Math.max(m.hz + 8, Math.min(-lot.z0, lot.z1) - 3);
   return m;
 }
 

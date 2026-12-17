@@ -42,6 +42,10 @@ export interface ParkingApi {
   alarmWave(): string;
   /** S05 hook (TownSystem.build): lots the town must not build (its parking deck stands there). */
   claimTown(L: TownLayout, taken: readonly number[]): number[];
+  /** T5-N05: build a town-style deck at an ABSOLUTE street-level point (28 × 40 m, `floors`); id or null. */
+  addDeckAbs(id: string, name: string, ax: number, az: number, y0: number, yaw: number, seed: number, floors: number): string | null;
+  /** Remove a deck built with addDeckAbs (or any deck by id). */
+  remove(id: string): void;
 }
 
 declare module '../../game/features' {

@@ -16,7 +16,12 @@ import { CONFIG } from '../../config';
 import { ICE_HOOK } from '../thinice/hook';
 import { MALL } from './config';
 import { CUT } from './cutaway';
-import { flagshipLayout } from './gen';
+import { flagshipLayout, highwayLayout } from './gen';
+import { MALL_TYPE, MALL_X, MALL_Z, SITE_HX, SITE_HZ, mallSitesInRect, siteToAbs } from './sites';
+import { registerStructureBuilder, type StructureInstance } from '../structures/Streamer';
+import { guaranteedStructureSites } from '../structures/lattice';
+import type { StructureSite } from '../structures/types';
+import { hash32 } from '../../core/rng';
 import { Mall } from './Mall';
 import { Props } from './props';
 import { MallSound } from './sound';
@@ -261,6 +266,67 @@ class MallSystem implements FeatureSystem, MallApi {
     if (i >= 0) this.corrals.splice(i, 1);
   }
 
+  /** S01 builder: a highway mall for this site (sliced), with its parking deck. */
+  *buildSite(site: StructureSite): Generator<void, StructureInstance | null, void> {
+    const ctx = this.ctx;
+    const p = siteToAbs(site, MALL_X, MALL_Z, { x: 0, z: 0 });
+    const winter = new Date().getMonth() === 11 || /alp|snow|tundra|ice|glac|taiga|winter|polar/i.test(site.biome ?? '');
+    const lot = { x0: -SITE_HX + 5 - MALL_X, x1: SITE_HX - 5 - MALL_X, z0: -SITE_HZ + 5 - MALL_Z, z1: SITE_HZ - 5 - MALL_Z };
+    const L = highwayLayout(`hw-${site.key}`, site.name, p.x, site.ay, p.z, site.yaw, hash32(site.seed, 0x6a12), winter, lot, 900);
+    L.lotHole = { x: SITE_HX - 30 - MALL_X, z: -SITE_HZ + 34 - MALL_Z, hx: 26, hz: 28 };
+    const mall = new Mall(ctx, L, this.sound);
+    let ok = false;
+    let deck: string | null = null;
+    try {
+      yield* mall.buildSteps();
+      this.malls.push(mall);
+      // the 4-floor parking deck at the far corner of the lot (T5-N02 town deck)
+      const park = ctx.features.parking;
+      if (park) {
+        const d = siteToAbs(site, SITE_HX - 30, -SITE_HZ + 34, { x: 0, z: 0 });
+        try {
+          deck = park.addDeckAbs(`mall-${site.key}`, `${site.name} car park`, d.x, d.z, site.ay - 0.1, site.yaw, hash32(site.seed, 0x6a13), 4);
+        } catch {
+          deck = null;
+        }
+      }
+      ok = true;
+      const self = this;
+      return {
+        root: mall.root,
+        setHidden: (on: boolean) => mall.setHidden(on),
+        dispose() {
+          if (deck) ctx.features.parking?.remove(deck);
+          self.dropMall(mall);
+        },
+      };
+    } finally {
+      if (!ok) mall.dispose();
+    }
+  }
+
+  dropMall(m: Mall): void {
+    const i = this.malls.indexOf(m);
+    if (i >= 0) this.malls.splice(i, 1);
+    m.dispose();
+  }
+
+  /** Highway-mall sites known around the focus (cachedOnly: never places a cell), nearest first. */
+  knownSites(r = 60000): { site: StructureSite; dist: number }[] {
+    const ctx = this.ctx;
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const fx = f.x + ctx.origin.offset.x, fz = f.z + ctx.origin.offset.z;
+    let list: StructureSite[] = [];
+    try {
+      list = mallSitesInRect(fx - r, fz - r, fx + r, fz + r, [], true);
+      const seen = new Set(list.map((s) => s.key));
+      for (const g of guaranteedStructureSites()) if (g.type === MALL_TYPE && !seen.has(g.key)) list.push(g);
+    } catch {
+      return [];
+    }
+    return list.map((site) => ({ site, dist: Math.sqrt((site.ax - fx) ** 2 + (site.az - fz) ** 2) })).sort((a, b) => a.dist - b.dist);
+  }
+
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
@@ -312,6 +378,23 @@ const toast = (ctx: GameContext, text: string): void => {
   if (text) ctx.events.emit('toast', { text });
 };
 
+// ─────────────────────────────── S01 builder (highway malls) ───────────────────────────────
+function* none(): Generator<void, StructureInstance | null, void> {
+  return null;
+}
+registerStructureBuilder(MALL_TYPE, {
+  viewDistance: () => MALL.buildR * (gctx?.quality.level === 'low' ? 0.7 : 1),
+  build: (site: StructureSite) => (sys ? sys.buildSite(site) : none()),
+});
+
+/** Place of a highway mall site: in front of its south doors, facing in. */
+function hwPlace(site: StructureSite): { ax: number; az: number; ay: number; heading: number } {
+  const p = siteToAbs(site, MALL_X, MALL_Z + 64 + 14, { x: 0, z: 0 });
+  // facing −Z of the site frame (into the doors)
+  const hx = -Math.sin(site.yaw), hz = -Math.cos(site.yaw);
+  return { ax: p.x, az: p.z, ay: site.ay + 0.2, heading: ((Math.atan2(hx, -hz) * 180) / Math.PI + 360) % 360 };
+}
+
 // ─────────────────────────────── places ───────────────────────────────
 function placesOf(m: Mall): { doors: ReturnType<Mall['placeAbs']>; atrium: ReturnType<Mall['placeAbs']>; roof: ReturnType<Mall['placeAbs']>; approach: ReturnType<Mall['placeAbs']> } {
   const L = m.m;
@@ -334,11 +417,21 @@ registerPlace(
         { id: 'mall-galleria-atrium', name: 'Galleria (atrium, 2nd floor)', icon: '🛍️', category: 'city', feature: NAME, ax: p.atrium.ax, az: p.atrium.az, ay: p.atrium.ay, blurb: 'On the escalator landing over the atrium, the tree and the fountain below', arrive: { heading: p.atrium.heading } },
         { id: 'mall-galleria-roof', name: 'Galleria (roof)', icon: '🛍️', category: 'city', feature: NAME, ax: p.roof.ax, az: p.roof.az, ay: p.roof.ay, blurb: 'Beside the glass vault: it will not hold a car', arrive: { heading: p.roof.heading } },
         { id: 'mall-galleria-approach', name: 'Galleria (air approach)', icon: '✈️', category: 'city', feature: NAME, ax: p.approach.ax, az: p.approach.az, blurb: 'Lined up with the glass vault, 90 m up', arrive: { heading: p.approach.heading, agl: 90 } },
+        ...hwPlaces(),
       ];
     },
     { feature: NAME },
   ),
 );
+
+function hwPlaces(): PlaceDef[] {
+  const s = sys;
+  if (!s) return [];
+  const k = s.knownSites(40000);
+  if (!k.length) return [];
+  const n = hwPlace(k[0].site);
+  return [{ id: 'mall-nearest', name: 'Nearest highway mall', icon: '🛍️', category: 'site', feature: NAME, ax: n.ax, az: n.az, ay: n.ay, blurb: `${k[0].site.name} · ${(k[0].dist / 1000).toFixed(1)} km`, arrive: { heading: n.heading } }];
+}
 
 registerTargetProvider((words) => {
   const f = sys?.flagship;
@@ -369,6 +462,12 @@ registerAgentCommand(
     if (sub === 'go' || sub === 'tp') {
       const where = (args[1] ?? 'doors').toLowerCase();
       if (!s.flagship) return 'error: the Galleria is not built';
+      if (where === 'nearest' || where === 'highway') {
+        const k = s.knownSites(60000);
+        if (!k.length) return 'error: no highway mall known within 60 km (the lattice settles as you travel)';
+        const p = hwPlace(k[0].site);
+        return `${ctx.commands.exec(`teleport at ${p.ax.toFixed(1)} ${p.az.toFixed(1)} heading ${p.heading.toFixed(0)}`)} · ${k[0].site.name} (${(k[0].dist / 1000).toFixed(1)} km): its doors ahead, the 900-car lot to the right`;
+      }
       const id = where === 'atrium' || where === 'inside' ? 'mall-galleria-atrium' : where === 'roof' ? 'mall-galleria-roof' : where === 'deck' || where === 'approach' || where === 'air' ? 'mall-galleria-approach' : 'mall-galleria-doors';
       return ctx.commands.exec(`teleport ${id}`);
     }
@@ -394,8 +493,9 @@ registerAgentCommand(
       if (!m) return 'no mall';
       return JSON.stringify({ id: m.m.id, dist: Math.round(m.dist), inside: m.inside, broken: m.broken, bays: m.bayDown.reduce((a, b) => a + b, 0), tree: m.tree ? (m.tree.standing ? 'standing' : m.tree.state === 1 ? 'falling' : 'down') : null, lockdown: m.lockOn, colliders: m.collidersOn, flung: m.props.flung });
     }
+    const far = s.knownSites(60000).slice(0, 4).map((e) => `  · ${e.site.name} (highway mall) · ${(e.dist / 1000).toFixed(1)} km`);
     const lines = s.malls.map((x, i) => `  ${i + 1}. ${x.m.name} (${x.m.kind}) · ${Math.round(x.dist)} m · ${x.m.floors} floors · ${x.m.shops.length} shops · ${x.broken} panes broken${x.lockOn ? ' · 🚨 LOCKDOWN' : ''}`);
-    return [`🛍️ ${s.malls.length} mall${s.malls.length === 1 ? '' : 's'}`, ...lines, '(mall go doors · mall lockdown · mall tree · mall vault · mall carts · mall reset)'].join('\n');
+    return [`🛍️ ${s.malls.length} mall${s.malls.length === 1 ? '' : 's'} built`, ...lines, ...far, '(mall go doors · mall go nearest · mall lockdown · mall tree · mall vault · mall carts · mall reset)'].join('\n');
   },
   DOC,
   { feature: NAME, aliases: ['galleria'] },

@@ -4,6 +4,7 @@ import { KIND_NAMES, getRoute, peekRoute, routeMayMeet, type EdgeRoute } from '.
 import { checkSeed, onSeedChange } from './terrainSample';
 import { KNOWN_MISS, airportPadSegments } from '../../features/airports/gen';
 import { arenaPadSegments } from '../../features/arenas/gen';
+import { mallPadSegments } from '../../features/mall/sites';
 import { chainPadSegments } from '../../features/chain/gen';
 import { farmPadSegments } from '../../features/farms/gen';
 import { parkPadSegments } from '../../features/themepark/gen';
@@ -137,6 +138,8 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   parkPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // S12: rocket launch complexes on a level pad (no trees)
   rocketPadSegments(minX, minZ, maxX, maxZ, out, cached);
+  // T5-N05: highway malls (building + 900-car lot) on a level pad (no trees)
+  mallPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // T5-N03: container terminals on a level pad at the quay (reclaimed shallows, no trees)
   portPadSegments(minX, minZ, maxX, maxZ, out);
   if (q && cached) q.misses! += KNOWN_MISS.n - apMiss0; // unplaced airport cells (their pads are missing)

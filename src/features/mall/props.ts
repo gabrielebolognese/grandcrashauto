@@ -11,8 +11,8 @@ import { MALL } from './config';
  * settles where it lands (upright or on its side). Mounted items (carousel animals) are posed by the owner until hit.
  */
 
-export type PropKind = 'table' | 'chair' | 'cart' | 'mannequin' | 'rack' | 'animal';
-export const PROP_KINDS: PropKind[] = ['table', 'chair', 'cart', 'mannequin', 'rack', 'animal'];
+export type PropKind = 'table' | 'chair' | 'cart' | 'mannequin' | 'rack' | 'animal' | 'lotcar';
+export const PROP_KINDS: PropKind[] = ['table', 'chair', 'cart', 'mannequin', 'rack', 'animal', 'lotcar'];
 
 const REST = 0, FLY = 1, MOUNT = 2, ROLL = 3;
 /** reach (m, horizontal), lying half thickness (m), mass factor (fling share), ground friction (m/s²) */
@@ -23,6 +23,7 @@ const KIND = {
   mannequin: { r: 0.3, lie: 0.18, k: 1.1, fr: 6 },
   rack: { r: 0.6, lie: 0.3, k: 0.85, fr: 6 },
   animal: { r: 0.6, lie: 0.3, k: 1.0, fr: 6 },
+  lotcar: { r: 1.5, lie: 0.8, k: 0.5, fr: 3.5 },
 } as const;
 
 function geoOf(kind: PropKind): GB {
@@ -52,6 +53,11 @@ function geoOf(kind: PropKind): GB {
       g.box(0, 0.03, 0, 0.6, 0.03, 0.25, 0x8a929c);
       g.box(0, 1.5, 0, 0.62, 0.025, 0.025, 0xc9ced6);
       g.box(0, 1.05, 0, 0.5, 0.42, 0.16, 0xffffff);
+      break;
+    case 'lotcar':
+      g.box(0, 0.55, 0, 0.88, 0.33, 2.2, 0xffffff);
+      g.box(0, 1.1, -0.15, 0.76, 0.26, 1.1, 0x2a3140);
+      g.box(0, 0.24, 0, 0.92, 0.2, 1.6, 0x1d2027);
       break;
     case 'animal':
       g.box(0, 1.0, 0, 0.16, 0.2, 0.5, 0xffffff);
