@@ -62,7 +62,8 @@ export class TollSystem implements FeatureSystem {
   private hidden = false;
   private offs: (() => void)[] = [];
   private marks: LiveMarks;
-  receipt: ReceiptCard;
+  // T1 hook (HEALTH-1121): was `receipt`, which index.ts Object.assign overwrote with the API function
+  slip: ReceiptCard;
   private save: FeatureSave<{ best: Record<string, number>; receipts: number; arms: number; bestRun: number }> | null = null;
   pendingGo: { what: string; until: number } | null = null;
   pendingCmds: string[] = [];
@@ -77,7 +78,7 @@ export class TollSystem implements FeatureSystem {
 
   constructor(private ctx: GameContext) {
     this.marks = new LiveMarks(ctx, 2, 6);
-    this.receipt = new ReceiptCard(ctx);
+    this.slip = new ReceiptCard(ctx);
     ctx.ui.addButton({
       id: 'tollgate.run', slot: 'context', label: 'GATE RUN', icon: '🚧', modes: ['car'], priority: 3,
       visible: () => !!this.runRec,
@@ -180,7 +181,7 @@ export class TollSystem implements FeatureSystem {
       this.countCars();
     }
     this.stepCrashers(dt);
-    this.receipt.update(rdt);
+    this.slip.update(rdt);
     if (this.chipT > 0) this.chipT -= rdt;
     if (this.runT > 0) {
       this.runT -= rdt;
@@ -449,7 +450,7 @@ export class TollSystem implements FeatureSystem {
 
   print(r: TollRec): number {
     const best = this.save?.data.best[r.g.id] ?? 0;
-    const total = this.receipt.show({ gate: r.g.name.replace(/^[^·]*· /, ''), counts: { ...r.counts } }, best);
+    const total = this.slip.show({ gate: r.g.name.replace(/^[^·]*· /, ''), counts: { ...r.counts } }, best);
     this.stats.receipts++;
     this.stats.lastTotal = total;
     if (this.save) this.save.update((d) => {
@@ -686,7 +687,7 @@ export class TollSystem implements FeatureSystem {
     this.recs.clear();
     this.list = [];
     this.marks.clearAll();
-    this.receipt.dispose();
+    this.slip.dispose();
     this.ctx.game.holdTimeScale(NAME, null);
   }
 

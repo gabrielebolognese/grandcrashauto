@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1144 · 2026-12-17
+Endpoint version: 1145 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11514,7 +11514,7 @@ An air raid on any city, any time. The sirens wind up (F11's siren towers on fou
   with you. Every light and gun is aimed at your box.
 
 **Commands**
-- `raid [here|<place words>|x z] [bombers N] [night] [quick]` — start a raid (default where you are). `night` = make
+- `raid [here|<place words>|x z] [bombers N] [night] [quick]` (alias `airraid`) — start a raid (default where you are). `night` = make
   it 23:00 if it is day (a grey dawn comes back when it ends). `quick` = skip the build-up: lights, flak and the
   first wave (3.6 km out) now. Examples: `raid downtown night quick`, `raid 1200 -800 bombers 20`.
 - `raid off` — all clear: lights, guns, balloons and bombers go; the fires stay.
@@ -14932,6 +14932,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1145 · 2026-12-17:** Integration check: toll plaza receipt card hardened against its API (the bill slip after smashing a Gridlock Gate booth, command 'toll receipt'), and the air raid's 'airraid' alias is now documented.
 
 - **v1144 · 2026-12-17:** Tab → Chaos → Solar storm (Flare / Storm / Carrington): a copper sun, aurora curtains coming down in daylight (Low aurora = to the rooftops, fly through them), transformer cascades blacking out streets and towns, burning satellites, and on Carrington the space station falls: fluttering golden wings and a core that skips across the suburbs. Commands: solarstorm storm · solarstorm low on · solarstorm cascade here · solarstorm station city 20.
 

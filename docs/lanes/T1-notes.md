@@ -1070,3 +1070,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   GpuDebris, Ribbons, lod demo (user-spawned). Impostor / Lod far-squash meshes are intentional. health --static:
   2 FAIL = undocumented aliases `wt` / `rts` (T2-N18 war table) → documented. New WARN Impostor `handleOf` = internal
   slot handle, not Rapier (false positive). Next health run: if phone > 150 persists, GPU `perf/audit.mjs --both`.
+- HEALTH-1121 (v1136): overlay on desktop + phone = duplicate command `gate` (T5-N08 vs B25 anvilgate alias) and
+  tollgate update throwing every frame: `registerFeature.create` returned `Object.assign(sys, { receipt: () => … })`,
+  which REPLACED the `receipt: ReceiptCard` field. Watch for this pattern (API keys colliding with system fields) in
+  features that return `Object.assign(system, api)`. T5 fixed both concurrently (`toll`, `printReceipt`); my
+  defensive rename (field `slip`) stayed. Calls 158 / 156, tris 678k / 581k (flat). `airraid` alias documented.
