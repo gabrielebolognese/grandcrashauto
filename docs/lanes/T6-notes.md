@@ -4,6 +4,33 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N06 Pinball Valley** `src/features/pinball/` (feature `pinball`, slot postCamera order 9, `ctx.features.pinball` =
+  IPinball, events `pinball.flip|bumper|jackpot|drain|tilt`, config `CONFIG.features.pinball`, command `pinball …`,
+  agent state `pinball`, Codex T6-N06, place `pinball` (site), spawnable `pinball.table`, playable `pinball.car`
+  (wraps the core car + a chrome sphere on `vehicle.object`), god items World ▸ Pinball).
+  - Files: `layout.ts` (pure deck-space layout, written in u = screen-right, X = −u; section edges), `Table.ts` (one
+    table: build in 6 task steps, colliders, kinematic flippers, ball logic, destruction, collapse), `Board.ts` (128 ×
+    32 dot InstancedMesh, font, anims, attract), `Survey.ts` (NE hillside 4–9°, towns / highways / city out,
+    `fitHeight` = min leg 20 m), `PinballSystem.ts` (balls, input, scoring, multiball, cams, commands), `materials.ts`.
+  - DECK frame: root group (top-level, yaw) → deck child (rotation.x = −tilt). `Table.M/Minv/q` recomputed from
+    `root.position` every fixed step (shift-safe). Deck X = the player's LEFT (car convention), Z up the slope.
+  - SECTION SHADER: the 3 static meshes (vc / chrome / neon) carry `aSec` = slot × 8 + section; `SEC_UNIFORM` (16
+    mat4, shared) = identity at rest, `Minv · body · T(−secZ)` during the collapse, index 6 = static (backbox),
+    7 = zero (hidden: broken elements get their vertex ranges pointed at it, `hideEl`). Max 2 tables (slots 0 = the
+    surveyed one, lazy within 4.5 km / dropped beyond 7 km; 1 = `pinball here` / spawn).
+  - Sections = 6 Fixed bodies with the colliders attached (slab density gives 300 t; everything else density 0);
+    TILT turns them Dynamic bottom first + fixed joints that snap after 0.5–2.2 s. Colliders must NOT cross section
+    edges (walls are split at the edges by `wallPieces`; ramps tear into debris at the collapse start for that reason).
+  - Gameplay = distance tests against the balls only (player chassis + multiball fleet bodies, deck coords in
+    `Ball.d/dv`): arcade flipper swat on the rising stroke (velocity set, 36–62 m/s), bumper / sling kicks, drop
+    targets → jackpot lit → ramp top = JACKPOT, loop stick force, drains (pit / outlanes) → kicker ballistic throw
+    into the plunger lane (`Table.throwTo`), saver 3 / min.
+  - Input: PlayerVehicle hook `flipperOwner` (barrel roll suppressed on the table); flippers read raw keys Q / E +
+    `padDown('SPECIAL1/2')` + touch r5 / r6; plunger = handbrake / turbo held in the lane (+ context LAUNCH);
+    `pinball.nudge` = T / pad HORN (L3) gated on the table (pad SPECIAL3 clashed with hivemind.recallPad).
+  - Smoke (the one run): boot clean, `pinball go` put the car on the table (FLIP / NUDGE buttons up, car at y 77),
+    but the shot after `pinball tilt` showed only sky (director cut far away?): the tilt now uses our own wide side
+    camera (`tiltCamT`, director suspended) instead of `director.cut`. The table itself was NOT seen on screen yet.
 - **T6-N01 scrapyard** `src/features/scrapyard/` (feature `scrapyard`, slot postVehicle order 7, `ctx.scrapyards` =
   IScrapyards {addSite/removeSite/sites/nearest/topple/crush/shred/command}, events `scrapyard.topple|crush|shred`,
   config `CONFIG.features.scrapyard`, command `yard …` (aliases scrapyard/s), agent state `scrapyard`, Codex T6-N01,
@@ -1034,6 +1061,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- **T6-N06 NEVER SEEN ON SCREEN**: first live look `pinball go; pinball cam table; pinball launch 1; wait 6` (the
+  table look, legs, board, does the car leave the lane and arc over the top?), `pinball flip both` with the car on
+  a flipper (swat feel: `CONFIG.features.pinball.flipper.minSwat/maxSwat/upS`), bumper kicks, `pinball multiball`,
+  `pinball tilt` (does the collapse stay stable, sections sliding not exploding? joint break times, section mass),
+  the loop (stick 1.2 g), ramps (can a car stay on the tube floor at speed?). Ideas: far LOD (> 2 km) mesh + board
+  glow card (F10), a rubber band visual on slings, rollover lanes at the top, 2-player flipper battles.
 - Queued by the INVENT session (2026-12-17): T6-N04 Railbreaker (track-laying freight train, reuses R03 wagonGeo /
   derail recipe, adds a RailSystem.addLine hook for the ghost train), T6-N05 Thin Ice (freezable lake sheets, stress /
   crack / floe model, PlayerVehicle ice-grip hook), T6-N06 Pinball Valley (1.6 km table, Q / E routed to flippers via a

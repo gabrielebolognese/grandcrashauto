@@ -335,6 +335,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
   // T6 hook (T6-N02): crash-lab payload lock. While set, the chassis follows `lock` every step (pose p / q of the
   // body, velocity v; wheels spin to match, input ignored); Q / E (pad SPECIAL1 / 2) land in `lock.cycle` (−1 / +1).
   lock: { p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; cycle: number } | null = null;
+  /** T6-N06: while it returns true (on a pinball table) Q / E / pad D-pad ← → are the flippers: no barrel roll. */
+  flipperOwner: (() => boolean) | null = null;
   /** Chassis height over the surface the wheels stand on, settled (place the lock pose with it: the wheels are drawn
    *  at static sag while locked, so the tyres touch the deck; the spawn drop would leave them 12 cm in the air). */
   get lockLift(): number {
@@ -1012,7 +1014,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const input = this.ctx.input;
     const carMode = (this.ctx.game.mode ?? 'car') === 'car';
     // one-shot stunt triggers: always consume so a press on the ground doesn't fire later in the air
-    const barrel = input.consume('barrelLeft') ? -1 : input.consume('barrelRight') ? 1 : 0;
+    let barrel = input.consume('barrelLeft') ? -1 : input.consume('barrelRight') ? 1 : 0;
+    if (barrel && this.flipperOwner?.()) barrel = 0; // T6-N06: the pinball flippers own Q / E there
     if (this.frozen) {
       this.stepFrozen(dt, carMode);
       return;
