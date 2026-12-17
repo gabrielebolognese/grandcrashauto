@@ -947,6 +947,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Spawn → Wild (ufo.mothership / ufo.city), god items Chaos → UFO mothership (dismiss / pods / down), Codex Y04, chaos
   event 'ufo' (level 4), target/aim providers `ufo` / `mothership` / `core`.
 
+- **Y05 Kaiju BRINEHORN** (2026-12-17). `src/features/kaiju/` (feature 'kaiju', postVehicle, `ctx.features.kaiju` =
+  KaijuApi {command, dismiss, live, aim}). `KaijuMesh.ts` (30-bone flat skeleton `KB` / bind layout `KD` / `tailPoint`,
+  built with C06's `PartBuilder` (creatures/geo.ts): hi ~10k / lo ~2k tris; material `y05-kaiju-v1` with `aGlow` 0 none,
+  0.05–0.5 coral soft glow, 1 fissure pulse travelling up (bind y), 2 core, 3 eyes / mouth; uniforms `KU`), `Kaiju.ts`
+  (one creature: states rise (2.5 s boil + 8 s, root y −160 → 0) / walk / stagger / fall / down; root-space pose every
+  fixed step: spine + tail chains, `solveLimb` two-bone IK + `limbQ` basis (bind limbs along −Y, front +Z; knees pole
+  front, elbows away); biped gait (one foot at a time, ahead = v·(swing + stance/2)); footstep / stomp fx; actions roar /
+  stomp / tail / grab / breath / swat / catch (state machine `stepAction`, beats via `cross(t)`); D01: body box (hp ∞,
+  noTarget) + core sphere (noTarget false → X01 targets the core) + 2 horns (hp 1500); hits of ONE apply (same `seq`)
+  are merged in `flushHits` (core ×3, never twice); topple = matrix about a ground pivot 24 m along the fall dir like the
+  Strider; 16 kinematic capsules tagged building/rock, data.kaiju), `Breath.ts` (Tide Breath beam: H10 caster id
+  'kaiju', ray trace skipping own capsules, water cut-off → steam), `sound.ts` (synth roar / breath), `system.ts` (water
+  scan `findWater` (rings on a 200 m grid, prefers 40–110 m deep), `kaiju` command parser, boss bar = Y04's `BossBar`,
+  state), `index.ts` (events `kaiju` / `kaijuStep` / `kaiju.down`, spawnables kaiju.sea / kaiju.here, god items Chaos →
+  Kaiju, Codex Y05, target / aim providers `kaiju`, chaos event 'kaiju'). Audio.ts: `kaijuStep` → subRumble +
+  structImpact. `kaiju grab me` from > 90 m queues the grab and strides over (fast gait) first.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -954,6 +971,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- Y05 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `kaiju.*`. If limbs twist or bend
+  backwards, check `limbQ` (front sign) / the pole vectors in `pose()` (knees `_pp` z +1, elbows (±0.6, −0.3, −1)); if
+  it sinks / floats, the pelvis height is `gy + 54` in pose(); if the fall goes the wrong way, the topple axis is
+  (fallZ, 0, −fallX). Not done: sky-traffic planes are never grabbed (only yours), H10 finisher `cine` (no CasterCine),
+  `scripts/scenarios/y05.mjs` (build rule), S11 line snapping is only "convulse on any electric D01 hit".
 - Y04 (nothing seen on screen, build rule; no smoke run: smoke can't spawn it without a scenario script): tune live in
   ?debug `ufo.*` (beam.lift / liftHigh / pull if things float too slow or jitter, laser.dps, pods.hp if bullets take
   forever, shadow). If the hull renders black or inside-out, suspect the lathe winding (PROFILE order) or the

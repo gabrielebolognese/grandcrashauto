@@ -698,6 +698,15 @@ export class Audio implements IAudio {
         this.sfx?.structImpact(p, e.water ? 'soft' : 'stone', 0.45 * k, 0.55 * k, 90, 4000, false);
       }, 6000);
     });
+    // ── part 4 · Y05 kaiju: Brinehorn's footfalls = a deep sub thud + a stone crunch (water: a heavy slosh), heard late
+    ev.on('kaijuStep', (e) => {
+      if (!this.live()) return;
+      const k = e.strength;
+      this.later(e.position, (p) => {
+        this.sfx?.subRumble(p, 1.6, 0.85 * k, 180, 7000);
+        this.sfx?.structImpact(p, e.water ? 'soft' : 'stone', 0.6 * k, 0.7 * k, 110, 5000, false);
+      }, 7000);
+    });
     ev.on('creatures.groan', (e) => {
       if (this.live()) this.later(e.position, (p) => this.sfx?.structCrack(p, 'wood', 0.4 + 0.6 * e.size, 0.45 + 0.4 * e.size, 160, 7000), 7000);
     });

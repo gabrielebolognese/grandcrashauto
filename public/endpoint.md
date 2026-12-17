@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 774 · 2026-12-17
+Endpoint version: 775 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9894,6 +9894,59 @@ mothership over the nearest city".
 nearest tower; wait 5; ufo down; wait 20` — the arrival from the clouds, a car floating up the beam, a tower carved by
 the laser, then the core blast, the fall, the split and the double impact with cars raining back.
 
+### Y05 · Kaiju "Brinehorn"
+
+**Brinehorn** is an original sea titan, **150 m tall**: a barnacle-crusted slate-teal hide, a double row of coral plates
+down its back and tail, a crown of two curved ivory horns, a glowing chest core in a cage of ribs, and teal light that
+pulses up through fissures in its flanks (it reads from kilometres away at night). It always comes for something.
+
+- **Rise**: it picks the nearest water ≥ 40 m deep (a 200 m grid scan, within 3 km of the target; `from sea` looks up to
+  9 km for the ocean). The water **boils** for 2.5 s (hot spray), then a cataclysm column + ring waves and it rises over
+  8 s, roaring. No deep water near = it bursts **out of the ground** (crater, huge shockwave). People nearby film it.
+- **Walk**: ~6 m/s (7.4 enraged), a footfall every 2.4 s, stride 14 m, turning slowly toward its goal (a city, a place,
+  or you: it follows you). **Every footfall**: a medium F02 ring (120 m), D01 impact 1500 HP / 12 m (crushes cars and
+  houses), a 14 m footprint crater (D04), cars within 40 m **bounce**, windows within ~55 m burst, a deep thud heard
+  late, camera shake by distance (~0.4 at 100 m). In water: heavy splashes and **ring waves pushed ahead** of it. Its
+  legs and chest shove through whatever stands in its path (buildings fall as it wades through a city).
+- **Attacks** every 6–12 s (4–8 enraged), weighted by what is near: **tail sweep** (a 120° arc behind it, ~110 m,
+  lifted to building height: D01 impact along the tail), **double stomp** (huge F02, 300 m reach, deep craters, cars
+  flung), **grab & throw** (the nearest traffic car, or your car: held 2 s by its head, thrown at 60 m/s at you or the
+  tallest tower; a blast where it lands), **Tide Breath** (3 s charge: fissures blaze, a glow ball grows in its jaws;
+  then a 4 s teal beam up to 700 m sweeping 25°: D01 `beam` 600 HP/s, a medium F01 blast every 0.35 s where it lands,
+  scorch marks, steam where it touches water), **roar** (crowds flee within 800 m, traffic panics, windows within 150 m
+  burst, the screen trembles).
+- **Your jet**: fly within 140 m of its body and it **swats** at you (it usually misses by a hair; within 26 m of the
+  claw you are swatted out of the sky). Within 60 m of its head it **catches your jet** (witness shot, 1.5 s), then
+  **throws it at a tower** and you bail out mid-throw (C07 skydive).
+- **Health**: 25 000 HP (slim boss bar at the top). The **chest core takes ×3** and glows brighter as it weakens; the
+  two **horns** break (1500 HP each) and fall as debris. At 50 % it is **ENRAGED** (faster, a Tide Breath every 15 s).
+  Whoever hurt it in the last 10 s (you, the hero) draws its breath. Power lines it crosses make it convulse with
+  sparks. The hero's Nova Beam can lock with its breath (H10 struggle, kind `kaiju`).
+- **Defeat**: it staggers 4 s, then **falls like a tree** (8 s) toward the tallest building within 200 m of its heading:
+  the body crushes everything along its 150 m length, the tower under it collapses, a huge shockwave, a dust wall
+  (F10 plume), slow motion. The body stays (solid) until `kaiju off` / Clean up world / a world restore.
+
+| Command | Effect |
+|---|---|
+| `kaiju` · `kaiju from sea to city` · `kaiju from n to me` · `kaiju from lake to <place>` · `kaiju here` · `kaiju at <place>` | spawn (one at a time): from the nearest deep water / the ocean / 750 m n,e,s,w of the goal / 220 m in front of you / at a place (ABSOLUTE `X Z` works); goal `to me` (follows you), `to city` (default), `to <place>` |
+| `kaiju walk to <me \| city \| place>` | change its goal |
+| `kaiju roar` · `kaiju stomp` · `kaiju tail` | that attack now |
+| `kaiju breath nearest tower` · `kaiju breath me` · `kaiju breath <place>` | Tide Breath (3 s charge + 4 s beam) |
+| `kaiju grab nearest car` · `kaiju grab me` | grab & throw (`me` from afar: it strides over first, then grabs) |
+| `kaiju hurt <percent>` · `kaiju down` | damage it (50 % = enraged) · defeat now (stagger + the fall) |
+| `kaiju status` · `kaiju off` | one-line state · dismiss (also Tab → Chaos → Kaiju → Dismiss) |
+| `target kaiju` · `fly viper target kaiju` | homing aims at the chest core |
+
+`gca.json().features.kaiju = { state: 'rise'|'walk'|'stagger'|'fall'|'down'|'off', x, z (ABSOLUTE), hp, hpMax, target,
+action, actionTarget, enraged, horns, fallOnto, distance }`. Events: `kaiju {state, position}`, `kaijuStep {position,
+strength, water}`, `kaiju.down {position, onto}`, `bigMoment` (rise, roar, stomp, grab, catch, breath, horn, fall,
+down). Spawn → Wild → Kaiju; god menu Chaos → Kaiju (roar, breath, grab me, bring it down, dismiss); chaos director:
+an Apocalypse event (`chaos event kaiju`).
+
+**Scene**: `sunset; teleport beach; kaiju from sea to city; director on; wait 25; kaiju breath nearest tower; wait 8;
+kaiju down; wait 15` — it rises out of the bay, wades ashore throwing ring waves, cuts a tower with its breath and falls
+onto the tallest building in a dust wall.
+
 ### Y06 · Wrecking-ball cranes (cranes)
 
 Crawler cranes swinging a 6 t wrecking ball, and tower cranes that hoist cars 60 m up and drop them. Become them from
@@ -10320,6 +10373,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v775 · 2026-12-17:** A 150 m sea titan wades ashore: every step quakes, it roars, tail-sweeps houses, grabs cars (and your jet) and breathes a teal beam that cuts towers; shoot its glowing chest core (x3) and horns. Tab → Spawn → Wild → Kaiju, or command 'kaiju from sea to city'.
 
 - **v774 · 2026-12-17:** Voxel lands now have Pixel Towers, 80–220 m cube castles: shoot or crash into one and it breaks into 4×4×4-cube chunks that tumble down and shatter into cubes where they land. Try: tower go big; fly jumbo agl 150 target pixel tower in 10 (or tower fall).
 
