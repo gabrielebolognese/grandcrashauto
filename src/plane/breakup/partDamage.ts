@@ -76,8 +76,10 @@ export class PartDamage {
   private lastPar: THREE.Object3D | null = null;
   private ev = {
     plane: null as unknown as TrackedPlane, part: '', amount: 0, frac: 0, kind: '', source: '', what: 'hit' as What,
-    position: new THREE.Vector3(), skyId: null as number | null, first: false,
+    position: new THREE.Vector3(), skyId: null as number | null, first: false, ref: null as unknown,
   };
+  /** P08: the D01 sourceRef of the hit being resolved (an X01 WeaponHost: who fired), null outside onHit. */
+  private curRef: unknown = null;
 
   constructor(private ctx: GameContext, private host: PartDamageHost) {}
 
@@ -288,6 +290,15 @@ export class PartDamage {
     if (!(amount > 0)) return;
     const ref = inp.sourceRef as { excludeBody?: unknown } | null | undefined;
     if (ref && typeof ref === 'object' && st.plane.body && ref.excludeBody === st.plane.body) amount *= 0.3; // X01: own blasts 30 %
+    this.curRef = inp.sourceRef ?? null;
+    try {
+      this.onHitApply(st, hit, inp, kind, amount, src);
+    } finally {
+      this.curRef = null;
+    }
+  }
+
+  private onHitApply(st: PState, hit: DamageHit, inp: DamageHit['input'], kind: PartDamageKind, amount: number, src: string): void {
     const explosive = kind === 'explosion' || (kind === 'impact' && inp.radius >= 2);
     const i = inp.collider !== undefined ? this.partOfCollider(st, inp.collider) : -1;
     if (i >= 0) {
@@ -382,6 +393,7 @@ export class PartDamage {
     e.what = what;
     e.position.copy(at);
     e.skyId = st.skyId;
+    e.ref = this.curRef;
     e.first = (what === 'break' || what === 'total') && !st.broke;
     if (what === 'break' || what === 'total') st.broke = true;
     this.ctx.events.emit('planes.partDamage', e);

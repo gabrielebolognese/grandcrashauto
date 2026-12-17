@@ -29,6 +29,8 @@ declare module '../core/events' {
     'planes.partDamage': {
       plane: TrackedPlane; part: string; amount: number; frac: number; kind: string; source: string;
       what: 'hit' | 'fire' | 'torn' | 'break' | 'total'; position: THREE.Vector3; skyId: number | null; first: boolean;
+      /** P08: who fired (the D01 sourceRef = the X01 WeaponHost) when the hit came through D01, else null. */
+      ref?: unknown;
     };
   }
 }
