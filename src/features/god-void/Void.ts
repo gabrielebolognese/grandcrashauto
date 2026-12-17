@@ -9,6 +9,7 @@ import { simplify } from '../god-wrath/Stroke';
 import { VC } from './config';
 import { Debris } from './Debris';
 import { Fall } from './Fall';
+import { ActorFall, RimSlabs, ScatterHider } from './Extras';
 import { VOID_HOOK } from './hook';
 import { glowMaterial, starsMaterial, strataMaterial } from './Looks';
 import { Mouth, Shaft, sharedRing } from './Shaft';
@@ -111,6 +112,11 @@ export class VoidSystem implements FeatureSystem, VoidApi {
   private readonly mouths = new Map<number, Mouth>();
   private readonly overlays = new Map<number, { o: MapStrokeOverlay; off: () => void }>();
   readonly fall: Fall;
+  /** N16-b: the walker / heroes fall in too; scatter inside hides; slabs on the lip. */
+  private readonly actor: ActorFall;
+  private readonly hider: ScatterHider;
+  private readonly slabs: RimSlabs;
+  private sheet: HTMLDivElement | null = null;
   private debris: Debris | null = null;
   private readonly sound: VoidSound;
   private readonly phone: boolean;
@@ -168,6 +174,12 @@ export class VoidSystem implements FeatureSystem, VoidApi {
         this.sound.pop(this.near(at));
       },
     });
+    this.actor = new ActorFall(ctx, {
+      swallowed: (v, at) => this.onSwallowed(v, true, at, 90),
+      returned: (v, at) => this.onReturned(v, true, at),
+    });
+    this.hider = new ScatterHider(ctx);
+    this.slabs = new RimSlabs(ctx);
     if (!this.phone && VC.trails) this.debris = new Debris(ctx, { crumble: (at) => this.onCrumble(at) });
     ctx.input.registerAction(RUB_ACTION, {
       label: 'The Void: hold = rub out the ground at the crosshair, tap = a hole (wheel = width, Shift = heal nearest, Ctrl = hungry)',
@@ -193,6 +205,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
   init(): void {
     const ctx = this.ctx;
     this.perfBuild = ctx.perf?.id?.('void.shaft') ?? -1;
+    VOID_HOOK.worldBit = G.WORLD;
     this.perfScan = ctx.perf?.id?.('void.scan') ?? -1;
     const ev = ctx.events;
     this.offs.push(
@@ -368,6 +381,46 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     return '';
   }
 
+  /**
+   * N16-b · bookmarks / G06 layouts: one `void load [hungry] ax:az:bx:bz:r …` line per open void (ABSOLUTE, 0.1 m),
+   * '' when there is none.
+   */
+  bookmarkLines(): string {
+    const out: string[] = [];
+    const f = (x: number) => String(Math.round(x * 10) / 10);
+    for (const v of this.list) {
+      if (v.state !== 'open' || !v.prims.length) continue;
+      let line = `void load${v.hungry ? ' hungry' : ''}`;
+      for (const p of v.prims) line += ` ${f(p.ax)}:${f(p.az)}:${f(p.bx)}:${f(p.bz)}:${f(p.r)}`;
+      out.push(line);
+    }
+    return out.join('\n');
+  }
+
+  /** `void load [hungry] ax:az:bx:bz:r …`: a void from its exact capsules (they open from their axes, as when rubbed). */
+  load(words: readonly string[]): string {
+    let hungry = false;
+    const prims: number[] = [];
+    for (const w of words) {
+      if (w === 'hungry') {
+        hungry = true;
+        continue;
+      }
+      const n = w.split(':').map(Number);
+      if (n.length !== 5 || n.some((x) => !Number.isFinite(x)) || !(n[4] > 0)) return `error: void load: bad capsule "${w}" (ax:az:bx:bz:r)`;
+      prims.push(n[0], n[1], n[2], n[3], Math.max(2, Math.min(400, n[4])));
+    }
+    const count = Math.min(VC.primsPerVoid, prims.length / 5);
+    if (!count) return 'error: void load [hungry] ax:az:bx:bz:r …';
+    if (!this.roomFor(count)) return 'error: too many voids (void heal all)';
+    const v = this.open(prims[0], prims[1]);
+    if (!v) return 'error: too many voids';
+    for (let i = 0; i < count; i++) v.add(prims[i * 5], prims[i * 5 + 1], prims[i * 5 + 2], prims[i * 5 + 3], prims[i * 5 + 4], 0);
+    if (hungry) v.hungry = true;
+    this.sound.unmake(Math.min(1, v.extent / 150));
+    return `🕳 void #${v.id} restored (${count} capsule${count === 1 ? '' : 's'}${hungry ? ', hungry' : ''})`;
+  }
+
   rubEnd(): void {
     if (this.rubVoid) this.rubVoid.rubbing = false;
     this.rubVoid = null;
@@ -417,6 +470,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     this.shafts.delete(v.id);
     this.mouths.get(v.id)?.dispose();
     this.mouths.delete(v.id);
+    this.hider.release(v.id);
     const ov = this.overlays.get(v.id);
     if (ov) ov.off();
     this.overlays.delete(v.id);
@@ -698,7 +752,10 @@ export class VoidSystem implements FeatureSystem, VoidApi {
           if (p.cur < p.r) {
             p.cur = Math.min(p.r, p.cur + VC.openSpeed * dt);
             changed = true;
-            if (p.cur >= p.r) this.blastTrees(p.ax, p.az, p.bx, p.bz, p.r);
+            if (p.cur >= p.r) {
+              this.blastTrees(p.ax, p.az, p.bx, p.bz, p.r);
+              if (this.slabs.opened(this.list, v, p, this.time, _b)) this.onSlab(_b);
+            }
           }
         }
         if (v.hungry && this.eat(v, dt)) changed = true;
@@ -750,6 +807,8 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     }
     try {
       this.fall.tick(this.list, this.groundFn);
+      this.actor.tick(this.list, this.groundFn);
+      if (VC.scatterHide) this.hider.tick(this.list, dt, VC.scatterChunksPerFrame);
       if (this.debris) {
         this.fall.drawTrails(this.debris);
         this.debris.update(dt, this.list, this.groundFn);
@@ -1063,10 +1122,14 @@ export class VoidSystem implements FeatureSystem, VoidApi {
       pose(dt: number, out: CameraOverridePose): boolean {
         t += dt;
         if (t > VC.rimCamS) return false;
-        const b = playerBody(self.ctx);
+        const b = self.ctx.game.mode === 'car' ? playerBody(self.ctx) : null;
         if (b) {
           const p = b.translation(_tt);
           tgt.set(p.x, p.y, p.z);
+        } else {
+          const f = self.ctx.control?.active?.focus; // N16-b: the walker / a hero
+          if (f) tgt.copy(f);
+          else tgt.copy(at);
         }
         out.pos.copy(eye);
         _m.lookAt(eye, tgt, _up);
@@ -1202,6 +1265,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     const show = (this.keyDown || this.padDown || this.armedOn) && this.ctx.game.state === 'driving';
     if (!show) {
       if (this.chip && this.chip.style.display !== 'none') this.chip.style.display = 'none';
+      this.closeSheet();
       return;
     }
     if (!this.chip) {
@@ -1209,18 +1273,77 @@ export class VoidSystem implements FeatureSystem, VoidApi {
       el.className = 'feat-void-chip fade-cine';
       el.dataset.feature = 'void';
       el.style.cssText =
-        'position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:15;pointer-events:none;' +
+        `position:fixed;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:15;pointer-events:${this.phone ? 'auto' : 'none'};` +
         'font:600 13px/1.3 system-ui,sans-serif;color:#f1e8ff;background:rgba(18,8,34,.8);border:1px solid rgba(170,120,255,.6);' +
         'border-radius:12px;padding:4px 10px;white-space:nowrap;text-shadow:0 1px 2px #0008';
+      // N16-b: on the phone the chip is the width sheet's handle (tap = widths, hungry, sky return, heal)
+      if (this.phone) {
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.sheet) this.closeSheet();
+          else this.openSheet();
+        });
+      }
       document.body.appendChild(el);
       this.chip = el;
     }
     const sig = `${Math.round(this.width)}|${this.hungryOn ? 1 : 0}|${VC.skyReturn ? 1 : 0}|${this.list.length}`;
     if (sig !== this.chipSig) {
       this.chipSig = sig;
-      this.chip.textContent = `🕳 ${Math.round(this.width)} m${this.phone ? '' : ' · wheel = width'}${this.hungryOn ? ' · 🍽 HUNGRY' : ''}${VC.skyReturn ? ' · 🌌 sky return' : ''}${this.list.length ? ` · ${this.list.length} void${this.list.length === 1 ? '' : 's'}` : ''}`;
+      this.chip.textContent = `🕳 ${Math.round(this.width)} m${this.phone ? ' ▾' : ' · wheel = width'}${this.hungryOn ? ' · 🍽 HUNGRY' : ''}${VC.skyReturn ? ' · 🌌 sky return' : ''}${this.list.length ? ` · ${this.list.length} void${this.list.length === 1 ? '' : 's'}` : ''}`;
     }
     if (this.chip.style.display === 'none') this.chip.style.display = '';
+  }
+
+  /** N16-b · the phone width sheet (under the chip): brush widths, Hungry, Sky return, heal nearest / all. */
+  openSheet(): void {
+    if (this.sheet) return;
+    const el = document.createElement('div');
+    el.className = 'feat-void-sheet fade-cine';
+    el.dataset.feature = 'void';
+    el.style.cssText =
+      'position:fixed;left:50%;top:calc(50% + 66px);transform:translateX(-50%);z-index:16;pointer-events:auto;' +
+      'display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:min(92vw,420px);padding:8px;' +
+      'background:rgba(14,6,28,.9);border:1px solid rgba(170,120,255,.6);border-radius:14px;' +
+      'font:600 14px/1 system-ui,sans-serif;color:#f1e8ff';
+    const btn = (label: string, on: boolean, fn: () => void) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.style.cssText =
+        `min-width:52px;min-height:40px;padding:0 10px;border-radius:10px;border:1px solid rgba(170,120,255,${on ? '.95' : '.35'});` +
+        `background:${on ? 'rgba(130,70,230,.75)' : 'rgba(40,20,70,.7)'};color:#f1e8ff;font:inherit`;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fn();
+        this.refreshSheet();
+      });
+      el.appendChild(b);
+    };
+    this.sheetFill = () => {
+      el.textContent = '';
+      for (const w of VC.widths) btn(`${w} m`, Math.round(this.width) === w, () => this.toast(this.setWidth(w)));
+      btn(this.hungryOn ? '🍽 Hungry ON' : '🍽 Hungry', this.hungryOn, () => this.toast(this.setHungry(!this.hungryOn)));
+      btn(VC.skyReturn ? '🌌 Sky ON' : '🌌 Sky', VC.skyReturn, () => this.toast(this.setSkyReturn(!VC.skyReturn)));
+      btn('🩹 Heal', false, () => this.toast(this.heal('nearest')));
+      btn('🌱 All', false, () => this.toast(this.heal('all')));
+      btn('✕', false, () => this.closeSheet());
+    };
+    this.sheetFill();
+    document.body.appendChild(el);
+    this.sheet = el;
+  }
+
+  private sheetFill: (() => void) | null = null;
+  private refreshSheet(): void {
+    if (this.sheet) this.sheetFill?.();
+  }
+
+  closeSheet(): void {
+    this.sheet?.remove();
+    this.sheet = null;
+    this.sheetFill = null;
   }
 
   /** A red pulse on the screen edge while a hungry rim is close behind your car. */
@@ -1260,6 +1383,10 @@ export class VoidSystem implements FeatureSystem, VoidApi {
       falling: this.fall.falling,
       swallowed: this.fall.swallowedTotal,
       returned: this.fall.returnedTotal,
+      actorFalling: this.actor.falling,
+      scatterHidden: this.hider.hidden(),
+      slabs: this.slabs.count,
+      sheet: !!this.sheet,
     };
   }
 
@@ -1274,11 +1401,27 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     this.preview = null;
     this.chip?.remove();
     this.chip = null;
+    this.closeSheet();
     this.warn?.remove();
     this.warn = null;
     this.sound.dispose();
     this.debris?.dispose();
     this.debris = null;
+  }
+
+  /** N16-b: a W06 slab slumped on the lip (LOCAL x/z): dust along it, the crumble, a little shake nearby. */
+  private onSlab(at: THREE.Vector3): void {
+    at.y = this.ground(at.x, at.z);
+    const n = this.near(at);
+    if (n <= 0.02) return;
+    try {
+      this.ctx.fx.dust(at, 2.2, 0x8a7560);
+      this.ctx.fx.dust(_d.set(at.x + 4, at.y - 2, at.z + 3), 1.4, 0x6f5a48);
+    } catch {
+      /* fx */
+    }
+    this.sound.crumble(Math.min(1, n * 1.2));
+    if (n > 0.6) this.ctx.cameraRig.shake(0.25 * n, 0.5);
   }
 
   /** A stretch of rim lets go (Debris): dust + a crumble. */

@@ -3,6 +3,7 @@ import { CONFIG } from '../../config';
 import { G, groups, RAPIER } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { HEAVY } from './config';
+import { VOID_HOOK, voidKeep } from '../god-void/hook'; // T2 hook (T2-N16-b)
 
 const DEG = Math.PI / 180;
 const _dir = new THREE.Vector3();
@@ -164,7 +165,7 @@ export class MachineCam {
     r.dir.y = d.y;
     r.dir.z = d.z;
     try {
-      const h = this.ctx.physics.world.castRay(r, max, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, grp, undefined, exclude ?? undefined);
+      const h = this.ctx.physics.world.castRay(r, max, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, grp, undefined, exclude ?? undefined, VOID_HOOK.n > 0 ? voidKeep(o.x, o.z) : undefined);
       return h ? h.timeOfImpact : -1;
     } catch {
       return -1;
@@ -173,7 +174,7 @@ export class MachineCam {
 
   private groundAt(x: number, z: number): number {
     try {
-      const g = this.ctx.world.groundHeightAt(x, z);
+      const g = VOID_HOOK.ground(this.ctx.world.groundHeightAt(x, z), x, z); // T2 hook (T2-N16-b): follow the fall
       return Number.isFinite(g) ? g : -1e9;
     } catch {
       return -1e9;

@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import { HERO } from './config';
 import { HIP, smooth01 } from './Controller';
 import type { HeroCamMode, HeroCameraFn, HeroState } from './types';
+import { VOID_HOOK, voidKeep } from '../god-void/hook'; // T2 hook (T2-N16-b)
 
 const DEG = Math.PI / 180;
 const _e = new THREE.Euler();
@@ -163,7 +164,7 @@ export class HeroCamera {
       _ray.dir.y = _rel.y / len;
       _ray.dir.z = _rel.z / len;
       try {
-        const hit = world.castRay(_ray, len, true, undefined, this.rayGroups);
+        const hit = world.castRay(_ray, len, true, undefined, this.rayGroups, undefined, undefined, VOID_HOOK.n > 0 ? voidKeep(this.pivot.x, this.pivot.z) : undefined);
         if (hit && hit.timeOfImpact < len) _rel.multiplyScalar(Math.max(0.6, hit.timeOfImpact - 0.35) / len);
       } catch {
         /* world rebuilt */
@@ -173,7 +174,7 @@ export class HeroCamera {
     // never under the ground / water
     let g = 0;
     try {
-      g = ctx.world.groundHeightAt(_pv.x, _pv.z);
+      g = VOID_HOOK.ground(ctx.world.groundHeightAt(_pv.x, _pv.z), _pv.x, _pv.z); // T2 hook (T2-N16-b): follow the fall
     } catch {
       g = 0;
     }

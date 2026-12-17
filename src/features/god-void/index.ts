@@ -11,7 +11,8 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem } from '../../game/registry';
+import { registerLayoutPart } from '../editor/Library';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { VC } from './config';
 import { RUB_ACTION, VoidSystem, type VoidApi } from './Void';
@@ -81,7 +82,7 @@ registerCodex({
   controls: {
     pc: 'hold Delete = rub out the ground at the crosshair (sweep the view across a road) · tap Delete = a round hole · mouse wheel while Delete is held = width 10 / 20 / 40 / 80 / 160 m · Shift+Delete = heal the nearest void · Ctrl+Delete = Hungry on / off (rims eat outward: outrun it)',
     pad: 'View + RB (POWER) when the Void was the last god power: hold = rub at the screen centre (right stick aims) · while held: D-pad ↑/↓ width, ← heal nearest, → Hungry',
-    phone: '☰ GOD → World → Void: 🕳 Rub out (then hold the 🕳 button and drag the view), ↔ Brush width, ⭕ Hole here, 🍽 Hungry, 🩹 Heal nearest, 🌱 Heal all, 🌌 Sky return · on the map: draw a line → 🕳 Erase this line, tap ground → 🕳 Hole here',
+    phone: '☰ GOD → World → Void: 🕳 Rub out (then hold the 🕳 button and drag the view), ↔ Brush width, ⭕ Hole here, 🍽 Hungry, 🩹 Heal nearest, 🌱 Heal all, 🌌 Sky return · while armed, tap the width chip under the crosshair = the width sheet (10–160 m, Hungry, Sky, Heal) · on the map: draw a line → 🕳 Erase this line, tap ground → 🕳 Hole here',
   },
   actions: [RUB_ACTION, 'god.power'],
   tryIt: 'teleport city; void hole ahead 60 r 40; wait 8',
@@ -90,6 +91,16 @@ registerCodex({
 });
 
 registerAgentState(NAME, () => (sys ? sys.json() : { off: true }));
+
+// N16-b · voids ride along in G14 bookmarks and G06 layouts (exact capsules, ABSOLUTE)
+registerBookmarkPart(NAME, () => sys?.bookmarkLines() ?? '');
+registerLayoutPart(
+  NAME,
+  () => sys?.bookmarkLines() ?? '',
+  (ctx, data) => {
+    if (data && ctx.commands.has('void')) ctx.commands.run(data.split('\n').join('; '));
+  },
+);
 
 // ─────────────────────────────── map ───────────────────────────────
 registerMapAction({
@@ -131,7 +142,9 @@ registerMapAction({
 const DOC =
   'void hole [here | ahead N | at <ax> <az>] [r R] (none = the crosshair) · void line <ax> <az> <bx> <bz> [w W] · ' +
   'void line ahead N [w W] [len L] (a stripe across your heading) · void rub ahead N [w W] [len L] (a straight rub along it) · ' +
-  'void hungry on|off · void sky on|off · void heal [nearest|all|<id>] · void width <m> · void arm [on|off] · void list';
+  'void hungry on|off · void sky on|off · void heal [nearest|all|<id>] · void width <m> · void arm [on|off] · void list · ' +
+  'void load [hungry] ax:az:bx:bz:r … (exact capsules: what bookmarks / layouts save) · void save (prints those lines) · ' +
+  'void sheet [on|off] (the phone width sheet)';
 
 registerAgentCommand('void', (w) => command(w), DOC, { feature: NAME, aliases: ['erase'] });
 
@@ -238,6 +251,18 @@ function command(w: string[]): string {
       return s.setWidth(Number(m.words[0]));
     case 'arm':
       return s.arm(m.words[0] === undefined ? undefined : m.words[0] !== 'off');
+    case 'load':
+      return s.load(w.slice(1));
+    case 'save':
+    case 'bookmark':
+      return s.bookmarkLines() || 'no open void';
+    case 'sheet':
+      if (m.words[0] === 'off') s.closeSheet();
+      else {
+        if (!s.armed) s.arm(true);
+        s.openSheet();
+      }
+      return m.words[0] === 'off' ? 'sheet closed' : '🕳 width sheet open';
     default:
       return `error: ${DOC}`;
   }

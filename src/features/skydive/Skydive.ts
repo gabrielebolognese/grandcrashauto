@@ -16,6 +16,7 @@ import { Formation } from './Formation';
 import { HIP, bodyMatrix, canopyPose } from './pose';
 import { Streaks } from './Streaks';
 import type { SkyPhase, SkydiveApi } from './types';
+import { VOID_HOOK } from '../god-void/hook'; // T2 hook (T2-N16-b)
 
 const AIR_3KM = airRatio(3000);
 
@@ -623,6 +624,7 @@ export class SkydiveSystem implements FeatureSystem, WalkerFallHook, SkydiveApi 
   private clearanceBelow(wp: THREE.Vector3, max: number): number {
     const w = this.w;
     const ground = wp.y - (w?.surfaceY?.(wp.x, wp.z) ?? 0);
+    if (VOID_HOOK.n > 0 && VOID_HOOK.insideLocal(wp.x, wp.z)) return ground; // T2 hook (T2-N16-b): the erased ground's colliders are no floor
     const r = (this.ray ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
     r.origin.x = wp.x;
     r.origin.y = wp.y + 0.2;

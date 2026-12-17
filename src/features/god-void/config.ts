@@ -55,4 +55,15 @@ export const VC = defineFeatureConfig('void', {
   rimCamS: 1.5,
   /** Trails behind falling bodies (desktop only). */
   trails: true,
+  /** N16-b · W06 slabs cut into the lip as the rim opens (ground slumps): on, per-session cap, min gap (s), chance per
+   * finished capsule, radius (m), depth (m). Terrain modifiers are a shared pool of 96: keep the cap low. */
+  slabs: true,
+  slabMax: 24,
+  slabEvery: 0.8,
+  slabChance: 0.45,
+  slabR: 9,
+  slabDepth: 3.5,
+  /** N16-b · terrain scatter inside a void is hidden (back when it heals); chunks checked per frame. */
+  scatterHide: true,
+  scatterChunksPerFrame: 2,
 });

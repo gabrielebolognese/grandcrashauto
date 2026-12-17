@@ -1287,6 +1287,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `camera/Occluder.ts clampAboveGround` (no ground / sea-level clamp inside a void: the chase cam follows the fall).
   Delete in my Sky roads still wins when aiming at a road. Fragment `public/endpoint/features/T2-N16.md`. The task's
   one smoke = a plain boot (checks the wet.ts chunk + the 3 warmed void shaders compile).
+- **T2-N16-b Void, second pass** (`god-void/Extras.ts`): `ActorFall` (walker / hero = no body: entering a void near
+  the ground = onSwallowed(player) + rim cam (target = `control.active.focus`), at depth + 5 → `control.place` at the
+  sky mouth (walker: enterWorld 1 km up → skydive), else requestReset), `ScatterHider` (terrain `scatterChunk` /
+  `scatterHide` of every instance with sdf < -0.3, 2 chunks / frame round-robin then 0.4 s rest, keys per void →
+  `scatterUnhide` in removeVoid), `RimSlabs` (W06 `addModifier({kind:'slab'})` on a prim's rim facing the shaft when it
+  finishes opening: ≥ 0.8 s apart, 45 %, ≤ 24 per session (the 96-mod pool is shared and has no single-remove: slabs
+  stay as scars after heal), not in city / airport bounds; v.dirtyMesh so the walls follow). `VOID_HOOK.erased(c,x,z)`
+  (fixed WORLD collider + x/z inside) / `ground(g,x,z)` / `voidKeep(x,z)` (shared no-alloc castRay predicate).
+  Hooks (all `// T2 hook (T2-N16-b)`): `walk/Walker.ts surfaceAt` (-1e4) + `roofBetween` predicate, `skydive/Skydive.ts
+  clearanceBelow` (no ray inside), `hero/Controller.ts floorAt / waterAt / keep`, `hero/HeroCamera.ts`, `bikes/BikeCam.ts`,
+  `heavy/MachineCam.ts` (groundAt + pull-in ray predicate). Bikes / machines are fleet bodies: Fall.ts already swallows
+  them (pH is only the car), the fleet wheel predicate does the rest. Phone: chip `pointer-events:auto` → `openSheet()`
+  (widths / hungry / sky / heal / all). Bookmarks + G06 layouts: `void load [hungry] ax:az:bx:bz:r …` per open void
+  (`bookmarkLines()`), layout part registered via `editor/Library.registerLayoutPart`.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -1410,11 +1424,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
-- **N16 left**: player in raycast-wheel modes other than car / fleet (heavy trucks, bikes…) and on foot / walker do not
-  fall (their own ground rays); scatter props without a destroy path stay floating; elevated highway decks over a void
-  keep their (invisible) collider for bodies not swallowed; lakes / sea don't pour in (needs a T3 water-hole hook);
-  shadows of erased ground are not removed (depth material has no discard); no W06 slab modifier on the rim (visual
-  rocks only); phone long-press width sheet (width is a god-menu choice instead); voids not saved in layouts / bookmarks.
+- **N16 left** (after N16-b): elevated highway decks over a void keep their (invisible) collider for bodies not
+  swallowed; lakes / sea don't pour in (needs a T3 water-hole hook); shadows of erased ground are not removed (depth
+  material has no discard); other character modes (giants, kaiju, mounts, mole…) keep their own ground; hero autopilot
+  agl hold over a void dives (floorAt = -1e4); rim slabs persist after heal (W06 has no single-modifier remove).
 - **N17 left**: pinch / twist on the phone ghost (cards + long-press rotate instead); Z05 graveyard `bury` is not used
   (it pools per geometry: a unique chunk geometry each = a draw call each; our rubble stays in the paste's one draw but
   has no collider once Z05 removes the body); textured materials are baked to their colour (no texture sampling);

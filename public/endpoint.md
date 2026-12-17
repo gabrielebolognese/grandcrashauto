@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1176 · 2026-12-17
+Endpoint version: 1177 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9773,6 +9773,13 @@ rim in 3 s; anything just under the closing ground pops back up.
   follows you down the shaft and (Sky return) out of the sky. Sky return off: what falls in is gone, you reset.
 - ≥ 5 things swallowed within 3 s, or a tower tipping in = a director big moment. Planes fly through untouched.
 - `cleanup` (god menu "Clean up world") closes every void at once and gives every body back its ground.
+- **Everyone falls in** (v2): on foot (the walker skydives down the shaft), heroes (walk off the lip; fly back out),
+  motorbikes / quads, heavy machines (dozers, tanks, cranes…), mining / monster trucks and rigs. Their cameras follow
+  the fall. At 600 m down they come out of the sky mouth too (on foot: a skydive from 1 km).
+- **The lip crumbles** (v2): as the rim opens, slabs of ground slump a few metres at the edge (real terrain cuts, dust,
+  a crumble; at most 24 per session, not in the flat city / airport). Bushes, rocks, fences, houses and biome props
+  inside a void vanish with the ground and stand again when it heals.
+- **Saved** (v2): voids ride along in bookmarks (G14) and world-editor layouts (G06) as exact capsules.
 
 Controls: PC **hold Delete** = rub out the ground at the crosshair (sweep the view across a road) · **tap Delete** = a
 round hole · mouse wheel while Delete is held = width 10 / 20 / 40 / 80 / 160 m (a violet ring previews it) ·
@@ -9780,7 +9787,8 @@ round hole · mouse wheel while Delete is held = width 10 / 20 / 40 / 80 / 160 m
 still removes that road.) Pad: **View + RB** (POWER, when the Void was the last god power used): hold = rub at the
 screen centre; while held, D-pad ↑/↓ width, ← heal nearest, → Hungry. Phone: ☰ GOD → World → Void (🕳 Rub out arms
 the **🕳 RUB** button: hold it and drag the view; ⭕ Hole here, 🍽 Hungry, 🩹 Heal nearest, 🌱 Heal all, 🌌 Sky return,
-↔ Brush width). Map: draw a line → **🕳 Erase this line**; a spot / place card → **🕳 Hole here**; every void is drawn
+↔ Brush width). While armed, **tap the width chip** under the crosshair (🕳 40 m ▾) = the width sheet: 10–160 m,
+🍽 Hungry, 🌌 Sky, 🩹 Heal, 🌱 All. Map: draw a line → **🕳 Erase this line**; a spot / place card → **🕳 Hole here**; every void is drawn
 on the map as a black stroke with a violet glow.
 
 Commands:
@@ -9789,12 +9797,15 @@ Commands:
   default 120 m long) · `void rub ahead N [w W] [len L]` (an animated straight rub ALONG your heading at 40 m/s)
 - `void hungry on|off` · `void sky on|off` · `void heal [nearest|all|<id>]` · `void width <m>` · `void arm [on|off]` ·
   `void list` (alias `erase`)
+- `void load [hungry] ax:az:bx:bz:r …` (a void from exact capsules, ABSOLUTE: what bookmarks / layouts save) ·
+  `void save` (prints those lines) · `void sheet [on|off]` (the phone width sheet)
 - State: `gca.json().features.void = { width, hungry, skyReturn, armed, voids: [{ id, ax, az, r, prims, swallowed,
-  falling, hungry, state }], falling, swallowed, returned }`
+  falling, hungry, state }], falling, swallowed, returned, actorFalling, scatterHidden, slabs, sheet }`
 
 Filmable scene: `teleport city; spawn car x12 ahead 120; wait 1; void line ahead 120 w 40 len 140; director on; wait 8;
 void sky on; wait 12` (the cars pour over the lip, fall past the strata into the stars, then rain out of the sky
-mouth onto the next block). Hungry chase: `void hole ahead 40 r 25; void hungry on; wait 1` and drive away from it.
+mouth onto the next block). Hungry chase: `void hole ahead 40 r 25; void hungry on; wait 1` and drive away from it. On foot: `become foot; void hole
+here r 20; wait 14` (you drop, skydive past the strata and come out of the sky).
 
 ### T2-N17 · World clipboard
 
@@ -15404,6 +15415,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1177 · 2026-12-17:** Voids now take the walker, heroes, motorbikes, heavy machines and big trucks too (on foot you skydive out of the sky mouth); the rim slumps in real terrain slabs, props inside vanish until it heals, voids save in bookmarks and editor layouts, and phones get a width sheet (tap the 🕳 chip). Try: become foot; void hole here r 20
 
 - **v1176 · 2026-12-17:** Sea Tube floods now pour in fast: lights short out section by section right behind the foam front, cars float and get shoved by the jet at the breach. Try: tube go gallery; tube breach.
 

@@ -8,6 +8,7 @@ import { len2, len3 } from '../../npc/nogc';
 import { HERO } from './config';
 import { gravityDir } from '../../fx/gravityDir';
 import type { HeroState } from './types';
+import { VOID_HOOK } from '../god-void/hook'; // T2 hook (T2-N16-b)
 
 /** Kestrel's body scale (heroic build): the pelvis rides HIP above the feet. */
 export const KESTREL_SCALE = 1.08;
@@ -178,6 +179,7 @@ export class HeroController {
   private readonly keep = (col: RAPIER_T.Collider): boolean => {
     const h = col.handle;
     for (let i = 0; i < 8; i++) if (this.thru[i] === h) return false;
+    if (VOID_HOOK.n > 0 && VOID_HOOK.erased(col, this.state.position.x, this.state.position.z)) return false; // T2 hook (T2-N16-b): erased ground
     const t = this.ctx.physics.tagOf(h);
     if (!t) return true;
     const k = t.kind;
@@ -495,11 +497,12 @@ export class HeroController {
       g = 0;
     }
     if (!Number.isFinite(g)) g = 0;
-    return g;
+    return VOID_HOOK.ground(g, x, z); // T2 hook (T2-N16-b): no floor inside a void
   }
 
   /** Water surface at x/z (NaN = no water). */
   waterAt(x: number, z: number): number {
+    if (VOID_HOOK.n > 0 && VOID_HOOK.insideLocal(x, z)) return NaN; // T2 hook (T2-N16-b)
     try {
       const w = this.ctx.terrain?.waterAt?.(x, z);
       return w === null || w === undefined || !Number.isFinite(w) ? NaN : w;

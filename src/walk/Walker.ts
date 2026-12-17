@@ -15,6 +15,7 @@ import { FpHand } from './FpHand';
 import { gravityDir, toppleAmount } from '../fx/gravityDir';
 import { CabinPeople } from './Cabin';
 import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
+import { VOID_HOOK } from '../features/god-void/hook'; // T2 hook (T2-N16-b): no ground inside a void
 import type { IRewindable } from '../replay/rewind/types';
 
 declare module '../game/contracts' {
@@ -714,6 +715,9 @@ export class Walker implements IWalker {
     const yaw = Math.atan2(d.x, d.z);
     return !!this.fallHook?.doorJump?.(pos, vel, yaw, this.people.aboard);
   }
+  private roofX = 0;
+  private roofZ = 0;
+  private readonly roofKeep = (c: RAPIER_T.Collider): boolean => !VOID_HOOK.erased(c, this.roofX, this.roofZ);
   /** C07: the top of a roof / structure / prop / parked car between y0 and y1 (y0 > y1) under (x, z), or -Infinity. */
   private roofBetween(x: number, z: number, y0: number, y1: number): number {
     if (!(y0 > y1)) return -Infinity;
@@ -723,7 +727,10 @@ export class Walker implements IWalker {
     r.origin.z = z;
     let hit: RAPIER_T.RayColliderHit | null = null;
     try {
-      hit = this.ctx.physics.world.castRay(r, y0 - y1, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, ROOF_GROUPS);
+      // T2 hook (T2-N16-b): the ground / roads a void erased are no roof (their colliders stay for other bodies)
+      this.roofX = x;
+      this.roofZ = z;
+      hit = this.ctx.physics.world.castRay(r, y0 - y1, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, ROOF_GROUPS, undefined, undefined, VOID_HOOK.n > 0 ? this.roofKeep : undefined);
     } catch {
       return -Infinity;
     }
@@ -1108,6 +1115,11 @@ export class Walker implements IWalker {
 
   private surfaceAt(x: number, z: number): number {
     const { ctx } = this;
+    // T2 hook (T2-N16-b): inside a void there is no ground, water or deck: you fall in
+    if (VOID_HOOK.n > 0 && VOID_HOOK.insideLocal(x, z)) {
+      this.inWater = false;
+      return -1e4;
+    }
     let g = 0;
     try {
       g = ctx.world.groundHeightAt(x, z);
