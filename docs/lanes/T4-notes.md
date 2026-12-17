@@ -4,6 +4,38 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **O03 Easter-egg islands** — `src/features/eggs/` (feature `eggs`, postVehicle order 4, ids ['O03']).
+  - Pure placement + island masks: T4 hook section "O03 · egg slots" in T3's `src/terrain/gen/islands.ts` (`EggSite`,
+    `eggSlots(seed)` = the 8: slot k at 9 + 3.5·k km on a seeded bearing, spiral-snapped (500 m steps, ≤ 10 km) to sea
+    ≥ 1.5 km + land offshore, clear of city front / ferry line / airport / home volcano / each other; `eggsInRect` adds
+    rare repeats beyond 45 km (12 km cells, chance 0.15, same kind ≥ 40 km: lower hash roll gives way)). O02 islands keep
+    clear (`eggRoom` in candAt + buildIsland's space). `islandSample` evaluates eggs first (EGG_NB per 4 km cell, built
+    in `neighbourhood()`), so height.ts / shading / colliders / horizon see them. Masks + layout numbers in
+    `eggs/gen.ts` (import-free: workers load it): plateaus (isle codes 2–5 for the look; code 5 + k = 1 = pale strip,
+    no scatter), car outline SDF (wheel / windshield lagoons, roof), UFO crater mesa (top 14), duck viewing islet.
+    DEVIATION: `islandsInRect` does NOT return eggs (other consumers switch on O02 types): use `eggsInRect`.
+  - Live: `system.ts` (far silhouettes ≤ 800 tris per egg within 13 km, near model built via ctx.tasks within 3.5 km,
+    dropped past ×1.3 → comes back intact, first-sighting toast < 2 km + saved `seen`), `egg.ts` (base: anchor, egg
+    frame = three rotation.y = yaw, fixedBox / fixedMesh colliders, EggBatch), `paint.ts` (Painter: flat vertex-colour
+    primitives, `at(m, fn)` sub-model placement; EggBatch = matte / gold / glow BatchedMeshes, parts = instances that
+    move together, glow tint via setColorAt), `models.ts` + `far.ts`, `aim.ts` (pure aim points + arrival poses),
+    `surfaceNets.ts`, `sound.ts` (squeak / strike / UFO hum / clack, synthesised), `config.ts` (CONFIG.features.eggs).
+  - Builders `build/*`: duck (1 buoyant body, tether, righting torque, D01 launch), bowling (lane deck + gutter + wedge
+    hull colliders: terrain colliders only exist near the player; ball fixed until a car is within r + 4.5 m or a D01
+    hit > 50 → dynamic + launched at `ballLaunch`; pins asleep, `onFreeze: () => false`, thawNear as the ball arrives;
+    STRIKE toast + slow-mo), domino (1 InstancedMesh; bodies ≤ 1.5 km created 40/frame, floor cylinder collider;
+    hand-off kick when a domino passes 19° keeps ~7/s; scripted pivot wave beyond; one D01 destructible knocks over
+    everything in a blast's reach), skull (surface nets 6 m visual ~25k tris + 11 m trimesh collider with wider
+    tunnels; yaw faces the `fly … target` default approach: south when az > 150 else east; eyes flare on a pass),
+    pyramid (D03 register, 5 segments, stageDelay), dummy (D03 column 6 segs, gold), ufo (D01 sum ≥ 2000 or car ram →
+    3 s power-up → F01 huge 'neon' blast + own green ring/dome meshes + applyRadialImpulse + W06 crater 46 m → halves
+    part and sink), car (2 lighthouse D03 columns, taillights / plate glow).
+  - Hooks in other lanes' files: `PlaceDef.category` += 'egg' (src/game/registry.ts), Teleport CATEGORIES 'Easter
+    eggs' (teleport/places.ts) + CAT_WORDS egg/eggs (teleport/commands.ts).
+  - Commands `eggs [list] | reset [id] | go <kind> | hit <kind>`; state `gca.json().features.eggs`; target provider
+    (duck skull bowling/pins pyramid ufo/saucer dummy domino "car island"; `target car` alone stays the player's car);
+    aim provider (live duck height). The one smoke run (default city drive): no page errors (workers fine).
+
 - **E03 Lightning vs planes** — `src/features/stormstrike/` (the shared strike core for F05, E01, E08, B25).
   - `BoltPool.ts`: ONE draw call for every bolt + the St. Elmo corona. Region 0 = corona (rebuilt ~25×/s), regions
     1..6 = bolts. Indexed ribbon strips; the vertex shader faces them to the camera, floors width to pixels, adds the
@@ -928,6 +960,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- O03: unverified in a browser (user rule): skull SDF look + tunnel alignment with the real autopilot, domino chain
+  rate (acceptance ≥ 250/300 in 60 s), duck bob amplitude, UFO crater flooding (needs the ocean to draw below 0 inside
+  a W06 crater), lane / car-island shading. `scripts/scenarios/o03.mjs` skipped (user rule). Spec deviations: the
+  ball's release is proximity / D01 based (no 2e6 N·s contact impulse), pyramid uses D03 register (staged) instead of
+  S01's Wonder engine, skull has no destruction. Ideas: skull jaw drop (D01 part), 🥚 map icon variant (U02 draws the
+  per-egg icons), director shots for STRIKE / the UFO ring, F11 proper sounds.
 
 - B22 follow-ups: R02 (T5) should render the def's `road: { id: 'voxel' … }` (slab roads, white pixel dashes, cube
   posts); F11 / F14: bed softWind, birds 0.4, night crickets, music 'pixel-meadow' (data only); C05 voxel look hint
