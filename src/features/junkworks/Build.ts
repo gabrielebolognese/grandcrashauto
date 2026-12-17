@@ -335,14 +335,20 @@ export function layout(b: JunkBuild, cap = JUNK.maxParts, raw = false): JunkLayo
       }
     }
   }
-  if (L.wheels.length > JUNK.maxWheels) {
-    // too many rays: the extras become plain colliders (their parts still drawn)
+  const wheelCap = cap <= JUNK.maxPartsPhone ? JUNK.maxWheelsPhone : JUNK.maxWheels;
+  if (L.wheels.length > wheelCap) {
+    // too many rays: whole wheel parts past the cap become plain colliders (still drawn, merged)
+    let keep = 0;
     for (const lp of L.parts) {
-      if (!lp.wheels.length || lp.wheels[lp.wheels.length - 1] < JUNK.maxWheels) continue;
+      if (!lp.wheels.length) continue;
+      if (lp.wheels[lp.wheels.length - 1] < wheelCap) {
+        keep = Math.max(keep, lp.wheels[lp.wheels.length - 1] + 1);
+        continue;
+      }
       lp.wheels.length = 0;
       lp.collider = collider++;
     }
-    L.wheels.length = JUNK.maxWheels;
+    L.wheels.length = keep;
   }
   let wz0 = Infinity, wz1 = -Infinity;
   for (const w of L.wheels) if (w.style) (wz0 = Math.min(wz0, w.pos.z)), (wz1 = Math.max(wz1, w.pos.z));

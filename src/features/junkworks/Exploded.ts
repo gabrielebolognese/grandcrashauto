@@ -36,6 +36,7 @@ export class ExplodedOverlay {
   private layer: HTMLDivElement | null = null;
   private labels: HTMLDivElement[] = [];
   private shown: number[] = [];
+  private title: HTMLDivElement | null = null;
 
   constructor(private ctx: GameContext) {
     this.pos = new Float32Array(MAX * 6);
@@ -67,6 +68,10 @@ export class ExplodedOverlay {
       layer.appendChild(d);
       this.labels.push(d);
     }
+    const title = document.createElement('div');
+    title.className = 'jw-title';
+    layer.appendChild(title);
+    this.title = title;
     document.body.appendChild(layer);
     this.layer = layer;
   }
@@ -75,7 +80,22 @@ export class ExplodedOverlay {
     return this.t > 0;
   }
 
-  start(body: RAPIER.RigidBody, items: Item[]): void {
+  start(body: RAPIER.RigidBody, items: Item[], info?: { name: string; parts: number; mass: number; bolts: number }): void {
+    // the drawing's title block (bottom right): name, parts, mass, bolts
+    if (this.title && info) {
+      const t = this.title;
+      t.textContent = '';
+      const line = (cls: string, text: string) => {
+        const d = document.createElement('div');
+        d.className = cls;
+        d.textContent = text;
+        t.appendChild(d);
+      };
+      line('jw-t0', 'JUNKWORKS · EXPLODED VIEW');
+      line('jw-t1', info.name.toUpperCase());
+      line('jw-t2', `${info.parts} PARTS · ${info.mass >= 1000 ? (info.mass / 1000).toFixed(1) + ' T' : Math.round(info.mass) + ' KG'} · ${Math.round(info.bolts)} kN·s OF BOLTS`);
+      line('jw-t3', `DRAWN BY YOU · SCALE 1:1 · SHEET 1 OF 1 · ${new Date().toISOString().slice(0, 10)}`);
+    }
     this.body = body;
     this.items = items.slice(0, MAX);
     this.T = Math.max(0.3, JUNK.explodeHold + 0.6);
@@ -95,6 +115,7 @@ export class ExplodedOverlay {
       } else el.style.display = 'none';
     }
     this.layer?.classList.add('is-on');
+    if (this.layer) this.layer.style.opacity = '0';
   }
 
   clear(): void {
@@ -142,6 +163,7 @@ export class ExplodedOverlay {
     const cam = this.ctx.engine.camera;
     const w = window.innerWidth, h = window.innerHeight;
     const op = String(Math.min(fadeIn, Math.min(1, k * 2.2)));
+    if (this.layer) this.layer.style.opacity = op;
     for (let s = 0; s < this.shown.length; s++) {
       const it = this.items[this.shown[s]];
       const el = this.labels[s];

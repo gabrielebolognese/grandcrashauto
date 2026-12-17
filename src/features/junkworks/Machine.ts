@@ -301,7 +301,7 @@ export class Machine implements JunkHost {
       _a.copy(AXIS_X).applyQuaternion(quat);
       w.addScaledVector(_a, (v.length() / Math.max(0.2, d.radius ?? 0.4)) * (v.dot(_b.set(0, 0, 1).applyQuaternion(quat)) >= 0 ? 1 : -1));
     }
-    const burn = burnOverride >= 0 ? burnOverride : d.kind === 'rocket' ? this.burn[i] : d.kind === 'jet' ? (this.boosting ? 4 + Math.random() * 3 : 0) : 0;
+    const burn = burnOverride >= 0 ? burnOverride : d.kind === 'rocket' ? Math.min(5, this.burn[i]) : d.kind === 'jet' ? (this.boosting ? 3 + Math.random() * 3 : 0) : 0;
     const o: LooseOpts = { def: d, pos, quat, vel: v, ang: w, burn, fuse: fuseOverride >= 0 ? fuseOverride : d.kind === 'tank' ? 0.6 : -1 };
     const loose = this.S.loose.spawn(o);
     this.burn[i] = 0;
@@ -377,6 +377,8 @@ export class Machine implements JunkHost {
     let grounded = false;
     for (const w of vs.wheels) if (w.contact) (grounded = true);
     let thrust = 0, rocketOn = 0, jetOn = 0;
+    const fadeV = speed / Math.max(10, JUNK.thrustFadeSpeed);
+    const fade = Math.max(0, 1 - fadeV * fadeV);
     const L = this.L;
     const th = this.visual.thrusters;
     for (const x of th) x.power = 0;
@@ -413,7 +415,7 @@ export class Machine implements JunkHost {
           for (const sp of this.visual.spinners) if (sp.part === i) sp.speed = 8 + Math.abs(F / (d.thrust ?? 1)) * 70;
         }
         if (F !== 0) {
-          F *= JUNK.thrustScale;
+          F *= JUNK.thrustScale * fade;
           thrust += Math.abs(F);
           _f.copy(AXIS_Z).applyQuaternion(_pq).multiplyScalar(F * dt);
           _imp.x = _f.x;
@@ -618,7 +620,9 @@ export class Machine implements JunkHost {
       }
     }
     this.S.sound.charges(charges);
-    this.S.overlay.start(b, items);
+    let bolts = 0;
+    for (const lp of this.L.parts) bolts += lp.placed.def.bolt;
+    this.S.overlay.start(b, items, { name: this.name, parts: this.L.parts.length, mass: this.L.mass, bolts: bolts / 1000 });
     try {
       ctx.cameraRig.shake(0.35, 0.4);
     } catch {

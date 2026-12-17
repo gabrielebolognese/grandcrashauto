@@ -101,13 +101,31 @@ export class JunkSystem implements FeatureSystem, IJunkworks, MachineShared {
   }
 
   touchAlt = false;
+  /** `?junkcmd=<gca commands>`: run 1.5 s into driving (smoke / video maker) */
+  private deepLink: string | null = null;
+  private deepT = 0;
+
+  uiUpdate(realDt: number): void {
+    if (!this.deepLink || this.ctx.game.state !== 'driving') return;
+    this.deepT += realDt;
+    if (this.deepT < 1.5) return;
+    const cmd = this.deepLink;
+    this.deepLink = null;
+    try {
+      console.warn('[junk] deep link →', this.ctx.commands.run(cmd).split('\n')[0]);
+    } catch (err) {
+      console.error('[junk] deep link failed', err);
+    }
+  }
 
   init(): void {
     const ctx = this.ctx;
     this.store = ctx.save.feature<JunkSave>('junkworks', { current: null, slots: new Array(8).fill(null) });
     const saved = normalizeJunkBuild(this.store.data.current, this.cap);
     if (saved) this.cur = saved;
-    const url = new URLSearchParams(location.search).get('junk');
+    const qs = new URLSearchParams(location.search);
+    this.deepLink = qs.get('junkcmd');
+    const url = qs.get('junk');
     const fromUrl = url ? decodeJunk(url) : null;
     if (fromUrl) this.cur = fromUrl;
     JUNK_HOOK.make = (junk) => this.make(junk);

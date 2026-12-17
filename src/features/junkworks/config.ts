@@ -9,6 +9,7 @@ export const JUNK = defineFeatureConfig('junkworks', {
   maxPartsPhone: 60,
   /** Raycast wheels (PlayerVehicle MAX_WHEELS = 32). Tracks use 4 rays each. */
   maxWheels: 32,
+  maxWheelsPhone: 16,
   /** Bolt strengths (N·s) × this. Lower = parts fall off sooner. */
   boltScale: 1,
   /** Accumulated contact impulse decays with this time constant (s). */
@@ -16,7 +17,9 @@ export const JUNK = defineFeatureConfig('junkworks', {
   /** D01 explosion hits near the machine add stress to each part: impulse × falloff × this × 1000 (N·s). */
   blastToBolt: 1.5,
   /** Thrust forces × this (jets, rockets, propellers). */
-  thrustScale: 1,
+  thrustScale: 0.6,
+  /** Thrust fades with (v / this)² (m/s): boosted builds top out around 450 km/h instead of going orbital. */
+  thrustFadeSpeed: 130,
   /** Rocket burn (s) per booster, refilled on reset. */
   rocketBurn: 12,
   /** Lift N per (m/s)² per m² of wing, stall above this angle of attack (rad). */

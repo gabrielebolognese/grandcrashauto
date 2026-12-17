@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1160 · 2026-12-17
+Endpoint version: 1161 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15162,6 +15162,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1161 · 2026-12-17:** The Junkworks exploded view (X in any Junkworks machine) now draws like a technical drawing: a faint blueprint grid over the screen and a title block with the machine's name, parts, mass and bolts. Try 'junk drive bathtub; junk boost 4; wait 3; junk explode'.
 
 - **v1160 · 2026-12-17:** The Void's map card no longer trips an error overlay at boot: 'Hole here' answers to 'map act hole', 'Erase this line' to 'map act void'.
 

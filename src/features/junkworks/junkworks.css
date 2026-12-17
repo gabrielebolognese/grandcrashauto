@@ -43,3 +43,19 @@
   .jw-hint { display: none; }
   .jw-tool span, .jw-part small { display: none; }
 }
+
+/* exploded view: a faint blueprint grid over the frame + the drawing's title block */
+.jw-labels.is-on {
+  background-image: linear-gradient(rgba(150, 210, 255, 0.09) 1px, transparent 1px), linear-gradient(90deg, rgba(150, 210, 255, 0.09) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.jw-title {
+  position: absolute; right: calc(env(safe-area-inset-right, 0px) + 18px); bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  min-width: 250px; padding: 7px 10px; border: 1.5px solid rgba(255, 255, 255, 0.9); outline: 1px solid rgba(255, 255, 255, 0.45); outline-offset: 3px;
+  color: #fff; font: 700 10px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  background: rgba(20, 60, 110, 0.28);
+}
+.jw-t0 { font-size: 9px; opacity: 0.85; border-bottom: 1px solid rgba(255, 255, 255, 0.6); padding-bottom: 3px; margin-bottom: 3px; }
+.jw-t1 { font-size: 15px; letter-spacing: 0.18em; }
+.jw-t3 { font-size: 8px; opacity: 0.75; border-top: 1px solid rgba(255, 255, 255, 0.45); padding-top: 3px; margin-top: 3px; }
+@media (max-height: 430px) { .jw-title { min-width: 0; font-size: 8px; } .jw-t1 { font-size: 12px; } .jw-t3 { display: none; } }

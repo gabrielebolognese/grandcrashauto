@@ -4,6 +4,43 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **T6-N15 Junkworks** `src/features/junkworks/` (feature `junkworks`, slot preVehicle order 6, `ctx.features.junkworks` =
+  JunkSystem (IJunkworks in System.ts), events `junkworks.built|detach|exploded`, config `CONFIG.features.junkworks`,
+  command `junk …` (JUNK_DOC in agent.ts, alias `junkworks`), agent state `junkworks`, deep link `?junkcmd=<gca cmds>`
+  (1.5 s into driving), `?junk=<code>` loads a share code into the studio, Codex T6-N15, playables `junkworks.drive` +
+  `junkworks.<blueprint>` (Machines), spawnables `junkworks.<blueprint>` (parked, ≤ 6), god items World ▸ Junkworks).
+  - Driving = PlayerVehicle through `src/vehicle/junkHook.ts` (JUNK_HOOK.make, mine): a CarBuild with `junk` (normalizeBuild
+    drops it: never saved as the garage car) → PV.spawn's junk branch sets `gen = { def: JunkDef }` (GenPhysicsDef +
+    `wheels` roles per ray + `comZ`, tuning.ts) and drives the JunkVisual. dims.colliders = one box per non-wheel part
+    (order = LayoutPart.collider; first = the frame, never torn off except by the exploded view). PV hooks (T6-N15
+    comments): MAX_WHEELS 32 (Tyres TYRE_SLOTS 32; rewind masks still pack 12 bits), setupWheels roles, explode() asks
+    `junk.explode()` first (exploded view; it calls explode() again at the end with allowExplode), wheelOff/explode wheel
+    loop hand the wheel to Junkworks (real part body instead of a clone), restoreCar → `junk.repair()`, despawn →
+    `junk.despawn()`.
+  - `Build.ts`: JunkBuild {v, name, parts [{id, x, y, z (MIN corner in 0.5 m cells), rot 0..23, mirror}]}; ROTS = up axis
+    (+Y −Y +X −X +Z −Z) × 4 yaws; mirror = across x = 0 (MIRROR_ROT table); wheels / tracks always rot 0; `connected()`
+    = boxes sharing ≥ 2 overlapping axes; `layout(b, cap, raw)` (raw = studio: nothing dropped, no re-centring) puts the
+    lowest wheel bottom on y = 0 and centres z on the wheel span; wheel roles: front 40 % of the span steer, none = skid
+    steer. Share code 'J' + base64url (4 bytes / part). `physicsDef` → torque per t = base 240 + engine parts / t.
+  - `Visual.ts` JunkVisual (CarVisual): merged body / glass / glow meshes, a torn part = its vertex range zeroed
+    (orig copy restores), wheels = one InstancedMesh per style from PV's pivot / spin proxies, saws / props own spinning
+    objects, thruster flames = one additive instanced cone (flameAssets, warmed), drag chute canopy.
+  - `Machine.ts` (JunkHost): per step thrust at part points (fades with (v/130)²), wings (lift, stall), spoilers,
+    balloons, chute / ball swing / magnet on ALT (`weapon.alt` held or the phone r6 ALT button), skid steer, horn;
+    bolts = contact force × dt per part collider (queued: contact events arrive inside the physics drain) + D01
+    explosion hits (`damage.hit`, × blastToBolt); detach = collider setEnabled(false) + hidePart + Loose body; mass / COM
+    / torque recomputed (PV re-resolves params every step). Wrecking ball = my V07 `Wrecker` (new optional hang point +
+    link count in attach()).
+  - `Loose.ts` torn parts (Z05 track bury:true, ≤ 40): thrusters fly (CCD, blow up on a hard hit / burn end), tanks
+    blow after 0.6 s (fx.blast), balloons float off, wheels are rolling cylinders. `Parked.ts` = Spawn machines
+    (compound body, PARKED group, same bolts). `Exploded.ts` = leader lines (1 LineSegments, chassis-relative anchors)
+    + DOM labels + title block + blueprint grid (scoped .jw-*). `Studio.ts` = the garage tab (see below).
+  - Garage (mine): GarageUI tab `junk` (pageJunk → host.junkPage), selectTab → host.junkTab(on); Garage.junkTab builds the
+    StudioHost (carMount, camera, stage, root, orbit), holds the turntable still, DRIVE → studio.drive().
+  - Decisions: ALT = X01's `weapon.alt` (no free car key; the mounted gun / turret are looks, FIRE = the car's X01
+    loadout); assembly is synchronous (≤ 120 parts, a few ms, at spawn); all collider shapes are boxes (wheels are rays
+    when driven, cylinders when loose / parked); detached parts and parked machines are cleared on reset / new build /
+    'Clean up world'; ball = V07 config (4 t).
 - **Z06 hand-off (T8 GPU fragments, `ctx.fx.debris` / `rearmDebris`)**: D01 `DebrisPool.gpu()` (private, per-frame
   budget `DAMAGE.debris.gpu.frameBudget` × particleScale, look → kind map `GPU_KIND`): every `burst()` adds `fringe` ×
   count small fragments; past the body cap `burst()` sends the REST of the pieces as GPU fragments (`batching` flag

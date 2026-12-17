@@ -169,7 +169,7 @@ export class LooseParts {
         this.burning++;
         const r = b.rotation(_rq);
         _q.set(r.x, r.y, r.z, r.w);
-        _v.set(0, 0, 1).applyQuaternion(_q).multiplyScalar((L.def.thrust ?? 0) * JUNK.thrustScale * dt);
+        _v.set(0, 0, 1).applyQuaternion(_q).multiplyScalar((L.def.thrust ?? 0) * JUNK.thrustScale * dt * (L.def.kind === 'rocket' ? 0.5 : 0.35));
         _imp.x = _v.x;
         _imp.y = _v.y;
         _imp.z = _v.z;
