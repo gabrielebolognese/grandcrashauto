@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1102 · 2026-12-17
+Endpoint version: 1103 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1350,7 +1350,10 @@ horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostl
   gantry spans it at every km with a **split-flap board** on both faces: it shows its km ("K07") and, when you pass,
   flips digit by digit to your speed in km/h, holds it 25 s and flips back. The HUD reads **"🏁 STRIP · KM 7 · 312
   km/h"** at every gate (with the run clock); crossing km 0 then km 20 times the full 20 km (average speed, best time
-  saved). Works both ways and for anything moving along it (a jet over the strip at 900 km/h shows 900).
+  saved). Works both ways and for anything moving along it (a jet over the strip at 900 km/h shows 900). The gantries
+  are solid: ram a post at 50 km/h+ or blast one and it TOPPLES across the strip (accelerating, a dust line when it
+  lands, the board still showing your speed) and lies there as a 47 m steel barrier to crash into; a world restore
+  stands them up again.
 
 - **The mirror joust**: an opponent ~4 km down the strip, **in your lane**, driving straight at you. `tanker`: a semi
   + fuel tanker at 140 km/h — at full turbo that's ~460 km/h closing; a hard head-on always blows it (rupture → huge
@@ -1377,7 +1380,8 @@ Commands:
   and starts on arrival. `joust stop` cancels, `joust info` = state + how many jousts / impacts.
 - `biome go saltflats` — teleport onto the flats (facing outward).
 - `speedstrip go [car|<playable>]` (alias `saltstrip`; `strip` is the Jackpot Strip) — 150 m before the start gate in the middle lane, facing down the strip (becomes a car
-  unless you're driving one or you name a playable: `speedstrip go truck.semi`). `speedstrip info` — where it is, the run, best.
+  unless you're driving one or you name a playable: `speedstrip go truck.semi`). `speedstrip info` — where it is, the run, best. `speedstrip fell [km]` — topple the gantry at km N (default the
+  nearest) across the strip.
 - `saltflats` (alias `mirrorflats`) — status: salt-flat weight around you, the mirror plane's level here, the nearest
   strip, your best 20 km and top speed.
 - Places: Teleport → Places → **Speed Strip (start gate)** (`saltflats.strip`). Target words: `speedstrip` / `speed strip` (km 10).
@@ -1386,7 +1390,7 @@ Commands:
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
 `{ near, weight, level, joust: { kind, phase, speedKmh } | null, jousts, shatter: { plates, craters, blasts },
-mirage: { on, shown, tower, towerFallen }, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh } | null }`
+mirage: { on, shown, tower, towerFallen }, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh, felled } | null }`
 (the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
 Filmable scenes:
@@ -14393,6 +14397,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1103 · 2026-12-17:** B11: the Speed Strip's timing gantries are solid now: ram a post or blast one and it topples across the strip as a steel barrier. Try: speedstrip go; speedstrip fell 1 (or just floor it into a post).
 
 - **v1102 · 2026-12-17:** New 'lod force impostor|far|mid|full' and '?lod=impostor' to compare a landmark's impostor card with its real mesh; any city can now put its towers on the far horizon through ctx.features.lod.skyline.
 

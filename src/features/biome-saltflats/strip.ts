@@ -6,6 +6,8 @@ import type { GameContext } from '../../game/contracts';
 import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { STRIP, stripsNear, type Strip } from '../../terrain/gen/saltflats';
 import { addTerrainFar } from '../../terrain/material';
+import { G as CG, RAPIER as RP, groups } from '../../core/Physics';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { CFG } from './config';
 
 /**
@@ -30,11 +32,17 @@ const DIGIT_H = 2.1;
 const ROW_STEP = 100;
 
 const _m = new THREE.Matrix4();
+const _uv = { u: 0, v: 0 };
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _c = new THREE.Color();
+const _g = new THREE.Matrix4();
+const _l = new THREE.Matrix4();
+const _w = new THREE.Vector3();
+const _wq = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+const MAX_FALL = Math.PI / 2 - 0.035;
 
 /** Per-face digit state: shown glyph, wanted glyph, flip phase (0 = settled, > 0 running). */
 interface Face {
@@ -71,6 +79,18 @@ export class SpeedStrip {
   private heights: Float32Array | null = null;
   private faces: Face[] = [];
   private holdT = new Float32Array(GATES);
+  /** gate falls: angle (rad, 0 standing), angular speed, direction (+1 = toward +u), phase −1 standing / 0 falling / 1 down */
+  private readonly fallA = new Float32Array(GATES);
+  private readonly fallW = new Float32Array(GATES);
+  private readonly fallDir = new Int8Array(GATES).fill(1);
+  private readonly fallSt = new Int8Array(GATES).fill(-1);
+  private readonly bodies: (RAPIER.RigidBody | null)[] = new Array(GATES).fill(null);
+  private readonly bodyFallen = new Uint8Array(GATES);
+  private colT = 0;
+  private gatesDirty = false;
+  /** gantries knocked down this session */
+  felled = 0;
+  private readonly unsub: (() => void)[] = [];
   private refreshT = 0;
   private readonly list: Strip[] = [];
   private readonly info = newInfo();
@@ -98,6 +118,30 @@ export class SpeedStrip {
     this.gateGeo = gantryGeometry();
     this.digitGeo = new THREE.PlaneGeometry(DIGIT_W, DIGIT_H);
     ctx.engine.scene.add(this.root);
+    // gantries topple: rammed posts (impacts on their colliders) and blasts reaching them
+    this.unsub.push(
+      ctx.events.on('impact', (e) => {
+        const d = e.other?.data as { saltGate?: number } | undefined;
+        if (!d || typeof d.saltGate !== 'number' || !(e.speed > 13)) return;
+        const o = ctx.origin.offset;
+        const uv = this.uv(e.position.x + o.x, e.position.z + o.z, _uv);
+        this.topple(d.saltGate, uv && uv.u > gateU(d.saltGate) ? -1 : 1, Math.min(1.2, e.speed / 40));
+      }),
+      ctx.events.on('damage.hit', (e) => {
+        const i = e.input;
+        if (!this.strip || !i || !(i.radius >= 6)) return;
+        if (i.kind !== 'explosion' && i.kind !== 'impact' && i.kind !== 'beam') return;
+        const o = ctx.origin.offset;
+        const uv = this.uv(i.position.x + o.x, i.position.z + o.z, _uv);
+        if (!uv || Math.abs(uv.v) > POST_X + i.radius) return;
+        const k = Math.round((uv.u + STRIP.timedHalf) / STRIP.gateEvery);
+        if (k < 0 || k >= GATES) return;
+        const du = gateU(k) - uv.u;
+        if (Math.abs(du) > i.radius + 1.5 || i.position.y - this.heightAt(gateU(k)) > BEAM_Y + i.radius) return;
+        this.topple(k, du >= 0 ? 1 : -1, 1 + i.radius / 30);
+      }),
+      ctx.events.on('damage.restored', () => this.standAll()),
+    );
     warmMaterials(ctx, [
       { material: this.roadMat },
       { material: this.gateMat, instanced: 'color', shadow: true, geometry: this.gateGeo },
@@ -172,9 +216,7 @@ export class SpeedStrip {
     g.receiveShadow = true;
     g.frustumCulled = false;
     for (let k = 0; k < GATES; k++) {
-      const u = gateU(k);
-      _m.makeTranslation(0, this.heightAt(u), u);
-      g.setMatrixAt(k, _m);
+      g.setMatrixAt(k, this.gateMatrix(k, _m));
       _c.set(k === 0 ? 0x7ee08a : k === GATES - 1 ? 0xffd27a : 0xffffff);
       g.setColorAt(k, _c);
     }
@@ -201,6 +243,9 @@ export class SpeedStrip {
       face.shown.set(face.want);
     }
     this.holdT.fill(0);
+    this.fallA.fill(0);
+    this.fallW.fill(0);
+    this.fallSt.fill(-1);
     this.writeDigits();
     this.place();
     this.root.visible = true;
@@ -226,6 +271,7 @@ export class SpeedStrip {
       this.digits = null;
     }
     this.glyphAttr = null;
+    for (let k = 0; k < GATES; k++) this.dropBody(k);
     this.strip = null;
     this.heights = null;
     this.root.visible = false;
@@ -297,9 +343,15 @@ export class SpeedStrip {
     }
     this.lastU = on ? u : NaN;
     if (!on && this.run && this.run.t > 5) this.run = null;
+    // falling gantries
+    let dirty = this.falls(dt);
+    this.colT -= dt;
+    if (this.colT <= 0) {
+      this.colT = 0.25;
+      this.colliders(fx, fz);
+    }
     // boards: flip back to the km number after a while; flip animation
     const hold = CFG.strip.boardHold;
-    let dirty = false;
     for (let k = 0; k < GATES; k++) {
       if (this.holdT[k] > 0) {
         this.holdT[k] -= dt;
@@ -380,20 +432,20 @@ export class SpeedStrip {
     const arr = ga.array as Float32Array;
     let n = 0;
     for (let k = 0; k < GATES; k++) {
-      const u = gateU(k);
-      const y = this.heightAt(u) + BOARD_Y;
+      this.gateMatrix(k, _g);
       for (let side = 0; side < 2; side++) {
         const face = this.faces[k * 2 + side];
-        // side 0 faces −u (seen by drivers going +u), side 1 faces +u
-        const zf = side === 0 ? u - 0.32 : u + 0.32;
+        // side 0 faces −u (seen by drivers going +u), side 1 faces +u (gate-local, then the gate's own transform)
+        const zf = side === 0 ? -0.32 : 0.32;
         _q.setFromAxisAngle(UP, side === 0 ? Math.PI : 0);
         for (let i = 0; i < DIGITS_PER_FACE; i++) {
           const ph = face.phase[i];
           const sy = ph > 0 ? Math.abs(Math.cos(ph * Math.PI)) : 1;
           const xi = (i - 1) * (DIGIT_W + 0.25) * (side === 0 ? -1 : 1);
-          _p.set(xi, y, zf);
+          _p.set(xi, BOARD_Y, zf);
           _s.set(1, Math.max(0.02, sy), 1);
-          _m.compose(_p, _q, _s);
+          _l.compose(_p, _q, _s);
+          _m.multiplyMatrices(_g, _l);
           d.setMatrixAt(n, _m);
           const sh = face.shown[i];
           arr[n] = ph > 0.5 && sh !== face.want[i] ? (sh + 1) % GLYPHS.length : sh;
@@ -404,6 +456,138 @@ export class SpeedStrip {
     d.count = n;
     d.instanceMatrix.needsUpdate = true;
     ga.needsUpdate = true;
+  }
+
+  /** Gate k's transform in strip-root space: its foot at (0, h, u), tipped about the cross-road axis when falling. */
+  private gateMatrix(k: number, out: THREE.Matrix4): THREE.Matrix4 {
+    const u = gateU(k);
+    out.makeRotationX(this.fallA[k] * this.fallDir[k]);
+    out.setPosition(0, this.heightAt(u), u);
+    return out;
+  }
+
+  /** Knock gantry k over toward ±u (`push` scales the first swing). */
+  topple(k: number, dir: number, push = 1): void {
+    if (k < 0 || k >= GATES || this.fallSt[k] !== -1 || !this.gates) return;
+    this.fallSt[k] = 0;
+    this.fallDir[k] = dir >= 0 ? 1 : -1;
+    this.fallW[k] = 0.25 * push;
+    this.fallA[k] = 0.01;
+    this.felled++;
+    this.dropBody(k);
+    this.holdT[k] = 0;
+  }
+
+  /** Every standing again (world restore). */
+  standAll(): void {
+    this.fallA.fill(0);
+    this.fallW.fill(0);
+    this.fallSt.fill(-1);
+    for (let k = 0; k < GATES; k++) this.dropBody(k);
+    this.gatesDirty = true;
+  }
+
+  /** Advance falling gantries; returns true when the digits must be rewritten. */
+  private falls(dt: number): boolean {
+    const g = this.gates;
+    if (!g) return false;
+    let any = this.gatesDirty;
+    this.gatesDirty = false;
+    for (let k = 0; k < GATES; k++) {
+      if (this.fallSt[k] !== 0) continue;
+      any = true;
+      const a = this.fallA[k];
+      this.fallW[k] += (0.5 + 2.6 * Math.sin(a)) * dt;
+      this.fallA[k] = Math.min(MAX_FALL, a + this.fallW[k] * dt);
+      if (this.fallA[k] >= MAX_FALL) {
+        this.fallSt[k] = 1;
+        this.landed(k);
+      }
+    }
+    if (!any) return false;
+    for (let k = 0; k < GATES; k++) g.setMatrixAt(k, this.gateMatrix(k, _m));
+    g.instanceMatrix.needsUpdate = true;
+    return true;
+  }
+
+  /** A gantry hit the salt: dust along the beam, a thump near you, its fallen collider follows. */
+  private landed(k: number): void {
+    const ctx = this.ctx;
+    const u = gateU(k);
+    const h = this.heightAt(u);
+    const z = u + this.fallDir[k] * BEAM_Y;
+    for (let i = -3; i <= 3; i++) {
+      _p.set((i / 3) * POST_X, h + 0.6, z);
+      this.root.localToWorld(_p);
+      try {
+        ctx.fx.dust(_p, 2.2, 0xf4f2ee);
+      } catch {
+        /* fx busy */
+      }
+    }
+    _p.set(0, h, z);
+    this.root.localToWorld(_p);
+    const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
+    const d = len2(f.x - _p.x, f.z - _p.z);
+    if (d < 250) ctx.cameraRig.shake(0.35 * (1 - d / 250), 0.6);
+  }
+
+  /** Fixed colliders for the gantries within 600 m (standing: posts + beam + board; fallen: lying on the salt). */
+  private colliders(fx: number, fz: number): void {
+    const s = this.strip;
+    if (!s) return;
+    const ctx = this.ctx;
+    const dx = fx - s.cx;
+    const dz = fz - s.cz;
+    const fu = dx * s.ux + dz * s.uz;
+    const fv = -dx * s.uz + dz * s.ux;
+    for (let k = 0; k < GATES; k++) {
+      const st = this.fallSt[k];
+      const want = st !== 0 && Math.abs(gateU(k) - fu) < 600 && Math.abs(fv) < 600;
+      if (!want) {
+        this.dropBody(k);
+        continue;
+      }
+      const fallen = st === 1 ? 1 : 0;
+      if (this.bodies[k] && this.bodyFallen[k] === fallen) continue;
+      this.dropBody(k);
+      const u = gateU(k);
+      const h = this.heightAt(u);
+      _w.set(0, h, u);
+      this.root.localToWorld(_w);
+      this.root.getWorldQuaternion(_wq);
+      const w = ctx.physics.world;
+      const b = w.createRigidBody(RP.RigidBodyDesc.fixed().setTranslation(_w.x, _w.y, _w.z).setRotation({ x: _wq.x, y: _wq.y, z: _wq.z, w: _wq.w }));
+      const add = (hx: number, hy: number, hz: number, x: number, y: number, z: number) => {
+        const c = w.createCollider(RP.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(groups(CG.WORLD, CG.ALL)), b);
+        ctx.physics.tag(c, { kind: 'building', material: 'metal', data: { saltGate: k } });
+      };
+      if (!fallen) {
+        add(0.45, (BEAM_Y + 0.6) / 2, 0.45, -POST_X, (BEAM_Y + 0.6) / 2, 0);
+        add(0.45, (BEAM_Y + 0.6) / 2, 0.45, POST_X, (BEAM_Y + 0.6) / 2, 0);
+        add(POST_X + 0.45, 0.55, 0.35, 0, BEAM_Y + 0.4, 0);
+        add(3.1, 1.45, 0.25, 0, BOARD_Y, 0);
+      } else {
+        const dir = this.fallDir[k];
+        add(POST_X + 0.45, 0.5, 0.45, 0, 0.5, dir * (BEAM_Y + 0.4));
+        add(0.45, 0.45, BEAM_Y / 2, -POST_X, 0.45, (dir * BEAM_Y) / 2);
+        add(0.45, 0.45, BEAM_Y / 2, POST_X, 0.45, (dir * BEAM_Y) / 2);
+        add(3.1, 0.25, 1.45, 0, 0.25, dir * BOARD_Y);
+      }
+      this.bodies[k] = b;
+      this.bodyFallen[k] = fallen;
+    }
+  }
+
+  private dropBody(k: number): void {
+    const b = this.bodies[k];
+    if (!b) return;
+    try {
+      this.ctx.physics.world.removeRigidBody(b);
+    } catch {
+      /* gone */
+    }
+    this.bodies[k] = null;
   }
 
   private showHud(text: string): void {
@@ -430,6 +614,8 @@ export class SpeedStrip {
   }
 
   dispose(): void {
+    for (const u of this.unsub) u();
+    this.unsub.length = 0;
     this.ctx.tasks.cancel('saltflats.strip');
     this.clear();
     this.root.removeFromParent();

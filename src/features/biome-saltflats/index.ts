@@ -310,14 +310,23 @@ registerAgentCommand(
         .filter(Boolean)
         .join('\n');
     }
+    if (sub === 'fell' || sub === 'topple') {
+      const st = S.strip;
+      if (!st.strip) return 'error: no Speed Strip built here (speedstrip go first)';
+      const uv = st.uv(p.x, p.z, { u: 0, v: 0 })!;
+      const want = Number(args[1]);
+      const k = want >= 0 && want <= 20 ? Math.round(want) : Math.max(0, Math.min(20, Math.round((uv.u + STRIP.timedHalf) / STRIP.gateEvery)));
+      st.topple(k, uv.u > gateU(k) ? -1 : 1, 1);
+      return `🏗️ the km ${k} gantry topples across the strip (${Math.round(Math.abs(gateU(k) - uv.u))} m from you) · ram a post at 50 km/h+ or blast one to fell the others`;
+    }
     if (sub === 'go' || sub === 'start') {
       const as = args[1] ? String(args[1]) : null;
       const r = stripGo(ctx, s, as);
       return r.startsWith('error') ? r : `${r}\n🏁 at the Speed Strip's start gate, facing down 20 km of mirror · turbo on; gas · the boards flip to your speed at every km`;
     }
-    return 'usage: speedstrip [go [car|<playable>]|info]';
+    return 'usage: speedstrip [go [car|<playable>]|info|fell [km]]';
   },
-  'speedstrip [go [car|<playable>]|info] · the B11 Speed Strip on the mirror salt flats (`strip` is the Jackpot Strip): go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: speedstrip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best',
+  'speedstrip [go [car|<playable>]|info|fell [km]] · the B11 Speed Strip on the mirror salt flats (`strip` is the Jackpot Strip): go = teleport 150 m before the start gate (km 0) in the middle lane, facing down 20 km of dead-straight ten-lane strip (a car unless you name a playable: speedstrip go truck.semi); every km a gantry\'s split-flap board flips to your speed and the HUD reads "🏁 STRIP · KM 7 · 312 km/h"; the 20 km run is timed (best saved) · info = where it is, the run, your best · fell = topple the gantry at km N (default the nearest) across the strip (they also fall when rammed at 50 km/h+ or blasted)',
   { feature: NAME, aliases: ['saltstrip'] },
 );
 
@@ -412,6 +421,7 @@ registerAgentState(NAME, (ctx) => {
           last: st?.last ?? null,
           best: st?.best ? Math.round(st.best * 10) / 10 : null,
           topKmh: st?.topKmh ?? 0,
+          felled: st?.felled ?? 0,
         }
       : null,
   };
