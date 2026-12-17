@@ -483,6 +483,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   levels were NOT tuned (nothing to tune from); follow-up Z09-c = the GPU run + tuning. Ids like
   `anchorage.-1_-1` / `island.-1_1.ferry` are listed by `places` but `teleport <id>` says unknown place (asked T2);
   the script retries those with `teleport at X Z`.
+- **Z09-c GPU timing run** (2026-12-17): NO NUMBERS AGAIN, nothing tuned. The GPU run worked (~20 s a hop, 9 hops done,
+  every ground screenshot at control shows terrain + the car) but build ~6 min + 20 hops ≈ 13 min > the Bash tool's
+  10-min limit: killed, and the table was buffered in `| tail` → lost; the smoke budget was spent at slot acquire, so
+  no rerun. Fixed the script: rows written to `.smoke/perf/teleport-timing.json` after EVERY hop (`partial: true`),
+  complete cap 15 → 10 s, header says how to run it (run_in_background, timeout ≥ 1500000, `> .smoke/tt.log 2>&1`).
+  Follow-up Z09-d = that run + the tuning (CONFIG.streaming, TileManager.rushLevels).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

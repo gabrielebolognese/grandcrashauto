@@ -8,6 +8,10 @@
  *   0.1 s a frame, so its 3 s max wait = 30 frames) → no usable numbers. The `fr @ fps` column says when that happens.)
  *   node scripts/smoke.mjs --tag <t> --script scripts/perf/teleport-timing.mjs --quality high    (same run)
  *   (= one smoke run: build + one headless Chromium; ~3–5 min under SwiftShader)
+ * DURATION (Z09-c, GPU, 2026-12-17): build ~6 min (shared machine) + ~20 s a hop = ~13 min. From an agent's Bash tool:
+ *   run it with run_in_background and timeout >= 1500000, redirect to a file (`> .smoke/tt.log 2>&1`), never `| tail`
+ *   (Z09-c's run was killed at the 10-min default with the table buffered in tail: no numbers, smoke budget spent).
+ *   The rows are written to .smoke/perf/teleport-timing.json after EVERY hop (`partial: true` until the verdict).
  *
  * 20 hops = 10 destination pairs across the rings (registry places, grouped by W01 ring or distance band; synthetic
  * `teleport at X Z` points fill up when the world has too few places), interleaved:
@@ -38,7 +42,8 @@ const OUT = join(root, '.smoke', 'perf', 'teleport-timing.json');
 const say = (s) => console.log(`[tt] ${s}`);
 const PAIRS = 10;
 const HOVER_MS = 1200;
-const COMPLETE_CAP_MS = 15000;
+/** Command → complete cap (Z09-c: 15 → 10 s, so the run fits an agent's tool limit better). */
+const COMPLETE_CAP_MS = 10000;
 /** Command → reveal cap. Generous: SwiftShader can drop to 1–2 fps in terrain and the warp counts ≤ 0.1 s a frame. */
 const CONTROL_CAP_MS = 45000;
 /** Stop starting new hops after this (the smoke run must end). */
@@ -273,6 +278,13 @@ export default async function (page, h) {
     const r = await page.evaluate(() => ({ ...window.__tt }));
     const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, shot: reached ? shot : null };
     hops.push(row);
+    // Z09-c: the rows so far, after every hop (a run stopped by a tool timeout still leaves its numbers)
+    try {
+      mkdirSync(dirname(OUT), { recursive: true });
+      writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), partial: true, profile, gpu, gpuName: info.gpu, quality: info.quality, config: info.streaming, hops, verdict: 'PARTIAL' }, null, 2));
+    } catch {
+      /* fs */
+    }
     say(
       `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ' TO' : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · agl ${row.agl ?? '-'} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ' FELL' : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
     );

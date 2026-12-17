@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 811 · 2026-12-17
+Endpoint version: 812 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10903,6 +10903,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v812 · 2026-12-17:** Dev tooling only: the teleport timing benchmark now saves its numbers after every hop, so a run that's cut short still leaves data. Nothing changes in the game.
 
 - **v811 · 2026-12-17:** Planned: The Knot (5-level highway interchanges that pancake level by level), Vertigo (a 40-floor helix car park that pours its cars out) and Megaports (container terminals with domino gantry cranes and rubber-duck spills).
 
