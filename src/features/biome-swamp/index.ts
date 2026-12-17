@@ -470,7 +470,7 @@ registerAgentCommand(
     return 'usage: liftbridge [go [boat]|info|raise [s]|lower|toggle|blow [a|b|both]]';
   },
   'liftbridge [go [boat|foot|hero|air]|info|raise [s]|lower|toggle|blow [a|b|both]] · B10-b the bayou lift bridge (one per ~7 km where a wide bayou runs): two rusted steel towers on the banks, a 50–180 m truss span that rises 30 m on its cables (10 s) while the counterweights sink, plank approaches down to the banks; it lifts by itself for your airboat / a ship heading for it · go = on the bank-A approach as a car (boat = in an airboat 140 m down the bayou, heading for it) · raise / lower / toggle (cars on the span ride it up: drive off the end) · blow a|b|both = a tower topples sideways into the bayou, its counterweight plunges and that end of the span drops: raised, it becomes a steep RAMP into the water; both down = the span crashes flat. Each tower is also a D01 structure (rockets, bombs, a jet)',
-  { feature: NAME, aliases: ['lift', 'bridgelift'] },
+  { feature: NAME, aliases: ['bridgelift'] },
 );
 
 registerAgentCommand(

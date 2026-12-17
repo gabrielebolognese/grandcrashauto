@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1211 · 2026-12-17
+Endpoint version: 1212 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1373,7 +1373,7 @@ Controls: W fan · S a little reverse · A / D rudders · Shift full noise · mo
 R reset. Pad: left stick up = fan, sideways = rudders, BOOST, INTERACT. Phone: move stick, 💨 FULL, 🚶 STEP OFF.
 
 Commands:
-- `liftbridge [go [boat|foot|hero|air]|info|raise [s]|lower|toggle|blow [a|b|both]]` (alias `lift`) — go = on the
+- `liftbridge [go [boat|foot|hero|air]|info|raise [s]|lower|toggle|blow [a|b|both]]` (alias `bridgelift`; `lift` is the titans command) — go = on the
   bank-A approach in a car, looking along the span (`liftbridge go boat` = in an airboat 140 m down the bayou, heading
   for it: it lifts for you) · raise (stays up s seconds, default 30) · lower · toggle · blow a / b / both = a tower
   goes over (`liftbridge raise; wait 11; liftbridge blow a` = the ramp). Places: Teleport → Biomes → Lift bridge
@@ -15829,6 +15829,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1212 · 2026-12-17:** The swamp lift bridge command keeps `liftbridge` / `bridgelift`; `lift` is the titans command again (no more duplicate-command warning at boot).
 
 - **v1211 · 2026-12-17:** TODO.md updated at shutdown: every last lane task landed; 4 part-4 features and 10 bonus specs are left.
 
