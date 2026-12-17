@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1032 · 2026-12-17
+Endpoint version: 1033 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9253,6 +9253,49 @@ Filmable scene: `teleport city; skyroad preset tower; wait 4; director on; skyro
 break 1 at 0.5; bullettime on 0.3; wait 5; bullettime off`. Pave a flight: `become plane.viper; wait 2; skyroad pave
 on; wait 20; skyroad pave off; become car` (then drive your own flight path from its start).
 
+### T4-N03 · Bloom
+
+**A crystal eruption.** A glowing violet seed falls out of the sky (≈ 5 s, 300 m/s, a glowing streak), punches into
+the ground (crystal blast, a star of 12 glowing cracks 40 m long, a shock ring, a 1 s slow-mo dip within 300 m), and a
+lobed front of hexagonal crystal spires races outward at 15–25 m/s (40 % faster down asphalt, slower uphill), each spire
+exploding up in 0.25–0.6 s with an overshoot and a chime: 2–120 m tall, leaning, clustered, in amethyst, teal and rose.
+
+- **Sizes**: patch 150 m (140 m crown spire) · bloom 450 m · crystal plague 900 m (300 m crown spire at the centre).
+  Up to 3 living fields (a 4th makes the oldest shatter). On water: flat crystal floes. Fields are ABSOLUTE: teleport
+  away and back, they are still there.
+- **What it does**: whatever stands where a spire comes up is **launched** along it (up to 45 m/s, slow-mo when it is
+  you > 25 m/s); 1 car in 4 is **skewered** and stays pinned 60–90 % up the spire (never yours). Buildings in the field
+  are **impaled**: a cluster bursts through the lot, its windows burst, lots taller than 40 m collapse from the
+  middle. Kerbs, props and people on spire points get knocked flying; trees fall along the front.
+- **Ramps**: about 1 lattice cell in 10 is a long spire leaning 58–72° (an 18–32° slope up its top face): turbo up it
+  and launch. Every spire ≥ 2.5 m is solid (streamed colliders within ~450 m).
+- **Breaking**: rockets, blasts, crashes snap single spires (the top flies as a body and shatters where it lands, a
+  stump stays); a car faster than 20 m/s breaks spires up to 12 m tall.
+- **The surprise: resonance.** Hold the horn within 150 m of a field (×1.5 within 40 m), or shoot / blast inside it,
+  or rev at the red line beside it: the crystals sing (a rising chord, crack lines lighting up, chips falling, camera
+  shiver). ~3 s of horn and it reaches the note: the field **shatters** outward from you at 120 m/s in a 5 s slow-mo
+  chain (letterboxed), a wall of glittering shards, every window around it bursting, skewered cars dropping, and the
+  crown spire goes last, falling in three pieces across the area (crush damage where they land). After: a glitter haze
+  and a field of stumps.
+
+Commands:
+- `bloom [patch|bloom|plague] [here|ahead [m]|crosshair|at <place>] [mixed|amethyst|teal|rose|neon]` — plant a seed
+  (default: bloom, 120 m ahead). e.g. `bloom bloom ahead amethyst`, `bloom plague here teal`, `bloom patch at airport`.
+- `bloom sing [seconds]` — hold the horn for you (it really honks in a car) and raise the nearest field's resonance
+  (default 4 s; within 150 m of a field ≈ 3 s shatters it).
+- `bloom shatter [fieldId]` — shatter the nearest field now from its centre.
+- `bloom freeze [on|off]` — the fronts stop where they are (toggle without a word).
+- `bloom color <mixed|amethyst|teal|rose|neon>` · `bloom clear` · `bloom status` (JSON: fields with phase / reach /
+  spires / grown / sing / crownTip, growers, skewered, pieces).
+- `target bloom` / `target crown` (and `fly … target crown`) aim at the newest field / its crown tip.
+- State: `gca.json().features.bloom`. God menu: Tab → Chaos → Bloom (Patch / Bloom / Crystal Plague on the crosshair,
+  Resonate, Freeze growth, Colour, Clear). Spawn → Disasters → Bloom seed. Chaos event `bloom` (Wild and up).
+
+Filmable scenes:
+- (30 s) `teleport downtown; car taxi; bloom bloom ahead amethyst; cam director; wait 18; bloom sing 4; wait 8` — the
+  front races down the avenue, the car ahead is skewered, the horn sings the field into a shard storm.
+- (20 s) `dusk; bloom plague here teal; wait 15; car muscle; turbo` + drive up a leaning ramp spire.
+
 ### T5-N01 · The Knot (stack interchanges)
 
 **The big highway junctions are stack interchanges**: tangles of curved concrete flyovers on slender piers, every
@@ -13470,6 +13513,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1033 · 2026-12-17:** A glowing seed falls and a front of crystal spires erupts outward, launching and skewering cars, impaling buildings and leaving leaning glass ramps around a 300 m crown spire; hold the horn (H / SING) near it and the whole field shatters in a slow-mo shard storm. Tab → Chaos → Bloom, or `bloom bloom ahead amethyst` then `bloom sing 4`.
 
 - **v1032 · 2026-12-17:** Tab → Chaos → Mayday (or Become → Planes → Mayday airliner, or `mayday engines 1800 freeway`): fly a burning airliner, ` / Home cycles landing sites (hold = auto-glide), belly-slide down a freeway in a comet of sparks (or ditch in a lake), then F to evacuate before the tanks go.
 

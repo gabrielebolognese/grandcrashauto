@@ -1143,6 +1143,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     existing T4 events (`wonders.sfx` groan = the crack, `meteors.sfx` roar / airburst). `moonfall.start` event = E06
     exodus. `?moonfalltest` = moonfall 5 km ahead, 3 km, 20 s after autostart.
 
+- **T4-N03 Bloom** — `src/features/bloom/` (feature `bloom`, postVehicle, ids ['T4-N03']; API `ctx.features.bloom` =
+  BloomSystem: `plant(localX, localZ, size, color, {dormant})`, `dormant(absX, absZ, R, color)` (natural landmark
+  fields for biomes), `resonate(id?)`, `clearAll`, `status`). `Field.ts` = one field as SoA arrays in ABSOLUTE coords:
+  sliced generator (ctx.tasks 'bloom', runs while the seed falls): D02 `forEachSection` pre-pass (footprint grid →
+  no spires inside buildings; each lot = an impale cluster + LotRef with its own arrival), crown + root cluster, hex
+  lattice (cell ≥ 9 m, grows so the count fits the field's share of the pool), clusters / ramps (lean 58–72°, r 3.4–5,
+  sunk so the up-face meets the ground), floes on deep water; arrival = d / lobe speed (12 lobes, ×1.4 on asphalt,
+  grade penalty) → `order`; 64 m tiles (`all` + `col` = collider-eligible, `tileK` = index in the streamed entry).
+  `Bloom.ts`: front pointer + growers (≤ 400/250/120), tile registered on its first spire (`colliders.addStatic` builds
+  every collider disabled, enabled as spires finish via `collidersOf(entry)[tileK]`; stumps `setHalfExtents` in place)
+  + D01 'structure' per tile (owner = the system; my own applies pass `sourceRef: this` so they never hit my tiles;
+  onHit queues into a Float32 ring, processed in update → `breakSpire`: stump + dynamic top piece in the
+  'bloom.piece' pool, ≤ 24, shatters on landing). 4 Hz candidate scan (`forEachRigidBody`, 64 near the front) →
+  launch along the axis / skewer (KinematicPositionBased, released on stump / shatter / clear). Resonance: horn
+  (car `input.state.horn`, SING `context` button = `singHeld`, `bloom sing` = `singCmd`; both set `input.touch.horn` in
+  a car), `damage.hit` (source 'bloom*' ignored), red-line revving; shatter chain sorted by distance from the trigger,
+  crown last → 3 scripted segments (crush on landing). Shader: `SING_UNIFORMS.uSingF[3]` (LOCAL centre, radius, sing)
+  instead of a per-instance attribute (InstancedPool bands only carry matrix + colour). `Seed.ts` (seed mesh + streak
+  particles, crack star mesh per field, additive), `sound.ts` (BloomVoices: crackle bed + chord nodes, one-shots).
+  Chaos entry 'bloom' (Wild+), spawnable 'bloom.seed', god items bloom.patch/bloom/plague/resonate/freeze/color/clear,
+  target provider words `bloom` / `crown`, aim provider = crown tip within 80 m.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1205,6 +1227,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- T4-N03 follow-ups: unverified in a browser (user rule: no smoke): spire shader look, ramp drivability (collider =
+  rotated cuboid, friction 1.1), launch strength, skewer pose (car keeps its rotation). Not built: crystal statues
+  (C01 frozen pose), F14 stinger, D03 offset-pivot slide for impaled towers (uses `cityDamage.collapse` at 45 % of the
+  slabs), deck piercing rules (spires use the LOWEST ground under decks), B18 / B23 natural blooms (API `dormant` is
+  there, nobody calls it yet), neon-realm emissive-only variant (colour 'neon' is just a palette).
 
 - F13 follow-ups: `scripts/scenarios/f13.mjs` skipped (user rule); unverified in a browser (shove strength `bodyK`,
   camera `camK`, D01 `dmgK` calibration vs D02 overkill 1400). Not built: the swallowed bus (wait for an R04 bus on a
