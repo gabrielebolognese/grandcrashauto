@@ -1291,6 +1291,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     crack 300 m ahead + a river + the outer dome for 3 s right after autostart (the one smoke run: no shader errors,
     river + HOLE chip seen).
 
+- **T4-N04 Rift** — `src/features/rift/` (feature `rift`, preVehicle order 3, ids ['T4-N04']; API `ctx.features.rift` =
+  RiftSystem: `open(localX, localZ, size, {dirX, dirZ, city, sea, source})`, `freeze(on?)`, `close(all?)`, `clearAll()`,
+  `narrowest()` (ABSOLUTE), `status()`, `run` (JUMP IT state), events `rift.open|sea|fall|deck|close|run`).
+  - The gap is ANALYTIC (`hooks.ts`): per rift an ABSOLUTE frame (anchor, unit axis), [s0, s1], centre c(s) = 3 sines,
+    width = Wnow · smoothstep((clock − |s|/seam) / T) · taper(s), per-side jag hash per `cell` m (float32-exact CPU twin
+    with Math.fround). Uniform arrays `RIFT_UNIFORMS` (2 slots) shared by: **T3 hook in src/world/env/wet.ts** (road /
+    ground / foliage patched materials DISCARD inside the gap: terrain, city ground, roads, decks, trees vanish),
+    **T3 hook in Ocean.ts** (discard), **T3 hook in Terrain.waterInfo** (`RIFT_WATER.fn`: no water over the gap except
+    the fill), and the chasm mesh. No CPU rebuilds: widening / closing / origin shifts = uniform writes.
+  - `Chasm.ts`: ONE mesh per rift (kinds: 6-row walls, magma floor, light seam, fill water, falls sheets, side cracks);
+    vertex shader places everything from the same GLSL as the discard, so wall tops sit on the hole edge (0.2 m
+    overlap). Static attributes = ground heights sampled once (centre + final lip per side). farSquash + hazeAmount.
+  - `RiftSystem.ts`: sampling sliced through `ctx.tasks` (1.6 ms, coarse terrain > 2.5 km), then mesh + F13 quake +
+    map stroke overlay. Bodies: 10 Hz Rapier cuboid query along the axis round the player (±650 m) → in the gap (≥ 3.2
+    m, < 2.5 m above `groundHeightNear`) → WORLD filter bit off (player: `vehicle.groundless`) → wall clamp + bounce
+    each frame → magma splash at −380 m / 9.5 s (moved −2000 m, disabled). Edge band 25 m push 0.2 g while widening.
+    4 Hz per-64 m-segment thresholds near the player: lip dust, road slabs (D01 debris), blastTrees, D02 lots queue
+    (collapse one / 0.5 s); decks found by `highways.roadHeightAt` at sampling → D01 crush + slabs. Sea: the nearest
+    coast going out from the origin = one inflow; falls + fill (−400 → −60 m over 90 s) + steam columns + boat pull.
+    Rift Run: 15 Hz forward scan for the crossing, ring + chip/context JUMP IT, in-air clear prediction → slowMo 0.3 +
+    `under` camera override; landing on the far side → toast + `rift.run`. Close: 3 s, rubble InstancedMesh (≤ 300),
+    D01 impact sweep, quake, bodies above −40 m thrown up. W06 trenches once fully open (outside flat zones, ≤ 14).
+  - Chaos 'rift' (Wild+, across your heading, 1–3 km); E08 hook in Apocalypse.ts act 2 + 9 s `rift rift city sea`.
+    `?rifttest` = a half-open crack (sea on) 120 m ahead after autostart.
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1353,6 +1378,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Engines take ×1.6 charge per bolt (P03's "electric × 1.5 on engines" spirit) so an engine can catch fire on 1 hit.
 
 ## Follow-ups
+
+- T4-N04 follow-ups: unverified in a browser beyond the smoke shot (wall look / strata, magma bloom, the falls sheets,
+  ring framing, under-cam framing, the clear prediction feel). Not built: plane canyon run (no wall colliders; planes'
+  crash detection may read the terrain height inside the gap), D03 offset-pivot topples (lots use D02 collapse), the
+  far half of a deck hanging down (decks just end: discard + D01 crush), road markings / non-patched decals float
+  over the gap, rails only through D01, no heat-haze sprite band, the lane tilt is physical only (no camera tilt:
+  T2's setTilt belongs to god-tilt), void cap not needed (the discard does it).
 
 - T4-N05 follow-ups: unverified in a browser beyond one smoke shot (curtain brightness by day, crossing feel, skip
   arcs, wing ramps). Not built: neon B23 / B27 districts' violent flicker beyond the shared lamp flicker, traffic lights

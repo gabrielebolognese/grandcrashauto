@@ -208,6 +208,9 @@ export class RiftSystem {
   private camT = 0;
   runs = 0;
   bestRun = 0;
+  /** ?rifttest: a half-open rift 120 m ahead right after autostart (a smoke run draws every shader once). */
+  private test = typeof location !== 'undefined' && new URLSearchParams(location.search).has('rifttest');
+  private testT = 0;
   /** Set by index.ts (the JUMP IT chip label). */
   uiUpdate?: (realDt: number) => void;
   // rubble ridge
@@ -664,7 +667,7 @@ export class RiftSystem {
     r.mesh = mesh;
     r.mat = mat;
     r.phase = 'open';
-    r.clock = 0;
+    r.clock = r.clock < 0 ? r.T * 0.6 : 0; // ?rifttest: half open at once
     this.writeUniforms(r);
     RIFT_WATER.fn = this.waterFn;
     // the map: the scar as a stroke
@@ -768,6 +771,17 @@ export class RiftSystem {
   // ─────────────────────────────── update ───────────────────────────────
 
   update(dt: number): void {
+    if (this.test && this.ctx.game.state === 'driving') {
+      this.testT += dt;
+      if (this.testT > 1) {
+        this.test = false;
+        const me = playerPose(this.ctx);
+        const r = this.open(me.position.x + me.forward.x * 120, me.position.z + me.forward.z * 120, 'crack', { dirX: -me.forward.z, dirZ: me.forward.x, sea: true, source: 'test' });
+        const rf = this.rifts[this.rifts.length - 1];
+        if (rf) rf.clock = -1e-3; // finishBuild jumps it to half open
+        this.ctx.events.emit('toast', { text: `rifttest: ${r}`, ms: 4000 });
+      }
+    }
     if (!this.rifts.length && !this.bN && !this.lipOn) {
       this.sound.update(0, 0, dt);
       if (this.ring) this.ring.visible = false;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1174 · 2026-12-17
+Endpoint version: 1175 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15404,6 +15404,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1175 · 2026-12-17:** Rift (Tab → Chaos → Rift): internal test hook ?rifttest opens a half-open crack 120 m ahead; no gameplay change.
 
 - **v1174 · 2026-12-17:** B10: stilt-house villages on the bayous (boardwalks break into planks, houses collapse into the water, the bait shop's fuel tank lights the swamp gas) and a 60 m sunken paddle steamer in a lagoon. Planes skate on the swamp water and cartwheel. Try: village go; village tank — or riverboat go
 
