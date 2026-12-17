@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1101 · 2026-12-17
+Endpoint version: 1102 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14228,6 +14228,9 @@ Commands (debug):
 - `lod` / `lod stats`: entries per level, pools, impostor atlas, skyline, spire levels.
 - `lod tint [on|off]` (or `?lod` in the URL): mid levels green, far amber, impostor cards magenta.
 - `lod off` / `lod on`: freeze every entry at its finest level / back to automatic.
+- `lod force <full|mid|far|impostor|off>`: every entry at one level (compare the card with the mesh). `?lod=impostor`
+  (or full / mid / far) in the URL: tint on + a spire 3 km ahead 1 s after the drive starts, forced to that level.
+- On the ground the air past ~3 km is thick haze (as for the terrain): film the horizon from altitude.
 - `lod skyline [on|off|fell [lot]]`: the far skyline switch, fell one lot on it (testing).
 - `gca.json().features.lod`: `{ entries, levels [full, mid, far, impostor, culled], impostors, skyline, spires }`.
 
@@ -14390,6 +14393,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1102 · 2026-12-17:** New 'lod force impostor|far|mid|full' and '?lod=impostor' to compare a landmark's impostor card with its real mesh; any city can now put its towers on the far horizon through ctx.features.lod.skyline.
 
 - **v1101 · 2026-12-17:** Switchback passes now trigger real E05 snow slides from their slabs (pass avalanche), pass traffic crawls the hairpins with tankers and buses, and in a truck or bus on the pass the CUT BRAKES button takes YOUR brakes away for 45 s. Try: become Timber Mule, pass go summit, CUT BRAKES.
 

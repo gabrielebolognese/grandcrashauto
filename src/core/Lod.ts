@@ -72,6 +72,8 @@ export interface ILod {
   enabled: boolean;
   /** ?lod: tint by level (mid green, far amber, impostor magenta). */
   tint: boolean;
+  /** Debug: every entry without its own `force` at this level (−1 = automatic). */
+  forceAll: LodLevel | -1;
   readonly stats: LodStats;
 }
 
@@ -162,6 +164,7 @@ export class LodService implements ILod {
   private perfId = -1;
   private _tint = false;
   enabled = true;
+  forceAll: LodLevel | -1 = -1;
   readonly stats: LodStats;
   /** Camera (ABSOLUTE) and the px factor of this frame. */
   private cx = 0;
@@ -313,6 +316,7 @@ export class LodService implements ILod {
     // giants reach farther: farViewKm for things ≤ 250 m radius, up to × 2 for ≥ 500 m (wonders, skylines)
     if (d - rad > this.farView * Math.min(2, Math.max(1, rad / 250))) L = 4;
     else if (e.force !== undefined) L = e.force;
+    else if (this.forceAll >= 0) L = this.forceAll;
     else if (!this.enabled) L = 0;
     else {
       const px = (rad / Math.max(1, d)) * this.kpx;

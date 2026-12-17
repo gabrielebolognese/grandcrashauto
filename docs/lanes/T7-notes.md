@@ -1626,3 +1626,40 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - T8 hook in aerofx (2 lines): contrail exhaust points × root scale, vapour-cone / boom subject radius × scale.
   Ribbon WIDTH is a per-kind shader uniform in src/fx/AeroFx.ts (T8): per-ribbon width not done.
 - T2's god-size matcher still calls `traffic.rescale` directly (works; their file, they switch when they want).
+
+## Z04 · Impostors & giant LOD (moved from T1, 2026-12-17)
+- **Decision: no second far render pass.** W04 already draws the whole horizon through the far squash
+  (`src/terrain/horizon.ts`: vertices past 0.6 × camera far pulled inside it, monotonic depth, aerial haze) and every
+  horizon owner (terrain ring, ocean, giants, wonders, neon city, biomes) is built on it. A FAR layer + second pass
+  would mean re-homing all of them and a 2nd scene traversal on phones. Z04's machinery uses the same squash instead:
+  `addTerrainFar(shader)` (terrain/material.ts) on its materials, `FAR_SQUASH_PARS` + `HAZE_AMOUNT_PARS` in the card
+  shader → nothing it draws is clipped, at any distance, for one instance in an existing draw.
+- `src/core/Lod.ts` = `ctx.lod` (ILod, optional GameContext member, created by feature `src/features/lod/`, evaluated
+  in its uiUpdate = after the camera): `add({ owner, ax, ay, az (ABSOLUTE), radius, near?, mid?, far?, impostor?,
+  material?, yaw?, scale?, nearMax?, force?, centerY?, onLevel? })`, `update`, `remove`, `setSilhouette`, `levelOf`,
+  `bakeImpostor(kind, object)` (Promise), `impostorReady`, `material` (default: vertex colours + far squash/haze; a
+  missing `color` attribute is ADDED to the caller's geometry), `enabled`, `tint`, `forceAll`, `stats`. Spec numbers
+  (full 220 / mid 60 / far 12 / cull 1.5 px, ±12 %, every 4th frame staggered) live in `CONFIG.features.lod`. Cull
+  past `quality.farViewKm` × clamp(radius / 250, 1, 2) (the spec's 25 km wonder on medium's 20 km needed it).
+  mid / far = one Z03 InstancedPool per geometry + material (frustumCulled off: squash), disposed when unused.
+  Quality presets got `lodBias` 0.8 / 1 / 1.25 (src/config.ts).
+- `src/core/Impostor.ts` (ImpostorAtlas, owned by the service): pages = WebGLRenderTarget(size², count 2) MRT
+  (albedo+alpha, normal from screen derivatives), 16 × 16 grid (row = kind, col = elev × 8 + az; 128 px views at
+  2048, 64 at 1024), bake = GLSL3 ShaderMaterial swapped onto the borrowed object (4 views per ctx.tasks slice, the
+  object's parent / transform restored after EVERY slice), cell via `rt.viewport/scissor` (NOT renderer.setViewport:
+  that multiplies by the canvas DPR). Cards: InstancedBufferGeometry quad, `iPos` LOCAL (noOriginShift, rewritten
+  in onOriginShift from Float64 ABSOLUTE copies), `iCard` (row, radius, yaw, birth → 0.45 s dither fade-in),
+  upright billboard, 4-tap view cross-fade, live sun on the baked normal, terrain haze.
+- `src/features/lod/`: `skyline.ts` `Skyline` (any city: SkylineBox = a world BoxPart fits) + `homeCitySkyline`
+  (World `layout.boxParts` ABSOLUTE, D02 set 'city', `buildings.hiddenLots` for restore): tall parts merged, inset
+  boxes, vertex shader collapses boxes nearer than cut0 × camera far and dithers to cut1 (per-building hand-off with
+  the real ones), night window grid → averaged glow when sub-pixel, 'citydamage.down' → stump (in-place y edit +
+  addUpdateRange). The LOD entry exists only while some box can be past the cut. Public API
+  `ctx.features.lod.skyline(owner, boxes, opts)` → handle { fell, stand, count, dispose } (nobody uses it yet: neon
+  city has its own skyline). `demo.ts` Lantern Spire (`lod demo [km|x z|clear]`, 4 max, streamed cylinder collider,
+  target provider 'spire'). Commands `lod [stats|on|off|force <lvl>|tint|demo|skyline [on|off|fell]]`, agent state
+  `lod`, `?lod` (tint) / `?lod=<level>` (spire 3 km ahead forced to it). Fragment `public/endpoint/features/Z04.md`.
+- The one smoke run (`--params lod=imp`): no shader / page errors; the spire is NOT visible from the ground at 3 km on
+  medium: the W04 near haze is ~98 % there (as for the terrain). It reads from altitude (haze × exp(−h/2600)).
+- Follow-ups: nobody registers content with ctx.lod yet (wonders / ships / sky traffic have their own far tiers);
+  ships' far tier (Far.ts, LOD2 meshes) could become impostor cards past ~6 km; Z10's governor may lower `lodBias`.

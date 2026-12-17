@@ -30,7 +30,49 @@ interface PartRec {
 
 type WorldLike = { layout?: { boxParts?: BoxPart[] }; buildings?: { hiddenLots?: Set<number> } };
 
-export class CitySkyline {
+/** One building part on a skyline (ABSOLUTE centre + bottom; a world BoxPart fits as-is). */
+export interface SkylineBox {
+  cx: number;
+  cz: number;
+  /** Bottom (m). */
+  y: number;
+  w: number;
+  d: number;
+  h: number;
+  yaw?: number;
+  /** 0xRRGGBB (sRGB). */
+  color: number;
+  /** Lit-window share at night (0..1, default 0.4). */
+  lit?: number;
+  seed?: number;
+  /** Height of the part's bottom above its building's ground (floor rhythm of the windows). */
+  baseOff?: number;
+  /** Building id: `fell(lot)` drops every part of it to a stump. */
+  lot?: number;
+}
+
+export interface SkylineOpts {
+  /** D02 set name: 'citydamage.down' of this set fells the lot on the skyline. */
+  damageSet?: string;
+  /** Lots the owner currently hides (a felled lot that is no longer hidden stands back up; polled every 2 s). */
+  hiddenLots?: () => ReadonlySet<number> | null | undefined;
+}
+
+/** What `ctx.features.lod.skyline(…)` hands back. */
+export interface SkylineHandle {
+  fell(lot: number): void;
+  stand(lot: number): void;
+  readonly count: number;
+  dispose(): void;
+}
+
+/** The home city: World's layout parts (ABSOLUTE), D02 set 'city', the world's hidden lots. */
+export function homeCitySkyline(ctx: GameContext): Skyline {
+  const w = () => ctx.world as unknown as WorldLike;
+  return new Skyline(ctx, 'lod.skyline', () => w().layout?.boxParts, { damageSet: 'city', hiddenLots: () => w().buildings?.hiddenLots });
+}
+
+export class Skyline implements SkylineHandle {
   private geo: THREE.BufferGeometry | null = null;
   private mat: THREE.MeshStandardMaterial | null = null;
   private uCut = { value: new THREE.Vector2(1e9, 1e9 + 1) };
@@ -47,7 +89,12 @@ export class CitySkyline {
   /** Lots felled on the skyline since boot (agent state). */
   felled = 0;
 
-  constructor(private ctx: GameContext) {}
+  constructor(
+    private ctx: GameContext,
+    readonly owner: string,
+    private source: () => readonly SkylineBox[] | null | undefined,
+    private opts: SkylineOpts = {},
+  ) {}
 
   get built(): boolean {
     return !!this.geo;
@@ -69,16 +116,17 @@ export class CitySkyline {
         console.warn('[lod] skyline build failed', err);
       }
     });
-    this.offs.push(
-      this.ctx.events.on('citydamage.down', (e) => {
-        if (e.set === 'city') this.fell(e.lot);
-      }),
-    );
+    const set = this.opts.damageSet;
+    if (set)
+      this.offs.push(
+        this.ctx.events.on('citydamage.down', (e) => {
+          if (e.set === set) this.fell(e.lot);
+        }),
+      );
   }
 
   private build(): void {
-    const w = this.ctx.world as unknown as WorldLike;
-    const all = w.layout?.boxParts;
+    const all = this.source();
     if (!all || !all.length) return;
     const S = LOD.skyline;
     const low = this.ctx.quality.level === 'low';
@@ -128,13 +176,14 @@ export class CitySkyline {
       const p = pick[k];
       const v0 = v;
       c.setHex(p.color);
-      const cs = Math.cos(p.yaw), sn = Math.sin(p.yaw);
+      const yaw = p.yaw ?? 0, seed = p.seed ?? (k * 0.618) % 1, baseOff = p.baseOff ?? 0;
+      const cs = Math.cos(yaw), sn = Math.sin(yaw);
       const ox = p.cx - AX, oz = p.cz - AZ;
       const hw = (p.w / 2) * ins, hd = (p.d / 2) * ins;
       const y0 = p.y, y1 = p.y + p.h * 0.995;
       const tx = (x: number, z: number) => ox + x * cs + z * sn;
       const tz = (x: number, z: number) => oz - x * sn + z * cs;
-      const seedU = (p.seed * 97) % 13;
+      const seedU = (seed * 97) % 13;
       // four sides: outward n (nx, nz), half extent along n (e) and along the face (t); right = (nz, -nx)
       for (let f = 0; f < 4; f++) {
         const nx = f === 0 ? 1 : f === 1 ? -1 : 0, nz = f === 2 ? 1 : f === 3 ? -1 : 0;
@@ -142,7 +191,7 @@ export class CitySkyline {
         const rx = nz, rz = -nx;
         const fx = nx * e, fz = nz * e;
         const blx = fx - rx * t, blz = fz - rz * t, brx = fx + rx * t, brz = fz + rz * t;
-        const vb = p.baseOff;
+        const vb = baseOff;
         put(tx(blx, blz), y0, tz(blx, blz), seedU, vb);
         put(tx(brx, brz), y0, tz(brx, brz), seedU + 2 * t, vb);
         put(tx(brx, brz), y1, tz(brx, brz), seedU + 2 * t, vb + p.h);
@@ -157,8 +206,8 @@ export class CitySkyline {
       for (let j = v0; j < v; j++) {
         aB[j * 4] = ox;
         aB[j * 4 + 1] = oz;
-        aB[j * 4 + 2] = p.seed;
-        aB[j * 4 + 3] = Math.max(0.05, Math.min(1, p.lit));
+        aB[j * 4 + 2] = seed;
+        aB[j * 4 + 3] = Math.max(0.05, Math.min(1, p.lit ?? 0.4));
       }
       this.parts.push({ v0, y0, y1, h: p.h });
       if (p.lot !== undefined && p.lot >= 0) {
@@ -203,7 +252,7 @@ export class CitySkyline {
     const d = len2(cam.position.x + o.x - this.ax, cam.position.z + o.z - this.az);
     const need = S.on && d + this.radius > far * S.cut0;
     if (need && this.id < 0) {
-      this.id = lod.add({ owner: 'lod.skyline', ax: this.ax, ay: 0, az: this.az, radius: this.radius, far: this.geo, material: this.mat, force: 2 });
+      this.id = lod.add({ owner: this.owner, ax: this.ax, ay: 0, az: this.az, radius: this.radius, far: this.geo, material: this.mat, force: 2 });
     } else if (!need && this.id >= 0) {
       lod.remove(this.id);
       this.id = -1;
@@ -211,7 +260,7 @@ export class CitySkyline {
     // restore: a felled lot the world draws again stands back up on the skyline
     if (this.dead.size && (this.checkT += dt) > 2) {
       this.checkT = 0;
-      const hidden = (this.ctx.world as unknown as WorldLike).buildings?.hiddenLots;
+      const hidden = this.opts.hiddenLots?.();
       if (hidden)
         for (const lot of this.dead)
           if (!hidden.has(lot)) {
@@ -219,6 +268,12 @@ export class CitySkyline {
             this.setLot(lot, false);
           }
     }
+  }
+
+  /** Stand a felled lot back up. */
+  stand(lot: number): void {
+    if (!this.dead.delete(lot)) return;
+    this.setLot(lot, false);
   }
 
   /** D02: a lot came down → its boxes drop to a stump on the far skyline. */

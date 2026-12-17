@@ -58,7 +58,8 @@ function profile(H: number, detail: number): THREE.Vector2[] {
 
 function lathe(H: number, detail: number): THREE.BufferGeometry {
   const segs = detail === 0 ? 16 : detail === 1 ? 8 : 6;
-  const g = new THREE.LatheGeometry(profile(H, detail), segs).toNonIndexed();
+  const base = new THREE.LatheGeometry(profile(H, detail), segs);
+  const g = base.index ? base.toNonIndexed() : base;
   g.deleteAttribute('uv');
   const pos = g.getAttribute('position');
   const n = pos.count;

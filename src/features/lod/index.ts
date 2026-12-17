@@ -11,24 +11,46 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerTargetProvider } from '../../game/registry';
-import { LOD_NAMES, LodService } from '../../core/Lod';
+import { LOD_NAMES, LodService, type LodLevel } from '../../core/Lod';
 import { LOD } from './config';
-import { CitySkyline } from './skyline';
+import { homeCitySkyline, Skyline, type SkylineBox, type SkylineHandle, type SkylineOpts } from './skyline';
 import { SpireDemo } from './demo';
 
 const NAME = 'lod';
 
-class LodFeature implements FeatureSystem {
+/** ctx.features.lod: far skylines for any city (S05 towns, lake / neon / mega cities…). */
+export interface LodApi {
+  /**
+   * Put a city on the horizon: its tall parts (ABSOLUTE boxes, tallest first, capped by quality) as ONE far-skyline
+   * draw that fills in exactly where the camera far plane clips your real buildings (per-building hand-off), with
+   * night windows. `handle.fell(lot)` drops a building to a stump (or pass opts.damageSet = your D02 set name),
+   * `handle.dispose()` when the city unloads. Cheap: one geometry, built once (≈ 1 ms per 1,000 boxes).
+   */
+  skyline(owner: string, boxes: readonly SkylineBox[], opts?: SkylineOpts): SkylineHandle;
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    lod: LodApi;
+  }
+}
+
+class LodFeature implements FeatureSystem, LodApi {
   readonly name = NAME;
   readonly service: LodService;
-  readonly skyline: CitySkyline;
+  readonly home: Skyline;
+  private skylines: Skyline[] = [];
   readonly demo: SpireDemo;
   private offs: (() => void)[] = [];
+  /** ?lod=<level>: a spire 3 km ahead once driving (+ 1 s), forced to that level (the one-look check). */
+  private bootDemo: LodLevel | -1 | null = null;
+  private bootT = 0;
 
   constructor(private ctx: GameContext) {
     this.service = new LodService(ctx, () => LOD);
     ctx.lod = this.service;
-    this.skyline = new CitySkyline(ctx);
+    this.home = homeCitySkyline(ctx);
+    this.skylines.push(this.home);
     this.demo = new SpireDemo(ctx);
   }
 
@@ -36,24 +58,66 @@ class LodFeature implements FeatureSystem {
     const { ctx } = this;
     this.offs.push(ctx.events.on('originShift', () => this.service.onOriginShift()));
     try {
-      if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('lod')) this.service.tint = true;
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+      if (q?.has('lod')) {
+        this.service.tint = true;
+        const v = q.get('lod') ?? '';
+        if (v) this.bootDemo = levelArg(v);
+      }
     } catch {
       /* no location */
     }
-    this.skyline.init();
+    this.home.init();
+  }
+
+  skyline(owner: string, boxes: readonly SkylineBox[], opts?: SkylineOpts): SkylineHandle {
+    const list = boxes.slice();
+    const sk = new Skyline(this.ctx, owner, () => list, opts);
+    sk.init();
+    this.skylines.push(sk);
+    const skylines = this.skylines;
+    return {
+      fell: (lot) => sk.fell(lot),
+      stand: (lot) => sk.stand(lot),
+      get count() {
+        return sk.count;
+      },
+      dispose: () => {
+        const i = skylines.indexOf(sk);
+        if (i >= 0) skylines.splice(i, 1);
+        sk.dispose();
+      },
+    };
+  }
+
+  /** Boxes / shown / felled over every skyline. */
+  skylineStats(): { cities: number; boxes: number; shown: number; felled: number } {
+    let boxes = 0, shown = 0, felled = 0;
+    for (const s of this.skylines) {
+      boxes += s.count;
+      if (s.shown) shown++;
+      felled += s.felled;
+    }
+    return { cities: this.skylines.length, boxes, shown, felled };
   }
 
   uiUpdate(realDt: number): void {
     if (this.ctx.engine.view.scene !== this.ctx.engine.scene) return; // garage: another scene is drawn
+    if (this.bootDemo !== null && this.ctx.game.state === 'driving' && (this.bootT += realDt) > 1) {
+      this.service.forceAll = this.bootDemo;
+      this.bootDemo = null;
+      console.log('[lod] ' + this.demo.place(3));
+    }
     this.service.tick(performance.now() / 1000);
-    this.skyline.tick(realDt);
+    for (let i = 0; i < this.skylines.length; i++) this.skylines[i].tick(realDt);
   }
 
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.demo.dispose();
-    this.skyline.dispose();
+    for (const s of this.skylines) s.dispose();
+    this.skylines.length = 0;
     this.service.dispose();
     if (this.ctx.lod === this.service) this.ctx.lod = undefined;
   }
@@ -61,6 +125,21 @@ class LodFeature implements FeatureSystem {
 
 let sys: LodFeature | null = null;
 registerFeature({ name: NAME, ids: ['Z04'], slot: 'fx', order: 50, create: (ctx) => (sys = new LodFeature(ctx)) });
+
+function levelArg(v: string | undefined): LodLevel | -1 {
+  const t = (v ?? '').toLowerCase();
+  if (t === 'full' || t === '0' || t === 'near') return 0;
+  if (t === 'mid' || t === '1') return 1;
+  if (t === 'far' || t === '2') return 2;
+  if (t.startsWith('imp') || t === 'card' || t === '3') return 3;
+  return -1;
+}
+
+function skyLine(): string {
+  if (!sys) return '';
+  const k = sys.skylineStats();
+  return `skylines ${k.cities} (${k.boxes} boxes, ${k.shown} drawn now, ${k.felled} felled)`;
+}
 
 function statsLine(): string {
   if (!sys) return 'lod: off';
@@ -70,7 +149,7 @@ function statsLine(): string {
   return (
     `lod ${sys.service.enabled ? 'on' : 'OFF'}${sys.service.tint ? ' (tint)' : ''}: ${s.entries} entries (${lv}), ${s.pools} pools, ` +
     `eval ${s.evalMs.toFixed(3)} ms · impostors ${im.baked}/${im.kinds} kinds baked, ${im.cards} cards, ${im.pages} atlas page(s), bake ${im.bakeMs.toFixed(0)} ms total · ` +
-    `skyline ${sys.skyline.count} boxes ${sys.skyline.shown ? 'shown' : 'idle'}, ${sys.skyline.felled} felled · demo spires ${sys.demo.count}` +
+    `${skyLine()} · demo spires ${sys.demo.count}` +
     (sys.demo.count ? ` (levels ${sys.demo.levels().map((l) => LOD_NAMES[+l] ?? l).join(', ')})` : '')
   );
 }
@@ -88,7 +167,13 @@ registerAgentCommand(
       case 'on':
       case 'off':
         s.enabled = a === 'on';
+        s.forceAll = -1;
         return statsLine();
+      case 'force': {
+        const lv = levelArg(args[1]);
+        s.forceAll = lv;
+        return lv < 0 ? 'lod force off (automatic)' : `every entry forced to ${LOD_NAMES[lv as LodLevel]} (lod force off to undo)`;
+      }
       case 'tint': {
         const v = (args[1] ?? '').toLowerCase();
         s.tint = v === 'on' ? true : v === 'off' ? false : !s.tint;
@@ -106,13 +191,13 @@ registerAgentCommand(
         if (v === 'on' || v === 'off') LOD.skyline.on = v === 'on';
         else if (v === 'fell') {
           const lot = args[2] !== undefined ? parseInt(args[2], 10) : undefined;
-          const r = sys.skyline.debugFell(Number.isFinite(lot as number) ? lot : undefined);
+          const r = sys.home.debugFell(Number.isFinite(lot as number) ? lot : undefined);
           return r < 0 ? 'no such lot on the skyline' : `lot ${r} felled on the far skyline`;
         }
-        return `skyline ${LOD.skyline.on ? 'on' : 'off'}: ${sys.skyline.count} boxes, ${sys.skyline.shown ? 'drawn now' : 'nothing past the far plane'}, ${sys.skyline.felled} felled`;
+        return `skyline ${LOD.skyline.on ? 'on' : 'off'}: home city ${sys.home.count} boxes, ${sys.home.shown ? 'drawn now' : 'nothing past the far plane'}, ${sys.home.felled} felled · ${skyLine()}`;
       }
       default:
-        return 'usage: lod [stats|on|off|tint [on|off]|demo [km | x z | clear]|skyline [on|off|fell [lot]]]';
+        return 'usage: lod [stats|on|off|force <full|mid|far|impostor|off>|tint [on|off]|demo [km | x z | clear]|skyline [on|off|fell [lot]]]';
     }
   },
   'lod [stats|on|off|tint|demo [km|x z|clear]|skyline [on|off|fell]] · Z04 LOD + impostors: stats per level, freeze LOD (off = finest), ' +
@@ -126,7 +211,7 @@ registerAgentState(NAME, () => {
   return {
     on: sys.service.enabled, entries: s.entries, levels: s.levels.slice(), pools: s.pools, evalMs: +s.evalMs.toFixed(3),
     impostors: { kinds: s.impostor.kinds, baked: s.impostor.baked, cards: s.impostor.cards, pages: s.impostor.pages },
-    skyline: { boxes: sys.skyline.count, shown: sys.skyline.shown, felled: sys.skyline.felled },
+    skyline: sys.skylineStats(),
     spires: sys.demo.levels().map((l) => LOD_NAMES[+l] ?? l),
   };
 });
