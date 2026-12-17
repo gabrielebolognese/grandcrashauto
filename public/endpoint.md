@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 781 · 2026-12-17
+Endpoint version: 782 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10461,6 +10461,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v782 · 2026-12-17:** Internal notes for the fast-teleport streaming (no gameplay change).
 
 - **v781 · 2026-12-17:** Become ▸ Machines ▸ Colossus BW-1 (or `colossus here`): a 240 m excavator whose bucket wheel (V) eats towers, a conveyor carries the rubble to growing spoil piles, the crawlers flatten cars. Hold G to drop a runaway 400 t wheel, X to topple the whole machine in slow-mo. Try `teleport downtown; colossus here; colossus eat tallest`.
 

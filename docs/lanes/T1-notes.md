@@ -455,6 +455,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Follow-ups: asks sent to T7 (X01 / P03 → setReticle), T8 (hero → setModeCard('hero', speed + ki)), T2 (G15
     photo mode / F08 → setCinematic). Not checked in a browser (build-don't-test): letterbox + idle fade look.
 
+- **Z09 fast teleport & streaming** (2026-12-17, v779): `src/core/Streaming.ts` = `ctx.streaming` (Game constructs it,
+  `update(realDt)` right after `colliders.update` every frame, `tasks.covered` also true while boosted).
+  `prepare(ax, az, { radius, air, prefetch })`: re-centre (> 1 km) → `terrain.prioritize` (WorkerPool.cancelWhere of
+  queued + in-flight tile/chunk/scatter jobs beyond view + 500 m, collider requestArea, `rushS` of coarse-first tiles:
+  TileManager.rush = levels maxL..maxL-2 at -20000+, scatter typeBias +30000) → `highways.prioritize?` (asked T5) →
+  boost only if `ui.fadeCovered` (uploads × 3, collider builds 4 / frame); resolves when `terrain.arrivalReady` (holes
+  0 after ≥ 2 fresh selects + colliders; air = holes only), timeouts 2 s / phone 3 s / air 0.8 s (CONFIG.streaming).
+  Boost auto-off the frame the cover lifts (boost(true) by a caller = manual, stays). Prefetch = terrain.prefetchAt
+  (coarse tiles wanted at 3000+, colliders requestArea pri 2500, 6 s): G02's GodMenu already calls it on hover.
+  Callers: G02 Teleporter (anchor), `control.place` (> 600 m away and not busy: prepares + re-localises the hand-off),
+  Game.teleportCar (prepare at full black, watchdog 4 s). T1 hook in Teleporter: `zLate` lifts characters 40 m.
+  Arrival boom = feature `src/features/arrival` (teleport.arrived, alt 'ground', not planes): fx.flash + dust +
+  F02 small ring with strength 0 (visual only: F02 pushes the player too) + D01 'impact' innerRadius 5 + skip player
+  chassis + `physics.applyRadialImpulse(…, inner)` (new optional annulus arg) on PROP|NPC|DEBRIS|PARKED. Command
+  `streaming [stats|prefetch X Z|boom]`, agent state `streaming`.
+  NOT measured (build-don't-test): teleport-timing.mjs (spec acceptance) was not written; follow-up Z09-b.
+
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
   controllers can't move it; owners' JS calls thaw it. Never cache "isFixed() at creation" assumptions in core.
