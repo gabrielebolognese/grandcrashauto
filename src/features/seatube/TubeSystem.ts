@@ -18,6 +18,7 @@ import { Tube } from './Tube';
 import { SHELL, tubeKit } from './kit';
 import { Flood, floodMaterial } from './Flood';
 import { Floats, TubeCam } from './Float';
+import { Outside } from './Outside';
 import { warmMaterials } from '../../core/warm';
 
 const NAME = 'seatube';
@@ -31,6 +32,7 @@ export interface TubeRec {
   dist: number;
   tube: Tube | null;
   flood: Flood | null;
+  outside: Outside | null;
   busy: boolean;
   /** segments floated away this session (kept across unload / rebuild) */
   floated: Set<number>;
@@ -61,6 +63,9 @@ export class TubeSystem implements FeatureSystem {
   pendingGo: { until: number } | null = null;
   pendingCmds: string[] = [];
   private buttonRec: TubeRec | null = null;
+  private chip: ReturnType<GameContext['ui']['addButton']> | null = null;
+  private chipOn = false;
+  private chipT = 0;
   searching = false;
   private slowT = 0;
   readonly floats: Floats;
@@ -78,6 +83,32 @@ export class TubeSystem implements FeatureSystem {
         if (r) ctx.events.emit('toast', { text: this.go(r, 'gallery'), ms: 2200 });
       },
     });
+    this.chip = ctx.ui.addButton({
+      id: 'seatube.flood', slot: 'chip', label: 'FLOOD', icon: '🌊', modes: 'all', priority: 5,
+      visible: () => this.chipOn,
+    });
+  }
+
+  /** 🌊 FLOOD chip (4 Hz): you are in a flooding tube → how far behind you the front is, in seconds. */
+  private floodChip(): void {
+    const ctx = this.ctx, o = ctx.origin.offset;
+    const p = ctx.engine.camera.position;
+    let on = false;
+    for (const r of this.list) {
+      const f = r.flood, tb = r.tube;
+      if (!f?.active || !tb?.ready || !Number.isFinite(f.frontHi)) continue;
+      if (!tb.project(p.x + o.x, p.y, p.z + o.z, tb.W + 2, _proj)) continue;
+      const s = _proj[0];
+      if (s < r.t.c0 - 300 || s > r.t.c1 + 300) continue;
+      // the nearer front edge (beyond you on either side), its speed
+      const d = s > f.frontHi ? s - f.frontHi : s < f.frontLo ? f.frontLo - s : 0;
+      const v = Math.max(0.5, f.frontSpeed);
+      const label = d <= 0 ? 'FLOOD · IN THE WATER' : `FLOOD ${Math.min(99, d / v).toFixed(1)} s behind`;
+      this.chip?.setLabel(label);
+      on = true;
+      break;
+    }
+    this.chipOn = on;
   }
 
   hw(): Highways | null {
@@ -135,11 +166,17 @@ export class TubeSystem implements FeatureSystem {
       try {
         r.tube.update(dt, rdt);
         r.flood?.update(dt, rdt, r.dist);
+        r.outside?.update(rdt);
       } catch (err) {
         reportError('[seatube] update failed', err);
       }
     }
     this.floats.update();
+    this.chipT -= rdt;
+    if (this.chipT <= 0) {
+      this.chipT = 0.25;
+      this.floodChip();
+    }
     if (this.slowT > 0) {
       this.slowT -= rdt;
       if (this.slowT <= 0) ctx.game.holdTimeScale(NAME, null);
@@ -232,7 +269,7 @@ export class TubeSystem implements FeatureSystem {
     const pa = { x: _pt.x, z: _pt.z };
     tubePointAt(t.route, t.c1, 0, _pt);
     const pb = { x: _pt.x, z: _pt.z };
-    const rec: TubeRec = { t, dist: Infinity, tube: null, flood: null, busy: false, floated: new Set(), pa, pb };
+    const rec: TubeRec = { t, dist: Infinity, tube: null, flood: null, outside: null, busy: false, floated: new Set(), pa, pb };
     this.recs.set(t.id, rec);
     this.list = [...this.recs.values()];
     return rec;
@@ -262,6 +299,12 @@ export class TubeSystem implements FeatureSystem {
       yield* tube.buildGen();
       for (const k of r.floated) tube.setSegmentIn(k, false);
       r.flood = new Flood(sys.ctx, tube, sys);
+      yield;
+      try {
+        r.outside = new Outside(sys.ctx, tube);
+      } catch (err) {
+        reportError('[seatube] outside failed', err);
+      }
     })(this));
   }
 
@@ -269,11 +312,14 @@ export class TubeSystem implements FeatureSystem {
     if (this.ctx.cameraRig.override === this.cam) this.ctx.cameraRig.setOverride?.(null, 0.5);
     r.flood?.dispose();
     r.flood = null;
+    r.outside?.dispose();
+    r.outside = null;
     r.tube?.dispose();
     r.tube = null;
   }
 
   resetRec(r: TubeRec): void {
+    r.outside?.restore();
     if (r.tube) {
       this.floats.clear(r.tube);
       for (const k of r.floated) r.tube.setSegmentIn(k, true);
@@ -358,6 +404,7 @@ export class TubeSystem implements FeatureSystem {
   private onBreach(r: TubeRec, s: number, side: number, area: number, what: 'glass' | 'joint' | 'vent'): void {
     this.stats.breaches++;
     r.flood?.breach(s, side, area, what);
+    if (what === 'glass') r.outside?.startle();
     const t = r.t;
     tubePointAt(t.route, s, 0, _pt);
     this.marks.ring('collapse', _pt.x, _pt.z, 260, `🌊 ${t.name}`);
