@@ -459,7 +459,7 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     } catch {
       /* fall through */
     }
-    const places = registry.places(ctx);
+    const places = registry.placesCached(ctx); // ASK-T1-mxr3fr7a: findTarget already tried; no second cold full sweep
     const pl = places.find((p) => p.id === q) ?? places.find((p) => p.id.endsWith('.' + q)) ?? places.find((p) => p.name.toLowerCase().includes(q));
     if (pl) return topAt(pl.ax, pl.az);
     const tw = ctx.towers?.pois.find((p) => p.id === q || p.name.toLowerCase().includes(q));

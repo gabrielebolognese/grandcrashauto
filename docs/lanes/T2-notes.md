@@ -1314,3 +1314,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   frame); per-source backoff when a call > 60 ms (last list reused, ms × 30 clamped 6–60 s, plus a breather ≤ 2 s before
   the next call); wonders / giants / flatworld / landmarks sources never asked; sources with no big-category places
   2 sweeps running asked every 8th sweep (all of them on the first sweep after a jump). `sweepAll` = `pumpPlaces(true)`.
+
+## ASK-T1-mxr3fr7a (Z09-g FYI) · 2026-12-17
+- T1 switched my trythis stadiumAbs / nearestFarmGate to `registry.placesOf`, and bookmarks / livefeeds / NewsCam to
+  `registry.placesCached` (no cold sweep of every provider after a far jump: that was 8.3 s in one frame).
+- I did the same for: `teleport random` (`randomDest` → new `cachedPlaces(ctx)` in teleport/places.ts) and the
+  director's `at <place>` fallback (findTarget already tried; the second full `places()` sweep is now `placesCached`).
+- Left exact `places()` on purpose: the `places` command listing and the god Teleport tab (menus must be exact).
+  If opening the Teleport tab right after a far jump still freezes, switch it to placesCached + a refresh in the
+  background (the Catalog already sweeps one provider per frame).

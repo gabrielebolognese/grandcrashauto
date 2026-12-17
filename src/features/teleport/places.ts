@@ -266,6 +266,21 @@ export function allPlaces(ctx: GameContext): readonly PlaceDef[] {
   }
 }
 
+/**
+ * ASK-T1-mxr3fr7a · registry.placesCached(ctx), remembered (never throws): every provider's LAST list (kept fresh by
+ * wondersUi's one-provider-a-frame sweep), only never-asked providers are called. For lookups that don't need the
+ * exact live list (teleport random): places() after a far jump is seconds of cold regional searches in one frame.
+ */
+export function cachedPlaces(ctx: GameContext): readonly PlaceDef[] {
+  try {
+    const all = registry.placesCached(ctx);
+    remember(all);
+    return all;
+  } catch {
+    return [];
+  }
+}
+
 /** Remember one place source's list (the Teleporter's sliced seen sweep). */
 export function rememberPlaces(list: readonly PlaceDef[]): void {
   try {
@@ -451,7 +466,7 @@ function wonderDest(ctx: GameContext, all: readonly PlaceDef[], q: string): Dest
 
 /** A random place of the registry (optionally one ring), never the one you stand in. */
 export function randomDest(ctx: GameContext, ring?: number): Dest | null {
-  const all = allPlaces(ctx);
+  const all = cachedPlaces(ctx); // ASK-T1-mxr3fr7a: no cold sweep of every provider for a random pick
   const here = hereAbs(ctx);
   const pool = all.filter((p) => !p.id.endsWith('-rwy') && len2(p.ax - here.x, p.az - here.z) > 500 && (ring === undefined || (p.ring ?? ringAt(p.ax, p.az)) === ring));
   if (pool.length) return destOfPlace(pool[Math.floor(Math.random() * pool.length)]);

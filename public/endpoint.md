@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 871 · 2026-12-17
+Endpoint version: 872 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11630,6 +11630,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v872 · 2026-12-17:** teleport random and the director's 'at <place>' read the cached place lists, so they no longer freeze for seconds right after a far jump.
 
 - **v871 · 2026-12-17:** Towns with 12+ lots now have a 4-8 floor parking deck full of cars facing the main street (same pour, pancake and alarm wave as Vertigo); spawn one anywhere with Spawn > Props > Parking deck or 'parking spawn'.
 
