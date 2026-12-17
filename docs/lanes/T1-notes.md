@@ -529,6 +529,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (29 MB total): Highways.register:839 2.0 MB, Lanes.index:557 0.8, addToGraph 0.6, lattice.ts:257 0.6,
   roadCollider chunkBuild:3032 0.5, country.ts:356 0.5 (T5), carve.ts:58 Int32Array 0.6 (T3); survivors bridges.chunk
   +7 (T5: despawned bridge chunks still reachable). Asked T5 (+ registerTargetProvider migration). Next re-run: Z11.
+- Z08-d (2026-12-17, lane/T1 = main be60d3cd, GPU, medium, 215 spawnables): `leak.mjs --mode spawn --leaky` = FAIL as
+  it must: handlers 887 -> 937 (`explosion · test +50`), survivors `spawn:test.leaky +50`. The guard works: no change.
+  Real findings on top (not the test): geometries +68, colliders +68, scene `bomber +996` / `missiles +167`, survivors
+  `planes.visual +5` (visual.ts:87/152 ~1.8 MB retained). Cause (read, T7): BomberRuns.spawn's first ctx.tasks job
+  (adopt the bomber) does not check `r.over`, so a run cancelled (`despawn all`) before the job runs still adopts a
+  pinned, controlled bomber nobody ends; cancelled runs also leave bombers + escorts flying away (pin 20 s), which
+  piles up under 2-3 s spawn cycles. Asked T7. Re-run spawn (without --leaky) in Z11 after T7's fix.
 - Z07: the restructured tour has not run yet (one smoke per task): the next daily run (Z11) must confirm ≤ 5 min wall,
   menus + every mode screened, city-drive ≤ 150 calls / 300k tris (else read `measures["city-drive"].owners` in
   .smoke/mobile/tour.json and ask the owners), and what accumulates after Becomes (owners of the over-budget screens).

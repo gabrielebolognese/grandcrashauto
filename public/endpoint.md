@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 726 · 2026-12-17
+Endpoint version: 727 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9644,6 +9644,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v727 · 2026-12-17:** Perf check: the spawn leak test now has a verified run. It flags a deliberately leaky test object and also found that bombers pile up after their runs are cancelled (sent to the bomber's owner).
 
 - **v726 · 2026-12-17:** Gullwing seaplanes now land and take off on lakes near you as sky traffic (try: seaplanes here). In the Marigold airship press C for the gondola cockpit view and FIRE for the door gun.
 
