@@ -110,6 +110,14 @@ export interface AnimalsApi {
   vortex?(cx: number, cz: number, radius: number, field: (x: number, y: number, z: number, vx: number, vy: number, vz: number, out: THREE.Vector3) => boolean): number;
   /** F02 shock front: animals in the horizontal annulus [inner, outer] of a LOCAL centre fly outward at dv m/s. */
   ringLaunch?(center: THREE.Vector3, inner: number, outer: number, dv: number): number;
+  /**
+   * A loose animal at any height: `pos` = LOCAL feet position, launched as a ragdoll (chickens tumble) at `vel` m/s;
+   * it settles into a herd of 1 grazing where it lands. Returns the herd id (0 = refused: budget, feature off).
+   * Remove it with removeHerd(id); herdPos(id) follows it in the air.
+   */
+  spawnLoose?(kind: HerdSpecies, pos: THREE.Vector3, vel: THREE.Vector3, o?: { owner?: string; seed?: number }): number;
+  /** LOCAL position of a herd (its first animal, in the air too) into `out`; null when the herd is gone. */
+  herdPos?(id: number, out: THREE.Vector3): THREE.Vector3 | null;
   /** Animals in every herd. */
   readonly animals?: number;
 }

@@ -134,6 +134,27 @@ export function runAnimals(sys: AnimalsSystem | null, args: string[], ctx: GameC
     ctx.fx.dust?.(_pos, 2.5);
     return `${n} ${SPECIES[h.species].plural} launched at ~${Math.round(sp)} m/s`;
   }
+  if (w0 === 'rain' || w0 === 'drop') {
+    if (!H) return 'error: herds not running';
+    const rest = args.slice(1);
+    const species = SPECIES_WORDS[(rest[0] ?? 'cows').toLowerCase()] ?? 'cow';
+    const hi = rest.indexOf('high');
+    const high = hi >= 0 && Number.isFinite(parseFloat(rest[hi + 1] ?? '')) ? Math.max(5, Math.min(2000, parseFloat(rest[hi + 1]))) : 70;
+    const words = hi >= 0 ? rest.filter((_, k) => k !== hi && k !== hi + 1) : rest;
+    const n = Math.max(1, Math.min(40, Math.round(num(words) ?? 8)));
+    const at = where(words, ctx, 45);
+    if (typeof at === 'string') return at;
+    const top = Math.max(at.airY ?? -Infinity, H.groundAt(at.x, at.z) + high);
+    let got = 0;
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * (6 + n * 1.2);
+      _pos.set(at.x + Math.cos(a) * d, top + Math.random() * 25, at.z + Math.sin(a) * d);
+      const h = H.spawnLoose(species, _pos.x, _pos.y, _pos.z, Math.cos(a) * 2, -2 - Math.random() * 4, Math.sin(a) * 2, 'rain');
+      if (h) got++;
+    }
+    if (!got) return `error: no room for more animals (budget ${H.budget()}: animals clear herds)`;
+    return `${got} ${SPECIES[species].plural} falling from ${Math.round(high)} m ${at.name}`;
+  }
   const herdWord = w0 === 'herd' || w0 === 'herds' ? (args[1] ?? 'cows').toLowerCase() : w0;
   const species = SPECIES_WORDS[herdWord];
   if (species && (w0 === 'herd' || w0 === 'herds' || !KIND_WORDS[w0])) {

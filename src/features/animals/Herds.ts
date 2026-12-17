@@ -85,6 +85,8 @@ export class Herd {
   calm = true;
   /** Seconds since the last scare (calming down). */
   quiet = 99;
+  /** spawnLoose: a herd of 1 still in the air; its area moves to wherever the animal comes down. */
+  loose = false;
   dustT = 0;
 }
 
@@ -782,6 +784,34 @@ export class Herds {
     return this.blast(c, r, speed, r * 4, 0.6, 'hero');
   }
 
+  /**
+   * A loose animal at any height (LOCAL feet position), launched as a ragdoll (tumble for chickens) at vel m/s.
+   * It becomes a herd of 1 grazing wherever it lands. Returns the herd (null = refused: budget, feature off).
+   */
+  spawnLoose(species: HerdSpecies, x: number, y: number, z: number, vx: number, vy: number, vz: number, owner = 'loose', seed?: number): Herd | null {
+    const h = this.add({ species, count: 1, center: _w.set(x, y, z), radius: 6, owner, seed });
+    const i = h?.members[0];
+    if (!h || i === undefined) return null;
+    h.loose = true;
+    this.x[i] = x;
+    this.y[i] = y;
+    this.z[i] = z;
+    this.tx[i] = x;
+    this.tz[i] = z;
+    this.launch(i, vx, vy, vz, null, 'hero');
+    return h;
+  }
+
+  /** spawnLoose landed: the herd's pasture moves under the animal. */
+  private landLoose(h: Herd, x: number, z: number): void {
+    if (!h.loose) return;
+    h.loose = false;
+    h.cx = x;
+    h.cz = z;
+    h.quiet = 0;
+    h.gridOk = false;
+  }
+
   // T7 hook (X07-b): the gravity gun lifts ONE animal into its ragdoll (or tumble) — launch is private. LOCAL m/s.
   launchOne(i: number, vx: number, vy: number, vz: number): void {
     this.launch(i, vx, vy, vz, null, 'hero');
@@ -930,6 +960,7 @@ export class Herds {
     }
     cx /= 4;
     cz /= 4;
+    this.landLoose(h, cx, cz);
     this.x[i] = cx;
     this.z[i] = cz;
     this.y[i] = this.gridAt(h, cx, cz);
@@ -1304,7 +1335,10 @@ export class Herds {
     const g1x = h.gx0 + h.gstep * (h.gn - 1), g1z = h.gz0 + h.gstep * (h.gn - 1);
     const cam = this.ctx.engine.camera.position;
     const nearNow = h.gn < GRID && len2(h.mx - cam.x, h.mz - cam.z) < 300;
-    if (!h.gridOk || nearNow || minX < h.gx0 + m || maxX > g1x - m || minZ < h.gz0 + m || maxZ > g1z - m || (h.gn === GRID && h.gstep > Math.max(12, (maxX - minX + maxZ - minZ) / 6))) {
+    // a loose animal still falling samples the ground directly (no 81-sample grid chasing it every tick)
+    if (h.loose && M.length && (this.st[M[0]] === AST.rag || this.st[M[0]] === AST.tumble)) {
+      /* grid refreshed when it lands */
+    } else if (!h.gridOk || nearNow || minX < h.gx0 + m || maxX > g1x - m || minZ < h.gz0 + m || maxZ > g1z - m || (h.gn === GRID && h.gstep > Math.max(12, (maxX - minX + maxZ - minZ) / 6))) {
       const pad = h.stampT > 0 ? 40 : 14;
       this.refreshGrid(h, minX - pad, minZ - pad, maxX + pad, maxZ + pad);
     }
@@ -1782,6 +1816,7 @@ export class Herds {
         if (impact > 7 && !sp.rigid) this.voices?.thud(this.x[i], gy, this.z[i], Math.min(1, impact / 18));
       } else {
         // down: chickens shake it off, the others lie a while
+        this.landLoose(h, this.x[i], this.z[i]);
         this.vx[i] = this.vy[i] = this.vz[i] = 0;
         this.wx[i] = this.wy[i] = this.wz[i] = 0;
         _q.set(this.qx[i], this.qy[i], this.qz[i], this.qw[i]);
@@ -1850,6 +1885,7 @@ export class Herds {
       if (!h) continue;
       if (this.st[i] === AST.rag && R && this.rag[i] >= 0) this.standUp(i, R.bodies[this.rag[i]], h, true);
       else if (this.st[i] === AST.tumble || this.st[i] === AST.getUp) {
+        this.landLoose(h, this.x[i], this.z[i]);
         this.st[i] = AST.idle;
         this.stT[i] = rr(1, 3);
         this.y[i] = this.gridAt(h, this.x[i], this.z[i]);

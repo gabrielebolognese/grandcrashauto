@@ -981,3 +981,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   them); onFall / onLand are behind `sec.alive`. Checked bounded (no change): Highways RouteRec (unregister > 1.7×
   radius), route jobs (`leftArea`), graph (compaction), chunk `cols` (freed on unload), Lanes grid (follows the
   registered routes). Not re-measured (user rule: no test loops): `node scripts/perf/leak.mjs --mode flight --minutes 10`.
+- ASK-T7 (2026-12-17) C05 loose animals: `ctx.features.animals.spawnLoose(kind, pos LOCAL feet, vel, {owner, seed})` → herd id
+  (herd of 1, `Herd.loose` until it lands: `landLoose` re-centres cx/cz in standUp / tumble landing / standAll; the
+  ground grid doesn't chase it while falling, gridAt falls back to direct samples). `herdPos(id, out)` follows it.
+  Command `animals rain <species> [n] [high H] [here|ahead D|at …]`. T7 switches Cargo.ts dropCow (TODO(C05)) itself.

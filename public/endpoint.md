@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 731 · 2026-12-17
+Endpoint version: 732 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1966,6 +1966,7 @@ chickens in a cloud of feathers. At night their eyes catch your headlights.
 | `animals herd cows 40` · `animals cows 40 ahead 200` · `animals herd sheep 30 at 1200 -800` | a herd (cows, pigs, sheep, horses, deer, striders, leapers, oxen, chickens) 60 m ahead (or `here`, `ahead D`, `at <place / X Z>`) |
 | `animals stampede` · `animals stampede from 1200 -800` | the herds near you stampede away from you (or from that absolute point) |
 | `animals launch 18` | the nearest herd is thrown into the air (~18 m/s, 4–60) |
+| `animals rain cows 12` · `animals rain pigs 6 high 150 at airport` | loose animals fall out of the sky (default 8, 70 m up; flying: from your altitude), ragdoll on impact, get up and graze where they landed |
 | `animals calm` | everyone stands up, stampedes end |
 | `animals wild off` · `animals wild on` | wild herds in the countryside off / on |
 | `animals list` | herds (species, count, distance, stampede, flying) + flocks + stats (car hits, fences, people bowled, longest flight) |
@@ -1993,6 +1994,8 @@ box LOD beyond 150 m), one for every blob shadow, one for every bird.
 **Scene: cow stampede** — `day; truck semi; animals herd cows 40 ahead 200; wait 2; gas 10; wait 8` (the semi ploughs
 through the herd at speed: cows somersault over the cab; try `bullettime on` just before the hit). **Scene: the ring of sheep** —
 `day; become hero; animals herd sheep 40 here; wait 1` then fly up and ground-pound (Q) in the middle.
+**Scene: it's raining cows** — `day; car; animals rain cows 14 high 90 ahead 40; wait 6` (camera low, cows cartwheel into the field and stand up dazed).
+
 **Scene: flying cows** — `day; animals herd cows 30 ahead 80; wait 3; animals launch 22; wait 5`.
 **Scene: the murmuration and the bomb** — `sunset; animals flock 1500 ahead 320; wait 3; shockwave huge ahead 380 air 80; wait 6`.
 **Scene: bird strike** — `sunset; fly jumbo; animals flock 1800 ahead 900; wait 14`.
@@ -9718,6 +9721,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v732 · 2026-12-17:** Loose animals: 'animals rain cows 12' (or pigs/sheep/horses…, 'high 150') drops animals out of the sky; they cartwheel as ragdolls and get up to graze where they land. New API ctx.features.animals.spawnLoose for the cargo plane's cow drops.
 
 - **v731 · 2026-12-17:** The giant room breaks now: ram the first of 25 dominoes (120 m tall) and watch a 50 s chain end on a toy car ('dominoes'), bring down a 690 m house of cards ('cards collapse'), knock over 1 km chairs and 2 km lamps whose tips go supersonic ('topple chair', 'topple lamp'). God > Chaos > Giant's table.
 

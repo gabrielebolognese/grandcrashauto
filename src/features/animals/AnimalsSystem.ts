@@ -9,7 +9,7 @@ import { Birds, type Flock } from './Birds';
 import { ANIMALS } from './config';
 import { Herds } from './Herds';
 import { AnimalVoices } from './voices';
-import type { AnimalsApi, FlockInfo, FlockSpawn, HerdInfo, HerdSpawn } from './types';
+import type { AnimalsApi, FlockInfo, FlockSpawn, HerdInfo, HerdSpawn, HerdSpecies } from './types';
 import { len2 } from '../../core/math';
 import { earthHidden } from '../../world/flat';
 
@@ -212,6 +212,16 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
   // ── herds ──
   addHerd(o: HerdSpawn): number {
     return this.herdsSys?.add(o)?.id ?? 0;
+  }
+
+  spawnLoose(kind: HerdSpecies, pos: THREE.Vector3, vel: THREE.Vector3, o?: { owner?: string; seed?: number }): number {
+    return this.herdsSys?.spawnLoose(kind, pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, o?.owner ?? 'loose', o?.seed)?.id ?? 0;
+  }
+
+  herdPos(id: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const H = this.herdsSys;
+    const i = H?.byId(id)?.members[0];
+    return H && i !== undefined ? out.set(H.x[i], H.y[i], H.z[i]) : null;
   }
 
   removeHerd(id: number): void {
