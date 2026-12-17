@@ -1170,3 +1170,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   lighthouses have no topple animation (they burst); the Great Layer Cake / Gumball Globe / licorice arch / Fizz Lake are live-module or scatter
   things, not W05 landmark types (W05's own 'lollipop' landmark is the 150 m lollipop). `scripts/scenarios/b18.mjs`
   skipped (user rule). Globes are drawn only within 16 km (no far LOD beyond).
+
+- **ASK-T1-mxr31e5j (Z09-f teleport timing): lazy place providers** — `src/features/structures/lazyPlaces.ts`.
+  - `lazyPlaces({ feature, reuse, maxAge?, ready?, steps })`: the provider ALWAYS answers its cached list (ABSOLUTE
+    places, valid from the old neighbourhood; [] before the first search) and queues the search as a generator
+    (`steps(ctx, ax, az)`, `yield` between expensive sub-searches) in ctx.tasks (owner = feature, priority -1, tracked
+    by TaskHandle because features `tasks.cancel(NAME)` their own owner). The job waits on `arrivalHold(ctx)`
+    (streaming.quiet / fade + 2.5 s), runs ≤ 2 ms (≥ 1 step), and after a step > 12 ms every lazy search cools 2× that
+    (≤ 400 ms) so cold steps don't chain. Empty result keeps the old list, retried after 30 s. `invalidate()` (also
+    legal from inside the search: titans' spiral-road-pending) / `now(ctx)` (sync, unused so far). `drain(gen)` runs
+    a step generator synchronously (commands).
+  - Converted: bones (findSites once per search instead of 4×), neonforest (`findSiteJob` / `partnerJob` / `cellJob`
+    yield per cold titan cell; `findSite` = drain), eruption (maxAge 20 s replaces the rimY key), clockwork
+    (`mech.findJob` / `system.findJob` yield per lattice cell), neon (districts + landmarks merged into ONE provider),
+    voxel (`towers.heightOf`: no far groundHeightAt for the blurb), neoncity (invalidated when `sys.metro` changes),
+    candy, mega, storm, table, upsidedown (steps use the live focus inside, yields between finds), titans, eggs.
+  - `arrivalHold` also gates bones' toll-gate cell queue (one cold cell = corridorsInRect of 2 km, ~1 s) and the S01
+    structure scan's cold cells beyond `ARRIVAL_NEAR` 8 km (Streamer `parked` flag ends the slice).
+  - Not mine: W04 `giants` provider (G.list → ensureAround → giantsAround 9 km sync) — its owner can wrap it with
+    lazyPlaces. Single cold steps (findBiome, giants ensureAround, corridors) are still atomic: they now land after the
+    arrival, one per frame with gaps, instead of inside it.
+  - Gotcha: python `open(..., 'w')` on Windows writes CRLF: pass `newline='\n'` (or `sed -i 's/\r$//'`).

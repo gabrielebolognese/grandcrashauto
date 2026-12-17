@@ -5,6 +5,7 @@
  * placemat as an S02 airstrip (land a jet on a 1 km table), and runs the destruction (falls, dominoes, the cup spill,
  * the house of cards). Feature `table` = `ctx.features.table`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
@@ -375,20 +376,18 @@ registerAgentState('table', () =>
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
 
 function itemOf(s: RoomSet, k: number): { x: number; z: number; y: number } | null {
   const it = s.items.find((i) => i.k === k);
   return it ? { x: it.x, z: it.z, y: it.y } : null;
 }
 
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
 registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
+  lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: function* (): PlaceSteps {
     const S = sys;
-    if (!S || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const p = S.furniture.focusAbs();
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
     const list: PlaceDef[] = [];
+    if (!S) return list;
     try {
       const r = S.findSet();
       if (r) {
@@ -405,6 +404,7 @@ registerPlace(
           list.push({ id: 'table.cup', name: "Giant's table · Coffee Cup", icon: '☕', category: 'biome', feature: NAME, ax: x, az: z, ring: 4, blurb: 'A 100 m cup holding a lake of coffee on the table top. Hit it: it tips, a brown wave crosses the table and pours off the edge.', arrive: { agl: ROOM.top + 220, heading: Math.round(deg(cup.x - x, cup.z - z)) } });
         }
       }
+      yield;
       const rd = S.findSet((x) => x.dom0 >= 0);
       if (rd) {
         const s = rd.set;
@@ -413,11 +413,13 @@ registerPlace(
         const z = d0.z - Math.cos(d0.yaw) * 700;
         list.push({ id: 'table.dominoes', name: "Giant's table · Domino Line", icon: '🁫', category: 'biome', feature: NAME, ax: x, az: z, ring: 4, blurb: '25 dominoes 120 m tall. Ram the first one: 50 s of falling, the last crushes a toy car.', arrive: { agl: 160, heading: Math.round(deg(Math.sin(d0.yaw), Math.cos(d0.yaw))) } });
       }
+      yield;
       const rc = S.findSet((x) => x.cards >= 0);
       if (rc) {
         const G = rc.set.groups[rc.set.cards];
         list.push({ id: 'table.cards', name: "Giant's table · House of Cards", icon: '🃏', category: 'biome', feature: NAME, ax: G.x + 1600, az: G.z, ring: 4, blurb: 'Forty playing cards, 690 m of house. Fly a jumbo into it.', arrive: { agl: 380, heading: 270 } });
       }
+      yield;
       const rl = S.findSet((x) => x.landmark !== '');
       if (rl) {
         const s = rl.set;
@@ -429,9 +431,8 @@ registerPlace(
     } catch {
       /* no terrain yet */
     }
-    placeCache = { x: p.x, z: p.z, list };
     return list;
-  }, { feature: NAME }),
+  } }),
 );
 
 registerTargetProvider((words) => {

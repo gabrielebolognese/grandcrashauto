@@ -1,4 +1,5 @@
 import type RAPIER_T from '@dimforge/rapier3d-compat';
+import { drain } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
@@ -1462,6 +1463,11 @@ export class MechSystem {
    * of cells nearest first, ≤ budget cells. Accepted records are kept (they show on arrival).
    */
   findSync(x: number, z: number, maxD: number, pred: (m: Mech) => boolean, landmarks: boolean, budget = 120): Rec | null {
+    return drain(this.findJob(x, z, maxD, pred, landmarks, budget));
+  }
+
+  /** findSync as steps (yield after every lattice cell): the lazy places search (ASK-T1-mxr31e5j). */
+  *findJob(x: number, z: number, maxD: number, pred: (m: Mech) => boolean, landmarks: boolean, budget = 120): Generator<void, Rec | null, void> {
     const seed = CONFIG.game.seed;
     const C = landmarks ? CW.lmCell : CW.cell;
     const ci = Math.floor(x / C);
@@ -1488,6 +1494,7 @@ export class MechSystem {
               best = r;
             }
           }
+          yield;
         }
       }
     }

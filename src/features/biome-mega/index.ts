@@ -6,6 +6,7 @@
  * the top edge), the dead crawlers (`crawler.ts`) and the waste's sounds (`sound.ts`). Monoliths and arcologies are
  * W04 giant rules of the def. Feature `mega` = `ctx.features.mega`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { len2, len3 } from '../../core/math';
@@ -596,20 +597,19 @@ registerAgentState('wastes', () =>
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
 registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
+  lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: function* (): PlaceSteps {
     const S = sys;
-    if (!S || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const p = S.focusAbs();
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
     const list: PlaceDef[] = [];
+    if (!S) return list;
     try {
       const f = findPanel(S);
       if (f) {
         const P = f.r.P;
         const off = WALL.thick / 2 + 700;
         list.push({ id: 'mega.long-wall', name: 'Megastructure wastes · The Long Wall', icon: '🧱', category: 'biome', feature: NAME, ax: P.ax + P.nx * off, az: P.az + P.nz * off, ring: 3, blurb: `A ${Math.round(P.h)} m concrete wall running across the plain for tens of kilometres. Fly along it; bomb its base and a 500 m panel topples.`, arrive: { agl: 900, speed: 0, heading: Math.round(deg(P.dx - P.nx * 0.05, P.dz - P.nz * 0.05)) } });
+        yield;
         const g = S.walls.gatesNear(P.ax, P.az, 6000)[0];
         if (g) {
           const G = g.r.P;
@@ -617,16 +617,17 @@ registerPlace(
           const gz = G.az + G.dz * g.s + G.nz * 240;
           list.push({ id: 'mega.wall-gate', name: 'Megastructure wastes · Wall Gate', icon: '🚪', category: 'biome', feature: NAME, ax: gx, az: gz, ring: 3, blurb: 'A 40 × 60 m gate at the foot of a 3 km wall. Drive through it.', arrive: { agl: 3, speed: 0, heading: Math.round(deg(-G.nx, -G.nz)) } });
         }
+        yield;
         const t = nearestTower(S, P.ax, P.az, 30000);
         if (t) list.push({ id: 'mega.junction-tower', name: 'Megastructure wastes · Junction Tower', icon: '🗼', category: 'biome', feature: NAME, ax: t.ax, az: t.az + 2500, ring: 3, blurb: 'A 4 km concrete tower where two great walls cross.', arrive: { agl: 1500, speed: 0, heading: 0 } });
       }
+      yield;
       for (const c of S.crawlers.places()) list.push(c);
     } catch {
       /* no terrain yet */
     }
-    placeCache = { x: p.x, z: p.z, list };
     return list;
-  }, { feature: NAME }),
+  } }),
 );
 
 registerTargetProvider((words, ctx) => {

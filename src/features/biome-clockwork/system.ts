@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drain } from '../structures/lazyPlaces';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
 import { G } from '../../core/Physics';
@@ -565,17 +566,22 @@ export class ClockworkSystem implements FeatureSystem {
 
   /** The nearest accepted mechanism of a kind / landmark from the focus (or from the biome site when far). */
   find(pred: (r: Rec) => boolean, landmark: boolean, kindPred: (k: number, lm: string) => boolean): Rec | null {
+    return drain(this.findJob(pred, landmark, kindPred, this.mech.focusAbs()));
+  }
+
+  /** find() as steps from an ABSOLUTE point (the lazy places search, ASK-T1-mxr31e5j). */
+  *findJob(pred: (r: Rec) => boolean, landmark: boolean, kindPred: (k: number, lm: string) => boolean, f: { x: number; z: number }): Generator<void, Rec | null, void> {
     const M = this.mech;
-    const f = M.focusAbs();
     const near = M.nearest(f.x, f.z, 12000, pred);
     if (near) return near;
     let from = f;
     if (!this.near && !M.isClock(f.x, f.z)) {
       const s = this.ctx.terrain?.findBiome?.(NAME, f.x, f.z);
+      yield;
       if (!s) return null;
-      from = { x: s.ax, y: 0, z: s.az };
+      from = { x: s.ax, z: s.az };
     }
-    return M.findSync(from.x, from.z, landmark ? 40000 : 16000, (m) => kindPred(m.kind, m.lm), landmark, landmark ? 200 : 160);
+    return yield* M.findJob(from.x, from.z, landmark ? 40000 : 16000, (m) => kindPred(m.kind, m.lm), landmark, landmark ? 200 : 160);
   }
 
   status(): Record<string, unknown> {

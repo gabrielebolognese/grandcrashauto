@@ -15,6 +15,7 @@ import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_ICONS, NEON_DISTRICT_KEYS, NEON_DISTRICT_NAMES, neonDistrictIndex } from '../../terrain/neon/kit';
 import { cellKey, CELL, genCell, KIND_NAMES, LEVEL_Y, nearestMetro, nearestWayPoint, PLAZA_R, wayPoint, K_SLAB, K_ZIG, type Metro, type TowerCell } from './gen';
 import { NeonCity } from './NeonCity';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { HOLO_KINDS, type HoloKind } from './Holograms';
 import { bindNeonChaos } from './chaos';
 
@@ -144,12 +145,12 @@ function districtSpot(m: Metro, k: number): { x: number; z: number } | null {
 
 // ─────────────────────────────── places ───────────────────────────────
 
-let placeCache: { key: string; list: PlaceDef[] } | null = null;
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
-  if (!ctx.game || !ctx.origin) return [];
-  const m = metroFor(ctx);
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces).
+// Entering another city (sys.metro changes) invalidates it.
+function* ncPlaceSteps(_ctx: GameContext, ax: number, az: number): PlaceSteps {
+  const m = sys?.metro ?? nearestMetro(ax, az);
+  yield;
   if (!m) return [];
-  if (placeCache && placeCache.key === m.key) return placeCache.list;
   const list: PlaceDef[] = [];
   const toPlant = headingOf(m.plantX - m.ax, m.plantZ - m.az);
   list.push({
@@ -158,6 +159,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     arrive: { agl: 300, heading: toPlant },
   });
   const t = tallestTower(m, 2500, false);
+  yield;
   if (t) {
     list.push({
       id: 'neoncity.top', name: 'Neon metropolis · tower top', icon: '🗼', category: 'biome', feature: NAME, ax: t.x + 600, az: t.z + 600, ring: 4,
@@ -183,15 +185,30 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   });
   for (let k = 0; k < 5; k++) {
     const s = districtSpot(m, k);
+    yield;
     if (!s) continue;
     list.push({
       id: `neoncity.district.${NEON_DISTRICT_KEYS[k]}`, name: `Neon metropolis · ${NEON_DISTRICT_NAMES[k]} district`, icon: NEON_DISTRICT_ICONS[k], category: 'biome', feature: NAME,
       ax: s.x, az: s.z, ring: 4, blurb: `Towers outlined in ${NEON_DISTRICT_KEYS[k]} light, the street grid turned its own way`, arrive: { agl: 250, heading: headingOf(m.ax - s.x, m.az - s.z) },
     });
   }
-  placeCache = { key: m.key, list };
   return list;
-}, { feature: NAME }));
+}
+let placesMetro = '';
+const ncPlaces = lazyPlaces({
+  feature: NAME,
+  reuse: 5000,
+  ready: () => {
+    const k = sys?.metro?.key ?? '';
+    if (k !== placesMetro) {
+      placesMetro = k;
+      ncPlaces.invalidate();
+    }
+    return true;
+  },
+  steps: ncPlaceSteps,
+});
+registerPlace(ncPlaces);
 
 // ─────────────────────────────── commands ───────────────────────────────
 

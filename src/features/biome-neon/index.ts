@@ -18,6 +18,7 @@ import { NEON_CFG } from './config';
 import { KIND_GRAND, KIND_PYRAMID, KIND_RING, nearestGrand, nearestItem, type NeonItem } from './gen';
 import { NeonRealm, type NeonRealmApi } from './realm';
 import { len2 } from '../../core/math';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 
 const NAME = 'neon';
 
@@ -65,8 +66,8 @@ function inNeon(ax: number, az: number): boolean {
  * The realm to work in: the player's own spot when they are in it, else the nearest neon realm site (terrain's
  * findBiome, cached there). ABSOLUTE, null when no realm is known.
  */
-function realmFrom(ctx: GameContext): { x: number; z: number; here: boolean } | null {
-  const p = focusAbs(ctx);
+function realmFrom(ctx: GameContext, at?: { x: number; z: number }): { x: number; z: number; here: boolean } | null {
+  const p = at ?? focusAbs(ctx);
   if (inNeon(p.x, p.z)) return { x: p.x, z: p.z, here: true };
   const s = ctx.terrain?.findBiome?.('neon', p.x, p.z);
   return s ? { x: s.ax, z: s.az, here: false } : null;
@@ -76,8 +77,8 @@ const km = (m: number) => (m < 950 ? `${Math.round(m)} m` : `${(m / 1000).toFixe
 const DOUT = { x: 0, z: 0, i: 0, j: 0 };
 
 /** The nearest district of a colour inside the realm (ABSOLUTE site), or null. */
-function districtSite(ctx: GameContext, index: number): { x: number; z: number; dist: number; from: { x: number; z: number; here: boolean } } | null {
-  const r = realmFrom(ctx);
+function districtSite(ctx: GameContext, index: number, realm?: { x: number; z: number; here: boolean } | null): { x: number; z: number; dist: number; from: { x: number; z: number; here: boolean } } | null {
+  const r = realm === undefined ? realmFrom(ctx) : realm;
   if (!r) return null;
   const d = nearestDistrictOf(index, r.x, r.z, DOUT, CONFIG.game.seed, inNeon);
   if (d < 0) return null;
@@ -86,14 +87,16 @@ function districtSite(ctx: GameContext, index: number): { x: number; z: number; 
 
 // ─────────────────────────────── places: the colour districts ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
-  if (!ctx.game || !ctx.origin) return [];
-  const p = focusAbs(ctx);
-  if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
+// ASK-T1-mxr31e5j: both lists (districts + landmarks) in one lazy provider: answered from the cache, a new region is
+// searched in ctx.tasks steps after the arrival (realm site, then one district / the grand lattice per step)
+function* neonPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps {
   const list: PlaceDef[] = [];
+  const r = realmFrom(ctx, { x: ax, z: az });
+  yield;
+  if (!r) return list;
   for (let k = 0; k < 5; k++) {
-    const s = districtSite(ctx, k);
+    const s = districtSite(ctx, k, r);
+    yield;
     if (!s) continue;
     list.push({
       id: `neon.district.${NEON_DISTRICT_KEYS[k]}`,
@@ -108,20 +111,8 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       arrive: { agl: 300, heading: 180 },
     });
   }
-  placeCache = { x: p.x, z: p.z, list };
-  return list;
-}, { feature: NAME }));
-
-// ─────────────────────────────── places: the landmarks ───────────────────────────────
-
-let landCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
-  if (!ctx.game || !ctx.origin) return [];
-  const p = focusAbs(ctx);
-  if (landCache && len2(landCache.x - p.x, landCache.z - p.z) < 5000) return landCache.list;
-  const list: PlaceDef[] = [];
-  const r = realmFrom(ctx);
-  const g = r ? nearestGrand(r.x, r.z, 3) : null;
+  const g = nearestGrand(r.x, r.z, 3);
+  yield;
   if (g) {
     list.push({
       id: 'neon.grandPyramid', name: 'Neon Grand Pyramid', icon: '🔺', category: 'biome', feature: NAME,
@@ -155,9 +146,9 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       });
     }
   }
-  landCache = { x: p.x, z: p.z, list };
   return list;
-}, { feature: NAME }));
+}
+registerPlace(lazyPlaces({ feature: NAME, reuse: 5000, steps: neonPlaceSteps }));
 
 /** Where to look for things: the player in the realm, else the realm centre. */
 function refPoint(ctx: GameContext): { x: number; z: number; here: boolean } | null {

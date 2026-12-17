@@ -26,6 +26,7 @@ import { WeepingFalls } from './weeping';
 import { boneWarmBatch, type SkelSite } from './skeleton';
 import { Skeletons } from './skeletons';
 import { TarPits } from './tar';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 
 const NAME = 'bones';
 const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bonestest');
@@ -290,10 +291,11 @@ interface View {
 }
 
 /** Inside a rib cage: 2.6 km out along the cage line (air) or in the middle on the ground. */
-function cageView(ctx: GameContext, w: string[]): View | null {
-  const p = focusAbs(ctx);
+function cageView(ctx: GameContext, w: string[], sites?: SkelSite[], from?: { x: number; z: number }): View | null {
+  const p = from ?? focusAbs(ctx);
   const sp = speciesWord(w);
-  const s = pick(findSites(ctx), sp >= 0 ? sp : 1, true, p) ?? pick(findSites(ctx), -1, true, p);
+  const all = sites ?? findSites(ctx);
+  const s = pick(all, sp >= 0 ? sp : 1, true, p) ?? pick(all, -1, true, p);
   if (!s) return null;
   const L = skeletonLayout(s.species);
   const a = siteAbs(s, L.flyA, new THREE.Vector3());
@@ -309,9 +311,9 @@ function cageView(ctx: GameContext, w: string[]): View | null {
 }
 
 /** The Titanbeast skull arena: on the ground behind the skull, facing its open back. */
-function skullView(ctx: GameContext): View | null {
-  const p = focusAbs(ctx);
-  const s = pick(findSites(ctx), 1, false, p);
+function skullView(ctx: GameContext, sites?: SkelSite[], from?: { x: number; z: number }): View | null {
+  const p = from ?? focusAbs(ctx);
+  const s = pick(sites ?? findSites(ctx), 1, false, p);
   if (!s) return null;
   const L = skeletonLayout(1);
   const sk = L.bones[L.skull];
@@ -327,9 +329,9 @@ function skullView(ctx: GameContext): View | null {
 }
 
 /** The Weeping Skull (a Leviathan skull): beside its snout, looking at the falls from an eye socket. */
-function weepView(ctx: GameContext, w: string[]): View | null {
-  const p = focusAbs(ctx);
-  const s = pick(findSites(ctx), 0, false, p);
+function weepView(ctx: GameContext, w: string[], sites?: SkelSite[], from?: { x: number; z: number }): View | null {
+  const p = from ?? focusAbs(ctx);
+  const s = pick(sites ?? findSites(ctx), 0, false, p);
   if (!s) return null;
   const L = skeletonLayout(0);
   const sk = L.bones[L.skull];
@@ -351,9 +353,9 @@ function weepView(ctx: GameContext, w: string[]): View | null {
 }
 
 /** The Spine Bridge: on the pad before the deck (car) or 2 km out (air). */
-function bridgeView(ctx: GameContext, w: string[]): View | null {
-  const p = focusAbs(ctx);
-  let s = pick(findSites(ctx), BRIDGE_SPECIES, false, p);
+function bridgeView(ctx: GameContext, w: string[], sites?: SkelSite[], from?: { x: number; z: number }): View | null {
+  const p = from ?? focusAbs(ctx);
+  let s = pick(sites ?? findSites(ctx), BRIDGE_SPECIES, false, p);
   if (!s) {
     // search the bridge lattice around the bone wastes
     const site = ctx.terrain?.findBiome?.('bones', p.x, p.z);
@@ -571,35 +573,55 @@ registerAgentState('bones', () => (sys ? { near: sys.near, skeletons: sys.skel.s
 
 // ─────────────────────────────── places, targets, aim ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    if (!sys || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const p = focusAbs(ctx);
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
-    const list: PlaceDef[] = [];
-    try {
-      const c = cageView(ctx, ['air']);
-      if (c) list.push({ id: 'bones.cathedral', name: 'Bone wastes · The Rib Cathedral', icon: '🦴', category: 'biome', feature: NAME, ax: c.x, az: c.z, ring: 3, blurb: 'The tallest rib cage of the bone wastes, a kilometre of bleached ribs under an orange sky: fly through it.', arrive: { agl: c.agl, speed: 0, heading: c.heading } });
-      const k = skullView(ctx);
-      if (k) list.push({ id: 'bones.skullArena', name: 'Bone wastes · Skull Arena', icon: '💀', category: 'biome', feature: NAME, ax: k.x, az: k.z, ring: 3, blurb: 'A skull the size of a stadium, half sunk in the ash: drive in through its back, ram the eye sockets out.', arrive: { agl: 4, speed: 0, heading: k.heading } });
-      const wv = weepView(ctx, []);
-      if (wv) list.push({ id: 'bones.weepingSkull', name: 'Bone wastes · The Weeping Skull', icon: '😢', category: 'biome', feature: NAME, ax: wv.x, az: wv.z, ring: 3, blurb: 'A serpent skull half sunk in the ash, water pouring from both eye sockets into a pale pool. Shoot near it and it sobs.', arrive: { agl: 3, speed: 0, heading: wv.heading } });
-      const tg = findGate(ctx, false);
-      if (tg) {
-        const fx = Math.sin(tg.yaw);
-        const fz = Math.cos(tg.yaw);
-        list.push({ id: 'bones.tollGate', name: 'Bone wastes · The Bone-road toll gate', icon: '🦷', category: 'biome', feature: NAME, ax: tg.ax - fx * 90, az: tg.az - fz * 90, ring: 3, blurb: 'Tusks crossed over the road, a skull booth and a femur boom: pay a tooth, or hit it at full speed.', arrive: { agl: 3, speed: 0, heading: deg(fx, fz) } });
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
+function* bonesPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps {
+  const S = sys;
+  if (!S) return [];
+  const from = { x: ax, z: az };
+  let sites = S.skel.sitesAround(ax, az, 12000);
+  yield;
+  if (!sites.some((q) => q.species !== BRIDGE_SPECIES)) {
+    const site = ctx.terrain?.findBiome?.('bones', ax, az);
+    yield;
+    if (site) {
+      try {
+        ctx.terrain?.giants?.ensureAround(site.ax, site.az);
+      } catch {
+        /* optional */
       }
-      const b = bridgeView(ctx, []);
-      if (b) list.push({ id: 'bones.spineBridge', name: 'Bone wastes · The Spine Bridge', icon: '🌉', category: 'biome', feature: NAME, ax: b.x, az: b.z, ring: 3, blurb: 'A road laid over a vertebra chain across a 1 km gorge. Drive it. Then bring it down.', arrive: { agl: 4, speed: 0, heading: b.heading } });
-    } catch {
-      /* no terrain yet */
+      yield;
+      sites = S.skel.sitesAround(site.ax, site.az, 9000);
+      yield;
     }
-    placeCache = { x: p.x, z: p.z, list };
-    return list;
-  }, { feature: NAME }),
-);
+  }
+  const list: PlaceDef[] = [];
+  try {
+    const c = cageView(ctx, ['air'], sites, from);
+    if (c) list.push({ id: 'bones.cathedral', name: 'Bone wastes · The Rib Cathedral', icon: '🦴', category: 'biome', feature: NAME, ax: c.x, az: c.z, ring: 3, blurb: 'The tallest rib cage of the bone wastes, a kilometre of bleached ribs under an orange sky: fly through it.', arrive: { agl: c.agl, speed: 0, heading: c.heading } });
+    const k = skullView(ctx, sites, from);
+    if (k) list.push({ id: 'bones.skullArena', name: 'Bone wastes · Skull Arena', icon: '💀', category: 'biome', feature: NAME, ax: k.x, az: k.z, ring: 3, blurb: 'A skull the size of a stadium, half sunk in the ash: drive in through its back, ram the eye sockets out.', arrive: { agl: 4, speed: 0, heading: k.heading } });
+    const wv = weepView(ctx, [], sites, from);
+    if (wv) list.push({ id: 'bones.weepingSkull', name: 'Bone wastes · The Weeping Skull', icon: '😢', category: 'biome', feature: NAME, ax: wv.x, az: wv.z, ring: 3, blurb: 'A serpent skull half sunk in the ash, water pouring from both eye sockets into a pale pool. Shoot near it and it sobs.', arrive: { agl: 3, speed: 0, heading: wv.heading } });
+    const tg = findGate(ctx, false);
+    if (tg) {
+      const fx = Math.sin(tg.yaw);
+      const fz = Math.cos(tg.yaw);
+      list.push({ id: 'bones.tollGate', name: 'Bone wastes · The Bone-road toll gate', icon: '🦷', category: 'biome', feature: NAME, ax: tg.ax - fx * 90, az: tg.az - fz * 90, ring: 3, blurb: 'Tusks crossed over the road, a skull booth and a femur boom: pay a tooth, or hit it at full speed.', arrive: { agl: 3, speed: 0, heading: deg(fx, fz) } });
+    }
+  } catch {
+    /* no terrain yet */
+  }
+  yield;
+  try {
+    // its own fallback (findBiome + the 30 km bridge lattice) when no bridge is among the sites: one step
+    const b = bridgeView(ctx, [], sites, from);
+    if (b) list.push({ id: 'bones.spineBridge', name: 'Bone wastes · The Spine Bridge', icon: '🌉', category: 'biome', feature: NAME, ax: b.x, az: b.z, ring: 3, blurb: 'A road laid over a vertebra chain across a 1 km gorge. Drive it. Then bring it down.', arrive: { agl: 4, speed: 0, heading: b.heading } });
+  } catch {
+    /* no terrain yet */
+  }
+  return list;
+}
+registerPlace(lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: bonesPlaceSteps }));
 
 const CAGE_WORDS = new Set(['ribs', 'rib', 'cage', 'ribcage', 'cathedral', 'skeleton', 'bones']);
 registerTargetProvider((words, ctx) => {

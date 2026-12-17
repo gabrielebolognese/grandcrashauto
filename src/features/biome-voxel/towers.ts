@@ -256,6 +256,15 @@ export class PixelTowers {
   }
   private readonly measured = new Map<string, { base: number; height: number }>();
 
+  /** The tower's height (m) from its layout alone, no terrain probe (the lazy places list, ASK-T1-mxr31e5j). */
+  heightOf(t: TowerSite): number {
+    const hit = this.measured.get(t.key);
+    if (hit) return hit.height;
+    let top = 0;
+    for (const c of towerLayout(t)) top = Math.max(top, c.y + CH / 2);
+    return top;
+  }
+
   // ─────────────────────────────── streaming ───────────────────────────────
 
   private scan(fax: number, faz: number): void {

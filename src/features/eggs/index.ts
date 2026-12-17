@@ -4,6 +4,7 @@
  * live models / physics / destruction stream in here (./system.ts, ./build/*). Teleport → Easter eggs, the Codex,
  * `eggs` command, `target <egg>` / `fly … target <egg>`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
@@ -94,21 +95,28 @@ function placeOf(E: EggSite): PlaceDef {
 }
 
 // ─────────────────────────────── registrations ───────────────────────────────
-registerPlace(
-  Object.assign(
-    (ctx: GameContext): PlaceDef[] => {
-      const seed = CONFIG.game.seed;
-      const out = eggSlots(seed).map(placeOf);
-      // rare repeats you are near (within 30 km)
-      if (ctx.origin) {
-        const p = playerAbs(ctx);
-        for (const E of eggsInRect(p.x - 30000, p.z - 30000, p.x + 30000, p.z + 30000, seed)) if (E.slot < 0) out.push(placeOf(E));
-      }
-      return out;
-    },
-    { feature: NAME },
-  ),
-);
+// ASK-T1-mxr31e5j: answered from the cache; the 60 km repeat search runs in ctx.tasks after the arrival (lazyPlaces)
+let placesSeed = CONFIG.game.seed;
+const eggPlaces = lazyPlaces({
+  feature: NAME,
+  reuse: 5000,
+  ready: () => {
+    if (placesSeed !== CONFIG.game.seed) {
+      placesSeed = CONFIG.game.seed;
+      eggPlaces.invalidate();
+    }
+    return true;
+  },
+  steps: function* (_ctx: GameContext, ax: number, az: number): PlaceSteps {
+    const seed = CONFIG.game.seed;
+    const out = eggSlots(seed).map(placeOf);
+    yield;
+    // rare repeats you are near (within 30 km)
+    for (const E of eggsInRect(ax - 30000, az - 30000, ax + 30000, az + 30000, seed)) if (E.slot < 0) out.push(placeOf(E));
+    return out;
+  },
+});
+registerPlace(eggPlaces);
 
 registerTargetProvider((words, ctx) => {
   const w0 = words[0] ?? '';

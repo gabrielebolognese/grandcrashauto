@@ -9,6 +9,8 @@ import { CRATERDIVE_DOC, craterdiveCommand } from './diveCommands';
 import { EruptionSystem } from './Eruption';
 import './types';
 import { groundAbs } from './volcanoes';
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
+
 
 /**
  * E01 · Volcano eruption (T4): wake a volcano: unrest, the blast, a 12 km ash column with violet lightning, a lava
@@ -318,16 +320,13 @@ registerAgentState('craterdive', () => (sys ? sys.dive.status() : null));
 
 // Teleport → Places → "Crater rim · <volcano>": on the edge of the lava lake, facing it (B09 lists its own rims)
 const headingTo = (ax: number, az: number, bx: number, bz: number): number => (((Math.atan2(bx - ax, -(bz - az)) * 180) / Math.PI) + 360) % 360;
-let rimCache: { x: number; z: number; key: string; list: PlaceDef[] } | null = null;
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
+// ASK-T1-mxr31e5j: answered from the cache; the 60 km volcano search + rim heights run in ctx.tasks steps after the
+// arrival (lazyPlaces); re-searched every 20 s so a blown / raised volcano shows up (was: a rimY cache key)
+function* rimPlaceSteps(ctx: GameContext, fx: number, fz: number): PlaceSteps {
   const S = sys;
-  if (!S || !ctx.game || !ctx.origin) return [];
-  const c = ctx.engine.camera.position;
-  const fx = c.x + ctx.origin.offset.x, fz = c.z + ctx.origin.offset.z;
+  if (!S) return [];
   const recs = S.volcanoes(fx, fz, 60000);
-  let key = '';
-  for (let i = 0; i < recs.length && i < 6; i++) key += `${recs[i].id}:${Math.round(recs[i].rimY)},`;
-  if (rimCache && rimCache.key === key && Math.abs(rimCache.x - fx) < 3000 && Math.abs(rimCache.z - fz) < 3000) return rimCache.list;
+  yield;
   const list: PlaceDef[] = [];
   for (let i = 0; i < recs.length && list.length < 6; i++) {
     const rec = recs[i];
@@ -335,6 +334,8 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
     const a = 2.4;
     const d = rec.craterR * 1.04;
     const ax = rec.ax + Math.sin(a) * d, az = rec.az + Math.cos(a) * d;
+    const ay = groundAbs(ctx, ax, az) + 1.5;
+    yield;
     list.push({
       id: `eruption.rim.${rec.id}`,
       name: `Crater rim · ${rec.name}`,
@@ -343,14 +344,14 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
       feature: 'eruption',
       ax,
       az,
-      ay: groundAbs(ctx, ax, az) + 1.5,
+      ay,
       blurb: `On the edge of ${rec.name}'s lava lake, ${Math.round(rec.rimY - rec.lavaY)} m below: drive over it, or fly out and dive in`,
       arrive: { heading: headingTo(ax, az, rec.ax, rec.az) },
     });
   }
-  rimCache = { x: fx, z: fz, key, list };
   return list;
-}, { feature: 'eruption' }));
+}
+registerPlace(lazyPlaces({ feature: 'eruption', reuse: 3000, maxAge: 20, ready: () => !!sys, steps: rimPlaceSteps }));
 
 registerCodex({
   id: 'E02',

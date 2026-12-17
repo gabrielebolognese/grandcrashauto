@@ -5,6 +5,7 @@
  * wheels (`lolly.ts`), makes the squashy world jiggle after every blast (`jelly.ts`) and owns the candy sounds
  * (`sound.ts`). Feature `candy` = `ctx.features.candy`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
@@ -438,12 +439,10 @@ registerAgentState(NAME, () => (sys ? { cakesCollapsed: sys.cake.collapsed.size,
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
 registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    if (!sys || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
+  lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: function* (ctx: GameContext): PlaceSteps {
     const p = focusAbs(ctx);
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
     const list: PlaceDef[] = [];
     try {
       const f = findSoda(ctx, true);
@@ -452,24 +451,26 @@ registerPlace(
         const s = sodaShore(f.lake, from.x, from.z);
         list.push({ id: 'candy.soda-lake', name: `Pastel Sugarlands · ${f.lake.name}`, icon: '🥤', category: 'biome', feature: NAME, ax: s.x, az: s.z, ring: 3, blurb: 'A fizzing soda lake. Drive in, drop a bomb or crash a plane into it: foam geysers 200 m high throw everything into the sky.', arrive: { agl: 3, speed: 0, heading: s.heading } });
       }
+      yield;
       const fz = [...(sys?.soda.lakes.values() ?? [])].filter((l) => l.field).sort((a, b) => len2(a.ax - p.x, a.az - p.z) - len2(b.ax - p.x, b.az - p.z))[0];
       if (fz) {
         const s = sodaShore(fz, p.x, p.z, 120);
         list.push({ id: 'candy.fizz-lake', name: `Pastel Sugarlands · ${fz.name}`, icon: '⛲', category: 'biome', feature: NAME, ax: s.x, az: s.z, ring: 3, blurb: 'The geyser field: a soda lake that spouts foam all the time and erupts on its own about once a minute.', arrive: { agl: 3, speed: 0, heading: s.heading } });
       }
+      yield;
       const c = findCake(ctx, true);
       if (c) {
         const k = c.cake;
         list.push({ id: 'candy.cake-mountain', name: `Pastel Sugarlands · ${k.great ? 'The Great Layer Cake' : 'Cake Mountain'}`, icon: '🎂', category: 'biome', feature: NAME, ax: k.ax, az: k.az + k.R + 2600, ring: 3, blurb: `${k.n} tiers of sponge and cream rising ${Math.round(k.H)} m, icing dripping over every edge${k.great ? ', a cherry the size of a stadium on top' : ''}.`, arrive: { agl: Math.round(k.H * 0.75), speed: 0, heading: 0 } });
       }
+      yield;
       const g = findGlobe(ctx);
       if (g) list.push({ id: 'candy.gumball-globe', name: 'Pastel Sugarlands · Gumball Globe', icon: '🍬', category: 'biome', feature: NAME, ax: g.site.ax, az: g.site.az + 1800, ring: 3, blurb: 'A 200 m glass sphere full of gumballs on a red stand. Crash into it and 1,500 gumballs flood the dunes.', arrive: { agl: 60, speed: 0, heading: 0 } });
     } catch {
       /* no terrain yet */
     }
-    placeCache = { x: p.x, z: p.z, list };
     return list;
-  }, { feature: NAME }),
+  } }),
 );
 
 registerTargetProvider((words, ctx) => {

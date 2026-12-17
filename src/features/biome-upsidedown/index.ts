@@ -5,6 +5,7 @@
  * meadow land; up-falls climb from spring pools into the plates. Feature `upsidedown` = `ctx.features.upsidedown`.
  * Commands: upsidedown · spike · invcity (+ `city go` / `city drop` through D02's city command) · upfall.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
@@ -235,15 +236,12 @@ registerAgentState('upsidedown', () => (sys ? sys.status() : null));
 
 // ─────────────────────────────── places, targets, aim ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
 registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
+  lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: function* (): PlaceSteps {
     const S = sys;
-    if (!S || !ctx.terrain?.findBiome) return [];
-    const f = S.focus();
-    if (placeCache && len2(placeCache.x - f.x, placeCache.z - f.z) < 10000) return placeCache.list;
     const list: PlaceDef[] = [];
+    if (!S) return list;
     try {
       const plates = S.platesNearby();
       const add = (id: string, name: string, icon: string, x: number, z: number, tx: number, tz: number, blurb: string, agl: number) =>
@@ -255,20 +253,23 @@ registerPlace(
         const cath = plates.find((P) => P.city?.blocks.some((b) => b.cathedral));
         if (cath?.city) add('cathedral', 'The Inverted Cathedral', '⛪', cath.city.ax + 1800, cath.city.az + 600, cath.city.ax, cath.city.az, 'A 400 m spire pointing down at the meadow from the heart of an inverted city.', Math.max(300, cath.under - 900 - ground(cath.city.ax, cath.city.az)));
       }
+      yield;
       const pk = S.findPeak(() => true);
       if (pk) add('hanging-peak', 'Hanging Peak', '🙃', pk.ax + 2600, pk.az, pk.ax, pk.az, 'A mountain hanging upside down from the ceiling: fly between its tip and the meadow, or blast its root.', Math.max(150, (pk.tipY - ground(pk.ax, pk.az)) * 0.5));
+      yield;
       const lg = S.findPeak((p) => p.kind === 1);
       if (lg) add('longest-spike', 'The Longest Spike', '📍', lg.ax + 3000, lg.az, lg.ax, lg.az, 'A 2.4 km stalactite of rock. Drop it: `spike drop longest`.', Math.max(150, (lg.tipY - ground(lg.ax, lg.az)) * 0.5));
+      yield;
       const mh = S.findPeak((p) => p.kind === 2);
       if (mh) add('mirror-hill', 'Mirror Hill', '⛰️', mh.ax + 1600, mh.az, mh.ax, mh.az, 'A hill right under a hanging peak: tip to tip 262 m. Drive up it and look up.', 0);
+      yield;
       const sp = S.findSpring();
       if (sp) add('upfall', 'Up-fall', '💦', sp.ax + 140, sp.az, sp.ax, sp.az, 'A waterfall flowing UP into the ceiling. Drive into its foot: it carries you 200 m up.', 0);
     } catch {
       /* no terrain yet */
     }
-    placeCache = { x: f.x, z: f.z, list };
     return list;
-  }, { feature: NAME }),
+  } }),
 );
 
 registerTargetProvider((words) => {

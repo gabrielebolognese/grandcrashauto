@@ -7,6 +7,10 @@ import type { FeatureSystem } from '../../game/features';
 import { cellSiteCached, cellSiteJob, guaranteedStructureSites, latticeGeneration, structureType } from './lattice';
 import type { StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
+import { arrivalHold } from './lazyPlaces';
+
+/** Cells (centre distance, m) the scan settles even during an arrival; farther cold ones wait (arrivalHold). */
+const ARRIVAL_NEAR = 8000;
 
 /**
  * S01 · Structure streamer (main thread, postVehicle slot). Every 0.5 s it rescans the lattice around the focus and
@@ -80,6 +84,8 @@ export class StructureStreamer implements FeatureSystem {
   private task: TaskHandle | null = null;
   /** The running scan (sliced) + the focus it was started around (ABSOLUTE). */
   private scan: Generator<void, void, void> | null = null;
+  /** The scan waits for the arrival to end (far cold cells, ASK-T1-mxr31e5j): scanUntil stops this slice. */
+  private parked = false;
   private scanX = 0;
   private scanZ = 0;
   private scanWanted = true;
@@ -270,7 +276,15 @@ export class StructureStreamer implements FeatureSystem {
       const t = this.typeList[this.cellT[c]];
       const i = this.cellI[c], j = this.cellJ[c];
       let s = cellSiteCached(t, i, j, seed);
-      if (s === undefined) s = yield* cellSiteJob(t, i, j, seed);
+      if (s === undefined) {
+        // ASK-T1-mxr31e5j: a cold far cell probes far terrain (cold highway routes, up to hundreds of ms): during an
+        // arrival only the cells near the focus settle (the wonder you land at), the rest wait for the hold to end
+        while (this.cellD[c] > ARRIVAL_NEAR && arrivalHold(this.ctx)) {
+          this.parked = true;
+          yield;
+        }
+        s = yield* cellSiteJob(t, i, j, seed);
+      }
       if (s && this.consider(s)) sites++;
     }
     this.stats.sites = sites;
@@ -305,6 +319,10 @@ export class StructureStreamer implements FeatureSystem {
       for (;;) {
         if (job.next().done) {
           if (this.scan === job) this.scan = null;
+          break;
+        }
+        if (this.parked) {
+          this.parked = false;
           break;
         }
         if (performance.now() >= end) break;

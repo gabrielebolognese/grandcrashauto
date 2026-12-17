@@ -10,7 +10,8 @@ import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
-import { heartCell, neonTitanIdx, NT, ntCell, type NTSite } from '../../terrain/neontitan/gen';
+import { heartCell, neonTitanIdx, NT, ntCandidate, ntCell, ntCellKnown, type NTSite } from '../../terrain/neontitan/gen';
+import { drain, lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { newBiomeMix, sampleBiome, weightOf } from '../../terrain/gen/field';
 import { nearestDistrictOf } from '../../terrain/neon/districts';
 import { NEON_DISTRICT_ICONS, NEON_DISTRICT_NAMES, neonDistrictIndex } from '../../terrain/neon/kit';
@@ -115,15 +116,29 @@ function fellReady(ctx: GameContext): boolean {
   return fellOk;
 }
 
+/** A titan lattice cell: memo hit = free, a miss (terrain probes) yields after it (lazy places steps). */
+function* cellJob(i: number, j: number): Generator<void, NTSite | null, void> {
+  const k = ntCellKnown(i, j);
+  if (k !== undefined) return k;
+  if (!ntCandidate(i, j)) return null;
+  const s = ntCell(i, j);
+  yield;
+  return s;
+}
+
 /**
  * Titans of a grove colour (or the Heart Tree) near an ABSOLUTE point: the loaded records first, else a lattice
- * search around the nearest forest site (sync, ≤ ~600 cells: commands and the places list only).
+ * search around the nearest forest site (≤ ~600 cells: commands drain it, the places list steps it in ctx.tasks).
  */
 function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite; other: NTSite | null } | null {
-  const p = focusAbs(ctx);
+  return drain(findSiteJob(ctx, col, heart, focusAbs(ctx)));
+}
+
+function* findSiteJob(ctx: GameContext, col: number, heart: boolean, p: { x: number; z: number }): Generator<void, { site: NTSite; other: NTSite | null } | null, void> {
   if (heart) {
     if (sys?.heart && len2(sys.heart.ax - p.x, sys.heart.az - p.z) < 60000) return { site: sys.heart, other: null };
-    const from = forestFrom(ctx);
+    const from = forestFrom(ctx, p);
+    yield;
     if (!from) return null;
     const C = NT.heartCell;
     let best: NTSite | null = null;
@@ -135,6 +150,7 @@ function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite
         for (let dj = -r; dj <= r; dj++) {
           if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
           const h = heartCell(hi0 + di, hj0 + dj);
+          yield;
           if (!h) continue;
           const d = len2(h.ax - from.x, h.az - from.z);
           if (d < bd) {
@@ -147,9 +163,10 @@ function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite
   // loaded records
   if (sys && sys.active) {
     const t = sys.nearest(p.x, p.z, true, col);
-    if (t && len2(t.s.ax - p.x, t.s.az - p.z) < 12000) return { site: t.s, other: partner(t.s) };
+    if (t && len2(t.s.ax - p.x, t.s.az - p.z) < 12000) return { site: t.s, other: yield* partnerJob(t.s) };
   }
-  const from = forestFrom(ctx);
+  const from = forestFrom(ctx, p);
+  yield;
   if (!from) return null;
   let cx = from.x;
   let cz = from.z;
@@ -157,6 +174,7 @@ function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite
     // B23's district field: the nearest grove of that colour inside the forest, then its nearest titan
     const idx = neonTitanIdx();
     const d = nearestDistrictOf(col, from.x, from.z, DOUT, CONFIG.game.seed, (x, z) => weightOf(sampleBiome(x, z, CONFIG.game.seed, MIX), idx) > 0.6);
+    yield;
     if (d < 0) return null;
     cx = DOUT.x;
     cz = DOUT.z;
@@ -170,7 +188,7 @@ function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite
     for (let di = -r; di <= r; di++)
       for (let dj = -r; dj <= r; dj++) {
         if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-        const s = ntCell(ci + di, cj + dj);
+        const s = yield* cellJob(ci + di, cj + dj);
         if (!s || (col >= 0 && s.col !== col)) continue;
         const d = len2(s.ax - cx, s.az - cz);
         if (d < bd) {
@@ -178,19 +196,19 @@ function findSite(ctx: GameContext, col: number, heart: boolean): { site: NTSite
           best = s;
         }
       }
-  return best ? { site: best, other: partner(best) } : null;
+  return best ? { site: best, other: yield* partnerJob(best) } : null;
 }
 const MIX = newBiomeMix();
 const DOUT = { x: 0, z: 0, i: 0, j: 0 };
 
 /** A neighbour titan (any colour) 400–1600 m away: the jet threads between the two. */
-function partner(s: NTSite): NTSite | null {
+function* partnerJob(s: NTSite): Generator<void, NTSite | null, void> {
   let best: NTSite | null = null;
   let bd = Infinity;
   for (let di = -2; di <= 2; di++)
     for (let dj = -2; dj <= 2; dj++) {
       if (!di && !dj) continue;
-      const o = ntCell(s.i + di, s.j + dj);
+      const o = yield* cellJob(s.i + di, s.j + dj);
       if (!o) continue;
       const d = len2(o.ax - s.ax, o.az - s.az);
       if (d < 400 || d > 1600) continue;
@@ -204,8 +222,7 @@ function partner(s: NTSite): NTSite | null {
 }
 
 /** Where to look for the forest: the focus when the forest is around, else the nearest B26 site (ABSOLUTE). */
-function forestFrom(ctx: GameContext): { x: number; z: number } | null {
-  const p = focusAbs(ctx);
+function forestFrom(ctx: GameContext, p: { x: number; z: number }): { x: number; z: number } | null {
   if (sys && sys.active && sys.forestWeight > 0.3) return { x: p.x, z: p.z };
   const r = ctx.terrain?.findBiome?.(NT.key, p.x, p.z);
   return r ? { x: r.ax, z: r.az } : null;
@@ -410,39 +427,48 @@ registerAgentState(NAME, () => (sys ? { ...sys.status(), pollen: pollen?.status(
 
 // ─────────────────────────────── places ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[]; seed: number } | null = null;
-registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    if (!ctx.game || !ctx.origin) return [];
-    const p = focusAbs(ctx);
-    if (placeCache && placeCache.seed === CONFIG.game.seed && len2(placeCache.x - p.x, placeCache.z - p.z) < 8000) return placeCache.list;
-    const list: PlaceDef[] = [];
-    for (let k = 0; k < 5; k++) {
-      const f = findSite(ctx, k, false);
-      if (!f) continue;
-      const a = approach(f.site, f.other, true);
-      list.push({
-        id: `neonforest.${GROVE[k]}`, name: `Neon titan forest · ${NEON_DISTRICT_NAMES[k]} grove`, icon: NEON_DISTRICT_ICONS[k], category: 'biome', feature: NAME,
-        ax: a.x, az: a.z, ring: 3, blurb: '1–2 km glowing trees under the eternal neon night. Fly between them, then knock one down.',
-        arrive: { agl: 400, speed: 250, heading: a.heading },
-      });
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
+function* nfPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps {
+  const p = { x: ax, z: az };
+  const list: PlaceDef[] = [];
+  for (let k = 0; k < 5; k++) {
+    const f = yield* findSiteJob(ctx, k, false, p);
+    if (!f) continue;
+    const a = approach(f.site, f.other, true);
+    list.push({
+      id: `neonforest.${GROVE[k]}`, name: `Neon titan forest · ${NEON_DISTRICT_NAMES[k]} grove`, icon: NEON_DISTRICT_ICONS[k], category: 'biome', feature: NAME,
+      ax: a.x, az: a.z, ring: 3, blurb: '1–2 km glowing trees under the eternal neon night. Fly between them, then knock one down.',
+      arrive: { agl: 400, speed: 250, heading: a.heading },
+    });
+  }
+  const h = yield* findSiteJob(ctx, -1, true, p);
+  if (h) {
+    const s = h.site;
+    const a = (s.seed % 6283) / 1000;
+    const x = s.ax + Math.cos(a) * 2400;
+    const z = s.az + Math.sin(a) * 2400;
+    list.push({
+      id: 'neonforest.heart', name: 'Neon titan forest · the Heart Tree', icon: '💗', category: 'biome', feature: NAME, ax: x, az: z, ring: 3,
+      blurb: 'A 3 km mother tree with a glowing core at 60 % of its height. Fly into the core.',
+      arrive: { agl: Math.round(NT.coreY * s.H), speed: 120, heading: (((Math.atan2(s.ax - x, -(s.az - z)) * 180) / Math.PI) % 360 + 360) % 360 },
+    });
+  }
+  return list;
+}
+let placesSeed = CONFIG.game.seed;
+const nfPlaces = lazyPlaces({
+  feature: NAME,
+  reuse: 8000,
+  ready: () => {
+    if (placesSeed !== CONFIG.game.seed) {
+      placesSeed = CONFIG.game.seed;
+      nfPlaces.invalidate();
     }
-    const h = findSite(ctx, -1, true);
-    if (h) {
-      const s = h.site;
-      const a = (s.seed % 6283) / 1000;
-      const x = s.ax + Math.cos(a) * 2400;
-      const z = s.az + Math.sin(a) * 2400;
-      list.push({
-        id: 'neonforest.heart', name: 'Neon titan forest · the Heart Tree', icon: '💗', category: 'biome', feature: NAME, ax: x, az: z, ring: 3,
-        blurb: 'A 3 km mother tree with a glowing core at 60 % of its height. Fly into the core.',
-        arrive: { agl: Math.round(NT.coreY * s.H), speed: 120, heading: (((Math.atan2(s.ax - x, -(s.az - z)) * 180) / Math.PI) % 360 + 360) % 360 },
-      });
-    }
-    if (list.length) placeCache = { x: p.x, z: p.z, list, seed: CONFIG.game.seed };
-    return list;
-  }, { feature: NAME }),
-);
+    return true;
+  },
+  steps: nfPlaceSteps,
+});
+registerPlace(nfPlaces);
 
 // ─────────────────────────────── Codex + god menu ───────────────────────────────
 

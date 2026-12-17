@@ -7,6 +7,7 @@
  * and geometry kit live in src/terrain/titans. Commands: `titans`, `titan`, `limb`, `canopy`. Places: Canopy City,
  * Branch Airstrip, Titan Floor, The Eldest. Codex B16. State: gca.json().features.titans.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
@@ -419,12 +420,12 @@ registerAirportSource((minX, minZ, maxX, maxZ, out) => {
 });
 
 // ─────────────────────────────── places ───────────────────────────────
-let placeCache: { x: number; z: number; t: number; list: PlaceDef[] } | null = null;
-registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
-  if (!sys || !ctx.origin) return [];
-  const p = focusAbs(ctx);
-  if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 5000) return placeCache.list;
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces).
+// While a spiral road is still being computed the list is searched again on the next call (invalidate).
+function* titanPlaceSteps(_ctx: GameContext, ax: number, az: number): PlaceSteps {
   const list: PlaceDef[] = [];
+  if (!sys) return list;
+  const p = { x: ax, z: az };
   let complete = true;
   try {
     const city = sys.nearestSite(p.x, p.z, (s) => s.city);
@@ -436,6 +437,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         id: 'titans.canopy', name: `Canopy City · ${city.name}`, icon: '🏙️', category: 'biome', feature: NAME, ax: x, az: z, ring: 3,
         blurb: `A city in the crown of a ${(city.H / 1000).toFixed(1)} km titan tree`, arrive: { agl: Math.round(city.H * 0.62), heading: Math.round(headingTo(x, z, city.ax, city.az)) },
       });
+      yield;
       const L = sys.recOf(city).layout;
       if (L.strip) {
         // a landing approach: 3.5 km out on the runway line, at deck height
@@ -447,6 +449,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
           arrive: { agl: Math.round(L.strip.y + 120), heading: Math.round(headingTo(ax, az, L.strip.ax, L.strip.az)), speed: 80 },
         });
       }
+      yield;
       const rp = spiralOf(city);
       if (rp === undefined) complete = false; // its road is being computed: list it on the next call
       if (rp) {
@@ -464,6 +467,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         blurb: 'Green twilight between buttress roots that arch like bridges', arrive: { agl: 0, heading: Math.round(headingTo(fx, fz, city.ax, city.az)) },
       });
     }
+    yield;
     // B16-b landmarks: the nearest fallen titan bridge, hollow stump arena and Root Gate (scanned records only)
     for (const k of [KIND_BRIDGE, KIND_STUMP, KIND_GATE] as LandmarkKind[]) {
       const r = sys.landmarks.list(k, 1)[0];
@@ -476,6 +480,7 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
         ax: c.x, az: c.z, ay: c.y, ring: 3, blurb: sys.landmarks.describe(L), arrive: { agl: 0, heading: Math.round(c.heading) },
       });
     }
+    yield;
     const eld = sys.nearestSite(p.x, p.z, (s) => s.eldest, 120);
     if (eld) {
       const back = 3400;
@@ -488,9 +493,11 @@ registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   } catch {
     /* lattice not ready */
   }
-  placeCache = complete ? { x: p.x, z: p.z, t: 0, list } : null;
+  if (!complete) titanPlaces.invalidate();
   return list;
-}, { feature: NAME }));
+}
+const titanPlaces = lazyPlaces({ feature: NAME, reuse: 5000, ready: () => !!sys, steps: titanPlaceSteps });
+registerPlace(titanPlaces);
 
 // ─────────────────────────────── codex ───────────────────────────────
 registerCodex({

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { arrivalHold } from '../structures/lazyPlaces';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../../config';
 import { G, RAPIER, groups } from '../../core/Physics';
@@ -271,6 +272,8 @@ export class TollGates {
     if (this.queue.length && !this.working) {
       this.working = true;
       this.ctx.tasks.enqueue('bones.toll', () => {
+        // a cold cell = the road corridors of its 2 km square (up to ~1 s): never during an arrival (ASK-T1-mxr31e5j)
+        if (arrivalHold(this.ctx)) return false;
         const c = this.queue.shift();
         if (c) {
           this.queued.delete(`${c[0]}_${c[1]}`);

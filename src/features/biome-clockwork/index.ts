@@ -4,6 +4,7 @@
  * layout src/terrain/gen/mechanisms.ts (mechanisms.ts), runs the overclock cascade (overclock.ts), the strike of twelve,
  * signals, vents and sounds (system.ts). Feature `clockwork` = `ctx.features.clockwork`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
@@ -261,36 +262,35 @@ registerAgentState('clockwork', () => {
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-
-registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    const S = sys;
-    if (!S || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const f = S.mech.focusAbs();
-    if (placeCache && len2(placeCache.x - f.x, placeCache.z - f.z) < 10000) return placeCache.list;
-    const list: PlaceDef[] = [];
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
+function* cwPlaceSteps(_ctx: GameContext, ax: number, az: number): PlaceSteps {
+  const S = sys;
+  const list: PlaceDef[] = [];
+  if (!S) return list;
+  const f = { x: ax, z: az };
+  const LMS: [string, string, string, string, string, number, number, boolean][] = [
+    ['pendulumroad', 'pendulum-road', 'Pendulum Road', '🕰️', 'A 1.6 km steel road under six swinging pendulums 200–280 m long. Watch the signal lamps, floor it, time the gaps.', 0, 2, true],
+    ['mainspring', 'mainspring', 'The Mainspring', '🌀', 'A 200 m coiled steel spring. Shoot it: every mechanism within 5 km overclocks × 3, then fails in a cascade.', 600, 120, false],
+    ['clock', 'clock-tower', 'Clock Tower', '🕰️', 'A 300 m clock tower whose hands show the game time. At 12:00 every tower strikes and every piston fires.', 900, 220, false],
+    ['orrery', 'orrery', 'The Orrery', '🪐', 'Brass planets on arms 400 m wide, turning over the plain. Fly between them.', 900, 140, false],
+    ['gearbridge', 'gear-bridge', 'Gear Bridge', '⚙️', 'A steel road across five meshing 140 m turntables: each one turns the other way.', 650, 3, false],
+  ];
+  for (const [lm, id, label, icon, blurb, back, agl, roadStart] of LMS) {
+    let r: ReturnType<typeof S.find> = null;
     try {
-      const add = (lm: string, id: string, label: string, icon: string, blurb: string, back: number, agl: number, roadStart = false) => {
-        const r = S.find((q) => q.m.lm === lm && (lm === 'pendulumroad' ? q.m.kind === MK.road : true), true, (k, l) => l === lm && (lm === 'pendulumroad' ? k === MK.road : true));
-        if (!r) return;
-        const m = r.m;
-        const p = roadStart ? along(m, -800) : along(m, -back, back * 0.3);
-        const heading = roadStart ? deg(Math.sin(m.yaw), Math.cos(m.yaw)) : deg(m.ax - p.x, m.az - p.z);
-        list.push({ id: `clockwork.${id}`, name: `Clockwork plains · ${label}`, icon, category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 3, blurb, arrive: { agl, heading: Math.round(heading) } });
-      };
-      add('pendulumroad', 'pendulum-road', 'Pendulum Road', '🕰️', 'A 1.6 km steel road under six swinging pendulums 200–280 m long. Watch the signal lamps, floor it, time the gaps.', 0, 2, true);
-      add('mainspring', 'mainspring', 'The Mainspring', '🌀', 'A 200 m coiled steel spring. Shoot it: every mechanism within 5 km overclocks × 3, then fails in a cascade.', 600, 120);
-      add('clock', 'clock-tower', 'Clock Tower', '🕰️', 'A 300 m clock tower whose hands show the game time. At 12:00 every tower strikes and every piston fires.', 900, 220);
-      add('orrery', 'orrery', 'The Orrery', '🪐', 'Brass planets on arms 400 m wide, turning over the plain. Fly between them.', 900, 140);
-      add('gearbridge', 'gear-bridge', 'Gear Bridge', '⚙️', 'A steel road across five meshing 140 m turntables: each one turns the other way.', 650, 3);
+      r = yield* S.findJob((q) => q.m.lm === lm && (lm === 'pendulumroad' ? q.m.kind === MK.road : true), true, (k, l) => l === lm && (lm === 'pendulumroad' ? k === MK.road : true), f);
     } catch {
-      /* no terrain yet */
+      r = null; // no terrain yet
     }
-    placeCache = { x: f.x, z: f.z, list };
-    return list;
-  }, { feature: NAME }),
-);
+    if (!r) continue;
+    const m = r.m;
+    const p = roadStart ? along(m, -800) : along(m, -back, back * 0.3);
+    const heading = roadStart ? deg(Math.sin(m.yaw), Math.cos(m.yaw)) : deg(m.ax - p.x, m.az - p.z);
+    list.push({ id: `clockwork.${id}`, name: `Clockwork plains · ${label}`, icon, category: 'biome', feature: NAME, ax: p.x, az: p.z, ring: 3, blurb, arrive: { agl, heading: Math.round(heading) } });
+  }
+  return list;
+}
+registerPlace(lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: cwPlaceSteps }));
 
 const TARGET_LM: Record<string, string> = { mainspring: 'mainspring', spring: 'mainspring', orrery: 'orrery', clocktower: 'clock', gearbridge: 'gearbridge' };
 const TARGET_KIND: Record<string, number> = { pendulum: MK.pendulum, piston: MK.piston, turntable: MK.turntable, cogwheel: MK.cogwheel, drawbridge: MK.drawbridge };

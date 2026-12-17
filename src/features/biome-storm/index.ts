@@ -5,6 +5,7 @@
  * (glass.ts, W06 `glass` craters), fulgurite glow waves (reactions.ts), places, commands, Codex, god items.
  * Feature name `biomeStorm` = `ctx.features.biomeStorm` (E03 / W07 read `realmWeight` there).
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
@@ -564,14 +565,12 @@ registerAgentState(NAME, () => (sys ? sys.status() : null));
 
 // ─────────────────────────────── places ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
 registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    if (!ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const p = focusAbs(ctx);
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
+  lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!ctx.terrain?.findBiome, steps: function* (ctx: GameContext, ax: number, az: number): PlaceSteps {
     const list: PlaceDef[] = [];
-    const from = searchFrom(ctx, p.x, p.z);
+    const from = searchFrom(ctx, ax, az);
+    yield;
     if (from) {
       const b = nearestBowl(from.x, from.z);
       if (b) {
@@ -584,6 +583,7 @@ registerPlace(
         });
       }
     }
+    yield;
     if (from) {
       const tv = treeView(ctx);
       if (tv) {
@@ -593,6 +593,7 @@ registerPlace(
           arrive: { agl: Math.round(tv.H * 0.55), speed: 0, heading: tv.heading },
         });
       }
+      yield;
       const g = findGate(ctx);
       if (g) {
         list.push({
@@ -601,6 +602,7 @@ registerPlace(
           arrive: { agl: Math.round(g.agl), speed: 200, heading: g.heading },
         });
       }
+      yield;
       const L = nearestTesla(from.x, from.z);
       if (L) {
         const v = teslaView(L);
@@ -611,9 +613,8 @@ registerPlace(
         });
       }
     }
-    placeCache = { x: p.x, z: p.z, list };
     return list;
-  }, { feature: NAME }),
+  } }),
 );
 
 // ─────────────────────────────── Codex + god menu ───────────────────────────────

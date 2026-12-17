@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 872 · 2026-12-17
+Endpoint version: 873 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -520,6 +520,10 @@ locked or sleeping Windows screen should not stall a long render.
   counters.
 - **Long sessions:** memory growth is checked by 50-cycle torture loops (explode, teleport, Become, spawn, a long
   flight). If a long recording gets slower over time anyway, run `mem` and report its output with the scene.
+- **Biome / wonder / volcano places refresh a few seconds after a long jump.** Their Teleport entries (bones, neon,
+  clockwork, voxel, candy, storm, table, titans, upside-down, eruption rims, eggs…) are searched in the background
+  once the arrival has settled; until then they list the previous neighbourhood's spots (still valid, just farther).
+  Right after loading, give them ~5 s (`wait 5`) before teleporting to one by id.
 - **Phone presets show fewer people and fragments** (crowds and traffic × 0.5, debris × 0.6, ragdolls × 0.75, a nearer
   far view): film on desktop `medium` (or `high`), never with a phone user agent. `phone` prints the tier in use.
 
@@ -11630,6 +11634,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v873 · 2026-12-17:** T4's biome, wonder, volcano-rim and easter-egg Teleport places (bones, neon, neon forest, clockwork, voxel, candy, storm, giant's table, titans, upside-down, eruption, eggs) no longer search on the spot after a long jump: they answer at once and refresh a few seconds after you arrive, so far teleports reach control faster without multi-second freezes. Try: Tab → Teleport → any far biome, then open Teleport again a few seconds later.
 
 - **v872 · 2026-12-17:** teleport random and the director's 'at <place>' read the cached place lists, so they no longer freeze for seconds right after a far jump.
 

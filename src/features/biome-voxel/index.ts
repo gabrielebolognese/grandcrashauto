@@ -6,6 +6,7 @@
  * terraces and STAY where they land (`cubes.ts`), cuts a stepped W06 crater, and big blasts rain cubes onto piles that
  * grow into drivable cube mountains. Feature `voxel` = `ctx.features.voxel`.
  */
+import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { G, groups } from '../../core/Physics';
@@ -236,9 +237,11 @@ const deg = (dx: number, dz: number) => (((Math.atan2(dx, -dz) * 180) / Math.PI)
 const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 
 /** Where to search from: you (in / near the Voxel lands), else the nearest Voxel lands site. ABSOLUTE. */
-function searchFrom(ctx: GameContext): { x: number; z: number; far: boolean } | null {
-  const p = focusAbs(ctx);
-  if ((ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0) return { x: p.x, z: p.z, far: false };
+function searchFrom(ctx: GameContext, at?: { x: number; z: number }): { x: number; z: number; far: boolean } | null {
+  const p = at ?? focusAbs(ctx);
+  // biomeWeightNear looks around the player: only meaningful for the live focus
+  if (!at && (ctx.terrain?.biomeWeightNear?.(NAME, 6000) ?? 0) > 0) return { x: p.x, z: p.z, far: false };
+  if (at && isVoxel(ctx, p.x, p.z)) return { x: p.x, z: p.z, far: false };
   const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
   return s ? { x: s.ax, z: s.az, far: true } : null;
 }
@@ -252,8 +255,8 @@ function isVoxel(ctx: GameContext, ax: number, az: number): boolean {
 }
 
 /** The nearest Stair Mountain standing in the Voxel lands (ABSOLUTE). */
-function findStair(ctx: GameContext): StairSite | null {
-  const from = searchFrom(ctx);
+function findStair(ctx: GameContext, at?: { x: number; z: number } | null): StairSite | null {
+  const from = at === undefined ? searchFrom(ctx) : at;
   if (!from) return null;
   const R = 30000;
   const list = stairsInRect(CONFIG.game.seed, from.x - R, from.z - R, from.x + R, from.z + R, []);
@@ -263,8 +266,8 @@ function findStair(ctx: GameContext): StairSite | null {
 }
 
 /** The nearest cube lake in the Voxel lands (ABSOLUTE). */
-function findLake(ctx: GameContext): Lake | null {
-  const from = searchFrom(ctx);
+function findLake(ctx: GameContext, at?: { x: number; z: number } | null): Lake | null {
+  const from = at === undefined ? searchFrom(ctx) : at;
   if (!from) return null;
   const R = 12000;
   const list = lakesInRect(from.x - R, from.z - R, from.x + R, from.z + R, CONFIG.game.seed, []);
@@ -314,9 +317,9 @@ function ahead(ctx: GameContext, d: number, out: THREE.Vector3): THREE.Vector3 {
 }
 
 /** The nearest Pixel Tower of the Voxel lands (the big one first when `big`, else the big one within 6 km). */
-function findTower(ctx: GameContext, big = false): TowerSite | null {
+function findTower(ctx: GameContext, big = false, at?: { x: number; z: number } | null): TowerSite | null {
   const S = sys;
-  const from = searchFrom(ctx);
+  const from = at === undefined ? searchFrom(ctx) : at;
   if (!S || !from) return null;
   const list = S.towers.sitesNear(from.x, from.z, big ? 16000 : 9000);
   if (!list.length) return null;
@@ -462,33 +465,48 @@ registerAgentState(NAME, () => (sys ? sys.status() : null));
 
 // ─────────────────────────────── places, targets ───────────────────────────────
 
-let placeCache: { x: number; z: number; list: PlaceDef[] } | null = null;
-registerPlace(
-  Object.assign((ctx: GameContext): PlaceDef[] => {
-    if (!sys || !ctx.game || !ctx.origin || !ctx.terrain?.findBiome) return [];
-    const p = focusAbs(ctx);
-    if (placeCache && len2(placeCache.x - p.x, placeCache.z - p.z) < 10000) return placeCache.list;
-    const list: PlaceDef[] = [];
-    try {
-      const st = findStair(ctx);
-      if (st) {
-        const R = STAIR.tiers * STAIR.tread;
-        list.push({ id: 'voxel.stair-mountain', name: 'Voxel lands · Stair Mountain', icon: '🔺', category: 'biome', feature: NAME, ax: st.x, az: st.z + R + 900, ring: 4, blurb: 'A perfect step pyramid of pastel blocks: 30 tiers of 20 m, 700 m tall, snow on the top tiers.', arrive: { agl: 420, speed: 0, heading: 0 } });
-      }
-      const tw = findTower(ctx, true);
-      if (tw) {
-        const m = sys.towers.measure(tw);
-        list.push({ id: 'voxel.pixel-tower', name: `Voxel lands · ${tw.big ? 'Pixel Tower' : 'Pixel tower'}`, icon: '🏰', category: 'biome', feature: NAME, ax: tw.x, az: tw.z + 1800, ring: 4, blurb: `A ${Math.round(m.height)} m castle of pastel cubes. Fly a jumbo through it: it breaks into 4 × 4 × 4 chunks that shatter into cubes where they land.`, arrive: { agl: 3, speed: 0, heading: 0 } });
-      }
-      const L = findLake(ctx);
-      if (L) list.push({ id: 'voxel.cube-lake', name: 'Voxel lands · Cube Lake', icon: '🟦', category: 'biome', feature: NAME, ax: L.x, az: L.z + L.R + 70, ring: 4, blurb: 'A flat blue lake in a stepped block basin, sand-block shores, block trees all round.', arrive: { agl: 3, speed: 0, heading: 0 } });
-    } catch {
-      /* no terrain yet */
+// ASK-T1-mxr31e5j: answered from the cache; a new region is searched in ctx.tasks steps after the arrival (lazyPlaces)
+function* voxelPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps {
+  const S = sys;
+  const list: PlaceDef[] = [];
+  if (!S) return list;
+  let from: { x: number; z: number } | null = null;
+  try {
+    from = searchFrom(ctx, { x: ax, z: az });
+  } catch {
+    from = null; // no terrain yet
+  }
+  yield;
+  if (!from) return list;
+  try {
+    const st = findStair(ctx, from);
+    if (st) {
+      const R = STAIR.tiers * STAIR.tread;
+      list.push({ id: 'voxel.stair-mountain', name: 'Voxel lands · Stair Mountain', icon: '🔺', category: 'biome', feature: NAME, ax: st.x, az: st.z + R + 900, ring: 4, blurb: 'A perfect step pyramid of pastel blocks: 30 tiers of 20 m, 700 m tall, snow on the top tiers.', arrive: { agl: 420, speed: 0, heading: 0 } });
     }
-    placeCache = { x: p.x, z: p.z, list };
-    return list;
-  }, { feature: NAME }),
-);
+  } catch {
+    /* no terrain yet */
+  }
+  yield;
+  try {
+    const tw = findTower(ctx, true, from);
+    if (tw) {
+      const h = S.towers.heightOf(tw);
+      list.push({ id: 'voxel.pixel-tower', name: `Voxel lands · ${tw.big ? 'Pixel Tower' : 'Pixel tower'}`, icon: '🏰', category: 'biome', feature: NAME, ax: tw.x, az: tw.z + 1800, ring: 4, blurb: `A ${Math.round(h)} m castle of pastel cubes. Fly a jumbo through it: it breaks into 4 × 4 × 4 chunks that shatter into cubes where they land.`, arrive: { agl: 3, speed: 0, heading: 0 } });
+    }
+  } catch {
+    /* no terrain yet */
+  }
+  yield;
+  try {
+    const L = findLake(ctx, from);
+    if (L) list.push({ id: 'voxel.cube-lake', name: 'Voxel lands · Cube Lake', icon: '🟦', category: 'biome', feature: NAME, ax: L.x, az: L.z + L.R + 70, ring: 4, blurb: 'A flat blue lake in a stepped block basin, sand-block shores, block trees all round.', arrive: { agl: 3, speed: 0, heading: 0 } });
+  } catch {
+    /* no terrain yet */
+  }
+  return list;
+}
+registerPlace(lazyPlaces({ feature: NAME, reuse: 10000, ready: (ctx) => !!sys && !!ctx.terrain?.findBiome, steps: voxelPlaceSteps }));
 
 registerTargetProvider((words, ctx) => {
   if (!sys || !words.length) return null;
