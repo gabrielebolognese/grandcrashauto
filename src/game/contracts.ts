@@ -127,6 +127,10 @@ export interface IStreaming {
   /** Boosted budgets (uploads × 3, collider builds 4 / frame, tasks 6 ms) while a cover hides the screen. */
   boost(on: boolean): void;
   readonly busy: boolean;
+  /** Z09 (T1): the budgets are boosted right now. */
+  readonly boosted?: boolean;
+  /** Z09 (T1): the last arrival (ms from prepare to ready, timed out, air) for the agent / perf scripts. */
+  readonly last?: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number } | null;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */
@@ -1275,6 +1279,16 @@ export interface ITerrain extends GameSystem {
   readonly pois: { id: string; name: string; icon: string; pose: Pose }[];
   /** Streaming focus (Game calls it every frame with the player/camera position, LOCAL). */
   setFocus?(pos: THREE.Vector3): void;
+  /** Z09 (T1): a teleport lands at ABSOLUTE (ax, az): cancel far work, colliders + coarse tiles first for `rushS` s. */
+  prioritize?(ax: number, az: number, radius: number, rushS?: number): void;
+  /** Z09 (T1): boosted budgets while a cover hides the screen (uploads × k, collider builds 4 / frame); 1 = normal. */
+  setBoost?(k: number): void;
+  /** Z09 (T1): warm a possible destination up (ABSOLUTE): coarse tiles + collider data at low priority. */
+  prefetchAt?(ax: number, az: number, radius: number, seconds?: number): void;
+  /** Z09 (T1): LOCAL arrival check: no tile holes in view + (ground) colliders within radius. */
+  arrivalReady?(x: number, z: number, radius: number, air: boolean): boolean;
+  /** Z09 (T1): count of tile selections so far (an arrival check waits for one made from the new camera). */
+  readonly selectFrame?: number;
 }
 
 /** Endless highway network + ramps + rest stops (src/highway). LOCAL coordinates. */
@@ -1302,4 +1316,6 @@ export interface IHighways extends GameSystem {
    * colliders are built even beyond physRadius. Teleport arrivals wait for it behind the warp.
    */
   isReady?(x: number, z: number, radius: number): boolean;
+  /** Z09 (T1 calls it, R lane implements it): a teleport lands at ABSOLUTE (ax, az): stream the road there first. */
+  prioritize?(ax: number, az: number, radius: number): void;
 }

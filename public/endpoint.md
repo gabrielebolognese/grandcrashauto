@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 778 · 2026-12-17
+Endpoint version: 779 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10378,9 +10378,35 @@ Filmable scene (the endurance montage): the guard's long flight takes a screensh
 `weather clear; time 12; fly jumbo agl 600 heading 60 speed 250; alt 600; heading 60; speed 250`, then record a few
 seconds every couple of minutes (the landscape grows stranger with distance).
 
+### Z09 · Fast teleport & streaming (arrive with a bang)
+
+What it is: teleports land in about 1–2 seconds anywhere in the endless world. Behind the warp the world is re-centred
+on the destination, terrain work for the place you left is cancelled, and the ground under you plus coarse terrain
+for the whole view are built first with boosted budgets; trees and fine detail stream in after you have control.
+Flying arrivals (500 m up and more) don't wait for the ground at all (under a second). Hovering a place card in the
+god menu or on the map for a moment warms that destination up, so the jump is faster still.
+Every ground arrival ends in a **sonic boom**: a flash on the ground, a small shock ring with dust, a camera thump,
+and props, people and parked cars within 25 m are knocked over and flipped. The player is never hurt by it.
+
+| Command | What it does |
+|---|---|
+| `teleport <place>` / `teleport at X Z` | unchanged, just faster: `wait 2` after a ground teleport is enough, `wait 1` after an air one |
+| `streaming` | the last arrival: `ms` from start to ready, `timedOut`, `air`, boost on/off, counts, the last boom (`pushed`, `reached`) |
+| `streaming prefetch X Z` | warm a destination up (ABSOLUTE metres): coarse terrain + ground data at low priority for ~6 s |
+| `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
+
+In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air }, prepares, prefetches,
+timeouts, avgMs, booms, boom }`.
+
+Filmable scene (the arrival that leaves a mark): `teleport downtown; wait 2; cam director; wait 4` (the boom knocks
+the street props and the people around the arrival flying). Far and fast: `teleport biome.titan alt 3000; wait 2;
+become jet.viper; wait 8`.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v779 · 2026-12-17:** Teleports now stream the ground and coarse terrain first behind the warp (air arrivals under a second, hovering a place in the god menu / map warms it up), and every ground arrival ends in a sonic boom that knocks over props, people and parked cars within 25 m (never you). Try: god menu → Teleport → any place, or `streaming` for the timing.
 
 - **v778 · 2026-12-17:** Skydiving from space now falls with no drag above 15 km (peak ~540 m/s), then the air thickens smoothly and brakes you through Mach 1 with a sonic boom. Try: command 'space jump'.
 

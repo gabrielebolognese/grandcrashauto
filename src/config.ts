@@ -2440,6 +2440,24 @@ export const CONFIG = {
     },
     poolRefillFrames: 6, // Z03 InstancedPool: LOD / distance bands are refilled every N frames
   },
+
+  // ───────────────────────────── streaming: fast teleport arrivals (owner: T1, Z09, core/Streaming.ts) ──────────
+  streaming: {
+    groundTimeoutS: 2.0, // a ground arrival waits at most this long for colliders + coverage (desktop) …
+    groundTimeoutMobileS: 3.0, // … and on phones
+    airTimeoutS: 0.8, // an air arrival waits at most this long for coarse coverage
+    airAgl: 150, // m above the ground: a placement this high is an air arrival (no collider wait)
+    radius: 160, // m of collider chunks around a ground arrival
+    recentreDist: 1000, // re-centre the floating origin when the arrival is farther than this from the local origin
+    uploadBoost: 3, // × CONFIG.terrain.uploadBudgetMs while the cover hides the screen
+    rushS: 3, // s of coarse-first tile ordering after an arrival
+    prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
+    prefetchS: 6, // … kept wanted this long after the hover
+    boostMaxS: 8, // safety: a boost nobody ended stops after this
+    boomRadius: 25, // arrival boom: knock-over radius (m) …
+    boomInner: 5, // … nothing inside this (the player stands at its centre)
+    boomImpulse: 6, // Δv (m/s) at the centre (D01 'impact' + radial push of props / people / parked cars)
+  },
 };
 
 export type Config = typeof CONFIG;

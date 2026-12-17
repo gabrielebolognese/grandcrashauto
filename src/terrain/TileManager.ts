@@ -59,6 +59,16 @@ export class TileManager {
   /** called with lake descriptors found in uploaded tiles */
   onLakes: ((lakes: NonNullable<TileRec['lakes']>) => void) | null = null;
   stats = { tiles: 0, drawn: 0, visible: 0, tris: 0, slotsUsed: 0, uploads: 0, holes: 0, overflow: 0 };
+  /**
+   * Z09 (T1): teleport rush. While `rush` is on, the coarse coverage levels (maxLevel … maxLevel − rushLevels + 1)
+   * jump the queue, coarsest first (one 4 km tile covers the view at once), then everything else nearest first.
+   */
+  rush = false;
+  rushLevels = 3;
+  /** Z09 (T1): the frame number of the last select() (callers check coverage only after a fresh selection). */
+  get selectFrame(): number {
+    return this.frame;
+  }
 
   constructor(material: THREE.Material, private pool: WorkerPool) {
     const N = CONFIG.terrain.tileCells;
@@ -171,7 +181,7 @@ export class TileManager {
       if (level >= 2) {
         const ir = this.getRec(level, tx, tz);
         ir.lastWanted = this.frame;
-        if ((ir.slot < 0 && !ir.data) || (ir.slot >= 0 && this.stale(ir))) this.pool.wantJob(genKey(ir.key, CONFIG.terrain.biomes.genVersion), d + 420 - level * 60, 'tile', level, tx, tz);
+        if ((ir.slot < 0 && !ir.data) || (ir.slot >= 0 && this.stale(ir))) this.pool.wantJob(genKey(ir.key, CONFIG.terrain.biomes.genVersion), this.rushPr(level, d) ?? d + 420 - level * 60, 'tile', level, tx, tz);
       }
       const l = level - 1;
       this.visit(l, tx * 2, tz * 2, cx, cy, cz, dyCam, viewDist, lod0);
@@ -185,8 +195,45 @@ export class TileManager {
     this.leafList.push(r);
     if ((r.slot < 0 && !r.data) || (r.slot >= 0 && this.stale(r))) {
       // nearer + coarser first (coarse tiles give quick coverage)
-      const pr = d + level * -25;
+      const pr = this.rushPr(level, d) ?? d + level * -25;
       this.pool.wantJob(genKey(r.key, CONFIG.terrain.biomes.genVersion), pr, 'tile', level, tx, tz);
+    }
+  }
+
+  /** Z09 (T1): the rush priority of a coverage level (null = the normal one). Colliders (−1e6…) still go first. */
+  private rushPr(level: number, d: number): number | null {
+    if (!this.rush) return null;
+    const maxL = CONFIG.terrain.maxLevel;
+    if (level <= maxL - this.rushLevels) return null;
+    return -20000 + (maxL - level) * 5000 + d;
+  }
+
+  /**
+   * Z09 (T1): warm the coarse coverage tiles around a place you may teleport to (ABSOLUTE x/z): the levels of the
+   * rush, within `radius` m, at low priority (behind what the camera needs). Call every frame while it matters: the
+   * pool drops jobs nobody re-wants, and uploaded tiles are kept while wanted. Tiles land in slots, so on arrival the
+   * view is covered at once (the quadtree falls back to ready ancestors) while the finer levels stream in.
+   */
+  prefetch(ax: number, az: number, radius: number, priority: number): void {
+    const maxL = CONFIG.terrain.maxLevel;
+    const gen = CONFIG.terrain.biomes.genVersion;
+    for (let level = maxL; level > maxL - this.rushLevels && level >= 0; level--) {
+      const S = tileSize(level);
+      const i0 = Math.floor((ax - radius) / S);
+      const i1 = Math.floor((ax + radius) / S);
+      const j0 = Math.floor((az - radius) / S);
+      const j1 = Math.floor((az + radius) / S);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const dx = Math.max(i * S - ax, 0, ax - (i + 1) * S);
+          const dz = Math.max(j * S - az, 0, az - (j + 1) * S);
+          const d = Math.sqrt(dx * dx + dz * dz);
+          if (d > radius) continue;
+          const r = this.getRec(level, i, j);
+          r.lastWanted = this.frame;
+          if (r.slot < 0 && !r.data) this.pool.wantJob(genKey(r.key, gen), priority + (maxL - level) * 400 + d, 'tile', level, i, j);
+        }
+      }
     }
   }
 

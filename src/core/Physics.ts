@@ -244,7 +244,7 @@ export class Physics {
    * Z05: at most CONFIG.physics.blastMaxBodies bodies (nearest first); frozen bodies (physics budget) count as
    * dynamic and thaw when pushed. No allocation per call (one query shape per radius bucket, preallocated lists).
    */
-  applyRadialImpulse(center: THREE.Vector3, radius: number, strength: number, filterBits: number, upBias = 0.5): number {
+  applyRadialImpulse(center: THREE.Vector3, radius: number, strength: number, filterBits: number, upBias = 0.5, inner = 0): number {
     if (!(radius > 0)) return 0;
     this.riN = 0;
     this.riStampN++;
@@ -268,6 +268,7 @@ export class Physics {
       const body = this.world.bodies.get(this.riH[k]);
       if (!body) continue;
       const dist = Math.sqrt(this.riD[k]) || 0.001;
+      if (dist < inner) continue; // Z09: an annulus (the teleport arrival boom spares whoever stands at its centre)
       const p = body.translation(_bt);
       const dx = p.x - center.x, dy = p.y - center.y, dz = p.z - center.z;
       const falloff = Math.max(0, 1 - dist / radius);

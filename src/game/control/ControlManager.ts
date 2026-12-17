@@ -1,3 +1,4 @@
+import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import { leakWatch } from '../../core/leakWatch';
 import { withCompileBeforeShow } from '../../core/warm';
@@ -8,6 +9,9 @@ import { footPlayable } from './footPlayable';
 import { PLANE_CRUISE, PLANE_MIN_AGL, PLANE_TYPES, planePlayable } from './planePlayable';
 
 const tmpH = blankHandoff();
+/** Z09: a placement farther than this (m) from the controllable streams its arrival (ctx.streaming.prepare). */
+const FAR_PLACE = 600;
+const tmpPlace = blankHandoff();
 
 /**
  * Z00 · ctx.control: who the player controls. The car and the planes are core adapters (carPlayable, planePlayable);
@@ -61,6 +65,27 @@ export class ControlManager implements IControl {
   }
 
   place(h: Handoff): void {
+    // Z09: a far placement (a command's `teleport at`, a bookmark) streams its arrival first: re-centred origin,
+    // colliders + coarse tiles first. G02 prepared already (busy) → nothing here.
+    const s = this.ctx.streaming;
+    if (s && !s.busy && this.ctx.game.state === 'driving') {
+      const cur = this.active.handoff(tmpPlace).position; // not tmpH: becomeNow passes tmpH in here
+      const dx = h.position.x - cur.x;
+      const dz = h.position.z - cur.z;
+      if (dx * dx + dz * dz > FAR_PLACE * FAR_PLACE) {
+        const off = this.ctx.origin.offset;
+        const ax = h.position.x + off.x;
+        const az = h.position.z + off.z;
+        try {
+          s.prepare(ax, az, { air: !h.grounded && h.agl >= CONFIG.streaming.airAgl }).catch(() => undefined);
+        } catch (err) {
+          reportError('[control] streaming.prepare failed', err);
+        }
+        // the origin may have moved under us: the hand-off is LOCAL
+        h.position.x = ax - this.ctx.origin.offset.x;
+        h.position.z = az - this.ctx.origin.offset.z;
+      }
+    }
     this.active.place(h);
   }
 

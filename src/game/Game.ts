@@ -10,6 +10,7 @@ import { Input } from '../core/Input';
 import { Physics } from '../core/Physics';
 import { PhysicsBudget } from '../core/PhysicsBudget';
 import { ColliderStreamer } from '../core/ColliderStreamer';
+import { Streaming } from '../core/Streaming';
 import { Perf } from '../core/Perf';
 import { Tasks } from '../core/Tasks';
 import { compileTarget, installPrewarmBridges, showWarmGroup } from '../core/warm';
@@ -86,6 +87,8 @@ export class Game implements GameActions {
   private slowMoDuration = CONFIG.game.slowMoDuration;
   private resetting = false;
   private focus = new THREE.Vector3();
+  /** Z09: ctx.streaming (fast teleport arrivals). */
+  private streaming!: Streaming;
   private hornWasOn = false;
   /** U01: the C cycle with the missile / hit-plane cams (see cycleCamera). */
   private camSteps = 0;
@@ -142,7 +145,10 @@ export class Game implements GameActions {
     const ctx = { engine, physics, input, events, save, settings, quality, origin, game: this, debug, features: {}, perf, tasks, physicsBudget, colliders } as unknown as GameContext;
     this.ctx = ctx;
     physicsBudget.ctx = ctx; // Z05: the graveyard's colliders (ctx.colliders) + off-frame shader compiles
-    tasks.covered = () => !!ctx.ui?.fadeCovered;
+    const streaming = new Streaming(ctx); // Z09: fast teleport arrivals (re-centre, cancel, prioritise, boost)
+    ctx.streaming = streaming;
+    this.streaming = streaming;
+    tasks.covered = () => !!ctx.ui?.fadeCovered || streaming.boosted; // Z09: boosted arrivals get the 6 ms budget too
     perf.coveredFn = () => !!ctx.ui?.fadeFull; // Z02-b: stalls under the full fade are flagged (invisible)
     // Z02: what a constructor subscribes to is timed under that system (perf.owner = its name while it runs)
     const own = <T,>(name: string, make: () => T): T => {
@@ -589,6 +595,7 @@ export class Game implements GameActions {
     ctx.env.setShadowFocus(this.focus);
     ctx.physicsBudget.setFocus(this.focus, realDt); // Z05: sleep / freeze / thaw distances
     ctx.colliders.update(this.focus, realDt); // Z05: static colliders within 450 m exist, beyond 650 m go
+    this.streaming.update(realDt); // Z09: arrival readiness + the boost ends the frame the cover lifts
     if (timed) perf.leave(); // streaming focus + floating-origin shift (its listeners: their own owners)
 
     const agent = ctx.agent;
@@ -888,11 +895,19 @@ export class Game implements GameActions {
     if (this.mode === 'plane') ctx.planes.backToCar();
     this.resetting = true;
     let done = false;
+    // Z09: the pose is LOCAL now; streaming may re-centre the origin at full black, so keep it ABSOLUTE meanwhile
+    const off0 = ctx.origin.offset;
+    const ax = pose.position.x + off0.x;
+    const az = pose.position.z + off0.z;
     const doIt = () => {
       if (done) return;
       done = true;
       try {
         this.endSlowMo();
+        // Z09: re-centre + colliders / coarse tiles first under the fade (the fader holds until the frames calm down)
+        ctx.streaming?.prepare(ax, az).catch(() => undefined);
+        const off = ctx.origin.offset;
+        pose = { position: { x: ax - off.x, y: pose.position.y, z: az - off.z }, yaw: pose.yaw };
         ctx.vehicle.reset(pose);
         ctx.fx.clearAll();
         ctx.cameraRig.setMode('chase');
@@ -903,7 +918,7 @@ export class Game implements GameActions {
       }
     };
     ctx.ui.fade(doIt);
-    window.setTimeout(doIt, 1500);
+    window.setTimeout(doIt, 4000); // Z09: safety net only (the fade callback runs at full black)
   }
 
   titleDone(): void {

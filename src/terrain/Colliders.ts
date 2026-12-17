@@ -34,7 +34,7 @@ export class ColliderChunks {
   private colliderCount = 0;
   private cand: ChunkRec[] = [];
   /** remote areas to prefetch (teleport targets), absolute, with expiry frame */
-  private prefetch: { x: number; z: number; r: number; until: number }[] = [];
+  private prefetch: { x: number; z: number; r: number; until: number; pri: number }[] = [];
   // single-entry cache for hot queries
   private lastKey = -1;
   private lastRec: ChunkRec | null = null;
@@ -65,7 +65,7 @@ export class ColliderChunks {
         this.prefetch.splice(i, 1);
         continue;
       }
-      this.want(p.x, p.z, p.r, -2e6);
+      this.want(p.x, p.z, p.r, p.pri);
     }
     // build colliders for wanted chunks that have data (nearest first)
     let built = 0;
@@ -192,15 +192,19 @@ export class ColliderChunks {
     this.stats.created++;
   }
 
-  /** Teleport target: request colliders there with top priority for a few seconds. */
-  requestArea(x: number, z: number, r: number): void {
+  /**
+   * Teleport target: request colliders there with top priority for a few seconds. Z09 (T1): `pri` = a lower priority
+   * (a god-menu / map hover warming a destination up: behind what the player needs now).
+   */
+  requestArea(x: number, z: number, r: number, pri = -2e6): void {
     for (const p of this.prefetch) {
       if (Math.abs(p.x - x) < 1 && Math.abs(p.z - z) < 1 && p.r >= r) {
         p.until = this.frame + 600;
+        p.pri = Math.min(p.pri, pri);
         return;
       }
     }
-    this.prefetch.push({ x, z, r, until: this.frame + 600 });
+    this.prefetch.push({ x, z, r, until: this.frame + 600, pri });
     if (this.prefetch.length > 4) this.prefetch.shift();
   }
 

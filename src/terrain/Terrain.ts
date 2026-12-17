@@ -27,7 +27,8 @@ import type { RingMesh } from './gen/ring';
 import type { ScatterData } from './gen/scatterTypes';
 import { buildChunk } from './gen/chunk';
 import { buildScatter } from './gen/scatter';
-import { buildTile, type TileMesh } from './gen/tile';
+import { buildTile, tileSize, type TileMesh } from './gen/tile';
+import { CHUNK } from './gen/chunk';
 import { createFoliageMaterial, createGlassMaterial, createGlowMaterial, createRiverMaterial, createRotorMaterial, createSolidMaterial, createTerrainMaterial, createWaterMaterial, updateTerrainUniforms } from './material';
 import { Rivers, type RiverSurge } from './Rivers';
 import { warmMaterials } from '../core/warm';
@@ -88,6 +89,12 @@ export class Terrain implements ITerrain {
   private hasFocus = false;
   private viewDist = 2200;
   private frame = 0;
+  /** Z09 (T1): × the upload budget while a teleport cover hides the screen (1 = normal). */
+  private boostK = 1;
+  /** Z09 (T1): coarse-first tile rush until this frame (a teleport arrival). */
+  private rushUntil = 0;
+  /** Z09 (T1): a teleport destination being warmed up (god menu / map hover), ABSOLUTE; until = frame. */
+  private pre = { x: 0, z: 0, r: 0, until: 0 };
   private groundUnderCam = 0;
   /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
   private regionalBase = 0;
@@ -341,7 +348,7 @@ export class Terrain implements ITerrain {
     this.scatter.updateFallen(dt);
     this.touchStep(dt);
     const t0 = performance.now();
-    this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs);
+    this.step(dt, this.ctx.engine.camera, CONFIG.terrain.uploadBudgetMs * this.boostK);
     this.trackBiome(this.ctx.engine.realDt);
     this.updateWave();
     this.seam.update(dt);
@@ -384,6 +391,13 @@ export class Terrain implements ITerrain {
     const lod0 = (lvl === 'low' ? T.lodRadius.low : lvl === 'high' ? T.lodRadius.high : T.lodRadius.medium) * (mob ? mob.lodRadiusMul : 1);
 
     this.profT = performance.now();
+    // Z09 (T1): the teleport rush ends by itself (coarse coverage first only while the warp is up)
+    const rush = this.frame < this.rushUntil;
+    if (this.tiles.rush !== rush) {
+      this.tiles.rush = rush;
+      this.pool.typeBias.scatter = rush ? 30000 : 0;
+    }
+    if (this.frame < this.pre.until) this.tiles.prefetch(this.pre.x, this.pre.z, this.pre.r, 3000);
     this.pool.pump(budgetMs);
     this.tick('pump');
     const deadline = performance.now() + budgetMs;
@@ -1184,6 +1198,71 @@ export class Terrain implements ITerrain {
   /** W02: the ring the camera is in (with the dead band), −1 before the first frame. */
   get ringHere(): number {
     return this.curRing;
+  }
+
+  // ─────────────── Z09 (T1): fast teleport streaming (called by ctx.streaming, src/core/Streaming.ts) ───────────────
+  /**
+   * A teleport lands at ABSOLUTE (ax, az): queued / in-flight work farther than the view + 500 m is dropped, the
+   * collider chunks within `radius` go first, then the coarse coverage tiles (coarsest first), then the rest nearest
+   * first, scatter last, for `rushS` seconds.
+   */
+  prioritize(ax: number, az: number, radius: number, rushS = 3): void {
+    if (!this.ready) return;
+    const q = this.ctx.quality.current as { terrainViewDistance?: number };
+    const keep = Math.max(this.viewDist, q.terrainViewDistance ?? 2200) + 500;
+    const k2 = keep * keep;
+    this.pool.cancelWhere((m) => {
+      let cx: number;
+      let cz: number;
+      if (m.type === 'tile') {
+        const S = tileSize(m.level as number);
+        cx = ((m.tx as number) + 0.5) * S;
+        cz = ((m.tz as number) + 0.5) * S;
+      } else if (m.type === 'chunk' || m.type === 'scatter') {
+        const S = m.type === 'chunk' ? CHUNK : 128;
+        cx = ((m.cx as number) + 0.5) * S;
+        cz = ((m.cz as number) + 0.5) * S;
+      } else return false; // rings, seams, rivers, giants: their owners re-want what they need
+      const dx = cx - ax;
+      const dz = cz - az;
+      return dx * dx + dz * dz > k2;
+    });
+    this.colliders.requestArea(ax, az, radius + 64);
+    this.rushUntil = this.frame + Math.round(rushS * 60);
+  }
+
+  /** Boosted budgets while a cover hides the screen: uploads × k, collider builds 4 per frame (k ≤ 1 = normal). */
+  setBoost(k: number): void {
+    const on = k > 1;
+    this.boostK = on ? k : 1;
+    this.colliders.maxBuildsPerFrame = on ? 4 : 1;
+    if (!on) this.rushUntil = Math.min(this.rushUntil, this.frame + 30); // the finer levels go back to normal order
+  }
+
+  /** Warm a possible destination up (ABSOLUTE): coarse tiles + collider data, low priority, for `seconds`. */
+  prefetchAt(ax: number, az: number, radius: number, seconds = 6): void {
+    if (!this.ready) return;
+    const p = this.pre;
+    p.x = ax;
+    p.z = az;
+    p.r = Math.max(800, Math.min(radius, 2600));
+    p.until = this.frame + Math.round(seconds * 60);
+    this.colliders.requestArea(ax, az, 200, 2500);
+  }
+
+  /**
+   * Arrival check (LOCAL x/z): no tile holes in the view (coarse coverage everywhere) and, on the ground, the
+   * colliders within radius. Suspended (flat world) = ready.
+   */
+  arrivalReady(x: number, z: number, radius: number, air: boolean): boolean {
+    if (!this.ready || this.suspended) return true;
+    if (this.tiles.stats.holes > 0) return false;
+    return air || this.isReady(x, z, radius);
+  }
+
+  /** Tile selections so far (the arrival check waits for one made from the new camera). */
+  get selectFrame(): number {
+    return this.tiles.selectFrame;
   }
 
   isReady(x: number, z: number, radius: number): boolean {

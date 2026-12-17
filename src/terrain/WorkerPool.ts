@@ -65,13 +65,20 @@ const MAX_IN_FLIGHT = 3;
 export class WorkerPool {
   private workers: { w: Worker; inFlight: number }[] = [];
   private queue = new Map<number, Job>();
-  private inFlight = new Map<number, { key: number; type: JobType; worker: number; modV: number }>();
+  private inFlight = new Map<number, { key: number; type: JobType; worker: number; modV: number; msg: JobMsg }>();
+  /** Z09 (T1): in-flight job ids whose results are thrown away on arrival (cancelled by a teleport). */
+  private discard = new Set<number>();
+  /**
+   * Z09 (T1): priority added to every wanted job of a type (higher = later). A teleport pushes scatter behind the
+   * terrain tiles while the warp covers the screen (colliders → coarse tiles → finer tiles → scatter).
+   */
+  readonly typeBias: Partial<Record<JobType, number>> = {};
   private inFlightKeys = new Set<number>();
   private nextId = 1;
   private frame = 0;
   private fallback = false;
   private oneOff = new Map<number, (data: unknown) => void>();
-  stats = { done: 0, ms: 0, errors: 0, dropped: 0 };
+  stats = { done: 0, ms: 0, errors: 0, dropped: 0, cancelled: 0 };
 
   constructor(private onResult: ResultHandler) {}
 
@@ -127,6 +134,8 @@ export class WorkerPool {
   /** Allocation-free request for tile / chunk / scatter jobs (tile: a=level, b=tx, c=tz; others: a=cx, b=cz). */
   wantJob(key: number, priority: number, type: JobType, a: number, b: number, c = 0): void {
     if (this.inFlightKeys.has(key)) return;
+    const tb = this.typeBias[type];
+    if (tb) priority += tb;
     const j = this.queue.get(key);
     if (j) {
       j.priority = priority;
@@ -146,6 +155,26 @@ export class WorkerPool {
       return;
     }
     this.queue.set(key, { key, msg: make(), priority, lastWanted: this.frame });
+  }
+
+  /**
+   * Z09 (T1): drop every queued job whose message matches (a teleport: work for the place you left), and mark the
+   * matching in-flight ones so their results are discarded when they come back. Returns the jobs cancelled.
+   */
+  cancelWhere(pred: (msg: JobMsg) => boolean): number {
+    let n = 0;
+    for (const [k, j] of this.queue) {
+      if (!pred(j.msg)) continue;
+      this.queue.delete(k);
+      n++;
+    }
+    for (const [id, f] of this.inFlight) {
+      if (this.discard.has(id) || !pred(f.msg)) continue;
+      this.discard.add(id);
+      n++;
+    }
+    this.stats.cancelled += n;
+    return n;
   }
 
   isPending(key: number): boolean {
@@ -181,7 +210,7 @@ export class WorkerPool {
       const j = this.popBest();
       if (!j) break;
       const id = this.nextId++;
-      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion() });
+      this.inFlight.set(id, { key: j.key, type: j.msg.type, worker: wi, modV: modsVersion(), msg: j.msg });
       this.inFlightKeys.add(j.key);
       wk.inFlight++;
       wk.w.postMessage({ ...j.msg, id });
@@ -229,6 +258,8 @@ export class WorkerPool {
       this.inFlightKeys.delete(job.key);
       this.workers[wi].inFlight = Math.max(0, this.workers[wi].inFlight - 1);
     }
+    // Z09 (T1): a cancelled job's result (the place a teleport left): the worker is free again, the data goes
+    const dropped = this.discard.size > 0 && this.discard.delete(m.id);
     if (m.type === 'error') {
       this.stats.errors++;
       if (this.stats.errors < 5) console.error('[terrain] worker job failed', m.message);
@@ -236,6 +267,7 @@ export class WorkerPool {
     }
     if (!job) return;
     this.refill(wi);
+    if (dropped) return;
     this.stats.done++;
     this.stats.ms += m.ms ?? 0;
     try {
@@ -278,5 +310,6 @@ export class WorkerPool {
     this.queue.clear();
     this.inFlight.clear();
     this.inFlightKeys.clear();
+    this.discard.clear();
   }
 }

@@ -126,6 +126,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   /** Seconds left of the local no-damage shield after a ☄ arrival (until T6's vehicle.invincible exists). */
   private shieldT = 0;
   private zSeq = 0;
+  /** T1 hook (Z09): streaming timed out: a character arrives 40 m up and the ground streams in under it. */
+  private zLate = false;
   private waiters: ((s: string) => void)[] = [];
   private blocked = false;
   /** Z02-b: the warp has finished fading in (opaque) and the anchor runs on the next frame. */
@@ -420,11 +422,14 @@ export class Teleporter implements FeatureSystem, TeleportApi {
    */
   private prepareStreaming(ax: number, az: number): void {
     this.zReady = false;
+    this.zLate = false;
     const s = this.ctx.streaming;
     if (!s) return;
     const seq = ++this.zSeq;
-    const done = (): void => {
-      if (seq === this.zSeq) this.zReady = true;
+    const done = (r?: { timedOut?: boolean }): void => {
+      if (seq !== this.zSeq) return;
+      this.zReady = true;
+      this.zLate = !!r?.timedOut; // T1 hook (Z09): the ground did not make it in time
     };
     try {
       s.prepare(ax, az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 }).then(done, done);
@@ -576,6 +581,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       } else this.standAt(h, this.tx, this.tz, roll, d.ay);
     } else {
       this.standAt(h, this.tx, this.tz, this.opts.speed ?? 0, d.ay);
+      // T1 hook (Z09): no ground collider yet (timed out): 40 m above the height function, the ground arrives under you
+      if (this.zLate && d.ay === undefined && ctx.terrain?.isReady && !ctx.terrain.isReady(this.tx, this.tz, 16)) {
+        h.position.y += 40;
+        h.agl = 40;
+        h.grounded = false;
+      }
     }
     ctx.control.place(h);
     if (this.kind === 'vehicle' && this.alt > 0.5) this.liftCar(h);
