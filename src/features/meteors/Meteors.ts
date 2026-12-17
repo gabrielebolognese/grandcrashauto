@@ -87,6 +87,8 @@ interface Meteor {
   groundT: number;
   /** Invisible scene object at the rock (the F03 director's subject: its anticipation lens looks back at it). */
   proxy: THREE.Object3D;
+  /** T8 hook (T8-N10): held in a ki dome's shell (no stepping until redirect / release). */
+  held: boolean;
 }
 
 const EJ = 64;
@@ -114,7 +116,7 @@ function newMeteor(): Meteor {
     S: v(), O: v(), N: v(), C: v(), T: v(), rho: 1, alpha: 0.05, dur: 1, t: 0,
     pos: v(), prev: v(), vel: v(), rend: v(), r: 1,
     spinAxis: v(), spin: 0, spinRate: 0, seed: 0, rib: -1, breakAgl: NaN, skyId: -1, playerPlane: false, homing: false, marker: false, markT: 0, lastPlane: -9,
-    boomed: false, roared: false, minCam: Infinity, trailAcc: 0, lightT: 0, agl: 1e4, skip: 0, groundT: 0, proxy: new THREE.Object3D(),
+    boomed: false, roared: false, minCam: Infinity, trailAcc: 0, lightT: 0, agl: 1e4, skip: 0, groundT: 0, proxy: new THREE.Object3D(), held: false,
   };
 }
 
@@ -493,6 +495,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   redirect(id: number, pos: THREE.Vector3, vel: THREE.Vector3): boolean {
     const m = this.find(id);
     if (!m || !Number.isFinite(pos.x + pos.y + pos.z + vel.x + vel.y + vel.z)) return false;
+    m.held = false; // T8 hook (T8-N10): a dome release throws held rocks back out through here
     m.pos.copy(pos);
     m.prev.copy(pos);
     m.rend.copy(pos);
@@ -526,8 +529,25 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.skyTarget = 0;
   }
 
+  // T8 hook (T8-N10): the ki dome (Bulwark) lists the flying rocks and holds them in its shell (pos LOCAL; null = let
+  // go where it is, on its way). redirect() throws a held rock back out.
+  forEachLive(fn: (id: number, pos: THREE.Vector3, vel: THREE.Vector3, r: number, size: string) => void): void {
+    for (const m of this.ms) if (m.active && !m.held) fn(m.id, m.pos, m.vel, m.r, m.size);
+  }
+  hold(id: number, pos: THREE.Vector3 | null): boolean {
+    const m = this.find(id);
+    if (!m) return false;
+    m.held = !!pos;
+    if (pos) {
+      m.pos.copy(pos);
+      m.prev.copy(pos);
+    }
+    return true;
+  }
+
   private release(m: Meteor): void {
     m.active = false;
+    m.held = false;
     m.proxy.removeFromParent();
     this.trail.end(m.rib, this.time);
     m.rib = -1;
@@ -633,6 +653,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
   }
 
   private stepMeteor(m: Meteor, dt: number): void {
+    if (m.held) return; // T8 hook (T8-N10): stuck in a ki dome's shell
     m.prev.copy(m.pos);
     m.t += dt;
     if (m.arc) {

@@ -78,6 +78,9 @@ export const CLIP = {
   // H04 forms: the hovering power-up (loop) and the release at the burst (one-shot)
   powerUp: 55,
   powerBurst: 56,
+  // T8-N10 Bulwark: holding the ki dome up (legs wide, arms spread up-and-out) and its last-stand kneel
+  brace: 57,
+  kneel: 58,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
 export type ClipName = keyof typeof CLIP;
@@ -1672,6 +1675,38 @@ function cower(t: number, p: Pose): void {
   solveLegIK(p);
 }
 
+/**
+ * T8-N10 Bulwark brace: legs planted wide, knees soft, chest up, head tipped back to the shell, both arms spread up
+ * and out, palms up, trembling with the load. 2 s loop.
+ */
+function brace(t: number, p: Pose): void {
+  const ph = (TAU * t) / 2;
+  const tr = sin(TAU * 7 * t);
+  const s = sin(ph);
+  stand(p);
+  p.setRoot(0.01 * s, HIP_H - 0.1 + 0.01 * s, 0);
+  p.set(BONE.Pelvis, -3, 0, 0).set(BONE.Spine, -5 + 0.6 * tr).set(BONE.Chest, -10 + 1.2 * s + 0.8 * tr).set(BONE.Head, -24 + 2 * s);
+  reach(p, 0, 0.78, 1.86 + 0.008 * tr, 0.12, 1, 0.5, 0);
+  reach(p, 1, -0.78, 1.86 - 0.008 * tr, 0.12, -1, 0.5, 0);
+  p.set(BONE.ULegL, 0, 0, 15).set(BONE.ULegR, 0, 0, -15);
+  p.ankle(0, AY, 0.06).ankle(1, AY, -0.08);
+  solveLegIK(p);
+}
+
+/** T8-N10 the last stand: down on one knee (right knee to the ground), chest still up, arms up and out, shaking. 2 s loop. */
+function kneel(t: number, p: Pose): void {
+  const ph = (TAU * t) / 2;
+  const tr = sin(TAU * 9 * t);
+  stand(p);
+  p.setRoot(0, 0.62 + 0.01 * sin(ph), -0.05);
+  p.set(BONE.Pelvis, 6, 0, 0).set(BONE.Spine, -2 + tr).set(BONE.Chest, -8 + 1.5 * tr).set(BONE.Head, -30 + 2 * sin(ph));
+  reach(p, 0, 0.7, 1.4 + 0.012 * tr, 0.18, 1, 0.45, 0.1);
+  reach(p, 1, -0.7, 1.4 - 0.012 * tr, 0.18, -1, 0.45, 0.1);
+  p.set(BONE.ULegL, 0, 0, 8).set(BONE.ULegR, 0, 0, -6);
+  p.ankle(0, AY, 0.42).ankle(1, AY, -0.42);
+  solveLegIK(p);
+}
+
 function defs(): ClipDef[] {
   const hopL = buildHopL();
   const jab = buildJab();
@@ -1734,6 +1769,8 @@ function defs(): ClipDef[] {
     { id: CLIP.hammer, name: 'hammer', duration: 0.4, loop: false, fps: 50, fn: buildHammer() },
     { id: CLIP.powerUp, name: 'powerUp', duration: 1.2, loop: true, fps: 24, fn: powerUp },
     { id: CLIP.powerBurst, name: 'powerBurst', duration: 0.9, loop: false, fps: 30, fn: buildPowerBurst() },
+    { id: CLIP.brace, name: 'brace', duration: 2, loop: true, fps: 15, fn: brace },
+    { id: CLIP.kneel, name: 'kneel', duration: 2, loop: true, fps: 15, fn: kneel },
   ];
 }
 

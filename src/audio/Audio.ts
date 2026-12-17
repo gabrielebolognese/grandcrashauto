@@ -26,6 +26,7 @@ import { TideSounds } from './cine/TideSounds';
 import { ClashSounds } from './cine/ClashSounds';
 import { GroundSounds } from './cine/GroundSounds';
 import { VortexSounds } from './cine/VortexSounds';
+import { BulwarkSounds } from './cine/BulwarkSounds';
 import { SkyRecordSounds } from './cine/SkyRecordSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
@@ -137,6 +138,8 @@ export class Audio implements IAudio {
   /** T8-N04: Groundbreaker (earth tearing, held rock groan, slab whoosh / crunch). */
   cineGround: GroundSounds | null = null;
   cineVortex: VortexSounds | null = null;
+  /** T8-N10: Bulwark (the dome's held tone, glass gongs, inhale, release, shard tinkle). */
+  cineBulwark: BulwarkSounds | null = null;
   /** T8-N09: Thousand-Way (ship drone, freefall wind bed, whoop, canopy-snap ripple, shutter, cheers). */
   cineSkyRecord: SkyRecordSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
@@ -959,6 +962,7 @@ export class Audio implements IAudio {
       this.cineClash = new ClashSounds(ac, this.mixer, this.sfx, this.listener, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
       this.cineGround = new GroundSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineVortex = new VortexSounds(ac, this.mixer, this.sfx, this.bank);
+      this.cineBulwark = new BulwarkSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineSkyRecord = new SkyRecordSounds(this.sfx, this.listener);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
@@ -1634,6 +1638,7 @@ export class Audio implements IAudio {
     this.heroWind?.dispose();
     this.cineGround?.dispose();
     this.cineVortex?.dispose();
+    this.cineBulwark?.dispose();
     this.cineSkyRecord?.dispose();
     this.cineTide?.dispose();
     this.cineClash?.dispose();

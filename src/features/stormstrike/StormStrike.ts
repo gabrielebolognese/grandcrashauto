@@ -564,6 +564,13 @@ export class StormStrike implements FeatureSystem, StormStrikeApi {
       const pt = this.planes.sky(t.ref, true);
       if (pt) return this.startWarning(pt, null, superbolt, from);
     }
+    // T8 hook (T8-N10): a bolt ending inside a ki dome ends on its shell (it crawls over the glass in veins)
+    if (this.ctx.features.heroBulwark?.bolt(t.position)) {
+      t.kind = 'ground';
+      t.sub = 'ground';
+      t.ref = null;
+      t.height = 0;
+    }
     const to = t.position;
     const gy = this.targeting.ground(to.x, to.z);
     const base = this.cloudBase(to.x, to.z, gy);

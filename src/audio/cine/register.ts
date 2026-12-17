@@ -14,6 +14,7 @@ import type { TideSounds } from './TideSounds';
 import type { ClashSounds } from './ClashSounds';
 import type { GroundSounds } from './GroundSounds';
 import type { VortexSounds } from './VortexSounds';
+import type { BulwarkSounds } from './BulwarkSounds';
 import type { SkyRecordSounds } from './SkyRecordSounds';
 import type { ShipSounds } from './ShipSounds';
 import type { SirenSounds } from './SirenSounds';
@@ -66,6 +67,8 @@ declare module '../../game/contracts' {
     readonly cineGround?: GroundSounds | null;
     /** T8-N08 (T8): Maelstrom: the cyclone's roar (muffled in the eye), clatter, spin-up, Burst / Drop / Spear. Null until audio starts. */
     readonly cineVortex?: VortexSounds | null;
+    /** T8-N10 (T8): Bulwark: the ki dome's held tone, glass gongs, inhale, release / shatter, shard tinkle. Null until audio starts. */
+    readonly cineBulwark?: BulwarkSounds | null;
     /** T8-N09 (T8): Thousand-Way, the sky record (drone, wind bed, whoop, bloom snaps, shutter, cheers). Null until audio starts. */
     readonly cineSkyRecord?: SkyRecordSounds | null;
     /** F11 core mix (T8): sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */

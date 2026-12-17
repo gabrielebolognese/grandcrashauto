@@ -98,6 +98,10 @@ export interface MeteorsApi {
   positionOf(id: number): THREE.Vector3 | null;
   /** T2 hook (T2-N07-b): a wormhole carried rock `id`: free flight from pos (LOCAL) at vel m/s, same id. False = gone. */
   redirect?(id: number, pos: THREE.Vector3, vel: THREE.Vector3): boolean;
+  /** T8 hook (T8-N10): every flying rock that is not held (LOCAL live vectors: copy what you keep). */
+  forEachLive?(fn: (id: number, pos: THREE.Vector3, vel: THREE.Vector3, r: number, size: string) => void): void;
+  /** T8 hook (T8-N10): hold rock `id` still at pos (LOCAL) in a ki dome's shell; null = let it fly on. redirect() throws it. */
+  hold?(id: number, pos: THREE.Vector3 | null): boolean;
   /**
    * The impact winter (W07 `impactWinter` sky: ash lid, dim orange sun, ash fall, the wind drops) for `seconds` at
    * `weight` 0..1 (default 1); seconds ≤ 0 clears it. Big impacts start it by themselves; E08's aftermath, E09.

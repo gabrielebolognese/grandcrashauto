@@ -415,6 +415,9 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || !(input.radius >= 0)) return 0;
     // T2 hook (T2-N08): an explosion centred inside a stasis dome is held as a fireball until the dome pops
     if (input.kind === 'explosion' && !input.noDedupe && this.ctx.features.stasis?.swallow(p, input.radius, input.impulse, 0, input.source ?? 'damage')) return 0;
+    // T8 hook (T8-N10): a ki dome splits a hit at its shell: what is on the other side of it from the centre takes nothing
+    const bw = this.ctx.features.heroBulwark;
+    if (bw?.up) input = bw.clip(input);
     if (this.depth >= MAX_DEPTH) {
       this.schedule(input, 0);
       return 0;

@@ -1503,6 +1503,43 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Known gaps: NPC / char ragdolls get up with world-up clips (none live on planets); HeroBody hover bob is world-Y
     (4 cm); H08 overdrive on a planet is a simple level-flight approximation; Walker first person bob along the frame.
 
+- **T8-N10 Bulwark** (2026-12-17). `src/features/hero-bulwark/` (feature `heroBulwark`, postCamera order −1.4,
+  `ctx.features.heroBulwark` = BulwarkSystem implements `BulwarkApi` (types.ts); config `CONFIG.features.heroBulwark` = BW)
+  = a HeroPower of priority **29** (claims fire / alt / blast / burst / interact / … only while the dome is up).
+  Phases idle → grow (2.5 s) → hold → inhale (0.35 s) → fade (burst / shatter / drop) → idle.
+  - Input: `heroBulwark.hold` = **KeyL** hold (hero mode), `heroBulwark.bigger/smaller` = WheelUp/Down (`when` up). Pad =
+    raw chord D-pad ↑ + ← (SPECIAL3 + SPECIAL1; slam / formNext / orb swallowed while down + 0.6 s). FIRE / ALT = edges of
+    `weapon.fire` / `weapon.alt` in uiUpdate (release / cage ⇄ uncage). Phone: H04 radial petal 'dome' (latch toggle),
+    r1 RELEASE, r2 CAGE, r4 DROP, chip "DOME 72 %". C cycles our 4 shots through `hero.camCycleFirst` (wrapped per frame,
+    previous kept as `cyclePrev`, re-entrancy guard).
+  - `Shell.ts`: a kinematic body + ONE trimesh collider (hemisphere down to −0.2 rad, or a sphere; rebuilt ≤ 8 Hz when R
+    moves > 4 %; moved with setNextKinematicTranslation; `begin()` makes a fresh body so a cage jump never sweeps).
+    Groups member WORLD, filter PROP|PARKED|DEBRIS|PLANE (hero / car / walkers / NPC / the hero crosshair + camera rays
+    pass), tagged staticProp / glass (car Occluder skips it). Meteors via the T4 hook `meteors.forEachLive / hold`
+    (caught 3 steps ahead, pinned every step), sky planes via `skyTraffic.control` (pinned, cockpit + fuselageFront
+    damaged), active bodies every 0.1 s (`islands.forEachActiveRigidBodyHandle`): reflect (0.35, tangential −30 %) or STICK
+    (> 2 t, > 25 m/s → kinematic). Catch list SoA cap 64 (Float64 ids). throwAll / dropAll / clear.
+  - D01: T8 hook in `DamageSystem.apply` → `bw.clip(input)`: a hit whose reach crosses the shell becomes a pooled copy
+    (ring 16, one skip closure per slot made once) whose targets on the other side from its centre are skipped (dome:
+    inside safe; cage: outside safe); splashes on the shell (ripple, cracks, drain); cage blasts add `ventE` (> 150 m reach
+    = nuke → mushroom plume at release). Lightning: T4 hook in `StormStrike.boltToTarget` → `bw.bolt(p)` moves the end
+    onto the shell (kind ground) + veins.
+  - `DomeMesh.ts`: ONE SphereGeometry (112×56, phones 40×24), radius as a uniform, hemisphere discarded in the fragment;
+    hex lattice = gnomonic cube projection (seams = ribs), 16 / 8 ripples, 2 bolt veins, R8 128×64 lat-long crack
+    DataTexture (whole upload ≤ 10 Hz / 4 Hz phones), ground band, last-stand white. `Halos` = one Points draw.
+    `Shards.ts`: InstancedPool 600 / 200 hex plates, libMaterial('glass') + instance colours, ballistic + drag, lie 2–10 s.
+  - Integrity: energy units (small meteor 1, big 3, giant 12, D01 impulse × radius / 1000, bodies ½mv²/3e6, planes
+    ½mv²/6e8) / cap by form (20/30/42/60, Atlas ×3). < 15 % = last stand (pose 'kneel', `audio.music.holdNote`,
+    setCinematic, low cam 2.2 s); 0 → `breakPending` → forced burst next step (never inside D01's apply).
+  - NEW C01 clips `brace` (57) and `kneel` (58) in src/npc/clips.ts.
+  - Audio `src/audio/cine/BulwarkSounds.ts` = `IAudio.cineBulwark` (hum bed, gong + icePing per hit, zap, inhale
+    reverse swell, burst / shatter glassRain, powerDown drop, iceClink tinkle). Commands `bulwark …` (alias kidome; `dome` is the violet biome's), same as
+    `hero dome …`, QUEUED in hero/agent.ts), god Chaos ▸ Hero ×3, Codex T8-N10, fragment T8-N10.md.
+  - DEVIATIONS: missiles are not "caught" (they explode on the solid shell; D01 clip protects the inside); the hero's own
+    ki blasts from inside also hit the shell (it counts as outside → nothing inside is hit); no explicit C04 flinch per hit
+    (film every 4 s + cheerAway at release); cage on a kaiju doesn't hold the kaiju itself (kinematic), only bodies/blasts.
+    Not seen on screen (build rule): tune in ?debug `heroBulwark.*`.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
