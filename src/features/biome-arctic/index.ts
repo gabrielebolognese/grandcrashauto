@@ -31,7 +31,7 @@ import { SEA_ICE, SEA_ICE_UNIFORMS } from '../../world/env/seaIce';
 import '../../terrain/api';
 import '../../world/env/api';
 import type { DamageInput } from '../damage/types';
-import { ICE_HOOK } from '../thinice/hook';
+import { addIceGripLayer, removeIceGripLayer } from '../thinice/hook';
 import { boomSound, breakSound, pingSound, ridgeSound, throughSound } from '../thinice/sound';
 import { CFG } from './config';
 import { CRACK, CrackMask, OPEN } from './crackMask';
@@ -125,11 +125,7 @@ export class Arctic implements FeatureSystem {
   lastQuake: { ax: number; az: number; R: number } | null = null;
   /** A quake scheduled after a teleport onto the ice (s left, radius, metres ahead). */
   private pending: { t: number; R: number; ahead: number } | null = null;
-  private prevGrip: typeof ICE_HOOK.gripAt = null;
   private readonly gripFn = (x: number, y: number, z: number, mass: number): number => {
-    const p = this.prevGrip;
-    const g = p ? p(x, y, z, mass) : 0;
-    if (g > 0) return g;
     const T = this.tiles;
     if (!T.active || y > T.top + 0.9 || y < T.top - 2) return 0;
     const o = this.ctx.origin.offset;
@@ -227,10 +223,7 @@ export class Arctic implements FeatureSystem {
       this.near = (ctx.terrain?.biomeWeightNear?.(NAME, CFG.reach) ?? 0) > 0;
     }
     // re-chain the tyre grip hook (T6's thin ice sets / clears it on its own init / dispose)
-    if (ICE_HOOK.gripAt !== this.gripFn) {
-      this.prevGrip = ICE_HOOK.gripAt;
-      ICE_HOOK.gripAt = this.gripFn;
-    }
+    addIceGripLayer(this.gripFn); // T1 hook (HEALTH-996): a grip layer, no more re-wrapping (recursed with mall)
     this.placeIce();
     this.mask.step(CFG.mask.budgetMs);
     this.stepTips(dt);
@@ -841,7 +834,7 @@ export class Arctic implements FeatureSystem {
   dispose(): void {
     for (const u of this.unsubs) u();
     this.unsubs.length = 0;
-    if (ICE_HOOK.gripAt === this.gripFn) ICE_HOOK.gripAt = this.prevGrip;
+    removeIceGripLayer(this.gripFn);
     SEA_ICE.live = false;
     if (SEA_ICE.solidAt === this.solidFn) SEA_ICE.solidAt = null;
     if (SEA_ICE.groundAt === this.groundFn) SEA_ICE.groundAt = null;

@@ -13,7 +13,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, registerSpawnable, registerTargetProvider, type PlaceDef, type SpawnHandle } from '../../game/registry';
 import { CONFIG } from '../../config';
-import { ICE_HOOK } from '../thinice/hook';
+import { addIceGripLayer, removeIceGripLayer } from '../thinice/hook';
 import { MALL } from './config';
 import { CUT } from './cutaway';
 import { flagshipLayout, highwayLayout } from './gen';
@@ -78,7 +78,6 @@ class MallSystem implements FeatureSystem, MallApi {
   flagship: Mall | null = null;
   readonly sound: MallSound;
   private offs: (() => void)[] = [];
-  private gripPrev: ((x: number, y: number, z: number, mass: number) => number) | null = null;
   private readonly gripFn = (x: number, y: number, z: number, mass: number): number => this.gripAt(x, y, z, mass);
   corrals: Corral[] = [];
   private lastMode = 'car';
@@ -127,9 +126,7 @@ class MallSystem implements FeatureSystem, MallApi {
 
   /** Wet mall floors: chained onto T6's thin-ice grip hook (the vehicle reads it per wheel). */
   private hookGrip(): void {
-    if (ICE_HOOK.gripAt === this.gripFn) return;
-    this.gripPrev = ICE_HOOK.gripAt;
-    ICE_HOOK.gripAt = this.gripFn;
+    addIceGripLayer(this.gripFn); // T1 hook (HEALTH-996): a grip layer, no more re-wrapping (recursed with arctic)
   }
 
   private gripAt(x: number, y: number, z: number, mass: number): number {
@@ -139,7 +136,7 @@ class MallSystem implements FeatureSystem, MallApi {
       m.toMall(_l, _l);
       if (Math.abs(_l.x) < m.m.hx && Math.abs(_l.z) < m.m.hz && _l.y > -1 && _l.y < m.m.floors * m.m.FH) return MALL.lockdown.grip;
     }
-    return this.gripPrev ? this.gripPrev(x, y, z, mass) : 0;
+    return 0;
   }
 
   nearest(): Mall | null {
@@ -150,7 +147,6 @@ class MallSystem implements FeatureSystem, MallApi {
 
   update(dt: number): void {
     const ctx = this.ctx;
-    if (ICE_HOOK.gripAt !== this.gripFn) this.hookGrip();
     const act = ctx.control?.active ?? null;
     const focus = act?.focus ?? null;
     const mode = (ctx.game.mode as string) ?? 'car';
@@ -330,7 +326,7 @@ class MallSystem implements FeatureSystem, MallApi {
   dispose(): void {
     for (const o of this.offs) o();
     this.offs.length = 0;
-    if (ICE_HOOK.gripAt === this.gripFn) ICE_HOOK.gripAt = this.gripPrev;
+    removeIceGripLayer(this.gripFn);
     for (const m of this.malls) m.dispose();
     this.malls.length = 0;
     for (const c of [...this.corrals]) this.removeCorral(c);

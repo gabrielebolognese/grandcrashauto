@@ -9,7 +9,7 @@ import type { DefBatch, DefInfo } from './render/FleetRenderer';
 import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
 import { leakWatch } from '../../core/leakWatch';
 import { len3 } from '../../core/math';
-import { ICE_HOOK } from '../thinice/hook';
+import { iceGripAt } from '../thinice/hook';
 
 /**
  * V01 · One spawned vehicle: a dynamic Rapier body (round cuboid from the recipe, mass × s³), a
@@ -413,13 +413,10 @@ export class FleetVehicle implements FleetVehicleHandle {
   /** T6-N05-b: a frozen sheet under the body = every healthy tyre slides (studded trucks a bit less); off it = back. */
   private iceGrip(b: RAPIER.RigidBody, c: RAPIER.DynamicRayCastVehicleController): void {
     this.iceT = 0.2;
-    const fn = ICE_HOOK.gripAt;
     let k = 1;
-    if (fn) {
-      const p = b.translation(_iceP);
-      const ice = fn(p.x, p.y - 1.5, p.z, this.mass);
-      if (ice > 0) k = ice;
-    }
+    const p = b.translation(_iceP);
+    const ice = iceGripAt(p.x, p.y - 1.5, p.z, this.mass); // T1 hook (HEALTH-996): thin ice + grip layers
+    if (ice > 0) k = ice;
     if (Math.abs(k - this.iceK) < 0.01) return;
     this.iceK = k;
     const h = this.def.handling;

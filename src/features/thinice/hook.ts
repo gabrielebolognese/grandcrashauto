@@ -12,6 +12,9 @@
 type GripFn = (x: number, y: number, z: number, mass: number) => number;
 
 const providers: GripFn[] = [];
+/** T1 hook (HEALTH-996): layers added with addIceGripLayer (arctic sea ice, wet mall floors): removed one by one on
+ *  their owner's dispose, and NOT cleared when thin ice sets `gripAt = null`. */
+const layers: GripFn[] = [];
 let busy = false;
 const combined: GripFn = (x, y, z, mass) => {
   if (busy) return 0;
@@ -19,6 +22,10 @@ const combined: GripFn = (x, y, z, mass) => {
   try {
     for (let i = 0; i < providers.length; i++) {
       const g = providers[i](x, y, z, mass);
+      if (g > 0) return g;
+    }
+    for (let i = 0; i < layers.length; i++) {
+      const g = layers[i](x, y, z, mass);
       if (g > 0) return g;
     }
     return 0;
@@ -29,7 +36,7 @@ const combined: GripFn = (x, y, z, mass) => {
 
 export const ICE_HOOK = {
   get gripAt(): null | GripFn {
-    return providers.length ? combined : null;
+    return providers.length || layers.length ? combined : null;
   },
   set gripAt(fn: null | GripFn) {
     if (fn === null) {
@@ -40,3 +47,17 @@ export const ICE_HOOK = {
     providers.push(fn);
   },
 };
+
+/** Grip multiplier at a LOCAL contact point from every provider + layer (first > 0 wins; 0 = not on ice). */
+export function iceGripAt(x: number, y: number, z: number, mass: number): number {
+  return combined(x, y, z, mass);
+}
+
+export function addIceGripLayer(fn: GripFn): void {
+  if (!layers.includes(fn)) layers.push(fn);
+}
+
+export function removeIceGripLayer(fn: GripFn): void {
+  const i = layers.indexOf(fn);
+  if (i >= 0) layers.splice(i, 1);
+}

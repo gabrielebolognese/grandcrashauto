@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1019 · 2026-12-17
+Endpoint version: 1020 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13314,6 +13314,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1020 · 2026-12-17:** Follow-up to the tyre-grip crash fix: arctic sea ice and the Galleria's wet floors now plug into the grip hook as separate layers and unhook cleanly when unloaded. Drive onto sea ice or a flooded mall floor: still slides, never freezes.
 
 - **v1019 · 2026-12-17:** New god tool: build stunt roads through the sky with loops, corkscrews, gaps and boost strips (Tab → World → Sky roads, or hold F9 to pave as you drive or fly; Shift+F9 paints one). Send traffic down it and blow it up: segments hinge and drop the cars.
 

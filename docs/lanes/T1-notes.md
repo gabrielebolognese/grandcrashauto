@@ -913,3 +913,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 
 - From HEALTH-982 (v997): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 88–93 % CPU).
   Calls 138 / 133, tris 639k / 548k (flat vs v977). 744 command names / aliases all documented. Nothing to fix.
+
+- From HEALTH-996 (v1011): RED on desktop + phone: `[vehicle]` + `[fleet]` fixedUpdate threw "Maximum call stack size
+  exceeded" every step. Cause: biome-arctic (T?) and mall (T5 Galleria) both re-wrapped `ICE_HOOK.gripAt` every frame
+  when not on top → each became the other's `prev` → infinite recursion in the tyre-grip query. Fix: `ICE_HOOK.layers`
+  + `addIceGripLayer` / `removeIceGripLayer` / `iceGripAt()` in `features/thinice/hook.ts`; player car and fleet call
+  `iceGripAt`. GOTCHA for any shared function-slot hook: never "re-chain if not on top" every frame — use a list.
+  Calls 148 / 146, tris 670k / 600k.
