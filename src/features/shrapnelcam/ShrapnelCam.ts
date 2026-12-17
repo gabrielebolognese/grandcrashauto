@@ -632,8 +632,7 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
       gp = null;
     }
     if (!gp) return;
-    const bt = (i: number, t = 0.5) => ((gp.buttons[i]?.value ?? 0) > t || gp.buttons[i]?.pressed === true);
-    const now = (bt(5) || bt(7, 0.6) ? 1 : 0) | (bt(1) ? 2 : 0) | (bt(3) ? 4 : 0) | (bt(0) || bt(6, 0.6) ? 8 : 0);
+    const now = (btn(gp, 5, 0.5) || btn(gp, 7, 0.6) ? 1 : 0) | (btn(gp, 1, 0.5) ? 2 : 0) | (btn(gp, 3, 0.5) ? 4 : 0) | (btn(gp, 0, 0.5) || btn(gp, 6, 0.6) ? 8 : 0);
     const ax = gp.axes;
     const lx = ax[0] ?? 0, ly = ax[1] ?? 0, rx = ax[2] ?? 0, ry = ax[3] ?? 0;
     if (!this.padPrimed) {
@@ -826,6 +825,11 @@ export class ShrapnelCam implements FeatureSystem, ShrapnelApi {
   }
 }
 
+/** A standard-mapping pad button past threshold t. */
+const btn = (gp: Gamepad, i: number, t: number): boolean => {
+  const b = gp.buttons[i];
+  return !!b && (b.pressed || b.value > t);
+};
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const clampLevel = (v: unknown): number => {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : 0.3;
