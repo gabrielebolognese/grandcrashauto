@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 770 · 2026-12-17
+Endpoint version: 771 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1505,6 +1505,31 @@ cliffs, flat blue cube lakes, block trees and cube flowers, snow-capped block to
 - **Giants (W04):** floating cube islands 260–340 m up (grass top, block trees, a little house, a waterfall column) and
   150 m cube trees; both shatter.
 - **Sky:** crisp blue (zenith #4a9aff, horizon #c8ecff), clear haze (view × 1.3), square stars. Weather mostly clear.
+- **Cubes (the destruction):** every `voxel`-style blast (any blast in the Voxel lands, `blast.voxel` spawned
+  anywhere, `cuberain`) throws min(80, 3 × radius) bevelled cubes of 4 / 2 / 1 m in the land's colours (grass,
+  soil, sand; stone and snow high up). The ≤ 48 nearest the camera are real physics boxes (20 on low quality), the
+  rest fly on their own; they tumble, bounce down the terraces (terrace walls turn them back), pluck a pentatonic
+  note as they land and **stay where they land** (≤ 2,000 settled cubes, 600 on low; the oldest shrink away).
+  Settled cubes caught in a later blast fly again. Blasts of 6–57 m in the Voxel lands also cut a **stepped
+  crater** (bigger ones are D04's craters, stepped too).
+- **Cube rain builds hills:** blasts of radius ≥ 25 m throw their cubes in high arcs (up to 200 m) onto 3–4 pile
+  anchors 50–120 m around the blast; later rains near the same spot reuse the same anchors. 4 m cubes stack on the
+  4 m column grid and slump to a lower neighbour rather than make a 2-cube cliff, so piles grow as 45° block
+  pyramids; every 16 m of pile near the player (≤ 380 m, ≤ 40 cells) gets a collider through the cube tops: drive up
+  it. Ten `cuberain 30` at one spot ≈ a 4–6 cube (16–24 m) mountain.
+- **Commands:**
+  - `cuberain [r = 30] [here | ahead N | at X Z | pile]` — a voxel blast of radius r at the crosshair (else 70 m
+    ahead; `pile` = on the tallest pile). Report: cubes thrown, settled, tallest pile.
+  - `cubes [status | clear | go]` — counts (settled, flying, Rapier, pile columns, tallest pile, pile colliders);
+    `clear` removes every cube and pile collider; `go` = to the foot of the tallest pile.
+  - `voxel [status | go [car|air|hero] [agl N] | stair [top|car] | lake]` — the biome, a jump there, the nearest
+    Stair Mountain (in the air, on `top`, or at its foot by `car`), the nearest cube lake.
+  - Places: `voxel.stair-mountain`, `voxel.cube-lake`. Target words: `pile`, `stair` (`fly viper target pile`).
+  - `gca.json().features.voxel`: near, cubes, flying, bodies, piles, pileColliders, tallestPile, thrown, rains,
+    blasts, craters, meshLevel. `gca.json().features.world.biome` = `voxel` while you are there.
+- **Filmable scene — Build a mountain:** `day; biome go voxel car; wait 2; cuberain 30; wait 3; cuberain 30; wait 3;
+  cuberain 30; wait 3; cuberain 30; cam orbit; wait 6` (cubes arc out, rain onto three piles, pluck as they land;
+  then `cubes go; gas` to drive up the pile).
 
 ### B23 · Neon realm
 
@@ -10270,6 +10295,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v771 · 2026-12-17:** Voxel lands: every blast there throws bevelled cubes that tumble down the terraces, pluck a note and stay where they land; big blasts rain them onto piles you can drive up, and blasts cut stepped craters. Try: biome go voxel car; cuberain 30 (repeat it), or Tab → Chaos → Voxel lands.
 
 - **v770 · 2026-12-17:** Internal: God strings no longer allocate memory every physics step while a cable pulls on a building (no visible change; try 9 on a tower, 9 on your jet).
 
