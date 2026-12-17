@@ -11,10 +11,10 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { DamageHit, DestructibleHandle, DestructiblePart } from '../damage/types';
 import type { LinkDef, SegmentDef, StructureHandle } from '../collapse/types';
-import { heartCellJob, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier, type NTWarm } from '../../terrain/neontitan/gen';
+import { heartCellJob, heartCellKnown, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemoGen, ntPossibleInRect, ntTiers, petalDrop, trunkRadius, type NTLayout, type NTSite, type NTTier, type NTWarm } from '../../terrain/neontitan/gen';
 import { arrivalHold } from '../structures/lazyPlaces';
 import { warmRegionJob } from '../structures/warmRegion';
-import { warmAirportsJob } from '../structures/warmAirports';
+import { installAirportPrefetch, warmAirportsJob, warmWaitTick } from '../structures/warmAirports';
 
 /** ASK-T1-mxrd92xi: the scan's warm-up: corridor regions + the airport cells under a candidate's terrain probes. */
 const NT_WARM: NTWarm = Object.assign((a: number, b: number, c: number, d: number) => warmRegionJob(a, b, c, d), { airports: warmAirportsJob });
@@ -63,6 +63,7 @@ const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
+const _vScan = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 const _c = new THREE.Color();
@@ -286,6 +287,7 @@ export class NeonForest implements FeatureSystem {
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
   init(): void {
+    installAirportPrefetch(this.ctx); // ASK-T1-mxrih38l: the warm jobs' cold airport cells go to the placement worker
     const mats = (this.mats = createMaterials());
     const slots = this.maxSlots();
     this.slotOwner = new Array(slots).fill(null);
@@ -476,11 +478,13 @@ export class NeonForest implements FeatureSystem {
       try {
         const t0 = performance.now();
         for (;;) {
+          const w0 = warmWaitTick();
           if (job.next().done) {
             t.warm = 2;
             return true;
           }
-          if (performance.now() - t0 > 1.5) return false;
+          // ASK-T1-mxrih38l: waiting for the airport placement worker: end the slice (no spinning)
+          if (warmWaitTick() !== w0 || performance.now() - t0 > 1.5) return false;
         }
       } catch (err) {
         reportError('[neonforest] warm failed', err);
@@ -509,6 +513,14 @@ export class NeonForest implements FeatureSystem {
     const job = this.scanJob(p.x, p.z, reach, gen);
     this.ctx.tasks.enqueue('neonforest', () => {
       if (gen !== this.scanGen) return true; // a stale scan: whoever bumped scanGen reset `scanning` (a new scan may run)
+      // ASK-T1-mxrih38l: the focus jumped away (a teleport while update() doesn't run): this scan is for the old place
+      const f = this.camAbs(_vScan);
+      if (Math.max(Math.abs(f.x - this.scanX), Math.abs(f.z - this.scanZ)) > this.jumpDist()) {
+        this.scanGen++;
+        this.scanning = false;
+        this.parked = false;
+        return true;
+      }
       this.ctx.perf.begin(this.sp.scan);
       try {
         return this.scanSlice(job);
@@ -518,10 +530,16 @@ export class NeonForest implements FeatureSystem {
     }, 1);
   }
 
+  /** A focus move that makes a running scan stale (a jump): ≥ 2 km, 30 % of the reach (fast planes keep their scan). */
+  private jumpDist(): number {
+    return Math.max(2000, (this.reach || 0) * 0.3);
+  }
+
   private scanSlice(job: Generator<void, void, void>): boolean {
     const t0 = performance.now();
     for (;;) {
       let r: IteratorResult<void, void>;
+      const w0 = warmWaitTick();
       try {
         r = job.next();
       } catch (err) {
@@ -534,8 +552,8 @@ export class NeonForest implements FeatureSystem {
         this.stats.scanMs = Math.round(performance.now() - t0);
         return true;
       }
-      if (this.parked) {
-        this.parked = false; // waiting for the arrival hold: end this slice
+      if (this.parked || warmWaitTick() !== w0) {
+        this.parked = false; // waiting for the arrival hold / the airport worker: end this slice
         return false;
       }
       if (performance.now() - t0 > 1.6) return false;
@@ -585,6 +603,19 @@ export class NeonForest implements FeatureSystem {
     let hk = 0;
     for (let di = -hr; di <= hr; di++)
       for (let dj = -hr; dj <= hr; dj++) {
+        // ASK-T1-mxrih38l: a cold Heart cell whose tree can't be within ARRIVAL_NEAR waits for the arrival to end
+        if (heartCellKnown(hi0 + di, hj0 + dj, seed) === undefined) {
+          const bx0 = (hi0 + di + 0.2) * HC, bx1 = (hi0 + di + 0.8) * HC;
+          const bz0 = (hj0 + dj + 0.2) * HC, bz1 = (hj0 + dj + 0.8) * HC;
+          const ex = x < bx0 ? bx0 - x : x > bx1 ? x - bx1 : 0;
+          const ez = z < bz0 ? bz0 - z : z > bz1 ? z - bz1 : 0;
+          if (ex * ex + ez * ez > ARRIVAL_NEAR * ARRIVAL_NEAR)
+            while (arrivalHold(this.ctx)) {
+              this.parked = true;
+              yield;
+              if (gen !== this.scanGen) return;
+            }
+        }
         // ASK-T1-mxr2b6m4: a cold heart warms its highway region in slices before its corridor test
         const h = yield* heartCellJob(hi0 + di, hj0 + dj, NT_WARM, seed);
         if (++hk % 6 === 0) yield;
@@ -698,7 +729,7 @@ export class NeonForest implements FeatureSystem {
     const p = this.camAbs(_v3);
     this.scanT -= dt;
     // a jump (teleport) while a scan runs / waits for the arrival hold: that scan is for the old place, drop it
-    if (this.scanning && Math.max(Math.abs(p.x - this.scanX), Math.abs(p.z - this.scanZ)) > 2000) {
+    if (this.scanning && Math.max(Math.abs(p.x - this.scanX), Math.abs(p.z - this.scanZ)) > this.jumpDist()) {
       this.scanGen++;
       this.scanning = false;
       this.parked = false;

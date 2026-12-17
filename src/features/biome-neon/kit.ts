@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { installAirportPrefetch } from '../structures/warmAirports';
 import * as THREE from 'three';
 import { G, groups, RAPIER as R } from '../../core/Physics';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
@@ -191,6 +192,7 @@ export class NeonKit {
   }
 
   init(): void {
+    installAirportPrefetch(this.ctx); // ASK-T1-mxrih38l: the scan's cold airport cells go to the placement worker
     const P = this.ctx.perf;
     for (const k of Object.keys(this.sp) as (keyof NeonKit['sp'])[]) this.sp[k] = P.id(`neon.${k}`);
     const scene = this.ctx.engine.scene;

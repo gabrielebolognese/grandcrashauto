@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1185 · 2026-12-17
+Endpoint version: 1186 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15429,6 +15429,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1186 · 2026-12-17:** Teleporting near the Neon titan forest or the Neon realm no longer freezes for a frame: far airport cells are now placed by the background worker. Try: teleport sky.neon-border alt 500.
 
 - **v1185 · 2026-12-17:** Planned: Cascade hillside stack-towns that avalanche into the sea, Ladderlock ship-lock staircases with an aqueduct over the motorway and a rolling boat-lift wheel, and Zenith, a 1.2 km Lake City supertall with a cuttable damper ball.
 

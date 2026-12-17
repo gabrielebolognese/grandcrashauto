@@ -9,6 +9,7 @@ import type { StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
 import { arrivalHold } from './lazyPlaces';
 import { warmRegionJob } from './warmRegion';
+import { installAirportPrefetch, warmWaitTick } from './warmAirports';
 
 /** Cells (centre distance, m) the scan settles even during an arrival; farther cold ones wait (arrivalHold). */
 const ARRIVAL_NEAR = 8000;
@@ -123,6 +124,7 @@ export class StructureStreamer implements FeatureSystem {
 
   init(): void {
     /* builders register at import; the first scan runs on the first update */
+    installAirportPrefetch(this.ctx); // ASK-T1-mxrih38l: cold airport cells of the warm jobs go to the placement worker
     this.spanDrop = this.ctx.perf.id('structures.drop');
     this.spanScan = this.ctx.perf.id('structures.scan');
     this.spanCells = this.ctx.perf.id('structures.cells');
@@ -369,10 +371,12 @@ export class StructureStreamer implements FeatureSystem {
     if (!job) return;
     try {
       for (;;) {
+        const w0 = warmWaitTick();
         if (job.next().done) {
           if (this.scan === job) this.scan = null;
           break;
         }
+        if (warmWaitTick() !== w0) break; // ASK-T1-mxrih38l: waiting for the airport worker
         if (this.parked) {
           this.parked = false;
           break;
@@ -466,6 +470,7 @@ export class StructureStreamer implements FeatureSystem {
       }
       this.stats.building = 1;
       const t0 = performance.now();
+      const w0 = warmWaitTick();
       const span = this.buildSpan(rec.site.type);
       this.ctx.perf.begin(span);
       try {
@@ -500,6 +505,7 @@ export class StructureStreamer implements FeatureSystem {
         this.stats.lastBuildMs = Math.round(this.jobT * 10) / 10;
         this.stats.building = 0;
       }
+      if (warmWaitTick() !== w0) return; // ASK-T1-mxrih38l: the build waits for the airport worker: end this pass
     }
   }
 

@@ -376,6 +376,12 @@ export function ntCellKnown(i: number, j: number, seed = CONFIG.game.seed): NTSi
   return memo.get(cellKey(i, j));
 }
 
+/** The memoized Heart Tree of 20 km cell (hi, hj) WITHOUT testing it (undefined = not tested yet). */
+export function heartCellKnown(hi: number, hj: number, seed = CONFIG.game.seed): NTSite | null | undefined {
+  if (seed !== memoSeed || forceKey() !== memoForce) return undefined;
+  return heartMemo.get(cellKey(hi, hj));
+}
+
 /** Pure candidate test (no terrain): could cell (i, j) hold a titan? Cheap pre-filter for scans. */
 export function ntCandidate(i: number, j: number, seed = CONFIG.game.seed): boolean {
   return cand(i, j, seed, CA);

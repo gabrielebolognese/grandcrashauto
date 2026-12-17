@@ -6,6 +6,7 @@ import { hash2 } from '../../terrain/gen/noise';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
 import { len2 } from '../../core/math';
 import { CELL as AP_CELL, airportCellKnown, airportSiteAtCell } from '../airports/gen';
+import { AIRPORT_PREFETCH } from '../structures/warmAirports';
 
 /**
  * B23 · Where the neon kit stands. PURE + deterministic (ABSOLUTE coordinates, seed salts 6200+), memoized per cell.
@@ -186,10 +187,36 @@ export function neonGrandsInRect(minX: number, minZ: number, maxX: number, maxZ:
 /** Pieces of work done by the current `neonScanWarm` call (one at least per call, then the deadline rules). */
 let units = 0;
 
+const COLD: number[] = [];
+let waitT0 = 0;
+
 /** The cold 9 km airport cells over an ABSOLUTE rect (± 1 cell: pads look at the neighbours) until the deadline. */
 function airportsWarm(minX: number, minZ: number, maxX: number, maxZ: number, deadline: number): boolean {
   const i0 = Math.floor(minX / AP_CELL) - 1, i1 = Math.floor(maxX / AP_CELL) + 1;
   const j0 = Math.floor(minZ / AP_CELL) - 1, j1 = Math.floor(maxZ / AP_CELL) + 1;
+  // ASK-T1-mxrih38l: the cold cells go to the airport placement worker (one cell placed here = 30–120 ms: the
+  // neon.kit frames of T1's Z09-s); the scan stays pending meanwhile. No worker / one silent for 15 s: placed here.
+  const pf = AIRPORT_PREFETCH.fn;
+  if (pf) {
+    COLD.length = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (!airportCellKnown(i, j)) COLD.push(i, j);
+    if (!COLD.length) return true;
+    let r: boolean | null;
+    try {
+      r = pf(COLD);
+    } catch {
+      r = null;
+    }
+    if (r === true) {
+      waitT0 = 0;
+      return true;
+    }
+    if (r === false) {
+      const now = performance.now();
+      if (!waitT0) waitT0 = now;
+      if (now - waitT0 < 15000) return false;
+    }
+  }
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++) {
       if (airportCellKnown(i, j)) continue;

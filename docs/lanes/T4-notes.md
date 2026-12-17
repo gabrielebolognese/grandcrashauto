@@ -1632,3 +1632,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     3 tries, then the sync query); the task steps it ≤ 1.5 ms per call. Commands' `findNear` stay sync.
   - Profiling tip: profile.mjs resolves source maps over HTTP while the run lives; to re-analyse a .cpuprofile later,
     load the maps from `%TEMP%/crashgame-smoke-perf-profile/assets/*.js.map`.
+
+- **ASK-T1-mxrih38l (Z09-s GPU teleport timing: neonforest.scan 460 / 127 ms frames, neon.kit 217 ms)**: ONE
+  `profile.mjs --gpu --cpu "teleport sky.neon-border alt 500"` run: EVERY long scan step was one cold 9 km airport cell
+  placed on the main thread by `warmAirportsJob` (30–120 ms: `placeInCell` → `clearOfHighways` builds the cold highway
+  lattice), reached through the Heart cells' `groundAtJob` and warmRegion's gated-site `cellSiteJob`.
+  - `structures/warmAirports.ts`: `AIRPORT_PREFETCH.fn` (installed by `installAirportPrefetch(ctx)` from the structures
+    Streamer, NeonForest and the neon kit) sends the cold cells to the S02-b placement worker (`ctx.airports.prefetchCells`,
+    ≤ 2 in flight) and the job yields while it works; a silent worker for 15 s or no worker → the old main-thread path.
+    `warmWaitTick()` changes on each such wait: slice loops (NeonForest scan + warmTree, Streamer scan + builds,
+    lazyPlaces) end their slice instead of spinning their budget. Every warmRegionJob user benefits.
+  - biome-neon/gen.ts `airportsWarm` (kit `neonScanWarm`) asks the same worker (the kit stays `pending` meanwhile).
+  - NeonForest: cold Heart cells (20 km lattice) whose tree can't be within ARRIVAL_NEAR wait for `arrivalHold`
+    (`heartCellKnown` in neontitan/gen.ts); the scan task aborts itself when the camera jumped (teleport while update()
+    doesn't run); jump threshold = max(2 km, 0.3 × reach) so a fast plane keeps its (now longer) scan.
+  - Profiling tool: `.smoke/t4/an.mjs` / `tot.mjs` (bursts + call trees under a needle, maps from the temp build dir).
+  - Not measured after the fix (user rule). Possible leftovers: country junction steps in warmEdgeListJob (≤ ~50 ms
+    over many steps), the kit's grand placement probes.

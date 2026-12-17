@@ -19,6 +19,7 @@ import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import type { PlaceDef } from '../../game/registry';
 import type { TaskHandle } from '../../core/Tasks';
+import { warmWaitTick } from './warmAirports';
 
 /** A place search: yield between expensive steps, return the list (ABSOLUTE places). */
 export type PlaceSteps = Generator<void, PlaceDef[], void>;
@@ -128,6 +129,7 @@ export function lazyPlaces(o: LazyPlacesOpts): LazyPlaceProvider {
       const end = now + SLICE_MS;
       for (;;) {
         const t0 = performance.now();
+        const w0 = warmWaitTick();
         const r = gen.next();
         const ms = performance.now() - t0;
         if (ms > HEAVY_MS) coolUntil = performance.now() + Math.min(COOL_CAP_MS, ms * 2);
@@ -135,7 +137,7 @@ export function lazyPlaces(o: LazyPlacesOpts): LazyPlaceProvider {
           finish(r.value);
           return true;
         }
-        if (ms > HEAVY_MS || performance.now() >= end) return false;
+        if (ms > HEAVY_MS || warmWaitTick() !== w0 || performance.now() >= end) return false;
       }
     } catch (err) {
       console.warn(`[places] ${o.feature} search failed`, err);
