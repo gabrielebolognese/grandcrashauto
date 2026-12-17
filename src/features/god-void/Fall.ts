@@ -5,6 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import { VC } from './config';
 import { VOID_HOOK } from './hook';
 import type { VoidShape } from './Shapes';
+import type { Debris } from './Debris';
 
 /**
  * T2-N16 · what falls into the void. A body whose centre is inside a void (10 Hz broadphase AABB scan per void) is
@@ -370,6 +371,18 @@ export class Fall {
   releaseAll(): void {
     while (this.bN > 0) this.drop(this.bN - 1, true);
     VOID_HOOK.falling.clear();
+  }
+
+  /** Streaks behind every body in free fall. */
+  drawTrails(d: Debris): void {
+    d.beginTrails();
+    const world = this.ctx.physics.world;
+    for (let i = 0; i < this.bN; i++) {
+      const b = world.getRigidBody(this.bH[i]);
+      if (!b) continue;
+      d.trail(b, this.bRim[i] - b.translation(_t).y);
+    }
+    d.endTrails();
   }
 
   /** Floating origin: nothing cached in LOCAL space (rim heights are y, mouths ABSOLUTE). */

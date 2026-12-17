@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1165 · 2026-12-17
+Endpoint version: 1166 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15322,6 +15322,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1166 · 2026-12-17:** Things falling into a Void now leave violet light trails down the shaft, and the rims crumble, dropping clods of earth into the dark (desktop). Map: draw a line → 🕳 Erase this line.
 
 - **v1165 · 2026-12-17:** Offshore oil fields 7 km off the city beach: a platform with flare, derrick and helideck, an FPSO and shuttle tanker. Blow the well (< key / WELL ⚠ / God ▸ Chaos ▸ Oil field): a gas cloud ignites into a 120 m fire column and a burning sea; cut two legs to topple the rig; rupture the pipeline to boil the sea; a big bomb at the base snuffs it. Try: wildcat nearest; wildcat blowout
 

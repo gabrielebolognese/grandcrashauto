@@ -7,6 +7,7 @@ import { POWER_ACTION } from '../god/GodMenu';
 import { playerBody } from '../god-strings/Ends';
 import { simplify } from '../god-wrath/Stroke';
 import { VC } from './config';
+import { Debris } from './Debris';
 import { Fall } from './Fall';
 import { VOID_HOOK } from './hook';
 import { glowMaterial, starsMaterial, strataMaterial } from './Looks';
@@ -110,6 +111,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
   private readonly mouths = new Map<number, Mouth>();
   private readonly overlays = new Map<number, { o: MapStrokeOverlay; off: () => void }>();
   readonly fall: Fall;
+  private debris: Debris | null = null;
   private readonly sound: VoidSound;
   private readonly phone: boolean;
   width = VC.width;
@@ -166,6 +168,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
         this.sound.pop(this.near(at));
       },
     });
+    if (!this.phone && VC.trails) this.debris = new Debris(ctx, { crumble: (at) => this.onCrumble(at) });
     ctx.input.registerAction(RUB_ACTION, {
       label: 'The Void: hold = rub out the ground at the crosshair, tap = a hole (wheel = width, Shift = heal nearest, Ctrl = hungry)',
       keys: ['Delete'],
@@ -193,8 +196,9 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     this.perfScan = ctx.perf?.id?.('void.scan') ?? -1;
     const ev = ctx.events;
     this.offs.push(
-      ev.on('originShift', () => {
+      ev.on('originShift', (e) => {
         this.packDirty = true;
+        this.debris?.shift(e.delta.x, e.delta.z);
       }),
       ev.on('physicsBudget.cleanup', () => this.clearAll()),
       ev.on('carReset', () => this.onCarReset()),
@@ -204,6 +208,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
       const o = this.ctx.origin.offset;
       return voidAt(this.list, x + o.x, z + o.z, 0) !== null;
     };
+    this.debris?.init();
     // the preview ring + materials warmed (they appear later)
     const ring = new THREE.Mesh(sharedRing(), glowMaterial());
     ring.name = 'void.preview';
@@ -426,6 +431,7 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     while (this.list.length) this.removeVoid(this.list[this.list.length - 1]);
     this.job = null;
     this.done.clear();
+    this.debris?.clear();
     packVoids(this.list, 0, 0);
     VOID_HOOK.n = 0;
   }
@@ -744,6 +750,10 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     }
     try {
       this.fall.tick(this.list, this.groundFn);
+      if (this.debris) {
+        this.fall.drawTrails(this.debris);
+        this.debris.update(dt, this.list, this.groundFn);
+      }
     } catch (err) {
       reportError('[void] fall', err);
     }
@@ -1267,6 +1277,20 @@ export class VoidSystem implements FeatureSystem, VoidApi {
     this.warn?.remove();
     this.warn = null;
     this.sound.dispose();
+    this.debris?.dispose();
+    this.debris = null;
+  }
+
+  /** A stretch of rim lets go (Debris): dust + a crumble. */
+  private onCrumble(at: THREE.Vector3): void {
+    const n = this.near(at);
+    if (n <= 0.05) return;
+    try {
+      this.ctx.fx.dust(at, 0.9, 0x8a7560);
+    } catch {
+      /* fx */
+    }
+    this.sound.crumble(n * 0.6);
   }
 }
 

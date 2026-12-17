@@ -101,7 +101,7 @@ registerMapAction({
   order: 30,
   tone: 'danger',
   toast: 'all',
-  aliases: ['void', 'erase'],
+  aliases: ['erase', 'voidline'],
   doc: 'the Void along the stroke (the brush width): the ground there stops existing, what stands on it falls in',
   run: (t: MapTarget) => {
     const s = sys;

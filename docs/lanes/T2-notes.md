@@ -1260,6 +1260,33 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   index.ts: god items World → Clipboard, Codex, map actions `clipboard.paste` / `clipboard.copy`, command `clip`
   (alias clipboard), agent state, bookmark part. Fragment `public/endpoint/features/T2-N17.md`. The task's one smoke
   (bm: clip copy ahead 60; clip paste … alt 150): boots clean, the clip + its thumbnail showed in the tray.
+- **T2-N16 The Void** (feature `src/features/god-void/`, name 'void', ids ['T2-N16'], slot postVehicle order 9,
+  `ctx.features.void: VoidApi`; config `VC` = CONFIG.features.void). `Shapes.ts` VoidShape = capsules {a, b, r target,
+  cur live} ABSOLUTE + SDF (`sdf` live / `sdfTarget`), `sdfAll`, `voidAt`, `packVoids` → `uniforms.ts` (PURE: RGBA32F
+  256×2 data texture of LOCAL capsules + 16 box/info vec4s, `uVoidN`; GLSL `gcaVoid()` + the discard / rim-band block).
+  **T2 hook in T3's `world/env/wet.ts patchMaterial`**: kinds 'road' + 'ground' get the chunk (discard inside, sparkly
+  violet band 1.6 m outside, screen-door crumble × glow). `Shaft.ts`: per void ONE group (noOriginShift, placed at
+  anchor − origin every frame): walls = every capsule's outline sampled every 2 m, kept where OUTSIDE the union of all
+  voids (bisected at crossings), extruded to rimMin − 600 (attr aWall = metres along, depth); floor quad = starfield;
+  `Mouth` (disc + glow ring). `Looks.ts` shared ShaderMaterials 'void.strata' / 'void.stars' (by VIEW DIRECTION:
+  bottomless) / 'void.glow' (additive rings), warmed at init. `Fall.ts`: 10 Hz broadphase AABB per void
+  (`collidersWithAabbIntersectingAabb`, thawNear while glow > 0.5), swallow = colliders lose the G.WORLD filter bit
+  (F13 sinkhole trick, NOT the spec's contact-filter hook: no T1 Physics edit, no per-pair JS callback), player =
+  `vehicle.groundless(true)`; free fall (damping 0) under 80 m, steered back inside when drifting under the rim, at
+  600 m: sky mouth (stored per body, ABSOLUTE) or setEnabled(false) / requestReset; heal pop (< 2 m under ground →
+  +1.2 m, 3 m/s up). `Void.ts`: system (input Delete / POWER / touch 🕳 fire slot 22, wheel widths, raw D-pad while
+  POWER held, rub = capsule every 4 m, `rubJob`, open/heal animation, hungry fingers (downhill-leaning, ≤ 4 prims/s),
+  4 Hz knock (traffic `dropCars`, `npcs.ragdollHit`), trees `terrain.blastTrees` when a capsule finishes opening,
+  statics 3/s (cityDamage lots: 3×3 footprint share ≥ 35 % → `collapse topple <id> set <set> dir <deg>` command, else
+  `damage.apply` impact), director bigMoment (≥ 5 in 3 s, towers 0.9), rim cam override 1.5 s, hit-stop first player
+  fall, map overlay (one stroke per void, NaN pen lifts), chip, red edge pulse near hungry rims, carReset → move out of
+  the void). `Debris.ts` (desktop): trails (≤ 64 instanced additive boxes along velocity) + rim crumble rocks (72
+  instanced, ballistic, shifted on originShift). `Sound.ts`. `hook.ts` (PURE `VOID_HOOK` {n, falling, insideLocal}).
+  Hooks: T6 `fleet/FleetVehicle.ts` predicate (wheel rays skip WORLD for falling bodies), T6 `PlayerVehicle.killFloor`
+  (groundless + falling → hardStop, not ground − 60), T8 `ragdolls/system.ts hAt` (−1e4 inside a void), mine
+  `camera/Occluder.ts clampAboveGround` (no ground / sea-level clamp inside a void: the chase cam follows the fall).
+  Delete in my Sky roads still wins when aiming at a road. Fragment `public/endpoint/features/T2-N16.md`. The task's
+  one smoke = a plain boot (checks the wet.ts chunk + the 3 warmed void shaders compile).
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -1383,6 +1410,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **N16 left**: player in raycast-wheel modes other than car / fleet (heavy trucks, bikes…) and on foot / walker do not
+  fall (their own ground rays); scatter props without a destroy path stay floating; elevated highway decks over a void
+  keep their (invisible) collider for bodies not swallowed; lakes / sea don't pour in (needs a T3 water-hole hook);
+  shadows of erased ground are not removed (depth material has no discard); no W06 slab modifier on the rim (visual
+  rocks only); phone long-press width sheet (width is a god-menu choice instead); voids not saved in layouts / bookmarks.
 - **N17 left**: pinch / twist on the phone ghost (cards + long-press rotate instead); Z05 graveyard `bury` is not used
   (it pools per geometry: a unique chunk geometry each = a draw call each; our rubble stays in the paste's one draw but
   has no collider once Z05 removes the body); textured materials are baked to their colour (no texture sampling);
