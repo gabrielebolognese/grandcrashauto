@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 893 · 2026-12-17
+Endpoint version: 894 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11776,6 +11776,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v894 · 2026-12-17:** Police helicopters, roadblocks and emergency scenes no longer stall the game after a far teleport: choppers fly in again around your new spot, far scenes clear, new units wait until the arrival has streamed. Try: wanted 4; teleport to a far place.
 
 - **v893 · 2026-12-17:** Exodus polish: 10 s before a known impact the music drops to one swelling string note (music hold on|off), papers and flyers blow through the emptied streets (exodus city; wait 50), a kaiju / UFO / tornado is followed live every 2 s so the crowd runs from where it is now, and the evacuees nearest the camera are full character-pool people.
 

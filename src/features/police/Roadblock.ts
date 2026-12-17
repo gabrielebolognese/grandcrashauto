@@ -8,6 +8,7 @@ import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
 import type { FleetVehicleHandle } from '../fleet/types';
 import { POLICE } from './config';
+import { streamingQuiet } from './ground';
 import { RoadFollower, walkAhead } from './nav';
 import type { PlayerInfo, Unit, Units, UnitKind } from './Units';
 
@@ -287,7 +288,7 @@ export class Roadblocks {
     const ctx = this.ctx;
     // the auto roadblock at heat ≥ 3
     if (heat >= 3 && !this.P.flying) {
-      this.timer -= dt;
+      if (!streamingQuiet(ctx)) this.timer -= dt; // an arrival streams: no road walk / spawns into cold cells
       if (this.timer <= 0) {
         this.timer = POLICE.roadblock.every;
         if (this.count < 2) this.ahead();
@@ -432,6 +433,24 @@ export class Roadblocks {
     B.instanceMatrix.needsUpdate = true;
     C.instanceMatrix.needsUpdate = true;
     this.dirty = false;
+  }
+
+  /** ASK-T1-mxr31enq · you teleported far: roadblocks beyond `r` m go now (their props fall through gone ground). */
+  dropFar(r: number): number {
+    const off = this.ctx.origin.offset;
+    const px = this.P.pos.x + off.x, pz = this.P.pos.z + off.z;
+    let n = 0;
+    for (let i = this.blocks.length - 1; i >= 0; i--) {
+      const b = this.blocks[i];
+      const dx = b.cx - px, dz = b.cz - pz;
+      if (dx * dx + dz * dz < r * r) continue;
+      for (const u of b.cars) this.squad.release(u, true);
+      this.remove(b);
+      this.blocks.splice(i, 1);
+      n++;
+    }
+    if (n) this.write();
+    return n;
   }
 
   private remove(b: Block): void {

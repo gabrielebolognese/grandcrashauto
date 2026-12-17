@@ -7,6 +7,7 @@ import type { GameContext } from '../../game/contracts';
 import type { CharacterHandle } from '../characters/types';
 import { PART } from '../fleet/types';
 import { POLICE } from './config';
+import { groundNear, streamingQuiet } from './ground';
 import type { PlayerInfo, Unit, UnitKind, Units } from './Units';
 
 /**
@@ -117,7 +118,7 @@ export class Emergency {
   /** Big crash at a LOCAL point: responders if it's near you and near a road (cooldown, ≤ maxScenes). */
   auto(p: THREE.Vector3): void {
     const E = POLICE.emergency;
-    if (this.cool > 0 || this.scenes.length >= E.maxScenes) return;
+    if (this.cool > 0 || this.scenes.length >= E.maxScenes || streamingQuiet(this.ctx)) return;
     if (p.distanceTo(this.P.pos) > E.radius) return;
     const net = this.squad.net;
     if (!net) return;
@@ -271,15 +272,35 @@ export class Emergency {
       const lat = role === 'fire' ? side * 2.2 : side * 3;
       const tx = role === 'cop' ? sx + dx * 2 : sc.ax - dx * want - dz * lat;
       const tz = role === 'cop' ? sz + dz * 2 : sc.az - dz * want + dx * lat;
-      const c: Crew = { h, role, unit: u, x: sx, z: sz, y: this.ground(sx, sz), tx, tz, yaw: Math.atan2(dx, dz), state: 'walk', spray: false, t: 0 };
+      const c: Crew = { h, role, unit: u, x: sx, z: sz, y: this.ground(sx, sz, v.position.y), tx, tz, yaw: Math.atan2(dx, dz), state: 'walk', spray: false, t: 0 };
       h.setPose(sx - off.x, c.y, sz - off.z, c.yaw);
       sc.crews.push(c);
     }
   }
 
-  private ground(ax: number, az: number): number {
+  /** Ground at an ABSOLUTE point; `fallback` when that is a cold cell (far from you / an arrival streaming). */
+  private ground(ax: number, az: number, fallback: number): number {
     const off = this.ctx.origin.offset;
-    return this.ctx.world.groundHeightAt(ax - off.x, az - off.z);
+    return groundNear(this.ctx, this.P, ax - off.x, az - off.z, fallback);
+  }
+
+  /** ASK-T1-mxr31enq · you teleported far: scenes beyond `r` m are gone (crews away, units despawned). */
+  dropFar(r: number): number {
+    const off = this.ctx.origin.offset;
+    const px = this.P.pos.x + off.x, pz = this.P.pos.z + off.z;
+    let n = 0;
+    for (let i = this.scenes.length - 1; i >= 0; i--) {
+      const sc = this.scenes[i];
+      const dx = sc.ax - px, dz = sc.az - pz;
+      if (dx * dx + dz * dz < r * r) continue;
+      for (const c of sc.crews) if (c.h.alive) c.h.dispose();
+      sc.crews.length = 0;
+      for (const u of sc.units) this.squad.release(u, true);
+      this.scenes.splice(i, 1);
+      leakWatch.released(sc);
+      n++;
+    }
+    return n;
   }
 
   private crews(sc: Scene, dt: number): void {
@@ -313,7 +334,7 @@ export class Emergency {
           c.x += (dx / d) * st;
           c.z += (dz / d) * st;
           c.yaw = Math.atan2(dx, dz);
-          if ((c.t * 10) % 3 < 1) c.y = this.ground(c.x, c.z);
+          if ((c.t * 10) % 3 < 1) c.y = this.ground(c.x, c.z, c.y);
         }
       }
       if (c.state === 'work') {
@@ -343,14 +364,14 @@ export class Emergency {
       if (sc.splashT <= 0) {
         sc.splashT = 0.35;
         _v.set(sc.aimX - off.x + (Math.random() - 0.5) * 3, sc.ay, sc.aimZ - off.z + (Math.random() - 0.5) * 3);
-        _v.y = this.ground(sc.aimX, sc.aimZ) + 0.2;
+        _v.y = this.ground(sc.aimX, sc.aimZ, sc.ay) + 0.2;
         _w.set(0, 3, 0);
         ctx.fx.splash?.({ position: _v, velocity: _w, size: 1.4 });
       }
       if (sc.sprayT >= E.spray) {
         sc.sprayT = 0;
         _v.set(sc.aimX - off.x, sc.ay, sc.aimZ - off.z);
-        _v.y = this.ground(sc.aimX, sc.aimZ);
+        _v.y = this.ground(sc.aimX, sc.aimZ, sc.ay);
         const r = E.sprayRadius;
         let n = ctx.fx.extinguish?.(_v, r) ?? 0;
         n += ctx.fleet && 'extinguishNear' in ctx.fleet ? (ctx.fleet as unknown as { extinguishNear(p: THREE.Vector3, r: number): number }).extinguishNear(_v, r) : 0;
@@ -423,7 +444,7 @@ export class Emergency {
     const n = Math.min(6, Math.floor(70 * k * dt + Math.random()));
     if (n <= 0) return;
     const ax = sc.aimX - off.x, az = sc.aimZ - off.z;
-    const ay = this.ground(sc.aimX, sc.aimZ) + 0.6;
+    const ay = this.ground(sc.aimX, sc.aimZ, sc.ay) + 0.6;
     const dx = ax - x, dz = az - z;
     const d = Math.sqrt(dx * dx + dz * dz) || 1;
     const h = 15 + d * 0.25; // horizontal speed

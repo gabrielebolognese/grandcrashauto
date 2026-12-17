@@ -249,6 +249,17 @@ export class Units {
     this.list.length = 0;
   }
 
+  /** ASK-T1-mxr31enq · you teleported far: units beyond r (LOCAL distance to you) despawn now. */
+  dropFar(r: number): number {
+    let n = 0;
+    for (const u of this.list) {
+      if (u.removed || u.v.position.distanceToSquared(this.P.pos) < r * r) continue;
+      this.release(u, true);
+      n++;
+    }
+    return n;
+  }
+
   /** R: units within r of the reset point go away. */
   clearNear(p: THREE.Vector3, r: number): number {
     let n = 0;

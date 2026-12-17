@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import { POLICE, type PoliceMode } from './config';
+import { COLD_R, streamingQuiet } from './ground';
 import { POLICE_DEFS } from './defs';
 import { Heat } from './Heat';
 import { Chopper } from './Chopper';
@@ -40,6 +41,9 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   private slowT = 0;
   private prevPos = new THREE.Vector3();
   private havePrev = false;
+  /** Perf spans (ids from ctx.perf.id in init). */
+  private spans = { units: -1, squad: -1, blocks: -1, rescue: -1, choppers: -1 };
+  jumps = 0;
 
   constructor(readonly ctx: GameContext) {
     this.heatS = new Heat(ctx);
@@ -55,6 +59,12 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
 
   init(): void {
     const ctx = this.ctx;
+    const sp = this.spans;
+    sp.units = ctx.perf.id('police.units');
+    sp.squad = ctx.perf.id('police.dispatch');
+    sp.blocks = ctx.perf.id('police.roadblocks');
+    sp.rescue = ctx.perf.id('police.emergency');
+    sp.choppers = ctx.perf.id('police.choppers');
     for (const d of POLICE_DEFS) ctx.fleet?.registerDef(d);
     this.blocks.init();
     this.rescue.init();
@@ -170,14 +180,26 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
   update(dt: number): void {
     if (dt <= 0) return;
     this.time += dt;
+    const perf = this.ctx.perf;
+    const sp = this.spans;
     this.player(dt);
     this.heatS.update(dt);
+    perf.begin(sp.units);
     this.squad.update(dt, this.time);
+    perf.end(sp.units);
     this.lost();
+    perf.begin(sp.squad);
     this.manageSquad(dt);
+    perf.end(sp.squad);
+    perf.begin(sp.blocks);
     this.blocks.update(dt, this.heatS.level);
+    perf.end(sp.blocks);
+    perf.begin(sp.rescue);
     this.rescue.update(dt);
+    perf.end(sp.rescue);
+    perf.begin(sp.choppers);
     this.choppers(dt);
+    perf.end(sp.choppers);
     if (this.slowT > 0) {
       this.slowT -= this.ctx.engine.realDt;
       if (this.slowT <= 0) this.ctx.game.holdTimeScale('police.pileup', null);
@@ -208,6 +230,9 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
         if (P.vel.lengthSq() > 400 * 400) P.vel.set(0, 0, 0); // teleport
       }
     }
+    // a far jump (teleport / Become far away; prevPos is origin-shifted with the world): everything we keep out
+    // there would work on cold cells every frame (helicopter height probes, crews, props falling through no ground)
+    if (this.havePrev && P.pos.distanceToSquared(this.prevPos) > COLD_R * COLD_R) this.jumped();
     this.prevPos.copy(P.pos);
     this.havePrev = true;
     const hs = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z);
@@ -220,6 +245,18 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     }
     const mode = ctx.game.mode as string;
     P.flying = mode === 'plane' || mode === 'heli' || (mode !== 'car' && P.pos.y - ctx.world.groundHeightAt(P.pos.x, P.pos.z) > 14);
+  }
+
+  /** ASK-T1-mxr31enq · you jumped far: choppers come in again around you, far scenes / roadblocks / units go. */
+  private jumped(): void {
+    this.jumps++;
+    this.heli?.jump();
+    this.news?.jump();
+    this.storyX = this.storyZ = NaN;
+    this.blocks.dropFar(COLD_R);
+    this.rescue.dropFar(COLD_R);
+    this.squad.dropFar(COLD_R);
+    this.spawnT = Math.max(this.spawnT, 2);
   }
 
   /** Out of sight long enough after they had you: they give up. */
@@ -245,7 +282,7 @@ export class PoliceSystem implements FeatureSystem, PoliceApi {
     if (this.P.flying) want = Math.min(want, 2);
     const chase = s.count('chase');
     if (chase < want) {
-      this.spawnT -= dt;
+      if (!streamingQuiet(this.ctx)) this.spawnT -= dt; // an arrival streams: no spawns into cold cells
       if (this.spawnT <= 0) {
         this.spawnT = U.spawnEvery;
         this.spawnChaser(level);

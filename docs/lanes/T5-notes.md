@@ -659,6 +659,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `police`, `wanted` (alias heat), `roadblock`, `emergency`, `newschopper`; spawnables `police.roadblock /
     firetruck / ambulance` (group Traffic); god World → Police; Codex R06; endpoint `features/R06.md`.
 
+- **ASK-T1-mxr31enq police teleport hitches:** after a far teleport the origin shift left the choppers (and far
+  emergency scenes / roadblocks / units) km away, probing `groundHeightAt` there every frame = cold terrain sample +
+  highway corridor build. Fix: `police/ground.ts` `groundNear(ctx, P, x, z, fallback)` (fallback beyond COLD_R 1000 m or
+  while `streaming.quiet`) for every chopper / crew height probe; `PoliceSystem.player()` detects a jump > 1000 m →
+  `jumped()`: choppers `jump()` (re-enter from the ring around you; down / out → off), `dropFar` on roadblocks,
+  scenes, units. Chaser spawns / auto roadblocks / auto emergency wait while `streaming.quiet`. Perf spans
+  `police.units / dispatch / roadblocks / emergency / choppers`.
+
 - **ASK-T1-mxqojj6m Z03 draw audit fixes:**
   - Towers (`src/towers/Towers.ts`): ALL towers draw through 3 objects: `towers-opaque` BatchedMesh (stone + gold in
     one material: per-vertex `aMetal` blends r0.92 m0 → r0.35 m0.7), `towers-crystal` BatchedMesh (transparent,

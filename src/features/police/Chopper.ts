@@ -6,6 +6,7 @@ import { warmMaterials } from '../../core/warm';
 import type { GameContext, TrailHandle } from '../../game/contracts';
 import type { DestructibleHandle } from '../damage/types';
 import { POLICE } from './config';
+import { groundNear } from './ground';
 import type { PlayerInfo } from './Units';
 
 /**
@@ -159,6 +160,10 @@ export class Chopper {
   private trail: TrailHandle | null = null;
   private spin = 0;
   private outT = 0;
+  /** Last ground heights answered under it / under its goal / under the searchlight (fallbacks for cold cells). */
+  private gSelf = 0;
+  private gGoal = 0;
+  private gAim = 0;
   /** Seconds before it may come back after being shot down. */
   cool = 0;
   downs = 0;
@@ -215,8 +220,9 @@ export class Chopper {
     const P = this.P;
     const a = Math.random() * Math.PI * 2;
     const r = this.role === 'news' ? 900 : 700;
-    const g = this.ctx.world.groundHeightAt(P.pos.x + Math.sin(a) * r, P.pos.z + Math.cos(a) * r);
+    const g = groundNear(this.ctx, P, P.pos.x + Math.sin(a) * r, P.pos.z + Math.cos(a) * r, P.pos.y);
     if (this.state === 'off') {
+      this.gSelf = this.gGoal = g;
       this.group.position.set(P.pos.x + Math.sin(a) * r, Math.max(P.pos.y, g) + 180, P.pos.z + Math.cos(a) * r);
       this.vel.set(-Math.sin(a) * 40, 0, -Math.cos(a) * 40);
     }
@@ -232,6 +238,28 @@ export class Chopper {
       this.state = 'out';
       this.outT = 0;
     }
+  }
+
+  /**
+   * ASK-T1-mxr31enq · you teleported far: the origin shift left it kilometres away above cold terrain. Flying back
+   * (or falling / leaving out there) would probe cold ground every frame: come in again from the ring around you.
+   */
+  jump(): void {
+    if (this.state === 'off') return;
+    if (this.state === 'down' || this.state === 'out') {
+      this.off();
+      return;
+    }
+    const P = this.P;
+    const a = Math.random() * Math.PI * 2;
+    const r = this.role === 'news' ? 900 : 700;
+    this.group.position.set(P.pos.x + Math.sin(a) * r, P.pos.y + 180, P.pos.z + Math.cos(a) * r);
+    this.vel.set(-Math.sin(a) * 40, 0, -Math.cos(a) * 40);
+    this.gSelf = this.gGoal = this.gAim = P.pos.y;
+    this.aim.set(0, 0, 0);
+    this.state = 'in';
+    this.t = 0;
+    this.d?.setPose(this.group.position);
   }
 
   private register(): void {
@@ -286,7 +314,7 @@ export class Chopper {
       _e.set(0.25, this.yaw, 0.35 * Math.sin(this.t * 3));
       g.quaternion.setFromEuler(_e);
       this.rotor.rotation.y += dt * 12;
-      const gy = ctx.world.groundHeightAt(p.x, p.z);
+      const gy = (this.gSelf = groundNear(ctx, this.P, p.x, p.z, this.gSelf));
       if (p.y <= gy + 1.2 || this.t > 14) {
         _v.copy(p);
         _v.y = Math.max(gy, p.y - 1);
@@ -309,7 +337,7 @@ export class Chopper {
     } else if (P.flying) {
       _d.copy(P.pos).addScaledVector(P.fwd, -H.flyDist);
       _d.y = 0;
-      alt = Math.max(30, P.pos.y - ctx.world.groundHeightAt(P.pos.x, P.pos.z) + 25);
+      alt = Math.max(30, P.pos.y - groundNear(ctx, P, P.pos.x, P.pos.z, P.pos.y - 30) + 25);
       speedMax = Math.max(60, P.speed * 1.15 + 20);
     } else {
       this.orbit += dt * 0.16;
@@ -327,8 +355,9 @@ export class Chopper {
         return;
       }
     }
-    const gy = ctx.world.groundHeightAt(_d.x, _d.z);
-    _d.y = Math.max(gy, ctx.world.groundHeightAt(p.x, p.z)) + alt;
+    const gy = (this.gGoal = groundNear(ctx, P, _d.x, _d.z, this.gGoal));
+    this.gSelf = groundNear(ctx, P, p.x, p.z, this.gSelf);
+    _d.y = Math.max(gy, this.gSelf) + alt;
     // fly there (arrive behaviour)
     _v.subVectors(_d, p);
     const dist = _v.length();
@@ -369,7 +398,7 @@ export class Chopper {
     _v.set(P.pos.x + Math.sin(time * 0.7) * wob, P.pos.y, P.pos.z + Math.cos(time * 0.53) * wob);
     if (this.aim.lengthSq() === 0) this.aim.copy(_v);
     this.aim.lerp(_v, Math.min(1, dt * 2.2));
-    const gy = this.ctx.world.groundHeightAt(this.aim.x, this.aim.z);
+    const gy = (this.gAim = groundNear(this.ctx, P, this.aim.x, this.aim.z, this.gAim));
     this.aim.y = Math.max(gy, Math.min(this.aim.y, P.pos.y));
     // apex = the pod under the nose
     _w.set(0, -0.8, 1.2).applyQuaternion(this.group.quaternion).add(this.group.position);
