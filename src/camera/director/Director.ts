@@ -94,6 +94,13 @@ export interface DirectorApi {
   cut?(at: THREE.Vector3, o?: { radius?: number; seconds?: number; kind?: ShotKind }): string;
   /** G03: follow a falling subject down to its impact (works with the director off: one take). Report text. */
   follow?(f: DirectorFollow): string;
+  /**
+   * T2-N06 storyboard: hold the automatic take-overs off while `owner` is on (the saved mode is untouched); forced
+   * shots (`take`, `cut`) still run, without the take slate.
+   */
+  suspend?(owner: string, on: boolean): void;
+  /** T2-N06: a forced shot now: kind null = the best for the subject; at (LOCAL) null = on you. Report text. */
+  take?(kind: ShotKind | null, at: THREE.Vector3 | null, seconds: number, radius?: number): string;
   /** G03: offer a take for `seconds` (WATCH IT context button; O / pad DIRECTOR run it meanwhile); null = withdraw it
    * (only if `id` matches the live one when given). */
   offer?(o: DirectorOffer | null, id?: string): void;
@@ -350,7 +357,17 @@ export class Director implements DirectorApi {
 
   // ─────────────────────────────── API ───────────────────────────────
   get on(): boolean {
-    return this.mode !== 'off';
+    return this.mode !== 'off' && this.holds.size === 0;
+  }
+
+  /** T2-N06: owners holding the automatic take-overs off (a storyboard playing); forced shots still run, quietly. */
+  private readonly holds = new Set<string>();
+  suspend(owner: string, on: boolean): void {
+    if (on) this.holds.add(owner);
+    else this.holds.delete(owner);
+  }
+  get suspended(): boolean {
+    return this.holds.size > 0;
   }
 
   get shot(): ShotKind | null {
@@ -1030,7 +1047,7 @@ export class Director implements DirectorApi {
     this.lastStart = this.clock;
     this.novelty.set(c.kind, this.clock);
     this.takeovers++;
-    this.view?.take?.(this.takeovers, c.kind);
+    if (!this.holds.size) this.view?.take?.(this.takeovers, c.kind);
     this.fresh = true;
     this.followSubject = c.force && this.followHint;
     this.followHint = false;

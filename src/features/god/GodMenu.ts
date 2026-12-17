@@ -39,6 +39,11 @@ export interface GodApi {
   surprise(seed?: number): string;
   /** G11: open on the Codex tab (F1), optionally on one entry's page. */
   openCodex(id?: string): string;
+  /**
+   * T2-N06 storyboard: pick mode. Opens the menu; the next card tapped is NOT run: cb gets its gca command (and name /
+   * icon / tab), then the menu closes. Closing without a pick calls cb(null).
+   */
+  pick?(cb: (c: { command: string; name: string; icon: string; tab: string } | null) => void, tab?: TabId): string;
 }
 
 /**
@@ -154,9 +159,30 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
     return this.report();
   }
 
+  /** T2-N06: pick mode (see GodApi.pick). */
+  private picker: ((c: { command: string; name: string; icon: string; tab: string } | null) => void) | null = null;
+  pick(cb: (c: { command: string; name: string; icon: string; tab: string } | null) => void, tab?: TabId): string {
+    const prev = this.picker;
+    this.picker = null;
+    prev?.(null);
+    const r = this.open(tab);
+    if (r.startsWith('error')) {
+      cb(null);
+      return r;
+    }
+    this.picker = cb;
+    this.ctx.events.emit('toast', { text: '🎬 Storyboard: tap a card to make it a beat', ms: 2200 });
+    return 'pick a card';
+  }
+
   close(instant = false): void {
     if (!this.openFlag) return;
     const { ctx } = this;
+    if (this.picker) {
+      const cb = this.picker;
+      this.picker = null;
+      setTimeout(() => cb(null), 0);
+    }
     this.cancelHold();
     this.openFlag = false;
     this.syncVisit();
@@ -617,6 +643,20 @@ export class GodMenu implements FeatureSystem, GodHost, GodApi {
       return;
     }
     if (card.kind === 'slider' || card.kind === 'choice') return;
+    if (this.picker) {
+      // T2-N06 pick mode: hand the card's command to the storyboard instead of running it
+      const cmd = card.command();
+      if (!cmd) {
+        ctx.events.emit('toast', { text: `⚠ ${card.name} has no command to put in a beat`, ms: 1600 });
+        return;
+      }
+      const cb = this.picker;
+      this.picker = null;
+      uiSound('confirm');
+      this.close();
+      setTimeout(() => cb({ command: cmd, name: card.name, icon: card.icon, tab: card.tab }), 0);
+      return;
+    }
     if (card.kind === 'surprise') {
       uiSound('confirm');
       this.view?.launch(card);

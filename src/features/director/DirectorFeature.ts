@@ -238,6 +238,18 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     return this.core.force(o.kind ?? (r > 90 ? 'wide' : 'orbit'), at, o.seconds ?? 5, r);
   }
 
+  /** T2-N06: storyboard playback holds the automatic take-overs off (saved mode untouched). */
+  suspend(owner: string, on: boolean): void {
+    this.core.suspend(owner, on);
+  }
+
+  /** T2-N06: a forced shot (storyboard beats). */
+  take(kind: ShotKind | null, at: THREE.Vector3 | null, seconds: number, radius?: number): string {
+    // a lens waiting at a point (a meteor's impact spot): the watch take, impact slow-mo + cut when it hits
+    if (kind === 'anticipation' && at) return this.core.watch(at, seconds, radius);
+    return this.core.force(kind, at, seconds, radius);
+  }
+
   /** O / pad DIRECTOR: off → on → on + quick replay → off. */
   cycle(): void {
     const next = this.core.mode === 'off' ? 'on' : this.core.mode === 'on' ? 'auto' : 'off';

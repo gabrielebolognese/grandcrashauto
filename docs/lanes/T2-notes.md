@@ -741,6 +741,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   timeloops / timeloop), god items tab 'time' section 'Time loops', Codex T2-N03, fragment `public/endpoint/features/T2-N03.md`.
   Decision: "keep my spot" defaults ON (new takes start where you are; off = beside take 1's start, not ON it).
 
+- **T2-N06 Storyboard** (`src/features/storyboard/`, feature 'storyboard', postCamera order 90, `ctx.features.storyboard`):
+  `model.ts` (Board / Beat types, validate, `board:j…` plain / `board:z…` deflate codes, `board add` option parser, seeded
+  `rnd`), `Player.ts` (setup via `teleport.teleportTo` / become / time / weather → 3-2-1 clapper → story clock on REAL time ×
+  active slow factor (slow beats stretch), impact gates (clock clamped just before the next beat until an impact event),
+  WHERE → ABSOLUTE (`{at}` `{x}` `{z}` `{xz}` or auto ` at X Z` for AT_FAMILIES), per-beat camera: director shots via the
+  new `DirectorApi.take` (anticipation + at = `Director.watch`), our `BeatCamera` override for static / worm (+ orbit
+  fallback); `suspend('storyboard')` holds the director's auto take-overs + its take slate), `Panel.ts` (sheet: header,
+  setup chips, beat editor, timeline drag / edge-drag, keys, pad nav over `[data-nav]`), `Titles.ts` + `storyboard.css`
+  (letterbox, 3 title styles, clapper, sting, ticker, tap-to-stop catcher, `#ui-root.sb-hide-hud`), `AutoTrailer.ts` (own
+  48-slot moment log from events: ABSOLUTE, merged 3 s / 60 m; auto board + 3 demos), `Sound.ts` (tick, clap, braam hit,
+  drum riser, sting). God menu `pick(cb)` added to GodMenu (pick mode: the next card's command goes to the callback).
+  Command `board …` (alias storyboard), F7, World → Storyboard god items, Codex T2-N06, bookmark part (`board load <j code>`),
+  `?board=<code>` opens it with ACTION armed. Not smoke-tested (build-don't-test).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -846,6 +860,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **N06 left**: spawned objects are not used as camera subjects (commands return report strings, no handles): shots
+  frame the WHERE point; F11 cine-sound layering not wired (own synth always plays); no per-beat blend option (hard
+  cuts only); god pick mode ignores slider / choice cards.
 - **N03 left**: G14 bookmark part / G06 layouts for takes (spec: later); truck trailers are not replayed (tractor only);
   fleet-def takes replay with the def's random paint (garage cars keep your paint); recorded horn / turbo / weapon marks
   are stored but not re-fired; foot clips are guessed from speed (walker clip not exposed). Not smoke-tested (build-don't-test).
