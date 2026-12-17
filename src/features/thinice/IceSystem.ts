@@ -5,7 +5,7 @@ import type { FeatureSystem } from '../../game/features';
 import { G, RAPIER as R, groups } from '../../core/Physics';
 import { len2 } from '../../core/math';
 import { warmMaterials } from '../../core/warm';
-import { libMaterial } from '../../core/materials';
+import { libMaterial, sharedBasic, sharedStandard } from '../../core/materials';
 import { CONFIG } from '../../config';
 import { lakesInRect } from '../../terrain/gen/height';
 import { lakeBody, newWaterInfo, waterBodiesNear } from '../../terrain/gen/water';
@@ -20,6 +20,7 @@ import { Floes } from './Floes';
 import { Dressing } from './Dressing';
 import { boomSound, breakSound, freezeSound, pingSound, throughSound } from './sound';
 import { Ridges } from './Ridges';
+import type { Rink } from './Rink';
 import { shaftMaterial, warmGeometry, warmIceMaterial } from './shader';
 
 /** Public API: ctx.features.thinice. */
@@ -163,7 +164,7 @@ export class IceSystem implements FeatureSystem, IThinIce {
     this.shaft.frustumCulled = false;
     this.shaft.renderOrder = 5;
     ctx.engine.scene.add(this.shaft);
-    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }, { material: sm }, { material: libMaterial('vc.flat', ctx), instanced: 'color' }, { material: libMaterial('vc.flat', ctx), instanced: true }]);
+    warmMaterials(ctx, [{ material: warmIceMaterial(), geometry: warmGeometry() }, { material: sm }, { material: libMaterial('vc.flat', ctx), instanced: 'color' }, { material: libMaterial('vc.flat', ctx), instanced: true }, { material: libMaterial('vc.flat', ctx) }, { material: sharedBasic({ color: 0xffffff, vertexColors: true }) }, { material: sharedStandard({ color: 0x15161a, roughness: 0.6 }) }]);
     ICE_HOOK.gripAt = (x, y, z, mass) => this.gripAt(x, y, z, mass);
     this.unsubs.push(
       ctx.events.on('damage.hit', (e) => this.onDamage(e.input)),
@@ -1118,6 +1119,28 @@ export class IceSystem implements FeatureSystem, IThinIce {
     return `ice thickness ${this.wantThick} m${this.list.length ? ' (every frozen sheet)' : ' (next freeze)'}`;
   }
 
+  /** T6-N05-b: the hockey rink of a sheet (null = none). */
+  rinkOf(id: number): Rink | null {
+    return this.dress.get(id)?.rink ?? null;
+  }
+
+  /** The nearest sheet with a rink. */
+  nearestRink(): { sheet: Sheet; rink: Rink } | null {
+    const f = this.focusAbs();
+    let best: { sheet: Sheet; rink: Rink } | null = null;
+    let bd = Infinity;
+    for (const s of this.list) {
+      const r = this.rinkOf(s.id);
+      if (!r || !s.ready || s.thawing) continue;
+      const d = len2(r.cx - f.x, r.cz - f.z);
+      if (d < bd) {
+        bd = d;
+        best = { sheet: s, rink: r };
+      }
+    }
+    return best;
+  }
+
   /** Ice skaters on the nearest sheet. */
   skaters(n: number): string {
     const s = this.nearestSheet();
@@ -1211,6 +1234,23 @@ export class IceSystem implements FeatureSystem, IThinIce {
         this.ctx.events.emit('thinice.ridge', { sheet: s.id, position: new THREE.Vector3(c.x - o.x, s.top, c.z - o.z), radius: rr, segments: made });
         return `pressure ridge: ${made} segments in a ${Math.round(rr)} m ring on ${s.name} (walls one way, kickers the other)`;
       }
+      case 'rink':
+      case 'hockey': {
+        const what = (words[1] ?? 'status').toLowerCase();
+        let nr = this.nearestRink();
+        if (!nr && what === 'go') {
+          // a pond with a rink in front of you
+          const r = this.ctx.commands.run('spawn thinice.pond');
+          return `${r} · a frozen pond with a hockey rink (run "ice rink go" again in a few seconds)`;
+        }
+        if (!nr) return 'error: no rink yet (lakes and ponds with room get one: ice freeze nearest, or spawn thinice.pond)';
+        if (what === 'go') return this.ctx.commands.run(`teleport thinice.rink.${nr.sheet.id}`);
+        if (what === 'faceoff' || what === 'reset' || what === 'puck') {
+          nr.rink.reset();
+          return `faceoff on ${nr.sheet.name}`;
+        }
+        return `${nr.sheet.name} ${nr.rink.status()}`;
+      }
       case 'convoy':
         return this.convoy();
       case 'skaters':
@@ -1263,4 +1303,4 @@ export class IceSystem implements FeatureSystem, IThinIce {
 }
 
 export const ICE_DOC =
-  'ice freeze [here|nearest|<place>|at X Z] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice ridge [here|centre] [radius m 40] | clear (a pressure ridge ring: tilted slabs, walls one way, kickers the other; big blasts make them by themselves) · ice status';
+  'ice freeze [here|nearest|<place>|at X Z] [thickness m] (freeze the lake / sea bay you stand on or the nearest one, 3 s from the shore; 0.15 eggshell · 0.5 normal · 1.2 truck road · 3 jumbo runway) · ice thaw [all] · ice thickness <m> (every sheet + the next) · ice crack [here|centre|all] [power] (a blast hole + cracks; all = a crack storm) · ice convoy (3 fuel tankers on the ice road, 50 km/h; 1 on phones) · ice skaters [n] · ice rink [go|faceoff|status] (the hockey rink on the nearest frozen lake / pond: go = teleport beside it, or spawn a pond with one; faceoff = puck back on the centre dot) · ice go (teleport onto the nearest frozen lake\'s ice road; freezes one first) · ice cam under (the ice opens under your car: the under-ice camera) · ice ridge [here|centre] [radius m 40] | clear (a pressure ridge ring: tilted slabs, walls one way, kickers the other; big blasts make them by themselves) · ice status';

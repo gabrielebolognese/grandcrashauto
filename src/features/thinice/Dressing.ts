@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import type { GameContext } from '../../game/contracts';
 import { libMaterial } from '../../core/materials';
 import { Rng } from '../../core/rng';
@@ -9,6 +10,8 @@ import '../ragdolls/types';
 import type { DestructibleHandle } from '../damage/types';
 import { ICE } from './config';
 import { BROKEN, type Sheet } from './Sheet';
+import { Rink } from './Rink';
+import { RINK_HL } from './shader';
 
 /**
  * T6-N05 · what lives on a sheet: the ice road (orange marker poles + white plough banks along the chord), the
@@ -25,6 +28,8 @@ const _c = new THREE.Color();
 const _e = new THREE.Euler();
 const _hv = new THREE.Vector3();
 const _hc = new THREE.Vector3();
+const _ct = { x: 0, y: 0, z: 0 };
+const _cv = { x: 0, y: 0, z: 0 };
 
 function colored(g: THREE.BufferGeometry, r: number, gg: number, b: number): THREE.BufferGeometry {
   const n = g.attributes.position.count;
@@ -118,8 +123,45 @@ export class Dressing {
   private hutMesh: THREE.InstancedMesh | null = null;
   readonly huts: Hut[] = [];
   readonly skaters: Skater[] = [];
+  /** T6-N05-b: the hockey rink (lakes and ponds; null when no 72 × 42 m of interior ice fits). */
+  rink: Rink | null = null;
 
   constructor(private ctx: GameContext, private sheet: Sheet) {}
+
+  /** Find room for the rink: interior ice, 50–150 m off the ice road (seen on arrival), never across it. */
+  private placeRink(): void {
+    const sh = this.sheet;
+    if (!ICE.rink || sh.kind === 'sea') return;
+    const T = sh.tileSize;
+    const r = sh.road;
+    const roadTheta = r ? Math.atan2(-(r.bz - r.az), r.bx - r.ax) : 0;
+    const thetas = [roadTheta, roadTheta + Math.PI / 2, 0, Math.PI / 4];
+    if (sh.pond) {
+      const c = sh.seedAbs;
+      if (Rink.fits(sh, c.x, c.z, 0)) this.rink = new Rink(this.ctx, sh, c.x, c.z, 0);
+      return;
+    }
+    const cand: { k: number; score: number }[] = [];
+    for (let k = 0; k < sh.n; k++) {
+      if (sh.shore[k] < 0.25) continue;
+      const ax = sh.ax0 + (sh.ti[k] + 0.5) * T;
+      const az = sh.az0 + (sh.tj[k] + 0.5) * T;
+      const rd = sh.roadDist(ax, az);
+      if (rd < RINK_HL + ICE.roadHalf + 10) continue;
+      cand.push({ k, score: Number.isFinite(rd) ? Math.abs(rd - 85) : -sh.shore[k] * 100 });
+    }
+    cand.sort((a, b) => a.score - b.score);
+    for (let c = 0; c < Math.min(90, cand.length); c++) {
+      const k = cand[c].k;
+      const ax = sh.ax0 + (sh.ti[k] + 0.5) * T;
+      const az = sh.az0 + (sh.tj[k] + 0.5) * T;
+      for (const th of thetas) {
+        if (!Rink.fits(sh, ax, az, th)) continue;
+        this.rink = new Rink(this.ctx, sh, ax, az, th);
+        return;
+      }
+    }
+  }
 
   build(): void {
     geos();
@@ -177,6 +219,15 @@ export class Dressing {
       }
       this.poles.castShadow = true;
     }
+    // ── the hockey rink
+    this.placeRink();
+    try {
+      this.rink?.build();
+    } catch (e) {
+      console.warn('[thinice] rink', e);
+      this.rink?.dispose();
+      this.rink = null;
+    }
     // ── huts (off the road, not on the shore rim)
     const area = sh.n * sh.tileSize * sh.tileSize;
     const nH = Math.round(Math.max(6, Math.min(20, area / 40000)) * (ICE.huts / 12));
@@ -190,6 +241,7 @@ export class Dressing {
         const ax = sh.ax0 + (sh.ti[k] + rng.next()) * sh.tileSize;
         const az = sh.az0 + (sh.tj[k] + rng.next()) * sh.tileSize;
         if (sh.roadDist(ax, az) < ICE.roadHalf + 14) continue;
+        if (this.rink?.covers(ax, az, 10)) continue;
         const yaw = rng.next() * Math.PI * 2;
         const x = ax - sh.ax0;
         const z = az - sh.az0;
@@ -238,6 +290,7 @@ export class Dressing {
       const cx = (sh.ti[k] + 0.5) * sh.tileSize;
       const cz = (sh.tj[k] + 0.5) * sh.tileSize;
       if (sh.roadDist(sh.ax0 + cx, sh.az0 + cz) < ICE.roadHalf + 8) continue;
+      if (this.rink?.covers(sh.ax0 + cx, sh.az0 + cz, 14)) continue;
       let h: CharacterHandle;
       try {
         h = chars.create({ seed: (rng.next() * 1e9) >>> 0 });
@@ -254,9 +307,19 @@ export class Dressing {
   /** Per frame: skaters glide, huts sink when their tile goes. */
   update(dt: number): void {
     const sh = this.sheet;
+    this.rink?.update(dt);
     const o = this.ctx.origin.offset;
     const bx = sh.ax0 - o.x;
     const bz = sh.az0 - o.z;
+    // the player's car mows skaters down (T6-N05-b)
+    let car = false;
+    const veh = this.ctx.vehicle;
+    const cb = veh?.active && this.skaters.length ? veh.chassis : null;
+    if (cb && (this.ctx.game.mode ?? 'car') === 'car') {
+      const ct = cb.translation(_ct as RAPIER.Vector);
+      const cv = cb.linvel(_cv as RAPIER.Vector);
+      car = cv.x * cv.x + cv.z * cv.z > 9 && Math.abs(ct.y - sh.top) < 3;
+    }
     for (const s of this.skaters) {
       if (s.gone) continue;
       s.a += s.w * dt;
@@ -265,6 +328,10 @@ export class Dressing {
       const k = sh.tileAtAbs(sh.ax0 + x, sh.az0 + z);
       if (k < 0 || sh.state[k] === BROKEN || sh.crack[k] > 0.6 || sh.thawing) {
         this.fall(s, bx + x, bz + z);
+        continue;
+      }
+      if (car && (bx + x - _ct.x) ** 2 + (bz + z - _ct.z) ** 2 < 2.4 * 2.4) {
+        this.fall(s, bx + x, bz + z, _cv.x * 0.9, Math.max(3, _cv.y + 4), _cv.z * 0.9);
         continue;
       }
       // tangent heading + a skater's lean into the turn
@@ -286,12 +353,12 @@ export class Dressing {
     }
   }
 
-  private fall(s: Skater, x: number, z: number): void {
+  private fall(s: Skater, x: number, z: number, vx = Math.cos(s.a) * 2, vy = 2.5, vz = Math.sin(s.a) * 2): void {
     s.gone = true;
     const rd = this.ctx.ragdolls;
     const yaw = s.a;
     s.h.dispose();
-    rd?.launch({ from: { x, y: this.sheet.top, z, yaw }, velocity: { x: Math.cos(yaw) * 2, y: 2.5, z: Math.sin(yaw) * 2 }, conscious: true });
+    rd?.launch({ from: { x, y: this.sheet.top, z, yaw }, velocity: { x: vx, y: vy, z: vz }, conscious: true });
   }
 
   private sinkHut(h: Hut, blown: boolean): void {
@@ -307,6 +374,7 @@ export class Dressing {
   /** A blast near the skaters throws them (LOCAL centre). */
   blast(x: number, z: number, r: number): void {
     const sh = this.sheet;
+    this.rink?.blast(x, z, r);
     const o = this.ctx.origin.offset;
     for (const s of this.skaters) {
       if (s.gone) continue;
@@ -323,6 +391,8 @@ export class Dressing {
   }
 
   dispose(): void {
+    this.rink?.dispose();
+    this.rink = null;
     for (const s of this.skaters) if (!s.gone) s.h.dispose();
     this.skaters.length = 0;
     for (const h of this.huts) h.d01?.unregister();

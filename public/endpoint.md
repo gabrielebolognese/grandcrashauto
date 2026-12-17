@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 916 · 2026-12-17
+Endpoint version: 917 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8859,7 +8859,14 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
 - **Dressing**: every sheet gets an **ice road** along its longest chord (orange marker poles, plough banks, 1.2 m
   thick, 0.4 m beside it on a default freeze: leaving the road is the risk), ice-fishing **huts** (blasts or a broken
   tile sink them) and **skaters** circling (their tile cracks → ragdolls into the water).
-- Max 2 sheets (a third freeze drops the farthest). Places: Teleport ▸ Sites ▸ "Ice road (<lake>)" for each sheet.
+- **Hockey rink**: every frozen lake with room (and every spawned pond) gets a rink 50–150 m off the ice road: the
+  lines are painted INTO the ice (red centre line, blue lines, faceoff circles, goal creases; a broken tile takes its
+  paint with it), rounded boards (each 2 m section solid and breakable: drive through them and they splinter and fly),
+  two goals with nets, four floodlight masts, team benches, and a **3-on-3 game**: red vs blue (helmets, jerseys,
+  goalies) chasing a real puck (a tiny physics body: your car sends it flying), passing, shooting, goals with a
+  horn + a "GOAL!" toast when you're near, faceoffs. Players hit by your car or on a cracking tile become ragdolls
+  (the lake skaters too, now).
+- Max 2 sheets (a third freeze drops the farthest). Places: Teleport ▸ Sites ▸ "Ice road (<lake>)" for each sheet, "Hockey rink (<lake>)" for each rink.
   Spawn ▸ Props ▸ "Ice sheet (120 m frozen pond)" puts a frozen pond anywhere, even on dry land.
 - Phone: stop within 300 m of an unfrozen lake / the sea → a **FREEZE ❄️** button for 8 s. God menu: World ▸ Thin
   Ice (Freeze the nearest lake, Ice thickness 0.15 / 0.5 / 1.2 / 3, Thaw, Ice road convoy, Crack it all, Go to the
@@ -8877,6 +8884,9 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
 - `ice convoy` · 3 fuel tankers (Haulwell, 32 t) on the ice road at 50 km/h (1 on phones / medium quality).
 - `ice ridge [here|centre] [radius m]` · a pressure ridge ring (default 40 m) around you on the ice (or the sheet's
   centre) without a blast; `ice ridge clear` removes every ridge. Max 6 at once (the oldest goes).
+- `ice rink [go|faceoff|status]` · the nearest rink: `go` = teleport beside its boards (with no rink anywhere it
+  spawns a frozen pond with one in front of you: run it again), `faceoff` = the puck back on the centre dot, status
+  = score, players standing, boards standing.
 - `ice skaters [n]` · more skaters on the nearest sheet (max 12).
 - Alias: `thinice` = `ice`.
 - `ice go` · teleport onto the nearest frozen lake's ice road (freezes the nearest lake first if none: run it again).
@@ -8892,6 +8902,8 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
   under-ice camera).
 - The jumbo slide: `teleport city.bay; ice freeze here 3; wait 5; …` then land a jumbo on it: it slides in a fan of
   ice spray and punches through the thinner rim.
+- Crash the game: `ice rink go; wait 2; gas 6` (through the boards, players flying, the puck shot across the ice), or
+  `ice rink go; wait 2; ice crack here 2` (a pressure ridge rises right through the rink).
 - Ridge jump: `ice freeze nearest 1.2; wait 6; ice go; wait 3; ice ridge here 60; wait 2; gas 6` (the ring rises
   around you, half its segments are kickers: hit one at speed).
 - Meteor on a frozen bay: `ice freeze nearest 0.5; wait 6; ice go; wait 3; ice crack centre 6` (or drop a meteor).
@@ -12060,6 +12072,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v917 · 2026-12-17:** Frozen lakes and spawned ponds now have a hockey rink: painted lines in the ice, breakable boards, goals, floodlights and a 3-on-3 game chasing a real puck. Try 'ice rink go' (run it twice if no lake is frozen yet) and drive through the boards.
 
 - **v916 · 2026-12-17:** New savanna biome (ring 1, south-east): golden grass, acacias, baobabs, termite mounds, kopjes, a 300 m escarpment, safari lodges. Dust devils lift your car (dustdevil), the great crossing herds animals over the ford (crossing), and Lion Rock's balanced boulder rolls off when hit (lionrock). Tab → Teleport → Savanna.
 

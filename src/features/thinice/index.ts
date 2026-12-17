@@ -60,6 +60,19 @@ registerPlace(() => {
       ax, az, ay: s.top + 1.2, arrive: { heading },
       blurb: `${s.n} tiles of ${s.thickness} m ice: drive it, crack it, fall through it`,
     });
+    const rk = sys.rinkOf(s.id);
+    if (rk) {
+      // beside the boards (the side away from the benches), looking across the rink
+      const vx = Math.sin(rk.theta);
+      const vz = Math.cos(rk.theta);
+      const px = rk.cx - vx * 30;
+      const pz = rk.cz - vz * 30;
+      out.push({
+        id: `thinice.rink.${s.id}`, name: `Hockey rink (${s.name})`, icon: '🏒', category: 'site', feature: 'thinice',
+        ax: px, az: pz, ay: s.top + 1.2, arrive: { heading: 180 - (Math.atan2(vx, vz) * 180) / Math.PI },
+        blurb: 'boards, goals, floodlights and a 3-on-3 game on the ice: crash the party',
+      });
+    }
   }
   return out;
 });
@@ -153,7 +166,7 @@ registerGodItem({
 registerCodex({
   id: 'T6-N05',
   title: 'Thin Ice',
-  pitch: 'Freeze any lake and drive on it. Weight and speed crack it; blasts shatter it into floes that tip you in.',
+  pitch: 'Freeze any lake and drive on it. Weight and speed crack it; blasts shatter it into floes and pile pressure ridges; a hockey game waits on the ice.',
   category: 'World',
   feature: 'thinice',
   controls: {
@@ -162,5 +175,5 @@ registerCodex({
     phone: 'Stop near a lake or the sea: the FREEZE ❄️ button appears for 8 s. ☰ GOD ▸ World ▸ Thin Ice for the rest.',
   },
   actions: [],
-  tryIt: 'ice freeze nearest 0.4; wait 6; ice go; wait 3; gas 8',
+  tryIt: 'ice rink go; wait 4; ice rink go; wait 3; gas 6',
 });

@@ -134,3 +134,32 @@ export function throughSound(ctx: GameContext, p: THREE.Vector3, mass: number): 
   breakSound(ctx, p, Math.min(1.2, 0.6 + mass / 20000));
   cineIce(ctx, p, Math.min(40, 6 + mass / 1500), true);
 }
+
+/** The rink's goal horn: a fat low chord held 2.4 s (distance-delayed, darker far away). */
+export function goalHorn(ctx: GameContext, p: THREE.Vector3): void {
+  const o = audioOut(ctx);
+  if (!o) return;
+  const d = dist(ctx, p);
+  const a = Math.max(0, 1 - d / 900);
+  if (a <= 0.02) return;
+  const { ac, dest } = o;
+  const t = ac.currentTime + Math.min(2.5, d / 340);
+  const f = ac.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = 2400 * Math.max(0.25, 1 - d / 700);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.16 * a, t + 0.06);
+  g.gain.setValueAtTime(0.16 * a, t + 2.2);
+  g.gain.exponentialRampToValueAtTime(0.0005, t + 2.7);
+  f.connect(g).connect(dest);
+  for (const hz of [110, 138.6, 164.8, 220]) {
+    const osc = ac.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(hz * 0.97, t);
+    osc.frequency.linearRampToValueAtTime(hz, t + 0.12);
+    osc.connect(f);
+    osc.start(t);
+    osc.stop(t + 2.8);
+  }
+}
