@@ -24,6 +24,7 @@ import { MirrorReflection } from './reflect';
 import { JoustSystem, type JoustKind } from './joust';
 import { SaltShatter } from './shatter';
 import { Mirage } from './mirage';
+import { StripNav } from './stripnav';
 
 const NAME = 'saltflats';
 const _f = new THREE.Vector3();
@@ -51,6 +52,8 @@ export class SaltFlats implements FeatureSystem {
   joust: JoustSystem | null = null;
   shatter: SaltShatter | null = null;
   mirage: Mirage | null = null;
+  nav: StripNav | null = null;
+  private navT = 1;
   /** a joust asked for while a teleport runs: starts once you're on the strip */
   pendingJoust: { kind: JoustKind; dist: number; t: number } | null = null;
   save: { data: SaltSave; update(fn: (d: SaltSave) => void): void } | null = null;
@@ -72,6 +75,7 @@ export class SaltFlats implements FeatureSystem {
     this.joust = new JoustSystem(ctx, S);
     this.shatter = new SaltShatter(ctx);
     this.mirage = new Mirage(ctx);
+    this.nav = new StripNav(ctx);
     this.unsub.push(ctx.events.on('originShift', () => this.strip?.place()));
   }
 
@@ -133,6 +137,11 @@ export class SaltFlats implements FeatureSystem {
     this.joust?.update(dt, p.x, p.z, p.y);
     this.shatter?.update(dt);
     this.mirage?.update(dt, this.weight);
+    this.navT -= ctx.engine.realDt;
+    if (this.navT <= 0 && this.nav) {
+      this.navT = 3;
+      this.nav.refresh(p.x, p.z, !ctx.features.teleport?.busy);
+    }
     const pj = this.pendingJoust;
     if (pj) {
       pj.t -= ctx.engine.realDt;
@@ -186,6 +195,8 @@ export class SaltFlats implements FeatureSystem {
     this.shatter = null;
     this.mirage?.dispose();
     this.mirage = null;
+    this.nav?.dispose();
+    this.nav = null;
   }
 }
 
@@ -410,6 +421,8 @@ registerAgentState(NAME, (ctx) => {
     joust: S.joust?.j ? { kind: S.joust.j.kind, phase: S.joust.j.phase, speedKmh: Math.round(S.joust.j.speed * 3.6) } : null,
     jousts: S.joust?.count ?? 0,
     shatter: S.shatter?.stats ?? null,
+    navEdges: S.nav?.edges ?? 0,
+    spursKept: S.nav?.ensured ?? 0,
     mirage: S.mirage ? { on: S.mirage.active, shown: S.mirage.shown, tower: !!S.mirage.towerAt, towerFallen: (S.mirage.towerAt?.fallen ?? -1) >= 1 } : null,
     reflection: S.reflect ? { on: S.reflect.active, calls: S.reflect.calls, ms: Math.round(S.reflect.ms * 100) / 100 } : null,
     strip: s

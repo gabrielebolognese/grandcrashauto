@@ -271,6 +271,33 @@ export function stripsNear(ax: number, az: number, seed: number, out: Strip[]): 
   return out;
 }
 
+/** Like stripsNear but only from the caches (never samples the biome field): the main thread's cheap `known` asks. */
+export function peekStripsNear(ax: number, az: number, seed: number, out: Strip[]): Strip[] {
+  out.length = 0;
+  if (!HOOK) return out;
+  const mi = Math.floor(ax / MEMO_CELL);
+  const mj = Math.floor(az / MEMO_CELL);
+  const key = (mi + 524288) * 1048576 + (mj + 524288);
+  const slot = (Math.imul(mi, 0x9e3779b1) ^ Math.imul(mj, 0x85ebca6b)) >>> 26;
+  if (memoKey[slot] !== key || memoSeed[slot] !== seed) return out;
+  const o = slot * MAX_SITES;
+  for (let i = 0; i < memoN[slot]; i++) {
+    const sx = memoX[o + i];
+    const sz = memoZ[o + i];
+    const k = Math.round(sx) * 4194304 + Math.round(sz) + seed * 1e-3;
+    const ss = (Math.imul(Math.round(sx / 1000), 0x9e3779b1) ^ Math.imul(Math.round(sz / 1000), 0x85ebca6b)) >>> 26;
+    const S = stripKey[ss] === k ? stripVal[ss] : null;
+    if (S) out.push(S);
+  }
+  return out;
+}
+
+/** The two ends of a strip's runoff (ABSOLUTE): a = −u end, b = +u end. */
+export function stripEnds(S: Strip): { ax: number; az: number; bx: number; bz: number } {
+  const L = STRIP.half;
+  return { ax: S.cx - S.ux * L, az: S.cz - S.uz * L, bx: S.cx + S.ux * L, bz: S.cz + S.uz * L };
+}
+
 /** Distance (m) from an ABSOLUTE point to the nearest Speed Strip's centreline (capsule over its length), 1e9 = none.
  *  Only strips whose site is among the two nearest salt sites (scatter masks call it per candidate). */
 export function stripDist(ax: number, az: number, seed: number): number {

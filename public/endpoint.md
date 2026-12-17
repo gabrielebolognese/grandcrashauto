@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1106 · 2026-12-17
+Endpoint version: 1107 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1353,7 +1353,8 @@ horizon, pastel pink sunsets, lilac cloud bases, 1.6× the stars. Weather: mostl
   saved). Works both ways and for anything moving along it (a jet over the strip at 900 km/h shows 900). The gantries
   are solid: ram a post at 50 km/h+ or blast one and it TOPPLES across the strip (accelerating, a dust line when it
   lands, the board still showing your speed) and lies there as a 47 m steel barrier to crash into; a world restore
-  stands them up again.
+  stands them up again. Both runoff ends are R01 spur gates: real roads lead to each end, and the strip is a nav edge
+  (GPS routes run straight down it at 250 km/h).
 
 - **The mirror joust**: an opponent ~4 km down the strip, **in your lane**, driving straight at you. `tanker`: a semi
   + fuel tanker at 140 km/h — at full turbo that's ~460 km/h closing; a hard head-on always blows it (rupture → huge
@@ -1389,7 +1390,7 @@ Commands:
   salt crust · Mirror salt flats.
 
 State: `gca.json().features.world.biome === 'saltflats'` on the flats; `gca.json().features.saltflats` =
-`{ near, weight, level, joust: { kind, phase, speedKmh } | null, jousts, shatter: { plates, craters, blasts },
+`{ near, weight, level, navEdges, spursKept, joust: { kind, phase, speedKmh } | null, jousts, shatter: { plates, craters, blasts },
 mirage: { on, shown, tower, towerFallen }, reflection, strip: { id, distM, heading, run: { km, kmh, t, dir } | null, last, best, topKmh, felled } | null }`
 (the gates report speed there). Event `saltflats.gate { km, kmh, dir }`.
 
@@ -14397,6 +14398,8 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1107 · 2026-12-17:** B11: both ends of every Speed Strip are now linked to the road network, and GPS routes run straight down the 28 km strip. Try: map → route to Speed Strip, or speedstrip go.
 
 - **v1106 · 2026-12-17:** Planned: Rift (the ground unzips into a 400 m canyon you can jump), Solar storm (daylight aurora, the grid blowing street by street, a falling space station) and Skybreak (the sky cracks and falls in panes).
 

@@ -12,6 +12,8 @@ import './wallGates';
 import '../../terrain/titans/spurs';
 // T3 hook (B05-b): both ends of every desert salt highway are spur gates (worker-safe spur source)
 import '../../terrain/gen/desertSpurs';
+// T3 hook (B11): both runoff ends of every salt-flat Speed Strip are spur gates (worker-safe spur source)
+import '../../terrain/gen/saltflatSpurs';
 // T5-N03: container terminal gates (megaports) are worker-safe spur gates
 import './portGates';
 
