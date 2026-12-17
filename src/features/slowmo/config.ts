@@ -63,6 +63,11 @@ export const SLOWMO = defineFeatureConfig('slowmo', {
   /** Haptics (the Vibration setting still rules): a phone buzz when time sinks / freezes / snaps back; on a pad, a rumble
    * for each of those plus a faint lub-dub heartbeat while time crawls (only when bullet time was switched from the pad). */
   haptics: true,
+  /**
+   * U03 letterbox + clean frame (`ui.setCinematic('F08')`, off in the 'full' HUD density): `auto` while an automatic
+   * big-moment dip runs, `manual` while your bullet time crawls / freezes (a tap brings the HUD back for 3 s).
+   */
+  cinematic: { auto: true, manual: true },
 });
 
 export type SlowMoConfig = typeof SLOWMO;

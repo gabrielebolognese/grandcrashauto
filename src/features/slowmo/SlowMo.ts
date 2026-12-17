@@ -123,6 +123,8 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   private unsubs: (() => void)[] = [];
   private domCleanup: (() => void)[] = [];
   private altUsed = false;
+  /** U03 'F08' cinematic hold is set. */
+  private cine = false;
 
   constructor(private readonly ctx: GameContext) {
     // K; Shift+K (keyboard) or LT held (pad) at the press = the freeze chord, read in update(). `ui`: it also works
@@ -336,6 +338,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     this.holding = this.on || this.current < 1;
 
     this.updateAuto(rdt);
+    this.syncCine(playing);
 
     if (this.hitStopLeft >= 0) {
       this.hitStopLeft -= rdt;
@@ -418,8 +421,22 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     this.ctx.events.emit('toast', { text, ms: 1100 });
   }
 
+  /** U03: letterbox + clean frame while a big-moment dip runs or your bullet time crawls / freezes. */
+  private syncCine(playing: boolean): void {
+    const c = this.cfg.cinematic;
+    const want =
+      playing &&
+      this.ctx.settings.values.hudDensity !== 'full' &&
+      ((!!c?.auto && this.autoPhase !== 'idle') || (!!c?.manual && this.on));
+    if (want === this.cine) return;
+    this.cine = want;
+    this.ctx.ui.setCinematic('F08', want);
+  }
+
   /** Everything back to normal at once (menus, garage, dispose). */
   private release(): void {
+    if (this.cine) this.ctx.ui.setCinematic('F08', false);
+    this.cine = false;
     this.chip.closeSheet();
     this.padHold = false;
     this.on = false;

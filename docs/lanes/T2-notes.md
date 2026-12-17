@@ -1147,3 +1147,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   CSS var `--lead` down to the landmark. Width measured once per text change (`s.w = 0` → offsetWidth), again on the
   pad MAP-chip toggle. T1 FYI (HEALTH-609): Director.ts carReset also calls `view.cinematic(false, true)` and
   director/Overlay `cinematic(false, instant)` cuts a running fade-out: T1 hooks, keep them.
+- ASK-T1-mxqxklwm (2026-12-17): U03 `ui.setCinematic` wired. F08 `SlowMo.syncCine(playing)` (per update, 'F08' while
+  an auto dip runs or manual bullet time is on, never in hudDensity 'full'; cleared in release()); config
+  `slowmo.cinematic {auto, manual}`. G15 `Photo.syncCine()` (top of update(): 'G15' while sweepCam.live, or drone mode
+  unless 'full'; cleared in dispose()); config `photomode.cineSweep / cineDrone`. Free cam deliberately NOT cinematic:
+  its own masks own the frame, and `#ui-root.g15-photo > *` hides U03's bars anyway. The ⏱ chip sits in the topbar
+  (opacity 0 under the letterbox, so `keep` on it would not help): a tap reveals it for 3 s. Director Overlay still
+  has its dead TODO(U03) local-letterbox fallback (harmless, u3 always exists now).

@@ -109,6 +109,8 @@ export class Photo implements GameSystem, PhotoApi {
   // shots
   lastShot: { name: string; width: number; height: number; bytes: number; t: number } | null = null;
   private shooting = false;
+  /** U03 'G15' cinematic hold is set (drone shot / sweep). */
+  private cine = false;
   private hudHidden = false;
   private readonly unsubs: (() => void)[] = [];
   private readonly onKeyDown = (e: KeyboardEvent) => this.key(e, true);
@@ -628,6 +630,7 @@ export class Photo implements GameSystem, PhotoApi {
     const ctx = this.ctx;
     const dt = Math.min(0.1, ctx.engine.realDt);
     if (this.sweepDone) this.finishSweep();
+    this.syncCine();
     if (this.sweepRampT >= 0) {
       this.sweepRampT += dt;
       const k = this.sweepRampT / Math.max(0.1, PHOTO.sweep.afterS);
@@ -874,8 +877,20 @@ export class Photo implements GameSystem, PhotoApi {
     };
   }
 
+  /** U03: letterbox + clean frame while the sweep films or the drone circles (free cam has its own masks). */
+  private syncCine(): void {
+    const want =
+      (PHOTO.cineSweep && this.sweepCam.live) ||
+      (PHOTO.cineDrone && this.mode === 'drone' && this.ctx.settings.values.hudDensity !== 'full');
+    if (want === this.cine) return;
+    this.cine = want;
+    this.ctx.ui.setCinematic('G15', want);
+  }
+
   dispose(): void {
     if (this.mode !== 'off') this.setMode('off');
+    if (this.cine) this.ctx.ui.setCinematic('G15', false);
+    this.cine = false;
     this.endSweepTime();
     this.ctx.game.holdTimeScale('photo.settle', null);
     for (const u of this.unsubs) u();

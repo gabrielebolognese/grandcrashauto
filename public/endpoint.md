@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 772 · 2026-12-17
+Endpoint version: 773 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3289,6 +3289,10 @@ Filmable scene (jumbo into the Wizard's Spire, orbiting the impact at 8 %):
 `fly jumbo target wizard in 8; wait 7.6; bullettime on 0.08; wait 0.6; cam orbit; wait 0.5; bullettime off`
 (about 15 s of real time. Car version: `car; gas 3; wait 2; bullettime on; explode; wait 0.4; cam orbit; wait 0.5; bullettime off`).
 
+Letterbox: bullet time (crawl or frozen) and every automatic big-moment dip raise the cinematic letterbox and clear
+the HUD (`ui.setCinematic('F08')`). A tap or key brings the HUD back for 3 s. `hud full` turns it off; so do
+`CONFIG.features.slowmo.cinematic.auto / manual`.
+
 ### F09 · Water impacts (spray walls, ring waves, skipping stones)
 
 Water is no soft landing any more. Every splash in the game is sorted into four classes by size and speed:
@@ -4522,6 +4526,9 @@ mask, dof, ev, sweeping, lastShot: { name, width, height, bytes } }`.
 Filmable scene (frozen nuke-size fireball, Matrix sweep): `car; teleport highway; wait 2; blast huge ahead 300; wait 0.4;
 photo time 0; freecam at ahead 260 look ahead 300; photo filter tealorange; photo letterbox 2.39; sweep` (8 s real time;
 `freecam off` afterwards). Drone clip: `drone on; gas 8; wait 6; explode; wait 4; drone off`.
+
+Letterbox: the bullet-time `sweep` always films behind the cinematic letterbox with a clean HUD, and so does the drone
+shot (`drone on`) unless the HUD density is `full`. Free cam keeps its own aspect masks (`photo letterbox 2.39`).
 
 ### H01-rewind · Rewind on foot and as the hero
 
@@ -10295,6 +10302,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v773 · 2026-12-17:** Bullet time (K), automatic big-moment slow-mo, the photo-mode drone shot and the bullet-time sweep (B) now raise the cinematic letterbox and clear the HUD. Tap to bring the HUD back; 'hud full' turns it off.
 
 - **v772 · 2026-12-17:** Integration health check: the game boots, drives, explodes and resets cleanly on desktop and phone; no gameplay change.
 

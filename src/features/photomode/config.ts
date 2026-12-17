@@ -62,4 +62,10 @@ export const PHOTO = defineFeatureConfig('photomode', {
     /** Explosions younger than this (real s) are candidates. */
     maxAge: 12,
   },
+  /**
+   * U03 letterbox + clean frame (`ui.setCinematic('G15')`): the bullet-time sweep always; the drone shot unless the HUD
+   * density is 'full'. Free cam never: its own aspect masks own the frame and the HUD is already folded away.
+   */
+  cineSweep: true,
+  cineDrone: true,
 });
