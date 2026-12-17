@@ -9,6 +9,7 @@ import { EVENT_STYLE, gatherLinks, gatherMarkers, mapEvents, mapHooks, type MapE
 import type { TileCache } from './TileCache';
 import { len2 } from '../../core/math';
 import { ISLE_BLOCK, ISLE_COLORS, islandBlock, islandPoi } from './islands';
+import { mapOverlays } from './overlays';
 import { ISLAND_ICONS } from '../../terrain/gen/islands';
 import '../../world/env/api';
 
@@ -108,7 +109,7 @@ export class MapRenderer {
   /** Pick mode on screen: the centre reticle (pad / keyboard aim) + its colour. */
   pickReticle: 'point' | 'line' | 'target' | null = null;
   /** Planes / ships / rings counted in the last render (chrome + agent state). */
-  stats = { planes: 0, shown: 0, clusters: 0, ships: 0, rings: 0 };
+  stats = { planes: 0, shown: 0, clusters: 0, ships: 0, rings: 0, overlayPts: 0 };
   private clusters: Cluster[] = [];
   private clusterN = 0;
   private markHits: { m: MapMarker; x: number; y: number }[] = [];
@@ -809,6 +810,86 @@ export class MapRenderer {
     g.fillText(text, x, y + 0.5);
   }
 
+  // ─────────────────────────────── ASK-T6-mxrdkz22 · feature overlays (scorch strokes) ───────────────────────────────
+  /** Every registered stroke overlay (mapOverlays): halo + core, screen-space decimated, NaN pairs lift the pen. */
+  private drawOverlays(): void {
+    this.stats.overlayPts = 0;
+    const n = mapOverlays.count;
+    if (!n) return;
+    const g = this.g;
+    const now = performance.now() / 1000;
+    const ppm = this.view.ppm;
+    const W = this.W;
+    const H = this.H;
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (let k = 0; k < n; k++) {
+      const o = mapOverlays.at(k);
+      if (o.kind !== 'stroke' || !this.layers[o.layer ?? 'chaos']) continue;
+      const P = o.points;
+      const cnt = Math.min(o.count ?? P.length >> 1, P.length >> 1);
+      if (cnt < 2) continue;
+      // one path, decimated to ≥ 1.2 px steps; whole strands off screen still cost only the projection
+      g.beginPath();
+      let pen = false;
+      let lx = 0, ly = 0, ex = NaN, ey = NaN, drawn = 0;
+      for (let i = 0; i < cnt; i++) {
+        const ax = P[i * 2];
+        if (ax !== ax) {
+          if (pen && (ex !== lx || ey !== ly)) g.lineTo(ex, ey);
+          pen = false;
+          continue;
+        }
+        const x = this.sx(ax);
+        const y = this.sy(P[i * 2 + 1]);
+        ex = x;
+        ey = y;
+        if (!pen) {
+          g.moveTo(x, y);
+          lx = x;
+          ly = y;
+          pen = true;
+          drawn++;
+        } else if (Math.abs(x - lx) + Math.abs(y - ly) >= 1.2) {
+          g.lineTo(x, y);
+          lx = x;
+          ly = y;
+          drawn++;
+        }
+      }
+      if (pen && (ex !== lx || ey !== ly)) g.lineTo(ex, ey);
+      if (!drawn) continue;
+      this.stats.overlayPts += drawn;
+      const w = Math.max(o.width, (o.widthM ?? 0) * ppm);
+      const a = o.alpha ?? 1;
+      if (o.glow) {
+        g.globalAlpha = 0.42 * a;
+        g.lineWidth = w + Math.max(3, w * 0.9);
+        g.strokeStyle = o.glow;
+        g.stroke();
+      }
+      g.globalAlpha = a;
+      g.lineWidth = w;
+      g.strokeStyle = o.color;
+      g.stroke();
+      // a live front: an ember pulsing at the newest point
+      const hot = o.hot !== undefined ? now - o.hot : Infinity;
+      if (hot < 1.5 && ex === ex && ex > -40 && ey > -40 && ex < W + 40 && ey < H + 40) {
+        const f = 1 - hot / 1.5;
+        const s = (18 + 10 * Math.sin(now * 14)) * (0.5 + 0.5 * f) + w * 2;
+        g.globalAlpha = 0.95 * f;
+        g.drawImage(this.glow(o.glow && o.glow.length === 7 && o.glow[0] === '#' ? o.glow : '#ffb040'), ex - s / 2, ey - s / 2, s, s);
+        g.beginPath();
+        g.arc(ex, ey, 2.5 + w * 0.4, 0, Math.PI * 2);
+        g.fillStyle = '#fff6d8';
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    g.restore();
+  }
+
   // ─────────────────────────────── U02 slice C · drawn lines + pick reticle ───────────────────────────────
   private drawLine(): void {
     const L = this.line;
@@ -928,6 +1009,7 @@ export class MapRenderer {
     if (this.layers.roads) this.drawGraphHighways();
     this.drawRoute();
     if (this.layers.places) this.drawCrowds();
+    this.drawOverlays();
     this.drawEvents();
     this.drawLinks();
     this.drawMarkers();

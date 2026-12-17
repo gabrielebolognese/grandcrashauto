@@ -24,6 +24,7 @@ import { BIOMES } from '../../terrain/biomes/registry';
 import { mapActionLabel, mapActions, runMapAction, type MapActionDef, type MapTarget, type MapTargetKind } from '../../ui/map/actions';
 import { EVENT_STYLE, gatherMarkers, mapEvents, mapHooks, mapMarkers, type MapEvent, type MapEventInput, type MapEventKind, type MapMarker } from '../../ui/map/live';
 import { LAYER_IDS, type MapLayers } from '../../ui/map/MapRenderer';
+import { mapOverlays } from '../../ui/map/overlays';
 import type { MapPickKind, MapPickOptions, MapPoint, PickLineCb, PickPointCb, PickTargetCb } from '../../ui/map/pick';
 import './builtins';
 import { len2 } from '../../core/math';
@@ -901,8 +902,8 @@ registerAgentState('map', (ctx) => {
   const n = ctx.nav as unknown as Nav;
   const v = n.mapScreen?.viewState();
   return v
-    ? { open: n.mapOpen, cx: v.cx, cz: v.cz, ppm: v.ppm, level: v.level, selected: v.selected, sky: v.sky, live: v.live, marker: v.marker, line: v.line, actions: v.actions, tiles: v.tiles, picking: v.picking, time: v.time, layers: v.layers, planes: v.planes, clusters: v.clusters, ships: v.ships, rings: v.rings, islands: v.islands, events: mapEvents.list([]).length }
-    : { open: false, events: mapEvents.list([]).length };
+    ? { open: n.mapOpen, cx: v.cx, cz: v.cz, ppm: v.ppm, level: v.level, selected: v.selected, sky: v.sky, live: v.live, marker: v.marker, line: v.line, actions: v.actions, tiles: v.tiles, picking: v.picking, time: v.time, layers: v.layers, planes: v.planes, clusters: v.clusters, ships: v.ships, rings: v.rings, islands: v.islands, events: mapEvents.list([]).length, overlays: mapOverlays.summary() }
+    : { open: false, events: mapEvents.list([]).length, overlays: mapOverlays.summary() };
 });
 
 export type { MapEventInput, MapPickOptions, MapPoint };

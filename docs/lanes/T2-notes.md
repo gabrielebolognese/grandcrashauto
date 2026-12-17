@@ -1611,3 +1611,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Retarget while covered (`go()` in stream / warm) now re-runs the warm + anchor on the next frame. Spans:
   `teleport.swap|become|shift|stream|fx|warm|pose|place|snap|ready|road|before|arrived|finish`.
 - Not mine: 'env' 980 ms in the Megastructure hop (env owner), the routing cost itself (terrain / highways).
+- **ASK-T6-mxrdkz22 map overlays** (fuse scorch strokes). `src/ui/map/overlays.ts`: `mapOverlays` registry
+  (add → remove fn, `stamp()` for redraw, `anyHot`, `summary()` → agent state `map.overlays`), `StrokeLog` (LOCAL
+  segments in → ABSOLUTE Float64 pairs, joins contiguous / reversed segments, NaN pair = pen up, drops oldest quarter
+  when full, registers via `ctx.nav.addOverlay` lazily), `FUSE_SCORCH` styles by cord kind. Contract:
+  `INav.addOverlay?` + `MapStrokeOverlay` in contracts.ts (read live; bump `version`; `hot` = ember at the last point
+  for 1.5 s). `MapRenderer.drawOverlays` (before events: halo + core, 1.2 px decimation, `stats.overlayPts`),
+  MapScreen redraws on stamp change / hot at the 10 Hz live tick. Fuse hook = `src/features/fuse/Render.ts` (charSeg
+  / clearChar / dispose, marked T2 hook). Glow colours must be '#rrggbb' (glow sprite appends alpha hex).
+

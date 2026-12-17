@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1084 · 2026-12-17
+Endpoint version: 1085 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11664,6 +11664,17 @@ Scene (island hop, ~16 s): `map time live; map island volcanic 0.05; wait 3; map
 wait 10` — the map flies to the nearest volcanic island, its card up, then the warhead lands on the cone. Simpler:
 `map island sandbar; wait 3; map go island.<key> 500` (or `island sandbar land` for the belly-slide approach).
 
+**Scorch strokes (features draw on the map).** Burnt fuse cords (T6-N12) now show on the map as scorch lines in
+the Chaos layer: detcord = a fat black-red trench line, slow fuse = a thin charcoal line with an amber edge, thermite =
+a glowing orange-rimmed cut. While a line burns, an ember pulses at the flame front, so with the map open (world at
+10 %) you watch the spark draw your scribble across the city. `fuse clear` / `cleanup` wipe them.
+`gca.json().features.map.overlays` = strokes per owner (`{ fuse: { overlays, points } }`). For feature authors:
+`ctx.nav.addOverlay(owner, { kind: 'stroke', points: [x0, z0, x1, z1, …] ABSOLUTE, color, width, widthM?, glow? })`
+→ remove fn.
+
+Scene (signature from orbit, ~20 s): `teleport downtown; fuse write "BOOM" here size 250; fuse light all; wait 1;
+map center here 0.4; map time live; wait 12` — the word burns letter by letter on the map, embers racing along it.
+
 ### U03 · Minimal cinematic HUD
 
 What it is: the screen belongs to the destruction. The HUD is a whisper: a small mode card top-right (the car's
@@ -14188,6 +14199,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1085 · 2026-12-17:** Burnt fuse cords now show on the map (N) as scorch lines, with an ember racing along the live flame front: try fuse write "BOOM" here, fuse light all, then open the map. Features can draw their own strokes with ctx.nav.addOverlay.
 
 - **v1084 · 2026-12-17:** B11: the mirror salt flats now reflect the clouds, your car racing beneath you, traffic, planes, fireballs and the strip's gantries (High/Medium quality). Try: time 18:45; strip go; turbo on; gas; cam chase.
 

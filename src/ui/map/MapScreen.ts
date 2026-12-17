@@ -12,6 +12,7 @@ import type { NavPoi } from '../../nav/pois';
 import { RING_COLORS, RING_WORDS } from '../../terrain/biomes/types';
 import { ActionRow } from './ActionRow';
 import { runMapAction, type MapActionDef, type MapTarget, type MapTargetKind } from './actions';
+import { mapOverlays } from './overlays';
 import { hasLinkProviders, mapEvents, mapHooks, mapMarkers, type MapMarker, type MapMarkerKind } from './live';
 import { LAYER_IDS, MAP_MAX_LEVEL, MapRenderer, mapLevel, type MapLayers } from './MapRenderer';
 import { lineLength, simplifyLine, type MapPickKind, type MapPickOptions, type MapPoint, type PickState } from './pick';
@@ -107,6 +108,7 @@ export class MapScreen {
   private liveKind: LiveKind | null = null;
   private listOpen = false;
   private dirty = true;
+  private overlayStamp = -1;
   private raf = 0;
   private lastT = 0;
   private lastDraw = 0;
@@ -630,6 +632,12 @@ export class MapScreen {
       if ((this.ctx.missiles?.sky.length ?? 0) > 0 || ev.any || mapMarkers.providers().length || hasLinkProviders() || this.renderer.line || this.pick) this.dirty = true;
       if (mapEvents.version !== this.eventsVer) {
         this.eventsVer = mapEvents.version;
+        this.dirty = true;
+      }
+      // ASK-T6-mxrdkz22: feature overlays (scorch strokes) grew / a burn front's ember pulses
+      const os = mapOverlays.stamp();
+      if (os !== this.overlayStamp || mapOverlays.anyHot(performance.now() / 1000)) {
+        this.overlayStamp = os;
         this.dirty = true;
       }
       if (this.liveKind === 'plane') this.fillSky();

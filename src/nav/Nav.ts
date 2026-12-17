@@ -1,13 +1,14 @@
 import './nav.css';
 import * as THREE from 'three';
 import { CONFIG } from '../config';
-import type { GameContext, INav } from '../game/contracts';
+import type { GameContext, INav, MapOverlay } from '../game/contracts';
 import { registry, type Handoff, type PlaceDef } from '../game/registry';
 import { BIOMES } from '../terrain/biomes/registry';
 import { RING_WORDS } from '../terrain/biomes/types';
 import { biomeSearchKm, findBiome as findBiomeSite, sampleBiome } from '../terrain/gen/field';
 import type { Pose } from '../world/types';
 import { MapScreen } from '../ui/map/MapScreen';
+import { mapOverlays } from '../ui/map/overlays';
 import { compassOf, formatDistance } from './format';
 import { type GraphSource, NavGraph, type RawPath } from './NavGraph';
 import { decodeDiscovered, encodeDiscovered, iconFor, makePoi, type NavPoi, type PoiSource, type SavedPoi } from './pois';
@@ -935,6 +936,11 @@ export class Nav implements INav {
     this.ensureGraph();
     this.updateCard();
     this.map.open();
+  }
+
+  /** ASK-T6-mxrdkz22: a feature's stroke on the map (ABSOLUTE, read live). Returns the remove fn. */
+  addOverlay(owner: string, overlay: MapOverlay): () => void {
+    return mapOverlays.add(owner, overlay);
   }
 
   /** Contract close (Game calls it on resume / menus): hide only, no state change. */

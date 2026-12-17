@@ -4,6 +4,7 @@ import { libMaterial } from '../../core/materials';
 import type { GameContext } from '../../game/contracts';
 import { FUSE } from './config';
 import { CAP, F_LIVE, type Store, type StoreView } from './Store';
+import { FUSE_SCORCH, StrokeLog } from '../../ui/map/overlays'; // T2 hook (ASK-T6-mxrdkz22): scorch strokes on the map
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -49,6 +50,9 @@ export class Render implements StoreView {
   private hotHead = 0;
   private hotN = 0;
   chars = 0;
+
+  /** T2 hook (ASK-T6-mxrdkz22): map scorch stroke logs by cord kind. */
+  private readonly scorch: (StrokeLog | undefined)[] = [];
 
   constructor(private ctx: GameContext, private store: Store) {
     this.charSlots = new Int32Array(Math.max(256, FUSE.maxChar)).fill(-1);
@@ -127,6 +131,8 @@ export class Render implements StoreView {
 
   /** A burnt ribbon from sample i toward sample j (both still live) of kind k; `now` = game clock (thermite glow). */
   charSeg(ax: number, ay: number, az: number, bx: number, by: number, bz: number, nx: number, ny: number, nz: number, k: number, now: number): void {
+    // T2 hook (ASK-T6-mxrdkz22): the burnt segment as a scorch stroke on the U02 map (one stroke log per cord kind)
+    (this.scorch[k] ??= new StrokeLog(this.ctx, 'fuse', FUSE_SCORCH[k] ?? FUSE_SCORCH[0])).seg(ax, az, bx, bz);
     const P = this.char;
     if (!P) return;
     _d.set(bx - ax, by - ay, bz - az);
@@ -195,6 +201,7 @@ export class Render implements StoreView {
 
   /** Every char ribbon goes (fuse clear / damage restore). */
   clearChar(): void {
+    for (const l of this.scorch) l?.clear(); // T2 hook (ASK-T6-mxrdkz22)
     this.char?.clear();
     this.charSlots.fill(-1);
     this.charHead = this.charN = 0;
@@ -224,6 +231,8 @@ export class Render implements StoreView {
   }
 
   dispose(): void {
+    for (const l of this.scorch) l?.dispose(); // T2 hook (ASK-T6-mxrdkz22)
+    this.scorch.length = 0;
     for (const p of [this.cord, this.knots, this.char]) {
       if (!p) continue;
       p.object.removeFromParent();

@@ -1290,7 +1290,37 @@ export interface INav extends GameSystem {
   openMap(): void;
   closeMap(): void;
   readonly mapOpen: boolean;
+  /**
+   * ASK-T6-mxrdkz22 (T2): draw something of yours on the U02 map (scorch strokes of burnt cords, drawn routes…).
+   * Returns the remove fn. The map reads the overlay object live at every render: mutate it (points / count) and bump
+   * `version` and an open map redraws. Helper for growing segment logs: `StrokeLog` (src/ui/map/overlays.ts).
+   */
+  addOverlay?(owner: string, overlay: MapOverlay): () => void;
 }
+
+/** ASK-T6-mxrdkz22: a polyline on the U02 map (ABSOLUTE metres). */
+export interface MapStrokeOverlay {
+  kind: 'stroke';
+  /** ABSOLUTE x/z pairs [x0, z0, x1, z1, …]; a NaN pair lifts the pen (separate strands in one overlay). */
+  points: ArrayLike<number>;
+  /** Pairs in use (default points.length / 2): for preallocated typed arrays. */
+  count?: number;
+  /** CSS colour of the stroke core. */
+  color: string;
+  /** Screen width in CSS px (min); `widthM` (metres on the ground) wins when zoomed in. */
+  width: number;
+  widthM?: number;
+  /** A soft halo under the core ('#rrggbb' also tints the ember), e.g. a warm edge around a scorch line. */
+  glow?: string;
+  alpha?: number;
+  /** Map layer that hides it (default 'chaos'). */
+  layer?: 'places' | 'wonders' | 'roads' | 'air' | 'sea' | 'chaos';
+  /** Bump when points change (the open map redraws). */
+  version?: number;
+  /** performance.now() / 1000 of the last growth: an ember pulses at the last point for ~1.5 s (a live burn front). */
+  hot?: number;
+}
+export type MapOverlay = MapStrokeOverlay;
 
 // =============================== PART 3: endless terrain + highway network ===============================
 
