@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 784 · 2026-12-17
+Endpoint version: 785 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9843,6 +9843,48 @@ the size log).
   (X07 gravity gun throws a 20 m cow into a building).
 - *Tanker balloon:* `bubble nearest truck; wait 7.5; bubble pop` — a tanker drifts up and drops.
 
+### Y01 · Car cannon (the Skyshot Cannon)
+
+A 40 m brass-and-steel cannon on a rotating turntable, a ramp leading up into its open breech, a control booth with
+gauges and a klaxon. Drive up the ramp (or press F / LOAD CANNON near it, or walk in): the breech slams shut, the map
+opens, you pick a target up to **15 km** away. The barrel swings round (25°/s) and lifts (12°/s) with a hydraulic
+groan, FIRE → klaxon **3-2-1** → BOOM (muzzle fireball, smoke ring, sonic boom, 2 m recoil) and you fly a ballistic arc
+across the world with a smoke trail, **slow-motion at the apex** with the landscape below, and a ground camera at the
+target looking up at you coming in. The landing is a D01 impact sized by your energy (radius √E / 400, 6–40 m), a
+crater, debris, and your car explodes; R gives you a fresh car. The cannon is ready again at once.
+
+- **Two fixed cannons:** the city park (aimed at the beach concert at rest) and the airport (beside the main runway).
+  Places `skyshot-park`, `skyshot-airport` ("Skyshot Cannon — Park / Airport" in Teleport). Spawn ▸ Machines ▸
+  Skyshot Cannon puts one anywhere flat (slope < 8°, max 3).
+- **Ammo:** me (your car / you on foot as a ragdoll), random car, bus, cow, fuel tanker (a whole V03 rig: it lands as
+  the full tanker explosion + burning fuel river).
+- **Car rain:** hold FIRE through the 3-2-1 → 6 random cars, 0.6 s apart, onto a 60 m circle round the target.
+- **Arcs:** high 55° (default) / flat 25° (falls back to high when the target is above the flat line). **Absurd**:
+  straight up to 30 km, then down onto the target (up to 40 km away) as a burning streak (~2 min flight).
+- The flight is exact: the projectile is carried along the arc (drag can't bend it), landing within a few metres of the
+  target; it ends on the first real contact (a building in the way, the streamed ground) or the analytic ground.
+  Flight time ≈ `2·v·sinθ / 14` s (g = 14): 1 km high ≈ 14 s, 3 km ≈ 25 s, 10 km ≈ 45 s, 15 km ≈ 55 s (flat arcs about half), plus ~5 s aim + 1.5 s countdown.
+- **CANNON CAM** (on by default; chip button, god toggle, `cannoncam on|off`): countdown beside the barrel → chase →
+  apex side shot (0.3× for 1.5 s) → ground cam at the target in the last 2 s → 3.5 s on the impact → home. Off: the
+  normal chase camera, and F03's director is offered the impact.
+
+| Command | What it does |
+|---|---|
+| `cannon park` · `cannon airport` · `cannon nearest` | puts your car (or you on foot) in that cannon's breech, loaded, no map |
+| `cannon fire at <place \| x z> [ammo me\|car\|bus\|cow\|tanker] [flat\|high] [salvo] [absurd]` | aims and fires by itself (loads the nearest cannon if you're not in one). Places = the `fly … target` words (concert, stage, downtown, airport, beach, any `places` id, absolute x z) |
+| `cannon target <place>` | aim only (FIRE / `cannon fire` later) |
+| `cannon ammo <x>` · `cannon arc flat\|high` · `cannon off` | ammo · arc · get out (your car at the ramp foot) |
+| `cannon info` | cannons, loaded state, last shots: miss distance (m), impact path (contact / ground / end), speed, flight time, Z09 prepare time |
+| `cannoncam on\|off` | the flight camera |
+
+Controls: PC F (or drive in) load, map click, Esc = aim by hand (A/D swing, W/S range, ladder on screen), J / left
+mouse fire (hold = car rain), I / right mouse arc, [ ] ammo, F exit. Pad: INTERACT, FIRE, ALT, WHEEL. Phone: LOAD
+CANNON, tap the map, FIRE (hold = car rain), ALT arc, WEAPON chip ammo, 🎯 chip re-pick.
+
+**Filmable scene:** `cannon park; cannon fire at concert high; wait 30` — the car arcs over downtown, hangs at the
+apex in slow motion, and comes down on the beach stage. Variants: `cannon park; cannon fire at downtown salvo; wait 30`
+(car rain), `cannon park; cannon fire at airport ammo tanker; wait 30`.
+
 ### Y02 · It's raining cars
 
 **Absurd weather.** For 15 / 30 / 60 s it rains **cars**, **cows**, **grand pianos** or **explosive barrels** (or a
@@ -10466,6 +10508,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v785 · 2026-12-17:** A 40 m car cannon in the city park and at the airport: drive up the ramp into the breech (or F), click any place on the map up to 15 km away, J to fire (hold for CAR RAIN), I = flat/high arc, [ ] = ammo (you, cars, bus, cow, fuel tanker); CANNON CAM rides the shot with a slow-mo apex. Try: cannon park; cannon fire at concert
 
 - **v784 · 2026-12-17:** In the Voxel lands, block trees, stones and houses now burst into real cubes of their own colours that tumble and pile up with the rest. Try: biome go voxel car, then ram a block tree or cuberain 20 into a grove.
 

@@ -71,6 +71,17 @@ interface Flash { obj: THREE.Object3D | null; lx: number; ly: number; lz: number
  * present, fallbacks before). Rendering: tracers + flames 1 draw call, one instanced mesh per model, smoke ribbons
  * 1 draw call. See docs/part4/X01.md.
  */
+/** Y01: a system borrowing the weapon controls (Weapons.lend). */
+export interface WeaponLender {
+  owner: string;
+  fire: string;
+  alt: string;
+  altIcon?: string;
+  weapon: string;
+  weaponIcon?: string;
+  onCycle?(dir: number): void;
+}
+
 export class Weapons implements IWeapons {
   readonly name = 'weapons';
   host: WeaponHost | null = null;
@@ -205,9 +216,10 @@ export class Weapons implements IWeapons {
     this.registerTargetSource(playerSource(ctx));
     const inp = this.input;
     // T1 hook (U01): `when` = only while armed, so unarmed FIRE / ALT / left drag get their core meaning back
-    const armed = () => this.armed;
+    // Y01: a lender (the car cannon) keeps FIRE / ALT / WEAPON live while it borrows them
+    const armed = () => this.armed || this.lender !== null;
     // T8 hook (H06): Kestrel's fists in a plane cabin (no weapon host there): FIRE stays live, H06 reads its held state
-    const fireLive = () => this.armed || ctx.features.heroCabin?.fists === true;
+    const fireLive = () => this.armed || this.lender !== null || ctx.features.heroCabin?.fists === true;
     inp.registerAction('weapon.fire', { label: 'Fire', keys: ['Mouse0', 'KeyJ'], pad: ['FIRE'], touch: 'fire', modes: 'all', kind: 'hold', when: fireLive });
     inp.registerAction('weapon.alt', { label: 'Alt fire (aim / lock / charge / detonate)', keys: ['Mouse2', 'KeyI'], pad: ['ALT'], touch: 'alt', modes: 'all', kind: 'hold', when: armed });
     inp.registerAction('weapon.next', { label: 'Next weapon (also mouse wheel)', keys: ['BracketRight'], modes: 'all' });
@@ -217,18 +229,18 @@ export class Weapons implements IWeapons {
     const ui = ctx.ui;
     this.btnFire = ui.addButton({
       id: 'weapon.fire', slot: 'fire', label: 'FIRE', icon: '✸', modes: 'all', action: 'weapon.fire', touchOnly: true,
-      visible: () => this.armed, progress: () => this.fireProgress(),
+      visible: () => this.armed || this.lender !== null, progress: () => (this.lender ? -1 : this.fireProgress()),
     });
     this.btnAlt = ui.addButton({
       id: 'weapon.alt', slot: 'alt', label: 'AIM', icon: '◎', modes: 'all', action: 'weapon.alt', touchOnly: true,
-      visible: () => this.armed && (this.current?.alt ?? 'none') !== 'none', active: () => this.lock.locked,
+      visible: () => (this.armed && (this.current?.alt ?? 'none') !== 'none') || this.lender !== null, active: () => !this.lender && this.lock.locked,
       progress: () => (this.lock.target && !this.lock.locked ? this.lock.progress : -1),
     });
     this.btnWpn = ui.addButton({
       id: 'weapon.weapon', slot: 'weapon', label: 'Weapon', icon: '🔫', modes: 'all', touchOnly: true, longPressMs: WCFG.longPressMs,
-      visible: () => this.armed,
-      onPress: () => this.cycle(1, 'touch'),
-      onLongPress: () => this.wheel?.openTouch(this.btnWpn?.el ?? null),
+      visible: () => this.armed || this.lender !== null,
+      onPress: () => (this.lender ? this.lender.onCycle?.(1) : this.cycle(1, 'touch')),
+      onLongPress: () => (this.lender ? this.lender.onCycle?.(-1) : this.wheel?.openTouch(this.btnWpn?.el ?? null)),
     });
   }
 
@@ -236,6 +248,45 @@ export class Weapons implements IWeapons {
   private btnAlt: HudButtonHandle | null = null;
   private btnWpn: HudButtonHandle | null = null;
   private btnDef: WeaponDef | null = null;
+  /** Y01: who borrows the weapon controls now (null = the weapons own them). */
+  private lender: WeaponLender | null = null;
+
+  /**
+   * Y01: another system borrows the weapon controls (the car cannon while you are loaded): `weapon.fire` / `weapon.alt`
+   * / `weapon.wheel` stay live (read them with ctx.input) and the phone FIRE / ALT / WEAPON buttons show its labels;
+   * the weapons hold fire, hide their HUD and leave the presses alone; the WEAPON chip tap calls onCycle(1) (long press
+   * onCycle(-1)). null = hand them back (only the current lender's owner may).
+   */
+  lend(l: WeaponLender | null, owner?: string): void {
+    if (!l && this.lender && owner && this.lender.owner !== owner) return;
+    this.lender = l;
+    this.btnDef = null;
+    this.btnCount = null;
+    this.btnAltText = null;
+    if (l) {
+      this.btnFire?.setLabel(l.fire);
+      this.btnAlt?.setLabel(l.alt);
+      if (l.altIcon) this.btnAlt?.setIcon(l.altIcon);
+      this.btnWpn?.setLabel(l.weapon);
+      if (l.weaponIcon) this.btnWpn?.setIcon(l.weaponIcon);
+    } else {
+      this.btnFire?.setLabel('FIRE');
+      this.syncButtons();
+    }
+  }
+
+  /** Y01: relabel the borrowed buttons (ammo / arc changed). */
+  lendLabels(fire: string, alt: string, weapon: string, weaponIcon?: string): void {
+    if (!this.lender) return;
+    this.btnFire?.setLabel(fire);
+    this.btnAlt?.setLabel(alt);
+    this.btnWpn?.setLabel(weapon);
+    if (weaponIcon) this.btnWpn?.setIcon(weaponIcon);
+  }
+
+  get lent(): string | null {
+    return this.lender?.owner ?? null;
+  }
 
   /** FIRE ring: reload progress, else heat (overheat = full), else hidden. */
   private fireProgress(): number {
@@ -1961,10 +2012,10 @@ export class Weapons implements IWeapons {
       this.switchT = 0;
       if (L) this.ctx.events.emit('weaponSwitched', { id: L.slots[L.current]?.def.id ?? '' });
     }
-    const armed = !!(host && L && L.slots.length && ctx.input.enabled && !ctx.missiles?.controlling && !ctx.missiles?.viewing);
+    const armed = !this.lender && !!(host && L && L.slots.length && ctx.input.enabled && !ctx.missiles?.controlling && !ctx.missiles?.viewing);
     this.input.armed = armed;
     if (!armed) {
-      this.input.clearEdges();
+      if (!this.lender) this.input.clearEdges(); // Y01: a lender reads the presses itself
       if (!host) {
         this.uiFire = this.uiAlt = false;
       }

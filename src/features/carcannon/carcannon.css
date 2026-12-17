@@ -1,0 +1,141 @@
+/* Y01 · Skyshot Cannon HUD. No backdrop-filter (it would force a canvas read-back every frame). */
+.cc-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.cc-plate {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  min-width: 280px;
+  max-width: min(92vw, 520px);
+  padding: 10px 16px 9px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(58, 44, 22, 0.92), rgba(32, 26, 18, 0.94));
+  border: 2px solid #d9ac4c;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 230, 160, 0.35);
+  color: #fff4e0;
+}
+.cc-title {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  font-size: 12px;
+  color: #ffd76a;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.cc-rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.cc-rows b {
+  color: #e9c467;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  align-self: center;
+}
+.cc-rows span.cc-hot {
+  color: #ff9a6b;
+  font-weight: 700;
+}
+.cc-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.cc-ladder {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  top: 22%;
+  height: 46%;
+  width: 92px;
+}
+.cc-scale {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 10px;
+  border-radius: 5px;
+  background: linear-gradient(0deg, #9ee0c8, #ffe39a 55%, #ff7a6b);
+  border: 2px solid rgba(40, 30, 18, 0.8);
+}
+.cc-tick {
+  position: absolute;
+  left: 16px;
+  transform: translateY(50%);
+  font-size: 10px;
+  color: #fff4e0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+.cc-mark {
+  position: absolute;
+  left: -6px;
+  width: 22px;
+  height: 4px;
+  transform: translateY(50%);
+  background: #fff;
+  box-shadow: 0 0 6px #fff;
+  border-radius: 2px;
+}
+.cc-ltxt {
+  position: absolute;
+  top: -26px;
+  left: 0;
+  font-weight: 800;
+  font-size: 15px;
+  color: #ffd76a;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.cc-big {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  font-size: min(26vw, 200px);
+  font-weight: 900;
+  color: #ffe39a;
+  text-shadow: 0 0 30px rgba(255, 120, 60, 0.9), 0 6px 0 #8a3a1c;
+}
+.cc-big.cc-pop {
+  animation: cc-pop 0.5s ease-out;
+}
+@keyframes cc-pop {
+  0% {
+    transform: translate(-50%, -50%) scale(1.8);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.85;
+  }
+}
+@media (max-width: 700px) {
+  .cc-plate {
+    bottom: auto;
+    top: 64px;
+    min-width: 0;
+    font-size: 12px;
+    padding: 7px 11px;
+  }
+  .cc-rows {
+    font-size: 12px;
+  }
+  .cc-hint {
+    display: none;
+  }
+  .cc-ladder {
+    right: auto;
+    left: 12px;
+  }
+}
