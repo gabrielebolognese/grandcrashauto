@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../game/contracts';
+import { camGround } from './camMath';
 import { castSolid } from './Occluder';
 
 const _d = new THREE.Vector3();
@@ -160,7 +161,7 @@ export class DroneCam implements CameraOverride {
     // ground / water clearance
     let g = 0;
     try {
-      g = this.ctx.world.groundHeightAt(_want.x, _want.z);
+      g = camGround(this.ctx, _want.x, _want.z);
     } catch {
       g = 0;
     }

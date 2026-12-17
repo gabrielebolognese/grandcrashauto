@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config';
 import type { CameraOverride, CameraOverridePose, GameContext } from '../game/contracts';
+import { camGround } from './camMath';
 
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _f = new THREE.Vector3();
@@ -132,7 +133,7 @@ export class FreeCam implements CameraOverride {
   floor(x: number, z: number): number {
     let g = 0;
     try {
-      g = this.ctx.world.groundHeightAt(x, z);
+      g = camGround(this.ctx, x, z);
     } catch {
       g = 0;
     }

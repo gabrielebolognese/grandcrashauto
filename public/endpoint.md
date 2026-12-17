@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 953 · 2026-12-17
+Endpoint version: 954 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12603,6 +12603,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v954 · 2026-12-17:** Far teleports no longer freeze a frame while the camera or the arrival routes fresh highways: the arrival heights warm one per frame behind the warp, the camera uses cheap ground heights. Try: teleport ring.3 alt ground.
 
 - **v953 · 2026-12-17:** Paint now rides traffic cars, water slicks drift, festival front rows are 60 real dancers who fly as ragdolls and cheer (not panic) at small blasts, powder makes people giggle. New printed-poster look: F2 photo panel chip 🎨 Paint or 'paint poster on' (God ▸ World ▸ Paint).
 

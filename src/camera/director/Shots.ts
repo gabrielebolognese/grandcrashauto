@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
-import { CamPose, noise1, smooth01, smoothDamp, smoothDampVec3, type SpringState } from '../camMath';
+import { CamPose, camGround, noise1, smooth01, smoothDamp, smoothDampVec3, type SpringState } from '../camMath';
 import { castSolid, Occluder } from '../Occluder';
 import { len2 } from '../../core/math';
 
@@ -96,7 +96,7 @@ export class ShotScene {
 export function groundAt(ctx: GameContext, x: number, z: number): number {
   let g = NaN;
   try {
-    g = ctx.world.groundHeightAt(x, z);
+    g = camGround(ctx, x, z);
   } catch {
     /* world not ready */
   }

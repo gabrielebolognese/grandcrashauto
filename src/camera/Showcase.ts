@@ -4,7 +4,7 @@ import { clamp, lerp, len2 } from '../core/math';
 import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
 import type { BuildingLot, CityData, RoadEdge, RoadKind } from '../world/types';
-import { CamPose, easeInOutSine, smooth01 } from './camMath';
+import { CamPose, camGround, easeInOutSine, smooth01 } from './camMath';
 
 /**
  * Title / main-menu background: a slow cinematic tour of the city. Shots are generated from `ctx.world.data`
@@ -317,7 +317,7 @@ export class Showcase {
   // ───────────────────────────── shot generation ─────────────────────────────
   private ground(x: number, z: number): number {
     try {
-      const g = this.ctx.world.groundHeightAt(x, z);
+      const g = camGround(this.ctx, x, z);
       return Number.isFinite(g) ? g : 0;
     } catch {
       return 0;

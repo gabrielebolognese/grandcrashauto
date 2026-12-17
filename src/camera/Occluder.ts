@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config';
 import { G, groups } from '../core/Physics';
 import type { GameContext } from '../game/contracts';
-import { expK } from './camMath';
+import { camGround, expK } from './camMath';
 
 const _dir = new THREE.Vector3();
 const _o = new THREE.Vector3();
@@ -86,7 +86,7 @@ export function castSolid(ctx: GameContext, origin: THREE.Vector3, dir: THREE.Ve
 export function clampAboveGround(ctx: GameContext, p: THREE.Vector3, refY: number, clearance: number, maxAbove = 3): void {
   let g = -Infinity;
   try {
-    g = ctx.world.groundHeightAt(p.x, p.z);
+    g = camGround(ctx, p.x, p.z);
   } catch {
     /* world not ready */
   }

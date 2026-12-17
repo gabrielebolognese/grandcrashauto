@@ -147,6 +147,18 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   /** ASK-T1-mxr31erj: no live seen-sweep call before this (one per 0.5 s). */
   private seenNextAt = 0;
   private holdSpeed = 0;
+  /**
+   * ASK-T1-mxr54yl9: before the anchor, behind the opaque warp, the arrival heights are warmed ONE PER FRAME in exact
+   * mode (each may route a cold 256 m highway cell on the main thread: 0.1–1 s), so the anchor (shift + place) and the
+   * reveal read them from terrain's corridor cache instead of routing all of them in one frame. `anchored` = the warm
+   * list was queued for the current target; `warm` = ABSOLUTE x, z pairs (no origin-shift handling needed).
+   */
+  private anchored = false;
+  private warm = new Float64Array(8);
+  private warmN = 0;
+  private warmI = 0;
+  /** perf span ids (perf.id once in init). */
+  private sp = { swap: -1, become: -1, shift: -1, stream: -1, fx: -1, warm: -1, pose: -1, place: -1, snap: -1, ready: -1, road: -1, before: -1, arrived: -1, finish: -1 };
   private cover: WarpCover | null = null;
   private ride: MeteorRide;
   private rideMax = 0;
@@ -170,6 +182,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
 
   init(): void {
     const { ctx } = this;
+    const sp = this.sp;
+    for (const k of Object.keys(sp) as (keyof typeof sp)[]) sp[k] = ctx.perf.id(`teleport.${k}`);
     this.cover = new WarpCover();
     this.offs.push(
       ctx.events.on('originShift', ({ delta }) => {
@@ -280,14 +294,17 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const ring = dest.ring !== undefined ? ` · ring ${dest.ring} ${ringWord(dest.ring)}` : '';
     this.cover?.show(opts.coverIcon || dest.icon || '📍', opts.coverTitle || dest.name, opts.coverText ?? `${dist}${ring} · ${how}`, TP.coverInMs);
     this.block(true);
-    if (this.phase === 'stream') {
-      // already covered: retarget at once
-      this.anchor();
-      this.t = 0;
+    if (this.phase === 'stream' || (this.phase === 'cover' && this.anchored)) {
+      // already covered: retarget on the next frame (the sliced anchor runs again for the new target)
+      this.phase = 'cover';
+      this.opaque = true;
+      this.anchored = false;
+      this.t = TP.coverInMs / 1000;
     } else if (this.phase !== 'cover') {
       this.phase = 'cover';
       this.t = 0;
       this.opaque = false;
+      this.anchored = false;
     }
     return `teleporting to ${dest.name} (${dist})${this.meteor ? ' as a meteor: ~6 s ride' : this.alt > 0.5 ? `, ${altText(this.alt)}` : ''}${opts.asFoot ? ' on foot' : ''} · control in ~1–3 s`;
   }
@@ -335,6 +352,19 @@ export class Teleporter implements FeatureSystem, TeleportApi {
         ctx.ui.holdCover?.(OWNER, true);
         return;
       }
+      // ASK-T1-mxr54yl9: the arrival heights first, one per frame (nothing moves meanwhile), then the anchor
+      if (!this.anchored) {
+        this.anchored = true;
+        this.queueWarms();
+      }
+      if (this.warmI < this.warmN) {
+        try {
+          this.warmOne();
+        } catch (err) {
+          reportError('[teleport] warm failed', err);
+        }
+        return;
+      }
       try {
         this.anchor();
       } catch (err) {
@@ -345,7 +375,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       return;
     }
     if (this.phase === 'stream') {
+      ctx.perf.begin(this.sp.ready);
       const ready = this.ready(realDt);
+      ctx.perf.end(this.sp.ready);
       this.cover?.progress(ready ? 1 : Math.min(0.92, this.t / TP.maxWaitS));
       if ((ready && this.t >= TP.minHoldS) || this.t >= TP.maxWaitS) {
         try {
@@ -372,11 +404,17 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   }
 
   // ─────────────────────────────── the flow ───────────────────────────────
-  /** At full cover: become what was asked, re-centre the origin, park the player at the destination (streaming). */
+  /**
+   * At full cover (after the warm frames): swap worlds, become what was asked, re-centre the origin, start the
+   * streaming at the target, clear the old place's fx, park the player at the destination, snap the camera.
+   */
   private anchor(): void {
     const { ctx } = this;
     const d = this.dest;
     if (!d) return;
+    const perf = ctx.perf;
+    const sp = this.sp;
+    perf.begin(sp.swap);
     // G07: flat worlds swap the world here, behind the cover; any other teleport out of one brings Earth back first
     try {
       if (this.opts.beforeAnchor) this.opts.beforeAnchor();
@@ -394,6 +432,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
         reportError('[teleport] onCover failed', err);
       }
     }
+    perf.end(sp.swap);
+    perf.begin(sp.become);
     if (this.opts.asFoot && ctx.control.active.id !== 'foot' && registry.playable('foot')) void ctx.control.become('foot');
     const as = this.opts.as;
     if (as && !this.opts.asFoot && ctx.control.active.id !== as && registry.playable(as)) void ctx.control.become(as, { agl: this.alt });
@@ -402,6 +442,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       if (j) void ctx.control.become(j, { agl: Math.max(this.alt, TP.minPlaneAgl) });
     }
     this.kind = this.kindNow();
+    perf.end(sp.become);
+    perf.begin(sp.shift);
     // floating origin: re-centre on the target before anything moves there (no 40 km local coordinates)
     let o = ctx.origin.offset;
     let tx = d.ax - o.x;
@@ -420,12 +462,18 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.road = null;
     this.roadTried = false;
     this.roadT = 0;
+    perf.end(sp.shift);
+    perf.begin(sp.stream);
     this.prepareStreaming(d.ax, d.az);
+    perf.end(sp.stream);
+    perf.begin(sp.fx);
     try {
       ctx.fx.clearAll(); // the old place's fires and smoke would hang in the air here
     } catch {
       /* fx */
     }
+    perf.end(sp.fx);
+    perf.begin(sp.pose);
     const h = this.h;
     // ☄: wait aside (out of the rock's path, the near-miss launch and the blast wave) while the camera rides it
     const aside = this.meteor ? this.anchorAside() : null;
@@ -433,12 +481,57 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.airPose(h);
       if (aside) h.position.set(aside.x, this.ground(aside.x, aside.z) + h.agl, aside.z);
     } else if (aside) this.standAt(h, aside.x, aside.z, 0);
-    else this.standAt(h, tx, tz, 0);
+    else this.standAt(h, this.tx, this.tz, 0);
+    perf.end(sp.pose);
+    perf.begin(sp.place);
     ctx.control.place(h);
+    perf.end(sp.place);
+    perf.begin(sp.snap);
     try {
       ctx.cameraRig.snap();
     } catch {
       /* camera */
+    }
+    perf.end(sp.snap);
+  }
+
+  /**
+   * ASK-T1-mxr54yl9: the heights the arrival will ask for (ABSOLUTE): the target, and an air arrival's run-up point
+   * (airPose: `back` m behind it). Not for a flat world being entered (its own ground) or a ☄ ride (the rock's crater).
+   */
+  private queueWarms(): void {
+    this.warmN = 0;
+    this.warmI = 0;
+    const d = this.dest;
+    if (!d || this.opts.beforeAnchor || this.meteor || !this.ctx.terrain?.setExact) return;
+    this.queueWarm(d.ax, d.az);
+    const back = this.alt > 0.5 && !this.explicitYaw && !this.opts.exact ? Math.max(TP.airBack, this.alt * TP.backK) : 0;
+    if (back > 0) this.queueWarm(d.ax - Math.sin(this.yaw) * back, d.az - Math.cos(this.yaw) * back);
+  }
+
+  private queueWarm(ax: number, az: number): void {
+    if (this.warmN >= this.warm.length / 2) return;
+    this.warm[this.warmN * 2] = ax;
+    this.warm[this.warmN * 2 + 1] = az;
+    this.warmN++;
+  }
+
+  /**
+   * One arrival height in EXACT mode, in its own frame: terrain routes the cold highway cell under it now (behind the
+   * warp), so the anchor's place and the reveal read it from the corridor cache instead of routing in their frame.
+   */
+  private warmOne(): void {
+    const { ctx } = this;
+    const i = this.warmI++;
+    const t = ctx.terrain;
+    const o = ctx.origin.offset;
+    ctx.perf.begin(this.sp.warm);
+    t?.setExact?.(true);
+    try {
+      this.ground(this.warm[i * 2] - o.x, this.warm[i * 2 + 1] - o.z);
+    } finally {
+      t?.setExact?.(false);
+      ctx.perf.end(this.sp.warm);
     }
   }
 
@@ -587,6 +680,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       this.boomHere(false);
     }
     const h = this.h;
+    const perf = ctx.perf;
+    const sp = this.sp;
+    perf.begin(sp.pose);
     let roll = 0;
     if (this.kind === 'plane' || (this.kind === 'air' && this.alt > 0.5)) this.airPose(h);
     else if (this.alt > 0.5) {
@@ -600,7 +696,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const sp = this.opts.speed ?? this.speed0;
       h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
     } else if (this.kind === 'vehicle') {
+      perf.begin(sp.road);
       const p = this.meteor || this.opts.exact || (d.road && d.ay !== undefined && d.yaw !== undefined) ? null : this.road ?? (this.roadTried ? null : this.findRoad());
+      perf.end(sp.road);
       roll = this.meteor && this.opts.speed === undefined ? 0 : this.groundRoll(d);
       if (p) {
         this.yaw = p.yaw;
@@ -615,8 +713,11 @@ export class Teleporter implements FeatureSystem, TeleportApi {
         h.grounded = false;
       }
     }
+    perf.end(sp.pose);
+    perf.begin(sp.place);
     ctx.control.place(h);
     if (this.kind === 'vehicle' && this.alt > 0.5) this.liftCar(h);
+    perf.end(sp.place);
     if (this.kind === 'vehicle' && roll > 0.5 && this.alt <= 0.5 && ctx.game.mode === 'car') {
       this.holdT = TP.holdS;
       this.holdSpeed = roll;
@@ -692,22 +793,28 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     const { ctx } = this;
     const d = this.dest!;
     // G13: the preset sets its scene up while the cover is still up (you are placed, the world is streamed)
+    const perf = ctx.perf;
+    const sp = this.sp;
     const br = this.opts.beforeReveal;
     if (br) {
       this.opts.beforeReveal = undefined;
+      perf.begin(sp.before);
       try {
         br();
       } catch (err) {
         reportError('[teleport] beforeReveal failed', err);
       }
+      perf.end(sp.before);
     }
     // after the ride the rig blends home from the crater shot by itself (a snap would cut it)
     if (!fromRide) {
+      perf.begin(sp.snap);
       try {
         ctx.cameraRig.snap();
       } catch {
         /* camera */
       }
+      perf.end(sp.snap);
     }
     this.cover?.hide(TP.coverOutMs);
     const ms = Math.round(performance.now() - this.startedAt);
@@ -726,8 +833,12 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } catch {
       at.set(this.tx, this.ground(this.tx, this.tz), this.tz);
     }
+    perf.begin(sp.arrived);
     ctx.events.emit('teleport.arrived', { position: at, id: d.id ?? '', ax: d.ax, az: d.az, alt: altS, kind: this.kind, ms });
+    perf.end(sp.arrived);
+    perf.begin(sp.finish);
     this.finish(`arrived at ${d.name}${this.alt > 0.5 ? `, ${altText(this.alt)}` : ''} in ${(ms / 1000).toFixed(1)} s`);
+    perf.end(sp.finish);
   }
 
   private finish(report: string): void {

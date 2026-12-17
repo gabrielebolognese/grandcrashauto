@@ -3,6 +3,7 @@ import { CONFIG } from '../../config';
 import { len3 } from '../../core/math';
 import { G, groups, RAPIER } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
+import { camGround } from '../camMath';
 import { castSolid } from '../Occluder';
 
 /**
@@ -128,7 +129,7 @@ export class Predictor {
 export function groundAt(ctx: GameContext, x: number, z: number): number {
   let g = NaN;
   try {
-    g = ctx.world.groundHeightAt(x, z);
+    g = camGround(ctx, x, z);
   } catch {
     /* world not ready */
   }

@@ -166,3 +166,18 @@ export function blendPoses(a: CamPose, b: CamPose, w: number, pivot: THREE.Vecto
   out.fov = a.fov + (b.fov - a.fov) * w;
   return out;
 }
+
+/**
+ * ASK-T1-mxr54yl9: the camera's ground height (clearance clamps, shot framing) in terrain's COARSE mode: an uncollided
+ * height carves with cached highway routes only, never routing a cold edge on the main thread (one camera frame right
+ * after a far teleport routed for 1.9 s). A few metres off over a fresh cut is fine for a lens. LOCAL coordinates.
+ */
+export function camGround(ctx: { world: { groundHeightAt(x: number, z: number): number }; terrain?: { setCoarse?(on: boolean): void } | null }, x: number, z: number): number {
+  const t = ctx.terrain;
+  t?.setCoarse?.(true);
+  try {
+    return ctx.world.groundHeightAt(x, z);
+  } finally {
+    t?.setCoarse?.(false);
+  }
+}

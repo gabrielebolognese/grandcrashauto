@@ -594,8 +594,13 @@ export class CameraRig implements ICameraRig {
     if (had && !this.yields.size) this.snapPending = true; // back home behind the car, no blend from a stale pose
   }
 
+  /** ASK-T1-mxr54yl9: perf spans inside the camera owner (frame / plane rig / chase / director shots). */
+  private sp: { frame: number; plane: number; chase: number; cine: number } | null = null;
+
   update(_dt: number, _alpha: number): void {
     const ctx = this.ctx;
+    const perf = ctx.perf;
+    const sp = (this.sp ??= { frame: perf.id('camera.frame'), plane: perf.id('camera.plane'), chase: perf.id('camera.chase'), cine: perf.id('camera.cine') });
     this.lateDone = false; // F03: lateUpdate() composes an override once after everything drove the camera
     if (this.yields.size) return; // G06: the editor's free-fly camera owns the view (composed in lateUpdate)
     // the car is whole again (reset / respawn / new car): its next death gets the cinematic again
@@ -606,11 +611,13 @@ export class CameraRig implements ICameraRig {
     const c = CONFIG.camera;
     const dt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     const f = this.frame;
+    perf.begin(sp.frame);
     const hasCar = f.update(ctx, dt);
     const planeMode = this.planeMode();
 
     if (this._mode === 'showcase' && !this.show.active) this.show.start();
     if (!planeMode && hasCar && this._mode !== 'showcase' && (this.snapPending || f.fresh)) this.doSnap(true);
+    perf.end(sp.frame);
     if (planeMode) this.snapPending = false;
 
     // Look-back (held): chase arcs around quickly, hood cuts to the tail camera.
@@ -619,8 +626,10 @@ export class CameraRig implements ICameraRig {
     this.lookBack = lbDur > 0 ? clamp(this.lookBack + (lbHeld ? dt : -dt) / lbDur, 0, 1) : lbHeld ? 1 : 0;
     const lbW = smoother01(this.lookBack);
 
+    perf.begin(sp.plane);
     if (planeMode) this.plane.update(dt);
     else this.flash.update(dt);
+    perf.end(sp.plane);
 
     let want: Ctrl;
     if (this._mode === 'showcase') want = 'show';
@@ -634,7 +643,9 @@ export class CameraRig implements ICameraRig {
 
     // Controllers. The chase cam always runs with a car: it is "home" for every return blend.
     const needs = (k: Ctrl) => this.active === k || this.blendFrom === k;
+    perf.begin(sp.chase);
     if (hasCar) this.chase.update(ctx, f, dt, lbW);
+    perf.end(sp.chase);
     if (hasCar && needs('hood')) {
       this.hood.update(f, dt, lbHeld);
       // V05: a popped hood slamming up against its stop right in front of the lens
@@ -644,8 +655,10 @@ export class CameraRig implements ICameraRig {
       }
     }
     if (hasCar && needs('orbit')) this.orbit.update(ctx, f, this.chase.pivot, this.chase.dist, dt);
+    perf.begin(sp.cine);
     if (needs('cine')) this.cine.update(ctx, f, dt);
     if (needs('show')) this.show.update(dt);
+    perf.end(sp.cine);
 
     // Compose (with blend).
     const pose = this.poseOf(this.active);

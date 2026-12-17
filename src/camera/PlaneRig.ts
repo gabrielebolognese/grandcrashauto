@@ -4,7 +4,7 @@ import { clamp, lerp, len2 } from '../core/math';
 import type { CameraMode, GameContext, PlaneCameraTarget } from '../game/contracts';
 import type { CrashOutcome, WreckPiece } from '../plane/types';
 import {
-  blendPoses, CamPose, critStep, easeInOutSine, expK, smooth01, smoother01, smoothDamp, smoothDampAngle, smoothDampVec3,
+  blendPoses, CamPose, camGround, critStep, easeInOutSine, expK, smooth01, smoother01, smoothDamp, smoothDampAngle, smoothDampVec3,
   type SpringState,
 } from './camMath';
 import { castSolid, clampAboveGround, Occluder } from './Occluder';
@@ -737,7 +737,7 @@ export class PlaneRig {
       p.copy(pos).addScaledVector(_v, R * 1.2).addScaledVector(_v2, side * R * 0.5);
       let g = pos.y;
       try {
-        g = this.ctx.world.groundHeightAt(p.x, p.z);
+        g = camGround(this.ctx, p.x, p.z);
       } catch {
         /* keep */
       }

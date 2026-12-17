@@ -1422,3 +1422,19 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cheap/moving places) or it was never asked; a full miss asks live only the providers whose feature prefixes the id.
   The fuzzy matches (`resolvePlace` → `all`) now run over the cached lists (no live sweep of every provider).
 - Not done: the `places` command and the god Teleport tab still use the exact live `registry.places` (menus/listing).
+
+## ASK-T1-mxr54yl9 (Z09-h, teleport / camera single frames on far arrivals) · 2026-12-17
+- Cause (by reading): terrain's uncollided `heightAt` routes cold highway edges SYNCHRONOUSLY near the focus (exact
+  carving, `terrain.exactCarveRadius`). The camera's ground clamps never used `terrain.setCoarse` → the first camera
+  frame at a fresh place paid the routing (the 1.9 s 'camera' hop); the teleport's arrival heights routed in the
+  anchor / reveal frames.
+- Camera: `camGround(ctx, x, z)` (camMath.ts) = `groundHeightAt` in coarse mode (ref-counted, try/finally). Used by
+  every camera ground query (Occluder.clampAboveGround, DroneCam, FreeCam, PlaneRig crash shot, Showcase, director
+  Shots.groundAt, shrapnel Candidates.groundAt). New camera code: never call `world.groundHeightAt` directly.
+  Spans in CameraRig.update: `camera.frame` (CarFrame + doSnap), `camera.plane`, `camera.chase`, `camera.cine`.
+- Teleporter: after the warp is opaque, BEFORE the anchor, the arrival heights (target + air run-up point, ABSOLUTE)
+  are warmed one per frame under `terrain.setExact` (`queueWarms` / `warmOne`); nothing moves during them (the shift
+  and the place stay in one frame: a player left at the old shifted spot would trigger core's auto origin shift).
+  Retarget while covered (`go()` in stream / warm) now re-runs the warm + anchor on the next frame. Spans:
+  `teleport.swap|become|shift|stream|fx|warm|pose|place|snap|ready|road|before|arrived|finish`.
+- Not mine: 'env' 980 ms in the Megastructure hop (env owner), the routing cost itself (terrain / highways).
